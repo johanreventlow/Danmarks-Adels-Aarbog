@@ -32,7 +32,7 @@ sætningen »UPDATE forbliver forbudt uden undtagelse«. Det er en ny undtagelse
 
 En UPDATE på disse tabeller genkontrolleres ikke af andre triggere (de er `BEFORE INSERT` eller `AFTER INSERT`). Værnet i afsnit 4 er derfor det eneste og skal kunne stå alene.
 
-**En række er dækket, når teksten rummer `█`.** Tegnet findes ikke i bøgerne, og en import afviser det.
+**En række er dækket, når teksten rummer `█`.** Tegnet findes ikke i bøgerne, og en import afviser det, undtagen når den gentager en dækket post uændret (afsnit 4).
 
 ## 3. Hvad der dækkes
 
@@ -77,11 +77,12 @@ Summer inde i en dækket JSON-værdi dækkes med resten.
 - **Kun dækning.** `reject_evidence_mutation` og `reject_reimport_writer_mutation` slipper en `UPDATE` igennem, når rækken står på listen, kilden er mærket, og en funktion har efterprøvet, at den nye
   række er den gamle med tegn erstattet af `█` (i JSON: samme nøgler, og hver værdi er uændret, dækket eller `null`), og at kun de nævnte kolonner er ændret. Bogens ord kan altså dækkes, men aldrig
   omskrives. DELETE og TRUNCATE er uændrede.
-- **Godkendelsen får et værn.** `reimport_authorization` rummer hele listens tekst i én række og har i dag ingen spærring mod ændring. Den får en trigger, der kun tillader, at status forbruges eller udløber, og
-  dækning efter samme kontrol.
-- **En dækket post er lukket, også når kun en del er dækket.** Enhver ny forekomst, observation, tekstudgave, omtale eller klausul under posten afvises med `BOGTEKST_DAEKKET`. Det er nødvendigt: genåbnes en fortrudt import og
+- **Godkendelsen får et værn.** `reimport_authorization` rummer hele listens tekst i én række og har i dag ingen spærring mod ændring. Den får en trigger, der vogter de to
+  kolonner med tekst: `authorized_elements` må kun dækkes, og `import_metadata` må udfyldes én gang, som importens egen udstedelse gør i dag, og derefter kun dækkes. Øvrige kolonner ændres som hidtil.
+- **En dækket post tager kun imod sin egen dækkede tekst,** også når kun en del er dækket. En ny forekomst, observation, tekstudgave, omtale eller klausul under posten, der ikke er tegn for tegn den dækkede
+  tekst på samme sted, afvises med `BOGTEKST_DAEKKET`. Det er nødvendigt: genåbnes en fortrudt import og
   køres igen med samme manifest, springer skriveren forekomsten over, men skriver observation og omtale på ny med den fulde tekst (`ensure_reimport_source_evidence`).
-  Efter en dækning kan listen kun køres igen med et nyt manifest, hvor teksten er udeladt som i afsnit 6, og hvor de dækkede poster ikke er med.
+  Skal listen køres igen, laves et nyt manifest: personens egen post er ikke med, og andres delvist dækkede poster skrives med databasens dækkede tekst. Så beholder ægtefællen sin post som kilde.
 
 ## 5. Indgange
 
@@ -103,7 +104,7 @@ En slettet nulevende står også i de andre præsenslister. Uden en regel kommer
 - **Spørgsmålet stilles, før noget skrives.** Er en ny person i listen barn af, forælder til eller gift med en kendt person, og er der en dækket tekst om en i samme rolle i en liste, vi har, bliver det altid
   et kort: »Her er tidligere slettet en tekst. Skal personen med?« Basis til arket slår det op ad to veje: kildepersona → omtale → dækket observation, og de parter, der står på relationen til den kendte person.
   Begge veje består efter sletningen, selv om kildepersonaen er afvist (`not_a_person`).
-- **Svaret »nej«** holder personens egen post helt ude af importen og erstatter teksten om personen i andres poster med `[udeladt]`, som bopæl allerede erstattes med `[bopæl udeladt]`. Teksten når aldrig databasen.
+- **Svaret »nej«** holder personens egen post helt ude af importen og erstatter teksten om personen i andres poster med `[udeladt]`, som bopæl allerede erstattes med `[bopæl udeladt]`. Teksten når aldrig databasen. Svaret står kun i arket, med postens nummer, og skrives ikke i databasen.
 - **Er der ingen kendt familie i listen,** standser N3 (ingen løse personer). Det kort får samme svarmulighed.
 - **Grænse:** reglen husker, at noget *er* slettet, ikke hvem. Redaktøren kan derfor svare forkert, hvis der er flere søskende. Arket viser listens navn, og det er redaktøren, der ved, hvem der bad om sletningen.
 - **Fravalgt:** en liste over slettede personer. Projektejeren fravalgte 2026-11-14, at der står noget tilbage om en slettet.
@@ -117,7 +118,7 @@ En slettet nulevende står også i de andre præsenslister. Uden en regel kommer
 | Databasens egne filer | Den gamle række, til PostgreSQL har ryddet op | Vejledningen kører `VACUUM` på de berørte tabeller |
 | Projektejerens computer | `work_praesensliste_*`, arket og basis til næste liste | Et lille lokalt værktøj fjerner personen fra dem; en opgave i planen for B1 |
 | Den trykte bog og PDF'en | Alt | Uden for vores rækkevidde |
-| Databasen | **Kontrolsummer** af de slettede rækker (`after_sha256`, `physical_fingerprint`, `structural_fingerprint`, `interpretation_key`). Teksten kan ikke læses ud af dem, men en, der har direkte adgang til databasen og bogen, kan bekræfte et gæt | Bevidst rest. Kun projektejeren har den adgang |
+| Databasen | **Kontrolsummer** af de slettede rækker (`after_sha256`, `physical_fingerprint`, `structural_fingerprint`, `interpretation_key`). Teksten kan ikke læses ud af dem, men de kan bruges til at bekræfte et gæt | Bevidst rest. Fingeraftryk og `after_sha256` ligger kun i `private`. `interpretation_key` sendes også med til redaktionens kort, så en redaktør kan i princippet bekræfte et gæt på en enkelt værdi |
 | Databasen | At en post er dækket, dens længde og sidetal, og at kildepersonaen er afvist | Kan kun ses af redaktionen |
 
 ## 8. Bevis
@@ -129,7 +130,8 @@ Alt med opdigtede personer i en syntetisk testbase:
    importfortrydelse, for søgningen fanger kun de steder, der er skrevet i.
 2. **De andre.** Alle andre rækker er ens før og efter, bortset fra dækkede tegn. Ægtefællens, barnets og forælderens profil og kilder vises som før for gæst, medlem og redaktør.
 3. **Værnet.** Databasen afviser, også på godkendelsen, at ændre ét bogstav til et andet, at dække uden for en sletning, at dække en post i en bog, der ikke er mærket, og at slette rækken.
-4. **Genkørsel.** Import, fortrydelse, dækning, genåbning og samme manifest igen: afvises, og søgningen i 1 finder stadig intet.
+4. **Genkørsel.** Import, fortrydelse, dækning, genåbning og samme manifest igen: afvises, og søgningen i 1 finder stadig intet. Med et nyt manifest efter reglen i afsnit 4 går importen igennem, ægtefællen har sin
+   kilde, og søgningen finder intet.
 5. **Læserne.** Hver funktion, der læser `payload`, `authorized_elements` eller `verbatim_text` efter afsluttet import, køres på en dækket post, svarer uden fejl og giver **samme svar for de andre personer** som før.
    Det gælder især læsere, der tæller vielser i teksten eller tager alle fortolkninger, der ikke er afvist. Listen laves fra kataloget.
 6. **Samtidighed.** Sletning mod udgivelse af et tillæg, mod en tekstrettelse og mod en anden sletning i samme post. Ingen baglås.
