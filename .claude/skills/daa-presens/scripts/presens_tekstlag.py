@@ -36,6 +36,7 @@ def afvigelser(laest: str, tekstlag: str | None) -> list[str]:
         return ["mangler"]
     if laest.startswith("†"):  # dødslister: korset forrest læses som »1 «, »7 « eller »1« klæbet til en tocifret dag
         tekstlag = re.sub(r"^\W*([17]\s+(?=\d|\.\.)|1(?=\d\d\.))", "† ", tekstlag)
+    tekstlag = re.sub(r"£|/(?=[.\s]*(\d|\.\.))", "f", tekstlag)     # kursivt »f.« foran en dato
     a, b = noegle(laest).lower(), noegle(tekstlag).lower()
     ud = ["tal"] if re.sub(r"\D", "", a) != re.sub(r"\D", "", b) else []
     a, b = (re.sub(r"[^\w†]|[\d_]", "", t) for t in (a, b))

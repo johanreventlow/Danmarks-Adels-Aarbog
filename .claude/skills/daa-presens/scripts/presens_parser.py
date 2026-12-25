@@ -44,9 +44,11 @@ MAND = re.compile(r"greve|baron(?!esse)|friherre(?!inde)|prins(?!esse)|prinz|gra
 _MARK = re.compile(r"\{(k|spk|sp):([^{}]*)\}")
 _OVERSKRIFT = re.compile(r"^\*\*(.+?)\*\*$")
 _KULD = re.compile(r"^af\s*(\d+\.|første|andet|tredje|fjerde)\s*ægteskab\s*:$", re.I)
+#: »af faderens 2. ægteskab m. …:« – halvsøskende; teksten kan gå over flere linjer
+_FADERENS = re.compile(r"^af faderens\s*(\d)\.\s*ægteskab\b")
 _KULDTAL = {"første": 1, "andet": 2, "tredje": 3, "fjerde": 4}
 _NUMMER = re.compile(
-    r"^(?P<m>\((?P<p>\d{1,2})\)?|(?P<tal>\d{1,2})(?P<ts>[.)])|(?P<bog>[a-z])(?P<bs>[.)]))\s*"
+    r"^(?P<m>\((?:(?P<p>\d{1,2})\)?|(?P<pb>[a-z])(?=\s))|(?P<tal>\d{1,2})(?P<ts>[.)])|(?P<bog>[a-z])(?P<bs>[.)]))\s*"
     rf"(?=\S)(?!\d|(?:{_MD})\b)")
 _BOERN = re.compile(r"(?:^|(?<=[\s.\]]))(Børn|Sønner|Døtre|Søn|Datter)\s*:\s*$")
 _LINJE = re.compile(r"^(?:([IVX]+|\d+)\.?\s*LIN[JI]E|(DEN (?:ÆLDRE|YNGRE|\w+) LIN[JI]E)(?:\s*\(.*\))?)$", re.I)
@@ -56,7 +58,7 @@ _LOES = re.compile(rf"^(?:{TITEL})\s+[A-ZÆØÅ]")
 
 #: Slægtskabsord → antal led op til den fælles stamfar og leddets art.  »far« = 1 led op, »farfar« = 2 …
 _GRUND = {
-    "mor": (1, "mor"), "stedmor": (1, "stedmor"), "far": (1, "far"),
+    "enke": (0, "enke"), "mor": (1, "mor"), "stedmor": (1, "stedmor"), "far": (1, "far"),
     "søster": (1, "søskende"), "søstre": (1, "søskende"), "bror": (1, "søskende"),
     "brødre": (1, "søskende"), "søskende": (1, "søskende"), "halvsøster": (1, "halvsøskende"),
     "halvsøstre": (1, "halvsøskende"), "halvbror": (1, "halvsøskende"), "halvbrødre": (1, "halvsøskende"),
@@ -145,7 +147,7 @@ _DATO = re.compile(rf"^(?:(?P<d>\d{{1,2}})\.?\s*(?=[a-z]))?(?:(?P<m>{_MD})\.?\s+
 def laes_dato(raa: str) -> dict:
     """Bogens dato med grænser.  Uden sikkert årstal er grænserne tomme; den trykte tekst står altid i `raa`."""
     s = raa.strip()
-    m = _DATO.match(s)
+    m = _DATO.match(s.lower())
     if not m or (m["d"] and not m["m"]):
         return {"raa": s, "min": None, "max": None}
     y = int(m["y"])
@@ -189,7 +191,8 @@ _REGION = {"New Jersey", "New York", "California", "Calif", "CA", "Wash", "Conne
            "England", "Skotland", "Irland", "Tyskland",
            "Holsten", "Slesvig", "Mecklenburg", "Bayern", "Østrig", "Schweiz", "Frankrig", "Italien", "Spanien", "Portugal",
            "Belgien", "Holland", "Norge", "Sverige", "Finland", "Polen", "Rusland", "Canada", "Australien", "Argentina",
-           "Brasilien", "Sydafrika", "Kenya", "Fyn", "Jylland", "Sjælland", "Lolland", "Falster", "Skåne"}
+           "Brasilien", "Sydafrika", "Kenya", "Zimbabwe", "Seychellerne", "Texas", "Florida", "Nevada", "Ill", "Sussex",
+           "Provincia Entre Ríos", "Wisc", "Thy", "Fyn", "Jylland", "Sjælland", "Lolland", "Falster", "Skåne"}
 
 
 def _uden_slutpunktum(t: str) -> str:
@@ -209,7 +212,7 @@ def _begivenhed(t: str) -> dict:
     m = re.search(r"\(([^()]*)\)\s*$", t)
     if m:
         sogn, t = m[1].strip(), t[:m.start()].strip()
-    m = re.search(r"(?:^|\s)(?:i|på|ved)\s+(?=[A-ZÆØÅÖÜ])", t)
+    m = re.search(r"(?:^|\s)(?:i|på|paa|ved)\s+(?=[A-ZÆØÅÖÜ])", t)
     # »sst.« er bogens henvisning til stedet i den foregående post
     n = re.search(r"\ssst\.?$", t)
     dato, sted = (t[:m.start()], t[m.end():]) if m else (t[:n.start()], "sst.") if n else (t, None)
@@ -262,6 +265,13 @@ def _partnerstilling(t: str, stil: str) -> tuple[int, bool]:
 _OG_NAVN = rf"\sog\s+(?=(?:{TITEL})\s|[A-ZÆØÅ])"
 
 
+def _og_navn(t: str, stil: str) -> list[int]:
+    """Hvert »og« foran et navn; »og sygeplejerske {sp:Eva}« kendes på kapitælerne før næste komma."""
+    navn = set(_del(t, _OG_NAVN))
+    return [i for i in _del(t, r"\sog\.?\s") if i in navn
+            or re.search("[sS]", stil[i:i + len(re.match(r"[^,*†]*", t[i:])[0])])]
+
+
 def _foraeldre(t: str, stil: str) -> list[dict]:
     """»søn af greve X, * …, † … og Y, * …, g. …« → op til to personer.  Kun overhovedets note har den form;
     ægtefællers »F.: læge A. B. og C. D.« har forkortede navne og bliver stående som tekst."""
@@ -269,10 +279,11 @@ def _foraeldre(t: str, stil: str) -> list[dict]:
     if not m:
         return []
     t, stil = t[m.end():], stil[m.end():]
-    g = _del(t, r"(?<![\w.])g\.(?=\s*\d)")
+    g = _del(t, r"(?<![\w.])g\.(?=\s*\d)|;\s*\d°")
     if g:
         t, stil = t[:g[0]], stil[:g[0]]
-    skel = next((i for i in _del(t, _OG_NAVN) if "*" in t[:i] and "*" in t[i:]), None)
+    # et dødskors efter »og« er kun sikkert moderens, når hun har egen fødsel, eller faderen har sit eget kors
+    skel = next((i for i in _og_navn(t, stil) if "*" in t[:i] and ("*" in t[i:] or "†" in t[:i] and "†" in t[i:])), None)
     dele = [(t, stil)] if skel is None else [(t[:skel], stil[:skel]), (t[skel + 4:], stil[skel + 4:])]
     ud = []
     for a, b in dele:
@@ -357,6 +368,9 @@ def _person(t: str, stil: str, partner: bool = False) -> dict:
     d = _dybde(t)
     slut = next((i for i, c in enumerate(t) if d[i] == 0 and c in ",*†"), len(t))
     p.update(_navn(t[:slut], stil[:slut]))
+    m = re.search(rf"(?<!,)\s({TITEL})$", p["stilling_foran"] or "")
+    if m and not p["titel"]:            # »hofjægermester greve Ole Per {sp:Hans}«: titlen står før de første fornavne
+        p["titel"], p["stilling_foran"] = m[1], p["stilling_foran"][:m.start()]
     # én kursiv del er nok: bogen sætter ikke altid titlen foran navnet i kursiv
     n = kursiv_felt[0].find(t[:slut]) if t[:slut] else 0
     n = max(n, 0)
@@ -437,16 +451,17 @@ def laes_post(t: str, stil: str) -> dict:
             m = re.match(r"[;\s]*(?:g\.\s*)?(?:(\d)°\s*)?", v)
             nr = int(m[1]) if m[1] else len(p["aegteskaber"]) + 1
             v, s = v[m.end():], s[m.end():]
-            pos = _del(v, r"(?<!\S)m\.(?=\s|[A-ZÆØÅ])")
+            pos = _del(v, r"(?<!\S)(?:m\.(?=\s|[A-ZÆØÅ])|med\s)")
             if pos:
-                hvornaar, part, ps = v[:pos[0]], v[pos[0] + 2:], s[pos[0] + 2:]
+                n = pos[0] + (2 if v[pos[0] + 1] == "." else 3)
+                hvornaar, part, ps = v[:pos[0]], v[n:], s[n:]
                 skub = len(part) - len(part.lstrip())
                 part, ps = part[skub:], ps[skub:]
             else:
                 hvornaar, part, ps = v, "", ""
             borgerlig = "(b.v.)" in hvornaar
             led = [x.strip() for x in re.split(r",\s*", hvornaar.replace("(b.v.)", "")) if x.strip()]
-            while len(led) > 1 and led[1].rstrip(" .") in _REGION:
+            while len(led) > 1 and re.sub(r"[ .]*(?:\([^()]*\))?[ .]*$", "", led[1]) in _REGION:
                 led[0] += ", " + led.pop(1)
             civil = [x.strip(" .") for x in led[1:] if re.match(r"(?:enke|enkemand|skilt)\b", x)]
             andet = [x for x in led[1:] if x.strip(" .") not in civil]
@@ -477,6 +492,8 @@ def _nummer(ren: str) -> tuple[str, int, int] | None:
     m = _NUMMER.match(ren)
     if not m:
         return None
+    if m["pb"]:
+        return "(a", ord(m["pb"]) - 96, m.end()
     if m["p"]:
         return "(1", int(m["p"]), m.end()
     if m["tal"]:
@@ -496,6 +513,7 @@ def parse(tekst: str, udgave: str, slaegtsnavne: tuple[str, ...] = ("REVENTLOW",
     stak: list[dict] = []            # åbne nummerrækker
     aaben: dict | None = None        # posten, linjerne lægges til
     kuld: int | None = None
+    halv: str | None = None          # »af faderens 2. ægteskab …:«, som den gælder resten af afsnittet
     i_liste = henvisning = False
     henvisninger: list[str] = []
     hoved_nr: int | None = None
@@ -569,6 +587,9 @@ def parse(tekst: str, udgave: str, slaegtsnavne: tuple[str, ...] = ("REVENTLOW",
                 hoved_nr = n if post["overhoved"] else hoved_nr
             else:
                 post["slaegtskab"] = afsnit["slaegtskab"]
+                if halv:
+                    post["slaegtskab"] = post["slaegtskab"] | {"art": "halvsøskende"}
+                    post["kuld_raa"] = halv
         if hoved_nr is not None and not post["overhoved"]:
             post["overhoved_id"] = poster[hoved_nr]["id"]
         poster.append(post)
@@ -596,7 +617,15 @@ def parse(tekst: str, udgave: str, slaegtsnavne: tuple[str, ...] = ("REVENTLOW",
             lm, gm = _LINJE.match(o), _GREN.match(o)
             sk = slaegtskab(o)
             blot_navn = re.sub(r"^(?:de|von)\s+", "", o, flags=re.I).rstrip("*").strip().upper() in slaegtsnavne
+            if blot_navn and aaben is not None:      # 2003-05 skiller Ahlefeldts grene med navnet alene
+                luk()
+                stak, kuld, halv, i_liste = [], None, None, False
+                linje, gren, afsnit, hoved_nr = o, None, None, None
+            if o.startswith("SE "):                  # »SE PRØVE-DAL«: grenen står for sig selv længere fremme
+                henvisninger.append(o)
+                continue
             if lm or gm or sk:
+                halv = None
                 luk()
                 stak, kuld, i_liste = [], None, True
             if lm:
@@ -618,6 +647,13 @@ def parse(tekst: str, udgave: str, slaegtsnavne: tuple[str, ...] = ("REVENTLOW",
             i_liste = True      # 2003-05 har hverken linje- eller grenoverskrift før det første overhoved
         if not i_liste:
             indledning.append(ren)
+            continue
+        if ren.startswith("Uddød ") and aaben is None:      # »Uddød i mandslinjen 1996« under grenens navn
+            indledning.append(ren)
+            continue
+        if _FADERENS.match(ren) or halv and not halv.endswith(":"):
+            luk()
+            halv = f"{halv} {ren}" if halv and not halv.endswith(":") else ren
             continue
         km = _KULD.match(ren.strip())
         if km:
