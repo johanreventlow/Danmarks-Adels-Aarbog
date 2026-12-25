@@ -17,9 +17,13 @@ Med `--fuld` køres også CI's importtests, `db-verify.sql`, udvælgerne og hele
 - `tools/ny-udgave/opret-relationsprofil.sql`: siger, hvordan kildens ægteskaber læses (efter kilderækken og databaseændringerne).
 - `tools/ny-udgave/foelger-med.json`: de linjer i `db-rls.sql`, `db-migrations.sql`, `db-verify.sql` og tests, der skal følge med ved indførelsen.
   Uden linjerne i `db-rls.sql` mister redaktøren adgangen til den nye skriver, næste gang filen køres.
+- `tools/ny-udgave/proeveimport.py`: kører hele importen af en bog i en **lokal kopi** af databasen. Den kan ikke pege på prod. Den kontrollerer først pinlisten nedenfor,
+  lægger udkastet i kopien og stopper, når et menneske skal svare; samme kommando fortsætter. Den bygger på 7b's `importstart.py`, som ikke er ændret.
+  `opret-import.sql` registrerer profilerne og opretter importen.
 - `tools/ny-udgave/udelukkede-navne.sql` og `udelukkede-synlighed.sql`: persondatatjekkene før og efter aktivering (spec afsnit 7). De viser kun antal og navne på tabeller og funktioner.
   Synlighedstjekket finder selv tabellerne i kataloget og stopper, hvis der er kommet en ny læserfunktion til. Navnetjekkets `skal_ses` er tekster, hvor
   fornavnet også er personens eget; dem skal et menneske se på.
+- `tests/sql/test-ny-udgave-proeveimport.py`: samme bog gennem `proeveimport.py`, med stop og genoptagelse. Køres med `--fuld`.
 - `tests/sql/test-ny-udgave-kaede.py`: en opdigtet bog fra korrekturlæst tekst til skrevet import gennem den rigtige driver, derefter
   aktivering, skjul og fortrydelse. Køres med `--fuld`.
 - `tests/sql/test-ny-udgave-klassisk.sql`: egne tests med opdigtede data. Uden de nye profilvalg skal alt være uændret.

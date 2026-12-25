@@ -19,6 +19,14 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Fravalgt:** at begynde på flere slægter nu og rette modellen undervejs. Så skal samme fejl findes og rettes i flere bøger på én gang.
 - **Uændret:** 7b er det aktive mål, og tillægget til præsenslisterne (#883) er næste mål efter 7b's første import.
 
+## BESLUTTET: ét program til prøveimport af en ældre udgave, kun mod en lokal kopi (2026-12-25)
+
+- `tools/ny-udgave/proeveimport.py` kører hele importen af en bog i den form, `references/udgaver/<bog>.json` beskriver. Programmet er navngivet efter opgaven, ikke efter bogen, og
+  erstatter den rækkefølge, der før kun stod i kædeprøven.
+- Det bygger på 7b's `importstart.py` og kan ikke pege på prod. Fravalgt: at udvide `importstart.py`, som er bundet til 7b's profiler og er i brug i prod.
+- Programmet lægger selv databaseudkastet i kopien, men kun når hver funktion, det ændrer, er præcis den, udkastet er skrevet til. Indførelse i prod er en særskilt beslutning.
+- Det kalder aldrig en model: gemte svar bindes til kildens nye id, og mangler ét, stopper kørslen.
+
 ## BESLUTTET: en præsensliste både opdaterer kendte personer og opretter nye; næste mål efter 7b's første import (#883, 2026-12-25)
 
 > Projektejeren 25/12: »ja, tillægget skal være næste mål«, og idealet er »en kombination af tillæg og import, sådan at allerede eksisterende personer bliver opdateret

@@ -148,10 +148,10 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
   Bogen er kørt gennem forberedelsens fase 1 uden database: 95 poster, 39 overskrifter, og 90 af 90 tekster og klausulsæt er ens med udtrækkets input.
 - [ ] De 6 poster i hånden: `work_1948_bardenfleth/haandark.html` udfyldes af projektejeren i Safari. Uden svarfilen kan S3 ikke skrives. Svarene er bundet til teksten og
   gælder også, når kilden får sit endelige id.
-- [ ] Et kørselsprogram til de rigtige filer, kun mod en lokal kopi (`lokal_kopi.py` og `--lokal-kopi`): kun antal og koder på skærmen, alt andet i `kaede/`, og stop ved hvert
-  `venter_paa_*`. I dag står rækkefølgen kun i `tests/sql/test-ny-udgave-kaede.py`.
+- [x] Et kørselsprogram til de rigtige filer: `tools/ny-udgave/proeveimport.py --base <kopi> --opsaetning work_1948_bardenfleth/opsaetning.json`, med `PGHOST` = mappen med den lokale
+  socket. Kun antal og koder på skærmen, alt andet i `kaede/`. Den stopper ved håndarket og ved kort, og samme kommando fortsætter. Den holder også antal ægtefæller op mod antal vielser.
 - [ ] En ny kopi af prod efter 7b's import. Kopier tages fra projektejerens backup, som ingen agent må åbne; aftal, hvem der gendanner den.
-- [ ] Første skridt på kopien: md5 af pinlistens 19 funktioner mod kolonnen »Før«. Udkastet er kun prøvet på en base bygget af `schema.sql`, mens prod er bygget af migrationer.
+- [x] Første skridt på kopien: md5 af pinlistens 19 funktioner mod kolonnen »Før« (gøres af `proeveimport.py`). Udkastet er kun prøvet på en base bygget af `schema.sql`, mens prod er bygget af migrationer.
   En afvigelse stopper.
 - Identitetskort på en kopi af prod kan vise basens egne personer. En agent må kun se antallet, så dem svarer projektejeren på.
 

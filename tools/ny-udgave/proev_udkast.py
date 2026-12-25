@@ -61,6 +61,7 @@ class Base:
         # Kun klyngens egne forbindelsesværdier; en arvet PG*-variabel kunne pege på prod.
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("PG") and k != "DATABASE_URL"}
         self.env.update(klynge.klientenv())
+        self.sokkel = str(klynge.sokkel)
         if self.env["PGPORT"] == "5432" or self.env["PGHOST"] != "localhost":
             raise ProeveFejl("PROEVE_FORKERT_KLYNGE")
 
@@ -191,6 +192,11 @@ def tillaeg(b: Base, tilstand: str, mappe: Path) -> list[str]:
         if r.returncode:
             print(f"RØD  {tilstand} {navn}\n     " + (r.stdout[-1500:] + r.stderr[-2500:]).replace("\n", "\n     "), flush=True)
             roede.append(f"{tilstand} {navn}")
+    if tilstand == "efter":   # programmet til prøveimporten lægger selv udkastet i en base uden og virker kun over en lokal socket
+        r = b.koer("env", f"PGHOST={b.sokkel}", sys.executable, "tests/sql/test-ny-udgave-proeveimport.py", "foer", "p_efter", cwd=mappe)
+        if r.returncode:
+            print("RØD  prøveimport\n     " + (r.stdout[-1500:] + r.stderr[-2500:]).replace("\n", "\n     "), flush=True)
+            roede.append("prøveimport")
     return roede
 
 
