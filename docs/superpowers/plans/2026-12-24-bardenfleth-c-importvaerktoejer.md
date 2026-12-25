@@ -203,6 +203,12 @@ kædeprøven køres igen, når 7b's import er færdig, og **før** prøveimporte
 årstal bliver de aldrig et par, og der kommer intet kort. I denne bog bærer ingen ægtefælle bogens eget slægtsnavn (målt 25/12 på de 90 tilladte poster). Ved prøveimporten holdes
 ægtefæller med et slægtsnavn, basen allerede har, op mod basens personer i hånden (kun antal og nøgler vises, aldrig nulevende).
 
+## Før prøveimporten gentages (26/12)
+
+- [ ] Flet main ind, når #915 (`fakta-laeseregel`, §115, i prod 26/12) er merget, og byg opgraderingstesten på prods SQL efter §115.
+- [ ] Hent rettelserne fra `feat/ahlefeldt-importvaerktoejer`: 52ed0775a, c45a8dd64, fe9af0b36 og 664bf86a4 (b5b215c3b og 52e2f6f80 er hentet). Kør `--fuld` igen.
+- [ ] Brug en ny kopi, lavet af en sikkerhedskopi fra efter §115.
+
 ## Opgave 11: importstart til nye bøger (aftalt med 1929-sessionen 25/12; begynder, når prøveimporten er grøn)
 
 - [ ] Byg oven på klassen i `tools/ny-udgave/proeveimport.py`, med samme `opsaetning.json`. Rør ikke 7b's `importstart.py`. Kørsel mod prod kræver projektejerens særskilte ja og en ny beslutning.
