@@ -246,7 +246,7 @@ WITH nye AS (SELECT f.id FROM fact f JOIN family g ON g.id = f.subjekt_id WHERE 
   AND NOT family_offentlig(g.id) AND NOT EXISTS (SELECT 1 FROM conclusion c WHERE c.target_type = 'fact' AND c.target_id = f.id AND c.status = 'tilbagetrukket')
   AND (SELECT count(*) >= 2 AND bool_and(person_offentlig(m.person_id)) FROM family_member m WHERE m.family_id = g.id AND m.rolle = 'partner'))
 SELECT l FROM (SELECT 'assertion|' || a.id AS l FROM assertion a JOIN nye ON a.target_type = 'fact' AND a.target_id = nye.id
-    WHERE a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.date_raw = 'f. 1670'
+    WHERE a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.date_raw IN ('f. 1670', 'Skilt')
   UNION ALL SELECT 'uden_dato|' || nye.id FROM nye JOIN conclusion c ON c.target_type = 'fact' AND c.target_id = nye.id AND c.valgt_assertion_id = 100000 + nye.id * 10 + 7
   UNION ALL SELECT 'stempel|' || nye.id FROM nye JOIN conclusion c ON c.target_type = 'fact' AND c.target_id = nye.id
     WHERE c.blaastemplet_af IN ('Prøvetekst','DAA 1939 Prøvetekst','Redaktør Prøvetekst','DAA 1939-1','redaktør')

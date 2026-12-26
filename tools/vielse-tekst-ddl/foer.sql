@@ -41,7 +41,7 @@ END $vt_foer$;
 SELECT 'ANTAL change_set ' || count(*) FROM public.change_set;
 SELECT 'ANTAL change_event ' || count(*) FROM public.change_event;
 -- berørte: vielser og skilsmisser, der ses, selv om familien ikke må ses som helhed. paastande_skjules: deres påstande med anden tekst end en dato.
--- uden_dato: berørte, hvis valgte påstand har en dato og skjules, så de fremover vises uden dato. steddetaljer_skjules: berørte med en detalje om stedet.
+-- uden_dato: berørte, hvis valgte påstand har en dato (en datogrænse eller et årstal i teksten) og skjules, så de fremover vises uden dato. steddetaljer_skjules: berørte med en detalje om stedet.
 -- andre_stempler: berørte, hvis konklusion har en anden tekst i blaastemplet_af end dem, skriverne i schema.sql og indlæsningsscripterne sætter på fakta.
 -- Scripterne skriver årbogens navn (DAA 1939, DAA 2018-20, DAA 2012-2014) eller Opus-escalated. En ny skrivers tekst skal føjes til listen.
 -- Et tomt stempel (NULL) godtages, for det rummer ingen tekst; en tom streng tælles med som en afvigelse.
@@ -62,7 +62,7 @@ BEGIN
        AND NOT public.family_offentlig(g.id) AND private.family_par_offentligt(g.id));
   FOR r IN SELECT a.id, a.date_raw, a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL
         OR coalesce(a.calendar NOT IN ('gregoriansk', 'juliansk'), false) AS anden_tekst,
-      a.id = c.valgt_assertion_id AND num_nonnulls(a.date_min, a.date_max, a.date_raw) > 0 AS valgt_dato
+      a.id = c.valgt_assertion_id AND (num_nonnulls(a.date_min, a.date_max) > 0 OR coalesce(a.date_raw ~ '[0-9]{3}', false)) AS valgt_dato
     FROM public.assertion a LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = a.target_id
    WHERE a.target_type = 'fact' AND a.target_id = ANY (v_beroert) LOOP
     p_tekst := r.date_raw;
