@@ -346,7 +346,7 @@ kun med denne blok). `test-slet-spaerring-upgrade.sh` pensioneres, fordi dens bl
     `p_maal`; de efterprøves først af `accept`.
   - Udvidelsen: ægtefællerne i en nævnt familie (en vielse flytter deres viste årstal); alle i samme `samme_som`-gruppe; alle disse personers familier med alle
     medlemsrækker; fakta på dem og på nævnte godser, organisationer og steder; forhold, hvor en person eller familie blandt dem er part, og nævnte
-    godsers indbyrdes forhold (organisationer og steder har ingen rolle imellem sig); påstande, citationer og konklusioner under det hele. Et barn i en nævnt familie og en fremmed ejer af et nævnt gods
+    godsers indbyrdes forhold (ingen fast rolle går mellem organisationer eller steder); påstande, citationer og konklusioner under det hele. Et barn i en nævnt familie og en fremmed ejer af et nævnt gods
     er ikke med, medmindre arket nævner dem.
   - Billeder og koordinater er ikke med: forhold, hvor en af parterne er `media`, og `lat`, `lon`, `koord_kilde`, `koord_sikkerhed` og `wikidata_qid` på et
     sted (de skrives altid sammen af `saet_stedkoordinat`). Et tillæg bruger dem ikke, og et nyt foto må ikke stoppe en udgivelse.
