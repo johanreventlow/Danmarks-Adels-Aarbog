@@ -547,9 +547,9 @@ export default function Folgesvend() {
     ? estates.map((e) => (e.ejerIds ? { ...e, ownerCount: antalEjere(e.ejerIds, model) } : e)) : estates), [estates, model]);
   // Slægtens egne besiddelser (gennem ejerne); de ukoblede bliver hos standardslægten.
   const estatesHer = useMemo(() => (estatesVist && model && slaegtPersoner && sideSlaegt
-    ? estatesVist.filter((e) => besiddelsensSlaegter(e, model, slaegtPersoner).some((s) => s.slug === sideSlaegt.slug)) : estatesVist), [estatesVist, model, slaegtPersoner, sideSlaegt]);
+    ? estatesVist.filter((e) => besiddelsensSlaegter(e, model, slaegter).some((s) => s.slug === sideSlaegt.slug)) : estatesVist), [estatesVist, model, slaegtPersoner, slaegter, sideSlaegt]);
   const denneBesiddelse = estateId ? estatesVist?.find((e) => e.id === estateId) ?? ikkeGods.find((e) => e.id === estateId) ?? null : null;
-  const besiddelsensSlaegt = denneBesiddelse && model && slaegtPersoner ? besiddelsensSlaegter(denneBesiddelse, model, slaegtPersoner)[0] : null;
+  const besiddelsensSlaegt = denneBesiddelse && model && slaegtPersoner ? besiddelsensSlaegter(denneBesiddelse, model, slaegter)[0] : null;
   const besiddelsesSlug = besiddelsensSlaegt?.slug ?? slug;
   const geoHer = useMemo(() => {
     const geo = model?.geo;

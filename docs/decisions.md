@@ -9,7 +9,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Målt på Ahlefeldt:** 144 datoer mere (92 fødsler, 52 dødsfald). Alle 144 er læst rigtigt. DAA 1948 bruger ikke »o.« og får én dato mere.
 - **Reglen er stadig lukket.** Alt andet end en ren dato springes over som før, fx et sted, »var † 1470« (en grænse, ikke en dødsdato) og
   »† o. 1575, før 1578«. De ord står kun i postens tekst og kan sættes i Redaktionen.
-- **Python og databasen har samme udtryk** og prøves mod samme eksempelfil. Blokken er ikke kørt i prod; den skal være det, før en kilde med de former importeres.
+- **Python og databasen har samme udtryk** og prøves mod samme eksempelfil. Blokken er i prod siden 2026-12-26 ([historik §120](database-historik.md)).
 ## BESLUTTET: L2 og L3 i 7b skrives som to tillæg til de udgivne personer (2026-12-26)
 
 > Projektejerens svar til [designet](superpowers/specs/2026-12-26-7b-l2-l3-tillaeg-design.md) samme dag. Skrivninger og databaseændringer i prod kræver fortsat hver sit ja.
@@ -29,6 +29,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
   [spec'en](superpowers/specs/2026-12-01-7b-samlet-importvej-design.md) lægger prod efter dem.
 - **Følge:** importen kan ikke længere fortrydes, og L2 og L3 skrives senere som tillæg til udgivne personer.
+
+## BESLUTTET: anon får EXECUTE på én private-funktion mere, så vielsen kan ses trods et skjult barn (#883 B0, 2026-12-26)
+
+- **Anon-grant:** `private.family_par_offentligt(bigint)` har EXECUTE for `anon` og `authenticated`, fordi politikkerne på `fact` kalder den. Den kan ikke kaldes med navn (ingen
+  USAGE på `private`) og svarer kun ja eller nej. SECURITY DEFINER, fordi `family_member`'s egen politik skjuler netop de medlemmer, reglen skal regne med.
+- Byggeplanen er godkendt af projektejeren samme dag; reglen selv står i beslutningen om vielsen og kilden.
 
 ## BESLUTTET: læsereglen for fakta følger konklusionens status, og anon får EXECUTE på én private-funktion (2026-12-25)
 
@@ -72,6 +78,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
 - **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
   slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den.
+- **En besiddelse står kun under ejerens egen slægt** (projektejeren 26/12). En far fra Reventlow vises på sit barns slægts sider, men hans godser gør ikke. En ejer uden
+  slægt, fx en ægtefælle, følger familien. Fravalgt: at godserne følger alle, der vises på slægtens sider.
 - **En linje, der kun er slægten selv** (slægtens eneste linje med kode, og den hedder som slægten), vises ikke som linje. Reglen er generel; der står ingen koder eller id'er i programmet.
 - **Ingen databaseændring.** Design, kendte rester og rækkefølgen kode → gennemsyn → udgivelse: [designet](superpowers/specs/2026-12-25-flere-slaegter-visning-design.md).
 
