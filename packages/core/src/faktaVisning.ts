@@ -1,8 +1,9 @@
 // Personens fakta med kilde — de rene dele af web's PersonFakta-komponent (web/src/components/PersonFakta.tsx),
 // flyttet til core (mobil-paritet, batch 7), så web og mobil bruger samme faktanavne, samme notetekst og samme
 // gruppering af »Kun i …«. Selve visningen (byggUdgaveFakta) bor i editionFacts.ts.
-import type { KunIUdgave, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
+import type { KunIUdgave, RedaktionensOplysning, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
 import { faktaVaerdierEns } from './factEquality';
+import { REDAKTION_UNDTAGET, REDAKTIONENS, type RedaktionensKilde } from './redaktionensOplysning';
 
 const NAVN: Record<string, string> = {
   navn: 'Navn', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
@@ -52,6 +53,29 @@ export const vaerdierMedSted = (vaerdier: string[], steder?: (string | null)[]):
 export const bogensNavnTekst = (l: { bogensNavn?: UdgaveFaktaLinje['bogensNavn']; valgtNavn?: UdgaveFaktaLinje['valgtNavn']; vaerdi?: string }): string | null =>
   l.bogensNavn ? `${l.bogensNavn.udgave.label} skriver: ${l.bogensNavn.vaerdi}`
     : l.valgtNavn && l.vaerdi ? `${l.valgtNavn.udgave.label} skriver: ${l.vaerdi}` : null;
+
+// #552 (spec 2026-12-23 §6.1): redaktionens oplysning på læserens side. Registrerede kilder vises under teksten, hver på sin linje.
+/** Under bogens ord og under »Kun i …«. `ved` = den af udgavens værdier, oplysningen hører til. */
+export const redaktionensTekst = (o: RedaktionensOplysning): string =>
+  `${REDAKTIONENS}${o.ved === undefined ? '' : ` til »${o.ved}«`}: ${o.vaerdi}`;
+/** Når linjens egen værdi er redaktionens: mærket foran den første af dens kilder, eller alene. */
+export const redaktionensMaerke = (kilder: RedaktionensKilde[]): RedaktionensKilde[] =>
+  (kilder.length ? kilder.map((k, i) => (i === 0 ? { ...k, tekst: `${REDAKTIONENS}. ${k.tekst}` } : k)) : [{ tekst: REDAKTIONENS, vurdering: false }]);
+
+/** Kan læserne se personen, efter dens egne mærker? Er det ukendt, om den lever (NULL), kan de ikke. */
+export const laesereKanSe = (p: { levende: boolean | null; privat: boolean | null; staged: boolean | null } | null | undefined): boolean =>
+  p?.levende === false && !p.privat && !p.staged;
+
+/** Under kildefeltet til en persons oplysning: hvad siden viser af det, redaktøren angiver. Navne og en bogs
+ *  egne ord får intet mærke, og er personen skjult for læserne, ses intet; så nævnes kun noten. Stamtræet viser dog altid den bog, »forældre ukendt« er bundet til. `bogens-ord` også, når en udgave er valgt, men ikke hvis ord det er.
+ *  `etiketAdvarer`: »skriv intet fortroligt« står allerede i feltets etiket. */
+export function kildefeltTekst({ faktatype, kilde, skjult, etiketAdvarer }: {
+  faktatype: string; kilde: 'ingen' | 'anden' | 'vurdering' | 'bogens-ord'; skjult?: boolean; etiketAdvarer?: boolean;
+}): string {
+  const noten = `Noten vises ikke på siden${etiketAdvarer ? '' : ' — skriv intet fortroligt'}.`;
+  if (skjult || REDAKTION_UNDTAGET.has(faktatype) || (kilde === 'bogens-ord' && faktatype !== 'forældre_ukendt')) return noten;
+  return kilde === 'ingen' ? `Læserne ser oplysningen. ${noten}` : 'Læserne ser kilden, når oplysningen står som redaktionens';
+}
 
 /**
  * Født i slægten (projektejeren 30/11, #537 variant A): slægtsnavnet kommer fra linjen, aldrig fra et fødenavn. Derfor

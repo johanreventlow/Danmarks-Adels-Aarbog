@@ -331,7 +331,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
             ListEmptyComponent={(
               <>
                 <Body>{skjulteSteder ? skjulteStederTekst(filtre, tomMedAlleLag)
-                  :`Aarbogen har ingen kortlagte steder for ${navn}`}</Body>
+                  :`Ingen kortlagte steder registreret for ${navn}`}</Body>
                 <ArkKnap tekst="Åbn personen" rolle="link" onTryk={() => router.push(`/person/${personId}`)} />
               </>
             )}
@@ -392,7 +392,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
         )}
         {visNaerListe && listeSteder.length === 0 && steder.length > 0 && (
           <>
-            <Body>Ingen steder fra Aarbogen inden for 50 km</Body>
+            <Body>Ingen registrerede steder inden for 50 km</Body>
             <ArkKnap tekst="Vis Danmark" onTryk={visDanmark} />
           </>
         )}

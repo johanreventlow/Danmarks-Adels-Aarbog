@@ -27,6 +27,9 @@ const EGNE_FEJL: Readonly<Record<string, string>> = {
   EMBEDE_AENDRET_IMENS: 'Embedet er ændret, siden du åbnede det, så intet er gemt. Hent siden igen, og prøv på ny.',
   EMBEDE_FORVENTNING_MANGLER: 'Intet er gemt. Hent siden igen, og prøv på ny.',
   EMBEDE_UAENDRET: 'Der er ikke ændret noget, så intet er gemt. Ret rollen, perioden eller »nævnt som«.',
+  EJERFORHOLD_PERIODE: 'Perioden mangler et årstal. Skriv et årstal, eller lad feltet stå tomt.',
+  EJERFORHOLD_ROLLE: 'Kun forholdene ejer, medejer, panthaver, forpagter og lejer kan rettes her. Intet er gemt.',
+  ESTATE_IKKE_GODS: 'Posten er markeret »ikke et gods«, så det kan ikke lade sig gøre. Intet er gemt.',
   EJERFORHOLD_UAENDRET: 'Der er ikke ændret noget, så intet er gemt. Ret rollen eller perioden.',
   EJERFORHOLD_KILDE_UKLAR: 'Det er ikke afklaret, hvilken kilde ejerforholdet bygger på, så intet er gemt.',
   ESTATE_FLYT_SAMTIDIG: 'Et ejerforhold blev ændret, mens du gemte, så intet er gemt. Hent siden igen, og prøv på ny.',
@@ -37,10 +40,11 @@ const EGNE_FEJL: Readonly<Record<string, string>> = {
 
 // Godsfunktionerne (#471) kaster »KODE: forklaring på dansk« — returnér forklaringen uden koden, ellers null.
 export function godsFejlTekst(message: string): string | null {
-  const egen = /\b(EMBEDE_[A-Z_]+|ORGANISATION_[A-Z_]+|EJERFORHOLD_[A-Z_]+|ESTATE_FLYT_SAMTIDIG|RELATION_FINDES_IKKE|KILDE_UKENDT): ([^\n]+)/.exec(message);
+  const egen = /\b(EMBEDE_[A-Z_]+|ORGANISATION_[A-Z_]+|EJERFORHOLD_[A-Z_]+|ESTATE_FLYT_SAMTIDIG|ESTATE_IKKE_GODS|RELATION_FINDES_IKKE|KILDE_UKENDT): ([^\n]+)/.exec(message);
   if (egen && EGNE_FEJL[egen[1]]) {
-    // EMBEDE_PERIODE har to årsager.
-    if (egen[1] === 'EMBEDE_PERIODE' && egen[2].includes('slutter før')) return 'Perioden slutter, før den starter. Ret årstallene, og gem igen.';
+    // Perioderne har to årsager, og »ikke et gods« har en særlig ved sammenlægning.
+    if (egen[1] === 'ESTATE_IKKE_GODS' && egen[2].includes('kan ikke markeres')) return 'Godset indgår i en sammenlægning og kan ikke markeres »ikke et gods«. Intet er gemt.';
+    if (egen[1].endsWith('_PERIODE') && egen[2].includes('slutter før')) return 'Perioden slutter, før den starter. Ret årstallene, og gem igen.';
     return EGNE_FEJL[egen[1]];
   }
   const m = /\b(?:EMBEDE_[A-Z_]+|ORGANISATION_[A-Z_]+|ESTATE_[A-Z_]+|EJERFORHOLD_[A-Z_]+|KILDE_[A-Z_]+|PERSON_FINDES_IKKE|RELATION_BOGENS_UDSAGN|STED_AENDRET_IMENS|GODS_AENDRET_IMENS): ([^\n]+)/.exec(message);

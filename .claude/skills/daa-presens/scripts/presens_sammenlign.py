@@ -37,7 +37,7 @@ from presens_parser import laes_dato, navnloes_aegtefaelle  # noqa: E402
 
 UDFALD = ("bekraeftet", "nyt", "aendret", "modstrid", "ikke_genfundet")
 SKIFTENDE = ("titel", "stilling")
-_STEDORD = {"kbh": "københavn", "frbg": "frederiksberg", "chbg": "charlottenborg", "hamburg": "hamborg",
+_STEDORD = {"kbh": "københavn", "kbhvn": "københavn", "frbg": "frederiksberg", "chbg": "charlottenborg", "hamburg": "hamborg",
             "potzdam": "potsdam", "eckernförde": "egernførde", "skt": "sankt", "st": "sankt"}
 _ACCENT = str.maketrans("éèêëáàâíìîïóòôúùûÿýç", "eeeeaaaiiiiooouuuyyc")
 _SOGNORD = {"k", "kirke", "klosterkirke", "sogn", "sg", "sv"}

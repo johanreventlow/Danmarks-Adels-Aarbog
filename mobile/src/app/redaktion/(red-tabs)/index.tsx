@@ -12,6 +12,8 @@ import { Border, Colors, Radius } from '../../../theme/tokens';
 export default function Dashboard() {
   const router = useRouter();
   const model = useStore((s) => s.model);
+  // Navnene slås først op i redaktionens model: kun den hentes igen efter et gem (#860 R39-10).
+  const redaktionModel = useStore((s) => s.redaktionModel);
   const aux = useStore((s) => s.aux);
   const session = useStore((s) => s.session);
   const rolle = useStore((s) => s.rolle);
@@ -68,7 +70,7 @@ export default function Dashboard() {
               TIL GENNEMSYN · {konflikter.length} UENIGE FELTER
             </Mono>
             {konflikter.map((k) => {
-              const navn = model?.byId[k.personId]?.name ?? `#${k.personId}`;
+              const navn = (redaktionModel?.byId[k.personId] ?? model?.byId[k.personId])?.name ?? `#${k.personId}`;
               return (
                 <Pressable key={`${k.personId}-${k.factId}`} style={styles.konfliktRow}
                   onPress={() => router.push(`/redaktion/person/${k.personId}` as never)}>

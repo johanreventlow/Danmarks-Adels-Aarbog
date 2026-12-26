@@ -35,6 +35,8 @@ vi.mock('../../data/vielser', () => ({
 const { loadModel } = await import('../../data/model');
 const { hentKreds, navneramme } = await import('../../data/kreds');
 const { PersonSide } = await import('../PersonSide');
+const { SlaegterProvider } = await import('../../data/useSlaegter');
+const SLAEGTSLISTE = { slaegter: [{ id: '1', slug: 'vintermaane', navn: 'Vintermåne' }], klar: true, fejl: false, proevIgen: () => {} };
 
 const facit = laesFacit();
 const intet = () => {};
@@ -45,6 +47,9 @@ beforeAll(async () => {
   fuld = await loadModel();
 });
 afterEach(cleanup);
+
+const foraeldreUkendt = (p: string) => facit.fuld.foraeldre_ukendt.fakta.some((f) => String(f.subjekt_id) === p
+  && facit.fuld.foraeldre_ukendt.konklusioner.some((k) => String(k.target_id) === String(f.id) && k.valgt_assertion_id != null));
 
 // En opdigtet detalje, som Folgesvend ville give siden: tekst og fakta for personens egne poster, og modellens egen udgavekontekst. Biografien nævner
 // en person uden for kredsen (60), en kopi (2) og en skjult person (40).
@@ -70,6 +75,8 @@ function lavDetalje(model: FamilieModel, id: string): PersonDetailData {
       rows: poster.flatMap((p) => [
         raekke(p, 1, { faktatype: 'navn', vaerdi_tekst: `Prøvenavn ${p}` }), raekke(p, 2, { faktatype: 'fødsel', date_raw: `18${10 + (Number(p) % 80)}` }),
         raekke(p, 3, { faktatype: 'titel', vaerdi_tekst: 'Greve' }),
+        // »Forældre ukendt« er ikke med i kredsen, men i de fakta, databasen giver siden.
+        ...(foraeldreUkendt(p) ? [raekke(p, 4, { faktatype: 'forældre_ukendt', vaerdi_tekst: 'forælder ukendt' })] : []),
       ]),
       udgaver: model.udgaver ?? [], udgaveForPersonRaekke: model.udgaveForPersonRaekke ?? {}, fritekstKilde: {}, slukketEnighed: new Set(),
       stedForFakta: { [`${id}2`]: { stedId: 900, navn: 'Prøveby', detalje: null, faktatype: 'fødsel', parentId: null, forfaedre: [] } },
@@ -80,12 +87,13 @@ function lavDetalje(model: FamilieModel, id: string): PersonDetailData {
 type Tegning = { henter: string; udgaver: Record<string, string> };
 async function tegn(model: AppModel | KredsModel, id: string): Promise<Tegning> {
   const side = (detail: PersonDetailData | null) => (
-    <PersonSide model={model} focusId={id} detail={detail} detailError={null} onRetry={intet} onVisPerson={intet} onFindSlaegtskab={intet} onSlaegt={intet}
-      loggetInd={false} onLogin={intet} erBogmaerket={false} onToggleBogmaerke={intet} />
+    <SlaegterProvider value={SLAEGTSLISTE}><PersonSide model={model} focusId={id} detail={detail} detailError={null} onRetry={intet} onVisPerson={intet} onFindSlaegtskab={intet} onSlaegt={intet}
+      loggetInd={false} onLogin={intet} erBogmaerket={false} onToggleBogmaerke={intet} /></SlaegterProvider>
   );
   const { container, rerender } = render(side(null));
   await act(async () => {}); // vielserne lander
-  const henter = container.innerHTML;
+  // Før detaljen er hentet, ved kun hele slægtens model, at forældrene er registreret som ukendte.
+  const henter = container.innerHTML.replace('Forældrene kendes ikke ifølge bogen.', 'Ikke registreret endnu.');
   rerender(side(lavDetalje(model, id)));
   await act(async () => {});
   const udgaver: Record<string, string> = { standard: container.innerHTML };
@@ -178,7 +186,7 @@ describe('rammen, mens den næste persons kreds er på vej', () => {
         const foer = del();
         expect(foer.aar === null).toBe(!fuld.byId[til].years);
         expect(familie().textContent, `${fra.fokusId} → ${til}`).toBe('FamilieHenter …');
-        expect(container.textContent).not.toMatch(/Ingen børn|Ikke angivet/);
+        expect(container.textContent).not.toMatch(/Ingen børn|Ikke registreret/);
         const { textContent: hoved } = container.querySelector('header')!; // hverken statuslinje eller noter: de kan afhænge af familien
         expect(hoved).toBe([container.querySelector('header')!.children[0], h1, ...(foer.aar ? [h1.nextElementSibling!] : [])].map((e) => e.textContent).join(''));
         rerender(side(viste[til], false));

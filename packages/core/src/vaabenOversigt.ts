@@ -3,7 +3,7 @@ import type { Model } from './types';
 
 export type VaabenRaekke = { id: string; blasonering: string; note: string };
 export type VaabenKobling = { ejerType: 'slaegt' | 'lineage'; ejerId: string; vaabenId: string };
-export type VaabenLinje = { id: string; navn: string };
+export type VaabenLinje = { id: string; navn: string; slaegtId?: string | null };
 export type VaabenVisning<M> = { vaaben: VaabenRaekke; farve: M | null; maerke: M | null };
 export type VaabenOversigt<M> = {
   slaegt: VaabenVisning<M> | null;
@@ -24,10 +24,11 @@ export function vaabenFarve<M extends { maerke?: boolean }>(
 }
 
 export function vaabenOversigt<M extends { id: string; maerke?: boolean }>({
-  vaaben, koblinger, medierPrVaaben, linjer, slaegtId, brugbar = () => true,
+  vaaben, koblinger, medierPrVaaben, linjer, slaegtId, brugbar = () => true, medOevrige = true,
 }: {
   vaaben: VaabenRaekke[]; koblinger: VaabenKobling[]; medierPrVaaben: Record<string, M[]>;
   linjer: VaabenLinje[]; slaegtId: string | null; brugbar?: (m: M) => boolean;
+  medOevrige?: boolean; // våben uden kobling hører ikke til en bestemt slægt og vises kun hos standardslægten
 }): VaabenOversigt<M> {
   const maerkeIder = new Set(
     Object.values(medierPrVaaben).flat().filter((m) => m.maerke === true).map((m) => m.id),
@@ -46,11 +47,12 @@ export function vaabenOversigt<M extends { id: string; maerke?: boolean }>({
   return {
     slaegt: slaegtsKobling ? prId.get(slaegtsKobling.vaabenId) ?? null : null,
     linjer: linjer.flatMap((linje) => {
+      if (slaegtId != null && linje.slaegtId != null && linje.slaegtId !== slaegtId) return [];
       const vaabenId = prLinje.get(linje.id);
       const visning = vaabenId == null ? undefined : prId.get(vaabenId);
       return visning ? [{ linje, vaaben: visning }] : [];
     }),
-    oevrige: visninger.filter((v) => !koblet.has(v.vaaben.id)),
+    oevrige: medOevrige ? visninger.filter((v) => !koblet.has(v.vaaben.id)) : [],
     maerkeIder,
   };
 }

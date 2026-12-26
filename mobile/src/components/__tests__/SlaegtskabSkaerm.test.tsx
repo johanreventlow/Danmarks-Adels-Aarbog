@@ -26,13 +26,13 @@ function vis(model: Model) {
 const model = (db: Partial<Db> = {}) => buildModel({ persons: personer, unions: [], parentChild: [], ...db });
 
 const GAMMEL = 'Ingen påvist forbindelse';
-const NY = 'Aarbogen viser ingen forbindelse';
+const NY = 'Ingen forbindelse registreret';
 
 it('ægtepar uden fælles ane: »Ægtefæller« og teksten i stedet for den gamle etiket', () => {
   vis(model({ unions: [{ id: 'u1', p1: 'A', p2: 'B', p2_name: null, year: null }] }));
 
   expect(screen.getByText('Ægtefæller')).toBeOnTheScreen();
-  const tekst = screen.getByText('Aarbogen viser ingen fælles ane for Anna Testsen og Bent Prøvesen.');
+  const tekst = screen.getByText('Der er ikke registreret en fælles ane for Anna Testsen og Bent Prøvesen.');
   expect(tekst.props.numberOfLines).toBeUndefined();
   expect(screen.queryByText(GAMMEL)).toBeNull();
 });
@@ -48,7 +48,7 @@ it('to personer i hver sin linje: sætningen nævner begge linjer', () => {
   vis(m);
 
   expect(screen.getByText(NY)).toBeOnTheScreen();
-  expect(screen.getByText('Anna Testsen hører til den nordlige linje og Bent Prøvesen til den sydlige linje. Aarbogen viser ikke, hvordan linjerne hænger sammen.')).toBeOnTheScreen();
+  expect(screen.getByText('Anna Testsen hører til den nordlige linje og Bent Prøvesen til den sydlige linje. Det er ikke registreret, hvordan linjerne hænger sammen.')).toBeOnTheScreen();
   expect(screen.queryByText(GAMMEL)).toBeNull();
 });
 
@@ -56,7 +56,7 @@ it('ingen fælles ane i øvrigt: overskrift og forklaring', () => {
   vis(model());
 
   expect(screen.getByText(NY)).toBeOnTheScreen();
-  expect(screen.getByText('Aarbogen viser ingen fælles ane for Anna Testsen og Bent Prøvesen. Forbindelsen regnes kun gennem forældre og børn, som bogen angiver dem; ægteskab tæller ikke.')).toBeOnTheScreen();
+  expect(screen.getByText('Der er ikke registreret en fælles ane for Anna Testsen og Bent Prøvesen. Forbindelsen regnes kun gennem forældre og børn, som de er registreret; ægteskab tæller ikke.')).toBeOnTheScreen();
   expect(screen.queryByText(GAMMEL)).toBeNull();
 });
 
@@ -66,7 +66,7 @@ it('med fælles ane: etiketten er uændret, og der vises ingen forklaring', () =
   expect(screen.getByText('Søskende')).toBeOnTheScreen();
   expect(screen.getByText('Fælles ane: Frede Opdigtet')).toBeOnTheScreen();
   expect(screen.queryByText(NY)).toBeNull();
-  expect(screen.queryByText(/Aarbogen viser ingen/)).toBeNull();
+  expect(screen.queryByText(/ikke registreret|Ingen forbindelse/)).toBeNull();
 });
 
 it('svaret siges til skærmlæseren, når det er nyt, og ikke igen ved samme svar (R38-30)', () => {
@@ -77,7 +77,7 @@ it('svaret siges til skærmlæseren, når det er nyt, og ikke igen ved samme sva
   render(<RelateScreen />);
   expect(sig).not.toHaveBeenCalled();
   act(() => useStore.setState({ relB: 'B' }));
-  expect(sig.mock.calls).toEqual([['Ægtefæller. Aarbogen viser ingen fælles ane for Anna Testsen og Bent Prøvesen.', { queue: true }]]);
+  expect(sig.mock.calls).toEqual([['Ægtefæller. Der er ikke registreret en fælles ane for Anna Testsen og Bent Prøvesen.', { queue: true }]]);
   act(() => useStore.setState({ model: { ...m } }));
   expect(sig).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: 'Første person: Anna Testsen. Skift' })).toBeOnTheScreen();

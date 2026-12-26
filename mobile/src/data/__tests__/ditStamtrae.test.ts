@@ -106,7 +106,7 @@ describe('sammenlignSvar', () => {
 
   test('ingen blodsforbindelse', () => {
     expect(sammenlignSvar(model, 'far', 'ubeslaegtet', 'Dig')).toEqual({
-      art: 'ingen', til: model.byId.ubeslaegtet, svar: 'Ingen blodsforbindelse i Aarbogen',
+      art: 'ingen', til: model.byId.ubeslaegtet, svar: 'Ingen blodsforbindelse registreret',
     });
   });
 

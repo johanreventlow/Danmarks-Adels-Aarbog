@@ -8,6 +8,9 @@ import { ViewHeader, Avatar, BookmarkFlag } from './primitives';
 import { Tilstand, tilstandSekundaer } from './Tilstand';
 import { buildBookmarkList, type BookmarkSort } from '../data/bookmarks';
 import type { Model } from '../data/types';
+import { sammeSlaegtsnavn, slaegtIdAfNoegle } from '@daa/core';
+import { slaegtOgLinje } from '../data/slaegter';
+import { useSlaegter } from '../data/useSlaegter';
 
 export function BookmarksView({ model, ids, sort, setSort, onPick, onRemove, loggedIn, onRequireLogin, fejl = false, onRetry }: {
   model: Model; ids: string[]; sort: BookmarkSort; setSort: (s: BookmarkSort) => void;
@@ -19,13 +22,21 @@ export function BookmarksView({ model, ids, sort, setSort, onPick, onRemove, log
   // ids er nu en stabil array-reference fra Folgesvend (useMemo på bookmarks.ids) — memoisér
   // også selve grupperingen her, så et re-render der ikke ændrer bogmærker ikke sorterer igen.
   const groups = useMemo(() => buildBookmarkList(ids, model, sort), [ids, model, sort]);
+  const { slaegter } = useSlaegter();
+  // Med flere slægter siger gruppens overskrift slægten; uden grupper (A–Å) står den ved hver person.
+  const overskrift = (linje: string, navn: string) => {
+    const s = slaegter.length > 1 ? slaegter.find((x) => x.id != null && x.id === slaegtIdAfNoegle(linje))?.navn : undefined;
+    return s && !sammeSlaegtsnavn(s, navn) ? `${s} · ${navn}` : navn;
+  };
+  const undertekst = (p: Model['persons'][number]) =>
+    [p.years, sort === 'navn' && slaegter.length > 1 ? slaegtOgLinje(model, p.id, null, slaegter) : null].filter(Boolean).join(' · ');
   const total = groups.reduce((n, g) => n + g.people.length, 0);
 
   return (
     <div style={{ padding: '30px clamp(16px, 4vw, 40px) 50px', maxWidth: 640 }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 18 }}>
         <div>
-          <ViewHeader title="Mine bogmærker" />
+          <ViewHeader title="Mine bogmærker" slaegt={slaegter.length > 1 ? null : undefined} />
           <div style={{ fontFamily: T.mono, fontSize: 11.5, color: T.inkMuted, marginTop: -4 }}>{total} {total === 1 ? 'bogmærke' : 'bogmærker'}</div>
         </div>
         <div role="group" aria-label="Sortering" style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 10, padding: 3, gap: 3, flex: 'none' }}>
@@ -61,7 +72,7 @@ export function BookmarksView({ model, ids, sort, setSort, onPick, onRemove, log
         groups.map((g) => (
           <div key={g.linje ?? 'flat'} style={{ marginBottom: 20 }}>
             {g.linje != null && (
-              <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted, margin: '6px 0 10px' }}>{g.navn}</div>
+              <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted, margin: '6px 0 10px' }}>{overskrift(g.linje, g.navn)}</div>
             )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {g.people.map((p) => (
@@ -69,7 +80,7 @@ export function BookmarksView({ model, ids, sort, setSort, onPick, onRemove, log
                   <Avatar n={p.name} size={32} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <Link href={personPath(p.id)} onNavigate={() => onPick(p.id)} stopPropagation style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600, lineHeight: 1.05, display: 'block' }}>{p.name}</Link>
-                    {p.years && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 1 }}>{p.years}</div>}
+                    {undertekst(p) && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 1 }}>{undertekst(p)}</div>}
                   </div>
                   <BookmarkFlag active onClick={() => onRemove(p.id)} />
                 </div>

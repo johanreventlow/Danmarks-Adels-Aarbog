@@ -6,11 +6,12 @@ import { tagVersion } from './tidligKreds';
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, samlEmbeder, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, egneKilderFraSvar, kildeopslagIder, type PaastandMedCitationer, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, samlEmbeder, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
-import { hentGeoDetaljer, hentPersonDetaljer } from './geoDatoer';
+import { hentSlaegtRaekker } from './slaegtRaekker';
+import { hentGeoDetaljer, hentPersonDetaljer } from './stedDetaljer';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
 
 // Rå narrativ-række med source-join (PostgREST embedded resource).
@@ -87,7 +88,7 @@ function dedupBy<T>(arr: T[], key: (t: T) => string): T[] {
 
 // ejerIds: rå person-id'er med en besiddelsesrolle (ejer, medejer, panthaver; før samme_som-fletning); ownerCount tælles om mod modellen i Folgesvend.
 export type EstateItem = { id: string; navn: string; slags: string; ownerCount: number; ejerIds?: string[] };
-export type ArmsItem = VaabenRaekke & { media: MediaItem[] };
+export type ArmsItem = VaabenRaekke & { media: MediaItem[]; slaegtSlug?: string }; // slaegtSlug: den slægt, våbnet er koblet til; udeladt = standardslægten
 export type EstateInfo = { narrativ: string; sted: string; media: MediaItem[] };
 
 type RawEstate = { id: number; navn: string | null; slags: string | null };
@@ -183,9 +184,9 @@ export function fetchVaabenGrundlag(): Promise<VaabenGrundlag> {
       getAll<{ subjekt_type: VaabenKobling['ejerType']; subjekt_id: number; objekt_id: number }>(() =>
         supabase.from('relation').select('subjekt_type,subjekt_id,objekt_id')
           .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id')),
-      getAll<{ id: number; navn: string | null; kode: string | null }>(() =>
-        supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }).order('id')),
-      getAll<{ id: number; slug: string }>(() => supabase.from('slaegt').select('id,slug').order('id')),
+      getAll<{ id: number; navn: string | null; kode: string | null; slaegt_id: number | null }>(() =>
+        supabase.from('lineage').select('id,navn,kode,slaegt_id').order('kode', { ascending: true }).order('id')),
+      hentSlaegtRaekker(),
     ]);
     // Galleriet må kun vises, når mærkekoblingerne kunne læses.
     const medier = await fetchObjectMedia('coat_of_arms', vaaben.map((v) => Number(v.id)), { kastVedFejl: true });
@@ -193,8 +194,8 @@ export function fetchVaabenGrundlag(): Promise<VaabenGrundlag> {
       vaaben,
       koblinger: relationer.map((r) => ({ ejerType: r.subjekt_type, ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
       medierPrVaaben: Object.fromEntries(medier),
-      linjer: linjer.map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn', kode: l.kode })),
-      slaegtIdBySlug: Object.fromEntries(slaegter.map((s) => [s.slug, String(s.id)])),
+      linjer: linjer.map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn', kode: l.kode, slaegtId: l.slaegt_id == null ? null : String(l.slaegt_id) })),
+      slaegtIdBySlug: Object.fromEntries(slaegter.flatMap((s) => (s.slug ? [[s.slug, String(s.id)]] : []))),
     };
   }, TOMT_VAABENGRUNDLAG, 'fetchVaabenGrundlag');
 }
@@ -378,25 +379,28 @@ function efterTeksten<T>(loefte: Promise<T>, label: string): { nu: () => T | nul
   return { nu: () => landet, senere };
 }
 
-// Redaktørens egen kildetekst (citation uden source_id) for valgte påstande uden kilde og uden bogpost.
-// Enhver fejl giver {} — fakta vises stadig; det er ikke en faktafejl. Typer, fakta-visningen udelader
-// (forældrefamilie, forældre_ukendt), udløser intet opslag: personsiden må ikke betale for dem.
-async function fetchFritekstKilde(rows: PublicPersonFactRow[]): Promise<Record<string, string[]>> {
-  const ids = [...new Set(rows
-    .filter((r) => r.chosen === true && r.source_id == null && !r.record_ref && !FAKTA_UDELADT.includes(r.faktatype))
-    .map((r) => r.assertion_id))];
-  if (!ids.length) return {};
+// Hvem har skrevet de påstande, der hverken har kilde eller bogpost, og hvilken kildetekst hører til dem (#552, spec
+// 2026-12-23 §6.1)? Reglen står i @daa/core (kildeopslagIder, egneKilderFraSvar); her hentes. Enhver fejl, også et svar
+// uden alle de spurgte påstande, giver tomme felter og fejlet = true — fakta vises stadig; det er ikke en faktafejl.
+// Ingen bidder (mobilen har dem): svaret gælder én persons påstande, og opslaget skal være ét. Id'erne står i adressen
+// med op til ca. 10 tegn hver, så grænsen for en adresse (omkring 16 kB) nås først omkring 1.500 påstande.
+type EgneKilder = { fritekstKilde: Record<string, string[]>; egneUdenKilde: ReadonlySet<string>; fejlet: boolean };
+
+async function fetchEgneKilder(rows: PublicPersonFactRow[]): Promise<EgneKilder> {
+  const ids = kildeopslagIder(rows);
+  const tomt = (fejlet: boolean): EgneKilder => ({ fritekstKilde: {}, egneUdenKilde: new Set(), fejlet });
+  if (!ids.length) return tomt(false);
   try {
-    const res = await supabase.from('citation').select('assertion_id,citat_tekst').is('source_id', null).in('assertion_id', ids as number[]);
-    if (res.error) return {};
-    const ud: Record<string, string[]> = {};
-    for (const c of (res.data ?? []) as unknown as { assertion_id: number | string; citat_tekst: string | null }[]) {
-      if (!c.citat_tekst || !c.citat_tekst.trim()) continue;
-      (ud[String(c.assertion_id)] ??= []).push(c.citat_tekst);
-    }
-    return ud;
+    // .is på den indlejrede tabel (uden !inner): noter på registrerede kilder sendes ikke til læserens browser.
+    const res = await supabase.from('assertion').select('id,uforanderlig,citation(citat_tekst,source_id)')
+      .is('citation.source_id', null).in('id', ids as unknown as number[]);
+    if (res.error || !Array.isArray(res.data)) return tomt(true);
+    const raekker = res.data as unknown as PaastandMedCitationer[];
+    const faaet = new Set(raekker.map((a) => String(a.id)));
+    if (ids.some((id) => !faaet.has(id))) return tomt(true);
+    return { ...egneKilderFraSvar(rows, raekker), fejlet: false };
   } catch {
-    return {};
+    return tomt(true);
   }
 }
 
@@ -488,7 +492,7 @@ export function nulstilKontraktVersion(): void { kontraktVersion = null; }
 // redaktoer: kalderen er logget ind med rollen redaktion (kladder for ikke-offentlige medlemmer, se ovenfor).
 // Kaster ved fejl (review 36 K4): begge kaldere (personpanelet/-siden og præsenslisten) viser fejlen og kan prøve igen,
 // så et fejlet relations-, navne- eller kildeopslag må ikke blive til en tom person. Bevidst tolerante delopslag:
-// fakta (factsError), redaktørens fritekstkilder og kladder, billeder (media.ts) og citationer (laesCitationer).
+// fakta (factsError), opslaget af redaktørens kilder (kildeopslagFejlet) og kladder, billeder (media.ts) og citationer (laesCitationer).
 // delt (personsiden, #622 trin 4): svaret kommer, når teksten er der; navne og kilder følger i SideDetalje's navneSenere og kilderSenere, og en
 // fejl dér står i svaret i stedet for at blive kastet.
 type DetaljeKontekst = { udgaver: Udgave[]; udgaveForPersonRaekke: Record<string, string> };
@@ -564,7 +568,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
           if (!res || res.error || !Array.isArray(res.data)) return null;
           const rows = res.data as PublicPersonFactRow[];
           // Med fakta, ikke bagefter: kildeteksten afgør, hvilken udgave et faktum hører til.
-          return { rows, fritekstKilde: await fetchFritekstKilde(rows) };
+          return { rows, kilder: await fetchEgneKilder(rows) };
         })
         // .catch, ikke then(_, fejl): også et kast i selve svarbehandlingen må kun ramme fakta-sektionen.
         .catch(() => null),
@@ -608,7 +612,9 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         rows: factRows,
         udgaver: udgaveKontekst?.udgaver ?? [],
         udgaveForPersonRaekke: udgaveKontekst?.udgaveForPersonRaekke ?? {},
-        fritekstKilde: fakta?.fritekstKilde ?? {},
+        fritekstKilde: fakta!.kilder.fritekstKilde,
+        egneUdenKilde: fakta!.kilder.egneUdenKilde,
+        ...(fakta!.kilder.fejlet ? { kildeopslagFejlet: true as const } : {}),
         slukketEnighed: SLUKKET_ENIGHED,
         stedForFakta: stedSvar ?? {},
       }
@@ -635,7 +641,10 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
 export { byggAboutSections };
 export type { AboutSection, RawAboutRow, RawAboutLineage };
 
-export async function fetchAbout(): Promise<AboutSection[]> {
+// Alle slægters rækker i ét svar; siden vælger sin egen slægts med byggAboutSections.
+export type AboutRaekker = { rows: RawAboutRow[]; lineageRows: RawAboutLineage[] };
+
+export async function fetchAbout(): Promise<AboutRaekker> {
   // Håndfuld rækker (6 subjekter × få udgaver) — ingen getAll-paginering nødvendig. Rå cast
   // (samme mønster som RawNarr ovenfor): Supabases genererede typer for et embedded
   // source_id(...)-join matcher ikke automatisk to-en-kardinalitet.
@@ -643,9 +652,9 @@ export async function fetchAbout(): Promise<AboutSection[]> {
     // privat filtreres i query (matcher fetchPersonDetail/fetchEstateInfo); RLS gater også
     // privat for anon+auth — empirisk verificeret mod prod 2026-07-12.
     supabase.from('narrative').select('id,subjekt_type,subjekt_id,source_id,tekst,source:source_id(slags,titel,aar,udgave)').in('subjekt_type', ['slaegt', 'lineage']).eq('privat', false),
-    supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }),
+    supabase.from('lineage').select('id,navn,kode,slaegt_id').order('kode', { ascending: true }),
   ]);
   const rows = (orThrow(narr, 'fetchAbout/narrative') ?? []) as unknown as RawAboutRow[];
   const lineageRows = (orThrow(lin, 'fetchAbout/lineage') ?? []) as RawAboutLineage[];
-  return byggAboutSections(rows, lineageRows);
+  return { rows, lineageRows };
 }

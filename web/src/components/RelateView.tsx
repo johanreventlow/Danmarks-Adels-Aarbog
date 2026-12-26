@@ -10,6 +10,8 @@ import { faellesAneTekst, ingenForbindelseTekst, slaegtledTekst, vejTrin } from 
 import type { IngenForbindelse } from '../data/slaegtskab';
 import { PersonVaelger } from './PersonVaelger';
 import type { Model } from '../data/types';
+import { traeSlug } from '../data/slaegter';
+import { useSlaegter } from '../data/useSlaegter';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { delLink, type DelUdfald } from '../data/delLink';
 import { kunSkaermlaeser, useMeldOp } from './skaermlaeser';
@@ -17,11 +19,10 @@ import { kunSkaermlaeser, useMeldOp } from './skaermlaeser';
 const etiket: CSSProperties = { margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '0.16em', textTransform: 'uppercase' };
 const knap: CSSProperties = { fontFamily: T.sans, fontSize: 14, lineHeight: '20px', fontWeight: 600, padding: '10px 16px', borderRadius: 11, cursor: 'pointer', textDecoration: 'none' };
 
-export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: {
+export function RelateView({ model, relA: relAUrl, relB, meId, onVaelg }: {
   model: Model | null;
   relA: string | null; relB: string | null; // kanoniske id'er fra adressen (kan pege på en person, der ikke findes)
   meId: string | null;
-  slug: string;
   onVaelg: (a: string | null, b: string | null) => void;
 }) {
   const smal = useSmalSkaerm();
@@ -66,15 +67,16 @@ export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: 
       {!model ? <p style={{ margin: 0, fontSize: 15, color: T.inkMuted }}>Henter Aarbogen …</p>
         : !a || !b ? <p style={{ margin: 0, fontSize: 15, lineHeight: '24px', color: T.inkSecondary, maxWidth: '52em' }}>Vælg to personer for at se, om og hvordan Aarbogen forbinder dem.</p>
         : rel && <Resultat key={`${a.id}|${b.id}`} model={model} lines={rel.lines} found={rel.found}
-          ingen={rel.found ? null : ingenForbindelseTekst(model, a.id, b.id)} aNavn={a.name} bNavn={b.name} delSti={slaegtskabPath(a.id, b.id)} slug={slug} smal={smal} onSvar={setSvar} />}
+          ingen={rel.found ? null : ingenForbindelseTekst(model, a.id, b.id)} aNavn={a.name} bNavn={b.name} delSti={slaegtskabPath(a.id, b.id)} smal={smal} onSvar={setSvar} />}
     </div>
   );
 }
 
-function Resultat({ model, lines, found, ingen, aNavn, bNavn, delSti, slug, smal, onSvar }: {
+function Resultat({ model, lines, found, ingen, aNavn, bNavn, delSti, smal, onSvar }: {
   model: Model; lines: RelationLine[]; found: boolean; ingen: IngenForbindelse | null;
-  aNavn: string; bNavn: string; delSti: string; slug: string; smal: boolean; onSvar: (tekst: string) => void;
+  aNavn: string; bNavn: string; delSti: string; smal: boolean; onSvar: (tekst: string) => void;
 }) {
+  const { slaegter } = useSlaegter();
   const [vej, setVej] = useState(0);
   const [kopieret, setKopieret] = useState<DelUdfald | null>(null);
   // Telefonen deler med sin egen delemenu; bred skærm kopierer (fase 9).
@@ -128,7 +130,7 @@ function Resultat({ model, lines, found, ingen, aNavn, bNavn, delSti, slug, smal
         {korrob && <p style={{ margin: 0, fontSize: 14, lineHeight: '21px', color: T.inkMutedOnInverse }}>✓ {korrob}</p>}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
           <button type="button" onClick={() => { void kopier(); }} style={{ ...knap, border: 0, background: T.surfaceRaised, color: T.ink }}>{smal ? 'Del resultatet' : 'Kopiér link til resultatet'}</button>
-          {!samme && <Link href={stamtraePath(slug, line.lcaId)} style={{ ...knap, border: '1px solid rgba(251,248,241,0.35)', color: T.inkOnInverse }}>Vis fælles ane i stamtræet</Link>}
+          {!samme && <Link href={stamtraePath(traeSlug(model, line.lcaId, slaegter), line.lcaId)} style={{ ...knap, border: '1px solid rgba(251,248,241,0.35)', color: T.inkOnInverse }}>Vis fælles ane i stamtræet</Link>}
         </div>
         <p role="status" aria-live="polite" style={{ margin: 0, minHeight: 20, fontSize: 13, color: T.inkMutedOnInverse }}>
           {kopieret === 'kopieret' ? 'Linket er kopieret.' : kopieret === 'fejl' ? 'Linket kunne ikke kopieres. Kopiér adressen fra browserens adresselinje.' : ''}

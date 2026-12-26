@@ -379,8 +379,10 @@ begin
     'coat_of_arms','slaegt','lineage','lineage_scheme','lineage_scheme_entry',
     'lineage_scheme_entry_lineage','family','historical_event'
   ] loop
-    execute format('grant select on table public.%I to anon, authenticated;', t);
+    -- ALTER før GRANT: GRANT ændrer tabellens pg_class-række uden at låse tabellen, og en samtidig (auto)ANALYZE
+    -- deadlocker så med ALTER (40P01).
     execute format('alter table public.%I enable row level security;', t);
+    execute format('grant select on table public.%I to anon, authenticated;', t);
     execute format('drop policy if exists anon_read on public.%I;', t);
     execute format('create policy anon_read on public.%I for select to anon using (true);', t);
     -- authenticated (medlem/forsker/redaktion): samme offentlige adgang som anon — disse
@@ -525,8 +527,12 @@ create policy anon_read on public.family_member for select to anon
 grant select on table public.fact to anon;
 alter table public.fact enable row level security;
 drop policy if exists anon_read on public.fact;
+-- Et tilbagetrukket faktum (konklusionens status) ses kun af redaktøren; private.fakta_tilbagetrukne() står i schema.sql.
+-- Sweepet øverst i filen lukker alle private-funktioner; politikkerne kræver EXECUTE på denne (ikke USAGE på private).
+GRANT EXECUTE ON FUNCTION private.fakta_tilbagetrukne() TO anon, authenticated;
 create policy anon_read on public.fact for select to anon
-  using (public.entitet_offentlig(subjekt_type, subjekt_id));
+  using (public.entitet_offentlig(subjekt_type, subjekt_id)
+    and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
 
 -- relation: gates på BÅDE subjekt og objekt når de er personer.
 grant select on table public.relation to anon;
@@ -634,7 +640,8 @@ create policy auth_read on public.person_external_id for select to authenticated
 create policy auth_read on public.family_member for select to authenticated
   using (public.person_offentlig(person_id));
 create policy auth_read on public.fact for select to authenticated
-  using (public.entitet_offentlig(subjekt_type, subjekt_id));
+  using (public.entitet_offentlig(subjekt_type, subjekt_id)
+    and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
 -- relation: gates på BÅDE person-endpoints (offentlig). Cycle 02 H3 — using(true) lækkede
 -- private personers relationer (ejerskab/hverv/kanter) til logget-ind medlemmer.
 create policy auth_read on public.relation for select to authenticated

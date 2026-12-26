@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Seneste ændring: [§114](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal; personer, fakta og ændringslog er målt 2026-12-26. Seneste ændring: [§115](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -12,17 +12,17 @@
 
 | Område | I prod |
 |---|---|
-| Personer | 2.225 |
+| Personer | 2.362, heraf 137 fra importen af Walstorp, Muggele og Revenfeld (7b), som endnu ikke er udgivet |
 | En gæst ser | 1.726 personer, ingen levende (målt under udrulningen af §113). Resten er skjult for gæster |
 | Slægter og linjer | 1 slægt (Reventlow), 7 linjer |
 | Kilder | 5: DAA 2018-20 (`source` 1, 591 poster), DAA 1939 (`source` 3, 571 poster) og tre uden bogposter (4-6) |
-| Evidens | 9.072 fakta, 12.318 påstande, 11.460 konklusioner |
+| Evidens | 9.267 fakta, 12.318 påstande, 11.460 konklusioner |
 | Relationer | 2.837, heraf 798 fra person til gods og 818 `samme_som` |
 | Familier | 816 familier, 2.822 medlemskaber |
 | Tekster | 1.290 narrativer, 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier |
 | Steder og godser | 924 steder, 450 godser |
 | Medier | 217, alle `klar`; bucketen `media` er privat |
-| Ændringslog | 6.776 ændringssæt, 32.641 hændelser |
+| Ændringslog | 6.900 ændringssæt, 32.767 hændelser |
 | Import af nye slægter (7b) | Funktionerne er i prod; 0 importer kørt |
 | Narrativkontrakt | version 2 |
 | Base | PostgreSQL 17.6, 152 MB, Supabase, EU |
@@ -35,6 +35,7 @@
   `red_suggest`: den kræver kun login og lægger et forslag til redaktionen. Redaktionen kan desuden skrive filer direkte i bucketen `media`.
 - **En indlogget uden rollen `redaktion` ser det samme som en gæst,** plus sine egne bogmærker, forslag og profil. Medlemsadgang med samtykke er ikke bygget; der findes ingen
   samtykkekolonne.
+- **Fakta, der er trukket tilbage, læses kun af redaktionen** (17 fakta, §115).
 - **24 funktioner kan kaldes af gæster.** Listen vogtes af verify-enheden `c1` i `db-verify.sql`.
 - **Tidsgrænser pr. kald:** gæst 3 sekunder, indlogget 8 sekunder.
 - **Supabases sikkerhedsråd:** ingen fejl. Tre slags advarsler: `SECURITY DEFINER`-funktioner, som gæster kan kalde, det samme for

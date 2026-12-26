@@ -21,7 +21,8 @@ jest.mock('../../data/redaktionRead', () => ({
   fetchSammeSomPar: async () => [],
   fetchFamilyGraph: () => mockHent.graf(),
 }));
-jest.mock('../../store/useStore', () => ({ useStore: (sel: (s: { rolle: string }) => unknown) => sel({ rolle: 'redaktion' }) }));
+let mockBruger = 'u1';
+jest.mock('../../store/useStore', () => ({ useStore: (sel: (s: unknown) => unknown) => sel({ rolle: 'redaktion', session: { user: { id: mockBruger } } }) }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
 jest.mock('../redaktion/SkrivePreviewSheet', () => ({
   SkrivePreviewSheet: ({ change }: { change: typeof mockChange }) => { mockChange = change; return null; },
@@ -31,6 +32,7 @@ import SammenlignUdgaver from '../../app/redaktion/sammenlign';
 
 beforeEach(() => {
   mockChange = null;
+  mockBruger = 'u1';
   mockHent.graf.mockReset().mockResolvedValue({ unions: [{ id: 'f1', p1: '40', p2: '41', p2_name: null, year: null }], parentChild: [] });
 });
 
@@ -57,6 +59,15 @@ describe('»Bekræft samme« på mobilen', () => {
   });
   it('en ægtefælle uden eget nummer får udgaven fra sin partner', async () => {
     expect(await trykVed('Ny bog (2018)', 1)).toContainEqual({ aliasId: '41', objektId: '28' });
+  });
+  it('en ventende ændring overlever ikke et brugerskift', async () => {
+    const view = render(<SammenlignUdgaver />);
+    fireEvent.press((await view.findAllByText('Bekræft samme'))[0]);
+    expect(mockChange).not.toBeNull();
+    mockBruger = 'u2';
+    view.rerender(<SammenlignUdgaver />);
+    expect(mockChange).toBeNull();
+    await view.findAllByText('Bekræft samme');
   });
   it('kan ægteskaberne ikke hentes, vises en fejl og ingen knapper', async () => {
     mockHent.graf.mockRejectedValue(new Error('Eksempelfejl'));

@@ -2,7 +2,7 @@
 // begge visninger bygges af `byggOp` i editionFacts, som derfor eksporterer sine indre dele hertil (de er ikke med i index.ts).
 import { faktaLinjeVaerdi } from './faktaVisning';
 import { erTomFaktaVaerdi, faktaVaerdierEns } from './factEquality';
-import { byggOp, distinkte, ensFakta, gruppeEns, linjerFor, uopløstRelativ } from './editionFacts';
+import { byggOp, distinkte, ensFakta, gruppeEns, linjerFor, redaktionensPaaSiden, uopløstRelativ } from './editionFacts';
 import { typeRank } from './personFacts';
 import type {
   AndenUdgave, BogensUdsagn, FaktumVisning, Gruppe, KunIPost, Linje, Opbygning, Pulje, StedForFakta, Udgave, UdgaveFaktaInput,
@@ -29,7 +29,10 @@ export type RedaktionsLinje = {
   enige: Udgave[]; // andre udgaver, der siger det samme som `vaerdi` (aldrig ved et modsigende sted)
   kunI: Udgave | null;
   spaerret: Spaerret;
-  visesForLaesere: boolean; // falsk = redaktørens oplysning på en anden udgaves række, hvor bogen ingen værdi har
+  // Står linjen hos læserne i denne udgave? Falsk = redaktørens oplysning på en anden udgaves række, som læserens side ikke
+  // viser her (et navn, en bogs egne ord, eller en kilde, der ikke kendes). Sand siger ikke, at `vaerdi` er det, de ser, og
+  // fødenavnet for en person født i slægten skjules først af `visningForFoedtISlaegten`.
+  visesForLaesere: boolean;
   daempet: boolean; // linjen er alene en markeret posts dæmpede note
   maal: Rettemaal[];
   stedMaal: StedMaal[]; // også fra fakta uden for `maal`; det sted, linjen viser, står først
@@ -92,14 +95,16 @@ const bogensEgne = (fakta: FaktumVisning[], egne: ReadonlySet<string>) =>
 
 // De samme linjer, som læseren ser (`byggUdgaveFakta`, »Kun i …« til sidst), med det, en rettelse kan ramme. Har redaktøren
 // valgt en oplysning, er den linjens værdi, og bøgerne holdes op mod den. En markeret posts dæmpede note (`ogsaaSom`) er
-// hverken linje eller mål. Redaktørens oplysning på en anden udgaves række, hvor bogen ingen værdi har, ser læseren ikke i
-// denne visning; den er sin egen linje på typens plads med `visesForLaesere: false`. `egne` = påstande, redaktøren selv har skrevet (`uforanderlig` falsk).
+// hverken linje eller mål. Redaktørens oplysning på en anden udgaves række, hvor bogen ingen værdi har, er sin egen linje på
+// typens plads; læserens side afgør, om den også ses dér (`visesForLaesere`). `egne` = påstande, redaktøren selv har skrevet (`uforanderlig` falsk).
 export function byggRedaktionsLinjer(input: UdgaveFaktaInput, valgt: string | null, egne: ReadonlySet<string>): RedaktionsLinje[] {
   const op = byggOp(input, valgt);
   const linjer = op.linjer.map((l) => linjeMedMaal(l, op, input, egne));
-  for (const l of linjerFor(op.skjulte.filter((f) => harValg(f) && erEgetValg(f, egne)))) {
+  const andres = linjerFor(op.skjulte.filter((f) => harValg(f) && erEgetValg(f, egne)));
+  const paaSiden = andres.length ? redaktionensPaaSiden(input, valgt) : null;
+  for (const l of andres) {
     const efter = linjer.findIndex((m) => typeRank(m.faktatype) > typeRank(l.faktatype));
-    linjer.splice(efter === -1 ? linjer.length : efter, 0, { ...linjeMedMaal(l, op, input, egne), visesForLaesere: false });
+    linjer.splice(efter === -1 ? linjer.length : efter, 0, { ...linjeMedMaal(l, op, input, egne), visesForLaesere: l.fakta.some((f) => paaSiden!.has(f.factId)) });
   }
   return [
     ...linjer,

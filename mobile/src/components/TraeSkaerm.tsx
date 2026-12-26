@@ -341,7 +341,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
 
   if (!fam) return null;
   const { forrige, naeste } = naboSoeskende(soeskendeIds, fokusId);
-  // Far og mor (eller én forælder og bogens »… ikke angivet«) er et par: to lige brede rammer side om side, så et langt
+  // Far og mor (eller én forælder og »… ikke registreret«) er et par: to lige brede rammer side om side, så et langt
   // navn deler sig over flere linjer i stedet for at skubbe den anden ramme ned under (#718). Én ramme står centreret.
   // Tre eller flere forældre (udgaverne nævner hver sin anden forælder) ombrydes som før: tredjedele er for smalle.
   const antalRammer = fam.foraeldre.length + (fam.manglendeForaelder ? 1 : 0);
@@ -430,7 +430,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
       </View>
       {/* Ægteskaber og børn pr. ægteskab fra @daa/core's byggFokusRaekker — samme rækker som personskærmen og web's
           fokus-stamtræ: alle ægteskaber på ⚭-linjen, og ved flere ægteskaber en overskrift »Med …« over hver børneflok
-          (bogens rækkefølge); børn uden kendt ægteskab samles under »Ægteskab ikke angivet« med bogens forbehold. */}
+          (bogens rækkefølge); børn uden kendt ægteskab samles under »Ægteskab ikke registreret« med bogens forbehold. */}
       {fam?.aegteskaber.length ? (
         <Serif size={15} italic color={Colors.inkMuted} style={{ textAlign: 'center', marginTop: 10, fontFamily: Fonts.serifItalic }}>
           {fam.aegteskaber.map((a) => `⚭ ${a.navn}${a.skilt ? ', skilt' : ''}`).join('  ·  ')}
@@ -444,7 +444,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
             <View key={g.aegteskab?.unionId ?? g.aegteskab?.navn ?? `uden-${gi}`} style={{ marginTop: gi > 0 ? 12 : 0 }}>
               {fam.aegteskaber.length > 1 ? (
                 <Serif size={15} italic color={Colors.inkSecondary} style={{ fontFamily: Fonts.serifItalic, marginBottom: 6, paddingHorizontal: 2 }}>
-                  {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke angivet'}
+                  {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke registreret'}
                 </Serif>
               ) : null}
               {!g.aegteskab && fam.boerneNote ? (

@@ -3,6 +3,9 @@ import { sidetitel, VAERK } from '../sidetitel';
 import { labelOfMode, type Mode } from '../nav';
 
 describe('sidetitel', () => {
+  it('en slægt, listen ikke er hentet for, nævnes ikke (den kan være skjult)', () => {
+    expect(sidetitel({ mode: 'slaegtVenter', slaegtNavn: 'Ask' })).toBe(VAERK);
+  });
   it('hovedsiden hedder værket', () => {
     expect(VAERK).toBe('Danmarks Adels Aarbog');
     expect(sidetitel({ mode: 'home' })).toBe('Danmarks Adels Aarbog');

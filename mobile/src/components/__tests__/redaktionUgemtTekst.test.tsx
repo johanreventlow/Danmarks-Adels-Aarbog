@@ -1,7 +1,7 @@
 // R39-13 (#860): en genindlæsning af redaktionens data må ikke fjerne skærmen og dermed tekst, der ikke er gemt; og en
 // fejlet hentning skal kunne prøves igen. Personen er opdigtet.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { Alert, Modal } from 'react-native';
 
 const mockLoad = jest.fn();
 const mockPush = jest.fn();
@@ -16,6 +16,7 @@ jest.mock('../redaktion/SkrivePreviewSheet', () => ({
   SkrivePreviewSheet: (p: { onApplied: typeof mockGemt }) => { mockGemt = p.onApplied; return null; },
 }));
 let mockTidslinjeFejler = false;
+let mockMarkering: () => Promise<unknown> = () => new Promise(() => undefined);
 jest.mock('../redaktion/HaendelseTidslinje', () => ({
   HaendelseTidslinje: () => { if (mockTidslinjeFejler) throw new Error('eksempelfejl'); return null; },
 }));
@@ -30,7 +31,8 @@ jest.mock('../../data/redaktionRead', () => {
   return {
     ...jest.requireActual('../../data/redaktionRead'),
     fetchPersonEvidence: venter, fetchPersonRelationer: venter, fetchHaendelserForPerson: venter,
-    fetchStoriesForPerson: venter, fetchForaeldreUkendtMarkering: venter, fetchSammeSomLinks: venter,
+    fetchStoriesForPerson: venter, fetchForaeldreUkendtMarkering: () => mockMarkering(), fetchSammeSomLinks: venter,
+    fetchForaeldreSlot: venter, fetchBarnFamilie: venter,
     fetchPersonFamilie: venter, fetchPersonMedia: venter, fetchPersonPrivat: venter,
     fetchNarrativeEditorState: () => Promise.resolve({ kind: 'editable', sourceId: 1, tekst: 'Gemt tekst', privat: false, side: '' }),
   };
@@ -40,6 +42,7 @@ import PersonEditor from '../../app/redaktion/person/[id]';
 import EntitetListe from '../../app/redaktion/entitet/[type]';
 import Entiteter from '../../app/redaktion/(red-tabs)/entiteter';
 import { OpretSheet } from '../redaktion/OpretSheet';
+import { SkrivePreviewSheet } from '../redaktion/SkrivePreviewSheet';
 import { genindlaesRedaktion } from '../../store/genindlaesRedaktion';
 import { useStore } from '../../store/useStore';
 
@@ -53,6 +56,7 @@ beforeEach(async () => {
   jest.spyOn(Alert, 'alert').mockReset();
   mockPush.mockReset();
   mockTidslinjeFejler = false;
+  mockMarkering = () => new Promise(() => undefined);
   mockLoad.mockReset().mockResolvedValue(svar());
   useStore.setState({ session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null,
     redaktionModel: null, redaktionAux: null, redaktionStatus: 'idle' });
@@ -99,6 +103,20 @@ test('en fejl i ét afsnit rammer kun afsnittet; den ugemte biografi består (R3
   fireEvent.press(screen.getByText('Prøv igen'));
   expect(screen.queryByText(/kunne ikke vises/)).toBeNull();
   expect(screen.getByDisplayValue('Ugemt tekst')).toBeTruthy();
+  log.mockRestore();
+});
+
+test('»Forældre ukendt«: en hentefejl siges, og der kan ikke gemmes, før den gemte markering er hentet (R39-12)', async () => {
+  const log = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  mockMarkering = () => Promise.reject(new Error('eksempelfejl'));
+  await useStore.getState().loadRedaktionModel();
+  render(<PersonEditor />);
+  expect(await screen.findByText(/Kunne ikke hente markeringen/)).toBeTruthy();
+  expect(screen.queryByText(/^(Markér|Opdatér markering)$/)).toBeNull();
+  mockMarkering = () => Promise.resolve({ factId: 1, assertionId: 2, grade: 'ingen forbindelse angivet', kilde: 'Opdigtet note' });
+  fireEvent.press(screen.getByText('Prøv igen'));
+  expect(await screen.findByText('Opdatér markering')).toBeTruthy();
+  expect(screen.getByDisplayValue('Opdigtet note')).toBeTruthy();
   log.mockRestore();
 });
 
@@ -177,3 +195,42 @@ test.each([['personen', PersonEditor], ['listen', EntitetListe], ['oversigten', 
     expect(screen.queryByText('Kunne ikke hente redaktion-data.')).toBeNull();
     expect(useStore.getState().redaktionStatus).toBe('ready');
   });
+
+test('fik oprettelsen intet svar, siger den udfyldte formular det', async () => {
+  render(<OpretSheet visible onClose={() => {}} />);
+  fireEvent.press(screen.getByText('Person'));
+  fireEvent.changeText(screen.getByPlaceholderText('Navn'), 'Eksempel Bo');
+  fireEvent.press(screen.getByText('Gennemse & opret'));
+  const ark = screen.UNSAFE_getByType(SkrivePreviewSheet).props as { onUafklaret: () => void; onClose: () => void };
+  await act(async () => { ark.onUafklaret(); ark.onClose(); });
+  expect(screen.getByDisplayValue('Eksempel Bo')).toBeTruthy();
+  expect(screen.getByText('Vi fik intet svar. Se efter på listen, før du opretter igen.')).toBeTruthy();
+});
+
+async function opretUdenSvar() {
+  const luk = jest.fn();
+  const view = render(<OpretSheet visible onClose={luk} />);
+  fireEvent.press(screen.getByText('Person'));
+  fireEvent.changeText(screen.getByPlaceholderText('Navn'), 'Eksempel Bo');
+  fireEvent.press(screen.getByText('Gennemse & opret'));
+  const ark = () => screen.UNSAFE_getByType(SkrivePreviewSheet).props as
+    { onUafklaret: () => void; onClose: () => void; onApplied: (r?: unknown) => Promise<void> };
+  await act(async () => { ark().onUafklaret(); ark().onClose(); });
+  return { view, ark, luk };
+}
+const lukArket = (view: ReturnType<typeof render>) => act(async () => { view.UNSAFE_getByType(Modal).props.onRequestClose(); });
+
+test('lukkes opret-arket for at se efter på listen, står formularen der stadig bagefter', async () => {
+  const { view, luk } = await opretUdenSvar();
+  await lukArket(view);
+  expect(luk).toHaveBeenCalled();
+  view.rerender(<OpretSheet visible={false} onClose={luk} />);
+  view.rerender(<OpretSheet visible onClose={luk} />);
+  expect(screen.getByDisplayValue('Eksempel Bo')).toBeTruthy();
+});
+
+test('lykkes oprettelsen ved et nyt forsøg, tømmes formularen', async () => {
+  const { ark } = await opretUdenSvar();
+  await act(async () => { await ark().onApplied(); });
+  expect(screen.queryByDisplayValue('Eksempel Bo')).toBeNull();
+});

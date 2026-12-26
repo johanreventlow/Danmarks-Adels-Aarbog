@@ -1,6 +1,6 @@
 // 6e-2: linjens visningsnavn i »Kilde i Aarbogen«. Samme præfiksregel som SQL'ens private.linje_kode:
 // et ledende romertal eller bogstav (»IV. «, »A. «) i etiketten er koden, ellers bruges skemaets kode.
-export type LinjeSkemaIndgang = { code: string; label: string | null };
+export type LinjeSkemaIndgang = { code: string; label: string | null; lineageId?: string };
 
 // Opslag (kilde-id, kode) → skemaindgang. Kun stamtavle-skemaer må ligge bag (bygges i appens model).
 // undefined = kilden har slet ingen stamtavleindgange (skemaet mangler/kunne ikke hentes → kalderen falder

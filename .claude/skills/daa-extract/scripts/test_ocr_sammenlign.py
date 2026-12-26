@@ -155,11 +155,13 @@ def test_parse_sider():
 
 
 @pytest.mark.parametrize("udgave,foerste,sidste", [
-    ("daa:1997-99", 374, 378), ("daa:2000-02", 258, 261), ("daa:2003-05", 310, 313),
-    ("daa:2006-08", 343, 346), ("daa:2009-11", 341, 345), ("daa:2012-14", 358, 362),
+    ("daa:1997-99", 36, 498), ("daa:2000-02", 32, 342), ("daa:2003-05", 40, 406),
+    ("daa:2006-08", 48, 454), ("daa:2009-11", 44, 457), ("daa:2012-14", 51, 481),
+    ("daa:1997-99", 502, 515), ("daa:2000-02", 345, 354), ("daa:2003-05", 409, 422),
+    ("daa:2006-08", 458, 470), ("daa:2009-11", 461, 469), ("daa:2012-14", 485, 493),
 ])
-def test_praesenslisterne_er_kun_frigivet_for_reventlow_siderne(udgave, foerste, sidste):
-    """decisions 2026-12-24 (#883): kun de udpegede sider; naboslægternes sider afvises."""
+def test_kun_praesens_og_doedslister_er_frigivet_i_de_nyere_aarboeger(udgave, foerste, sidste):
+    """decisions 2026-12-25 (#630): alle slægters præsenslister og dødslisterne; siderne lige før og efter afvises."""
     sha = of.MODEL_TILLADTE_SIDER[udgave]["sha256"]
     of.kontroller_udgave(udgave, sha, list(range(foerste, sidste + 1)))
     for side in (foerste - 1, sidste + 1):

@@ -20,6 +20,7 @@ export default function SlaegtNarrativ() {
   const { subjektType, subjektId, navn } = useLocalSearchParams<{ subjektType: string; subjektId: string; navn?: string }>();
   const rolle = useStore((s) => s.rolle);
   const erLinje = subjektType === 'lineage';
+  const brugerId = useStore((s) => s.session?.user?.id);
 
   // Spejler MaterialeSektions media-liste — NarrativEditors billed-picker skal vise DENNE
   // subjekts egne billeder, uden at duplikere MaterialeSektions fetch/refresh-logik.
@@ -35,7 +36,8 @@ export default function SlaegtNarrativ() {
   if (rolle !== 'redaktion') return <CenterMsg title={titel}>Kræver redaktør-rolle.</CenterMsg>;
 
   return (
-    <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
+    // Nøglen: en ugemt biografi hører til brugeren og må ikke følge med til den næste (#552).
+    <View key={brugerId ?? ''} style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
       <TopBar title={titel} />
       <ScrollView contentContainerStyle={{ padding: 16 }}>
         <Serif size={22} style={{ marginBottom: 4 }}>{titel}</Serif>

@@ -153,6 +153,26 @@ describe('mediaDedup — confirm-last, dry-run og idempotent link', () => {
     expect(calls).toEqual([]);
   });
 
+  it.each([
+    ['upload', 180_000], ['rpc', 130_000],
+  ])('et %s-kald uden svar opgives, så arket ikke er låst for altid', async (slags, frist) => {
+    jest.useFakeTimers();
+    try {
+      const haenger = () => new Promise<void>(() => undefined);
+      const udfald = jest.fn();
+      const kald = executeMediaDedupResume({ dryRun: false, mediaId: '91', alreadyLinked: false, target, large, variants }, {
+        upload: slags === 'upload' ? haenger : async () => undefined,
+        rpc: slags === 'rpc' ? haenger : async () => undefined,
+        link: async () => undefined, refresh: async () => undefined,
+      }).then(udfald, (e: Error) => udfald(e.message));
+      await jest.advanceTimersByTimeAsync(frist - 1);
+      expect(udfald).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      await kald;
+      expect(udfald.mock.calls[0][0]).toContain('Vi fik intet svar');
+    } finally { jest.useRealTimers(); }
+  });
+
   it('genoptager eksisterende id i rigtig rækkefølge og linker bagefter', async () => {
     const calls: unknown[] = [];
     await executeMediaDedupResume({ dryRun: false, mediaId: '91', alreadyLinked: false, target, large, variants }, {
@@ -187,4 +207,23 @@ describe('mediaDedup — confirm-last, dry-run og idempotent link', () => {
       link: async () => { throw new Error('forbindelse tabt'); }, refresh: async () => {},
     })).rejects.toThrow('forbindelse tabt');
   });
+});
+
+// Arket er låst, mens der tilknyttes: en opfriskning, der aldrig svarer, må ikke holde det låst.
+it('venter ikke på genhentningen efter en vellykket tilknytning', async () => {
+  const faerdig = ensureExistingMediaLinked({ mediaId: '900001', target: { maalType: 'person', maalId: '-1' }, alreadyLinked: false }, {
+    link: async () => {}, refresh: () => new Promise<void>(() => undefined),
+  }).then(() => 'færdig');
+  const vent = new Promise<string>((r) => setTimeout(() => r('låst'), 50));
+  expect(await Promise.race([faerdig, vent])).toBe('færdig');
+});
+
+it('en færdiggjort upload venter heller ikke på genhentningen', async () => {
+  const variant = { uri: 'file:///eksempel.jpg', storagePath: 'eksempel.jpg', mimeType: 'image/jpeg', byteSize: 1, bredde: 1, hoejde: 1, sha256: 'a', tier: 'thumb' };
+  const faerdig = executeMediaDedupResume(
+    { dryRun: false, mediaId: '900001', alreadyLinked: false, target: { maalType: 'person', maalId: '-1' }, large: variant as never, variants: [] },
+    { upload: async () => {}, rpc: async () => {}, link: async () => {}, refresh: () => new Promise<void>(() => undefined) },
+  ).then(() => 'færdig');
+  const vent = new Promise<string>((r) => setTimeout(() => r('låst'), 50));
+  expect(await Promise.race([faerdig, vent])).toBe('færdig');
 });

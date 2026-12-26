@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { VaabenOversigt, VaabenVisning } from '@daa/core';
 import { T } from '../theme';
 import { withUrl, type MediaItem } from '../data/media';
+import { STANDARD_SLAEGT, type Slaegt } from '../data/nav';
 import { useSlaegtsVaaben, useVaabenFejl } from '../data/useSlaegtsVaaben';
 import { Lightbox } from './Lightbox';
 import { ViewHeader, Label, MediaThumb } from './primitives';
@@ -29,8 +30,8 @@ function VaabenGruppe({ titel, kort, onAabn }: { titel: string; kort: VaabenKort
   );
 }
 
-export function ArmsView({ oversigt, galleri = null, fejl = false, onProevIgen }: {
-  oversigt: VaabenOversigt<MediaItem> | null; galleri?: MediaItem[] | null; fejl?: boolean; onProevIgen?: () => void;
+export function ArmsView({ oversigt, galleri = null, slaegtNavn, fejl = false, onProevIgen }: {
+  slaegtNavn?: string; oversigt: VaabenOversigt<MediaItem> | null; galleri?: MediaItem[] | null; fejl?: boolean; onProevIgen?: () => void;
 }) {
   const [aabentMedieId, setAabentMedieId] = useState<string | null>(null);
   const main = oversigt?.slaegt?.vaaben;
@@ -48,7 +49,7 @@ export function ArmsView({ oversigt, galleri = null, fejl = false, onProevIgen }
   const lightboxIndex = lightboxItems.findIndex((m) => m.id === aabentMedieId);
   return (
     <div style={{ padding: '30px clamp(16px, 4vw, 40px) 50px', maxWidth: 640 }}>
-      <ViewHeader title="Slægtens våben" mb="18px" />
+      <ViewHeader title="Slægtens våben" mb="18px" slaegt={slaegtNavn} />
       {fejl ? <KortFejl tekst="Våbnene kunne ikke hentes." onProevIgen={onProevIgen} /> : !oversigt ? <div style={{ color: T.inkMuted }}>Henter…</div> : (
         <>
           <div data-flade-moerk style={{ background: T.surfaceInverse, borderRadius: 16, padding: 26, display: 'flex', gap: 24, alignItems: 'center' }}>
@@ -91,7 +92,8 @@ export function ArmsView({ oversigt, galleri = null, fejl = false, onProevIgen }
   );
 }
 
-export function SlaegtensArmsView({ slug, galleri }: { slug: string; galleri: MediaItem[] | null }) {
+// Bogens galleri er ikke koblet til nogen slægt og bliver hos standardslægten, som de ukoblede våben.
+export function SlaegtensArmsView({ slaegt, galleri }: { slaegt: Slaegt; galleri: MediaItem[] | null }) {
   const { fejl, proevIgen } = useVaabenFejl();
-  return <ArmsView oversigt={useSlaegtsVaaben(slug)} galleri={galleri} fejl={fejl} onProevIgen={proevIgen} />;
+  return <ArmsView slaegtNavn={slaegt.navn} oversigt={useSlaegtsVaaben(slaegt.slug)} galleri={slaegt.slug === STANDARD_SLAEGT ? galleri : null} fejl={fejl} onProevIgen={proevIgen} />;
 }

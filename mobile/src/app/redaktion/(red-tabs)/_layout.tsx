@@ -3,10 +3,11 @@
 // (opret-sheet, hhv. forlad redaktionen til publikums-fanerne).
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ColorValue } from 'react-native';
 import { SektionGraense, skaermLayout } from '../../../components/Fejlgraense';
 import { OpretSheet } from '../../../components/redaktion/OpretSheet';
+import { useStore } from '../../../store/useStore';
 import { Border, Colors, Fonts } from '../../../theme/tokens';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -16,6 +17,9 @@ const icon = (name: IconName) => ({ color, size }: { color: ColorValue; size: nu
 export default function RedTabsLayout() {
   const router = useRouter();
   const [opretOpen, setOpretOpen] = useState(false);
+  // Opret-arket kan holde på et udkast (#552): det hører til brugeren og må ikke overleve logout eller brugerskift.
+  const brugerId = useStore((s) => s.session?.user?.id);
+  useEffect(() => { setOpretOpen(false); }, [brugerId]);
   return (
     <>
       <Tabs
@@ -43,7 +47,7 @@ export default function RedTabsLayout() {
         <Tabs.Screen name="konto" options={{ title: 'Konto', tabBarIcon: icon('person-circle-outline') }} />
       </Tabs>
       <SektionGraense navn="Tilføj" skriver onLuk={() => setOpretOpen(false)}>
-        <OpretSheet visible={opretOpen} onClose={() => setOpretOpen(false)} />
+        {brugerId ? <OpretSheet key={brugerId} visible={opretOpen} onClose={() => setOpretOpen(false)} /> : null}
       </SektionGraense>
     </>
   );

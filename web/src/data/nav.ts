@@ -3,11 +3,13 @@
 //
 // 'home' = hovedsiden. 'person' = personsiden /person/<id>. 'bookmarks' = min side/bogmærker. 'soeg' = søgesiden (/soeg?q=);
 // 'ukendtSlaegt' = /slaegt/<slug> med et slug eller en side, der ikke findes; 'ukendtSide' = alle andre ukendte stier.
-export type Mode = 'home' | 'person' | 'tree' | 'relate' | 'estates' | 'arms' | 'about' | 'bookmarks' | 'minSide' | 'kort' | 'praesens' | 'soeg' | 'ukendtSlaegt' | 'ukendtSide';
+// 'slaegtVenter' = et slug, appen ikke kender, mens slægtslisten hentes.
+export type Mode = 'home' | 'person' | 'tree' | 'relate' | 'estates' | 'arms' | 'about' | 'bookmarks' | 'minSide' | 'kort' | 'praesens' | 'soeg' | 'slaegtVenter' | 'ukendtSlaegt' | 'ukendtSide';
 
-// En adresse, der ikke findes. Der hentes ingen data på den: en robot, der opdigter adresser, får ikke slægten (#462).
+// En adresse, der ikke findes, eller hvor vi ikke ved det endnu. Der hentes ingen data på den ud over slægtslisten: en robot,
+// der opdigter adresser, får ikke slægten (#462).
 export function erUkendt(mode: Mode): boolean {
-  return mode === 'ukendtSlaegt' || mode === 'ukendtSide';
+  return mode === 'slaegtVenter' || mode === 'ukendtSlaegt' || mode === 'ukendtSide';
 }
 
 // Sidens navn (overskrifter, slægtsbjælken og pladsholderen for ubyggede sider).
@@ -26,6 +28,7 @@ export function labelOfMode(mode: Mode): string {
 //   /                                   hovedsiden
 //   /slaegt/<slug>                      slægtens forside (i dag AboutView)
 //   /slaegt/<slug>/stamtrae[?fokus=id]  stamtræet; med fokus er personpanelet åbent
+//   /stamtrae?fokus=id                  stamtræet uden slægt: personen hører til flere eller ingen (kun med flere slægter)
 //   /slaegt/<slug>/praesens             præsenslisten
 //   /slaegt/<slug>/besiddelser[?visning=kort] besiddelser, liste eller oversigtskort
 //   /slaegt/<slug>/vaaben               våben
@@ -43,11 +46,13 @@ export function labelOfMode(mode: Mode): string {
 // Antallet af led skal passe præcist: ekstra led (/person/1/x) findes ikke (#462).
 // <id> i stien er et positivt heltal (bigint); andet (/person/abc) findes heller ikke (#462).
 
-export type Slaegt = { slug: string; navn: string };
+// Slægterne læses fra databasen (useSlaegter.ts); id'et kendes først da. ikkeUdgivet: kun redaktører ser den.
+export type Slaegt = { slug: string; navn: string; id?: string; ikkeUdgivet?: boolean };
+// Det, siden kan tegnes med, før listen er hentet, og hvis den ikke kan hentes.
 export const SLAEGTER: readonly Slaegt[] = [{ slug: 'reventlow', navn: 'Reventlow' }];
 export const STANDARD_SLAEGT = 'reventlow';
-export function findSlaegt(slug: string | null | undefined): Slaegt | null {
-  return SLAEGTER.find((s) => s.slug === slug) ?? null;
+export function findSlaegt(slug: string | null | undefined, slaegter: readonly Slaegt[] = SLAEGTER): Slaegt | null {
+  return slaegter.find((s) => s.slug === slug) ?? null;
 }
 
 // Siderne under en slægt: mode ↔ understi (tom = forsiden).
@@ -93,7 +98,11 @@ function slaaOp(tabel: Record<string, Mode>, noegle: string): Mode | undefined {
 // Et database-id som tekst: cifrene 0-9, højst 19 tegn, ikke kun nuller. Aldrig Number(): bigint går over 2^53.
 const GYLDIGT_ID = /^(?!0+$)[0-9]{1,19}$/;
 
-export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
+// Kan det være en slægts adresse? Andet spørges databasen ikke om.
+const MULIGT_SLUG = /^[\p{L}\p{N}][\p{L}\p{N}-]{0,79}$/u;
+
+/** `foreloebig`: slægtslisten (eller brugerens rolle) kendes ikke endnu, så et ukendt slug er »ved ikke« og ikke »findes ikke«. */
+export function parseFolgesvendPath(path: string, search = '', slaegter: readonly Slaegt[] = SLAEGTER, foreloebig = false): ParsedPath {
   const qs = new URLSearchParams(search);
   const ud = (mode: Mode, x: Partial<ParsedPath> = {}): ParsedPath =>
     ({ mode, personId: null, fokusId: null, estateId: null, slaegt: null, q: null, relA: null, relB: null, omdiriger: null, ...x });
@@ -115,9 +124,9 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
   if (s0 === 'min-side' && s1 === 'bogmaerker' && led === 2) return ud('bookmarks');
   if (s0 === 'min-side' && led === 1) return ud('minSide');
   if (s0 === 'slaegt' && s1) {
-    if (!findSlaegt(s1)) return ud('ukendtSlaegt', { slaegt: s1 });
     let mode = slaaOp(SIDE_MODE, s2 ?? '');
     if (!mode || seg.length > 3) return ud('ukendtSlaegt', { slaegt: s1 });
+    if (!findSlaegt(s1, slaegter)) return ud(foreloebig && MULIGT_SLUG.test(s1) ? 'slaegtVenter' : 'ukendtSlaegt', { slaegt: s1 });
     if (mode === 'estates' && qs.get('visning') === 'kort') mode = 'kort';
     const omdiriger = s2 === 'godser' ? pathForMode(mode, s1) : null; // gammel understi → én omdirigering
     return ud(mode, { slaegt: s1, fokusId: mode === 'tree' ? qs.get('fokus') || null : null, omdiriger });
@@ -128,6 +137,8 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
   }
   const gammel = slaaOp(GAMMEL_MODE, s0);
   if (gammel && led === 1) {
+    const fokusId = gammel === 'tree' ? qs.get('fokus') || null : null;
+    if (fokusId && (foreloebig || slaegter.length > 1)) return ud('tree', { fokusId });
     const ny = pathForMode(gammel);
     return ud(gammel, { slaegt: gammel in SLAEGT_SIDE ? STANDARD_SLAEGT : null, omdiriger: ny });
   }
@@ -153,9 +164,10 @@ export function estatePath(id: string): string {
 export function slaegtPath(slug: string = STANDARD_SLAEGT): string {
   return `/slaegt/${slug}`;
 }
-// Stamtræet med (valgfri) person i fokus — fokus åbner personpanelet.
-export function stamtraePath(slug: string = STANDARD_SLAEGT, fokus?: string | null): string {
-  return `/slaegt/${slug}/stamtrae${fokus ? `?fokus=${encodeURIComponent(fokus)}` : ''}`;
+// Stamtræet med (valgfri) person i fokus — fokus åbner personpanelet. Uden slægt (null) kun med en person.
+export function stamtraePath(slug: string | null = STANDARD_SLAEGT, fokus?: string | null): string {
+  const q = fokus ? `?fokus=${encodeURIComponent(fokus)}` : '';
+  return slug == null && fokus ? `/stamtrae${q}` : `/slaegt/${slug ?? STANDARD_SLAEGT}/stamtrae${q}`;
 }
 // Er vi i familie? De valgte personer ligger i adressen, så resultatet kan deles og åbnes direkte.
 export function slaegtskabPath(a?: string | null, b?: string | null): string {

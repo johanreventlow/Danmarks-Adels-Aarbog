@@ -1,5 +1,6 @@
 import { BESIDDELSE_ROLLER, datoRaekkerTilGeoDatoer, getAll, type CollapseResult, type GeoDato, type GeoEjerskab, type RawFact } from '@daa/core';
 import type { Sb } from './forside/kilder';
+import { bidder, hentGeoDetaljer } from './stedDetaljer';
 
 type Id = string | number;
 type Konklusion = Parameters<typeof datoRaekkerTilGeoDatoer>[1][number];
@@ -7,10 +8,6 @@ type Assertion = Parameters<typeof datoRaekkerTilGeoDatoer>[2][number];
 type EjerskabsRaekke = Omit<GeoEjerskab, 'relationId' | 'personId' | 'estateId'> & {
   id: Id; subjekt_id: Id; objekt_id: Id;
 };
-
-// Små id-lister holder hver forespørgsel inden for gæsternes tidsloft.
-const BID = 200;
-const bidder = (liste: string[]) => Array.from({ length: Math.ceil(liste.length / BID) }, (_, i) => liste.slice(i * BID, (i + 1) * BID));
 
 export async function hentGeoDatoer(sb: Sb, factIds: Id[]): Promise<Record<string, GeoDato>> {
   const ids = [...new Set(factIds.map(String))];
@@ -28,31 +25,6 @@ export async function hentGeoDatoer(sb: Sb, factIds: Id[]): Promise<Record<strin
   } catch (e) {
     console.warn('[loadGeo] Begivenhedsdatoer kunne ikke hentes:', e);
     return {};
-  }
-}
-
-export async function hentGeoDetaljer(sb: Sb, factIds: Id[]): Promise<Record<string, string>> {
-  const ids = [...new Set(factIds.map(String))];
-  try {
-    const raekker = (await Promise.all(bidder(ids).map((bid) => getAll<{ fact_id: Id; detalje: string | null }>(() =>
-      sb.from('fact_steddetalje').select('fact_id,detalje').in('fact_id', bid).order('fact_id'))))).flat();
-    return Object.fromEntries(raekker.flatMap(({ fact_id, detalje }) =>
-      detalje?.trim() ? [[String(fact_id), detalje]] : []));
-  } catch (e) {
-    console.warn('[loadGeo] Stedsdetaljer kunne ikke hentes:', e);
-    return {};
-  }
-}
-
-// Samme detaljer, spurgt på personerne, så de kan hentes samtidig med deres stedfakta i stedet for bagefter (#622). null: kunne ikke spørges.
-export async function hentPersonDetaljer(sb: Sb, personIds: number[]): Promise<Record<string, string> | null> {
-  try {
-    const { data, error } = await sb.from('fact_steddetalje').select('fact_id,detalje,fact!inner(subjekt_id)')
-      .eq('fact.subjekt_type', 'person').in('fact.subjekt_id', personIds);
-    if (error || !Array.isArray(data)) return null;
-    return Object.fromEntries((data as unknown as { fact_id: Id; detalje: string }[]).map((r) => [String(r.fact_id), r.detalje]));
-  } catch {
-    return null;
   }
 }
 

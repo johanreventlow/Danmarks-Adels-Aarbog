@@ -5,12 +5,15 @@
 // Bevidst udeladt: »Nyt i Aarbogen« (der findes ingen nyhedsdata), slægtsbeskrivelse og våben på
 // registerkortet (intet opdigtet; våbnet står som mærke, når slægten har et), filterknapper og sidefod fra tegningen.
 // »Redaktionen foreslår« (forsideStartpersoner i data/home.ts) flytter til slægtens forside (fase 5).
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { T } from '../theme';
 import { radius } from '@daa/theme';
 import { Link } from '../Link';
 import { navigate } from '../router';
-import { SLAEGTER, slaegtPath, soegPath } from '../data/nav';
+import { modelForSlaegt } from '@daa/core';
+import { slaegtPath, soegPath, type Slaegt } from '../data/nav';
+import { useSlaegter } from '../data/useSlaegter';
+import { IkkeUdgivet } from './IkkeUdgivet';
 import { FeedStreamView } from './feed/FeedStreamView';
 import { SlaegtsMaerke } from './SlaegtsMaerke';
 import { fetchFeedPins } from '../data/feedPins';
@@ -25,13 +28,28 @@ const SOEGEBOKS_ROSENBRUN = '#e8d5cf';
 
 const etiket = { margin: 0, fontFamily: T.mono, fontSize: 11, letterSpacing: '.16em', textTransform: 'uppercase', color: T.goldInk, fontWeight: 400 } as const;
 
+// »412 personer · 5 linjer · udgaver: …«. Med én slægt (null) er det hele registret, som før der var flere.
+function slaegtensTal(model: Model, slaegt: Slaegt | null): string {
+  const m = slaegt?.id != null ? modelForSlaegt(model, slaegt.id) : model;
+  // Kun synlige linjer (en teknisk nøgle er aldrig en linje); listen har én post pr. kanonisk linje.
+  const linjer = synligeLinjer(m.lineage?.list ?? []).length;
+  const egneLinjer = new Set((m.lineage?.raekker ?? []).filter((r) => r.slaegtId === slaegt?.id).map((r) => r.id));
+  const kilder = slaegt && new Set(m.persons.flatMap((p) => m.sourcesBy?.[p.id] ?? [])
+    .filter((r) => r.lineageId != null && egneLinjer.has(r.lineageId)).map((r) => r.sourceId));
+  const udgaver = (m.udgaver ?? []).filter((u) => !kilder || kilder.has(u.sourceId)).map((u) => u.label).filter(Boolean);
+  return [
+    `${m.persons.length} ${m.persons.length === 1 ? 'person' : 'personer'}`,
+    linjer > 0 ? `${linjer} ${linjer === 1 ? 'linje' : 'linjer'}` : null,
+    udgaver.length > 0 ? `udgaver: ${udgaver.join(', ')}` : null,
+  ].filter(Boolean).join(' · ');
+}
+
 export function HomeView({
-  model, personCount, estates, onPickPerson, onBrowseAll, onOpenEstate,
+  model, estates, onPickPerson, onBrowseAll, onOpenEstate,
   arms, meId, focusId, bookmarkedIds, bookmarksReady, bookmarkHydrationVersion, bookmarkOwnerId,
   hasBookmark, onSaveBookmark, onOpenArms, onOpenSlaegt,
 }: {
   model: Model | null;
-  personCount: number;
   estates: EstateItem[] | null;
   onPickPerson: (id: string) => void;
   onBrowseAll: () => void;
@@ -45,7 +63,7 @@ export function HomeView({
   bookmarkOwnerId: string | null;
   hasBookmark: (id: string) => boolean;
   onSaveBookmark: (id: string) => void;
-  onOpenArms: () => void;
+  onOpenArms: (slug?: string) => void;
   onOpenSlaegt: (aId: string, bId: string) => void;
 }) {
   // Redaktionens fastgjorte kort skal stå først i feedet; feedet monteres derfor først, når
@@ -58,9 +76,8 @@ export function HomeView({
     return () => { alive = false; };
   }, []);
 
-  // Kun synlige linjer (en teknisk nøgle er aldrig en linje); listen har én post pr. kanonisk linje.
-  const linjer = synligeLinjer(model?.lineage?.list ?? []).length;
-  const udgaver = (model?.udgaver ?? []).map((u) => u.label).filter(Boolean);
+  const { slaegter } = useSlaegter();
+  const tal = useMemo(() => (model ? slaegter.map((s) => slaegtensTal(model, slaegter.length > 1 ? s : null)) : null), [model, slaegter]);
 
   return (
     <div style={{ padding: 'clamp(24px, 4vw, 40px) clamp(16px, 4vw, 44px) 54px', maxWidth: 1140, margin: '0 auto' }}>
@@ -85,7 +102,7 @@ export function HomeView({
       <section aria-labelledby="forside-register" style={{ marginTop: 40 }}>
         <h2 id="forside-register" style={etiket}>Slægtsregistret</h2>
         <ul style={{ listStyle: 'none', margin: '12px 0 0', padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: 14 }}>
-          {SLAEGTER.map((s) => (
+          {slaegter.map((s, i) => (
             <li key={s.slug}>
               <Link href={slaegtPath(s.slug)} style={{ display: 'flex', gap: 14, alignItems: 'center', padding: '16px 18px', background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, textDecoration: 'none', color: T.ink }}>
                 <SlaegtsMaerke slaegt={s} size={52} monogram={
@@ -93,13 +110,10 @@ export function HomeView({
                 } />
                 <span style={{ minWidth: 0 }}>
                   <span style={{ display: 'block', fontFamily: T.serif, fontSize: 22, fontWeight: 600, lineHeight: 1.1 }}>{s.navn}</span>
+                  {s.ikkeUdgivet && <span style={{ display: 'inline-block', marginTop: 6 }}><IkkeUdgivet /></span>}
                   <span style={{ display: 'block', fontFamily: T.sans, fontSize: 13, color: T.inkMuted, marginTop: 4 }}>
                     {/* Tallene først, når modellen er hentet — aldrig »0 personer« under indlæsning. */}
-                    {model ? [
-                      `${personCount} personer`,
-                      linjer > 0 ? `${linjer} linjer` : null,
-                      udgaver.length > 0 ? `udgaver: ${udgaver.join(', ')}` : null,
-                    ].filter(Boolean).join(' · ') : 'Henter registret …'}
+                    {tal?.[i] ?? 'Henter registret …'}
                   </span>
                 </span>
               </Link>

@@ -5,8 +5,8 @@
 // 2026-11-19 (projektejeren): kilden står ikke længere under hvert faktum; personsidens »Kilde i Aarbogen« nederst er
 // nok. Kun »Andre udsagn« (omstridte fakta) beholder kilden, fordi den dér skelner udsagnene (invariant 7).
 import { useId, useState } from 'react';
-import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, ogsaaSomTekst, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten, VURDERING_FORKLARING } from '@daa/core';
-import type { PersonFactSource, PersonFactStatement, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
+import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, ogsaaSomTekst, redaktionensMaerke, redaktionensTekst, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten, VURDERING_FORKLARING } from '@daa/core';
+import type { PersonFactStatement, RedaktionensKilde, RedaktionensOplysning, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
 import { T } from '../theme';
 import { Label } from './primitives';
 
@@ -46,7 +46,7 @@ function VurderingInfo() {
   );
 }
 
-function Kilde({ source }: { source: PersonFactSource }) {
+function Kilde({ source }: { source: { label: string; vurdering?: boolean } }) {
   return (
     <div style={{ fontFamily: T.mono, fontSize: 11, color: T.inkMuted, marginTop: 2 }}>
       {source.label}{source.vurdering ? <VurderingInfo /> : null}
@@ -61,6 +61,20 @@ function Udsagn({ st }: { st: PersonFactStatement }) {
       <Kilde source={st.source} />
     </div>
   );
+}
+
+// #552: redaktionens kilder, hver på sin linje.
+const redaktionensKildelinjer = (kilder: RedaktionensKilde[]) =>
+  kilder.map((k) => <Kilde key={`${k.tekst}:${k.vurdering}`} source={{ label: k.tekst, vurdering: k.vurdering }} />);
+
+// #552: redaktionens oplysning under bogens ord, i notens skrift og farve; oplysning og kilde står samlet.
+function Redaktionens({ oplysninger }: { oplysninger: RedaktionensOplysning[] }) {
+  return oplysninger.map((o) => (
+    <div key={`${o.ved ?? ''}:${o.vaerdi}`}>
+      <div style={{ fontFamily: T.sans, fontSize: 12, color: T.bordeaux, lineHeight: 1.35 }}>{redaktionensTekst(o)}</div>
+      {redaktionensKildelinjer(o.kilder)}
+    </div>
+  ));
 }
 
 const DAEMPET = { fontFamily: T.sans, fontSize: 12, color: T.inkMuted, lineHeight: 1.35 } as const;
@@ -141,6 +155,8 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
                   {bogensNavnTekst(l) && (
                     <div style={{ fontFamily: T.sans, fontSize: 12, color: T.inkMuted, lineHeight: 1.35 }}>{bogensNavnTekst(l)}</div>
                   )}
+                  {/* #552: linjens egen værdi er redaktionens */}
+                  {l.erRedaktionens && redaktionensKildelinjer(redaktionensMaerke(l.erRedaktionens))}
                 </div>
               )}
               {l.ogsaaSom?.map((o) => <div key={`${o.udgave.sourceId}:${o.frase}:${o.vaerdi}`} style={DAEMPET}>{ogsaaSomTekst(o, koen)}</div>)}
@@ -152,15 +168,17 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
                   {l.andre.map((o, i) => <Udsagn key={`${o.assertionId}:${i}`} st={o} />)}
                 </div>
               )}
+              {l.redaktionens && <Redaktionens oplysninger={l.redaktionens} />}
             </div>
           </div>
         ))}
         {kunI.map((g) => (
           <div key={g.udgave.sourceId} style={{ padding: '10px 0 2px', display: 'flex', flexDirection: 'column', gap: 3 }}>
             <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.06em', textTransform: 'uppercase', color: T.inkMuted }}>{`Kun i ${g.udgave.label}`}</span>
-            {g.raekker.map((k) => (
-              <div key={k.faktatype} style={{ fontSize: 13, color: T.inkSecondary, lineHeight: 1.35 }}>{`${typeNavn(k.faktatype, { foedtISlaegten })}: ${vaerdierMedSted(k.vaerdier, k.steder).join('; ')}`}</div>
-            ))}
+            {g.raekker.map((k) => {
+              const raekke = <div key={k.faktatype} style={{ fontSize: 13, color: T.inkSecondary, lineHeight: 1.35 }}>{`${typeNavn(k.faktatype, { foedtISlaegten })}: ${vaerdierMedSted(k.vaerdier, k.steder).join('; ')}`}</div>;
+              return k.redaktionens ? <div key={k.faktatype}>{raekke}<Redaktionens oplysninger={k.redaktionens} /></div> : raekke;
+            })}
           </div>
         ))}
       </div>

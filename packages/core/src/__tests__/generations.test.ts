@@ -44,13 +44,13 @@ describe('buildParentsUnknown (marker-gated resolver)', () => {
       [{ id: 500, subjekt_id: 10 }],
       [{ target_id: 500, valgt_assertion_id: 800 }],
       [{ id: 800, vaerdi_tekst: GRADE_FORAELDER_UKENDT }],
-      [{ assertion_id: 800, citat_tekst: 'DAA 1939 s.97' }],
+      [{ assertion_id: 800, source_id: 3, side_trykt: '97', source: { udgave: 'DAA 1939', titel: null } }],
       idmap,
     );
-    expect(out['10']).toEqual({ grade: GRADE_FORAELDER_UKENDT, kilde: 'DAA 1939 s.97' });
+    expect(out['10']).toEqual({ grade: GRADE_FORAELDER_UKENDT, kilde: 'DAA 1939, s. 97' });
   });
 
-  it('#389: bundet citation giver udgave + side; ubundet giver citat_tekst', () => {
+  it('#389: bundet citation giver udgave + side; note_vises_aldrig (#552)', () => {
     const kald = (ct: Parameters<typeof buildParentsUnknown>[3]) => buildParentsUnknown(
       [{ id: 500, subjekt_id: 10 }], [{ target_id: 500, valgt_assertion_id: 800 }],
       [{ id: 800, vaerdi_tekst: GRADE_FORAELDER_UKENDT }], ct, idmap)['10'].kilde;
@@ -59,7 +59,10 @@ describe('buildParentsUnknown (marker-gated resolver)', () => {
     expect(kald([{ ...bundet, side_trykt: null }])).toBe('DAA 1939');
     expect(kald([{ ...bundet, source: { udgave: null, titel: 'Stamtavle' } }])).toBe('Stamtavle, s. 55');
     expect(kald([{ ...bundet, source: [{ udgave: 'DAA 1939', titel: null }] }])).toBe('DAA 1939, s. 55');
-    expect(kald([{ assertion_id: 800, citat_tekst: 'DAA 1939 s.97' }])).toBe('DAA 1939 s.97');
+    const note = { assertion_id: 800, citat_tekst: 'min note' } as { assertion_id: number };
+    expect(kald([note])).toBeNull();
+    expect(kald([note, bundet])).toBe('DAA 1939, s. 55'); // noten skygger ikke for bogen
+    expect(kald([{ ...bundet, ...note, source: null }])).toBeNull();
   });
 
   it('fact UDEN afklaret konklusion → ikke en aktiv markering (ekskluderet)', () => {
@@ -67,7 +70,7 @@ describe('buildParentsUnknown (marker-gated resolver)', () => {
       [{ id: 500, subjekt_id: 10 }],
       [], // ingen afklaret konklusion
       [{ id: 800, vaerdi_tekst: GRADE_FORAELDER_UKENDT }],
-      [{ assertion_id: 800, citat_tekst: 'x' }],
+      [{ assertion_id: 800 }],
       idmap,
     );
     expect(out['10']).toBeUndefined();
@@ -78,7 +81,7 @@ describe('buildParentsUnknown (marker-gated resolver)', () => {
       [{ id: 501, subjekt_id: 99 }],
       [{ target_id: 501, valgt_assertion_id: 801 }],
       [{ id: 801, vaerdi_tekst: GRADE_INGEN_FORBINDELSE }],
-      [{ assertion_id: 801, citat_tekst: null }],
+      [{ assertion_id: 801 }],
       idmap,
     );
     expect(out['10']).toEqual({ grade: GRADE_INGEN_FORBINDELSE, kilde: null });

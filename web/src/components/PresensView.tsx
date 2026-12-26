@@ -15,7 +15,7 @@ import { NarrativRenderer } from './NarrativRenderer';
 import { Tilstand, tilstandPrimaer, tilstandSekundaer } from './Tilstand';
 import { T } from '../theme';
 import { Link } from '../Link';
-import { personPath } from '../data/nav';
+import { personPath, SLAEGTER } from '../data/nav';
 import { SignedImg } from './SignedImg';
 
 // Ren gren-sektion — eksporteret til test. navnAf/aarAf holder Model ude af renderingen.
@@ -215,8 +215,10 @@ export default function PresensView(props: {
   model: Model | null; onPickPerson: (id: string) => void;
   // Følgesvends session (så login i dens dialog slår igennem her). Udeladt → visningen henter selv.
   session?: RedSession | null | 'henter'; onLogin?: () => void; onGoTree?: () => void;
+  slaegtNavn?: string;
+  personer?: ReadonlySet<string> | null; // kun denne slægts overhoveder; null = alle (kun én slægt har en præsensliste)
 }) {
-  const { model, onPickPerson, onLogin, onGoTree } = props;
+  const { model, onPickPerson, onLogin, onGoTree, slaegtNavn = SLAEGTER[0].navn, personer = null } = props;
   const [egenSession, setEgenSession] = useState<RedSession | null | 'henter'>('henter');
   const session = props.session !== undefined ? props.session : egenSession;
   const [grundlag, setGrundlag] = useState<PresensGrundlag | null>(null);
@@ -246,8 +248,8 @@ export default function PresensView(props: {
   const liste: PresensListe | null = useMemo(() => {
     if (!model || !grundlag) return null;
     const k = kanoniserPresensGrundlag(model, grundlag.ankre, grundlag.levendeById);
-    return buildPresensListe(model, k.ankre, k.levendeById);
-  }, [model, grundlag]);
+    return buildPresensListe(model, personer ? k.ankre.filter((a) => personer.has(a.personId)) : k.ankre, k.levendeById);
+  }, [model, grundlag, personer]);
 
   const linjer = useMemo(() => (liste ? groupByLinje(liste.grene) : []), [liste]);
 
@@ -364,19 +366,19 @@ export default function PresensView(props: {
 
       {/* Arket */}
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.12em', color: T.inkMuted, margin: '0 0 14px 4px' }}>Reventlow / Præsensliste</div>
+        <div style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.12em', color: T.inkMuted, margin: '0 0 14px 4px' }}>{slaegtNavn} / Præsensliste</div>
         <div style={{ background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 4, boxShadow: '0 2px 14px rgba(34,31,26,.07)', padding: '56px 72px 64px' }}>
           <div style={{ textAlign: 'center' }}>
             {/* Slægtens grundvåben er bevidst ikke vist her endnu — en linje-specifik
                 coat_of_arms-række må ikke fejlagtigt genbruges som "hele slægtens" våben;
                 kræver sin egen, adskillelige familie-niveau-række (jf. runbook-mønsteret). */}
-            <div style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.22em', textTransform: 'uppercase', color: T.inkMuted }}>Slægten Reventlow</div>
+            <div style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.22em', textTransform: 'uppercase', color: T.inkMuted }}>Slægten {slaegtNavn}</div>
             <h1 style={{ fontFamily: T.serif, fontSize: 40, fontWeight: 500, lineHeight: 1.08, margin: '12px 0 0' }}>Præsensliste</h1>
             <div style={{ fontSize: 14.5, color: T.inkMuted, marginTop: 10 }}>Slægtens nulevende medlemmer, ordnet efter linje og gren</div>
             <div style={{ width: 44, height: 1.5, background: T.gold, margin: '26px auto 0' }} />
           </div>
 
-          {intro && (
+          {intro && slaegtNavn === SLAEGTER[0].navn && ( // indledningen er standardslægtens (fetchPresensIntro)
             <div style={{ maxWidth: 640, margin: '34px auto 0' }}>
               {intro.split('\n\n').map((afsnit, i) => (
                 <p key={i} style={{ fontFamily: T.serif, fontSize: 17.5, fontStyle: 'italic', lineHeight: 1.65, color: T.inkSecondary, margin: i === 0 ? 0 : '16px 0 0' }}>{afsnit}</p>

@@ -891,7 +891,7 @@ test('Familier: forældrerammerne står side om side og er lige brede, også ved
   for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle)!.flex).toBe(1);
 });
 
-test('Familier: én forælder og bogens »ikke angivet« er to lige brede rammer; ingen forældre er én centreret ramme', async () => {
+test('Familier: én forælder og »ikke registreret« er to lige brede rammer; ingen forældre er én centreret ramme', async () => {
   useStore.setState({ model: stitrae, focusId: '101', meId: '101' });
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('tab', { name: FAMILIE }));
@@ -899,14 +899,14 @@ test('Familier: én forælder og bogens »ikke angivet« er to lige brede rammer
   let raekke = view.getByTestId('foraelder-raekke');
   let rammer = raekke.children as unknown as { props: { style: unknown } }[];
   expect(rammer).toHaveLength(2);
-  expect(within(raekke).getByText('Mor ikke angivet i bogen')).toBeOnTheScreen();
+  expect(within(raekke).getByText('Mor ikke registreret')).toBeOnTheScreen();
   for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle)!.flex).toBe(1);
 
   act(() => useStore.getState().setFocus('505'));
   raekke = view.getByTestId('foraelder-raekke');
   rammer = raekke.children as unknown as { props: { style: unknown } }[];
   expect(rammer).toHaveLength(1);
-  expect(within(raekke).getByText('Forældre ikke angivet i bogen')).toBeOnTheScreen();
+  expect(within(raekke).getByText('Forældre ikke registreret')).toBeOnTheScreen();
   expect(StyleSheet.flatten(rammer[0].props.style as ViewStyle)!.flex).toBeUndefined();
   expect(StyleSheet.flatten(raekke.props.style).justifyContent).toBe('center');
 });
@@ -1119,7 +1119,7 @@ test('Familier: tre forældre ombrydes som før, og bedsteforældrene har rollen
   expect(view.getByText('Farfar: Ditmer Stiborg')).toBeOnTheScreen();
 });
 
-test('Familier: morsiden står tom over bogens »ikke angivet«, og uden bedsteforældre hedder overskriften Aner', async () => {
+test('Familier: morsiden står tom over »ikke registreret«, og uden bedsteforældre hedder overskriften Aner', async () => {
   useStore.setState({ model: stitrae, focusId: '101', meId: '101' });
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('tab', { name: FAMILIE }));
@@ -1139,7 +1139,7 @@ test('Fokus siger det, når bogen ikke angiver moderen', async () => {
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
   expect(view.getByText('Far ▲')).toBeOnTheScreen();
-  expect(view.getByText('Mor ikke angivet i bogen')).toBeOnTheScreen();
+  expect(view.getByText('Mor ikke registreret')).toBeOnTheScreen();
 });
 
 // ── Far/Mor over fokus (#715) ──
@@ -2073,11 +2073,11 @@ test('viser svarkort og sti med fælles ane, usikkert led og klikbare personer',
 test('ukendt forbindelse forklares, og Ryd valget bliver i sammenligningen', async () => {
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae?til=505');
-  expect(view.getByText('Ingen blodsforbindelse i Aarbogen')).toBeOnTheScreen();
+  expect(view.getByText('Ingen blodsforbindelse registreret')).toBeOnTheScreen();
   fireEvent.press(view.getByRole('button', { name: 'Ryd valget' }));
   expect(view.getByText(FOER_VALG)).toBeOnTheScreen();
   expect(view.getByRole('header', ARKTITEL)).toBeOnTheScreen();
-  expect(view.queryByText('Ingen blodsforbindelse i Aarbogen')).toBeNull();
+  expect(view.queryByText('Ingen blodsforbindelse registreret')).toBeNull();
 });
 
 test.each([

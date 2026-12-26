@@ -197,7 +197,7 @@ beforeEach(() => {
   mocks.fetchMediaFakta.mockResolvedValue(new Map());
   mocks.fetchExistingMediaBySha.mockResolvedValue(null);
   mocks.fetchFamilieArk.mockResolvedValue([{ familyId: '-8', type: 'vielse', partnere: [], boern: [], sourceIds: [], begivenheder: [{
-    factId: '-80', faktatype: 'vielse', sted: null, tilbagetrukket: false, paastande: [
+    factId: '-80', faktatype: 'vielse', stedId: null, sted: null, tilbagetrukket: false, paastande: [
       { assertionId: '-81', dateRaw: '1702', dateMin: '1702-01-01', dateMax: '1702-12-31', valgt: true, sourceIds: [], sideTrykt: null, uforanderlig: false }] }] }]);
   mocks.loadModel.mockResolvedValue(null);
   mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });

@@ -33,7 +33,9 @@ export const redaktoerens = { source_id: null, source_label: null } as const;
 
 export const detalje = (rows: PublicPersonFactRow[], over: Partial<PersonDetailData> = {}): PersonDetailData => ({
   bio: '', bioVersions: [], offices: [], estates: [], media: [], mediaFejl: false, sources: [], facts: [], factsError: false,
-  faktaInput: { rows, udgaver: [U2018, U1939], udgaveForPersonRaekke: { [NY]: '8', [GAMMEL]: '7' }, fritekstKilde: {} }, ...over,
+  faktaInput: { rows, udgaver: [U2018, U1939], udgaveForPersonRaekke: { [NY]: '8', [GAMMEL]: '7' }, fritekstKilde: {},
+    // som opslaget i data/public.ts: påstande uden kilde og bogpost er her redaktørens egne
+    egneUdenKilde: new Set(rows.filter((r) => r.source_id === null && !r.record_ref).map((r) => String(r.assertion_id))) }, ...over,
 });
 
 export const relation = (relationId: number, personId: string, over: Partial<PersonRelation> = {}): PersonRelation => ({

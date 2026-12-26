@@ -44,9 +44,9 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
     if (!estate) {
       return (
         <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
-          <Tilstand helSide etiket="Findes ikke" titel="Besiddelsen findes ikke i Aarbogen"
+          <Tilstand helSide etiket="Findes ikke" titel="Besiddelsen findes ikke her"
             handlinger={<Link href={besiddelserHref} onNavigate={onBesiddelser} style={{ ...tilstandSekundaer }}>Alle slægtens besiddelser</Link>}>
-            Linket peger på en besiddelse, Aarbogen ikke har, eller som er fjernet.
+            Linket peger på en besiddelse, der ikke findes her, eller som er fjernet.
           </Tilstand>
         </div>
       );
@@ -57,7 +57,7 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
   return (
     <div style={{ padding: '30px clamp(16px, 4vw, 40px) 50px', height: viewMode === 'kort' ? 'calc(100vh - 60px)' : undefined, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-        <ViewHeader title="Besiddelser" />
+        <ViewHeader title="Besiddelser" slaegt={slaegt.navn} />
         <div role="group" aria-label="Visning" style={{ display: 'flex', gap: 2, background: T.surfaceSunken, borderRadius: 8, padding: 2, flex: 'none' }}>
           {(['liste', 'kort'] as const).map((m) => (
             <button key={m} type="button" aria-pressed={viewMode === m} onClick={() => setViewMode(m)} style={{
@@ -149,12 +149,12 @@ function BesiddelseSide({ estate, estates, hoererUnder, onOpen, info, ejere, onR
                   <button type="button" onClick={onRetryEjere} style={tilstandSekundaer}>Prøv igen</button>
                 </div>
               ) : ejere.raekke.raekker.length === 0 ? (
-                <p style={{ margin: 0, fontSize: 15, color: T.inkSecondary }}>Aarbogen nævner ingen ejere af {estate.navn}.</p>
+                <p style={{ margin: 0, fontSize: 15, color: T.inkSecondary }}>Der er ikke registreret ejere af {estate.navn}.</p>
               ) : (
                 <>
                   <EjerListe raekker={ejere.raekke.raekker} smal={smal} onPickOwner={onPickOwner} />
                   <p style={{ margin: 0, fontSize: 13, lineHeight: '19px', color: T.inkMuted, maxWidth: '52em' }}>
-                    Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal; ejere uden årstal står efter dødsåret eller det seneste år, de nævnes, og sidst hvis ingen af dem kendes.
+                    Ejerne er de personer, der er registreret som ejere, i rækkefølge efter periodens første årstal; ejere uden årstal står efter dødsåret eller det seneste år, de nævnes, og sidst hvis ingen af dem kendes.
                     Perioderne står, som bogen skriver dem.
                   </p>
                 </>

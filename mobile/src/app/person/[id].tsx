@@ -366,7 +366,7 @@ export default function PersonScreen() {
         ) : null}
 
         {/* Gift med (med år og ⚭-dato) og børn pr. ægteskab — kun med indhold (som web): et barn, der døde ungt, får
-            hverken »Intet ægteskab« eller »Ingen børn«; en gift person uden børn får »Ingen børn angivet i Aarbogen.«. */}
+            hverken »Intet ægteskab« eller »Ingen børn«; en gift person uden børn får »Ingen børn registreret endnu.«. */}
         {spouses.length ? (
           <Section title="Gift med">
             {spouses.map((sp, i) => (
@@ -382,7 +382,7 @@ export default function PersonScreen() {
               <View key={g.aegteskab?.unionId ?? g.aegteskab?.navn ?? `uden-${gi}`} style={{ marginTop: gi > 0 ? 12 : 0 }}>
                 {fam.aegteskaber.length > 1 ? (
                   <Serif size={16} italic color={Colors.inkSecondary} style={{ fontFamily: Fonts.serifItalic, marginBottom: 2 }}>
-                    {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke angivet'}
+                    {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke registreret'}
                   </Serif>
                 ) : null}
                 {!g.aegteskab && fam.boerneNote ? (
@@ -398,7 +398,7 @@ export default function PersonScreen() {
                 })}
               </View>
             )) : (
-              <Body size={12.5} color={Colors.inkMuted}>Ingen børn angivet i Aarbogen.</Body>
+              <Body size={12.5} color={Colors.inkMuted}>Ingen børn registreret endnu.</Body>
             )}
           </Section>
         ) : null}

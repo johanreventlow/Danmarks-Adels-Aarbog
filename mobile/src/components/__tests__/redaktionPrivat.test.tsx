@@ -31,6 +31,7 @@ jest.mock('../../data/redaktionRead', () => {
     ...jest.requireActual('../../data/redaktionRead'),
     fetchPersonEvidence: venter, fetchPersonRelationer: venter, fetchHaendelserForPerson: venter,
     fetchStoriesForPerson: venter, fetchForaeldreUkendtMarkering: venter, fetchSammeSomLinks: venter,
+    fetchForaeldreSlot: venter, fetchBarnFamilie: venter,
     fetchPersonFamilie: venter, fetchPersonMedia: venter,
     fetchPersonPrivat: (id: string) => mockGemt(id),
   };

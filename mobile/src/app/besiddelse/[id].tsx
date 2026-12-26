@@ -61,9 +61,9 @@ export default function EstateScreen() {
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 22, paddingBottom: 40 }}>
           {!estate ? (
             <View>
-              <Serif size={20}>Besiddelsen findes ikke i Aarbogen</Serif>
+              <Serif size={20}>Besiddelsen findes ikke her</Serif>
               <Body size={13} color={Colors.inkMuted} style={{ marginTop: 6 }}>
-                Linket peger på en besiddelse, Aarbogen ikke har, eller som er fjernet.
+                Linket peger på en besiddelse, der ikke findes her, eller som er fjernet.
               </Body>
               <Pressable onPress={() => router.dismissTo('/slaegt/reventlow/besiddelser')} style={{ marginTop: 12 }} accessibilityRole="link">
                 <BtnLabel size={13} color={Colors.bordeaux}>Alle slægtens besiddelser ›</BtnLabel>
@@ -126,12 +126,12 @@ export default function EstateScreen() {
                 Ejerrækken
               </Kicker>
               {!raekke || raekke.raekker.length === 0 ? (
-                <Body size={13.5} color={Colors.inkSecondary}>Aarbogen nævner ingen ejere af {estate.navn}.</Body>
+                <Body size={13.5} color={Colors.inkSecondary}>Der er ikke registreret ejere af {estate.navn}.</Body>
               ) : (
                 <>
                   <EjerListe raekker={raekke.raekker} onPick={visPerson} />
                   <Body size={12} color={Colors.inkMuted} style={{ lineHeight: 12 * 1.5 }}>
-                    Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal; ejere uden årstal står efter dødsåret eller det seneste år, de nævnes, og sidst hvis ingen af dem kendes.
+                    Ejerne er de personer, der er registreret som ejere, i rækkefølge efter periodens første årstal; ejere uden årstal står efter dødsåret eller det seneste år, de nævnes, og sidst hvis ingen af dem kendes.
                     Perioderne står, som bogen skriver dem.
                   </Body>
                 </>

@@ -1,6 +1,7 @@
 // Review 37 P11: mobilens sletteark vælger vej ud fra forhåndsvisningen. Kun en offentlig person kan slettes her
 // (fortrydeligt); ellers forklaring + henvisning til web-redaktionens fulde sletning, og ingen sletteknap.
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 
 const mockFetchSletPreview = jest.fn();
 const mockSubmitChange = jest.fn();
@@ -30,7 +31,7 @@ describe('SletBekraeftSheet (review 37 P11)', () => {
     mockFetchSletPreview.mockResolvedValue(preview());
     mockSubmitChange.mockResolvedValue({ dryRun: false });
     const onDeleted = jest.fn();
-    const view = render(<SletBekraeftSheet personId="7" onClose={jest.fn()} onDeleted={onDeleted} />);
+    const view = render(<SletBekraeftSheet personId="7" onClose={jest.fn()} onDeleted={onDeleted} onUafklaret={jest.fn()} />);
     await waitFor(() => expect(view.getByText('Slet person — kan fortrydes')).toBeTruthy());
     expect(view.getByText(/Historikken gemmes/)).toBeTruthy();
     fireEvent.press(view.getByText('Jeg bekræfter at personen skal slettes'));
@@ -46,7 +47,7 @@ describe('SletBekraeftSheet (review 37 P11)', () => {
     ['samme_som_skjult', /En anden udgaves registrering af samme person/],
   ])('ikke-offentlig (%s): forklaring, henvisning til web, ingen sletteknap', async (aarsag, hvorfor) => {
     mockFetchSletPreview.mockResolvedValue(preview({ kanFortrydes: false, aarsag }));
-    const view = render(<SletBekraeftSheet personId="7" onClose={jest.fn()} onDeleted={jest.fn()} />);
+    const view = render(<SletBekraeftSheet personId="7" onClose={jest.fn()} onDeleted={jest.fn()} onUafklaret={jest.fn()} />);
     await waitFor(() => expect(view.getByText('Slet helt — kan ikke fortrydes')).toBeTruthy());
     expect(view.getByText(hvorfor)).toBeTruthy();
     expect(view.getByText(/findes kun i web-redaktionen/)).toBeTruthy();
@@ -59,7 +60,7 @@ describe('SletBekraeftSheet (review 37 P11)', () => {
     mockFetchSletPreview.mockResolvedValue(preview());
     mockSubmitChange.mockRejectedValue(new Error('SLET_KRAEVER_SLET_HELT: levende — personen er ikke offentlig'));
     const onDeleted = jest.fn();
-    const view = render(<SletBekraeftSheet personId="7" onClose={jest.fn()} onDeleted={onDeleted} />);
+    const view = render(<SletBekraeftSheet personId="7" onClose={jest.fn()} onDeleted={onDeleted} onUafklaret={jest.fn()} />);
     await waitFor(() => expect(view.getByText('Jeg bekræfter at personen skal slettes')).toBeTruthy());
     fireEvent.press(view.getByText('Jeg bekræfter at personen skal slettes'));
     fireEvent.press(view.getByText(/Slet \(kan fortrydes\)/));
@@ -70,9 +71,37 @@ describe('SletBekraeftSheet (review 37 P11)', () => {
     expect(onDeleted).not.toHaveBeenCalled();
   });
 
+  async function sletUdenSvar(svar: Promise<unknown>) {
+    mockFetchSletPreview.mockResolvedValue(preview());
+    mockSubmitChange.mockReturnValue(svar);
+    const kald = { onClose: jest.fn(), onDeleted: jest.fn(), onUafklaret: jest.fn() };
+    const view = render(<SletBekraeftSheet personId="7" {...kald} />);
+    await waitFor(() => expect(view.getByText('Jeg bekræfter at personen skal slettes')).toBeTruthy());
+    fireEvent.press(view.getByText('Jeg bekræfter at personen skal slettes'));
+    fireEvent.press(view.getByText(/Slet \(kan fortrydes\)/));
+    return { view, ...kald };
+  }
+
+  it('intet svar: arket forlades med besked, så der ikke slettes igen i blinde', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const k = await sletUdenSvar(Promise.reject(new Error('fetch failed: The network connection was lost.')));
+    await waitFor(() => expect(k.onUafklaret).toHaveBeenCalledTimes(1));
+    expect(alert).toHaveBeenCalledWith('Intet svar',
+      'Vi fik intet svar, så vi ved ikke, om personen er slettet. Se efter på listen, før du gør mere.');
+    expect(k.onDeleted).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  it('mens der slettes, kan arket ikke lukkes', async () => {
+    const k = await sletUdenSvar(new Promise(() => undefined));
+    fireEvent.press(k.view.getByTestId('slet-baggrund'));
+    fireEvent(k.view.getByText('Slet person — kan fortrydes'), 'requestClose');
+    expect(k.onClose).not.toHaveBeenCalled();
+  });
+
   it('en fejlet forhåndsvisning åbner ikke den fortrydelige vej', async () => {
     mockFetchSletPreview.mockRejectedValue(new Error('netværk nede'));
-    const view = render(<SletBekraeftSheet personId="7" onClose={jest.fn()} onDeleted={jest.fn()} />);
+    const view = render(<SletBekraeftSheet personId="7" onClose={jest.fn()} onDeleted={jest.fn()} onUafklaret={jest.fn()} />);
     await waitFor(() => expect(view.getByText(/Forhåndsvisningen kunne ikke hentes: netværk nede/)).toBeTruthy());
     expect(view.queryByText(/Slet \(kan fortrydes\)/)).toBeNull();
   });

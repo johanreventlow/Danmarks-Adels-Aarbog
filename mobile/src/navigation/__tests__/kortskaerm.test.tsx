@@ -195,7 +195,7 @@ test('tilbyder personsiden for en person uden kortlagte steder', () => {
   visSoegning();
   soegEfter('eigil');
   fireEvent.press(screen.getByRole('button', { name: /Eigil Eksempelsen/ }));
-  expect(screen.getByText('Aarbogen har ingen kortlagte steder for Eigil Eksempelsen')).toBeOnTheScreen();
+  expect(screen.getByText('Ingen kortlagte steder registreret for Eigil Eksempelsen')).toBeOnTheScreen();
   fireEvent.press(screen.getByRole('link', { name: 'Åbn personen' }));
   expect(mockPush).toHaveBeenCalledWith('/person/2');
 });
@@ -225,7 +225,7 @@ test('viser resultater fordelt på Personer, Steder og Godser og en tekst ved nu
   soegEfter('prøve');
   expect(screen.getAllByRole('header').map((header) => header.props.children)).toEqual(['Personer', 'Steder', 'Godser']);
   fireEvent.changeText(soegefelt(), 'xyzxyz');
-  expect(screen.getByText('Intet i Aarbogen hedder sådan')).toBeOnTheScreen();
+  expect(screen.getByText('Intet her hedder sådan')).toBeOnTheScreen();
 });
 
 test('Android Tilbage rydder først fokus, så det valgte sted og folder til sidst arket', () => {
@@ -364,7 +364,7 @@ test('viser placeringstilbud og steder i kortudsnittet, som følger kortets bev�
 test('viser ingen steder i nærheden i udlandet og kan gå tilbage til Danmarksudsnittets liste', () => {
   placering({ ...lokalPlacering, lat: 53.15 }, true);
   render(<KortSkaerm fane />);
-  expect(screen.getByText('Ingen steder fra Aarbogen inden for 50 km')).toBeOnTheScreen();
+  expect(screen.getByText('Ingen registrerede steder inden for 50 km')).toBeOnTheScreen();
   expect(screen.getByText('Vis Danmark')).toBeOnTheScreen();
   expect(mockFlyvTil).not.toHaveBeenCalled();
   expect(mockVisUdsnit).toHaveBeenCalledTimes(1);

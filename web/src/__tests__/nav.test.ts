@@ -178,3 +178,26 @@ describe('slaegtskabPath', () => {
   });
 });
 
+describe('flere slægter', () => {
+  const FLERE = [{ slug: 'ask', navn: 'Ask', id: '2' }, { slug: 'reventlow', navn: 'Reventlow', id: '1' }];
+  it('en slægt fra listen har de samme sider', () => {
+    expect(parseFolgesvendPath('/slaegt/ask', '', FLERE)).toEqual({ ...tom, mode: 'about', slaegt: 'ask' });
+    expect(parseFolgesvendPath('/slaegt/ask/besiddelser', '?visning=kort', FLERE)).toMatchObject({ mode: 'kort', slaegt: 'ask' });
+    expect(parseFolgesvendPath('/slaegt/ask/godser', '', FLERE).omdiriger).toBe('/slaegt/ask/besiddelser');
+  });
+  it('før listen er hentet, venter et ukendt slug; bagefter findes det ikke', () => {
+    expect(parseFolgesvendPath('/slaegt/ask', '', undefined, true)).toMatchObject({ mode: 'slaegtVenter', slaegt: 'ask' });
+    expect(parseFolgesvendPath('/slaegt/ask', '', [FLERE[1]]).mode).toBe('ukendtSlaegt');
+    // En side, der ikke findes, og et slug, der ikke kan være et, spørger ikke databasen.
+    expect(parseFolgesvendPath('/slaegt/ask/findesikke', '', undefined, true).mode).toBe('ukendtSlaegt');
+    expect(parseFolgesvendPath("/slaegt/a'%20OR%201=1", '', undefined, true).mode).toBe('ukendtSlaegt');
+    expect(parseFolgesvendPath('/slaegt/reventlow', '', undefined, true).mode).toBe('about');
+  });
+  it('stamtræet uden slægt: kun med en person og kun, når der er flere slægter', () => {
+    expect(stamtraePath(null, '7')).toBe('/stamtrae?fokus=7');
+    expect(stamtraePath(null)).toBe('/slaegt/reventlow/stamtrae');
+    expect(parseFolgesvendPath('/stamtrae', '?fokus=7', FLERE)).toEqual({ ...tom, mode: 'tree', fokusId: '7' });
+    expect(parseFolgesvendPath('/stamtrae', '?fokus=7', [FLERE[1]])).toMatchObject({ slaegt: 'reventlow', omdiriger: expect.any(String) });
+    expect(parseFolgesvendPath('/stamtrae', '', FLERE).omdiriger).toBe('/slaegt/reventlow/stamtrae');
+  });
+});

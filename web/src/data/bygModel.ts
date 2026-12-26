@@ -3,7 +3,7 @@
 // Rolle-vokab: partner = forælder-par, barn = blodslægt.
 import {
   boernIder, buildGenCoords, buildModel, buildParentsUnknown, byggBogNr, byggFamilier, byggPostMarkeringer, collapseSameAs, EMPTY_GEO, fmtVisningsAar,
-  kanoniskeFoedenavne, livsdatoFelter, personVisningsnavn, slaegtsrodensNavn,
+  kanoniskeFoedenavne, livsdatoFelter, personVisningsnavn, slaegtsnavnePrSlaegt, slaegtsrodensNavn,
   type CollapseResult, type ForaeldreUkendtRaekker, type LinjeAdelsnavne, type QuarantineNote, type RawPostMarkering, type Skilsmisser,
   type SlaegtMedlemRaekke, type SlaegtPersonRaekke,
 } from '@daa/core';
@@ -101,6 +101,8 @@ export function bygModel(r: ModelRaekker, { collapse }: { collapse: boolean }): 
     adelsnavne: r.adelsnavne,
     // Slægtsrodens navn (»Reventlow«) til statuslinjens »gift … af …« for ingifte uden linjens adelsnavn — som mobilen.
     slaegtsnavn: slaegtsrodensNavn(r.lineageRows),
+    slaegtsnavne: slaegtsnavnePrSlaegt(r.lineageRows),
+    presensSlaegter: [...new Set(r.schemes.filter((s) => s.kind === 'presensliste').map((s) => String(s.slaegt_id)))],
     skilsmisser: r.skilsmisser,
     foedenavne: kanoniskeFoedenavne(r.foedenavne, canon),
   };

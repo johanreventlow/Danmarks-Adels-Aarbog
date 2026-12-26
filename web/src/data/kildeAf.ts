@@ -2,6 +2,14 @@
 // ejerforholdenes »Tilføjet af redaktionen · <kilde, side>« (redaktionRead.ts). Kun typeimport: ingen kørselscyklus.
 import type { Oplysning } from './redaktionRead';
 
+// Redaktørens egne noter til oplysningen; de vises kun i redaktionen (#552). Samme regel som kildeAf: ved en registreret kilde
+// er teksten kun en note, når citationen har kvalitet.
+export function noteAf(o: Oplysning): string | null {
+  const noter = o.uforanderlig === false
+    ? o.kilder.filter((k) => k.sourceId == null || k.kvalitet != null).map((k) => k.citatTekst?.trim() ?? '').filter((t) => t !== '' && t !== '(kilde mangler)') : [];
+  return noter.length ? [...new Set(noter)].join('; ') : null;
+}
+
 // Eksporteret for testbarhed. Redaktionelt tilføjede oplysninger (opretFakta/tilfoejOplysning/
 // redigerOplysning) har ALDRIG en linket source (source_id er hardkodet NULL i red_*_fakta —
 // "PoC: kilde er fritekst", schema.sql) — deres eneste kilde-spor er citat_tekst (fritekst-feltet

@@ -6,16 +6,21 @@
 // adressen fra beforeSend; ruten sættes ikke, fordi beforeSend ikke kan ændre den.
 import { injectSpeedInsights } from '@vercel/speed-insights';
 import { erUkendt, parseFolgesvendPath, pathForMode, STANDARD_SLAEGT } from './data/nav';
+import { offentligeSlaegter } from './data/slaegtLager';
 
-/** Sidetypen som sti uden id'er og søgeord; null = mål ikke (redaktionen og ukendte adresser). */
+/**
+ * Sidetypen som sti uden id'er og søgeord; null = mål ikke (redaktionen og ukendte adresser). Af slægterne nævnes kun
+ * standardslægten ved navn; en slægt, der ikke er udgivet, måles slet ikke.
+ */
 export function sidetypeSti(sti: string, query = ''): string | null {
   if (sti.startsWith('/redaktion')) return null;
-  const { mode, estateId, slaegt } = parseFolgesvendPath(sti, query);
+  const { mode, estateId, slaegt } = parseFolgesvendPath(sti, query, offentligeSlaegter());
+  const slug = !slaegt || slaegt === STANDARD_SLAEGT ? STANDARD_SLAEGT : '[slaegt]';
   if (erUkendt(mode)) return null;
   if (mode === 'person') return '/person/[id]';
   if (estateId) return '/besiddelse/[id]';
-  if (mode === 'kort') return `${pathForMode('estates', slaegt ?? STANDARD_SLAEGT)}/kort`;
-  return pathForMode(mode, slaegt ?? STANDARD_SLAEGT);
+  if (mode === 'kort') return `${pathForMode('estates', slug)}/kort`;
+  return pathForMode(mode, slug);
 }
 
 type Haendelse = { type: 'vital'; url: string; route?: string };

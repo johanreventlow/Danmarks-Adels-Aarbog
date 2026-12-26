@@ -1,5 +1,83 @@
 # Changelog
 
+## 2026-12-26 — Et tabt svar giver ikke længere to ens personer fra telefonen (#860 R39-02)
+
+Gik svaret på en oprettelse tabt, kunne redaktøren trykke »Prøv igen« og få personen to gange. Nu mærker appen hvert gem med en nøgle, som
+hjemmesiden allerede gør. Kommer der intet svar, spørger appen selv databasen, om posten blev gemt, og opretter kun igen, når den ikke gjorde.
+Det gælder personer, godser, kilder, organisationer, oplysninger, historier, ægteskaber, børn og relationer. Databasen er ikke ændret.
+
+## 2026-12-25 — Læsereglen for fakta følger konklusionens status
+
+Databaseændring. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, i prod 26/12 ([§115](database-historik.md)).
+
+## 2026-12-25 — Hastighedsarbejdet er færdigt for nu (#622)
+
+Den nye app er installeret og prøvet på projektejerens telefon, og login er prøvet på hjemmesiden. Målt på hjemmesiden på en telefon med langsomt net
+hopper siderne typisk ikke (CLS højst 0,04 i median). Forsiden og »Er vi i familie?« med to valgte personer når ikke målet på 2,5 s; tallene står i #622.
+Færdigbyggede sider og en løsning for mange flere slægter venter, se [beslutningen](decisions.md).
+
+## 2026-12-25 — Et rettet navn eller årstal vises med det samme i telefonens redaktion (#860 R39-10)
+
+Telefonen viste det gamle navn, til appen blev genstartet. Nu hentes redaktionens data igen efter hvert gem på en person, efter en fortrydelse og
+efter en sletning, også når svaret på et gem går tabt.
+Det gælder også »Til gennemsyn« på forsiden og navnene i sletteboksen. Tekst, der ikke er gemt, bliver stående imens. Kan data ikke hentes, siger appen det og tilbyder »Prøv igen«.
+
+## 2026-12-25 — Tre huller i redaktionen lukket (etape 2e, #552)
+
+Intet er ændret i databasen. Læsere mærker intet.
+
+- Stedet for en vielse eller skilsmisse kan skiftes direkte fra familiearket på web.
+- Et ejerforholds rolle og periode kan rettes fra godsets side på web. Her rettes kun læsefejl.
+- Appen kan tilføje et hverv fra personsiden med organisation, rolle, kilde og bogens ordlyd. Det kan prøves i øvetilstand først.
+- Mister appen forbindelsen, eller kommer der intet svar, står det nu på dansk. Appen siger, at vi ikke ved, om ændringen er gemt, og henter siden igen,
+  når du lukker beskeden. Et billede, der ikke kan sendes, låser ikke længere appen.
+- Endnu ikke i appen: skift af vielsessted og ret af ejerforhold (etape 7, #781).
+
+## 2026-12-25 — Et rettet navn eller årstal vises med det samme i webredaktionen (#860 R39-10)
+
+Rettede redaktøren en persons navn eller årstal, viste listen, overskriften og sletteboksen det gamle, til siden blev genindlæst. Nu hentes personens
+linje igen efter hvert gem, også efter en rettet læsefejl. Kan den ikke hentes, står der en besked øverst, til det lykkes.
+
+## 2026-12-25 — Mangler en oplysning, siger siden kun, at den ikke er registreret
+
+Tomme felter skrev flere steder, at oplysningen »ikke er angivet i bogen«. Det ved siden ikke: oplysningen kan stå i bogen uden at være lagt ind.
+Nu står der »Ikke registreret endnu« og lignende på hjemmesiden og telefonen, også ved børn, forældre, vielser, perioder og ejere og på sider, der
+ikke findes. En test standser nye tekster af den slags. Redaktionens egne tekster er ikke ændret.
+
+## 2026-12-25 — Redaktionens næste etaper kan bygges i skyen (#552)
+
+Kun dokumentation. [Reglerne for cloudsessioner](cloud-sessioner.md) siger, hvad der kan køre i skyen, og hvad der kræver Mac'en.
+[Overdragelsen](superpowers/plans/2026-12-25-redaktion-sky-overdragelse.md) siger, hvilke dele af redaktionens etape 3-7 der kan begynde
+hvornår, med startbeskeder. GitHub tager nu kun ændringer på main gennem en PR.
+
+## 2026-12-25 — Læserne ser redaktionens oplysninger (#552 etape 2c)
+
+- Har redaktionen en bedre kilde end bogen, vises oplysningen nu under bogens ord med mærket »Redaktionens oplysning«, på web og i appen.
+  Bogens ord står stadig øverst og ændres ikke. Har bogen intet om sagen, står redaktionens oplysning som linjen selv. Navne er undtaget.
+- Redaktionen siger før »Gem« præcist, hvad læserne kommer til at se, og i hvilken udgave. Kan det ikke afgøres, siger den det.
+- Læserne ser kilden, når den er valgt på kildelisten. Redaktørens noter vises ikke på siden, heller ikke ved »Forældre ukendt« i stamtræet.
+  De kan læses i Redaktionen, nu også på den samlede side, og kildefelterne siger, hvad læserne ser.
+- Appens gemte kopi af slægten hentes på ny én gang, så stamtræet står ens på web og i appen.
+- Databasen er ikke ændret.
+
+## 2026-12-25 — En slettet person kan holdes ude af næste præsensliste (#883)
+
+To lokale værktøjer, ingen database. `presens_udelad.py` tager en person ud af en listes eksport og efterprøver den færdige fil for navn, datoer og steder. `presens_spor.py` viser, hvilke lokale filer der stadig
+bærer spor af en slettet person; det sletter intet selv. Arket spørger, når en ny person kan være en, der er slettet før.
+
+## 2026-12-25 — »Forældre«-felterne i redaktionen siger til, når en hentning fejler (#860 R39-12)
+
+Kunne redaktionen ikke hente, om kilderne er uenige om en persons forældre, forsvandt feltet, som om alt var i orden. Ved »Forældre ukendt« kunne en
+standardværdi stå i stedet for den gemte og blive gemt ved en fejl. Nu står der en besked med »Prøv igen«, og der kan ikke gemmes, før den rigtige
+værdi er hentet. Gælder hjemmesiden og telefonen. På hjemmesiden siger »Samme person« det også, hvis koblingerne ikke kunne hentes.
+
+## 2026-12-25 — Beslutning: bogens tekst fra en præsensliste skal kunne slettes (#883)
+
+Kun dokumentation. Projektejeren har valgt, at bogens tekst om en nulevende skal kunne slettes sammen med profilen, og at det bygges, før den første præsensliste importeres. For stamtavler
+bliver bogens tekst stående som hidtil.
+
+[Byggeplanen](superpowers/plans/2026-12-25-sletning-af-bogtekst.md) er skrevet. De to lokale opgaver kan laves nu; databasedelen venter på 7b's første import.
+
 ## 2026-12-25 — Rettelse: bogens tekst om en slettet person bliver stående efter en tidligere beslutning (#883)
 
 Kun dokumentation. [Designet](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) kaldte det et hul, at bogens ordrette tekst ikke slettes sammen med personen. Projektejeren

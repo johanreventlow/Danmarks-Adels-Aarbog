@@ -54,10 +54,10 @@ function res(over: Partial<LoadResult> = {}): LoadResult {
 const bios = { bioBy: { p1: 'bio' }, komplet: true };
 
 describe('byggKopi', () => {
-  it('fastholder data- og aux-nøglerne i kopiformat version 2', () => {
+  it('fastholder data- og aux-nøglerne i kopiformat version 3', () => {
     const k = byggKopi(res(), bios, null, NU)!;
     // Ændringer i nøglerne, og i felterne i det, der kopieres råt (fx LinjeRaekke), kræver en ny KOPI_FORMAT_VERSION.
-    expect(KOPI_FORMAT_VERSION).toBe(2);
+    expect(KOPI_FORMAT_VERSION).toBe(3);
     expect(k.version).toBe(KOPI_FORMAT_VERSION);
     expect(Object.keys(k.data).sort()).toEqual([
       'aux', 'bioBy', 'canonicalIdById', 'db', 'feedPins', 'focusId', 'genCoordsByPerson', 'geo',

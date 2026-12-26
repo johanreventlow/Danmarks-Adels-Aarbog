@@ -5,7 +5,7 @@
 //
 // Ligger i startfilen; ingen tunge imports her. Adresserne er låst til appens egne med en test (tidligeKald.test.ts).
 import { forhaandsHentForsideData } from './forside/klient';
-import { parseFolgesvendPath } from './nav';
+import { parseFolgesvendPath, SLAEGTER } from './nav';
 import { gemtLogin } from './tidligKreds';
 
 const REST = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/`;
@@ -24,19 +24,20 @@ const SLAEGT = [
   alle('source', 'id,slags,titel,udgave,aar,ekstern', 'id'),
   alle('estate', 'id,navn,slags,sted_id,godssted_id', 'id'),
 ];
+const SLAEGTSLISTEN = alle('slaegt', 'id,slug,navn,sorteringsnavn,status', 'id'); // slaegtRaekker.ts
 const PINS = alle('feed_pin', 'kort_noegle,handling,oprettet_naar', 'oprettet_naar,kort_noegle'); // forsidens blade venter på dem
 // Slægtssidens indledning, spurgt præcis som fetchAbout i public.ts, der stadig er læseren af teksten: dens største tekst og kun få kB, så den venter ikke på appens fil.
 const INDLEDNING = [
   adresse('narrative', {
     select: 'id,subjekt_type,subjekt_id,source_id,tekst,source:source_id(slags,titel,aar,udgave)', subjekt_type: 'in.(slaegt,lineage)', privat: 'eq.false',
   }),
-  adresse('lineage', { select: 'id,navn,kode', order: 'kode.asc' }),
+  adresse('lineage', { select: 'id,navn,kode,slaegt_id', order: 'kode.asc' }),
 ];
 
 const paaVej = new Map<string, { login: string; tid: number; svar: Promise<Response | null> }>();
 
 const sidenPaa = (sti: string, soeg: string) =>
-  (sti === '/redaktion' || sti.startsWith('/redaktion/') ? 'redaktion' : parseFolgesvendPath(sti, soeg).mode);
+  (sti === '/redaktion' || sti.startsWith('/redaktion/') ? 'redaktion' : parseFolgesvendPath(sti, soeg, SLAEGTER, true).mode);
 
 function send(kaldene: string[]): void {
   const gemt = gemtLogin();
@@ -48,15 +49,20 @@ function send(kaldene: string[]): void {
   }
 }
 
-/** Fra startfilens første linje, samtidig med appens fil. */
+/**
+ * Fra startfilens første linje, samtidig med appens fil. På en adresse med en slægt, koden ikke kender, spørges der kun om slægtslisten:
+ * først når den siger, at slægten findes, henter appen slægtens data.
+ */
 export function spoergIndledning(sti: string, soeg: string): void {
-  if (sidenPaa(sti, soeg) === 'about') send(INDLEDNING);
+  const mode = sidenPaa(sti, soeg);
+  if (mode === 'about') send(INDLEDNING);
+  if (mode === 'slaegtVenter') send([SLAEGTSLISTEN]);
 }
 
 export function spoergTidligt(sti: string, soeg: string): void {
   const mode = sidenPaa(sti, soeg);
-  if (mode === 'redaktion' || mode === 'person' || mode === 'ukendtSlaegt' || mode === 'ukendtSide') return; // personsiden har sin egen (tidligKreds.ts)
-  send(mode === 'home' || mode === 'about' ? [...SLAEGT, PINS] : SLAEGT);
+  if (mode === 'redaktion' || mode === 'person' || mode === 'slaegtVenter' || mode === 'ukendtSlaegt' || mode === 'ukendtSide') return; // personsiden har sin egen (tidligKreds.ts)
+  send(mode === 'home' || mode === 'about' ? [...SLAEGT, SLAEGTSLISTEN, PINS] : [...SLAEGT, SLAEGTSLISTEN]);
 }
 
 let begyndt = false;

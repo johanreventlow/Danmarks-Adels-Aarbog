@@ -39,7 +39,7 @@ describe('slaegtskabsLinje', () => {
     expect(linjeTekst(linje('B', 'B')!)).toBe('Det er dig');
     expect(linjeTekst(linje('B', 'X')!)).toBe('Din ægtefælle');
     const ingen = linje('B', 'Z')!;
-    expect(linjeTekst(ingen)).toBe('Aarbogen viser ingen fælles ane med dig');
+    expect(linjeTekst(ingen)).toBe('Ingen fælles ane med dig er registreret');
     expect(ingen.daempet).toBe(true);
   });
 });

@@ -39,7 +39,7 @@ export type TreeColumn = {
   // --- marker-gatet kandidat-kolonne (kun hvor KILDEN angiver "ingen forbindelse opad") ---
   candidate?: boolean;                         // true = ubeviste kandidater i forrige slægtled (ANER-retning)
   candidateNote?: string;                      // grad-afhængig ærlig ordlyd (mulige forældre vs. blot naboer)
-  kilde?: string | null;                       // proveniens for markeringen (citationens citat_tekst)
+  kilde?: string | null;                       // den registrerede bog bag markeringen
   kuldGroups?: Record<string, ModelPerson[]>;  // kuld-gruppering af kandidaterne (hvor kendt)
   // --- NEDAD-projektion: markerede-uforbundne i NÆSTE slægtled, vist under de beviste børn ---
   // (EFTERKOMMER-retning, kun under mandlige ankre; proveniens pr. person, grad-splittet gruppe).

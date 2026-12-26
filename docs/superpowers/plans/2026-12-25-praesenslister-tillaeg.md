@@ -202,20 +202,27 @@ Gælder hver opgave: ny tabel klassificeres i `creation_import_tabelklasse()`; e
 
 | # | Opgave | Kræver | Bevis | Rammer prod |
 |---|---|---|---|---|
-| B1 | **Sletning af den ordrette tekst** (mangel 9). Kun hvis projektejeren vælger B eller C i designets afsnit 6; ellers gælder beslutningen fra 2026-11-14, og opgaven udgår. Egen spec: hvor teksten ligger, og hvad der bliver stående om de andre i samme post | Projektejerens svar | En opdigtet nulevende slettes, og teksten findes ingen steder | DDL, ændrer personsletningen |
+| B0 | **Vielsen skjules ikke af et barn** (N6, projektejeren 2026-12-25): er begge ægtefæller offentlige, ser gæster vielse og skilsmisse, også når et barn er levende, privat eller kladde. Gælder alle familier, ikke kun listernes. Barnet, familiens billeder og kilder følger fortsat `family_offentlig`. [Eget design](../specs/2026-12-25-synlighed-vielse-og-ti-aar-design.md) (udkast); samme regel og steder som #909 | 7b's første import | Som gæst: vielsen ses, barnet kan hverken ses eller udledes af svaret; en levende eller privat ægtefælle skjuler den stadig. Antal berørte familier er talt før og efter | DDL, adgangsregel |
+| B1 | **Sletning af den ordrette tekst** (mangel 9). Valgt af projektejeren 2026-12-25, kun for præsenslister. [Design](../specs/2026-12-25-sletning-af-bogtekst-design.md) og [byggeplan](2026-12-25-sletning-af-bogtekst.md): teksten dækkes, rækkerne bliver. Designet giver også regler til B3 (mærket kilde), B4-B5 (ingen bogtekst i egne hændelser) og N1 (kort ved tidligere dækket tekst; svaret »nej« holder teksten ude af importen) | 7b's første import | En opdigtet nulevende slettes, og teksten fra listen findes ingen steder i databasen | DDL, ændrer personsletningen |
 | B2 | **Udgivelsen i ét stykke** (T7): serverfunktion, der tager importens række, fortryd/slet-låsen og stedstrukturens lås; importprogrammet kører batch, `skrevet` og aktivering på én forbindelse | B3 | [Prøverne](../../evidensbaseret-genimport/praesenslister-forundersoegelse/proever/README.md) som tests, nu gennem `apply_reimport.R` og mod et rigtigt `red_fortryd_change_set`. Fejl midtvejs efterlader intet synligt. Tælling som gæst og medlem før commit (designets afsnit 6) | DDL + program |
 | B3 | **Importart og binding** (T1, T2): `tillaeg` i profilen, `kendt_person`, egne regler for vielser og dækning | | Levende, privat, afdød, kladde og `samme_som`-gruppe giver de rigtige svar | DDL |
 | B4 | **Forslag fra listen** (T8): klausuler, overskrifter som kildested, `relation.parent` | B3 | Hver påstand kan føres tilbage til bogens linje. Hver post har mindst én klausul, ellers standser dækningen | DDL |
 | B5 | **Skriverne** `tillaeg_faktum` og vielser (T3, T4), regel for `person.occupation` | B3, B4 | Ingen konklusion er ændret; udfaldstabellen i T3. Stilling prøves mod både `erhverv` og `titel`; et faktum uden gældende konklusion bliver et kort. Kontrolsummen af det, databasen havde, prøves ved skrivning (T5) | DDL |
 | B6 | **Fortrydelse** (T6): skjul og fortryd samlet; vinduet ser kun på importens egne rækker i en kendt familie | B2, B5 | Indholds-hash før og efter er ens, og den gamle binding på børneflokken gælder igen. Omvendt rækkefølge håndhæves | DDL + program |
 | B7 | **Basis og ark fra databasen:** læsende script, der kun viser antal og id'er. Giver faktum-id, `samme_som`-gruppen, visningen før og efter og det, gæster mister | B5 | Samme plan som fra udtrækket på Reventlow, eller en forklaret forskel | Kun læsning |
-| B8 | **Prøve af 2012-14** på en frisk lokal kopi. Varighed og låse måles | B2-B7; B1 kun ved B | Designets afsnit 9 for opdatering, også tællingen som gæst og medlem | Nej |
-| B9 | **Oprettelse** (N1-N7): levende og private personer, bånd til kendte familier. Dubletprøven gentages ved skrivningen (N1) | B2-B7, D1-D3; B1 kun ved B | Den opdigtede slægt fra A5 hele vejen gennem databasen; tællinger som gæst og medlem passer med arket | DDL |
-| B10 | **Prod:** DDL, kilderække, import af 2012-14, udgivelse | B2-B8; B1 kun ved B | Hvert skridt har sin egen kopi, prøve og ja | Ja |
+| B8 | **Prøve af 2012-14** på en frisk lokal kopi. Varighed og låse måles | B1-B7 | Designets afsnit 9 for opdatering, også tællingen som gæst og medlem | Nej |
+| B9 | **Oprettelse** (N1-N7): levende og private personer, bånd til kendte familier. Dubletprøven gentages ved skrivningen (N1) | B0-B7, D1-D3 | Den opdigtede slægt fra A5 hele vejen gennem databasen; tællinger som gæst og medlem passer med arket | DDL |
+| B10 | **Prod:** DDL, kilderække, import af 2012-14, udgivelse | B1-B8 | Hvert skridt har sin egen kopi, prøve og ja | Ja |
 
-Vælges B, skal B1 være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 2012-14 står som levende, så også en ren opdatering gemmer tekst om nulevende. Vælges C, bygges B1 først, når nogen beder om at blive slettet. Vælges A, udgår den.
+**Fra B1's plan til B7:** basis fra databasen giver også `slettede` (kendt person, rolle, udgave) og de dækkede tegnpositioner pr. post. Stadig kun nøgler, id og tal, ingen tekst.
 
-**Rækkefølge:** (B1) → B3 → B4 → B5 → B2 → B6 → B7 → B8 → B10, og B9 når en liste med nye personer står for tur.
+**Fra B1's plan til B3 og B10:** har kilden en dækket tekst, eller er en person udeladt, skal manifestet komme fra en eksport med `udelad.json`, og `presens_udelad.py` efterprøver det færdige manifest for personens ord, før det sendes. Databasen kan ikke genkende et slettet navn i en oplysning om en anden.
+
+**Fra B1's plan til B4, B5 og B9:** hver ny skriver føjes til B1's prøveliste (`tests/sql/fixtures/bogtekst.sql`), og B1's prøver `ingen_steder`, `kun_planen` og `de_andre` køres igen. Ellers kan en liste lægge tekst et sted, sletningen ikke finder. B10 begynder ikke uden.
+
+B1 skal være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 2012-14 står som levende, så også en ren opdatering gemmer tekst om nulevende.
+
+**Rækkefølge:** B1 → B3 → B4 → B5 → B2 → B6 → B7 → B8 → B10, og B0 og B9 når en liste med nye personer står for tur.
 
 **Fra Bardenfleth-sporet** (gennemlæsning 2026-12-25, ikke prøvet):
 - D2, D3 og D8 støder ikke sammen med tillægget. Udkastet er `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` på `feat/klassisk-importvaerktoejer` og merges først efter 7b i prod.
@@ -225,5 +232,5 @@ Vælges B, skal B1 være i prod før B10 og før enhver oprettelse: 48 af de 89 
 
 ## Åbent
 
-- Projektejerens tre svar (designets afsnit 10) og de 7 forskelle i det lokale ark.
+- De 7 forskelle i det lokale ark.
 - `aegteskab_markoerer` overser 19 af listernes 187 vielser. Arket tæller mod eksportens egen liste; om tælleren skal rettes, afgøres i B4 med 7b's tal som kontrol.

@@ -17,17 +17,17 @@ describe('byggFokusRaekker', () => {
     expect(r.manglendeForaelder).toBeNull();
   });
 
-  it('»Mor ikke angivet i bogen« kun ved én forælder af kendt køn', () => {
+  it('»Mor ikke registreret« kun ved én forælder af kendt køn', () => {
     const med = (koen: AppPerson['koen']) => byggFokusRaekker(model({ persons: [P('A', 'Anna'), P('F', 'F', koen)], unions: [],
       parentChild: [{ child: 'A', parent: 'F', union: 'u1' }] }), 'A')!.manglendeForaelder;
-    expect(med('mand')).toBe('Mor ikke angivet i bogen');
-    expect(med('kvinde')).toBe('Far ikke angivet i bogen');
-    expect(med(null)).toBe('Den anden forælder er ikke angivet i bogen');
+    expect(med('mand')).toBe('Mor ikke registreret');
+    expect(med('kvinde')).toBe('Far ikke registreret');
+    expect(med(null)).toBe('Den anden forælder er ikke registreret');
   });
 
   it('ingen forældre: forskel på manglende kant og bogens »ukendt«', () => {
     const db: Db = { persons: [P('A', 'Anna')], unions: [], parentChild: [] };
-    expect(byggFokusRaekker(model(db), 'A')!.manglendeForaelder).toBe('Forældre ikke angivet i bogen');
+    expect(byggFokusRaekker(model(db), 'A')!.manglendeForaelder).toBe('Forældre ikke registreret');
     expect(byggFokusRaekker(model(db, { parentsUnknownByPerson: { A: {} as never } }), 'A')!.manglendeForaelder)
       .toBe('Forældrene kendes ikke ifølge bogen');
   });

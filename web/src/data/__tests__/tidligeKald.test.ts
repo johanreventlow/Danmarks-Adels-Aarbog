@@ -38,10 +38,11 @@ describe('adresserne er appens egne', () => {
     for (const [, init] of fetchMock.mock.calls) expect(init).toMatchObject({ headers: { apikey: 'test-attrap', Authorization: `Bearer ${token ?? 'test-attrap'}` } });
     const { loadModel } = await import('../model');
     const { fetchFeedPins } = await import('../feedPins');
-    await Promise.all([loadModel(), fetchFeedPins()]);
+    const { hentSlaegtRaekker } = await import('../slaegtRaekker');
+    await Promise.all([loadModel(), fetchFeedPins(), hentSlaegtRaekker()]);
     expect(kald()).toEqual(tidlige);
     await loadModel(); // og næste gang spørger appen selv om det samme
-    expect(kald().slice(tidlige.length).sort()).toEqual(tidlige.filter((u) => !u.startsWith('feed_pin')).sort());
+    expect(kald().slice(tidlige.length).sort()).toEqual(tidlige.filter((u) => !u.startsWith('feed_pin') && !u.startsWith('slaegt?')).sort());
   });
 });
 
@@ -50,7 +51,18 @@ test('slægtssidens indledning hentes uden et eneste kald mere', async () => {
   const tidlige = kald();
   expect(tidlige).toHaveLength(2);
   const { fetchAbout } = await import('../public');
-  expect(await fetchAbout()).toEqual([]);
+  expect(await fetchAbout()).toEqual({ rows: [], lineageRows: [] });
+  expect(kald()).toEqual(tidlige);
+});
+
+test.each(['/slaegt/ask', '/slaegt/ask/stamtrae'])('%s, en slægt koden ikke kender: kun slægtslisten, og appen spørger ikke igen', async (sti) => {
+  t.spoergTidligt(sti, '');
+  expect(kald()).toEqual([]);
+  t.spoergIndledning(sti, '');
+  const tidlige = kald();
+  expect(tidlige).toHaveLength(1);
+  const { hentSlaegtRaekker } = await import('../slaegtRaekker');
+  expect(await hentSlaegtRaekker()).toEqual([]);
   expect(kald()).toEqual(tidlige);
 });
 

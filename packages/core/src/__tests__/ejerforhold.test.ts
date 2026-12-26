@@ -87,3 +87,16 @@ describe('godsFejlTekst: ret et ejerforhold (#552)', () => {
     ['ESTATE_FLYT_SAMTIDIG: relation 900001 blev ændret undervejs; prøv igen', 'Et ejerforhold blev ændret, mens du gemte, så intet er gemt. Hent siden igen, og prøv på ny.'],
   ])('%s', (besked, tekst) => expect(godsFejlTekst(besked)).toBe(tekst));
 });
+
+describe('godsFejlTekst: ejerforholdets koder uden id', () => {
+  it.each([
+    ['EJERFORHOLD_PERIODE: perioden »x« indeholder intet årstal', 'Perioden mangler et årstal. Skriv et årstal, eller lad feltet stå tomt.'],
+    ['EJERFORHOLD_PERIODE: perioden »1800-1700« slutter før den starter', 'Perioden slutter, før den starter. Ret årstallene, og gem igen.'],
+    ['EJERFORHOLD_ROLLE: kun et forhold person → gods kan rettes (relation 12 er person → estate, rolle x; ny rolle y)',
+      'Kun forholdene ejer, medejer, panthaver, forpagter og lejer kan rettes her. Intet er gemt.'],
+    ['ESTATE_IKKE_GODS: gods 12 er markeret »ikke et gods« og kan ikke få ejerforhold',
+      'Posten er markeret »ikke et gods«, så det kan ikke lade sig gøre. Intet er gemt.'],
+    ['ESTATE_IKKE_GODS: gods 12 indgår i en sammenlægning og kan ikke markeres »ikke et gods«',
+      'Godset indgår i en sammenlægning og kan ikke markeres »ikke et gods«. Intet er gemt.'],
+  ])('%s', (raa, tekst) => expect(godsFejlTekst(raa)).toBe(tekst));
+});

@@ -479,6 +479,11 @@ def test_baand_gennem_moren_er_et_kort():
         assert fam(plan(l, b, {k["id"]: valg}), "opret")[0]["boern"][0]["slaegt"] == slaegt
 
 
+def test_faderens_koen_kan_komme_fra_listen():
+    p = plan(liste(post("far", gift=[aegte("Eva Fremmed")]), post("a", foraelder="far")), basis(person("far", koen="ukendt")))
+    assert p["kort"] == [] and fam(p, "opret")[0]["boern"][0]["slaegt"] == "Prøve"
+
+
 def test_foraelder_uden_egen_post_kan_ikke_baere_beviset():
     p = plan(liste(post("a", noter=[_person("Far"), _person("Mor")])), PAR)
     assert [k["grund"] for k in p["kort"]] == ["FORAELDER_UDEN_POST"]

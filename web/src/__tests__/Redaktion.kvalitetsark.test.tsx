@@ -325,6 +325,17 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
     expect(mocks.fetchPersonKvalitetsark).toHaveBeenCalledTimes(1);
   });
 
+  // #860 R39-10: rettelsen går uden om `run`, men navnet i listen og overskriften skal stadig følge med.
+  test.each([['svaret kom', false], ['svaret gik tabt', true]])('efter en OCR-rettelse hentes personens linje igen (%s)', async (_navn, tabt) => {
+    mocks.fetchPersonKvalitetsarkRaekke.mockRejectedValue(new Error('opdigtet hentefejl')); // også når arkets række ikke kan hentes
+    if (tabt) mocks.retOcrFelt.mockRejectedValue(new GemtUdenSvarFejl('Ændringen er gemt, men svaret gik tabt.'));
+    await aabnKvalitetsark();
+    fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
+    fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Christian Ditlev Reventlow (rettet)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(mocks.fetchRedaktionPersoner).toHaveBeenLastCalledWith(mocks.retOcrFelt.mock.calls[0][0].personId));
+  });
+
   // #552 N4: OCR-gem giver kvittering som alle andre gem, og en gammel kvittering ryddes før skrivningen.
   test('en vellykket OCR-gem giver en dansk kvittering', async () => {
     mocks.retOcrFelt.mockResolvedValue(kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow (rettet)' }));

@@ -44,16 +44,16 @@ describe('besiddelsens side', () => {
     expect(screen.getByRole('link', { name: 'Bartram Reventlow' }).getAttribute('href')).toBe('/person/b');
   });
 
-  it('ejere uden periode står i kronologien med »Periode ikke angivet«, uden særskilt overskrift', () => {
+  it('ejere uden periode står i kronologien med »Periode ikke registreret«, uden særskilt overskrift', () => {
     vis();
     expect(screen.queryByRole('heading', { name: 'Uden årstal i bogen' })).toBeNull();
     expect(screen.getAllByRole('list')).toHaveLength(1);
-    expect(within(screen.getAllByRole('list')[0]).getByText('Periode ikke angivet')).toBeTruthy();
+    expect(within(screen.getAllByRole('list')[0]).getByText('Periode ikke registreret')).toBeTruthy();
   });
 
   it('ingen ejere siges med ord; fejl er en fejl med »Prøv igen«', () => {
     const { unmount } = vis({ ejere: { status: 'ok', raekke: { raekker: [] } } });
-    expect(screen.getByText('Aarbogen nævner ingen ejere af Wittenberg.')).toBeTruthy();
+    expect(screen.getByText('Der er ikke registreret ejere af Wittenberg.')).toBeTruthy();
     unmount();
     const { p } = vis({ ejere: { status: 'fejl' } });
     expect(screen.getByRole('alert').textContent).toContain('Ejerrækken kunne ikke hentes');
@@ -63,7 +63,7 @@ describe('besiddelsens side', () => {
 
   it('ukendt besiddelse: »findes ikke« med vej tilbage, ikke et tavst skift til listen', () => {
     vis({ estateId: '99999', estate: null });
-    expect(screen.getByRole('heading', { name: 'Besiddelsen findes ikke i Aarbogen' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Besiddelsen findes ikke her' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Alle slægtens besiddelser' }).getAttribute('href')).toBe('/slaegt/reventlow/besiddelser');
   });
 

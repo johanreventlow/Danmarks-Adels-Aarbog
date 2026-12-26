@@ -16,6 +16,7 @@ const portrait: Extract<FeedCard, { kind: 'portrait' }> = {
   years: '1700–1760', initials: 'KG', title: 'Kammerherre', bio: 'En kort biografi.', kicker: 'Portræt',
 };
 const person = { name: 'Anna Reventlow', years: '1732–1794' };
+const SKOV = { slug: 'skov', navn: 'Skov' };
 const media: WebFeedMediaItem[] = [
   { id: 'm1', slags: 'portræt', titel: 'Portræt fra arkivet', kunstner: 'Maler', datering: '1760', mediumUrl: 'https://example.test/medium-1.jpg', largeUrl: 'https://example.test/large-1.jpg' },
   { id: 'm2', slags: 'maleri', titel: 'Slægtsbillede', kunstner: 'Maler', datering: '1770', mediumUrl: 'https://example.test/medium-2.jpg', largeUrl: 'https://example.test/large-2.jpg' },
@@ -79,24 +80,33 @@ describe('PersonFeedCardView', () => {
       ['slægtens uden kendt linje', [], 'https://img.invalid/slaegt.png'],
     ])('%s', (_navn, linjeIder, src) => {
       brugSlaegtsVaaben.mockReturnValue(oversigt);
-      renderPersonCard({ person: { ...person, linjeIder } });
+      renderPersonCard({ person: { ...person, slaegt: SKOV, linjeIder } });
       expect(vaabenSrc()).toBe(src);
       expect(screen.getByRole('img', { name: 'Slægtsbillede' })).toBeTruthy(); // kortets billeder bliver
     });
 
     it('en indgift får intet våben', () => {
       brugSlaegtsVaaben.mockReturnValue(oversigt);
-      renderPersonCard({ person: { ...person, linjeIder: null } });
+      renderPersonCard({ person: { ...person, slaegt: SKOV, linjeIder: null } });
+      expect(vaabenSrc()).toBeNull();
+    });
+
+    it('våbnet er den slægts, personen er født ind i; er der ingen eller flere, vises intet', () => {
+      brugSlaegtsVaaben.mockReturnValue(oversigt);
+      renderPersonCard({ person: { ...person, slaegt: SKOV, linjeIder: [] } });
+      expect(brugSlaegtsVaaben).toHaveBeenCalledWith('skov');
+      cleanup();
+      renderPersonCard({ person: { ...person, slaegt: null, linjeIder: [] } });
       expect(vaabenSrc()).toBeNull();
     });
 
     it('pladsen holdes kun, mens våbnene hentes', () => {
       brugSlaegtsVaaben.mockReturnValue(null);
-      renderPersonCard({ person: { ...person, linjeIder: [] } });
+      renderPersonCard({ person: { ...person, slaegt: SKOV, linjeIder: [] } });
       expect(screen.getByTestId('vaaben-pladsholder')).toBeTruthy();
       cleanup();
       brugSlaegtsVaaben.mockReturnValue({ slaegt: null, linjer: [] });
-      renderPersonCard({ person: { ...person, linjeIder: [] } });
+      renderPersonCard({ person: { ...person, slaegt: SKOV, linjeIder: [] } });
       expect(screen.queryByTestId('vaaben-pladsholder')).toBeNull();
       expect(vaabenSrc()).toBeNull();
     });

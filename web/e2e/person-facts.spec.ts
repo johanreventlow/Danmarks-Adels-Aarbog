@@ -9,7 +9,8 @@ import { personKreds, PERSONS, slaegtRpc, SOURCES, TABLE_FIXTURES } from './fixt
 // rigtige vej (final review C8): en afklaret samme_som-kant (subjekt = alias 9, objekt = kanonisk 4), og RPC'erne
 // svarer kun for de id'er, detaljen faktisk sender.
 // forsink: fakta- og biografisvarene venter på dette løfte (#607 pkt 3a: siden skal ikke hoppe, når de kommer).
-type Opts = { factsStatus?: number; toUdgaver?: boolean; forsink?: Promise<void> };
+// redaktion: person 3 får en titel, redaktøren har skrevet uden registreret kilde (#552); 'fejl' = opslaget af den fejler.
+type Opts = { factsStatus?: number; toUdgaver?: boolean; forsink?: Promise<void>; redaktion?: 'kildetekst' | 'fejl' };
 
 const RECORD_1939 = 'record-07565168-b903-4444-9189-43d62d5c6ed6';
 const faktum = (o: Record<string, unknown>): Record<string, unknown> => ({
@@ -69,7 +70,9 @@ async function mockSupabase(page: Page, kald: { coords: number; legacy: number; 
       if (opts.toUdgaver && ids.some((i) => i === '4' || i === '9')) {
         return svar(TO_UDGAVER_FAKTA.filter((r) => ids.includes(String(r.person_id))));
       }
-      return svar(ids.includes('3') ? [{
+      const titel = faktum({ person_id: 3, fact_id: 32, assertion_id: 32, faktatype: 'titel', vaerdi_tekst: 'eksempelamtmand',
+        source_id: null, source_label: null, record_ref: null, record_label: null, citation_label: null });
+      return svar(ids.includes('3') ? [...(opts.redaktion ? [titel] : []), {
         person_id: 3, fact_id: 31, faktatype: 'død', conclusion_status: 'afklaret', assertion_id: 31, chosen: true,
         vaerdi_tekst: null, date_raw: '1780', date_min: null, date_max: null, date_qualifier: null, date_certainty: null,
         source_id: 1, source_label: 'DAA 2012-14', side: null, record_ref: 'r3', record_label: 'II-3',
@@ -80,6 +83,11 @@ async function mockSupabase(page: Page, kald: { coords: number; legacy: number; 
       if (opts.forsink) await opts.forsink;
       const ids = ((route.request().postDataJSON()?.p_person_ids ?? []) as unknown[]).map(String);
       return svar(TO_UDGAVER_BIO.filter((b) => ids.includes(String(b.person_id))));
+    }
+    // Kildeopslaget (#552): hvem har skrevet de påstande, der hverken har kilde eller bogpost.
+    if (opts.redaktion && sti === 'assertion' && url.searchParams.get('id') === 'in.(32)') {
+      if (opts.redaktion === 'fejl') return svar({ message: 'fejl' }, 500);
+      return svar([{ id: 32, uforanderlig: false, citation: [{ citat_tekst: 'kirkebogen for Eksempelby', source_id: null }] }]);
     }
     if (sti.startsWith('rpc/')) return svar(slaegtRpc(sti, opts.toUdgaver ? { person: [...PERSONS, PERSON_9], sammeSom: [SAMME_SOM] } : {}) ?? []);
     // »Kilde i Aarbogen« for en person uden bogens nummer (person 3) udledes af evidenslaget fact → assertion →
@@ -186,4 +194,23 @@ test('personsiden hopper ikke, når fakta kommer', async ({ page }) => {
   const efter = (await biografi.boundingBox())!.y;
   console.log(`[3a] biografiens overskrift flyttede sig ${Math.round(efter - foer)} px`);
   expect(Math.abs(efter - foer)).toBeLessThan(60);
+});
+
+// #552 (spec 2026-12-23 §6.1): hvem der har skrevet en oplysning uden kilde og bogpost, hentes med påstandens citationer.
+test('oplysning uden registreret kilde: ét opslag af, hvem der har skrevet den', async ({ page }) => {
+  await mockSupabase(page, { coords: 0, legacy: 0, facts: [] }, { redaktion: 'kildetekst' });
+  const opslag: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/rest/v1/assertion?') && r.url().includes('citation')) opslag.push(decodeURIComponent(r.url())); });
+  await page.goto('/person/3');
+  await expect(page.getByText('eksempelamtmand')).toBeVisible({ timeout: 10_000 });
+  expect(opslag).toHaveLength(1);
+  expect(opslag[0]).toContain('select=id,uforanderlig,citation(citat_tekst,source_id)&citation.source_id=is.null&id=in.(32)');
+});
+
+test('fejler kildeopslaget, står fakta stadig', async ({ page }) => {
+  await mockSupabase(page, { coords: 0, legacy: 0, facts: [] }, { redaktion: 'fejl' });
+  await page.goto('/person/3');
+  await expect(page.getByText('eksempelamtmand')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('1780', { exact: true })).toBeVisible();
+  await expect(page.getByText('Fakta kunne ikke hentes')).toHaveCount(0);
 });

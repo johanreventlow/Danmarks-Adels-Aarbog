@@ -15,4 +15,4 @@ export const SIDER = {
   kort: () => import('./components/OverviewMapView'),
   praesens: () => import('./components/PresensView'),
   soeg: () => import('./components/SoegView'),
-} satisfies Record<Exclude<Mode, 'ukendtSlaegt' | 'ukendtSide'>, () => Promise<unknown>>;
+} satisfies Record<Exclude<Mode, 'slaegtVenter' | 'ukendtSlaegt' | 'ukendtSide'>, () => Promise<unknown>>;

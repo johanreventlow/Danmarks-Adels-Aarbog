@@ -1,6 +1,7 @@
 // #556: samling af familiearket, vielsesår og tvillinger (samme par i flere udgaver). Eksempeldata er opdigtede.
 import { describe, expect, it, vi } from 'vitest';
-import { aarAf, byggFamilieArk, tvillinger, vielsesDato } from '../familieArk';
+import { supabase } from '../../supabase';
+import { aarAf, byggFamilieArk, fetchFamilieArk, tvillinger, vielsesDato } from '../familieArk';
 
 vi.mock('../../supabase', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }));
 
@@ -18,7 +19,7 @@ const raa = (): Parameters<typeof byggFamilieArk>[0] => ({
   ],
   facts: [
     { id: 100, subjekt_id: 1, faktatype: 'skilsmisse', place: null },
-    { id: 101, subjekt_id: 1, faktatype: 'vielse', place: { navn: 'Prøvested Kirke' } },
+    { id: 101, subjekt_id: 1, faktatype: 'vielse', sted_id: 7, place: { navn: 'Prøvested Kirke' } },
   ],
   assertions: [
     { id: 500, target_id: 101, date_raw: '3.5.1801', date_min: '1801-05-03', date_max: '1801-05-03' },
@@ -30,7 +31,29 @@ const raa = (): Parameters<typeof byggFamilieArk>[0] => ({
   externalIds: [{ person_id: 10, source_id: 3 }, { person_id: 11, source_id: 3 }, { person_id: 30, source_id: 1 }, { person_id: 20, source_id: 1 }],
 });
 
+describe('fetchFamilieArk', () => {
+  // Uden sted_id i opslaget ville hver vielse stå som »Stedet mangler«, selv om byggeren er rigtig.
+  it('henter faktummets sted_id', async () => {
+    const valgt: Record<string, string> = {};
+    vi.mocked(supabase.from).mockImplementation((tabel: string) => {
+      const q: Record<string, unknown> = {
+        then: (ok: (r: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok),
+      };
+      for (const m of ['eq', 'in', 'order', 'range']) q[m] = () => q;
+      q.select = (kolonner: string) => { valgt[tabel] = kolonner; return q; };
+      return q as never;
+    });
+    await fetchFamilieArk();
+    expect(valgt.fact.split(',')).toContain('sted_id');
+  });
+});
+
 describe('byggFamilieArk', () => {
+  it('giver begivenheden faktummets sted_id; uden sted null', () => {
+    const b = byggFamilieArk(raa()).find((a) => a.familyId === '1')!.begivenheder;
+    expect(b.map((x) => [x.faktatype, x.stedId, x.sted])).toEqual([['vielse', 7, 'Prøvested Kirke'], ['skilsmisse', null, null]]);
+  });
+
   const ark = byggFamilieArk(raa());
   const f1 = ark.find((a) => a.familyId === '1')!;
   it('deler parter og børn; børn efter rækkefølgenummer, uden nummer sidst', () => {

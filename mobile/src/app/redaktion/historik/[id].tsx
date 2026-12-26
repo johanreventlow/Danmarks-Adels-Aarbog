@@ -10,7 +10,8 @@ import { CenterMsg } from '../../../components/CenterMsg';
 import { SkrivePreviewSheet } from '../../../components/redaktion/SkrivePreviewSheet';
 import { Body, BtnLabel, Mono, Serif } from '../../../components/Typography';
 import { fetchHistorik, fetchDoedeLinks, type HistPost, type DoedLink } from '../../../data/redaktionRead';
-import { type Change, oversaetFejl, erFortrydKonflikt } from '../../../data/redaktionWrite';
+import { type Change, oversaetLaeseFejl, erFortrydKonflikt } from '../../../data/redaktionWrite';
+import { genindlaesRedaktion } from '../../../store/genindlaesRedaktion';
 import { useStore } from '../../../store/useStore';
 import { Border, Colors, Radius } from '../../../theme/tokens';
 
@@ -37,7 +38,7 @@ function HistorikVisning({ id }: { id: string | undefined }) {
       setDoede(dl);
       setStatus('ready');
     } catch (e: any) {
-      setFejl(oversaetFejl(e.message));
+      setFejl(oversaetLaeseFejl(e.message));
       setStatus('error');
     }
   }, [id]);
@@ -107,7 +108,8 @@ function HistorikVisning({ id }: { id: string | undefined }) {
       <SkrivePreviewSheet
         change={pending}
         onClose={() => setPending(null)}
-        onApplied={() => { setPending(null); indlæs(); }}
+        onApplied={() => { setPending(null); indlæs(); void genindlaesRedaktion(); }}
+        onUafklaret={() => { indlæs(); void genindlaesRedaktion(undefined, { uafklaret: true }); }}
         onError={handleError}
       />
     </View>

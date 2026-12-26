@@ -267,6 +267,3 @@ export function buildGeo(
 
   return { points, byPerson, byEstate };
 }
-
-// Tom geo — offline-seed-fallback + default før load.
-export const EMPTY_GEO: Geo = { points: [], byPerson: {}, byEstate: {} };

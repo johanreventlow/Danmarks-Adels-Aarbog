@@ -150,7 +150,7 @@ beforeEach(() => {
   mocks.hentSammeSomNaboer.mockRejectedValue(new Error('ingen forbindelse'));
   mocks.fetchEstates.mockResolvedValue({ estates: [{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   mocks.fetchVaabenGrundlag.mockResolvedValue({ vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} });
-  mocks.fetchAbout.mockResolvedValue([]);
+  mocks.fetchAbout.mockResolvedValue({ rows: [], lineageRows: [] });
   mocks.fetchEstateInfo.mockResolvedValue({ narrativ: '', sted: '', media: [] });
   mocks.fetchEstateOwners.mockResolvedValue([]);
 });
@@ -180,7 +180,7 @@ test('dybt link /person/<id>: detaljen hentes præcis én gang gennem kredsen p�
   // R38-22: stederne hentes først, når kortet nærmer sig skærmen.
   expect(mocks.kredsGeo).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'rul' }));
-  expect(mocks.kredsGeo).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(mocks.kredsGeo).toHaveBeenCalledTimes(1));
   geoSvar.resolve({ geo: { points: [], maerke: GEO_MAERKE }, fejl: false });
   await screen.findByText(/geo landet/);
   expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);

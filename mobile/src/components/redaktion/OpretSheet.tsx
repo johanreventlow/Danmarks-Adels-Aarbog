@@ -47,12 +47,14 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
   const [udgave, setUdgave] = useState('');
   const [ekstern, setEkstern] = useState(false);
   const [pending, setPending] = useState<Change | null>(null);
+  const [uafklaret, setUafklaret] = useState(false);
 
   function nulstil() {
     setType(null); setNavn(''); setKoen(null); setLevende(false); setFoedt('');
-    setDoed(''); setTitel(''); setSlags(null); setUdgave(''); setEkstern(false); setPending(null);
+    setDoed(''); setTitel(''); setSlags(null); setUdgave(''); setEkstern(false); setPending(null); setUafklaret(false);
   }
-  function luk() { nulstil(); onClose(); }
+  // Fik oprettelsen intet svar, bliver formularen stående, så redaktøren kan se efter på listen og komme tilbage.
+  function luk() { if (!uafklaret) nulstil(); onClose(); }
 
   function byg(): Change | null {
     if (type === 'person') {
@@ -84,7 +86,8 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
     await genindlaesRedaktion(() => {
       if (t === 'person' && result != null) router.push(`/redaktion/person/${result}` as never);
     });
-    luk();
+    nulstil();
+    onClose();
   }
 
   const navnLabel = type === 'kilde' ? 'Titel' : 'Navn';
@@ -156,6 +159,11 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
               </>
             )}
 
+            {uafklaret ? (
+              <Body size={12} color={Colors.danger} style={{ marginTop: 10 }}>
+                Vi fik intet svar. Se efter på listen, før du opretter igen.
+              </Body>
+            ) : null}
             <Pressable style={[styles.btn, !kanGemme && styles.btnDisabled]} disabled={!kanGemme}
               onPress={() => { const c = byg(); if (c) setPending(c); }}>
               <BtnLabel color="#fff">Gennemse & opret</BtnLabel>
@@ -167,7 +175,8 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
         )}
       </View>
     </Modal>
-    <SkrivePreviewSheet change={pending} onClose={() => setPending(null)} onApplied={efterOpret} />
+    <SkrivePreviewSheet change={pending} onClose={() => setPending(null)} onApplied={efterOpret}
+      onUafklaret={(gemt) => { if (gemt) { nulstil(); onClose(); } else setUafklaret(true); void genindlaesRedaktion(undefined, { uafklaret: true }); }} />
     </>
   );
 }

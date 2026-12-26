@@ -15,6 +15,7 @@ export function sidetitel(s: {
     case 'relate': return s.aNavn && s.bNavn ? med(`${s.aNavn} og ${s.bNavn}`, 'Er vi i familie?') : med('Er vi i familie?');
     case 'soeg': return s.q?.trim() ? med(`Søg: ${s.q.trim()}`) : med('Personer');
     case 'bookmarks': return med('Bogmærker');
+    case 'slaegtVenter': return VAERK;
     case 'ukendtSlaegt': return med('Slægt ikke fundet');
     case 'ukendtSide': return med('Siden findes ikke');
     case 'about': return s.slaegtNavn ? med(s.slaegtNavn) : VAERK;

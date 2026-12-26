@@ -94,7 +94,7 @@ Alle tre viser kun antal og stopper ved ulæste linjer, flertydige koblinger og 
 | 6 | Godkendelse sker pr. person og vielse | Hundredvis af bekræftelser ville kræve hver sin afgørelse | `creation_import_disposition` | Samlet godkendelse pr. udfald, bundet til arkets kontrolsum |
 | 7 | Familiebånd kan stå i bogens overskrift, ikke i posten | Et bånd til en person uden egen post kan ikke dokumenteres med postens tekst | `slægtskab_til_overhoved` i eksporten (62 i alt) | Overskriften skal kunne være kildested |
 | 8 | Fortrydelse er bygget til en ny slægt | Undersøgt: nye rækker på en kendt person kan fortrydes, med fire grænser (tillæggets T6). En ændret konklusion kan ikke | `red_apply_reimport_import_reverse` | Tillægget skriver kun nye rækker |
-| 9 | Personsletningen lader den ordrette kildepost stå. Det er besluttet 2026-11-14, også for en GDPR-slettet person (rettet 2026-12-25) | En nulevende, der vil slettes, efterlader sin tekst i `private`. Projektejeren afgør, om det også skal gælde lister ([designets](../../superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 6) | »bogens lag« i `person_purge_undtagelser`; `authorized_elements`; `reimport_event.payload` | Afgørelse; måske egen databaseændring |
+| 9 | Personsletningen lader den ordrette kildepost stå. Det er besluttet 2026-11-14, også for en GDPR-slettet person (rettet 2026-12-25) | En nulevende, der vil slettes, efterlader sin tekst i `private`. Afgjort 2026-12-25: for præsenslister skal teksten kunne slettes før første import ([designets](../../superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 6) | »bogens lag« i `person_purge_undtagelser`; `authorized_elements`; `reimport_event.payload` | Egen databaseændring (B1) |
 
 Tre af dem deles med [Bardenfleth](../bardenfleth-forundersoegelse/README.md) og bør løses én gang: 2a svarer til Bardenfleths 4 (dødsreglen), 3 til 2 og 3
 (oprettes som døde) og 4 til 5 (udtrækspolitik). Mangel 0, 2 og 3a har ingen modpart dér, for Bardenfleth opretter en ny slægt.
@@ -125,4 +125,4 @@ Tallene er undergrænser, også i 2012-14, hvor registret selv nævner 142: teks
 
 **Forslag til rækkefølge.** Bardenfleth (1948) og Ahlefeldt er allerede undersøgt som stamtavler og bør tages først. Derefter slægter, hvor det seneste bind
 ligger lokalt og er fra før 1960. Slægter fra før ca. 1920 er sværere: opstillingen er en anden, og der er flere led mellem stamtavlen og listerne.
-Ingen andre slægter end Reventlow må læses, før #630 punkt 1 er afklaret.
+Andre slægter må også læses, når deres sider er på allowlisten (`docs/decisions.md` 2026-12-25, #630).

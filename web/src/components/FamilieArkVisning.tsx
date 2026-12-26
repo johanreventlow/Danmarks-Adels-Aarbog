@@ -5,14 +5,15 @@
 // kildevælger og datogrænser som personens fakta (#564). Redaktørens egne påstande kan slettes; importerede kan ikke,
 // og heller ikke en begivenheds eneste påstand: red_slet_oplysning lader faktummet stå, og læseren regner en familie
 // med et skilsmisse-faktum som skilt, også uden påstand (fail-closed i @daa/core skilsmisse.ts).
-// Stedet kan endnu ikke rettes her: det står på selve faktummet, og ingen skrivefunktion sætter det.
+// Et sted, der allerede er der, kan skiftes (»Skift sted«, dialogen ejes af arbejdsbordet). Et manglende sted kan ikke
+// tilføjes endnu.
 // Komponenten skriver aldrig selv; alle kald går gennem `run` (dry-run/LIVE, skrivedialog).
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { kanFortrydesTekst } from '@daa/core';
 import { T } from '../theme';
 import { datoGraenserFor, type Change } from '../data/redaktionWrite';
 import { nudgeOrdinal, type SourceRow } from '../data/redaktionRead';
-import type { FamilieArk, FamiliePaastand } from '../data/familieArk';
+import type { FamilieArk, FamilieBegivenhed, FamiliePaastand } from '../data/familieArk';
 import { forladSikkert, ugemteLinjer, useMeldGemt, useUgemt } from '../data/ugemt';
 import { bekraeftLinje, bekraeftUgemt, type BekraeftValg } from './BekraeftDialog';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, sammeKilde, type KildeValg } from './KildeFelt';
@@ -39,7 +40,7 @@ export function familieTitel(ark: FamilieArk, navn: (id: string) => string): str
 }
 
 export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link, kanRedigere, run, spoerg, onTilfoejBarn, onAendret,
-  sources = [], kildelisteFejl = false, dryRun = false, hentning = 'ok', onTabt = () => {}, historik }: {
+  sources = [], kildelisteFejl = false, dryRun = false, hentning = 'ok', onTabt = () => {}, onSkiftSted, historik }: {
   ark: FamilieArk;
   tvillinger: FamilieArk[];
   personInfo: (id: string) => { navn: string; aar: string };
@@ -56,6 +57,8 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
   hentning?: 'henter' | 'ok' | 'fejl';
   // En ændret formular er lukket, fordi dens plads på arket er væk: linjerne er det, der ikke blev gemt.
   onTabt?: (linjer: string[]) => void;
+  // Skift stedet for en begivenhed, der har et. Ejeren viser dialogen og genhenter arket.
+  onSkiftSted?: (begivenhed: FamilieBegivenhed & { stedId: number }) => void;
   // Familiens ændringshistorik (#552); ejeren giver den kun til redaktionen.
   historik?: ReactNode;
 }) {
@@ -151,7 +154,13 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
         {ark.begivenheder.map((b) => (
           <div key={b.factId} style={{ padding: '6px 0', borderTop: `1px solid ${T.line}` }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: T.inkSecondary }}>{BEGIVENHED_TEKST[b.faktatype]}{b.sted ? ` · ${b.sted}` : ''}
-              {b.tilbagetrukket && <span style={{ fontFamily: T.mono, fontSize: 10, color: T.danger, marginLeft: 8 }}>TRUKKET TILBAGE</span>}</div>
+              {b.tilbagetrukket && <span style={{ fontFamily: T.mono, fontSize: 10, color: T.danger, marginLeft: 8 }}>TRUKKET TILBAGE</span>}
+              {kanRedigere && !b.tilbagetrukket && b.stedId != null && onSkiftSted && (
+                <button type="button" aria-label={`Skift sted for ${b.faktatype}`} disabled={spaerret} style={{ ...lilleKnap(!spaerret), fontSize: 12.5, marginLeft: 8 }}
+                  onClick={() => onSkiftSted({ ...b, stedId: b.stedId! })}>Skift sted</button>
+              )}</div>
+            {kanRedigere && !b.tilbagetrukket && b.stedId == null && <div style={{ fontSize: 12, color: T.inkMuted, padding: '2px 0 0 10px' }}>
+              Stedet mangler. Det kan ikke tilføjes endnu.</div>}
             {b.tilbagetrukket && <div style={{ fontSize: 12, color: T.inkMuted, padding: '2px 0 0 10px' }}>
               Læserne ser den ikke.{kanRedigere ? ' Vælg en påstand for at gøre den gældende igen.' : ''}</div>}
             {b.paastande.map((p) => {
@@ -193,7 +202,6 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
             : <button key={felt} type="button" disabled={spaerret} style={{ ...lilleKnap(!spaerret), fontSize: 12.5, fontWeight: 600, padding: '6px 10px 0 0' }}
                 onClick={() => aabn({ art: 'opret', felt })}>+ Tilføj {felt}</button>
         ))}
-        {kanRedigere && <div style={{ fontSize: 12, color: T.inkMuted, paddingTop: 6 }}>Stedet kan endnu ikke rettes her.</div>}
       </div>
 
       <div style={{ display: 'flex', alignItems: 'baseline' }}>

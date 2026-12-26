@@ -8,6 +8,7 @@ import { Link } from '../Link';
 import { pathForMode, slaegtPath, type Mode, type Slaegt } from '../data/nav';
 import { T } from '../theme';
 import { useSmalSkaerm } from '../useSmalSkaerm';
+import { IkkeUdgivet } from './IkkeUdgivet';
 import { SlaegtsMaerke } from './SlaegtsMaerke';
 
 type Side = { mode: Mode; label: string; aktivFor: Mode[] };
@@ -42,6 +43,7 @@ export function Slaegtsbjaelke({ slaegt, aktivMode, visPraesens, onGaaTil, onSki
           } />
           <span style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>{slaegt.navn}</span>
         </Link>
+        {slaegt.ikkeUdgivet && <IkkeUdgivet />}
         {smal && skift}
         <div style={{ display: 'flex', gap: smal ? 0 : 2, ...(smal ? { flex: '1 0 100%', minWidth: 0, overflowX: 'auto', whiteSpace: 'nowrap' } as const : { flex: '1 1 auto', flexWrap: 'wrap' } as const) }}>
           {sider.map((s) => {

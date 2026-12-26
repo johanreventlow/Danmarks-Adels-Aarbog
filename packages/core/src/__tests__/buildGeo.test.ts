@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
-import { buildGeo, EMPTY_GEO } from '../buildGeo';
+import { buildGeo } from '../buildGeo';
+import { EMPTY_GEO } from '../tomGeo';
 import type { AppPerson, Geo, GeoDato, GeoEjerskab, RawEstate, RawFact, RawPlace, Union } from '../types';
 
 // Hjælpere ---------------------------------------------------------------

@@ -184,6 +184,10 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
             : 'Én af dem har en præcisering og kan ikke flyttes her. Fjern fluebenet ved den, så kan resten flyttes.'}</p>
         )}
       </fieldset>
+      {/* Kun når det passer: holdes en udgave ude, eller har den et andet sted, bliver det gamle stående dér. */}
+      {!praeciseret && andre.length === 0 && valgte.length === maal.length && (
+        <p style={{ ...NOTE, margin: '10px 0 0' }}>Stedet flyttes for alle bøger, og det gamle vises ikke mere.</p>
+      )}
       {fejl && <p role="alert" style={{ margin: '8px 0 0', color: T.danger }}>{fejl}</p>}
       <div style={knapper}>
         {/* aria-disabled: en slået fra knap ville miste fokus, mens der gemmes. */}

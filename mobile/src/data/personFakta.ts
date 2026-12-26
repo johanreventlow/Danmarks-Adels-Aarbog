@@ -1,14 +1,14 @@
 // Personens fakta med kilde pr. udgave (paritetsplanens batch 7) — mobilens pendant til web's fakta-hentning i
 // fetchPersonDetail (web/src/data/public.ts): RPC'en public_person_facts for den foldede persons medlems-id'er
-// (physicalPersonIds, som web's personMemberIds) og redaktørens fritekstkilder fra citation. Visningen bygges af
+// (physicalPersonIds, som web's personMemberIds) og opslaget af, hvem der har skrevet en oplysning (assertion + citation). Visningen bygges af
 // @daa/core's byggUdgaveFakta med præcis samme input som web, så rækkerne er de samme.
 //
 // RPC'en har i dag intet loft på array-længden (docs/decisions.md, »Hul 1«); mobilen holder sig alligevel til få
 // id'er pr. kald (FAKTA_BID), så et kald aldrig nærmer sig gæsternes 3 s-loft. En person har typisk 1-3 medlemmer.
-// En fejl i RPC'en giver fejl = true (skærmen siger »Fakta kunne ikke hentes«); fritekstkilderne er tolerante.
+// En fejl i RPC'en giver fejl = true (skærmen siger »Fakta kunne ikke hentes«); kildeopslaget er tolerant.
 import {
-  FAKTA_UDELADT, physicalPersonIds, SLUKKET_ENIGHED, stedForFaktaFraRaekker, medForfaedre,
-  type ForaeldreRaekke, type Model, type Provenance, type PublicPersonFactRow, type StedForFakta, type StedRaekke, type UdgaveFaktaInput,
+  egneKilderFraSvar, kildeopslagIder, physicalPersonIds, SLUKKET_ENIGHED, stedForFaktaFraRaekker, medForfaedre,
+  type ForaeldreRaekke, type Model, type PaastandMedCitationer, type Provenance, type PublicPersonFactRow, type StedForFakta, type StedRaekke, type UdgaveFaktaInput,
 } from '@daa/core';
 import type { supabase } from '../lib/supabase';
 import { chunks } from './bidder';
@@ -36,26 +36,28 @@ export async function hentFaktaRaekker(sb: Sb, personIds: readonly string[]): Pr
   }
 }
 
-// Redaktørens fritekstkilder (citationer uden source_id) for de valgte påstande uden bogkilde — port af web's
-// fetchFritekstKilde. Tolerant: en fejl giver {} (faktummet står så med »Kilde ikke registreret«).
-export async function hentFritekstKilde(sb: Sb, rows: readonly PublicPersonFactRow[]): Promise<Record<string, string[]>> {
-  const ids = [...new Set(rows
-    .filter((r) => r.chosen === true && r.source_id == null && !r.record_ref && !FAKTA_UDELADT.includes(r.faktatype))
-    .map((r) => r.assertion_id))];
-  if (!ids.length) return {};
+export type EgneKilder = { fritekstKilde: Record<string, string[]>; egneUdenKilde: ReadonlySet<string>; fejlet: boolean };
+
+// Hvem har skrevet de påstande, der hverken har kilde eller bogpost, og hvilken kildetekst hører til dem (#552) — port af
+// web's fetchEgneKilder (samme select-streng og filter); reglen står i @daa/core. Fejler én bid, eller mangler en spurgt
+// påstand i svaret, er hele opslaget fejlet: tomme felter og fejlet = true; fakta står stadig.
+export async function hentEgneKilder(sb: Sb, rows: readonly PublicPersonFactRow[]): Promise<EgneKilder> {
+  const ids = kildeopslagIder(rows);
+  const tomt = (fejlet: boolean): EgneKilder => ({ fritekstKilde: {}, egneUdenKilde: new Set(), fejlet });
+  if (!ids.length) return tomt(false);
   try {
-    const ud: Record<string, string[]> = {};
+    const raekker: PaastandMedCitationer[] = [];
     for (const bid of chunks(ids, CITATION_BID)) {
-      const res = await sb.from('citation').select('assertion_id,citat_tekst').is('source_id', null).in('assertion_id', bid as number[]);
-      if (res.error) return {};
-      for (const c of (res.data ?? []) as unknown as { assertion_id: number | string; citat_tekst: string | null }[]) {
-        if (!c.citat_tekst || !c.citat_tekst.trim()) continue;
-        (ud[String(c.assertion_id)] ??= []).push(c.citat_tekst);
-      }
+      const res = await sb.from('assertion').select('id,uforanderlig,citation(citat_tekst,source_id)')
+        .is('citation.source_id', null).in('id', bid as unknown as number[]);
+      if (res.error || !Array.isArray(res.data)) return tomt(true);
+      raekker.push(...(res.data as unknown as PaastandMedCitationer[]));
     }
-    return ud;
+    const faaet = new Set(raekker.map((a) => String(a.id)));
+    if (ids.some((id) => !faaet.has(id))) return tomt(true);
+    return { ...egneKilderFraSvar(rows, raekker), fejlet: false };
   } catch {
-    return {};
+    return tomt(true);
   }
 }
 
@@ -80,18 +82,20 @@ export async function hentStedForFakta(sb: Sb, personIds: readonly string[]): Pr
 }
 
 // Input til byggUdgaveFakta — samme felter som web (public.ts: rows, udgaver, udgaveForPersonRaekke, fritekstKilde,
-// SLUKKET_ENIGHED, stedForFakta).
+// egneUdenKilde, kildeopslagFejlet, SLUKKET_ENIGHED, stedForFakta).
 export function byggFaktaInput(
   rows: PublicPersonFactRow[],
   model: Pick<Model, 'udgaver' | 'udgaveForPersonRaekke'>,
-  fritekstKilde: Record<string, string[]>,
+  kilder: EgneKilder,
   stedForFakta?: StedForFakta,
 ): UdgaveFaktaInput {
   return {
     rows,
     udgaver: model.udgaver ?? [],
     udgaveForPersonRaekke: model.udgaveForPersonRaekke ?? {},
-    fritekstKilde,
+    fritekstKilde: kilder.fritekstKilde,
+    egneUdenKilde: kilder.egneUdenKilde,
+    ...(kilder.fejlet ? { kildeopslagFejlet: true as const } : {}),
     slukketEnighed: SLUKKET_ENIGHED,
     ...(stedForFakta ? { stedForFakta } : {}),
   };
@@ -108,6 +112,6 @@ export async function hentPersonFakta(
   // #687: stedene hentes parallelt med fakta-RPC'en (tolerant, giver {} ved fejl)
   const [rows, steder] = await Promise.all([hentFaktaRaekker(sb, ids), hentStedForFakta(sb, ids)]);
   if (rows === null) return { input: null, fejl: true };
-  const fritekst = await hentFritekstKilde(sb, rows);
-  return { input: byggFaktaInput(rows, model, fritekst, steder), fejl: false };
+  const kilder = await hentEgneKilder(sb, rows);
+  return { input: byggFaktaInput(rows, model, kilder, steder), fejl: false };
 }

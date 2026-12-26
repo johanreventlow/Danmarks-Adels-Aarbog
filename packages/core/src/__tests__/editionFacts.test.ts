@@ -6,6 +6,7 @@ import { fornavneFoerFoedenavn } from '../slaegtsnavn';
 import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, visningForFoedtISlaegten } from '../faktaVisning';
 import type { Koordinat, PostMarkering } from '../postMarkeringer';
 import {
+  byggOp,
   byggUdgaveFakta,
   ogsaaSomTekst,
   relativeDatoer,
@@ -2215,6 +2216,27 @@ describe('byggUdgaveFakta: datoer skrives ens på tværs af udgaver', () => {
       for (const valgt of [null, ...inp.udgaver.map((u) => u.sourceId)]) {
         const fundet = noegler(byggUdgaveFakta(inp, valgt)).filter((k) => ['kildeVaerdi', 'kildeVaerdier', 'poster'].includes(k));
         expect(fundet).toEqual([]);
+      }
+    }
+  });
+});
+
+// #552: de nye felter er valgfri og findes kun, hvor redaktionen har valgt en oplysning.
+describe('redaktionens oplysning', () => {
+  // de tidligere trins resultat uden deres interne felter
+  const INTERNE: ReadonlySet<string> = new Set(['egen', 'norm', 'kildeVaerdier', 'egneIder', 'egenIder', 'stedSomVaerdi', 'kunSted', 'fakta', 'optagneIder', 'noteIder']);
+  const foerTrinnet = (inp: UdgaveFaktaInput, valgt: string | null) => {
+    const { linjer, kunI } = byggOp(inp, valgt);
+    return {
+      linjer: linjer.map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => !INTERNE.has(k)))),
+      kunI: kunI.map(({ udgave, faktatype, poster }) => ({ udgave, faktatype, vaerdier: poster.map((x) => x.vaerdi),
+        ...(poster.some((x) => x.sted != null) ? { steder: poster.map((x) => x.sted) } : {}) })),
+    };
+  };
+  it('uden_redaktionelt_uaendret: værdier, noter, rækkefølge og felter er de tidligere trins', () => {
+    for (const { navn, input: inp } of FIXTURES) {
+      for (const valgt of ['1', '3', null]) {
+        expect(byggUdgaveFakta(inp, valgt), navn).toStrictEqual(foerTrinnet(inp, valgt));
       }
     }
   });

@@ -8,9 +8,12 @@ import { T } from '../theme';
 import { radius } from '@daa/theme';
 import { bogensNummer } from '@daa/core';
 import { Link } from '../Link';
-import { personPath, slaegtskabPath, findSlaegt, STANDARD_SLAEGT } from '../data/nav';
+import { personPath, slaegtskabPath } from '../data/nav';
 import type { SideDetalje } from '../data/public';
 import type { Model } from '../data/types';
+import { ikkeUdgivne, personSlaegter } from '../data/slaegter';
+import { useSlaegter } from '../data/useSlaegter';
+import { IkkeUdgivet } from './IkkeUdgivet';
 import { usePersonVisning } from './personVisning';
 import { SignedImg } from './SignedImg';
 import { portraetTilpasning } from '../data/media';
@@ -33,14 +36,15 @@ export function DetailPanel({ model, focusId, detail, backName, onBack, onClose,
   onRelate: () => void; onRetry?: () => void; // onRetry: hent personens oplysninger igen
 }) {
   const v = usePersonVisning(model, focusId, detail);
+  const { slaegter } = useSlaegter();
   const [billedFejl, setBilledFejl] = useState<string | null>(null);
   const p = v.p;
   if (!p) return null;
   // Etiket som på personsiden: slægt · bogens nummer, ellers linjernes navne.
-  const slaegt = v.linjer.length ? findSlaegt(STANDARD_SLAEGT) : null;
+  const slaegtnavne = personSlaegter(model, focusId, slaegter).map((s) => s.navn).join(', ');
   const nr = bogensNummer(model.sourcesBy, focusId);
   const linjeNavne = v.hovedLinjer;
-  const etiket = [slaegt?.navn, ...(nr ? [nr] : linjeNavne)].filter(Boolean).join(' · ');
+  const etiket = [slaegtnavne, ...(nr ? [nr] : linjeNavne)].filter(Boolean).join(' · ');
   const portraet = v.portrait?.url && billedFejl !== v.portrait.id ? v.portrait : null;
   const resume = [p.title ? `${p.title}.` : '', detail ? godsResume(v.godser.map((g) => g.navn)) : ''].filter(Boolean).join(' ');
 
@@ -73,6 +77,7 @@ export function DetailPanel({ model, focusId, detail, backName, onBack, onClose,
         )}
 
         {etiket && <p style={{ margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '.16em', textTransform: 'uppercase', color: T.goldInk }}>{etiket}</p>}
+        {ikkeUdgivne(model, focusId, slaegter).map((navn) => <span key={navn}><IkkeUdgivet navn={navn} /></span>)}
         <h2 style={{ margin: 0, fontFamily: T.serif, fontSize: 28, fontWeight: 600, lineHeight: 1.1, color: T.ink }}>{p.name}</h2>
         {p.years && <p style={{ margin: 0, fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{p.years}</p>}
         {resume && <p style={{ margin: 0, fontFamily: T.sans, fontSize: 14, lineHeight: '21px', color: T.inkSecondary }}>{resume}</p>}
