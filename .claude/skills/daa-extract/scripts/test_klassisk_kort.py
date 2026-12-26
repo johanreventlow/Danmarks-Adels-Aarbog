@@ -498,6 +498,19 @@ def test_erklaeringer_skal_vaere_vist_i_arket():
             ka.pakke_af_svar([(a, fil)], aktuelt=a, erklaeringer=andre)
 
 
+def test_en_vielse_hos_en_skjult_person_kan_erklaeres_uden_at_vise_hende():
+    k = _kilder()
+    vielse = next(v for v in k["godkendelse"]["noegler"]["vielser"] if len(v["poster"]) == 1)
+    post = vielse["poster"][0]
+    k = _kilder(udelukkede=(post,))
+    k["erklaeringer"] = [_erklaer(vielse["noegle"], "uden_navn", "Else er skjult.", praedikat="aegteskab")]
+    linje, = ka.byg_ark(k)["erklaeringer"]["linjer"]
+    assert linje.startswith(f"Et ægteskab hos en skjult person (post {ka._rk_vis(post)}) laves ikke af importen") and "Else" not in linje
+    k["erklaeringer"] = [_erklaer(post, "post:I-3" if post != "I-3" else "post:I-1")]
+    with pytest.raises(ka.ArkFejl, match="ARK_ERKLAERING_SKJULT"):
+        ka.byg_ark(k)
+
+
 def test_filen_med_erklaeringer(tmp_path):
     f = tmp_path / "e.json"
     f.write_text(json.dumps([_erklaer("II-8", "post:I-3"), _erklaer(VIELSE, "formodet", praedikat="vielse_konfidens")]), encoding="utf-8")

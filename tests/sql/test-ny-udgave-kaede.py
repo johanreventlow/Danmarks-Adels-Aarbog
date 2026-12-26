@@ -31,6 +31,7 @@ import byg_godkendelse_input  # noqa: E402
 import claude_profil  # noqa: E402
 import evidence_extract  # noqa: E402
 import evidence_runner as er  # noqa: E402
+import flok_profiler  # noqa: E402
 import flok_s1  # noqa: E402
 import haandark  # noqa: E402
 import kildetekst_af_ocr as ko  # noqa: E402
@@ -52,7 +53,6 @@ FORMVALG: dict = {}
 ALLE_POSTER = None
 #: Faren til den, der kan leve: et fornavn alene søges kun hos den nærmeste familie.
 FAR = "Finn"
-LINJER = (("I", "Ældre slægtsfølge"), ("A", "Den ældre linje"), ("B", "Linje B"))
 
 BOG = """#pdfside 10
 **Prøveslægten.**
@@ -99,6 +99,11 @@ Tredje Slægtled.
 {sp:Jens}, f. 1910.
 #side 4
 """
+#: Bogens datafil, som references/udgaver/ har for en rigtig bog.
+BOGFIL = {"noegle": NOEGLE, "navn": "px", "version": "px", "profilversion": "px-v1", "udgave": "px", "titel": "Prøvebogen", "aar": 1900, "citat": "Prøvebogen side {page_from}",
+          "slaegtskode": "PX", "personpraefiks": PREFIX, "relationsprofil": RELATIONSPROFIL, "klausulprofil": KLASSISK,
+          "slaegt": {"slug": "px", "navn": "Prøve", "sorteringsnavn": "Prøve"}, "skema": "Stamtavle, Prøvebogen",
+          "linjer": [["I", "Ældre slægtsfølge"], ["A", "Den ældre linje"], ["B", "Linje B"]], "doedsgraense": 1906, "poster_i_haanden": True}
 LED = [{"adresse": "I.1", "linjenumre": [5, 5], "pdfsider": [10]}, {"adresse": "I.2", "linjenumre": [6, 6], "pdfsider": [10]}]
 AAGE, BENT, OLE, KAREN, PER = "PX-I.1.0-U", "PX-I.2.0-U", "PX-A.1.0-U", "PX-A.2.0-1", "PX-A.2.0-2"
 ANNA, IB, BO, EJLER_A = "PX-A.3.II-1", "PX-A.3.II-2a", "PX-A.3.II-2b", "PX-A.3.II-3"
@@ -178,72 +183,15 @@ class Bog:
 
     def __init__(self, m, kilde):
         self.m, self.kilde = m, kilde
-        r = flok_s1.s1_poster(BOG, LED, slaegtskode="PX", behold_bindestreg=BEHOLD, **FORMVALG)
+        r = flok_profiler.byg(BOGFIL, BOG, LED, BEHOLD, kilde, opdeling=FORMVALG, rettelser_sha256=fil_sha(skriv(m / "rettelser.json", FORMVALG["rettelser"])) if FORMVALG else None)
         krav({f"{p['linje']}-{p['nr_label']}" for p in r["poster"]} == POSTER, "opdelingen giver ikke bogens poster")
-        self.kildetekst, sha = r["kildetekst"], r["kildetekst_sha256"]
+        self.kildetekst, self.stier = r["rendition"], []
         for navn, tekst in (("verificeret.txt", BOG), ("rendition.txt", self.kildetekst)):
             (m / navn).write_text(tekst, encoding="utf-8")
         skriv(m / "indledning.json", {"poster": LED})
         skriv(m / "samlede.json", {"behold_bindestreg": BEHOLD})
-        sider = [int(x) for x in re.findall(r"(?m)^### PAGE (\d+) ###$", self.kildetekst)]
-        cfg = {"citation_label_template": "Prøvebogen side {page_from}", "extractor_version": "px", "observation_extraction_method": "deterministic_segment_v1",
-               "rendition_key": "px-tekst", "rendition_kind": "ocr_text", "run_key_prefix": "px:", "schema_version": "px",
-               "rendition_metadata": {"edition": "px", "kilde_sha256": hashlib.sha256(BOG.encode()).hexdigest(), "pages": sider}}
-        if FORMVALG:
-            cfg["rendition_metadata"] |= {"flok_form": FORMVALG["form"], "flok_rettelser_sha256": fil_sha(skriv(m / "rettelser.json", FORMVALG["rettelser"]))}
-        forslag_cfg = {**cfg, "observation_extraction_method": "clause_segment_v1", "schema_version": "interpretation-proposal-manifest-v1"}
-        base = {"source_id": kilde, "profile_version": "px-v1"}
-        regler = claude_profil.klausulregler(claude_profil.load_profile(KLASSISK))["version"]
-        n, koder = len(r["poster"]), sorted(k for k, _ in LINJER)
-        self.stier: list = []
-
-        def add(slot, navn, **felter):
-            self.stier += [f"--{slot}-profil", str(skriv(m / f"{navn}.json", {**base, "profile_id": navn, **felter}))]
-
-        add("struktur", "px-struktur", profile_schema_version=rp.STRUCTURE_PROFILE_SCHEMA_VERSION,
-            writer_config={"writer_kind": "structure", "structure_profile_version": "px-v1"},
-            struktur={"slaegt": {"slug": "px", "navn": "Prøve", "sorteringsnavn": "Prøve"}, "rod": {"navn": "Prøve", "slaegtsnavn": "Prøve"},
-                      "skema": {"kind": "stamtavle", "label": "Stamtavle, Prøvebogen"},
-                      "linjer": [{"kode": k, "canonical_label": k, "navn": navn, "sort_order": i} for i, (k, navn) in
-                                 enumerate(LINJER, 1)]})
-        for kind, antal in (("person_post", n), ("slaegt_tekst", 1)):
-            w = {**cfg, "helpost_observation_kind": kind}
-            add("kilde", f"px-kilde-{kind}", profile_schema_version=rp.PROFILE_SCHEMA_VERSION, raw_text_sha256=sha, segment_version="px",
-                writer_config=w, expected_counts={"source_evidence": antal, "person_creates": 0})
-            add("klausul", f"px-klausul-{kind}", profile_schema_version=rp.CLAUSE_PROFILE_SCHEMA_VERSION, raw_text_sha256=sha, clause_rules_version=regler,
-                segmenter_version=build_clause_ledger.segmenter_version(),
-                writer_config={**w, "observation_extraction_method": "clause_segment_v1", "text_form": "folded_projection@anywhere"},
-                expected_counts={"clause_evidence": antal, "source_evidence": 0, "person_creates": 0})
-        for navn, skabelon, over in (("model", "interpretation-proposal-v3", {"helpost_observation_kind": "person_post", "uafklarede_forslag": True}),
-                                     ("slaegtstekst", "slaegt-tekst-interpretation-proposal-v3", {"helpost_observation_kind": "slaegt_tekst"}),
-                                     ("haand", "interpretation-proposal-v3", {"helpost_observation_kind": "person_post", "forslag_ophav": "menneske"})):
-            if navn == "haand" and ALLE_POSTER:
-                continue
-            p = laes(T.PROFILER / f"daa-2018-20-r2-{skabelon}.json")
-            add("forslag", f"px-forslag-{navn}", **{k: v for k, v in p.items() if k not in base and k != "profile_id"}
-                | {"edition": "px", "writer_config": {**forslag_cfg, **over}})
-        alle = sorted([*LED, *segment_flok.segmenter(BOG, **FORMVALG)["poster"]], key=lambda p: p["linjenumre"])
-        antal_h = len(overskrifter(BOG, ko.omform(BOG, behold_bindestreg=BEHOLD, poster=alle), FORMVALG.get("form", "klassisk"))) + bool(LED)
-        for slot, klasse, antal, w in (("persona", "record_persona_create", n, {"helpost_observation_kind": "person_post", "persona_key_prefix": PREFIX}),
-                                       ("header", "header_evidence", antal_h, {}), ("placering", "record_placement", n, {})):
-            ekstra = {"header_profile": {"grammar": "flok", "entry_codes": koder, "run_key": "px-h", "slaegtskode": "PX"}} if slot == "header" else {}
-            add(slot, f"px-{slot}", profile_schema_version=next(s for s, k in rc.bim.PROFILSKEMA_KLASSE.items() if k == klasse), raw_text_sha256=sha,
-                writer_config={**cfg, "observation_extraction_method": "deterministic_header_v1" if slot != "persona" else cfg["observation_extraction_method"], **w},
-                expected_counts={klasse: antal, "source_evidence": 0, "person_creates": 0}, **ekstra)
-        for slot, fil in (("rygrad", "rygrad"), ("relationspersona", "relation-persona")):
-            p = laes(T.PROFILER / f"daa-2018-20-r2-{fil}-v1.json")
-            gammel = p["writer_config"]
-            meta = {**cfg["rendition_metadata"], **{k: gammel["rendition_metadata"][k] for k in ("rygrad", "relation_profile") if k in gammel["rendition_metadata"]}}
-            for sted in (meta, meta.get("rygrad", {})):
-                if "relation_profile" in sted:
-                    sted["relation_profile"] = RELATIONSPROFIL
-            w = {**cfg, **{k: gammel[k] for k in ("observation_extraction_method", "schema_version")}, "rendition_metadata": meta}
-            if slot == "rygrad":
-                # Porten slår kun to personer sammen af sig selv ved fuldt sammenfald; med 7b's 0,7 er navnet og ét årstal nok.
-                meta["rygrad"]["klynge"]["sikker"] = "1"
-                w |= {"helpost_observation_kind": "person_post", "persona_key_prefix": PREFIX, "doedsgraense": 1906, "doedsregel_version": 2, "uafklarede_forslag": True, "kan_leve": True,
-                      "mor_af_overskrift": True}
-            add(slot, f"px-{slot}", profile_schema_version=p["profile_schema_version"], raw_text_sha256=sha, writer_config=w, expected_counts=p["expected_counts"])
+        for slot, navn, profil in r["profiler"]:
+            self.stier += [f"--{slot}-profil", str(skriv(m / f"{navn}.json", profil))]
 
     def fase1(self, ud, import_id):
         stille(pic.main, ["--rendition", str(self.m / "rendition.txt"), "--verificeret", str(self.m / "verificeret.txt"), "--indledning", str(self.m / "indledning.json"),
@@ -324,7 +272,7 @@ class Import(T.Kaede):
         s1, s2 = manifester["source_evidence", "person_post"], manifester["clause_evidence", "person_post"]
         hri = bcm.udskaer(s1, s2, bog.kildetekst, liste, source_id=bog.kilde, persona_key_prefix=PREFIX, udelukkede=True)
         profil = laes(m / "px-forslag-haand.json")
-        manifest, svar = haandark.laes_svar({"schema_version": "haand-svar-1.0", "ark_sha256": bcm.input_sha256(hri),
+        manifest, svar = haandark.laes_svar({"schema_version": "haand-svar-1.0", "ark_sha256": haandark.ark_sha256(hri),
                                              "svar": {JENS: {"person.name": "Jens", "person.birth": "f. 1910"}}}, hri, forslagsprofil=profil, restore_identity="px")
         ud.append((profil["profile_id"], skriv(m / "haand-svar.json", svar), manifest, hri))
         return ud

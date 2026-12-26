@@ -12,6 +12,7 @@
 # Udskrift: kun OK-/ANTAL-linjer og FIX423-koder. Alt andet, psql siger, skrives til filer i ~/.private/placering-423/ (0600),
 # fordi en fejltekst fra databasen kan bære persondata.
 # Forbindelsen til prod: SUPABASE_* i ~/.Renviron (udskrives aldrig); brugeren eller værten skal nævne prods projekt-id.
+# Før de to trin, der skriver i prod, kræves en frisk sikkerhedskopi (tools/sikkerhedskopi, kraev-frisk).
 # Test: PLC423_TEST=1 bruger PG*-miljøet mod en LOKAL unix-socket, skriver under PLC423_PRIVAT_ROD og læser PLC423_POSTER.
 set -euo pipefail
 setopt NO_XTRACE
@@ -19,8 +20,8 @@ umask 077
 
 PROD_ID=xjnvdhajfyrcytatnzos
 typeset -A SHA=(
-  poster.json  63eee4a8b2ed881c7db029214fe18dc1d6c77edf4025ed791bac328a9acde92c
-  indlaes.sql  5abad65cb6aca522252929bab5760a197f16d4aea185b6ef9deade7a92f404fd
+  poster.json  f23df765cd614a8e69816ea10eb7195218d451d40dd37d794f6fcb36b3c63903
+  indlaes.sql  80b03d087bdc1adfa4e29cf5d8fedeedaf2dc482d1eaa6e4167e912bc5062dae
   skriv.sql    4bc0e04dd7cf0db9d37ca028fdf44faf43738321884b667d8463e8174ad3a30c
   fortryd.sql  b5aed75e5f91a9179d00420d9805943fcbaf16aa9a4fd220c39be13419d46fff
   efter.sql    674b1750cd666a78f38b4c6fd8bdb4acc04a632020897341b513c9e358dd0e71
@@ -78,6 +79,12 @@ done
 print "OK sha: de fem filer er de godkendte; checkout $(cd "$REPO" && git rev-parse --short=12 HEAD 2> /dev/null || print ukendt)"
 if [[ $TILSTAND == toerloeb ]]; then
   print "OK toerloeb: ingen forbindelse oprettet. --jeg-mener-det placerer filens poster i ÉN transaktion"; exit 0
+fi
+
+# Fælles regel for prod-ændringer (docs/runbooks/sikkerhedskopi.md): en hel, frisk sikkerhedskopi, før der skrives.
+if (( ! TEST )) && [[ $TILSTAND == (skriv|fortryd) ]]; then
+  zsh "$REPO/tools/sikkerhedskopi/sikkerhedskopi.zsh" kraev-frisk \
+    || stop PLC_KOPI "der er ingen frisk sikkerhedskopi; intet kørt. Kør: zsh tools/sikkerhedskopi/sikkerhedskopi.zsh kopi"
 fi
 
 # --- 2. forbindelsen ------------------------------------------------------------------------------------------------------

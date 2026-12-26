@@ -1,0 +1,19 @@
+{
+  "noegle": "daa:1948:bardenfleth",
+  "navn": "daa-1948-bardenfleth",
+  "version": "daa-1948-bardenfleth-v1",
+  "profilversion": "v1",
+  "udgave": "1948",
+  "titel": "Danmarks Adels Aarbog 1948",
+  "aar": 1948,
+  "citat": "DAA 1948 side {page_from}",
+  "slaegtskode": "BF",
+  "personpraefiks": "1948:",
+  "relationsprofil": "relation-persona-1948-bardenfleth-v3",
+  "klausulprofil": "daa-1948-klassisk-v1",
+  "slaegt": {"slug": "bardenfleth", "navn": "Bardenfleth", "sorteringsnavn": "Bardenfleth"},
+  "skema": "Stamtavle, DAA 1948",
+  "linjer": [["I", "Ældre slægtsfølge"], ["A", "Linje A"], ["B", "Linje B"]],
+  "doedsgraense": 1906,
+  "poster_i_haanden": true
+}

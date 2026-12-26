@@ -1,7 +1,7 @@
 // Hvad læserne ser af redaktionens oplysninger (#552). Læserne har ingen samlet visning: de ser én udgave ad gangen, og
 // leveår, navn og titel øverst følger personens rækker og ikke den valgte udgave. Alt regnes på det grundlag, gæster har:
 // redaktøren får også fakta fra rækker, gæster ikke kan se.
-import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, erBesiddelse, faktaLinjeVaerdi, faktaVaerdierEns, godserTilVisning, kildeopslagIder, periodeTekst, LAESER_TEKST, laeserVirkning, leveaarForGruppe, medNyPaastand, ogsaaPaaSiden, redaktionensPaaSiden, sesPaaSiden,
+import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, erBesiddelse, faktaLinjeVaerdi, faktaVaerdierEns, godserTilVisning, INTERNE_ID_NOEGLER, kildeopslagIder, periodeTekst, LAESER_TEKST, laeserVirkning, leveaarForGruppe, medNyPaastand, ogsaaPaaSiden, redaktionensPaaSiden, sesPaaSiden,
   udgaverKunMedStedfakta, udgaverMedFakta, visningForFoedtISlaegten, visningsFaktum, type LaeserVirkning, type LivsRaekke, type NyPaastand, type RedaktionsLinje, type Rettemaal, type Udgave, type UdgaveFaktaInput, type UdgaveFaktaVisning } from '@daa/core';
 import type { PersonDetailData } from '../data/public';
 import type { PersonRelation } from '../data/redaktionRead';
@@ -156,10 +156,10 @@ function listen(input: UdgaveFaktaInput, udgave: string | null): UdgaveFaktaVisn
 // At linjen er redaktionens (`erRedaktionens`), tæller; hvilke kilder den har, gør ikke.
 const udenKilder = (v: UdgaveFaktaVisning) =>
   JSON.stringify({ ...v, linjer: v.linjer.map((l) => ({ ...l, andre: l.andre.filter((a) => a.value !== l.vaerdi && !l.redaktionens?.some((x) => x.vaerdi === a.value)) })) },
-    (k: string, x: unknown) => (k === 'erRedaktionens' ? true : k === 'noegle' || k === 'assertionId' || k === 'kilder' || k === 'source' ? undefined : x));
+    (k: string, x: unknown) => (k === 'erRedaktionens' ? true : INTERNE_ID_NOEGLER.has(k) || k === 'kilder' || k === 'source' ? undefined : x));
 
 // Alt, læserne ser i listen, også kilderne; kun id'erne er udeladt.
-const medKilder = (v: UdgaveFaktaVisning) => JSON.stringify(v, (k: string, x: unknown) => (k === 'noegle' || k === 'assertionId' ? undefined : x));
+const medKilder = (v: UdgaveFaktaVisning) => JSON.stringify(v, (k: string, x: unknown) => (INTERNE_ID_NOEGLER.has(k) ? undefined : x));
 
 // Værdierne i listen, også dem, der kun står som et andet udsagn, i en note eller som redaktionens oplysning.
 const vaerdierI = (v: UdgaveFaktaVisning): [faktatype: string, vaerdi: string][] => [
