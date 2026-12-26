@@ -65,7 +65,7 @@ zsh tools/slaegtsmedlem-uden-linje-ddl/koer-blok.zsh --efter
 | `SUL_FOER_IMPORT` | En import er åben | Vent, til den er afsluttet |
 | `SUL_GAEST_TOM` | Der var intet at prøve | Stop, og vis linjerne |
 | `SUL_GAEST_FORSKEL`, `SUL_GAEST_SKJULT`, `VERIFY_FAILED` | Kaldene svarer ikke som ventet. Ved `--jeg-mener-det` er intet ændret | Vis linjerne. Kom det fra `--efter`, så rul tilbage |
-| `SUL_KALD_LANGSOMT` | Et kald tog over 1,5 sekund | I generalprøven: sørg for ro på maskinen, og kør igen. Ved `--efter`: rul tilbage |
+| `SUL_KALD_LANGSOMT` | Et kald tog over 1,5 sekund | I generalprøven: sørg for ro på maskinen, og kør igen. Ved `--efter`: kør den igen et par gange. Bliver den ved, så rul tilbage |
 | `SUL_UDFALD_UKENDT` | Forbindelsen røg undervejs | Kør `--foer`: `OK foer` = databasen er som før; `SUL_FOER_BLOK_FINDES` = ændringen er der |
 | `SQLSTATE 55P03` eller `57014` | En lås eller et trin tog for lang tid. Intet er ændret | Vent lidt, og kør igen |
 

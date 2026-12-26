@@ -7,6 +7,7 @@
 \set ON_ERROR_STOP on
 DO $sul_gaest$
 DECLARE v_rolle text; v_alle jsonb; v_ventet jsonb; v_p jsonb; v_k jsonb; v_id bigint; v_personer bigint; v_skjulte bigint; v_n integer; v_udeladt integer;
+  v_raekker jsonb; v_synlige bigint[];
 BEGIN
   SELECT count(*) INTO v_personer FROM public.person;
   -- Alle medlemmer uden linje, læst som ejer uden funktionen, også dem, gæsten ikke må se.
@@ -18,18 +19,20 @@ BEGIN
   FOREACH v_rolle IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     PERFORM set_config('request.jwt.claim.sub', CASE v_rolle WHEN 'anon' THEN '' ELSE '00000000-0000-0000-0000-000000000000' END, true), set_config('request.jwt.claims', '', true);
     EXECUTE format('SET LOCAL ROLE %I', v_rolle);
-    SELECT v_personer - count(*) INTO v_skjulte FROM public.person;
+    -- Målestokken er kalderens egen læsning af persontabellen. Den læses én gang: synligheden afgøres person for person og tager tid.
+    SELECT jsonb_agg(to_jsonb(x) ORDER BY x.id), array_agg(x.id) INTO v_raekker, v_synlige FROM (SELECT id, visning_navn, visning_fuldt_navn, visning_foedt, visning_doed,
+      visning_floruit, visning_titel, koen, privat, levende FROM public.person) x;
+    v_skjulte := v_personer - coalesce(cardinality(v_synlige), 0);
     SELECT coalesce(jsonb_agg(x ORDER BY (x->>'person_id')::bigint, (x->>'slaegt_id')::bigint), '[]') INTO v_ventet
-      FROM jsonb_array_elements(v_alle) x WHERE EXISTS (SELECT 1 FROM public.person p WHERE p.id = (x->>'person_id')::bigint);
+      FROM jsonb_array_elements(v_alle) x WHERE (x->>'person_id')::bigint = ANY (v_synlige);
     v_n := jsonb_array_length(v_ventet); v_udeladt := jsonb_array_length(v_alle) - v_n;
     IF v_n = 0 OR v_skjulte = 0 THEN RAISE EXCEPTION 'SUL_GAEST_TOM: der er intet at prøve' USING ERRCODE = '55000'; END IF;
     v_p := public.public_slaegt_personer();
-    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_p->'slaegter_uden_linje') x WHERE NOT EXISTS (SELECT 1 FROM public.person p WHERE p.id = (x->>'person_id')::bigint)) THEN
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_p->'slaegter_uden_linje') x WHERE NOT coalesce((x->>'person_id')::bigint = ANY (v_synlige), false)) THEN
       RAISE EXCEPTION 'SUL_GAEST_SKJULT: svaret nævner en person, kalderen ikke kan se' USING ERRCODE = '55000';
     END IF;
     IF v_p->'slaegter_uden_linje' IS DISTINCT FROM v_ventet OR (SELECT count(*) FROM jsonb_object_keys(v_p)) <> 3 OR v_p->>'version' <> '1'
-       OR v_p->'personer' IS DISTINCT FROM (SELECT jsonb_agg(to_jsonb(x) ORDER BY x.id) FROM (SELECT id, visning_navn, visning_fuldt_navn, visning_foedt, visning_doed,
-            visning_floruit, visning_titel, koen, privat, levende FROM public.person) x) THEN
+       OR v_p->'personer' IS DISTINCT FROM v_raekker THEN
       RAISE EXCEPTION 'SUL_GAEST_FORSKEL: hele slægtens svar er ikke det ventede' USING ERRCODE = '55000';
     END IF;
     -- Kredsen for op til tyve af dem: feltet er kredsens egne personer, og de femten øvrige felter er der stadig.
