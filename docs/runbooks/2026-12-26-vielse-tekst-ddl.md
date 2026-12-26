@@ -36,8 +36,8 @@ zsh tools/vielse-tekst-ddl/koer-blok.zsh --efter
   datoerne efter i Redaktionen: står der fx »1670-75«, kan en ny påstand med »1670-1675« vælges. Skal vielserne vises uden dato, så kør
   `--jeg-mener-det --uden-dato-ok`.
 - `ANTAL andre_stempler` (ventet 0): berørte vielser, hvor `conclusion.blaastemplet_af` har en anden tekst end dem, skriverne i `schema.sql` og indlæsningsscripterne sætter. Er
-  tallet over 0, stopper `--jeg-mener-det` med `VT_BLAASTEMPLET`. Se teksterne efter i databasen, og skriv dem ikke af nogen steder. Er de uden personoplysninger, så tilføj
-  `--blaastemplet-ok`; ellers skal de rettes først. De to flag kan bruges sammen.
+  tallet over 0, stopper `--jeg-mener-det` med `VT_BLAASTEMPLET`. Se afvigelserne efter i databasen: skal de rettes til en af de faste tekster, eller er de i orden
+  (`--blaastemplet-ok`)? De to flag kan bruges sammen.
 - `ANTAL steddetaljer_skjules`: berørte vielser, hvor en gade eller kirke ved stedet ikke længere vises; stedet selv ses stadig.
 
 Kør `--efter` med det samme: den tæller, at gæst og medlem ser præcis de påstande og steddetaljer, de skal. Er den rød, så rul tilbage.
