@@ -56,12 +56,13 @@ skaer db-verify.sql "-- BEGIN-VERIFY $blok" "-- END-VERIFY $blok" > "$tmp/enhed.
 funk() { awk '/^-- Er teksten kun en dato \(#883\)\?/ {p=1} p{print} p && /^GRANT EXECUTE ON FUNCTION private\.er_kun_dato/ {exit}' "$1"; }
 funk schema.sql > "$tmp/funk.schema"; funk "$tmp/deploy.sql" > "$tmp/funk.blok"
 [ -s "$tmp/funk.schema" ] && cmp "$tmp/funk.schema" "$tmp/funk.blok" >&2 || fail "funktionen er ikke ens i schema.sql og blokken"
-# foer.sql tæller, før funktionen findes, og bruger derfor dens krop ordret.
-python3 -I - "$tmp/funk.schema" "$ddl/foer.sql" <<'PY' || fail "foer.sql bruger ikke funktionens krop ordret"
+# foer.sql tæller, før funktionen findes, og bruger derfor dens navngivne led og dens udtryk ordret.
+python3 -I - "$tmp/funk.schema" "$ddl/foer.sql" <<'PY' || fail "foer.sql bruger ikke funktionens led og udtryk ordret"
 import sys
 funk, foer = (open(p, encoding="utf-8").read() for p in sys.argv[1:])
-krop = funk.split("AS $$\n")[1].split("$$;")[0]
-sys.exit(0 if len(krop) > 500 and foer.count(krop) == 1 else 1)
+led = funk.split("DECLARE\n")[1].split("BEGIN\n")[0]
+udtryk = funk.split("  RETURN ")[1].split(";\nEND $$;")[0]
+sys.exit(0 if min(len(led), len(udtryk)) > 500 and foer.count(led) == 1 and foer.count(udtryk) == 1 else 1)
 PY
 # Politikkerne: hver »create policy«-sætning, uden indrykning.
 pol() { awk '{sub(/^[[:space:]]+/, "")} /^create policy ((anon|auth)_read on public\.assertion|(fact_stedform_laes|redaktion_read) on public\.fact_stedform) / {p=1} p{print} p && /;$/ {p=0}' "$1"; }
@@ -115,7 +116,7 @@ if out=$(ren_test "$dbp"); then fail "testen er grøn på prods base uden blokke
 katalog "$dbp" "$tmp/base.kat"
 createdb -T "$dbp" "$dbi"
 createdb -T "$dbp" "$dbd"
-q "$dbp" -At -f "$ddl/foer.sql" | grep -q '^OK foer: ' || fail "foer.sql er ikke grøn på prods base"
+q "$dbp" -At -1 -f "$ddl/foer.sql" | grep -q '^OK foer: ' || fail "foer.sql er ikke grøn på prods base"
 echo "OK 2 verify-enheden og testen er røde på prods base ($PROD_SQL)"
 
 # 3) Blokken to gange; anden kørsel ændrer ikke kataloget, og kataloget svarer til den friske base.
@@ -256,7 +257,7 @@ uden=$(grep -c '^uden_dato|' "$tmp/ventet" || true); stempler=$(grep -c '^stempe
 grep -vE '^(uden_dato|stempel)\|' "$tmp/ventet" > "$tmp/ventet.alt"; mv "$tmp/ventet.alt" "$tmp/ventet"
 antal=$(grep -c '^assertion|' "$tmp/ventet" || true); steder=$(grep -c '^fact_stedform|' "$tmp/ventet" || true)
 [ "$steder" -ge 10 ] || fail "testdata giver kun $steder berørte vielser og skilsmisser; prøven beviser for lidt"
-q "$dbd" -At -f "$ddl/foer.sql" > "$tmp/foer.txt"
+q "$dbd" -At -1 -f "$ddl/foer.sql" > "$tmp/foer.txt"
 grep -qx "ANTAL paastande_skjules $antal" "$tmp/foer.txt" && grep -qx "ANTAL steddetaljer_skjules $steder" "$tmp/foer.txt" || { cat "$tmp/foer.txt" >&2; fail "foer.sql tæller ikke $antal påstande og $steder steddetaljer"; }
 # Udrulningen stopper, når en vielse ville miste sin dato, og når et stempel har en anden tekst end de faste, hver med sit eget flag. Teksten nævnes aldrig.
 [ "$uden" -gt 0 ] && grep -qx "ANTAL vielser_uden_dato $uden" "$tmp/foer.txt" || fail "foer.sql tæller ikke $uden vielser uden dato"

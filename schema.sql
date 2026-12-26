@@ -10289,21 +10289,29 @@ GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authent
 -- Det kan ikke ses på teksten, om to stigende tal inden for 100 år er årstal, eller om »maj 1990« er en måned eller et navn med et årstal.
 -- Kun ord om parret selv må stå foran, for »født«, »død«, »†« o.l. kan handle om en anden. Uafhængig af importens ordliste
 -- (private.fact_create_har_sted): den kan udvides, uden at det ændrer, hvad gæster ser. Eksempler: tests/fixtures/kun-dato.json.
--- To udtryk og ikke ét: det første rammer næsten alt og er tre gange hurtigere end et samlet. Bruges af politikkerne på assertion (db-rls.sql).
+-- To udtryk og ikke ét: det første rammer næsten alt og er tre gange hurtigere end et samlet. plpgsql, fordi udtrykket så kun gøres klar én gang og
+-- ikke ved hvert kald. Bruges af politikkerne på assertion (db-rls.sql).
 CREATE OR REPLACE FUNCTION private.er_kun_dato(p_tekst text)
-RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT p_tekst IS NOT NULL AND length(p_tekst) <= 60
-     AND (p_tekst ~* ('^' || par || '(?:(?:ca[.]|o[.]|omkr[.]|f[øØ]r|efter) )?' || dato || '$')
-       OR p_tekst ~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
-                          || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || '))$')
-          AND CASE WHEN p_tekst ~ '[0-9]{3}/'
-                   THEN right((substring(p_tekst FROM '([0-9]{3,4})/')::int + 1)::text, CASE length(split_part(p_tekst, '/', 2)) WHEN 2 THEN 2 ELSE 4 END) = split_part(p_tekst, '/', 2)
-                   ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100 END)
-    FROM (SELECT *, '(?:(?:' || dag || '(?:[.]? ' || maaned || ' |/' || nr || ' |[.]' || nr || '[.])|' || maaned || ' )?' || aar || '(?: ?[?]| ?[(][?][)])?)' AS dato
-            FROM (SELECT '(?:(?:gift|viet|skilt) )?' AS par, '(?:0?[1-9]|[12][0-9]|3[01])' AS dag, '(?:0?[1-9]|1[0-2])' AS nr, '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})' AS aar,
-                    '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
-                    || '|(?:jan|febr?|apr|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)' AS maaned) led) d
-$$;
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  par CONSTANT text := '(?:(?:gift|viet|skilt) )?';
+  dag CONSTANT text := '(?:0?[1-9]|[12][0-9]|3[01])';
+  nr CONSTANT text := '(?:0?[1-9]|1[0-2])';
+  aar CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})';
+  maaned CONSTANT text := '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
+                       || '|(?:jan|febr?|apr|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)';
+  dato CONSTANT text := '(?:(?:' || dag || '(?:[.]? ' || maaned || ' |/' || nr || ' |[.]' || nr || '[.])|' || maaned || ' )?' || aar || '(?: ?[?]| ?[(][?][)])?)';
+BEGIN
+  RETURN CASE
+    WHEN p_tekst IS NULL OR length(p_tekst) > 60 THEN false
+    WHEN p_tekst ~* ('^' || par || '(?:(?:ca[.]|o[.]|omkr[.]|f[øØ]r|efter) )?' || dato || '$') THEN true
+    WHEN p_tekst !~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
+                      || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || '))$') THEN false
+    WHEN p_tekst ~ '[0-9]{3}/' THEN  -- år/år
+      right((substring(p_tekst FROM '([0-9]{3,4})/')::int + 1)::text, CASE length(split_part(p_tekst, '/', 2)) WHEN 2 THEN 2 ELSE 4 END) = split_part(p_tekst, '/', 2)
+    ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100
+  END;
+END $$;
 REVOKE ALL ON FUNCTION private.er_kun_dato(text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.er_kun_dato(text) TO anon, authenticated;
 -- Kodereview 36 P6: FK'en til assertion uden indeks gav en fuld scanning af conclusion pr. slettet påstand

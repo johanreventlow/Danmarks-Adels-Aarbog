@@ -19,7 +19,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   klientrollerne har ingen adgang til skemaet `private`.
 - **`fact_stedform` får `redaktion_read`,** så redaktøren ser alle steddetaljer.
 - **Formen er valgt ved måling:** to opslag i `fact`, så påstande om andet end familier afgøres samlet, og den dyre familieregel kun spørges, når teksten kræver det. Grammatikken er delt
-  i to udtryk, fordi ét samlet er tre gange langsommere.
+  i to udtryk, fordi ét samlet er tre gange langsommere, og funktionen er plpgsql, så kravet om årene ikke gør de almindelige datoer langsommere.
 - **Udrulningen stopper,** hvis en vielse ville miste sin dato; `--uden-dato-ok` godtager det.
 - **`conclusion.blaastemplet_af` følger faktummet** og skal være en af skrivernes faste tekster eller årbogens navn. Udrulningen stopper, hvis et stempel på de berørte vielser har en
   anden tekst; `--blaastemplet-ok` godtager det.

@@ -44,41 +44,55 @@ SELECT 'ANTAL change_event ' || count(*) FROM public.change_event;
 -- uden_dato: berørte, hvis valgte påstand har en dato og skjules, så de fremover vises uden dato. steddetaljer_skjules: berørte med en detalje om stedet.
 -- andre_stempler: berørte, hvis konklusion har en anden tekst i blaastemplet_af end dem, skriverne i schema.sql og indlæsningsscripterne sætter på fakta.
 -- Scripterne skriver årbogens navn (DAA 1939, DAA 2018-20, DAA 2012-2014) eller Opus-escalated. En ny skrivers tekst skal føjes til listen.
-WITH fam AS MATERIALIZED (SELECT g.id FROM public.family g WHERE NOT public.family_offentlig(g.id) AND private.family_par_offentligt(g.id)),
-beroert AS MATERIALIZED (
-  SELECT f.id, c.valgt_assertion_id, c.blaastemplet_af FROM public.fact f JOIN fam ON fam.id = f.subjekt_id LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = f.id
-   WHERE f.subjekt_type = 'family' AND f.faktatype IN ('vielse', 'skilsmisse') AND c.status IS DISTINCT FROM 'tilbagetrukket'),
-skjules AS MATERIALIZED (
-  SELECT a.id, a.id = b.valgt_assertion_id AND num_nonnulls(a.date_min, a.date_max, a.date_raw) > 0 AS valgt_dato FROM public.assertion a JOIN beroert b ON a.target_type = 'fact' AND a.target_id = b.id
-    CROSS JOIN LATERAL (SELECT a.date_raw AS p_tekst) t
-    -- Kroppen af private.er_kun_dato, ordret: funktionen findes ikke endnu.
-    CROSS JOIN LATERAL (
-  SELECT p_tekst IS NOT NULL AND length(p_tekst) <= 60
-     AND (p_tekst ~* ('^' || par || '(?:(?:ca[.]|o[.]|omkr[.]|f[øØ]r|efter) )?' || dato || '$')
-       OR p_tekst ~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
-                          || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || '))$')
-          AND CASE WHEN p_tekst ~ '[0-9]{3}/'
-                   THEN right((substring(p_tekst FROM '([0-9]{3,4})/')::int + 1)::text, CASE length(split_part(p_tekst, '/', 2)) WHEN 2 THEN 2 ELSE 4 END) = split_part(p_tekst, '/', 2)
-                   ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100 END)
-    FROM (SELECT *, '(?:(?:' || dag || '(?:[.]? ' || maaned || ' |/' || nr || ' |[.]' || nr || '[.])|' || maaned || ' )?' || aar || '(?: ?[?]| ?[(][?][)])?)' AS dato
-            FROM (SELECT '(?:(?:gift|viet|skilt) )?' AS par, '(?:0?[1-9]|[12][0-9]|3[01])' AS dag, '(?:0?[1-9]|1[0-2])' AS nr, '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})' AS aar,
-                    '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
-                    || '|(?:jan|febr?|apr|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)' AS maaned) led) d
-    ) k(kun_dato)
-   WHERE a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL
-      OR a.calendar NOT IN ('gregoriansk', 'juliansk') OR (a.date_raw IS NOT NULL AND NOT k.kun_dato))
-SELECT (SELECT count(*) FROM beroert) AS beroerte, (SELECT count(*) FROM skjules) AS paastande, (SELECT count(*) FROM skjules WHERE valgt_dato) AS uden_dato,
-  (SELECT count(*) FROM beroert WHERE blaastemplet_af NOT IN ('Redaktør', 'Redaktør (strukturel)', 'Redaktør (korroboration)', 'fact-create-v1', 'relation-person-create-v1',
-      'Opus-escalated') AND blaastemplet_af !~ '^DAA (?:1[89]|20)[0-9]{2}(?:-(?:[0-9]{2}|(?:19|20)[0-9]{2}))?$') AS andre_stempler,
-  (SELECT count(*) FROM public.fact_steddetalje d JOIN beroert b ON b.id = d.fact_id WHERE d.detalje IS NOT NULL) AS steddetaljer \gset vt_
-SELECT 'ANTAL beroerte_vielser_og_skilsmisser ' || :vt_beroerte;
-SELECT 'ANTAL paastande_skjules ' || :vt_paastande;
-SELECT 'ANTAL vielser_uden_dato ' || :vt_uden_dato;
-SELECT 'ANTAL steddetaljer_skjules ' || :vt_steddetaljer;
-SELECT 'ANTAL andre_stempler ' || :vt_andre_stempler;
--- Under udrulningen (stop) må ingen vielse miste sin dato, og intet stempel må have en anden tekst, medmindre --uden-dato-ok og --blaastemplet-ok er givet.
-SELECT set_config('vtddl.antal_uden_dato', :'vt_uden_dato', true), set_config('vtddl.antal_andre_stempler', :'vt_andre_stempler', true) \g /dev/null
 DO $vt_foer_antal$
+DECLARE
+  -- De navngivne led og udtrykket nedenfor er ordret fra private.er_kun_dato: funktionen findes ikke endnu.
+  par CONSTANT text := '(?:(?:gift|viet|skilt) )?';
+  dag CONSTANT text := '(?:0?[1-9]|[12][0-9]|3[01])';
+  nr CONSTANT text := '(?:0?[1-9]|1[0-2])';
+  aar CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})';
+  maaned CONSTANT text := '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
+                       || '|(?:jan|febr?|apr|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)';
+  dato CONSTANT text := '(?:(?:' || dag || '(?:[.]? ' || maaned || ' |/' || nr || ' |[.]' || nr || '[.])|' || maaned || ' )?' || aar || '(?: ?[?]| ?[(][?][)])?)';
+  p_tekst text; v_kun_dato boolean; r record; v_beroert bigint[]; v_paastande bigint := 0; v_uden_dato bigint := 0;
+BEGIN
+  v_beroert := ARRAY(SELECT f.id FROM public.fact f JOIN public.family g ON g.id = f.subjekt_id LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = f.id
+     WHERE f.subjekt_type = 'family' AND f.faktatype IN ('vielse', 'skilsmisse') AND c.status IS DISTINCT FROM 'tilbagetrukket'
+       AND NOT public.family_offentlig(g.id) AND private.family_par_offentligt(g.id));
+  FOR r IN SELECT a.date_raw, a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL
+        OR coalesce(a.calendar NOT IN ('gregoriansk', 'juliansk'), false) AS anden_tekst,
+      a.id = c.valgt_assertion_id AND num_nonnulls(a.date_min, a.date_max, a.date_raw) > 0 AS valgt_dato
+    FROM public.assertion a LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = a.target_id
+   WHERE a.target_type = 'fact' AND a.target_id = ANY (v_beroert) LOOP
+    p_tekst := r.date_raw;
+    v_kun_dato := CASE
+    WHEN p_tekst IS NULL OR length(p_tekst) > 60 THEN false
+    WHEN p_tekst ~* ('^' || par || '(?:(?:ca[.]|o[.]|omkr[.]|f[øØ]r|efter) )?' || dato || '$') THEN true
+    WHEN p_tekst !~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
+                      || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || '))$') THEN false
+    WHEN p_tekst ~ '[0-9]{3}/' THEN  -- år/år
+      right((substring(p_tekst FROM '([0-9]{3,4})/')::int + 1)::text, CASE length(split_part(p_tekst, '/', 2)) WHEN 2 THEN 2 ELSE 4 END) = split_part(p_tekst, '/', 2)
+    ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100
+  END;
+    IF r.anden_tekst OR (p_tekst IS NOT NULL AND NOT v_kun_dato) THEN
+      v_paastande := v_paastande + 1;
+      IF r.valgt_dato THEN v_uden_dato := v_uden_dato + 1; END IF;
+    END IF;
+  END LOOP;
+  PERFORM set_config('vtddl.antal_beroerte', cardinality(v_beroert)::text, true), set_config('vtddl.antal_paastande', v_paastande::text, true),
+    set_config('vtddl.antal_uden_dato', v_uden_dato::text, true),
+    set_config('vtddl.antal_steddetaljer', (SELECT count(*) FROM public.fact_steddetalje d WHERE d.fact_id = ANY (v_beroert) AND d.detalje IS NOT NULL)::text, true),
+    set_config('vtddl.antal_andre_stempler', (SELECT count(*) FROM public.conclusion c WHERE c.target_type = 'fact' AND c.target_id = ANY (v_beroert)
+      AND c.blaastemplet_af NOT IN ('Redaktør', 'Redaktør (strukturel)', 'Redaktør (korroboration)', 'fact-create-v1', 'relation-person-create-v1', 'Opus-escalated')
+      AND c.blaastemplet_af !~ '^DAA (?:1[89]|20)[0-9]{2}(?:-(?:[0-9]{2}|(?:19|20)[0-9]{2}))?$')::text, true);
+END $vt_foer_antal$;
+SELECT 'ANTAL beroerte_vielser_og_skilsmisser ' || current_setting('vtddl.antal_beroerte');
+SELECT 'ANTAL paastande_skjules ' || current_setting('vtddl.antal_paastande');
+SELECT 'ANTAL vielser_uden_dato ' || current_setting('vtddl.antal_uden_dato');
+SELECT 'ANTAL steddetaljer_skjules ' || current_setting('vtddl.antal_steddetaljer');
+SELECT 'ANTAL andre_stempler ' || current_setting('vtddl.antal_andre_stempler');
+-- Under udrulningen (stop) må ingen vielse miste sin dato, og intet stempel må have en anden tekst, medmindre --uden-dato-ok og --blaastemplet-ok er givet.
+DO $vt_foer_stop$
 BEGIN
   IF coalesce(current_setting('vtddl.uden_dato', true), '') = 'stop' AND current_setting('vtddl.antal_uden_dato')::bigint > 0 THEN
     RAISE EXCEPTION 'VT_FOER_UDEN_DATO: % vielser og skilsmisser mister deres dato', current_setting('vtddl.antal_uden_dato') USING ERRCODE = '55000';
@@ -86,5 +100,5 @@ BEGIN
   IF coalesce(current_setting('vtddl.blaastemplet', true), '') = 'stop' AND current_setting('vtddl.antal_andre_stempler')::bigint > 0 THEN
     RAISE EXCEPTION 'VT_FOER_BLAASTEMPLET: % vielser og skilsmisser har en anden tekst i blaastemplet_af', current_setting('vtddl.antal_andre_stempler') USING ERRCODE = '55000';
   END IF;
-END $vt_foer_antal$;
+END $vt_foer_stop$;
 SELECT 'OK foer: databasen har §121, og blokken er ikke lagt på';
