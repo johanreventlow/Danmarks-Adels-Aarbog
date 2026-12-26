@@ -154,7 +154,7 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 - [x] Forældre og ægteskaber holdes op mod bogens opdeling, uden om kæden (7b's fund 25/12: overskrifterne over søskendeflokkene blev ikke læst, og 15 personer manglede
   forældre). Bogen har 39 overskrifter: 17 flokke, 13 slægtled, 6 ægteskaber og 3 linjer. 93 børn skal have en forælder (86 af opdelingen og 7 erklærede). 21 børn af 5 forældre har en
   ægteskabsoverskrift, og kun `BF-B.7.I-9` har børn i to ægteskaber. `proeveimport.py` stopper, hvis et barn mangler sin forælder, eller hvis to ægteskaber er blandet.
-- [ ] Mål `private.import_daekning` på prøvekopien med `EXPLAIN (ANALYZE, BUFFERS)`, før importstart foreslås (7b's råd 25/12: prods `statement_timeout` er 2 min., og en testgruppe tog
+- [x] Målt 26/12: 0,27 s med `SET LOCAL enable_nestloop=off`, som `rygrad_daekning.sql` og `rygrad_skrevet.sql` har; 58-219 s uden. Kald den aldrig uden linjen. Mål `private.import_daekning` på prøvekopien med `EXPLAIN (ANALYZE, BUFFERS)`, før importstart foreslås (7b's råd 25/12: prods `statement_timeout` er 2 min., og en testgruppe tog
   52-196 s på en belastet maskine). Notér også det langsomste skrivetrin og den tidsgrænse, hvert trin kører med.
 - [ ] Forventet uden den anden forælder efter prøveimporten: 19 børn uden D10 (de 7 erklærede par; 10 børn af `BF-B.6.I-4b`, 1 af `BF-B.8.II-1` og `BF-B.8.III-1`, hvis anden forælder
   ikke har et brugbart navn). Med D10 falder de 10 og `BF-B.8.III-1` væk. En parkeret vielse giver aldrig en forkert mor: overskriften kræver både nummer og efternavn, og ingen børn
@@ -203,10 +203,21 @@ kædeprøven køres igen, når 7b's import er færdig, og **før** prøveimporte
 årstal bliver de aldrig et par, og der kommer intet kort. I denne bog bærer ingen ægtefælle bogens eget slægtsnavn (målt 25/12 på de 90 tilladte poster). Ved prøveimporten holdes
 ægtefæller med et slægtsnavn, basen allerede har, op mod basens personer i hånden (kun antal og nøgler vises, aldrig nulevende).
 
+## Første prøveimport (26/12, lokal kopi)
+
+- Hele importen er skrevet: 95 poster, 57 vielser (56 og én fra håndarket), 9 uden brugbart navn, 141 personer (94 af posterne og 47 ægtefæller), 54 familier og 0 huller i dækningen.
+- 91 børn har bogens forælder. 16 mangler den anden: de 10 børn af `BF-B.6.I-4b`, `BF-B.8.III-1`, `BF-B.9.I-U` og fire erklærede par. 20 af 21 børn med ægteskabsoverskrift har den mor,
+  overskriften nævner.
+- Netop de seks fra håndarket står som mulige nulevende, og ingen af importens personer er synlige.
+- Kun `BF-B.8.II-2` er en kendt person (839). De 12 ægtefællekort var alle nye personer, og ingen ægtefælle deler for- og efternavn med en kendt.
+- `BF-I.7.0-U` blev sprunget over i denne kopi på grund af fejlen nedenfor. Derfor mangler han, hans kone og forbindelsen til `BF-A.1.0-U`.
+- 7 dødsfald og 1 fødsel var uafklarede og står kun i teksten. Med datoreglen fra 1929-grenen og den strammere læsning er det 5 dødsfald og 2 fødsler (`BF-B.5.0-1`, `BF-B.6.I-4b`, `BF-B.7.I-5`, `BF-B.7.III-1`, `BF-B.7.III-3` begge, `BF-B.9.II-1`); de står i teksten og kan sættes i Redaktionen.
+
 ## Før prøveimporten gentages (26/12)
 
-- [ ] Flet main ind, når #915 (`fakta-laeseregel`, §115, i prod 26/12) er merget, og byg opgraderingstesten på prods SQL efter §115.
-- [ ] Hent rettelserne fra `feat/ahlefeldt-importvaerktoejer`: 52ed0775a, c45a8dd64, fe9af0b36 og 664bf86a4 (b5b215c3b og 52e2f6f80 er hentet). Kør `--fuld` igen.
+- [x] Flet main ind, når #915 (`fakta-laeseregel`, §115, i prod 26/12) er merget, og byg opgraderingstesten på prods SQL efter §115.
+- [x] Hent rettelserne fra `feat/ahlefeldt-importvaerktoejer`: 52ed0775a, c45a8dd64, fe9af0b36, 664bf86a4, 65ca19811, d12097f89 og 56f38d10f (b5b215c3b og 52e2f6f80 har vi selv).
+- [ ] Kør `--fuld` igen, når maskinen er fri.
 - [ ] Brug en ny kopi, lavet af en sikkerhedskopi fra efter §115.
 - [ ] Skift til `opsaetning-ny.json`: sønnen i `BF-I.6.0-U` har fået sit præcise sted. Posten er to tekststykker, og første prøveimport stoppede på det (`KAEDE_FAMILIE_KLAUSUL`).
 
