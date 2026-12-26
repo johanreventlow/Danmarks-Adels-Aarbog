@@ -32183,7 +32183,7 @@ RETURNS TABLE(ord text, slags text, sammen text, foerste boolean) LANGUAGE sql I
   WITH o AS (SELECT n.nr AS navn,o.nr,o.ord[1] AS raa,private.bogtekst_normal(o.ord[1]) AS ord FROM unnest(p_navne) WITH ORDINALITY n(tekst,nr)
       CROSS JOIN LATERAL regexp_matches(n.tekst,'[[:alnum:]\u0300-\u036F\u00AD\u200B-\u200D\u2060]+(?:[-‐‑][[:alnum:]\u0300-\u036F\u00AD\u200B-\u200D\u2060]+)*','g') WITH ORDINALITY o(ord,nr)),
   s AS (SELECT navn,nr,ord,CASE WHEN left(raa,1)<>upper(left(raa,1)) THEN 'smaat' WHEN char_length(normalize(raa,NFC))=1 OR raa ~ '^[IVX]+$' THEN 'forkortet' ELSE 'navn' END AS slags FROM o WHERE ord ~ '[[:alpha:]]')
-  SELECT s.ord,s.slags,CASE WHEN s.slags='navn' AND lead(s.slags) OVER w='navn' THEN s.ord||lead(s.ord) OVER w END,row_number() OVER w=1 FROM s WINDOW w AS (PARTITION BY s.navn ORDER BY s.nr)
+  SELECT s.ord,s.slags,CASE WHEN s.slags='navn' AND lead(s.slags) OVER w='navn' THEN s.ord||lead(s.ord) OVER w END,row_number() OVER w=1 FROM s WINDOW w AS (PARTITION BY s.navn ORDER BY s.nr) ORDER BY s.navn,s.nr
 $bogtekst_navneord$;
 
 -- En kildepersonas navne: navnefortolkningerne, og mangler de, omtalens tekst indtil første komma eller punktum (den kan være hele posten).
@@ -32208,8 +32208,9 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog,
   foed AS (SELECT tekst FROM oplysning WHERE faktatype IN ('fødenavn','adelsnavn')
       UNION SELECT v#>>'{}' FROM private.interpretation i CROSS JOIN LATERAL jsonb_path_query(i.value,'strict $.** ? (@.type() == "string")') v WHERE i.source_persona_id=ANY(p_personaer) AND i.predicate='person.birth_name'),
   navne AS MATERIALIZED (SELECT navn AS tekst FROM private.bogtekst_personanavne(p_personaer) UNION SELECT tekst FROM oplysning WHERE faktatype<>'fødsel' UNION SELECT unnest(ARRAY[visning_navn,visning_fuldt_navn,visning_efternavn]) FROM profil),
-  -- »Malurthøj, Zaxaria« begynder ikke med et fornavn; derfor kun det før kommaet, og kun når der er mindst to ord.
-  egne AS MATERIALIZED (SELECT o.ord,o.foerste FROM (SELECT split_part(tekst,',',1) AS tekst FROM navne) n CROSS JOIN LATERAL private.bogtekst_navneord(ARRAY[n.tekst]) o WHERE o.sammen IS NOT NULL),
+  -- »Malurthøj, Zaxaria« begynder ikke med et fornavn; derfor kun det før kommaet, og kun ord med endnu et navn efter sig (også »Zo Å. Malurthøj«).
+  egne AS MATERIALIZED (SELECT ord,foerste FROM (SELECT o.*,max(o.nr) FILTER (WHERE o.slags='navn') OVER (PARTITION BY n.tekst) AS sidste FROM (SELECT DISTINCT split_part(tekst,',',1) AS tekst FROM navne) n
+      CROSS JOIN LATERAL private.bogtekst_navneord(ARRAY[n.tekst]) WITH ORDINALITY o(ord,slags,sammen,foerste,nr)) o WHERE o.slags='navn' AND o.nr<o.sidste),
   slaegt AS (SELECT o.ord FROM private.bogtekst_navneord(ARRAY(SELECT navn FROM public.slaegt UNION SELECT slaegtsnavn FROM public.lineage UNION SELECT visning_efternavn FROM profil)) o WHERE o.slags='navn' AND o.ord NOT IN (SELECT ord FROM egne WHERE foerste)
       UNION SELECT o.ord FROM private.bogtekst_navneord(ARRAY(SELECT tekst FROM foed)) o WHERE o.slags='navn' AND o.ord NOT IN (SELECT ord FROM egne)),
   ord AS MATERIALIZED (SELECT DISTINCT o.ord,o.slags,o.sammen FROM private.bogtekst_navneord(ARRAY(SELECT tekst FROM navne)) o WHERE o.slags<>'smaat'),

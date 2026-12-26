@@ -2154,6 +2154,12 @@ BEGIN
   PERFORM pg_temp.omdoeb('Zaxaria','Zo IV.');
   PERFORM pg_temp.skal('navne to bogstaver og romertal',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_A')]),'zo,zvita | malurthoej | 1730 | ikke iv');
   PERFORM pg_temp.skal('navne nogle mangler',pg_temp.navnegrunde(),'navn_ikke_soegt 1');
+  -- »Å.« er et bogstav, også når det foldes ud til to.
+  PERFORM pg_temp.omdoeb('IV.','Å.');
+  PERFORM pg_temp.skal('navne Å er et bogstav',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_A')]),'zo,zvita | malurthoej | 1730 | ikke aa');
+  -- En slægt med samme navn som personens fornavn gør ikke fornavnet til et slægtsnavn.
+  INSERT INTO public.slaegt(navn,sorteringsnavn,slug) VALUES ('Zo','Zo','zo');
+  PERFORM pg_temp.skal('navne fornavn er også en slægt',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_A')]),'zo,zvita | malurthoej | 1730 | ikke aa');
 END $t$;
 ROLLBACK;
 \echo OK navne
@@ -2947,6 +2953,21 @@ BEGIN
   RETURN concat_ws('; ',nullif(v_f,''),pg_temp.ens('posten',pg_temp.posttekst(v_p),array_to_string(v_d,' ')),
     CASE WHEN EXISTS (SELECT 1 FROM private.interpretation i WHERE i.interpretation_key=(SELECT interpretation_key FROM private.interpretation WHERE id=v_i) AND i.value::text ~ 'maj') THEN 'værdien står i en version' END);
 END $$;
+-- Det samme, når A er nævnt i en anden klausul i posten, så posten er med i planen.
+CREATE FUNCTION pg_temp.r_egen_afvist_i_beroert_post() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_d text[]:=ARRAY['Xylo Beta.','F. 3. maj 1800.','Gift med Zaxaria.']; v_p uuid:=pg_temp.ny_post('R#1',array_to_string(v_d,' ')); v_k uuid[]:=pg_temp.del_post(v_p,v_d); v_f text;
+BEGIN
+  PERFORM pg_temp.omtal(v_k[3],bogtekst_test.uid('persona1_A'),'spouse'),pg_temp.ny_fortolkning(v_k[2],'{}','{proposed,rejected}',bogtekst_test.uid('persona1_A'),'"3. maj 1800"');
+  v_f:=concat_ws('; ',pg_temp.linje('rettet_uden_binding',jsonb_build_object('source_record_id',v_p)),pg_temp.slet_nu());
+  RETURN concat_ws('; ',nullif(v_f,''),pg_temp.ens('posten',pg_temp.posttekst(v_p),'Xylo Beta. F. 3. maj 1800. '||repeat('█',17)));
+END $$;
+-- En kildeperson uden profil, der er primær på en klausul i en andens post, overtager ikke postens linje.
+CREATE FUNCTION pg_temp.r_ubundet_paa_klausul() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_d text[]:=ARRAY['Xylo Beta.','Datter: Zaxaria.','Bor hos Zaxaria Zvita.']; v_p uuid:=pg_temp.ny_post('R#1',array_to_string(v_d,' ')); v_k uuid[]:=pg_temp.del_post(v_p,v_d);
+BEGIN
+  PERFORM pg_temp.omtal(v_k[2],pg_temp.ny_persona('liste1:R#1:d','Zaxaria'),'primary');
+  RETURN pg_temp.linje('ligner_ikke_bundet',jsonb_build_object('source_record_id',v_p));
+END $$;
 -- primary på en klausul gør ikke den andens post til A's.
 CREATE FUNCTION pg_temp.r_primaer_paa_klausul() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_f text; v_d text[]:=ARRAY['Xylo Beta.','Datter: Zaxaria.','Bor i Nordby.']; v_p uuid:=pg_temp.ny_post('R#1',array_to_string(v_d,' ')); v_k uuid[]:=pg_temp.del_post(v_p,v_d);
@@ -2999,7 +3020,7 @@ CREATE FUNCTION pg_temp.note_hos_b(p_note text) RETURNS text LANGUAGE plpgsql AS
 DECLARE v uuid:=(SELECT id FROM private.source_persona_identity_event WHERE source_persona_id=bogtekst_test.uid('persona1_B') ORDER BY id LIMIT 1);
 BEGIN PERFORM pg_temp.uden_triggere(format('UPDATE private.source_persona_identity_event SET evidence=%L WHERE id=%L',jsonb_build_object('note',p_note),v)); RETURN pg_temp.linje('andens_note',jsonb_build_object('tabel','private.source_persona_identity_event','pk',jsonb_build_object('id',v))); END $$;
 CREATE FUNCTION pg_temp.r_tabulator() RETURNS text LANGUAGE sql AS $$
-  SELECT string_agg(navn||' '||v,', ') FROM (VALUES ('tabulator',E'Søster\tZaxaria\tZvita'),('vognretur',E'Søster\rZaxaria\rZvita'),('linjeskift',E'Søster\nZaxaria\nZvita')) x(navn,note)
+  SELECT string_agg(navn||' '||v,', ') FROM (VALUES ('tabulator',E'Søster\tZaxaria\tZvita'),('vognretur',E'Søster\rZaxaria\rZvita'),('linjeskift',E'Søster\nZaxaria\nZvita'),('delt af tabulator',E'Søster Zaxa-\tria')) x(navn,note)
     CROSS JOIN LATERAL (SELECT pg_temp.note_hos_b(note) AS v) y WHERE v IS NOT NULL $$;
 CREATE FUNCTION pg_temp.r_biografi_uden_kilde() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v bigint;
@@ -3126,7 +3147,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 39 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 41 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif
