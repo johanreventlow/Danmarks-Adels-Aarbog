@@ -16,6 +16,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Hvorfor ikke en privat funktion:** `public_slaegt_personer()` og `public_person_kreds()` kører med gæstens egne rettigheder, og en gæst har ikke adgang til skemaet `private`; kaldet ville
   fejle. Fravalgt: at gøre de to kald `SECURITY DEFINER` (så skulle hele deres adgangskontrol skrives om) og at give læseadgang til medlemstabellen (den viser også arten og
   rækker om skjulte personer). Klienterne kalder ikke funktionen direkte; de læser feltet `slaegter_uden_linje` i de to kald, de allerede laver.
+- **Pris:** funktionen finder alle unummererede på én gang, også når kun en persons kreds hentes. Målt lokalt som gæst med opdigtede personer: med 2.000 personer (185 uden linje)
+  tager personsidens kald ca. 25 ms mere, med 20.000 (1.847 uden linje) ca. 80 ms mere, og hvis ingen af de 20.000 havde en linje, 0,47 s i alt. Hele slægtens kald: ca. 0,1 s mere
+  ved 20.000. En gæst har 3 s. Prod har 7 uden linje. Personsidens kald er altså ikke længere helt uafhængigt af registrets størrelse; mål igen efter de næste slægter.
 - **Reservevejen side for side** (`slaegtTabeller.ts`) har ikke feltet: den bruges kun, når databasen mangler de samlede kald, og viser personerne som før.
 
 ## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)

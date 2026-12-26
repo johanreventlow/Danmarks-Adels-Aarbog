@@ -11,8 +11,10 @@ Læsere og redaktion kan arbejde som normalt, men der må ikke være en import i
 ## 1. Før du begynder
 
 1. Varsl alle sessioner, der arbejder på maskinen eller med databasen, og vent på svar. Kun én må ændre databasen ad gangen.
-2. CI på PR'en er grøn, og mappen er et rent checkout af det godkendte commit.
-3. `main` skal være uændret for databasen. Denne kommando skal svare med ingenting; skriver den noget, så stop:
+2. Prod har også blokken `redaktion-etape3` (#931, lagt på 26/12), som i skrivende stund ikke er på `main`. De to ændringer rører ikke hinanden, og
+   denne er prøvet på begges SQL. Er #931 merget, så skal `main` først flettes ind i denne PR (blokken sidst, `PROD_SQL` skiftet, CI grøn igen).
+3. CI på PR'en er grøn, og mappen er et rent checkout af det godkendte commit.
+4. `main` skal være uændret for databasen. Denne kommando skal svare med ingenting; skriver den noget, så stop:
 
 ```sh
 git fetch origin main && git log --oneline HEAD..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
