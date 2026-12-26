@@ -533,7 +533,7 @@ export function computeRelationship(model: Model, aId: string, bId: string): Rel
     // Kun i SAMME afstand på begge sider (review 37 M12): står ægtefællen nærmere ad en anden vej (fx et
     // barn af et andet ægteskab), er det en anden forbindelse, og parrets repræsentant ville ellers give
     // etiketten fra den forkerte afstand.
-    const spouseIds = [...(model.indexes.spousesBy[c] || []).map((s) => s.id), ...(model.indexes.medforaeldreBy?.[c] ?? [])].filter((id): id is string => !!id);
+    const spouseIds = [...(model.indexes.spousesBy[c] || []).map((s) => s.id), ...(model.indexes.medforaeldreBy[c] || [])].filter((id): id is string => !!id);
     const partner = spouseIds.find((id) => mrcaSet.has(id) && !used.has(id) && id !== c
       && ra.dist[id] === ra.dist[c] && rb.dist[id] === rb.dist[c]) ?? null;
     used.add(c);

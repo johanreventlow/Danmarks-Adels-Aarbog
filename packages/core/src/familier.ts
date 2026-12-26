@@ -16,13 +16,6 @@ const PARTNER_ROLLER = ['partner'];
 // adopteret_/pleje-/stedbarn (som redaktionen kan se) indgår bevidst IKKE i stamtræet/finderen.
 const BARN_ROLLE = 'barn';
 
-// Forholdets art (family.type), som redaktøren kan vælge. En familie fra bogen kan også have 'union' eller ingen art; den vises som ægteskab.
-export const FAMILIE_ARTER: readonly { type: string; tekst: string }[] = [
-  { type: 'vielse', tekst: 'gift' },
-  { type: 'partnerskab', tekst: 'partnerskab' },
-  { type: 'ugift union', tekst: 'uden for ægteskab' },
-];
-
 // Normalisér den rå streng fra basen til den typede union (ukendt → null).
 export function normalizeKonfidens(k: string | null | undefined): Konfidens {
   return k != null && (KONFIDENS_VALUES as readonly string[]).includes(k) ? (k as Konfidens) : null;

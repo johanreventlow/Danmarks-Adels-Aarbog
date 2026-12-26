@@ -129,7 +129,7 @@ export function byggFokusRaekker(model: FamilieModel, focusId: string): FokusRae
     if (!anden && !u.p2_name) continue;
     const navn = (anden && model.byId[anden]?.name) || u.p2_name || 'Ægtefælle uden navn';
     const id = anden && model.byId[anden] ? anden : null;
-    if (id && model.indexes.medforaeldreBy?.[focusId]?.includes(id)) {
+    if (id && model.indexes.medforaeldreBy[focusId]?.includes(id)) {
       if (!ugifte.some((a) => a.aegtefaelleId === id)) ugifte.push({ unionId: u.id, aegtefaelleId: id, navn, skilt: false, ugift: true });
     } else if (!findAegteskab(id, navn)) aegteskaber.push({ unionId: u.id, aegtefaelleId: id, navn, skilt: erSkilt(id) });
   }

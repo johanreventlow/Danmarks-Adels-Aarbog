@@ -36,7 +36,7 @@ export type EvidensSvar = {
   adelsnavne: Evidens<Tekst>;
 };
 export type EvidensRaekker = {
-  ugifteFamilier: Id[]; // familier, hvor forældrene ikke var gift
+  ugifteFamilier?: Id[]; // familier, hvor forældrene ikke var gift
   sammeSom: { alias: string; canonical: string }[];
   postRows: RawPostMarkering[];
   adelsnavne: LinjeAdelsnavne;
@@ -44,7 +44,7 @@ export type EvidensRaekker = {
   foedenavne: Record<string, string>; // rå person-id'er
 };
 export const evidensRaekker = (svar: EvidensSvar): EvidensRaekker => ({
-  ugifteFamilier: svar.ugifte_familier ?? [],
+  ugifteFamilier: svar.ugifte_familier,
   sammeSom: svar.samme_som.map((k) => ({ alias: String(k.alias), canonical: String(k.canonical) })),
   postRows: svar.postmarkeringer,
   adelsnavne: byggLinjeAdelsnavne(svar.adelsnavne.fakta, svar.adelsnavne.konklusioner, svar.adelsnavne.paastande),

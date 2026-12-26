@@ -186,8 +186,8 @@ export type ModelPerson = AppPerson & {
 // i Zustand SKAL de gemmes eksplicit som state (advisor 2026-06-23).
 export type ModelIndexes = {
   spousesBy: Record<string, { id: string | null; name: string }[]>;
-  // Medforælder, som personen ikke var gift med i nogen familie; aldrig i spousesBy. Kun sat, når der er nogen.
-  medforaeldreBy?: Record<string, string[]>;
+  // Medforælder, som personen ikke var gift med i nogen familie; aldrig i spousesBy.
+  medforaeldreBy: Record<string, string[]>;
   childIdx: Record<string, Set<string>>;
   parentsByChild: Record<string, string[]>;
   childrenByUnion: Record<string, Record<string, string[]>>;
