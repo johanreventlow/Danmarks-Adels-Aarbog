@@ -7,7 +7,7 @@
 #
 # Kommer en anden databaseændring i prod før denne, skal PROD_SQL skiftes; trin 0 stopper, hvis HEAD har en blok, basen ikke har.
 set -euo pipefail
-PROD_SQL=af5f411697af463e2221cdd07cce7c64f3c96e4f     # grenen i PR #934: prods SQL efter §120 (vielse-synlighed)
+PROD_SQL=af5f411697af463e2221cdd07cce7c64f3c96e4f     # grenen i PR #934: prods SQL efter §121 (vielse-synlighed), før blokken her
 BLOK=import-dato-omkring
 FOER=docs/runbooks/2026-12-25-import-dato-omkring-foer.sql
 FORTRYD=docs/runbooks/2026-12-25-import-dato-omkring-ddl-fortryd.sql

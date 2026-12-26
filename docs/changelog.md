@@ -4,7 +4,13 @@
 
 Må begge ægtefæller ses, ser gæster og medlemmer vielse og skilsmisse med dato og sted, også når parret har et barn, der er skjult. Barnet selv,
 bogens kilde til vielsen og noterne er fortsat skjult. Lever en af ægtefællerne, er vielsen skjult som før. Blok
-`vielse-synlighed`, i prod 26/12 ([§120](database-historik.md)).
+`vielse-synlighed`, i prod 26/12 ([§121](database-historik.md)).
+
+## 2026-12-26 — Importen forstår de ældre årbøgers »o. 1550« og »falden 1500«
+
+Databaseændring uden synlig virkning nu. Når en ældre årbog importeres, bliver »o. 1550« til »omkring 1550« og »falden 1500« til et dødsår i stedet for at stå
+uden dato. Reglen gælder alle kommende importer; det, der allerede er importeret, er uændret. Blok `import-dato-omkring`, i prod 26/12
+([§120](database-historik.md)).
 
 ## 2026-12-26 — De sidste elleve personer har fået deres plads i DAA 2018-20 (#423 punkt 13)
 
