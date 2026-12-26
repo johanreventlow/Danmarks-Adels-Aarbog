@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` eller `superpowers:executing-plans`. Trin har afkrydsningsfelter.
 
-Status: udkast 2026-12-26, afventer projektejerens godkendelse. Intet er bygget.
+Status: godkendt af projektejeren 2026-12-26. Opgave 1-5 er bygget; opgave 6 (prod) kræver projektejerens særskilte ja.
 
 **Mål:** Må begge ægtefæller ses, ser gæster og medlemmer vielse og skilsmisse, også når et barn er skjult. Barnet, kilden og noterne forbliver skjult.
 **Design:** [synlighed-vielse-og-ti-aar](../specs/2026-12-25-synlighed-vielse-og-ti-aar-design.md), regel A. Ti-årsreglen (regel B) er ikke med her.
@@ -78,59 +78,59 @@ when target_type = 'fact' then exists (select 1 from public.fact f where f.id = 
 | Én ægtefælle, ingen børn | Ses, som i dag | Ses |
 | Ingen medlemmer | Skjult | Skjult |
 
-- [ ] Redaktøren ser alt i hver sag.
-- [ ] Et andet faktum på en familie med skjult barn er skjult, og en tilbagetrukket vielse er skjult.
-- [ ] Barnet findes ikke i `person`, `family_member`, `public_person_kreds` eller `public_slaegt_familier` for gæsten; de to kald viser skilsmissen. En omtale (`text_mention`) i den skjulte note er skjult.
-- [ ] `family_par_offentligt` kan ikke kaldes med navn af `anon` eller `authenticated`.
-- [ ] Kør testen på uændret main, og se den fejle på de fire **fremhævede** sager. Commit: `test(db): vielsen ses, selv om et barn er skjult (#883)`
+- [x] Redaktøren ser alt i hver sag.
+- [x] Et andet faktum på en familie med skjult barn er skjult, og en tilbagetrukket vielse er skjult.
+- [x] Barnet findes ikke i `person`, `family_member`, `public_person_kreds` eller `public_slaegt_familier` for gæsten; de to kald viser skilsmissen. En omtale (`text_mention`) i den skjulte note er skjult.
+- [x] `family_par_offentligt` kan ikke kaldes med navn af `anon` eller `authenticated`.
+- [x] Kør testen på uændret main, og se den fejle på de fire **fremhævede** sager. Commit: `test(db): vielsen ses, selv om et barn er skjult (#883)`
 
 ## Opgave 2: Reglen
 
 **Filer:** `schema.sql`, `db-rls.sql`, `db-migrations.sql`, `db-verify.sql`, `.github/workflows/ci.yml`
 
-- [ ] Læg funktion og politikker ind som ovenfor.
-- [ ] Blokken `vielse-synlighed` sidst i `db-migrations.sql`: funktionen ordret fra `schema.sql`, de seks politikker ordret fra `db-rls.sql` i en DO-blok, der springer over, når `entitet_offentlig` mangler (som blokken `fakta-laeseregel`). Kan køres igen.
-- [ ] Verify-enheden `vielse-synlighed`: funktionens egenskaber og rettigheder, ingen USAGE på `private`, de seks politikkers udtryk, og som gæst: ingen kilde eller note ved et familiefaktum, hvor `family_offentlig` er falsk.
-- [ ] Kommentaren i blokken `fakta-laeseregel` siger, at politikkerne er ordret `db-rls.sql`'s. Skriv, at de er afløst af `vielse-synlighed`. Mærk `docs/runbooks/2026-12-25-fakta-laeseregel-ddl-fortryd.sql` forældet: den ville fjerne regel A.
-- [ ] Verify-enheden `fakta-laeseregel` låser det gamle udtryk på `fact`. Ret den til det nye udtryk; dens øvrige kontroller er uændrede.
-- [ ] Begge sql-tests er grønne lokalt. Push først sammen med opgave 3: til da er den gamle opgraderingstest rød. Commit: `feat(db): gæster ser vielsen, selv om et barn er skjult (#883)`
+- [x] Læg funktion og politikker ind som ovenfor.
+- [x] Blokken `vielse-synlighed` sidst i `db-migrations.sql`: funktionen ordret fra `schema.sql`, de seks politikker ordret fra `db-rls.sql` i en DO-blok, der springer over, når `entitet_offentlig` mangler (som blokken `fakta-laeseregel`). Kan køres igen.
+- [x] Verify-enheden `vielse-synlighed`: funktionens egenskaber og rettigheder, ingen USAGE på `private`, de seks politikkers udtryk, og som gæst: ingen kilde eller note ved et familiefaktum, hvor `family_offentlig` er falsk.
+- [x] Kommentaren i blokken `fakta-laeseregel` siger, at politikkerne er ordret `db-rls.sql`'s. Skriv, at de er afløst af `vielse-synlighed`. Mærk `docs/runbooks/2026-12-25-fakta-laeseregel-ddl-fortryd.sql` forældet: den ville fjerne regel A.
+- [x] Verify-enheden `fakta-laeseregel` låser det gamle udtryk på `fact`. Ret den til det nye udtryk; dens øvrige kontroller er uændrede.
+- [x] Begge sql-tests er grønne lokalt. Push først sammen med opgave 3: til da er den gamle opgraderingstest rød. Commit: `feat(db): gæster ser vielsen, selv om et barn er skjult (#883)`
 
 ## Opgave 3: Opgraderingen
 
 **Filer:** ny `tests/sql/test-vielse-synlighed-upgrade.sh`, `tests/ikke-i-ci.txt`, `.github/workflows/ci.yml`
 
-- [ ] Efter mønstret i `test-fakta-laeseregel-upgrade.sh`, med `PROD_SQL` = det commit, hvis SQL er i prod, når bygningen begynder.
-- [ ] Blokken to gange på prods SQL giver samme katalog som en frisk base. Tilbagerulningen giver prods katalog igen.
-- [ ] Sammenlign id'er pr. tabel før og efter for gæst og medlem, også i `fact_stedform`, `place_navneform` og `text_mention`. `fixtures/adgangsregel-622-facit.sql` giver kun antal og kontrolsummer og er ikke nok. Sørg for, at data
+- [x] Efter mønstret i `test-fakta-laeseregel-upgrade.sh`, med `PROD_SQL` = det commit, hvis SQL er i prod, når bygningen begynder.
+- [x] Blokken to gange på prods SQL giver samme katalog som en frisk base. Tilbagerulningen giver prods katalog igen.
+- [x] Sammenlign id'er pr. tabel før og efter for gæst og medlem, også i `fact_stedform`, `place_navneform` og `text_mention`. `fixtures/adgangsregel-622-facit.sql` giver kun antal og kontrolsummer og er ikke nok. Sørg for, at data
   rummer par med skjult barn, sted og kilde. De eneste nye rækker er vielser og skilsmisser med påstande, konklusioner og stednavn i familier, hvor parret må ses. Ingen række forsvinder.
-- [ ] Den forrige opgraderingstest kræver, at dens blok står sidst. Flyt den til `tests/ikke-i-ci.txt` med begrundelse og tabt dækning, hvis #931 ikke allerede har gjort det.
-- [ ] `test-fakta-laeseregel.sql` kører i CI på en base, den gamle opgraderingstest bygger. Peg den og `test-vielse-synlighed.sql` på den nye opgraderingstests friske base.
-- [ ] Commit: `test(db): opgradering og tilbagerulning af vielse-synlighed (#883)`
+- [x] Den forrige opgraderingstest kræver, at dens blok står sidst. Flyt den til `tests/ikke-i-ci.txt` med begrundelse og tabt dækning, hvis #931 ikke allerede har gjort det.
+- [x] `test-fakta-laeseregel.sql` kører i CI på en base, den gamle opgraderingstest bygger. Peg den og `test-vielse-synlighed.sql` på den nye opgraderingstests friske base.
+- [x] Commit: `test(db): opgradering og tilbagerulning af vielse-synlighed (#883)`
 
 ## Opgave 4: Hjemmeside og app
 
 Ingen ændring er ventet. `packages/core/src/vielse.ts` regner en manglende kilde som »udgaven ukendt« og viser datoen uden note.
 
-- [ ] Test i `packages/core/src/__tests__/vielse.test.ts`: dato og sted uden kilde vises, og der står ingen note om en udgave.
-- [ ] **Parret står i to familier** (én pr. udgave), og den ene bliver synlig uden kilde. Så kan det viste skifte, uden at en note siger det: en mere præcis dato uden kilde vinder, ved lige præcise datoer vinder den første, og er
+- [x] Test i `packages/core/src/__tests__/vielse.test.ts`: dato og sted uden kilde vises, og der står ingen note om en udgave.
+- [x] **Parret står i to familier** (én pr. udgave), og den ene bliver synlig uden kilde. Så kan det viste skifte, uden at en note siger det: en mere præcis dato uden kilde vinder, ved lige præcise datoer vinder den første, og er
   stederne uenige, vises intet sted. Lås adfærden i testen. `--foer` i opgave 5 tæller, hvor mange par det rammer i prod. Er tallet 0, ændres intet. Ellers rettes `vielse.ts` først, så en dato eller et sted uden kendt udgave
   ikke fortrænger et med kendt udgave.
-- [ ] Kortet viser også de nye vielsessteder (`buildGeo.ts`, `geoDatoer.ts`). Test, at punktet vises ved begge ægtefæller og ikke nævner barnet.
-- [ ] e2e: personsiden for en gæst med vielse uden kilde og uden det skjulte barn. Kør hele `web/`-suiten lokalt, og skriv resultatet i PR'en.
-- [ ] Commit: `test(person): en vielse uden kilde vises med dato og sted (#883)`
+- [x] Kortet viser også de nye vielsessteder (`buildGeo.ts`, `geoDatoer.ts`). Punktet ved begge ægtefæller er allerede testet i `buildGeo.test.ts`, og det bærer kun partnerne.
+- [x] e2e: personsiden for en gæst med vielse uden kilde og uden det skjulte barn. Kør hele `web/`-suiten lokalt, og skriv resultatet i PR'en.
+- [x] Commit: `test(person): en vielse uden kilde vises med dato og sted (#883)`
 
 ## Opgave 5: Prod-script og runbook
 
 **Filer:** `tools/vielse-synlighed-ddl/{koer-blok.zsh,foer.sql,gaest.sql,efter.sql}`, `docs/runbooks/2026-12-26-vielse-synlighed-ddl.md` og `-fortryd.sql`
 
-- [ ] Kopiér formen fra `tools/fakta-laeseregel-ddl/`: tørløb, `--backup`, `--generalproeve`, `--foer`, `--jeg-mener-det` med `kraev-frisk`, `--efter` og `fortryd-ddl`.
-- [ ] Transaktionen låser `fact`, `citation` og `note`. En gæst, der læser imens, kan låse sig fast med udrulningen, uanset rækkefølgen (efterprøvet i reviewet: gæsten fik fejlen). Sæt derfor `lock_timeout` til 500 ms, under databasens
+- [x] Kopiér formen fra `tools/fakta-laeseregel-ddl/`: tørløb, `--backup`, `--generalproeve`, `--foer`, `--jeg-mener-det` med `kraev-frisk`, `--efter` og `fortryd-ddl`.
+- [x] Transaktionen låser `fact`, `citation` og `note`. En gæst, der læser imens, kan låse sig fast med udrulningen, uanset rækkefølgen (efterprøvet i reviewet: gæsten fik fejlen). Sæt derfor `lock_timeout` til 300 ms, så de tre låse tilsammen er under databasens
   1 sekund for fastlåsning (`deadlock_timeout`; `--foer` kontrollerer værdien), så udrulningen giver op først, og prøv igen højst 10 gange. Højst 1 sekund fra politikskift til COMMIT i generalprøven, og dens liste over ventede låse er nu de tre tabeller.
-- [ ] Prøv det lokalt: en gæst læser `citation` og `public_slaegt_familier` i ring, mens blokken lægges på. Gæsten må ikke få en fejl.
-- [ ] `--foer` udskriver kun antal: familier, hvis vielse bliver synlig (9 den 26/12); hvor mange af dem der har fri tekst i `vaerdi_tekst`, `date_raw` eller stedets `detalje` ud over dato og sted; og hvor mange par der også står i en anden synlig familie med en uenig dato eller et uenigt sted. Skilsmisser tælles med overalt.
-- [ ] `--fritekst` skriver de berørte vielsers og skilsmissers fri tekst til en fil i `~/.private/vielse-synlighed/`, som projektejeren selv læser. Teksten vises ikke i terminalen og sendes ikke videre.
-- [ ] `gaest.sql`: gæst og medlem ser præcis de ventede ekstra vielser, og ingen kilde eller note ved dem.
-- [ ] Commit: `feat(db): prod-script til vielse-synlighed (#883)`
+- [x] Prøv det lokalt: en gæst læser `citation` og `public_slaegt_familier` i ring, mens blokken lægges på. Gæsten må ikke få en fejl.
+- [x] `--foer` udskriver kun antal: familier, hvis vielse bliver synlig (9 den 26/12); hvor mange af dem der har fri tekst i `vaerdi_tekst`, `date_raw` eller stedets `detalje` ud over dato og sted; og hvor mange par der også står i en anden synlig familie med en uenig dato eller et uenigt sted. Skilsmisser tælles med overalt.
+- [x] `--fritekst` skriver de berørte vielsers og skilsmissers fri tekst til en fil i `~/.private/vielse-synlighed/`, som projektejeren selv læser. Teksten vises ikke i terminalen og sendes ikke videre.
+- [x] `gaest.sql`: gæst og medlem ser præcis de ventede ekstra vielser, og ingen kilde eller note ved dem.
+- [x] Commit: `feat(db): prod-script til vielse-synlighed (#883)`
 
 Derefter uafhængigt review af SQL, rettigheder og persondata (`fable`), alle CI-jobs grønne og kladde-PR.
 

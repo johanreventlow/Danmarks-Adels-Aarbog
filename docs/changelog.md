@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-26 — En vielse skjules ikke længere af et barn (#883, B0)
+
+Må begge ægtefæller ses, ser gæster og medlemmer vielse og skilsmisse med dato og sted, også når parret har et barn, der er skjult. Barnet selv,
+bogens kilde til vielsen og noterne er fortsat skjult. Lever en af ægtefællerne, er vielsen skjult som før.
+
 ## 2026-12-26 — Tre nye slægter kan nu læses: von Walstorp, von Muggele og Revenfeld (7b)
 
 Slægterne fra Danmarks Adels Aarbog 2018-20 er udgivet: 137 personer og 92 biografier, ingen af dem nulevende. Hjemmesiden viser hver slægt for sig
