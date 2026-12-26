@@ -8,9 +8,14 @@
 
 Exit 0 = alt holder, 1 = mindst én påstand holder ikke. En påstand, der ikke holder, er et fund om låseformen: ret den ikke for at få grønt.
 
-Formålet: red_tillaeg_laas skal tage P1, P1a (eksklusiv), P1b og P2 og derefter P7 (change_set). En funktion, der holder change_set og først
-DEREFTER venter på en af P1-P2 (eller P4), kan låse sig fast mod tillægget (40P01). P-numrene er dem i blokken »GLOBAL LÅSEORDEN FOR
-IMPORTENS WRITERE OG OVERGANGE« i schema.sql.
+Formålet: red_tillaeg_laas skal tage P1, P1a (eksklusiv), P1b og P2 og derefter P6 (source_record) og P7 (change_set). En funktion, der holder
+change_set og først DEREFTER venter på en af P1-P2 (eller P4), låser sig fast mod et tillæg, der venter på P7 (40P01). Derfor tager tillægget P6
+og P7 med NOWAIT: den, der aldrig venter på dem, kan ikke indgå i den cyklus. P-numrene er dem i blokken »GLOBAL LÅSEORDEN FOR IMPORTENS
+WRITERE OG OVERGANGE« i schema.sql; valget står i docs/decisions.md (2026-12-26).
+
+To navngivne lister, som begge skal passe præcist: en ny funktion giver exit 1, og det gør en funktion, der ikke længere passer, også.
+  KENDT_SENE  påstand (b): de funktioner, der tager en af P1-P2 eller P4 efter change_set. Prøven er ikke et ja til en tredje: den skal vurderes.
+  K3          påstand (c): de redaktørfunktioner, der låser en række før change_set uden P1a. Rækkerne i målet tages derfor med NOWAIT.
 
 Liste 1: hver offentlig funktion, der åbner et ændringssæt (begin_change_set) eller selv låser change_set (»direkte«).
   art      redaktør, eller import = kræver importens skriver (require_reimport_*_editor); de kører kun i et program, ikke fra appen
@@ -34,6 +39,8 @@ udskudte), ON DELETE, fremmednøgler. Den sidste definition af en funktion gæld
     og faste roller ved INSERT i relation (ROLLE_KONTROL). Triggeres WHEN læses ikke. Listerne kan derfor vise låse, der aldrig tages.
   * trg_creation_import (oprettes i en løkke på alle tabeller): den virker kun under en import, hvor P1, P2 og P4 allerede er taget.
   * Hvor mange og præcis hvilke rækker, og i hvilken orden de tages; kun WHERE-teksten vises.
+  * Den omvendte rækkefølge FØR change_set. Påstand (b) ser kun på låse efter change_set. red_slet_person_helt tager P1a og derefter P4, mens
+    importprogrammet tager P4 først; det er afprøvet med to forbindelser og giver 40P01 (åbent punkt i tillægskernens plan, »Låseformen«).
   * Flere kald efter hinanden i én transaktion, ud over importens begyndelse ovenfor (appen sender ét kald pr. transaktion;
     importprogrammet sender flere).
   * Databasens egne låse ud over FOR KEY SHARE ved INSERT/UPDATE: unikke nøgler, fremmednøglekontrol ved sletning af forælderen, sekvenser.
@@ -783,7 +790,14 @@ class Analyse:
 
 BEGIN = 'public.begin_change_set'
 KRITISKE = {'P1', 'P1a', 'P1b', 'P2', 'P4'}
-K3 = {'red_ret_paastand', 'red_ret_ocr_paastand', 'red_ret_ocr_felt', 'red_reverse_placement_membership', 'red_slet_medierelation_uden_evidens'}
+# Påstand (b): (funktion, lås, funktionen med låsen). Begge åbner change_set og kalder derefter red_slet_familie_link, som tager P1a delt.
+# De er acceptable, alene fordi tillægget tager P7 uden at vente.
+KENDT_SENE = {('red_flyt_barn', 'P1a', 'red_slet_familie_link'), ('red_vaelg_foraeldre', 'P1a', 'red_slet_familie_link')}
+# Påstand (c). De syv sidste er biografiens (private.mutate_person_narrative_record m.fl.): de låser source_record og derefter change_set.
+K3 = {'red_ret_paastand', 'red_ret_ocr_paastand', 'red_ret_ocr_felt', 'red_reverse_placement_membership', 'red_slet_medierelation_uden_evidens',
+      'red_upsert_person_narrative_record', 'red_publicer_person_narrative_record', 'red_revider_publiceret_person_narrative_record',
+      'red_revalider_person_narrative_record', 'red_kasser_person_narrative_record', 'red_tilbagetraek_person_narrative_record',
+      'red_fortryd_person_narrative_publication_event'}
 IMPORTVAGTER = {'private.require_reimport_writer_editor', 'private.require_reimport_1939_editor'}
 
 
@@ -821,7 +835,7 @@ def raa_naaer_begin(a):
 
 
 def liste1(a):
-    """(linjer, fejl i (b), noter, klasser, funktioner der når begin_change_set)."""
+    """(linjer, sene låse [((funktion, lås, funktionen med låsen), tekst)], noter, klasser, funktioner der når begin_change_set)."""
     linjer, sene, noter, klasser, med_begin = [], [], [], {}, set()
     for n in offentlige(a):
         if not a.kan[n, True] or n[0] == BEGIN:
@@ -848,10 +862,13 @@ def liste1(a):
         begin = BEGIN in funktioner
         if begin:
             med_begin.add(n[0])
-        for (p, styrke, _, _), (k, holdt) in sorted(brud.items()):
+        for (p, styrke, f, _), (k, holdt) in sorted(brud.items()):
             tekst = '%s tager %s (%s) efter change_set: %s' % (vis_navn(n[0]), p, styrke, k)
             # Uden begin_change_set og med P1a holdt: tillægget (P1a eksklusiv) kommer aldrig forbi P1a, mens funktionen kører.
-            (noter if not begin and p in ('P1b', 'P2') and daekket(holdt, ('P1a', 'delt')) else sene).append(tekst)
+            if not begin and p in ('P1b', 'P2') and daekket(holdt, ('P1a', 'delt')):
+                noter.append(tekst)
+            else:
+                sene.append(((vis_navn(n[0]), p, vis_navn(f)), tekst))
         art = 'import' if funktioner & IMPORTVAGTER else 'redaktør'
         foerste = any(not kan for _, _, kan in p1a)
         staerk = max(p1a)[1] if p1a else 'ingen'
@@ -951,10 +968,11 @@ def proev(sql, facit):
     l2 = liste2(a)
     raa = {n[0] for n in offentlige(a)} & raa_naaer_begin(a) - {BEGIN}
     fejl += ['(a) %s når begin_change_set, men står ikke på liste 1' % vis_navn(n) for n in sorted(raa - med_begin)]
-    fejl += ['(b) ' + t for t in sene]
+    fejl += ['(b) ' + t for noegle, t in sene if noegle not in KENDT_SENE]
+    fejl += ['(b) %s tager ikke længere %s i %s efter change_set: ret KENDT_SENE' % x for x in sorted(KENDT_SENE - {noegle for noegle, _ in sene})]
     k3 = {n for n, (k, art) in klasser.items() if k == 'K3' and art == 'redaktør'}
-    fejl += ['(c) %s er K3 (række først, uden P1a), men ikke en af de fem' % n for n in sorted(k3 - K3)]
-    fejl += ['(c) %s er ikke længere K3' % n for n in sorted(K3 - k3)]
+    fejl += ['(c) %s er K3 (række først, uden P1a), men står ikke på listen K3' % n for n in sorted(k3 - K3)]
+    fejl += ['(c) %s er ikke længere K3: ret listen' % n for n in sorted(K3 - k3)]
     delt = [x.split('\t')[1:] for x in l2]
     for kalder, funktion, tabel, styrke, tekst in KRAEVET:
         if not any((k, f, t, s) == (vis_navn(kalder), vis_navn(funktion), tabel, styrke) and tekst in r for k, f, t, s, r in delt):
@@ -973,7 +991,7 @@ def proev(sql, facit):
         fejl += ['(e) kun i facit: ' + x[:300] for x in facit if x not in ny]
         if not fejl and linjer != facit:
             fejl.append('(e) rækkefølgen er ikke facits')
-    return fejl, linjer, {'n': len(l1), 'm': len(l2), 'k3': len(k3), 'sene': len(sene), 'noter': noter, 'klasser': klasser}
+    return fejl, linjer, {'n': len(l1), 'm': len(l2), 'k3': len(k3), 'sene': len({noegle for noegle, _ in sene}), 'noter': noter, 'klasser': klasser}
 
 
 HOVED = ['# Skrevet af tests/sql/tillaeg-laase-inventar.py --skriv. Ret ikke i hånden; kolonnerne er forklaret i scriptets hoved.',
@@ -982,7 +1000,7 @@ HOVED = ['# Skrevet af tests/sql/tillaeg-laase-inventar.py --skriv. Ret ikke i h
 
 
 def fanger(sql, facit):
-    """Fem opdigtede brud lægges ind i en kopi af teksten; hvert skal give sin egen fejl (og dermed exit 1)."""
+    """Otte opdigtede brud lægges ind i en kopi af teksten; hvert skal give sin egen fejl (og dermed exit 1)."""
     if not facit:
         print('FEJL laase_inventar_fanger: 0 linjer i facit')
         return 1
@@ -990,19 +1008,30 @@ def fanger(sql, facit):
     def ny(navn, krop):
         return '\nCREATE FUNCTION public.red_proeve_%s() RETURNS void LANGUAGE plpgsql AS $$ BEGIN\n%s\nEND $$;\n' % (navn, krop)
 
+    def om(navn, argumenter, krop):
+        """En ny, sidste definition af en rigtig funktion (den sidste gælder), så den ikke længere passer på sin liste."""
+        assert re.search(r'FUNCTION (?:public\.)?%s\(' % navn, sql)
+        return '\nCREATE OR REPLACE FUNCTION public.%s(%s) RETURNS void LANGUAGE plpgsql AS $$ BEGIN\n%s\nEND $$;\n' % (navn, argumenter, krop)
+
     aabn = "  PERFORM begin_change_set('proeve','proeve','person',1);\n"
     p1a = "  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));\n"
     hoved = 'CREATE OR REPLACE FUNCTION private.lock_family_rows(p_person_ids bigint[])'
     ind = re.search(re.escape(hoved) + r'.*?\bBEGIN\n', sql, re.S).end()
     sql = (sql[:ind] + '  PERFORM 1 FROM public.place WHERE id=1 FOR UPDATE;\n' + sql[ind:] + ny('sen', aabn + p1a) + ny('kaldt', p1a) +
            ny('kalder', aabn + '  PERFORM red_proeve_kaldt();') + ny('gods', "  INSERT INTO estate(navn) VALUES ('Prøvegaard');\n" + aabn) +
-           ny('org', "  INSERT INTO organisation(navn) VALUES ('Prøveselskab');\n" + aabn))
+           ny('org', "  INSERT INTO organisation(navn) VALUES ('Prøveselskab');\n" + aabn) +
+           ny('raekke', '  PERFORM 1 FROM person WHERE id=1 FOR UPDATE;\n' + aabn) +
+           om('red_vaelg_foraeldre', 'p_assertion_id bigint, p_konfidens text DEFAULT NULL', aabn) +
+           om('red_ret_paastand', 'p_assertion_id bigint, p_forventet jsonb, p_grund text, p_interpretation_id uuid, p_dato jsonb DEFAULT NULL', aabn))
     venter = [
         ('P1a efter begin_change_set', '(b) red_proeve_sen tager P1a'),
         ('P1a efter begin_change_set, i en kaldt funktion', '(b) red_proeve_kalder tager P1a'),
         ('ny rækkelås i en kaldt funktion', '(e) ikke i facit: 2\tprivate.decide_source_persona_identity\tprivate.lock_family_rows\tplace\tUPDATE'),
         ('INSERT i estate før begin_change_set', '(d) red_proeve_gods indsætter i estate'),
         ('INSERT i organisation før begin_change_set', '(d) red_proeve_org indsætter i organisation'),
+        ('en kendt sen funktion, der ikke længere passer', '(b) red_vaelg_foraeldre tager ikke længere P1a'),
+        ('en ny funktion med rækken først og uden P1a', '(c) red_proeve_raekke er K3'),
+        ('en funktion på listen K3, der ikke længere passer', '(c) red_ret_paastand er ikke længere K3'),
     ]
     fejl = proev(sql, facit)[0]
     mangler = [navn for navn, tekst in venter if not any(x.startswith(tekst) for x in fejl)]
@@ -1032,7 +1061,7 @@ def main():
         print('NOTE laase_inventar: uden begin_change_set og dækket af P1a, som holdes fra begyndelsen: ' + x)
     for x in fejl:
         print('FEJL laase_inventar: ' + x.removeprefix('(e) ' if x == '(e) 0 linjer i facit' else ''))
-    print('%s laase_inventar: %d + %d linjer, K3=%d, %d sene advisory-låse' % ('FEJL' if fejl else 'OK', tal['n'], tal['m'], tal['k3'], tal['sene']))
+    print('%s laase_inventar: %d + %d linjer, K3=%d, %d kendte sene advisory-låse' % ('FEJL' if fejl else 'OK', tal['n'], tal['m'], tal['k3'], tal['sene']))
     return int(bool(fejl))
 
 

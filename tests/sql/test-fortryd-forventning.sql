@@ -3,8 +3,12 @@
 --   psql -X -v ON_ERROR_STOP=1 -d fortryd_forventning -f tests/sql/test-fortryd-forventning.sql
 -- Spørgsmålet: kan forventningen til en fortrydelse regnes i en prøvekørsel, der rulles tilbage, og stadig passe, når det sker rigtigt senere?
 -- Derfor to rigtige transaktioner efter hinanden (ikke savepoints): importen skjules, private.import_fortryd_beregn regnes, alt rulles
--- tilbage; mindst et sekund senere det samme igen. Begge summer skal være ens. Det prøves på to importer: en uden og en med publicerede
--- biografier (narrativer). Fixturen gemmes (COMMIT), så begge kørsler har samme udgangspunkt; derfor egen kopi.
+-- tilbage; mindst et sekund senere det samme igen. Begge svar er krav:
+--   uden publicerede biografier er begge summer ens: det er dem, et tillæg må have, og fortrydelsen kan bindes til dem;
+--   med publicerede biografier er de forskellige, og KUN i private.narrative_publication_event: skjulningen skriver der tilbagetrækninger med
+--   nyt id, tidspunkt og nummer på ændringssættet. Derfor afviser red_tillaeg_afslut et tillæg med biografier (TILLAEG_BIOGRAFI). Bliver de
+--   ens en dag, eller skifter en anden tabel, skal den regel vurderes igen; ret ikke bare prøven.
+-- Fixturen gemmes (COMMIT), så begge kørsler har samme udgangspunkt; derfor egen kopi.
 -- Alle data er opdigtede. Prøven stiller ingen krav til, hvor hurtig databasen er.
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -24,8 +28,9 @@ BEGIN
     'raekker',(SELECT jsonb_object_agg(s.tabel||' '||s.pk::text,private.creation_import_after_sha(s.tabel,s.pk)) FROM pg_temp.ik_saet s));
 END $$;
 -- Tabellerne med rækker, der ikke er ens i de to målinger, og hvor mange der er i hver af dem.
-CREATE FUNCTION pg_temp.ff_forskel(a jsonb,b jsonb) RETURNS text LANGUAGE sql AS $$
-  SELECT coalesce(string_agg(format('%s: %s kun i første, %s kun i anden, %s ændret',q.tabel,q.x,q.y,q.z),' · ' ORDER BY q.tabel),'ingen')
+CREATE FUNCTION pg_temp.ff_forskel(a jsonb,b jsonb) RETURNS TABLE(tabeller text[],tekst text) LANGUAGE sql AS $$
+  SELECT coalesce(array_agg(q.tabel ORDER BY q.tabel),'{}'),
+         coalesce(string_agg(format('%s: %s kun i første, %s kun i anden, %s ændret',q.tabel,q.x,q.y,q.z),' · ' ORDER BY q.tabel),'ingen')
     FROM (SELECT split_part(coalesce(p.key,s.key),' ',1) AS tabel,count(*) FILTER (WHERE s.key IS NULL) AS x,
                  count(*) FILTER (WHERE p.key IS NULL) AS y,count(*) FILTER (WHERE p.value<>s.value) AS z
             FROM jsonb_each_text(a->'raekker') p FULL JOIN jsonb_each_text(b->'raekker') s ON s.key=p.key
@@ -76,7 +81,7 @@ SELECT set_config('ff.maalt',jsonb_build_object('uden_1',:'uden_1'::jsonb,'uden_
   'med_1',:'med_1'::jsonb,'med_2',:'med_2'::jsonb,'uden',:'uden','med',:'med')::text,false) IS NOT NULL AS sat \gset
 SET client_min_messages=notice;
 DO $test$
-DECLARE m jsonb:=current_setting('ff.maalt')::jsonb; v text; a jsonb; b jsonb; v_fejl text[]:='{}';
+DECLARE m jsonb:=current_setting('ff.maalt')::jsonb; v text; a jsonb; b jsonb; f record; v_antal int;
 BEGIN
   FOREACH v IN ARRAY ARRAY['uden','med'] LOOP
     a:=m->(v||'_1'); b:=m->(v||'_2');
@@ -84,19 +89,23 @@ BEGIN
     PERFORM pg_temp.ft_tjek(v||'_skjult_og_rullet_tilbage',a->>'status'='skjult igen' AND b->>'status'='skjult igen'
       AND (SELECT status FROM private.creation_import WHERE id=(m->>v)::uuid)='publiceret');
     PERFORM pg_temp.ft_tjek(v||'_ingen_afvigelser',a->'afvigelser'='[]'::jsonb AND b->'afvigelser'='[]'::jsonb AND (a->'saet'->>'person')::int>0);
+    -- Forskellen vises, før en påstand kan stoppe prøven.
+    SELECT * INTO f FROM pg_temp.ff_forskel(a,b);
+    RAISE NOTICE '% publicerede biografier: summerne er %; rækker, der skifter: %',v,CASE WHEN pg_temp.ff_ens(a,b) THEN 'ens' ELSE 'forskellige' END,f.tekst;
   END LOOP;
-  PERFORM pg_temp.ft_tjek('fixturerne_er_uden_og_med_biografi',NOT (m->'uden_1'->'saet') ? 'narrative' AND (m->'med_1'->'saet'->>'narrative')::int>0);
-  -- Selve svaret, for begge importer, før prøven eventuelt fejler.
-  FOREACH v IN ARRAY ARRAY['uden','med'] LOOP
-    a:=m->(v||'_1'); b:=m->(v||'_2');
-    RAISE NOTICE '% publicerede biografier: %',v,CASE WHEN pg_temp.ff_ens(a,b) THEN 'summerne er ens' ELSE
-      'SUMMERNE ER FORSKELLIGE ('||pg_temp.ff_forskel(a,b)||')' END;
-    IF NOT pg_temp.ff_ens(a,b) THEN v_fejl:=v_fejl||v; END IF;
-  END LOOP;
-  PERFORM pg_temp.ft_tjek('modproeve_en_rettelse_skifter_summerne',NOT pg_temp.ff_ens(m->'uden_1',m->'uden_rettet')
+  v_antal:=(m->'med_1'->'saet'->>'narrative')::int;
+  PERFORM pg_temp.ft_tjek('fixturerne_er_uden_og_med_biografi',NOT (m->'uden_1'->'saet') ? 'narrative' AND v_antal>0);
+  -- Uden biografier: ens, også række for række. Modprøven viser, at summerne kan skifte.
+  SELECT * INTO f FROM pg_temp.ff_forskel(m->'uden_1',m->'uden_2');
+  PERFORM pg_temp.ft_tjek('uden_biografier_er_summerne_ens',pg_temp.ff_ens(m->'uden_1',m->'uden_2') AND f.tabeller='{}');
+  PERFORM pg_temp.ft_tjek('modproeve_en_rettelse_skifter_summerne',m->'uden_1'->>'preview_sha256'<>m->'uden_rettet'->>'preview_sha256'
     AND m->'uden_1'->>'saet_sha256'<>m->'uden_rettet'->>'saet_sha256');
-  IF cardinality(v_fejl)>0 THEN
-    RAISE EXCEPTION 'FEJL fortryd_forventning_stabil: summerne er forskellige (% biografier): stop før opgave 5b',array_to_string(v_fejl,', ');
-  END IF;
-  RAISE NOTICE 'OK fortryd_forventning_stabil: summerne er ens to gange, uden og med biografier';
+  -- Med biografier: forskellige, og kun i publiceringsloggen, med én tilbagetrækning pr. biografi.
+  a:=m->'med_1'; b:=m->'med_2';
+  SELECT * INTO f FROM pg_temp.ff_forskel(a,b);
+  PERFORM pg_temp.ft_tjek('med_biografier_er_begge_summer_forskellige',
+    a->>'preview_sha256'<>b->>'preview_sha256' AND a->>'saet_sha256'<>b->>'saet_sha256');
+  PERFORM pg_temp.ft_tjek('med_biografier_skifter_kun_publiceringsloggen',f.tabeller=ARRAY['private.narrative_publication_event']
+    AND f.tekst=format('private.narrative_publication_event: %1$s kun i første, %1$s kun i anden, 0 ændret',v_antal));
+  RAISE NOTICE 'OK fortryd_forventning_stabil: ens uden biografier, forskellige med, og kun i private.narrative_publication_event';
 END $test$;
