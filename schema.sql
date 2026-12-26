@@ -32811,7 +32811,8 @@ $red_slet_kildetekst$;
 
 -- Teksten om de steder, redaktøren skal tage stilling til: [{tabel,pk,kolonne,fra,til,foer,sted,efter}] i den givne orden. Et helt felt
 -- vises op til 4000 tegn (afkortet siger, at der er mere). Kun registrets kolonner. En række i private skal høre til en mærket kilde; en
--- offentlig række og dens log kan redaktøren læse i forvejen, og den vises også, når den ikke kan dækkes. Skriver intet.
+-- offentlig række og dens log kan redaktøren læse i forvejen, og den vises også, når den ikke kan dækkes. Kun paastand_korrektion har ingen
+-- anden læsevej: den må ikke høre til en umærket kilde. Skriver intet.
 CREATE OR REPLACE FUNCTION public.red_slet_kildetekst_uddrag(p_fund jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $red_slet_kildetekst_uddrag$
 DECLARE f record; v_tabel text; v_rod text; v_sti text[]; v_tekst text; v_ud jsonb:='[]';
@@ -32822,7 +32823,7 @@ BEGIN
     v_tabel:=CASE WHEN f.tabel='public.change_event' THEN 'public.'||(f.pk->>'tabel') ELSE f.tabel END;
     v_rod:=split_part(f.kolonne,'#',1); v_sti:=CASE WHEN strpos(f.kolonne,'#')>0 THEN substr(f.kolonne,strpos(f.kolonne,'#')+1)::text[] ELSE '{}' END;
     IF NOT EXISTS (SELECT 1 FROM private.bogtekst_steder() s WHERE s.tabel=v_tabel AND s.kolonne=v_rod AND s.handling IN ('daek_tekst','daek_json'))
-       OR f.tabel NOT LIKE 'public.%' AND NOT EXISTS (SELECT 1 FROM private.bogtekst_sletbar WHERE source_id=private.bogtekst_raekkes_kilde(f.tabel,f.pk)) THEN RAISE EXCEPTION 'BOGTEKST_IKKE_SLETBAR'; END IF;
+       OR (f.tabel NOT LIKE 'public.%' OR f.tabel='public.paastand_korrektion' AND private.bogtekst_raekkes_kilde(f.tabel,f.pk) IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM private.bogtekst_sletbar WHERE source_id=private.bogtekst_raekkes_kilde(f.tabel,f.pk)) THEN RAISE EXCEPTION 'BOGTEKST_IKKE_SLETBAR'; END IF;
     IF f.tabel='public.change_event' THEN
       SELECT string_agg(DISTINCT x.o->>v_rod,E'\n\n') INTO v_tekst FROM private.bogtekst_log(ARRAY[(f.pk->>'tabel')||'|'||(f.pk->>'id')]) e CROSS JOIN LATERAL (VALUES (e.foer),(e.efter)) x(o)
         WHERE e.tabel=f.pk->>'tabel' AND coalesce(e.efter,e.foer)->>'id'=f.pk->>'id' AND x.o->v_rod IS DISTINCT FROM private.bogtekst_raekke(v_tabel,f.pk)->v_rod;

@@ -3307,6 +3307,12 @@ CREATE FUNCTION pg_temp.r_paastand_uden_kilde() RETURNS text LANGUAGE sql AS $$ 
 CREATE FUNCTION pg_temp.r_paastand_uden_kilde_rettet() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v bigint:=pg_temp.paastand_uden_kilde();
 BEGIN PERFORM pg_temp.rediger('UPDATE public.assertion SET vaerdi_tekst=''Søster.'' WHERE id='||v); RETURN pg_temp.kun_vist(pg_temp.i_log('assertion',v),'aeldre_udgave'); END $$;
+CREATE FUNCTION pg_temp.r_korrektion_uden_kilde() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint;
+BEGIN
+  PERFORM pg_temp.uden_triggere(format('INSERT INTO public.paastand_korrektion(assertion_id,grund,foer,efter,change_set_id) SELECT %s,''ocr'',''{"x":"Zaxaria Zvita"}'',''{}'',max(id) FROM public.change_set',pg_temp.paastand_uden_kilde())); SELECT max(id) INTO v FROM public.paastand_korrektion;
+  RETURN pg_temp.kun_vist(jsonb_build_object('tabel','public.paastand_korrektion','pk',jsonb_build_object('id',v)),'anden_oplysning');
+END $$;
 -- En påstand følger sine henvisninger: står den også i en umærket bog, vises den kun; står den kun dér, er den ikke på listen, heller ikke i loggen.
 CREATE FUNCTION pg_temp.paastand_med(p_kilder bigint[]) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE v bigint:=pg_temp.paastand_uden_kilde();
@@ -3504,7 +3510,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 78 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 79 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif
@@ -3673,12 +3679,15 @@ BEGIN
   END LOOP;
   -- Værnet på hver tabel i registret: en række i private, hvis kilder (fundet gennem fremmednøglerne) ingen mærket har, afvises. En række i
   -- public vises, uanset hvilken bog den er fra.
+  -- En rettelse af en påstand har redaktøren ingen anden vej til, så dér gælder kravet om kilden også i public.
+  PERFORM pg_temp.uden_triggere(format('WITH a AS (INSERT INTO public.assertion(target_type,target_id) SELECT ''fact'',min(id) FROM public.fact RETURNING id), c AS (INSERT INTO public.citation(assertion_id,source_id) SELECT id,%s FROM a)
+    INSERT INTO public.paastand_korrektion(assertion_id,grund,foer,efter,change_set_id) SELECT id,''ocr'',''{"x":"a"}'',''{}'',(SELECT max(id) FROM public.change_set) FROM a',bogtekst_test.id('stamtavle')));
   FOR v_t IN SELECT DISTINCT tabel FROM private.bogtekst_steder() WHERE handling IN ('daek_tekst','daek_json') AND tabel<>'public.change_event' LOOP
     EXECUTE format('SELECT to_jsonb(t) FROM %s t WHERE %L OR NOT EXISTS (SELECT 1 FROM pg_temp.kilder(%L,to_jsonb(t)) k JOIN private.bogtekst_sletbar s ON s.source_id=k) LIMIT 1',v_t,v_t LIKE 'public.%',v_t) INTO v;
     CONTINUE WHEN v IS NULL;
     v_proevet:=v_proevet||split_part(v_t,'.',1);
     PERFORM pg_temp.skal('uddrag af '||v_t,pg_temp.uddrag(jsonb_build_object('tabel',v_t,'pk',private.creation_import_pk(regexp_replace(v_t,'^public\.',''),v),'kolonne',(SELECT min(kolonne) FROM private.bogtekst_steder() WHERE tabel=v_t AND handling IN ('daek_tekst','daek_json'))))->>'fejl',
-      CASE WHEN v_t LIKE 'private.%' THEN 'BOGTEKST_IKKE_SLETBAR' END);
+      CASE WHEN v_t LIKE 'private.%' OR v_t='public.paastand_korrektion' THEN 'BOGTEKST_IKKE_SLETBAR' END);
   END LOOP;
   IF cardinality(array_positions(v_proevet,'private'))<8 OR cardinality(array_positions(v_proevet,'public'))<8 THEN RAISE EXCEPTION 'TEST_FAILED uddrag: kun % tabeller prøvet',v_proevet; END IF;
   -- Hver linje på hver persons liste kan vises. Sagerne i gruppen review prøver det samme på deres egne linjer (pg_temp.kontrol).
