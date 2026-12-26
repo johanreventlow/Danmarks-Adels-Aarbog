@@ -22,7 +22,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   i to udtryk, fordi ét samlet er tre gange langsommere, og funktionen er plpgsql, så kravet om årene ikke gør de almindelige datoer langsommere.
 - **Udrulningen stopper,** hvis en vielse ville miste sin dato; `--uden-dato-ok` godtager det.
 - **Et stempel (`conclusion.blaastemplet_af`) er en af skrivernes faste tekster eller årbogens navn.** Udrulningen tæller afvigelser på de berørte vielser og stopper ved den første;
-  `--blaastemplet-ok` godtager dem.
+  `--blaastemplet-ok` godtager dem. I dag er feltet sikret ved, at alle skrivere bruger faste tekster; databasen håndhæver det ikke. `koer-blok.zsh --optael` efter hver import
+  tæller også fremmede stempler og vielser, der mangler deres dato.
 
 ## BESLUTTET: den, bogen regner til slægten uden at give ham en linje, hører til slægten, og anon får EXECUTE på én læsefunktion (2026-12-26)
 
