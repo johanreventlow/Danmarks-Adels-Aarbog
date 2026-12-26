@@ -10,10 +10,10 @@
 #
 # Baserne bevares til inspektion; scriptet sletter ingen baser:
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
-#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokken fakta-laeseregel er rullet tilbage
+#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokken redaktion-etape3 er rullet tilbage
 #   · <præfiks>_t_… testgrupperne fra test-bogtekst.sh på den opgraderede base.
 set -euo pipefail
-PROD_SQL=c4e686d1469c27ce95034bdc11213d75bfe4d6c1     # det commit, hvis SQL er i prod (hele id'et)
+PROD_SQL=4d9fdef57257498061b77d72115068425605a7a0     # det commit, hvis SQL er i prod (hele id'et)
 
 name=${1:?database-praefiks}
 fail() { echo "BOGTEKST_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -31,7 +31,7 @@ dbf="${name}_f"; dbm="${name}_m"; dbp="${name}_p"; dbv="${name}_v"; dbi="${name}
 blok=bogtekst-sletning
 ddl=tools/bogtekst-sletning-ddl
 fortryd=docs/runbooks/2026-12-26-bogtekst-sletning-ddl-fortryd.sql
-forrige=fakta-laeseregel        # blokken før denne; dens egen upgrade-test kører ikke længere
+forrige=redaktion-etape3        # blokken før denne; dens egen upgrade-test kører ikke længere
 
 for fil in schema.sql db-migrations.sql db-rls.sql; do
   git show "$PROD_SQL:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $PROD_SQL"
@@ -196,7 +196,7 @@ grep -qF "OK: $blok — " <<<"$out" && grep -qF 'OK: full db-verify.sql complete
 echo "OK 7 hele db-verify er grøn på den opgraderede base"
 
 # 8) Den forrige blok kan stadig rulles tilbage på prods base; dens egen upgrade-test kører ikke længere (tests/ikke-i-ci.txt).
-out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f "docs/runbooks/2026-12-25-$forrige-ddl-fortryd.sql" -f "tools/$forrige-ddl/foer.sql" 2>&1) \
+out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f "docs/runbooks/2026-12-26-$forrige-ddl-fortryd.sql" -f "tools/$forrige-ddl/foer.sql" 2>&1) \
   || { tail -5 <<<"$out" >&2; fail "tilbagerulningen af $forrige fejlede på prods base"; }
 grep -q '^OK foer: ' <<<"$out" || fail "før-kontrollen for $forrige er ikke grøn efter tilbagerulningen"
 echo "OK 8 tilbagerulningen af $forrige virker på prods base"

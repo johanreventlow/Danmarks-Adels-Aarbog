@@ -189,7 +189,11 @@ describe('bogens tekst', () => {
       expect(() => planCall(change(p), 'redaktion')).toThrow(/Ufuldstændig/);
     }
   });
-  it.each(['BUNDET', 'DAEKKET', 'FUND_UKENDT', 'IKKE_SLETBAR', 'IMPORT_AABEN', 'PREVIEW_AENDRET', 'REST'])('BOGTEKST_%s har en tekst', (k) => {
+  it('BOGTEKST_FUND_UKENDT lover ikke, at intet er ændret: stedet kan være dækket, selv om svaret gik tabt', () => {
+    expect(purgeFejl({ code: 'P0001', message: 'BOGTEKST_FUND_UKENDT' }).tekst)
+      .toBe('Stedet står ikke længere på listen. Det kan allerede være dækket. Se listen igen.');
+  });
+  it.each(['BUNDET', 'DAEKKET', 'IKKE_SLETBAR', 'IMPORT_AABEN', 'PREVIEW_AENDRET', 'REST'])('BOGTEKST_%s har en tekst', (k) => {
     const t = purgeFejl({ code: 'P0001', message: `BOGTEKST_${k}: public.narrative` }).tekst;
     expect(t).not.toMatch(/BOGTEKST/); expect(t).toMatch(/[Ii]ntet er ændret/);
   });

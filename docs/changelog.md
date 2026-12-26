@@ -10,6 +10,11 @@ Andre i samme post beholder deres egne oplysninger og henvisninger. Ingen kilde 
 - Stamtavlernes tekst bliver stående, til projektejeren har taget stilling til dem.
 - Blok `bogtekst-sletning`; [runbook](runbooks/bogtekst-sletning-prod.md).
 
+## 2026-12-26 — Databasen er klar til redaktionens Overblik (#552 etape 3b)
+
+Databaseændring. To funktioner, som kun læser, og som kun redaktøren kan bruge: de seneste ændringer og stedernes andre navne. Intet kan ses endnu; de
+bruges først, når Overblik og den fælles søgning er bygget. Blok `redaktion-etape3`, i prod 26/12 ([§119](database-historik.md)).
+
 ## 2026-12-26 — Tre nye slægter kan nu læses: von Walstorp, von Muggele og Revenfeld (7b)
 
 Slægterne fra Danmarks Adels Aarbog 2018-20 er udgivet: 137 personer og 92 biografier, ingen af dem nulevende. Hjemmesiden viser hver slægt for sig
