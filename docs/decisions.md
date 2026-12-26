@@ -2,6 +2,13 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: en ny titel fra et tillæg skifter aldrig den øverste titel uden et ja (2026-12-26)
+
+- Giver en præsensliste eller et andet tillæg en person en adelstitel, som siden ikke kender, kan den blive den titel, læseren ser øverst. Redaktøren får da
+  et kort for hver person og svarer ja eller nej (projektejerens valg, #883). Uden et ja stopper udgivelsen.
+- **Fravalgt:** at titlen skifter af sig selv. Prisen er lidt flere kort.
+- Bygges i opgave 8 i [byggeplanen for tillægskernen](superpowers/plans/2026-12-26-tillaegskerne.md).
+
 ## BESLUTTET: en fortrydelig personsletning afvises, når bogens spor peger på personen (2026-12-26)
 
 - Er en person koblet til eller foreslået som match til en post i en trykt årbog, har den en publiceringshistorik eller er den oprettet af en import,
