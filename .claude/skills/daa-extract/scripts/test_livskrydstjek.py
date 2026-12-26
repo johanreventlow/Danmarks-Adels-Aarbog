@@ -149,3 +149,35 @@ def test_tvivl_lige_efter_aaret_og_aarstal_med_to_cifre_stopper():
     ):
         assert _aar(praedikat, tekst, vaerdi) is None, tekst
     assert _aar("person.birth", "3. Ole Prøve, f. 1622 i Testby † 1680, bis. i Prøveby(?).", "f. 1622 i Testby") == 1622      # tvivlen er om begravelsen
+
+
+def test_en_andens_aar_bekraeftes_ikke_ad_nogen_af_de_to_veje():
+    """Gennem `uafklarede`: siger den ene læsning nej, må den anden ikke sige ja til det samme."""
+    for praedikat, tekst, vaerdi in (
+        ("person.death", "3. Ole Prøve, arvede Gaarden efter Per Fiktiv † her 1629.", "† her 1629"),
+        ("person.death", "3. Ole Prøve, arvede Gaarden efter Per Fiktiv † 1629.", "† 1629"),
+        ("person.death", "3. Else, opkaldt efter Ida Fiktiv † 1890.", "† 1890"),
+        ("person.death", "3. Else Prøve opkaldt efter Ida Fiktiv † her 1820.", "† her 1820"),
+        ("person.death", "3. Else, 1901 opkaldt efter Ida Fiktiv † 1890.", "† 1890"),                   # navnet står i det sidste daterede led
+        ("person.death", "3. Else, f. 12 Maj 30, opkaldt efter Ida Fiktiv † 1890.", "† 1890"),
+        ("person.death", "3. Else, f. 12/3 30 † 1890.", "† 1890"),
+        ("person.death", "3. Else, f. 12.3.30 † 1890.", "† 1890"),
+        ("person.death", "3. Ole, Student 48 † 1890.", "† 1890"),
+        ("person.death", "3. Ole, f. 12 maj 30, arvede Maleriet af P. Fiktiv † 1820.", "† 1820"),
+        ("person.death", "3. Ole, ejer Portrættet af Oberst P. Fiktiv, falden 1629.", "falden 1629"),
+        ("person.death", "3. Ole, ejer Portrættet af Per Fiktiv, Oberst, Ridder, falden 1629.", "falden 1629"),
+        ("person.death", "3. Ole Prøve † 1890; Kammerherre 1931.", "† 1890"),                              # et senere årstal modsiger døden
+        ("person.death", "3. Ole Prøve † her 1680, begr. sst., efter Gravstenen 1690.", "† her 1680"),
+        ("person.death", "3. Ole Prøve † 1650, levede 1670.", "† 1650"),
+        ("person.birth", "3. Else, opkaldt efter Ida Fiktiv, f. 1820.", "f. 1820"),
+        ("person.burial", "3. Ole, arvede Gaarden efter Per Fiktiv, begr. 1629.", "begr. 1629"),
+    ):
+        assert uafklarede([c(praedikat, vaerdi)], post(tekst)) == {0}, tekst
+
+
+def test_en_karriere_med_navne_koster_ikke_et_kort():
+    for tekst, vaerdi in (
+        ("3. Ole Prøve, f. 1822 i Testby, Adjutant hos Prins Per Fiktiv, 1850 Major, 5 Okt. 1857 Oberst † 1880 i Testby.", "† 1880 i Testby"),
+        ("3. Ole Prøve, f. 1822 i Testby † 1880 i Testby, bis. 1881.", "† 1880 i Testby"),
+    ):
+        assert uafklarede([c("person.death", vaerdi)], post(tekst)) == set(), tekst
