@@ -2,6 +2,20 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: L2 og L3 i 7b skrives som to tillæg til de udgivne personer (2026-12-26)
+
+> Projektejerens svar til [designet](superpowers/specs/2026-12-26-7b-l2-l3-tillaeg-design.md) samme dag. Skrivninger og databaseændringer i prod kræver fortsat hver sit ja.
+
+- **To importer af arten `tillaeg`** på den udgivne import, først fakta og vielser (L2), så godser og embeder (L3). De bygges efter Bardenfleths databaseændringer (#901) og på den
+  fælles kerne, som #883 bygger. 7b bygger kun skriverne. *Pris:* læseren får oplysningerne senere, end hvis 7b byggede sin egen vej.
+- **Bliver i biografien:** uddannelse, bopæl, civilt erhverv, rejser og navnevarianter. Militære grader og tjeneste står under »Embeder og hverv«, som hos Reventlow.
+- **Kun personer, som den første import oprettede, og kun døde.** En vielse uden en familie med to kendte partnere skrives ikke. Et ukendt sted giver en oplysning uden sted på kortet.
+- **Tre adlinger og fire adelsnavne skrives med Redaktionens funktioner,** ikke af importen. Afløser S7 i [designet fra 1/12](superpowers/specs/2026-12-01-7b-samlet-importvej-design.md), hvor
+  adelsnavnet skrives af importen.
+- **Nye godser godkendes på én liste i arket,** før de oprettes. Fravalgt: en fast side i Redaktionen for et tocifret antal.
+- **Godser og embeder fra bogen kan rettes, men ikke fjernes, efter de 14 dage,** som hos Reventlow. Et embede på en forkert person eller institution kræver en særskilt rettelse.
+- **Kategorier uden forslag** (bisættelse, skilsmisse, dødsårsag, klosterindgang, fødenavn) bygges først, når en bog har dem.
+
 ## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)
 
 - Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
