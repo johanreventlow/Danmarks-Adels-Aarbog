@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
 type ArkProps = { change: { art: string; storyId?: number; kilder?: unknown } | null; onClose: () => void;
-  onApplied: (r?: unknown) => unknown; onUafklaret?: () => void };
+  onApplied: (r?: unknown) => unknown; onUafklaret?: (gemt: boolean) => void };
 let mockArk: ArkProps;
 let mockSlet: { onUafklaret?: () => void };
 let mockNyHistorie: (post: unknown) => void;
@@ -62,7 +62,9 @@ beforeEach(() => {
 });
 
 const tryk = (tekst: string) => act(async () => { fireEvent.press(screen.getByText(tekst)); });
-const udenSvar = () => act(async () => { mockArk.onUafklaret!(); mockArk.onClose(); });
+const udenSvar = () => act(async () => { mockArk.onUafklaret!(false); mockArk.onClose(); });
+// #860 R39-02: svaret gik tabt, men opslaget viste, at det blev gemt.
+const gemtUdenSvar = () => act(async () => { mockArk.onUafklaret!(true); mockArk.onClose(); });
 
 async function gemHistorie() {
   render(<PersonEditor />);
@@ -172,4 +174,37 @@ test('er kildelisten uændret, siger arket intet om den', async () => {
   await retHistorie(async () => {});
   expect(screen.getByDisplayValue('Eksempeltekst')).toBeTruthy();
   expect(screen.queryByText(KILDER_IKKE_GEMT)).toBeNull();
+});
+
+test('gemt uden svar: historien kan ikke gemmes igen, og arket siger, at kilderne mangler', async () => {
+  await gemHistorie();
+  await gemtUdenSvar();
+  expect(screen.getByText(/Historien er gemt, men kilderne her er ikke gemt/)).toBeTruthy();
+  expect(screen.getByDisplayValue('12')).toBeTruthy();
+  expect(screen.queryByText(HISTORIE_BESKED)).toBeNull();
+  await tryk('Gem historie');
+  expect(mockArk.change).toBeNull();
+  await tryk('Luk');
+  expect(screen.queryByText('Åbn udkastet')).toBeNull();
+});
+
+test('et udkast, der åbnes og gemmes igen, sender præcis det samme, så det første forsøg kan findes', async () => {
+  await gemHistorie();
+  const foerste = mockArk.change;
+  await udenSvar();
+  await tryk('Luk');
+  await tryk('Åbn udkastet');
+  await tryk('Gem historie');
+  expect(mockArk.change).toEqual(foerste);
+});
+
+test('gemt uden svar: formularen til en ny oplysning lukker', async () => {
+  render(<PersonEditor />);
+  await act(async () => {});
+  await act(async () => { fireEvent.press(screen.getAllByText(/^\+ Ny /)[0]); });
+  fireEvent.changeText(screen.getByPlaceholderText(/^Ny .*…$/), 'Eksempelværdi');
+  await tryk('Opret');
+  await gemtUdenSvar();
+  expect(screen.queryByDisplayValue('Eksempelværdi')).toBeNull();
+  expect(screen.queryByText(/Vi fik intet svar/)).toBeNull();
 });

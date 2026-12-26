@@ -1077,7 +1077,7 @@ function StoryEditorSheet({ draft, sources, skjult, onChange, onClose, onGem }: 
           <ScrollView keyboardShouldPersistTaps="handled">
             {draft.gemtUdenId ? (
               <Body size={12} color={Colors.danger} style={{ marginBottom: 8 }}>
-                Historien er gemt, men kilderne her er ikke gemt. Luk, og åbn historien fra listen for at tilføje dem.
+                Historien er gemt, men kilderne her er ikke gemt. Notér dem, luk, og åbn historien fra listen for at tilføje dem.
               </Body>
             ) : draft.uafklaret ? (
               <Body size={12} color={Colors.danger} style={{ marginBottom: 8 }}>
