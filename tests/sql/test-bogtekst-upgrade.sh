@@ -166,8 +166,9 @@ echo "OK 4 verify-enheden fanger 19 bevidste fejl"
 
 # 5) Personsletningen på den OPGRADEREDE base: testgrupperne fra test-bogtekst.sh kører på en kopi af den i stedet for på en frisk base.
 #    slet dækker bogens tekst om personen og sammenligner alle andre før og efter; kildetekst gør det for en post uden profil.
+#    laesere kalder hver læser af teksten før og efter.
 createdb -T "$dbp" "$dbv"
-BOGTEKST_BASE=$dbv bash tests/sql/test-bogtekst.sh "${name}_t" register vaern slet kildetekst > "$tmp/grupper.log" 2>&1 \
+BOGTEKST_BASE=$dbv bash tests/sql/test-bogtekst.sh "${name}_t" register vaern slet kildetekst laesere > "$tmp/grupper.log" 2>&1 \
   || { tail -20 "$tmp/grupper.log" >&2; fail "en testgruppe fejlede på den opgraderede base"; }
 grep -qx BOGTEKST_OK "$tmp/grupper.log" || fail "testgrupperne nåede ikke til enden"
 n=$(q "${name}_t_slet" -At -c "SELECT count(*) FROM private.source_record_occurrence WHERE strpos(verbatim_text, '█') > 0")
