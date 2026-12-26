@@ -1,7 +1,7 @@
 """Trin 6d-3 Task 7: maalingen maal_trin6d3.sql mod en lokal fixturebase, plus statiske laase paa D/O-ceremonien.
 
 Kraever en PostgreSQL 17 (PG*-miljoevariabler) og psql; baserne oprettes af testen (t6d3t7_maal_<pid> og
-t6d3t7_maaltom_<pid>) og droppes ALDRIG af den (i CI er serveren engangs). Mangler psql/serveren, springes testen kun
+t6d3t7_maaltom_<pid>) og droppes af den bagefter, ogsaa ved fejl. Mangler psql/serveren, springes testen kun
 over lokalt; i CI (CI=true) fejler den. Alt er syntetisk (negative id'er), og maalingen viser kun tal og hashes.
 Fixturbasen er en kontrakt 2-base (som CI's writer-job) med D/O-fixturen (tests/sql/fixtures/ceremoni-6d3.sql) og to
 bundne, publicerede aegteskaber i hver sin kilde (K1 = -643100 og en anden -643200), saa K1_* og FAMKILDER er ikke-tomme.
@@ -41,6 +41,11 @@ def _psql(*args: str, db: str | None = None, stdin: str | None = None) -> subpro
 def _must(proc: subprocess.CompletedProcess, what: str) -> str:
     assert proc.returncode == 0, f"{what} fejlede: {proc.stderr[-1500:]}"
     return proc.stdout
+
+
+def _drop(navn: str) -> None:
+    """Kun baser, testen selv har oprettet; uden --force, og en fejl er synlig, saa rester ikke hober sig op."""
+    _must(subprocess.run(["dropdb", navn], capture_output=True, text=True), "dropdb")
 
 
 def _server() -> None:
@@ -94,14 +99,17 @@ COMMIT;
 def db():
     _server()
     _must(subprocess.run(["createdb", DB], capture_output=True, text=True), "createdb")
-    for f in ("tests/sql/evidence-promotion-bootstrap.sql", "schema.sql", "db-rls.sql",
-              "tests/sql/1939-v50-writer-bootstrap.sql"):
-        _must(_psql("-f", f, db=DB), f)
-    _must(_psql("-c", "BEGIN", "-f", "tests/sql/reimport-writer-v2-bootstrap.sql", "-c", "COMMIT", db=DB), "v2-bootstrap")
-    _must(_psql("-f", "db-rls.sql", db=DB), "db-rls")
-    _must(_psql("-f", "tests/sql/fixtures/ceremoni-6d3.sql", db=DB), "ceremoni-6d3")
-    _must(_psql(db=DB, stdin=_K1), "K1-fixture")
-    return DB
+    try:
+        for f in ("tests/sql/evidence-promotion-bootstrap.sql", "schema.sql", "db-rls.sql",
+                  "tests/sql/1939-v50-writer-bootstrap.sql"):
+            _must(_psql("-f", f, db=DB), f)
+        _must(_psql("-c", "BEGIN", "-f", "tests/sql/reimport-writer-v2-bootstrap.sql", "-c", "COMMIT", db=DB), "v2-bootstrap")
+        _must(_psql("-f", "db-rls.sql", db=DB), "db-rls")
+        _must(_psql("-f", "tests/sql/fixtures/ceremoni-6d3.sql", db=DB), "ceremoni-6d3")
+        _must(_psql(db=DB, stdin=_K1), "K1-fixture")
+        yield DB
+    finally:
+        _drop(DB)
 
 
 def _run(db, fase="d", **over) -> subprocess.CompletedProcess:
@@ -199,12 +207,15 @@ def test_k1_bind_kraever_gemt_hash_lig_genberegnet(db):
 def test_tom_maengde_er_en_fejl():
     _server()
     _must(subprocess.run(["createdb", DB_TOM], capture_output=True, text=True), "createdb")
-    for f in ("tests/sql/evidence-promotion-bootstrap.sql", "schema.sql", "db-rls.sql"):
-        _must(_psql("-f", f, db=DB_TOM), f)
-    _sql(DB_TOM, f"INSERT INTO public.person(id) VALUES ({SKJUL})")
-    proc = _run(DB_TOM)
-    assert proc.returncode != 0 and "T6D3_MAAL_TOM K1_ORD,K1_BIND,FAMKILDER" in proc.stderr, proc.stderr
-    assert "T6D3_MAAL " not in proc.stdout
+    try:
+        for f in ("tests/sql/evidence-promotion-bootstrap.sql", "schema.sql", "db-rls.sql"):
+            _must(_psql("-f", f, db=DB_TOM), f)
+        _sql(DB_TOM, f"INSERT INTO public.person(id) VALUES ({SKJUL})")
+        proc = _run(DB_TOM)
+        assert proc.returncode != 0 and "T6D3_MAAL_TOM K1_ORD,K1_BIND,FAMKILDER" in proc.stderr, proc.stderr
+        assert "T6D3_MAAL " not in proc.stdout
+    finally:
+        _drop(DB_TOM)
 
 
 @pytest.mark.parametrize("over", [{"fase": "data"}, {"fase": None}, {"src": None}, {"k1_src": None},
