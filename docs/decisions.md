@@ -56,7 +56,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **[Planen](superpowers/plans/2026-12-25-redaktion-etape3-overblik.md) er godkendt samme dag,** med to nye læsefunktioner kun for redaktører: `red_seneste_aendringer` og `red_sted_navneformer_alle`. Den sidste
   er tilføjet, fordi steder ellers kun kan søges på hovednavnet. Ingen anon-adgang. Hver merge og databaseændringen kræver fortsat særskilt ja.
 - **»Seneste ændringer« må tage op til 2 sekunder ved det første kald** i en ny forbindelse og højst 700 ms ved de næste. Første kald blev målt til 1.473 ms i prod. Fravalgt: at holde fast i 700 ms
-  for alle kald, fordi årsagen så først skulle findes med flere målinger i prod.
+  for alle kald, fordi årsagen så først skulle findes med flere målinger i prod. **Hævet til 3 sekunder af projektejeren 26/12:** målt til 2,0 og 2,3 sekunder i nye
+  forbindelser ([§119](database-historik.md)). Kun redaktøren mærker det, og kun ved det første kald. De 700 ms for de næste gælder stadig. Overblik kan bygges.
 
 ## BESLUTTET: hvilke slægter siden viser, afgøres af `slaegt.status` i databasen (7b L4, 2026-12-25)
 

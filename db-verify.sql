@@ -3157,6 +3157,8 @@ DECLARE
     to_regprocedure('public.red_relation_oprindelse(bigint[])'),  -- redaktion-etape1, defineres sidst
     to_regprocedure('public.red_historik(text,bigint,bigint,integer)'),  -- redaktion-etape1, defineres sidst
     to_regprocedure('public.red_min_handling(uuid)'),  -- redaktion-etape1, defineres sidst
+    to_regprocedure('public.red_seneste_aendringer(bigint,integer,uuid)'),  -- redaktion-etape3, defineres sidst
+    to_regprocedure('public.red_sted_navneformer_alle()'),  -- redaktion-etape3, defineres sidst
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
@@ -17207,6 +17209,37 @@ BEGIN
 END
 $verify_fakta_laeseregel$;
 -- END-VERIFY fakta-laeseregel
+-- BEGIN-VERIFY redaktion-etape3
+-- Redaktion etape 3 (#552, blok redaktion-etape3). Kun katalog; ingen data læses eller skrives. De to læsefunktioner findes i præcis én
+-- form med den endelige krop, som STABLE SECURITY DEFINER med fast search_path, og kun authenticated kan kalde dem.
+DO $verify_redaktion_etape3$
+DECLARE v_r record; v_oid oid;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES
+    ('public.red_seneste_aendringer(bigint,integer,uuid)','98cbb85ef4474f90541916fb05f5ccd1','search_path=pg_catalog, public, private'),
+    ('public.red_sted_navneformer_alle()','947316e8b9cccda9a1f284fd23b468ba','search_path=pg_catalog, public')
+  ) AS p(sig,body_sha,config)
+  LOOP
+    v_oid := to_regprocedure(v_r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape3 — % mangler', v_r.sig; END IF;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid) <> 1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape3 — % findes i mere end én form', v_r.sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND p.prosecdef AND p.provolatile='s' AND md5(p.prosrc)=v_r.body_sha
+          AND array_to_string(p.proconfig,', ')=v_r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape3 — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
+    END IF;
+    IF ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol,v_oid,'EXECUTE'))
+         IS DISTINCT FROM ARRAY['authenticated']
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_oid AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape3 — % har afvigende EXECUTE', v_r.sig;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: redaktion-etape3 — red_seneste_aendringer og red_sted_navneformer_alle har de endelige kroppe og kan kun kaldes af authenticated';
+END
+$verify_redaktion_etape3$;
+-- END-VERIFY redaktion-etape3
 -- BEGIN-VERIFY slaegtsmedlem-uden-linje
 -- ===== Slægtens medlemmer uden linje =====
 -- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-slaegtsmedlem-uden-linje.sql og tests/sql/test-person-kreds-622.sh.

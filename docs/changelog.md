@@ -9,6 +9,11 @@ Walstorp og Revenfeld og kommer til at gælde de næste slægter. Linjerne og de
 - Kræver en databaseændring (blokken `slaegtsmedlem-uden-linje`). Uden den viser hjemmesiden og appen personerne som før.
 - Appen på telefonen får det med næste byg.
 
+## 2026-12-26 — Databasen er klar til redaktionens Overblik (#552 etape 3b)
+
+Databaseændring. To funktioner, som kun læser, og som kun redaktøren kan bruge: de seneste ændringer og stedernes andre navne. Intet kan ses endnu; de
+bruges først, når Overblik og den fælles søgning er bygget. Blok `redaktion-etape3`, i prod 26/12 ([§119](database-historik.md)).
+
 ## 2026-12-26 — Tre nye slægter kan nu læses: von Walstorp, von Muggele og Revenfeld (7b)
 
 Slægterne fra Danmarks Adels Aarbog 2018-20 er udgivet: 137 personer og 92 biografier, ingen af dem nulevende. Hjemmesiden viser hver slægt for sig

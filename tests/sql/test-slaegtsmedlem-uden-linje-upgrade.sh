@@ -8,11 +8,9 @@
 #
 # Baserne bevares til inspektion; scriptet sletter ingen baser:
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
-#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokken import-maaling er rullet tilbage.
+#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor redaktion-etape3, fakta-laeseregel og import-maaling er rullet tilbage.
 set -euo pipefail
-# Main efter 26/12 §115 (fakta-laeseregel). Prod har desuden blokken redaktion-etape3 (#931, commit b994559f): to redaktørfunktioner, som denne blok
-# ikke rører. Flettes #931 først, så skift PROD_SQL til det merge-commit, og flyt blokken og verify-enheden sidst.
-PROD_SQL=693aa7d18822ba09cddc6424fc2e596b747af003
+PROD_SQL=4d9fdef57257498061b77d72115068425605a7a0     # det commit, hvis SQL er i prod (efter 26/12 §119, redaktion-etape3)
 
 name=${1:?database-praefiks}
 fail() { echo "SLAEGTSMEDLEM_UDEN_LINJE_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -148,11 +146,15 @@ if grep -q 'VERIFY_FAILED' <<<"$out"; then grep 'VERIFY_FAILED' <<<"$out" >&2; f
 grep -qF "OK: $blok — " <<<"$out" && grep -qF 'OK: full db-verify.sql completed' <<<"$out" || fail "db-verify nåede ikke til enden på den opgraderede base"
 echo "OK 6 hele db-verify er grøn på den opgraderede base"
 
-# 7) Blokken import-maaling (7b, §112) kan stadig rulles tilbage på prods base; dens egen upgrade-test kører ikke længere (tests/ikke-i-ci.txt).
-out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f docs/runbooks/2026-12-23-7b-maaling-ddl-fortryd.sql -f docs/runbooks/2026-12-23-7b-maaling-foer.sql 2>&1) \
-  || { tail -5 <<<"$out" >&2; fail "7b's tilbagerulning fejlede på prods base"; }
-grep -qx IMPORT_MAALING_FOER_OK <<<"$out" || fail "7b's før-kontrol er ikke grøn efter tilbagerulningen"
-echo "OK 7 7b's tilbagerulning af import-maaling virker på prods base"
+# 7) Tidligere blokke, hvis egne upgrade-tests er pensioneret (tests/ikke-i-ci.txt), kan stadig rulles tilbage på prods base, nyeste først.
+rul() {  # <navn> <tilbagerulning> <før-kontrol> <dens OK-linje>
+  out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f "$2" -f "$3" 2>&1) || { tail -5 <<<"$out" >&2; fail "tilbagerulningen af $1 fejlede på prods base"; }
+  grep -q "$4" <<<"$out" || fail "før-kontrollen af $1 er ikke grøn efter tilbagerulningen"
+}
+rul redaktion-etape3 docs/runbooks/2026-12-26-redaktion-etape3-ddl-fortryd.sql tools/redaktion-etape3-ddl/foer.sql '^OK foer: '
+rul fakta-laeseregel docs/runbooks/2026-12-25-fakta-laeseregel-ddl-fortryd.sql tools/fakta-laeseregel-ddl/foer.sql '^OK foer: '
+rul import-maaling docs/runbooks/2026-12-23-7b-maaling-ddl-fortryd.sql docs/runbooks/2026-12-23-7b-maaling-foer.sql '^IMPORT_MAALING_FOER_OK$'
+echo "OK 7 tilbagerulningerne af redaktion-etape3, fakta-laeseregel og import-maaling virker på prods base"
 
 echo "Baserne bevares: $dbf, $dbm, $dbp, $dbv og $dbi"
 echo "OK test-slaegtsmedlem-uden-linje-upgrade"
