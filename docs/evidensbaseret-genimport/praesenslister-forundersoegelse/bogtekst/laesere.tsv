@@ -4,6 +4,21 @@ private.begin_import_kerne(uuid,uuid,text,text,boolean)	plpgsql	nej	ja	nej	nej	n
 private.begin_reimport_kerne(uuid,text,text)	plpgsql	nej	ja	nej	nej	nej	nej	manifest
 private.boerneklausul_binding_state(uuid)	plpgsql	nej	nej	nej	ja	ja	nej	manifest
 private.boerneklausul_observation(uuid,integer,integer)	sql	nej	nej	ja	nej	nej	nej	tekst
+private.bogtekst_daek_json(jsonb,boolean)	plpgsql	nej	nej	ja	nej	nej	nej	
+private.bogtekst_element_afvises(bigint,jsonb)	plpgsql	nej	nej	ja	nej	nej	nej	
+private.bogtekst_element_noegler(text,jsonb)	sql	nej	nej	nej	nej	nej	ja	
+private.bogtekst_kontrol(bigint,uuid[],jsonb)	plpgsql	ja	nej	ja	nej	ja	nej	tekst
+private.bogtekst_noter(bigint[],text[])	plpgsql	nej	nej	ja	nej	nej	nej	
+private.bogtekst_omfang(uuid[],uuid[],boolean)	sql	nej	nej	nej	nej	ja	nej	
+private.bogtekst_overskrift_tager_imod(bigint,text)	sql	nej	nej	ja	nej	nej	nej	
+private.bogtekst_personanavne(uuid[])	sql	nej	nej	ja	nej	ja	nej	tekst
+private.bogtekst_plan(uuid[],uuid[],jsonb)	plpgsql	ja	ja	ja	nej	ja	nej	tekst
+private.bogtekst_post_daekket(uuid)	sql	nej	nej	ja	nej	nej	nej	
+private.bogtekst_post_tager_imod(uuid,text)	sql	nej	nej	ja	nej	nej	nej	tekst
+private.bogtekst_soegenavne(bigint,uuid[])	sql	nej	nej	nej	nej	ja	nej	
+private.bogtekst_steder()	sql	ja	ja	ja	ja	ja	nej	
+private.bogtekst_vaern_godkendelse()	plpgsql	nej	ja	nej	nej	nej	nej	manifest
+private.bogtekst_vaern_indsaet()	plpgsql	nej	ja	ja	nej	ja	nej	
 private.check_family_corroboration(uuid,bigint,integer,text,jsonb)	plpgsql	ja	nej	nej	nej	nej	nej	manifest
 private.check_import_regel(uuid,bigint,integer,text,jsonb)	plpgsql	ja	nej	nej	nej	nej	nej	
 private.clause_set_sha256(uuid,integer)	plpgsql	nej	nej	ja	nej	nej	nej	tekst
@@ -33,7 +48,7 @@ private.person_purge_fortrydelse(bigint,jsonb)	sql	ja	ja	nej	nej	nej	nej	manifes
 private.person_purge_inventar()	sql	ja	ja	nej	ja	ja	nej	
 private.person_purge_kontrol(bigint,jsonb)	sql	ja	ja	nej	ja	ja	nej	
 private.person_purge_plan_fra_historik(bigint,jsonb)	sql	ja	ja	nej	ja	ja	nej	
-private.person_purge_preview_fra_plan(bigint,jsonb)	plpgsql	ja	ja	nej	nej	nej	nej	
+private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)	plpgsql	ja	ja	nej	nej	nej	nej	
 private.person_purge_tilladt(text,jsonb)	plpgsql	ja	nej	nej	nej	nej	nej	
 private.person_purge_undtagelser()	sql	nej	nej	nej	ja	ja	nej	
 private.persona_aar_og_faktum(uuid)	sql	nej	nej	nej	nej	ja	nej	

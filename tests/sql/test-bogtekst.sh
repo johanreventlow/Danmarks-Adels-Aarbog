@@ -5,7 +5,7 @@
 #   præfiks   navn på engangsbaserne: <præfiks>_tmpl (skabelon) og én kopi pr. testgruppe, <præfiks>_<gruppe>.
 #             Scriptet nægter at køre, hvis en base med præfikset allerede findes.
 #   gruppe    register | daek | vaern | genkoersel | redaktion | plan | slet | review | aldrig_stille |
-#             kildetekst; uden grupper køres alle.
+#             kildetekst | laesere; uden grupper køres alle.
 #
 # Skabelonen bygges som tests/sql/test-person-purge.sh: evidence-promotion-bootstrap.sql + schema.sql + db-rls.sql, så
 # kontrakt v2 (reimport-writer-v2-bootstrap.sql) og til sidst tests/sql/fixtures/bogtekst.sql. Hver testgruppe får sin egen
@@ -20,7 +20,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 PFX=${1:?brug: test-bogtekst.sh <præfiks> [<gruppe> …]}
 shift
-ALLE="register daek vaern genkoersel redaktion plan slet review aldrig_stille kildetekst"
+ALLE="register daek vaern genkoersel redaktion plan slet review aldrig_stille kildetekst laesere"
 GRUPPER=${*:-$ALLE}
 [[ $PFX =~ ^[a-z][a-z0-9_]{0,40}$ ]] || { echo "BOGTEKST_FEJL: ugyldigt præfiks '$PFX'" >&2; exit 1; }
 for g in $GRUPPER; do

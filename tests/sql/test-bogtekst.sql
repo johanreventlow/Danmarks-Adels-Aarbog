@@ -10,15 +10,21 @@
   \echo 'BOGTEKST_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('register','daek','vaern','genkoersel','redaktion','plan','slet','review','aldrig_stille','kildetekst') AS gruppe_kendt, :'gruppe'='register' AS g_register, :'gruppe'='daek' AS g_daek,
+SELECT :'gruppe' IN ('register','daek','vaern','genkoersel','redaktion','plan','slet','review','aldrig_stille','kildetekst','laesere') AS gruppe_kendt, :'gruppe'='laesere' AS g_laesere, :'gruppe'='register' AS g_register, :'gruppe'='daek' AS g_daek,
        :'gruppe'='vaern' AS g_vaern, :'gruppe'='genkoersel' AS g_genkoersel, :'gruppe'='redaktion' AS g_redaktion, :'gruppe'='plan' AS g_plan, :'gruppe'='slet' AS g_slet, :'gruppe'='kildetekst' AS g_kildetekst,
        :'gruppe'='review' AS g_review, :'gruppe'='aldrig_stille' AS g_stille, :'gruppe' IN ('review','aldrig_stille') AS g_sager,
-       :'gruppe' IN ('genkoersel','redaktion') AS g_daekket, :'gruppe' IN ('vaern','genkoersel','redaktion','plan','slet','review','aldrig_stille','kildetekst') AS g_forsoeg,
-       :'gruppe' IN ('plan','slet','review','aldrig_stille','kildetekst') AS g_plangruppe, :'gruppe' IN ('slet','review','aldrig_stille','kildetekst') AS g_udfoer \gset
+       :'gruppe' IN ('genkoersel','redaktion') AS g_daekket, :'gruppe' IN ('vaern','genkoersel','redaktion','plan','slet','review','aldrig_stille','kildetekst','laesere') AS g_forsoeg,
+       :'gruppe' IN ('genkoersel','redaktion','slet') AS g_laeserkald,
+       :'gruppe' IN ('plan','slet','review','aldrig_stille','kildetekst','laesere') AS g_plangruppe, :'gruppe' IN ('slet','review','aldrig_stille','kildetekst','laesere') AS g_udfoer \gset
 \if :gruppe_kendt
 \else
   \echo 'BOGTEKST_TEST_FEJL: ukendt gruppe'
   SELECT 1/0 AS gruppe_ukendt;
+\endif
+-- Tælles med til gruppen laesere (laesere_kaldt sidst i filen).
+\if :g_laeserkald
+SET track_functions='all';
+SELECT set_config('bogtekst_test.gruppe',:'gruppe',false) \g /dev/null
 \endif
 
 -- =====================================================================================================================
@@ -3390,4 +3396,160 @@ BEGIN
   PERFORM pg_temp.skal('person igen grund',(SELECT string_agg(k->>'grund',',') FROM jsonb_array_elements(pg_temp.kt((SELECT ARRAY[fri] FROM valg),'{}')->'kontrol') k),'intet_navn');
 END $t$;
 \echo OK person
+\endif
+
+-- =====================================================================================================================
+-- laesere (opgave 10): hver funktion, der læser bogens tekst, forslagene eller importens manifester, virker efter en sletning. Listen er
+-- fixtures/bogtekst-laesere.sql; en ny læser uden en linje dér gør prøven rød. »kald« prøves her: samme sletning af A køres uden mærkede
+-- kilder (rullet tilbage) og med dem, og svarene skal være ens, når et dækket tegn regnes for lig det tegn, det dækker, og en kontrolsum af
+-- dækket tekst for lig en anden. Det, sletningen selv ændrer, er altså med på begge sider, og kun dækningen måles.
+-- =====================================================================================================================
+\if :g_laesere
+\ir fixtures/bogtekst-laesere.sql
+-- laesere_liste: ingen læser mangler, og ingen er forældet.
+DO $t$
+DECLARE v text;
+BEGIN
+  SELECT string_agg(funktion,' ' ORDER BY funktion) INTO v FROM (SELECT funktion FROM laeser_nu EXCEPT SELECT funktion FROM laeser) x;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED laesere_liste: ny læser uden linje i fixtures/bogtekst-laesere.sql: %',v; END IF;
+  SELECT string_agg(funktion,' ' ORDER BY funktion) INTO v FROM (SELECT funktion FROM laeser EXCEPT SELECT funktion FROM laeser_nu) x;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED laesere_liste: læser ikke teksten mere: %',v; END IF;
+END $t$;
+\echo OK laesere_liste
+
+CREATE TEMP TABLE kald(funktion text NOT NULL,noegle text NOT NULL,udtryk text NOT NULL,foer jsonb,uden jsonb,efter jsonb,PRIMARY KEY(funktion,noegle));
+-- Ét kald pr. række i kilden, med nøglen sat ind i argumenterne.
+CREATE FUNCTION pg_temp.kald(p_funktioner text[],p_kilde text,p_noegle text,p_argumenter text,p_efter text DEFAULT '') RETURNS void LANGUAGE plpgsql AS $$
+DECLARE f text;
+BEGIN
+  FOREACH f IN ARRAY p_funktioner LOOP
+    EXECUTE format('INSERT INTO kald(funktion,noegle,udtryk) SELECT %L,%s,%L||format(%L,%s)||%L FROM %s',f,p_noegle,CASE p_efter WHEN '' THEN '' ELSE '(SELECT ' END||f||'(',p_argumenter,p_noegle,
+      ')'||CASE p_efter WHEN '' THEN '' ELSE p_efter||')' END,p_kilde);
+  END LOOP;
+END $$;
+-- Svaret eller fejlen. Alt, kaldet skrev, rulles tilbage.
+CREATE FUNCTION pg_temp.svar(p_udtryk text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v jsonb;
+BEGIN
+  PERFORM pg_temp.som_redaktoer();
+  EXECUTE format('SELECT coalesce(jsonb_agg(to_jsonb(f)),''[]'') FROM %s f',p_udtryk) INTO v;
+  RAISE EXCEPTION USING ERRCODE='ZZ001';
+EXCEPTION WHEN SQLSTATE 'ZZ001' THEN RETURN jsonb_build_object('svar',v);
+  WHEN OTHERS THEN RETURN jsonb_build_object('fejl',SQLERRM);
+END $$;
+-- Kontrolsummer og tidspunkter regnes ens, og red_source_persona_detail sorterer fortolkningerne efter værdien, som er dækket.
+CREATE FUNCTION pg_temp.ens(p_uden jsonb,p_efter jsonb) RETURNS boolean LANGUAGE sql AS $$
+  SELECT private.bogtekst_er_daekning_json(a[1],a[2]) FROM (SELECT array_agg(CASE WHEN n#>'{svar,0,interpretations,0}' IS NULL THEN n ELSE jsonb_set(n,'{svar,0,interpretations}',
+      (SELECT jsonb_agg(i ORDER BY i->>'predicate',length(i->>'value'),i->>'derivation_kind') FROM jsonb_array_elements(n#>'{svar,0,interpretations}') i)) END ORDER BY nr) a
+    FROM (SELECT nr,regexp_replace(regexp_replace(v::text,'\m[0-9a-f]{64}\M',repeat('x',64),'g'),'(_at": ")[^"]*','\1','g')::jsonb n FROM (VALUES (1,p_uden),(2,p_efter)) x(nr,v)) y) z $$;
+SELECT pg_temp.kald(ARRAY['private.persona_aar_og_faktum','private.persona_awaiting_control','private.publication_identity_reverted','public.red_source_persona_detail'],
+         'private.source_persona','id::text','%L'),
+       pg_temp.kald(ARRAY['private.boerneklausul_binding_state','private.import_vielse_noegle','private.relation_binding_state','private.relation_child_rule'],
+         'private.interpretation','id::text','%L'),
+       pg_temp.kald(ARRAY['private.interpretation_proposal_interpretation_receipt'],'private.interpretation','id::text','(SELECT i FROM private.interpretation i WHERE i.id=%L)'),
+       pg_temp.kald(ARRAY['private.normalize_interpretation_proposal_value'],'private.interpretation','id::text','(SELECT i.value FROM private.interpretation i WHERE i.id=%L)'),
+       pg_temp.kald(ARRAY['private.interpretation_proposal_canonical_json_text'],'private.interpretation','id::text','(SELECT i.value FROM private.interpretation i WHERE i.id=%L)','::jsonb'),
+       pg_temp.kald(ARRAY['private.interpretation_proposal_key_material_v2'],'private.interpretation','id::text',
+         '1,''post'',''person.name'',''[{"ordinal":1}]'',(SELECT i.value FROM private.interpretation i WHERE i.id=%L),1','::jsonb'),
+       pg_temp.kald(ARRAY['private.import_fortryd_personer'],'private.interpretation','id::text','''private.interpretation'',(SELECT to_jsonb(i) FROM private.interpretation i WHERE i.id=%L)'),
+       pg_temp.kald(ARRAY['private.assertion_binding_current'],'private.interpretation_promotion','id::text','%L'),
+       pg_temp.kald(ARRAY['private.validate_interpretation_promotion_items'],'private.interpretation_promotion','id::text',
+         '(SELECT jsonb_build_array(jsonb_build_object(''interpretation_id'',p.interpretation_id,''target_type'',''assertion'',''target_id'',p.target_id)) FROM private.interpretation_promotion p WHERE p.id=%L)'),
+       pg_temp.kald(ARRAY['private.helpost_text_current'],'private.source_observation','id::text','%L'),
+       pg_temp.kald(ARRAY['private.clause_set_sha256'],'private.source_observation WHERE parent_observation_id IS NULL','id::text','%L,1'),
+       pg_temp.kald(ARRAY['private.relation_marriage_ordinals'],'private.source_record_occurrence','id::text','%L'),
+       pg_temp.kald(ARRAY['private.boerneklausul_observation'],'private.source_record_occurrence','id::text','%L,0,20'),
+       pg_temp.kald(ARRAY['private.marriage_ordinal_correction_input','private.relation_child_sheet_input','private.relation_disposition_input','private.relation_person_create_input',
+         'private.relation_persona_input','private.relation_persona_v3_input','private.spouse_exception_projection'],'(SELECT DISTINCT source_id FROM private.source_record) x','source_id::text','%L'),
+       pg_temp.kald(ARRAY['private.identity_candidate_input'],'(SELECT DISTINCT source_id FROM private.source_record) x','source_id::text',
+         '%1$L,jsonb_build_object(''mode'',''list'',''persona_ids'',(SELECT jsonb_agg(p.id) FROM private.source_persona p WHERE p.source_id=%1$L))'),
+       pg_temp.kald(ARRAY['private.import_daekning','private.import_fortryd_saet'],'private.creation_import','id::text','%L'),
+       pg_temp.kald(ARRAY['private.import_narrativer'],'private.creation_import','id::text','%L,true'),
+       pg_temp.kald(ARRAY['private.relation_batch_results','private.verify_publication_identity_input','private.verify_relation_disposition_receipts','private.verify_relation_person_create_receipts',
+         'private.verify_relation_persona_receipts'],'private.reimport_batch','id::text','%L'),
+       pg_temp.kald(ARRAY['public.red_reimport_batch_result'],'private.reimport_batch','id::text','(SELECT authorization_id FROM private.reimport_batch b WHERE b.id=%1$L),%1$L'),
+       pg_temp.kald(ARRAY['private.reimport_case_source_record_state'],'private.source_record','source_id||''|''||record_key','split_part(%1$L,''|'',1)::bigint,split_part(%1$L,''|'',2)'),
+       pg_temp.kald(ARRAY['private.validate_reimport_authorization_payload'],'private.reimport_authorization','id::text',
+         '(SELECT expected_counts FROM private.reimport_authorization a WHERE a.id=%1$L),(SELECT authorized_elements FROM private.reimport_authorization a WHERE a.id=%1$L)'),
+       pg_temp.kald(ARRAY['private.record_placement_plan'],'private.reimport_event WHERE operation=''record_placement''','id::text',
+         '(SELECT b.source_id FROM private.reimport_event e JOIN private.reimport_batch b ON b.id=e.batch_id WHERE e.id=%1$L),(SELECT e.payload-''result_receipt''||jsonb_build_object(''generation_global'',e.payload->''generation_global'') FROM private.reimport_event e WHERE e.id=%1$L)'),
+       pg_temp.kald(ARRAY['private.record_placement_preview'],'private.reimport_event WHERE operation=''record_placement''','id::text',
+         '(SELECT b.source_id FROM private.reimport_event e JOIN private.reimport_batch b ON b.id=e.batch_id WHERE e.id=%1$L),(SELECT jsonb_build_array(e.payload-''result_receipt''||jsonb_build_object(''generation_global'',e.payload->''generation_global'')) FROM private.reimport_event e WHERE e.id=%1$L)'),
+       pg_temp.kald(ARRAY['private.family_marriage_payload_ok'],'private.reimport_event WHERE operation=''family_marriage''','id::text',
+         '(SELECT e.element_id FROM private.reimport_event e WHERE e.id=%1$L),(SELECT e.payload-''result_receipt'' FROM private.reimport_event e WHERE e.id=%1$L),-990061'),
+       pg_temp.kald(ARRAY['private.family_create_payload_ok'],'private.reimport_event WHERE operation=''family_create''','id::text',
+         '(SELECT e.element_id FROM private.reimport_event e WHERE e.id=%1$L),(SELECT e.payload-''result_receipt'' FROM private.reimport_event e WHERE e.id=%1$L),-990061'),
+       pg_temp.kald(ARRAY['public.public_person_facts'],'public.person','id::text','ARRAY[%L]::bigint[]'),
+       pg_temp.kald(ARRAY['private.preview_relation_promotions'],'private.interpretation_promotion','id::text',
+         '(SELECT i.source_id FROM private.interpretation_promotion p JOIN private.interpretation i ON i.id=p.interpretation_id WHERE p.id=%1$L),
+          (SELECT jsonb_build_array(jsonb_build_object(''interpretation_id'',p.interpretation_id,''target_type'',p.target_type,''target_id'',p.target_id)) FROM private.interpretation_promotion p WHERE p.id=%1$L),false'),
+       pg_temp.kald(ARRAY['public.red_ret_paastand'],'public.assertion','id::text',
+         '%1$L,(SELECT jsonb_build_object(''fact_id'',f.id,''faktatype'',f.faktatype,''vaerdi_tekst'',a.vaerdi_tekst,''date_raw'',a.date_raw,''valgt_assertion_id'',c.valgt_assertion_id,
+            ''citation_sources'',(SELECT coalesce(jsonb_agg(DISTINCT z.source_id),''[]'') FROM public.citation z WHERE z.assertion_id=a.id AND z.source_id IS NOT NULL))
+           FROM public.assertion a JOIN public.fact f ON f.id=a.target_id LEFT JOIN public.conclusion c ON c.target_type=''fact'' AND c.target_id=f.id WHERE a.id=%1$L AND a.target_type=''fact''),''bogen_har_ret'',
+          (SELECT p.interpretation_id FROM private.interpretation_promotion p WHERE p.target_type=''assertion'' AND p.target_id=%1$L LIMIT 1),NULL'),
+       pg_temp.kald(ARRAY['public.red_ret_ocr_paastand'],'public.assertion','id::text','%1$L,(SELECT jsonb_build_object(''fact_id'',f.id,''faktatype'',f.faktatype,''vaerdi_tekst'',a.vaerdi_tekst,''date_raw'',a.date_raw,''valgt_assertion_id'',c.valgt_assertion_id,
+            ''citation_sources'',(SELECT coalesce(jsonb_agg(DISTINCT z.source_id),''[]'') FROM public.citation z WHERE z.assertion_id=a.id AND z.source_id IS NOT NULL))
+           FROM public.assertion a JOIN public.fact f ON f.id=a.target_id LEFT JOIN public.conclusion c ON c.target_type=''fact'' AND c.target_id=f.id WHERE a.id=%1$L AND a.target_type=''fact''),''{"vaerdi_tekst":"Prøve"}'''),
+       pg_temp.kald(ARRAY['public.red_normaliser_forslag'],'private.interpretation_current','id::text','%1$L,(SELECT version FROM private.interpretation_current i WHERE i.id=%1$L),''dato-markoer-v1'''),
+       pg_temp.kald(ARRAY['public.red_ret_aegteskabsnummer'],'(SELECT DISTINCT interpretation_key k FROM private.interpretation WHERE predicate=''relation.marriage'') x','k::text','%L,1,''prøve'',jsonb_build_object(''basis'',''human_sheet'',''line'',''1'',''sheet_sha256'',repeat(''a'',64),''rows_sha256'',repeat(''b'',64))'),
+       pg_temp.kald(ARRAY(SELECT n.nspname||'.'||p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN laeser l ON l.funktion=n.nspname||'.'||p.proname
+           WHERE l.maade='afvist' AND p.proargtypes='2950 25 3802'::oidvector),
+         'private.reimport_event','id::text','(SELECT batch_id FROM private.reimport_event e WHERE e.id=%1$L),(SELECT element_id FROM private.reimport_event e WHERE e.id=%1$L),
+          (SELECT payload-''result_receipt'' FROM private.reimport_event e WHERE e.id=%1$L)'),
+       pg_temp.kald(ARRAY(SELECT n.nspname||'.'||p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN laeser l ON l.funktion=n.nspname||'.'||p.proname
+           WHERE l.maade='afvist' AND p.proargtypes='2950 2950'::oidvector),
+         'private.reimport_batch','id::text','%1$L,(SELECT authorization_id FROM private.reimport_batch b WHERE b.id=%1$L)'),
+       pg_temp.kald(ARRAY['private.reimport_case_receipt','private.reimport_case_reversal_plan','public.red_finalize_reimport_name_completion'],'private.reimport_batch','id::text','%L'),
+       pg_temp.kald(ARRAY['private.publication_sample_candidates','public.red_publication_control','public.red_publication_control_details'],'private.source_persona_identity_candidate_run','id::text','%L'),
+       pg_temp.kald(ARRAY['private.person_purge_inventar','private.person_purge_undtagelser'],'(VALUES (''alt'')) x(n)','n','') \g /dev/null
+UPDATE kald SET foer=pg_temp.svar(udtryk);
+
+DO $t$
+DECLARE v jsonb;
+BEGIN
+  BEGIN
+    PERFORM pg_temp.uden_triggere('DELETE FROM private.bogtekst_sletbar');
+    PERFORM pg_temp.skal('laesere_uden_daekning',pg_temp.slet('A',pg_temp.vis('A')->>'sha256'),'OK');
+    SELECT jsonb_agg(jsonb_build_object('f',funktion,'n',noegle,'s',pg_temp.svar(udtryk))) INTO v FROM kald;
+    RAISE EXCEPTION USING ERRCODE='ZZ001';
+  EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+  UPDATE kald k SET uden=x->'s' FROM jsonb_array_elements(v) x WHERE x->>'f'=k.funktion AND x->>'n'=k.noegle;
+END $t$;
+BEGIN;
+SELECT pg_temp.skal('laesere_opsaetning',pg_temp.slet('A',pg_temp.vis('A')->>'sha256'),'OK') \g /dev/null
+COMMIT;
+UPDATE kald SET efter=pg_temp.svar(udtryk);
+
+-- laesere_svar: hver læser er kaldt, og svaret er det samme. De, der må svare noget andet, gør det for præcis det antal rækker.
+DO $t$
+DECLARE v text;
+BEGIN
+  SELECT string_agg(format('%s (%s rækker, listen siger %s)',funktion,n,afviger),' ' ORDER BY funktion) INTO v FROM (
+    SELECT l.funktion,l.afviger,count(*) FILTER (WHERE NOT pg_temp.ens(k.uden,k.efter)) n FROM laeser l JOIN kald k USING (funktion) GROUP BY 1,2) x WHERE n<>afviger;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED laesere_svar: andet svar efter dækningen: %',v; END IF;
+  SELECT string_agg(funktion||': '||fejl,' ' ORDER BY funktion) INTO v FROM (SELECT DISTINCT funktion,left(efter->>'fejl',60) fejl FROM kald WHERE uden?'svar' AND efter?'fejl') x;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED laesere_svar: ny fejl: %',v; END IF;
+  SELECT string_agg(l.funktion||':'||l.maade,' ' ORDER BY l.funktion) INTO v FROM laeser l LEFT JOIN LATERAL (
+      SELECT bool_or(k.foer?'svar' AND k.foer->'svar' NOT IN ('[]','[null]')) svarer FROM kald k WHERE k.funktion=l.funktion) k ON true
+   WHERE (l.maade='kald' AND k.svarer IS NOT TRUE) OR (l.maade='afvist' AND k.svarer IS DISTINCT FROM false);
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED laesere_svar: forkert måde: %',v; END IF;
+  -- Prøven måler noget: dækningen har ændret mindst ét svar i flere læsere.
+  IF (SELECT count(DISTINCT funktion) FROM kald WHERE uden<>efter)<10 THEN RAISE EXCEPTION 'TEST_FAILED laesere_svar: dækningen ses ikke i svarene'; END IF;
+END $t$;
+\echo OK laesere_svar
+\endif
+
+-- laesere_kaldt: de læsere, listen lægger hos denne gruppe, er kaldt i den.
+\if :g_laeserkald
+SELECT pg_stat_force_next_flush() \g /dev/null
+\ir fixtures/bogtekst-laesere.sql
+DO $t$
+DECLARE v text;
+BEGIN
+  SELECT string_agg(l.funktion,' ' ORDER BY l.funktion) INTO v FROM laeser l
+   WHERE l.maade=current_setting('bogtekst_test.gruppe') AND NOT EXISTS (SELECT 1 FROM pg_stat_user_functions s WHERE s.schemaname||'.'||s.funcname=l.funktion AND s.calls>0);
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED laesere_kaldt: ikke kaldt i gruppen: %',v; END IF;
+END $t$;
+\echo OK laesere_kaldt
 \endif

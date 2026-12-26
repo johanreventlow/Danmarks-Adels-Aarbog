@@ -1,4 +1,7 @@
 tabel	kolonne	type	relkind	genereret
+private.bogtekst_sletbar	grund	text	r	nej
+private.bogtekst_tilladelse	pk	jsonb	r	nej
+private.bogtekst_tilladelse	tabel	text	r	nej
 private.clause_disposition	decided_by_kind	text	r	nej
 private.clause_disposition	decided_by_name	text	r	nej
 private.clause_disposition	disposition	text	r	nej

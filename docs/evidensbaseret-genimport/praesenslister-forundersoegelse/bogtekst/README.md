@@ -1,14 +1,15 @@
 # Bogens tekst: fakta og tid før byggeriet (#883, opgave 3)
 
-Øjebliksbillede af commit `87a46ca8b`, bygget lokalt (PostgreSQL 17) fra repoets SQL. Byg filerne igen, hvis skemaet ændres.
+De tre lister er dannet igen 2026-12-26 med sletningens egne tabeller og funktioner (blokken `bogtekst-sletning`). Afsnittene »Adgangskravet« og ned
+beskriver commit `87a46ca8b`, før byggeriet. Alt er bygget lokalt (PostgreSQL 17) fra repoets SQL. Byg filerne igen, hvis skemaet ændres.
 
 ## Filer
 
 | Fil | Indhold |
 |---|---|
-| `triggere.tsv` | 424 rækker: alle triggere på de 109 tabeller med tekst- eller JSON-kolonner. `i_afsnit3` markerer designets steder |
-| `kolonner.tsv` | 451 kolonner i `public` og `private` med tekst, JSON, `bytea` og arrays af dem |
-| `laesere.tsv` | 146 funktioner, der nævner ordene (26 kun som delstreng). 61 er mærket `sammenligner`, en grov mekanisk markering. De 85 umærkede skal stadig læses (`=`, `!=` og kontrolsummer fanges ikke) |
+| `triggere.tsv` | 441 rækker: alle triggere på de 111 tabeller med tekst- eller JSON-kolonner. `i_afsnit3` markerer designets steder |
+| `kolonner.tsv` | 454 kolonner i `public` og `private` med tekst, JSON, `bytea` og arrays af dem |
+| `laesere.tsv` | 161 funktioner, der nævner ordene, heraf 15 af sletningens egne. 66 er mærket `sammenligner`, en grov mekanisk markering (`=`, `!=` og kontrolsummer fanges ikke). Hvor hver af de 146 andre prøves på en dækket base, står i `tests/sql/fixtures/bogtekst-laesere.sql` |
 | `kolonnevalg.sql` | Kolonneforespørgslen. Testen `register_daekker_katalog` skal bruge samme fil |
 | `kortlaeg.sql` | Danner de tre `.tsv` og udskriver signaturer og afvigelser |
 | `tidsproeve-fixtur.sql`, `tidsproeve-maal.sql` | Den opdigtede liste og målingen. Brugen står øverst i hver fil |
