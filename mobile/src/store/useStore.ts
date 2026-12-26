@@ -2,6 +2,7 @@
 // navigation (Expo Router styrer ruter): fokus, visning, aktiv linje, "mig", slægtskab,
 // søge-/bladre-tilstand. buildModel kaldes eksplicit her efter load (advisor 2026-06-23).
 import { hjemMaal, traeSlot } from '@/data/hjem';
+import { findSlaegt, SLAEGTER, slaegtslag, slaegtsmodel, STANDARD_SLAEGT, type Slaegt } from '@/data/slaegter';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
@@ -189,7 +190,7 @@ const identitetAf = (session: Session | null, rolle: Rolle): string | null =>
   session?.user?.id ? `${session.user.id}:${rolle}` : null;
 // Tom læsermodel: status 'idle', så load() starter igen, selv om en forældet indlæsning stadig er undervejs.
 const tomLaesermodel = () => ({
-  status: 'idle' as const, source: null, error: null, model: null, aux: null, geo: EMPTY_GEO,
+  status: 'idle' as const, source: null, error: null, model: null, aux: null, geo: EMPTY_GEO, slaegter: SLAEGTER, slaegterFejl: false,
   geoLoading: false, geoLoaded: false, geoFejl: false, biosStatus: 'idle' as const, genCoordsByPerson: {}, parentsUnknownByPerson: {},
   livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [], canonicalIdById: {},
   friskFejl: false, kopiSkrevet: null, ditVenter: false, ufuldstaendig: false, langsomt: false,
@@ -206,8 +207,13 @@ function saetAuth(patch: Partial<State>, opt: { grundlag?: boolean; identitet?: 
     ? opt.identitet
     : identitetAf(patch.session !== undefined ? patch.session : s.session, patch.rolle ?? s.rolle);
   const foer = s.modelIdentitet;
-  if (foer === ny) { useStore.setState(patch); return; }
-  if (foer === undefined && opt.grundlag) { useStore.setState({ ...patch, modelIdentitet: ny }); return; }
+  // Bliver modellen stående, mens rollen bliver kendt, skifter kun, hvilke slægter brugeren kan se.
+  const lag = s.model && patch.rolle !== undefined && patch.rolle !== s.rolle ? slaegtslag(s.model, s.aux, patch.rolle) : {};
+  if (foer === ny || (foer === undefined && opt.grundlag)) {
+    useStore.setState({ ...patch, ...lag, modelIdentitet: ny });
+    if (!s.slaegtTraeKlar) useStore.getState().aabnSlaegtTrae(s.slaegtTraeSlug); // kan slægten ses nu, får den sit eget træ
+    return;
+  }
   loadGeneration++; // en igangværende indlæsning under den gamle identitet kasseres
   geoGeneration++; // ditto for igangværende geo- og bio-hentninger
   stashedLoadGeo = null; // den gamle closure rummer den gamle models personer
@@ -268,8 +274,18 @@ function logVisningskanter(model: Model) {
   } catch { /* kun diagnose: må aldrig vælte indlæsningen */ }
 }
 
-function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, meId: string | null) {
-  const stamfader = slaegtensStamfader(model) ?? rootId;
+// Slægtens stamtræ starter hos slægtens egen stamfader; med én synlig slægt som før.
+const stamfaderI = (model: Model, slaegter: readonly Slaegt[], slug: string) => slaegtensStamfader(slaegtsmodel(model, slaegter, slug));
+const slaegtTrae = (model: Model, slaegter: readonly Slaegt[], slug: string, rootId: string): TraeTilstand => ({
+  ...traeMedStart(model, stamfaderI(model, slaegter, slug) ?? rootId, rootId, 'mand'), visning: 'slaegtled',
+});
+
+// Er træet slægtens eget? Kendes slægten ikke, eller har modellen ingen af dens personer (telefonens kopi), viser det Reventlows.
+const harSlaegtTrae = (model: Model, slaegter: readonly Slaegt[], slug: string) =>
+  !!findSlaegt(slug, slaegter) && slaegtsmodel(model, slaegter, slug).persons.length > 0;
+
+function startTraeer(s: State, model: Model, slaegter: readonly Slaegt[], rootId: string, lager: FokusLager, meId: string | null) {
+  const stamfader = stamfaderI(model, slaegter, STANDARD_SLAEGT) ?? rootId;
   const kanon = (id: string | null) => (id ? model.canonicalIdById?.[id] ?? id : null);
   // Ukendte id'er (fx en levende efter log-ud) springes over. Fokus, anker og spor starter samme sted.
   const start = vaelgStartFokus(
@@ -280,14 +296,14 @@ function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, 
   // Det gemte linjevalg bruges højst én gang pr. appstart; et valg, læseren nåede at træffe først, vinder.
   const sporLinje = s.sporLinjeAfgjort ? traeSlot(s, 'dit').sporLinje : lager.sporLinje;
   const dit = { ...traeMedStart(model, start, rootId, sporLinje), activeLinje, senestSet: lager.senest };
-  const slaegt: TraeTilstand = { ...traeMedStart(model, stamfader, rootId, 'mand'), visning: 'slaegtled' };
-  return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt }, sporLinjeAfgjort: true };
+  const slaegt = slaegtTrae(model, slaegter, s.slaegtTraeSlug, rootId);
+  return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt }, slaegtTraeKlar: harSlaegtTrae(model, slaegter, s.slaegtTraeSlug), sporLinjeAfgjort: true };
 }
 
 // Overgangen kopi → frisk (Task 7b): hvert træ beholdes, hvis dets fokus, anker og spor (efter kanonisering gennem den friske
 // model) findes i den; ellers falder det tilbage til startTraeer. ditVenter gør kun Dit stamtræ ugyldigt (gemt fokus/»mig«
 // findes nu), så en læser på Slægtens stamtræ bliver, hvor hun er (aktivtTrae uændret). Rører aldrig loadEpoch.
-function overgangsTraeer(foer: State, model: Model, rootId: string, lager: FokusLager, meId: string | null, canon: Record<string, string>): Partial<State> {
+function overgangsTraeer(foer: State, model: Model, slaegter: readonly Slaegt[], rootId: string, lager: FokusLager, meId: string | null, canon: Record<string, string>): Partial<State> {
   const kan = (id: string) => canon[id] ?? id;
   const gyldig = (t: TraeTilstand) =>
     [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].every((id) => !id || !!model.byId[kan(id)]);
@@ -307,13 +323,13 @@ function overgangsTraeer(foer: State, model: Model, rootId: string, lager: Fokus
   const dit = slot('dit');
   const slaegt = slot('slaegt');
   const ditOk = !foer.ditVenter && gyldig(dit);
-  const slaegtOk = gyldig(slaegt);
+  const slaegtOk = foer.slaegtTraeKlar && gyldig(slaegt);
   if (ditOk && slaegtOk && ![dit, slaegt].some((t) => kanoniser(t) !== t)) return {};
-  const ny = ditOk && slaegtOk ? null : startTraeer(foer, model, rootId, lager, meId);
+  const ny = ditOk && slaegtOk ? null : startTraeer(foer, model, slaegter, rootId, lager, meId);
   const nyDit = ditOk ? kanoniser(dit) : (ny as NonNullable<typeof ny>).traeer.dit;
   const nySlaegt = slaegtOk ? kanoniser(slaegt) : (ny as NonNullable<typeof ny>).traeer.slaegt;
   const aktivt = foer.aktivtTrae === 'dit' ? nyDit : nySlaegt;
-  return { ...aktivt, traeer: { dit: nyDit, slaegt: nySlaegt } };
+  return { ...aktivt, traeer: { dit: nyDit, slaegt: nySlaegt }, slaegtTraeKlar: ny?.slaegtTraeKlar ?? foer.slaegtTraeKlar };
 }
 
 // Tilstanden for en model bygget af den lokale kopi (Task 6b): som live-grenen i load(), men source 'cache'. Skriver aldrig
@@ -327,7 +343,7 @@ function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick
   for (const [canon, prov] of Object.entries(d.mergedFrom)) {
     if (model.byId[canon]) model.byId[canon].mergedFrom = prov;
   }
-  const medBio = withBios(model, d.bioBy ?? {});
+  const { model: medBio, slaegter, slaegterFejl } = slaegtslag(withBios(model, d.bioBy ?? {}), d.aux, foer.rolle);
   const { meId, meRolle } = gemtMe;
   const kanon = (id: string | null) => (id ? d.canonicalIdById[id] ?? id : null);
   const kanoniskMe = kanon(meId);
@@ -341,6 +357,8 @@ function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick
     kopiSkrevet: kopi.skrevet,
     ditVenter: foerste !== null && !medBio.byId[foerste],
     model: medBio,
+    slaegter,
+    slaegterFejl,
     aux: d.aux,
     geo: d.geo ?? EMPTY_GEO,
     geoLoading: false,
@@ -355,7 +373,7 @@ function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick
     storieBy: d.storieBy ?? {},
     feedPins: d.feedPins ?? [],
     rootId: d.rootId,
-    ...startTraeer(foer, medBio, d.rootId, lager, kanoniskMe),
+    ...startTraeer(foer, medBio, slaegter, d.rootId, lager, kanoniskMe),
     ...sammeValg(foer, d.canonicalIdById),
     canonicalIdById: d.canonicalIdById,
     meId: kanoniskMe,
@@ -369,7 +387,11 @@ export type State = TraeTilstand & {
   status: LoadStatus;
   source: DataSource;
   error: string | null;
-  model: Model | null;
+  model: Model | null; // som brugeren må se den (data/slaegter.ts)
+  slaegter: readonly Slaegt[]; // de slægter, brugeren kan se; kun standardslægten, til listen er hentet
+  slaegterFejl: boolean; // listen kunne ikke hentes: kun standardslægten vises
+  slaegtTraeKlar: boolean; // træet er bygget af slægtens egne personer; ellers bygges det igen, når de er hentet eller kan ses
+  slaegtTraeSlug: string; // den slægt, hvis stamtræ »Slægtens stamtræ« viser
   aux: Aux | null;
   geo: Geo; // kortpunkter (godskort/livskort/overblik/nærhed); EMPTY_GEO indtil load ELLER loadGeo()
   // Lazy geo-kæde (review 27 P3, mobil-pendant til web's Folgesvend.tsx): place+fact hentes ikke
@@ -472,6 +494,7 @@ export type State = TraeTilstand & {
   visTilITraeet: (id: string) => void;
   markerDitVistUdefra: () => void;
   aktiverTrae: (noegle: TraeNoegle) => void;
+  aabnSlaegtTrae: (slug: string) => void;
   forladTrae: (trae: TraeNoegle) => void;
   gaaHjem: (trae: TraeNoegle) => void;
   gaaTil: (id: string, trae?: TraeNoegle) => void;
@@ -536,6 +559,10 @@ export const useStore = create<State>((set, get) => ({
   source: null,
   error: null,
   model: null,
+  slaegter: SLAEGTER,
+  slaegterFejl: false,
+  slaegtTraeSlug: STANDARD_SLAEGT,
+  slaegtTraeKlar: true,
   aux: null,
   geo: EMPTY_GEO,
   geoLoading: false,
@@ -692,15 +719,16 @@ export const useStore = create<State>((set, get) => ({
       // 6e-lagene (linjer pr. kanonisk linje, bogens kilder, udgaver) stemples på modellen som i web's loadModel —
       // og (batch 6) samme_som-afbildningen og bogens »forældre ukendt«, som familieblokkens rækker (byggFokusRaekker)
       // læser fra modellen ligesom på web.
-      const model: Model = {
+      const raaModel: Model = {
         ...buildModel(res.db), ...res.udgaveLag,
         canonicalIdById: res.canonicalIdById, parentsUnknownByPerson: res.parentsUnknownByPerson ?? {},
       };
       // Påfør proveniens på de foldede kanoniske personer (til badge i person-visningen).
       for (const [canon, prov] of Object.entries(res.mergedFrom)) {
-        if (model.byId[canon]) model.byId[canon].mergedFrom = prov;
+        if (raaModel.byId[canon]) raaModel.byId[canon].mergedFrom = prov;
       }
       const foer = get();
+      const { model, slaegter, slaegterFejl } = slaegtslag(raaModel, res.aux, foer.rolle);
       const fraKopi = foer.source === 'cache';
       // Et live-valg under læsningen gælder med det samme.
       const migValgtUnderLaesning = meLaesning !== meGeneration;
@@ -731,6 +759,8 @@ export const useStore = create<State>((set, get) => ({
         ufuldstaendig: res.ufuldstaendig ?? false,
         kopiSkrevet: null,
         ditVenter: false,
+        slaegter,
+        slaegterFejl,
         aux: res.aux,
         geo: res.geo,
         geoLoading: false,
@@ -761,7 +791,7 @@ export const useStore = create<State>((set, get) => ({
           biosStatus: 'komplet',
           fornyetEpoch: foer.fornyetEpoch + 1,
           // »Mig« valgt i kopifasen går forud for gemt fokus som Dits start.
-          ...overgangsTraeer(foer, model, res.rootId, kopiValg ? { ...lager, fokus: null } : lager, kanoniskMe, res.canonicalIdById),
+          ...overgangsTraeer(foer, model, slaegter, res.rootId, kopiValg ? { ...lager, fokus: null } : lager, kanoniskMe, res.canonicalIdById),
         });
         if (kopiValg) {
           const gem = meId
@@ -777,7 +807,7 @@ export const useStore = create<State>((set, get) => ({
         model,
         biosStatus: 'loading',
         loadEpoch: get().loadEpoch + 1,
-        ...startTraeer(foer, model, res.rootId, lager, kanoniskMe),
+        ...startTraeer(foer, model, slaegter, res.rootId, lager, kanoniskMe),
       });
       logVisningskanter(model);
       // Biografierne i baggrunden: appen (træ, søgning, personsider) er brugbar med det samme; feedet venter
@@ -1028,6 +1058,15 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
+  // »Aarbogen« deler én plads mellem slægterne: åbnes en anden slægts, starter den hos dens egen stamfader.
+  aabnSlaegtTrae: (slug) => {
+    const { model, slaegter, slaegtTraeSlug, slaegtTraeKlar, rootId, aktivtTrae, traeer } = get();
+    if (slug === slaegtTraeSlug && slaegtTraeKlar) return;
+    if (!model || !rootId || !harSlaegtTrae(model, slaegter, slug)) { set({ slaegtTraeSlug: slug, slaegtTraeKlar: false }); return; }
+    const slaegt = slaegtTrae(model, slaegter, slug, rootId);
+    set({ slaegtTraeSlug: slug, slaegtTraeKlar: true, traeer: { ...traeer, slaegt }, ...(aktivtTrae === 'slaegt' ? slaegt : {}) });
+  },
+
   aktiverTrae: (noegle) => {
     const { aktivtTrae, traeer, focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg, sporLinje } = get();
     if (noegle === aktivtTrae) return;
@@ -1181,8 +1220,8 @@ export const useStore = create<State>((set, get) => ({
   },
   // »Hele slægten« → slægtens startperson (den første linjes stamfader).
   clearLinje: () => {
-    const { model, rootId } = get();
-    const stamfader = (model && slaegtensStamfader(model)) ?? rootId;
+    const { model, rootId, slaegter, slaegtTraeSlug, aktivtTrae } = get();
+    const stamfader = (model && stamfaderI(model, slaegter, aktivtTrae === 'slaegt' ? slaegtTraeSlug : STANDARD_SLAEGT)) ?? rootId;
     if (stamfader) get().gaaTil(stamfader);
     set({ activeLinje: null });
   },

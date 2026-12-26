@@ -27,7 +27,8 @@ jest.mock('../../lib/supabase', () => ({ sessionsloesKlient: () => null, supabas
   },
 } }));
 
-import { previewSammeSom } from '@daa/core';
+import { buildLineage, buildModel, previewSammeSom, slaegtsnavnePrSlaegt, type RawExtId, type RawLineageContext } from '@daa/core';
+import { SLAEGTER, slaegtslag } from '../../data/slaegter';
 import { lytPaaAuth, useStore } from '../useStore';
 
 const sess = (id: string) => ({ user: { id, email: id + '@x.dk' } }) as never;
@@ -201,4 +202,27 @@ test.each(['logout', 'genskabt session for en anden bruger'])('%s slipper også 
     await st().hydrateAuth();
   }
   expect(kald()).toBeGreaterThan(0);
+});
+
+// Rollen kan blive kendt, efter at modellen er landet: slægterne skifter uden en ny hentning. Opdigtede navne.
+test('skjulte slægter: kommer frem, når redaktørrollen bliver kendt, og er væk efter log ud', async () => {
+  const linjer = [
+    { id: 11, source_id: 5, kode: 'I', navn: 'Den gamle linje', slaegt_id: 1, slaegtsnavn: 'Reventlow' },
+    { id: 21, source_id: 6, kode: 'II', navn: 'Skovlinjen', slaegt_id: 2, slaegtsnavn: 'Ask' },
+  ] as unknown as RawLineageContext[];
+  const ext = [{ person_id: 'r', source_id: 5, linje: 'I', nr: 1 }, { person_id: 'a', source_id: 6, linje: 'II', nr: 1 }] as unknown as RawExtId[];
+  const P = (id: string) => ({ id, name: id, born: null, died: null, years: '', title: '', bio: '', privat: false });
+  const raa = { ...buildModel({ persons: ['r', 'a'].map(P), unions: [], parentChild: [] }), lineage: buildLineage(ext, linjer), slaegtsnavne: slaegtsnavnePrSlaegt(linjer) };
+  const aux = { slaegter: [{ id: 1, slug: 'reventlow', navn: 'Reventlow', status: 'active' }, { id: 2, slug: 'ask', navn: 'Ask', status: 'inactive' }] } as never;
+  useStore.setState({ session: null, rolle: 'medlem', modelIdentitet: undefined, status: 'ready', aux, ...slaegtslag(raa, aux, 'medlem') });
+  expect(st().slaegter.map((s) => s.slug)).toEqual(['reventlow']);
+  expect(st().model!.lineage!.byPerson.a).toBeUndefined();
+
+  mockGetSession.mockResolvedValue({ data: { session: sess('u1') } });
+  await st().hydrateAuth();
+  expect(st().slaegter.map((s) => [s.slug, !!s.ikkeUdgivet])).toEqual([['ask', true], ['reventlow', false]]);
+  expect(st().model!.lineage!.byPerson.a).toHaveLength(1);
+
+  st().haandterAuthEvent('SIGNED_OUT', null);
+  expect(st().slaegter).toBe(SLAEGTER);
 });

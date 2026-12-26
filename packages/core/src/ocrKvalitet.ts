@@ -30,6 +30,7 @@ export type PersonKvalitetsarkRow = {
   sourceTitel: string | null;
   sourceUdgave: string | null;
   linje: string | null;
+  slaegt?: { id: string; navn: string; hele: boolean } | null; // linjens slægt (slaegtslinjevalg.ts); hele: linjen er kun slægten selv
   nr: number | null;
   slaegtled: number | null;
   personStatus: string | null;
@@ -331,6 +332,7 @@ export type KvalitetsarkFilter = {
   query: string;
   source: string | null;
   linje: string | null;
+  slaegt?: string | null; // slægtens id; sammen med `linje`, for koderne går igen fra slægt til slægt
   felt: OcrFelt | null;
   reviewStatus: OcrReviewStatus | null;
   staged: boolean | null;
@@ -382,7 +384,7 @@ function matcherPreset(row: PersonKvalitetsarkRow, preset: KvalitetsarkPreset): 
 function matcherSoegning(row: PersonKvalitetsarkRow, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  const felter = [row.navn, row.recordKey, row.sourceTitel, row.linje, row.personId];
+  const felter = [row.navn, row.recordKey, row.sourceTitel, row.slaegt?.navn, row.linje, row.personId];
   return felter.some((v) => v != null && String(v).toLowerCase().includes(q));
 }
 
@@ -394,6 +396,7 @@ export function filterKvalitetsark(
     if (!matcherPreset(row, filter.preset)) return false;
     if (!matcherSoegning(row, filter.query)) return false;
     if (filter.source !== null && row.sourceTitel !== filter.source) return false;
+    if (filter.slaegt != null && row.slaegt?.id !== filter.slaegt) return false;
     if (filter.linje !== null && row.linje !== filter.linje) return false;
     if (filter.staged !== null && row.staged !== filter.staged) return false;
     if (filter.sammeSom !== null) {
@@ -452,7 +455,7 @@ function noegleVaerdi(row: PersonKvalitetsarkRow, key: KvalitetsarkSortKey): unk
     case 'koen':
       return row.koen;
     case 'linje':
-      return row.linje;
+      return row.linje === null || !row.slaegt ? row.linje : `${row.slaegt.navn} ${row.linje}`;
     case 'qa_alvor':
       return row.qaAlvor === null ? null : (QA_ALVOR_RANG[row.qaAlvor] ?? 3);
     default:

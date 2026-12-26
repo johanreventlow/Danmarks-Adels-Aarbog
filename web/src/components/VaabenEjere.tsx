@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { T } from '../theme';
+import { IkkeUdgivet } from './IkkeUdgivet';
 import { forladSikkert, useMeldGemt, useUgemt } from '../data/ugemt';
 import type { fetchVaabenEjere } from '../data/redaktionRead';
 
 type EjerType = 'slaegt' | 'lineage';
-type Ejer = { type: EjerType; id: string; navn: string; label: string };
+type Ejer = { type: EjerType; id: string; navn: string; label: string; ikkeUdgivet?: boolean };
+const linjeEjer = (l: { id: string; navn: string; kode: string | null }): Ejer =>
+  ({ type: 'lineage', id: l.id, navn: l.navn, label: l.kode == null ? l.navn : `${l.navn} (${l.kode})` });
 const noegle = (type: EjerType, id: string) => `${type}:${id}`;
 
 export function VaabenEjere({ vaabenId, data, onSaet }: {
@@ -16,15 +19,16 @@ export function VaabenEjere({ vaabenId, data, onSaet }: {
   const [gemmer, setGemmer] = useState(false);
 
   const ejere: Ejer[] = [
-    ...data.slaegter.map((s): Ejer => ({ type: 'slaegt', id: s.id, navn: s.navn, label: `Slægten ${s.navn}` })),
-    ...data.linjer.map((l): Ejer => ({
-      type: 'lineage', id: l.id, navn: l.navn, label: l.kode == null ? l.navn : `${l.navn} (${l.kode})`,
-    })),
+    ...data.slaegter.flatMap((s): Ejer[] => [
+      { type: 'slaegt', id: s.id, navn: s.navn, label: `Slægten ${s.navn}`, ikkeUdgivet: s.ikkeUdgivet },
+      ...data.linjer.filter((l) => l.slaegtId === s.id).map(linjeEjer),
+    ]),
+    ...data.linjer.filter((l) => !data.slaegter.some((s) => s.id === l.slaegtId)).map(linjeEjer),
   ];
   const valgte = new Set(data.koblinger.filter((k) => k.vaabenId === vaabenId).map((k) => noegle(k.ejerType, k.ejerId)));
   const harVaaben = new Set(data.koblinger.map((k) => noegle(k.ejerType, k.ejerId)));
-  const delt = data.slaegter.some((s) => valgte.has(noegle('slaegt', s.id)))
-    && data.linjer.some((l) => valgte.has(noegle('lineage', l.id)));
+  const delt = data.slaegter.some((s) => valgte.has(noegle('slaegt', s.id))
+    && data.linjer.some((l) => l.slaegtId === s.id && valgte.has(noegle('lineage', l.id))));
 
   // Afkrydsningerne gemmes straks; det eneste ugemte er den åbne »Erstatter …«.
   const registerNoegle = `vaaben:${vaabenId}`;
@@ -55,7 +59,7 @@ export function VaabenEjere({ vaabenId, data, onSaet }: {
           const valgt = valgte.has(key);
           const afventerBekraeftelse = bekraeft === key && !valgt && harVaaben.has(key);
           return (
-            <div key={key}>
+            <div key={key} style={ejer.type === 'lineage' ? { paddingLeft: 22 } : undefined}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: T.ink }}>
                 <input type="checkbox" checked={valgt} disabled={gemmer} onChange={(e) => {
                   if (afventerBekraeftelse) return; // »Erstatter …« er allerede åben for netop denne ejer
@@ -67,6 +71,7 @@ export function VaabenEjere({ vaabenId, data, onSaet }: {
                 }} />
                 {ejer.label}
               </label>
+              {ejer.ikkeUdgivet && <div style={{ margin: '3px 0 0 22px' }}><IkkeUdgivet /></div>}
               {afventerBekraeftelse && (
                 <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 6, fontSize: 13, color: T.inkMuted }}>
                   <span>Erstatter {ejer.navn}s nuværende våben</span>

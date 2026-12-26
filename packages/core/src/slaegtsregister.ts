@@ -11,6 +11,7 @@ export type RegisterSlaegt = { id: string; slug: string; navn: string; sortering
 
 // Udgivelsen sætter en ny slægt til `historical`. Enhver anden status, også en ny ukendt, er skjult for læsere.
 const UDGIVET: ReadonlySet<string> = new Set(['active', 'historical']);
+export const erUdgivetSlaegt = (status: string | null | undefined): boolean => UDGIVET.has(status ?? '');
 
 /**
  * De slægter, brugeren kan se, alfabetisk. Redaktøren ser også dem, der ikke er udgivet (`inactive`). `null`: svaret kan
@@ -19,7 +20,7 @@ const UDGIVET: ReadonlySet<string> = new Set(['active', 'historical']);
 export function synligeSlaegter(raekker: readonly SlaegtRaekke[], redaktoer: boolean, standardSlug: string): RegisterSlaegt[] | null {
   const ud: RegisterSlaegt[] = [];
   for (const r of raekker) {
-    const udgivet = UDGIVET.has(r.status ?? '');
+    const udgivet = erUdgivetSlaegt(r.status);
     if (!r.slug || !r.navn || !(udgivet || (redaktoer && r.status === 'inactive'))) continue;
     ud.push({ id: String(r.id), slug: r.slug, navn: r.navn, sorteringsnavn: r.sorteringsnavn?.trim() || r.navn, ikkeUdgivet: !udgivet });
   }
@@ -121,10 +122,10 @@ export function visesUnder(model: FamilieModel, id: string): string[] {
 }
 
 /** Linjer, der kun er slægten selv: slægtens eneste linje i registret, og den hedder det samme som slægten. */
-function slaegtslinjer(lineage: Lineage, navne: Readonly<Record<string, readonly string[]>>): Set<string> {
+export function linjerDerErSlaegten(raekker: NonNullable<Lineage['raekker']>, navne: Readonly<Record<string, readonly string[]>>): Set<string> {
   const antal: Record<string, number> = {};
-  for (const r of lineage.raekker ?? []) antal[r.slaegtId] = (antal[r.slaegtId] ?? 0) + 1;
-  return new Set((lineage.raekker ?? [])
+  for (const r of raekker) antal[r.slaegtId] = (antal[r.slaegtId] ?? 0) + 1;
+  return new Set(raekker
     .filter((r) => antal[r.slaegtId] === 1 && r.navne.some((n) => (navne[r.slaegtId] ?? []).some((s) => sammeSlaegtsnavn(n, s))))
     .map((r) => r.id));
 }
@@ -156,7 +157,7 @@ export function medSynligeSlaegter<M extends FamilieModel>(
   const visLinje = (lineageId: string | null | undefined) => lineageId == null || vis(slaegtAf.get(lineageId));
   const alleNavne: Record<string, string[]> = {};
   for (const kilde of [model.slaegtsnavne ?? {}, navne]) for (const [id, n] of Object.entries(kilde)) (alleNavne[id] ??= []).push(n);
-  const kunSlaegten = slaegtslinjer(lineage, alleNavne);
+  const kunSlaegten = linjerDerErSlaegten(lineage.raekker ?? [], alleNavne);
   const erSkjult = [...slaegtAf.values()].some((s) => !vis(s)) || Object.values(lineage.byPerson).some((ks) => ks.some((k) => !vis(slaegtIdAfNoegle(k))));
   if (!erSkjult && kunSlaegten.size === 0) return model;
 
