@@ -130,6 +130,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   skjult, og en levende ægtefælle skjuler stadig vielsen. Fravalgt: at beholde reglen og kun vise de ramte familier på arket. Reglen kommer til at gælde
   alle familier og skal være i prod, før en liste opretter nye personer; lister med kun kendte personer venter ikke på den. Opgave B0 i
   [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md); hænger sammen med #909. Intet er bygget.
+  **Kilden til vielsen** er også skjult, når et barn er skjult (projektejeren 26/12: »Ja, skjul kilden«): citatet kan nævne barnet. Det samme gælder noter
+  ved vielsen; dato og sted ses. [Design](superpowers/specs/2026-12-25-synlighed-vielse-og-ti-aar-design.md).
 - **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. Hver databaseændring og hver import kræver sit eget ja.
 
 ## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)

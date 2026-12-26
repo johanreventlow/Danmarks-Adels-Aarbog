@@ -175,5 +175,5 @@ ROLLBACK;
 
 ## 8. Spørgsmål til projektejeren
 
-1. Er tabellen i afsnit 3 rigtig, når tallene er kendt? Særligt grænsen på 110 år.
-2. Må kilden til vielsen mangle for gæster, når et barn er skjult? Designet siger ja, fordi citatet kan nævne barnet.
+1. **Åbent:** Er tabellen i afsnit 3 rigtig, når tallene er kendt? Særligt grænsen på 110 år.
+2. **Afgjort 2026-12-26:** Kilden til vielsen er skjult for gæster, når et barn er skjult (»Ja, skjul kilden«).
