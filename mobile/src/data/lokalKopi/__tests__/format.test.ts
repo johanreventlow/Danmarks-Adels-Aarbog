@@ -1,3 +1,5 @@
+import { buildLineage, slaegtsnavnePrSlaegt, type RawExtId, type RawLineageContext } from '@daa/core';
+import { harPraesens, linjerMedSlaegt, slaegtslag } from '../../slaegter';
 import type { LoadResult } from '../../load';
 import {
   KOPI_FORMAT_VERSION,
@@ -54,10 +56,10 @@ function res(over: Partial<LoadResult> = {}): LoadResult {
 const bios = { bioBy: { p1: 'bio' }, komplet: true };
 
 describe('byggKopi', () => {
-  it('fastholder data- og aux-nøglerne i kopiformat version 3', () => {
+  it('fastholder data- og aux-nøglerne i kopiformat version 4', () => {
     const k = byggKopi(res(), bios, null, NU)!;
     // Ændringer i nøglerne, og i felterne i det, der kopieres råt (fx LinjeRaekke), kræver en ny KOPI_FORMAT_VERSION.
-    expect(KOPI_FORMAT_VERSION).toBe(3);
+    expect(KOPI_FORMAT_VERSION).toBe(4);
     expect(k.version).toBe(KOPI_FORMAT_VERSION);
     expect(Object.keys(k.data).sort()).toEqual([
       'aux', 'bioBy', 'canonicalIdById', 'db', 'feedPins', 'focusId', 'genCoordsByPerson', 'geo',
@@ -67,8 +69,24 @@ describe('byggKopi', () => {
     expect(Object.keys(k.data.aux).sort()).toEqual([
       'estateById', 'estateList', 'estatesBy', 'godsListe', 'kildeListe', 'mediaBy', 'mediaById',
       'mediaByObjekt', 'medieKoeTaellere', 'medieListe', 'officesBy', 'orgListe', 'ownersByEstate',
-      'slaegtIdBySlug', 'sourcesBy', 'vaaben', 'vaabenKoblinger', 'vaabenLinjer', 'vaabenListe',
+      'slaegtIdBySlug', 'slaegter', 'sourcesBy', 'vaaben', 'vaabenKoblinger', 'vaabenLinjer', 'vaabenListe',
     ]);
+  });
+
+  it('slægterne og linjernes slægt overlever kopien, så hver slægt stadig har sine egne sider', () => {
+    const linjer = [
+      { id: 11, source_id: 5, kode: 'I', navn: 'Den gamle linje', slaegt_id: 1, slaegtsnavn: 'Reventlow' },
+      { id: 21, source_id: 6, kode: 'II', navn: 'Skovlinjen', slaegt_id: 2, slaegtsnavn: 'Ask' },
+    ] as unknown as RawLineageContext[];
+    const ext = [{ person_id: 'p1', source_id: 5, linje: 'I', nr: 1 }, { person_id: 'p2', source_id: 6, linje: 'II', nr: 1 }] as unknown as RawExtId[];
+    const r = res();
+    r.udgaveLag = { ...r.udgaveLag, lineage: buildLineage(ext, linjer), slaegtsnavne: slaegtsnavnePrSlaegt(linjer), presensSlaegter: ['1'] };
+    r.aux = { ...r.aux, slaegter: [{ id: 1, slug: 'reventlow', navn: 'Reventlow', status: 'active' }, { id: 2, slug: 'ask', navn: 'Ask', status: 'historical' }] };
+    const { data } = JSON.parse(JSON.stringify(byggKopi(r, bios, null, NU))) as LokalKopi;
+    const { model, slaegter } = slaegtslag({ persons: [], byId: {}, ...data.udgaveLag } as never, data.aux, 'medlem');
+    expect(slaegter.map((s) => s.slug)).toEqual(['ask', 'reventlow']);
+    expect(linjerMedSlaegt(model.lineage!.list, slaegter).map((l) => l.navn)).toEqual(['Ask · Skovlinjen', 'Reventlow · Den gamle linje']);
+    expect(harPraesens(model, slaegter[0])).toBe(false);
   });
 
   it('bygger en gyldig kopi uden closures og fail-closed-felter', () => {

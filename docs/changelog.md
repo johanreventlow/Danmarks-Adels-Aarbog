@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-26 — Tre nye slægter kan nu læses: von Walstorp, von Muggele og Revenfeld (7b)
+
+Slægterne fra Danmarks Adels Aarbog 2018-20 er udgivet: 137 personer og 92 biografier, ingen af dem nulevende. Hjemmesiden viser hver slægt for sig
+ved siden af Reventlow. Appen på telefonen viser dem som egne slægter efter næste opdatering af appen.
+
+- Bagefter er køn, forbindelser mellem forældre og børn og enkelte datoer rettet, som importen ikke selv fik med.
+- De tre slægter har endnu ingen indledning.
+- Nogle personer står uden forbindelse til andre, fordi bogen kun formoder, hvilken generation de hører til.
+- En usikker dato kan vises kortere og mere præcist, end bogen har den: »formentlig i 1550'erne« står som »formentlig 1550«.
+- Slægterne kan skjules og udgives igen, men importen kan ikke længere fortrydes.
+
+## 2026-12-26 — Redaktionen samler linjerne pr. slægt (7b L4)
+
+De nye slægters linjer stod i Redaktionen, som om de hørte til Reventlow. Nu står de under hver sin slægt på både hjemmesiden og telefonen, mærket »Ikke udgivet«.
+
+- Slægtens øverste række uden kode vises ikke, og en slægt med kun én linje står under sit eget navn.
+- Listen »Slægten« har kun linjer i udgivne slægter, for en linjetekst er offentlig med det samme.
+- Et våben kan knyttes til en slægt, der ikke er udgivet. Kvalitetsarket siger slægten og kan filtrere på den.
+- Sammenligningen af udgaver holder personer ude, når deres slægt kun har linjer i den ene udgave, og siger hvor mange pr. linje. Den, der er gift ind i en
+  slægt med begge udgaver, er stadig med.
+- Skal en udgivet slægt skjules igen, så gør dens linjetekster private først; bagefter kan de ikke åbnes i Redaktionen.
+- »Generelt« hedder nu »Generelt om Reventlow«.
+
 ## 2026-12-25 — Redaktøren kan rette fra den side, læserne ser (#552 etape 2d)
 
 - På en personside har redaktører nu kontakten »Ret denne side«. Slås den til, står der »Ret« ved linjerne: fakta, embeder, besiddelser, vielser,
@@ -14,6 +37,25 @@
 Gik svaret på en oprettelse tabt, kunne redaktøren trykke »Prøv igen« og få personen to gange. Nu mærker appen hvert gem med en nøgle, som
 hjemmesiden allerede gør. Kommer der intet svar, spørger appen selv databasen, om posten blev gemt, og opretter kun igen, når den ikke gjorde.
 Det gælder personer, godser, kilder, organisationer, oplysninger, historier, ægteskaber, børn og relationer. Databasen er ikke ændret.
+
+## 2026-12-25 — Telefonen kan vise flere slægter (7b L4)
+
+Telefonen følger nu hjemmesiden: hver slægt har sin egen forside, sit eget stamtræ, sine egne besiddelser og sit eget kort. For læsere er der intet nyt at
+se, før en slægt udgives. Redaktører ser de skjulte slægter, mærket »Ikke udgivet«.
+
+- Søgning, kort, personvælger og bogmærker siger slægten ved linjer og personer, når der er flere.
+- Reglerne er flyttet til `@daa/core`, så hjemmesiden og telefonen bruger de samme.
+- Telefonens gemte kopi får et nyt format; første opstart efter opdateringen henter alt forfra.
+- Telefonens redaktørskærme følger senere.
+
+## 2026-12-25 — Hjemmesiden kan vise flere slægter (7b L4)
+
+Nye slægter blev vist som linjer under Reventlow. Nu læses slægterne fra databasen, og hver får sin egen forside med stamtræ, besiddelser, kort og våben.
+
+- Læsere ser kun udgivne slægter, så der er intet nyt at se for dem, før en slægt udgives. Redaktører ser også de andre, mærket »Ikke udgivet«.
+- Personsiden siger personens egen slægt; er en person født i to, nævnes begge. »Vis i stamtræet« går til den rigtige slægts træ, også for en ægtefælle uden linje.
+- Søgningen deler linjerne efter slægt og siger slægten ved hvert fund, når der er flere.
+- Redaktionens linjevælgere følger i en egen PR.
 
 ## 2026-12-25 — Læsereglen for fakta følger konklusionens status
 

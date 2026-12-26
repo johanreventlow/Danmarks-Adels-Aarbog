@@ -2,7 +2,7 @@ import { act, fireEvent, renderRouter, testRouter } from 'expo-router/testing-li
 import { router } from 'expo-router';
 import { within } from '@testing-library/react-native';
 import {
-  buildGenCoords, buildModel, byggLinjeRaekker, byggUdgaveModel, GRADE_FORAELDER_UKENDT,
+  buildGenCoords, buildLineage, buildModel, slaegtsnavnePrSlaegt, type RawLineageContext, byggLinjeRaekker, byggUdgaveModel, GRADE_FORAELDER_UKENDT,
   lineageContextKey, type Db, type LineageSchemeRows, type RawExtId, type RawSource,
 } from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -12,6 +12,7 @@ import { Line } from 'react-native-svg';
 import { Colors } from '../../theme/tokens';
 import type { Session } from '@supabase/supabase-js';
 import { buildAux } from '../../data/buildAux';
+import { slaegtslag } from '../../data/slaegter';
 import type { RawMedia } from '../../data/types';
 import type { PresensGrundlag } from '../../data/presens';
 import { selectDitFokus, useStore } from '../../store/useStore';
@@ -305,7 +306,7 @@ function vaabenAux(medKobling: boolean) {
   return buildAux({
     sources: [], relations: [], estates: [], orgs: [],
     arms: [{ id: 3, blasonering: 'Tre sølvstjerner', note: '' }],
-    slaegter: [{ id: 9, slug: 'reventlow' }],
+    slaegter: [{ id: 9, slug: 'reventlow', navn: 'Reventlow', status: 'active' }],
     vaabenRelationer: medKobling ? [{ subjekt_type: 'slaegt', subjekt_id: 9, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'vaaben' }] : [],
     media: [{ id: 31, storage_path: 'farve.png' }, { id: 32, storage_path: 'maerke.png' }],
     mediaRelations: [
@@ -424,7 +425,7 @@ test.each([
 
 test.each(['/slaegt/proeveslaegt', '/slaegt/proeveslaegt/stamtrae?fokus=202'])('ukendt slægt i %s kan åbne arket', async (adresse) => {
   const view = await vis(adresse);
-  expect(view.getByText('Slægten findes ikke i appen endnu')).toBeOnTheScreen();
+  expect(view.getByText('Slægten findes ikke her')).toBeOnTheScreen();
   expect(view.queryByRole('link', { name: 'Aarbogen' })).toBeNull();
   fireEvent.press(view.getByRole('button', { name: 'Vælg en slægt' }));
   expect(view.getByText('Vælg slægt')).toBeOnTheScreen();
@@ -2704,4 +2705,96 @@ test('alle hverv kan foldes ud på personsiden (#820, lav 5)', async () => {
   expect(view.getByText('Prøvehverv 12')).toBeOnTheScreen();
   fireEvent.press(view.getByRole('button', { name: 'Vis færre hverv' }));
   expect(view.queryByText('Prøvehverv 12')).toBeNull();
+});
+
+describe('flere slægter (opdigtede)', () => {
+  const linjeRaekker = [
+    { id: 10, source_id: 5, kode: null, navn: 'Reventlow', slaegt_id: 1, slaegtsnavn: 'Reventlow' },
+    { id: 11, source_id: 5, kode: 'I', navn: 'Den gamle linje', slaegt_id: 1, parent_lineage_id: 10 },
+    { id: 20, source_id: 6, kode: null, navn: 'Ask', slaegt_id: 2, slaegtsnavn: 'Ask' },
+    { id: 21, source_id: 6, kode: 'S9', navn: 'Ask', slaegt_id: 2, parent_lineage_id: 20 },
+  ] as unknown as RawLineageContext[];
+  const ext = [{ person_id: '101', source_id: 5, linje: 'I', nr: 1 }, { person_id: '202', source_id: 6, linje: 'S9', nr: 1 }] as unknown as RawExtId[];
+  const raa = { ...model, lineage: buildLineage(ext, linjeRaekker), slaegtsnavne: slaegtsnavnePrSlaegt(linjeRaekker) };
+  const saet = (status: string, rolle: 'medlem' | 'redaktion') => {
+    const slaegter = [{ id: 1, slug: 'reventlow', navn: 'Reventlow', status: 'active' }, { id: 2, slug: 'ask', navn: 'Ask', status }];
+    // Bogens henvisning, som både den friske indlæsning og telefonens kopi har den i aux.
+    const sourcesBy = { 202: [{ work: 'Prøvebog', ref: 'Ask, nr. 1', kort: 'S9, nr. 1', udenLinje: 'nr. 1', linjeNavn: 'Ask', personId: '202', sourceId: '6', lineageId: '21' }] };
+    const aux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [], slaegter, bogKilder: sourcesBy });
+    useStore.setState({ rolle, aux, ...slaegtslag({ ...raa, sourcesBy }, aux, rolle) });
+  };
+
+  test('skjult og gæst: siden findes ikke, og slægten nævnes hverken i arket eller på personen', async () => {
+    saet('inactive', 'medlem');
+    const view = await vis('/slaegt/ask');
+    expect(view.getByText('Slægten findes ikke her')).toBeOnTheScreen();
+    await act(async () => router.push('/slaegter'));
+    expect(view.getByRole('button', { name: 'Reventlow' })).toBeOnTheScreen();
+    expect(view.queryByRole('button', { name: /Ask/ })).toBeNull();
+    await act(async () => router.push('/person/202'));
+    expect(view.queryByText(/\bAsk\b|S9/)).toBeNull();
+    await act(async () => useStore.setState({ source: 'cache' })); // telefonens kopi har samme aux
+    expect(view.queryByText(/\bAsk\b|S9/)).toBeNull();
+  }, 30_000);
+
+  test('skjult og redaktør: mærket »Ikke udgivet« i arket, på slægtens side og på personen', async () => {
+    saet('inactive', 'redaktion');
+    const view = await vis('/slaegter');
+    fireEvent.press(view.getByRole('button', { name: 'Ask, ikke udgivet' }));
+    expect(view.getPathname()).toBe('/slaegt/ask');
+    expect(view.getByText('1 person')).toBeOnTheScreen(); // den eneste linje er slægten selv og tælles ikke
+    expect(view.getAllByText('Ikke udgivet').length).toBeGreaterThan(0);
+    await act(async () => router.push('/person/202'));
+    expect(view.getByRole('link', { name: 'Slægten Ask' })).toBeOnTheScreen();
+  }, 30_000);
+
+  test('udgivet: Aarbogen starter hos slægtens egen stamfader og skifter med slægten', async () => {
+    saet('historical', 'medlem');
+    const view = await vis('/slaegt/ask/stamtrae');
+    expect(useStore.getState().focusId).toBe('202');
+    expect(view.queryByText('Reventlow · Den gamle linje')).toBeNull();
+    await act(async () => router.push('/slaegt/reventlow/stamtrae'));
+    expect(useStore.getState().focusId).toBe('101');
+    expect(view.getByText('Den gamle linje')).toBeOnTheScreen();
+    await act(async () => router.back());
+    expect(useStore.getState().focusId).toBe('202');
+  }, 30_000);
+
+  test('mens data hentes, er en anden slægt ikke »ukendt«, og den nævnes ikke', async () => {
+    useStore.setState({ status: 'loading', model: null });
+    const view = await vis('/slaegt/ask');
+    expect(view.queryByText('Slægten findes ikke her')).toBeNull();
+    expect(view.queryByText(/\bAsk\b/)).toBeNull();
+    await act(async () => saet('historical', 'medlem'));
+    await act(async () => useStore.setState({ status: 'ready' }));
+    expect(view.getByRole('header', { name: 'Ask' })).toBeOnTheScreen();
+  }, 30_000);
+
+  test('en slægt uden præsensliste viser ikke Reventlows, heller ikke på en direkte adresse', async () => {
+    saet('inactive', 'redaktion');
+    const view = await vis('/slaegt/ask/praesens');
+    expect(view.getByText('Slægten har ingen præsensliste.')).toBeOnTheScreen();
+  }, 30_000);
+
+  test('gemt kopi uden slægten: vent på de friske data, før den kaldes ukendt', async () => {
+    saet('inactive', 'medlem');
+    useStore.setState({ source: 'cache', friskFejl: false });
+    const view = await vis('/slaegt/ask');
+    expect(view.queryByText('Slægten findes ikke her')).toBeNull();
+    await act(async () => useStore.setState({ friskFejl: true }));
+    expect(view.getByText('Slægten findes ikke her')).toBeOnTheScreen();
+  }, 30_000);
+
+  test('skjult og gæst: et våben, der kun hører til den skjulte slægt, står ikke hos Reventlow', async () => {
+    saet('inactive', 'medlem');
+    const aux = buildAux({
+      sources: [], relations: [], estates: [], orgs: [], media: [],
+      arms: [{ id: 3, blasonering: 'Tre askeblade', note: '' }],
+      slaegter: [{ id: 1, slug: 'reventlow', navn: 'Reventlow', status: 'active' }, { id: 2, slug: 'ask', navn: 'Ask', status: 'inactive' }],
+      vaabenRelationer: [{ subjekt_type: 'slaegt', subjekt_id: 2, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'vaaben' }],
+    });
+    useStore.setState({ aux });
+    const view = await vis('/slaegt/reventlow/vaaben');
+    expect(view.queryByText(/askeblade/)).toBeNull();
+  }, 30_000);
 });

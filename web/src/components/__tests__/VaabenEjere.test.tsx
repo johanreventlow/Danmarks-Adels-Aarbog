@@ -49,3 +49,22 @@ it('viser at våbnet deles og fjerner linjens kobling ved afkrydsning fra', asyn
   fireEvent.click(screen.getByRole('checkbox', { name: 'Søndre gren' }));
   await waitFor(() => expect(onSaet).toHaveBeenCalledExactlyOnceWith('lineage', '5', null));
 });
+
+it('linjerne står under deres egen slægt, og en slægt, der ikke er udgivet, er mærket men kan vælges', async () => {
+  const onSaet = vi.fn().mockResolvedValue(undefined);
+  render(<VaabenEjere vaabenId="9" onSaet={onSaet} data={{
+    slaegter: [{ id: '3', navn: 'Dugelm', ikkeUdgivet: true }, { id: '2', navn: 'Månegran' }],
+    linjer: [
+      { id: '4', navn: 'Nordre gren', kode: 'I', slaegtId: '2' }, { id: '6', navn: 'Ældre gren', kode: 'I', slaegtId: '3' },
+      { id: '7', navn: 'Løs gren', kode: 'X', slaegtId: null },
+    ],
+    koblinger: [{ ejerType: 'slaegt', ejerId: '2', vaabenId: '9' }, { ejerType: 'lineage', ejerId: '6', vaabenId: '9' }],
+  }} />);
+  expect(screen.getAllByRole('checkbox').map((c) => c.closest('label')!.textContent)).toEqual([
+    'Slægten Dugelm', 'Ældre gren (I)', 'Slægten Månegran', 'Nordre gren (I)', 'Løs gren (X)',
+  ]);
+  expect(screen.getAllByText('Ikke udgivet')).toHaveLength(1);
+  expect(screen.queryByText('Samme våben vises som slægtens og linjens')).toBeNull(); // to forskellige slægter
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Slægten Dugelm' }));
+  await waitFor(() => expect(onSaet).toHaveBeenCalledExactlyOnceWith('slaegt', '3', '9'));
+});

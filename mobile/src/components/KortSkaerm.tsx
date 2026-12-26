@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { besiddelserVist } from '@/data/besiddelser';
+import { linjerMedSlaegt, slaegtensBesiddelser, slaegtsmodel } from '@/data/slaegter';
 import { iNaerheden, stederIUdsnit, type KortSted } from '@/data/kort';
 import { filtreAktive, godsHoererTilLinjen, STANDARD_KORTFILTRE, type KortFiltre } from '@/data/kortFiltre';
 import { kortSoeg, personensPunkter, type KortSoegeresultat } from '@/data/kortSoegning';
@@ -47,24 +48,29 @@ function skjulteStederTekst({ lag }: KortFiltre, tomMedAlleLag: boolean) {
   return 'Ingen steder med de valgte filtre';
 }
 
-export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
+export default function KortSkaerm({ fane = false, slug }: { fane?: boolean; slug?: string }) {
   const router = useRouter();
   const kort = useRef<DaaKortRef>(null);
   const zoom = useRef(0);
   const { placering, harTilladelse, find } = useMinPlacering();
   const identitet = useStore((s) => s.modelIdentitet);
   const model = useStore((s) => s.model);
+  const slaegter = useStore((s) => s.slaegter);
+  // På en slægts side kun dens egne linjer; på det fælles kort alle, med slægten nævnt.
+  const linjer = useMemo(() => (!model ? [] : slug ? slaegtsmodel(model, slaegter, slug).lineage?.list ?? []
+    : linjerMedSlaegt(model.lineage?.list ?? [], slaegter)), [model, slaegter, slug]);
   const aux = useStore((s) => s.aux);
   const geo = useStore((s) => s.geo);
   const [filtre, saetFiltre] = useState<KortFiltre>(STANDARD_KORTFILTRE);
   const { periode, visUdenAar } = filtre;
   const [soegning, saetSoegning] = useState<Soegning>(INGEN_SOEGNING);
   const fokusPerson = soegning.art === 'person' ? soegning.id : null;
-  const { status, steder, indhold, genhent, fokus, spaend, antalUdenAar, lagtal, tomMedAlleLag } = useKortData({ filtre, fokusPerson });
+  const { status, steder, indhold, genhent, fokus, spaend, antalUdenAar, lagtal, tomMedAlleLag } = useKortData({ filtre, fokusPerson, slug });
   const q = soegning.art === 'tekst' ? soegning.q : '';
   const harSoegetekst = q.trim().length > 0;
   const udskudtQ = useDeferredValue(q);
-  const godser = useMemo(() => besiddelserVist(aux?.estateList ?? [], model), [aux, model]);
+  const godser = useMemo(() => slug ? slaegtensBesiddelser(besiddelserVist(aux?.estateList ?? [], model), model, slaegter, slug)
+    : besiddelserVist(aux?.estateList ?? [], model), [aux, model, slaegter, slug]);
   // Under et linjefilter er linjens godser dem, hvor mindst én synlig ejer hører til linjen (som på kortet).
   const linjensGodser = useMemo(() => filtre.linje === null || !model ? godser
     : godser.filter(({ ejerIds }) => godsHoererTilLinjen(ejerIds, model, filtre.linje!)), [filtre.linje, godser, model]);
@@ -423,7 +429,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   const offline = status === 'offline';
   // Fortæl, hvad linjefilteret har gjort: linjens personers steder og de godser, linjen ejede.
   const valgtLinje = filtre.linje === null ? undefined
-    : model?.lineage?.list.find(({ linje }) => linje === filtre.linje);
+    : linjer.find(({ linje }) => linje === filtre.linje);
   const filterNavne = [
     valgtLinje && linjeNavn(valgtLinje),
     filtre.periode && `${filtre.periode.fra}–${filtre.periode.til}`,
@@ -440,7 +446,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
         kanRydde={!!(q || fokus || soegeGods)} onFokus={soegeFokus}
         onTekst={(tekst) => saetSoegning({ art: 'tekst', q: tekst })}
         onRyd={() => { rydSoegning(); saetHoejde('lille'); }} />
-      <KortPiller filtre={filtre} linjer={model?.lineage?.list ?? []} spaend={spaend} antalUdenAar={antalUdenAar} lagtal={lagtal} onFiltre={saetFiltre} />
+      <KortPiller filtre={filtre} linjer={linjer} spaend={spaend} antalUdenAar={antalUdenAar} lagtal={lagtal} onFiltre={saetFiltre} />
       {filterForklaring && (
         <Body size={13} color={Colors.inkMuted} accessibilityLiveRegion="polite" style={styles.linjeForklaring}>
           {filterForklaring}
