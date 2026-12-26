@@ -4,11 +4,10 @@ import { Colors } from '../../theme/tokens';
 import { KonfidensVaelger } from './KonfidensVaelger';
 import { personEditorSheetStyles as editorStyles } from './personEditorSheetStyles';
 
-export function FamilieEditRad({ label, aar, konfidens, onKonfidens, onSlet, onOp, onNed, onFlyt, onOpen }: {
+export function FamilieEditRad({ label, aar, konfidens, onKonfidens, onSlet, onFlyt, onOpen }: {
   label: string; aar?: string; konfidens: string | null; onKonfidens: (k: string | null) => void; onSlet: () => void;
-  // Kun relevant for børn (søskende-rækkefølge + flyt mellem forhold, brugerfund 2026-07-02) —
-  // udeladt for partner-rækker.
-  onOp?: () => void; onNed?: () => void; onFlyt?: () => void;
+  // Kun relevant for børn (flyt mellem forhold, brugerfund 2026-07-02) — udeladt for partner-rækker.
+  onFlyt?: () => void;
   // onOpen (valgfri): gør navnet klikbart → naviger til den person (router.push, ny editor-skærm).
   onOpen?: () => void;
 }) {
@@ -20,12 +19,6 @@ export function FamilieEditRad({ label, aar, konfidens, onKonfidens, onSlet, onO
           : <Body size={13}>{label}</Body>}
         {aar ? <Mono size={9} color={Colors.inkMuted}>{aar}</Mono> : null}
       </View>
-      {onOp || onNed ? (
-        <View style={{ flexDirection: 'row' }}>
-          <Pressable disabled={!onOp} onPress={onOp}><Mono size={11} color={onOp ? Colors.inkMuted : Colors.inkMuted}>↑</Mono></Pressable>
-          <Pressable disabled={!onNed} onPress={onNed} style={{ marginLeft: 4 }}><Mono size={11} color={onNed ? Colors.inkMuted : Colors.inkMuted}>↓</Mono></Pressable>
-        </View>
-      ) : null}
       <KonfidensVaelger vaerdi={konfidens} onVael={onKonfidens} />
       {onFlyt ? (
         <Pressable onPress={onFlyt} style={{ marginLeft: 4 }}><Mono size={9} color={Colors.bordeaux}>flyt→</Mono></Pressable>

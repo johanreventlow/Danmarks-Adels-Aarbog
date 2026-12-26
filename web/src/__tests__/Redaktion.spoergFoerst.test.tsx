@@ -311,15 +311,12 @@ describe('spørg først — øvrige krav', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  test('rækkefølge og sikkerhed på et barn spørger ikke', async () => {
+  test('sikkerhed på et barn spørger ikke', async () => {
     mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE);
     render(<Redaktion />);
-    fireEvent.click((await screen.findAllByText('↓'))[0]);
+    fireEvent.click((await screen.findAllByTitle('formodet'))[0]);
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
-    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setFamilieOrdinal', personId: '-4' });
-    fireEvent.click(screen.getAllByTitle('formodet')[0]);
-    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
-    expect(mocks.submitChange.mock.calls[1][0]).toMatchObject({ art: 'setFamilieKonfidens', konfidens: 'formodet' });
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setFamilieKonfidens', konfidens: 'formodet' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

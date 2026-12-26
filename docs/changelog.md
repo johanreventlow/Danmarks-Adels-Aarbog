@@ -9,6 +9,17 @@ Walstorp og Revenfeld og kommer til at gælde de næste slægter. Linjerne og de
 - Kræver en databaseændring (blokken `slaegtsmedlem-uden-linje`). Uden den viser hjemmesiden og appen personerne som før.
 - Appen på telefonen får det med næste byg.
 
+## 2026-12-26 — Børnenes pile er væk, og lange lister mangler ikke rækker (#860 R39-08, R39-09, R39-15, R39-17, R39-22)
+
+- Pilene, der flyttede et barn op eller ned, er fjernet i redaktionen. De kunne flytte barnet forkert, og læserne ser børnene i bogens rækkefølge.
+  Tillid, »flyt til et andet forhold« og fjernelse er uændret, og gamle flytninger kan stadig ses og fortrydes i historikken.
+- Præsenslisten bliver ikke længere langsom, når der kommer flere personer: opslaget af skilte par tog 6,5 sekunder ved 8.000 opdigtede personer og
+  tager nu under 0,01 sekund.
+- Familiearkets kilder, listerne over konflikter og de udgivne minihistorier kunne tavst mangle rækker over 1.000. Nu hentes de alle.
+- En ny test bliver rød, hvis hjemmesiden eller appen læser et felt, der ikke findes i databasens skema.
+
+På telefonen efter næste opdatering af appen. Ingen ændring i databasen.
+
 ## 2026-12-26 — En linjegrundlægger vises i sin egen linje, med dens våben
 
 Den, der grundlagde en ny linje, står to gange i bogen: i linjen, han blev født i, og først i sin egen. Personsiden nævnte begge linjer og viste slægtens våben. Nu
