@@ -115,8 +115,9 @@ tabellens rækketype ved første kald på en forbindelse og venter da på den (m
 **Hvorfor kun P0 ventes på (besluttet 2026-12-26 efter opgave 1).** Når databasen melder 40P01, venter hver part på noget, en anden holder. Udgivelsen kan
 derfor kun være med, hvis en anden venter på noget, den holder, *mens den selv venter*. Den venter kun på P0, og dér holder den højst andre P0-låse. Enhver,
 der beder om P0, holder også kun P0-låse (og læselåse på tabeller, som udgivelsen tager uden at vente) og tager dem i samme orden, så ingen ring kan lukkes,
-uanset hvor mange der er med. Påstand (f) i `laase_inventar` bliver rød, hvis en funktion beder om P0 med en anden lås i hånden, og den regel har ingen
-undtagelser. Tre ringe med ventende former er set i forsøg:
+uanset hvor mange der er med. Det gælder, til `red_tillaeg_laas` er færdig; derefter gælder løftet under »Hvad de 300 ms kan og ikke kan«. Påstand (f) i
+`laase_inventar` bliver rød, hvis en funktion beder om P0 med en anden lås i hånden, eller tager flere P0 andet end i en løkke med bundet rækkefølge. Den
+regel har ingen undtagelser. Rækkefølgen mellem flere kald i samme transaktion ser den ikke. Tre ringe med ventende former er set i forsøg:
 - **To parter:** `red_flyt_barn` og `red_vaelg_foraeldre` holder `change_set` og beder så om P1a; biografiens syv funktioner holder deres post (P6) og beder så
   om hele P7. Derfor `NOWAIT` på P6 og P7.
 - **To parter:** `red_slet_person_helt` holder P1a og beder så om P4. Planens første udgave tog P4 først og ventede på P1a.
@@ -268,15 +269,17 @@ efter spec 11.3. Reglerne og skriveren for `event.marriage` og `event.divorce` e
       P0-P2 eller P4 **efter** `change_set`, også gennem triggere og kaldte funktioner: `red_flyt_barn` og `red_vaelg_foraeldre` (P1a),
       `red_slet_person_helt` (P1, P2) og `red_slet_kildetekst` (P1); (c) redaktørens K3 er præcis de tolv navngivne funktioner; (d) liste 2 følger kald til
       bunds og indeholder linjerne ovenfor; (e) begge er lig den gemte fil; (f) enhver offentlig funktion, også importens, tager P0, P1, P1a, P1b, P2, P3, P4,
-      P6, P7 og P8 i den orden. **P0 med en anden lås i hånden kan ikke undtages**; det er den regel, udgivelsen hviler på. De 87 andre omvendte par står ved
+      P6, P7 og P8 i den orden. **P0 med en anden lås i hånden, eller flere P0 i en rækkefølge, der ikke er bundet, kan ikke
+      undtages**; det er den regel, udgivelsen hviler på. De 87 andre omvendte par står ved
       navn under ni grunde. (f) ser kun ringe med to parter. Et nyt navn, og et kendt, der ikke længere passer, giver exit 1.
-- [x] Prøven kan ikke læse dynamisk SQL. De funktioner, der bruger det, står ved navn med det, de gør, bundet til en kontrolsum af sætningerne. En låsenøgle
-      uden fast tekst, en trigger i en tekststreng uden for de kendte løkker, `CREATE PROCEDURE` og en fjernet kontrakt 2-afvisning giver exit 1.
-- [x] Skriv den negative prøve `laase_inventar_fanger`: 20 opdigtede brud giver hver exit 1, bl.a. P0 efter P1a og efter en personrække, P1a efter
+- [x] Prøven kan ikke læse dynamisk SQL. De funktioner, der bruger det, står ved navn med det, de gør, bundet til en kontrolsum af sætningerne. Et
+      låsenavn, der ikke står helt og på den lukkede liste, en trigger i en tekststreng uden for de kendte løkker, `CREATE PROCEDURE` og en fjernet kontrakt 2-afvisning giver exit 1.
+- [x] Skriv den negative prøve `laase_inventar_fanger`: 26 opdigtede brud giver hver exit 1, bl.a. P0 efter P1a og efter en personrække, P0 for kilde 2
+      før kilde 1, `ORDER BY … DESC` i sletningens løkke, et låsenavn sat sammen af stykker, P1a efter
       `begin_change_set`, P4 før P1a, en låsenøgle som parameter eller variabel, `EXECUTE … FOR UPDATE` i en kendt funktion og en post på hver navneliste, der
       ikke længere passer.
 - [x] Kør. Før: `FEJL laase_inventar: 0 linjer i facit`. Efter: `OK laase_inventar: 113 + 573 linjer, K3=12, 5 kendte sene advisory-låse,
-      87 kendte omvendte par` og `OK laase_inventar_fanger: 20 af 20 opdigtede brud fanget`.
+      87 kendte omvendte par` og `OK laase_inventar_fanger: 26 af 26 opdigtede brud fanget`.
       (Første udgave af (b) og (c) ventede 0 og 5 og slog fejl; det gav den nye låseform.)
 - [x] Skriv forprøven `fortryd_forventning_stabil` på 7b's eksisterende importfixtur: skjul, `import_fortryd_beregn`, rul tilbage; skjul igen og regn igen i
       en ny transaktion et sekund senere. **Uden publicerede biografier skal `preview_sha256` og `saet_sha256` være ens; med skal de være forskellige, og kun i
@@ -446,7 +449,8 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
   aldrig værdier. Udskudt vagt: findes rækken ved COMMIT, stopper den med `TILLAEG_UDGIVELSE_UFULDSTAENDIG`.
 - `private.tillaeg_bevis(p_import_id uuid, p_formaal text) RETURNS private.tillaeg_udgivelse`: `TILLAEG_UDEN_LAAS`, når rækken mangler eller er fra en anden
   transaktion; `TILLAEG_PROFIL_FREMMED`, når den åbne batchs profil ikke er i beviset (så blev P4 taget efter P7). Alle trin i opgave 6-9 kalder den først.
-- Blokken »GLOBAL LÅSEORDEN« i `schema.sql` får en linje om `red_tillaeg_laas`: `daa-reimport` først, derefter P1-P8 i blokkens orden.
+- Blokken »GLOBAL LÅSEORDEN« i `schema.sql` får en linje om `red_tillaeg_laas`: `daa-reimport` først, derefter P1-P8 i blokkens orden. Løkken, der tager P0,
+  skrives med `ORDER BY source_id, profile_id COLLATE "C"` og bindes i `P0_LOEKKER` i `laase_inventar`.
 - Trigger `trg_tillaeg_status` på `creation_import`: et tillæg kan kun skifte til `skrevet`, `publiceret`, `skjult igen` eller `fortrudt` med et bevis fra
   denne transaktion (`TILLAEG_UDEN_LAAS`). Derfor rører kernen hverken `import_activate`, `import_hide` eller `import_reverse`.
 - `public.red_tillaeg_afslut(p_import_id uuid) RETURNS jsonb`, som til sidst fjerner beviset. Den kræver:

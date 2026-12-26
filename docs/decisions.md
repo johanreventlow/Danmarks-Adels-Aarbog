@@ -9,9 +9,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   afbryder den ene med en fejl (40P01). Det skete i forsøg med »flyt barn«, »vælg forældre«, biografierne, »Slet helt« og i en ring med tre parter: en import,
   »flyt barn« og udgivelsen.
 - **Valget:** udgivelsen venter kun på `daa-reimport`, som er dens allerførste lås. Alle andre tager den kun, hvis de er ledige; ellers stopper den med
-  `TILLAEG_LAAS_OPTAGET`, før noget er skrevet. Den, der venter, har altså ikke andet i hånden, og ingen må bede om `daa-reimport` med en anden lås i hånden.
-  Så kan den ikke være med i en ring, uanset hvor mange der er med, og heller ikke med funktioner, der kommer senere. `tests/sql/tillaeg-laase-inventar.py`
-  bliver rød, hvis en funktion i `schema.sql` bryder den regel. Afprøvet med to og tre forbindelser: ingen 40P01, og alle parter lykkes.
+  `TILLAEG_LAAS_OPTAGET`, før noget er skrevet. Den, der venter, har altså ikke andet i hånden, og ingen må bede om `daa-reimport` med en anden lås i hånden
+  eller tage flere af dem i en anden rækkefølge. Så kan den ikke være med i en ring, *mens den tager sine låse*, uanset hvor mange der er med.
+  `tests/sql/tillaeg-laase-inventar.py` bliver rød, hvis en funktion i `schema.sql` bryder den regel; flere kald i samme transaktion ser den ikke. Afprøvet
+  med to og tre forbindelser: ingen 40P01, og alle parter lykkes.
+- **Forbehold:** løftet gælder, til `red_tillaeg_laas` er færdig. De senere trin kan stadig vente højst 300 ms på en glemt række, en fremmednøgle eller en unik
+  nøgle, og imens kan en redaktør, der venter på udgivelsen, få fejlen og må gemme igen. Udgivelsen er da hel eller helt væk.
 - **Prisen:** en sletning, en fortrydelse, en gemning eller en læsning af ændringsloggen i netop det øjeblik stopper udgivelsen. Programmet gør derfor selv
   højst tre forsøg med 5 s pause.
 - **Fravalgt:** at vente på fortryd-låsen (P1a) og importrækken (P1) og kun tage resten som forsøg. Det ville standse færre udgivelser, men så skal hver ny ring
