@@ -4167,6 +4167,12 @@ SELECT pg_temp.kald(ARRAY['private.persona_aar_og_faktum','private.persona_await
          'private.reimport_batch','id::text','%1$L,(SELECT authorization_id FROM private.reimport_batch b WHERE b.id=%1$L)'),
        pg_temp.kald(ARRAY['private.reimport_case_receipt','private.reimport_case_reversal_plan','public.red_finalize_reimport_name_completion'],'private.reimport_batch','id::text','%L'),
        pg_temp.kald(ARRAY['private.publication_sample_candidates','public.red_publication_control','public.red_publication_control_details'],'private.source_persona_identity_candidate_run','id::text','%L'),
+       pg_temp.kald(ARRAY['private.persona_liv_v2','private.vielse_senest'],'private.source_persona','id::text','%L'),
+       pg_temp.kald(ARRAY['private.barn_overskrift'],'private.source_record','source_id||''|''||record_key','split_part(%1$L,''|'',1)::bigint,split_part(%1$L,''|'',2)'),
+       pg_temp.kald(ARRAY['private.foraelder_vielser'],'private.creation_import i CROSS JOIN private.source_persona p WHERE p.source_id=i.source_id','i.id||''|''||p.id',
+         'split_part(%1$L,''|'',1)::uuid,split_part(%1$L,''|'',2)::uuid'),
+       pg_temp.kald(ARRAY['private.vielse_ja_flytter_barn'],'private.creation_import i CROSS JOIN private.interpretation v WHERE v.predicate=''relation.marriage'' AND v.source_id=i.source_id','i.id||''|''||v.id',
+         'split_part(%1$L,''|'',1)::uuid,private.import_vielse_noegle(split_part(%1$L,''|'',2)::uuid)'),
        pg_temp.kald(ARRAY['private.person_purge_inventar','private.person_purge_undtagelser'],'(VALUES (''alt'')) x(n)','n','') \g /dev/null
 UPDATE kald SET foer=pg_temp.svar(udtryk);
 
