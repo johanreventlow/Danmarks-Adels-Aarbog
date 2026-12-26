@@ -169,6 +169,17 @@ def test_en_andens_aar_bekraeftes_ikke_ad_nogen_af_de_to_veje():
         ("person.death", "3. Ole Prøve † 1890; Kammerherre 1931.", "† 1890"),                              # et senere årstal modsiger døden
         ("person.death", "3. Ole Prøve † her 1680, begr. sst., efter Gravstenen 1690.", "† her 1680"),
         ("person.death", "3. Ole Prøve † 1650, levede 1670.", "† 1650"),
+        ("person.death", "3. Else, opkaldt efter Ida Fiktiv, f. 1820 † 1890.", "† 1890"),                 # den andens fødselsår begynder ikke et nyt led
+        ("person.death", "3. Else, opkaldt efter Ida Fiktiv, 1840 Stiftsdame i Testby, † 1890.", "† 1890"),
+        ("person.death", "3. Ole, ejer Portrættet af Oberst Per Fiktiv, 1848 Kommandant i Testby, falden 1849.", "falden 1849"),
+        ("person.death", "3. Ole, hos Prins Per Fiktiv, 1850 Major † 1890.", "† 1890"),                   # uden eget fødselsår er karrieren ikke nok
+        ("person.death", "3. Else, opkaldt efter Ida Fiktiv † 1890.", "†"),                                # modellen udelod året
+        ("person.death", "3. Else, opkaldt efter Ida Fiktiv † i Testby 1890.", "† i Testby"),
+        ("person.death", "3. Ole Prøve, 1864 Major † 1890; g. 1945 m. Eva Digt.", "† 1890"),
+        ("person.death", "3. Ole, ejer Maleriet af Chr. Fiktiv † 1890.", "† 1890"),
+        ("person.death", "3. Ole, ejer Maleriet af Fiktiv † 1890.", "† 1890"),
+        ("person.death", "3. Ole Prøve ejer Maleriet af Per Fiktiv † 1890.", "† 1890"),
+        ("person.death", "3. Ole, faldt i Vandet, reddet af Per Fiktiv † 1890.", "† 1890"),
         ("person.birth", "3. Else, opkaldt efter Ida Fiktiv, f. 1820.", "f. 1820"),
         ("person.burial", "3. Ole, arvede Gaarden efter Per Fiktiv, begr. 1629.", "begr. 1629"),
     ):

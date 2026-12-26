@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import re
 
-from segment_flok import TVIVL_ORD, _anden_foer, uden_parenteser
-from vielser_klassisk import _VIELSE, hovedpersonens_aar
+from segment_flok import FOEDT_GRAENSE, TVIVL_ORD, _anden_foer, foedselsaar, uden_parenteser
+from vielser_klassisk import _MED, _VIELSE, hovedpersonens_aar, vielser
 
 _AAR = re.compile(r"(?<!\d)([12]\d{3})(?!\d)")
 _DOED = frozenset({"person.death", "person.burial"})
@@ -28,8 +28,8 @@ _NAVN = r"[A-ZÆØÅ][a-zæøåéüö]+"
 #: En anden kan være nævnt: et fuldt navn (»Oberst Per Fiktiv«) efter personens eget led, eller ét navn efter et ord, der peger på en person (»efter Per«).
 _NAVNGIVEN = re.compile(rf"(?<!\w){_NAVN} +(?:(?:v\.|von|de|van) +)?(?!(?:Kirke|Kloster|Slot|Skole|Sogn|Amt|Stift|Kapel|Hospital|Fæstning)(?!\w)){_NAVN}|(?<!\w)(?:efter|for|med|mod|hos|under|hvis|fulgte|efterfulgte|dræbte|solgt til) +{_NAVN}")
 #: Samme, med et forkortet fornavn (»Oberst P. Fiktiv«).
-_INITIAL = re.compile(rf"(?<![\w.])(?:[A-ZÆØÅ]\. ?)+(?:(?:v\.|von|de|van) +)?{_NAVN}")
-_EFTER_NAVN = re.compile(rf"(?<!\w)(?:efter|for|med|mod|hos|under|hvis|fulgte|efterfulgte|dræbte|solgt til) +(?:[A-ZÆØÅ]\. ?)*{_NAVN}")
+_INITIAL = re.compile(rf"(?<![\w.])(?:[A-ZÆØÅ][a-zæøå]{{0,3}}\. ?)+(?:(?:v\.|von|de|van) +)?{_NAVN}")
+_EFTER_NAVN = re.compile(rf"(?<!\w)(?:efter|for|med|mod|hos|under|af|hvis|fulgte|efterfulgte|dræbte|solgt til) +(?:[A-ZÆØÅ][a-zæøå]{{0,3}}\. ?)*{_NAVN}")
 _EGET_MAERKE = {"person.birth": re.compile(r"(?<!\w)(?:f\.|[Ff]ødt(?!\w))"), "person.death": re.compile(_MAERKER["person.death"].pattern),
                 "person.burial": re.compile(r"†|(?<!\w)(?:[Bb]egr|[Bb]isat)")}
 _DATERET_LED = re.compile(r"[;,.] *(?=(?:\d{1,2}\.? (?:Jan|Feb|Mar|Apr|Maj|Jun|Jul|Aug|Sep|Okt|Nov|Dec)\w*\.? )?1\d{3}(?!\d))")
@@ -76,23 +76,38 @@ def _gammel_post_aar(praedikat: str, tekst: str, vaerdi: str) -> int | None:
     return int(fundet[0])
 
 
+def _navn_i(tekst: str, fra: int, efter_fra: int) -> int | None:
+    """Hvor begynder det første navn, der kan være en andens?  `efter_fra`: ord som »efter Per« tæller også i personens eget første led."""
+    steder = [m.start() for m in (_NAVNGIVEN.search(tekst, fra), _INITIAL.search(tekst, fra), _EFTER_NAVN.search(tekst, efter_fra)) if m]
+    return min(steder, default=None)
+
+
 def kan_vaere_en_andens(praedikat: str, tekst: str, aar: set[int]) -> bool:
-    """Gælder begge læsninger, for de ser den samme tekst og kan tage fejl af det samme: er der nævnt en anden ved navn før mærket, kan et årstal i
-    personens eget afsnit ikke læses, eller står der et senere årstal efter dødsåret, er oplysningen ikke bekræftet.  Et sted med to navne koster et kort."""
+    """Gælder begge læsninger, for de ser den samme tekst og kan tage fejl af det samme.  Et kort, når et årstal i personens eget afsnit ikke kan læses,
+    når et senere årstal modsiger døden, eller når en anden er nævnt ved navn før mærket.
+    Har personen selv et sikkert fødselsår før det første navn, og er det højst grænsen, kan ingen levende blive regnet for død af en fejl her.  Kun da
+    ser vi bort fra navne før det sidste led, der begynder med et årstal (»hos Prins Per, 1888 Kammerherre«); ellers måtte hver karriere give et kort."""
     maske = uden_parenteser(tekst)[0]
     egen = maske[:m.start()] if (m := _VIELSE.search(maske)) else maske
     if _ULAESELIGT_AAR.search(egen):
         return True
-    if praedikat not in _EGET_MAERKE or not (m := _EGET_MAERKE[praedikat].search(egen)):
+    if praedikat not in _EGET_MAERKE or not (maerker := list(_EGET_MAERKE[praedikat].finditer(egen))):
         return False
-    foran = egen[:m.start()]
-    # Et led, der begynder med et årstal (»1888 Kammerherre«), handler igen om personen selv; navne før det kan ikke eje mærket.
-    fra = max((x.end() for x in _DATERET_LED.finditer(foran)), default=0)
-    navn = fra or re.match(r"[^;,]*", foran).end()                   # ellers er postens første led personens eget navn
-    if _NAVNGIVEN.search(foran, navn) or _INITIAL.search(foran, navn) or _EFTER_NAVN.search(foran, fra):
+    if praedikat in _DOED and aar:
+        # En begravelse eller et skifte kan falde året efter; et senere årstal er enten en andens eller modsiger døden.  Det gælder også vielsens år.
+        vielsesaar = [a for v in vielser(tekst) for a in _AAR.findall(_MED.split(v["tekst"], maxsplit=1)[0])]
+        if any(int(a) > max(aar) + 1 for a in [*_AAR.findall(egen, maerker[0].end()), *vielsesaar]):
+            return True
+    foran = egen[:maerker[-1 if praedikat in _DOED else 0].start()]
+    eget_led = re.match(r"[^;,]*", foran).end()                      # postens første led er personens eget navn
+    navn = _navn_i(foran, eget_led, 0)
+    if navn is None:
+        return False
+    foedt, f = foedselsaar(tekst[:len(egen)]), _EGET_MAERKE["person.birth"].search(egen)
+    if foedt is None or foedt > FOEDT_GRAENSE or f.start() > navn:
         return True
-    # En begravelse eller et skifte kan falde året efter; et senere årstal er enten en andens eller modsiger døden.
-    return praedikat in _DOED and bool(aar) and any(int(a) > max(aar) + 1 for a in _AAR.findall(egen, m.end()))
+    fra = max((x.end() for x in _DATERET_LED.finditer(foran)), default=eget_led)
+    return _navn_i(foran, fra, fra) is not None
 
 
 def _hovedpersonens(claims: list[dict]) -> list[tuple[int, dict]]:
@@ -104,7 +119,7 @@ def uafklarede(claims: list[dict], post: dict) -> set[int]:
     liv, ud = post["liv"], set()
     for i, c in _hovedpersonens(claims):
         aar = {int(a) for a in _AAR.findall(str(c["value"]))}
-        if aar and kan_vaere_en_andens(c["predicate"], post["tekst"], aar):
+        if (aar or c["predicate"] in _DOED) and kan_vaere_en_andens(c["predicate"], post["tekst"], aar):
             ud.add(i)
             continue
         if len(aar) == 1 and not (liv["kun_doedskors"] and c["predicate"] in _DOED) and aar == {_gammel_post_aar(c["predicate"], post["tekst"], str(c["value"]))}:
