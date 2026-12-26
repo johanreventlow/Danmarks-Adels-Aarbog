@@ -10,7 +10,9 @@
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
 #   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokken import-maaling er rullet tilbage.
 set -euo pipefail
-PROD_SQL=693aa7d18822ba09cddc6424fc2e596b747af003     # det commit, hvis SQL er i prod (efter 26/12 §115, fakta-laeseregel; §116-§118 er kun data)
+# Main efter 26/12 §115 (fakta-laeseregel). Prod har desuden blokken redaktion-etape3 (#931, commit b994559f): to redaktørfunktioner, som denne blok
+# ikke rører. Flettes #931 først, så skift PROD_SQL til det merge-commit, og flyt blokken og verify-enheden sidst.
+PROD_SQL=693aa7d18822ba09cddc6424fc2e596b747af003
 
 name=${1:?database-praefiks}
 fail() { echo "SLAEGTSMEDLEM_UDEN_LINJE_UPGRADE_FAIL: $1" >&2; exit 1; }
