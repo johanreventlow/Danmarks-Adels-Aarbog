@@ -41,6 +41,7 @@ CREATE FUNCTION pk.evidens(p_type text,p_fakta text,p_status boolean,p_dato bool
 CREATE FUNCTION pk.fuld() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object(
  'personer',(SELECT jsonb_agg(to_jsonb(x)) FROM (SELECT id,visning_navn,visning_fuldt_navn,visning_foedt,visning_doed,visning_floruit,visning_titel,koen,privat,levende FROM public.person ORDER BY id) x),
  'familiemedlemmer',(SELECT jsonb_agg(to_jsonb(x)) FROM (SELECT family_id,person_id,rolle,ordinal,konfidens FROM public.family_member ORDER BY family_id,person_id,rolle) x),
+ 'ugifte_familier',(SELECT coalesce(jsonb_agg(id ORDER BY id),'[]') FROM public.family WHERE type='ugift union'),
  'samme_som',(SELECT coalesce(jsonb_agg(jsonb_build_object('alias',subjekt_id,'canonical',objekt_id) ORDER BY id),'[]') FROM public.relation WHERE rolle='samme_som' AND subjekt_type='person'
     AND objekt_type='person' AND id IN (SELECT target_id FROM public.conclusion WHERE target_type='relation' AND status='afklaret')),
  'koordinater',(SELECT jsonb_agg(to_jsonb(x)) FROM (SELECT * FROM public.public_person_source_coordinates()) x),
@@ -117,13 +118,14 @@ def ventet(fuld, pid):
             'personer': [{**p, 'er_barn': p['id'] in boern} for p in fuld['personer'] if p['id'] in alle],
             'familiemedlemmer': [m for m in medl if m['family_id'] in familier and
                                  (m['family_id'] in aegteskaber or rolle(m) == 'partner' or m['person_id'] in alle)],
+            'ugifte_familier': [f for f in fuld['ugifte_familier'] if f in familier],
             'samme_som': [e for e in fuld['samme_som'] if e['alias'] in alle or e['canonical'] in alle],
             'koordinater': koordinater(fuld, alle),
             'postmarkeringer': [r for r in fuld['postmarkeringer'] if r['subjekt_id'] in alle and r['objekt_id'] in alle],
             'skilsmisser': evidens('skilsmisser', familier), 'foedenavne': evidens('foedenavne', alle),
             **{k: fuld[k] for k in HELE}}
 
-SLAEGT = ['familiemedlemmer', 'samme_som', 'postmarkeringer', 'skilsmisser', 'foedenavne', 'adelsnavne', 'foraeldre_ukendt']
+SLAEGT = ['familiemedlemmer', 'ugifte_familier', 'samme_som', 'postmarkeringer', 'skilsmisser', 'foedenavne', 'adelsnavne', 'foraeldre_ukendt']
 
 def hele_slaegten(navn, d):  # public_slaegt_personer og public_slaegt_familier er tabellernes rækker, også i orden
     fuld, (personer, familier) = d['fuld'], d['slaegt']
@@ -215,6 +217,8 @@ ens('barn uden navn i yderste ring', [(p['er_barn'], p['visning_navn']) for p in
 ens('barn, hvis rolle er skrevet med stort', [p['er_barn'] for p in kr[34]['personer'] if p['id'] == 34], [True])
 ens('familierne for 1', sorted({m['family_id'] for m in kr[1]['familiemedlemmer']}), [1, 2, 3, 4, 5, 6, 8])
 ens('skilsmisserne for 1', [f['id'] for f in kr[1]['skilsmisser']['fakta']], [301, 302, 306, 308])
+ens('ugifte familier for 1, 33 og alle', (kr[1]['ugifte_familier'], kr[33]['ugifte_familier'], g['slaegt'][1]['ugifte_familier']), ([4, 5], [10], [4, 5, 10]))
+ens('redaktørens ugifte familier', d[k, 'redaktion', 'gemt']['slaegt'][1]['ugifte_familier'], [4, 5, 10])
 ens('uafklaret skilsmisse', (len(kr[31]['skilsmisser']['fakta']), kr[31]['skilsmisser']['konklusioner']), (1, []))
 ens('stifterne', [(x['person_id'], x['source_id']) for x in g['tom']], [(5, 2), (8, 1), (61, 5), (62, 3), (71, 2)])
 ens('redaktørens stifter i linje I og III', [(x['person_id'], x['source_id']) for x in d[k, 'redaktion', 'gemt']['tom']], [(8, 1), (47, 2), (61, 5), (62, 3), (70, 2), (71, 2)])
@@ -320,10 +324,10 @@ echo "OK synligheden afgøres ved hvert kald"
 # Uden en eneste række er hver liste tom, ikke null.
 p "$dbk" > /dev/null <<'SQL'
 BEGIN; SET LOCAL session_replication_role=replica;
-DELETE FROM person; DELETE FROM family_member; DELETE FROM relation; DELETE FROM fact;
+DELETE FROM person; DELETE FROM family_member; DELETE FROM family; DELETE FROM relation; DELETE FROM fact;
 SELECT set_config('request.jwt.claim.sub','',true); SET LOCAL ROLE anon;
 DO $$ DECLARE t jsonb:='{"fakta":[],"konklusioner":[],"paastande":[]}'; BEGIN
-  IF public.public_slaegt_personer()<>'{"version":1,"personer":[]}' OR public.public_slaegt_familier()<>jsonb_build_object('version',1,'familiemedlemmer','[]'::jsonb,
+  IF public.public_slaegt_personer()<>'{"version":1,"personer":[]}' OR public.public_slaegt_familier()<>jsonb_build_object('version',1,'familiemedlemmer','[]'::jsonb,'ugifte_familier','[]'::jsonb,
        'samme_som','[]'::jsonb,'postmarkeringer','[]'::jsonb,'skilsmisser',t,'foedenavne',t,'adelsnavne',t,'foraeldre_ukendt',t||'{"henvisninger":[]}') THEN
     RAISE EXCEPTION 'TEST_FAILED: tom base'; END IF; END $$; ROLLBACK;
 SQL

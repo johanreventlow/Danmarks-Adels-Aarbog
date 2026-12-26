@@ -136,6 +136,7 @@ const TEKSTER: Record<Art, Lav> = {
   tilfoejPartner: fast('Ægtefælle tilføjet', 'tilføje en ægtefælle'),
   setFamilieKonfidens: fast('Sikkerheden på familieforbindelsen ændret', 'ændre sikkerheden på familieforbindelsen'),
   sletFamilieLink: fast('Familieforbindelse slettet', 'slette en familieforbindelse'),
+  setFamilieType: fast('Forholdets art ændret', 'ændre forholdets art'),
   flytBarn: fast('Barn flyttet til en anden familie', 'flytte et barn til en anden familie'),
   foraeldrePaastand: fast('Udsagn om forældre tilføjet', 'tilføje et udsagn om forældre'),
   vaelgForaeldre: fast('Forældrefamilie valgt', 'vælge forældrefamilie'),

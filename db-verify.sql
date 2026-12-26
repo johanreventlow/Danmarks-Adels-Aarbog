@@ -3245,6 +3245,7 @@ DECLARE
     'public.red_seal_identity_control_run(uuid,text,text)'::regprocedure,
     'public.red_set_familie_konfidens(bigint,bigint,text,text)'::regprocedure,
     'public.red_set_familie_ordinal(bigint,bigint,text,integer)'::regprocedure,
+    'public.red_set_familie_type(bigint,text)'::regprocedure,
     'public.red_set_feed_pin(text,text)'::regprocedure,
     'public.red_set_haendelse_status(bigint,text)'::regprocedure,
     'public.red_set_koen(bigint,text)'::regprocedure,
@@ -16477,13 +16478,13 @@ BEGIN
   -- Task 10: pins. Hele proconfig er med, også planner-indstillingerne på historikkens tre opslag (uden dem er svaret det samme,
   -- men langsomt). De to, som enheden import-fortryd-l1b også pinner (person_purge_undtagelser, red_publicer_udgave), ændres
   -- begge steder. En ny eller ændret funktion i blokken skal have sin række her; opgraderingstesten prøver hver enkelt.
-  -- historik_handling_regel, historik_linjer_for og relationers_oprindelse pinner kroppene fra blokken redaktion-etape2 (#552).
+  -- historik_handling_regel, historik_linjer_for og relationers_oprindelse pinner kroppene fra blokken redaktion-etape2 (#552); historik_handling_regel er fra ugift-union.
   FOR v_r IN SELECT * FROM (VALUES
     ('private.historik_dato(date,date,text)','b5d4292f8c10b368e43df3233e648b05','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_handling_regel()','2b7f41af6078f380b5cf5de40baab4bd','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','7d2292e20bc49399e558f4380ed32c4c','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer_for(bigint[],text,bigint)','cd2880b6068f408c771e648326332b4d','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
@@ -17371,6 +17372,37 @@ BEGIN
   RAISE NOTICE 'OK: slet-spaerring — forhåndsvisningen og sletningen kender de samme spærringer';
 END $slet_spaerring$;
 -- END-VERIFY slet-spaerring
+
+-- BEGIN-VERIFY ugift-union
+-- Forældre, der ikke var gift. Læser kun; historik_handling_regel pinnes i enheden redaktion-etape1, og adfærden prøves på opdigtede data i
+-- tests/sql/test-ugift-union.sql, test-person-kreds-622.sh og test-tillid-historik.sql.
+DO $verify_ugift_union$
+DECLARE v_r record; v_f regprocedure; v_ids jsonb;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES
+      ('public.red_set_familie_type(bigint,text)','02e55d9c02eeb9bbc84eb0d9912ba666',true,'authenticated'),
+      ('public.public_person_kreds(bigint)','1d4ecdbe2e5149cb3bc0e10514194806',false,'anon,authenticated'),
+      ('public.public_slaegt_familier()','5e2e96d24b5b0fdde2564d3189e8c552',false,'anon,authenticated')) AS t(f,krop,definer,roller) LOOP
+    v_f:=to_regprocedure(v_r.f);
+    IF v_f IS NULL OR NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_f AND md5(p.prosrc)=v_r.krop AND p.prosecdef=v_r.definer) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: ugift-union — % mangler eller har en afvigende krop',v_r.f;
+    END IF;
+    IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM v_r.roller THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: ugift-union — % har forkerte rettigheder',v_r.f;
+    END IF;
+  END LOOP;
+  -- Som gæst: præcis de ugifte familier, tabellen viser.
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SET LOCAL ROLE anon;
+  v_ids:=public.public_slaegt_familier()->'ugifte_familier';
+  IF v_ids IS DISTINCT FROM (SELECT coalesce(jsonb_agg(id ORDER BY id),'[]') FROM public.family WHERE type='ugift union') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: ugift-union — gæstens svar er ikke tabellens ugifte familier';
+  END IF;
+  RESET ROLE;
+  RAISE NOTICE 'OK: ugift-union — forholdets art kan rettes af redaktøren alene, og læsekaldene nævner de ugifte familier';
+END $verify_ugift_union$;
+-- END-VERIFY ugift-union
 
 -- BEGIN-VERIFY bogtekst-sletning
 -- ===== Sletning af bogens tekst (#883) =====

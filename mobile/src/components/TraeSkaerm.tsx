@@ -22,7 +22,7 @@ import { SammenlignArk } from '@/components/stamtrae/SammenlignArk';
 import { SporLinjeVaelger } from '@/components/stamtrae/SporLinjeVaelger';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, uenigOmForaelder, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
+import { boerneGruppeTitel, buildBidirectionalColumns, byggFokusRaekker, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, uenigOmForaelder, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
@@ -447,9 +447,10 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
           <CenterKicker text="Børn" style={{ marginVertical: 8 }} />
           {fam.boerneGrupper.map((g, gi) => (
             <View key={g.aegteskab?.unionId ?? g.aegteskab?.navn ?? `uden-${gi}`} style={{ marginTop: gi > 0 ? 12 : 0 }}>
-              {fam.aegteskaber.length > 1 ? (
-                <Serif size={15} italic color={Colors.inkSecondary} style={{ fontFamily: Fonts.serifItalic, marginBottom: 6, paddingHorizontal: 2 }}>
-                  {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke registreret'}
+              {boerneGruppeTitel(fam, g) ? (
+                <Serif size={15} italic color={Colors.inkSecondary} style={{ fontFamily: Fonts.serifItalic, marginBottom: 6, paddingHorizontal: 2 }}
+                  {...(g.aegteskab?.ugift ? { accessibilityRole: 'link' as const, onPress: () => router.push(`/person/${g.aegteskab!.aegtefaelleId}`) } : {})}>
+                  {boerneGruppeTitel(fam, g)}
                 </Serif>
               ) : null}
               {!g.aegteskab && fam.boerneNote ? (

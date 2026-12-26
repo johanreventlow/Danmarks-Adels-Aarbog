@@ -10,10 +10,10 @@
 #
 # Baserne bevares til inspektion; scriptet sletter ingen baser:
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
-#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokken slet-spaerring er rullet tilbage
+#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokken ugift-union er rullet tilbage
 #   · <præfiks>_t_… testgrupperne fra test-bogtekst.sh på den opgraderede base.
 set -euo pipefail
-PROD_SQL=3132ed118d1862c9a3692773facf5c9760c44d11     # det commit, hvis SQL er i prod (hele id'et)
+PROD_SQL=d485d947ed8506211d2810c3bf4f43865b0f44f7     # det commit, hvis SQL er i prod (hele id'et)
 
 name=${1:?database-praefiks}
 fail() { echo "BOGTEKST_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -31,7 +31,7 @@ dbf="${name}_f"; dbm="${name}_m"; dbp="${name}_p"; dbv="${name}_v"; dbi="${name}
 blok=bogtekst-sletning
 ddl=tools/bogtekst-sletning-ddl
 fortryd=docs/runbooks/2026-12-26-bogtekst-sletning-ddl-fortryd.sql
-forrige=slet-spaerring        # blokken før denne; dens egen upgrade-test kører ikke længere
+forrige=ugift-union        # blokken før denne; dens egen upgrade-test kører ikke længere
 
 for fil in schema.sql db-migrations.sql db-rls.sql; do
   git show "$PROD_SQL:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $PROD_SQL"

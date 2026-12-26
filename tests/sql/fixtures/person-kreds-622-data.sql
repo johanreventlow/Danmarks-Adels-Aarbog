@@ -82,6 +82,8 @@ INSERT INTO person(id,visning_navn,visning_fuldt_navn,visning_foedt,visning_doed
 UPDATE person SET visning_floruit='1690–1720' WHERE id=31;
 
 INSERT INTO family(id) SELECT unnest(ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]);
+UPDATE family SET type='ugift union' WHERE id IN (4,5,10);  -- familie 4 har et skjult barn; parret er ugift for gæsten alligevel
+UPDATE family SET type='vielse' WHERE id=3;
 INSERT INTO family_member(family_id,person_id,rolle,ordinal,konfidens) VALUES
  (1,5,'partner',1,NULL),(1,6,'partner',1,NULL),(1,1,'barn',2,'sikker'),(1,7,'barn',1,'formodet'),
  (2,8,'partner',1,NULL),(2,9,'partner',2,NULL),(2,2,'barn',1,NULL),
