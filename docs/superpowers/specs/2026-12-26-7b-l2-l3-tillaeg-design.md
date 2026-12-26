@@ -186,7 +186,8 @@ De lokale værktøjer lægger Claudes svar (`udsnit.json`) oven på faste regler
 2. Positionerne i `dele` er regnet i den unormaliserede tekst, i Unicode-tegn, `[fra, til)`.
 3. `laest` går forud: står et delnavn der, bruges den værdi og ikke noget klip af teksten.
 4. En række med `delresultater` har tomme felter øverst. Alt, der skrives, står i delresultaterne.
-5. Planen bærer hverken `import_key` eller forslagenes `version`. En skriver må selv sikre, at planen hører til den udgave, den skriver på, eller felterne skal i planen først.
+5. `plan.json` siger i `grundlag`, hvilken import, hvilket udtræk og hvilke svar den bygger på (`import_key` og to sha256). En skriver skal tage et nyt udtræk og stoppe, hvis det afviger; forslagenes `version` står i udtrækket.
+6. Et floruit eller en dato med `laest` skrives med den læste værdi alene. Forslagets egen tekst kan handle om en anden person og må ikke gemmes som datoens tekst.
 
 ## 6. Ingen dubletter mod redaktøren
 

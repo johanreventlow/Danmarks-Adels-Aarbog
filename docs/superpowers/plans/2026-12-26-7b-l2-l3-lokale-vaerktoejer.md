@@ -151,7 +151,7 @@ vielse), basen har, på et andet mål (`DELVIS_ENS`). Dobbelt skriv fanges også
 
 ### `daa-faktatillaeg-plan/1` (opgave 5)
 
-`{"format", "raekker": […], "nye_godser": […], "nye_organisationer": […], "uden_for_planen": {prædikat: antal}, "navne_uden_binding": antal}`.
+`{"format", "grundlag": {"import_key", "udtraek_sha256", "udsnit_sha256"}, "raekker": […], "nye_godser": […], "nye_organisationer": […], "uden_for_planen": {prædikat: antal}, "navne_uden_binding": antal}`.
 
 En række: `noegle`, `slags`, `leverance` (`L2`, `L3` eller `null`), `udfald`, `kode`, `maal` (`["estate", 4]`, `["family", 3]`, `["person", 1]` eller `null`), `dele`, `laest` (`{}`, når intet er læst), `form`, `findes` (id'et på det faktum eller forhold, der allerede er der, ellers `null`),
 `sted_id`, `sted_mangler`, `ejerform` (rollen på et gods, ellers `null`), `valgt_maal` (`true`, når `maal` er Claudes valg), `samme_som` (nøglen, ellers `null`), `afgjort` (svarets `hvorfor`, **kun når svaret er brugt**, ellers `null`), `afvist_af_vaern` og `afvist_begrundelse` (`true` og svarets `hvorfor`, når rækken står, som reglerne eller et værn gav den, trods et svar). `findes` er også sat, når tvillingen kun står i basen.

@@ -26,6 +26,7 @@ Kommandoen (læser kun en lokal kopi; stdout og fejl er kun koder og antal):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -1325,10 +1326,14 @@ def _plan(mappe: Path) -> dict:
     ud = check_private_path(mappe / "plan.json", mappe)
     if ud.exists():
         write_private_replace(ud, IKKE_FAERDIG)
-    udtraek = _laes_udtraek(check_private_path(mappe / "udtraek.json", mappe).read_bytes())
+    raa = check_private_path(mappe / "udtraek.json", mappe).read_bytes()
     svar = check_private_path(mappe / "udsnit.json", mappe)
-    udsnit = _json(svar.read_bytes(), "FAKTATILLAEG_UDSNIT_UGYLDIGT") if svar.exists() else {}
-    plan = laeg_plan(udtraek, udsnit)
+    raa_svar = svar.read_bytes() if svar.exists() else b"{}"
+    udtraek = _laes_udtraek(raa)
+    plan = laeg_plan(udtraek, _json(raa_svar, "FAKTATILLAEG_UDSNIT_UGYLDIGT"))
+    # Arket og skriverne skal kunne se, hvad planen bygger på.
+    plan["grundlag"] = {"import_key": udtraek["import_key"], "udtraek_sha256": hashlib.sha256(raa).hexdigest(),
+                        "udsnit_sha256": hashlib.sha256(raa_svar).hexdigest()}
     write_private_replace(ud, json.dumps(plan, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     return taellinger(udtraek, plan)
 

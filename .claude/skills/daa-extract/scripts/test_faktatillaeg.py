@@ -3,6 +3,7 @@ opdigtede."""
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import random
 import re
@@ -1084,6 +1085,10 @@ def test_plan_laeser_udtraek_og_udsnit_og_skriver_kun_antal(tmp_path, capsys):
     assert kode == 0
     sti = tmp_path / "plan.json"
     plan = json.loads(sti.read_text(encoding="utf-8"))
+    grundlag = plan.pop("grundlag")
+    raa = (tmp_path / "udtraek.json").read_bytes()
+    assert grundlag == {"import_key": u["import_key"], "udtraek_sha256": hashlib.sha256(raa).hexdigest(),
+                        "udsnit_sha256": hashlib.sha256(b"{}").hexdigest()}
     assert plan == laeg(u) and privat(sti) == 0o600
     tal = json.loads(ud)
     assert tal["raekker"] == len(plan["raekker"])
