@@ -434,17 +434,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
       JOIN private.source_persona_mention pm ON pm.persona_id=p_persona AND pm.mention_role='spouse'
       JOIN private.source_mention sm ON sm.id=pm.mention_id AND strpos(v.raw,sm.verbatim_text)>0
   ), aar AS (
-    SELECT private.vielse_aar_klassisk(left(tekst,foer)) AS y FROM stykke
+    SELECT 'vielse' AS slags,private.vielse_aar_klassisk(left(tekst,foer)) AS y FROM stykke
     UNION ALL
     -- Er hovedpersonens død omtalt flere gange, gælder den seneste, og kun når alle årstal er sikre.
-    SELECT CASE WHEN bool_and(x.y IS NOT NULL) THEN max(x.y) END
+    SELECT 'doed',CASE WHEN bool_and(x.y IS NOT NULL) THEN max(x.y) END
       FROM v JOIN private.interpretation_current d ON d.source_persona_id=v.hovedperson AND d.predicate IN ('person.death','person.burial') AND d.status IN ('proposed','accepted')
       CROSS JOIN LATERAL (SELECT private.sikkert_aar(coalesce(CASE jsonb_typeof(d.value) WHEN 'string' THEN d.value#>>'{}' ELSE d.value->>'raw' END,'')) AS y) x
      WHERE d.derivation_kind='human_judgement' OR EXISTS (SELECT 1 FROM private.interpretation b
              WHERE b.interpretation_key=d.interpretation_key AND b.decision_evidence->'bekraeftet'='true'::jsonb AND b.value=d.value)
      GROUP BY v.interpretation_key)
-  SELECT m.y FROM (SELECT min(y) AS y FROM aar) m
-   WHERE (SELECT bool_and(NOT private.foedt_efter(substr(tekst,foer+navn+1),m.y-14)) FROM stykke)
+  SELECT m.y FROM (SELECT min(y) AS y,min(y) FILTER (WHERE slags='vielse') AS vielse,min(y) FILTER (WHERE slags='doed') AS doed FROM aar) m
+   -- Ingen gifter sig efter sin død: så er et af årene en andens, og intet er bevist.
+   WHERE coalesce(m.vielse<=m.doed,true) AND (SELECT bool_and(NOT private.foedt_efter(substr(tekst,foer+navn+1),m.y-14)) FROM stykke)
 $$;
 
 -- Ægtefællens fødselsår i klausulens tekst efter navnet. Modellen gengiver kun navnet i en vielse, så året står uden for dens citat, og
