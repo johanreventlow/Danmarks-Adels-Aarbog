@@ -97,7 +97,7 @@ er skrevet.
 **Hvorfor P6 og P7 aldrig ventes på (besluttet 2026-12-26 efter opgave 1).** `red_flyt_barn` og `red_vaelg_foraeldre` åbner `change_set` og beder først
 derefter om P1a. Ventede udgivelsen på P7 med P1a i hånden, stod de to og ventede på hinanden (40P01). En transaktion, der aldrig venter på P7, kan ikke
 indgå i den cyklus, heller ikke med funktioner, der kommer senere. P6 tages før P7 af samme grund: biografiens syv funktioner holder deres post og beder så
-om hele P7. Fra og med P6 venter udgivelsen altså ikke på nogen. Den eneste undtagelse er en glemt lås, se næste afsnit.
+om hele P7. Fra og med P6 venter udgivelsen altså ikke på nogen. Den eneste undtagelse er en glemt lås, se »Hvad de 300 ms kan og ikke kan«.
 
 **Prisen:** `NOWAIT` på hele tabellen viger også for den, der bare læser ændringsloggen, og for databasens egen oprydning. En gemning eller læsning, der er i
 gang netop da, stopper udgivelsen med `TILLAEG_LAAS_OPTAGET`, før noget er skrevet. Programmet prøver derfor hele transaktionen igen højst tre gange med pause
@@ -110,8 +110,9 @@ halvt. Dagens importer tager P1a delt, men venter på P1b med P4 i hånden og ra
 nævner sletningen som en kendt rest. Af alle `red_`-funktioner uden for importprogrammet er det den eneste, der tager P1-P4 i omvendt orden af udgivelsen. To veje er
 afprøvet uden 40P01:
 
-- **`red_tillaeg_laas` tager selv P4, efter P1b** i stedet for programmet. Samme orden som sletningen, og ingen skal vige. `daa-reimport` for alle profiler tages
-  stadig først og holder andre importkørsler ude. Afviger fra den globale orden (P4 efter P2) og skal skrives ind i dens blok. Anbefales af opgave 1.
+- **`red_tillaeg_laas` tager selv P4, efter P2,** i stedet for programmet. Det er den globale orden, og ingen skal vige. Sletningen tager P4 før P2, men P1a
+  eksklusiv holder den helt ude imens. Ellers er det kun importens egne funktioner, der tager dem omvendt; `daa-reimport` for alle profiler tages stadig først
+  og holder andre kørsler på de samme profiler ude (det sidste er læst, ikke afprøvet). Opgave 1's forslag.
 - **P1a som forsøg (`try`)**, dækket af de samme nye forsøg. Prisen er, at enhver, der holder P1a, også stopper udgivelsen.
 
 **Hvad de 300 ms kan og ikke kan.** Efter P7 sættes `lock_timeout` til 300 ms. Det får *udgivelsen* til at give op i stedet for at hænge på en glemt lås. Det
@@ -264,7 +265,8 @@ efter spec 11.3. Reglerne og skriveren for `event.marriage` og `event.divorce` e
 | kontrol: de to første, men P7 ventes på | den gamle form | 40P01 begge gange | fik låsene |
 | kontrol: den tredje, men P6 ventes på efter P7 | P7 `NOWAIT`, så P6 | 40P01 | fik låsene |
 | `red_slet_person_helt`, begyndt mellem P4 og P1a | den nye form | 40P01 eller lykkedes | lykkedes eller 40P01 (**åbent punkt**, »Låseformen«) |
-| samme kald, på fire tidspunkter | P1a, så P4 (tre af gangene med P1b imellem) | lykkedes | lykkedes |
+| samme kald, på tre tidspunkter | P1a, P1b, P2 og så P4 | lykkedes | lykkedes |
+| samme kald, på fire tidspunkter | P1a, evt. P1b, og så P4 før P2 | lykkedes | lykkedes |
 | samme | P1a som `try` | lykkedes | `TILLAEG_LAAS_OPTAGET` |
 | samme | dagens import: P4, P1a delt, P1b | 40P01 eller lykkedes | lykkedes eller 40P01 |
 
@@ -719,6 +721,9 @@ kræver lokal socket og ryddede `PG*`.
 - Opgave 1's lister er læst af teksten i `schema.sql`; hvad metoden ikke kan se, står i scriptets hoved. Engangsforsøget brugte en efterligning af
   `red_tillaeg_laas` med advisory-låse, P6 og P7, ikke rækkelåsene P9-P13, og én import på en lille base.
 - **Åbent:** hvordan cyklussen mellem `red_slet_person_helt` (P1a, så P4) og programmet (P4, så P1a) lukkes (»Låseformen«).
+- De øvrige advisory-låse, trinene tager efter P7, er kun læst. For kernens trin er det `daa-fact-create`, som kun importen bruger, og `daa-koordinat-genopbyg`,
+  som tages som forsøg. **7b's trin `relation` skal selv se på** `daa-postmarkering` og på `daa-embede`, `daa-gods-kopi` og `daa-gods-hoerer-under`, som fire
+  redaktørfunktioner holder, før de åbner `change_set`.
 - Hvor ofte P7 med `NOWAIT` bliver afvist i prod af læsere af ændringsloggen eller databasens egen oprydning, og om tre nye forsøg med 5 s pause er nok.
 - `private.er_kun_dato` er prøvet på formerne »4. maj 1712«, »15. okt. 1712«, »26. febr. 1712«, »1712«, »ca. 1510« og »før 1473«: alle godkendt. »15. oktbr.«,
   »4. novbr.« og en dato med sted afvises. En umulig dato (»32. maj«) godkendes som tekst; det er datolæsningen (`date_min`/`date_max`), der skal afvise
