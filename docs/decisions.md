@@ -72,6 +72,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
 - **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
   slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den.
+- **En besiddelse står kun under ejerens egen slægt** (projektejeren 26/12). En far fra Reventlow vises på sit barns slægts sider, men hans godser gør ikke. En ejer uden
+  slægt, fx en ægtefælle, følger familien. Fravalgt: at godserne følger alle, der vises på slægtens sider.
 - **En linje, der kun er slægten selv** (slægtens eneste linje med kode, og den hedder som slægten), vises ikke som linje. Reglen er generel; der står ingen koder eller id'er i programmet.
 - **Ingen databaseændring.** Design, kendte rester og rækkefølgen kode → gennemsyn → udgivelse: [designet](superpowers/specs/2026-12-25-flere-slaegter-visning-design.md).
 
