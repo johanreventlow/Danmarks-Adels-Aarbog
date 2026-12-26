@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-26 — De sidste elleve personer har fået deres plads i DAA 2018-20 (#423 punkt 13)
+
+Søskendeflokken V-82 til V-92 stod som uafklaret, fordi bogen sætter dem i samme slægtled som deres forælder. Det er rigtigt: faren er gift med sin
+brordatter. De er nu placeret i linje V, 6. slægtled, og ingen poster i udgaven er uafklarede længere. Læserne ser de samme numre og slægtled som før.
+Data i prod 26/12 ([§118](database-historik.md), #859, #865, #917).
+
 ## 2026-12-26 — Databasen er klar til redaktionens Overblik (#552 etape 3b)
 
 Databaseændring. To funktioner, som kun læser, og som kun redaktøren kan bruge: de seneste ændringer og stedernes andre navne. Intet kan ses endnu; de
@@ -274,6 +280,14 @@ Reviewet målte 795 ejerforhold, så ingen ejer mangler af den grund i dag. En t
 - To nye funktioner, `public_slaegt_personer()` og `public_slaegt_familier()`, giver de rækker, som »Er vi i familie?«, søgningen og stamtræet i dag
   henter side for side. I prod, se [§113](database-current-state.md). Læserne mærker først noget, når hjemmesiden tager dem i brug.
 - En gæst får præcis de samme rækker som før; det er prøvet række for række i prod under udrulningen.
+
+## 2026-12-23 — Våben på forsidens personkort og linjenavne uden romertal (#423)
+
+Hjemmesiden og appen (#857). Appen viser det efter næste opdatering på telefonen.
+
+- Forsidens personkort viser linjens våben foran navnet, ellers slægtens. Findes intet våben, står navnet alene. Indgiftede får intet våben.
+- Personsiden viser linjens navn uden romertal, medmindre to linjer i samme udgave hedder det samme.
+- Præsenslistens overskrifter er uændrede.
 
 ## 2026-12-23 — Importen af nye slægter finder bogens børn (7b)
 
