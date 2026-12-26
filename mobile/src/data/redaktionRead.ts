@@ -2,8 +2,8 @@
 // fact via target_type/target_id UDEN rigtig FK), så vi henter N flade queries og joiner i
 // klienten. citation→source HAR FK og nestes (spec §3). Ren joinEvidence er testbar uden net.
 import { supabase } from '../lib/supabase';
-import { laesereKanSe, GODS_ROLLER, parseYear, fmtYears, getAll, buildFamilyGraph, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview } from '@daa/core';
-import type { ParentChild, RawFamilyMember, SletAarsag, Union } from '@daa/core';
+import { laesereKanSe, GODS_ROLLER, parseYear, fmtYears, getAll, buildFamilyGraph, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview, sletSpaerringFraPreview } from '@daa/core';
+import type { ParentChild, RawFamilyMember, SletAarsag, SletSpaerring, Union } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
 import { MEDIA_AFBILDET_OBJEKT_TYPER, MEDIA_INTERNE_FELTER_BID } from './mediaKontrakt';
@@ -173,7 +173,8 @@ export type SletPreview = {
   // Fail-closed: et svar uden feltet giver kanFortrydes=false og aarsag='ukendt' (sletVejFraPreview, @daa/core).
   kanFortrydes: boolean;
   aarsag: SletAarsag | null;
-  sletningBlokeret: boolean;
+  // #860 R39-56 (spejler web): hvad der spærrer for den fortrydelige sletning (null = intet).
+  spaerring: SletSpaerring | null;
 };
 
 // "Forældre ukendt"-markering (docs/reviews/25): den aktuelle afklarede markering på en person,
@@ -398,7 +399,7 @@ export async function fetchSletPreview(personId: string): Promise<SletPreview> {
       modpartId: r.modpart_id,
     })),
     ...sletVejFraPreview(d),
-    sletningBlokeret: d.sletning_blokeret === true,
+    spaerring: sletSpaerringFraPreview(d),
   };
 }
 

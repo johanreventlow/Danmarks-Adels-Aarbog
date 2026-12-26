@@ -3,8 +3,8 @@
 // FK), så vi henter N flade queries og joiner i klienten. citation→source HAR FK og nestes.
 // joinEvidence er ren/testbar uden net.
 import { supabase } from '../supabase';
-import { laesereKanSe, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, UDEN_NAVN } from '@daa/core';
-import type { SletAarsag } from '@daa/core';
+import { laesereKanSe, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, sletSpaerringFraPreview, UDEN_NAVN } from '@daa/core';
+import type { SletAarsag, SletSpaerring } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
 import { resolveOrgEstateNames } from './public';
@@ -914,8 +914,8 @@ export type SletPreview = {
   // feltet (database fra før P11) giver kanFortrydes=false og aarsag='ukendt' (sletVejFraPreview, @daa/core).
   kanFortrydes: boolean;
   aarsag: SletAarsag | null;
-  // Narrativ-publiceringshistorik: den simple sletning afvises (PERSON_HAR_NARRATIVE_PUBLICATION_HISTORY).
-  sletningBlokeret: boolean;
+  // #860 R39-56: hvad der spærrer for den fortrydelige sletning (null = intet); sletSpaerringFraPreview, @daa/core.
+  spaerring: SletSpaerring | null;
 };
 
 // Redaktørlæsning af ét godses ejerforhold med udgave (#749). Kun til redaktionsskærme.
@@ -1021,7 +1021,7 @@ export async function fetchSletPreview(personId: string): Promise<SletPreview> {
       modpartId: r.modpart_id,
     })),
     ...sletVejFraPreview(d),
-    sletningBlokeret: d.sletning_blokeret === true,
+    spaerring: sletSpaerringFraPreview(d),
   };
 }
 

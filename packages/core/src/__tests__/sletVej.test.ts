@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sletAarsagTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletVejFraPreview, type SletAarsag } from '../sletVej';
+import { sletAarsagTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl, sletSpaerringFraPreview, sletSpaerringTekst, sletVejFraPreview, type SletAarsag } from '../sletVej';
 
 describe('sletVejFraPreview (review 37 P11)', () => {
   it('kun kan_fortrydes === true giver den fortrydelige vej', () => {
@@ -39,4 +39,26 @@ it('hver årsag har en forklaring og en vej videre', () => {
     expect(t.hvorfor.length).toBeGreaterThan(10);
     expect(t.hvordan.length).toBeGreaterThan(5);
   }
+});
+
+describe('spærring for den fortrydelige sletning (#860 R39-56)', () => {
+  it.each([
+    [{ sletning_blokeret: false, spaerring: null }, null],
+    [{ sletning_blokeret: true, spaerring: 'kandidat' }, 'kandidat'],
+    [{ sletning_blokeret: true, spaerring: 'noget_nyt' }, 'ukendt'],
+    [{ sletning_blokeret: true, spaerring: null }, 'ukendt'],
+    [{ sletning_blokeret: true }, 'publicering'], // database fra før R39-56
+    [{ sletning_blokeret: false }, null],
+    [null, null],
+  ])('forhåndsvisningen %j giver %s', (raw, ventet) => { expect(sletSpaerringFraPreview(raw)).toBe(ventet); });
+  it('læser databasens tre fejl og ikke andre', () => {
+    expect(sletSpaerringFraFejl('P0001: PERSON_SLET_SPAERRET: import — …')).toBe('import');
+    expect(sletSpaerringFraFejl('PERSON_SLET_SPAERRET')).toBe('ukendt');
+    expect(sletSpaerringFraFejl('PERSON_HAR_NARRATIVE_PUBLICATION_HISTORY')).toBe('publicering');
+    expect(sletSpaerringFraFejl('PERSON_HAR_KILDEIDENTITET: personen er mål for …')).toBe('kildeidentitet');
+    expect(sletSpaerringFraFejl('Kun redaktion')).toBeNull();
+  });
+  it('fejlteksten siger, at intet er slettet, og hvad man kan gøre', () => {
+    expect(sletSpaerringFejlTekst('kandidat')).toBe(`${sletSpaerringTekst('kandidat')} Intet er slettet. Den fulde sletning (»Slet helt«, kan ikke fortrydes) findes i web-redaktionen.`);
+  });
 });

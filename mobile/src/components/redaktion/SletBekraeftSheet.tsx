@@ -3,7 +3,7 @@
 // person forklarer arket hvorfor og henviser til web-redaktionen, og den simple sletning er slået fra.
 import { useEffect, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { sletAarsagTekst, sletKraeverSletHelt } from '@daa/core';
+import { sletAarsagTekst, sletKraeverSletHelt, sletSpaerringTekst } from '@daa/core';
 import { fetchSletPreview, type SletPreview } from '../../data/redaktionRead';
 import { erUafklaret, oversaetFejl, oversaetLaeseFejl, submitChange } from '../../data/redaktionWrite';
 import { useStore } from '../../store/useStore';
@@ -61,7 +61,7 @@ export function SletBekraeftSheet({ personId, onClose, onDeleted, onUafklaret }:
     }
   }
 
-  const fortrydelig = !!preview && preview.kanFortrydes && !preview.sletningBlokeret && !kraeverHelt;
+  const fortrydelig = !!preview && preview.kanFortrydes && !preview.spaerring && !kraeverHelt;
   const kanSlette = fortrydelig && bekraeftet && status !== 'busy';
   const helt = preview && !preview.kanFortrydes ? sletAarsagTekst(preview.aarsag ?? 'ukendt') : null;
 
@@ -96,9 +96,9 @@ export function SletBekraeftSheet({ personId, onClose, onDeleted, onUafklaret }:
         {fortrydelig ? (
           <Body size={13} style={{ marginBottom: 8 }}>Personen og dens oplysninger fjernes. Historikken gemmes, så sletningen kan fortrydes under »Slettede personer« i web-redaktionen. Skal oplysningerne også ud af historikken (GDPR), så brug »Slet person…« i web-redaktionen.</Body>
         ) : null}
-        {preview?.kanFortrydes && preview.sletningBlokeret ? (
+        {preview?.kanFortrydes && preview.spaerring ? (
           <Mono size={11} color={Colors.danger} style={{ marginBottom: 8 }}>
-            Personen har narrativ-publiceringshistorik og kan ikke slettes her. Brug »Slet person…« i web-redaktionen.
+            {sletSpaerringTekst(preview.spaerring)} Den fulde sletning (»Slet helt«, kan ikke fortrydes) findes kun i web-redaktionen: brug »Slet person…« dér.
           </Mono>
         ) : null}
         {fortrydelig && preview && (preview.antalRelationer > 0 || preview.antalFacts > 0
