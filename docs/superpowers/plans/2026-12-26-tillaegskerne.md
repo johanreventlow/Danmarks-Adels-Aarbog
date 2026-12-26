@@ -52,6 +52,10 @@ godkendelsen af én og samme import. Kernen bruger dem ikke.
   `bogtekst_steder()` (prøven `register_daekker_katalog`).
 - Nye offentlige `red_*`-funktioner: de tre lister (allow-listen i `db-rls.sql`, listerne i `db-verify.sql`, rettighedsblokken i `db-migrations.sql`). En
   offentlig funktion med et andet navn skal på `c1`-listen; kernen laver ingen.
+- Databaseblokke: ingen `DROP TRIGGER` (heller ikke `IF EXISTS`) på en eksisterende tabel. Opret triggeren, hvis den mangler i `pg_trigger`, og ret ellers kun
+  dens funktion. Sætninger, der låser eksisterende tabeller, står **sidst** i blokken. Set 26/12 ved #943: `DROP TRIGGER IF EXISTS` tog i prod
+  `AccessExclusiveLock` på tabellen, men ikke lokalt, og blokken (97 sætninger) tog 23 s mod 0,2-0,6 s lokalt. Låsene holdes til COMMIT, så så længe venter
+  læserne.
 - Al DDL i prod: frisk sikkerhedskopi (`kraev-frisk`), generalprøve på kopi, navngiven blok, `get_advisors` bagefter, derefter merge.
 - Hver ny prøvefil kører i `ci.yml` eller står i `tests/ikke-i-ci.txt` med grund. Hver opgave slutter med ét commit (beskeden står i rækkefølgetabellen), uden
   attribution.
@@ -725,7 +729,11 @@ kræver lokal socket og ryddede `PG*`.
 - [ ] Skriv verify-enheden: triggere, klasser, rettigheder (kun `authenticated` på de fire `red_`-funktioner, intet til `anon`), art-listen, nul rækker i
       `tillaeg_udgivelse`, og for hvert udgivet tillæg: alle egne vielser og skilsmisser har `vaerdi_tekst` og `objekt_id` NULL og en `date_raw`, der er NULL
       eller en ren dato. En opdigtet overtrædelse gør enheden rød.
-- [ ] Mål på en kopi, som projektejeren giver adgang til: blokkenes låsetid (højst 1 s for læsere) og udgivelsens varighed (højst 30 s) med målingen fra
+- [ ] Prøv i `test-tillaeg-upgrade.sh`, at ingen af de tre blokke indeholder `DROP TRIGGER` på en tabel, der findes i forvejen, og at de sætninger, der låser
+      eksisterende tabeller (`CREATE TRIGGER` på `creation_import`, `ALTER TABLE` på `creation_import_godkendelse` og CHECK-listen på
+      `creation_import_disposition`), står efter alle funktioner og nye tabeller.
+- [ ] Mål på en kopi, som projektejeren giver adgang til: blokkenes låsetid (højst 1 s for læsere, regnet fra den første sætning, der låser en eksisterende
+      tabel, til COMMIT; den lokale tid siger intet om prod, se Global Constraints) og udgivelsens varighed (højst 30 s) med målingen fra
       opgave 8.
 - [ ] Skriv i runbooken, **hvornår** en udgivelse må køre: når ingen redigerer, og aldrig samtidig med en anden prod-ændring. En redaktør, der gemmer imens,
       venter og kan efter ca. 8 s få en fejl; så gemmer hun igen. `TILLAEG_LAAS_OPTAGET` (efter programmets egne nye forsøg):
