@@ -51,7 +51,7 @@ zsh tools/slaegtsmedlem-uden-linje-ddl/koer-blok.zsh --efter
 
 1. Kør Supabases `get_advisors` (Claude kan gøre det). Den kan nævne `public_slaegtsmedlemmer_uden_linje` som en funktion, gæster kan kalde med ejerens
    rettigheder; det er meningen (`docs/decisions.md` 2026-12-26).
-2. Merge PR'en, når #950 er merget (blokken bygger på dens SQL), og se en af de syv personer og slægtens side som gæst. Forsidens færdige fil fornyes af sig selv.
+2. Merge PR'en, og se en af de syv personer og slægtens side som gæst. Forsidens færdige fil fornyes af sig selv.
 3. Skriv det næste afsnit i `docs/database-historik.md`, opdatér `docs/database-current-state.md`, og slet dumpet, når udrulningen er bekræftet.
 
 ## 4. Hvis noget går galt

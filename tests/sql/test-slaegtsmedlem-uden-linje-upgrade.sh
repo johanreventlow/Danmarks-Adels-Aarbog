@@ -10,7 +10,7 @@
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
 #   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor ugift-union, slet-spaerring, vielse-synlighed, import-dato-omkring, redaktion-etape3, fakta-laeseregel og import-maaling er rullet tilbage.
 set -euo pipefail
-PROD_SQL=e5aac622d561adc7ed41cb17854096c9a5ba0ae6     # det commit, hvis SQL er i prod (efter 26/12, PR #950, ugift-union)
+PROD_SQL=d485d947ed8506211d2810c3bf4f43865b0f44f7     # det commit, hvis SQL er i prod (efter 26/12, PR #950, ugift-union)
 
 name=${1:?database-praefiks}
 fail() { echo "SLAEGTSMEDLEM_UDEN_LINJE_UPGRADE_FAIL: $1" >&2; exit 1; }
