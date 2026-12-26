@@ -228,4 +228,5 @@ kædeprøven køres igen, når 7b's import er færdig, og **før** prøveimporte
 - [x] `par`: et valgfrit femte felt med stedet i forælderens post, `[fra, til]`; ellers hele posten, når den er ét tekststykke.
 - [ ] Dækningen må kun kaldes med `SET LOCAL enable_nestloop=off`.
 - [x] `ikke_par`: `[[barn, begrundelse]]` bliver til svaret `par_forkert`; programmet henter selv `input_sha256` fra krydstjekket. Prøvet med en attrap (`test_proeveimport_par.py`), endnu ikke i en database.
-- [x] Kontrollen af forældre læser bogens form og trykfejl fra opsætningens `opdeling` (`{"form": "fortloebende", "rettelser": {…}}`). Profilerne og posterne får dem på 1929-grenen.
+- [x] Kontrollen af forældre læser bogens form og trykfejl fra opsætningens `opdeling` (`{"form": "fortloebende", "rettelser": {…}}`). Profilerne og posterne får dem på 1929-grenen. Indtil de to grene mødes, afvises `opdeling` her (`PROEVE_OPDELING`).
+- [ ] Design: `docs/superpowers/specs/2026-12-26-importstart-nye-boeger-design.md`. Bygges først, når prøveimporten er grøn.
