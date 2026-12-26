@@ -63,12 +63,13 @@ ikke af det.
 
 - `STOP VT_INGEN_FRISK_KOPI`: tag en ny kopi med `kopi`, og kør igen. Intet er ændret.
 - `STOP VT_RULLET_TILBAGE` med `FEJL SQLSTATE 55P03`: låsen kom ikke efter 10 forsøg. Intet er ændret; prøv igen, når der er færre på siden.
-- `STOP VT_RULLET_TILBAGE` med `FEJL SQLSTATE 57014`: en del tog længere end sin grænse, mens tabellerne var låst. Intet er ændret; prøv igen, når der er færre på siden.
+- `STOP VT_RULLET_TILBAGE` med `FEJL SQLSTATE 57014`: en del tog længere end sin grænse, eller kaldet blev afbrudt, før COMMIT. Intet er ændret; prøv igen, når der er færre på
+  siden. Kommer fejlen under eller efter COMMIT, skriver scriptet i stedet `STOP VT_UDFALD_UKENDT`.
 - `STOP VT_EFTER`: blokken er lagt på, men den fulde kontrol er rød. Rul tilbage med `fortryd-ddl --jeg-mener-det`.
 - `STOP VT_UDEN_DATO`: så mange vielser ville miste deres dato. Intet er ændret; se »Før udrulningen«.
 - `STOP VT_BLAASTEMPLET`: så mange stempler har en anden tekst end de faste. Intet er ændret; se »Før udrulningen«.
 - `STOP VT_RULLET_TILBAGE` ellers: hele transaktionen er rullet tilbage. Koden over linjen siger hvorfor; udskriften ligger i `~/.private/vielse-tekst/`.
-- `STOP VT_UDFALD_UKENDT`: kør `--foer`. Grøn betyder, at intet blev lagt på; `VT_FOER_BLOK_FINDES` betyder, at det blev det (ved en
+- `STOP VT_UDFALD_UKENDT`: forbindelsen gik tabt, eller fejlen kom under eller efter COMMIT, så ændringen kan være gennemført. Kør `--foer`. Grøn betyder, at intet blev lagt på; `VT_FOER_BLOK_FINDES` betyder, at det blev det (ved en
   udrulning: kør `--efter`; ved en tilbagerulning: kør den igen).
 - **Tilbagerulning:** `zsh tools/vielse-tekst-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det` (kører `2026-12-26-vielse-tekst-ddl-fortryd.sql`). Reglen fra §121 gælder igen; data er
   urørte. Den prøver op til 100 gange, hvis siden er travl, og kræver en frisk kopi: kør `kopi` først, hvis den stopper med `VT_INGEN_FRISK_KOPI`. Kør derefter `--fritekst` fra

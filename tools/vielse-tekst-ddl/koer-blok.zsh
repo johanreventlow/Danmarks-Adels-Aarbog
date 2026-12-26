@@ -241,6 +241,8 @@ laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-tra
   tal $ud.txt
 }
 enhed() { laes verify$1 $T/enhed.sql 'OK: vielse-tekst — ' && print "OK verify: enheden vielse-tekst er grøn"; }
+# Linjen med tiden er det sidste før COMMIT. Står den der, kan COMMIT være gennemført, selv om psql melder en fejl.
+ved_commit() { grep -qE '^MAAL (blok_til_commit|fortryd) ' $1; }
 transaktion() {  # <navn> <psql-argumenter…>: alt eller intet. Argumenterne køres uden låse; til sidst MED_LAASE, som selv slutter med COMMIT
   local navn=$1 ud=$UD/$1-$STEMPEL rc=0 t n
   shift
@@ -249,8 +251,8 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet. Argumenterne k�
   for (( n = 1; ; n++ )); do
     rc=0; t=$EPOCHREALTIME
     "${P[@]}" -c 'BEGIN ISOLATION LEVEL REPEATABLE READ' "${GRAENSER[@]}" "$@" -c "$MED_LAASE" > $ud.txt 2> $ud.fejl.txt || rc=$?
-    # 55P03: låsen kom ikke i tide; 40P01: databasen afbrød os. Begge dele er rullet helt tilbage.
-    (( (rc == 1 || rc == 3) && n < FORSOEG )) && grep -qE 'ERROR: +(55P03|40P01):' $ud.fejl.txt || break
+    # 55P03: låsen kom ikke i tide; 40P01: databasen afbrød os. Begge dele er rullet helt tilbage, når COMMIT ikke var nået.
+    (( (rc == 1 || rc == 3) && n < FORSOEG )) && ! ved_commit $ud.txt && grep -qE 'ERROR: +(55P03|40P01):' $ud.fejl.txt || break
     sleep 1
   done
   print "ANTAL ${navn//-/_}_forsoeg $n"
@@ -267,6 +269,9 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet. Argumenterne k�
     fi
     if tabt $rc $ud.fejl.txt; then
       stop VT_UDFALD_UKENDT "forbindelsen gik tabt under $navn. $UKENDT"
+    fi
+    if ved_commit $ud.txt; then
+      stop VT_UDFALD_UKENDT "$navn fejlede under eller efter COMMIT, så ændringen kan være gennemført. $UKENDT"
     fi
     stop VT_RULLET_TILBAGE "$navn er IKKE gennemført; hele transaktionen er rullet tilbage, og intet er ændret (udskrift $ud.fejl.txt)"
   fi
