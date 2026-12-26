@@ -1,10 +1,10 @@
 # Changelog
 
-## 2026-12-26 — Forældre, der ikke var gift
+## 2026-12-26 — En linjegrundlægger vises i sin egen linje, med dens våben
 
-En mor eller far til børn født uden for ægteskab kan nu registreres uden at blive vist som ægtefælle. Børnene står under »Med … (uden for ægteskab)« hos begge
-forældre, og den anden forælder får ingen titel efter ægteskab. Redaktøren vælger »uden for ægteskab« under Familie, også på en familie, der allerede findes.
-Alle andre familier vises som før. Gælder hjemmesiden, og telefonen efter næste opdatering af appen. Databaseændring: blok `ugift-union`.
+Den, der grundlagde en ny linje, står to gange i bogen: i linjen, han blev født i, og først i sin egen. Personsiden nævnte begge linjer og viste slægtens våben. Nu
+viser brødkrummen, kortet med våbnet og forsidens personkort kun hans egen linje. Begge steder i bogen står fortsat under kilderne. På telefonen efter
+næste opdatering af appen.
 
 ## 2026-12-26 — Tre måletests rydder op efter sig selv (#947)
 
@@ -19,10 +19,21 @@ en fejl i oprydningen gør testen rød. Kontrollerne er uændrede. Ingen ændrin
 - Forhåndsvisningen og sletningen bruger nu samme regel i databasen, og en kontrol bliver rød, hvis en ny tabel kan spærre uden at stå i reglen.
   I prod 26/12 ([§122](database-historik.md)).
 
+## 2026-12-26 — Forældre, der ikke var gift
+
+En mor eller far til børn født uden for ægteskab kan nu registreres uden at blive vist som ægtefælle. Børnene står under »Med … (uden for ægteskab)« hos begge
+forældre, og den anden forælder får ingen titel efter ægteskab. Redaktøren vælger »uden for ægteskab« under Familie, også på en familie, der allerede findes.
+Alle andre familier vises som før. Gælder hjemmesiden, og telefonen efter næste opdatering af appen. Databaseændring: blok `ugift-union`.
+
 ## 2026-12-26 — En besiddelse står kun under ejerens egen slægt
 
 En fars godser stod også under hans barns slægt, når den var en anden, fordi nær familie vises på slægtens sider. Nu står de kun under hans egen. En ejer uden egen
 slægt, fx en ægtefælle, følger stadig familien. Gælder listen over besiddelser og kortet på hjemmesiden; på telefonen efter næste opdatering af appen.
+
+## 2026-12-26 — En slægts personliste har kun slægtens egne og deres ægtefæller
+
+En far eller ægtefælle fra en anden slægt stod på listen og blev talt med. Nu står han kun hos sin egen slægt, men stadig i stamtræet, så man kan se, hvor slægten kommer
+fra. En ægtefælle uden egen slægt er med som før. Gælder også slægtens kort og blade fra Aarbogen; på telefonen efter næste opdatering af appen.
 
 ## 2026-12-26 — En vielse skjules ikke længere af et barn (#883, B0)
 

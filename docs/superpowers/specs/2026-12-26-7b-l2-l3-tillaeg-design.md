@@ -75,7 +75,7 @@ godkendelsestillægget i L1b (kædetrinnet `tillaeg`, `TILLAEG_ARTER` i `build_i
 
 ## 4. Omfang
 
-Bogen gav 1.409 forslag: 206 er accepteret i L1b (navn, fødsel, død), og 195 af dem blev til fakta, 87 var grundlag for familierne (vielserne bruges igen til dato og sted), 495 er omtaler (bruges kun til at slå navne op), 294 hører til L4, og 327 er L2 og L3's.
+Bogen gav 1.470 forslag (målt 26/12; de 1.409, regnestykket her bygger på, mangler 61 om børn og ægteskaber, som alligevel er uden for L2 og L3): 206 er accepteret i L1b (navn, fødsel, død), og 195 af dem blev til fakta, 87 var grundlag for familierne (vielserne bruges igen til dato og sted), 495 er omtaler (bruges kun til at slå navne op), 294 hører til L4, og 327 er L2 og L3's.
 De 327 er 276 nye fakta, godser og embeder, 7 enkelttilfælde, 26, der bliver i biografien, og 18 på andre personer. De 48 vielser i tabellen er talt med under de 87.
 
 **Målt i prod 26/12, forslag på de 137 personer.** Det er forslag, ikke rækker: et embede og dets udnævnelse kan være samme oplysning (A2).
@@ -141,7 +141,7 @@ Følgen for Bardenfleth og Ahlefeldt: de udgiver først deres slægt og får fak
 
 1. **Udvælg** (læsende): alle gældende forslag fra grundlagsimporten i leverancens kategorier, med person, bogpost, side og det, databasen har.
 2. **Del op.** Et gods- eller embedsforslag er ofte en hel sætning. Rolle, periode og navn udpeges som **udsnit med tegnpositioner i forslagets egen tekst**; serveren klipper teksten ud selv, som
-   ægtefællens navn i dag (`spouse_name`, `name_from`/`name_to`). Så kan et ord, bogen ikke har, aldrig blive skrevet. Udpegningen laves af faste regler (`tools/godser-471/forslag.py` kan
+   ægtefællens navn i dag (`spouse_name`, `name_from`/`name_to`). Så kan et ord, bogen ikke har, ikke blive skrevet stille. Eneste undtagelse er en læst værdi (`laest`), fx året bag »s.å.«: den vises i arket ved siden af bogens ord og skrives kun, når projektejeren har godkendt arket. Udpegningen laves af faste regler (`tools/godser-471/forslag.py` kan
    genbruges til godser) og ellers af Claude lokalt.
 3. **Slå op** (L3 og steder): afsnit 8.
 4. **Sammenlign** med databasen: afsnit 6.
@@ -150,7 +150,7 @@ Følgen for Bardenfleth og Ahlefeldt: de udgiver først deres slægt og får fak
 7. **Udgiv** i én transaktion (T7): nye godser og organisationer, alle fakta eller relationer, `red_import_skrevet` og aktivering. Fejler ét led, skrives intet.
 
 **Dækning (K12):** tillægget får sin egen kontrol. Hvert forslag i leverancens kategorier under grundlagsimporten skal enten være skrevet eller have en grund fra en lukket liste: `findes_i_forvejen`,
-`samme_som_andet_forslag`, `bliver_i_biografien`, `person_findes_i_forvejen`, `person_ukendt`, `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `indtastet_i_redaktionen`, `ikke_et_gods`, `afvist`. Kontrollen ligger i **databasen**, i `red_import_skrevet`,
+`samme_som_andet_forslag`, `bliver_i_biografien`, `person_findes_i_forvejen`, `person_ukendt`, `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `intet_embede`, `indtastet_i_redaktionen`, `ikke_et_gods`, `afvist`. Kontrollen ligger i **databasen**, i `red_import_skrevet`,
 og ikke kun i værktøjet; i dag ville den godkende et tomt tillæg. Ét hul stopper udgivelsen. Det er samtidig færdigkravet fra 1/12-designet.
 
 **Varighed og afbrydelse** (foreslåede grænser)**:** mens udgivelsen kører, kan ingen redaktør gemme. Den tidsmåles på kopien og må højst tage 30 sekunder dér. I prod opgiver den efter 5 sekunder, hvis den ikke får låsene, og stopper efter 60 sekunder.
@@ -169,6 +169,25 @@ dubletter op, så det gør scriptet først.
 
 **Adelsnavnet ændrer det navn, læseren ser:** en person med adelig titel på linjen vises som fornavn, titel og linjens adelsnavn (`adelsnavn.ts`). To forskellige navne på samme linje slår reglen fra. Der er fire forslag og tre nye
 linjer, så projektejeren ser i arket, hvilket navn hver linje får, og hvem det ændrer.
+
+### 5.5 Claudes svar, værnene og hvad de kommende skrivere skal vide
+
+De lokale værktøjer lægger Claudes svar (`udsnit.json`) oven på faste regler. Formaterne står i byggeplanen.
+
+- **`maal`** er valget af et gods eller en organisation, der findes. Fandt opslaget flere, vælges blandt dem; ramte det ét, kan et andet ikke vælges. `valgt_maal` viser, at valget er Claudes.
+- **`art`** bruges kun, når godset er nyt. Uden arten i teksten eller svaret er den ukendt; »gård« gættes aldrig.
+- **`ejerform`** er rollen på et gods. Siger teksten pant, forlening, leje, forpagtning eller andel, skal svaret sige den.
+- **`grund`** lukker en række uden at skrive. Den gælder kun rækker, hvis tekst kan læses, og ikke rækker, sorteringen selv har lukket.
+- **Værnene** går forud for ethvert svar: ikke død eller privat, kladde eller alias, fakta og forhold, der ikke er afklaret, en anden værdi i databasen, og intet dobbelt forhold. De rækker afgør kun projektejeren. Et svar kan heller ikke løse reglernes kort ved at udelade en del. Planen viser et afvist svar som `afvist_af_vaern` med begrundelsen.
+
+**En skriver skal vide:**
+
+1. `plan.json` har ikke bogens tekst. Teksten hentes fra forslaget i databasen.
+2. Positionerne i `dele` er regnet i den unormaliserede tekst, i Unicode-tegn, `[fra, til)`.
+3. `laest` går forud: står et delnavn der, bruges den værdi og ikke noget klip af teksten.
+4. En række med `delresultater` har tomme felter øverst. Alt, der skrives, står i delresultaterne.
+5. `plan.json` siger i `grundlag`, hvilken import, hvilket udtræk og hvilke svar den bygger på (`import_key` og to sha256). En skriver skal tage et nyt udtræk og stoppe, hvis det afviger; forslagenes `version` står i udtrækket.
+6. Et floruit eller en dato med `laest` skrives med den læste værdi alene. Forslagets egen tekst kan handle om en anden person og må ikke gemmes som datoens tekst.
 
 ## 6. Ingen dubletter mod redaktøren
 

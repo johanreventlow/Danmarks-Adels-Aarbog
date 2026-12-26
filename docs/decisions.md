@@ -2,6 +2,21 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: en linjegrundlægger hører til den linje, han grundlagde (2026-12-26)
+
+- **Projektejeren 26/12:** den, der er født i én linje og grundlægger en ny, vises i den nye, også med dens våben. *Afløser* reglen fra 2026-12-07 om, at to
+  linjer med hver sit våben giver slægtens.
+- **Reglen:** står personen i flere linjer i samme udgave, gælder den, hvor slægtleddet er lavest (`gaeldendeLinjeRaekker`), som i etiketten over navnet. Kan
+  slægtleddene ikke skille linjerne, vises de alle, og våbnet er slægtens.
+- **Kun visningen.** Begge placeringer bevares i data, under kilderne og i linjernes personlister.
+
+## BESLUTTET: en fortrydelig personsletning afvises, når bogens spor peger på personen (2026-12-26)
+
+- Er en person koblet til eller foreslået som match til en post i en trykt årbog, har den en publiceringshistorik eller er den oprettet af en import,
+  afviser `red_slet_person` med en årsag, og forhåndsvisningen viser den før klikket (#860 R39-56). Kun »Slet helt« er mulig.
+- **Fravalgt:** at rydde koblinger og forslag i den fortrydelige sletning. De er en del af dokumentationen for, hvor oplysningerne kommer fra.
+- Reglen står ét sted, `private.person_slet_spaerring`. Verify-enheden `slet-spaerring` bliver rød, hvis en ny fremmednøglekolonne kan spærre uden at stå på listen.
+
 ## BESLUTTET: forældre, der ikke var gift, er en egen art familie (blokken `ugift-union`, 2026-12-26)
 
 > Projektejeren valgte samme dag at bygge det til web og mobil. Anledningen er børn født uden for ægteskab, der selv blev adlet.
@@ -12,13 +27,6 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Er parret også gift i en anden familie, tæller ægteskabet.** Har samme par en familie pr. udgave, skal alle derfor markeres.
 - **Et ugift par uden børn vises ikke på siden.** Forbindelsen ses kun som overskrift over fælles børn.
 - **`red_set_familie_type` er kun for redaktøren.** Gæster får kun id'erne på de markerede familier gennem de to læsefunktioner, de allerede har adgang til; ingen ny anon-adgang.
-
-## BESLUTTET: en fortrydelig personsletning afvises, når bogens spor peger på personen (2026-12-26)
-
-- Er en person koblet til eller foreslået som match til en post i en trykt årbog, har den en publiceringshistorik eller er den oprettet af en import,
-  afviser `red_slet_person` med en årsag, og forhåndsvisningen viser den før klikket (#860 R39-56). Kun »Slet helt« er mulig.
-- **Fravalgt:** at rydde koblinger og forslag i den fortrydelige sletning. De er en del af dokumentationen for, hvor oplysningerne kommer fra.
-- Reglen står ét sted, `private.person_slet_spaerring`. Verify-enheden `slet-spaerring` bliver rød, hvis en ny fremmednøglekolonne kan spærre uden at stå på listen.
 
 ## BESLUTTET: importen forstår de ældre årbøgers »o. 1550« og »falden 1500« (blokken `import-dato-omkring`, 2026-12-25)
 
@@ -96,6 +104,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
 - **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
   slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den.
+- **En person fra en anden slægt står ikke på slægtens personliste** (projektejeren 26/12, om en Reventlow, der er far til den første Revenfeld). Han tælles heller ikke med
+  og har ikke steder på slægtens kort eller kort i dens feed, men stamtræet viser ham stadig som forælder eller ægtefælle. En ægtefælle uden egen slægt er med som før.
 - **En besiddelse står kun under ejerens egen slægt** (projektejeren 26/12). En far fra Reventlow vises på sit barns slægts sider, men hans godser gør ikke. En ejer uden
   slægt, fx en ægtefælle, følger familien. Fravalgt: at godserne følger alle, der vises på slægtens sider.
 - **En linje, der kun er slægten selv** (slægtens eneste linje med kode, og den hedder som slægten), vises ikke som linje. Reglen er generel; der står ingen koder eller id'er i programmet.
