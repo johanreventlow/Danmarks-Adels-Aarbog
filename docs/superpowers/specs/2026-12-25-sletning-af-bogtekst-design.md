@@ -214,6 +214,8 @@ Alt med opdigtede personer i en syntetisk testbase:
 16. **Alt på listen kan ses.** Uddraget viser teksten på hver linje med en nøgle, også dem, der ikke kan dækkes, og på linjens steder. Værnet prøves begge veje: en række i `private` fra en umærket bog, en kolonne uden for registret og en fremmed tabel afvises.
 17. **Kilden gør intet tavst.** Påstande, citater, rettelser, relationer, beskrivelser, biografier og deres tidligere udgaver uden et eneste navn, med både en mærket og en umærket kilde, kun en umærket og en ukendt: hver har sin linje, og kun det mærkede citat kan vælges.
     Er alle kilder mærkede, er alt dækket, og der er ingen linje. Et felt, der er dækket helt, er ikke på listen med et valg, prøvet på hver grund.
+18. **Dækningen bryder ingen regel.** Ellers skrev PostgreSQL rækken med bogens ord i fejlen og i serverloggen. Hver CHECK på en kolonne, der kan dækkes, prøves med tekst, tal, tomme og sammensatte JSON-værdier: holder den før, holder den efter.
+    Hver kolonne i hver række fra de mærkede kilder dækkes i ét kald med alle triggere, NOT NULL og unikke nøgler, også hændelser med lige lange nøgler. De tre unikke nøgler med en kolonne, der kan dækkes, står i testen, så en ny kræver en ny prøve.
 
 Ændringen i prod kræver sit eget ja, efter en prøve på en lokal kopi.
 

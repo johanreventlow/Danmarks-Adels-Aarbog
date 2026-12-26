@@ -32651,7 +32651,8 @@ BEGIN
       IF r.tabel LIKE 'private.%' THEN
         INSERT INTO private.bogtekst_tilladelse(xid,backend_pid,tabel,pk) SELECT pg_current_xact_id(),pg_backend_pid(),r.tabel,x->'pk' FROM jsonb_array_elements(v_aendret) x;
       END IF;
-      SELECT string_agg(format('%1$I=CASE WHEN jsonb_typeof(d.x->''ny''->%1$L)=''null'' THEN t.%1$I ELSE '||CASE WHEN a.atttypid='jsonb'::regtype THEN 'd.x->''ny''->%1$L' WHEN a.atttypid='text[]'::regtype THEN 'ARRAY(SELECT jsonb_array_elements_text(d.x->''ny''->%1$L))' ELSE 'd.x->''ny''->>%1$L' END||' END',a.attname),',')
+      -- Et bart tal i en JSON-kolonne bliver til JSON-værdien null, og det er ikke en tom kolonne.
+      SELECT string_agg(format('%1$I=CASE WHEN t.%1$I IS NOT NULL THEN '||CASE WHEN a.atttypid='jsonb'::regtype THEN 'd.x->''ny''->%1$L' WHEN a.atttypid='text[]'::regtype THEN 'ARRAY(SELECT jsonb_array_elements_text(d.x->''ny''->%1$L))' ELSE 'd.x->''ny''->>%1$L' END||' END',a.attname),',')
         INTO v_saet FROM pg_attribute a WHERE a.attrelid=to_regclass(r.tabel) AND a.attnum>0 AND NOT a.attisdropped AND a.attname=ANY(r.kolonner);
       EXECUTE format('UPDATE %1$s t SET %2$s FROM jsonb_array_elements($1) d(x) CROSS JOIN LATERAL jsonb_populate_record(NULL::%1$s,d.x->''pk'') k WHERE %3$s',r.tabel,v_saet,r.samme) USING v_aendret;
       v_raekker:=v_raekker+jsonb_array_length(v_aendret);

@@ -3509,9 +3509,8 @@ BEGIN
   END LOOP;
   RETURN (SELECT 'bliver stående med et valg: '||string_agg(concat_ws(' ',k->>'grund',k->>'tabel',k->>'kolonne'),', ') FROM jsonb_array_elements(v) k);
 END $$;
--- Hver tabel, der kan vælges, som den står og i loggen: samme valg dækker, når rækkens kilde er mærket, og intet, når kun en anden er det.
-CREATE FUNCTION pg_temp.r_kun_maerket_kilde() RETURNS text LANGUAGE plpgsql AS $$
-DECLARE r record; v_r jsonb; v_pk jsonb; v jsonb:='[]'; v_f jsonb; v_s bigint; v_ude text[]:='{}'; v_svar text; v_tom text:=''; v_aldrig text:=''; v_a bigint; v_id bigint;
+CREATE FUNCTION pg_temp.fyld_tabeller() RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_a bigint; v_id bigint; v_replica text:=current_setting('session_replication_role');
 BEGIN
   PERFORM set_config('session_replication_role','replica',true);
   -- De offentlige tabeller, fixturen ingen rækker har i, får en fra en mærket liste.
@@ -3525,6 +3524,14 @@ BEGIN
   INSERT INTO private.entity_description_source(description_id,source_record_id,citation_note) VALUES (v_id,bogtekst_test.uid('record1_A'),'Zaxaria');
   INSERT INTO public.import_korrektion(import_key,record_key,felt,input_fingerprint,importeret,korrigeret,status) SELECT import_key,'x','navn',repeat('a',32),'"Zaxaria"','"Zaxaria"','rettet' FROM public.source WHERE id=bogtekst_test.id('liste1');
   INSERT INTO public.lineage(source_id,navn,canonical_label) VALUES (bogtekst_test.id('liste1'),'Zaxaria','Zaxaria');
+  PERFORM set_config('session_replication_role',v_replica,true);
+END $$;
+-- Hver tabel, der kan vælges, som den står og i loggen: samme valg dækker, når rækkens kilde er mærket, og intet, når kun en anden er det.
+CREATE FUNCTION pg_temp.r_kun_maerket_kilde() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r record; v_r jsonb; v_pk jsonb; v jsonb:='[]'; v_f jsonb; v_s bigint; v_ude text[]:='{}'; v_svar text; v_tom text:=''; v_aldrig text:='';
+BEGIN
+  PERFORM set_config('session_replication_role','replica',true);
+  PERFORM pg_temp.fyld_tabeller();
   FOR r IN SELECT tabel,min(kolonne) FILTER (WHERE kolonne NOT IN ('record_label','column_label','noegle')) AS kolonne,bool_and(handling='daek_json') AS json FROM private.bogtekst_steder() WHERE handling LIKE 'daek%' AND tabel<>'public.change_event' GROUP BY 1 ORDER BY 1 LOOP
     EXECUTE format('SELECT to_jsonb(t) FROM %s t ORDER BY private.bogtekst_kilde(%L,to_jsonb(t)) IN (SELECT source_id FROM private.bogtekst_sletbar) DESC NULLS LAST,t.%I IS NULL LIMIT 1',r.tabel,r.tabel,r.kolonne) INTO v_r;
     IF v_r IS NULL THEN v_tom:=concat_ws(' ',nullif(v_tom,''),r.tabel); CONTINUE; END IF;
@@ -3547,6 +3554,64 @@ BEGIN
     pg_temp.ens('tabeller uden rækker',v_tom,'private.legacy_placement_disposition private.narrative_legacy_publication private.reimport_case_authorization private.reimport_case_event private.source_record_revision_event private.text_revision_reconciliation'),
     -- Redaktørens og brugernes egne ord, hændelsens log (fixturens rækker siger ikke hvilken biografi) og det, der kun dækkes med sin post.
     pg_temp.ens('kan aldrig vælges',v_aldrig,'private.narrative_record_cutover_receipt, private.source_mention, public.change_event change_set, public.change_event haendelse, public.change_event note, public.change_event person_external_id, public.change_event story, public.change_event suggestion, public.change_set, public.note, public.story, public.suggestion'));
+END $$;
+-- Reglerne i databasen (opgave 8f): bryder en dækket række en af dem, skriver PostgreSQL rækken i fejlen (»Failing row contains …«), også i
+-- serverloggen. Hver CHECK på en kolonne, der kan dækkes, prøves med hver af værdierne, både i en række fra fixturen og i en tom: holder den
+-- før, skal den holde efter. De unikke nøgler står her med vilje, så en ny kræver en ny prøve.
+CREATE FUNCTION pg_temp.r_regler_check() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r record; v_raekke jsonb; v_r jsonb; v_ny jsonb; v_celler jsonb; v_v jsonb; b boolean; e boolean; n int:=0; v_f text[]:='{}'; v_proevet boolean;
+BEGIN
+  PERFORM pg_temp.fyld_tabeller();
+  FOR r IN SELECT s.tabel,c.conname,pg_get_expr(c.conbin,c.conrelid) AS udtryk,jsonb_object_agg(s.kolonne,s.handling) AS kolonner FROM private.bogtekst_steder() s JOIN pg_attribute a ON a.attrelid=s.tabel::regclass AND a.attname=s.kolonne
+      JOIN pg_constraint c ON c.conrelid=a.attrelid AND c.contype='c' AND a.attnum=ANY(c.conkey) WHERE s.handling IN ('daek_tekst','daek_json') GROUP BY 1,2,3 LOOP
+    n:=n+1; v_proevet:=false;
+    FOR v_raekke IN EXECUTE format('(SELECT to_jsonb(t) FROM %s t LIMIT 20) UNION ALL SELECT ''{}''::jsonb',r.tabel) LOOP
+      FOR v_v IN SELECT x FROM unnest(ARRAY['"x"','" x "','"To ord\nmed linjeskift."','{"a":"x"}','{"a":1}','{"a":{}}','{"a":null}','["x"]','[]','1730','true','{"x":["y",{"z":2}]}']::jsonb[]) x LOOP
+        SELECT v_raekke||jsonb_object_agg(k,v_v),jsonb_agg(jsonb_build_object('kolonne',k,'regel',CASE h WHEN 'daek_json' THEN 'json_hel' ELSE 'hel' END)) INTO v_r,v_celler FROM jsonb_each_text(r.kolonner) x(k,h) WHERE h='daek_json' OR jsonb_typeof(v_v)='string';
+        CONTINUE WHEN v_r IS NULL;
+        v_ny:=private.bogtekst_daekket_raekke(r.tabel,v_r,v_celler);
+        EXECUTE format('SELECT (%1$s) IS NOT FALSE FROM jsonb_populate_record(NULL::%2$s,$1)',r.udtryk,r.tabel) INTO b USING v_r;
+        EXECUTE format('SELECT (%1$s) IS NOT FALSE FROM jsonb_populate_record(NULL::%2$s,$1)',r.udtryk,r.tabel) INTO e USING v_ny;
+        v_proevet:=v_proevet OR b; IF b AND NOT e THEN v_f:=v_f||concat_ws(' ',r.conname,v_v::text); END IF;
+      END LOOP;
+    END LOOP;
+    IF NOT v_proevet THEN v_f:=v_f||(r.conname||' er ikke prøvet'); END IF;
+  END LOOP;
+  RETURN concat_ws('; ',CASE WHEN n<45 THEN 'kun '||n||' regler' END,'brydes: '||nullif(array_to_string(ARRAY(SELECT DISTINCT unnest(v_f)),', '),''),
+    pg_temp.ens('de unikke nøgler',(SELECT string_agg(DISTINCT i.indexrelid::regclass::text,', ' ORDER BY i.indexrelid::regclass::text) FROM pg_index i JOIN private.bogtekst_steder() s ON s.tabel::regclass=i.indrelid AND s.handling IN ('daek_tekst','daek_json')
+      WHERE i.indisunique AND pg_get_indexdef(i.indexrelid) ~ ('\m'||s.kolonne||'\M')),'haendelse_narrative_id_noegle_key, private.creation_import_disposition_import_id_koersel_art_noegle_key, private.interpretation_promotion_one_family_per_state'));
+END $$;
+-- Hver kolonne i hver række fra de mærkede kilder dækkes i ét kald gennem selve udførelsen, med alle triggere, NOT NULL og unikke nøgler:
+-- også et bart tal i en JSON-kolonne, to hændelser i samme biografi med lige lange nøgler, mens en tredje er dækket i forvejen, og en nøgle,
+-- der er længere end et indeks kan rumme uden komprimering.
+CREATE FUNCTION pg_temp.r_regler_alt() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r record; v jsonb; v_plan jsonb:='[]'; v_svar jsonb; v_bio bigint:=pg_temp.bio_f('liste2'); v_id bigint; k text;
+BEGIN
+  PERFORM pg_temp.fyld_tabeller();
+  FOREACH k IN ARRAY ARRAY['aaaaa','bbbbb','█████',repeat('æ',5000)] LOOP PERFORM pg_temp.uden_triggere(format('UPDATE public.haendelse SET noegle=%L WHERE id=%s',k,pg_temp.haendelse_hos(v_bio,'Rejste.'))); END LOOP;
+  PERFORM pg_temp.uden_triggere(format('UPDATE private.interpretation SET value=''1730'' WHERE id=(SELECT min(id::text)::uuid FROM private.interpretation WHERE source_id=%s); UPDATE public.relation SET kvalifikator=''true'' WHERE kvalifikator=''"Zaxaria"'';
+    UPDATE public.import_korrektion SET importeret=''1730'' WHERE record_key=''x''',bogtekst_test.id('liste1')));
+  FOR r IN SELECT * FROM private.bogtekst_steder() WHERE handling IN ('daek_tekst','daek_json') AND NOT (tabel='private.creation_import_disposition' AND kolonne='noegle') AND tabel<>'public.change_event' LOOP
+    EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''tabel'',%1$L,''pk'',private.creation_import_pk(%2$L,to_jsonb(t)),''kolonne'',%3$L,''regel'',%4$L)),''[]'') FROM %1$s t WHERE t.%3$I IS NOT NULL AND private.bogtekst_kilde(%1$L,to_jsonb(t)) IN (SELECT source_id FROM private.bogtekst_sletbar)',
+      r.tabel,regexp_replace(r.tabel,'^public\.',''),r.kolonne,CASE r.handling WHEN 'daek_json' THEN 'json_hel' ELSE 'hel' END) INTO v;
+    v_plan:=v_plan||v;
+  END LOOP;
+  BEGIN v_svar:=private.bogtekst_udfoer(v_plan); SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS k=PG_EXCEPTION_DETAIL; RETURN concat_ws(' / ',SQLERRM,nullif(k,'')); END;
+  RETURN concat_ws('; ',CASE WHEN (v_svar->>'raekker')::int<900 THEN 'kun '||(v_svar->>'raekker')||' rækker' END,
+    (SELECT 'en nøgle er ikke dækket' FROM public.haendelse WHERE narrative_id=v_bio AND noegle !~ '^█+$' LIMIT 1),
+    pg_temp.ens('tallet',(SELECT string_agg(DISTINCT jsonb_typeof(x),',') FROM (SELECT importeret FROM public.import_korrektion WHERE record_key='x' UNION ALL SELECT kvalifikator FROM public.relation WHERE periode_raw='███████') q(x)),'null'));
+END $$;
+-- Importens afgørelse har en unik nøgle, og to dækkede kunne blive ens. Den dækkes aldrig: den er postens nummer, og den er ikke på listen.
+CREATE FUNCTION pg_temp.r_regler_afgoerelse() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v jsonb; v_pk jsonb; v_personaer uuid[]:=ARRAY(SELECT id FROM private.source_persona); v_poster uuid[]:=ARRAY(SELECT id FROM private.source_record);
+BEGIN
+  SELECT private.creation_import_pk('private.creation_import_disposition',to_jsonb(d)) INTO STRICT v_pk FROM private.creation_import_disposition d LIMIT 1;
+  v:=private.bogtekst_plan_json(v_personaer,v_poster,'[]');
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v) c WHERE c->>'tabel'='private.creation_import_disposition' AND c->>'kolonne'='noegle') THEN RETURN 'planen dækker afgørelsens nøgle'; END IF;
+  PERFORM pg_temp.som_redaktoer(),pg_temp.daek_fund(jsonb_build_array(jsonb_build_object('tabel','private.creation_import_disposition','pk',v_pk,'kolonne','noegle')));
+  RETURN 'nøglen kan vælges';
+EXCEPTION WHEN OTHERS THEN RETURN nullif(SQLERRM,'BOGTEKST_FUND_UKENDT');
 END $$;
 \endif
 
@@ -3664,7 +3729,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 93 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 96 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif
