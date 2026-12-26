@@ -6,13 +6,18 @@ Den, der grundlagde en ny linje, står to gange i bogen: i linjen, han blev fød
 viser brødkrummen, kortet med våbnet og forsidens personkort kun hans egen linje. Begge steder i bogen står fortsat under kilderne. På telefonen efter
 næste opdatering af appen.
 
+## 2026-12-26 — Tre måletests rydder op efter sig selv (#947)
+
+Testene for record_persona, trin 6d-2a og trin 6d-3 lavede en ny lokal database ved hver kørsel og slettede den aldrig. Nu slettes den, også når testen fejler, og
+en fejl i oprydningen gør testen rød. Kontrollerne er uændrede. Ingen ændring for læsere eller i prod.
+
 ## 2026-12-26 — Sletteboksen siger på forhånd, når en person ikke kan slettes med fortrydelse (#860 R39-56)
 
 - »Slet (kan fortrydes)« lovede før en sletning, som databasen bagefter afviste, hvis personen var koblet til eller foreslået som match til en post
   i en trykt årbog. Nu står årsagen i boksen, før redaktøren klikker, og knappen er slået fra. Den fulde sletning (»Slet helt«) kan stadig bruges.
 - Gælder hjemmesiden og telefonen. Koblinger og forslag bliver stående; de er en del af dokumentationen.
 - Forhåndsvisningen og sletningen bruger nu samme regel i databasen, og en kontrol bliver rød, hvis en ny tabel kan spærre uden at stå i reglen.
-  Virker først, når databaseblokken `slet-spaerring` er i prod.
+  I prod 26/12 ([§122](database-historik.md)).
 
 ## 2026-12-26 — En besiddelse står kun under ejerens egen slægt
 
