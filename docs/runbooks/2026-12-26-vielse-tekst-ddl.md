@@ -4,11 +4,16 @@ Blokken `vielse-tekst` i `db-migrations.sql` (#883): fri tekst på vielser og sk
 begge ægtefæller må ses. Ingen data ændres. Kræver projektejerens ja, §121 i prod, og at ingen import er åben.
 
 Ændringen rummer funktionen `private.er_kun_dato(text)`, politikkerne `anon_read` og `auth_read` på `assertion` og `fact_stedform_laes` og `redaktion_read` på
-`fact_stedform`. De to tabeller er låst, også for læsning, til COMMIT; holdetiden omfatter verify-enheden og en kort gæstekontrol. Generalprøven udskriver den som
-`MAAL blok_til_commit` og stopper over 1 sekund. I prod kommer netværkstiden til; gæster venter imens, men får ingen fejl.
+`fact_stedform`. De to tabeller er låst, også for læsning, fra politikkerne til COMMIT, og gæster venter imens. Vinduet er gjort så kort som muligt:
 
-**Holdetiden skal måles på en rolig maskine:** luk andre databasetest, før generalprøven køres. På en belastet maskine er den målt til 1,5-2,6 sekunder; udrul først, når
-generalprøven er under grænsen på 1 sekund.
+- Uden låse: `foer.sql`, funktionen og kontrollen af den.
+- Med låsene, som én besked til serveren: politikkerne, en kontrol af deres tekst og ét opslag som gæst.
+- Efter COMMIT, uden låse: hele verify-enheden og den fulde gæstekontrol i `--efter`.
+
+Generalprøven udskriver vinduet som `MAAL blok_til_commit` og stopper over 1 sekund. Lokalt er det målt til 5-13 ms.
+
+**Prod kan være langsommere end målt.** Ved en tidligere udrulning tog 97 sætninger 23 sekunder i prod og under 1 sekund på kopien. Turen med COMMIT over nettet kommer oveni og
+er ikke målt. En gæsts kald stopper efter 3 sekunder. Derfor må hver sætning højst tage 1 sekund, mens tabellerne er låst; ellers rulles alt tilbage. Kør, når der er få på siden.
 
 En gæst, der læser imens, kan låse sig fast med udrulningen, og databasen afbryder den, der har ventet i 1 sekund. Scriptet venter derfor højst
 300 ms på hver lås, giver op først og prøver igen, højst 10 gange (`ANTAL udrulning_forsoeg`).
@@ -26,7 +31,7 @@ zsh tools/vielse-tekst-ddl/koer-blok.zsh --backup             # dump til general
 zsh tools/vielse-tekst-ddl/koer-blok.zsh --generalproeve <dumpfil>
 zsh tools/vielse-tekst-ddl/koer-blok.zsh --foer
 zsh tools/vielse-tekst-ddl/koer-blok.zsh --jeg-mener-det      # kalder selv kraev-frisk
-zsh tools/vielse-tekst-ddl/koer-blok.zsh --efter
+zsh tools/vielse-tekst-ddl/koer-blok.zsh --efter              # med det samme
 ```
 
 **Før udrulningen** skriver `--foer` kun antal:
@@ -40,7 +45,8 @@ zsh tools/vielse-tekst-ddl/koer-blok.zsh --efter
   (`--blaastemplet-ok`)? De to flag kan bruges sammen.
 - `ANTAL steddetaljer_skjules`: berørte vielser, hvor en gade eller kirke ved stedet ikke længere vises; stedet selv ses stadig.
 
-Kør `--efter` med det samme: den tæller, at gæst og medlem ser præcis de påstande og steddetaljer, de skal. Er den rød, så rul tilbage.
+**Kør `--efter` med det samme.** Først den kører hele verify-enheden og tæller, at gæst og medlem ser præcis de påstande og steddetaljer, de skal; under udrulningen er kun
+politikkernes tekst og ét opslag kontrolleret. **Er den rød, er svaret `fortryd-ddl --jeg-mener-det`.**
 
 Generalprøvens kopi og dumpet rummer oplysninger om nulevende: slet kopien, som scriptet beder om, og dumpet, når udrulningen er bekræftet.
 
@@ -50,13 +56,15 @@ Tag også en ny sikkerhedskopi: `gendan` på en kopi fra før udrulningen stoppe
 
 `db-rls.sql` må kun køres i sin helhed i én transaktion: undervejs mangler gæsten rettigheden til `private.er_kun_dato(text)`.
 
-Kommer en anden databaseændring i prod først, skal `PROD_SQL` i `tests/sql/test-vielse-tekst-upgrade.sh` skiftes, og blokken stå sidst i `db-migrations.sql`. Scriptets fem SHA-256 ændres
+Kommer en anden databaseændring i prod først, skal `PROD_SQL` i `tests/sql/test-vielse-tekst-upgrade.sh` skiftes, og blokken stå sidst i `db-migrations.sql`. Scriptets seks SHA-256 ændres
 ikke af det.
 
 ## Hvis noget går galt
 
 - `STOP VT_INGEN_FRISK_KOPI`: tag en ny kopi med `kopi`, og kør igen. Intet er ændret.
 - `STOP VT_RULLET_TILBAGE` med `FEJL SQLSTATE 55P03`: låsen kom ikke efter 10 forsøg. Intet er ændret; prøv igen, når der er færre på siden.
+- `STOP VT_RULLET_TILBAGE` med `FEJL SQLSTATE 57014`: en sætning tog over 1 sekund, mens tabellerne var låst. Intet er ændret; prøv igen, når der er færre på siden.
+- `STOP VT_EFTER`: blokken er lagt på, men den fulde kontrol er rød. Rul tilbage med `fortryd-ddl --jeg-mener-det`.
 - `STOP VT_UDEN_DATO`: så mange vielser ville miste deres dato. Intet er ændret; se »Før udrulningen«.
 - `STOP VT_BLAASTEMPLET`: så mange stempler har en anden tekst end de faste. Intet er ændret; se »Før udrulningen«.
 - `STOP VT_RULLET_TILBAGE` ellers: hele transaktionen er rullet tilbage. Koden over linjen siger hvorfor; udskriften ligger i `~/.private/vielse-tekst/`.
