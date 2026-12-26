@@ -2,7 +2,7 @@
 // B11 (spec 2026-10-29 §4.4) + 6e-1 (spec 2026-11-12 §5.2-5.3): fakta-sektionen i persondetaljen med kildetekster
 // (uden arbejdsgangsmærker, decisions 2026-11-12) og noter om den anden udgave.
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { Udgave, UdgaveFaktaLinje, UdgaveFaktaVisning } from '@daa/core';
+import { byggUdgaveFakta, type Udgave, type UdgaveFaktaLinje, type UdgaveFaktaVisning } from '@daa/core';
 import { describe, expect, it } from 'vitest';
 import { PersonFakta, VURDERING_INFO_NAVN } from '../PersonFakta';
 
@@ -295,5 +295,79 @@ describe('PersonFakta — »jf. …« med ⓘ (#389)', () => {
     expect(screen.getByText(FORKLARING)).toBeTruthy();
     fireEvent.pointerLeave(knap, { pointerType: 'mouse' });
     expect(screen.queryByText(FORKLARING)).toBeNull();
+  });
+});
+
+// #552: redaktionens oplysning (opdigtede værdier).
+const KIRKEBOG = { tekst: 'Kilde: kirkebogen for Eksempelby', vurdering: false };
+const VURDERET = { tekst: 'jf. DAA 1939, s. 9', vurdering: true };
+describe('PersonFakta — redaktionens oplysning (#552)', () => {
+  const vis = (o: Partial<UdgaveFaktaLinje>, kunI: UdgaveFaktaVisning['kunI'] = []) =>
+    render(<PersonFakta error={false} visning={{ linjer: [linje({ noegle: '1', faktatype: 'død', vaerdi: '1741', ...o })], kunI }} />).container;
+  const raekkefoelge = (tekst: string, dele: string[]) => {
+    const pos = dele.map((d) => tekst.indexOf(d));
+    expect(pos.every((p) => p >= 0)).toBe(true);
+    expect(pos).toEqual([...pos].sort((a, b) => a - b));
+  };
+  it('under_bogens_ord: efter bogens ord, noter og »Andre udsagn«', () => {
+    const c = vis({ redaktionens: [{ vaerdi: '1747', kilder: [KIRKEBOG] }],
+      noter: [{ art: 'skriver', udgave: D39, vaerdier: ['1742'] }],
+      andre: [{ assertionId: '-1', value: '1743', source: { kind: 'import', label: 'DAA 1939', recordRef: null } }] });
+    raekkefoelge(c.textContent!, ['1741', 'DAA 1939 skriver: 1742', 'Andre udsagn', '1743', 'Redaktionens oplysning: 1747', KIRKEBOG.tekst]);
+    expect(screen.getByText(KIRKEBOG.tekst).textContent).toBe(KIRKEBOG.tekst); // på egen linje
+    expect(screen.queryByRole('button', { name: VURDERING_INFO_NAVN })).toBeNull();
+  });
+  it('linjen_selv: værdien som før og derunder mærket med kilden', () => {
+    const c = vis({ erRedaktionens: [KIRKEBOG] });
+    raekkefoelge(c.textContent!, ['1741', 'Redaktionens oplysning. Kilde: kirkebogen for Eksempelby']);
+    expect(c.textContent).not.toContain('Redaktionens oplysning:');
+  });
+  it('mærke_uden_punktum: uden kilde står mærket alene på sin linje', () => {
+    vis({ erRedaktionens: [] });
+    expect(screen.getByText('Redaktionens oplysning').textContent).toBe('Redaktionens oplysning');
+  });
+  it('uden registreret kilde er der ingen kildelinje under oplysningen', () => {
+    vis({ redaktionens: [{ vaerdi: '1747', kilder: [] }] });
+    expect(screen.getByText('Redaktionens oplysning: 1747').parentElement!.children).toHaveLength(1);
+  });
+  it('note_vises_aldrig: på linjen, under bogens ord, under »Andre udsagn« og under »Kun i …«', () => {
+    const p = (id: number, person: number, fakt: number, type: string, v: string, o: object = {}) => ({ person_id: person, fact_id: fakt, faktatype: type,
+      conclusion_status: 'afklaret', assertion_id: id, chosen: true, vaerdi_tekst: v, date_raw: null, date_min: null, date_max: null, date_qualifier: null,
+      date_certainty: null, source_id: person === -1 ? 1 : 3, source_label: person === -1 ? 'DAA 2018-20' : 'DAA 1939', side: null, record_ref: null,
+      record_label: null, citation_label: null, ...o });
+    const egen = { source_id: null, source_label: null };
+    const rows = [p(1, -1, 10, 'død', '1741', { chosen: false }), p(2, -1, 10, 'død', '1747', egen), p(3, -1, 11, 'dåb', '1701', egen),
+      p(4, -1, 12, 'begravelse', '1742'), p(5, -1, 12, 'begravelse', '1743', { ...egen, chosen: false }),
+      p(6, -2, 13, 'titel', 'greve', { chosen: false }), p(7, -2, 13, 'titel', 'lensgreve', egen)];
+    const egne = ['2', '3', '5', '7'];
+    const v = byggUdgaveFakta({ rows, udgaver: [D39, { sourceId: '1', label: 'DAA 2018-20', aar: 2018 }], udgaveForPersonRaekke: { '-1': '1', '-2': '3' },
+      egneUdenKilde: new Set(egne), fritekstKilde: Object.fromEntries(egne.map((x) => [x, ['HEMMELIG note']])) }, '1');
+    const c = render(<PersonFakta error={false} visning={v} />).container;
+    for (const t of ['Redaktionens oplysning: 1747', 'Redaktionens oplysning: lensgreve']) expect(screen.getByText(t)).toBeTruthy();
+    expect(screen.getAllByText('Redaktionens oplysning')).toHaveLength(2); // dåbens egen linje og begravelsens andet udsagn
+    expect(c.textContent).not.toMatch(/HEMMELIG|Kilde/);
+  });
+  it('under_kun_i: under den række, den hører til', () => {
+    const c = vis({}, [
+      { udgave: D39, faktatype: 'titel', vaerdier: ['greve', 'baron'], redaktionens: [{ vaerdi: 'lensgreve', ved: 'greve', kilder: [KIRKEBOG] }] },
+      { udgave: D39, faktatype: 'dåb', vaerdier: ['1701'] },
+    ]);
+    raekkefoelge(c.textContent!, ['Kun i DAA 1939', 'Titel: greve; baron', 'Redaktionens oplysning til »greve«: lensgreve', KIRKEBOG.tekst, 'Døbt: 1701']);
+  });
+  it('info_kun_ved_vurdering: ⓘ ved den vurderede kilde, ikke ved kirkebogen', () => {
+    vis({ redaktionens: [{ vaerdi: '1747', kilder: [KIRKEBOG, VURDERET] }] });
+    const knapper = screen.getAllByRole('button', { name: VURDERING_INFO_NAVN });
+    expect(knapper).toHaveLength(1);
+    expect(knapper[0].parentElement!.parentElement!.textContent).toBe(`${VURDERET.tekst}ⓘ`);
+  });
+  it('to_oplysninger: begge med hver sin kilde', () => {
+    const c = vis({ redaktionens: [{ vaerdi: '1747', kilder: [KIRKEBOG] }, { vaerdi: '1748', kilder: [VURDERET] }] });
+    raekkefoelge(c.textContent!, ['Redaktionens oplysning: 1747', KIRKEBOG.tekst, 'Redaktionens oplysning: 1748', VURDERET.tekst]);
+  });
+  it('uden_felter_uaendret: værdi og »Kun i …« har ingen ekstra elementer', () => {
+    const c = vis({}, [{ udgave: D39, faktatype: 'dåb', vaerdier: ['1701'] }]);
+    expect(c.textContent).toBe('FaktaDød1741Kun i DAA 1939Døbt: 1701');
+    expect(screen.getByText('1741').parentElement!.children).toHaveLength(1);
+    expect(screen.getByText('Døbt: 1701').children).toHaveLength(0);
   });
 });

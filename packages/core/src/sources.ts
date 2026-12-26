@@ -41,6 +41,7 @@ export function buildSources(
         ...base,
         ref: [linjeTitel(e), ...hale].join(', '),
         kort: [kode, ...hale].join(', '),
+        ...(e.lineageId ? { lineageId: e.lineageId, udenLinje: hale.join(', ') } : {}),
         ...(navn !== kode ? { linjeNavn: navn } : {}),
       };
     } else {

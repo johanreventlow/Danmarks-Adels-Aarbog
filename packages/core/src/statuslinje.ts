@@ -4,6 +4,7 @@
 import { erAdelsTitel, feminiserTitel } from './adelsTitler';
 import { personensAdelsnavn } from './adelsnavn';
 import { erTekniskLinje } from './lineage';
+import { slaegtsnavnFor } from './slaegtsregister';
 import { parSkilsmisse } from './skilsmisse';
 import { hofTitel } from './titelAlgoritme';
 import type { FamilieModel } from './types';
@@ -46,7 +47,7 @@ export function traeTitel(model: FamilieModel, id: string): string | null {
 function navnedel(model: FamilieModel, id: string, medSlaegtsnavn = true): string | null {
   const fraLinje = model.lineage ? personensAdelsnavn(id, model.lineage, model.adelsnavne ?? {}) : null;
   if (fraLinje) return fraLinje;
-  const slaegt = model.slaegtsnavn?.trim();
+  const slaegt = slaegtsnavnFor(model, id);
   // Født ind i slægten: aldrig fødenavn (en linje uden regel viser slægtsnavnet, eller intet).
   if (foedtISlaegten(model, id)) return medSlaegtsnavn && slaegt ? slaegt : null;
   return model.foedenavne?.[id]?.trim() || null;

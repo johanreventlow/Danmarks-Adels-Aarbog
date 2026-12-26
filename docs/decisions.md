@@ -59,6 +59,103 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   »† o. 1575, før 1578«. De ord står kun i postens tekst og kan sættes i Redaktionen.
 - **Python og databasen har samme udtryk** og prøves mod samme eksempelfil. Blokken er ikke kørt i prod; den skal være det, før en kilde med de former importeres.
 
+## BESLUTTET: læsereglen for fakta følger konklusionens status, og anon får EXECUTE på én private-funktion (2026-12-25)
+
+- Et faktum, hvis konklusion er `tilbagetrukket`, læses kun af redaktøren. Påstande, konklusion, kilder og noter arver reglen. Projektejeren har godkendt målet.
+- **Anon-grant:** `private.fakta_tilbagetrukne()` har EXECUTE for `anon` og `authenticated`, fordi politikkerne på `fact` kalder den, og et politikudtryk udføres med kalderens rettigheder.
+  Funktionen står i `private`, som klientrollerne ikke har USAGE på, så den kan hverken kaldes med navn eller gennem PostgREST. Den giver kun id'er. SECURITY DEFINER, fordi `conclusion`'s egen politik spørger `fact`.
+
+## BESLUTTET: færdigbyggede sider venter på betalingen, og søgning og stamtræ gøres klar til flere slægter senere (#622, 2026-12-25)
+
+> Projektejeren 25/12. #622 bliver stående åbent med det, der venter.
+
+- **Betaling kommer ikke foreløbig,** men kan blive aktuel senere. Afgørelsen om forside og smagsprøve (2026-12-23) står ved magt til den tid.
+- **Færdigbyggede sider for afdøde og jobbet til forsidens fil er udskudt**, til betalingen tages op. *Hvorfor:* siderne ville ligge åbent og skulle
+  laves om, hvis de kommer bag betaling, og personsiden viser allerede navnet efter ca. 2 s på en telefon med langsomt net. *Pris:* de første
+  besøgende efter en udgivelse kan vente ca. 11 s på forsidens blade. Betalt Supabase er også udskudt.
+- **Søgning, stamtræ og »Er vi i familie?« henter fortsat hele slægten** (punkt 1b). Målt lokalt med opdigtede personer: klar efter ca. 3,3 s ved
+  2.000 personer og ca. 10-11 s ved 20.000. Med dagens ca. 1.800 personer haster det ikke, men det skal løses, før basen vokser væsentligt.
+  Mål igen efter hver større import. Personsiden er ikke berørt: den henter det samme ved 2.000 og 20.000 personer.
+
+## BESLUTTET: tre valg til redaktionens Overblik (#552, 2026-12-25)
+
+> Projektejerens svar til [designet af etape 3](superpowers/specs/2026-12-25-redaktion-etape3-overblik-design.md). Designet som helhed er godkendt samme dag.
+
+- **»Seneste ændringer« viser kun det, nogen har gemt med en knap** på hjemmesiden eller i appen (`change_set.handling_noegle`). Fravalgt: også importer og store
+  rettelser fra Mac'en, fordi én af dem kan skubbe alt andet ud af listen. De står fortsat i historikken på den enkelte post.
+- **Datoer, som udgaverne er uenige om, kommer først på Overblik i etape 6,** hvor de også kan afgøres.
+- **Rækkefølgen 3, 4, 5, 6 fastholdes.** Fravalgt: etape 6 lige efter 3.
+- **[Planen](superpowers/plans/2026-12-25-redaktion-etape3-overblik.md) er godkendt samme dag,** med to nye læsefunktioner kun for redaktører: `red_seneste_aendringer` og `red_sted_navneformer_alle`. Den sidste
+  er tilføjet, fordi steder ellers kun kan søges på hovednavnet. Ingen anon-adgang. Hver merge og databaseændringen kræver fortsat særskilt ja.
+- **»Seneste ændringer« må tage op til 2 sekunder ved det første kald** i en ny forbindelse og højst 700 ms ved de næste. Første kald blev målt til 1.473 ms i prod. Fravalgt: at holde fast i 700 ms
+  for alle kald, fordi årsagen så først skulle findes med flere målinger i prod.
+
+## BESLUTTET: hvilke slægter siden viser, afgøres af `slaegt.status` i databasen (7b L4, 2026-12-25)
+
+> Projektejeren: »Slægterne ser ud til at blive oprettet som linjer under slægten reventlow i stedet for egne slægter.«
+
+- **Synlig for alle:** status `active` eller `historical`. **Kun for redaktører, mærket »Ikke udgivet«:** `inactive`. Enhver anden status vises for ingen.
+  Bardenfleth og Ahlefeldt kræver derfor ikke ny kode for at få egne sider. `historical` betyder ikke, at slægten er uddød, og siden siger det aldrig.
+- **Reventlow står stadig i koden**, så siden kan tegnes, før listen er hentet. En tom liste eller en liste uden Reventlow er en fejl: så vises kun Reventlow, med »Prøv igen«.
+- **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
+- **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
+  slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den.
+- **En linje, der kun er slægten selv** (slægtens eneste linje med kode, og den hedder som slægten), vises ikke som linje. Reglen er generel; der står ingen koder eller id'er i programmet.
+- **Ingen databaseændring.** Design, kendte rester og rækkefølgen kode → gennemsyn → udgivelse: [designet](superpowers/specs/2026-12-25-flere-slaegter-visning-design.md).
+
+## BESLUTTET: præsenslister læses af én Claude-læser og kontrolleres mod PDF'ens tekstlag (2026-12-25)
+
+> Projektejeren spurgte, hvorfor siderne blev læst to gange, og sagde ja til at skifte, hvis metoden bestod en prøve.
+
+- **Afløser** kravet om to læsere for præsenslister og dødslister. Stamtavler er ikke omfattet: de er ikke prøvet, og deres tekstlag er dårligere belyst.
+- **Hvorfor:** i 1.217 linjer (Reventlow og Bardenfleth) førte den anden læsning ikke til én rettelse af bogstaver eller tal i Opus' læsning.
+- **Prøven** på de samme sider: `presens_tekstlag.py` udpeger 17 % af linjerne. Af kunstige fejl fanger den 7.160 af 7.161 ændrede cifre, 99,2 % af
+  ændrede bogstaver, 96,3 % af tabte ord, alle 166 tabte dødskors og alle 64 oversprungne linjer. Den fanger også begge de bogstavfejl, Sonnet lavede.
+- **Det ser den ikke:** skilletegn, kursiv og en linje, der mangler yderst i afsnittet. Parseren stopper, når kursiv og dødsdato ikke passer sammen.
+  Læser både Claude og tekstlaget forkert på samme måde, opdages det heller ikke.
+- **Første brug** (dødslisterne, 69 sider, 2.684 linjer): 200 linjer blev set efter på scanningen, og læsningen holdt i dem alle. 1.764 poster er 1.699
+  personer. Alle 15, der også står i Reventlows eller Bardenfleths præsenslister, har samme dødsdato begge steder.
+- **Sider, der mangler i PDF'erne:** 2006-08 trykt s. 470-471 (dødslisten, L til O) og 2009-11 trykt s. 402-403 (præsenslisten, Skeel til Sperling).
+- **Uændret:** det uafhængige syn på familiebåndene (trin 3 i `/daa-presens`).
+
+## BESLUTTET: alle præsenslister og dødslister i de seks årbøger 1997-99 til 2012-14 er frigivet til Claude (#630, 2026-12-25)
+
+- **Afløser** kravet nedenfor om at tilføje hver slægt for sig. Projektejeren godkendte først Bardenfleths 13 sider og derefter alle slægter på én gang.
+- **PDF-sider:** 1997-99 (36-498), 2000-02 (32-342), 2003-05 (40-406), 2006-08 (48-454), 2009-11 (44-457) og 2012-14 (51-481). Det er hele afsnittet
+  »Fortegnelse over slægternes nulevende medlemmer«, fra første slægt til siden før Vallø Stift. Grænserne er fundet med et script på overskrifterne.
+- **Dødslisterne** er godkendt samme dag: 1997-99 (502-515), 2000-02 (345-354), 2003-05 (409-422), 2006-08 (458-470), 2009-11 (461-469) og 2012-14
+  (485-493). De viser, hvem der er død siden sidste årbog. Der findes endnu ingen parser til dem.
+- **Ikke med:** Vallø Stift, foreningens medlemsliste, stamtavlerne i samme bøger og andre årbøger. De kræver en ny beslutning.
+- **Rammerne** er ellers dem i beslutningen nedenfor. Ingen import, og roadmappets rækkefølge er uændret.
+
+## BESLUTTET: Claude må læse præsenslister for alle slægter, mens projektet er privat (#630, 2026-12-25)
+
+> Projektejeren udvikler indtil videre alene og til eget privat brug og vil ikke vente på en afklaring af #630 punkt 1.
+
+- **Afløser** »Andre slægter venter« i beslutningen 2026-12-24 (#883). Resten af den gælder stadig: kun Claude må få teksten, bopæl gøres ikke klar til
+  import, og intet fra listerne må i repo, issues eller PR'er.
+- **Synligheden er uændret:** nulevende ses kun af redaktionen. Det er forudsætningen for beslutningen, for hjemmesiden ligger offentligt på nettet.
+- **Hver ny slægt tilføjes stadig bevidst:** siderne skal på allowlisten `MODEL_TILLADTE_SIDER` i `ocr_forbered.py`, med en post her.
+- **Træning og lagring er afklaret:** projektejeren har slået træning på sine data fra (oplyst 25/12). Så gemmer Anthropic som udgangspunkt data i 30 dage
+  ([data-usage](https://code.claude.com/docs/en/data-usage)). Undtaget er feedback, man selv sender, og samtaler, der markeres til sikkerhedsgennemgang.
+- **Bøger og udtræk deles med skyen** gennem det private GitHub-repo `danmarks-adels-aarbog-kilder`, så udtræk ikke afhænger af Mac'en. GitHub opbevarer dermed
+  teksten, men ingen anden AI-tjeneste må få den. Repoet må aldrig gøres offentligt, og en fuld sletning af en person omfatter også dets git-historik.
+- **Ikke afklaret:** databehandleraftale, region og retsgrundlag. De tages op med juridisk rådgivning, **før** ét af disse sker:
+  andre end projektejeren får adgang til oplysninger om nulevende; der åbnes for tilmelding, eller appen udgives; nogen beder om at blive slettet eller
+  skjult; eller projektet bliver en del af adelsforeningens arbejde.
+
+## BESLUTTET: bogens tekst fra en præsensliste skal kunne slettes, og det bygges før den første import (#883, 2026-12-25)
+
+> Projektejeren valgte B i [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 6.
+
+- **Ændrer** beslutningen 2026-11-14 for præsenslister: slettes en person helt, skal bogens tekst om personen også forsvinde. For stamtavler er den uændret.
+- **Hvorfor:** en præsensliste handler næsten kun om nulevende. Bliver teksten liggende, kan en redaktør stadig læse navn, datoer og familie efter sletningen.
+- **Fravalgt:** at lade teksten stå (A), og først at bygge sletningen, når nogen beder om det (C).
+- **Følge:** opgave B1 i [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md) skal være i prod, før en liste importeres. Selve databaseændringen kræver sit eget ja.
+- **Hvordan (design, ikke bygget):** teksten dækkes med `█`, og rækkerne bliver. Det er en undtagelse fra, at kilderækker aldrig ændres: databasen tillader kun dækning, kun i en mærket bog og kun under en sletning.
+- **Grænse:** står personen også i en stamtavle, bliver den tekst stående. Stamtavlen 2018-20 har egne poster om 46 nulevende. Om reglen også skal gælde dem, er ikke afgjort
+  ([designet](superpowers/specs/2026-12-25-sletning-af-bogtekst-design.md) afsnit 9).
+
 ## BESLUTTET: tre importer færdige, fast godkendelsesprøve og genkendelse på tværs af slægter, før en ny stamtavle begynder (2026-12-25)
 
 > Projektejeren spurgte, om modellen er stærk nok til at tage flere slægter selvstændigt, og bad om at få anbefalingen skrevet ind her og i roadmappet.
@@ -83,8 +180,14 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 - **Én liste, ét ark, én import.** Fravalgt: to importer pr. liste, først opdatering og så oprettelse. Det giver to ark og to fortrydelser for den samme side i bogen.
 - **Rækkefølge:** 7b's første import er stadig det aktive mål. Tillægget bygges oven på Bardenfleths databaseændringer, fordi begge rører de samme funktioner.
-- **Ikke afgjort endnu:** om beslutningen 2026-11-14 (bogens tekst bliver stående efter en sletning) også skal gælde præsenslister (A, B eller C i designets afsnit 6), og de øvrige punkter i
-  [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 10. Hver databaseændring og hver import kræver sit eget ja.
+- **Bekræftelser gemmes** (projektejeren 25/12): gentager listen noget, databasen har, skrives det som endnu en påstand med kildehenvisning på det
+  samme faktum, så man kan se, hvor mange bøger der er enige. Konklusionen ændres ikke.
+- **Et nyt barn skjuler ikke forældrenes vielse** (projektejeren 25/12: »Nej, behold den synlig«): er begge ægtefæller offentlige, ser gæster vielse og
+  skilsmisse, også når et barn lever. I dag skjuler ét ikke-offentligt medlem dem (`family_offentlig`). Barnet, familiens billeder og kilder er fortsat
+  skjult, og en levende ægtefælle skjuler stadig vielsen. Fravalgt: at beholde reglen og kun vise de ramte familier på arket. Reglen kommer til at gælde
+  alle familier og skal være i prod, før en liste opretter nye personer; lister med kun kendte personer venter ikke på den. Opgave B0 i
+  [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md); hænger sammen med #909. Intet er bygget.
+- **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. Hver databaseændring og hver import kræver sit eget ja.
 
 ## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)
 
@@ -139,6 +242,20 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
     Egne kopier slettes bagefter, backupfilen gør ikke.
   - Et nyt udtræk med Claude, hvis det nuværende ikke kan omsættes til importens form.
 - **Kræver stadig særskilt ja:** enhver ændring i prod, herunder DDL, profil og kilderække, og selve importen.
+
+## BESLUTTET: personsiden viser redaktionens oplysninger under bogens ord (#552 etape 2c, 2026-12-24)
+
+> Udmønter beslutningen fra 23/12 (»ét samlet interface«). Design: [afsnit 6.1](superpowers/specs/2026-12-23-redaktion-samlet-interface-design.md).
+> Kun web og mobil; databasen er ikke ændret.
+
+- **Reglen:** redaktionens valgte oplysning står under bogens ord med mærket »Redaktionens oplysning«, uanset hvilken udgave læseren har valgt. Bogens ord står øverst og ændres ikke. Har ingen bog en værdi, er oplysningen selve linjen.
+- **Ændrer 2026-11-12** (6e, afgørelse 9), hvor redaktionens valg kun sås i navnet øverst og uden markering. Det gælder nu kun navn, fødenavn og tilnavn.
+- **Kun registrerede kilder vises** (projektejeren valgte om 2026-12-25): læserne ser altid, at oplysningen er redaktionens, men kun kilden, når den er
+  valgt på kildelisten. Det, redaktøren skriver i noten, vises ikke på siden; det kan stadig læses i Redaktionen.
+  Grunden er, at noterne er redaktionens arbejdsnoter. Først var det besluttet at vise dem som »Kilde: …«. Reglen gælder også »Forældre ukendt« i stamtræet.
+- **Ændrer 2026-12-01** (#389): »jf. …« med ⓘ gælder kun DAA-udgaver. En anden registreret kilde vises som »Kilde: …«.
+- **Vides det ikke, hvem der har skrevet oplysningen, sættes intet mærke**, heller ikke når opslaget af det fejler.
+- Reglen står kun i `@daa/core` (`redaktionensOplysning.ts` og `editionFacts.ts`).
 
 ## BESLUTTET: redaktørens egne oplysninger kan erstattes, og embeder kan rettes, uden at bogens påstande røres (#552 etape 2b, 2026-12-24)
 
