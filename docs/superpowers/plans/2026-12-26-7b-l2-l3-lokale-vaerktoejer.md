@@ -104,23 +104,35 @@ rækken uden tekst, i denne rækkefølge: en partner, der ikke er død → `PART
 - `form`: `null` eller `"naevnt"` (»nævnt som«, »var«). Ordet selv er ikke en del.
 - `aaben`: `null` eller én af `FLERE_NAVNE`, `EJERFORM`, `FORLENING`, `FLERE_EMBEDER`, `ROLLE_MANGLER`, `FLERE_DATOER`, `REST`. Er den sat, er `dele` tom.
 
-`udsnit.json` er Claudes svar på de åbne, ét pr. nøgle, i én af tre former:
+`udsnit.json` er Claudes svar, ét pr. nøgle: til de åbne udsnit og, hvor reglernes udfald skal ændres, til resten. Tre former:
 
 ```json
-{"i-1": {"version": 1, "dele": {"navn": [0, 10]}, "form": null, "hvorfor": "…"},
- "i-2": {"version": 1, "grund": "om_en_anden", "hvorfor": "…"},
- "i-3": {"version": 2, "flere": [{"dele": {"navn": [0, 10]}, "form": null}, {"dele": {"navn": [14, 25]}}], "hvorfor": "…"}}
+{"i-1": {"version": 1, "hvorfor": "…", "dele": {"navn": [0, 10]}, "form": null, "ejerform": "medejer"},
+ "i-2": {"version": 1, "hvorfor": "…", "grund": "samme_som_andet_forslag", "samme_som": "i-1"},
+ "i-3": {"version": 2, "hvorfor": "…", "flere": [{"dele": {"navn": [0, 10]}}, {"dele": {"navn": [14, 25]}, "maal": 4}]}}
 ```
 
-- `version` er forslagets `version` og står på svarets yderste niveau, også ved `flere` og `grund`. Mangler den, eller afviger den, stopper kørslen med `FAKTATILLAEG_UDSNIT_FORAELDET`. Feltet gives ikke videre til `tjek_udsnit`.
-- `grund` er `om_en_anden`, `ikke_et_gods` eller `intet_embede`. Den sidste gælder kun embede, hofembede, grad, tjeneste, udnævnelse og afsked: teksten nævner ingen rolle, og oplysningen bliver i biografien.
-- `laest` (valgfrit) er dele, Claude har læst, men ikke kan klippe ordret ud: `{"periode": "1700", "rolle": "oberst"}` ved »s.å.«/»s.m.«, hvor året står tidligere i bogen, eller en rolle i ejefald eller flertal. Kun delnavne for den `slags`, ikke-tom tekst,
-  aldrig samme del i både `dele` og `laest`, og altid med `hvorfor`, også i et element under `flere`. Et navn, en rolle og en ægtefælle har intet årstal. En rolle i `laest` opfylder kravet om rolle; et godsnavn skal stå i `dele`. Planen sammenligner med den
-  læste værdi, og rækken viser `laest`, så arket kan vise den ved siden af bogens ord.
+- `version` er forslagets `version`, og `hvorfor` er en ikke-tom begrundelse; begge står på svarets yderste niveau, også ved `flere` og `grund`. Mangler versionen, eller afviger den, stopper kørslen med `FAKTATILLAEG_UDSNIT_FORAELDET`. Planen viser `hvorfor` i rækkens `afgjort`.
+- `grund` er `om_en_anden`, `ikke_et_gods`, `intet_embede` (kun embede, hofembede, grad, tjeneste, udnævnelse og afsked), `bliver_i_biografien` eller `samme_som_andet_forslag`. Den sidste, og kun den, har `samme_som`: nøglen på en anden række i samme gruppe,
+  der ender som `skriv` eller `findes_i_forvejen` uden kort (ellers `FAKTATILLAEG_UDSNIT_SAMME_SOM`). En grund kan gives til enhver række, der ellers ville blive skrevet eller være et kort, også til en række, reglerne selv har delt op.
+  En række, der allerede har en grund, beholder sin.
+- Et opdelt svar (`dele` eller `flere`) kan også erstatte reglernes egen opdeling. Et ufuldstændigt svar til en delt række er en fejl.
+- `laest` (valgfrit) er dele, Claude har læst, men ikke kan klippe ordret ud: `{"periode": "1700", "rolle": "oberst"}` ved »s.å.«/»s.m.«, hvor året står tidligere i bogen, en rolle i ejefald eller flertal, eller `sted` fra bogens overskrift (gods, begravelse,
+  dåb, vielse). Kun delnavne for den `slags`, ikke-tom tekst, aldrig samme del i både `dele` og `laest`, og et element under `flere` med `laest` har sin egen `hvorfor`. `floruit` deles ikke op, men må have `laest: {"periode": …}`. Et navn, en rolle og en
+  ægtefælle har intet årstal. En rolle i `laest` opfylder kravet om rolle; et godsnavn skal stå i `dele`. Planen sammenligner med den læste værdi, og rækken viser `laest`, så arket kan vise den ved siden af bogens ord.
+- `ejerform` (kun gods): `ejer`, `medejer`, `panthaver`, `forpagter` eller `lejer`. Den bliver rollen; uden den er rollen `ejer`.
+- `maal` (gods og embeder, ikke afsked): id'et på et gods eller en organisation i udtrækket, når opslaget ikke selv ramte entydigt. Id'et skal findes, et gods må hverken være `ikke_gods` eller sammenlagt, og opslaget må ikke selv have ramt et andet entydigt mål,
+  eller have kaldt bogens navn `ikke_gods` (ellers `FAKTATILLAEG_UDSNIT_MAAL`). Modstrid i sted og art prøves også mod det valgte gods.
+- `art` (kun gods): `gård`, `byejendom`, `grevskab`, `baroni`, `stamhus`, `landsby` eller `null` (ukendt). Bruges kun, når godset er nyt. **Arten på et nyt gods er `null`, medmindre teksten (grevskab, baroni, stamhus) eller svaret giver den; »gård« gættes aldrig.**
+  `landsby` findes endnu ikke i vokabularet `estate_slags` og skal tilføjes eller oversættes, før skriveren bygges.
 - I `dele` må en periode eller dato slutte med »)«, når parentesen begynder inde i udsnittet (»1700 (30. maj)«), og et navn må slutte med punktum efter et ordenstal eller en kendt forkortelse (»kong Ib 7.«, »Prøve Dragonreg.«). Opslaget ser bort fra punktummet.
 - `flere` er mindst to sæt (kun godser og embeder). Hvert sæt afgøres for sig, men nøglen er stadig én række.
 - Et tomt `dele` er kun et svar for begravelse, dåb, fødsel, død og vielse, når teksten ingen tidsangivelse har, eller datoen står i `laest`; ellers er udsnittet stadig åbent. Gods uden `navn` og embede uden `rolle` er også stadig åbne.
-- Et svar til en nøgle, der ikke er åben, eller til en ukendt nøgle stopper kørslen.
+- Et opdelt svar til en række, der ikke sammenlignes (sorteringens grund, ikke død, `unresolved`, vielse uden tekst), og et svar til en nøgle uden for planen stopper kørslen.
+
+**Værnene: intet i `udsnit.json` kommer uden om dem.** Rækken bliver stående som kort, når den ellers ville være `GRUPPEMEDLEM_IKKE_DOEDT`, `PARTNER_IKKE_DOED`, `TRUKKET_TILBAGE`, `UDEN_KONKLUSION`, `ANDEN_VAERDI` eller `FLERE_FAKTA`, eller personen er en
+kladde eller et alias. Ved en række med åbent udsnit ses der efter fakta af samme slags, der ikke er afklaret. Et nyt svar til en delt række må desuden ikke udelade et ægtefællenavn, reglerne ikke kunne holde op mod basen, eller skrive et forhold (eller en
+vielse), basen har, på et andet mål (`DELVIS_ENS`). Dobbelt skriv fanges også ved: to ejerformer på samme gods til samme tid, samme år skrevet på to måder, og et valgt `maal`, når personen har forholdet til en anden af opslagets muligheder.
 
 ### Opslag (opgave 4)
 
@@ -138,10 +150,10 @@ rækken uden tekst, i denne rækkefølge: en partner, der ikke er død → `PART
 `{"format", "raekker": […], "nye_godser": […], "nye_organisationer": […], "uden_for_planen": {prædikat: antal}, "navne_uden_binding": antal}`.
 
 En række: `noegle`, `slags`, `leverance` (`L2`, `L3` eller `null`), `udfald`, `kode`, `maal` (`["estate", 4]`, `["family", 3]`, `["person", 1]` eller `null`), `dele`, `laest` (`{}`, når intet er læst), `form`, `findes` (id'et på det faktum eller forhold, der allerede er der, ellers `null`),
-`sted_id`, `sted_mangler`.
+`sted_id`, `sted_mangler`, `ejerform` (rollen på et gods, ellers `null`), `afgjort` (svarets `hvorfor`, ellers `null`).
 
-En nøgle besvaret med `flere` er stadig **én række**. Dens `maal`, `dele`, `laest`, `form`, `findes` og `sted_id` er `null`, `sted_mangler` er `false`, og den har `delresultater`: en liste i svarets rækkefølge med `udfald`, `kode`, `maal`, `dele`, `laest`,
-`form`, `findes`, `sted_id` og `sted_mangler`. Rækkens `udfald` og `kode` er det værste delresultats: `kort` før `skriv` før `grund`.
+En nøgle besvaret med `flere` er stadig **én række**. Dens `maal`, `dele`, `laest`, `form`, `findes`, `sted_id` og `ejerform` er `null`, `sted_mangler` er `false`, og den har `delresultater`: en liste i svarets rækkefølge med `udfald`, `kode`, `maal`, `dele`, `laest`,
+`form`, `findes`, `sted_id`, `sted_mangler`, `ejerform` og `afgjort` (sættets egen `hvorfor`). Rækkens `udfald` og `kode` er det værste delresultats: `kort` før `skriv` før `grund`.
 
 En linje i `nye_godser` har `navn`, `art`, `sted` (`null`, når rækkerne nævner forskellige steder), `ligner` og `noegler`; i `nye_organisationer` `navn`, `efter_rolle`, `ligner` og `noegler`. Gentagelser (`samme_som_andet_forslag`) tæller med i linjen.
 
@@ -167,7 +179,10 @@ En linje i `nye_godser` har `navn`, `art`, `sted` (`null`, når rækkerne nævne
 - Ved flere fakta vinder ét præcist, afklaret hit fra samme kilde, når det er det eneste præcise.
 - Samme rolle og samme periode på et andet mål → `DELVIS_ENS`, mod basen og mellem forslagene, og for alt nyt på det mål.
 - Embede med periode og udnævnelse i embedets startår (præcist) → embedet vinder, og udnævnelsen er `samme_som_andet_forslag`. Har embedet kun det samme bare år, vinder den dagfæstede udnævnelse.
-- Siger ét forslags `flere` to perioder på samme gods, er det to ejertider.
+- Siger ét forslags `flere` to perioder på samme gods eller embede, er det to ejertider eller embedstider, medmindre perioderne har de samme årstal (så `ANDEN_PERIODE`).
+- En grad eller tjeneste uden institution, der har præcis én tvilling med institution i gruppen (i forslagene eller i basen) med samme rolle og samme periode, eller selv ingen periode, er `samme_som_andet_forslag`. Flere tvillinger, eller en tvilling, der selv er et kort, giver stadig kort.
+- Nye organisationer, hvis tal er forskellige (»kong Ib 7.« og »kong Ib 4.«, også romertal), er forskellige: de er aldrig kort alene af den grund.
+- `ligner` for en ny organisation viser også navne, hvor alle ordene i det ene findes i det andet, med »karakt.« og »virkl.« skrevet ud. Kun visning: det afgør intet.
 - Et næsten ens gods mærket `ikke_gods` vises i `ligner`, men afgør intet.
 - `plan` overskriver en gammel `plan.json` med en ugyldig markering, før den begynder.
 

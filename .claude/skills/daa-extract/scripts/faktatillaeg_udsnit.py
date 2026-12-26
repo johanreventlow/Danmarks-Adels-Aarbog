@@ -42,7 +42,13 @@ DELE = {
     **{s: ("rolle", "navn", "periode") for s in _EMBEDSSLAGS},
 }
 AABEN = ("FLERE_NAVNE", "EJERFORM", "FORLENING", "FLERE_EMBEDER", "ROLLE_MANGLER", "FLERE_DATOER", "REST")
-GRUNDE = ("om_en_anden", "ikke_et_gods", "intet_embede")  # Claudes grunde; den sidste kun ved embeder
+# Claudes grunde i udsnit.json. »intet_embede« kun ved embeder; den sidste kræver `samme_som`.
+GRUNDE = ("om_en_anden", "ikke_et_gods", "intet_embede", "bliver_i_biografien", "samme_som_andet_forslag")
+# Claudes afgørelser ved siden af delene (kun godser; `maal` også ved embeder, men ikke ved en afsked).
+EJERFORMER = ("ejer", "medejer", "panthaver", "forpagter", "lejer")
+ARTER = ("gård", "byejendom", "grevskab", "baroni", "stamhus", "landsby")  # aldrig »ikke_gods«
+_AFGOERELSER = ("ejerform", "maal", "art")
+_LAEST_UDOVER_DELE = {"floruit": ("periode",)}  # teksten deles ikke op, men perioden kan være læst
 
 
 class UdsnitFejl(ValueError):
@@ -705,15 +711,25 @@ def _gyldigt(slags: str, tekst: str, udsnit: dict) -> bool:
     if not isinstance(udsnit, dict):
         return False
     if "grund" in udsnit:
-        return (set(udsnit) <= {"grund", "hvorfor"} and udsnit["grund"] in GRUNDE
-                and (udsnit["grund"] != "intet_embede" or slags in _EMBEDSSLAGS))
+        grund, samme = udsnit["grund"], udsnit.get("samme_som")
+        return (set(udsnit) <= {"grund", "hvorfor", "samme_som"} and grund in GRUNDE
+                and (grund != "intet_embede" or slags in _EMBEDSSLAGS)
+                and ("samme_som" in udsnit) == (grund == "samme_som_andet_forslag")
+                and ("samme_som" not in udsnit or (isinstance(samme, str) and bool(samme))))
     if "flere" in udsnit:  # flere godser eller embeder i samme forslag, hvert sæt for sig
         saet = udsnit["flere"]
         return (slags in _GODSSLAGS + _EMBEDSSLAGS and set(udsnit) <= {"flere", "hvorfor"} and isinstance(saet, list)
                 and len(saet) >= 2
-                and all(isinstance(x, dict) and set(x) <= {"dele", "form", "laest", "hvorfor"} and _gyldigt(slags, tekst, x)
-                        for x in saet))
-    if not set(udsnit) <= {"dele", "form", "aaben", "hvorfor", "laest"} or not isinstance(udsnit.get("dele"), dict):
+                and all(isinstance(x, dict) and set(x) <= {"dele", "form", "laest", "hvorfor", *_AFGOERELSER}
+                        and _gyldigt(slags, tekst, x) for x in saet))
+    if (not set(udsnit) <= {"dele", "form", "aaben", "hvorfor", "laest", *_AFGOERELSER}
+            or not isinstance(udsnit.get("dele"), dict)):
+        return False
+    if "ejerform" in udsnit and not (slags in _GODSSLAGS and udsnit["ejerform"] in EJERFORMER):
+        return False
+    if "art" in udsnit and not (slags in _GODSSLAGS and udsnit["art"] in (None, *ARTER)):
+        return False
+    if "maal" in udsnit and not (slags in _GODSSLAGS + _EMBEDSSLAGS and slags != "afsked" and type(udsnit["maal"]) is int):
         return False
     dele, form, aaben = udsnit["dele"], udsnit.get("form"), udsnit.get("aaben")
     if form not in (None, "naevnt") or (form and slags not in _EMBEDSSLAGS):
@@ -750,7 +766,7 @@ def _laest_gyldigt(slags: str, udsnit: dict) -> bool:
     """`laest`: det, Claude har læst, men ikke kan klippe ud af teksten. Altid med `hvorfor`."""
     laest, hvorfor = udsnit["laest"], udsnit.get("hvorfor")
     return bool(isinstance(laest, dict) and laest and isinstance(hvorfor, str) and hvorfor.strip()) and all(
-        navn in DELE[slags] and navn not in udsnit["dele"] and isinstance(v, str) and any(c.isalnum() for c in v)
+        navn in DELE[slags] + _LAEST_UDOVER_DELE.get(slags, ()) and navn not in udsnit["dele"] and isinstance(v, str) and any(c.isalnum() for c in v)
         and not (navn in ("navn", "rolle", "aegtefaelle") and _AAR4.search(v)) for navn, v in laest.items())
 
 
