@@ -160,6 +160,7 @@ kun_lokalt() {
 }
 if (( TEST )) || [[ $TILSTAND == generalproeve ]]; then
   kun_lokalt
+  TESTBASE=${PGDATABASE:-vt}
   if [[ $TILSTAND == generalproeve ]]; then export PGDATABASE=postgres; else [[ -n "${PGDATABASE:-}" ]] || stop VT_IKKE_LOKAL "testtilstand kræver PGDATABASE"; fi
 else
   for v in PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSSLMODE PGSSLROOTCERT PGPASSFILE; do unset $v; done
@@ -357,7 +358,7 @@ case $TILSTAND in
     print "ANTAL fri_disk_mb $fri"
     (( fri >= FRI_MB )) || stop VT_GP_PLADS "generalprøven kræver mindst $FRI_MB MB fri disk; intet kørt"
 
-    navn=vt_gp_$STEMPEL; (( ! TEST )) || navn=vt_gptest_$STEMPEL
+    navn=vt_gp_$STEMPEL; (( ! TEST )) || navn=${TESTBASE}_gp_$STEMPEL
     print "OK kopi_navn: $navn"
     GPDB=$navn
     createdb $navn 2> $UD/gp-createdb-$STEMPEL.fejl.txt || { GPDB=''; stop VT_GP_KOPI "kan ikke oprette $navn"; }
