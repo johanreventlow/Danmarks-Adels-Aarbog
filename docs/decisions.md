@@ -21,6 +21,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Fravalgt:** at rette »flyt barn« og »vælg forældre« i samme ombæring. Det er rigtigt for risikoen mod `red_fortryd_change_set` (#397 R37B-6), men ændrer redaktørens
   funktioner i prod og dækker ikke den næste.
 - **`red_tillaeg_laas` tager alle låsene selv, også importens skriverlås.** Tog programmet den pr. manifest som i dag, ville den komme efter ændringsloggen.
+- **`daa-reimport` tages også for grundlagets profiler.** Udgivelsen låser grundlagets importrække, og en samtidig skjulning af grundlaget og en »Slet helt« kunne
+  ellers lukke en ring med den (40P01 i 2 af 2 forsøg; 0 af 3 bagefter).
 - **Kendt rest:** dagens importer har stadig den omvendte orden og kan give samme fejl mod »Slet helt«, hvis de kører samtidig. Intet skrives halvt (#397 R37B-6).
 
 ## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)

@@ -81,7 +81,7 @@ ledigt**; ellers stopper den med `TILLAEG_LAAS_OPTAGET`, før noget er skrevet, 
 
 | Trin | Lås | Ventetid | Hvorfor netop her |
 |---|---|---|---|
-| P0 | `daa-reimport:<kilde>:<profil>` for alle pakkens profiler, sorteret | `lock_timeout` 5 s | alle, der tager den, tager den før alt andet og i samme orden: importprogrammerne og sletningen af en mærket kilde. Den holder importer på samme profil ude, så de ikke spærrer for P1 og P4 |
+| P0 | `daa-reimport:<kilde>:<profil>` for alle pakkens **og grundlagets** profiler, sorteret sammen | `lock_timeout` 5 s | alle, der tager den, tager den før alt andet og i samme orden: importprogrammerne og sletningen af en mærket kilde. Den holder importer på samme profil ude, så de ikke spærrer for P1 og P4 |
 | P1 | `creation_import`: tillægget `FOR UPDATE`, grundlaget `FOR SHARE`, i id-orden | `NOWAIT` | importens funktioner og sletningen af en mærket kilde låser rækken; de sidste holder også P4 imens |
 | P1a | fortryd/slet-låsen `daa-fortryd-slet`, **eksklusiv** fra begyndelsen | forsøg (`try`) | holder `red_fortryd_change_set`, sletningerne og K2 helt ude, før rækkerne tages |
 | P1b, P2 | `daa-steder-struktur` (som i `private.steder_struktur_laas()`), `samme_som_mutation` | forsøg | en import på en anden profil holder P2, mens den beder om P7 (ringen nedenfor) |
@@ -93,13 +93,18 @@ ledigt**; ellers stopper den med `TILLAEG_LAAS_OPTAGET`, før noget er skrevet, 
 | P9-P13 | personas, identiteter, placeringer, fortolkninger, regellinjer, personer (hele samme person-gruppen), familier, medlemmer, kø | `NOWAIT` | tolv redaktørfunktioner holder en række, før de beder om P7 |
 | derefter | målets fakta, påstande, konklusioner, citationer, relationer, godser, organisationer, steder og kilden | `NOWAIT` | samme |
 
+**Grundlagets profiler er med i P0**, fordi udgivelsen også låser grundlagets importrække (P1). Uden dem kunne en skjulning af grundlaget holde P4 og vente på
+P1, udgivelsen holde P1 og vente på P1a, og `red_slet_person_helt` holde P1a og vente på P4: 40P01 i 2 af 2 forsøg. Med dem er en import på grundlaget enten
+færdig eller slet ikke begyndt. Grundlagets P4 tages ikke; tillægget skriver ingen batch dér.
+
 Profilerne sorteres efter kilde og derefter profilnavn `COLLATE "C"`, som sletningen gør. **Senere kald tager P1-P4 igen** (`red_preflight_reimport_authorization`,
 begyndelsen af hver batch og hvert trin gennem `require_reimport_open_batch`); de venter ikke, for transaktionen holder dem allerede. Det gælder også, når
 begyndelsen af en batch tager P1a delt oven på den eksklusive, mens en fortrydelse eller sletning står i kø til den (opgave 1, engangsforsøget).
 
 Ved `fortryd` tager `import_overgang_laas` selv P8 eksklusivt. En delt lås først ville derfor blive hævet undervejs, og det kan to transaktioner gensidigt
 spærre for. Rækker låses i id-orden pr. tabel, mindst så stærkt som de funktioner, trinene kalder (opgave 1, liste 2). Er noget optaget, eller varer
-ventetiden på P0 over 5 s, stopper kaldet med `TILLAEG_LAAS_OPTAGET` (databasens 55P03 oversat; senere i transaktionen oversætter programmet den), og intet
+ventetiden på P0 over 5 s, stopper kaldet med `TILLAEG_LAAS_OPTAGET` (databasens 55P03 oversat, og 40P01 med, selv om
+reglen nedenfor siger, at den ikke kan komme; senere i transaktionen oversætter programmet den), og intet
 er skrevet. Lige efter P0 sættes `lock_timeout` til 300 ms som værn mod en glemt ventetid. Funktionen må ikke nævne `change_set` før P7: PL/pgSQL henter
 tabellens rækketype ved første kald på en forbindelse og venter da på den (målt i opgave 1).
 
@@ -274,7 +279,7 @@ efter spec 11.3. Reglerne og skriveren for `event.marriage` og `event.divorce` e
       11a hviler på det første, og `TILLAEG_BIOGRAFI` (opgave 5b) på det andet. Ændrer et af svarene sig: **stop før opgave 5b.**
 - [x] Engangsforsøg med to og tre forbindelser (ikke i CI), på 7b's importfixtur med rigtige redaktørkald og en efterligning af `red_tillaeg_laas` til og med
       P7, så P1-P4 og P7 igen med 1 ms ventetid, og højst tre forsøg med 5 s pause. Redaktøren var først og stod i sit vindue, kom mens udgivelsen stod efter
-      P1a, eller kom efter alle låse. **0 × 40P01 i 51 kørsler, og alle parter lykkedes hver gang, udgivelsen senest i 2. forsøg:**
+      P1a, eller kom efter alle låse. **0 × 40P01 i 54 kørsler, og alle parter lykkedes hver gang, udgivelsen senest i 2. forsøg:**
 
 | Den anden | Først, standset i sit vindue | Kørsler |
 |---|---|---|
@@ -283,9 +288,11 @@ efter spec 11.3. Reglerne og skriveren for `event.marriage` og `event.divorce` e
 | `red_revider_publiceret_person_narrative_record` (stop mellem P6 og P7) | optaget (P6) | 2 × 3 |
 | mærket kilde: `red_slet_person_helt`, `red_slet_kildetekst` (stop efter P1a) | udgivelsen venter på P0 og lykkes i 1. forsøg | 3 × 3 hver |
 | tre parter: import på en anden profil (efterligning) og `red_flyt_barn` | optaget (P2) | 3 |
+| tre parter: skjulning af grundlaget (efterligning, stop efter P4) og `red_slet_person_helt` | udgivelsen venter på P0, derefter optaget (P1a) | 3 |
 
       Kontroller med ventetid gav 40P01: P7 mod `red_flyt_barn` og `red_vaelg_foraeldre`, P6 efter P7 mod biografien, P4 før P1a mod `red_slet_person_helt`, og
-      de tre parter i 2 af 2, når udgivelsen ventede på P1a og P2 (importen fik fejlen). Uden udgivelsen lykkedes de to andre.
+      de tre parter i 2 af 2, når udgivelsen ventede på P1a og P2 (importen fik fejlen). Ringen gennem
+      grundlaget gav 40P01 i 2 af 2, når udgivelsen kun tog P0 for sin egen profil. Uden udgivelsen lykkedes de to andre i begge ringe.
 
 ### Opgave 2: Udsnit og ren dato i Python
 
@@ -420,7 +427,8 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
   `p_profiler` er `[{"source_id":1,"profile_id":"…"}]`: profilen for hvert manifest i pakken, uden gentagelser; funktionen sorterer selv. Tom, ukendt, en anden
   kilde end importens eller en gentagelse: `TILLAEG_PROFIL_UGYLDIG`, før nogen lås tages. Listen gemmes i beviset. Formål `udgiv` eller
   `fortryd` (målet udledes da af importens egne rækker, og de tre sidste er NULL). Låser som i tabellen i
-  »Låseformen«, prøver forudsætningerne igen og derefter kontrolsummen. Fejl: `TILLAEG_LAAS_OPTAGET`,
+  »Låseformen«, prøver forudsætningerne igen og derefter kontrolsummen. Fejl: `TILLAEG_LAAS_OPTAGET` (55P03 og 40P01 inde i
+  kaldet oversættes til den, så programmet prøver igen),
   `TILLAEG_GRUNDLAG_AENDRET` (med hvilken del og hvilke id'er, aldrig værdier),
   `TILLAEG_PERSON_I_ANDEN_IMPORT` (en målperson hører til en import med åben frist).
 - `private.tillaeg_udgivelse(import_id uuid PRIMARY KEY, xid xid8, formaal text, profiler jsonb, maal jsonb, ark_sha256 text, tilstand jsonb,
@@ -452,7 +460,7 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
 
 - [ ] Skriv `laase_daekket`: for hver linje på opgave 1's liste 2 tager `red_tillaeg_laas` samme tabel med mindst samme styrke. En ny linje på listen uden en
       lås gør prøven rød.
-- [ ] Skriv `laas_profiler`: `red_tillaeg_laas` tager låsene i samme orden som `ORDEN` i `laase_inventar` (aflæst i `pg_locks`, mens en anden forbindelse holder
+- [ ] Skriv `laas_profiler`: P0 tages for pakkens og grundlagets profiler, sorteret sammen; `red_tillaeg_laas` tager låsene i samme orden som `ORDEN` i `laase_inventar` (aflæst i `pg_locks`, mens en anden forbindelse holder
       P0; resten aflæses efter kaldet). Nøglerne skal være de samme som fra `private.steder_struktur_laas` og `private.lock_reimport_writer`. Efter kaldet
       lykkes preflight, begyndelse, trin og finalize med `lock_timeout='1ms'`, også mens en redaktør venter på P1a. Hver fejlkode for `p_profiler`; og en
       batch med en profil uden for beviset afvises.
