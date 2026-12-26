@@ -243,7 +243,7 @@ def _proevebog():
         "event.acquisition": 12, "person.office": 22, "person.court_office": 19, "person.rank": 36,
         "person.military_service": 20, "event.appointment": 49, "event.dismissal": 6, "person.education": 8,
         "person.residence": 7, "person.occupation": 5, "event.travel": 4, "person.name_variant": 4,
-        "person.ennoblement": 3, "lineage.adelsnavn": 4, "person.name": 140, "relation.child": 24,
+        "person.ennoblement": 3, "lineage.adelsnavn": 4, "person.name": 140, "relation.child": 44, "relation.marriage": 41,
         "relation.parent": 14, "mention.place": 374, "mention.person": 213, "mention.estate": 87,
         "mention.organisation": 34, "reference.cross_reference": 62, "lineage.introduction": 18,
         "genealogy.generation_header": 1,
@@ -257,12 +257,12 @@ def _proevebog():
     return forslag
 
 
-def test_tabellens_antal_giver_382_raekker_og_1027_uden_for():
+def test_tabellens_antal_giver_382_raekker_og_1088_uden_for():
     forslag = _proevebog()
-    assert len(forslag) == 1409
+    assert len(forslag) == 1470
     r = fs.sorter(forslag)
     assert len(r["raekker"]) == 382
-    assert sum(r["uden_for_planen"].values()) == 1027
+    assert sum(r["uden_for_planen"].values()) == 1088
     assert r["uden_for_planen"]["person.birth"] + r["uden_for_planen"]["person.death"] == 60
     assert r["navne_uden_binding"] == 140
     assert set(r) == {"raekker", "uden_for_planen", "navne_uden_binding"}

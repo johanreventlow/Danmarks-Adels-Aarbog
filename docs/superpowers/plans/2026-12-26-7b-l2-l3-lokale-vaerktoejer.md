@@ -54,7 +54,7 @@ Formaterne og listerne ligger fast her, så opgave 1-4 kan bygges samtidig. **Li
 
 ### Prædikaterne
 
-Tabellen er data i `faktatillaeg_sorter.py` og står kun dér; opgave 1's SQL får listen »i planen« som variabel. Antallene er fra [målekørslen](7b-l1b/maalekoersel.md) og giver 1.409.
+Tabellen er data i `faktatillaeg_sorter.py` og står kun dér; opgave 1's SQL får listen »i planen« som variabel. Antallene er fra [målekørslen](7b-l1b/maalekoersel.md) og giver 1.470.
 
 | Prædikat (antal) | `slags` | `leverance` | Dele i udsnittet |
 |---|---|---|---|
@@ -67,7 +67,7 @@ Tabellen er data i `faktatillaeg_sorter.py` og står kun dér; opgave 1's SQL f�
 | `person.education` 8 · `person.residence` 7 · `person.occupation` 5 · `event.travel` 4 · `person.name_variant` 4 | `andet` | ingen: `bliver_i_biografien` | |
 | `person.ennoblement` 3 · `lineage.adelsnavn` 4 | `andet` | ingen: `indtastet_i_redaktionen` | |
 | `person.cause_of_death`, `person.convent_entry`, `event.divorce`, `person.birth_name`, `person.form_of_address`, `person.identity`, `person.name_part`, `person.negation`, `person.uncertainty`, `person.unknown`, `person.publication`: alle 0 | `andet` | ingen: `ikke_bygget`. De tælles, så en ny bog ikke mister dem stille | |
-| `person.name` 140 · `relation.child` 24 · `relation.parent` 14 · `relation.marriage` · `mention.place` 374 · `mention.person` 213 · `mention.estate` 87 · `mention.organisation` 34 · `reference.cross_reference` 62 · `lineage.introduction` 18 · `genealogy.generation_header` 1 · `heraldry.blazon` · `heraldry.description` · `image.caption` | `andet` | **uden for planen**, kun talt | |
+| `person.name` 140 · `relation.child` 44 · `relation.parent` 14 · `relation.marriage` 41 · `mention.place` 374 · `mention.person` 213 · `mention.estate` 87 · `mention.organisation` 34 · `reference.cross_reference` 62 · `lineage.introduction` 18 · `genealogy.generation_header` 1 · `heraldry.blazon` · `heraldry.description` · `image.caption` | `andet` | **uden for planen**, kun talt | |
 
 I planen er dermed 376 forslag plus de 6 om fødsel og død uden binding: **382**.
 
@@ -89,6 +89,11 @@ I planen er dermed 376 forslag plus de 6 om fødsel og død uden binding: **382*
 
 `tekst` er `null`, når programmet ikke må eller behøver læse den: forslag uden for planen, på en person, importen ikke oprettede, uden persona (undtagen `lineage.adelsnavn`), på en person eller gruppe, der ikke er død, og vielser, hvor en partner ikke er død.
 
+**»Død«** i udtrækket (`doed`, `gruppe_doed`) betyder »ikke levende og ikke privat«: `false` er derfor »ikke død eller privat«. `udeladt_ikke_doed` tæller de personer, der er holdt ude af den grund.
+
+**Vielsers tekst** er kun med, når personens gruppe har mindst én registreret partner uden for gruppen, alle sådanne er døde, og de er mindst lige så mange som personens gældende vielsesforslag. Ellers er `tekst` `null`, og opgave 5 afgør
+rækken uden tekst, i denne rækkefølge: en partner, der ikke er død → `PARTNER_IKKE_DOED`; ingen familie med to partnere → `ingen_familie_med_begge`; ellers `FLERE_FAMILIER`. Aldrig `skriv`, og teksten savnes ikke som fejl.
+
 ### Udsnit (opgave 3)
 
 ```json
@@ -99,7 +104,23 @@ I planen er dermed 376 forslag plus de 6 om fødsel og død uden binding: **382*
 - `form`: `null` eller `"naevnt"` (»nævnt som«, »var«). Ordet selv er ikke en del.
 - `aaben`: `null` eller én af `FLERE_NAVNE`, `EJERFORM`, `FORLENING`, `FLERE_EMBEDER`, `ROLLE_MANGLER`, `FLERE_DATOER`, `REST`. Er den sat, er `dele` tom.
 
-`udsnit.json` er Claudes svar på de åbne: `{"i-1": {"dele": {…}, "form": null, "hvorfor": "…"}}` eller `{"i-1": {"grund": "om_en_anden" | "ikke_et_gods", "hvorfor": "…"}}`.
+`udsnit.json` er Claudes svar på de åbne, ét pr. nøgle, i én af tre former:
+
+```json
+{"i-1": {"version": 1, "dele": {"navn": [0, 10]}, "form": null, "hvorfor": "…"},
+ "i-2": {"version": 1, "grund": "om_en_anden", "hvorfor": "…"},
+ "i-3": {"version": 2, "flere": [{"dele": {"navn": [0, 10]}, "form": null}, {"dele": {"navn": [14, 25]}}], "hvorfor": "…"}}
+```
+
+- `version` er forslagets `version` og står på svarets yderste niveau, også ved `flere` og `grund`. Mangler den, eller afviger den, stopper kørslen med `FAKTATILLAEG_UDSNIT_FORAELDET`. Feltet gives ikke videre til `tjek_udsnit`.
+- `grund` er `om_en_anden`, `ikke_et_gods` eller `intet_embede`. Den sidste gælder kun embede, hofembede, grad, tjeneste, udnævnelse og afsked: teksten nævner ingen rolle, og oplysningen bliver i biografien.
+- `laest` (valgfrit) er dele, Claude har læst, men ikke kan klippe ordret ud: `{"periode": "1700", "rolle": "oberst"}` ved »s.å.«/»s.m.«, hvor året står tidligere i bogen, eller en rolle i ejefald eller flertal. Kun delnavne for den `slags`, ikke-tom tekst,
+  aldrig samme del i både `dele` og `laest`, og altid med `hvorfor`, også i et element under `flere`. Et navn, en rolle og en ægtefælle har intet årstal. En rolle i `laest` opfylder kravet om rolle; et godsnavn skal stå i `dele`. Planen sammenligner med den
+  læste værdi, og rækken viser `laest`, så arket kan vise den ved siden af bogens ord.
+- I `dele` må en periode eller dato slutte med »)«, når parentesen begynder inde i udsnittet (»1700 (30. maj)«), og et navn må slutte med punktum efter et ordenstal eller en kendt forkortelse (»kong Ib 7.«, »Prøve Dragonreg.«). Opslaget ser bort fra punktummet.
+- `flere` er mindst to sæt (kun godser og embeder). Hvert sæt afgøres for sig, men nøglen er stadig én række.
+- Et tomt `dele` er kun et svar for begravelse, dåb, fødsel, død og vielse, når teksten ingen tidsangivelse har, eller datoen står i `laest`; ellers er udsnittet stadig åbent. Gods uden `navn` og embede uden `rolle` er også stadig åbne.
+- Et svar til en nøgle, der ikke er åben, eller til en ukendt nøgle stopper kørslen.
 
 ### Opslag (opgave 4)
 
@@ -108,22 +129,47 @@ I planen er dermed 376 forslag plus de 6 om fødsel og død uden binding: **382*
 ```
 
 - `udfald`: `et_hit`, `flere`, `ingen`, `ikke_gods` (kun gods) eller `relativ` (kun sted).
+- **Gå efter `udfald`, aldrig efter antallet af `ids`:** `flere` kan have ét id, `ikke_gods` har ingen, og `ligner` kan være udfyldt ved alle udfald. En `ikke_gods`-række bindes aldrig.
+- Et embede uden navn er gyldigt (bogen nævner kun et sted eller intet): opslaget får `navn=None` og slår rollen op.
 - `modstrid`: `null`, `"sted"` (begge nævner et sogn eller herred, og de er ikke ens) eller `"art"` (den ene er et grevskab, baroni eller stamhus, og den anden er ikke; en ukendt art i databasen er ingen modstrid).
 
 ### `daa-faktatillaeg-plan/1` (opgave 5)
 
 `{"format", "raekker": […], "nye_godser": […], "nye_organisationer": […], "uden_for_planen": {prædikat: antal}, "navne_uden_binding": antal}`.
 
-En række: `noegle`, `slags`, `leverance` (`L2`, `L3` eller `null`), `udfald`, `kode`, `maal` (`["estate", 4]`, `["family", 3]`, `["person", 1]` eller `null`), `dele`, `form`, `findes` (id'et på det faktum eller forhold, der allerede er der, ellers `null`),
+En række: `noegle`, `slags`, `leverance` (`L2`, `L3` eller `null`), `udfald`, `kode`, `maal` (`["estate", 4]`, `["family", 3]`, `["person", 1]` eller `null`), `dele`, `laest` (`{}`, når intet er læst), `form`, `findes` (id'et på det faktum eller forhold, der allerede er der, ellers `null`),
 `sted_id`, `sted_mangler`.
+
+En nøgle besvaret med `flere` er stadig **én række**. Dens `maal`, `dele`, `laest`, `form`, `findes` og `sted_id` er `null`, `sted_mangler` er `false`, og den har `delresultater`: en liste i svarets rækkefølge med `udfald`, `kode`, `maal`, `dele`, `laest`,
+`form`, `findes`, `sted_id` og `sted_mangler`. Rækkens `udfald` og `kode` er det værste delresultats: `kort` før `skriv` før `grund`.
+
+En linje i `nye_godser` har `navn`, `art`, `sted` (`null`, når rækkerne nævner forskellige steder), `ligner` og `noegler`; i `nye_organisationer` `navn`, `efter_rolle`, `ligner` og `noegler`. Gentagelser (`samme_som_andet_forslag`) tæller med i linjen.
 
 | `udfald` | `kode` |
 |---|---|
 | `skriv` | `NY`, `BEKRAEFTER`, `NYT_GODS`, `NY_ORGANISATION` |
-| `kort` | `AABENT_UDSNIT`, `UAFKLARET`, `TRUKKET_TILBAGE`, `UDEN_KONKLUSION`, `ANDEN_VAERDI`, `DELVIS_ENS`, `FLERE_FAKTA`, `TITEL_ELLER_EMBEDE`, `ANDEN_PERIODE`, `AFSKED_ALENE`, `FLERE_FAMILIER`, `AEGTEFAELLE_ANDET_NAVN`, `AEGTEFAELLE_UDEN_NAVN`, `PARTNER_IKKE_DOED`, `GRUPPEMEDLEM_IKKE_DOEDT`, `DATO_MANGLER`, `GODS_FLERE`, `GODS_MODSTRID`, `ORGANISATION_FLERE` |
-| `grund` | `findes_i_forvejen`, `samme_som_andet_forslag`, `bliver_i_biografien`, `indtastet_i_redaktionen`, `person_findes_i_forvejen`, `person_ukendt`, `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `ikke_et_gods`, `ikke_bygget`, `afvist` |
+| `kort` | `AABENT_UDSNIT`, `UAFKLARET`, `TRUKKET_TILBAGE`, `UDEN_KONKLUSION`, `ANDEN_VAERDI`, `DELVIS_ENS`, `FLERE_FAKTA`, `TITEL_ELLER_EMBEDE`, `ANDEN_PERIODE`, `AFSKED_ALENE`, `FLERE_FAMILIER`, `AEGTEFAELLE_ANDET_NAVN`, `AEGTEFAELLE_UDEN_NAVN`, `PARTNER_IKKE_DOED`, `GRUPPEMEDLEM_IKKE_DOEDT`, `DATO_MANGLER`, `GODS_FLERE`, `GODS_MODSTRID`, `ORGANISATION_FLERE`, `PERSON_KLADDE_ELLER_ALIAS` |
+| `grund` | `findes_i_forvejen`, `samme_som_andet_forslag`, `bliver_i_biografien`, `indtastet_i_redaktionen`, `person_findes_i_forvejen`, `person_ukendt`, `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `ikke_et_gods`, `intet_embede`, `ikke_bygget`, `afvist` |
+
+`intet_embede` står endnu ikke på designets liste til databasen (afsnit 5.3) og skal med, før skriveren bygges.
 
 `ikke_bygget` findes **kun her**, ikke på databasens liste: har en ny bog sådan et forslag, skal kategorien bygges eller afgøres, før bogens tillæg kan udgives. For 7b er tallet 0.
+
+**Regler, koden følger ud over listen i opgave 5** (skærpet efter kontrollen):
+
+- En værdi af kun tegn (»–«, »?«) → `UAFKLARET`.
+- `GODS_MODSTRID` på ét mål gør alt, der ville blive skrevet på målet, til samme kort, også på andre personer.
+- Skriv på en kladde eller et alias → `PERSON_KLADDE_ELLER_ALIAS`; `tjek_daekning` stopper stadig, hvis et sådant `skriv` slipper igennem.
+- Vielse uden navn med et ordenstal i teksten (»2°«, »anden Gang«) → `FLERE_FAMILIER`, også med én familie.
+- To kendte steder, der er forskellige → `ANDEN_VAERDI`. Et sted uden opslag giver aldrig et kort.
+- Floruit sammenlignes med streg og kors (»1700«, »1700-«, »-1700« og »1700-†« er forskellige), og en begravelse, dåb, fødsel eller død er ikke ens, når kun den ene har streg.
+- Blød bindestreg og orddeling ved linjeskift (streg efterfulgt af lille bogstav) fjernes, før der sammenlignes.
+- Ved flere fakta vinder ét præcist, afklaret hit fra samme kilde, når det er det eneste præcise.
+- Samme rolle og samme periode på et andet mål → `DELVIS_ENS`, mod basen og mellem forslagene, og for alt nyt på det mål.
+- Embede med periode og udnævnelse i embedets startår (præcist) → embedet vinder, og udnævnelsen er `samme_som_andet_forslag`. Har embedet kun det samme bare år, vinder den dagfæstede udnævnelse.
+- Siger ét forslags `flere` to perioder på samme gods, er det to ejertider.
+- Et næsten ens gods mærket `ikke_gods` vises i `ligner`, men afgør intet.
+- `plan` overskriver en gammel `plan.json` med en ugyldig markering, før den begynder.
 
 Planen er en oversigt over, hvad vi ved. **Den er ikke et manifest og kan ikke skrives i databasen.**
 
@@ -196,7 +242,7 @@ ellers er den `null`, og opgave 5 afgør den.
 - [ ] Prøv, at hvert prædikat i `references/interpretation-predicates.json` står i tabellen præcis én gang, så et nyt prædikat gør testen rød.
 - [ ] Se den fejle. Skriv tabellen og funktionen.
 
-**Accept:** hver nøgle ind er enten en række eller talt præcis én gang. En opdigtet liste med tabellens antal, hvor 6 af de 66 fødsler og dødsfald er uden binding, giver 382 rækker og 1.027 uden for planen.
+**Accept:** hver nøgle ind er enten en række eller talt præcis én gang. En opdigtet liste med tabellens antal, hvor 6 af de 66 fødsler og dødsfald er uden binding, giver 382 rækker og 1.088 uden for planen.
 **Verifikation:** testkommandoen med `test_faktatillaeg_sorter.py`.
 **Hvis kernen bliver anderledes:** kun navnene på grundene kan ændre sig. De står ét sted som data.
 
@@ -214,6 +260,7 @@ ellers er den `null`, og opgave 5 afgør den.
   - **ejerskab:** »Prøvegaard 1700-10« → navn, periode. »Prøvegaard ca. 1410-†« → perioden er »ca. 1410-†«. »til Prøvegaard« → navnet er uden »til«. »Prøvegaard, Opdigt S., 1700« → navn, sted, periode. »Prøvegaard og Opdigtsholm 1700« → `FLERE_NAVNE`;
   - **ejerform:** »Prøvegaard i pant 1700«, »medejer af Prøvegaard«, »forpagtede Prøvegaard« og »havde Prøvegaard til leje« → `EJERFORM`. Reglen dækker **selv** de ord, `foreslaa_rolle` ikke kender: »i leje«, »lejet«, »lejer«, »lejede«, »bortforpagtet« og »halvdelen«.
     »Pantegaard 1700« og »Andelsholm 1700« → navn og periode;
+  - **sikre former:** »amtmand (-1700-1710-)« → perioden er »-1700-1710-«. Alt andet er åbent, også »virkl.« og »karakt.« foran en rolle: de er en del af rangen;
   - **forlening:** »forlenet med Prøvegaard 1700« og »lensmand på Prøvegaard« → `FORLENING`. Forlening er ikke ejerskab (projektejeren 29/11), men `foreslaa_rolle` svarer »ejer«. Derfor prøves ordene, før den spørges;
   - **erhvervelse:** »købte 1700 Prøvegaard« og »arvede Prøvegaard 1700« → måde (»købte«, »arvede«), periode, navn. »solgte Prøvegaard 1710« → `REST`;
   - **embede, hofembede og grad:** »amtmand i Prøveamt 1700-10« → rolle, navn, periode. »oberst 1700« → rolle, periode. »nævnt som amtmand 1700« → rolle, periode og `form: "naevnt"`. »amtmand og kammerherre 1700« → `FLERE_EMBEDER`;
@@ -228,7 +275,7 @@ ellers er den `null`, og opgave 5 afgør den.
   - `tjek_udsnit` afviser positioner uden for teksten, overlap, tom del og et delnavn, tabellen ikke har for den `slags`, med en kode uden tekst.
 - [ ] Se den fejle. Skriv reglerne så smalle, at de hellere siger »åben«.
 
-**Accept:** ingen del kan indeholde et ord, der ikke står i forslaget. Åbne forslag afgøres af Claude i `udsnit.json`, som går gennem `tjek_udsnit`.
+**Accept:** ingen del i `dele` kan indeholde et ord, der ikke står i forslaget; kun `laest` i Claudes svar kan (se Formater), og det vises for sig i rækken. Åbne forslag afgøres af Claude i `udsnit.json`, som går gennem `tjek_udsnit`.
 **Verifikation:** testkommandoen med `test_faktatillaeg_udsnit.py`.
 **Hvis kernen bliver anderledes:** positionerne følger `spouse_name`, som er i drift. Vil skriveren regne fra bogpostens tekst i stedet, lægges forslagets startposition til i den senere manifestbygger.
 
@@ -292,11 +339,11 @@ python3 .claude/skills/daa-extract/scripts/faktatillaeg.py plan --mappe <privat 
   - **fødsel og død bliver aldrig `skriv`:** et dødsforslag uden binding mod redaktørens samme dato → `findes_i_forvejen`, mod en anden dato → `ANDEN_VAERDI`, og uden faktum → `DATO_MANGLER`;
   - **titel eller embede,** sammenlignet på delen `rolle`: titlen »Oberst« mod graden »oberst 1700« → graden skrives, titlen får `samme_som_andet_forslag`. Titlen »greve« mod hofembedet »greve« → omvendt, fordi ordet er en adelstitel. Samme ord på to personer rører
     ikke hinanden. Står graden allerede som titelfaktum i databasen → `TITEL_ELLER_EMBEDE`;
-  - **embede og udnævnelse** med samme rolle og navn: har kun den ene en periode, eller er perioderne ens, skrives den med periode, og den anden får `samme_som_andet_forslag`. Har de hver sin → `ANDEN_PERIODE`;
+  - **embede og udnævnelse** med samme rolle og navn: har kun den ene en periode, eller er perioderne ens, skrives den med periode, og den anden får `samme_som_andet_forslag`. Har de hver sin → `ANDEN_PERIODE`, medmindre udnævnelsens år præcist er embedets startår: så vinder embedet;
   - **afsked** opretter aldrig et embede. Samme rolle hos personen, og perioden slutter allerede med det år → `samme_som_andet_forslag`; ellers `AFSKED_ALENE`;
-  - **gods:** samme gods og rolle med en anden periode → `ANDEN_PERIODE`; `flere` → `GODS_FLERE`; modstrid → `GODS_MODSTRID`; `ikke_gods` → `ikke_et_gods`; `ingen` → `NYT_GODS` og en linje i `nye_godser` med `ligner`. To forslag til samme ukendte gods → én linje.
+  - **gods:** samme gods og rolle med en anden periode → `ANDEN_PERIODE` (to perioder i ét svars `flere` er dog to ejertider); `flere` → `GODS_FLERE`; modstrid → `GODS_MODSTRID`; `ikke_gods` → `ikke_et_gods`; `ingen` → `NYT_GODS` og en linje i `nye_godser` med `ligner`. To forslag til samme ukendte gods → én linje.
     Det samme for organisationer. Rollen er `ejer`; alt andet er allerede et åbent udsnit;
-  - **sted:** ét hit → `sted_id`; ellers `null`. Det er aldrig et kort;
+  - **sted:** ét hit → `sted_id`; ellers `null`. Et sted uden opslag er aldrig et kort; er både bogens og basens sted kendt og forskellige → `ANDEN_VAERDI`;
   - **vielse,** i denne rækkefølge: en partner, der ikke er død → `PARTNER_IKKE_DOED`; hverken dato eller sted i teksten → `ingen_dato_eller_sted` (at de er gift, siger familien allerede); ingen familie med to partnere → `ingen_familie_med_begge`. Én familie og samme
     navn → skriv eller sammenlign med vielsen, der er der; **et andet navn end partnerens → `AEGTEFAELLE_ANDET_NAVN`**. Flere familier: kun når præcis én partner har navnet, ellers `FLERE_FAMILIER`. Navne er ens, når navneleddene efter `fold` er de samme, eller det
     enes led alle findes i det andets. Nævner teksten intet navn, og er der én familie, bruges den; har partneren intet navn i databasen → `AEGTEFAELLE_UDEN_NAVN`;

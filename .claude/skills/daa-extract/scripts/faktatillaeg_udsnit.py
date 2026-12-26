@@ -42,7 +42,7 @@ DELE = {
     **{s: ("rolle", "navn", "periode") for s in _EMBEDSSLAGS},
 }
 AABEN = ("FLERE_NAVNE", "EJERFORM", "FORLENING", "FLERE_EMBEDER", "ROLLE_MANGLER", "FLERE_DATOER", "REST")
-GRUNDE = ("om_en_anden", "ikke_et_gods")  # Claudes to grunde i udsnit.json
+GRUNDE = ("om_en_anden", "ikke_et_gods", "intet_embede")  # Claudes grunde; den sidste kun ved embeder
 
 
 class UdsnitFejl(ValueError):
@@ -69,7 +69,8 @@ _ENKELT = (rf"(?:(?:{_DAG}\.?\s*)?{_MDR}\s*{_AAR}|{_DAG}/{_MND}\s+{_AAR}|{_DAG}\
            rf"|(?<![0-9])(?<![0-9][.,/]){_AAR})")
 _KVAL = r"(?:(?<![^\W\d_])(?i:ca\.|c\.|omkr\.|omtr\.|cirka|før|efter|senest|tidligst)\s*)?"
 _DATO = rf"{_KVAL}{_ENKELT}"
-_TID = (rf"{_DATO}(?:\s*{_STREG}\s*(?:†|{_DATO}|[0-9]{{2}}(?![0-9./]))|\s+til\s+{_DATO}|{_STREG})?"
+_DOBBELT = rf"{_STREG}{_AAR}{_STREG}{_AAR}{_STREG}"  # »(-1700-1710-)«, kun i parentes
+_TID = (rf"(?<=\(){_DOBBELT}(?=\))|{_DATO}(?:\s*{_STREG}\s*(?:†|{_DATO}|[0-9]{{2}}(?![0-9./]))|\s+til\s+{_DATO}|{_STREG})?"
         rf"|{_STREG}{_DATO}(?:\s*{_STREG}(?:\s*†)?)?"
         rf"|{_STREG}\s*†"
         rf"|(?<![^\W\d_])(?i:til)\s+{_DATO}")
@@ -491,6 +492,9 @@ def _embede(slags: str, r: _Raekke) -> tuple[dict, str | None]:
             dele["periode"], i = r.span(i, i), i + 1
         elif "periode" not in dele and r.ord(i) in ("i", "den") and r.art(i + 1) == "tid":
             i += 1
+        elif ("periode" not in dele and r.ord(i) == "(" and r.art(i + 1) == "tid" and r.ord(i + 2) == ")"
+              and re.fullmatch(_DOBBELT, r.ord(i + 1))):
+            dele["periode"], i = r.span(i + 1, i + 1), i + 3
         elif "navn" not in dele and r.ord(i) in ("i", "over", "paa", "på", "ved") and _er_orgord(r, i + 1):
             j = i + 1
             while _er_orgord(r, j):
@@ -671,33 +675,57 @@ def del_op(slags: str, tekst: str) -> dict:
 _STEDFORKORTELSE = re.compile(r"(?<![^\W\d_])(?:s|h|a|kr|st|smst)\.$")
 
 
+# Et navn må slutte med punktum efter et ordenstal (»kong Ib 7.«) eller en kendt forkortelse (»Prøve Dragonreg.«).
+_NAVNESLUT = re.compile(
+    r"(?:(?<![0-9])[0-9]{1,3}|\w*(?:reg|regt|rgmt|regim|batl|bataill|komp|eskadr|kommiss|koll)"
+    r"|(?<![^\W\d_])(?:bat|comp|esk|brig|div|inf|kav|drag|art|komm|dep|distr|dir))\.$")
+
+
+def _parentes_indeni(ud: str) -> bool:
+    """Udsnittet slutter med »)«, og parentesen begynder inde i det: »1700 (30. maj)«."""
+    dybde = 0
+    for c in ud:
+        dybde += (c == "(") - (c == ")")
+        if dybde < 0:
+            return False
+    return dybde == 0 and ud.endswith(")") and "(" in ud[1:]
+
+
 def _kanter_ok(navn: str, ud: str) -> bool:
     """Ingen tegnsætning i kanten, bortset fra det, der hører til: »-1700«, »1410-†«, »Opdigt S.«, »s.st.«."""
     foerste, sidste = ud[0], ud[-1]
     if navn in ("dato", "periode"):
         return ((_ordtegn(foerste) or bool(re.match(_STREG, foerste)))
-                and (_ordtegn(sidste) or sidste == "†" or bool(re.match(_STREG, sidste))))
-    return _ordtegn(foerste) and (_ordtegn(sidste) or (navn == "sted" and bool(_STEDFORKORTELSE.search(_norm(ud)))))
+                and (_ordtegn(sidste) or sidste == "†" or bool(re.match(_STREG, sidste)) or _parentes_indeni(ud)))
+    forkortet = {"sted": _STEDFORKORTELSE, "navn": _NAVNESLUT, "aegtefaelle": _NAVNESLUT}.get(navn)
+    return _ordtegn(foerste) and (_ordtegn(sidste) or bool(forkortet and forkortet.search(_norm(ud))))
 
 
 def _gyldigt(slags: str, tekst: str, udsnit: dict) -> bool:
     if not isinstance(udsnit, dict):
         return False
     if "grund" in udsnit:
-        return set(udsnit) <= {"grund", "hvorfor"} and udsnit["grund"] in GRUNDE
+        return (set(udsnit) <= {"grund", "hvorfor"} and udsnit["grund"] in GRUNDE
+                and (udsnit["grund"] != "intet_embede" or slags in _EMBEDSSLAGS))
     if "flere" in udsnit:  # flere godser eller embeder i samme forslag, hvert sæt for sig
         saet = udsnit["flere"]
         return (slags in _GODSSLAGS + _EMBEDSSLAGS and set(udsnit) <= {"flere", "hvorfor"} and isinstance(saet, list)
                 and len(saet) >= 2
-                and all(isinstance(x, dict) and set(x) <= {"dele", "form"} and _gyldigt(slags, tekst, x) for x in saet))
-    if not set(udsnit) <= {"dele", "form", "aaben", "hvorfor"} or not isinstance(udsnit.get("dele"), dict):
+                and all(isinstance(x, dict) and set(x) <= {"dele", "form", "laest", "hvorfor"} and _gyldigt(slags, tekst, x)
+                        for x in saet))
+    if not set(udsnit) <= {"dele", "form", "aaben", "hvorfor", "laest"} or not isinstance(udsnit.get("dele"), dict):
         return False
     dele, form, aaben = udsnit["dele"], udsnit.get("form"), udsnit.get("aaben")
     if form not in (None, "naevnt") or (form and slags not in _EMBEDSSLAGS):
         return False
+    laest = udsnit.get("laest", {})
+    if "laest" in udsnit and not _laest_gyldigt(slags, udsnit):
+        return False
     if aaben is not None:
-        return aaben in AABEN and not dele and form is None
-    if (slags in _GODSSLAGS and "navn" not in dele) or (slags in _EMBEDSSLAGS and "rolle" not in dele):
+        return aaben in AABEN and not dele and form is None and not laest
+    # Et godsnavn skal stå i teksten; en rolle må være læst (ejefald, flertal).
+    if ((slags in _GODSSLAGS and "navn" not in dele)
+            or (slags in _EMBEDSSLAGS and "rolle" not in dele and "rolle" not in laest)):
         return False
     spaend = []
     for navn, v in dele.items():
@@ -718,8 +746,17 @@ def _gyldigt(slags: str, tekst: str, udsnit: dict) -> bool:
     return all(a[1] <= b[0] for a, b in zip(spaend, spaend[1:]))
 
 
+def _laest_gyldigt(slags: str, udsnit: dict) -> bool:
+    """`laest`: det, Claude har læst, men ikke kan klippe ud af teksten. Altid med `hvorfor`."""
+    laest, hvorfor = udsnit["laest"], udsnit.get("hvorfor")
+    return bool(isinstance(laest, dict) and laest and isinstance(hvorfor, str) and hvorfor.strip()) and all(
+        navn in DELE[slags] and navn not in udsnit["dele"] and isinstance(v, str) and any(c.isalnum() for c in v)
+        and not (navn in ("navn", "rolle", "aegtefaelle") and _AAR4.search(v)) for navn, v in laest.items())
+
+
 def tjek_udsnit(slags: str, tekst: str, udsnit: dict) -> None:
-    """Afviser et udsnit, der ikke er ordrette, hele ord i teksten under de delnavne, `slags` har."""
+    """Afviser et udsnit, der ikke er ordrette, hele ord i teksten under de delnavne, `slags` har. Kun `laest` må
+    bære ord, teksten ikke har."""
     if slags not in DELE:
         raise UdsnitFejl("FAKTATILLAEG_SLAGS_UKENDT")
     if not _gyldigt(slags, tekst, udsnit):

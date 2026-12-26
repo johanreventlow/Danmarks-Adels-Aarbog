@@ -658,3 +658,99 @@ def test_tilfaeldige_sammensaetninger():
         ord_ = {o.lower() for o in re.findall(r"[^\W\d_]+", rest)}
         assert ord_ <= FRIE_ORD[slags], (slags, tekst, dele, ord_ - FRIE_ORD[slags])
     assert lukkede > 200
+
+
+# ---------------------------------------------------------------- efter den første rigtige læsning
+
+
+def _spaend(tekst, **dele):
+    return {navn: [tekst.index(v), tekst.index(v) + len(v)] for navn, v in dele.items()}
+
+
+@pytest.mark.parametrize("slags, tekst, dele", [
+    ("embede", "amtmand 1700 (30. maj)", {"rolle": "amtmand", "periode": "1700 (30. maj)"}),
+    ("død", "† 1700 (30. Maj) i Prøveby", {"dato": "1700 (30. Maj)", "sted": "Prøveby"}),
+    ("grad", "oberst ved Prøve Dragonreg.", {"rolle": "oberst", "navn": "Prøve Dragonreg."}),
+    ("tjeneste", "page hos kong Ib 7.", {"rolle": "page", "navn": "kong Ib 7."}),
+])
+def test_tjek_godtager_parentes_og_forkortelse_i_kanten(slags, tekst, dele):
+    fu.tjek_udsnit(slags, tekst, {"dele": _spaend(tekst, **dele), "form": None})
+
+
+@pytest.mark.parametrize("slags, tekst, dele", [
+    ("embede", "amtmand (1700)", {"rolle": "amtmand", "periode": "1700)"}),      # parentesen begynder udenfor
+    ("embede", "amtmand 1700 (30. maj))", {"rolle": "amtmand", "periode": "1700 (30. maj))"}),
+    ("embede", "amtmand) 1700", {"rolle": "amtmand)"}),
+    ("grad", "oberst ved Prøveby.", {"rolle": "oberst", "navn": "Prøveby."}),     # sætningens punktum
+    ("grad", "oberst i 1700.", {"rolle": "oberst", "periode": "1700."}),
+])
+def test_tjek_afviser_stadig_anden_tegnsaetning(slags, tekst, dele):
+    with pytest.raises(fu.UdsnitFejl):
+        fu.tjek_udsnit(slags, tekst, {"dele": _spaend(tekst, **dele), "form": None})
+
+
+ROLLE_DEL = {"rolle": [0, 7]}
+LAEST = {"dele": ROLLE_DEL, "laest": {"periode": "1700"}, "hvorfor": "året står før"}
+
+
+@pytest.mark.parametrize("slags, svaret", [
+    ("embede", LAEST),
+    ("grad", {"dele": {}, "laest": {"rolle": "oberst"}, "hvorfor": "ejefald"}),
+    ("embede", {"flere": [LAEST, {"dele": {}, "laest": {"rolle": "oberst"}, "hvorfor": "flertal"}]}),
+    ("begravelse", {"dele": {}, "laest": {"dato": "1700"}, "hvorfor": "s.å."}),
+])
+def test_tjek_godtager_laest(slags, svaret):
+    fu.tjek_udsnit(slags, "amtmand s.å.", svaret)
+
+
+@pytest.mark.parametrize("slags, svaret", [
+    ("embede", {"dele": ROLLE_DEL, "laest": {"periode": "1700"}}),                      # intet hvorfor
+    ("embede", {**LAEST, "hvorfor": " "}),
+    ("embede", {**LAEST, "laest": {}}),
+    ("embede", {**LAEST, "laest": {"periode": ""}}),
+    ("embede", {**LAEST, "laest": {"periode": " – "}}),
+    ("embede", {**LAEST, "laest": {"periode": 1700}}),
+    ("embede", {**LAEST, "laest": "1700"}),
+    ("embede", {**LAEST, "laest": {"rolle": "oberst"}}),                                # også i dele
+    ("embede", {**LAEST, "laest": {"dato": "1700"}}),                                   # ikke en del for slagsen
+    ("embede", {**LAEST, "laest": {"navn": "Prøve 1700"}}),                             # et navn har intet årstal
+    ("titel", {"dele": {}, "laest": {"rolle": "oberst"}, "hvorfor": "x"}),
+    ("ejerskab", {"dele": {}, "laest": {"navn": "Prøvegaard"}, "hvorfor": "x"}),        # godsnavnet skal stå i teksten
+    ("embede", {"dele": {}, "aaben": "REST", "laest": {"periode": "1700"}, "hvorfor": "x"}),
+    ("embede", {"flere": [LAEST, {"dele": ROLLE_DEL, "laest": {"periode": "1700"}}], "hvorfor": "x"}),
+])
+def test_tjek_afviser_laest(slags, svaret):
+    with pytest.raises(fu.UdsnitFejl, match="^FAKTATILLAEG_UDSNIT_UGYLDIGT$"):
+        fu.tjek_udsnit(slags, "amtmand s.å.", svaret)
+
+
+@pytest.mark.parametrize("slags", EMBEDER)
+def test_intet_embede_er_en_grund_ved_embeder(slags):
+    fu.tjek_udsnit(slags, "i Felten", {"grund": "intet_embede", "hvorfor": "ingen rolle"})
+
+
+@pytest.mark.parametrize("slags", ["ejerskab", "erhvervelse", "vielse", "begravelse", "titel"])
+def test_intet_embede_gaelder_ikke_andre(slags):
+    with pytest.raises(fu.UdsnitFejl):
+        fu.tjek_udsnit(slags, "i Felten", {"grund": "intet_embede"})
+
+
+@pytest.mark.parametrize("slags, tekst, ventet", [
+    ("embede", "amtmand (-1700-1710-)", {"rolle": "amtmand", "periode": "-1700-1710-"}),
+    ("embede", "amtmand i Prøveamt (-1700-1710-)",
+     {"rolle": "amtmand", "navn": "Prøveamt", "periode": "-1700-1710-"}),
+    ("ejerskab", "Prøvegaard (-1700-1710-)", {"navn": "Prøvegaard", "periode": "-1700-1710-"}),
+])
+def test_sikre_former_laeses_af_reglerne(slags, tekst, ventet):
+    assert svar(slags, tekst) == (ventet, None, None)
+
+
+@pytest.mark.parametrize("slags, tekst", [
+    ("embede", "amtmand -1700-1710-"), ("embede", "amtmand (-1710-1700-)"), ("embede", "amtmand (-1700-10-)"),
+    ("embede", "amtmand (-1700-)"), ("embede", "amtmand (-1700-1710-) 1720"), ("embede", "virkl. 1700"),
+    ("embede", "virkl. kammerherre 1700"), ("grad", "karakt. Major 1700"), ("udnaevnelse", "udnævnt til virkl. kammerherre 1700"),
+    ("embede", "virkl kammerherre 1700"), ("embede", "kammerherre virkl. 1700"), ("embede", "virkl. Prøve kammerherre"),
+    ("ejerskab", "virkl. Prøvegaard 1700"),
+])
+def test_uklare_former_er_stadig_aabne(slags, tekst):
+    assert svar(slags, tekst)[2] is not None
