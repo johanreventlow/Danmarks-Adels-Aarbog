@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-26 — Bogens tekst om en slettet nulevende kan også slettes (#883)
+
+Databaseændring, **ikke i prod endnu**. Slettes en person helt, dækkes bogens ord om personen med `█` i de kilder, der er mærket til det.
+Andre i samme post beholder deres egne oplysninger og henvisninger. Ingen kilde er mærket, så læserne og redaktionen mærker intet nu.
+
+- Før sletningen vises en liste over steder, hvor navnet også kan stå. Redaktøren vælger selv for hvert sted.
+- En dækning kan ikke fortrydes, og teksten kan ikke komme ind igen med samme import.
+- Stamtavlernes tekst bliver stående, til projektejeren har taget stilling til dem.
+- Blok `bogtekst-sletning`; [runbook](runbooks/bogtekst-sletning-prod.md).
+
 ## 2026-12-26 — Tre nye slægter kan nu læses: von Walstorp, von Muggele og Revenfeld (7b)
 
 Slægterne fra Danmarks Adels Aarbog 2018-20 er udgivet: 137 personer og 92 biografier, ingen af dem nulevende. Hjemmesiden viser hver slægt for sig
