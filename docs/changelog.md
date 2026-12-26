@@ -1,16 +1,18 @@
 # Changelog
 
-## 2026-12-26 — Forprøver til tillægskernen: låseformen holder ikke helt endnu (#883)
+## 2026-12-26 — Forprøver til tillægskernen gav en ny låseform (#883)
 
-To nye prøver undersøger, om et tillæg kan udgives og fortrydes, mens en redaktør arbejder. De ændrer intet i databasen, og begge er med vilje røde,
-til planen er rettet:
+To nye prøver undersøger, om et tillæg kan udgives og fortrydes, mens en redaktør arbejder. De ændrer intet i databasen:
 
-- To redaktørhandlinger, »flyt barn« og »vælg forældre«, tager låsene i en rækkefølge, der kan støde sammen med udgivelsen af et tillæg, så den ene
-  af dem stopper med en fejl. Syv handlinger på biografier låser desuden en række, før de åbner ændringsloggen, uden at stå i planens liste.
-- Den forventning, en fortrydelse bindes til, er den samme to gange for en import uden publicerede biografier, men ikke med: skjulningen skriver selv
-  nye rækker i publiceringsloggen, hver gang med nyt id, tidspunkt og nummer på ændringssættet.
+- »Flyt barn« og »vælg forældre« tager låsene i en rækkefølge, der kunne støde sammen med udgivelsen, så den ene stoppede med en fejl. Planen er rettet:
+  udgivelsen venter ikke længere på ændringsloggen, men stopper straks og prøver igen. Prøven kender de to ved navn og bliver rød ved en tredje.
+- Tolv redaktørhandlinger, heraf syv på biografier, låser en række, før de åbner ændringsloggen. Planen nævnte fem. Også de står nu ved navn.
+- Den forventning, en fortrydelse bindes til, er den samme to gange for en import uden publicerede biografier, men ikke med. Et tillæg må derfor ikke
+  udgive biografier. Prøven kræver begge svar.
+- Ét sammenstød er stadig åbent: »Slet helt« mod en import eller et tillæg, der begynder i samme øjeblik. Den ene får en fejl, og intet skrives halvt.
 
-Listerne over, hvem der låser hvad, står i `tests/sql/tillaeg-laase-inventar.tsv` og bliver kontrolleret mod `schema.sql`.
+Listerne over, hvem der låser hvad, står i `tests/sql/tillaeg-laase-inventar.tsv` og bliver kontrolleret mod `schema.sql`. Valget står i
+[beslutningerne](decisions.md).
 
 ## 2026-12-26 — Børnenes pile er væk, og lange lister mangler ikke rækker (#860 R39-08, R39-09, R39-15, R39-17, R39-22)
 

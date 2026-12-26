@@ -2,6 +2,21 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: udgivelsen af et tillæg venter aldrig på ændringsloggen (2026-12-26)
+
+- **Problemet:** opgave 1 i [byggeplanen for tillægskernen](superpowers/plans/2026-12-26-tillaegskerne.md) viste, at »flyt barn« og »vælg forældre« åbner
+  ændringsloggen, før de beder om fortryd-låsen. Udgivelsen gør det omvendt. Ventede de på hinanden, afbrød databasen den ene med en fejl (40P01).
+- **Valget:** udgivelsen tager ændringsloggen (`change_set`) og, lige før den, biografiernes poster (`source_record`) uden at vente (`NOWAIT`). Er en af dem
+  optaget, stopper den med `TILLAEG_LAAS_OPTAGET`, før noget er skrevet. Den, der aldrig venter, kan ikke indgå i sådan en ring, heller ikke med funktioner,
+  der kommer senere. Afprøvet med to forbindelser: ingen 40P01, og redaktøren lykkes hver gang.
+- **Prisen:** en gemning eller en læsning af ændringsloggen i netop det øjeblik stopper udgivelsen. Programmet prøver derfor selv igen højst tre gange.
+- **Et tillæg udgiver ingen biografier** (`TILLAEG_BIOGRAFI`): skjules de, får publiceringsloggen nye rækker hver gang, og så kan en fortrydelse ikke
+  godkendes på forhånd.
+- **Fravalgt:** at rette de to funktioner i samme ombæring. Det er rigtigt for risikoen mod `red_fortryd_change_set` (#397 R37B-6), men ændrer redaktørens
+  funktioner i prod og dækker ikke den næste.
+- **Åbent:** »Slet helt« (`red_slet_person_helt`) tager fortryd-låsen før importens skriverlås, og importprogrammet gør det omvendt. Det giver stadig 40P01,
+  også mod dagens importer; intet skrives halvt. Afgøres før opgave 5b; mulighederne står i planen under »Låseformen«.
+
 ## BESLUTTET: en ny titel fra et tillæg skifter aldrig den øverste titel uden et ja (2026-12-26)
 
 - Giver en præsensliste eller et andet tillæg en person en adelstitel, som siden ikke kender, kan den blive den titel, læseren ser øverst. Redaktøren får da
