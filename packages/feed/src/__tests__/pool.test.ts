@@ -31,7 +31,7 @@ function person(id: string, over: Partial<{
   };
 }
 
-function mkModel(persons: ReturnType<typeof person>[], unions: { p1: string; p2: string | null; p2_name: string | null; id: string; year: number | null }[] = []): Model {
+function mkModel(persons: ReturnType<typeof person>[], unions: { p1: string; p2: string | null; p2_name: string | null; id: string; year: number | null; ugift?: true }[] = []): Model {
   return buildModel({ persons, unions, parentChild: [] }) as unknown as Model;
 }
 
