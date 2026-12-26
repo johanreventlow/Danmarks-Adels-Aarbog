@@ -61,7 +61,10 @@ CREATE TEMP TABLE prfakt AS SELECT -72000000 - e.nr * 100 - f.nr AS id, e.nr AS 
 INSERT INTO fact(id, subjekt_type, subjekt_id, faktatype, sted_id) SELECT id, slags, subjekt, art, -72031 FROM prfakt;
 INSERT INTO assertion(id, target_type, target_id, vaerdi_tekst, objekt_type, objekt_id, date_min, date_max, date_raw, calendar)
   SELECT p.id, 'fact', p.id, f.vaerdi, f.otype, f.oid, f.dmin, f.dmin, f.raa, f.kal FROM prfakt p JOIN form f ON f.nr = p.form;
+-- Har autovacuum talt tabellerne, mens de var tomme, er planerne meget langsomme (over ti minutter er set). Tæl rækkerne, før triggerne og opslagene bruger dem.
+ANALYZE person, family, family_member, fact, assertion;
 INSERT INTO conclusion(id, target_type, target_id, valgt_assertion_id, status) SELECT id, 'fact', id, id, 'afklaret' FROM prfakt;
+ANALYZE conclusion;
 INSERT INTO citation(id, assertion_id, source_id, side) SELECT id, id, -72001, '12' FROM prfakt;
 INSERT INTO place_navneform(id, place_id, navneform, detalje, oprindelse) SELECT id, -72031, 'Eksempelby Gade ' || -id, 'Gade ' || -id, 'redaktion' FROM prfakt;
 INSERT INTO fact_stedform(fact_id, navneform_id) SELECT id, id FROM prfakt;
