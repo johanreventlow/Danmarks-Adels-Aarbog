@@ -397,7 +397,7 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
   - egne INSERT i klassen `slettes` ligger kun i tabeller, de brugte trin har i `tabeller`, plus afledte tabeller, og hvert eget faktums subjekt er i målet
     (`TILLAEG_SKRIVNING_UVENTET`). `creation_import_kontroller` fanger kun fremmede UPDATE og DELETE, ikke en INSERT for meget;
   - navn, titel, fødsel og død er som i `visning`: ved udgivelse må kun tomme felter være udfyldt, ved fortrydelse kun felter, tillægget selv udfyldte, være
-    ændret (`TILLAEG_VISNING_AENDRET`). Undtagelse: titler godkendt på hvert sit kort (åbent valg 1). Floruit må flytte sig, men kun hos personer, der selv
+    ændret (`TILLAEG_VISNING_AENDRET`). Undtagelse: titler godkendt på hvert sit kort (»Afgjort af projektejeren«). Floruit må flytte sig, men kun hos personer, der selv
     eller hvis familie har fået et eget faktum;
   - ingen egen vielse eller skilsmisse har tekst, objekt eller andet end en ren dato (`TILLAEG_VIELSE_TEKST`), og ingen ny række har typen bopæl.
 
@@ -671,12 +671,11 @@ kræver lokal socket og ryddede `PG*`.
 10. **Nye personer:** dubletsøgningen gentages af trinnet, når personen skrives. For en person uden familiebånd kan summen ikke se, at nogen har oprettet den
     samme imens. Medlemskab af linje og slægt vurderes også igen dér; de er ikke med i summen.
 
-## Åbne valg for projektejeren
+## Afgjort af projektejeren
 
-1. **Hvad skal der ske, når et tillæg ville ændre den titel, læseren ser øverst?** Det kan ske, når en liste giver en person en adelstitel, som siden ikke
-   kender i dag. *Anbefaling: et kort i arket.* Redaktøren siger ja eller nej til hver enkelt, og kun de godkendte må ændre visningen (`maa_aendre_visning` i
-   trinnet `faktum`, opgave 8). Ellers stopper hele udgivelsen, indtil titlen er taget ud. Konsekvens: lidt flere kort, men ingen titel skifter, uden at nogen
-   har set det.
+1. **Ville et tillæg ændre den titel, læseren ser øverst, får redaktøren et kort hver gang** (2026-12-26). Det kan ske, når en liste giver en person en
+   adelstitel, som siden ikke kender. Redaktøren siger ja eller nej til hver enkelt, og kun de godkendte må ændre visningen (`maa_aendre_visning` i trinnet
+   `faktum`, opgave 8). En titel uden et ja stopper udgivelsen.
 
 ## Det har jeg ikke efterprøvet
 

@@ -35,6 +35,10 @@ export function byggSkilsmisser(
   return ud;
 }
 
+// Ét opslag pr. model (#860 R39-17): præsenslisten spørger for hvert par og må ikke gennemløbe alle familier hver gang.
+const parOpslag = new WeakMap<FamilieModel, Map<string, Skilsmisse>>();
+const parNoegle = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
 // Parrets skilsmisse: den første skilte familie parret har (samme par kan stå i flere familier, fx samme_som-kopier).
 // Parret er uordnet. undefined = ukendt, null = ikke skilt.
 export function parSkilsmisse(model: FamilieModel, a: string, b: string): Skilsmisse | null | undefined {
@@ -42,17 +46,18 @@ export function parSkilsmisse(model: FamilieModel, a: string, b: string): Skilsm
   if (s == null) return undefined;
   // unionById bærer id'er før samme_som-foldning; sammenlign på kanoniske id'er.
   const canon = (id: string) => model.canonicalIdById?.[id] ?? id;
-  const ca = canon(a);
-  const cb = canon(b);
-  for (const u of Object.values(model.indexes.unionById)) {
-    if (!u.id.startsWith('f') || u.p2 == null) continue;
-    const p1 = canon(u.p1);
-    const p2 = canon(u.p2);
-    const par = (p1 === ca && p2 === cb) || (p1 === cb && p2 === ca);
-    const hit = par ? s[u.id.slice(1)] : undefined;
-    if (hit) return hit;
+  let opslag = parOpslag.get(model);
+  if (!opslag) {
+    opslag = new Map();
+    for (const u of Object.values(model.indexes.unionById)) {
+      const hit = u.id.startsWith('f') && u.p2 != null ? s[u.id.slice(1)] : undefined;
+      if (!hit) continue;
+      const par = parNoegle(canon(u.p1), canon(u.p2!));
+      if (!opslag.has(par)) opslag.set(par, hit);
+    }
+    parOpslag.set(model, opslag);
   }
-  return null;
+  return opslag.get(parNoegle(canon(a), canon(b))) ?? null;
 }
 
 // Noter om andre udgavers uenige skilsmissedato for samme par (»DAA 1939 skriver: skilt 1883«), pr. ægtefælle. Den viste
