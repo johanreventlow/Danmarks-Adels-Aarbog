@@ -115,7 +115,7 @@ export type Change = ({
      | 'redigerOplysning' | 'retLaesefejl' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'setLevende' | 'sletPerson' | 'sletPersonHelt' | 'rensNavnILog' | 'kvitterPersonPurgeFil'
      | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'sletMediaRelationUdenEvidens' | 'tilfoejRelation'
      | 'opretUnion' | 'tilfoejBarn' | 'setFamilieKonfidens' | 'sletFamilieLink'
-     | 'setFamilieOrdinal' | 'setFamilieType' | 'flytBarn'
+     | 'setFamilieType' | 'flytBarn'
      | 'tilfoejPartner' // union-redigering (2026-08-01): tilføj en manglende part til en eksisterende union
      | 'sammeSom' | 'fjernSammeSom' // redaktionel identitets-sammenkædning (samme_som)
      | 'ikkeSammeSom' | 'fjernIkkeSammeSom' // persisteret identitets-afvisning (tværudgave §4)
@@ -169,7 +169,6 @@ export type Change = ({
   personId?: string;
   rolle?: string;
   konfidens?: string | null;
-  ordinal?: number | null;
   felt?: string;
   vaerdi?: string;
   kildeFritekst?: string;
@@ -819,8 +818,6 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     if (familie == null || person == null || !c.rolle) return null;
     return { fn: 'red_slet_familie_link', args: { p_family_id: familie, p_person_id: person, p_rolle: c.rolle } };
   }
-  if (c.art === 'setFamilieOrdinal') { const b = famLinkBase(c); if (!b || c.ordinal == null) return null;
-    return { fn: 'red_set_familie_ordinal', args: { ...b, p_ordinal: c.ordinal } }; }
   if (c.art === 'setFamilieType') {
     const familie = parsePostgresBigintId(c.familyId);
     if (familie == null || !c.payload?.type) return null;
@@ -1115,7 +1112,7 @@ const SVAR_FRIST_MS = 30_000;
 // Positiv liste: arter, hvis kaldere kan undvære RPC'ens svar. Kun de kan meldes gemt uden det.
 const KLARER_SIG_UDEN_SVAR = new Set<Change['art']>([
   'redigerOplysning', 'retLaesefejl', 'sletOplysning', 'setKonklusion', 'setPrivat', 'setLevende', 'sletRelation', 'relation',
-  'setFamilieKonfidens', 'setFamilieOrdinal', 'setFamilieType', 'sletFamilieLink', 'redigerStory', 'setStoryStatus', 'setStoryKilder', 'sletStory',
+  'setFamilieKonfidens', 'setFamilieType', 'sletFamilieLink', 'redigerStory', 'setStoryStatus', 'setStoryKilder', 'sletStory',
   'saetEstate', 'placerSted', 'retSted', 'sletSted', 'fjernSammeSom', 'fjernIkkeSammeSom', 'tilbagetraekFakta', 'fortryd',
   'tilfoejEmbede', 'retEmbede', 'retEjerforhold',
 ]);

@@ -64,7 +64,7 @@ export type Change = {
      | 'redigerOplysning' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'sletPerson'
      | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'tilfoejRelation' | 'tilfoejEjerforhold' | 'tilfoejEmbede'
      | 'opretUnion' | 'tilfoejBarn' | 'setFamilieKonfidens' | 'sletFamilieLink'
-     | 'setFamilieOrdinal' | 'setFamilieType' | 'flytBarn'
+     | 'setFamilieType' | 'flytBarn'
      | 'sammeSom' | 'fjernSammeSom' // redaktionel identitets-sammenkædning (samme_som)
      | 'ikkeSammeSom' | 'fjernIkkeSammeSom' // persisteret identitets-afvisning (tværudgave §4)
      | 'foraeldrePaastand' | 'vaelgForaeldre' // konkurrerende forældrefamilie-påstande (Problem 2)
@@ -99,7 +99,6 @@ export type Change = {
   personId?: string;
   rolle?: string;
   konfidens?: string | null;
-  ordinal?: number | null;
   felt?: string;
   vaerdi?: string;
   kildeFritekst?: string;
@@ -370,8 +369,6 @@ export function buildRpcCall(c: Change): RpcCall | null {
     return { fn: 'red_set_familie_konfidens', args: { ...b, p_konfidens: c.konfidens ?? null } }; }
   if (c.art === 'sletFamilieLink') { const b = famLinkBase(c); if (!b) return null;
     return { fn: 'red_slet_familie_link', args: b }; }
-  if (c.art === 'setFamilieOrdinal') { const b = famLinkBase(c); if (!b || c.ordinal == null) return null;
-    return { fn: 'red_set_familie_ordinal', args: { ...b, p_ordinal: c.ordinal } }; }
   if (c.art === 'setFamilieType') {
     const familie = parsePostgresBigintId(c.familyId);
     if (familie == null || !c.payload?.type) return null;

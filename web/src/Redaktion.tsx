@@ -16,7 +16,7 @@ import { FeedStyring } from './components/FeedStyring';
 import { signIn, signOut, currentSession, onAuthChange, loginFejlTekst, type RedSession } from './data/auth';
 import {
   buildTidslinje, fetchHaendelserForPerson, fetchStoriesForPerson, storyPrefillFraPost, fetchPersonEvidence, fetchNarrativer, fetchSources, fetchLineages,
-  fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, nudgeOrdinal, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
+  fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
   type FeltEvidens, type Oplysning, type EntityRecord, type PersonFamilie, type PersonRelation, type SammeSomLink,
   type HaendelsePost, type StoryPost, type TidslinjePost, type PersonNarrativ, type SourceRow, type LineageRow, type PersonMedia, type ForaeldreUkendtMarkering, SLAEGT_SUBJEKT_ID,
   fetchVaabenEjere, fetchHoererUnder, sorterHoererUnder, type HoererUnder,
@@ -3892,13 +3892,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                       <span onClick={() => setPicker({ kind: 'barn', familyId: u.familyId })} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>+ Tilføj barn</span>
                     </span>
                   </div>
-                  {u.boern.map((b, i) => {
-                    const opOrdinal = nudgeOrdinal(u.boern, i, 'op');
-                    const nedOrdinal = nudgeOrdinal(u.boern, i, 'ned');
-                    const pil = (retning: '↑' | '↓', ordinal: number | null, titel: string) => (
-                      <span key={retning} onClick={ordinal == null ? undefined : () => run({ art: 'setFamilieOrdinal', subjektType: 'person', subjektId: pid, familyId: u.familyId, personId: b.personId, rolle: b.rolle, ordinal }, titel)}
-                        style={{ fontSize: 13, cursor: ordinal == null ? 'default' : 'pointer', color: ordinal == null ? T.inkMuted : T.inkMuted, padding: '0 2px' }}>{retning}</span>
-                    );
+                  {u.boern.map((b) => {
                     return linkRow(b.navn, [b.rolle, b.aar].filter(Boolean).join(' · '), () => {
                       // Barnets og forældrenes navne er dem, der står på skærmen nu; udfoer rammer præcis dette barn i dette forhold.
                       // Den viste person står ikke blandt partnerne (mapFamilieRows udelader den), så hendes navn lægges foran.
@@ -3912,8 +3906,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                       });
                     },
                       <>
-                        {pil('↑', opOrdinal, 'Flyt op')}
-                        {pil('↓', nedOrdinal, 'Flyt ned')}
                         {konfidensChips(b.konfidens, (k) => run({ art: 'setFamilieKonfidens', subjektType: 'person', subjektId: pid, familyId: u.familyId, personId: b.personId, rolle: b.rolle, konfidens: k }, 'Konfidens'))}
                         <span onClick={() => setFlytBarn({ fraFamilyId: u.familyId, personId: b.personId, rolle: b.rolle, navn: b.navn })}
                           style={{ fontFamily: T.mono, fontSize: 10, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>flyt→</span>

@@ -374,16 +374,7 @@ test('opretUnion uden påkrævet payload → null', () => {
   expect(buildRpcCall({ art: 'opretUnion', subjektType: 'person', subjektId: '7', payload: { partnerA: '7' } as never })).toBeNull();
 });
 
-// --- brugerfund 2026-07-02: søskende-rækkefølge + flyt barn mellem forhold ---
-test('setFamilieOrdinal → red_set_familie_ordinal', () => {
-  expect(buildRpcCall({ art: 'setFamilieOrdinal', subjektType: 'person', subjektId: '7',
-    familyId: '10', personId: '3', rolle: 'barn', ordinal: 5 }))
-    .toEqual({ fn: 'red_set_familie_ordinal', args: { p_family_id: 10, p_person_id: 3, p_rolle: 'barn', p_ordinal: 5 } });
-});
-test('setFamilieOrdinal uden ordinal → null', () => {
-  expect(buildRpcCall({ art: 'setFamilieOrdinal', subjektType: 'person', subjektId: '7',
-    familyId: '10', personId: '3', rolle: 'barn' })).toBeNull();
-});
+// --- brugerfund 2026-07-02: flyt barn mellem forhold ---
 test('setFamilieType → red_set_familie_type; uden type → null', () => {
   const c = { art: 'setFamilieType', subjektType: 'person', subjektId: '7', familyId: '10' } as const;
   expect(buildRpcCall({ ...c, payload: { type: 'ugift union' } })).toEqual({ fn: 'red_set_familie_type', args: { p_family_id: 10, p_type: 'ugift union' } });

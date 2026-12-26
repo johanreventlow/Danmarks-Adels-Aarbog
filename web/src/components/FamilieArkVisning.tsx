@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } fr
 import { kanFortrydesTekst } from '@daa/core';
 import { T } from '../theme';
 import { datoGraenserFor, type Change } from '../data/redaktionWrite';
-import { nudgeOrdinal, type SourceRow } from '../data/redaktionRead';
+import type { SourceRow } from '../data/redaktionRead';
 import type { FamilieArk, FamilieBegivenhed, FamiliePaastand } from '../data/familieArk';
 import { forladSikkert, ugemteLinjer, useMeldGemt, useUgemt } from '../data/ugemt';
 import { bekraeftLinje, bekraeftUgemt, type BekraeftValg } from './BekraeftDialog';
@@ -212,8 +212,6 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
       <div style={boks}>
         {ark.boern.length === 0 && <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen børn registreret.</div>}
         {ark.boern.map((b, i) => {
-          const op = nudgeOrdinal(ark.boern, i, 'op');
-          const ned = nudgeOrdinal(ark.boern, i, 'ned');
           const base = { subjektType: 'person', subjektId: b.personId, familyId: ark.familyId, personId: b.personId, rolle: b.rolle } as const;
           return (
             <div key={`${b.personId}:${b.rolle}`} style={{ ...raekke, flexWrap: 'wrap' }}>
@@ -222,10 +220,6 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
               <span style={{ fontSize: 12.5, color: T.inkMuted }}>{[ROLLE_TEKST[b.rolle] ?? b.rolle, personInfo(b.personId).aar].filter(Boolean).join(' · ')}</span>
               {kanRedigere ? (
                 <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <button type="button" aria-label={`Flyt ${navn(b.personId)} op`} disabled={op == null} style={lilleKnap(op != null)}
-                    onClick={() => op != null && void skriv({ art: 'setFamilieOrdinal', ...base, ordinal: op }, 'Flyt op')}>↑</button>
-                  <button type="button" aria-label={`Flyt ${navn(b.personId)} ned`} disabled={ned == null} style={lilleKnap(ned != null)}
-                    onClick={() => ned != null && void skriv({ art: 'setFamilieOrdinal', ...base, ordinal: ned }, 'Flyt ned')}>↓</button>
                   <select aria-label={`Tillid til ${navn(b.personId)} som barn`} value={b.konfidens ?? ''}
                     onChange={(e) => void skriv({ art: 'setFamilieKonfidens', ...base, konfidens: e.target.value || null } as Change, 'Tillid')}
                     style={{ fontSize: 12, border: `1px solid ${T.lineStrong}`, borderRadius: 6, padding: '2px 4px', background: '#fff' }}>
