@@ -121,7 +121,7 @@ Personsiden tager slægtens navn fra det kald, den allerede laver; link og våbe
   linje, hører til slægten og får begge dele ([decisions](../../decisions.md) 2026-12-26).
 - På en slægts sider tæller de med, hvis de gennem ægteskab eller forældre/børn når et medlem af slægten uden at gå gennem en
   anden slægts medlem. En ægtefælle kan derfor høre til to slægters sider.
-- Det samme gælder en person med linje i én slægt, der er gift ind i en anden: han vises og tælles også dér, men beholder sin egen
+- Det samme gælder en person med linje i én slægt, der er gift ind i en anden: han vises i stamtræet dér, men står ikke på listen og tælles ikke med (rettet 26/12), og beholder sin egen
   slægts navn, etiket og våben. Søgningen gennem familien går ikke videre fra ham.
 - »Vis i stamtræet« bruger den slægt, personen vises under. Er der flere eller ingen, vises træet uden slægtsbjælke.
 - Kan en person ikke kobles til nogen slægt, findes han gennem søgning og direkte link, men står ikke på en slægts side.

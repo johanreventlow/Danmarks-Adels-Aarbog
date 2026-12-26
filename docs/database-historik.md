@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§121 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§122 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 122. Spærring for fortrydelig personsletning (#860 R39-56): blokken `slet-spaerring` — LIVE i prod (2026-12-26)
+
+PR #936 (merge `3132ed11`). »Slet (kan fortrydes)« lovede en sletning, som databasen bagefter afviste, når personen var koblet til eller foreslået som match til en
+post i en trykt årbog. Nu bruger forhåndsvisningen og sletningen samme regel, og årsagen vises før klikket. Ingen data er ændret.
+
+- **Nyt:** `private.person_slet_spaerring(bigint)` svarer `publicering`, `kildeidentitet`, `kandidat`, `import` eller NULL; ingen klientrolle kan kalde den.
+- **Erstattet:** kroppene i `red_slet_person` (afviser med `PERSON_SLET_SPAERRET: <årsag>`, læst efter låsene) og `red_slet_person_preview` (nyt felt `spaerring`).
+  Rettighederne er uændrede.
+- **Kørt af Claude efter projektejerens ja** fra commit `9f9b16f0` ([runbook](runbooks/2026-12-26-slet-spaerring-ddl.md)): frisk sikkerhedskopi, generalprøve på en
+  lokal kopi (blok, tilbagerulning, blok), før-kontrol, blok og verify-enhed i én transaktion, i første forsøg. Blokkens sha256 er `2e761e401b41…`. Blokken tog
+  0,5 s, hele turen 2,0 s; ingen tabeller blev låst.
+- **Kontrol bagefter:** verify-enheden er grøn; 7.159 ændringssæt og 33.035 ændringshændelser som før. Advisors (security): intet om den nye funktion.
+- **Tilbagerulning:** `zsh tools/slet-spaerring-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`. Generalprøvens kopi og dump er slettet.
+- **Fast kontrol:** verify-enheden `slet-spaerring` bliver rød, hvis en ny fremmednøglekolonne kan spærre for sletningen uden at stå på dens liste.
 
 ## 121. En vielse skjules ikke af et barn (#883 B0): blokken `vielse-synlighed` — LIVE i prod (2026-12-26)
 

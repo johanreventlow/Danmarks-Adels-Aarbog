@@ -152,3 +152,21 @@ test('#541: en fejlposts afvigende fødselsår står som dæmpet note under den 
   const uden = byggPersonUdgave({ ...m, postMarkeringer: undefined }, '701', { ...basis, faktaInput });
   expect(uden.faktaVisning?.linjer.find((l) => l.faktatype === 'fødsel')?.ogsaaSom).toBeUndefined();
 });
+
+test('en linjegrundlægger vises kun i den linje, han er stamfar til', () => {
+  const lag = byggUdgaveLag({
+    sources, lineageRows,
+    extIds: [
+      { person_id: 1, source_id: 2, linje: 'III', nr: 58, slaegtled_lokal: 6, provenance: 'placement' },
+      { person_id: 2, source_id: 2, linje: 'V', nr: 1, slaegtled_lokal: 1, provenance: 'placement' },
+    ],
+    schemeRows: {
+      ...schemeRows,
+      entries: [...schemeRows.entries, { id: 202, scheme_id: 20, code: 'III', label: 'III. Den gamle linje' }],
+      mappings: [...schemeRows.mappings, { entry_id: 202, lineage_id: 40, relation_kind: 'canonical' }],
+    },
+  }, { '2': '1' });
+  const v = byggPersonUdgave({ ...buildModel({ ...db, persons: [{ ...db.persons[0], id: '1' }] }), ...lag }, '1', basis);
+  expect(v.hovedLinjer).toEqual(['Den grevelige Linje af 1673']);
+  expect(v.hovedLinjeIder).toEqual(['50']);
+});

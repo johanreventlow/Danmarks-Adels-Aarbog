@@ -15,7 +15,7 @@ import { noterSenestSet, slaegtensStamfader, vaelgStartFokus } from '@daa/core';
 import { useModalFokus } from './components/useModalFokus';
 import { initials } from './data/format';
 import type { MediaItem } from './data/media';
-import { EMPTY_GEO, estateKanonisk, kunModellensPersoner, medSynligeSlaegter, modelForSlaegt } from '@daa/core';
+import { EMPTY_GEO, estateKanonisk, kunModellensPersoner, medSynligeSlaegter, modelForSlaegt, slaegtensPersoner } from '@daa/core';
 import { besiddelsensSlaegter, personSlaegter, slaegtensGeo, standardSlaegtId, synligeVaaben, traeSlug } from './data/slaegter';
 import { SlaegterProvider, useSlaegtsliste } from './data/useSlaegter';
 import { byggAboutSections, fetchVaabenGalleri, fetchAbout, type AboutRaekker, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type SideDetalje, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
@@ -349,8 +349,9 @@ export default function Folgesvend() {
   const ramme = useMemo(() => kredsen.ramme && kunSynlige(kredsen.ramme), [kredsen.ramme, kunSynlige]);
   // Slægtens egne sider: kun dens personer, linjer, besiddelser og steder. Med én synlig slægt opdeles intet.
   const sideSlaegt = findSlaegt(parsed.slaegt, slaegter);
+  // slaegtPersoner: hvem slægtens stamtræ kan vise, også nær familie fra andre slægter. Listerne er slaegtModel.persons, kun slægtens egne og ægtefæller.
   const slaegtPersoner = useMemo(() => (model && slaegter.length > 1
-    ? slaegter.map((slaegt) => ({ slaegt, personer: new Set(modelForSlaegt(model, slaegt.id!).persons.map((p) => p.id)) })) : null), [model, slaegter]);
+    ? slaegter.map((slaegt) => ({ slaegt, personer: slaegtensPersoner(model, slaegt.id!) })) : null), [model, slaegter]);
   const slaegtModel = model && slaegtPersoner && sideSlaegt?.id ? modelForSlaegt(model, sideSlaegt.id) : model;
   const personerHer = slaegtPersoner?.find((s) => s.slaegt.slug === parsed.slaegt)?.personer ?? null;
   const feedModel = useMemo(() => (slaegtModel && slaegtModel !== model ? kunModellensPersoner(slaegtModel) : slaegtModel), [slaegtModel, model]);
@@ -553,9 +554,9 @@ export default function Folgesvend() {
   const besiddelsesSlug = besiddelsensSlaegt?.slug ?? slug;
   const geoHer = useMemo(() => {
     const geo = model?.geo;
-    if (!geo || geo === EMPTY_GEO || !personerHer) return geo;
-    return estatesHer || estatesFejl ? slaegtensGeo(geo, personerHer, new Set((estatesHer ?? []).map((e) => e.id))) : EMPTY_GEO; // besiddelserne er på vej
-  }, [model?.geo, personerHer, estatesHer, estatesFejl]);
+    if (!geo || geo === EMPTY_GEO || !personerHer || !slaegtModel) return geo;
+    return estatesHer || estatesFejl ? slaegtensGeo(geo, new Set(slaegtModel.persons.map((p) => p.id)), new Set((estatesHer ?? []).map((e) => e.id))) : EMPTY_GEO; // besiddelserne er på vej
+  }, [model?.geo, personerHer, slaegtModel, estatesHer, estatesFejl]);
   const kortModel = useMemo(() => (slaegtModel && geoHer && geoHer !== slaegtModel.geo ? { ...slaegtModel, geo: geoHer } : slaegtModel), [slaegtModel, geoHer]);
   const ejere: EjereTilstand = useMemo(() => (estateOwners.status !== 'ok' ? estateOwners
     : model ? { status: 'ok', raekke: byggEjerraekke(estateOwners.rel, model) } : { status: 'henter' }), [estateOwners, model]);

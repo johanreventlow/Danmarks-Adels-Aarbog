@@ -12,8 +12,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Linjelister, linjetal, »Navn«/»Fornavne« og fødenavne er uændrede:** de følger kun linjen. Kortene i feedet følger også fortsat linjen.
 - **Slægtsnavnet i navnereglerne ændrer sig for de unummererede og deres ægtefæller** (`slaegtsnavnFor`): det er nu deres egen slægts, hvor det før var registrets første
   (Reventlow). Har en person linje i én slægt og er unummereret i en anden, styrer linjen fortsat navnet.
-- **Tallet på en anden slægts sider kan falde lidt.** En slægts sider følger familien gennem personer uden slægt og standser ved det første medlem af en anden slægt. Har en
-  indgift nu sin egen slægt, tæller hun selv fortsat med, men hendes forældre og søskende gør ikke; de står på hendes egen slægts sider.
+- **Tallet på en anden slægts sider kan falde lidt.** Har en indgift nu sin egen slægt, er hun en person fra en anden slægt: hun står ikke længere på mandens slægts personliste og
+  tælles ikke med (reglen nedenfor, 25/12 med rettelsen 26/12), og familien følges ikke videre gennem hende. Hun og hendes forældre og søskende står på hendes egen slægts
+  sider. Stamtræet viser hende stadig hos manden.
 - **Anon-grant:** `public.public_slaegtsmedlemmer_uden_linje(bigint[])` har EXECUTE for `anon` og `authenticated`. Den giver kun `person_id` og `slaegt_id`, kun for
   personer, kalderen selv kan se (`entitet_offentlig`), og kun i udgivne slægter; redaktionen får alle. Listen af personer er valgfri: den kan kun give færre rækker, aldrig flere, og over 600
   numre afvises med `22023`, som kredsens eget loft. `SECURITY DEFINER`, fordi medlemstabellerne er lukkede for klienterne og forbliver det.
@@ -24,6 +25,14 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   efter: 10 → 9 ms ved 2.000 personer (185 uden linje) og 5 → 5 ms ved 20.000 (1.847 uden linje). Hele slægtens kald: 231 → 282 ms og 636 → 685 ms. En gæst har 3 s.
   Fravalgt: én forespørgsel med »listen er NULL eller …«; den læser hele tabellen, også når listen er kort.
 - **Reservevejen side for side** (`slaegtTabeller.ts`) har ikke feltet: den bruges kun, når databasen mangler de samlede kald, og viser personerne som før.
+
+## BESLUTTET: en linjegrundlægger hører til den linje, han grundlagde (2026-12-26)
+
+- **Projektejeren 26/12:** den, der er født i én linje og grundlægger en ny, vises i den nye, også med dens våben. *Afløser* reglen fra 2026-12-07 om, at to
+  linjer med hver sit våben giver slægtens.
+- **Reglen:** står personen i flere linjer i samme udgave, gælder den, hvor slægtleddet er lavest (`gaeldendeLinjeRaekker`), som i etiketten over navnet. Kan
+  slægtleddene ikke skille linjerne, vises de alle, og våbnet er slægtens.
+- **Kun visningen.** Begge placeringer bevares i data, under kilderne og i linjernes personlister.
 
 ## BESLUTTET: en fortrydelig personsletning afvises, når bogens spor peger på personen (2026-12-26)
 
@@ -110,6 +119,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
   slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den
   (ændret 26/12: også ved dem, en udgave regner til slægten uden linje).
+- **En person fra en anden slægt står ikke på slægtens personliste** (projektejeren 26/12, om en Reventlow, der er far til den første Revenfeld). Han tælles heller ikke med
+  og har ikke steder på slægtens kort eller kort i dens feed, men stamtræet viser ham stadig som forælder eller ægtefælle. En ægtefælle uden egen slægt er med som før.
 - **En besiddelse står kun under ejerens egen slægt** (projektejeren 26/12). En far fra Reventlow vises på sit barns slægts sider, men hans godser gør ikke. En ejer uden
   slægt, fx en ægtefælle, følger familien. Fravalgt: at godserne følger alle, der vises på slægtens sider.
 - **En linje, der kun er slægten selv** (slægtens eneste linje med kode, og den hedder som slægten), vises ikke som linje. Reglen er generel; der står ingen koder eller id'er i programmet.
