@@ -1,6 +1,6 @@
 # Trin 7b, L2 og L3: øvrige fakta, godser og embeder som tillæg til udgivne personer
 
-Status: **designudkast 2026-12-26, rettet samme dag** efter projektejerens svar, en måling i prod (kun antal) og et review. Intet er bygget. Hver databaseændring og hver skrivning i prod kræver projektejerens særskilte ja.
+Status: **designudkast 2026-12-26, rettet samme dag** efter projektejerens svar, en måling i prod (kun antal) og et review. Alle spørgsmål til projektejeren er besvaret. Intet er bygget; [planen for de lokale værktøjer](../plans/2026-12-26-7b-l2-l3-lokale-vaerktoejer.md) er skrevet. Hver databaseændring og hver skrivning i prod kræver projektejerens særskilte ja.
 
 ## 1. Kort fortalt
 
@@ -14,7 +14,8 @@ sig i 14 dage. Den fælles kerne bygges af præsenslisternes spor (#883). 7b byg
 kendt ægtefælle. Resten er brugt, er omtaler eller bliver i biografien.
 
 **Afgjort 26/12:** uddannelse, bopæl, civilt erhverv og rejser bliver i biografien, militære grader kommer under »Embeder og hverv«, og vi venter på den fælles vej.
-**Du mangler at svare på tre ting** (afsnit 9): syv oplysninger, der tastes ind for sig, hvordan nye godser godkendes, og hvad der kan rettes efter 14 dage.
+Du har også sagt ja til, at syv oplysninger skrives med Redaktionens funktioner, at nye godser godkendes på én liste, og at godser og embeder kan rettes, men ikke
+fjernes, efter 14 dage. **Tilbage er dine særskilte ja'er,** når der skal ændres eller skrives noget i prod.
 
 **Vigtigst at vide:** oplysningerne kan ses af alle, så snart de skrives. Gennemsynet sker derfor i et ark og på en lokal kopi, før noget skrives i prod.
 
@@ -98,12 +99,10 @@ som en liste i arket, så redaktøren kan sammenligne dem i hånden.
 
 **Fødsler og dødsfald:** intet at skrive. To dødsforslag på de 137 er uden påstand, men begge personer har allerede en død i databasen (6.2). Fire andre ligger på personer uden for de 137.
 
-**Vielser:** 37 personer har ét forslag og én familie med to partnere, og én af dem har allerede en vielse. Én person har to forslag og to familier; de parres på ægtefællens navn, ellers bliver de et kort.
+**Vielser:** 48 forslag er på de 137, og ét er på en person uden for dem. Målingen fordeler alle 49: 37 personer har ét forslag og én familie med to partnere, og én af dem har allerede en vielse. Én person har to forslag og to familier; de parres på ægtefællens navn, ellers bliver de et kort.
 **Ti personer har et forslag, men ingen familie med to partnere.** De skrives ikke: en vielse står på en familie, og et tillæg opretter hverken personer eller familier. Den må heller ikke lægges på en familie med kun én kendt
 forælder, for det ville påstå, at netop den ægtefælle er den ukendte. De får grunden `ingen_familie_med_begge` og står i arket med det antal familier, personen har. Læseren har vielsen i biografien. Opretter redaktøren senere
 ægtefællen, tilføjes vielsen samtidig i Redaktionen.
-
-**Optællingen går ikke helt op:** 37 + 10 + 2 giver 49 vielsesforslag, men tabellen har 48. Forskellen er ikke forklaret. PR 1's udvælger skriver hvert forslag på en linje, så den findes dér.
 
 **Steder på fødsel og død** tilføjes ikke af importen: faktummet findes, og en import må ikke ændre det (K9). Redaktøren kan gøre det med »Skift sted«. F6 giver antallet.
 
@@ -163,7 +162,7 @@ De accepterede forslag hører til skelettet og bliver stående, så accepten ska
 ### 5.4 Syv enkelttilfælde uden om skriverne
 
 Adling (3) og adelsnavn (4) har en værdi og et subjekt, som ingen anden kategori deler. En ny regeltype til syv rækker koster mere end den giver. De skrives med `red_opret_fakta` og bogen som kilde
-i ét fortrydeligt sæt pr. række, efter udgivelsen af L2 og efter projektejerens ja, og forslagene får grunden `indtastet_i_redaktionen`. Det afviger fra 1/12-designets S7, hvor adelsnavn promoveres, og skrives i `docs/decisions.md`.
+i ét fortrydeligt sæt pr. række, efter udgivelsen af L2 og efter et særskilt ja til skrivningen i prod, og forslagene får grunden `indtastet_i_redaktionen`. Det afviger fra 1/12-designets S7, hvor adelsnavn promoveres, og skrives i `docs/decisions.md`.
 Viser Ahlefeldt mange adlinger, tages reglen op dér. `red_upsert_fakta` bruges ikke: den skriver oven i et faktum af samme type, også et, der er trukket tilbage. Til gengæld slår `red_opret_fakta` ikke
 dubletter op, så det gør scriptet først.
 
@@ -227,7 +226,7 @@ fristen er åben, afvises det for tillæggets egne fakta (`PLACE_7B_LAAST`). **S
 - **Slettes en person, som tillægget har skrevet på, er fortrydelsen lukket for altid.** Personens rækker er væk, og en række, der mangler, regnes for en fremmed ændring (`import_vindue_vurder`). Resten rettes da i Redaktionen.
 - Bygger L3 på noget fra L2, fortrydes L3 først. De planlagte kategorier gør det ikke.
 - **Efter fristen** (K12c): fakta kan rettes og trækkes tilbage. Embeder kan rettes i rolle og periode, og ejerforhold kan desuden flyttes til et andet gods. **Men et embede eller et ejerforhold fra bogen kan ikke fjernes, og et embede
-  kan ikke flyttes til en anden organisation.** Det er samme regel som for Reventlow (spørgsmål 3 i afsnit 9). Skriveren giver hver relation præcis én citation på den valgte påstand, for ellers kan den slet ikke rettes.
+  kan ikke flyttes til en anden organisation.** Det er samme regel som for Reventlow (punkt 3 i afsnit 9). Skriveren giver hver relation præcis én citation på den valgte påstand, for ellers kan den slet ikke rettes.
 
 ## 7. Synlighed og gennemsyn
 
@@ -282,19 +281,17 @@ mod bogens tekst og afgør det, der kan afgøres af teksten, med en skreven grun
 
 **Projektejeren har afgjort (26/12):** uddannelse, bopæl, civilt erhverv, rejser og navnevarianter bliver i biografien. Militære grader og militærtjeneste står under »Embeder og hverv«. Vi venter på den fælles vej.
 
-**Projektejeren mangler at svare på:**
+**Projektejeren sagde også ja til tre ting samme dag:**
 
-1. **Er det i orden, at syv oplysninger tastes ind for sig?** Det er tre adlinger og fire adelsnavne. Adelsnavnet bestemmer, hvordan navnet på en person med adelig titel vises; du ser ændringerne i arket først. *Ja (anbefalet):* de skrives med de samme funktioner, som du bruger i Redaktionen, med bogen som kilde. De kan fortrydes én ad gangen og
-   står som redaktionens oplysninger. *Nej:* importen skal lære to nye slags oplysninger for syv linjers skyld, og L2 bliver senere færdig.
-2. **Er det nok, at du godkender nye godser på én liste?** *Ja (anbefalet):* du får listen, før noget skrives, med de godser, der ligner, ved siden af. Intet gods oprettes uden den. *Nej:* der skal først bygges en fast side i Redaktionen,
-   hvor ukendte godser venter på dig. Det kan betale sig, hvis Ahlefeldt giver flere hundrede.
-3. **Er det nok, at godser og embeder fra bogen kan rettes, men ikke fjernes, når de 14 dage er gået?** Sådan er det i dag for Reventlow. Rolle og periode kan rettes, og et ejerforhold kan flyttes til et andet gods. Et embede, der er sat på
-   en forkert institution eller person, kan ikke fjernes i Redaktionen. *Ja (anbefalet):* vi fanger fejlene i arket, på kopien og i de 14 dage, og finder du senere en, laves en særskilt rettelse. *Nej:* så bygges »træk tilbage« også for godser
-   og embeder, som det findes for fakta. Det gavner alle fire slægter, men er sin egen opgave og bør ikke forsinke L3. At mærke dem som redaktionens egne, så de kan slettes, frarådes: så forsvinder det, at bogen har sagt det.
+1. **Syv oplysninger skrives med Redaktionens funktioner,** ikke af importen: tre adlinger og fire adelsnavne. De kan fortrydes én ad gangen og står som redaktionens oplysninger med bogen som kilde. Adelsnavnet bestemmer, hvordan navnet på
+   en person med adelig titel vises, så ændringerne vises i arket først. *Fravalgt:* at lære importen to nye slags oplysninger for syv linjers skyld.
+2. **Nye godser godkendes på én liste i arket,** før noget skrives, med de godser, der ligner, ved siden af. Intet gods oprettes uden den. *Fravalgt:* en fast side i Redaktionen. Den kan tages op, hvis Ahlefeldt giver flere hundrede.
+3. **Godser og embeder fra bogen kan rettes, men ikke fjernes, når de 14 dage er gået,** som hos Reventlow i dag. Rolle og periode kan rettes, og et ejerforhold kan flyttes til et andet gods. Et embede på en forkert institution eller person
+   kræver en særskilt rettelse. *Fravalgt:* at bygge »træk tilbage« for godser og embeder nu, og at mærke dem som redaktionens egne, for så forsvinder det, at bogen har sagt det.
 
 **Tekniske afvigelser fra designet fra 1/12, afgjort:** kategorier uden forslag bygges først, når en bog har dem. L2 kommer før L3, og et ukendt sted giver et faktum uden kobling.
 
-*Bogstaverne fra første udkast:* A er spørgsmål 1, B er spørgsmål 2, C (kategorier uden forslag) og D (L2 før L3, ukendt sted) er afgjort, og E (de unummererede poster) er afklaret af målingen (afsnit 4).
+*Bogstaverne fra første udkast:* A er punkt 1, B er punkt 2, C (kategorier uden forslag) og D (L2 før L3, ukendt sted) er afgjort, og E (de unummererede poster) er afklaret af målingen (afsnit 4).
 
 **Projektejeren, senere:** ét ark pr. leverance: godkendelse af listen, de nye godser samlet og kun de kort, som reglerne ovenfor kræver. Mål: højst 10 kort pr. leverance. Kommer der over 25, forbedres reglerne,
 før arket vises. Desuden de særskilte ja'er til databaseændring og skrivning i prod.
@@ -349,7 +346,7 @@ embeder og kontrollerer udtrækket, men skriver kun navn, fødsel og død.
 
 ### 11.1 Anbefalet rækkefølge
 
-1. **Nu:** de lokale værktøjer (PR 1) og de sidste forespørgsler (F2, F5-F8). De rører ikke databasen og står ikke i vejen for nogen.
+1. **Nu:** de lokale værktøjer (PR 1). De rører ikke databasen og står ikke i vejen for nogen.
 2. **Bardenfleths databaseændringer** (#901) og #896. Bardenfleths import følger sin egen plan.
 3. **#883's kerne:** B1, B3, B5, B2 og B6.
 4. **7b's L2** og derefter **7b's L3.**
@@ -364,7 +361,8 @@ og rette på få døde personer, og ikke på Ahlefeldts omkring 2.000. Og roadma
 
 | PR | Indhold | Database | Kan begynde |
 |---|---|---|---|
-| 1 | Læsende udvælger, sortering af L2 og L3 samlet, opdeling i udsnit, opslag, sammenligning, lokal dækningsliste og ark, med opdigtede prøver | Nej | **Nu** |
+| 1 | [Lokale værktøjer](../plans/2026-12-26-7b-l2-l3-lokale-vaerktoejer.md): læsende udtræk, sortering af L2 og L3 samlet, opdeling i udsnit, opslag, sammenligning og lokal dækningsliste, med opdigtede prøver. Giver antallet af kort | Nej | **Nu** |
+| 1b | Arket med kort, listen over nye godser og godkendelsen | Nej | Når PR 1's antal er kendt, og #883's plan har fastlagt, hvad en godkendelse bindes til |
 | 2 | L2-skriver: titel, tilnavn, floruit, dåb, begravelse, dekoration, vielse, dato med sted | DDL | Når kernen er i main |
 | 3 | L2 i kæden og kopibevis. Derefter prod-kørsel med eget ja | Nej | Efter 2 |
 | 4 | L3: opslag, nye godser og organisationer, relationsskriver | DDL | Efter 3 |
@@ -422,7 +420,7 @@ En volumenprøve på Ahlefeldts størrelse hører til Ahlefeldts eget spor, før
 | F9 Importens tilstand | Udgivet; fristen er ikke registreret lukket (krav 3 i afsnit 10) |
 | F10 Bogposter | 93 med plads og person, 8 uden plads, men alle med person, og 3 indledninger uden begge |
 
-**Ikke kørt: F2 og F5-F8.** De læser kun og giver kun antal og koder, aldrig navne eller bogtekst. Kør dem med `default_transaction_read_only=on`, og sæt dette led forrest i hver:
+**Ikke kørt: F2 og F5-F8.** PR 1's værktøj giver bedre tal end F5-F8, for det slår op med de rigtige regler. De behøver derfor kun køres, hvis tallene skal bruges før. De læser kun og giver kun antal og koder, aldrig navne eller bogtekst. Kør dem med `default_transaction_read_only=on`, og sæt dette led forrest i hver:
 
 ```sql
 WITH imp AS (SELECT id, source_id FROM private.creation_import WHERE import_key = 'daa-2018-20-7b-l1a'),
@@ -503,7 +501,7 @@ læse skemaet `private`. PR 1's udvælger giver de samme tal på en kopi.
 | Ændringer i fælles funktioner ødelægger den første imports skjul og genudgivelse, eller Bardenfleths vej | Prøve 6; bygges oven på #901. Genudgivelse af den første import kræver i forvejen commit `db738978c` |
 | Forkert tolket embede: en hel sætning læst som ét embede, eller en andens embede | Kun udsnit af bogens tekst; kort ved en anden person; Claude kontrollerer hvert udsnit mod sætningen |
 | Et gods oprettes to gange | Intet oprettes uden den godkendte liste; næsten ens navne vises altid; efterkontrol |
-| En forkert oplysning opdages efter de 14 dage | Fakta kan trækkes tilbage. Godser og embeder kan kun rettes (spørgsmål 3) |
+| En forkert oplysning opdages efter de 14 dage | Fakta kan trækkes tilbage. Godser og embeder kan kun rettes (afsnit 9, punkt 3) |
 | En rettelse i Redaktionen smutter ind under udgivelsen, eller de to låser hinanden | Krav 1 og 2 i afsnit 10; prøve 4 |
 | Et nyt gods får andre ejere i fristen | Fortrydelse afvises, til de er fjernet igen (6.4). Der slettes aldrig noget, andre peger på |
 | Udgivelse i én transaktion tager for lang tid | 7b er lille; grænserne i 5.3. Ahlefeldts trin på 54 minutter skyldtes et opslag, der læste alle fortolkninger, og forkert statistik på en tom base. Opslaget er rettet i #901, og trinnet tog derefter 323 sekunder. Ahlefeldt prøver selv sin størrelse |
@@ -514,8 +512,6 @@ læse skemaet `private`. PR 1's udvælger giver de samme tal på en kopi.
 
 L4 (indledning, henvisninger, noter), hændelser og billeder (S12), steder uden kobling, koordinater og alt om levende personer.
 
-## 16. Forslag til `docs/decisions.md`, når afsnit 9 er besvaret
+## 16. Beslutninger
 
-> L2 og L3 i trin 7b skrives som to importer af arten `tillaeg` oven på den udgivne import, efter Bardenfleths databaseændringer og på #883's kerne (B2, B3, B5, B6), som #883 bygger. Uddannelse, bopæl, civilt erhverv, rejser og
-> navnevarianter bliver i biografien. Grader og militærtjeneste er embeder som hos Reventlow. Tillægget skriver kun på personer, som grundlagsimporten oprettede, og kun når de er døde. L2 kommer før L3; en ukendt stedform giver et faktum
-> uden stedkobling. En vielse uden en familie med to kendte partnere skrives ikke. *(Efter svar: adling og adelsnavn, listen over nye godser, og hvad der kan fjernes efter fristen.)*
+Beslutningerne står i [`docs/decisions.md`](../../decisions.md) under »L2 og L3 i 7b skrives som to tillæg til de udgivne personer (2026-12-26)«.
