@@ -42,7 +42,7 @@ const TABELLER: Record<string, Post> = {
 const RPCER: Record<string, Post> = {
   narrative_record_contract_version: B, public_haendelse_feed: B,
   public_person_bio_source_versions: B, public_person_bio_source_versions_v2: B,
-  red_bekraeft_media_upload: B, red_match_personer: B, red_media_efter_sha: B, red_media_interne_felter: B, red_person_narrative_records: B,
+  red_min_handling: B, red_bekraeft_media_upload: B, red_match_personer: B, red_media_efter_sha: B, red_media_interne_felter: B, red_person_narrative_records: B,
   red_registrer_media_variant: B, red_slet_person_preview: B, red_udrens_media_preview: B,
   public_person_facts: B,
   public_person_kreds: web('mobilen henter hele modellen til sin lokale kopi (#622)'),
@@ -55,7 +55,6 @@ const RPCER: Record<string, Post> = {
   red_person_grid_udsnit: web(IKKE_OCR),
   red_ret_ocr_felt: web(IKKE_OCR),
   red_historik: web('mobilen følger i #781'),
-  red_min_handling: web('mobilen følger i #781'),
   red_relation_oprindelse: web('mobilen følger i #781'),
   red_overview_mentions: web('mobilen læser text_mention direkte i stedet for oversigts-RPC\'en'),
   red_person_purge_udbakke: web(IKKE_SLET_HELT),

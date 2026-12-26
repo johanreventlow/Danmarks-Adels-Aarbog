@@ -9,6 +9,12 @@
 - Noget rettes stadig i de gamle skærme, på telefon står der så »Rettes på computer«.
 - Det er kun for redaktører. Læserne og medlemmerne mærker intet, og der er ikke ændret i databasen. Appen får det senere (#781).
 
+## 2026-12-26 — Et tabt svar giver ikke længere to ens personer fra telefonen (#860 R39-02)
+
+Gik svaret på en oprettelse tabt, kunne redaktøren trykke »Prøv igen« og få personen to gange. Nu mærker appen hvert gem med en nøgle, som
+hjemmesiden allerede gør. Kommer der intet svar, spørger appen selv databasen, om posten blev gemt, og opretter kun igen, når den ikke gjorde.
+Det gælder personer, godser, kilder, organisationer, oplysninger, historier, ægteskaber, børn og relationer. Databasen er ikke ændret.
+
 ## 2026-12-25 — Læsereglen for fakta følger konklusionens status
 
 Databaseændring. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, i prod 26/12 ([§115](database-historik.md)).

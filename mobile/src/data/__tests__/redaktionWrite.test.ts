@@ -802,7 +802,7 @@ describe('review 37 M10: id-parsing og fejlkode (paritet med web)', () => {
   it('submitChange bevarer error.code på RPC-fejl', async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { supabase } = require('../../lib/supabase') as { supabase: { rpc: jest.Mock } };
-    supabase.rpc.mockResolvedValueOnce({ data: null, error: { message: 'nej', code: '42501' } });
+    supabase.rpc.mockReturnValueOnce(Object.assign(Promise.resolve({ data: null, error: { message: 'nej', code: '42501' } }), { setHeader() { return this; } }));
     await expect(submitChange({ art: 'sletRelation', subjektType: 'person', subjektId: '1', relationId: '5' } as never,
       { dryRun: false })).rejects.toMatchObject({ message: 'nej', code: '42501' });
   });

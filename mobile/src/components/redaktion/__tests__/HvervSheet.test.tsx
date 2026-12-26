@@ -22,7 +22,7 @@ jest.mock('../../../lib/supabase', () => {
   return {
     sessionsloesKlient: () => null,
     supabase: {
-      rpc: (fn: string, args: unknown) => (fn.startsWith('red_') ? mockRpc(fn, args) : haenger), from: () => haenger,
+      rpc: (fn: string, args: unknown) => (fn.startsWith('red_') ? Object.assign(Promise.resolve(mockRpc(fn, args)), { setHeader() { return this; } }) : haenger), from: () => haenger,
       auth: { getSession: () => new Promise(() => undefined), onAuthStateChange: jest.fn() },
     },
   };
