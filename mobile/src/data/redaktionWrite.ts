@@ -4,6 +4,7 @@
 // device-API'er (billedvælger/filsystem) som ellers ville kræve jest-mocks for HELE denne fil,
 // selv i tests der kun øver buildRpcCall's rene logik.)
 import { supabase } from '../lib/supabase';
+import { GemtUdenSvarFejl, hentMinHandling, medNoegle, nyHandling } from './handling';
 import { datoGraenserFor, godsFejlTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
 
 // felt → fact.faktatype. koen er BEVIDST udeladt: arbejdsværdi på person, ikke et fact.
@@ -584,6 +585,41 @@ export function medTidsgraense<T>(kald: PromiseLike<T>, graenseMs: number = SKRI
   return Promise.race([Promise.resolve(kald), graense]).finally(() => clearTimeout(timer));
 }
 
+// --- Tabt svar ved oprettelse (#860 R39-02) ---
+// Ét skrivekald, der lægger noget nyt i databasen (en post, en oplysning eller en påstand), hver gang det sendes. Hver RPC åbner selv et ændringssæt, så nøglen kan slås op.
+// Hverv og ejerforhold er ikke med: databasen afviser selv den samme række to gange. Flertrinskald er ikke med: ét fundet sæt
+// siger ikke, at resten nåede frem.
+const OPRETTER = new Set<Change['art']>([
+  'opretPerson', 'opretEstate', 'opretKilde', 'opretOrganisation', 'opretStory', 'opretFakta', 'tilfoejOplysning',
+  'opretUnion', 'tilfoejBarn', 'tilfoejRelation', 'foraeldrePaastand', 'fakta', 'markerForaeldreUkendt', 'redigerOplysning',
+]);
+// Kalderen skal bruge det nye id. Personens kan læses af opslaget; historier og kilder er ikke poster i historikken.
+const KRAEVER_ID = new Set<Change['art']>(['opretPerson', 'opretKilde', 'opretStory']);
+const GEMT_UDEN_SVAR = 'Det er gemt, men svaret gik tabt. Luk, og find det på siden i stedet for at oprette det igen.';
+const FORRIGE_GEMT = 'Dit forrige forsøg blev gemt, selv om svaret gik tabt. Der er ikke gemt noget nyt nu. Luk, og se efter på siden.';
+
+// Kald (funktion + indhold) → nøglen fra et forsøg uden svar. En ny post har intet id at slå op på, og registret ligger her og
+// ikke i arket, fordi redaktøren kan lukke arket og trykke »Opret« igen. Samme indhold genbruger nøglen (web tager en ny): så
+// dækker ét opslag alle tidligere forsøg, også et, der først lander senere.
+const uafklarede = new Map<string, string>();
+export const nulstilUafklarede = () => uafklarede.clear(); // til tests
+
+// Kaldet kan være nået frem: forbindelsen røg (0, også midt i svaret, hvor enhedens fejltekst er en anden end NETFEJL), eller
+// gatewayen svarede i stedet for databasen. Databasens egne fejl har altid en kode. Spejler webs erTabt.
+function erTabt(error: { code?: string }, status: number | undefined): boolean {
+  return !error.code && status != null && (status === 0 || status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 599));
+}
+
+/** `null` = ikke gemt. Ellers er kaldet gemt, og `id` er den nye posts, når opslaget entydigt giver den. Kaster, når det er uvist. */
+async function findGemt(c: Change, noegle: string): Promise<{ id: number | undefined } | null> {
+  const { saet, antal } = await hentMinHandling(noegle);
+  // Et fortrudt forsøg er ikke gemt: redaktøren vil have det igen.
+  const gaeldende = saet.filter((s) => s.reverteret_af == null);
+  if (antal === 0 || (saet.length > 0 && gaeldende.length === 0)) return null;
+  const personer = gaeldende.length === 1 ? gaeldende[0].poster.filter((p) => p.type === 'person') : [];
+  return { id: c.art === 'opretPerson' && personer.length === 1 ? Number(personer[0].id) : undefined };
+}
+
 // dry-run: returnér det planlagte kald (UI viser fn+args). live: udfør via supabase.rpc.
 // uploadMedia er særligt: bytes skal lande i Storage FØR RPC'en (Postgres-txn og Storage-upload
 // kan ikke dele transaktion, jf. planens to-fase-upload). Sker KUN i LIVE — dry-run rører hverken
@@ -620,8 +656,35 @@ export async function submitChange(
     upload = await hentUpload();
     await upload(String(p.localUri), String(p.storagePath), String(p.mimeType ?? 'application/octet-stream'));
   }
-  const { data, error } = await medTidsgraense(client.rpc(call.fn, call.args));
-  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  const maal = OPRETTER.has(c.art) && call.fn !== 'red_set_koen' ? `${call.fn} ${JSON.stringify(call.args)}` : null;
+  const tidligere = maal === null ? undefined : uafklarede.get(maal);
+  const noegle = tidligere ?? nyHandling();
+  if (tidligere) {
+    const fundet = await findGemt(c, tidligere).catch(() => { throw new Error(INTET_SVAR); });
+    if (fundet) {
+      // Sig det, og send intet: posten kan være ændret eller slettet siden. Nøglen glemmes, så et bevidst nyt tryk virker.
+      uafklarede.delete(maal!);
+      throw new GemtUdenSvarFejl(FORRIGE_GEMT);
+    }
+  }
+  const svar = await medTidsgraense(medNoegle(client.rpc(call.fn, call.args), noegle))
+    .catch((e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e), code: undefined }, status: undefined }));
+  const { data } = svar;
+  if (svar.error) {
+    const tabt = erTabt(svar.error, svar.status) || (!svar.error.code && erUafklaret(svar.error.message));
+    if (tabt && maal !== null) {
+      uafklarede.set(maal, noegle);
+      const fundet = await findGemt(c, noegle).catch(() => null);
+      if (fundet) {
+        // Nøglen bliver stående: et nyt tryk får besked i stedet for en dublet.
+        if (KRAEVER_ID.has(c.art) && fundet.id === undefined) throw new GemtUdenSvarFejl(GEMT_UDEN_SVAR);
+        uafklarede.delete(maal);
+        return { dryRun: false as const, call, result: fundet.id as unknown };
+      }
+    }
+    throw tabt ? new Error(INTET_SVAR) : Object.assign(new Error(svar.error.message), { code: svar.error.code });
+  }
+  if (maal !== null) uafklarede.delete(maal);
   if (c.art === 'uploadMedia') {
     // Billedstørrelser Slice B2: thumb+medium er selvstændige størrelsestrin (§ media_variant),
     // ikke en del af red_upload_media selv. Bevar 'kladde', indtil alle varianter er uploadet
@@ -631,13 +694,13 @@ export async function submitChange(
     }>;
     await Promise.all(varianter.map(async (v) => {
       await upload!(v.uri, v.storagePath, v.mimeType);
-      const { error: variantError } = await medTidsgraense(client.rpc('red_registrer_media_variant', {
+      const { error: variantError } = await medTidsgraense(medNoegle(client.rpc('red_registrer_media_variant', {
         p_media_id: data, p_tier: v.tier, p_storage_path: v.storagePath,
         p_mime: v.mimeType, p_byte_size: v.byteSize, p_bredde: v.bredde, p_hoejde: v.hoejde,
-      }));
+      }), noegle));
       if (variantError) throw new Error(variantError.message);
     }));
-    const { error: bekraeftError } = await medTidsgraense(client.rpc('red_bekraeft_media_upload', { p_media_id: data }));
+    const { error: bekraeftError } = await medTidsgraense(medNoegle(client.rpc('red_bekraeft_media_upload', { p_media_id: data }), noegle));
     if (bekraeftError) throw new Error(bekraeftError.message);
   }
   return { dryRun: false as const, call, result: data };
