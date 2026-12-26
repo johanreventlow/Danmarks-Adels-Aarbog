@@ -30,6 +30,7 @@ Python (`build_import_manifest.py`, `run_import_chain.py`), tests i `tests/sql/`
 | Læserrettet værdi | Flere oplysninger med kilde på personer, der allerede er på siden. Ses først med 7b's og #883's egne importer |
 | Færdigbevis | Opgave 12: opdigtet tillæg gennem hele vejen og tilbage, med to forbindelser, som gæst og som medlem |
 | Erstatter | De frosne indlæsere (`load_daa.R`, `post_load_fixup.R`) og håndskrevne prod-ceremonier til nye oplysninger på kendte personer |
+| Review-budget | Planen: én runde (Opus). Pr. PR: én runde (Opus, high). Hele grenen før prod: én Fable og én Codex. Overskridelse noteres i `docs/decisions.md` |
 | Modenhed efter planen | »integreret ende-til-ende« lokalt. »Produktionsverificeret« kræver den første rigtige import (7b eller #883) |
 
 ## Global Constraints
@@ -43,7 +44,8 @@ Python (`build_import_manifest.py`, `run_import_chain.py`), tests i `tests/sql/`
 - Repoet er offentligt: kun opdigtede personer, datoer og tekster i prøver og eksempler.
 - Hver opgave ændrer `schema.sql`, blokken i `db-migrations.sql` og faste kontrolsummer i `db-verify.sql` i samme commit.
 - Henvis til kode ved funktions- eller bloknavn, aldrig linjenummer.
-- Nye tabeller: `private.creation_import_tabelklasse()`, `private.person_purge_undtagelser()` og B1's `private.bogtekst_steder()`.
+- Nye tabeller: triggeren `trg_creation_import` og TRUNCATE-vagten (dog ikke klassen `midlertidig`, som følger `bogtekst_tilladelse`),
+  `private.creation_import_tabelklasse()`, `private.person_purge_undtagelser()` og B1's `private.bogtekst_steder()`.
   Nye tekst- og JSON-kolonner: også `bogtekst_steder()` (prøven `register_daekker_katalog`).
 - Nye offentlige `red_*`-funktioner: de tre lister (allow-listen i `db-rls.sql`, listerne i `db-verify.sql`, rettighedsblokken i
   `db-migrations.sql`). En offentlig funktion med et andet navn skal på `c1`-listen; kernen laver ingen.
@@ -64,7 +66,7 @@ De fem fejl, prøverne lettest ville overse:
    tom målmængde og en optælling, der aldrig skiftede rolle, skal være fejl.
 4. **#901 og kernen overskriver hinanden.** Udkastet erstatter CHECK-listen på `creation_import_disposition.art` og tilføjer ord bagest i
    de samme lister. Den, der kommer sidst, kan fjerne den andens ord uden fejl.
-5. **Fri tekst ad en bagdør.** En »dato« med sted eller navn i `date_raw`, citatets tekst, hændelsens payload eller en fejltekst.
+5. **Fri tekst ad en bagdør.** Andet end en ren dato i `date_raw`, citatets tekst, hændelsens payload eller en fejltekst.
 
 ## Sådan bygges den
 
@@ -84,7 +86,8 @@ P-numrene er dem i blokken »GLOBAL LÅSEORDEN FOR IMPORTENS WRITERE OG OVERGANG
 | P9, P11, P12 | personas og identiteter, fortolkninger, personer (hele samme person-gruppen), familier, medlemmer | `NOWAIT` |
 | derefter | målets fakta, påstande, konklusioner, citationer og relationer, til sidst godser og organisationer | `NOWAIT` |
 
-Rækker låses i id-orden pr. tabel. Er én optaget, stopper kaldet med `TILLAEG_LAAS_OPTAGET`, og intet er skrevet. Efter P7 sættes
+Rækker låses i id-orden pr. tabel. Er én optaget, eller varer en ventetid på P1-P7 over 5 s,
+stopper kaldet med `TILLAEG_LAAS_OPTAGET`, og intet er skrevet. Programmet sætter `lock_timeout` til 5 s, før det tager sine egne tre låse. Efter P7 sættes
 `lock_timeout` til 300 ms resten af transaktionen. Det er sikkerhedsnettet: en glemt lås giver et hurtigt, pænt stop i stedet for en
 baglås, fordi databasens baglåstjek først kører efter 1 s.
 
@@ -133,13 +136,15 @@ i opgave 4, for operationen `tillaeg`. Senere trin (også 7b's) registreres kun 
 - [ ] `apply_reimport_helpers.R`: tilladt sæt af tællinger, klassens nøgleform, gren i dispatch og gateway
 - [ ] `build_import_manifest.py` (byggere, klasser, `PAYLOAD_ID_FELT`) og `run_import_chain.py` (`KAEDE_KLASSER`)
 - [ ] `db-rls.sql`'s allow-liste, `db-verify.sql`'s lister og en ny kontrolsum pr. ændret funktion, `db-migrations.sql`'s rettighedsblok
-- [ ] B1's `private.bogtekst_faste_ord()`: operationen `tillaeg` og de nye regelnavne
+- [ ] B1's `private.bogtekst_faste_ord()`: operationen `tillaeg` og de nye regelnavne. Id'er, positioner og regelnavn beholder navne, der allerede
+      står i `bogtekst_behold_noegler()`. `trin`, `udfald`, `grund` og `formaal` må gerne blive dækket:
+      intet læser dem bagefter. Fortrydelsen læser skrivelisten, ikke hændelsens payload
 
 ## De ni krav
 
 | Krav (7b-specen, afsnit 10) | Hvor | Prøve |
 |---|---|---|
-| 1 Alle låse før sammenligningen | Opgave 1, 5, 11 | `laase_inventar`; `to_forbindelser` (12 celler) |
+| 1 Alle låse før sammenligningen | Opgave 1, 5, 11 | `laase_inventar`; `to_forbindelser` (14 celler) |
 | 2 Kontrolsum efter låsene, også familier, godser og organisationer | Opgave 5 | `tilstand_aendret_stopper`, `tilstand_alle_arter` |
 | 3 Grundlaget er navngivet, udgivet og dets frist registreret lukket | Opgave 4 | `art_grundlag` |
 | 4 Forslag fra grundlaget kan accepteres; accepterede genbruges | Opgave 7 | `accept_grundlag`, `accept_genbrug` |
@@ -164,7 +169,7 @@ Kommentarer til kravene:
 | Opgave | Indhold | Afhænger af | Prod-blok |
 |---|---|---|---|
 | 1 | Låse- og triggerinventar | intet | ingen |
-| 2 | Ren dato og udsnit | intet | `tillaeg-kerne` |
+| 2 | Ren dato og udsnit | intet | `tillaeg-binding` |
 | 3 | Bindinger, der kan blive gældende | 2 | `tillaeg-binding` |
 | 4 | Importarten og operationen `tillaeg` (B3) | B1, #901's DDL | `tillaeg-kerne` |
 | 5 | Lås, kontrolsum og bevis for udgivelsen (B2) | 1, 4 | `tillaeg-kerne` |
@@ -182,7 +187,7 @@ Del B har B2 efter B5. Her kommer databasedelen af B2 (opgave 5) først, fordi s
 `validate_interpretation_promotion_items` er blandt de 21, så den bygges oven på.
 
 **»#901 er i main« er ikke nok.** #901 ændrer ikke `schema.sql`; de 21 rettelser ligger i `udkast-klassisk.sql`, som ikke må køres i prod.
-Opgave 4-12 skal bygges på det `schema.sql`, hvor rettelserne er flyttet ind. Prod-rækkefølgen er B1, Bardenfleths DDL, kernen (åbent valg 1).
+Opgave 4-12 skal bygges på det `schema.sql`, hvor rettelserne er flyttet ind. Prod-rækkefølgen er B1, Bardenfleths DDL, `tillaeg-binding`, `tillaeg-kerne` (åbent valg 1).
 
 **7b leverer selv:** forundersøgelse, forslag og ark; regler for floruit, dåb, begravelse, tilnavn og dekoration; delte værdier og dato
 med sted for personfakta (`vaerdi_tekst`-siden); relationsskriveren for godser og embeder som et nyt trin (`relation`); opslag af steder;
@@ -217,7 +222,7 @@ så 7b føjer ikke sine egne til.
 
 **Rammer i prod:** to nye, private funktioner uden kaldere. **Tilbage:** `DROP FUNCTION` i fortryd-filen.
 
-**Filer:** ret `schema.sql`, `db-migrations.sql` (ny blok `tillaeg-kerne`); opret `tests/sql/import-kontrol/tillaeg-ren-dato.json`,
+**Filer:** ret `schema.sql`, `db-migrations.sql` (ny blok `tillaeg-binding`); opret `tests/sql/import-kontrol/tillaeg-ren-dato.json`,
 `tests/sql/test-tillaeg-kerne.sql`, `.claude/skills/daa-extract/scripts/tillaeg_dato.py`, `test_tillaeg_dato.py`.
 
 **Interfaces:**
@@ -271,7 +276,11 @@ derfor sin egen blok og måling. **Tilbage:** de gamle funktionskroppe og den ga
   `EVIDENCE_PROMOTION_FAMILY_EVENT_WRITER`, så kun kernens skriver laver den.
 - Regelrækker: `person.occupation` → `erhverv` (tekst), `event.marriage` → `vielse`, `event.divorce` → `skilsmisse`.
 
-7b føjer regelrækker til for sine personfakta og må udvide listen af faktatyper. Den ændrer ikke de to funktioner ovenfor.
+`public_person_facts` har sin egen kopi af bindingstjekket, men læser kun fakta på personer. Krogen skal derfor ikke derind; vielser vises med
+kildens udgave og side, uden link til bogposten.
+
+7b føjer regelrækker til for sine personfakta og udvider listen af faktatyper. En dato med sted på en person kan ikke bruge `date_span`, som
+kræver tom `vaerdi_tekst`. Den gren i `binding_value_matches` bygger 7b (PR 2). 7b ændrer ikke `date_span` og `family_event_binding_ok`.
 
 - [ ] Skriv `binding_familie`: ny vielse er gældende; den ophører, når fortolkningen får en ny version, `date_raw` ændres,
       `vaerdi_tekst` sættes, faktaets type skifter, eller partneren fjernes. Ét tilfælde ad gangen.
@@ -290,7 +299,7 @@ derfor sin egen blok og måling. **Tilbage:** de gamle funktionskroppe og den ga
 
 **Filer:** ret `schema.sql`, `db-migrations.sql`, `db-rls.sql`, `db-verify.sql`, `tests/sql/test-tillaeg-kerne.sql`; opret
 `tests/sql/import-kontrol/tillaeg-fixture.sql` (en opdigtet slægt med udgivet grundlagsimport, lukket frist, 6 døde og 4 nulevende personer,
-3 familier, et gods og en organisation, plus en mærket kilde).
+heraf én i to linjer, 3 familier, et gods og en organisation, plus en mærket kilde).
 
 **Interfaces:**
 - Profilnøgle `tillaeg` i `writer_config`: `{"grundlag": <import_key>|null, "bogtekst": "ny"|"ingen", "praedikater": [..]}`. Mangler nøglen,
@@ -340,6 +349,8 @@ derfor sin egen blok og måling. **Tilbage:** de gamle funktionskroppe og den ga
 - `private.tillaeg_tilstand(p_maal jsonb, p_uden_import uuid) RETURNS jsonb STABLE`: `{"offentlig":<sha>,"forslag":<sha>,"samlet":<sha>}`.
   *Offentlig* dækker person uden cachekolonner, fakta, påstande, citationer, konklusioner, relationer, familier, medlemmer, familiefakta, godser
   og organisationer. *Forslag* dækker gældende version, status og værdiens kontrolsum for fortolkningerne og deres personas identitet.
+  Afledte værdier er ikke med: alle `cache`-kolonner i `private.creation_import_projektion()` (visning, floruit, ejerperiode) og tabeller, hvor
+  `private.creation_import_afledt_tabel` er sand. Triggerne genberegner dem også for kendte personer og ægtefæller.
   Tidszone og talformat låst som i `private.creation_import_after_sha`. `p_uden_import` udelader rækker, importen selv har indsat.
 - `public.red_tillaeg_status(p_import_id uuid, p_maal jsonb DEFAULT NULL) RETURNS jsonb`: læsende; `{status, koersel, ark_sha256, publiceret_at,
   tilstand}`. Bruges af arket og af programmet efter en afbrudt forbindelse.
@@ -348,18 +359,20 @@ derfor sin egen blok og måling. **Tilbage:** de gamle funktionskroppe og den ga
   »Låseformen«, prøver forudsætningerne igen og derefter kontrolsummen. Fejl: `TILLAEG_LAAS_OPTAGET`, `TILLAEG_GRUNDLAG_AENDRET` (med hvilken
   del og hvilke id'er, aldrig værdier), `TILLAEG_PERSON_I_ANDEN_IMPORT` (en målperson hører til en import med åben frist).
 - `private.tillaeg_udgivelse(import_id uuid PRIMARY KEY, xid xid8, formaal text, maal jsonb, ark_sha256 text, tilstand jsonb, visning jsonb)`:
-  beviset. Klasse `midlertidig`, mønster `private.bogtekst_tilladelse`. Udskudt vagt: findes rækken ved COMMIT, stopper den med
+  beviset (`visning` er kontrolsummer pr. person og felt, aldrig værdier). Klasse `midlertidig`, mønster `private.bogtekst_tilladelse`. Udskudt vagt: findes rækken ved COMMIT, stopper den med
   `TILLAEG_UDGIVELSE_UFULDSTAENDIG`.
 - `private.tillaeg_bevis(p_import_id uuid, p_formaal text) RETURNS private.tillaeg_udgivelse`: `TILLAEG_UDEN_LAAS`, når rækken mangler eller er
   fra en anden transaktion. Alle trin i opgave 6-9 kalder den først.
 - Trigger `trg_tillaeg_status` på `creation_import`: et tillæg kan kun skifte til `skrevet`, `publiceret`, `skjult igen` eller `fortrudt` med
   et bevis fra denne transaktion (`TILLAEG_UDEN_LAAS`). Derfor rører kernen hverken `import_activate`, `import_hide` eller `import_reverse`.
 - `public.red_tillaeg_afslut(p_import_id uuid) RETURNS jsonb`: status er `publiceret` (udgiv) eller `fortrudt` (fortryd), aldrig andet
-  (`TILLAEG_IKKE_FAERDIG`). Den offentlige tilstand uden egne rækker er uændret (`TILLAEG_GRUNDLAG_ROERT`). Skrivelisten har ingen UPDATE eller
-  DELETE på en offentlig række, importen ikke selv har indsat, ud over kolonner af klassen `cache` (samme kode). Viste værdier (navn, titel,
+  (`TILLAEG_IKKE_FAERDIG`). Den offentlige tilstand uden egne rækker er uændret (`TILLAEG_GRUNDLAG_ROERT`). Egne konklusioner står kun på egne fakta
+  (`TILLAEG_KONKLUSION_FREMMED`; ellers ville `p_uden_import` skjule en ny konklusion på et gammelt faktum). Viste værdier (navn, titel,
   fødsel, død) er som i `visning`: ved udgivelse må kun tomme felter være udfyldt, ved fortrydelse kun felter, tillægget selv
-  udfyldte, være blevet tomme (`TILLAEG_VISNING_AENDRET`). Ingen egen vielse eller skilsmisse har tekst
-  eller objekt (`TILLAEG_VIELSE_TEKST`). Ingen ny række har typen bopæl. Fjerner beviset.
+  udfyldte, være ændret (`TILLAEG_VISNING_AENDRET`). Undtagelse: titler godkendt på hvert
+  sit kort (åbent valg 3). Ingen egen vielse eller skilsmisse har tekst eller objekt (`TILLAEG_VIELSE_TEKST`). Ingen ny række har typen bopæl. Fjerner beviset.
+- UPDATE og DELETE på fremmede rækker afvises allerede af `private.creation_import_kontroller` ved hver finalize (`IMPORT_KONTROL_FREMMED_RAEKKE`,
+  `IMPORT_KONTROL_FREMMED_SLETNING`), som netop undtager de samme afledte værdier. Kernen føjer intet til den; kontrolsummen dækker resten.
 - `creation_import_godkendelse.ark_sha256` og `.tilstand_sha256`, begge `text NULL` med SHA-256-CHECK.
 
 - [ ] Skriv `tilstand_alle_arter`: én ændring ad gangen i hver af de ti rækketyper ændrer `offentlig`; en ny version af en fortolkning
@@ -368,8 +381,11 @@ derfor sin egen blok og måling. **Tilbage:** de gamle funktionskroppe og den ga
 - [ ] Skriv `laas_optaget`: en anden forbindelse holder en person, et medlem, en konklusion, et gods og en fortolkning, én ad gangen; hver giver
       `TILLAEG_LAAS_OPTAGET` på under 1 s. `laas_udledt`: et alias og et familiefaktum, der ikke står i `p_maal`, er også låst.
 - [ ] Skriv `bevis_kraeves`: `red_import_skrevet`, aktivering og skjul uden bevis; COMMIT uden afslutning; bevis fra en anden transaktion.
-- [ ] Skriv `afslut_fanger`: en direkte UPDATE af en konklusion, en ny adelstitel, der overtager visningen, og en vielse med tekst giver hver sin kode.
-- [ ] Kør `-v gruppe=udgivelse`. Før: `red_tillaeg_laas … does not exist`. Efter: `OK tillaeg-kerne: udgivelse (6)`.
+- [ ] Skriv `afledt_er_ikke_aendring`: en kendt person, der er medlem af to linjer, får et faktum, og et par får en vielse;
+      `slaegtsnavn_karantaene` og floruit genberegnes, og `red_tillaeg_afslut` er grøn.
+- [ ] Skriv `afslut_fanger`: en direkte UPDATE af en konklusion, en ny konklusion på et gammelt faktum, en ny
+      adelstitel, der overtager visningen uden kort, og en vielse med tekst giver hver sin kode.
+- [ ] Kør `-v gruppe=udgivelse`. Før: `red_tillaeg_laas … does not exist`. Efter: `OK tillaeg-kerne: udgivelse (7)`.
 - [ ] Commit: `feat(import): lås, kontrolsum og bevis for udgivelse i ét stykke`.
 
 ### Opgave 6: Trinnet `person` (bindingen `kendt_person`)
@@ -438,7 +454,7 @@ længe ingen række har `art='forslag'`.
 
 **Interfaces:**
 - `tillaeg:faktum:<interpretation_key>`, payload `{person_id, rule, udfald: "nyt"|"paastand", fact_id: bigint|null, char_from, char_to,
-  date_min, date_max, date_qualifier, date_certainty, date_regel}`. Datofelterne er NULL for tekstfakta. Serveren klipper selv værdien ud
+  date_min, date_max, date_qualifier, date_certainty, date_regel, maa_aendre_visning: boolean}`. Datofelterne er NULL for tekstfakta. Serveren klipper selv værdien ud
   af fortolkningen med `tillaeg_udsnit`; payloaden må ikke bære den.
 - `nyt`: faktum, påstand (`uforanderlig=true`), citation og egen konklusion (`afklaret`). For typer med én værdi må der ikke findes et faktum af
   typen i hele samme person-gruppen, heller ikke tilbagetrukket (`TILLAEG_FAKTUM_FINDES`). `private.tillaeg_fakta_flere()` er listen over typer,
@@ -452,10 +468,11 @@ længe ingen række har `art='forslag'`.
 
 - [ ] Skriv `faktum_nyt`, `faktum_paastand` (konklusionen er byte for byte den samme), `faktum_findes` (på et alias og tilbagetrukket),
       `faktum_flere` (to erhverv på én person; samme forslag to gange er ét), `faktum_dato`.
+- [ ] Skriv `faktum_visning`: en ny adelstitel med `maa_aendre_visning` ændrer visningen og går igennem; efter fortrydelse er den gamle tilbage.
 - [ ] Skriv `faktum_levende_skiftet`: `levende` sættes til ukendt efter arket; med grundlag stopper det ved kontrolsummen eller i trinnet.
 - [ ] Skriv `faktum_uden_ord`: bogens ord findes i påstanden og intet andet nyt sted (hændelse, citat, fejltekst). Kør B1's `ingen_steder`,
       `kun_planen` og `de_andre` med den nye skriver i fixturen, og at et dækket forslag gør bindingen ikke-gældende.
-- [ ] Kør `-v gruppe=faktum`. Efter: `OK tillaeg-kerne: faktum (7)`.
+- [ ] Kør `-v gruppe=faktum`. Efter: `OK tillaeg-kerne: faktum (8)`.
 - [ ] Commit: `feat(import): tillæg skriver fakta på kendte personer`.
 
 ### Opgave 9: Trinnet `vielse`
@@ -538,20 +555,26 @@ redaktøren kommer **under** udgivelsen, efter `red_tillaeg_laas`:
 |---|---|---|---|
 | K1 | `red_set_konklusion` på et faktum i målet | udgivelsen venter på P7; efter redaktørens commit `TILLAEG_GRUNDLAG_AENDRET` | redaktøren venter mindst 1 s og lykkes |
 | K2 | `red_saet_estate`, et gods i målet | udgivelsen venter på P1a, så `TILLAEG_GRUNDLAG_AENDRET` | venter og lykkes |
-| K3 | `red_ret_paastand`, en påstand i målet | `TILLAEG_LAAS_OPTAGET`; redaktøren lykkes | venter og lykkes eller får sin egen »ændret siden«-fejl |
+| K2 i vinduet | samme kald, standset mellem rækkelåsen og `change_set` | udgivelsen venter på P1a; når redaktøren slippes, som ovenfor | (samme som K2) |
+| K3 | `red_ret_paastand`, en påstand i målet | udgivelsen venter på P7, så `TILLAEG_GRUNDLAG_AENDRET` | venter og lykkes eller får sin egen »ændret siden«-fejl |
+| K3 i vinduet | samme kald, standset mellem rækkelåsen og `change_set` | straks `TILLAEG_LAAS_OPTAGET`; redaktøren slippes og lykkes | (samme som K3) |
 | K4 | `red_fortryd_change_set` på et sæt i målet | udgivelsen venter, så `TILLAEG_GRUNDLAG_AENDRET` | venter og lykkes |
 | K5 | `red_samme_som` på en målperson | udgivelsen venter på P2, så `TILLAEG_GRUNDLAG_AENDRET` | venter og lykkes |
 | Sletning | `red_slet_person_helt` på en målperson | udgivelsen venter, så personen er ukendt | venter; plansummen er ændret, så sletningen stopper |
 
-- [ ] Skriv `to_forbindelser` med de 12 celler. I hver: ingen 40P01 i nogen session, ventetiden er målt i `pg_stat_activity`, redaktørens værdi
+- [ ] Byg først standsepunktet. Vinduet mellem en rækkelås og `begin_change_set` varer normalt under et millisekund, så uden det rammer prøven
+      aldrig K12d. Kun i testbasen: `begin_change_set` omdøbes og får en indpakning, der venter på en test-advisory-lås, når sessionen har sat
+      `app.test_stop_foer_change_set`. Prøven kræver, at redaktøren faktisk står og venter dér (`pg_stat_activity`), før udgivelsen startes.
+- [ ] Skriv `to_forbindelser` med de 14 celler (6 × først, 2 × i vinduet, 6 × under). I hver: ingen 40P01 i nogen session, ventetiden er målt i `pg_stat_activity`, redaktørens værdi
       står i basen bagefter, og udgivelsen er enten hel eller helt væk. En redaktør uden for målet i K1 lader udgivelsen lykkes.
-- [ ] Skriv modprøven `delt_laas_er_ikke_nok`: med P1a delt og uden `NOWAIT` (en testkopi af funktionen) giver K2 eller K3 40P01. Uden den ved vi
+- [ ] Skriv modprøven `delt_laas_er_ikke_nok`: med P1a delt og uden `NOWAIT` (en testkopi af funktionen) giver begge
+      vinduesceller 40P01. Uden den ved vi
       ikke, at prøven kan fejle.
 - [ ] Skriv `forbindelse_afbrudt`: `pg_terminate_backend` før U1, mellem U1 og U2, før COMMIT og lige efter COMMIT; status læses rigtigt i alle fire.
 - [ ] Skriv `tidsgraense`, `vaekst_nulevende` (en skjult fejl i en læseregel giver `TILLAEG_VAEKST`) og `ét_manifest_uaendret` (eksisterende R-suite).
 - [ ] Skriv `test_tillaeg_manifest` i Python: element- og trinrækkefølge, ingen bogtekst uden for forslagene, samme bytes ved to kørsler.
 - [ ] Kør `Rscript run-tests.R`, Python-suiten og `bash tests/sql/test-tillaeg-to-sessioner.sh lokal_tillaeg`. Forventet:
-      `OK to_forbindelser: 12/12, 0 x 40P01`.
+      `OK to_forbindelser: 14/14, 0 x 40P01`.
 - [ ] Commit: `feat(import): programmet udgiver og fortryder et tillæg i én transaktion`.
 
 ### Opgave 12: Hele vejen, opgradering og prod-værktøj
@@ -607,7 +630,11 @@ Kernen læser ikke selve listen. B4 skal levere:
 2. **Må præsenslisterne tilføje skilsmisser, eller kun gøre opmærksom på dem?** *Anbefaling: kun opmærksom på dem, som specen siger (T4).*
    Kernen kan teknisk begge dele, og 7b bruger det for døde. For listerne sættes `event.divorce` ikke i profilen; redaktøren kan selv
    indtaste en. Konsekvens: nogle skilsmisser i listerne kommer ikke automatisk med.
-3. **Hvornår må en udgivelse køre?** *Anbefaling: når ingen redigerer, og højst 60 sekunder.* Gemmer en redaktør imens, venter siden, og efter
+3. **Hvad skal der ske, når et tillæg ville ændre den titel, læseren ser øverst?** Det kan ske, når en liste giver en person en adelstitel, som
+   siden ikke kender i dag. *Anbefaling: et kort i arket.* Redaktøren siger ja eller nej til hver enkelt, og kun de godkendte må ændre
+   visningen (`maa_aendre_visning` i trinnet `faktum`, opgave 8). Uden valget stopper hele udgivelsen (`TILLAEG_VISNING_AENDRET`), indtil titlen er
+   taget ud. Konsekvens af anbefalingen: lidt flere kort, men ingen titel skifter, uden at nogen har set det.
+4. **Hvornår må en udgivelse køre?** *Anbefaling: når ingen redigerer, og højst 60 sekunder.* Gemmer en redaktør imens, venter siden, og efter
    ca. 8 sekunder kan der komme en fejl; så skal der trykkes gem igen. Alternativet er, at udgivelsen kan give op oftere og skal startes igen.
 
 ## Det har jeg ikke efterprøvet
@@ -620,6 +647,8 @@ Kernen læser ikke selve listen. B4 skal levere:
 - At `import_activate` kan køre for en import helt uden nye personer. Koden har ingen fejl for det, men ingen prøve viser det.
 - At fortrydelsens forventning er den samme i prøvekørslen og i den endelige kørsel (den må ikke indeholde tidspunkter eller nye id'er).
 - At en delt lås på grundlaget og `NOWAIT` på målet er nok for alle fremmednøgler, som INSERT selv låser (fx `source`).
+- Datogrammatikken mod bøgernes virkelige datoformer. Den er snævrere end `fact_create_har_sted` (ingen parenteser, ingen tankestreg). Det, der
+  ikke passer, bliver kort, så følgen er flere kort og ikke forkerte datoer. 7b's lokale værktøjer kan tælle hvor mange.
 - Varigheden på en base i prods størrelse, og om `idle_in_transaction_session_timeout` virker gennem Supabase' pooler.
 - At #901's ankertekster passer efter kernens indskud. Reglen i skabelonen er udledt af teksten; `proev_udkast.py --fuld` skal vise det.
 - At B1's dækning lader `char_from`/`char_to` stå i gemte autorisationer. Nøglerne står på listen `bogtekst_behold_noegler`, men det er ikke prøvet
