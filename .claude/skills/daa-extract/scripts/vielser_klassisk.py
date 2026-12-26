@@ -98,25 +98,34 @@ def forventet_antal(tekst: str) -> int:
     return -1 if ord_ > 1 or (numre and not ord_) else ord_ + numre
 
 
-def _vielsen_modsiger(v: dict, hoved: tuple[int | None, int | None]) -> bool:
+def egen_tekst(tekst: str) -> str:
+    """Hovedpersonens eget afsnit: alt før vielsesordet, uden parenteser."""
+    maske, _ = uden_parenteser(tekst)
+    return maske[:m.start()] if (m := _VIELSE.search(maske)) else maske
+
+
+def _vielsen_modsiger(v: dict, hoved: tuple[int | None, int | None], egen: str) -> bool:
     """Ligger et årstal før »m.«, sikkert eller ej, efter hovedpersonens død eller før det fyldte 14. år?  Så er et af årene en andens eller en trykfejl."""
     foedt, doed = hoved
     med = _MED.search(v["tekst"])
     aar = [int(a) for a in re.findall(r"(?<![0-9])(?:1[0-9]{3}|20[0-9]{2})(?![0-9])", v["tekst"][:med.start()] if med else v["tekst"])]
+    # Året kan også stå foran vielsesordet (»† 1900, ca. 1925 g. m. Eva Digt«).  En bisættelse kan falde året efter døden.
+    if doed is not None and any(int(a) > doed + 1 for a in re.findall(r"(?<![0-9])(?:1[0-9]{3}|20[0-9]{2})(?![0-9])", egen)):
+        return True
     aar += [v["vielsesaar"]] if v["vielsesaar"] is not None else []
     return any((doed is not None and a > doed) or (foedt is not None and a < foedt + 14) for a in aar)
 
 
-def status(v: dict, hoved: tuple[int | None, int | None], foraelder_doed: int | None = None) -> str:
+def status(v: dict, hoved: tuple[int | None, int | None], foraelder_doed: int | None, egen: str) -> str:
     """Grunden til, at ægtefællen må være død, eller `mulig_nulevende`."""
     if v["doed"]:
-        return "doed_i_bogen" if status({**v, "doed": False}, hoved, foraelder_doed) != "mulig_nulevende" else "doedskors_skal_ses"
+        return "doed_i_bogen" if status({**v, "doed": False}, hoved, foraelder_doed, egen) != "mulig_nulevende" else "doedskors_skal_ses"
     foedt, doed = hoved
     if v["foedt"] is not None:                          # et kendt fødselsår afgør alene
         return "foedt_senest_graense" if v["foedt"] <= FOEDT_GRAENSE else "mulig_nulevende"
     if v.get("sen_foedsel"):                            # »f. 1930 (?)«: hverken vielsen eller hovedpersonens liv må afgøre det
         return "mulig_nulevende"
-    if _vielsen_modsiger(v, hoved):
+    if _vielsen_modsiger(v, hoved, egen):
         return "mulig_nulevende"
     if v["vielsesaar"] is not None:
         return "voksen_ved_vielsen" if v["vielsesaar"] <= VOKSEN_GRAENSE else "mulig_nulevende"
@@ -141,7 +150,7 @@ def opgoer(poster: list[dict]) -> dict:
             ulaeste.append(p["adresse"])
         if not fundne and (_BOERN_LINJE.search(p["tekst"]) or p["adresse"] in foraeldre):
             boern_uden_vielse.append(p["adresse"])
-        ud += [{"adresse": p["adresse"], **v, "status": status(v, hoved, far_doed)} for v in fundne]
+        ud += [{"adresse": p["adresse"], **v, "status": status(v, hoved, far_doed, egen_tekst(p["tekst"]))} for v in fundne]
     rapport = {
         "poster_med_vielse": len({v["adresse"] for v in ud}), "vielser": len(ud),
         "flere_vielser": sorted({v["adresse"] for v in ud if v["nr"] > 1}),

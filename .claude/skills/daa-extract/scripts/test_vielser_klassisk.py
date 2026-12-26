@@ -71,13 +71,18 @@ def test_uafsluttet_parentes_meldes_og_goer_ingen_doed():
     ("Per, f. 1826. Gift m. Eva Digt.", None, "hovedpersonens_levetid"),
     ("Per, f. 1827 † 1921. Gift m. Eva Digt.", None, "mulig_nulevende"),
     ("Per, f. 1880. Gift m. Eva Digt (F.: Bo D. † 1890).", None, "mulig_nulevende"),
+    ("Per, f. 1860 † 1900, ca. 1925 g. m. Eva Digt.", None, "mulig_nulevende"),        # et årstal efter døden: et af dem er en andens
+    ("Per, f. 1860 † 1900; g. ca. 1925 m. Eva Digt.", None, "mulig_nulevende"),
+    ("Per, f. 1860 † 1900; g. 1905 m. Eva Digt.", None, "mulig_nulevende"),
+    ("Per, f. 1890 † 1960; g. 1825 m. Eva Digt.", None, "mulig_nulevende"),            # trykfejl for 1925
+    ("Per, f. 1860 † 1900, bis. 1901. Gift 1885 m. Eva Digt.", None, "voksen_ved_vielsen"),
     ("Karen, g. m. Jens Vidne.", 1800, "foraelderens_levetid"),
     ("Karen, g. m. Jens Vidne.", 1826, "mulig_nulevende"),
     ("Karen, g. m. Jens Vidne.", None, "mulig_nulevende"),
 ])
 def test_status_er_fail_closed(post, far_doed, forventet):
     v, = vk.vielser(post)
-    assert vk.status(v, vk.hovedpersonens_aar(post), far_doed) == forventet
+    assert vk.status(v, vk.hovedpersonens_aar(post), far_doed, vk.egen_tekst(post)) == forventet
 
 
 @pytest.mark.parametrize("tekst", [
