@@ -3159,6 +3159,7 @@ DECLARE
     to_regprocedure('public.red_min_handling(uuid)'),  -- redaktion-etape1, defineres sidst
     to_regprocedure('public.red_seneste_aendringer(bigint,integer,uuid)'),  -- redaktion-etape3, defineres sidst
     to_regprocedure('public.red_sted_navneformer_alle()'),  -- redaktion-etape3, defineres sidst
+    to_regprocedure('public.red_tillaeg_status(uuid,jsonb)'),  -- tillaeg-status, defineres sidst
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
@@ -17368,3 +17369,44 @@ BEGIN
   RAISE NOTICE 'OK: slet-spaerring — forhåndsvisningen og sletningen kender de samme spærringer';
 END $slet_spaerring$;
 -- END-VERIFY slet-spaerring
+
+-- BEGIN-VERIFY tillaeg-status
+-- ===== #883 opgave 5a: kontrolsummen over det, et tillæg bygger på =====
+-- Læser kun. De to funktioner findes i præcis én form med den endelige krop, som STABLE SECURITY DEFINER med de låste indstillinger; kun authenticated kan
+-- kalde red_tillaeg_status, og ingen klient den private. Summen dækker elleve tabeller, og ingen af dem er afledt efter kataloget; ellers ville den
+-- kunne ændre sig, uden at nogen har rettet noget. Adfærd: tests/sql/test-tillaeg-kerne.sql, gruppen status.
+DO $verify_tillaeg_status$
+DECLARE v_r record; v_oid oid; v_svar jsonb;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES
+    ('private.tillaeg_tilstand(jsonb,uuid)','c611b8f8d9ca2190671fd2ba132fce66',
+      'search_path=pg_catalog, public, private, TimeZone=UTC, DateStyle=ISO, YMD, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex, jit=off','{}'::text[]),
+    ('public.red_tillaeg_status(uuid,jsonb)','2d9ad336d98a67ce432bebadc70542de','search_path=pg_catalog, public, private, TimeZone=UTC, jit=off','{authenticated}')
+  ) AS p(sig,body_sha,config,roller)
+  LOOP
+    v_oid := to_regprocedure(v_r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-status — % mangler', v_r.sig; END IF;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid) <> 1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-status — % findes i mere end én form', v_r.sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND p.prosecdef AND p.provolatile='s' AND md5(p.prosrc)=v_r.body_sha
+          AND lower(array_to_string(p.proconfig,', '))=lower(v_r.config)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-status — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
+    END IF;
+    IF ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol,v_oid,'EXECUTE'))
+         IS DISTINCT FROM v_r.roller
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_oid AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-status — % har afvigende EXECUTE', v_r.sig;
+    END IF;
+  END LOOP;
+  -- Et mål med kun en fortolkning rører ingen rækker, men løber alle elleve tabeller igennem.
+  v_svar := private.tillaeg_tilstand('{"personer":[],"familier":[],"godser":[],"organisationer":[],"steder":[],"fortolkninger":["00000000-0000-4000-8000-000000000000"]}',NULL);
+  IF v_svar->>'samlet' !~ '^[0-9a-f]{64}$' OR (SELECT count(*) FROM jsonb_object_keys(v_svar->'dele')) <> 11
+     OR EXISTS (SELECT 1 FROM jsonb_object_keys(v_svar->'dele') t WHERE private.creation_import_afledt_tabel(t)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-status — tillaeg_tilstand svarer ikke med de elleve tabeller';
+  END IF;
+  RAISE NOTICE 'OK: tillaeg-status — kontrolsummen dækker de elleve tabeller, og kun redaktionen kan læse den';
+END
+$verify_tillaeg_status$;
+-- END-VERIFY tillaeg-status

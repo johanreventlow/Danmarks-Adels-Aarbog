@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-26 — Kontrolsum over det, et tillæg bygger på (#883, opgave 5a)
+
+Første del af kernen til »tillæg«, hvor en ny liste skal kunne føje oplysninger til personer, siden allerede kender. Databasen kan nu regne en kontrolsum
+over netop de personer, familier, godser og oplysninger, et godkendt ark rører. Har nogen rettet noget imellem godkendelse og udgivelse, er summen en anden.
+To funktioner, der kun læser, og kun for redaktionen. Ingen synlig ændring. Blok `tillaeg-status`; **ikke i prod endnu**
+([runbook](runbooks/2026-12-26-tillaegskerne-ddl.md)).
+
 ## 2026-12-26 — Børnenes pile er væk, og lange lister mangler ikke rækker (#860 R39-08, R39-09, R39-15, R39-17, R39-22)
 
 - Pilene, der flyttede et barn op eller ned, er fjernet i redaktionen. De kunne flytte barnet forkert, og læserne ser børnene i bogens rækkefølge.

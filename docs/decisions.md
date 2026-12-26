@@ -2,6 +2,20 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: hvad kontrolsummen over et tillægs grundlag dækker (blokken `tillaeg-status`, #883, 2026-12-26)
+
+- **Serveren udvider selv arkets mål** med samme person i andre udgaver, ægtefællerne i de nævnte familier, personernes øvrige familier og alt, der ligger
+  under dem, så det meste af det, et ark glemmer, er med alligevel. At summen aldrig er mindre end det, udgivelsen rører, gælder først, når opgave 5b's
+  afslutningskontrol er bygget: den afviser en udgivelse, der har skrevet uden for målet. *Pris:* et ark skal laves om, også når det er en
+  nærtstående oplysning, der er rettet.
+- **Ikke med:** børn i en nævnt familie og fremmede ejere af et nævnt gods (deres rettelser vedkommer ikke arket), afledte værdier, bogens tekst,
+  slægts- og linjemedlemskaber og stedernes andre navne. Heller ikke billeder og et steds koordinater (med kilde, sikkerhed og QID, som skrives i samme
+  ombæring): et tillæg bruger dem ikke, og et nyt foto skal ikke stoppe en udgivelse. Prøverne `tilstand_tabeller` og `tilstand_kolonner` har grundene; den
+  første bliver rød, når der kommer en ny tabel, og en ny kolonne tæller med af sig selv.
+- **Forhold mellem to organisationer eller to steder** er heller ikke med. Alle faste roller har andre parter (godser, personer, våben, billeder), og ingen
+  funktion eller skærm laver dem. Databasen forbyder dem ikke: en fri rolle skrevet direkte med `red_relation` ses altså ikke i summen.
+- **Fravalgt:** `private.reimport_canonical_json_sha256`. Den sorterer nøgler efter basens egen sortering, og arket laves på en kopi, der kan sortere anderledes end prod.
+
 ## BESLUTTET: en ny titel fra et tillæg skifter aldrig den øverste titel uden et ja (2026-12-26)
 
 - Giver en præsensliste eller et andet tillæg en person en adelstitel, som siden ikke kender, kan den blive den titel, læseren ser øverst. Redaktøren får da

@@ -123,11 +123,12 @@ kan kun fortrydes samlet. Fortrydelsen får sit eget sæt med overskrift af `imp
 
 1. `ark_sha256`: SHA-256 af det godkendte ark, byte for byte.
 2. `tilstand_sha256`: `samlet` fra `public.red_tillaeg_status(NULL, p_maal)`, udregnet på den kopi, arket er lavet af. Den dækker kun det offentlige.
+   Arket gemmer hele svaret, altså også `dele`, så en stoppet udgivelse kan sige, hvilken del der er ændret.
 3. `p_maal`: de personer, familier, godser, organisationer, steder og fortolkninger, arket rører. Hele `p_maal` indgår i `tilstand_sha256`.
 4. Hvert forslag for sig: `accept` prøver version og værdiens sum (også når forslaget var accepteret), og hver disposition bærer værdiens sum. En særskilt sum
    af forslagene er derfor ikke med; dækningen fanger et forslag, der er kommet til.
 
-1-3 står i manifestets `tillaeg:godkendelse`-element og i kaldet til `red_tillaeg_laas`; er de ikke ens, stopper udgivelsen.
+1-3 står i manifestets `tillaeg:godkendelse`-element og i kaldet til `red_tillaeg_laas` (dér som hele tilstanden); er de ikke ens, stopper udgivelsen.
 
 ### Skabelon for den nye operation
 
@@ -171,8 +172,8 @@ i opgave 4, for operationen `tillaeg`. Senere trin (også 7b's) registreres kun 
 | 1 | Låselister og forprøve af fortrydelsen | intet | ingen | `test(import): låselister og forprøve af fortrydelsens forventning` |
 | 5a | Kontrolsum og status, læsende (B2) | intet | `tillaeg-status` | `feat(import): kontrolsum over det, et tillæg bygger på` |
 | 2 | Udsnit og ren dato i Python | `fix/883-vielse-tekst` | `tillaeg-binding` | `feat(import): udsnit af bogens tekst til tillæg` |
-| 3 | Bindinger, der kan blive gældende | 2, #901's DDL | `tillaeg-binding` | `feat(import): bindinger for erhverv, vielse og skilsmisse` |
-| 4 | Importarten og operationen `tillaeg` (B3) | B1, #901's DDL | `tillaeg-kerne` | `feat(import): importarten tillæg` |
+| 3 | Bindinger, der kan blive gældende | 2, Bardenfleths DDL-PR | `tillaeg-binding` | `feat(import): bindinger for erhverv, vielse og skilsmisse` |
+| 4 | Importarten og operationen `tillaeg` (B3) | B1, Bardenfleths DDL-PR | `tillaeg-kerne` | `feat(import): importarten tillæg` |
 | 5b | Lås, bevis og afslutning af udgivelsen (B2) | 1, 2, 4, 5a | `tillaeg-kerne` | `feat(import): lås, bevis og afslutning for udgivelse i ét stykke` |
 | 6 | Trinnene `godkendelse` og `accept`, og dækning | 5b | `tillaeg-kerne` | `feat(import): godkendelse, accept og dækning for tillæg` |
 | 7 | Trinnet `person`: bindingen `kendt_person` (B3) | 6 | `tillaeg-kerne` | `feat(import): binding til kendt person` |
@@ -186,8 +187,8 @@ i opgave 4, for operationen `tillaeg`. Senere trin (også 7b's) registreres kun 
 **Før #901 er i main:** opgave 1 og 5a helt og opgave 2, så snart `fix/883-vielse-tekst` er i main. De rører hverken #901's 21 funktioner eller dens Python-
 og R-filer. 7b's PR 1b venter kun på 5a. Opgave 3 kan skrives, men `validate_interpretation_promotion_items` er blandt de 21.
 
-**»#901 er i main« er ikke nok.** De 21 rettelser ligger i `udkast-klassisk.sql`, ikke i `schema.sql`. Opgave 3, 4 og 5b-12 bygges på det `schema.sql`, hvor
-de er flyttet ind. Bardenfleth går først i prod (besluttet 25/12), så rækkefølgen dér er: B1, `er_kun_dato` og `tillaeg-status` (i vilkårlig orden),
+**»#901 er i main« er ikke nok.** De 21 rettelser ligger i `udkast-klassisk.sql`, ikke i `schema.sql`. Opgave 3, 4 og 5b-12 venter på Bardenfleths egen
+DDL-PR, som flytter dem ind i `schema.sql`; en merge af #901 alene er ikke nok. Bardenfleth går først i prod (besluttet 25/12), så rækkefølgen dér er: B1, `er_kun_dato` og `tillaeg-status` (i vilkårlig orden),
 Bardenfleths DDL, `tillaeg-binding`, `tillaeg-kerne`. (Databasedelen af B2 kommer før B5, fordi skriverne kun må køre med dens bevis.)
 
 **7b leverer selv:** forundersøgelse, forslag og ark; regler for floruit, dåb, begravelse, tilnavn og dekoration; delte værdier og dato med sted for
@@ -330,25 +331,45 @@ mærket kilde). Kun afvigelser nævnes herefter.
 
 **Rammer i prod:** blokken `tillaeg-status`: to nye, læsende funktioner, ingen tabel, ingen ændret funktion. **Tilbage:** `DROP FUNCTION` for begge.
 **Filer:** ret SQL-filerne og `ci.yml`; opret `tests/sql/test-tillaeg-kerne.sql`, `tests/sql/import-kontrol/tillaeg-fixture.sql` (en opdigtet slægt med
-udgivet grundlagsimport, lukket frist, 6 døde og 4 nulevende personer, heraf én i to linjer, 3 familier, et gods, en organisation og et sted) og
-`tools/tillaeg-kerne-ddl/` (se opgave 12; her kun med denne blok).
+udgivet grundlagsimport, lukket frist, 6 døde og 4 nulevende personer, heraf én i to linjer, 3 familier, et gods, en organisation og et sted, plus én af
+hver uden for målet), `tests/sql/test-tillaeg-kerne.sh` (kontrolsummen er ens i to baser med hver sin sortering, og grupperne på en frisk base),
+`tests/sql/test-tillaeg-upgrade.sh`, `docs/runbooks/2026-12-26-tillaegskerne-ddl.md` og dens fortryd-fil og `tools/tillaeg-kerne-ddl/` (se opgave 12; her
+kun med denne blok). `test-slet-spaerring-upgrade.sh` pensioneres, fordi dens blok ikke længere står sidst.
 
 **Interfaces:**
 - `p_maal jsonb`: `{"personer":[..],"familier":[..],"godser":[..],"organisationer":[..],"steder":[..],"fortolkninger":[uuid..]}`; sorteret, uden gentagelser,
   højst 5.000 pr. art og ikke tomt (`TILLAEG_MAAL_UGYLDIG`). `steder` er dem, et nyt faktum skal pege på. Serveren udvider selv med samme person-grupper,
-  medlemmer og underliggende rækker; listen må ikke kunne gøre målet mindre end det, trinene rører.
+  medlemmer og underliggende rækker; listen må ikke kunne gøre målet mindre end det, trinene rører. **Præciseret i bygningen:**
+  - Alle seks nøgler skal være der, også som tomme lister, og ingen andre. »Ikke tomt« betyder, at ikke alle seks må være tomme. Fejlen siger hvilken liste,
+    aldrig hvad der stod.
+  - `fortolkninger` er `interpretation_key` (den i `tillaeg:accept:<interpretation_key>`) med små bogstaver, sorteret som tekst. De indgår kun gennem
+    `p_maal`; de efterprøves først af `accept`.
+  - Udvidelsen: ægtefællerne i en nævnt familie (en vielse flytter deres viste årstal); alle i samme `samme_som`-gruppe; alle disse personers familier med alle
+    medlemsrækker; fakta på dem og på nævnte godser, organisationer og steder; forhold, hvor en person eller familie blandt dem er part, og nævnte
+    godsers indbyrdes forhold (ingen fast rolle går mellem organisationer eller steder); påstande, citationer og konklusioner under det hele. Et barn i en nævnt familie og en fremmed ejer af et nævnt gods
+    er ikke med, medmindre arket nævner dem.
+  - Billeder og koordinater er ikke med: forhold, hvor en af parterne er `media`, og `lat`, `lon`, `koord_kilde`, `koord_sikkerhed` og `wikidata_qid` på et
+    sted (de skrives altid sammen af `saet_stedkoordinat`). Et tillæg bruger dem ikke, og et nyt foto må ikke stoppe en udgivelse.
 - `private.tillaeg_tilstand(p_maal jsonb, p_uden_import uuid) RETURNS jsonb STABLE`: `{"samlet":<sha>,"dele":{<tabel>:<sha>}}`; `samlet` er delene og `p_maal`
   selv. Dækker personer uden cachekolonner, fakta (også familiers), påstande, citationer, konklusioner, relationer, familier, medlemmer, godser,
   organisationer og steder. Afledte værdier er ikke med, for triggerne genberegner dem også for kendte personer: alle `cache`-kolonner i
   `private.creation_import_projektion()` og tabeller, hvor `private.creation_import_afledt_tabel` er sand. Tidszone og talformat låst som i
-  `private.creation_import_after_sha`. `p_uden_import` udelader rækker, importen selv har indsat.
+  `private.creation_import_after_sha`. `p_uden_import` udelader rækker, importen selv har indsat (og ikke selv slettet igen). En række, den kun har rettet,
+  tæller med, og det gør andres rækker under importens egne også. `dele` har altid alle elleve nøgler. Der bruges ikke
+  `reimport_canonical_json_sha256`: den sorterer efter basens egen sortering, og arket laves på en kopi. En ny kolonne i en af tabellerne er med af sig
+  selv, så ark fra før den skal laves om. Funktionen afviser ikke id'er, der ikke findes: en sletning efter arket skal vise sig som en ny sum.
 - `public.red_tillaeg_status(p_import_id uuid, p_maal jsonb DEFAULT NULL) RETURNS jsonb`: `{status, koersel, publiceret_at, tilstand}`; med `p_import_id` NULL
-  kun `tilstand`. Kun redaktionen. 5b tilføjer `ark_sha256`.
+  kun `tilstand`. Kun redaktionen. 5b tilføjer `ark_sha256`. Uden `p_maal` er `tilstand` null; med begge er den uden importens egne rækker. Fejl:
+  `TILLAEG_IMPORT_UKENDT`, og `TILLAEG_MAAL_UGYLDIG` også, når begge er NULL, eller når et id i målet ikke findes (med liste og id), så en slåfejl i arket
+  ikke giver en sum, der ser rigtig ud. `REIMPORT_WRITER_ROLE_FORBIDDEN` for alle andre end redaktionen, som i importens øvrige funktioner.
 
 - [ ] Skriv `tilstand_alle_arter`: én ændring ad gangen i hver af de elleve rækketyper ændrer `samlet` og netop den ene del; en ændring i visningscachen eller
       på en person uden for målet ændrer intet. Samme svar i to tidszoner.
+- [ ] Skriv `tilstand_kolonner` (hver kolonne i de elleve tabeller tæller med, medmindre den er afledt eller står på prøvens liste over bevidst udeladte; en ny kolonne er dækket af sig selv) og
+      `tilstand_tabeller` (en ny offentlig tabel gør prøven rød, til den er dækket eller udeladt med en grund).
+- [ ] Skriv `tilstand_udvidelse`, `tilstand_uden_import` og `maal_ugyldig`, og sammenlign summen i to baser med hver sin sortering.
 - [ ] Skriv `status_laesende`: gæst og medlem afvises; ukendt import giver fejl; kaldet skriver ingen række (`pg_stat_xact_user_tables`).
-- [ ] Kør `-v gruppe=status`. Før: `red_tillaeg_status … does not exist`. Efter: `OK tillaeg-kerne: status (2)`.
+- [ ] Kør `-v gruppe=status`. Før: `red_tillaeg_status … does not exist`. Efter: `OK tillaeg-kerne: status (7)`.
 
 ### Opgave 5b: Lås, bevis og afslutning
 
@@ -356,9 +377,11 @@ udgivet grundlagsimport, lukket frist, 6 døde og 4 nulevende personer, heraf é
 offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kræver, at intet tillæg er udgivet.
 
 **Interfaces:**
-- `public.red_tillaeg_laas(p_import_id uuid, p_formaal text, p_maal jsonb, p_ark_sha256 text, p_tilstand_sha256 text) RETURNS jsonb`; formål `udgiv` eller
+- `public.red_tillaeg_laas(p_import_id uuid, p_formaal text, p_maal jsonb, p_ark_sha256 text, p_tilstand jsonb) RETURNS jsonb`; formål `udgiv` eller
   `fortryd` (målet udledes da af importens egne rækker, og de tre sidste er NULL). Låser som i afsnittet »Låseformen«, prøver forudsætningerne igen og
-  derefter kontrolsummen. Fejl: `TILLAEG_LAAS_OPTAGET`, `TILLAEG_GRUNDLAG_AENDRET` (med hvilken del og hvilke id'er, aldrig værdier),
+  derefter kontrolsummen. `p_tilstand` er arkets hele svar, `{"samlet":…,"dele":{…}}`: af `samlet` alene kan funktionen ikke se, *hvad* der er ændret.
+  `samlet` skal passe med `dele` og `p_maal` (`TILLAEG_TILSTAND_UGYLDIG`), så `dele` behøver ingen egen plads i godkendelsen. Fejl: `TILLAEG_LAAS_OPTAGET`,
+  `TILLAEG_GRUNDLAG_AENDRET` (med hvilke dele, fx `fact` og `assertion`, aldrig værdier; en sum pr. række, så også id'erne kan nævnes, er en mulig udvidelse),
   `TILLAEG_PERSON_I_ANDEN_IMPORT` (en målperson hører til en import med åben frist).
 - `private.tillaeg_udgivelse(import_id uuid PRIMARY KEY, xid xid8, formaal text, maal jsonb, ark_sha256 text, tilstand jsonb, visning jsonb)`: beviset. Klasse
   `midlertidig`, mønster `private.bogtekst_tilladelse`. `visning` er en kontrolsum pr. målperson og felt (navn, titel, fødsel, død og **`visning_floruit`**),
@@ -388,7 +411,8 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
 - [ ] Skriv `laas_optaget`: en anden forbindelse holder en person, et medlem, en konklusion, et gods, et sted, en fortolkning, en placering og en regellinje,
       én ad gangen, og P8 delt ved `fortryd`; hver giver `TILLAEG_LAAS_OPTAGET` på under 1 s. `laas_udledt`: et alias, et familiefaktum og medlemmerne i
       målpersonens *andre* familier er låst uden at stå i `p_maal`.
-- [ ] Skriv `tilstand_aendret_stopper`: en rettelse efter arket giver `TILLAEG_GRUNDLAG_AENDRET`, og alle tabeller er uændrede bagefter.
+- [ ] Skriv `tilstand_aendret_stopper`: en rettelse efter arket giver `TILLAEG_GRUNDLAG_AENDRET` med den rette del, `dele` fra et andet ark giver
+      `TILLAEG_TILSTAND_UGYLDIG`, og alle tabeller er uændrede bagefter.
 - [ ] Skriv `bevis_kraeves`: `red_import_skrevet`, aktivering og skjul uden bevis; COMMIT uden afslutning; bevis fra en anden transaktion.
 - [ ] Skriv `afledt_er_ikke_aendring`: en kendt person, der er medlem af to linjer, får et faktum, og et par uden fødsel og død får en vielse;
       `slaegtsnavn_karantaene` og `visning_floruit` genberegnes, afslutningen er grøn, og begge ægtefæller står i `visning_aendret`.
@@ -547,7 +571,7 @@ autorisation bindes til dens to summer (forprøven i opgave 1).
 
 **Interfaces:**
 - `apply_reimport.R --tillaeg <pakke.json> --pakke-sha256 <sha> --dry-run|--apply [--fortryd] --forventet-maal <fil> [--lokal-kopi]`. Pakken er `{import_id,
-  formaal, maal, ark_sha256, tilstand_sha256, manifester:[{sti, sha256, preview_sha256, autorisation}], forventet_vaekst}`, i rækkefølge.
+  formaal, maal, ark_sha256, tilstand, manifester:[{sti, sha256, preview_sha256, autorisation}], forventet_vaekst}`, i rækkefølge.
 - `execute_tillaeg(con, pakke, mode, gateway) -> list(status, taelling)`: én forbindelse, én transaktion. `execute_reimport` deles op, så begge bruger samme
   kerne pr. manifest; vejen for ét manifest er uændret. Først tages P4 for **alle** pakkens profiler, sorteret.
 - `tillaeg_taelling.sql`: som `anon` og som medlem (`SET LOCAL ROLE` og medlemmets claims) tælles personer, fakta, påstande, konklusioner, citationer,
@@ -600,8 +624,8 @@ udgivelsen kører gennem `apply_reimport.R`. Redaktøren kommer **først** (hun 
 
 **Rammer i prod:** selve DDL'en, efter særskilt ja: blokkene `tillaeg-status` (kan være kørt med 5a), `tillaeg-binding` og `tillaeg-kerne`, hver i én
 transaktion. Ingen import. **Tilbage:** `koer-blok.zsh <blok> fortryd-ddl` (gamle kroppe, så gamle rettigheder); den afviser, når et tillæg er skrevet eller
-en regel er brugt. **Filer:** opret `tests/sql/test-tillaeg-ende-til-ende.sh`, `tests/sql/test-tillaeg-upgrade.sh`,
-`docs/runbooks/2026-12-26-tillaegskerne-ddl.md` og dens fortryd-fil; udvid `tools/tillaeg-kerne-ddl/` (`koer-blok.zsh`, `foer.sql`, `gaest.sql`, efter
+en regel er brugt. **Filer:** opret `tests/sql/test-tillaeg-ende-til-ende.sh`; udvid (oprettet i 5a) `tests/sql/test-tillaeg-upgrade.sh`,
+`docs/runbooks/2026-12-26-tillaegskerne-ddl.md` og dens fortryd-fil og `tools/tillaeg-kerne-ddl/` (`koer-blok.zsh`, `foer.sql`, `gaest.sql`, efter
 `tools/vielse-synlighed-ddl/`); ret `db-verify.sql` (enheden `tillaeg-kerne`), `ci.yml`, `docs/decisions.md`, `docs/changelog.md`,
 `docs/evidensbaseret-genimport/status.md` og `teknisk-maalarkitektur.md`, `docs/database-current-state.md`; efter prod `docs/database-historik.md` med næste
 ledige §.
@@ -612,7 +636,7 @@ kræver lokal socket og ryddede `PG*`.
 - [ ] Skriv `ende_til_ende` med to opdigtede tillæg i samme base: ét uden ny bogtekst oven på en grundlagsimport (som 7b) og ét med ny bogtekst, mærket kilde
       og nulevende (som en liste). Forbered, ark, udgiv, læs som gæst og medlem, slet en omtalt persons bogtekst (B1), fortryd det andet. Hele rækketællingen
       før og efter er lig pakken.
-- [ ] Skriv `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
+- [ ] Udvid `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
       er lig det friske `schema.sql`. Prøv også, at `tillaeg-kerne` uden en af de to andre stopper med en forståelig fejl.
 - [ ] Skriv verify-enheden: triggere, klasser, rettigheder (kun `authenticated` på de fire `red_`-funktioner, intet til `anon`), art-listen, nul rækker i
       `tillaeg_udgivelse`, og for hvert udgivet tillæg: alle egne vielser og skilsmisser har `vaerdi_tekst` og `objekt_id` NULL og en `date_raw`, der er NULL
@@ -642,6 +666,10 @@ kræver lokal socket og ryddede `PG*`.
 7. Ingen bopæl, ingen `relation.parent` og ingen udeladt person, heller ikke i den støttende klausul.
 8. Et ark, der for hver oplysning har valgt udfald, målets id og, hvor flere fakta er mulige, et svar fra et menneske. En post kan kun få forslag én gang
    (`REIMPORT_WRITER_INTERPRETATION_PROPOSAL_EXISTS`), medmindre dens tekst rettes.
+9. **Et nyt barn i en familie:** familiens øvrige børn skal alle stå i `p_maal.personer`, og trinnet, der opretter barnet, afviser ellers. Kontrolsummen ser
+   kun børnenes medlemsrækker, ikke deres navne. Har en redaktør imens navngivet et navnløst barn, ville det samme barn ellers blive oprettet to gange.
+10. **Nye personer:** dubletsøgningen gentages af trinnet, når personen skrives. For en person uden familiebånd kan summen ikke se, at nogen har oprettet den
+    samme imens. Medlemskab af linje og slægt vurderes også igen dér; de er ikke med i summen.
 
 ## Afgjort af projektejeren
 
