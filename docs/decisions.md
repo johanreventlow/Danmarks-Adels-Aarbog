@@ -21,6 +21,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Formen er valgt ved måling:** to opslag i `fact`, så påstande om andet end familier afgøres samlet, og den dyre familieregel kun spørges, når teksten kræver det. Grammatikken er delt
   i to udtryk, fordi ét samlet er tre gange langsommere.
 - **Udrulningen stopper,** hvis en vielse ville miste sin dato; `--uden-dato-ok` godtager det.
+- **`conclusion.blaastemplet_af` følger faktummet** og skal være en af skrivernes faste tekster eller årbogens navn. Udrulningen stopper, hvis et stempel på de berørte vielser har en
+  anden tekst; `--blaastemplet-ok` godtager det.
 
 ## BESLUTTET: en ny titel fra et tillæg skifter aldrig den øverste titel uden et ja (2026-12-26)
 

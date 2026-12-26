@@ -7,6 +7,9 @@ begge ægtefæller må ses. Ingen data ændres. Kræver projektejerens ja, §121
 `fact_stedform`. De to tabeller er låst, også for læsning, til COMMIT; holdetiden omfatter verify-enheden og en kort gæstekontrol. Generalprøven udskriver den som
 `MAAL blok_til_commit` og stopper over 1 sekund. I prod kommer netværkstiden til; gæster venter imens, men får ingen fejl.
 
+**Holdetiden skal måles på en rolig maskine:** luk andre databasetest, før generalprøven køres. På en belastet maskine er den målt til 1,5-2,6 sekunder; udrul først, når
+generalprøven er under grænsen på 1 sekund.
+
 En gæst, der læser imens, kan låse sig fast med udrulningen, og databasen afbryder den, der har ventet i 1 sekund. Scriptet venter derfor højst
 300 ms på hver lås, giver op først og prøver igen, højst 10 gange (`ANTAL udrulning_forsoeg`).
 
@@ -32,6 +35,9 @@ zsh tools/vielse-tekst-ddl/koer-blok.zsh --efter
 - `ANTAL vielser_uden_dato` (ventet 0): heraf den valgte påstand med en dato, så vielsen fremover vises uden dato. Er tallet over 0, stopper `--jeg-mener-det` med `VT_UDEN_DATO`. Se
   datoerne efter i Redaktionen: står der fx »1670-75«, kan en ny påstand med »1670-1675« vælges. Skal vielserne vises uden dato, så kør
   `--jeg-mener-det --uden-dato-ok`.
+- `ANTAL andre_stempler` (ventet 0): berørte vielser, hvor `conclusion.blaastemplet_af` har en anden tekst end dem, skriverne i `schema.sql` og indlæsningsscripterne sætter. Er
+  tallet over 0, stopper `--jeg-mener-det` med `VT_BLAASTEMPLET`. Se teksterne efter i databasen, og skriv dem ikke af nogen steder. Er de uden personoplysninger, så tilføj
+  `--blaastemplet-ok`; ellers skal de rettes først. De to flag kan bruges sammen.
 - `ANTAL steddetaljer_skjules`: berørte vielser, hvor en gade eller kirke ved stedet ikke længere vises; stedet selv ses stadig.
 
 Kør `--efter` med det samme: den tæller, at gæst og medlem ser præcis de påstande og steddetaljer, de skal. Er den rød, så rul tilbage.
@@ -52,6 +58,7 @@ ikke af det.
 - `STOP VT_INGEN_FRISK_KOPI`: tag en ny kopi med `kopi`, og kør igen. Intet er ændret.
 - `STOP VT_RULLET_TILBAGE` med `FEJL SQLSTATE 55P03`: låsen kom ikke efter 10 forsøg. Intet er ændret; prøv igen, når der er færre på siden.
 - `STOP VT_UDEN_DATO`: så mange vielser ville miste deres dato. Intet er ændret; se »Før udrulningen«.
+- `STOP VT_BLAASTEMPLET`: så mange stempler har en anden tekst end de faste. Intet er ændret; se »Før udrulningen«.
 - `STOP VT_RULLET_TILBAGE` ellers: hele transaktionen er rullet tilbage. Koden over linjen siger hvorfor; udskriften ligger i `~/.private/vielse-tekst/`.
 - `STOP VT_UDFALD_UKENDT`: kør `--foer`. Grøn betyder, at intet blev lagt på; `VT_FOER_BLOK_FINDES` betyder, at det blev det (ved en
   udrulning: kør `--efter`; ved en tilbagerulning: kør den igen).

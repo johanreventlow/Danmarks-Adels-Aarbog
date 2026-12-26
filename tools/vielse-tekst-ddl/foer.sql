@@ -8,6 +8,7 @@
 --   VT_FOER_TIMEOUT      databasens deadlock_timeout er under 1 sekund; så er scriptets ventetid på låse ikke kort nok
 --   VT_FOER_IMPORT       en import er åben; vent, til den er afsluttet
 --   VT_FOER_UDEN_DATO    (kun under udrulningen) mindst én vielse ville blive vist uden dato
+--   VT_FOER_BLAASTEMPLET (kun under udrulningen) mindst én konklusion har en anden tekst i blaastemplet_af end de faste
 \set ON_ERROR_STOP on
 DO $vt_foer$
 BEGIN
@@ -41,9 +42,11 @@ SELECT 'ANTAL change_set ' || count(*) FROM public.change_set;
 SELECT 'ANTAL change_event ' || count(*) FROM public.change_event;
 -- berørte: vielser og skilsmisser, der ses, selv om familien ikke må ses som helhed. paastande_skjules: deres påstande med anden tekst end en dato.
 -- uden_dato: berørte, hvis valgte påstand har en dato og skjules, så de fremover vises uden dato. steddetaljer_skjules: berørte med en detalje om stedet.
+-- andre_stempler: berørte, hvis konklusion har en anden tekst i blaastemplet_af end dem, skriverne i schema.sql og indlæsningsscripterne sætter på fakta.
+-- Scripterne skriver årbogens navn (DAA 1939, DAA 2018-20, DAA 2012-2014) eller Opus-escalated. En ny skrivers tekst skal føjes til listen.
 WITH fam AS MATERIALIZED (SELECT g.id FROM public.family g WHERE NOT public.family_offentlig(g.id) AND private.family_par_offentligt(g.id)),
 beroert AS MATERIALIZED (
-  SELECT f.id, c.valgt_assertion_id FROM public.fact f JOIN fam ON fam.id = f.subjekt_id LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = f.id
+  SELECT f.id, c.valgt_assertion_id, c.blaastemplet_af FROM public.fact f JOIN fam ON fam.id = f.subjekt_id LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = f.id
    WHERE f.subjekt_type = 'family' AND f.faktatype IN ('vielse', 'skilsmisse') AND c.status IS DISTINCT FROM 'tilbagetrukket'),
 skjules AS MATERIALIZED (
   SELECT a.id, a.id = b.valgt_assertion_id AND num_nonnulls(a.date_min, a.date_max, a.date_raw) > 0 AS valgt_dato FROM public.assertion a JOIN beroert b ON a.target_type = 'fact' AND a.target_id = b.id
@@ -65,17 +68,23 @@ skjules AS MATERIALIZED (
    WHERE a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL
       OR a.calendar NOT IN ('gregoriansk', 'juliansk') OR (a.date_raw IS NOT NULL AND NOT k.kun_dato))
 SELECT (SELECT count(*) FROM beroert) AS beroerte, (SELECT count(*) FROM skjules) AS paastande, (SELECT count(*) FROM skjules WHERE valgt_dato) AS uden_dato,
+  (SELECT count(*) FROM beroert WHERE blaastemplet_af NOT IN ('Redaktør', 'Redaktør (strukturel)', 'Redaktør (korroboration)', 'fact-create-v1', 'relation-person-create-v1',
+      'Opus-escalated') AND blaastemplet_af !~ '^DAA (?:1[89]|20)[0-9]{2}(?:-(?:[0-9]{2}|(?:19|20)[0-9]{2}))?$') AS andre_stempler,
   (SELECT count(*) FROM public.fact_steddetalje d JOIN beroert b ON b.id = d.fact_id WHERE d.detalje IS NOT NULL) AS steddetaljer \gset vt_
 SELECT 'ANTAL beroerte_vielser_og_skilsmisser ' || :vt_beroerte;
 SELECT 'ANTAL paastande_skjules ' || :vt_paastande;
 SELECT 'ANTAL vielser_uden_dato ' || :vt_uden_dato;
 SELECT 'ANTAL steddetaljer_skjules ' || :vt_steddetaljer;
--- Under udrulningen (vtddl.uden_dato = stop) må ingen vielse miste sin dato, medmindre --uden-dato-ok er givet.
-SELECT set_config('vtddl.antal_uden_dato', :'vt_uden_dato', true) \g /dev/null
-DO $vt_foer_uden_dato$
+SELECT 'ANTAL andre_stempler ' || :vt_andre_stempler;
+-- Under udrulningen (stop) må ingen vielse miste sin dato, og intet stempel må have en anden tekst, medmindre --uden-dato-ok og --blaastemplet-ok er givet.
+SELECT set_config('vtddl.antal_uden_dato', :'vt_uden_dato', true), set_config('vtddl.antal_andre_stempler', :'vt_andre_stempler', true) \g /dev/null
+DO $vt_foer_antal$
 BEGIN
   IF coalesce(current_setting('vtddl.uden_dato', true), '') = 'stop' AND current_setting('vtddl.antal_uden_dato')::bigint > 0 THEN
     RAISE EXCEPTION 'VT_FOER_UDEN_DATO: % vielser og skilsmisser mister deres dato', current_setting('vtddl.antal_uden_dato') USING ERRCODE = '55000';
   END IF;
-END $vt_foer_uden_dato$;
+  IF coalesce(current_setting('vtddl.blaastemplet', true), '') = 'stop' AND current_setting('vtddl.antal_andre_stempler')::bigint > 0 THEN
+    RAISE EXCEPTION 'VT_FOER_BLAASTEMPLET: % vielser og skilsmisser har en anden tekst i blaastemplet_af', current_setting('vtddl.antal_andre_stempler') USING ERRCODE = '55000';
+  END IF;
+END $vt_foer_antal$;
 SELECT 'OK foer: databasen har §121, og blokken er ikke lagt på';

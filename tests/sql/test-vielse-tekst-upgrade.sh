@@ -225,6 +225,12 @@ INSERT INTO assertion(id, target_type, target_id, vaerdi_tekst, objekt_type, obj
    WHERE f.subjekt_type = 'family';
 -- Nogle vælger en påstand, der skjules: de mister deres dato.
 UPDATE conclusion c SET valgt_assertion_id = 100000 + c.target_id * 10 + 7 FROM fact f WHERE c.target_type = 'fact' AND f.id = c.target_id AND f.subjekt_type = 'family' AND f.id % 80 = 0;
+-- Stemplerne på familiernes fakta: hver tredje berørte får en af fem andre tekster, resten en af de ti faste (også årbogens navn og intet stempel).
+UPDATE conclusion c SET blaastemplet_af = CASE WHEN x.nr % 3 = 0 THEN (ARRAY['Prøvetekst','DAA 1939 Prøvetekst','Redaktør Prøvetekst','DAA 1939-1','redaktør'])[1 + x.nr / 3 % 5]
+    ELSE (ARRAY['Redaktør','Redaktør (strukturel)','Redaktør (korroboration)','fact-create-v1','relation-person-create-v1','Opus-escalated','DAA 2018-20','DAA 2012-2014','DAA 1939',NULL])[1 + (x.nr - x.nr / 3) % 10] END
+  FROM (SELECT k.id, row_number() OVER (PARTITION BY f.faktatype IN ('vielse', 'skilsmisse') AND k.status IS DISTINCT FROM 'tilbagetrukket' AND NOT family_offentlig(f.subjekt_id)
+      AND private.family_par_offentligt(f.subjekt_id) ORDER BY k.id) AS nr FROM fact f JOIN conclusion k ON k.target_type = 'fact' AND k.target_id = f.id WHERE f.subjekt_type = 'family') x
+ WHERE c.id = x.id;
 INSERT INTO place(id, navn, type) VALUES (-1, 'Prøveby', 'by');
 INSERT INTO place_navneform(id, place_id, navneform, detalje, oprindelse) SELECT -id, -1, 'Prøveby ' || id, 'gade ' || id, 'redaktion' FROM fact WHERE subjekt_type = 'family' OR id % 9 = 0;
 INSERT INTO fact_stedform(fact_id, navneform_id) SELECT id, -id FROM fact WHERE subjekt_type = 'family' OR id % 9 = 0;
@@ -242,18 +248,28 @@ WITH nye AS (SELECT f.id FROM fact f JOIN family g ON g.id = f.subjekt_id WHERE 
 SELECT l FROM (SELECT 'assertion|' || a.id AS l FROM assertion a JOIN nye ON a.target_type = 'fact' AND a.target_id = nye.id
     WHERE a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.date_raw = 'f. 1670'
   UNION ALL SELECT 'uden_dato|' || nye.id FROM nye JOIN conclusion c ON c.target_type = 'fact' AND c.target_id = nye.id AND c.valgt_assertion_id = 100000 + nye.id * 10 + 7
+  UNION ALL SELECT 'stempel|' || nye.id FROM nye JOIN conclusion c ON c.target_type = 'fact' AND c.target_id = nye.id
+    WHERE c.blaastemplet_af IN ('Prøvetekst','DAA 1939 Prøvetekst','Redaktør Prøvetekst','DAA 1939-1','redaktør')
   UNION ALL SELECT 'fact_stedform|' || id FROM nye UNION ALL SELECT 'place_navneform|' || -id FROM nye) x ORDER BY l COLLATE "C";
 SQL
-uden=$(grep -c '^uden_dato|' "$tmp/ventet" || true); grep -v '^uden_dato|' "$tmp/ventet" > "$tmp/ventet.alt"; mv "$tmp/ventet.alt" "$tmp/ventet"
+uden=$(grep -c '^uden_dato|' "$tmp/ventet" || true); stempler=$(grep -c '^stempel|' "$tmp/ventet" || true)
+grep -vE '^(uden_dato|stempel)\|' "$tmp/ventet" > "$tmp/ventet.alt"; mv "$tmp/ventet.alt" "$tmp/ventet"
 antal=$(grep -c '^assertion|' "$tmp/ventet" || true); steder=$(grep -c '^fact_stedform|' "$tmp/ventet" || true)
 [ "$steder" -ge 10 ] || fail "testdata giver kun $steder berørte vielser og skilsmisser; prøven beviser for lidt"
 q "$dbd" -At -f "$ddl/foer.sql" > "$tmp/foer.txt"
 grep -qx "ANTAL paastande_skjules $antal" "$tmp/foer.txt" && grep -qx "ANTAL steddetaljer_skjules $steder" "$tmp/foer.txt" || { cat "$tmp/foer.txt" >&2; fail "foer.sql tæller ikke $antal påstande og $steder steddetaljer"; }
-# Udrulningen stopper, når en vielse ville miste sin dato; med --uden-dato-ok (vtddl.uden_dato = ok) gør den ikke. Teksten nævnes aldrig.
+# Udrulningen stopper, når en vielse ville miste sin dato, og når et stempel har en anden tekst end de faste, hver med sit eget flag. Teksten nævnes aldrig.
 [ "$uden" -gt 0 ] && grep -qx "ANTAL vielser_uden_dato $uden" "$tmp/foer.txt" || fail "foer.sql tæller ikke $uden vielser uden dato"
-if out=$(q "$dbd" -At -1 -c "SELECT set_config('vtddl.uden_dato', 'stop', true)" -f "$ddl/foer.sql" 2>&1); then fail "foer.sql stopper ikke, selv om $uden vielser mister deres dato"; fi
-grep -qF "VT_FOER_UDEN_DATO: $uden vielser" <<<"$out" && ! grep -qF 'f. 1670' <<<"$out" || { echo "$out" >&2; fail "foer.sql stopper ikke med VT_FOER_UDEN_DATO og kun et antal"; }
-q "$dbd" -At -1 -c "SELECT set_config('vtddl.uden_dato', 'ok', true)" -f "$ddl/foer.sql" | grep -q '^OK foer: ' || fail "foer.sql stopper, selv om vielser uden dato er godtaget"
+[ "$stempler" -eq 5 ] && grep -qx "ANTAL andre_stempler $stempler" "$tmp/foer.txt" || { cat "$tmp/foer.txt" >&2; fail "foer.sql tæller ikke $stempler stempler med anden tekst"; }
+foer() { q "$dbd" -At -1 -c "SELECT set_config('vtddl.uden_dato', '$1', true), set_config('vtddl.blaastemplet', '$2', true)" -f "$ddl/foer.sql" 2>&1; }
+stopper() {  # <uden_dato> <blaastemplet> <meldingens begyndelse>
+  if out=$(foer "$1" "$2"); then fail "foer.sql stopper ikke med $3"; fi
+  grep -qF "$3" <<<"$out" && ! grep -qE 'f[.] 1670|Prøvetekst|DAA 1939' <<<"$out" || { echo "$out" >&2; fail "foer.sql stopper ikke med $3 og kun et antal"; }
+}
+stopper stop stop "VT_FOER_UDEN_DATO: $uden vielser"
+stopper stop ok "VT_FOER_UDEN_DATO: $uden vielser"
+stopper ok stop "VT_FOER_BLAASTEMPLET: $stempler vielser"
+foer ok ok | grep -q '^OK foer: ' || fail "foer.sql stopper, selv om begge dele er godtaget"
 deploy "$dbd"
 groen "$dbd"
 ider anon '' > "$tmp/anon.efter"; ider authenticated "$MEDLEM" > "$tmp/medlem.efter"; ider authenticated "$REDAKTION" > "$tmp/redaktion.efter"
@@ -263,7 +279,7 @@ for k in anon medlem; do
 done
 grep -q '^fact_stedform|' "$tmp/redaktion.foer" && cmp "$tmp/redaktion.foer" "$tmp/redaktion.efter" >&2 || fail "redaktøren ser ikke det samme som før"
 q "$dbd" -At -1 -f "$ddl/gaest.sql" | grep -q "^ANTAL vielser_og_skilsmisser_trods_skjult_barn $steder$" || fail "gaest.sql er ikke grøn med data"
-echo "OK 8 gæst og medlem mister præcis $antal påstande og $steder steddetaljer; redaktøren ser det samme; udrulningen stopper ved $uden vielser uden dato"
+echo "OK 8 gæst og medlem mister præcis $antal påstande og $steder steddetaljer; redaktøren ser det samme; udrulningen stopper ved $uden vielser uden dato og ved $stempler andre stempler"
 
 echo "Baserne bevares: $dbf, $dbm, $dbp, $dbv, $dbi og $dbd"
 echo "OK test-vielse-tekst-upgrade"
