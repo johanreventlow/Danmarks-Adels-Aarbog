@@ -528,10 +528,14 @@ grant select on table public.fact to anon;
 alter table public.fact enable row level security;
 drop policy if exists anon_read on public.fact;
 -- Et tilbagetrukket faktum (konklusionens status) ses kun af redaktøren; private.fakta_tilbagetrukne() står i schema.sql.
--- Sweepet øverst i filen lukker alle private-funktioner; politikkerne kræver EXECUTE på denne (ikke USAGE på private).
+-- Sweepet øverst i filen lukker alle private-funktioner; politikkerne kræver EXECUTE på disse to (ikke USAGE på private).
 GRANT EXECUTE ON FUNCTION private.fakta_tilbagetrukne() TO anon, authenticated;
+-- Vielse og skilsmisse ses, når parret må ses, også når et barn er skjult (#883, B0). Kilde og note følger stadig hele familien (politikkerne på
+-- citation og note nedenfor), fordi de kan nævne barnet.
+GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authenticated;
 create policy anon_read on public.fact for select to anon
-  using (public.entitet_offentlig(subjekt_type, subjekt_id)
+  using ((public.entitet_offentlig(subjekt_type, subjekt_id)
+      or (subjekt_type = 'family' and faktatype in ('vielse', 'skilsmisse') and private.family_par_offentligt(subjekt_id)))
     and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
 
 -- relation: gates på BÅDE subjekt og objekt når de er personer.
@@ -572,8 +576,9 @@ create policy anon_read on public.note for select to anon
   using (
     coalesce(privat, false) = false
     and case
-      -- note på et faktum/relation arver targetets synlighed (cascade gennem dets RLS)
-      when target_type = 'fact'     then exists (select 1 from public.fact f     where f.id = target_id)
+      -- note på et faktum/relation arver targetets synlighed (cascade gennem dets RLS); ved en familie skal hele familien må ses
+      when target_type = 'fact'     then exists (select 1 from public.fact f     where f.id = target_id
+        and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id)))
       when target_type = 'relation' then exists (select 1 from public.relation r where r.id = target_id)
       -- note på en entitet (person/family/sted/…): entitets-reglen, fail-closed på ukendt
       else public.entitet_offentlig(target_type, target_id)
@@ -608,7 +613,9 @@ grant select on table public.citation to anon;
 alter table public.citation enable row level security;
 drop policy if exists anon_read on public.citation;
 create policy anon_read on public.citation for select to anon
-  using (exists (select 1 from public.assertion a where a.id = assertion_id));
+  using (exists (select 1 from public.assertion a where a.id = assertion_id
+    and (a.target_type <> 'fact' or exists (select 1 from public.fact f where f.id = a.target_id
+      and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id))))));
 
 -- =========================================================
 -- 5) AUTHENTICATED-LAG (medlem): fail-close til SAMME regel som anon (afdøde synlige,
@@ -640,7 +647,8 @@ create policy auth_read on public.person_external_id for select to authenticated
 create policy auth_read on public.family_member for select to authenticated
   using (public.person_offentlig(person_id));
 create policy auth_read on public.fact for select to authenticated
-  using (public.entitet_offentlig(subjekt_type, subjekt_id)
+  using ((public.entitet_offentlig(subjekt_type, subjekt_id)
+      or (subjekt_type = 'family' and faktatype in ('vielse', 'skilsmisse') and private.family_par_offentligt(subjekt_id)))
     and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
 -- relation: gates på BÅDE person-endpoints (offentlig). Cycle 02 H3 — using(true) lækkede
 -- private personers relationer (ejerskab/hverv/kanter) til logget-ind medlemmer.
@@ -661,10 +669,13 @@ create policy auth_read on public.haendelse for select to authenticated
   );
 create policy auth_read on public.note for select to authenticated
   using (
-    coalesce(privat,false)=false
+    coalesce(privat, false) = false
     and case
-      when target_type = 'fact'     then exists (select 1 from public.fact f     where f.id = target_id)
+      -- note på et faktum/relation arver targetets synlighed (cascade gennem dets RLS); ved en familie skal hele familien må ses
+      when target_type = 'fact'     then exists (select 1 from public.fact f     where f.id = target_id
+        and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id)))
       when target_type = 'relation' then exists (select 1 from public.relation r where r.id = target_id)
+      -- note på en entitet (person/family/sted/…): entitets-reglen, fail-closed på ukendt
       else public.entitet_offentlig(target_type, target_id)
     end
   );
@@ -679,7 +690,9 @@ create policy auth_read on public.conclusion for select to authenticated
     or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
   );
 create policy auth_read on public.citation for select to authenticated
-  using (exists (select 1 from public.assertion a where a.id = assertion_id));
+  using (exists (select 1 from public.assertion a where a.id = assertion_id
+    and (a.target_type <> 'fact' or exists (select 1 from public.fact f where f.id = a.target_id
+      and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id))))));
 
 -- profiles: hver bruger ser kun sin egen række.
 grant select on table public.profiles to authenticated;

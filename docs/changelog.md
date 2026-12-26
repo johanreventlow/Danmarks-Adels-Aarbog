@@ -5,6 +5,12 @@
 En fars godser stod også under hans barns slægt, når den var en anden, fordi nær familie vises på slægtens sider. Nu står de kun under hans egen. En ejer uden egen
 slægt, fx en ægtefælle, følger stadig familien. Gælder listen over besiddelser og kortet på hjemmesiden; på telefonen efter næste opdatering af appen.
 
+## 2026-12-26 — En vielse skjules ikke længere af et barn (#883, B0)
+
+Må begge ægtefæller ses, ser gæster og medlemmer vielse og skilsmisse med dato og sted, også når parret har et barn, der er skjult. Barnet selv,
+bogens kilde til vielsen og noterne er fortsat skjult. Lever en af ægtefællerne, er vielsen skjult som før. Blok
+`vielse-synlighed`, i prod 26/12 ([§121](database-historik.md)).
+
 ## 2026-12-26 — Importen forstår de ældre årbøgers »o. 1550« og »falden 1500«
 
 Databaseændring uden synlig virkning nu. Når en ældre årbog importeres, bliver »o. 1550« til »omkring 1550« og »falden 1500« til et dødsår i stedet for at stå
