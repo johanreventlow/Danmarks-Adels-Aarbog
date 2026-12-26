@@ -8,10 +8,10 @@
 #
 # Baserne bevares til inspektion; scriptet sletter ingen baser:
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
-#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokken import-maaling er rullet tilbage
+#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokkene redaktion-etape3, fakta-laeseregel og import-maaling er rullet tilbage
 #   · <præfiks>_d prods base med opdigtede data, før og efter blokken.
 set -euo pipefail
-PROD_SQL=b8da79468     # det commit, hvis SQL er i prod (efter 26/12 §115, læsereglen for fakta)
+PROD_SQL=ccb99b26e     # det commit, hvis SQL er i prod (efter 26/12 §119, redaktion-etape3)
 
 name=${1:?database-praefiks}
 fail() { echo "VIELSE_SYNLIGHED_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -145,11 +145,16 @@ if grep -q 'VERIFY_FAILED' <<<"$out"; then grep 'VERIFY_FAILED' <<<"$out" >&2; f
 grep -qF "OK: $blok — " <<<"$out" && grep -qF 'OK: full db-verify.sql completed' <<<"$out" || fail "db-verify nåede ikke til enden på den opgraderede base"
 echo "OK 6 hele db-verify er grøn på den opgraderede base"
 
-# 7) Blokken import-maaling (7b, §112) kan stadig rulles tilbage på prods base; dens egen upgrade-test kører ikke længere (tests/ikke-i-ci.txt).
+# 7) Tidligere blokke, hvis egne upgrade-tests er pensioneret (tests/ikke-i-ci.txt), kan stadig rulles tilbage på prods base, nyeste først.
+for par in 2026-12-26-redaktion-etape3-ddl-fortryd:redaktion-etape3-ddl 2026-12-25-fakta-laeseregel-ddl-fortryd:fakta-laeseregel-ddl; do
+  out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f "docs/runbooks/${par%%:*}.sql" -f "tools/${par#*:}/foer.sql" 2>&1) \
+    || { tail -5 <<<"$out" >&2; fail "tilbagerulningen ${par%%:*} fejlede på prods base"; }
+  grep -q '^OK foer: ' <<<"$out" || fail "før-kontrollen i tools/${par#*:} er ikke grøn efter tilbagerulningen"
+done
 out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f docs/runbooks/2026-12-23-7b-maaling-ddl-fortryd.sql -f docs/runbooks/2026-12-23-7b-maaling-foer.sql 2>&1) \
   || { tail -5 <<<"$out" >&2; fail "7b's tilbagerulning fejlede på prods base"; }
 grep -qx IMPORT_MAALING_FOER_OK <<<"$out" || fail "7b's før-kontrol er ikke grøn efter tilbagerulningen"
-echo "OK 7 7b's tilbagerulning af import-maaling virker på prods base"
+echo "OK 7 tilbagerulningerne af redaktion-etape3, fakta-laeseregel og import-maaling virker på prods base"
 
 # 8) Med opdigtede data: gæst og medlem ser præcis de nye vielser og skilsmisser med påstand, konklusion og stedets navneform. Intet andet
 #    kommer til, og intet forsvinder.
