@@ -32553,6 +32553,8 @@ DECLARE v_proeve boolean; r record; h record; v_noegle text; v_brugt jsonb; v_ae
 BEGIN
   IF btrim(coalesce(current_setting('app.change_set_id',true),''))<>'' THEN RAISE EXCEPTION 'PURGE_FREMMED_CHANGE_SET'; END IF;
   v_udgivne:=private.bogtekst_gyldige_udgivelser(p_plan);
+  -- Posterne, der udgives igen, er låst i låsemængden, og så koster det intet. Er en gået forbi den, hellere en fejl med det samme end en baglås.
+  PERFORM 1 FROM private.source_record WHERE id IN (SELECT source_record_id FROM private.narrative_record_publication WHERE id=ANY(v_udgivne)) ORDER BY id FOR UPDATE NOWAIT;
   FOREACH v_proeve IN ARRAY ARRAY[false,true] LOOP
     FOR r IN SELECT p.tabel,jsonb_agg(to_jsonb(p)) AS celler,array_agg(DISTINCT split_part(p.kolonne,'#',1)) AS kolonner,private.bogtekst_samme_raekke(p.tabel) AS samme
                FROM jsonb_to_recordset(p_plan) p(tabel text,pk jsonb,kolonne text,regel text,fra int,til int) GROUP BY 1 ORDER BY p.tabel COLLATE "C" LOOP
@@ -32609,7 +32611,12 @@ BEGIN
     v_poster:=ARRAY(SELECT o.id FROM private.bogtekst_omfang(v_personaer,p_hele_poster) o WHERE o.art IN ('egen','anden')
       UNION SELECT a.source_record_id FROM jsonb_to_recordset(p_fund) f(tabel text,pk jsonb) LEFT JOIN private.source_observation_text t ON t.id=CASE WHEN f.tabel='private.source_observation_text' THEN (f.pk->>'id')::uuid END
         JOIN private.source_observation b ON b.id=CASE f.tabel WHEN 'private.source_observation' THEN (f.pk->>'id')::uuid WHEN 'private.source_observation_text' THEN t.observation_id END AND b.observation_kind NOT LIKE 'header%'
-        JOIN private.source_record_anchor_event a ON a.occurrence_id=b.occurrence_id AND a.decision_status='accepted' ORDER BY 1);
+        JOIN private.source_record_anchor_event a ON a.occurrence_id=b.occurrence_id AND a.decision_status='accepted'
+      UNION SELECT a.source_record_id FROM jsonb_to_recordset(p_fund) f(tabel text,pk jsonb) JOIN private.source_record_anchor_event a ON a.occurrence_id=CASE WHEN f.tabel='private.source_record_occurrence' THEN (f.pk->>'id')::uuid END AND a.decision_status='accepted'
+      -- Et valgt sted kan nå en biografi ad mange veje (selve teksten, loggen, en overskrift i dens udgivelse). Biografien udgives igen, og det kræver
+      -- posten bag den; planen kender dem alle. Uden valgte steder er det posterne ovenfor.
+      UNION SELECT e.source_record_id FROM jsonb_to_recordset(CASE WHEN p_fund<>'[]' THEN private.bogtekst_plan_json(v_personaer,p_hele_poster,p_fund) ELSE '[]' END) q(tabel text,pk jsonb)
+        JOIN private.narrative_publication_event e ON e.id=CASE WHEN q.tabel='private.narrative_publication_event' THEN (q.pk->>'id')::uuid END ORDER BY 1);
   END IF;
   RETURN (WITH k AS MATERIALIZED (SELECT s.source_id AS id FROM private.bogtekst_sletbar s WHERE s.source_id IN (
       SELECT source_id FROM private.source_persona WHERE id=ANY(v_personaer) UNION SELECT source_id FROM private.source_record WHERE id=ANY(v_poster)
