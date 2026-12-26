@@ -82,24 +82,32 @@ BEGIN
 END $$;
 
 -- Én batch gennem de rigtige skrivere: godkendelse (service_role), begin, ét kald pr. element, finalize (redaktøren). Samme p_tag
--- er samme manifest. Med p_import går den gennem importprogrammets indgange (egen godkendelse, importbatch og importens finalize);
--- fortolkningsforslag godkendes dog med den almindelige funktion, for importens egen kræver hele manifestets tekst.
+-- er samme manifest. Med p_import går den gennem importprogrammets indgange (egen godkendelse, importbatch og importens finalize).
+-- S3-manifestet, som build_import_proposal_manifest.py skriver det: importens godkendelse af fortolkningsforslag kræver hele teksten.
+CREATE FUNCTION bogtekst_test.s3_manifest(p_tag text,p_elementer jsonb,p_kilde bigint,p_profil text,p_import uuid) RETURNS text LANGUAGE sql AS $$
+  SELECT jsonb_pretty(jsonb_build_object('source',jsonb_build_object('id',p_kilde,'profile_id',p.profile_id,'profile_sha256',p.profile_sha256),
+      'import',jsonb_build_object('id',p_import,'package_sha256',repeat('e',64)),
+      'operations',(SELECT jsonb_agg(jsonb_build_object('element_id',e.key,'dependency_class','interpretation_proposal','element_key',encode(sha256(convert_to(e.key,'UTF8')),'hex'))||e.value ORDER BY e.key) FROM jsonb_each(p_elementer) e),
+      'expected_counts',jsonb_build_object('person_creates',0,'source_evidence',0,'canonical_delta',0,'interpretation_proposals',(SELECT count(*) FROM jsonb_object_keys(p_elementer))),
+      'provenance',jsonb_build_object('generator','fixture'),'manifest_content_sha256',encode(sha256(convert_to('bogtekst:'||p_tag,'UTF8')),'hex')))
+    FROM private.reimport_writer_profile p WHERE p.source_id=p_kilde AND p.profile_id=p_profil $$;
 CREATE FUNCTION bogtekst_test.batch(p_tag text,p_antal text,p_skriver text,p_elementer jsonb,p_kilde bigint DEFAULT -883001,
   p_profil text DEFAULT 't5-source-text-revision',p_import uuid DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE v_m text:=encode(sha256(convert_to('bogtekst:'||p_tag,'UTF8')),'hex'); v_p text:=repeat('7',64); v_auth uuid; v_batch uuid; e record;
-  v_prof private.reimport_writer_profile%ROWTYPE; v_db text; v_n jsonb;
+  v_prof private.reimport_writer_profile%ROWTYPE; v_db text; v_n jsonb; v_tekst text;
 BEGIN
   SELECT * INTO STRICT v_prof FROM private.reimport_writer_profile WHERE source_id=p_kilde AND profile_id=p_profil;
   PERFORM set_config('request.jwt.claim.sub',bogtekst_test.tekst('redaktoer'),true);
   v_db:=jsonb_build_object('database_name',current_database(),'system_identifier',(SELECT system_identifier::text FROM pg_control_system()))::text;
   v_n:='{"person_creates":0,"source_evidence":0}'::jsonb||jsonb_build_object(p_antal,(SELECT count(*) FROM jsonb_object_keys(p_elementer)));
+  IF p_import IS NOT NULL AND p_antal='interpretation_proposals' THEN v_tekst:=bogtekst_test.s3_manifest(p_tag,p_elementer,p_kilde,p_profil,p_import); END IF;
   SET LOCAL ROLE service_role;
-  IF p_import IS NULL OR p_antal='interpretation_proposals' THEN
+  IF p_import IS NULL THEN
     v_auth:=public.red_authorize_reimport(v_m,v_p,v_db,p_kilde,v_prof.profile_id,v_prof.profile_sha256,v_n,p_elementer,
       gen_random_uuid(),clock_timestamp()+interval '5 minutes');
   ELSE
     v_auth:=public.red_authorize_import_reimport(v_m,v_p,v_db,p_kilde,v_prof.profile_id,v_prof.profile_sha256,v_n,p_elementer,
-      gen_random_uuid(),clock_timestamp()+interval '5 minutes',p_import,NULL,NULL);
+      gen_random_uuid(),clock_timestamp()+interval '5 minutes',p_import,NULL,v_tekst);
   END IF;
   SET LOCAL ROLE authenticated;
   v_batch:=CASE WHEN p_import IS NULL THEN public.red_begin_reimport(v_auth,v_m,v_p) ELSE public.red_begin_import_batch(p_import,v_auth,v_m,v_p) END;
@@ -264,9 +272,10 @@ BEGIN
   END LOOP;
 END $liste1_evidens$;
 
--- Fortolkningerne: maskinens forslag gennem den rigtige skriver (navn, fødsel og ægteskab for A og F, navn for B).
+-- Fortolkningerne: maskinens forslag gennem importprogrammets indgange (navn, fødsel og ægteskab for A og F, navn for B). B's post har sit
+-- eget manifest: det nævner ingen af A's nøgler. Derefter importens egen godkendelse, som bærer begge manifesters fulde tekst.
 DO $liste1_fortolkning$
-DECLARE v_el jsonb;
+DECLARE v_el jsonb; v_del jsonb; v_import uuid; v_manifester jsonb:='[]'; v_tag text; v_filter text;
 BEGIN
   SELECT jsonb_object_agg('interpretation-proposal:'||p.noegle,jsonb_build_object('source_record_key',p.noegle,'model_version','fixture-model',
            'prompt_version','fixture-prompt','runner_manifest_sha256',repeat('a',64),'claims',c.claims)) INTO v_el
@@ -281,7 +290,19 @@ BEGIN
           ('A','aegteskab','relation','other','relation.marriage',2,'{"raw":"Gift m. Zmogens Timmerdug f. 1731.","normalized":"Gift m. Zmogens Timmerdug f. 1731."}'),
           ('B','navn','property','principal','person.name',1,'"Zbodil Zvita Malurthøj"')) x(rolle,id,art,hvem,praedikat,klausul,vaerdi)
        WHERE x.rolle=p.rolle) c ON true;
-  PERFORM bogtekst_test.batch('fortolkning','interpretation_proposals','red_apply_reimport_interpretation_proposal',v_el);
+  PERFORM set_config('request.jwt.claim.sub',bogtekst_test.tekst('redaktoer'),true);
+  SELECT public.red_create_import('bogtekst-liste1',source_id,jsonb_build_array(jsonb_build_object('profile_id',profile_id,'profile_sha256',profile_sha256))) INTO STRICT v_import
+    FROM private.reimport_writer_profile WHERE source_id=-883001 AND profile_id='t5-source-text-revision';
+  FOR v_tag,v_filter IN VALUES ('fortolkning','#[12]$'),('fortolkning-b','#3$') LOOP
+    SELECT jsonb_object_agg(key,value) INTO v_del FROM jsonb_each(v_el) WHERE key ~ v_filter;
+    v_manifester:=v_manifester||jsonb_build_object('batch_id',bogtekst_test.batch(v_tag,'interpretation_proposals','red_apply_reimport_interpretation_proposal',v_del,p_import=>v_import),
+      'manifest_text',bogtekst_test.s3_manifest(v_tag,v_del,-883001,'t5-source-text-revision',v_import));
+  END LOOP;
+  PERFORM bogtekst_test.batch('godkendelse','import_godkendelse','red_apply_reimport_import_godkendelse',jsonb_build_object('import-godkendelse:bogtekst-liste1',
+    jsonb_build_object('s3_pakke_sha256',repeat('e',64),'afgoerelse_sha256',repeat('f',64),'s3_manifester',v_manifester,'dispositioner','[]'::jsonb)),p_import=>v_import);
+  -- Direkte: resten af listen skrives uden om importen, så den lukkes her. En begyndt import spærrer med vilje for sletning.
+  UPDATE private.creation_import SET status='publiceret' WHERE id=v_import;
+  PERFORM bogtekst_test.gem('import1',v_import::text);
   -- Direkte: børnelisten i den form, importen skriver (se liste 2). Reimportens skriver kender kun formen raw/normalized, som ikke
   -- nævner børnenes personaer. Listen binder A og B til den tredje klausul i faderens post.
   WITH kilde AS (SELECT i.*,k.id AS klausul FROM private.interpretation i JOIN private.source_observation k ON k.parent_observation_id=bogtekst_test.uid('helpost1_F') AND k.clause_ordinal=3

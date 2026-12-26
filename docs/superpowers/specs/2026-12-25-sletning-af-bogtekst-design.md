@@ -57,6 +57,8 @@ dér er det dækningsfunktionen selv, der prøver hver række.
 - **Kun en gældende binding dækker andres tekst.** I en andens post tæller en fortolkning kun, når dens nyeste version ikke er afvist, og personen er part i den gældende udgave af parterne. Har redaktøren afvist forbindelsen, eller er parten rettet
   til en anden, handler klausulen sandsynligvis om en navnefælle, og en dækning kan ikke fortrydes. Klausulen er da altid en linje på kontrollisten (`rettet_uden_binding`), også uden navn. En afvist relation med personen som part dækkes heller ikke, men vises
   (`anden_oplysning`). Personens **egne** fortolkninger (`source_persona_id`) dækkes stadig i alle versioner. En omtale med rollen `primary` gør kun posten til personens egen, når den ligger på hele posten, ikke på en klausul.
+- **Forekomsten er ikke altid posten.** Er forekomstens tekst (`source_record_occurrence`) præcis postens, dækkes den på de samme pladser. Er den ikke, er resten andres, og intet i den dækkes af sig selv. Den er da en linje på kontrollisten, når posten er berørt, også uden navn,
+  og linjen har postens plads, hvis teksten står dér. En overskrift i en forekomst dækkes kun dér, hvor dens tekst står. De nuværende skrivere gemmer altid de to ens; reglen gælder, hvis en senere ikke gør.
 - **Rettet post.** Klausulernes positioner gælder kun den udgave, klausulsættet hører til (`parent_text_id`). Har den gældende udgaves klausuler ingen binding til personen, dækkes intet i den gældende tekst; posten kommer på kontrollisten
   (`rettet_uden_binding`). At en klausul har samme ordlyd som en bundet i et ældre sæt, er ikke en binding.
 - **Biografien** er bundet til sin post (`narrative_record_publication`). Er den tegn for tegn lig **den udgave, klausulsættet hører til**, dækkes de samme positioner. Ellers, eller uden binding, dækkes intet af sig selv;
@@ -84,11 +86,13 @@ Den laves på databasen, som den ser ud **efter** dækningen, og dækker **alle 
 - **Én linje pr. post eller biografi,** ikke pr. kopi. Linjen har id, sidetal, grund og positioner, aldrig navn eller tekst. Skærmen viser stedet med et opslag på id (afsnit 5), for redaktøren kan ikke vælge uden at se det.
 - **Feltet er der altid,** når der findes en mærket kilde, også med en tom liste.
 - **»Lad den stå« gemmes ikke,** for så stod der noget om en slettet. Det er skærmen, der kræver, at alle linjer er set.
-- **Redaktørens og brugernes egne ord** (note, historie, forslag) vises, men dækkes ikke; de rettes, hvor de er skrevet.
+- **Kun mærkede kilder kan dækkes.** Hver linje har feltet `kan_daekkes`. Det er sandt, når alle rækkens kilder kan udledes og er mærket: kilden på rækken selv, en påstands henvisninger (også for dens ældre udgaver) eller den biografi, en hændelse er skåret ud af.
+  Kan kilden ikke afgøres, eller er teksten også fra en umærket bog, vises linjen kun, og serveren afviser valget (`BOGTEKST_FUND_UKENDT`). En ældre udgave kan kun vælges, når alle kendte udgaver af rækken har en mærket kilde. Det, der **kun** er fra en umærket bog, er ikke på listen.
+- **Redaktørens og brugernes egne ord** (note, historie, forslag, overskriften på en ændring, en biografi eller oplysning uden kilde) vises, men dækkes ikke; de rettes, hvor de er skrevet. Overskriften på en ændring og en ældre udgave i loggen kan ikke rettes noget sted.
 
 Grundene er en lukket liste, og hver har sine valg ud over at lade stedet stå:
 
-| Grund | Valg |
+| Grund | Valg, når `kan_daekkes` er sandt |
 |---|---|
 | `navn_staar_stadig`, `omtale_uden_klausul`, `rettet_uden_binding`, `ligner_ikke_bundet` | dæk stedet · dæk hele posten |
 | `ubundet_person` (en kildepersona, der ligner; med dens id) | dæk teksten om den |
@@ -97,6 +101,7 @@ Grundene er en lukket liste, og hver har sine valg ud over at lade stedet stå:
 | `fri_tekst`, `navn_for_almindeligt`, `intet_navn`, `navn_ikke_soegt` | kun oplysning |
 
 »Dæk stedet« gælder **én position** fra linjen, ikke alle træf i feltet: i broderens post kan samme navn også være hans eget mellemnavn. Vælges et sted i en post, regnes posten som berørt, så dens kopier i hændelser og godkendelser følger 3c.
+Har forekomsten ikke en godkendt post, eller er stedet uden for posten, findes kopierne på forekomstens egen nøgle (importens element) og følger med, når de har forekomstens tekst eller en udgave af den.
 
 ### 3c. Stederne
 
@@ -105,7 +110,7 @@ bliver med en begrundelse. En test fejler, når en ny tekst- eller JSON-kolonne 
 
 | Sted i databasen | Hvordan |
 |---|---|
-| `verbatim_text` i `source_record_occurrence`, `source_observation`, `source_observation_text`, `source_mention` | Samme tegnpositioner i alle fire |
+| `verbatim_text` i `source_record_occurrence`, `source_observation`, `source_observation_text`, `source_mention` | Samme tegnpositioner i alle fire; forekomsten kun, når den er præcis posten (3a) |
 | `interpretation.value` og `decision_evidence` | Alle versioner af fortolkninger om personen, og relationer, personen er part i |
 | `reimport_event.payload` | Hændelser for personens egen post og persona: alt undtagen nøglerne nedenfor. Hændelser for andres berørte poster: kun postens tekst (`verbatim_text` og `narrative.text`), og den helt |
 | `reimport_authorization.authorized_elements` og `import_metadata` | Samme elementer efter samme regel |
@@ -142,7 +147,7 @@ Summer inde i en dækket JSON-værdi dækkes med resten.
 |---|---|
 | `red_slet_person_helt_preview`, `red_slet_person_helt` | Forhåndsvisningen får en del om bogens tekst: antal dækkede poster pr. liste, kontrollisten og **hvad der bliver stående fra bøger, der ikke er mærket**. Dækningen sker i samme transaktion som sletningen |
 | Ny: `red_slet_kildetekst_preview`, `red_slet_kildetekst` | Dækker det, redaktøren har valgt: en kildeperson uden profil, en hel post eller et fund på kontrollisten (én position eller hele feltet). Personens id kan gives med; det bruges kun til navnene og til at finde familien. Fundet prøves mod kontrollisten regnet **uden** valg; står det der ikke, afvises det. Kun redaktion; en kildeperson, der er bundet til en profil, afvises |
-| Ny: `red_slet_kildetekst_uddrag` | Læser teksten omkring ét sted, så redaktøren kan se, hvad valget gælder. Kun redaktion, kun registrets kolonner, kun mærkede kilder og de offentlige rækker derfra. Skriver intet |
+| Ny: `red_slet_kildetekst_uddrag` | Læser teksten omkring ét sted, så redaktøren kan se, hvad valget gælder. Kun redaktion, kun registrets kolonner. Rækker i `private` kun fra mærkede kilder; offentlige rækker og deres log, som redaktøren kan læse i forvejen, vises også, når de ikke kan dækkes (undtagen `paastand_korrektion` fra en umærket bog, som ingen klient kan læse), så hver linje på kontrollisten kan ses. Skriver intet |
 
 - **Rækkefølgen for redaktøren:** se forhåndsvisningen, tag stilling til hver linje på kontrollisten, slet derefter profilen. Kontrollisten er med i den sum, sletningen kræver, så en ny linje standser den. Sletteboksen siger, at resten ikke kan findes igen bagefter, og ved det første valg, at en dækning ikke kan fortrydes, heller ikke hvis profilen alligevel ikke slettes. Hvert kald er helt eller intet; afbrydes redaktøren, regnes listen på ny.
 - **Planen regnes én gang pr. kald,** under låsene, og gives videre til forhåndsvisning, kontrol og udførelse.
@@ -199,6 +204,10 @@ Alt med opdigtede personer i en syntetisk testbase:
 11. **Aldrig stille.** For hvert sted, hvor søgningen i 1 stadig finder et af personens ord efter en sletning **uden** valg, skal kontrollisten før sletningen have haft en linje. Et antal (`navn_for_almindeligt`) gælder kun uden for den nærmeste familie. Prøvens søgning deler ikke kode med kontrollisten.
 12. **Andet review (2026-12-26).** Hvert fund er en fast test: skrivemåderne ovenfor, en egen post i en anden liste, når fornavnet står mange steder, en afvist og en rettet forbindelse, et navn kun i en ældre udgave. I bevis 11 må et antal kun forklare et sted med ét fornavn og hverken
    fødselsår, andet fornavn eller andet slægtsnavn.
+13. **Forekomst og post.** Med en andens sætning foran posten, med en rettet post, med en helt anden tekst og med en overskrift: forekomsten er uændret uden valg, linjen har de rigtige pladser, og kun det valgte sted dækkes.
+14. **Kopierne følger et valgt sted**, også uden en godkendt kobling og uden for posten. En kopi med en anden tekst eller en anden nøgle er uændret.
+15. **Kun mærkede kilder.** For hver tabel, der kan vælges, både som den står og i ændringsloggen: det samme valg dækker, når rækkens kilde er mærket, og intet, når den ikke er.
+16. **Alt på listen kan ses.** Uddraget viser teksten på hver linje med en nøgle, også dem, der ikke kan dækkes, og på linjens steder. Værnet prøves begge veje: en række i `private` fra en umærket bog, en kolonne uden for registret og en fremmed tabel afvises.
 
 Ændringen i prod kræver sit eget ja, efter en prøve på en lokal kopi.
 

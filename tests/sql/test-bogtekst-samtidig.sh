@@ -225,6 +225,20 @@ op_skriver() { op_import; W="SELECT bogtekst_test.koer('import2',false);"; }
 skjul() { a "SELECT bogtekst_test.ny_overgang('skjul',bogtekst_test.uid('import_udgivet'),'hide')" >/dev/null; W="SELECT bogtekst_test.koer('skjul');"; }
 op_skjul() { valg_ubundet S; skjul; }
 op_skjul_person() { valg_person S A; skjul; }
+# Et valgt sted i en liste, hvor A ellers ikke står. w: en påstand om B, så kun stedets kilde siger, at listens importer skal låses.
+# s: teksten fra den fortrudte import, som den ventende import vil skrive igen.
+valg_fund_i_liste2() {  # hvilke linjer på kontrollisten
+  a "SELECT bogtekst_test.kun_liste1()" >/dev/null
+  q "$DB" -v linjer="$1" <<'SQL'
+INSERT INTO bogtekst_test.valg(navn,hel_person,person,fund)
+  SELECT 'S',false,bogtekst_test.id('A'),jsonb_agg(jsonb_build_object('tabel',k->'tabel','pk',k->'pk','kolonne',k->'kolonne')||CASE WHEN k->>'tabel'='public.assertion' THEN k#>'{steder,0}' ELSE '{}' END)
+    FROM (SELECT bogtekst_test.redaktoer()) r,LATERAL (SELECT public.red_slet_person_helt_preview(bogtekst_test.id('A')) AS v) p,jsonb_array_elements(p.v#>'{bogtekst,kontrol}') k
+   WHERE k->>'source_id'=bogtekst_test.id('liste2')::text AND CASE :'linjer' WHEN 'paastand' THEN k->>'tabel'='public.assertion' ELSE k->>'tabel'='private.source_observation'
+     AND k#>>'{pk,id}' IN (SELECT b.id::text FROM private.source_observation b JOIN private.source_record_anchor_event a ON a.occurrence_id=b.occurrence_id WHERE a.source_record_id IN (bogtekst_test.post('liste2','bt-s-a'),bogtekst_test.post('liste2','bt-s-f'))) END;
+SQL
+}
+op_fund_paastand() { op_import; q "$DB" -c "DELETE FROM bogtekst_test.valg"; valg_fund_i_liste2 paastand; }
+op_fund_tekst() { op_import; q "$DB" -c "DELETE FROM bogtekst_test.valg"; valg_fund_i_liste2 tekst; }
 # 4 og 6. En rettelse af F's post, hvor A er nævnt: som en kørsel med sin godkendelse og som en ny godkendelse alene. Elementet ligger i
 # skabelonen.
 rettelse() { a "SELECT bogtekst_test.godkend('rettelse')" >/dev/null; W="SELECT bogtekst_test.koer('rettelse');"; }
@@ -234,6 +248,11 @@ op_godkend() { valg_person S A; W="SELECT bogtekst_test.godkend('rettelse');"; }
 # 5. To sletninger, der begge rører F's post.
 op_to_poster() { valg_post S liste1 'L1#1'; valg_post W liste1 'L1#1'; W=$(slet W); }
 op_person_post() { valg_person S A; valg_post W liste1 'L1#1'; W=$(slet W); }
+efter_person_post() {
+  [ "$1" = s ] || return 0
+  a "UPDATE bogtekst_test.valg SET sha=bogtekst_test.se(navn)->>'sha256' WHERE navn='W'; BEGIN; $(slet W) COMMIT;" >/dev/null || fejl "W kan ikke slette posten bagefter"
+  skal 'F-posten bagefter' "$(a "SELECT verbatim_text ~ '^█+$' FROM private.source_observation b JOIN private.source_record_anchor_event x ON x.occurrence_id=b.occurrence_id AND x.decision_status='accepted' WHERE x.source_record_id=bogtekst_test.post('liste1','L1#1') AND b.parent_observation_id IS NULL AND b.observation_kind NOT LIKE 'header%'")" t
+}
 # 7. Kildepersonen får en profil imens.
 op_profil() {
   valg_ubundet S
@@ -264,19 +283,22 @@ sag skjul           w op_skjul              n:daa-reimport:-990061:rygrad-relati
 sag skjul           s op_skjul              n:daa-reimport:-990061:rygrad-relation-v1                      OK                               OK                                     -                                        S
 sag skjul_person    w op_skjul_person       n:daa-reimport:-990061:rygrad-relation-v1                      PURGE_PREVIEW_AENDRET            OK                                     'PURGE_BLOKERET: bogtekst_import_aaben'  -
 sag skjul_person    s op_skjul_person       n:daa-reimport:-990061:rygrad-relation-v1                      'PURGE_BLOKERET: aaben_batch'    OK                                     -                                        - L7
+sag fund_import     w op_fund_paastand      n:daa-reimport:-990061:bt-samtidig                             BOGTEKST_PREVIEW_AENDRET         OK                                     BOGTEKST_IMPORT_AABEN                    -
+sag fund_import     s op_fund_tekst         n:daa-reimport:-990061:bt-samtidig                             OK                               REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED -                                        S
 sag udloeb          w op_import             'n:daa-reimport:-990061:bt-samtidig'                           55P03                            OK                                     BOGTEKST_IMPORT_AABEN                    - UDLOEB
 # 4. Tekstrettelse. En personsletning afvises, mens en godkendelse venter (aaben_batch); S stopper derfor ved L7 og ikke ved DAEK.
 sag rettelse        w op_rettelse           n:daa-reimport:-883001:t5-source-text-revision                 BOGTEKST_PREVIEW_AENDRET         OK                                     OK                                       -
 sag rettelse        s op_rettelse           n:daa-reimport:-883001:t5-source-text-revision                 OK                               REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED -                                        S
 sag rettelse_person w op_rettelse_person    n:daa-reimport:-883001:t5-source-text-revision                 PURGE_PREVIEW_AENDRET            OK                                     OK                                       -
 sag rettelse_person s op_rettelse_person    n:daa-reimport:-883001:t5-source-text-revision                 'PURGE_BLOKERET: aaben_batch'    OK                                     -                                        - L7
-# 5. En anden sletning. person_post_s: W læste A's kildepersonaer, før hun blev slettet, og regner derfor den samme sum; posten dækkes, som
-# hun så det. Begynder W først bagefter, er summen en anden, og W afvises.
+# 5. En anden sletning. person_post_s: S har også dækket det manifest, der ligger som tekst i godkendelsen, så W's plan er en anden end den, hun
+# så. W afvises og kan slette posten med en ny forhåndsvisning (efter_person_post), også når A er væk.
 sag to_poster       w op_to_poster          n:daa-reimport:-990061:rygrad-relation-v1                      BOGTEKST_PREVIEW_AENDRET         OK                                     OK                                       W
 sag to_poster       s op_to_poster          n:daa-reimport:-990061:rygrad-relation-v1                      OK                               BOGTEKST_PREVIEW_AENDRET               -                                        S
 sag person_post     w op_person_post        n:daa-reimport:-990061:rygrad-relation-v1                      PURGE_PREVIEW_AENDRET            OK                                     OK                                       W
-sag person_post     s op_person_post        n:daa-reimport:-990061:rygrad-relation-v1                      OK                               OK                                     -                                        S
-# 6. En ny godkendelse af listen.
+sag person_post     s op_person_post        n:daa-reimport:-990061:rygrad-relation-v1                      OK                               BOGTEKST_PREVIEW_AENDRET               -                                        S
+# 6. En ny godkendelse af listen. godkend_s viser, at S holder skriverlåsen, når den dækker, ikke hvilket trin der tog den: personsletningen
+# tager den både lige efter kontraktlåsen og i L4. At importrækkerne låses tidligt, vises af luk_s.
 sag godkend         w op_godkend            n:daa-reimport-writer:-883001:t5-source-text-revision          PURGE_PREVIEW_AENDRET            OK                                     'PURGE_BLOKERET: aaben_batch'            -
 sag godkend         s op_godkend            n:daa-reimport-writer:-883001:t5-source-text-revision          OK                               BOGTEKST_DAEKKET                       -                                        S
 # 7. Profilen. S først: kildepersonens tekst er dækket; at hun derefter bindes, er tilladt.
