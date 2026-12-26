@@ -56,7 +56,7 @@ export function linjevalg(linjer: readonly RedLinjeRaekke[], slaegter: readonly 
 }
 
 /**
- * De linjer, Redaktionen kan skrive tekster til. En linjetekst er offentlig med det samme og spærrer for at fortryde importen,
+ * De linjer, Redaktionen kan skrive tekster til. En linjetekst er offentlig i databasen med det samme,
  * så linjen er først med, når dens slægt er udgivet. Er slægtslisten ikke hentet, kan det ikke vides, og så er den ikke med.
  * En række uden slægt (ældre baser) er standardslægtens.
  */

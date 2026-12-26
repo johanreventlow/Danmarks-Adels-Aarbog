@@ -5,7 +5,7 @@
 De nye slægters linjer stod i Redaktionen, som om de hørte til Reventlow. Nu står de under hver sin slægt på både hjemmesiden og telefonen, mærket »Ikke udgivet«.
 
 - Slægtens øverste række uden kode vises ikke, og en slægt med kun én linje står under sit eget navn.
-- Listen »Slægten« har kun linjer i udgivne slægter, for en linjetekst er offentlig med det samme og spærrer for at fortryde importen.
+- Listen »Slægten« har kun linjer i udgivne slægter, for en linjetekst er offentlig med det samme.
 - Et våben kan knyttes til en slægt, der ikke er udgivet. Kvalitetsarket siger slægten og kan filtrere på den.
 - Sammenligningen af udgaver holder personer ude, når deres slægt kun har linjer i den ene udgave.
 - »Generelt« hedder nu »Generelt om Reventlow«.
