@@ -172,6 +172,10 @@ enhed_fanger '»f. 1670«' "$(krop 'p_tekst IS NOT NULL AND (p_tekst ~ $q$^f. 16
 enhed_fanger '»18/11 1670 3/5 2010«' "$(krop 'p_tekst IS NOT NULL AND (p_tekst ~ $q$[0-9]$q$ AND NOT private.fact_create_har_sted($q$† $q$ || p_tekst) OR p_tekst IN ($q$Gift ca. 1670$q$, $q$4. novbr. 1712$q$))')"
 enhed_fanger 'citation har andre politikker' 'CREATE POLICY ekstra ON public.citation FOR SELECT TO anon USING (true)'
 enhed_fanger 'fact har andre politikker' 'CREATE POLICY ekstra ON public.fact FOR SELECT TO authenticated USING (true)'
+enhed_fanger 'fact_stedform_laes på fact_stedform' 'ALTER POLICY fact_stedform_laes ON public.fact_stedform USING (true)'
+enhed_fanger 'fact_stedform har andre politikker' 'CREATE POLICY ekstra ON public.fact_stedform FOR SELECT TO anon USING (true)'
+enhed_fanger 'slået fra på fact_stedform' 'ALTER TABLE public.fact_stedform DISABLE ROW LEVEL SECURITY'
+enhed_fanger 'slået fra på assertion' 'ALTER TABLE public.assertion DISABLE ROW LEVEL SECURITY'
 paritet "$tmp/blok.kat" "$dbp" "prøverne ændrede kataloget"
 test_fanger() {  # <ventet tekst> <sql>
   local out
@@ -195,7 +199,7 @@ test_fanger 'fact_stedform som gaest' "ALTER POLICY fact_stedform_laes ON public
 test_fanger 'fact_stedform som redaktion: 0' 'DROP POLICY redaktion_read ON public.fact_stedform'
 test_fanger 'relation som gaest' "ALTER POLICY anon_read ON public.assertion USING ($FAELLES OR $FAMILIE AND (date_raw IS NULL OR private.er_kun_dato(date_raw)))))"
 paritet "$tmp/blok.kat" "$dbp" "testens prøver ændrede kataloget"
-echo "OK 4 testen er grøn på den opgraderede base; enheden fanger 13 bevidste fejl og testen 10"
+echo "OK 4 testen er grøn på den opgraderede base; enheden fanger 17 bevidste fejl og testen 10"
 
 # 5) Tilbagerulningen giver basens katalog, og blokken kan lægges på igen.
 q "$dbp" -1 -f "$fortryd" > /dev/null

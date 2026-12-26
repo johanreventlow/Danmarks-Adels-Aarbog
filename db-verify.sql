@@ -17372,7 +17372,7 @@ END $slet_spaerring$;
 
 -- BEGIN-VERIFY vielse-tekst
 -- ===== Fri tekst på vielser følger hele familien, ligesom kilde og note (#883) =====
--- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-vielse-tekst.sql. Politikken fact_stedform_laes låses af enheden steder-navneform.
+-- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-vielse-tekst.sql.
 -- Tre led, så prod-scriptet kan prøve funktionen, før tabellerne låses, og kun politikkernes tekst, mens de er låst (tools/vielse-tekst-ddl/koer-blok.zsh).
 DO $verify_vielse_tekst_funktion$
 DECLARE v_f regprocedure := to_regprocedure('private.er_kun_dato(text)'); v_tekst text;
@@ -17406,18 +17406,22 @@ BEGIN
                    ('assertion','auth_read','authenticated','(((target_type = ''fact''::text) AND ((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type = ''family''::text) AND CASE WHEN ((assertion.vaerdi_tekst IS NULL) AND (assertion.objekt_type IS NULL) AND (assertion.objekt_id IS NULL) AND ((assertion.calendar IS NULL) OR (assertion.calendar = ANY (ARRAY[''gregoriansk''::text, ''juliansk''::text]))) AND ((assertion.date_raw IS NULL) OR er_kun_dato(assertion.date_raw))) THEN true ELSE entitet_offentlig(''family''::text, f.subjekt_id) END))))) OR ((target_type = ''relation''::text) AND (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = assertion.target_id)))))'),
                    ('assertion','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)'),
                    ('citation','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)'),
-                   ('fact_stedform','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)')) t(tabel,navn,rolle,ventet)
+                   ('fact_stedform','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)'),
+                   ('fact_stedform','fact_stedform_laes','anon,authenticated','((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = fact_stedform.fact_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = fact_stedform.fact_id) AND (f.subjekt_type = ''family''::text) AND entitet_offentlig(''family''::text, f.subjekt_id)))))')) t(tabel,navn,rolle,ventet)
                  LEFT JOIN pg_policy p ON p.polrelid=('public.'||t.tabel)::regclass AND p.polname=t.navn LOOP
-    IF v_pol.udtryk IS NULL OR v_pol.polcmd<>'r' OR NOT v_pol.polpermissive OR v_pol.polroles IS DISTINCT FROM ARRAY[v_pol.rolle::regrole::oid]
+    IF v_pol.udtryk IS NULL OR v_pol.polcmd<>'r' OR NOT v_pol.polpermissive
+       OR (SELECT string_agg(o::regrole::text,',' ORDER BY o::regrole::text COLLATE "C") FROM unnest(v_pol.polroles) o) IS DISTINCT FROM v_pol.rolle
        OR regexp_replace(regexp_replace(v_pol.udtryk,'(public|private)\.','','g'),'\s+',' ','g') IS DISTINCT FROM v_pol.ventet THEN
       RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — politikken % på % er %', v_pol.navn, v_pol.tabel, coalesce(v_pol.udtryk,'væk');
     END IF;
   END LOOP;
-  -- En ekstra politik åbner uden om de andre. Udtrykkene på fact og citation, og at klientrollerne ikke har USAGE på private, låses af enhederne
-  -- fakta-laeseregel og vielse-synlighed.
-  FOREACH v_tekst IN ARRAY ARRAY['assertion','citation','fact'] LOOP
-    IF (SELECT string_agg(polname::text,',' ORDER BY polname::text COLLATE "C") FROM pg_policy WHERE polrelid=('public.'||v_tekst)::regclass) IS DISTINCT FROM 'anon_read,auth_read,redaktion_read' THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — % har andre politikker end de tre', v_tekst; END IF;
+  -- En ekstra politik åbner uden om de andre, og uden rækkesikkerhed gælder ingen af dem. Udtrykkene på fact og citation, og at klientrollerne ikke
+  -- har USAGE på private, låses af enhederne fakta-laeseregel og vielse-synlighed.
+  FOREACH v_tekst IN ARRAY ARRAY['assertion','citation','fact','fact_stedform'] LOOP
+    IF (SELECT string_agg(polname::text,',' ORDER BY polname::text COLLATE "C") FROM pg_policy WHERE polrelid=('public.'||v_tekst)::regclass)
+         IS DISTINCT FROM (CASE v_tekst WHEN 'fact_stedform' THEN 'fact_stedform_laes,redaktion_read' ELSE 'anon_read,auth_read,redaktion_read' END) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — % har andre politikker end de ventede', v_tekst; END IF;
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid=('public.'||v_tekst)::regclass) THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — rækkesikkerheden er slået fra på %', v_tekst; END IF;
   END LOOP;
 END
 $verify_vielse_tekst_politikker$;
