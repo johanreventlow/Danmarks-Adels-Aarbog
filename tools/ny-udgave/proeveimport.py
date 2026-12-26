@@ -10,8 +10,11 @@ Samme kommando køres igen, til importen er skrevet; det, der er færdigt, genta
 Opsætningen er en privat fil; stierne er relative til den:
   {"bog": <references/udgaver/…json fra repoet>, "verificeret", "indledning", "saml_orddeling" (fra repoet), "positivliste", "haand_svar",
    "model": {"person_post": {"input", "manifest", "lager"}, "slaegt_tekst": {…}},
-   "par": [[barn, forælder, konfidens, begrundelse, [fra, til]], …], "erklaeringer": <fil eller null>}
+   "par": [[barn, forælder, konfidens, begrundelse, [fra, til]], …], "ikke_par": [[barn, begrundelse], …], "erklaeringer": <fil eller null>,
+   "opdeling": {"form": <segment_flok.FORMER>, "rettelser": <segment_flok.segmenter>}}
   Stedet [fra, til] er barnets omtale i forælderens post.  Det kan udelades, når posten er ét tekststykke; ellers skal det ligge i netop ét.
+  `ikke_par` er børn, hvis forælder efter bogens opstilling er forkert; programmet svarer på netop den ene afvigelse, krydstjekket har for barnet.
+  `opdeling` udelades for den klassiske form.  `par`, `ikke_par`, `erklaeringer` og `opdeling` kan udelades.
 
 Der er intet modelkald: de gemte svar bindes til kildens nye id, og mangler ét, stopper kørslen.  Bygger på 7b's importstart.py (forbindelse, log og
 kædekald), som ikke ændres.  Skærmen viser kun antal, koder og postnøgler.  Alt andet ligger i `kaede/` ved siden af opsætningen, som ingen model må læse.
@@ -254,30 +257,53 @@ class Proeve(ims.Importstart):
         sti = self.rod / "krydstjek.json"
         return ["--krydstjek-afgoerelser", sti, "--krydstjek-afgoerelser-sha256", sha(sti)] if sti.exists() else []
 
+    def krydstjek_svar(self, afgoerelser: list) -> None:
+        """Krydstjekkets afgørelsesfil; svarene er bundet til placeringsprofilen."""
+        profil = next(p for p in laes(self.k2 / "pakke.json")["profiles"] if p["profile_id"] == f"{self.bog['navn']}-placering")
+        skriv_json(self.rod / "krydstjek.json", {"schema_version": SCHEMA_VERSION, "import_key": self.bog["noegle"], "runner_output": [], "profiles": [profil],
+                                                 "afgoerelser": [{"art": "kort", "profile_id": profil["profile_id"], **a} for a in afgoerelser]})
+
     def erklaerede_par(self) -> None:
         """Forældre, bogen kun nævner i teksten.  Belægget er forælderens egen post."""
-        par, sti = self.o.get("par") or [], self.rod / "krydstjek.json"
-        self.uaendret("par", sti, par, (self.k2 / ric.KRYDSTJEK_BUNDET).exists(), "forældreparrene i opsætningen")
+        par, ikke, sti = self.o.get("par") or [], self.o.get("ikke_par") or [], self.rod / "krydstjek.json"
+        boern = [b for b, *_ in [*par, *ikke]]
+        krav(len(boern) == len(set(boern)), "PROEVE_PAR_DOBBELT", "et barn står to gange i opsætningens par og ikke_par")
+        self.uaendret("par", sti, {"par": par, "ikke_par": ikke} if ikke else par, (self.k2 / ric.KRYDSTJEK_BUNDET).exists(), "forældreparrene i opsætningen")
         if sti.exists() or not par:
             return
         tekst = {o["source_record_key"]: o["verbatim_text"] for (k, _), f in self.manifester().items() if k == "source_evidence" for o in laes(f)["operations"]}
-        profil = next(p for p in laes(self.k2 / "pakke.json")["profiles"] if p["profile_id"] == f"{self.bog['navn']}-placering")
         krav(all(b in tekst and f in tekst for b, f, *_ in par), "PROEVE_PAR_UKENDT_POST", "opsætningens par nævner en post, bogen ikke har")
         # Familietrinnet binder børnene til ét tekststykke i forælderens post.  Findes det ikke, opdages det ellers først, når placeringen er låst.
         stykker = {o["source_record_key"]: o["clauses"] for (k, _), f in self.manifester().items() if k == "clause_evidence" for o in laes(f)["operations"]}
         sted = {b: (rest[0] if rest else [0, len(tekst[f])]) for b, f, _, _, *rest in par}
         upraecise = [f"{b} hos {f}" for b, f, *_ in par if sum(c["char_from"] <= sted[b][0] < sted[b][1] <= c["char_to"] for c in stykker[f]) != 1]
         krav(not upraecise, "PROEVE_PAR_STED", f"stedet i forælderens post ligger ikke i netop ét tekststykke: {', '.join(upraecise[:20])}; skriv [fra, til] i opsætningen")
-        skriv_json(sti, {"schema_version": SCHEMA_VERSION, "import_key": self.bog["noegle"], "runner_output": [], "profiles": [profil], "afgoerelser": [
-            {"noegle": {"record_key": b, "klasse": "record_placement", "praedikat": kt.ERKLAERET}, "art": "kort", "profile_id": profil["profile_id"],
-             "input_sha256": kt.erklaering_input_sha256(b, f, er.sha256_text(tekst[f])),
-             "valg": {"foraelder": f, "konfidens": konfidens, "klausuler": [sted[b]]}, "begrundelse": grund} for b, f, konfidens, grund, *_ in par]})
+        self.krydstjek_svar([{"noegle": {"record_key": b, "klasse": "record_placement", "praedikat": kt.ERKLAERET}, "input_sha256": kt.erklaering_input_sha256(b, f, er.sha256_text(tekst[f])),
+                              "valg": {"foraelder": f, "konfidens": konfidens, "klausuler": [sted[b]]}, "begrundelse": grund} for b, f, konfidens, grund, *_ in par])
+
+    def afviste_par(self, afviger: list) -> bool:
+        """Svar på opsætningens `ikke_par`.  Svaret er bundet til afvigelsens sum, som først kendes, når krydstjekket har kørt.  Sandt, når der er nye svar."""
+        sti, ikke = self.rod / "krydstjek.json", dict(self.o.get("ikke_par") or [])
+        gemte = laes(sti)["afgoerelser"] if sti.exists() else []
+        mangler = sorted(ikke.keys() - {a["noegle"]["record_key"] for a in gemte})
+        if not mangler:
+            return False
+        fundet = {b: [a["input_sha256"] for a in afviger if a["record_key"] == b] for b in mangler}
+        skaeve = [b for b in mangler if len(fundet[b]) != 1]
+        krav(not skaeve, "PROEVE_IKKE_PAR", f"krydstjekket har ikke netop én afvigelse for {', '.join(skaeve[:20])}; ret ikke_par i opsætningen")
+        self.krydstjek_svar([*({n: v for n, v in a.items() if n not in ("art", "profile_id")} for a in gemte),
+                             *({"noegle": {"record_key": b, "klasse": "record_placement"}, "input_sha256": fundet[b][0], "valg": "par_forkert", "begrundelse": ikke[b]} for b in mangler)])
+        return True
 
     def placering(self) -> None:
         self.erklaerede_par()
         f1, f2 = self.fsha()
-        r = self.l1a(self.k2, ("faerdig", "venter_paa_krydstjek"), "--fase1-sha256", f1, "--fase2-sha256", f2, *self.s3_arg(), *self.par_arg())
-        afviger = [a["record_key"] for a in r.get("krydstjek", {}).get("afviger", [])]
+        while True:
+            r = self.l1a(self.k2, ("faerdig", "venter_paa_krydstjek"), "--fase1-sha256", f1, "--fase2-sha256", f2, *self.s3_arg(), *self.par_arg())
+            krydstjek = r.get("krydstjek", {}).get("afviger", [])
+            if not self.afviste_par(krydstjek):
+                break
+        afviger = sorted({a["record_key"] for a in krydstjek})
         krav(r["status"] == "faerdig" and not afviger, "PROEVE_KRYDSTJEK", f"{len(afviger)} poster har en forælder, der ikke passer med bogens opstilling: {', '.join(afviger[:20])}")
         # Fra andet slægtled giver en manglende forælder et kort.  En linjes første led må godt stå uden, så et glemt par ses kun her.
         har = {b for b, *_ in self.o.get("par") or []}
@@ -395,9 +421,11 @@ class Proeve(ims.Importstart):
 
     def forbindelser(self) -> None:
         """Bogens opdeling mod familierne i kopien, uden om kædens egne regler: har hvert barn den forælder, bogen siger, og følger børnene ægteskabsoverskrifterne?"""
-        poster = segment_flok.segmenter(self.fil("verificeret").read_text(encoding="utf-8"))["poster"]
+        poster = segment_flok.segmenter(self.fil("verificeret").read_text(encoding="utf-8"), **(self.o.get("opdeling") or {}))["poster"]
         rk = {a: f"{n['linje']}-{n['nr_label']}" for a, n in flok_s1.noegler([p["adresse"] for p in poster], slaegtskode=self.bog["slaegtskode"]).items()}
         ventet = {rk[p["adresse"]]: rk[p["foraelder"]] for p in poster if p["foraelder"]} | {b: f for b, f, *_ in self.o.get("par") or []}
+        for b, *_ in self.o.get("ikke_par") or []:
+            ventet.pop(b, None)
         overskrift = {rk[p["adresse"]]: p["aegteskab"] for p in poster}
         fundet: dict = {}
         for r in json.loads(self.psql("forbindelser", HER / "forbindelser.sql", noegle=self.bog["noegle"])):

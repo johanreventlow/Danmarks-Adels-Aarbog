@@ -224,7 +224,8 @@ kædeprøven køres igen, når 7b's import er færdig, og **før** prøveimporte
 ## Opgave 11: importstart til nye bøger (aftalt med 1929-sessionen 25/12; begynder, når prøveimporten er grøn)
 
 - [ ] Byg oven på klassen i `tools/ny-udgave/proeveimport.py`, med samme `opsaetning.json`. Rør ikke 7b's `importstart.py`. Kørsel mod prod kræver projektejerens særskilte ja og en ny beslutning.
-- [ ] Alle skrivetrin kører med 15 minutters tidsgrænse; i dag mangler den i `apply_arg` uden `tilbage` (gælder også prøveimporten).
+- [x] Alle skrivetrin i prøveimporten kører med 15 minutters tidsgrænse. Importstarten skal have det samme.
 - [x] `par`: et valgfrit femte felt med stedet i forælderens post, `[fra, til]`; ellers hele posten, når den er ét tekststykke.
-- [ ] `ikke_par`: `[[barn, begrundelse]]` bliver til svaret `par_forkert`; programmet henter selv `input_sha256` fra krydstjekket.
-- [ ] Bogens form og trykfejl i henvisningerne (`{"form": "fortloebende", "rettelser": {…}}`) skal kunne stå i opsætningen eller bogfilen. Kontrollen af forældre læser også opdelingen og skal bruge det samme.
+- [ ] Dækningen må kun kaldes med `SET LOCAL enable_nestloop=off`.
+- [x] `ikke_par`: `[[barn, begrundelse]]` bliver til svaret `par_forkert`; programmet henter selv `input_sha256` fra krydstjekket. Prøvet med en attrap (`test_proeveimport_par.py`), endnu ikke i en database.
+- [x] Kontrollen af forældre læser bogens form og trykfejl fra opsætningens `opdeling` (`{"form": "fortloebende", "rettelser": {…}}`). Profilerne og posterne får dem på 1929-grenen.
