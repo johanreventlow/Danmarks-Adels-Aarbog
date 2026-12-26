@@ -17386,19 +17386,20 @@ BEGIN
         LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
     RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — funktionen skal kunne udføres af anon og authenticated og ingen andre';
   END IF;
-  -- Flere eksempler prøves i test-vielse-tekst.sql. Funktionen bygger på importens ordliste: udvides den, skal eksemplerne her stadig holde.
-  FOREACH v_tekst IN ARRAY ARRAY['1670','18/11 1670','18. nov. 1670','ca. 1670','før 1261','mellem 1670 og 1675','(1670)'] LOOP
+  -- Et udvalg; alle eksemplerne (tests/fixtures/kun-dato.json) prøves i test-vielse-tekst.sql.
+  FOREACH v_tekst IN ARRAY ARRAY['1670','18/11 1670','4. novbr. 1712','ca. 1670','før 1261','mellem 1670 og 1675','1670–1675','1670/71','1510 (?)','Gift ca. 1670'] LOOP
     IF private.er_kun_dato(v_tekst) IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — datoen »%« genkendes ikke', v_tekst; END IF;
   END LOOP;
   FOREACH v_tekst IN ARRAY ARRAY[NULL,'','maj','f. 1670','f.1670','født 1670','d. 1670','død 1670','†1670','* 1670','falden 1670','† f. 1670','18/11 1670 med Eksempelbarn',
-      'Eksempelby 1670','1670 (Eksempelby)','1670, f. 1671',' 1670','1670 ',E'18/11 1670\n',E'1670\nEksempelbarn',E'18/11\u00A01670'] LOOP
+      'Eksempelby 1670','1670 (Eksempelby)','18/11 1670 3/5 2010','010190-1234','4512345678','1990 og Jan 1995','1670, f. 1671',' 1670','1670 ',E'18/11 1670\n',E'1670\nEksempelbarn',E'18/11\u00A01670'] LOOP
     IF private.er_kun_dato(v_tekst) IS NOT FALSE THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — »%« regnes for kun en dato', v_tekst; END IF;
   END LOOP;
   FOR v_pol IN SELECT t.tabel, t.navn, t.rolle, t.ventet, pg_get_expr(p.polqual,p.polrelid) AS udtryk, p.polcmd, p.polpermissive, p.polroles
                  FROM (VALUES
-                   ('assertion','anon_read','anon','(((target_type = ''fact''::text) AND ((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type = ''family''::text) AND CASE WHEN ((assertion.vaerdi_tekst IS NULL) AND (assertion.objekt_type IS NULL) AND (assertion.objekt_id IS NULL) AND ((assertion.date_raw IS NULL) OR er_kun_dato(assertion.date_raw))) THEN true ELSE entitet_offentlig(''family''::text, f.subjekt_id) END))))) OR ((target_type = ''relation''::text) AND (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = assertion.target_id)))))'),
-                   ('assertion','auth_read','authenticated','(((target_type = ''fact''::text) AND ((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type = ''family''::text) AND CASE WHEN ((assertion.vaerdi_tekst IS NULL) AND (assertion.objekt_type IS NULL) AND (assertion.objekt_id IS NULL) AND ((assertion.date_raw IS NULL) OR er_kun_dato(assertion.date_raw))) THEN true ELSE entitet_offentlig(''family''::text, f.subjekt_id) END))))) OR ((target_type = ''relation''::text) AND (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = assertion.target_id)))))'),
+                   ('assertion','anon_read','anon','(((target_type = ''fact''::text) AND ((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type = ''family''::text) AND CASE WHEN ((assertion.vaerdi_tekst IS NULL) AND (assertion.objekt_type IS NULL) AND (assertion.objekt_id IS NULL) AND ((assertion.calendar IS NULL) OR (assertion.calendar = ANY (ARRAY[''gregoriansk''::text, ''juliansk''::text]))) AND ((assertion.date_raw IS NULL) OR er_kun_dato(assertion.date_raw))) THEN true ELSE entitet_offentlig(''family''::text, f.subjekt_id) END))))) OR ((target_type = ''relation''::text) AND (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = assertion.target_id)))))'),
+                   ('assertion','auth_read','authenticated','(((target_type = ''fact''::text) AND ((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type = ''family''::text) AND CASE WHEN ((assertion.vaerdi_tekst IS NULL) AND (assertion.objekt_type IS NULL) AND (assertion.objekt_id IS NULL) AND ((assertion.calendar IS NULL) OR (assertion.calendar = ANY (ARRAY[''gregoriansk''::text, ''juliansk''::text]))) AND ((assertion.date_raw IS NULL) OR er_kun_dato(assertion.date_raw))) THEN true ELSE entitet_offentlig(''family''::text, f.subjekt_id) END))))) OR ((target_type = ''relation''::text) AND (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = assertion.target_id)))))'),
                    ('assertion','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)'),
+                   ('citation','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)'),
                    ('fact_stedform','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)')) t(tabel,navn,rolle,ventet)
                  LEFT JOIN pg_policy p ON p.polrelid=('public.'||t.tabel)::regclass AND p.polname=t.navn LOOP
     IF v_pol.udtryk IS NULL OR v_pol.polcmd<>'r' OR NOT v_pol.polpermissive OR v_pol.polroles IS DISTINCT FROM ARRAY[v_pol.rolle::regrole::oid]
@@ -17406,15 +17407,19 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — politikken % på % er %', v_pol.navn, v_pol.tabel, coalesce(v_pol.udtryk,'væk');
     END IF;
   END LOOP;
-  IF (SELECT count(*) FROM pg_policy WHERE polrelid='public.assertion'::regclass) <> 3 THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — assertion har andre politikker end de tre'; END IF;
+  -- En ekstra politik åbner uden om de andre. Udtrykkene på fact og citation, og at klientrollerne ikke har USAGE på private, låses af enhederne
+  -- fakta-laeseregel og vielse-synlighed.
+  FOREACH v_tekst IN ARRAY ARRAY['assertion','citation','fact'] LOOP
+    IF (SELECT string_agg(polname::text,',' ORDER BY polname::text COLLATE "C") FROM pg_policy WHERE polrelid=('public.'||v_tekst)::regclass) IS DISTINCT FROM 'anon_read,auth_read,redaktion_read' THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — % har andre politikker end de tre', v_tekst; END IF;
+  END LOOP;
   -- Som gæst, uden en redaktørs id fra sessionen: ingen anden tekst end datoer og intet steds detalje ved en familie, der ikke må ses som helhed.
   v_lukket := ARRAY(SELECT f.id FROM public.fact f JOIN (SELECT g.id FROM public.family g WHERE NOT public.family_offentlig(g.id)) x ON x.id=f.subjekt_id
                      WHERE f.subjekt_type='family');
   PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
   SET LOCAL ROLE anon;
   SELECT (SELECT count(*) FROM public.assertion WHERE target_type='fact' AND target_id=ANY(v_lukket)
-             AND (vaerdi_tekst IS NOT NULL OR objekt_type IS NOT NULL OR objekt_id IS NOT NULL OR date_raw !~ '[0-9]' OR date_raw ~* '[[:cntrl:]]|(^|[^[:alpha:]])(f|fød|født|d|død|døde)([^[:alpha:]]|$)'))
+             AND (vaerdi_tekst IS NOT NULL OR objekt_type IS NOT NULL OR objekt_id IS NOT NULL OR calendar NOT IN ('gregoriansk','juliansk') OR date_raw !~ '[0-9]' OR date_raw ~* '[[:cntrl:]]|(^|[^[:alpha:]])(f|fød|født|d|død|døde)([^[:alpha:]]|$)'))
        + (SELECT count(*) FROM public.fact_stedform WHERE fact_id=ANY(v_lukket)) INTO v_n;
   RESET ROLE;
   IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — gæsten læser % påstande og steddetaljer ved skjulte familier', v_n; END IF;

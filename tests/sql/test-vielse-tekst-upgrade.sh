@@ -53,9 +53,16 @@ cmp -s "$tmp/blokke.head" "$tmp/blokke.base" || { diff "$tmp/blokke.base" "$tmp/
 [ "$(tail -1 db-verify.sql)" = "-- END-VERIFY $blok" ] || fail "verify-enheden $blok skal stå sidst i db-verify.sql"
 skaer db-verify.sql "-- BEGIN-VERIFY $blok" "-- END-VERIFY $blok" > "$tmp/enhed.sql"
 # Funktionen: fra kommentaren til GRANT, byte for byte som i schema.sql.
-funk() { awk '/^-- Fri tekst på vielser følger hele familien \(#883\): er teksten/ {p=1} p{print} p && /^GRANT EXECUTE ON FUNCTION private\.er_kun_dato/ {exit}' "$1"; }
+funk() { awk '/^-- Er teksten kun en dato \(#883\)\?/ {p=1} p{print} p && /^GRANT EXECUTE ON FUNCTION private\.er_kun_dato/ {exit}' "$1"; }
 funk schema.sql > "$tmp/funk.schema"; funk "$tmp/deploy.sql" > "$tmp/funk.blok"
 [ -s "$tmp/funk.schema" ] && cmp "$tmp/funk.schema" "$tmp/funk.blok" >&2 || fail "funktionen er ikke ens i schema.sql og blokken"
+# foer.sql tæller, før funktionen findes, og bruger derfor dens krop ordret.
+python3 -I - "$tmp/funk.schema" "$ddl/foer.sql" <<'PY' || fail "foer.sql bruger ikke funktionens krop ordret"
+import sys
+funk, foer = (open(p, encoding="utf-8").read() for p in sys.argv[1:])
+krop = funk.split("AS $$\n")[1].split("$$;")[0]
+sys.exit(0 if len(krop) > 500 and foer.count(krop) == 1 else 1)
+PY
 # Politikkerne: hver »create policy«-sætning, uden indrykning.
 pol() { awk '{sub(/^[[:space:]]+/, "")} /^create policy ((anon|auth)_read on public\.assertion|(fact_stedform_laes|redaktion_read) on public\.fact_stedform) / {p=1} p{print} p && /;$/ {p=0}' "$1"; }
 pol db-rls.sql | LC_ALL=C sort > "$tmp/pol.rls"; pol "$tmp/deploy.sql" | LC_ALL=C sort > "$tmp/pol.blok"   # rækkefølgen er forskellig
@@ -140,7 +147,7 @@ enhed_fanger() {  # <ventet tekst> <sql>
   if out=$(psql -X -1 -q -v ON_ERROR_STOP=1 -d "$dbp" -c "$2" -f "$tmp/enhed.sql" 2>&1 >/dev/null); then fail "enheden er grøn efter: $2"; fi
   grep -F "VERIFY_FAILED: $blok — " <<<"$out" | grep -qF -- "$1" || { echo "$out" >&2; fail "enheden fejler ikke med »$1« efter: $2"; }
 }
-krop() { echo "CREATE OR REPLACE FUNCTION private.er_kun_dato(p_tekst text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = '' AS 'BEGIN RETURN $1; END'"; }
+krop() { echo "CREATE OR REPLACE FUNCTION private.er_kun_dato(p_tekst text) RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = '' AS 'SELECT $1'"; }
 enhed_fanger 'er væk' 'DROP POLICY auth_read ON public.assertion'
 enhed_fanger 'andre politikker' 'CREATE POLICY ekstra ON public.assertion FOR SELECT TO anon USING (true)'
 enhed_fanger 'auth_read på assertion' "ALTER POLICY auth_read ON public.assertion USING (EXISTS (SELECT 1 FROM public.fact f WHERE f.id = target_id))"
@@ -150,7 +157,10 @@ enhed_fanger 'ingen andre' 'REVOKE EXECUTE ON FUNCTION private.er_kun_dato(text)
 enhed_fanger 'SECURITY DEFINER' 'ALTER FUNCTION private.er_kun_dato(text) SECURITY INVOKER'
 enhed_fanger 'regnes for kun en dato' "$(krop true)"
 enhed_fanger 'genkendes ikke' "$(krop false)"
-enhed_fanger '»f. 1670«' "$(krop 'p_tekst IS NOT NULL AND p_tekst ~ $q$[0-9]$q$ AND NOT private.fact_create_har_sted(p_tekst)')"
+enhed_fanger '»f. 1670«' "$(krop 'p_tekst IS NOT NULL AND (p_tekst ~ $q$^f. 1670$$q$ OR p_tekst ~ $q$[0-9]$q$ AND NOT private.fact_create_har_sted($q$† $q$ || p_tekst) OR p_tekst IN ($q$Gift ca. 1670$q$, $q$4. novbr. 1712$q$))')"
+enhed_fanger '»18/11 1670 3/5 2010«' "$(krop 'p_tekst IS NOT NULL AND (p_tekst ~ $q$[0-9]$q$ AND NOT private.fact_create_har_sted($q$† $q$ || p_tekst) OR p_tekst IN ($q$Gift ca. 1670$q$, $q$4. novbr. 1712$q$))')"
+enhed_fanger 'citation har andre politikker' 'CREATE POLICY ekstra ON public.citation FOR SELECT TO anon USING (true)'
+enhed_fanger 'fact har andre politikker' 'CREATE POLICY ekstra ON public.fact FOR SELECT TO authenticated USING (true)'
 paritet "$tmp/blok.kat" "$dbp" "prøverne ændrede kataloget"
 test_fanger() {  # <ventet tekst> <sql>
   local out
@@ -159,18 +169,22 @@ test_fanger() {  # <ventet tekst> <sql>
   grep -qF -- "$1" <<<"$out" || { echo "$out" >&2; fail "testen fejler ikke med »$1« efter: $2"; }
   deploy "$dbp"
 }
-FAMILIE="f.subjekt_type = 'family' AND vaerdi_tekst IS NULL AND objekt_type IS NULL AND objekt_id IS NULL"
+KAL="(calendar IS NULL OR calendar IN ('gregoriansk', 'juliansk'))"
+FAMILIE="f.subjekt_type = 'family' AND $KAL AND vaerdi_tekst IS NULL AND objekt_type IS NULL AND objekt_id IS NULL"
 FAELLES="EXISTS (SELECT 1 FROM public.fact f WHERE f.id = target_id AND (f.subjekt_type <> 'family' OR public.entitet_offentlig('family', f.subjekt_id)"
 test_fanger 'vielse, skjult barn · værdi · assertion som gaest' "ALTER POLICY anon_read ON public.assertion USING (EXISTS (SELECT 1 FROM public.fact f WHERE f.id = target_id))"
 test_fanger 'vielse, skjult barn · værdi · assertion som uden_profil' "ALTER POLICY auth_read ON public.assertion USING (EXISTS (SELECT 1 FROM public.fact f WHERE f.id = target_id))"
 test_fanger 'vielse, skjult barn · dato · assertion som gaest: 0' "ALTER POLICY anon_read ON public.assertion USING ($FAELLES)))"
 test_fanger 'dato med ord · assertion som gaest' "ALTER POLICY anon_read ON public.assertion USING ($FAELLES OR $FAMILIE)))"
-test_fanger 'henvisning · assertion som gaest' "ALTER POLICY anon_read ON public.assertion USING ($FAELLES OR vaerdi_tekst IS NULL AND (date_raw IS NULL OR private.er_kun_dato(date_raw)))))"
+test_fanger 'henvisning · assertion som gaest' "ALTER POLICY anon_read ON public.assertion USING ($FAELLES OR vaerdi_tekst IS NULL AND $KAL AND (date_raw IS NULL OR private.er_kun_dato(date_raw)))))"
+RESTEN="(date_raw IS NULL OR private.er_kun_dato(date_raw)))))"
+test_fanger 'kun henvisningens id · assertion som gaest' "ALTER POLICY anon_read ON public.assertion USING ($FAELLES OR $KAL AND vaerdi_tekst IS NULL AND objekt_type IS NULL AND $RESTEN"
+test_fanger 'kun kalender · assertion som gaest' "ALTER POLICY anon_read ON public.assertion USING ($FAELLES OR vaerdi_tekst IS NULL AND objekt_type IS NULL AND objekt_id IS NULL AND $RESTEN"
 test_fanger 'fact_stedform som gaest' "ALTER POLICY fact_stedform_laes ON public.fact_stedform USING (EXISTS (SELECT 1 FROM public.fact f WHERE f.id = fact_stedform.fact_id))"
 test_fanger 'fact_stedform som redaktion: 0' 'DROP POLICY redaktion_read ON public.fact_stedform'
 test_fanger 'relation som gaest' "ALTER POLICY anon_read ON public.assertion USING ($FAELLES OR $FAMILIE AND (date_raw IS NULL OR private.er_kun_dato(date_raw)))))"
 paritet "$tmp/blok.kat" "$dbp" "testens prøver ændrede kataloget"
-echo "OK 4 testen er grøn på den opgraderede base; enheden fanger 10 bevidste fejl og testen 8"
+echo "OK 4 testen er grøn på den opgraderede base; enheden fanger 13 bevidste fejl og testen 10"
 
 # 5) Tilbagerulningen giver basens katalog, og blokken kan lægges på igen.
 q "$dbp" -1 -f "$fortryd" > /dev/null
@@ -203,12 +217,14 @@ BEGIN;
 SET LOCAL session_replication_role = replica;
 UPDATE fact SET faktatype = CASE WHEN id % 60 = 0 THEN 'skilsmisse' ELSE 'vielse' END WHERE subjekt_type = 'family' AND id % 100 <> 0;
 UPDATE conclusion SET status = 'tilbagetrukket' WHERE target_type = 'fact' AND target_id % 140 = 0;
--- Hver familie får ni påstande: fem rene datoer og fire med anden tekst.
+-- Hver familie får ni påstande: seks rene datoer og tre med anden tekst eller et mærke.
 INSERT INTO assertion(id, target_type, target_id, vaerdi_tekst, objekt_type, objekt_id, date_raw)
   SELECT 100000 + f.id * 10 + x.nr, 'fact', f.id, x.v, x.ot, x.oi, x.r FROM fact f, (VALUES (1, NULL, NULL, NULL::bigint, '18/11 1670'), (2, NULL, NULL, NULL, 'ca. 1670'),
     (3, NULL, NULL, NULL, NULL), (4, 'Prøvetekst', NULL, NULL, '1670'), (5, NULL, 'person', 1, '1670'), (6, NULL, NULL, NULL, 'Gift ca. 1670'), (7, NULL, NULL, NULL, 'f. 1670'),
     (8, NULL, NULL, NULL, 'før 1670'), (9, NULL, NULL, NULL, 'mellem 1670 og 1675')) x(nr, v, ot, oi, r)
    WHERE f.subjekt_type = 'family';
+-- Nogle vælger en påstand, der skjules: de mister deres dato.
+UPDATE conclusion c SET valgt_assertion_id = 100000 + c.target_id * 10 + 7 FROM fact f WHERE c.target_type = 'fact' AND f.id = c.target_id AND f.subjekt_type = 'family' AND f.id % 80 = 0;
 INSERT INTO place(id, navn, type) VALUES (-1, 'Prøveby', 'by');
 INSERT INTO place_navneform(id, place_id, navneform, detalje, oprindelse) SELECT -id, -1, 'Prøveby ' || id, 'gade ' || id, 'redaktion' FROM fact WHERE subjekt_type = 'family' OR id % 9 = 0;
 INSERT INTO fact_stedform(fact_id, navneform_id) SELECT id, -id FROM fact WHERE subjekt_type = 'family' OR id % 9 = 0;
@@ -224,13 +240,20 @@ WITH nye AS (SELECT f.id FROM fact f JOIN family g ON g.id = f.subjekt_id WHERE 
   AND NOT family_offentlig(g.id) AND NOT EXISTS (SELECT 1 FROM conclusion c WHERE c.target_type = 'fact' AND c.target_id = f.id AND c.status = 'tilbagetrukket')
   AND (SELECT count(*) >= 2 AND bool_and(person_offentlig(m.person_id)) FROM family_member m WHERE m.family_id = g.id AND m.rolle = 'partner'))
 SELECT l FROM (SELECT 'assertion|' || a.id AS l FROM assertion a JOIN nye ON a.target_type = 'fact' AND a.target_id = nye.id
-    WHERE a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.date_raw IN ('Gift ca. 1670', 'f. 1670')
+    WHERE a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.date_raw = 'f. 1670'
+  UNION ALL SELECT 'uden_dato|' || nye.id FROM nye JOIN conclusion c ON c.target_type = 'fact' AND c.target_id = nye.id AND c.valgt_assertion_id = 100000 + nye.id * 10 + 7
   UNION ALL SELECT 'fact_stedform|' || id FROM nye UNION ALL SELECT 'place_navneform|' || -id FROM nye) x ORDER BY l COLLATE "C";
 SQL
+uden=$(grep -c '^uden_dato|' "$tmp/ventet" || true); grep -v '^uden_dato|' "$tmp/ventet" > "$tmp/ventet.alt"; mv "$tmp/ventet.alt" "$tmp/ventet"
 antal=$(grep -c '^assertion|' "$tmp/ventet" || true); steder=$(grep -c '^fact_stedform|' "$tmp/ventet" || true)
 [ "$steder" -ge 10 ] || fail "testdata giver kun $steder berørte vielser og skilsmisser; prøven beviser for lidt"
 q "$dbd" -At -f "$ddl/foer.sql" > "$tmp/foer.txt"
 grep -qx "ANTAL paastande_skjules $antal" "$tmp/foer.txt" && grep -qx "ANTAL steddetaljer_skjules $steder" "$tmp/foer.txt" || { cat "$tmp/foer.txt" >&2; fail "foer.sql tæller ikke $antal påstande og $steder steddetaljer"; }
+# Udrulningen stopper, når en vielse ville miste sin dato; med --uden-dato-ok (vtddl.uden_dato = ok) gør den ikke. Teksten nævnes aldrig.
+[ "$uden" -gt 0 ] && grep -qx "ANTAL vielser_uden_dato $uden" "$tmp/foer.txt" || fail "foer.sql tæller ikke $uden vielser uden dato"
+if out=$(q "$dbd" -At -1 -c "SELECT set_config('vtddl.uden_dato', 'stop', true)" -f "$ddl/foer.sql" 2>&1); then fail "foer.sql stopper ikke, selv om $uden vielser mister deres dato"; fi
+grep -qF "VT_FOER_UDEN_DATO: $uden vielser" <<<"$out" && ! grep -qF 'f. 1670' <<<"$out" || { echo "$out" >&2; fail "foer.sql stopper ikke med VT_FOER_UDEN_DATO og kun et antal"; }
+q "$dbd" -At -1 -c "SELECT set_config('vtddl.uden_dato', 'ok', true)" -f "$ddl/foer.sql" | grep -q '^OK foer: ' || fail "foer.sql stopper, selv om vielser uden dato er godtaget"
 deploy "$dbd"
 groen "$dbd"
 ider anon '' > "$tmp/anon.efter"; ider authenticated "$MEDLEM" > "$tmp/medlem.efter"; ider authenticated "$REDAKTION" > "$tmp/redaktion.efter"
@@ -240,7 +263,7 @@ for k in anon medlem; do
 done
 grep -q '^fact_stedform|' "$tmp/redaktion.foer" && cmp "$tmp/redaktion.foer" "$tmp/redaktion.efter" >&2 || fail "redaktøren ser ikke det samme som før"
 q "$dbd" -At -1 -f "$ddl/gaest.sql" | grep -q "^ANTAL vielser_og_skilsmisser_trods_skjult_barn $steder$" || fail "gaest.sql er ikke grøn med data"
-echo "OK 8 gæst og medlem mister præcis $antal påstande og $steder steddetaljer; redaktøren ser det samme"
+echo "OK 8 gæst og medlem mister præcis $antal påstande og $steder steddetaljer; redaktøren ser det samme; udrulningen stopper ved $uden vielser uden dato"
 
 echo "Baserne bevares: $dbf, $dbm, $dbp, $dbv, $dbi og $dbd"
 echo "OK test-vielse-tekst-upgrade"

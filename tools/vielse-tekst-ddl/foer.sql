@@ -2,17 +2,17 @@
 -- ONLY-transaktion (--foer) og lige før blokken i samme transaktion (--jeg-mener-det).
 --
 -- Læser kun. Udskriver antal og en OK-linje, eller fejler med ERRCODE 55000 og en kode:
---   VT_FOER_GRUND        vielsesreglen (§121) eller datoreglen (§120) er ikke lagt på
+--   VT_FOER_GRUND        vielsesreglen (§121) er ikke lagt på
 --   VT_FOER_BLOK_FINDES  funktionen findes allerede
 --   VT_FOER_POLITIK      politikkerne på assertion, fact_stedform og place_navneform er ikke de ventede
 --   VT_FOER_TIMEOUT      databasens deadlock_timeout er under 1 sekund; så er scriptets ventetid på låse ikke kort nok
 --   VT_FOER_IMPORT       en import er åben; vent, til den er afsluttet
+--   VT_FOER_UDEN_DATO    (kun under udrulningen) mindst én vielse ville blive vist uden dato
 \set ON_ERROR_STOP on
 DO $vt_foer$
 BEGIN
-  IF to_regprocedure('private.family_par_offentligt(bigint)') IS NULL
-     OR (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid = to_regprocedure('private.fact_create_har_sted(text)')) IS DISTINCT FROM 'fe65cb69d27292b94f4b0e76ed55b95f' THEN
-    RAISE EXCEPTION 'VT_FOER_GRUND: §120 og §121 er ikke begge lagt på' USING ERRCODE = '55000';
+  IF to_regprocedure('private.family_par_offentligt(bigint)') IS NULL THEN
+    RAISE EXCEPTION 'VT_FOER_GRUND: vielsesreglen (§121) er ikke lagt på' USING ERRCODE = '55000';
   END IF;
   IF to_regprocedure('private.er_kun_dato(text)') IS NOT NULL THEN
     RAISE EXCEPTION 'VT_FOER_BLOK_FINDES: blokken er allerede lagt på' USING ERRCODE = '55000';
@@ -40,18 +40,39 @@ END $vt_foer$;
 SELECT 'ANTAL change_set ' || count(*) FROM public.change_set;
 SELECT 'ANTAL change_event ' || count(*) FROM public.change_event;
 -- berørte: vielser og skilsmisser, der ses, selv om familien ikke må ses som helhed. paastande_skjules: deres påstande med anden tekst end en dato.
--- uden_dato: berørte, hvis valgte påstand skjules, så de fremover vises uden dato. steddetaljer_skjules: berørte med en detalje om stedet.
+-- uden_dato: berørte, hvis valgte påstand har en dato og skjules, så de fremover vises uden dato. steddetaljer_skjules: berørte med en detalje om stedet.
 WITH fam AS MATERIALIZED (SELECT g.id FROM public.family g WHERE NOT public.family_offentlig(g.id) AND private.family_par_offentligt(g.id)),
 beroert AS MATERIALIZED (
   SELECT f.id, c.valgt_assertion_id FROM public.fact f JOIN fam ON fam.id = f.subjekt_id LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = f.id
    WHERE f.subjekt_type = 'family' AND f.faktatype IN ('vielse', 'skilsmisse') AND c.status IS DISTINCT FROM 'tilbagetrukket'),
 skjules AS MATERIALIZED (
-  SELECT a.id, a.id = b.valgt_assertion_id AS valgt FROM public.assertion a JOIN beroert b ON a.target_type = 'fact' AND a.target_id = b.id
+  SELECT a.id, a.id = b.valgt_assertion_id AND num_nonnulls(a.date_min, a.date_max, a.date_raw) > 0 AS valgt_dato FROM public.assertion a JOIN beroert b ON a.target_type = 'fact' AND a.target_id = b.id
+    CROSS JOIN LATERAL (SELECT a.date_raw AS p_tekst) t
+    -- Kroppen af private.er_kun_dato, ordret: funktionen findes ikke endnu.
+    CROSS JOIN LATERAL (
+  SELECT p_tekst IS NOT NULL AND length(p_tekst) <= 60
+     AND (p_tekst ~* ('^' || par || '(?:(?:ca[.]|o[.]|omkr[.]|f[øØ]r|efter) )?' || dato || '$')
+       OR p_tekst ~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
+                          || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || '))$'))
+    FROM (SELECT *, '(?:(?:' || dag || '(?:[.]? ' || maaned || ' |/' || nr || ' |[.]' || nr || '[.])|' || maaned || ' )?' || aar || '(?: ?[?]| ?[(][?][)])?)' AS dato
+            FROM (SELECT '(?:(?:gift|viet|skilt) )?' AS par, '(?:0?[1-9]|[12][0-9]|3[01])' AS dag, '(?:0?[1-9]|1[0-2])' AS nr, '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})' AS aar,
+                    '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
+                    || '|(?:jan|febr?|apr|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)' AS maaned) led) d
+    ) k(kun_dato)
    WHERE a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL
-      OR (a.date_raw IS NOT NULL AND (a.date_raw !~ '[0-9]' OR private.fact_create_har_sted('† ' || a.date_raw))))
-SELECT 'ANTAL ' || navn || ' ' || antal FROM (
-  SELECT 1 AS nr, 'beroerte_vielser_og_skilsmisser' AS navn, count(*) AS antal FROM beroert
-  UNION ALL SELECT 2, 'paastande_skjules', count(*) FROM skjules
-  UNION ALL SELECT 3, 'vielser_uden_dato', count(*) FROM skjules WHERE valgt
-  UNION ALL SELECT 4, 'steddetaljer_skjules', count(*) FROM public.fact_steddetalje d JOIN beroert b ON b.id = d.fact_id WHERE d.detalje IS NOT NULL) x ORDER BY nr;
-SELECT 'OK foer: databasen har §120 og §121, og blokken er ikke lagt på';
+      OR a.calendar NOT IN ('gregoriansk', 'juliansk') OR (a.date_raw IS NOT NULL AND NOT k.kun_dato))
+SELECT (SELECT count(*) FROM beroert) AS beroerte, (SELECT count(*) FROM skjules) AS paastande, (SELECT count(*) FROM skjules WHERE valgt_dato) AS uden_dato,
+  (SELECT count(*) FROM public.fact_steddetalje d JOIN beroert b ON b.id = d.fact_id WHERE d.detalje IS NOT NULL) AS steddetaljer \gset vt_
+SELECT 'ANTAL beroerte_vielser_og_skilsmisser ' || :vt_beroerte;
+SELECT 'ANTAL paastande_skjules ' || :vt_paastande;
+SELECT 'ANTAL vielser_uden_dato ' || :vt_uden_dato;
+SELECT 'ANTAL steddetaljer_skjules ' || :vt_steddetaljer;
+-- Under udrulningen (vtddl.uden_dato = stop) må ingen vielse miste sin dato, medmindre --uden-dato-ok er givet.
+SELECT set_config('vtddl.antal_uden_dato', :'vt_uden_dato', true) \g /dev/null
+DO $vt_foer_uden_dato$
+BEGIN
+  IF coalesce(current_setting('vtddl.uden_dato', true), '') = 'stop' AND current_setting('vtddl.antal_uden_dato')::bigint > 0 THEN
+    RAISE EXCEPTION 'VT_FOER_UDEN_DATO: % vielser og skilsmisser mister deres dato', current_setting('vtddl.antal_uden_dato') USING ERRCODE = '55000';
+  END IF;
+END $vt_foer_uden_dato$;
+SELECT 'OK foer: databasen har §121, og blokken er ikke lagt på';

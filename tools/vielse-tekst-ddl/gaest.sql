@@ -11,7 +11,7 @@ DO $vt_gaest$
 DECLARE v_kort boolean := coalesce(current_setting('vtddl.kort', true), '') = 'ja'; v_lukket bigint[]; v_nye bigint[]; v_paastande bigint[]; v_rene bigint[];
   v_proeve bigint[]; v_former bigint[]; v_ventet bigint; v_ventet_sted bigint; v_kalder text; v_nogen bigint; v_ser bigint; v_laek bigint; v_sted bigint;
   -- Hvert ord, en ren dato må rumme, skrevet ud her og ikke hentet fra funktionen.
-  v_ord constant text := '^(jan|januar|feb|febr|februar|mar|marts|apr|april|maj|jun|juni|jul|juli|aug|august|sep|sept|september|okt|oktober|nov|november|dec|december|ca|o|omkr|før|efter|mellem|og)$';
+  v_ord constant text := '^(jan|januar|feb|febr|februar|marts|apr|april|maj|juni|juli|aug|august|sep|sept|septbr|september|okt|oktbr|oktober|nov|novbr|november|dec|decbr|december|ca|o|omkr|før|efter|mellem|og|gift|viet|skilt)$';
 BEGIN
   -- Læses, før rollen skiftes: kontrollen skal kende det, kalderen ikke må se.
   WITH fam AS MATERIALIZED (SELECT f.id, coalesce((SELECT count(*) >= 2 AND bool_and(public.person_offentlig(m.person_id))
@@ -21,6 +21,7 @@ BEGIN
           FROM public.fact f JOIN fam g ON g.id = f.subjekt_id WHERE f.subjekt_type = 'family')
   SELECT coalesce(array_agg(id), '{}'), coalesce(array_agg(id) FILTER (WHERE ses), '{}') INTO v_lukket, v_nye FROM x;
   SELECT coalesce(array_agg(a.id), '{}'), coalesce(array_agg(a.id) FILTER (WHERE a.target_id = ANY (v_nye) AND a.vaerdi_tekst IS NULL AND a.objekt_type IS NULL AND a.objekt_id IS NULL
+           AND (a.calendar IS NULL OR a.calendar IN ('gregoriansk', 'juliansk'))
            AND (a.date_raw IS NULL OR private.er_kun_dato(a.date_raw))), '{}')
     INTO v_paastande, v_rene FROM public.assertion a WHERE a.target_type = 'fact' AND a.target_id = ANY (v_lukket);
   -- Fem påstande, enhver må se: et opslag på id er hurtigt, mens »LIMIT 1« på hele tabellen vurderer alle fakta først.
@@ -48,7 +49,7 @@ BEGIN
     SELECT (SELECT count(*) FROM public.fact WHERE id = ANY (v_nye)) + (SELECT count(*) FROM public.assertion WHERE id = ANY (v_rene)) INTO v_ser;
     -- Ordene i den rå tekst efterprøves, uden om funktionen, på det, kalderen faktisk får.
     SELECT (SELECT count(*) FROM public.assertion a WHERE a.id = ANY (v_paastande) AND (a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL
-              OR a.date_raw !~ '^[[:alnum:] .,/?()–-]*[0-9][[:alnum:] .,/?()–-]*$'
+              OR a.calendar NOT IN ('gregoriansk', 'juliansk') OR length(a.date_raw) > 60 OR a.date_raw !~ '^[[:alnum:] ./?()–-]*[0-9][[:alnum:] ./?()–-]*$'
               OR EXISTS (SELECT 1 FROM regexp_split_to_table(lower(a.date_raw), '[^[:alpha:]]+') o WHERE o <> '' AND o !~ v_ord)))
          + (SELECT count(*) FROM public.citation WHERE assertion_id = ANY (v_paastande))
          + (SELECT count(*) FROM public.fact_stedform WHERE fact_id = ANY (v_lukket))

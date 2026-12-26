@@ -1,7 +1,7 @@
 -- Fri tekst på vielser følger hele familien, ligesom kilde og note (#883): må familien ikke ses som helhed, ses vielsen og skilsmissen med dato
 -- og sted, men en påstand med anden tekst end en dato og stedets detalje ses kun af redaktøren. Opdigtede data, alt rulles tilbage. Kræver en frisk
 -- eller opgraderet base:
---   psql -X -q -v ON_ERROR_STOP=1 -d <base> -f tests/sql/test-vielse-tekst.sql
+--   psql -X -q -v ON_ERROR_STOP=1 -d <base> -f tests/sql/test-vielse-tekst.sql      (fra repo-roden: eksemplerne læses fra tests/fixtures/kun-dato.json)
 \set ON_ERROR_STOP on
 \set QUIET on
 \o /dev/null
@@ -31,7 +31,7 @@ INSERT INTO family_member(family_id, person_id, rolle, konfidens) VALUES
   (-72103, -72011, 'partner', 'sikker'), (-72103, -72019, 'partner', 'sikker');
 
 -- Påstandene: ren = kun dato, så den ses sammen med faktummet.
-CREATE TEMP TABLE form(nr int PRIMARY KEY, navn text, ren boolean, vaerdi text, otype text, oid bigint, dmin date, raa text);
+CREATE TEMP TABLE form(nr int PRIMARY KEY, navn text, ren boolean, vaerdi text, otype text, oid bigint, dmin date, raa text, kal text DEFAULT 'gregoriansk');
 INSERT INTO form VALUES
   (1, 'dato',                    true,  NULL, NULL, NULL, '1670-11-18', '18/11 1670'),
   (2, 'dato uden rå tekst',      true,  NULL, NULL, NULL, '1670-11-18', NULL),
@@ -46,14 +46,21 @@ INSERT INTO form VALUES
   (11, 'tom rå tekst',           false, NULL, NULL, NULL, '1670-11-18', ''),
   (12, 'dato på to linjer',      false, NULL, NULL, NULL, '1670-11-18', E'18/11 1670\nEksempelbarn'),
   (13, 'dato med dansk bogstav', true,  NULL, NULL, NULL, NULL, 'før 1670'),
-  (14, 'to år',                  true,  NULL, NULL, NULL, NULL, 'mellem 1670 og 1675');
+  (14, 'to år',                  true,  NULL, NULL, NULL, NULL, 'mellem 1670 og 1675'),
+  (15, 'gift ca.',               true,  NULL, NULL, NULL, NULL, 'Gift ca. 1670'),
+  (16, 'to datoer',              false, NULL, NULL, NULL, NULL, '18/11 1670 3/5 2010'),
+  (17, 'kun henvisningens id',   false, NULL, NULL, -72014, NULL, NULL);
+INSERT INTO form VALUES
+  (18, 'juliansk dato',          true,  NULL, NULL, NULL, '1670-11-18', '18/11 1670', 'juliansk'),
+  (19, 'uden kalender',          true,  NULL, NULL, NULL, '1670-11-18', '18/11 1670', NULL),
+  (20, 'kun kalender',           false, NULL, NULL, NULL, NULL, NULL, 'Eksempeltekst');
 
 -- Ét faktum pr. emne og form, så alle veje til det kan prøves hver for sig. Mærket med stedets detalje.
 CREATE TEMP TABLE prfakt AS SELECT -72000000 - e.nr * 100 - f.nr AS id, e.nr AS emne, f.nr AS form, e.navn || ' · ' || f.navn AS navn,
     e.slags, e.subjekt, e.art, e.fakta, e.hele, e.fakta AND (e.hele OR f.ren) AS paastand FROM emne e CROSS JOIN form f;
 INSERT INTO fact(id, subjekt_type, subjekt_id, faktatype, sted_id) SELECT id, slags, subjekt, art, -72031 FROM prfakt;
-INSERT INTO assertion(id, target_type, target_id, vaerdi_tekst, objekt_type, objekt_id, date_min, date_max, date_raw)
-  SELECT p.id, 'fact', p.id, f.vaerdi, f.otype, f.oid, f.dmin, f.dmin, f.raa FROM prfakt p JOIN form f ON f.nr = p.form;
+INSERT INTO assertion(id, target_type, target_id, vaerdi_tekst, objekt_type, objekt_id, date_min, date_max, date_raw, calendar)
+  SELECT p.id, 'fact', p.id, f.vaerdi, f.otype, f.oid, f.dmin, f.dmin, f.raa, f.kal FROM prfakt p JOIN form f ON f.nr = p.form;
 INSERT INTO conclusion(id, target_type, target_id, valgt_assertion_id, status) SELECT id, 'fact', id, id, 'afklaret' FROM prfakt;
 INSERT INTO citation(id, assertion_id, source_id, side) SELECT id, id, -72001, '12' FROM prfakt;
 INSERT INTO place_navneform(id, place_id, navneform, detalje, oprindelse) SELECT id, -72031, 'Eksempelby Gade ' || -id, 'Gade ' || -id, 'redaktion' FROM prfakt;
@@ -81,7 +88,7 @@ SELECT pg_temp.vt_alle();
 SELECT pg_temp.km_forvent('alle påstande', 'SELECT 1 FROM assertion WHERE id BETWEEN -72000999 AND -72000000',
   (SELECT count(*)::int FROM prfakt WHERE paastand), (SELECT count(*)::int FROM prfakt));
 SELECT pg_temp.km_forvent('ingen fri tekst nogen vej', $q$SELECT 1 FROM assertion a JOIN fact f ON a.target_type = 'fact' AND f.id = a.target_id
-  WHERE f.subjekt_type = 'family' AND f.subjekt_id = -72102 AND (a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.date_raw ~ 'barn')$q$, 0, 18);
+  WHERE f.subjekt_type = 'family' AND f.subjekt_id = -72102 AND (a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL OR a.date_raw ~ 'barn' OR a.calendar ~ 'tekst')$q$, 0, 24);
 
 -- En navneform, som også et andet synligt faktum bruger, ses stadig; koblingen til vielsen gør ikke.
 SAVEPOINT delt;
@@ -99,29 +106,20 @@ SELECT pg_temp.km_forvent(kald || ' · ' || s.navn, format('SELECT DISTINCT x FR
     (VALUES ('skilsmisse med dato', -72000301, 'subjekt_id', 1), ('dens dato', -72000301, 'date_min', 1),
             ('skilsmisse med tekst', -72000305, 'subjekt_id', 1), ('dens dato, skjult', -72000305, 'date_min', 0)) s(navn, id, felt, gaest);
 
--- »Kun en dato«: godkendte og afviste eksempler, alle opdigtede.
-CREATE FUNCTION pg_temp.vt_kun_dato(p_ventet boolean, p_tekster text[]) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE t text;
-BEGIN
-  FOREACH t IN ARRAY p_tekster LOOP
-    IF private.er_kun_dato(t) IS DISTINCT FROM p_ventet THEN RAISE EXCEPTION 'VIELSE_TEKST_FAILED: er_kun_dato(%) er ikke %', quote_nullable(t), p_ventet; END IF;
-  END LOOP;
-END $$;
-SELECT pg_temp.vt_kun_dato(true, ARRAY['1670', '18/11 1670', '18. nov. 1670', '18. november 1670', '18 Nov. 1670', 'nov. 1670', 'maj 1670', 'dec. 1700', 'ca. 1670',
-  'o. 1670', 'omkr. 1670', 'før 1261', 'efter 1261', 'mellem 1670 og 1675', '1670-75', '1670–1675', '(1670)', '1670?', '18.11.1670', '(18/11) 1670', '1670 (?)', '8/2 1901']);
-SELECT pg_temp.vt_kun_dato(false, ARRAY[NULL, '', ' ', '?', '(', '()', 'og', 'maj', 'ca.', 'før',
-  'f. 1670', 'f.1670', 'fød. 1670', 'født 1670', 'Født 18/11 1670', 'd. 1670', 'D. 1670', 'død 1670', 'døde 1670', '†1670', '† 1670', '* 1670', '*1670',
-  'falden 1670', 'faldt 1670', 'dræbt 1670', 'druknet 1670', 'druknede 1670', 'skudt 1670', '† f. 1670', 'f. f. 1670',
-  '18/11 1670 med Eksempelbarn', 'Gift ca. 1670', 'gift 1670', 'Eksempelby 1670', '1670 i Eksempelby', '1670 Eksempelby', '(Eksempelby) 1670', '1670 (Eksempelby)', '1670 (barn f. 1671)',
-  '1670, f. 1671', '1670 f. 1671', '1670 † 1671', '1670 og † 1671', '1670;1671', '1670x', 'x1670', 'november1670', 'anno 1670', 'den 18/11 1670', '1670 el. 1671', '1670/Eksempel',
-  ' 1670', '1670 ', '18/11  1670', E'18/11 1670\n', E'\n1670', E'18/11\n1670', E'18/11 1670\nEksempelbarn', E'1670\r\n', E'18/11\t1670', E'18/11\u00A01670', E'1670\u00A0', E'\u20281670', E'1670\u200B',
-  E'1670\u0301', '１６７０', '16७0', '18/ⅺ 1670', '<b>1670</b>', '1670 #1', 'https://eksempel.invalid/1670', '1670 "x"', 'maj 1670 Maja', 'juni', 'Juniper 1670', 'marts-barn 1670']);
--- Intet ord ud over ordlisten: hver bogstavfølge i et godkendt eksempel er en måned, en forkortelse af den eller et af datoordene.
+-- »Kun en dato«: de fælles eksempler, alle opdigtede. En udgave i et andet sprog prøves mod den samme fil.
+\set kun_dato `cat tests/fixtures/kun-dato.json`
+CREATE TEMP TABLE eksempel AS SELECT v.ventet, t.tekst FROM (SELECT :'kun_dato'::jsonb AS j) x, (VALUES (true, 'godkendt'), (false, 'afvist')) v(ventet, noegle),
+  jsonb_array_elements_text(x.j -> v.noegle) t(tekst);
+-- Intet andet ord: hvert af dem ødelægger en dato, hvor det end står.
+INSERT INTO eksempel SELECT false, x FROM unnest(ARRAY['Anna', 'søn', 'datter', 'barn', 'i', 'på', 'til', 'von', 'a', 'x', 'nr.', 'kl.', 'st.', 'gd.', 'f.', 'født', 'død', '†', '*', 'falden',
+    '&', '+', '=', ',', ';', ':', '''', '"', '[', ']', '%', '_', '\', '|', '7', '1234']) o,
+  LATERAL unnest(ARRAY[o || ' 1670', '1670 ' || o, '18 ' || o || ' 1670', o || '1670', 'maj ' || o || ' 1670', 'gift ' || o || ' 1670', o || ' gift 1670', '1670' || E'\n' || o]) x;
 DO $$
-DECLARE o text;
+DECLARE r record;
 BEGIN
-  FOREACH o IN ARRAY ARRAY['Anna', 'søn', 'datter', 'barn', 'gift', 'viet', 'skilt', 'i', 'på', 'til', 'von', 'a', 'x', 'nr.', 'kl.', 'st.', 'gd.', '-', '&', '+', '=', ',', ';', ':', '''', '"', '[', ']', '%', '_', '\', '|'] LOOP
-    PERFORM pg_temp.vt_kun_dato(false, ARRAY[o || ' 1670', '1670 ' || o, '18 ' || o || ' 1670', o || '1670', 'maj ' || o || ' 1670', '(1670 ' || o || ')', '1670' || E'\n' || o]);
+  IF (SELECT count(*) FILTER (WHERE ventet) < 15 OR count(*) FILTER (WHERE NOT ventet) < 25 FROM eksempel) THEN RAISE EXCEPTION 'VIELSE_TEKST_FAILED: der mangler eksempler'; END IF;
+  FOR r IN SELECT * FROM eksempel ORDER BY ventet DESC LOOP
+    IF private.er_kun_dato(r.tekst) IS DISTINCT FROM r.ventet THEN RAISE EXCEPTION 'VIELSE_TEKST_FAILED: er_kun_dato(%) er ikke %', quote_nullable(r.tekst), r.ventet; END IF;
   END LOOP;
 END $$;
 

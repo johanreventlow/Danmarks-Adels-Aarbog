@@ -603,7 +603,8 @@ create policy anon_read on public.assertion for select to anon
       exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type <> 'family')
       -- ved en familie skal hele familien må ses, medmindre påstanden kun er en dato
       or exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type = 'family'
-        and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (date_raw is null or private.er_kun_dato(date_raw)) then true
+        and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (calendar is null or calendar in ('gregoriansk', 'juliansk'))
+              and (date_raw is null or private.er_kun_dato(date_raw)) then true
                  else public.entitet_offentlig('family', f.subjekt_id) end)))
     or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
   );
@@ -693,7 +694,8 @@ create policy auth_read on public.assertion for select to authenticated
       exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type <> 'family')
       -- ved en familie skal hele familien må ses, medmindre påstanden kun er en dato
       or exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type = 'family'
-        and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (date_raw is null or private.er_kun_dato(date_raw)) then true
+        and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (calendar is null or calendar in ('gregoriansk', 'juliansk'))
+              and (date_raw is null or private.er_kun_dato(date_raw)) then true
                  else public.entitet_offentlig('family', f.subjekt_id) end)))
     or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
   );

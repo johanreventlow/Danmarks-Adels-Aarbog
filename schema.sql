@@ -10279,14 +10279,26 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.family_par_offentligt(bigint) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authenticated;
--- Fri tekst på vielser følger hele familien (#883): er teksten kun en dato? Bygger på importens lukkede ordliste, private.fact_create_har_sted. Den
--- tillader ét mærke (f., død, † …) foran datoen; her står der altid et i forvejen, så en tekst med sit eget mærke afvises: den kan handle om en
--- anden. NULL og tekst uden et ciffer er ikke en dato. Bruges af politikkerne på assertion (db-rls.sql); i private uden USAGE til klientrollerne.
+-- Er teksten kun en dato (#883)? Lukket grammatik; store og små bogstaver er lige gode, og alt andet afvises, også NULL:
+--   tekst   = [gift|viet|skilt ] udtryk                    højst 60 tegn, kun almindelige, enkelte mellemrum
+--   udtryk  = [ca.|o.|omkr.|før|efter ] dato  |  dato–dato (også med bindestreg)  |  mellem dato og dato
+--           | mellem dag og dag måned år      |  år/år (1670/71)
+--   dato    = dag måned år | dag/måned år | dag.måned.år | måned år | år, evt. fulgt af »?« eller »(?)«
+--   dag 1-31 (evt. punktum), månedsnummer 1-12, år 100-2099; måned = hele navnet eller bogens forkortelse med eller uden punktum
+-- Kun ord om parret selv må stå foran, for »født«, »død«, »†« o.l. kan handle om en anden. Uafhængig af importens ordliste
+-- (private.fact_create_har_sted): den kan udvides, uden at det ændrer, hvad gæster ser. Eksempler: tests/fixtures/kun-dato.json.
+-- To udtryk og ikke ét: det første rammer næsten alt og er tre gange hurtigere end et samlet. Bruges af politikkerne på assertion (db-rls.sql).
 CREATE OR REPLACE FUNCTION private.er_kun_dato(p_tekst text)
-RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
-BEGIN
-  RETURN p_tekst IS NOT NULL AND p_tekst ~ '[0-9]' AND NOT private.fact_create_har_sted('† ' || p_tekst);
-END $$;
+RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT p_tekst IS NOT NULL AND length(p_tekst) <= 60
+     AND (p_tekst ~* ('^' || par || '(?:(?:ca[.]|o[.]|omkr[.]|f[øØ]r|efter) )?' || dato || '$')
+       OR p_tekst ~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
+                          || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || '))$'))
+    FROM (SELECT *, '(?:(?:' || dag || '(?:[.]? ' || maaned || ' |/' || nr || ' |[.]' || nr || '[.])|' || maaned || ' )?' || aar || '(?: ?[?]| ?[(][?][)])?)' AS dato
+            FROM (SELECT '(?:(?:gift|viet|skilt) )?' AS par, '(?:0?[1-9]|[12][0-9]|3[01])' AS dag, '(?:0?[1-9]|1[0-2])' AS nr, '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})' AS aar,
+                    '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
+                    || '|(?:jan|febr?|apr|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)' AS maaned) led) d
+$$;
 REVOKE ALL ON FUNCTION private.er_kun_dato(text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.er_kun_dato(text) TO anon, authenticated;
 -- Kodereview 36 P6: FK'en til assertion uden indeks gav en fuld scanning af conclusion pr. slettet påstand

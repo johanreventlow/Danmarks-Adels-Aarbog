@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# Fri tekst på vielser: prod-scriptet for blokken vielse-tekst i db-migrations.sql. Vielsesreglen (§121) og datoreglen (§120) skal være i prod
+# Fri tekst på vielser: prod-scriptet for blokken vielse-tekst i db-migrations.sql. Vielsesreglen (§121) skal være i prod
 # først. Køres efter projektejerens ja, fra et rent checkout af det godkendte commit. Runbook: docs/runbooks/2026-12-26-vielse-tekst-ddl.md.
 # Bygget efter tools/vielse-synlighed-ddl/koer-blok.zsh; forbindelsen efter tools/import-dato-omkring-ddl/koer-blok.zsh.
 #
@@ -8,6 +8,7 @@
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh --generalproeve <dumpfil>      hele forløbet på en LOKAL kopi; rører ikke prod
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh --foer                         læsende før-kontrol mod prod (READ ONLY-transaktion)
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh --jeg-mener-det                blokken i prod
+#   zsh tools/vielse-tekst-ddl/koer-blok.zsh --jeg-mener-det --uden-dato-ok  det samme, selv om nogle vielser fremover vises uden dato
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh --efter                        læsende efterkontrol mod prod (verify-enhed og gæstekontrol)
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh fortryd-ddl                    TØRLØB for tilbagerulningen
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det    tilbagerulning i prod (reglen fra før)
@@ -17,7 +18,8 @@
 #
 # --jeg-mener-det kræver først en frisk sikkerhedskopi (kraev-frisk, docs/runbooks/sikkerhedskopi.md) og kører derefter foer.sql,
 # blokken, verify-enheden og gaest.sql i ÉN transaktion (psql -X -1). Stopper en af dem, er intet ændret. fortryd-ddl kræver også en
-# frisk kopi og kører tilbagerulningen på samme måde.
+# frisk kopi og kører tilbagerulningen på samme måde. Ville en vielse miste sin dato, stopper udrulningen (VT_FOER_UDEN_DATO), medmindre
+# --uden-dato-ok er givet; tallet står i --foer og generalprøven (ANTAL vielser_uden_dato).
 #
 # Før enhver forbindelse: blokken og verify-enheden udtrækkes fra checkoutet (præcis ét par hver), og de fem SHA-256 nedenfor
 # skal passe. Ukendte eller ekstra argumenter afvises med exit 2.
@@ -34,11 +36,11 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=2bc5003c016e66ae1d8673ffec8ffdbb1cce5d0a550bcf85ad410599472c0d26
-SHA_FOER=ffff30de988a1c8bcd38fe23bb4722514600f0f174bd6712f5b700ad1d4f394a
+SHA_BLOK=a9497834dc7c3e65f21e21ecbafc2d824564b2dbda2581d0bd67d894844efa09
+SHA_FOER=1eaabf4abe64999f682daeaf09b257d8b3d5cdf5cb1f58d02886d774ddb24f48
 SHA_FORTRYD=1114f550cb3c52a462af3499c17149aa018554a148c285b4f834197d871f7c94
-SHA_GAEST=116c8acc15f8cd3bf728507d88bac66cd24fbf968ab9ce9b3475fcc57d505e13
-SHA_ENHED=d5b904c8fbc768172d96855006e40ef0d5ae072aeba81c497333c0c4b732bc88
+SHA_GAEST=eaf4eed37d278e7e2a1d42d68eb246546be21ce775b50353dbedf3bfd1236b0b
+SHA_ENHED=f8f223cd9325feed266798f200f918183fd1104832d97e3505a6426ba055d346
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven: så længe kan læsere vente, og gæsten har 3 s
 VENTEDE_LAASE='laas_AccessExclusiveLock_assertion laas_AccessExclusiveLock_fact_stedform'
@@ -48,10 +50,10 @@ FRI_MB=2048          # mindste fri plads til generalprøven
 KALD="zsh tools/vielse-tekst-ddl/koer-blok.zsh"
 GPDB=''; GP_OK=0; HALV=''; RYDDET=0
 stop() { print -u2 -- "STOP $1: $2"; exit 1; }
-brug() { print -u2 "Brug: $KALD [--backup | --generalproeve <dumpfil> | --foer | --jeg-mener-det | --efter | fortryd-ddl [--jeg-mener-det]]"; exit 2; }
+brug() { print -u2 "Brug: $KALD [--backup | --generalproeve <dumpfil> | --foer | --jeg-mener-det [--uden-dato-ok] | --efter | fortryd-ddl [--jeg-mener-det]]"; exit 2; }
 
 # --- argumenter (præcis én form; alt andet afvises) ----------------------------------------------------------------------
-TILSTAND=''; DUMP=''
+TILSTAND=''; DUMP=''; UDEN_DATO=stop
 if (( $# == 0 )); then TILSTAND=toerloeb
 elif (( $# == 1 )); then
   case $1 in
@@ -61,7 +63,8 @@ elif (( $# == 1 )); then
   esac
 elif (( $# == 2 )); then
   if [[ $1 == fortryd-ddl && $2 == --jeg-mener-det ]]; then TILSTAND=fortryd
-  elif [[ $1 == --generalproeve && -n $2 && $2 != -* ]]; then TILSTAND=generalproeve; DUMP=$2
+  elif [[ $1 == --jeg-mener-det && $2 == --uden-dato-ok ]]; then TILSTAND=deploy; UDEN_DATO=ok
+  elif [[ $1 == --generalproeve && -n $2 && $2 != -* ]]; then TILSTAND=generalproeve; DUMP=$2; UDEN_DATO=ok
   else brug; fi
 else brug; fi
 
@@ -223,6 +226,10 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
   faelder
   if (( rc )); then
     koder $ud.fejl.txt
+    if grep -qF 'VT_FOER_UDEN_DATO:' $ud.fejl.txt; then
+      grep -E '^ANTAL (paastande_skjules|vielser_uden_dato) [0-9]+$' $ud.txt || true
+      stop VT_UDEN_DATO "så mange vielser ville miste deres dato; intet er ændret. Se datoerne efter i Redaktionen, eller tilføj --uden-dato-ok"
+    fi
     if tabt $rc $ud.fejl.txt; then
       stop VT_UDFALD_UKENDT "forbindelsen gik tabt under $navn. $UKENDT"
     fi
@@ -236,7 +243,7 @@ laeg_paa() {  # <navn>: foer.sql, blokken, verify-enheden og gæstekontrollen i 
   slut_tid blok
   # Låsene holdes til COMMIT, altså også mens verify-enheden og gæstekontrollen kører: blok_til_commit er tiden, læsere kan vente.
   # Derfor den korte gæstekontrol her (vtddl.kort); --efter og generalprøven kører den fulde bagefter, uden for låsen.
-  transaktion $1 -c "SELECT set_config('vtddl.kort', 'ja', true)" -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql -f $T/gaest.sql \
+  transaktion $1 -c "SELECT set_config('vtddl.kort', 'ja', true)" -c "SELECT set_config('vtddl.uden_dato', '$UDEN_DATO', true)" -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql -f $T/gaest.sql \
     -c "SELECT 'MAAL blok_til_commit ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('vtddl.start')::timestamptz), 1) || ' ms'"
   grep -qF 'OK gaest: ' $UD/$1-$STEMPEL.txt || stop VT_OK_MANGLER "gæstekontrollens OK-linje mangler i $1. $SE_EFTER"
   grep -qF 'OK: vielse-tekst — ' $UD/$1-$STEMPEL.fejl.txt || stop VT_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
@@ -253,6 +260,7 @@ rul_tilbage() {  # <navn>: tilbagerulningen, og at funktionen er væk, i én tra
 case $TILSTAND in
   foer)
     laes foer $T/foer.sql 'OK foer: ' || stop VT_FOER "før-kontrollen er ikke grøn; intet er ændret (udskrift $UD/foer-$STEMPEL.fejl.txt)"
+    grep -qx 'ANTAL vielser_uden_dato 0' $UD/foer-$STEMPEL.txt || print "BEMÆRK VT_UDEN_DATO: udrulningen stopper, medmindre --uden-dato-ok er givet; se datoerne efter i Redaktionen først"
     a=($UD/$PRAEFIKS-*-foer-vielse-tekst.dump.antal(NOn))
     if (( ! $#a )) || [[ ! -f ${a[1]%.antal} ]]; then print "BEMÆRK VT_INGEN_BACKUP: der er ingen backup fra --backup; tag en, før blokken lægges på"
     elif cmp -s $a[1] <(grep '^ANTAL change_' $UD/foer-$STEMPEL.txt); then print "OK backup_passer: der er ikke gemt noget siden ${${a[1]:t}%.antal}"
