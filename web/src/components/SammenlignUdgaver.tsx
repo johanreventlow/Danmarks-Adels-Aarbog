@@ -5,7 +5,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from 'react';
 import {
   buildMatchFrame, collapseSameAs, previewSammeSom, rydPreviewSammeSomCache, parseYear, defaultCfg,
-  holdLinjeloeseUde, udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver, sammeSomRetning, udgaveAarOpslag,
+  afstemUdeholdte, udeholdtOversigt, udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver, sammeSomRetning, udgaveAarOpslag,
   type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild, kanFortrydesTekst,
 } from '@daa/core';
 import {
@@ -264,9 +264,10 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   // ægtefælle, der selv er født efter (men gift med en fra før), vurderes på sit eget år.
   const personerMedKilde = useMemo(() => {
     const aarByKilde = new Map(sources.map((s) => [s.id, s.aar ?? null]));
-    const arvet = udledKilderForAegtefaeller(markerFoedtEfterAndreUdgaver(holdLinjeloeseUde(personer, familieGraf), aarByKilde), familieGraf.unions);
+    const arvet = udledKilderForAegtefaeller(markerFoedtEfterAndreUdgaver(afstemUdeholdte(personer, familieGraf), aarByKilde), familieGraf.unions);
     return markerFoedtEfterAndreUdgaver(arvet, aarByKilde);
   }, [personer, sources, familieGraf]);
+  const udeholdt = useMemo(() => udeholdtOversigt(personerMedKilde), [personerMedKilde]);
 
   const matchCfg = useMemo(() => ({ ...defaultCfg(), evidensNormaliseret: true }), []);
   // Udgavens årstal pr. person (den nyeste, hvis personen står i flere) — afgør retningen af nye
@@ -761,6 +762,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
           {f.afklaret + f.nye} af {f.total} afklaret ({f.afklaret} matchet · {f.nye} nye) · {f.staerke} stærke kandidater · {f.gennemse} til gennemsyn · {f.formodetNye} formodet nye
         </p>
       )}
+      {udeholdt && <p style={{ fontSize: '.9em', color: T.inkMuted }}>{udeholdt}</p>}
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.35rem', margin: '.75rem 0' }}>
         <button type="button" onClick={() => setAktivFane('arbejdsliste')}

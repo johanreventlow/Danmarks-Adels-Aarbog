@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
-  buildMatchFrame, holdLinjeloeseUde, matchLivsdato, matchUdgaver, sammeSomRetning, udgaveAarOpslag, udledKilderForAegtefaeller,
+  afstemUdeholdte, buildMatchFrame, matchLivsdato, matchUdgaver, sammeSomRetning, udeholdtOversigt, udgaveAarOpslag, udledKilderForAegtefaeller,
   type MatchFrame, type RedMatchPerson, type ParentChild, type Union,
 } from '@daa/core';
 import { CenterMsg } from '../../components/CenterMsg';
@@ -84,13 +84,16 @@ function SammenlignVisning() {
 
   const byId = useMemo(() => new Map(personer.map((p) => [String(p.id), p])), [personer]);
 
+  const afstemt = useMemo(() => afstemUdeholdte(personer, { unions, parentChild }), [personer, unions, parentChild]);
+  const udeholdt = useMemo(() => udeholdtOversigt(afstemt), [afstemt]);
+
   // Selve matchen (O(n) over ~922 personer) afhænger kun af personsæt + valgt ny kilde — hold
   // den adskilt fra afviste/linkede, så en afvisning ikke gen-scanner hele matcheren.
   const framed = useMemo(() => {
     if (nyKildeId == null) return null;
     const framesA: MatchFrame[] = [], framesB: MatchFrame[] = [], aIds: string[] = [];
     // En ægtefælle uden eget nummer holdes ude sammen med den, hun er gift med (som web).
-    const udenfor = new Set(udledKilderForAegtefaeller(holdLinjeloeseUde(personer, { unions, parentChild }), unions).filter((p) => p.udenforMatchning).map((p) => p.id));
+    const udenfor = new Set(udledKilderForAegtefaeller(afstemt, unions).filter((p) => p.udenforMatchning).map((p) => p.id));
     for (const p of personer) {
       // Linjer uden modpart i den anden udgave (omstridt gren_af, fx DAA 1939s fyenske Linje)
       // og slægter uden stamtavle i den anden udgave holdes helt ude af matchningen — hverken arbejdsemne eller kandidat (som web).
@@ -100,7 +103,7 @@ function SammenlignVisning() {
       else framesB.push(f);
     }
     return { pairs: matchUdgaver(framesA, framesB), aIds };
-  }, [personer, unions, parentChild, nyKildeId]);
+  }, [personer, afstemt, unions, nyKildeId]);
 
   const arbejdsliste = useMemo(() => {
     if (!framed) return null;
@@ -162,6 +165,8 @@ function SammenlignVisning() {
               {f.afklaret} af {f.total} afklaret · {f.staerke} stærke · {f.gennemse} til gennemsyn · {f.formodetNye} formodet nye
             </Body>
           ) : null}
+
+          {udeholdt ? <Body size={13} color={Colors.inkMuted} style={{ marginTop: 4 }}>{udeholdt}</Body> : null}
 
           {aabne.map((person) => {
             const a = byId.get(person.aId);

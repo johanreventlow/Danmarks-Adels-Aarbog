@@ -6,7 +6,7 @@ const mockHent = { graf: jest.fn() };
 let mockUdenfor: string[] = [];
 let mockChange: { subjektId?: string; payload?: unknown } | null = null;
 const mockPerson = (id: string, navn: string, sourceIds: number[]) => ({
-  id, navn, fuldtNavn: navn, sourceIds, koen: 'k',
+  id, navn, fuldtNavn: navn, sourceIds, koen: 'k', bogReferencer: [],
   foedsel: { date_min: '1700-01-01', date_max: '1700-12-31' }, doed: { date_min: '1760-01-01', date_max: '1760-12-31' },
 });
 
@@ -17,7 +17,7 @@ jest.mock('../../data/redaktionRead', () => ({
     // Ægtefællen uden eget nummer i 1939-bogen; hendes mand (40) står i den.
     mockPerson('28', 'Rigmor Prøvesen', [2]), mockPerson('41', 'Rigmor Prøvesen', []),
     { ...mockPerson('40', 'Bent Attrap', [1]), koen: 'm' },
-  ]).map((p) => ({ ...p, udenforMatchning: mockUdenfor.includes(p.id) })),
+  ]).map((p) => ({ ...p, udenforMatchning: mockUdenfor.includes(p.id), ...(mockUdenfor.includes(p.id) ? { slaegtUdenModpart: true } : {}) })),
   fetchIkkeSammeSomPar: async () => [],
   fetchSammeSomPar: async () => [],
   fetchFamilyGraph: () => mockHent.graf(),
@@ -66,6 +66,7 @@ describe('»Bekræft samme« på mobilen', () => {
     mockUdenfor = ['40'];
     const view = render(<SammenlignUdgaver />);
     await waitFor(() => expect(view.getAllByText('Bekræft samme').length).toBe(1)); // kun Anna; Rigmor er gift med 40
+    expect(view.getByText(/^1 person er holdt ude, fordi/)).toBeTruthy();
   });
   it('en ventende ændring overlever ikke et brugerskift', async () => {
     const view = render(<SammenlignUdgaver />);
