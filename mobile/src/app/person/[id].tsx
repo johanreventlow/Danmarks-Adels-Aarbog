@@ -256,7 +256,9 @@ export default function PersonScreen() {
               {/* Med flere slægter siger siden personens egen; en ægtefælle uden linje får ingen (som web). */}
               {slaegter.length > 1 ? personSlaegter(model, person.id, slaegter).map(({ navn, slaegt }) => (
                 <Pressable key={slaegt.slug} accessibilityRole="link" accessibilityLabel={`Slægten ${navn}`} hitSlop={8}
-                  onPress={() => router.push(`/slaegt/${slaegt.slug}`)} style={[styles.badge, styles.badgeBordered]}>
+                  onPress={() => router.push(`/slaegt/${slaegt.slug}`)} style={[styles.badge, styles.badgeBordered, styles.linjeBadge]}>
+                  {/* Uden linje i slægten er der intet linjemærke at bære våbnet: så står det her. */}
+                  {model.lineage?.udenLinje?.[person.id]?.includes(slaegt.id ?? '') ? <LinjeMaerke personId={person.id} linjeId={null} slaegtSlug={slaegt.slug} /> : null}
                   <BtnLabel size={11} color={Colors.bordeaux}>{navn}</BtnLabel>
                 </Pressable>
               )) : null}
@@ -556,10 +558,10 @@ function PersonRaekke({ navn, aar, vielse, noter, skilt, konf, uenig, kunI, kunI
 
 // Linjemærkets lille våben (linjens eget, ellers slægtens; data/vaaben.ts), i egne farver som web's mærker.
 // Dekorativt: linjenavnet står ved siden af. Egen komponent, fordi skærmen beregner linjerne efter sin tidlige return.
-function LinjeMaerke({ personId, linjeId }: { personId: string; linjeId: string | null }) {
+function LinjeMaerke({ personId, linjeId, slaegtSlug }: { personId: string; linjeId: string | null; slaegtSlug?: string }) {
   const aux = useStore((s) => s.aux);
-  // Linjens egen slægt; kendes den ikke, personens, når der er præcis én.
-  const slug = useStore((s) => (s.model && s.slaegter.length > 1 ? linjensSlug(s.model, linjeId, s.slaegter) ?? vaabenSlug(s.model, personId, s.slaegter) : STANDARD_SLAEGT));
+  // Den angivne slægt; ellers linjens egen; kendes den ikke, personens, når der er præcis én.
+  const slug = useStore((s) => slaegtSlug ?? (s.model && s.slaegter.length > 1 ? linjensSlug(s.model, linjeId, s.slaegter) ?? vaabenSlug(s.model, personId, s.slaegter) : STANDARD_SLAEGT));
   const [maerke] = useLinjeMaerker(slug ? aux : null, slug ?? STANDARD_SLAEGT, [linjeId]);
   return maerke ? (
     <SignedImage uri={maerke.thumbUri || maerke.uri} style={styles.linjeMaerke} contentFit="contain" accessible={false} />
