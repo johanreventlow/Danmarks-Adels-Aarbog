@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from segment_flok import FOEDT_GRAENSE, TVIVL_ORD, _anden_foer, foedselsaar, uden_parenteser
+from segment_flok import FOEDT_GRAENSE, TVIVL_ORD, _anden_foer, foedselsaar, sen_foedsel, uden_parenteser
 from vielser_klassisk import _MED, _VIELSE, hovedpersonens_aar, vielser
 
 _AAR = re.compile(r"(?<!\d)([12]\d{3})(?!\d)")
@@ -93,7 +93,10 @@ def kan_vaere_en_andens(praedikat: str, tekst: str, aar: set[int]) -> bool:
         return True
     if praedikat not in _EGET_MAERKE or not (maerker := list(_EGET_MAERKE[praedikat].finditer(egen))):
         return False
-    if praedikat in _DOED and aar:
+    if praedikat in _DOED:
+        # Har modellen udeladt året, gælder det, der står ved korset; er der intet sikkert, er enhver modsigelse mulig.  Et sent fødselsår tæller også i en parentes.
+        if not (aar := aar or {a for a in (hovedpersonens_aar(tekst)[1],) if a}) or sen_foedsel(tekst[:len(egen)]):
+            return True
         # En begravelse eller et skifte kan falde året efter; et senere årstal er enten en andens eller modsiger døden.  Det gælder også vielsens år.
         vielsesaar = [a for v in vielser(tekst) for a in _AAR.findall(_MED.split(v["tekst"], maxsplit=1)[0])]
         if any(int(a) > max(aar) + 1 for a in [*_AAR.findall(egen, maerker[0].end()), *vielsesaar]):

@@ -129,6 +129,10 @@ def status(v: dict, hoved: tuple[int | None, int | None], foraelder_doed: int | 
         return "mulig_nulevende"
     if v["vielsesaar"] is not None:
         return "voksen_ved_vielsen" if v["vielsesaar"] <= VOKSEN_GRAENSE else "mulig_nulevende"
+    # Kun levetiden er tilbage som bevis.  Et årstal efter grænsen, sikkert eller ej, modsiger den, også når hovedpersonens død er ukendt.
+    med = _MED.search(v["tekst"])
+    if any(int(a) > VOKSEN_GRAENSE for a in re.findall(r"(?<![0-9])(?:1[0-9]{3}|20[0-9]{2})(?![0-9])", egen + " ¤ " + v["tekst"][:med.start() if med else None])):
+        return "mulig_nulevende"
     if (doed is not None and doed <= VOKSEN_GRAENSE) or (foedt is not None and foedt <= HOVEDPERSON_FOEDT_GRAENSE):
         return "hovedpersonens_levetid"
     if foraelder_doed is not None and foraelder_doed < HOVEDPERSON_FOEDT_GRAENSE:

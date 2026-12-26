@@ -158,6 +158,7 @@ Intet, når koden merges. Hver kørsel mod prod kræver projektejerens særskilt
 - **Den grønne kopi kan ikke give facit.** Prøveprogrammet målte hverken antal eller tid pr. trin, og kodesummen ændres, når `Bogstart` kommer til. Facit kræver en ny, frisk kopi og en testkonto.
 - **Dødslisten** sammenlignes lige før kædetrinnene `s5` og `s6`, ikke ved gruppernes grænse: ægtefællernes personaer oprettes inde i gruppen `aegtefaeller`. Godkendelsen er bundet til de sorterede
   linjer, ikke til den viste side, for siden kan ikke dannes, før personerne findes. Ægtefællens nøgle består af postens og tekststykkets plads i bogen og er derfor ens på alle kopier.
+- **Dødslisten skal også vise** dem, der kun er døde på et bekræftet dødsår og ikke har et eget, sikkert fødselsår. En andens dødsår, som reglerne ikke genkender, kan kun ses dér.
 - **Kildens id** var 7 på kopien, men kan blive et andet i prod. Ingen sum i facit må afhænge af det.
 - **7b-bundne værdier** findes også uden for navnene: kilde-id 1 i `opret.sql`, `relationspersona` og `laesning`, og profilens id i `tilstand.sql`. Prøven af, hvad `Bogstart` kan nå, skal dække dem.
 - **R's forbindelse** sætter ikke selv `sslmode`. `verify-full` og certifikatet skal derfor stå i miljøet (`PGSSLMODE`, `PGSSLROOTCERT`), og en prøve skal vise, at de når frem til R.

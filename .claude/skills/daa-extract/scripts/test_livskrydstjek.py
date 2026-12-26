@@ -176,6 +176,10 @@ def test_en_andens_aar_bekraeftes_ikke_ad_nogen_af_de_to_veje():
         ("person.death", "3. Else, opkaldt efter Ida Fiktiv † 1890.", "†"),                                # modellen udelod året
         ("person.death", "3. Else, opkaldt efter Ida Fiktiv † i Testby 1890.", "† i Testby"),
         ("person.death", "3. Ole Prøve, 1864 Major † 1890; g. 1945 m. Eva Digt.", "† 1890"),
+        ("person.death", "3. Ole Prøve, 1864 Major † 1890; g. 1945 m. Eva Digt.", "†"),
+        ("person.death", "3. Ole Prøve † 1890; Kammerherre 1931.", "†"),
+        ("person.death", "3. Ole Prøve † i Testby; g. 1945 m. Eva Digt.", "† i Testby"),
+        ("person.death", "3. Else Prøve (f. 1930) † 1890.", "† 1890"),
         ("person.death", "3. Ole, ejer Maleriet af Chr. Fiktiv † 1890.", "† 1890"),
         ("person.death", "3. Ole, ejer Maleriet af Fiktiv † 1890.", "† 1890"),
         ("person.death", "3. Ole Prøve ejer Maleriet af Per Fiktiv † 1890.", "† 1890"),

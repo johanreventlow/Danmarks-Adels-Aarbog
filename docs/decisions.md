@@ -15,7 +15,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   ingen forkert person og intet forkert år blandt første udgaves 225 datoer.
 - **Skærpet 26/12:** en ny kontrol viste, at den stramme læsning kunne bekræfte en andens år, når den enklere sagde nej. Begge veje spørger nu først det samme. Oplysningen bliver et
   kort, når et årstal ikke kan læses, når et senere årstal (også vielsens) modsiger døden, eller når en anden er nævnt ved navn før mærket. Kun når personens eget fødselsår er sikkert,
-  højst 1906 og står før navnet, ses der bort fra navne tidligere i karrieren: da er personen død under alle omstændigheder. Prisen er seks kort mere i DAA 1948. Tilsvarende beviser en
+  højst 1906 og står før navnet, ses der bort fra navne tidligere i karrieren: da er personen død under alle omstændigheder. Har modellen udeladt året, bruges det sikre år ved
+  korset, og findes det ikke, bliver det et kort. Prisen er ni kort mere i DAA 1948. Tilsvarende beviser en
   vielse intet om ægtefællens død, når et årstal i hovedpersonens vielser ligger efter dødsåret, eller hovedpersonen ikke var fyldt 14.
 - **Måling:** 206 datoer mere før skærpelsen (89 fødsler og 117 dødsfald). Nyere poster læses som før; de datoer, der mangler, sættes i Redaktionen.
 

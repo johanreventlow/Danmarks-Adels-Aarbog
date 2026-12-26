@@ -73,6 +73,9 @@ def test_uafsluttet_parentes_meldes_og_goer_ingen_doed():
     ("Per, f. 1880. Gift m. Eva Digt (F.: Bo D. † 1890).", None, "mulig_nulevende"),
     ("Per, f. 1860 † 1900, ca. 1925 g. m. Eva Digt.", None, "mulig_nulevende"),        # et årstal efter døden: et af dem er en andens
     ("Per, f. 1860 † 1900; g. ca. 1925 m. Eva Digt.", None, "mulig_nulevende"),
+    ("Per, f. 1820, ca. 1925 g. m. Eva Digt.", None, "mulig_nulevende"),
+    ("Per, f. 1820; g. ca. 1945 m. Eva Digt.", None, "mulig_nulevende"),
+    ("Per, ca. 1945 g. m. Eva Digt.", 1800, "mulig_nulevende"),
     ("Per, f. 1860 † 1900; g. 1905 m. Eva Digt.", None, "mulig_nulevende"),
     ("Per, f. 1890 † 1960; g. 1825 m. Eva Digt.", None, "mulig_nulevende"),            # trykfejl for 1925
     ("Per, f. 1860 † 1900, bis. 1901. Gift 1885 m. Eva Digt.", None, "voksen_ved_vielsen"),
