@@ -32,15 +32,16 @@ const FORKLARING: Record<string, string> = {
 // Teksten kan være redaktørens egne ord, så den rettes, hvor den er skrevet.
 const udenKilde = (l: BogKontrol) => l.source_id == null
   && (l.tabel === 'public.narrative' || (l.tabel === 'public.change_event' && l.pk?.tabel === 'narrative'));
-const UDEN_KILDE = 'Biografien har ingen kilde og kan ikke dækkes her. Ret den, hvor den er skrevet.';
 const harValg = (l: BogKontrol) => !KUN_OPLYSNING.has(l.grund) && !udenKilde(l);
+// Den ældre udgave uden kilde kan redaktøren intet gøre ved. Derfor skal den være set, før profilen slettes.
+const skalSes = (l: BogKontrol) => l.grund === 'aeldre_udgave' && udenKilde(l);
 /** Linjens indhold som nøgle: en ændret linje er en ny linje og skal besvares igen. */
 const stabil = (x: unknown): string => x && typeof x === 'object'
   ? Array.isArray(x) ? `[${x.map(stabil).join(',')}]`
     : `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${stabil((x as Record<string, unknown>)[k])}`).join(',')}}`
   : JSON.stringify(x);
 export const ubesvarede = (kontrol: BogKontrol[], ladStaa: ReadonlySet<string>): number =>
-  kontrol.filter((l) => harValg(l) && !ladStaa.has(stabil(l))).length;
+  kontrol.filter((l) => (harValg(l) || skalSes(l)) && !ladStaa.has(stabil(l))).length;
 
 /** De opslag, en linje skal bruge for at vise sin tekst: hvert sted for sig, ellers hele feltet. */
 function opslag(l: BogKontrol): BogFund[] {
@@ -199,9 +200,9 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
   const titelId = useId();
   const sted = l.source_id == null && !l.tabel ? 'Om søgningen'
     : `${l.source_id == null ? 'Uden kilde i en bog' : kildeNavn(l.source_id)}${l.side ? `, side ${l.side}` : ''}`;
-  // Advarslen om fortrydelse hører til den ældre udgave, også når den ikke kan dækkes her.
-  const forklaring = udenKilde(l) ? (l.grund === 'aeldre_udgave'
-    ? `En ældre udgave af teksten kan nævne personen. En fortrydelse kan bringe teksten tilbage. ${UDEN_KILDE}` : UDEN_KILDE)
+  const forklaring = skalSes(l)
+    ? 'En ældre udgave af en biografi uden kilde kan nævne personen. Den ligger kun i ændringsloggen og kan ikke dækkes her, heller ikke ved at rette biografien. En fortrydelse kan bringe teksten tilbage.'
+    : udenKilde(l) ? 'Biografien har ingen kilde og kan ikke dækkes her. Ret den, hvor den er skrevet.'
     : l.grund === 'navn_for_almindeligt'
     ? `Navnet står ${l.antal} steder, hvor det kun er ét fornavn. De er ikke set efter.`
     : l.grund === 'navn_ikke_soegt' ? `Der er ikke søgt på forbogstaver og romertal i navnet (${l.antal}).`
@@ -227,6 +228,8 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
       {u.fra == null ? u.sted : <>{u.foer}<mark>{u.sted}</mark>{u.efter}</>}
       {u.afkortet && <span style={daempet}> (kun de første 4.000 tegn vises)</span>}
     </blockquote>)}
+    {skalSes(l) && <label style={{ display: 'block', margin: '6px 0 0' }}>
+      <input type="checkbox" checked={valgt === 'staa'} disabled={lukket} onChange={(e) => vaelg(e.target.checked ? 'staa' : '')} /> Jeg har set, at teksten bliver stående</label>}
     {harValg(l) && <fieldset style={{ border: 0, padding: 0, margin: '6px 0 0' }} disabled={lukket}>
       <legend style={daempet}>Hvad skal der ske med linje {nr}?</legend>
       {[{ id: 'staa', tekst: 'Lad den stå' }, ...valg].map((v) => <label key={v.id} style={{ display: 'block' }}>

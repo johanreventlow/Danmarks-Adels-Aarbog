@@ -100,14 +100,40 @@ it('en biografi uden kilde kan kun vises og har et link til den', async () => {
   expect(screen.getByRole('link', { name: 'Åbn biografien' }).getAttribute('href')).toBe('/redaktion/narrative/8');
   expect(screen.getByRole('button', { name: 'Vis teksten i linje 1' })).toBeTruthy();
 });
-it('en ældre udgave af en biografi uden kilde har ingen valg og kræver intet svar, men advarslen står', async () => {
-  setup(preview(bog({ kontrol: [{ grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel: 'narrative', id: 3 }, kolonne: 'tekst', antal: 2 }] })));
-  await screen.findByText(/En fortrydelse kan bringe teksten tilbage/);
-  expect(screen.getByText(/Biografien har ingen kilde og kan ikke dækkes her\. Ret den, hvor den er skrevet\./)).toBeTruthy();
+const GAMMEL: BogKontrol = { grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel: 'narrative', id: 3 }, kolonne: 'tekst', antal: 2 };
+const SET = 'Jeg har set, at teksten bliver stående';
+const setFelt = () => screen.getByRole('checkbox', { name: SET }) as HTMLInputElement;
+it('en ældre udgave af en biografi uden kilde har ingen valg, men skal ses og krydses af, før der kan slettes', async () => {
+  const p = setup(preview(bog({ kontrol: [GAMMEL] })));
+  await screen.findByText('En ældre udgave af en biografi uden kilde kan nævne personen. Den ligger kun i ændringsloggen og kan ikke dækkes her, heller ikke ved at rette biografien. En fortrydelse kan bringe teksten tilbage.');
+  expect(screen.queryByText(/Ret den, hvor den er skrevet/)).toBeNull();
   expect(screen.queryByRole('radio')).toBeNull();
   // Den gamle udgave kan høre til en slettet biografi, så der er intet link at følge.
   expect(screen.queryByRole('link', { name: 'Åbn biografien' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Vis teksten i linje 1' })).toBeTruthy();
+  await skrivId(); expect(sletKnap().disabled).toBe(true);
+  expect(screen.getByText('1 linje på kontrollisten mangler et svar, før du kan slette.')).toBeTruthy();
+  // Krydset kan først sættes, når teksten er vist.
+  expect(setFelt().disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Vis teksten i linje 1' }));
+  await waitFor(() => expect(setFelt().disabled).toBe(false));
+  fireEvent.click(setFelt()); expect(sletKnap().disabled).toBe(false);
+  fireEvent.click(setFelt()); expect(sletKnap().disabled).toBe(true);
+  expect(p.daek).not.toHaveBeenCalled(); expect(p.loadKildetekstPreview).not.toHaveBeenCalled();
+});
+it('krydset huskes for en uændret linje efter en dækning, men ikke for en ændret', async () => {
+  const kontrol = (antal: number) => [linje(), GAMMEL, { ...GAMMEL, pk: { tabel: 'narrative', id: 4 }, antal }];
+  setup([preview(bog({ kontrol: kontrol(2) })), preview(bog({ kontrol: kontrol(3).slice(1) }), { sha256: 'b'.repeat(64) })]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Vis teksten i de næste 3 linjer' }));
+  await waitFor(() => expect(screen.getAllByRole('checkbox', { name: SET }).every((c) => !(c as HTMLInputElement).disabled)).toBe(true));
+  for (const c of screen.getAllByRole('checkbox', { name: SET })) fireEvent.click(c);
+  fireEvent.click(radio('Dæk stedet')); seDaekning(); fireEvent.click((await bekraeft()).knap);
+  await screen.findByText('1 linje på kontrollisten mangler et svar, før du kan slette.');
+  expect((screen.getAllByRole('checkbox', { name: SET }) as HTMLInputElement[]).map((c) => c.checked)).toEqual([true, false]);
+});
+it('den nuværende biografi uden kilde kræver hverken svar eller kryds', async () => {
+  setup(preview(bog({ kontrol: [{ grund: 'biografi_uden_binding', tabel: 'public.narrative', pk: { id: 8 }, kolonne: 'tekst' }] })));
+  await screen.findByText('Biografien har ingen kilde og kan ikke dækkes her. Ret den, hvor den er skrevet.');
+  expect(screen.queryByRole('checkbox', { name: SET })).toBeNull();
   await skrivId(); expect(sletKnap().disabled).toBe(false);
 });
 it('en ældre udgave af andet end en biografi kan stadig dækkes uden kilde', async () => {
