@@ -1,24 +1,41 @@
 -- KUN LÆSNING (7b L2/L3, tillæg til udgivne personer). Læser importens forslag og det, databasen har, til de lokale værktøjer.
 -- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_key=<nøgle> -v i_planen=<prædikat,prædikat,…> -f <fil>
 -- Output: ÉT JSON-dokument (»daa-faktatillaeg-udtraek/1«) på én linje; samme database giver samme bytes.
--- Ukendt importnøgle: FAKTATILLAEG_IMPORT_UKENDT og intet output.
+-- Ukendt importnøgle: FAKTATILLAEG_IMPORT_UKENDT. Et led i i_planen, der ikke findes i prædikatlisten: FAKTATILLAEG_PRAEDIKAT_UKENDT.
+-- Begge stopper uden output.
 -- Rummer bogtekst og navne: skriv kun til en 0600-fil uden for repoet.
 --
 -- Levende (invariant 8): tekst, fakta og forhold udleveres kun for personer, importen oprettede, hvor hele samme_som-gruppen har
--- levende=false. En partners navn kræver det samme af partnerens gruppe, og en families fakta og en vielses tekst kræver det af
--- alle partnere. »udeladt_ikke_doed« er antallet af importens personer, der er holdt ude af den grund.
+-- levende=false, og ingen i den er privat. »doed« og »gruppe_doed« false betyder derfor »ikke død eller privat«. Kladder (staged)
+-- spærrer ikke. »udeladt_ikke_doed« er antallet af importens personer, der er holdt ude af den grund.
+-- Ægtefæller: en partners navn kræver det samme af partnerens gruppe. En families fakta kræver mindst to mennesker som partnere,
+-- alle døde. En vielses tekst kræver en registreret partner uden for personens gruppe, at alle sådanne er døde, og at de er mindst
+-- lige så mange som de gældende vielsesforslag om personen.
+-- Kendte rester: ét forslag om et uregistreret ægteskab nr. 2 kan ikke afsløres ved tælling, og anden tekst (fx »solgt til …«)
+-- kan nævne uregistrerede personer. Værktøjet må derfor ikke bruges på en bog med nulevende uden ny vurdering.
 \set QUIET on
+\set ON_ERROR_STOP on
 BEGIN READ ONLY;
 SELECT EXISTS (SELECT 1 FROM private.creation_import WHERE import_key = :'import_key') AS kendt \gset
 \if :kendt
 \else
 DO $$ BEGIN RAISE EXCEPTION 'FAKTATILLAEG_IMPORT_UKENDT'; END $$;
 \endif
+-- Et stavet forkert eller tomt led ville ellers stille give færre tekster.
+SELECT cardinality(l.liste) > 0 AND NOT EXISTS (
+         SELECT 1 FROM unnest(l.liste) AS led(navn)
+          WHERE NOT EXISTS (SELECT 1 FROM private.interpretation_predicate p WHERE p.predicate = led.navn)) AS kendte
+  FROM (SELECT string_to_array(:'i_planen', ',') AS liste) l \gset
+\if :kendte
+\else
+DO $$ BEGIN RAISE EXCEPTION 'FAKTATILLAEG_PRAEDIKAT_UKENDT'; END $$;
+\endif
 WITH imp AS (SELECT id, import_key, source_id FROM private.creation_import WHERE import_key = :'import_key'),
 ip AS MATERIALIZED (SELECT u.id FROM imp CROSS JOIN LATERAL unnest(private.import_personer(imp.id)) AS u(id)),
 gr AS MATERIALIZED (SELECT ip.id AS person_id, g.pid FROM ip CROSS JOIN LATERAL public._samme_som_gruppe(ip.id) g),
 grp AS MATERIALIZED (
-  SELECT gr.person_id AS id, jsonb_agg(gr.pid ORDER BY gr.pid) AS gruppe, bool_and(q.levende IS FALSE) IS TRUE AS doed
+  SELECT gr.person_id AS id, jsonb_agg(gr.pid ORDER BY gr.pid) AS gruppe, array_agg(gr.pid) AS medlemmer,
+         bool_and(q.levende IS FALSE AND NOT coalesce(q.privat, false)) IS TRUE AS doed
     FROM gr LEFT JOIN public.person q ON q.id = gr.pid
    GROUP BY gr.person_id),
 -- De personer, der må udleveres indhold om: medlemmerne af importens døde grupper.
@@ -26,10 +43,12 @@ doede AS MATERIALIZED (SELECT DISTINCT gr.pid AS id FROM gr JOIN grp ON grp.id =
 fam AS MATERIALIZED (
   SELECT DISTINCT m.family_id AS id FROM public.family_member m JOIN doede d ON d.id = m.person_id WHERE m.rolle = 'partner'),
 part AS MATERIALIZED (
-  SELECT m.family_id, m.person_id,
-         (SELECT bool_and(q.levende IS FALSE) FROM public._samme_som_gruppe(m.person_id) g
-            LEFT JOIN public.person q ON q.id = g.pid) IS TRUE AS doed
-    FROM fam JOIN public.family_member m ON m.family_id = fam.id AND m.rolle = 'partner'),
+  SELECT m.family_id, m.person_id, g.doed, g.menneske
+    FROM fam
+    JOIN public.family_member m ON m.family_id = fam.id AND m.rolle = 'partner'
+    CROSS JOIN LATERAL (
+      SELECT bool_and(q.levende IS FALSE AND NOT coalesce(q.privat, false)) IS TRUE AS doed, min(x.pid) AS menneske
+        FROM public._samme_som_gruppe(m.person_id) x LEFT JOIN public.person q ON q.id = x.pid) g),
 -- Gældende version pr. fortolkningsnøgle på skrivelisten (en senere afgørelse står ikke selv på listen). Viewet
 -- interpretation_current læses ikke, for det sorterer alle fortolkninger i databasen.
 noegler AS MATERIALIZED (
@@ -66,6 +85,16 @@ f AS MATERIALIZED (
     LEFT JOIN poster ON poster.id = c.id
     LEFT JOIN private.source_persona_identity si
       ON si.source_persona_id = c.source_persona_id AND si.decision_status = 'accepted'),
+-- Må personens vielsestekster udleveres? Teksten nævner ægtefællen, så hver partner uden for gruppen skal være død, og der skal være
+-- mindst lige så mange mennesker blandt dem som forslag. Uden en sådan partner er svaret nej. Regnes én gang pr. person.
+vielse AS MATERIALIZED (
+  SELECT d.id AS person_id,
+         coalesce((SELECT bool_and(mage.doed) AND count(DISTINCT mage.menneske) >= (
+                            SELECT count(*) FROM f v
+                             WHERE v.predicate = 'event.marriage' AND v.status <> 'superseded' AND v.person_id = ANY (d.medlemmer))
+                     FROM part egen JOIN part mage ON mage.family_id = egen.family_id
+                    WHERE egen.person_id = ANY (d.medlemmer) AND mage.person_id <> ALL (d.medlemmer)), false) AS maa
+    FROM grp d WHERE d.doed),
 forslag AS (
   SELECT f.*,
          CASE WHEN f.predicate = ANY (string_to_array(:'i_planen', ','))
@@ -74,11 +103,8 @@ forslag AS (
                -- Uden persona læses kun linjens adelsnavn; ellers kræves en af importens døde personer.
                AND CASE WHEN f.source_persona_id IS NULL THEN f.predicate = 'lineage.adelsnavn'
                         ELSE EXISTS (SELECT 1 FROM grp WHERE grp.id = f.person_id AND grp.doed) END
-               AND NOT (f.predicate = 'event.marriage' AND EXISTS (
-                     SELECT 1 FROM gr
-                       JOIN public.family_member m ON m.person_id = gr.pid AND m.rolle = 'partner'
-                       JOIN part ON part.family_id = m.family_id AND NOT part.doed
-                      WHERE gr.person_id = f.person_id))
+               AND (f.predicate <> 'event.marriage'
+                    OR EXISTS (SELECT 1 FROM vielse WHERE vielse.person_id = f.person_id AND vielse.maa))
               THEN CASE jsonb_typeof(f.value) WHEN 'string' THEN f.value #>> '{}' ELSE f.value->>'raw' END
          END AS tekst
     FROM f),
@@ -94,7 +120,7 @@ fakta AS (
     LEFT JOIN public.conclusion co ON co.target_type = 'fact' AND co.target_id = ft.id
    WHERE (ft.subjekt_type = 'person' AND ft.subjekt_id IN (SELECT id FROM doede))
       OR (ft.subjekt_type = 'family' AND ft.subjekt_id IN
-            (SELECT family_id FROM part GROUP BY family_id HAVING bool_and(doed)))),
+            (SELECT family_id FROM part GROUP BY family_id HAVING bool_and(doed) AND count(DISTINCT menneske) >= 2))),
 forhold AS (
   SELECT r.id, r.subjekt_id, r.objekt_type, r.objekt_id, r.rolle, r.periode_raw,
          (SELECT coalesce(jsonb_agg(DISTINCT c.source_id ORDER BY c.source_id), '[]'::jsonb)
@@ -120,7 +146,8 @@ SELECT jsonb_build_object(
       ORDER BY x.post COLLATE "C", x.predicate COLLATE "C", x.interpretation_key), '[]'::jsonb) FROM forslag x),
   'personer', (SELECT coalesce(jsonb_agg(jsonb_build_object(
         'id', p.id, 'gruppe', grp.gruppe, 'gruppe_doed', grp.doed,
-        -- samme_som går fra alias til den kanoniske række.
+        -- samme_som går fra alias til den kanoniske række. Enhver kant følges uanset konklusionens status, som _samme_som_gruppe
+        -- gør i levende-vagten: gruppen og den kanoniske række må ikke være uenige om, hvem der er samme menneske.
         'kanonisk', NOT EXISTS (SELECT 1 FROM public.relation r WHERE r.rolle = 'samme_som' AND r.subjekt_type = 'person'
                                    AND r.objekt_type = 'person' AND r.subjekt_id = p.id),
         'staged', coalesce(p.staged, false))

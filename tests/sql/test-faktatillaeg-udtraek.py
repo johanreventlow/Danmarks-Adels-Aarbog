@@ -34,6 +34,9 @@ FORBUDT = [
     "Levendetitelord", "Levendenavneord", "Levendefaktaord", "Levendeforholdord", "Levendepartnerord",
     "Levendevielsesord", "Gruppeord", "Gruppetitelord", "Gruppefaktaord", "Gruppeforholdord", "Tvillingeord",
     "Tvillingevielsesord", "Skjultformord", "Relativord",
+    "Ukendtpartsord", "Enpartsmageord", "Enpartsord", "Tomageord", "Andetmageord", "Dobbeltmageord",
+    "Erstattetmageord", "Privattitelord", "Privatnavneord", "Privatfaktaord", "Privatforholdord", "Privatmageord",
+    "Privatpartnerord", "Privatvielsesord",
 ]
 
 fejl: list[str] = []
@@ -44,14 +47,14 @@ def tjek(navn: str, ok: bool, detalje: object = "") -> None:
         fejl.append(f"{navn} {detalje}".rstrip())
 
 
-def psql(*args: str, fil: Path | None = None, sql: str | None = None) -> subprocess.CompletedProcess:
-    kald = ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", *args]
+def psql(*args: str, fil: Path | None = None, sql: str | None = None, stop: bool = True) -> subprocess.CompletedProcess:
+    kald = ["psql", "-q", "-X", "-A", "-t", *(["-v", "ON_ERROR_STOP=1"] if stop else []), *args]
     kald += ["-f", str(fil)] if fil else ["-c", sql]
     return subprocess.run(kald, capture_output=True)
 
 
-def udtraek(import_key: str) -> subprocess.CompletedProcess:
-    return psql("-v", f"import_key={import_key}", "-v", "i_planen=" + ",".join(I_PLANEN), fil=SQL)
+def udtraek(import_key: str, i_planen: str = ",".join(I_PLANEN), stop: bool = True) -> subprocess.CompletedProcess:
+    return psql("-v", f"import_key={import_key}", "-v", f"i_planen={i_planen}", fil=SQL, stop=stop)
 
 
 def main() -> int:
@@ -69,9 +72,17 @@ def main() -> int:
     tjek("ét JSON-dokument på én linje", tekst.count("\n") == 1)
     u = json.loads(tekst)
 
-    ukendt = udtraek(noegler["ukendt"])
-    tjek("ukendt importnøgle afvises", ukendt.returncode != 0 and b"FAKTATILLAEG_IMPORT_UKENDT" in ukendt.stderr
-         and ukendt.stdout.strip() == b"", ukendt.returncode)
+    # Fejl stopper filen selv, også når kalderen glemmer ON_ERROR_STOP.
+    for stop in (True, False):
+        ukendt = udtraek(noegler["ukendt"], stop=stop)
+        tjek("ukendt importnøgle afvises", ukendt.returncode != 0 and b"FAKTATILLAEG_IMPORT_UKENDT" in ukendt.stderr
+             and ukendt.stdout.strip() == b"", f"stop={stop} rc={ukendt.returncode}")
+        for liste in ("", "person.title,,person.birth", "person.title,", "person.title, person.birth",
+                      "person.title,person.hemmeligtord"):
+            r = udtraek(noegler["hoved"], i_planen=liste, stop=stop)
+            tjek("forkert prædikatliste afvises", r.returncode != 0 and b"FAKTATILLAEG_PRAEDIKAT_UKENDT" in r.stderr
+                 and r.stdout.strip() == b"" and b"hemmeligtord" not in r.stderr and b"person." not in r.stderr,
+                 f"stop={stop} liste={liste!r} rc={r.returncode}")
 
     # Formatet.
     tjek("topnøgler", set(u) == NOEGLER[""], sorted(set(u) ^ NOEGLER[""]))
@@ -135,7 +146,8 @@ def main() -> int:
 
     personer = {p["id"]: p for p in u["personer"]}
     pid = {post: et(post, "person.birth")["person_id"] for post in
-           ("ft-a", "ft-obj", "ft-kn", "ft-lev", "ft-grp", "ft-al", "ft-par", "ft-bind")}
+           ("ft-a", "ft-obj", "ft-kn", "ft-lev", "ft-grp", "ft-al", "ft-par", "ft-bind",
+            "ft-v0", "ft-v1", "ft-v2", "ft-vs", "ft-v3", "ft-priv", "ft-pp")}
     tjek("kun importens personer", set(personer) == set(pid.values()), sorted(set(personer) ^ set(pid.values())))
     tjek("fra_importen", et("ft-a", "person.title")["fra_importen"] is True)
     a, al, lev, grp = (personer.get(pid[k], {}) for k in ("ft-a", "ft-al", "ft-lev", "ft-grp"))
@@ -146,8 +158,9 @@ def main() -> int:
          (sorted([-990207, pid["ft-al"]]), False, True), al)
     tjek("levende", lev.get("gruppe_doed") is False, lev)
     tjek("levende i gruppen", (grp.get("gruppe_doed"), grp.get("gruppe")) == (False, sorted([-990202, pid["ft-grp"]])), grp)
-    tjek("udeladt_ikke_doed", u["udeladt_ikke_doed"] == 2, u["udeladt_ikke_doed"])
-    for post in ("ft-lev", "ft-grp"):
+    tjek("privat er som ikke død", personer.get(pid["ft-priv"], {}).get("gruppe_doed") is False)
+    tjek("udeladt_ikke_doed", u["udeladt_ikke_doed"] == 3, u["udeladt_ikke_doed"])
+    for post in ("ft-lev", "ft-grp", "ft-priv"):
         x = et(post, "person.title")
         tjek("ikke død: ingen tekst", x["tekst"] is None and x["fra_importen"] is True, x)
     tjek("adelsnavn på levende", et("ft-lev", "lineage.adelsnavn")["tekst"] is None)
@@ -157,8 +170,22 @@ def main() -> int:
     tjek("vielse med levende partner", et("ft-par", "event.marriage")["tekst"] is None)
     tjek("andre oplysninger på samme person", et("ft-par", "person.title")["tekst"] == "Pargreve")
 
+    def vielser(post: str) -> list:
+        return sorted((f["status"], f["tekst"] or "") for f in forslag.get((post, "event.marriage"), []))
+
+    ingen = ("proposed", "")
+    for navn, post, forventet in (
+            ("vielse uden familie", "ft-v0", [ingen]),
+            ("familie med kun én partner", "ft-v1", [ingen]),
+            ("to vielser, ét registreret ægteskab", "ft-v2", [ingen, ingen]),
+            ("samme ægtefælle på to rækker", "ft-vs", [ingen, ingen]),
+            ("privat partner", "ft-pp", [ingen]),
+            ("to vielser og to døde ægtefæller; erstattet forslag tæller ikke", "ft-v3",
+             [("proposed", "g. 1736 m. Første Prøve"), ("proposed", "g. 1737 m. Anden Prøve"), ("superseded", "")])):
+        tjek(navn, vielser(post) == forventet, vielser(post))
+
     # Fakta og forhold.
-    ude = {pid["ft-lev"], pid["ft-grp"], -990202, -990061, -990208}
+    ude = {pid["ft-lev"], pid["ft-grp"], pid["ft-priv"], -990202, -990061, -990208}
     tjek("ingen fakta fra ikke-døde eller fremmede", not [f for f in u["fakta"] if f["subjekt"][0] == "person" and f["subjekt"][1] in ude])
     tjek("ingen forhold fra ikke-døde eller fremmede", not [r for r in u["forhold"] if r["person_id"] in ude])
     egne = [f for f in u["fakta"] if f["subjekt"] == ["person", pid["ft-a"]]]
@@ -177,11 +204,14 @@ def main() -> int:
 
     # Familier: kun dem, en person i en død gruppe er partner i; familiens fakta kun, når alle partnere er døde.
     fam = {f["id"]: {p["id"]: (p["doed"], p["navn"]) for p in f["partnere"]} for f in u["familier"]}
-    tjek("familierne", set(fam) == {-990601, -990602, -990603, -990604, -990605}, sorted(fam))
+    tjek("familierne", set(fam) == {-n for n in range(990601, 990614) if n != 990607}, sorted(fam))
+    tjek("privat partner uden navn", fam.get(-990613, {}).get(-990213) == (False, None), fam.get(-990613))
+    tjek("kladde spærrer ikke", fam.get(-990609, {}).get(-990211) == (True, "Dobbelt Prøve"), fam.get(-990609))
     tjek("død partner har navn", fam.get(-990601, {}).get(-990203) == (True, "Else Prøvedatter"), fam.get(-990601))
     tjek("levende partner", fam.get(-990602, {}).get(-990204) == (False, None), fam.get(-990602))
     tjek("død partner med levende tvilling", fam.get(-990604, {}).get(-990205) == (False, None), fam.get(-990604))
-    tjek("familiefakta", sorted(f["subjekt"][1] for f in u["fakta"] if f["subjekt"][0] == "family") == [-990601])
+    familiefakta = sorted(f["subjekt"][1] for f in u["fakta"] if f["subjekt"][0] == "family")
+    tjek("familiefakta", familiefakta == [-990611, -990601], familiefakta)
 
     # Referencedata.
     godser = {g["id"]: g for g in u["godser"]}
