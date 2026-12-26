@@ -542,6 +542,25 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 120. En vielse skjules ikke af et barn (#883 B0): blokken `vielse-synlighed` — LIVE i prod (2026-12-26)
+
+PR #934. Må begge ægtefæller ses, ser gæst og medlem vielse og skilsmisse med dato og sted, også når et barn er skjult. Barnet, kilden og noterne er fortsat
+skjult. Ingen data er ændret, og ingen klientkode kræver ændringen.
+
+- **Nyt:** `private.family_par_offentligt(bigint)` (`SECURITY DEFINER`; EXECUTE til `anon` og `authenticated`, som politikkerne kræver, men ingen adgang til
+  skemaet `private`).
+- **Erstattet:** politikkerne `anon_read` og `auth_read` på `fact`, `citation` og `note`.
+- **Kørt af projektejeren** ca. kl. 14.00 fra commit `64de73be` ([runbook](runbooks/2026-12-26-vielse-synlighed-ddl.md)): før-kontrol, blok, verify-enhed og kort
+  gæstekontrol i én transaktion, i første forsøg. Blokkens sha256 er `a861231eaec1…`. Blokken tog 0,7 s, de tre tabeller var låst i højst 1,6 s, hele turen 5,0 s.
+- **Tal:** 9 vielser og 1 skilsmisse i 9 familier er blevet synlige, ingen med fri tekst. Gæst og medlem ser 7.500 fakta. 7.159 ændringssæt og 33.035 hændelser, ens før og
+  efter.
+- **Ét par står i to familier med forskellig vielse** (`uenige_par` 1): den nye har kun årstal og intet sted, den synlige har dag og sted, og de er forenelige. Siden viser
+  fortsat dag og sted.
+- **Kontrol efter:** verify-enheden og den fulde gæstekontrol er grønne ved `--efter`.
+- **Sikkerhedskopi:** én før (kl. 12.13) og én efter (kl. 14.02). Kopier fra før ændringen mangler funktionen: `gendan` med mains `db-rls.sql` stopper med
+  `AELDRE_DATABASE`, til blokken er lagt på kopien.
+- **Tilbagerulning:** `zsh tools/vielse-synlighed-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kræver en frisk sikkerhedskopi.
+
 ## 119. Læsefunktioner til redaktionens Overblik og søgning (#552 etape 3b): blokken `redaktion-etape3` — LIVE i prod (2026-12-26)
 
 PR #931. To nye funktioner, som kun læser, og som kun redaktøren kan bruge. Ingen data, tabeller, indekser eller politikker er ændret, og ingen
