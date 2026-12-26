@@ -13,7 +13,7 @@
 #   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokken import-dato-omkring er rullet tilbage
 #   · <præfiks>_t_… testgrupperne fra test-bogtekst.sh på den opgraderede base.
 set -euo pipefail
-PROD_SQL=9bd43fed68203b48aef2f7616195df02bf739643     # det commit, hvis SQL er i prod (hele id'et)
+PROD_SQL=6433a73f56a82d855e0a915f7ede0738d828e7f1     # det commit, hvis SQL er i prod (hele id'et)
 
 name=${1:?database-praefiks}
 fail() { echo "BOGTEKST_UPGRADE_FAIL: $1" >&2; exit 1; }

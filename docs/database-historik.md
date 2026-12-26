@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§120 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§121 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -542,6 +542,27 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 121. En vielse skjules ikke af et barn (#883 B0): blokken `vielse-synlighed` — LIVE i prod (2026-12-26)
+
+PR #934. Må begge ægtefæller ses, ser gæst og medlem vielse og skilsmisse med dato og sted, også når et barn er skjult. Barnet, kilden og noterne er fortsat
+skjult. Ingen data er ændret, og ingen klientkode kræver ændringen.
+
+- **Nyt:** `private.family_par_offentligt(bigint)` (`SECURITY DEFINER`; EXECUTE til `anon` og `authenticated`, som politikkerne kræver, men ingen adgang til
+  skemaet `private`).
+- **Erstattet:** politikkerne `anon_read` og `auth_read` på `fact`, `citation` og `note`.
+- **Kørt af projektejeren** ca. kl. 14.22 fra commit `64de73be` ([runbook](runbooks/2026-12-26-vielse-synlighed-ddl.md)): før-kontrol, blok, verify-enhed og kort
+  gæstekontrol i én transaktion, i første forsøg. Lagt på før §120 samme dag, men merget senere. Blokkens sha256 er `a861231eaec1…`. Blokken tog 0,6 s, de tre tabeller var låst i højst 1,7 s, hele turen 3,4 s.
+- **Lagt på to gange:** første gang ca. kl. 14.00, rullet tilbage ca. kl. 14.18 på grund af en uklar vejledning, ikke en fejl, og lagt på igen uændret, da projektejeren havde
+  læst teksten fra `--fritekst` og ikke fundet omtale af et skjult barn. Tilbagerulningen holdt låsen i 1,2 s.
+- **Tal:** 9 vielser og 1 skilsmisse i 9 familier er blevet synlige, ingen med fri tekst. Gæst og medlem ser 7.500 fakta. 7.159 ændringssæt og 33.035 hændelser, ens før og
+  efter.
+- **Ét par står i to familier med forskellig vielse** (`uenige_par` 1): den nye har kun årstal og intet sted, den synlige har dag og sted, og de er forenelige. Siden viser
+  fortsat dag og sted.
+- **Kontrol efter:** verify-enheden og den fulde gæstekontrol er grønne ved `--efter`.
+- **Sikkerhedskopi:** én før (kl. 12.13) og én efter den første udrulning (kl. 14.02), med samme blok som nu. Kopier fra før ændringen mangler funktionen: `gendan` med mains `db-rls.sql` stopper med
+  `AELDRE_DATABASE`, til blokken er lagt på kopien.
+- **Tilbagerulning:** `zsh tools/vielse-synlighed-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kræver en frisk sikkerhedskopi.
+
 ## 120. Importen forstår »o. 1550« og »falden 1500«: blokken `import-dato-omkring` — LIVE i prod (2026-12-26)
 
 PR #896. Én funktion har fået en ny krop. Ingen data, tabeller, indekser, politikker eller rettigheder er ændret, og læserne mærker intet:
@@ -639,7 +660,7 @@ PR #915. Et faktum, hvis konklusion er `tilbagetrukket`, læses kun af redaktør
 - **Kontrol efter:** verify-enheden og den fulde gæstekontrol er grønne ved `--efter`.
 - **Sikkerhedskopi:** én lige før og én lige efter. Kopier fra før ændringen mangler funktionen: `gendan` med mains `db-rls.sql` stopper med
   `AELDRE_DATABASE`, til blokken er lagt på kopien.
-- **Tilbagerulning:** `zsh tools/fakta-laeseregel-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; se [runbooken](runbooks/2026-12-25-fakta-laeseregel-ddl.md).
+- **Tilbagerulning:** `zsh tools/fakta-laeseregel-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`, så længe `vielse-synlighed` ikke er lagt på; se [runbooken](runbooks/2026-12-25-fakta-laeseregel-ddl.md).
 
 ## 114. Tilføj, ret og fjern embeder i Redaktionen (#552 etape 2b): blokken `redaktion-etape2` — LIVE i prod (2026-12-24)
 

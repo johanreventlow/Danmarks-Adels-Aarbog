@@ -82797,7 +82797,7 @@ NOTIFY pgrst, 'reload schema';
 -- BEGIN fakta-laeseregel
 -- Læsereglen for fakta følger konklusionens status. Ét delvist indeks, én funktion i private og politikkerne anon_read og auth_read på
 -- fact; påstande, konklusioner, kilder og noter arver reglen gennem deres EXISTS på fact. Ingen data røres. Kan køres igen. Funktionen og
--- indekset er ordret schema.sql's, politikkerne ordret db-rls.sql's. Køres i én transaktion.
+-- indekset er ordret schema.sql's. Politikkerne er afløst af blokken vielse-synlighed, som står efter denne. Køres i én transaktion.
 -- Læsereglen for fakta følger konklusionens status: politikkerne anon_read og auth_read på fact (db-rls.sql) skjuler de fakta, hvis
 -- konklusion er »tilbagetrukket«. Listen slås op som InitPlan, én gang pr. forespørgsel. Funktionen står i private, som klientrollerne
 -- ikke har USAGE på, så den kan ikke kaldes med navn; politikudtrykket kræver kun EXECUTE. SECURITY DEFINER: conclusion har selv en
@@ -82911,6 +82911,74 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 NOTIFY pgrst, 'reload schema';
 -- END redaktion-etape3
+-- BEGIN vielse-synlighed
+-- Vielse og skilsmisse skjules ikke af et barn (#883, B0; design 2026-12-25). Én funktion i private og politikkerne anon_read og auth_read på fact,
+-- citation og note. Ingen data røres. Kan køres igen. Funktionen er ordret schema.sql's, politikkerne ordret db-rls.sql's. Køres i én transaktion.
+-- Vielse og skilsmisse skjules ikke af et barn: må de ses, når familien som helhed ikke må? Ja, når mindst to partnere er registreret, og alle
+-- partnere må ses. Bruges af anon_read og auth_read på fact (db-rls.sql). I private uden USAGE til klientrollerne, som fakta_tilbagetrukne().
+-- plpgsql (sen binding), fordi public.person_offentlig først oprettes i db-rls.sql.
+CREATE OR REPLACE FUNCTION private.family_par_offentligt(p_family_id bigint)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  RETURN (SELECT count(*) >= 2 AND bool_and(public.person_offentlig(m.person_id))
+            FROM public.family_member m WHERE m.family_id = p_family_id AND m.rolle = 'partner') IS TRUE;
+END $$;
+REVOKE ALL ON FUNCTION private.family_par_offentligt(bigint) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authenticated;
+-- Som i blokken fakta-laeseregel: på en frisk base uden db-rls.sql opretter den fil politikkerne.
+DO $vielse_synlighed_politikker$
+BEGIN
+  IF to_regprocedure('public.entitet_offentlig(text,bigint)') IS NOT NULL THEN
+    drop policy if exists anon_read on public.fact;
+    create policy anon_read on public.fact for select to anon
+      using ((public.entitet_offentlig(subjekt_type, subjekt_id)
+          or (subjekt_type = 'family' and faktatype in ('vielse', 'skilsmisse') and private.family_par_offentligt(subjekt_id)))
+        and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
+    drop policy if exists auth_read on public.fact;
+    create policy auth_read on public.fact for select to authenticated
+      using ((public.entitet_offentlig(subjekt_type, subjekt_id)
+          or (subjekt_type = 'family' and faktatype in ('vielse', 'skilsmisse') and private.family_par_offentligt(subjekt_id)))
+        and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
+    drop policy if exists anon_read on public.citation;
+    create policy anon_read on public.citation for select to anon
+      using (exists (select 1 from public.assertion a where a.id = assertion_id
+        and (a.target_type <> 'fact' or exists (select 1 from public.fact f where f.id = a.target_id
+          and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id))))));
+    drop policy if exists auth_read on public.citation;
+    create policy auth_read on public.citation for select to authenticated
+      using (exists (select 1 from public.assertion a where a.id = assertion_id
+        and (a.target_type <> 'fact' or exists (select 1 from public.fact f where f.id = a.target_id
+          and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id))))));
+    drop policy if exists anon_read on public.note;
+    create policy anon_read on public.note for select to anon
+      using (
+        coalesce(privat, false) = false
+        and case
+          -- note på et faktum/relation arver targetets synlighed (cascade gennem dets RLS); ved en familie skal hele familien må ses
+          when target_type = 'fact'     then exists (select 1 from public.fact f     where f.id = target_id
+            and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id)))
+          when target_type = 'relation' then exists (select 1 from public.relation r where r.id = target_id)
+          -- note på en entitet (person/family/sted/…): entitets-reglen, fail-closed på ukendt
+          else public.entitet_offentlig(target_type, target_id)
+        end
+      );
+    drop policy if exists auth_read on public.note;
+    create policy auth_read on public.note for select to authenticated
+      using (
+        coalesce(privat, false) = false
+        and case
+          -- note på et faktum/relation arver targetets synlighed (cascade gennem dets RLS); ved en familie skal hele familien må ses
+          when target_type = 'fact'     then exists (select 1 from public.fact f     where f.id = target_id
+            and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id)))
+          when target_type = 'relation' then exists (select 1 from public.relation r where r.id = target_id)
+          -- note på en entitet (person/family/sted/…): entitets-reglen, fail-closed på ukendt
+          else public.entitet_offentlig(target_type, target_id)
+        end
+      );
+  END IF;
+END
+$vielse_synlighed_politikker$;
+-- END vielse-synlighed
 
 -- BEGIN import-dato-omkring
 -- Ældre årbøger skriver »o. 1550« for omkring 1550 og »falden 1500«, »dræbt 1603« eller »druknet 1872« i stedet for »†«.  Datolæseren læser dem
