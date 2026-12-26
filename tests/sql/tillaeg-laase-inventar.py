@@ -1126,7 +1126,7 @@ def p0_raekkefoelge(a):
             ud.append('(f) løkken med P0 i %s er ændret: læs rækkefølgen, og ret P0_LOEKKER' % vis_navn(n[0]))
         for h in a.ev[n]:
             if (p0(h) or h['art'] == 'kald' and set(a.s.ved_navn[h['data']]) & naar) and (not h.get('alene') or h['loekker'] and not bundet):
-                ud.append('(f) %s kan bede om P0 flere gange i ukendt rækkefølge (schema.sql:%d)' % (vis_navn(n[0]), h['linje']))
+                ud.append('(f) %s kan bede om P0 flere gange i ukendt rækkefølge (schema.sql:%d); er det ét kald, så skriv det som sin egen sætning, PERFORM f(…);' % (vis_navn(n[0]), h['linje']))
     return ud + ['(f) %s tager ikke længere P0: ret P0_LOEKKER' % x for x in sorted(set(P0_LOEKKER) - {n[0] for n in naar})]
 
 
@@ -1275,7 +1275,7 @@ def proev(sql, facit, orden=ORDEN):
             if h['art'] == 'ukendt' or (h['art'] == 'raekke' and h['data'][0].startswith('?')):
                 fejl.append('(læsning) ukendt tabel %s i %s (schema.sql:%d)' % (h['data'], vis_navn(n[0]), h['linje']))
             if h['art'] == 'noegle' and h['data'] not in NOEGLER_UDEN_TEKST:
-                fejl.append('(læsning) låsenøglen i %s (schema.sql:%d) har ikke et kendt, helt navn: %s' % (vis_navn(n[0]), h['linje'], h['data'][1]))
+                fejl.append('(læsning) låsenøglen i %s (schema.sql:%d) har ikke et kendt, helt navn (listen NAVNE; navnet skrives som én fast tekst uden ::text): %s' % (vis_navn(n[0]), h['linje'], h['data'][1]))
     fejl += ['(læsning) ' + x for x in skema.ulaeste]
     noegler, dynamiske = ({h['data'] if art == 'noegle' else h['data'] for h in a.raa if h['art'] == art} for art in ('noegle', 'dynamisk'))
     fejl += ['(læsning) %s har ikke længere låsenøglen %s: ret NOEGLER_UDEN_TEKST' % x for x in sorted(NOEGLER_UDEN_TEKST - noegler)]
@@ -1432,6 +1432,10 @@ def main():
     for x in fejl:
         print('FEJL laase_inventar: ' + x.removeprefix('(e) ' if x == '(e) 0 linjer i facit' else ''))
     print('%s laase_inventar: %d + %d linjer, K3=%d, %d kendte sene advisory-låse, %d kendte omvendte par' % ('FEJL' if fejl else 'OK', tal['n'], tal['m'], tal['k3'], tal['sene'], tal['omvendt']))
+    if any(x.startswith('(e)') for x in fejl):
+        print('HJÆLP (e): listen over låse er ændret, fx af en ny funktion. Se linjerne igennem, kør python3 tests/sql/tillaeg-laase-inventar.py --skriv, og commit .tsv-filen.')
+    if any(not x.startswith('(e)') for x in fejl):
+        print('HJÆLP (øvrige fejl): --skriv hjælper ikke. Læs scriptets hoved: ret funktionens rækkefølge, eller vurdér låsen, og skriv den på den navngivne liste med en grund.')
     return int(bool(fejl))
 
 
