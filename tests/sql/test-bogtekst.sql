@@ -2970,9 +2970,17 @@ CREATE FUNCTION pg_temp.r_aeldre_biografi() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v bigint:=pg_temp.ny_bio(pg_temp.ny_post('R#1','Xylo Beta.'),'Xylo Beta. Gudsøn af Zaxaria Zvita, f. 1730.');
 BEGIN PERFORM pg_temp.ret_biografi(v,'Xylo Beta.'); RETURN pg_temp.eneste_kan_vaelges(jsonb_build_object('tabel','public.change_event','pk',jsonb_build_object('tabel','narrative','id',v)),'aeldre_udgave'); END $$;
 -- Tekst i forekomsten uden for selve posten, og en forekomst, hvis kobling til posten kun er foreslået.
+-- Resten af forekomsten er andres, så den kan kun vælges på stedet, og dens post skal være med i låsene.
 CREATE FUNCTION pg_temp.r_uden_for_posten() RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v_p uuid:=pg_temp.ny_post('R#1','Xylo Beta.','Zaxaria Zvita og hendes slægt. '); v_f text:=pg_temp.eneste_kan_vaelges(jsonb_build_object('source_record_id',v_p),'ligner_ikke_bundet');
-BEGIN RETURN coalesce(v_f,pg_temp.ens('forekomsten',(SELECT o.verbatim_text FROM private.source_record_occurrence o JOIN private.source_observation b ON b.occurrence_id=o.id WHERE b.id=pg_temp.helpost(v_p)),'███████ █████ og hendes slægt. Xylo Beta.'),pg_temp.ens('posten',pg_temp.posttekst(v_p),'Xylo Beta.')); END $$;
+DECLARE v_p uuid:=pg_temp.ny_post('R#1','Xylo Beta.','Zaxaria Zvita og hendes slægt. '); v_o uuid:=(SELECT occurrence_id FROM private.source_observation WHERE id=pg_temp.helpost(v_p)); v_fund jsonb:=jsonb_build_array(jsonb_build_object('tabel','private.source_record_occurrence','pk',jsonb_build_object('id',v_o),'kolonne','verbatim_text')); v_f text;
+BEGIN
+  BEGIN
+    PERFORM pg_temp.som_redaktoer(),public.red_slet_kildetekst_preview(bogtekst_test.id('A'),'{}','{}',v_fund); v_f:='hele forekomsten kan vælges';
+  EXCEPTION WHEN raise_exception THEN v_f:=nullif(split_part(SQLERRM,':',1),'BOGTEKST_FUND_UKENDT'); END;
+  IF NOT private.bogtekst_laasemaengde(bogtekst_test.id('A'),'{}','{}',v_fund)->'poster' ? v_p::text THEN v_f:=concat_ws('; ',v_f,'posten er ikke låst'); END IF;
+  v_f:=coalesce(v_f,pg_temp.eneste_kan_vaelges(jsonb_build_object('source_record_id',v_p),'ligner_ikke_bundet'));
+  RETURN coalesce(v_f,pg_temp.ens('forekomsten',(SELECT verbatim_text FROM private.source_record_occurrence WHERE id=v_o),'███████ █████ og hendes slægt. Xylo Beta.'),pg_temp.ens('posten',pg_temp.posttekst(v_p),'Xylo Beta.'));
+END $$;
 CREATE FUNCTION pg_temp.r_foreslaaet_kobling() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_p uuid:=pg_temp.ny_post('R#1','Zaxaria Zvita Malurthøj, f. 1730.'); v_h uuid:=pg_temp.helpost(v_p); v_f text;
 BEGIN
@@ -2999,7 +3007,8 @@ BEGIN
   PERFORM set_config('session_replication_role','replica',true);
   INSERT INTO public.narrative(subjekt_type,subjekt_id,source_id,tekst) VALUES ('person',bogtekst_test.id('B'),NULL,'Søster til Zaxaria Zvita.') RETURNING id INTO v;
   PERFORM set_config('session_replication_role','origin',true);
-  RETURN pg_temp.eneste_kan_vaelges(jsonb_build_object('tabel','public.narrative','pk',jsonb_build_object('id',v)),'biografi_uden_binding');
+  RETURN coalesce(pg_temp.eneste_kan_vaelges(jsonb_build_object('tabel','public.narrative','pk',jsonb_build_object('id',v)),'biografi_uden_binding'),
+    CASE WHEN EXISTS (SELECT 1 FROM public.change_event e WHERE e.tabel='narrative' AND coalesce(e.efter,e.foer)->>'id'=v::text AND to_jsonb(e)::text ~ 'Zaxaria') THEN 'loggen har navnet' END);
 END $$;
 \endif
 
