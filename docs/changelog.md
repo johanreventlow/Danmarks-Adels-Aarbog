@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-26 — Forprøver til tillægskernen: låseformen holder ikke helt endnu (#883)
+
+To nye prøver undersøger, om et tillæg kan udgives og fortrydes, mens en redaktør arbejder. De ændrer intet i databasen, og begge er med vilje røde,
+til planen er rettet:
+
+- To redaktørhandlinger, »flyt barn« og »vælg forældre«, tager låsene i en rækkefølge, der kan støde sammen med udgivelsen af et tillæg, så den ene
+  af dem stopper med en fejl. Syv handlinger på biografier låser desuden en række, før de åbner ændringsloggen, uden at stå i planens liste.
+- Den forventning, en fortrydelse bindes til, er den samme to gange for en import uden publicerede biografier, men ikke med: skjulningen skriver selv
+  nye rækker i publiceringsloggen med tilfældige id'er.
+
+Listerne over, hvem der låser hvad, står i `tests/sql/tillaeg-laase-inventar.tsv` og bliver kontrolleret mod `schema.sql`.
+
 ## 2026-12-26 — Børnenes pile er væk, og lange lister mangler ikke rækker (#860 R39-08, R39-09, R39-15, R39-17, R39-22)
 
 - Pilene, der flyttede et barn op eller ned, er fjernet i redaktionen. De kunne flytte barnet forkert, og læserne ser børnene i bogens rækkefølge.
