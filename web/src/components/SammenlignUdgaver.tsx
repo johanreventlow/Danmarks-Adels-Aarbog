@@ -5,7 +5,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from 'react';
 import {
   buildMatchFrame, collapseSameAs, previewSammeSom, rydPreviewSammeSomCache, parseYear, defaultCfg,
-  udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver, sammeSomRetning, udgaveAarOpslag,
+  holdLinjeloeseUde, udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver, sammeSomRetning, udgaveAarOpslag,
   type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild, kanFortrydesTekst,
 } from '@daa/core';
 import {
@@ -264,9 +264,9 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   // ægtefælle, der selv er født efter (men gift med en fra før), vurderes på sit eget år.
   const personerMedKilde = useMemo(() => {
     const aarByKilde = new Map(sources.map((s) => [s.id, s.aar ?? null]));
-    const arvet = udledKilderForAegtefaeller(markerFoedtEfterAndreUdgaver(personer, aarByKilde), familieGraf.unions);
+    const arvet = udledKilderForAegtefaeller(markerFoedtEfterAndreUdgaver(holdLinjeloeseUde(personer, familieGraf), aarByKilde), familieGraf.unions);
     return markerFoedtEfterAndreUdgaver(arvet, aarByKilde);
-  }, [personer, sources, familieGraf.unions]);
+  }, [personer, sources, familieGraf]);
 
   const matchCfg = useMemo(() => ({ ...defaultCfg(), evidensNormaliseret: true }), []);
   // Udgavens årstal pr. person (den nyeste, hvis personen står i flere) — afgør retningen af nye
