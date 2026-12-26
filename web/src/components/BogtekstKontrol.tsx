@@ -28,8 +28,11 @@ const FORKLARING: Record<string, string> = {
   intet_navn: 'Der er intet navn at søge efter, så kontrollisten kan mangle steder.',
 };
 
-// Kontrollinjen uden valg: oplysning, eller en biografi uden kilde (den rettes, hvor den er skrevet).
-const udenKilde = (l: BogKontrol) => l.tabel === 'public.narrative' && l.source_id == null;
+// Kontrollinjen uden valg: oplysning, eller en biografi uden kilde, også en ældre udgave af den i ændringsloggen.
+// Teksten kan være redaktørens egne ord, så den rettes, hvor den er skrevet.
+const udenKilde = (l: BogKontrol) => l.source_id == null
+  && (l.tabel === 'public.narrative' || (l.tabel === 'public.change_event' && l.pk?.tabel === 'narrative'));
+const UDEN_KILDE = 'Biografien har ingen kilde og kan ikke dækkes her. Ret den, hvor den er skrevet.';
 const harValg = (l: BogKontrol) => !KUN_OPLYSNING.has(l.grund) && !udenKilde(l);
 /** Linjens indhold som nøgle: en ændret linje er en ny linje og skal besvares igen. */
 const stabil = (x: unknown): string => x && typeof x === 'object'
@@ -196,7 +199,9 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
   const titelId = useId();
   const sted = l.source_id == null && !l.tabel ? 'Om søgningen'
     : `${l.source_id == null ? 'Uden kilde i en bog' : kildeNavn(l.source_id)}${l.side ? `, side ${l.side}` : ''}`;
-  const forklaring = udenKilde(l) ? 'Biografien har ingen kilde og kan ikke dækkes her. Ret den, hvor den er skrevet.'
+  // Advarslen om fortrydelse hører til den ældre udgave, også når den ikke kan dækkes her.
+  const forklaring = udenKilde(l) ? (l.grund === 'aeldre_udgave'
+    ? `En ældre udgave af teksten kan nævne personen. En fortrydelse kan bringe teksten tilbage. ${UDEN_KILDE}` : UDEN_KILDE)
     : l.grund === 'navn_for_almindeligt'
     ? `Navnet står ${l.antal} steder, hvor det kun er ét fornavn. De er ikke set efter.`
     : l.grund === 'navn_ikke_soegt' ? `Der er ikke søgt på forbogstaver og romertal i navnet (${l.antal}).`
@@ -213,7 +218,7 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
   return <li style={boks} aria-labelledby={titelId}>
     <p id={titelId} style={{ margin: 0 }}><b>{nr}. {sted}</b></p>
     <p style={{ margin: '4px 0' }}>{forklaring}</p>
-    {udenKilde(l) && l.pk?.id != null && <p style={{ margin: '4px 0' }}>
+    {udenKilde(l) && l.tabel === 'public.narrative' && l.pk?.id != null && <p style={{ margin: '4px 0' }}>
       <a href={`/redaktion/narrative/${encodeURIComponent(String(l.pk.id))}`} target="_blank" rel="noreferrer">Åbn biografien</a></p>}
     {vis && !uddrag && <button type="button" disabled={henter} onClick={vis} aria-label={`Vis teksten i linje ${nr}`}>Vis teksten</button>}
     {fejlet !== undefined && !uddrag && <p role="alert" style={{ margin: '4px 0' }}>{FEJLET[fejlet]}</p>}

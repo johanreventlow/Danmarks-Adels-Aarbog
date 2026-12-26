@@ -100,6 +100,21 @@ it('en biografi uden kilde kan kun vises og har et link til den', async () => {
   expect(screen.getByRole('link', { name: 'Åbn biografien' }).getAttribute('href')).toBe('/redaktion/narrative/8');
   expect(screen.getByRole('button', { name: 'Vis teksten i linje 1' })).toBeTruthy();
 });
+it('en ældre udgave af en biografi uden kilde har ingen valg og kræver intet svar, men advarslen står', async () => {
+  setup(preview(bog({ kontrol: [{ grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel: 'narrative', id: 3 }, kolonne: 'tekst', antal: 2 }] })));
+  await screen.findByText(/En fortrydelse kan bringe teksten tilbage/);
+  expect(screen.getByText(/Biografien har ingen kilde og kan ikke dækkes her\. Ret den, hvor den er skrevet\./)).toBeTruthy();
+  expect(screen.queryByRole('radio')).toBeNull();
+  // Den gamle udgave kan høre til en slettet biografi, så der er intet link at følge.
+  expect(screen.queryByRole('link', { name: 'Åbn biografien' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Vis teksten i linje 1' })).toBeTruthy();
+  await skrivId(); expect(sletKnap().disabled).toBe(false);
+});
+it('en ældre udgave af andet end en biografi kan stadig dækkes uden kilde', async () => {
+  setup(preview(bog({ kontrol: [{ grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel: 'note', id: 3 }, kolonne: 'indhold' }] })));
+  await screen.findByRole('radio', { name: 'Lad den stå' });
+  expect(radioer()).toEqual(['Lad den stå', 'Dæk hele feltet']);
+});
 it('aeldre_udgave siger, at en fortrydelse kan bringe teksten tilbage', async () => {
   setup(preview(bog({ kontrol: [linje({ grund: 'aeldre_udgave' })] })));
   await screen.findByText(/En fortrydelse kan bringe teksten tilbage, hvis den ikke dækkes/);
