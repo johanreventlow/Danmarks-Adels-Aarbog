@@ -57,6 +57,8 @@ dér er det dækningsfunktionen selv, der prøver hver række.
 - **Kun en gældende binding dækker andres tekst.** I en andens post tæller en fortolkning kun, når dens nyeste version ikke er afvist, og personen er part i den gældende udgave af parterne. Har redaktøren afvist forbindelsen, eller er parten rettet
   til en anden, handler klausulen sandsynligvis om en navnefælle, og en dækning kan ikke fortrydes. Klausulen er da altid en linje på kontrollisten (`rettet_uden_binding`), også uden navn. En afvist relation med personen som part dækkes heller ikke, men vises
   (`anden_oplysning`). Personens **egne** fortolkninger (`source_persona_id`) dækkes stadig i alle versioner. En omtale med rollen `primary` gør kun posten til personens egen, når den ligger på hele posten, ikke på en klausul.
+- **Forekomsten er ikke altid posten.** Er forekomstens tekst (`source_record_occurrence`) præcis postens, dækkes den på de samme pladser. Er den ikke, er resten andres, og intet i den dækkes af sig selv. Den er da en linje på kontrollisten, når posten er berørt, også uden navn,
+  og linjen har postens plads, hvis teksten står dér. En overskrift i en forekomst dækkes kun dér, hvor dens tekst står. De nuværende skrivere gemmer altid de to ens; reglen gælder, hvis en senere ikke gør.
 - **Rettet post.** Klausulernes positioner gælder kun den udgave, klausulsættet hører til (`parent_text_id`). Har den gældende udgaves klausuler ingen binding til personen, dækkes intet i den gældende tekst; posten kommer på kontrollisten
   (`rettet_uden_binding`). At en klausul har samme ordlyd som en bundet i et ældre sæt, er ikke en binding.
 - **Biografien** er bundet til sin post (`narrative_record_publication`). Er den tegn for tegn lig **den udgave, klausulsættet hører til**, dækkes de samme positioner. Ellers, eller uden binding, dækkes intet af sig selv;
@@ -107,7 +109,7 @@ bliver med en begrundelse. En test fejler, når en ny tekst- eller JSON-kolonne 
 
 | Sted i databasen | Hvordan |
 |---|---|
-| `verbatim_text` i `source_record_occurrence`, `source_observation`, `source_observation_text`, `source_mention` | Samme tegnpositioner i alle fire |
+| `verbatim_text` i `source_record_occurrence`, `source_observation`, `source_observation_text`, `source_mention` | Samme tegnpositioner i alle fire; forekomsten kun, når den er præcis posten (3a) |
 | `interpretation.value` og `decision_evidence` | Alle versioner af fortolkninger om personen, og relationer, personen er part i |
 | `reimport_event.payload` | Hændelser for personens egen post og persona: alt undtagen nøglerne nedenfor. Hændelser for andres berørte poster: kun postens tekst (`verbatim_text` og `narrative.text`), og den helt |
 | `reimport_authorization.authorized_elements` og `import_metadata` | Samme elementer efter samme regel |
@@ -201,7 +203,8 @@ Alt med opdigtede personer i en syntetisk testbase:
 11. **Aldrig stille.** For hvert sted, hvor søgningen i 1 stadig finder et af personens ord efter en sletning **uden** valg, skal kontrollisten før sletningen have haft en linje. Et antal (`navn_for_almindeligt`) gælder kun uden for den nærmeste familie. Prøvens søgning deler ikke kode med kontrollisten.
 12. **Andet review (2026-12-26).** Hvert fund er en fast test: skrivemåderne ovenfor, en egen post i en anden liste, når fornavnet står mange steder, en afvist og en rettet forbindelse, et navn kun i en ældre udgave. I bevis 11 må et antal kun forklare et sted med ét fornavn og hverken
    fødselsår, andet fornavn eller andet slægtsnavn.
-13. **Kun mærkede kilder.** For hver tabel, der kan vælges, både som den står og i ændringsloggen: det samme valg dækker, når rækkens kilde er mærket, og intet, når den ikke er.
+13. **Forekomst og post.** Med en andens sætning foran posten, med en rettet post, med en helt anden tekst og med en overskrift: forekomsten er uændret uden valg, linjen har de rigtige pladser, og kun det valgte sted dækkes.
+14. **Kun mærkede kilder.** For hver tabel, der kan vælges, både som den står og i ændringsloggen: det samme valg dækker, når rækkens kilde er mærket, og intet, når den ikke er.
 
 Ændringen i prod kræver sit eget ja, efter en prøve på en lokal kopi.
 

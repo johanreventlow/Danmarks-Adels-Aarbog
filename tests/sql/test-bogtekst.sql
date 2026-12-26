@@ -2225,8 +2225,9 @@ END $t$;
 ROLLBACK;
 \echo OK fjern_slaegtning
 
--- omtale_uden_klausul: posten er ikke delt i klausuler, og forekomsten begynder før posten. Kun selve omtalen dækkes, på den rigtige plads
--- begge steder, og posten står på kontrollisten, også uden andre navne. En hel post, redaktøren vælger, dækkes helt.
+-- omtale_uden_klausul: posten er ikke delt i klausuler, og forekomsten begynder før posten. Kun selve omtalen dækkes, og kun i
+-- posten: forekomsten er ikke præcis posten, så den er sin egen linje. Posten står på kontrollisten, også uden andre navne. En hel post,
+-- redaktøren vælger, dækkes helt.
 BEGIN;
 DO $t$
 DECLARE v_rec uuid:=pg_temp.ny_post('T#4','Zylvester Malurthøj. Plejesøn af Zaxaria Zvita, Nordby.',E'Side 12\n'); v_om uuid:=pg_temp.ny_omtale(v_rec,'Zaxaria Zvita',bogtekst_test.uid('persona1_A'),'other');
@@ -2234,13 +2235,13 @@ DECLARE v_rec uuid:=pg_temp.ny_post('T#4','Zylvester Malurthøj. Plejesøn af Za
 BEGIN
   SELECT * INTO STRICT b FROM private.source_observation WHERE id=pg_temp.helpost(v_rec); SELECT * INTO STRICT o FROM private.source_record_occurrence WHERE id=b.occurrence_id;
   PERFORM pg_temp.skal('omtale_uden_klausul post',pg_temp.stykker(v,'private.source_observation',b.id,b.verbatim_text)::text,'{"Zaxaria Zvita"}');
-  PERFORM pg_temp.skal('omtale_uden_klausul forekomst',pg_temp.stykker(v,'private.source_record_occurrence',o.id,o.verbatim_text)::text,'{"Zaxaria Zvita"}');
+  PERFORM pg_temp.skal('omtale_uden_klausul forekomst',pg_temp.stykker(v,'private.source_record_occurrence',o.id,o.verbatim_text)::text,NULL);
   PERFORM pg_temp.skal('omtale_uden_klausul omtale',pg_temp.som_planlagt('private.source_mention',to_jsonb(m),(SELECT jsonb_agg(x) FROM jsonb_array_elements(v) x WHERE x->>'tabel'='private.source_mention' AND x->'pk'=jsonb_build_object('id',v_om)))->>'verbatim_text',repeat('█',13))
     FROM private.source_mention m WHERE m.id=v_om;
-  PERFORM pg_temp.skal('omtale_uden_klausul kontrol',pg_temp.grunde(v_vis,v_rec),'omtale_uden_klausul');
+  PERFORM pg_temp.skal('omtale_uden_klausul kontrol',pg_temp.grunde(v_vis,v_rec),'navn_staar_stadig,omtale_uden_klausul');
   v:=pg_temp.plan(pg_temp.personaer('A'),ARRAY[v_rec]);
   PERFORM pg_temp.skal('valgt post',pg_temp.stykker(v,'private.source_observation',b.id,'')::text,'{hel}');
-  PERFORM pg_temp.skal('valgt post kontrol',pg_temp.grunde(pg_temp.forhaand(pg_temp.personaer('A'),ARRAY[v_rec]),v_rec),NULL);
+  PERFORM pg_temp.skal('valgt post kontrol',pg_temp.grunde(pg_temp.forhaand(pg_temp.personaer('A'),ARRAY[v_rec]),v_rec),'navn_staar_stadig');
 END $t$;
 ROLLBACK;
 \echo OK omtale_uden_klausul
@@ -3042,6 +3043,67 @@ BEGIN
   v_f:=coalesce(v_f,pg_temp.eneste_kan_vaelges(jsonb_build_object('source_record_id',v_p),'ligner_ikke_bundet'));
   RETURN coalesce(v_f,pg_temp.ens('forekomsten',(SELECT verbatim_text FROM private.source_record_occurrence WHERE id=v_o),'███████ █████ og hendes slægt. Xylo Beta.'),pg_temp.ens('posten',pg_temp.posttekst(v_p),'Xylo Beta.'));
 END $$;
+-- Er forekomstens tekst ikke præcis postens, dækkes intet i den af sig selv, for resten er andres. Linjen har postens plads, når teksten står
+-- dér, og navnene; det valgte sted dækkes og ikke mere.
+CREATE FUNCTION pg_temp.forekomst(p_post uuid) RETURNS text LANGUAGE sql STABLE AS $$ SELECT o.verbatim_text FROM private.source_record_occurrence o JOIN private.source_observation b ON b.occurrence_id=o.id WHERE b.id=pg_temp.helpost(p_post) $$;
+CREATE FUNCTION pg_temp.skaev(p_post uuid,p_steder jsonb,p_sted jsonb,p_vil text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_foer text:=pg_temp.forekomst(p_post); v_f text; v_l jsonb;
+BEGIN
+  SELECT l,fejl INTO v_l,v_f FROM pg_temp.eneste(jsonb_build_object('tabel','private.source_record_occurrence','source_record_id',p_post),'navn_staar_stadig');
+  IF v_f IS NOT NULL OR v_l->'steder' IS DISTINCT FROM p_steder THEN RETURN coalesce(v_f,'linjen har andre steder: '||coalesce((v_l->'steder')::text,'-')); END IF;
+  BEGIN
+    v_f:=coalesce(pg_temp.slet_nu(),pg_temp.ens('forekomsten uden valg',pg_temp.forekomst(p_post),v_foer)); RAISE EXCEPTION 'TILBAGE';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'TILBAGE' THEN v_f:=SQLERRM; END IF; END;
+  IF v_f IS NOT NULL OR p_sted IS NULL THEN RETURN v_f; END IF;
+  -- Med stedet valgt er linjen væk, både i forhåndsvisningen og når det er dækket.
+  PERFORM pg_temp.som_redaktoer();
+  IF public.red_slet_kildetekst_preview(bogtekst_test.id('A'),'{}',ARRAY[p_post],jsonb_build_array(jsonb_build_object('tabel',v_l->'tabel','pk',v_l->'pk','kolonne','verbatim_text')||p_sted))->'kontrol' @> jsonb_build_array(jsonb_build_object('tabel',v_l->'tabel','pk',v_l->'pk')) THEN RETURN 'linjen står der, når stedet er valgt'; END IF;
+  PERFORM pg_temp.vaelg(jsonb_set(v_l,'{steder}',jsonb_build_array(p_sted)));
+  IF EXISTS (SELECT 1 FROM pg_temp.kontrol() k WHERE k @> jsonb_build_object('tabel',v_l->'tabel','pk',v_l->'pk')) THEN RETURN 'linjen står der, når stedet er dækket'; END IF;
+  RETURN pg_temp.ens('forekomsten',pg_temp.forekomst(p_post),p_vil);
+END $$;
+CREATE FUNCTION pg_temp.r_forekomst_egen_post() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v uuid:=pg_temp.ny_post('R#1','Zaxaria Zvita, f. 1730.','Xylo Omega i Nordby. ');
+BEGIN
+  PERFORM pg_temp.omtal(pg_temp.helpost(v),bogtekst_test.uid('persona1_A'),'primary');
+  RETURN pg_temp.skaev(v,'[{"fra":21,"til":28},{"fra":21,"til":44},{"fra":29,"til":34}]','{"fra":21,"til":44}','Xylo Omega i Nordby. '||repeat('█',23));
+END $$;
+CREATE FUNCTION pg_temp.forekomst_andens(p_rettet boolean,p_steder jsonb,p_sted jsonb,p_vil text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE d text[]:=ARRAY['Xylo Beta.','Gift med Zaxaria Omega.','Bor i Nordby.']; v uuid:=pg_temp.ny_post('R#1',array_to_string(d,' '),'Yrsa Omega i Vesterby. '); k uuid[]:=pg_temp.del_post(v,d);
+BEGIN
+  PERFORM pg_temp.omtal(k[2],bogtekst_test.uid('persona1_A'),'spouse');
+  IF p_rettet THEN PERFORM pg_temp.ny_udgave(v,'Xylo Beta. Gift med Zaxaria Omega. Bor i Sønderby.'); END IF;
+  RETURN pg_temp.skaev(v,p_steder,p_sted,p_vil);
+END $$;
+CREATE FUNCTION pg_temp.r_forekomst_andens_klausul() RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.forekomst_andens(false,'[{"fra":34,"til":57},{"fra":43,"til":50}]','{"fra":34,"til":57}','Yrsa Omega i Vesterby. Xylo Beta. ███████████████████████ Bor i Nordby.') $$;
+CREATE FUNCTION pg_temp.r_forekomst_andens_rettet() RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.forekomst_andens(true,'[{"fra":23,"til":71},{"fra":43,"til":50}]','{"fra":43,"til":50}','Yrsa Omega i Vesterby. Xylo Beta. Gift med ███████ Omega. Bor i Nordby.') $$;
+-- Postens tekst står ikke på sin plads: kun navnene kan vælges. Uden navn vises linjen stadig.
+CREATE FUNCTION pg_temp.forekomst_anden(p_tekst text,p_steder jsonb,p_sted jsonb,p_vil text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v uuid:=pg_temp.ny_post('R#1','Zaxaria Zvita, f. 1730.');
+BEGIN
+  PERFORM pg_temp.omtal(pg_temp.helpost(v),bogtekst_test.uid('persona1_A'),'primary'),
+    pg_temp.uden_triggere(format('UPDATE private.source_record_occurrence SET verbatim_text=%L WHERE id=(SELECT occurrence_id FROM private.source_observation WHERE id=%L)',p_tekst,pg_temp.helpost(v)));
+  RETURN pg_temp.skaev(v,p_steder,p_sted,p_vil);
+END $$;
+CREATE FUNCTION pg_temp.r_forekomst_anden_tekst() RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.forekomst_anden('Xylo Omega, gudsøn af Zaxaria.','[{"fra":22,"til":29}]','{"fra":22,"til":29}','Xylo Omega, gudsøn af ███████.') $$;
+CREATE FUNCTION pg_temp.r_forekomst_uden_navn() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.forekomst_anden('Xylo Omega i Nordby.','[]',NULL,NULL) $$;
+-- En overskrift, hvis forekomst har mere eller andet: kun overskriften på sin plads dækkes, og resten søges.
+CREATE FUNCTION pg_temp.overskriftens(p_tekst text,p_vil text,p_linje boolean) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_h uuid; v_o uuid; v_f text; v jsonb;
+BEGIN
+  SELECT b.id,b.occurrence_id INTO STRICT v_h,v_o FROM private.source_observation b JOIN private.source_record_occurrence o ON o.id=b.occurrence_id JOIN private.source_rendition g ON g.id=o.rendition_id WHERE g.source_id=bogtekst_test.id('liste1') AND b.observation_kind LIKE 'header%' ORDER BY b.id LIMIT 1;
+  PERFORM pg_temp.uden_triggere(format('UPDATE private.source_observation SET verbatim_text=''Zvitas linje'',char_to=char_from+12 WHERE id=%L',v_h)),pg_temp.uden_triggere(format('UPDATE private.source_record_occurrence SET verbatim_text=%L WHERE id=%L',p_tekst,v_o)),
+    pg_temp.omtal(v_h,bogtekst_test.uid('persona1_A'),'other');
+  IF EXISTS (SELECT 1 FROM pg_temp.kontrol() k WHERE k->>'tabel'='private.source_record_occurrence' AND k#>>'{pk,id}'=v_o::text)<>p_linje THEN RETURN CASE WHEN p_linje THEN 'ingen linje' ELSE 'linje uden grund' END; END IF;
+  v_f:=pg_temp.slet_nu();
+  RETURN coalesce(v_f,pg_temp.ens('forekomsten',(SELECT verbatim_text FROM private.source_record_occurrence WHERE id=v_o),p_vil));
+END $$;
+CREATE FUNCTION pg_temp.r_overskrift_med_rest() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.overskriftens('Zvitas linje. Zaxaria Zvita, f. 1730.','████████████. Zaxaria Zvita, f. 1730.',true) $$;
+CREATE FUNCTION pg_temp.r_overskrift_anden_tekst() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.overskriftens('Zaxaria Zvita, f. 1730.','Zaxaria Zvita, f. 1730.',true) $$;
+CREATE FUNCTION pg_temp.r_overskrift_ens() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.overskriftens('Zvitas linje','████████████',false) $$;
 CREATE FUNCTION pg_temp.r_foreslaaet_kobling() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_p uuid:=pg_temp.ny_post('R#1','Zaxaria Zvita Malurthøj, f. 1730.'); v_h uuid:=pg_temp.helpost(v_p); v_f text;
 BEGIN
@@ -3373,7 +3435,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 63 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 71 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif

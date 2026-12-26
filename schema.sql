@@ -31937,7 +31937,7 @@ BEGIN
   -- gældende tekst; er posten rettet, dækkes de ældre udgaver og klausulsæt helt. Positioner gælder kun den udgave, de er målt i.
   WITH fund AS (SELECT * FROM jsonb_to_recordset(p_fund) f(tabel text,pk jsonb,kolonne text,fra int,til int) WHERE f.kolonne='verbatim_text'),
   hel AS MATERIALIZED (
-    SELECT f.post,coalesce(f.post=ANY(v_egne),false) AS egen,b.id,b.occurrence_id,b.char_from-o.char_from AS start,n.text_id,n.verbatim_text AS nu
+    SELECT f.post,coalesce(f.post=ANY(v_egne),false) AS egen,b.id,b.occurrence_id,b.verbatim_text=o.verbatim_text AS ens,n.text_id,n.verbatim_text AS nu
       FROM (SELECT p.id AS post,x.id FROM unnest(v_egne||v_andre) p(id) CROSS JOIN LATERAL private.bogtekst_postens_forekomster(p.id) x(id)
         -- Et valgt sted i en forekomst, der ikke har en godkendt kobling til en post.
         UNION SELECT NULL,b.occurrence_id FROM fund f LEFT JOIN private.source_observation_text t ON t.id=CASE WHEN f.tabel='private.source_observation_text' THEN (f.pk->>'id')::uuid END
@@ -31966,21 +31966,22 @@ BEGIN
         FROM klausul k JOIN spaend s ON s.helpost=k.helpost AND s.fra<k.post_char_to AND s.til>k.post_char_from WHERE NOT k.hel),
   -- En overskrift dækkes kun, når omtalen er bundet til netop den, eller redaktøren har valgt den.
   hoved AS MATERIALIZED (
-    SELECT DISTINCT b.id,b.occurrence_id,b.char_from-o.char_from AS start,char_length(b.verbatim_text) AS laengde FROM (
+    SELECT DISTINCT b.id,b.occurrence_id,b.char_from-o.char_from AS start,char_length(b.verbatim_text) AS laengde,substr(o.verbatim_text,b.char_from-o.char_from+1,char_length(b.verbatim_text))=b.verbatim_text AS paa_plads FROM (
         SELECT m.observation_id AS id FROM private.source_persona_mention x JOIN private.source_mention m ON m.id=x.mention_id WHERE x.persona_id=ANY(p_personaer)
         UNION SELECT (f.pk->>'id')::uuid FROM fund f WHERE f.tabel='private.source_observation') q
       JOIN private.source_observation b ON b.id=q.id AND b.observation_kind LIKE 'header%' JOIN private.source_record_occurrence o ON o.id=b.occurrence_id JOIN private.source_rendition g ON g.id=o.rendition_id AND g.source_id=ANY(v_kilder)),
   ud AS (
     SELECT 'private.source_observation' AS tabel,d.id,'verbatim_text' AS kolonne,d.fra,d.til FROM dele d
-    UNION ALL SELECT 'private.source_record_occurrence',h.occurrence_id,'verbatim_text',d.fra+h.start,d.til+h.start FROM dele d JOIN hel h ON h.id=d.id
+    -- Er forekomstens tekst ikke præcis postens, er resten andres: den er en linje på kontrollisten, og redaktøren vælger stedet.
+    UNION ALL SELECT 'private.source_record_occurrence',h.occurrence_id,'verbatim_text',d.fra,d.til FROM dele d JOIN hel h ON h.id=d.id WHERE h.ens
     UNION ALL SELECT 'private.source_observation_text',t.id,'verbatim_text',s.fra,s.til FROM hel h JOIN private.source_observation_text t ON t.observation_id=h.id
         LEFT JOIN spaend s ON s.helpost=h.id AND t.id=h.text_id WHERE h.egen OR t.id IS DISTINCT FROM h.text_id OR s.helpost IS NOT NULL
     UNION ALL SELECT 'private.source_mention',m.id,'verbatim_text',CASE WHEN d.fra IS NOT NULL THEN greatest(d.fra-m.char_from,0) END,CASE WHEN d.fra IS NOT NULL THEN least(d.til,m.char_to)-m.char_from END
         FROM dele d JOIN private.source_mention m ON m.observation_id=d.id WHERE d.fra IS NULL OR (d.fra<m.char_to AND d.til>m.char_from)
     UNION ALL SELECT t.tabel,t.id,'column_label',NULL,NULL FROM hel h CROSS JOIN LATERAL (VALUES ('private.source_observation',h.id),('private.source_record_occurrence',h.occurrence_id)) t(tabel,id) WHERE h.egen
     UNION ALL SELECT 'private.source_observation',id,'verbatim_text',NULL,NULL FROM hoved
-    UNION ALL SELECT 'private.source_record_occurrence',occurrence_id,'verbatim_text',start,start+laengde FROM hoved
-    -- Et sted i forekomsten uden for dens post og overskrifter.
+    UNION ALL SELECT 'private.source_record_occurrence',occurrence_id,'verbatim_text',start,start+laengde FROM hoved WHERE paa_plads
+    -- Et valgt sted i en forekomst, der ikke er præcis sin post.
     UNION ALL SELECT f.tabel,(f.pk->>'id')::uuid,'verbatim_text',f.fra,f.til FROM fund f WHERE f.tabel='private.source_record_occurrence' AND f.fra IS NOT NULL
     UNION ALL SELECT 'private.source_mention',m.id,'verbatim_text',NULL,NULL FROM hoved JOIN private.source_mention m ON m.observation_id=hoved.id)
   SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('tabel',u.tabel,'pk',jsonb_build_object('id',u.id),'kolonne',u.kolonne,'regel',CASE WHEN u.fra IS NULL THEN 'hel' ELSE 'stykke' END,'fra',u.fra,'til',u.til)) FROM ud u),'[]'),
@@ -32351,15 +32352,21 @@ BEGIN
       FROM forekomst q JOIN private.source_observation b ON b.occurrence_id=q.id AND b.parent_observation_id IS NULL AND b.observation_kind NOT LIKE 'header%' CROSS JOIN LATERAL private.helpost_text_current(b.id) n
       CROSS JOIN LATERAL (SELECT CASE WHEN n.text_id IS NULL THEN 'private.source_observation' ELSE 'private.source_observation_text' END AS tabel,jsonb_build_object('id',coalesce(n.text_id,b.id)) AS pk) x
       LEFT JOIN celle c ON c.tabel=x.tabel AND c.pk=x.pk),
-  -- Resten af forekomsten: postens ældre udgaver og det, der står uden for posten og dens overskrifter (de er dækket med sort, så pladserne passer).
+  -- Forekomster, hvis tekst ikke er præcis postens eller overskriftens. Overskrifterne på deres plads har deres egen linje og er dækket med
+  -- sort, så pladserne passer.
+  skaev AS MATERIALIZED (
+    SELECT o.id,g.source_id,o.page_from AS side,o.char_from,o.verbatim_text AS raa,private.bogtekst_daekket_raekke(NULL,jsonb_build_object('v',o.verbatim_text),
+          (SELECT jsonb_agg(jsonb_build_object('kolonne','v','regel','stykke','fra',y.char_from-o.char_from,'til',y.char_from-o.char_from+char_length(y.verbatim_text))) FROM private.source_observation y
+            WHERE y.occurrence_id=o.id AND y.observation_kind LIKE 'header%' AND substr(o.verbatim_text,y.char_from-o.char_from+1,char_length(y.verbatim_text))=y.verbatim_text))->>'v' AS tekst
+      FROM private.source_rendition g JOIN private.source_record_occurrence o ON o.rendition_id=g.id WHERE g.source_id=ANY(v_kilder)
+       AND NOT coalesce((SELECT bool_and(b.verbatim_text=o.verbatim_text) FROM private.source_observation b WHERE b.occurrence_id=o.id AND b.parent_observation_id IS NULL),false)),
+  -- Postens ældre udgaver og dens forekomst, når den ikke er præcis posten. Dækker planen noget i posten, vises forekomsten altid, til et sted er
+  -- valgt eller dækket.
   resten AS MATERIALIZED (
-    SELECT p.*,x.aeldre,x.tabel AS xtabel,x.pk AS xpk,x.tekst FROM post p CROSS JOIN LATERAL (
-      SELECT true AS aeldre,'private.source_observation' AS tabel,p.helpost AS pk,b.verbatim_text AS tekst FROM private.source_observation b WHERE b.id=p.helpost AND p.text_id IS NOT NULL
-      UNION ALL SELECT true,'private.source_observation_text',t.id,t.verbatim_text FROM private.source_observation_text t WHERE t.observation_id=p.helpost AND t.id IS DISTINCT FROM p.text_id
-      UNION ALL SELECT false,'private.source_record_occurrence',o.id,private.bogtekst_daekket_raekke(NULL,jsonb_build_object('v',o.verbatim_text),
-          (SELECT jsonb_agg(jsonb_build_object('kolonne','v','regel','stykke','fra',greatest(y.char_from-o.char_from,0),'til',least(y.char_to-o.char_from,char_length(o.verbatim_text)))) FROM private.source_observation y
-            WHERE y.occurrence_id=o.id AND y.parent_observation_id IS NULL AND y.char_from<o.char_from+char_length(o.verbatim_text) AND y.char_to>greatest(y.char_from,o.char_from)))->>'v'
-        FROM private.source_record_occurrence o JOIN private.source_observation b ON b.id=p.helpost AND b.verbatim_text<>o.verbatim_text WHERE o.id=p.occurrence_id) x WHERE x.tekst ~ '[[:alpha:]]'),
+    SELECT p.*,x.aeldre,x.tabel AS xtabel,x.pk AS xpk,x.tekst,p.beroert AND NOT x.aeldre AND strpos(x.raa,'█')=0 AND NOT EXISTS (SELECT 1 FROM celle c WHERE c.tabel=x.tabel AND c.pk=jsonb_build_object('id',x.pk) AND c.celler @> '[{"kolonne":"verbatim_text"}]') AS altid FROM post p CROSS JOIN LATERAL (
+      SELECT true AS aeldre,'private.source_observation' AS tabel,p.helpost AS pk,b.verbatim_text AS tekst,NULL AS raa FROM private.source_observation b WHERE b.id=p.helpost AND p.text_id IS NOT NULL
+      UNION ALL SELECT true,'private.source_observation_text',t.id,t.verbatim_text,NULL FROM private.source_observation_text t WHERE t.observation_id=p.helpost AND t.id IS DISTINCT FROM p.text_id
+      UNION ALL SELECT false,'private.source_record_occurrence',s.id,s.tekst,s.raa FROM skaev s WHERE s.id=p.occurrence_id) x WHERE x.tekst ~ '[[:alpha:]]'),
   -- Klausuler, der kun er bevis for en ugyldig forbindelse, og som ikke er dækket. Pladsen gælder kun i den udgave, klausulen er målt i.
   loesklausul AS MATERIALIZED (SELECT coalesce(k.parent_observation_id,k.id) AS helpost,k.parent_text_id,CASE WHEN g.id IS NOT NULL THEN k.post_char_from END AS fra,k.post_char_to AS til FROM private.source_observation k LEFT JOIN private.clause_observation_current g ON g.id=k.id
       WHERE k.id=ANY(v_loes) AND k.verbatim_text !~ '^█*$' AND NOT EXISTS (SELECT 1 FROM celle c WHERE c.tabel='private.source_observation' AND c.pk=jsonb_build_object('id',k.id))),
@@ -32420,7 +32427,8 @@ BEGIN
            p.beroert AND p.celler IS NULL OR p.helpost IN (SELECT helpost FROM loesklausul) OR coalesce(p.id IN (SELECT id FROM loes),false) AS altid,false AS kopi
       FROM post p WHERE NOT p.egen AND p.nu !~ '^█*$'
     UNION ALL SELECT CASE WHEN r.aeldre THEN 'aeldre_udgave' WHEN r.naer THEN 'navn_staar_stadig' ELSE 'ligner_ikke_bundet' END,r.source_id,r.side::text,r.id,NULL,NULL,r.xtabel,jsonb_build_object('id',r.xpk),jsonb_build_object('gruppe',r.gruppe,'rang',CASE WHEN r.aeldre THEN 3 ELSE 2 END),
-           'verbatim_text',to_jsonb(r.tekst),r.naer,false,false FROM resten r
+           'verbatim_text',to_jsonb(r.tekst),r.naer,r.altid,false FROM resten r
+    UNION ALL SELECT 'ligner_ikke_bundet',s.source_id,s.side::text,NULL,NULL,NULL,'private.source_record_occurrence',jsonb_build_object('id',s.id),NULL,'verbatim_text',to_jsonb(s.tekst),false,false,false FROM skaev s WHERE s.id NOT IN (SELECT occurrence_id FROM post)
     UNION ALL SELECT 'aeldre_udgave',b.source_id,NULL,NULL,NULL,NULL,'public.change_event',jsonb_build_object('tabel','narrative','id',b.id),jsonb_build_object('antal',b.antal),'tekst',to_jsonb(b.tekst),b.naer,b.altid,false FROM bioudgave b
     -- En afvist forbindelse dækkes ikke, men vises, til redaktøren har valgt den.
     UNION ALL SELECT 'anden_oplysning',i.source_id,NULL,NULL,NULL,NULL,'private.interpretation',jsonb_build_object('id',i.id),NULL,'value',i.value,false,true,false FROM private.interpretation i
@@ -32446,9 +32454,13 @@ BEGIN
       LEFT JOIN celle c ON c.tabel=k.tabel AND c.pk=x.pk
       CROSS JOIN LATERAL (SELECT CASE WHEN c.celler IS NULL THEN k.vaerdi ELSE private.bogtekst_daekket_raekke(k.tabel,jsonb_build_object('v',k.vaerdi),
         (SELECT coalesce(jsonb_agg(y||jsonb_build_object('kolonne','v'||substr(y->>'kolonne',char_length(k.kolonne)+1))),'[]') FROM jsonb_array_elements(c.celler) y WHERE y->>'kolonne'=k.kolonne OR starts_with(y->>'kolonne',k.kolonne||'#')))->'v' END AS v) d),
-  -- Uden ord: klausulen, der kun hænger på en ugyldig forbindelse, er selv et sted, der kan vælges.
+  -- Uden ord: klausulen, der kun hænger på en ugyldig forbindelse, er selv et sted, der kan vælges. Det samme er det dækkede i en post på dets
+  -- plads i forekomsten.
   fund AS MATERIALIZED (SELECT t.nr,f.* FROM tekst t CROSS JOIN LATERAL private.bogtekst_find(t.t,t.ord||v_aar) f
-    UNION ALL SELECT k.nr,NULL,l.fra,l.til FROM kand k JOIN post p ON p.tabel=k.tabel AND p.pk=k.pk JOIN loesklausul l ON l.helpost=p.helpost AND l.parent_text_id IS NOT DISTINCT FROM p.text_id WHERE k.grund='rettet_uden_binding' AND l.fra IS NOT NULL),
+    UNION ALL SELECT k.nr,NULL,l.fra,l.til FROM kand k JOIN post p ON p.tabel=k.tabel AND p.pk=k.pk JOIN loesklausul l ON l.helpost=p.helpost AND l.parent_text_id IS NOT DISTINCT FROM p.text_id WHERE k.grund='rettet_uden_binding' AND l.fra IS NOT NULL
+    UNION ALL SELECT k.nr,NULL,x.start+coalesce(y.fra,0),x.start+coalesce(y.til,char_length(b.verbatim_text)) FROM kand k JOIN skaev s ON k.altid AND k.tabel='private.source_record_occurrence' AND k.pk=jsonb_build_object('id',s.id) JOIN post p ON p.occurrence_id=s.id
+        JOIN private.source_observation b ON b.id=p.helpost JOIN celle c ON c.tabel='private.source_observation' AND c.pk=jsonb_build_object('id',b.id) CROSS JOIN LATERAL jsonb_to_recordset(c.celler) y(kolonne text,fra int,til int)
+        CROSS JOIN LATERAL (SELECT b.char_from-s.char_from AS start) x WHERE y.kolonne='verbatim_text' AND substr(s.raa,x.start+1,char_length(b.verbatim_text))=b.verbatim_text),
   maal AS (SELECT k.*,t.t,t.fri,t.pk AS pk2,f.navne,f.point,f.fornavn,CASE WHEN t.fri THEN f.steder END AS steder,
              CASE WHEN k.altid OR k.naer AND f.navne>0 OR f.point>=2 THEN 'vis' WHEN f.fornavn IS NOT NULL AND (k.foerste IS NULL OR EXISTS (SELECT 1 FROM unnest(k.foerste) e WHERE starts_with(f.fornavn,e))) THEN 'enkelt' END AS klasse
       FROM kand k JOIN tekst t ON t.nr=k.nr LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE f.ord=ANY(v_ord)) AS navne,min(f.ord) FILTER (WHERE f.ord=ANY(v_for)) AS fornavn,
