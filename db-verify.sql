@@ -16194,8 +16194,8 @@ BEGIN
     -- Fix-runde 4 (N3): manifestvagten undtager DELETE på uforanderlige evidenstabeller og ændres i prod (B55a, B55b); pinnes som de øvrige.
     ('private.person_purge_tilladt(text,jsonb)','d841a95a6117faadad29d571553ad8aa','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_findes(bigint)','6ab751a2c3c42acd6d1664dd033e8133','search_path=pg_catalog, public, private',NULL),
-    ('public.red_slet_person_helt_preview(bigint)','4e53759e79693a3f5c836ab8a6bc97fd','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_slet_person_helt(bigint,text)','54efeba970750185f9485114957ba5e0','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_slet_person_helt_preview(bigint)','4e53759e79693a3f5c836ab8a6bc97fd','search_path=pg_catalog, public, private, jit=off','authenticated'),
+    ('public.red_slet_person_helt(bigint,text)','54efeba970750185f9485114957ba5e0','search_path=pg_catalog, public, private, jit=off','authenticated'),
     -- red_fortryd_change_set pinnes i enheden fortryd-d9-694 (#694), som erstatter dens krop.
     -- Task 15c (B57): importvagten (filter) i de to publiceringsfunktioner, web kalder (prodfunktioner, ACL uændret: kun authenticated).
     ('public.red_publicer_udgave(bigint)','14a6d2e301ab0a50b2617997d5fee51a','search_path=public','authenticated'),  -- redaktion-etape1: kilden som subjekt

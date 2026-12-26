@@ -225,7 +225,9 @@ def main():
     ver = laes("db-verify.sql")
     ny_ver = imellem(ver, "    -- SYNK summer", "    -- SYNK SLUT summer", liste(alle), "db-verify.sql")
     for f in alle:
-        ny_ver = re.sub(rf"('{re.escape(f.signatur)}',\s*')[0-9a-f]{{32}}'", rf"\g<1>{f.md5}'", ny_ver)
+        # Også i de andre enheder, som binder funktionens krop og indstillinger.
+        ny_ver = re.sub(rf"('{re.escape(f.signatur)}',\s*')[0-9a-f]{{32}}'(,\s*')?(?(2)search_path=[^']*')",
+                        lambda m: f"{m[1]}{f.md5}'" + (f"{m[2]}{f.indstillinger}'" if m[2] else ""), ny_ver)
 
     # --- foer.sql og tilbagerulningen ---
     har_grant_foer = lambda g: bool(re.search(rf"GRANT EXECUTE ON FUNCTION [^;]*{re.escape(g.navn)}\({re.escape(g.typer)}\)[^;]* TO authenticated;", gammelt))
