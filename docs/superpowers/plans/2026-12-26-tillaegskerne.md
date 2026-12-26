@@ -68,7 +68,7 @@ De fem fejl, prøverne lettest ville overse:
    en optælling, der aldrig skiftede rolle, skal være fejl.
 4. **#901 og kernen overskriver hinanden.** Udkastet erstatter CHECK-listen på `creation_import_disposition.art` og tilføjer ord bagest i de samme lister.
    Den, der kommer sidst, kan fjerne den andens ord uden fejl.
-5. **Fri tekst ad en bagdør.** Andet end en ren dato i `date_raw`, citatets tekst, hændelsens payload eller en fejltekst.
+5. **Fri tekst, hvor der kun må stå en dato.** Andet end en ren dato i `date_raw`, citatets tekst, hændelsens payload eller en fejltekst.
 
 ## Sådan bygges den
 
