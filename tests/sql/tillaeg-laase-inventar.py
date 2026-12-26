@@ -49,7 +49,8 @@ udskudte), ON DELETE, fremmednøgler. Den sidste definition af en funktion gæld
   * trg_creation_import (oprettes i en løkke på alle tabeller): den virker kun under en import, hvor P1, P2 og P4 allerede er taget.
   * Hvor mange og præcis hvilke rækker, og i hvilken orden de tages; kun WHERE-teksten vises.
   * Programmets egne låse og rækkefølgen mellem dets kald. Påstand (f) ser ét kald ad gangen. Importprogrammet tager P0 (daa-reimport) som det
-    første efter BEGIN og derefter P3 og P4 (red_preflight_reimport_authorization) før P1; det er læst i apply_reimport_helpers.R.
+    første efter BEGIN og derefter P3 og P4 (red_preflight_reimport_authorization) før P1. Læst i apply_reimport_helpers.R; reverse_reimport_legacy_migration_helpers.R
+    tager også P0 først.
   * Om P0 for flere profiler tages i samme orden af alle: kilde og derefter profilnavn COLLATE "C", læst i private.bogtekst_laas_importer.
   * Om to grene udelukker hinanden: (f) regner med, at alt, der står tidligere i teksten, kan være taget. Den kan altså vise et par for meget.
   * Flere kald efter hinanden i én transaktion, ud over importens begyndelse ovenfor (appen sender ét kald pr. transaktion;

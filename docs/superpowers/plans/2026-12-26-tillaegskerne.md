@@ -773,7 +773,8 @@ kræver lokal socket og ryddede `PG*`.
 - Ud over opgave 1 er ingen prøve kørt og ingen database brugt. Resten er læst i koden på main, `bardenfleth` og `b1`.
 - Opgave 1's lister er læst af teksten i `schema.sql`; hvad metoden ikke kan se, står i scriptets hoved. Engangsforsøget brugte en efterligning af
   `red_tillaeg_laas` til og med P7, ikke P8 og rækkelåsene P9-P13, og efterligninger af de andre importers låse, på en lille base.
-- At importprogrammet tager P0 før alle andre låse, er læst i `apply_reimport_helpers.R`; `laase_inventar` ser kun databasens funktioner.
+- At de to importprogrammer, der bruger P0, tager den før alle andre låse, er læst i `apply_reimport_helpers.R` og
+  `reverse_reimport_legacy_migration_helpers.R`; `laase_inventar` ser kun databasens funktioner.
 - En import startet uden om programmet tager ikke `daa-reimport` og kan give 40P01 mod et tillæg på samme profil. Det er den samme kendte undtagelse som i dag:
   importer startes kun gennem programmet.
 - De øvrige advisory-låse, trinene tager efter P7, er kun læst. For kernens trin er det `daa-fact-create`, som kun importen bruger, og `daa-koordinat-genopbyg`,
