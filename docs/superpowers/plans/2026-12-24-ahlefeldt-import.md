@@ -95,5 +95,7 @@ Prøvekopi af prod, dubletter mod databasen, DDL og importstart. De venter på 7
 
 - **15 minutters tidsgrænse på alle trin.** `tools/7b-importstart/importstart.py` giver den kun til `skjul` og `fortryd`; dens egne skrivninger og `udgiv` kører med prods 2 minutter.
   Kædens egen runner har fået grænsen, men `importstart.py` kalder `apply_reimport.R` direkte. Målt på en belastet maskine: afslutningen af et batch op til 79 sekunder.
+- **Dækningskontrollen** (`private.import_daekning`) kaldes med `SET LOCAL enable_nestloop=off`; ellers tager den minutter i stedet for under et sekund.
+- **Skrivningen af navne og datoer** (`s7a`) er én transaktion. Den kræver hastighedsrettelsen i udkastet og skal tidsmåles på en kopi af prod før importen.
 - **7b's fil rettes ikke, før 7b er udgivet.** Udgivelsen er bundet til kodens sum, og `run_import_chain.py` er med i den.
 - **Bagefter i Redaktionen:** ægtefæller uden brugbart navn, forældre til 10 børn (overskriften nævner begge, faderens post gør ikke), mødre fra fede titler og forbindelser mellem dubletter.

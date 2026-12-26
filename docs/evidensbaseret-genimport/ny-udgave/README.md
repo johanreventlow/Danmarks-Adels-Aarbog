@@ -43,6 +43,7 @@ Bestående funktioner, som udkastet ændrer. Ved indførelsen skal deres md5 ski
 | `private.foraeldre_par_vaerdi_ok(jsonb)` | `3f13d57da839c8084258b837c4b4b3f5` | `afea33e620ebe2e1e82b7e97a0a13786` |
 | `private.import_daekning(uuid)` | `7514b82217c79678dad288b9d39697d9` | `a03ab134916a74c563f5525078868bb0` |
 | `private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)` | `7a60cecd69af9ad5307990051126f5fc` | `aaf728dc7277a16a10853b8b5018ae68` |
+| `private.validate_interpretation_promotion_items(jsonb,boolean)` | `60275fc1a511fc618fc59a64816b5948` | `40f19d5cd7ae0ad051c53119bd17e51b` |
 | `private.validate_reimport_authorization_payload(jsonb,jsonb)` | `3bcffd7e69bc2510c8d6e361f4e88911` | `7f6196d2408bed8154775d874f8e1e3d` |
 | `private.validate_reimport_writer_config(jsonb)` | `3f55d47412a203c076812c7048a5ef9a` | `122b5b62576067716f6458488722f115` |
 | `private.write_interpretation_proposal(uuid,text,jsonb)` | `98c6f9b3dea1582e5ddf23a6709affe4` | `38f45a9b673c54258c6d3960d9c2418c` |
