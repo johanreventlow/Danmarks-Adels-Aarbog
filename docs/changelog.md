@@ -6,6 +6,12 @@ Gik svaret på en oprettelse tabt, kunne redaktøren trykke »Prøv igen« og f�
 hjemmesiden allerede gør. Kommer der intet svar, spørger appen selv databasen, om posten blev gemt, og opretter kun igen, når den ikke gjorde.
 Det gælder personer, godser, kilder, organisationer, oplysninger, historier, ægteskaber, børn og relationer. Databasen er ikke ændret.
 
+## 2026-12-25 — Hastighedsarbejdet er færdigt for nu (#622)
+
+Den nye app er installeret og prøvet på projektejerens telefon, og login er prøvet på hjemmesiden. Målt på hjemmesiden på en telefon med langsomt net
+hopper siderne typisk ikke (CLS højst 0,04 i median). Forsiden og »Er vi i familie?« med to valgte personer når ikke målet på 2,5 s; tallene står i #622.
+Færdigbyggede sider og en løsning for mange flere slægter venter, se [beslutningen](decisions.md).
+
 ## 2026-12-25 — Et rettet navn eller årstal vises med det samme i telefonens redaktion (#860 R39-10)
 
 Telefonen viste det gamle navn, til appen blev genstartet. Nu hentes redaktionens data igen efter hvert gem på en person, efter en fortrydelse og
