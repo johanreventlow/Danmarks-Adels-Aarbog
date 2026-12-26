@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { fetchNavnILog, fetchPurgePreview, purgeFejl, rensFejl, type NavnILog, type NavnILogFund, type PurgePreview, type PurgeResult, type RensGrund, type RensOpts } from '../data/personPurge';
+import { fetchKildetekstPreview, fetchKildetekstUddrag, fetchNavnILog, fetchPurgePreview, kildetekstFejl, purgeFejl, rensFejl, type BogFund, type BogUddrag, type BogValg, type DaekOpts, type KildetekstPreview, type NavnILog, type NavnILogFund, type PurgePreview, type PurgeResult, type RensGrund, type RensOpts } from '../data/personPurge';
+import { BogtekstAfsnit, ubesvarede } from './BogtekstKontrol';
 import { T } from '../theme';
 
 const purgeLabels: Record<string, string> = {
@@ -22,6 +23,7 @@ const purgeLabels: Record<string, string> = {
   id_henvisning: 'En intern kildedata-række nævner profilens id (fx en identitetskandidat). Den rummer ingen persondata og bliver stående',
   kun_id: 'Teksten rummer profilens eller en families id som tal — ofte et årstal, sidetal eller en anden talværdi i kildedata',
   bevaret_summary: 'Et bevaret ændringssæts beskrivelse kan nævne profilen',
+  bogtekst_import_aaben: 'Fortryd eller udgiv importen først',
 };
 
 // Review 37 P6: tabeller med danske navne i stedet for rå stedkoder (»S37b«); koderne står under »Detaljer«.
@@ -36,6 +38,7 @@ const TABEL_NAVN: Record<string, string> = {
 const HANDLING_NAVN: Record<string, string> = {
   slet: 'slettes', skjul: 'skjules for læserne', nulstil: 'nulstilles', bevar_andres: 'bevares (andres data)',
 };
+const standardKildeNavn = (id: number | string) => `Kilde ${id}`;
 const tabelNavn = (tabel: string) => TABEL_NAVN[tabel]
   ?? (tabel.startsWith('private.') ? `Interne spor (${tabel.slice('private.'.length)})` : tabel);
 
@@ -48,6 +51,11 @@ type Props = {
   rens?: (opts: RensOpts) => Promise<{ dryRun: boolean }>;
   // Review 37 P5: filoprydningen alene. Køres, når profilen allerede er væk (svaret på sletningen gik tabt).
   oprydning?: () => Promise<PurgeResult>;
+  // #883: dæk bogens tekst på det valgte sted. Uden den kan stederne kun ses og lades stå.
+  daek?: (opts: DaekOpts) => Promise<{ dryRun: boolean }>;
+  loadKildetekstPreview?: (id: string, valg: BogValg) => Promise<KildetekstPreview>;
+  loadUddrag?: (fund: BogFund[]) => Promise<BogUddrag[]>;
+  kildeNavn?: (sourceId: number | string) => string;
   onDeleted: () => void; onClose: () => void;
   // Review 37 P11: når »Slet person…« vælger den fulde sletning, står overskrift og begrundelse øverst.
   overskrift?: string; intro?: ReactNode;
@@ -138,7 +146,7 @@ function NavnILogAfsnit({ t, igen, rens }: { t: NavnILogTilstand; igen: () => vo
 }
 
 export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurgePreview, loadNavnILog = fetchNavnILog, execute, rens, oprydning, onDeleted, onClose,
-  overskrift = 'Slet helt', intro }: Props) {
+  overskrift = 'Slet helt', intro, daek, loadKildetekstPreview = fetchKildetekstPreview, loadUddrag = fetchKildetekstUddrag, kildeNavn = standardKildeNavn }: Props) {
   const [preview, setPreview] = useState<PurgePreview | null>(null);
   const [typedId, setTypedId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -163,9 +171,18 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
     setResult(res);
     deletedRef.current();
   };
+  // #883: efter en dækning bliver forhåndsvisningen stående, mens den nye hentes, så redaktøren ikke mister sin plads.
+  const behold = useRef(false);
+  const genhent = () => { behold.current = true; setRevision((n) => n + 1); };
+  // »Lad den stå« gemmes kun her. Svaret hører til linjens indhold, så en ændret linje skal besvares igen.
+  const [ladStaa, setLadStaa] = useState<ReadonlySet<string>>(new Set());
+  const [bogBesked, setBogBesked] = useState<{ fejl: boolean; tekst: string } | null>(null);
+  const [daekket, setDaekket] = useState(0);
+  useEffect(() => { setLadStaa(new Set()); setBogBesked(null); setDaekket(0); }, [personId]);
   useEffect(() => {
     let active = true;
-    setLoading(true); setPreview(null); setTypedId(''); setError(null); setResult(null); setAlleredeSlettet(false);
+    const beholdt = behold.current; behold.current = false;
+    setLoading(true); if (!beholdt) setPreview(null); setTypedId(''); setError(null); setResult(null); setAlleredeSlettet(false);
     loadPreview(personId).then((p) => {
       if (!active) return;
       // Et forkert RPC-svar må ikke autorisere sletning af den valgte profil.
@@ -210,8 +227,25 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
       setRevision((n) => n + 1);
     } finally { writing.current = false; setBusy(false); }
   };
+  const bogFejl = (e: unknown, skriver: boolean) => {
+    setBogBesked({ fejl: true, tekst: kildetekstFejl(e, skriver) });
+    genhent();
+  };
+  const udfoerDaek = async (valg: BogValg, previewSha256: string) => {
+    if (!daek || writing.current) return;
+    writing.current = true; setBusy(true); setBogBesked(null);
+    try {
+      const res = await daek({ personId, ...valg, previewSha256, dryRun });
+      if (res.dryRun) { setBogBesked({ fejl: false, tekst: 'Øvetilstand: ingen tekst er dækket.' }); return; }
+      setBogBesked({ fejl: false, tekst: 'Teksten er dækket. Profilen er ikke slettet endnu.' });
+      setDaekket((n) => n + 1);
+      genhent();
+    } catch (e) { bogFejl(e, true); }
+    finally { writing.current = false; setBusy(false); }
+  };
   const done = result?.kind === 'completed';
-  const canDelete = !!preview && !loading && !busy && !done && !error && valgte.size === 0
+  const manglerSvar = preview?.bogtekst ? ubesvarede(preview.bogtekst.kontrol, ladStaa) : 0;
+  const canDelete = !!preview && !loading && !busy && !done && !error && valgte.size === 0 && manglerSvar === 0
     && typedId === personId && preview.blokeringer.length === 0;
   const perform = async () => {
     if (!canDelete || !preview || writing.current) return;
@@ -220,7 +254,10 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
       const res = await execute({ personId, previewSha256: preview.sha256, dryRun });
       setResult(res);
       if (res.kind === 'completed') onDeleted();
-    } catch (e) { await haandterFejl(e, () => true); }
+    } catch (e) {
+      if (/\bBOGTEKST_PREVIEW_AENDRET\b/.test(String((e as { message?: string })?.message))) bogFejl(e, false);
+      else await haandterFejl(e, () => true);
+    }
     finally { writing.current = false; setBusy(false); }
   };
   return <div style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,.4)', display: 'grid', placeItems: 'center' }}>
@@ -293,8 +330,17 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
         <NavnILogAfsnit t={navnILog} igen={() => setSoegning((n) => n + 1)}
           rens={rens ? { valgte, laast: busy || done, udfoer: udfoerRens,
             vaelg: (sted, til) => setValgte((v) => { const n = new Set(v); if (til) n.add(sted); else n.delete(sted); return n; }) } : null} />
+        {preview.bogtekst && <BogtekstAfsnit key={personId} personId={personId} bog={preview.bogtekst} kildeNavn={kildeNavn}
+          hentPreview={loadKildetekstPreview} hentUddrag={loadUddrag} udfoer={daek ? udfoerDaek : null} onFejl={(e) => bogFejl(e, false)}
+          laast={busy || loading || done || !!error} fokus={daekket} ladStaa={ladStaa}
+          svar={(noegle, staar) => setLadStaa((v) => { const n = new Set(v); if (staar) n.add(noegle); else n.delete(noegle); return n; })} />}
+        {bogBesked && <p role={bogBesked.fejl ? 'alert' : 'status'}>{bogBesked.tekst}</p>}
         {valgte.size > 0 && <p>Du har valgt {steder(valgte.size)}. Fjern teksten, eller fjern fluebenene, før du sletter.</p>}
         {preview.levende_bruger && <p>Personen er selv bruger. Brugernavnet bliver stående ved de ændringer, personen har lavet, og er ikke med i søgningen.</p>}
+        {preview.bogtekst && <>
+          <p><b>Det, der står tilbage i bogens tekst, kan ikke findes igen, når profilen er slettet.</b></p>
+          {manglerSvar > 0 && <p>{manglerSvar === 1 ? '1 linje' : `${manglerSvar} linjer`} på kontrollisten mangler et svar, før du kan slette.</p>}
+        </>}
         <label>Skriv personens id for at bekræfte
           <input aria-label="Personens id" value={typedId} onChange={(e) => setTypedId(e.target.value)} disabled={busy || done} autoComplete="off" />
         </label>

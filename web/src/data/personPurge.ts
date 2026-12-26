@@ -23,7 +23,28 @@ export type PurgePreview = {
   advarsler: { art: string; [key: string]: unknown }[];
   til_kontrol: { sted: string; tabel: string; pk: Record<string, unknown>; grund: string }[];
   levende_bruger: boolean;
+  // #883: bogens tekst om personen. Mangler, når ingen bog er mærket til dækning (og i en database uden funktionen).
+  bogtekst?: Bogtekst;
 };
+// #883: formen fra private.bogtekst_preview_fra_plan og private.bogtekst_kontrol i schema.sql. Kontrollinjerne går gennem
+// jsonb_strip_nulls: et felt uden værdi mangler helt (fx source_id på redaktionens egne rækker).
+export type BogSted = { fra: number; til: number };
+export type BogKontrol = {
+  grund: string; source_id?: number | string; side?: string; source_record_id?: string; persona_id?: string;
+  tabel?: string; pk?: Record<string, unknown>; kolonne?: string; steder?: BogSted[]; antal?: number;
+};
+export type Bogtekst = {
+  lister: { source_id: number | string; egne_poster: number; andres_poster: number }[];
+  kontrol: BogKontrol[];
+  bliver: { source_id: number | string; poster: number }[];
+  aabne_importer: string[]; aabne_koersler: string[];
+  plan_sha256: string;
+};
+/** Et sted i databasen. Uden fra og til gælder det hele feltet. */
+export type BogFund = { tabel: string; pk: Record<string, unknown>; kolonne: string; fra?: number; til?: number };
+export type BogValg = { personaer: string[]; helePoster: string[]; fund: BogFund[] };
+export type KildetekstPreview = Bogtekst & { sha256: string };
+export type BogUddrag = BogFund & { foer: string; sted: string | null; efter: string; afkortet: boolean };
 // #783 trin 1: personens navn i ændringsloggens tekster om andre. Hentes for sig, så en langsom eller fejlet søgning aldrig
 // spærrer for sletningen. soegt=false betyder, at profilen ikke har både et fornavn og et slægtsnavn, ikke »ingen fund«.
 // #783 trin 2: grund = hvorfor stedet ikke kan renses (null: det kan). sted er serverens nøgle og sendes uændret tilbage. Felterne er
@@ -48,6 +69,21 @@ export async function fetchPurgePreview(personId: string): Promise<PurgePreview>
   const { data, error } = await supabase.rpc('red_slet_person_helt_preview', { p_person_id: personId });
   if (error) throw error;
   return data as PurgePreview;
+}
+export async function fetchKildetekstPreview(personId: string, valg: BogValg): Promise<KildetekstPreview> {
+  const { data, error } = await supabase.rpc('red_slet_kildetekst_preview',
+    { p_person_id: personId, p_personaer: valg.personaer, p_hele_poster: valg.helePoster, p_fund: valg.fund });
+  if (error) throw error;
+  const p = data as KildetekstPreview | null;
+  if (!p || !Array.isArray(p.lister) || !/^[a-f0-9]{64}$/.test(p.sha256)) throw new Error('Uventet svar fra forhåndsvisningen af dækningen');
+  return p;
+}
+/** Teksten om højst 50 steder, i den givne orden. */
+export async function fetchKildetekstUddrag(fund: BogFund[]): Promise<BogUddrag[]> {
+  const { data, error } = await supabase.rpc('red_slet_kildetekst_uddrag', { p_fund: fund });
+  if (error) throw error;
+  if (!Array.isArray(data) || data.length !== fund.length) throw new Error('Uventet svar fra opslaget af teksten');
+  return data as BogUddrag[];
 }
 export async function fetchNavnILog(personId: string): Promise<NavnILog> {
   const { data, error } = await supabase.rpc('red_person_navn_i_log', { p_person_id: personId });
@@ -79,8 +115,20 @@ function rawError(e: unknown): string {
   }
   return String(e);
 }
+// #883: databasen kan kaste dem både ved en dækning og ved selve personsletningen, så ordene passer til begge.
+const BOGTEKST_FEJL: Record<string, { kind: 'retry' | 'blocked' | 'raw'; tekst: string }> = {
+  BOGTEKST_BUNDET: { kind: 'blocked', tekst: 'Personen i listen er koblet til en profil. Teksten om den slettes gennem profilen. Intet er ændret.' },
+  BOGTEKST_DAEKKET: { kind: 'blocked', tekst: 'Teksten er dækket og kan ikke skrives igen. Intet er ændret.' },
+  BOGTEKST_FUND_UKENDT: { kind: 'retry', tekst: 'Stedet står ikke længere på kontrollisten. Intet er ændret. Prøv igen.' },
+  BOGTEKST_IKKE_SLETBAR: { kind: 'blocked', tekst: 'Teksten kan ikke dækkes, fordi den ikke hører til en bog, der er mærket til det. Intet er ændret.' },
+  BOGTEKST_IMPORT_AABEN: { kind: 'blocked', tekst: 'Fortryd eller udgiv importen først. Intet er ændret.' },
+  BOGTEKST_PREVIEW_AENDRET: { kind: 'retry', tekst: 'Noget ændrede sig undervejs, så intet er ændret. Prøv igen.' },
+  BOGTEKST_REST: { kind: 'retry', tekst: 'Teksten kunne ikke dækkes helt, så intet er ændret. Prøv igen.' },
+};
 export function purgeFejl(e: unknown): { kind: 'retry' | 'blocked' | 'raw' | 'findes_ikke' | 'ukendt_udfald'; tekst: string } {
   const raw = rawError(e);
+  const bog = /\bBOGTEKST_[A-Z_]+\b/.exec(raw)?.[0];
+  if (bog && BOGTEKST_FEJL[bog]) return BOGTEKST_FEJL[bog];
   // Review 37 P5: profilen er væk — typisk fordi sletningen lykkedes, men svaret gik tabt. Dialogen rydder så filerne op.
   if (/\bPURGE_FINDES_IKKE\b/.test(raw)) {
     return { kind: 'findes_ikke', tekst: 'Profilen findes ikke længere — den er allerede slettet.' };
@@ -177,6 +225,27 @@ export function rensFejl(e: unknown): string {
   if (/\bRENS_(STED_AENDRET|KAN_IKKE|REST)\b/.test(raw)) return 'Noget har ændret sig siden søgningen, så intet er fjernet. Listen hentes igen.';
   if (/\b(57014|40P01|55P03)\b/.test(raw)) return 'Det tog for lang tid, så intet er fjernet. Prøv igen, eventuelt med færre steder.';
   return raw;
+}
+
+export type DaekOpts = BogValg & { personId: string; previewSha256: string; dryRun: boolean };
+export async function executeDaekKildetekst(opts: DaekOpts & { role?: string }, submit: SubmitFn): Promise<{ dryRun: boolean }> {
+  if (opts.role !== 'redaktion') throw new Error('Kun redaktion');
+  const res = await submit({ art: 'daekKildetekst', subjektType: 'person', subjektId: opts.personId,
+    payload: { personaer: opts.personaer, helePoster: opts.helePoster, fund: opts.fund, previewSha256: opts.previewSha256 } },
+    { dryRun: opts.dryRun, role: opts.role });
+  return { dryRun: res.dryRun };
+}
+/** Fejl omkring en dækning. `skriver`: selve dækningen var sendt; ellers var det et opslag, som intet kan have ændret. */
+export function kildetekstFejl(e: unknown, skriver: boolean): string {
+  const raw = rawError(e);
+  if (e instanceof GemtUdenSvarFejl) return 'Teksten er dækket, men svaret gik tabt. Listen hentes igen.';
+  if (e instanceof UafklaretFejl || /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(raw)) {
+    return skriver
+      ? 'Vi fik intet svar, så vi ved ikke, om teksten blev dækket. Listen hentes igen og viser, hvad der står nu.'
+      : 'Forbindelsen blev afbrudt, før svaret kom. Intet er ændret. Prøv igen.';
+  }
+  if (/\b(57014|40P01|55P03)\b/.test(raw)) return 'Det tog for lang tid, så intet er ændret. Prøv igen.';
+  return purgeFejl(e).tekst;
 }
 
 export async function executeSletHelt(
