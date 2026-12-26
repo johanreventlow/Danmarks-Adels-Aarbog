@@ -9,6 +9,11 @@ Walstorp og Revenfeld og kommer til at gælde de næste slægter. Linjerne og de
 - Kræver en databaseændring (blokken `slaegtsmedlem-uden-linje`). Uden den viser hjemmesiden og appen personerne som før.
 - Appen på telefonen får det med næste byg.
 
+## 2026-12-26 — En besiddelse står kun under ejerens egen slægt
+
+En fars godser stod også under hans barns slægt, når den var en anden, fordi nær familie vises på slægtens sider. Nu står de kun under hans egen. En ejer uden egen
+slægt, fx en ægtefælle, følger stadig familien. Gælder listen over besiddelser og kortet på hjemmesiden; på telefonen efter næste opdatering af appen.
+
 ## 2026-12-26 — En vielse skjules ikke længere af et barn (#883, B0)
 
 Må begge ægtefæller ses, ser gæster og medlemmer vielse og skilsmisse med dato og sted, også når parret har et barn, der er skjult. Barnet selv,

@@ -127,7 +127,7 @@ Personsiden tager slægtens navn fra det kald, den allerede laver; link og våbe
 - Kan en person ikke kobles til nogen slægt, findes han gennem søgning og direkte link, men står ikke på en slægts side.
 
 **D. Hver slægts sider viser kun slægtens egne data:** tal, linjer, »Om slægten«, forslag, feed, stamtræets start og »Skift«,
-våben, besiddelser og kort. En besiddelse hører til de slægter, hvis personer har ejet den, og kan stå under flere. Våben og
+våben, besiddelser og kort. En besiddelse hører til ejernes egne slægter (rettet 26/12: ikke til slægter, hvor ejeren kun står som nær familie) og kan stå under flere. Våben og
 besiddelser, der ikke er koblet til nogen, bliver under Reventlow, hvor de står i dag. Stamtræ og »Er vi i familie?« følger
 fortsat familien på tværs af slægter.
 
