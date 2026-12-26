@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-26 — Fri tekst på en vielse følger hele familien (#883)
+
+Er et barn skjult, ser gæster og medlemmer forældrenes vielse og skilsmisse med dato og sted. Al anden tekst på vielsen, fx en bemærkning ved datoen eller en gade
+ved stedet, ses, når hele familien må ses, ligesom kilden og noterne. Redaktøren ser det hele. Blok `vielse-tekst`.
+
 ## 2026-12-26 — Børnenes pile er væk, og lange lister mangler ikke rækker (#860 R39-08, R39-09, R39-15, R39-17, R39-22)
 
 - Pilene, der flyttede et barn op eller ned, er fjernet i redaktionen. De kunne flytte barnet forkert, og læserne ser børnene i bogens rækkefølge.

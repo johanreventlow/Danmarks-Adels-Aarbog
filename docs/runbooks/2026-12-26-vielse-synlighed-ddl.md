@@ -33,7 +33,8 @@ zsh tools/vielse-synlighed-ddl/koer-blok.zsh --efter
 - `--foer` skriver `ANTAL nye_familier` (9 familier fik en synlig vielse i tællingen 26/12) og `ANTAL uenige_par`. Er `uenige_par` over 0, så stop: de par står i to
   familier, og siden kan komme til at vise en anden dato eller et andet sted end i dag. Så rettes `packages/core/src/vielse.ts` først.
 
-Kør `--fritekst` igen efter hver import, der føjer nulevende børn til kendte familier (#883, B9): deres vielser forbliver synlige uden videre kontrol.
+Føjer en import nulevende børn til kendte familier (#883, B9), forbliver deres vielser synlige. Med blokken `vielse-tekst` ([runbook](2026-12-26-vielse-tekst-ddl.md)) følger fri tekst hele
+familien, så `--fritekst` ikke skal køres igen. Den kan stadig bruges til at læse stednavnene ved de berørte vielser. Er blokken ikke i prod, så kør den efter hver sådan import.
 
 Kør `--efter` med det samme: den tæller, at gæst og medlem ser præcis de fakta, de skal. Er den rød, så rul tilbage.
 

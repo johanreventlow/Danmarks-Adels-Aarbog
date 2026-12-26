@@ -528,11 +528,13 @@ grant select on table public.fact to anon;
 alter table public.fact enable row level security;
 drop policy if exists anon_read on public.fact;
 -- Et tilbagetrukket faktum (konklusionens status) ses kun af redaktøren; private.fakta_tilbagetrukne() står i schema.sql.
--- Sweepet øverst i filen lukker alle private-funktioner; politikkerne kræver EXECUTE på disse to (ikke USAGE på private).
+-- Sweepet øverst i filen lukker alle private-funktioner; politikkerne kræver EXECUTE på disse tre (ikke USAGE på private).
 GRANT EXECUTE ON FUNCTION private.fakta_tilbagetrukne() TO anon, authenticated;
 -- Vielse og skilsmisse ses, når parret må ses, også når et barn er skjult (#883, B0). Kilde og note følger stadig hele familien (politikkerne på
 -- citation og note nedenfor), fordi de kan nævne barnet.
 GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authenticated;
+-- Fri tekst på vielsen og stedets detalje følger også hele familien (politikkerne på assertion og fact_stedform nedenfor).
+GRANT EXECUTE ON FUNCTION private.er_kun_dato(text) TO anon, authenticated;
 create policy anon_read on public.fact for select to anon
   using ((public.entitet_offentlig(subjekt_type, subjekt_id)
       or (subjekt_type = 'family' and faktatype in ('vielse', 'skilsmisse') and private.family_par_offentligt(subjekt_id)))
@@ -594,9 +596,16 @@ create policy anon_read on public.note for select to anon
 grant select on table public.assertion to anon;
 alter table public.assertion enable row level security;
 drop policy if exists anon_read on public.assertion;
+-- To opslag i fact, så det første kan slås op samlet: kun påstande om familier vurderes én for én, og entitet_offentlig kaldes kun, når teksten kræver det.
 create policy anon_read on public.assertion for select to anon
   using (
-    (target_type = 'fact'     and exists (select 1 from public.fact f     where f.id = target_id))
+    (target_type = 'fact' and (
+      exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type <> 'family')
+      -- ved en familie skal hele familien må ses, medmindre påstanden kun er en dato
+      or exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type = 'family'
+        and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (calendar is null or calendar in ('gregoriansk', 'juliansk'))
+              and (date_raw is null or private.er_kun_dato(date_raw)) then true
+                 else public.entitet_offentlig('family', f.subjekt_id) end)))
     or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
   );
 
@@ -681,7 +690,13 @@ create policy auth_read on public.note for select to authenticated
   );
 create policy auth_read on public.assertion for select to authenticated
   using (
-    (target_type = 'fact'     and exists (select 1 from public.fact f     where f.id = target_id))
+    (target_type = 'fact' and (
+      exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type <> 'family')
+      -- ved en familie skal hele familien må ses, medmindre påstanden kun er en dato
+      or exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type = 'family'
+        and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (calendar is null or calendar in ('gregoriansk', 'juliansk'))
+              and (date_raw is null or private.er_kun_dato(date_raw)) then true
+                 else public.entitet_offentlig('family', f.subjekt_id) end)))
     or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
   );
 create policy auth_read on public.conclusion for select to authenticated
@@ -1187,11 +1202,17 @@ REVOKE ALL ON public.place_navneform, public.fact_stedform FROM anon, authentica
 -- politikker, der gør en kobling og dens form synlige, KUN når læseren kan se faktummet under fact's egen RLS. Alle
 -- kolonner kvalificeres med tabelnavnet: en ukvalificeret »id« i delforespørgslen ville binde til fact.id og gøre
 -- politikken sand for alle rækker, når et faktums id tilfældigvis er lig formens id. Skrivning går kun via writerne.
+-- Ved en familie skal hele familien må ses, ligesom for kilde og note; navneformen følger koblingen. Redaktøren ser alle koblinger.
 GRANT SELECT (id, detalje) ON public.place_navneform TO anon, authenticated;
 GRANT SELECT (fact_id, navneform_id) ON public.fact_stedform TO anon, authenticated;
 DROP POLICY IF EXISTS fact_stedform_laes ON public.fact_stedform;
-CREATE POLICY fact_stedform_laes ON public.fact_stedform FOR SELECT TO anon, authenticated
-  USING (EXISTS (SELECT 1 FROM public.fact f WHERE f.id = fact_stedform.fact_id));
+create policy fact_stedform_laes on public.fact_stedform for select to anon, authenticated
+  using (exists (select 1 from public.fact f where f.id = fact_stedform.fact_id and f.subjekt_type <> 'family')
+    or exists (select 1 from public.fact f where f.id = fact_stedform.fact_id and f.subjekt_type = 'family'
+      and public.entitet_offentlig('family', f.subjekt_id)));
+DROP POLICY IF EXISTS redaktion_read ON public.fact_stedform;
+create policy redaktion_read on public.fact_stedform for select to authenticated
+  using ((select public.current_rolle()) = 'redaktion');
 DROP POLICY IF EXISTS place_navneform_laes ON public.place_navneform;
 CREATE POLICY place_navneform_laes ON public.place_navneform FOR SELECT TO anon, authenticated
   USING (EXISTS (SELECT 1 FROM public.fact_stedform s JOIN public.fact f ON f.id = s.fact_id

@@ -1,5 +1,5 @@
--- Vielse og skilsmisse skjules ikke af et barn (#883, B0): må begge ægtefæller ses, ses de, også når et barn er skjult. Barnet, kilden og noten
--- forbliver skjult. Opdigtede data, alt rulles tilbage. Kræver en frisk eller opgraderet base:
+-- Vielse og skilsmisse skjules ikke af et barn (#883, B0): må begge ægtefæller ses, ses de, også når et barn er skjult. Barnet, kilden, noten
+-- og stedets detalje forbliver skjult. Opdigtede data, alt rulles tilbage. Kræver en frisk eller opgraderet base:
 --   psql -X -q -v ON_ERROR_STOP=1 -d <base> -f tests/sql/test-vielse-synlighed.sql
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -15,7 +15,7 @@ INSERT INTO person(id, levende, privat, staged) VALUES (-71011, false, false, fa
   (-71019, true, false, false);
 INSERT INTO relation(subjekt_type, subjekt_id, rolle, objekt_type, objekt_id) VALUES ('person', -71017, 'samme_som', 'person', -71018);
 
--- ses: vielse og skilsmisse må ses · kilde: kilde og note må ses (hele familien må ses)
+-- ses: vielse og skilsmisse må ses · kilde: kilde, note og stedets detalje må ses (hele familien må ses)
 CREATE TEMP TABLE sag(nr int PRIMARY KEY, navn text, partnere bigint[], boern bigint[], ses boolean, kilde boolean);
 INSERT INTO sag VALUES
   (1, 'alle må ses',                      '{-71011,-71012}', '{-71013}',        true,  true),
@@ -54,8 +54,8 @@ BEGIN
         ('fact',              'SELECT 1 FROM fact WHERE id = %s', f.ses),
         ('assertion',         'SELECT 1 FROM assertion WHERE target_type = ''fact'' AND target_id = %s AND date_min IS NOT NULL', f.ses),
         ('conclusion',        'SELECT 1 FROM conclusion WHERE target_type = ''fact'' AND target_id = %s', f.ses),
-        ('fact_stedform',     'SELECT 1 FROM fact_stedform WHERE fact_id = %s', f.ses),
-        ('fact_steddetalje',  'SELECT 1 FROM fact_steddetalje WHERE fact_id = %s', f.ses),
+        ('fact_stedform',     'SELECT 1 FROM fact_stedform WHERE fact_id = %s', f.kilde),
+        ('fact_steddetalje',  'SELECT 1 FROM fact_steddetalje WHERE fact_id = %s', f.kilde),
         ('citation',          'SELECT 1 FROM citation WHERE id = %s', f.kilde),
         ('note',              'SELECT 1 FROM note WHERE id = %s', f.kilde),
         ('text_mention',      'SELECT 1 FROM text_mention WHERE kilde_type = ''note'' AND kilde_id = %s', f.kilde)) x(tabel, q, ses)
@@ -66,8 +66,8 @@ BEGIN
 END $$;
 SELECT pg_temp.vs_alle();
 
--- Stedets detalje følger vielsen. Barnet kan ikke læses nogen steder, heller ikke i de samlede kald; skilsmissen er med dér.
-SELECT pg_temp.km_forvent('place_navneform ' || navn, 'SELECT 1 FROM place_navneform WHERE id = ' || (-71400 - nr), ses::int, 1) FROM sag;
+-- Stedets detalje følger hele familien, som kilden og noten (blokken vielse-tekst). Barnet kan ikke læses nogen steder, heller ikke i de samlede kald; skilsmissen er med dér.
+SELECT pg_temp.km_forvent('place_navneform ' || navn, 'SELECT 1 FROM place_navneform WHERE id = ' || (-71400 - nr), kilde::int, 1) FROM sag;
 SELECT pg_temp.km_forvent('person', 'SELECT 1 FROM person WHERE id IN (-71014,-71015,-71016,-71017,-71018,-71019)', 0, 6);
 SELECT pg_temp.km_forvent('family_member', 'SELECT 1 FROM family_member WHERE person_id IN (-71014,-71015,-71016,-71017,-71019)', 0, 6);
 SELECT pg_temp.km_forvent(kald || ': skilsmissen', format($q$SELECT DISTINCT x FROM jsonb_path_query(%s, '$.** ? (@.subjekt_id == -71102).id') x WHERE x = '-71302'$q$, kald), 1, 1)

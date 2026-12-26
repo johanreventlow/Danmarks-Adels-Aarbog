@@ -2,6 +2,24 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: fri tekst på vielser følger hele familien, ligesom kilde og note (blokken `vielse-tekst`, 2026-12-26)
+
+- **Reglen (projektejeren):** må familien ikke ses som helhed, ser gæster og medlemmer vielse og skilsmisse med dato og sted og intet andet. En påstand ses kun, når den er en ren
+  dato: ingen værditekst, ingen henvisning, kalenderen er tom, `gregoriansk` eller `juliansk`, og `date_raw` er tom eller kun en dato. Stedets detalje er skjult. Databasen håndhæver det.
+- **Hele påstanden skjules,** for læsereglen gælder pr. række. Vielsen vises da med sted, men uden dato.
+- **»Kun en dato«** er `private.er_kun_dato(text)` med sin egen lukkede grammatik, højst 60 tegn:
+  - tekst = [`gift`, `viet` eller `skilt`] + udtryk. Andre mærker (født, død, † …) kan handle om en anden og afvises.
+  - udtryk = [`ca.`, `o.`, `omkr.`, `før` eller `efter`] dato · dato–dato · `mellem` dato `og` dato · `mellem` dag `og` dag måned år · år/år som 1670/71.
+  - dato = dag måned år · dag/måned år · dag.måned.år · måned år · år, evt. med »?« eller »(?)«. Dag 1-31, måned 1-12 eller bogens navne og forkortelser, år 100-2099.
+  - Eksemplerne i `tests/fixtures/kun-dato.json` er fælles: en udgave i et andet sprog prøves mod den samme fil.
+- **Uafhængig af importens ordliste** (`private.fact_create_har_sted`): den kan udvides, uden at det ændrer, hvad gæster ser.
+- **EXECUTE til `anon` og `authenticated` på `private.er_kun_dato(text)`:** politikkerne på `assertion` kræver det. Funktionen læser ingen data og kan ikke kaldes med navn, for
+  klientrollerne har ingen adgang til skemaet `private`.
+- **`fact_stedform` får `redaktion_read`,** så redaktøren ser alle steddetaljer.
+- **Formen er valgt ved måling:** to opslag i `fact`, så påstande om andet end familier afgøres samlet, og den dyre familieregel kun spørges, når teksten kræver det. Grammatikken er delt
+  i to udtryk, fordi ét samlet er tre gange langsommere.
+- **Udrulningen stopper,** hvis en vielse ville miste sin dato; `--uden-dato-ok` godtager det.
+
 ## BESLUTTET: en ny titel fra et tillæg skifter aldrig den øverste titel uden et ja (2026-12-26)
 
 - Giver en præsensliste eller et andet tillæg en person en adelstitel, som siden ikke kender, kan den blive den titel, læseren ser øverst. Redaktøren får da
