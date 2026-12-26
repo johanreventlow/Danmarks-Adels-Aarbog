@@ -37,7 +37,7 @@ Varsl de andre sessioner først: kun én prod-ændring ad gangen, og ingen impor
 **Hvad der låses.** Tre tabeller låses helt, fra blokken når dem, og til transaktionen er slut: `private.relation_persona_profile`,
 `private.creation_import_disposition` og `private.reimport_event`. Kun importen, dens visninger i redaktionen og sletning af personer og steder bruger dem;
 ingen læser gør. Kan en lås ikke tages inden for 2 sekunder, afbrydes alt, og intet er ændret. Blokken har ingen `DROP TRIGGER`. Generalprøven udskriver
-tiden som `MAAL blok_til_commit` og stopper over 5 sekunder. På en tom testbase tog det 0,1-0,2 sekunder; tiden med prods data kendes først fra generalprøven.
+tiden som `MAAL blok_til_commit` og stopper over 5 sekunder. På en tom testbase tog det 0,1-0,7 sekunder, mest når maskinen var travl; tiden med prods data kendes først fra generalprøven.
 
 `db-rls.sql` skal ikke køres for sig: blokken sætter selv alle rettigheder.
 
