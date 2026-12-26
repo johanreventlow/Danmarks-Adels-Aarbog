@@ -49,7 +49,7 @@ jobs:
   # Hvilke jobs skal køre (Actions-minutter, projektejeren 2026-11-20). Testene læser på kryds og tværs:
   # node-tests læser schema.sql, db-migrations.sql, tests/fixtures/ og .claude/skills/; R-testen
   # test-narrative-record-source-inventory.R scanner web/ og mobile/, og python's test_clause_readers.py læser
-  # app-filer. Derfor kører node, R og python ved enhver ikke-docs-ændring, mens de fire PostgreSQL-jobs (~20 af
+  # app-filer. Derfor kører node, R og python ved enhver ikke-docs-ændring, mens PostgreSQL-jobbene (~20 af
   # ~30 min) kun springes over, når PR'en udelukkende rører web/, mobile/, appernes pakker og package*.json (deres
   # tests nævner app-stier kun som data). packages/identity-candidates er ikke med: tests/sql/test-import-tillaeg.py kører
   # import-gaten mod en database. En ny pakke starter jobbene, indtil den står på listen.
@@ -469,8 +469,7 @@ jobs:
     if: needs.changes.outputs.db == 'true'
     runs-on: ubuntu-latest
     # 45 (fra 30): 7b L1b's opgraderingstest alene tager ~7-14 min, og PR 3 lægger flere trin i jobbet.
-    # 70 (fra 45): prøverne for sletning af bogens tekst (#883) tog 18 min på en travl Mac, heraf 11 for samtidigheden.
-    timeout-minutes: 70
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
@@ -993,8 +992,8 @@ jobs:
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
       # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring og slet-spaerring er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. To upgrade-tests af de nyeste blokke kører nedenfor: slaegt-samlet-622 på prods SQL efter
-      # PR #864 (import-maaling) og bogtekst-sletning på prods SQL efter 26/12 §122 (slet-spaerring).
+      # upgrade-test. To upgrade-tests af de nyeste blokke kører: slaegt-samlet-622 nedenfor på prods SQL efter
+      # PR #864 (import-maaling) og bogtekst-sletning i jobbet bogtekst-db på prods SQL efter 26/12 §122 (slet-spaerring).
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -1007,17 +1006,6 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # fe9be2c5 = main efter PR #864: prods SQL efter 23/12 §112.
         run: bash tests/sql/test-slaegt-samlet-622-upgrade.sh ci_slaegt_samlet_622 fe9be2c5d1c69e617b296feaa759f3a36b407ca2
-      - name: Sletning af bogens tekst · opgradering fra prods skema, tilbagerulning og fuld verify; læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer (#883)
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har. Første trin er
-        # tools/bogtekst-sletning-ddl/synk.py --tjek: blokken skal være schema.sql byte for byte.
-        # Læsereglerne, spærringen for personsletning og de seneste ændringer prøves på testens friske base (_f); deres egne upgrade-tests er pensioneret.
-        run: |
-          bash tests/sql/test-bogtekst-upgrade.sh ci_btopg
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_btopg_f -f tests/sql/test-fakta-laeseregel.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_btopg_f -f tests/sql/test-redaktion-seneste.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_btopg_f -f tests/sql/test-vielse-synlighed.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_btopg_f -f tests/sql/test-slet-spaerring.sql
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
@@ -1053,12 +1041,6 @@ jobs:
       - name: Fuld personsletning · opgradering fra f9f2cd9c og migration to gange
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-purge-upgrade.sh cipurge_upgrade f9f2cd9c
-      - name: Sletning af bogens tekst · register, dækning, værn, plan, sletning og læsere (#883)
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
-        run: bash tests/sql/test-bogtekst.sh ci_btreg
-      - name: Sletning af bogens tekst · samtidighed, begge rækkefølger (#883)
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
-        run: bash tests/sql/test-bogtekst-samtidig.sh ci_btsam
       - name: Kildetekst-revision · migrationer to gange og to samtidige sessioner (trin 6a)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, PGDATABASE: ci6a_text_revision}
         run: |
@@ -1150,6 +1132,75 @@ jobs:
             createdb -T c3_tpl "$db"
             PGDATABASE="$db" Rscript "tests/integration/test-1939-v50-c3-$t.R"
           done
+
+  bogtekst-db:
+    name: 'bogens tekst #883 · PostgreSQL 17'
+    needs: changes
+    if: needs.changes.outputs.db == 'true'
+    runs-on: ubuntu-latest
+    # Egne jobs (#883): prøverne gemmer og kopierer baser mange gange. I writer-jobbet tog de over 45 min på GitHub, hvor
+    # databasen venter på disken ved hver commit; lokalt uden den ventetid 22 min i alt. Samtidigheden har sin egen maskine.
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Skriv ikke hver commit helt ned på disken (engangsbase)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
+      - name: Sletning af bogens tekst · opgradering fra prods skema, tilbagerulning og fuld verify; læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har. Første trin er
+        # tools/bogtekst-sletning-ddl/synk.py --tjek: blokken skal være schema.sql byte for byte.
+        # Læsereglerne, spærringen for personsletning og de seneste ændringer prøves på testens friske base (_f); deres egne upgrade-tests er pensioneret.
+        run: |
+          bash tests/sql/test-bogtekst-upgrade.sh ci_btopg
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_btopg_f -f tests/sql/test-fakta-laeseregel.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_btopg_f -f tests/sql/test-redaktion-seneste.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_btopg_f -f tests/sql/test-vielse-synlighed.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_btopg_f -f tests/sql/test-slet-spaerring.sql
+      - name: Sletning af bogens tekst · register, dækning, værn, plan, sletning og læsere (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
+        run: bash tests/sql/test-bogtekst.sh ci_btreg
+
+  bogtekst-samtidig-db:
+    name: 'bogens tekst #883 · samtidighed · PostgreSQL 17'
+    needs: changes
+    if: needs.changes.outputs.db == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Skriv ikke hver commit helt ned på disken (engangsbase)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
+      - name: Sletning af bogens tekst · samtidighed, begge rækkefølger (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
+        run: bash tests/sql/test-bogtekst-samtidig.sh ci_btsam
 
   narrative-record-contract-db:
     name: 'narrative record #152 · PostgreSQL 17'
