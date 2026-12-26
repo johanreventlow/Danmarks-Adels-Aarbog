@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§119 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§120 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 120. Importen forstår »o. 1550« og »falden 1500«: blokken `import-dato-omkring` — LIVE i prod (2026-12-26)
+
+PR #896. Én funktion har fået en ny krop. Ingen data, tabeller, indekser, politikker eller rettigheder er ændret, og læserne mærker intet:
+funktionen bruges kun, når en import skriver.
+
+- **Ændret:** `private.fact_create_har_sted` læser nu de ældre årbøgers »o.« (omkring) og »falden« som datoer ([beslutning](decisions.md)). Reglen
+  gælder alle kommende importer, ikke kun én bog. Datoer, der allerede er importeret, er uændrede.
+- **Kørt af projektejeren** fra commit `a2e7bb2f5` ([runbook](runbooks/2026-12-25-import-dato-omkring-ddl.md)): før-kontrol, blok og verify-enhed.
+  Blokkens sha256 er `3cd69e2fb2e5…`. Blokken tog 576 ms, og 824 ms til den var gemt.
+- **Generalprøve** samme dag, to gange på en lokal kopi af prod: blok, tilbagerulning og blok igen, alle trin grønne.
+- **Backup før:** `daa-prod-20261226151553-foer-import-dato-omkring.dump` (sha256 `242018de…`). Fælles sikkerhedskopi
+  `daa-kopi-20261226T134436Z.tar.age` (sha256 `e0219ee8…`).
+- **Kontrol efter:** verify-enheden er grøn i en ny forbindelse. Lige før kørslen var der stadig 7.159 ændringssæt og 33.035 ændringshændelser.
+- **Tilbagerulning:** `zsh tools/import-dato-omkring-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kun når ingen import er i gang.
 
 ## 119. Læsefunktioner til redaktionens Overblik og søgning (#552 etape 3b): blokken `redaktion-etape3` — LIVE i prod (2026-12-26)
 
