@@ -34,7 +34,8 @@ zsh tools/vielse-synlighed-ddl/koer-blok.zsh --efter
   familier, og siden kan komme til at vise en anden dato eller et andet sted end i dag. Så rettes `packages/core/src/vielse.ts` først.
 
 Føjer en import nulevende børn til kendte familier (#883, B9), forbliver deres vielser synlige. Med blokken `vielse-tekst` ([runbook](2026-12-26-vielse-tekst-ddl.md)) følger fri tekst hele
-familien, så `--fritekst` ikke skal køres igen. Den kan stadig bruges til at læse stednavnene ved de berørte vielser. Er blokken ikke i prod, så kør den efter hver sådan import.
+familien, så `--fritekst` ikke skal køres igen. **Kør i stedet `zsh tools/vielse-tekst-ddl/koer-blok.zsh --optael` efter hver import:** den tæller, om en vielse mangler sin dato.
+`--fritekst` kan stadig bruges til at læse stednavnene ved de berørte vielser. Er blokken ikke i prod, så kør den efter hver sådan import.
 
 Kør `--efter` med det samme: den tæller, at gæst og medlem ser præcis de fakta, de skal. Er den rød, så rul tilbage.
 

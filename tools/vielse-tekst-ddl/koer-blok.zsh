@@ -11,6 +11,7 @@
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh --jeg-mener-det --uden-dato-ok  det samme, selv om nogle vielser fremover vises uden dato
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh --jeg-mener-det --blaastemplet-ok  det samme, selv om nogle stempler har en anden tekst end de faste (flagene kan bruges sammen)
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh --efter                        læsende efterkontrol mod prod (verify-enhed og gæstekontrol)
+#   zsh tools/vielse-tekst-ddl/koer-blok.zsh --optael                       efter hver import: læsende optælling mod prod, samme tal som --foer; exit 1 ved et tab
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh fortryd-ddl                    TØRLØB for tilbagerulningen
 #   zsh tools/vielse-tekst-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det    tilbagerulning i prod (reglen fra før)
 #
@@ -54,14 +55,14 @@ FRI_MB=2048          # mindste fri plads til generalprøven
 KALD="zsh tools/vielse-tekst-ddl/koer-blok.zsh"
 GPDB=''; GP_OK=0; HALV=''; RYDDET=0
 stop() { print -u2 -- "STOP $1: $2"; exit 1; }
-brug() { print -u2 "Brug: $KALD [--backup | --generalproeve <dumpfil> | --foer | --jeg-mener-det [--uden-dato-ok] [--blaastemplet-ok] | --efter | fortryd-ddl [--jeg-mener-det]]"; exit 2; }
+brug() { print -u2 "Brug: $KALD [--backup | --generalproeve <dumpfil> | --foer | --jeg-mener-det [--uden-dato-ok] [--blaastemplet-ok] | --efter | --optael | fortryd-ddl [--jeg-mener-det]]"; exit 2; }
 
 # --- argumenter (præcis én form; alt andet afvises) ----------------------------------------------------------------------
 TILSTAND=''; DUMP=''; UDEN_DATO=stop; BLAASTEMPLET=stop
 if (( $# == 0 )); then TILSTAND=toerloeb
 elif (( $# == 1 )); then
   case $1 in
-    --backup) TILSTAND=backup ;; --foer) TILSTAND=foer ;; --jeg-mener-det) TILSTAND=deploy ;; --efter) TILSTAND=efter ;;
+    --backup) TILSTAND=backup ;; --foer) TILSTAND=foer ;; --jeg-mener-det) TILSTAND=deploy ;; --efter) TILSTAND=efter ;; --optael) TILSTAND=optael ;;
     fortryd-ddl) TILSTAND=fortryd-toerloeb ;;
     *) brug ;;
   esac
@@ -320,6 +321,18 @@ case $TILSTAND in
     enhed '' || stop VT_EFTER "verify-enheden er ikke grøn i $MILJOE (udskrift $UD/verify-$STEMPEL.fejl.txt). $RUL"
     laes gaest $T/gaest.sql 'OK gaest: ' || stop VT_EFTER "gæstekontrollen er ikke grøn i $MILJOE (udskrift $UD/gaest-$STEMPEL.fejl.txt). $RUL"
     print "OK efter: blokken er på plads i $MILJOE"
+    ;;
+
+  optael)
+    # Optællingen er foer.sql's egen, så tallene betyder det samme; foer.sql selv stopper, når blokken findes.
+    udtraek $T/foer.sql 'DO $vt_foer_antal$' "SELECT 'ANTAL andre_stempler ' || current_setting('vtddl.antal_andre_stempler');" $T/optael.sql
+    print -r -- "SELECT 'OK optael: talt';" >> $T/optael.sql
+    laes optael $T/optael.sql 'OK optael: ' || stop VT_OPTAEL "optællingen kunne ikke gennemføres; intet er ændret (udskrift $UD/optael-$STEMPEL.fejl.txt)"
+    tab=0
+    grep -qx 'ANTAL vielser_uden_dato 0' $UD/optael-$STEMPEL.txt || { tab=1; print -u2 "FEJL VT_UDEN_DATO: så mange vielser og skilsmisser har en dato, gæster ikke ser; se datoerne efter i Redaktionen"; }
+    grep -qx 'ANTAL andre_stempler 0' $UD/optael-$STEMPEL.txt || { tab=1; print -u2 "FEJL VT_BLAASTEMPLET: så mange stempler har en anden tekst end de faste; se teksterne i blaastemplet_af efter"; }
+    (( ! tab )) || stop VT_OPTAEL_TAB "tallene skal være 0; intet er ændret (runbookens afsnit »Efter hver import«)"
+    print "OK optael: ingen vielse eller skilsmisse mangler sin dato, og alle stempler er faste, i $MILJOE"
     ;;
 
   fortryd)

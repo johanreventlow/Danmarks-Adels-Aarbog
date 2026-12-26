@@ -64,6 +64,19 @@ Tag også en ny sikkerhedskopi: `gendan` på en kopi fra før udrulningen stoppe
 Kommer en anden databaseændring i prod først, skal `PROD_SQL` i `tests/sql/test-vielse-tekst-upgrade.sh` skiftes, og blokken stå sidst i `db-migrations.sql`. Scriptets seks SHA-256 ændres
 ikke af det.
 
+## Efter hver import
+
+```bash
+zsh tools/vielse-tekst-ddl/koer-blok.zsh --optael
+```
+
+Læser kun og skriver de samme fem antal som `--foer`. `vielser_uden_dato` og `andre_stempler` skal være 0; ellers er svaret exit 1 med `STOP VT_OPTAEL_TAB`:
+
+- `FEJL VT_UDEN_DATO`: så mange vielser og skilsmisser har en dato, som gæster ikke ser, fordi teksten rummer andet end en dato. Se datoerne efter i Redaktionen.
+- `FEJL VT_BLAASTEMPLET`: så mange stempler har en anden tekst end de faste. Se teksterne i `conclusion.blaastemplet_af` efter.
+
+Blev et tab godtaget ved udrulningen, er tallet fortsat over 0; så er det ændringen i tallet, der tæller. `proev-lokalt.sh` prøver optællingen.
+
 ## Hvis noget går galt
 
 - `STOP VT_INGEN_FRISK_KOPI`: tag en ny kopi med `kopi`, og kør igen. Intet er ændret.

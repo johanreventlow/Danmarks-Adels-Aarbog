@@ -106,6 +106,7 @@ echo "OK 1 argumenter, testflag, kun lokal socket, SHA-256 og krav om frisk kopi
 # ---------- 2. Før-kontrol, backup og generalprøve ----------
 koer 0 'OK foer: ' --foer
 skrev 'BEMÆRK VT_UDEN_DATO'; skrev 'BEMÆRK VT_BLAASTEMPLET'; skrev 'BEMÆRK VT_INGEN_BACKUP'
+grep -E '^ANTAL [a-z_]*(vielser|skjules|stempler)' "$mappe/ud-$n.txt" > "$mappe/foer.tal"
 koer 0 'OK backup: ' --backup
 dump=$(sed -n 's/^OK backup: //p' "$mappe/ud-$n.txt")
 koer 0 'OK backup_passer' --foer
@@ -181,6 +182,10 @@ vindue=$(sed -n 's/^MAAL blok_til_commit \([0-9]*\).*/\1/p' "$mappe/ud-$n.txt")
 [ "$vindue" -lt 300 ] || fail "tabellerne var låst i $vindue ms; målet er højst 300"
 katalog "$mappe/kat-blok"
 koer 0 'OK efter: ' --efter
+# Optællingen efter en import giver samme tal som før-kontrollen, og et tab giver exit 1.
+koer 1 'STOP VT_OPTAEL_TAB' --optael
+skrev 'FEJL VT_UDEN_DATO'; skrev 'FEJL VT_BLAASTEMPLET'
+cmp -s <(grep -E '^ANTAL [a-z_]*(vielser|skjules|stempler)' "$mappe/ud-$n.txt") "$mappe/foer.tal" || fail "--optael tæller andet end --foer"
 koer 1 'FEJL VT_FOER_BLOK_FINDES' --foer
 koer 1 'FEJL VT_FOER_BLOK_FINDES' "${OK[@]}"
 med_blok "anden udrulning"
