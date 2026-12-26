@@ -1,4 +1,5 @@
--- Databaseudkastet for ældre udgaver (docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql). Kør med
+-- Databasens regler for ældre udgaver (blokken klassisk-import; docs/evidensbaseret-genimport/ny-udgave/README.md). CI kører grupperne i
+-- tests/sql/test-klassisk-import-upgrade.sh. Kør dem ellers med
 --   python3 tools/ny-udgave/proev_udkast.py [--gruppe <navn>]
 -- Alle data er opdigtede. Hver gruppe kører i sin egen transaktion, som rulles tilbage, eller i sin egen kopi af basen.
 \set ON_ERROR_STOP on
