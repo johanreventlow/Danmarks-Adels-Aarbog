@@ -5,7 +5,7 @@
 // selv i tests der kun øver buildRpcCall's rene logik.)
 import { supabase } from '../lib/supabase';
 import { GemtUdenSvarFejl, hentMinHandling, medNoegle, nyHandling } from './handling';
-import { datoGraenserFor, godsFejlTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
 
 // felt → fact.faktatype. koen er BEVIDST udeladt: arbejdsværdi på person, ikke et fact.
 // daab/begravelse/floruit/naturalisering er del af rygraden og lå allerede i DB (loaderen
@@ -754,6 +754,9 @@ export function oversaetFejl(message: string): string {
   if (message.includes('FORTRYD_AF_FORTRYDELSE')) return 'En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.';
   // #783: en tekst i sættet er fjernet fra ændringsloggen før en fuld sletning.
   if (message.includes('FORTRYD_RENSET')) return 'Kan ikke fortrydes: en tekst i ændringen er fjernet fra loggen.';
+  // #860 R39-56 (spejler web): personen blev spærret mellem forhåndsvisning og klik.
+  const spaerring = sletSpaerringFraFejl(message);
+  if (spaerring) return sletSpaerringFejlTekst(spaerring);
   // Review 37 P11 (spejler web): den simple sletning afviser en person, der (nu) ikke er offentlig.
   const sletHelt = sletKraeverSletHelt(message);
   if (sletHelt) return sletKraeverSletHeltTekst(sletHelt);

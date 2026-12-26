@@ -13,6 +13,13 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Et ugift par uden børn vises ikke på siden.** Forbindelsen ses kun som overskrift over fælles børn.
 - **`red_set_familie_type` er kun for redaktøren.** Gæster får kun id'erne på de markerede familier gennem de to læsefunktioner, de allerede har adgang til; ingen ny anon-adgang.
 
+## BESLUTTET: en fortrydelig personsletning afvises, når bogens spor peger på personen (2026-12-26)
+
+- Er en person koblet til eller foreslået som match til en post i en trykt årbog, har den en publiceringshistorik eller er den oprettet af en import,
+  afviser `red_slet_person` med en årsag, og forhåndsvisningen viser den før klikket (#860 R39-56). Kun »Slet helt« er mulig.
+- **Fravalgt:** at rydde koblinger og forslag i den fortrydelige sletning. De er en del af dokumentationen for, hvor oplysningerne kommer fra.
+- Reglen står ét sted, `private.person_slet_spaerring`. Verify-enheden `slet-spaerring` bliver rød, hvis en ny fremmednøglekolonne kan spærre uden at stå på listen.
+
 ## BESLUTTET: importen forstår de ældre årbøgers »o. 1550« og »falden 1500« (blokken `import-dato-omkring`, 2026-12-25)
 
 - **Problemet:** DAA 1929 skriver »o.« for omkring og ofte »falden«, »dræbt«, »druknet« eller »skudt« i stedet for »†«. Datolæseren læste dem rigtigt,

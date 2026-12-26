@@ -7,7 +7,7 @@
 #
 # Kommer en anden databaseændring i prod før denne, skal PROD_SQL skiftes; trin 0 stopper, hvis HEAD har en blok, basen ikke har.
 set -euo pipefail
-PROD_SQL=ab7ef7eab8a177ed6da0c22e52a158648f4746fa   # main efter PR #945: prods SQL efter §121 (vielse-synlighed og import-dato-omkring)
+PROD_SQL=90e8ad61574d6dfdc80a587c56f9a90f8b82f401   # main efter PR #936: prods SQL efter 26/12 §122 (slet-spaerring)
 BLOK=ugift-union
 FOER=docs/runbooks/2026-12-26-ugift-union-foer.sql
 FORTRYD=docs/runbooks/2026-12-26-ugift-union-ddl-fortryd.sql

@@ -3,7 +3,7 @@
 // Oversætter en UI-redigering ("change") til ét RPC-kald mod skrive-laget (Task 3–6).
 // Ren build-funktion (buildRpcCall) er netværksfri og unit-testes; submitChange udfører.
 import { supabase } from '../supabase';
-import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, UDEN_NAVN, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, UDEN_NAVN, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
 import { performUpload } from './mediaUpload';
 import type { ResizedVariant } from './mediaUpload';
 import { MEDIA_FAKTATYPER } from './media';
@@ -1436,6 +1436,9 @@ export function oversaetFejl(message: string): string {
     if (!forklaring) return 'Handlingen på stedet kunne ikke gennemføres.';
     return forklaring.charAt(0).toUpperCase() + forklaring.slice(1) + (/[.!?…)]$/.test(forklaring) ? '' : '.');
   }
+  // #860 R39-56: personen blev spærret mellem forhåndsvisning og klik.
+  const spaerring = sletSpaerringFraFejl(message);
+  if (spaerring) return sletSpaerringFejlTekst(spaerring);
   switch (narrativeRecordErrorState(message)) {
     case 'stale_state': return 'Narrativet er ændret siden indlæsning. Genindlæs før du fortsætter.';
     case 'identity_required': return 'Kildeposten mangler en accepteret identitetsafgørelse for personen.';

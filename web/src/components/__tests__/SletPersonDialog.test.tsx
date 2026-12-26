@@ -10,7 +10,7 @@ afterEach(cleanup);
 
 const preview = (o: Partial<SletPreview> = {}): SletPreview => ({
   antalRelationer: 2, antalFacts: 5, antalNarrativer: 1, antalBindinger: 0, antalMedlemskaber: 1, relationer: [],
-  kanFortrydes: true, aarsag: null, sletningBlokeret: false, ...o,
+  kanFortrydes: true, aarsag: null, spaerring: null, ...o,
 });
 const purgePreview: PurgePreview = {
   person_id: 1791, navn: 'Rå profil', sha256: 'a'.repeat(64), steder: {}, familier_slettes: [], familier_bevares: [],
@@ -89,12 +89,19 @@ it('SLET_KRAEVER_SLET_HELT (status ændret undervejs) vises på dansk og tilbyde
   expect(screen.getByTestId('slet-helt-hvorfor').textContent).toMatch(/markeret som privat/);
 });
 
-it('narrativ-publiceringshistorik: den fortrydelige sletning er spærret, den fulde tilbydes', async () => {
-  setup(preview({ sletningBlokeret: true }));
-  await screen.findByText(/narrativ-publiceringshistorik/);
-  fireEvent.click(screen.getByLabelText('Jeg forstår, at relationerne brydes'));
+it.each([
+  ['publicering', /udgivelseshistorik/], ['kildeidentitet', /koblet til en post i en trykt årbog/],
+  ['kandidat', /foreslået som match/], ['import', /indgår i en import/], ['ukendt', /bygger på personen/],
+] as const)('spærret (%s): årsagen står før klikket, og kun den fulde sletning tilbydes (#860 R39-56)', async (spaerring, hvorfor) => {
+  const p = setup(preview({ spaerring }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(hvorfor);
+  expect(screen.getByRole('heading', { name: 'Slet person' })).toBeTruthy();
   expect(primaer().disabled).toBe(true);
-  expect(screen.getByRole('button', { name: 'Slet helt i stedet (GDPR, kan ikke fortrydes)…' })).toBeTruthy();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByText(/Historikken gemmes/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Slet helt i stedet (GDPR, kan ikke fortrydes)…' }));
+  await screen.findByRole('heading', { name: /^Slet helt — kan ikke fortrydes/ });
+  expect(p.sletFortrydeligt).not.toHaveBeenCalled();
 });
 
 it('en fejlet forhåndsvisning vælger ingen vej, men kan hentes igen', async () => {
@@ -166,4 +173,13 @@ it('direkteHelt (#783): en renset, slettet person går lige til den fulde sletni
     sletFortrydeligt={vi.fn()} executeHelt={vi.fn()} loadPurgePreview={() => Promise.resolve(purgePreview)} onHeltSlettet={vi.fn()} onClose={vi.fn()} />);
   await screen.findByLabelText('Personens id');
   expect(loadPreview).not.toHaveBeenCalled(); expect(screen.queryByText(/Vil du hellere kunne fortryde/)).toBeNull();
+});
+
+it('spærret mellem forhåndsvisning og klik: fejlen på dansk, og kun den fulde sletning er tilbage (#860 R39-56)', async () => {
+  setup(preview(), { slet: () => Promise.reject(new Error('PERSON_SLET_SPAERRET: kandidat — personen kan ikke slettes')) });
+  fireEvent.click(await screen.findByLabelText('Jeg forstår, at relationerne brydes'));
+  fireEvent.click(primaer());
+  expect((await screen.findByRole('alert')).textContent).toMatch(/foreslået som match.*Intet er slettet/);
+  expect(primaer().disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Slet helt i stedet (GDPR, kan ikke fortrydes)…' })).toBeTruthy();
 });
