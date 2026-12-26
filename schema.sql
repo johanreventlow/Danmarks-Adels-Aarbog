@@ -32111,9 +32111,14 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('tabel',u.tabel,'pk',jsonb_build_object('id',u.id),'kolonne',u.kolonne,'regel',CASE WHEN s.handling='daek_json' THEN 'json_hel' WHEN u.fra IS NULL THEN 'hel' ELSE 'stykke' END,'fra',u.fra,'til',u.til,'alle',u.alle)),'[]')
     INTO v_off FROM ud u JOIN private.bogtekst_steder() s ON s.tabel=u.tabel AND s.kolonne=u.kolonne AND s.handling IN ('daek_tekst','daek_json');
   v:=v||v_off;
-  -- Resten af redaktørens valg er enkelte felter: etiketter, noter og begrundelser. En fortolkning og en post er taget ovenfor.
+  -- Resten af redaktørens valg er enkelte felter: etiketter, noter og begrundelser. En fortolkning og en post er taget ovenfor. En identitet og
+  -- dens seneste hændelse skal være ens (assert_identity_state_event_consistency), så et valg i den ene gælder også den anden.
   SELECT v||coalesce(jsonb_agg(jsonb_build_object('tabel',f.tabel,'pk',f.pk,'kolonne',f.kolonne,'regel',CASE WHEN s.handling='daek_json' THEN 'json_hel' WHEN f.fra IS NULL THEN 'hel' ELSE 'stykke' END,'fra',f.fra,'til',f.til)),'[]') INTO v
-    FROM jsonb_to_recordset(p_fund) f(tabel text,pk jsonb,kolonne text,fra int,til int) JOIN private.bogtekst_steder() s ON s.tabel=f.tabel AND s.kolonne=split_part(f.kolonne,'#',1) AND s.handling IN ('daek_tekst','daek_json')
+    FROM (SELECT * FROM jsonb_to_recordset(p_fund) f(tabel text,pk jsonb,kolonne text,fra int,til int)
+      UNION SELECT y.tabel,y.pk,f.kolonne,f.fra,f.til FROM jsonb_to_recordset(p_fund) f(tabel text,pk jsonb,kolonne text,fra int,til int) JOIN private.source_persona_identity i JOIN private.source_persona_identity_event e USING (source_persona_id,version)
+          ON f.tabel='private.source_persona_identity' AND i.source_persona_id::text=f.pk->>'source_persona_id' OR f.tabel='private.source_persona_identity_event' AND e.id::text=f.pk->>'id'
+        CROSS JOIN LATERAL (VALUES ('private.source_persona_identity',private.creation_import_pk('private.source_persona_identity',to_jsonb(i))),('private.source_persona_identity_event',private.creation_import_pk('private.source_persona_identity_event',to_jsonb(e)))) y(tabel,pk)) f
+      JOIN private.bogtekst_steder() s ON s.tabel=f.tabel AND s.kolonne=split_part(f.kolonne,'#',1) AND s.handling IN ('daek_tekst','daek_json')
    WHERE f.kolonne<>'verbatim_text' AND f.tabel<>'private.interpretation' AND (f.tabel LIKE 'private.%' OR f.tabel='public.person_external_id');
 
   -- 3. Kopierne, slået op på nøgle. Et element om personen eller en egen post dækkes helt; et om en andens berørte post får kun postens

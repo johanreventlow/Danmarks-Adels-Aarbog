@@ -106,6 +106,7 @@ Grundene er en lukket liste, og hver har sine valg ud over at lade stedet stå:
 
 »Dæk stedet« gælder **én position** fra linjen, ikke alle træf i feltet: i broderens post kan samme navn også være hans eget mellemnavn. Vælges et sted i en post, regnes posten som berørt, så dens kopier i hændelser og godkendelser følger 3c.
 Har forekomsten ikke en godkendt post, eller er stedet uden for posten, findes kopierne på forekomstens egen nøgle (importens element) og følger med, når de har forekomstens tekst eller en udgave af den.
+En note i en kildepersonas identitet står også i identitetens seneste hændelse, og databasen kræver, at de er ens: vælges den ene, dækkes begge.
 
 ### 3c. Stederne
 

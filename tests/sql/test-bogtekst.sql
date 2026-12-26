@@ -3555,6 +3555,26 @@ BEGIN
     -- Redaktørens og brugernes egne ord, hændelsens log (fixturens rækker siger ikke hvilken biografi) og det, der kun dækkes med sin post.
     pg_temp.ens('kan aldrig vælges',v_aldrig,'private.narrative_record_cutover_receipt, private.source_mention, public.change_event change_set, public.change_event haendelse, public.change_event note, public.change_event person_external_id, public.change_event story, public.change_event suggestion, public.change_set, public.note, public.story, public.suggestion'));
 END $$;
+-- En kildepersonas identitet og dens seneste hændelse har samme tekst, og databasen kræver, at de er ens. Et valg i den ene gælder begge, ellers
+-- kunne det ikke udføres. Den næstseneste hændelse er sin egen linje.
+CREATE FUNCTION pg_temp.r_note_i_identiteten() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_b uuid:=bogtekst_test.uid('persona1_B'); v_e jsonb:='{"note":"Søster til Zaxaria, som bor i Nordby"}'; l jsonb; v_f text[]:='{}'; v_ud text; n int:=0;
+BEGIN
+  PERFORM pg_temp.uden_triggere(format('UPDATE private.source_persona_identity SET evidence=%1$L,version=version+1 WHERE source_persona_id=%2$L; UPDATE private.source_persona_identity_event SET evidence=%1$L WHERE source_persona_id=%2$L;
+    INSERT INTO private.source_persona_identity_event SELECT (jsonb_populate_record(e,jsonb_build_object(''id'',gen_random_uuid(),''version'',e.version+1))).* FROM private.source_persona_identity_event e WHERE e.source_persona_id=%2$L',v_e,v_b));
+  PERFORM pg_temp.som_redaktoer();
+  FOR l IN SELECT k FROM pg_temp.kontrol() k WHERE k->>'tabel' IN ('private.source_persona_identity','private.source_persona_identity_event') LOOP
+    n:=n+1;
+    BEGIN
+      PERFORM pg_temp.daek_fund(jsonb_build_array(jsonb_build_object('tabel',l->'tabel','pk',l->'pk','kolonne',l->'kolonne'))); SET CONSTRAINTS ALL IMMEDIATE;
+      SELECT string_agg(x.t,' ' ORDER BY x.t COLLATE "C") INTO v_ud FROM (SELECT 'identitet' AS t,evidence FROM private.source_persona_identity WHERE source_persona_id=v_b
+        UNION ALL SELECT 'hændelse'||version,evidence FROM private.source_persona_identity_event WHERE source_persona_id=v_b) x WHERE x.evidence::text !~ 'Zaxaria';
+      RAISE EXCEPTION 'TILBAGE';
+    EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'TILBAGE' THEN v_ud:=SQLERRM; END IF; END;
+    SET CONSTRAINTS ALL DEFERRED; v_f:=v_f||coalesce(v_ud,'intet');
+  END LOOP;
+  RETURN concat_ws('; ',CASE WHEN n<>3 THEN n||' valg' END,(SELECT 'dækket: '||string_agg(x,', ') FROM (SELECT x||' x'||count(*) AS x FROM unnest(v_f) x GROUP BY x ORDER BY x COLLATE "C") q HAVING string_agg(x,', ') IS DISTINCT FROM 'hændelse1 x1, hændelse2 identitet x2'));
+END $$;
 -- Reglerne i databasen (opgave 8f): bryder en dækket række en af dem, skriver PostgreSQL rækken i fejlen (»Failing row contains …«), også i
 -- serverloggen. Hver CHECK på en kolonne, der kan dækkes, prøves med hver af værdierne, både i en række fra fixturen og i en tom: holder den
 -- før, skal den holde efter. De unikke nøgler står her med vilje, så en ny kræver en ny prøve.
@@ -3729,7 +3749,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 96 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 97 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif

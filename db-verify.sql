@@ -17288,7 +17288,7 @@ BEGIN
     ('private.bogtekst_omfang(uuid[],uuid[],boolean)','09391fdf85b039eb71da6ddb13f0eb14','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_overskrift_tager_imod(bigint,text)','93d13b31201c0abfbb620677a0f10709','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_personanavne(uuid[])','72d317adc235ec2bc9ee723d017d43bf','search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_plan(uuid[],uuid[],jsonb)','e7c3940d47d7d197aba1d5daad2460ca','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_plan(uuid[],uuid[],jsonb)','1a4128f5a88220720af896c6f88666c1','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_plan_json(uuid[],uuid[],jsonb)','7c001c29311debe060da055aa7978837','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_plan_sum(jsonb)','95f5c04fca70eeb861ff84de40fa1bdf','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_post_daekket(uuid)','8608286b71d3abe8e698389d6d4330a6','search_path=pg_catalog, public, private',true,false),
