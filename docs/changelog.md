@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-26 — Kontrolsum over det, et tillæg bygger på (#883, opgave 5a)
+
+Første del af kernen til »tillæg«, hvor en ny liste skal kunne føje oplysninger til personer, siden allerede kender. Databasen kan nu regne en kontrolsum
+over netop de personer, familier, godser og oplysninger, et godkendt ark rører. Har nogen rettet noget imellem godkendelse og udgivelse, er summen en anden.
+To funktioner, der kun læser, og kun for redaktionen. Ingen synlig ændring. Blok `tillaeg-status`; **ikke i prod endnu**
+([runbook](runbooks/2026-12-26-tillaegskerne-ddl.md)).
+
 ## 2026-12-26 — Tre måletests rydder op efter sig selv (#947)
 
 Testene for record_persona, trin 6d-2a og trin 6d-3 lavede en ny lokal database ved hver kørsel og slettede den aldrig. Nu slettes den, også når testen fejler, og

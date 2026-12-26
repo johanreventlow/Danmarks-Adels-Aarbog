@@ -330,25 +330,45 @@ mærket kilde). Kun afvigelser nævnes herefter.
 
 **Rammer i prod:** blokken `tillaeg-status`: to nye, læsende funktioner, ingen tabel, ingen ændret funktion. **Tilbage:** `DROP FUNCTION` for begge.
 **Filer:** ret SQL-filerne og `ci.yml`; opret `tests/sql/test-tillaeg-kerne.sql`, `tests/sql/import-kontrol/tillaeg-fixture.sql` (en opdigtet slægt med
-udgivet grundlagsimport, lukket frist, 6 døde og 4 nulevende personer, heraf én i to linjer, 3 familier, et gods, en organisation og et sted) og
-`tools/tillaeg-kerne-ddl/` (se opgave 12; her kun med denne blok).
+udgivet grundlagsimport, lukket frist, 6 døde og 4 nulevende personer, heraf én i to linjer, 3 familier, et gods, en organisation og et sted, plus én af
+hver uden for målet), `tests/sql/test-tillaeg-kerne.sh` (kontrolsummen er ens i to baser med hver sin sortering, og grupperne på en frisk base),
+`tests/sql/test-tillaeg-upgrade.sh`, `docs/runbooks/2026-12-26-tillaegskerne-ddl.md` og dens fortryd-fil og `tools/tillaeg-kerne-ddl/` (se opgave 12; her
+kun med denne blok). `test-slet-spaerring-upgrade.sh` pensioneres, fordi dens blok ikke længere står sidst.
 
 **Interfaces:**
 - `p_maal jsonb`: `{"personer":[..],"familier":[..],"godser":[..],"organisationer":[..],"steder":[..],"fortolkninger":[uuid..]}`; sorteret, uden gentagelser,
   højst 5.000 pr. art og ikke tomt (`TILLAEG_MAAL_UGYLDIG`). `steder` er dem, et nyt faktum skal pege på. Serveren udvider selv med samme person-grupper,
-  medlemmer og underliggende rækker; listen må ikke kunne gøre målet mindre end det, trinene rører.
+  medlemmer og underliggende rækker; listen må ikke kunne gøre målet mindre end det, trinene rører. **Præciseret i bygningen:**
+  - Alle seks nøgler skal være der, også som tomme lister, og ingen andre. »Ikke tomt« betyder, at ikke alle seks må være tomme. Fejlen siger hvilken liste,
+    aldrig hvad der stod.
+  - `fortolkninger` er `interpretation_key` (den i `tillaeg:accept:<interpretation_key>`) med små bogstaver, sorteret som tekst. De indgår kun gennem
+    `p_maal`; de efterprøves først af `accept`.
+  - Udvidelsen: ægtefællerne i en nævnt familie (en vielse flytter deres viste årstal); alle i samme `samme_som`-gruppe; alle disse personers familier med alle
+    medlemsrækker; fakta på dem og på nævnte godser, organisationer og steder; forhold, hvor en af dem er part, og nævnte godsers, organisationers
+    og steders indbyrdes forhold; påstande, citationer og konklusioner under det hele. Et barn i en nævnt familie og en fremmed ejer af et nævnt gods
+    er ikke med, medmindre arket nævner dem.
 - `private.tillaeg_tilstand(p_maal jsonb, p_uden_import uuid) RETURNS jsonb STABLE`: `{"samlet":<sha>,"dele":{<tabel>:<sha>}}`; `samlet` er delene og `p_maal`
   selv. Dækker personer uden cachekolonner, fakta (også familiers), påstande, citationer, konklusioner, relationer, familier, medlemmer, godser,
   organisationer og steder. Afledte værdier er ikke med, for triggerne genberegner dem også for kendte personer: alle `cache`-kolonner i
   `private.creation_import_projektion()` og tabeller, hvor `private.creation_import_afledt_tabel` er sand. Tidszone og talformat låst som i
-  `private.creation_import_after_sha`. `p_uden_import` udelader rækker, importen selv har indsat.
+  `private.creation_import_after_sha`. `p_uden_import` udelader rækker, importen selv har indsat (og ikke selv slettet igen). En række, den kun har rettet,
+  tæller med, og det gør andres rækker under importens egne også. `dele` har altid alle elleve nøgler. Der bruges ikke
+  `reimport_canonical_json_sha256`: den sorterer efter basens egen sortering, og arket laves på en kopi. En ny kolonne i en af tabellerne er med af sig
+  selv, så ark fra før den skal laves om. Funktionen afviser ikke id'er, der ikke findes: en sletning efter arket skal vise sig som en ny sum.
 - `public.red_tillaeg_status(p_import_id uuid, p_maal jsonb DEFAULT NULL) RETURNS jsonb`: `{status, koersel, publiceret_at, tilstand}`; med `p_import_id` NULL
-  kun `tilstand`. Kun redaktionen. 5b tilføjer `ark_sha256`.
+  kun `tilstand`. Kun redaktionen. 5b tilføjer `ark_sha256`. Uden `p_maal` er `tilstand` null; med begge er den uden importens egne rækker. Fejl:
+  `TILLAEG_IMPORT_UKENDT`, og `TILLAEG_MAAL_UGYLDIG` også, når begge er NULL, eller når et id i målet ikke findes (med liste og id), så en slåfejl i arket
+  ikke giver en sum, der ser rigtig ud. `REIMPORT_WRITER_ROLE_FORBIDDEN` for alle andre end redaktionen, som i importens øvrige funktioner.
+- **Til 5b:** af `samlet` alene kan `red_tillaeg_laas` ikke se, *hvilken* del der er ændret. Skal `TILLAEG_GRUNDLAG_AENDRET` nævne den, må manifestet også
+  bære arkets `dele`; id'erne kræver en sum pr. række.
 
 - [ ] Skriv `tilstand_alle_arter`: én ændring ad gangen i hver af de elleve rækketyper ændrer `samlet` og netop den ene del; en ændring i visningscachen eller
       på en person uden for målet ændrer intet. Samme svar i to tidszoner.
+- [ ] Skriv `tilstand_kolonner` (hver kolonne i de elleve tabeller tæller med, medmindre den er afledt; en ny kolonne er dækket af sig selv) og
+      `tilstand_tabeller` (en ny offentlig tabel gør prøven rød, til den er dækket eller udeladt med en grund).
+- [ ] Skriv `tilstand_udvidelse`, `tilstand_uden_import` og `maal_ugyldig`, og sammenlign summen i to baser med hver sin sortering.
 - [ ] Skriv `status_laesende`: gæst og medlem afvises; ukendt import giver fejl; kaldet skriver ingen række (`pg_stat_xact_user_tables`).
-- [ ] Kør `-v gruppe=status`. Før: `red_tillaeg_status … does not exist`. Efter: `OK tillaeg-kerne: status (2)`.
+- [ ] Kør `-v gruppe=status`. Før: `red_tillaeg_status … does not exist`. Efter: `OK tillaeg-kerne: status (7)`.
 
 ### Opgave 5b: Lås, bevis og afslutning
 
@@ -600,8 +620,8 @@ udgivelsen kører gennem `apply_reimport.R`. Redaktøren kommer **først** (hun 
 
 **Rammer i prod:** selve DDL'en, efter særskilt ja: blokkene `tillaeg-status` (kan være kørt med 5a), `tillaeg-binding` og `tillaeg-kerne`, hver i én
 transaktion. Ingen import. **Tilbage:** `koer-blok.zsh <blok> fortryd-ddl` (gamle kroppe, så gamle rettigheder); den afviser, når et tillæg er skrevet eller
-en regel er brugt. **Filer:** opret `tests/sql/test-tillaeg-ende-til-ende.sh`, `tests/sql/test-tillaeg-upgrade.sh`,
-`docs/runbooks/2026-12-26-tillaegskerne-ddl.md` og dens fortryd-fil; udvid `tools/tillaeg-kerne-ddl/` (`koer-blok.zsh`, `foer.sql`, `gaest.sql`, efter
+en regel er brugt. **Filer:** opret `tests/sql/test-tillaeg-ende-til-ende.sh`; udvid (oprettet i 5a) `tests/sql/test-tillaeg-upgrade.sh`,
+`docs/runbooks/2026-12-26-tillaegskerne-ddl.md` og dens fortryd-fil og `tools/tillaeg-kerne-ddl/` (`koer-blok.zsh`, `foer.sql`, `gaest.sql`, efter
 `tools/vielse-synlighed-ddl/`); ret `db-verify.sql` (enheden `tillaeg-kerne`), `ci.yml`, `docs/decisions.md`, `docs/changelog.md`,
 `docs/evidensbaseret-genimport/status.md` og `teknisk-maalarkitektur.md`, `docs/database-current-state.md`; efter prod `docs/database-historik.md` med næste
 ledige §.
@@ -612,7 +632,7 @@ kræver lokal socket og ryddede `PG*`.
 - [ ] Skriv `ende_til_ende` med to opdigtede tillæg i samme base: ét uden ny bogtekst oven på en grundlagsimport (som 7b) og ét med ny bogtekst, mærket kilde
       og nulevende (som en liste). Forbered, ark, udgiv, læs som gæst og medlem, slet en omtalt persons bogtekst (B1), fortryd det andet. Hele rækketællingen
       før og efter er lig pakken.
-- [ ] Skriv `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
+- [ ] Udvid `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
       er lig det friske `schema.sql`. Prøv også, at `tillaeg-kerne` uden en af de to andre stopper med en forståelig fejl.
 - [ ] Skriv verify-enheden: triggere, klasser, rettigheder (kun `authenticated` på de fire `red_`-funktioner, intet til `anon`), art-listen, nul rækker i
       `tillaeg_udgivelse`, og for hvert udgivet tillæg: alle egne vielser og skilsmisser har `vaerdi_tekst` og `objekt_id` NULL og en `date_raw`, der er NULL

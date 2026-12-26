@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: hvad kontrolsummen over et tillægs grundlag dækker (blokken `tillaeg-status`, #883, 2026-12-26)
+
+- **Serveren udvider selv arkets mål** med samme person i andre udgaver, ægtefællerne i de nævnte familier, personernes øvrige familier og alt, der ligger
+  under dem. Et ark, der glemmer noget, kan derfor ikke gøre summen mindre end det, udgivelsen rører. *Pris:* et ark skal laves om, også når det er en
+  nærtstående oplysning, der er rettet.
+- **Ikke med:** børn i en nævnt familie og fremmede ejere af et nævnt gods (deres rettelser vedkommer ikke arket), afledte værdier, bogens tekst,
+  slægts- og linjemedlemskaber og stedernes andre navne. Prøven `tilstand_tabeller` har grundene og bliver rød, når der kommer en ny tabel.
+- **Fravalgt:** `private.reimport_canonical_json_sha256`. Den sorterer nøgler efter basens egen sortering, og arket laves på en kopi, der kan sortere anderledes end prod.
+
 ## BESLUTTET: en fortrydelig personsletning afvises, når bogens spor peger på personen (2026-12-26)
 
 - Er en person koblet til eller foreslået som match til en post i en trykt årbog, har den en publiceringshistorik eller er den oprettet af en import,
