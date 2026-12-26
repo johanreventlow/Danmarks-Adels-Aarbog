@@ -17,6 +17,7 @@ Blokken `klassisk-import` gør databasen klar til at importere en ældre, klassi
 ## Udrulning
 
 Kræver projektejerens ja, grøn CI, og at blokken er bygget på den SQL, prod har **nu**: `PROD_SQL` i `tests/sql/test-klassisk-import-upgrade.sh` (main efter #943).
+Blokken `bogtekst-sletning` **skal** være i prod først; ellers stopper `--foer`. Den kan ikke udrulles fra dette commit, kun fra main før det.
 Er der kommet en anden blok i prod siden, så flet den ind, ret `PROD_SQL`, kør `python3 tools/klassisk-import-ddl/synk.py` og hele
 opgraderingstesten igen, og lad ændringen godkende.
 
