@@ -1,7 +1,7 @@
 # Fri tekst på vielser: udrulning i prod
 
 Blokken `vielse-tekst` i `db-migrations.sql` (#883): fri tekst på vielser og skilsmisser følger hele familien, ligesom kilde og note. Dato og sted ses fortsat, når
-begge ægtefæller må ses. Ingen data ændres. Kræver projektejerens ja, §120 og §121 i prod, og at ingen import er åben.
+begge ægtefæller må ses. Ingen data ændres. Kræver projektejerens ja, §121 i prod, og at ingen import er åben.
 
 Ændringen rummer funktionen `private.er_kun_dato(text)`, politikkerne `anon_read` og `auth_read` på `assertion` og `fact_stedform_laes` og `redaktion_read` på
 `fact_stedform`. De to tabeller er låst, også for læsning, til COMMIT; holdetiden omfatter verify-enheden og en kort gæstekontrol. Generalprøven udskriver den som
@@ -29,8 +29,9 @@ zsh tools/vielse-tekst-ddl/koer-blok.zsh --efter
 **Før udrulningen** skriver `--foer` kun antal:
 
 - `ANTAL paastande_skjules` (ventet 0): påstande med anden tekst end en dato ved de berørte vielser og skilsmisser.
-- `ANTAL vielser_uden_dato` (ventet 0): heraf den valgte påstand, så vielsen fremover vises uden dato. Er tallet over 0, så se datoerne efter i Redaktionen først: står der fx »Gift ca. 1670«,
-  kan en ny påstand med »ca. 1670« vælges.
+- `ANTAL vielser_uden_dato` (ventet 0): heraf den valgte påstand med en dato, så vielsen fremover vises uden dato. Er tallet over 0, stopper `--jeg-mener-det` med `VT_UDEN_DATO`. Se
+  datoerne efter i Redaktionen: står der fx »1670-75«, kan en ny påstand med »1670-1675« vælges. Skal vielserne vises uden dato, så kør
+  `--jeg-mener-det --uden-dato-ok`.
 - `ANTAL steddetaljer_skjules`: berørte vielser, hvor en gade eller kirke ved stedet ikke længere vises; stedet selv ses stadig.
 
 Kør `--efter` med det samme: den tæller, at gæst og medlem ser præcis de påstande og steddetaljer, de skal. Er den rød, så rul tilbage.
@@ -50,6 +51,7 @@ ikke af det.
 
 - `STOP VT_INGEN_FRISK_KOPI`: tag en ny kopi med `kopi`, og kør igen. Intet er ændret.
 - `STOP VT_RULLET_TILBAGE` med `FEJL SQLSTATE 55P03`: låsen kom ikke efter 10 forsøg. Intet er ændret; prøv igen, når der er færre på siden.
+- `STOP VT_UDEN_DATO`: så mange vielser ville miste deres dato. Intet er ændret; se »Før udrulningen«.
 - `STOP VT_RULLET_TILBAGE` ellers: hele transaktionen er rullet tilbage. Koden over linjen siger hvorfor; udskriften ligger i `~/.private/vielse-tekst/`.
 - `STOP VT_UDFALD_UKENDT`: kør `--foer`. Grøn betyder, at intet blev lagt på; `VT_FOER_BLOK_FINDES` betyder, at det blev det (ved en
   udrulning: kør `--efter`; ved en tilbagerulning: kør den igen).
