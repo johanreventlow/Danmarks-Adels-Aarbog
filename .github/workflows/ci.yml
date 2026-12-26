@@ -468,7 +468,8 @@ jobs:
     if: needs.changes.outputs.db == 'true'
     runs-on: ubuntu-latest
     # 45 (fra 30): 7b L1b's opgraderingstest alene tager ~7-14 min, og PR 3 lægger flere trin i jobbet.
-    timeout-minutes: 45
+    # 70 (fra 45): prøverne for sletning af bogens tekst (#883) tog 18 min på en travl Mac, heraf 11 for samtidigheden.
+    timeout-minutes: 70
     services:
       postgres:
         image: postgres:17
