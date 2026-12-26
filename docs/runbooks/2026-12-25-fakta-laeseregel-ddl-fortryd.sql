@@ -1,3 +1,4 @@
+-- FORÆLDET fra 26/12: ville også fjerne vielsesreglen (blokken vielse-synlighed). Rul først den tilbage (2026-12-26-vielse-synlighed-ddl-fortryd.sql).
 -- Tilbagerulning af blokken fakta-laeseregel: politikkerne anon_read og auth_read på fact får reglen fra før, og indekset og funktionen
 -- fjernes. Ingen data røres. Rækkefølgen er bundet: politikkerne først, for de afhænger af funktionen. Skal køres i ÉN transaktion
 -- (psql -1, eller tools/fakta-laeseregel-ddl/koer-blok.zsh fortryd-ddl). Kør ikke db-rls.sql fra en udgave med reglen bagefter.
