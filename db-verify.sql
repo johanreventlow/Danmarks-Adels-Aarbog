@@ -17253,7 +17253,7 @@ DECLARE r record; v_oid oid; v_sig text[]:='{}'; v_ud text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     -- SYNK summer
-    ('private.bogtekst_behold_noegler()','10e9e0091037e4c6f814af5e73c3c783','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_behold_noegler()','c85de127c0de9c4e9e13d36ec4035b44','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_beholdes(text,jsonb)','8747d7c7981a818c93020b9286648676','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_daek(text,int,int)','1043210157370408cc88b118d13092b4','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_daek_json(jsonb,boolean)','f4955c7468b39d01435ec267ded62323','search_path=pg_catalog, public, private',true,false),
@@ -17266,7 +17266,7 @@ BEGIN
     ('private.bogtekst_er_daekning(text,text)','bef9bc998f2ad9bc7f923855c6bc8dcf','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_er_daekning_json(jsonb,jsonb)','9a31bcddca810c61ae75fb2f6ab9de51','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_er_postnoegle(text)','6d9ccb83e352e33d3483bf62315dd874','search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_faste_ord()','f86b8cc33e6db25132fdb200fab52271','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_faste_ord()','dc9a08a99ffbaf735b4b131fe0ce473c','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_find(text,text[])','7add28d55733d413c4c4c3e80f77e417','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_fundliste(jsonb)','c5961d1df21e8908aa33124ab3cbf8e3','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_gyldige_udgivelser(jsonb)','d0d87be4694a04316af0eca95e5ccdd2','search_path=pg_catalog, public, private',true,false),

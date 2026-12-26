@@ -31311,7 +31311,9 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
       'key_version','clause_set_seq','replaces_clause_set_seq','link_ordinal','clause_ordinal','char_from','char_to',
       'rendition_char_from','rendition_char_to','page_from','page_to','header_char_from']),
     ('fast_ord', ARRAY['predicate','rule','classification','disposition','status','decision_status','interpretation_kind','evidence_role',
-      'party_role','placement_role','target_type','operation']),
+      'party_role','placement_role','target_type','operation',
+      -- Identitetens evidens: køen »opret person«, dubletkøen og opgaven om en ny ægtefælle læser dem, også når noten ved siden af er dækket.
+      'reason','basis','action','duplicate_binding']),
     ('postnoegle', ARRAY['source_record_key','record_key','persona_key','foraelder_persona_key','aegtefaelle_persona_key','element_id',
       'source_person_create_element_id']),
     ('dato_tid', ARRAY['created_at','decided_at','published_at','withdrawn_at','expires_at','consumed_at','finalized_at'])
@@ -31320,7 +31322,8 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
 $bogtekst_behold$;
 
 -- De faste ord pr. nøgle: værdier fra prædikattabellen, fra vokabularet og fra CHECK-listerne. »Ser ud som et ord« er ikke nok.
--- `rule` har ingen CHECK; ordene er regelkonstanterne i importens skrivere. Testen register_faste_ord holder listen op mod dem.
+-- `rule` har ingen CHECK; ordene er regelkonstanterne i importens skrivere. `reason`, `basis`, `action` og `duplicate_binding` er ordene, som
+-- skriverne af en kildepersonas identitet sætter, og `source_text_revision`, som tekstrettelsen læser. Testen register_faste_ord holder listen op mod dem.
 CREATE OR REPLACE FUNCTION private.bogtekst_faste_ord()
 RETURNS TABLE(noegle text, ord text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_faste_ord$
@@ -31332,6 +31335,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, priva
   SELECT v.noegle,o.ord FROM (VALUES
     ('rule', ARRAY['familie-accept-v1','boerneklausul-v1','relationspersona-accept-v1','pakke-accept-v1','relationspersona-navn-v1',
       'import-klynge-v1','koen-v1','identity-per-actor-v1']),
+    ('reason', ARRAY['new_person_needed','publication_binding_disputed','unknown']),
+    ('basis', ARRAY['web_detail','human_sheet','family_corroboration','source_text_revision']),
+    ('action', ARRAY['same','different','unresolved','new_person_needed']),
+    ('duplicate_binding', ARRAY['rank','family']),
     ('status', ARRAY['proposed','accepted','rejected','unresolved','superseded','draft','published','withdrawn']),
     ('decision_status', ARRAY['proposed','accepted','rejected','unresolved','superseded']),
     ('interpretation_kind', ARRAY['property','relation','event','mention']),

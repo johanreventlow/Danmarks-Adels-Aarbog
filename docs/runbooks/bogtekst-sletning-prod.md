@@ -133,6 +133,12 @@ udskrifterne så ligger.
   men ikke fjerne det ad denne vej.
 - **En sletning kan tage flere sekunder**, når kilden har mange store importgodkendelser, for hver af dem rummer hele listens tekst. Redaktørens grænse er 8
   sekunder. Bliver den nået, afbrydes sletningen, og intet er ændret. Prøv igen på et roligt tidspunkt; sker det igen, så stop og mål på en kopi.
+- **En meget lang kontrolliste.** Er flere hundrede oplysninger om andre udgivet fra en fortolkning om personen, bliver kontrollisten så lang, at allerede
+  forhåndsvisningen kan ramme grænsen på 8 sekunder. Ingen nuværende import kan lave det.
+- **En dækket note om en anden kildeperson, der venter på at blive oprettet.** Den anden bliver i køen. Er kildepersonen erklæret død på et afgørelsesark, dækkes
+  årstallene bag erklæringen sammen med noten, og oprettelsen afvises (`RELATION_PERSON_CREATE_YEARS_DRIFT`), til kildepersonen er afgjort igen.
+  Er kildepersonen i en kontrolkørsels stikprøve, bliver kørslen `failed`, når noten dækkes, for arkets kontrolsummer dækkes med. Den accepterer da intet
+  mere af sig selv; kør en ny kontrol, hvis den skal bruges.
 
 - **Et citat fra en bog, der ikke er mærket,** nævnes ikke på kontrollisten. Dialogen siger, at andre bøger ikke er søgt igennem.
 - **En godkendelse, der aldrig blev brugt,** til en post, der aldrig blev oprettet, kan rumme postens tekst og står ikke på listen.

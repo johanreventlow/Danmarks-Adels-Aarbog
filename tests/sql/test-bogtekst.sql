@@ -135,7 +135,7 @@ END $t$;
 \echo OK register_funktioner_lukket
 
 -- register_faste_ord: de skrevne faste ord findes i en CHECK-liste på en kolonne med nøglens navn, i vokabularet, i
--- prædikattabellen eller (kun rule, som ikke har en CHECK) som en regelkonstant i en funktion.
+-- prædikattabellen eller (de nøgler, der ikke har en CHECK) som en konstant i en funktion.
 DO $t$
 DECLARE v text;
 BEGIN
@@ -146,13 +146,24 @@ BEGIN
                       WHERE c.contype='c' AND a.attname IN (o.noegle,'initial_'||o.noegle)
                         AND strpos(replace(replace(pg_get_constraintdef(c.oid),'{',','),'}',','),','||o.ord||',')
                            +strpos(pg_get_constraintdef(c.oid),''''||o.ord||'''')>0)
-     AND NOT (o.noegle='rule' AND EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+     AND NOT (o.noegle IN ('rule','reason','basis','action','duplicate_binding') AND EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                 WHERE n.nspname IN ('public','private') AND p.proname<>'bogtekst_faste_ord' AND strpos(p.prosrc,''''||o.ord||'''')>0));
   IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED register_faste_ord: %',v; END IF;
   SELECT string_agg(DISTINCT n.noegle,' ') INTO v FROM private.bogtekst_behold_noegler() n
    WHERE n.form NOT IN ('uuid','heltal','fast_ord','postnoegle','dato_tid')
       OR (n.form='fast_ord' AND NOT EXISTS (SELECT 1 FROM private.bogtekst_faste_ord() o WHERE o.noegle=n.noegle));
   IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED register_faste_ord: nøgler uden kendt form eller ord: %',v; END IF;
+  -- Den anden vej: hvert ord, en af identitetens skrivere sætter under de fire nøgler, og hvert ord, en læser sammenligner den gemte evidens
+  -- med. not_a_person sættes kun af personsletningen selv, uden en note, og er aldrig på listen. candidate_id
+  -- og noegle er nøgler i en opremsning, og regel er dødsgrundlagets ord i importens pakke, ikke i identiteten.
+  WITH f AS (SELECT p.prosrc,p.prosrc ~ 'decide_source_persona_identity\(' AS skriver FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.proname NOT LIKE 'bogtekst%'),
+  brugt(noegle,ord) AS (
+    SELECT m[1],m[2] FROM f CROSS JOIN LATERAL regexp_matches(prosrc,'[''"](reason|basis|action|duplicate_binding)[''"][,:][''"]([^''"]+)[''"]','g') m WHERE skriver
+    UNION SELECT m[1],m[2] FROM f CROSS JOIN LATERAL regexp_matches(prosrc,'\w\.(?:decision_)?evidence->>''(reason|basis|action|duplicate_binding)''\s*(?:=|<>|IS DISTINCT FROM)\s*''([^'']+)''','g') m
+    UNION SELECT 'duplicate_binding',m[1] FROM f CROSS JOIN LATERAL regexp_matches(prosrc,'''duplicate_binding'',CASE WHEN [^;]*? THEN ''(\w+)'' ELSE ''\w+'' END','g') m
+    UNION SELECT m[1],x[1] FROM f CROSS JOIN LATERAL regexp_matches(prosrc,'[pv]_(action|basis) NOT IN \(([^)]*)\)','g') m CROSS JOIN LATERAL regexp_matches(m[2],'''(\w+)''','g') x WHERE skriver)
+  SELECT concat_ws('; ',CASE WHEN count(*)<12 THEN 'kun '||count(*)||' ord fundet' END,string_agg(noegle||'='||ord,' ' ORDER BY noegle,ord) FILTER (WHERE ord NOT IN ('not_a_person','candidate_id','noegle','regel') AND (noegle,ord) NOT IN (SELECT o.noegle,o.ord FROM private.bogtekst_faste_ord() o))) INTO v FROM brugt;
+  IF v<>'' THEN RAISE EXCEPTION 'TEST_FAILED register_faste_ord: ord i evidensen uden for listen: %',v; END IF;
 END $t$;
 \echo OK register_faste_ord
 
@@ -163,7 +174,7 @@ BEGIN
   SELECT string_agg(form||':'||antal||':'||left(sha,12),' ' ORDER BY form) INTO v FROM (
     SELECT form,count(*) antal,encode(sha256(convert_to(string_agg(noegle,',' ORDER BY noegle COLLATE "C"),'UTF8')),'hex') sha
       FROM private.bogtekst_behold_noegler() GROUP BY form) x;
-  IF v IS DISTINCT FROM 'dato_tid:7:70af562a7e3b fast_ord:12:d3630e5c4927 heltal:28:41494b159068 postnoegle:7:1efb20010c5e uuid:47:0bbdc778c07c' THEN
+  IF v IS DISTINCT FROM 'dato_tid:7:70af562a7e3b fast_ord:16:da7797ddbf8e heltal:28:41494b159068 postnoegle:7:1efb20010c5e uuid:47:0bbdc778c07c' THEN
     RAISE EXCEPTION 'TEST_FAILED register_noegler_laast: %',v;
   END IF;
 END $t$;
@@ -3575,6 +3586,40 @@ BEGIN
   END LOOP;
   RETURN concat_ws('; ',CASE WHEN n<>3 THEN n||' valg' END,(SELECT 'dækket: '||string_agg(x,', ') FROM (SELECT x||' x'||count(*) AS x FROM unnest(v_f) x GROUP BY x ORDER BY x COLLATE "C") q HAVING string_agg(x,', ') IS DISTINCT FROM 'hændelse1 x1, hændelse2 identitet x2'));
 END $$;
+-- Redaktørens note om en andens kildepersona nævner personen og dækkes helt (opgave 8g). Programmets egne ord i den samme evidens bliver, så
+-- den anden stadig står i køen »opret person« og i dubletkøen. Vælges i identiteten og i hændelsen.
+CREATE FUNCTION pg_temp.r_note_og_koeerne() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_koe text[]:=ARRAY['new_person_needed','duplicate_unresolved']; v_p uuid[]; v_foer jsonb; v_e jsonb; k text; t text; l jsonb; i int; v_f text[]:='{}';
+BEGIN
+  v_p:=ARRAY[pg_temp.ny_persona('liste1:R#1','Xylo Beta'),pg_temp.ny_persona('liste1:R#2','Xylo Gamma')];
+  PERFORM pg_temp.omtal(pg_temp.helpost(pg_temp.ny_post('R#'||x,'Xylo, f. 1800.')),v_p[x],'primary') FROM generate_series(1,2) x;
+  PERFORM pg_temp.som_redaktoer();
+  PERFORM public.red_afgoer_source_persona(v_p[1],0,'new_person_needed',NULL,'Søn af Zaxaria'),public.red_afgoer_source_persona(v_p[2],0,'same',bogtekst_test.id('B'),'Søn af Zaxaria');
+  PERFORM pg_temp.uden_triggere(format('UPDATE %s SET evidence=evidence||''{"duplicate_binding":"rank"}'' WHERE source_persona_id=%L',x,v_p[2])) FROM unnest(ARRAY['private.source_persona_identity','private.source_persona_identity_event']) x;
+  PERFORM pg_temp.som_redaktoer();
+  FOR i IN 1..2 LOOP
+    SELECT evidence INTO v_foer FROM private.source_persona_identity WHERE source_persona_id=v_p[i];
+    FOREACH t IN ARRAY ARRAY['private.source_persona_identity','private.source_persona_identity_event'] LOOP
+      BEGIN
+        SELECT x INTO STRICT l FROM pg_temp.kontrol() x WHERE x->>'tabel'=t AND (x->'pk'->>'source_persona_id'=v_p[i]::text OR x->'pk'->>'id' IN (SELECT id::text FROM private.source_persona_identity_event WHERE source_persona_id=v_p[i]));
+        PERFORM pg_temp.daek_fund(jsonb_build_array(jsonb_build_object('tabel',t,'pk',l->'pk','kolonne',l->'kolonne'))); SET CONSTRAINTS ALL IMMEDIATE;
+        SELECT evidence INTO v_e FROM private.source_persona_identity WHERE source_persona_id=v_p[i];
+        k:=concat_ws(', ',CASE WHEN NOT EXISTS (SELECT 1 FROM public.red_source_persona_queue(v_koe[i],bogtekst_test.id('liste1')) q WHERE q.source_persona_id=v_p[i] AND q.reason=v_koe[i]) THEN 'ude af køen '||v_koe[i] END,
+          CASE WHEN v_e IS DISTINCT FROM v_foer||'{"note":"██████████████"}' THEN 'evidens '||v_e::text END);
+        RAISE EXCEPTION 'TILBAGE';
+      EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'TILBAGE' THEN k:=SQLERRM; END IF; END;
+      SET CONSTRAINTS ALL DEFERRED; v_f:=v_f||nullif(k,'');
+    END LOOP;
+  END LOOP;
+  RETURN nullif(array_to_string(v_f,'; '),'');
+END $$;
+-- Kun præcis de ord under præcis de nøgler: det samme ord under en anden nøgle og et andet ord under nøglen dækkes.
+CREATE FUNCTION pg_temp.r_identitetens_faste_ord() RETURNS text LANGUAGE sql AS $$
+  WITH vil AS (SELECT ARRAY['reason=new_person_needed','reason=publication_binding_disputed','reason=unknown','basis=web_detail','basis=human_sheet','basis=family_corroboration','basis=source_text_revision',
+    'action=same','action=different','action=unresolved','action=new_person_needed','duplicate_binding=rank','duplicate_binding=family'] AS par)
+  SELECT string_agg(n||'='||o,', ' ORDER BY n,o) FROM vil CROSS JOIN unnest(ARRAY['reason','basis','action','duplicate_binding']) n
+    CROSS JOIN (SELECT split_part(x,'=',2) FROM vil,unnest(par) x UNION SELECT ord FROM private.bogtekst_faste_ord() UNION SELECT unnest(ARRAY['Zaxaria','Same','same ','not_a_person'])) x(o)
+   WHERE (private.bogtekst_daek_json(jsonb_build_object(n,o),false)->>n=o) IS DISTINCT FROM (n||'='||o=ANY(par)) $$;
 -- Reglerne i databasen (opgave 8f): bryder en dækket række en af dem, skriver PostgreSQL rækken i fejlen (»Failing row contains …«), også i
 -- serverloggen. Hver CHECK på en kolonne, der kan dækkes, prøves med hver af værdierne, både i en række fra fixturen og i en tom: holder den
 -- før, skal den holde efter. De unikke nøgler står her med vilje, så en ny kræver en ny prøve.
@@ -3749,7 +3794,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 97 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 99 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif

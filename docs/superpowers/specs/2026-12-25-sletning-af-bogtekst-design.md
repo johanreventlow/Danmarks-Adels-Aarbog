@@ -126,6 +126,8 @@ bliver med en begrundelse. En test fejler, når en ny tekst- eller JSON-kolonne 
 (`source_record_key`, `source_persona_id`, `interpretation_key`, `binding_id`, `event_id`, `predicate`, `rule`, `family_id`, id'erne i `result_receipt` m.fl.). `rule` og `family_id` afgør, hvad en fortrydelse sletter
 (`import_fortryd_saet`). Tal uden for listen bliver `null`, for et årstal er også en oplysning. En ny nøgle er dermed dækket, til nogen har taget stilling til den. Listernes egne nøgler er
 løbenumre (`<udgave>#<nr>`) uden navne.
+I en kildepersonas identitet bliver programmets egne ord under `reason`, `basis`, `action` og `duplicate_binding`, så en anden, hvis note er dækket, stadig står i køen »opret person« og i dubletkøen. Er årstallene i `deceased` dækket med noten, skal
+den anden afgøres igen, før personen kan oprettes: programmet sammenligner dem med klausulen.
 
 **Kontrolsummerne i egne kolonner og fortolkningens nøgle bliver** (afsnit 7). De kan ikke læses som tekst, og en genberegning ville ramme skrivelisten, hændelserne og de nøgler, andre rækker peger på.
 Summer inde i en dækket JSON-værdi dækkes med resten.
