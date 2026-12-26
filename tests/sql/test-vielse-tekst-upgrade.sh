@@ -203,10 +203,11 @@ BEGIN;
 SET LOCAL session_replication_role = replica;
 UPDATE fact SET faktatype = CASE WHEN id % 60 = 0 THEN 'skilsmisse' ELSE 'vielse' END WHERE subjekt_type = 'family' AND id % 100 <> 0;
 UPDATE conclusion SET status = 'tilbagetrukket' WHERE target_type = 'fact' AND target_id % 140 = 0;
--- Hver familie får syv påstande: tre rene datoer og fire med anden tekst.
+-- Hver familie får ni påstande: fem rene datoer og fire med anden tekst.
 INSERT INTO assertion(id, target_type, target_id, vaerdi_tekst, objekt_type, objekt_id, date_raw)
   SELECT 100000 + f.id * 10 + x.nr, 'fact', f.id, x.v, x.ot, x.oi, x.r FROM fact f, (VALUES (1, NULL, NULL, NULL::bigint, '18/11 1670'), (2, NULL, NULL, NULL, 'ca. 1670'),
-    (3, NULL, NULL, NULL, NULL), (4, 'Prøvetekst', NULL, NULL, '1670'), (5, NULL, 'person', 1, '1670'), (6, NULL, NULL, NULL, 'Gift ca. 1670'), (7, NULL, NULL, NULL, 'f. 1670')) x(nr, v, ot, oi, r)
+    (3, NULL, NULL, NULL, NULL), (4, 'Prøvetekst', NULL, NULL, '1670'), (5, NULL, 'person', 1, '1670'), (6, NULL, NULL, NULL, 'Gift ca. 1670'), (7, NULL, NULL, NULL, 'f. 1670'),
+    (8, NULL, NULL, NULL, 'før 1670'), (9, NULL, NULL, NULL, 'mellem 1670 og 1675')) x(nr, v, ot, oi, r)
    WHERE f.subjekt_type = 'family';
 INSERT INTO place(id, navn, type) VALUES (-1, 'Prøveby', 'by');
 INSERT INTO place_navneform(id, place_id, navneform, detalje, oprindelse) SELECT -id, -1, 'Prøveby ' || id, 'gade ' || id, 'redaktion' FROM fact WHERE subjekt_type = 'family' OR id % 9 = 0;

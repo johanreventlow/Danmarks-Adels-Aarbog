@@ -44,7 +44,9 @@ INSERT INTO form VALUES
   (9, 'dato med ord',            false, NULL, NULL, NULL, '1670-11-18', '18/11 1670 med Eksempelbarn'),
   (10, 'dato med mærke',         false, NULL, NULL, NULL, '1670-11-18', 'f. 18/11 1670'),
   (11, 'tom rå tekst',           false, NULL, NULL, NULL, '1670-11-18', ''),
-  (12, 'dato på to linjer',      false, NULL, NULL, NULL, '1670-11-18', E'18/11 1670\nEksempelbarn');
+  (12, 'dato på to linjer',      false, NULL, NULL, NULL, '1670-11-18', E'18/11 1670\nEksempelbarn'),
+  (13, 'dato med dansk bogstav', true,  NULL, NULL, NULL, NULL, 'før 1670'),
+  (14, 'to år',                  true,  NULL, NULL, NULL, NULL, 'mellem 1670 og 1675');
 
 -- Ét faktum pr. emne og form, så alle veje til det kan prøves hver for sig. Mærket med stedets detalje.
 CREATE TEMP TABLE prfakt AS SELECT -72000000 - e.nr * 100 - f.nr AS id, e.nr AS emne, f.nr AS form, e.navn || ' · ' || f.navn AS navn,
