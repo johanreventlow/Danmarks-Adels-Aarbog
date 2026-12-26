@@ -2,17 +2,17 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` eller `superpowers:executing-plans`. Trin har afkrydsningsfelter.
 
-Status: forslag 2026-12-26, afventer projektejerens ja og svar på spørgsmålet nedenfor. Uafhængigt review er gjort, og fundene er skrevet ind. Intet er bygget.
+Status: godkendt af projektejeren 2026-12-26, med anbefalingen om »Slet helt« nedenfor. Uafhængigt review er gjort, og fundene er skrevet ind. Intet er bygget.
 
 **Mål:** En person, der er død inden for de seneste ti år, ses ikke af gæster og medlemmer. Det samme gælder en person uden kendt dødsår, der er født for under 110 år siden. Redaktøren ser alt som i dag.
 **Design:** [synlighed-vielse-og-ti-aar](../specs/2026-12-25-synlighed-vielse-og-ti-aar-design.md), regel B (afsnit 3), godkendt 2026-12-26. Regel A er i prod (§121).
 **Roadmap:** selvstændigt GDPR-spor (invariant 8). Erstatter intet workflow.
 **Omfang:** tre nye funktioner, som klienterne ikke kan kalde, og ændringer i eksisterende funktioner. Ingen nye tabeller, kolonner, indeks, læseregler eller rettigheder til klienterne. Eneste dataændring er `visning_floruit` for ægtefæller i de berørte familier.
 
-## Spørgsmål til projektejeren
+## Afgjort: »Slet helt«
 
 »Slet helt« af en skjult person sletter i dag også alt indhold på personens familier, også forældrenes vielse, og kan ikke fortrydes (`private.person_purge_ikke_offentlig`). Med ti-års-reglen ville det også ramme en nyligt død.
-**Anbefaling:** lad funktionen bruge grundreglen, så »Slet helt« af en nyligt død virker som i dag. Ulempen: en note på familien, der nævner personen, kan blive synlig efter sletningen.
+**Valgt:** funktionen bruger grundreglen, så »Slet helt« af en nyligt død virker som i dag. Ulempen: en note på familien, der nævner personen, kan blive synlig efter sletningen.
 
 ## Hvornår
 
@@ -101,7 +101,7 @@ Fart for en gæst, 2.000 personer, i ms:
 - [ ] Levende, privat og kladde med en gammel dødsdato er stadig skjult. Et kald med anden tidszone giver samme svar. En død med forældet eller tom status inden for ti år skjuler. Datoer regnes ud fra i dag, så testen ikke skifter svar med årene; på en skuddag er personen skjult én dag længere.
 - [ ] En skjult person kan ikke hentes gennem `person`, `fact`, `assertion`, `relation`, `family_member`, `narrative`, `haendelse`, `story`, `external_id`, `media`, `text_mention` eller de `public_*`-kald, der tager personer. **Hver kontrol skal give mindst én række, før personen skjules.** Det gælder også `public_person_facts`.
 - [ ] Et nyligt dødt barn skjuler ikke forældrenes vielse (regel A), men barnet, kilden og noten er skjult.
-- [ ] `red_slet_person` afviser en nyligt død med `nyligt_doed`, og `red_slet_person_preview` giver samme årsag. »Slet helt« følger svaret på spørgsmålet ovenfor.
+- [ ] `red_slet_person` afviser en nyligt død med `nyligt_doed`, og `red_slet_person_preview` giver samme årsag. »Slet helt« følger afgørelsen ovenfor.
 - [ ] Kør testen på uændret main, og se den fejle. Commit: `test(db): en nyligt død er skjult i ti år (#909)`
 
 ## Opgave 2: Reglen
@@ -114,7 +114,7 @@ Fart for en gæst, 2.000 personer, i ms:
 - [ ] `private.person_slet_aarsag`: ny årsag `nyligt_doed` lige før `ukendt`.
 - [ ] Blokken `ti-aar-efter-doeden` sidst i `db-migrations.sql`, der kan køres igen. Den regner til sidst `visning_floruit` om for ægtefæller i familier med en nyligt skjult person.
 - [ ] `db-verify.sql`: ny enhed `ti-aar-efter-doeden` (egenskaber, rettigheder, fast plan, dansk dato, og at `person_offentlig` er de to regler tilsammen). #415's tekstkontrol peger på `person_grundregel`. P11 får den nye årsag, og floruit-låsen den nye betingelse.
-- [ ] `private.person_purge_ikke_offentlig` følger svaret på spørgsmålet ovenfor.
+- [ ] `private.person_purge_ikke_offentlig` følger afgørelsen ovenfor.
 - [ ] Kør hele SQL- og R-suiten. Ret de opdigtede personer, der nu skjules, fx født 1950 uden dødsår, og de tests, der låser den gamle regel (`adgangsregel-622-facit.sql`, `test-person-purge.sql`, `test-person-offentlig-gruppe.sql`).
 - [ ] Commit: `feat(db): en nyligt død er skjult for gæster i ti år (#909)`
 
