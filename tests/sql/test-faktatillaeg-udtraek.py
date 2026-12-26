@@ -8,11 +8,12 @@ from pathlib import Path
 ROD = Path(__file__).resolve().parents[2]
 SQL = ROD / ".claude" / "skills" / "daa-extract" / "scripts" / "faktatillaeg_udtraek.sql"
 
-#: Testens egen, korte liste; den skiftes til listen i faktatillaeg_sorter.py, når den er flettet (planens opgave 1).
-I_PLANEN = [
-    "person.title", "person.decoration", "person.burial", "person.birth", "person.death", "event.marriage",
-    "person.estate", "event.acquisition", "person.office", "person.rank", "person.education", "lineage.adelsnavn",
-]
+sys.path.insert(0, str(SQL.parent))
+
+from faktatillaeg_sorter import PRAEDIKATER, UDEN_FOR_PLANEN  # noqa: E402
+
+#: »I planen«: prædikaterne fra sorteringens tabel, som ikke er uden for planen (fødsel og død er med).
+I_PLANEN = [p for p, v in PRAEDIKATER.items() if v["behandling"] != UDEN_FOR_PLANEN]
 NOEGLER = {
     "": {"format", "import_key", "source_id", "udeladt_ikke_doed", "forslag", "personer", "fakta", "familier", "forhold",
          "godser", "organisationer", "steder"},
