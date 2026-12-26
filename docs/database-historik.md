@@ -552,7 +552,10 @@ klientkode bruger funktionerne endnu.
 - **Kørt af projektejeren** kl. 09.25 fra commit `b994559f3` ([runbook](runbooks/2026-12-26-redaktion-etape3-ddl.md)): før-kontrol, blok, verify-enhed og
   adgangskontrol i én transaktion. Blokkens sha256 er `73e00d54d50a…`. Generalprøven kl. 09.21 kørte blok, tilbagerulning og blok igen på en lokal kopi.
 - **Kontrol efter:** verify-enheden er grøn, redaktøren får svar, og gæst og medlem afvises af begge funktioner. Kørt kl. 09.26, 10.59 og 12.42.
-- **Svartid** målt inde i databasen kl. 12.42: første kald i en ny forbindelse 2.011,5 ms (krav højst 2.000), de næste 160,6 ms i median (krav højst 700).
+- **Svartid** målt inde i databasen, fem gange 26/12: første kald 2.297 og 2.012 ms i nye forbindelser og 213-657 ms i genbrugte; de næste 145-167 ms i median.
+  Kravet var højst 2.000 ms for det første kald; projektejeren hævede det samme dag til 3.000 ([beslutning](decisions.md)). Scriptets `--efter` advarer stadig fra 2.000.
+  Der var kun 3 rækker at vise, så en fuld side er ikke målt i prod.
+- **Supabases sikkerhedsråd** bagefter: 0 fejl. De to funktioner står kun under advarslen for indloggede.
 - **Tilbagerulning:** `zsh tools/redaktion-etape3-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kræver en frisk sikkerhedskopi.
 
 ## 118. V-82..V-92 har fået deres plads i DAA 2018-20 (#423 punkt 13) — data i prod (2026-12-26)
