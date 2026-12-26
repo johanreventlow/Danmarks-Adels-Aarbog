@@ -18,7 +18,21 @@ it('læser kan_fortrydes, aarsag og sletning_blokeret', async () => {
     error: null };
   expect(await fetchSletPreview('5')).toEqual({ antalRelationer: 1, antalFacts: 2, antalNarrativer: 0, antalBindinger: 0,
     antalMedlemskaber: 0, relationer: [{ rolle: 'far', retning: 'ud', modpartId: 7 }], kanFortrydes: false, aarsag: 'staged',
-    sletningBlokeret: false });
+    spaerring: null });
+});
+
+it('læser, hvad der spærrer, også fra en database uden feltet (#860 R39-56)', async () => {
+  svar = { data: { kan_fortrydes: true, aarsag: null, sletning_blokeret: true, spaerring: 'kandidat', relationer: [] }, error: null };
+  expect(await fetchSletPreview('5')).toMatchObject({ kanFortrydes: true, spaerring: 'kandidat' });
+  svar = { data: { kan_fortrydes: true, aarsag: null, sletning_blokeret: true, relationer: [] }, error: null };
+  expect(await fetchSletPreview('5')).toMatchObject({ spaerring: 'publicering' });
+});
+
+it('oversaetFejl giver dansk tekst, når sletningen er spærret (#860 R39-56)', () => {
+  for (const f of ['PERSON_SLET_SPAERRET: kandidat — personen kan ikke slettes', 'PERSON_HAR_KILDEIDENTITET: personen er mål', 'PERSON_HAR_NARRATIVE_PUBLICATION_HISTORY']) {
+    const t = oversaetFejl(f);
+    expect(t).toMatch(/^Personen kan ikke slettes, så det kan fortrydes\. /); expect(t).toMatch(/Intet er slettet/); expect(t).not.toMatch(/PERSON_/);
+  }
 });
 
 it('et svar fra en database uden P11 giver aldrig den fortrydelige vej', async () => {
