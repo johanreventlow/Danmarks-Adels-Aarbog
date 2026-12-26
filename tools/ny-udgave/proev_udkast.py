@@ -213,7 +213,11 @@ def main(argv=None) -> int:
     ap.add_argument("--kun", metavar="REGEX", help="med --fuld: kun de tests, hvis navn passer")
     ap.add_argument("--samtidige", type=int, default=6)
     a = ap.parse_args(argv)
+    if (a.kun or a.uden_tillaeg) and not a.fuld:     # ellers bliver filteret stiltiende overset
+        ap.error("--kun og --uden-tillaeg kræver --fuld")
     valgte = a.gruppe or grupper()
+    if not valgte:
+        ap.error(f"{TEST} har ingen grupper")
     if ukendte := set(valgte) - set(grupper()):
         print(f"ukendt gruppe: {sorted(ukendte)}", file=sys.stderr)
         return 2
