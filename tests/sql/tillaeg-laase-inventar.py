@@ -8,16 +8,18 @@
 
 Exit 0 = alt holder, 1 = mindst én påstand holder ikke. En påstand, der ikke holder, er et fund om låseformen: ret den ikke for at få grønt.
 
-Formålet: red_tillaeg_laas skal tage daa-reimport, så P1, P1a (eksklusiv), P1b, P2, P3 (delt) og P4 og derefter P6 (source_record), P7
-(change_set) og P8; det er ORDEN nedenfor. En funktion, der holder change_set og først DEREFTER venter på en af P1-P4, låser sig fast mod et
-tillæg, der venter på P7 (40P01). Derfor tager tillægget P6 og P7 med NOWAIT: den, der aldrig venter på dem, kan ikke indgå i den cyklus.
-P-numrene er dem i blokken »GLOBAL LÅSEORDEN FOR IMPORTENS WRITERE OG OVERGANGE« i schema.sql; valget står i docs/decisions.md (2026-12-26).
+Formålet: red_tillaeg_laas venter kun på sin allerførste lås, P0 (daa-reimport for pakkens og grundlagets profiler, sorteret). P1 til P8 og
+rækkerne tager den med try eller NOWAIT. Den, der venter, holder altså kun P0-låse, og så kan en ring med tillægget kun opstå, hvis en anden
+beder om P0 med noget i hånden. Det prøver (f) for alle offentlige funktioner, og det kan ikke undtages. Resten af listerne viser, hvem der kan
+få tillægget til at stoppe med TILLAEG_LAAS_OPTAGET, og hvor de andre stadig kan låse hinanden fast. P-numrene er dem i blokken »GLOBAL
+LÅSEORDEN FOR IMPORTENS WRITERE OG OVERGANGE« i schema.sql; valget står i docs/decisions.md (2026-12-26).
 
-Tre navngivne lister, som alle skal passe præcist: en ny funktion giver exit 1, og det gør en funktion, der ikke længere passer, også.
-  KENDT_SENE  påstand (b): de funktioner, der tager en af P1-P2 eller P4 efter change_set. Prøven er ikke et ja til en tredje: den skal vurderes.
-  OMVENDT     påstand (f): de funktioner, der holder en af planens låse og beder om en, der står tidligere i ORDEN, også før change_set er
-              åbnet. Hvert par står med sin grund. Kun et par, hvor tillægget VENTER på den første (P1-P4), kan give en ring.
+Fire slags navngivne lister, som alle skal passe præcist: en ny funktion giver exit 1, og det gør en funktion, der ikke længere passer, også.
+  KENDT_SENE  påstand (b): de funktioner, der tager P0-P2 eller P4 efter change_set. Prøven er ikke et ja til en ny: den skal vurderes.
+  OMVENDT     påstand (f): de funktioner, der holder en af de navngivne låse og beder om en, der står tidligere i ORDEN, med hver sin grund.
   K3          påstand (c): de redaktørfunktioner, der låser en række før change_set uden P1a. Rækkerne i målet tages derfor med NOWAIT.
+  (læsning)   DYNAMISK med DYNAMISK_SUM, NOEGLER_UDEN_TEKST og TRIGGERTEKSTER: det, et menneske har læst, fordi metoden ikke kan. Ændres
+              teksten, skal den læses igen; at rette kontrolsummen alene er at sige, at det er sket.
 
 Liste 1: hver offentlig funktion, der åbner et ændringssæt (begin_change_set) eller selv låser change_set (»direkte«).
   art      redaktør, eller import = kræver importens skriver (require_reimport_*_editor); de kører kun i et program, ikke fra appen
@@ -36,13 +38,19 @@ Linjenumre står ikke i facit (så skulle det skrives om ved enhver ændring), m
 
 Metoden følger tests/sql/person-purge-lock-inventory.py og går videre: rækkefølge, grene, kald til bunds, triggere (også UPDATE OF og
 udskudte), ON DELETE, fremmednøgler. Den sidste definition af en funktion gælder. Metoden kan IKKE se:
-  * Dynamisk SQL. Hver funktion med EXECUTE står i DYNAMISK med det, den gør, skrevet i hånden; en ny giver fejl.
-  * Betingelser. En lås i en gren regnes som mulig, men ikke som holdt. Kun fire slags betingelser læses: p_lock, TG_OP, UPDATE OF-kolonner
-    og faste roller ved INSERT i relation (ROLLE_KONTROL). Triggeres WHEN læses ikke. Listerne kan derfor vise låse, der aldrig tages.
+  * Ringe med tre eller flere parter. (f) sammenligner to låse i én funktion ad gangen; to par, der hver for sig er i orden, kan sammen med
+    en tredje lukke en ring. Det skete: en import holdt P2 og ventede på P7, red_flyt_barn holdt P7 og ventede på P1a, og tillægget holdt P1a
+    og ventede på P2. Tillæggets sikkerhed hviler derfor på, at det kun venter på P0, ikke på (f)'s undtagelser.
+  * Dynamisk SQL. Hver funktion med EXECUTE står i DYNAMISK med det, den gør, skrevet i hånden, bundet til en kontrolsum af sætningerne. En
+    parameter, der bærer SQL eller et tabelnavn, følges ikke tilbage til kalderen. CREATE PROCEDURE og CREATE RULE afvises.
+  * Betingelser. En lås i en gren regnes som mulig, men ikke som holdt. Kun fem slags betingelser læses: p_lock, p_trin, TG_OP, UPDATE
+    OF-kolonner og faste roller ved INSERT i relation (ROLLE_KONTROL). Triggeres WHEN og TG_TABLE_NAME læses ikke. Listerne kan derfor vise
+    låse, der aldrig tages.
   * trg_creation_import (oprettes i en løkke på alle tabeller): den virker kun under en import, hvor P1, P2 og P4 allerede er taget.
   * Hvor mange og præcis hvilke rækker, og i hvilken orden de tages; kun WHERE-teksten vises.
-  * Programmets egne låse (daa-reimport) og rækkefølgen mellem dets kald. Påstand (f) ser ét kald ad gangen. Dagens importer tager P3 og P4
-    (red_preflight_reimport_authorization) før P1; det holdes ude af daa-reimport, som tillægget derfor skal tage som den allerførste.
+  * Programmets egne låse og rækkefølgen mellem dets kald. Påstand (f) ser ét kald ad gangen. Importprogrammet tager P0 (daa-reimport) som det
+    første efter BEGIN og derefter P3 og P4 (red_preflight_reimport_authorization) før P1; det er læst i apply_reimport_helpers.R.
+  * Om P0 for flere profiler tages i samme orden af alle: kilde og derefter profilnavn COLLATE "C", læst i private.bogtekst_laas_importer.
   * Om to grene udelukker hinanden: (f) regner med, at alt, der står tidligere i teksten, kan være taget. Den kan altså vise et par for meget.
   * Flere kald efter hinanden i én transaktion, ud over importens begyndelse ovenfor (appen sender ét kald pr. transaktion;
     importprogrammet sender flere).
@@ -52,6 +60,7 @@ udskudte), ON DELETE, fremmednøgler. Den sidste definition af en funktion gæld
 Det er grundlag for et review, ikke et bevis for, at baglås er umulig.
 """
 import argparse
+import hashlib
 import pathlib
 import re
 import sys
@@ -146,9 +155,11 @@ class Skema:
         self.fk = defaultdict(list)       # barn -> [(kolonner, forælder, ved sletning)]
         self.trig = defaultdict(list)     # (tabel, hændelse) -> [(navn, tidspunkt, udskudt, kolonner, funktion)]
         self.register = set()
+        self.ulaeste = []       # tekster om det, metoden ikke læser
         self._funktioner()
         self._tabeller()
         self._triggere()
+        self._ulaest()
 
     def linje(self, pos):
         return self.sql.count('\n', 0, pos) + 1
@@ -238,14 +249,25 @@ class Skema:
                 post = (navn.lower(), tid.upper(), udskudt, kolonner if h.upper() == 'UPDATE' else None, funktion)
                 liste = self.trig[self.fuldt(tabel), h.upper()]
                 liste[:] = [p for p in liste if p[0] != post[0]] + [post]
-        kode = uden(self.ddl, True)
+        kode, laest = uden(self.ddl, True), 0
         for m in re.finditer(r'\bCREATE(?:\s+OR\s+REPLACE)?\s+(CONSTRAINT\s+)?TRIGGER\s+(\w+)\s+(BEFORE|AFTER|INSTEAD\s+OF)\s+([^;]*?)\bON\s+(' + IDENT +
                              r')\b([^;]*?)\bEXECUTE\s+(?:FUNCTION|PROCEDURE)\s+(' + IDENT + r')\s*\(', kode, re.I):
+            laest += 1
             ny(m[5], m[2], m[3], m[4], bool(re.search(r'INITIALLY\s+DEFERRED', m[6], re.I)), m[7])
-        samlet = re.sub(r"'\s*\n\s*\|\|\s*'", '', self.ddl)
-        for loop in re.finditer(r'FOREACH\s+v_table\s+IN\s+ARRAY\s+ARRAY\[([^]]*)\]\s+LOOP(.*?)END\s+LOOP;', samlet, re.I | re.S):
-            tabeller = re.findall(r"'(\w+)'", loop[1])
+        antal = len(re.findall(r'\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b', kode, re.I))
+        if antal != laest:
+            self.ulaeste.append('%d CREATE TRIGGER, men kun %d kunne læses' % (antal, laest))
+        # Tekststrenge, der er delt med || eller linjeskift, samles, så CREATE TRIGGER i en EXECUTE format(...) kan læses.
+        samlet = re.sub(r"(?<!')'\s*(?:\|\||\n)\s*'(?!')", '', self.ddl)
+        kendt = set()
+        for loop in re.finditer(r'FOREACH\s+(?:v_t|v_table)\s+IN\s+ARRAY\s+ARRAY\[([^]]*)\]\s+LOOP(.*?)END\s+LOOP;', samlet, re.I | re.S):
+            tabeller = re.findall(r"'([\w.]+)'", loop[1])
+            for m in re.finditer(r"CREATE TRIGGER (\w+) (BEFORE|AFTER) ([^']*?) ON %s FOR EACH ROW EXECUTE FUNCTION (" + IDENT + r")\(\)'\s*,\s*v_t\)", loop[2], re.I):
+                kendt.add(loop.start(2) + m.start())
+                for t in tabeller:
+                    ny(t, m[1], m[2], m[3], False, m[4])
             for m in re.finditer(r"CREATE TRIGGER %I (BEFORE|AFTER) (.*?) ON private\.%I.*?EXECUTE FUNCTION (" + IDENT + r")\(\)'\s*,\s*'trg_'\s*\|\|\s*v_table\s*\|\|\s*'(\w+)'", loop[2], re.I | re.S):
+                kendt.add(loop.start(2) + m.start())
                 for t in tabeller:
                     ny('private.' + t, 'trg_' + t + m[4], m[1], m[2], False, m[3])
         for m in re.finditer(r'INSERT\s+INTO\s+version_pk_registry\b(.*?);', self.ddl, re.I | re.S):
@@ -253,6 +275,19 @@ class Skema:
         if 'FOR r IN SELECT tabel FROM version_pk_registry LOOP' in self.ddl:
             for t in self.register:
                 ny(t, 'trg_log_' + t.split('.')[1], 'AFTER', 'INSERT OR UPDATE OR DELETE', False, 'public.log_change')
+        blank = uden(samlet, True)
+        for m in re.finditer(r'\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b', samlet, re.I):
+            if blank[m.start()].strip() or m.start() in kendt or any(re.match(t, samlet[m.start():], re.S) for t in TRIGGERTEKSTER):
+                continue
+            self.ulaeste.append('CREATE TRIGGER i en tekststreng uden for de kendte løkker: ' + kort(samlet[m.start():m.start() + 120]))
+
+    def _ulaest(self):
+        """Kode, der kan tage låse, men som metoden ikke følger."""
+        kode = uden(self.ddl, True)
+        for m in re.finditer(r'\bCREATE(?:\s+OR\s+REPLACE)?\s+(PROCEDURE|RULE|FUNCTION)\b\s*([\w.]*)', self.ddl, re.I):
+            if kode[m.start()].strip() and m[1].upper() == 'FUNCTION':
+                continue
+            self.ulaeste.append('CREATE %s %s (schema.sql:%d)%s' % (m[1].upper(), m[2], self.linje(m.start()), '' if kode[m.start()].strip() else ' i en tekststreng'))
 
 
 # ---------- en funktions forløb ----------
@@ -306,7 +341,7 @@ def saetninger(krop, vis, sprog):
         elif foerste and o == 'WHEN':
             hvis, nyt_valg = (True, m.end()), False
         elif foerste and o == 'ELSE':
-            gren('IF', True)
+            gren('IF', True, 'ellers ' + (betingelse[stak[-1]] or '?'))
             ny = True
         elif foerste and o == 'CASE':
             gren('IF', False)
@@ -341,9 +376,16 @@ def saetninger(krop, vis, sprog):
              for p, (b, st) in ud.items()}, betingelse, afsluttet)
 
 
-P_NAVNE = [('daa-fortryd-slet', 'P1a'), ('daa-steder-struktur', 'P1b'), ('samme_som_mutation', 'P2'),
+P_NAVNE = [('daa-reimport:', 'P0'), ('daa-fortryd-slet', 'P1a'), ('daa-steder-struktur', 'P1b'), ('samme_som_mutation', 'P2'),
            ('daa-narrative-record-contract', 'P3'), ('daa-reimport-writer:', 'P4'), ('daa-identity-candidates:', 'P8'),
            ('daa-membership-create:', 'P10')]
+# En låsenøgle skal begynde med fast tekst, så den kan kendes; er den en parameter eller en variabel, kan den være en af planens. Undtagelserne
+# (funktion, nøglen) er set igennem: et uuid med sit eget frø og en nøgle, der altid rummer skilletegnet chr(31).
+NOEGLER_UDEN_TEKST = {
+    ('private.validate_source_record_anchor_event', 'hashtextextended(NEW.source_record_id::text,154155)'),
+    ('private.validate_source_record_revision_event', 'hashtextextended(NEW.successor_record_id::text,154155)'),
+    ('public.red_ret_ocr_felt', 'hashtextextended(concat_ws(chr(31),p_import_key,p_record_key,p_felt),0)'),
+}
 
 
 def niveau(krop, pos):
@@ -397,7 +439,9 @@ def raekkelaase(skema, krop, vis):
         styrke = re.sub(r'\s+', ' ', m[1].upper())
         start = niveau(krop, m.start())
         af = {a.strip().lower() for a in m[2].split(',')} if m[2] else None
-        yield from _laaste(skema, krop, vis, start, m.start(), af, styrke, m.end())
+        forsoeg = bool(re.match(r'\s*(?:NOWAIT|SKIP\s+LOCKED)\b', krop[m.end():], re.I))
+        for l in _laaste(skema, krop, vis, start, m.start(), af, styrke, m.end()):
+            yield l + (forsoeg,)
 
 
 def _laaste(skema, krop, vis, start, slut, af, styrke, pos):
@@ -430,20 +474,67 @@ def _laaste(skema, krop, vis, start, slut, af, styrke, pos):
             yield pos, '?' + navn, styrke, raekker
 
 
-# Dynamisk SQL (EXECUTE) kan ikke læses af kroppen. Hver funktion med EXECUTE skal stå her med det, den gør; ellers fejler scriptet.
+# Triggere, der oprettes med EXECUTE format(...) i en løkke, metoden kender på anden vis: trg_log_* læses af version_pk_registry, og
+# trg_creation_import(_truncate) er beskrevet i hovedet. Løkkerne FOREACH v_t/v_table IN ARRAY ARRAY[...] læses direkte.
+TRIGGERTEKSTER = [
+    r'CREATE TRIGGER trg_log_%1\$s AFTER INSERT OR UPDATE OR DELETE ON %1\$I FOR EACH ROW EXECUTE FUNCTION log_change\(\)',
+    r"CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW WHEN \(coalesce\(current_setting\(''app\.creation_import_batch'', true\), ''''\) <> ''''\) "
+    r"EXECUTE FUNCTION private\.creation_import_capture\(\)",
+    r"CREATE TRIGGER trg_creation_import_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT WHEN \(coalesce\(current_setting\(''app\.creation_import_batch'', true\), ''''\) <> ''''\) "
+    r"EXECUTE FUNCTION private\.creation_import_truncate_afvis\(\)",
+]
+# Dynamisk SQL (EXECUTE) kan ikke læses af kroppen. Hver funktion med EXECUTE skal stå her med det, den gør, og i DYNAMISK_SUM med en
+# kontrolsum af det, der blev læst; ellers fejler prøven.
 # `register` = tabellerne i version_pk_registry. 'læser' = kun SELECT uden lås.
 DYNAMISK = {
     'public._version_lock_row': [('raekke', 'register', 'UPDATE')],
     'public._version_upsert_row': [('dml', 'register', 'INSERT'), ('dml', 'register', 'UPDATE')],
     'public._version_delete_row': [('dml', 'register', 'DELETE')],
     'private.import_fortryd_slet_tabel': [('dml', 'fortryd', 'DELETE')],
+    # Tabellerne og kolonnerne, private.bogtekst_steder() mærker daek_tekst eller daek_json:
+    'private.bogtekst_laas_raekker': [('raekke', 'bogtekst', 'UPDATE')], 'private.bogtekst_udfoer': [('dml', 'bogtekst', 'UPDATE')],
     # Kun SELECT uden lås:
+    'private.bogtekst_raekke': [], 'private.bogtekst_plan': [], 'private.bogtekst_noter': [],
     'public._version_current_row': [], 'public.red_fortryd_change_set': [], 'public.red_slet_person_helt': [],
     'private.validate_estate_kobling': [], 'private.place_henvisninger': [], 'private.creation_import_after_sha': [],
     'private.creation_import_raekke': [], 'private.import_fortryd_beregn': [], 'private.import_vindue_vurder': [],
     # Kun DDL i engangsovergange, som ingen redaktør og intet trin kalder:
     'private.ensure_reimport_operations': [], 'private.apply_narrative_record_cutover': [],
     'private.apply_narrative_record_contract_acl': [],
+}
+
+
+def dynamisk_sum(f):
+    """Kontrolsum af EXECUTE-sætningerne og af de sætninger, der sætter de variable, de bruger (i flere led). En ændring kræver et nyt blik på
+    DYNAMISK. Parametre følges ikke: hvad kalderen sender, ses ikke her."""
+    vis, krop = f['krop'], uden(f['krop'], True)
+    skel = [-1] + [m.start() for m in re.finditer(';', krop)] + [len(krop)]
+    led = [(krop[a + 1:b], kort(vis[a + 1:b])) for a, b in zip(skel, skel[1:])]
+    med, variable, foer = {i for i, (k, _) in enumerate(led) if re.search(r'\bEXECUTE\b', k, re.I)}, set(), None
+    while foer != (len(med), len(variable)):
+        foer = len(med), len(variable)
+        for i in med:
+            variable |= {v.lower() for v in re.findall(r'\b(?:v_\w+|r)\b', led[i][0])}
+        for i, (k, _) in enumerate(led):
+            sat = re.findall(r'\b(\w+)\s*:=', k) + re.findall(r'\bFOR\s+(\w+)\s+IN\b', k, re.I)
+            for m in re.finditer(r'\bINTO\s+(?:STRICT\s+)?(\w+(?:\s*,\s*\w+)*)', k, re.I):
+                sat += re.findall(r'\w+', m[1])
+            if variable & {v.lower() for v in sat}:
+                med.add(i)
+    return hashlib.sha256('\n'.join(led[i][1] for i in sorted(med)).encode()).hexdigest()[:12]
+
+
+DYNAMISK_SUM = {
+    'private.apply_narrative_record_contract_acl': '805898654a17', 'private.apply_narrative_record_cutover': '940e0584dc61',
+    'private.bogtekst_laas_raekker': '450229aa168c', 'private.bogtekst_noter': 'd6eb1662617d', 'private.bogtekst_plan': '50a9a561e59c',
+    'private.bogtekst_raekke': '98d56c1777db', 'private.bogtekst_udfoer': 'e05e129bd626',
+    'private.creation_import_after_sha': 'd64f6e71a09f', 'private.creation_import_raekke': 'd64f6e71a09f',
+    'private.ensure_reimport_operations': '25527e7acf4e', 'private.import_fortryd_beregn': '95523a785129',
+    'private.import_fortryd_slet_tabel': 'a13c835eea8f', 'private.import_vindue_vurder': '1a38705a006a',
+    'private.place_henvisninger': '54bc79c3b53d', 'private.validate_estate_kobling': '82fbd1fe2436',
+    'public._version_current_row': 'd1346870e3cb', 'public._version_delete_row': 'e907b5ca6af6', 'public._version_lock_row': 'c4879fcd4fa4',
+    'public._version_upsert_row': '8ca8447b998d', 'public.red_fortryd_change_set': 'c735a1e85d01',
+    'public.red_slet_person_helt': '94f40716647c',
 }
 
 
@@ -462,6 +553,16 @@ def laas_argument(skema, maal, argumenter):
             return v if v in ('false', 'p_lock') else 'true'
         return 'false' if re.search(r'p_lock\s+boolean\s+default\s+false', skema.funk[noegle]['hoved'], re.I) else 'true'
     return 'true'
+
+
+def trin_argument(skema, maal, argumenter):
+    """Kaldets faste tekst for parameteren p_trin (private.bogtekst_laas_importer tager P0 i trin »ydre« og P4 og P1 i trin »import«)."""
+    navne = skema.funk[skema.ved_navn[maal][0]]['parametre']
+    if 'p_trin' not in navne:
+        return None
+    dele = del_komma(argumenter)
+    m = re.fullmatch(r"'(\w+)'", dele[navne.index('p_trin')]) if len(dele) == len(navne) else None
+    return m and m[1]
 
 
 # trg_enforce_samme_som (INSERT i relation) tager kun P2, når rollen er samme_som/ikke_samme_som OG begge ender er personer. En INSERT med en
@@ -525,23 +626,29 @@ def haendelser(skema, f):
         if r:
             if not r[2]:
                 raise ValueError('advisory-lås på sessionsniveau i ' + f['navn'])
-            noegle = re.findall(r"'((?:''|[^'])*)'", vis[m.end():luk])
-            p = next((navn for forkort, navn in P_NAVNE if any(n.startswith(forkort) for n in noegle)), None)
+            fast = re.match(r"\s*(?:pg_catalog\.)?hashtext(?:extended)?\s*\(\s*(?:format\s*\(\s*)?'([^'%][^']*)'", vis[m.end():luk])
+            p = next((navn for forkort, navn in P_NAVNE if fast and fast[1].startswith(forkort)), None)
             if p is None:
-                p = 'anden:' + (noegle[0] if noegle and noegle[0] else kort(vis[m.end():luk]))
+                p = 'anden:' + (fast[1] if fast else kort(vis[m.end():luk]))
             ny(luk, 'advisory', (p, 'delt' if r[3] else 'eksklusiv', bool(r[1])), m.start(), True)
+            if not fast:
+                ny(luk, 'noegle', (f['navn'], kort(vis[m.end():luk])), m.start())
             continue
         maal = skema.slaa_op(navn, skema.ved_navn)
         if maal and maal != f['navn']:
             ny(luk, 'kald', maal, m.start(), True)
             ud[-1]['laas'] = laas_argument(skema, maal, krop[m.end():luk])
+            if trin := trin_argument(skema, maal, vis[m.end():luk]):
+                ud[-1]['trin'] = trin
     for m in re.finditer(r'\bLOCK\s+TABLE\s+([\w.,\s]+?)\s+IN\s+([A-Z ]+?)\s+MODE', krop, re.I):
         for t in m[1].split(','):
             tabel = skema.slaa_op(t.strip(), skema.tabeller)
             ny(m.end(), 'tabellaas', (tabel, m[2].upper()), m.start())
-    for pos, tabel, styrke, raekker in raekkelaase(skema, krop, vis):
+            ud[-1]['forsoeg'] = bool(re.match(r'\s*NOWAIT\b', krop[m.end():], re.I))
+    for pos, tabel, styrke, raekker, forsoeg in raekkelaase(skema, krop, vis):
         o = max(p for p in sted if p < pos)
         ny(pos, 'raekke', (tabel, styrke, raekker), o)
+        ud[-1]['forsoeg'] = forsoeg
     for m in re.finditer(r'\b(INSERT\s+INTO|DELETE\s+FROM|(?<!FOR )(?<!KEY )(?<!DO )UPDATE|MERGE\s+INTO)\s+(?:ONLY\s+)?(' + IDENT + r')\b', krop, re.I):
         tabel = skema.slaa_op(m[2], skema.tabeller)
         verbum = m[1].split()[0].upper()
@@ -607,9 +714,17 @@ class Analyse:
         self.ev = {}
         fr = [f for f in skema.funk.values() if f['navn'] == 'private.import_fortryd_raekkefoelge']
         fortryd = [skema.fuldt(t) for t in re.findall(r"'([a-z_.]+)'", fr[0]['krop'])] if fr else []
-        self.saet = {'register': sorted(skema.register), 'fortryd': fortryd}
+        # {tabel: de kolonner, en UPDATE sætter; None = alle}
+        self.saet = {'register': dict.fromkeys(sorted(skema.register)), 'fortryd': dict.fromkeys(fortryd), 'bogtekst': defaultdict(frozenset)}
+        for f in skema.funk.values():
+            if f['navn'] == 'private.bogtekst_steder':
+                for t, k in re.findall(r"\('([a-z_.]+)', ARRAY\[([^]]*)\], 'daek_(?:tekst|json)'", f['krop']):
+                    self.saet['bogtekst'][t] |= frozenset(re.findall(r"'(\w+)'", k))
+        self.raa = []
         for noegle, f in skema.funk.items():
-            self.ev[noegle] = self._udvid(haendelser(skema, f), f)
+            raa = haendelser(skema, f)
+            self.raa += raa
+            self.ev[noegle] = self._udvid(raa, f)
         tom = {'pos': 0, 'sikker': True, 'linje': 0, 'loekker': set(), 'sti': (), 'grene': set(), 'efter': set()}
         for t in INDSAET:
             self.ev['INSERT ' + t.removeprefix('public.'), ()] = self._dml(tom, t, 'INSERT', None, 'ny række', set())
@@ -619,23 +734,26 @@ class Analyse:
         ud = []
         for h in haendelser_:
             if h['art'] == 'dynamisk':
+                sum_ = dynamisk_sum(f)
                 if f['navn'] not in DYNAMISK:
-                    raise ValueError('ukendt dynamisk SQL i %s (schema.sql:%d): tilføj den i DYNAMISK' % (f['navn'], h['linje']))
-                for art, saet, hvad in DYNAMISK[f['navn']]:
-                    for t in self.saet[saet]:
-                        d = (t, hvad, 'dynamisk SQL') if art == 'raekke' else (t, hvad, None, 'dynamisk SQL')
+                    self.s.ulaeste.append('ukendt dynamisk SQL i %s (schema.sql:%d): læs den, og tilføj den i DYNAMISK med %s' % (vis_navn(f['navn']), h['linje'], sum_))
+                elif DYNAMISK_SUM.get(f['navn']) != sum_:
+                    self.s.ulaeste.append('dynamisk SQL i %s (schema.sql:%d) er ændret: læs den igen, ret DYNAMISK, og sæt DYNAMISK_SUM til %s' % (
+                        vis_navn(f['navn']), h['linje'], sum_))
+                for art, saet, hvad in DYNAMISK.get(f['navn'], ()):
+                    for t, kol in self.saet[saet].items():
+                        d = (t, hvad, 'dynamisk SQL') if art == 'raekke' else (t, hvad, kol, 'dynamisk SQL')
                         ud += self._udvid([dict(h, art=art, data=d, sikker=False)], f)
             elif h['art'] == 'raekke' and h['data'][0] == CS:
                 ud += [h, dict(h, art='cs', data='FOR ' + h['data'][1])]
             elif h['art'] == 'raekke' and h['data'][0] == 'private.creation_import':
-                ud += [h, dict(h, art='advisory', data=('P1', h['data'][1], False))]
+                ud += [h, dict(h, art='advisory', data=('P1', h['data'][1], h.get('forsoeg', False)))]
             elif h['art'] == 'tabellaas' and h['data'][0] == CS:
                 ud.append(dict(h, art='cs', data='LOCK TABLE ' + h['data'][1]))
             elif h['art'] == 'dml':
                 ud += self._dml(h, *h['data'], set())
             else:
                 ud.append(h)
-        ud = [h for h in ud if h['pos'] is not None] 
         return sorted(ud, key=lambda x: x['pos'])
 
     def _dml(self, h, tabel, verbum, kol, raekker, set_):
@@ -677,7 +795,8 @@ class Analyse:
     def _opsummer(self):
         """Pr. knude: kan den nå change_set, gør den det altid, og hvilke advisory-låse har den altid bagefter. En knude er (funktion, laas);
         for varianterne, se af()."""
-        self.knuder = [(n, l) for n in self.ev for l in (True, False, 'INSERT', 'UPDATE', 'DELETE')]
+        trin = {(n, h['trin']) for ev in self.ev.values() for h in ev if 'trin' in h for n in self.s.ved_navn[h['data']]}
+        self.knuder = [(n, l) for n in self.ev for l in (True, False, 'INSERT', 'UPDATE', 'DELETE')] + sorted(trin)
         self.kan = dict.fromkeys(self.knuder, False)
         self.altid = dict.fromkeys(self.knuder, False)
         self.holder = dict.fromkeys(self.knuder, frozenset())
@@ -709,6 +828,9 @@ class Analyse:
             return self.ev[k[0]]
         if k[1] is False:
             return [h for h in self.ev[k[0]] if 'p_lock' not in h['grene']]
+        if k[1] not in ('INSERT', 'UPDATE', 'DELETE'):
+            trin = re.compile(r"(ellers )?p_trin ?= ?'(\w+)'")
+            return [h for h in self.ev[k[0]] if all(bool(m[1]) != (m[2] == k[1]) for g in h['grene'] if (m := trin.fullmatch(g)))]
         op = re.compile(r"tg_op ?= ?'(\w+)'")
         return [h for h in self.ev[k[0]]
                 if all(m[1].upper() == k[1] for g in h['grene'] if (m := op.fullmatch(g)))
@@ -716,7 +838,7 @@ class Analyse:
 
     def maal(self, h, laas):
         """Knuderne, et kald går til (alle funktioner med det navn)."""
-        l = h['verbum'] if 'trigger' in h else {'false': False, 'p_lock': laas is not False}.get(h.get('laas'), True)
+        l = h['verbum'] if 'trigger' in h else h['trin'] if 'trin' in h else {'false': False, 'p_lock': laas is not False}.get(h.get('laas'), True)
         return [(n, l) for n in self.s.ved_navn[h['data']]]
 
     def fra(self, rod):
@@ -792,10 +914,13 @@ class Analyse:
 # ---------- listerne ----------
 
 BEGIN = 'public.begin_change_set'
-KRITISKE = {'P1', 'P1a', 'P1b', 'P2', 'P4'}
-# Påstand (b): (funktion, lås, funktionen med låsen). Begge åbner change_set og kalder derefter red_slet_familie_link, som tager P1a delt.
-# De er acceptable, alene fordi tillægget tager P7 uden at vente.
-KENDT_SENE = {('red_flyt_barn', 'P1a', 'red_slet_familie_link'), ('red_vaelg_foraeldre', 'P1a', 'red_slet_familie_link')}
+KRITISKE = {'P0', 'P1', 'P1a', 'P1b', 'P2', 'P4'}
+# Påstand (b): (funktion, lås, funktionen med låsen). De to første åbner change_set og kalder derefter red_slet_familie_link, som tager P1a delt;
+# de er den ene side af ringen med tre parter (hovedet). Personsletningen låser rækker i change_set før P2 (kendt rest i låseordenens blok i
+# schema.sql). De to sletninger retter til sidst importrækken (P1), som de for en mærket kilde låste i begyndelsen.
+KENDT_SENE = {('red_flyt_barn', 'P1a', 'red_slet_familie_link'), ('red_vaelg_foraeldre', 'P1a', 'red_slet_familie_link'),
+              ('red_slet_person_helt', 'P2', 'red_slet_person_helt'), ('red_slet_person_helt', 'P1', 'private.bogtekst_udfoer'),
+              ('red_slet_kildetekst', 'P1', 'private.bogtekst_udfoer')}
 # Påstand (c). De syv sidste er biografiens (private.mutate_person_narrative_record m.fl.): de låser source_record og derefter change_set.
 K3 = {'red_ret_paastand', 'red_ret_ocr_paastand', 'red_ret_ocr_felt', 'red_reverse_placement_membership', 'red_slet_medierelation_uden_evidens',
       'red_upsert_person_narrative_record', 'red_publicer_person_narrative_record', 'red_revider_publiceret_person_narrative_record',
@@ -804,36 +929,48 @@ K3 = {'red_ret_paastand', 'red_ret_ocr_paastand', 'red_ret_ocr_felt', 'red_rever
 IMPORTVAGTER = {'private.require_reimport_writer_editor', 'private.require_reimport_1939_editor'}
 
 
-# Påstand (f): rækkefølgen i planens tabel (»Låseformen (krav 1)«). P6 = rækker i private.source_record, P7 = change_set (rækker eller tabel).
-ORDEN = ['P1', 'P1a', 'P1b', 'P2', 'P3', 'P4', 'P6', 'P7', 'P8']
+# Påstand (f): den globale rækkefølge i schema.sql, med P0 = daa-reimport først. P6 = rækker i private.source_record, P7 = change_set (rækker
+# eller tabel). Et tillæg venter KUN på P0, og dér holder det kun P0-låse; resten tager det med try eller NOWAIT (planen, »Låseformen«).
+# Derfor kan kun én slags par lukke en ring med det, uanset hvor mange der er med: en funktion, der holder noget andet og beder om P0. Sådan
+# et par kan ikke undtages. De andre par rammer ikke tillægget; grunden siger, hvad de betyder for de andre.
+ORDEN = ['P0', 'P1', 'P1a', 'P1b', 'P2', 'P3', 'P4', 'P6', 'P7', 'P8']
 # Planens første udgave, hvor programmet tog P3 og P4 før red_tillaeg_laas; bruges kun af --fanger.
-ORDEN_GAMMEL = ['P3', 'P4', 'P1', 'P1a', 'P1b', 'P2', 'P6', 'P7', 'P8']
+ORDEN_GAMMEL = ['P0', 'P3', 'P4', 'P1', 'P1a', 'P1b', 'P2', 'P6', 'P7', 'P8']
 _PERSONNARRATIV = {'red_upsert_person_narrative_record', 'red_publicer_person_narrative_record', 'red_revider_publiceret_person_narrative_record',
                    'red_revalider_person_narrative_record', 'red_kasser_person_narrative_record', 'red_tilbagetraek_person_narrative_record',
                    'red_fortryd_person_narrative_publication_event'}
 # grund: [(holder, beder om, funktionerne)]
+_SLETNINGER = {'red_slet_person_helt', 'red_slet_kildetekst'}
 OMVENDT = {
-    'P3 tages delt af alle, også af tillægget, så ingen venter på den (en eksklusiv P3 vises som »P3 eksklusiv« og er ikke undtaget)': [
-        ('P3', 'P1a', {'red_fortryd_change_set', 'red_slet_person', 'red_slet_person_helt', 'red_reverse_reimport_cases'}),
-        ('P3', 'P1b', {'red_fortryd_change_set', 'red_slet_person_helt', 'red_reverse_reimport_cases'}),
-        ('P3', 'P2', {'red_fortryd_change_set', 'red_slet_person', 'red_slet_person_helt', 'red_apply_reimport_cases', 'red_reverse_reimport_cases'}),
+    'P3 tages delt af alle, der kører under kontrakt 2, så ingen venter på den (en eksklusiv P3 vises som »P3 eksklusiv« og er ikke undtaget)': [
+        ('P3', 'P1', _SLETNINGER),
+        ('P3', 'P1a', _SLETNINGER | {'red_fortryd_change_set', 'red_slet_person', 'red_reverse_reimport_cases'}),
+        ('P3', 'P1b', _SLETNINGER | {'red_fortryd_change_set', 'red_reverse_reimport_cases'}),
+        ('P3', 'P2', _SLETNINGER | {'red_fortryd_change_set', 'red_slet_person', 'red_apply_reimport_cases', 'red_reverse_reimport_cases'}),
         ('P4', 'P3', {'red_finalize_import_batch'})],
-    'holder P1a fra begyndelsen; tillægget tager P1a eksklusivt før P1b-P8, så de to er aldrig forbi P1a samtidig': [
-        ('P4', 'P2', {'red_slet_person_helt'}),
-        ('P6', 'P2', {'red_slet_person_helt'}),
-        ('P7', 'P2', {'red_slet_person_helt', 'red_fortryd_change_set'}),
-        ('P8', 'P2', {'red_slet_person_helt'}),
-        ('P8', 'P6', {'red_slet_person_helt'}),
-        ('P8', 'P7', {'red_slet_person_helt'})],
-    'afviser under kontrakt 2 (NARRATIVE_RECORD_LEGACY_WRITER_DISABLED), før den tager andet end P3': [
+    'mærket kilde (#883): importprogrammets orden, P0, P3, P4 og P1, før P1a. P0 for de samme profiler holder importer på kilden ude imens': [
+        ('P4', 'P1', _SLETNINGER), ('P4', 'P1a', _SLETNINGER), ('P4', 'P1b', _SLETNINGER)],
+    'tager til sidst en række igen, som sletningen har låst fra begyndelsen: importrækken og posterne i private.bogtekst_laasemaengde': [
+        ('P1a', 'P1', _SLETNINGER), ('P1b', 'P1', _SLETNINGER), ('P2', 'P1', _SLETNINGER), ('P6', 'P1', _SLETNINGER), ('P7', 'P1', _SLETNINGER),
+        ('P8', 'P1', _SLETNINGER), ('P7', 'P6', _SLETNINGER)],
+    'kendt rest: sletningerne tager P2 efter P4-P8 og P6 og P7 efter P8. Mod en import på en anden profil kan det give 40P01 (låseordenens blok i '
+    'schema.sql, #397 R37B-6)': [
+        ('P4', 'P2', _SLETNINGER), ('P6', 'P2', _SLETNINGER), ('P7', 'P2', {'red_slet_person_helt'}), ('P8', 'P2', _SLETNINGER),
+        ('P8', 'P6', _SLETNINGER), ('P8', 'P7', _SLETNINGER)],
+    'tager P2 igen: fortrydelsen har set hele sættet igennem og taget P2 før change_set, når en samme_som-relation er med (B52a)': [
+        ('P7', 'P2', {'red_fortryd_change_set'})],
+    'kendt rest (#397 R37B-6): kan give 40P01 mod red_fortryd_change_set. Var den ene side af ringen med tre parter, da tillægget ventede på P2': [
+        ('P7', 'P1a', {'red_flyt_barn', 'red_vaelg_foraeldre'})],
+    'afviser under kontrakt 2 (NARRATIVE_RECORD_LEGACY_WRITER_DISABLED), før den tager andet end P3; prøves på teksten (AFVISER_K2)': [
         ('P2', 'P1a', {'red_reverse_reimport_cases'}),
         ('P2', 'P1b', {'red_reverse_reimport_cases'}),
         ('P6', 'P1a', {'red_reverse_reimport_cases'}),
         ('P6', 'P1b', {'red_reverse_reimport_cases'})],
-    'holder kun P6-P8, som tillægget aldrig venter på (NOWAIT eller try)': [
-        ('P7', 'P1a', {'red_flyt_barn', 'red_vaelg_foraeldre'}),
+    'biografiens funktioner tager change_set i private.narrative_record_state og låser derefter den samme post igen': [
+        ('P7', 'P6', _PERSONNARRATIV)],
+    'importens egne trin: importer på samme profil holdes ude af P0 og P4; P6-P8 tager hvert trin i sin egen orden (låseordenens blok)': [
         ('P6', 'P4', {'red_preflight_reimport_name_completion', 'red_preflight_1939_v50_name_completion'}),
-        ('P7', 'P6', _PERSONNARRATIV | {
+        ('P7', 'P6', {
             'red_activate_reimport_batch', 'red_activate_1939_v50_batch', 'red_apply_reimport_person_create', 'red_apply_1939_v50_person_create',
             'red_apply_reimport_cases', 'red_apply_reimport_import_activate', 'red_apply_reimport_import_hide', 'red_apply_reimport_legacy_migration',
             'red_apply_reimport_person_from_persona', 'red_reverse_reimport', 'red_reverse_1939_v50_reimport'}),
@@ -843,6 +980,10 @@ OMVENDT = {
         ('P8', 'P7', {'red_apply_reimport_import_activate', 'red_apply_reimport_import_hide', 'red_apply_reimport_import_reverse',
                       'red_apply_reimport_person_from_persona'})],
 }
+assert not any(x == 'P0' for par in OMVENDT.values() for _, x, _ in par), 'et par, der beder om P0, kan ikke undtages'
+AFVISER_K2 = {'red_reverse_reimport_cases'}
+AFVISNING_K2 = ("PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0)); IF public.narrative_record_contract_version()>=2 "
+                "THEN RAISE EXCEPTION 'NARRATIVE_RECORD_LEGACY_WRITER_DISABLED'; END IF;")
 
 
 def vis_navn(navn):
@@ -936,19 +1077,22 @@ def liste1(a):
 
 def omvendte(a, orden):
     """{(funktion, holder, beder om): tekst} for hver offentlig funktion, der kan holde en lås og derefter bede om en, der står tidligere i orden.
-    En lås, den med sikkerhed holder i forvejen, og et forsøg (try) tæller ikke som at bede om den."""
+    En lås, den med sikkerhed holder i forvejen, og et forsøg (try, NOWAIT) tæller ikke som at bede om den. »andet« er enhver anden lås og
+    meldes kun, når der bedes om P0."""
     def laas(h):
         if h['art'] == 'advisory' and h['data'][0] in orden:
             return h['data']
         if h['art'] == 'raekke' and h['data'][0] == 'private.source_record':
-            return 'P6', h['data'][1], False
+            return 'P6', h['data'][1], h.get('forsoeg', False)
         if h['art'] == 'cs':
-            return 'P7', h['data'], False
+            return 'P7', h['data'], h.get('forsoeg', False)
+        if h['art'] in ('advisory', 'raekke', 'tabellaas'):
+            return 'andet', '', True
 
     def tager(k, h):
         l = laas(h)
         if l:
-            return {(l[0], l[1], k[0][0], h['linje'])}
+            return {(l[0], l[1], k[0][0], h['linje'])} if l[0] != 'andet' else {('andet', '', '', 0)}
         return set().union(*(alt[m] for m in a.maal(h, k[1]))) if h['art'] == 'kald' else set()
 
     def gennem(k, foer):
@@ -987,7 +1131,10 @@ def omvendte(a, orden):
                 if not l or l[2] or daekket(sikkert.get((k[0], h['linje'], h['data']), frozenset()), l):
                     continue
                 for y, styrke, funktion, linje in sorted(foer):
-                    if orden.index(l[0]) < orden.index(y):
+                    if y == 'andet':
+                        if l[0] == 'P0':
+                            ud[vis_navn(rod[0]), y, 'P0'] = '%s kan holde en anden lås og beder om P0 i %s (schema.sql:%d)' % (vis_navn(rod[0]), vis_navn(k[0][0]), h['linje'])
+                    elif orden.index(l[0]) < orden.index(y):
                         holder = y + (' eksklusiv' if y == 'P3' and styrke != 'delt' else '')
                         ud.setdefault((vis_navn(rod[0]), holder, l[0]), '%s holder %s og beder om %s: %s (schema.sql:%d), så %s (schema.sql:%d)' % (
                             vis_navn(rod[0]), holder, l[0], vis_navn(funktion), linje, vis_navn(k[0][0]), h['linje']))
@@ -1068,6 +1215,16 @@ def proev(sql, facit, orden=ORDEN):
         for h in ev:
             if h['art'] == 'ukendt' or (h['art'] == 'raekke' and h['data'][0].startswith('?')):
                 fejl.append('(læsning) ukendt tabel %s i %s (schema.sql:%d)' % (h['data'], vis_navn(n[0]), h['linje']))
+            if h['art'] == 'noegle' and h['data'] not in NOEGLER_UDEN_TEKST:
+                fejl.append('(læsning) låsenøglen i %s (schema.sql:%d) er ikke fast tekst: %s' % (vis_navn(n[0]), h['linje'], h['data'][1]))
+    fejl += ['(læsning) ' + x for x in skema.ulaeste]
+    noegler, dynamiske = ({h['data'] if art == 'noegle' else h['data'] for h in a.raa if h['art'] == art} for art in ('noegle', 'dynamisk'))
+    fejl += ['(læsning) %s har ikke længere låsenøglen %s: ret NOEGLER_UDEN_TEKST' % x for x in sorted(NOEGLER_UDEN_TEKST - noegler)]
+    fejl += ['(læsning) %s har ikke længere EXECUTE: ret DYNAMISK' % x for x in sorted((set(DYNAMISK) | set(DYNAMISK_SUM)) - dynamiske)]
+    for navn in AFVISER_K2:
+        for n in skema.ved_navn['public.' + navn]:
+            if not re.search(r'\bBEGIN\b\s*' + re.escape(AFVISNING_K2), kort(skema.funk[n]['krop'])):
+                fejl.append('(f) %s afviser ikke længere kontrakt 2 som det første: grunden i OMVENDT holder ikke' % navn)
     l1, sene, noter, klasser, med_begin = liste1(a)
     l2 = liste2(a)
     raa = {n[0] for n in offentlige(a)} & raa_naaer_begin(a) - {BEGIN}
@@ -1126,11 +1283,24 @@ def fanger(sql, facit):
     rigtig = sql
     hoved = 'CREATE OR REPLACE FUNCTION private.lock_family_rows(p_person_ids bigint[])'
     ind = re.search(re.escape(hoved) + r'.*?\bBEGIN\n', sql, re.S).end()
+    k2 = "  IF public.narrative_record_contract_version()>=2 THEN RAISE EXCEPTION 'NARRATIVE_RECORD_LEGACY_WRITER_DISABLED'; END IF;\n"
+    i = sql.index(k2, sql.index('CREATE OR REPLACE FUNCTION public.red_reverse_reimport_cases('))
+    sql = sql[:i] + sql[i + len(k2):]
+    i = sql.index('\nBEGIN\n', sql.index('CREATE OR REPLACE FUNCTION private.place_henvisninger(')) + len('\nBEGIN\n')
+    sql = sql[:i] + "  EXECUTE 'SELECT 1 FROM public.place WHERE id=$1 FOR UPDATE' USING p_place_id;\n" + sql[i:]
+    ind = re.search(re.escape(hoved) + r'.*?\bBEGIN\n', sql, re.S).end()
     sql = (sql[:ind] + '  PERFORM 1 FROM public.place WHERE id=1 FOR UPDATE;\n' + sql[ind:] + ny('sen', aabn + p1a) + ny('kaldt', p1a) +
            ny('kalder', aabn + '  PERFORM red_proeve_kaldt();') + ny('gods', "  INSERT INTO estate(navn) VALUES ('Prøvegaard');\n" + aabn) +
            ny('org', "  INSERT INTO organisation(navn) VALUES ('Prøveselskab');\n" + aabn) +
            ny('raekke', '  PERFORM 1 FROM person WHERE id=1 FOR UPDATE;\n' + aabn) +
            ny('omvendt', "  PERFORM private.lock_reimport_writer(1,'proeve');\n" + p1a) +
+           ny('p0', "  PERFORM pg_advisory_xact_lock(hashtextextended('daa-reimport:1:proeve',0));\n") +
+           ny('p0sent', p1a + '  PERFORM red_proeve_p0();') + ny('p0raekke', '  PERFORM 1 FROM person WHERE id=1 FOR UPDATE;\n  PERFORM red_proeve_p0();') +
+           ny('parameter', "  PERFORM private.proeve_laas('daa-fortryd-slet');") +
+           '\nCREATE FUNCTION private.proeve_laas(p_noegle text) RETURNS void LANGUAGE sql AS $$ SELECT pg_advisory_xact_lock(hashtextextended(p_noegle,0)) $$;\n' +
+           ny('variabel', "  DECLARE v_n text:='daa-fortryd-slet'; BEGIN PERFORM pg_advisory_xact_lock(hashtextextended(v_n,0)); END;") +
+           '\nCREATE PROCEDURE public.red_proeve_procedure() LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM person FOR UPDATE; END $$;\n' +
+           "\nDO $$ BEGIN EXECUTE 'CREATE TRIGGER trg_proeve AFTER INSERT ON public.fact ' || 'FOR EACH ROW EXECUTE FUNCTION public.red_proeve_kaldt()'; END $$;\n" +
            ny('kontrakt', "  PERFORM pg_advisory_xact_lock(hashtextextended('daa-narrative-record-contract',0));\n" + p1a) +
            om('red_vaelg_foraeldre', 'p_assertion_id bigint, p_konfidens text DEFAULT NULL', aabn) +
            om('red_ret_paastand', 'p_assertion_id bigint, p_forventet jsonb, p_grund text, p_interpretation_id uuid, p_dato jsonb DEFAULT NULL', aabn))
@@ -1145,6 +1315,14 @@ def fanger(sql, facit):
         ('P4 før P1a, uden change_set', '(f) red_proeve_omvendt holder P4 og beder om P1a'),
         ('eksklusiv P3 før P1a', '(f) red_proeve_kontrakt holder P3 eksklusiv og beder om P1a'),
         ('et kendt omvendt par, der ikke længere passer', '(f) red_vaelg_foraeldre holder ikke længere P7'),
+        ('P0 efter P1a, i en kaldt funktion', '(f) red_proeve_p0sent holder P1a og beder om P0'),
+        ('P0 efter en personrække', '(f) red_proeve_p0raekke kan holde en anden lås og beder om P0'),
+        ('låsenøgle som parameter til en hjælper', '(læsning) låsenøglen i private.proeve_laas '),
+        ('låsenøgle i en variabel', '(læsning) låsenøglen i red_proeve_variabel '),
+        ('EXECUTE med FOR UPDATE i en funktion på DYNAMISK', '(læsning) dynamisk SQL i private.place_henvisninger '),
+        ('trigger oprettet i en DO-blok', '(læsning) CREATE TRIGGER i en tekststreng uden for de kendte løkker: CREATE TRIGGER trg_proeve'),
+        ('CREATE PROCEDURE', '(læsning) CREATE PROCEDURE public.red_proeve_procedure'),
+        ('kontrakt 2-afvisningen fjernet', '(f) red_reverse_reimport_cases afviser ikke længere kontrakt 2'),
         ('en funktion på listen K3, der ikke længere passer', '(c) red_ret_paastand er ikke længere K3'),
     ]
     fejl = proev(sql, facit)[0]
