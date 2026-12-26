@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Redaktionen skelner slægterne (7b L4): linjer står under deres egen slægt, også når den ikke er udgivet. Opdigtede data.
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { buildLineage, buildModel, slaegtsnavnePrSlaegt, type RawExtId, type RawLineageContext } from '@daa/core';
 
@@ -114,6 +114,22 @@ test('en linje i en slægt, der ikke er udgivet, kan heller ikke åbnes på adre
   render(<Redaktion />);
   expect(await screen.findByRole('heading', { name: 'Ask' })).toBeTruthy(); // teknisk linje: hedder som slægten
   expect(screen.queryByText(/^Vælg »/)).toBeNull();
+});
+
+test.each(['hentes', 'kan ikke hentes'])('slægtslisten hentes igen, mens en linjetekst er åben (den %s): ugemt tekst bliver stående', async (udfald) => {
+  window.history.pushState(null, '', '/redaktion/slaegt/11');
+  render(<Redaktion />);
+  const felt = await waitFor(() => { const f = document.querySelector('textarea'); expect(f).toBeTruthy(); return f as HTMLTextAreaElement; });
+  await screen.findAllByText('Nordre Linje');
+  fireEvent.change(felt, { target: { value: 'Ugemt opdigtet tekst' } });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const foer = mocks.hentSlaegtRaekker.mock.calls.length;
+  if (udfald !== 'hentes') mocks.hentSlaegtRaekker.mockRejectedValueOnce(new Error('Eksempelfejl'));
+  act(() => { for (const [lyt] of mocks.auth.mock.calls) lyt('USER_UPDATED', { user: { id: 'u1' } }); });
+  await waitFor(() => expect(mocks.hentSlaegtRaekker.mock.calls.length).toBeGreaterThan(foer));
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+  expect(document.querySelector('textarea')?.value).toBe('Ugemt opdigtet tekst');
+  expect(screen.queryByText(/linjerne vises ikke/)).toBeNull(); // de vises jo stadig
 });
 
 test('personlistens linjefilter står pr. slægt', async () => {

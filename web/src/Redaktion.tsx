@@ -744,9 +744,14 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   const role = session?.role;
   // Alle slægter, også dem, der ikke er udgivet. Til de er hentet (eller hvis det fejler), står linjerne uden slægt.
-  const { slaegter, fejl: slaegterFejl, proevIgen: hentSlaegterIgen } = useSlaegtsliste(role === 'redaktion', role === 'redaktion');
+  const { slaegter, klar: slaegterKlar, fejl: slaegterFejl, proevIgen: hentSlaegterIgen } = useSlaegtsliste(role === 'redaktion', role === 'redaktion');
   const linjer = useMemo(() => linjevalg(lineages, slaegter), [lineages, slaegter]);
-  const tekstlinjer = useMemo(() => linjerTilTekst(lineages, slaegter), [lineages, slaegter]);
+  // Hentes slægterne igen (fx efter et skift af adgangskode), bliver de viste linjer stående, til svaret er her. Ellers lukkes
+  // en åben linjetekst, og det ugemte går tabt.
+  const nyeTekstlinjer = useMemo(() => linjerTilTekst(lineages, slaegter), [lineages, slaegter]);
+  const sidsteTekstlinjer = useRef(nyeTekstlinjer);
+  useEffect(() => { if (slaegterKlar) sidsteTekstlinjer.current = nyeTekstlinjer; }, [slaegterKlar, nyeTekstlinjer]);
+  const tekstlinjer = slaegterKlar || !sidsteTekstlinjer.current.length ? nyeTekstlinjer : sidsteTekstlinjer.current;
   const rolleRef = useRef(role);
   rolleRef.current = role;
   // Arbejdskø-tal i menuen (#552). Genhentes ved hvert faneskift, så tallet falder, når redaktøren
@@ -2696,7 +2701,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   {listRow({ id: r.id, badge: r.badge, label: r.label, sub: r.sub, round: 7 })}
                 </Fragment>
               ))}
-            {slaegterFejl && linjer.length > tekstlinjer.length && (
+            {slaegterFejl && tekstlinjer === nyeTekstlinjer && linjer.length > tekstlinjer.length && (
               <div role="alert" style={{ padding: 10, fontSize: 13, color: T.inkMuted }}>
                 Slægterne kunne ikke hentes, så linjerne vises ikke.{' '}
                 <button type="button" onClick={hentSlaegterIgen} style={{ border: 0, padding: 0, background: 'none', cursor: 'pointer', font: 'inherit', fontWeight: 600, color: T.bordeaux }}>Hent slægterne igen</button>
