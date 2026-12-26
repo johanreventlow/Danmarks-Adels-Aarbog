@@ -1,9 +1,9 @@
 # Changelog
 
-## 2026-12-26 — En slægts personliste har kun slægtens egne og deres ægtefæller
+## 2026-12-26 — Tre måletests rydder op efter sig selv (#947)
 
-En far eller ægtefælle fra en anden slægt stod på listen og blev talt med. Nu står han kun hos sin egen slægt, men stadig i stamtræet, så man kan se, hvor slægten kommer
-fra. En ægtefælle uden egen slægt er med som før. Gælder også slægtens kort og blade fra Aarbogen; på telefonen efter næste opdatering af appen.
+Testene for record_persona, trin 6d-2a og trin 6d-3 lavede en ny lokal database ved hver kørsel og slettede den aldrig. Nu slettes den, også når testen fejler, og
+en fejl i oprydningen gør testen rød. Kontrollerne er uændrede. Ingen ændring for læsere eller i prod.
 
 ## 2026-12-26 — Sletteboksen siger på forhånd, når en person ikke kan slettes med fortrydelse (#860 R39-56)
 
@@ -11,12 +11,17 @@ fra. En ægtefælle uden egen slægt er med som før. Gælder også slægtens ko
   i en trykt årbog. Nu står årsagen i boksen, før redaktøren klikker, og knappen er slået fra. Den fulde sletning (»Slet helt«) kan stadig bruges.
 - Gælder hjemmesiden og telefonen. Koblinger og forslag bliver stående; de er en del af dokumentationen.
 - Forhåndsvisningen og sletningen bruger nu samme regel i databasen, og en kontrol bliver rød, hvis en ny tabel kan spærre uden at stå i reglen.
-  Virker først, når databaseblokken `slet-spaerring` er i prod.
+  I prod 26/12 ([§122](database-historik.md)).
 
 ## 2026-12-26 — En besiddelse står kun under ejerens egen slægt
 
 En fars godser stod også under hans barns slægt, når den var en anden, fordi nær familie vises på slægtens sider. Nu står de kun under hans egen. En ejer uden egen
 slægt, fx en ægtefælle, følger stadig familien. Gælder listen over besiddelser og kortet på hjemmesiden; på telefonen efter næste opdatering af appen.
+
+## 2026-12-26 — En slægts personliste har kun slægtens egne og deres ægtefæller
+
+En far eller ægtefælle fra en anden slægt stod på listen og blev talt med. Nu står han kun hos sin egen slægt, men stadig i stamtræet, så man kan se, hvor slægten kommer
+fra. En ægtefælle uden egen slægt er med som før. Gælder også slægtens kort og blade fra Aarbogen; på telefonen efter næste opdatering af appen.
 
 ## 2026-12-26 — En vielse skjules ikke længere af et barn (#883, B0)
 
