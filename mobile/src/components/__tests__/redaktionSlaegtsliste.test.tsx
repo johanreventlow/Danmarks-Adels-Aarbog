@@ -12,7 +12,8 @@ jest.mock('../../data/redaktionRead', () => ({
   ],
 }));
 const mockSlaegter = [{ id: '2', slug: 'ask', navn: 'Ask', ikkeUdgivet: true }, { id: '1', slug: 'reventlow', navn: 'Reventlow' }];
-jest.mock('../../store/useStore', () => ({ useStore: (sel: (s: unknown) => unknown) => sel({ rolle: 'redaktion', slaegter: mockSlaegter }) }));
+const mockFejl = { vaerdi: false };
+jest.mock('../../store/useStore', () => ({ useStore: (sel: (s: unknown) => unknown) => sel({ rolle: 'redaktion', slaegter: mockSlaegter, slaegterFejl: mockFejl.vaerdi }) }));
 
 import SlaegtListe from '../../app/redaktion/entitet/slaegt';
 
@@ -28,4 +29,13 @@ it('kun linjer i udgivne slægter; rødder er ikke med, og den tekniske linje he
   expect(efter.getAllByRole('header').map((h) => h.props.children)).toEqual(['Ask', 'Reventlow']);
   fireEvent.press(efter.getAllByText('Ask')[1]);
   expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ params: { subjektType: 'lineage', subjektId: '21', navn: 'Ask' } }));
+});
+
+it('kan slægterne ikke hentes, vises linjerne ikke, og siden siger hvorfor', async () => {
+  mockSlaegter.splice(0, 2, { slug: 'reventlow', navn: 'Reventlow' } as never);
+  mockFejl.vaerdi = true;
+  const view = render(<SlaegtListe />);
+  await view.findByText(/Slægterne kunne ikke hentes/);
+  expect(view.queryByText('Nordre Linje')).toBeNull();
+  expect(view.getByText('Generelt om Reventlow')).toBeTruthy();
 });
