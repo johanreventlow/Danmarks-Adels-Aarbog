@@ -10538,6 +10538,27 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.person_slet_aarsag(bigint) FROM PUBLIC, anon, authenticated, service_role;
 
+-- #860 R39-56: hvad der spærrer for den fortrydelige sletning af en person, ud over at personen skal være offentlig
+-- (person_slet_aarsag). NULL = intet. Rækkerne er en del af sporet og slettes ikke af red_slet_person; kun »Slet helt« kan.
+-- red_slet_person_preview og red_slet_person bruger den samme regel, så forhåndsvisningen ikke lover mere, end sletningen
+-- kan. Verify-enheden slet-spaerring kræver, at hver fremmednøgle, der kan spærre, enten er her eller ryddes af red_slet_person.
+CREATE OR REPLACE FUNCTION private.person_slet_spaerring(p_person_id bigint)
+RETURNS text LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, private AS $person_slet_spaerring$
+BEGIN
+  RETURN CASE
+    WHEN EXISTS (SELECT 1 FROM public.narrative n
+                  WHERE n.subjekt_type = 'person' AND n.subjekt_id = p_person_id
+                    AND (EXISTS (SELECT 1 FROM private.narrative_publication_event e WHERE e.narrative_id = n.id)
+                      OR EXISTS (SELECT 1 FROM private.narrative_legacy_publication l WHERE l.narrative_id = n.id))) THEN 'publicering'
+    WHEN EXISTS (SELECT 1 FROM private.source_persona_identity_event e WHERE e.canonical_person_id = p_person_id)
+      OR EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.canonical_person_id = p_person_id) THEN 'kildeidentitet'
+    WHEN EXISTS (SELECT 1 FROM private.source_persona_identity_candidate c WHERE c.candidate_person_id = p_person_id) THEN 'kandidat'
+    WHEN EXISTS (SELECT 1 FROM private.creation_import_disposition d WHERE d.person_id = p_person_id)
+      OR EXISTS (SELECT 1 FROM private.creation_import_udskudt u WHERE u.person_id = p_person_id) THEN 'import'
+  END;
+END $person_slet_spaerring$;
+REVOKE ALL ON FUNCTION private.person_slet_spaerring(bigint) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Direkte person-sletning (og familje-relationer)
 -- Cycle 02 H2: FK-sikker cascade. Tidligere slettede den kun family_member+person → fejlede med
 -- foreign_key_violation for enhver loadet person (non-cascade FK'er fra person_external_id/profiles/
@@ -10545,7 +10566,7 @@ REVOKE ALL ON FUNCTION private.person_slet_aarsag(bigint) FROM PUBLIC, anon, aut
 -- (citation+conclusion FØR assertion, da conclusion.valgt_assertion_id → assertion).
 CREATE OR REPLACE FUNCTION red_slet_person(p_person_id bigint)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
-DECLARE v_facts bigint[]; v_rels bigint[]; v_contract_version integer; v_aarsag text;
+DECLARE v_facts bigint[]; v_rels bigint[]; v_contract_version integer; v_aarsag text; v_spaerring text;
 BEGIN
   -- #152: serialize with the atomic narrative-record cutover before every
   -- existing delete lock. Publication history is append-only, so whole-person
@@ -10621,6 +10642,13 @@ BEGIN
   v_aarsag:=private.person_slet_aarsag(p_person_id);
   IF v_aarsag IS NOT NULL THEN
     RAISE EXCEPTION 'SLET_KRAEVER_SLET_HELT: % — personen er ikke offentlig, så den skal slettes helt (»Slet helt«), og det kan ikke fortrydes', v_aarsag
+      USING ERRCODE='P0001';
+  END IF;
+  -- #860 R39-56: samme regel som forhåndsvisningen. Efter låsene: personrækken er låst FOR UPDATE, så en ny henvisning til
+  -- den (fx et forslag fra en import) venter, og fremmednøglen kan ikke nå at fejle midt i sletningen.
+  v_spaerring:=private.person_slet_spaerring(p_person_id);
+  IF v_spaerring IS NOT NULL THEN
+    RAISE EXCEPTION 'PERSON_SLET_SPAERRET: % — personen kan ikke slettes, så det kan fortrydes; brug »Slet helt«', v_spaerring
       USING ERRCODE='P0001';
   END IF;
 
@@ -12259,10 +12287,12 @@ DECLARE
   v_nmedlem int;
   v_nevents int;
   v_aarsag text;
+  v_spaerring text;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   -- Review 37 P11: samme regel som afvisningen i red_slet_person, så klienten kan vælge vej før klikket.
   v_aarsag:=private.person_slet_aarsag(p_person_id);
+  v_spaerring:=private.person_slet_spaerring(p_person_id);  -- #860 R39-56
   SELECT count(*) INTO v_nfacts FROM fact
     WHERE subjekt_type='person' AND subjekt_id=p_person_id;
   -- 2026-08-20: preview rapporterede kun fakta og relationer, så redaktøren kunne ikke se at
@@ -12296,7 +12326,9 @@ BEGIN
     'antal_bindinger', v_nbind,
     'antal_medlemskaber', v_nmedlem,
     'antal_publication_events', v_nevents,
-    'sletning_blokeret', v_nevents>0,
+    -- spaerring: publicering | kildeidentitet | kandidat | import | null (private.person_slet_spaerring).
+    'sletning_blokeret', v_spaerring IS NOT NULL,
+    'spaerring', v_spaerring,
     -- Review 37 P11: kan_fortrydes = public.person_offentlig; ellers aarsag (private.person_slet_aarsag) og »Slet helt«.
     'kan_fortrydes', v_aarsag IS NULL,
     'aarsag', v_aarsag,
