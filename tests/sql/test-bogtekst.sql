@@ -3437,10 +3437,10 @@ BEGIN
 EXCEPTION WHEN SQLSTATE 'ZZ001' THEN RETURN jsonb_build_object('svar',v);
   WHEN OTHERS THEN RETURN jsonb_build_object('fejl',SQLERRM);
 END $$;
--- Kontrolsummer og tidspunkter regnes ens, og red_source_persona_detail sorterer fortolkningerne efter værdien, som er dækket.
+-- Kontrolsummer og tidspunkter regnes ens, og red_source_persona_detail giver fortolkninger fra samme øjeblik i vilkårlig orden.
 CREATE FUNCTION pg_temp.ens(p_uden jsonb,p_efter jsonb) RETURNS boolean LANGUAGE sql AS $$
   SELECT private.bogtekst_er_daekning_json(a[1],a[2]) FROM (SELECT array_agg(CASE WHEN n#>'{svar,0,interpretations,0}' IS NULL THEN n ELSE jsonb_set(n,'{svar,0,interpretations}',
-      (SELECT jsonb_agg(i ORDER BY i->>'predicate',length(i->>'value'),i->>'derivation_kind') FROM jsonb_array_elements(n#>'{svar,0,interpretations}') i)) END ORDER BY nr) a
+      (SELECT jsonb_agg(i ORDER BY (i-'value')::text,length(i->>'value')) FROM jsonb_array_elements(n#>'{svar,0,interpretations}') i)) END ORDER BY nr) a
     FROM (SELECT nr,regexp_replace(regexp_replace(v::text,'\m[0-9a-f]{64}\M',repeat('x',64),'g'),'(_at": ")[^"]*','\1','g')::jsonb n FROM (VALUES (1,p_uden),(2,p_efter)) x(nr,v)) y) z $$;
 SELECT pg_temp.kald(ARRAY['private.persona_aar_og_faktum','private.persona_awaiting_control','private.publication_identity_reverted','public.red_source_persona_detail'],
          'private.source_persona','id::text','%L'),
