@@ -22,6 +22,6 @@ export function facitTabeller(fuld: FacitRaekker): Record<string, Raekke[]> {
     ],
     assertion: evidens.flatMap(([felt]) => fuld[felt].paastande.map((p) => ({ ...p }))),
     citation: fuld.foraeldre_ukendt.henvisninger.map((h) => ({ ...h })),
-    place: [], fact_steddetalje: [],
+    place: [], fact_steddetalje: [], medlem_uden_linje: (fuld.slaegter_uden_linje ?? []) as Raekke[], // ikke en tabel: svarets felt
   };
 }

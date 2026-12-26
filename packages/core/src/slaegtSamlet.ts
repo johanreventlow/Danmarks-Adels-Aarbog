@@ -18,6 +18,8 @@ export type SlaegtPersonRaekke = {
   id: Id; visning_navn: string | null; visning_fuldt_navn: string | null; visning_foedt: string | null;
   visning_doed: string | null; visning_floruit?: string | null; visning_titel: string | null; koen: string | null; privat: boolean | null; levende?: boolean | null;
 };
+/** Et medlem af slægten uden linje: feltet slaegter_uden_linje i public_slaegt_personer og public_person_kreds. En ældre database har det ikke. */
+export type UdenLinjeRaekke = { person_id: Id; slaegt_id: Id };
 export type SlaegtMedlemRaekke = { family_id: Id; person_id: Id; rolle: string | null; ordinal: number | null; konfidens: string | null };
 export type ForaeldreUkendtRaekker = {
   facts: Parameters<typeof buildParentsUnknown>[0];
@@ -50,7 +52,7 @@ export const evidensRaekker = (svar: EvidensSvar): EvidensRaekker => ({
 });
 
 const VERSION = 1;
-export type PersonerSvar = { version: typeof VERSION; personer: SlaegtPersonRaekke[] };
+export type PersonerSvar = { version: typeof VERSION; personer: SlaegtPersonRaekke[]; slaegter_uden_linje?: UdenLinjeRaekke[] };
 export type FamilierSvar = EvidensSvar & {
   version: typeof VERSION;
   familiemedlemmer: SlaegtMedlemRaekke[];
@@ -63,7 +65,7 @@ export type FamilierSvar = EvidensSvar & {
 };
 
 /** De rækker, der følger slægten; de små tabeller (linjer, kilder, koordinater) hentes for sig. */
-export type SlaegtRaekker = EvidensRaekker & { persons: SlaegtPersonRaekke[]; members: SlaegtMedlemRaekke[]; foraeldreUkendt: ForaeldreUkendtRaekker };
+export type SlaegtRaekker = EvidensRaekker & { persons: SlaegtPersonRaekke[]; members: SlaegtMedlemRaekke[]; foraeldreUkendt: ForaeldreUkendtRaekker; udenLinje?: UdenLinjeRaekke[] };
 
 /** Databasen har ikke kaldet, eller den svarer i en form, denne udgave ikke kender: et nyt forsøg hjælper ikke, en ny udgave gør.
  * `sikkert`: databasen har selv sagt det. Et tomt svar giver samme fejl, men kan også komme fra et mellemled på vejen. */
@@ -94,6 +96,7 @@ export async function hentSlaegtSamlet(sb: Klient, { medGenforsoeg, kanGaaOver }
   const u = f.foraeldre_ukendt;
   return {
     persons: p.personer,
+    udenLinje: p.slaegter_uden_linje,
     members: f.familiemedlemmer,
     ...evidensRaekker(f),
     foraeldreUkendt: { facts: u.fakta, conclusions: u.konklusioner, assertions: u.paastande, citations: u.henvisninger },
