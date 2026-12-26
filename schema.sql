@@ -32810,19 +32810,19 @@ END
 $red_slet_kildetekst$;
 
 -- Teksten om de steder, redaktøren skal tage stilling til: [{tabel,pk,kolonne,fra,til,foer,sted,efter}] i den givne orden. Et helt felt
--- vises op til 4000 tegn (afkortet siger, at der er mere). Kun registrets kolonner og kun mærkede kilder; en offentlig række skal høre
--- til en af dem eller slet ingen (redaktørens egne ord). Skriver intet.
+-- vises op til 4000 tegn (afkortet siger, at der er mere). Kun registrets kolonner. En række i private skal høre til en mærket kilde; en
+-- offentlig række og dens log kan redaktøren læse i forvejen, og den vises også, når den ikke kan dækkes. Skriver intet.
 CREATE OR REPLACE FUNCTION public.red_slet_kildetekst_uddrag(p_fund jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $red_slet_kildetekst_uddrag$
-DECLARE f record; v_kilde bigint; v_tabel text; v_rod text; v_sti text[]; v_tekst text; v_ud jsonb:='[]';
+DECLARE f record; v_tabel text; v_rod text; v_sti text[]; v_tekst text; v_ud jsonb:='[]';
 BEGIN
   IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   PERFORM private.bogtekst_fundliste(p_fund);
   FOR f IN SELECT * FROM ROWS FROM (jsonb_to_recordset(p_fund) AS (tabel text,pk jsonb,kolonne text,fra int,til int)) WITH ORDINALITY x(tabel,pk,kolonne,fra,til,nr) ORDER BY nr LOOP
     v_tabel:=CASE WHEN f.tabel='public.change_event' THEN 'public.'||(f.pk->>'tabel') ELSE f.tabel END;
     v_rod:=split_part(f.kolonne,'#',1); v_sti:=CASE WHEN strpos(f.kolonne,'#')>0 THEN substr(f.kolonne,strpos(f.kolonne,'#')+1)::text[] ELSE '{}' END;
-    v_kilde:=CASE WHEN EXISTS (SELECT 1 FROM private.bogtekst_steder() s WHERE s.tabel=v_tabel AND s.kolonne=v_rod AND s.handling IN ('daek_tekst','daek_json')) THEN coalesce(private.bogtekst_raekkes_kilde(f.tabel,f.pk),CASE WHEN f.tabel LIKE 'public.%' THEN 0 END) END;
-    IF v_kilde IS NULL OR v_kilde<>0 AND NOT EXISTS (SELECT 1 FROM private.bogtekst_sletbar WHERE source_id=v_kilde) THEN RAISE EXCEPTION 'BOGTEKST_IKKE_SLETBAR'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM private.bogtekst_steder() s WHERE s.tabel=v_tabel AND s.kolonne=v_rod AND s.handling IN ('daek_tekst','daek_json'))
+       OR f.tabel NOT LIKE 'public.%' AND NOT EXISTS (SELECT 1 FROM private.bogtekst_sletbar WHERE source_id=private.bogtekst_raekkes_kilde(f.tabel,f.pk)) THEN RAISE EXCEPTION 'BOGTEKST_IKKE_SLETBAR'; END IF;
     IF f.tabel='public.change_event' THEN
       SELECT string_agg(DISTINCT x.o->>v_rod,E'\n\n') INTO v_tekst FROM private.bogtekst_log(ARRAY[(f.pk->>'tabel')||'|'||(f.pk->>'id')]) e CROSS JOIN LATERAL (VALUES (e.foer),(e.efter)) x(o)
         WHERE e.tabel=f.pk->>'tabel' AND coalesce(e.efter,e.foer)->>'id'=f.pk->>'id' AND x.o->v_rod IS DISTINCT FROM private.bogtekst_raekke(v_tabel,f.pk)->v_rod;
