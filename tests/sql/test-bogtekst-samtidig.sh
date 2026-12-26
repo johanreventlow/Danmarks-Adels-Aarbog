@@ -225,17 +225,20 @@ op_skriver() { op_import; W="SELECT bogtekst_test.koer('import2',false);"; }
 skjul() { a "SELECT bogtekst_test.ny_overgang('skjul',bogtekst_test.uid('import_udgivet'),'hide')" >/dev/null; W="SELECT bogtekst_test.koer('skjul');"; }
 op_skjul() { valg_ubundet S; skjul; }
 op_skjul_person() { valg_person S A; skjul; }
-# Et valgt sted (en påstand om B) i en liste, hvor A ellers ikke står: kun stedets kilde siger, at listens importer skal låses.
-valg_fund_i_liste2() {
+# Et valgt sted i en liste, hvor A ellers ikke står. w: en påstand om B, så kun stedets kilde siger, at listens importer skal låses.
+# s: teksten fra den fortrudte import, som den ventende import vil skrive igen.
+valg_fund_i_liste2() {  # hvilke linjer på kontrollisten
   a "SELECT bogtekst_test.kun_liste1()" >/dev/null
-  q "$DB" <<'SQL'
+  q "$DB" -v linjer="$1" <<'SQL'
 INSERT INTO bogtekst_test.valg(navn,hel_person,person,fund)
-  SELECT 'S',false,bogtekst_test.id('A'),jsonb_agg(jsonb_build_object('tabel',k->'tabel','pk',k->'pk','kolonne',k->'kolonne')||(k#>'{steder,0}'))
+  SELECT 'S',false,bogtekst_test.id('A'),jsonb_agg(jsonb_build_object('tabel',k->'tabel','pk',k->'pk','kolonne',k->'kolonne')||CASE WHEN k->>'tabel'='public.assertion' THEN k#>'{steder,0}' ELSE '{}' END)
     FROM (SELECT bogtekst_test.redaktoer()) r,LATERAL (SELECT public.red_slet_person_helt_preview(bogtekst_test.id('A')) AS v) p,jsonb_array_elements(p.v#>'{bogtekst,kontrol}') k
-   WHERE k->>'tabel'='public.assertion' AND k->>'source_id'=bogtekst_test.id('liste2')::text;
+   WHERE k->>'source_id'=bogtekst_test.id('liste2')::text AND CASE :'linjer' WHEN 'paastand' THEN k->>'tabel'='public.assertion' ELSE k->>'tabel'='private.source_observation'
+     AND k#>>'{pk,id}' IN (SELECT b.id::text FROM private.source_observation b JOIN private.source_record_anchor_event a ON a.occurrence_id=b.occurrence_id WHERE a.source_record_id IN (bogtekst_test.post('liste2','bt-s-a'),bogtekst_test.post('liste2','bt-s-f'))) END;
 SQL
 }
-op_fund_import() { op_import; q "$DB" -c "DELETE FROM bogtekst_test.valg"; valg_fund_i_liste2; }
+op_fund_paastand() { op_import; q "$DB" -c "DELETE FROM bogtekst_test.valg"; valg_fund_i_liste2 paastand; }
+op_fund_tekst() { op_import; q "$DB" -c "DELETE FROM bogtekst_test.valg"; valg_fund_i_liste2 tekst; }
 # 4 og 6. En rettelse af F's post, hvor A er nævnt: som en kørsel med sin godkendelse og som en ny godkendelse alene. Elementet ligger i
 # skabelonen.
 rettelse() { a "SELECT bogtekst_test.godkend('rettelse')" >/dev/null; W="SELECT bogtekst_test.koer('rettelse');"; }
@@ -275,7 +278,8 @@ sag skjul           w op_skjul              n:daa-reimport:-990061:rygrad-relati
 sag skjul           s op_skjul              n:daa-reimport:-990061:rygrad-relation-v1                      OK                               OK                                     -                                        S
 sag skjul_person    w op_skjul_person       n:daa-reimport:-990061:rygrad-relation-v1                      PURGE_PREVIEW_AENDRET            OK                                     'PURGE_BLOKERET: bogtekst_import_aaben'  -
 sag skjul_person    s op_skjul_person       n:daa-reimport:-990061:rygrad-relation-v1                      'PURGE_BLOKERET: aaben_batch'    OK                                     -                                        - L7
-sag fund_import     w op_fund_import        n:daa-reimport:-990061:bt-samtidig                             BOGTEKST_PREVIEW_AENDRET         OK                                     BOGTEKST_IMPORT_AABEN                    -
+sag fund_import     w op_fund_paastand      n:daa-reimport:-990061:bt-samtidig                             BOGTEKST_PREVIEW_AENDRET         OK                                     BOGTEKST_IMPORT_AABEN                    -
+sag fund_import     s op_fund_tekst         n:daa-reimport:-990061:bt-samtidig                             OK                               REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED -                                        S
 sag udloeb          w op_import             'n:daa-reimport:-990061:bt-samtidig'                           55P03                            OK                                     BOGTEKST_IMPORT_AABEN                    - UDLOEB
 # 4. Tekstrettelse. En personsletning afvises, mens en godkendelse venter (aaben_batch); S stopper derfor ved L7 og ikke ved DAEK.
 sag rettelse        w op_rettelse           n:daa-reimport:-883001:t5-source-text-revision                 BOGTEKST_PREVIEW_AENDRET         OK                                     OK                                       -
