@@ -27,12 +27,13 @@ export default function SlaegtNarrativ() {
   const slaegter = useStore((s) => s.slaegter);
   const slaegterFejl = useStore((s) => s.slaegterFejl);
   const [linjer, setLinjer] = useState<LineageRow[] | 'fejl' | null>(null);
+  const [forsoeg, setForsoeg] = useState(0);
   useEffect(() => {
     if (!erLinje || rolle !== 'redaktion') return;
     let aktiv = true;
     fetchLineages().then((l) => { if (aktiv) setLinjer(l); }, () => { if (aktiv) setLinjer('fejl'); });
     return () => { aktiv = false; };
-  }, [erLinje, rolle]);
+  }, [erLinje, rolle, forsoeg]);
   const maaRettes = !erLinje || (Array.isArray(linjer) && linjerTilTekst(linjer, slaegter).some((l) => l.id === subjektId));
   // Er teksten først åbnet, bliver den åben, mens slægterne hentes igen, så det ugemte ikke går tabt.
   const post = `${brugerId}:${subjektType}:${subjektId}`;
@@ -54,8 +55,8 @@ export default function SlaegtNarrativ() {
   if (!maaRettes && aabnet !== post) {
     const slaegterKendt = slaegter.some((s) => s.id);
     return (
-      <CenterMsg title={titel}>
-        {linjer === 'fejl' ? 'Linjerne kunne ikke hentes. Åbn siden igen for at prøve på ny.'
+      <CenterMsg title={titel} onProevIgen={linjer === 'fejl' ? () => { setLinjer(null); setForsoeg((n) => n + 1); } : undefined}>
+        {linjer === 'fejl' ? 'Linjerne kunne ikke hentes.'
           : slaegterFejl ? 'Slægterne kunne ikke hentes. Hent data igen, eller åbn appen på ny.'
             : !linjer || !slaegterKendt ? 'Henter…'
               : 'Teksten kan først skrives, når slægten er udgivet.'}

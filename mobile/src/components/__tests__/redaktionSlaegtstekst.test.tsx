@@ -1,5 +1,5 @@
 // En linjetekst på telefonen, åbnet på en direkte adresse (7b L4): kun i en udgivet slægt. Opdigtede data.
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 
 const mockParams = { subjektType: 'lineage', subjektId: '21', navn: 'Ask' };
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockParams }));
@@ -48,10 +48,12 @@ it('kan slægterne ikke hentes, siger siden det; det samme gælder linjerne', as
   await view.findByText(/Slægterne kunne ikke hentes/);
   expect(view.queryByText('editor')).toBeNull();
   view.unmount();
-  mockTilstand.slaegterFejl = false;
-  mockLinjer.mockRejectedValue(new Error('Eksempelfejl'));
+  Object.assign(mockTilstand, { slaegter: [ASK, REVENTLOW], slaegterFejl: false });
+  mockLinjer.mockRejectedValueOnce(new Error('Eksempelfejl'));
   const uden = render(<SlaegtNarrativ />);
   await uden.findByText(/Linjerne kunne ikke hentes/);
+  fireEvent.press(uden.getByText('Prøv igen'));
+  await uden.findByText('editor');
 });
 
 it('»Generelt om Reventlow« venter ikke på linjerne', async () => {
