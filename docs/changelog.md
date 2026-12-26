@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-26 — En linjegrundlægger vises i sin egen linje, med dens våben
+
+Den, der grundlagde en ny linje, står to gange i bogen: i linjen, han blev født i, og først i sin egen. Personsiden nævnte begge linjer og viste slægtens våben. Nu
+viser brødkrummen, kortet med våbnet og forsidens personkort kun hans egen linje. Begge steder i bogen står fortsat under kilderne. På telefonen efter
+næste opdatering af appen.
+
 ## 2026-12-26 — En besiddelse står kun under ejerens egen slægt
 
 En fars godser stod også under hans barns slægt, når den var en anden, fordi nær familie vises på slægtens sider. Nu står de kun under hans egen. En ejer uden egen

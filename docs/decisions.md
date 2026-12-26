@@ -2,6 +2,14 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: en linjegrundlægger hører til den linje, han grundlagde (2026-12-26)
+
+- **Projektejeren 26/12:** den, der er født i én linje og grundlægger en ny, vises i den nye, også med dens våben. *Afløser* reglen fra 2026-12-07 om, at to
+  linjer med hver sit våben giver slægtens.
+- **Reglen:** står personen i flere linjer i samme udgave, gælder den, hvor slægtleddet er lavest (`gaeldendeLinjeRaekker`), som i etiketten over navnet. Kan
+  slægtleddene ikke skille linjerne, vises de alle, og våbnet er slægtens.
+- **Kun visningen.** Begge placeringer bevares i data, under kilderne og i linjernes personlister.
+
 ## BESLUTTET: importen forstår de ældre årbøgers »o. 1550« og »falden 1500« (blokken `import-dato-omkring`, 2026-12-25)
 
 - **Problemet:** DAA 1929 skriver »o.« for omkring og ofte »falden«, »dræbt«, »druknet« eller »skudt« i stedet for »†«. Datolæseren læste dem rigtigt,
