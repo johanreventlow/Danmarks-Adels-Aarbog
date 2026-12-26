@@ -8,7 +8,7 @@ til planen er rettet:
 - To redaktørhandlinger, »flyt barn« og »vælg forældre«, tager låsene i en rækkefølge, der kan støde sammen med udgivelsen af et tillæg, så den ene
   af dem stopper med en fejl. Syv handlinger på biografier låser desuden en række, før de åbner ændringsloggen, uden at stå i planens liste.
 - Den forventning, en fortrydelse bindes til, er den samme to gange for en import uden publicerede biografier, men ikke med: skjulningen skriver selv
-  nye rækker i publiceringsloggen med tilfældige id'er.
+  nye rækker i publiceringsloggen, hver gang med nyt id, tidspunkt og nummer på ændringssættet.
 
 Listerne over, hvem der låser hvad, står i `tests/sql/tillaeg-laase-inventar.tsv` og bliver kontrolleret mod `schema.sql`.
 

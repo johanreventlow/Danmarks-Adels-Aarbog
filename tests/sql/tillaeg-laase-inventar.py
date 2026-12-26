@@ -19,6 +19,12 @@ Liste 1: hver offentlig funktion, der åbner et ændringssæt (begin_change_set)
   klasse   K4 P1a eksklusiv · K2 række først, med P1a · K5 P2 først, uden P1a · K3 række først, uden P1a · K1 ingen række før change_set
            (P1a-kolonnen viser, om en K1 har P1a først)
 Liste 2: de rækkelåse, importens funktioner og et trins egne INSERT tager. Fremmednøglernes FOR KEY SHARE står med »barn.kolonne«.
+
+To valg, der former svarene:
+  * Påstand (c) om K3 gælder kun art redaktør. Importens egne funktioner har også klasse K3, men tælles ikke med.
+  * Importfunktioner, der afviser at køre uden en import begyndt i samme transaktion (de har teksten BEGYNDT, selv eller i et kald, de altid
+    gør), regnes som om de allerede holder de låse, private.begin_import_kerne altid tager (P1-P4). Ellers ville deres gentagelse af P1 og
+    P4 efter change_set ligne sene låse. Det er en læsning af teksten, ikke en prøve.
 Linjenumre står ikke i facit (så skulle det skrives om ved enhver ændring), men i fejlteksterne.
 
 Metoden følger tests/sql/person-purge-lock-inventory.py og går videre: rækkefølge, grene, kald til bunds, triggere (også UPDATE OF og
@@ -28,7 +34,8 @@ udskudte), ON DELETE, fremmednøgler. Den sidste definition af en funktion gæld
     og faste roller ved INSERT i relation (ROLLE_KONTROL). Triggeres WHEN læses ikke. Listerne kan derfor vise låse, der aldrig tages.
   * trg_creation_import (oprettes i en løkke på alle tabeller): den virker kun under en import, hvor P1, P2 og P4 allerede er taget.
   * Hvor mange og præcis hvilke rækker, og i hvilken orden de tages; kun WHERE-teksten vises.
-  * Flere kald efter hinanden i én transaktion (appen sender ét kald pr. transaktion; importprogrammet gør ikke).
+  * Flere kald efter hinanden i én transaktion, ud over importens begyndelse ovenfor (appen sender ét kald pr. transaktion;
+    importprogrammet sender flere).
   * Databasens egne låse ud over FOR KEY SHARE ved INSERT/UPDATE: unikke nøgler, fremmednøglekontrol ved sletning af forælderen, sekvenser.
   * Egne nye rækker: en UPDATE af en række, funktionen lige har indsat, vises som en rækkelås.
   * Funktioner uden for schema.sql og databasens faktiske tilstand (prod kan afvige).
@@ -903,7 +910,9 @@ KRAEVET = [
     ('INSERT fact',) * 2 + ('place', 'KEY SHARE', 'fact.sted_id'),
     ('INSERT family_member',) * 2 + ('person', 'KEY SHARE', 'family_member.person_id'),
     ('INSERT family_member',) * 2 + ('family', 'KEY SHARE', 'family_member.family_id'),
-    ('INSERT story',) * 2 + ('fact', 'KEY SHARE', 'story.fact_id'),
+    # En påstands og en konklusions mål er polymorft og har ingen fremmednøgle: faktum låses af triggeren, ikke af databasen selv.
+    ('INSERT assertion', 'private.validate_polymorf_subjekt_findes (trigger)', 'fact', 'KEY SHARE', ''),
+    ('INSERT conclusion', 'enforce_relation_evidence_target (trigger)', 'fact', 'KEY SHARE', ''),
 ]
 
 
