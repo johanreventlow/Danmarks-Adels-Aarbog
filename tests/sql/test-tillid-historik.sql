@@ -1447,6 +1447,7 @@ BEGIN
   PERFORM pg_temp.th_h('red_tilfoej_barn', 'uden forældreslot', format('public.red_tilfoej_barn(%s, -55612)', v_f1));
   PERFORM pg_temp.th_h('red_tilfoej_barn', 'adopteret', format('public.red_tilfoej_barn(%s, -55613, %L)', v_f1, 'adopteret_barn'));
   PERFORM pg_temp.th_h('red_set_familie_ordinal', 'barn', format('public.red_set_familie_ordinal(%s, -55612, %L, 2)', v_f1, 'barn'));
+  PERFORM pg_temp.th_h('red_set_familie_type', 'ugift', format('public.red_set_familie_type(%s, %L)', v_f1, 'ugift union'));
   PERFORM pg_temp.th_h('red_set_familie_konfidens', 'barn', format('public.red_set_familie_konfidens(%s, -55612, %L, %L)', v_f1, 'barn', 'formodet'));
   PERFORM pg_temp.th_h('red_flyt_barn', 'med forældreslot', format('public.red_flyt_barn(%s, %s, -55612)', v_f1, v_f2));
   -- Et barn fra importen uden forældreslot: slottet (faktummet) oprettes ved flytningen.
@@ -1764,7 +1765,7 @@ DECLARE r record; v_cs bigint; v_n int;
     'red_opret_person', 'red_opret_story', 'red_opret_union', 'red_publicer_personer', 'red_publicer_udgave',
     'red_rediger_story', 'red_relation', 'red_ret_ejerforhold', 'red_ret_embede', 'red_ret_ocr_felt', 'red_ret_ocr_paastand',
     'red_saet_estate', 'red_saet_portraet', 'red_saet_vaaben', 'red_saet_vaabenmaerke', 'red_samme_som', 'red_sammenlaeg_estate',
-    'red_set_familie_konfidens', 'red_set_familie_ordinal', 'red_set_feed_pin', 'red_set_haendelse_status',
+    'red_set_familie_konfidens', 'red_set_familie_ordinal', 'red_set_familie_type', 'red_set_feed_pin', 'red_set_haendelse_status',
     'red_set_koen', 'red_set_konklusion', 'red_set_levende', 'red_set_media_rettigheder', 'red_set_privat',
     'red_set_story_kilder', 'red_set_story_status', 'red_slet_familie_link', 'red_slet_medierelation_uden_evidens',
     'red_slet_oplysning', 'red_slet_relation', 'red_slet_sted', 'red_slet_story', 'red_tilbagetraek_fakta', 'red_tilfoej_barn',
@@ -1774,7 +1775,7 @@ DECLARE r record; v_cs bigint; v_n int;
   v_maalt text[];
 BEGIN
   SELECT count(DISTINCT h.handling) INTO v_n FROM private.historik_handling_regel() h;
-  PERFORM pg_temp.th_lig(v_n::text, '70', 'alle_handlinger (reglens handlinger)');
+  PERFORM pg_temp.th_lig(v_n::text, '71', 'alle_handlinger (reglens handlinger)');
   PERFORM pg_temp.th_lig(
     (SELECT string_agg(DISTINCT p.handling, ' ' ORDER BY p.handling) FROM th_proeve p),
     (SELECT string_agg(DISTINCT h.handling, ' ' ORDER BY h.handling) FROM private.historik_handling_regel() h), 'alle_handlinger (prøvede og regel)');
@@ -1920,6 +1921,7 @@ INSERT INTO th_loft_proeve(handling, gren, opsaet, kald1, kald2) VALUES
   ('red_flyt_barn', 'to børn', NULL, 'red_flyt_barn(-55801, -55802, -55813)', 'red_flyt_barn(-55801, -55802, -55814)'),
   ('red_slet_familie_link', 'to børn', NULL, $q$red_slet_familie_link(-55801, -55813, 'barn')$q$, $q$red_slet_familie_link(-55801, -55814, 'barn')$q$),
   ('red_set_familie_ordinal', 'to børn', NULL, $q$red_set_familie_ordinal(-55801, -55813, 'barn', 1)$q$, $q$red_set_familie_ordinal(-55801, -55814, 'barn', 2)$q$),
+  ('red_set_familie_type', 'to familier', NULL, $q$red_set_familie_type(-55801, 'ugift union')$q$, $q$red_set_familie_type(-55802, 'ugift union')$q$),
   ('red_set_familie_konfidens', 'to børn', NULL, $q$red_set_familie_konfidens(-55801, -55813, 'barn', 'formodet')$q$, $q$red_set_familie_konfidens(-55801, -55814, 'barn', 'formodet')$q$),
   ('red_vaelg_foraeldre', 'to børn', NULL, 'red_vaelg_foraeldre(-55815)', 'red_vaelg_foraeldre(-55816)'),
   ('red_tilfoej_foraeldre_paastand', 'to børn', NULL, 'red_tilfoej_foraeldre_paastand(-55815, -55801, -55441)', 'red_tilfoej_foraeldre_paastand(-55816, -55801, -55441)'),
