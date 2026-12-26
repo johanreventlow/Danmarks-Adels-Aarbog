@@ -38156,3 +38156,155 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.public_slaegt_personer(),public.public_slaegt_familier() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_slaegt_personer(),public.public_slaegt_familier() TO anon,authenticated;
+
+-- ===================================================================================
+-- #883: kontrolsum over det, et tillæg bygger på (blokken tillaeg-status)
+-- Plan: docs/superpowers/plans/2026-12-26-tillaegskerne.md, opgave 5a
+-- ===================================================================================
+-- Kontrolsummen over det, et tillæg bygger på. p_maal er de id'er, arket nævner, i præcis denne form (sorteret, uden gentagelser, højst 5.000 i
+-- hver liste og ikke alle tomme; ellers TILLAEG_MAAL_UGYLDIG, som aldrig gentager indholdet):
+--   {"personer":[1,2],"familier":[],"godser":[],"organisationer":[],"steder":[],"fortolkninger":["<uuid>"]}
+-- Svaret er {"samlet":<sha256>,"dele":{<tabel>:<sha256>, … de elleve tabeller}}. »samlet« dækker delene og p_maal selv.
+-- Serveren udvider målet: ægtefællerne i de nævnte familier, alle i samme samme_som-gruppe, alle disse personers familier med alle medlemsrækker,
+-- fakta om dem og om de nævnte godser, organisationer og steder, forholdene og alt under dem (påstande, citationer, konklusioner). En ejer
+-- af et nævnt gods er ikke med, medmindre ejeren selv er i målet. Afledte kolonner udelades efter private.creation_import_projektion(); en ny kolonne
+-- er derfor med af sig selv, og et ark fra før den skal laves om.
+-- p_uden_import udelader de rækker, den import selv har indsat, så summen efter et trin kan holdes op mod summen før. En række, importen kun har
+-- rettet, tæller stadig med, og det gør andres rækker under importens egne også.
+-- jsonb::text sorterer nøglerne ens i alle baser, og rækkerne sorteres med COLLATE "C"; indstillingerne nedenfor er låst. Samme data giver derfor samme sum
+-- overalt. Hele summen læses i ét øjebliksbillede, fordi funktionen er STABLE.
+CREATE OR REPLACE FUNCTION private.tillaeg_tilstand(p_maal jsonb, p_uden_import uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC' SET datestyle='ISO, YMD'
+  SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $tillaeg_tilstand$
+DECLARE
+  v_noegler constant text[]:=ARRAY['personer','familier','godser','organisationer','steder','fortolkninger'];
+  v_noegle text; v_liste jsonb; v_antal integer:=0; v_ok boolean; v_egne jsonb; v_egne_familier bigint[]; v_egne_medlemmer jsonb[];
+  v_personer bigint[]; v_familier bigint[]; v_godser bigint[]; v_organisationer bigint[]; v_steder bigint[];
+  v_fakta bigint[]; v_relationer bigint[]; v_paastande bigint[]; v_konklusioner bigint[]; v_r record; v_pk text; v_afledt text[]; v_sum text; v_dele jsonb:='{}';
+BEGIN
+  IF p_maal IS NULL OR jsonb_typeof(p_maal)<>'object' THEN RAISE EXCEPTION 'TILLAEG_MAAL_UGYLDIG' USING DETAIL='målet er ikke et objekt'; END IF;
+  IF NOT p_maal ?& v_noegler OR (SELECT count(*) FROM jsonb_object_keys(p_maal))<>cardinality(v_noegler) THEN
+    RAISE EXCEPTION 'TILLAEG_MAAL_UGYLDIG' USING DETAIL='nøglerne skal være præcis '||array_to_string(v_noegler,', ');
+  END IF;
+  FOREACH v_noegle IN ARRAY v_noegler LOOP
+    v_liste:=p_maal->v_noegle;
+    IF jsonb_typeof(v_liste)<>'array' THEN RAISE EXCEPTION 'TILLAEG_MAAL_UGYLDIG' USING DETAIL=v_noegle||': er ikke en liste'; END IF;
+    IF jsonb_array_length(v_liste)>5000 THEN RAISE EXCEPTION 'TILLAEG_MAAL_UGYLDIG' USING DETAIL=v_noegle||': flere end 5.000'; END IF;
+    v_antal:=v_antal+jsonb_array_length(v_liste);
+    -- Formen først, så en værdi aldrig når en typeomregning, hvis fejltekst gentager den.
+    SELECT coalesce(bool_and(CASE WHEN v_noegle='fortolkninger'
+        THEN jsonb_typeof(e)='string' AND e#>>'{}' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        ELSE jsonb_typeof(e)='number' AND CASE WHEN e#>>'{}' ~ '^-?(0|[1-9][0-9]{0,18})$'
+          THEN (e#>>'{}')::numeric BETWEEN -9223372036854775808 AND 9223372036854775807 ELSE false END END),true)
+      INTO v_ok FROM jsonb_array_elements(v_liste) e;
+    IF NOT v_ok THEN
+      RAISE EXCEPTION 'TILLAEG_MAAL_UGYLDIG' USING DETAIL=v_noegle||CASE WHEN v_noegle='fortolkninger' THEN ': kun uuid''er med små bogstaver' ELSE ': kun hele tal' END;
+    END IF;
+    IF v_noegle='fortolkninger' THEN
+      SELECT coalesce(bool_and(x.foer IS NULL OR x.foer COLLATE "C"<x.nu COLLATE "C"),true) INTO v_ok
+        FROM (SELECT e.v AS nu,lag(e.v) OVER (ORDER BY e.nr) AS foer FROM jsonb_array_elements_text(v_liste) WITH ORDINALITY e(v,nr)) x;
+    ELSE
+      SELECT coalesce(bool_and(x.foer IS NULL OR x.foer<x.nu),true) INTO v_ok
+        FROM (SELECT e.v::bigint AS nu,lag(e.v::bigint) OVER (ORDER BY e.nr) AS foer FROM jsonb_array_elements_text(v_liste) WITH ORDINALITY e(v,nr)) x;
+    END IF;
+    IF NOT v_ok THEN RAISE EXCEPTION 'TILLAEG_MAAL_UGYLDIG' USING DETAIL=v_noegle||': skal være sorteret og uden gentagelser'; END IF;
+  END LOOP;
+  IF v_antal=0 THEN RAISE EXCEPTION 'TILLAEG_MAAL_UGYLDIG' USING DETAIL='målet er tomt'; END IF;
+
+  -- Importens egne rækker, pr. tabel: indsat af den og ikke slettet af den igen.
+  SELECT coalesce(jsonb_object_agg(x.tabel,x.noegler),'{}') INTO v_egne FROM (
+    SELECT w.tabel,jsonb_agg(w.pk) AS noegler FROM (
+      SELECT i.tabel,i.pk FROM private.creation_import_write i WHERE i.import_id=p_uden_import AND i.op IN ('INSERT','DELETE')
+       GROUP BY i.tabel,i.pk HAVING coalesce(max(i.id) FILTER (WHERE i.op='INSERT')>coalesce(max(i.id) FILTER (WHERE i.op='DELETE'),0),false)) w
+     GROUP BY w.tabel) x;
+  v_egne_familier:=ARRAY(SELECT (e->>'id')::bigint FROM jsonb_array_elements(v_egne->'family') e);
+  v_egne_medlemmer:=ARRAY(SELECT e FROM jsonb_array_elements(v_egne->'family_member') e);
+
+  v_familier:=ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(p_maal->'familier') e);
+  v_godser:=ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(p_maal->'godser') e);
+  v_organisationer:=ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(p_maal->'organisationer') e);
+  v_steder:=ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(p_maal->'steder') e);
+  -- Ægtefællerne følger med en nævnt familie, fordi en vielse flytter deres viste årstal. Målet udvides aldrig gennem importens egne rækker:
+  -- ellers ville en ny vielse trække rækker ind, som ikke var i summen før. (En import kan ikke skrive samme_som.)
+  WITH RECURSIVE gruppe(id) AS (
+    (SELECT e::bigint FROM jsonb_array_elements_text(p_maal->'personer') e
+     UNION
+     SELECT m.person_id FROM public.family_member m WHERE m.family_id=ANY(v_familier) AND m.rolle='partner'
+        AND jsonb_build_object('family_id',m.family_id,'person_id',m.person_id,'rolle',m.rolle)<>ALL(v_egne_medlemmer))
+    UNION
+    SELECT n.id FROM gruppe g CROSS JOIN LATERAL (
+      SELECT r.objekt_id AS id FROM public.relation r
+       WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=g.id
+      UNION ALL
+      SELECT r.subjekt_id FROM public.relation r
+       WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.objekt_id=g.id) n)
+  SELECT array_agg(id) INTO v_personer FROM gruppe;
+  v_personer:=coalesce(v_personer,'{}');
+  -- En familie, importen selv har oprettet, følges også, så andres rækker i den ses.
+  v_familier:=ARRAY(SELECT unnest(v_familier) UNION SELECT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_personer)
+    AND (m.family_id=ANY(v_egne_familier) OR jsonb_build_object('family_id',m.family_id,'person_id',m.person_id,'rolle',m.rolle)<>ALL(v_egne_medlemmer)));
+  v_fakta:=ARRAY(
+    SELECT f.id FROM public.fact f WHERE f.subjekt_type='person' AND f.subjekt_id=ANY(v_personer)
+    UNION ALL SELECT f.id FROM public.fact f WHERE f.subjekt_type='family' AND f.subjekt_id=ANY(v_familier)
+    UNION ALL SELECT f.id FROM public.fact f WHERE f.subjekt_type='estate' AND f.subjekt_id=ANY(v_godser)
+    UNION ALL SELECT f.id FROM public.fact f WHERE f.subjekt_type='organisation' AND f.subjekt_id=ANY(v_organisationer)
+    UNION ALL SELECT f.id FROM public.fact f WHERE f.subjekt_type='place' AND f.subjekt_id=ANY(v_steder));
+  v_relationer:=ARRAY(
+    SELECT r.id FROM public.relation r WHERE r.subjekt_type='person' AND r.subjekt_id=ANY(v_personer)
+    UNION SELECT r.id FROM public.relation r WHERE r.objekt_type='person' AND r.objekt_id=ANY(v_personer)
+    UNION SELECT r.id FROM public.relation r WHERE r.subjekt_type='family' AND r.subjekt_id=ANY(v_familier)
+    UNION SELECT r.id FROM public.relation r WHERE r.objekt_type='family' AND r.objekt_id=ANY(v_familier)
+    -- Godsernes, organisationernes og stedernes indbyrdes forhold; en fremmed persons ejerskab eller embede er ikke med.
+    UNION SELECT r.id FROM public.relation r WHERE r.objekt_type NOT IN ('person','family') AND (r.subjekt_type='estate' AND r.subjekt_id=ANY(v_godser)
+        OR r.subjekt_type='organisation' AND r.subjekt_id=ANY(v_organisationer) OR r.subjekt_type='place' AND r.subjekt_id=ANY(v_steder))
+    UNION SELECT r.id FROM public.relation r WHERE r.subjekt_type NOT IN ('person','family') AND (r.objekt_type='estate' AND r.objekt_id=ANY(v_godser)
+        OR r.objekt_type='organisation' AND r.objekt_id=ANY(v_organisationer) OR r.objekt_type='place' AND r.objekt_id=ANY(v_steder)));
+  v_paastande:=ARRAY(
+    SELECT a.id FROM public.assertion a WHERE a.target_type='fact' AND a.target_id=ANY(v_fakta)
+    UNION ALL SELECT a.id FROM public.assertion a WHERE a.target_type='relation' AND a.target_id=ANY(v_relationer));
+  v_konklusioner:=ARRAY(
+    SELECT c.id FROM public.conclusion c WHERE c.target_type='fact' AND c.target_id=ANY(v_fakta)
+    UNION ALL SELECT c.id FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=ANY(v_relationer));
+
+  FOR v_r IN SELECT * FROM (VALUES ('person','id',v_personer),('fact','id',v_fakta),('assertion','id',v_paastande),('citation','assertion_id',v_paastande),
+      ('conclusion','id',v_konklusioner),('relation','id',v_relationer),('family','id',v_familier),('family_member','family_id',v_familier),
+      ('estate','id',v_godser),('organisation','id',v_organisationer),('place','id',v_steder)) x(tabel,kolonne,ider) LOOP
+    SELECT string_agg(format('%L,t.%I',a.attname,a.attname),',') INTO STRICT v_pk FROM pg_index i JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
+     WHERE i.indrelid=format('public.%I',v_r.tabel)::regclass AND i.indisprimary;
+    v_afledt:=ARRAY(SELECT p.kolonne FROM private.creation_import_projektion() p WHERE p.tabel=v_r.tabel AND p.art='cache');
+    EXECUTE format($q$SELECT encode(sha256(convert_to(coalesce(string_agg(x.r,E'\n' ORDER BY x.r COLLATE "C"),''),'UTF8')),'hex')
+        FROM (SELECT (to_jsonb(t)-$2)::text AS r FROM public.%I t WHERE t.%I=ANY($1) AND jsonb_build_object(%s)<>ALL($3)) x$q$,v_r.tabel,v_r.kolonne,v_pk)
+      INTO v_sum USING v_r.ider,v_afledt,ARRAY(SELECT e FROM jsonb_array_elements(v_egne->v_r.tabel) e);
+    v_dele:=v_dele||jsonb_build_object(v_r.tabel,v_sum);
+  END LOOP;
+  RETURN jsonb_build_object('samlet',encode(sha256(convert_to(jsonb_build_object('maal',p_maal,'dele',v_dele)::text,'UTF8')),'hex'),'dele',v_dele);
+END $tillaeg_tilstand$;
+REVOKE ALL ON FUNCTION private.tillaeg_tilstand(jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Læser, hvor et tillæg står, og kontrolsummen over det, det bygger på. Kun redaktionen; skriver intet. Tre former:
+--   (NULL, mål)     arket bygges: kun {"tilstand":…} over databasen, som den er
+--   (import, NULL)  {"status","koersel","publiceret_at","tilstand":null}
+--   (import, mål)   det samme med tilstanden uden importens egne rækker
+-- Et id i målet, der ikke findes, afvises (TILLAEG_MAAL_UGYLDIG med liste og id): en slåfejl må ikke give en sum, der ser rigtig ud.
+CREATE OR REPLACE FUNCTION public.red_tillaeg_status(p_import_id uuid, p_maal jsonb DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC' AS $red_tillaeg_status$
+DECLARE v_import private.creation_import%ROWTYPE; v_tilstand jsonb; v_r record; v_mangler text;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  IF p_import_id IS NOT NULL THEN
+    SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_IMPORT_UKENDT'; END IF;
+  END IF;
+  IF p_maal IS NOT NULL OR p_import_id IS NULL THEN
+    v_tilstand:=private.tillaeg_tilstand(p_maal,p_import_id);
+    FOR v_r IN SELECT * FROM (VALUES ('personer','person'),('familier','family'),('godser','estate'),('organisationer','organisation'),('steder','place')) x(noegle,tabel) LOOP
+      EXECUTE format('SELECT string_agg(x.id::text,'', '' ORDER BY x.id) FROM (SELECT e::bigint AS id FROM jsonb_array_elements_text($1) e
+          WHERE NOT EXISTS (SELECT 1 FROM public.%I t WHERE t.id=e::bigint) ORDER BY 1 LIMIT 20) x',v_r.tabel) INTO v_mangler USING p_maal->v_r.noegle;
+      IF v_mangler IS NOT NULL THEN RAISE EXCEPTION 'TILLAEG_MAAL_UGYLDIG' USING DETAIL=v_r.noegle||': findes ikke: '||v_mangler; END IF;
+    END LOOP;
+  END IF;
+  IF p_import_id IS NULL THEN RETURN jsonb_build_object('tilstand',v_tilstand); END IF;
+  RETURN jsonb_build_object('status',v_import.status,'koersel',v_import.koersel,'publiceret_at',v_import.publiceret_at,'tilstand',v_tilstand);
+END $red_tillaeg_status$;
+REVOKE ALL ON FUNCTION public.red_tillaeg_status(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_tillaeg_status(uuid,jsonb) TO authenticated;

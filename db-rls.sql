@@ -807,6 +807,7 @@ BEGIN
     'public.red_min_handling(uuid)',  -- redaktion-etape1 (#552)
     'public.red_seneste_aendringer(bigint,integer,uuid)',  -- redaktion-etape3 (#552)
     'public.red_sted_navneformer_alle()',  -- redaktion-etape3 (#552)
+    'public.red_tillaeg_status(uuid,jsonb)',  -- tillaeg-status (#883)
     'public.red_marriage_ordinal_correction_input(bigint)',
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)',
     'public.red_ret_ejerforhold(bigint,text,text)',
