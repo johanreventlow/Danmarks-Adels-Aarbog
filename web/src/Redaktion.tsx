@@ -23,7 +23,7 @@ import {
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { STANDARDSLAEGT, filterlinjerUnderSlaegt, linjerTilTekst, linjevalg, medSynligeSlaegter, slaegtIdAfNoegle, type LaeserSlaegt, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { FAMILIE_ARTER, STANDARDSLAEGT, filterlinjerUnderSlaegt, linjerTilTekst, linjevalg, medSynligeSlaegter, slaegtIdAfNoegle, type LaeserSlaegt, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
 import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, FELT_FAKTATYPE, TEKST_DATO_FELT, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
@@ -3864,7 +3864,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 <div key={u.familyId} style={{ marginBottom: 13 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
                     <span style={{ fontSize: 13, fontWeight: 600, color: T.inkMuted }}>
-                      {u.type || 'partnerskab'} ·{' '}
+                      <select aria-label="Forholdets art" value={u.type ?? ''} onChange={(e) => void run({ art: 'setFamilieType', subjektType: 'person', subjektId: pid, familyId: u.familyId, payload: { type: e.target.value } }, 'Forholdets art')}
+                        style={{ font: 'inherit', color: 'inherit', padding: '2px 4px', borderRadius: 6, border: `1px solid ${T.line}`, background: T.surfaceRaised }}>
+                        {!FAMILIE_ARTER.some((a) => a.type === u.type) && <option value={u.type ?? ''} disabled>ikke angivet</option>}
+                        {FAMILIE_ARTER.map((a) => <option key={a.type} value={a.type}>{a.tekst}</option>)}
+                      </select>{' '}
                       {u.partnere.length ? u.partnere.map((p, idx) => (
                         <span key={p.personId}>
                           <Link href={redaktionPath('person', p.personId)} onNavigate={() => openRecord('person', p.personId)} title="Åbn person" style={{ color: T.bordeaux }}>{p.navn}</Link>

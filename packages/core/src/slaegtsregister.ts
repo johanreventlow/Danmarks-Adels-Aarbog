@@ -104,6 +104,7 @@ export function slaegtsnavnFor(model: FamilieModel, id: string): string | null {
 function naermeste({ indexes }: FamilieModel, id: string): string[] {
   return [
     ...(indexes.spousesBy[id] ?? []).flatMap((s) => (s.id == null ? [] : [s.id])),
+    ...(indexes.medforaeldreBy[id] ?? []),
     ...(indexes.parentsByChild[id] ?? []),
     ...(indexes.childIdx[id] ?? []),
   ];

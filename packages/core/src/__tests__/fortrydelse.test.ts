@@ -124,9 +124,9 @@ describe('drift mod databasen', () => {
   const krop = schema.slice(start, schema.indexOf('REVOKE ALL ON FUNCTION private.historik_handling_regel()', start));
   const regel = new Set([...krop.matchAll(/\(\d+, '(\w+)', '/g)].map((m) => m[1]).concat([...krop.matchAll(/\('(\w+)', ARRAY\[/g)].map((m) => m[1])));
 
-  it('reglen har 70 handlinger', () => {
+  it('reglen har 71 handlinger', () => {
     expect(start).toBeGreaterThan(0);
-    expect(regel.size).toBe(70);
+    expect(regel.size).toBe(71);
   });
   it('de to lister er disjunkte, og tilsammen er de reglen', () => {
     for (const h of HANDLINGER_UDEN_FORTRYD) expect(HANDLINGER_MED_FORTRYD.has(h)).toBe(false);
@@ -137,7 +137,7 @@ describe('drift mod databasen', () => {
     const m = sql.match(/v_kan text\[\] := ARRAY\[([^\]]*)\];/);
     expect(m).not.toBeNull();
     const vKan = [...m![1].matchAll(/'(\w+)'/g)].map((x) => x[1]);
-    expect(vKan.length).toBe(66);
+    expect(vKan.length).toBe(67);
     expect([...HANDLINGER_MED_FORTRYD].sort()).toEqual(vKan.sort());
   });
 });

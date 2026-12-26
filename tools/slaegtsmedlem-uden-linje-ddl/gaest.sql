@@ -35,10 +35,10 @@ BEGIN
        OR v_p->'personer' IS DISTINCT FROM v_raekker THEN
       RAISE EXCEPTION 'SUL_GAEST_FORSKEL: hele slægtens svar er ikke det ventede' USING ERRCODE = '55000';
     END IF;
-    -- Kredsen for op til tyve af dem: feltet er kredsens egne personer, og de femten øvrige felter er der stadig.
+    -- Kredsen for op til tyve af dem: feltet er kredsens egne personer, og de seksten øvrige felter er der stadig.
     FOR v_id IN SELECT DISTINCT (x->>'person_id')::bigint FROM jsonb_array_elements(v_ventet) x ORDER BY 1 LIMIT 20 LOOP
       v_k := public.public_person_kreds(v_id);
-      IF (SELECT count(*) FROM jsonb_object_keys(v_k)) <> 16 OR v_k->>'version' <> '1' OR v_k->'slaegter_uden_linje' IS DISTINCT FROM
+      IF (SELECT count(*) FROM jsonb_object_keys(v_k)) <> 17 OR v_k->>'version' <> '1' OR v_k->'slaegter_uden_linje' IS DISTINCT FROM
            (SELECT jsonb_agg(x ORDER BY (x->>'person_id')::bigint, (x->>'slaegt_id')::bigint) FROM jsonb_array_elements(v_ventet) x
              WHERE v_k->'personer' @> jsonb_build_array(jsonb_build_object('id', x->'person_id'))) THEN
         RAISE EXCEPTION 'SUL_GAEST_FORSKEL: en kreds er ikke den ventede' USING ERRCODE = '55000';

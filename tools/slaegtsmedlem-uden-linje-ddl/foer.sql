@@ -11,9 +11,9 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'public_slaegtsmedlemmer_uden_linje') THEN
     RAISE EXCEPTION 'SUL_FOER_BLOK_FINDES: blokken er allerede lagt på' USING ERRCODE = '55000';
   END IF;
-  IF (SELECT count(*) FROM (VALUES ('public.public_person_kreds(bigint)', '30f9a2be8d637122ae67bcf54a4d8cd4'), ('public.public_slaegt_personer()', '4ce3575be40d8f6ea844239f2ef32ec5')) v(sig, md5)
+  IF (SELECT count(*) FROM (VALUES ('public.public_person_kreds(bigint)', '1d4ecdbe2e5149cb3bc0e10514194806'), ('public.public_slaegt_personer()', '4ce3575be40d8f6ea844239f2ef32ec5')) v(sig, md5)
         JOIN pg_proc p ON p.oid = to_regprocedure(v.sig) AND md5(p.prosrc) = v.md5) <> 2 THEN
-    RAISE EXCEPTION 'SUL_FOER_KROP: de to kald er ikke dem fra §111 og §113' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'SUL_FOER_KROP: de to kald er ikke dem, blokken er bygget på (personens kreds efter ugift-union, #950, og slægtens personer fra §113)' USING ERRCODE = '55000';
   END IF;
   IF EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id = c.batch_id WHERE b.status = 'open') THEN
     RAISE EXCEPTION 'SUL_FOER_IMPORT: en import er åben' USING ERRCODE = '55000';

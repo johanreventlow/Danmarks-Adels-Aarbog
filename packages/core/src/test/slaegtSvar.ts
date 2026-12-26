@@ -32,6 +32,7 @@ export function slaegtSvar(tabeller: Record<string, readonly object[] | undefine
     public_slaegt_familier: {
       version: 1,
       familiemedlemmer: alle('family_member').map((m) => kun(m, ['family_id', 'person_id', 'rolle', 'ordinal', 'konfidens'])),
+      ugifte_familier: alle('family').filter((f) => f.type === 'ugift union').map((f) => f.id),
       samme_som: mellemPersoner.filter((r) => r.rolle === 'samme_som' && afklaredeRelationer.has(String(r.id))).map((r) => ({ alias: r.subjekt_id, canonical: r.objekt_id })),
       postmarkeringer: mellemPersoner.filter((r) => r.rolle === 'henviser_til' || r.rolle === 'fejlpost_af').map((r) => kun(r, ['subjekt_id', 'objekt_id', 'rolle'])),
       skilsmisser: uden(evidens('family', 'skilsmisse', ['id', 'date_min', 'date_max'], ['target_id', 'valgt_assertion_id', 'status'])),

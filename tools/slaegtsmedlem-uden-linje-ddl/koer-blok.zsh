@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
-# Slægtens medlemmer uden linje: prod-scriptet for blokken slaegtsmedlem-uden-linje i db-migrations.sql. Personens kreds (§111) og hele slægten i to
-# kald (§113) skal være i prod først. Køres efter projektejerens ja, fra et rent checkout af det godkendte commit.
+# Slægtens medlemmer uden linje: prod-scriptet for blokken slaegtsmedlem-uden-linje i db-migrations.sql. Personens kreds (§111), hele slægten i to
+# kald (§113) og forældre, der ikke var gift (ugift-union, #950), skal være i prod først. Køres efter projektejerens ja, fra et rent checkout af det godkendte commit.
 # Runbook: docs/runbooks/2026-12-26-slaegtsmedlem-uden-linje-ddl.md. Bygget efter tools/slaegt-samlet-622-ddl/koer-blok.zsh.
 #
 #   zsh tools/slaegtsmedlem-uden-linje-ddl/koer-blok.zsh                                TØRLØB: udtræk + SHA-256-kontrol; ingen forbindelse
@@ -30,10 +30,10 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=8412dbd7bbc680dc383c8583639666744c2b2ee9369ecb6bd72981fa8cf97a82
-SHA_FOER=68255384891322ebb94182ac4b905d9403c8e13b1a7c81fa4ed3e449aeeae6f6
-SHA_FORTRYD=8683ca3b6568ede1851846824c6d136cfa25e9092e7762e862009cddee68bd4a
-SHA_GAEST=cba43bba1ba93897acb3a24433445e55ae041d3939253d0a2e04e9007770cb30
+SHA_BLOK=3fe13a95390e1733375e1f3069ebd697e4273fb78cecc71e7cd828acb313a3c1
+SHA_FOER=acb535877389761dd97b8447b5ede1d3532c4ca5127ad074cb373e7fee809835
+SHA_FORTRYD=e5ca2fb6c6b7162dae8f600c89bb59c95ae03f61d25f920b1972bba26ca713e9
+SHA_GAEST=2c33ca02e5796bfb4a378b7fed691d125cf0b55f7812f27c180150e22637e302
 SHA_ENHED=e02bde0552da9add1324f3633fc825c7af7451a11bc1c0e2f6e2e10cd565b9e7
 GRAENSE_KALD=1500    # ms, hvert af de to kald som gæst, første gang på en ny forbindelse; en gæst har højst 3 sekunder
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den

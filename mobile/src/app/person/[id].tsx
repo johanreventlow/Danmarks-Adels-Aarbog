@@ -24,7 +24,7 @@ import { TopBar } from '../../components/TopBar';
 import { UfuldstaendigBesked } from '../../components/UfuldstaendigBesked';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle, udgaveUenighed, uenigOmForaelder,
+  boerneGruppeTitel, byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle, udgaveUenighed, uenigOmForaelder,
   ikkeUdgivne, personSlaegter,
 } from '@daa/core';
 import type { BioSourceVersion, ParKilder, VielsesSted } from '@daa/core';
@@ -393,9 +393,10 @@ export default function PersonScreen() {
           <Section title="Børn">
             {fam?.antalBoern ? fam.boerneGrupper.map((g, gi) => (
               <View key={g.aegteskab?.unionId ?? g.aegteskab?.navn ?? `uden-${gi}`} style={{ marginTop: gi > 0 ? 12 : 0 }}>
-                {fam.aegteskaber.length > 1 ? (
-                  <Serif size={16} italic color={Colors.inkSecondary} style={{ fontFamily: Fonts.serifItalic, marginBottom: 2 }}>
-                    {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke registreret'}
+                {boerneGruppeTitel(fam, g) ? (
+                  <Serif size={16} italic color={Colors.inkSecondary} style={{ fontFamily: Fonts.serifItalic, marginBottom: 2 }}
+                    {...(g.aegteskab?.ugift ? { accessibilityRole: 'link' as const, onPress: () => router.push(`/person/${g.aegteskab!.aegtefaelleId}`) } : {})}>
+                    {boerneGruppeTitel(fam, g)}
                   </Serif>
                 ) : null}
                 {!g.aegteskab && fam.boerneNote ? (

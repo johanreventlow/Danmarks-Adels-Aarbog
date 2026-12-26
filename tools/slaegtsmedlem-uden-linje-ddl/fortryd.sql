@@ -1,5 +1,5 @@
--- Tilbagerulning af blokken slaegtsmedlem-uden-linje: de to kald får kroppene fra før (ordret §111 og §113), uden feltet slaegter_uden_linje, og den nye
--- funktion fjernes. Rækkefølgen er bundet: kaldene først, for de bruger funktionen. Ingen data røres, og adgangen til de to kald er uændret.
+-- Tilbagerulning af blokken slaegtsmedlem-uden-linje: de to kald får kroppene fra før (personens kreds ordret som efter ugift-union, #950, med ugifte_familier;
+-- slægtens personer ordret §113), uden feltet slaegter_uden_linje, og den nye funktion fjernes. Rækkefølgen er bundet: kaldene først, for de bruger funktionen. Ingen data røres, og adgangen til de to kald er uændret.
 -- Hjemmesiden og appen læser et svar uden feltet som før. Køres af koer-blok.zsh fortryd-ddl i én transaktion.
 CREATE OR REPLACE FUNCTION public.public_person_kreds(p_person_id bigint)
 RETURNS jsonb
@@ -87,6 +87,8 @@ BEGIN
     'familiemedlemmer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.family_id,x.person_id,x.rolle),'[]') FROM (
         SELECT m.family_id,m.person_id,m.rolle,m.ordinal,m.konfidens
           FROM public.family_member m WHERE m.family_id=ANY(v_familier) AND m.person_id=ANY(v_kreds)) x),
+    -- Forældre, der ikke var gift. Klienten viser dem ikke som ægtefæller.
+    'ugifte_familier',(SELECT coalesce(jsonb_agg(f.id ORDER BY f.id),'[]') FROM public.family f WHERE f.type='ugift union' AND f.id=ANY(v_familier)),
     'samme_som',(SELECT coalesce(jsonb_agg(jsonb_build_object('alias',r.subjekt_id,'canonical',r.objekt_id) ORDER BY r.id),'[]')
         FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
          AND r.subjekt_id=ANY(v_kreds) AND r.objekt_id=ANY(v_kreds)

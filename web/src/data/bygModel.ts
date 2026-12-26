@@ -30,6 +30,7 @@ export type ModelRaekker = {
   schemeEntries: RawLineageSchemeEntry[];
   schemeMappings: RawLineageSchemeEntryLineage[];
   sources: RawSource[];
+  ugifteFamilier?: readonly (number | string)[];
   sammeSom: SameAsEdge[];
   postRows: RawPostMarkering[];
   adelsnavne: LinjeAdelsnavne;
@@ -69,7 +70,7 @@ export function bygModel(r: ModelRaekker, { collapse }: { collapse: boolean }): 
   appPersons.forEach((p) => { koenById[p.id] = p.koen ?? null; });
 
   // Familie-medlemmer → unions (partner × partner) + parentChild (partner → barn).
-  const { unions, parentChild } = byggFamilier(r.members, koenById);
+  const { unions, parentChild } = byggFamilier(r.members, koenById, r.ugifteFamilier);
 
   const rawDb: Db = { persons: appPersons, unions, parentChild };
 

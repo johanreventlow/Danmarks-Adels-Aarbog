@@ -30,6 +30,7 @@ export type ForaeldreUkendtRaekker = {
 
 /** Den del, svaret om personens kreds (web: kreds.ts) og svaret om hele slægten har til fælles. */
 export type EvidensSvar = {
+  ugifte_familier?: Id[]; // mangler, til blokken ugift-union er i databasen
   samme_som: { alias: Id; canonical: Id }[];
   postmarkeringer: RawPostMarkering[];
   skilsmisser: Evidens<{ id: Id; date_min: string | null; date_max: string | null }>;
@@ -37,6 +38,7 @@ export type EvidensSvar = {
   adelsnavne: Evidens<Tekst>;
 };
 export type EvidensRaekker = {
+  ugifteFamilier?: Id[]; // familier, hvor forældrene ikke var gift
   sammeSom: { alias: string; canonical: string }[];
   postRows: RawPostMarkering[];
   adelsnavne: LinjeAdelsnavne;
@@ -44,6 +46,7 @@ export type EvidensRaekker = {
   foedenavne: Record<string, string>; // rå person-id'er
 };
 export const evidensRaekker = (svar: EvidensSvar): EvidensRaekker => ({
+  ugifteFamilier: svar.ugifte_familier,
   sammeSom: svar.samme_som.map((k) => ({ alias: String(k.alias), canonical: String(k.canonical) })),
   postRows: svar.postmarkeringer,
   adelsnavne: byggLinjeAdelsnavne(svar.adelsnavne.fakta, svar.adelsnavne.konklusioner, svar.adelsnavne.paastande),

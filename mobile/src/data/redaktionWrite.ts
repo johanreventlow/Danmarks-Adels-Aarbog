@@ -64,7 +64,7 @@ export type Change = {
      | 'redigerOplysning' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'sletPerson'
      | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'tilfoejRelation' | 'tilfoejEjerforhold' | 'tilfoejEmbede'
      | 'opretUnion' | 'tilfoejBarn' | 'setFamilieKonfidens' | 'sletFamilieLink'
-     | 'flytBarn'
+     | 'setFamilieType' | 'flytBarn'
      | 'sammeSom' | 'fjernSammeSom' // redaktionel identitets-sammenkædning (samme_som)
      | 'ikkeSammeSom' | 'fjernIkkeSammeSom' // persisteret identitets-afvisning (tværudgave §4)
      | 'foraeldrePaastand' | 'vaelgForaeldre' // konkurrerende forældrefamilie-påstande (Problem 2)
@@ -369,6 +369,11 @@ export function buildRpcCall(c: Change): RpcCall | null {
     return { fn: 'red_set_familie_konfidens', args: { ...b, p_konfidens: c.konfidens ?? null } }; }
   if (c.art === 'sletFamilieLink') { const b = famLinkBase(c); if (!b) return null;
     return { fn: 'red_slet_familie_link', args: b }; }
+  if (c.art === 'setFamilieType') {
+    const familie = parsePostgresBigintId(c.familyId);
+    if (familie == null || !c.payload?.type) return null;
+    return { fn: 'red_set_familie_type', args: { p_family_id: familie, p_type: c.payload.type } };
+  }
   if (c.art === 'sammeSom') {
     const p = c.payload || {};
     if (p.aliasId == null || p.objektId == null) return null;

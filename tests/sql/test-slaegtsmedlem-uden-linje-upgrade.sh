@@ -8,9 +8,9 @@
 #
 # Baserne bevares til inspektion; scriptet sletter ingen baser:
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
-#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor slet-spaerring, vielse-synlighed, import-dato-omkring, redaktion-etape3, fakta-laeseregel og import-maaling er rullet tilbage.
+#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor ugift-union, slet-spaerring, vielse-synlighed, import-dato-omkring, redaktion-etape3, fakta-laeseregel og import-maaling er rullet tilbage.
 set -euo pipefail
-PROD_SQL=3132ed118d1862c9a3692773facf5c9760c44d11     # det commit, hvis SQL er i prod (efter 26/12, PR #936, slet-spaerring)
+PROD_SQL=e5aac622d561adc7ed41cb17854096c9a5ba0ae6     # det commit, hvis SQL er i prod (efter 26/12, PR #950, ugift-union)
 
 name=${1:?database-praefiks}
 fail() { echo "SLAEGTSMEDLEM_UDEN_LINJE_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -151,13 +151,14 @@ rul() {  # <navn> <tilbagerulning> <før-kontrol> <dens OK-linje>
   out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f "$2" -f "$3" 2>&1) || { tail -5 <<<"$out" >&2; fail "tilbagerulningen af $1 fejlede på prods base"; }
   grep -q "$4" <<<"$out" || fail "før-kontrollen af $1 er ikke grøn efter tilbagerulningen"
 }
+rul ugift-union docs/runbooks/2026-12-26-ugift-union-ddl-fortryd.sql docs/runbooks/2026-12-26-ugift-union-foer.sql '^OK foer: '
 rul slet-spaerring docs/runbooks/2026-12-26-slet-spaerring-ddl-fortryd.sql docs/runbooks/2026-12-26-slet-spaerring-foer.sql '^OK foer: '
 rul vielse-synlighed docs/runbooks/2026-12-26-vielse-synlighed-ddl-fortryd.sql tools/vielse-synlighed-ddl/foer.sql '^OK foer: '
 rul import-dato-omkring docs/runbooks/2026-12-25-import-dato-omkring-ddl-fortryd.sql docs/runbooks/2026-12-25-import-dato-omkring-foer.sql IMPORT_DATO_FOER_OK
 rul redaktion-etape3 docs/runbooks/2026-12-26-redaktion-etape3-ddl-fortryd.sql tools/redaktion-etape3-ddl/foer.sql '^OK foer: '
 rul fakta-laeseregel docs/runbooks/2026-12-25-fakta-laeseregel-ddl-fortryd.sql tools/fakta-laeseregel-ddl/foer.sql '^OK foer: '
 rul import-maaling docs/runbooks/2026-12-23-7b-maaling-ddl-fortryd.sql docs/runbooks/2026-12-23-7b-maaling-foer.sql '^IMPORT_MAALING_FOER_OK$'
-echo "OK 7 tilbagerulningerne af slet-spaerring, vielse-synlighed, import-dato-omkring, redaktion-etape3, fakta-laeseregel og import-maaling virker på prods base"
+echo "OK 7 tilbagerulningerne af ugift-union, slet-spaerring, vielse-synlighed, import-dato-omkring, redaktion-etape3, fakta-laeseregel og import-maaling virker på prods base"
 
 echo "Baserne bevares: $dbf, $dbm, $dbp, $dbv og $dbi"
 echo "OK test-slaegtsmedlem-uden-linje-upgrade"

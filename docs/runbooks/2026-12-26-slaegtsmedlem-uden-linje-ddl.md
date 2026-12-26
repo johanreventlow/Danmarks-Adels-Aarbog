@@ -51,7 +51,7 @@ zsh tools/slaegtsmedlem-uden-linje-ddl/koer-blok.zsh --efter
 
 1. Kør Supabases `get_advisors` (Claude kan gøre det). Den kan nævne `public_slaegtsmedlemmer_uden_linje` som en funktion, gæster kan kalde med ejerens
    rettigheder; det er meningen (`docs/decisions.md` 2026-12-26).
-2. Merge PR'en, og se en af de syv personer og slægtens side som gæst. Forsidens færdige fil fornyes af sig selv.
+2. Merge PR'en, når #950 er merget (blokken bygger på dens SQL), og se en af de syv personer og slægtens side som gæst. Forsidens færdige fil fornyes af sig selv.
 3. Skriv det næste afsnit i `docs/database-historik.md`, opdatér `docs/database-current-state.md`, og slet dumpet, når udrulningen er bekræftet.
 
 ## 4. Hvis noget går galt
@@ -61,7 +61,7 @@ zsh tools/slaegtsmedlem-uden-linje-ddl/koer-blok.zsh --efter
 | `SUL_INGEN_FRISK_KOPI` | Intet er ændret | Tag en ny kopi med `kopi`, og kør igen |
 | `SUL_RULLET_TILBAGE` | Hele transaktionen er rullet tilbage; koden over linjen siger hvorfor | Stop, og vis linjerne |
 | `SUL_FOER_BLOK_FINDES` | Ændringen er der allerede | Kør `--efter` |
-| `SUL_FOER_KROP` | Et af de to kald er ændret siden §111 og §113 | Stop, og vis linjerne: blokken skal bygges om |
+| `SUL_FOER_KROP` | Et af de to kald er ikke det, blokken er bygget på: personens kreds efter `ugift-union` (#950) og slægtens personer fra §113 | Stop, og vis linjerne: blokken skal bygges om |
 | `SUL_FOER_IMPORT` | En import er åben | Vent, til den er afsluttet |
 | `SUL_GAEST_TOM` | Der var intet at prøve | Stop, og vis linjerne |
 | `SUL_GAEST_FORSKEL`, `SUL_GAEST_SKJULT`, `VERIFY_FAILED` | Kaldene svarer ikke som ventet. Ved `--jeg-mener-det` er intet ændret | Vis linjerne. Kom det fra `--efter`, så rul tilbage |
@@ -71,7 +71,7 @@ zsh tools/slaegtsmedlem-uden-linje-ddl/koer-blok.zsh --efter
 
 **Tilbagerulning:** giver de to kald deres gamle kroppe og fjerner den nye funktion. Ingen data går tabt, og hjemmesiden og appen viser personerne som før.
 
-De ældre tilbagerulninger af de samme to kald (`person-kreds-622` §111 og `slaegt-samlet-622` §113) kan først køres, når denne er rullet tilbage: de kender ikke den nye
+De ældre tilbagerulninger af de samme to kald (`person-kreds-622` §111, `slaegt-samlet-622` §113 og `ugift-union`, #950) kan først køres, når denne er rullet tilbage: de kender ikke den nye
 funktion.
 
 ```sh

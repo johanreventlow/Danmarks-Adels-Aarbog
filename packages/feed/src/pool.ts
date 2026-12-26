@@ -191,7 +191,7 @@ export function buildGods(aux: FeedAux): FeedCard[] {
 export function buildForbundet(model: Model): FeedCard[] {
   const out: FeedCard[] = [];
   for (const u of Object.values(model.indexes.unionById)) {
-    if (u.p2 == null) continue;
+    if (u.p2 == null || u.ugift) continue;
     const a = model.byId[u.p1];
     const b = model.byId[u.p2];
     if (!a || !b) continue;

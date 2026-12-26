@@ -41,7 +41,7 @@ export function navneramme(kreds: KredsModel, id: string): Navneramme | null {
   const person = kreds.byId[fokusId];
   if (!person) return null;
   return { ...kreds, fokusId, byId: { [fokusId]: person }, geo: EMPTY_GEO,
-    indexes: { spousesBy: {}, childIdx: {}, parentsByChild: {}, childrenByUnion: {}, unionById: {}, konfByEdge: {} } };
+    indexes: { spousesBy: {}, medforaeldreBy: {}, childIdx: {}, parentsByChild: {}, childrenByUnion: {}, unionById: {}, konfByEdge: {} } };
 }
 
 // Hvorfor den fulde model skal bruges i stedet.
