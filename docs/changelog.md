@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-26 — Slægtens medlemmer uden nummer i bogen står nu på slægtens sider
+
+Bogen regner enkelte personer til en slægt uden at give dem et nummer eller en linje. De stod ikke på slægtens sider, og deres egen side sagde ikke,
+hvilken slægt de hørte til. Det samme gjaldt deres ægtefæller. Nu står de på slægtens sider, og personens egen side har slægtens navn og våben. Det gælder ti personer i von
+Walstorp og Revenfeld og kommer til at gælde de næste slægter. Linjerne og deres tal er uændrede.
+
+- Kræver en databaseændring (blokken `slaegtsmedlem-uden-linje`). Uden den viser hjemmesiden og appen personerne som før.
+- Appen på telefonen får det med næste byg.
+
 ## 2026-12-26 — Tre nye slægter kan nu læses: von Walstorp, von Muggele og Revenfeld (7b)
 
 Slægterne fra Danmarks Adels Aarbog 2018-20 er udgivet: 137 personer og 92 biografier, ingen af dem nulevende. Hjemmesiden viser hver slægt for sig

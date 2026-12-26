@@ -2,6 +2,22 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: den, bogen regner til slægten uden at give ham en linje, hører til slægten, og anon får EXECUTE på én læsefunktion (2026-12-26)
+
+> Projektejeren 26/12, efter at 10 af de 137 nye personer fra 7b ikke stod på nogen slægts sider.
+
+- **Ændrer reglen fra 25/12** om, at slægtens navn og våben kræver en linje. Nu gælder: slægtens navn og våben står ved den, der har en linje i slægten, **og ved den, en udgave regner
+  til slægten uden nummer og linje** (`person_slaegt_membership` af arten `agnatic` eller `editorial`). De og deres ægtefæller står på slægtens sider. En ægtefælle får
+  fortsat ikke selv slægtens navn og våben, og adopterede og børn af kvindelinjen er ikke omfattet.
+- **Linjelister, linjetal, »Navn«/»Fornavne« og fødenavne er uændrede:** de følger kun linjen. Har en person linje i én slægt og er unummereret i en anden, styrer linjen hans slægtsnavn.
+  Kortene i feedet følger også fortsat linjen.
+- **Anon-grant:** `public.public_slaegtsmedlemmer_uden_linje()` har EXECUTE for `anon` og `authenticated`. Den har ingen parametre og giver kun `person_id` og `slaegt_id`, kun for
+  personer, kalderen selv kan se (`entitet_offentlig`), og kun i udgivne slægter; redaktionen får alle. `SECURITY DEFINER`, fordi medlemstabellerne er lukkede for klienterne og forbliver det.
+- **Hvorfor ikke en privat funktion:** `public_slaegt_personer()` og `public_person_kreds()` kører med gæstens egne rettigheder, og en gæst har ikke adgang til skemaet `private`; kaldet ville
+  fejle. Fravalgt: at gøre de to kald `SECURITY DEFINER` (så skulle hele deres adgangskontrol skrives om) og at give læseadgang til medlemstabellen (den viser også arten og
+  rækker om skjulte personer). Klienterne kalder ikke funktionen direkte; de læser feltet `slaegter_uden_linje` i de to kald, de allerede laver.
+- **Reservevejen side for side** (`slaegtTabeller.ts`) har ikke feltet: den bruges kun, når databasen mangler de samlede kald, og viser personerne som før.
+
 ## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)
 
 - Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
@@ -48,7 +64,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Reventlow står stadig i koden**, så siden kan tegnes, før listen er hentet. En tom liste eller en liste uden Reventlow er en fejl: så vises kun Reventlow, med »Prøv igen«.
 - **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
 - **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
-  slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den.
+  slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den
+  (ændret 26/12: også ved dem, en udgave regner til slægten uden linje).
 - **En linje, der kun er slægten selv** (slægtens eneste linje med kode, og den hedder som slægten), vises ikke som linje. Reglen er generel; der står ingen koder eller id'er i programmet.
 - **Ingen databaseændring.** Design, kendte rester og rækkefølgen kode → gennemsyn → udgivelse: [designet](superpowers/specs/2026-12-25-flere-slaegter-visning-design.md).
 
