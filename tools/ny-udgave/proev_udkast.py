@@ -1,21 +1,17 @@
 #!/usr/bin/env python3
-"""Prøv databaseudkastet til ældre udgaver i en engangsklynge.  Rører aldrig prod eller port 5432.
+"""Prøv databaseændringen for ældre udgaver (blokken klassisk-import) i en engangsklynge.  Rører aldrig prod eller port 5432.
 
-  proev_udkast.py                       byg basen, læg udkastet på, kør alle nye testgrupper
+  proev_udkast.py                       byg basen af schema.sql, og kør alle testgrupper for de ældre udgaver
   proev_udkast.py --gruppe NAVN …       kun de nævnte grupper
-  proev_udkast.py --fuld                desuden: CI's databasetests for importen og db-verify, både uden og med udkastet,
-                                        og at pinlisten i udkastets README er præcis de funktioner, udkastet ændrer
-  proev_udkast.py --pinliste            udskriv pinlisten, som den er nu
+  proev_udkast.py --fuld                desuden: CI's databasetests for importen, db-verify, udvælgerne, begge kæder gennem driveren og
+                                        prøveimporten, både i en base med blokken og i prods base uden den
 
-Udkastet ændrer funktioner, som `db-verify.sql` og nogle tests pinner med md5.  I kørslen med udkastet bruges derfor en
-midlertidig kopi af repoet, hvor de gamle md5'er er skiftet ud efter pinlisten, og hvor rettelserne i
-`foelger-med.json` er lagt på.  Alt skal være grønt i begge kørsler.
+Selve opgraderingen af prods base prøves af tests/sql/test-klassisk-import-upgrade.sh.
 """
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
-import json
 import os
 import re
 import shutil
@@ -29,10 +25,9 @@ ROD = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROD / "tools" / "ci-lokalt"))
 import ci_lokalt  # noqa: E402
 
-UDKAST = Path("docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql")
-README = UDKAST.with_name("README.md")
-FOELGER_MED = Path("tools/ny-udgave/foelger-med.json")
-#: db-rls.sql køres efter udkastet ved hver indførelse og fjerner adgangen til alt, der ikke står på dens lister.
+#: Her står, hvilket commits SQL der er i prod; basen uden blokken bygges af det.
+OPGRADERING = Path("tests/sql/test-klassisk-import-upgrade.sh")
+#: db-rls.sql fjerner adgangen til alt, der ikke står på dens lister.
 RETTIGHEDER = """DO $$ BEGIN
   IF NOT has_function_privilege('authenticated','public.red_apply_reimport_samme_som(uuid,text,jsonb)','EXECUTE')
      OR has_function_privilege('anon','public.red_apply_reimport_samme_som(uuid,text,jsonb)','EXECUTE')
@@ -47,9 +42,8 @@ WRITER = [["-f", "tests/sql/1939-v50-writer-bootstrap.sql"], ["-c", "BEGIN", "-f
           ["-f", "db-rls.sql"]]
 _LINJE = re.compile(r"psql .*-d (?P<base>reimport_legacy_empty_153|writer_1939) -v ON_ERROR_STOP=1 (?:-v gruppe=(?P<gruppe>\S+) )?-f (?P<fil>tests/sql/test-\S+\.sql)")
 _IMPORT = re.compile(r"tests/sql/test-(import|creation-import)")
-# Bygger på rækker, som kun CI's egen base har; røde her også uden udkastet.  Den rigtige CI dækker dem ved indførelsen.
+# Bygger på rækker, som kun CI's egen base har; røde her.  Den rigtige CI dækker dem.
 _KUN_CI = {"tests/sql/test-reimport-profile-seeds.sql", "tests/sql/test-1939-v50-name-completion.sql"}
-_PIN = re.compile(r"^\| `(?P<sig>[^`]+)` \| `(?P<gammel>[0-9a-f]{32})` \| `(?P<ny>[0-9a-f]{32})` \|", re.M)
 
 
 class ProeveFejl(Exception):
@@ -80,17 +74,24 @@ class Base:
             raise ProeveFejl(r.stderr.strip())
 
 
-def kroppe(b: Base, base: str) -> dict[str, str]:
-    ud = b.psql(base, "-c", "SELECT format('%I.%s',n.nspname,regexp_replace(p.oid::regprocedure::text,'^.*?([^.(]+\\()','\\1'))||chr(9)||md5(p.prosrc) "
-                            "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private')")
-    return dict(linje.split("\t") for linje in ud.splitlines())
+def byg(b: Base, base: str, filer, commit: str | None = None):
+    """Basen af repoets filer eller, med et commit, af de tre SQL-filer, som de stod dér."""
+    b.koer("createdb", base)
+    for f in filer:
+        if commit and "/" not in f:
+            sql = subprocess.run(["git", "show", f"{commit}:{f}"], cwd=ROD, capture_output=True, text=True, check=True).stdout
+            r = b.koer("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", base, ind=sql)
+            if r.returncode:
+                raise ProeveFejl(f"{base}: {f} fra {commit}\n{r.stderr.strip()[-3000:]}")
+        else:
+            b.psql(base, "-f", f)
 
 
-def pinliste(b: Base) -> dict[str, tuple[str, str]]:
-    foer, efter = kroppe(b, "foer"), kroppe(b, "efter")
-    if foer.keys() - efter.keys():
-        raise ProeveFejl("PROEVE_FUNKTION_FJERNET")
-    return {s: (foer[s], efter[s]) for s in sorted(foer) if foer[s] != efter[s]}
+def prod_commit() -> str:
+    m = re.search(r"^PROD_SQL=([0-9a-f]{40})\b", (ROD / OPGRADERING).read_text(encoding="utf-8"), re.M)
+    if not m:
+        raise ProeveFejl("PROEVE_PROD_SQL_MANGLER")
+    return m[1]
 
 
 def ci_job() -> list[tuple[str, str | None, str]]:
@@ -114,24 +115,6 @@ def repo_kopi(dest: Path) -> Path:
                 (dest / f).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROD / f, dest / f)
     return dest
-
-
-def ret_kopi(rod: Path, pins: dict[str, tuple[str, str]]) -> list[str]:
-    """Skift pins, og læg de rettelser på, der skal følge med udkastet.  Returnerer de rettelser, der ikke passer længere."""
-    fejl = []
-    for f in [rod / "db-verify.sql", *(rod / "tests/sql").rglob("*.sql"), *(rod / "tests/sql").rglob("*.py")]:
-        t = ny = f.read_text(encoding="utf-8")
-        for gammel, efter in pins.values():
-            ny = ny.replace(gammel, efter)
-        if ny != t:
-            f.write_text(ny, encoding="utf-8")
-    for r in json.loads((ROD / FOELGER_MED).read_text(encoding="utf-8")):
-        f = rod / r["fil"]
-        t = f.read_text(encoding="utf-8")
-        if t.count(r["gammel"]) != r.get("antal", 1):
-            fejl.append(f"{r['fil']}: {r['hvorfor']}")
-        f.write_text(t.replace(r["gammel"], r["ny"]), encoding="utf-8")
-    return fejl
 
 
 def koer_alle(b: Base, job: list[tuple[str, list[list[str]], str, Path]], samtidige: int) -> list[str]:
@@ -162,41 +145,40 @@ def psql_kald(fil, *v):
     return ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", "{base}", *v, "-f", str(fil)]
 
 
-def fuldt_saet(tilstand: str, mappe: Path) -> list[tuple]:
+def fuldt_saet(mappe: Path) -> list[tuple]:
     ud = []
     for base, gruppe, fil in ci_job():
-        skabelon = tilstand if base == "reimport_legacy_empty_153" else f"{tilstand}_1939"
-        ud.append((f"{tilstand} {fil} {gruppe or ''}".strip(), [psql_kald(fil, *(["-v", f"gruppe={gruppe}"] if gruppe else []))], skabelon, mappe))
-    if tilstand == "efter":
-        ud.append(("efter rettigheder efter db-rls", [psql_kald("db-rls.sql"), ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", "{base}", "-c", RETTIGHEDER]],
-                   tilstand, mappe))
-    ud.append((f"{tilstand} db-verify", [psql_kald("tests/sql/run-db-verify-disposable.sql")], tilstand, mappe))
-    ud.append((f"{tilstand} udvælgere", [psql_kald("tests/sql/import-kontrol/udvaelg-opsaet.sql"),
-                                       ["env", "PGDATABASE={base}", sys.executable, "tests/sql/test-import-udvaelg.py"]], tilstand, mappe))
-    if tilstand == "efter":   # de ældre regler findes kun med udkastet
-        ud.append(("efter klassiske udvælgere", [psql_kald("tests/sql/import-kontrol/klassisk-udvaelg-opsaet.sql"),
-                                                ["env", "PGDATABASE={base}", sys.executable, "tests/sql/test-ny-udgave-udvaelg.py"]], tilstand, mappe))
+        skabelon = "med" if base == "reimport_legacy_empty_153" else "med_1939"
+        ud.append((f"{fil} {gruppe or ''}".strip(), [psql_kald(fil, *(["-v", f"gruppe={gruppe}"] if gruppe else []))], skabelon, mappe))
+    ud += [("rettigheder efter db-rls", [psql_kald("db-rls.sql"), ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", "{base}", "-c", RETTIGHEDER]], "med", mappe),
+           ("db-verify", [psql_kald("tests/sql/run-db-verify-disposable.sql")], "med", mappe)]
+    for navn, opsaet, test in (("udvælgere", "udvaelg-opsaet.sql", "test-import-udvaelg.py"), ("klassiske udvælgere", "klassisk-udvaelg-opsaet.sql", "test-ny-udgave-udvaelg.py")):
+        ud.append((navn, [psql_kald(f"tests/sql/import-kontrol/{opsaet}"), ["env", "PGDATABASE={base}", sys.executable, f"tests/sql/{test}"]], "med", mappe))
     return ud
 
 
-def tillaeg(b: Base, tilstand: str, mappe: Path) -> list[str]:
-    """Hele rygradskæden gennem den rigtige driver.  Kræver npm og R; den laver selv sine kopier af skabelonen."""
+def kaeder(b: Base, mappe: Path) -> list[str]:
+    """Hele rygradskæden gennem den rigtige driver, for 7b's form og for en ældre bog, og prøveimporten i en base med og en uden blokken.
+    Kræver npm og R; testene laver selv deres kopier af skabelonen."""
     if not (mappe / "node_modules").exists():
         r = b.koer("npm", "ci", "-w", "@daa/identity-candidates", "--ignore-scripts", cwd=mappe)
         if r.returncode:
-            return [f"{tilstand} tillæg: npm ci"]
+            return ["kæder: npm ci"]
+
+    def et(prove):
+        navn, fil, skabelon, praefiks = prove
+        # Prøveimporten virker kun over en lokal socket.
+        r = b.koer("env", *([f"PGHOST={b.sokkel}"] if "proeveimport" in fil else []), sys.executable, f"tests/sql/{fil}", skabelon, praefiks, cwd=mappe)
+        return navn, None if r.returncode == 0 else r.stdout[-1500:] + r.stderr[-2500:]
+
     roede = []
-    # Den ældre bogs kæde findes kun med udkastet.
-    for navn, fil in (("tillæg", "test-import-tillaeg.py"), *([("ældre bog", "test-ny-udgave-kaede.py")] if tilstand == "efter" else [])):
-        r = b.koer(sys.executable, f"tests/sql/{fil}", tilstand, f"{'t' if navn == 'tillæg' else 'k'}_{tilstand}", cwd=mappe)
-        if r.returncode:
-            print(f"RØD  {tilstand} {navn}\n     " + (r.stdout[-1500:] + r.stderr[-2500:]).replace("\n", "\n     "), flush=True)
-            roede.append(f"{tilstand} {navn}")
-    if tilstand == "efter":   # programmet til prøveimporten lægger selv udkastet i en base uden og virker kun over en lokal socket
-        r = b.koer("env", f"PGHOST={b.sokkel}", sys.executable, "tests/sql/test-ny-udgave-proeveimport.py", "foer", "p_efter", cwd=mappe)
-        if r.returncode:
-            print("RØD  prøveimport\n     " + (r.stdout[-1500:] + r.stderr[-2500:]).replace("\n", "\n     "), flush=True)
-            roede.append("prøveimport")
+    with concurrent.futures.ThreadPoolExecutor(2) as p:
+        for navn, fejl in p.map(et, (("tillæg", "test-import-tillaeg.py", "med", "t"), ("ældre bog", "test-ny-udgave-kaede.py", "med", "k"),
+                                     ("prøveimport uden blokken", "test-ny-udgave-proeveimport.py", "uden", "pu"),
+                                     ("prøveimport med blokken", "test-ny-udgave-proeveimport.py", "med", "pm"))):
+            if fejl is not None:
+                roede.append(navn)
+                print(f"RØD  {navn}\n     " + fejl.replace("\n", "\n     "), flush=True)
     return roede
 
 
@@ -208,8 +190,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--gruppe", action="append")
     ap.add_argument("--fuld", action="store_true")
-    ap.add_argument("--pinliste", action="store_true")
-    ap.add_argument("--uden-tillaeg", action="store_true", help="med --fuld: spring driverens kæde over (kræver npm og R)")
+    ap.add_argument("--uden-tillaeg", action="store_true", help="med --fuld: spring kæderne og prøveimporten over (kræver npm og R)")
     ap.add_argument("--kun", metavar="REGEX", help="med --fuld: kun de tests, hvis navn passer")
     ap.add_argument("--samtidige", type=int, default=6)
     a = ap.parse_args(argv)
@@ -226,45 +207,24 @@ def main(argv=None) -> int:
     try:
         klynge.start()
         b = Base(klynge)
-        b.koer("createdb", "foer")
-        for f in OPBYGNING:
-            b.psql("foer", "-f", f)
-        b.kopi("foer", "efter")
-        b.psql("efter", "-f", UDKAST)
+        byg(b, "med", OPBYGNING)
         print(f"basen er bygget ({time.time() - t0:.0f} s)", file=sys.stderr, flush=True)
-        pins = pinliste(b)
-        if a.pinliste:
-            for s, (gammel, ny) in pins.items():
-                print(f"| `{s}` | `{gammel}` | `{ny}` |")
-            return 0
-        roede = koer_alle(b, [(f"gruppe {g}", [psql_kald(TEST, "-v", f"gruppe={g}")], "efter", ROD) for g in valgte], a.samtidige)
-        print(f"nye grupper: {len(valgte) - len(roede)} af {len(valgte)} grønne ({time.time() - t0:.0f} s)", flush=True)
+        roede = koer_alle(b, [(f"gruppe {g}", [psql_kald(TEST, "-v", f"gruppe={g}")], "med", ROD) for g in valgte], a.samtidige)
+        print(f"grupper: {len(valgte) - len(roede)} af {len(valgte)} grønne ({time.time() - t0:.0f} s)", flush=True)
         if a.fuld:
-            skrevet = {m["sig"]: (m["gammel"], m["ny"]) for m in _PIN.finditer((ROD / README).read_text(encoding="utf-8"))}
-            if skrevet != pins:
-                roede.append("pinlisten")
-                print("RØD  pinlisten i README afviger for: " + ", ".join(sorted(s for s in skrevet.keys() | pins.keys() if skrevet.get(s) != pins.get(s))))
-            kopier = {}
-            for tilstand in ("foer", "efter"):
-                kopier[tilstand] = repo_kopi(mappe / f"repo-{tilstand}")
-                b.koer("createdb", f"{tilstand}_1939")
-                for f in OPBYGNING[:3]:
-                    b.psql(f"{tilstand}_1939", "-f", f)
-                if tilstand == "efter":
-                    b.psql("efter_1939", "-f", UDKAST)
-                for arg in WRITER:
-                    b.psql(f"{tilstand}_1939", *arg)
-            roede += [f"følger med passer ikke: {x}" for x in ret_kopi(kopier["efter"], pins)]
-            job = [j for t in ("foer", "efter") for j in fuldt_saet(t, kopier[t]) if re.search(a.kun or "", j[0])]
+            kopi = repo_kopi(mappe / "repo")
+            byg(b, "med_1939", OPBYGNING[:3])
+            for arg in WRITER:
+                b.psql("med_1939", *arg)
+            job = [j for j in fuldt_saet(kopi) if re.search(a.kun or "", j[0])]
             if not job:     # ellers ligner et forkert filter en grøn prøve
                 roede.append("filteret")
                 print(f"RØD  --kun {a.kun!r} rammer ingen tests", flush=True)
             print(f"kører {len(job)} tests", flush=True)
             roede += koer_alle(b, job, a.samtidige)
             if not a.uden_tillaeg:
-                with concurrent.futures.ThreadPoolExecutor(2) as p:
-                    for r in p.map(lambda t: tillaeg(b, t, kopier[t]), ("foer", "efter")):
-                        roede += r
+                byg(b, "uden", OPBYGNING, prod_commit())
+                roede += kaeder(b, kopi)
         for r in roede:
             print("RØD ", r)
         print(f"{'RØD' if roede else 'GRØN'}: {len(roede)} fejl ({time.time() - t0:.0f} s)")

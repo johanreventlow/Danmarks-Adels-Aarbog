@@ -1,10 +1,10 @@
 """Hele importkæden for en stamtavle i de ældre årbøgers form: fra korrekturlæst tekst til `red_import_skrevet` gennem den rigtige forberedelse,
-den rigtige driver, den rigtige runner og de rigtige writere, på en base med udkastet (docs/evidensbaseret-genimport/ny-udgave/).
+den rigtige driver, den rigtige runner og de rigtige writere, på en base med blokken klassisk-import (docs/evidensbaseret-genimport/ny-udgave/).
 
 Falsk er kun modellens svar og redaktørens valg.  Bogen og alle personer er opdigtede, og facit er skrevet i hånden ud fra bogen.
 
 Brug (fra repo-roden; kun en lokal PostgreSQL, PG*-miljø som test-import-tillaeg.py):
-  python3 tests/sql/test-ny-udgave-kaede.py <skabelonbase med udkastet> <præfiks>
+  python3 tests/sql/test-ny-udgave-kaede.py <skabelonbase> <præfiks>
 Scriptet læser skabelonen (createdb -T) og sletter kun de baser, det selv har oprettet."""
 from __future__ import annotations
 
