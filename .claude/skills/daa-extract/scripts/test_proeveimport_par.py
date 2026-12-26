@@ -97,3 +97,14 @@ def test_en_rettelse_efter_det_skrevne_trin_stopper(tmp_path):
     with pytest.raises(pi.Stop) as fejl:
         p.placering()
     assert fejl.value.kode == "PROEVE_OPSAETNING_AENDRET"
+
+
+def test_bogens_opstilling_naar_profilbyggeren(tmp_path):
+    from test_segment_flok import RETTELSER_FORTL
+    p = Attrap(tmp_path, [], opdeling={"form": "fortloebende", "rettelser": RETTELSER_FORTL})
+    assert p.formarg() == ["--flok-form", "fortloebende", "--flok-rettelser", tmp_path / "rettelser.json"]
+    assert json.loads((tmp_path / "rettelser.json").read_text(encoding="utf-8")) == RETTELSER_FORTL
+    assert Attrap(tmp_path / "x", [], opdeling={"form": "fortloebende"}).formarg() == ["--flok-form", "fortloebende"]
+    assert Attrap(tmp_path / "y", []).formarg() == []
+    with pytest.raises(pi.Stop):
+        Attrap(tmp_path / "z", [], opdeling={"rettelser": {}}).formarg()
