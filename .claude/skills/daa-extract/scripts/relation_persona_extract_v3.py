@@ -260,15 +260,26 @@ class InputError(ValueError):
     """v1- og v3-inputtet hænger ikke sammen (fail closed): udtrækket nægter at lave et manifest."""
 
 
-def _v3_element(r: dict, line: int, *, profile: str, text_form: str, cutoff: int, sheet_sha256: str):
+def navneregel(rows: dict):
+    """Den `propose`, v3-inputtets kilde skal læses med: feltet `vielsesform` skrives af relation_v3_rows.sql, kun når den er klassisk."""
+    form = rows.get("vielsesform")
+    if form is None:
+        return propose
+    if form != "klassisk":
+        raise InputError("V3_INPUT_VIELSESFORM_INVALID")
+    import relation_persona_klassisk   # sen import: modulet bruger dette
+    return relation_persona_klassisk.propose
+
+
+def _v3_element(r: dict, line: int, *, profile: str, text_form: str, cutoff: int, sheet_sha256: str, regel=propose):
     """Ét ægteskab fra v3-inputtet, afgjort af præcis de samme argumenter som arkflowet (render: propose(r, cutoff)):
     rækken uændret med hovedperson og partnere. S/D/N giver element (= arket med uændrede forslag); I/U parkeres
     med forslagets grund, så partner_ligner/flere_partnere aldrig bliver til personas."""
-    p = propose(r, cutoff, text_form=text_form)
+    p = regel(r, cutoff, text_form=text_form)
     if p["tok"] not in ("S", "D", "N"):
         return None, p["reason"]
     c = r["clauses"][0]
-    return {"birth_raw": None, "clause_observation_id": c["observation_id"], "clause_set_seq": c["clause_set_seq"],
+    return {"birth_raw": p.get("birth_raw"), "clause_observation_id": c["observation_id"], "clause_set_seq": c["clause_set_seq"],
             "clause_set_sha256": c["clause_set_sha256"], "death_raw": None,
             "interpretation_key": r["interpretation_key"], "interpretation_version": r["interpretation_version"],
             "marriage_ordinal": r["marriage_ordinal"], "name_basis": p["name_basis"], "name_from": p["name_from"],
@@ -298,7 +309,7 @@ def canonical_sha256(value) -> str:
 
 
 def extract_rows(v1_rows: list[dict], v3_rows: list[dict] | None, profile: dict, *, v3_sheet_sha256: str | None,
-                 cutoff: int = 0) -> tuple[dict, dict]:
+                 cutoff: int = 0, regel=propose) -> tuple[dict, dict]:
     """Manifest og statistik. v3-formens prædikater (ægteskaber) afgøres fra v3_rows (med hovedperson og partnere),
     sammenkædet med v1-rækkerne på interpretation_key; v1-formens prædikater udtrækkes fra v1-rækkerne; øvrige
     prædikater parkeres (praedikat_ikke_i_profil). Fail closed (InputError): v3-prædikat uden v3-input, v1-række uden
@@ -339,7 +350,7 @@ def extract_rows(v1_rows: list[dict], v3_rows: list[dict] | None, profile: dict,
             v1_rows_todo.append(r)
     for line, r3 in enumerate(v3_rows, 1):
         el, reason = _v3_element(r3, line, profile=name, text_form=profile["text_form"], cutoff=cutoff,
-                                 sheet_sha256=v3_sheet_sha256)
+                                 sheet_sha256=v3_sheet_sha256, regel=regel)
         if el is None:
             parked[reason] += 1
         else:
@@ -390,7 +401,8 @@ def main(argv: list[str] | None = None) -> int:
             if d3.get("contract") != "relation-persona-v3-input" or "rows" not in d3:
                 raise InputError("V3_INPUT_CONTRACT_INVALID")
         manifest, stats = extract_rows(d1["input"], d3["rows"] if d3 else None, profile, v3_sheet_sha256=f3_sha,
-                                       cutoff=int(d3["deceased_cutoff_year"]) if d3 else 0)
+                                       cutoff=int(d3["deceased_cutoff_year"]) if d3 else 0,
+                                       regel=navneregel(d3) if d3 else propose)
     except (InputError, ValueError, KeyError) as exc:
         print(f"RELATION_EXTRACT_FEJL {exc}", file=sys.stderr)
         return 1
