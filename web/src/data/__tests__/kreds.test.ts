@@ -91,8 +91,14 @@ describe('kredsen mod hele slægtens model', () => {
     expect(stiftere(kreds)).toEqual(stiftere(fuld));
     for (const p of Object.keys(kreds.byId)) {
       expect(kreds.lineage!.byPerson[p], p).toEqual(fuld.lineage!.byPerson[p]);
+      expect(kreds.lineage!.udenLinje?.[p], p).toEqual(fuld.lineage!.udenLinje?.[p]);
       expect(personensAdelsnavn(p, kreds.lineage!, kreds.adelsnavne!), p).toBe(personensAdelsnavn(p, fuld.lineage!, fuld.adelsnavne!));
     }
+  });
+
+  it('medlemmer uden linje: en kopi foldes ind, og har den kanoniske person en linje i slægten, tæller han ikke med', () => {
+    expect(facit.fuld.slaegter_uden_linje!.map((r) => String(r.person_id))).toEqual(['2', '15', '25', '62', '72']);
+    expect(fuld.lineage!.udenLinje).toEqual({ 10: ['2'], 25: ['2'], 62: ['1'], 72: ['2'] }); // 2 er 1, der har linjen; 15 er 10
   });
 
   it('kredsen kan ikke gives til en funktion, der kræver hele slægten', async () => {

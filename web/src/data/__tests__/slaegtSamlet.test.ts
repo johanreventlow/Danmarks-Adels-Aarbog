@@ -32,22 +32,28 @@ const samlet = () => hentSlaegtSamlet(base.nu as unknown as Parameters<typeof he
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => { vi.useFakeTimers(); warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+// Modellen uden det ene felt, tabelvejen ikke kan give.
+const udenFeltet = (m: Awaited<ReturnType<typeof loadModel>>) => JSON.stringify({ ...m, lineage: { ...m.lineage, udenLinje: undefined } });
 const frem = async <T,>(p: Promise<T>): Promise<T> => { p.catch(() => {}); await vi.advanceTimersByTimeAsync(500); return p; };
 
 describe('hentSlaegtSamlet', () => {
-  it('giver præcis de rækker, tabelvejen giver, i samme orden', async () => {
+  it('giver præcis de rækker, tabelvejen giver, i samme orden, og dertil medlemmerne uden linje', async () => {
     klient();
     const a = await samlet();
     const b = await hentSlaegtFraTabeller({ collapse: true });
     expect(b.ufuldstaendig).toBe(false);
     expect(a!.persons).toHaveLength(50);
-    expect(a).toEqual(b.raekker);
+    // Medlemstabellen er lukket for klienterne: tabelvejen kender ikke medlemmerne uden linje og viser dem som før.
+    const { udenLinje, ...raekker } = a!;
+    expect(raekker).toEqual(b.raekker);
+    expect(udenLinje).toEqual(facit.fuld.slaegter_uden_linje);
+    expect(udenLinje!.length).toBeGreaterThan(0);
   });
 
   it('testhjælperen slaegtSvar regner det samme ud som den rigtige database', () => {
     const s = slaegtSvar(facitTabeller(facit));
-    const { koordinater: _k, linjer: _l, skemaer: _s, skemaindgange: _i, skemalinjer: _m, kilder: _q, personer, ...familier } = facit.fuld;
-    expect(s[PERSONER]).toEqual({ version: 1, personer });
+    const { koordinater: _k, linjer: _l, skemaer: _s, skemaindgange: _i, skemalinjer: _m, kilder: _q, personer, slaegter_uden_linje, ...familier } = facit.fuld;
+    expect(s[PERSONER]).toEqual({ version: 1, personer, slaegter_uden_linje });
     expect(s[FAMILIER]).toEqual({ version: 1, ...familier });
   });
 
@@ -93,15 +99,17 @@ describe('loadModel: hvornår tabelvejen bruges', () => {
   it.each([
     ['PGRST202', fejl('PGRST202')], ['42883', fejl('42883')], ['ukendt version', { data: { version: 2 }, error: null }],
     ['tom liste', { data: [], error: null }], ['null', { data: null, error: null }],
-  ])('%s på ét af kaldene → tabellerne straks, uden ventetid, og samme model', async (_navn, svar) => {
+  ])('%s på ét af kaldene → tabellerne straks, uden ventetid, og samme model på nær medlemmerne uden linje', async (_navn, svar) => {
     klient();
     const ventet = await loadModel();
+    expect(ventet.lineage?.udenLinje).toBeDefined();
     for (const navn of [PERSONER, FAMILIER]) {
       const { kald, tabelvej } = klient({ [navn]: [svar as Svar] });
       const m = await loadModel(); // falske timere: en ventetid ville få testen til at hænge
       expect(kald[navn]).toBe(1);
       expect(tabelvej()).toContain('person');
-      expect(JSON.stringify(m)).toBe(JSON.stringify(ventet));
+      expect(m.lineage?.udenLinje).toBeUndefined();
+      expect(udenFeltet(m)).toBe(udenFeltet(ventet));
       expect(m.ufuldstaendig).toBeFalsy();
       expect(warn.mock.calls.some((c: unknown[]) => String(c[0]).includes('henter slægten fra tabellerne'))).toBe(true);
     }
@@ -127,6 +135,6 @@ describe('loadModel: hvornår tabelvejen bruges', () => {
     klient({ [PERSONER]: [fejl('PGRST202')] });
     const gammel = await loadModel({ collapse: false });
     expect(ny.byId['2']).toBeDefined(); // foldes ind i 1 hos læseren
-    expect(JSON.stringify(ny)).toBe(JSON.stringify(gammel));
+    expect(udenFeltet(ny)).toBe(udenFeltet(gammel));
   });
 });

@@ -3,9 +3,9 @@
 // Rolle-vokab: partner = forælder-par, barn = blodslægt.
 import {
   boernIder, buildGenCoords, buildModel, buildParentsUnknown, byggBogNr, byggFamilier, byggPostMarkeringer, collapseSameAs, EMPTY_GEO, fmtVisningsAar,
-  kanoniskeFoedenavne, livsdatoFelter, personVisningsnavn, slaegtsnavnePrSlaegt, slaegtsrodensNavn,
+  kanoniskeFoedenavne, livsdatoFelter, medMedlemmerUdenLinje, personVisningsnavn, slaegtsnavnePrSlaegt, slaegtsrodensNavn,
   type CollapseResult, type ForaeldreUkendtRaekker, type LinjeAdelsnavne, type QuarantineNote, type RawPostMarkering, type Skilsmisser,
-  type SlaegtMedlemRaekke, type SlaegtPersonRaekke,
+  type SlaegtMedlemRaekke, type SlaegtPersonRaekke, type UdenLinjeRaekke,
 } from '@daa/core';
 import { buildLineage, stamtavleSkemaOpslag } from './lineage';
 import { buildSources } from './sources';
@@ -36,6 +36,7 @@ export type ModelRaekker = {
   skilsmisser: Skilsmisser | null; // null = ukendt
   foedenavne: Record<string, string>; // rå person-id'er
   foraeldreUkendt: ForaeldreUkendtRaekker | null; // null = ikke hentet
+  udenLinje?: UdenLinjeRaekke[]; // slægtens medlemmer uden linje; mangler fra en ældre database og fra tabelvejen (slaegtTabeller.ts)
 };
 
 // collapsed er sammenfoldningen, som geo-laget også bygger på. karantaene: grupper, kontrollen afviste (de vises hver for sig).
@@ -85,7 +86,7 @@ export function bygModel(r: ModelRaekker, { collapse }: { collapse: boolean }): 
 
   const model: Model = {
     ...buildModel(collapsed.db),
-    lineage: buildLineage(r.extIds, r.lineageRows, canon, skema, r.sources),
+    lineage: medMedlemmerUdenLinje(buildLineage(r.extIds, r.lineageRows, canon, skema, r.sources), r.udenLinje, canon),
     sourcesBy: buildSources(r.extIds, r.sources, canon, stamtavleSkemaOpslag(skema)),
     linjeRaekkerBy: byggLinjeRaekker(r.extIds, r.sources, canon, skema),
     canonicalIdById: canon,

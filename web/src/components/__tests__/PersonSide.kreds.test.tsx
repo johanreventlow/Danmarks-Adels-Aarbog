@@ -107,6 +107,29 @@ async function tegn(model: AppModel | KredsModel, id: string): Promise<Tegning> 
 
 const tekst = (html: string) => { const d = document.createElement('div'); d.innerHTML = html; return d.textContent ?? ''; };
 
+describe('et medlem af slægten uden linje', () => {
+  const beggeSlaegter = [...SLAEGTSLISTE.slaegter, { id: '2', slug: 'taagehorn', navn: 'Tågehorn' }];
+  const kortet = async (uden?: 'feltet') => {
+    const svar = await hentKreds(facitBase(facit) as unknown as Sb, '72');
+    if (!('kreds' in svar)) throw new Error('ingen kreds');
+    const lineage = uden ? { ...svar.kreds.lineage!, udenLinje: undefined } : svar.kreds.lineage;
+    render(<SlaegterProvider value={{ ...SLAEGTSLISTE, slaegter: beggeSlaegter }}><PersonSide model={{ ...svar.kreds, lineage }} focusId="72" detail={null} detailError={null} onRetry={intet}
+      onVisPerson={intet} onFindSlaegtskab={intet} onSlaegt={intet} loggetInd={false} onLogin={intet} erBogmaerket={false} onToggleBogmaerke={intet} /></SlaegterProvider>);
+    await act(async () => {});
+    return { navn: screen.queryByText('Slægten Tågehorn'), vaaben: screen.queryByText('mærke for') };
+  };
+
+  it('får slægtens navn og slægtens eget våben på siden', async () => {
+    const { navn, vaaben } = await kortet();
+    expect(navn).not.toBeNull();
+    expect(vaaben).not.toBeNull();
+  });
+
+  it('står som før, når databasen ikke har feltet', async () => {
+    expect(await kortet('feltet')).toEqual({ navn: null, vaaben: null });
+  });
+});
+
 describe('personsiden er den samme med kredsen som med hele slægtens model', () => {
   it.each(Object.keys(facit.kredse))('person %s', async (id) => {
     const svar = await hentKreds(facitBase(facit) as unknown as Sb, id);
