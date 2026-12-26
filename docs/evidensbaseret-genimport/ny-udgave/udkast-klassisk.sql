@@ -418,6 +418,8 @@ $$;
 
 -- Senest hvilket år blev ægtefællen gift? Det tidligste af vielsens år og hovedpersonens bekræftede død. NULL for alle andre personaer, og når
 -- ægtefællens egen tekst nævner et fødselsår, der ikke passer med en voksen (14 år) ved vielsen: så kan personen leve, og et kort afgør det.
+-- NULL også, når hovedpersonens egne årstal modsiger hinanden: et årstal i en af vielserne, sikkert eller ej, efter døden (så er døden en andens),
+-- eller et bevisår, hvor hovedpersonen ikke var fyldt 14 (en trykfejl).
 CREATE FUNCTION private.vielse_senest(p_persona uuid) RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
   WITH v AS (
@@ -433,6 +435,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
       JOIN LATERAL private.relation_marriage_ordinals(co.occurrence_id) mo ON mo.interpretation_key=v.interpretation_key
       JOIN private.source_persona_mention pm ON pm.persona_id=p_persona AND pm.mention_role='spouse'
       JOIN private.source_mention sm ON sm.id=pm.mention_id AND strpos(v.raw,sm.verbatim_text)>0
+  ), hoved AS (
+    SELECT max(abs(f)) AS foedt FROM (SELECT DISTINCT hovedperson FROM v) h CROSS JOIN LATERAL private.persona_liv_v2(h.hovedperson) l CROSS JOIN LATERAL unnest(l.foedselsaar) f
+  ), alle_vielser AS (   -- hovedpersonens øvrige vielser også; kan ægtefællens plads ikke findes, tæller hele teksten
+    SELECT left(co.verbatim_text,(SELECT mo.post_offset-co.post_char_from+strpos(ic.value->>'raw',sm.verbatim_text)-1
+             FROM private.relation_marriage_ordinals(co.occurrence_id) mo
+             JOIN private.interpretation_party_current sp ON sp.interpretation_key=ic.interpretation_key AND sp.party_role='spouse'
+             JOIN private.source_persona_mention pm ON pm.persona_id=sp.source_persona_id AND pm.mention_role='spouse'
+             JOIN private.source_mention sm ON sm.id=pm.mention_id AND strpos(ic.value->>'raw',sm.verbatim_text)>0
+            WHERE mo.interpretation_key=ic.interpretation_key LIMIT 1)) AS foran,co.verbatim_text AS hele
+      FROM (SELECT DISTINCT hovedperson FROM v) h
+      JOIN private.interpretation_party_current pr ON pr.source_persona_id=h.hovedperson AND pr.party_role='principal'
+      JOIN private.interpretation_current ic ON ic.interpretation_key=pr.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
+      JOIN private.interpretation_observation io ON io.interpretation_id=ic.id AND io.evidence_role='supporting' AND io.ordinal=1
+      JOIN private.clause_observation_current co ON co.id=io.observation_id
   ), aar AS (
     SELECT 'vielse' AS slags,private.vielse_aar_klassisk(left(tekst,foer)) AS y FROM stykke
     UNION ALL
@@ -445,7 +461,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
      GROUP BY v.interpretation_key)
   SELECT m.y FROM (SELECT min(y) AS y,min(y) FILTER (WHERE slags='vielse') AS vielse,min(y) FILTER (WHERE slags='doed') AS doed FROM aar) m
    -- Ingen gifter sig efter sin død: så er et af årene en andens, og intet er bevist.
-   WHERE coalesce(m.vielse<=m.doed,true) AND (SELECT bool_and(NOT private.foedt_efter(substr(tekst,foer+navn+1),m.y-14)) FROM stykke)
+   WHERE coalesce(m.vielse<=m.doed,true)
+     AND NOT EXISTS (SELECT 1 FROM alle_vielser a CROSS JOIN LATERAL regexp_matches(coalesce(a.foran,a.hele),'(?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])','g') x WHERE x[1]::integer>m.doed)
+     AND NOT EXISTS (SELECT 1 FROM hoved h WHERE h.foedt>m.y-14) AND (SELECT bool_and(NOT private.foedt_efter(substr(tekst,foer+navn+1),m.y-14)) FROM stykke)
 $$;
 
 -- Ægtefællens fødselsår i klausulens tekst efter navnet. Modellen gengiver kun navnet i en vielse, så året står uden for dens citat, og

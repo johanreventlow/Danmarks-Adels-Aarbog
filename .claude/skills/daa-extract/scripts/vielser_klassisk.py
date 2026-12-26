@@ -98,6 +98,15 @@ def forventet_antal(tekst: str) -> int:
     return -1 if ord_ > 1 or (numre and not ord_) else ord_ + numre
 
 
+def _vielsen_modsiger(v: dict, hoved: tuple[int | None, int | None]) -> bool:
+    """Ligger et årstal før »m.«, sikkert eller ej, efter hovedpersonens død eller før det fyldte 14. år?  Så er et af årene en andens eller en trykfejl."""
+    foedt, doed = hoved
+    med = _MED.search(v["tekst"])
+    aar = [int(a) for a in re.findall(r"(?<![0-9])(?:1[0-9]{3}|20[0-9]{2})(?![0-9])", v["tekst"][:med.start()] if med else v["tekst"])]
+    aar += [v["vielsesaar"]] if v["vielsesaar"] is not None else []
+    return any((doed is not None and a > doed) or (foedt is not None and a < foedt + 14) for a in aar)
+
+
 def status(v: dict, hoved: tuple[int | None, int | None], foraelder_doed: int | None = None) -> str:
     """Grunden til, at ægtefællen må være død, eller `mulig_nulevende`."""
     if v["doed"]:
@@ -106,6 +115,8 @@ def status(v: dict, hoved: tuple[int | None, int | None], foraelder_doed: int | 
     if v["foedt"] is not None:                          # et kendt fødselsår afgør alene
         return "foedt_senest_graense" if v["foedt"] <= FOEDT_GRAENSE else "mulig_nulevende"
     if v.get("sen_foedsel"):                            # »f. 1930 (?)«: hverken vielsen eller hovedpersonens liv må afgøre det
+        return "mulig_nulevende"
+    if _vielsen_modsiger(v, hoved):
         return "mulig_nulevende"
     if v["vielsesaar"] is not None:
         return "voksen_ved_vielsen" if v["vielsesaar"] <= VOKSEN_GRAENSE else "mulig_nulevende"

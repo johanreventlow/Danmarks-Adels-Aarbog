@@ -510,7 +510,8 @@ def vielsesaaret(k):
         g = json.loads(psql(db, grundlag))
         krav(g["regel_opfyldt"] is opfyldt and ("vielse_senest" in g) is opfyldt, f"vielsesåret med »{tilfoejet}«: {g}")
     # Hovedpersonens død kan være læst forkert.  Ligger vielsen efter den, er et af årene en andens, og så beviser ingen af dem noget.
-    for i, (vielse, opfyldt) in enumerate(((1875, True), (1925, False))):
+    # Det gælder også et usikkert vielsesår og en tidligere vielse.  I 1855 var Ejler 10 år, så det år er en trykfejl.
+    for i, (vielse, opfyldt) in enumerate((("1875", True), ("1925", False), ("ca. 1925", False), ("1925 (?)", False), ("1875 (?)", True), ("1° 1925 m. Ida Vers; 2°", False), ("1855", False))):
         db = k.baser.kopi(k.db, f"d{i}")
         psql(db, f"""SET session_replication_role=replica; UPDATE private.source_observation SET verbatim_text=replace(replace(verbatim_text,'† 1920','† 1900'),'g. 1875 m. Eva','g. {vielse} m. Eva');
           UPDATE private.interpretation SET value=replace(replace(value::text,'† 1920','† 1900'),'g. 1875 m. Eva','g. {vielse} m. Eva')::jsonb WHERE value::text ~ '† 1920|g[.] 1875 m[.] Eva'""")
