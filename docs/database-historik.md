@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§124 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§125 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,23 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 125. Slægtens medlemmer uden linje: blokken `slaegtsmedlem-uden-linje` — LIVE i prod (2026-12-26)
+
+PR #940 (merge `00253ce7`). Personer, som bogen regner til en slægt uden at give dem et nummer og dermed en linje, kommer med på slægtens side og får slægtens navn
+og våben på personsiden. Ingen data er ændret.
+
+- **Nyt:** `public.public_slaegtsmedlemmer_uden_linje(bigint[])` giver kun person-id og slægt-id, højst 600 id'er pr. kald. Gæster må kalde den (begrundelse i
+  [`decisions.md`](decisions.md)); den nævner kun personer, kalderen selv må se, i udgivne slægter.
+- **Erstattet:** kroppene i `public_slaegt_personer` og `public_person_kreds` (nyt felt `slaegter_uden_linje`).
+- **Kørt af Claude efter projektejerens ja** fra commit `9fe716e99` ([runbook](runbooks/2026-12-26-slaegtsmedlem-uden-linje-ddl.md)): generalprøve på en lokal kopi
+  (blok, tilbagerulning, blok), frisk sikkerhedskopi (`daa-kopi-20261226T221754Z`), før-kontrol, blok og verify-enhed, i første forsøg. Blokkens sha256
+  er `3fe13a95390e…`. Blokken tog 1,0 s, hele turen 3,8 s. 7.159 ændringssæt og 33.035 ændringshændelser før blokken.
+- **Kontrol bagefter:** verify-enheden er grøn. En gæst får 7 medlemmer uden linje og ingen skjulte personer. Som gæst tog slægtens kald 127 ms og personsidens 59 ms.
+  Advisors (security): ingen fejl, kun de almindelige slags advarsler.
+- **Lærdom:** det første forsøg på generalprøven stoppede, før blokken var lagt på, fordi et eksisterende kald tog 2,4 s. Maskinen var hårdt belastet af andre prøver; på en rolig
+  maskine tog samme kald 55 ms. Mål hastighed på en rolig maskine, og hæv ikke grænsen.
+- **Tilbagerulning:** `zsh tools/slaegtsmedlem-uden-linje-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; hjemmesiden viser da personerne som før.
 
 ## 124. Bogens tekst om en slettet nulevende kan dækkes (#883): blokken `bogtekst-sletning` — LIVE i prod (2026-12-26)
 
