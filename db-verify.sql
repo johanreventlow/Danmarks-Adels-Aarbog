@@ -17241,7 +17241,7 @@ BEGIN
     ('private.bogtekst_kan_daekkes(text,jsonb)','7f2769bd6710a2dc52779f1bdab31b1f','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_kilde(text,jsonb)','1a8949085b623cfb3a173808b8ec540a','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_kildetekst_svar(bigint,uuid[],jsonb,uuid[],jsonb)','c3cf6601a3e0d825eb9668513b588c05','search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)','37a631fc8b451288b5f99e523d1e0adf','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)','3db30232ec8b4f8dd70e066186b0ea69','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_laas_importer(jsonb,text)','e201b4ce5ff51d0ad71041218810693c','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_laas_raekker(jsonb)','ed064e1c743c133f6f66b0e43d460a40','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)','642a2db629bc2573222c3d4ac4e83884','search_path=pg_catalog, public, private',true,false),
@@ -17254,7 +17254,7 @@ BEGIN
     ('private.bogtekst_omfang(uuid[],uuid[],boolean)','09391fdf85b039eb71da6ddb13f0eb14','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_overskrift_tager_imod(bigint,text)','93d13b31201c0abfbb620677a0f10709','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_personanavne(uuid[])','72d317adc235ec2bc9ee723d017d43bf','search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_plan(uuid[],uuid[],jsonb)','0df14e7aa4ff2e2d3136b0fac43be965','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_plan(uuid[],uuid[],jsonb)','e7c3940d47d7d197aba1d5daad2460ca','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_plan_json(uuid[],uuid[],jsonb)','7c001c29311debe060da055aa7978837','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_plan_sum(jsonb)','95f5c04fca70eeb861ff84de40fa1bdf','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_post_daekket(uuid)','8608286b71d3abe8e698389d6d4330a6','search_path=pg_catalog, public, private',true,false),
@@ -17284,7 +17284,7 @@ BEGIN
     ('private.validate_narrative_legacy_publication()','48b2cda37ea3f47177906e89fdf9d9f0','search_path=pg_catalog',false,false),
     ('public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)','9d6cd3534103b030cb347cd3f5f916f5','search_path=pg_catalog, public, private',true,true),
     ('public.red_slet_kildetekst_preview(bigint,uuid[],uuid[],jsonb)','f61471647b658139dc1b47ea8c451492','search_path=pg_catalog, public, private',true,true),
-    ('public.red_slet_kildetekst_uddrag(jsonb)','dbfe5201f87c659aa03e0614d55e3452','search_path=pg_catalog, public, private',true,true),
+    ('public.red_slet_kildetekst_uddrag(jsonb)','0388fba0a93c89aa5f63d09fe869b7a4','search_path=pg_catalog, public, private',true,true),
     ('public.red_slet_person_helt(bigint,text)','54efeba970750185f9485114957ba5e0','search_path=pg_catalog, public, private',true,true),
     ('public.red_slet_person_helt_preview(bigint)','4e53759e79693a3f5c836ab8a6bc97fd','search_path=pg_catalog, public, private',true,true)
     -- SYNK SLUT summer

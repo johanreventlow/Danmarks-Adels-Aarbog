@@ -89,6 +89,9 @@ Den laves på databasen, som den ser ud **efter** dækningen, og dækker **alle 
 - **»Lad den stå« gemmes ikke,** for så stod der noget om en slettet. Det er skærmen, der kræver, at alle linjer er set.
 - **Kun mærkede kilder kan dækkes.** Hver linje har feltet `kan_daekkes`. Det er sandt, når alle rækkens kilder kan udledes og er mærket: kilden på rækken selv, en påstands henvisninger (også for dens ældre udgaver) eller den biografi, en hændelse er skåret ud af.
   Kan kilden ikke afgøres, eller er teksten også fra en umærket bog, vises linjen kun, og serveren afviser valget (`BOGTEKST_FUND_UKENDT`). En ældre udgave kan kun vælges, når alle kendte udgaver af rækken har en mærket kilde. Det, der **kun** er fra en umærket bog, er ikke på listen.
+- **Det, der lades stå på grund af kilden, er aldrig tavst.** En påstand, der er udgivet fra en fortolkning om personen, dækkes af planen, når alle dens henvisninger er til mærkede bøger. Er den også fra en umærket bog, eller mangler en henvisning sin kilde,
+  bliver den stående, og så er dens værdi, dato, rettelser og tidligere udgaver faste linjer, også uden navn. Citatet fra den mærkede bog i den samme påstand kan vælges. Det samme gælder en relation, der er udgivet fra en fortolkning om personen, en beskrivelse,
+  der er skrevet efter personens egen post, og en biografi, der er bundet til en berørt post, men har fået en anden kilde. Det, personsletningen selv sletter, er ikke med.
 - **Redaktørens og brugernes egne ord** (note, historie, forslag, overskriften på en ændring, en biografi eller oplysning uden kilde) vises, men dækkes ikke; de rettes, hvor de er skrevet. Overskriften på en ændring og en ældre udgave i loggen kan ikke rettes noget sted.
 
 Grundene er en lukket liste, og hver har sine valg ud over at lade stedet stå:
@@ -148,7 +151,7 @@ Summer inde i en dækket JSON-værdi dækkes med resten.
 |---|---|
 | `red_slet_person_helt_preview`, `red_slet_person_helt` | Forhåndsvisningen får en del om bogens tekst: antal dækkede poster pr. liste, kontrollisten og **hvad der bliver stående fra bøger, der ikke er mærket**. Dækningen sker i samme transaktion som sletningen |
 | Ny: `red_slet_kildetekst_preview`, `red_slet_kildetekst` | Dækker det, redaktøren har valgt: en kildeperson uden profil, en hel post eller et fund på kontrollisten (én position eller hele feltet). Personens id kan gives med; det bruges kun til navnene og til at finde familien. Fundet prøves mod kontrollisten regnet **uden** valg; står det der ikke, afvises det. Kun redaktion; en kildeperson, der er bundet til en profil, afvises |
-| Ny: `red_slet_kildetekst_uddrag` | Læser teksten omkring ét sted, så redaktøren kan se, hvad valget gælder. Kun redaktion, kun registrets kolonner. Rækker i `private` kun fra mærkede kilder; offentlige rækker og deres log, som redaktøren kan læse i forvejen, vises også, når de ikke kan dækkes (undtagen `paastand_korrektion` fra en umærket bog, som ingen klient kan læse), så hver linje på kontrollisten kan ses. Skriver intet |
+| Ny: `red_slet_kildetekst_uddrag` | Læser teksten omkring ét sted, så redaktøren kan se, hvad valget gælder. Kun redaktion, kun registrets kolonner. Rækker i `private` kun fra mærkede kilder; offentlige rækker og deres log, som redaktøren kan læse i forvejen, vises også, når de ikke kan dækkes (undtagen `paastand_korrektion` fra en umærket bog, som ingen klient kan læse, medmindre påstanden er udgivet fra en mærket), så hver linje på kontrollisten kan ses. Skriver intet |
 
 - **Rækkefølgen for redaktøren:** se forhåndsvisningen, tag stilling til hver linje på kontrollisten, slet derefter profilen. Kontrollisten er med i den sum, sletningen kræver, så en ny linje standser den. Sletteboksen siger, at resten ikke kan findes igen bagefter, og ved det første valg, at en dækning ikke kan fortrydes, heller ikke hvis profilen alligevel ikke slettes. Hvert kald er helt eller intet; afbrydes redaktøren, regnes listen på ny.
 - **Planen regnes én gang pr. kald,** under låsene, og gives videre til forhåndsvisning, kontrol og udførelse.
@@ -209,6 +212,8 @@ Alt med opdigtede personer i en syntetisk testbase:
 14. **Kopierne følger et valgt sted**, også uden en godkendt kobling og uden for posten. En kopi med en anden tekst eller en anden nøgle er uændret.
 15. **Kun mærkede kilder.** For hver tabel, der kan vælges, både som den står og i ændringsloggen: det samme valg dækker, når rækkens kilde er mærket, og intet, når den ikke er.
 16. **Alt på listen kan ses.** Uddraget viser teksten på hver linje med en nøgle, også dem, der ikke kan dækkes, og på linjens steder. Værnet prøves begge veje: en række i `private` fra en umærket bog, en kolonne uden for registret og en fremmed tabel afvises.
+17. **Kilden gør intet tavst.** Påstande, citater, rettelser, relationer, beskrivelser, biografier og deres tidligere udgaver uden et eneste navn, med både en mærket og en umærket kilde, kun en umærket og en ukendt: hver har sin linje, og kun det mærkede citat kan vælges.
+    Er alle kilder mærkede, er alt dækket, og der er ingen linje. Et felt, der er dækket helt, er ikke på listen med et valg, prøvet på hver grund.
 
 Ændringen i prod kræver sit eget ja, efter en prøve på en lokal kopi.
 

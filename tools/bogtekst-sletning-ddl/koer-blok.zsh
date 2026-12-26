@@ -30,10 +30,10 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=d124d71555320801432f014a173fc8136e3c7bc5af2873dc9394c1ab0b35b06f
+SHA_BLOK=2e58d59437d8c5cd366d9555f381f727dabb6fa26d79119e2cc1db7a52e768ff
 SHA_FOER=7bc7713907a4fef19be8458200d27c36dae0ae019d79595027f7bb84cb79191a
 SHA_FORTRYD=aab8a9d513f11b63d57118a31e10bab8f6417fed20ec6bdf4f1f37aef4c7d31d
-SHA_ENHED=8599998ffd7a1517725ad97980120a67ff9d17d1c87e2d3e5a2fd2b27b5b6563
+SHA_ENHED=6343d957b521f4914c30b6d0dd19407f6faf059c3a68c0410cc88b948276146c
 GRAENSE_BLOK=5000    # ms, fra blokkens start til lige før COMMIT i generalprøven: så længe kan redaktionen vente med at gemme
 GRAENSE_LAAS=1000    # ms, tilbagerulningen i generalprøven: så længe kan læsere vente, og gæsten har 3 s pr. kald
 # De eksisterende tabeller, der låses til COMMIT. Blokken spærrer kun for skrivning (ShareRowExclusiveLock, indekset ShareLock); tilbagerulningen

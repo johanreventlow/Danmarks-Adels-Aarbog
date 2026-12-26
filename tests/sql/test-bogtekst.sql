@@ -3379,6 +3379,96 @@ END $$;
 CREATE FUNCTION pg_temp.r_aendringens_overskrift() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v bigint;
 BEGIN PERFORM pg_temp.som_redaktoer(); PERFORM public.begin_change_set('rettelse','Rettet efter Zaxaria Zvita','person',bogtekst_test.id('B')); PERFORM pg_temp.som_redaktoer(); SELECT max(id) INTO v FROM public.change_set; RETURN pg_temp.kun_vist(jsonb_build_object('tabel','public.change_set','pk',jsonb_build_object('id',v)),'anden_oplysning'); END $$;
+-- Det, planen kender på id, men lader stå på grund af kilden, har altid en linje, også uden navn (opgave 8f). Hver oplysning er udgivet fra
+-- en fortolkning med A som part og har værdi, dato, citater, en rettelse og en tidligere udgave i loggen; intet af det nævner A.
+CREATE FUNCTION pg_temp.udgiv(p_type text,p_id bigint) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v uuid:=pg_temp.ny_fortolkning(bogtekst_test.uid('helpost1_B'),ARRAY[bogtekst_test.uid('persona1_A')],ARRAY['accepted']);
+BEGIN PERFORM pg_temp.uden_triggere(format('INSERT INTO private.interpretation_promotion SELECT (jsonb_populate_record(p,%L)).* FROM private.interpretation_promotion p WHERE target_type=''assertion'' LIMIT 1',jsonb_build_object('id',gen_random_uuid(),'interpretation_id',v,'target_type',p_type,'target_id',p_id))); END $$;
+CREATE FUNCTION pg_temp.udgivet(p_maal text,p_maal_id bigint,p_kilder bigint[]) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE v bigint; v_f bigint:=p_maal_id;
+BEGIN
+  PERFORM set_config('session_replication_role','replica',true);
+  IF p_maal<>'relation' THEN INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (p_maal,p_maal_id,'bopael') RETURNING id INTO v_f; END IF;
+  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_raw) VALUES (CASE p_maal WHEN 'relation' THEN 'relation' ELSE 'fact' END,v_f,'Rejste til Nordby.','1760') RETURNING id INTO v;
+  INSERT INTO public.citation(assertion_id,source_id,citat_tekst) SELECT v,k,'Se kortet.' FROM unnest(p_kilder) k;
+  INSERT INTO public.paastand_korrektion(assertion_id,grund,foer,efter,change_set_id) SELECT v,'ocr','{"date_raw":"1759"}','{"date_raw":"1760"}',max(id) FROM public.change_set;
+  PERFORM set_config('session_replication_role','origin',true),pg_temp.udgiv('assertion',v),pg_temp.rediger('UPDATE public.assertion SET vaerdi_tekst=''Rejste til Vesterby.'' WHERE id='||v);
+  RETURN v;
+END $$;
+-- Linjerne om oplysningen, dens citater og dens rettelse: »tabel kolonne valg«.
+CREATE FUNCTION pg_temp.om_paastand(p_id bigint) RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg(concat_ws(' ',CASE WHEN k->>'tabel'='public.change_event' THEN 'log' ELSE substr(k->>'tabel',8) END,k->>'kolonne',CASE WHEN k->'kan_daekkes'='true' THEN 'valg' END),', ' ORDER BY k->>'tabel' COLLATE "C",k->>'kolonne' COLLATE "C",k->>'kan_daekkes') FROM pg_temp.kontrol() k
+   WHERE k @> pg_temp.som_paastand(p_id) OR k @> pg_temp.i_log('assertion',p_id) OR k->>'tabel'='public.citation' AND (k#>>'{pk,id}')::bigint IN (SELECT id FROM public.citation WHERE assertion_id=p_id)
+      OR k->>'tabel'='public.paastand_korrektion' AND (k#>>'{pk,id}')::bigint IN (SELECT id FROM public.paastand_korrektion WHERE assertion_id=p_id) $$;
+-- Søsterens og en gårds oplysning; efter sletningen står den, som den stod.
+CREATE FUNCTION pg_temp.udeladt(p_kilder bigint[],p_vil text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_id bigint[]:=ARRAY[pg_temp.udgivet('person',bogtekst_test.id('B'),p_kilder),pg_temp.udgivet('estate',1,p_kilder)]; v_foer jsonb; v_f text; r record;
+BEGIN
+  SELECT string_agg(concat_ws(' ',m,'har',coalesce(l,'ingen linjer')),'; ') INTO v_f FROM unnest(v_id,ARRAY['søsterens','gårdens']) x(id,m) CROSS JOIN LATERAL (SELECT pg_temp.om_paastand(id) AS l) q WHERE l IS DISTINCT FROM p_vil;
+  SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) INTO v_foer FROM public.assertion a WHERE id=ANY(v_id);
+  v_f:=concat_ws('; ',v_f,pg_temp.slet_nu());
+  RETURN nullif(concat_ws('; ',nullif(v_f,''),CASE WHEN v_foer IS DISTINCT FROM (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM public.assertion a WHERE id=ANY(v_id)) THEN 'påstanden er ændret' END),'');
+END $$;
+CREATE FUNCTION pg_temp.r_udeladt_to_kilder() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.udeladt(ARRAY[bogtekst_test.id('liste1'),bogtekst_test.id('stamtavle')],
+  'assertion date_raw, assertion vaerdi_tekst, log vaerdi_tekst, citation citat_tekst valg, paastand_korrektion efter, paastand_korrektion foer') $$;
+CREATE FUNCTION pg_temp.r_udeladt_umaerket() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.udeladt(ARRAY[bogtekst_test.id('stamtavle')],
+  'assertion date_raw, assertion vaerdi_tekst, log vaerdi_tekst, paastand_korrektion efter, paastand_korrektion foer') $$;
+-- En henvisning uden kilde: ingen ved, hvilken bog den er fra.
+CREATE FUNCTION pg_temp.r_udeladt_ukendt_kilde() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.udeladt(ARRAY[bogtekst_test.id('liste1'),NULL],
+  'assertion date_raw, assertion vaerdi_tekst, log vaerdi_tekst, citation citat_tekst, citation citat_tekst valg, paastand_korrektion efter, paastand_korrektion foer') $$;
+-- Kontrolsagen: er alle kilder mærkede, dækker planen det hele, og der er ingen linjer.
+CREATE FUNCTION pg_temp.r_udeladt_intet() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint:=pg_temp.udgivet('estate',1,ARRAY[bogtekst_test.id('liste1'),bogtekst_test.id('liste2')]); v_f text;
+BEGIN
+  v_f:=concat_ws('; ','linjer: '||pg_temp.om_paastand(v),pg_temp.slet_nu());
+  RETURN concat_ws('; ',nullif(v_f,''),(SELECT 'påstanden: '||concat_ws(', ',vaerdi_tekst,date_raw) FROM public.assertion WHERE id=v AND concat(vaerdi_tekst,date_raw) ~ '[^█]'),
+    (SELECT 'loggen: '||string_agg(x,', ') FROM public.change_event e CROSS JOIN LATERAL (VALUES (e.foer->>'vaerdi_tekst'),(e.efter->>'vaerdi_tekst')) y(x) WHERE e.tabel='assertion' AND coalesce(e.efter,e.foer)->>'id'=v::text AND x ~ '[^█]'));
+END $$;
+-- Det, personsletningen selv sletter, er ikke på listen: A's egen oplysning og oplysningen om den familie, der forsvinder med A.
+CREATE FUNCTION pg_temp.r_udeladt_slettes() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_fam bigint; v_id bigint[]; v bigint; v_f text;
+BEGIN
+  PERFORM set_config('session_replication_role','replica',true);
+  INSERT INTO public.family DEFAULT VALUES RETURNING id INTO v_fam; INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (v_fam,bogtekst_test.id('A'),'partner'); PERFORM set_config('session_replication_role','origin',true);
+  v_id:=ARRAY[pg_temp.udgivet('person',bogtekst_test.id('A'),ARRAY[bogtekst_test.id('liste1'),bogtekst_test.id('stamtavle')]),pg_temp.udgivet('family',v_fam,ARRAY[bogtekst_test.id('liste1'),bogtekst_test.id('stamtavle')])];
+  SELECT string_agg(pg_temp.om_paastand(x),'; ') INTO v_f FROM unnest(v_id) x;
+  v_f:=concat_ws('; ',v_f,pg_temp.slet_nu());
+  RETURN concat_ws('; ',nullif(v_f,''),(SELECT 'påstanden findes endnu' FROM public.assertion WHERE id=ANY(v_id) LIMIT 1));
+END $$;
+-- Planen når kun disse gennem et valg. Er de bundet til A på id (en udgivet relation, en beskrivelse skrevet efter A's egen post), har de en linje.
+CREATE FUNCTION pg_temp.r_udeladt_relation() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_id bigint[]; v bigint; v_f text; k text;
+BEGIN
+  FOREACH k IN ARRAY ARRAY['relation','assertion'] LOOP
+    PERFORM set_config('session_replication_role','replica',true);
+    INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator) VALUES ('person',bogtekst_test.id('B'),'estate',1,'ejer','1760','{"raw":"arv"}') RETURNING id INTO v; PERFORM set_config('session_replication_role','origin',true);
+    IF k='assertion' THEN PERFORM pg_temp.udgivet('relation',v,ARRAY[bogtekst_test.id('liste1'),bogtekst_test.id('stamtavle')]); ELSE PERFORM pg_temp.udgiv('relation',v),pg_temp.uden_triggere(format('INSERT INTO public.assertion(target_type,target_id) VALUES (''relation'',%s)',v)),
+      pg_temp.uden_triggere(format('INSERT INTO public.citation(assertion_id,source_id) SELECT max(id),%s FROM public.assertion',bogtekst_test.id('stamtavle'))); END IF;
+    PERFORM pg_temp.rediger('UPDATE public.relation SET periode_raw=''1761'' WHERE id='||v);
+    SELECT concat_ws('; ',v_f,k||' '||string_agg(concat_ws(' ',l->>'tabel',l->>'kolonne',l->>'kan_daekkes'),', ' ORDER BY l->>'tabel' COLLATE "C",l->>'kolonne' COLLATE "C")) INTO v_f FROM pg_temp.kontrol() l WHERE l @> pg_temp.i_log('relation',v) OR l @> jsonb_build_object('tabel','public.relation','pk',jsonb_build_object('id',v));
+  END LOOP;
+  RETURN CASE WHEN v_f IS DISTINCT FROM 'relation public.change_event periode_raw false, public.relation kvalifikator false, public.relation periode_raw false; assertion public.change_event periode_raw false, public.relation kvalifikator false, public.relation periode_raw false' THEN 'linjer: '||coalesce(v_f,'ingen') END;
+END $$;
+CREATE FUNCTION pg_temp.r_udeladt_beskrivelse() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint; v_f text;
+BEGIN
+  PERFORM pg_temp.uden_triggere('INSERT INTO public.entity_description(subjekt_type,subjekt_id,kind,tekst) VALUES (''estate'',1,''overview'',''Beboet fra 1760.'')'); SELECT max(id) INTO v FROM public.entity_description;
+  PERFORM pg_temp.uden_triggere(format('INSERT INTO private.entity_description_source(description_id,source_record_id) VALUES (%1$s,%2$L),(%1$s,%3$L)',v,bogtekst_test.uid('record1_A'),(SELECT id FROM private.source_record WHERE source_id=bogtekst_test.id('stamtavle') AND record_key='S#B'))),pg_temp.rediger('UPDATE public.entity_description SET tekst=''Beboet fra 1761.'' WHERE id='||v);
+  SELECT string_agg(concat_ws(' ',l->>'tabel',l->>'kan_daekkes'),', ' ORDER BY l->>'tabel' COLLATE "C") INTO v_f FROM pg_temp.kontrol() l WHERE l @> pg_temp.i_log('entity_description',v) OR l @> jsonb_build_object('tabel','public.entity_description','pk',jsonb_build_object('id',v));
+  RETURN CASE WHEN v_f IS DISTINCT FROM 'public.change_event false, public.entity_description false' THEN 'linjer: '||coalesce(v_f,'ingen') END;
+END $$;
+-- Biografien er bundet til en berørt post, men dens egen kilde er siden rettet til en umærket bog eller taget væk: den er ikke dækket, men vist,
+-- både når posten er helt dækket og ikke har en linje, og når den har.
+CREATE FUNCTION pg_temp.r_udeladt_biografi() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_d text[]:=ARRAY['Xylo Beta.','Har en søster.']; v_p uuid:=pg_temp.ny_post('R#1',array_to_string(v_d,' ')); v_bio bigint[]:=ARRAY[pg_temp.ny_bio(v_p,array_to_string(v_d,' ')),pg_temp.bio_f('liste2')]; v bigint; v_f text; k text;
+BEGIN
+  PERFORM pg_temp.omtal((pg_temp.del_post(v_p,v_d))[2],bogtekst_test.uid('persona1_A'),'child');
+  FOR v,k IN SELECT x,y FROM unnest(v_bio) x CROSS JOIN unnest(ARRAY[bogtekst_test.id('stamtavle')::text,'NULL']) y LOOP
+    PERFORM pg_temp.uden_triggere(format('UPDATE public.narrative SET source_id=%s WHERE id=%s',k,v));
+    SELECT concat_ws('; ',v_f,string_agg(concat_ws(' ',l->>'grund',l->>'kan_daekkes'),', ')) INTO v_f FROM pg_temp.kontrol() l WHERE l @> jsonb_build_object('tabel','public.narrative','pk',jsonb_build_object('id',v));
+  END LOOP;
+  RETURN CASE WHEN v_f IS DISTINCT FROM repeat('biografi_aendret false; ',3)||'biografi_aendret false' THEN 'linjer: '||coalesce(nullif(v_f,''),'ingen') END;
+END $$;
 -- Et felt, der er dækket helt, er ikke på listen, heller ikke når linjen ellers altid vises (opgave 8f). Fire grunde vises uden navn.
 CREATE FUNCTION pg_temp.helt_med(p_grund text,p_felter jsonb) RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.helt((SELECT k FROM pg_temp.kontrol() k WHERE k @> (jsonb_build_object('grund',p_grund)||p_felter) LIMIT 1)) $$;
 CREATE FUNCTION pg_temp.bio_f(p_liste text) RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT id FROM public.narrative WHERE source_id=bogtekst_test.id(p_liste) AND subjekt_id=bogtekst_test.id('F') $$;
@@ -3574,7 +3664,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 85 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 93 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif
