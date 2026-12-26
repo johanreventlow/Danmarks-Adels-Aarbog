@@ -424,13 +424,17 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
 
 **Interfaces:**
 - `public.red_tillaeg_laas(p_import_id uuid, p_formaal text, p_profiler jsonb, p_maal jsonb, p_ark_sha256 text, p_tilstand_sha256 text) RETURNS jsonb`.
-  `p_profiler` er `[{"source_id":1,"profile_id":"…"}]`: profilen for hvert manifest i pakken, uden gentagelser; funktionen sorterer selv. Tom, ukendt, en anden
-  kilde end importens eller en gentagelse: `TILLAEG_PROFIL_UGYLDIG`, før nogen lås tages. Listen gemmes i beviset. Formål `udgiv` eller
-  `fortryd` (målet udledes da af importens egne rækker, og de tre sidste er NULL). Låser som i tabellen i
-  »Låseformen«, prøver forudsætningerne igen og derefter kontrolsummen. Fejl: `TILLAEG_LAAS_OPTAGET` (55P03 og 40P01 inde i
-  kaldet oversættes til den, så programmet prøver igen),
-  `TILLAEG_GRUNDLAG_AENDRET` (med hvilken del og hvilke id'er, aldrig værdier),
-  `TILLAEG_PERSON_I_ANDEN_IMPORT` (en målperson hører til en import med åben frist).
+  Låser som i tabellen i »Låseformen«, prøver forudsætningerne igen og derefter kontrolsummen.
+  - `p_profiler` er `[{"source_id":1,"profile_id":"…"}]`: profilen for hvert manifest i pakken, uden gentagelser; funktionen sorterer selv og finder selv
+    grundlagets profiler. Listen gemmes i beviset. En profil er **ukendt**, når den ikke står i tillæggets `creation_import.profiles`. Rækken læses før P0 (uden
+    lås) og igen efter P1; er importens eller grundlagets profiler ændret imens, stopper kaldet. `profile_sha256` prøves ikke her: `private.begin_import_kerne`
+    sammenligner både id og sum for hver batch, og `TILLAEG_PROFIL_FREMMED` binder batchen til beviset.
+  - `p_formaal` er `udgiv` eller `fortryd`. Ved `fortryd` udledes målet af importens egne rækker, og de tre sidste argumenter er NULL.
+  - Fejl, før nogen lås tages: `TILLAEG_FORMAAL_UGYLDIG` (NULL eller andet end de to); `TILLAEG_PROFIL_UGYLDIG` (tom, ukendt, gentaget eller en anden kilde end
+    importens; også når profilerne er ændret efter P1); `TILLAEG_ARGUMENT_UVENTET` (en af de tre sidste er ikke NULL ved `fortryd`);
+    `TILLAEG_ARGUMENT_MANGLER` (en af dem er NULL, eller en sum er ikke 64 hextegn, ved `udgiv`).
+  - Fejl fra låsene: `TILLAEG_LAAS_OPTAGET` (55P03 og 40P01 inde i kaldet oversættes til den, så programmet prøver igen). Derefter `TILLAEG_GRUNDLAG_AENDRET`
+    (med hvilken del og hvilke id'er, aldrig værdier) og `TILLAEG_PERSON_I_ANDEN_IMPORT` (en målperson hører til en import med åben frist).
 - `private.tillaeg_udgivelse(import_id uuid PRIMARY KEY, xid xid8, formaal text, profiler jsonb, maal jsonb, ark_sha256 text, tilstand jsonb,
   visning jsonb)`: beviset. Klasse
   `midlertidig`, mønster `private.bogtekst_tilladelse`. `visning` er en kontrolsum pr. målperson og felt (navn, titel, fødsel, død og **`visning_floruit`**),
@@ -462,8 +466,8 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
       lås gør prøven rød.
 - [ ] Skriv `laas_profiler`: P0 tages for pakkens og grundlagets profiler, sorteret sammen; `red_tillaeg_laas` tager låsene i samme orden som `ORDEN` i `laase_inventar` (aflæst i `pg_locks`, mens en anden forbindelse holder
       P0; resten aflæses efter kaldet). Nøglerne skal være de samme som fra `private.steder_struktur_laas` og `private.lock_reimport_writer`. Efter kaldet
-      lykkes preflight, begyndelse, trin og finalize med `lock_timeout='1ms'`, også mens en redaktør venter på P1a. Hver fejlkode for `p_profiler`; og en
-      batch med en profil uden for beviset afvises.
+      lykkes preflight, begyndelse, trin og finalize med `lock_timeout='1ms'`, også mens en redaktør venter på P1a. Hver fejlkode for argumenterne
+      kommer, før nogen lås er taget; og en batch med en profil uden for beviset afvises.
 - [ ] Skriv `laas_optaget`: en anden forbindelse holder en person, et medlem, en konklusion, et gods, et sted, en fortolkning, en placering, en regellinje og
       en post (`source_record`), importrækken og hver af P1a-P4, én ad gangen, P8 delt ved `fortryd`, og `change_set` både efter en gemning og efter en ren
       læsning; hver giver `TILLAEG_LAAS_OPTAGET` på under 1 s. `laas_udledt`: et alias, et familiefaktum og medlemmerne i målpersonens *andre* familier er
