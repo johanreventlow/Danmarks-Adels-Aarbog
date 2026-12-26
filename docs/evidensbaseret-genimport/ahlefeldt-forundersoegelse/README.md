@@ -90,6 +90,27 @@ kors og vielser går op. 169 poster, hvor læserne var uenige eller et mærke ik
 og kan ikke omsættes. Alle poster udtrækkes derfor igen i importens form; det gamle udtræk bruges som uafhængig kontrol af det nye. Forløbet står i
 [planen](../../superpowers/plans/2026-12-24-ahlefeldt-import.md) og valgene i [tillægget](../../superpowers/specs/2026-12-24-ahlefeldt-tillaeg-design.md).
 
+## Prøveimport af hele bogen (2026-12-26)
+
+Hele bogen er kørt gennem importkæden på en lokal engangsbase, fra kildetekst til aktivering, skjul og fortryd. Der er intet skrevet i prod.
+
+| | Antal |
+|---|---|
+| Personer (som ventet ud fra bogen) | 2.132 |
+| Heraf mulige nulevende, skjult | 59 |
+| Familier / børn i familier | 796 / 1.355 |
+| Poster med placering / stamfædre koblet som samme person | 1.380 / 14 |
+| Fødsler / dødsfald som datofakta på slægtens egne poster | 932 / 640 |
+
+- **Forældre:** ingen børn har andre forældre end i opdelingen. 94 børn har kun den ene forælder i basen, og 10 (flokkene VI.7.II og X.7.III) har ingen,
+  fordi faderens post ikke henviser til dem. De rettes i Redaktionen.
+- **Gæst i den aktiverede kopi:** 0 fakta, familierækker, relationer og tekster om de 59.
+- **Datoer:** 74 fødsler og 269 dødsfald står kun i teksten: 224 er uafklarede, 107 er ikke en ren dato (fx med sted), og 12 har kun dag og måned.
+  De står med bogens ord på en privat liste til Redaktionen. Reglen for poster, hvor alle årstal er senest 1850, giver 206 af datoerne
+  (beslutningsudkast i `docs/decisions.md`).
+- **Åbent, skal løses før prod:** skrivningen af de 2.950 navne og datoer tog 54 minutter i én transaktion, mod under 4 minutter i prøven af samme trin.
+  Ingen enkelt sætning tog over 20 sekunder. Årsagen er ikke målt endnu.
+
 ## DAA 1982-84
 
 Ikke undersøgt. Filen findes ikke i `Årbøger/`, og projektejeren sagde 2026-12-24 nej til at gå videre med den nu. 1929 rummer intet om tiden efter 1929,

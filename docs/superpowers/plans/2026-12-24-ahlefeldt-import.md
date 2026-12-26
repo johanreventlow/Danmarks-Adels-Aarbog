@@ -28,10 +28,10 @@ Input, manifester og svarlager ligger i `work_1929_ahlefeldt/koersel/`; koden er
 - [x] Klausulsættene er de samme i importkædens forberedelse: 1.381 af 1.381 (`scripts/byg_kaede.py`).
 - [x] Bardenfleths udtræk er færdigt uden fund, der kræver en ny prompt.
 - [x] `genbind_svar.py` kørt på prøvens rigtige svar: 114 svar flyttet til et andet kilde-id, alle oplysninger ens, alle person-id'er skiftet.
-- [ ] Prøvens 43 svar gennem forslagsmanifestet og S3 på en engangsbase. Reviewet anbefalede det før det fulde udtræk; det køres samtidig, så en fejl, der
+- [x] Prøvens 43 svar gennem forslagsmanifestet og S3 på en engangsbase. Reviewet anbefalede det før det fulde udtræk; det køres samtidig, så en fejl, der
   kræver ny prompt, stopper kørslen.
-- [ ] Fire processer med hver sin adskilte postliste (`--kun`). En post, der stopper to gange, tages ud af sin liste og ses efter for sig.
-- [ ] Én samlet kørsel uden `--kun` skriver svarfilen. **Bevis:** 0 nye kald, 1.380 poster og slægtsteksten.
+- [x] Fire processer med hver sin adskilte postliste (`--kun`). En post, der stopper to gange, tages ud af sin liste og ses efter for sig.
+- [x] Én samlet kørsel uden `--kun` skriver svarfilen. **Bevis:** 0 nye kald, 1.380 poster og slægtsteksten.
 
 ## Opgave 2: Kontrol af udtrækket
 
@@ -42,7 +42,7 @@ Input, manifester og svarlager ligger i `work_1929_ahlefeldt/koersel/`; koden er
   fødsel, død eller vielse sat på en forkert person. Prompten beholdes; fejltyperne fanges med reglerne nedenfor.
 - [ ] Regler, der hver giver en liste med svar: »s. A.« og datoer uden årstal (nærmeste årstal før i klausulen), begravelse og dåb uden dato, der mangler,
   »var †« som »senest død«, kantet parentes sidst i posten som bopæl, et gods' årstal læst som floruit, og ægtefællens steder og godser i `mention.*`.
-- [ ] Ny gennemgang af 60 poster: 20 tilfældige, de 20 længste og 20, som Opus afgjorde. Kontrollanten læser først bogens tekst og skriver selv fødsel, død,
+- [x] Ny gennemgang af 60 poster: 20 tilfældige, de 20 længste og 20, som Opus afgjorde. Kontrollanten læser først bogens tekst og skriver selv fødsel, død,
   vielser, godser og embeder ned og sammenligner derefter med svarene; Opus afgør også uenigheder i udtrækket og må ikke kontrollere sit eget svar. En forkert fødsel, død, vielse eller forælder, eller et gods eller embede sat på en forkert
   person, i mere end 1 % af posterne stopper planen, til årsagen er fundet.
 
@@ -74,10 +74,10 @@ Afhænger af plan C, opgave 9.
 - [ ] Først de opdigtede tilfælde, 1929 tilføjer: to linjer med romertal, en stamfader, der også er barn i en anden linje, en post i to par, en henvisning
   uden slægtled, en med trykfejl og en flok uden henvisning, en stamfader, der selv bærer en vielse med en anden post, og en ægtefælle med `opret_ikke`. Hver række i
   tillæggets afsnit 4 har mindst ét tilfælde. De lægges i plan C's test og kører i CI.
-- [ ] Derefter bogen selv, lokalt og uden CI: fra kildetekst til `red_import_skrevet`, aktivering, læsning som gæst og fortryd.
+- [x] Derefter bogen selv, lokalt og uden CI: fra kildetekst til `red_import_skrevet`, aktivering, læsning som gæst og fortryd.
 - [ ] **Bevis, som mængder og ikke kun antal:** hver post har sin person; barn og forælder er præcis parrene i `lister/foraeldrepar.json`, barn og mor præcis
   listens, og fødsel og død pr. post er svarfilens. 484 overskrifter og 15 linjer. Ægtefæller uden egen post tælles for sig.
-- [ ] 40 tilfældige dødskort læses mod bogen. En nulevende vist som død er den dyreste fejl, så ét forkert kort stopper planen.
+- [x] 40 tilfældige dødskort læses mod bogen. En nulevende vist som død er den dyreste fejl, så ét forkert kort stopper planen.
 - [ ] 0 synlige rækker om de mulige nulevende, og 0 af deres navne i udgivne tekster. Fortryd efterlader basen uændret.
 - [ ] Hvert trins tid måles som en grov advarsel; prods grænse er 2 minutter, og prøvekopien giver det rigtige tal.
 
