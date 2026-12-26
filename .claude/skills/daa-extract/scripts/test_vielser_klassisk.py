@@ -22,6 +22,12 @@ def felter(tekst: str) -> list[tuple]:
     ("Ole † 1650; 1602 g. m. Ane Eksempel † 1660. — Børn:", [(1, "Ane Eksempel", 1602, None, 1660)]),
     ("Karen, g. sst. 1690 m. Jens Vidne.", [(1, "Jens Vidne", 1690, None, None)]),
     ("Per. Gift 1811 med Else Fiktiv, f. 1786.", [(1, "Else Fiktiv", 1811, 1786, None)]),
+    ("Per, f. 1870; eft. 1918 g. m. Else Fiktiv.", [(1, "Else Fiktiv", None, None, None)]),
+    ("Per, f. 1870; o. 1918 g. m. Else Fiktiv.", [(1, "Else Fiktiv", None, None, None)]),
+    ("Per † 1918 g. m. Else Fiktiv.", [(1, "Else Fiktiv", None, None, None)]),
+    ("Per. Gift 1905 i Testby (rettere 1930) m. Else Fiktiv.", [(1, "Else Fiktiv", None, None, None)]),
+    ("Per. Gift 1925 m. Else Fiktiv, Datter af Bo Fiktiv, f. 1860.", [(1, "Else Fiktiv, Datter af Bo Fiktiv", 1925, None, None)]),
+    ("Per. Gift 1905 i Testby (T. K.) m. Else Fiktiv, f. 1880 (R*). [T.]", [(1, "Else Fiktiv", 1905, 1880, None)]),
     ("Per, f. 1900.", []),
 ])
 def test_vielser(tekst, forventet):
@@ -35,7 +41,7 @@ def test_parenteser_er_ikke_aegtefaellens_egne_oplysninger():
 
 def test_uafsluttet_parentes_meldes_og_goer_ingen_doed():
     v, = vk.vielser("Per. Gift 1930 m. Eva Digt, f. 1910 (g. 2° 1940 m. Jens Vidne † 1950. — Datter:")
-    assert v["uafsluttet_parentes"] and not v["doed"] and v["foedt"] == 1910
+    assert v["uafsluttet_parentes"] and not v["doed"] and v["foedt"] is None and v["sen_foedsel"]
 
 
 @pytest.mark.parametrize("post,far_doed,forventet", [
@@ -47,6 +53,17 @@ def test_uafsluttet_parentes_meldes_og_goer_ingen_doed():
     ("Per, f. 1880, 1910 Amtmand—†, 1918 Kammerherre † 1950. Gift m. Eva Digt.", None, "mulig_nulevende"),
     ("Per. Gift m. Eva Digt, f. efter 1900.", None, "mulig_nulevende"),
     ("Per. Gift 1940 m. Eva Digt, f. 1906.", None, "foedt_senest_graense"),
+    ("Per. Gift 1918 m. Eva Digt, f. 1930 i Testby (?).", None, "mulig_nulevende"),
+    ("Per. Gift 1918 m. Eva Digt, født 1930.", None, "mulig_nulevende"),
+    ("Per. Gift 1918 m. Eva Digt (F.: Bo Digt, Læge), f. 1930 (?).", None, "mulig_nulevende"),
+    ("Per. Gift 1918 m. Eva Digt (F.: Bo Digt), f. 1930 (?).", None, "mulig_nulevende"),
+    ("Per. Gift 1918 m. Eva Digt (g. 2° 1950 m. Bo Prøve), f. 1930 (?).", None, "mulig_nulevende"),
+    ("Per. Gift 1940 m. Eva Digt, en Datter af Bo Digt, f. 1860.", None, "mulig_nulevende"),
+    ("Per, f. 1890 † 1918. Gift m. Eva Digt, f. 1925, formentlig.", None, "mulig_nulevende"),
+    ("Per, f. 1890 † efter 1918. Gift m. Eva Digt.", None, "mulig_nulevende"),
+    ("Per, f. 1890 † 1918 (rettere 1948). Gift m. Eva Digt.", None, "mulig_nulevende"),
+    ("Per, f. 1890 † 1918? Gift m. Eva Digt.", None, "mulig_nulevende"),
+    ("Per, f. 1890 † 1918. Vistnok gift 1905 m. Eva Digt.", None, "mulig_nulevende"),
     ("Per. Gift 1920 m. Eva Digt, f. 1907.", None, "mulig_nulevende"),        # fødselsåret går forud for vielsesåret
     ("Per. Gift 1920 m. Eva Digt.", None, "voksen_ved_vielsen"),
     ("Per. Gift 1921 m. Eva Digt.", None, "mulig_nulevende"),
@@ -80,6 +97,33 @@ def test_stort_g_er_ogsaa_en_vielse():
 def test_uafsluttet_parentes_foer_vielsen_meldes(tmp_path):
     poster = [{"adresse": "A", "tekst": "Per (kaldet Bo, f. 1905. Gift 1935 m. Eva Digt, f. 1910."}]
     assert vk.opgoer(poster)["rapport"]["uafsluttede_parenteser"] == ["A"]
+    kilde = tmp_path / "p.json"
+    kilde.write_text(json.dumps(poster), encoding="utf-8")
+    assert vk.main([str(kilde)]) == 1
+
+
+@pytest.mark.parametrize("linje", ["Børn (?): Andet", "Børn?: Andet", "børn: Andet", "Børn : Andet", "Børn af 1. Ægteskab: Andet", "Børn (af 1. Ægteskab): Andet",
+                                   "Barn: Andet", "Sønnen: Andet"])
+def test_boernelinjens_andre_former(linje):
+    assert vk.opgoer([{"adresse": "A", "tekst": f"Per og Else. {linje} Slægtled."}])["rapport"]["boern_uden_vielse"] == ["A"]
+
+
+def test_forælder_uden_vielse_og_boernelinje_meldes():
+    poster = [{"adresse": "A", "tekst": "Per og Else.", "foraelder": None}, {"adresse": "B", "tekst": "Ib.", "foraelder": "A"}]
+    assert vk.opgoer(poster)["rapport"]["boern_uden_vielse"] == ["A"]
+
+
+def test_et_embedsaar_foer_vielsen_er_ikke_vielsens_aar():
+    for skel in (". ", ". — ", " — "):
+        assert felter(f"Per, f. 1890, Ejer af Prøvegaard, 1918{skel}Gift m. Eva Digt.")[0][2] is None
+    assert felter("Per, 1602 g. m. Eva Digt.")[0][2] == 1602
+
+
+def test_boern_uden_vielsesord_meldes(tmp_path):
+    poster = [{"adresse": "A", "tekst": "Per Prøve og Else Fiktiv. Søn: Andet Slægtled."}, {"adresse": "B", "tekst": "Ole. Gift 1900 m. Eva Digt. — Børn:"},
+              {"adresse": "C", "tekst": "Ida Prøve."}]
+    r = vk.opgoer(poster)["rapport"]
+    assert (r["boern_uden_vielse"], r["ulaeste"]) == (["A"], [])
     kilde = tmp_path / "p.json"
     kilde.write_text(json.dumps(poster), encoding="utf-8")
     assert vk.main([str(kilde)]) == 1

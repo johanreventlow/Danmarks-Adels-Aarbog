@@ -1,0 +1,26 @@
+{
+  "schema_version": "model-leverandoerer-1.0",
+  "kilder": {
+    "daa-1948-bardenfleth": {
+      "leverandoerer": ["anthropic"],
+      "liste_sha256": "639b5e40ee2bd85dca4a5d415d0cfaafb77e94c539e39c96a36f990eda4539a2",
+      "antal_tilladte": 90,
+      "antal_udelukkede": 6,
+      "koersel_godkendt": {
+        "dato": "2026-12-24",
+        "manifester": [
+          "4d941506d81b40cc07f0815156573ff000a915940fc333410d61a6312b44faa0",
+          "485eb0c02368611619155bfd913ff0c378227be3d3662efc0ba9f1c07f29c7f7"
+        ]
+      }
+    },
+    "daa-1929-ahlefeldt": {
+      "leverandoerer": ["anthropic"],
+      "alle_poster": "2026-12-24",
+      "liste_sha256": "a90f519ca476b6b6e324d20d7f5de65c67b5f5c28d1da5903886c0de1919fd33",
+      "antal_tilladte": 1381,
+      "antal_udelukkede": 0,
+      "koersel_godkendt": {"dato": "2026-12-24", "manifester": ["d30833600474f5ddca03e77d997453fa5afab20df53d58063ed809373f865c4e", "c569a1323b1f9a7cd53f82dc2f2581cbb04446bcd068b56bbed332d8661fa54b"]}
+    }
+  }
+}

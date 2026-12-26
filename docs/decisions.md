@@ -2,6 +2,89 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## KRAV FØR NÆSTE ÆLDRE BOG: fire huller fra reviewet af importværktøjerne (2026-12-26)
+
+Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen vej fra de lokale værktøjer til prod. Ingen af fundene rammer Ahlefeldt; alle er målt på hele bogen.
+
+- **Rettet:** i en bog med fortløbende linjer kunne nummererede personer lige under en ny linje forsvinde uden fejl, og en slugt slægtledsoverskrift kunne give børn en forkert
+  forælder. Nu stopper begge dele. Bogen giver de samme 1.380 poster som før.
+- **Skal ses igennem i hver ny bog:** (1) poster uden eget fødselsår, hvor en anden er nævnt ved navn før dødskorset (»arvede Testgaard fra Per Fiktiv † 1901«). I Ahlefeldt er det
+  78 poster; alle kors er personens egne, og det seneste er fra 1871. (2) Ægtefællenavne, der begynder med en stilling (»Gartner Hans Prøve«). I Ahlefeldt er der ingen blandt 809.
+- **Hvorfor ikke en regel nu:** begge kræver en ny regel, der rammer mange rigtige poster. De løses, når en bog har dem.
+
+## KENDT GRÆNSE: importen af ældre udgaver skriver ikke ægtefællens dødsår (2026-12-26)
+
+- **Hvad:** En ægtefælle uden egen post får navn og fødselsår, men dødsåret (»† 1812«) står kun i hovedpersonens tekst. Det gælder al import ad relationsvejen, og
+  årstalskontrollen i kædeprøverne låser nu opførslen, så en ændring ses.
+- **Omfang i Ahlefeldt:** 524 af 827 vielser har et dødstegn i ægtefællens led (optalt med en enkel tekstregel, så tallet er omtrentligt). Læseren ser året i biografien,
+  men ikke som dato på ægtefællen.
+- **Retning:** Datoerne tilføjes efter importen ad den fælles tillægsvej (#883), når den findes. At lægge det i databaseudkastet nu ville kræve ny kode, nyt review og nye fulde
+  prøver af den del, Bardenfleth står for at skulle bruge. Et forkert læst dødsår er desuden dyrt: det kan gøre en levende synlig.
+- **Post med henvisning:** Er en stamfader også trykt som henvisning (»Efterslægt, **II,** S. 4.«), bekræftes henvisningens dødsår ikke. Stamfaderens egen post har året.
+
+## BESLUTTET: ni ægtefæller i Ahlefeldt (DAA 1929), gift 1920-27 uden kendt fødselsår, regnes for døde (2026-12-26)
+
+- **Beslutning (projektejeren):** Bogen nævner hverken deres fødselsår eller død. Var de 18 år ved vielsen, er de mindst 117 år i dag. De oprettes som afdøde.
+- **Afgrænsning:** Gælder kun de ni på den private liste, bundet til filens sha256. Det er ikke en regel for andre bøger. Slægtens egne mulige nulevende er fortsat skjult.
+
+## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)
+
+- Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
+  [spec'en](superpowers/specs/2026-12-01-7b-samlet-importvej-design.md) lægger prod efter dem.
+- **Følge:** importen kan ikke længere fortrydes, og L2 og L3 skrives senere som tillæg til udgivne personer.
+
+## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
+
+**Ikke merget.** Ligger i `livskrydstjek.py`, som ældre udgaver er fælles om. Ingen databaseændring.
+
+- **Problemet:** Modellens fødsels- og dødsår skrives kun som oplysning, når opdelingen læser det samme år. Dens læsning er stram for at beskytte dem, der kan leve, og siger
+  »ved ikke« ved ethvert ukendt ord efter årstallet. I Ahlefeldt-bogen stod 150 fødsler og 280 dødsfald derfor kun i teksten, uden at noget var forkert.
+- **Reglen:** Kan alle årstal i posten læses, og er de senest 1850, er året bekræftet, når mærket står præcis én gang i personens eget afsnit før vielsen, ingen anden er nævnt
+  før det, leddet har ét årstal uden tvivl eller interval, og modellens værdi står ordret om mærket. Et ord som »falden« tæller kun, når det åbner sit led, for ellers kan det
+  være en navngiven andens død. Et årstal, der ikke kan læses (»12/3 98«, »19I4«), stopper reglen, for det kan være sent. Et kors, opdelingen selv tvivler på, bekræftes aldrig.
+- **Review:** Et uafhængigt review (Claude) sagde nej til første udgave, fordi den kunne bekræfte »da Per Fiktiv døde 1651«. Eksemplerne er nu test. I Ahlefeldt-bogen fandt det
+  ingen forkert person og intet forkert år blandt første udgaves 225 datoer.
+- **Slutreview (26/12):** reglen kunne stadig bekræfte »Arving efter Per Fiktiv, falden 1651« og »† 1680, efter Gravstenen 1681«. Nu stopper den, når leddet lige før mærket
+  nævner en anden ved navn, når leddet lige efter året tvivler, og når posten har et årstal med to cifre (»12 Marts 98«).
+- **Måling:** 176 datoer mere end uden reglen (de sidste stramninger kostede 30 rigtige). Nyere poster læses som før; de datoer, der mangler, sættes i Redaktionen.
+
+## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
+
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (`private.foraelder_vielser`).
+
+- **Fejlen:** Var en forælder gift to gange, og kunne importen kun navngive den ene ægtefælle, blev hun mor til alle børnene, også når bogen ikke siger, hvilket ægteskab de er af. Vielsen uden brugbart navn har ingen parter og blev derfor ikke talt.
+- **Reglen:** Alle ikke-afviste vielser i forælderens post tælles. Er der mere end én, og siger bogen ikke hvilken, får barnet kun den kendte forælder, og moderen kan vælges i Redaktionen.
+- **Måling:** I den hele Ahlefeldt-bog skifter 12 børn i to flokke fra en mor, bogen ikke angiver, til ingen mor. Ingen andre børn ændres. Den opdigtede 1929-bog har fået en post, der er rød uden rettelsen.
+- **Kendte begrænsninger:** (1) Tager modellen ægtefællens eget andet ægteskab i en parentes med, tæller det også; børnene mister da moderen, men får aldrig en forkert. (2) Er en vielse slet ikke læst, og svarer redaktøren »ja, et ægteskab« på dækningskortet, får børn uden overskrift stadig den læste ægtefælle. Ahlefeldt har ingen af delene for poster med børn uden overskrift: de tre poster med et ulæst sted og ni sådanne børn er alle hustruens eget senere ægteskab. En regel, der altid fjernede moderen ved et ulæst sted, ville tage den rigtige mor fra dem.
+- **Den almindelige vej i prod** (`public.red_apply_reimport_family_create` uden profilvalget `mor_af_overskrift`) har samme hul og er ikke rettet her.
+
+## FORESLÅET: importen leder kun efter en ægtefælle at genbruge, når kilden har en tekstrevision (2026-12-25)
+
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (»Hastighed«).
+
+- **Problemet:** `private.write_relation_persona` ledte ved hvert ægteskab efter en ægtefælle, der kunne genbruges efter en tekstrevision, og læste alle påstande
+  igen for hver ægtefælle, der allerede var skrevet. Tiden voksede med kvadratet på antallet. I prøven med Ahlefeldts 1.380 poster tog hvert ægteskab
+  10 sekunder efter 300 og ville have holdt én transaktion åben i timer.
+- **Rettelsen:** opslaget køres kun, når kilden har en påstand, der er forældet af en tekstrevision. Betingelsen er et led i opslagets egen, så svaret er
+  uændret. Trinnets 725 ægtefæller tager nu under 2½ minut.
+- **Hvem det rammer:** alle udgaver. Den var for lille til at ses ved importen af Walstorp, Muggele og Revenfeld.
+- **Dækning:** `test-relation-persona-reuse.sql` og de øvrige importtests er grønne med og uden rettelsen.
+
+## FORESLÅET: en titel midt i ægtefællens navn tages ud, når en ældre udgave importeres (2026-12-25)
+
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger som D10 i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql`.
+
+- **Problemet:** de ældre årbøger skriver »Else Baronesse von Prøve«. Importen opretter ingen med en titel som navn, så ægtefællen skulle oprettes i hånden, og
+  børnene manglede så længe den ene forælder. Det gælder 76 af 827 vielser i Ahlefeldt og syv i Bardenfleth.
+- **Reglen:** præcis ét adelstitelord midt i navnet tages ud, så personen hedder »Else von Prøve«. Er der to titler, står titlen først eller sidst, eller
+  rummer navnet »til«, »og«, »af«, en fyrstetitel eller en stillingsbetegnelse, parkeres ægtefællen som hidtil. Den gælder kun kilder med den klassiske vielsesform; andre udgaver er uændrede.
+- **Bogens ord bevares:** omtalen i kildelaget er stadig ordret. Navnets bevis bærer en egen regel (`relationspersona-navn-v2`) og det udeladte ord.
+- **Virkningen** på hele Ahlefeldt: 71 navne bliver brugbare, set igennem enkeltvis, og 31 ægtefæller er tilbage til Redaktionen.
+- **Krav for hver ny bog:** de navne, reglen ændrer, ses igennem enkeltvis før godkendelsen. Reglen kender ikke et titelord, der er et slægtsnavn (»Peter Greve Hansen«), en
+  stilling foran titlen (»Hofdame Komtesse Else Prøve«) eller titler uden for listen (»Fyrstinde«, »Gräfin«, »Freifrau«, »Enkegrevinde«). Ingen af de sidste findes i Ahlefeldts vielser.
+- **Ændrer** Bardenfleths kendte grænse fra samme dato (importen opretter ingen med en titel i navnet), hvis de henter ændringen ind.
+- **Fravalgt:** et script, der opretter ægtefællerne gennem Redaktionens funktioner bagefter. Det ville gå uden om importens kontrol af dubletter, levende og kilde.
+
 ## BESLUTTET: importen forstår de ældre årbøgers »o. 1550« og »falden 1500« (blokken `import-dato-omkring`, 2026-12-25)
 
 - **Problemet:** DAA 1929 skriver »o.« for omkring og ofte »falden«, »dræbt«, »druknet« eller »skudt« i stedet for »†«. Datolæseren læste dem rigtigt,
@@ -23,12 +106,6 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Nye godser godkendes på én liste i arket,** før de oprettes. Fravalgt: en fast side i Redaktionen for et tocifret antal.
 - **Godser og embeder fra bogen kan rettes, men ikke fjernes, efter de 14 dage,** som hos Reventlow. Et embede på en forkert person eller institution kræver en særskilt rettelse.
 - **Kategorier uden forslag** (bisættelse, skilsmisse, dødsårsag, klosterindgang, fødenavn) bygges først, når en bog har dem.
-
-## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)
-
-- Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
-  [spec'en](superpowers/specs/2026-12-01-7b-samlet-importvej-design.md) lægger prod efter dem.
-- **Følge:** importen kan ikke længere fortrydes, og L2 og L3 skrives senere som tillæg til udgivne personer.
 
 ## BESLUTTET: læsereglen for fakta følger konklusionens status, og anon får EXECUTE på én private-funktion (2026-12-25)
 
@@ -140,10 +217,24 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   en kørsel, hvor alle ægtefæller manglede på grund af en fejl i et hjælpeprogram. Kun et facit lavet i hånden viste det. Begge er fundet før import.
 - **Hvorfor genkendelse på tværs:** slægterne giftede sig ind i hinanden. Problemet vokser med hver slægt og afgør, om »er vi i familie?« svarer rigtigt. Det er
   ikke målt endnu, hvor mange der bliver oprettet to gange.
-- **Andre kendte flaskehalse:** nye skrivemåder kan kræve en databaseændring; 90 af Ahlefeldts 827 vielser mangler et navn, importen kan bruge (66 på grund af en
-  titel i navnet), og ægtefællen skal oprettes i Redaktionen; ændringer i prod sker én ad gangen; nyere årbøger har flere nulevende.
+- **Andre kendte flaskehalse:** nye skrivemåder kan kræve en databaseændring; 102 af Ahlefeldts 827 vielser mangler et navn, importen kan bruge (76 på grund af en
+  titel i navnet), og med forslaget om titler midt i navnet (samme dato) er der 31 tilbage, som oprettes i Redaktionen; ændringer i prod sker én ad gangen; nyere årbøger har flere nulevende.
 - **Fravalgt:** at begynde på flere slægter nu og rette modellen undervejs. Så skal samme fejl findes og rettes i flere bøger på én gang.
 - **Uændret:** 7b er det aktive mål, og tillægget til præsenslisterne (#883) er næste mål efter 7b's første import.
+
+## BESLUTTET: Claude må udfylde håndarket for de seks i DAA 1948, der kan leve i dag (2026-12-25)
+
+- Projektejeren 25/12: »Du må gerne selv udfylde arket eller finde de svar du skal bruge«. Det ændrer 22/12's regel om, at de seks indtastes i hånden, og gælder kun dette ark.
+- De seks er stadig ikke med i faktaudtrækket, og positivlisten er uændret. Der er kun taget navn, fødsel og vielse med; stillinger er udeladt (invariant 8). Teksten er offentligt udgivet i 1948.
+- De oprettes fortsat som levende og er skjult for læsere. Svarfilen ligger kun lokalt.
+
+## BESLUTTET: ét program til prøveimport af en ældre udgave, kun mod en lokal kopi (2026-12-25)
+
+- `tools/ny-udgave/proeveimport.py` kører hele importen af en bog i den form, `references/udgaver/<bog>.json` beskriver. Programmet er navngivet efter opgaven, ikke efter bogen, og
+  erstatter den rækkefølge, der før kun stod i kædeprøven.
+- Det bygger på 7b's `importstart.py` og kan ikke pege på prod. Fravalgt: at udvide `importstart.py`, som er bundet til 7b's profiler og er i brug i prod.
+- Programmet lægger selv databaseudkastet i kopien, men kun når hver funktion, det ændrer, er præcis den, udkastet er skrevet til. Indførelse i prod er en særskilt beslutning.
+- Det kalder aldrig en model: gemte svar bindes til kildens nye id, og mangler ét, stopper kørslen.
 
 ## BESLUTTET: en præsensliste både opdaterer kendte personer og opretter nye; næste mål efter 7b's første import (#883, 2026-12-25)
 
@@ -265,6 +356,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Rammer:** ingen DDL, profilregistrering eller import. Roadmapets aktive mål (7b) er uændret, og Bardenfleth er stadig næste slægt.
 - **Repoet er offentligt:** bogtekst og navne fra stamtavlen ligger kun i den gitignorerede `work_1929_ahlefeldt/`. I repoet står kode, opdigtede
   testdata, antal og kontrolsummer.
+
+## BESLUTTET: ældre udgaver går gennem importvejen med regler valgt i profilen (Bardenfleth, DAA 1948, 2026-12-24)
+
+Projektejeren har godkendt [specen](superpowers/specs/2026-12-24-ny-udgave-bardenfleth-design.md). Intet af det er i prod.
+
+1. **Samme importvej som 7b.** Flok-nøgler, flok-henvisning, klassisk vielsesform og navneregel, dødsregel version 2 og svaret »kan leve« vælges i profilen.
+   Uden valget gælder reglerne for 2018-20 og 1939 uændret.
+2. **Personer, der kan leve i dag,** oprettes som levende og private, og deres tekst når aldrig en model. Projektejeren taster deres oplysninger ind.
+3. **Samme person i to poster eller udgaver** forbindes med `samme_som`, skrevet af importen selv, så begge tekster bevares, og importen kan fortrydes.
+4. **Modeludtræk kræver en positivliste:** posten skal stå på den med uændret tekst, og kilden skal være åben for leverandøren. DAA 1948 er kun åben for Claude.
 
 ## BESLUTTET: CI kører på main efter hver merge (#860 R39-34, 2026-12-23)
 

@@ -425,3 +425,84 @@ def test_strukturprofilens_manifest_gaar_igennem_byggeren():
         m = bim.build_manifest(pakke, skriver, {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": [element]},
                                import_id="0b9c7a52-5d1e-4c1a-9f00-000000000011")
         assert [o["dependency_class"] for o in m["operations"]] == ["structure_create"]
+
+
+# --- valg for en ældre udgave ------------------------------------------------------------------------------------------
+
+def _sql_profilregler():
+    """Rækkerne (nøgle, værdi, gyldig) fra databaseudkastets egen test, så de to sider ikke kan være uenige."""
+    import re
+    tekst = (REPO_ROOT / "tests/sql/test-ny-udgave-klassisk.sql").read_text(encoding="utf-8")
+    blok = tekst[tekst.index("FOR r IN SELECT * FROM (VALUES"):tekst.index(") x(noegle,vaerdi,gyldig) LOOP")]
+    return [(n, json.loads(v), g == "true") for n, v, g in re.findall(r"\('([a-z_]+)','([^']*)',(true|false)\)", blok)]
+
+
+def _rygrad_med(**valg):
+    raw = _rå("daa-2018-20-r2-rygrad-v1.json")
+    raw["writer_config"].update(valg)
+    return raw
+
+
+def _gyldig(tmp_path, raw):
+    try:
+        rp.load_profile(write(tmp_path, raw))
+    except rp.ProfileError:
+        return False
+    return True
+
+
+def test_valgene_har_samme_udfald_som_i_databasen(tmp_path):
+    raekker = _sql_profilregler()
+    assert len(raekker) >= 19 and {n for n, _, g in raekker if g} == set(rp.WRITER_CONFIG_VALG) - {"doedsregel_version"}
+    for noegle, vaerdi, gyldig in raekker:
+        assert _gyldig(tmp_path, _rygrad_med(**{noegle: vaerdi})) is gyldig, (noegle, vaerdi)
+
+
+@pytest.mark.parametrize("valg, gyldig", [
+    ({"doedsregel_version": 2}, False), ({"doedsregel_version": 2, "kan_leve": True, "mor_af_overskrift": True}, False),
+    ({"doedsregel_version": 2, "uafklarede_forslag": True}, True), ({"doedsregel_version": 2, "forslag_ophav": "menneske"}, True),
+    ({"doedsregel_version": 2, "uafklarede_forslag": 1}, False), (dict(rp.WRITER_CONFIG_VALG), True), ({}, True)])
+def test_doedsregel_to_kraever_en_kontrol_bag_oplysningerne(tmp_path, valg, gyldig):
+    assert _gyldig(tmp_path, _rygrad_med(**valg)) is gyldig
+
+
+def _ocr_profil(**metadata):
+    raw = profile_dict()
+    del raw["pdf_sha256"], raw["pdftotext_args"]
+    raw["writer_config"].update(rendition_kind="ocr_text",
+                                rendition_metadata={"edition": "fixture", "kilde_sha256": "c" * 64, "pages": [3, 4], **metadata})
+    return raw
+
+
+def test_korrekturlaest_tekst_har_kontrolsum_og_sider(tmp_path):
+    import build_source_evidence_rendition as rend
+    assert rend.profile_pages(rp.load_profile(write(tmp_path, _ocr_profil()))) == [3, 4]
+    for felt in ("kilde_sha256", "pages"):
+        raw = _ocr_profil()
+        del raw["writer_config"]["rendition_metadata"][felt]
+        assert not _gyldig(tmp_path, raw), felt
+    for metadata in ({"kilde_sha256": "x"}, {"pages": []}, {"pages": [4, 3]}, {"pdf_sha256": "a" * 64}, {"pdftotext_version": "1"}):
+        assert not _gyldig(tmp_path, _ocr_profil(**metadata)), metadata
+    for felt in ({"pdf_sha256": "a" * 64}, {"pdftotext_args": profile_dict()["pdftotext_args"]}):
+        assert not _gyldig(tmp_path, {**_ocr_profil(), **felt}), felt
+    pdf = profile_dict()
+    pdf["writer_config"]["rendition_metadata"]["kilde_sha256"] = "c" * 64
+    assert not _gyldig(tmp_path, pdf)
+
+
+def test_flokformens_opstilling_staar_kun_ved_en_korrekturlaest_tekst(tmp_path):
+    valg = {"flok_form": "fortloebende", "flok_rettelser_sha256": "d" * 64}
+    assert _gyldig(tmp_path, _ocr_profil(**valg)) and _gyldig(tmp_path, _ocr_profil(flok_form="fortloebende"))
+    for forkert in ({"flok_form": ""}, {"flok_form": 1}, {"flok_rettelser_sha256": "x"}, {"flok_rettelser_sha256": None}):
+        assert not _gyldig(tmp_path, _ocr_profil(**forkert)), forkert
+    pdf = profile_dict()
+    pdf["writer_config"]["rendition_metadata"].update(valg)
+    assert not _gyldig(tmp_path, pdf)
+
+
+def test_slaegtskoden_hoerer_kun_til_flokformen(tmp_path):
+    raw = _rå("daa-2018-20-r2-header-v1.json")
+    assert not _gyldig(tmp_path, {**raw, "header_profile": {**raw["header_profile"], "slaegtskode": "PX"}})
+    flok = {**raw["header_profile"], "grammar": rp.FLOK_FORM}
+    assert not _gyldig(tmp_path, {**raw, "header_profile": flok})
+    assert _gyldig(tmp_path, {**raw, "header_profile": {**flok, "slaegtskode": "PX"}})

@@ -22,10 +22,24 @@
 -- Resten er ikke i databasen og leveres af driveren fra en pinnet fil: `disposition` (redaktørens afgørelser) og `par`
 -- (krydstjek_placering); `oprettelsesposter` afledes af driveren af gatens klynge_id og `stamtavle_personas`. De er tomme her.
 \set QUIET on
+-- Ægteskabsmarkørerne i kildens egen sprogform, som dækningsgaten; formen kommer med databaseændringen til ældre udgaver.
+SELECT to_regprocedure('private.kildens_vielsesform(bigint)') IS NOT NULL AS har_vielsesform \gset
+\if :har_vielsesform
+  \set markoerer 'CASE WHEN private.kildens_vielsesform((SELECT source_id FROM i)) = ''klassisk'' THEN private.aegteskab_markoerer_klassisk(co.verbatim_text) ELSE private.aegteskab_markoerer(co.verbatim_text) END'
+\else
+  \set markoerer 'private.aegteskab_markoerer(co.verbatim_text)'
+\endif
+-- Dødsgrundlaget efter profilens regelversion, som skriverne; uden databaseændringen til ældre udgaver findes kun regel 1.
+SELECT to_regprocedure('private.doedsgrundlag_for_persona(uuid,jsonb)') IS NOT NULL AS har_doedsregel \gset
+\if :har_doedsregel
+  \set doedsgrundlag 'private.doedsgrundlag_for_persona(p.persona_id, pr.konfig)'
+\else
+  \set doedsgrundlag '(SELECT private.person_from_persona_grundlag(p.persona_key, af.aar, af.faktum, pr.graense) FROM private.persona_aar_og_faktum(p.persona_id) af)'
+\endif
 BEGIN READ ONLY;
 SELECT set_config('request.jwt.claim.sub', :'actor', true) IS NOT NULL AS ok \g /dev/null
 WITH i AS (SELECT * FROM private.creation_import WHERE id = :'import_id'::uuid),
-pr AS (SELECT w.writer_config->>'persona_key_prefix' AS praefiks, (w.writer_config->>'doedsgraense')::integer AS graense
+pr AS (SELECT w.writer_config->>'persona_key_prefix' AS praefiks, w.writer_config AS konfig, (w.writer_config->>'doedsgraense')::integer AS graense
          FROM i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) e
          JOIN private.reimport_writer_profile w ON w.source_id = i.source_id AND w.profile_id = e->>'profile_id'
           AND w.profile_sha256 = e->>'profile_sha256'
@@ -44,8 +58,8 @@ d AS (SELECT p.felt, p.noegle,
                 JOIN private.source_record_occurrence oc ON oc.id = ac.occurrence_id
                WHERE r.source_id = (SELECT source_id FROM i) AND r.record_key = p.noegle
                  AND NOT EXISTS (SELECT 1 FROM private.source_observation o WHERE o.occurrence_id = oc.id AND o.observation_kind LIKE 'header%')) AS tekster,
-             private.person_from_persona_grundlag(p.persona_key, af.aar, af.faktum, pr.graense) AS grund
-        FROM p CROSS JOIN pr CROSS JOIN LATERAL private.persona_aar_og_faktum(p.persona_id) af),
+             :doedsgrundlag AS grund
+        FROM p CROSS JOIN pr),
 s3 AS (SELECT b.id AS batch_id, a.manifest_text_sha256
          FROM i JOIN private.creation_import_batch c ON c.import_id = i.id AND c.import_finaliseret
          JOIN private.reimport_batch b ON b.id = c.batch_id AND b.status = 'finalized' AND b.expected_counts ? 'interpretation_proposals'
@@ -74,7 +88,7 @@ rec AS (SELECT r.id, r.record_key FROM private.source_record r
 ank AS (SELECT DISTINCT rec.id, oc.id AS occurrence_id, oc.occurrence_key
           FROM rec JOIN private.source_record_anchor_current ac ON ac.source_record_id = rec.id AND ac.decision_status = 'accepted'
           JOIN private.source_record_occurrence oc ON oc.id = ac.occurrence_id),
-kl AS (SELECT ank.id, ank.occurrence_key, co.clause_ordinal, co.verbatim_text, private.aegteskab_markoerer(co.verbatim_text) AS m,
+kl AS (SELECT ank.id, ank.occurrence_key, co.clause_ordinal, co.verbatim_text, :markoerer AS m,
               (SELECT count(*) FROM private.interpretation_observation io
                  JOIN private.interpretation_current ic ON ic.id = io.interpretation_id AND ic.predicate = 'relation.marriage' AND ic.status <> 'rejected'
                 WHERE io.observation_id = co.id AND io.evidence_role = 'supporting' AND io.ordinal = 1)::integer AS n

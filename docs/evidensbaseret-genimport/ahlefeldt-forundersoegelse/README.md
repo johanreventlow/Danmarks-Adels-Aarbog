@@ -86,8 +86,35 @@ kors og vielser går op. 169 poster, hvor læserne var uenige eller et mærke ik
 - 40 kontroludslag og 20 poster med udækkede mærker er tilbage. Alle er set efter mod posten: forlovelser, omtalte tredjepersoner, ægteskaber
   uden ordet »gift« og bogens egne trykfejl.
 
-**Ikke klar til import.** Evidenskæden kræver kilde-id'er, manifester og en registreret profil, som først kan laves efter 7b. Ordrette datoer er ikke
-omsat til datogrænser. Steder, godser og ægtefæller er ikke afstemt med databasen.
+**Bruges ikke til importen.** Importen kræver, at hver oplysning er bundet til bestemte klausuler i bogens tekst. Dette udtræk er bundet til hele posten
+og kan ikke omsættes. Alle poster udtrækkes derfor igen i importens form; det gamle udtræk bruges som uafhængig kontrol af det nye. Forløbet står i
+[planen](../../superpowers/plans/2026-12-24-ahlefeldt-import.md) og valgene i [tillægget](../../superpowers/specs/2026-12-24-ahlefeldt-tillaeg-design.md).
+
+## Prøveimport af hele bogen (2026-12-26)
+
+Hele bogen er kørt gennem importkæden på en lokal engangsbase, fra kildetekst til aktivering, skjul og fortryd. Der er intet skrevet i prod.
+
+| | Antal |
+|---|---|
+| Personer (som ventet ud fra bogen) | 2.132 |
+| Heraf mulige nulevende, skjult | 59 |
+| Familier / børn i familier | 796 / 1.355 |
+| Poster med placering / stamfædre koblet som samme person | 1.380 / 14 |
+| Fødsler / dødsfald som datofakta på slægtens egne poster | 932 / 640 |
+
+- **Forældre:** ingen børn har andre forældre end i opdelingen. 94 børn har kun den ene forælder i basen, og 10 (flokkene VI.7.II og X.7.III) har ingen,
+  fordi faderens post ikke henviser til dem. De rettes i Redaktionen.
+- **Gæst i den aktiverede kopi:** 0 fakta, familierækker, relationer og tekster om de 59.
+- **Datoer:** 74 fødsler og 269 dødsfald står kun i teksten: 224 er uafklarede, 107 er ikke en ren dato (fx med sted), og 12 har kun dag og måned.
+  De står med bogens ord på en privat liste til Redaktionen. Reglen for poster, hvor alle årstal er senest 1850, giver 206 af datoerne
+  (beslutningsudkast i `docs/decisions.md`).
+- **Det langsomme trin er forklaret og rettet i udkastet (26/12).** Skrivningen af de 2.950 navne og datoer tog 54 minutter i én transaktion. Målt på kopier af basen
+  lige før trinnet, på en travl maskine, var der to årsager:
+  - `private.validate_interpretation_promotion_items` fandt den nyeste version af alle fortolkninger, hver gang den skulle bruge én. Prisen vokser med hele
+    basen og rammer derfor også prod. Rettet i udkastet: 0 forskelle i 1.965 svar mod den gamle udgave. Alene uden prøven først: 814 sekunder før rettelsen.
+  - Prøven ruller sine rækker tilbage, og autovacuum noterer så 0 rækker i `fact`, `assertion` og `conclusion`. Databasen læser dem derefter helt igennem ved
+    hvert faktum. Det sker kun, når tabellerne er tomme i forvejen, som i den syntetiske base; det skal bekræftes på en kopi af prod.
+  - Med rettelsen og uden den forkerte statistik: 323 sekunder for hele trinnet efter en prøve, heraf ca. 50-90 sekunder til afslutningen.
 
 ## DAA 1982-84
 
@@ -157,7 +184,7 @@ Anderledes, og dækket af den valgfrie form `fortloebende` i `segment_flok.py` (
 
 ## Mangelliste til importvejen
 
-Holdt op mod specen for ældre udgaver (Bardenfleth-sessionens udkast 2026-12-24, ikke godkendt endnu). Specen udvides ikke med dem nu. Tallene er
+Holdt op mod specen for ældre udgaver. Listen er fra forundersøgelsen; hvordan hvert forhold løses, står i tillægget ovenfor. Tallene er
 grove og kommer fra det urettede tekstlag, undtagen nr. 1, 2, 6 og 7, som er målt på den færdige opdeling. »Afgørelse« kræver en ny regel og projektejerens svar; »form« er en sprogform eller et testtilfælde.
 
 | # | Forhold i 1929 | Omfang | Art |
