@@ -101,8 +101,18 @@ def test_en_navngiven_andens_doed_bekraeftes_ikke():
         ("3. Ole Prøve, faldt 1651 i Unaade.", "faldt 1651"),
         ("3. Ole Prøve, var død før 1651.", "død før 1651"),
         ("3. Ole Prøve, nævnes ikke som død 1651.", "død 1651"),
+        ("3. Ole Prøve, Arving efter Per Fiktiv, falden 1651.", "falden 1651"),
+        ("3. Ole Prøve, arvede Gaarden efter Per Fiktiv † her 1629.", "† her 1629"),
+        ("3. Ole Prøve, arvede Gaarden efter Per † her 1629.", "† her 1629"),
+        ("3. Ole Prøve, efterfulgte Per Fiktiv, død 1650.", "død 1650"),
+        ("3. Ole Prøve, hvis Ven Per Fiktiv, henrettet 1650, var Ejer.", "henrettet 1650"),
+        ("3. Ole Prøve, solgt til Per von Fiktiv, dræbt 1651 ved Testby.", "dræbt 1651 ved Testby"),
+        ("3. Ole Prøve, ihjelslog 1650 Per Fiktiv.", "ihjelslog 1650"),
+        ("3. Ole Prøve, falden i Unaade 1651.", "falden i Unaade 1651"),
     ):
         assert _aar("person.death", tekst, vaerdi) is None, tekst
+    assert _aar("person.death", "3. Else Prøve, indskr. i Testby Kloster † her 1712.", "† her 1712") == 1712      # et sted er ikke en person
+    assert _aar("person.death", "3. Ole Prøve, ihjelslagen 1650.", "ihjelslagen 1650") == 1650
     assert _aar("person.death", "3. Ole Prøve, falden 1651 ved Prøveby.", "falden 1651") == 1651
     assert _aar("person.death", "3. Ole Prøve, var Major og døde 1651.", "døde 1651") is None          # koster lidt, men er sikkert
     assert _aar("person.death", "3. Ole Prøve (Broder til Per Fiktiv) † 1651.", "† 1651") == 1651       # parentesen er ikke afsnittets
@@ -128,3 +138,14 @@ def test_modellens_vaerdi_skal_staa_ved_maerket_med_sit_forbehold():
     assert _aar("person.death", "3. Ole Prøve † her 12 Maj 1651.", "† 3 Juni 1651") is None
     assert _aar("person.death", "3. Ole Prøve, Major 1651 † her 1651.", "Major 1651") is None
     assert _aar("person.death", "3. Ole Prøve † før 1651.", "† før 1651") == 1651
+
+
+def test_tvivl_lige_efter_aaret_og_aarstal_med_to_cifre_stopper():
+    for praedikat, tekst, vaerdi in (
+        ("person.death", "3. Ole Prøve, f. 1622 † 1680, efter Gravstenen 1681.", "† 1680"),
+        ("person.birth", "3. Ole Prøve, f. 1622; ifølge Kirkebogen 1623.", "f. 1622"),
+        ("person.death", "3. Else Prøve, Stiftsdame i Testby 1 Maj 14, opkaldt efter Else Fiktiv † her 1850.", "† her 1850"),
+        ("person.death", "3. Ole Prøve, Fændrik 12 Marts 98 † her 1700.", "† her 1700"),
+    ):
+        assert _aar(praedikat, tekst, vaerdi) is None, tekst
+    assert _aar("person.birth", "3. Ole Prøve, f. 1622 i Testby † 1680, bis. i Prøveby(?).", "f. 1622 i Testby") == 1622      # tvivlen er om begravelsen

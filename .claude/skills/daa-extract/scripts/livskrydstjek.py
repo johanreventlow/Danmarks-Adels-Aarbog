@@ -18,12 +18,15 @@ _DOED = frozenset({"person.death", "person.burial"})
 GAMMEL_GRAENSE = 1850
 _MAERKER = {
     "person.birth": re.compile(r"(?<!\w)(?:f\.|[Ff]ødt(?!\w))"),
-    "person.death": re.compile(r"†|(?<!\w)(?:[Dd]øde?|[Ff]alden|[Ff]aldt|[Dd]ræbt|[Dd]ruknede?|[Dd]ruknet|[Ii]hjel\w*|[Mm]yrdet|[Hh]enrettet)(?!\w)"),
+    "person.death": re.compile(r"†|(?<!\w)(?:[Dd]øde?|[Ff]alden|[Ff]aldt|[Dd]ræbt|[Dd]ruknede?|[Dd]ruknet|[Ii]hjel(?!sl(?:og|aar|år)|st[aø]k|skød)\w*|[Mm]yrdet|[Hh]enrettet)(?!\w)"),
 }
 _BLOED_TVIVL = re.compile(TVIVL_ORD + r"|(?<!\w)(?:[Vv]ist|[Vv]el|[Ss]iges|[Ss]kal|[Mm]ulig|[Ii]kke|[Ee]fter andre|[Ee]l\.|[Ee]ller)(?!\w)")
 _INTERVAL = re.compile(r"\d{4}\s*(?:[—–/-]|(?:og|til|el\.|ell\.|eller)(?!\w))\s*\d|(?<!\w)[Mm]ellem(?!\w)")
-#: »12/3 98«, »19I4«, »1 914«, »16..«: et årstal, _AAR ikke ser, kan være sent.
-_ULAESELIGT_AAR = re.compile(r"\d{1,2}\s*/\s*\d{1,2}[ .]+\d{2}(?!\d)|(?<!\w)(?=[\dIlOo]{4}(?!\w))(?=\w*\d)(?=\w*[IlOo])[1Il2][\dIlOo]{3}|(?<![\d.,])[12] \d{3}(?![\d.])|(?<!\d)1\d\.\.|['’]\d{2}(?!\d)")
+#: »12/3 98«, »12 Marts 98«, »19I4«, »1 914«, »16..«: et årstal, _AAR ikke ser, kan være sent.
+_ULAESELIGT_AAR = re.compile(r"\d{1,2}\.? *(?:Jan|Feb|Mar|Apr|Maj|Jun|Jul|Aug|Sep|Okt|Nov|Dec)\w*\.? +\d{2}(?!\d)|\d{1,2}\s*/\s*\d{1,2}[ .]+\d{2}(?!\d)|(?<!\w)(?=[\dIlOo]{4}(?!\w))(?=\w*\d)(?=\w*[IlOo])[1Il2][\dIlOo]{3}|(?<![\d.,])[12] \d{3}(?![\d.])|(?<!\d)1\d\.\.|['’]\d{2}(?!\d)")
+_NAVN = r"[A-ZÆØÅ][a-zæøåéüö]+"
+#: En anden kan være nævnt: et fuldt navn (»Oberst Per Fiktiv«) efter personens eget led, eller ét navn efter et ord, der peger på en person (»efter Per«).
+_NAVNGIVEN = re.compile(rf"(?<!\w){_NAVN} +(?:(?:v\.|von|de|van) +)?(?!(?:Kirke|Kloster|Slot|Skole|Sogn|Amt|Stift|Kapel|Hospital|Fæstning)(?!\w)){_NAVN}|(?<!\w)(?:efter|for|med|mod|hos|under|hvis|fulgte|efterfulgte|dræbte|solgt til) +{_NAVN}")
 _GRAENSE = re.compile(r"(?<!\w)(?:før|inden|senest|efter|tidligst)(?!\w)", re.I)
 
 
@@ -43,6 +46,13 @@ def _gammel_post_aar(praedikat: str, tekst: str, vaerdi: str) -> int | None:
     start, slut = maerker[0].span()
     foran, led = egen[:start], re.match(r"[^†;,]*", egen[slut:])[0]
     sidste = re.split(r"[;,]", foran)[-1]
+    # Leddet lige før mærket må ikke nævne en anden ved navn (»Arving efter Per Fiktiv, falden 1651«).  Postens første led er personens eget navn.
+    foerste = re.match(r"[^;,]*", foran).end()
+    naboled = max(foerste, re.search(r"[^;,]*(?:[;,][^;,]*)?$", foran).start())
+    # Tvivl i leddet lige efter gælder også året (»† 1680, efter Gravstenen 1681«); masken er lige så lang som teksten.
+    hale = re.match(r"[^†;,]*(?:[;,][^†;,]*)?", egen[slut:]).end()
+    if _NAVNGIVEN.search(foran, naboled) or re.search(TVIVL_ORD, tekst[slut:slut + hale]):
+        return None
     if _anden_foer(foran) or re.search(r"(?<!\w)(?:der|som|hvis|hvor|da)\s*$", foran) or re.search(r"(?<!\w)(?:vel|maaske|vistnok|vist) den(?!\w)", foran):
         return None
     if egen[start] != "†" and praedikat == "person.death" and not re.fullmatch(r"\s*(?:og\s*)?", sidste):
@@ -52,7 +62,7 @@ def _gammel_post_aar(praedikat: str, tekst: str, vaerdi: str) -> int | None:
     fundet = _AAR.findall(led)
     if len(fundet) != 1 or efter or _AAR.findall(tekst[slut:slut + len(led)]) != fundet or _BLOED_TVIVL.search(ordret) or _INTERVAL.search(ordret):
         return None
-    if re.search(r"(?<!\w)faldt(?!\w)", egen[start:slut], re.I) and re.search(r"(?<!\w)i (?:Unaade|Unåde|Benet|Armen)(?!\w)", led):
+    if re.search(r"(?<!\w)fald(?:t|en)(?!\w)", egen[start:slut], re.I) and re.search(r"(?<!\w)i (?:Unaade|Unåde|Benet|Armen)(?!\w)", led):
         return None
     steder = [m.start() for m in re.finditer(re.escape(vaerdi), tekst)]
     if not any(s <= start < s + len(vaerdi) for s in steder) or _GRAENSE.findall(led) != _GRAENSE.findall(vaerdi):
