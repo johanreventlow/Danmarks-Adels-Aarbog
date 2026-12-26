@@ -150,6 +150,15 @@ async function loggetUd() {
 }
 
 describe('logout udefra lukker straks', () => {
+  test('»Log ud« i redaktionen slår »Ret denne side« fra (#552)', async () => {
+    window.sessionStorage.setItem('daa.ret-til', '1');
+    render(<App />);
+    await iRo();
+    await act(async () => { fireEvent.click(screen.getByText('Log ud')); });
+    expect(mocks.signOut).toHaveBeenCalled();
+    expect(window.sessionStorage.getItem('daa.ret-til')).toBeNull();
+  });
+
   test('ugemt tekst: intet bliver stående, og vagten er væk', async () => {
     render(<App />);
     await skriv();

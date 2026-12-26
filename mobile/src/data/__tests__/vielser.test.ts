@@ -110,7 +110,7 @@ describe('vielse pr. ægtefælle', () => {
     expect(vielsesFamilier(m.indexes, 'A')).toEqual(['1', '2', '3']);
     const ud = vielseVisningPrAegtefaelle(familieIderForPerson(m.indexes, 'A').aegteskaber,
       { '1': '⚭ 1667', '2': '⚭ 21. juli 1667', '3': '⚭ ca. 1690' }, {}, []);
-    expect(ud).toEqual({ B: { tekst: '⚭ 21. juli 1667', noter: [] }, C: { tekst: '⚭ ca. 1690', noter: [] } });
+    expect(ud).toEqual({ B: { familyId: '2', tekst: '⚭ 21. juli 1667', noter: [] }, C: { tekst: '⚭ ca. 1690', noter: [] } });
   });
 });
 

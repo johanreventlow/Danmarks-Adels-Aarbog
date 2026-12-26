@@ -17,7 +17,7 @@ END $t$;
 SELECT set_config('fix423.m', :'m', true), set_config('fix423.sha', :'poster_sha', true),
        set_config('request.jwt.claim.sub', coalesce((SELECT p.id::text FROM public.profiles p
          WHERE p.rolle='redaktion' ORDER BY p.id LIMIT 1),''), true) \g /dev/null
-SELECT :'m'::jsonb->>'source_id' AS src \gset
+SELECT :'m'::jsonb->>'source_id' AS src, coalesce(:'m'::jsonb->>'slaegt','') AS slaegt \gset
 
 CREATE TEMP TABLE fix423_post ON COMMIT DROP AS
 SELECT p->>'record_key' AS record_key, p, r.id AS record_id, a.n AS ankre, h.n AS helposter, h.obs AS basis_obs,
@@ -28,7 +28,9 @@ SELECT p->>'record_key' AS record_key, p, r.id AS record_id, a.n AS ankre, h.n A
   FROM jsonb_array_elements(:'m'::jsonb->'poster') p
   LEFT JOIN private.source_record r ON r.source_id=:src AND r.record_key=p->>'record_key'
   LEFT JOIN public.person_external_id pe ON pe.source_id=:src AND pe.record_key=p->>'record_key'
-  LEFT JOIN public.lineage_scheme ls ON ls.source_id=:src AND ls.kind='stamtavle'
+  -- Kilden kan have flere slægters stamtavler (trin 7b); linjekoden slås kun op i filens egen slægt.
+  LEFT JOIN (public.lineage_scheme ls JOIN public.slaegt sl ON sl.id=ls.slaegt_id AND sl.navn=:'slaegt')
+    ON ls.source_id=:src AND ls.kind='stamtavle'
   LEFT JOIN public.lineage_scheme_entry e ON e.scheme_id=ls.id AND e.code=p->>'entry_code'
   LEFT JOIN LATERAL (SELECT count(*) AS n FROM private.source_record_anchor_current ac
                       WHERE ac.source_record_id=r.id AND ac.decision_status='accepted') a ON true
@@ -44,19 +46,23 @@ SELECT p->>'record_key' AS record_key, p, r.id AS record_id, a.n AS ankre, h.n A
   LEFT JOIN private.source_persona_identity i ON i.source_persona_id=s.persona_id AND i.decision_status='accepted';
 ANALYZE fix423_post;
 
--- Antal og sha256 over de placeringer i kilden, der ikke hører til filens poster (samme tekst som byg.py). Afgørelsernes
--- status og version er med i den anden hash, så også en ændret afgørelse opdages mellem før og efter.
+-- Antal og sha256 over de placeringer i filens slægt, der ikke hører til filens poster (samme tekst som byg.py). Afgørelsernes
+-- status og version er med i den anden hash, så også en ændret afgørelse opdages mellem før og efter; den dækker alle
+-- slægter i kilden.
 CREATE OR REPLACE FUNCTION pg_temp.fix423_oevrige(OUT antal bigint, OUT sha text, OUT afgoerelser text) LANGUAGE sql AS $f$
-  SELECT count(*), encode(extensions.digest(coalesce(string_agg(x.t, E'\n' ORDER BY x.t COLLATE "C"),''),'sha256'),'hex'),
+  SELECT count(*) FILTER (WHERE x.egen),
+         encode(extensions.digest(coalesce(string_agg(x.t, E'\n' ORDER BY x.t COLLATE "C") FILTER (WHERE x.egen),''),'sha256'),'hex'),
          md5(string_agg(x.d, E'\n' ORDER BY x.d COLLATE "C"))
     FROM (SELECT concat_ws('|', r.record_key, e.code, coalesce(rp.printed_number,''), coalesce(rp.generation_local::text,''),
                    coalesce(rp.generation_label_raw,''), coalesce(rp.generation_global::text,''), coalesce(rp.kuld_label,''),
                    array_to_string(rp.section_path,',')) AS t,
+                 sl.navn=current_setting('fix423.m')::jsonb->>'slaegt' AS egen,
                  (SELECT string_agg(d::text,'#' ORDER BY d.version) FROM private.source_record_placement_decision d
                    WHERE d.placement_id=rp.id) AS d
             FROM private.source_record_placement rp
             JOIN private.source_record r ON r.id=rp.source_record_id
             JOIN public.lineage_scheme_entry e ON e.id=rp.scheme_entry_id
+            JOIN public.slaegt sl ON sl.id=e.slaegt_id
            WHERE r.source_id=(current_setting('fix423.m')::jsonb->>'source_id')::bigint
              AND r.record_key NOT IN (SELECT f.record_key FROM pg_temp.fix423_post f)) x
 $f$;

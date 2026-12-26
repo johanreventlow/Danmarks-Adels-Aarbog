@@ -1,6 +1,6 @@
 // Personen samlet på én side for redaktionen (#552, etape 2): alle trykte udgaver af samme person i læserens rækkefølge, med
 // bøgernes egne ord ved siden af. Siden viser; rettelserne sker gennem kontrakten med arbejdsbordet (Redaktion.tsx).
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { kanFortrydesTekst, leveaarForGruppe, type BioSourceVersionV2, type RedaktionsLinje } from '@daa/core';
 import { Link } from '../Link';
 import { navigate } from '../router';
@@ -15,6 +15,7 @@ import type { AendringTekst } from '../data/aendringTekst';
 import { konfTekst } from '../data/format';
 import { childrenOf, parentsOf } from '../data/model';
 import { personPath, redaktionPersonPath, redaktionSamletPath } from '../data/nav';
+import { udenRetIder, type RetMaal } from '../data/retAdresse';
 import type { PersonRelation, SourceRow } from '../data/redaktionRead';
 import { oversaetFejl, type Change } from '../data/redaktionWrite';
 import type { AppModel } from '../data/types';
@@ -24,6 +25,7 @@ import { Embeder, Godser } from './Forhold';
 import { HvadErGalt, type SideProps } from './HvadErGalt';
 import { embedeTekst, laeserensUdgaver, laeserGrundlag, synligeRaekker } from './laeserneSer';
 import { linjeNavn, LinjeListe, redaktionsLinjer, tilRettelse } from './LinjeListe';
+import { findLanding, kandidaterI, type Aabning, type Kandidat } from './retLanding';
 import { ugemteLinjer } from '../data/ugemt';
 import { findGruppe, hentPersonStatus, hentSamlet, rettemaalMedEvidens, type Gruppe, type PersonStatus, type Samlet } from './samletData';
 import { RetEjerforhold } from './svar/EjerforholdForm';
@@ -63,6 +65,9 @@ type Props = {
   kontrakt: SamletKontrakt;
   historikRaekke: string | null; // rækken, »Se historik« er på vej til: dens panel får ankeret
   onGammel: (id: string) => void;
+  tilbage?: string | null; // siden, man kom fra via »Ret«
+  retMaal?: RetMaal | null; // målet fra adressen, til det er brugt (`onRetBrugt`)
+  onRetBrugt?: () => void;
 };
 
 const SIDE = { padding: '24px 30px 90px', maxWidth: 1240 } as const;
@@ -118,7 +123,7 @@ function useHentet(model: AppModel, gruppe: Gruppe, revision: number): { hentet:
   return { hentet, fejl, henter, igen: () => setForsoeg((n) => n + 1) };
 }
 
-function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProevIgen }: Props & { model: AppModel; gruppe: Gruppe }) {
+function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProevIgen, tilbage, retMaal, onRetBrugt }: Props & { model: AppModel; gruppe: Gruppe }) {
   const smal = useSmalSkaerm('(max-width: 767px)');
   const { hentet, fejl, henter, igen } = useHentet(model, gruppe, kontrakt.revision);
   const [valg, setValg] = useState<string | null>(null); // null = Samlet
@@ -127,14 +132,42 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const udgaver = model.udgaver ?? [];
   const udgaveFor = (personId: string) => udgaver.find((u) => u.sourceId === model.udgaveForPersonRaekke?.[personId]) ?? null;
   // Panelet: »Ret« på en linje eller »Tilføj«. Linjen findes igen på nøglen eller et af faktaene, når siden er hentet på ny.
-  const [aabent, setAabent] = useState<{ slags: 'ret'; nr: number; noegle: string; factIds: string[]; navn: string } | { slags: 'tilfoej' | 'tilfoejEmbede'; nr: number } | { slags: 'retEmbede' | 'retEjerforhold'; nr: number; relationIds: number[]; navn: string } | null>(null);
+  const [aabent, setAabent] = useState<(Aabning & { nr: number }) | { slags: 'tilfoej' | 'tilfoejEmbede'; nr: number } | null>(null);
   const ret = aabent?.slags === 'ret' ? aabent : null;
   const udloeser = useRef<HTMLElement | null>(null);
   const side = useRef<HTMLDivElement>(null);
   const senestRettet = useRef<string | null>(null); // nøglen på den linje, »Ret« sidst stod åben på
   const retNr = useRef(0);
+  const harVaeretAaben = useRef(false);
+  const [vaelg, setVaelg] = useState<Kandidat[] | null>(null); // flere linjer passer på adressen
+  const [besked, setBesked] = useState<{ tekst: string; gammel: string | null } | null>(null); // hvorfor intet blev åbnet
+  const valgliste = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (vaelg) valgliste.current?.focus(); }, [vaelg]);
+  // Beskeden om, hvorfor intet blev åbnet, får fokus; lukkes den (eller valglisten), går fokus til linjen eller overskriften.
+  const beskedBoks = useRef<HTMLDivElement>(null);
+  const rullet = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!besked) return;
+    beskedBoks.current?.focus();
+    beskedBoks.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [besked]);
+  const tilbageTilLinjen = () => {
+    const maal = [udloeser.current, rullet.current].find((x) => x?.isConnected) ?? side.current?.querySelector('h1');
+    if (!maal) return;
+    if (maal.tagName !== 'BUTTON') maal.tabIndex = -1;
+    maal.focus();
+  };
+  const fjernRetIder = () => {
+    const uden = udenRetIder(id, window.location.search);
+    if (uden) navigate(uden, { replace: true, forbiVagt: true });
+  };
+  const fjernRetIderRef = useRef(fjernRetIder); // effekten herunder skal kun køre, når panelet skifter
+  fjernRetIderRef.current = fjernRetIder;
   useEffect(() => { // lukket: fokus tilbage til den knap, der åbnede (efter dialogens egen tilbagegivelse)
-    if (aabent) return;
+    // Redaktøren har selv en formular åben: valget og beskeden fra »Ret« er overhalet.
+    if (aabent) { harVaeretAaben.current = true; setVaelg(null); setBesked(null); return; }
+    // Formularen er lukket: id'erne fra »Ret« fjernes, så en genindlæsning ikke åbner den igen.
+    if (harVaeretAaben.current) fjernRetIderRef.current();
     // Er der skiftet til Samlet imens, er knappen tegnet på ny: så får linjens nye knap fokus.
     const knap = udloeser.current?.isConnected ? udloeser.current
       : udloeser.current && [...(side.current?.querySelectorAll<HTMLElement>('[data-ret]') ?? [])].find((k) => k.dataset.ret === senestRettet.current);
@@ -163,10 +196,25 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     maaling.suppler(aar === maaling.foer ? 'Leveårene er uændrede' : `Leveårene ændrede sig fra ${maaling.foer || 'ingen'} til ${aar || 'ingen'}`);
   }, [maaling, hentet, kontrakt.revision]);
 
+  // Landingen fra »Ret«: besluttes under render, når personen er hentet, og udføres bagefter.
+  const land = useRef<(() => void) | null>(null);
+  const harLandet = useRef(false); // også uden et svar fra forælderen udføres den kun én gang
+  useEffect(() => { const udfoer = land.current; land.current = null; udfoer?.(); });
+  const [rulTil, setRulTil] = useState<string | null>(null); // linjens `data-linje`
+  useEffect(() => {
+    if (!rulTil) return;
+    setRulTil(null);
+    const linje = [...(side.current?.querySelectorAll<HTMLElement>('[data-linje]') ?? [])].find((l) => l.dataset.linje === rulTil);
+    linje?.scrollIntoView?.({ block: 'center' });
+    rullet.current = linje ?? null;
+    udloeser.current = linje?.querySelector<HTMLElement>('[data-ret]') ?? null;
+    senestRettet.current = udloeser.current?.dataset.ret ?? null;
+  }, [rulTil]);
+
   if (!hentet) {
     return (
       <div style={SIDE}>
-        <Hoved navn={navn} aar="" id={id} laeserId={nyeste} onGammel={onGammel} />
+        <Hoved navn={navn} aar="" id={id} laeserId={nyeste} onGammel={onGammel} tilbage={tilbage} />
         {fejl ? <Besked tekst={`Personen kunne ikke hentes. ${fejl}`} onIgen={igen} henter={henter} /> : <Henter />}
       </div>
     );
@@ -237,6 +285,28 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     setValg(null);
     setAabent({ slags: 'ret', nr: ++retNr.current, noegle: l.noegle, factIds: rettemaalMedEvidens(l, samlet.evidens).map((m) => m.maal.factId), navn: navnPaa(l) });
   });
+  const udgavensRelationer = (udgave: string | null) => (udgave === null ? samlet.relationer
+    : samlet.relationer.filter((r) => { const u = udgaveFor(r.personId); return !u || u.sourceId === udgave; }));
+  const aabnKandidat = (k: Kandidat) => {
+    setVaelg(null);
+    setRulTil(k.linje);
+    if (k.aabn) { setAabent({ ...k.aabn, nr: ++retNr.current }); return; }
+    setBesked({ tekst: k.grund, gammel: k.gammel });
+  };
+  // Uden evidens kan intet åbnes: så venter målet på »Prøv igen«.
+  if (retMaal && !harLandet.current && samlet.evidens && (input || !retMaal.fakta)) {
+    land.current = () => {
+      harLandet.current = true;
+      const udgave = valgbare.some((u) => u.sourceId === retMaal.udgave) ? retMaal.udgave : null;
+      const fundne = findLanding(retMaal, udgave, (u) => kandidaterI({ input, samlet, standard, udgave: u, relationer: udgavensRelationer(u) }));
+      onRetBrugt?.();
+      if (aabent) return; // en formular, der er åbnet imens, erstattes ikke uden at spørge
+      setValg(fundne.kandidater.length ? fundne.udgave : udgave);
+      if (!fundne.kandidater.length) setBesked({ tekst: 'Linjen er ændret, siden du åbnede den. Find den her på siden.', gammel: null });
+      else if (fundne.kandidater.length > 1) setVaelg(fundne.kandidater);
+      else aabnKandidat(fundne.kandidater[0]);
+    };
+  }
   // Svarene regner på hele personen, også når kun én udgave vises.
   const alt = { linjer: input ? (valgt === null ? linjer : redaktionsLinjer(input, samlet.egne, standard, false)) : [], rows: input?.rows ?? [] };
   const felter = input && samlet.evidens ? tilfoejbareFelter(alt, nyeste, grundlag, input.foedtISlaegten === true) : null;
@@ -249,7 +319,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     maalLeveaar: (suppler) => setMaaling({ foer: grundlag ? leveaarForGruppe(grundlag.raekker).aar : '', suppler }),
     onGemt: async () => setAabent(null), onLuk: () => setAabent(null),
   };
-  const relationer = valgt === null ? samlet.relationer : samlet.relationer.filter((r) => { const u = udgaveFor(r.personId); return !u || u.sourceId === valgt; });
+  const relationer = udgavensRelationer(valgt);
   const udgaveNavn = (personId: string) => (flere ? udgaveFor(personId)?.label ?? null : null);
   const ord = (detail.bioVersions as (typeof detail.bioVersions[number] & Partial<BioSourceVersionV2>)[])
     .filter((v) => v.narrativeText.trim() !== '' && (valgt === null || (v.sourceId != null ? String(v.sourceId) === valgt : v.sourceLabel === valgbare.find((u) => u.sourceId === valgt)?.label)));
@@ -273,11 +343,11 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
 
   return (
     <div ref={side} style={panelAabent && smal ? { ...SIDE, paddingBottom: '62vh' } : SIDE}>
-      <Hoved navn={navn} aar={leveaarForGruppe(samlet.livsraekker).aar} id={id} laeserId={laeserId} laeserNote={laeserNote} onGammel={onGammel}>
+      <Hoved navn={navn} aar={leveaarForGruppe(samlet.livsraekker).aar} id={id} laeserId={laeserId} laeserNote={laeserNote} onGammel={onGammel} tilbage={tilbage}>
         {flere && (
           <div role="group" aria-label="Udgave" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {[{ sourceId: null, label: 'Samlet' }, ...valgbare].map((u) => (
-              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => { udloeser.current = null; setLukketMed(null); setAabent(null); setValg(u.sourceId); })}
+              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => { udloeser.current = null; setLukketMed(null); setAabent(null); setVaelg(null); setBesked(null); setValg(u.sourceId); })}
                 style={{ ...KNAP, borderColor: u.sourceId === valgt ? T.bordeaux : T.lineStrong, background: u.sourceId === valgt ? T.bordeaux : 'transparent', color: u.sourceId === valgt ? T.onBordeaux : T.inkSecondary }}>
                 {u.label}
               </button>
@@ -298,7 +368,21 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
             »Ret: {lukketMed.navn}« blev lukket, fordi {lukketMed.grund}.
             {lukketMed.tekst.map((t, i) => <div key={i} style={{ marginTop: 4, color: T.ink, userSelect: 'text' }}>{t}</div>)}
           </div>
-          <button type="button" onClick={() => setLukketMed(null)} style={KNAP}>Luk besked</button>
+          <button type="button" onClick={() => { setLukketMed(null); tilbageTilLinjen(); }} style={KNAP}>Luk besked</button>
+        </div>
+      )}
+      {besked && (
+        <div ref={beskedBoks} tabIndex={-1} role="alert" style={ADVARSEL}>
+          <span style={{ flex: '1 1 260px' }}>{besked.tekst}</span>
+          {besked.gammel && <GammelLink id={besked.gammel} onGammel={onGammel} />}
+          <button type="button" onClick={() => { setBesked(null); fjernRetIder(); tilbageTilLinjen(); }} style={KNAP}>Luk besked</button>
+        </div>
+      )}
+      {vaelg && (
+        <div ref={valgliste} tabIndex={-1} role="group" aria-label="Vælg linjen" style={{ ...ADVARSEL, borderColor: T.lineStrong, color: T.ink }}>
+          <span style={{ flexBasis: '100%' }}>Hvilken linje vil du rette?</span>
+          {vaelg.map((k) => <button key={k.linje} type="button" onClick={() => kontrakt.forladSikkert(() => aabnKandidat(k))} style={KNAP}>{k.tekst}</button>)}
+          <button type="button" onClick={() => { setVaelg(null); fjernRetIder(); tilbageTilLinjen(); }} style={{ ...KNAP, borderColor: 'transparent' }}>Luk</button>
         </div>
       )}
       {model.ufuldstaendig && <Besked tekst="Nogle af slægtens data kunne ikke hentes, så udgaver kan mangle på siden." onIgen={onProevIgen} />}
@@ -349,7 +433,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
 }
 
 // `laeserId`: rækken, »Vis som læser« åbner; gæster skal kunne se den.
-function Hoved({ navn, aar, id, laeserId, laeserNote, onGammel, children }: { navn: string; aar: string; id: string; laeserId: string; laeserNote?: string | null; onGammel: (id: string) => void; children?: ReactNode }) {
+function Hoved({ navn, aar, id, laeserId, laeserNote, onGammel, tilbage, children }: { navn: string; aar: string; id: string; laeserId: string; laeserNote?: string | null; onGammel: (id: string) => void; tilbage?: string | null; children?: ReactNode }) {
   return (
     <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '12px 26px' }}>
       <div style={{ flex: '1 1 280px', minWidth: 0 }}>
@@ -357,6 +441,7 @@ function Hoved({ navn, aar, id, laeserId, laeserNote, onGammel, children }: { na
         {aar && <div style={{ marginTop: 5, fontSize: 14, color: T.inkMuted }}>{aar}</div>}
       </div>
       {children}
+      {tilbage && <Link href={tilbage} style={LINK}>Tilbage til siden</Link>}
       <div>
         <Link href={personPath(laeserId)} style={LINK}>Vis som læser ↗</Link>
         {laeserNote && <div style={{ ...NOTE, maxWidth: 260 }}>{laeserNote}</div>}

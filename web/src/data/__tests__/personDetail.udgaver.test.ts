@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { godserTilVisning } from '@daa/core';
 
 const rel = { data: [] as unknown[], error: null as unknown };
 const paastande = { data: [] as unknown, error: null as unknown, kast: false };
@@ -128,6 +129,21 @@ describe('fetchPersonDetail: hvem har skrevet en oplysning', () => {
 });
 
 describe('fetchPersonDetail udgaveoplysninger', () => {
+  it('embede_fra_to_raekker: linjen bærer begge relationers id', async () => {
+    const r = { objekt_type: 'organisation', objekt_id: 7, rolle: 'Kammerherre', periode_raw: '1774', period_type: null };
+    rel.data = [{ id: -11, subjekt_id: 1, ...r }, { id: -12, subjekt_id: 2, ...r }];
+    const d = await fetchPersonDetail('1', ['1', '2']);
+    expect(d.offices).toEqual([{ label: 'Kammerherre · greve', period: '1774', rolle: 'Kammerherre', relationIds: ['-11', '-12'] }]);
+    // id'et er med i det samme opslag, ikke i et nyt
+    expect(kaldMod('relation')).toBe(1);
+  });
+  it('gods_to_perioder: godslinjen bærer begge id\'er, også fra en sammenlagt dublet', async () => {
+    const r = { subjekt_id: 1, objekt_type: 'estate', objekt_id: 3, rolle: 'ejer' };
+    rel.data = [{ id: -21, ...r, periode_raw: '1700-1710' }, { id: -22, ...r, periode_raw: '1720' }, { id: -23, ...r, periode_raw: '1720' }];
+    const d = await fetchPersonDetail('1');
+    expect(d.estates.map((e) => e.relationIds)).toEqual([['-21'], ['-22', '-23']]);
+    expect(godserTilVisning(d.estates, null, [], null).map((g) => [g.perioder, g.relationIds])).toEqual([['1700-1710, 1720', ['-21', '-22', '-23']]]);
+  });
   it('#530: et embede med period_type floruit vises som »nævnt som …«; perioden står urørt', async () => {
     rel.data = [
       { subjekt_id: 1, objekt_type: 'organisation', objekt_id: 7, rolle: 'Greve', periode_raw: '1333 (7. aug.)', period_type: 'floruit' },

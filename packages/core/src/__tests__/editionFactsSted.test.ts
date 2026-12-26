@@ -259,7 +259,7 @@ describe('byggUdgaveFakta: stedet som værdi (#687, V3)', () => {
     // valgt 2018-20 (kun sted): #731 stedet er linjens værdi, og 1939's dato står under »Kun i …« (uden sted, den har intet)
     const v18 = byggUdgaveFakta(inp, '1');
     expect(linje(v18, 'begravelse').map((l) => l.vaerdi)).toEqual(['Testrup Kirke']);
-    expect(v18.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: ['3. maj 1700'] }]);
+    expect(v18.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: ['3. maj 1700'], factIds: expect.any(Array) }]);
   });
 
   it('to forskellige steder i to udgaver: ægte uenighed vises som »skriver«/»Kun i …« med stedet som værdi (M6)', () => {
@@ -269,7 +269,7 @@ describe('byggUdgaveFakta: stedet som værdi (#687, V3)', () => {
     // flerværdi-type: »Kun i …«
     const c = r18({ faktatype: 'titel' }), d = r39({ faktatype: 'titel' });
     const w = byggUdgaveFakta(input([c, d], [[c, KIRKE], [d, SLOT]]), '1');
-    expect(w.kunI).toEqual([{ udgave: D39, faktatype: 'titel', vaerdier: ['Prøveholm Slot'] }]);
+    expect(w.kunI).toEqual([{ udgave: D39, faktatype: 'titel', vaerdier: ['Prøveholm Slot'], factIds: expect.any(Array) }]);
   });
 
   it('en død med kun sted bliver aldrig reference for relative datoer', () => {
@@ -457,7 +457,7 @@ describe('byggUdgaveFakta: stednoter (#731, Task 3)', () => {
     it('bisættelse 12. juli (Slot) i 1939 mod 13. juli (Kirke) → kunI med steder', () => {
       const a = r18({ faktatype: 'bisættelse', date_raw: '13. juli 1700' }), b = r39({ faktatype: 'bisættelse', date_raw: '12. juli 1700' });
       const v = byggUdgaveFakta(input([a, b], [[a, KIRKE], [b, SLOT]]), '1');
-      expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'bisættelse', vaerdier: ['12. juli 1700'], steder: ['Prøveholm Slot'] }]);
+      expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'bisættelse', vaerdier: ['12. juli 1700'], steder: ['Prøveholm Slot'], factIds: expect.any(Array) }]);
     });
     it('modsigende sted med detalje', () => {
       const a = r18({ faktatype: 'bisættelse', date_raw: '13. juli 1700' }), b = r39({ faktatype: 'bisættelse', date_raw: '12. juli 1700' });
@@ -465,14 +465,14 @@ describe('byggUdgaveFakta: stednoter (#731, Task 3)', () => {
     });
     it('uden sted på værdien → ingen steder-felt', () => {
       const a = r18({ faktatype: 'bisættelse', date_raw: '13. juli 1700' }), b = r39({ faktatype: 'bisættelse', date_raw: '12. juli 1700' });
-      expect(byggUdgaveFakta(input([a, b], [[a, KIRKE]]), '1').kunI).toEqual([{ udgave: D39, faktatype: 'bisættelse', vaerdier: ['12. juli 1700'] }]);
+      expect(byggUdgaveFakta(input([a, b], [[a, KIRKE]]), '1').kunI).toEqual([{ udgave: D39, faktatype: 'bisættelse', vaerdier: ['12. juli 1700'], factIds: expect.any(Array) }]);
     });
     it('N-2: to bisættelser i 1939, kun den ene har linjens dato og et modsigende sted → stednote', () => {
       const a = r18({ faktatype: 'bisættelse', date_raw: '13. juli 1700' });
       const b1 = r39({ faktatype: 'bisættelse', date_raw: '13 Juli 1700' }), b2 = r39({ faktatype: 'bisættelse', date_raw: '14. juli 1700' });
       const v = byggUdgaveFakta(input([a, b1, b2], [[a, KIRKE], [b1, SLOT], [b2, KIRKE]]), '1');
       expect(linje(v, 'bisættelse')[0].noter).toEqual([{ art: 'sted', udgave: D39, steder: ['Prøveholm Slot'], sammeDato: true }]);
-      expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'bisættelse', vaerdier: ['14. juli 1700'], steder: ['Testrup Kirke'] }]);
+      expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'bisættelse', vaerdier: ['14. juli 1700'], steder: ['Testrup Kirke'], factIds: expect.any(Array) }]);
     });
   });
 
@@ -600,14 +600,14 @@ describe('byggUdgaveFakta: udgaver, der kun nævner et sted (#731, Task 4)', () 
     const v = byggUdgaveFakta(input([a, b], [[a, KIRKE], [b, KIRKE]]), '1');
     expect(linje(v, 'begravelse')).toHaveLength(1);
     expect(linje(v, 'begravelse')[0]).toMatchObject({ vaerdi: 'Testrup Kirke', noter: [] });
-    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: [D], steder: ['Testrup Kirke'] }]);
+    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: [D], steder: ['Testrup Kirke'], factIds: expect.any(Array) }]);
   });
 
   it('valgt kun sted Kirke, den anden dateret uden sted → kunI uden steder', () => {
     const a = r18({}), b = r39({ date_raw: D });
     const v = byggUdgaveFakta(input([a, b], [[a, KIRKE]]), '1');
     expect(linje(v, 'begravelse')[0].vaerdi).toBe('Testrup Kirke');
-    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: [D] }]);
+    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: [D], factIds: expect.any(Array) }]);
   });
 
   it('valgt kun sted Kirke, den anden dateret (Slot) → »skriver« med sted', () => {
@@ -622,7 +622,7 @@ describe('byggUdgaveFakta: udgaver, der kun nævner et sted (#731, Task 4)', () 
     const a = r18({}), b = r39({ date_raw: D });
     const v = byggUdgaveFakta(input([a, b], [[a, KIRKE], [b, { ...SLOT, kaedeUkendt: true as const }]]), '1');
     expect(linje(v, 'begravelse')[0].noter).toEqual([]);
-    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: [D], steder: ['Prøveholm Slot'] }]);
+    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: [D], steder: ['Prøveholm Slot'], factIds: expect.any(Array) }]);
   });
 
   it('valgt har to kun-sted-linjer (Kirke, Slot), den anden dateret (Kirke) → datoen står én gang, under kunI', () => {
@@ -630,7 +630,7 @@ describe('byggUdgaveFakta: udgaver, der kun nævner et sted (#731, Task 4)', () 
     const v = byggUdgaveFakta(input([a1, a2, b], [[a1, KIRKE], [a2, SLOT], [b, KIRKE]]), '1');
     expect(linje(v, 'begravelse').map((l) => l.vaerdi)).toEqual(['Testrup Kirke', 'Prøveholm Slot']);
     expect(linje(v, 'begravelse').every((l) => l.noter.length === 0)).toBe(true);
-    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: [D], steder: ['Testrup Kirke'] }]);
+    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: [D], steder: ['Testrup Kirke'], factIds: expect.any(Array) }]);
   });
 
   it('den anden har samme dato med Slot og et kun-sted-faktum med et tredje sted → én stednote med begge, sammeDato false', () => {
@@ -735,7 +735,7 @@ describe('byggUdgaveFakta: udgaver, der kun nævner et sted (#731, Task 4)', () 
     const a = r18({}), b = r39({ date_raw: D });
     const v = byggUdgaveFakta({ ...input([a, b], []), stedForFakta: undefined }, '1');
     expect(v.linjer).toEqual([]);
-    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: [D] }]);
+    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: [D], factIds: expect.any(Array) }]);
   });
 
   it('tre udgaver: valgt kun sted Kirke, en anden kun sted Slot, en tredje dateret → stednote og kunI', () => {
@@ -743,7 +743,7 @@ describe('byggUdgaveFakta: udgaver, der kun nævner et sted (#731, Task 4)', () 
     const v = byggUdgaveFakta(tre([a, b, c], [[a, KIRKE], [b, SLOT]]), '1');
     expect(linje(v, 'begravelse')[0].vaerdi).toBe('Testrup Kirke');
     expect(linje(v, 'begravelse')[0].noter).toEqual([{ art: 'sted', udgave: D39, steder: ['Prøveholm Slot'], sammeDato: false }]);
-    expect(v.kunI).toEqual([{ udgave: D00, faktatype: 'begravelse', vaerdier: [D] }]);
+    expect(v.kunI).toEqual([{ udgave: D00, faktatype: 'begravelse', vaerdier: [D], factIds: expect.any(Array) }]);
   });
 });
 
@@ -796,7 +796,7 @@ describe('byggUdgaveFakta: kun-sted-fakta tilskrives rette udgave og dato (#731,
     const ukendt = (id: number, navn: string) => ({ stedId: id, navn, detalje: null, kaedeUkendt: true as const });
     const v = byggUdgaveFakta(input([a, b], [[a, ukendt(5, 'Nordby')], [b, ukendt(7, 'Lundby')]]), '1');
     expect(begrav(v).noter).toEqual([]);
-    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: ['Lundby'] }]);
+    expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'begravelse', vaerdier: ['Lundby'], factIds: expect.any(Array) }]);
     // navn i navn er stadig foreneligt, og en kendt kæde er uændret
     const w = byggUdgaveFakta(input([a, b], [[a, ukendt(5, 'Nordby')], [b, ukendt(7, 'Nordby Slot')]]), '1');
     expect(begrav(w).noter).toEqual([{ art: 'enig', udgave: D39 }]);
@@ -863,7 +863,7 @@ describe('byggUdgaveFakta: eget sted og fælles steder bevares (#731, Task 4 run
     expect(byggUdgaveFakta(input([a1, a2, b1, b2], [[a1, k], [a2, sl], [b1, k], [b2, sl]]), '1').kunI).toEqual([]);
     expect(byggUdgaveFakta(input([a1, a2, b2], [[a1, k], [a2, sl], [b2, sl]]), '1').kunI).toEqual([]);
     expect(byggUdgaveFakta(input([a1, b2], [[a1, ukendt(1, 'Nordby')], [b2, ukendt(2, 'Lundby')]]), '1').kunI)
-      .toEqual([{ udgave: D39, faktatype: t, vaerdier: ['Lundby'] }]);
+      .toEqual([{ udgave: D39, faktatype: t, vaerdier: ['Lundby'], factIds: expect.any(Array) }]);
   });
 
   it('spec: den valgtes egne kun-sted-fakta undertrykker ikke noter fra den andens daterede fakta', () => {

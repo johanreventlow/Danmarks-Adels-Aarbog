@@ -17,7 +17,7 @@ import { BogenStaarMed } from './BogenStaarMed';
 import { EGEN, EGEN_SOM_BOGENS, faktumLukket } from './LaestForkert';
 import { erSkilt, OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 
-const LUKKET = {
+export const LUKKET = {
   omstridt: ['Oplysningen er omstridt.', 'Ret den i den gamle visning.'],
   'uden-valg': ['Der er ikke valgt en oplysning.', 'Ret den i den gamle visning.'],
   'findes-paa-nyeste': ['Den nyeste udgave har allerede oplysningen.', 'Se den i den gamle visning.'],

@@ -14,6 +14,7 @@ export type MediaItem = {
   url: string | null; // kortlivet signed URL til FULD størrelse ('large' — media-rækkens egen storage_path)
   thumbUrl: string | null; // 'thumb'-variant (billedstørrelser 2026-07-05, Slice B3); falder tilbage til url hvis ingen findes
   primaer?: boolean;
+  personId?: string; // kun sat, når flere personrækkers billeder er lagt sammen
   maerke?: boolean;
   // Medie-metadata (Task 6): berigelse fra fetchMediaFakta, joinet ind i loadMediaItems — se
   // mediaFaktaFelter herunder. RLS betyder en tom berigelse (alle null) er normal for et
@@ -255,7 +256,9 @@ export async function fetchMediaAfSlags(slags: string, { udeladVaabenAfbildninge
 // Personens billeder (portræt+materiale): union over foldede medlems-id'er, dedup pr. media-id.
 export async function fetchPersonMedia(numIds: number[], o: { vedKoblinger?: (antal: number) => void; kastVedFejl?: boolean } = {}): Promise<MediaItem[]> {
   const byPerson = await fetchMediaByRelation({ mediaSide: 'objekt', ankerType: 'person', ankerIds: numIds, ...o });
-  return dedupPreferPrimaer([...byPerson.values()].flat());
+  // Er flere rækker foldet sammen, mærkes billedet med sin række, så redaktionens »Ret« rammer den (#552).
+  const maerket = numIds.length > 1 ? [...byPerson].map(([id, liste]) => liste.map((m) => ({ ...m, personId: String(id) }))) : [...byPerson.values()];
+  return dedupPreferPrimaer(maerket.flat());
 }
 
 // Objekt-billeder (gods/våben/…), batchet: ankerId → MediaItem[].

@@ -133,7 +133,7 @@ describe('vielseVisningPrAegtefaelle', () => {
   it('udgaven kan ikke afgøres og stederne er uenige: ingen sted og ingen note (gæt ikke)', () => {
     const ud = vielseVisningPrAegtefaelle(aeg('1', '2'), { '1': '⚭ 1670' },
       { '1': vs(sted(10, 'Gammelby')), '2': vs(sted(11, 'Nyby'), 'S2') }, udgaver);
-    expect(ud.m1).toEqual({ tekst: '⚭ 1670', noter: [] });
+    expect(ud.m1).toEqual({ familyId: '1', tekst: '⚭ 1670', noter: [] });
   });
   it('kilder i flere udgaver tæller ikke som en kendt udgave', () => {
     const ud = vielseVisningPrAegtefaelle(aeg('1', '2'), {},
@@ -186,5 +186,24 @@ describe('uenig vielsesdato', () => {
       [{ id: 11, target_id: 1 }, { id: 10, target_id: 1 }, { id: 12, target_id: 2 }, { id: 13, target_id: 2 }],
       [{ assertion_id: 11, source_id: 1 }, { assertion_id: 11, source_id: 1 }, { assertion_id: 10, source_id: 7 },
         { assertion_id: 12, source_id: null }, { assertion_id: 13, source_id: 3 }, { assertion_id: 99, source_id: 7 }])).toEqual({ '100': { vielse: ['1'], skilsmisse: ['3'] } });
+  });
+});
+
+// #552: redaktionens »Ret vielsen« skal kunne åbne den familie, den viste dato kommer fra.
+describe('vielseVisningPrAegtefaelle — familien bag den viste dato', () => {
+  const to = [{ spouseId: 'm1', familyId: '1' }, { spouseId: 'm1', familyId: '2' }];
+  it('to familier: familyId peger på den, datoen kommer fra', () => {
+    expect(vielseVisningPrAegtefaelle(to, { '1': '⚭ 1670', '2': '⚭ 18. nov. 1670' }, {}, []).m1.familyId).toBe('2');
+  });
+  it('står stedet eller en note i en anden familie end datoen: intet familyId', () => {
+    const steder = { '2': { sted: { stedId: 10, navn: 'Nordby' } as never, kilder: [] } };
+    expect(vielseVisningPrAegtefaelle(to, { '1': '⚭ 1. maj 1670' }, steder, []).m1).not.toHaveProperty('familyId');
+    expect(vielseVisningPrAegtefaelle(to, { '2': '⚭ 1. maj 1670' }, steder, []).m1.familyId).toBe('2');
+  });
+  it('to familier uden dato: intet familyId', () => {
+    expect(vielseVisningPrAegtefaelle(to, {}, { '1': { sted: { stedId: 10, navn: 'Nordby' } as never, kilder: [] } }, []).m1).not.toHaveProperty('familyId');
+  });
+  it('én familie: som før', () => {
+    expect(vielseVisningPrAegtefaelle(to.slice(0, 1), { '1': '⚭ 1670' }, {}, []).m1).toEqual({ tekst: '⚭ 1670', noter: [] });
   });
 });

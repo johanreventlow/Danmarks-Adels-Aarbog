@@ -105,7 +105,7 @@ SVAR["slaegt-tekst:px"] = [("lineage.introduction", "Indledning om slægten, som
 
 K.BOG, K.LED, K.POSTER, K.LIV, K.SVAR, K.JENS = BOG, [], POSTER, LIV, SVAR, JENS
 K.KLASSISK, K.FORMVALG, K.ALLE_POSTER = "daa-1929-klassisk-v1", {"form": "fortloebende", "rettelser": RETTELSER}, "2026-01-01"
-K.LINJER = (("I", "Hovedlinjen"), ("II", "Linjen Prøvegaard"))
+K.BOGFIL = {**K.BOGFIL, "klausulprofil": K.KLASSISK, "linjer": [["I", "Hovedlinjen"], ["II", "Linjen Prøvegaard"]], "poster_i_haanden": False}
 K.AFVIGER = [FINN, GORM]
 K.FAR = "Ejler"
 

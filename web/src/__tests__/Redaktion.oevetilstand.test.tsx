@@ -102,15 +102,56 @@ describe('Redaktion — øvetilstand (#552)', () => {
     expect(skrivekald()).toEqual([]);
   });
 
-  test('valget huskes ikke: intet gemmes i browseren, og en genindlæsning starter slået fra', async () => {
-    const lager = () => JSON.stringify([{ ...window.localStorage }, { ...window.sessionStorage }, window.location.href]);
+  // Slutreview F2: en tur til læsersiden og tilbage må ikke slå øvetilstanden fra uden at sige det.
+  test('valget huskes i fanen: arbejdsbordet monteres på ny i øvetilstand, og et gem skriver ikke', async () => {
     const { unmount } = await aabn();
-    const foer = lager();
     await slaaOevetilstandTil();
-    expect(lager()).toBe(foer);
+    unmount();
+    await aabn();
+    erTil();
+    await skjul();
+    await ro();
+    expect(skrivekald()).toEqual([]);
+  });
+
+  test('slået fra forbliver fra', async () => {
+    const { unmount } = await aabn();
+    await slaaOevetilstandTil();
+    fireEvent.click(kontakt());
     unmount();
     await aabn();
     erFra();
+  });
+
+  test('en ny bruger arver den ikke, heller ikke når den første kommer tilbage', async () => {
+    const { unmount } = await aabn();
+    await slaaOevetilstandTil();
+    unmount();
+    mocks.currentSession.mockResolvedValue(session('redaktion', 'u2'));
+    const anden = await aabn();
+    erFra();
+    anden.unmount();
+    mocks.currentSession.mockResolvedValue(session('redaktion'));
+    await aabn();
+    erFra();
+  });
+
+  test('logout rydder den', async () => {
+    await aabn();
+    await slaaOevetilstandTil();
+    await logUdOgInd(session('redaktion'));
+    erFra();
+  });
+
+  test('kan fanens lager ikke læses, starter redaktøren som før, og kontakten virker', async () => {
+    const fejl = () => { throw new Error('spærret'); };
+    const spion = [vi.spyOn(Storage.prototype, 'getItem').mockImplementation(fejl), vi.spyOn(Storage.prototype, 'setItem').mockImplementation(fejl), vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(fejl)];
+    try {
+      await aabn();
+      erFra();
+      await slaaOevetilstandTil();
+      erTil();
+    } finally { spion.forEach((x) => x.mockRestore()); }
   });
 
   test('et medlem starter i øvetilstand som før, og intet sendes', async () => {

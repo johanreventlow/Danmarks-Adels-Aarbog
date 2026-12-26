@@ -81,7 +81,7 @@ describe('tabellen', () => {
     const rows = med(r39('1741', { faktatype: 'begravelse' }), '1747');
     expect(kort(rows, '1')).toEqual([]);
     expect(kunI(rows, '1')).toEqual([['3', ['1741'], ['1747']]]);
-    expect(byg(rows, '1').kunI[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB] }]); // én værdi: intet `ved`
+    expect(byg(rows, '1').kunI[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB], factIds: expect.any(Array) }]); // én værdi: intet `ved`
     expect(kort(rows, '3')).toEqual([['1741', ['1747'], false]]);
   });
 
@@ -111,7 +111,7 @@ describe('tabellen', () => {
   it('to_ens', () => {
     const rows = [...med(r18(), '1747'), ...med(r39(), '1747')];
     for (const valgt of ['1', '3']) {
-      expect(byg(rows, valgt).linjer.map((l) => l.redaktionens)).toEqual([[{ vaerdi: '1747', kilder: [KB] }]]);
+      expect(byg(rows, valgt).linjer.map((l) => l.redaktionens)).toEqual([[{ vaerdi: '1747', kilder: [KB], factIds: expect.any(Array) }]]);
     }
   });
 
@@ -205,7 +205,7 @@ describe('værten', () => {
     const rows = [r39('', titel('kammerherre')), ...med(r39('', titel('greve')), 'lensgreve'), r18()];
     const [k] = byg(rows, '1').kunI;
     expect([...k.vaerdier].sort()).toEqual(['greve', 'kammerherre']);
-    expect(k.redaktionens).toEqual([{ vaerdi: 'lensgreve', kilder: [KB], ved: 'greve' }]);
+    expect(k.redaktionens).toEqual([{ vaerdi: 'lensgreve', kilder: [KB], ved: 'greve', factIds: expect.any(Array) }]);
   });
 
   it('»Kun i«: samme oplysning til to forskellige værdier står ved dem begge', () => {
@@ -238,13 +238,13 @@ describe('værdien og kilden', () => {
 
   it('to_ens_to_kilder', () => {
     const rows = [...med(r18(), '1747'), ...med(r39(), '1747', VURDERING)];
-    for (const valgt of ['1', '3']) expect(byg(rows, valgt).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB, JF] }]);
+    for (const valgt of ['1', '3']) expect(byg(rows, valgt).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB, JF], factIds: expect.any(Array) }]);
   });
 
   it('én påstand med to citationer: udgaven først, hver kilde én gang', () => {
     const [bog, r] = med(r18(), '1747');
     const rows = [bog, r, { ...r, ...VURDERING }, { ...r, record_label: 'dublet' }];
-    expect(byg(rows).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [JF, KB] }]);
+    expect(byg(rows).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [JF, KB], factIds: expect.any(Array) }]);
   });
 
   it('registreret_kilde_vises, og note_vises_aldrig: også når påstanden har begge dele', () => {
@@ -262,7 +262,7 @@ describe('værdien og kilden', () => {
     const rows = [bog, r, { ...r, ...UDEN, udgavens_ord: true }];
     const [l] = byg(rows, '1', { fritekstKilde: { [String(r.assertion_id)]: ['DAA 2018-20 har trykfejl'] } }).linjer;
     expect(l.vaerdi).toBe('1741');
-    expect(l.redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB] }]);
+    expect(l.redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB], factIds: expect.any(Array) }]);
   });
 
   // redaktørens påstande uden registreret kilde, hver med sin note
@@ -273,9 +273,9 @@ describe('værdien og kilden', () => {
 
   it('kun_note_giver_mærke_uden_kilde: under bogens ord, som egen linje og under »Kun i …«', () => {
     const under18 = med(r18(), '1747', UDEN), alene = kunR(r18(), '1747', UDEN), kunI39 = med(r39(), '1747', UDEN);
-    expect(byg(under18, '1', medNoter(under18)).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [] }]);
+    expect(byg(under18, '1', medNoter(under18)).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [], factIds: expect.any(Array) }]);
     for (const valgt of ['1', '3', null]) expect(byg(alene, valgt, medNoter(alene)).linjer[0].erRedaktionens).toEqual([]);
-    expect(byg(kunI39, '1', medNoter(kunI39)).kunI[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [] }]);
+    expect(byg(kunI39, '1', medNoter(kunI39)).kunI[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [], factIds: expect.any(Array) }]);
   });
 
   it('note_vises_aldrig, heller ikke ved et andet udsagn', () => {
@@ -305,7 +305,7 @@ describe('værdien og kilden', () => {
 
   it('ens_værdi_samles_trods_note', () => {
     const rows = [...med(r18(), '1747', UDEN), ...med(r39(), '1747', UDEN)];
-    for (const valgt of ['1', '3']) expect(byg(rows, valgt, medNoter(rows)).linjer.map((l) => l.redaktionens)).toEqual([[{ vaerdi: '1747', kilder: [] }]]);
+    for (const valgt of ['1', '3']) expect(byg(rows, valgt, medNoter(rows)).linjer.map((l) => l.redaktionens)).toEqual([[{ vaerdi: '1747', kilder: [], factIds: expect.any(Array) }]]);
     const alene = [...kunR(r18(), '1747', UDEN), ...kunR(r39(), '1747', UDEN), ...kunR(r18(), '1747')];
     for (const valgt of ['1', '3']) expect(byg(alene, valgt, medNoter(alene)).linjer.map((l) => l.erRedaktionens)).toEqual([[KB]]);
   });
@@ -321,7 +321,7 @@ describe('værdien og kilden', () => {
     const sted: StedForFakta = { [id(bog)]: KIRKE };
     const [l] = byg(rows, '1', { stedForFakta: sted }).linjer;
     expect(l.sted).toBe('Testrup Kirke');
-    expect(l.redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB] }]);
+    expect(l.redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB], factIds: expect.any(Array) }]);
     // linjen er kun bogens sted: det bliver stående
     const kunSted = r18('', { date_raw: null });
     expect(kort([kunSted, ...kunR(r39(), '1747')], '1', { stedForFakta: { [id(kunSted)]: KIRKE } })).toEqual([['Testrup Kirke', ['1747'], false]]);
@@ -475,7 +475,7 @@ describe('den rigtige linje, og alle kilder', () => {
   it('en registreret kilde uden navn nævnes ikke', () => {
     const [bog, r] = med(r18(), '1747');
     const ukendt = { ...r, source_id: 98, source_label: null, side: null };
-    expect(byg([bog, r, ukendt]).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB] }]);
+    expect(byg([bog, r, ukendt]).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB], factIds: expect.any(Array) }]);
     expect(byg([bog, ukendt]).linjer[0].redaktionens![0].kilder).toEqual([]);
   });
 
@@ -487,7 +487,7 @@ describe('den rigtige linje, og alle kilder', () => {
       expect(harMaerke(v)).toBe(true);
       expect(v.linjer.map(({ redaktionens: _r, ...l }) => l))
         .toEqual(op.linjer.map((l) => expect.objectContaining({ noegle: l.noegle, vaerdi: l.vaerdi, noter: l.noter, andre: l.andre, kilder: l.kilder, omstridt: l.omstridt })));
-      expect(v.kunI.map(({ redaktionens: _r, ...k }) => k))
+      expect(v.kunI.map(({ redaktionens: _r, factIds: _f, ...k }) => k))
         .toEqual(op.kunI.map((k) => ({ udgave: k.udgave, faktatype: k.faktatype, vaerdier: k.poster.map((x) => x.vaerdi) })));
     }
   });

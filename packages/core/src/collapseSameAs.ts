@@ -308,6 +308,13 @@ export function resolveSameAs(
 //
 // udgaveForRaekke (valgfri): person-række → udgavens source-id (byggUdgaveModel.udgaveForPersonRaekke). Bruges kun til
 // at sige, hvilken udgave der hævder en udgave-uenig forælderkant; uden den mærkes kanten stadig, blot uden udgaver.
+// Coalesce-rækkefølgen (spec §7): kanonisk først, derefter alias'er sorteret på id. Redaktionens »Hvor kommer det fra?«
+// på personsiden (#552) spørger efter den samme række, som værdien tages fra.
+export const samlingsRaekkefoelge = (kanonisk: string, ids: Iterable<string>): string[] =>
+  [kanonisk, ...[...new Set(ids)].filter((id) => id !== kanonisk).sort()];
+/** Titlen ved navnet er den første i rækkefølgen, der har en. */
+export const vaelgTitelKilde = <T extends { title?: string | null }>(ordnede: T[]): T | undefined => ordnede.find((p) => p.title);
+
 export function collapseSameAs(
   rawDb: Db,
   edges: SameAsEdge[],
@@ -329,7 +336,7 @@ export function collapseSameAs(
     const primary = personById.get(canonId)!;
     // Deterministisk coalesce-rækkefølge (spec §7): kanonisk først, derefter alias'er sorteret på id
     // — så et 3+-medlems-flet giver samme resultat på tværs af loads uanset traversérings-rækkefølge.
-    const others = ids.filter((id) => id !== canonId).sort().map((id) => personById.get(id)!).filter(Boolean);
+    const others = samlingsRaekkefoelge(canonId, ids).slice(1).map((id) => personById.get(id)!).filter(Boolean);
     const datoKilde = vaelgDatoKilde([primary, ...others]);
     mergedPersons.push({
       ...primary,
@@ -341,7 +348,7 @@ export function collapseSameAs(
       doedTekst: datoKilde.doedTekst ?? null,
       floruit: datoKilde.floruit ?? null,
       years: visningsAarFor(datoKilde),
-      title: primary.title || others.find((o) => o.title)?.title || '',
+      title: vaelgTitelKilde([primary, ...others])?.title || '',
       koen: primary.koen ?? others.find((o) => o.koen)?.koen,
       privat: ids.some((id) => Boolean(personById.get(id)?.privat)), // OR
       // Levende: OR som privat — en levende persons 1939-alias er samme nulevende person.

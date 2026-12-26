@@ -527,7 +527,7 @@ const virkningAf = (s: Sag) => laeserVirkning({
 });
 // kildeetiketten for en ny kilde kendes ikke af input, så den holdes uden for sammenligningen
 const udenKilder = (v: UdgaveFaktaVisning) => JSON.parse(JSON.stringify(v, (k: string, x: unknown) =>
-  (k === 'erRedaktionens' ? true : k === 'noegle' || k === 'assertionId' || k === 'kilder' || k === 'source' ? undefined : x))) as unknown;
+  (k === 'erRedaktionens' ? true : k === 'noegle' || k === 'assertionId' || k === 'factIds' || k === 'kilder' || k === 'source' ? undefined : x))) as unknown;
 
 // Rettelse af læsefejl og stedflytning er andre svar, som laeserVirkning ikke handler om.
 const UDEN_FOR = ['laest_forkert_doed', 'laest_forkert_begge', 'flyt_sted_begge'];

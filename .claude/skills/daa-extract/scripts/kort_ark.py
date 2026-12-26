@@ -190,20 +190,24 @@ class _Bygger:
 
     def erklaeringer(self) -> list:
         """Erklæringerne som læsbare linjer: de er afgjort før arket, og svarene gælder sammen med dem."""
-        def post(rk: str) -> str:
+        def post(rk: str, maa_skjules: bool = False) -> str:
             _krav(rk in self.persona, "ARK_ERKLAERING_UKENDT", "en erklæring peger på en post, der ikke er en hovedpost i importen")
-            _krav(rk not in self.skjulte, "ARK_ERKLAERING_SKJULT", "en erklæring gælder en post, arket ikke må vise")
+            if rk in self.skjulte:
+                _krav(maa_skjules, "ARK_ERKLAERING_SKJULT", "en erklæring gælder en post, arket ikke må vise")
+                return f"en skjult person (post {_rk_vis(rk)})"
             return f"{self.navn(self.persona[rk]) or 'uden navn'} (post {_rk_vis(rk)})"
         vielser, ud = {v["noegle"]: v["poster"] for v in self.u["noegler"]["vielser"]}, []
         for e in self.k["erklaeringer"]:
             if e["praedikat"] in ("vielse_konfidens", "aegteskab"):
                 _krav(e["record_key"] in vielser, "ARK_ERKLAERING_UKENDT", "en erklæring peger på en vielse, der ikke er i importen")
-                hvad = f"Et ægteskab hos {' og '.join(post(rk) for rk in vielser[e['record_key']])} " + (
+                skjult = any(rk in self.skjulte for rk in vielser[e["record_key"]])
+                hvad = f"Et ægteskab hos {' og '.join(post(rk, True) for rk in vielser[e['record_key']])} " + (
                     f"vises som »{e['valg']}«" if e["praedikat"] == "vielse_konfidens" else "laves ikke af importen, og ægtefællen oprettes ikke")
             else:
                 m = bim.SAMME_PERSON_VALG_RE.fullmatch(e["valg"])
                 hvad = f"{post(e['record_key'])} er samme person som " + (post(m.group("post")) if m.group("post") else f"nr. {m.group('person')} i databasen")
-            ud.append(f"{hvad}. {e['begrundelse']}")
+            # En begrundelse er fri tekst og kan nævne den skjulte.
+            ud.append(f"{hvad}. " + ("Begrundelsen vises ikke." if e["praedikat"] in ("vielse_konfidens", "aegteskab") and skjult else e["begrundelse"]))
         return ud
 
     def navn(self, persona: str) -> "str | None":

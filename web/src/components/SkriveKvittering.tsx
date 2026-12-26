@@ -4,6 +4,7 @@
 import { createPortal } from 'react-dom';
 import { fortrydValg, type HistorikSaet } from '@daa/core';
 import { T } from '../theme';
+import { Link } from '../Link';
 import { aendringTekst, tekniskKald, type AendringTekst } from '../data/aendringTekst';
 import { oversaetFejl, type Change, type RpcCall } from '../data/redaktionWrite';
 
@@ -82,8 +83,9 @@ function Handlinger({ k, onFortryd, onSeHistorik, onVis, onProevIgen }: {
 
 // Selve regionen (role="status") er altid monteret, også tom: skærmlæsere melder pålideligt kun om indhold, der
 // ændres i en live-region, som allerede fandtes (#552 M3). Kortet inde i den vises kun, når der er en kvittering.
-export function SkriveKvittering({ kvittering, onLuk, onFortryd, onSeHistorik, onVis, onProevIgen }: {
+export function SkriveKvittering({ kvittering, onLuk, onFortryd, onSeHistorik, onVis, onProevIgen, tilbage }: {
   kvittering: Kvittering | null; onLuk: () => void; onProevIgen?: (noegle: string) => void;
+  tilbage?: string | null; // siden, man kom fra via »Ret«
   onFortryd?: (s: HistorikSaet) => void; onSeHistorik?: (p: KvitteringPost) => void; onVis?: (p: KvitteringPost) => void;
 }) {
   return createPortal(
@@ -98,6 +100,7 @@ export function SkriveKvittering({ kvittering, onLuk, onFortryd, onSeHistorik, o
           <button type="button" onClick={onLuk} style={{ border: 0, background: 'transparent', fontSize: 13, fontWeight: 600, color: T.inkMuted, cursor: 'pointer', padding: '2px 6px' }}>Luk</button>
         </div>
         <Handlinger k={kvittering} onFortryd={onFortryd} onSeHistorik={onSeHistorik} onVis={onVis} onProevIgen={onProevIgen} />
+        {tilbage && <div style={{ marginTop: 6, marginLeft: 19 }}><Link href={tilbage} style={handlingKnap}>Tilbage til siden</Link></div>}
         {kvittering.teknisk.trim() !== '' && <details style={{ marginTop: 6, marginLeft: 19 }}>
           <summary style={{ fontSize: 12, color: T.inkMuted, cursor: 'pointer' }}>Teknisk</summary>
           <pre style={{ margin: '6px 0 0', fontFamily: T.mono, fontSize: 11.5, lineHeight: 1.45, color: T.inkSecondary, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 220, overflowY: 'auto' }}>{kvittering.teknisk}</pre>

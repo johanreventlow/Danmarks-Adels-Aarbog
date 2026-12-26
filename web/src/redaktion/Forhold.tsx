@@ -13,6 +13,28 @@ const Udgaver = ({ ider, navn }: { ider: string[]; navn: UdgaveNavn }) =>
 const Periode = ({ raa }: { raa: string }) => (periodeTekst(raa) ? <span style={NOTE}>{periodeTekst(raa)}</span> : null);
 const navnEllerNull = (r: PersonRelation) => organisationsNavn(r) || null;
 
+/** Linjerne, som siden viser dem. `noegle`: linjens `data-linje` (og »Ret«-knappens `data-ret`). `navn`: knappens og panelets. */
+export function embedeLinjer(relationer: PersonRelation[]) {
+  return samlEmbeder(relationer.filter((r) => r.art === 'hverv').map((r) => ({
+    relationId: String(r.relationId), personId: r.personId, rolle: r.rolle || null, organisation: navnEllerNull(r),
+    organisationId: r.objektId, periode: r.periode || null, periodType: r.periodType,
+  }))).map((l) => {
+    const label = l.label.startsWith('#') ? '(uden navn)' : l.label;
+    const raekker = l.raekker.map((x) => relationer.find((r) => String(r.relationId) === x.relationId)!);
+    return { ...l, noegle: `embede:${raekker[0].relationId}`, label, raekker, navn: [label, periodeTekst(l.periode)].filter(Boolean).join(', '),
+      kanRettes: raekker.some((r) => embedeLukket(r) === null) };
+  });
+}
+export function godsRaekker(relationer: PersonRelation[]) {
+  return godsLinjer(relationer.filter((r) => r.art === 'gods').map((r) => ({
+    relationId: String(r.relationId), personId: r.personId, estateId: r.objektId, navn: navnEllerNull(r) ?? '(uden navn)',
+    rolle: r.rolle || null, periode: r.periode || null, ikkeGods: r.ikkeGods,
+  }))).map((l) => {
+    const raekker = l.forhold.map((f) => relationer.find((r) => String(r.relationId) === f.relationId)!);
+    return { ...l, noegle: `gods:${raekker[0].relationId}`, raekker, kanRettes: raekker.some((r) => ejerforholdLukket(r) === null) };
+  });
+}
+
 // Kun det, der vides: kunne påstandene ikke hentes, står der intet mærke.
 function redaktionensMaerker(raekker: PersonRelation[], navn: UdgaveNavn): string[] {
   const alle = raekker.map((r) => (r.oprindelse === 'redaktion' ? 'Redaktionens oplysning'
@@ -50,29 +72,22 @@ function Handlinger({ raekker, navn, udgaveNavn, onRet, onFjern }: EmbedeHandlin
 }
 
 export function Embeder({ relationer, udgaveNavn, handlinger }: { relationer: PersonRelation[]; udgaveNavn: UdgaveNavn; handlinger?: EmbedeHandlinger }) {
-  const linjer = samlEmbeder(relationer.filter((r) => r.art === 'hverv').map((r) => ({
-    relationId: String(r.relationId), personId: r.personId, rolle: r.rolle || null, organisation: navnEllerNull(r),
-    organisationId: r.objektId, periode: r.periode || null, periodType: r.periodType,
-  })));
+  const linjer = embedeLinjer(relationer);
   const begivenheder = relationer.filter((r) => r.art === 'event');
   if (!linjer.length && !begivenheder.length) return <p style={{ ...NOTE, margin: 0 }}>Ingen embeder.</p>;
   return (
     <ul style={LISTE}>
-      {linjer.map((l) => {
-        const label = l.label.startsWith('#') ? '(uden navn)' : l.label;
-        const raekker = l.raekker.map((x) => relationer.find((r) => String(r.relationId) === x.relationId)!);
-        return (
-          <li key={l.raekker[0].relationId} style={{ ...RAEKKE, alignItems: 'baseline' }}>
-            <span style={{ fontSize: 15 }}>{label}</span>
-            <Periode raa={l.periode} />
-            <Udgaver ider={l.raekker.map((r) => r.personId)} navn={udgaveNavn} />
-            {redaktionensMaerker(raekker, udgaveNavn).map((m) => <Maerke key={m} staerk>{m}</Maerke>)}
-            {handlinger && <Handlinger {...handlinger} raekker={raekker} navn={[label, periodeTekst(l.periode)].filter(Boolean).join(', ')} udgaveNavn={udgaveNavn} />}
-          </li>
-        );
-      })}
+      {linjer.map((l) => (
+        <li key={l.noegle} data-linje={l.noegle} style={{ ...RAEKKE, alignItems: 'baseline' }}>
+          <span style={{ fontSize: 15 }}>{l.label}</span>
+          <Periode raa={l.periode} />
+          <Udgaver ider={l.raekker.map((r) => r.personId)} navn={udgaveNavn} />
+          {redaktionensMaerker(l.raekker, udgaveNavn).map((m) => <Maerke key={m} staerk>{m}</Maerke>)}
+          {handlinger && <Handlinger {...handlinger} raekker={l.raekker} navn={l.navn} udgaveNavn={udgaveNavn} />}
+        </li>
+      ))}
       {begivenheder.map((r) => (
-        <li key={r.relationId} style={{ ...RAEKKE, alignItems: 'baseline' }}>
+        <li key={r.relationId} data-linje={`begivenhed:${r.relationId}`} style={{ ...RAEKKE, alignItems: 'baseline' }}>
           <span style={{ fontSize: 15 }}>{['Historisk begivenhed', r.rolle].filter(Boolean).join(' · ')}</span>
           <Periode raa={r.periode} />
           <Udgaver ider={[r.personId]} navn={udgaveNavn} />
@@ -97,15 +112,12 @@ function GodsHandlinger({ raekker, navn, onRet }: { raekker: PersonRelation[]; n
 }
 
 export function Godser({ relationer, udgaveNavn, onRet }: { relationer: PersonRelation[]; udgaveNavn: UdgaveNavn; onRet?: EmbedeHandlinger['onRet'] }) {
-  const linjer = godsLinjer(relationer.filter((r) => r.art === 'gods').map((r) => ({
-    relationId: String(r.relationId), personId: r.personId, estateId: r.objektId, navn: navnEllerNull(r) ?? '(uden navn)',
-    rolle: r.rolle || null, periode: r.periode || null, ikkeGods: r.ikkeGods,
-  })));
+  const linjer = godsRaekker(relationer);
   if (!linjer.length) return <p style={{ ...NOTE, margin: 0 }}>Ingen godser.</p>;
   return (
     <ul style={LISTE}>
       {linjer.map((l) => (
-        <li key={l.estateId} style={{ ...RAEKKE, alignItems: 'baseline' }}>
+        <li key={l.estateId} data-linje={l.noegle} style={{ ...RAEKKE, alignItems: 'baseline' }}>
           <span style={{ flex: '0 1 180px', fontSize: 15 }}>{l.navn}</span>
           <div style={{ flex: '1 1 220px', display: 'flex', flexDirection: 'column', gap: 4 }}>
             {l.forhold.map((f) => (
@@ -117,7 +129,7 @@ export function Godser({ relationer, udgaveNavn, onRet }: { relationer: PersonRe
               </div>
             ))}
           </div>
-          {onRet && <GodsHandlinger raekker={l.forhold.map((f) => relationer.find((r) => String(r.relationId) === f.relationId)!)} navn={l.navn} onRet={onRet} />}
+          {onRet && <GodsHandlinger raekker={l.raekker} navn={l.navn} onRet={onRet} />}
         </li>
       ))}
     </ul>

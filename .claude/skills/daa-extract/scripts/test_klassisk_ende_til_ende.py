@@ -93,7 +93,7 @@ def forloeb(tmp_path_factory):
     felter = {k: {"person.name": er.normalize_ws(r["post_verbatim_text"])[:4].strip(" ,.")} for k, r in hri["records"].items()}
     felter[FINN] = {"person.name": "Finn", "person.birth": "f. 3 Maj 1910 i Testby"}
     haandprofil = {**FORSLAG, "profile_id": "px-forslag-haand", "writer_config": {**FORSLAG["writer_config"], "forslag_ophav": "menneske"}}
-    hrunner, haand_ud = haandark.laes_svar({"schema_version": "haand-svar-1.0", "ark_sha256": bcm.input_sha256(hri), "svar": felter}, hri,
+    hrunner, haand_ud = haandark.laes_svar({"schema_version": "haand-svar-1.0", "ark_sha256": haandark.ark_sha256(hri), "svar": felter}, hri,
                                            forslagsprofil=haandprofil, restore_identity="px")
 
     veje = {}

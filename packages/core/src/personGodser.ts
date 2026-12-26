@@ -6,8 +6,9 @@ import type { UdgaveFaktaInput } from './editionFacts';
 import { periodeNoegle, periodeTekst, samlePrStartaar } from './ejerraekke';
 
 // Samme struktur som mobilens EstateRef (strukturelt kompatibel; core kender ikke mobil).
-export type GodsRef = { id: string; navn: string; period: string; personId: string };
-export type GodsVisning = { id: string; navn: string; perioder: string };
+// relationIds (#552): relationerne bag, så »Ret« kan finde dem; udeladt, når kalderen ikke kender dem (mobilen).
+export type GodsRef = { id: string; navn: string; period: string; personId: string; relationIds?: string[] };
+export type GodsVisning = { id: string; navn: string; perioder: string; relationIds?: string[] };
 
 export function godserTilVisning(
   estates: readonly GodsRef[],
@@ -15,9 +16,10 @@ export function godserTilVisning(
   udgaver: readonly { sourceId: string }[],
   valgtUdgave: string | null,
 ): GodsVisning[] {
-  const ud = new Map<string, { navn: string; perioder: string[] }>();
+  const ud = new Map<string, { navn: string; perioder: string[]; relationIds: Set<string> }>();
   for (const e of godserIUdgave(estates, faktaInput, udgaver, valgtUdgave)) {
-    const g = ud.get(e.id) ?? { navn: e.navn, perioder: [] };
+    const g = ud.get(e.id) ?? { navn: e.navn, perioder: [], relationIds: new Set<string>() };
+    for (const id of e.relationIds ?? []) g.relationIds.add(id);
     // Samme periode i bogens korte og lange form (»1712–38«, »1712-1738«) er én periode; den første form vises.
     // Nøglen tager også bogens ydre parentes ud (»(1708-1750)« = »1708-1750«), som godssidens.
     const n = (x: string) => periodeNoegle(periodeTekst(x));
@@ -25,5 +27,8 @@ export function godserTilVisning(
     ud.set(e.id, g);
   }
   // Samme ejerperiode fra to udgaver (»1708-†« og »1708«) → kun den mest fuldstændige, som på godssiden (skjulteSammePeriode).
-  return [...ud].map(([id, g]) => ({ id, navn: g.navn, perioder: samlePrStartaar(g.perioder).join(', ') }));
+  return [...ud].map(([id, g]) => ({
+    id, navn: g.navn, perioder: samlePrStartaar(g.perioder).join(', '),
+    ...(g.relationIds.size ? { relationIds: [...g.relationIds] } : {}),
+  }));
 }
