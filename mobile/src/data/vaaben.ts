@@ -1,5 +1,6 @@
 import { personensVaaben, vaabenOversigt } from '@daa/core';
 import { useObjektMedia } from '../lib/media';
+import { STANDARD_SLAEGT } from './slaegter';
 import type { Aux, RawMedia } from './types';
 
 type VaabenAux = Pick<Aux, 'vaaben' | 'vaabenKoblinger' | 'vaabenLinjer' | 'slaegtIdBySlug' | 'mediaByObjekt' | 'mediaById'>;
@@ -37,13 +38,17 @@ function vaabenForSlug(
       return { id, media, maerke: media.maerke, uri: signeret?.uri ?? '', thumbUri: signeret?.thumbUri ?? '' };
     }),
   ]));
+  const slaegtId = aux?.slaegtIdBySlug[slug] ?? null;
+  const linjer = aux?.vaabenLinjer ?? [];
   const oversigt = vaabenOversigt({
     vaaben: aux?.vaaben ?? [],
     koblinger: aux?.vaabenKoblinger ?? [],
     medierPrVaaben,
-    linjer: aux?.vaabenLinjer ?? [],
-    slaegtId: aux?.slaegtIdBySlug[slug] ?? null,
+    // Uden slægtslisten kan flere slægters linjer ikke skelnes: vis ingen frem for en anden slægts.
+    linjer: slaegtId === null && new Set(linjer.map((l) => l.slaegtId)).size > 1 ? [] : linjer,
+    slaegtId,
     brugbar,
+    medOevrige: slug === STANDARD_SLAEGT, // våben uden kobling hører ikke til en bestemt slægt
   });
   return { oversigt, medierPrVaaben };
 }
@@ -52,7 +57,7 @@ export function vaabenSide(aux: VaabenAux | null, slug: string, signeredeMedier:
   const signerede = new Map(signeredeMedier.map((m) => [String(m.media.id), m]));
   const { oversigt, medierPrVaaben } = vaabenForSlug(aux, slug, signerede);
   const tilknyttede = new Set(Object.values(medierPrVaaben).flat().map((m) => m.id));
-  const galleri = bogVaaben(aux, tilknyttede)
+  const galleri = (slug === STANDARD_SLAEGT ? bogVaaben(aux, tilknyttede) : [])
     .map((m) => signerede.get(String(m.id)))
     .filter((m): m is SigneretMedie => !!m?.uri);
   return { ...oversigt, galleri };

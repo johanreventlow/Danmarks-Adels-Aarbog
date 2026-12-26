@@ -3,7 +3,7 @@
 // FK), så vi henter N flade queries og joiner i klienten. citation→source HAR FK og nestes.
 // joinEvidence er ren/testbar uden net.
 import { supabase } from '../supabase';
-import { laesereKanSe, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, UDEN_NAVN } from '@daa/core';
+import { erUdgivetSlaegt, slaegtsraekker, laesereKanSe, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, UDEN_NAVN } from '@daa/core';
 import type { SletAarsag } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
@@ -764,7 +764,7 @@ export async function fetchLineages(): Promise<LineageRow[]> {
   // opslaget, markeres ingen som undtaget: at vise for mange kandidater er en
   // irritation, at skjule en ægte kandidat er et datatab.
   const [{ data, error }, { data: grenData, error: grenError }] = await Promise.all([
-    supabase.from('lineage').select('id,source_id,kode,navn').order('kode', { ascending: true }),
+    supabase.from('lineage').select('id,source_id,kode,navn,slaegt_id').order('kode', { ascending: true }),
     supabase.from('relation')
       .select('subjekt_id')
       .eq('subjekt_type', 'lineage').eq('objekt_type', 'lineage')
@@ -1671,22 +1671,25 @@ export async function fetchMediaBibliotek(): Promise<MediaBibliotekPost[]> {
 }
 
 export async function fetchVaabenEjere(): Promise<{
-  slaegter: { id: string; navn: string }[];
+  slaegter: { id: string; navn: string; ikkeUdgivet?: boolean }[]; // alle, uanset status; redaktøren kan gøre våbnet klar før udgivelsen
   linjer: { id: string; navn: string; kode: string | null; slaegtId: string | null }[];
   koblinger: { ejerType: 'slaegt' | 'lineage'; ejerId: string; vaabenId: string }[];
 }> {
   const [slaegter, linjer, koblinger] = await Promise.all([
-    getAll<{ id: string; navn: string }>(() =>
-      supabase.from('slaegt').select('id::text,navn').eq('status', 'active').order('id')),
+    getAll<{ id: string; navn: string; status: string }>(() =>
+      supabase.from('slaegt').select('id::text,navn,status').order('sorteringsnavn').order('id')),
     getAll<{ id: string; navn: string; kode: string | null; slaegt_id: string | null }>(() =>
       supabase.from('lineage').select('id::text,navn,kode,slaegt_id::text').not('kode', 'is', null).order('kode').order('id')),
     getAll<{ subjekt_type: 'slaegt' | 'lineage'; subjekt_id: string; objekt_id: string }>(() =>
       supabase.from('relation').select('subjekt_type,subjekt_id::text,objekt_id::text')
         .eq('rolle', 'vaaben').eq('objekt_type', 'coat_of_arms').in('subjekt_type', ['slaegt', 'lineage']).order('id')),
   ]);
+  // En linje, der kun er slægten selv, er ikke en ejer ved siden af slægten — medmindre den allerede har et våben.
+  const hele = slaegtsraekker(linjer, slaegter.map((r) => ({ id: String(r.id), navn: r.navn })));
+  const koblet = new Set(koblinger.filter((k) => k.subjekt_type === 'lineage').map((k) => String(k.subjekt_id)));
   return {
-    slaegter: slaegter.map((r) => ({ id: String(r.id), navn: r.navn })),
-    linjer: linjer.map((r) => ({ id: String(r.id), navn: r.navn, kode: r.kode, slaegtId: r.slaegt_id == null ? null : String(r.slaegt_id) })),
+    slaegter: slaegter.map((r) => ({ id: String(r.id), navn: r.navn, ...(erUdgivetSlaegt(r.status) ? {} : { ikkeUdgivet: true }) })),
+    linjer: linjer.filter((r) => !hele.has(String(r.id)) || koblet.has(String(r.id))).map((r) => ({ id: String(r.id), navn: r.navn, kode: r.kode, slaegtId: r.slaegt_id == null ? null : String(r.slaegt_id) })),
     koblinger: koblinger.map((r) => ({ ejerType: r.subjekt_type, ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
   };
 }

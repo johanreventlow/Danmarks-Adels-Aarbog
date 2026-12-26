@@ -10,7 +10,7 @@ import {
   boernIder, byggFamilier, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, estateKanonisk, collapseSameAs, buildBioSourceVersions,
   mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, godserPaaKortet, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
-  byggPostMarkeringer, hentSlaegtSamlet, byggUdgaveModel, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow,
+  byggPostMarkeringer, hentSlaegtSamlet, byggUdgaveModel, slaegtsrodensNavn, slaegtsnavnePrSlaegt, type SlaegtRaekke, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow,
   type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
 } from '@daa/core';
 import {
@@ -282,7 +282,7 @@ export async function hentVaabenLag(klient: Klient | null = supabase): Promise<V
       getAll<Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>>(() =>
         sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle')
           .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id')),
-      getAll<{ id: number; slug: string }>(() => sb.from('slaegt').select('id,slug').order('id')),
+      getAll<SlaegtRaekke>(() => sb.from('slaegt').select('id,slug,navn,sorteringsnavn,status').order('id')),
       getAll<RawRelation>(() => sb.from('relation')
         .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator')
         .eq('subjekt_type', 'media').eq('rolle', 'afbildet').eq('objekt_type', 'coat_of_arms').order('id')),
@@ -446,7 +446,7 @@ export async function loadFromSupabase(opts?: {
         sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle')
           .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id'),
       ).catch((e) => { noterFald(e); console.warn('[loadFromSupabase] våbenkoblinger utilgængelige:', e); return null; }),
-      getAllMedGenforsoeg<{ id: number; slug: string }>('slægter', () => sb.from('slaegt').select('id,slug').order('id'))
+      getAllMedGenforsoeg<SlaegtRaekke>('slægter', () => sb.from('slaegt').select('id,slug,navn,sorteringsnavn,status').order('id'))
         .catch((e) => { noterFald(e); console.warn('[loadFromSupabase] slægter utilgængelige — viser monogram:', e); return []; }),
       // place+fact (den tunge geo-kæde) er UDSKUDT (review 27 P3): de hentes først af loadGeo()
       // nedenfor, ved første kort-brug, ikke ved cold-start. Se loadGeo-closuren for de faktiske
@@ -618,7 +618,7 @@ export async function loadFromSupabase(opts?: {
     canonicalIdById: collapsed.canonicalIdById,
     mergedFrom: collapsed.mergedFrom,
     // Linjernes adelsnavn + slægtsrodens navn til bogens formelle navneform (plan 2026-11-26), lagt på modellen som web.
-    udgaveLag: { ...udgaveLag, adelsnavne, skilsmisser, foedenavne: kanoniskeFoedenavne(foedenavne, collapsed.canonicalIdById), slaegtsnavn: slaegtsrodensNavn(lineage), postMarkeringer: byggPostMarkeringer(postRows) },
+    udgaveLag: { ...udgaveLag, adelsnavne, skilsmisser, foedenavne: kanoniskeFoedenavne(foedenavne, collapsed.canonicalIdById), slaegtsnavn: slaegtsrodensNavn(lineage), slaegtsnavne: slaegtsnavnePrSlaegt(lineage), presensSlaegter: [...new Set(schemes.filter((s) => s.kind === 'presensliste').map((s) => String(s.slaegt_id)))], postMarkeringer: byggPostMarkeringer(postRows) },
     geo,
     loadGeo,
     loadBios,
