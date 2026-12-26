@@ -31,7 +31,7 @@
 
 - **Alle 45 tabeller i `public` har RLS**, med 89 politikker. De 75 tabeller i `private` (73 målt 2026-12-24 og to fra §124) er til databasens egne funktioner.
 - **Gæster (`anon`) kan kun læse.** Den eneste tabel, en indlogget kan skrive direkte i, er `bookmark`.
-- **Redaktionen skriver gennem `red_*`-funktioner,** som selv tjekker rollen `redaktion`. 221 af de 237 kan kaldes af indloggede. Undtagelsen er
+- **Redaktionen skriver gennem `red_*`-funktioner,** som selv tjekker rollen `redaktion`. 221 af de 237 kunne kaldes af indloggede 2026-12-24; siden er flere kommet til (§119, §123, §124). Undtagelsen er
   `red_suggest`: den kræver kun login og lægger et forslag til redaktionen. Redaktionen kan desuden skrive filer direkte i bucketen `media`.
 - **En indlogget uden rollen `redaktion` ser det samme som en gæst,** plus sine egne bogmærker, forslag og profil. Medlemsadgang med samtykke er ikke bygget; der findes ingen
   samtykkekolonne.

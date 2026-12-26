@@ -554,7 +554,7 @@ og ingen data er ændret.
 - **Kørt af Claude efter projektejerens ja** fra commit `441d53c7f` ([runbook](runbooks/bogtekst-sletning-prod.md)): frisk sikkerhedskopi
   (`daa-kopi-20261226T203214Z`), generalprøve på en lokal kopi (blok, tilbagerulning, blok), før-kontrol, blok og verify-enhed i én transaktion, i første
   forsøg. Blokkens sha256 er `c78c80d4298c…`. 7.159 ændringssæt og 33.035 ændringshændelser før blokken.
-- **Læserne kunne vente imens:** blokken tog 23,4 s og 25,3 s til den var gemt, mod 0,2-0,6 s og 0,4-1,3 s i generalprøven. Ti tabeller, blandt andre `haendelse`
+- **Læserne kunne vente imens:** blokken tog 23,4 s, og der gik 25,3 s, til den var gemt. I generalprøven var det 0,2-0,6 s og 0,4-1,3 s. Ti tabeller, blandt andre `haendelse`
   og `lineage`, var låst helt (`AccessExclusiveLock`), hvor generalprøven kun låste for skrivning. Hvor længe låsen på de ti holdt, er ikke målt; højst 25 s. En gæsts
   kald stopper efter 3 s, så sider med hændelser eller linjer kan have fejlet kortvarigt. Om nogen mærkede det, er ikke undersøgt.
 - **Kontrol bagefter:** verify-enheden er grøn i en ny forbindelse, og hjemmesiden svarer. **Supabases sikkerhedsråd er ikke kørt:** sessionen havde ikke adgang.
@@ -562,7 +562,7 @@ og ingen data er ændret.
 - **Lærdom:** `DROP TRIGGER IF EXISTS` på en eksisterende tabel låste læserne ude i prod, selv om triggeren ikke fandtes. Lokalt sker det ikke, heller ikke
   uden superbruger, så generalprøven fanger det ikke. Årsagen er ikke fundet. Brug `CREATE OR REPLACE TRIGGER`, eller slå op i `pg_trigger` først.
 - **Tilbagerulning:** `zsh tools/bogtekst-sletning-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kræver en frisk sikkerhedskopi og nægter, når en kilde er mærket.
-  Den låser de samme tabeller for læsning.
+  Den låser de ti tabeller og `source` for læsning.
 
 ## 123. Forældre, der ikke var gift: blokken `ugift-union` — LIVE i prod (2026-12-26)
 
