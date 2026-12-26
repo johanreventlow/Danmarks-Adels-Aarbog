@@ -549,13 +549,14 @@ funktionen bruges kun, når en import skriver.
 
 - **Ændret:** `private.fact_create_har_sted` læser nu de ældre årbøgers »o.« (omkring) og »falden« som datoer ([beslutning](decisions.md)). Reglen
   gælder alle kommende importer, ikke kun én bog. Datoer, der allerede er importeret, er uændrede.
-- **Kørt af projektejeren** fra commit `a2e7bb2f5` ([runbook](runbooks/2026-12-25-import-dato-omkring-ddl.md)): før-kontrol, blok og verify-enhed.
-  Blokkens sha256 er `3cd69e2fb2e5…`. Blokken tog 576 ms, og 824 ms til den var gemt.
+- **Kørt af projektejeren** fra commit `a2e7bb2f5` ([runbook](runbooks/2026-12-25-import-dato-omkring-ddl.md)): før-kontrol, blok og verify-enhed
+  i én transaktion. Blokkens sha256 er `3cd69e2fb2e5…`. Blokken tog 576 ms, og 824 ms til den var gemt.
 - **Generalprøve** samme dag, to gange på en lokal kopi af prod: blok, tilbagerulning og blok igen, alle trin grønne.
 - **Backup før:** `daa-prod-20261226151553-foer-import-dato-omkring.dump` (sha256 `242018de…`). Fælles sikkerhedskopi
   `daa-kopi-20261226T134436Z.tar.age` (sha256 `e0219ee8…`).
 - **Kontrol efter:** verify-enheden er grøn i en ny forbindelse. Lige før kørslen var der stadig 7.159 ændringssæt og 33.035 ændringshændelser.
-- **Tilbagerulning:** `zsh tools/import-dato-omkring-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kun når ingen import er i gang.
+- **Tilbagerulning:** `zsh tools/import-dato-omkring-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kræver en frisk sikkerhedskopi, og at ingen
+  import er i gang.
 
 ## 119. Læsefunktioner til redaktionens Overblik og søgning (#552 etape 3b): blokken `redaktion-etape3` — LIVE i prod (2026-12-26)
 
