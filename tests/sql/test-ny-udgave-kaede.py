@@ -455,6 +455,8 @@ def rygrad(k):
 
 # --- facit, skrevet i hånden ud fra bogen -----------------------------------------------------------------------------
 
+#: Importen skriver ægtefællens fødselsår, men ikke dødsåret (»† 1946«): det står kun i bogens tekst.  Kommer det med en dag, skal facit ændres her.
+AEGTEFAELLERS_AAR = [("Ane Eksempel", None, None), ("Else Fiktiv", "1790", None), ("Ida Opdigtet", "1800", None), ("Eva Digt", None, None), ("Lis Vers", "1883", None)]
 AEGTEFAELLER = {"Ane Eksempel", "Else Fiktiv", "Ida Opdigtet", "Eva Digt", "Lis Vers"}
 FAMILIER = sorted([[[AAGE], [BENT]], [[BENT], [OLE]], [["Ane Eksempel", OLE], [KAREN, PER]], [["Else Fiktiv", PER], [ANNA, IB]], [["Ida Opdigtet", PER], [BO, EJLER_A]],
                    [["Eva Digt", EJLER_B], [FINN]], [["Lis Vers", FINN], [JENS]]])
@@ -469,14 +471,26 @@ FACIT = """WITH i AS (SELECT * FROM private.creation_import WHERE import_key='px
  fam AS (SELECT m.family_id,jsonb_build_array(coalesce(jsonb_agg(p.navn ORDER BY p.navn COLLATE "C") FILTER (WHERE m.rolle<>'barn'),'[]'),
                 coalesce(jsonb_agg(p.navn ORDER BY p.navn COLLATE "C") FILTER (WHERE m.rolle='barn'),'[]')) AS f FROM public.family_member m JOIN p ON p.id=m.person_id GROUP BY 1)
 SELECT jsonb_build_object('personer',(SELECT jsonb_agg(navn) FROM p),'levende',(SELECT jsonb_agg(navn) FROM p WHERE levende),'familier',(SELECT jsonb_agg(f) FROM fam),
+ 'aar',(SELECT jsonb_agg(jsonb_build_array(navn,visning_foedt,visning_doed)) FROM p),
  'usikre_boern',(SELECT jsonb_agg(p.navn ORDER BY p.navn) FROM public.family_member m JOIN p ON p.id=m.person_id WHERE m.rolle='barn' AND m.konfidens='sandsynlig'),
  'placeringer',(SELECT jsonb_object_agg(p.navn,jsonb_build_array(k.legacy_line_code,k.printed_number_label,k.generation_local)) FROM p JOIN private.person_kilde_koordinat k ON k.person_id=p.id),
  'samme',(SELECT jsonb_agg(jsonb_build_array(a.navn,b.navn)) FROM public.relation r JOIN p a ON a.id=r.subjekt_id JOIN p b ON b.id=r.objekt_id
            WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'))"""
 
 
+def aarstal(f, aegtefaeller, uden_doed=()):
+    """[navn, født, død] fra basen og fra bogen (LIV, og ægtefællerne som skrevet i hånden).  Kun årstallene; formen er visningens.
+    uden_doed: poster, hvis død krydstjekket ikke bekræfter, så året sættes i Redaktionen."""
+    aar = lambda x: (re.findall(r"[0-9]{4}", x or "") or [None])[0]  # noqa: E731
+    ventet = [[p, aar(LIV[p][1]), None if p in uden_doed else aar(LIV[p][2])] if p in LIV else [p, "1910" if p == JENS else None, None] for p in POSTER] + [list(x) for x in aegtefaeller]
+    noegle = lambda x: [str(y) for y in x]  # noqa: E731
+    return sorted(([n, aar(a), aar(b)] for n, a, b in f["aar"]), key=noegle), sorted(ventet, key=noegle)
+
+
 def facit(k):
     f = json.loads(psql(k.db, FACIT))
+    fundet, ventet = aarstal(f, AEGTEFAELLERS_AAR)
+    krav(fundet == ventet, f"facit årstal: fundet, ikke ventet {[x for x in fundet if x not in ventet]}; ventet, ikke fundet {[x for x in ventet if x not in fundet]}")
     for navn, fundet, ventet in (("personer", sorted(f["personer"]), sorted(POSTER | AEGTEFAELLER)), ("levende", f["levende"], [JENS]),
                                  ("familier", sorted(f["familier"]), FAMILIER), ("usikre børn", f["usikre_boern"], sorted([BENT, OLE])),
                                  ("placeringer", f["placeringer"], PLACERINGER), ("forbindelser", f["samme"], [[EJLER_B, EJLER_A]])):
@@ -495,6 +509,13 @@ def vielsesaaret(k):
         psql(db, f"SET session_replication_role=replica; UPDATE private.source_observation SET verbatim_text=replace(verbatim_text,'Eva Digt','Eva Digt{tilfoejet}')")
         g = json.loads(psql(db, grundlag))
         krav(g["regel_opfyldt"] is opfyldt and ("vielse_senest" in g) is opfyldt, f"vielsesåret med »{tilfoejet}«: {g}")
+    # Hovedpersonens død kan være læst forkert.  Ligger vielsen efter den, er et af årene en andens, og så beviser ingen af dem noget.
+    for i, (vielse, opfyldt) in enumerate(((1875, True), (1925, False))):
+        db = k.baser.kopi(k.db, f"d{i}")
+        psql(db, f"""SET session_replication_role=replica; UPDATE private.source_observation SET verbatim_text=replace(replace(verbatim_text,'† 1920','† 1900'),'g. 1875 m. Eva','g. {vielse} m. Eva');
+          UPDATE private.interpretation SET value=replace(replace(value::text,'† 1920','† 1900'),'g. 1875 m. Eva','g. {vielse} m. Eva')::jsonb WHERE value::text ~ '† 1920|g[.] 1875 m[.] Eva'""")
+        g = json.loads(psql(db, grundlag))
+        krav(g["regel_opfyldt"] is opfyldt and ("vielse_senest" in g) is opfyldt, f"vielse {vielse}, død 1900: {g}")
     T.ok("vielsen beviser kun, at en ægtefælle er død, når hendes egen tekst ikke nævner et senere fødselsår")
 
 
