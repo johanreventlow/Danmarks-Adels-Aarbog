@@ -10,7 +10,8 @@ Samme kommando køres igen, til importen er skrevet; det, der er færdigt, genta
 Opsætningen er en privat fil; stierne er relative til den:
   {"bog": <references/udgaver/…json fra repoet>, "verificeret", "indledning", "saml_orddeling" (fra repoet), "positivliste", "haand_svar",
    "model": {"person_post": {"input", "manifest", "lager"}, "slaegt_tekst": {…}},
-   "par": [[barn, forælder, konfidens, begrundelse], …], "erklaeringer": <fil eller null>}
+   "par": [[barn, forælder, konfidens, begrundelse, [fra, til]], …], "erklaeringer": <fil eller null>}
+  Stedet [fra, til] er barnets omtale i forælderens post.  Det kan udelades, når posten er ét tekststykke; ellers skal det ligge i netop ét.
 
 Der er intet modelkald: de gemte svar bindes til kildens nye id, og mangler ét, stopper kørslen.  Bygger på 7b's importstart.py (forbindelse, log og
 kædekald), som ikke ændres.  Skærmen viser kun antal, koder og postnøgler.  Alt andet ligger i `kaede/` ved siden af opsætningen, som ingen model må læse.
@@ -262,10 +263,15 @@ class Proeve(ims.Importstart):
         tekst = {o["source_record_key"]: o["verbatim_text"] for (k, _), f in self.manifester().items() if k == "source_evidence" for o in laes(f)["operations"]}
         profil = next(p for p in laes(self.k2 / "pakke.json")["profiles"] if p["profile_id"] == f"{self.bog['navn']}-placering")
         krav(all(b in tekst and f in tekst for b, f, *_ in par), "PROEVE_PAR_UKENDT_POST", "opsætningens par nævner en post, bogen ikke har")
+        # Familietrinnet binder børnene til ét tekststykke i forælderens post.  Findes det ikke, opdages det ellers først, når placeringen er låst.
+        stykker = {o["source_record_key"]: o["clauses"] for (k, _), f in self.manifester().items() if k == "clause_evidence" for o in laes(f)["operations"]}
+        sted = {b: (rest[0] if rest else [0, len(tekst[f])]) for b, f, _, _, *rest in par}
+        upraecise = [f"{b} hos {f}" for b, f, *_ in par if sum(c["char_from"] <= sted[b][0] < sted[b][1] <= c["char_to"] for c in stykker[f]) != 1]
+        krav(not upraecise, "PROEVE_PAR_STED", f"stedet i forælderens post ligger ikke i netop ét tekststykke: {', '.join(upraecise[:20])}; skriv [fra, til] i opsætningen")
         skriv_json(sti, {"schema_version": SCHEMA_VERSION, "import_key": self.bog["noegle"], "runner_output": [], "profiles": [profil], "afgoerelser": [
             {"noegle": {"record_key": b, "klasse": "record_placement", "praedikat": kt.ERKLAERET}, "art": "kort", "profile_id": profil["profile_id"],
              "input_sha256": kt.erklaering_input_sha256(b, f, er.sha256_text(tekst[f])),
-             "valg": {"foraelder": f, "konfidens": konfidens, "klausuler": [[0, len(tekst[f])]]}, "begrundelse": grund} for b, f, konfidens, grund in par]})
+             "valg": {"foraelder": f, "konfidens": konfidens, "klausuler": [sted[b]]}, "begrundelse": grund} for b, f, konfidens, grund, *_ in par]})
 
     def placering(self) -> None:
         self.erklaerede_par()

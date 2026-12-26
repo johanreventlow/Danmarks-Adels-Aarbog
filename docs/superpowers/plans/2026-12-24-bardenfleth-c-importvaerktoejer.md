@@ -208,11 +208,12 @@ kædeprøven køres igen, når 7b's import er færdig, og **før** prøveimporte
 - [ ] Flet main ind, når #915 (`fakta-laeseregel`, §115, i prod 26/12) er merget, og byg opgraderingstesten på prods SQL efter §115.
 - [ ] Hent rettelserne fra `feat/ahlefeldt-importvaerktoejer`: 52ed0775a, c45a8dd64, fe9af0b36 og 664bf86a4 (b5b215c3b og 52e2f6f80 er hentet). Kør `--fuld` igen.
 - [ ] Brug en ny kopi, lavet af en sikkerhedskopi fra efter §115.
+- [ ] Skift til `opsaetning-ny.json`: sønnen i `BF-I.6.0-U` har fået sit præcise sted. Posten er to tekststykker, og første prøveimport stoppede på det (`KAEDE_FAMILIE_KLAUSUL`).
 
 ## Opgave 11: importstart til nye bøger (aftalt med 1929-sessionen 25/12; begynder, når prøveimporten er grøn)
 
 - [ ] Byg oven på klassen i `tools/ny-udgave/proeveimport.py`, med samme `opsaetning.json`. Rør ikke 7b's `importstart.py`. Kørsel mod prod kræver projektejerens særskilte ja og en ny beslutning.
 - [ ] Alle skrivetrin kører med 15 minutters tidsgrænse; i dag mangler den i `apply_arg` uden `tilbage` (gælder også prøveimporten).
-- [ ] `par`: et valgfrit femte felt med stedet i forælderens post, `[[fra, til]]`; ellers hele posten som nu.
+- [x] `par`: et valgfrit femte felt med stedet i forælderens post, `[fra, til]`; ellers hele posten, når den er ét tekststykke.
 - [ ] `ikke_par`: `[[barn, begrundelse]]` bliver til svaret `par_forkert`; programmet henter selv `input_sha256` fra krydstjekket.
 - [ ] Bogens form og trykfejl i henvisningerne (`{"form": "fortloebende", "rettelser": {…}}`) skal kunne stå i opsætningen eller bogfilen. Kontrollen af forældre læser også opdelingen og skal bruge det samme.
