@@ -309,6 +309,16 @@ private.bogtekst_laasemaengde(p_person_id bigint, p_personaer uuid[], p_hele_pos
 - [ ] **Trin 6:** Alle grupper, `test-person-purge.sh`, `test-person-purge-concurrent.sh` og 7b's suite grønne. Bevidste fejl: fjern hver binding og hver kontrolregel for sig; en test skal blive rød. **Commit** pr. trin; WIP-commits `f5ac48a20` og `b6ef4f757` afløses.
 - [ ] **Trin 7:** Nyt uafhængigt review, før opgave 9 færdiggøres.
 
+### Opgave 8c: Rettelser efter andet review (2026-12-26)
+
+**Hvorfor:** reviewet af 8b fandt, at kontrollisten tav ved almindelige danske skrivemåder, kunne gemme en sikker linje i et antal, og at en afvist forbindelse stadig dækkede en andens tekst. Designets 3a, 3b og bevis 11-12 er rettet og går forud. Ingen nye signaturer og ingen nye grunde.
+
+- [ ] **Trin 1: Røde tests** i `review`: Åge/Aage og ø, ö, æ, ä begge veje · »Z. Malurthøj« og »Z. Z. Malurthøj« · fodnotetal · fødenavn med fornavnet i · egen post i en anden liste med ubundet kildeperson, når fornavnet står mere end fem steder · afvist fortolkning og rettet part i en andens post: teksten uændret og en linje på listen ·
+  `primary` på en klausul · navn kun i en ældre udgave af en andens post og af en fjern persons biografi · tekst i forekomsten uden for posten · forekomst med kun foreslået kobling · `decision_basis` · tabulator i en note · søsterens biografi uden kilde. Hver fejler på 8b af den rigtige grund.
+- [ ] **Trin 2: Stram `aldrig_stille`** efter designets bevis 12; prøvens egen udregning deler ikke kode med kontrollisten. Rød af de samme grunde.
+- [ ] **Trin 3: Ret** `bogtekst_normal`, `bogtekst_find`, `bogtekst_soegenavne`, `bogtekst_noter`, `bogtekst_kontrol` og `bogtekst_omfang`. Kun noter i private rækker fra en fortrudt import er fortsat uden for søgningen (kendt grænse).
+- [ ] **Trin 4: Tid** igen efter bevis 8 (500 poster; seks egne poster), som `authenticated`. Alle grupper, personsletningens to suiter og 7b's grønne. Bevidste fejl for hver rettelse. **Commit** pr. trin.
+
 ### Opgave 9: Kildeperson uden profil, og en hel post
 
 **Giver** én indgang til begge dele i designets afsnit 5:
@@ -341,7 +351,7 @@ public.red_slet_kildetekst_uddrag(p_fund jsonb) RETURNS jsonb   -- læser tekste
 
 **Filer:** `personPurge.ts`, `SletHeltDialog.tsx` og deres tests. **Mobil:** ikke relevant; mobilen har ingen personsletning.
 
-- [ ] **Trin 1: Tests:** uden feltet `bogtekst` er dialogen som i dag · med feltet vises »Bogens tekst dækkes i N poster« · `bliver` viser tydeligt »Teksten i … bliver stående« · hver linje på kontrollisten har de valg, designets 3b nævner, med egen bekræftelse (kan ikke fortrydes), og `navn_for_almindeligt` vises med antal og ordene »ikke set efter«,
+- [ ] **Trin 1: Tests:** uden feltet `bogtekst` er dialogen som i dag · ved kontrollisten står altid, hvad søgningen ikke finder (designets 3b) · fravælges `aeldre_udgave`, siger linjen, at en fortrydelse kan bringe teksten tilbage · med feltet vises »Bogens tekst dækkes i N poster« · `bliver` viser tydeligt »Teksten i … bliver stående« · hver linje på kontrollisten har de valg, designets 3b nævner, med egen bekræftelse (kan ikke fortrydes), og `navn_for_almindeligt` vises med antal og ordene »ikke set efter«,
   hvorefter forhåndsvisningen hentes igen · `bogtekst_import_aaben` siger »Fortryd eller udgiv importen først« · `BOGTEKST_PREVIEW_AENDRET` er »prøv igen«.
 - [ ] **Trin 2:** Byg; `PurgePreview.bogtekst` er valgfri. **Trin 3:** `npm run test -w web`, `npm run build -w web` og e2e lokalt. De nye fejlkoder får en linje i `purgeFejl`. **Commit** `feat(web): vis hvad der sker med bogens tekst ved sletning (#883)`.
 

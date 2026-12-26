@@ -54,6 +54,9 @@ dér er det dækningsfunktionen selv, der prøver hver række.
 | **En overskrift** | Kun når personens omtale er bundet til netop den overskrift. Ellers kontrollisten: et navn i en overskrift er oftest en stamfader eller en navnefælle |
 | **En andens post uden klausul om personen** | Omtalen selv, og posten kommer på kontrollisten |
 
+- **Kun en gældende binding dækker andres tekst.** I en andens post tæller en fortolkning kun, når dens nyeste version ikke er afvist, og personen er part i den gældende udgave af parterne. Har redaktøren afvist forbindelsen, eller er parten rettet
+  til en anden, handler klausulen sandsynligvis om en navnefælle, og en dækning kan ikke fortrydes. Klausulen er da altid en linje på kontrollisten (`rettet_uden_binding`), også uden navn. En afvist relation med personen som part dækkes heller ikke, men vises
+  (`anden_oplysning`). Personens **egne** fortolkninger (`source_persona_id`) dækkes stadig i alle versioner. En omtale med rollen `primary` gør kun posten til personens egen, når den ligger på hele posten, ikke på en klausul.
 - **Rettet post.** Klausulernes positioner gælder kun den udgave, klausulsættet hører til (`parent_text_id`). Har den gældende udgaves klausuler ingen binding til personen, dækkes intet i den gældende tekst; posten kommer på kontrollisten
   (`rettet_uden_binding`). At en klausul har samme ordlyd som en bundet i et ældre sæt, er ikke en binding.
 - **Biografien** er bundet til sin post (`narrative_record_publication`). Er den tegn for tegn lig **den udgave, klausulsættet hører til**, dækkes de samme positioner. Ellers, eller uden binding, dækkes intet af sig selv;
@@ -71,10 +74,13 @@ dér er det dækningsfunktionen selv, der prøver hver række.
 Den laves på databasen, som den ser ud **efter** dækningen, og dækker **alle mærkede kilder** og de offentlige rækker fra dem eller om den nærmeste familie, også når personen kun er bundet i én af listerne eller slet ingen.
 
 - **Navnene** kommer både fra profilen og fra kildepersonaerne: fornavne, kaldenavn, fødenavn og slægtsnavn. Begge sider gøres ens først: samme tegnform, uden accenter, store bogstaver, bløde bindestreger og orddeling;
-  »Karl-Johan«, »Karl Johan« og »Karljohan« er ens, og ejefald tæller med. Et navn på to bogstaver (»Bo«) søges som helt ord.
+  »Karl-Johan«, »Karl Johan« og »Karljohan« er ens, og ejefald tæller med. Et navn på to bogstaver (»Bo«) søges som helt ord. »å« og »aa«, »ø«, »ö« og »oe« og »æ«, »ä« og »ae« er ens. Et fodnotetal sidst i et ord tæller ikke med.
+  Et bogstav, der passer med et af personens fornavne, foran personens slægtsnavn (»Z. Malurthøj«) regnes som et fornavn og et slægtsnavn. Personens egne fornavne er aldrig slægtsnavne, heller ikke når de står i fødenavnet.
+- **Det, søgningen ikke finder,** står fast på skærmen ved kontrollisten: stavefejl, kælenavne, navne skrevet sammen med et andet ord, og navne delt på andre måder end med bindestreg eller linjeskift. Flere skrivemåder føjes kun til, når de er set i en rigtig liste.
 - **Hvad der vises:** i den nærmeste families poster, biografier og noter er ét navn nok. Andre steder kræves to af disse: et fornavn, et andet fornavn, et slægtsnavn, der **ikke** er listens eget, fødselsåret. Står kun ét fornavn, vises
-  stederne som linjer, når der er højst fem i listen. Er der flere, vises én linje `navn_for_almindeligt` med antallet, og skærmen siger, at de **ikke er set efter**. For den nærmeste familie erstatter et antal aldrig linjerne.
-- **Hvor der søges:** postens gældende tekst, noter og begrundelser i mærkede kilder og de offentlige rækker. Kopierne i hændelser og godkendelser søges ikke for sig: de følger posten på nøgle.
+  stederne som linjer, når der er højst fem i listen. Et sted, der i sig selv har nok til en linje, må aldrig ende i antallet, heller ikke når en ubundet kildeperson, en biografi eller en fortolkning overtager postens linje: den arver postens klasse. Er der flere, vises én linje `navn_for_almindeligt` med antallet, og skærmen siger, at de **ikke er set efter**. For den nærmeste familie erstatter et antal aldrig linjerne.
+- **Hvor der søges:** postens tekst i **alle udgaver** (hele forekomsten, også uden for selve posten og uden en godkendt kobling), noter og begrundelser i mærkede kilder, også `decision_basis`, og de offentlige rækker, også den nærmeste families biografier uden kilde.
+  Står navnet kun i en ældre udgave, er grunden `aeldre_udgave`, og posten får stadig kun én linje. Det gælder også tidligere udgaver af biografier fra de mærkede kilder i ændringsloggen. Kopierne i hændelser og godkendelser søges ikke for sig: de følger posten på nøgle.
 - **Én linje pr. post eller biografi,** ikke pr. kopi. Linjen har id, sidetal, grund og positioner, aldrig navn eller tekst. Skærmen viser stedet med et opslag på id (afsnit 5), for redaktøren kan ikke vælge uden at se det.
 - **Feltet er der altid,** når der findes en mærket kilde, også med en tom liste.
 - **»Lad den stå« gemmes ikke,** for så stod der noget om en slettet. Det er skærmen, der kræver, at alle linjer er set.
@@ -191,6 +197,8 @@ Alt med opdigtede personer i en syntetisk testbase:
 
 10. **Reviewets eksempler.** Hvert af reviewets fund fra 2026-12-26 er en fast test, der var rød på den første udgave. Dertil: »Bo« dækker ikke »Boede« eller »Nibo«, en fremmed med ordret samme sætning er uændret, og en søskende med samme fødselslinje er uændret, også når redaktøren selv har fjernet personens.
 11. **Aldrig stille.** For hvert sted, hvor søgningen i 1 stadig finder et af personens ord efter en sletning **uden** valg, skal kontrollisten før sletningen have haft en linje. Et antal (`navn_for_almindeligt`) gælder kun uden for den nærmeste familie. Prøvens søgning deler ikke kode med kontrollisten.
+12. **Andet review (2026-12-26).** Hvert fund er en fast test: skrivemåderne ovenfor, en egen post i en anden liste, når fornavnet står mange steder, en afvist og en rettet forbindelse, et navn kun i en ældre udgave. I bevis 11 må et antal kun forklare et sted med ét fornavn og hverken
+   fødselsår, andet fornavn eller andet slægtsnavn.
 
 Ændringen i prod kræver sit eget ja, efter en prøve på en lokal kopi.
 
