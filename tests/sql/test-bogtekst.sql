@@ -2153,7 +2153,7 @@ BEGIN
   IF v::text ~* (SELECT string_agg(ord,'|') FROM bogtekst_test.ord) OR v::text ~* 'malurth' THEN RAISE EXCEPTION 'TEST_FAILED intet_navn_i_svaret: navn'; END IF;
   PERFORM pg_temp.skal('intet_navn_i_svaret felter',(SELECT string_agg(k,',' ORDER BY k) FROM jsonb_object_keys(v) k),'aabne_importer,aabne_koersler,bliver,kontrol,lister,plan_sha256');
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'kontrol') k WHERE k->>'grund' NOT IN ('navn_staar_stadig','omtale_uden_klausul','rettet_uden_binding','ligner_ikke_bundet','ubundet_person','overskrift','overskrift_kopi','biografi_aendret','biografi_uden_binding',
-    'haendelse_uden_position','aeldre_udgave','andens_note','anden_oplysning','fri_tekst','navn_for_almindeligt','intet_navn','navn_ikke_soegt') OR k-'{grund,source_id,side,source_record_id,persona_id,tabel,pk,kolonne,steder,antal}'::text[]<>'{}') THEN RAISE EXCEPTION 'TEST_FAILED intet_navn_i_svaret: ukendt grund'; END IF;
+    'haendelse_uden_position','aeldre_udgave','andens_note','anden_oplysning','fri_tekst','navn_for_almindeligt','intet_navn','navn_ikke_soegt') OR k-'{grund,source_id,side,source_record_id,persona_id,tabel,pk,kolonne,steder,antal,kan_daekkes}'::text[]<>'{}' OR jsonb_typeof(k->'kan_daekkes') IS DISTINCT FROM 'boolean') THEN RAISE EXCEPTION 'TEST_FAILED intet_navn_i_svaret: ukendt grund'; END IF;
 END $t$;
 \echo OK intet_navn_i_svaret
 
@@ -2455,7 +2455,8 @@ SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_array(tabel,pk)),'[]') AS kort_ti
 ROLLBACK;
 
 -- ingen_steder: redaktøren vælger hver linje på kontrollisten (hver plads for sig, overskrifter og JSON helt, og de ubundne kildepersoner),
--- til der ikke er flere at vælge, og sletter derefter A. Så står A's ord ingen steder i de mærkede lister, undtagen i redaktørens egne ord.
+-- til der ikke er flere at vælge, og sletter derefter A. Så står A's ord ingen steder i de mærkede lister, undtagen i redaktørens egne ord
+-- (note, historie, forslag og overskriften på en ændring).
 -- Søgningen læser kataloget og ser hele rækken, også nøgler; den kender hverken register eller plan.
 CREATE FUNCTION pg_temp.ubundet_a() RETURNS uuid LANGUAGE sql AS $$ SELECT id FROM private.source_persona WHERE source_id=bogtekst_test.id('liste2') AND persona_key='rygrad:bt-a/1' $$;
 BEGIN;
@@ -2470,7 +2471,7 @@ BEGIN
     v_vis:=public.red_slet_person_helt_preview(bogtekst_test.id('A'));
     SELECT coalesce(array_agg(DISTINCT (k->>'persona_id')::uuid),'{}') INTO v_pers FROM jsonb_array_elements(v_vis#>'{bogtekst,kontrol}') k WHERE k->>'grund'='ubundet_person';
     SELECT coalesce(jsonb_agg(f),'[]') INTO v_fund FROM (SELECT jsonb_build_object('tabel',k->'tabel','pk',k->'pk','kolonne',k->'kolonne')||coalesce(p,'{}') AS f FROM jsonb_array_elements(v_vis#>'{bogtekst,kontrol}') k LEFT JOIN LATERAL jsonb_array_elements(k->'steder') p ON k->>'grund' NOT LIKE 'overskrift%'
-      WHERE k->>'grund' NOT IN ('fri_tekst','ubundet_person','navn_for_almindeligt','intet_navn','navn_ikke_soegt') AND k->'steder' IS DISTINCT FROM '[]' LIMIT 50) x;
+      WHERE (k->>'kan_daekkes')::boolean AND k->>'grund'<>'ubundet_person' AND k->'steder' IS DISTINCT FROM '[]' LIMIT 50) x;
     EXIT WHEN v_fund='[]' AND v_pers='{}';
     v_runde:=v_runde+1;
     IF v_runde>6 THEN RAISE EXCEPTION 'TEST_FAILED ingen_steder: listen bliver ved: %',(SELECT string_agg(DISTINCT x->>'tabel',' ') FROM jsonb_array_elements(v_fund) x); END IF;
@@ -2485,9 +2486,9 @@ END $t$;
 DO $t$
 DECLARE v text;
 BEGIN
-  SELECT string_agg(DISTINCT t.tabel,' ') INTO v FROM pg_temp.med_ord('Zaxaria') t WHERE NOT CASE t.tabel WHEN 'public.change_event' THEN 'public.'||(t.r->>'tabel') ELSE t.tabel END IN ('public.note','public.story','public.suggestion');
+  SELECT string_agg(DISTINCT t.tabel,' ') INTO v FROM pg_temp.med_ord('Zaxaria') t WHERE NOT CASE t.tabel WHEN 'public.change_event' THEN 'public.'||(t.r->>'tabel') ELSE t.tabel END IN ('public.note','public.story','public.suggestion','public.change_set');
   PERFORM pg_temp.skal('ingen_steder',v,NULL);
-  PERFORM pg_temp.skal('ingen_steder redaktørens egne',(SELECT count(*)::text FROM pg_temp.med_ord('Zaxaria') WHERE tabel LIKE 'public.%' AND tabel<>'public.change_event'),'3');
+  PERFORM pg_temp.skal('ingen_steder redaktørens egne',(SELECT count(*)::text FROM pg_temp.med_ord('Zaxaria') WHERE tabel LIKE 'public.%' AND tabel<>'public.change_event'),'4');
   PERFORM pg_temp.skal('ingen_steder note',(SELECT evidence->>'note' FROM private.source_persona_identity WHERE source_persona_id=pg_temp.ubundet_a()),repeat('█',27));
   -- M og C lever videre med deres egne navne, men bogens lag må ikke have ordene om dem fra A's poster.
   SELECT string_agg(DISTINCT t.tabel,' ') INTO v FROM pg_temp.med_ord('Zmogens|Zcelia') t WHERE t.tabel ~ '^private\.source_(record|observation|mention)';
@@ -2905,7 +2906,7 @@ BEGIN
 END $$;
 CREATE FUNCTION pg_temp.eneste_kan_vaelges(p_felter jsonb,p_grund text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v record;
-BEGIN SELECT * INTO v FROM pg_temp.eneste(p_felter,p_grund); RETURN coalesce(v.fejl,pg_temp.vaelg(v.l)); END $$;
+BEGIN SELECT * INTO v FROM pg_temp.eneste(p_felter,p_grund); RETURN coalesce(v.fejl,CASE WHEN v.l->'kan_daekkes' IS DISTINCT FROM 'true' THEN 'linjen siger, at den ikke kan dækkes' END,pg_temp.vaelg(v.l)); END $$;
 
 -- Danske bogstaver skrevet på to måder; begge sider kan have begge.
 CREATE FUNCTION pg_temp.r_danske_bogstaver() RETURNS text LANGUAGE sql AS $$
@@ -3048,18 +3049,18 @@ CREATE FUNCTION pg_temp.r_tabulator() RETURNS text LANGUAGE sql AS $$
   SELECT string_agg(navn||' '||v,', ') FROM (VALUES ('tabulator',E'Søster\tZaxaria\tZvita'),('vognretur',E'Søster\rZaxaria\rZvita'),('linjeskift',E'Søster\nZaxaria\nZvita'),('delt af tabulator',E'Søster Zaxa-\tria')) x(navn,note)
     CROSS JOIN LATERAL (SELECT pg_temp.note_hos_b(note) AS v) y WHERE v IS NOT NULL $$;
 -- En biografi uden kilde kan være redaktørens egne ord: den vises, men kan ikke vælges, heller ikke dens ældre udgaver og hændelser.
-CREATE FUNCTION pg_temp.kun_vist(p_felter jsonb) RETURNS text LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.kun_vist(p_felter jsonb,p_grund text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v record; f jsonb;
 BEGIN
-  SELECT * INTO v FROM pg_temp.eneste(p_felter,'fri_tekst');
-  IF v.fejl IS NOT NULL THEN RETURN v.fejl; END IF;
+  SELECT * INTO v FROM pg_temp.eneste(p_felter,p_grund);
+  IF v.fejl IS NOT NULL OR v.l->'kan_daekkes' IS DISTINCT FROM 'false' THEN RETURN coalesce(v.fejl,'linjen siger, at den kan dækkes'); END IF;
   PERFORM pg_temp.som_redaktoer();
   FOR f IN SELECT jsonb_build_object('tabel',v.l->'tabel','pk',v.l->'pk','kolonne',v.l->'kolonne')||x FROM (SELECT '{}'::jsonb UNION ALL SELECT jsonb_array_elements(v.l->'steder')) q(x) LOOP
     BEGIN
       PERFORM public.red_slet_kildetekst_preview(bogtekst_test.id('A'),'{}','{}',jsonb_build_array(f));
       RETURN 'kan vælges: '||(f-'pk')::text;
     EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'BOGTEKST_FUND_UKENDT' THEN RETURN SQLERRM; END IF; END;
-    IF f->>'tabel' IN ('public.narrative','public.change_event') AND private.bogtekst_plan_json('{}','{}',jsonb_build_array(f))<>'[]' THEN RETURN 'planen dækker den'; END IF;
+    IF private.bogtekst_plan_json('{}','{}',jsonb_build_array(f))<>'[]' THEN RETURN 'planen dækker den'; END IF;
   END LOOP;
   RETURN pg_temp.slet_nu();
 END $$;
@@ -3074,13 +3075,13 @@ END $$;
 CREATE FUNCTION pg_temp.r_biografi_uden_kilde() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v bigint:=pg_temp.bio_uden_kilde('Søster til Zaxaria Zvita.');
 BEGIN
-  RETURN coalesce(pg_temp.kun_vist(jsonb_build_object('tabel','public.narrative','pk',jsonb_build_object('id',v))),pg_temp.ens('biografien',(SELECT tekst FROM public.narrative WHERE id=v),'Søster til Zaxaria Zvita.'));
+  RETURN coalesce(pg_temp.kun_vist(jsonb_build_object('tabel','public.narrative','pk',jsonb_build_object('id',v)),'biografi_uden_binding'),pg_temp.ens('biografien',(SELECT tekst FROM public.narrative WHERE id=v),'Søster til Zaxaria Zvita.'));
 END $$;
 CREATE FUNCTION pg_temp.r_biografi_uden_kilde_rettet() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v bigint:=pg_temp.bio_uden_kilde('Søster til Zaxaria Zvita.');
 BEGIN
   PERFORM pg_temp.ret_biografi(v,'Har søskende.');
-  RETURN coalesce(pg_temp.kun_vist(jsonb_build_object('tabel','public.change_event','pk',jsonb_build_object('tabel','narrative','id',v))),pg_temp.ens('loggen',(SELECT string_agg(DISTINCT foer->>'tekst',',') FROM public.change_event WHERE tabel='narrative' AND op='UPDATE' AND foer->>'id'=v::text),'Søster til Zaxaria Zvita.'));
+  RETURN coalesce(pg_temp.kun_vist(jsonb_build_object('tabel','public.change_event','pk',jsonb_build_object('tabel','narrative','id',v)),'aeldre_udgave'),pg_temp.ens('loggen',(SELECT string_agg(DISTINCT foer->>'tekst',',') FROM public.change_event WHERE tabel='narrative' AND op='UPDATE' AND foer->>'id'=v::text),'Søster til Zaxaria Zvita.'));
 END $$;
 -- Kilden er sat på eller taget af siden: den ene af de to rækker er uden, og så kan de ældre udgaver ikke vælges.
 CREATE FUNCTION pg_temp.skiftet_kilde(p_foer bigint,p_nu bigint) RETURNS text LANGUAGE plpgsql AS $$
@@ -3088,7 +3089,7 @@ DECLARE v bigint:=pg_temp.bio_uden_kilde('Søster til Zaxaria Zvita.');
 BEGIN
   PERFORM pg_temp.uden_triggere(format('UPDATE public.narrative SET source_id=%L WHERE id=%s',p_foer,v)),pg_temp.som_redaktoer();
   PERFORM public.begin_change_set('rettelse','Kilde rettet','person',bogtekst_test.id('B')); UPDATE public.narrative SET tekst='Har søskende.',source_id=p_nu WHERE id=v; PERFORM pg_temp.som_redaktoer();
-  RETURN pg_temp.kun_vist(jsonb_build_object('tabel','public.change_event','pk',jsonb_build_object('tabel','narrative','id',v)));
+  RETURN pg_temp.kun_vist(jsonb_build_object('tabel','public.change_event','pk',jsonb_build_object('tabel','narrative','id',v)),'aeldre_udgave');
 END $$;
 CREATE FUNCTION pg_temp.r_biografi_kilde_sat() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.skiftet_kilde(NULL,bogtekst_test.id('liste1')) $$;
 CREATE FUNCTION pg_temp.r_biografi_kilde_fjernet() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.skiftet_kilde(bogtekst_test.id('liste1'),NULL) $$;
@@ -3096,15 +3097,148 @@ CREATE FUNCTION pg_temp.r_biografi_uden_kilde_slettet() RETURNS text LANGUAGE pl
 DECLARE v bigint:=pg_temp.bio_uden_kilde('Søster til Zaxaria Zvita.');
 BEGIN
   PERFORM pg_temp.som_redaktoer(); PERFORM public.begin_change_set('rettelse','Biografi slettet','person',bogtekst_test.id('B')); DELETE FROM public.narrative WHERE id=v; PERFORM pg_temp.som_redaktoer();
-  RETURN coalesce(pg_temp.kun_vist(jsonb_build_object('tabel','public.change_event','pk',jsonb_build_object('tabel','narrative','id',v))),pg_temp.ens('loggen',(SELECT foer->>'tekst' FROM public.change_event WHERE tabel='narrative' AND op='DELETE' AND foer->>'id'=v::text),'Søster til Zaxaria Zvita.'));
+  RETURN coalesce(pg_temp.kun_vist(jsonb_build_object('tabel','public.change_event','pk',jsonb_build_object('tabel','narrative','id',v)),'aeldre_udgave'),pg_temp.ens('loggen',(SELECT foer->>'tekst' FROM public.change_event WHERE tabel='narrative' AND op='DELETE' AND foer->>'id'=v::text),'Søster til Zaxaria Zvita.'));
 END $$;
-CREATE FUNCTION pg_temp.r_haendelse_uden_kilde() RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v bigint:=pg_temp.bio_uden_kilde('Har søskende.'); v_h bigint;
+-- En hændelses ord er skåret ud af biografien og følger dens kilde, også i loggen, og også når biografien først siden har fået en.
+CREATE FUNCTION pg_temp.haendelse_hos(p_bio bigint,p_klausul text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE v bigint;
 BEGIN
   PERFORM set_config('session_replication_role','replica',true);
-  INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul,kategori) VALUES ('person',bogtekst_test.id('B'),v,'prøve','Rejste med Zaxaria Zvita.','andet') RETURNING id INTO v_h;
+  INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul,kategori) SELECT subjekt_type,subjekt_id,id,'prøve',p_klausul,'andet' FROM public.narrative WHERE id=p_bio RETURNING id INTO v;
   PERFORM set_config('session_replication_role','origin',true);
-  RETURN coalesce(pg_temp.kun_vist(jsonb_build_object('tabel','public.haendelse','pk',jsonb_build_object('id',v_h))),pg_temp.ens('hændelsen',(SELECT klausul FROM public.haendelse WHERE id=v_h),'Rejste med Zaxaria Zvita.'));
+  RETURN v;
+END $$;
+CREATE FUNCTION pg_temp.rediger(p_sql text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN
+  PERFORM pg_temp.som_redaktoer(); PERFORM public.begin_change_set('rettelse','Rettelse','person',bogtekst_test.id('B')); EXECUTE p_sql; PERFORM pg_temp.som_redaktoer(); END $$;
+CREATE FUNCTION pg_temp.i_log(p_tabel text,p_id bigint) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('tabel','public.change_event','pk',jsonb_build_object('tabel',p_tabel,'id',p_id)) $$;
+CREATE FUNCTION pg_temp.r_haendelse_uden_kilde() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint:=pg_temp.haendelse_hos(pg_temp.bio_uden_kilde('Har søskende.'),'Rejste med Zaxaria Zvita.');
+BEGIN
+  RETURN coalesce(pg_temp.kun_vist(jsonb_build_object('tabel','public.haendelse','pk',jsonb_build_object('id',v)),'haendelse_uden_position'),pg_temp.ens('hændelsen',(SELECT klausul FROM public.haendelse WHERE id=v),'Rejste med Zaxaria Zvita.'));
+END $$;
+-- Versioneringen gemmer kun hændelsens afgørelse (feed_status), så et rettet eller slettet klip står ikke i loggen.
+CREATE FUNCTION pg_temp.r_haendelse_i_loggen() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint:=pg_temp.haendelse_hos(pg_temp.bio_uden_kilde('Har søskende.'),'Rejste med Zaxaria Zvita.');
+BEGIN
+  PERFORM pg_temp.rediger(format('UPDATE public.haendelse SET klausul=''Rejste.'',feed_status=''skjult'' WHERE id=%s',v)),pg_temp.rediger('DELETE FROM public.haendelse WHERE id='||v);
+  RETURN pg_temp.ens('loggen',(SELECT string_agg(op||' '||(coalesce(foer,efter)-'id')::text,', ' ORDER BY id) FROM public.change_event WHERE tabel='haendelse' AND coalesce(foer,efter)->>'id'=v::text),'UPDATE {"feed_status": "kandidat"}, DELETE {"feed_status": "skjult"}');
+END $$;
+-- En række i loggen med hele hændelsen (fra før versioneringen udelod teksten) følger alligevel biografiens kilde.
+CREATE FUNCTION pg_temp.haendelse_gammel_log(p_kilde bigint) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE v_b bigint:=pg_temp.bio_uden_kilde('Har søskende.'); v bigint;
+BEGIN
+  PERFORM pg_temp.uden_triggere(format('UPDATE public.narrative SET source_id=%L WHERE id=%s',p_kilde,v_b)); v:=pg_temp.haendelse_hos(v_b,'Rejste med Zaxaria Zvita.');
+  INSERT INTO public.change_event(change_set_id,seq,tabel,row_pk,op,foer) SELECT (SELECT max(id) FROM public.change_set),99,'haendelse',jsonb_build_object('id',id),'DELETE',to_jsonb(h) FROM public.haendelse h WHERE id=v;
+  PERFORM pg_temp.uden_triggere('DELETE FROM public.haendelse WHERE id='||v);
+  RETURN v;
+END $$;
+CREATE FUNCTION pg_temp.r_haendelse_gammel_log() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.kun_vist(pg_temp.i_log('haendelse',pg_temp.haendelse_gammel_log(NULL)),'aeldre_udgave') $$;
+CREATE FUNCTION pg_temp.r_haendelse_gammel_log_med_kilde() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.eneste_kan_vaelges(pg_temp.i_log('haendelse',pg_temp.haendelse_gammel_log(bogtekst_test.id('liste1'))),'aeldre_udgave') $$;
+CREATE FUNCTION pg_temp.r_haendelse_kilde_sat() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint:=pg_temp.haendelse_gammel_log(NULL);
+BEGIN
+  PERFORM pg_temp.rediger(format('UPDATE public.narrative SET source_id=%s WHERE id=(SELECT (foer->>''narrative_id'')::bigint FROM public.change_event WHERE tabel=''haendelse'' AND foer->>''id''=''%s'')',bogtekst_test.id('liste1'),v));
+  RETURN pg_temp.kun_vist(pg_temp.i_log('haendelse',v),'aeldre_udgave');
+END $$;
+CREATE FUNCTION pg_temp.r_haendelse_biografi_vaek() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint:=pg_temp.haendelse_gammel_log(bogtekst_test.id('liste1'));
+BEGIN
+  PERFORM pg_temp.uden_triggere(format('DELETE FROM public.narrative WHERE id=(SELECT (foer->>''narrative_id'')::bigint FROM public.change_event WHERE tabel=''haendelse'' AND foer->>''id''=''%s'')',v));
+  RETURN pg_temp.kun_vist(pg_temp.i_log('haendelse',v),'aeldre_udgave');
+END $$;
+-- Uden valg: hverken A's egen eller søsterens biografi uden kilde er i planen, og heller ikke deres hændelser eller loggen om dem.
+CREATE FUNCTION pg_temp.r_haendelse_uden_kilde_uden_valg() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_b bigint; v_h bigint; v_id text[]:='{}'; p text;
+BEGIN
+  FOREACH p IN ARRAY ARRAY['A','B'] LOOP
+    v_b:=pg_temp.bio_uden_kilde('Zaxaria Zvita rejste.'); PERFORM pg_temp.uden_triggere(format('UPDATE public.narrative SET subjekt_id=%s WHERE id=%s',bogtekst_test.id(p),v_b));
+    v_h:=pg_temp.haendelse_hos(v_b,'Zaxaria Zvita rejste.'); PERFORM pg_temp.uden_triggere('UPDATE public.haendelse SET span_start=0,span_laengde=21 WHERE id='||v_h);
+    PERFORM pg_temp.rediger(format('UPDATE public.haendelse SET feed_status=''skjult'' WHERE id=%s; UPDATE public.narrative SET side=''13'' WHERE id=%s',v_h,v_b));
+    INSERT INTO public.change_event(change_set_id,seq,tabel,row_pk,op,foer) SELECT (SELECT max(id) FROM public.change_set),99,'haendelse',jsonb_build_object('id',id),'UPDATE',to_jsonb(h) FROM public.haendelse h WHERE id=v_h; v_id:=v_id||ARRAY['narrative'||v_b,'haendelse'||v_h];
+  END LOOP;
+  RETURN (SELECT 'dækket uden valg: '||string_agg(DISTINCT c->>'tabel',',') FROM jsonb_array_elements(pg_temp.plan(ARRAY[bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A')])) c LEFT JOIN public.change_event e ON c->>'tabel'='public.change_event' AND e.id::text=c#>>'{pk,id}'
+    WHERE substr(c->>'tabel',8)||(c#>>'{pk,id}')=ANY(v_id) OR e.tabel||(coalesce(e.efter,e.foer)->>'id')=ANY(v_id));
+END $$;
+-- Redaktørens note og søsterens oplysning uden kilde, som de står og i loggen.
+CREATE FUNCTION pg_temp.r_note_rettet() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint;
+BEGIN
+  PERFORM pg_temp.uden_triggere(format('INSERT INTO public.note(target_type,target_id,indhold) VALUES (''person'',%s,''Søster til Zaxaria Zvita.'')',bogtekst_test.id('B'))); SELECT max(id) INTO v FROM public.note;
+  PERFORM pg_temp.rediger('UPDATE public.note SET indhold=''Har søskende.'' WHERE id='||v); RETURN pg_temp.kun_vist(pg_temp.i_log('note',v),'aeldre_udgave');
+END $$;
+CREATE FUNCTION pg_temp.paastand_uden_kilde() RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE v bigint; v_f bigint:=(SELECT min(id) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=bogtekst_test.id('B'));
+BEGIN PERFORM pg_temp.uden_triggere(format('INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES (''fact'',%s,''Søster til Zaxaria Zvita.'')',v_f)); SELECT max(id) INTO v FROM public.assertion; RETURN v; END $$;
+CREATE FUNCTION pg_temp.r_paastand_uden_kilde() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.kun_vist(jsonb_build_object('tabel','public.assertion','pk',jsonb_build_object('id',pg_temp.paastand_uden_kilde())),'anden_oplysning') $$;
+CREATE FUNCTION pg_temp.r_paastand_uden_kilde_rettet() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint:=pg_temp.paastand_uden_kilde();
+BEGIN PERFORM pg_temp.rediger('UPDATE public.assertion SET vaerdi_tekst=''Søster.'' WHERE id='||v); RETURN pg_temp.kun_vist(pg_temp.i_log('assertion',v),'aeldre_udgave'); END $$;
+-- En påstand følger sine henvisninger: står den også i en umærket bog, vises den kun; står den kun dér, er den ikke på listen, heller ikke i loggen.
+CREATE FUNCTION pg_temp.paastand_med(p_kilder bigint[]) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE v bigint:=pg_temp.paastand_uden_kilde();
+BEGIN PERFORM pg_temp.uden_triggere(format('INSERT INTO public.citation(assertion_id,source_id) SELECT %s,unnest(%L::bigint[])',v,p_kilder)); RETURN v; END $$;
+CREATE FUNCTION pg_temp.ret_paastand(p_id bigint) RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_temp.rediger('UPDATE public.assertion SET vaerdi_tekst=''Søster.'' WHERE id='||p_id); RETURN p_id; END $$;
+CREATE FUNCTION pg_temp.som_paastand(p_id bigint) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('tabel','public.assertion','pk',jsonb_build_object('id',p_id)) $$;
+CREATE FUNCTION pg_temp.r_paastand_to_kilder() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.kun_vist(pg_temp.som_paastand(pg_temp.paastand_med(ARRAY[bogtekst_test.id('liste1'),bogtekst_test.id('stamtavle')])),'anden_oplysning') $$;
+CREATE FUNCTION pg_temp.r_paastand_to_kilder_rettet() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.kun_vist(pg_temp.i_log('assertion',pg_temp.ret_paastand(pg_temp.paastand_med(ARRAY[bogtekst_test.id('liste1'),bogtekst_test.id('stamtavle')]))),'aeldre_udgave') $$;
+CREATE FUNCTION pg_temp.r_paastand_maerket() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.eneste_kan_vaelges(pg_temp.som_paastand(pg_temp.paastand_med(ARRAY[bogtekst_test.id('liste1'),bogtekst_test.id('liste2')])),'anden_oplysning') $$;
+CREATE FUNCTION pg_temp.r_paastand_maerket_rettet() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.eneste_kan_vaelges(pg_temp.i_log('assertion',pg_temp.ret_paastand(pg_temp.paastand_med(ARRAY[bogtekst_test.id('liste1')]))),'aeldre_udgave') $$;
+CREATE FUNCTION pg_temp.r_paastand_umaerket() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint:=pg_temp.paastand_med(ARRAY[bogtekst_test.id('stamtavle')]); v_f text;
+BEGIN
+  v_f:=(SELECT 'den gældende har en linje' FROM pg_temp.kontrol() k WHERE k @> pg_temp.som_paastand(v) LIMIT 1); PERFORM pg_temp.ret_paastand(v);
+  RETURN coalesce(v_f,(SELECT 'loggen har en linje' FROM pg_temp.kontrol() k WHERE k @> pg_temp.i_log('assertion',v) LIMIT 1));
+END $$;
+CREATE FUNCTION pg_temp.r_beskrivelse_to_kilder() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint; v_p uuid;
+BEGIN
+  SELECT id INTO STRICT v_p FROM private.source_record WHERE source_id=bogtekst_test.id('stamtavle') LIMIT 1;
+  PERFORM pg_temp.uden_triggere('INSERT INTO public.entity_description(subjekt_type,subjekt_id,kind,tekst) VALUES (''estate'',1,''overview'',''Beboet af Zaxaria Zvita.'')'); SELECT max(id) INTO v FROM public.entity_description;
+  PERFORM pg_temp.uden_triggere(format('INSERT INTO private.entity_description_source(description_id,source_record_id) VALUES (%1$s,%2$L),(%1$s,%3$L)',v,bogtekst_test.uid('record1_B'),v_p));
+  RETURN pg_temp.kun_vist(jsonb_build_object('tabel','public.entity_description','pk',jsonb_build_object('id',v)),'anden_oplysning');
+END $$;
+-- Overskriften på en ændring er redaktionens egne ord.
+CREATE FUNCTION pg_temp.r_aendringens_overskrift() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint;
+BEGIN PERFORM pg_temp.som_redaktoer(); PERFORM public.begin_change_set('rettelse','Rettet efter Zaxaria Zvita','person',bogtekst_test.id('B')); PERFORM pg_temp.som_redaktoer(); SELECT max(id) INTO v FROM public.change_set; RETURN pg_temp.kun_vist(jsonb_build_object('tabel','public.change_set','pk',jsonb_build_object('id',v)),'anden_oplysning'); END $$;
+-- Hver tabel, der kan vælges, som den står og i loggen: samme valg dækker, når rækkens kilde er mærket, og intet, når kun en anden er det.
+CREATE FUNCTION pg_temp.r_kun_maerket_kilde() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r record; v_r jsonb; v_pk jsonb; v jsonb:='[]'; v_f jsonb; v_s bigint; v_ude text[]:='{}'; v_svar text; v_tom text:=''; v_aldrig text:=''; v_a bigint; v_id bigint;
+BEGIN
+  PERFORM set_config('session_replication_role','replica',true);
+  -- De offentlige tabeller, fixturen ingen rækker har i, får en fra en mærket liste.
+  SELECT min(assertion_id) INTO STRICT v_a FROM public.citation WHERE source_id IN (SELECT source_id FROM private.bogtekst_sletbar);
+  INSERT INTO public.paastand_korrektion(assertion_id,grund,foer,efter,change_set_id) SELECT v_a,'ocr','{"x":"Zaxaria"}','{}',max(id) FROM public.change_set;
+  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator) VALUES ('person',1,'estate',1,'ejer','Zaxaria','"Zaxaria"') RETURNING id INTO v_id;
+  INSERT INTO public.assertion(target_type,target_id) VALUES ('relation',v_id) RETURNING id INTO v_a; INSERT INTO public.citation(assertion_id,source_id) VALUES (v_a,bogtekst_test.id('liste1'));
+  INSERT INTO public.coat_of_arms(blasonering,note) VALUES ('Zaxaria','Zaxaria') RETURNING id INTO v_id;
+  INSERT INTO public.assertion(target_type,target_id) VALUES ('coat_of_arms',v_id) RETURNING id INTO v_a; INSERT INTO public.citation(assertion_id,source_id) VALUES (v_a,bogtekst_test.id('liste1'));
+  INSERT INTO public.entity_description(subjekt_type,subjekt_id,kind,tekst) VALUES ('estate',1,'overview','Zaxaria') RETURNING id INTO v_id;
+  INSERT INTO private.entity_description_source(description_id,source_record_id,citation_note) VALUES (v_id,bogtekst_test.uid('record1_A'),'Zaxaria');
+  INSERT INTO public.import_korrektion(import_key,record_key,felt,input_fingerprint,importeret,korrigeret,status) SELECT import_key,'x','navn',repeat('a',32),'"Zaxaria"','"Zaxaria"','rettet' FROM public.source WHERE id=bogtekst_test.id('liste1');
+  INSERT INTO public.lineage(source_id,navn,canonical_label) VALUES (bogtekst_test.id('liste1'),'Zaxaria','Zaxaria');
+  FOR r IN SELECT tabel,min(kolonne) FILTER (WHERE kolonne NOT IN ('record_label','column_label','noegle')) AS kolonne,bool_and(handling='daek_json') AS json FROM private.bogtekst_steder() WHERE handling LIKE 'daek%' AND tabel<>'public.change_event' GROUP BY 1 ORDER BY 1 LOOP
+    EXECUTE format('SELECT to_jsonb(t) FROM %s t ORDER BY private.bogtekst_kilde(%L,to_jsonb(t)) IN (SELECT source_id FROM private.bogtekst_sletbar) DESC NULLS LAST,t.%I IS NULL LIMIT 1',r.tabel,r.tabel,r.kolonne) INTO v_r;
+    IF v_r IS NULL THEN v_tom:=concat_ws(' ',nullif(v_tom,''),r.tabel); CONTINUE; END IF;
+    v_pk:=private.creation_import_pk(regexp_replace(r.tabel,'^public\.',''),v_r);
+    v:=v||(jsonb_build_object('tabel',r.tabel,'pk',v_pk,'kolonne',r.kolonne)||CASE r.tabel WHEN 'private.source_record_occurrence' THEN '{"fra":0,"til":3}'::jsonb ELSE '{}' END);
+    IF r.tabel LIKE 'public.%' THEN
+      INSERT INTO public.change_event(change_set_id,seq,tabel,row_pk,op,foer,efter) SELECT max(id),99,substr(r.tabel,8),v_pk,'UPDATE',v_r||jsonb_build_object(r.kolonne,'Zvita'),v_r FROM public.change_set;
+      v:=v||jsonb_build_object('tabel','public.change_event','pk',jsonb_build_object('tabel',substr(r.tabel,8))||v_pk,'kolonne',r.kolonne);
+    END IF;
+  END LOOP;
+  SELECT string_agg(concat_ws(' ',f->>'tabel',f#>>'{pk,tabel}'),', ' ORDER BY concat_ws(' ',f->>'tabel',f#>>'{pk,tabel}')) INTO v_aldrig FROM jsonb_array_elements(v) f WHERE private.bogtekst_plan_json('{}','{}',jsonb_build_array(f))='[]';
+  INSERT INTO public.source(titel,slags) SELECT 'En anden bog',slags FROM public.source WHERE id=bogtekst_test.id('liste1') RETURNING id INTO v_s;
+  DELETE FROM private.bogtekst_sletbar; INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (v_s,'prøve');
+  FOR v_f IN SELECT jsonb_array_elements(v) LOOP
+    IF private.bogtekst_plan_json('{}','{}',jsonb_build_array(v_f))<>'[]' THEN v_ude:=v_ude||concat_ws(' ',v_f->>'tabel',v_f#>>'{pk,tabel}'); END IF;
+  END LOOP;
+  PERFORM set_config('session_replication_role','origin',true);
+  RETURN concat_ws('; ','dækket uden mærket kilde: '||nullif(array_to_string(v_ude,', '),''),
+    -- Deres kilde prøves i vaern_kilde; en tabel uden række her skal være på listen med vilje.
+    pg_temp.ens('tabeller uden rækker',v_tom,'private.legacy_placement_disposition private.narrative_legacy_publication private.reimport_case_authorization private.reimport_case_event private.source_record_revision_event private.text_revision_reconciliation'),
+    -- Redaktørens og brugernes egne ord, hændelsens log (fixturens rækker siger ikke hvilken biografi) og det, der kun dækkes med sin post.
+    pg_temp.ens('kan aldrig vælges',v_aldrig,'private.narrative_record_cutover_receipt, private.source_mention, public.change_event change_set, public.change_event haendelse, public.change_event note, public.change_event person_external_id, public.change_event story, public.change_event suggestion, public.change_set, public.note, public.story, public.suggestion'));
 END $$;
 \endif
 
@@ -3222,7 +3356,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 46 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 63 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif

@@ -79,16 +79,18 @@ Den laves på databasen, som den ser ud **efter** dækningen, og dækker **alle 
 - **Det, søgningen ikke finder,** står fast på skærmen ved kontrollisten: stavefejl, kælenavne, navne skrevet sammen med et andet ord, og navne delt på andre måder end med bindestreg eller linjeskift. Flere skrivemåder føjes kun til, når de er set i en rigtig liste.
 - **Hvad der vises:** i den nærmeste families poster, biografier og noter er ét navn nok. Andre steder kræves to af disse: et fornavn, et andet fornavn, et slægtsnavn, der **ikke** er listens eget, fødselsåret. Står kun ét fornavn, vises
   stederne som linjer, når der er højst fem i listen. Et sted, der i sig selv har nok til en linje, må aldrig ende i antallet, heller ikke når en ubundet kildeperson, en biografi eller en fortolkning overtager postens linje: den arver postens klasse. Er der flere, vises én linje `navn_for_almindeligt` med antallet, og skærmen siger, at de **ikke er set efter**. For den nærmeste familie erstatter et antal aldrig linjerne.
-- **Hvor der søges:** postens tekst i **alle udgaver** (hele forekomsten, også uden for selve posten og uden en godkendt kobling), noter og begrundelser i mærkede kilder, også `decision_basis`, og de offentlige rækker, også den nærmeste families biografier uden kilde; de kan være redaktørens egne ord og vises derfor, også deres ældre udgaver og hændelser, kun som `fri_tekst`, der ikke kan vælges.
+- **Hvor der søges:** postens tekst i **alle udgaver** (hele forekomsten, også uden for selve posten og uden en godkendt kobling), noter og begrundelser i mærkede kilder, også `decision_basis`, og de offentlige rækker, også den nærmeste families biografier uden kilde.
   Står navnet kun i en ældre udgave, er grunden `aeldre_udgave`, og posten får stadig kun én linje. Det gælder også tidligere udgaver af biografier fra de mærkede kilder i ændringsloggen. Kopierne i hændelser og godkendelser søges ikke for sig: de følger posten på nøgle.
 - **Én linje pr. post eller biografi,** ikke pr. kopi. Linjen har id, sidetal, grund og positioner, aldrig navn eller tekst. Skærmen viser stedet med et opslag på id (afsnit 5), for redaktøren kan ikke vælge uden at se det.
 - **Feltet er der altid,** når der findes en mærket kilde, også med en tom liste.
 - **»Lad den stå« gemmes ikke,** for så stod der noget om en slettet. Det er skærmen, der kræver, at alle linjer er set.
-- **Redaktørens og brugernes egne ord** (note, historie, forslag) vises, men dækkes ikke; de rettes, hvor de er skrevet.
+- **Kun mærkede kilder kan dækkes.** Hver linje har feltet `kan_daekkes`. Det er sandt, når alle rækkens kilder kan udledes og er mærket: kilden på rækken selv, en påstands henvisninger (også for dens ældre udgaver) eller den biografi, en hændelse er skåret ud af.
+  Kan kilden ikke afgøres, eller er teksten også fra en umærket bog, vises linjen kun, og serveren afviser valget (`BOGTEKST_FUND_UKENDT`). En ældre udgave kan kun vælges, når alle kendte udgaver af rækken har en mærket kilde. Det, der **kun** er fra en umærket bog, er ikke på listen.
+- **Redaktørens og brugernes egne ord** (note, historie, forslag, overskriften på en ændring, en biografi eller oplysning uden kilde) vises, men dækkes ikke; de rettes, hvor de er skrevet. Overskriften på en ændring og en ældre udgave i loggen kan ikke rettes noget sted.
 
 Grundene er en lukket liste, og hver har sine valg ud over at lade stedet stå:
 
-| Grund | Valg |
+| Grund | Valg, når `kan_daekkes` er sandt |
 |---|---|
 | `navn_staar_stadig`, `omtale_uden_klausul`, `rettet_uden_binding`, `ligner_ikke_bundet` | dæk stedet · dæk hele posten |
 | `ubundet_person` (en kildepersona, der ligner; med dens id) | dæk teksten om den |
@@ -199,6 +201,7 @@ Alt med opdigtede personer i en syntetisk testbase:
 11. **Aldrig stille.** For hvert sted, hvor søgningen i 1 stadig finder et af personens ord efter en sletning **uden** valg, skal kontrollisten før sletningen have haft en linje. Et antal (`navn_for_almindeligt`) gælder kun uden for den nærmeste familie. Prøvens søgning deler ikke kode med kontrollisten.
 12. **Andet review (2026-12-26).** Hvert fund er en fast test: skrivemåderne ovenfor, en egen post i en anden liste, når fornavnet står mange steder, en afvist og en rettet forbindelse, et navn kun i en ældre udgave. I bevis 11 må et antal kun forklare et sted med ét fornavn og hverken
    fødselsår, andet fornavn eller andet slægtsnavn.
+13. **Kun mærkede kilder.** For hver tabel, der kan vælges, både som den står og i ændringsloggen: det samme valg dækker, når rækkens kilde er mærket, og intet, når den ikke er.
 
 Ændringen i prod kræver sit eget ja, efter en prøve på en lokal kopi.
 
