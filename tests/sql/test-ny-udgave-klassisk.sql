@@ -8,8 +8,8 @@ SELECT :'gruppe'='profil' AS g_profil, :'gruppe'='kilde' AS g_kilde, :'gruppe'='
        :'gruppe'='kan_leve' AS g_kan_leve, :'gruppe'='ophav' AS g_ophav,
        :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform, :'gruppe'='mor' AS g_mor, :'gruppe'='konfidens' AS g_konfidens, :'gruppe'='samme_som_ramme' AS g_samme_som_ramme, :'gruppe'='samme_som' AS g_samme_som, :'gruppe'='titel' AS g_titel, :'gruppe'='tvillinger' AS g_tvillinger, :'gruppe'='ende_til_ende' AS g_ende_til_ende \gset
 -- Et ukendt navn må ikke ligne en grøn prøve.
-SELECT :'g_profil'::boolean OR :'g_kilde'::boolean OR :'g_doedsregel'::boolean OR :'g_kan_leve'::boolean OR :'g_ophav'::boolean OR :'g_aktivering'::boolean OR :'g_flok'::boolean OR :'g_vielsesform'::boolean OR :'g_mor'::boolean OR :'g_konfidens'::boolean OR :'g_samme_som_ramme'::boolean OR :'g_samme_som'::boolean OR :'g_titel'::boolean OR :'g_tvillinger'::boolean OR :'g_ende_til_ende'::boolean AS g_kendt \gset
-\if :g_kendt
+SELECT :'g_profil'::boolean OR :'g_kilde'::boolean OR :'g_doedsregel'::boolean OR :'g_kan_leve'::boolean OR :'g_ophav'::boolean OR :'g_aktivering'::boolean OR :'g_flok'::boolean OR :'g_vielsesform'::boolean OR :'g_mor'::boolean OR :'g_konfidens'::boolean OR :'g_samme_som_ramme'::boolean OR :'g_samme_som'::boolean OR :'g_titel'::boolean OR :'g_tvillinger'::boolean OR :'g_ende_til_ende'::boolean AS kendt_gruppe \gset
+\if :kendt_gruppe
 \else
 DO $$ BEGIN RAISE EXCEPTION 'TEST_UKENDT_GRUPPE'; END $$;
 \endif
