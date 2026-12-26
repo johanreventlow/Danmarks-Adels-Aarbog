@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { T } from '../theme';
 import { radius } from '@daa/theme';
 import { Link } from '../Link';
-import { traeTitel, uenigOmForaelder } from '@daa/core';
+import { erKunSlaegten, traeTitel, uenigOmForaelder } from '@daa/core';
 import { personPath } from '../data/nav';
 import type { Model } from '../data/types';
 import { byggFokusRaekker, type FokusRelation, type FokusSoeskende } from '../data/fokusTrae';
@@ -52,7 +52,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
   };
   const f = model.byId[focusId];
   const egenTitel = traeTitel(model, focusId);
-  const linje = (model.lineage?.byPerson[focusId] ?? []).filter((lk) => !erTekniskLinje(lk)).map((lk) => model.lineage?.navn[lk]).find(Boolean);
+  const linje = (model.lineage?.byPerson[focusId] ?? []).filter((lk) => !erTekniskLinje(lk) && !erKunSlaegten(model.lineage, lk)).map((lk) => model.lineage?.navn[lk]).find(Boolean);
 
   const fokusKort = (
     <div ref={fokusRef} tabIndex={-1} aria-current="true"
@@ -154,7 +154,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
           <div onKeyDown={piletast} role="group" aria-label="Søskendeflokken; brug venstre og højre pil til at skifte person"
             style={{ display: 'flex', gap: 10, overflowX: 'auto', padding: '4px 2px 8px', alignItems: 'stretch' }}>
             {r.soeskende.map((s) => s.iFokus ? <div key={s.person.id} style={{ flex: 'none' }}>{fokusKort}</div> : kort(s, s.halv ? 'halvsøskende' : undefined))}
-            {r.soeskende.length === 1 && <span style={{ alignSelf: 'center', fontSize: 13.5, color: T.inkMuted, paddingLeft: 6 }}>Ingen søskende angivet i bogen</span>}
+            {r.soeskende.length === 1 && <span style={{ alignSelf: 'center', fontSize: 13.5, color: T.inkMuted, paddingLeft: 6 }}>Ingen søskende registreret endnu</span>}
           </div>
         </Raekke>
       )}
@@ -169,7 +169,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
                 ? <Link href={personHref(a.aegtefaelleId)} onNavigate={() => onPick(a.aegtefaelleId!)} style={{ color: T.bordeaux }}>{a.navn}</Link>
                 : a.navn}{a.skilt ? ', skilt' : ''}
             </span>
-          )) : <span style={{ fontStyle: 'normal', fontFamily: T.sans, fontSize: 13.5, color: T.inkMuted }}>Intet ægteskab angivet i bogen</span>}
+          )) : <span style={{ fontStyle: 'normal', fontFamily: T.sans, fontSize: 13.5, color: T.inkMuted }}>Intet ægteskab registreret endnu</span>}
         </p>
       </Raekke>
       <Stamme smal={smal} />
@@ -177,7 +177,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
       {/* Børn */}
       <Raekke smal={smal} etiket={r.antalBoern ? `${r.antalBoern} ${r.antalBoern === 1 ? 'barn' : 'børn'}` : 'Børn'} alignStart>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-          {r.boerneGrupper.length === 0 && <p style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>Ingen børn angivet i bogen</p>}
+          {r.boerneGrupper.length === 0 && <p style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>Ingen børn registreret endnu</p>}
           {r.boerneGrupper.map((g, gi) => {
             const vis = g.boern.slice(0, Math.max(0, tilbage));
             tilbage -= vis.length;
@@ -186,7 +186,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
               <div key={g.aegteskab?.unionId ?? `uden-${gi}`} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {r.aegteskaber.length > 1 && (
                   <p style={{ margin: 0, fontFamily: T.serif, fontStyle: 'italic', fontSize: 16, color: T.inkSecondary }}>
-                    {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke angivet'}
+                    {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke registreret'}
                   </p>
                 )}
                 {!g.aegteskab && r.boerneNote && <p style={{ margin: 0, fontSize: 13, lineHeight: '19px', color: T.inkMuted }}>{r.boerneNote}</p>}

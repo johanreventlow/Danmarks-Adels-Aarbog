@@ -11,6 +11,7 @@
 // antal og person-/fact-id'er. Exit 1 ved en afvigende dato eller en uventet forskel (reglerne står i sammenlign.ts).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as ny from '../../packages/core/src/index';
 import { factValue, FAKTA_UDELADT } from '../../packages/core/src/personFacts';
 // måle-hook, bevidst ikke i core's offentlige index
@@ -20,7 +21,7 @@ import type { PublicPersonFactRow, Udgave, UdgaveFaktaInput } from '../../packag
 import { flad, medlemsForskel, sammenlignVisninger, tekstAendret } from './sammenlign';
 import { andreOrdOgTegn, tjekVist } from './tjek';
 
-const REPO = path.resolve(__dirname, '..', '..');
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 // en worktree ligger under hovedmappen; ingen af dem må få værdier
 const HOVEDMAPPE = REPO.split(`${path.sep}.claude${path.sep}worktrees${path.sep}`)[0];
 
@@ -40,14 +41,14 @@ export type Hoved = {
   slaegtsnavn: string | null; postMarkeringer: unknown; koordinatForPersonRaekke: unknown;
 };
 export type Post = {
-  id: string; members: string[]; sammenlagt: boolean; koen: string | null; foedtISlaegten: boolean;
+  id: string; navn?: string; members: string[]; sammenlagt: boolean; koen: string | null; foedtISlaegten: boolean;
   born: number | null; died: number | null; years: string; foedtTekst: string | null; doedTekst: string | null;
   floruit: string | null;
   // faktaInput uden udgaver og udgaveForPersonRaekke (de står i hovedet)
-  input: Pick<UdgaveFaktaInput, 'rows' | 'fritekstKilde' | 'stedForFakta' | 'slukketEnighed'>;
+  input: Pick<UdgaveFaktaInput, 'rows' | 'fritekstKilde' | 'stedForFakta' | 'slukketEnighed' | 'egneUdenKilde' | 'kildeopslagFejlet'>;
 };
 
-// Et Set (slukketEnighed) bliver ellers til {} i JSON.
+// Et Set (slukketEnighed, egneUdenKilde) bliver ellers til {} i JSON.
 const skrivJson = (v: unknown) => JSON.stringify(v, (_k, x) => (x instanceof Set ? { __set: [...x] } : x));
 const laesJson = <T>(s: string): T => JSON.parse(s, (_k, x) => (x && typeof x === 'object' && Array.isArray(x.__set) ? new Set(x.__set) : x)) as T;
 
@@ -186,10 +187,10 @@ async function hent(fil: string, genoptag: boolean) {
         tjekFejl();
         if (detail.factsError || !detail.faktaInput) throw new Error(`fakta mangler for person ${p.id}`);
         const { udgaver: _u, udgaveForPersonRaekke: _r, ...input } = detail.faktaInput;
-        const uventet = Object.keys(input).filter((k) => !['rows', 'fritekstKilde', 'slukketEnighed', 'stedForFakta'].includes(k));
+        const uventet = Object.keys(input).filter((k) => !['rows', 'fritekstKilde', 'slukketEnighed', 'stedForFakta', 'egneUdenKilde', 'kildeopslagFejlet'].includes(k));
         if (uventet.length) throw new Error(`ukendte felter i faktaInput: ${uventet.join(',')}`);
         skrivLinje(fil, {
-          id: p.id, members, sammenlagt: members.length > 1, koen: p.koen ?? null, foedtISlaegten: ny.foedtISlaegten(model, p.id),
+          id: p.id, navn: p.name, members, sammenlagt: members.length > 1, koen: p.koen ?? null, foedtISlaegten: ny.foedtISlaegten(model, p.id),
           born: p.born ?? null, died: p.died ?? null, years: p.years ?? '', foedtTekst: p.foedtTekst ?? null,
           doedTekst: p.doedTekst ?? null, floruit: p.floruit ?? null, input,
         });

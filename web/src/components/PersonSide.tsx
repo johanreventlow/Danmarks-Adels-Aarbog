@@ -16,7 +16,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
-import { personPath, estatePath, slaegtPath, stamtraePath, slaegtskabPath, findSlaegt, STANDARD_SLAEGT } from '../data/nav';
+import { personPath, estatePath, slaegtPath, stamtraePath, slaegtskabPath } from '../data/nav';
 import { konfTekst } from '../data/format';
 import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
@@ -32,6 +32,9 @@ import { byggFokusRaekker } from '../data/fokusTrae';
 import { Lightbox } from './Lightbox';
 import { Tilstand, tilstandSekundaer } from './Tilstand';
 import { usePersonVisning } from './personVisning';
+import { ikkeUdgivne, personSlaegter, traeSlug, type PersonSlaegt } from '../data/slaegter';
+import { useSlaegter } from '../data/useSlaegter';
+import { IkkeUdgivet } from './IkkeUdgivet';
 import { SlaegtsMaerke } from './SlaegtsMaerke';
 import { ExpandableMiniMap, MapFallback } from './lazyMaps';
 import { KortFejl } from './KortFejl';
@@ -41,6 +44,8 @@ import { useKlarEllerVent } from '../useKlarEllerVent';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { delLink, type DelUdfald } from '../data/delLink';
 import { SignedImg } from './SignedImg';
+import { useRetLag, useRetTil } from './ret/useRetTil';
+import type { RetPlads } from './ret/RetLag';
 
 const FOERSTE_EMBEDER = 7;
 const FOERSTE_GODSER = 6;
@@ -64,6 +69,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   meId?: string | null; // »Det er mig« (kanonisk, vælges på Min side); null → ingen slægtskabslinje over navnet
 }) {
   const v = usePersonVisning(model, focusId, detail);
+  const { slaegter } = useSlaegter();
   const [visAlleEmbeder, setVisAlleEmbeder] = useState(false);
   const [visAlleGodser, setVisAlleGodser] = useState(false);
   const [lightbox, setLightbox] = useState<number | null>(null);
@@ -119,11 +125,38 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   // hentes, er svaret »måske«, og stederne hentes. Først efter detaljen: før den er siden så kort, at afsnittet altid ville
   // være tæt på skærmen.
   const geoKlar = !geoLoading && !!model.geo && model.geo !== EMPTY_GEO;
+  // »Forældre ukendt« er registreret fra bogen. Hele slægtens model har det med; personens kreds har ikke, så dér læses det af personens egne fakta.
+  const foraeldreUkendt = !!model.parentsUnknownByPerson?.[focusId]
+    || (detail?.faktaInput?.rows ?? []).some((r) => r.faktatype === 'forældre_ukendt' && r.chosen && r.conclusion_status === 'afklaret');
   const harSteder = Object.values(detail?.faktaInput?.stedForFakta ?? {}).some((s) => erLivsrejseFaktum(s.faktatype))
     || Object.keys(vielseSteder).length > 0;
   const maaskeSteder = (!!detail?.stederUkendt || vielseStederUkendt) && !geoKlar;
   const visLivsrejse = !!detail && (livsrejse.length > 0 || harSteder || maaskeSteder || (geoFejl && (!!detail.stederUkendt || vielseStederUkendt)));
   const resten = useKlarEllerVent(!!detail || !!detailError || !smal, focusId); // telefonen: Familie m.m. venter på teksten (R38-21)
+  // »Ret denne side« (#552): kun redaktionen får linket til redaktionen, så det er også nøglen til kontakten.
+  const retKontakt = useRetTil(!!redaktionHref);
+  const { RetKnap, fejl: retFejl, proevIgen: retIgen } = useRetLag(retKontakt.til);
+  useEffect(() => { if (retFejl) setKopieret(null); }, [retFejl]); // statusområdet viser den nyeste besked
+  // ?udgave= (vejen tilbage fra redaktionen) vælger udgaven én gang. Ingen links på siden bærer den.
+  const udgaveFraAdressen = useRef<string | null | undefined>(undefined);
+  if (udgaveFraAdressen.current === undefined) udgaveFraAdressen.current = new URLSearchParams(window.location.search).get('udgave');
+  // Udgaverne kan komme med et senere svar; et valg i vælgeren går forud.
+  const vaelgUdgave = (i: number) => {
+    udgaveFraAdressen.current = null;
+    v.vaelgChip(i);
+    const soeg = new URLSearchParams(window.location.search), ny = v.vaelger.chips[i]?.sourceId;
+    if (!soeg.has('udgave') || !ny) return;
+    soeg.set('udgave', ny);
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}?${soeg}`);
+  };
+  useEffect(() => {
+    const oensket = udgaveFraAdressen.current;
+    if (!oensket) return;
+    // Viser den valgte chip allerede udgaven, skiftes der ikke til en anden post i den.
+    if (v.aktivChip?.sourceId === oensket) { udgaveFraAdressen.current = null; return; }
+    const i = v.vaelger.chips.findIndex((c) => c.sourceId === oensket);
+    if (i >= 0) vaelgUdgave(i);
+  });
   const p = v.p;
   if (!p) return null;
   const kunI = ramme ? null : kunIAeldreTekst(model, focusId);
@@ -138,14 +171,18 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
     return !v.vaelger.chips.some((c) => k.kunISourceIds.includes(c.sourceId));
   };
 
-  // Slægten: personer med en linje i stamtavlen hører til slægten (i dag kun Reventlow). Ægtefæller uden linje
+  // Slægten: personer med en linje i stamtavlen hører til linjens slægt; er de født i flere, nævnes alle. Ægtefæller uden linje
   // står uden slægt i etiketten, frem for at blive tilskrevet en slægt, de ikke tilhører.
-  const slaegt = v.linjer.length ? findSlaegt(STANDARD_SLAEGT) : null;
+  const egneSlaegter = personSlaegter(model, focusId, slaegter);
+  const slaegtnavne = egneSlaegter.map((s) => s.navn).join(', ');
+  const slaegt = egneSlaegter.length === 1 ? egneSlaegter[0].slaegt : null; // våbnet vises kun, når der er præcis én
+  const slaegtLink = (s: PersonSlaegt, tekst: string, style: CSSProperties) =>
+    <Link href={slaegtPath(s.slaegt.slug)} onNavigate={() => onSlaegt(s.slaegt.slug)} style={style}>{tekst}</Link>;
   const linjeNavne = v.hovedLinjer;
   // Bogens nummer (»V, nr. 1«) kun fra stamtavlens opslag — samme regel som feedets kilde-§ (bogensNummer).
   // Fuldt linjenavn i etiketten uden romertal foran navnet (»Den grevelige linje af 1673 · V, nr. 1«, decisions 2026-12-23).
   const nr = bogensNummer(model.sourcesBy, focusId, 'fuld');
-  const etiket = [slaegt?.navn, ...(nr ? [nr] : linjeNavne)].filter(Boolean).join(' · ');
+  const etiket = [slaegtnavne, ...(nr ? [nr] : linjeNavne)].filter(Boolean).join(' · ');
   const statuslinje = ramme ? null : byggStatuslinje(model, focusId, hofKilder);
   const harVaelger = v.vaelger.form === 'chips' || v.vaelger.form === 'skift';
   const skiltTekst = (spId: string) => { const sk = parSkilsmisse(model, focusId, spId); return sk ? fmtSkilt(sk, 'dag') : undefined; };
@@ -156,6 +193,9 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   const visteEmbeder = visAlleEmbeder ? embeder : embeder.slice(0, FOERSTE_EMBEDER);
   const antalGodser = v.godser.length || v.godserUdenNavn;
   const visteGodser = visAlleGodser ? v.godser : v.godser.slice(0, FOERSTE_GODSER);
+  // Slået fra giver alle pladser null, så siden er uændret, og intet monteres på ny, når de slås til.
+  const ret = (plads: RetPlads) => (RetKnap ? <RetKnap plads={plads} personId={focusId} udgave={v.valgtUdgave} /> : null);
+  const billeder = (navn: string) => ret({ slags: 'billeder', navn, media: v.lightboxItems, model });
   const portrait = v.portrait?.url ? v.portrait : null; // kun et portræt, der kan vises, får billedtekst
   const billedFejl = !!detail?.mediaFejl && !portrait;
   const billederPaaVej = detail?.media === null; // personen har billeder, men de er ikke landet endnu (R38-23)
@@ -169,7 +209,9 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
     <>
       <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: smal ? 32 : 44, lineHeight: 1.05, fontWeight: 500, color: T.ink, textWrap: 'balance' } as CSSProperties}>{p.name}</h1>
       {p.years && <p style={{ margin: 0, fontFamily: T.mono, fontSize: smal ? 13 : 14, lineHeight: '20px', color: T.inkMuted }}>{p.years}</p>}
+      {p.years ? ret({ slags: 'leveaar', aar: p.years, model, raekker: detail?.faktaInput?.rows, tilstand: henter ? 'henter' : !detail || detail.factsError || !detail.faktaInput ? 'fejl' : undefined }) : null}
       {statuslinje && <p style={{ margin: 0, fontSize: 15, color: T.bordeaux, fontWeight: 600 }}>{statuslinje}</p>}
+      {statuslinje ? ret({ slags: 'statuslinje', linje: statuslinje, model, hofKilder, raekker: detail?.faktaInput?.rows, embeder }) : null}
     </>
   );
   // Handlingerne: højre spalte på bred skærm, lige under navnet på telefonen (fase 9, tegningen »Mobil – personside«).
@@ -184,7 +226,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   const handlinger = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {!smal && bogmaerke}
-      <Link href={stamtraePath(slaegt?.slug ?? STANDARD_SLAEGT, focusId)} style={{ ...knap, background: T.bordeaux, color: T.onBordeaux, border: 0, textDecoration: 'none' }}>Vis i stamtræet</Link>
+      <Link href={stamtraePath(traeSlug(model, focusId, slaegter), focusId)} style={{ ...knap, background: T.bordeaux, color: T.onBordeaux, border: 0, textDecoration: 'none' }}>Vis i stamtræet</Link>
       <div style={{ display: 'flex', gap: 10 }}>
         {/* Knap, ikke link: personen kommer først i slægtskabets adresse i fase 6. */}
         <Link href={slaegtskabPath(focusId)} onNavigate={onFindSlaegtskab} style={{ ...knap, flex: 1, textDecoration: 'none' }}>Find slægtskab</Link>
@@ -197,8 +239,19 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
       {redaktionHref && (
         <Link href={redaktionHref} style={{ ...tekstKnap, alignSelf: 'flex-start', textDecoration: 'none', ...(smal ? { minHeight: 44, display: 'inline-flex', alignItems: 'center' } : null) }}>Åbn i redaktionen</Link>
       )}
+      {redaktionHref && (
+        <button type="button" aria-pressed={retKontakt.til} onClick={retKontakt.skift}
+          style={{ ...tekstKnap, alignSelf: 'flex-start', ...(smal ? { minHeight: 44 } : null), ...(retKontakt.til ? { padding: '6px 10px', border: `1px solid ${T.bordeaux}`, borderRadius: radius.card, background: T.bordeauxTint, textDecoration: 'none' } : null) }}>
+          Ret denne side{retKontakt.til && <span aria-hidden="true">: til</span>}
+        </button>
+      )}
       <p role="status" aria-live="polite" style={{ margin: 0, minHeight: 20, fontSize: 13, color: kopieret === 'fejl' ? T.danger : T.inkMuted }}>
-        {kopieret === 'kopieret' ? 'Linket er kopieret.' : kopieret === 'fejl' ? 'Linket kunne ikke kopieres. Kopiér adressen fra browserens adresselinje.' : ''}
+        {retFejl && !kopieret ? (
+          <span style={{ color: T.danger, fontSize: 13.5 }}>
+            <span>Kunne ikke hentes.</span>{' '}
+            <button type="button" onClick={() => retIgen(v.valgtUdgave)} style={{ ...tekstKnap, fontSize: 13.5, ...(smal ? { minHeight: 44 } : null) }}>Prøv igen</button>
+          </span>
+        ) : kopieret === 'kopieret' ? 'Linket er kopieret.' : kopieret === 'fejl' ? 'Linket kunne ikke kopieres. Kopiér adressen fra browserens adresselinje.' : ''}
       </p>
     </div>
   );
@@ -207,7 +260,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
     <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '16px 16px 48px' : '24px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 16 : 24 }}>
       <nav aria-label="Brødkrumme" style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>
         <Link href="/" style={{ color: T.bordeaux, textDecoration: 'underline' }}>Aarbogen</Link>
-        {slaegt && <> / <Link href={slaegtPath(slaegt.slug)} onNavigate={() => onSlaegt(slaegt.slug)} style={{ color: T.bordeaux, textDecoration: 'underline' }}>{slaegt.navn}</Link></>}
+        {egneSlaegter.map((s, i) => <span key={s.navn}>{i ? ', ' : ' / '}{slaegtLink(s, s.navn, { color: T.bordeaux, textDecoration: 'underline' })}</span>)}
         {linjeNavne.length > 0 && <> / {linjeNavne.join(', ')}</>}
         {' / '}<span aria-current="page">{p.name}</span>
       </nav>
@@ -217,10 +270,12 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
           <header style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
               {etiket ? <p style={{ ...etiketStil, color: T.goldInk }}>{etiket}</p> : <span />}
-              {harVaelger ? <Udgavevaelger chips={v.vaelger.chips} valgt={v.valgtIdx} onVaelg={v.vaelgChip} />
+              {ikkeUdgivne(model, focusId, slaegter).map((navn) => <IkkeUdgivet key={navn} navn={navn} />)}
+              {harVaelger ? <Udgavevaelger chips={v.vaelger.chips} valgt={v.valgtIdx} onVaelg={vaelgUdgave} />
                 : henter && nokFlereUdgaver(model, focusId) && <span data-testid="udgave-pladsholder" aria-hidden="true" style={{ width: 190, height: 36 }} />}
             </div>
             <SlaegtskabsLinje kontekst={kontekst} meId={meId} focusId={focusId} onVisPerson={onVisPerson} venter={slaegtskabVenter} />
+            {kontekst.art !== 'skjult' && meId && !slaegtskabVenter ? ret({ slags: 'beregnet', navn: 'Slægtskab', kilder: [], forklaring: 'Beregnet ud fra familien nedenfor.' }) : null}
             {/* Miniaturens plads holdes, fra det vides, at personen har et billede, så siden ikke hopper, når det lander
                 (R38-21). Personer uden billede (de fleste) får ingen ramme. */}
             {smal && (portrait?.url || billederPaaVej || billedFejl) ? (
@@ -237,6 +292,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                   {(!portrait || billedtekst(portrait)) && (
                     <p style={miniatureTekst}>{portrait ? `Portræt: ${billedtekst(portrait)}` : billedFejl ? 'Billederne kunne ikke hentes.' : 'Henter billedet …'}</p>
                   )}
+                  {portrait && !v.gallery.length ? billeder('portrættet') : null}
                 </div>
               </div>
             ) : navneblok}
@@ -270,7 +326,8 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                   anslås ud fra modellen: navnet, og fødsel, død og titel, når modellen kender dem. */}
               {henter && <div><FaktaPladsholder raekker={Math.max(2, 1 + [p.foedtTekst, p.doedTekst, p.title].filter(Boolean).length)} /></div>}
               {detail && (detail.factsError || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0))) && (
-                <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} koen={p.koen ?? null} /></div>
+                <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} koen={p.koen ?? null}
+                  renderRet={RetKnap ? (sted, linjer) => ret({ slags: 'sted', sted, linjer, foedt: foedtISlaegten(model, focusId), raekker: detail?.faktaInput?.rows }) : undefined} /></div>
               )}
               {/* Under hentning: overskriften står fast på bred skærm (#607 pkt 3a). På telefonen ville den blive skubbet ned,
                   når fakta med noter fylder mere end anslået, så dér står kun »Henter …« (R38-21). */}
@@ -288,6 +345,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                     <NarrativRenderer tekst={v.bioText} onPickPerson={onVisPerson} linkColor={T.bordeaux} inactiveColor={T.inkMuted} />
                   </div>
                 ) : <Mangel>Ingen biografi fra denne udgave.</Mangel>}
+                {henter ? null : ret({ slags: 'biografi', chip: v.aktivChip })}
               </Sektion>
             </>
           )}
@@ -304,7 +362,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       <PersonLink id={pa.id} navn={pa.name} aar={pa.years} udgave={uenig ? `ifølge ${uenig.udgaver || 'én udgave'}` : undefined} konf={uenig ? undefined : konfOrd(focusId, pa.id)} onVis={onVisPerson} />
                     </div>
                   );
-                }) : <Mangel>Ikke angivet i Aarbogen.</Mangel>}
+                }) : <Mangel>{foraeldreUkendt ? 'Forældrene kendes ikke ifølge bogen.' : 'Ikke registreret endnu.'}</Mangel>}
                 {foraeldreUenighed && <div><Maerke tekst={foraeldreUenighed.maerke} titel={foraeldreUenighed.linje} /></div>}
               </dd>
               {/* »Gift med« og »Børn« kun, når de har indhold (projektejeren 19/11): et barn, der døde ungt, skal ikke have
@@ -316,6 +374,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                 {v.spouses.map((sp, i) => (
                   <div key={(sp.id ?? sp.name) + i}>
                     {sp.id ? <PersonLink id={sp.id} navn={sp.name} aar={model.byId[sp.id]?.years} vielse={vielseVisning[sp.id]?.tekst} noter={[...(vielseVisning[sp.id]?.noter ?? []), ...(skiltNoter[sp.id] ?? [])]} skilt={skiltTekst(sp.id)} onVis={onVisPerson} /> : <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600 }}>{sp.name}</span>}
+                    {RetKnap ? <> {ret({ slags: 'vielse', navn: `vielsen med ${sp.name}`, familier: aegteskaber.filter((a) => a.spouseId === sp.id!).map((a) => a.familyId), valgt: vielseVisning[sp.id!]?.familyId, kilder: parKilder, udgaver: model.udgaver ?? [] })}</> : null}
                   </div>
                 ))}
               </dd>
@@ -329,7 +388,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       <div key={g.aegteskab?.unionId ?? g.aegteskab?.navn ?? `uden-${gi}`} style={{ marginTop: gi > 0 ? 10 : 0 }}>
                         {(fam?.aegteskaber.length ?? 0) > 1 && (
                           <p style={{ margin: '0 0 2px', fontFamily: T.serif, fontStyle: 'italic', fontSize: 16, color: T.inkSecondary }}>
-                            {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke angivet'}
+                            {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke registreret'}
                           </p>
                         )}
                         {!g.aegteskab && fam?.boerneNote && <Mangel>{fam.boerneNote}</Mangel>}
@@ -354,7 +413,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       </div>
                     ))}
                   </>
-                ) : <Mangel>Ingen børn angivet i Aarbogen.</Mangel>}
+                ) : <Mangel>Ingen børn registreret endnu.</Mangel>}
               </dd>
               </>)}
             </dl>}
@@ -363,7 +422,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
           {!detailError && (
             <>
               {/* Embeder, besiddelser og billeder vises kun med indhold (projektejeren 19/11): kun ~8 % har embeder som
-                  oplysning, resten står i biografien, så »Ingen … angivet i Aarbogen« var usandt eller bare støj. Skjult
+                  oplysning, resten står i biografien, så »Ingen … registreret« var usandt eller bare støj. Skjult
                   under hentning, så en tom boks ikke flimrer ind og ud (samme regel som livsrejsen). */}
               <Sektion titel="Embeder og hverv" vis={!henter && embeder.length > 0}>
                 {detail?.navneFejl ? <DelFejl onRetry={onRetry}>Embederne kunne ikke hentes.</DelFejl> :
@@ -372,6 +431,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       <li key={i} style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 20px', padding: '9px 0', borderTop: `1px solid ${T.line}` }}>
                         <span style={{ flex: 'none', width: smal ? 92 : 140, fontFamily: T.mono, fontSize: 12, lineHeight: '22px', color: T.inkMuted }}>{o.period || '—'}</span>
                         <span style={{ flex: '1 1 240px', minWidth: 0, color: T.ink }}>{o.label ?? <PaaVej foerste={i === 0} />}</span>
+                        {o.label ? ret({ slags: 'relation', ider: o.relationIds ?? [], navn: [o.label, o.period].filter(Boolean).join(', ') }) : null}
                       </li>
                     ))}
                     {embeder.length > FOERSTE_EMBEDER && (
@@ -391,6 +451,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       <li key={e.id} style={{ padding: '9px 0', borderTop: `1px solid ${T.line}` }}>
                         <Link href={estatePath(e.id)} style={{ color: T.bordeaux }}>{e.navn}</Link>
                         {e.perioder && <span style={{ color: T.inkMuted }}>{' '}{e.perioder}</span>}
+                        {RetKnap ? <> {ret({ slags: 'relation', ider: e.relationIds ?? [], navn: e.navn })}</> : null}
                       </li>
                     ))}
                     {Array.from({ length: Math.min(v.godserUdenNavn, FOERSTE_GODSER) }, (_, i) => (
@@ -420,6 +481,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                   ) : geoFejl ? <KortFejl onProevIgen={onProevGeoIgen} />
                     : geoKlar ? <Mangel>Stederne kan ikke vises på et kort.</Mangel> : <MapFallback />}
                 </NaarNaer>
+                {ret({ slags: 'afsnit', afsnit: 'livsrejse', id: focusId, navn: 'livsrejsen' })}
               </Sektion>
 
               <Sektion titel="Billeder og dokumenter" vis={!henter && v.gallery.length > 0}>
@@ -433,6 +495,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       </li>
                     ))}
                   </ul>
+                  {billeder('billederne')}
               </Sektion>
             </>
           )}
@@ -468,17 +531,20 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
               </div>
             )}
             <figcaption style={{ fontSize: 13, lineHeight: '19px', color: T.inkMuted, overflowWrap: 'anywhere' }}>
-              {henter || billederPaaVej ? 'Henter billeder …' : portrait ? (billedtekst(portrait) || 'Uden billedtekst.') : billedFejl ? 'Billederne kunne ikke hentes.' : 'Intet portræt i Aarbogen.'}
+              {henter || billederPaaVej ? 'Henter billeder …' : portrait ? (billedtekst(portrait) || 'Uden billedtekst.') : billedFejl ? 'Billederne kunne ikke hentes.' : 'Intet portræt registreret endnu.'}
             </figcaption>
           </figure>}
+          {!smal && portrait && !v.gallery.length ? billeder('portrættet') : null}
 
-          {slaegt && (
+          {egneSlaegter.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, padding: 20 }}>
-              <SlaegtsMaerke slaegt={slaegt} linjeIder={v.hovedLinjeIder} size={56} monogram={
+              {slaegt && <SlaegtsMaerke slaegt={slaegt} linjeIder={v.hovedLinjeIder} size={56} monogram={
                 <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: '50%', border: '1px solid rgba(136,26,51,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 20, fontWeight: 600, color: T.bordeaux }}>{slaegt.navn[0]}</span>
-              } />
-              <p style={{ margin: 0, fontSize: 13.5, lineHeight: '20px', color: T.inkSecondary }}>Slægten {slaegt.navn}{linjeNavne.length ? ` · ${linjeNavne.join(', ')}` : ''}</p>
-              <Link href={slaegtPath(slaegt.slug)} onNavigate={() => onSlaegt(slaegt.slug)} style={{ fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Til slægtens forside</Link>
+              } />}
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: '20px', color: T.inkSecondary }}>{egneSlaegter.length > 1 ? 'Slægterne' : 'Slægten'} {slaegtnavne}{linjeNavne.length ? ` · ${linjeNavne.join(', ')}` : ''}</p>
+              {egneSlaegter.map((s) => (
+                <div key={s.navn}>{slaegtLink(s, egneSlaegter.length > 1 ? `Til slægten ${s.navn}` : 'Til slægtens forside', { fontSize: 14, fontWeight: 600, color: T.bordeaux })}</div>
+              ))}
             </div>
           )}
 

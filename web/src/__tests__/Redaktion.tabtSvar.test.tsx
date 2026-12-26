@@ -599,3 +599,14 @@ test('A4: et gods uden navn: feltet starter tomt, og arten alene kan ikke gemme 
   await waitFor(() => expect(kald('red_saet_estate')).toHaveLength(1));
   expect(kald('red_saet_estate')[0][1]).toEqual({ p_estate_id: 900005, p_navn: 'Eksempelgård', p_slags: 'gård' });
 });
+
+test('kan listen ikke hentes efter en fortrydelse, siges det, og »Hent linjen igen« henter personen (R39-10)', async () => {
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await gemLive();
+  await waitFor(() => expect(fortrydKnap()).toBeTruthy());
+  mocks.fetchRedaktionPersoner.mockRejectedValueOnce(new Error('eksempelfejl')).mockRejectedValueOnce(new Error('eksempelfejl')); // listen, så linjen
+  fireEvent.click(fortrydKnap()!);
+  fireEvent.click(await screen.findByRole('button', { name: 'Hent linjen igen' }));
+  await waitFor(() => expect(screen.queryByText(/kunne ikke hentes igen for/)).toBeNull());
+  log.mockRestore();
+});

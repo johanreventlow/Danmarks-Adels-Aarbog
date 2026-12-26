@@ -6,6 +6,8 @@ import { T } from '../theme';
 import { delAarstal, ingenTitel, LEVENDE_SKJULT_TEKST, STANDARD_FILTRE } from '@daa/core';
 import { personForslag, type PersonForslag } from '../data/slaegtskab';
 import type { Model } from '../data/types';
+import { slaegtOgLinje } from '../data/slaegter';
+import { useSlaegter } from '../data/useSlaegter';
 
 const etiket: CSSProperties = { margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '0.16em', textTransform: 'uppercase' };
 
@@ -24,6 +26,7 @@ export function PersonVaelger({ label, smal, model, valgtId, valgt, onVaelg, raa
   raadVedIngen?: string; // lægges til beskeden, når ingen passer (kun »Er vi i familie?«)
 }) {
   const id = useId();
+  const { slaegter } = useSlaegter();
   const [tekst, setTekst] = useState<string | null>(null); // null = vis den valgte person
   const [aktiv, setAktiv] = useState(0);
   const { forslag, iAlt } = useMemo(() => (model && tekst ? personForslag(model, tekst) : { forslag: [], iAlt: 0 }), [model, tekst]);
@@ -71,7 +74,7 @@ export function PersonVaelger({ label, smal, model, valgtId, valgt, onVaelg, raa
               onClick={() => vaelg(f)} onMouseMove={() => setAktiv(i)}
               style={{ padding: '9px 12px', borderRadius: 8, cursor: 'pointer', background: i === aktiv ? T.bordeauxTint : 'transparent', display: 'flex', flexDirection: 'column' }}>
               <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600, lineHeight: '22px' }}>{f.name}</span>
-              <span style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{[f.years, f.linje].filter(Boolean).join(' · ')}</span>
+              <span style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{[f.years, slaegtOgLinje(model, f.id, f.linje, slaegter)].filter(Boolean).join(' · ')}</span>
             </li>
           ))}
         </ul>

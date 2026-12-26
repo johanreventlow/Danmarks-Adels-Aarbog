@@ -42,7 +42,7 @@ const TABELLER: Record<string, Post> = {
 const RPCER: Record<string, Post> = {
   narrative_record_contract_version: B, public_haendelse_feed: B,
   public_person_bio_source_versions: B, public_person_bio_source_versions_v2: B,
-  red_bekraeft_media_upload: B, red_match_personer: B, red_media_efter_sha: B, red_media_interne_felter: B, red_person_narrative_records: B,
+  red_min_handling: B, red_bekraeft_media_upload: B, red_match_personer: B, red_media_efter_sha: B, red_media_interne_felter: B, red_person_narrative_records: B,
   red_registrer_media_variant: B, red_slet_person_preview: B, red_udrens_media_preview: B,
   public_person_facts: B,
   public_person_kreds: web('mobilen henter hele modellen til sin lokale kopi (#622)'),
@@ -55,7 +55,6 @@ const RPCER: Record<string, Post> = {
   red_person_grid_udsnit: web(IKKE_OCR),
   red_ret_ocr_felt: web(IKKE_OCR),
   red_historik: web('mobilen følger i #781'),
-  red_min_handling: web('mobilen følger i #781'),
   red_relation_oprindelse: web('mobilen følger i #781'),
   red_overview_mentions: web('mobilen læser text_mention direkte i stedet for oversigts-RPC\'en'),
   red_person_purge_udbakke: web(IKKE_SLET_HELT),
@@ -70,7 +69,6 @@ const RPCER: Record<string, Post> = {
 // Skrivninger bygget som `fn: '…'` i redaktionWrite.ts og sendt gennem submitChange: RPCER ovenfor ser kun .rpc('…').
 // Her står dem, der bevidst kun findes i den ene app; får den anden dem også, fejler testen, og posten skal væk.
 const SKRIVEKALD: Record<string, Post> = {
-  red_tilfoej_embede: web('hverv tilføjes kun på web, med kilde og bogens ordlyd, indtil redaktionens etape 2e (#552)'),
   red_ret_embede: web('embeder rettes kun på web indtil redaktionens etape 7 (#552)'),
   red_ret_ejerforhold: web('ejerforhold rettes kun på web indtil redaktionens etape 7 (#552)'),
 };
@@ -189,19 +187,19 @@ describe('paritet: databasekald i web og mobil', () => {
 describe('paritet: kortets steder og godser hentes ens (kort spor 2)', () => {
   const STED = "from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed,wikidata_qid,koord_kilde')";
   const GODS = "from('estate').select('id,navn,slags,sted_id,godssted_id')";
-  const loadere = { web: 'web/src/data/model.ts', mobil: 'mobile/src/data/load.ts' } as const;
+  const loadere = { web: ['web/src/data/model.ts', 'web/src/data/slaegtGeo.ts'], mobil: ['mobile/src/data/load.ts'] } as const;
   const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');
   const tabelKolonner = (tabel: string) => {
     const m = new RegExp(`CREATE TABLE ${tabel} \\(([\\s\\S]*?)\\n\\);`).exec(schema);
     return new Set((m?.[1] ?? '').split('\n').flatMap((l) => l.trim().replace(/--.*$/, '').split(',')).map((d) => d.trim().split(/\s+/)[0]).filter(Boolean));
   };
 
-  for (const [app, fil] of Object.entries(loadere)) {
+  for (const [app, filer] of Object.entries(loadere)) {
     it(`${app}: place uden lat-filter og estate med godssted_id`, () => {
-      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '').replace(/sb\.|supabase\./g, '');
-      expect(t.includes(STED), `${fil} skal hente ${STED}`).toBe(true);
-      expect(t.includes(GODS), `${fil} skal hente ${GODS}`).toBe(true);
-      expect(t.includes(".not('lat'"), `${fil} må ikke filtrere steder på lat`).toBe(false);
+      const t = filer.map((fil) => readFileSync(path.join(ROD, fil), 'utf-8')).join('\n').replace(/\s+/g, '').replace(/sb\.|supabase\./g, '');
+      expect(t.includes(STED), `${app} skal hente ${STED}`).toBe(true);
+      expect(t.includes(GODS), `${app} skal hente ${GODS}`).toBe(true);
+      expect(t.includes(".not('lat'"), `${app} må ikke filtrere steder på lat`).toBe(false);
     });
   }
 
@@ -215,11 +213,11 @@ describe('paritet: kortets steder og godser hentes ens (kort spor 2)', () => {
 
 // #731: kortet viser kun nyeste udgaves vielsessted; en glemt valgfri parameter ville fejle tavst.
 describe('paritet: buildGeo får aeldreFamilier i begge apps (#731)', () => {
-  const loadere = { web: 'web/src/data/model.ts', mobil: 'mobile/src/data/load.ts' } as const;
-  for (const [app, fil] of Object.entries(loadere)) {
+  const loadere = { web: ['web/src/data/model.ts', 'web/src/data/slaegtGeo.ts'], mobil: ['mobile/src/data/load.ts'] } as const;
+  for (const [app, filer] of Object.entries(loadere)) {
     it(`${app}: aeldreFamilier: collapsed.aeldreFamilier`, () => {
-      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '');
-      expect(t.includes('aeldreFamilier:collapsed.aeldreFamilier'), `${fil} skal give aeldreFamilier til buildGeo`).toBe(true);
+      const t = filer.map((fil) => readFileSync(path.join(ROD, fil), 'utf-8')).join('\n').replace(/\s+/g, '');
+      expect(t.includes('aeldreFamilier:collapsed.aeldreFamilier'), `${app} skal give aeldreFamilier til buildGeo`).toBe(true);
     });
   }
 });

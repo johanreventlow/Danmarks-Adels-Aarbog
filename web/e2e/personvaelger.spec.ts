@@ -75,5 +75,5 @@ test('et årstal skiller dem, og nul træf forklares', async ({ page }) => {
 test('mor »† ca. 1475« og søn født 1481 er forbundet', async ({ page }) => {
   await aabn(page, '/slaegtskab?a=51&b=50');
   await expect(page.getByRole('region', { name: 'Resultat' })).toBeVisible();
-  await expect(page.getByText('Aarbogen viser ingen forbindelse')).toHaveCount(0);
+  await expect(page.getByText('Ingen forbindelse registreret')).toHaveCount(0);
 });

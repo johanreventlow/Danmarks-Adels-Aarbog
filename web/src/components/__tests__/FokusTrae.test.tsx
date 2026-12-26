@@ -86,7 +86,7 @@ describe('FokusTrae (bred)', () => {
 
   it('mangler siges med ord; ægtefælle med id er et link, uden id ren tekst', () => {
     vis();
-    expect(screen.getByText('Mor ikke angivet i bogen')).toBeTruthy();
+    expect(screen.getByText('Mor ikke registreret')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Anna von Ahlefeldt' }).getAttribute('href')).toBe('/person/E1');
     expect(screen.getByText(/Margaretha uden id/).closest('a')).toBeNull();
   });
@@ -170,4 +170,13 @@ test('fokuskortet linker til personsiden; bogmærket navigerer ikke', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Bogmærk denne person' }));
   expect(p.onToggleBookmark).toHaveBeenCalledWith('I');
   expect(p.onPick).not.toHaveBeenCalled();
+});
+
+it('smal: kortet i fokus siger linjen, men ikke en linje, der kun er slægten selv', () => {
+  const med = (kunSlaegten: boolean) => ({ ...model, lineage: { byPerson: { I: ['u'] }, navn: { u: 'Revn' }, kanonisk: { u: 'k' }, list: [{ linje: 'k', count: 1, headId: null, navn: 'Revn', kunSlaegten }] } }) as unknown as Model;
+  const { unmount } = vis({ smal: true, model: med(false) });
+  expect(screen.getByText('I fokus · Revn')).toBeTruthy();
+  unmount();
+  vis({ smal: true, model: med(true) });
+  expect(screen.getByText('I fokus')).toBeTruthy();
 });

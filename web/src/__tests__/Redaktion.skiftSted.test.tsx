@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #775: »Skift sted« på personsidens faktakort (kun rolle redaktion): stedet vises på kortet, og en dialog med
 // stedvælgeren sender red_flyt_fakta_sted gennem det almindelige dry-run/LIVE-flow.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import type { FeltEvidens, Oplysning } from '../data/redaktionRead';
@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   hentStedRegister: vi.fn(),
   hentFaktaDetaljer: vi.fn(),
   hentNavneformer: vi.fn(),
+  fetchFamilieArk: vi.fn(),
 }));
 
 vi.mock('../data/personPurge', async (importOriginal) => ({
@@ -38,6 +39,7 @@ vi.mock('../data/auth', () => ({
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
   fetchOverviewMarks: async () => ({ bySource: new Map(), byNarrative: new Map() }),
+  fetchSammeSomPar: async () => [],
   fetchRedaktionPersoner: mocks.fetchRedaktionPersoner,
   fetchSources: mocks.fetchSources,
   fetchPersonEvidence: mocks.fetchPersonEvidence,
@@ -58,6 +60,9 @@ vi.mock('../data/kortredaktoer', async (importOriginal) => ({
   hentFaktaDetaljer: mocks.hentFaktaDetaljer,
   hentNavneformer: mocks.hentNavneformer,
 }));
+vi.mock('../data/familieArk', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/familieArk')>()), fetchFamilieArk: mocks.fetchFamilieArk,
+}));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()),
@@ -66,6 +71,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
 
 import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
+import { navigate } from '../router';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
 
@@ -136,6 +142,21 @@ describe('Redaktion — Skift sted (#775)', () => {
     await aabnKort('1 oplysning');
     expect(await screen.findByText('Sted: Opdigtby Kirke')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Skift sted' })).toBeTruthy();
+  });
+
+  test('person 5 → familie 5 med dialogen åben: dialogen følger ikke med', async () => {
+    window.history.pushState(null, '', '/redaktion/person/5');
+    mocks.fetchRedaktionPersoner.mockResolvedValue([
+      { id: '5', navn: 'Opdigtet Testperson', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false },
+    ]);
+    mocks.fetchFamilieArk.mockResolvedValue([{ familyId: '5', type: 'vielse', partnere: [], boern: [], sourceIds: [], begivenheder: [
+      { factId: '90', faktatype: 'vielse', stedId: 101, sted: 'Opdigtby Kirke', tilbagetrukket: false, paastande: [] }] }]);
+    await aabnKort('1 oplysning');
+    fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
+    await screen.findByRole('dialog');
+    await act(async () => { navigate('/redaktion/family/5'); });
+    await screen.findByRole('button', { name: 'Skift sted for vielse' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   test('dialogen lover kun det, databasen kan: fortryd i kvitteringen og under Historik', async () => {

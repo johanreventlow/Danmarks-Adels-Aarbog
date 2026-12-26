@@ -1,7 +1,7 @@
 // Redaktionens linjer med rettemål (#552). Alle navne, steder og datoer er opdigtede.
 import { describe, expect, it } from 'vitest';
 import type { PublicPersonFactRow } from '../personFacts';
-import { byggUdgaveFakta, udgaveForRaekker, type StedForFakta, type Udgave, type UdgaveFaktaInput } from '../editionFacts';
+import { byggUdgaveFakta, redaktionensPaaSiden, udgaveForRaekker, type StedForFakta, type Udgave, type UdgaveFaktaInput } from '../editionFacts';
 import { byggRedaktionsLinjer, type RedaktionsLinje } from '../redaktionsLinjer';
 import sager from './fixtures/laeservirkning.json';
 
@@ -178,23 +178,61 @@ describe('byggRedaktionsLinjer', () => {
     expect(l.maal.map((m) => [m.factId, m.egen, m.valgtVaerdi])).toEqual([[id(a), true, '1747'], [id(b), true, '1748']]);
   });
 
-  it('redaktørens oplysning på den ældre række uden bogværdi er sin egen linje, som læserne ikke ser', () => {
+  it('redaktørens oplysning på den ældre række uden bogværdi er sin egen linje, hos læserne med redaktionens mærke', () => {
     const navn = r18(tekst('Eksempel', { faktatype: 'navn' })), grav = r18({ faktatype: 'begravelse' });
     const red = r39({ date_raw: '1747', source_id: 9, source_label: 'Eksempel Kirkebog', udgavens_ord: false });
     const inp = input([navn, grav, red]);
     const ny = byg(inp, [red]);
     expect(ny.map((l) => [l.faktatype, l.vaerdi, l.visesForLaesere, l.kunI])).toEqual([
-      ['navn', 'Eksempel', true, null], ['død', '1747', false, null], ['begravelse', '1741', true, null],
+      ['navn', 'Eksempel', true, null], ['død', '1747', true, null], ['begravelse', '1741', true, null],
     ]);
     expect(ny[1]).toMatchObject({ redaktionens: { vaerdi: '1747', assertionId: paastand(red) }, bogensOrd: [], maal: [{ rolle: 'linje', udgave: D39, personId: '20', egen: true }] });
     const laeser = byggUdgaveFakta(inp, '1');
-    expect(laeser.linjer.map((l) => l.faktatype)).toEqual(['navn', 'begravelse']);
+    expect(laeser.linjer.map((l) => [l.faktatype, l.vaerdi, l.erRedaktionens != null]))
+      .toEqual([['navn', 'Eksempel', false], ['død', '1747', true], ['begravelse', '1741', false]]);
     expect(laeser.kunI).toEqual([]);
-    // i den ældre udgaves egen visning ser læseren den
+    // i den ældre udgaves egen visning er det den samme linje
     expect(byg(inp, [red], '3').filter((l) => l.faktatype === 'død')).toMatchObject([{ vaerdi: '1747', visesForLaesere: true }]);
     expect(byggUdgaveFakta(inp, '3').linjer.map((l) => l.vaerdi)).toEqual(['1747']);
     // uden for `egne` er den ikke redaktørens og får ingen linje
     expect(byg(inp).some((l) => l.faktatype === 'død')).toBe(false);
+  });
+
+  describe('visesForLaesere: det samme, som siden viser', () => {
+    const navn = r18(tekst('Eksempel', { faktatype: 'navn' }));
+    const udenKilde = { source_id: null, source_label: null };
+    // redaktionens egne på 1939-rækken, set i 2018-20
+    const linjen = (red: PublicPersonFactRow, o: Partial<UdgaveFaktaInput>) => {
+      const inp = input([navn, red], o);
+      const l = byg(inp, [red]).find((x) => x.faktatype === red.faktatype && x.redaktionens)!;
+      const v = byggUdgaveFakta(inp, '1');
+      const paaSiden = JSON.stringify(v).includes(red.vaerdi_tekst ?? red.date_raw!);
+      expect(l.visesForLaesere).toBe(paaSiden);
+      expect(redaktionensPaaSiden(inp, '1').get(id(red)) ?? null).toBe(paaSiden ? red.vaerdi_tekst ?? red.date_raw : null);
+      return l.visesForLaesere;
+    };
+    it('uden registreret kilde: ses, når det vides, at redaktionen har skrevet den', () => {
+      const red = r39({ date_raw: '1747', ...udenKilde });
+      expect(linjen(red, { egneUdenKilde: new Set([paastand(red)]) })).toBe(true);
+      expect(linjen(red, {})).toBe(false);
+      expect(linjen(red, { egneUdenKilde: new Set(), kildeopslagFejlet: true })).toBe(false);
+    });
+    it('en vurdering ses, også når opslaget fejlede', () =>
+      expect(linjen(r39({ date_raw: '1747', udgavens_ord: false }), { kildeopslagFejlet: true })).toBe(true));
+    it('et navn følger navnereglerne og ses ikke i den anden udgave', () => {
+      const red = r39(tekst('Eksempeline', { faktatype: 'tilnavn', ...udenKilde }));
+      expect(linjen(red, { egneUdenKilde: new Set([paastand(red)]) })).toBe(false);
+    });
+    it('redaktionensPaaSiden giver værdien, hvor den end står: under bogens ord, under »Kun i« og som bogens egen værdi', () => {
+      const bog = r18({ chosen: false }), under = redaktoer(bog, { date_raw: '1747' });
+      const kun = r39({ faktatype: 'begravelse', chosen: false }), underKunI = redaktoer(kun, { date_raw: '1748' });
+      const daab = r18({ faktatype: 'dåb', chosen: false }), somBogen = redaktoer(daab, {});
+      const inp = input([bog, under, kun, underKunI, daab, somBogen]);
+      expect([...redaktionensPaaSiden(inp, '1')].sort()).toEqual([[id(bog), '1747'], [id(kun), '1748'], [id(daab), '1741']].sort());
+      const v = byggUdgaveFakta(inp, '1');
+      expect(v.linjer.map((l) => [l.faktatype, l.vaerdi, l.redaktionens?.[0].vaerdi])).toEqual([['dåb', '1741', undefined], ['død', '1741', '1747']]);
+      expect(v.kunI[0].redaktionens?.[0].vaerdi).toBe('1748');
+    });
   });
 
   it('egen_pr_faktum', () => {
@@ -307,16 +345,22 @@ describe('byggRedaktionsLinjer', () => {
     expect(l).toMatchObject({ faktatype: 'navn', vaerdi: 'Anna', bogensOrd: [{ udgave: D18, vaerdi: 'Anna komtesse Eksempel' }] });
   });
 
-  it('laeserens_output_uden_id', () => {
+  it('laeserens_output_kun_factIds', () => {
     const bog = r18({ chosen: false }), red = redaktoer(bog, { date_raw: '1747' });
     const a = r39(), t = r39(tekst('greve', { faktatype: 'titel' })), o = r39({ faktatype: 'fødsel', chosen: false });
     const inp = input([bog, red, a, t, o], steder([a, KIRKE], [bog, SLOT]));
     for (const valgt of ['1', '3', null]) {
       const v = byggUdgaveFakta(inp, valgt);
+      // linjens id'er er de samme, som redaktionen retter på linjen (`rolle: 'linje'`)
+      const redaktionens = new Map(byg(inp, [red], valgt).map((l) => [l.noegle, l.maal.filter((m) => m.rolle === 'linje').map((m) => m.factId)]));
+      expect(v.linjer.length).toBeGreaterThan(0);
+      for (const l of v.linjer) expect(l.factIds).toEqual(redaktionens.get(l.noegle));
+      for (const k of v.kunI) expect(k.factIds?.every((x) => typeof x === 'string')).toBe(true);
       // `andre` (»andre udsagn«) har altid båret påstandens id hos læseren; intet andet objekt må få et
       expect(v.linjer.flatMap((l) => l.andre.flatMap(Object.keys)).every((k) => ['assertionId', 'value', 'source'].includes(k))).toBe(true);
       const noegler = new Set<string>();
       JSON.stringify({ ...v, linjer: v.linjer.map(({ andre: _a, ...l }) => l) }, (k, x) => { noegler.add(k); return x; });
+      expect(noegler).toContain('factIds');
       for (const k of ['maal', 'stedMaal', 'assertionId', 'factId', 'vistAssertionId', 'valgtAssertionId', 'fakta', 'medlemmer', 'poster', 'bogensUdsagn']) {
         expect(noegler, k).not.toContain(k);
       }
@@ -332,12 +376,14 @@ describe('facit_fra_databasen', () => {
   const egne = new Set(['900001']);
   const valgt = (inp: UdgaveFaktaInput) => Object.values(udgaveForRaekker(inp))[0];
 
-  it('bedre_begravelse: læseren ser det samme som før, redaktionen ser den nye værdi', () => {
+  it('bedre_begravelse: læseren ser bogens ord med den nye oplysning under, redaktionen ser den nye værdi', () => {
     const s = sag('bedre_begravelse');
     const foer = tilInput(s.foer.facts), efter = tilInput(s.efter.facts);
     const laeser = (i: UdgaveFaktaInput) => byggUdgaveFakta(i, valgt(i)).linjer.filter((l) => l.faktatype === 'begravelse');
     expect(laeser(efter)).toHaveLength(1);
-    expect(laeser(efter)).toEqual(laeser(foer));
+    const [{ redaktionens, ...bogens }] = laeser(efter);
+    expect([bogens]).toEqual(laeser(foer));
+    expect(redaktionens?.map((x) => x.vaerdi)).toEqual(['9. maj 1870']);
     const l = byggRedaktionsLinjer(efter, valgt(efter), egne).find((x) => x.faktatype === 'begravelse')!;
     expect(l.vaerdi).toBe('9. maj 1870');
     expect(l.bogensOrd.map((b) => b.vaerdi)).toEqual(['7. maj 1870']);

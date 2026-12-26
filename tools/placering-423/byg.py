@@ -3,7 +3,7 @@
 
 Brug: python3 -I tools/placering-423/byg.py <raw_full.txt> <ud.json>
 Filen rummer kun nøgler, tal og overskrifternes tegnpositioner; ingen navne. `eksisterende` binder kørslen til de 580
-øvrige placeringer: antal og sha256 over deres værdier (samme tekst beregnes i skriv.sql).
+øvrige placeringer i slægten: antal og sha256 over deres værdier (samme tekst beregnes i skriv.sql).
 """
 import hashlib
 import json
@@ -42,6 +42,7 @@ def main(raw_sti: str, ud_sti: str) -> int:
     tekst = '\n'.join(sorted((linje(p) for p in oevrige), key=lambda s: s.encode('utf-8')))
     ud = {
         'source_id': 1,
+        'slaegt': 'Reventlow',
         'header_rule_version': m['header_rule_version'],
         'rendition_sha256': hashlib.sha256(raw).hexdigest(),
         'eksisterende': {'antal': len(oevrige), 'sha256': hashlib.sha256(tekst.encode('utf-8')).hexdigest()},
