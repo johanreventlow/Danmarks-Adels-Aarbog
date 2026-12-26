@@ -2,10 +2,11 @@
 # Reventlow-regression for krydstjekket (7b L1b, PR 1, Task 2). LOKAL, kører ikke i CI.
 #
 # Mål: krydstjek_placering.krydstjek (samme funktion som 5c-1's tjek) over 5c-1's legacy-eksport skal give præcis de
-# 11 afvigere, som 5c-1 lod stå, og 0 af de 580 placerede. Forventet på stdout:
-#   placerede_population = 580, afviger_blandt_placerede = 0, afviger_blandt_uplacerede = 11,
-#   afvigersaet_lig_uplacerede = true (afvigersættet er PRÆCIS 5c-1-records uden placering; sammenlignes privat, kun
-#   bool og tal udskrives).
+# 11 afvigere, som 5c-1 lod stå (V-82..V-92). De er afgjort og placeret siden 2026-12-26 (#423 punkt 13,
+# docs/database-historik.md §118), så på en kopi af prod fra efter den dato forventes på stdout:
+#   placerede_population = 591, afviger_blandt_placerede = 11, afviger_blandt_uplacerede = 0,
+#   afvigersaet_lig_uplacerede = false, uplacerede = 0 (kun bool og tal udskrives).
+# På en ældre kopi: 580, 0, 11, true og 11.
 # Desuden måles parkilden (foraeldre_par.udled_par) på kildens egen tekst mod de gamle par (genfundet/forkert/tvetydig).
 #
 # Brug:  tools/krydstjek_reventlow.sh <databasenavn> <ud-mappe> [<kilde-id>=1]
