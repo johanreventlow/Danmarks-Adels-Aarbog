@@ -2,6 +2,24 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: læsereglen for fakta følger konklusionens status, og anon får EXECUTE på én private-funktion (2026-12-25)
+
+- Et faktum, hvis konklusion er `tilbagetrukket`, læses kun af redaktøren. Påstande, konklusion, kilder og noter arver reglen. Projektejeren har godkendt målet.
+- **Anon-grant:** `private.fakta_tilbagetrukne()` har EXECUTE for `anon` og `authenticated`, fordi politikkerne på `fact` kalder den, og et politikudtryk udføres med kalderens rettigheder.
+  Funktionen står i `private`, som klientrollerne ikke har USAGE på, så den kan hverken kaldes med navn eller gennem PostgREST. Den giver kun id'er. SECURITY DEFINER, fordi `conclusion`'s egen politik spørger `fact`.
+
+## BESLUTTET: færdigbyggede sider venter på betalingen, og søgning og stamtræ gøres klar til flere slægter senere (#622, 2026-12-25)
+
+> Projektejeren 25/12. #622 bliver stående åbent med det, der venter.
+
+- **Betaling kommer ikke foreløbig,** men kan blive aktuel senere. Afgørelsen om forside og smagsprøve (2026-12-23) står ved magt til den tid.
+- **Færdigbyggede sider for afdøde og jobbet til forsidens fil er udskudt**, til betalingen tages op. *Hvorfor:* siderne ville ligge åbent og skulle
+  laves om, hvis de kommer bag betaling, og personsiden viser allerede navnet efter ca. 2 s på en telefon med langsomt net. *Pris:* de første
+  besøgende efter en udgivelse kan vente ca. 11 s på forsidens blade. Betalt Supabase er også udskudt.
+- **Søgning, stamtræ og »Er vi i familie?« henter fortsat hele slægten** (punkt 1b). Målt lokalt med opdigtede personer: klar efter ca. 3,3 s ved
+  2.000 personer og ca. 10-11 s ved 20.000. Med dagens ca. 1.800 personer haster det ikke, men det skal løses, før basen vokser væsentligt.
+  Mål igen efter hver større import. Personsiden er ikke berørt: den henter det samme ved 2.000 og 20.000 personer.
+
 ## BESLUTTET: tre valg til redaktionens Overblik (#552, 2026-12-25)
 
 > Projektejerens svar til [designet af etape 3](superpowers/specs/2026-12-25-redaktion-etape3-overblik-design.md). Designet som helhed er godkendt samme dag.
