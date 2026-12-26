@@ -1,7 +1,7 @@
 // Flere slægter i samme register. Opdigtede slægter og personer.
 import { describe, expect, it } from 'vitest';
 import {
-  ikkeUdgivne, medMedlemmerUdenLinje, personSlaegter, standardSlaegtId, traeSlug, vaabenLinjeIder,
+  besiddelsensSlaegter, ikkeUdgivne, medMedlemmerUdenLinje, personSlaegter, standardSlaegtId, traeSlug, vaabenLinjeIder,
   buildModel, buildLineage, buildSources, byggAboutSections, byggLinjeRaekker, bogensNummer, foedtISlaegten, ingenForbindelseTekst, kunModellensPersoner, linjerPrSlaegt,
   linjernesStamfaedre, medSynligeSlaegter, modelForSlaegt, personensSlaegter, slaegtensPersoner, slaegtensStamfader, slaegtsnavnePrSlaegt,
   slaegtsnavnFor, stamtavleSkemaOpslag, byggStatuslinje, synligeLinjer, synligeSlaegter, vaabenOversigt, visesUnder, soeg, STANDARD_FILTRE, erKunSlaegten, type AppPerson, type Db, type Model, type RawExtId, type RawLineageContext,
@@ -160,6 +160,8 @@ describe('medlemmer uden linje', () => {
     expect([traeSlug(m, 'u', slaegter), traeSlug(m, 'uk', slaegter)]).toEqual(['birk', 'birk']);
     expect([ikkeUdgivne(m, 'u', slaegter), ikkeUdgivne(m, 'uk', slaegter)]).toEqual([['Birk'], ['Birk']]);
     expect(standardSlaegtId(m)).toBe(standardSlaegtId(uden));
+    const ejet = (x: Model, id: string) => besiddelsensSlaegter({ ejerIds: [id] }, x, slaegter).map((e) => e.navn);
+    expect([ejet(uden, 'v'), ejet(m, 'v'), ejet(m, 'uk')]).toEqual([['Ask'], ['Birk'], ['Birk']]); // hendes godser står hos hendes egen slægt, ikke mandens
   });
   it('»Er vi i familie?« uden forbindelse nævner slægten', () =>
     expect(ingenForbindelseTekst(m, 'a1', 'u').tekst).toContain('Person u til slægten Birk'));
