@@ -375,6 +375,11 @@ test('opretUnion uden påkrævet payload → null', () => {
 });
 
 // --- brugerfund 2026-07-02: flyt barn mellem forhold ---
+test('setFamilieType → red_set_familie_type; uden type → null', () => {
+  const c = { art: 'setFamilieType', subjektType: 'person', subjektId: '7', familyId: '10' } as const;
+  expect(buildRpcCall({ ...c, payload: { type: 'ugift union' } })).toEqual({ fn: 'red_set_familie_type', args: { p_family_id: 10, p_type: 'ugift union' } });
+  expect(buildRpcCall(c)).toBeNull();
+});
 test('flytBarn → red_flyt_barn', () => {
   expect(buildRpcCall({ art: 'flytBarn', subjektType: 'person', subjektId: '7',
     familyId: '10', tilFamilyId: '20', personId: '3', rolle: 'barn' }))

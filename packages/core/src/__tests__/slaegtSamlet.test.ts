@@ -6,8 +6,8 @@ import { hentSlaegtSamlet, SlaegtKanIkkeBruges, type FamilierSvar, type Personer
 const PERSONER = 'public_slaegt_personer', FAMILIER = 'public_slaegt_familier';
 const { fuld } = JSON.parse(readFileSync(new URL('../../../../tests/fixtures/person-kreds-622.json', import.meta.url), 'utf8')) as {
   fuld: Omit<PersonerSvar & FamilierSvar, 'version'> };
-const { personer, ...familier } = fuld;
-const SVAR: Record<string, unknown> = { [PERSONER]: { version: 1, personer }, [FAMILIER]: { version: 1, ...familier } };
+const { personer, slaegter_uden_linje, ...familier } = fuld;
+const SVAR: Record<string, unknown> = { [PERSONER]: { version: 1, personer, slaegter_uden_linje }, [FAMILIER]: { version: 1, ...familier } };
 type Svar = { data: unknown; error: unknown };
 const fejl = (code: string): Svar => ({ data: null, error: { code, message: 'opdigtet fejl' } });
 
@@ -26,16 +26,23 @@ describe('hentSlaegtSamlet', () => {
     const { svar, rpc } = hent();
     const r = await svar;
     expect(r.persons).toBe(personer);
+    expect(r.udenLinje).toBe(slaegter_uden_linje);
     expect(r.members).toBe(familier.familiemedlemmer);
     expect(r.postRows).toBe(familier.postmarkeringer);
     expect(r.sammeSom).toEqual(familier.samme_som.map((k) => ({ alias: String(k.alias), canonical: String(k.canonical) })));
     expect(r.foraeldreUkendt).toEqual({ facts: familier.foraeldre_ukendt.fakta, conclusions: familier.foraeldre_ukendt.konklusioner,
       assertions: familier.foraeldre_ukendt.paastande, citations: familier.foraeldre_ukendt.henvisninger });
     // Alt er repræsenteret i facit, så ingen af linjerne ovenfor sammenligner tomt med tomt.
-    const maal = [r.persons, r.members, r.postRows, r.sammeSom, r.foraeldreUkendt.facts, r.foraeldreUkendt.citations, Object.keys(r.skilsmisser!), Object.keys(r.foedenavne), Object.keys(r.adelsnavne)];
+    const maal = [r.persons, r.udenLinje!, r.members, r.postRows, r.sammeSom, r.foraeldreUkendt.facts, r.foraeldreUkendt.citations, Object.keys(r.skilsmisser!), Object.keys(r.foedenavne), Object.keys(r.adelsnavne)];
     expect(maal.every((l) => l.length > 0)).toBe(true);
     // GET: Supabase-klienten prøver kun GET igen af sig selv ved netudfald og 503.
     expect(rpc.mock.calls).toEqual([[PERSONER, {}, { get: true }], [FAMILIER, {}, { get: true }]]);
+  });
+
+  it('en database uden feltet slaegter_uden_linje svarer som før', async () => {
+    const r = await hent({ [PERSONER]: [{ data: { version: 1, personer }, error: null }] }).svar;
+    expect(r.persons).toBe(personer);
+    expect(r.udenLinje).toBeUndefined();
   });
 
   it.each([PERSONER, FAMILIER])('%s: et tidsudløb → ét genforsøg af netop det kald; to → afvisning med databasens fejl', async (navn) => {

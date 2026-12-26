@@ -25,6 +25,7 @@ const opslag = (felt: string, tabel: string, filtre: Filtre, raekker: Raekke[]) 
 };
 opslag('personer', 'person', {}, fuld.personer);
 opslag('familiemedlemmer', 'family_member', {}, fuld.familiemedlemmer);
+opslag('ugifte_familier', 'family', { type: 'ugift union' }, (fuld.ugifte_familier as unknown as number[]).map((id) => ({ id })));
 opslag('linjer', 'lineage', {}, fuld.linjer);
 opslag('skemaer', 'lineage_scheme', {}, fuld.skemaer);
 opslag('skemaindgange', 'lineage_scheme_entry', {}, fuld.skemaindgange);

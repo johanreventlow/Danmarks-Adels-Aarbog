@@ -16,6 +16,7 @@ i historiske planer og afsluttede reviews.
 | [`evidensbaseret-genimport/status.md`](evidensbaseret-genimport/status.md) | Aktuel status og statusorakel for genimportprogrammets mål, modenhed og næste tilladte arbejde. |
 | [`evidensbaseret-genimport/ny-udgave-erfaringer.md`](evidensbaseret-genimport/ny-udgave-erfaringer.md) | Levende note: hvad det kostede at føre 1939 gennem den fælles kæde (målt / indstilling / ny fælles kode) — grundlag for beslutningspunktet efter trin 6. |
 | [`evidensbaseret-genimport/bardenfleth-forundersoegelse/README.md`](evidensbaseret-genimport/bardenfleth-forundersoegelse/README.md) | Forundersøgelse af næste slægt (Bardenfleth, DAA 1948): prøveopdeling, tal og mangelliste til importvejen. |
+| [`evidensbaseret-genimport/ny-udgave/README.md`](evidensbaseret-genimport/ny-udgave/README.md) | Udkast til databaseændringer for ældre udgaver (første: DAA 1948), og hvordan det prøves. Ikke indført. |
 | [`cloud-sessioner.md`](cloud-sessioner.md) | Hvad der kan køre i en cloudsession, hvad der kræver Mac'en, og de regler, der ikke følger med hjemmefra. |
 | [`../CLAUDE.md`](../CLAUDE.md) | Projekt-handoff: arkitektur, invarianter og agentinstruktioner. |
 | [`../datamodel-oversigt.md`](../datamodel-oversigt.md) | Autoritativ bred konceptmodel — *hvorfor* modellen ser sådan ud. For source-record-, narrativ- og genimportproveniens styrer [`evidensbaseret-genimport/teknisk-maalarkitektur.md`](evidensbaseret-genimport/teknisk-maalarkitektur.md). |
@@ -39,6 +40,7 @@ i historiske planer og afsluttede reviews.
 | [`../db-verify.sql`](../db-verify.sql) | Adfærds-verifikation (asserts efter deploy). |
 | [`runbooks/`](runbooks/) | Prod-ceremonier (DDL/data-overførsler, rehearsal, fortrydelse). Nyeste mønster: [`2026-12-23-slaegt-samlet-622-ddl.md`](runbooks/2026-12-23-slaegt-samlet-622-ddl.md). |
 | [`runbooks/sikkerhedskopi.md`](runbooks/sikkerhedskopi.md) | Den faste, krypterede sikkerhedskopi af database og billeder: kommandoer, fejlkoder og lokal gendannelse. |
+| [`runbooks/bogtekst-sletning-prod.md`](runbooks/bogtekst-sletning-prod.md) | Sletning af bogens tekst om en slettet nulevende: udrulning, mærkning af en kilde, sletning og hvad der aldrig kan fortrydes. |
 | [`runbooks/gendan-fra-sikkerhedskopi.md`](runbooks/gendan-fra-sikkerhedskopi.md) | Når noget er slettet ved en fejl, eller hele Supabase-projektet er væk: gendan uden at åbne for nulevende, skjulte eller slettede. |
 
 ## 🔧 Data-pipelines

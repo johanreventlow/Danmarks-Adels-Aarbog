@@ -221,6 +221,7 @@ export const HISTORIK_HANDLINGER: Readonly<Record<string, string>> = {
   red_sammenlaeg_estate: 'Lagde to godser sammen',
   red_set_familie_konfidens: 'Ændrede sikkerheden på en familieforbindelse',
   red_set_familie_ordinal: 'Ændrede rækkefølgen i en familie',
+  red_set_familie_type: 'Ændrede forholdets art',
   red_set_feed_pin: 'Ændrede en redaktionel markering i feedet',
   red_set_haendelse_status: 'Ændrede en hændelses status',
   red_set_koen: 'Rettede en persons køn',

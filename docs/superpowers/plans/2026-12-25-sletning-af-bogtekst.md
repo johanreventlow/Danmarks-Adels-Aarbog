@@ -24,12 +24,12 @@ der er en ren dækning. Personsletningen kalder planen i forhåndsvisningen og u
 - DELETE og TRUNCATE på bogens lag er uændret forbudt. `private.person_purge_tilladte_tabeller()` og `private.person_purge_tilladt(text,jsonb)` ændres ikke.
 - Kun kilder i `private.bogtekst_sletbar` berøres. Er kilden ikke mærket, er alt som før, og 7b's tests og testvektorer er uændrede.
 - `public.red_slet_person_helt(bigint,text)` og `public.red_slet_person_helt_preview(bigint)` beholder deres signaturer.
-- Nye funktioner: `SECURITY DEFINER SET search_path=pg_catalog,public,private`, `REVOKE ALL … FROM PUBLIC,anon,authenticated,service_role`. Kun de to nye `red_*` får `GRANT EXECUTE … TO authenticated`.
+- Nye funktioner: `SECURITY DEFINER SET search_path=pg_catalog,public,private`, `REVOKE ALL … FROM PUBLIC,anon,authenticated,service_role`. Kun de nye `red_*` får `GRANT EXECUTE … TO authenticated`.
 - Nye tabeller klassificeres i `private.creation_import_tabelklasse()`, får `trg_creation_import` og `trg_creation_import_truncate` og står i `private.person_purge_undtagelser()`.
 - Steder i koden findes ved **funktions- og bloknavn**, aldrig linjenummer: 7b og PR 901 flytter linjerne.
 - **Positioner** er nulbaserede, til er eksklusiv, og de er altid relative til den kolonne, der dækkes (`char_from` i databasen er derimod positioner i hele gengivelsen og skal regnes om).
 - Hver opgave retter selv de faste kontrolsummer og mønstre i `db-verify.sql`, den bryder (`reject_evidence_mutation`, `person_purge_undtagelser`, `creation_import_tabelklasse`, `red_slet_person_helt`, `person_purge_preview_fra_plan`, `PURGE_LOCK_ORDER` m.fl.), så alle suiter er grønne efter hver opgave.
-- Fejlkoder: `BOGTEKST_DAEKKET`, `BOGTEKST_IKKE_SLETBAR`, `BOGTEKST_IKKE_REN_DAEKNING`, `BOGTEKST_PREVIEW_AENDRET`, `BOGTEKST_BUNDET`, `BOGTEKST_IMPORT_AABEN`, `BOGTEKST_REST`.
+- Fejlkoder: `BOGTEKST_DAEKKET`, `BOGTEKST_IKKE_SLETBAR`, `BOGTEKST_IKKE_REN_DAEKNING`, `BOGTEKST_PREVIEW_AENDRET`, `BOGTEKST_BUNDET`, `BOGTEKST_IMPORT_AABEN`, `BOGTEKST_REST`, `BOGTEKST_FUND_UKENDT`.
 
 ## Særligt at holde øje med
 
@@ -133,6 +133,10 @@ def test_ny_i_samme_rolle_giver_kort_og_andre_goer_ikke(): ...
 
 ## Databaseopgaver (efter 7b's første import)
 
+**Rettet efter opgave 3** ([fakta og tid](../../evidensbaseret-genimport/praesenslister-forundersoegelse/bogtekst/README.md)): postens tekst ligger to steder i `reimport_event.payload`, `verbatim_text` og `narrative.text`, og begge
+dækkes. Registret skal have en handling for alle 451 kolonner i `kolonner.tsv`, også dem, designets afsnit 3 ikke nævner; `reimport_writer_profile.writer_config` og `creation_import.profiles` er `bliver`, fordi en CHECK binder dem til
+deres kontrolsum. En dækning afvises også, når personen kun er **nævnt** i en post i en færdig, ikke aktiveret batch: aktiveringen ville skrive teksten ud bagefter.
+
 ### Opgave 3: Fakta og tid, før noget bygges
 
 Ingen ændring af skemaet. Giver tre filer i `docs/evidensbaseret-genimport/praesenslister-forundersoegelse/bogtekst/`, som resten bygger på.
@@ -160,7 +164,7 @@ CREATE TABLE private.bogtekst_tilladelse (xid xid8, backend_pid int, tabel text,
 private.bogtekst_steder() RETURNS TABLE(tabel text, kolonne text, handling text, begrundelse text)   -- handling: daek_tekst | daek_json | slettes | bliver
 private.bogtekst_behold_noegler() RETURNS TABLE(noegle text, form text)                              -- form: uuid | heltal | fast_ord | postnoegle | dato_tid
 private.bogtekst_daek(p_tekst text, p_fra int, p_til int) RETURNS text                                -- nulbaseret, til eksklusiv; NULL,NULL = det hele
-private.bogtekst_daek_json(p_v jsonb, p_kun_tekst boolean) RETURNS jsonb                              -- true: kun strenge under nøglen verbatim_text
+private.bogtekst_daek_json(p_v jsonb, p_kun_tekst boolean) RETURNS jsonb                              -- true: kun postens tekst: strenge under verbatim_text og under narrative.text
 private.bogtekst_er_daekning(p_gl text, p_ny text) RETURNS boolean
 private.bogtekst_er_daekning_json(p_gl jsonb, p_ny jsonb) RETURNS boolean
 ```
@@ -183,6 +187,8 @@ ASSERT private.bogtekst_daek_json('{"predicate":"name.full","value":{"text":"Zax
      = '{"predicate":"name.full","value":{"text":"███","year":null,"ok":null}}';
 ASSERT private.bogtekst_daek_json('{"predicate":"Zax er her"}',false) = '{"predicate":"██████████"}';        -- tilladt nøgle, men ikke et fast ord
 ASSERT private.bogtekst_daek_json('{"a":1,"verbatim_text":"Zax"}',true) = '{"a":1,"verbatim_text":"███"}';
+ASSERT private.bogtekst_daek_json('{"narrative":{"text":"Zax","slags":"bio"},"name":{"text":"Bo"}}',true)
+     = '{"narrative":{"text":"███","slags":"bio"},"name":{"text":"Bo"}}';                                    -- aktiveringen skriver narrative.text ud
 ```
 
 - [ ] **Trin 3:** `bash tests/sql/test-bogtekst.sh bt register daek` fejler med `function private.bogtekst_steder() does not exist`.
@@ -273,13 +279,54 @@ Har personen ingen kildepersona i en mærket kilde, udelades feltet helt, og sum
   - Den udføres **efter fase 13 og før Forløb 7a**. En række, sletningen selv har fjernet, springes over og er ikke en rest. Til sidst prøves de øvrige rækker igen, ellers `BOGTEKST_REST`.
 - [ ] **Trin 4:** Grøn, også `test-person-purge.sh` og `test-person-purge-concurrent.sh`. **Commit** `feat(db): personsletningen dækker bogens tekst (#883)`.
 
+### Opgave 8b: Dæk præcist, let bredt (omlægning 2026-12-26)
+
+**Hvorfor:** reviewet af opgave 7-8 var »ikke klar«. Designets afsnit 3, 5 og 8 er ændret og går forud for opgave 7's linjer om overskrifter, navne, `kontrol` og elementer fundet på id i teksten, og for opgave 8's »udelades feltet helt« (det gælder kun, når der ingen mærkede kilder er).
+Udførelsen (opgave 8), låseordenen, genudgivelsen, registret og værnene består.
+
+**Giver:**
+
+```sql
+private.bogtekst_plan(p_personaer uuid[], p_hele_poster uuid[], p_fund jsonb) RETURNS TABLE(tabel text, pk jsonb, kolonne text, regel text, fra int, til int)   -- kun id, nøgle, position og valg
+private.bogtekst_soegenavne(p_person_id bigint, p_personaer uuid[]) RETURNS jsonb   -- {fornavne, slaegtsnavne, foedselsaar, ikke_soegt}
+private.bogtekst_normal(p_tekst text) RETURNS text                                  -- den fælles form; kun til kontrollisten
+private.bogtekst_kontrol(p_person_id bigint, p_personaer uuid[], p_plan jsonb) RETURNS jsonb   -- [{grund, source_id, side, source_record_id?, persona_id?, tabel?, pk?, kolonne?, steder:[{fra,til}]?, antal?}]
+private.bogtekst_preview_fra_plan(p_person_id bigint, p_personaer uuid[], p_plan jsonb) RETURNS jsonb
+private.bogtekst_laasemaengde(p_person_id bigint, p_personaer uuid[], p_hele_poster uuid[], p_fund jsonb) RETURNS jsonb   -- også valgte postes og funds kilder
+```
+
+- De gamle signaturer af `bogtekst_plan`, `bogtekst_preview`, `bogtekst_laasemaengde` og `red_slet_kildetekst*` fjernes. `bogtekst_spor` og `bogtekst_tekstmoenster` udgår. `bogtekst_afskrifter` erstattes af opslag på binding, og `bogtekst_log` slår kun op på en rækkes nøgle.
+- `p_fund` er `[{tabel, pk, kolonne, fra, til}]`, højst 50; uden `fra` og `til` gælder det hele feltet. Fundet prøves mod kontrollisten regnet uden fund: ellers `BOGTEKST_FUND_UKENDT` (føjes til Fælles krav).
+- `person_purge_preview_fra_plan` får bogtekstens plan med ind; den regnes én gang pr. kald, under låsene. Grundene og deres valg er den lukkede liste i designets 3b.
+- Udførelsen skriver **én UPDATE pr. tabel**, ikke pr. række, og registret slås op én gang pr. sætning. Værnet prøver stadig hver række. Nøglen på en dækket hændelse kan stadig få ét ekstra `█`: `UNIQUE (narrative_id, noegle)` kræver det.
+
+- [ ] **Trin 1: Røde tests** (gruppe `review`), før noget bygges om. Reviewerens prøver e1-e10 skrives om til fixturen: ubundet i den ene liste · profil uden kildepersona · rettet biografi med ét komma mere · ordret samme sætning hos en fremmed · omtale på ét fornavn i en længere tekst (»Zanna«/»Zsuzanna«, »Bo«/»Boede«/»Nibo«)
+  · ét fornavn i en fortrudt import · fødselslinje uden navn i faderens biografi · navnefælle i en overskrift · hver skrivemåde i designets 3b · note hos en søskende, mens en navnefælle findes · kort værdi i et element og i et citat · egen post på 22.000 tegn. Fra designreviewet: rettet post uden binding på det gældende klausulsæt · biografi lig en ældre udgave · søskende med ens linje, hvor personens allerede er fjernet · samme navn to gange i broderens post, hvor kun den ene position vælges · linjenavn med samme ordlyd som en dækket overskrift. Hver skal fejle på `7ff8155c9` af den rigtige grund.
+- [ ] **Trin 2: `aldrig_stille`** (designets bevis 11) som selvstændig søgning i kataloget. Rød.
+- [ ] **Trin 3: Byg planen om** efter designets 3a: ingen dækning hviler på et teksttræf, og ingen regulære udtryk bygges af bogens tekst.
+- [ ] **Trin 4: Byg kontrollisten,** og lad `red_slet_person_helt_preview` altid give feltet, når der er en mærket kilde. Planen regnes én gang og gives videre.
+- [ ] **Trin 5: Tid** efter designets bevis 8, målt med reviewerens `skala.sql`. Er den over 5 sekunders CPU: stop og rapportér, hvad der koster.
+- [ ] **Trin 6:** Alle grupper, `test-person-purge.sh`, `test-person-purge-concurrent.sh` og 7b's suite grønne. Bevidste fejl: fjern hver binding og hver kontrolregel for sig; en test skal blive rød. **Commit** pr. trin; WIP-commits `f5ac48a20` og `b6ef4f757` afløses.
+- [ ] **Trin 7:** Nyt uafhængigt review, før opgave 9 færdiggøres.
+
+### Opgave 8c: Rettelser efter andet review (2026-12-26)
+
+**Hvorfor:** reviewet af 8b fandt, at kontrollisten tav ved almindelige danske skrivemåder, kunne gemme en sikker linje i et antal, og at en afvist forbindelse stadig dækkede en andens tekst. Designets 3a, 3b og bevis 11-12 er rettet og går forud. Ingen nye signaturer og ingen nye grunde.
+
+- [ ] **Trin 1: Røde tests** i `review`: Åge/Aage og ø, ö, æ, ä begge veje · »Z. Malurthøj« og »Z. Z. Malurthøj« · fodnotetal · fødenavn med fornavnet i · egen post i en anden liste med ubundet kildeperson, når fornavnet står mere end fem steder · afvist fortolkning og rettet part i en andens post: teksten uændret og en linje på listen ·
+  `primary` på en klausul · navn kun i en ældre udgave af en andens post og af en fjern persons biografi · tekst i forekomsten uden for posten · forekomst med kun foreslået kobling · `decision_basis` · tabulator i en note · søsterens biografi uden kilde. Hver fejler på 8b af den rigtige grund.
+- [ ] **Trin 2: Stram `aldrig_stille`** efter designets bevis 12; prøvens egen udregning deler ikke kode med kontrollisten. Rød af de samme grunde.
+- [ ] **Trin 3: Ret** `bogtekst_normal`, `bogtekst_find`, `bogtekst_soegenavne`, `bogtekst_noter`, `bogtekst_kontrol` og `bogtekst_omfang`. Kun noter i private rækker fra en fortrudt import er fortsat uden for søgningen (kendt grænse).
+- [ ] **Trin 4: Tid** igen efter bevis 8 (500 poster; seks egne poster), som `authenticated`. Alle grupper, personsletningens to suiter og 7b's grønne. Bevidste fejl for hver rettelse. **Commit** pr. trin.
+
 ### Opgave 9: Kildeperson uden profil, og en hel post
 
 **Giver** én indgang til begge dele i designets afsnit 5:
 
 ```sql
-public.red_slet_kildetekst_preview(p_personaer uuid[], p_hele_poster uuid[]) RETURNS jsonb   -- bogtekst_preview + sha256
-public.red_slet_kildetekst(p_personaer uuid[], p_hele_poster uuid[], p_preview_sha256 text) RETURNS jsonb
+public.red_slet_kildetekst_preview(p_person_id bigint, p_personaer uuid[], p_hele_poster uuid[], p_fund jsonb) RETURNS jsonb   -- bogtekst_preview + sha256
+public.red_slet_kildetekst(p_person_id bigint, p_personaer uuid[], p_hele_poster uuid[], p_fund jsonb, p_preview_sha256 text) RETURNS jsonb
+public.red_slet_kildetekst_uddrag(p_fund jsonb) RETURNS jsonb   -- læser teksten om højst 50 steder; designets afsnit 5
 ```
 
 - [ ] **Trin 1: Tests** (gruppe `kildetekst`): kun redaktion · højst 50 i hver liste, ellers `22023` · bundet persona: `BOGTEKST_BUNDET` · umærket kilde: `BOGTEKST_IKKE_SLETBAR` · ændret siden forhåndsvisning: `BOGTEKST_PREVIEW_AENDRET` · person fra den fortrudte
@@ -304,7 +351,7 @@ public.red_slet_kildetekst(p_personaer uuid[], p_hele_poster uuid[], p_preview_s
 
 **Filer:** `personPurge.ts`, `SletHeltDialog.tsx` og deres tests. **Mobil:** ikke relevant; mobilen har ingen personsletning.
 
-- [ ] **Trin 1: Tests:** uden feltet `bogtekst` er dialogen som i dag · med feltet vises »Bogens tekst dækkes i N poster« · `bliver` viser tydeligt »Teksten i … bliver stående« · hver linje på kontrollisten har »Dæk hele posten« med egen bekræftelse (kan ikke fortrydes),
+- [ ] **Trin 1: Tests:** uden feltet `bogtekst` er dialogen som i dag · ved kontrollisten står altid, hvad søgningen ikke finder (designets 3b) · fravælges `aeldre_udgave`, siger linjen, at en fortrydelse kan bringe teksten tilbage · med feltet vises »Bogens tekst dækkes i N poster« · `bliver` viser tydeligt »Teksten i … bliver stående« · hver linje på kontrollisten har de valg, designets 3b nævner, med egen bekræftelse (kan ikke fortrydes), og `navn_for_almindeligt` vises med antal og ordene »ikke set efter«,
   hvorefter forhåndsvisningen hentes igen · `bogtekst_import_aaben` siger »Fortryd eller udgiv importen først« · `BOGTEKST_PREVIEW_AENDRET` er »prøv igen«.
 - [ ] **Trin 2:** Byg; `PurgePreview.bogtekst` er valgfri. **Trin 3:** `npm run test -w web`, `npm run build -w web` og e2e lokalt. De nye fejlkoder får en linje i `purgeFejl`. **Commit** `feat(web): vis hvad der sker med bogens tekst ved sletning (#883)`.
 

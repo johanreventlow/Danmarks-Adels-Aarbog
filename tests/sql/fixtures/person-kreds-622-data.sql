@@ -82,6 +82,8 @@ INSERT INTO person(id,visning_navn,visning_fuldt_navn,visning_foedt,visning_doed
 UPDATE person SET visning_floruit='1690–1720' WHERE id=31;
 
 INSERT INTO family(id) SELECT unnest(ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]);
+UPDATE family SET type='ugift union' WHERE id IN (4,5,10);  -- familie 4 har et skjult barn; parret er ugift for gæsten alligevel
+UPDATE family SET type='vielse' WHERE id=3;
 INSERT INTO family_member(family_id,person_id,rolle,ordinal,konfidens) VALUES
  (1,5,'partner',1,NULL),(1,6,'partner',1,NULL),(1,1,'barn',2,'sikker'),(1,7,'barn',1,'formodet'),
  (2,8,'partner',1,NULL),(2,9,'partner',2,NULL),(2,2,'barn',1,NULL),
@@ -136,6 +138,14 @@ INSERT INTO person_external_id(person_id,source_id,linje,nr,slaegtled_lokal,slae
  (60,3,'I',15,1,1,NULL),(62,3,'I',15,1,1,NULL),(61,4,NULL,NULL,NULL,NULL,NULL),(10,4,'',7,NULL,NULL,NULL),
  -- Kilde 3 og den næste kilde med linjer har begge kun linje I: hver skal have sin egen stifter.
  (61,5,'I',1,1,NULL,NULL);
+
+-- Slægtens medlemmer uden linje. Synlige: 2 (en post for 1, der har linjen), 15 (en post for 10), 25, 62 (linje, men i den anden slægt) og 72.
+-- 1 og 5 har en linje i slægten, 12 er adopteret, 14 er af kvindelinjen, 50's slægt er ikke udgivet, og de øvrige er skjulte personer.
+INSERT INTO slaegt(id,navn,sorteringsnavn,slug,status) VALUES (3,'Natteskær','Natteskær','natteskaer','inactive');
+INSERT INTO person_slaegt_membership(person_id,slaegt_id,membership_kind) VALUES (72,2,'editorial'),(62,1,'agnatic'),(25,2,'agnatic'),(15,2,'editorial'),
+ (2,1,'editorial'),(1,1,'agnatic'),(5,1,'agnatic'),(12,1,'adopted'),(14,1,'cognatic'),(50,3,'editorial'),
+ (40,2,'editorial'),(41,2,'editorial'),(43,2,'editorial'),(44,2,'editorial'),(45,2,'editorial'),(48,2,'agnatic');
+INSERT INTO person_lineage_membership(person_id,lineage_id,role) VALUES (1,11,'member'),(5,10,'member'),(62,21,'member');
 
 -- Samme id på tværs af typer: hver række her må aldrig komme med i en kreds, men gør det, hvis ét typefilter i public_person_kreds mangler.
 -- Typerne er dem, en gæst kan se, så adgangsreglen skjuler ikke fejlen.

@@ -9,6 +9,7 @@ foedenavne: {"3":"Prøvebæk"}
 genCoordsByPerson: {"1":[{"sourceId":"2","linje":"I","lineageId":"2","parentLineageId":"1","lokal":1,"gennem":null,"kuld":null},{"sourceId":"1","linje":"II","lineageId":null,"parentLineageId":null,"lokal":1,"gennem":null,"kuld":null}],"5":[{"sourceId":"2","linje":"I","lineageId":"2","parentLineageId":"1","lokal":2,"gennem":null,"kuld":null}],"7":[{"sourceId":"1","linje":"II","lineageId":null,"parentLineageId":null,"lokal":2,"gennem":null,"kuld":null}]}
 geo: {"points":[],"byPerson":{},"byEstate":{}}
 indexes.spousesBy: {"1":[{"id":"3","name":"Berta Prøvesen"},{"id":"4","name":"Clara Prøvesen"}],"3":[{"id":"1","name":"Aksel Prøvesen"}],"4":[{"id":"1","name":"Aksel Prøvesen"}]}
+indexes.medforaeldreBy: {}
 indexes.childIdx: {"1":{"set":["5","6"]},"3":{"set":["5"]},"4":{"set":["6"]},"9":{"set":["1"]}}
 indexes.parentsByChild: {"1":["9"],"5":["1","3"],"6":["1","4"]}
 indexes.childrenByUnion: {"1":{"f9":["5"],"f12":["6"]},"3":{"f9":["5"]},"4":{"f12":["6"]},"9":{"f10":["1"]}}
@@ -49,6 +50,7 @@ foedenavne: {"3":"Prøvebæk"}
 genCoordsByPerson: {"1":[{"sourceId":"2","linje":"I","lineageId":"2","parentLineageId":"1","lokal":1,"gennem":null,"kuld":null},{"sourceId":"1","linje":"II","lineageId":null,"parentLineageId":null,"lokal":1,"gennem":null,"kuld":null}],"5":[{"sourceId":"2","linje":"I","lineageId":"2","parentLineageId":"1","lokal":2,"gennem":null,"kuld":null}],"7":[{"sourceId":"1","linje":"II","lineageId":null,"parentLineageId":null,"lokal":2,"gennem":null,"kuld":null}]}
 geo: {"points":[],"byPerson":{},"byEstate":{}}
 indexes.spousesBy: {"1":[{"id":"3","name":"Berta Prøvesen"},{"id":"4","name":"Clara Prøvesen"}],"3":[{"id":"1","name":"Aksel Prøvesen"}],"4":[{"id":"1","name":"Aksel Prøvesen"}]}
+indexes.medforaeldreBy: {}
 indexes.childIdx: {"1":{"set":["5","6"]},"3":{"set":["5"]},"4":{"set":["6"]},"9":{"set":["1"]}}
 indexes.parentsByChild: {"1":["9"],"5":["1","3"],"6":["1","4"]}
 indexes.childrenByUnion: {"1":{"f9":["5"],"f12":["6"]},"3":{"f9":["5"]},"4":{"f12":["6"]},"9":{"f10":["1"]}}
@@ -91,6 +93,7 @@ grundlagDb.persons: [{"id":"1","name":"Aksel Prøvesen","born":1800,"died":1870,
 grundlagDb.unions: [{"id":"f9","p1":"1","p2":"3","p2_name":null,"year":null},{"id":"f10","p1":"9","p2":null,"p2_name":null,"year":null},{"id":"f12","p1":"1","p2":"4","p2_name":null,"year":null},{"id":"f13","p1":"2","p2":"3","p2_name":null,"year":null}]
 grundlagDb.parentChild: [{"child":"5","parent":"1","union":"f9","konfidens":"sikker"},{"child":"5","parent":"3","union":"f9","konfidens":"sikker"},{"child":"1","parent":"9","union":"f10","konfidens":"formodet"},{"child":"6","parent":"1","union":"f12","konfidens":null},{"child":"6","parent":"4","union":"f12","konfidens":null}]
 indexes.spousesBy: {"1":[{"id":"3","name":"Berta Prøvesen"},{"id":"4","name":"Clara Prøvesen"}],"2":[{"id":"3","name":"Berta Prøvesen"}],"3":[{"id":"1","name":"Aksel Prøvesen"},{"id":"2","name":"Axel Prøvesen"}],"4":[{"id":"1","name":"Aksel Prøvesen"}]}
+indexes.medforaeldreBy: {}
 indexes.childIdx: {"1":{"set":["5","6"]},"3":{"set":["5"]},"4":{"set":["6"]},"9":{"set":["1"]}}
 indexes.parentsByChild: {"1":["9"],"5":["1","3"],"6":["1","4"]}
 indexes.childrenByUnion: {"1":{"f9":["5"],"f12":["6"]},"3":{"f9":["5"]},"4":{"f12":["6"]},"9":{"f10":["1"]}}

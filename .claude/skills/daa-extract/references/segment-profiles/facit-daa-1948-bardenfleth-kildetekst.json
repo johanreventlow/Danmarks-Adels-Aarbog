@@ -1,7 +1,7 @@
 {
  "kilde_sha256": "e4b05c50759ea60b39c44d28258890daed672f776bc863ec11b9c2f4817f1ee6",
- "kildetekst_sha256": "4ffbdf4f3bb376935b9d2e33adca52f599f29c5d4997f52e0f1a60c466fbe933",
- "tegn": 40959,
+ "kildetekst_sha256": "27a8c9d1a00b300e556bb6a6465e707e4e0f091041cd9be871b09374dbe7c84e",
+ "tegn": 40773,
  "sider": 27,
  "poster": 95,
  "ekstra_poster": 7,
@@ -14,5 +14,6 @@
   533,
   534
  ],
- "udeladte_linjer": 28
+ "udeladte_linjer": 28,
+ "samlede_orddelinger": 186
 }

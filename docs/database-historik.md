@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§122 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§125 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,62 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 125. Slægtens medlemmer uden linje: blokken `slaegtsmedlem-uden-linje` — LIVE i prod (2026-12-26)
+
+PR #940 (merge `00253ce7`). Personer, som bogen regner til en slægt uden at give dem et nummer og dermed en linje, kommer med på slægtens side og får slægtens navn
+og våben på personsiden. Ingen data er ændret.
+
+- **Nyt:** `public.public_slaegtsmedlemmer_uden_linje(bigint[])` giver kun person-id og slægt-id, højst 600 id'er pr. kald. Gæster må kalde den (begrundelse i
+  [`decisions.md`](decisions.md)); den nævner kun personer, kalderen selv må se, i udgivne slægter.
+- **Erstattet:** kroppene i `public_slaegt_personer` og `public_person_kreds` (nyt felt `slaegter_uden_linje`).
+- **Kørt af Claude efter projektejerens ja** fra commit `9fe716e99` ([runbook](runbooks/2026-12-26-slaegtsmedlem-uden-linje-ddl.md)): generalprøve på en lokal kopi
+  (blok, tilbagerulning, blok), frisk sikkerhedskopi (`daa-kopi-20261226T221754Z`), før-kontrol, blok og verify-enhed, i første forsøg. Blokkens sha256
+  er `3fe13a95390e…`. Blokken tog 1,0 s, hele turen 3,8 s. 7.159 ændringssæt og 33.035 ændringshændelser før blokken.
+- **Kontrol bagefter:** verify-enheden er grøn. En gæst får 7 medlemmer uden linje og ingen skjulte personer. Som gæst tog slægtens kald 127 ms og personsidens 59 ms.
+  Advisors (security): ingen fejl, kun de almindelige slags advarsler.
+- **Lærdom:** det første forsøg på generalprøven stoppede, før blokken var lagt på, fordi et eksisterende kald tog 2,4 s. Maskinen var hårdt belastet af andre prøver; på en rolig
+  maskine tog samme kald 55 ms. Mål hastighed på en rolig maskine, og hæv ikke grænsen.
+- **Tilbagerulning:** `zsh tools/slaegtsmedlem-uden-linje-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; hjemmesiden viser da personerne som før.
+
+## 124. Bogens tekst om en slettet nulevende kan dækkes (#883): blokken `bogtekst-sletning` — LIVE i prod (2026-12-26)
+
+PR #943 (merge `18909d9d`). Slettes en person helt, kan bogens ord om personen dækkes med `█` i de kilder, der er mærket til det. Ingen kilde er mærket,
+og ingen data er ændret.
+
+- **Nyt:** tabellerne `private.bogtekst_sletbar` (tom; her mærkes en kilde) og `private.bogtekst_tilladelse`, begge med RLS og uden politik. Funktionerne
+  `red_slet_kildetekst`, `red_slet_kildetekst_preview` og `red_slet_kildetekst_uddrag`, EXECUTE kun til `authenticated`, og kun redaktøren slipper igennem.
+  Triggere på ti eksisterende tabeller holder dækket tekst ude ved en ny import.
+- **Erstattet:** blandt andet kroppene i `red_slet_person_helt` og `red_slet_person_helt_preview`.
+- **Kørt af Claude efter projektejerens ja** fra commit `441d53c7f` ([runbook](runbooks/bogtekst-sletning-prod.md)): frisk sikkerhedskopi
+  (`daa-kopi-20261226T203214Z`), generalprøve på en lokal kopi (blok, tilbagerulning, blok), før-kontrol, blok og verify-enhed i én transaktion, i første
+  forsøg. Blokkens sha256 er `c78c80d4298c…`. 7.159 ændringssæt og 33.035 ændringshændelser før blokken.
+- **Læserne kunne vente imens:** blokken tog 23,4 s, og der gik 25,3 s, til den var gemt. I generalprøven var det 0,2-0,6 s og 0,4-1,3 s. Ti tabeller, blandt andre `haendelse`
+  og `lineage`, var låst helt (`AccessExclusiveLock`), hvor generalprøven kun låste for skrivning. Hvor længe låsen på de ti holdt, er ikke målt; højst 25 s. En gæsts
+  kald stopper efter 3 s, så sider med hændelser eller linjer kan have fejlet kortvarigt. Om nogen mærkede det, er ikke undersøgt.
+- **Kontrol bagefter:** verify-enheden er grøn i en ny forbindelse, og hjemmesiden svarer. **Supabases sikkerhedsråd er ikke kørt:** sessionen havde ikke adgang.
+  De to nye tabeller ventes nævnt som »RLS uden politik«.
+- **Lærdom:** `DROP TRIGGER IF EXISTS` på en eksisterende tabel låste læserne ude i prod, selv om triggeren ikke fandtes. Lokalt sker det ikke, heller ikke
+  uden superbruger, så generalprøven fanger det ikke. Årsagen er ikke fundet. Brug `CREATE OR REPLACE TRIGGER`, eller slå op i `pg_trigger` først.
+- **Tilbagerulning:** `zsh tools/bogtekst-sletning-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kræver en frisk sikkerhedskopi og nægter, når en kilde er mærket.
+  Den låser de ti tabeller og `source` for læsning.
+
+## 123. Forældre, der ikke var gift: blokken `ugift-union` — LIVE i prod (2026-12-26)
+
+PR #950 (merge `d485d947`). En familie kan markeres »uden for ægteskab«, så forældrene ikke vises som gift. Ingen data er ændret; ingen familie havde
+markeringen, da blokken var lagt på.
+
+- **Nyt:** `red_set_familie_type(bigint, text)`. EXECUTE kun til `authenticated`; gæster kan ikke kalde den.
+- **Erstattet:** kroppene i `public_person_kreds` og `public_slaegt_familier` (nyt felt `ugifte_familier`) og i `private.historik_handling_regel`.
+  Rettighederne er uændrede.
+- **Kørt af projektejeren** fra commit `47ff439d7` ([runbook](runbooks/2026-12-26-ugift-union-ddl.md)): frisk sikkerhedskopi (`daa-kopi-20261226T182756Z`), generalprøve på en
+  lokal kopi (blok, tilbagerulning, blok), før-kontrol, blok og verify-enhed i én transaktion, i første forsøg. Blokkens sha256 er `8deae484a73a…`. Blokken tog
+  1,8 s, hele turen 4,4 s; ingen tabeller blev låst. 7.159 ændringssæt og 33.035 ændringshændelser før blokken.
+- **Kontrol bagefter (kun læsning):** alle fire funktioner er byte for byte som i `schema.sql` på `d485d947`, og rettighederne passer.
+  Advisors (security): kun den almindelige advarsel, som de andre `red_*`-funktioner også har.
+- **Lærdom:** blokken lå i prod, før PR'en var merget og skrevet ind her. Næste ændring af `public_person_kreds` (#940) blev derfor bygget på en gammel krop;
+  dens før-kontrol stoppede generalprøven. Merge og et afsnit her hører til straks efter kørslen.
+- **Tilbagerulning:** `zsh tools/ugift-union-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`. Familier, der er sat til »uden for ægteskab«, vises da som gift.
 
 ## 122. Spærring for fortrydelig personsletning (#860 R39-56): blokken `slet-spaerring` — LIVE i prod (2026-12-26)
 

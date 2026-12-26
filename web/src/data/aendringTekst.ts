@@ -108,6 +108,7 @@ const TEKSTER: Record<Art, Lav> = {
   sletPerson: fast('Person slettet', 'slette personen'),
   sletPersonHelt: fast('Person slettet permanent', 'slette personen permanent'),
   rensNavnILog: fast('Tekst fjernet fra ændringsloggen', 'fjerne teksten fra ændringsloggen'),
+  daekKildetekst: fast('Bogens tekst dækket', 'dække bogens tekst'),
   kvitterPersonPurgeFil: fast('Filsletning kvitteret', 'kvittere for sletning af en fil'),
   setPrivat: (c) => {
     const privat = boolPayload(c, 'privat');
@@ -135,6 +136,7 @@ const TEKSTER: Record<Art, Lav> = {
   tilfoejPartner: fast('Ægtefælle tilføjet', 'tilføje en ægtefælle'),
   setFamilieKonfidens: fast('Sikkerheden på familieforbindelsen ændret', 'ændre sikkerheden på familieforbindelsen'),
   sletFamilieLink: fast('Familieforbindelse slettet', 'slette en familieforbindelse'),
+  setFamilieType: fast('Forholdets art ændret', 'ændre forholdets art'),
   flytBarn: fast('Barn flyttet til en anden familie', 'flytte et barn til en anden familie'),
   foraeldrePaastand: fast('Udsagn om forældre tilføjet', 'tilføje et udsagn om forældre'),
   vaelgForaeldre: fast('Forældrefamilie valgt', 'vælge forældrefamilie'),

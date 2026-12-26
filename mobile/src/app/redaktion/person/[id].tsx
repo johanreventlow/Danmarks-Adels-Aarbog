@@ -62,7 +62,7 @@ import {
 } from '../../../data/redaktionRead';
 import { fetchExistingMediaBySha } from '../../../data/mediaDedup';
 import { cleanupUdrensStorage } from '../../../data/mediaUdrens';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, kildefeltTekst, type SameAsEdge } from '@daa/core';
+import { FAMILIE_ARTER, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, kildefeltTekst, type SameAsEdge } from '@daa/core';
 import { eraAdvarsel } from '../../../data/eraAdvarsel';
 import { FELT_FAKTATYPE, MANGE_FELT, type Change } from '../../../data/redaktionWrite';
 import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
@@ -688,7 +688,15 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
               {/* ÆGTEFÆLLER + BØRN (redigerbart, pr. union) */}
               {familie.somPartner.map((u) => (
                 <View key={u.familyId}>
-                  <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>ÆGTEFÆLLE ({u.type})</Mono>
+                  <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>{u.type === 'ugift union' ? 'MEDFORÆLDER' : 'ÆGTEFÆLLE'}</Mono>
+                  <View style={{ flexDirection: 'row', gap: 4, flexWrap: 'wrap' }}>
+                    {FAMILIE_ARTER.map(({ type, tekst }) => (
+                      <Pressable key={type} style={[personEditorSheetStyles.koenPille, u.type === type && personEditorSheetStyles.koenPilleAktiv]}
+                        onPress={() => { if (u.type !== type) setPending({ art: 'setFamilieType', subjektType: 'person', subjektId: id!, familyId: u.familyId, payload: { type } }); }}>
+                        <BtnLabel size={10} color={u.type === type ? '#fff' : Colors.inkMuted}>{tekst}</BtnLabel>
+                      </Pressable>
+                    ))}
+                  </View>
                   {u.partnere.map((pt) => (
                     <FamilieEditRad key={pt.personId} label={pt.navn} aar={pt.aar} konfidens={pt.konfidens}
                       onOpen={() => router.push(`/redaktion/person/${pt.personId}` as never)}

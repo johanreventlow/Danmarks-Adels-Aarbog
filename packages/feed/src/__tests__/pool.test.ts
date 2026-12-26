@@ -31,7 +31,7 @@ function person(id: string, over: Partial<{
   };
 }
 
-function mkModel(persons: ReturnType<typeof person>[], unions: { p1: string; p2: string | null; p2_name: string | null; id: string; year: number | null }[] = []): Model {
+function mkModel(persons: ReturnType<typeof person>[], unions: { p1: string; p2: string | null; p2_name: string | null; id: string; year: number | null; ugift?: true }[] = []): Model {
   return buildModel({ persons, unions, parentChild: [] }) as unknown as Model;
 }
 
@@ -287,6 +287,10 @@ describe('buildForbundet', () => {
     const cards = buildForbundet(m);
     expect(cards).toHaveLength(1);
     expect((cards[0] as { marBottom: string }).marBottom).toBe('gift 1750');
+  });
+
+  it('forældre, der ikke var gift, giver intet kort', () => {
+    expect(buildForbundet(mkModel([person('a'), person('b')], [{ id: 'f1', p1: 'a', p2: 'b', p2_name: null, year: null, ugift: true }]))).toEqual([]);
   });
 });
 

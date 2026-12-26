@@ -36,7 +36,7 @@ const ROLLE_TEKST: Record<string, string> = { barn: 'barn', adopteret_barn: 'ado
 export function familieTitel(ark: FamilieArk, navn: (id: string) => string): string {
   if (ark.partnere.length === 0) return `Familie #${ark.familyId}`;
   if (ark.partnere.length === 1) return `${navn(ark.partnere[0].personId)} ⚭ (ukendt)`;
-  return ark.partnere.map((p) => navn(p.personId)).join(' ⚭ ');
+  return ark.partnere.map((p) => navn(p.personId)).join(ark.type === 'ugift union' ? ' og ' : ' ⚭ ');
 }
 
 export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link, kanRedigere, run, spoerg, onTilfoejBarn, onAendret,

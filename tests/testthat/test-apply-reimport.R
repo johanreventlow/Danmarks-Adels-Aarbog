@@ -1233,7 +1233,7 @@ test_that("R's nøglekontrakt er Pythons NOEGLEKONTRAKT", {
   # nøgle <klasse>:<hex64> direkte i reimport_element_key_valid, før den slår kontrakten op.
   # Task 20c: godkendelse, accept og identitetsregel har samme deterministiske nøgle og står også kun i Pythons kontrakt.
   l1b <- c("person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create",
-           "family_marriage", "membership_create", "import_godkendelse", "interpretation_accept", "identity_rule")
+           "family_marriage", "membership_create", "samme_som", "import_godkendelse", "interpretation_accept", "identity_rule")
   expect_setequal(names(reimport_noegle_kontrakt), setdiff(names(facit), l1b))
   for (klasse in l1b) {
     expect_false(facit[[klasse]]$kraever_afgoerelse, info = klasse)

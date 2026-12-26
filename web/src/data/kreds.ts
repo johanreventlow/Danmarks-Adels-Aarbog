@@ -3,7 +3,7 @@
 // model«, og en halv familie når aldrig siden. Aftalen om felterne: docs/superpowers/plans/2026-12-22-egne-data-622-del-b.md.
 import {
   coordinateRowToExtId, EMPTY_GEO, erUkendtFunktion, evidensRaekker,
-  type EvidensSvar, type PublicCoordinateRow,
+  type EvidensSvar, type PublicCoordinateRow, type UdenLinjeRaekke,
 } from '@daa/core';
 import type { Sb } from './forside/kilder';
 import type { TidligtSvar } from './tidligKreds';
@@ -26,6 +26,7 @@ export type KredsRaekker = EvidensSvar & {
   skemaindgange: RawLineageSchemeEntry[];
   skemalinjer: RawLineageSchemeEntryLineage[];
   kilder: RawSource[];
+  slaegter_uden_linje?: UdenLinjeRaekke[]; // en ældre database har ikke feltet
 };
 
 // Kredsen har ingen `persons`, så en funktion, der kræver hele slægten, ikke kan få den. Kun fokusId kan vises som side: om de andre i kredsen
@@ -40,7 +41,7 @@ export function navneramme(kreds: KredsModel, id: string): Navneramme | null {
   const person = kreds.byId[fokusId];
   if (!person) return null;
   return { ...kreds, fokusId, byId: { [fokusId]: person }, geo: EMPTY_GEO,
-    indexes: { spousesBy: {}, childIdx: {}, parentsByChild: {}, childrenByUnion: {}, unionById: {}, konfByEdge: {} } };
+    indexes: { spousesBy: {}, medforaeldreBy: {}, childIdx: {}, parentsByChild: {}, childrenByUnion: {}, unionById: {}, konfByEdge: {} } };
 }
 
 // Hvorfor den fulde model skal bruges i stedet.
@@ -60,6 +61,7 @@ export const modelRaekker = (svar: Omit<KredsRaekker, 'version' | 'person_id'>):
   sources: svar.kilder,
   ...evidensRaekker(svar),
   foraeldreUkendt: null, // kun stamtræet bruger den
+  udenLinje: svar.slaegter_uden_linje,
 });
 
 // null: kontrollen afviste en sammenlagt person i kredsen. Om resten af kredsen så foldes rigtigt, ved kun den fulde model.

@@ -3,8 +3,8 @@
 // nummererer linjerne forskelligt (1939 »IV« og 2018-20 »V« kan være den samme kanoniske linje); derfor nøgles
 // linjerne aldrig på den trykte kode alene. Ren funktion: rå rækker + samme_som-afbildningen ind, modellens felter ud.
 import {
-  buildLineage, buildSources, byggBogNr, byggErStamtavle, byggLinjeRaekker, byggUdgaveModel, stamtavleSkemaOpslag,
-  type LineageSchemeRows, type Model, type RawLineageContext,
+  buildLineage, buildSources, byggBogNr, byggErStamtavle, byggLinjeRaekker, byggUdgaveModel, medMedlemmerUdenLinje, stamtavleSkemaOpslag,
+  type LineageSchemeRows, type Model, type RawLineageContext, type UdenLinjeRaekke,
 } from '@daa/core';
 import type { RawExtId, RawSource } from './types';
 
@@ -21,12 +21,13 @@ export function byggUdgaveLag(
     lineageRows: RawLineageContext[];
     // Tomme lister, når skematabellerne ikke kunne hentes: så falder linjerne tilbage til de trykte koder (som web).
     schemeRows: LineageSchemeRows;
+    udenLinje?: UdenLinjeRaekke[]; // slægtens medlemmer uden linje; mangler fra en ældre database
   },
   canonicalIdById: Record<string, string> = {},
 ): UdgaveLag {
-  const { extIds, sources, lineageRows, schemeRows } = input;
+  const { extIds, sources, lineageRows, schemeRows, udenLinje } = input;
   return {
-    lineage: buildLineage(extIds, lineageRows, canonicalIdById, schemeRows, sources),
+    lineage: medMedlemmerUdenLinje(buildLineage(extIds, lineageRows, canonicalIdById, schemeRows, sources), udenLinje, canonicalIdById),
     // Kun bogens egne opslag (koordinaterne): bogensNummer må aldrig se citations-proveniensen. Ægtefællernes
     // faldback (citationer) bor i aux.sourcesBy.
     sourcesBy: buildSources(extIds, sources, canonicalIdById, stamtavleSkemaOpslag(schemeRows)),

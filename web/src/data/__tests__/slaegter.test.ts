@@ -20,7 +20,7 @@ const model = {
   indexes: {
     spousesBy: Object.fromEntries(Object.entries({ r: ['gr', 'begge'], a: ['ga', 'begge'], b: ['gb'], gr: ['r'], ga: ['a'], gb: ['b'], begge: ['r', 'a'] })
       .map(([k, v]) => [k, v.map((id) => ({ id }))])),
-    parentsByChild: {}, childIdx: {},
+    parentsByChild: {}, childIdx: {}, medforaeldreBy: {},
   },
 } as unknown as Model;
 

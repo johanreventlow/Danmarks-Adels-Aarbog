@@ -2,6 +2,7 @@
 
 Blokken `vielse-tekst` i `db-migrations.sql` (#883): fri tekst på vielser og skilsmisser følger hele familien, ligesom kilde og note. Dato og sted ses fortsat, når
 begge ægtefæller må ses. Ingen data ændres. Kræver projektejerens ja, §121 i prod, og at ingen import er åben.
+Bygget og prøvet på prods SQL efter §125 (`00253ce7f`).
 
 Ændringen rummer funktionen `private.er_kun_dato(text)`, politikkerne `anon_read` og `auth_read` på `assertion` og `fact_stedform_laes` og `redaktion_read` på
 `fact_stedform`. De to tabeller er låst, også for læsning, fra politikkerne til COMMIT, og gæster venter imens. Vinduet er gjort så kort som muligt:

@@ -5,6 +5,25 @@
 Er et barn skjult, ser gæster og medlemmer forældrenes vielse og skilsmisse med dato og sted. Al anden tekst på vielsen, fx en bemærkning ved datoen eller en gade
 ved stedet, ses, når hele familien må ses, ligesom kilden og noterne. Redaktøren ser det hele. Blok `vielse-tekst`.
 
+## 2026-12-26 — Slægtens medlemmer uden nummer i bogen står nu på slægtens sider
+
+Bogen regner enkelte personer til en slægt uden at give dem et nummer eller en linje. De stod ikke på slægtens sider, og deres egen side sagde ikke,
+hvilken slægt de hørte til. Det samme gjaldt deres ægtefæller. Nu står de på slægtens sider, og personens egen side har slægtens navn og våben. Det gælder ti personer i von
+Walstorp og Revenfeld og kommer til at gælde de næste slægter. Linjerne og deres tal er uændrede.
+
+- Databaseændringen (blokken `slaegtsmedlem-uden-linje`) er i prod siden 2026-12-26 ([§125](database-historik.md)). Uden den viser hjemmesiden og appen personerne som før.
+- Appen på telefonen får det med næste byg.
+
+## 2026-12-26 — Bogens tekst om en slettet nulevende kan også slettes (#883)
+
+Databaseændring, i prod siden 2026-12-26 ([§124](database-historik.md)). Slettes en person helt, dækkes bogens ord om personen med `█` i de kilder, der er mærket til det.
+Andre i samme post beholder deres egne oplysninger og henvisninger. Ingen kilde er mærket, så læserne og redaktionen mærker intet nu.
+
+- Før sletningen vises en liste over steder, hvor navnet også kan stå. Redaktøren vælger selv for hvert sted.
+- En dækning kan ikke fortrydes, og teksten kan ikke komme ind igen med samme import.
+- Stamtavlernes tekst bliver stående, til projektejeren har taget stilling til dem.
+- Blok `bogtekst-sletning`; [runbook](runbooks/bogtekst-sletning-prod.md).
+
 ## 2026-12-26 — Børnenes pile er væk, og lange lister mangler ikke rækker (#860 R39-08, R39-09, R39-15, R39-17, R39-22)
 
 - Pilene, der flyttede et barn op eller ned, er fjernet i redaktionen. De kunne flytte barnet forkert, og læserne ser børnene i bogens rækkefølge.
@@ -34,6 +53,12 @@ en fejl i oprydningen gør testen rød. Kontrollerne er uændrede. Ingen ændrin
 - Gælder hjemmesiden og telefonen. Koblinger og forslag bliver stående; de er en del af dokumentationen.
 - Forhåndsvisningen og sletningen bruger nu samme regel i databasen, og en kontrol bliver rød, hvis en ny tabel kan spærre uden at stå i reglen.
   I prod 26/12 ([§122](database-historik.md)).
+
+## 2026-12-26 — Forældre, der ikke var gift
+
+En mor eller far til børn født uden for ægteskab kan nu registreres uden at blive vist som ægtefælle. Børnene står under »Med … (uden for ægteskab)« hos begge
+forældre, og den anden forælder får ingen titel efter ægteskab. Redaktøren vælger »uden for ægteskab« under Familie, også på en familie, der allerede findes.
+Alle andre familier vises som før. Gælder hjemmesiden, og telefonen efter næste opdatering af appen. Databaseændring: blok `ugift-union`.
 
 ## 2026-12-26 — En besiddelse står kun under ejerens egen slægt
 
@@ -244,6 +269,17 @@ Kun et design. Intet er ændret i databasen eller appen.
 - Projektejeren har valgt [tillægget](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) som næste mål efter 7b's første import. Designet er udvidet, så hver liste
   både opdaterer dem, vi har, og opretter nye børn og ægtefæller i én import med ét ark.
 - Målt på Reventlow, som om kun stamtavlen fra 1939 fandtes: de seks lister ville give op til 80 nye personer, heraf 54 fra den første liste.
+
+## 2026-12-25 — Importvejen kan læse de ældre årbøger (Bardenfleth, DAA 1948)
+
+Intet er ændret i prod, og ingen slægt er importeret. Læsere og redaktører mærker intet.
+
+- Stamtavler delt i slægtled og flokke kan læses, deles op og føres gennem importen. De nye regler vælges i en udgaves profil; uden valget er importen af de tre
+  2018-20-slægter uændret.
+- Et årstal beviser kun, at en person er død, når teksten om det har en kendt form. Alt andet giver et kort. Personer, der kan leve i dag, sendes aldrig til en model og
+  kan hverken ses af gæster eller medlemmer.
+- Én person, der står to steder i bogen, bliver to poster, som er forbundet, så læseren ser én person.
+- Databaseændringerne er et [udkast](evidensbaseret-genimport/ny-udgave/README.md), prøvet i en engangsdatabase med opdigtede personer.
 
 ## 2026-12-24 — Importen af de tre nye slægter kan køres trin for trin (7b)
 

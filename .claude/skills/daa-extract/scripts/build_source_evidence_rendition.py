@@ -94,7 +94,10 @@ def parse_sider(spec: Any) -> list[int]:
 
 
 def profile_pages(profile: dict[str, Any]) -> list[int]:
-    """Profilens sider: `pdftotext_args.pages` (r2, ikke sammenhængende) eller første..sidste (v1)."""
+    """Profilens sider: `pdftotext_args.pages` (r2, ikke sammenhængende) eller første..sidste (v1); en korrekturlæst OCR-tekst har
+    dem i `rendition_metadata.pages`."""
+    if "pdftotext_args" not in profile:
+        return list(profile["writer_config"]["rendition_metadata"]["pages"])
     args = profile["pdftotext_args"]
     if "pages" in args:
         return list(args["pages"])

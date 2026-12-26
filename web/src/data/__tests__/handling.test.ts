@@ -73,6 +73,7 @@ const KLARER_SIG_UDEN_SVAR: Raekke[] = [
   ['sletRelation', 'red_slet_relation', { relationId: M }],
   ['relation', 'red_relation', { payload: { objektType: 'family', objektId: 900001, rolle: 'eksempel' } }],
   ['setFamilieKonfidens', 'red_set_familie_konfidens', { ...LINK, konfidens: 'sikker' }],
+  ['setFamilieType', 'red_set_familie_type', { familyId: M, payload: { type: 'ugift union' } }],
   ['sletFamilieLink', 'red_slet_familie_link', LINK],
   ['redigerStory', 'red_rediger_story', { storyId: 900001, payload: { tekst: 'Eksempel' } }],
   ['setStoryStatus', 'red_set_story_status', { storyId: 900001, storyStatus: 'klar' }],

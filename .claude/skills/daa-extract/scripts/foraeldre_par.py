@@ -72,7 +72,70 @@ def _par(child: str, parent: str, kilde: str, koen, konfidens: str, kuld) -> dic
             "konfidens": konfidens, "kuld": kuld}
 
 
+FLOK = "flok"
+#: Flokformens tre åbne udfald. De giver altid et kort (krydstjek_placering.KLAUSUL_AFVIGERE).
+HENVISNING_ULAEST = "henvisning_ulaest"
+UDEN_FORAELDER = "flok_uden_foraelder"
+TO_FORAELDRE = "flok_to_foraeldre"
+
+
+def _flok_boern(ref: Any, foraelder: "dict | None", flokke: dict) -> list[dict]:
+    """Børnene i den flok, henvisningen peger på; tom, når den ikke kan læses eller ikke passer. Har bogen skrevet numrene, skal flokken
+    have præcis dem."""
+    led = None if foraelder is None else foraelder["generation_local"]
+    if led is None or not isinstance(ref, dict) or ref.get("form") != FLOK or ref.get("gen_local") not in (None, led + 1):
+        return []
+    boern = flokke.get((foraelder["slaegt_slug"], foraelder["entry_code"], led + 1, ref.get("section")), [])
+    if ref.get("nr_from") is not None:
+        numre = [re.match(r"[0-9]+", str(b["printed_number"] or "")) for b in boern]
+        if None in numre or {int(m[0]) for m in numre} != set(range(int(ref["nr_from"]), int(ref["nr_to"]) + 1)):
+            return []
+    return boern
+
+
+def _udled_par_flok(eksport: dict) -> dict:
+    """Parrene i en stamtavle, hvor henvisningen peger på en hel flok i næste slægtled i samme linje. Navnene bruges ikke: numrene starter
+    forfra i hver flok, så et navn peger ikke på én post. Hver post fra andet slægtled skal have præcis én forælder; ellers står den i
+    ``uparret`` og bliver et kort. En henvisning, der ikke kan læses eller ikke rammer en flok, bliver et kort på forælderen selv.
+    ``erklaerede`` ({barn: {foraelder, konfidens, klausuler}}) er redaktørens svar og går forud for reglen."""
+    pl: dict[str, dict] = {}
+    for p in eksport.get("placeringer", []):
+        pl.setdefault(p["record_key"], p)
+    flokke: dict[tuple, list[dict]] = {}
+    for p in sorted(pl.values(), key=lambda p: p["record_key"]):
+        flokke.setdefault((p["slaegt_slug"], p["entry_code"], p["generation_local"], p["kuld_label"]), []).append(p)
+    peger: dict[str, dict[str, dict]] = {}
+    uparret: list[dict] = []
+    for k in eksport.get("klausuler", []):
+        key, ref = k["record_key"], k.get("ref")
+        identitet = {"occurrence_id": k.get("occurrence_id"), "char_from": k.get("char_from"), "char_to": k.get("char_to"), "ref": ref}
+        boern = _flok_boern(ref, pl.get(key), flokke)
+        if not boern:
+            uparret.append({"noegle": {"record_key": key, "boern": [key]}, "grund": HENVISNING_ULAEST, "klausul": identitet})
+        for b in boern:
+            konfidens = "formodet" if ref["uncertain"] else "sikker"
+            p = peger.setdefault(b["record_key"], {}).setdefault(key, _par(b["record_key"], key, "klausul", ref.get("sex"), konfidens, ref.get("section")))
+            p.setdefault("klausuler", []).append(identitet)
+    par = []
+    erklaerede = eksport.get("erklaerede", {})
+    for barn, p in sorted(pl.items()):
+        mulige = peger.get(barn, {})
+        if barn in erklaerede:
+            e = erklaerede[barn]
+            par.append({**_par(barn, e["foraelder"], "klausul", None, e["konfidens"], p["kuld_label"]), "klausuler": e["klausuler"]})
+        elif len(mulige) == 1:
+            par += mulige.values()
+        elif mulige:
+            uparret.append({"noegle": {"record_key": min(mulige), "boern": [barn]}, "grund": TO_FORAELDRE, "kilde": "klausul",
+                            "klausuler": [k for f in sorted(mulige) for k in mulige[f]["klausuler"]]})
+        elif p["generation_local"] not in (None, 1):
+            uparret.append({"noegle": {"record_key": None, "boern": [barn]}, "grund": UDEN_FORAELDER})
+    return {"par": sorted(par, key=lambda p: (p["parent"], p["child"])), "uparret": uparret}
+
+
 def udled_par(eksport: dict) -> dict:
+    if eksport.get("form") == FLOK:
+        return _udled_par_flok(eksport)
     placeringer = eksport.get("placeringer", [])
     pl_pr_record: dict[str, dict] = {}
     for p in placeringer:
