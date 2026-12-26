@@ -77,6 +77,13 @@ vejen frem en ny rettelse, ikke en tilbagerulning.
 En præsensliste mærkes, når kilden oprettes, som led i importens egen ceremoni og før noget af teksten skrives. En kilde, der allerede er i databasen, fx en
 stamtavle, kræver projektejerens svar i designets afsnit 9 og en egen prøve på en kopi. **Hver mærkning kræver projektejerens ja til netop den kilde.**
 
+**Før den første mærkning** skal tre ting være på plads. Databasen kan ikke selv se, om kontrollisten er besvaret; det er kun skærmen, der spørger.
+
+- PR'en er flettet, og den nye hjemmeside er i luften.
+- Alle redaktører har genindlæst **alle** faner med redaktionen. En gammel fane viser ingen kontrolliste, og en sletning derfra kan ikke fortrydes.
+- Tiden er målt på en kopi med prods data, hvor kilden er mærket: forhåndsvis og slet både en person fra listen og en, der ikke står på den. Sletningen
+  skal holde sig klart under redaktørens grænse på 8 sekunder. Fra den første mærkning søger **hver** »Slet helt« også i bogens tekst.
+
 1. Tag en frisk sikkerhedskopi (`kopi`, derefter `kraev-frisk`).
 2. Slå kilden op, og læs titlen højt for den, der sagde ja: `SELECT id, titel FROM public.source WHERE id = <id>;`
 3. Kør som ejer, i én transaktion, og sammenlign den udskrevne titel, før du skriver `COMMIT`:
@@ -126,6 +133,9 @@ udskrifterne så ligger.
   men ikke fjerne det ad denne vej.
 - **En sletning kan tage flere sekunder**, når kilden har mange store importgodkendelser, for hver af dem rummer hele listens tekst. Redaktørens grænse er 8
   sekunder. Bliver den nået, afbrydes sletningen, og intet er ændret. Prøv igen på et roligt tidspunkt; sker det igen, så stop og mål på en kopi.
+
+- **Et citat fra en bog, der ikke er mærket,** nævnes ikke på kontrollisten. Dialogen siger, at andre bøger ikke er søgt igennem.
+- **En godkendelse, der aldrig blev brugt,** til en post, der aldrig blev oprettet, kan rumme postens tekst og står ikke på listen.
 
 ## Det, der aldrig kan fortrydes
 
