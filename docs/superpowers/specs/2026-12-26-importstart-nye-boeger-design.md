@@ -116,6 +116,7 @@ Punkt 1-3 kontrolleres igen før **hvert** skrivetrin, så en ændring fra en an
 4. Sikkerhedskopien er frisk (`kraev-frisk`, `docs/runbooks/sikkerhedskopi.md`). Også før `udgiv`.
 5. Ingen anden import er åben, der er netop én redaktør, og rollen har sine rettigheder.
 6. Runnerens forbindelse må skrive og har 15 minutters tidsgrænse.
+7. Forbindelsen til prod kontrollerer serverens certifikat: altid `verify-full` med `tools/sikkerhedskopi/supabase-ca.crt`, uanset `SUPABASE_SSLMODE`. 7b's `importstart.py` nøjes med `require`; det arves ikke.
 
 ## Tid
 
