@@ -352,7 +352,7 @@ export async function loadFromSupabase(opts?: {
   godsRelP.catch(() => undefined);
 
   const [
-    { persons, members, ugifteFamilier, sammeSom, postRows, adelsnavne, skilsmisser, foedenavne, foraeldreUkendt },
+    { persons, members, ugifteFamilier, sammeSom, postRows, adelsnavne, skilsmisser, foedenavne, foraeldreUkendt, udenLinje },
     extIds,
     sources,
     relations,
@@ -504,7 +504,7 @@ export async function loadFromSupabase(opts?: {
   });
 
   const udgaveLag = byggUdgaveLag(
-    { extIds, sources, lineageRows: lineage, schemeRows: { schemes, entries: schemeEntries, mappings: schemeMappings } },
+    { extIds, sources, lineageRows: lineage, schemeRows: { schemes, entries: schemeEntries, mappings: schemeMappings }, udenLinje },
     collapsed.canonicalIdById,
   );
   const citationKilder = await citationKilderP;

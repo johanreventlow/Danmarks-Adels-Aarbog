@@ -40,7 +40,7 @@
 - **En familie med `type = 'ugift union'` vises som »uden for ægteskab«,** ikke som ægtefæller. Redaktøren sætter den med `red_set_familie_type` (§123).
 - **Bogens tekst om en person, der slettes helt, kan dækkes** i kilder, der står i `private.bogtekst_sletbar`. Ingen kilde står der endnu (§124).
 - **Vielse og skilsmisse ses, når begge ægtefæller må ses,** også når et barn er skjult (§121). Kilde og note ses kun, når hele familien må ses.
-- **24 funktioner kan kaldes af gæster.** Listen vogtes af verify-enheden `c1` i `db-verify.sql`.
+- **25 funktioner kan kaldes af gæster.** Listen vogtes af verify-enheden `c1` i `db-verify.sql`.
 - **Tidsgrænser pr. kald:** gæst 3 sekunder, indlogget 8 sekunder.
 - **Supabases sikkerhedsråd:** ingen fejl. Tre slags advarsler: `SECURITY DEFINER`-funktioner, som gæster kan kalde, det samme for
   indloggede, og at kontrollen mod lækkede adgangskoder er slået fra.

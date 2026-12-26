@@ -3,8 +3,7 @@
 // Anti-mål: aldrig en titel personen ikke havde. Ved tvivl (ukendt skilsmisse, ukendt navn) vises mindre.
 import { erAdelsTitel, feminiserTitel } from './adelsTitler';
 import { personensAdelsnavn } from './adelsnavn';
-import { erTekniskLinje } from './lineage';
-import { slaegtsnavnFor } from './slaegtsregister';
+import { foedtISlaegten, slaegtsnavnFor } from './slaegtsregister';
 import { parSkilsmisse } from './skilsmisse';
 import { hofTitel } from './titelAlgoritme';
 import type { FamilieModel } from './types';
@@ -14,15 +13,6 @@ const stort = (s: string): string => (s ? s[0].toLocaleUpperCase('da') + s.slice
 /** Ægtefæller med id (kanoniske opslag via model.byId). */
 function aegtefaelleIder(model: FamilieModel, id: string): string[] {
   return (model.indexes.spousesBy[id] ?? []).map((s) => s.id).filter((x): x is string => x != null);
-}
-
-/**
- * Har personen en (ikke-teknisk) linje i slægten, dvs. er hun/han født ind i den? Bruges også af personsidens
- * faktarække »Fornavne«/»Navn« (faktaTypeNavn): for født i slægten er navne-faktummet rene fornavne; en ingift får
- * »Fornavne« kun, når fødenavnet er udskilt af navnet (#537 variant B, `UdgaveFaktaLinje.fornavne`), ellers »Navn«.
- */
-export function foedtISlaegten(model: FamilieModel, id: string): boolean {
-  return (model.lineage?.byPerson[id] ?? []).some((key) => !erTekniskLinje(key));
 }
 
 /**

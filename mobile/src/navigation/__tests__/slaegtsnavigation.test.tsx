@@ -2,7 +2,7 @@ import { act, fireEvent, renderRouter, testRouter } from 'expo-router/testing-li
 import { router } from 'expo-router';
 import { within } from '@testing-library/react-native';
 import {
-  buildGenCoords, buildLineage, buildModel, slaegtsnavnePrSlaegt, type RawLineageContext, byggLinjeRaekker, byggUdgaveModel, GRADE_FORAELDER_UKENDT,
+  buildGenCoords, buildLineage, buildModel, medMedlemmerUdenLinje, slaegtsnavnePrSlaegt, type RawLineageContext, byggLinjeRaekker, byggUdgaveModel, GRADE_FORAELDER_UKENDT,
   lineageContextKey, type Db, type LineageSchemeRows, type RawExtId, type RawSource,
 } from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -2746,6 +2746,25 @@ describe('flere slægter (opdigtede)', () => {
     expect(view.getAllByText('Ikke udgivet').length).toBeGreaterThan(0);
     await act(async () => router.push('/person/202'));
     expect(view.getByRole('link', { name: 'Slægten Ask' })).toBeOnTheScreen();
+  }, 30_000);
+
+  test.each([['uden linje', true], ['uden feltet (ældre database eller kopi)', false]])('et medlem af slægten %s: navn og våben på personen, og personen på slægtens side', async (_navn, medFelt) => {
+    const slaegter = [{ id: 1, slug: 'reventlow', navn: 'Reventlow', status: 'active' }, { id: 2, slug: 'ask', navn: 'Ask', status: 'historical' }];
+    const aux = buildAux({
+      sources: [], relations: [], estates: [], orgs: [], slaegter, media: [{ id: 32, slags: 'våben', storage_path: 'ask.png' }] as never,
+      mediaRelations: [{ subjekt_type: 'media', subjekt_id: 32, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'afbildet', periode_raw: null, kvalifikator: { maerke: true } }] as never,
+      arms: [{ id: 3, blasonering: 'Tre askeblade', note: '' }],
+      vaabenRelationer: [{ subjekt_type: 'slaegt', subjekt_id: 2, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'vaaben' }],
+    });
+    const lineage = medMedlemmerUdenLinje(buildLineage(ext.slice(0, 1), linjeRaekker), medFelt ? [{ person_id: 202, slaegt_id: 2 }] : undefined);
+    useStore.setState({ rolle: 'medlem', aux, ...slaegtslag({ ...raa, lineage }, aux, 'medlem') });
+    const view = await vis('/person/202');
+    const maerke = view.queryByRole('link', { name: 'Slægten Ask' });
+    if (!medFelt) { expect(maerke).toBeNull(); return; }
+    expect(maerke).toBeOnTheScreen();
+    expect(within(maerke!).UNSAFE_queryAllByProps({ uri: 'https://img.invalid/ask.png' }).length).toBeGreaterThan(0);
+    await act(async () => router.push('/slaegt/ask'));
+    expect(view.getByText('1 person')).toBeOnTheScreen(); // ingen linjer tælles
   }, 30_000);
 
   test('udgivet: Aarbogen starter hos slægtens egen stamfader og skifter med slægten', async () => {

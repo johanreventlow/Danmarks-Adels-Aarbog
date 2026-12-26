@@ -344,6 +344,9 @@ export type Lineage = {
   kanonisk?: Record<string, string>;
   // Registrets linjerækker (rækker med kode) og deres navne; afgør, om en linje kun er slægten selv (slaegtsregister.ts).
   raekker?: { id: string; slaegtId: string; navne: string[] }[];
+  // person_id → de slægter, en udgave regner personen til uden at sætte ham i en linje (fx en post uden nummer). Står kun her og aldrig som
+  // nøgler i byPerson: linjelister, linjetal og »født i slægten« følger linjerne. Mangler, når ingen har det, eller databasen ikke siger det.
+  udenLinje?: Record<string, string[]>;
 };
 
 // Delte reference-typer (bruges af Model.sourcesBy/Lineage — og af appernes Aux).

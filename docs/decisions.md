@@ -2,6 +2,30 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: den, bogen regner til slægten uden at give ham en linje, hører til slægten, og anon får EXECUTE på én læsefunktion (2026-12-26)
+
+> Projektejeren 26/12, efter at 10 af de 137 nye personer fra 7b ikke stod på nogen slægts sider.
+
+- **Ændrer reglen fra 25/12** om, at slægtens navn og våben kræver en linje. Nu gælder: slægtens navn og våben står ved den, der har en linje i slægten, **og ved den, en udgave regner
+  til slægten uden nummer og linje** (`person_slaegt_membership` af arten `agnatic` eller `editorial`). De og deres ægtefæller står på slægtens sider. En ægtefælle får
+  fortsat ikke selv slægtens navn og våben, og adopterede og børn af kvindelinjen er ikke omfattet.
+- **Linjelister, linjetal, »Navn«/»Fornavne« og fødenavne er uændrede:** de følger kun linjen. Kortene i feedet følger også fortsat linjen.
+- **Slægtsnavnet i navnereglerne ændrer sig for de unummererede og deres ægtefæller** (`slaegtsnavnFor`): det er nu deres egen slægts, hvor det før var registrets første
+  (Reventlow). Har en person linje i én slægt og er unummereret i en anden, styrer linjen fortsat navnet.
+- **Tallet på en anden slægts sider kan falde lidt.** Har en indgift nu sin egen slægt, er hun en person fra en anden slægt: hun står ikke længere på mandens slægts personliste og
+  tælles ikke med (reglen nedenfor, 25/12 med rettelsen 26/12), og familien følges ikke videre gennem hende. Hun og hendes forældre og søskende står på hendes egen slægts
+  sider. Stamtræet viser hende stadig hos manden.
+- **Anon-grant:** `public.public_slaegtsmedlemmer_uden_linje(bigint[])` har EXECUTE for `anon` og `authenticated`. Den giver kun `person_id` og `slaegt_id`, kun for
+  personer, kalderen selv kan se (`entitet_offentlig`), og kun i udgivne slægter; redaktionen får alle. Listen af personer er valgfri: den kan kun give færre rækker, aldrig flere, og over 600
+  numre afvises med `22023`, som kredsens eget loft. `SECURITY DEFINER`, fordi medlemstabellerne er lukkede for klienterne og forbliver det.
+- **Hvorfor ikke en privat funktion:** `public_slaegt_personer()` og `public_person_kreds()` kører med gæstens egne rettigheder, og en gæst har ikke adgang til skemaet `private`; kaldet ville
+  fejle. Fravalgt: at gøre de to kald `SECURITY DEFINER` (så skulle hele deres adgangskontrol skrives om) og at give læseadgang til medlemstabellen (den viser også arten og
+  rækker om skjulte personer). Klienterne kalder ikke funktionen direkte; de læser feltet `slaegter_uden_linje` i de to kald, de allerede laver.
+- **Pris:** personsidens kald spørger kun om kredsens egne personer, så det er ikke blevet dyrere og vokser ikke med registret. Målt lokalt som gæst med opdigtede personer, bedste kald før →
+  efter: 10 → 9 ms ved 2.000 personer (185 uden linje) og 5 → 5 ms ved 20.000 (1.847 uden linje). Hele slægtens kald: 231 → 282 ms og 636 → 685 ms. En gæst har 3 s.
+  Fravalgt: én forespørgsel med »listen er NULL eller …«; den læser hele tabellen, også når listen er kort.
+- **Reservevejen side for side** (`slaegtTabeller.ts`) har ikke feltet: den bruges kun, når databasen mangler de samlede kald, og viser personerne som før.
+
 ## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
 
 **Ikke merget.** Ligger i `livskrydstjek.py`, som ældre udgaver er fælles om. Ingen databaseændring.
@@ -96,6 +120,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Reglen er stadig lukket.** Alt andet end en ren dato springes over som før, fx et sted, »var † 1470« (en grænse, ikke en dødsdato) og
   »† o. 1575, før 1578«. De ord står kun i postens tekst og kan sættes i Redaktionen.
 - **Python og databasen har samme udtryk** og prøves mod samme eksempelfil. Blokken er i prod siden 2026-12-26 ([historik §120](database-historik.md)).
+
 ## BESLUTTET: L2 og L3 i 7b skrives som to tillæg til de udgivne personer (2026-12-26)
 
 > Projektejerens svar til [designet](superpowers/specs/2026-12-26-7b-l2-l3-tillaeg-design.md) samme dag. Skrivninger og databaseændringer i prod kræver fortsat hver sit ja.
@@ -163,7 +188,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Reventlow står stadig i koden**, så siden kan tegnes, før listen er hentet. En tom liste eller en liste uden Reventlow er en fejl: så vises kun Reventlow, med »Prøv igen«.
 - **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
 - **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
-  slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den.
+  slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den
+  (ændret 26/12: også ved dem, en udgave regner til slægten uden linje).
 - **En person fra en anden slægt står ikke på slægtens personliste** (projektejeren 26/12, om en Reventlow, der er far til den første Revenfeld). Han tælles heller ikke med
   og har ikke steder på slægtens kort eller kort i dens feed, men stamtræet viser ham stadig som forælder eller ægtefælle. En ægtefælle uden egen slægt er med som før.
 - **En besiddelse står kun under ejerens egen slægt** (projektejeren 26/12). En far fra Reventlow vises på sit barns slægts sider, men hans godser gør ikke. En ejer uden

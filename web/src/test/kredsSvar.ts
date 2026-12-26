@@ -102,6 +102,8 @@ export function kredsSvar(alt: Raekker, personId: Id): KredsRaekker | null {
     postmarkeringer: alt.postmarkeringer.filter((r) => alle.has(tekst(r.subjekt_id)) && alle.has(tekst(r.objekt_id))),
     skilsmisser: evidens(alt.skilsmisser, familieIder),
     foedenavne: evidens(alt.foedenavne, alle),
+    // Uden feltet svarer attrappen som en database fra før det.
+    ...(alt.slaegter_uden_linje ? { slaegter_uden_linje: alt.slaegter_uden_linje.filter((r) => alle.has(tekst(r.person_id))) } : {}),
   } as KredsRaekker;
 }
 

@@ -38,7 +38,7 @@ export function facitBase({ fuld, kredse }: Facit, ekstra: Record<string, Raekke
   return attrapBase(tabeller, {
     public_person_source_coordinates_samlet: () => ({ data: fuld.koordinater, error: null }),
     // Den rigtige databases egne rækker, ikke regnet ud af tabellerne ovenfor.
-    public_slaegt_personer: () => ({ data: { version: 1, personer: fuld.personer }, error: null }),
+    public_slaegt_personer: () => ({ data: { version: 1, personer: fuld.personer, slaegter_uden_linje: fuld.slaegter_uden_linje }, error: null }),
     public_slaegt_familier: () => {
       const { familiemedlemmer, ugifte_familier, samme_som, postmarkeringer, skilsmisser, foedenavne, adelsnavne, foraeldre_ukendt } = fuld;
       return { data: { version: 1, familiemedlemmer, ugifte_familier, samme_som, postmarkeringer, skilsmisser, foedenavne, adelsnavne, foraeldre_ukendt }, error: null };

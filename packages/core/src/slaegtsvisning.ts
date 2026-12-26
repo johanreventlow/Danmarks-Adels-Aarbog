@@ -26,7 +26,7 @@ export function standardSlaegtId(model: Pick<FamilieModel, 'lineage' | 'slaegtsn
   return ider.size === 1 ? [...ider][0] : null;
 }
 
-/** Personens egne slægter i slægternes orden, kun dem, listen har bekræftet (før den: standardslægten). En ægtefælle uden linje har ingen. */
+/** Personens egne slægter i slægternes orden, kun dem, listen har bekræftet (før den: standardslægten). En ægtefælle har ingen. */
 export function personSlaegter(model: FamilieModel, id: string, slaegter: readonly LaeserSlaegt[]): PersonSlaegt[] {
   const ider = personensSlaegter(model, id);
   if (ider.length === 0) {

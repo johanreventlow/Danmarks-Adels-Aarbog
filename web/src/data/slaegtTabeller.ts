@@ -1,5 +1,5 @@
 // Hele slægtens rækker hentet fra tabellerne, side for side: vejen før de to samlede kald (slaegtSamlet.ts). Bruges kun, når databasen ikke har dem,
-// og hentes derfor som sin egen fil. MIDLERTIDIGT (#622): fjernes 30 dage efter, at de samlede kald er taget i brug.
+// og hentes derfor som sin egen fil. Slægtens medlemmer uden linje er ikke med: de tabeller kan klienten ikke læse, så de vises som før feltet fandtes. MIDLERTIDIGT (#622): fjernes 30 dage efter, at de samlede kald er taget i brug.
 import { getAll, type RawPostMarkering } from '@daa/core';
 import { supabase } from '../supabase';
 import { fetchLinjeAdelsnavne } from './adelsnavn';

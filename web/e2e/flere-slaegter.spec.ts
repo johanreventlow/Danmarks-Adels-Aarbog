@@ -30,9 +30,23 @@ const sted = (person_id: number, kode: string, nr: number) => ({
   generation_local: null, generation_global: null, kuld_label: null, provenance_kind: 'placement',
 });
 const KOORDINATER = [sted(1, 'I', 1), sted(3, 'II', 2), sted(3, 'S9', 3), sted(11, 'S9', 1), sted(13, 'S9', 2)];
+// Med `udenLinje`: 14 regnes af bogen til Ask uden nummer og linje, og 16 er hans kone. De har ingen forbindelse til Asks øvrige.
+const UDEN_LINJE = [{ person_id: 14, slaegt_id: 2 }];
+const MED_14 = {
+  personer: [...PERSONER, person(14, 'Frode Unummereret', 1610), person(16, 'Gerda Indgift', 1612)],
+  familie: [...FAMILIE, led(3, 14, 'partner'), led(3, 16, 'partner')],
+};
+const SKJOLD = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 48"><path d="M2 2h36v24q0 14-18 20Q2 40 2 26z" fill="#c9a227" stroke="#5a1020" stroke-width="3"/></svg>';
 const REDAKTOER = { epost: 'redaktoer@e2e.invalid', uid: 'e2e-redaktoer', token: 'e2e-opdigtet-adgang' };
 
-async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' | 'haenger' = 'ok') {
+async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' | 'haenger' = 'ok', udenLinje: false | 'med feltet' | 'aeldre database' = false) {
+  const { personer: PERSONER_NU, familie: FAMILIE_NU } = udenLinje ? MED_14 : { personer: PERSONER, familie: FAMILIE };
+  const medlemmer = udenLinje === 'med feltet' ? UDEN_LINJE : undefined;
+  if (udenLinje) {
+    await page.route('**/storage/v1/**', (route) => (route.request().method() === 'POST'
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify((route.request().postDataJSON() as { paths: string[] }).paths.map((p) => ({ error: null, path: p, signedURL: `/object/sign/media/${p}?e2e=1` }))) })
+      : route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SKJOLD })));
+  }
   let slip = () => {};
   const fri = new Promise<void>((r) => { slip = r; });
   const tilstand = { status, listen, kald: [] as string[], slip };
@@ -50,9 +64,9 @@ async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' | 
     tilstand.kald.push(sti);
     const json = (body: unknown, kode = 200) => route.fulfill({ status: kode, contentType: 'application/json', body: JSON.stringify(body) });
     const redaktoer = req.headers().authorization === `Bearer ${REDAKTOER.token}`;
-    const personer = PERSONER.filter((p) => p.id < 10 || redaktoer || tilstand.status === 'historical');
+    const personer = PERSONER_NU.filter((p) => p.id < 10 || redaktoer || tilstand.status === 'historical');
     const synlig = (id: number) => personer.some((p) => p.id === id);
-    const familie = FAMILIE.filter((m) => synlig(m.person_id));
+    const familie = FAMILIE_NU.filter((m) => synlig(m.person_id));
     const koordinater = KOORDINATER.filter((k) => synlig(k.person_id));
     if (sti === 'slaegt') {
       if (tilstand.listen === 'haenger') await fri;
@@ -67,15 +81,24 @@ async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' | 
     if (sti === 'person') return json(personer);
     if (sti === 'family_member') return json(familie);
     if (sti === 'estate') return json([{ id: 7, navn: 'Eksempelgård', slags: 'gods', sted_id: null, godssted_id: null }]);
+    if (udenLinje) {
+      const q = new URL(req.url()).searchParams;
+      if (sti === 'coat_of_arms') return json([{ id: 9, blasonering: 'Et opdigtet gyldent skjold', note: null }]);
+      if (sti === 'relation' && q.get('rolle') === 'eq.vaaben') return json([{ subjekt_type: 'slaegt', subjekt_id: 2, objekt_id: 9 }]);
+      if (sti === 'relation' && q.get('rolle') === 'eq.afbildet' && q.get('objekt_type') === 'eq.coat_of_arms') {
+        return json([{ subjekt_id: 90, objekt_id: 9, periode_raw: null, kvalifikator: { maerke: true } }]);
+      }
+      if (sti === 'media' && q.get('id')?.includes('90')) return json([{ id: 90, slags: 'våben', titel: 'Opdigtet skjold', storage_path: 'e2e/90.png', maa_publiceres: true, upload_status: 'klar' }]);
+    }
     if (sti === 'rpc/narrative_record_contract_version') return json(2);
     if (sti.startsWith('rpc/public_person_source_coordinates')) return json(koordinater);
     if (sti === 'rpc/public_person_kreds') {
       return json(kredsSvar(raekker({
         personer: personer.map(personRaekke), familiemedlemmer: familie as Raekker['familiemedlemmer'], kilder: TABLE_FIXTURES.source as Raekker['kilder'],
-        koordinater: koordinater as Raekker['koordinater'], ...SKEMA,
+        koordinater: koordinater as Raekker['koordinater'], ...SKEMA, ...(medlemmer ? { slaegter_uden_linje: medlemmer } : {}),
       }), (req.postDataJSON() as { p_person_id: string }).p_person_id));
     }
-    return json(slaegtRpc(sti, { person: personer, family_member: familie }) ?? TABLE_FIXTURES[sti] ?? []);
+    return json(slaegtRpc(sti, { person: personer, family_member: familie, ...(medlemmer ? { medlem_uden_linje: medlemmer } : {}) }) ?? TABLE_FIXTURES[sti] ?? []);
   });
   return tilstand;
 }
@@ -211,6 +234,33 @@ test('udgivet: personsiden siger personens egen slægt, og stamtræet følger me
   await trae().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Stamtræ' })).toBeVisible({ timeout: 30_000 });
   await expect(page).toHaveURL('/slaegt/ask/stamtrae?fokus=3');
+});
+
+test('udgivet: den, bogen regner til slægten uden linje, står på slægtens sider og har dens navn og våben', async ({ page }, info) => {
+  test.setTimeout(90_000); // fire sider i træk
+  await mock(page, 'historical', 'ok', 'med feltet');
+  await page.goto('/slaegt/ask');
+  await expect(page.getByText(/6 personer · /)).toBeVisible({ timeout: 30_000 }); // de fire fra før, Frode og hans kone
+  await expect(page.getByText(/linjer/)).toHaveCount(0); // linjetallet er uændret: Asks eneste linje er slægten selv
+  await page.waitForLoadState('networkidle');
+  await info.attach('slaegtsside', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+  await page.goto('/person/14');
+  await expect(page.getByText('Slægten Ask', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('aside img[src*="e2e/90.png"]')).toBeVisible();
+  await expect(page.getByRole('link', { name: /stamtræet/ }).first()).toHaveAttribute('href', '/slaegt/ask/stamtrae?fokus=14');
+  await info.attach('personside', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+  await page.goto('/person/16'); // hans kone har ikke selv slægtens navn, men står i dens stamtræ
+  await expect(page.getByRole('link', { name: /stamtræet/ }).first()).toHaveAttribute('href', '/slaegt/ask/stamtrae?fokus=16', { timeout: 30_000 });
+  await expect(page.getByText(/^Slægten /)).toHaveCount(0);
+});
+
+test('udgivet, ældre database uden feltet: personerne uden linje står som før', async ({ page }) => {
+  await mock(page, 'historical', 'ok', 'aeldre database');
+  await page.goto('/slaegt/ask');
+  await expect(page.getByText(/4 personer · /)).toBeVisible({ timeout: 30_000 });
+  await page.goto('/person/14');
+  await expect(page.getByRole('heading', { level: 1, name: 'Frode Unummereret' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/^Slægten /)).toHaveCount(0);
 });
 
 test('udgivet: søgningen deler linjerne efter slægt og siger slægten ved hvert fund', async ({ page }) => {

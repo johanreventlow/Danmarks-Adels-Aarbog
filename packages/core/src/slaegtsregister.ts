@@ -3,6 +3,7 @@
 import { erTekniskLinje } from './lineage';
 import { lineageIdAfNoegle } from './adelsnavn';
 import { sammeSlaegtsnavn } from './slaegtsnavn';
+import type { UdenLinjeRaekke } from './slaegtSamlet';
 import type { FamilieModel, Lineage, LinjeEntry, Model, SourceRef } from './types';
 
 /** En række fra tabellen `slaegt`. */
@@ -49,14 +50,38 @@ export function slaegtsnavnePrSlaegt(
   return ud;
 }
 
-/** De slægter, personen har en linje i, dvs. er født ind i. En ægtefælle uden linje har ingen. */
-export function personensSlaegter(model: Pick<FamilieModel, 'lineage'>, id: string): string[] {
+function linjernesSlaegter(lineage: Lineage | undefined, id: string): string[] {
   const ud: string[] = [];
-  for (const k of model.lineage?.byPerson[id] ?? []) {
+  for (const k of lineage?.byPerson[id] ?? []) {
     const s = slaegtIdAfNoegle(k);
     if (s && !ud.includes(s)) ud.push(s);
   }
   return ud;
+}
+
+/**
+ * Har personen en (ikke-teknisk) linje i slægten, dvs. er hun/han født ind i den? Bruges også af personsidens
+ * faktarække »Fornavne«/»Navn« (faktaTypeNavn): for født i slægten er navne-faktummet rene fornavne; en ingift får
+ * »Fornavne« kun, når fødenavnet er udskilt af navnet (#537 variant B, `UdgaveFaktaLinje.fornavne`), ellers »Navn«.
+ */
+export function foedtISlaegten(model: FamilieModel, id: string): boolean {
+  return (model.lineage?.byPerson[id] ?? []).some((key) => !erTekniskLinje(key));
+}
+
+/** De slægter, personen hører til: dem, han har en linje i, og dem, en udgave regner ham til uden linje. En ægtefælle har ingen. */
+export function personensSlaegter({ lineage }: Pick<FamilieModel, 'lineage'>, id: string): string[] {
+  return [...new Set([...linjernesSlaegter(lineage, id), ...(lineage?.udenLinje?.[id] ?? [])])];
+}
+
+/** Linjelaget med slægtens medlemmer uden linje (Lineage.udenLinje). Id'erne er de rå; har den kanoniske person en linje i slægten, er han ikke uden. */
+export function medMedlemmerUdenLinje(lineage: Lineage, raekker: readonly UdenLinjeRaekke[] | undefined, canon: Readonly<Record<string, string>> = {}): Lineage {
+  const udenLinje: Record<string, string[]> = {};
+  for (const r of raekker ?? []) {
+    const id = canon[String(r.person_id)] ?? String(r.person_id), slaegt = String(r.slaegt_id);
+    if (linjernesSlaegter(lineage, id).includes(slaegt) || udenLinje[id]?.includes(slaegt)) continue;
+    (udenLinje[id] ??= []).push(slaegt);
+  }
+  return Object.keys(udenLinje).length ? { ...lineage, udenLinje } : lineage;
 }
 
 /**
@@ -67,9 +92,11 @@ export function slaegtsnavnFor(model: FamilieModel, id: string): string | null {
   const navne = model.slaegtsnavne;
   const reserve = model.slaegtsnavn?.trim() || null;
   if (!navne || Object.keys(navne).length === 0) return reserve;
-  const egne = personensSlaegter(model, id);
+  // Linjen går forud: en post uden nummer i en anden slægts bog ændrer ikke navnet.
+  const afPerson = (x: string) => { const iLinje = linjernesSlaegter(model.lineage, x); return iLinje.length ? iLinje : personensSlaegter(model, x); };
+  const egne = afPerson(id);
   const slaegter = egne.length ? egne
-    : [...new Set((model.indexes.spousesBy[id] ?? []).flatMap((s) => (s.id == null ? [] : personensSlaegter(model, s.id))))];
+    : [...new Set((model.indexes.spousesBy[id] ?? []).flatMap((s) => (s.id == null ? [] : afPerson(s.id))))];
   if (slaegter.length === 0) return reserve;
   return slaegter.length === 1 ? navne[slaegter[0]] ?? null : null;
 }
@@ -84,12 +111,12 @@ function naermeste({ indexes }: FamilieModel, id: string): string[] {
 }
 
 /**
- * Personerne på en slægts sider: dem med linje i slægten og deres familie. Familien følges gennem personer uden linje, til
+ * Personerne på en slægts sider: slægtens medlemmer, med og uden linje, og deres familie. Familien følges gennem personer uden slægt, til
  * og med det første medlem af en anden slægt, men ikke gennem ham.
  */
 export function slaegtensPersoner(model: FamilieModel, slaegtId: string): Set<string> {
   const ud = new Set<string>();
-  for (const id of Object.keys(model.lineage?.byPerson ?? {})) {
+  for (const id of [...Object.keys(model.lineage?.byPerson ?? {}), ...Object.keys(model.lineage?.udenLinje ?? {})]) {
     if (model.byId[id] && personensSlaegter(model, id).includes(slaegtId)) ud.add(id);
   }
   const koe = [...ud];
@@ -159,7 +186,8 @@ export function medSynligeSlaegter<M extends FamilieModel>(
   const alleNavne: Record<string, string[]> = {};
   for (const kilde of [model.slaegtsnavne ?? {}, navne]) for (const [id, n] of Object.entries(kilde)) (alleNavne[id] ??= []).push(n);
   const kunSlaegten = linjerDerErSlaegten(lineage.raekker ?? [], alleNavne);
-  const erSkjult = [...slaegtAf.values()].some((s) => !vis(s)) || Object.values(lineage.byPerson).some((ks) => ks.some((k) => !vis(slaegtIdAfNoegle(k))));
+  const erSkjult = [...slaegtAf.values()].some((s) => !vis(s)) || Object.values(lineage.byPerson).some((ks) => ks.some((k) => !vis(slaegtIdAfNoegle(k))))
+    || Object.values(lineage.udenLinje ?? {}).some((xs) => xs.some((s) => !vis(s)));
   if (!erSkjult && kunSlaegten.size === 0) return model;
 
   const mrk = (l: LinjeEntry): LinjeEntry => {
@@ -171,14 +199,17 @@ export function medSynligeSlaegter<M extends FamilieModel>(
     const { linjeNavn: _linjeNavn, ...rest } = r;
     return { ...rest, ref: r.udenLinje ?? '', kort: r.udenLinje ?? '' };
   };
+  const { udenLinje: alleUden, ...linjelag } = lineage;
+  const udenLinje = filtrer(alleUden, vis);
   const slaegtsnavne = model.slaegtsnavne && Object.fromEntries(Object.entries(model.slaegtsnavne).filter(([id]) => vis(id)));
   return {
     ...model,
     lineage: {
-      ...lineage,
+      ...linjelag,
       byPerson: filtrer(lineage.byPerson, (k) => vis(slaegtIdAfNoegle(k)))!,
       list: lineage.list.filter((l) => vis(slaegtIdAfNoegle(l.linje))).map(mrk),
       raekker: (lineage.raekker ?? []).filter((r) => vis(r.slaegtId)),
+      ...(udenLinje && Object.keys(udenLinje).length ? { udenLinje } : {}),
     },
     ...(slaegtsnavne ? { slaegtsnavne } : {}),
     ...(model.sourcesBy ? { sourcesBy: filtrer(model.sourcesBy, (r) => visLinje(r.lineageId), kilde) } : {}),
