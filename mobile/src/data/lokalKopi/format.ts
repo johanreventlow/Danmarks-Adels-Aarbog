@@ -146,6 +146,7 @@ export function byggKopi(
       navn: pick(ul.lineage.navn, (k) => !nulledeLinjer.has(ul.lineage.kanonisk?.[k] ?? k)),
       kanonisk: ul.lineage.kanonisk,
       raekker: ul.lineage.raekker,
+      ...(ul.lineage.udenLinje ? { udenLinje: pick(ul.lineage.udenLinje, iKopi) } : {}), // en kopi fra før feltet er stadig gyldig
     },
     sourcesBy: Object.fromEntries(
       Object.entries(pick(ul.sourcesBy, iKopi)).map(([k, rows]) => [k, rows.filter((r) => r.personId == null || iKopi(r.personId))]),

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel } from '../buildModel';
 import { lineageContextKey } from '../lineage';
-import { byggStatuslinje, egenAdelstitel, foedtISlaegten, traeTitel } from '../statuslinje';
+import { byggStatuslinje, egenAdelstitel, traeTitel } from '../statuslinje';
+import { foedtISlaegten } from '../slaegtsregister';
 import type { AppPerson, Koen, Lineage, Model } from '../types';
 
 const k = (lineageId: string) => lineageContextKey({ slaegtId: '1', lineageId });

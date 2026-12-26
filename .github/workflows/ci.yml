@@ -1159,7 +1159,7 @@ jobs:
         run: |
           psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET jit = off" -c "ALTER SYSTEM SET fsync = off" \
             -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
-      - name: Import af ældre årbøger · opgradering fra prods skema, tilbagerulning og fuld verify; læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer
+      - name: Import af ældre årbøger · opgradering fra prods skema, tilbagerulning og fuld verify; medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har. Første trin er
         # tools/klassisk-import-ddl/synk.py --tjek: blokken skal være schema.sql byte for byte. Testen kører også importens regler for ældre
@@ -1167,6 +1167,7 @@ jobs:
         # Læsereglerne, forholdets art, spærringen for personsletning og de seneste ændringer prøves på testens friske base (_f); deres egne upgrade-tests er pensioneret.
         run: |
           bash tests/sql/test-klassisk-import-upgrade.sh ci_klopg
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-slaegtsmedlem-uden-linje.sql
           psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-fakta-laeseregel.sql
           psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-redaktion-seneste.sql
           psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-vielse-synlighed.sql
