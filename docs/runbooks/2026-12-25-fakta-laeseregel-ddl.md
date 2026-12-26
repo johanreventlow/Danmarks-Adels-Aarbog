@@ -42,5 +42,6 @@ som gæst. Tag også en ny sikkerhedskopi: `gendan` på en kopi fra før udrulni
 - `STOP FL_RULLET_TILBAGE`: hele transaktionen er rullet tilbage. Koden over linjen siger hvorfor; udskriften ligger i `~/.private/fakta-laeseregel/`.
 - `STOP FL_UDFALD_UKENDT`: kør `--foer`. Grøn betyder, at intet blev lagt på; `FL_FOER_BLOK_FINDES` betyder, at det blev det (ved en
   udrulning: kør `--efter`; ved en tilbagerulning: kør den igen).
+- **Efter `vielse-synlighed` (26/12) gælder dette ikke:** scriptet stopper med `FL_SHA`. Rul først den tilbage (dens egen runbook), og kør så fortryd-filen herunder med `psql -1`.
 - **Tilbagerulning:** `zsh tools/fakta-laeseregel-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det` (kører
   `2026-12-25-fakta-laeseregel-ddl-fortryd.sql`). Reglen fra før gælder igen; data er urørte.

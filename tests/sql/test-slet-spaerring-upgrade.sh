@@ -6,7 +6,7 @@
 # Kommer en anden databaseændring i prod før denne, skal PROD_SQL skiftes; trin 0 stopper, hvis HEAD har en blok, basen ikke har.
 # Baserne bevares til inspektion: <præfiks>_f frisk HEAD · <præfiks>_p prods base med blokken · <præfiks>_v hele db-verify.
 set -euo pipefail
-PROD_SQL=9bd43fed68203b48aef2f7616195df02bf739643     # main efter PR #896: prods SQL efter 26/12 §120 (import-dato-omkring)
+PROD_SQL=6433a73f56a82d855e0a915f7ede0738d828e7f1     # main efter PR #934: prods SQL efter 26/12 §121 (vielse-synlighed)
 
 name=${1:?database-praefiks}
 fail() { echo "SLET_SPAERRING_UPGRADE_FAIL: $1" >&2; exit 1; }

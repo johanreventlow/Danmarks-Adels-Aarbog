@@ -28,6 +28,6 @@ Kommer en anden databaseændring i prod først, skal `PROD_SQL` i `tests/sql/tes
 
 - `STOP SLET_INGEN_FRISK_KOPI`: tag en ny kopi med `kopi`, og kør igen. Intet er ændret.
 - `STOP SLET_RULLET_TILBAGE`: hele transaktionen er rullet tilbage. `SLET_SPAERRING_FOER_FINDES`: blokken er allerede lagt på.
-  `SLET_SPAERRING_FOER_KROP`: en af funktionerne er ændret siden §120.
+  `SLET_SPAERRING_FOER_KROP`: en af funktionerne er ændret siden §121.
 - `STOP SLET_UDFALD_UKENDT`: kør `--foer`. Grøn betyder, at intet blev lagt på; `SLET_SPAERRING_FOER_FINDES` betyder, at det blev det: kør `--efter`.
 - **Tilbagerulning:** `zsh tools/slet-spaerring-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`. Apps, der kender den nye årsag, virker stadig.
