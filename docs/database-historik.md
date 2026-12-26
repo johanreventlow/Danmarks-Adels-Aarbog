@@ -550,7 +550,9 @@ markeringen, da blokken var lagt på.
 - **Nyt:** `red_set_familie_type(bigint, text)`. EXECUTE kun til `authenticated`; gæster kan ikke kalde den.
 - **Erstattet:** kroppene i `public_person_kreds` og `public_slaegt_familier` (nyt felt `ugifte_familier`) og i `private.historik_handling_regel`.
   Rettighederne er uændrede.
-- **Kørt af projektejeren** ([runbook](runbooks/2026-12-26-ugift-union-ddl.md)). Tider og kontroltal fra kørslen er ikke overleveret.
+- **Kørt af projektejeren** fra commit `47ff439d7` ([runbook](runbooks/2026-12-26-ugift-union-ddl.md)): frisk sikkerhedskopi (`daa-kopi-20261226T182756Z`), generalprøve på en
+  lokal kopi (blok, tilbagerulning, blok), før-kontrol, blok og verify-enhed i én transaktion, i første forsøg. Blokkens sha256 er `8deae484a73a…`. Blokken tog
+  1,8 s, hele turen 4,4 s; ingen tabeller blev låst. 7.159 ændringssæt og 33.035 ændringshændelser før blokken.
 - **Kontrol bagefter (kun læsning):** alle fire funktioner er byte for byte som i `schema.sql` på `d485d947`, og rettighederne passer.
   Advisors (security): kun den almindelige advarsel, som de andre `red_*`-funktioner også har.
 - **Lærdom:** blokken lå i prod, før PR'en var merget og skrevet ind her. Næste ændring af `public_person_kreds` (#940) blev derfor bygget på en gammel krop;
