@@ -17573,3 +17573,114 @@ BEGIN
 END
 $verify_bogtekst_sletning$;
 -- END-VERIFY bogtekst-sletning
+
+-- BEGIN-VERIFY klassisk-import
+-- ===== Import af ældre årbøger i klassisk opstilling (docs/evidensbaseret-genimport/ny-udgave/README.md) =====
+-- Læser kun kataloget. Adfærden bevises på opdigtede data i tests/sql/test-ny-udgave-klassisk.sql. Listerne skrives af
+-- tools/klassisk-import-ddl/synk.py ud fra schema.sql: er en krop rettet dér, så kør scriptet; ret ikke en sum her.
+DO $verify_klassisk_import$
+DECLARE r record; v_oid oid; v_antal integer:=0; v_def text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    -- SYNK klassisk summer
+    ('private.aegtefaelle_foedselsaar(text)','6ed247de24b57b1f4211fb1349d05508','search_path=pg_catalog, private',false,false),
+    ('private.aegtefaelle_navn(bigint,text)','25c9b8227407df3c9ea0b75038d18c6b','search_path=pg_catalog, private',false,false),
+    ('private.aegtefaelle_navn_har_titel(bigint,text)','329fd8ba31dacda17bf2337c1654fdd0','search_path=pg_catalog, private',false,false),
+    ('private.aegteskab_markoerer_klassisk(text)','a0c5a6ba5969a5f77d5587f74e2bdcf0','search_path=pg_catalog',true,false),
+    ('private.aegteskabsoverskrift(text)','2d596738ffc5088cadd6b7727acd2144','search_path=pg_catalog',false,false),
+    ('private.barn_ordinal_af_overskrift(jsonb,integer,text)','4f678b2122ed932277170058f8d49a95','search_path=pg_catalog, private',true,false),
+    ('private.barn_overskrift(bigint,text)','299b023bfb2243521c57043086e5697b','search_path=pg_catalog, private',true,false),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','dc7c309b043d9fe65b2617631399e154','search_path=pg_catalog, public, private',true,false),
+    ('private.creation_import_capture()','64f68dfe5039906ce45656e7bf130bd9','search_path=pg_catalog, private',true,false),
+    ('private.creation_import_tabelklasse()','5e3c0b233e0382e80a2fc3db7e990380','search_path=pg_catalog, public, private',true,false),
+    ('private.doedsgrundlag_for_persona(uuid,jsonb)','561b00b62dfa93779d4d987948645fd8','search_path=pg_catalog, public, private',true,false),
+    ('private.er_titelord(text)','e8b481aa07ec2a434c5ed9e64cb72a70','search_path=pg_catalog, private',false,false),
+    ('private.family_create_payload_ok(text,jsonb,bigint)','0812dc87783290361ecbfe6fcbfcaebe','search_path=pg_catalog',true,false),
+    ('private.foedt_efter(text,integer)','98d0947a37b0faad8644f42aa9350440','search_path=pg_catalog, private',false,false),
+    ('private.foraelder_vielser(uuid,uuid,text)','cb47560d443c83da32043b2bdfd9deff','search_path=pg_catalog, private',true,false),
+    ('private.foraeldre_par_vaerdi_ok(jsonb)','afea33e620ebe2e1e82b7e97a0a13786','search_path=pg_catalog',true,false),
+    ('private.i_aaben_parentes(text)','09f4a988f1b5e6a3dea1da5d9bdeb1b1','search_path=pg_catalog',false,false),
+    ('private.import_daekning(uuid)','a03ab134916a74c563f5525078868bb0','search_path=pg_catalog, public, private',true,false),
+    ('private.import_doedskort_ok(uuid,jsonb,boolean)','5463a59e4d29f633a37f068d88b611de','search_path=pg_catalog, private',true,false),
+    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','aaf728dc7277a16a10853b8b5018ae68','search_path=pg_catalog, public, private',true,false),
+    ('private.import_har_profilvalg(uuid,text[])','6fc8a928b0c4b4daf1ff90888e3e9fff','search_path=pg_catalog, private',true,false),
+    ('private.import_postens_person(bigint,text,text)','ddeaadfc23211707fbfa48aa58381cb7','search_path=pg_catalog, private',true,false),
+    ('private.import_vielse_konfidens(uuid,text)','c7842f971699f6496c2a9e0fb4fde484','search_path=pg_catalog, private',true,false),
+    ('private.kildens_vielsesform(bigint)','f198efeb614f0b176600390dc2945988','search_path=pg_catalog, private',true,false),
+    ('private.kraev_samme_person_mulig(uuid,jsonb)','0002e0ed0ed7762dde48f1bb180f994b','search_path=pg_catalog, public, private',true,false),
+    ('private.navn_uden_titel(text)','6e5f29e9c3bda8a17d87703d9c24887a','search_path=pg_catalog, private',false,false),
+    ('private.person_from_persona_grundlag_v2(text,integer[],integer[],boolean,integer,integer)','2706f3d2f1022d896662cde5e7217144','search_path=pg_catalog, private',true,false),
+    ('private.persona_liv_v2(uuid)','cf8abdd9db800726444a8ad7464c25bb','search_path=pg_catalog, public, private',true,false),
+    ('private.relation_book_ordinal_klassisk(text)','06597bdf65f459deb5d4e32995cef2f7','search_path=pg_catalog',false,false),
+    ('private.relation_child_ref_flok(text)','50a5ed813032bf521b2814b9944d61cb','search_path=pg_catalog',false,false),
+    ('private.samme_person_vaerdi_ok(text,jsonb,boolean)','021fc38bd7e3a343a7c290e62b5a6e88','search_path=pg_catalog',false,false),
+    ('private.sikkert_aar(text)','952334917d5d2ee1286d022770c89d63','search_path=pg_catalog, private',false,false),
+    ('private.tvivl_i_parentes(text)','7ca00ec1af5c9d2d6d915b2096d71e10','search_path=pg_catalog',false,false),
+    ('private.uden_klammer(text)','cb115b77c7700c7a28d65f79b1af77d9','search_path=pg_catalog',false,false),
+    ('private.validate_interpretation_promotion_items(jsonb,boolean)','40f19d5cd7ae0ad051c53119bd17e51b','search_path=pg_catalog, public, private',true,false),
+    ('private.validate_reimport_authorization_payload(jsonb,jsonb)','7f6196d2408bed8154775d874f8e1e3d','search_path=pg_catalog',true,false),
+    ('private.validate_reimport_writer_config(jsonb)','122b5b62576067716f6458488722f115','search_path=pg_catalog',true,false),
+    ('private.vielse_aar_klassisk(text)','4ffbadf2f4f4e9cdd05e5fe8b2fdac92','search_path=pg_catalog, private',false,false),
+    ('private.vielse_ja_flytter_barn(uuid,text)','396e3e00dfaf8f91690c22aad1d2697f','search_path=pg_catalog, private',true,false),
+    ('private.vielse_konfidens_ok(bigint,jsonb,jsonb)','3efcb69a4b4ddcdf57b40aa16506b5b4','search_path=pg_catalog, private',true,false),
+    ('private.vielse_nummer_klassisk(text,text)','74ba7460a71e29dd67e903895f5bee3f','search_path=pg_catalog, private',false,false),
+    ('private.vielse_senest(uuid)','570c132e389b52dc5f3d0871f02283d3','search_path=pg_catalog, private',true,false),
+    ('private.write_interpretation_proposal(uuid,text,jsonb)','38f45a9b673c54258c6d3960d9c2418c','search_path=pg_catalog, public, private, extensions',true,false),
+    ('private.write_relation_persona(uuid,text,jsonb)','c70cf95c60b0c5d8a6127e51622bc621','search_path=pg_catalog, public, private, extensions',true,false),
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','681c707992709741b1b29c62d7dea54b','search_path=pg_catalog, public, private, extensions',true,true),
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','47207c41f5834841b8a207897e7b4fdb','search_path=pg_catalog, public, private, extensions',true,true),
+    ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','e9cb09bc56947da83b7fd81ea78a37ea','search_path=pg_catalog, public, private',true,true),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','3f98a9580fe40e98b880c85bf96f835b','search_path=pg_catalog, private',true,true),
+    ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','7fc1367df089a75633cfd10484f590f2','search_path=pg_catalog, public, private, extensions',true,true),
+    ('public.red_apply_reimport_samme_som(uuid,text,jsonb)','d0e691d04e4babef81df423fede51aa4','search_path=pg_catalog, public, private, extensions',true,true),
+    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','9e1b96cd202b863c1d9f627ed632f248','search_path=pg_catalog, public, private, extensions',true,true),
+    ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)','7e5bdac9be550bcbb3d2af779c4ce1f3','search_path=pg_catalog, public, private, extensions',true,true),
+    ('public.red_finalize_reimport(uuid)','417296b902c85e63b4e817f484033843','search_path=pg_catalog, public, private',true,true),
+    ('public.red_reimport_batch_result(uuid,uuid)','03db9a8d263e33a0ca7a2cce10d5868c','search_path=pg_catalog, public, private',true,true)
+    -- SYNK SLUT klassisk summer
+  ) AS p(sig,body_md5,config,definer,klient) LOOP
+    v_oid:=to_regprocedure(r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: klassisk-import — % mangler',r.sig; END IF;
+    v_antal:=v_antal+1;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid)<>1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: klassisk-import — % findes i mere end én form',r.sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND md5(p.prosrc)=r.body_md5 AND p.prosecdef=r.definer AND array_to_string(p.proconfig,', ')=r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: klassisk-import — % har afvigende krop, SECURITY eller search_path',r.sig;
+    END IF;
+    IF ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol,v_oid,'EXECUTE'))
+         IS DISTINCT FROM (CASE WHEN r.klient THEN ARRAY['authenticated'] ELSE '{}' END)
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_oid AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: klassisk-import — % har afvigende EXECUTE',r.sig;
+    END IF;
+  END LOOP;
+  -- Vielsens sprogform: står den ikke i profilen, er den moderne.
+  IF (SELECT format_type(a.atttypid,a.atttypmod)||CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END||' '||pg_get_expr(d.adbin,d.adrelid)
+        FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+       WHERE a.attrelid='private.relation_persona_profile'::regclass AND a.attname='vielsesform' AND NOT a.attisdropped) IS DISTINCT FROM $def$text NOT NULL 'moderne'::text$def$ THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: klassisk-import — private.relation_persona_profile.vielsesform mangler eller afviger';
+  END IF;
+  FOR r IN SELECT * FROM (VALUES
+    ('private.relation_persona_profile','relation_persona_profile_vielsesform',$def$CHECK ((vielsesform = ANY (ARRAY['moderne'::text, 'klassisk'::text])))$def$),
+    -- SYNK klassisk regler
+    ('private.creation_import_disposition','creation_import_disposition_art_check',$def$CHECK ((art = ANY (ARRAY['slaegt'::text, 'identitet'::text, 'hovedpost'::text, 'aegteskab'::text, 'prod_person'::text, 'uden_familie'::text, 'foraeldre_par'::text, 'doedsgrundlag'::text, 'vielse_konfidens'::text, 'samme_person'::text])))$def$),
+    ('private.creation_import_disposition','creation_import_disposition_check',$def$CHECK (((person_id IS NULL) OR (art = ANY (ARRAY['identitet'::text, 'prod_person'::text, 'samme_person'::text]))))$def$),
+    ('private.reimport_event','reimport_event_operation_check',$def$CHECK ((operation = ANY ('{activation,canonical_delta,clause_evidence,clause_revision,fact_create,family_create,family_marriage,header_evidence,identity_rule,import_activate,import_godkendelse,import_hide,import_reverse,interpretation_accept,interpretation_proposal,koen_rule,legacy_migration,membership_create,person_create,person_from_persona,publication_identity,publication_persona,record_persona,record_persona_create,record_placement,relation_disposition,relation_person_create,relation_persona,reversal,samme_som,source_evidence,source_text_revision,spouse_create,spouse_name,structure_create}'::text[])))$def$)
+    -- SYNK SLUT klassisk regler
+  ) AS c(tabel,navn,definition) LOOP
+    SELECT pg_get_constraintdef(c.oid) INTO v_def FROM pg_constraint c
+     WHERE c.conrelid=to_regclass(r.tabel) AND c.conname=r.navn AND c.contype='c' AND c.convalidated;
+    IF v_def IS DISTINCT FROM r.definition THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: klassisk-import — reglen % på % mangler eller afviger',r.navn,r.tabel;
+    END IF;
+  END LOOP;
+  -- Tilladelsen til at ændre identitetstælleren under en import gives kun af skriveren og læses kun af vagten.
+  IF (SELECT string_agg(p.proname,',' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace)
+        AND strpos(p.prosrc,$s$'app.import_samme_som'$s$)>0) IS DISTINCT FROM 'creation_import_capture,red_apply_reimport_samme_som' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: klassisk-import — app.import_samme_som bruges af andre end skriveren og vagten';
+  END IF;
+  RAISE NOTICE 'OK: klassisk-import — % funktioner, kolonnen vielsesform og de fire regler',v_antal;
+END
+$verify_klassisk_import$;
+-- END-VERIFY klassisk-import
