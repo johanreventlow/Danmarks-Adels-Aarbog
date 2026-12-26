@@ -32,6 +32,8 @@ databasen og alt om låse og frist. PR 1 laver derfor ikke filer, der ligner dem
 uv run --no-project --python 3.11 --with-requirements .claude/skills/daa-extract/requirements-test.txt python -m pytest .claude/skills/daa-extract/scripts/test_faktatillaeg_sorter.py -q -p no:cacheprovider
 ```
 
+**CI-scriptet** (`ci_lokalt.py`) tager ikke usporede filer med. Kør `git add` på opgavens nye filer først, ellers er kørslen rød af en forkert grund eller grøn uden at have set dem.
+
 ## Filer
 
 | Fil (alle nye, undtagen `ci.yml`) | Opgave | Ansvar |
@@ -51,14 +53,14 @@ Formaterne ligger fast her, så opgave 1-4 kan bygges samtidig. Tegnpositioner e
 **`daa-faktatillaeg-udtraek/1`** (opgave 1 skriver, opgave 2-5 læser):
 
 ```json
-{"format": "daa-faktatillaeg-udtraek/1", "import_key": "proeve-l1a", "source_id": 990061, "udeladt_ikke_doed": 0,
+{"format": "daa-faktatillaeg-udtraek/1", "import_key": "proeve-l1a", "source_id": -990061, "udeladt_ikke_doed": 0,
  "forslag": [{"noegle": "i-1", "version": 1, "praedikat": "person.estate", "tekst": "Prøvegaard 1700-10", "status": "proposed",
               "person_id": 1, "fra_importen": true, "post": "rk-1", "observationer": ["o-1"], "har_binding": false}],
  "personer": [{"id": 1, "gruppe": [1], "kanonisk": true, "staged": false}],
  "fakta": [{"id": 5, "subjekt": ["person", 1], "type": "titel", "konklusion": "afklaret", "sted_id": null,
-            "paastande": [{"id": 7, "tekst": "greve", "dato": null, "valgt": true, "kilder": [990061]}]}],
+            "paastande": [{"id": 7, "tekst": "greve", "dato": null, "valgt": true, "kilder": [-990061]}]}],
  "familier": [{"id": 3, "partnere": [{"id": 1, "doed": true, "navn": "Ib Opdigtsen"}, {"id": 2, "doed": true, "navn": "Else Prøvedatter"}]}],
- "forhold": [{"id": 9, "person_id": 1, "maal": ["estate", 4], "rolle": "ejer", "periode": "1700-10", "kilder": [990061]}],
+ "forhold": [{"id": 9, "person_id": 1, "maal": ["estate", 4], "rolle": "ejer", "periode": "1700-10", "kilder": [-990061]}],
  "godser": [{"id": 4, "navn": "Prøvegaard", "slags": "gård", "sted": "Opdigt S.", "sammenlagt_i": null}],
  "organisationer": [{"id": 6, "navn": "Prøve Regiment", "slags": "regiment"}],
  "steder": [{"id": 8, "former": ["Prøvekøbing"]}]}
@@ -78,10 +80,12 @@ Formaterne ligger fast her, så opgave 1-4 kan bygges samtidig. Tegnpositioner e
 **Model:** `sonnet`, kontrol af SQL'en på `opus` (high). **Parallelt med** 2, 3 og 4. Kun denne opgave rører `ci.yml`.
 
 **Genbruges:** rammen fra `udvaelg_fact_create.sql` (`BEGIN READ ONLY`, ét JSON-dokument, `ROLLBACK`), join'ene i `faktaforslag_maal.sql` (forslag, påstand, konklusion, kilder), `private.import_personer`, `private.assertion_binding_current`,
-`_samme_som_gruppe`, `place_navneform` og fixturen `udvaelg-opsaet.sql` (importen `kaede`).
+`_samme_som_gruppe`, `place_navneform` og fixturen `udvaelg-opsaet.sql` (importen `kaede`, kilde -990061).
 
 - [ ] **Testen først.** `faktatillaeg-opsaet.sql` lægger opdigtede rækker oven på fixturen og committer: et trukket titelfaktum, et faktum uden konklusion, en vielse, et ejerforhold, et sammenlagt gods, et `ikke_gods`, to organisationer
-  og et sted med to navneformer, hvoraf én har `opslag=false`. `test-faktatillaeg-udtraek.py` kører SQL'en med `psql` og kræver:
+  og et sted med to navneformer, hvoraf én har `opslag=false`.
+  **Forslagene** må ikke indsættes direkte: »fra importen« læses af skrivelisten, som kun importens egen vej fylder. Bygger `kaede` ikke de prædikater, testen skal bruge, laver opsætningen sit eget scenarie med `pf_scenarie` og `interps`, som
+  `udvaelg-opsaet.sql` gør. `test-faktatillaeg-udtraek.py` kører SQL'en med `psql` og kræver:
   - to kørsler giver samme bytes, og alle nøgler i formatet findes;
   - forslagene er netop de gældende fra den valgte import; et forslag fra fixturens anden import er ikke med;
   - `fra_importen` er sand for en person, importen oprettede, og falsk for en, der fandtes;
@@ -167,6 +171,9 @@ Formaterne ligger fast her, så opgave 1-4 kan bygges samtidig. Tegnpositioner e
 **Genbruges:** `private_io.write_private_replace` og `check_private_path`, `lokal_kopi.lokalt_miljoe` og `lokal_kopi_vagt.sql` til den eneste databaseforbindelse. Lighedsreglen er en lille kopi af `faktaVaerdierEns` i `packages/core/src/factEquality.ts`
 (den kan ikke kaldes fra Python); testen bruger de samme eksempler som `factEquality.test.ts`, så de to ikke glider fra hinanden ubemærket.
 
+**Genbruges ikke:** `bedoem` i `presens_sammenlign.py` og planlæggeren `presens_tillaeg.py` (#883). De sammenligner præsenslister, der følger efter hinanden i tid, så en ny titel er »ændret«, og navne passer på lyd. Her er det samme udgave mod
+databasen, hvor en tilbagetrukken oplysning og en manglende konklusion skal ses. #883's B5 skal lave samme sammenligning i databasen, så **reglerne aftales dér**; denne fil er kun forhåndstællingen.
+
 `laeg_plan(udtraek: dict, udsnit: dict) -> dict` og kommandoen:
 
 ```bash
@@ -189,14 +196,15 @@ python3 .claude/skills/daa-extract/scripts/faktatillaeg.py plan --mappe <privat 
 
 **Accept:** alle punkter er grønne, og samme udtræk giver samme plan, uanset rækkefølgen i det.
 **Verifikation:** testkommandoen med `test_faktatillaeg.py`, derefter `python3 tools/ci-lokalt/ci_lokalt.py --jobs python,writer-1939-v50-db`.
-**Hvis kernen bliver anderledes:** `plan.json` er kun til tal og eftersyn. Den senere manifestbygger oversætter den. Giver B5 andre udfald end 6.1, rettes navnene her; prøvetilfældene gælder stadig, for de er 7b's krav.
+**Hvis kernen bliver anderledes:** dette er den mest udsatte opgave. `plan.json` er kun til tal og eftersyn. Den senere manifestbygger oversætter den. Giver B5 andre udfald end 6.1, rettes navnene her; prøvetilfældene gælder stadig, for de er 7b's krav.
 
 ## Opgave 6: Tal fra en frisk lokal kopi (ingen kode)
 
 **Udføres af hovedsessionen,** ikke af en subagent. **Efter** 5. Læser kun.
 
 - [ ] Kør `udtraek` og `plan` på en frisk lokal kopi. Notér varigheden; over ét minut undersøges, før noget bygges videre.
-- [ ] Kontrollér mod designets afsnit 4: 324 forslag på de 137, 7 enkelttilfælde, 26 i biografien og 19 på andre personer. De to dødsforslag på de 137 må ikke blive til `skriv`, og 10 vielser har ingen familie med to partnere. Målingens 49 vielser er 48 på de 137 og 1 udenfor.
+- [ ] Kontrollér mod designets afsnit 4: 324 forslag på de 137, 7 enkelttilfælde, 26 i biografien og 19 på andre personer, i alt 376. **Dertil** 6 dødsforslag uden påstand, som tælles for sig: 2 på de 137, der ikke må blive til `skriv`, og 4 på andre personer.
+  Målingens 49 vielser er 48 på de 137 og 1 udenfor, og den ene kan ligge i enhver af målingens grupper. Vielser uden familie er derfor 9 eller 10.
 - [ ] Lad Claude afgøre de åbne udsnit, og kør `plan` igen.
 - [ ] Skriv **kun antal** i designets afsnit 13 og PR'en: kort pr. leverance, nye godser og organisationer, steder uden opslag.
 

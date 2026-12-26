@@ -99,7 +99,7 @@ som en liste i arket, så redaktøren kan sammenligne dem i hånden.
 
 **Fødsler og dødsfald:** intet at skrive. To dødsforslag på de 137 er uden påstand, men begge personer har allerede en død i databasen (6.2). Fire andre ligger på personer uden for de 137.
 
-**Vielser:** 48 forslag er på de 137, og ét er på en person uden for dem. Målingen fordeler alle 49: 37 personer har ét forslag og én familie med to partnere, og én af dem har allerede en vielse. Én person har to forslag og to familier; de parres på ægtefællens navn, ellers bliver de et kort.
+**Vielser:** 48 forslag er på de 137, og ét er på en person uden for dem. Målingen fordeler alle 49, og det vides ikke, i hvilken gruppe det ene ligger: 37 personer har ét forslag og én familie med to partnere, og én af dem har allerede en vielse. Én person har to forslag og to familier; de parres på ægtefællens navn, ellers bliver de et kort.
 **Ti personer har et forslag, men ingen familie med to partnere.** De skrives ikke: en vielse står på en familie, og et tillæg opretter hverken personer eller familier. Den må heller ikke lægges på en familie med kun én kendt
 forælder, for det ville påstå, at netop den ægtefælle er den ukendte. De får grunden `ingen_familie_med_begge` og står i arket med det antal familier, personen har. Læseren har vielsen i biografien. Opretter redaktøren senere
 ægtefællen, tilføjes vielsen samtidig i Redaktionen.
