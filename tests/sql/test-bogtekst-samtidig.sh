@@ -225,6 +225,17 @@ op_skriver() { op_import; W="SELECT bogtekst_test.koer('import2',false);"; }
 skjul() { a "SELECT bogtekst_test.ny_overgang('skjul',bogtekst_test.uid('import_udgivet'),'hide')" >/dev/null; W="SELECT bogtekst_test.koer('skjul');"; }
 op_skjul() { valg_ubundet S; skjul; }
 op_skjul_person() { valg_person S A; skjul; }
+# Et valgt sted (en påstand om B) i en liste, hvor A ellers ikke står: kun stedets kilde siger, at listens importer skal låses.
+valg_fund_i_liste2() {
+  a "SELECT bogtekst_test.kun_liste1()" >/dev/null
+  q "$DB" <<'SQL'
+INSERT INTO bogtekst_test.valg(navn,hel_person,person,fund)
+  SELECT 'S',false,bogtekst_test.id('A'),jsonb_agg(jsonb_build_object('tabel',k->'tabel','pk',k->'pk','kolonne',k->'kolonne')||(k#>'{steder,0}'))
+    FROM (SELECT bogtekst_test.redaktoer()) r,LATERAL (SELECT public.red_slet_person_helt_preview(bogtekst_test.id('A')) AS v) p,jsonb_array_elements(p.v#>'{bogtekst,kontrol}') k
+   WHERE k->>'tabel'='public.assertion' AND k->>'source_id'=bogtekst_test.id('liste2')::text;
+SQL
+}
+op_fund_import() { op_import; q "$DB" -c "DELETE FROM bogtekst_test.valg"; valg_fund_i_liste2; }
 # 4 og 6. En rettelse af F's post, hvor A er nævnt: som en kørsel med sin godkendelse og som en ny godkendelse alene. Elementet ligger i
 # skabelonen.
 rettelse() { a "SELECT bogtekst_test.godkend('rettelse')" >/dev/null; W="SELECT bogtekst_test.koer('rettelse');"; }
@@ -264,6 +275,7 @@ sag skjul           w op_skjul              n:daa-reimport:-990061:rygrad-relati
 sag skjul           s op_skjul              n:daa-reimport:-990061:rygrad-relation-v1                      OK                               OK                                     -                                        S
 sag skjul_person    w op_skjul_person       n:daa-reimport:-990061:rygrad-relation-v1                      PURGE_PREVIEW_AENDRET            OK                                     'PURGE_BLOKERET: bogtekst_import_aaben'  -
 sag skjul_person    s op_skjul_person       n:daa-reimport:-990061:rygrad-relation-v1                      'PURGE_BLOKERET: aaben_batch'    OK                                     -                                        - L7
+sag fund_import     w op_fund_import        n:daa-reimport:-990061:bt-samtidig                             BOGTEKST_PREVIEW_AENDRET         OK                                     BOGTEKST_IMPORT_AABEN                    -
 sag udloeb          w op_import             'n:daa-reimport:-990061:bt-samtidig'                           55P03                            OK                                     BOGTEKST_IMPORT_AABEN                    - UDLOEB
 # 4. Tekstrettelse. En personsletning afvises, mens en godkendelse venter (aaben_batch); S stopper derfor ved L7 og ikke ved DAEK.
 sag rettelse        w op_rettelse           n:daa-reimport:-883001:t5-source-text-revision                 BOGTEKST_PREVIEW_AENDRET         OK                                     OK                                       -
@@ -276,7 +288,8 @@ sag to_poster       w op_to_poster          n:daa-reimport:-990061:rygrad-relati
 sag to_poster       s op_to_poster          n:daa-reimport:-990061:rygrad-relation-v1                      OK                               BOGTEKST_PREVIEW_AENDRET               -                                        S
 sag person_post     w op_person_post        n:daa-reimport:-990061:rygrad-relation-v1                      PURGE_PREVIEW_AENDRET            OK                                     OK                                       W
 sag person_post     s op_person_post        n:daa-reimport:-990061:rygrad-relation-v1                      OK                               OK                                     -                                        S
-# 6. En ny godkendelse af listen.
+# 6. En ny godkendelse af listen. godkend_s viser, at S holder skriverlåsen, når den dækker, ikke hvilket trin der tog den: personsletningen
+# tager den både lige efter kontraktlåsen og i L4. At importrækkerne låses tidligt, vises af luk_s.
 sag godkend         w op_godkend            n:daa-reimport-writer:-883001:t5-source-text-revision          PURGE_PREVIEW_AENDRET            OK                                     'PURGE_BLOKERET: aaben_batch'            -
 sag godkend         s op_godkend            n:daa-reimport-writer:-883001:t5-source-text-revision          OK                               BOGTEKST_DAEKKET                       -                                        S
 # 7. Profilen. S først: kildepersonens tekst er dækket; at hun derefter bindes, er tilladt.

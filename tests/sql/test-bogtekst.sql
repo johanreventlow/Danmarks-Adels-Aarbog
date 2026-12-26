@@ -3615,6 +3615,11 @@ BEGIN
   v_o:=jsonb_build_object('tabel','private.source_observation','pk',jsonb_build_object('id',bogtekst_test.uid('overskrift1')),'kolonne','verbatim_text');
   PERFORM pg_temp.skal('fund overskrift på position',pg_temp.kt('{}','{}',NULL,'redaktør',jsonb_build_array(v_o||'{"fra":0,"til":7}'),v_a)->>'fejl','BOGTEKST_FUND_UKENDT');
   PERFORM pg_temp.skal('fund overskrift helt',pg_temp.kt('{}','{}',NULL,'redaktør',jsonb_build_array(v_o),v_a)->>'fejl',NULL);
+  -- En note er redaktørens egne ord: den står på listen, men kan ikke vælges, hverken helt eller på sit sted.
+  SELECT k INTO STRICT v_l FROM jsonb_array_elements(pg_temp.vis('A')#>'{bogtekst,kontrol}') k WHERE k->>'grund'='fri_tekst' AND k->>'tabel'='public.note';
+  v_o:=jsonb_build_object('tabel',v_l->'tabel','pk',v_l->'pk','kolonne',v_l->'kolonne');
+  PERFORM pg_temp.skal('fund note helt',pg_temp.kt('{}','{}',NULL,'redaktør',jsonb_build_array(v_o),v_a)->>'fejl','BOGTEKST_FUND_UKENDT'),
+    pg_temp.skal('fund note på sted',pg_temp.kt('{}','{}',NULL,'redaktør',jsonb_build_array(v_o||(v_l#>'{steder,0}')),v_a)->>'fejl','BOGTEKST_FUND_UKENDT');
   v:=pg_temp.kt('{}','{}',NULL,'redaktør',jsonb_build_array(v_f),v_a);
   v:=pg_temp.kt('{}','{}',v->>'sha256','redaktør',jsonb_build_array(v_f),v_a);
   PERFORM pg_temp.skal('fund dækket',v->>'fejl',NULL);

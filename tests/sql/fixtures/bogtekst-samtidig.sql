@@ -133,7 +133,7 @@ BEGIN
     v_vis:=public.red_slet_person_helt_preview(bogtekst_test.id('A'));
     SELECT coalesce(array_agg(DISTINCT (k->>'persona_id')::uuid),'{}') INTO v_pers FROM jsonb_array_elements(v_vis#>'{bogtekst,kontrol}') k WHERE k->>'grund'='ubundet_person';
     SELECT coalesce(jsonb_agg(f),'[]') INTO v_fund FROM (SELECT jsonb_build_object('tabel',k->'tabel','pk',k->'pk','kolonne',k->'kolonne')||coalesce(p,'{}') AS f FROM jsonb_array_elements(v_vis#>'{bogtekst,kontrol}') k LEFT JOIN LATERAL jsonb_array_elements(k->'steder') p ON k->>'grund' NOT LIKE 'overskrift%'
-      WHERE k->>'grund' NOT IN ('fri_tekst','ubundet_person','navn_for_almindeligt','intet_navn','navn_ikke_soegt') AND k->'steder' IS DISTINCT FROM '[]' LIMIT 50) x;
+      WHERE (k->>'kan_daekkes')::boolean AND k->>'grund'<>'ubundet_person' AND k->'steder' IS DISTINCT FROM '[]' LIMIT 50) x;
     EXIT WHEN v_fund='[]' AND v_pers='{}';
     v_runde:=v_runde+1;
     IF v_runde>6 THEN RETURN 'listen bliver ved'; END IF;
@@ -141,7 +141,7 @@ BEGIN
     v:=public.red_slet_kildetekst(bogtekst_test.id('A'),v_pers,'{}',v_fund,v->>'sha256');
   END LOOP;
   PERFORM public.red_slet_person_helt(bogtekst_test.id('A'),v_vis->>'sha256');
-  RETURN (SELECT string_agg(DISTINCT t.tabel,' ') FROM bogtekst_test.med_ord('Zaxaria') t WHERE NOT CASE t.tabel WHEN 'public.change_event' THEN 'public.'||(t.r->>'tabel') ELSE t.tabel END IN ('public.note','public.story','public.suggestion'));
+  RETURN (SELECT string_agg(DISTINCT t.tabel,' ') FROM bogtekst_test.med_ord('Zaxaria') t WHERE NOT CASE t.tabel WHEN 'public.change_event' THEN 'public.'||(t.r->>'tabel') ELSE t.tabel END IN ('public.note','public.story','public.suggestion','public.change_set'));
 END $$;
 
 -- Opsætning af de enkelte sager.
@@ -160,6 +160,16 @@ BEGIN
   PERFORM bogtekst_test.redaktoer();
   PERFORM public.red_upsert_person_narrative_record(v_id,v_k,p_noegle,v_tekst,false,bogtekst_test.biografi_sum(p_person,p_kilde,p_noegle));
   RETURN bogtekst_test.biografi_sum(p_person,p_kilde,p_noegle);
+END $$;
+-- A er ikke koblet i liste 2: hverken hun eller hendes poster fører til listen, kun det sted, redaktøren vælger.
+CREATE FUNCTION bogtekst_test.kun_liste1() RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v uuid[]:=ARRAY(SELECT i.source_persona_id FROM private.source_persona_identity i JOIN private.source_persona s ON s.id=i.source_persona_id WHERE i.canonical_person_id=bogtekst_test.id('A') AND s.source_id=bogtekst_test.id('liste2'));
+BEGIN
+  PERFORM set_config('session_replication_role','replica',true);
+  DELETE FROM private.source_persona_identity_event WHERE source_persona_id=ANY(v);
+  DELETE FROM private.source_persona_identity WHERE source_persona_id=ANY(v);
+  DELETE FROM private.interpretation_promotion WHERE interpretation_id IN (SELECT id FROM private.interpretation WHERE source_persona_id=ANY(v));
+  PERFORM set_config('session_replication_role','origin',true);
 END $$;
 -- En ny import på liste 2 med tekst, der allerede står der fra en fortrudt import (posterne bt-s-a om A og bt-s-f om F). Den anden import
 -- er oprettet og godkendt, men ikke begyndt, så den hverken spærrer for en sletning eller er med i den.

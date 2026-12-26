@@ -30495,6 +30495,8 @@ BEGIN
   PERFORM private.bogtekst_laas_importer(v_bog,'ydre');
   -- L1: delt kontraktlås. Gaten ovenfor læser ingen slette-/identitetstilstand.
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  -- Skriverlåsene her tages igen i L4 (samme transaktion, uden virkning). Den nødvendige lås er rækkelåsen på creation_import: sletningen
+  -- lukker importens vindue til sidst, og taget dér ville den stå mod red_luk_import_vindue i omvendt orden (40P01).
   PERFORM private.bogtekst_laas_importer(v_bog,'import');
   -- L1a (B52b): fortryd/slet-låsen delt lige efter kontraktlåsen og før stedstrukturen, som begin_import_kerne tager dem (P1a, P1b), så
   -- sletningen serialiseres mod red_fortryd_change_set (eksklusiv) og importens overgange i samme orden.
