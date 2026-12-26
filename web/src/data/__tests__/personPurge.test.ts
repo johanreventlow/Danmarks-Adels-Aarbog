@@ -172,3 +172,28 @@ describe('rensNavnILog (#783 trin 2)', () => {
     expect(() => planCall(c(['x']), 'bidragyder')).toThrow(/kræver redaktør/);
   });
 });
+
+// #883: bogens tekst.
+describe('bogens tekst', () => {
+  const sha = 'e'.repeat(64);
+  const change = (payload: Record<string, unknown>) => ({ art: 'daekKildetekst' as const, subjektType: 'person', subjektId: '1791', payload });
+  const valg = { personaer: [], helePoster: ['post-1'], fund: [], previewSha256: sha };
+
+  it('dækningen bygger kaldet med personens id og forhåndsvisningens sum, kun for redaktionen', () => {
+    expect(buildRpcCall(change(valg))).toEqual({ fn: 'red_slet_kildetekst', args: {
+      p_person_id: 1791, p_personaer: [], p_hele_poster: ['post-1'], p_fund: [], p_preview_sha256: sha } });
+    expect(() => planCall(change(valg), 'medlem')).toThrow(/redaktør-rettigheder/);
+  });
+  it('uden valg, med over 50 eller uden gyldig sum sendes intet', () => {
+    for (const p of [{ ...valg, helePoster: [] }, { ...valg, helePoster: Array(51).fill('x') }, { ...valg, previewSha256: 'x' }]) {
+      expect(() => planCall(change(p), 'redaktion')).toThrow(/Ufuldstændig/);
+    }
+  });
+  it.each(['BUNDET', 'DAEKKET', 'FUND_UKENDT', 'IKKE_SLETBAR', 'IMPORT_AABEN', 'PREVIEW_AENDRET', 'REST'])('BOGTEKST_%s har en tekst', (k) => {
+    const t = purgeFejl({ code: 'P0001', message: `BOGTEKST_${k}: public.narrative` }).tekst;
+    expect(t).not.toMatch(/BOGTEKST/); expect(t).toMatch(/[Ii]ntet er ændret/);
+  });
+  it('en åben import siger, hvad der skal gøres først', () => {
+    expect(purgeFejl({ message: 'BOGTEKST_IMPORT_AABEN' }).tekst).toMatch(/^Fortryd eller udgiv importen først/);
+  });
+});
