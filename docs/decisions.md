@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## KENDT GRÆNSE: importen af ældre udgaver skriver ikke ægtefællens dødsår (2026-12-26)
+
+- **Hvad:** En ægtefælle uden egen post får navn og fødselsår, men dødsåret (»† 1812«) står kun i hovedpersonens tekst. Det gælder al import ad relationsvejen, og
+  årstalskontrollen i kædeprøverne låser nu opførslen, så en ændring ses.
+- **Omfang i Ahlefeldt:** 524 af 827 vielser har et dødstegn i ægtefællens led (optalt med en enkel tekstregel, så tallet er omtrentligt). Læseren ser året i biografien,
+  men ikke som dato på ægtefællen.
+- **Retning:** Datoerne tilføjes efter importen ad den fælles tillægsvej (#883), når den findes. At lægge det i databaseudkastet nu ville kræve ny kode, nyt review og nye fulde
+  prøver af den del, Bardenfleth står for at skulle bruge. Et forkert læst dødsår er desuden dyrt: det kan gøre en levende synlig.
+- **Post med henvisning:** Er en stamfader også trykt som henvisning (»Efterslægt, **II,** S. 4.«), bekræftes henvisningens dødsår ikke. Stamfaderens egen post har året.
+
 ## BESLUTTET: ni ægtefæller i Ahlefeldt (DAA 1929), gift 1920-27 uden kendt fødselsår, regnes for døde (2026-12-26)
 
 - **Beslutning (projektejeren):** Bogen nævner hverken deres fødselsår eller død. Var de 18 år ved vielsen, er de mindst 117 år i dag. De oprettes som afdøde.
