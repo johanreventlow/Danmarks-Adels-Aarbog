@@ -14,7 +14,7 @@ const preview = (b?: Bogtekst, o: Partial<PurgePreview> = {}): PurgePreview => (
   person_id: 1791, navn: 'Zaxaria Malurthøj', sha256: 'a'.repeat(64), steder: {}, familier_slettes: [], familier_bevares: [], blokeringer: [],
   advarsler: [], til_kontrol: [], levende_bruger: false, ...(b ? { bogtekst: b } : {}), ...o });
 const linje = (o: Partial<BogKontrol> = {}): BogKontrol => ({ grund: 'navn_staar_stadig', source_id: 5, side: '12', source_record_id: 'post-1',
-  tabel: 'private.source_observation', pk: { id: 'obs-1' }, kolonne: 'verbatim_text', steder: [{ fra: 4, til: 12 }], ...o });
+  tabel: 'private.source_observation', pk: { id: 'obs-1' }, kolonne: 'verbatim_text', steder: [{ fra: 4, til: 12 }], kan_daekkes: true, ...o });
 const uddrag = async (fund: BogFund[]): Promise<BogUddrag[]> => fund.map((f) => f.fra == null
   ? { ...f, foer: '', sted: 'hele teksten om Zaxaria', efter: '', afkortet: false }
   : { ...f, foer: 'Søn: ', sted: 'Zaxaria', efter: ', kusk.', afkortet: false });
@@ -89,18 +89,18 @@ it.each([
   ['intet_navn', { source_id: undefined, tabel: undefined }, /intet navn at søge efter/],
   ['navn_ikke_soegt', { antal: 2, source_id: undefined, tabel: undefined }, /ikke søgt på forbogstaver og romertal i navnet \(2\)/],
 ] as const)('%s er kun oplysning og skal ikke besvares', async (grund, o, tekst) => {
-  setup(preview(bog({ kontrol: [{ ...linje({ source_record_id: undefined }), grund, ...o } as BogKontrol] })));
+  setup(preview(bog({ kontrol: [{ ...linje({ source_record_id: undefined, kan_daekkes: false }), grund, ...o } as BogKontrol] })));
   await screen.findByText(tekst); expect(screen.queryByRole('radio')).toBeNull();
   await skrivId(); expect(sletKnap().disabled).toBe(false);
 });
 it('en biografi uden kilde kan kun vises og har et link til den', async () => {
-  setup(preview(bog({ kontrol: [{ grund: 'biografi_uden_binding', tabel: 'public.narrative', pk: { id: 8 }, kolonne: 'tekst', steder: [{ fra: 0, til: 7 }] }] })));
+  setup(preview(bog({ kontrol: [{ grund: 'biografi_uden_binding', tabel: 'public.narrative', pk: { id: 8 }, kolonne: 'tekst', steder: [{ fra: 0, til: 7 }], kan_daekkes: false }] })));
   await screen.findByText(/har ingen kilde og kan ikke dækkes her/);
   expect(screen.queryByRole('radio')).toBeNull();
   expect(screen.getByRole('link', { name: 'Åbn biografien' }).getAttribute('href')).toBe('/redaktion/narrative/8');
   expect(screen.getByRole('button', { name: 'Vis teksten i linje 1' })).toBeTruthy();
 });
-const GAMMEL: BogKontrol = { grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel: 'narrative', id: 3 }, kolonne: 'tekst', antal: 2 };
+const GAMMEL: BogKontrol = { grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel: 'narrative', id: 3 }, kolonne: 'tekst', antal: 2, kan_daekkes: false };
 const SET = /^Jeg har set, at teksten bliver stående i linje \d+$/;
 const setFelt = () => screen.getByRole('checkbox', { name: 'Jeg har set, at teksten bliver stående i linje 1' }) as HTMLInputElement;
 it('en ældre udgave af en biografi uden kilde har ingen valg, men skal ses og krydses af, før der kan slettes', async () => {
@@ -131,15 +131,40 @@ it('krydset huskes for en uændret linje efter en dækning, men ikke for en ænd
   expect((screen.getAllByRole('checkbox', { name: SET }) as HTMLInputElement[]).map((c) => c.checked)).toEqual([true, false]);
 });
 it('den nuværende biografi uden kilde kræver hverken svar eller kryds', async () => {
-  setup(preview(bog({ kontrol: [{ grund: 'biografi_uden_binding', tabel: 'public.narrative', pk: { id: 8 }, kolonne: 'tekst' }] })));
+  setup(preview(bog({ kontrol: [{ grund: 'biografi_uden_binding', tabel: 'public.narrative', pk: { id: 8 }, kolonne: 'tekst', kan_daekkes: false }] })));
   await screen.findByText('Biografien har ingen kilde og kan ikke dækkes her. Ret den, hvor den er skrevet.');
   expect(screen.queryByRole('checkbox', { name: SET })).toBeNull();
   await skrivId(); expect(sletKnap().disabled).toBe(false);
 });
-it('en ældre udgave af andet end en biografi kan stadig dækkes uden kilde', async () => {
-  setup(preview(bog({ kontrol: [{ grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel: 'note', id: 3 }, kolonne: 'indhold' }] })));
+const IKKE_GODKENDT = /Teksten er ikke fra en bog, der er godkendt til sletning, og kan ikke dækkes her\./;
+const logLinje = (tabel: string, o: Partial<BogKontrol> = {}) => linje({ grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel, id: 3 },
+  kolonne: tabel === 'haendelse' ? 'klausul' : 'vaerdi_tekst', steder: undefined, source_record_id: undefined, side: undefined, ...o });
+it.each(['haendelse', 'assertion', 'note', 'narrative'])('en loglinje fra %s, der kan dækkes, har valgene, også uden kilde', async (tabel) => {
+  setup(preview(bog({ kontrol: [logLinje(tabel, { source_id: undefined, kan_daekkes: true })] })));
   await screen.findByRole('radio', { name: 'Lad den stå' });
   expect(radioer()).toEqual(['Lad den stå', 'Dæk hele feltet']);
+  expect(screen.queryByRole('checkbox', { name: SET })).toBeNull();
+});
+it.each([
+  ['en hændelse i ændringsloggen', logLinje('haendelse', { kan_daekkes: false })],
+  ['en påstands loglinje', logLinje('assertion', { kan_daekkes: false, source_id: undefined })],
+  ['et ændringssæts beskrivelse', linje({ grund: 'anden_oplysning', tabel: 'public.change_set', kolonne: 'summary', source_id: undefined, kan_daekkes: false })],
+  ['en linje uden feltet kan_daekkes', linje({ kan_daekkes: undefined })],
+  ['en ubundet person, der ikke kan dækkes', linje({ grund: 'ubundet_person', persona_id: 'pers-1', kan_daekkes: false })],
+])('%s har ingen dækvalg, men skal krydses af', async (_navn, l) => {
+  setup(preview(bog({ kontrol: [l] })));
+  await screen.findByText(IKKE_GODKENDT);
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.queryByText(/biografi uden kilde|Biografien har ingen kilde/)).toBeNull();
+  await skrivId(); expect(sletKnap().disabled).toBe(true);
+  expect(screen.getByText('1 linje på kontrollisten mangler et svar, før du kan slette.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Vis teksten i linje 1' }));
+  await waitFor(() => expect(setFelt().disabled).toBe(false));
+  fireEvent.click(setFelt()); expect(sletKnap().disabled).toBe(false);
+});
+it('en ældre udgave, der ikke kan dækkes, siger stadig, at en fortrydelse kan bringe teksten tilbage', async () => {
+  setup(preview(bog({ kontrol: [logLinje('haendelse', { kan_daekkes: false })] })));
+  await screen.findByText(/En fortrydelse kan bringe teksten tilbage/);
 });
 it('aeldre_udgave siger, at en fortrydelse kan bringe teksten tilbage', async () => {
   setup(preview(bog({ kontrol: [linje({ grund: 'aeldre_udgave' })] })));

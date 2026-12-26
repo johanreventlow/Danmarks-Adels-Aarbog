@@ -1,6 +1,6 @@
 // #883: hvad der sker med bogens tekst, når profilen slettes. Forhåndsvisningen (PurgePreview.bogtekst) siger, hvor mange
 // poster der dækkes, hvad der bliver stående, og hvor redaktøren selv skal se efter (kontrollisten). Hvilke valg en linje
-// har, følger designets afsnit 3b og private.bogtekst_ukendte_fund: databasen afviser andre.
+// har, følger designets afsnit 3b og private.bogtekst_ukendte_fund: kun linjer med kan_daekkes, og databasen afviser andre.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { BogFund, BogKontrol, BogSted, BogUddrag, BogValg, Bogtekst, KildetekstPreview } from '../data/personPurge';
 import { T } from '../theme';
@@ -28,13 +28,16 @@ const FORKLARING: Record<string, string> = {
   intet_navn: 'Der er intet navn at søge efter, så kontrollisten kan mangle steder.',
 };
 
-// Kontrollinjen uden valg: oplysning, eller en biografi uden kilde, også en ældre udgave af den i ændringsloggen.
-// Teksten kan være redaktørens egne ord, så den rettes, hvor den er skrevet.
-const udenKilde = (l: BogKontrol) => l.source_id == null
+// Databasen afgør med kan_daekkes, hvad der kan dækkes. Mangler feltet, kan linjen ikke dækkes. Grunde, der kun er oplysning,
+// har hverken valg eller kryds.
+const harValg = (l: BogKontrol) => !KUN_OPLYSNING.has(l.grund) && l.kan_daekkes === true;
+const ikkeDaekbar = (l: BogKontrol) => !KUN_OPLYSNING.has(l.grund) && l.kan_daekkes !== true;
+// To særtilfælde har deres egen tekst: en biografi uden kilde, nu eller som ældre udgave i ændringsloggen.
+const udenKilde = (l: BogKontrol) => ikkeDaekbar(l) && l.source_id == null
   && (l.tabel === 'public.narrative' || (l.tabel === 'public.change_event' && l.pk?.tabel === 'narrative'));
-const harValg = (l: BogKontrol) => !KUN_OPLYSNING.has(l.grund) && !udenKilde(l);
-// Den ældre udgave uden kilde kan redaktøren intet gøre ved. Derfor skal den være set, før profilen slettes.
-const skalSes = (l: BogKontrol) => l.grund === 'aeldre_udgave' && udenKilde(l);
+// Den nuværende biografi uden kilde rettes, hvor den er skrevet. Alt andet, der ikke kan dækkes, skal være set, før profilen slettes.
+const nuvaerendeUdenKilde = (l: BogKontrol) => udenKilde(l) && l.tabel === 'public.narrative';
+const skalSes = (l: BogKontrol) => ikkeDaekbar(l) && !nuvaerendeUdenKilde(l);
 /** Linjens indhold som nøgle: en ændret linje er en ny linje og skal besvares igen. */
 const stabil = (x: unknown): string => x && typeof x === 'object'
   ? Array.isArray(x) ? `[${x.map(stabil).join(',')}]`
@@ -200,9 +203,9 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
   const titelId = useId();
   const sted = l.source_id == null && !l.tabel ? 'Om søgningen'
     : `${l.source_id == null ? 'Uden kilde i en bog' : kildeNavn(l.source_id)}${l.side ? `, side ${l.side}` : ''}`;
-  const forklaring = skalSes(l)
-    ? 'En ældre udgave af en biografi uden kilde kan nævne personen. Den ligger kun i ændringsloggen og kan ikke dækkes her, heller ikke ved at rette biografien. En fortrydelse kan bringe teksten tilbage.'
-    : udenKilde(l) ? 'Biografien har ingen kilde og kan ikke dækkes her. Ret den, hvor den er skrevet.'
+  const forklaring = nuvaerendeUdenKilde(l) ? 'Biografien har ingen kilde og kan ikke dækkes her. Ret den, hvor den er skrevet.'
+    : udenKilde(l)
+      ? 'En ældre udgave af en biografi uden kilde kan nævne personen. Den ligger kun i ændringsloggen og kan ikke dækkes her, heller ikke ved at rette biografien. En fortrydelse kan bringe teksten tilbage.'
     : l.grund === 'navn_for_almindeligt'
     ? `Navnet står ${l.antal} steder, hvor det kun er ét fornavn. De er ikke set efter.`
     : l.grund === 'navn_ikke_soegt' ? `Der er ikke søgt på forbogstaver og romertal i navnet (${l.antal}).`
@@ -219,7 +222,8 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
   return <li style={boks} aria-labelledby={titelId}>
     <p id={titelId} style={{ margin: 0 }}><b>{nr}. {sted}</b></p>
     <p style={{ margin: '4px 0' }}>{forklaring}</p>
-    {udenKilde(l) && l.tabel === 'public.narrative' && l.pk?.id != null && <p style={{ margin: '4px 0' }}>
+    {ikkeDaekbar(l) && !udenKilde(l) && <p style={{ margin: '4px 0' }}>Teksten er ikke fra en bog, der er godkendt til sletning, og kan ikke dækkes her.</p>}
+    {nuvaerendeUdenKilde(l) && l.pk?.id != null && <p style={{ margin: '4px 0' }}>
       <a href={`/redaktion/narrative/${encodeURIComponent(String(l.pk.id))}`} target="_blank" rel="noreferrer">Åbn biografien</a></p>}
     {vis && !uddrag && <button type="button" disabled={henter} onClick={vis} aria-label={`Vis teksten i linje ${nr}`}>Vis teksten</button>}
     {fejlet !== undefined && !uddrag && <p role="alert" style={{ margin: '4px 0' }}>{FEJLET[fejlet]}</p>}

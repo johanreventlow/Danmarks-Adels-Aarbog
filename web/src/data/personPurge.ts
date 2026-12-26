@@ -31,7 +31,7 @@ export type PurgePreview = {
 export type BogSted = { fra: number; til: number };
 export type BogKontrol = {
   grund: string; source_id?: number | string; side?: string; source_record_id?: string; persona_id?: string;
-  tabel?: string; pk?: Record<string, unknown>; kolonne?: string; steder?: BogSted[]; antal?: number;
+  tabel?: string; pk?: Record<string, unknown>; kolonne?: string; steder?: BogSted[]; antal?: number; kan_daekkes?: boolean;
 };
 export type Bogtekst = {
   lister: { source_id: number | string; egne_poster: number; andres_poster: number }[];

@@ -15,10 +15,10 @@ test('slet helt: kontrollisten besvares, et sted dækkes, og profilen slettes', 
   const mock = await mockRedaktion(page);
   let daekket = false;
   const linjer = [
-    { grund: 'navn_staar_stadig', source_id: 1, side: '12', source_record_id: 'post-1', tabel: STED.tabel, pk: STED.pk, kolonne: STED.kolonne, steder: [{ fra: STED.fra, til: STED.til }] },
+    { grund: 'navn_staar_stadig', source_id: 1, side: '12', source_record_id: 'post-1', tabel: STED.tabel, pk: STED.pk, kolonne: STED.kolonne, steder: [{ fra: STED.fra, til: STED.til }], kan_daekkes: true },
     // Uden kilde: kan ikke dækkes. Den ældre udgave skal krydses af som set; den nuværende biografi kræver intet.
-    { grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel: 'narrative', id: 3 }, kolonne: 'tekst', antal: 2 },
-    { grund: 'biografi_uden_binding', tabel: 'public.narrative', pk: { id: 8 }, kolonne: 'tekst', steder: [{ fra: 0, til: 7 }] },
+    { grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel: 'narrative', id: 3 }, kolonne: 'tekst', antal: 2, kan_daekkes: false },
+    { grund: 'biografi_uden_binding', tabel: 'public.narrative', pk: { id: 8 }, kolonne: 'tekst', steder: [{ fra: 0, til: 7 }], kan_daekkes: false },
   ];
   // Læsningerne ligger foran redaktionsmocken, som ellers ville tælle dem som skrivninger.
   const laes = (navn: string, svar: (body: Record<string, unknown>) => unknown) =>
