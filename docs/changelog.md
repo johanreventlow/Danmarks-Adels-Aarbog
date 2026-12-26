@@ -2,7 +2,7 @@
 
 ## 2026-12-26 — Bogens tekst om en slettet nulevende kan også slettes (#883)
 
-Databaseændring, **ikke i prod endnu**. Slettes en person helt, dækkes bogens ord om personen med `█` i de kilder, der er mærket til det.
+Databaseændring, i prod siden 2026-12-26 ([§124](database-historik.md)). Slettes en person helt, dækkes bogens ord om personen med `█` i de kilder, der er mærket til det.
 Andre i samme post beholder deres egne oplysninger og henvisninger. Ingen kilde er mærket, så læserne og redaktionen mærker intet nu.
 
 - Før sletningen vises en liste over steder, hvor navnet også kan stå. Redaktøren vælger selv for hvert sted.
