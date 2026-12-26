@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 # Tillægskernen (#883): prod-scriptet for blokkene i docs/superpowers/plans/2026-12-26-tillaegskerne.md. Indtil videre kun blokken tillaeg-status
 # (opgave 5a). Køres efter projektejerens ja, fra et rent checkout af det godkendte commit. Runbook: docs/runbooks/2026-12-26-tillaegskerne-ddl.md.
-# Bygget efter tools/tillaeg-kerne-ddl/koer-blok.zsh.
+# Bygget efter tools/slet-spaerring-ddl/koer-blok.zsh.
 #
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok>                                TØRLØB: udtræk + SHA-256-kontrol; ingen forbindelse
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> --backup                       pg_dump -Fc af prod til ~/.private/tillaeg-kerne/ (0600)
@@ -30,10 +30,10 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=505a1706469ec5188f0be31f7e759af75fcc622d014fdaa531b44ac75573c607
+SHA_BLOK=70fe39c4e12fbd1faace9e715c252bd5080b7b44270c4d990322b848cb6f4fbc
 SHA_FOER=1aecd3e5a18142fffade45bef0fb9931bd4cf4fa9fce6a986d2f9f265a7564c5
 SHA_FORTRYD=3b7975c0ed34d902c564ce6630c0547be99f79f3b43eb22d062052520b6b46b5
-SHA_ENHED=df90a8f18a7b4bac474f1688bd7f27b640da6cd0384bd89b870e1b6edac04073
+SHA_ENHED=08e846626852b4806a72940f77120ab7a3b9d5b8ef812658c985094044d3d603
 SHA_MAAL=7039805cc60aed3d80210f25f0a3e33485a522d97e8f33e9f3f13570587264ed
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven

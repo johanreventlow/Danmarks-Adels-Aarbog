@@ -17379,9 +17379,9 @@ DO $verify_tillaeg_status$
 DECLARE v_r record; v_oid oid; v_svar jsonb;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('private.tillaeg_tilstand(jsonb,uuid)','73252e8f0aefdf9473d0c00bb4fd2c4f',
-      'search_path=pg_catalog, public, private, TimeZone=UTC, DateStyle=ISO, YMD, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex','{}'::text[]),
-    ('public.red_tillaeg_status(uuid,jsonb)','2d9ad336d98a67ce432bebadc70542de','search_path=pg_catalog, public, private, TimeZone=UTC','{authenticated}')
+    ('private.tillaeg_tilstand(jsonb,uuid)','c611b8f8d9ca2190671fd2ba132fce66',
+      'search_path=pg_catalog, public, private, TimeZone=UTC, DateStyle=ISO, YMD, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex, jit=off','{}'::text[]),
+    ('public.red_tillaeg_status(uuid,jsonb)','2d9ad336d98a67ce432bebadc70542de','search_path=pg_catalog, public, private, TimeZone=UTC, jit=off','{authenticated}')
   ) AS p(sig,body_sha,config,roller)
   LOOP
     v_oid := to_regprocedure(v_r.sig);

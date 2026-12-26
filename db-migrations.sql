@@ -83234,16 +83234,17 @@ SET LOCAL statement_timeout = '30s';
 --   {"personer":[1,2],"familier":[],"godser":[],"organisationer":[],"steder":[],"fortolkninger":["<uuid>"]}
 -- Svaret er {"samlet":<sha256>,"dele":{<tabel>:<sha256>, … de elleve tabeller}}. »samlet« dækker delene og p_maal selv.
 -- Serveren udvider målet: ægtefællerne i de nævnte familier, alle i samme samme_som-gruppe, alle disse personers familier med alle medlemsrækker,
--- fakta om dem og om de nævnte godser, organisationer og steder, forholdene og alt under dem (påstande, citationer, konklusioner). En ejer
--- af et nævnt gods er ikke med, medmindre ejeren selv er i målet. Afledte kolonner udelades efter private.creation_import_projektion(); en ny kolonne
--- er derfor med af sig selv, og et ark fra før den skal laves om.
+-- fakta om dem og om de nævnte godser, organisationer og steder, personernes, familiernes og godsernes forhold og alt under dem (påstande, citationer,
+-- konklusioner). En ejer af et nævnt gods er ikke med, medmindre ejeren selv er i målet. Billeder (forhold til media) og et steds koordinater er
+-- heller ikke med: et tillæg bruger dem ikke, og et nyt foto må ikke stoppe en udgivelse. Afledte kolonner udelades efter
+-- private.creation_import_projektion(); en ny kolonne er derfor med af sig selv, og et ark fra før den skal laves om.
 -- p_uden_import udelader de rækker, den import selv har indsat, så summen efter et trin kan holdes op mod summen før. En række, importen kun har
 -- rettet, tæller stadig med, og det gør andres rækker under importens egne også.
 -- jsonb::text sorterer nøglerne ens i alle baser, og rækkerne sorteres med COLLATE "C"; indstillingerne nedenfor er låst. Samme data giver derfor samme sum
 -- overalt. Hele summen læses i ét øjebliksbillede, fordi funktionen er STABLE.
 CREATE OR REPLACE FUNCTION private.tillaeg_tilstand(p_maal jsonb, p_uden_import uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC' SET datestyle='ISO, YMD'
-  SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $tillaeg_tilstand$
+  SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' SET jit=off AS $tillaeg_tilstand$
 DECLARE
   v_noegler constant text[]:=ARRAY['personer','familier','godser','organisationer','steder','fortolkninger'];
   v_noegle text; v_liste jsonb; v_antal integer:=0; v_ok boolean; v_egne jsonb; v_egne_familier bigint[]; v_egne_medlemmer jsonb[];
@@ -83317,16 +83318,17 @@ BEGIN
     UNION ALL SELECT f.id FROM public.fact f WHERE f.subjekt_type='estate' AND f.subjekt_id=ANY(v_godser)
     UNION ALL SELECT f.id FROM public.fact f WHERE f.subjekt_type='organisation' AND f.subjekt_id=ANY(v_organisationer)
     UNION ALL SELECT f.id FROM public.fact f WHERE f.subjekt_type='place' AND f.subjekt_id=ANY(v_steder));
-  v_relationer:=ARRAY(
-    SELECT r.id FROM public.relation r WHERE r.subjekt_type='person' AND r.subjekt_id=ANY(v_personer)
-    UNION SELECT r.id FROM public.relation r WHERE r.objekt_type='person' AND r.objekt_id=ANY(v_personer)
-    UNION SELECT r.id FROM public.relation r WHERE r.subjekt_type='family' AND r.subjekt_id=ANY(v_familier)
-    UNION SELECT r.id FROM public.relation r WHERE r.objekt_type='family' AND r.objekt_id=ANY(v_familier)
-    -- Godsernes, organisationernes og stedernes indbyrdes forhold; en fremmed persons ejerskab eller embede er ikke med.
-    UNION SELECT r.id FROM public.relation r WHERE r.objekt_type NOT IN ('person','family') AND (r.subjekt_type='estate' AND r.subjekt_id=ANY(v_godser)
-        OR r.subjekt_type='organisation' AND r.subjekt_id=ANY(v_organisationer) OR r.subjekt_type='place' AND r.subjekt_id=ANY(v_steder))
-    UNION SELECT r.id FROM public.relation r WHERE r.subjekt_type NOT IN ('person','family') AND (r.objekt_type='estate' AND r.objekt_id=ANY(v_godser)
-        OR r.objekt_type='organisation' AND r.objekt_id=ANY(v_organisationer) OR r.objekt_type='place' AND r.objekt_id=ANY(v_steder)));
+  v_relationer:=ARRAY(SELECT x.id FROM (
+    SELECT r.id,r.subjekt_type,r.objekt_type FROM public.relation r WHERE r.subjekt_type='person' AND r.subjekt_id=ANY(v_personer)
+    UNION SELECT r.id,r.subjekt_type,r.objekt_type FROM public.relation r WHERE r.objekt_type='person' AND r.objekt_id=ANY(v_personer)
+    UNION SELECT r.id,r.subjekt_type,r.objekt_type FROM public.relation r WHERE r.subjekt_type='family' AND r.subjekt_id=ANY(v_familier)
+    UNION SELECT r.id,r.subjekt_type,r.objekt_type FROM public.relation r WHERE r.objekt_type='family' AND r.objekt_id=ANY(v_familier)
+    -- Godsernes indbyrdes forhold; en fremmed persons ejerskab er ikke med. Organisationer og steder har ingen rolle imellem sig.
+    UNION SELECT r.id,r.subjekt_type,r.objekt_type FROM public.relation r
+     WHERE r.subjekt_type='estate' AND r.subjekt_id=ANY(v_godser) AND r.objekt_type NOT IN ('person','family')
+    UNION SELECT r.id,r.subjekt_type,r.objekt_type FROM public.relation r
+     WHERE r.objekt_type='estate' AND r.objekt_id=ANY(v_godser) AND r.subjekt_type NOT IN ('person','family')) x
+   WHERE 'media' NOT IN (x.subjekt_type,x.objekt_type));
   v_paastande:=ARRAY(
     SELECT a.id FROM public.assertion a WHERE a.target_type='fact' AND a.target_id=ANY(v_fakta)
     UNION ALL SELECT a.id FROM public.assertion a WHERE a.target_type='relation' AND a.target_id=ANY(v_relationer));
@@ -83340,6 +83342,8 @@ BEGIN
     SELECT string_agg(format('%L,t.%I',a.attname,a.attname),',') INTO STRICT v_pk FROM pg_index i JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
      WHERE i.indrelid=format('public.%I',v_r.tabel)::regclass AND i.indisprimary;
     v_afledt:=ARRAY(SELECT p.kolonne FROM private.creation_import_projektion() p WHERE p.tabel=v_r.tabel AND p.art='cache');
+    -- Et tillæg bruger kun stedets id og navn. De fem kolonner skrives altid sammen (private.saet_stedkoordinat).
+    IF v_r.tabel='place' THEN v_afledt:=v_afledt||ARRAY['lat','lon','koord_kilde','koord_sikkerhed','wikidata_qid']; END IF;
     EXECUTE format($q$SELECT encode(sha256(convert_to(coalesce(string_agg(x.r,E'\n' ORDER BY x.r COLLATE "C"),''),'UTF8')),'hex')
         FROM (SELECT (to_jsonb(t)-$2)::text AS r FROM public.%I t WHERE t.%I=ANY($1) AND jsonb_build_object(%s)<>ALL($3)) x$q$,v_r.tabel,v_r.kolonne,v_pk)
       INTO v_sum USING v_r.ider,v_afledt,ARRAY(SELECT e FROM jsonb_array_elements(v_egne->v_r.tabel) e);
@@ -83355,7 +83359,7 @@ REVOKE ALL ON FUNCTION private.tillaeg_tilstand(jsonb,uuid) FROM PUBLIC,anon,aut
 --   (import, mål)   det samme med tilstanden uden importens egne rækker
 -- Et id i målet, der ikke findes, afvises (TILLAEG_MAAL_UGYLDIG med liste og id): en slåfejl må ikke give en sum, der ser rigtig ud.
 CREATE OR REPLACE FUNCTION public.red_tillaeg_status(p_import_id uuid, p_maal jsonb DEFAULT NULL)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC' AS $red_tillaeg_status$
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC' SET jit=off AS $red_tillaeg_status$
 DECLARE v_import private.creation_import%ROWTYPE; v_tilstand jsonb; v_r record; v_mangler text;
 BEGIN
   PERFORM private.require_reimport_writer_editor();

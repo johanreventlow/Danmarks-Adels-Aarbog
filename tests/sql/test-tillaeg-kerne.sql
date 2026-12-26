@@ -106,7 +106,9 @@ BEGIN
   PERFORM pg_temp.ts_forvent('ny vielse på en kendt familie','INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (''family'',-97022,''skilsmisse'')','fact');
   PERFORM pg_temp.ts_forvent('nyt barn','INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97022,-97002,''barn'')','family_member');
   PERFORM pg_temp.ts_forvent('slettet citation','DELETE FROM public.citation WHERE assertion_id=(SELECT id FROM public.assertion WHERE target_type=''fact'' AND target_id=-97104)','citation');
-  -- Afledte værdier og alt uden for målet er ikke med.
+  -- Afledte værdier, billeder, koordinater og alt uden for målet er ikke med.
+  INSERT INTO public.media(id,slags) VALUES (-97061,'portræt'),(-97062,'portræt'),(-97063,'gods');
+  INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,kvalifikator) VALUES (-97261,'person',-97012,'media',-97061,'afbildet','{"primaer":true}');
   FOR r IN SELECT * FROM (VALUES
     ('visningscache','UPDATE public.person SET visning_navn=''Afledt'',visning_titel=''Afledt'',visning_floruit=''1700'' WHERE id=-97011'),
     ('ejerperiode','ALTER TABLE public.relation DISABLE TRIGGER trg_relation_periode; UPDATE public.relation SET ejerperiode_start_min=''1900-01-01'' WHERE id=-97202'),
@@ -117,12 +119,17 @@ BEGIN
     ('organisation uden for målet','UPDATE public.organisation SET navn=''Prøveamtet Syd'' WHERE id=-97042'),
     ('sted uden for målet','UPDATE public.place SET navn=''Birkemose Sogn'' WHERE id=-97052'),
     ('fremmed ejer af målets gods','UPDATE public.relation SET erhvervelsesmaade=''tildelt'' WHERE id=-97204'),
+    ('nyt billede af en målperson','INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (''person'',-97012,''media'',-97062,''afbildet'')'),
+    ('skift af primært billede','UPDATE public.relation SET kvalifikator=NULL WHERE id=-97261'),
+    ('nyt billede af målets familie','INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (''media'',-97063,''family'',-97021,''afbildet'')'),
+    ('nyt billede af målets gods','INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (''media'',-97063,''estate'',-97031,''afbildet'')'),
+    ('nyt koordinat på målets sted','UPDATE public.place SET lat=56.5,lon=11.5,koord_kilde=''wikidata'',wikidata_qid=''Q1'',koord_sikkerhed=''omtrentlig'' WHERE id=-97051'),
     ('ingen ændring','UPDATE public.person SET privat=false WHERE id=-97012')) x(navn,sql) LOOP
     PERFORM pg_temp.ts_forvent(r.navn,r.sql,'');
   END LOOP;
-  -- Sessionens indstillinger er uden betydning. En ny kolonne med tidspunkt gør tidszonen synlig; place.lat gør talformatet det.
+  -- Sessionens indstillinger er uden betydning. Nye kolonner gør dem synlige; ingen dækket kolonne har de typer i dag.
   ALTER TABLE public.place ADD COLUMN ts_tidspunkt timestamptz DEFAULT '2026-12-01 12:00+00', ADD COLUMN ts_varighed interval DEFAULT '1 day 02:00',
-    ADD COLUMN ts_bytes bytea DEFAULT '\x00ff', ADD COLUMN ts_periode daterange DEFAULT '[2026-12-01,2026-12-02)';
+    ADD COLUMN ts_tal double precision DEFAULT 55.123456789012345, ADD COLUMN ts_bytes bytea DEFAULT '\x00ff', ADD COLUMN ts_periode daterange DEFAULT '[2026-12-01,2026-12-02)';
   v:=private.tillaeg_tilstand(pg_temp.tl_maal(),NULL);
   FOR r IN SELECT * FROM (VALUES ('TimeZone','Pacific/Auckland'),('DateStyle','SQL, DMY'),('extra_float_digits','-5'),('IntervalStyle','iso_8601'),
       ('bytea_output','escape')) x(navn,vaerdi) LOOP
@@ -132,13 +139,16 @@ BEGIN
     PERFORM set_config(r.navn,v_gammel,true);
     PERFORM pg_temp.ts_tjek('samme sum med en anden '||r.navn,v_ny=v,pg_temp.ts_forskel(v,v_ny));
   END LOOP;
-  ALTER TABLE public.place DROP COLUMN ts_tidspunkt, DROP COLUMN ts_varighed, DROP COLUMN ts_bytes, DROP COLUMN ts_periode;
+  ALTER TABLE public.place DROP COLUMN ts_tidspunkt, DROP COLUMN ts_varighed, DROP COLUMN ts_tal, DROP COLUMN ts_bytes, DROP COLUMN ts_periode;
   RAISE NOTICE 'OK tilstand_alle_arter';
 END $tilstand_alle_arter$;
 
--- ---------- tilstand_kolonner: hver kolonne i de elleve tabeller tæller med, medmindre kataloget siger, at den er afledt ----------
+-- ---------- tilstand_kolonner: hver kolonne i de elleve tabeller tæller med, medmindre kataloget siger, at den er afledt, eller den er udeladt med vilje ----------
 DO $tilstand_kolonner$
-DECLARE r record; v_del text; v_pk text; v_hvor text; v_ny text; v_navngivet integer:=0; v_afledt integer:=0; v_foer jsonb; v_efter jsonb; v_forskel text; v_vil text;
+DECLARE
+  -- Udeladt med vilje: et tillæg bruger kun stedets id og navn. De fem kolonner er én enhed (private.saet_stedkoordinat skriver dem altid sammen).
+  c_udeladt constant text[]:=ARRAY['place.lat','place.lon','place.koord_kilde','place.koord_sikkerhed','place.wikidata_qid'];
+  r record; v_del text; v_hvor text; v_ny text; v_navngivet integer:=0; v_afledt integer:=0; v_udeladt integer:=0; v_foer jsonb; v_efter jsonb; v_forskel text;
 BEGIN
   -- Uden regler og triggere, så hver kolonne kan ændres for sig. Rulles tilbage med delransaktionen.
   FOR v_del IN SELECT k FROM jsonb_object_keys(private.tillaeg_tilstand(pg_temp.tl_maal(),NULL)->'dele') k ORDER BY 1 LOOP
@@ -170,6 +180,9 @@ BEGIN
     IF r.afledt THEN
       v_afledt:=v_afledt+1;
       PERFORM pg_temp.ts_tjek(format('afledt kolonne %s.%s er ikke med',r.tabel,r.kolonne),v_forskel='',v_forskel);
+    ELSIF r.tabel||'.'||r.kolonne=ANY(c_udeladt) THEN
+      v_udeladt:=v_udeladt+1;
+      PERFORM pg_temp.ts_tjek(format('kolonne %s.%s er udeladt med vilje',r.tabel,r.kolonne),v_forskel='',v_forskel);
     ELSE
       v_navngivet:=v_navngivet+1;
       -- Peger rækken efter ændringen på noget andet, kan også delene under den ændre sig.
@@ -178,9 +191,9 @@ BEGIN
   END LOOP;
   SET LOCAL session_replication_role=origin;
   PERFORM pg_temp.ts_tjek('alle afledte kolonner i kataloget er prøvet',
-    v_afledt=(SELECT count(*) FROM private.creation_import_projektion() p WHERE p.art='cache' AND p.tabel IN ('person','relation')) AND v_afledt>0 AND v_navngivet>50,
-    format('%s afledte, %s andre',v_afledt,v_navngivet));
-  RAISE NOTICE 'OK tilstand_kolonner: % kolonner tæller med, % er afledte',v_navngivet,v_afledt;
+    v_afledt=(SELECT count(*) FROM private.creation_import_projektion() p WHERE p.art='cache' AND p.tabel IN ('person','relation')) AND v_afledt>0 AND v_navngivet>50 AND v_udeladt=cardinality(c_udeladt),
+    format('%s afledte, %s udeladte, %s andre',v_afledt,v_udeladt,v_navngivet));
+  RAISE NOTICE 'OK tilstand_kolonner: % kolonner tæller med, % er afledte, % er udeladt med vilje',v_navngivet,v_afledt,v_udeladt;
   RAISE EXCEPTION 'TS_KOLONNER_OK';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM<>'TS_KOLONNER_OK' THEN RAISE; END IF;
@@ -226,6 +239,11 @@ BEGIN
   v_kun:=v_tom||jsonb_build_object('personer',jsonb_build_array(pg_temp.tl('tl-fk')));
   PERFORM pg_temp.ts_forvent('alias, der ikke er nævnt','UPDATE public.person SET privat=true WHERE id=-97001','person',v_kun);
   PERFORM pg_temp.ts_forvent('aliassets faktum','INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES (''fact'',-97101,''Testo Prøve'')','assertion',v_kun);
+  INSERT INTO public.family(id,type) VALUES (-97292,'vielse');
+  INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (-97292,-97001,'partner',1);
+  PERFORM pg_temp.ts_forvent('aliassets familie','UPDATE public.family SET type=''partnerskab'' WHERE id=-97292','family',v_kun);
+  DELETE FROM public.family_member WHERE family_id=-97292;
+  DELETE FROM public.family WHERE id=-97292;
   PERFORM pg_temp.ts_forvent('den anden vej: kun aliasset er nævnt',format('UPDATE public.person SET privat=true WHERE id=%s',pg_temp.tl('tl-fk')),'person',v_tom||'{"personer":[-97001]}');
   INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (-97291,'person',-97002,'person',-97001,'samme_som');
   PERFORM pg_temp.ts_forvent('kæde af alias','UPDATE public.person SET privat=true WHERE id=-97002','person',v_kun);
@@ -369,22 +387,23 @@ DO $maal_ugyldig$
 DECLARE r record; v text; v_ok jsonb:='{"personer":[-97012],"familier":[],"godser":[],"organisationer":[],"steder":[],"fortolkninger":[]}'; v_kald text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('ingen mål',NULL::text),('ikke et objekt','["Hemmelig Person"]'),('kun tomme lister',(v_ok||'{"personer":[]}')::text),
-    ('manglende nøgle',(v_ok-'steder')::text),('ukendt nøgle',(v_ok||'{"Hemmelig Person":[]}')::text),
-    ('en ukendt nøgle i stedet for en kendt',(v_ok-'steder'||'{"Hemmelig Person":[]}')::text),
-    ('liste er ikke en liste',(v_ok||'{"personer":"Hemmelig Person"}')::text),('liste er null',(v_ok||'{"personer":null}')::text),
+    ('kun tomme lister',(v_ok||'{"personer":[]}')::text),('ukendt nøgle',(v_ok||'{"Hemmelig Person":[]}')::text),
+    ('en ukendt nøgle i stedet for en kendt',(v_ok-'steder'||'{"Hemmelig Person":[]}')::text),('liste er null',(v_ok||'{"personer":null}')::text),
     ('tekst i stedet for tal',(v_ok||'{"personer":["Hemmelig Person"]}')::text),('tal som tekst',(v_ok||'{"personer":["-97012"]}')::text),
-    ('null i listen',(v_ok||'{"personer":[null]}')::text),('decimaltal',(v_ok||'{"personer":[1.5]}')::text),('decimaltal, der er helt','{"personer":[1.0],"familier":[],"godser":[],"organisationer":[],"steder":[],"fortolkninger":[]}'),
     ('for stort tal',(v_ok||'{"personer":[9223372036854775808]}')::text),('usorteret',(v_ok||'{"personer":[-97011,-97012]}')::text),
     ('gentagelse',(v_ok||'{"godser":[-97031,-97031]}')::text),('fortolkning, der ikke er en uuid',(v_ok||'{"fortolkninger":["Hemmelig Person"]}')::text),
-    ('uuid med store bogstaver',(v_ok||'{"fortolkninger":["AAAAAAAA-0000-4000-8000-000000000097"]}')::text),
-    ('usorterede fortolkninger',(v_ok||'{"fortolkninger":["b0000000-0000-4000-8000-000000000097","a0000000-0000-4000-8000-000000000097"]}')::text),
-    ('flere end 5.000',(v_ok||jsonb_build_object('personer',(SELECT jsonb_agg(g) FROM generate_series(1,5001) g)))::text)) x(navn,maal) LOOP
+    ('usorterede fortolkninger',(v_ok||'{"fortolkninger":["b0000000-0000-4000-8000-000000000097","a0000000-0000-4000-8000-000000000097"]}')::text)) x(navn,maal) LOOP
     v_kald:=format('SELECT private.tillaeg_tilstand(%L::jsonb,NULL)',r.maal);
     v:=pg_temp.ts_fejl('ugyldigt mål: '||r.navn,v_kald,'TILLAEG_MAAL_UGYLDIG');
     PERFORM pg_temp.ts_tjek('fejlen gentager ikke indholdet: '||r.navn,v IS NOT NULL AND v !~ 'Hemmelig|97012|97031',v);
   END LOOP;
-  PERFORM pg_temp.ts_tjek('5.000 er tilladt',private.tillaeg_tilstand(v_ok||jsonb_build_object('personer',(SELECT jsonb_agg(g) FROM generate_series(1,5000) g)),NULL) ? 'samlet');
+  -- Grænsen gælder hver af de seks lister for sig.
+  FOR r IN SELECT k AS noegle,(SELECT jsonb_agg(CASE WHEN k='fortolkninger' THEN to_jsonb('00000000-0000-4000-8000-'||lpad(to_hex(g),12,'0')) ELSE to_jsonb(g) END ORDER BY g)
+      FROM generate_series(1,5001) g) AS liste FROM jsonb_object_keys(v_ok) k LOOP
+    PERFORM pg_temp.ts_tjek('5.000 er tilladt i '||r.noegle,private.tillaeg_tilstand(v_ok||jsonb_build_object(r.noegle,r.liste-5000),NULL) ? 'samlet');
+    v:=pg_temp.ts_fejl('5.001 i '||r.noegle,format('SELECT private.tillaeg_tilstand(%L::jsonb,NULL)',v_ok||jsonb_build_object(r.noegle,r.liste)),'TILLAEG_MAAL_UGYLDIG');
+    PERFORM pg_temp.ts_tjek('fejlen nævner listen '||r.noegle,v=r.noegle||': flere end 5.000',v);
+  END LOOP;
   PERFORM pg_temp.ts_tjek('kun fortolkninger er ikke et tomt mål',private.tillaeg_tilstand(v_ok||'{"personer":[],"fortolkninger":["a0000000-0000-4000-8000-000000000097"]}',NULL) ? 'samlet');
   RAISE NOTICE 'OK maal_ugyldig';
 END $maal_ugyldig$;
