@@ -80,6 +80,8 @@ import { FELT_DEFS, EKSTRA_FELT_DEFS, FAKTATYPER_MED_STED } from './data/redakti
 import { T } from './theme';
 import { SignedImg } from './components/SignedImg';
 import { STORY_DATO_KVALIFIKATORER } from './data/datoKvalifikatorer';
+import { laesRetMaal, tilbageSti } from './data/retAdresse';
+import { erOevende, glemRet, huskOeve } from './components/ret/useRetTil';
 import { SamletPerson, type Gemt, type SamletKontrakt } from './redaktion/SamletPerson';
 import { findGruppe } from './redaktion/samletData';
 import { TilfoejEmbede } from './redaktion/svar/EmbedeForm';
@@ -460,8 +462,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     }
   }, []);
   // Redaktøren gemmer med det samme (det gemte kan fortrydes) og vælger selv øvetilstand til; andre roller starter i den
-  // (#552). Valget huskes ikke. Rollen er kendt, før arbejdsbordet monteres, og et nyt login giver et nyt arbejdsbord.
-  const [dryRun, setDryRun] = useState(() => session.role !== 'redaktion');
+  // (#552). Valget huskes i fanen for den samme bruger. Rollen er kendt, før arbejdsbordet monteres.
+  const [dryRun, setDryRun] = useState(() => session.role !== 'redaktion' || erOevende(session.userId));
+  useEffect(() => { huskOeve(dryRun && session.role === 'redaktion' ? session.userId : null); }, [dryRun, session]);
   const [showAnno, setShowAnno] = useState(true);
   // Personers OCR-kvalitetsark (Task 9b) — kun for entity==='person' && role==='redaktion'
   // (håndhæves ved render, ikke her). Grid-rækkerne caches for sessionen (kvGridFetchedRef),
@@ -482,6 +485,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [entity, setEntity] = useState(() => initialPath.entity);
   const [recordId, setRecordId] = useState<string | null>(() => initialPath.recordId);
   const [visning, setVisning] = useState(() => initialPath.visning);
+  // Kom man via »Ret« på læsersiden (#552)? Adressen læses kun her: målet åbnes én gang, og udgaven huskes til vejen tilbage.
+  const [retFra, setRetFra] = useState(() => {
+    const maal = initialPath.visning && initialPath.recordId ? laesRetMaal(window.location.search) : null;
+    return maal && { id: initialPath.recordId!, maal, brugt: false };
+  });
+  const retHer = entity === 'person' && retFra?.id === recordId ? retFra : null;
+  const tilbage = retHer && session.role === 'redaktion' ? tilbageSti(retHer.id, retHer.maal.udgave) : null;
   const visSamlet = entity === 'person' && !!recordId && visning === 'samlet' && session.role === 'redaktion';
   // Bekræftelser før sletning og synlighedsskift (#552). Nøglen følger det åbne emne: et skift af person eller entitet
   // lukker en åben bekræftelse, så den aldrig kan udføres mod et andet emne end det, der blev spurgt om. Det gør et skift af
@@ -2224,7 +2234,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     forladSikkert(gaa, erValgt(post.entity, post.id) ? 'ocr' : undefined);
   };
 
-  const doLogout = () => forladSikkert(() => { signOut().catch(() => {}); onLogout(); });
+  const doLogout = () => forladSikkert(() => { glemRet(); signOut().catch(() => {}); onLogout(); });
 
   // Kvalitetsark-tilstand er kun reelt aktiv når rollen faktisk er redaktion — falder tilbage
   // til den almindelige liste/editor hvis session udløber eller entiteten skiftes væk, uden at
@@ -2327,7 +2337,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
             <PanelGraense navn="Personen" noegle={recordId}>
             <SamletPerson id={recordId} model={samletModel.model} modelFejl={samletModel.fejl} onProevIgen={samletModel.proevIgen}
-              kontrakt={samletKontrakt} historikRaekke={historikMaal?.entity === 'person' ? historikMaal.id : null} onGammel={aabnGammel} />
+              kontrakt={samletKontrakt} historikRaekke={historikMaal?.entity === 'person' ? historikMaal.id : null} onGammel={aabnGammel}
+              tilbage={tilbage} retMaal={retHer && !retHer.brugt ? retHer.maal : null} onRetBrugt={() => setRetFra((r) => r && { ...r, brugt: true })} />
             </PanelGraense>
           </div>
         ) : visKvalitetsark ? (
@@ -2384,7 +2395,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       <PanelGraense navn="Fejlbeskeden" noegle={fejlVindue} onLuk={() => setFejlVindue(null)} tegn={renderFejlVindue} />
       <PanelGraense navn="Kvitteringen" noegle={kvittering} onLuk={() => saetKvittering(null)}>
         <SkriveKvittering kvittering={kvittering} onLuk={() => saetKvittering(null)}
-          onFortryd={fortrydFraKvittering} onSeHistorik={seHistorik} onVis={(p) => gaaTilSted(p.id, false)} onProevIgen={proevOpslagIgen} />
+          onFortryd={fortrydFraKvittering} onSeHistorik={seHistorik} onVis={(p) => gaaTilSted(p.id, false)} onProevIgen={proevOpslagIgen} tilbage={tilbage} />
       </PanelGraense>
       <PanelGraense navn="Vælgeren" noegle={picker} onLuk={() => { setPicker(null); setPickQuery(''); }} tegn={renderPicker} />
       <PanelGraense navn="Opret person" noegle={opretPerson} skriver onLuk={() => setOpretPerson(null)} tegn={() => opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
