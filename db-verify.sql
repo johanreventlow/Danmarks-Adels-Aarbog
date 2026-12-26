@@ -3157,6 +3157,8 @@ DECLARE
     to_regprocedure('public.red_relation_oprindelse(bigint[])'),  -- redaktion-etape1, defineres sidst
     to_regprocedure('public.red_historik(text,bigint,bigint,integer)'),  -- redaktion-etape1, defineres sidst
     to_regprocedure('public.red_min_handling(uuid)'),  -- redaktion-etape1, defineres sidst
+    to_regprocedure('public.red_seneste_aendringer(bigint,integer,uuid)'),  -- redaktion-etape3, defineres sidst
+    to_regprocedure('public.red_sted_navneformer_alle()'),  -- redaktion-etape3, defineres sidst
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
@@ -16048,7 +16050,7 @@ BEGIN
     ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','e4e405b0deb57a8f21a3e8ff03ae1e22','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','a89fec956ab3b5435245bfcbfdf6d4f0','search_path=pg_catalog, public, private',NULL),
     -- check_import_regel og red_apply_reimport_identity_rule (K2) pinnes i enheden import-l1b-rester.
-    ('private.fact_create_har_sted(text)','53a2dd21c5696d1ce65ade188b342c58','search_path=pg_catalog',NULL),
+    -- fact_create_har_sted pinnes i enheden import-dato-omkring, der har overskrevet kroppen (»o. 1550« og »falden 1500«).
     ('public.red_apply_reimport_fact_create(uuid,text,jsonb)','50a2d2cf4371f70efa5a1ed843b33b4e','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('private.koen_titelord(text)','8b9255035b6451b193779649f2ecd339','search_path=pg_catalog',NULL),
     ('public.red_apply_reimport_koen_rule(uuid,text,jsonb)','6297dc21adb7e456bf8b2c0363108612','search_path=pg_catalog, public, private, extensions','authenticated'),
@@ -17160,6 +17162,7 @@ BEGIN
 END
 $verify_redaktion_etape2$;
 -- END-VERIFY redaktion-etape2
+
 -- BEGIN-VERIFY fakta-laeseregel
 -- ===== Læsereglen for fakta følger konklusionens status =====
 -- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-fakta-laeseregel.sql.
@@ -17207,6 +17210,61 @@ BEGIN
 END
 $verify_fakta_laeseregel$;
 -- END-VERIFY fakta-laeseregel
+
+-- BEGIN-VERIFY redaktion-etape3
+-- Redaktion etape 3 (#552, blok redaktion-etape3). Kun katalog; ingen data læses eller skrives. De to læsefunktioner findes i præcis én
+-- form med den endelige krop, som STABLE SECURITY DEFINER med fast search_path, og kun authenticated kan kalde dem.
+DO $verify_redaktion_etape3$
+DECLARE v_r record; v_oid oid;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES
+    ('public.red_seneste_aendringer(bigint,integer,uuid)','98cbb85ef4474f90541916fb05f5ccd1','search_path=pg_catalog, public, private'),
+    ('public.red_sted_navneformer_alle()','947316e8b9cccda9a1f284fd23b468ba','search_path=pg_catalog, public')
+  ) AS p(sig,body_sha,config)
+  LOOP
+    v_oid := to_regprocedure(v_r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape3 — % mangler', v_r.sig; END IF;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid) <> 1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape3 — % findes i mere end én form', v_r.sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND p.prosecdef AND p.provolatile='s' AND md5(p.prosrc)=v_r.body_sha
+          AND array_to_string(p.proconfig,', ')=v_r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape3 — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
+    END IF;
+    IF ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol,v_oid,'EXECUTE'))
+         IS DISTINCT FROM ARRAY['authenticated']
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_oid AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape3 — % har afvigende EXECUTE', v_r.sig;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: redaktion-etape3 — red_seneste_aendringer og red_sted_navneformer_alle har de endelige kroppe og kan kun kaldes af authenticated';
+END
+$verify_redaktion_etape3$;
+-- END-VERIFY redaktion-etape3
+
+-- BEGIN-VERIFY import-dato-omkring
+-- »Kun dato«-grammatikken kender de ældre årbøgers »o.« og de voldsomme dødsord.  Kun katalog og tre opslag uden data; alle eksemplerne prøves i
+-- tests/sql/test-import-rygrad.sql og test_fact_create.py mod samme fil.
+DO $verify_import_dato_omkring$
+DECLARE v_proc oid:=to_regprocedure('private.fact_create_har_sted(text)');
+BEGIN
+  IF v_proc IS NULL OR NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_proc AND p.prosecdef AND md5(p.prosrc)='fe65cb69d27292b94f4b0e76ed55b95f'
+       AND array_to_string(p.proconfig,', ')='search_path=pg_catalog') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-dato-omkring — fact_create_har_sted mangler eller har afvigende krop, SECURITY eller search_path';
+  END IF;
+  IF EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol,v_proc,'EXECUTE'))
+     OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                 WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-dato-omkring — fact_create_har_sted har afvigende EXECUTE';
+  END IF;
+  IF private.fact_create_har_sted('f. o. 1550') OR private.fact_create_har_sted('falden 1500')
+     OR NOT private.fact_create_har_sted('falden ved Prøvegaard 1500') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-dato-omkring — grammatikken svarer forkert';
+  END IF;
+  RAISE NOTICE 'OK: import-dato-omkring — »o.« og de voldsomme dødsord er datoer, og et sted er stadig et sted';
+END $verify_import_dato_omkring$;
+-- END-VERIFY import-dato-omkring
 
 -- BEGIN-VERIFY slet-spaerring
 -- ===== #860 R39-56: forhåndsvisningen og den fortrydelige sletning bruger samme regel for, hvad der spærrer =====
