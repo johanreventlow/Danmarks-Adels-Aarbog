@@ -6,7 +6,7 @@
 // typer (Aux, Raw-rækker loaderen alene bruger, media-typer, normaliserings-helpers)
 // defineres lokalt. Core's Model er et SUPERSET (valgfrie lag som lineage/geo); mobilen sætter 6e-lagene
 // (lineage, sourcesBy, udgaver, linjeRaekkerBy, bogNrBy) via data/udgaveLag.ts.
-import type { Koen, SourceRef, VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
+import type { Koen, SlaegtRaekke, SourceRef, VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 
 export { KONFIDENS_VALUES, KONFIDENS_RANK } from '@daa/core';
 export type {
@@ -170,4 +170,5 @@ export type Aux = {
   vaabenKoblinger: VaabenKobling[];
   vaabenLinjer: VaabenLinje[];
   slaegtIdBySlug: Record<string, string>;
+  slaegter?: SlaegtRaekke[]; // tabellen, som den er; hvem der må ses, afgøres i data/slaegter.ts
 };

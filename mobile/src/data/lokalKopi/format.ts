@@ -11,7 +11,8 @@ import { noegleReferencer } from './kortReferencer';
 
 // 2: linjerækkerne fik `navn` (LinjeRaekke, 2026-12-23); en ældre kopi ville vise tomme linjenavne.
 // 3: »Forældre ukendt« har kun en registreret bog som kilde (2026-12-25), som på web.
-export const KOPI_FORMAT_VERSION = 3;
+// 4: slægtslisten og linjernes slægt (2026-12-25); uden dem ville en ny slægts linjer stå under standardslægten.
+export const KOPI_FORMAT_VERSION = 4;
 export const KOPI_MAKS_ALDER_MS = 30 * 24 * 60 * 60 * 1000;
 export const REDAKTOER_FORSOEG_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -126,6 +127,7 @@ export function byggKopi(
     vaabenKoblinger: res.aux.vaabenKoblinger,
     vaabenLinjer: res.aux.vaabenLinjer,
     slaegtIdBySlug: res.aux.slaegtIdBySlug,
+    slaegter: res.aux.slaegter,
   };
 
   // Udgave-laget. Rå nøgler (udgaveForPersonRaekke, koordinatForPersonRaekke, foedenavne, postMarkeringer) løses via
@@ -143,6 +145,7 @@ export function byggKopi(
       list: lineageList,
       navn: pick(ul.lineage.navn, (k) => !nulledeLinjer.has(ul.lineage.kanonisk?.[k] ?? k)),
       kanonisk: ul.lineage.kanonisk,
+      raekker: ul.lineage.raekker,
     },
     sourcesBy: Object.fromEntries(
       Object.entries(pick(ul.sourcesBy, iKopi)).map(([k, rows]) => [k, rows.filter((r) => r.personId == null || iKopi(r.personId))]),
@@ -153,6 +156,8 @@ export function byggKopi(
     bogNrBy: pick(ul.bogNrBy, iKopi),
     adelsnavne: ul.adelsnavne,
     slaegtsnavn: ul.slaegtsnavn,
+    slaegtsnavne: ul.slaegtsnavne,
+    presensSlaegter: ul.presensSlaegter,
     // Skilsmisser er nøglet på family-id uden »f«; kun familier, hvis union bæres.
     skilsmisser: ul.skilsmisser == null ? ul.skilsmisser : pick(ul.skilsmisser, (k) => unionIder.has(`f${k}`)),
     foedenavne: ul.foedenavne == null ? ul.foedenavne : pick(ul.foedenavne, iKopi),

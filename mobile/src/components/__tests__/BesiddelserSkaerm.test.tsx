@@ -12,7 +12,7 @@ afterEach(() => useStore.setState(useStore.getInitialState(), true));
 it('viser hentefejl med genforsøg på godskortet og tom-besked efter en tom succes', () => {
   const genhentGeo = jest.fn(async () => {});
   useStore.setState({ status: 'ready', source: 'live', geoLoaded: true, geoFejl: true, genhentGeo });
-  render(<BesiddelserSkaerm />);
+  render(<BesiddelserSkaerm slug="reventlow" />);
   fireEvent.press(screen.getByText('Kort'));
 
   expect(screen.getByText('Kunne ikke hente steder')).toBeOnTheScreen();

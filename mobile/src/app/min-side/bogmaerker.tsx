@@ -9,12 +9,14 @@ import { LoadGate } from '@/components/LoadGate';
 import { TopBar } from '@/components/TopBar';
 import { Body, BtnLabel, Serif } from '@/components/Typography';
 import { useFaellesBogmaerker } from '@/navigation/BogmaerkerProvider';
+import { aarOgSlaegt } from '@/data/slaegter';
 import { useStore } from '@/store/useStore';
 import { Border, Colors, Space } from '@/theme/tokens';
 
 export default function BogmaerkerScreen() {
   const router = useRouter();
   const model = useStore((s) => s.model);
+  const slaegter = useStore((s) => s.slaegter);
   const { ids, canSave, fejl, genindlaes } = useFaellesBogmaerker();
 
   const people = useMemo(
@@ -64,7 +66,7 @@ export default function BogmaerkerScreen() {
                 <InitialBadge name={p.name} size={42} bg={Colors.surfaceSunken} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Serif size={18} style={{ lineHeight: 19 }}>{p.name}</Serif>
-                  {p.years ? <Body size={11.5} color={Colors.inkMuted}>{p.years}</Body> : null}
+                  {aarOgSlaegt(p, model, slaegter) ? <Body size={11.5} color={Colors.inkMuted}>{aarOgSlaegt(p, model, slaegter)}</Body> : null}
                 </View>
                 <Serif size={18} color="#bcae93">›</Serif>
               </Pressable>
