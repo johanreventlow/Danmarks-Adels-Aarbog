@@ -248,6 +248,11 @@ op_godkend() { valg_person S A; W="SELECT bogtekst_test.godkend('rettelse');"; }
 # 5. To sletninger, der begge rører F's post.
 op_to_poster() { valg_post S liste1 'L1#1'; valg_post W liste1 'L1#1'; W=$(slet W); }
 op_person_post() { valg_person S A; valg_post W liste1 'L1#1'; W=$(slet W); }
+efter_person_post() {
+  [ "$1" = s ] || return 0
+  a "UPDATE bogtekst_test.valg SET sha=bogtekst_test.se(navn)->>'sha256' WHERE navn='W'; BEGIN; $(slet W) COMMIT;" >/dev/null || fejl "W kan ikke slette posten bagefter"
+  skal 'F-posten bagefter' "$(a "SELECT verbatim_text ~ '^█+$' FROM private.source_observation b JOIN private.source_record_anchor_event x ON x.occurrence_id=b.occurrence_id AND x.decision_status='accepted' WHERE x.source_record_id=bogtekst_test.post('liste1','L1#1') AND b.parent_observation_id IS NULL AND b.observation_kind NOT LIKE 'header%'")" t
+}
 # 7. Kildepersonen får en profil imens.
 op_profil() {
   valg_ubundet S
@@ -286,12 +291,12 @@ sag rettelse        w op_rettelse           n:daa-reimport:-883001:t5-source-tex
 sag rettelse        s op_rettelse           n:daa-reimport:-883001:t5-source-text-revision                 OK                               REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED -                                        S
 sag rettelse_person w op_rettelse_person    n:daa-reimport:-883001:t5-source-text-revision                 PURGE_PREVIEW_AENDRET            OK                                     OK                                       -
 sag rettelse_person s op_rettelse_person    n:daa-reimport:-883001:t5-source-text-revision                 'PURGE_BLOKERET: aaben_batch'    OK                                     -                                        - L7
-# 5. En anden sletning. person_post_s: W læste A's kildepersonaer, før hun blev slettet, og regner derfor den samme sum; posten dækkes, som
-# hun så det. Begynder W først bagefter, er summen en anden, og W afvises.
+# 5. En anden sletning. person_post_s: S har også dækket det manifest, der ligger som tekst i godkendelsen, så W's plan er en anden end den, hun
+# så. W afvises og kan slette posten med en ny forhåndsvisning (efter_person_post), også når A er væk.
 sag to_poster       w op_to_poster          n:daa-reimport:-990061:rygrad-relation-v1                      BOGTEKST_PREVIEW_AENDRET         OK                                     OK                                       W
 sag to_poster       s op_to_poster          n:daa-reimport:-990061:rygrad-relation-v1                      OK                               BOGTEKST_PREVIEW_AENDRET               -                                        S
 sag person_post     w op_person_post        n:daa-reimport:-990061:rygrad-relation-v1                      PURGE_PREVIEW_AENDRET            OK                                     OK                                       W
-sag person_post     s op_person_post        n:daa-reimport:-990061:rygrad-relation-v1                      OK                               OK                                     -                                        S
+sag person_post     s op_person_post        n:daa-reimport:-990061:rygrad-relation-v1                      OK                               BOGTEKST_PREVIEW_AENDRET               -                                        S
 # 6. En ny godkendelse af listen. godkend_s viser, at S holder skriverlåsen, når den dækker, ikke hvilket trin der tog den: personsletningen
 # tager den både lige efter kontraktlåsen og i L4. At importrækkerne låses tidligt, vises af luk_s.
 sag godkend         w op_godkend            n:daa-reimport-writer:-883001:t5-source-text-revision          PURGE_PREVIEW_AENDRET            OK                                     'PURGE_BLOKERET: aaben_batch'            -
