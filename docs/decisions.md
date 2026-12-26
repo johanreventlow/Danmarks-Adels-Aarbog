@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
+
+**Ikke merget.** Ligger i `livskrydstjek.py`, som ældre udgaver er fælles om. Ingen databaseændring.
+
+- **Problemet:** Modellens fødsels- og dødsår skrives kun som oplysning, når opdelingen læser det samme år. Dens læsning er stram for at beskytte dem, der kan leve, og siger
+  »ved ikke« ved ethvert ukendt ord efter årstallet. I Ahlefeldt-bogen stod 150 fødsler og 280 dødsfald derfor kun i teksten, uden at noget var forkert.
+- **Reglen:** Er alle årstal i posten senest 1850, kan ingen i den leve, og kun rigtigheden er på spil. Så er året bekræftet, når mærket står præcis én gang i personens eget
+  afsnit før vielsen, ingen anden er nævnt før det, leddet har ét årstal uden tvivl, og det er samme år som modellens. Et kors, opdelingen selv tvivler på, bekræftes aldrig.
+- **Måling:** 225 datoer mere (90 fødsler og 135 dødsfald). 30 tilfældige er læst mod bogen, og alle var rigtige. Nyere poster læses som før; de datoer, der mangler dér, sættes i Redaktionen.
+
 ## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
 
 **Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (`private.foraelder_vielser`).

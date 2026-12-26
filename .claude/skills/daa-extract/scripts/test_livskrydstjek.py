@@ -55,3 +55,31 @@ def test_et_kors_der_kan_vaere_en_andens_er_uafklaret():
     p = post(EGEN)
     p["liv"]["kun_doedskors"] = True
     assert uafklarede([c("person.death", "† 1699")], p) == {0}
+
+
+def test_gammel_post_bekraeftes_af_en_enklere_laesning():
+    # Den stramme læsning kender ikke »preussisk«, »her« eller »falden«; i en post, hvor alle årstal er senest 1850, kan ingen leve.
+    for tekst, praedikat, vaerdi, forkert in (
+        ("2. Ole Prøve til Prøvegaard, f. 6 Maj 1692 i Prøveby, preussisk Lieutenant. [Testby.]", "person.birth", "f. 6 Maj 1692", "f. 6 Maj 1693"),
+        ("5. Per Prøve, f. 7 Jan. 1710; 1725 immatr. i Testby, 1728 i Prøveby † her 17 Aug. 1732.", "person.death", "† her 17 Aug. 1732", "† 1728"),
+        ("3. Per Prøve, falden ved Prøvebjerg 10 Okt. 1471.", "person.death", "falden ved Prøvebjerg 10 Okt. 1471", "falden 1417"),
+    ):
+        p = post(tekst)
+        assert uafklarede([c(praedikat, vaerdi)], p) == set(), tekst
+        assert uafklarede([c(praedikat, forkert)], p) == {0}, tekst
+
+
+def test_nyere_post_beholder_den_stramme_laesning():
+    assert uafklarede([c("person.birth", "f. 6 Maj 1892")], post("2. Ole Prøve, f. 6 Maj 1892 i Prøveby, preussisk Lieutenant.")) == {0}
+    assert uafklarede([c("person.death", "† her 1732")], post("2. Ole Prøve † her 1732; Gaarden solgtes 1851.")) == {0}
+
+
+def test_gammel_post_med_tvivl_eller_en_anden_person_er_uafklaret():
+    for tekst, vaerdi in (
+        ("2. Ole Prøve, solgte Godset med sin Hustru Else Fiktiv † her 1360.", "† her 1360"),          # hvem døde?
+        ("2. Ole Prøve † her 21 Sept. 1690(?).", "† her 21 Sept. 1690(?)"),
+        ("2. Ole Prøve † her 1690, efter andre falden 1692.", "† her 1690"),                              # to mærker
+        ("2. Ole Prøve † her 1608 eller 1609.", "† her 1608 eller 1609"),
+        ("2. Ole Prøve, boede her; gift 1670 m. Else Fiktiv † her 1710.", "† her 1710"),                 # efter vielsen
+    ):
+        assert uafklarede([c("person.death", vaerdi)], post(tekst)) == {0}, tekst
