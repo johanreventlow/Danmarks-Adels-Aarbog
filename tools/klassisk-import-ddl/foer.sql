@@ -57,6 +57,7 @@ BEGIN
   END IF;
   FOR r IN SELECT * FROM (VALUES
     -- SYNK summer
+    ('private.bogtekst_steder()','c2278fa835274021ae9b6bad5626f5a4','search_path=pg_catalog, public, private',true,false),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','fe181d22617cf67c9cc5521dfeec1573','search_path=pg_catalog, public, private',true,false),
     ('private.creation_import_capture()','a75f44ecfcb5aa4d7a2238474596e4bd','search_path=pg_catalog, private',true,false),
     ('private.creation_import_tabelklasse()','240b6cc46d67704cb67b17732919419c','search_path=pg_catalog, public, private',true,false),
@@ -64,6 +65,7 @@ BEGIN
     ('private.foraeldre_par_vaerdi_ok(jsonb)','3f13d57da839c8084258b837c4b4b3f5','search_path=pg_catalog',true,false),
     ('private.import_daekning(uuid)','7514b82217c79678dad288b9d39697d9','search_path=pg_catalog, public, private',true,false),
     ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','7a60cecd69af9ad5307990051126f5fc','search_path=pg_catalog, public, private',true,false),
+    ('private.person_purge_inventar()','1012451163fc54d89550794c5f989089','search_path=pg_catalog, public, private',true,false),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)','60275fc1a511fc618fc59a64816b5948','search_path=pg_catalog, public, private',true,false),
     ('private.validate_reimport_authorization_payload(jsonb,jsonb)','3bcffd7e69bc2510c8d6e361f4e88911','search_path=pg_catalog',true,false),
     ('private.validate_reimport_writer_config(jsonb)','3f55d47412a203c076812c7048a5ef9a','search_path=pg_catalog',true,false),

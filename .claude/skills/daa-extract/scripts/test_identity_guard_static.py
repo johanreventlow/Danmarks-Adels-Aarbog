@@ -35,11 +35,11 @@ ALLOWLIST = {
     # Trin 7b L1b Task 7 (pr2-afgoerelser B25: oprettelsesgaten): S5's writer kalder kernen med person_create i to grene,
     # stamtavle (med persona-placering) og uden_koordinat.
     ("schema.sql", "red_apply_reimport_person_from_persona", "person_create"): 2,
-    ("db-migrations.sql", "red_apply_reimport_person_from_persona", "person_create"): 2,
+    ("db-migrations.sql", "red_apply_reimport_person_from_persona", "person_create"): 4,   # to i L1b's blok, to i klassisk-import
     # Trin 7b L1b Task 11 (pr2-afgoerelser B36b, B25): S6's spouse_create binder ægtefællens persona til den nye person (person_create).
     ("schema.sql", "red_apply_reimport_spouse_create", "person_create"): 1,
-    # 7b L1b-rester: 2 = L1b's blok og kopien i blokken import-l1b-rester; ingen ny kalder.
-    ("db-migrations.sql", "red_apply_reimport_spouse_create", "person_create"): 2,
+    # 3 = L1b's blok og kopierne i blokkene import-l1b-rester og klassisk-import; ingen ny kalder.
+    ("db-migrations.sql", "red_apply_reimport_spouse_create", "person_create"): 3,
     # Trin 7b L1b Task 8 (pr2-afgoerelser B8, R8a-R8e): regelafgoerelser for identitet; writeren er eneste kalder af import_regel.
     ("schema.sql", "red_apply_reimport_identity_rule", "import_regel"): 1,
     ("db-migrations.sql", "red_apply_reimport_identity_rule", "import_regel"): 2,   # 7b L1b-rester: kopi i blokken import-l1b-rester (K2), ingen ny kalder

@@ -30,10 +30,10 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=624b793af0350f7c467d12f558bfc56465899fadd327a9b67e6163c36de9129b
-SHA_FOER=a2939aa4318ab3f0a3227bfaf3974b6217894d0e58f2b63ff2c4dc85e08d1f0c
-SHA_FORTRYD=4c1f7628215a1e91f191ec2d194948bec1ab8fbdfeef3b45876f58f1b8baa465
-SHA_ENHED=d3741d21bb010dbc40f09f49bc5fc5fcc7db8a6fc39ddc427c5f281c4e9e7dea
+SHA_BLOK=46253d560d2810d3382a9d130dd787f7adc141eac2ae7b580eeb2ef158b6caff
+SHA_FOER=ed4791c3b087fdeecf84930b637ab72a469a10d7792ba0051f0008c014fc0abc
+SHA_FORTRYD=c1ca8cf9cb00f12f8d0ffb6c893097a11a7a7803ab039eccc43eca886124540d
+SHA_ENHED=6f5edfe4ae7d125efe8c2d61b611437122e727db7fc0794c7c8e994e8289bed4
 GRAENSE_BLOK=5000    # ms, fra blokkens start til lige før COMMIT i generalprøven: så længe kan en sletning og importvisningerne vente
 GRAENSE_LAAS=1000    # ms, tilbagerulningen i generalprøven
 # De eksisterende tabeller, der låses helt til COMMIT (AccessExclusiveLock); kun importen, dens visninger og sletninger bruger dem, ingen læser.

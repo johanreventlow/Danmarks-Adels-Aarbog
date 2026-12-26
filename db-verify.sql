@@ -13586,7 +13586,8 @@ BEGIN
   -- 7b L1b PR 3 (Task 16a): L1b-slettetilladelse (slettetilladelsens pk, handling ingen).
   -- 7b L1b PR 3 (Task 16b): L1b-disposition/L1b-udskudt nulstil og L1b-fortrydelse slet (B54, B55).
   -- 7b L1b PR 3 (Task 16b fix-runde 4): L1b-prom-import-naer (B55a) og L1b-prom-import-fam (B55b), slet egen i fase 2c.
-  IF v_hash IS DISTINCT FROM 'b1f89646f2e03f4c3e0eb4a117ab58b2' THEN
+  -- klassisk-import (2026-12-26): NY-D fik relation_persona_profile.vielsesform (skriverens profil, handling ingen).
+  IF v_hash IS DISTINCT FROM 'ddf1b760fc5e25ce2b21c1e8fb7a5123' THEN
     RAISE EXCEPTION 'PURGE_INVENTAR_HASH: person_purge_inventar';
   END IF;
 END $purge_verify_inventory_hash$;
@@ -16162,7 +16163,7 @@ BEGIN
     -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
     -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
     ('private.creation_import_tabelklasse()','5e3c0b233e0382e80a2fc3db7e990380','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_inventar()','1012451163fc54d89550794c5f989089','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_inventar()','b94e1c154f83a0f0e6b51363908fc6a4','search_path=pg_catalog, public, private',NULL),
     ('private.reject_evidence_mutation()','51c88e084c4fea5ac05335ea7ee318b9','search_path=pg_catalog, public, private',NULL),
     ('private.reject_narrative_publication_event_mutation()','6f84d3ba7027feeec2866e37d734d2ec','search_path=pg_catalog, public, private',NULL),
     ('private.creation_import_slettetilladte_tabeller()','77e78c992fb35192801e36f2fb227689','search_path=pg_catalog, public, private',NULL),
@@ -17461,7 +17462,7 @@ BEGIN
     ('private.bogtekst_samme_raekke(text)','fa2f39f1c155a61864d2757624c8df40','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_soegenavne(bigint,uuid[])','4be479b016a3e7730fa4e6ed7c4d68f0','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_sorte_felter(text)','1e7b26413c2b36a011f96311b89df26d','search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_steder()','c2278fa835274021ae9b6bad5626f5a4','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_steder()','0446c4fbc4ac507e66aafe153128e4cf','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_udfoer(jsonb)','7c607ad2934516332cba41bdcbbd4a66','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_udgiv_igen(uuid[])','ff3d597bfac65dd9c8e7e5882c291830','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_ukendte_fund(jsonb,jsonb)','847c91b59a1e456e5df3391adf0638c5','search_path=pg_catalog, public, private',true,false),
@@ -17590,6 +17591,7 @@ BEGIN
     ('private.aegteskabsoverskrift(text)','2d596738ffc5088cadd6b7727acd2144','search_path=pg_catalog',false,false),
     ('private.barn_ordinal_af_overskrift(jsonb,integer,text)','4f678b2122ed932277170058f8d49a95','search_path=pg_catalog, private',true,false),
     ('private.barn_overskrift(bigint,text)','299b023bfb2243521c57043086e5697b','search_path=pg_catalog, private',true,false),
+    ('private.bogtekst_steder()','0446c4fbc4ac507e66aafe153128e4cf','search_path=pg_catalog, public, private',true,false),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','dc7c309b043d9fe65b2617631399e154','search_path=pg_catalog, public, private',true,false),
     ('private.creation_import_capture()','64f68dfe5039906ce45656e7bf130bd9','search_path=pg_catalog, private',true,false),
     ('private.creation_import_tabelklasse()','5e3c0b233e0382e80a2fc3db7e990380','search_path=pg_catalog, public, private',true,false),
@@ -17610,6 +17612,7 @@ BEGIN
     ('private.kraev_samme_person_mulig(uuid,jsonb)','0002e0ed0ed7762dde48f1bb180f994b','search_path=pg_catalog, public, private',true,false),
     ('private.navn_uden_titel(text)','6e5f29e9c3bda8a17d87703d9c24887a','search_path=pg_catalog, private',false,false),
     ('private.person_from_persona_grundlag_v2(text,integer[],integer[],boolean,integer,integer)','2706f3d2f1022d896662cde5e7217144','search_path=pg_catalog, private',true,false),
+    ('private.person_purge_inventar()','b94e1c154f83a0f0e6b51363908fc6a4','search_path=pg_catalog, public, private',true,false),
     ('private.persona_liv_v2(uuid)','cf8abdd9db800726444a8ad7464c25bb','search_path=pg_catalog, public, private',true,false),
     ('private.relation_book_ordinal_klassisk(text)','06597bdf65f459deb5d4e32995cef2f7','search_path=pg_catalog',false,false),
     ('private.relation_child_ref_flok(text)','50a5ed813032bf521b2814b9944d61cb','search_path=pg_catalog',false,false),
