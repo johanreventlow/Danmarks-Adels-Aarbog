@@ -1954,9 +1954,15 @@ BEGIN
   PERFORM pg_temp.skal('overskrift valgt',pg_temp.stykker(v,'private.source_observation',v_o,v_tekst)::text,'{hel}');
   PERFORM pg_temp.skal('overskrift valgt forekomst',pg_temp.stykker(v,'private.source_record_occurrence',v_occ,v_tekst)::text,ARRAY[v_tekst]::text);
   PERFORM pg_temp.skal('overskrift valgt etiketter',pg_temp.etiketter(private.bogtekst_preview_fra_plan(bogtekst_test.id('A'),pg_temp.personaer('A'),v),'overskrift_kopi'),'generation_label_raw true,kuld_label false,section_path#{1} true');
+  -- Også når der intet navn er at søge på.
+  PERFORM pg_temp.skal('overskrift valgt etiketter uden navn',pg_temp.etiketter(private.bogtekst_preview_fra_plan(NULL,'{}',v),'overskrift_kopi'),'generation_label_raw true,kuld_label false,section_path#{1} true');
   PERFORM pg_temp.skal('overskrift valgt kopier',pg_temp.kopier(v,'header-evidence:fixture-hdr:900'),'private.reimport_authorization json_hel,private.reimport_event json_hel');
   -- En valgt etiket: dens led i importens element og i udgivelsens tilstand følger med, og kun det.
   SELECT p.id INTO STRICT v_m FROM private.source_record_placement p WHERE p.source_record_id=bogtekst_test.uid('record1_B');
+  -- Postens tidligere placering med samme afsnit er et andet sted og en anden linje på listen.
+  PERFORM set_config('session_replication_role','replica',true);
+  UPDATE private.narrative_publication_event SET after_state=jsonb_insert(after_state,'{provenance,placements,-1}',(after_state#>'{provenance,placements,0}')||jsonb_build_object('record_placement_id',gen_random_uuid()),true) WHERE source_record_id=bogtekst_test.uid('record1_B');
+  PERFORM set_config('session_replication_role','origin',true);
   SELECT coalesce(jsonb_agg(to_jsonb(p)),'[]') INTO v FROM private.bogtekst_plan('{}','{}',jsonb_build_array(jsonb_build_object('tabel','private.source_record_placement','pk',jsonb_build_object('id',v_m),'kolonne','section_path#{1}'))) p;
   PERFORM pg_temp.skal('overskrift valgt etiket',(SELECT string_agg(DISTINCT x->>'tabel'||' '||(x->>'kolonne')||' '||(x->>'regel'),', ' ORDER BY x->>'tabel'||' '||(x->>'kolonne')||' '||(x->>'regel')) FROM jsonb_array_elements(v) x),
     'private.narrative_publication_event after_state#{provenance,placements,0,section_path,1} hel, private.narrative_publication_event before_state#{provenance,placements,0,section_path,1} hel, private.reimport_authorization authorized_elements#{record-placement:L1#3,section_path,1} hel, private.reimport_event payload#{section_path,1} hel, private.source_record_placement section_path#{1} hel');
@@ -1975,6 +1981,13 @@ BEGIN
   v:=pg_temp.plan(pg_temp.personaer('A'));
   PERFORM pg_temp.skal('overskrift bundet',pg_temp.stykker(v,'private.source_observation',v_o,v_tekst)::text,'{hel}');
   PERFORM pg_temp.skal('overskrift bundet forekomst',pg_temp.stykker(v,'private.source_record_occurrence',v_occ,v_tekst)::text,ARRAY[v_tekst]::text);
+  -- En overskrift i samme forekomst som B's post gør ikke posten til A's, heller ikke når A's omtale i den er primær.
+  PERFORM set_config('session_replication_role','replica',true);
+  INSERT INTO private.source_observation SELECT x.* FROM private.source_observation b CROSS JOIN LATERAL jsonb_populate_record(b,jsonb_build_object('id',gen_random_uuid(),'occurrence_id',(SELECT occurrence_id FROM private.source_observation WHERE id=bogtekst_test.uid('helpost1_B')))) x WHERE b.id=v_o RETURNING id INTO v_occ;
+  INSERT INTO private.source_mention(observation_id,mention_kind,char_from,char_to,verbatim_text,created_run_id) SELECT v_occ,'person',0,7,'Zaxaria',extraction_run_id FROM private.source_observation WHERE id=v_o RETURNING id INTO v_m;
+  INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal) VALUES (bogtekst_test.uid('persona1_A'),v_m,'primary',92);
+  PERFORM set_config('session_replication_role','origin',true);
+  PERFORM pg_temp.skal('overskrift over B''s post',pg_temp.stykker(pg_temp.plan(pg_temp.personaer('A')),'private.source_observation',bogtekst_test.uid('helpost1_B'),'')::text,NULL);
   PERFORM pg_temp.skal('overskrift bundet kopier',pg_temp.kopier(v,'header-evidence:fixture-hdr:900'),'private.reimport_authorization json_hel,private.reimport_event json_hel');
 END $t$;
 ROLLBACK;
@@ -1994,6 +2007,85 @@ BEGIN
   IF (SELECT count(*) FROM jsonb_object_keys(v_n))<>3 THEN RAISE EXCEPTION 'TEST_FAILED spor: ventede tre poster i fixturen'; END IF;
 END $t$;
 \echo OK spor
+
+-- kopierne: hver nøgle, planen følger ud til en kopi, for sig: ældre udgaver og slettede hændelser i loggen, importens skriveliste, et
+-- gammelt manifest, et element om en familie, en påstand i en andens element og en fortrudt imports rækker. Uden binding falder en
+-- kopi tilbage på kontrollisten; derfor ses en manglende nøgle kun her. Modprøverne er det, der ikke må dækkes: en hændelse, hvis plads
+-- ikke passer med teksten, og en påstand, som en umærket bog også er kilde til.
+CREATE FUNCTION pg_temp.celler(p_plan jsonb,p_tabel text,p_id text,p_rod text DEFAULT NULL) RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg(k,', ' ORDER BY k COLLATE "C") FROM (SELECT (x->>'kolonne')||' '||(x->>'regel') AS k FROM jsonb_array_elements(p_plan) x WHERE x->>'tabel'=p_tabel AND x#>>'{pk,id}'=p_id AND (p_rod IS NULL OR split_part(x->>'kolonne','#',1)=p_rod)) q $$;
+BEGIN;
+DO $t$
+DECLARE v jsonb; v_a bigint; v_f public.narrative%ROWTYPE; v_fra int; v_h bigint; v_saet bigint; v_gl bigint; v_del bigint; v_nabo bigint; v_w bigint; v_m uuid; v_fam bigint; v_krav bigint; v_paa bigint[]; v_i uuid;
+BEGIN
+  PERFORM set_config('session_replication_role','replica',true);
+  SELECT id INTO STRICT v_a FROM public.narrative WHERE source_id=bogtekst_test.id('liste1') AND subjekt_type='person' AND subjekt_id=bogtekst_test.id('A');
+  SELECT * INTO STRICT v_f FROM public.narrative WHERE source_id=bogtekst_test.id('liste2') AND subjekt_type='person' AND subjekt_id=bogtekst_test.id('F');
+  v_fra:=strpos(v_f.tekst,'Zaxaria')-1;
+  SELECT min(id) INTO v_saet FROM public.change_set;
+  -- Loggen: en ældre udgave af A's biografi, en slettet hændelse i den og en slettet i F's med en plads, der ikke passer.
+  INSERT INTO public.change_event(change_set_id,seq,tabel,row_pk,op,foer,efter) VALUES (v_saet,9001,'narrative',jsonb_build_object('id',v_a),'UPDATE',jsonb_build_object('id',v_a,'tekst','Zaxaria i en ældre udgave'),jsonb_build_object('id',v_a,'tekst','Zaxaria i en ældre udgave')) RETURNING id INTO v_gl;
+  INSERT INTO public.change_event(change_set_id,seq,tabel,row_pk,op,foer) VALUES (v_saet,9002,'haendelse','{"id":990001}','DELETE',jsonb_build_object('id',990001,'narrative_id',v_a,'subjekt_type','person','subjekt_id',bogtekst_test.id('A'),'klausul','Zaxaria','noegle','zaxaria','span_start',0,'span_laengde',7)) RETURNING id INTO v_del;
+  INSERT INTO public.change_event(change_set_id,seq,tabel,row_pk,op,foer) VALUES (v_saet,9003,'haendelse','{"id":990002}','DELETE',jsonb_build_object('id',990002,'narrative_id',v_f.id,'subjekt_type','person','subjekt_id',bogtekst_test.id('F'),'klausul','Zfabian','noegle','zfabian','span_start',v_fra,'span_laengde',7)) RETURNING id INTO v_nabo;
+  INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,span_start,span_laengde,klausul) VALUES ('person',bogtekst_test.id('F'),v_f.id,'prøve',v_fra,7,'Zfabian') RETURNING id INTO v_h;
+  INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen,foer,efter) SELECT import_id,batch_id,990001,'narrative',jsonb_build_object('id',v_a),'UPDATE',klasse,false,jsonb_build_object('id',v_a,'tekst','Zaxaria før importen'),NULL
+    FROM private.creation_import_write WHERE import_id=bogtekst_test.uid('import_udgivet') ORDER BY id LIMIT 1 RETURNING id INTO STRICT v_w;
+  UPDATE private.reimport_authorization SET import_metadata=jsonb_build_object('gammelt','{"poster":{"L1#2":"Zaxaria"}}','andet','{"poster":{"L1#22":"Zbodil"}}') WHERE id=(SELECT id FROM private.reimport_authorization WHERE source_id=bogtekst_test.id('liste1') ORDER BY id LIMIT 1) RETURNING id INTO v_m;
+  -- To hændelser: en families element, der kun nævner A blandt børnene, og et i F's element med én påstand om A.
+  SELECT i.interpretation_key INTO STRICT v_i FROM private.interpretation i WHERE i.source_persona_id=bogtekst_test.uid('persona1_A') AND i.predicate='person.birth' LIMIT 1;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) SELECT batch_id,'family_create:prøve','family_create',jsonb_build_object('principal_persona_key','en-anden','born',jsonb_build_array(jsonb_build_object('persona_key',(SELECT persona_key FROM private.source_persona WHERE id=bogtekst_test.uid('persona1_A'))))),after_sha256
+    FROM private.reimport_event WHERE element_id='source-evidence:L1#1' ORDER BY id LIMIT 1 RETURNING id INTO v_fam;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) SELECT batch_id,'interpretation-proposal:L1#1','interpretation_proposal',jsonb_build_object('claims','[{"claim_id":"c1"},{"claim_id":"c2"}]'::jsonb,'result_receipt',jsonb_build_object('claims',jsonb_build_array(jsonb_build_object('claim_id','c1','interpretation_key',gen_random_uuid()),jsonb_build_object('claim_id','c2','interpretation_key',v_i)))),after_sha256
+    FROM private.reimport_event WHERE element_id='source-evidence:L1#1' ORDER BY id LIMIT 1 RETURNING id INTO v_krav;
+  -- Af A's to påstande har den ene nu også stamtavlen som kilde.
+  SELECT array_agg(DISTINCT p.target_id ORDER BY p.target_id) INTO v_paa FROM private.interpretation_promotion p JOIN private.interpretation i ON i.id=p.interpretation_id WHERE p.target_type='assertion' AND i.source_persona_id IN (bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A'));
+  PERFORM pg_temp.skal('kopierne påstande',cardinality(v_paa)::text,'2');
+  INSERT INTO public.citation(assertion_id,source_id) VALUES (v_paa[1],bogtekst_test.id('stamtavle'));
+  PERFORM set_config('session_replication_role','origin',true);
+
+  v:=pg_temp.plan(pg_temp.personaer('A'));
+  PERFORM pg_temp.skal('kopierne log',pg_temp.celler(v,'public.change_event',v_gl::text),'efter#{tekst} hel, foer#{tekst} hel');
+  PERFORM pg_temp.skal('kopierne slettet hændelse',pg_temp.celler(v,'public.change_event',v_del::text),'foer#{date_raw} hel, foer#{klausul} hel, foer#{noegle} hel');
+  PERFORM pg_temp.skal('kopierne slettet hændelse uden plads',pg_temp.celler(v,'public.change_event',v_nabo::text),NULL);
+  PERFORM pg_temp.skal('kopierne hændelse uden plads',pg_temp.celler(v,'public.haendelse',v_h::text),NULL);
+  PERFORM pg_temp.skal('kopierne skriveliste',pg_temp.celler(v,'private.creation_import_write',v_w::text),'foer#{tekst} hel');
+  PERFORM pg_temp.skal('kopierne manifest',pg_temp.celler(v,'private.reimport_authorization',v_m::text,'import_metadata'),'import_metadata#{gammelt} hel');
+  PERFORM pg_temp.skal('kopierne familie',pg_temp.celler(v,'private.reimport_event',v_fam::text),'payload json_hel');
+  PERFORM pg_temp.skal('kopierne påstand i F''s element',pg_temp.celler(v,'private.reimport_event',v_krav::text),'payload json_tekst, payload#{claims,1} json_hel');
+  PERFORM pg_temp.skal('kopierne påstand med umærket kilde',pg_temp.celler(v,'public.assertion',v_paa[1]::text),NULL);
+  PERFORM pg_temp.skal('kopierne påstand',pg_temp.celler(v,'public.assertion',v_paa[2]::text),'date_raw hel, vaerdi_tekst hel');
+END $t$;
+ROLLBACK;
+-- F's post i den fortrudte import: et valgt sted følger med til kopien af hans biografi, når den er lig posten, og kun da. Rettes en
+-- post for anden gang, er den forrige rettelse også en ældre udgave og dækkes helt.
+BEGIN;
+DO $t$
+DECLARE v_obs uuid; v_t text; v_fund jsonb; r record; v_gl uuid; v_ny uuid; v jsonb;
+BEGIN
+  SELECT b.id,b.verbatim_text INTO STRICT v_obs,v_t FROM private.source_record q CROSS JOIN private.bogtekst_postens_forekomster(q.id) f(id) JOIN private.source_observation b ON b.occurrence_id=f.id AND b.parent_observation_id IS NULL AND b.observation_kind NOT LIKE 'header%'
+   WHERE q.source_id=bogtekst_test.id('liste2') AND q.record_key='bt-f/1';
+  v_fund:=jsonb_build_array(jsonb_build_object('tabel','private.source_observation','pk',jsonb_build_object('id',v_obs),'kolonne','verbatim_text','fra',strpos(v_t,'Zaxaria')-1,'til',strpos(v_t,'Zaxaria')+6));
+  PERFORM set_config('session_replication_role','replica',true);
+  FOR r IN SELECT * FROM (VALUES (v_t,(strpos(v_t,'Zaxaria')-1)||'-'||(strpos(v_t,'Zaxaria')+6)),('En anden tekst om Zfabian og Zaxaria og flere',NULL)) x(tekst,vil) LOOP
+    UPDATE private.creation_import_fortrydelse_raekke SET raekke=jsonb_set(raekke,'{tekst}',to_jsonb(r.tekst)) WHERE tabel='narrative' AND raekke->>'tekst'=v_t;
+    PERFORM pg_temp.skal('kopierne fortrudt biografi',(SELECT string_agg(fra||'-'||til,',') FROM private.bogtekst_plan('{}','{}',v_fund) WHERE tabel='private.creation_import_fortrydelse_raekke' AND kolonne='raekke#{tekst}'),r.vil);
+  END LOOP;
+  -- Personaens egne rækker findes på det person-id, den var koblet til.
+  PERFORM pg_temp.skal('kopierne fortrudt profil',(SELECT string_agg(DISTINCT p.pk->>'tabel',',') FROM private.source_persona x CROSS JOIN private.bogtekst_plan(ARRAY[x.id],'{}','[]') p
+    WHERE x.source_id=bogtekst_test.id('liste2') AND x.persona_key='rygrad:bt-a/1' AND p.tabel='private.creation_import_fortrydelse_raekke' AND p.regel='json_hel' AND p.pk->>'tabel' IN ('person','narrative','person_external_id')),'narrative,person,person_external_id');
+  -- Er F's biografi ikke bundet til den berørte post, vises den også uden et navn.
+  DELETE FROM private.narrative_record_publication WHERE narrative_id=(SELECT id FROM public.narrative WHERE source_id=bogtekst_test.id('liste2') AND subjekt_type='person' AND subjekt_id=bogtekst_test.id('F'));
+  PERFORM pg_temp.skal('kopierne biografi uden binding',(SELECT string_agg(k#>>'{pk,id}',',') FROM jsonb_array_elements(private.bogtekst_preview_fra_plan(NULL,'{}',pg_temp.plan(pg_temp.personaer('A')))->'kontrol') k WHERE k->>'grund'='biografi_uden_binding'),
+    (SELECT id::text FROM public.narrative WHERE source_id=bogtekst_test.id('liste2') AND subjekt_type='person' AND subjekt_id=bogtekst_test.id('F')));
+  SELECT id INTO STRICT v_gl FROM private.source_observation_text WHERE observation_id=bogtekst_test.uid('helpost1_F');
+  INSERT INTO private.source_observation_text(observation_id,rendition_id,version,verbatim_text,char_from,char_to,is_preferred,supersedes_id) SELECT observation_id,rendition_id,version+1,verbatim_text||' Rettet igen.',char_from,char_to,true,id FROM private.source_observation_text WHERE id=v_gl RETURNING id INTO v_ny;
+  PERFORM set_config('session_replication_role','origin',true);
+  v:=pg_temp.plan(pg_temp.personaer('A'));
+  PERFORM pg_temp.skal('kopierne forrige rettelse',pg_temp.celler(v,'private.source_observation_text',v_gl::text),'verbatim_text hel');
+  PERFORM pg_temp.skal('kopierne nyeste rettelse',pg_temp.celler(v,'private.source_observation_text',v_ny::text),NULL);
+END $t$;
+ROLLBACK;
+\echo OK kopierne
 
 -- umaerket: intet i stamtavlen er med, heller ikke dens biografi eller loggens kopi af den; dens poster står under »bliver«. Er ingen
 -- af personens kilder mærket, er planen tom.
@@ -2042,6 +2134,7 @@ BEGIN;
 DO $t$
 BEGIN
   PERFORM pg_temp.skal('navne',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_A')]),'zaxaria,zvita | malurthøj | 1730');
+  PERFORM pg_temp.skal('navne sammensat',(SELECT v->>'sammensatte' FROM private.bogtekst_soegenavne(NULL,ARRAY[bogtekst_test.uid('persona1_A')]) v),'["zaxariazvita"]');
   PERFORM pg_temp.skal('navne kun profilen',pg_temp.navne('{}',bogtekst_test.id('A')),'zaxaria,zvita | malurthøj | 1730');
   PERFORM pg_temp.skal('navne fra omtalen',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_M')]),'timmerdug,zmogens');
   PERFORM pg_temp.skal('navne tom',pg_temp.navne('{}'),'');
@@ -2115,6 +2208,8 @@ BEGIN
   PERFORM pg_temp.skal('navn fra stamtavlen',pg_temp.navne(pg_temp.personaer('A')),'zaxaria,zvita | malurthøj');
   PERFORM pg_temp.skal('intet_navn ord',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A'),bogtekst_test.uid('persona1_M')]),'');
   PERFORM pg_temp.skal('intet_navn',(SELECT string_agg(k->>'grund',',') FROM jsonb_array_elements(private.bogtekst_preview_fra_plan(NULL,ARRAY[bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A')],'[]')->'kontrol') k WHERE k->>'grund'='intet_navn'),'intet_navn');
+  -- En berørt post, planen ikke kunne dække, vises også uden et navn at søge på.
+  PERFORM pg_temp.skal('intet_navn rettet post',pg_temp.grunde(jsonb_build_object('bogtekst',private.bogtekst_preview_fra_plan(NULL,ARRAY[bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A')],pg_temp.plan(ARRAY[bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A')])))->'bogtekst',bogtekst_test.uid('record1_F')),'biografi_aendret,rettet_uden_binding');
 END $t$;
 ROLLBACK;
 \echo OK allerede_daekket
