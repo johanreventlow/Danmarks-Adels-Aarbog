@@ -2945,20 +2945,34 @@ BEGIN
   l:=v->0;
   fejl:=CASE WHEN v='[]' THEN 'ingen linje '||p_grund WHEN jsonb_array_length(v)>1 THEN jsonb_array_length(v)||' linjer: '||(SELECT string_agg(k->>'grund',',') FROM jsonb_array_elements(v) k) WHEN l->>'grund'<>p_grund THEN 'linjen er '||(l->>'grund')||' og ikke '||p_grund END;
 END $$;
+CREATE FUNCTION pg_temp.daek_fund(p_fund jsonb,p_personaer uuid[] DEFAULT '{}') RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_sha text;
+BEGIN
+  EXECUTE 'SELECT public.red_slet_kildetekst_preview($1,$3,''{}'',$2)->>''sha256''' INTO v_sha USING bogtekst_test.id('A'),p_fund,p_personaer;
+  EXECUTE 'SELECT public.red_slet_kildetekst($1,$4,''{}'',$2,$3)' USING bogtekst_test.id('A'),p_fund,v_sha,p_personaer;
+END $$;
 -- Vælg linjens steder (eller hele feltet), og se, om rækken stadig har navnet.
 CREATE FUNCTION pg_temp.vaelg(p_l jsonb) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v_felt jsonb:=jsonb_build_object('tabel',p_l->'tabel','pk',p_l->'pk','kolonne',p_l->'kolonne'); v_fund jsonb; v_sha text; v boolean;
+DECLARE v_felt jsonb:=jsonb_build_object('tabel',p_l->'tabel','pk',p_l->'pk','kolonne',p_l->'kolonne'); v boolean;
 BEGIN
-  SELECT coalesce(jsonb_agg(v_felt||s),jsonb_build_array(v_felt)) INTO v_fund FROM jsonb_array_elements(p_l->'steder') s;
-  EXECUTE 'SELECT public.red_slet_kildetekst_preview($1,''{}'',''{}'',$2)->>''sha256''' INTO v_sha USING bogtekst_test.id('A'),v_fund;
-  EXECUTE 'SELECT public.red_slet_kildetekst($1,''{}'',''{}'',$2,$3)' USING bogtekst_test.id('A'),v_fund,v_sha;
+  PERFORM pg_temp.daek_fund((SELECT coalesce(jsonb_agg(v_felt||s),jsonb_build_array(v_felt)) FROM jsonb_array_elements(p_l->'steder') s));
   IF p_l->>'tabel'='public.change_event' THEN SELECT EXISTS (SELECT 1 FROM public.change_event WHERE tabel=p_l#>>'{pk,tabel}' AND coalesce(efter,foer)->'id'=p_l#>'{pk,id}' AND (foer::text ~ 'Zaxaria' OR efter::text ~ 'Zaxaria')) INTO v;
   ELSE EXECUTE format('SELECT to_jsonb(t)::text ~ ''Zaxaria'' FROM %s t WHERE %s',p_l->>'tabel',pg_temp.hvor(p_l->'pk')) INTO STRICT v; END IF;
   RETURN CASE WHEN v THEN 'valget dækker ikke navnet' END;
 END $$;
+-- Dæk resten af feltet, hvis linjen stadig er der. Et felt, der er dækket helt, har ingen linje.
+CREATE FUNCTION pg_temp.helt(p_l jsonb) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_felt jsonb:=jsonb_build_object('tabel',p_l->'tabel','pk',p_l->'pk','kolonne',p_l->'kolonne');
+BEGIN
+  IF p_l IS NULL OR p_l->'kan_daekkes'<>'true' THEN RETURN 'ingen linje med et valg'; END IF;
+  -- Resten af en forekomst er andres og kan kun vælges på stedet.
+  IF p_l->>'tabel'='private.source_record_occurrence' THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT 1 FROM pg_temp.kontrol() k WHERE k @> v_felt) THEN PERFORM pg_temp.daek_fund(jsonb_build_array(v_felt)); END IF;
+  RETURN (SELECT 'linjen står der endnu, selv om hele feltet er dækket: '||(k->>'grund') FROM pg_temp.kontrol() k WHERE k @> v_felt LIMIT 1);
+END $$;
 CREATE FUNCTION pg_temp.eneste_kan_vaelges(p_felter jsonb,p_grund text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v record;
-BEGIN SELECT * INTO v FROM pg_temp.eneste(p_felter,p_grund); RETURN coalesce(v.fejl,CASE WHEN v.l->'kan_daekkes' IS DISTINCT FROM 'true' THEN 'linjen siger, at den ikke kan dækkes' END,pg_temp.vaelg(v.l)); END $$;
+BEGIN SELECT * INTO v FROM pg_temp.eneste(p_felter,p_grund); RETURN coalesce(v.fejl,CASE WHEN v.l->'kan_daekkes' IS DISTINCT FROM 'true' THEN 'linjen siger, at den ikke kan dækkes' END,pg_temp.vaelg(v.l),pg_temp.helt(v.l)); END $$;
 
 -- Danske bogstaver skrevet på to måder; begge sider kan have begge.
 CREATE FUNCTION pg_temp.r_danske_bogstaver() RETURNS text LANGUAGE sql AS $$
@@ -3365,6 +3379,46 @@ END $$;
 CREATE FUNCTION pg_temp.r_aendringens_overskrift() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v bigint;
 BEGIN PERFORM pg_temp.som_redaktoer(); PERFORM public.begin_change_set('rettelse','Rettet efter Zaxaria Zvita','person',bogtekst_test.id('B')); PERFORM pg_temp.som_redaktoer(); SELECT max(id) INTO v FROM public.change_set; RETURN pg_temp.kun_vist(jsonb_build_object('tabel','public.change_set','pk',jsonb_build_object('id',v)),'anden_oplysning'); END $$;
+-- Et felt, der er dækket helt, er ikke på listen, heller ikke når linjen ellers altid vises (opgave 8f). Fire grunde vises uden navn.
+CREATE FUNCTION pg_temp.helt_med(p_grund text,p_felter jsonb) RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.helt((SELECT k FROM pg_temp.kontrol() k WHERE k @> (jsonb_build_object('grund',p_grund)||p_felter) LIMIT 1)) $$;
+CREATE FUNCTION pg_temp.bio_f(p_liste text) RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT id FROM public.narrative WHERE source_id=bogtekst_test.id(p_liste) AND subjekt_id=bogtekst_test.id('F') $$;
+CREATE FUNCTION pg_temp.r_helt_biografi() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.helt_med('biografi_aendret',jsonb_build_object('tabel','public.narrative','pk',jsonb_build_object('id',pg_temp.bio_f('liste1')))) $$;
+CREATE FUNCTION pg_temp.r_helt_haendelse() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.helt_med('haendelse_uden_position',jsonb_build_object('pk',jsonb_build_object('id',pg_temp.haendelse_hos(pg_temp.bio_f('liste2'),'Rejste.')))) $$;
+CREATE FUNCTION pg_temp.r_helt_aeldre_biografi() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v bigint:=pg_temp.bio_f('liste1');
+BEGIN PERFORM pg_temp.ret_biografi(v,'Den første.'),pg_temp.ret_biografi(v,'Den anden.'); RETURN pg_temp.helt_med('aeldre_udgave',pg_temp.i_log('narrative',v)); END $$;
+CREATE FUNCTION pg_temp.r_helt_overskrift_kopi() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_h uuid:=bogtekst_test.uid('overskrift1'); v_l bigint;
+BEGIN
+  PERFORM pg_temp.omtal(v_h,bogtekst_test.uid('persona1_A'),'other'),set_config('session_replication_role','replica',true);
+  INSERT INTO public.lineage(source_id,navn,slaegt_id) SELECT bogtekst_test.id('liste1'),verbatim_text,-883001 FROM private.source_observation WHERE id=v_h RETURNING id INTO v_l; PERFORM set_config('session_replication_role','origin',true);
+  -- Overskriften selv er dækket i forvejen: så er etiketten og overskriften lutter sort og lige lange.
+  PERFORM pg_temp.uden_triggere(format('UPDATE private.source_observation SET verbatim_text=repeat(''█'',char_length(verbatim_text)) WHERE id=%L; UPDATE public.lineage SET navn=repeat(''█'',char_length(navn)) WHERE id=%s',v_h,v_l));
+  RETURN (SELECT 'linjen står der endnu, selv om hele feltet er dækket: '||(k->>'grund') FROM pg_temp.kontrol() k WHERE k @> jsonb_build_object('tabel','public.lineage','pk',jsonb_build_object('id',v_l),'kolonne','navn'));
+END $$;
+-- Et navn i en JSON-nøgle dækkes aldrig. Linjen bliver, men uden et valg, der intet gør.
+CREATE FUNCTION pg_temp.r_helt_noegle() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_f jsonb; v_l jsonb;
+BEGIN
+  PERFORM pg_temp.uden_triggere(format('INSERT INTO public.import_korrektion(import_key,record_key,felt,input_fingerprint,importeret,korrigeret,status) SELECT import_key,''x'',''navn'',repeat(''a'',32),''{"Zaxaria Zvita":"f. 1730"}'',''"-"'',''rettet'' FROM public.source WHERE id=%s',bogtekst_test.id('liste1')));
+  v_f:=jsonb_build_object('tabel','public.import_korrektion','kolonne','importeret'); SELECT k INTO v_l FROM pg_temp.kontrol() k WHERE k @> v_f;
+  IF v_l->'kan_daekkes' IS DISTINCT FROM 'true' THEN RETURN 'ingen linje med et valg'; END IF;
+  PERFORM pg_temp.daek_fund(jsonb_build_array(v_f||jsonb_build_object('pk',v_l->'pk'))); SELECT k INTO v_l FROM pg_temp.kontrol() k WHERE k @> v_f;
+  RETURN CASE WHEN v_l IS NULL THEN 'linjen er væk' WHEN v_l->'kan_daekkes'<>'false' THEN 'linjen har stadig et valg' END;
+END $$;
+-- Alt, der kan vælges, dækkes helt: så er der intet valg tilbage. Dækningen kan give en ny linje, så op til tre runder.
+CREATE FUNCTION pg_temp.r_helt_alle() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v jsonb; v_antal int; i int;
+BEGIN
+  FOR i IN 1..4 LOOP
+    SELECT coalesce(jsonb_agg(k),'[]') INTO v FROM pg_temp.kontrol() k WHERE k->'kan_daekkes'='true' AND k->>'tabel' IS DISTINCT FROM 'private.source_record_occurrence';
+    IF i=1 AND (SELECT count(DISTINCT k->>'grund') FROM jsonb_array_elements(v) k)<9 THEN RETURN 'for få grunde'; END IF;
+    EXIT WHEN v='[]' OR i=4;
+    PERFORM pg_temp.daek_fund((SELECT coalesce(jsonb_agg(jsonb_build_object('tabel',k->'tabel','pk',k->'pk','kolonne',k->'kolonne')),'[]') FROM jsonb_array_elements(v) k WHERE k->>'grund'<>'ubundet_person'),
+      ARRAY(SELECT (k->>'persona_id')::uuid FROM jsonb_array_elements(v) k WHERE k->>'grund'='ubundet_person'));
+  END LOOP;
+  RETURN (SELECT 'bliver stående med et valg: '||string_agg(concat_ws(' ',k->>'grund',k->>'tabel',k->>'kolonne'),', ') FROM jsonb_array_elements(v) k);
+END $$;
 -- Hver tabel, der kan vælges, som den står og i loggen: samme valg dækker, når rækkens kilde er mærket, og intet, når kun en anden er det.
 CREATE FUNCTION pg_temp.r_kun_maerket_kilde() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE r record; v_r jsonb; v_pk jsonb; v jsonb:='[]'; v_f jsonb; v_s bigint; v_ude text[]:='{}'; v_svar text; v_tom text:=''; v_aldrig text:=''; v_a bigint; v_id bigint;
@@ -3520,7 +3574,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 79 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 85 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif

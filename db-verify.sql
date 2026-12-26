@@ -17241,7 +17241,7 @@ BEGIN
     ('private.bogtekst_kan_daekkes(text,jsonb)','7f2769bd6710a2dc52779f1bdab31b1f','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_kilde(text,jsonb)','1a8949085b623cfb3a173808b8ec540a','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_kildetekst_svar(bigint,uuid[],jsonb,uuid[],jsonb)','c3cf6601a3e0d825eb9668513b588c05','search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)','72458d1b9f3da032841153e0f9eef686','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)','37a631fc8b451288b5f99e523d1e0adf','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_laas_importer(jsonb,text)','e201b4ce5ff51d0ad71041218810693c','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_laas_raekker(jsonb)','ed064e1c743c133f6f66b0e43d460a40','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)','642a2db629bc2573222c3d4ac4e83884','search_path=pg_catalog, public, private',true,false),

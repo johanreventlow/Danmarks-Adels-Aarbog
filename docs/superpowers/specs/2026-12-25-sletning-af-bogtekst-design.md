@@ -85,6 +85,7 @@ Den laves på databasen, som den ser ud **efter** dækningen, og dækker **alle 
   Står navnet kun i en ældre udgave, er grunden `aeldre_udgave`, og posten får stadig kun én linje. Det gælder også tidligere udgaver af biografier fra de mærkede kilder i ændringsloggen. Kopierne i hændelser og godkendelser søges ikke for sig: de følger posten på nøgle.
 - **Én linje pr. post eller biografi,** ikke pr. kopi. Linjen har id, sidetal, grund og positioner, aldrig navn eller tekst. Skærmen viser stedet med et opslag på id (afsnit 5), for redaktøren kan ikke vælge uden at se det.
 - **Feltet er der altid,** når der findes en mærket kilde, også med en tom liste.
+- **Et felt, der er dækket helt, er ikke på listen,** heller ikke når linjen ellers vises uden navn. Eneste undtagelse er et navn i en JSON-nøgle: nøgler dækkes aldrig, så linjen bliver, men uden et valg.
 - **»Lad den stå« gemmes ikke,** for så stod der noget om en slettet. Det er skærmen, der kræver, at alle linjer er set.
 - **Kun mærkede kilder kan dækkes.** Hver linje har feltet `kan_daekkes`. Det er sandt, når alle rækkens kilder kan udledes og er mærket: kilden på rækken selv, en påstands henvisninger (også for dens ældre udgaver) eller den biografi, en hændelse er skåret ud af.
   Kan kilden ikke afgøres, eller er teksten også fra en umærket bog, vises linjen kun, og serveren afviser valget (`BOGTEKST_FUND_UKENDT`). En ældre udgave kan kun vælges, når alle kendte udgaver af rækken har en mærket kilde. Det, der **kun** er fra en umærket bog, er ikke på listen.
