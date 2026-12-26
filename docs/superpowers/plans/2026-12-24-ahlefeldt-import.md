@@ -73,7 +73,7 @@ Afhænger af plan C, opgave 9.
 
 - [ ] Først de opdigtede tilfælde, 1929 tilføjer: to linjer med romertal, en stamfader, der også er barn i en anden linje, en post i to par, en henvisning
   uden slægtled, en med trykfejl og en flok uden henvisning, en stamfader, der selv bærer en vielse med en anden post, og en ægtefælle med `opret_ikke`. Hver række i
-  tillæggets afsnit 4 har mindst ét tilfælde. De lægges i plan C's test og kører i CI.
+  tillæggets afsnit 4 har mindst ét tilfælde. De lægges i plan C's test. Kædeprøverne kører kun lokalt (`proev_udkast.py --fuld`), til udkastet er i `schema.sql`; derefter skal de i CI.
 - [x] Derefter bogen selv, lokalt og uden CI: fra kildetekst til `red_import_skrevet`, aktivering, læsning som gæst og fortryd.
 - [ ] **Bevis, som mængder og ikke kun antal:** hver post har sin person; barn og forælder er præcis parrene i `lister/foraeldrepar.json`, barn og mor præcis
   listens, og fødsel og død pr. post er svarfilens. 484 overskrifter og 15 linjer. Ægtefæller uden egen post tælles for sig.

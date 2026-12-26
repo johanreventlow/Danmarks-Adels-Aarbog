@@ -2,6 +2,11 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: ni ægtefæller i Ahlefeldt (DAA 1929), gift 1920-27 uden kendt fødselsår, regnes for døde (2026-12-26)
+
+- **Beslutning (projektejeren):** Bogen nævner hverken deres fødselsår eller død. Var de 18 år ved vielsen, er de mindst 117 år i dag. De oprettes som afdøde.
+- **Afgrænsning:** Gælder kun de ni på den private liste, bundet til filens sha256. Det er ikke en regel for andre bøger. Slægtens egne mulige nulevende er fortsat skjult.
+
 ## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)
 
 - Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
@@ -19,7 +24,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   være en navngiven andens død. Et årstal, der ikke kan læses (»12/3 98«, »19I4«), stopper reglen, for det kan være sent. Et kors, opdelingen selv tvivler på, bekræftes aldrig.
 - **Review:** Et uafhængigt review (Claude) sagde nej til første udgave, fordi den kunne bekræfte »da Per Fiktiv døde 1651«. Eksemplerne er nu test. I Ahlefeldt-bogen fandt det
   ingen forkert person og intet forkert år blandt første udgaves 225 datoer.
-- **Måling:** 206 datoer mere (89 fødsler og 117 dødsfald). Nyere poster læses som før; de datoer, der mangler, sættes i Redaktionen.
+- **Slutreview (26/12):** reglen kunne stadig bekræfte »Arving efter Per Fiktiv, falden 1651« og »† 1680, efter Gravstenen 1681«. Nu stopper den, når leddet lige før mærket
+  nævner en anden ved navn, når leddet lige efter året tvivler, og når posten har et årstal med to cifre (»12 Marts 98«).
+- **Måling:** 176 datoer mere end uden reglen (de sidste stramninger kostede 30 rigtige). Nyere poster læses som før; de datoer, der mangler, sættes i Redaktionen.
 
 ## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
 
@@ -53,6 +60,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   rummer navnet »til«, »og«, »af«, en fyrstetitel eller en stillingsbetegnelse, parkeres ægtefællen som hidtil. Den gælder kun kilder med den klassiske vielsesform; andre udgaver er uændrede.
 - **Bogens ord bevares:** omtalen i kildelaget er stadig ordret. Navnets bevis bærer en egen regel (`relationspersona-navn-v2`) og det udeladte ord.
 - **Virkningen** på hele Ahlefeldt: 71 navne bliver brugbare, set igennem enkeltvis, og 31 ægtefæller er tilbage til Redaktionen.
+- **Krav for hver ny bog:** de navne, reglen ændrer, ses igennem enkeltvis før godkendelsen. Reglen kender ikke et titelord, der er et slægtsnavn (»Peter Greve Hansen«), en
+  stilling foran titlen (»Hofdame Komtesse Else Prøve«) eller titler uden for listen (»Fyrstinde«, »Gräfin«, »Freifrau«, »Enkegrevinde«). Ingen af de sidste findes i Ahlefeldts vielser.
 - **Ændrer** Bardenfleths kendte grænse fra samme dato (importen opretter ingen med en titel i navnet), hvis de henter ændringen ind.
 - **Fravalgt:** et script, der opretter ægtefællerne gennem Redaktionens funktioner bagefter. Det ville gå uden om importens kontrol af dubletter, levende og kilde.
 
