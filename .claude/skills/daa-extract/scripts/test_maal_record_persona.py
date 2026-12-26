@@ -1,7 +1,7 @@
 """record_persona Task 4: maalingen maal_record_persona.sql mod en lokal fixturebase (foer -> ddl -> data).
 
-Kraever en PostgreSQL 17 (PG*-miljoevariabler) og psql; basen oprettes af testen (rp_maal_<pid>) og droppes ALDRIG af
-den (i CI er serveren engangs). Mangler psql/serveren, springes testen kun over lokalt; i CI (CI=true) fejler den.
+Kraever en PostgreSQL 17 (PG*-miljoevariabler) og psql; basen oprettes af testen (rp_maal_<pid>) og droppes af
+den bagefter, ogsaa ved fejl. Mangler psql/serveren, springes testen kun over lokalt; i CI (CI=true) fejler den.
 Alt er syntetisk (tests/sql/fixtures/ceremoni-record-persona.sql), og maalingen viser kun tal og hashes.
 """
 from __future__ import annotations
@@ -40,6 +40,11 @@ def _must(proc: subprocess.CompletedProcess, what: str) -> str:
     return proc.stdout
 
 
+def _drop(navn: str) -> None:
+    """Kun baser, testen selv har oprettet; uden --force, og en fejl er synlig, saa rester ikke hober sig op."""
+    _must(subprocess.run(["dropdb", navn], capture_output=True, text=True), "dropdb")
+
+
 @pytest.fixture(scope="module")
 def db(tmp_path_factory):
     if shutil.which("psql") is None or subprocess.run(["psql", "-X", "-Atc", "select 1", "-d", "postgres"],
@@ -48,27 +53,30 @@ def db(tmp_path_factory):
             pytest.fail("PostgreSQL er ikke tilgaengelig i CI")
         pytest.skip("ingen lokal PostgreSQL")
     _must(subprocess.run(["createdb", DB], capture_output=True, text=True), "createdb")
-    for f in ("tests/sql/evidence-promotion-bootstrap.sql", "schema.sql", "db-rls.sql",
-              "tests/sql/1939-v50-writer-bootstrap.sql"):
-        _must(_psql("-f", f, db=DB), f)
-    _must(_psql("-c", "BEGIN", "-f", "tests/sql/reimport-writer-v2-bootstrap.sql", "-c", "COMMIT", db=DB), "v2")
-    _must(_psql("-f", "db-rls.sql", db=DB), "db-rls.sql (anden gang)")
-    _must(_psql("-f", "ceremoni-record-persona.sql", db=DB, cwd=ROOT / "tests/sql/fixtures"), "fixture")
-    # Manifestet: maalingen laeser kun record_key, person_id og mention_id; resten er udfyldt som i kortbyggeren.
-    rows = _must(_psql("-c", f"""SELECT r.record_key||'|'||m.id FROM private.source_record r
-        JOIN private.source_record_anchor_current a ON a.source_record_id=r.id
-        JOIN private.source_observation o ON o.occurrence_id=a.occurrence_id AND o.observation_kind='person'
-        JOIN private.source_mention m ON m.observation_id=o.id
-       WHERE r.source_id={SRC} AND r.record_key IN ('rpc-a','rpc-b') ORDER BY r.record_key""", db=DB), "mentions")
-    person = {"rpc-a": -640001, "rpc-b": -640002}
-    linjer = []
-    for i, row in enumerate(rows.split()):
-        key, mention = row.split("|")
-        linjer.append(json.dumps({"kort": f"K{i + 1}", "linje": i + 1, "mention_id": mention, "person_id": person[key],
-                                  "record_key": key}, sort_keys=True, separators=(",", ":")))
-    manifest = tmp_path_factory.mktemp("rp") / "manifest.jsonl"
-    manifest.write_text("\n".join(linjer) + "\n", encoding="utf-8")
-    return {"db": DB, "manifest": str(manifest)}
+    try:
+        for f in ("tests/sql/evidence-promotion-bootstrap.sql", "schema.sql", "db-rls.sql",
+                  "tests/sql/1939-v50-writer-bootstrap.sql"):
+            _must(_psql("-f", f, db=DB), f)
+        _must(_psql("-c", "BEGIN", "-f", "tests/sql/reimport-writer-v2-bootstrap.sql", "-c", "COMMIT", db=DB), "v2")
+        _must(_psql("-f", "db-rls.sql", db=DB), "db-rls.sql (anden gang)")
+        _must(_psql("-f", "ceremoni-record-persona.sql", db=DB, cwd=ROOT / "tests/sql/fixtures"), "fixture")
+        # Manifestet: maalingen laeser kun record_key, person_id og mention_id; resten er udfyldt som i kortbyggeren.
+        rows = _must(_psql("-c", f"""SELECT r.record_key||'|'||m.id FROM private.source_record r
+            JOIN private.source_record_anchor_current a ON a.source_record_id=r.id
+            JOIN private.source_observation o ON o.occurrence_id=a.occurrence_id AND o.observation_kind='person'
+            JOIN private.source_mention m ON m.observation_id=o.id
+           WHERE r.source_id={SRC} AND r.record_key IN ('rpc-a','rpc-b') ORDER BY r.record_key""", db=DB), "mentions")
+        person = {"rpc-a": -640001, "rpc-b": -640002}
+        linjer = []
+        for i, row in enumerate(rows.split()):
+            key, mention = row.split("|")
+            linjer.append(json.dumps({"kort": f"K{i + 1}", "linje": i + 1, "mention_id": mention, "person_id": person[key],
+                                      "record_key": key}, sort_keys=True, separators=(",", ":")))
+        manifest = tmp_path_factory.mktemp("rp") / "manifest.jsonl"
+        manifest.write_text("\n".join(linjer) + "\n", encoding="utf-8")
+        yield {"db": DB, "manifest": str(manifest)}
+    finally:
+        _drop(DB)
 
 
 def _maal(ctx, *extra: str) -> dict[str, str]:
