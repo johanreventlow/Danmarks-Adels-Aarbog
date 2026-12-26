@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-26 — Databasen kan tage imod de ældre årbøger (#901)
+
+Databaseændring, **ikke i prod endnu**. Reglerne for import af en ældre, klassisk opstillet stamtavle (fx Bardenfleth i DAA 1948) er flyttet fra et udkast til
+`schema.sql` og kan lægges i prod som én blok. De gælder kun, når en bogs profil vælger dem; andre importer og alt, læserne ser, er uændret.
+
+- Blok `klassisk-import`; [runbook](runbooks/2026-12-26-klassisk-import-ddl.md). Blokken ændrer ingen data og kan rulles tilbage, til en import har brugt den.
+
 ## 2026-12-26 — Bogens tekst om en slettet nulevende kan også slettes (#883)
 
 Databaseændring, **ikke i prod endnu**. Slettes en person helt, dækkes bogens ord om personen med `█` i de kilder, der er mærket til det.
