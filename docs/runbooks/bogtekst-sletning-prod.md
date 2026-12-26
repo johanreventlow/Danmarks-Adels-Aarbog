@@ -120,6 +120,13 @@ SELECT format('VACUUM (VERBOSE) %s', tabel)
 **Intet om personen i git, i en PR eller i et issue:** hverken navn, id, tal eller dato. [Personsletningens runbook](personsletning-prod.md) siger, hvor
 udskrifterne så ligger.
 
+### Kendte begrænsninger
+
+- **En ældre udgave af en biografi uden kilde** i ændringsloggen vises på kontrollisten, men kan ikke dækkes. Redaktøren kan altså se, at navnet står dér,
+  men ikke fjerne det ad denne vej.
+- **En sletning kan tage flere sekunder**, når kilden har mange store importgodkendelser, for hver af dem rummer hele listens tekst. Redaktørens grænse er 8
+  sekunder. Bliver den nået, afbrydes sletningen, og intet er ændret. Prøv igen på et roligt tidspunkt; sker det igen, så stop og mål på en kopi.
+
 ## Det, der aldrig kan fortrydes
 
 - **Et mærke** på en kilde.
