@@ -109,3 +109,26 @@ describe('loadModel giver præcis samme model som før delingen (#622)', () => {
     expect(ordret(samlet.model)).toMatchSnapshot();
   });
 });
+
+describe('slægtens medlemmer uden linje', () => {
+  const model = async (medlem_uden_linje?: Raekke[]) => {
+    const svar = slaegtSvar(medlem_uden_linje ? { ...TABELLER, medlem_uden_linje } : TABELLER);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    base.nu = attrapBase(TABELLER, { ...VEJE.samlet, public_slaegt_personer: () => ({ data: svar.public_slaegt_personer, error: null }) });
+    return loadModel();
+  };
+
+  it('står i deres eget felt; linjerne, linjetallene og resten af modellen er uændret', async () => {
+    const { lineage, ...rest } = await model([{ person_id: 2, slaegt_id: 1 }, { person_id: 4, slaegt_id: 1 }]);
+    const { lineage: foer, ...restFoer } = await model();
+    expect(lineage).toEqual({ ...foer, udenLinje: { 4: ['1'] } }); // 2 er en post for 1, der har linjen
+    expect(lineage!.byPerson['4']).toBeUndefined();
+    expect(ordret(rest)).toBe(ordret(restFoer));
+  });
+
+  it('mangler feltet, eller er det tomt, er modellen som før', async () => {
+    const foer = await model();
+    expect('udenLinje' in foer.lineage!).toBe(false);
+    expect(ordret(await model([]))).toBe(ordret(foer));
+  });
+});

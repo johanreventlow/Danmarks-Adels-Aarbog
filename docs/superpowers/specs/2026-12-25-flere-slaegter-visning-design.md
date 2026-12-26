@@ -117,7 +117,8 @@ Personsiden tager slægtens navn fra det kald, den allerede laver; link og våbe
 
 **C. Personer uden linje (ægtefæller og deres slægtninge).**
 
-- De får aldrig slægtens navn eller våben. Sådan er det også i dag.
+- De får aldrig slægtens navn eller våben. Sådan er det også i dag. *Undtagelse fra 26/12:* den, en udgave regner til slægten uden nummer og
+  linje, hører til slægten og får begge dele ([decisions](../../decisions.md) 2026-12-26).
 - På en slægts sider tæller de med, hvis de gennem ægteskab eller forældre/børn når et medlem af slægten uden at gå gennem en
   anden slægts medlem. En ægtefælle kan derfor høre til to slægters sider.
 - Det samme gælder en person med linje i én slægt, der er gift ind i en anden: han vises i stamtræet dér, men står ikke på listen og tælles ikke med (rettet 26/12), og beholder sin egen
@@ -238,6 +239,8 @@ Skal det ses før merge, kan grenen lægges på `preview/<navn>`.
 
 **Ingen databaseændring før udgivelse.** Slægter, linjer og skemaer kan allerede læses af web og mobil. Importens fortryd og skjul
 berøres derfor ikke.
+
+**Løst 26/12** med blokken `slaegtsmedlem-uden-linje` ([decisions](../../decisions.md) 2026-12-26). Sådan stod det før:
 
 **Kendt begrænsning:** 8 af de nye personposter står uden nummer i bogen. De er knyttet til slægten i databasen, men ikke til en linje, og
 klienterne må ikke læse den tilknytning. De vises på slægtens sider gennem deres familie, men deres egen side mangler slægtens navn og våben.

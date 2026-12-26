@@ -40051,6 +40051,46 @@ END $$;
 REVOKE ALL ON FUNCTION public.public_person_koordinater_for(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_person_koordinater_for(bigint[]) TO anon,authenticated;
 
+-- Slægtens medlemmer uden linje: personer, en udgave regner til slægten (agnatic eller editorial), men ikke sætter i en af dens linjer, fx poster
+-- uden nummer. Kun person og slægt. public_slaegt_personer() og public_person_kreds() sender rækkerne videre; klienten skriver dem aldrig om til
+-- linjer. SECURITY DEFINER, for medlemstabellerne er lukkede for klientrollerne; adgangen er den samme regel som for personen selv. Offentlig, fordi
+-- de to kaldere kører med gæstens rettigheder, og gæsten ikke har USAGE på private. MATERIALIZED: udvælgelsen først, så reglen kun prøves på dem,
+-- der mangler en linje. Uden liste alle; med liste (højst 600, som kredsens eget loft) kun dem på listen. To grene, fordi »p_person_ids IS NULL OR …«
+-- i én forespørgsel læser hele tabellen: personsidens kald må ikke blive dyrere, når registret vokser.
+CREATE OR REPLACE FUNCTION public.public_slaegtsmedlemmer_uden_linje(p_person_ids bigint[] DEFAULT NULL)
+RETURNS TABLE(person_id bigint, slaegt_id bigint)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+#variable_conflict use_column
+DECLARE v_red boolean:=public.current_rolle()='redaktion';
+BEGIN
+  IF p_person_ids IS NULL THEN
+    RETURN QUERY
+      WITH uden_linje AS MATERIALIZED (
+        SELECT m.person_id,m.slaegt_id,s.status IN ('active','historical') AS vises
+          FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+         WHERE m.membership_kind IN ('agnatic','editorial')
+           AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                            WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id))
+      SELECT u.person_id,u.slaegt_id FROM uden_linje u
+       WHERE (v_red OR (u.vises AND public.entitet_offentlig('person',u.person_id)))
+       ORDER BY 1,2;
+    RETURN;
+  END IF;
+  IF cardinality(p_person_ids)>600 THEN RAISE EXCEPTION 'UDEN_LINJE_STOR' USING ERRCODE='22023'; END IF;
+  RETURN QUERY
+    WITH uden_linje AS MATERIALIZED (
+      SELECT m.person_id,m.slaegt_id,s.status IN ('active','historical') AS vises
+        FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+       WHERE m.membership_kind IN ('agnatic','editorial') AND m.person_id=ANY(p_person_ids)
+         AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                          WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id))
+    SELECT u.person_id,u.slaegt_id FROM uden_linje u
+     WHERE (v_red OR (u.vises AND public.entitet_offentlig('person',u.person_id)))
+     ORDER BY 1,2;
+END $$;
+REVOKE ALL ON FUNCTION public.public_slaegtsmedlemmer_uden_linje(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_slaegtsmedlemmer_uden_linje(bigint[]) TO anon,authenticated;
+
 -- Alt, personsiden viser om en person og familien, som ét objekt med de rækker, loadModel (web/src/data/model.ts) ellers henter for hele
 -- slægten: samme kolonner, samme filtre, samme orden. SECURITY INVOKER: tabellernes egne regler afgør hver række. NULL, når kalderen ikke
 -- kan se personen. Over et loft gives en fejl, aldrig et afkortet svar.
@@ -40161,7 +40201,9 @@ BEGIN
     'skemalinjer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.entry_id,x.lineage_id,x.relation_kind),'[]') FROM (
         SELECT e.entry_id,e.lineage_id,e.relation_kind FROM public.lineage_scheme_entry_lineage e) x),
     'kilder',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
-        SELECT s.id,s.slags,s.titel,s.udgave,s.aar,s.ekstern FROM public.source s) x)
+        SELECT s.id,s.slags,s.titel,s.udgave,s.aar,s.ekstern FROM public.source s) x),
+    'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.person_id,u.slaegt_id),'[]')
+        FROM public.public_slaegtsmedlemmer_uden_linje(v_kreds) u)
   )||v_evidens;
 END $$;
 REVOKE ALL ON FUNCTION public.public_person_kreds(bigint) FROM PUBLIC,anon,authenticated,service_role;
@@ -40176,7 +40218,8 @@ CREATE OR REPLACE FUNCTION public.public_slaegt_personer()
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
   SELECT jsonb_build_object('version',1,'personer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
     SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende
-      FROM public.person p) x))
+      FROM public.person p) x),
+    'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.person_id,u.slaegt_id),'[]') FROM public.public_slaegtsmedlemmer_uden_linje() u))
 $$;
 
 CREATE OR REPLACE FUNCTION public.public_slaegt_familier()

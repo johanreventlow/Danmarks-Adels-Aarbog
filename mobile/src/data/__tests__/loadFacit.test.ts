@@ -76,8 +76,10 @@ let warn: jest.SpyInstance;
 beforeEach(() => { mockBase.bioIder = []; warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => jest.restoreAllMocks());
 
-async function hent(medEkstra: boolean, opts?: Parameters<typeof loadFromSupabase>[0]) {
-  mockBase.nu = base(tabeller(medEkstra));
+// Øjebliksbillederne er en base uden feltet med slægtens medlemmer uden linje; feltet har sin egen prøve nederst.
+async function hent(medEkstra: boolean, opts?: Parameters<typeof loadFromSupabase>[0], udenLinje = false) {
+  const { medlem_uden_linje, ...t } = tabeller(medEkstra);
+  mockBase.nu = base(udenLinje ? { ...t, medlem_uden_linje } : t);
   const r = await loadFromSupabase(opts);
   await r.loadBios();
   return { r, tekst: `${ordret(r)}\ngeo hentet: ${json(await r.loadGeo())}\nbiografier spurgt om: ${json(mockBase.bioIder)}` };
@@ -127,4 +129,13 @@ test('en person, der forsvinder fra svaret eller ikke længere er offentlig, gø
   expect(await forfra((p) => p.filter((x) => x.id !== 62))).toBe(true);
   expect(await forfra((p) => p.map((x) => (x.id === 62 ? { ...x, levende: null } : x)))).toBe(true);
   expect(await forfra((p) => p.map((x) => (x.id === 62 ? { ...x, privat: true } : x)))).toBe(true);
+});
+
+test('slægtens medlemmer uden linje: deres eget felt, og alt andet præcis som uden; kopien tager det med', async () => {
+  const { r } = await hent(false, undefined, true);
+  // 2 er en post for 1, der har linjen; 15 er en post for 10.
+  expect(r.udgaveLag.lineage.udenLinje).toEqual({ 10: ['2'], 25: ['2'], 62: ['1'], 72: ['2'] });
+  const { udenLinje: _u, ...lineage } = r.udgaveLag.lineage;
+  expect(ordret({ ...r, udgaveLag: { ...r.udgaveLag, lineage } })).toBe(ordret((await hent(false)).r));
+  expect(byggKopi(r, { bioBy: {}, komplet: true }, null, 1)!.data.udgaveLag.lineage.udenLinje).toEqual(r.udgaveLag.lineage.udenLinje);
 });

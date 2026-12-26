@@ -24,9 +24,11 @@ export function slaegtSvar(tabeller: Record<string, readonly object[] | undefine
     };
   };
   const uden = ({ valgte: _v, ...e }: ReturnType<typeof evidens>) => e;
+  // En testbase med tabellen medlem_uden_linje svarer som en database med feltet; uden den som en ældre database.
+  const uden_linje = tabeller.medlem_uden_linje ? { slaegter_uden_linje: alle('medlem_uden_linje').map((r) => kun(r, ['person_id', 'slaegt_id'])) } : {};
   const ukendt = evidens('person', 'forældre_ukendt', ['id', 'vaerdi_tekst']);
   return {
-    public_slaegt_personer: { version: 1, personer: alle('person').map((p) => kun(p, PERSON)) } as PersonerSvar,
+    public_slaegt_personer: { version: 1, personer: alle('person').map((p) => kun(p, PERSON)), ...uden_linje } as PersonerSvar,
     public_slaegt_familier: {
       version: 1,
       familiemedlemmer: alle('family_member').map((m) => kun(m, ['family_id', 'person_id', 'rolle', 'ordinal', 'konfidens'])),
