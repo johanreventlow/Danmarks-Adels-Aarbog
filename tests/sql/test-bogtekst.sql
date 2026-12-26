@@ -2035,7 +2035,7 @@ BEGIN
   SELECT i.interpretation_key INTO STRICT v_i FROM private.interpretation i WHERE i.source_persona_id=bogtekst_test.uid('persona1_A') AND i.predicate='person.birth' LIMIT 1;
   INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) SELECT batch_id,'family_create:prøve','family_create',jsonb_build_object('principal_persona_key','en-anden','born',jsonb_build_array(jsonb_build_object('persona_key',(SELECT persona_key FROM private.source_persona WHERE id=bogtekst_test.uid('persona1_A'))))),after_sha256
     FROM private.reimport_event WHERE element_id='source-evidence:L1#1' ORDER BY id LIMIT 1 RETURNING id INTO v_fam;
-  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) SELECT batch_id,'interpretation-proposal:L1#1','interpretation_proposal',jsonb_build_object('claims','[{"claim_id":"c1"},{"claim_id":"c2"}]'::jsonb,'result_receipt',jsonb_build_object('claims',jsonb_build_array(jsonb_build_object('claim_id','c1','interpretation_key',gen_random_uuid()),jsonb_build_object('claim_id','c2','interpretation_key',v_i)))),after_sha256
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) SELECT batch_id,'interpretation-proposal:L1#1','interpretation_proposal',jsonb_build_object('claims','[{"claim_id":"c1","ord":"Zfabian"},{"claim_id":"c2","ord":"Zaxaria"}]'::jsonb,'result_receipt',jsonb_build_object('claims',jsonb_build_array(jsonb_build_object('claim_id','c1','interpretation_key',gen_random_uuid()),jsonb_build_object('claim_id','c2','interpretation_key',v_i)))),after_sha256
     FROM private.reimport_event WHERE element_id='source-evidence:L1#1' ORDER BY id LIMIT 1 RETURNING id INTO v_krav;
   -- Af A's to påstande har den ene nu også stamtavlen som kilde.
   SELECT array_agg(DISTINCT p.target_id ORDER BY p.target_id) INTO v_paa FROM private.interpretation_promotion p JOIN private.interpretation i ON i.id=p.interpretation_id WHERE p.target_type='assertion' AND i.source_persona_id IN (bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A'));
@@ -2054,6 +2054,16 @@ BEGIN
   PERFORM pg_temp.skal('kopierne påstand i F''s element',pg_temp.celler(v,'private.reimport_event',v_krav::text),'payload json_tekst, payload#{claims,1} json_hel');
   PERFORM pg_temp.skal('kopierne påstand med umærket kilde',pg_temp.celler(v,'public.assertion',v_paa[1]::text),NULL);
   PERFORM pg_temp.skal('kopierne påstand',pg_temp.celler(v,'public.assertion',v_paa[2]::text),'date_raw hel, vaerdi_tekst hel');
+  -- Planen kan også udføres på dem med værnene slået til, og ordet er væk i hver af rækkerne.
+  PERFORM set_config('request.jwt.claim.sub',bogtekst_test.tekst('redaktoer'),true);
+  PERFORM private.bogtekst_laas_raekker(v); PERFORM private.bogtekst_udfoer(v);
+  PERFORM pg_temp.skal('kopierne udført',(SELECT string_agg(navn||' '||(t ~* 'zaxaria')::text,', ' ORDER BY navn) FROM (
+      SELECT 'log',to_jsonb(e)::text FROM public.change_event e WHERE id=v_gl UNION ALL SELECT 'slettet hændelse',to_jsonb(e)::text FROM public.change_event e WHERE id=v_del
+      UNION ALL SELECT 'skriveliste',to_jsonb(w)::text FROM private.creation_import_write w WHERE id=v_w UNION ALL SELECT 'manifest',import_metadata::text FROM private.reimport_authorization WHERE id=v_m
+      UNION ALL SELECT 'påstand',to_jsonb(p)::text FROM public.assertion p WHERE id=v_paa[2]) x(navn,t)),'log false, manifest false, påstand false, skriveliste false, slettet hændelse false');
+  PERFORM pg_temp.skal('kopierne udført naboer',(SELECT string_agg(t,', ' ORDER BY t) FROM (SELECT foer->>'klausul' FROM public.change_event WHERE id=v_nabo UNION ALL SELECT klausul FROM public.haendelse WHERE id=v_h
+      UNION ALL SELECT import_metadata->>'andet' FROM private.reimport_authorization WHERE id=v_m) x(t)),'{"poster":{"L1#22":"Zbodil"}}, Zfabian, Zfabian');
+  PERFORM pg_temp.skal('kopierne udført krav',(SELECT (payload#>>'{claims,0,ord}')||' '||(payload#>>'{claims,1,ord}') FROM private.reimport_event WHERE id=v_krav),'Zfabian ███████');
 END $t$;
 ROLLBACK;
 -- F's post i den fortrudte import: et valgt sted følger med til kopien af hans biografi, når den er lig posten, og kun da. Rettes en
