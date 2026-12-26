@@ -3,7 +3,7 @@ import { vaabenOversigt, type VaabenOversigt, type VaabenRaekke } from '@daa/cor
 import { supabase } from '../supabase';
 import type { MediaItem } from './media';
 import { STANDARD_SLAEGT } from './nav';
-import { fetchVaabenGrundlag, fetchVaabenRaekker, TOMT_VAABENGRUNDLAG, type VaabenGrundlag } from './public';
+import { fetchVaabenGrundlag, TOMT_VAABENGRUNDLAG, type VaabenGrundlag } from './public';
 
 let brugerId: string | null | undefined;
 type VaabenData = { grundlag: VaabenGrundlag; vaaben: VaabenRaekke[] };
@@ -15,14 +15,10 @@ function hent() {
   if (hentning) return;
   const igang = fetchVaabenGrundlag();
   hentning = igang;
-  void igang.then(async (grundlag) => {
+  // Fejler hentningen, er der heller ingen våbenkort: uden koblingerne kan et våben være en skjult slægts.
+  void igang.then((grundlag) => {
     if (hentning !== igang) return;
     vaabenData = { grundlag, vaaben: grundlag.vaaben };
-    lyttere.forEach((opdater) => opdater());
-    if (grundlag !== TOMT_VAABENGRUNDLAG) return;
-    const vaaben = await fetchVaabenRaekker();
-    if (hentning !== igang) return;
-    vaabenData = { grundlag, vaaben };
     lyttere.forEach((opdater) => opdater());
   });
 }

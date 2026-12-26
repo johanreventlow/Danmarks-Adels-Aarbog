@@ -49,7 +49,7 @@ function tabeller(medEkstra: boolean): Record<string, Raekke[]> {
   t.citation = [...t.citation, { assertion_id: 9102, side: 12, source: { titel: 'Prøvebogen A', udgave: '1901' } }, { assertion_id: 9103, side: 34, source: { titel: 'Prøvebogen B', udgave: '1902' } }].map(henvisning);
   t.assertion = t.assertion.map((a) => ({ target_type: 'fact', target_id: null, date_min: null, date_max: null, date_qualifier: null, date_certainty: null, date_raw: null, ...a }));
   return {
-    ...t, estate: [{ id: 31, navn: 'Prøvegaard', slags: 'gård', sted_id: 100, godssted_id: null }], slaegt: [{ id: 1, slug: 'vintermaane' }],
+    ...t, estate: [{ id: 31, navn: 'Prøvegaard', slags: 'gård', sted_id: 100, godssted_id: null }], slaegt: [{ id: 1, slug: 'vintermaane', navn: 'Vintermåne', sorteringsnavn: null, status: 'active' }],
     place: [{ id: 100, navn: 'Testrup', lat: 55, lon: 10, parent_id: null, type: 'sogn', koord_sikkerhed: null, wikidata_qid: null, koord_kilde: null }],
     text_mention: [], organisation: [], media: [], media_variant: [], coat_of_arms: [], story: [], story_kilde: [], feed_pin: [],
   };

@@ -1,11 +1,11 @@
 # Hvad gæster ser: vielser og ti år efter døden — design (B0 #883, #909)
 
-Status: udkast 2026-12-25. Intet er bygget. Reglerne er prøvet som prototype på en engangsdatabase med opdigtede data; prod er ikke rørt.
+Status: godkendt af projektejeren 2026-12-26. Intet er bygget. Reglerne er prøvet som prototype på en engangsdatabase med opdigtede data; prod er ikke rørt.
 
 | Regel | Besluttet? |
 |---|---|
 | **A. Et barn skjuler ikke forældrenes vielse** | Ja, projektejeren 2026-12-25 (`docs/decisions.md`) |
-| **B. En død person er skjult i ti år efter dødsfaldet** | Ønsket, men grænserne i afsnit 3 er et forslag. Tallene fra afsnit 7 mangler |
+| **B. En død person er skjult i ti år efter dødsfaldet** | Ja, projektejeren 2026-12-26, med tabellen i afsnit 3 og grænsen på 110 år |
 
 De to regler designes sammen, fordi de ændrer det samme svar: hvad en gæst må se. De bygges og udrulles hver for sig, A først. »Gæst« er her også et almindeligt medlem; de ser det samme.
 Redaktøren ser alt som i dag.
@@ -102,7 +102,7 @@ Derfor indføres B ikke, mens en import er i gang.
 
 1. **Efter 7b's første import og #915.** #915 ændrer samme læseregel for fakta: et tilbagetrukket faktum ses kun af redaktøren. Regel A skrives oven på den, og det skal også gælde vielser.
 2. **Regel A** som egen DDL.
-3. **Regel B** som egen DDL, når projektejeren har set tallene og godkendt tabellen i afsnit 3.
+3. **Regel B** som egen DDL. Tallene i afsnit 7 tælles igen lige før.
 
 A først er også bedst for B: ellers ville et barn, der døde for tre år siden, skjule forældrenes vielse.
 
@@ -118,11 +118,26 @@ Hver DDL følger den faste vej: kopi, `kraev-frisk`, generalprøve, projektejere
 
 ## 6. Risici
 
-- **Personer forsvinder for gæster.** Født efter 1916 uden dødsår kan være mange. Derfor tallene først.
+- **Personer forsvinder for gæster.** I dag kun 4 (afsnit 7), men grænsen på 110 år kan ramme flere, når nye slægter kommer ind.
+- **204 synlige personer har hverken fødselsår eller dødsår.** Reglen kan ikke fange en nylig død blandt dem.
 - **Appens kopi på telefonen** kan vise en nyligt skjult person, indtil den er hentet igen, højst 30 dage.
 - **Fri tekst om andre.** Reglerne skjuler personens egen side. En afdøds biografi kan stadig nævne en nylig død slægtning, som den i dag kan nævne en levende.
 
-## 7. Tallene, der mangler
+## 7. Tallene
+
+Talt i prod af projektejeren 2026-12-26 (kun antal; poster om samme person tæller som én):
+
+| Hvad | Antal |
+|---|---|
+| Personer, der skjules: død inden for ti år | 4 |
+| Personer, der skjules: dødsår ukendt, født for under 110 år siden | 0 |
+| Personer, uændret: død for mere end ti år siden | 661 |
+| Personer, uændret: dødsår ukendt, født tidligere | 45 |
+| Personer, uændret: hverken dødsår eller fødselsår | 204 |
+| Skjulte forældre, hvis børn stadig ses | 0 |
+| Familier, hvis vielse ses i dag | 436 |
+| Familier, hvis vielse også ses med regel A | 9 |
+| Familier, hvis vielse skjules igen af regel B | 2 |
 
 Forespørgslen afløser den i #909. Den læser kun, viser kun antal og er prøvet på opdigtede data. Den køres på Mac'en eller i Supabases SQL-vindue.
 
@@ -175,5 +190,5 @@ ROLLBACK;
 
 ## 8. Spørgsmål til projektejeren
 
-1. Er tabellen i afsnit 3 rigtig, når tallene er kendt? Særligt grænsen på 110 år.
-2. Må kilden til vielsen mangle for gæster, når et barn er skjult? Designet siger ja, fordi citatet kan nævne barnet.
+1. **Afgjort 2026-12-26:** Tabellen i afsnit 3 og grænsen på 110 år er godkendt, efter at tallene var set (»Godkend reglen«).
+2. **Afgjort 2026-12-26:** Kilden til vielsen er skjult for gæster, når et barn er skjult (»Ja, skjul kilden«).

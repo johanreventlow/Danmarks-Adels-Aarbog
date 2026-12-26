@@ -75,17 +75,6 @@ export function mapPublicBioSourceVersionsV2(rows: unknown[]) {
   return mapCorePublicBioSourceVersionsV2(rows);
 }
 
-// Behold første forekomst pr. nøgle (rækkefølge-bevarende dedup).
-function dedupBy<T>(arr: T[], key: (t: T) => string): T[] {
-  const seen = new Set<string>();
-  return arr.filter((t) => {
-    const k = key(t);
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-}
-
 // ejerIds: rå person-id'er med en besiddelsesrolle (ejer, medejer, panthaver; før samme_som-fletning); ownerCount tælles om mod modellen i Folgesvend.
 export type EstateItem = { id: string; navn: string; slags: string; ownerCount: number; ejerIds?: string[] };
 export type ArmsItem = VaabenRaekke & { media: MediaItem[]; slaegtSlug?: string }; // slaegtSlug: den slægt, våbnet er koblet til; udeladt = standardslægten
@@ -172,11 +161,6 @@ async function laesVaabenRaekker(): Promise<VaabenRaekke[]> {
   return rows.map((r) => ({ id: String(r.id), blasonering: r.blasonering ?? '', note: r.note ?? '' }));
 }
 
-// Feedet kan stadig vise sine kort efter en fejl i våbensidens ekstra opslag.
-export function fetchVaabenRaekker(): Promise<VaabenRaekke[]> {
-  return safe(laesVaabenRaekker, [], 'fetchVaabenRaekker');
-}
-
 export function fetchVaabenGrundlag(): Promise<VaabenGrundlag> {
   return safe(async () => {
     const [vaaben, relationer, linjer, slaegter] = await Promise.all([
@@ -246,9 +230,10 @@ export async function resolveOrgEstateNames(orgIds: number[], estIds: number[]):
 }
 
 // rolle: rå relation.rolle (titelalgoritmen læser den; label er kun visning)
-export type PersonOffice = { label: string; period: string; rolle: string | null };
+// relationIds (#552): de relationer, linjen er samlet af, så »Ret« kan finde dem.
+export type PersonOffice = { label: string; period: string; rolle: string | null; relationIds?: string[] };
 // period: bogens periodetekst for besiddelsen (tom, når bogen ingen angiver).
-export type PersonEstate = { id: string; navn: string; personId: string; period: string };
+export type PersonEstate = { id: string; navn: string; personId: string; period: string; relationIds?: string[] };
 // bioVersions: alle offentlige DAA-udgave-versioner af biografien, nyeste først (§7.18
 // versionsvælger). bio er altid = bioVersions[0]?.tekst (bagudkompatibel — mobile og øvrige
 // kaldere der kun læser .bio er upåvirkede).
@@ -274,6 +259,7 @@ export type SideDetalje = Omit<PersonDetailData, 'offices' | 'estates' | 'source
 };
 
 type RawPersonRel = {
+  id?: number | string;
   subjekt_id: number | string; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null;
   period_type?: string | null; // #530: 'floruit' = embedet er kun belagt på datoen (»nævnt som …«)
 };
@@ -326,11 +312,18 @@ async function fetchProveniens(numIds: number[]): Promise<SourceRef[]> {
   return perPerson[String(numIds[0])] ?? [];
 }
 
-// Samling, etiket og kronologi (#444) står i @daa/core (samlEmbeder), fælles med redaktionens side; læseren har ikke relationens id.
+// Relationernes id'er som tekst, uden gentagelser; ingen id'er = intet felt.
+function medRelationIds(ider: (string | null)[]): { relationIds?: string[] } {
+  const ud = [...new Set(ider.filter((x): x is string => x != null))];
+  return ud.length ? { relationIds: ud } : {};
+}
+const relationId = (r: RawPersonRel): string | null => (r.id == null ? null : String(r.id));
+
+// Samling, etiket og kronologi (#444) står i @daa/core (samlEmbeder), fælles med redaktionens side.
 function byggEmbeder(rels: RawPersonRel[], navn: (id: string) => string | null): PersonOffice[] {
   return samlEmbeder(
     rels.filter((r) => r.objekt_type === 'organisation').map((r) => ({
-      relationId: null,
+      relationId: relationId(r),
       personId: String(r.subjekt_id),
       rolle: r.rolle ?? null,
       organisation: navn(String(r.objekt_id)),
@@ -338,18 +331,22 @@ function byggEmbeder(rels: RawPersonRel[], navn: (id: string) => string | null):
       periode: r.periode_raw,
       periodType: r.period_type ?? null,
     })),
-  ).map((l) => ({ label: l.label, period: l.periode, rolle: l.rolle }));
+  ).map((l) => ({ label: l.label, period: l.periode, rolle: l.rolle, ...medRelationIds(l.raekker.map((r) => r.relationId)) }));
 }
 
 // Kun besiddelser (ejer, medejer, panthaver); en forpagter eller lejer er ikke en besiddelse. Perioden bæres med, og
 // samme person + gods + periode er én række, men to perioder på samme gods bevares begge.
 function byggBesiddelser(rels: RawPersonRel[], navn: (id: string) => string, ikkeGods: Set<string>): PersonEstate[] {
-  return dedupBy(
-    rels.filter((r) => r.objekt_type === 'estate' && erBesiddelse(r.rolle) && !ikkeGods.has(String(r.objekt_id))).map((r) => ({
-      id: String(r.objekt_id), navn: navn(String(r.objekt_id)), personId: String(r.subjekt_id), period: periodeTekst(r.periode_raw ?? ''),
-    })),
-    (e) => `${e.personId}|${e.id}|${e.period}`,
-  );
+  const ud = new Map<string, { estate: PersonEstate; ider: (string | null)[] }>();
+  for (const r of rels) {
+    if (r.objekt_type !== 'estate' || !erBesiddelse(r.rolle) || ikkeGods.has(String(r.objekt_id))) continue;
+    const e = { id: String(r.objekt_id), navn: navn(String(r.objekt_id)), personId: String(r.subjekt_id), period: periodeTekst(r.periode_raw ?? '') };
+    const k = `${e.personId}|${e.id}|${e.period}`;
+    const kendt = ud.get(k);
+    if (kendt) kendt.ider.push(relationId(r));
+    else ud.set(k, { estate: e, ider: [relationId(r)] });
+  }
+  return [...ud.values()].map(({ estate, ider }) => ({ ...estate, ...medRelationIds(ider) }));
 }
 
 type Embeder = { offices: PersonOffice[]; estates: PersonEstate[] };
@@ -523,7 +520,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
       (e) => { console.warn('[public] personens billeder kunne ikke hentes:', e); return { media: [], mediaFejl: true }; },
     );
     void mediaSenere.then((svar) => { billeder = svar; koblingerKendt(); });
-    const relationer = getAll<RawPersonRel>(() => supabase.from('relation').select('subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type')
+    const relationer = getAll<RawPersonRel>(() => supabase.from('relation').select('id,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type')
       .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate']).order('id'));
     // Navnene og kilderne begynder straks, men bølgen nedenfor venter ikke på dem (#622 trin 4).
     const embeder = relationer.then((r) => hentEmbeder(r, forventedeEmbeder(r)));

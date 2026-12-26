@@ -345,16 +345,22 @@ describe('byggRedaktionsLinjer', () => {
     expect(l).toMatchObject({ faktatype: 'navn', vaerdi: 'Anna', bogensOrd: [{ udgave: D18, vaerdi: 'Anna komtesse Eksempel' }] });
   });
 
-  it('laeserens_output_uden_id', () => {
+  it('laeserens_output_kun_factIds', () => {
     const bog = r18({ chosen: false }), red = redaktoer(bog, { date_raw: '1747' });
     const a = r39(), t = r39(tekst('greve', { faktatype: 'titel' })), o = r39({ faktatype: 'fødsel', chosen: false });
     const inp = input([bog, red, a, t, o], steder([a, KIRKE], [bog, SLOT]));
     for (const valgt of ['1', '3', null]) {
       const v = byggUdgaveFakta(inp, valgt);
+      // linjens id'er er de samme, som redaktionen retter på linjen (`rolle: 'linje'`)
+      const redaktionens = new Map(byg(inp, [red], valgt).map((l) => [l.noegle, l.maal.filter((m) => m.rolle === 'linje').map((m) => m.factId)]));
+      expect(v.linjer.length).toBeGreaterThan(0);
+      for (const l of v.linjer) expect(l.factIds).toEqual(redaktionens.get(l.noegle));
+      for (const k of v.kunI) expect(k.factIds?.every((x) => typeof x === 'string')).toBe(true);
       // `andre` (»andre udsagn«) har altid båret påstandens id hos læseren; intet andet objekt må få et
       expect(v.linjer.flatMap((l) => l.andre.flatMap(Object.keys)).every((k) => ['assertionId', 'value', 'source'].includes(k))).toBe(true);
       const noegler = new Set<string>();
       JSON.stringify({ ...v, linjer: v.linjer.map(({ andre: _a, ...l }) => l) }, (k, x) => { noegler.add(k); return x; });
+      expect(noegler).toContain('factIds');
       for (const k of ['maal', 'stedMaal', 'assertionId', 'factId', 'vistAssertionId', 'valgtAssertionId', 'fakta', 'medlemmer', 'poster', 'bogensUdsagn']) {
         expect(noegler, k).not.toContain(k);
       }

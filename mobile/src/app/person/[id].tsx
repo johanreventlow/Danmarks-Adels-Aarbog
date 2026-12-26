@@ -25,6 +25,7 @@ import { UfuldstaendigBesked } from '../../components/UfuldstaendigBesked';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
   byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle, udgaveUenighed, uenigOmForaelder,
+  ikkeUdgivne, personSlaegter,
 } from '@daa/core';
 import type { BioSourceVersion, ParKilder, VielsesSted } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -40,7 +41,8 @@ import { erPortraetSlags, usePersonMedia } from '../../lib/media';
 import { supabase } from '../../lib/supabase';
 import { selectMeId, useStore } from '../../store/useStore';
 import { useLinjeMaerker } from '../../data/vaaben';
-import { STANDARD_SLAEGT } from '../../data/slaegter';
+import { linjensSlug, STANDARD_SLAEGT, vaabenSlug } from '../../data/slaegter';
+import { IkkeUdgivet } from '../../components/IkkeUdgivet';
 import { Border, Colors, Fonts, NavigationSize, Radius } from '../../theme/tokens';
 
 const BIO_CLAMP_CHARS = 320;
@@ -52,6 +54,7 @@ export default function PersonScreen() {
   const model = useStore((s) => s.model);
   const aux = useStore((s) => s.aux);
   const geo = useStore((s) => s.geo);
+  const slaegter = useStore((s) => s.slaegter);
   const meId = useStore(selectMeId);
   const meRolle = useStore((s) => s.meRolle);
   const setMe = useStore((s) => s.setMe);
@@ -250,9 +253,17 @@ export default function PersonScreen() {
                   </BtnLabel>
                 </View>
               ) : null}
+              {/* Med flere slægter siger siden personens egen; en ægtefælle uden linje får ingen (som web). */}
+              {slaegter.length > 1 ? personSlaegter(model, person.id, slaegter).map(({ navn, slaegt }) => (
+                <Pressable key={slaegt.slug} accessibilityRole="link" accessibilityLabel={`Slægten ${navn}`} hitSlop={8}
+                  onPress={() => router.push(`/slaegt/${slaegt.slug}`)} style={[styles.badge, styles.badgeBordered]}>
+                  <BtnLabel size={11} color={Colors.bordeaux}>{navn}</BtnLabel>
+                </Pressable>
+              )) : null}
+              {ikkeUdgivne(model, person.id, slaegter).length > 0 ? <IkkeUdgivet /> : null}
               {v.hovedLinjer.map((navn, i) => (
                 <View key={navn} style={[styles.badge, styles.badgeBordered, styles.linjeBadge, { backgroundColor: Colors.surfaceSunken }]}>
-                  <LinjeMaerke linjeId={v.hovedLinjeIder[i] ?? null} />
+                  <LinjeMaerke personId={person.id} linjeId={v.hovedLinjeIder[i] ?? null} />
                   <Mono size={10} color={Colors.inkMuted} style={{ letterSpacing: 0, flexShrink: 1 }}>{navn}</Mono>
                 </View>
               ))}
@@ -545,9 +556,11 @@ function PersonRaekke({ navn, aar, vielse, noter, skilt, konf, uenig, kunI, kunI
 
 // Linjemærkets lille våben (linjens eget, ellers slægtens; data/vaaben.ts), i egne farver som web's mærker.
 // Dekorativt: linjenavnet står ved siden af. Egen komponent, fordi skærmen beregner linjerne efter sin tidlige return.
-function LinjeMaerke({ linjeId }: { linjeId: string | null }) {
+function LinjeMaerke({ personId, linjeId }: { personId: string; linjeId: string | null }) {
   const aux = useStore((s) => s.aux);
-  const [maerke] = useLinjeMaerker(aux, STANDARD_SLAEGT, [linjeId]);
+  // Linjens egen slægt; kendes den ikke, personens, når der er præcis én.
+  const slug = useStore((s) => (s.model && s.slaegter.length > 1 ? linjensSlug(s.model, linjeId, s.slaegter) ?? vaabenSlug(s.model, personId, s.slaegter) : STANDARD_SLAEGT));
+  const [maerke] = useLinjeMaerker(slug ? aux : null, slug ?? STANDARD_SLAEGT, [linjeId]);
   return maerke ? (
     <SignedImage uri={maerke.thumbUri || maerke.uri} style={styles.linjeMaerke} contentFit="contain" accessible={false} />
   ) : null;

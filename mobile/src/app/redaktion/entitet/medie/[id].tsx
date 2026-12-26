@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { linjevalg, type LaeserSlaegt } from '@daa/core';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { CenterMsg } from '../../../../components/CenterMsg';
 import { TopBar } from '../../../../components/TopBar';
 import { Body, BtnLabel, Mono, Serif } from '../../../../components/Typography';
 import { MediaDetaljeSheet } from '../../../../components/redaktion/MediaDetaljeSheet';
+import { SlaegtOverskrift } from '../../../../components/redaktion/SlaegtOverskrift';
 import { SkrivePreviewSheet } from '../../../../components/redaktion/SkrivePreviewSheet';
 import { pickerSheetStyles } from '../../../../components/redaktion/pickerSheetStyles';
 import {
@@ -22,7 +24,7 @@ import { useStore } from '../../../../store/useStore';
 import { Border, Colors, Radius } from '../../../../theme/tokens';
 
 type MaalType = 'person' | 'estate' | 'coat_of_arms' | 'lineage';
-type PickerItem = { id: string; label: string; sub: string };
+type PickerItem = { id: string; label: string; sub: string; slaegt?: LaeserSlaegt | null };
 
 function MediaTilknytPicker({ mediaId, udelukkedeMaal, onClose, onVaelg }: {
   mediaId: string;
@@ -36,26 +38,27 @@ function MediaTilknytPicker({ mediaId, udelukkedeMaal, onClose, onVaelg }: {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const model = useStore((s) => s.redaktionModel);
   const aux = useStore((s) => s.redaktionAux);
+  const slaegter = useStore((s) => s.slaegter);
 
   useEffect(() => {
     let aktiv = true; setStatus('loading'); setItems([]);
     const hent: Promise<PickerItem[]> = maalType === 'person'
       ? Promise.resolve((model?.persons ?? []).map((p) => ({ id: p.id, label: p.name, sub: p.years || '—' })))
       : maalType === 'lineage'
-        ? fetchLineages().then((rows) => rows.map((l) => ({ id: String(l.id), label: l.navn ?? `Linje ${l.kode}`, sub: `Linje ${l.kode}` })))
+        ? fetchLineages().then((rows) => linjevalg(rows, slaegter))
         : maalType === 'estate'
           ? Promise.resolve((aux?.godsListe ?? []).map((g) => ({ id: g.id, label: g.navn, sub: g.slags })))
           : Promise.resolve((aux?.vaabenListe ?? []).map((v) => ({ id: v.id, label: v.blasonering || '(uden blasonering)', sub: v.note })));
     hent.then((rows) => { if (aktiv) { setItems(rows); setStatus('ready'); } })
       .catch(() => { if (aktiv) setStatus('error'); });
     return () => { aktiv = false; };
-  }, [maalType, model, aux]);
+  }, [maalType, model, aux, slaegter]);
 
   const synlige = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items
       .filter((it) => !udelukkedeMaal?.has(`${maalType}:${it.id}`))
-      .filter((it) => !q || `${it.label} ${it.sub}`.toLowerCase().includes(q)).slice(0, 60);
+      .filter((it) => !q || `${it.label} ${it.sub} ${it.slaegt?.navn ?? ''}`.toLowerCase().includes(q)).slice(0, 60);
   }, [items, query, maalType, udelukkedeMaal]);
   const typer: { key: MaalType; label: string }[] = [
     { key: 'person', label: 'Person' }, { key: 'estate', label: 'Gods' },
@@ -75,12 +78,12 @@ function MediaTilknytPicker({ mediaId, udelukkedeMaal, onClose, onVaelg }: {
         {status === 'loading' ? <Body color={Colors.inkMuted} style={{ padding: 12 }}>Henter…</Body> : null}
         {status === 'error' ? <Body color={Colors.danger} style={{ padding: 12 }}>Kunne ikke hente mål.</Body> : null}
         {status === 'ready' && !synlige.length ? <Body color={Colors.inkMuted} style={{ padding: 12 }}>Ingen træffere.</Body> : null}
-        {synlige.map((it) => <Pressable key={it.id} style={pickerSheetStyles.row} onPress={() => onVaelg({
+        {synlige.map((it, i) => <Fragment key={it.id}>{it.slaegt && it.slaegt !== synlige[i - 1]?.slaegt ? <SlaegtOverskrift slaegt={it.slaegt} /> : null}<Pressable style={pickerSheetStyles.row} onPress={() => onVaelg({
           art: 'tilknytMedia', subjektType: 'media', subjektId: mediaId, mediaId,
           payload: { maalType, maalId: it.id },
         })}>
           <Body size={14}>{it.label}</Body><Mono size={9} color={Colors.inkMuted}>{it.sub}</Mono>
-        </Pressable>)}
+        </Pressable></Fragment>)}
       </ScrollView>
     </View>
   </Modal>;

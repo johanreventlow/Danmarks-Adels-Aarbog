@@ -28,20 +28,53 @@ q -At -d "$db" -v actor=a1500000-0000-0000-0000-000000000150 -v src=-1550 -v man
   -v expect_headers=3 -v expect_placements=3 -v expect_published=3 -v expect_bindings=3 -v expect_ledger=5 -v expect_revalidated=2 \
   -v expect_memberships=2 -f $S/fix_150_placement.sql > "$tmp/150.out" 2>&1 || fail "150-ceremonien: $(grep -o 'FIX150_[A-Z_]*' "$tmp/150.out" | head -1)"
 
+# En anden slægt i samme kilde med de samme linjekoder og en placeret post, som trin 7b's import gav i prod. Den må hverken
+# forveksles med filens slægt, tælles med eller ændres.
+q -d "$db" >/dev/null <<'SQL'
+BEGIN;
+WITH s AS (INSERT INTO public.slaegt(navn,sorteringsnavn,slug,status) VALUES ('423 fremmed','423 fremmed','f423-fremmed','historical') RETURNING id),
+l AS (INSERT INTO public.lineage(slaegt_id,canonical_label,navn) SELECT id,k||'. linje','423 fremmed '||k FROM s,unnest(ARRAY['I','II']) k RETURNING id,slaegt_id,canonical_label),
+sc AS (INSERT INTO public.lineage_scheme(slaegt_id,source_id,kind,label) SELECT id,-1550,'stamtavle','423 fremmed' FROM s RETURNING id,slaegt_id),
+e AS (INSERT INTO public.lineage_scheme_entry(scheme_id,slaegt_id,code,label,sort_order)
+        SELECT id,slaegt_id,k,k||'. linje',n FROM sc,unnest(ARRAY['I','II']) WITH ORDINALITY u(k,n) RETURNING id,slaegt_id,label)
+INSERT INTO public.lineage_scheme_entry_lineage(entry_id,lineage_id,slaegt_id,relation_kind)
+SELECT e.id,l.id,e.slaegt_id,'canonical' FROM e JOIN l ON l.canonical_label=e.label;
+DO $f$
+DECLARE o record; v_rec uuid; v_occ uuid; v_h uuid; v_t text:='Opdigtet fremmed post.';
+BEGIN
+  SELECT c.rendition_id,c.extraction_run_id,a.decided_by INTO o FROM private.source_record_occurrence c
+    JOIN private.source_record_anchor_event a ON a.occurrence_id=c.id JOIN private.source_record r ON r.id=a.source_record_id
+   WHERE r.source_id=-1550 AND r.record_key='I-1';
+  INSERT INTO private.source_record(source_id,record_key,record_kind,created_run_id) VALUES (-1550,'F-1','person_post',o.extraction_run_id) RETURNING id INTO v_rec;
+  INSERT INTO private.source_record_occurrence(rendition_id,occurrence_key,page_from,page_to,char_from,char_to,verbatim_text,
+    physical_fingerprint,structural_fingerprint,extraction_run_id)
+    VALUES (o.rendition_id,'occ-F-1',10,10,5000,5000+char_length(v_t),v_t,repeat('3',64),repeat('4',64),o.extraction_run_id) RETURNING id INTO v_occ;
+  INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
+    VALUES (v_occ,v_rec,'accepted','{"fixture":"423"}',1,o.decided_by,'fixture');
+  INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,
+    extraction_method,extraction_run_id) VALUES (v_occ,'header',10,10,5000,5004,substr(v_t,1,4),'clear','fixture',o.extraction_run_id) RETURNING id INTO v_h;
+  INSERT INTO private.source_record_placement(id,source_record_id,scheme_entry_id,header_observation_id,initial_status)
+    SELECT v_rec,v_rec,e.id,v_h,'accepted' FROM public.lineage_scheme_entry e JOIN public.slaegt s ON s.id=e.slaegt_id AND s.navn='423 fremmed' WHERE e.code='I';
+  INSERT INTO private.source_record_placement_decision(placement_id,version,decision_status,evidence,decision_origin,decided_by_name)
+    VALUES (v_rec,1,'accepted','{"fixture":"423"}','migration','fixture');
+END $f$;
+COMMIT;
+SQL
+
 # poster.json for mini-kilden: I-3 fra manifestet, bundet til de tre eksisterende placeringer (samme tekst som byg.py).
 v "$db" "SELECT count(*)||' '||encode(extensions.digest(string_agg(t,E'\n' ORDER BY t COLLATE \"C\"),'sha256'),'hex') FROM (
   SELECT concat_ws('|',r.record_key,e.code,coalesce(rp.printed_number,''),coalesce(rp.generation_local::text,''),
     coalesce(rp.generation_label_raw,''),coalesce(rp.generation_global::text,''),coalesce(rp.kuld_label,''),
     array_to_string(rp.section_path,',')) t FROM private.source_record_placement rp
     JOIN private.source_record r ON r.id=rp.source_record_id JOIN public.lineage_scheme_entry e ON e.id=rp.scheme_entry_id
-   WHERE r.source_id=-1550) x" > "$tmp/eks"
+   WHERE r.source_id=-1550 AND r.record_key<>'F-1') x" > "$tmp/eks"
 python3 -I - "$M" "$tmp" <<'PY'
 import copy, json, sys
 from pathlib import Path
 m = json.loads(Path(sys.argv[1]).read_text('utf-8')); tmp = Path(sys.argv[2])
 antal, sha = (tmp / 'eks').read_text().split()
 p = {x['record_key']: x for x in m['placements']}
-god = {'source_id': -1550, 'header_rule_version': 'header-2018-20-v1', 'rendition_sha256': '2' * 64,
+god = {'source_id': -1550, 'slaegt': '150 fixture -1550', 'header_rule_version': 'header-2018-20-v1', 'rendition_sha256': '2' * 64,
        'eksisterende': {'antal': int(antal), 'sha256': sha}, 'poster': [p['I-3']]}
 def skriv(navn, **aendring):
     d = copy.deepcopy(god)
@@ -54,6 +87,9 @@ def skriv(navn, **aendring):
         maal[int(sidste) if sidste.isdigit() else sidste] = vaerdi
     (tmp / f'{navn}.json').write_text(json.dumps(d, ensure_ascii=False), 'utf-8')
 skriv('god')
+skriv('ukendt_slaegt', slaegt='423 findes ikke')
+skriv('fremmed_slaegt', slaegt='423 fremmed')
+skriv('uden_slaegt', slaegt=None)
 skriv('antal', eksisterende__antal=2)
 skriv('indhold', eksisterende__sha256='0' * 64)
 skriv('rendition', rendition_sha256='3' * 64)
@@ -96,6 +132,9 @@ afvist() {  # <base> <fil> <kode>
 [ "$(v "$db" "SELECT private.narrative_record_state(-155003,-1550,'I-3')->>'publication_status'")" = published ] || fail "I-3 er ikke publiceret"
 
 # Negativer: filen, databasen og bogens overskrifter skal passe sammen; intet skrives.
+afvist "$db" ukendt_slaegt FIX423_PRE_POSTER
+afvist "$db" uden_slaegt FIX423_PRE_POSTER
+afvist "$db" fremmed_slaegt FIX423_PRE_EKSISTERENDE
 afvist "$db" antal FIX423_PRE_EKSISTERENDE
 afvist "$db" indhold FIX423_PRE_EKSISTERENDE
 afvist "$db" rendition FIX423_PRE_RENDITION
@@ -133,7 +172,7 @@ createdb -T "$db" "${db}_komp"; kobl "${db}_komp" -155001
 afvist "${db}_komp" god 'FIX423_POST_LAESERE biografier'
 # Samme kobling, men I-3 placeres i en anden linje: linjekonflikt i komponenten.
 q -d "${db}_komp" >/dev/null <<'SQL'
-WITH s AS (SELECT id,slaegt_id FROM public.lineage_scheme WHERE source_id=-1550 AND kind='stamtavle'),
+WITH s AS (SELECT id,slaegt_id FROM public.lineage_scheme WHERE source_id=-1550 AND kind='stamtavle' AND label='150 fixture'),
 l AS (INSERT INTO public.lineage(slaegt_id,canonical_label,navn) SELECT slaegt_id,'II. linje','423 fixture linje' FROM s RETURNING id),
 e AS (INSERT INTO public.lineage_scheme_entry(scheme_id,slaegt_id,code,label,sort_order) SELECT id,slaegt_id,'II','II. linje',2 FROM s RETURNING id)
 INSERT INTO public.lineage_scheme_entry_lineage(entry_id,lineage_id,slaegt_id,relation_kind)

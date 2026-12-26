@@ -2,7 +2,8 @@ import { useRouter } from 'expo-router';
 import { createContext, useContext, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SLAEGTER } from '../data/slaegter';
+import { slaegtsmodel, STANDARD_SLAEGT } from '../data/slaegter';
+import { IkkeUdgivet } from './IkkeUdgivet';
 import { useStore } from '../store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Space, Type, monoSpacing } from '../theme/tokens';
 import { CrestRing } from './CrestRing';
@@ -46,10 +47,16 @@ export function SlaegtArk({ visible, onClose }: { visible: boolean; onClose: () 
 
 export function SlaegtListe({ onVaelg }: { onVaelg?: () => void }) {
   const router = useRouter();
-  const personCount = useStore((s) => s.model?.persons.length);
+  const model = useStore((s) => s.model);
+  const slaegter = useStore((s) => s.slaegter);
+  const slaegterFejl = useStore((s) => s.slaegterFejl);
+  const antal = (slug: string) => {
+    const n = model ? slaegtsmodel(model, slaegter, slug).persons.length : null;
+    return n === null ? null : `${n} ${n === 1 ? 'person' : 'personer'}`;
+  };
   const [query, setQuery] = useState('');
   const q = query.trim().toLocaleLowerCase('da-DK');
-  const matches = SLAEGTER.filter((slaegt) => slaegt.navn.toLocaleLowerCase('da-DK').includes(q));
+  const matches = slaegter.filter((slaegt) => slaegt.navn.toLocaleLowerCase('da-DK').includes(q));
 
   return (
     <>
@@ -64,27 +71,25 @@ export function SlaegtListe({ onVaelg }: { onVaelg?: () => void }) {
       />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
         <Mono accessibilityRole="header" color={Colors.goldInk} style={styles.listLabel}>ALLE SLÆGTER · A–Å</Mono>
-        {matches.map(({ slug, navn, tilgaengelig, udgave }) => (
+        {matches.map(({ slug, navn, ikkeUdgivet }) => (
           <Pressable
             key={slug}
             accessibilityRole="button"
-            accessibilityLabel={navn}
-            accessibilityState={{ disabled: !tilgaengelig }}
-            disabled={!tilgaengelig}
+            accessibilityLabel={ikkeUdgivet ? `${navn}, ikke udgivet` : navn}
             onPress={() => {
               onVaelg?.();
               router.navigate({ pathname: '/slaegt/[slug]', params: { slug } });
             }}
-            style={[styles.row, !tilgaengelig && styles.coming]}>
+            style={styles.row}>
             <CrestRing letter={navn[0]} size={NavigationSize.listCrest} />
             <View style={styles.rowText}>
               <Serif size={NavigationSize.cardTitle}>{navn}</Serif>
-              <Mono numberOfLines={1}>{tilgaengelig
-                  ? [personCount !== undefined && `${personCount} ${personCount === 1 ? 'person' : 'personer'}`, udgave].filter(Boolean).join(' · ')
-                  : 'Tilføjes i kommende udtræk'}</Mono>
+              <Mono numberOfLines={1}>{[antal(slug), slug === STANDARD_SLAEGT && 'DAA 2018-20'].filter(Boolean).join(' · ')}</Mono>
+              {ikkeUdgivet && <IkkeUdgivet />}
             </View>
           </Pressable>
         ))}
+        {slaegterFejl && model && <Body color={Colors.inkMuted}>De øvrige slægter kunne ikke hentes.</Body>}
         {matches.length === 0 && <Body color={Colors.inkMuted}>Ingen slægter fundet.</Body>}
       </ScrollView>
     </>

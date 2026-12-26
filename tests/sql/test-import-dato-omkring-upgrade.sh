@@ -7,7 +7,7 @@
 #
 # Kommer en anden databaseændring i prod før denne, skal PROD_SQL skiftes; trin 0 stopper, hvis HEAD har en blok, basen ikke har.
 set -euo pipefail
-PROD_SQL=e80b3f1d3f57ff1099c27a05e43232e1bb32bce9     # main efter PR #915: prods SQL efter §115 (fakta-laeseregel)
+PROD_SQL=4d9fdef57257498061b77d72115068425605a7a0     # main efter PR #931: prods SQL efter §119 (redaktion-etape3)
 BLOK=import-dato-omkring
 FOER=docs/runbooks/2026-12-25-import-dato-omkring-foer.sql
 FORTRYD=docs/runbooks/2026-12-25-import-dato-omkring-ddl-fortryd.sql

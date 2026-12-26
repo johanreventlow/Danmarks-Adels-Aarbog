@@ -7,7 +7,7 @@ import { SammenlignArk } from '../SammenlignArk';
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/store/useStore', () => ({
-  useStore: (select: (state: { model: typeof mockModel }) => unknown) => select({ model: mockModel }),
+  useStore: (select: (state: { model: typeof mockModel; slaegter: never[] }) => unknown) => select({ model: mockModel, slaegter: [] }),
 }));
 
 const person = (id: string, name: string, years: string): AppPerson => ({

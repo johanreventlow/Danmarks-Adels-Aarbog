@@ -182,6 +182,7 @@ export const redSteder = (): RedSted[] => [
 // Kendte tabeller; alle andre læsninger er »ukendte« og afvises. En tom liste er et bevidst svar: »findes ikke for personen«.
 export const RED_TABELLER: Record<string, Record<string, unknown>[]> = {
   person: RED_PERSONER, source: [RED_KILDE], estate: [{ id: 900031, navn: 'Eksempelgård' }, { id: 900032, navn: 'Eksempelholm' }], family_member: [], family: [], lineage: [], lineage_scheme: [],
+  slaegt: [{ id: 1, slug: 'reventlow', navn: 'Reventlow', sorteringsnavn: 'Reventlow', status: 'active' }],
   lineage_scheme_entry: [], lineage_scheme_entry_lineage: [], person_external_id: [], profiles: [{ id: REDAKTOER.uid, rolle: 'redaktion' }],
   fact: FAKTA, assertion: PAASTANDE, conclusion: KONKLUSIONER, citation: CITATIONER, relation: RELATIONER, media: MEDIER,
   media_variant: [], fact_steddetalje: [], haendelse: [], story: [], narrative: [], text_mention: [], organisation: [
@@ -524,4 +525,16 @@ export function tilladEmbeder(mock: RedMock): void {
     t.conclusion = t.conclusion.filter((k) => !(paaRelation(k) && k.target_id === id));
     return { saet: saet('red_slet_relation', r.subjekt_id) };
   };
+}
+
+// Det, personsiden læser ud over redaktionens skærme: det samlede kald, regnet af prøvens egne tabeller, standardslægten og to tomme tabeller.
+export async function medPersonside(page: Page, mock: RedMock): Promise<void> {
+  Object.assign(mock.tabeller, { bookmark: [], coat_of_arms: [], slaegt: [SLAEGT] });
+  await page.route('**/rest/v1/rpc/public_person_kreds', (route) => {
+    const t = mock.tabeller;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(personKreds(route, {
+      person: t.person as { id: number }[], family_member: t.family_member, source: t.source, koordinater: mock.koordinater,
+      sammeSom: t.relation.filter((r) => r.rolle === 'samme_som') as { subjekt_id: number; objekt_id: number }[],
+    })) });
+  });
 }

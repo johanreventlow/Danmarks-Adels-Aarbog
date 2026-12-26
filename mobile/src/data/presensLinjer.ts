@@ -107,10 +107,10 @@ export function pickPresensIntro(rows: RawIntroNarr[]): string | null {
   return [...candidates].sort((a, b) => b.id - a.id)[0].tekst;
 }
 
-export async function fetchPresensIntro(): Promise<string | null> {
-  if (!supabase) return null;
+export async function fetchPresensIntro(slaegtId: string | null): Promise<string | null> {
+  if (!supabase || slaegtId == null) return null;
   const res = await supabase.from('narrative').select('id,tekst,source:source_id(slags)')
-    .eq('subjekt_type', 'slaegt').eq('subjekt_id', 1).eq('privat', false);
+    .eq('subjekt_type', 'slaegt').eq('subjekt_id', Number(slaegtId)).eq('privat', false);
   if (res.error) throw res.error;
   const rows = (res.data ?? []) as unknown as RawIntroNarr[];
   return pickPresensIntro(rows);

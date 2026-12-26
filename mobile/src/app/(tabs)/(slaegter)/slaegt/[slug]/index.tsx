@@ -10,7 +10,8 @@ import { UfuldstaendigBesked } from '@/components/UfuldstaendigBesked';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { counts } from '@/data/selectors';
 import { useSlaegtsVaaben } from '@/data/vaaben';
-import { findSlaegt } from '@/data/slaegter';
+import { findSlaegt, harPraesens, slaegtsmodel, STANDARD_SLAEGT } from '@/data/slaegter';
+import { IkkeUdgivet } from '@/components/IkkeUdgivet';
 import { usePraesensGrundlag } from '@/navigation/PraesensGrundlag';
 import { useStore } from '@/store/useStore';
 import { Border, Colors, NavigationSize, Radius, Space, Type } from '@/theme/tokens';
@@ -23,11 +24,13 @@ export default function SlaegtensSide() {
   const aabnArk = useAabnSlaegtArk();
   const [hovedHoejde, setHovedHoejde] = useState(0);
   const [visNavn, setVisNavn] = useState(false);
-  const model = useStore((s) => s.model);
+  const hele = useStore((s) => s.model);
+  const slaegter = useStore((s) => s.slaegter);
+  const model = hele && slaegtsmodel(hele, slaegter, slug);
   const aux = useStore((s) => s.aux);
   const fejlet = useStore((s) => s.status === 'error');
   const { data } = usePraesensGrundlag();
-  const slaegt = findSlaegt(slug);
+  const slaegt = findSlaegt(slug, slaegter);
   const vaaben = useSlaegtsVaaben(aux, slug);
   // Våbnet indstilles i redaktionen (også på web): hent det igen, når siden vises, så et nyt våben eller mærke ses
   // uden genstart. Begrænset i storen til højst ét kald pr. halve minut.
@@ -47,7 +50,7 @@ export default function SlaegtensSide() {
     ],
     [
       { etiket: 'Bogen', titel: 'Om slægten', tekst: 'Læs den historiske indledning', href: { pathname: '/slaegt/[slug]/om', params } },
-      data?.harNulevende
+      data?.harNulevende && harPraesens(hele, slaegt)
         ? { etiket: 'Nulevende', titel: 'Præsens', tekst: 'Se linjer og grene', href: { pathname: '/slaegt/[slug]/praesens', params } }
         : null,
     ],
@@ -87,10 +90,11 @@ export default function SlaegtensSide() {
         <View style={styles.hero} onLayout={(e) => setHovedHoejde(e.nativeEvent.layout.height)}>
           {visVaaben(NavigationSize.heroCrest, 'farve')}
           <Kicker color={Colors.goldInk} style={styles.kicker}>
-            SLÆGT{slaegt.udgave ? ` · ${slaegt.udgave}` : ''}
+            SLÆGT{slug === STANDARD_SLAEGT ? ' · DAA 2018-20' : ''}
           </Kicker>
           <Serif accessibilityRole="header" size={Type.displayXl.fontSize}>{slaegt.navn}</Serif>
-          {model && <Mono>{personer} {personer === 1 ? 'person' : 'personer'} · {linjer} {linjer === 1 ? 'linje' : 'linjer'}</Mono>}
+          {slaegt.ikkeUdgivet && <IkkeUdgivet />}
+          {model && <Mono>{personer} {personer === 1 ? 'person' : 'personer'}{linjer > 0 || slaegter.length === 1 ? ` · ${linjer} ${linjer === 1 ? 'linje' : 'linjer'}` : ''}</Mono>}
         </View>
         <View style={styles.grid}>
           {raekker.map(([venstre, hoejre]) => (

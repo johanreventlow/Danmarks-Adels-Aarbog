@@ -190,6 +190,14 @@ describe('tabellen: hvem og hvad', () => {
     expect(mocks.loadModel).toHaveBeenCalledTimes(1);
   });
 
+  test('kopi-link på den fulde model: ?udgave= følger med til hovedposten (#552)', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: '' } });
+    mocks.loadModel.mockResolvedValue({ ...fuldModel(ALT), canonicalIdById: { '11': '1' } });
+    await start('/person/11?udgave=7');
+    await ro();
+    expect(window.location.pathname + window.location.search).toBe('/person/1?udgave=7');
+  });
+
   test('tilbagefaldets model fejler: dens egen fejlside med »Prøv igen«', async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: '' } });
     mocks.loadModel.mockRejectedValueOnce(new Error('net'));
@@ -264,6 +272,12 @@ describe('tabellen: videre og tilbage', () => {
     expect(navn()).toBe('Far');
     expect(kredsKald()).toEqual(['11']);
     ingenTilbagefald();
+  });
+
+  test('delt link til en kopi: ?udgave= følger med til hovedposten (#552)', async () => {
+    await start('/person/11?udgave=7');
+    expect(window.location.pathname + window.location.search).toBe('/person/1?udgave=7');
+    expect(mocks.detaljer.at(-1)).toMatch(/^1: /); // »Ret« bygger på sidens focusId: hovedposten
   });
 
   test('en vist personside noteres i »Senest set« med sit rigtige id', async () => {
