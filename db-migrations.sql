@@ -18866,6 +18866,7 @@ DECLARE
     to_regprocedure('public.red_genaabn_import(uuid)'),  -- 7b L1b (Task 17); oprettes i blokken import-fortryd-l1b sidst i filen
     to_regprocedure('public.red_apply_reimport_import_activate(uuid,text,jsonb)'),  -- 7b L1b; oprettes i blokken import-fortryd-l1b sidst i filen
     to_regprocedure('public.red_apply_reimport_import_hide(uuid,text,jsonb)'),  -- 7b L1b; oprettes i blokken import-fortryd-l1b sidst i filen
+    to_regprocedure('public.red_apply_reimport_samme_som(uuid,text,jsonb)'),  -- D8; oprettes i udkastets blok
     to_regprocedure('public.red_apply_reimport_import_reverse(uuid,text,jsonb)'),  -- 7b L1b; oprettes i blokken import-fortryd-l1b sidst i filen
     'public.red_decide_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     to_regprocedure('public.red_decide_relation_interpretations(bigint,text)'),

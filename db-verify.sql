@@ -3103,6 +3103,7 @@ DECLARE
     'public.red_apply_reimport_import_activate(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_import_hide(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_import_reverse(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_samme_som(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_placement(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_identity(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'::regprocedure,
@@ -15196,7 +15197,7 @@ DECLARE
     'activation','canonical_delta','clause_evidence','clause_revision','fact_create','family_create','family_marriage','header_evidence','identity_rule','import_activate','import_godkendelse','import_hide','import_reverse','interpretation_accept','interpretation_proposal',
     'koen_rule','legacy_migration','membership_create','person_create','person_from_persona','publication_identity','publication_persona','record_persona',
     'record_persona_create','record_placement','relation_disposition','relation_person_create','relation_persona',
-    'reversal','source_evidence','source_text_revision','spouse_create','spouse_name','structure_create'];
+    'reversal','samme_som','source_evidence','source_text_revision','spouse_create','spouse_name','structure_create'];
   v_ops text[];
   f text; r record; v_def text; v_n integer;
 BEGIN
@@ -15235,10 +15236,10 @@ BEGIN
     SELECT x.sig, x.md5, x.definer, x.config, md5(p.prosrc) AS md5_nu, p.prosecdef AS definer_nu,
            coalesce(array_to_string(p.proconfig,','),'') AS config_nu
       FROM (VALUES
-        ('private.validate_reimport_writer_config(jsonb)', '3f55d47412a203c076812c7048a5ef9a', true, 'search_path=pg_catalog'),
-        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '3bcffd7e69bc2510c8d6e361f4e88911', true, 'search_path=pg_catalog'),
-        ('public.red_finalize_reimport(uuid)', '4a677d8797f8a6a9bdabd3eb3508bcd5', true, 'search_path=pg_catalog, public, private'),
-        ('public.red_reimport_batch_result(uuid,uuid)', '91151b17c2ea2f4678c231af7ddeec13', true, 'search_path=pg_catalog, public, private'),
+        ('private.validate_reimport_writer_config(jsonb)', '122b5b62576067716f6458488722f115', true, 'search_path=pg_catalog'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '7f6196d2408bed8154775d874f8e1e3d', true, 'search_path=pg_catalog'),
+        ('public.red_finalize_reimport(uuid)', '417296b902c85e63b4e817f484033843', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_reimport_batch_result(uuid,uuid)', '03db9a8d263e33a0ca7a2cce10d5868c', true, 'search_path=pg_catalog, public, private'),
         ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', true, 'search_path=pg_catalog, public, private'),
         ('public.red_apply_reimport_structure_create(uuid,text,jsonb)', 'dfe8bf448f49fd4ee1dfd498c92338d7', true, 'search_path=pg_catalog, public, private'),
         ('private.write_record_persona_create(uuid,text,jsonb)', '84d4332ce1cee8abd4c7c9f12fe02773', true, 'search_path=pg_catalog, public, private, extensions'),
@@ -16051,7 +16052,7 @@ BEGIN
     ('public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)','6b05deeba0252945f950a9503c638d3b','search_path=pg_catalog, private','authenticated'),
     -- person_from_persona_grundlag og persona_aar_og_faktum pinnes i enheden import-l1b-rester (uafklarede årstal beviser intet).
     ('private.person_from_persona_graense(jsonb)','19c829db05a7fdedace2b39f933b2263','search_path=pg_catalog',NULL),
-    ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','e4e405b0deb57a8f21a3e8ff03ae1e22','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','7fc1367df089a75633cfd10484f590f2','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','a89fec956ab3b5435245bfcbfdf6d4f0','search_path=pg_catalog, public, private',NULL),
     -- check_import_regel og red_apply_reimport_identity_rule (K2) pinnes i enheden import-l1b-rester.
     -- fact_create_har_sted pinnes i enheden import-dato-omkring, der har overskrevet kroppen (»o. 1550« og »falden 1500«).
@@ -16060,14 +16061,14 @@ BEGIN
     ('public.red_apply_reimport_koen_rule(uuid,text,jsonb)','6297dc21adb7e456bf8b2c0363108612','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('public.red_set_koen(bigint,text)','580ef2582b4ff78394130236dd20e24d','search_path=public','authenticated'),
     ('private.aegteskab_markoerer(text)','6b500b650a8d0692fcf5735efce6e20f','search_path=pg_catalog',NULL),
-    ('private.import_daekning(uuid)','7514b82217c79678dad288b9d39697d9','search_path=pg_catalog, public, private',NULL),
+    ('private.import_daekning(uuid)','a03ab134916a74c563f5525078868bb0','search_path=pg_catalog, public, private',NULL),
     ('public.red_import_daekning(uuid)','ca6688ebcee6614e3bbddb9c3b149a14','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)','9d3f00a98c7953820bd5d60608a2cf11','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)','7e5bdac9be550bcbb3d2af779c4ce1f3','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- red_apply_reimport_spouse_create pinnes i enheden import-l1b-rester, der har overskrevet kroppen (vagten mod disponerede vielser).
     -- foraeldre_par_vaerdi_ok pinnes i enheden import-maaling, der har overskrevet kroppen (ref.sex må være null).
     ('private.boerneklausul_binding_state(uuid)','71b33884187f6b0fd6c7ecea3f91563a','search_path=pg_catalog, public, private',NULL),
     ('private.relation_binding_state(uuid)','bffdd6ff316da003c99022e03df3e83f','search_path=pg_catalog, public, private',NULL),
-    ('private.family_create_payload_ok(text,jsonb,bigint)','e19816713488ae8e9b5053846b48eb8d','search_path=pg_catalog',NULL),
+    ('private.family_create_payload_ok(text,jsonb,bigint)','0812dc87783290361ecbfe6fcbfcaebe','search_path=pg_catalog',NULL),
     ('private.family_barn_ordinal(jsonb)','bc266a98aa395b5468424f262dbf7b7e','search_path=pg_catalog',NULL),
     -- family_create og family_marriage er flyttet til enheden import-fortryd-l1b (Task 15a, B44), som erstatter deres kroppe.
     ('private.family_marriage_payload_ok(text,jsonb,bigint)','4fc82d8725af4d27408fd7cc439d8e80','search_path=pg_catalog',NULL),
@@ -16153,14 +16154,14 @@ BEGIN
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_begin_import_overgang(uuid,uuid,text,text)','71146b4b2ad1cb05da4286d174ffb3f8','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_import_skrevet(uuid)','5f56ed1b3e3adc1879b9e398f29a8d9a','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','68cbe5549b42517b61b0e7582a76a5fe','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','e9cb09bc56947da83b7fd81ea78a37ea','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','9e9acab6df41c7cb6b0cc2539c29a5bd','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)','7f17b9c97732164c1a82e59ea7fcea8b','search_path=pg_catalog, public, private','authenticated'),
     -- red_apply_reimport_family_create pinnes i enheden import-maaling, der har overskrevet kroppen (klausulen, der omslutter spændet).
-    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','47207c41f5834841b8a207897e7b4fdb','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
     -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
-    ('private.creation_import_tabelklasse()','240b6cc46d67704cb67b17732919419c','search_path=pg_catalog, public, private',NULL),
+    ('private.creation_import_tabelklasse()','5e3c0b233e0382e80a2fc3db7e990380','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_inventar()','1012451163fc54d89550794c5f989089','search_path=pg_catalog, public, private',NULL),
     ('private.reject_evidence_mutation()','51c88e084c4fea5ac05335ea7ee318b9','search_path=pg_catalog, public, private',NULL),
     ('private.reject_narrative_publication_event_mutation()','6f84d3ba7027feeec2866e37d734d2ec','search_path=pg_catalog, public, private',NULL),
@@ -16755,17 +16756,17 @@ BEGIN
     ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
     ('private.import_fortryd_personer(text,jsonb)','6b9b1c4d6934e74a7f4b3c4732cbd9d3','search_path=pg_catalog, public, private',false),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','5d0986960f51d34c9e0e5877220b99a5','search_path=pg_catalog, public, private',false),
-    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','7a60cecd69af9ad5307990051126f5fc','search_path=pg_catalog, public, private',false),
-    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','d0556f09e636792b61c706f3c0cb1fab','search_path=pg_catalog, private',true),
+    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','aaf728dc7277a16a10853b8b5018ae68','search_path=pg_catalog, public, private',false),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','3f98a9580fe40e98b880c85bf96f835b','search_path=pg_catalog, private',true),
     ('private.import_vielser_er_familie(uuid,uuid)','1a8816bc249cfda3efede2c9b19ee458','search_path=pg_catalog, private',false),
-    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','fe181d22617cf67c9cc5521dfeec1573','search_path=pg_catalog, public, private',false),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','dc7c309b043d9fe65b2617631399e154','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true),
-    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','b6adb3424dc0e4ed922c4a39c2d21d86','search_path=pg_catalog, public, private, extensions',true),
+    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','9e1b96cd202b863c1d9f627ed632f248','search_path=pg_catalog, public, private, extensions',true),
     -- (g) dødsgrundlagets to hjælpere: et årstal, der kun står i uafklarede fortolkninger, blokerer, men beviser intet, og det indgår i grundlagets sha.
     ('private.person_from_persona_grundlag(text,integer[],boolean,integer)','114cfd2894b9036adc5201444cbefd78','search_path=pg_catalog, private',false),
     ('private.persona_aar_og_faktum(uuid)','4c59df5a65a4918718d6cc41818a2e03','search_path=pg_catalog, public, private',false),
     -- (f) relationspersona-skriveren: under en importbatch kun på importens egen hovedpersona (dødsgrundlaget pinnes med check_import_regel ovenfor).
-    ('private.write_relation_persona(uuid,text,jsonb)','82afd3f0a72ac255bf85c5132bd9cb01','search_path=pg_catalog, public, private, extensions',false),
+    ('private.write_relation_persona(uuid,text,jsonb)','c70cf95c60b0c5d8a6127e51622bc621','search_path=pg_catalog, public, private, extensions',false),
       -- (e) hjælperen og de ti funktioner, der bruger den i stedet for ORDER BY run_seq DESC LIMIT 1.
     ('private.gaeldende_kandidatkoersel(bigint)','62ee4e173b710aa08d3b63109bdca2bf','search_path=pg_catalog, public, private',false),
     ('public.red_source_persona_queue(text,bigint,uuid,integer,text)','61d7f9e2119ad7fda519696798825b43','search_path=pg_catalog, public, private',true),
@@ -17058,9 +17059,9 @@ DECLARE r record; v_proc oid; v_acl text[]; v_ref jsonb:=private.relation_child_
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('private.assertion_binding_current(uuid)','460d531c390b9279ec1a227ca00a1858','search_path=pg_catalog',false,ARRAY[]::text[]),
-    ('private.foraeldre_par_vaerdi_ok(jsonb)','3f13d57da839c8084258b837c4b4b3f5','search_path=pg_catalog',true,ARRAY[]::text[]),
+    ('private.foraeldre_par_vaerdi_ok(jsonb)','afea33e620ebe2e1e82b7e97a0a13786','search_path=pg_catalog',true,ARRAY[]::text[]),
     ('private.boerneklausul_observation(uuid,integer,integer)','d112a2630780ace9f36b249e648799fb','search_path=pg_catalog',false,ARRAY[]::text[]),
-    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','01d36253acc3f4f196f947643c7ab231','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','681c707992709741b1b29c62d7dea54b','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
   ) AS x(sig,md5,cfg,secdef,acl) LOOP
     v_proc:=to_regprocedure(r.sig);
     IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — % mangler',r.sig; END IF;
@@ -17467,7 +17468,7 @@ BEGIN
     ('private.bogtekst_vaern_godkendelse()','44008cf9ced8f19c0a516adbab664829','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_vaern_indsaet()','99bd8623e9e1bd89e202d5a3f2346dfa','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_valg_proev(bigint,uuid[],uuid[],jsonb,uuid[])','0c95d642606b909a2302efd9124aedd3','search_path=pg_catalog, public, private',true,false),
-    ('private.creation_import_tabelklasse()','240b6cc46d67704cb67b17732919419c','search_path=pg_catalog, public, private',true,false),
+    ('private.creation_import_tabelklasse()','5e3c0b233e0382e80a2fc3db7e990380','search_path=pg_catalog, public, private',true,false),
     ('private.person_purge_laasemaengder(bigint)','dcd5bf52429fa40a27f884a14bf96f04','search_path=pg_catalog, public, private',true,false),
     ('private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)','7d23204c17dea3e5e8eb3a555f28d8c9','search_path=pg_catalog, public, private',true,false),
     ('private.person_purge_undtagelser()','2f4e06145917e246f063946e6c702d79','search_path=pg_catalog, public, private',true,false),

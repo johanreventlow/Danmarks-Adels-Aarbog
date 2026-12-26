@@ -37,7 +37,7 @@ Bestående funktioner, som udkastet ændrer. Ved indførelsen skal deres md5 ski
 |---|---|---|
 | `private.check_import_regel(uuid,bigint,integer,text,jsonb)` | `fe181d22617cf67c9cc5521dfeec1573` | `dc7c309b043d9fe65b2617631399e154` |
 | `private.creation_import_capture()` | `a75f44ecfcb5aa4d7a2238474596e4bd` | `64f68dfe5039906ce45656e7bf130bd9` |
-| `private.creation_import_tabelklasse()` | `a216bf13ab6125ee1c4c9fcbf82bb0bb` | `570523429cb37d0edf2a47318b2c3fea` |
+| `private.creation_import_tabelklasse()` | `240b6cc46d67704cb67b17732919419c` | `5e3c0b233e0382e80a2fc3db7e990380` |
 | `private.family_create_payload_ok(text,jsonb,bigint)` | `e19816713488ae8e9b5053846b48eb8d` | `0812dc87783290361ecbfe6fcbfcaebe` |
 | `private.foraeldre_par_vaerdi_ok(jsonb)` | `3f13d57da839c8084258b837c4b4b3f5` | `afea33e620ebe2e1e82b7e97a0a13786` |
 | `private.import_daekning(uuid)` | `7514b82217c79678dad288b9d39697d9` | `a03ab134916a74c563f5525078868bb0` |
