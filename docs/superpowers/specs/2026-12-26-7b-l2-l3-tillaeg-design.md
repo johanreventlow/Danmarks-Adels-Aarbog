@@ -14,7 +14,8 @@ databaseændringer er inde. Bardenfleths og Ahlefeldts egne importer venter ikke
 **Omfang:** højst omkring 350 af bogens 1.409 forslag kan blive til oplysninger. Resten er allerede brugt, er omtaler eller bliver i biografien.
 
 **Du skal tage stilling til tre ting** (afsnit 9): om uddannelse, bopæl, civilt erhverv og rejser skal blive i biografien, om militære grader skal stå under
-»Embeder og hverv« som hos Reventlow, og om vi venter på den fælles vej. Senere får du ét ark med nye godser og de få reelle tvivl.
+»Embeder og hverv« som hos Reventlow, og om vi venter på den fælles vej. Desuden beder designet om ja til fem afvigelser fra designet fra 1/12. Senere får du ét ark
+med nye godser og de få reelle tvivl.
 
 **Vigtigst at vide:** oplysningerne kan ses af alle, så snart de skrives. Gennemsynet sker derfor i et ark og på en lokal kopi, før noget skrives i prod.
 
@@ -45,11 +46,12 @@ godkendelsestillægget i L1b (kædetrinnet `tillaeg`, `TILLAEG_ARTER` i `build_i
 | K4 | Reglerne har en CHECK: tekstpåstande kun til `navn`, `tilnavn`, `titel`, `fødsel`, `død`; strukturelle kun til `family`. `titel` og `tilnavn` har allerede en regel | 1510-1521, 1547-1550 |
 | K5 | `interpretation_promotion.target_type` må allerede være `relation` | 1649 |
 | K6 | En datopåstand er kun gyldigt bundet, når `date_raw` er lig hele forslagets tekst | `binding_value_matches`, 27156 |
-| K7 | Fakta på en offentlig person kan læses af gæster, når de er skrevet. Et faktum og en påstand har intet felt for »skjult« | `public_person_facts`, 27600; `db-rls.sql` |
+| K7 | Fakta på en offentlig person kan læses af gæster, når de er skrevet, **undtagen** når konklusionen har status `tilbagetrukket` (§115, blokken `fakta-laeseregel`). Et faktum helt uden konklusion kan stadig læses i tabellen. Relationer har ingen sådan regel: de følger kun personen og målet | `db-rls.sql` 529-546, 591-611; `private.fakta_tilbagetrukne`, 10264 |
 | K8 | `estate`, `place` og `organisation` er altid læsbare for gæster (`using (true)`) | `db-rls.sql`, 377-395 |
 | K9 | Stedet står på faktummet (`fact.sted_id`), ikke på påstanden. En import må ikke ændre en række, den ikke selv skrev | 3811, 31615 |
 | K10 | `red_tilfoej_ejerforhold` og `red_tilfoej_embede` skriver relation, uforanderlig påstand, konklusion og citation i ét fortrydeligt sæt og afviser dubletter pr. person, mål, rolle, periode og kilde. De stempler rækken som redaktionens | 9021, 9096, 10767 |
 | K11 | `red_opret_fakta` skriver `uforanderlig=false` og ingen binding til forslaget | 10017 |
+| K11a | Godkendelsen, som skriverne kræver, skal have mindst én S3-batch fra importen selv, og afgørelserne peger på den. Et tillæg til L2 eller L3 har ingen | `creation_import_godkendelse.s3_batch_ids`, 32949, 32967 |
 | K12 | Dækningskontrollen tæller kun bogposter, importen selv har skrevet. Et tillæg uden egne poster får derfor 0 huller, uanset hvad det glemmer | `private.import_daekning`, 35030 |
 | K13 | Nye godser og steder fra en import er låst for sammenlægning og rettelse, mens dens frist er åben (`PLACE_7B_LAAST`) | fx 4118, 8533 |
 | K14 | Personsiden viser også faktatyper, den ikke kender, med typens navn som etiket og sidst på listen. Der skal ikke bygges visning for de typer, der foreslås her | `personFacts.ts` (`typeRank`), `faktaVisning.ts:19` |
@@ -165,7 +167,8 @@ sammenlignes igen. Relationer tager samme lås pr. person og mål som `red_tilfo
 
 ### 6.2 Det konkrete eksempel
 
-Importen sprang op til 6 fødsels- og dødsforslag over. Redaktøren har siden skrevet tre datoer (VI-39's død, VI-32's død og S404-8's fødsel, §116). Forslagene bag dem står formentlig stadig som `proposed`.
+Importen sprang op til 6 fødsels- og dødsforslag over. Redaktøren har siden skrevet tre datoer (VI-39's død, VI-32's død og S404-8's fødsel, §116). Forslagene bag dem
+er formentlig **accepteret, men aldrig skrevet**: accepten tog alle navne, fødsler og dødsfald (206, `udvaelg_accept.sql`), og først skrivningen sprang dem over.
 Et tillæg, der kun så på importens egne rækker, ville skrive dem en gang til. Med reglen ovenfor får de `findes_i_forvejen`. **De tre er den faste prøve på kopien** (F3 tæller dem).
 
 ### 6.3 Steder på fødsel og død
@@ -189,8 +192,15 @@ Løsning: en ny bindingsform, hvor forslagets tekst står i `vaerdi_tekst`, og `
 
 ## 7. Synlighed og gennemsyn
 
-**Kan de skrives skjult?** Nej, ikke på en offentlig person (K7). Et nyt gods kan ses, så snart rækken findes (K8). Et »skjult«-felt på fakta og påstande ville ramme hver læseregel og hver
-læsefunktion og er fravalgt.
+**Kan de skrives skjult?** Godser og embeder kan ikke: en relation på en offentlig person og et nyt gods kan ses, så snart rækken findes (K7, K8). Det samme gælder en ny påstand på et faktum, der allerede vises.
+
+**Nye fakta kan teknisk set godt,** siden §115 kom i prod 26/12: skrives konklusionen som `tilbagetrukket`, ser kun redaktøren faktummet, og udgivelsen skifter den til `afklaret`. Det er fravalgt:
+
+- Statussen betyder »redaktionen har trukket den tilbage«. 17 fakta i prod har den allerede af den grund, og ingen kunne se forskel.
+- Redaktørens egne funktioner gør et sådant faktum gyldigt, når en påstand vælges, eller typen udfyldes igen (`schema.sql` 9949, 10068). En enkelt oplysning kunne altså blive offentlig før resten.
+- L3 kan ikke bruge det, så der skulle bygges to forskellige udgivelser.
+
+Vil projektejeren se L2 på den rigtige side, før andre kan, er det muligheden, og den kræver da en særskilt status. Et egentligt »skjult«-felt på fakta, påstande og relationer ville ramme hver læseregel og er også fravalgt.
 
 Følgen for gennemsynet:
 
@@ -238,13 +248,23 @@ mod bogens tekst og afgør det, der kan afgøres af teksten, med en skreven grun
 3. **Venter vi på den fælles vej?** *Ja (anbefalet):* de kommer senere, men kan fortrydes samlet, har kilde til bogposten, og værktøjet bruges igen. *Nej:* de kan skrives med redaktørens funktioner uden databaseændring, men
    står som redaktionens egne ord, og arbejdet skal gøres om for næste bog.
 
+**Projektejeren, nu: fem afvigelser fra det godkendte design fra 1/12.** Hver kan besvares med ja eller nej; anbefalingen er ja til alle.
+
+| | 1/12-designet | Her | Hvad et nej betyder |
+|---|---|---|---|
+| A | Adling og adelsnavn (7) skrives af importen (S7) | De skrives med redaktørens funktioner (5.4) | En ekstra regeltype i databasen for 7 rækker. Til gengæld fortrydes de sammen med L2 |
+| B | Ukendte godser går i en redaktørkø (S9 og godsbeslutningen, `docs/decisions.md`) | De står på en liste i arket (afsnit 8) | En ny flade i Redaktionen skal bygges først |
+| C | Kategorier, bogen ikke har, prøves på opdigtede data (L2) | De bygges først, når en bog har dem (afsnit 4) | Mere kode og flere prøver nu, uden et rigtigt eksempel |
+| D | Steder afgøres (S9), før fakta med sted skrives (S7b) | L2 kommer før L3. Et ukendt sted giver et faktum uden kobling, som kan tilføjes i Redaktionen (afsnit 8) | L2 må vente, til hvert sted er afgjort |
+| E | De unummererede poster bliver kort i L2 (`docs/decisions.md`, 7b L1a 3-5/12) | De holdes uden for (afsnit 15) | L2's ark får også op til 8 kort om placering |
+
 **Projektejeren, senere:** ét ark pr. leverance: godkendelse af listen, de nye godser samlet og kun de kort, som reglerne ovenfor kræver. Mål: højst 10 kort pr. leverance. Kommer der over 25, forbedres reglerne,
 før arket vises. Desuden de særskilte ja'er til databaseændring og skrivning i prod.
 
 ## 10. Hvad der genbruges, og hvad der bygges
 
 **Genbruges uændret:** forslag og identiteter fra den første import, importens skriveliste og fortryd, autorisation og manifest, `apply_reimport.R`'s prøvekørsel, datolæsningen, `laes_periode`, godsreglerne fra #471,
-arkformatet og afgørelsespakken, `importstart`-mønstret med facit fra kopien.
+sammenligningen af forslag med databasen fra trin 6m (`faktaforslag_maal.sql`, `faktaforslag_rettelse.py`), arkformatet og afgørelsespakken, `importstart`-mønstret med facit fra kopien.
 
 **Fælles med [#883's plan](../plans/2026-12-25-praesenslister-tillaeg.md), del B.** Der bygges én udgave. Den, der kommer først, leverer:
 
@@ -263,7 +283,8 @@ arkformatet og afgørelsespakken, `importstart`-mønstret med facit fra kopien.
 regeltype (`structural_relation`); opslag og opslagsafgørelser; dækningskontrol for tillæg.
 
 **Databaseændringer: ja.** De kan ikke undgås, fordi reglernes CHECK (K4), skriverens lukkede lister (K2, K3), dispositionernes art-liste og aktiveringen ligger i databasen. Ingen nye tabeller er nødvendige; afgørelser går
-i `creation_import_disposition` med nye arter. Nye `red_*`-funktioner skal på de tre lister (db-rls, db-verify, ACL-blokken). Ingen ny adgang for gæster.
+i `creation_import_disposition` med nye arter. Kravet om mindst én egen S3-batch i godkendelsen (K11a) skal lempes for `tillaeg`: her peger godkendelsen på
+grundlagsimporten og arkets sha i stedet. Nye `red_*`-funktioner skal på de tre lister (db-rls, db-verify, ACL-blokken). Ingen ny adgang for gæster.
 
 **Bardenfleth og Ahlefeldt har ikke bygget noget af dette** (gennemgået 26/12: `origin/feat/klassisk-importvaerktoejer` PR #901, `origin/feat/import-dato-omkring` PR #896 og den lokale gren `feat/ahlefeldt-importvaerktoejer`).
 Begge udtrækker godser og embeder og kontrollerer udtrækket, men skriver kun navn, fødsel og død. PR #901 og #896 ændrer til gengæld
@@ -340,7 +361,7 @@ WITH imp AS (SELECT id, source_id FROM private.creation_import WHERE import_key 
 w AS MATERIALIZED (SELECT x.tabel, x.pk->>'id' AS id FROM private.creation_import_write x JOIN imp ON imp.id = x.import_id WHERE x.op = 'INSERT'),
 p AS MATERIALIZED (SELECT pe.id FROM public.person pe WHERE pe.id::text IN (SELECT id FROM w WHERE tabel = 'person')),
 n AS MATERIALIZED (SELECT DISTINCT i.interpretation_key FROM private.interpretation i WHERE i.id::text IN (SELECT id FROM w WHERE tabel = 'private.interpretation')),
-f AS MATERIALIZED (SELECT c.id, c.predicate, c.status, c.confidence, c.source_persona_id, si.canonical_person_id AS person_id,
+f AS MATERIALIZED (SELECT c.id, c.interpretation_key, c.predicate, c.status, c.confidence, c.source_persona_id, si.canonical_person_id AS person_id,
          coalesce(c.value->>'raw', c.value #>> '{}') AS raa
        FROM private.interpretation_current c JOIN n USING (interpretation_key)
        LEFT JOIN private.source_persona_identity si ON si.source_persona_id = c.source_persona_id AND si.decision_status = 'accepted')
@@ -369,14 +390,17 @@ SELECT 'embede', 'organisation', r.id::text IN (SELECT id FROM w WHERE tabel = '
 ORDER BY 1, 2, 3;
 ```
 
-**F3. Fødsler og dødsfald, importen sprang over, og om redaktøren har skrevet dem:**
+**F3. Fødsler og dødsfald, importen sprang over, og om redaktøren har skrevet dem** (forslag uden binding til en påstand, uanset status):
 
 ```sql
-SELECT f.predicate, private.fact_create_har_sted(f.raa) AS ikke_ren_dato, count(*) AS forslag,
+SELECT f.predicate, f.status, f.raa ~ '[,;]|[[:alpha:]]{5,}' AS maaske_med_sted, count(*) AS forslag,
        count(*) FILTER (WHERE f.person_id IN (SELECT id FROM p)) AS paa_importens_person,
        count(*) FILTER (WHERE f.person_id IN (SELECT id FROM p) AND EXISTS (SELECT 1 FROM public.fact fa WHERE fa.subjekt_type = 'person' AND fa.subjekt_id = f.person_id
          AND fa.faktatype = CASE f.predicate WHEN 'person.birth' THEN 'fødsel' ELSE 'død' END)) AS findes_i_forvejen
-  FROM f WHERE f.predicate IN ('person.birth', 'person.death') AND f.status <> 'accepted' GROUP BY 1, 2 ORDER BY 1, 2;
+  FROM f WHERE f.predicate IN ('person.birth', 'person.death')
+   AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion ip JOIN private.interpretation io ON io.id = ip.interpretation_id
+                    WHERE io.interpretation_key = f.interpretation_key AND ip.target_type = 'assertion')
+ GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
 ```
 
 **F4. Vielser: kan forslaget knyttes til netop én familie?**
@@ -406,7 +430,7 @@ t AS (SELECT g.id, g.predicate, g.k, (SELECT count(*) FROM e WHERE length(e.k) >
 SELECT predicate, least(hit, 2) AS hit_0_1_eller_flere, count(*) AS forslag, count(DISTINCT k) AS forskellige_tekster FROM t GROUP BY 1, 2 ORDER BY 1, 2;
 ```
 
-**F6. Steder, samme spørgsmål:** som F5, men med `e` og `g` skiftet ud med disse:
+**F6. Steder, samme spørgsmål:** samme form som F5:
 
 ```sql
 , e AS MATERIALIZED (SELECT DISTINCT q.id, ' ' || btrim(regexp_replace(lower(regexp_replace(q.navn, '\(.*?\)', '', 'g')), '[^[:alnum:]]+', ' ', 'g')) || ' ' AS k
@@ -415,6 +439,7 @@ SELECT predicate, least(hit, 2) AS hit_0_1_eller_flere, count(*) AS forslag, cou
 g AS MATERIALIZED (SELECT id, predicate, ' ' || btrim(regexp_replace(lower(raa), '[^[:alnum:]]+', ' ', 'g')) || ' ' AS k
           FROM f WHERE predicate IN ('person.burial', 'person.baptism', 'event.marriage', 'person.birth', 'person.death')),
 t AS (SELECT g.id, g.predicate, g.k, (SELECT count(DISTINCT e.id) FROM e WHERE length(e.k) > 5 AND position(e.k IN g.k) > 0) AS hit FROM g)
+SELECT predicate, least(hit, 2) AS hit_0_1_eller_flere, count(*) AS forslag, count(DISTINCT k) AS forskellige_tekster FROM t GROUP BY 1, 2 ORDER BY 1, 2;
 ```
 
 **F7. Organisationer: antal, navne, der går igen, og hvor mange der blot er navngivet efter en rolle:**
@@ -442,8 +467,27 @@ SELECT least(n, 5) AS forslag_i_saetningen_5_er_flere, slags AS forskellige_slag
 SELECT import_key, status, vindue_lukket_at IS NOT NULL AS frist_lukket FROM private.creation_import ORDER BY created_at;
 ```
 
+**F10. Importens bogposter med og uden person og plads** (de unummererede, afsnit 15; samme led som `private.import_daekning`):
+
+```sql
+SELECT q.har_plads, q.har_person, count(*) AS poster
+  FROM (SELECT sr.id,
+               EXISTS (SELECT 1 FROM private.source_record_placement rp WHERE rp.source_record_id = sr.id) AS har_plads,
+               EXISTS (SELECT 1 FROM private.source_record_anchor_current ac
+                         JOIN private.source_observation o ON o.occurrence_id = ac.occurrence_id
+                         JOIN private.source_mention m ON m.observation_id = o.id
+                         JOIN private.source_persona_mention pm ON pm.mention_id = m.id AND pm.mention_role = 'primary'
+                         JOIN private.source_persona_identity si ON si.source_persona_id = pm.persona_id AND si.decision_status = 'accepted'
+                        WHERE ac.source_record_id = sr.id AND ac.decision_status = 'accepted') AS har_person
+          FROM private.source_record sr WHERE sr.id::text IN (SELECT id FROM w WHERE tabel = 'private.source_record')) q
+ GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+De tre indledningstekster (`slaegt_tekst`) tæller med uden plads og person.
+
 F9 køres alene uden det fælles led. Er fristen ikke registreret lukket, er det ikke en fejl: den kan blive vurderet første gang, nogen forsøger at fortryde. F5 og F6 er grove: et kort navn kan ramme et almindeligt ord.
-De bruges til at skønne antallet af kort, ikke til at binde.
+Et sammenlagt gods' gamle navn tælles ikke, så »0 hit« i F5 er lidt for højt. De bruges til at skønne antallet af kort, ikke til at binde. `maaske_med_sted` i F3 er et groft skøn; den rigtige prøve er `private.fact_create_har_sted`,
+som en læserolle ikke kan kalde. Alle forespørgslerne kræver en rolle, der kan læse skemaet `private`.
 
 ## 14. Risici
 
@@ -460,10 +504,13 @@ De bruges til at skønne antallet af kort, ikke til at binde.
 
 ## 15. Uden for dette design
 
-L4 (indledning, henvisninger, noter), hændelser og billeder (S12), steder uden kobling, koordinater, de tre unummererede Revenfeld-poster, som 1/12-designet lægger i L2 (de er et spørgsmål om placering, ikke om fakta, og afgøres i
-Redaktionen), og alt om levende personer.
+L4 (indledning, henvisninger, noter), hændelser og billeder (S12), steder uden kobling, koordinater og alt om levende personer.
+
+**De otte unummererede poster** (fem efter VI-43 og tre hos Revenfeld) skulle blive kort i L2 (afvigelse E). De handler om, hvor en person hører til, ikke om fakta. L1b-planen lod projektejeren vælge slægt for de fem på kort (R3) og
+oprette dem uden plads i stamtavlen; om alle otte har en person i prod, er ikke læst nogen steder. F10 viser det. Har de en person, får de fakta som alle andre, og kun pladsen i stamtavlen mangler, som afgøres i Redaktionen. Mangler
+nogen en person, skal de have deres egen beslutning, for et tillæg opretter ingen personer.
 
 ## 16. Forslag til `docs/decisions.md`, når afsnit 9 er besvaret
 
 > L2 og L3 i trin 7b skrives som to importer af arten `tillaeg` oven på den udgivne import, bygget sammen med #883's kerne og efter Bardenfleths databaseændringer. Uddannelse, bopæl, civilt erhverv, rejser og navnevarianter
-> bliver i biografien. Grader og militærtjeneste er embeder som hos Reventlow. Adling og adelsnavn skrives med redaktørens funktioner. En ukendt stedform giver et faktum uden stedkobling, og et ukendt gods oprettes kun fra en godkendt liste.
+> bliver i biografien. Afvigelserne A-E i designets afsnit 9 er godkendt. Grader og militærtjeneste er embeder som hos Reventlow. Adling og adelsnavn skrives med redaktørens funktioner. En ukendt stedform giver et faktum uden stedkobling, og et ukendt gods oprettes kun fra en godkendt liste.
