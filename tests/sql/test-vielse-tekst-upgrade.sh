@@ -168,8 +168,8 @@ enhed_fanger 'ingen andre' 'REVOKE EXECUTE ON FUNCTION private.er_kun_dato(text)
 enhed_fanger 'SECURITY DEFINER' 'ALTER FUNCTION private.er_kun_dato(text) SECURITY INVOKER'
 enhed_fanger 'regnes for kun en dato' "$(krop true)"
 enhed_fanger 'genkendes ikke' "$(krop false)"
-enhed_fanger '»f. 1670«' "$(krop 'p_tekst IS NOT NULL AND (p_tekst ~ $q$^f. 1670$$q$ OR p_tekst ~ $q$[0-9]$q$ AND NOT private.fact_create_har_sted($q$† $q$ || p_tekst) OR p_tekst IN ($q$Gift ca. 1670$q$, $q$4. novbr. 1712$q$))')"
-enhed_fanger '»18/11 1670 3/5 2010«' "$(krop 'p_tekst IS NOT NULL AND (p_tekst ~ $q$[0-9]$q$ AND NOT private.fact_create_har_sted($q$† $q$ || p_tekst) OR p_tekst IN ($q$Gift ca. 1670$q$, $q$4. novbr. 1712$q$))')"
+enhed_fanger '»f. 1670«' "$(krop 'p_tekst IS NOT NULL AND (p_tekst ~ $q$^f. 1670$$q$ OR p_tekst ~ $q$[0-9]$q$ AND NOT private.fact_create_har_sted($q$† $q$ || p_tekst) OR p_tekst = ANY ($q${Gift ca. 1670,4. novbr. 1712,Gift 1° 18. maj 1901,3. jun. 1970,1970-06-03,3.-5. juni 1970,1670-75,18 (28) juli 1670}$q$))')"
+enhed_fanger '»18/11 1670 3/5 2010«' "$(krop 'p_tekst IS NOT NULL AND (p_tekst ~ $q$[0-9]$q$ AND NOT private.fact_create_har_sted($q$† $q$ || p_tekst) OR p_tekst = ANY ($q${Gift ca. 1670,4. novbr. 1712,Gift 1° 18. maj 1901,3. jun. 1970,1970-06-03,3.-5. juni 1970,1670-75,18 (28) juli 1670}$q$))')"
 enhed_fanger 'citation har andre politikker' 'CREATE POLICY ekstra ON public.citation FOR SELECT TO anon USING (true)'
 enhed_fanger 'fact har andre politikker' 'CREATE POLICY ekstra ON public.fact FOR SELECT TO authenticated USING (true)'
 enhed_fanger 'fact_stedform_laes på fact_stedform' 'ALTER POLICY fact_stedform_laes ON public.fact_stedform USING (true)'
