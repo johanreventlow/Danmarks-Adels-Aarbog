@@ -22,8 +22,8 @@ umask 077
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_BLOK=73e00d54d50a87547152c6944e698ec5fb8f3abe80b03b3317463d5713aa3579
 SHA_ENHED=78f0e25e1e1862ceeffe76f6743ba430f4cea68a7a465e169da4de72aeb48e13
-SHA_FOER=6b5906b2a958debdf6e75941c3a92c2407fb2498ff4ed6631609da9140d3d5a1
-SHA_EFTER=7653e56b987fb8399b816ad4fcc5bdff6ebbd89ff80b3a433452cdf1acc45f65
+SHA_FOER=2799527df72046fc95b6f335d1da2f2c3255b6e8ce9dc6e40e2b4933a44f3948
+SHA_EFTER=60f7a0faa3fea3a60f95b5c292e5a0130963eabbef638a0b97b39373b97696b3
 SHA_FORTRYD=cab63538a551cac7fecbbc559cffbdc5a3e5ab2a89ee9eebb9b9ac3ff05aef35
 GRAENSE_FOERSTE=2000   # ms, første kald i en ny forbindelse (projektejeren 25/12)
 GRAENSE_MEDIAN=700     # ms, de næste kald
@@ -148,11 +148,14 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
   tal $ud.txt | grep -v '^MAAL ' || true   # svartiden måles i --efter, i en ny forbindelse
 }
 laeg_paa() { transaktion $1 -f $T/foer.sql -f $T/blok.sql "${GRAENSER[@]}" -f $T/enhed.sql -f $T/efter.sql; print "OK $1: blokken er lagt på i $MILJOE, og verify-enhed og adgangskontrol er grønne"; }
-rul_tilbage() { transaktion $1 -f $T/fortryd.sql "${GRAENSER[@]}" -f $T/foer.sql; print "OK $1: de to funktioner er fjernet fra $MILJOE"; }
+rul_tilbage() { transaktion $1 -f $T/fortryd.sql \
+    -c "SELECT 1 / (to_regprocedure('public.red_seneste_aendringer(bigint,integer,uuid)') IS NULL AND to_regprocedure('public.red_sted_navneformer_alle()') IS NULL)::int"; print "OK $1: de to funktioner er fjernet fra $MILJOE"; }
 efterkontrol() {
   local over
   laes efter 'OK efter: '   # først, så det første kald måles i en helt ny forbindelse
   over=$(LC_ALL=C awk -v f=$GRAENSE_FOERSTE -v m=$GRAENSE_MEDIAN '$1=="MAAL" && (($2=="seneste_foerste_kald" && $3+0>f) || ($2=="seneste_median" && $3+0>m)) {printf "%s %s ms  ", $2, $3}' $UD/$TILSTAND-efter-$STEMPEL.txt)
+  # Prods pooler kan give en forbindelse, der har været brugt før; så er første kald ikke målt koldt.
+  if awk '$1=="MAAL" && $2=="forbindelsens_alder" && $3+0>10000 {f=1} END{exit !f}' $UD/$TILSTAND-efter-$STEMPEL.txt; then print "BEMÆRK E3_VARM_FORBINDELSE: databasens forbindelse var genbrugt, så første kald er ikke målt i en ny. Vent ti minutter, og kør --efter igen"; fi
   laes enhed 'OK: redaktion-etape3 — '
   print "OK verify: enheden redaktion-etape3 er grøn"
   if [[ -n $over ]]; then print "BEMÆRK E3_LANGSOM: $over— over kravet på $GRAENSE_FOERSTE ms (første kald) eller $GRAENSE_MEDIAN ms (de næste). Funktionerne må blive, men Overblik bygges ikke, før det er afgjort"

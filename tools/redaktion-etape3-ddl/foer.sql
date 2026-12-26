@@ -1,5 +1,5 @@
 -- Redaktion etape 3 (#552): står databasen, som blokken redaktion-etape3 forventer? Køres af koer-blok.zsh: alene i en READ ONLY-transaktion
--- (--foer), lige før blokken i samme transaktion og efter tilbagerulningen. Læser kun kataloget. Fejler med ERRCODE 55000 og en kode:
+-- (--foer) og lige før blokken i samme transaktion. Læser kun kataloget. Fejler med ERRCODE 55000 og en kode:
 --   E3_FOER_BLOK_FINDES  en eller begge blokkens funktioner findes allerede (også i en anden form)
 --   E3_FOER_AFVIGER      en af de fire funktioner, blokken bruger, mangler eller er ikke repoets
 \set ON_ERROR_STOP on

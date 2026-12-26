@@ -5,7 +5,7 @@
 --   E3_EFTER_ADGANG     gæsten eller medlemmet blev ikke afvist
 \set ON_ERROR_STOP on
 DO $e3_efter$
-DECLARE v_uid text; v_tid timestamptz; v_ms numeric[] := '{}'; v_svar jsonb; v_former jsonb; v_kald text; v_rolle text; v_kode text;
+DECLARE v_alder numeric := (SELECT round(1000 * extract(epoch FROM clock_timestamp() - backend_start)) FROM pg_stat_activity WHERE pid = pg_backend_pid()); v_uid text; v_tid timestamptz; v_ms numeric[] := '{}'; v_svar jsonb; v_former jsonb; v_kald text; v_rolle text; v_kode text;
 BEGIN
   SELECT p.id::text INTO v_uid FROM public.profiles p WHERE p.rolle = 'redaktion' ORDER BY p.id LIMIT 1;
   IF v_uid IS NULL THEN RAISE EXCEPTION 'E3_EFTER_REDAKTOER' USING ERRCODE = '55000'; END IF;
@@ -33,6 +33,7 @@ BEGIN
     END LOOP;
   END LOOP;
   PERFORM set_config('request.jwt.claim.sub', '', true), set_config('e3ddl.tal', concat_ws(E'\n',
+    'MAAL forbindelsens_alder ' || v_alder || ' ms',
     'MAAL seneste_foerste_kald ' || v_ms[1] || ' ms',
     'MAAL seneste_median ' || (SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY x) FROM unnest(v_ms[2:]) x) || ' ms',
     'ANTAL seneste_raekker ' || jsonb_array_length(v_svar->'raekker'),

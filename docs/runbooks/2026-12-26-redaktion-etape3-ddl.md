@@ -70,7 +70,8 @@ De skal slutte med `OK foer`, `OK udrulning` (og næste kommando) og `OK efterko
 
 **Svartiden** står i den sidste. Kravet er højst 2 sekunder for det første kald i en ny forbindelse og højst 0,7 sekund for de næste.
 Tiden måles inde i databasen, uden netværk. `BEMÆRK E3_LANGSOM` betyder, at kravet ikke er overholdt: funktionerne må blive, men Overblik bygges ikke, før det er afgjort.
-Kør `--efter` igen efter nogle minutter; første kald svinger mest.
+Kør `--efter` igen efter nogle minutter; første kald svinger mest. `BEMÆRK E3_VARM_FORBINDELSE` betyder, at første kald ikke er målt i en ny forbindelse: vent
+ti minutter, og kør `--efter` igen.
 
 **Bagefter:**
 

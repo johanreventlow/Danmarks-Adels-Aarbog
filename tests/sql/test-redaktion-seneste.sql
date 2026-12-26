@@ -22,6 +22,9 @@ INSERT INTO public.person(id, levende, visning_navn) VALUES (-55601, false, 'Ann
 INSERT INTO public.family(id, type) SELECT -55610 - g, 'vielse' FROM generate_series(1, 12) g;
 INSERT INTO public.source(id, slags, titel) VALUES (-55631, 'bog', 'Eksempelkilden');
 INSERT INTO public.place(id, navn) VALUES (-55641, 'Eksempelby'), (-55642, 'Eksempelskov'), (-55643, 'Eksempelmose');
+INSERT INTO public.slaegt(id, navn, sorteringsnavn, slug) VALUES (-55671, 'Eksempelslægt', 'Eksempelslægt', 'eksempelslaegt-55671');
+INSERT INTO public.lineage(id, source_id, kode, navn) VALUES (-55672, -55631, 'I', 'Eksempellinjen');
+INSERT INTO public.coat_of_arms(id) VALUES (-55673);
 SET LOCAL session_replication_role = origin;
 
 CREATE FUNCTION pg_temp.rs_noegle(p_n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $f$
@@ -136,6 +139,13 @@ SELECT pg_temp.rs_gem(4, 'SELECT public.red_tilfoej_partner(-55611, -55601)') AS
 SELECT pg_temp.rs_lig(pg_temp.rs_hent(NULL, 1)#>>'{raekker,0,andre_poster}', '[{"id": -55611, "type": "family", "findes": true}]', 'andre_poster_kun_for_vist_saet');
 SELECT pg_temp.rs_lig(pg_temp.rs_kort(pg_temp.rs_hent(NULL, 1)), format('4:2/0@%s', :f1), 'familie: to sæt i samme handling');
 
+-- ---------- vaaben_linje_og_slaegt_i_andre_poster · kun_saettets_subjekt (ingen hændelse på posten) ----------
+SELECT pg_temp.rs_syntetisk(9, 'UPDATE public.slaegt SET navn = ''Eksempelslægten'' WHERE id = -55671; UPDATE public.lineage SET navn = ''Eksempellinjen II'' WHERE id = -55672; DELETE FROM public.coat_of_arms WHERE id = -55673');
+SELECT pg_temp.rs_lig(pg_temp.rs_hent(NULL, 1)#>>'{raekker,0,andre_poster}',
+  '[{"id": -55673, "type": "coat_of_arms", "findes": false}, {"id": -55672, "type": "lineage", "findes": true}, {"id": -55671, "type": "slaegt", "findes": true}]', 'vaaben_linje_og_slaegt_i_andre_poster');
+SELECT set_config('request.headers', jsonb_build_object('x-daa-handling', pg_temp.rs_noegle(10))::text, true), public.begin_change_set('eksempel', 'Eksempel', 'family', -55612), set_config('app.change_set_id', '', true);
+SELECT pg_temp.rs_lig(pg_temp.rs_hent(NULL, 1)#>>'{raekker,0,andre_poster}', '[{"id": -55612, "type": "family", "findes": true}]', 'kun_saettets_subjekt');
+
 -- ---------- slettet_post_findes_falsk ----------
 SELECT pg_temp.rs_syntetisk(5, 'DELETE FROM public.family WHERE id = -55622');
 SELECT pg_temp.rs_lig(pg_temp.rs_hent(NULL, 1)#>>'{raekker,0,andre_poster}', '[{"id": -55622, "type": "family", "findes": false}]', 'slettet_post_findes_falsk');
@@ -165,8 +175,8 @@ SELECT pg_temp.rs_lig(pg_temp.rs_kort(pg_temp.rs_hent(NULL, 2)), format('8:1/0@%
 DO $alle_sider$
 DECLARE v_alle text := pg_temp.rs_kort(pg_temp.rs_hent()); v_sider text; v_foer bigint; v jsonb; n int;
 BEGIN
-  PERFORM pg_temp.rs_lig(cardinality(string_to_array(v_alle, ' '))::text, '7', 'alle_sider_uden_overlap (handlinger)');
-  FOR n IN 1..8 LOOP
+  PERFORM pg_temp.rs_lig(cardinality(string_to_array(v_alle, ' '))::text, '9', 'alle_sider_uden_overlap (handlinger)');
+  FOR n IN 1..10 LOOP
     v_sider := ''; v_foer := NULL;
     LOOP
       v := pg_temp.rs_hent(v_foer, n);
@@ -193,7 +203,7 @@ END
 $f$;
 SELECT pg_temp.rs_lig(pg_temp.rs_former(), '{}', 'ingen_navneformer');
 SELECT pg_temp.rs_afvist(ARRAY['gaest','uden_profil','medlem'], 'SELECT * FROM public.red_sted_navneformer_alle()', '42501', 'navneformer_gaest_og_medlem_afvist');
-INSERT INTO public.place_navneform(id, place_id, navneform, oprindelse) VALUES (-55661, -55641, 'Exempelbye', 'import'), (-55662, -55641, 'Eksempelbye', 'redaktion'), (-55663, -55642, 'Exempelskov', 'import');
+INSERT INTO public.place_navneform(id, place_id, navneform, oprindelse) VALUES (-55662, -55641, 'Exempelbye', 'import'), (-55661, -55641, 'Eksempelbye', 'redaktion'), (-55663, -55642, 'Exempelskov', 'import');
 SELECT pg_temp.rs_lig(pg_temp.rs_former()::jsonb::text, '{"-55641": ["Eksempelbye", "Exempelbye"], "-55642": ["Exempelskov"]}', 'navneformer_pr_sted');
 
 \o
