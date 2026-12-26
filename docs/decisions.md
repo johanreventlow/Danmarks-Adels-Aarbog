@@ -2,6 +2,13 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: en ny titel fra et tillæg skifter aldrig den øverste titel uden et ja (2026-12-26)
+
+- Giver en præsensliste eller et andet tillæg en person en adelstitel, som siden ikke kender, kan den blive den titel, læseren ser øverst. Redaktøren får da
+  et kort for hver person og svarer ja eller nej (projektejerens valg, #883). Uden et ja stopper udgivelsen.
+- **Fravalgt:** at titlen skifter af sig selv. Prisen er lidt flere kort.
+- Bygges i opgave 8 i [byggeplanen for tillægskernen](superpowers/plans/2026-12-26-tillaegskerne.md).
+
 ## BESLUTTET: en linjegrundlægger hører til den linje, han grundlagde (2026-12-26)
 
 - **Projektejeren 26/12:** den, der er født i én linje og grundlægger en ny, vises i den nye, også med dens våben. *Afløser* reglen fra 2026-12-07 om, at to
