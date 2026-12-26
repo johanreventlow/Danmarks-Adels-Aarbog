@@ -102,8 +102,8 @@ Er en post sprunget over, eller er en kontrol rød, laves der intet facit. En af
 ## Databaseændringen
 
 - `Bogstart` lægger den **aldrig** i. Den er sin egen PR og sit eget ja.
-- Pinlisten dækker i dag kun funktioner, der fandtes i forvejen. Den udvides med udkastets nye funktioner (»Før« er tom), så `private.doedsgrundlag_for_persona` og dødsreglen også kontrolleres.
-- `Proeve` skal kunne køre på en kopi, der allerede har ændringen fra prod: er alle pinlistens funktioner »Efter«, går den videre uden at lægge noget i. I dag stopper den, fordi den ikke selv lagde ændringen i.
+- Pinlisten dækker de bestående funktioner, udkastet ændrer. De nye, bl.a. `private.doedsgrundlag_for_persona`, regnes ud af udkastets egen tekst, så ingen liste kan blive forældet. Bygget i `Proeve.udkast`.
+- `Proeve` kan køre på en kopi, der allerede har ændringen fra prod: er alle ændrede og nye funktioner udkastets, lægges intet i. Det, der ikke er funktioner, dækkes ikke af den kontrol. Bygget.
 - Er en funktion i prod ændret siden kopien, stopper `Bogstart`, og prøveimporten gentages.
 
 ## Før-kontrol
