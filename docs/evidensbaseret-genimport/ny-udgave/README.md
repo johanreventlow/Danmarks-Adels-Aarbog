@@ -18,7 +18,7 @@ Med `--fuld` køres også CI's importtests, `db-verify.sql`, udvælgerne og hele
 - `tools/ny-udgave/foelger-med.json`: de linjer i `db-rls.sql`, `db-migrations.sql`, `db-verify.sql` og tests, der skal følge med ved indførelsen.
   Uden linjerne i `db-rls.sql` mister redaktøren adgangen til den nye skriver, næste gang filen køres.
 - `tools/ny-udgave/lav-kopi.zsh`: laver den lokale kopi af den nyeste sikkerhedskopi. Kun projektejeren kører den; den forbinder ikke til prod og viser kun antal.
-- `tools/ny-udgave/proeveimport.py`: kører hele importen af en bog i en **lokal kopi** af databasen. Den kan ikke pege på prod. Den kontrollerer først pinlisten nedenfor,
+- `tools/ny-udgave/proeveimport.py`: kører hele importen af en bog i en **lokal kopi** af databasen. Den kan ikke pege på prod. Den kontrollerer først pinlisten nedenfor og udkastets nye funktioner,
   lægger udkastet i kopien og stopper, når et menneske skal svare; samme kommando fortsætter. Den bygger på 7b's `importstart.py`, som ikke er ændret.
   `opret-import.sql` registrerer profilerne og opretter importen.
 - `tools/ny-udgave/udelukkede-navne.sql` og `udelukkede-synlighed.sql`: persondatatjekkene før og efter aktivering (spec afsnit 7). De viser kun antal og navne på tabeller og funktioner.

@@ -377,3 +377,26 @@ describe('SammenlignUdgaver: svaret på en afgørelse går tabt (#552)', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/^\s*Vi ved ikke, om ændringen er gemt: Vi fik intet svar\./);
   });
 });
+
+describe('SammenlignUdgaver: slægter med linjer i kun én udgave', () => {
+  const bog = (sourceId: number, linje: string, grenNavn: string) => ({ sourceId, linje, nr: 1, slaegtledLokal: null, slaegtledGennem: null, kuld: null, grenNavn });
+  const ask = (id: string, navn: string) => ({ ...person(id, 7, navn), bogReferencer: [bog(7, 'S9', 'Ask')], udenforMatchning: true, slaegtUdenModpart: true });
+
+  test('siden siger, hvor mange der er holdt ude; den, der er gift ind i en slægt med begge udgaver, er med', async () => {
+    vi.clearAllMocks();
+    mocks.fetchSources.mockResolvedValue([
+      { id: 3, titel: 'Danmarks Adels Aarbog', udgave: '1939', slags: 'bog', aar: 1939 },
+      { id: 7, titel: 'Danmarks Adels Aarbog', udgave: '2018-20', slags: 'bog', aar: 2018 },
+    ]);
+    mocks.fetchMatchPersoner.mockResolvedValue([
+      { ...person('1', 7, 'anton'), bogReferencer: [bog(7, 'I', 'Nordre Linje')] }, ask('2', 'berta'), ask('3', 'clara'),
+    ]);
+    mocks.fetchIkkeSammeSomPar.mockResolvedValue([]);
+    mocks.fetchSammeSomPar.mockResolvedValue([]);
+    mocks.fetchMatchAudit.mockResolvedValue([]);
+    mocks.fetchFamilyGraph.mockResolvedValue({ unions: [{ id: 'f1', p1: '1', p2: '2', p2_name: null, year: null }], parentChild: [] });
+    render(<SammenlignUdgaver role="redaktor" />);
+    expect(await screen.findByText(/^1 person er holdt ude, .*: Ask \(1\)\./)).toBeTruthy();
+    expect(screen.getByText(/af 2 afklaret/)).toBeTruthy(); // Anton og Berta
+  });
+});

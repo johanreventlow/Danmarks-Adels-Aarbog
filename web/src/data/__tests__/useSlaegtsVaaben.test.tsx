@@ -6,13 +6,11 @@ import type { VaabenGrundlag } from '../public';
 const mock = vi.hoisted(() => ({
   auth: vi.fn(),
   fetchVaabenGrundlag: vi.fn<() => Promise<VaabenGrundlag>>(),
-  fetchVaabenRaekker: vi.fn(),
   tomt: { vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} },
 }));
 vi.mock('../../supabase', () => ({ supabase: { auth: { onAuthStateChange: mock.auth } } }));
 vi.mock('../public', () => ({
   fetchVaabenGrundlag: mock.fetchVaabenGrundlag,
-  fetchVaabenRaekker: mock.fetchVaabenRaekker,
   TOMT_VAABENGRUNDLAG: mock.tomt,
 }));
 
@@ -30,7 +28,6 @@ const auth = (event: string, id: string | null) => mock.auth.mock.calls[0][0](ev
 beforeEach(() => {
   act(() => auth('SIGNED_OUT', null));
   mock.fetchVaabenGrundlag.mockReset();
-  mock.fetchVaabenRaekker.mockReset();
 });
 
 it('deler ét grundlag mellem mærker og feed i sessionen', async () => {
@@ -48,12 +45,12 @@ it('deler ét grundlag mellem mærker og feed i sessionen', async () => {
   expect(mock.fetchVaabenGrundlag).toHaveBeenCalledTimes(1);
 });
 
-it('bevarer feedets rækker, når det øvrige våbengrundlag fejler', async () => {
+it('uden koblingerne vises ingen våbenkort: et våben kan være en skjult slægts', async () => {
   mock.fetchVaabenGrundlag.mockResolvedValue(mock.tomt);
-  mock.fetchVaabenRaekker.mockResolvedValue([vaaben]);
   const feed = renderHook(() => useVaabenData(true));
   const mærke = renderHook(() => useSlaegtsVaaben('skovstjerne'));
-  await waitFor(() => expect(feed.result.current?.vaaben).toEqual([vaaben]));
+  await waitFor(() => expect(feed.result.current).not.toBeNull());
+  expect(feed.result.current?.vaaben).toEqual([]);
   expect(mærke.result.current?.slaegt).toBeNull();
   expect(mærke.result.current?.oevrige).toEqual([]);
 });

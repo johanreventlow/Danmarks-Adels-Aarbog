@@ -4,7 +4,7 @@
 import { render, waitFor, within } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
-const mockState = {
+const mockState = { slaegter: [],
   model: { persons: [{ id: '1', name: 'Anna Testesen', years: '1800–1850' }] },
   redaktionAux: { orgListe: [], godsListe: [{ id: '9', navn: 'Prøvegård' }] },
 };

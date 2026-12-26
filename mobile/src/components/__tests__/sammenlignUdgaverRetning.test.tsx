@@ -3,20 +3,21 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 const mockHent = { graf: jest.fn() };
+let mockUdenfor: string[] = [];
 let mockChange: { subjektId?: string; payload?: unknown } | null = null;
 const mockPerson = (id: string, navn: string, sourceIds: number[]) => ({
-  id, navn, fuldtNavn: navn, sourceIds, koen: 'k',
+  id, navn, fuldtNavn: navn, sourceIds, koen: 'k', bogReferencer: [],
   foedsel: { date_min: '1700-01-01', date_max: '1700-12-31' }, doed: { date_min: '1760-01-01', date_max: '1760-12-31' },
 });
 
 jest.mock('../../data/redaktionRead', () => ({
   fetchSources: async () => [{ id: 1, titel: 'Eksempelbog', udgave: 'Gammel bog', aar: 1939 }, { id: 2, titel: 'Eksempelbog', udgave: 'Ny bog', aar: 2018 }],
-  fetchMatchPersoner: async () => [
+  fetchMatchPersoner: async () => ([
     mockPerson('18', 'Anna Eksempel', [2]), mockPerson('39', 'Anna Eksempel', [1]),
     // Ægtefællen uden eget nummer i 1939-bogen; hendes mand (40) står i den.
     mockPerson('28', 'Rigmor Prøvesen', [2]), mockPerson('41', 'Rigmor Prøvesen', []),
     { ...mockPerson('40', 'Bent Attrap', [1]), koen: 'm' },
-  ],
+  ]).map((p) => ({ ...p, udenforMatchning: mockUdenfor.includes(p.id), ...(mockUdenfor.includes(p.id) ? { slaegtUdenModpart: true } : {}) })),
   fetchIkkeSammeSomPar: async () => [],
   fetchSammeSomPar: async () => [],
   fetchFamilyGraph: () => mockHent.graf(),
@@ -31,6 +32,7 @@ jest.mock('../redaktion/SkrivePreviewSheet', () => ({
 import SammenlignUdgaver from '../../app/redaktion/sammenlign';
 
 beforeEach(() => {
+  mockUdenfor = [];
   mockChange = null;
   mockBruger = 'u1';
   mockHent.graf.mockReset().mockResolvedValue({ unions: [{ id: 'f1', p1: '40', p2: '41', p2_name: null, year: null }], parentChild: [] });
@@ -59,6 +61,12 @@ describe('»Bekræft samme« på mobilen', () => {
   });
   it('en ægtefælle uden eget nummer får udgaven fra sin partner', async () => {
     expect(await trykVed('Ny bog (2018)', 1)).toContainEqual({ aliasId: '41', objektId: '28' });
+  });
+  it('en slægt uden stamtavle i den anden udgave: hverken personen eller ægtefællen uden nummer foreslås', async () => {
+    mockUdenfor = ['40'];
+    const view = render(<SammenlignUdgaver />);
+    await waitFor(() => expect(view.getAllByText('Bekræft samme').length).toBe(1)); // kun Anna; Rigmor er gift med 40
+    expect(view.getByText(/^1 person er holdt ude, fordi/)).toBeTruthy();
   });
   it('en ventende ændring overlever ikke et brugerskift', async () => {
     const view = render(<SammenlignUdgaver />);

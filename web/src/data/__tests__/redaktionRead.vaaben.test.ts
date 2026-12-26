@@ -3,22 +3,26 @@ import { fetchVaabenEjere, mapMediaAnvendelse } from '../redaktionRead';
 
 vi.mock('../../supabase', () => ({ supabase: { from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 
-it('henter aktive slægter, linjer med kode i kodeorden og kun våbenkoblinger til ejere', async () => {
+it('henter alle slægter med mærke på de skjulte, linjer med kode i kodeorden og kun våbenkoblinger til ejere', async () => {
   const fixtures = {
     slaegt: [
-      { id: 2, navn: 'Månegran', status: 'active' },
-      { id: 3, navn: 'Dugelm', status: 'inactive' },
+      { id: 1, navn: 'Birkeløv', sorteringsnavn: 'Birkeløv', status: 'historical' },
+      { id: 2, navn: 'Månegran', sorteringsnavn: 'Månegran', status: 'active' },
+      { id: 3, navn: 'Dugelm', sorteringsnavn: 'Dugelm', status: 'inactive' },
     ],
     lineage: [
       { id: 4, navn: 'Nordre gren', kode: 'V', slaegt_id: 2 },
       { id: 5, navn: 'Søndre gren', kode: 'II', slaegt_id: null },
       { id: 6, navn: 'Månegran', kode: null, slaegt_id: 2 },  // slægtsrod uden kode: aldrig et valg
+      { id: 7, navn: 'Dugelm', kode: 'S8', slaegt_id: 3 },    // linjen er kun slægten selv
+      { id: 8, navn: 'Birkeløv', kode: 'S9', slaegt_id: 1 },  // det samme, men den har allerede et våben
     ],
     relation: [
       { id: 1, subjekt_type: 'lineage', subjekt_id: 4, rolle: 'vaaben', objekt_type: 'coat_of_arms', objekt_id: 9 },
       { id: 2, subjekt_type: 'slaegt', subjekt_id: 2, rolle: 'andet', objekt_type: 'coat_of_arms', objekt_id: 9 },
       { id: 3, subjekt_type: 'person', subjekt_id: 7, rolle: 'vaaben', objekt_type: 'coat_of_arms', objekt_id: 9 },
       { id: 4, subjekt_type: 'slaegt', subjekt_id: 2, rolle: 'vaaben', objekt_type: 'estate', objekt_id: 9 },
+      { id: 5, subjekt_type: 'lineage', subjekt_id: 8, rolle: 'vaaben', objekt_type: 'coat_of_arms', objekt_id: 10 },
     ],
   };
   vi.mocked(supabase.from).mockImplementation((tabel) => {
@@ -42,12 +46,13 @@ it('henter aktive slægter, linjer med kode i kodeorden og kun våbenkoblinger t
   });
 
   expect(await fetchVaabenEjere()).toEqual({
-    slaegter: [{ id: '2', navn: 'Månegran' }],
+    slaegter: [{ id: '1', navn: 'Birkeløv' }, { id: '3', navn: 'Dugelm', ikkeUdgivet: true }, { id: '2', navn: 'Månegran' }],
     linjer: [
       { id: '5', navn: 'Søndre gren', kode: 'II', slaegtId: null },
+      { id: '8', navn: 'Birkeløv', kode: 'S9', slaegtId: '1' },
       { id: '4', navn: 'Nordre gren', kode: 'V', slaegtId: '2' },
     ],
-    koblinger: [{ ejerType: 'lineage', ejerId: '4', vaabenId: '9' }],
+    koblinger: [{ ejerType: 'lineage', ejerId: '4', vaabenId: '9' }, { ejerType: 'lineage', ejerId: '8', vaabenId: '10' }],
   });
 });
 

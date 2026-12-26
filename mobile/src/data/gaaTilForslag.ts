@@ -1,4 +1,5 @@
-import { linjernesStamfaedre, linjernesYngste, synligeSenestSet } from '@daa/core';
+import { linjernesStamfaedre, linjernesYngste, medSlaegt, slaegtIdAfNoegle, synligeSenestSet } from '@daa/core';
+import type { Slaegt } from './slaegter';
 import type { Model } from './types';
 
 export type GaaTilForslag = { etiket: string; undertekst?: string; gruppe?: string } & (
@@ -6,16 +7,22 @@ export type GaaTilForslag = { etiket: string; undertekst?: string; gruppe?: stri
   | { id?: string; deaktiveret: true }
 );
 
-export function gaaTilForslag(model: Model, { hjem, rootId, senestSet }: {
+export function gaaTilForslag(model: Model, { hjem, rootId, senestSet, slaegter = [] }: {
   hjem: GaaTilForslag | null;
   rootId: string | null;
   senestSet: readonly string[];
+  slaegter?: readonly Slaegt[]; // er der flere, samles linjerne pr. slægt og siger, hvilken de hører til
 }): GaaTilForslag[] {
   const ud: GaaTilForslag[] = hjem ? [hjem] : [];
   const navn = (id: string) => model.byId[id]?.name ?? '';
   // Linjernes stamfædre: slægten har ingen fælles stamfar i data (projektejeren 29/11). Uden linjer: slægtens rod.
   // … og under hver: linjens yngste (senest fødte, man må se) — start i toppen eller bunden af linjen.
-  const faedre = linjernesStamfaedre(model);
+  const plads = (noegle: string) => slaegter.findIndex((s) => s.id != null && s.id === slaegtIdAfNoegle(noegle));
+  const faedre = linjernesStamfaedre(model).map((f) => {
+    const slaegt = slaegter.length > 1 ? slaegter[plads(f.noegle)]?.navn : null;
+    return { ...f, linje: (slaegt && medSlaegt([slaegt], f.linje)) || f.linje };
+  });
+  if (slaegter.length > 1) faedre.sort((a, b) => plads(a.noegle) - plads(b.noegle));
   const yngste = linjernesYngste(model);
   faedre.forEach((f) => {
     ud.push({ gruppe: f.linje, id: f.id, etiket: '▲ Stamfader', undertekst: navn(f.id) });

@@ -709,7 +709,7 @@ export async function fetchLineages(): Promise<LineageRow[]> {
   // relations-opslaget, markeres ingen som undtaget: at vise for mange kandidater er en
   // irritation, at skjule en ægte kandidat er et datatab.
   const [{ data, error }, { data: grenData, error: grenError }] = await Promise.all([
-    supabase.from('lineage').select('id,source_id,kode,navn').order('kode', { ascending: true }),
+    supabase.from('lineage').select('id,source_id,kode,navn,slaegt_id').order('kode', { ascending: true }),
     supabase.from('relation')
       .select('subjekt_id')
       .eq('subjekt_type', 'lineage').eq('objekt_type', 'lineage')

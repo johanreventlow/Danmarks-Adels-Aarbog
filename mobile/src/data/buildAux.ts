@@ -1,7 +1,7 @@
 // Port af buildAux() fra design-HTML (linje 808-868). Bygger hjælpe-indekser pr. person:
 // kilder (bogreference + citations-faldback), embeder/godser (relation), medier. Linjerne bor siden 6e (batch 4) på
 // modellen (model.lineage, data/udgaveLag.ts): nøglet på den kanoniske linje, ikke på den trykte kode.
-import { buildProvenanceSources, compareDanish, embedeAarTaeller, embedeEtiket, erBesiddelse, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, periodeTekst, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
+import { type SlaegtRaekke, buildProvenanceSources, compareDanish, embedeAarTaeller, embedeEtiket, erBesiddelse, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, periodeTekst, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
 import { findMedieDubletKandidatIds, klassificerMedie, type MedieKoe } from './redaktionRead';
 import { dedupPreferPrimaer } from '../lib/media';
 import type {
@@ -31,8 +31,8 @@ type BuildAuxInput = {
   media: RawMedia[];
   arms?: RawArms[];
   vaabenRelationer?: Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>[] | null;
-  slaegter?: { id: string | number; slug: string }[];
-  lineage?: Pick<RawLineage, 'id' | 'navn' | 'kode'>[];
+  slaegter?: SlaegtRaekke[];
+  lineage?: (Pick<RawLineage, 'id' | 'navn' | 'kode'> & { slaegt_id?: number | string | null })[];
   // Proveniens fra evidenslaget (citation→source). Bruges KUN for personer uden bog-nummer —
   // se flettKilder. Mirror af web/src/data/public.ts's fetchProveniens.
   citationKilder?: CitationProvenanceRow[];
@@ -290,7 +290,7 @@ export function buildAux(
     id: String(a.id), blasonering: a.blasonering ?? '', note: a.note ?? '',
   })).sort((a, b) => compareDanish(a.blasonering, b.blasonering));
   // Våbenrækkernes orden bruges kun til de ukoblede våben. Ved læsefejl i koblingerne
-  // udelades våbenlisten fra siden, men feedets våbenkort har stadig deres rækker.
+  // udelades våbenlisten fra siden og fra feedet (feedVaaben); Redaktionen har stadig rækkerne.
   const vaaben = vaabenRelationer === null ? [] : [...vaabenListe].sort((a, b) => Number(a.id) - Number(b.id));
   const vaabenKoblinger: Aux['vaabenKoblinger'] = [];
   for (const r of vaabenRelationer ?? []) {
@@ -305,8 +305,8 @@ export function buildAux(
       if (b.kode == null) return -1;
       return compareDanish(a.kode, b.kode);
     })
-    .map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn' }));
-  const slaegtIdBySlug = Object.fromEntries((slaegter ?? []).map((s) => [s.slug, String(s.id)]));
+    .map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn', ...(l.slaegt_id == null ? {} : { slaegtId: String(l.slaegt_id) }) }));
+  const slaegtIdBySlug = Object.fromEntries((slaegter ?? []).flatMap((s) => (s.slug ? [[s.slug, String(s.id)]] : [])));
 
   return {
     sourcesBy,
@@ -328,5 +328,6 @@ export function buildAux(
     vaabenKoblinger,
     vaabenLinjer,
     slaegtIdBySlug,
+    slaegter: slaegter ?? [],
   };
 }

@@ -6,6 +6,7 @@ import { vaabenLinjeIder } from '@daa/core';
 import { useCallback, useMemo } from 'react';
 import { useStore } from '../store/useStore';
 import { personerMedBillede } from './personerMedBillede';
+import { feedVaaben, vaabenSlug } from './slaegter';
 import type { RawMedia } from './types';
 
 const INGEN_MEDIER: RawMedia[] = [];
@@ -13,7 +14,10 @@ const INGEN_MEDIER: RawMedia[] = [];
 // Hjems læsegrundlag på tværs af slægter. I dag leveres det fra helmodellen.
 export function useAarbogFeedgrundlag() {
   const model = useStore((s) => s.model);
-  const aux = useStore((s) => s.aux);
+  const hentetAux = useStore((s) => s.aux);
+  const slaegter = useStore((s) => s.slaegter);
+  const vaaben = useMemo(() => (hentetAux && model ? feedVaaben(hentetAux, model, slaegter) : []), [hentetAux, model, slaegter]);
+  const aux = useMemo(() => hentetAux && { ...hentetAux, vaabenListe: hentetAux.vaabenListe.filter((v) => vaaben.some((x) => x.id === v.id)) }, [hentetAux, vaaben]);
   const livsdatoBy = useStore((s) => s.livsdatoBy);
   const haendelserBy = useStore((s) => s.haendelserBy);
   const storieBy = useStore((s) => s.storieBy);
@@ -35,9 +39,11 @@ export function useAarbogFeedgrundlag() {
     person: id ? model?.byId[id] : undefined,
     rawMedia: (id ? aux?.mediaBy[id] : undefined) ?? INGEN_MEDIER,
     linjeIder: id && model ? vaabenLinjeIder(model, id) : null,
-  }), [model, aux]);
+    slaegtSlug: id && model ? vaabenSlug(model, id, slaegter) : null,
+  }), [model, aux, slaegter]);
+  const vaabenTilSlug = useCallback((id: string) => vaaben.find((v) => v.id === id)?.slug ?? null, [vaaben]);
 
-  return { harModel: model !== null, biosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort };
+  return { harModel: model !== null, biosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort, vaabenTilSlug };
 }
 
 // Projektejeren 6/12: forsiden har ikke længere Dagens blad. Mobilen bruger derfor samme drosling som web,

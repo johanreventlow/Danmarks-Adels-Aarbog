@@ -5,6 +5,7 @@
 import {
   byggStaveordbog, soeg, stavemaader, synligeLinjer, STANDARD_FILTRE,
   type GodsRaekke, type Maerke, type PersonRaekke, type SoegFiltre, type SoegType,
+  slaegtOgLinje,
 } from '@daa/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
@@ -24,6 +25,7 @@ import { TabTopBar } from '../../components/TabTopBar';
 import { listeBundMargen, useTastaturHoejde } from '../../hooks/useTastaturHoejde';
 import { Body, BtnLabel, Mono, Serif } from '../../components/Typography';
 import { besiddelserVist, ejerTekst } from '../../data/besiddelser';
+import { linjerMedSlaegt } from '../../data/slaegter';
 import { buildSearch, type SearchItem } from '../../data/selectors';
 import {
   aarFraTekst, antalAfgraensninger, fremhaevDele, ingenTitel, LEVENDE_SKJULT_TEKST, soegerAktivt, statusTekst, visGodser, visPersoner,
@@ -67,7 +69,8 @@ export default function SearchScreen() {
     sort: query.trim() && bedst ? 'match' : sort === 'born' ? 'foedt' : 'navn',
   };
   const aktiv = soegerAktivt(f);
-  const linjer = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);
+  const slaegter = useStore((s) => s.slaegter);
+  const linjer = useMemo(() => linjerMedSlaegt(synligeLinjer(model?.lineage?.list ?? []), slaegter), [model, slaegter]);
   const estates = useMemo(() => besiddelserVist(aux?.estateList ?? [], model), [aux, model]);
 
   const { matches, letters, showLetters, groups } = useMemo(
@@ -150,7 +153,7 @@ export default function SearchScreen() {
           </View>
 
           {visAfgraens ? (
-            <Afgraens f={f} res={res} linjer={linjer} onType={setType} onLinje={setLinje} onFra={setFra} onTil={setTil}
+            <Afgraens f={f} res={res} linjer={linjer} flereSlaegter={slaegter.length > 1} onType={setType} onLinje={setLinje} onFra={setFra} onTil={setTil}
               onNulstil={antal ? nulstil : null} />
           ) : null}
 
@@ -216,7 +219,7 @@ export default function SearchScreen() {
                     {item.p.years || item.p.title ? (
                       <Mono size={10} color={Colors.inkMuted}>{[item.p.years, item.p.title].filter(Boolean).join(' · ')}</Mono>
                     ) : null}
-                    {item.p.linje ? <Mono size={9.5} color={Colors.inkSecondary} style={{ marginTop: 1 }}>{item.p.linje}</Mono> : null}
+                    {slaegtOgLinje(model, item.p.id, item.p.linje, slaegter) ? <Mono size={9.5} color={Colors.inkSecondary} style={{ marginTop: 1 }}>{slaegtOgLinje(model, item.p.id, item.p.linje, slaegter)}</Mono> : null}
                   </View>
                   <Serif size={18} color="#bcae93">›</Serif>
                 </Pressable>
@@ -298,10 +301,11 @@ function Fremhaev({ tekst, maerker }: { tekst: string; maerker: Maerke[] }) {
   );
 }
 
-function Afgraens({ f, res, linjer, onType, onLinje, onFra, onTil, onNulstil }: {
+function Afgraens({ f, res, linjer, flereSlaegter, onType, onLinje, onFra, onTil, onNulstil }: {
   f: SoegFiltre;
   res: ReturnType<typeof soeg> | null;
   linjer: { linje: string; navn?: string | null }[];
+  flereSlaegter: boolean;
   onType: (t: SoegType) => void;
   onLinje: (l: string | null) => void;
   onFra: (n: number | null) => void;
@@ -323,7 +327,7 @@ function Afgraens({ f, res, linjer, onType, onLinje, onFra, onTil, onNulstil }: 
         <>
           <Mono size={9.5} color={Colors.inkMuted} style={styles.afgraensEtiket}>Slægt og linje</Mono>
           <View style={styles.chipRow}>
-            <Chip label="Hele slægten" active={f.linje == null} onPress={() => onLinje(null)} />
+            <Chip label={flereSlaegter ? 'Alle slægter' : 'Hele slægten'} active={f.linje == null} onPress={() => onLinje(null)} />
             {linjer.map((l) => (
               <Chip key={l.linje} label={l.navn ?? 'Linje uden navn'} active={f.linje === l.linje} onPress={() => onLinje(l.linje)} />
             ))}

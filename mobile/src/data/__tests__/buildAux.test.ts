@@ -368,7 +368,7 @@ test('buildAux: mærket tilhører afbildningen, og kun vaaben-relationer fra eje
   const aux = buildAux({
     ...base,
     arms: [{ id: 3, blasonering: null, note: null }],
-    slaegter: [{ id: 9, slug: 'skovstjerne' }],
+    slaegter: [{ id: 9, slug: 'skovstjerne', navn: 'Skovstjerne', status: 'active' }],
     lineage: [{ id: 4, navn: 'Nordlinjen', kode: 'IV' }],
     media: [{ id: 32 }, { id: 31 }],
     mediaRelations: [

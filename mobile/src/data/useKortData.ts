@@ -1,22 +1,23 @@
-import { EMPTY_GEO, KORT_LAG, lagFor, samlKortSteder, type AarSpaend, type GeoPoint, type KortLag, type Periode } from '@daa/core';
+import { EMPTY_GEO, KORT_LAG, lagFor, samlKortSteder, slaegtensGeo, type AarSpaend, type GeoPoint, type KortLag, type Periode } from '@daa/core';
 import { useCallback, useMemo, useState } from 'react';
 import { useGeoOnMount } from '../hooks/useGeoOnMount';
 import { harRigtigeData, useStore } from '../store/useStore';
 import { erSynligtPunkt, kortSteder, stedetsIndholdFraPunkter, stedsnoegle, type KortSted, type StedIndhold } from './kort';
 import { filtrerKortPunkter, passerTilKortPeriode, STANDARD_KORTFILTRE, type KortFiltre } from './kortFiltre';
 import { personensPunkter } from './kortSoegning';
+import { slaegtensBesiddelser, slaegtensIder } from './slaegter';
 
 const INGEN_STEDER: KortSted[] = [];
 
 export type KortStatus = 'henter' | 'klar' | 'fejl' | 'offline';
 
-export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string | null }): {
+export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string | null; slug?: string }): {
   status: KortStatus; steder: KortSted[]; lagtal: Record<KortLag, number>; tomMedAlleLag: boolean;
   indhold: (noegle: string) => StedIndhold | null;
   spaend: AarSpaend[]; antalUdenAar: (periode: Periode) => number;
   genhent: () => void; fokus: { personId: string; navn: string } | null;
 } {
-  const { filtre = STANDARD_KORTFILTRE, fokusPerson = null } = opts ?? {};
+  const { filtre = STANDARD_KORTFILTRE, fokusPerson = null, slug } = opts ?? {};
   const { linje, lag, visUdenAar } = filtre;
   const fra = filtre.periode?.fra;
   const til = filtre.periode?.til;
@@ -24,9 +25,16 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   const source = useStore((s) => s.source);
   const rigtigeData = useStore(harRigtigeData);
   const modelStatus = useStore((s) => s.status);
-  const geo = useStore((s) => s.geo);
+  const heleGeo = useStore((s) => s.geo);
+  const slaegter = useStore((s) => s.slaegter);
   const model = useStore((s) => s.model);
   const aux = useStore((s) => s.aux);
+  // På en slægts side: dens personers steder og dens besiddelser. Med én synlig slægt som før.
+  const geo = useMemo(() => {
+    const ider = model && slug ? slaegtensIder(model, slaegter, slug) : null;
+    return !ider || !model || !slug ? heleGeo
+      : slaegtensGeo(heleGeo, ider, new Set(slaegtensBesiddelser(aux?.estateList ?? [], model, slaegter, slug).map((e) => e.id)));
+  }, [heleGeo, model, aux, slaegter, slug]);
   const geoLoading = useStore((s) => s.geoLoading);
   const geoLoaded = useStore((s) => s.geoLoaded);
   const geoFejl = useStore((s) => s.geoFejl);

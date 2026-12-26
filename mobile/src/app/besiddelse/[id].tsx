@@ -37,6 +37,7 @@ export default function EstateScreen() {
   const estate = id && aux ? aux.estateById[id] ?? null : null;
   // Alt hentes på det kanoniske id: et sammenlagt id viser den overlevende række, hvis ejere, billeder, kort og
   // historie er flyttet dertil (#471).
+  const flereSlaegter = useStore((s) => s.slaegter.length > 1);
   const kanonId = estate?.id ?? id;
   const point = kanonId ? geo.byEstate[kanonId] : null;
   const stedId = estate?.stedId ?? null;
@@ -65,8 +66,8 @@ export default function EstateScreen() {
               <Body size={13} color={Colors.inkMuted} style={{ marginTop: 6 }}>
                 Linket peger på en besiddelse, der ikke findes her, eller som er fjernet.
               </Body>
-              <Pressable onPress={() => router.dismissTo('/slaegt/reventlow/besiddelser')} style={{ marginTop: 12 }} accessibilityRole="link">
-                <BtnLabel size={13} color={Colors.bordeaux}>Alle slægtens besiddelser ›</BtnLabel>
+              <Pressable onPress={() => router.dismissTo(flereSlaegter ? '/slaegter' : '/slaegt/reventlow/besiddelser')} style={{ marginTop: 12 }} accessibilityRole="link">
+                <BtnLabel size={13} color={Colors.bordeaux}>{flereSlaegter ? 'Alle slægter ›' : 'Alle slægtens besiddelser ›'}</BtnLabel>
               </Pressable>
             </View>
           ) : (

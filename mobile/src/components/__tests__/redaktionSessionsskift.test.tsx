@@ -63,6 +63,7 @@ jest.mock('../../data/redaktionRead', () => ({
   fetchHaendelserForPerson: () => Promise.resolve([]),
   fetchStoriesForPerson: () => Promise.resolve([]),
   fetchSources: () => Promise.resolve([]),
+  fetchLineages: () => Promise.resolve([{ id: 900001, source_id: 1, kode: 'I', navn: 'Eksempellinje' }]),
   fetchMediaBibliotek: () => Promise.resolve([{ id: '900001', titel: 'Eksempelbillede', uploadStatus: 'klar', storagePath: 'x', thumbStoragePath: null }]),
   fetchMediaAnvendelse: () => new Promise(() => undefined),
   fetchNarrativeEditorState: () => Promise.resolve({ kind: 'legacy', tekst: '', privat: false, side: '', narrativer: [] }),

@@ -1,8 +1,8 @@
 // Slægterne på læserens sider. Opdigtede slægter og personer.
 import { describe, expect, it } from 'vitest';
-import { EMPTY_GEO, slaegtsnavnePrSlaegt, type GeoPoint } from '@daa/core';
+import { EMPTY_GEO, slaegtsnavnePrSlaegt, STANDARDSLAEGT, type GeoPoint } from '@daa/core';
 import { besiddelsensSlaegter, ikkeUdgivne, synligeVaaben, personSlaegter, slaegtensGeo, slaegtOgLinje, standardSlaegtId, traeSlug, vaabensSlaegter } from '../slaegter';
-import { SLAEGTER, type Slaegt } from '../nav';
+import { SLAEGTER, STANDARD_SLAEGT, type Slaegt } from '../nav';
 import type { EstateItem } from '../public';
 import type { Model } from '../types';
 
@@ -84,13 +84,13 @@ describe('standardslægtens id, før listen er hentet', () => {
     expect(standardSlaegtId({ slaegtsnavne: slaegtsnavnePrSlaegt([{ id: 1, slaegt_id: 9, slaegtsnavn: 'Ask' }, { id: 2, slaegt_id: 4, slaegtsnavn: 'Reventlow' }]) })).toBe('4'));
 });
 
-it('våben: gennem slægten eller en linje; en linje uden kendt slægt siger intet', () => {
+it('våben: gennem slægten eller en linje; en linje uden kendt slægt giver en kobling uden slægt', () => {
   const m = vaabensSlaegter({
     koblinger: [{ vaabenId: 'v1', ejerType: 'slaegt', ejerId: '1' }, { vaabenId: 'v1', ejerType: 'lineage', ejerId: '20' }, { vaabenId: 'v2', ejerType: 'lineage', ejerId: '99' }] as never,
     linjer: [{ id: '20', slaegtId: '2' }, { id: '99' }],
   });
   expect([...m.get('v1')!]).toEqual(['1', '2']);
-  expect(m.has('v2')).toBe(false);
+  expect([...m.get('v2')!]).toEqual([]);
 });
 
 it('våbenkort: kun synlige slægters; standardslægtens bliver, når listen ikke kunne hentes', () => {
@@ -119,4 +119,9 @@ it('kortet på en slægts side: dens personer, vielser og besiddelser', () => {
   const p = (x: Partial<GeoPoint>) => ({ personId: null, estateId: null, ...x }) as GeoPoint;
   const geo = { ...EMPTY_GEO, points: [p({ placeId: '1', personId: 'a' }), p({ placeId: '2', personId: 'r' }), p({ placeId: '3', partnere: ['r', 'a'] }), p({ placeId: '4', estateId: '7' }), p({ placeId: '5', estateId: '8' })] };
   expect(slaegtensGeo(geo, new Set(['a']), new Set(['7'])).points.map((x) => x.placeId)).toEqual(['1', '3', '4']);
+});
+
+it('standardslægten er den samme i web (nav.ts, som startpakken bruger) og i kernen', () => {
+  expect(SLAEGTER).toEqual([STANDARDSLAEGT]);
+  expect(STANDARD_SLAEGT).toBe(STANDARDSLAEGT.slug);
 });

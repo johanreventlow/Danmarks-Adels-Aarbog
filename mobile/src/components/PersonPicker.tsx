@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import type { GaaTilForslag } from '../data/gaaTilForslag';
 import { usePersonValg } from '../data/personValg';
+import { aarOgSlaegt } from '../data/slaegter';
+import { useStore } from '../store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Space, Type } from '../theme/tokens';
 import { TastaturRamme } from './TastaturRamme';
 import { Body, BtnLabel, Mono, Serif } from './Typography';
@@ -32,6 +34,8 @@ export function PersonPicker({
 }) {
   const [query, setQuery] = useState('');
   const results = usePersonValg(query, visible);
+  const model = useStore((s) => s.model);
+  const slaegter = useStore((s) => s.slaegter);
 
   // Nulstil søgetekst når sheet lukkes (også ved backdrop/Luk), så et stale filter ikke
   // overlever til næste åbning.
@@ -92,11 +96,11 @@ export function PersonPicker({
             <Body size={13.5} color={Colors.inkSecondary} style={{ marginTop: 6 }}>{[LEVENDE_SKJULT_TEKST, raadVedIngen].filter(Boolean).join(' ')}</Body>
           </View>
         ) : undefined}
-        renderItem={({ item }) => (
+        renderItem={({ item }) => { const under = aarOgSlaegt(item, model, slaegter); return (
           <Pressable
             style={styles.row}
             accessibilityRole="button"
-            accessibilityLabel={item.years ? `${item.name}, ${item.years}` : item.name}
+            accessibilityLabel={under ? `${item.name}, ${under}` : item.name}
             onPress={() => {
               onPick(item.id);
               setQuery('');
@@ -106,10 +110,10 @@ export function PersonPicker({
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Serif size={17} style={{ lineHeight: 18 }}>{item.name}</Serif>
-              {item.years ? <Mono size={Type.label.fontSize} color={Colors.inkMuted} style={{ marginTop: 1 }}>{item.years}</Mono> : null}
+              {under ? <Mono size={Type.label.fontSize} color={Colors.inkMuted} style={{ marginTop: 1 }}>{under}</Mono> : null}
             </View>
           </Pressable>
-        )}
+        ); }}
       />
     </View>
   );

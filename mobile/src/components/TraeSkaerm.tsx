@@ -27,6 +27,7 @@ import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
+import { slaegtsmodel } from '@/data/slaegter';
 import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
 import { BAAND_MIN_H, CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '@/components/generationerGeometri';
@@ -39,9 +40,9 @@ type SoeskendeSkift = { id: string; flytVoiceOver: boolean };
 
 // Den synlige træskærm aktiverer sin plads i storen. Et fokus fra adressen
 // anvendes igen ved ny model, men ikke når man kommer tilbage fra en personside.
-export function TraeSkaerm({ trae, fokus }:
-  | { trae: 'dit'; fokus?: never }
-  | { trae: 'slaegt'; fokus?: string }
+export function TraeSkaerm({ trae, slug, fokus }:
+  | { trae: 'dit'; slug?: never; fokus?: never }
+  | { trae: 'slaegt'; slug: string; fokus?: string }
 ) {
   const navigation = useNavigation();
   const router = useRouter();
@@ -61,6 +62,7 @@ export function TraeSkaerm({ trae, fokus }:
   const anvendt = useRef<{ id: string; loadEpoch: number } | null>(null);
   useFocusEffect(useCallback(() => {
     const state = useStore.getState();
+    if (trae === 'slaegt' && slug) state.aabnSlaegtTrae(slug);
     state.aktiverTrae(trae);
     if (!fokus || typeof fokus !== 'string') {
       anvendt.current = null;
@@ -72,7 +74,7 @@ export function TraeSkaerm({ trae, fokus }:
     // Kendt rest (#715): vagten anvender samme ?fokus=-id kun én gang pr. loadEpoch, fordi den ikke kan skelne et
     // nyt link fra profil → tilbage. Et gentaget link til samme person på samme skærm nulstiller derfor ikke valgene.
     state.setFocus(id, undefined, { nulstilValg: true });
-  }, [trae, fokus, loadEpoch]));
+  }, [trae, slug, fokus, loadEpoch]));
   const insets = useSafeAreaInsets();
   const erAktiv = useStore((s) => s.aktivtTrae === trae);
   const model = useStore((s) => s.model);
@@ -84,7 +86,10 @@ export function TraeSkaerm({ trae, fokus }:
 
   // Én chip pr. kanonisk linje på tværs af udgaver (6e): 1939 »IV« og 2018-20 »V« for samme linje er én chip, og en
   // teknisk nøgle er aldrig en chip. Opslaget person → linjer bruger samme nøglerum.
-  const linjeList = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);
+  const slaegter = useStore((s) => s.slaegter);
+  // Slægtens stamtræ har kun slægtens egne linjer og stamfædre; familien kan stadig følges ind i en anden slægt.
+  const slaegtens = useMemo(() => model && (trae === 'slaegt' ? slaegtsmodel(model, slaegter, slug) : model), [model, slaegter, slug, trae]);
+  const linjeList = useMemo(() => synligeLinjer(slaegtens?.lineage?.list ?? []), [slaegtens]);
 
   const rootId = useStore((s) => s.rootId);
   const meId = useStore(selectMeId);
@@ -114,9 +119,9 @@ export function TraeSkaerm({ trae, fokus }:
   const foersteGang = trae === 'dit' && harPersoner && !ditVistUdefra && !(meId && model?.byId[meId]);
   const startEtiket = fraId && fraId === meId ? (meRolle === 'forfar' ? 'Din forfar' : 'Dig') : 'Startperson';
   const hjem = useStore(useShallow((s) => hjemForslag(s, trae, traeSlot(s, trae).focusId)));
-  const forslag = useMemo(() => model
-    ? gaaTilForslag(model, { hjem, rootId, senestSet })
-    : [], [model, hjem, rootId, senestSet]);
+  const forslag = useMemo(() => slaegtens
+    ? gaaTilForslag(slaegtens, { hjem, rootId, senestSet, slaegter: trae === 'dit' ? slaegter : [] })
+    : [], [slaegtens, hjem, rootId, senestSet, slaegter, trae]);
   const [skifterH, setSkifterH] = useState<number | null>(null);
   // Dit stamtræ: Familie (nær) eller Slægt (fjern). Slægtens stamtræ: kun Aarbogen, uden skifter (#714).
   const vist = trae === 'slaegt' ? 'slaegtled' : visning === 'generationer' ? 'generationer' : 'familie';

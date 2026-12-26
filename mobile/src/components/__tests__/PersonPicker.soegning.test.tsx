@@ -3,7 +3,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 
 const mockPerson = (id: string, name: string, born: number | null, died: number | null, years: string) =>
   ({ id, name, born, died, years, title: '', bio: '', privat: false });
-const mockState = { model: { persons: [
+const mockState = { slaegter: [], model: { persons: [
   mockPerson('1', 'Christian Ditlev Prøvesen', 1748, 1827, '* 1748 † 1827'),
   mockPerson('2', 'Detlev Prøvesen', 1700, 1760, '* 1700 † 1760'),
   mockPerson('3', 'Detlev Prøvesen', 1650, 1710, '* 1650 † 1710'),

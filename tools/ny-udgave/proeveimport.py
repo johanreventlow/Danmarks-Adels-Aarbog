@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import io
 import json
 import os
@@ -94,27 +95,44 @@ class Proeve(ims.Importstart):
         return self.hjem / self.o[navn]
 
     # --- basen ---------------------------------------------------------------------------------------------------------------
+    @staticmethod
+    def nye_funktioner(sql: str) -> dict:
+        """{skema.navn: md5 af kroppen} for de funktioner, udkastet opretter.  Pinlisten har kun dem, der fandtes i forvejen."""
+        fundne = re.findall(r"^CREATE FUNCTION ((?:public|private)\.\w+)\(.*?\bAS (\$\w*\$)(.*?)\2", sql, re.M | re.S)
+        nye = {navn: hashlib.md5(krop.encode("utf-8")).hexdigest() for navn, _, krop in fundne}
+        krav(len(nye) == len(fundne) == len(re.findall(r"^CREATE (?:OR REPLACE )?FUNCTION (?:public|private)\.", sql, re.M)), "PROEVE_UDKAST_ULAESELIGT",
+             "udkastets nye funktioner kan ikke læses entydigt")
+        return nye
+
     def udkast(self) -> None:
-        """Hver funktion, udkastet ændrer, skal være den, udkastet er skrevet til.  Kopien er bygget af prods migrationer, udkastet prøvet på schema.sql."""
+        """Hver funktion, udkastet ændrer, skal være den, udkastet er skrevet til.  Kopien er bygget af prods migrationer, udkastet prøvet på schema.sql.
+        Er ændringen allerede i kopien, fordi den er i prod, skal både de ændrede og de nye funktioner være udkastets."""
         pins = re.findall(r"^\| `([^`]+)` \| `([0-9a-f]{32})` \| `([0-9a-f]{32})` \|$", (UDKAST / "README.md").read_text(encoding="utf-8"), re.M)
         krav(pins, "PROEVE_PINLISTE", "udkastets README har ingen pinliste")
-        sql = self.rod / "kroppe.sql"
+        udkast, sql, gemt = UDKAST / "udkast-klassisk.sql", self.rod / "kroppe.sql", self.rod / "udkast-sha.txt"
+        krop = udkast.read_bytes()   # læst én gang: det, der lægges i, er det, summen gælder
+        nye = self.nye_funktioner(krop.decode("utf-8"))
         skriv(sql, "SELECT json_object_agg(format('%I.%s',n.nspname,regexp_replace(p.oid::regprocedure::text,'^.*?([^.(]+\\()','\\1')),md5(p.prosrc)) "
                    "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private');\n")
-        udkast, gemt = UDKAST / "udkast-klassisk.sql", self.rod / "udkast-sha.txt"
-        nu = json.loads(self.psql("kroppe", sql))
-        if all(nu.get(f) == efter for f, _, efter in pins):
-            # Pinlisten dækker kun de funktioner, der fandtes i forvejen; udkastets nye kendes på filen, dette program lagde ind.
-            krav(gemt.exists() and gemt.read_text() == sha(udkast), "PROEVE_ANDET_UDKAST", "kopien har et databaseudkast, men ikke netop det, der ligger i repoet; brug en ny kopi")
+
+        def kroppe(navn: str) -> tuple:
+            nu, efter_navn = json.loads(self.psql(navn, sql)), {}
+            for signatur, md5 in nu.items():
+                efter_navn.setdefault(signatur.split("(")[0], []).append(md5)
+            return nu, efter_navn, [f for f, _, efter in pins if nu.get(f) != efter] + [f for f, md5 in nye.items() if efter_navn.get(f) != [md5]]
+        nu, navne, mangler = kroppe("kroppe")
+        if nye.keys() & navne.keys():
+            # Summen dækker også det, der ikke er funktioner, når programmet selv lagde udkastet i.  Uden sum kom ændringen med kopien fra prod.
+            krav(not mangler and (not gemt.exists() or gemt.read_text() == sha(krop)), "PROEVE_ANDET_UDKAST", "kopien har et databaseudkast, men ikke det, der ligger i repoet; brug en ny kopi")
             return
         afviger = [f for f, foer, _ in pins if nu.get(f) != foer]
         krav(not afviger, "PROEVE_FUNKTION_AFVIGER", f"{len(afviger)} af {len(pins)} funktioner er ikke dem, udkastet er skrevet til: {', '.join(afviger)}")
-        self.psql("udkast", udkast)
-        nu = json.loads(self.psql("kroppe-efter", sql))
-        skaeve = [f for f, _, efter in pins if nu.get(f) != efter]
-        krav(not skaeve, "PROEVE_UDKAST_AFVIGER", f"efter udkastet er {len(skaeve)} funktioner ikke dem i pinlisten: {', '.join(skaeve)}")
-        skriv(gemt, sha(udkast))
-        print(f"OK databaseudkastet er lagt i kopien; de {len(pins)} funktioner var som ventet")
+        skriv(self.rod / "udkast.sql", krop)
+        skriv(gemt, sha(krop))   # før: afbrydes der bagefter, ved den næste kørsel, hvilket udkast der ligger i kopien
+        self.psql("udkast", self.rod / "udkast.sql")
+        *_, mangler = kroppe("kroppe-efter")
+        krav(not mangler, "PROEVE_UDKAST_AFVIGER", f"efter udkastet er {len(mangler)} funktioner ikke udkastets: {', '.join(mangler[:20])}")
+        print(f"OK databaseudkastet er lagt i kopien; de {len(pins)} ændrede og {len(nye)} nye funktioner er som ventet")
 
     def tilstand(self) -> dict:
         return json.loads(self.psql("tilstand", ims.HER / "tilstand.sql", noegle=self.bog["noegle"]))

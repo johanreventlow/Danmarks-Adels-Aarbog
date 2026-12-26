@@ -1,3 +1,4 @@
+import type { ParentChild, Union } from '../types';
 import { describe, test, it, expect } from 'vitest';
 import {
   buildMatchFrame,
@@ -6,6 +7,8 @@ import {
   matchUdgaver,
   parseIkkeSammeSomPar,
   udledKilderForAegtefaeller,
+  afstemUdeholdte,
+  udeholdtOversigt,
   markerFoedtEfterAndreUdgaver,
   assignTiers,
   defaultCfg,
@@ -134,6 +137,74 @@ describe('buildMatchPersoner — DB-rækker → MatchFrame-input (§11)', () => 
     expect(byId.get('2')!.udenforMatchning).toBe(false);
     // Uden bogpost = ingen linje at være undtaget via → aldrig undtaget ved et uheld.
     expect(byId.get('3')!.udenforMatchning).toBe(false);
+  });
+
+  describe('slægter med stamtavle i kun én udgave', () => {
+    const persons = [1, 2, 3, 4].map((id) => ({ id, visning_navn: `Prøve ${id}`, koen: 'mand' }));
+    const extIds = [
+      { person_id: 1, source_id: 1, linje: 'I', nr: 1 },
+      { person_id: 2, source_id: 1, linje: 'S9', nr: 1 },
+      { person_id: 3, source_id: 1, linje: 'S9', nr: 2 }, { person_id: 3, source_id: 3, linje: 'I', nr: 2 },
+      { person_id: 4, source_id: 1, linje: null, nr: null },
+    ];
+    const lineages = (slaegtI1939: number | null) => [
+      { source_id: 1, kode: 'I', navn: 'Nordre Linje', slaegt_id: 7 },
+      { source_id: 3, kode: 'I', navn: 'Nordre Linje', slaegt_id: slaegtI1939 },
+      { source_id: 1, kode: 'S9', navn: 'Månegran', slaegt_id: 8 },
+      { source_id: 1, kode: null, navn: 'Månegran', slaegt_id: 8 },
+    ];
+    const udenfor = (l: ReturnType<typeof lineages>) =>
+      buildMatchPersoner(persons, [], [], [], extIds, l).filter((p) => p.udenforMatchning).map((p) => p.id);
+
+    test('holdes ude; en person, der også står i en slægt med begge udgaver, bliver', () => {
+      expect(udenfor(lineages(7))).toEqual(['2']);
+    });
+    test('en post uden linje følger familien, når alle med linje er i slægten; ægtefællen uden post følger med', () => {
+      const med = [...persons, { id: 5, visning_navn: 'Prøve 5', koen: 'kvinde' }];
+      const p = buildMatchPersoner(med, [], [], [], extIds, lineages(7));
+      const ude = (parentChild: { parent: string; child: string }[]) => {
+        const unions = [{ id: 'f1', p1: '4', p2: '5', p2_name: null, year: null }] as unknown as Union[];
+        const ud = udledKilderForAegtefaeller(afstemUdeholdte(p, { unions, parentChild: parentChild as unknown as ParentChild[] }), unions);
+        return ud.filter((x) => x.udenforMatchning).map((x) => x.id);
+      };
+      expect(ude([{ parent: '2', child: '4' }])).toEqual(['2', '4', '5']);
+      expect(ude([{ parent: '2', child: '4' }, { parent: '4', child: '1' }])).toEqual(['2']); // et barn i en slægt med begge udgaver
+      expect(ude([])).toEqual(['2']);
+    });
+    describe('gift ind i en slægt', () => {
+      const p = buildMatchPersoner([...persons, { id: 5, visning_navn: 'Prøve 5', koen: 'kvinde' }], [], [], [],
+        [...extIds, { person_id: 5, source_id: 1, linje: 'S9', nr: 3 }], lineages(7));
+      const udeMed = (par: [string, string][]) => afstemUdeholdte(p, {
+        unions: par.map(([p1, p2], i) => ({ id: `f${i}`, p1, p2, p2_name: null, year: null })), parentChild: [],
+      }).filter((x) => x.udenforMatchning).map((x) => x.id);
+      test('med begge udgaver: personen kan matches, selv om hendes eget nummer er i en slægt med én', () => {
+        expect(udeMed([['1', '2']])).toEqual(['5']);
+        expect(udeMed([['5', '2'], ['3', '5']])).toEqual(['2']);
+      });
+      test('begge i slægten med én udgave: begge holdes ude', () => {
+        expect(udeMed([['2', '5']])).toEqual(['2', '5']);
+      });
+      test('en undtagelse på selve linjen ophæves ikke af et ægteskab', () => {
+        const omstridt = lineages(7).map((l) => (l.kode === 'S9' ? { ...l, udenforMatchning: true } : l));
+        const ud = afstemUdeholdte(buildMatchPersoner(persons, [], [], [], extIds, omstridt),
+          { unions: [{ id: 'f1', p1: '1', p2: '2', p2_name: null, year: null }], parentChild: [] });
+        expect(ud.find((x) => x.id === '2')!.udenforMatchning).toBe(true);
+      });
+    });
+    test('oversigten siger, hvor mange der er holdt ude pr. linje, og er tom, når ingen er', () => {
+      const p = buildMatchPersoner([...persons, { id: 5, visning_navn: 'Prøve 5', koen: 'kvinde' }], [], [], [],
+        [...extIds, { person_id: 5, source_id: 1, linje: 'S9', nr: 3 }], lineages(7));
+      const parentChild = [{ parent: '2', child: '4' }] as unknown as ParentChild[];
+      expect(udeholdtOversigt(afstemUdeholdte(p, { unions: [], parentChild })))
+        .toBe('3 personer er holdt ude, fordi deres slægt kun har linjer i den ene udgave: Månegran (2), uden linje (1). Deres ægtefæller uden nummer er også holdt ude.');
+      expect(udeholdtOversigt(p.map((x) => ({ ...x, slaegtUdenModpart: undefined })))).toBeNull();
+    });
+    test('en linje uden slægt holder ingen ude', () => {
+      expect(udenfor(lineages(null))).toEqual([]);
+    });
+    test('kun én udgave i databasen: ingen holdes ude', () => {
+      expect(udenfor(lineages(7).filter((l) => l.source_id === 1))).toEqual([]);
+    });
   });
 
   test('udenforMatchning smitter ikke mellem udgaver med samme linjekode', () => {
