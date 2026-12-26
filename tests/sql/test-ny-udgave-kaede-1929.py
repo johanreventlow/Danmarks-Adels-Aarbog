@@ -184,8 +184,7 @@ def vaelg(q):
     post = re.sub("#.*", "#", str(n.get("persona_key", n.get("record_key"))).removeprefix(K.PREFIX))
     svar = SVARENE.get((q["art"], post))
     if svar not in [v["valg"] for v in q["valg"] if not v.get("spaerret")]:
-        print("UKENDT", q["art"], K.json.dumps(n, ensure_ascii=False), [(v["valg"], bool(v.get("spaerret"))) for v in q["valg"]], K.json.dumps({x: q[x] for x in q if x not in ("valg", "noegle")}, ensure_ascii=False)[:500])
-        svar = next(v["valg"] for v in q["valg"] if not v.get("spaerret"))
+        krav(False, "ukendt kort: " + " ".join(map(str, (q["art"], K.json.dumps(n, ensure_ascii=False), [(v["valg"], bool(v.get("spaerret"))) for v in q["valg"]], K.json.dumps({x: q[x] for x in q if x not in ("valg", "noegle")}, ensure_ascii=False)[:500]))))
     return svar
 
 
@@ -194,6 +193,9 @@ K.Import, K.vaelg = Import, vaelg
 
 #: Uden de to poster, der peger på hinanden: Anna og Bo findes én gang hver.  Asgers anden hustru oprettes
 #: uden titlen midt i navnet; Holgers har et fyrstenavn, som reglen ikke deler, og oprettes ikke; Tove Kvad er to.
+#: Kun fødselsåret: se den anden kæde.  Sofie Prinsesse af Rim har en fyrstetitel og oprettes ikke; Tove Kvad er gift to gange og oprettes begge gange.
+AEGTEFAELLERS_AAR = [("Ane Eksempel", "1755", None), ("Else Fiktiv", "1790", None), ("Ida Opdigtet", "1800", None), ("Lone Skrevet", "1795", None), ("Signe Digt", "1797", None),
+                     ("Tora von der Vers", "1799", None), ("Mette Rim", "1798", None), ("Tove Kvad", "1820", None), ("Eva Stub", "1794", None), ("Tove Kvad", "1820", None), ("Lis Tekst", None, None)]
 AEGTEFAELLER = ["Ane Eksempel", "Else Fiktiv", "Ida Opdigtet", "Lone Skrevet", "Signe Digt", "Tora von der Vers", "Mette Rim", "Eva Stub", "Tove Kvad", "Tove Kvad", "Lis Tekst"]
 #: ([forældre], [børn]).  Vagns mor mangler, fordi bogen staver hendes navn på to måder; Gorms forældre siger bogen ikke.
 #: Bogen siger heller ikke, hvem af Holgers to hustruer der er mor til Nils; den ene kan ikke oprettes, og så må den anden ikke blive det i stedet.
@@ -208,11 +210,12 @@ PLACERINGER = {OLE: ["I", None, 1], KAREN: ["I", "1", 2], PER: ["I", "2", 2], IB
 
 def facit(k):
     f = K.json.loads(K.psql(k.db, K.FACIT))
+    aar, ventet_aar = K.aarstal(f, AEGTEFAELLERS_AAR, {IB_KORT})
     fejl = [f"{navn}: fundet, ikke ventet {[x for x in fundet if x not in ventet]}; ventet, ikke fundet {[x for x in ventet if x not in fundet]}; antal {len(fundet)}/{len(ventet)}"
             for navn, fundet, ventet in (("personer", sorted(f["personer"]), sorted([*POSTER, *AEGTEFAELLER])), ("levende", f["levende"] or [], [JENS]),
                                          ("familier", sorted(f["familier"]), sorted([sorted(a), sorted(b)] for a, b in FAMILIER)), ("usikre børn", f["usikre_boern"] or [], []),
                                          ("placeringer", sorted(map(list, f["placeringer"].items())), sorted(map(list, PLACERINGER.items()))),
-                                         ("forbindelser", f["samme"] or [], [[IB_KORT, IB]])) if fundet != ventet]
+                                         ("forbindelser", f["samme"] or [], [[IB_KORT, IB]]), ("årstal", aar, ventet_aar)) if fundet != ventet]
     krav(not fejl, "facit\n" + "\n".join(fejl))
     T.ok(f"facit: {len(POSTER) + len(AEGTEFAELLER)} personer, {len(FAMILIER)} familier, {len(PLACERINGER)} placeringer og én forbindelse")
 
