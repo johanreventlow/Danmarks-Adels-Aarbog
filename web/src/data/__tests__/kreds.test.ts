@@ -101,6 +101,16 @@ describe('kredsen mod hele slægtens model', () => {
     expect(fuld.lineage!.udenLinje).toEqual({ 10: ['2'], 25: ['2'], 62: ['1'], 72: ['2'] }); // 2 er 1, der har linjen; 15 er 10
   });
 
+  it('ugifte forældre og medlemmer uden linje i samme svar: begge felter bruges, i kredsen som i den fulde model', async () => {
+    const svar = facit.kredse['1']!; // 1 har et barn med 13 uden at være gift med hende; hustruen 10 (posten 15) er medlem uden linje
+    expect([svar.ugifte_familier, svar.slaegter_uden_linje!.map((r) => r.person_id)]).toEqual([[4, 5], [2, 15]]);
+    for (const m of [await kredsAf(facit, '1'), fuld]) {
+      expect(m.indexes.medforaeldreBy['1']).toEqual(['13']);
+      expect(m.indexes.spousesBy['1'].map((x) => x.id)).not.toContain('13');
+      expect(m.lineage!.udenLinje!['10']).toEqual(['2']);
+    }
+  });
+
   it('kredsen kan ikke gives til en funktion, der kræver hele slægten', async () => {
     const kreds = await kredsAf(facit, '1');
     expect('persons' in kreds).toBe(false);
