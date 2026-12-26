@@ -22,7 +22,7 @@ export function aarSpaend(s: string | null | undefined): [number, number] | null
 
 // Kort livsdato til en sammenfoldet persons overskrift: årstallet med bogens forbehold, uden dag og måned.
 // »† efter 1575« → »efter 1575«, »17. aug. 1840« → »1840«, »† 1. aug. 147(5?)« → »147(5?)«, »1678 (?)« → »1678?«,
-// »† mellem 1363 og 1364« → »1363/1364«, »1599 eller 1600« → »1599 eller 1600«. Tekst uden årstal (»lille«, »ung«) gives ordret. Et forbehold, der står efter
+// »† mellem 1363 og 1364« → »1363/1364«, »1599 eller 1600« → »1599 eller 1600«, »o. 1550'erne« → »ca. 1550'erne«. Tekst uden årstal (»lille«, »ung«) gives ordret. Et forbehold, der står efter
 // årstallet, gælder dagen (»† 1496, før 10. okt.«) og falder bort med den (projektejeren 2026-11-24).
 // Forbeholdet er det sidste forbeholdsord foran årstallet (»kort før 1761« → »før 1761«, »† efter 17. jan. 1670« →
 // »efter 1670«). »var † 1616« betyder død senest 1616 og vises som bogens eget »senest«. TNG's engelske ord (ABT, AFT,
@@ -35,11 +35,15 @@ const FORBEHOLD_SOM: Record<string, string> = {
 // To mulige år skrevet som »1599 eller 1600«, »1599 – 1600« eller »mellem 3. maj 1599 og 1600«. Mellem årstallene må der kun
 // stå dage, måneder, forbehold og en kort parentes (»(?)«, »(2. maj)«); ellers handler »eller« og »og« om noget andet end
 // året (»1712 i Kiel, eller …«, »mellem jul og nytår 1599«), og teksten læses som én dato.
-const AARSTAL = '(?<!\\d)(?:\\d{4}|\\d{3}\\(\\d\\?\\))(?!\\d)';
+// Et årti (»1550'erne«, »1550’erne«, »1550erne«) er ikke et år: endelsen følger årstallet hele vejen ud i den korte form.
+const AARTI = '(?:[\'’]?erne)';
+const AARSTAL = `(?<!\\d)(?:\\d{4}${AARTI}?|\\d{3}\\(\\d\\?\\))(?!\\d)`;
+const AARSTAL_I_TEKST = new RegExp(`\\d{3,4}${AARTI}?`, 'g');
+const FOERSTE_AARSTAL = new RegExp(`(\\d{3,4})(\\(\\d\\?\\))?([/–—-]\\d{2,4})?${AARTI}?`);
 const FYLD = '(?:(?:\\d{1,2}\\.?(?:/\\d{1,2}\\.?)?|(?:jan|feb|mar|apr|maj|may|jun|jul|aug|sep|okt|oct|nov|dec)\\p{L}*\\.?|ca\\.|o\\.|omkr\\.|omkring|kort|før|efter|senest|tidligst|formentlig)\\s+){0,5}';
 const NOTE = '(?:\\??\\s*\\((?:\\?|\\d{1,2}\\.? ?\\p{L}+\\.?)\\)|\\?)?';
 const MELLEM = new RegExp(`mellem\\s+(${FYLD}${AARSTAL}${NOTE}),?\\s+og\\s+(${FYLD}${AARSTAL}${NOTE})`, 'iu');
-const ENTEN_ELLER = new RegExp(`^((?:(?!\\d{3}).)*${AARSTAL}${NOTE})[\\s,]*\\(?(?:eller|el\\.)\\s+(${FYLD}${AARSTAL}(?:[/–—-]\\d{2,4})?${NOTE})`, 'iu');
+const ENTEN_ELLER = new RegExp(`^((?:(?!\\d{3}).)*${AARSTAL}${NOTE})[\\s,]*\\(?(?:eller|el\\.)\\s+(${FYLD}${AARSTAL}(?:[/–—-]\\d{2,4}${AARTI}?)?${NOTE})`, 'iu');
 const SPAEND = new RegExp(`^((?:(?!\\d{3}).)*${AARSTAL}${NOTE})(?:\\s+([/–—-])\\s*|([/–—-])\\s+)(${FYLD}${AARSTAL}${NOTE})`, 'iu');
 export function kortLivsdato(tekst: string): string {
   // »+« er 1939-OCR'ens † (»+ ung«). MIDLERTIDIG (#604): fjernes, når datoerne er OCR-rettet.
@@ -52,7 +56,7 @@ export function kortLivsdato(tekst: string): string {
   if (mellem) return toAar(mellem[1], mellem[2], '/');
   // »levede 1363, var død Aaret efter (1364)« → 1363/1364; »levede 1626, men død ikke længe efter« → efter 1626.
   if (/^levede\b/i.test(t)) {
-    const aar = [...t.matchAll(/\d{3,4}/g)].map((x) => x[0]);
+    const aar = [...t.matchAll(AARSTAL_I_TEKST)].map((x) => x[0]);
     if (aar.length >= 2) return `${aar[0]}/${aar[aar.length - 1]}`;
     if (aar.length === 1) return `efter ${aar[0]}`;
   }
@@ -61,7 +65,7 @@ export function kortLivsdato(tekst: string): string {
   // »1599 - 1200 daler« er ikke et spænd: det sidste år skal ligge efter det første.
   const spaend = SPAEND.exec(t);
   if (spaend && (parseYear(spaend[4]) ?? 0) >= (parseYear(spaend[1]) ?? 0)) return toAar(spaend[1], spaend[4], spaend[2] ?? spaend[3]);
-  const m = /(\d{3,4})(\(\d\?\))?([/–—-]\d{2,4})?/.exec(t);
+  const m = FOERSTE_AARSTAL.exec(t);
   if (!m) return t;
   const ord = [...t.slice(0, m.index).matchAll(FORBEHOLD)].pop()?.[1].toLowerCase().replace('vistnok', 'vist nok');
   const forbehold = ord ? (FORBEHOLD_SOM[ord] ?? ord) + ' ' : '';

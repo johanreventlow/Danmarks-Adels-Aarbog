@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§115 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§118 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,57 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 118. V-82..V-92 har fået deres plads i DAA 2018-20 (#423 punkt 13) — data i prod (2026-12-26)
+
+Kun data, ingen DDL. De elleve søskende stod som de sidste uafklarede (`unresolved`) efter 5c-1 (§13), fordi bogen sætter dem i samme slægtled som
+deres forælder.
+
+- **Værdier:** linje V, slægtled 6 (17 gennem slægten), kuld IV, med bogens numre 82-92.
+- **Kørt af projektejeren** med `tools/placering-423/koer.zsh --jeg-mener-det` fra commit `8f5cec96c` (PR #865 og #917,
+  [runbook](runbooks/2026-12-23-placering-423.md)), umiddelbart efter en frisk sikkerhedskopi:
+  `FIX423_SKREVET poster=11 medlemskaber=11 revalideret=11 (COMMIT)`, `tilstand=placeret`, `OK placering`.
+- **Backup før:** `daa-prod-20261226083442-foer-423.dump` (sha256 `9bbef748…`). Fælles sikkerhedskopi `daa-kopi-20261226T084524Z.tar.age`
+  (sha256 `bd392889…`).
+- **Generalprøve** samme dag på backuppen: placering og fortrydelse med ROLLBACK og med COMMIT, alle grønne. Forinden prøvet på en kopi
+  med 7b's import i.
+- **Kontrol bagefter (kun læsning):** Reventlow har 591 placeringer, og de 580 tidligere har uændret aftryk (`fb28df0b…`). Walstorp 53,
+  Muggele 15 og Revenfeld 25 er de samme. 0 uafklarede i kilden.
+- **Tal:** 12 nye ændringssæt (10687-10698); nu 7.159 ændringssæt og 33.035 ændringshændelser.
+- **Gæstekontrol** gennem den offentlige adgang: alle elleve vises med linje V, 6. slægtled (17. gennem slægten), kuld IV og nr. 82-92.
+  Værdierne er de samme som før kørslen.
+- **Fortrydelse:** `koer.zsh fortryd --jeg-mener-det`. Derefter kan kørslen ikke gentages med samme fil.
+
+## 116. Importen af von Walstorp, von Muggele og Revenfeld (7b) er udgivet — data i prod (2026-12-26)
+
+Kun data, ingen DDL. Importen har nøglen `daa-2018-20-7b-l1a` og dækker de tre slægter fra DAA 2018-20 med 137 nye personer.
+
+- **Skrevet skjult 2026-12-25** i 25 batches.
+- **Udgivet 2026-12-26** af projektejeren med `tools/7b-importstart/importstart.py` ([runbook §8.7](runbooks/2026-12-20-7b-l1b-import-ddl.md)) fra commit
+  `db738978c`: 137 personer, 92 biografier og 3 slægter (status `historical`), 0 levende. Der blev taget en
+  sikkerhedskopi lige før.
+- **Redaktionel rettelse lige efter,** med `red_*`-funktioner i ét script uden for repoet, prøvet på en kopi først:
+  - køn på 110 personer (1 er uden køn),
+  - 16 forældreforbindelser, heraf 4 formodede,
+  - VI-30's fire børn: tre er flyttet til deres mor, og ét bliver hos faderen med bogens tvivl som kilde,
+  - tre datoer, som importen ikke tog: VI-39's død, VI-32's død og S404-8's fødsel.
+- **Gæstekontrol bagefter:** alle 137 personer, 92 biografier og 3 slægter er synlige. Resten er uændret med 1.726 personer og 1.100 biografier.
+  0 levende.
+- **Tal i prod efter rettelsen:** 2.362 personer (uændret af udgivelsen), 866 familier, 2.979 familiemedlemskaber, 7.147 ændringssæt, 4 slægter
+  (Reventlow `active`, tre `historical`) og 1 import. 1.382 narrativer. Målt efter rettelsen: 33.013 ændringshændelser, 2.837 relationer,
+  9.290 fakta, 12.536 påstande, 11.678 konklusioner, 11.508 kildehenvisninger, 5 kilder og 1.287 bogposter. Linjer med kode: Reventlow 6,
+  Walstorp 2, Muggele 1, Revenfeld 1, hver med 1 rodrække ved siden af.
+- **Ingen fortrydelse:** efter rettelsen kan importen ikke længere fortrydes, kun skjules og udgives igen. Genudgivelse kan kun ske fra commit
+  `db738978c`, fordi importens kodesum omfatter `packages/core/src/matchUdgaver.ts`, som PR #930 har ændret.
+- **Visningen** viser hver slægt for sig: hjemmesiden (PR #912 og #916), telefonens læserflade (PR #927) og Redaktionen (PR #930). Alle fire er
+  merget. Telefonen får ændringen ved næste telefonbyg.
+
+**Kendte rester:**
+
+- De tre slægter har ingen indledning.
+- Kort livsdato viser »formentlig i 1550'erne« som »formentlig 1550« (`kortLivsdato` i `packages/core`).
+- 14 poster i VI og 4 i VIII står uden forbindelse til andre, fordi bogen kun siger »hørte formentlig« til en generation.
+- Placeringen af V-82..V-92 (#423 punkt 13, PR #917, merget) blev kørt i prod senere samme dag (§118).
 
 ## 115. Læsereglen for fakta følger konklusionens status: blokken `fakta-laeseregel` — LIVE i prod (2026-12-26)
 

@@ -50,6 +50,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Ændrer** Bardenfleths kendte grænse fra samme dato (importen opretter ingen med en titel i navnet), hvis de henter ændringen ind.
 - **Fravalgt:** et script, der opretter ægtefællerne gennem Redaktionens funktioner bagefter. Det ville gå uden om importens kontrol af dubletter, levende og kilde.
 
+## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)
+
+- Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
+  [spec'en](superpowers/specs/2026-12-01-7b-samlet-importvej-design.md) lægger prod efter dem.
+- **Følge:** importen kan ikke længere fortrydes, og L2 og L3 skrives senere som tillæg til udgivne personer.
+
 ## BESLUTTET: læsereglen for fakta følger konklusionens status, og anon får EXECUTE på én private-funktion (2026-12-25)
 
 - Et faktum, hvis konklusion er `tilbagetrukket`, læses kun af redaktøren. Påstande, konklusion, kilder og noter arver reglen. Projektejeren har godkendt målet.
@@ -194,6 +200,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md); hænger sammen med #909. Intet er bygget.
   **Kilden til vielsen** er også skjult, når et barn er skjult (projektejeren 26/12: »Ja, skjul kilden«): citatet kan nævne barnet. Det samme gælder noter
   ved vielsen; dato og sted ses. [Design](superpowers/specs/2026-12-25-synlighed-vielse-og-ti-aar-design.md).
+- **En død person er skjult for gæster i ti år efter dødsfaldet** (#909, projektejeren 26/12: »Godkend reglen«). Er dødsåret ukendt, er personen skjult,
+  til der er gået 110 år fra fødslen. Er begge år ukendte, ses personen som i dag. Talt i prod 26/12: 4 af 914 synlige personer skjules, og ingen børn
+  mister en synlig forælder. Regnes ud ved hvert opslag; en gemt dato er fravalgt. Bygges efter vielsesreglen, og ikke mens en import er i gang. Samme design. Intet er bygget.
 - **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. Hver databaseændring og hver import kræver sit eget ja.
 
 ## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)
