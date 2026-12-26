@@ -59,6 +59,15 @@ function linjernesSlaegter(lineage: Lineage | undefined, id: string): string[] {
   return ud;
 }
 
+/**
+ * Har personen en (ikke-teknisk) linje i slægten, dvs. er hun/han født ind i den? Bruges også af personsidens
+ * faktarække »Fornavne«/»Navn« (faktaTypeNavn): for født i slægten er navne-faktummet rene fornavne; en ingift får
+ * »Fornavne« kun, når fødenavnet er udskilt af navnet (#537 variant B, `UdgaveFaktaLinje.fornavne`), ellers »Navn«.
+ */
+export function foedtISlaegten(model: FamilieModel, id: string): boolean {
+  return (model.lineage?.byPerson[id] ?? []).some((key) => !erTekniskLinje(key));
+}
+
 /** De slægter, personen hører til: dem, han har en linje i, og dem, en udgave regner ham til uden linje. En ægtefælle har ingen. */
 export function personensSlaegter({ lineage }: Pick<FamilieModel, 'lineage'>, id: string): string[] {
   return [...new Set([...linjernesSlaegter(lineage, id), ...(lineage?.udenLinje?.[id] ?? [])])];
