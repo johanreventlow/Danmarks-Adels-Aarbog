@@ -1,4 +1,5 @@
 // 6e-2 (spec §12.4): hovedet viser linjenavne pr. valgt udgave, og B6-noten sammenligner med de andre udgaver.
+import type { SourceRef } from './types';
 
 // Ligger i appens lokale kopi: et nyt felt kræver en ny KOPI_FORMAT_VERSION (mobile/src/data/lokalKopi/format.ts).
 export type LinjeRaekke = {
@@ -20,6 +21,18 @@ export function linjerForUdgave(raekker: LinjeRaekke[], sourceId: string): strin
     if (!ud.includes(r.navn)) ud.push(r.navn);
   }
   return ud;
+}
+
+// Den udgaves linjerækker, der gælder personen. En linjegrundlægger står to gange i bogen: sidst i linjen, han er født i, og
+// først i sin egen. Den, hvor han står i lavest slægtled, gælder (samme orden som sorterKilder; decisions 2026-12-26).
+// Kan slægtleddene ikke skille linjerne, gælder de alle.
+export function gaeldendeLinjeRaekker(raekker: readonly LinjeRaekke[], kilder: readonly SourceRef[] | undefined, sourceId: string): LinjeRaekke[] {
+  const iUdgave = raekker.filter((r) => r.sourceId === sourceId);
+  const led = (lineageId: string | null) => Math.min(...(kilder ?? [])
+    .filter((k) => k.sourceId === sourceId && k.lineageId != null && k.lineageId === lineageId)
+    .map((k) => k.slaegtled ?? Number.POSITIVE_INFINITY));
+  const lavest = Math.min(...iUdgave.map((r) => led(r.lineageId)));
+  return iUdgave.filter((r) => led(r.lineageId) === lavest);
 }
 
 // En note pr. anden kilde med placement (legacy giver aldrig en note): samme kanoniske linje → bekræftelse,
