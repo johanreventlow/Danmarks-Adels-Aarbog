@@ -220,7 +220,7 @@ Gælder hver opgave: ny tabel klassificeres i `creation_import_tabelklasse()`; e
 
 **Fra B1's plan til B4, B5 og B9:** hver ny skriver føjes til B1's prøveliste (`tests/sql/fixtures/bogtekst.sql`), og B1's prøver `ingen_steder`, `kun_planen` og `de_andre` køres igen. Ellers kan en liste lægge tekst et sted, sletningen ikke finder. B10 begynder ikke uden.
 
-**Fra B0 til B9:** en vielse forbliver synlig, når importen føjer et levende barn til familien. Når blokken `vielse-tekst` er i prod, skjuler databasen selv al anden tekst end dato og sted, og `--fritekst` skal ikke køres efter importen. B9 må ikke begynde før.
+**Fra B0 til B9:** en vielse forbliver synlig, når importen føjer et levende barn til familien. Når blokken `vielse-tekst` er i prod, skjuler databasen selv al anden tekst end dato og sted, og `--fritekst` skal ikke køres efter importen. Indtil da køres den efter hver sådan import.
 
 B1 skal være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 2012-14 står som levende, så også en ren opdatering gemmer tekst om nulevende.
 
