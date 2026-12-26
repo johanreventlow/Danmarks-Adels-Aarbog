@@ -14910,6 +14910,76 @@ END $$;
 REVOKE ALL ON FUNCTION public.red_min_handling(uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.red_min_handling(uuid) TO authenticated;
 
+-- ---------- REDAKTION ETAPE 3 (#552, spec 2026-12-25 afsnit 6): Overblik og fælles søgning ----------
+-- De seneste handlinger på tværs af alle poster, nyeste først: {raekker: [{noegle, antal, antal_fortrudt, saet, andre_poster}],
+-- naeste_foer_id}. En handling er alle ændringssæt med samme handling_noegle; sæt uden nøgle er ikke med. saet er sætobjektet fra
+-- red_historik for handlingens nyeste sæt; antal og antal_fortrudt gælder hele handlingen. andre_poster er højst ti af det viste sæts
+-- poster af de typer, sætobjektet ikke navngiver. p_noegle folder én handling ud: ét sæt pr. række, også andre redaktørers.
+-- p_foer_id henter de næste. Læser kun. Kun redaktion (42501).
+CREATE OR REPLACE FUNCTION public.red_seneste_aendringer(p_foer_id bigint DEFAULT NULL, p_limit integer DEFAULT 20, p_noegle uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+DECLARE v_ids bigint[]; v_naeste bigint; v_raekker jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR public.current_rolle() IS DISTINCT FROM 'redaktion' THEN
+    RAISE EXCEPTION 'Kun redaktion' USING ERRCODE = '42501';
+  END IF;
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50 THEN
+    RAISE EXCEPTION 'SENESTE_GRAENSE: p_limit skal være 1-50 (fik %)', p_limit USING ERRCODE = '22023';
+  END IF;
+  -- Grupperingen sker før afgrænsningen: en handling står på sit nyeste sæts plads og deles aldrig mellem to sider.
+  SELECT coalesce(array_agg(r.id ORDER BY r.id DESC), '{}') INTO v_ids
+    FROM (SELECT max(cs.id) AS id FROM public.change_set cs
+           WHERE cs.handling_noegle IS NOT NULL AND (p_noegle IS NULL OR cs.handling_noegle = p_noegle)
+           GROUP BY cs.handling_noegle, CASE WHEN p_noegle IS NOT NULL THEN cs.id END
+          HAVING p_foer_id IS NULL OR max(cs.id) < p_foer_id
+           ORDER BY 1 DESC LIMIT p_limit + 1) r;
+  IF cardinality(v_ids) > p_limit THEN
+    v_ids := v_ids[1:p_limit];
+    v_naeste := v_ids[p_limit];
+  END IF;
+  WITH andre AS MATERIALIZED (
+    SELECT h.change_set_id AS sid, h.post_type AS t, h.post_id AS i FROM private.historik_event_poster(v_ids) h
+     WHERE h.post_type IN ('family','source','coat_of_arms','lineage','slaegt') AND h.post_id IS NOT NULL
+    UNION
+    SELECT cs.id, cs.subjekt_type, cs.subjekt_id FROM public.change_set cs
+     WHERE cs.id = ANY (v_ids) AND cs.subjekt_type IN ('family','source','coat_of_arms','lineage','slaegt') AND cs.subjekt_id IS NOT NULL
+  ), nummereret AS (
+    SELECT a.sid, a.t, a.i, row_number() OVER (PARTITION BY a.sid ORDER BY a.t COLLATE "C", a.i) AS nr FROM andre a
+  ), poster AS (
+    SELECT n.sid, jsonb_agg(jsonb_build_object('type', n.t, 'id', n.i, 'findes', private.historik_post_findes(n.t, n.i)) ORDER BY n.nr) AS andre
+      FROM nummereret n WHERE n.nr <= 10 GROUP BY n.sid
+  ), antal AS (
+    SELECT v.id AS sid, count(*) AS antal,
+           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM public.change_set f WHERE f.reverterer_id = a.id)) AS fortrudt
+      FROM public.change_set v JOIN public.change_set a ON a.handling_noegle = v.handling_noegle AND (p_noegle IS NULL OR a.id = v.id)
+     WHERE v.id = ANY (v_ids) GROUP BY v.id
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object('noegle', cs.handling_noegle, 'antal', antal.antal, 'antal_fortrudt', antal.fortrudt,
+                                               'saet', j.saet, 'andre_poster', coalesce(poster.andre, '[]'::jsonb)) ORDER BY cs.id DESC), '[]'::jsonb)
+    INTO v_raekker
+    FROM private.historik_side_json(v_ids, NULL, NULL) j
+    JOIN public.change_set cs ON cs.id = j.change_set_id
+    JOIN antal ON antal.sid = cs.id
+    LEFT JOIN poster ON poster.sid = cs.id;
+  RETURN jsonb_build_object('raekker', v_raekker, 'naeste_foer_id', v_naeste);
+END $$;
+REVOKE ALL ON FUNCTION public.red_seneste_aendringer(bigint,integer,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.red_seneste_aendringer(bigint,integer,uuid) TO authenticated;
+
+-- Stedernes navneformer til redaktionens søgning: {"<sted-id>": ["navneform", …]}. Læser kun. Kun redaktion (42501).
+CREATE OR REPLACE FUNCTION public.red_sted_navneformer_alle()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF auth.uid() IS NULL OR public.current_rolle() IS DISTINCT FROM 'redaktion' THEN
+    RAISE EXCEPTION 'Kun redaktion' USING ERRCODE = '42501';
+  END IF;
+  RETURN coalesce((SELECT jsonb_object_agg(x.place_id, x.former)
+    FROM (SELECT n.place_id, jsonb_agg(n.navneform ORDER BY n.navneform, n.id) AS former
+            FROM public.place_navneform n GROUP BY n.place_id) x), '{}'::jsonb);
+END $$;
+REVOKE ALL ON FUNCTION public.red_sted_navneformer_alle() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.red_sted_navneformer_alle() TO authenticated;
+
 -- ---------- EVIDENSIMPORT: ATOMISKE REDAKTIONSAFGØRELSER ----------
 -- 7b L1b Task 6 (B27): acceptkernen under red_decide_interpretation og importens interpretation_accept-writer. Den
 -- låser forslaget, kræver den gældende proposed-version og skriver afgørelsesversionen med kopi af forslagets
@@ -34530,10 +34600,10 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_identity_rule(uuid,text,json
 -- FACT_CREATE_CACHE_INVALID. Record-etiketten i B11 hører til Task 15 (den kræver en publiceret narrativbinding).
 CREATE OR REPLACE FUNCTION private.fact_create_har_sted(p_tekst text)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_tok text:='(?:[0-9(][0-9/.?()–-]*|(?:jan(?:uar)?|feb(?:r(?:uar)?)?|mar(?:ts)?|apr(?:il)?|maj|jun(?:i)?|jul(?:i)?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?)[.]?|(?:ca[.]|omkr[.]|før|efter|mellem|og))';
+DECLARE v_tok text:='(?:[0-9(][0-9/.?()–-]*|(?:jan(?:uar)?|feb(?:r(?:uar)?)?|mar(?:ts)?|apr(?:il)?|maj|jun(?:i)?|jul(?:i)?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?)[.]?|(?:ca[.]|o[.]|omkr[.]|før|efter|mellem|og))';
 BEGIN
   -- B34h: lukket »kun dato«-grammatik, tegn for tegn som Pythons fact_create_har_sted. NULL og alt andet end en ren dato er sted.
-  RETURN p_tekst IS NULL OR p_tekst !~* ('^(?:(?:f[.]|fød[.]|født|[*]|†|d[.]|død|døde) ?)?'||v_tok||'(?: '||v_tok||')*$');
+  RETURN p_tekst IS NULL OR p_tekst !~* ('^(?:(?:f[.]|fød[.]|født|[*]|†|d[.]|død|døde|falden|faldt|dræbt|druknet|druknede|skudt) ?)?'||v_tok||'(?: '||v_tok||')*$');
 END $$;
 
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_fact_create(p_batch_id uuid,p_element_id text,p_payload jsonb)
