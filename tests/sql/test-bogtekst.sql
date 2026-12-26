@@ -1071,6 +1071,8 @@ BEGIN
 END $t$;
 SELECT pg_temp.skal('genkoersel_opsaetning',(:daekkede>=50)::text,'true') \g /dev/null
 \echo OK genkoersel_opsaetning
+SELECT pg_stat_force_next_flush() \g /dev/null
+CREATE TEMP TABLE kald_foer AS SELECT funcid,calls FROM pg_stat_user_functions;
 BEGIN;
 SELECT public.red_genaabn_import(pg_temp.gk_imp()) \g /dev/null
 COMMIT;
@@ -1510,6 +1512,8 @@ BEGIN;
 SELECT pg_temp.daek_a() AS daekkede \gset
 SELECT pg_temp.skal('redaktion_opsaetning',(:daekkede>=50)::text,'true') \g /dev/null
 COMMIT;
+SELECT pg_stat_force_next_flush() \g /dev/null
+CREATE TEMP TABLE kald_foer AS SELECT funcid,calls FROM pg_stat_user_functions;
 
 -- M's forslag: rettet, godkendt, rettet igen (genåbnet) og afvist. Hver ny version bærer det samme, helt dækkede bevis.
 BEGIN;
@@ -3480,9 +3484,9 @@ SELECT pg_temp.kald(ARRAY['private.persona_aar_og_faktum','private.persona_await
        pg_temp.kald(ARRAY['private.family_create_payload_ok'],'private.reimport_event WHERE operation=''family_create''','id::text',
          '(SELECT e.element_id FROM private.reimport_event e WHERE e.id=%1$L),(SELECT e.payload-''result_receipt'' FROM private.reimport_event e WHERE e.id=%1$L),-990061'),
        pg_temp.kald(ARRAY['public.public_person_facts'],'public.person','id::text','ARRAY[%L]::bigint[]'),
-       pg_temp.kald(ARRAY['private.preview_relation_promotions'],'private.interpretation_promotion','id::text',
+       pg_temp.kald(ARRAY['private.preview_relation_promotions'],'private.interpretation_promotion WHERE target_type=''family''','id::text',
          '(SELECT i.source_id FROM private.interpretation_promotion p JOIN private.interpretation i ON i.id=p.interpretation_id WHERE p.id=%1$L),
-          (SELECT jsonb_build_array(jsonb_build_object(''interpretation_id'',p.interpretation_id,''target_type'',p.target_type,''target_id'',p.target_id)) FROM private.interpretation_promotion p WHERE p.id=%1$L),false'),
+          (SELECT jsonb_build_array(jsonb_build_object(''interpretation_id'',p.interpretation_id,''family_id'',p.target_id)) FROM private.interpretation_promotion p WHERE p.id=%1$L),false'),
        pg_temp.kald(ARRAY['public.red_ret_paastand'],'public.assertion','id::text',
          '%1$L,(SELECT jsonb_build_object(''fact_id'',f.id,''faktatype'',f.faktatype,''vaerdi_tekst'',a.vaerdi_tekst,''date_raw'',a.date_raw,''valgt_assertion_id'',c.valgt_assertion_id,
             ''citation_sources'',(SELECT coalesce(jsonb_agg(DISTINCT z.source_id),''[]'') FROM public.citation z WHERE z.assertion_id=a.id AND z.source_id IS NOT NULL))
@@ -3540,15 +3544,17 @@ END $t$;
 \echo OK laesere_svar
 \endif
 
--- laesere_kaldt: de læsere, listen lægger hos denne gruppe, er kaldt i den.
+-- laesere_kaldt: de læsere, listen lægger hos denne gruppe, er kaldt i den, og i genkoersel og redaktion EFTER dækningen (kald_foer er taget lige efter den).
 \if :g_laeserkald
 SELECT pg_stat_force_next_flush() \g /dev/null
+CREATE TEMP TABLE IF NOT EXISTS kald_foer(funcid oid,calls bigint);
 \ir fixtures/bogtekst-laesere.sql
 DO $t$
 DECLARE v text;
 BEGIN
   SELECT string_agg(l.funktion,' ' ORDER BY l.funktion) INTO v FROM laeser l
-   WHERE l.maade=current_setting('bogtekst_test.gruppe') AND NOT EXISTS (SELECT 1 FROM pg_stat_user_functions s WHERE s.schemaname||'.'||s.funcname=l.funktion AND s.calls>0);
+   WHERE l.maade=current_setting('bogtekst_test.gruppe') AND NOT EXISTS (SELECT 1 FROM pg_stat_user_functions s LEFT JOIN kald_foer f USING (funcid)
+      WHERE s.schemaname||'.'||s.funcname=l.funktion AND s.calls>coalesce(f.calls,0));
   IF v IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED laesere_kaldt: ikke kaldt i gruppen: %',v; END IF;
 END $t$;
 \echo OK laesere_kaldt

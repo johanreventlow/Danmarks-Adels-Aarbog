@@ -3,8 +3,9 @@
 -- mangler her, eller når en funktion på listen ikke læser teksten mere.
 --   kald         kaldes i gruppen laesere for alle rækker i fixturen, før og efter dækningen; samme svar, og mindst ét kald svarer
 --   afvist       som kald, men fixturen giver kun en afvisning (begrundelsen siger hvorfor); samme afvisning før og efter
---   genkoersel, redaktion, slet
---                kaldes i den gruppe på den dækkede base; gruppen måler selv, at kaldet sker
+--   genkoersel, redaktion
+--                kaldes i den gruppe efter dækningen; gruppen måler selv, at kaldet sker
+--   slet         er en del af selve sletningen og kaldes i gruppen slet, mens den dækker; gruppen måler selv, at kaldet sker
 --   andet        kaldes ikke; begrundelsen siger hvorfor
 -- afviger er antallet af rækker, hvor svaret er et andet efter dækningen, og hvor det er rigtigt.
 CREATE TEMP TABLE laeser(funktion text PRIMARY KEY,maade text NOT NULL CHECK (maade IN ('kald','afvist','genkoersel','redaktion','slet','andet')),
@@ -31,7 +32,7 @@ INSERT INTO laeser VALUES
   ('private.import_fortryd_saet','kald',0,''),
   ('private.import_godkendelse_tillaeg','andet',0,'indre del af red_apply_reimport_import_godkendelse, som prøves; kræver importens egen åbne kørsel'),
   ('private.import_narrativer','kald',0,''),
-  ('private.import_overgang_guard','genkoersel',0,''),
+  ('private.import_overgang_guard','andet',0,'fælles kontrol for importens skift (fortryd, udgiv, skjul), som kræver importens egen åbne kørsel; skriverne, der kalder den, prøves'),
   ('private.import_vielse_noegle','kald',0,''),
   ('private.interpretation_proposal_canonical_json_text','kald',0,''),
   ('private.interpretation_proposal_interpretation_receipt','kald',0,''),
@@ -47,9 +48,9 @@ INSERT INTO laeser VALUES
   ('private.person_purge_preview_fra_plan','slet',0,''),
   ('private.person_purge_tilladt','slet',0,''),
   ('private.person_purge_undtagelser','kald',0,''),
-  ('private.persona_aar_og_faktum','kald',3,'fødselsåret er dækket, så personaen har ingen årstal; bruges kun til at oprette personer'),
+  ('private.persona_aar_og_faktum','kald',3,'fødselsåret er dækket, så personaen har ingen årstal; to rækker er den slettedes, den tredje er ægtefællens persona fra den slettedes egen post, som dækkes helt. Bruges kun til at oprette personer'),
   ('private.persona_awaiting_control','kald',0,''),
-  ('private.preview_relation_promotions','afvist',0,'fixturen har ingen familiebinding i den form, forhåndsvisningen kræver'),
+  ('private.preview_relation_promotions','kald',0,''),
   ('private.publication_identity_reverted','kald',0,''),
   ('private.publication_sample_candidates','afvist',0,'fixturens kandidatkørsel har ingen publicering (tomt svar)'),
   ('private.record_placement_plan','afvist',0,'fixturens hændelser har intet stamtavleskema (RECORD_PLACEMENT_SCHEME_MISSING)'),
@@ -109,7 +110,7 @@ INSERT INTO laeser VALUES
   ('public.red_apply_reimport_import_activate','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_apply_reimport_import_godkendelse','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_apply_reimport_import_hide','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
-  ('public.red_apply_reimport_import_reverse','genkoersel',0,''),
+  ('public.red_apply_reimport_import_reverse','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_apply_reimport_interpretation_accept','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_apply_reimport_interpretation_proposal','genkoersel',0,''),
   ('public.red_apply_reimport_koen_rule','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
