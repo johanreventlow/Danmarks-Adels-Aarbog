@@ -61,7 +61,7 @@ const svar = (name: string) => ({
   aux: { sourcesBy: {}, godsListe: [], kildeListe: [], orgListe: [], medieListe: [], vaabenListe: [] },
 });
 const sletPreview = { antalRelationer: 1, antalFacts: 0, antalNarrativer: 0, antalBindinger: 0, antalMedlemskaber: 0,
-  relationer: [{ rolle: 'partner', retning: 'ud', modpartId: -1 }], kanFortrydes: true, aarsag: null, sletningBlokeret: false };
+  relationer: [{ rolle: 'partner', retning: 'ud', modpartId: -1 }], kanFortrydes: true, aarsag: null, spaerring: null };
 const navnIStoren = () => useStore.getState().redaktionModel?.byId['-1']?.name;
 
 beforeEach(async () => {

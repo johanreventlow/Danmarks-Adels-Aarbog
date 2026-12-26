@@ -5,6 +5,14 @@
 En far eller ægtefælle fra en anden slægt stod på listen og blev talt med. Nu står han kun hos sin egen slægt, men stadig i stamtræet, så man kan se, hvor slægten kommer
 fra. En ægtefælle uden egen slægt er med som før. Gælder også slægtens kort og blade fra Aarbogen; på telefonen efter næste opdatering af appen.
 
+## 2026-12-26 — Sletteboksen siger på forhånd, når en person ikke kan slettes med fortrydelse (#860 R39-56)
+
+- »Slet (kan fortrydes)« lovede før en sletning, som databasen bagefter afviste, hvis personen var koblet til eller foreslået som match til en post
+  i en trykt årbog. Nu står årsagen i boksen, før redaktøren klikker, og knappen er slået fra. Den fulde sletning (»Slet helt«) kan stadig bruges.
+- Gælder hjemmesiden og telefonen. Koblinger og forslag bliver stående; de er en del af dokumentationen.
+- Forhåndsvisningen og sletningen bruger nu samme regel i databasen, og en kontrol bliver rød, hvis en ny tabel kan spærre uden at stå i reglen.
+  Virker først, når databaseblokken `slet-spaerring` er i prod.
+
 ## 2026-12-26 — En besiddelse står kun under ejerens egen slægt
 
 En fars godser stod også under hans barns slægt, når den var en anden, fordi nær familie vises på slægtens sider. Nu står de kun under hans egen. En ejer uden egen
