@@ -1088,4 +1088,87 @@ END $$;
 REVOKE ALL ON FUNCTION public.red_apply_reimport_samme_som(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_apply_reimport_samme_som(uuid,text,jsonb) TO authenticated;
 
+-- ===== Hastighed: den gældende fortolkning slås op alene ==============================================================
+-- interpretation_current finder den nyeste version af ALLE fortolkninger, og valideringen slog op i den 7 gange pr. oplysning. På DAA 1929 (15.800
+-- fortolkninger) kostede et opslag ca. 0,1 s, og prisen vokser med hele basen, ikke med bogen. Opslaget er nu bundet til én nøgle ad gangen. Rækken er den
+-- samme som i interpretation_current (samme orden); låseordenen er uændret.
+
+SELECT pg_temp.ret('private.validate_interpretation_promotion_items(jsonb,boolean)',
+$g$     WHERE interpretation.id=ANY(ARRAY(
+       SELECT current_interpretation.id
+         FROM private.interpretation_current current_interpretation
+         JOIN private.interpretation requested
+           ON requested.interpretation_key=current_interpretation.interpretation_key
+$g$,
+$n$     WHERE interpretation.id=ANY(ARRAY(
+       SELECT current_interpretation.id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+$n$);
+
+SELECT pg_temp.ret('private.validate_interpretation_promotion_items(jsonb,boolean)',
+$g$     WHERE rule_line.predicate=ANY(ARRAY(
+       SELECT current_interpretation.predicate
+         FROM private.interpretation_current current_interpretation
+         JOIN private.interpretation requested
+           ON requested.interpretation_key=current_interpretation.interpretation_key
+$g$,
+$n$     WHERE rule_line.predicate=ANY(ARRAY(
+       SELECT current_interpretation.predicate
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+$n$);
+
+SELECT pg_temp.ret('private.validate_interpretation_promotion_items(jsonb,boolean)',
+$g$     WHERE persona.id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation_current current_interpretation
+         JOIN private.interpretation requested
+           ON requested.interpretation_key=current_interpretation.interpretation_key
+$g$,
+$n$     WHERE persona.id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+$n$);
+
+SELECT pg_temp.ret('private.validate_interpretation_promotion_items(jsonb,boolean)',
+$g$     WHERE identity_state.source_persona_id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation_current current_interpretation
+         JOIN private.interpretation requested
+           ON requested.interpretation_key=current_interpretation.interpretation_key
+$g$,
+$n$     WHERE identity_state.source_persona_id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+$n$);
+
+SELECT pg_temp.ret('private.validate_interpretation_promotion_items(jsonb,boolean)',
+$g$     WHERE placement.source_persona_id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation_current current_interpretation
+         JOIN private.interpretation requested
+           ON requested.interpretation_key=current_interpretation.interpretation_key
+$g$,
+$n$     WHERE placement.source_persona_id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+$n$);
+
+SELECT pg_temp.ret('private.validate_interpretation_promotion_items(jsonb,boolean)',
+$g$      LEFT JOIN private.interpretation_current current_interpretation
+        ON current_interpretation.interpretation_key=requested.interpretation_key
+$g$,
+$n$      LEFT JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+         ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation ON true
+$n$);
+
 COMMIT;
