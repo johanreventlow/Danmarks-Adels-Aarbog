@@ -7,13 +7,13 @@ begge ægtefæller må ses. Ingen data ændres. Kræver projektejerens ja, §121
 `fact_stedform`. De to tabeller er låst, også for læsning, fra politikkerne til COMMIT, og gæster venter imens. Vinduet er gjort så kort som muligt:
 
 - Uden låse: `foer.sql`, funktionen og kontrollen af den.
-- Med låsene, som én besked til serveren: politikkerne, en kontrol af deres tekst og ét opslag som gæst.
+- Med låsene, som én besked til serveren: politikkerne, en kontrol af deres tekst, ét opslag som gæst og COMMIT. Ingen ture over nettet undervejs.
 - Efter COMMIT, uden låse: hele verify-enheden og den fulde gæstekontrol i `--efter`.
 
 Generalprøven udskriver vinduet som `MAAL blok_til_commit` og stopper over 1 sekund. Lokalt er det målt til 5-13 ms.
 
-**Prod kan være langsommere end målt.** Ved en tidligere udrulning tog 97 sætninger 23 sekunder i prod og under 1 sekund på kopien. Turen med COMMIT over nettet kommer oveni og
-er ikke målt. En gæsts kald stopper efter 3 sekunder. Derfor må hver sætning højst tage 1 sekund, mens tabellerne er låst; ellers rulles alt tilbage. Kør, når der er få på siden.
+**Prod kan være langsommere end målt.** Ved en tidligere udrulning tog 97 sætninger 23 sekunder i prod og under 1 sekund på kopien. En gæsts kald stopper efter 3 sekunder.
+Derfor har hver del med låsene en grænse, tilsammen 2,2 sekunder; overskrides en af dem, rulles alt tilbage. COMMIT selv er ikke målt og har ingen grænse. Kør, når der er få på siden.
 
 En gæst, der læser imens, kan låse sig fast med udrulningen, og databasen afbryder den, der har ventet i 1 sekund. Scriptet venter derfor højst
 300 ms på hver lås, giver op først og prøver igen, højst 10 gange (`ANTAL udrulning_forsoeg`).
@@ -63,7 +63,7 @@ ikke af det.
 
 - `STOP VT_INGEN_FRISK_KOPI`: tag en ny kopi med `kopi`, og kør igen. Intet er ændret.
 - `STOP VT_RULLET_TILBAGE` med `FEJL SQLSTATE 55P03`: låsen kom ikke efter 10 forsøg. Intet er ændret; prøv igen, når der er færre på siden.
-- `STOP VT_RULLET_TILBAGE` med `FEJL SQLSTATE 57014`: en sætning tog over 1 sekund, mens tabellerne var låst. Intet er ændret; prøv igen, når der er færre på siden.
+- `STOP VT_RULLET_TILBAGE` med `FEJL SQLSTATE 57014`: en del tog længere end sin grænse, mens tabellerne var låst. Intet er ændret; prøv igen, når der er færre på siden.
 - `STOP VT_EFTER`: blokken er lagt på, men den fulde kontrol er rød. Rul tilbage med `fortryd-ddl --jeg-mener-det`.
 - `STOP VT_UDEN_DATO`: så mange vielser ville miste deres dato. Intet er ændret; se »Før udrulningen«.
 - `STOP VT_BLAASTEMPLET`: så mange stempler har en anden tekst end de faste. Intet er ændret; se »Før udrulningen«.

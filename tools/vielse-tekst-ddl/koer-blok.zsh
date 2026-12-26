@@ -17,10 +17,10 @@
 # Læsning af assertion og fact_stedform er spærret, mens blokken kører. En gæst, der læser imens, kan låse sig fast med udrulningen. Databasen
 # afbryder da den, der har ventet i 1 sekund. Scriptet venter højst 300 ms på hver af de to låse, giver altså op først, og prøver igen, højst 10 gange (tilbagerulningen 100).
 #
-# --jeg-mener-det kræver først en frisk sikkerhedskopi (kraev-frisk, docs/runbooks/sikkerhedskopi.md) og kører derefter i ÉN transaktion (psql -X -1):
+# --jeg-mener-det kræver først en frisk sikkerhedskopi (kraev-frisk, docs/runbooks/sikkerhedskopi.md) og kører derefter i ÉN transaktion:
 #   uden låse på tabellerne: foer.sql, blokkens funktion og verify-enhedens kontrol af funktionen
-#   med låsene, som én besked til serveren: politikkerne, verify-enhedens kontrol af deres tekst og ét opslag som gæst (kort.sql); så COMMIT
-# Hver sætning med låsene må højst tage 1 sekund. Stopper noget, er intet ændret. Hele verify-enheden og gaest.sql køres af --efter, som skal køres
+#   med låsene, som én besked til serveren: politikkerne, verify-enhedens kontrol af deres tekst, ét opslag som gæst (kort.sql) og COMMIT
+# Tager de tilsammen over ca. 2 sekunder, rulles alt tilbage. Stopper noget, er intet ændret. Hele verify-enheden og gaest.sql køres af --efter, som skal køres
 # med det samme; er den rød, er svaret fortryd-ddl. fortryd-ddl kræver også en frisk kopi og kører tilbagerulningen på samme måde.
 # Ville en vielse miste sin dato, stopper udrulningen (VT_FOER_UDEN_DATO), medmindre --uden-dato-ok er givet; tallet står i --foer og generalprøven (ANTAL vielser_uden_dato). Det samme gælder et stempel (blaastemplet_af) med en
 # anden tekst end de faste: VT_FOER_BLAASTEMPLET, --blaastemplet-ok og ANTAL andre_stempler.
@@ -203,25 +203,33 @@ srv=$(psql -X -At -c "SELECT coalesce(host(inet_server_addr()),'') || '|' || cur
   || stop VT_FORBINDELSE "kan ikke forbinde til databasen (udskrift $UD/forbindelse-$STEMPEL.fejl.txt)"
 rm -f $UD/forbindelse-$STEMPEL.fejl.txt
 SRV_MAJOR=${${srv#*|}%%|*}
+# Ældre psql viser kun det sidste svar på en besked med flere sætninger; så ville tiden og låsene mangle.
+KLIENT=$(psql --version | awk '{split($3, v, "."); print v[1]}')
+(( KLIENT >= 15 )) || stop VT_FORBINDELSE "psql er version $KLIENT; der kræves mindst 15"
 if [[ $MILJOE != prod ]]; then [[ -z "${srv%%|*}" ]] || stop VT_IKKE_LOKAL "serveren svarer over TCP, ikke en lokal socket"; fi
 print "OK forbindelse: $MILJOE, rolle ${srv##*|}, PostgreSQL $SRV_MAJOR"
 
 # --- 3. byggestenene -----------------------------------------------------------------------------------------------------
 GRAENSER=(-c "SET LOCAL lock_timeout = '300ms'" -c "SET LOCAL statement_timeout = '30s'")
-# Med låsene: alt sendes som én besked, for i prod koster hver besked en tur over nettet, mens læserne venter. En gæst har 3 sekunder i alt.
-LAAS_GRAENSER="SET LOCAL lock_timeout = '300ms'; SET LOCAL statement_timeout = '1s';"
-med_laase() {  # <navn> <sql-filer…>: MED_LAASE = tidtagning, filerne, og tid og låse til sidst. Filerne må kun rumme SQL
-  local navn=$1 f
+# Med låsene: alt fra den første lås til og med COMMIT sendes som én besked, for i prod koster hver besked en tur over nettet, mens læserne venter.
+# En gæst har 3 sekunder i alt. Grænserne giver derfor højst 1 + 3 x 0,4 = 2,2 sekunder; ellers rulles alt tilbage.
+med_laase() {  # <navn> <fil, der låser> [flere filer]: MED_LAASE = tidtagning, filerne, tid og låse, COMMIT. Filerne må kun rumme SQL
+  local navn=$1 f graense=1s
   shift
-  MED_LAASE="$LAAS_GRAENSER
-SELECT set_config('vtddl.start', clock_timestamp()::text, true);"
-  # Blokken sætter grænserne tilbage til sidst, så de gives igen før hver fil.
-  for f; do MED_LAASE+=$'\n'"$LAAS_GRAENSER"$'\n'"$(<$f)"$'\n'; done
+  MED_LAASE="SELECT set_config('vtddl.start', clock_timestamp()::text, true);"$'\n'
+  # Filerne kan sætte grænserne tilbage til sidst, så de gives igen før hver.
+  for f; do
+    MED_LAASE+="SET LOCAL lock_timeout = '300ms'; SET LOCAL statement_timeout = '$graense';"$'\n'"$(<$f)"$'\n'
+    graense=400ms
+  done
   # Tiden fra lige før den første lås, og låse på eksisterende tabeller ud over almindelig læsning og skrivning.
-  MED_LAASE+="SELECT 'MAAL $navn ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('vtddl.start')::timestamptz), 1) || ' ms'
+  MED_LAASE+="SET LOCAL statement_timeout = '400ms';
+SELECT 'MAAL $navn ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('vtddl.start')::timestamptz), 1) || ' ms'
     || coalesce((SELECT string_agg(DISTINCT E'\\nANTAL laas_' || l.mode || '_' || c.relname || ' 1', '') FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
          WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.granted AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock')
-           AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) AND c.relkind IN ('r', 'p', 'v', 'm')), '')"
+           AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) AND c.relkind IN ('r', 'p', 'v', 'm')), '');
+COMMIT;
+SELECT 'vt sidste linje'"
 }
 laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-transaktion
   local ud=$UD/$1-$STEMPEL
@@ -233,14 +241,14 @@ laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-tra
   tal $ud.txt
 }
 enhed() { laes verify$1 $T/enhed.sql 'OK: vielse-tekst — ' && print "OK verify: enheden vielse-tekst er grøn"; }
-transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
+transaktion() {  # <navn> <psql-argumenter…>: alt eller intet. Argumenterne køres uden låse; til sidst MED_LAASE, som selv slutter med COMMIT
   local navn=$1 ud=$UD/$1-$STEMPEL rc=0 t n
   shift
   trap "print -u2 'STOP VT_UDFALD_UKENDT: afbrudt under $navn. $UKENDT'; afbrudt 1" INT TERM HUP
   # Ét øjebliksbillede: gemmer redaktionen imens, må gæstekontrollen ikke se halvdelen af det.
   for (( n = 1; ; n++ )); do
     rc=0; t=$EPOCHREALTIME
-    "${P[@]}" -1 -c 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ' "${GRAENSER[@]}" "$@" -c "SELECT 'vt sidste linje'" > $ud.txt 2> $ud.fejl.txt || rc=$?
+    "${P[@]}" -c 'BEGIN ISOLATION LEVEL REPEATABLE READ' "${GRAENSER[@]}" "$@" -c "$MED_LAASE" > $ud.txt 2> $ud.fejl.txt || rc=$?
     # 55P03: låsen kom ikke i tide; 40P01: databasen afbrød os. Begge dele er rullet helt tilbage.
     (( (rc == 1 || rc == 3) && n < FORSOEG )) && grep -qE 'ERROR: +(55P03|40P01):' $ud.fejl.txt || break
     sleep 1
@@ -269,12 +277,17 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
 laeg_paa() {  # <navn>: foer.sql og funktionen uden låse, så politikkerne og den korte kontrol med låsene, i én transaktion
   med_laase blok_til_commit $T/blok-politikker.sql $T/enhed-politikker.sql $T/kort.sql
   transaktion $1 -c "SELECT set_config('vtddl.uden_dato', '$UDEN_DATO', true), set_config('vtddl.blaastemplet', '$BLAASTEMPLET', true)" -f $T/foer.sql \
-    -f $T/blok-funktion.sql "${GRAENSER[@]}" -f $T/enhed-funktion.sql -c "$MED_LAASE"
+    -f $T/blok-funktion.sql "${GRAENSER[@]}" -f $T/enhed-funktion.sql
 }
 rul_tilbage() {  # <navn>: tilbagerulningen, og at funktionen er væk, i én transaktion. Må gerne køre, mens en import er åben
   local FORSOEG=100
-  med_laase fortryd $T/fortryd.sql
-  transaktion $1 -c "$MED_LAASE" -c "SELECT 'OK vaek: funktionen findes ikke længere' WHERE to_regprocedure('private.er_kun_dato(text)') IS NULL"
+  # Som én sætning, så grænsen gælder dem alle tilsammen.
+  print -r -- "DO \$vt_fortryd\$ BEGIN
+$(<$T/fortryd.sql)
+END \$vt_fortryd\$;" > $T/fortryd-samlet.sql
+  print -r -- "SELECT 'OK vaek: funktionen findes ikke længere' WHERE to_regprocedure('private.er_kun_dato(text)') IS NULL;" > $T/fortryd-vaek.sql
+  med_laase fortryd $T/fortryd-samlet.sql $T/fortryd-vaek.sql
+  transaktion $1
   grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop VT_OK_MANGLER "funktionen findes stadig efter $1"
 }
 
