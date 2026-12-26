@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118. Seneste ændring: [§119](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118. Seneste ændring: [§120](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.

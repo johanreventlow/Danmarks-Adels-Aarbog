@@ -16050,7 +16050,7 @@ BEGIN
     ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','e4e405b0deb57a8f21a3e8ff03ae1e22','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','a89fec956ab3b5435245bfcbfdf6d4f0','search_path=pg_catalog, public, private',NULL),
     -- check_import_regel og red_apply_reimport_identity_rule (K2) pinnes i enheden import-l1b-rester.
-    ('private.fact_create_har_sted(text)','53a2dd21c5696d1ce65ade188b342c58','search_path=pg_catalog',NULL),
+    -- fact_create_har_sted pinnes i enheden import-dato-omkring, der har overskrevet kroppen (»o. 1550« og »falden 1500«).
     ('public.red_apply_reimport_fact_create(uuid,text,jsonb)','50a2d2cf4371f70efa5a1ed843b33b4e','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('private.koen_titelord(text)','8b9255035b6451b193779649f2ecd339','search_path=pg_catalog',NULL),
     ('public.red_apply_reimport_koen_rule(uuid,text,jsonb)','6297dc21adb7e456bf8b2c0363108612','search_path=pg_catalog, public, private, extensions','authenticated'),
@@ -17162,6 +17162,7 @@ BEGIN
 END
 $verify_redaktion_etape2$;
 -- END-VERIFY redaktion-etape2
+
 -- BEGIN-VERIFY fakta-laeseregel
 -- ===== Læsereglen for fakta følger konklusionens status =====
 -- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-fakta-laeseregel.sql.
@@ -17209,6 +17210,7 @@ BEGIN
 END
 $verify_fakta_laeseregel$;
 -- END-VERIFY fakta-laeseregel
+
 -- BEGIN-VERIFY redaktion-etape3
 -- Redaktion etape 3 (#552, blok redaktion-etape3). Kun katalog; ingen data læses eller skrives. De to læsefunktioner findes i præcis én
 -- form med den endelige krop, som STABLE SECURITY DEFINER med fast search_path, og kun authenticated kan kalde dem.
@@ -17240,6 +17242,29 @@ BEGIN
 END
 $verify_redaktion_etape3$;
 -- END-VERIFY redaktion-etape3
+
+-- BEGIN-VERIFY import-dato-omkring
+-- »Kun dato«-grammatikken kender de ældre årbøgers »o.« og de voldsomme dødsord.  Kun katalog og tre opslag uden data; alle eksemplerne prøves i
+-- tests/sql/test-import-rygrad.sql og test_fact_create.py mod samme fil.
+DO $verify_import_dato_omkring$
+DECLARE v_proc oid:=to_regprocedure('private.fact_create_har_sted(text)');
+BEGIN
+  IF v_proc IS NULL OR NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_proc AND p.prosecdef AND md5(p.prosrc)='fe65cb69d27292b94f4b0e76ed55b95f'
+       AND array_to_string(p.proconfig,', ')='search_path=pg_catalog') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-dato-omkring — fact_create_har_sted mangler eller har afvigende krop, SECURITY eller search_path';
+  END IF;
+  IF EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol,v_proc,'EXECUTE'))
+     OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                 WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-dato-omkring — fact_create_har_sted har afvigende EXECUTE';
+  END IF;
+  IF private.fact_create_har_sted('f. o. 1550') OR private.fact_create_har_sted('falden 1500')
+     OR NOT private.fact_create_har_sted('falden ved Prøvegaard 1500') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-dato-omkring — grammatikken svarer forkert';
+  END IF;
+  RAISE NOTICE 'OK: import-dato-omkring — »o.« og de voldsomme dødsord er datoer, og et sted er stadig et sted';
+END $verify_import_dato_omkring$;
+-- END-VERIFY import-dato-omkring
 -- BEGIN-VERIFY slaegtsmedlem-uden-linje
 -- ===== Slægtens medlemmer uden linje =====
 -- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-slaegtsmedlem-uden-linje.sql og tests/sql/test-person-kreds-622.sh.
