@@ -550,14 +550,16 @@ skjult. Ingen data er ændret, og ingen klientkode kræver ændringen.
 - **Nyt:** `private.family_par_offentligt(bigint)` (`SECURITY DEFINER`; EXECUTE til `anon` og `authenticated`, som politikkerne kræver, men ingen adgang til
   skemaet `private`).
 - **Erstattet:** politikkerne `anon_read` og `auth_read` på `fact`, `citation` og `note`.
-- **Kørt af projektejeren** ca. kl. 14.00 fra commit `64de73be` ([runbook](runbooks/2026-12-26-vielse-synlighed-ddl.md)): før-kontrol, blok, verify-enhed og kort
-  gæstekontrol i én transaktion, i første forsøg. Blokkens sha256 er `a861231eaec1…`. Blokken tog 0,7 s, de tre tabeller var låst i højst 1,6 s, hele turen 5,0 s.
+- **Kørt af projektejeren** ca. kl. 14.22 fra commit `64de73be` ([runbook](runbooks/2026-12-26-vielse-synlighed-ddl.md)): før-kontrol, blok, verify-enhed og kort
+  gæstekontrol i én transaktion, i første forsøg. Blokkens sha256 er `a861231eaec1…`. Blokken tog 0,6 s, de tre tabeller var låst i højst 1,7 s, hele turen 3,4 s.
+- **Lagt på to gange:** første gang ca. kl. 14.00, rullet tilbage ca. kl. 14.18 på grund af en uklar vejledning, ikke en fejl, og lagt på igen uændret, da projektejeren havde
+  læst teksten fra `--fritekst` og ikke fundet omtale af et skjult barn. Tilbagerulningen holdt låsen i 1,2 s.
 - **Tal:** 9 vielser og 1 skilsmisse i 9 familier er blevet synlige, ingen med fri tekst. Gæst og medlem ser 7.500 fakta. 7.159 ændringssæt og 33.035 hændelser, ens før og
   efter.
 - **Ét par står i to familier med forskellig vielse** (`uenige_par` 1): den nye har kun årstal og intet sted, den synlige har dag og sted, og de er forenelige. Siden viser
   fortsat dag og sted.
 - **Kontrol efter:** verify-enheden og den fulde gæstekontrol er grønne ved `--efter`.
-- **Sikkerhedskopi:** én før (kl. 12.13) og én efter (kl. 14.02). Kopier fra før ændringen mangler funktionen: `gendan` med mains `db-rls.sql` stopper med
+- **Sikkerhedskopi:** én før (kl. 12.13) og én efter den første udrulning (kl. 14.02), med samme blok som nu. Kopier fra før ændringen mangler funktionen: `gendan` med mains `db-rls.sql` stopper med
   `AELDRE_DATABASE`, til blokken er lagt på kopien.
 - **Tilbagerulning:** `zsh tools/vielse-synlighed-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kræver en frisk sikkerhedskopi.
 
