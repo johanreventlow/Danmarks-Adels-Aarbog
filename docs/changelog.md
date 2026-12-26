@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25 — Læsereglen for fakta følger konklusionens status
+
+Databaseændring. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, i prod 26/12 ([§115](database-historik.md)).
+
 ## 2026-12-25 — Hastighedsarbejdet er færdigt for nu (#622)
 
 Den nye app er installeret og prøvet på projektejerens telefon, og login er prøvet på hjemmesiden. Målt på hjemmesiden på en telefon med langsomt net

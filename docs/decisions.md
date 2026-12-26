@@ -2,6 +2,12 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: læsereglen for fakta følger konklusionens status, og anon får EXECUTE på én private-funktion (2026-12-25)
+
+- Et faktum, hvis konklusion er `tilbagetrukket`, læses kun af redaktøren. Påstande, konklusion, kilder og noter arver reglen. Projektejeren har godkendt målet.
+- **Anon-grant:** `private.fakta_tilbagetrukne()` har EXECUTE for `anon` og `authenticated`, fordi politikkerne på `fact` kalder den, og et politikudtryk udføres med kalderens rettigheder.
+  Funktionen står i `private`, som klientrollerne ikke har USAGE på, så den kan hverken kaldes med navn eller gennem PostgREST. Den giver kun id'er. SECURITY DEFINER, fordi `conclusion`'s egen politik spørger `fact`.
+
 ## BESLUTTET: færdigbyggede sider venter på betalingen, og søgning og stamtræ gøres klar til flere slægter senere (#622, 2026-12-25)
 
 > Projektejeren 25/12. #622 bliver stående åbent med det, der venter.
