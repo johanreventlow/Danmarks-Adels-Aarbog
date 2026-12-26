@@ -2143,16 +2143,16 @@ CREATE FUNCTION pg_temp.navnegrunde() RETURNS text LANGUAGE sql AS $$
 BEGIN;
 DO $t$
 BEGIN
-  PERFORM pg_temp.skal('navne',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_A')]),'zaxaria,zvita | malurthøj | 1730');
+  PERFORM pg_temp.skal('navne',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_A')]),'zaxaria,zvita | malurthoej | 1730');
   PERFORM pg_temp.skal('navne sammensat',(SELECT v->>'sammensatte' FROM private.bogtekst_soegenavne(NULL,ARRAY[bogtekst_test.uid('persona1_A')]) v),'["zaxariazvita"]');
-  PERFORM pg_temp.skal('navne kun profilen',pg_temp.navne('{}',bogtekst_test.id('A')),'zaxaria,zvita | malurthøj | 1730');
+  PERFORM pg_temp.skal('navne kun profilen',pg_temp.navne('{}',bogtekst_test.id('A')),'zaxaria,zvita | malurthoej | 1730');
   PERFORM pg_temp.skal('navne fra omtalen',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_M')]),'timmerdug,zmogens');
   PERFORM pg_temp.skal('navne tom',pg_temp.navne('{}'),'');
   PERFORM pg_temp.skal('navne kort ord',pg_temp.fundet('{zo}','Zo og zo, ZOS hus, Zos hus, Zo-Erik, Zone, zoom og Muzo'),'Zo,zo,ZOS,Zos,Zo');
   PERFORM pg_temp.skal('navne delt og med accent',pg_temp.fundet('{karljohan,andre}',E'Karl-Johan, Karl Johans, karl-\njohan, André, ANDRÉS og Andreas'),E'Karl-Johan,Karl Johans,karl-\njohan,André,ANDRÉS');
   PERFORM pg_temp.skal('navne intet mangler',pg_temp.navnegrunde(),NULL);
   PERFORM pg_temp.omdoeb('Zaxaria','Zo IV.');
-  PERFORM pg_temp.skal('navne to bogstaver og romertal',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_A')]),'zo,zvita | malurthøj | 1730 | ikke iv');
+  PERFORM pg_temp.skal('navne to bogstaver og romertal',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_A')]),'zo,zvita | malurthoej | 1730 | ikke iv');
   PERFORM pg_temp.skal('navne nogle mangler',pg_temp.navnegrunde(),'navn_ikke_soegt 1');
 END $t$;
 ROLLBACK;
@@ -2215,7 +2215,7 @@ BEGIN
   PERFORM pg_temp.skal('allerede_daekket A',pg_temp.stykker(v,'private.source_observation',bogtekst_test.uid('helpost1_A'),'')::text,'{hel}');
   PERFORM pg_temp.laeg_plan(v);
   -- Stamtavlens persona har stadig navnet, så med den kan der søges; uden den kan der ikke.
-  PERFORM pg_temp.skal('navn fra stamtavlen',pg_temp.navne(pg_temp.personaer('A')),'zaxaria,zvita | malurthøj');
+  PERFORM pg_temp.skal('navn fra stamtavlen',pg_temp.navne(pg_temp.personaer('A')),'zaxaria,zvita | malurthoej');
   PERFORM pg_temp.skal('intet_navn ord',pg_temp.navne(ARRAY[bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A'),bogtekst_test.uid('persona1_M')]),'');
   PERFORM pg_temp.skal('intet_navn',(SELECT string_agg(k->>'grund',',') FROM jsonb_array_elements(private.bogtekst_preview_fra_plan(NULL,ARRAY[bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A')],'[]')->'kontrol') k WHERE k->>'grund'='intet_navn'),'intet_navn');
   -- En berørt post, planen ikke kunne dække, vises også uden et navn at søge på.
