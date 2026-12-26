@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118. Seneste ændring: [§123](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118. Seneste ændring: [§124](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -29,7 +29,7 @@
 
 ## Adgang
 
-- **Alle 45 tabeller i `public` har RLS**, med 89 politikker. De 73 tabeller i `private` er til databasens egne funktioner.
+- **Alle 45 tabeller i `public` har RLS**, med 89 politikker. De 75 tabeller i `private` (73 målt 2026-12-24 og to fra §124) er til databasens egne funktioner.
 - **Gæster (`anon`) kan kun læse.** Den eneste tabel, en indlogget kan skrive direkte i, er `bookmark`.
 - **Redaktionen skriver gennem `red_*`-funktioner,** som selv tjekker rollen `redaktion`. 221 af de 237 kan kaldes af indloggede. Undtagelsen er
   `red_suggest`: den kræver kun login og lægger et forslag til redaktionen. Redaktionen kan desuden skrive filer direkte i bucketen `media`.
@@ -38,6 +38,7 @@
 - **Fakta, der er trukket tilbage, læses kun af redaktionen** (17 fakta, §115).
 - **En person, som en trykt årbogs spor peger på, kan ikke slettes med fortrydelse,** kun med »Slet helt« (`private.person_slet_spaerring`, §122).
 - **En familie med `type = 'ugift union'` vises som »uden for ægteskab«,** ikke som ægtefæller. Redaktøren sætter den med `red_set_familie_type` (§123).
+- **Bogens tekst om en person, der slettes helt, kan dækkes** i kilder, der står i `private.bogtekst_sletbar`. Ingen kilde står der endnu (§124).
 - **Vielse og skilsmisse ses, når begge ægtefæller må ses,** også når et barn er skjult (§121). Kilde og note ses kun, når hele familien må ses.
 - **24 funktioner kan kaldes af gæster.** Listen vogtes af verify-enheden `c1` i `db-verify.sql`.
 - **Tidsgrænser pr. kald:** gæst 3 sekunder, indlogget 8 sekunder.
@@ -92,6 +93,7 @@ Enhver ændring kræver projektejerens ja til netop den ændring.
    Ældre scripts, der allerede har kørt, ændres ikke.
 5. **Hold generalprøve på en lokal kopi,** gendannet fra `udpak` af netop den kopi: blokken på, tilbage og på igen. Fjern alle `PG*`-variabler først, så
    kopien ikke havner på Supabase-serveren. Slet den udpakkede mappe og den lokale base bagefter.
+   Prod kan låse hårdere og være langsommere end kopien: `DROP TRIGGER IF EXISTS` på en eksisterende tabel låste læserne ude i §124, men ikke i generalprøven.
 6. **Tjek igen lige før kørslen,** at databasens SQL på `main` er uændret. At intet er gemt i prod siden kopien, tjekker `kraev-frisk`.
 7. **Få projektejerens ja,** og kør før-kontrol, blok og verify i én transaktion. Fejler et led, rulles alt tilbage. **Ryger forbindelsen, er
    udfaldet ukendt:** kør den læsende kontrol, og find ud af, om ændringen er gemt, før noget gentages.
