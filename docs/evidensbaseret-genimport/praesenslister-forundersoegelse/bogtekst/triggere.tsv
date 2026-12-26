@@ -1,0 +1,442 @@
+tabel	i_afsnit3	tabelgruppe	trigger	funktion	tidspunkt	haendelser	niveau	enabled	deferrable	udskudt	trigger_art
+private.bogtekst_sletbar	nej	de to værn	trg_bogtekst_sletbar_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.bogtekst_sletbar	nej	de to værn	trg_bogtekst_sletbar_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.bogtekst_sletbar	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.bogtekst_sletbar	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.bogtekst_tilladelse	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.bogtekst_tilladelse	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.clause_disposition	ja	de to værn	trg_clause_disposition_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.clause_disposition	ja	de to værn	trg_clause_disposition_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.clause_disposition	ja	de to værn	trg_clause_disposition_set_rule	private.validate_clause_disposition_set	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.clause_disposition	ja	de to værn	trg_clause_disposition_validate	private.validate_clause_disposition	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.clause_disposition	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.clause_disposition	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.creation_import	nej	intet værn	\N	\N	\N	\N	\N	\N	\N	\N	\N
+private.creation_import_disposition	ja	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.creation_import_disposition	ja	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.creation_import_fortrydelse	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.creation_import_fortrydelse	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.creation_import_fortrydelse_raekke	ja	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.creation_import_fortrydelse_raekke	ja	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.creation_import_godkendelse	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.creation_import_godkendelse	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.creation_import_slettetilladelse	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.creation_import_slettetilladelse	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.creation_import_udskudt	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.creation_import_udskudt	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.creation_import_write	nej	intet værn	\N	\N	\N	\N	\N	\N	\N	\N	\N
+private.entity_description_source	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.entity_description_source	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.extraction_run	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.extraction_run	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.extraction_run	nej	de to værn	trg_extraction_run_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.extraction_run	nej	de to værn	trg_extraction_run_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.feed_cursor_noegle	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.feed_cursor_noegle	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_control_event	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.identity_control_event	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_control_event	nej	de to værn	trg_identity_control_event_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.identity_control_event	nej	de to værn	trg_identity_control_event_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_control_exclusion	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.identity_control_exclusion	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_control_exclusion	nej	de to værn	trg_identity_control_exclusion_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.identity_control_exclusion	nej	de to værn	trg_identity_control_exclusion_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_control_parent_event	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.identity_control_parent_event	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_control_parent_event	ja	de to værn	trg_identity_control_parent_event_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.identity_control_parent_event	ja	de to værn	trg_identity_control_parent_event_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_control_run	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.identity_control_run	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_control_run	nej	de to værn	trg_identity_control_run_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.identity_control_run	nej	de to værn	trg_identity_control_run_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_control_sample	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.identity_control_sample	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_control_sample	ja	de to værn	trg_identity_control_sample_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.identity_control_sample	ja	de to værn	trg_identity_control_sample_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_relation_update_prelock	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.identity_relation_update_prelock	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.identity_relation_update_prelock	nej	intet værn	trg_identity_relation_update_prelock_cleanup	private.cleanup_identity_relation_update_prelock	AFTER	INSERT	ROW	O	ja	ja	intet_vaern
+private.interpretation	ja	de to værn	interpretation_forslag_binding	private.kontroller_forslag_binding_v1	AFTER	INSERT	ROW	O	ja	ja	intet_vaern
+private.interpretation	ja	de to værn	interpretation_has_observation	private.assert_interpretation_has_observation	AFTER	INSERT	ROW	O	ja	ja	intet_vaern
+private.interpretation	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.interpretation	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.interpretation	ja	de to værn	trg_interpretation_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.interpretation	ja	de to værn	trg_interpretation_scope	private.validate_interpretation_scope	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.interpretation_observation	nej	de to værn	trg_bogtekst_indsaet	private.bogtekst_vaern_indsaet	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.interpretation_observation	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.interpretation_observation	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.interpretation_observation	nej	de to værn	trg_interpretation_observation_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.interpretation_observation	nej	de to værn	trg_interpretation_observation_current_clause	private.validate_interpretation_observation_current_clause	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.interpretation_observation	nej	de to værn	trg_interpretation_observation_scope	private.validate_interpretation_observation	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.interpretation_party	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.interpretation_party	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.interpretation_party	nej	de to værn	trg_interpretation_party_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.interpretation_party	nej	de to værn	trg_interpretation_party_no_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.interpretation_party	nej	de to værn	trg_interpretation_party_validate	private.validate_interpretation_party	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.interpretation_predicate	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.interpretation_predicate	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.interpretation_predicate	nej	andet værn	trg_interpretation_predicate_mutation	private.reject_interpretation_predicate_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	andet_vaern
+private.interpretation_predicate	nej	andet værn	trg_interpretation_predicate_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.interpretation_predicate	nej	andet værn	trg_interpretation_predicate_validate	private.validate_interpretation_predicate	BEFORE	INSERT,UPDATE	ROW	O	nej	nej	andet_vaern
+private.interpretation_promotion	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.interpretation_promotion	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.interpretation_promotion	ja	de to værn	trg_interpretation_promotion_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.interpretation_promotion	ja	de to værn	trg_interpretation_promotion_validate	private.validate_interpretation_promotion	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.interpretation_promotion_batch	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.interpretation_promotion_batch	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.interpretation_promotion_batch	nej	de to værn	trg_interpretation_promotion_batch_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.interpretation_promotion_rule	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.interpretation_promotion_rule	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.interpretation_promotion_rule	nej	de to værn	trg_interpretation_promotion_rule_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.interpretation_promotion_rule	nej	de to værn	trg_interpretation_promotion_rule_predicate	private.validate_interpretation_promotion_rule_predicate	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.interpretation_promotion_rule_line	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.interpretation_promotion_rule_line	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.interpretation_promotion_rule_line	nej	de to værn	trg_interpretation_promotion_rule_line_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.koordinat_tilstand	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.koordinat_tilstand	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.legacy_placement_disposition	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.legacy_placement_disposition	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.legacy_placement_disposition	ja	de to værn	trg_legacy_placement_disposition_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.legacy_placement_disposition	ja	de to værn	trg_legacy_placement_disposition_no_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.marriage_ordinal_correction	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.marriage_ordinal_correction	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.marriage_ordinal_correction	ja	de to værn	trg_marriage_ordinal_correction_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.marriage_ordinal_correction	ja	de to værn	trg_marriage_ordinal_correction_no_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.narrative_legacy_publication	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.narrative_legacy_publication	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.narrative_legacy_publication	nej	andet værn	trg_narrative_legacy_publication_validate	private.validate_narrative_legacy_publication	BEFORE	INSERT,UPDATE	ROW	O	nej	nej	andet_vaern
+private.narrative_publication_event	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.narrative_publication_event	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.narrative_publication_event	nej	andet værn	trg_narrative_publication_event_append_only	private.reject_narrative_publication_event_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	andet_vaern
+private.narrative_publication_event	nej	andet værn	trg_narrative_publication_event_validate	private.validate_narrative_publication_event	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.narrative_record_cutover_receipt	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.narrative_record_cutover_receipt	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.narrative_record_cutover_receipt	nej	andet værn	trg_narrative_record_cutover_receipt_append_only	private.reject_narrative_record_cutover_receipt_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	andet_vaern
+private.narrative_record_publication	nej	andet værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+private.narrative_record_publication	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.narrative_record_publication	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.narrative_record_publication	nej	andet værn	trg_narrative_record_publication_validate	private.validate_narrative_record_publication	BEFORE	INSERT,UPDATE	ROW	O	nej	nej	andet_vaern
+private.person_kilde_koordinat	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.person_kilde_koordinat	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.person_purge_manifest	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.person_purge_manifest	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.person_purge_udbakke	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.person_purge_udbakke	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.reimport_authorization	ja	andet værn	trg_bogtekst_indsaet	private.bogtekst_vaern_indsaet	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.reimport_authorization	ja	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.reimport_authorization	ja	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.reimport_authorization	ja	andet værn	trg_reimport_authorization_tekst	private.bogtekst_vaern_godkendelse	BEFORE	UPDATE(authorized_elements import_metadata)	ROW	O	nej	nej	andet_vaern
+private.reimport_batch	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.reimport_batch	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.reimport_case_authorization	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.reimport_case_authorization	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.reimport_case_batch	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.reimport_case_batch	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.reimport_case_event	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.reimport_case_event	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.reimport_case_event	nej	andet værn	trg_reimport_case_event_append_only	private.reject_reimport_case_event_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	andet_vaern
+private.reimport_event	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.reimport_event	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.reimport_event	ja	de to værn	trg_reimport_event_append_only	private.reject_reimport_writer_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_reimport
+private.reimport_event	ja	de to værn	trg_reimport_event_publication_identity_finalized	private.require_publication_identity_finalized	AFTER	INSERT	ROW	O	ja	ja	intet_vaern
+private.reimport_name_completion_result	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.reimport_name_completion_result	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.reimport_name_completion_result	nej	de to værn	trg_reimport_name_completion_result_append_only	private.reject_reimport_writer_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_reimport
+private.reimport_writer_profile	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.reimport_writer_profile	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.reimport_writer_profile	nej	de to værn	trg_reimport_writer_profile_append_only	private.reject_reimport_writer_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_reimport
+private.relation_classification_event	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.relation_classification_event	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.relation_classification_event	ja	de to værn	trg_relation_classification_event_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.relation_classification_event	ja	de to værn	trg_relation_classification_event_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.relation_persona_profile	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.relation_persona_profile	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.relation_reopen	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.relation_reopen	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.relation_reopen	ja	de to værn	trg_relation_reopen_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.relation_reopen	ja	de to værn	trg_relation_reopen_no_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_mention	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_mention	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_mention	ja	de to værn	trg_source_mention_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_mention	ja	de to værn	trg_source_mention_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_mention	ja	de to værn	trg_source_mention_scope	private.validate_evidence_scope	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_observation	ja	de to værn	trg_bogtekst_indsaet	private.bogtekst_vaern_indsaet	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_observation	ja	de to værn	trg_clause_set_density	private.check_clause_set_density	AFTER	INSERT	ROW	O	ja	ja	intet_vaern
+private.source_observation	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_observation	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_observation	ja	de to værn	trg_source_observation_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_observation	ja	de to værn	trg_source_observation_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_observation	ja	de to værn	trg_source_observation_clause	private.validate_clause_observation	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_observation	ja	de to værn	trg_source_observation_clause_set	private.validate_clause_set_seq	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_observation	ja	de to værn	trg_source_observation_scope	private.validate_evidence_scope	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_observation_text	ja	de to værn	trg_bogtekst_indsaet	private.bogtekst_vaern_indsaet	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_observation_text	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_observation_text	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_observation_text	ja	de to værn	trg_source_observation_text_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_observation_text	ja	de to værn	trg_source_observation_text_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_observation_text	ja	de to værn	trg_source_observation_text_scope	private.validate_evidence_scope	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_persona	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_persona	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona	nej	de to værn	trg_source_persona_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_persona	nej	de to værn	trg_source_persona_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_identity	ja	andet værn	identity_state_has_event	private.assert_identity_state_event_consistency	AFTER	INSERT,UPDATE,DELETE	ROW	O	ja	ja	andet_vaern
+private.source_persona_identity	ja	andet værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+private.source_persona_identity	ja	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_persona_identity	ja	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_identity	ja	andet værn	trg_source_persona_identity_state_validate	private.validate_source_persona_identity_state	BEFORE	INSERT,UPDATE	ROW	O	nej	nej	andet_vaern
+private.source_persona_identity_candidate	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_persona_identity_candidate	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_identity_candidate	ja	de to værn	trg_source_persona_identity_candidate_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_persona_identity_candidate	ja	de to værn	trg_source_persona_identity_candidate_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_identity_candidate_run	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_persona_identity_candidate_run	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_identity_candidate_run	nej	de to værn	trg_source_persona_identity_candidate_run_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_persona_identity_candidate_run	nej	de to værn	trg_source_persona_identity_candidate_run_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_identity_event	ja	de to værn	identity_event_is_projected	private.assert_identity_state_event_consistency	AFTER	INSERT	ROW	O	ja	ja	intet_vaern
+private.source_persona_identity_event	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_persona_identity_event	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_identity_event	ja	de to værn	trg_source_persona_identity_event_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_persona_identity_event	ja	de to værn	trg_source_persona_identity_event_validate	private.validate_source_persona_identity_event	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_persona_mention	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_persona_mention	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_mention	nej	de to værn	trg_source_persona_mention_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_persona_mention	nej	de to værn	trg_source_persona_mention_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_mention	nej	de to værn	trg_source_persona_mention_scope	private.validate_evidence_scope	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_persona_placement	nej	de to værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+private.source_persona_placement	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_persona_placement	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_placement	nej	de to værn	trg_source_persona_placement_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_persona_placement	nej	de to værn	trg_source_persona_placement_has_decision	private.require_placement_initial_decision	AFTER	INSERT	ROW	O	ja	ja	intet_vaern
+private.source_persona_placement	nej	de to værn	trg_source_persona_placement_validate	private.validate_source_persona_placement	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_persona_placement_decision	ja	de to værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+private.source_persona_placement_decision	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_persona_placement_decision	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_persona_placement_decision	ja	de to værn	trg_source_persona_placement_decision_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_persona_placement_decision	ja	de to værn	trg_source_persona_placement_decision_validate	private.validate_placement_decision	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_record	nej	de to værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+private.source_record	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_record	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_record	nej	de to værn	trg_source_record_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_record	nej	de to værn	trg_source_record_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_record_anchor_event	ja	de to værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+private.source_record_anchor_event	ja	de to værn	trg_bogtekst_indsaet	private.bogtekst_vaern_indsaet	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_record_anchor_event	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_record_anchor_event	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_record_anchor_event	ja	de to værn	trg_source_record_anchor_event_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_record_anchor_event	ja	de to værn	trg_source_record_anchor_event_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_record_anchor_event	ja	de to værn	trg_source_record_anchor_event_validate	private.validate_source_record_anchor_event	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_record_occurrence	ja	de to værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+private.source_record_occurrence	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_record_occurrence	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_record_occurrence	ja	de to værn	trg_source_record_occurrence_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_record_occurrence	ja	de to værn	trg_source_record_occurrence_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_record_occurrence	ja	de to værn	trg_source_record_occurrence_scope	private.validate_evidence_scope	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_record_placement	nej	de to værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+private.source_record_placement	nej	de to værn	trg_bogtekst_indsaet	private.bogtekst_vaern_indsaet	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_record_placement	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_record_placement	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_record_placement	nej	de to værn	trg_source_record_placement_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_record_placement	nej	de to værn	trg_source_record_placement_has_decision	private.require_placement_initial_decision	AFTER	INSERT	ROW	O	ja	ja	intet_vaern
+private.source_record_placement	nej	de to værn	trg_source_record_placement_validate	private.validate_source_record_placement	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_record_placement_decision	ja	de to værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+private.source_record_placement_decision	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_record_placement_decision	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_record_placement_decision	ja	de to værn	trg_source_record_placement_decision_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_record_placement_decision	ja	de to værn	trg_source_record_placement_decision_validate	private.validate_placement_decision	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_record_revision_event	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_record_revision_event	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_record_revision_event	ja	de to værn	trg_source_record_revision_event_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_record_revision_event	ja	de to værn	trg_source_record_revision_event_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_record_revision_event	ja	de to værn	trg_source_record_revision_event_validate	private.validate_source_record_revision_event	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+private.source_rendition	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.source_rendition	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.source_rendition	nej	de to værn	trg_source_rendition_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.source_rendition	nej	de to værn	trg_source_rendition_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.text_revision_reconciliation	ja	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.text_revision_reconciliation	ja	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.text_revision_reconciliation	ja	de to værn	trg_text_revision_reconciliation_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.text_revision_reconciliation	ja	de to værn	trg_text_revision_reconciliation_no_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.vocab	nej	de to værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+private.vocab	nej	de to værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+private.vocab	nej	de to værn	trg_vocab_append_only	private.reject_evidence_mutation	BEFORE	UPDATE,DELETE	ROW	O	nej	nej	vaern_append_only
+private.vocab	nej	de to værn	trg_vocab_append_only_truncate	private.reject_evidence_mutation	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.assertion	nej	andet værn	trg_assertion_0_polymorf_objekt	private.validate_polymorf_subjekt_findes	BEFORE	INSERT,UPDATE(objekt_type objekt_id)	ROW	O	nej	nej	andet_vaern
+public.assertion	nej	andet værn	trg_assertion_regen	public.trg_regen_from_assertion	AFTER	UPDATE	ROW	O	nej	nej	intet_vaern
+public.assertion	nej	andet værn	trg_assertion_relation_target	public.enforce_relation_evidence_target	BEFORE	INSERT,UPDATE(target_type target_id)	ROW	O	nej	nej	andet_vaern
+public.assertion	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.assertion	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.assertion	nej	andet værn	trg_log_assertion	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.change_event	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.change_event	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.change_set	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.change_set	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.citation	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.citation	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.citation	nej	intet værn	trg_log_citation	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.coat_of_arms	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.coat_of_arms	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.coat_of_arms	nej	intet værn	trg_log_coat_of_arms	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.conclusion	nej	andet værn	trg_conclusion_regen	public.trg_regen_from_conclusion	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.conclusion	nej	andet værn	trg_conclusion_relation_target	public.enforce_relation_evidence_target	BEFORE	INSERT,UPDATE(target_type target_id)	ROW	O	nej	nej	andet_vaern
+public.conclusion	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.conclusion	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.conclusion	nej	andet værn	trg_log_conclusion	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.entity_description	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.entity_description	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.entity_description	nej	andet værn	trg_entity_description_subject	public.validate_entity_description_subject	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.entity_description	nej	andet værn	trg_estate_kobling_vagt	private.validate_estate_kobling	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.entity_description	nej	andet værn	trg_log_entity_description	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.estate	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.estate	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.estate	nej	andet værn	trg_estate_godssted	private.validate_estate_godssted	BEFORE	INSERT,UPDATE(godssted_id)	ROW	O	nej	nej	andet_vaern
+public.estate	nej	andet værn	trg_estate_slags	private.validate_estate_slags	BEFORE	INSERT,UPDATE(slags)	ROW	O	nej	nej	andet_vaern
+public.estate	nej	andet værn	trg_log_estate	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.fact	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.fact	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.fact	nej	andet værn	trg_estate_kobling_vagt	private.validate_estate_kobling	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.fact	nej	andet værn	trg_fact_evidence_delete	private.guard_fact_evidence_delete	BEFORE	DELETE	ROW	O	nej	nej	intet_vaern
+public.fact	nej	andet værn	trg_fact_stedform_invariant	private.check_fact_stedform_invariant	AFTER	UPDATE(sted_id)	ROW	O	ja	ja	andet_vaern
+public.fact	nej	andet værn	trg_log_fact	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.fact	nej	andet værn	trg_polymorf_fact	private.validate_polymorf_subjekt_findes	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.family	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.family	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.family	nej	intet værn	trg_log_family	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.family_member	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.family_member	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.family_member	nej	andet værn	trg_family_member_regen	public.trg_regen_from_family_member	AFTER	INSERT,UPDATE(family_id person_id rolle konfidens),DELETE	ROW	O	nej	nej	intet_vaern
+public.family_member	nej	andet værn	trg_log_family_member	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.family_member	nej	andet værn	trg_partner_loft	public._tjek_partner_loft	BEFORE	INSERT,UPDATE	ROW	O	nej	nej	andet_vaern
+public.feed_pin	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.feed_pin	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.feed_pin	nej	intet værn	trg_log_feed_pin	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.haendelse	nej	andet værn	trg_bogtekst_indsaet	private.bogtekst_vaern_indsaet	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+public.haendelse	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.haendelse	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.haendelse	nej	andet værn	trg_estate_kobling_vagt	private.validate_estate_kobling	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.haendelse	nej	andet værn	trg_log_haendelse	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.haendelse	nej	andet værn	trg_polymorf_haendelse	private.validate_polymorf_subjekt_findes	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.historical_event	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.historical_event	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.historical_event	nej	intet værn	trg_log_historical_event	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.import_korrektion	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.import_korrektion	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.import_korrektion	nej	intet værn	trg_log_import_korrektion	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.lineage	nej	andet værn	trg_bogtekst_indsaet	private.bogtekst_vaern_indsaet	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+public.lineage	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.lineage	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.lineage	nej	andet værn	trg_lineage_cycle_guard	public.trg_lineage_prevent_cycle	BEFORE	INSERT,UPDATE(parent_lineage_id)	ROW	O	nej	nej	andet_vaern
+public.lineage	nej	andet værn	trg_lineage_regen	public.trg_regen_from_lineage	AFTER	INSERT,UPDATE(source_id kode parent_lineage_id slaegtsnavn),DELETE	ROW	O	nej	nej	intet_vaern
+public.lineage	nej	andet værn	trg_log_lineage	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.lineage_scheme	nej	intet værn	trg_bogtekst_indsaet	private.bogtekst_vaern_indsaet	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+public.lineage_scheme	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.lineage_scheme	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.lineage_scheme_entry	nej	intet værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+public.lineage_scheme_entry	nej	intet værn	trg_bogtekst_indsaet	private.bogtekst_vaern_indsaet	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+public.lineage_scheme_entry	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.lineage_scheme_entry	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.lineage_scheme_entry_lineage	nej	intet værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+public.lineage_scheme_entry_lineage	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.lineage_scheme_entry_lineage	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.media	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.media	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.media	nej	andet værn	trg_log_media	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.media	nej	andet værn	trg_media_person_purge_udbakke_genbrug	private.person_purge_udbakke_genbrug	AFTER	INSERT,UPDATE(bucket storage_path)	ROW	O	nej	nej	intet_vaern
+public.media	nej	andet værn	trg_media_slags	private.validate_media_slags	BEFORE	INSERT,UPDATE(slags)	ROW	O	nej	nej	andet_vaern
+public.media_variant	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.media_variant	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.media_variant	nej	intet værn	trg_media_variant_person_purge_udbakke_genbrug	private.person_purge_udbakke_genbrug	AFTER	INSERT,UPDATE(storage_path)	ROW	O	nej	nej	intet_vaern
+public.narrative	nej	andet værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+public.narrative	nej	andet værn	koordinat_maerk_ret	private.koordinat_maerk	AFTER	UPDATE	ROW	A	nej	nej	intet_vaern
+public.narrative	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.narrative	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.narrative	nej	andet værn	trg_estate_kobling_vagt	private.validate_estate_kobling	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.narrative	nej	andet værn	trg_log_narrative	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.narrative	nej	andet værn	trg_mentions_narrative	public.trg_regen_mentions	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.narrative	nej	andet værn	trg_polymorf_narrative	private.validate_polymorf_subjekt_findes	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.note	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.note	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.note	nej	andet værn	trg_estate_kobling_vagt	private.validate_estate_kobling	BEFORE	INSERT,UPDATE(target_type target_id)	ROW	O	nej	nej	andet_vaern
+public.note	nej	andet værn	trg_log_note	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.note	nej	andet værn	trg_mentions_note	public.trg_regen_mentions	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.note	nej	andet værn	trg_note_relation_target	public.enforce_relation_evidence_target	BEFORE	INSERT,UPDATE(target_type target_id)	ROW	O	nej	nej	andet_vaern
+public.note	nej	andet værn	trg_polymorf_note	private.validate_polymorf_subjekt_findes	BEFORE	INSERT,UPDATE(target_type target_id)	ROW	O	nej	nej	andet_vaern
+public.organisation	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.organisation	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.organisation	nej	intet værn	trg_log_organisation	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.paastand_korrektion	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.paastand_korrektion	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.person	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.person	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.person	nej	intet værn	trg_log_person	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.person	nej	intet værn	trg_person_offentlighed_regen	public.trg_regen_from_person_offentlighed	AFTER	UPDATE(levende privat staged)	ROW	O	nej	nej	intet_vaern
+public.person_external_id	nej	intet værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+public.person_external_id	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.person_external_id	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.person_external_id	nej	intet værn	trg_external_id_regen	public.trg_regen_from_external_id	AFTER	INSERT,UPDATE(person_id source_id linje nr),DELETE	ROW	O	nej	nej	intet_vaern
+public.person_external_id	nej	intet værn	trg_log_person_external_id	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.person_lineage_membership	nej	intet værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+public.person_lineage_membership	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.person_lineage_membership	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.person_lineage_membership	nej	intet værn	trg_lineage_membership_regen	public.trg_regen_from_lineage_membership	AFTER	INSERT,UPDATE(person_id lineage_id role),DELETE	ROW	O	nej	nej	intet_vaern
+public.person_lineage_membership	nej	intet værn	trg_log_person_lineage_membership	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.person_slaegt_membership	nej	intet værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,UPDATE,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+public.person_slaegt_membership	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.person_slaegt_membership	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.person_slaegt_membership	nej	intet værn	trg_log_person_slaegt_membership	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.place	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.place	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.place	nej	andet værn	trg_log_place	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.place	nej	andet værn	trg_place_domaene	private.validate_place_domaene	BEFORE	INSERT,UPDATE(type parent_id koord_kilde koord_sikkerhed)	ROW	O	nej	nej	andet_vaern
+public.place	nej	andet værn	trg_place_slet_i_brug	private.place_slet_i_brug	AFTER	DELETE	ROW	O	ja	ja	intet_vaern
+public.place_navneform	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.place_navneform	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.place_navneform	nej	andet værn	trg_fact_stedform_invariant	private.check_fact_stedform_invariant	AFTER	UPDATE(place_id)	ROW	O	ja	ja	andet_vaern
+public.place_navneform	nej	andet værn	trg_log_place_navneform	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.place_navneform	nej	andet værn	trg_place_navneform_detalje	private.validate_place_navneform_detalje	BEFORE	INSERT,UPDATE(navneform detalje detalje_redaktion)	ROW	O	nej	nej	andet_vaern
+public.place_navneform	nej	andet værn	trg_place_navneform_regel	private.validate_place_navneform_regel	BEFORE	INSERT,UPDATE(place_id navneform)	ROW	O	nej	nej	andet_vaern
+public.profiles	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.profiles	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.profiles	nej	intet værn	trg_log_profiles	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.relation	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.relation	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.relation	nej	andet værn	trg_enforce_samme_som	public.enforce_samme_som_invariants	BEFORE	INSERT	ROW	O	nej	nej	intet_vaern
+public.relation	nej	andet værn	trg_enforce_samme_som_update	public.enforce_samme_som_invariants	BEFORE	UPDATE	ROW	O	nej	nej	andet_vaern
+public.relation	nej	andet værn	trg_estate_relation_vagt	private.validate_estate_relation	BEFORE	INSERT,UPDATE	ROW	O	nej	nej	andet_vaern
+public.relation	nej	andet værn	trg_log_relation	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.relation	nej	andet værn	trg_polymorf_relation	private.validate_polymorf_subjekt_findes	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id objekt_type objekt_id)	ROW	O	nej	nej	andet_vaern
+public.relation	nej	andet værn	trg_postmarkering_udskudt	private.relation_postmarkering_udskudt	AFTER	INSERT,UPDATE	ROW	O	ja	ja	andet_vaern
+public.relation	nej	andet værn	trg_postmarkering_vagt	private.relation_postmarkering_guard	BEFORE	INSERT,UPDATE	ROW	O	nej	nej	andet_vaern
+public.relation	nej	andet værn	trg_relation_evidence_delete	public.guard_relation_evidence_delete	BEFORE	UPDATE(id),DELETE	ROW	O	nej	nej	andet_vaern
+public.relation	nej	andet værn	trg_relation_periode	private.relation_periode_laes	BEFORE	INSERT,UPDATE	ROW	O	nej	nej	intet_vaern
+public.relation	nej	andet værn	trg_samme_som_regen_del	public.trg_regen_from_samme_som	AFTER	DELETE	ROW	O	nej	nej	intet_vaern
+public.relation	nej	andet værn	trg_samme_som_regen_ins	public.trg_regen_from_samme_som	AFTER	INSERT	ROW	O	nej	nej	intet_vaern
+public.repository	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.repository	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.repository	nej	intet værn	trg_log_repository	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.slaegt	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.slaegt	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.slaegt	nej	intet værn	trg_log_slaegt	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.source	nej	intet værn	koordinat_maerk	private.koordinat_maerk	AFTER	INSERT,DELETE,TRUNCATE	STATEMENT	A	nej	nej	intet_vaern
+public.source	nej	intet værn	koordinat_maerk_ret	private.koordinat_maerk	AFTER	UPDATE	ROW	A	nej	nej	intet_vaern
+public.source	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.source	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.source	nej	intet værn	trg_log_source	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.story	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.story	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.story	nej	andet værn	trg_estate_kobling_vagt	private.validate_estate_kobling	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.story	nej	andet værn	trg_log_story	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.story	nej	andet værn	trg_polymorf_story	private.validate_polymorf_subjekt_findes	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.story_kilde	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.story_kilde	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.story_kilde	nej	intet værn	trg_log_story_kilde	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern
+public.suggestion	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.suggestion	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.suggestion	nej	andet værn	trg_polymorf_suggestion	private.validate_polymorf_subjekt_findes	BEFORE	INSERT,UPDATE(subjekt_type subjekt_id)	ROW	O	nej	nej	andet_vaern
+public.text_mention	nej	andet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.text_mention	nej	andet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.text_mention	nej	andet værn	trg_estate_kobling_vagt	private.validate_estate_kobling	BEFORE	INSERT,UPDATE(maal_type maal_id)	ROW	O	nej	nej	andet_vaern
+public.version_pk_registry	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.version_pk_registry	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.vocab	nej	intet værn	trg_creation_import	private.creation_import_capture	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	fangst
+public.vocab	nej	intet værn	trg_creation_import_truncate	private.creation_import_truncate_afvis	BEFORE	TRUNCATE	STATEMENT	O	nej	nej	intet_vaern
+public.vocab	nej	intet værn	trg_log_vocab	public.log_change	AFTER	INSERT,UPDATE,DELETE	ROW	O	nej	nej	intet_vaern

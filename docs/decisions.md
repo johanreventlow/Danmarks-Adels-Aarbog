@@ -220,9 +220,13 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Hvorfor:** en præsensliste handler næsten kun om nulevende. Bliver teksten liggende, kan en redaktør stadig læse navn, datoer og familie efter sletningen.
 - **Fravalgt:** at lade teksten stå (A), og først at bygge sletningen, når nogen beder om det (C).
 - **Følge:** opgave B1 i [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md) skal være i prod, før en liste importeres. Selve databaseændringen kræver sit eget ja.
-- **Hvordan (design, ikke bygget):** teksten dækkes med `█`, og rækkerne bliver. Det er en undtagelse fra, at kilderækker aldrig ændres: databasen tillader kun dækning, kun i en mærket bog og kun under en sletning.
+- **Hvordan (bygget 2026-12-26, ikke i prod):** teksten dækkes med `█`, og rækkerne bliver. Det er en undtagelse fra, at kilderækker aldrig ændres: databasen tillader kun dækning, kun i en mærket bog og kun under en sletning.
 - **Grænse:** står personen også i en stamtavle, bliver den tekst stående. Stamtavlen 2018-20 har egne poster om 46 nulevende. Om reglen også skal gælde dem, er ikke afgjort
   ([designet](superpowers/specs/2026-12-25-sletning-af-bogtekst-design.md) afsnit 9).
+- **Rettigheder:** `anon` får intet nyt. `authenticated` får EXECUTE på tre nye funktioner, som alle afviser andre end redaktionen: `red_slet_kildetekst_preview`,
+  `red_slet_kildetekst` og `red_slet_kildetekst_uddrag`. Mærket på en kilde sættes kun af ejeren i en ceremoni; ingen funktion kan gøre det.
+- **Udrulningen kan rulles tilbage, til den første kilde mærkes.** Derefter nægter tilbagerulningen, for de gamle regler kan ikke læse en dækket række
+  ([runbook](runbooks/bogtekst-sletning-prod.md)).
 
 ## BESLUTTET: tre importer færdige, fast godkendelsesprøve og genkendelse på tværs af slægter, før en ny stamtavle begynder (2026-12-25)
 
