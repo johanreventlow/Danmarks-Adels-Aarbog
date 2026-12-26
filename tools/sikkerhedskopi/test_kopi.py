@@ -21,6 +21,7 @@ import pytest
 MAPPE = Path(__file__).resolve().parent
 sys.path.insert(0, str(MAPPE))
 import attrap  # noqa: E402
+import fjernlager  # noqa: E402
 import kopi  # noqa: E402
 import miljoe  # noqa: E402
 import programmer  # noqa: E402
@@ -189,6 +190,7 @@ class Verden:
 def v(tmp_path, monkeypatch):
     monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=str(tmp_path / "rigtigt-hjem")))
     monkeypatch.setattr(storage, "PAUSER", (0, 0))
+    monkeypatch.setattr(fjernlager, "PAUSER", (0, 0))
     monkeypatch.setattr(kopi, "NET_TID", 0)  # ét forsøg
     monkeypatch.setattr(shutil, "disk_usage", lambda sti: SimpleNamespace(free=10 * 10**9))
     # -S -E: Python starter hurtigere
@@ -411,6 +413,48 @@ def test_alle_listede_filer_er_404(v):
     v.kun_i_listen, v.boetter = list(FILER), {"media": {}}
     v.fejl("FILER")
     assert v.lister == 2 and v.navne(v.kopier) == v.navne(v.server) == []
+
+
+@pytest.mark.parametrize("gange, lister, filer", [(1, 1, 3), (2, 2, 3), (3, 2, 3), (4, 2, 2)])
+def test_kortvarig_404(v, monkeypatch, gange, lister, filer):
+    """To forsøg i hver af de to omgange. Først når alle fire giver 404, findes filen ikke."""
+    v.flere_klare(20)
+    rigtig, svar, kaldt = storage.hent, [], []
+
+    def hent(m, boette, sti, maal):
+        kaldt.append(sti)
+        if sti == "a b.jpg" and len(svar) < gange:
+            svar.append(sti)
+            raise storage.FindesIkke
+        return rigtig(m, boette, sti, maal)
+    monkeypatch.setattr(storage, "hent", hent)
+    k = v.koer()
+    assert k["antal"]["filer"] == filer and v.lister == lister and k["mangler_i_storage"] == 3 - filer
+    assert kaldt[:4] == ["a b.jpg", "thumb/1.jpg", "æøå/2.jpg", "a b.jpg"]  # igen efter de andre
+
+
+BORTE, NEJ, AFBRUDT = storage.FindesIkke(), Fejl("STORAGE_HENT", "HTTP 403"), Fejl("STORAGE_HENT", "afbrudt")
+
+
+@pytest.mark.parametrize("svar, ok", [([BORTE, NEJ, BORTE, NEJ], False), ([BORTE, AFBRUDT, BORTE, AFBRUDT], False),
+                                      ([NEJ, BORTE, BORTE], True)])
+def test_kun_det_sidste_svar_afgoer_om_en_fil_er_borte(v, monkeypatch, svar, ok):
+    """Ellers kunne en fil, der findes, tælle som borte, og en ældre kopi med den blive slettet."""
+    v.flere_klare(20)
+    for dage in (200, 7):
+        v.gammel(NU - timedelta(days=dage), antal={**ANTAL, "filer": 2})
+    rigtig, svar = storage.hent, list(svar)
+
+    def hent(m, boette, sti, maal):
+        if sti == "a b.jpg":
+            raise svar.pop(0)
+        return rigtig(m, boette, sti, maal)
+    monkeypatch.setattr(storage, "hent", hent)
+    if ok:
+        assert v.koer()["mangler_i_storage"] == 1
+    else:
+        assert "ikke hentet: 1," in v.fejl("FILER").tekst  # intet er slettet, heller ikke kopien på 200 dage
+    assert svar == []
 
 
 def test_404_skjuler_ikke_en_rigtig_fejl(v):
@@ -808,7 +852,7 @@ def test_lokal_kvittering_foer_kopi(v, monkeypatch):
     raekke, rigtig = [], os.replace
     monkeypatch.setattr(os, "replace", lambda a, b: (raekke.append(Path(b).name), rigtig(a, b)))
     v.koer()
-    assert raekke[-2:] == [NAVN + ".json", NAVN]
+    assert raekke[-3:] == [NAVN + ".json", NAVN, "sidste-svar.json"]
 
 
 def test_rundtur_opdager_aendret_byte(v):
@@ -1107,6 +1151,13 @@ def test_arbejdsmappen_maa_ikke_vaere_en_genvej(v):
     assert fanget.value.kode == "RESTER" and andet.exists()
 
 
+def test_fjerne_henter_alle_kvitteringer_i_en_forbindelse(v):
+    for n in range(5):
+        v.gammel(NU - timedelta(days=n), steder="s")
+    v.skriv()
+    assert len(kopi.fjerne(v.m())) == 5 and len(v.kald("sftp")) == 2  # listen og kvitteringerne
+
+
 def test_lokale_og_fjerne(v):
     god = v.gammel(NU - timedelta(days=7))
     v.gammel(NU - timedelta(days=9), steder="s", bytes=5)
@@ -1225,14 +1276,14 @@ def test_signal_lige_foer_oprydningen(v, monkeypatch, fejler, hvor):
             os.kill(os.getpid(), signal.SIGTERM)
         rigtig()
     if hvor == "i":  # ét skridt senere: et program, der skriver, lever stadig under den første rydning
-        ryd, kald = kopi._ryd_arbejde, []
+        ryd, kald = kopi.ryd_arbejde, []
 
         def ryd_arbejde(m):
             kald.append(1)
             if len(kald) == 2:
                 raise Fejl("RESTER", "x")
             ryd(m)
-        monkeypatch.setattr(kopi, "_ryd_arbejde", ryd_arbejde)
+        monkeypatch.setattr(kopi, "ryd_arbejde", ryd_arbejde)
     monkeypatch.setattr(programmer, "afslut", afslut)
     if fejler:
         v.t["pg_restore_fejl"] = "-a"
@@ -1251,6 +1302,95 @@ def test_program_der_haenger_giver_kaldets_kode(v, monkeypatch):
         with pytest.raises(Fejl) as fanget:
             handling()
         assert fanget.value.kode == "RUNDTUR" and not programmer._koerende
+
+
+HAENGER = {"midt i udskriften": "import sys, time; sys.stdout.buffer.write(b'x' * 9); sys.stdout.flush(); time.sleep(60)",
+           "laeser aldrig": "import time; time.sleep(60)",
+           "og ignorerer SIGTERM": "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)",
+           "et barn holder roeret": "import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])"}
+
+
+@pytest.mark.parametrize("program", HAENGER.values(), ids=HAENGER.keys())
+def test_program_der_haenger_midt_i_stroemmen(v, monkeypatch, program):
+    monkeypatch.setattr(programmer, "LANG", 0.5)
+    monkeypatch.setitem(programmer.PROGRAMMER, "age", [sys.executable, "-S", "-c", program])
+
+    def laes(f):  # som de rigtige læsere: en afkortet strøm er en fejl med sin egen kode
+        f.read()
+        raise Fejl("PAKKE", "x")
+    begyndt = time.monotonic()
+    for handling in (lambda: programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=laes),
+                     lambda: programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=lambda f: f.read()),
+                     lambda: programmer.skriv_til("RUNDTUR", "age", env={}, mappe=v.tmp,
+                                                  skriver=lambda f: f.write(b"x" * 10**7))):
+        with pytest.raises(Fejl) as fanget:
+            handling()
+        assert (fanget.value.kode, fanget.value.tekst) == ("RUNDTUR", "age svarede ikke i tide")
+        assert not programmer._koerende
+    assert time.monotonic() - begyndt < 30
+
+
+def test_en_rigtig_fejl_bliver_ikke_til_en_tidsgraense(v, monkeypatch):
+    """Programmet er død af sin egen fejl, men læseren er først færdig efter fristen."""
+    monkeypatch.setattr(programmer, "LANG", 0.5)
+    monkeypatch.setitem(programmer.PROGRAMMER, "age", [sys.executable, "-S", "-c", "import sys; sys.exit(3)"])
+    for handling in (lambda: programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=lambda f: time.sleep(1)),
+                     lambda: programmer.skriv_til("RUNDTUR", "age", env={}, mappe=v.tmp, skriver=lambda f: time.sleep(1))):
+        with pytest.raises(Fejl) as fanget:
+            handling()
+        assert fanget.value.tekst == "age sluttede med kode 3"
+
+
+def test_en_langsom_laeser_af_et_faerdigt_program_stoppes_ikke(v, monkeypatch):
+    monkeypatch.setattr(programmer, "LANG", 0.5)
+    monkeypatch.setitem(programmer.PROGRAMMER, "age", [sys.executable, "-S", "-c", "print('x')"])
+    assert programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=lambda f: time.sleep(1) or f.read()) == b"x\n"
+
+
+@pytest.mark.parametrize("kode", [0, 3])
+def test_et_faerdigt_program_hvis_barn_holder_roeret(v, monkeypatch, kode):
+    monkeypatch.setattr(programmer, "LANG", 0.5)
+    monkeypatch.setitem(programmer.PROGRAMMER, "age", [
+        sys.executable, "-S", "-c", "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"sys.exit({kode})"])
+    begyndt = time.monotonic()
+    try:
+        assert programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=lambda f: f.read()) == b"" and kode == 0
+    except Fejl as e:
+        assert e.tekst == "age sluttede med kode 3"
+    assert time.monotonic() - begyndt < 30
+
+
+@pytest.mark.parametrize("t", [{"vent": True}, {"dryp": True}])
+def test_samlet_graense_for_en_kopi(v, t, monkeypatch):
+    """Et program eller en server, der hænger, giver en almindelig Fejl, og intet ligger tilbage."""
+    v.gammel(NU - timedelta(days=7))
+    v.t = t
+    v.skriv()
+    begyndt = time.monotonic()
+    with pytest.raises(Fejl) as fanget, monkeypatch.context() as p:
+        if "dryp" in t:
+            p.setattr(storage, "boetter", lambda m: time.sleep(60))
+        kopi.koer(v.m(), NU, graense=2)
+    assert fanget.value.kode == "TID" and time.monotonic() - begyndt < 30
+    v.intet_tabt()
+    v.t = {}
+    assert v.koer()["rimelig"]
+
+
+def test_sidste_svar_skrives_mens_laasen_holdes(v, monkeypatch):
+    rigtig, holdt = kopi.gem_svar, []
+
+    def gem_svar(*a):
+        with pytest.raises(Fejl), miljoe.laas(v.m()):
+            pass
+        holdt.append(a[2])
+        rigtig(*a)
+    monkeypatch.setattr(kopi, "gem_svar", gem_svar)
+    v.koer()
+    v.personer = 1
+    v.fejl("FALD", NU + timedelta(days=1))
+    assert holdt == [NAVN]  # kun en god kopi noteres
 
 
 def test_kill_9_og_naeste_koersel(v):

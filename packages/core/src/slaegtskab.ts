@@ -5,6 +5,7 @@
 // web re-eksporterer fra den gamle sti.
 import { aneKoen, computeRelationship, definitelyDifferent, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
 import { erTekniskLinje } from './lineage';
+import { personensSlaegter } from './slaegtsregister';
 import { UDGAVERNE_ER_UENIGE, udgaveUenighed, uenigOmForaelder } from './udgaveUenig';
 import type { Koen, Konfidens, Model } from './types';
 
@@ -191,28 +192,37 @@ function linjeNoegler(model: Model, id: string): Set<string> {
 }
 
 // Teksten, når computeRelationship ikke finder nogen fælles ane. Kaldes kun med found = false; ændrer intet ved
-// resultatet, når der ER en fælles ane. Prioritet: ægtefæller → to forskellige linjer → den gamle tekst.
+// resultatet, når der ER en fælles ane. Prioritet: ægtefæller → to forskellige slægter → to forskellige linjer → den gamle tekst.
 export function ingenForbindelseTekst(model: Model, aId: string, bId: string): IngenForbindelse {
   const a = model.byId[aId]?.name ?? aId;
   const b = model.byId[bId]?.name ?? bId;
   const erGift = (model.indexes.spousesBy[aId] ?? []).some((s) => s.id === bId) || (model.indexes.spousesBy[bId] ?? []).some((s) => s.id === aId);
-  if (erGift) return { art: 'aegtefaeller', overskrift: 'Ægtefæller', tekst: `Aarbogen viser ingen fælles ane for ${a} og ${b}.` };
+  if (erGift) return { art: 'aegtefaeller', overskrift: 'Ægtefæller', tekst: `Der er ikke registreret en fælles ane for ${a} og ${b}.` };
 
-  const overskrift = 'Aarbogen viser ingen forbindelse';
+  const overskrift = 'Ingen forbindelse registreret';
+  const sa = personensSlaegter(model, aId), sb = personensSlaegter(model, bId);
+  const na = sa.length === 1 ? model.slaegtsnavne?.[sa[0]] : undefined;
+  const nb = sb.length === 1 ? model.slaegtsnavne?.[sb[0]] : undefined;
+  if (na && nb && sa[0] !== sb[0]) {
+    return {
+      art: 'linjer', overskrift,
+      tekst: `${a} hører til slægten ${na} og ${b} til slægten ${nb}. Det er ikke registreret, hvordan slægterne hænger sammen.`,
+    };
+  }
   const la = linjeNavnFor(model, aId);
   const lb = linjeNavnFor(model, bId);
   if (la && lb && la !== lb) {
-    const nb = linjeNoegler(model, bId);
-    const delt = [...linjeNoegler(model, aId)].some((k) => nb.has(k));
+    const noeglerB = linjeNoegler(model, bId);
+    const delt = [...linjeNoegler(model, aId)].some((k) => noeglerB.has(k));
     if (!delt) {
       return {
         art: 'linjer', overskrift,
-        tekst: `${a} hører til ${linjeILoebendeTekst(la)} og ${b} til ${linjeILoebendeTekst(lb)}. Aarbogen viser ikke, hvordan linjerne hænger sammen.`,
+        tekst: `${a} hører til ${linjeILoebendeTekst(la)} og ${b} til ${linjeILoebendeTekst(lb)}. Det er ikke registreret, hvordan linjerne hænger sammen.`,
       };
     }
   }
   return {
     art: 'ingen', overskrift,
-    tekst: `Aarbogen viser ingen fælles ane for ${a} og ${b}. Forbindelsen regnes kun gennem forældre og børn, som bogen angiver dem; ægteskab tæller ikke.`,
+    tekst: `Der er ikke registreret en fælles ane for ${a} og ${b}. Forbindelsen regnes kun gennem forældre og børn, som de er registreret; ægteskab tæller ikke.`,
   };
 }

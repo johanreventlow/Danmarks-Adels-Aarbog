@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #389: KildeFelt — bog, trykt side, bogens ord / min vurdering og note. Komponenten er ren (ingen supabase).
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, it, test, vi } from 'vitest';
 import { KildeFelt, TOM_KILDE, kildeValgKlar, type KildeValg } from '../KildeFelt';
 import type { SourceRow } from '../../data/redaktionRead';
 
@@ -155,4 +155,40 @@ test('kildelisten kunne ikke hentes: kort tekst ved feltet', () => {
 test('uden fejl vises teksten om kildelisten ikke', () => {
   vis();
   expect(screen.queryByText('Kildelisten kunne ikke hentes.')).toBeNull();
+});
+
+// #552: under kildefeltet ved en persons oplysning står, hvad siden viser.
+const NOTE = 'Note (vises ikke på siden — skriv intet fortroligt)';
+describe('to_tekster_ved_kildefelt', () => {
+  // teksten står under feltet, og skærmlæseren læser den op ved noten og ved valget af bog
+  const siger = (tekst: string) => {
+    const id = screen.getByText(tekst).id;
+    expect(id).not.toBe('');
+    for (const felt of [NOTE, 'Kilde']) expect(screen.getByLabelText(felt).getAttribute('aria-describedby')).toBe(id);
+  };
+  it('uden valgt kilde: læserne ser oplysningen, men ikke noten', () => {
+    vis({ personkilde: { faktatype: 'død' } });
+    siger('Læserne ser oplysningen. Noten vises ikke på siden.');
+  });
+  it('med en registreret kilde ser læserne den', () => {
+    vis({ personkilde: { faktatype: 'død' }, vaerdi: { ...TOM_KILDE, sourceId: 1 } });
+    siger('Læserne ser kilden, når oplysningen står som redaktionens');
+  });
+  it.each([[false, 'Læserne ser kilden, når oplysningen står som redaktionens'], [true, 'Noten vises ikke på siden.'], [null, 'Noten vises ikke på siden.']])(
+    'en udgave vises kun som kilde ved min vurdering: bogens ord = %s', (bogensOrd, tekst) => {
+      vis({ personkilde: { faktatype: 'død' }, vaerdi: { ...TOM_KILDE, sourceId: 2, bogensOrd } });
+      siger(tekst);
+    });
+  it('navne og skjulte personer: kun, at noten ikke vises', () => {
+    vis({ personkilde: { faktatype: 'fødenavn' } });
+    siger('Noten vises ikke på siden.');
+    cleanup();
+    vis({ personkilde: { faktatype: 'død', skjult: true } });
+    siger('Noten vises ikke på siden.');
+  });
+  it('andre kildefelter (familiens fakta) er uændrede', () => {
+    vis({ vaerdi: { ...TOM_KILDE, sourceId: 2 } });
+    expect(screen.queryByText(/^Læserne ser/)).toBeNull();
+    expect(screen.getByLabelText('Note (offentlig — ingen interne bemærkninger)')).toBeTruthy();
+  });
 });

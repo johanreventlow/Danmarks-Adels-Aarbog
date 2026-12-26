@@ -1,5 +1,123 @@
 # Changelog
 
+## 2026-12-26 — Et tabt svar giver ikke længere to ens personer fra telefonen (#860 R39-02)
+
+Gik svaret på en oprettelse tabt, kunne redaktøren trykke »Prøv igen« og få personen to gange. Nu mærker appen hvert gem med en nøgle, som
+hjemmesiden allerede gør. Kommer der intet svar, spørger appen selv databasen, om posten blev gemt, og opretter kun igen, når den ikke gjorde.
+Det gælder personer, godser, kilder, organisationer, oplysninger, historier, ægteskaber, børn og relationer. Databasen er ikke ændret.
+
+## 2026-12-25 — Læsereglen for fakta følger konklusionens status
+
+Databaseændring. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, i prod 26/12 ([§115](database-historik.md)).
+
+## 2026-12-25 — Hastighedsarbejdet er færdigt for nu (#622)
+
+Den nye app er installeret og prøvet på projektejerens telefon, og login er prøvet på hjemmesiden. Målt på hjemmesiden på en telefon med langsomt net
+hopper siderne typisk ikke (CLS højst 0,04 i median). Forsiden og »Er vi i familie?« med to valgte personer når ikke målet på 2,5 s; tallene står i #622.
+Færdigbyggede sider og en løsning for mange flere slægter venter, se [beslutningen](decisions.md).
+
+## 2026-12-25 — Et rettet navn eller årstal vises med det samme i telefonens redaktion (#860 R39-10)
+
+Telefonen viste det gamle navn, til appen blev genstartet. Nu hentes redaktionens data igen efter hvert gem på en person, efter en fortrydelse og
+efter en sletning, også når svaret på et gem går tabt.
+Det gælder også »Til gennemsyn« på forsiden og navnene i sletteboksen. Tekst, der ikke er gemt, bliver stående imens. Kan data ikke hentes, siger appen det og tilbyder »Prøv igen«.
+
+## 2026-12-25 — Tre huller i redaktionen lukket (etape 2e, #552)
+
+Intet er ændret i databasen. Læsere mærker intet.
+
+- Stedet for en vielse eller skilsmisse kan skiftes direkte fra familiearket på web.
+- Et ejerforholds rolle og periode kan rettes fra godsets side på web. Her rettes kun læsefejl.
+- Appen kan tilføje et hverv fra personsiden med organisation, rolle, kilde og bogens ordlyd. Det kan prøves i øvetilstand først.
+- Mister appen forbindelsen, eller kommer der intet svar, står det nu på dansk. Appen siger, at vi ikke ved, om ændringen er gemt, og henter siden igen,
+  når du lukker beskeden. Et billede, der ikke kan sendes, låser ikke længere appen.
+- Endnu ikke i appen: skift af vielsessted og ret af ejerforhold (etape 7, #781).
+
+## 2026-12-25 — Et rettet navn eller årstal vises med det samme i webredaktionen (#860 R39-10)
+
+Rettede redaktøren en persons navn eller årstal, viste listen, overskriften og sletteboksen det gamle, til siden blev genindlæst. Nu hentes personens
+linje igen efter hvert gem, også efter en rettet læsefejl. Kan den ikke hentes, står der en besked øverst, til det lykkes.
+
+## 2026-12-25 — Mangler en oplysning, siger siden kun, at den ikke er registreret
+
+Tomme felter skrev flere steder, at oplysningen »ikke er angivet i bogen«. Det ved siden ikke: oplysningen kan stå i bogen uden at være lagt ind.
+Nu står der »Ikke registreret endnu« og lignende på hjemmesiden og telefonen, også ved børn, forældre, vielser, perioder og ejere og på sider, der
+ikke findes. En test standser nye tekster af den slags. Redaktionens egne tekster er ikke ændret.
+
+## 2026-12-25 — Redaktionens næste etaper kan bygges i skyen (#552)
+
+Kun dokumentation. [Reglerne for cloudsessioner](cloud-sessioner.md) siger, hvad der kan køre i skyen, og hvad der kræver Mac'en.
+[Overdragelsen](superpowers/plans/2026-12-25-redaktion-sky-overdragelse.md) siger, hvilke dele af redaktionens etape 3-7 der kan begynde
+hvornår, med startbeskeder. GitHub tager nu kun ændringer på main gennem en PR.
+
+## 2026-12-25 — Læserne ser redaktionens oplysninger (#552 etape 2c)
+
+- Har redaktionen en bedre kilde end bogen, vises oplysningen nu under bogens ord med mærket »Redaktionens oplysning«, på web og i appen.
+  Bogens ord står stadig øverst og ændres ikke. Har bogen intet om sagen, står redaktionens oplysning som linjen selv. Navne er undtaget.
+- Redaktionen siger før »Gem« præcist, hvad læserne kommer til at se, og i hvilken udgave. Kan det ikke afgøres, siger den det.
+- Læserne ser kilden, når den er valgt på kildelisten. Redaktørens noter vises ikke på siden, heller ikke ved »Forældre ukendt« i stamtræet.
+  De kan læses i Redaktionen, nu også på den samlede side, og kildefelterne siger, hvad læserne ser.
+- Appens gemte kopi af slægten hentes på ny én gang, så stamtræet står ens på web og i appen.
+- Databasen er ikke ændret.
+
+## 2026-12-25 — En slettet person kan holdes ude af næste præsensliste (#883)
+
+To lokale værktøjer, ingen database. `presens_udelad.py` tager en person ud af en listes eksport og efterprøver den færdige fil for navn, datoer og steder. `presens_spor.py` viser, hvilke lokale filer der stadig
+bærer spor af en slettet person; det sletter intet selv. Arket spørger, når en ny person kan være en, der er slettet før.
+
+## 2026-12-25 — »Forældre«-felterne i redaktionen siger til, når en hentning fejler (#860 R39-12)
+
+Kunne redaktionen ikke hente, om kilderne er uenige om en persons forældre, forsvandt feltet, som om alt var i orden. Ved »Forældre ukendt« kunne en
+standardværdi stå i stedet for den gemte og blive gemt ved en fejl. Nu står der en besked med »Prøv igen«, og der kan ikke gemmes, før den rigtige
+værdi er hentet. Gælder hjemmesiden og telefonen. På hjemmesiden siger »Samme person« det også, hvis koblingerne ikke kunne hentes.
+
+## 2026-12-25 — Beslutning: bogens tekst fra en præsensliste skal kunne slettes (#883)
+
+Kun dokumentation. Projektejeren har valgt, at bogens tekst om en nulevende skal kunne slettes sammen med profilen, og at det bygges, før den første præsensliste importeres. For stamtavler
+bliver bogens tekst stående som hidtil.
+
+[Byggeplanen](superpowers/plans/2026-12-25-sletning-af-bogtekst.md) er skrevet. De to lokale opgaver kan laves nu; databasedelen venter på 7b's første import.
+
+## 2026-12-25 — Rettelse: bogens tekst om en slettet person bliver stående efter en tidligere beslutning (#883)
+
+Kun dokumentation. [Designet](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) kaldte det et hul, at bogens ordrette tekst ikke slettes sammen med personen. Projektejeren
+besluttede det 14. november, også for en GDPR-slettet person. Designet viser nu tre muligheder for præsenslister, og hvad hver af dem kræver.
+
+## 2026-12-25 — En præsensliste kan blive til ét ark, der godkendes samlet (#883)
+
+Kun lokale værktøjer. Intet er ændret i databasen eller appen, og en godkendt plan kan endnu ikke importeres.
+
+- Værktøjerne sammenligner en liste med det, vi har, og foreslår, hvem der er kendt eller ny, hvilken familie de hører til, og hvilke oplysninger der er nye.
+- Tvivl bliver altid et spørgsmål i arket, fx mulige dubletter, modstrid og uenighed om, hvorvidt en person er død. Resten godkendes i samlede dele, og næste liste bygger kun på det, der er godkendt.
+- Kørt på Reventlows seks lister, som om kun stamtavlen fra 1939 fandtes: ingen person blev oprettet to gange. Mod stamtavlen fra 2018-20 var alle kendt.
+- Bopæl kommer ikke med. Kommandoerne står i [vejledningen](../.claude/skills/daa-presens/SKILL.md), og databasedelen venter efter [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md).
+
+## 2026-12-25 — En fejl ét sted fjerner ikke længere hele redaktionen eller appen (#860 R39-11)
+
+Fejlede ét panel, forsvandt hele webredaktionen eller hele telefonappen, også tekst, der ikke var gemt. Nu står der en besked med »Prøv igen« dér, hvor
+fejlen er, og resten virker videre: hvert panel og vindue i webredaktionen, hver af læsernes sider på hjemmesiden, hver skærm på telefonen og hvert
+afsnit på redaktionens personskærm. Et vindue, der selv gemmer, tilbyder ikke »Prøv igen«, så
+intet gemmes to gange. Telefonen viser ikke længere den engelske fejltekst.
+
+## 2026-12-25 — Telefonens redaktion beholder ugemt tekst, når data hentes igen (#860 R39-13)
+
+Tilføjede redaktøren fx en ejer til et gods, hentede appen alt igen og fjernede imens de åbne skærme. En biografi, der ikke var gemt, forsvandt. Nu
+bliver skærmene stående med de hidtidige data. Fejler hentningen, kommer der en besked med »Prøv igen«. Fejler den allerførste hentning, har
+personen, listerne og oversigten nu også en »Prøv igen«-knap; før var de låst, til appen blev genstartet.
+
+## 2026-12-25 — »Privat« i telefonens redaktion viser det, der er gemt (#860 R39-14)
+
+Fortrød redaktøren i bekræftelsen, blev kontakten stående på »privat«, selv om intet var gemt. Efter et rigtigt gem eller en fortrydelse i Historik
+kunne den også vise en gammel værdi. Nu læser kontakten den gemte værdi i databasen ved åbning, efter hvert gem og når skærmen vises igen. Kan den ikke
+hentes, står der en fejl med »Prøv igen« i stedet for en kontakt. Hjemmesiden havde ikke fejlen.
+
+## 2026-12-25 — Plan og prøver for tillægget fra præsenslister (#883)
+
+Kun dokumentation. Intet er ændret i databasen eller appen.
+
+- [Planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md) deler arbejdet i lokale værktøjer, som kan bygges nu, og databasedelen, som venter på 7b's import og Bardenfleths ændringer.
+- [Prøver](evidensbaseret-genimport/praesenslister-forundersoegelse/proever/README.md) med opdigtede personer viser, at en liste kan udgives og fortrydes samlet, når låsene tages i fast rækkefølge.
+
 ## 2026-12-25 — Én præsensliste skal både opdatere kendte personer og oprette nye (#883)
 
 Kun et design. Intet er ændret i databasen eller appen.
@@ -73,6 +191,14 @@ paragrafnumre. Databasen er ikke ændret.
   i stedet for en slægt, der mangler dem.
 - Kan databasen ikke længere svare en gammel udgave af appen, slettes den lokale kopi, og appen skriver »Appen skal opdateres«. Ellers kunne en
   person, der siden er blevet skjult, blive stående i kopien i op til 30 dage.
+
+## 2026-12-24 — Fast, krypteret sikkerhedskopi af database og billeder (#423 punkt 26)
+
+- `tools/sikkerhedskopi/` tager hele databasen og alle billedfiler, krypterer dem og lægger dem på Mac'en og på en server. Den første rigtige kopi er taget og
+  gendannet lokalt med de samme antal som i prod.
+- Når projektejeren har kørt `installer`, tager Mac'en selv en kopi hver onsdag kl. 22 og siger til, når noget er galt.
+- Der er en vejledning til at genskabe siden i et nyt Supabase-projekt. Den er prøvet lokalt på opdigtede data; øvelsen i et rigtigt projekt mangler.
+- Hjemmesiden, appen og databasen er ikke ændret.
 
 ## 2026-12-24 — Lange lister hentes altid i fast rækkefølge (#860 R39-08)
 

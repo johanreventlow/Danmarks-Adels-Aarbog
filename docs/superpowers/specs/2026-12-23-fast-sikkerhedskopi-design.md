@@ -1,6 +1,6 @@
 # Fast sikkerhedskopi af database og billeder
 
-Fund R39-38 (#860), #423 punkt 26, #622 trin 4. Status: godkendt af projektejeren 23/12; intet er bygget.
+Fund R39-38 (#860), #423 punkt 26, #622 trin 4. Status: godkendt af projektejeren 23/12. Kopien (del 1) og den faste kørsel (del 2) er bygget; gendannelse til et nyt projekt (del 3) er på vej.
 
 ## Hvorfor
 
@@ -111,17 +111,24 @@ Oprydningen er automatisk sletning, og godkendelsen af dette design er godkendel
 2. Udvidelser og roller, derefter login-data (`auth`), derefter vores egne skemaer og data. `profiles` og andre tabeller peger på login-data. `auth` og `storage` findes i forvejen i
    et nyt projekt, så de gendannes særskilt ([Supabase](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)). De præcise kommandoer fastlægges i øvelsen.
 3. `db-rls.sql` og politikkerne på `storage`. Derefter sammenlignes rettigheder og politikker med dem i dumpet (`pg_restore -s`).
-4. Bøtten `media` oprettes som privat, og filerne lægges op.
-5. Auth-indstillinger (adresser, mail, captcha) sættes efter en liste i vejledningen; de er ikke med i en databasekopi.
-6. Synligheden afstemmes (nedenfor), og adgangen prøves som gæst med læsekald: 0 nulevende. `db-verify.sql` lægger testrækker ind og køres derfor kun på en lokal kopi.
+4. Auth-indstillinger (adresser, mail, captcha) sættes efter en liste i vejledningen; de er ikke med i en databasekopi.
+5. Det, der er sket siden kopien, gennemgås og skjules (nedenfor).
+6. Bøtten `media` oprettes som privat, og filerne lægges op, først når det er skjult (rækkefølgen er ændret 24/12). Derefter prøves adgangen som gæst med læsekald: 0 nulevende.
+   `db-verify.sql` lægger testrækker ind og køres derfor kun på en lokal kopi.
 7. Data API åbnes, nye nøgler i Vercel og appen, og siden er tilbage.
 
 **Det, der er skjult eller slettet, må ikke komme tilbage.** Databasen husker med vilje ikke, hvem der er slettet helt, og en ældre kopi ruller også valg som »privat« tilbage.
 
-- Den nyeste kontrollerede kopi bruges, når den er hel.
-- Bruges en ældre, sammenlignes den med den nyeste, der kan læses: personer, konti og medier, der mangler dér, fjernes igen, og for felterne levende, privat, staged og »må
-  publiceres« vinder det mest lukkede.
-- Kan det ikke sammenlignes, eller er der ingen kopi efter den sidste »Slet helt«, åbnes siden ikke, før projektejeren har gennemgået det.
+**Regel (godkendt af projektejeren 25/12).** Den erstatter sammenligningen af to kopier, som tre kontroller i træk fandt nye huller i.
+
+- Et nyt projekt gendannes altid fra den nyeste kopi, der kan pakkes ud og læses. En ældre lægges aldrig i det, når en nyere kan læses.
+- Er noget i den nyeste ødelagt eller tomt, hentes netop det fra en ældre kopi i en lokal base, som i »Én ting er gået galt«, mens siden stadig er lukket.
+- Kan den nyeste ikke læses, bruges den næste, og tidsrummet nedenfor bliver længere.
+- Siden åbnes ikke, før projektejeren har gennemgået tiden siden kopien ud fra egne noter og mails: »Slet helt«, private og nulevende, det, der er rettet, fordi nogen bad om
+  det, billeder, login-konti og redaktører. De skjules, før der åbnes. Intet værktøj finder dem.
+- Alle login spærres, idet de lægges ind. Projektejerens eget åbnes lige før siden, med ny adgangskode; andres først, når »Slet helt« er gentaget.
+- Alt, der skriver i det nye projekt, går gennem `tools/sikkerhedskopi/gendan.zsh`, som stopper, hvis projektet ikke er mærket med netop den kopi.
+- Er databasen ændret, siden kopien blev taget, lægges ændringerne på før reglerne og gæstekontrollen.
 
 **Øvelsen:** én fuld gendannelse i et tomt, lukket projekt i EU med en rigtig kopi. Vejledningen rettes undervejs, og tiden noteres. Projektet slettes samme dag.
 Øvelsen lægger data om nulevende i et nyt projekt, så den kræver projektejerens særskilte ja på dagen.

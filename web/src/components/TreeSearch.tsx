@@ -3,19 +3,22 @@
 // resultaterne eller selve træet vises. Slægtskab har sine egne personvælgere (fase 6a).
 // Udtrukket fra Folgesvend.tsx (review 27 W-K1) — samme bundt-kontrakt, blot flyttet fil.
 import { useEffect, useRef, type CSSProperties } from 'react';
-import { LEVENDE_SKJULT_TEKST } from '@daa/core';
+import { LEVENDE_SKJULT_TEKST, linjerPrSlaegt } from '@daa/core';
 import { T } from '../theme';
 import { SearchIcon, PersonCard, LinjeChip } from './primitives';
 import { personPath } from '../data/nav';
 import type { BrowseResult } from '../data/browse';
 import type { LinjeEntry } from '../data/types';
+import { useSlaegter } from '../data/useSlaegter';
 
 export type TreeSearchBundle = {
   query: string; setQuery: (s: string) => void;
   browse: BrowseResult;
   sort: 'navn' | 'aar'; setSort: (s: 'navn' | 'aar') => void;
   activeLetter: string | null; setActiveLetter: (l: string | null) => void;
-  linjeList: LinjeEntry[]; activeLinje: string | null; setActiveLinje: (l: string | null) => void;
+  linjeList: LinjeEntry[]; // på en slægts side kun dens egne; uden slægt alles, og så grupperes de
+  flereSlaegter?: boolean;
+  activeLinje: string | null; setActiveLinje: (l: string | null) => void;
   bmOnly: boolean; setBmOnly: (b: boolean) => void; hasBookmarks: boolean;
   browsing: boolean; setBrowsing: (b: boolean) => void;
   showResults: boolean; clearSearch: () => void;
@@ -27,6 +30,10 @@ export type TreeSearchBundle = {
 
 export function TreeSearch(s: TreeSearchBundle) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const { slaegter } = useSlaegter();
+  const chip = (l: LinjeEntry) => (
+    <LinjeChip key={l.linje} label={l.navn ?? `Linje ${l.linje}`} title={l.navn ?? undefined} active={s.activeLinje === l.linje} onClick={() => s.setActiveLinje(l.linje)} />
+  );
   // Consume-and-reset (dual-review M1): fokusér ved et bump og nulstil straks tokenet, ellers ville
   // TreeSearch (der re-mountes ved hvert mode-skift) stjæle fokus på ENHVER senere tree-entry
   // — fx når man klikker "Find slægtskab" uden at ville søge.
@@ -61,10 +68,13 @@ export function TreeSearch(s: TreeSearchBundle) {
           {/* Filter-række: linje-chips + bogmærke-filter + sortér */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
             <div role="group" aria-label="Vis" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, flex: 1 }}>
-              <LinjeChip label="Hele slægten" active={!s.activeLinje} onClick={() => s.setActiveLinje(null)} />
-              {s.linjeList.map((l) => (
-                <LinjeChip key={l.linje} label={l.navn ?? `Linje ${l.linje}`} title={l.navn ?? undefined} active={s.activeLinje === l.linje} onClick={() => s.setActiveLinje(l.linje)} />
-              ))}
+              <LinjeChip label={s.flereSlaegter ? 'Alle slægter' : 'Hele slægten'} active={!s.activeLinje} onClick={() => s.setActiveLinje(null)} />
+              {s.flereSlaegter ? linjerPrSlaegt(slaegter, s.linjeList).map((g) => (
+                <span key={g.slaegt.slug} role="group" aria-label={g.slaegt.navn} style={{ display: 'contents' }}>
+                  <span style={{ alignSelf: 'center', fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.inkMuted, marginLeft: 6 }}>{g.slaegt.navn}</span>
+                  {g.linjer.map(chip)}
+                </span>
+              )) : s.linjeList.map(chip)}
               {s.hasBookmarks && (
                 <button type="button" aria-pressed={s.bmOnly} onClick={() => s.setBmOnly(!s.bmOnly)} title="Vis kun bogmærkede" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 12px', borderRadius: 15, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: s.bmOnly ? T.bordeaux : T.surfaceRaised, color: s.bmOnly ? T.onBordeaux : T.inkSecondary, border: `1px solid ${s.bmOnly ? T.bordeaux : 'rgba(34,31,26,.14)'}` }}>
                   {/* Samme ribbon-form som BookmarkFlag-primitiven (bruger-bestemt, konsistent). */}

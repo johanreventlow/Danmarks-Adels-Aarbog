@@ -17,6 +17,7 @@ import tarfile
 import tempfile
 import time
 import traceback
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import BinaryIO, Callable, TypeVar
@@ -37,6 +38,7 @@ SEGL_FORMAAL = b"daa-sikkerhedskopi kvittering v1"  # ændres den, kan de gamle 
 SKAEVT_UR = timedelta(minutes=5)  # så meget må Mac'ens ur afvige
 MAKS_FEJL = 10  # så mange filer må fejle, før et forsøg opgives
 STYK = 1 << 20
+VERSION = Path(__file__).resolve().parent / "VERSION"  # skrives af installer; findes ikke i repoet
 BOETTE = r"[A-Za-z0-9_][A-Za-z0-9_. -]*"  # bøttens navn bliver en mappe i pakken
 TABELLER = {
     "public.person": "person", "public.fact": "fact", "public.media": "media", "auth.users": "konti",
@@ -134,21 +136,20 @@ def lokale(m: Miljoe, ugyldige: dict[str, bool] | None = None) -> list[dict]:
     return gyldige
 
 
-def fjerne(m: Miljoe, ugyldige: dict[str, bool] | None = None, fjern: Fjernlager | None = None) -> list[dict]:
-    """Som lokale(), men på serveren."""
+def fjerne(m: Miljoe, ugyldige: dict[str, bool] | None = None, fjern: Fjernlager | None = None,
+           liste: dict[str, int] | None = None) -> list[dict]:
+    """Som lokale(), men på serveren. `liste` er fjern.liste(), når den lige er hentet."""
     ugyldige = {} if ugyldige is None else ugyldige
     fjern = fjern or Fjernlager(m)
     gyldige = []
-    liste = fjern.liste()
+    liste = fjern.liste() if liste is None else liste
+    kvitteringer = sorted(n for n in liste if tolk(n)[1] == "kvittering")
     with tempfile.TemporaryDirectory() as mappe:
-        for navn, stoerrelse in sorted(liste.items()):
-            kopien, art, tid = tolk(navn)
-            if art != "kvittering":
-                continue
-            raa = b""
-            if stoerrelse <= MAKS_KVITTERING:
-                fjern.hent(navn, Path(mappe) / "k")  # kan den ikke hentes, stoppes der: det er ikke en ugyldig kvittering
-                raa = (Path(mappe) / "k").read_bytes()
+        hentes = [n for n in kvitteringer if liste[n] <= MAKS_KVITTERING]
+        fjern.hent_flere(hentes, Path(mappe))  # kan en ikke hentes, stoppes der: det er ikke en ugyldig kvittering
+        for navn in kvitteringer:
+            kopien, _, tid = tolk(navn)
+            raa = (Path(mappe) / navn).read_bytes() if navn in hentes else b""
             if k := _kvittering(m, raa, kopien, tid, ugyldige):
                 gyldige.append({**k, "bytes_fundet": liste.get(kopien)})
     return gyldige
@@ -177,6 +178,19 @@ def segl(noeglefil: Path, k: dict) -> str:
     return hmac.new(noegle, indhold.encode(), "sha256").hexdigest()
 
 
+def svarfil(m: Miljoe) -> Path:
+    return m.rod / "log" / "sidste-svar.json"
+
+
+def gem_svar(m: Miljoe, nu: datetime, nyeste: str | None) -> None:
+    """Hvad serveren sidst svarede: den nyeste kopi, der er god begge steder. Kaldes kun med låsen holdt."""
+    fil = svarfil(m)
+    fil.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    ny = fil.with_suffix(".ny")
+    ny.write_text(json.dumps({"tid": nu.isoformat(), "nyeste": nyeste}))
+    os.replace(ny, fil)
+
+
 def _kopier(kvitteringer: list[dict]) -> list[regler.Kopi]:
     return [regler.fra_kvittering(k, k["bytes_fundet"]) for k in kvitteringer]
 
@@ -198,7 +212,7 @@ def vis_tal(k: dict, forrige: dict | None = None) -> None:
 
 
 # --- klar-tjek ---------------------------------------------------------------------------------------------------------
-def _ryd_arbejde(m: Miljoe) -> None:
+def ryd_arbejde(m: Miljoe) -> None:
     """Fjerner alle kørslers mapper i arbejde/. Kaldes kun med låsen holdt."""
     arbejde = m.rod / "arbejde"
     if arbejde.is_symlink():
@@ -213,6 +227,14 @@ def _ryd_arbejde(m: Miljoe) -> None:
             return
         time.sleep(0.2)
     raise Fejl("RESTER", "ukrypterede filer i arbejde/ kunne ikke slettes")
+
+
+def ryd_midlertidige(fjern: Fjernlager, liste: dict[str, int], nu: datetime) -> None:
+    """Fjerner vores egne halve filer på serveren, når de er over 2 dage. Kaldes kun med låsen holdt."""
+    for rest in liste:
+        _, art, tid = tolk(rest)
+        if art == "del" and nu - tid > timedelta(days=2):
+            fjern.slet(rest)
 
 
 def _ny_arbejdsmappe(m: Miljoe, nu: datetime) -> Path:
@@ -376,17 +398,23 @@ def _hent_alle(m: Miljoe, mappe: Path) -> tuple[set, dict, set]:
             raise Fejl("FILER", "en bøtte har et navn, der ikke kan bruges som mappe")
         (mappe / boette).mkdir(exist_ok=True)
         listet |= {(boette, sti) for sti in storage.list_filer(m, boette)}
-    for nr, (boette, sti) in enumerate(sorted(listet), 1):
+    # Bagest i køen står de filer, der gav 404: en kortvarig 404 prøves igen efter de andre, før den tælles.
+    koe = [(nr, *fil) for nr, fil in enumerate(sorted(listet), 1)]
+    for nr, boette, sti in koe:
         maal = mappe / boette / str(nr)
         try:
             sha = storage.hent(m, boette, sti, maal)
         except storage.FindesIkke:
-            borte.add((boette, sti))
+            if (boette, sti) not in borte:
+                borte.add((boette, sti))
+                koe.append((nr, boette, sti))
         except Fejl:
+            borte.discard((boette, sti))  # kun det sidste svar tæller
             fejl += 1
             if fejl >= MAKS_FEJL:
                 break
         else:
+            borte.discard((boette, sti))
             hentet[boette, sti] = (f"filer/{boette}/{nr}", sha, maal.stat().st_size)
     return listet, hentet, borte
 
@@ -490,7 +518,12 @@ def _kontroller_pakke(m: Miljoe, a: Path, krypteret: Path, sha_pakke: str, indho
 
 
 def _commit(m: Miljoe) -> str:
-    """main, som repoet kender den. Uden repo er det "ukendt"; det stopper aldrig en kopi."""
+    """main, som repoet kender den; i den installerede udgave den, der blev installeret. Ellers "ukendt"; det stopper aldrig en kopi."""
+    try:
+        if VERSION.exists():
+            return json.loads(VERSION.read_bytes())["commit"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "ukendt"
     try:
         _, svar = programmer.kald("GIT", "git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "origin/main",
                                   env=m.arv, tid=20)
@@ -594,32 +627,56 @@ def _ryd_op(m: Miljoe, bem: _Bem, fjern: Fjernlager, navn: str, nu: datetime) ->
 
 
 # --- hele forløbet -----------------------------------------------------------------------------------------------------
-def _koer(m: Miljoe, nu: datetime, begyndt: float, bem: _Bem) -> dict:
+def _klar(m: Miljoe, nu: datetime, begyndt: float, bem: _Bem,
+          med_net: Callable[[Callable[[], T]], T]) -> tuple[Path, str, Fjernlager]:
+    """Alt, der skal være i orden, før en kopi begynder. Giver arbejdsmappen, modtageren og serveren."""
     programmer.start("CAFFEINATE", "caffeinate", "-i", "-w", str(os.getpid()), env=m.arv)
-    _ryd_arbejde(m)
+    ryd_arbejde(m)
     if shutil.disk_usage(m.rod).free < MIN_LEDIG:
         raise Fejl("PLADS", "der er mindre end 2 GB fri disk")
     (m.rod / "kopier").mkdir(mode=0o700, exist_ok=True)
     a = _ny_arbejdsmappe(m, nu)
     modtager = _modtager(m, a)
     fjern = Fjernlager(m, a)
-    med_net = _Net()
     med_net(lambda: kontroller_ur(m, nu, begyndt, a))  # før noget skrives på serveren
     med_net(lambda: storage.boetter(m))
     if not med_net(fjern.klar):
         bem("MAPPE_RETTIGHEDER")
+    return a, modtager, fjern
 
+
+def _kontroller_programmer(m: Miljoe, a: Path) -> None:
+    """De programmer, en prøve ellers ikke når. En ældre pg_dump end databasen nægter at tage kopien."""
+    _, server = programmer.kald("DATABASE", "psql", "-X", "-w", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c",
+                                "SELECT current_setting('server_version_num')", "-d", PG_FORBINDELSE,
+                                env=m.barnemiljoe(), mappe=a, tid=60)
+    svar = {n: programmer.kald("PROGRAMMER", n, "--version", env=m.arv, mappe=a, tid=60)[1] for n in ("pg_dump", "pg_restore", "age")}
+    klient = re.search(r"\(PostgreSQL\) ([0-9]+)", svar["pg_dump"])
+    if not klient or not re.fullmatch(r"[0-9]{5,}\n?", server) or int(klient[1]) < int(server) // 10000:
+        raise Fejl("PROGRAMMER", "pg_dump er ældre end databasen, eller versionerne kan ikke læses; opdatér PostgreSQL med brew")
+
+
+def _proev(m: Miljoe, nu: datetime, begyndt: float, bem: _Bem) -> None:
+    a, _, fjern = _klar(m, nu, begyndt, bem, lambda handling: handling())  # venter ikke på nettet
+    _kontroller_programmer(m, a)
+    navn = midlertidigt(kopi_navn(nu))  # bliver den liggende, ryddes den efter 2 dage
+    (a / "tom").touch()
+    fjern.send(a / "tom", navn)
+    if navn not in fjern.liste():
+        raise Fejl("SFTP", "en fil, der blev lagt på serveren, kan ikke ses bagefter")
+    fjern.slet(navn)
+
+
+def _koer(m: Miljoe, nu: datetime, begyndt: float, bem: _Bem) -> dict:
+    a, modtager, fjern = _klar(m, nu, begyndt, bem, _Net())
     navn = kopi_navn(nu)
     paa_serveren = fjern.liste()
-    for rest in paa_serveren:
-        _, art, tid = tolk(rest)
-        if art == "del" and nu - tid > timedelta(days=2):
-            fjern.slet(rest)
+    ryd_midlertidige(fjern, paa_serveren, nu)
     egne = {navn, navn + ".json"}
     if egne & paa_serveren.keys() or any((m.rod / "kopier" / n).exists() for n in egne):
         raise Fejl("NAVN", "der findes allerede en kopi med dette tidspunkt")
     ugyldige_her, ugyldige_der = {}, {}
-    her, der = lokale(m, ugyldige_her), fjerne(m, ugyldige_der, fjern)
+    her, der = lokale(m, ugyldige_her), fjerne(m, ugyldige_der, fjern, paa_serveren)
     ugyldige = len(ugyldige_her) + len(ugyldige_der)
     if ugyldige:
         bem("KVITTERING_UGYLDIG", ugyldige)
@@ -672,6 +729,8 @@ def _koer(m: Miljoe, nu: datetime, begyndt: float, bem: _Bem) -> dict:
         raise Fejl("FALD", f"{' og '.join(aarsager)}; {navn} er gemt, og intet er slettet")
     if rimelig:
         _ryd_op(m, bem, fjern, navn, nu)
+        with suppress(OSError):  # kopien er god, også selv om det ikke kan noteres til tjek
+            gem_svar(m, nu, navn)
     return {**kvittering, "advarsler": bem.koder}
 
 
@@ -679,25 +738,36 @@ def _afslut(m: Miljoe) -> None:
     try:
         programmer.afslut()
     finally:
-        _ryd_arbejde(m)
+        ryd_arbejde(m)
 
 
-def koer(m: Miljoe, nu: datetime, begyndt: float | None = None) -> dict:
+def koer(m: Miljoe, nu: datetime, begyndt: float | None = None, graense: float | None = None) -> dict:
     """Tager én kopi. Giver kvitteringen med advarslernes koder i `advarsler`, eller en Fejl uden persondata.
 
-    `begyndt` er forloeb(), aflæst sammen med `nu`.
+    `begyndt` er forloeb(), aflæst sammen med `nu`. `graense` er sekunder til hele kørslen; så ender den som Fejl TID.
     `rimelig` er False uden Fejl, når den forrige kopis tal ikke kan bruges (GRUNDLAG_MANGLER).
     """
+    return _med_oprydning(m, nu, begyndt, _koer, graense)
+
+
+def proev(m: Miljoe, nu: datetime, begyndt: float | None = None) -> None:
+    """Klar-tjekket alene: database, Storage, nøgle og server, og at en tom fil kan lægges på serveren og slettes igen."""
+    _med_oprydning(m, nu, begyndt, _proev)
+
+
+def _med_oprydning(m: Miljoe, nu: datetime, begyndt: float | None,
+                   handling: Callable[[Miljoe, datetime, float, _Bem], T], graense: float | None = None) -> T:
+    """Én kørsel med låsen holdt. Alt, den har startet og skrevet i arbejde/, er væk bagefter."""
     if nu.utcoffset() is None:
         raise ValueError("nu skal have en tidszone")
     begyndt = forloeb() if begyndt is None else begyndt
     nu = nu.astimezone(timezone.utc).replace(microsecond=0)
     umask = os.umask(0o077)
     try:
-        with laas(m), programmer.afbrydelser():
+        with laas(m), programmer.afbrydelser(graense):
             try:
                 try:
-                    return _koer(m, nu, begyndt, _Bem())
+                    return handling(m, nu, begyndt, _Bem())
                 finally:
                     _afslut(m)
             except BaseException:  # et signal kan ramme, lige før afslut() lukker for dem; det kan kun ske én gang

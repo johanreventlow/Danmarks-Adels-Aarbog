@@ -19,9 +19,9 @@ jest.mock('../../../store/useStore', () => ({
       kildeListe: [{ id: '12', titel: 'Testbogen', slags: 'bog', udgave: 'DAA 1900' }],
     },
     redaktionModel: { byId: { '7': { name: 'Testperson', years: '1650–1720', privat: false }, '9': { name: 'Privatperson', years: '', privat: true } } },
-    loadRedaktionModel: mockLoad,
   }),
 }));
+jest.mock('../../../store/genindlaesRedaktion', () => ({ genindlaesRedaktion: () => mockLoad() }));
 jest.mock('../SkrivePreviewSheet', () => ({
   SkrivePreviewSheet: ({ change, onApplied, onClose }: { change: unknown; onApplied: () => void; onClose: () => void }) => {
     mockPending = change; mockOnApplied = onApplied; mockOnClose = onClose; return null;
@@ -116,7 +116,7 @@ describe('EjereSektion (#749)', () => {
     });
     mockFetch.mockClear();
     await act(async () => { mockOnApplied!(); });
-    expect(mockLoad).toHaveBeenCalledWith(true);
+    expect(mockLoad).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('3'));
     // I2: arket lukkes først ved LIVE; I3: den fremhævede knap skjules efter gem
     expect(view.queryByText('Vælg person')).toBeNull();

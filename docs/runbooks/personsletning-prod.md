@@ -101,7 +101,11 @@ merge-commit'en, og `origin/main` har ingen nyere SQL-ændringer end den commit 
   `… 43-personsletning.sh slet <pid> --steder <antal fra forhåndsvisningen> --jeg-mener-det` (SKRIVER; samme RPC som
   authenticated med redaktørens uid, 90 s; forkert antal steder eller blokeringer → intet slettet).
 
-Gentag 2-7 for de næste id'er. 1823 og 1824 slettes efter 1791 (deres eneste familier forsvinder med 1791). Et dump
+8. **Ny sikkerhedskopi, når udbakken er tom:** projektejeren kører `zsh tools/sikkerhedskopi/sikkerhedskopi.zsh kopi`. **Sletningen er først færdig, når den
+   siger `OK kopi`.** Går projektet tabt inden da, kommer personen tilbage med den gamle kopi, og databasen husker med vilje ikke, hvem der er slettet.
+   Personen ligger stadig i de ældre kopier, til de er slettet, senest efter 90 dage.
+
+Gentag 2-7 for de næste id'er, og tag trin 8 til sidst for dem alle. 1823 og 1824 slettes efter 1791 (deres eneste familier forsvinder med 1791). Et dump
 kan dække flere personer i træk; det gendanner så dem alle.
 
 ## Efter-kontrollen (rettet under ceremonien 18/11)

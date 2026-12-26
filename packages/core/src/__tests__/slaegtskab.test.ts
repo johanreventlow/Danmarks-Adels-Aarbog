@@ -68,8 +68,8 @@ describe('trinLed: forbindelsen mellem to trin i ord (#444 §2)', () => {
 });
 
 describe('ingenForbindelseTekst: hvad siden siger, når to personer ingen fælles ane har (#444 §2)', () => {
-  const NY = 'Aarbogen viser ingen forbindelse';
-  const FALDBACK = 'Aarbogen viser ingen fælles ane for Anna Testsen og Bent Prøvesen. Forbindelsen regnes kun gennem forældre og børn, som bogen angiver dem; ægteskab tæller ikke.';
+  const NY = 'Ingen forbindelse registreret';
+  const FALDBACK = 'Der er ikke registreret en fælles ane for Anna Testsen og Bent Prøvesen. Forbindelsen regnes kun gennem forældre og børn, som de er registreret; ægteskab tæller ikke.';
   const mk = (navn: Record<string, string>, byPerson: Record<string, string[]>, list: { linje: string; headId: string }[] = []) => {
     const m = buildModel({
       persons: [P('A', 'kvinde'), P('B', 'mand'), P('C', 'mand'), P('D', 'mand'), P('E', 'mand')].map((p, i) => ({ ...p, name: ['Anna Testsen', 'Bent Prøvesen', 'Carl Opdigtet', 'Dan Eksempel', 'Erik Fiktiv'][i] })),
@@ -85,7 +85,7 @@ describe('ingenForbindelseTekst: hvad siden siger, når to personer ingen fælle
     const { ingenForbindelseTekst } = await import('../slaegtskab');
     const m = mk(linjer, {});
     m.indexes.spousesBy.A = [{ id: 'B', name: 'Bent Prøvesen' }];
-    expect(ingenForbindelseTekst(m, 'A', 'B')).toEqual({ art: 'aegtefaeller', overskrift: 'Ægtefæller', tekst: 'Aarbogen viser ingen fælles ane for Anna Testsen og Bent Prøvesen.' });
+    expect(ingenForbindelseTekst(m, 'A', 'B')).toEqual({ art: 'aegtefaeller', overskrift: 'Ægtefæller', tekst: 'Der er ikke registreret en fælles ane for Anna Testsen og Bent Prøvesen.' });
   });
   it('ægtefælle registreret kun i den anden retning tæller også', async () => {
     const { ingenForbindelseTekst } = await import('../slaegtskab');
@@ -104,7 +104,7 @@ describe('ingenForbindelseTekst: hvad siden siger, når to personer ingen fælle
     const m = mk(linjer, { A: ['nord'], B: ['syd'] });
     expect(ingenForbindelseTekst(m, 'A', 'B')).toEqual({
       art: 'linjer', overskrift: NY,
-      tekst: 'Anna Testsen hører til den nordlige linje og Bent Prøvesen til den sydlige linje. Aarbogen viser ikke, hvordan linjerne hænger sammen.',
+      tekst: 'Anna Testsen hører til den nordlige linje og Bent Prøvesen til den sydlige linje. Det er ikke registreret, hvordan linjerne hænger sammen.',
     });
   });
   it('linjenavn uden »Den« bevares ordret, kun »Linjen …« får lille begyndelsesbogstav', async () => {

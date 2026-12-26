@@ -16,7 +16,8 @@ Listerne gives i trykt rækkefølge.  Hver udgave holdes op mod det, de tidliger
 Bopæl sammenlignes ikke og kommer ikke med ud (projektejeren 2026-12-24).  En kobling kræver samme fulde fødselsdato og
 et fælles navneled, eller et familiebånd og et fælles navneled.  Næsten-træf står i `mulige` og kobles ikke.
 `kobling.json`: `samme`/`forskellige` ({a, b}) og `forklaret` ({node, oplysning, udfald, grund}).
-Stdout er kun antal; `--ud` skrives privat (0600).
+Stdout er kun antal; `ubrugte_koblinger` er dem i `kobling.json`, der nævner en post, som ikke er med i kørslen.  `--ud` skrives
+privat (0600).
 """
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ from presens_parser import laes_dato, navnloes_aegtefaelle  # noqa: E402
 
 UDFALD = ("bekraeftet", "nyt", "aendret", "modstrid", "ikke_genfundet")
 SKIFTENDE = ("titel", "stilling")
-_STEDORD = {"kbh": "københavn", "frbg": "frederiksberg", "chbg": "charlottenborg", "hamburg": "hamborg",
+_STEDORD = {"kbh": "københavn", "kbhvn": "københavn", "frbg": "frederiksberg", "chbg": "charlottenborg", "hamburg": "hamborg",
             "potzdam": "potsdam", "eckernförde": "egernførde", "skt": "sankt", "st": "sankt"}
 _ACCENT = str.maketrans("éèêëáàâíìîïóòôúùûÿýç", "eeeeaaaiiiiooouuuyyc")
 _SOGNORD = {"k", "kirke", "klosterkirke", "sogn", "sg", "sv"}
@@ -223,8 +224,21 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
     medl: dict[int, list[dict]] = {}
     grunde: list[dict] = []
     mulige: list[dict] = []
-    faste = {k["a"]: k["b"] for k in (rettelser or {}).get("samme", [])}
-    faste |= {b: a for a, b in list(faste.items())}
+    samme = [(k["a"], k["b"]) for k in (rettelser or {}).get("samme", [])]
+    faste: dict[str, list[str]] = {}        # node → hele dens gruppe: er a = c og b = c, er a = b, også før c er læst
+    for a, b in samme:
+        gruppe = list(dict.fromkeys([*faste.get(a, [a]), *faste.get(b, [b])]))
+        faste |= dict.fromkeys(gruppe, gruppe)
+
+    def fast(n: dict) -> int | None:
+        return next((ident[x] for x in faste.get(n["id"], []) if x in ident), None)
+
+    def bundet_til(n: dict) -> str | None:
+        """Den post, noden genkendes gennem: barnets forælder, ægtefællens mand eller kone, notens barn."""
+        if n["rolle"] == "partner":
+            return n["partner_til"]
+        ejer = n["id"].rsplit("/", 1)[0]
+        return ejer if n["rolle"] == "foraelder" else n["foraelder"] if not (n["foraelder"] or "").startswith(f"{ejer}/") else None
     forskellige = {frozenset((k["a"], k["b"])) for k in (rettelser or {}).get("forskellige", [])}
     partner_af: dict[str, str] = {}
     for u in udgaver:
@@ -249,8 +263,8 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
         venter = sorted(u, key=lambda n: ("post", "partner", "foraelder").index(n["rolle"]))
         rest = []
         for n in venter:
-            if faste.get(n["id"]) in ident:
-                saet(n, ident[faste[n["id"]]], "AFGJORT")
+            if (j := fast(n)) is not None:
+                saet(n, j, "AFGJORT")
                 continue
             d = _dag(n["foedsel"])
             hits = {i for i, ms in medl.items() if d and any(
@@ -266,7 +280,17 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
                 raise SammenligningsFejl(f"FLERE_MULIGE:{n['id']}")
             else:
                 rest.append(n)
-        for n in rest:
+        udsat: set[str] = set()
+        ventet: Counter = Counter()
+        for n in rest:          # listen vokser, når en post må vente på den, den er koblet til
+            if (j := fast(n)) is not None:
+                saet(n, j, "AFGJORT")
+                continue
+            # hans familie venter med; loftet gælder kun poster, der er bundet til hinanden i ring
+            if (p := bundet_til(n)) not in ident and (p in udsat or p in ventet) and ventet[n["id"]] < len(u):
+                ventet[n["id"]] += 1
+                rest.append(n)
+                continue
             i = regel = None
             if n["rolle"] == "partner" and n["partner_til"] in ident:
                 h = {ident[v["partner"]] for m in medl[ident[n["partner_til"]]] for v in m["vielser"]
@@ -301,6 +325,10 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
                                              abs(int(aar) - int(m["foedsel"]["min"][:4])) <= 1) for m in medl[x])}
                 if len(h) == 1:
                     i, regel = h.pop(), "BARN_OG_NAVN"
+            if i is None and n["id"] not in udsat and any(m["id"] in faste.get(n["id"], []) and m is not n for m in rest):
+                udsat.add(n["id"])      # den anden kan være kendt gennem sin familie; ellers mødes de, når den er sat
+                rest.append(n)
+                continue
             if i is None:
                 aar = (n["foedsel"].get("min") or "")[:4]
                 for j, ms in medl.items():
@@ -330,6 +358,9 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
             naer = {(m["id"], ident[a]) for m in medl[j] for a, b, d in par if ident[b] == ident.get(m.get("partner_til"))
                     and ident[a] in navngivet and _aarsafstand(m.get("viet"), d) == 1 and ok(ident[a], m)}
             mulige += [{"node": n, "identitet": i, "hvorfor": "ENKENS_VIELSE_NAER"} for n, i in sorted(naer)]
+    if any(a in ident and b in ident and (ident[a] == ident[b]) is not ens
+           for par, ens in ((samme, True), ([tuple(sorted(x)) for x in forskellige if len(x) == 2], False)) for a, b in par):
+        raise SammenligningsFejl("FAST_KOBLING_UDEN_VIRKNING")      # et menneskes svar må ikke forsvinde stille
     return ident, grunde, mulige
 
 
@@ -547,10 +578,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.ud:
         write_private_replace(a.ud, json.dumps({"udgaver": [u for u, _ in udg], "udfald": r, "koblinger": grunde,
                                                 "mulige": mulige, "identitet": ident}, ensure_ascii=False, indent=1) + "\n")
+    ubrugte = sum(not {k["a"], k["b"]} <= set(ident) for art in ("samme", "forskellige") for k in (ret or {}).get(art, []))
     print(json.dumps({"identiteter": len({ident[n["id"]] for _, ns in udg for n in ns}),
                       "regler": dict(Counter(g["regel"] for g in grunde if g["node"] in
                                              {n["id"] for _, ns in udg for n in ns})),
-                      "mulige": len(mulige)}, ensure_ascii=False))
+                      "mulige": len(mulige), "ubrugte_koblinger": ubrugte}, ensure_ascii=False))
     for u, _ in udg[1:]:
         for art, flt in (("personer", True), ("oplysninger", False)):
             c = Counter(x["udfald"] for x in r if x["udgave"] == u and (x["oplysning"] == "person") == flt)

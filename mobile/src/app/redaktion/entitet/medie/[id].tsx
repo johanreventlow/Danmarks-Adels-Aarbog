@@ -17,6 +17,7 @@ import type { Change } from '../../../../data/redaktionWrite';
 import { useMediaAndThumbUris } from '../../../../lib/media';
 import { buildVariants, pickImage } from '../../../../lib/mediaUpload';
 import { supabase } from '../../../../lib/supabase';
+import { genindlaesRedaktion } from '../../../../store/genindlaesRedaktion';
 import { useStore } from '../../../../store/useStore';
 import { Border, Colors, Radius } from '../../../../theme/tokens';
 
@@ -86,10 +87,15 @@ function MediaTilknytPicker({ mediaId, udelukkedeMaal, onClose, onVaelg }: {
 }
 
 export default function MedieDetalje() {
+  // Nøglen: en ventende ændring hører til brugeren og må ikke overleve et brugerskift (#552).
+  const brugerId = useStore((s) => s.session?.user?.id);
+  return <MedieDetaljeVisning key={brugerId ?? ''} />;
+}
+
+function MedieDetaljeVisning() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const rolle = useStore((s) => s.rolle);
-  const loadRedaktionModel = useStore((s) => s.loadRedaktionModel);
   const [media, setMedia] = useState<MediaBibliotekPost | null>(null);
   const [anvendelse, setAnvendelse] = useState<MediaAnvendelse | undefined>();
   const [anvendelseFejl, setAnvendelseFejl] = useState('');
@@ -186,7 +192,8 @@ export default function MedieDetalje() {
       onGenopret={() => setPending({ art: 'genopretMedia', subjektType: 'media', subjektId: media.id, mediaId: media.id })} /> : null}
     {picker ? <MediaTilknytPicker mediaId={media.id} udelukkedeMaal={tilknyttedeMaal}
       onClose={() => setPicker(false)} onVaelg={(change) => { setPicker(false); setPending(change); }} /> : null}
-    <SkrivePreviewSheet change={pending} onClose={() => setPending(null)} onApplied={async (result) => {
+    <SkrivePreviewSheet change={pending} onClose={() => setPending(null)}
+      onUafklaret={() => { hent(); void genindlaesRedaktion(undefined, { uafklaret: true }); }} onApplied={async (result) => {
       const applied = pending;
       if (applied?.art === 'udrensMedia') {
         const warning = await cleanupUdrensStorage(result, async (bucket, stier) => {
@@ -194,12 +201,12 @@ export default function MedieDetalje() {
           return supabase.storage.from(bucket).remove(stier);
         });
         setPending(null);
-        loadRedaktionModel(true).catch(() => {});
+        void genindlaesRedaktion();
         if (warning) Alert.alert('Storage-advarsel', warning);
         router.back();
         return;
       }
-      setPending(null); hent(); loadRedaktionModel(true).catch(() => {});
+      setPending(null); hent(); void genindlaesRedaktion();
     }} />
   </View>;
 }

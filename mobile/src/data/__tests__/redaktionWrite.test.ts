@@ -158,6 +158,10 @@ test('oversaetFejl: fortryd af en fortrydelse → dansk (review 37 R37C2-1)', ()
   expect(oversaetFejl('FORTRYD_AF_FORTRYDELSE')).toBe('En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.');
 });
 
+test.each(['TypeError: Network request failed', 'TypeError: Failed to fetch'])('oversaetFejl: tabt forbindelse på dansk (%s)', (raa) => {
+  expect(oversaetFejl(raa)).toBe('Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Luk, vent et øjeblik, og se efter på siden, før du prøver igen.');
+});
+
 test('oversaetFejl: omvendt datointerval → dansk (review 37 D5)', () => {
   expect(oversaetFejl('DATO_INTERVAL_OMVENDT')).toBe('Datoerne er i forkert rækkefølge: den tidligste dato ligger efter den seneste.');
 });
@@ -798,7 +802,7 @@ describe('review 37 M10: id-parsing og fejlkode (paritet med web)', () => {
   it('submitChange bevarer error.code på RPC-fejl', async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { supabase } = require('../../lib/supabase') as { supabase: { rpc: jest.Mock } };
-    supabase.rpc.mockResolvedValueOnce({ data: null, error: { message: 'nej', code: '42501' } });
+    supabase.rpc.mockReturnValueOnce(Object.assign(Promise.resolve({ data: null, error: { message: 'nej', code: '42501' } }), { setHeader() { return this; } }));
     await expect(submitChange({ art: 'sletRelation', subjektType: 'person', subjektId: '1', relationId: '5' } as never,
       { dryRun: false })).rejects.toMatchObject({ message: 'nej', code: '42501' });
   });
@@ -905,5 +909,22 @@ describe('buildRpcCall — flytFaktaSted (#775)', () => {
   it('PLACE_DETALJE_KONFLIKT og PLACE_DETALJE_UDENFOR_ORDLYD oversættes som på web', () => {
     expect(oversaetFejl('PLACE_DETALJE_KONFLIKT: x')).toBe('Detaljen kan ikke forenes med en eksisterende navneform.');
     expect(oversaetFejl('PLACE_DETALJE_UDENFOR_ORDLYD: x')).toBe('Detaljen skal stå i navneformen. Vælg et udsnit af ordlyden.');
+  });
+});
+
+describe('buildRpcCall — tilfoejEmbede (#552)', () => {
+  const payload = { organisationId: '900002', rolle: ' formand ', periodeRaw: ' ', naevntSom: false,
+    sourceId: 900003, sideTrykt: '', citat: ' Formand for rådet. ' };
+  const byg = (p: Record<string, unknown>) => buildRpcCall({ art: 'tilfoejEmbede', subjektType: 'person', subjektId: '900001', payload: p });
+
+  it('sender alle otte argumenter; tom periode og side bliver null', () => {
+    expect(byg(payload)).toEqual({ fn: 'red_tilfoej_embede', args: { p_person_id: 900001, p_organisation_id: 900002,
+      p_rolle: 'formand', p_periode_raw: null, p_naevnt_som: false, p_source_id: 900003, p_side_trykt: null,
+      p_citat: 'Formand for rådet.' } });
+    expect(byg({ ...payload, periodeRaw: '1900-1910', naevntSom: true, sideTrykt: '12' })?.args)
+      .toMatchObject({ p_periode_raw: '1900-1910', p_naevnt_som: true, p_side_trykt: '12' });
+  });
+  it('uden organisation, rolle, kilde eller ordlyd bygges intet kald', () => {
+    for (const felt of ['organisationId', 'rolle', 'sourceId', 'citat']) expect(byg({ ...payload, [felt]: '' })).toBeNull();
   });
 });

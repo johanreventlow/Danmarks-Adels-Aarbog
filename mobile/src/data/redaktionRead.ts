@@ -2,7 +2,7 @@
 // fact via target_type/target_id UDEN rigtig FK), så vi henter N flade queries og joiner i
 // klienten. citation→source HAR FK og nestes (spec §3). Ren joinEvidence er testbar uden net.
 import { supabase } from '../lib/supabase';
-import { GODS_ROLLER, parseYear, fmtYears, getAll, buildFamilyGraph, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview } from '@daa/core';
+import { laesereKanSe, GODS_ROLLER, parseYear, fmtYears, getAll, buildFamilyGraph, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview } from '@daa/core';
 import type { ParentChild, RawFamilyMember, SletAarsag, Union } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
@@ -80,7 +80,9 @@ export type FeltEvidens = {
 // (fx 6 titler gennem livet). Hvert fact er sin egen FeltEvidens (egne oplysninger +
 // konklusion + uenig). uenig er PR. FACT (kilde-uenighed om samme forhold), ikke på tværs
 // af distinkte facts (bruger-feedback 2026-06-28, fact-kardinalitet).
-export type PersonEvidence = { felter: Record<string, FeltEvidens[]>; koen: string | null };
+export type PersonEvidence = { felter: Record<string, FeltEvidens[]>; koen: string | null;
+  kanSes?: boolean; // kan læserne se personen? Mangler den, vides det ikke (#552)
+};
 
 // place: PostgREST-indlejringen af fact.sted_id (ét objekt eller null; typet som liste uden genererede typer).
 type RawPlace = { navn: string | null };
@@ -178,6 +180,16 @@ export type SletPreview = {
 // eller null hvis umarkeret. factId bruges til fjern (tilbagetræk hele fakta-slottet). Spejler web/src/data/redaktionRead.ts.
 export type ForaeldreUkendtMarkering = { factId: number; assertionId: number; grade: string; kilde: string | null };
 
+// Den gemte »privat«-værdi. Redaktionsmodellen hentes først igen i baggrunden efter et gem, så den kan være
+// forældet; en person, der ikke findes, er en fejl og ikke »ikke privat«.
+export async function fetchPersonPrivat(personId: string): Promise<boolean> {
+  if (!supabase) throw new Error('Supabase ikke konfigureret');
+  const { data, error } = await supabase.from('person').select('privat').eq('id', Number(personId)).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Personen blev ikke fundet');
+  return Boolean(data.privat);
+}
+
 export async function fetchForaeldreUkendtMarkering(personId: string): Promise<ForaeldreUkendtMarkering | null> {
   if (!supabase || !personId) return null;
   const pid = Number(personId);
@@ -193,11 +205,14 @@ export async function fetchForaeldreUkendtMarkering(personId: string): Promise<F
   const aid = conc?.valgt_assertion_id;
   const fid = conc?.target_id;
   if (aid == null || fid == null) return null;
-  const [{ data: a }, { data: cit }] = await Promise.all([
+  const [{ data: a, error: aErr }, { data: cit, error: citErr }] = await Promise.all([
     supabase.from('assertion').select('vaerdi_tekst').eq('id', aid).maybeSingle(),
     supabase.from('citation').select('citat_tekst').eq('assertion_id', aid).limit(1).maybeSingle(),
   ]);
-  return { factId: Number(fid), assertionId: Number(aid), grade: a?.vaerdi_tekst ?? '', kilde: cit?.citat_tekst ?? null };
+  // En fejl her må ikke ligne en markering uden grad og kilde: standardgraden kunne blive gemt oven i den rigtige (#860 R39-12).
+  if (aErr ?? citErr) throw aErr ?? citErr;
+  if (!a) throw new Error('Markeringens oplysning blev ikke fundet');
+  return { factId: Number(fid), assertionId: Number(aid), grade: a.vaerdi_tekst ?? '', kilde: cit?.citat_tekst ?? null };
 }
 
 // --- Forældrefamilie-slot (Problem 2): konkurrerende forældre-påstande pr. barn ---
@@ -869,15 +884,15 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
     .from('fact').select('id,faktatype,sted_id,place:sted_id(navn)').eq('subjekt_type', 'person').eq('subjekt_id', pid), 'fetchPersonEvidence/fact');
   const factIds = (facts ?? []).map((f: { id: number }) => f.id);
   if (!factIds.length) {
-    const p0 = orThrow(await supabase.from('person').select('koen').eq('id', pid).maybeSingle(), 'fetchPersonEvidence/person');
-    return { felter: {}, koen: p0?.koen ?? null };
+    const p0 = orThrow(await supabase.from('person').select('koen,levende,privat,staged').eq('id', pid).maybeSingle(), 'fetchPersonEvidence/person');
+    return { felter: {}, koen: p0?.koen ?? null, kanSes: laesereKanSe(p0) };
   }
   const [assertionsRes, conclusionsRes, personRes] = await Promise.all([
     supabase.from('assertion').select('id,target_id,vaerdi_tekst,date_min,date_max,date_qualifier,date_raw')
       .eq('target_type', 'fact').in('target_id', factIds),
     supabase.from('conclusion').select('target_id,valgt_assertion_id,status')
       .eq('target_type', 'fact').in('target_id', factIds),
-    supabase.from('person').select('koen').eq('id', pid).maybeSingle(),
+    supabase.from('person').select('koen,levende,privat,staged').eq('id', pid).maybeSingle(),
   ]);
   const assertions = orThrow(assertionsRes, 'fetchPersonEvidence/assertion');
   const conclusions = orThrow(conclusionsRes, 'fetchPersonEvidence/conclusion');
@@ -888,13 +903,13 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
         .select('assertion_id,source_id,side,citat_tekst,citat_dato,source(titel)')
         .in('assertion_id', assertIds), 'fetchPersonEvidence/citation')
     : [];
-  return joinEvidence({
+  return { ...joinEvidence({
     facts: (facts ?? []) as unknown as RawFact[],
     assertions: (assertions ?? []) as RawAssert[],
     conclusions: (conclusions ?? []) as RawConc[],
     citations: (citations ?? []) as RawCit[],
     koen: person?.koen ?? null,
-  });
+  }), kanSes: laesereKanSe(person) };
 }
 
 // ---------- Historik (versionering — DB-lag T2/T3/T11) ----------

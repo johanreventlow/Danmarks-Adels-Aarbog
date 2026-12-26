@@ -5,7 +5,9 @@ import ssl
 import stat
 import sys
 import threading
+import time
 import urllib.error
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -216,6 +218,26 @@ def test_nyt_forsoeg_efter_500_lykkes(m, server, ud):
     server.tilstand = lambda h: h.svar(500 if len(h.server.log) == 1 else 200, b"ok")
     assert storage.hent(m, "media", "e.jpg", ud / "p") == sha(b"ok")
     assert len(server.log) == 2
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_en_fil_der_drypper(m, server, ud, monkeypatch, chunked):
+    """Hver bid når frem inden for TIMEOUT, så kun den samlede grænse stopper den."""
+    monkeypatch.setattr(storage, "FIL_TID", 0.5)
+
+    def dryp(h):
+        h.send_response(200)
+        h.send_header(*(("Transfer-Encoding", "chunked") if chunked else ("Content-Length", "100")))
+        h.end_headers()
+        with suppress(OSError):  # klienten går
+            for _ in range(100):
+                h.wfile.write(b"1\r\nx\r\n" if chunked else b"x")
+                time.sleep(0.1)
+    server.tilstand = dryp
+    begyndt = time.monotonic()
+    f = fejl(lambda: storage.hent(m, "media", "e.jpg", ud / "p"))
+    assert f.kode == "STORAGE_HENT" and "i tide" in f.tekst and time.monotonic() - begyndt < 5
+    assert len(server.log) == 1 and list(ud.iterdir()) == []
 
 
 def test_foelger_ikke_omdirigering(m, server, ud):

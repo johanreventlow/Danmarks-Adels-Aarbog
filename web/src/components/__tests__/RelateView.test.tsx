@@ -201,13 +201,13 @@ describe('RelateView', () => {
     }
   });
 
-  it('ingen fælles ane: »Aarbogen viser ingen forbindelse«, ikke »ikke i familie«', () => {
+  it('ingen fælles ane: »Ingen forbindelse registreret«, ikke »ikke i familie«', () => {
     vis({ relA: '1', relB: '9' });
-    expect(screen.getByRole('heading', { name: 'Aarbogen viser ingen forbindelse' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Ingen forbindelse registreret' })).toBeTruthy();
   });
 
   describe('ingen fælles ane: tre visninger (#444 §2)', () => {
-    const FALD = 'Aarbogen viser ingen fælles ane for Otto Reventlow og Hans Holck. Forbindelsen regnes kun gennem forældre og børn, som bogen angiver dem; ægteskab tæller ikke.';
+    const FALD = 'Der er ikke registreret en fælles ane for Otto Reventlow og Hans Holck. Forbindelsen regnes kun gennem forældre og børn, som de er registreret; ægteskab tæller ikke.';
     const medLinjer = (byPerson: Record<string, string[]>): Model => ({
       ...model,
       lineage: { byPerson, list: [], navn: { n: 'Den nordlige linje', s: 'Den sydlige linje' } },
@@ -217,20 +217,20 @@ describe('RelateView', () => {
       const m = { ...model, indexes: { ...model.indexes, spousesBy: { ...model.indexes.spousesBy, '9': [{ id: '1', name: 'Otto Reventlow' }] } } } as Model;
       vis({ model: m, relA: '1', relB: '9' });
       expect(screen.getByRole('heading', { name: 'Ægtefæller' })).toBeTruthy();
-      expect(screen.getByText('Aarbogen viser ingen fælles ane for Otto Reventlow og Hans Holck.')).toBeTruthy();
+      expect(screen.getByText('Der er ikke registreret en fælles ane for Otto Reventlow og Hans Holck.')).toBeTruthy();
       expect(screen.queryByText(/ægteskab tæller ikke/)).toBeNull();
     });
 
     it('forskellige linjer: samme overskrift som før og linjerne nævnt', () => {
       vis({ model: medLinjer({ '1': ['n'], '9': ['s'] }), relA: '1', relB: '9' });
-      expect(screen.getByRole('heading', { name: 'Aarbogen viser ingen forbindelse' })).toBeTruthy();
-      expect(screen.getByText('Otto Reventlow hører til den nordlige linje og Hans Holck til den sydlige linje. Aarbogen viser ikke, hvordan linjerne hænger sammen.')).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Ingen forbindelse registreret' })).toBeTruthy();
+      expect(screen.getByText('Otto Reventlow hører til den nordlige linje og Hans Holck til den sydlige linje. Det er ikke registreret, hvordan linjerne hænger sammen.')).toBeTruthy();
       expect(screen.queryByText(/ægteskab tæller ikke/)).toBeNull();
     });
 
     it('samme linje: uændret tekst som før', () => {
       vis({ model: medLinjer({ '1': ['n'], '9': ['n'] }), relA: '1', relB: '9' });
-      expect(screen.getByRole('heading', { name: 'Aarbogen viser ingen forbindelse' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Ingen forbindelse registreret' })).toBeTruthy();
       expect(screen.getByText(FALD)).toBeTruthy();
     });
 

@@ -1,6 +1,6 @@
 # Præsenslister: én import, der opdaterer dem, vi har, og opretter dem, der er kommet til
 
-Status: **retningen er godkendt af projektejeren 2026-12-25** (`docs/decisions.md`); punkterne i afsnit 10 er åbne. Sag: #883. Bygger på
+Status: **retningen er godkendt af projektejeren 2026-12-25** (`docs/decisions.md`); punkterne i afsnit 10 er afgjort samme dag. Sag: #883. Bygger på
 [konceptet](2026-12-24-praesenslister-koncept-design.md) og
 [mangellisten](../../evidensbaseret-genimport/praesenslister-forundersoegelse/README.md#mangelliste).
 Ingen DDL, SQL-udkast eller import, før 7b's første import er kørt i prod, og projektejeren har sagt særskilt ja.
@@ -93,6 +93,7 @@ En ægtefælle uden egen post bindes i dag kun, når alle vedkommendes vielser e
 | Udfald | Der skrives | Der røres ikke |
 |---|---|---|
 | Bekræftet | Påstand og kildehenvisning på det faktum, **der har den bekræftede værdi** | Konklusionen |
+| Mere præcis (fuld dato, hvor vi havde et år; et mere fuldstændigt navn) | Det samme, på det faktum, vi har. Aldrig et nyt faktum | Konklusionen; en redaktør kan vælge om bagefter |
 | Modstrid | Det samme, på det faktum, værdien strider mod. Kortet afgør, om en redaktør bagefter vælger om | Konklusionen |
 | Nyt (intet faktum af typen) | Faktum, påstand, kildehenvisning og konklusion | |
 | Ændret (stilling, titel) | Et **nyt** faktum med egen konklusion | Det gamle faktum |
@@ -115,8 +116,9 @@ visning, der vil skifte, før og efter. En ny adelstitel er altid et kort, for d
 **T4. Vielser.** Dato og sted skrives som en påstand på familiens vielse, når begge parter er bundet, og netop én familie har dem som par.
 Har familien intet vielsesfaktum, oprettes det med konklusion som »nyt«. Ellers et kort.
 
-**T5. Ét ark.** Arket har en del for hvert udfald: bekræftet, nyt, ændret, nye personer og dødsfald. Hver del godkendes samlet. Hver modstrid og hver tvivl om en ny
+**T5. Ét ark.** Arket har en del for hvert udfald: bekræftet, mere præcist, nyt, ændret, nye personer og dødsfald. Hver del godkendes samlet. Hver modstrid og hver tvivl om en ny
 person er sit eget kort. Godkendelsen bærer arkets kontrolsum og en kontrolsum af det, databasen havde, da arket blev lavet. Er en af dem ændret, stopper importen.
+En afvist del skrives ikke, og den næste liste holdes kun op mod det, der er godkendt.
 
 **T6. Fortrydelse.** Et tillæg består kun af nye rækker, og 7b's fortrydelse sletter netop importens nye rækker. Det skal bevises (afsnit 9) og har fire grænser:
 
@@ -138,27 +140,34 @@ begge dele undervejs, ville gæster se halve resultater. Derfor deles skrivninge
 
 - **Hvorfor sådan:** en aktivering må kun have ét element, og efter `skrevet` afvises almindelige batches (`begin_import_kerne`). 7b's kø (`creation_import_udskudt`) kan kun rumme en
   offentlig ægtefælle i importens egen familie. Køres de tre kald i samme transaktion, skal hverken køen eller dækningskontrollen kende til noget, der venter.
-- Læst i koden er der ingen spærring mod det, men det er ikke kørt. **Det er det første, der prøves i testbasen.** Aktiveringen tager fortryd/slet-låsen, efter at batchen har taget
-  `samme_som`-låsen; den omvendte rækkefølge af den faste. Det samme gælder låsen for stedstrukturen. Begge skal derfor tages først i transaktionen, i den rækkefølge.
+- **Prøvet på SQL-niveau 2026-12-25** ([prøverne](../../evidensbaseret-genimport/praesenslister-forundersoegelse/proever/README.md)), med og uden nye personer: de tre kald går igennem i én
+  transaktion, og aktiveringens tilladelse kan udstedes på forhånd.
+- **Låsene skal tages først**, i låseordenens rækkefølge: importens række, fortryd/slet-låsen (delt) og stedstrukturens lås. Ellers tager aktiveringen dem efter batchens
+  `samme_som`-lås, og udgivelsen går i baglås med en samtidig fortrydelse (`40P01`, set i prøven). Det kræver en lille serverfunktion, for klienten kan ikke tage dem selv.
+- **Importprogrammet skal også ændres.** `apply_reimport.R` åbner og committer én transaktion pr. manifest, og `red_import_skrevet` kaldes særskilt. Til udgivelsen skal det kunne
+  køre batch, `red_import_skrevet` og aktivering på samme forbindelse, også som prøvekørsel. Den vej er ikke prøvet.
 - Fejler ét led, rulles hele udgivelsen tilbage.
 - **Fristen på 14 dage** løber fra udgivelsen, som i 7b.
-- **Skjul afvises.** Det ville kun ramme de nye personer. Fortrydelse tillades i stedet direkte fra `publiceret`; i dag skal en import skjules først.
+- **Skjul findes ikke som selvstændigt trin.** Det ville kun ramme de nye personer og lade påstandene på de kendte stå. En udgivet import fortrydes ved at køre skjul og fortrydelse i
+  samme transaktion. Det er prøvet og kræver ingen ændring af overgangene; programmet afviser at køre skjul alene for et tillæg.
 - Udgivelsen låser `change_set` for andre. Varigheden måles på kopien, før den bruges i prod.
 
 ### Oprettelse
 
 **N1. Er personen ny?** En dublet er den dyreste fejl. »Ny« kræver, at ingen passer, hverken i **hele** databasen, også skjulte personer, kladder og andre slægter, eller blandt listens
 andre nye personer (samme person kan have sin egen post og være nævnt som ægtefælle i en anden). Der prøves på fødselsdato, på navn hos samme forælder og på ægtefælle til samme
-person. Et træf bliver et kort. Mangler fødselsdatoen, prøves også navnet alene. Prøven gentages ved skrivningen. En fejl nævner kun postnøglen.
+person. Et træf bliver et kort, også når fødselsdatoerne er forskellige: en trykfejl på én dag må ikke give en dublet. Mangler fødselsdatoen, prøves også navnet alene. Prøven gentages ved skrivningen. En fejl nævner kun postnøglen.
 
 **N2. Levende er udgangspunktet.** En ny person oprettes som levende og privat, medmindre **listen selv viser en død** (dødstegn eller dødsdato). Det gælder børn, ægtefæller og
 forældre og kræver ikke et kort pr. person. Det er tillæggets egen regel. Bardenfleths dødsregel (D1) kan ikke bruges: den regner også en person født før en grænse for død, og så ville en
 105-årig, som listen fører som levende, blive synlig. `kan_leve` (D2) er et svar pr. person og gælder ikke ægtefæller. Skrivningen af levende og privat genbruges.
+Står personen i to poster, og kun den ene har et dødstegn, er det et kort. Ellers kunne én fejl i bogen gøre en nulevende synlig.
 
 **N3. Ingen løse personer.** En ny person skal have et bånd til en, vi har, direkte eller gennem en anden ny person i samme liste. Ellers er det et kort: redaktøren peger på
 familien, eller posten sættes på listen over ikke oprettede.
 
-**N4. Nyt barn.** Familien vælges sådan:
+**N4. Nyt barn.** Listen siger, hvem begge forældre er, når barnets post har en forældrenote, når bogen angiver, hvilket af forælderens ægteskaber barnet er af, eller når forælderen kun har ét
+ægteskab i sin post. Det gælder alle 41 nye børn i afsnit 8. Nævner noten en forælder, der ikke kommer med, er det et kort; ægteskabet må ikke pege på en anden. Familien vælges sådan:
 
 | Det, listen siger om forældrene | Familien |
 |---|---|
@@ -176,14 +185,20 @@ familien, eller posten sættes på listen over ikke oprettede.
 **N6. Nye bånd kan ændre det, andre ser.** Virkningerne tælles **i databasen**, før og efter, og står i arket, familie for familie:
 
 - **Familien lukkes for gæster og medlemmer.** `family_offentlig` kræver, at alle medlemmer er offentlige. Er barnet levende, skjules forældrenes vielse, familiens kilder og
-  billeder af familien, og forældrenes »nævnt«-år (`visning_floruit`) kan skifte. Det er den gældende regel og ændres ikke her.
+  billeder af familien, og forældrenes »nævnt«-år (`visning_floruit`) kan skifte. Det er den gældende regel. **Den ændres for vielsen** (projektejeren 2026-12-25, afsnit 10): er begge
+  ægtefæller offentlige, bliver vielsen stående for gæster. Ændringen er opgave B0 i planen og skal være i prod før N1-N7.
 - **En afdød kan ses med en ny, tom familie.** En medlemsrække vises, når personen i rækken er offentlig, også når familien er skjult. Får en kendt, afdød person en levende ægtefælle eller
   et levende barn i en ny familie, kan gæster se, at familien findes, og dens nummer i rækken, men ikke hvem den er med. Sådan er det i dag for alle familier med en levende.
 - **Stamtavlens kilde på børneflokken kan forsvinde.** For 2018-20 og 1939 (`relation-child-v1`) kræver reglen, at forælderen har netop én familie med børn, og den sammenligner alle
   børn i den. Både et ekstra barn og et barn i et **nyt** ægteskab gør derfor bindingen ugyldig. Alle forælderens bindinger tælles, uanset hvilken familie barnet får.
   7b's egen binding (`boerneklausul-v1`) ser kun på de børn, bogen nævner, og er upåvirket.
+  Kom barnet til i den samme familie og har ingen post i stamtavlen, kan en redaktør forny bindingen bagefter med den eksisterende funktion. Kom det til i et nyt ægteskab, afvises
+  fornyelsen (`H3_familie`); det sker også, når bogen siger »sønner« og barnet er en datter (`H4`). **Tillægget fornyer ikke selv:** det ville skrive på en anden bogs fortolkning, og bogen tæller færre børn end familien nu har. Arket skelner mellem de to.
+  Fortrydes tillægget, gælder den gamle binding igen, fordi familien er som før; det skal bevises i testbasen.
 
-Alt i N6 er læst i koden, ikke kørt; det bevises i testbasen, før planen lægger sig fast. En ekstra familie med samme forældre er fravalgt: `relation_binding_state` kræver netop én
+De to regler om familien og kilden er prøvet i engangsdatabasen 2026-12-25: et levende barn i en kendt familie lukkede den, et levende barn i et nyt ægteskab gav en tom familie hos den
+afdøde og fjernede kilden på den gamle, og et barn, der kun var forberedt (`staged`), lukkede også familien. Derfor må intet bånd til en kendt familie skrives før udgivelsen (T7).
+Virkningen på billeder og »nævnt«-år er kun læst i koden. En ekstra familie med samme forældre er fravalgt: `relation_binding_state` kræver netop én
 fælles familie, så vielsens kilde ville forsvinde.
 
 **N7. Dødsfald.** Siger listen, at en person er død, og databasen, at vedkommende lever, skrives dødsdatoen, men personen bliver ved med at være skjult. Arket har en samlet
@@ -215,15 +230,34 @@ fristen er udløbet.
 - **Før udgivelsens commit tælles som gæst og som medlem:** synlige personer, fakta, påstande, konklusioner, kildehenvisninger, familier, medlemsrækker og billeder, og svarene fra gæstefunktionerne
   (`public_person_facts`, `public_family_sources`, `public_person_kreds`, `public_slaegt_familier`), som går uden om tabellernes regler. Antallet må kun vokse med det, arket forudsiger for
   afdøde, og familier må kun forsvinde, når de står på arkets liste (N6). For nulevende skal væksten være 0; medlemsrækker for afdøde i en skjult familie (N6) tælles for sig.
-- **Den ordrette post kan ikke slettes i dag.** Den ligger i `private`, uden adgang for klienter, men personsletningen lader »bogens lag« stå. Beder en nulevende om at blive
+- **Den ordrette post kan ikke slettes i dag.** Den ligger i `private`, hvor kun redaktionen kan se den, men personsletningen lader »bogens lag« stå. Beder en nulevende om at blive
   slettet, bliver posten liggende. Teksten står også i importens godkendelse (`reimport_authorization.authorized_elements`) og i hændelsen, der skrev den (`reimport_event.payload`),
-  som ikke peger på nogen person og derfor ikke findes af sletningen. For døde er det et bevidst valg; for nulevende er
-  det et hul i invariant 8.
+  som ikke peger på nogen person og derfor ikke findes af sletningen.
 
-**Krav før den første post om en nulevende skrives, og dermed før næsten enhver ny person:** personsletningen udvides, så den kan fjerne eller overskrive den ordrette tekst alle steder, også i de
-underordnede rækker i bogens lag (forekomst, observation, omtale). En post kan nævne flere
-personer (ægtefælle, forældre), så der skal en regel for, hvad der bliver stående om de andre. Det er en egen databaseændring med egen spec og prøve. Alternativet er slet ikke at gemme
-den ordrette post om nulevende, men så kan påstanden ikke føres tilbage til bogens linje, og kæden tager den ikke imod.
+**Det er en gældende beslutning, ikke en fejl** (rettet 2026-12-25; tidligere stod her, at det var et hul i invariant 8). Projektejeren besluttede 2026-11-14, at bogens lag bevares, også når en
+»GDPR-slettet person« slettes helt (`docs/decisions.md`; [designet](2026-11-14-fuld-personsletning-design.md) §3); det gælder også bogtekst i importens fælles kvitteringer. Et krav om at slette teksten først ville altså ændre den beslutning, og det
+kan kun projektejeren gøre. Grunden til at spørge igen er, at en præsensliste næsten kun handler om nulevende.
+
+**Afgjort 2026-12-25: B, kun for præsenslister.** For stamtavler gælder beslutningen fra 2026-11-14 uændret. Tabellen viser, hvad der blev valgt imellem.
+
+| Mulighed | Hvad det betyder for en nulevende, der vil slettes | Hvad det kræver |
+|---|---|---|
+| **A. Beslutningen gælder også lister** | Profilen forsvinder helt. Bogens post med navn, datoer og familie bliver i `private`. Gæster og medlemmer kan ikke se den; en redaktør kan, bl.a. i køen over kildepersoner (`red_source_persona_detail`) | Intet. Opgave B1 i planen udgår |
+| **B. Teksten skal kunne slettes, før den første liste importeres** (valgt) | Både profilen og bogens tekst om personen forsvinder. Posten nævner ofte andre, og personen kan stå i andres poster; B1 skal have en regel for begge | B1: egen spec, databaseændring og prøve. Beslutningen fra 14/11 ændres for nulevende |
+| **C. Som B, men sletningen bygges først, når nogen beder om det** | Som B, men personen skal vente, mens det bygges | Importen kan begynde. B1 skal så bygges under tidspres. Også her ændres beslutningen fra 14/11 for nulevende |
+
+Slet ikke at gemme posten er fravalgt: så kan påstanden ikke føres tilbage til bogens linje, og kæden tager den ikke imod.
+
+**Hvad B1 skal røre** (læst i `schema.sql` 2026-12-25, ikke prøvet; løsningen står i [B1's design](2026-12-25-sletning-af-bogtekst-design.md)):
+
+- **Teksten** står i `verbatim_text` i fire tabeller: `source_record_occurrence`, `source_observation`, `source_observation_text` og `source_mention`. **Hele** posten står
+  også i importens godkendelse (`reimport_authorization.authorized_elements`) og i hændelsen, der skrev den (`reimport_event.payload`). `interpretation.value` har dele af den.
+- **Værnene** er bygget til det modsatte. De fire tabeller afviser enhver ændring og sletning (`reject_evidence_mutation`), og personsletningens liste over tabeller, den må åbne
+  (`person_purge_tilladte_tabeller`), har med vilje ingen af bogens tekster. Fortrydelsen af en import lader dem også stå.
+  `reimport_event` har sit eget værn (`reject_reimport_writer_mutation`); personsletningen må kun slette de hændelser, der bærer personens id, og godkendelsen bevares bevidst.
+- **Afhængigheder:** forekomsten peger ikke selv på kildeposten; det gør `source_record_anchor_event`. Observationer og omtaler holdes desuden af `source_persona_mention`,
+  `interpretation_observation`, `clause_disposition` og placeringerne. Kontrolsummer af teksten bliver tilbage (`physical_fingerprint`, `after_sha256`), og godkendelsens egen dækker den tekst, der skulle fjernes.
+- **Andre i samme post:** en post nævner ofte ægtefælle, børn og forældre. Der skal en regel for, hvad der bliver stående om dem.
 
 ## 7. Forholdet til Bardenfleth
 
@@ -237,16 +271,15 @@ Tillægget bygges **oven på** det.
 | Aktivering med en levende (D3) | Bardenfleth. Lister giver ingen biografi, så der er ingen kladde at springe over, men aktiveringen er den samme funktion |
 | »Kan leve« for en ægtefælle, og en ny person i en slægt, vi har (mangel 3 og 3a) | Denne spec. Bardenfleths har udtrykkeligt ikke brug for det første |
 | Binding til en kendt person (T2) | Denne spec. Rører `check_import_regel` og `red_apply_reimport_import_godkendelse`, som D1 og D2 også ændrer |
-| Personsletning af den ordrette post (afsnit 6) | Fælles: de poster hos Bardenfleth, der kan handle om nulevende, har samme hul |
+| Personsletning af den ordrette post (afsnit 6) | Fælles: de poster hos Bardenfleth, der kan handle om nulevende, rejser samme spørgsmål. Projektejerens valg af B gælder kun præsenslister |
 
 ## 8. Rækkefølge
 
 1. 7b's første import er kørt i prod, og helst også dens fortrydelsesfrist på 14 dage.
 2. Projektejeren har svaret i arket og afgjort punkterne i afsnit 10.
 3. Bardenfleths databaseændringer er inde.
-4. Personsletningen udvides (afsnit 6).
-5. **Del 1, opdatering** (T1-T8; forberedelsen har her ingen nye personer): bygges og prøves i en syntetisk testbase med opdigtede personer. Udgivelsen i én transaktion og virkningerne i
-   N6 prøves først.
+4. Personsletningen udvides, så bogens tekst fra en præsensliste også kan slettes (afsnit 6).
+5. **Del 1, opdatering** (T1-T8; forberedelsen har her ingen nye personer): bygges og prøves i en syntetisk testbase med opdigtede personer.
 6. **Del 2, oprettelse** (N1-N7): samme sted, oven på del 1.
 7. Kilderække og profil for listen oprettes på en frisk lokal kopi, og listen prøves der. Den læses kun af et script, der viser antal og nøgler.
 8. DDL i prod, kilderækken og derefter **Reventlow 2012-14**. Hvert skridt kræver et særskilt ja.
@@ -290,13 +323,13 @@ Listerne er lagt oven på 1939 én ad gangen, i det lokale værktøj og ikke i d
 - En redaktørs rettelse af forældrenes vielse lukker ikke fortrydelsen af et tillæg, der kun føjede et barn til familien.
 - Fortrydelse på kopien giver databasen tilbage: samme indholds-hash før og efter, bortset fra log og kildeposter.
 - To lister efter hinanden kan fortrydes i omvendt rækkefølge, og den forkerte rækkefølge afvises. En redaktørs valg stopper fortrydelsen med en forklaring.
-- En opdigtet nulevende kan slettes, og den ordrette tekst findes bagefter ingen steder.
+- En opdigtet nulevende kan slettes, og den ordrette tekst fra listen findes bagefter ingen steder i databasen.
 - En opdigtet liste med en levende, en privat, en afdød, en kladde og en `samme_som`-gruppe giver de rigtige afvisninger.
 - 7b's tests og testvektorer er uændrede.
 
 ### Undersøgt i koden 2026-12-24
 
-Læst i `schema.sql`, ikke kørt; det skal bevises i testbasen.
+Læst i `schema.sql`. Rækkerne om udgivelse og aktivering er også kørt i en engangsdatabase 2026-12-25; resten skal bevises i testbasen.
 
 | Led | Uden nye personer |
 |---|---|
@@ -305,9 +338,9 @@ Læst i `schema.sql`, ikke kørt; det skal bevises i testbasen.
 | Dækning af klausuler | Går, når hver post er delt i klausuler som i 7b. Uden dem giver posten et hul, og importen kan ikke blive `skrevet` |
 | Dækning af vielser | **Utæt.** Tælleren (`aegteskab_markoerer`) genkender ikke alle listernes vielser: 168 af 187 i de seks lister, 26 af 31 i 2012-14. 15 af de 19 oversete er et andet ægteskab, hvor bogen kun skriver »2°« og ikke gentager »G.«; ved 3 mangler skilletegnet før »G.«, og 1 har hverken tal eller »m.« lige efter »G.«. Målt på hele poster; databasen tæller pr. klausul, så tallet kan blive lidt anderledes. En overset vielse giver intet hul og ingen fejl |
 | Status `skrevet` (`red_import_skrevet`) | Går. Den kræver en godkendelse og 0 huller, ikke nye personer |
-| Udgivelse i én transaktion | Begin, finalize, `red_import_skrevet` og aktiveringen har ingen spærring mod det. Låsenes rækkefølge skal ændres (T7) |
+| Udgivelse i én transaktion | Går i databasen, prøvet med og uden nye personer. Låsene skal tages først, ellers baglås, og importprogrammet skal ændres (T7) |
 | Aktivering uden nye personer (`import_activate`) | Går. Den sætter `publiceret_at`, også når der er 0 personer og 0 biografier |
-| Fortrydelse (`import_overgang_startstatus`) | Kun fra `delvist skrevet`, `skrevet` og `skjult igen`; `publiceret` skal tilføjes for et tillæg (T7) |
+| Fortrydelse (`import_overgang_startstatus`) | Kun fra `delvist skrevet`, `skrevet` og `skjult igen`. Skjul og fortrydelse i samme transaktion går, så `publiceret` behøver ikke tilføjes (T7) |
 | Fristen (`import_vindue_vurder`) | De 14 dage løber fra `publiceret_at`, som kun aktiveringen sætter; derfor har et tillæg et udgivelsestrin (T7). Vinduet lukker desuden ved ændring af tillæggets egne rækker. En redaktørs nye påstand på et faktum, tillægget oprettede, lukker det ikke, men fortrydelsen afviser den som en indgående henvisning |
 
 **Følge for T4 og T5:** antallet af vielser i et tillæg kontrolleres mod eksportens egen liste og ikke kun mod databasens tæller. Skal tælleren rettes, er det en ændring af
@@ -318,11 +351,11 @@ Læst i `schema.sql`, ikke kørt; det skal bevises i testbasen.
 | Punkt | Forslag |
 |---|---|
 | Skal tillægget være næste mål efter 7b, og skal det både opdatere og oprette? | **Afgjort 2026-12-25: ja** |
-| Må den ordrette post om en nulevende gemmes i `private`, når personsletningen først er udvidet, så den kan fjernes? | Ja, men ikke før. Uden den kan næsten ingen ny person oprettes |
-| Skal bekræftelser skrives, eller kun det nye og ændrede? | Skriv dem: det er dem, der viser, hvor sikker en dato er |
-| Må nye bånd ændre det, gæster ser (N6): en vielse, der skjules, og en afdød med en ny, tom familie? | Ja: det er de regler, der gælder i dag, og arket viser hver familie |
+| **Afgjort 2026-12-25: B.** Gælder beslutningen fra 2026-11-14, om at bogens tekst bliver stående efter en sletning, også præsenslister (A, B eller C i afsnit 6)? | B. En liste handler næsten kun om nulevende. Svaret rammer også den første liste: 48 af de 89 i 2012-14 står som levende |
+| Skal bekræftelser skrives, eller kun det nye og ændrede? | **Afgjort 2026-12-25: skriv dem.** Grunden: det er dem, der viser, hvor sikker en dato er |
+| Må nye bånd ændre det, gæster ser (N6): en vielse, der skjules, og en afdød med en ny, tom familie? | **Afgjort 2026-12-25: vielsen skal blive ved med at være synlig**, når begge ægtefæller er offentlige. Den tomme familie følger reglen i dag |
 
 ## 11. Forslag til linje i `docs/decisions.md`, når punkterne i afsnit 10 er afgjort
 
 »Et tillæg skriver kun nye rækker, ændrer ingen konklusioner og rører aldrig »levende« på en person, vi har. Alt, der kan ses, udgives i én transaktion efter et godkendt ark.
-Nye personer oprettes som levende og private, medmindre bogen viser en død. Den ordrette post om en nulevende gemmes først, når personsletningen kan fjerne den.«
+Nye personer oprettes som levende og private, medmindre bogen viser en død. (Dertil projektejerens valg mellem A, B og C om den ordrette post.)«
