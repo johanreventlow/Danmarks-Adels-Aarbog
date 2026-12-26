@@ -82936,26 +82936,41 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- uden nummer. Kun person og slægt. public_slaegt_personer() og public_person_kreds() sender rækkerne videre; klienten skriver dem aldrig om til
 -- linjer. SECURITY DEFINER, for medlemstabellerne er lukkede for klientrollerne; adgangen er den samme regel som for personen selv. Offentlig, fordi
 -- de to kaldere kører med gæstens rettigheder, og gæsten ikke har USAGE på private. MATERIALIZED: udvælgelsen først, så reglen kun prøves på dem,
--- der mangler en linje.
-CREATE OR REPLACE FUNCTION public.public_slaegtsmedlemmer_uden_linje()
+-- der mangler en linje. Uden liste alle; med liste (højst 600, som kredsens eget loft) kun dem på listen. To grene, fordi »p_person_ids IS NULL OR …«
+-- i én forespørgsel læser hele tabellen: personsidens kald må ikke blive dyrere, når registret vokser.
+CREATE OR REPLACE FUNCTION public.public_slaegtsmedlemmer_uden_linje(p_person_ids bigint[] DEFAULT NULL)
 RETURNS TABLE(person_id bigint, slaegt_id bigint)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 #variable_conflict use_column
 DECLARE v_red boolean:=public.current_rolle()='redaktion';
 BEGIN
+  IF p_person_ids IS NULL THEN
+    RETURN QUERY
+      WITH uden_linje AS MATERIALIZED (
+        SELECT m.person_id,m.slaegt_id,s.status IN ('active','historical') AS vises
+          FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+         WHERE m.membership_kind IN ('agnatic','editorial')
+           AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                            WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id))
+      SELECT u.person_id,u.slaegt_id FROM uden_linje u
+       WHERE (v_red OR (u.vises AND public.entitet_offentlig('person',u.person_id)))
+       ORDER BY 1,2;
+    RETURN;
+  END IF;
+  IF cardinality(p_person_ids)>600 THEN RAISE EXCEPTION 'UDEN_LINJE_STOR' USING ERRCODE='22023'; END IF;
   RETURN QUERY
     WITH uden_linje AS MATERIALIZED (
       SELECT m.person_id,m.slaegt_id,s.status IN ('active','historical') AS vises
         FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
-       WHERE m.membership_kind IN ('agnatic','editorial')
+       WHERE m.membership_kind IN ('agnatic','editorial') AND m.person_id=ANY(p_person_ids)
          AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
                           WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id))
     SELECT u.person_id,u.slaegt_id FROM uden_linje u
      WHERE (v_red OR (u.vises AND public.entitet_offentlig('person',u.person_id)))
      ORDER BY 1,2;
 END $$;
-REVOKE ALL ON FUNCTION public.public_slaegtsmedlemmer_uden_linje() FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.public_slaegtsmedlemmer_uden_linje() TO anon,authenticated;
+REVOKE ALL ON FUNCTION public.public_slaegtsmedlemmer_uden_linje(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_slaegtsmedlemmer_uden_linje(bigint[]) TO anon,authenticated;
 
 CREATE OR REPLACE FUNCTION public.public_person_kreds(p_person_id bigint)
 RETURNS jsonb
@@ -83064,7 +83079,7 @@ BEGIN
     'kilder',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
         SELECT s.id,s.slags,s.titel,s.udgave,s.aar,s.ekstern FROM public.source s) x),
     'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.person_id,u.slaegt_id),'[]')
-        FROM public.public_slaegtsmedlemmer_uden_linje() u WHERE u.person_id=ANY(v_kreds))
+        FROM public.public_slaegtsmedlemmer_uden_linje(v_kreds) u)
   )||v_evidens;
 END $$;
 REVOKE ALL ON FUNCTION public.public_person_kreds(bigint) FROM PUBLIC,anon,authenticated,service_role;

@@ -8,7 +8,7 @@
 \set ON_ERROR_STOP on
 DO $sul_foer$
 BEGIN
-  IF to_regprocedure('public.public_slaegtsmedlemmer_uden_linje()') IS NOT NULL THEN
+  IF EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'public_slaegtsmedlemmer_uden_linje') THEN
     RAISE EXCEPTION 'SUL_FOER_BLOK_FINDES: blokken er allerede lagt på' USING ERRCODE = '55000';
   END IF;
   IF (SELECT count(*) FROM (VALUES ('public.public_person_kreds(bigint)', '30f9a2be8d637122ae67bcf54a4d8cd4'), ('public.public_slaegt_personer()', '4ce3575be40d8f6ea844239f2ef32ec5')) v(sig, md5)

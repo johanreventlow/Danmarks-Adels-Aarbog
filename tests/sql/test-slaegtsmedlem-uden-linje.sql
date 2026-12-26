@@ -53,6 +53,37 @@ SELECT pg_temp.mu_forvent(p, s, i, r) FROM (VALUES
 -- Kredsen har kun sine egne: ægtefællens kreds rummer manden og det synlige barn, ikke de andre.
 SELECT pg_temp.km_forvent('ægtefællens kreds', 'SELECT 1 FROM jsonb_array_elements(public.public_person_kreds(-8014)->''slaegter_uden_linje'')', 2, 4);
 SELECT pg_temp.km_forvent('kredsen for en uden for familien', 'SELECT 1 FROM jsonb_array_elements(public.public_person_kreds(-8004)->''slaegter_uden_linje'')', 1, 1);
+-- Med en liste: samme rækker som uden, begrænset til listen, for hver kalder; NULL i listen og ukendte numre giver intet, og gentagelser giver ikke flere.
+CREATE FUNCTION pg_temp.mu_liste(p_hvad text, p_liste text, p_ikke_red integer, p_red integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_med text := format('SELECT * FROM public.public_slaegtsmedlemmer_uden_linje(%s)', p_liste);
+        v_uden text := format('SELECT * FROM public.public_slaegtsmedlemmer_uden_linje() u WHERE u.person_id = ANY (%s)', p_liste);
+BEGIN
+  PERFORM pg_temp.km_forvent(p_hvad || ' · antal', v_med, p_ikke_red, p_red);
+  PERFORM pg_temp.km_forvent(p_hvad || ' · for meget', format('(%s) EXCEPT ALL (%s)', v_med, v_uden), 0, 0);
+  PERFORM pg_temp.km_forvent(p_hvad || ' · for lidt', format('(%s) EXCEPT ALL (%s)', v_uden, v_med), 0, 0);
+END $$;
+SELECT pg_temp.mu_liste('alle personer', 'ARRAY(SELECT -g::bigint FROM generate_series(8001, 8015) g)', 3, 12);
+SELECT pg_temp.mu_liste('to personer, NULL, en ukendt og en gentagelse', 'ARRAY[-8001, -8007, NULL, -8999, -8001]::bigint[]', 1, 3);
+SELECT pg_temp.mu_liste('kun skjulte', 'ARRAY[-8007, -8008, -8009, -8010, -8011, -8012, -8015]::bigint[]', 0, 7);
+SELECT pg_temp.mu_liste('kun NULL', 'ARRAY[NULL]::bigint[]', 0, 0);
+SELECT pg_temp.mu_liste('tom liste', '''{}''::bigint[]', 0, 0);
+SELECT pg_temp.mu_liste('600 numre', 'ARRAY(SELECT -g::bigint FROM generate_series(8001, 8600) g)', 3, 12);
+SELECT pg_temp.km_forvent('uden liste og med NULL som liste: det samme', '(SELECT * FROM public.public_slaegtsmedlemmer_uden_linje(NULL)) EXCEPT ALL (SELECT * FROM public.public_slaegtsmedlemmer_uden_linje())', 0, 0);
+-- Loftet er kredsens: 601 numre afvises, også når de er NULL, og der er kun én form af funktionen.
+DO $$
+DECLARE v_liste text; v_kode text;
+BEGIN
+  SET LOCAL ROLE anon;
+  FOREACH v_liste IN ARRAY ARRAY['ARRAY(SELECT -g::bigint FROM generate_series(1, 601) g)', 'array_fill(NULL::bigint, ARRAY[601])'] LOOP
+    v_kode := NULL;
+    BEGIN
+      EXECUTE format('SELECT count(*) FROM public.public_slaegtsmedlemmer_uden_linje(%s)', v_liste);
+    EXCEPTION WHEN invalid_parameter_value THEN v_kode := SQLERRM; END;
+    IF v_kode IS DISTINCT FROM 'UDEN_LINJE_STOR' THEN RAISE EXCEPTION 'TEST_FAILED: 601 numre gav %', coalesce(v_kode, 'et svar'); END IF;
+  END LOOP;
+  RESET ROLE;
+  IF (SELECT count(*) FROM pg_proc WHERE proname = 'public_slaegtsmedlemmer_uden_linje') <> 1 THEN RAISE EXCEPTION 'TEST_FAILED: flere former af funktionen'; END IF;
+END $$;
 -- Funktionen giver to kolonner og intet andet, og hver række er en person, kalderen selv kan læse.
 SELECT pg_temp.km_forvent('kun synlige personer', 'SELECT 1 FROM public.public_slaegtsmedlemmer_uden_linje() u WHERE NOT EXISTS (SELECT 1 FROM public.person p WHERE p.id=u.person_id)', 0, 0);
 SELECT pg_temp.km_forvent('kolonnerne', 'SELECT 1 FROM (SELECT to_jsonb(u) j FROM public.public_slaegtsmedlemmer_uden_linje() u) x WHERE NOT (j ?& ARRAY[''person_id'',''slaegt_id''] AND (SELECT count(*) FROM jsonb_object_keys(j))=2)', 0, 0);

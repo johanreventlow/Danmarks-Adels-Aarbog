@@ -30,11 +30,11 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=0aa9f55ef87ebc426e93abf563af7ac7a32265df55ea70204d242429490537a7
-SHA_FOER=a5646343a75d31f0d51dbe98dafaa56d93a2ac7e500efa217cc29e669f965b11
-SHA_FORTRYD=e93d6ac5328615de04456cd6d1c547a76d1edf0849430193a98f29692a6b862b
+SHA_BLOK=8412dbd7bbc680dc383c8583639666744c2b2ee9369ecb6bd72981fa8cf97a82
+SHA_FOER=68255384891322ebb94182ac4b905d9403c8e13b1a7c81fa4ed3e449aeeae6f6
+SHA_FORTRYD=8683ca3b6568ede1851846824c6d136cfa25e9092e7762e862009cddee68bd4a
 SHA_GAEST=0696e7b6eed167e0dbf847c54ef5d8ccce41071832810212e13aeb105ecd817c
-SHA_ENHED=e9dc8547f48c67c0f0e1d82e92044b0e79be9bbe1cfa756cee23818405874707
+SHA_ENHED=e02bde0552da9add1324f3633fc825c7af7451a11bc1c0e2f6e2e10cd565b9e7
 GRAENSE_KALD=1500    # ms, hvert af de to kald som gæst, første gang på en ny forbindelse; en gæst har højst 3 sekunder
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
 FRI_MB=2048          # mindste fri plads til generalprøven
@@ -242,7 +242,7 @@ laeg_paa() {  # <navn>: foer.sql, blokken, verify-enheden og gæstekontrollen i 
 rul_tilbage() {  # <navn>: tilbagerulningen, og at funktionen og feltet er væk, i én transaktion. Må gerne køre, mens en import er åben
   slut_tid fortryd
   transaktion $1 "${START_TID[@]}" -f $T/fortryd.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" \
-    -c "SELECT 'OK vaek: den nye funktion findes ikke længere, og de to kald har ikke feltet' WHERE to_regprocedure('public.public_slaegtsmedlemmer_uden_linje()') IS NULL
+    -c "SELECT 'OK vaek: den nye funktion findes ikke længere, og de to kald har ikke feltet' WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'public_slaegtsmedlemmer_uden_linje')
          AND (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('public_slaegt_personer', 'public_person_kreds') AND strpos(prosrc, 'slaegter_uden_linje') = 0) = 2"
   grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop SUL_OK_MANGLER "den nye funktion eller feltet findes stadig efter $1"
 }

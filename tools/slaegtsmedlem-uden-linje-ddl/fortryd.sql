@@ -116,5 +116,5 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS
     SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende
       FROM public.person p) x))
 $$;
-DROP FUNCTION IF EXISTS public.public_slaegtsmedlemmer_uden_linje();
+DROP FUNCTION IF EXISTS public.public_slaegtsmedlemmer_uden_linje(bigint[]);
 NOTIFY pgrst, 'reload schema';

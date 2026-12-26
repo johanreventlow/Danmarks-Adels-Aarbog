@@ -13786,7 +13786,7 @@ BEGIN
     ('public_person_bio_source_versions(bigint[])'), ('public_person_bio_source_versions_v2(bigint[])'),
     ('public_person_facts(bigint[])'), ('public_person_koordinater_for(bigint[])'), ('public_person_kreds(bigint)'),
     ('public_person_source_coordinates()'),
-    ('public_person_source_coordinates_samlet()'), ('public_slaegt_familier()'), ('public_slaegt_personer()'), ('public_slaegtsmedlemmer_uden_linje()'), ('side_trykt(citation)'), ('slaegtsnavn_normaliser(text)'),
+    ('public_person_source_coordinates_samlet()'), ('public_slaegt_familier()'), ('public_slaegt_personer()'), ('public_slaegtsmedlemmer_uden_linje(bigint[])'), ('side_trykt(citation)'), ('slaegtsnavn_normaliser(text)'),
     ('slaegtsnavn_suffiks_match(text, text)'), ('source_trykt_side(bigint, text)')),
   forventet(l) AS (
     SELECT r||':'||fn FROM begge, (VALUES ('anon'), ('authenticated')) v(r)
@@ -17270,10 +17270,13 @@ END $verify_import_dato_omkring$;
 -- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-slaegtsmedlem-uden-linje.sql og tests/sql/test-person-kreds-622.sh.
 DO $verify_slaegtsmedlem_uden_linje$
 DECLARE
-  v_f regprocedure:=to_regprocedure('public.public_slaegtsmedlemmer_uden_linje()'); v_navn text; v_facit jsonb; v_felt jsonb; v_id bigint; v_antal integer;
+  v_f regprocedure:=to_regprocedure('public.public_slaegtsmedlemmer_uden_linje(bigint[])'); v_navn text; v_facit jsonb; v_felt jsonb; v_id bigint; v_antal integer;
 BEGIN
   IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen mangler'; END IF;
-  IF NOT (SELECT p.prosecdef AND p.provolatile='s' AND l.lanname='plpgsql' AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=pg_catalog']
+  IF (SELECT count(*) FROM pg_proc WHERE proname='public_slaegtsmedlemmer_uden_linje' AND pronamespace='public'::regnamespace)<>1 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen skal findes i præcis én form';
+  END IF;
+  IF NOT (SELECT p.prosecdef AND p.provolatile='s' AND l.lanname='plpgsql' AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=pg_catalog'] AND p.pronargdefaults=1
                  AND pg_get_function_result(p.oid)='TABLE(person_id bigint, slaegt_id bigint)'
             FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid=v_f) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen skal være STABLE, SECURITY DEFINER med search_path=pg_catalog og kun give person og slægt';
@@ -17282,8 +17285,13 @@ BEGIN
         LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
     RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen skal kunne kaldes af anon og authenticated og ingen andre';
   END IF;
-  IF strpos(pg_get_functiondef(v_f),'WHERE (v_red OR (u.vises AND public.entitet_offentlig(''person'',u.person_id)))')=0 THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — adgangsreglen er ændret';
+  -- Adgangsreglen står i begge grene, og der er præcis to; loftet er kredsens.
+  IF (SELECT array_length(string_to_array(prosrc,'WHERE (v_red OR (u.vises AND public.entitet_offentlig(''person'',u.person_id)))'),1)<>3
+          OR array_length(string_to_array(prosrc,'RETURN QUERY'),1)<>3 OR strpos(prosrc,'cardinality(p_person_ids)>600')=0 FROM pg_proc WHERE oid=v_f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — adgangsreglen eller loftet er ændret';
+  END IF;
+  IF (SELECT strpos(prosrc,'public_slaegtsmedlemmer_uden_linje(v_kreds)')=0 FROM pg_proc WHERE oid=to_regprocedure('public.public_person_kreds(bigint)')) IS NOT FALSE THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — personsidens kald skal kun spørge om kredsens egne personer';
   END IF;
   FOREACH v_navn IN ARRAY ARRAY['public.public_slaegt_personer()','public.public_person_kreds(bigint)'] LOOP
     IF (SELECT strpos(prosrc,'''slaegter_uden_linje''')=0 FROM pg_proc WHERE oid=to_regprocedure(v_navn)) IS NOT FALSE THEN
