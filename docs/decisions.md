@@ -27,9 +27,9 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 - **Beslutning (projektejeren):** Bogen nævner hverken deres fødselsår eller død. Var de 18 år ved vielsen, er de mindst 117 år i dag. De oprettes som afdøde.
 - **Afgrænsning:** Gælder kun de ni på den private liste, bundet til filens sha256. Det er ikke en regel for andre bøger. Slægtens egne mulige nulevende er fortsat skjult.
 
-## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
+## BESLUTTET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
 
-**Ikke merget.** Ligger i `livskrydstjek.py`, som ældre udgaver er fælles om. Ingen databaseændring.
+**Merget 26/12 med #901.** Ligger i `livskrydstjek.py`, som ældre udgaver er fælles om. Ingen databaseændring.
 
 - **Problemet:** Modellens fødsels- og dødsår skrives kun som oplysning, når opdelingen læser det samme år. Dens læsning er stram for at beskytte dem, der kan leve, og siger
   »ved ikke« ved ethvert ukendt ord efter årstallet. I Ahlefeldt-bogen stod 150 fødsler og 280 dødsfald derfor kun i teksten, uden at noget var forkert.
@@ -43,6 +43,9 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
   højst 1906 og står før navnet, ses der bort fra navne tidligere i karrieren: da er personen død under alle omstændigheder. Har modellen udeladt året, bruges det sikre år ved
   korset, og findes det ikke, bliver det et kort. Prisen er ni kort mere i DAA 1948. Tilsvarende beviser en
   vielse intet om ægtefællens død, når et årstal i hovedpersonens vielser ligger efter dødsåret, eller hovedpersonen ikke var fyldt 14.
+- **Virkning i Ahlefeldt (DAA 1929), målt 26/12:** 186 dødsår, 67 begravelser og 17 fødsler mere er uafklarede, og 120 poster får et dødskort, som er besvaret efter gennemsyn af bogen.
+  De fleste skyldes steder, regimenter og fyrster nævnt før dødskorset. Fravalgt: en håndbekræftet liste pr. bog, som kunne redde ca. 150 datoer. Den kræver ny fælles kode og et nyt
+  hash-bundet grundlag, og datoerne kan tilføjes ad tillægsvejen (#883) sammen med ægtefællernes dødsår.
 - **Måling:** 206 datoer mere før skærpelsen (89 fødsler og 117 dødsfald). Nyere poster læses som før; de datoer, der mangler, sættes i Redaktionen.
 
 ## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
