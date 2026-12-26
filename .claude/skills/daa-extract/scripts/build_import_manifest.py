@@ -578,11 +578,11 @@ FACT_CREATE_DATOREGEL = "datolaesning-v1"
 
 # B34h: den delte, lukkede »kun dato«-grammatik. Samme udtryk, tegn for tegn, som serverens private.fact_create_har_sted
 # (schema.sql, sektionen 7B L1B). Kun enkelte mellemrum (andet blanktegn => har_sted), ingen \b/\w/\s, kun ASCII-casefold.
-_FC_MARK = r"(?:f\.|fød\.|født|\*|†|d\.|død|døde)"
+_FC_MARK = r"(?:f\.|fød\.|født|\*|†|d\.|død|døde|falden|faldt|dræbt|druknet|druknede|skudt)"
 _FC_NUM = r"[0-9(][0-9/.?()–-]*"
 _FC_MAANED = (r"(?:jan(?:uar)?|feb(?:r(?:uar)?)?|mar(?:ts)?|apr(?:il)?|maj|jun(?:i)?|jul(?:i)?|aug(?:ust)?"
               r"|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?")
-_FC_KVAL = r"(?:ca\.|omkr\.|før|efter|mellem|og)"
+_FC_KVAL = r"(?:ca\.|o\.|omkr\.|før|efter|mellem|og)"
 _FC_TOKEN = rf"(?:{_FC_NUM}|{_FC_MAANED}|{_FC_KVAL})"
 FACT_CREATE_DATO_ALENE = rf"^(?:{_FC_MARK} ?)?{_FC_TOKEN}(?: {_FC_TOKEN})*$"
 _FC_DATO_RE = re.compile(FACT_CREATE_DATO_ALENE, re.IGNORECASE | re.ASCII)
