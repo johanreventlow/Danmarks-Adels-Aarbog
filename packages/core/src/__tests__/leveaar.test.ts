@@ -19,6 +19,13 @@ describe('leveaarForGruppe', () => {
     expect(leveaarForGruppe([R('2'), R('1')])).toEqual({ aar: '', kildeId: '2' }));
 });
 
+describe('et årti i en sammenfoldet persons leveår', () => {
+  it('forbliver et årti', () => {
+    const raekker = [R('1', { doed: "† formentlig i 1550'erne" }), R('2', {})];
+    expect(leveaarForGruppe(raekker).aar).toBe("† formentlig 1550'erne");
+  });
+});
+
 describe('leveaarVirkning', () => {
   it('fødsel på den nyeste fjerner den ældres dødsår', () =>
     expect(leveaarVirkning(aeldreKunDoed, { id: '1', felt: 'foedsel', vaerdi: '1702' }))

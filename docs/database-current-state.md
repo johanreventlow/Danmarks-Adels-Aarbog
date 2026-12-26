@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal; personer, fakta og ændringslog er målt 2026-12-26. Seneste ændring: [§115](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116. Seneste ændring: [§116](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -12,18 +12,18 @@
 
 | Område | I prod |
 |---|---|
-| Personer | 2.362, heraf 137 fra importen af Walstorp, Muggele og Revenfeld (7b), som endnu ikke er udgivet |
-| En gæst ser | 1.726 personer, ingen levende (målt under udrulningen af §113). Resten er skjult for gæster |
-| Slægter og linjer | 1 slægt (Reventlow), 7 linjer |
-| Kilder | 5: DAA 2018-20 (`source` 1, 591 poster), DAA 1939 (`source` 3, 571 poster) og tre uden bogposter (4-6) |
-| Evidens | 9.267 fakta, 12.318 påstande, 11.460 konklusioner |
-| Relationer | 2.837, heraf 798 fra person til gods og 818 `samme_som` |
-| Familier | 816 familier, 2.822 medlemskaber |
-| Tekster | 1.290 narrativer, 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier |
+| Personer | 2.362, heraf 137 fra importen af Walstorp, Muggele og Revenfeld (7b), udgivet 2026-12-26 (målt 2026-12-26) |
+| En gæst ser | 1.726 personer plus de 137 fra importen, ingen levende (målt 2026-12-26 efter udgivelsen). Resten er skjult for gæster |
+| Slægter og linjer | 4 slægter: Reventlow (`active`) og Walstorp, Muggele og Revenfeld (`historical`). Linjer med kode: Reventlow 6, Walstorp 2, Muggele 1, Revenfeld 1; hver slægt har desuden 1 rodrække (målt 2026-12-26) |
+| Kilder | 5: DAA 2018-20 (`source` 1), DAA 1939 (`source` 3) og tre uden bogposter (4-6). 1.287 bogposter i alt (målt 2026-12-26) |
+| Evidens | 9.290 fakta, 12.536 påstande, 11.678 konklusioner, 11.508 kildehenvisninger (målt 2026-12-26) |
+| Relationer | 2.837 (målt 2026-12-26), heraf 798 fra person til gods og 818 `samme_som` (fordelingen målt 2026-12-24) |
+| Familier | 866 familier, 2.979 medlemskaber (målt 2026-12-26) |
+| Tekster | 1.382 narrativer (målt 2026-12-26), 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier (bindinger, hændelser og historier målt 2026-12-24) |
 | Steder og godser | 924 steder, 450 godser |
 | Medier | 217, alle `klar`; bucketen `media` er privat |
-| Ændringslog | 6.900 ændringssæt, 32.767 hændelser |
-| Import af nye slægter (7b) | Funktionerne er i prod; 0 importer kørt |
+| Ændringslog | 7.147 ændringssæt, 33.013 ændringshændelser (målt 2026-12-26) |
+| Import af nye slægter (7b) | 1 import, udgivet 2026-12-26 (§116; målt 2026-12-26). Den kan skjules og udgives igen, men ikke fortrydes |
 | Narrativkontrakt | version 2 |
 | Base | PostgreSQL 17.6, 152 MB, Supabase, EU |
 
@@ -104,7 +104,7 @@ Fjerner ændringen noget, hjemmesiden bruger, skal den nye kode ud først.
 |---|---|
 | Adgang for medlemmer og forskere, samtykke pr. nulevende | Venter på medlemsadgangen; nulevende ses kun af redaktionen |
 | Fast kontrol af alle ordlister | `private.vocab` håndhæves af triggere; ingen fremmednøgle peger på `public.vocab` |
-| Første import af en ny slægt | Kræver projektejerens særskilte ja; se [status](evidensbaseret-genimport/status.md) |
+| Import af flere nye slægter | Kræver projektejerens særskilte ja; se [status](evidensbaseret-genimport/status.md) |
 | Transskription af dokumenter, automatisk hjælp til feedet | Udskudt; se [beslutninger](decisions.md) |
 
 ## Se også

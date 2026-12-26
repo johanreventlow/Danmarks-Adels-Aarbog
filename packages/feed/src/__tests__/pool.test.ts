@@ -251,6 +251,12 @@ describe('buildJubilaeer', () => {
       person('punktSpaend', { born: 1476, foedtSpaend: [1476, 1476] }),
     ]).sort()).toEqual(['aar', 'dag', 'punktSpaend', 'udenTekst']);
   });
+  it('et årti (»i 1570’erne«) er ikke et sikkert år', () => {
+    expect(kinds(buildJubilaeer(mkModel([
+      person('tyve', { died: 1570, doedTekst: "† i 1570'erne" }),
+      person('krum', { born: 1570, foedtTekst: '* i 1570’erne' }),
+    ]), 2020), 'jubilaeum')).toEqual([]);
+  });
   it('forbeholdet gælder kun sin egen side: et sikkert fødselsår giver stadig kort ved usikker død', () => {
     const jub = kinds(buildJubilaeer(mkModel([
       person('p', { born: 1926, foedtTekst: '* 1926', died: 1576, doedTekst: '† efter 1576' }),

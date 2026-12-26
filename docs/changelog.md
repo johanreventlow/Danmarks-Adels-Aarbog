@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-26 — Tre nye slægter kan nu læses: von Walstorp, von Muggele og Revenfeld (7b)
+
+Slægterne fra Danmarks Adels Aarbog 2018-20 er udgivet: 137 personer og 92 biografier, ingen af dem nulevende. Hjemmesiden viser hver slægt for sig
+ved siden af Reventlow. Appen på telefonen viser dem som egne slægter efter næste opdatering af appen.
+
+- Bagefter er køn, forbindelser mellem forældre og børn og enkelte datoer rettet, som importen ikke selv fik med.
+- De tre slægter har endnu ingen indledning.
+- Nogle personer står uden forbindelse til andre, fordi bogen kun formoder, hvilken generation de hører til.
+- En usikker dato kan vises kortere og mere præcist, end bogen har den: »formentlig i 1550'erne« står som »formentlig 1550«.
+- Slægterne kan skjules og udgives igen, men importen kan ikke længere fortrydes.
+
 ## 2026-12-26 — Redaktionen samler linjerne pr. slægt (7b L4)
 
 De nye slægters linjer stod i Redaktionen, som om de hørte til Reventlow. Nu står de under hver sin slægt på både hjemmesiden og telefonen, mærket »Ikke udgivet«.

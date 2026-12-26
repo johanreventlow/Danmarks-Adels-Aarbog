@@ -220,6 +220,25 @@ describe('kortLivsdato — årstal med bogens forbehold', () => {
     expect(kortLivsdato('1678 (?)')).toBe('1678?');
     expect(kortLivsdato('† mellem 1363 og 1364 (før 14. juni)')).toBe('1363/1364');
   });
+  // Et årti er ikke et år: »1550'erne« må ikke blive til »1550«. Bogens apostrof bevares, som den står.
+  test.each([
+    ["† formentlig i 1550'erne", "formentlig 1550'erne"],
+    ['† formentlig i 1550’erne', 'formentlig 1550’erne'],
+    ["i 1550'erne", "1550'erne"],
+    ['† i 1550’erne', '1550’erne'],
+    ["o. 1550'erne", "ca. 1550'erne"],
+    ['o. 1550’erne', 'ca. 1550’erne'],
+    ['† i 1550erne', '1550erne'],
+    ["1550'erne (?)", "1550'erne?"],
+    ["i slutningen af 1550'erne", "1550'erne"],
+    ["1540 eller 1550'erne", "1540 eller 1550'erne"],
+    ["mellem 1540 og 1550'erne", "1540/1550'erne"],
+    ["mellem 1550'erne og 1570", "1550'erne/1570"],
+    ["1540 – 1550'erne", "1540–1550'erne"],
+    ["levede i 1550'erne, men død ikke længe efter", "efter 1550'erne"],
+  ])('et årti bliver ikke til et år: %s', (tekst, ventet) => {
+    expect(kortLivsdato(tekst)).toBe(ventet);
+  });
   test('tekst uden årstal bevares ordret', () => {
     expect(kortLivsdato('† lille')).toBe('lille');
     expect(kortLivsdato('ung')).toBe('ung');
