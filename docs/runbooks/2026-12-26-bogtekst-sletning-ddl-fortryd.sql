@@ -1161,6 +1161,7 @@ DROP FUNCTION private.bogtekst_fundliste(jsonb);
 DROP FUNCTION private.bogtekst_gyldige_udgivelser(jsonb);
 DROP FUNCTION private.bogtekst_idliste(uuid[]);
 DROP FUNCTION private.bogtekst_import_aaben(uuid);
+DROP FUNCTION private.bogtekst_kan_daekkes(text,jsonb);
 DROP FUNCTION private.bogtekst_kilde(text,jsonb);
 DROP FUNCTION private.bogtekst_kildetekst_svar(bigint,uuid[],jsonb,uuid[],jsonb);
 DROP FUNCTION private.bogtekst_kontrol(bigint,uuid[],jsonb);
