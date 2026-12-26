@@ -319,11 +319,11 @@ Blokken følger etape 2's ramme (`SET LOCAL lock_timeout`, `statement_timeout`, 
 Verify-enheden kontrollerer krop, SECURITY DEFINER, STABLE, `search_path` og EXECUTE. Der oprettes ingen tabel, kolonne eller indeks. Køen i Kildepersonaer er under 100, så
 der kommer ingen optælling med i blokken.
 
-- [ ] **Step 1: Skriv testen** i `tests/sql/test-redaktion-seneste.sql` efter mønsteret i `test-tillid-historik.sql`, med opdigtede sæt i egen transaktion: `gaest_afvist` og `medlem_afvist` (42501); `graenser` (0, 51 og NULL giver 22023); `uden_nummer_ikke_med`; `fortrydelse_ikke_egen_raekke`; `flettede_handlinger` (A, B, A, B giver to rækker, hver på én side, med rigtigt `antal`); `alle_sider_uden_overlap`; `udfoldning_viser_alle`, også en anden redaktørs; `delvist_fortrudt`; `familie_og_kilde_i_andre_poster`; `slettet_post_findes_falsk`; `hoejst_ti_andre_poster`; `summary_ikke_i_svaret`; `ingen_saet` giver tom liste og `naeste_foer_id` null; `tekstfortrydelse_er_egen_raekke`; `andre_poster_kun_for_vist_saet`. For navneformerne: `navneformer_gaest_og_medlem_afvist`; `navneformer_pr_sted`; `ingen_navneformer` giver `{}`.
-- [ ] **Step 2:** Expected: FAIL (funktionerne findes ikke). **Step 3:** Læg funktionerne i `schema.sql` og blokken, og opdatér listerne, verify og CI-trinnet.
-- [ ] **Step 4:** Byg en ny lokal base. Expected: testen er grøn, `run-db-verify-disposable.sql` uden `VERIFY_FAILED`, `db-migrations.sql` kan køres to gange, og dækningsguarden `test_ci_sql_r_coverage.py` er grøn.
-- [ ] **Step 5:** Mål på `tests/sql/maal-historik-syntetisk.sql` med numre på alle sæt: første kald i en ny forbindelse, en midterside, en handling med 50 sæt og en side med 60.000 numre i alt. Expected: højst 700 ms hver. (Foreløbigt målt: 66 ms for det første kald med 60.000 numre.) Er et af dem over, stoppes der; et nyt indeks kræver projektejerens ja. Skriv tallene i PR'en.
-- [ ] **Step 6: Commit** `feat(db): læsefunktioner til redaktionens overblik og søgning (#552)`.
+- [x] **Step 1: Skriv testen** i `tests/sql/test-redaktion-seneste.sql` efter mønsteret i `test-tillid-historik.sql`, med opdigtede sæt i egen transaktion: `gaest_afvist` og `medlem_afvist` (42501); `graenser` (0, 51 og NULL giver 22023); `uden_nummer_ikke_med`; `fortrydelse_ikke_egen_raekke`; `flettede_handlinger` (A, B, A, B giver to rækker, hver på én side, med rigtigt `antal`); `alle_sider_uden_overlap`; `udfoldning_viser_alle`, også en anden redaktørs; `delvist_fortrudt`; `familie_og_kilde_i_andre_poster`; `slettet_post_findes_falsk`; `hoejst_ti_andre_poster`; `summary_ikke_i_svaret`; `ingen_saet` giver tom liste og `naeste_foer_id` null; `tekstfortrydelse_er_egen_raekke`; `andre_poster_kun_for_vist_saet`. For navneformerne: `navneformer_gaest_og_medlem_afvist`; `navneformer_pr_sted`; `ingen_navneformer` giver `{}`.
+- [x] **Step 2:** Expected: FAIL (funktionerne findes ikke). **Step 3:** Læg funktionerne i `schema.sql` og blokken, og opdatér listerne, verify og CI-trinnet.
+- [x] **Step 4:** Byg en ny lokal base. Expected: testen er grøn, `run-db-verify-disposable.sql` uden `VERIFY_FAILED`, `db-migrations.sql` kan køres to gange, og dækningsguarden `test_ci_sql_r_coverage.py` er grøn.
+- [x] **Step 5:** Mål på `tests/sql/maal-historik-syntetisk.sql` med numre på alle sæt: første kald i en ny forbindelse, en midterside, en handling med 50 sæt og en side med 60.000 numre i alt. Expected: højst 700 ms hver. (Foreløbigt målt: 66 ms for det første kald med 60.000 numre.) **Målt 26/12:** 54 ms, 65 ms (midterside), 345 ms (50 sæt) og 107 ms (side med 50 sæt); navneformer 12 ms. Er et af dem over, stoppes der; et nyt indeks kræver projektejerens ja. Skriv tallene i PR'en.
+- [x] **Step 6: Commit** `feat(db): læsefunktioner til redaktionens overblik og søgning (#552)`.
 
 ---
 
@@ -333,11 +333,11 @@ der kommer ingen optælling med i blokken.
 - Create: `tests/sql/test-redaktion-etape3-upgrade.sh`, `tools/redaktion-etape3-ddl/{foer.sql,koer-blok.zsh}`, `docs/runbooks/<dato>-redaktion-etape3-ddl.md` og `-fortryd.sql`
 - Modify: `.github/workflows/ci.yml`, `tests/ikke-i-ci.txt`
 
-Bygges efter etape 2's filer. `PROD_SQL` er det commit, hvis SQL er i prod den dag. Kommer en anden databaseændring i prod først, skiftes det, før PR'en merges. Tilbagerulningen fjerner kun
+Bygges efter `fakta-laeseregel`'s filer, som er nyere end etape 2's. Backup og generalprøve bruger den faste sikkerhedskopi. `PROD_SQL` er det commit, hvis SQL er i prod den dag. Kommer en anden databaseændring i prod først, skiftes det, før PR'en merges. Tilbagerulningen fjerner kun
 de to funktioner. Før-kontrollen stopper, hvis en af dem allerede findes med en anden krop, eller hvis `private.historik_side_json`, `private.historik_event_poster` eller
-`private.historik_post_findes` afviger fra repoet. Den ældste af de to opgraderingstests i CI pensioneres efter reglen i `tests/ikke-i-ci.txt`.
+`private.historik_post_findes` afviger fra repoet. Testen af `fakta-laeseregel` pensioneres, fordi den kræver, at dens egen blok står sidst (`tests/ikke-i-ci.txt`).
 
-- [ ] **Step 1:** Skriv opgraderingstesten: blokken to gange på prods SQL svarer til en frisk base; tilbagerulning giver prods katalog; hele `db-verify.sql` er rød før og grøn efter.
+- [x] **Step 1:** Skriv opgraderingstesten: blokken to gange på prods SQL svarer til en frisk base; tilbagerulning giver prods katalog; hele `db-verify.sql` er rød før og grøn efter.
 - [ ] **Step 2:** Hele lokal CI. Expected: grøn. Uafhængigt review af SQL, rettigheder og persondata.
 - [ ] **Step 3: Commit** `feat(db): opgradering, tilbagerulning og runbook til etape 3 (#552)`, push og draft-PR `[MERGE IKKE – prod-DDL først]`.
 - [ ] **Step 4: Prod, fra Mac'en og kun efter projektejerens udtrykkelige ja:** `kopi`, generalprøve på kopien, før-kontrol, blokken, efterkontrol som gæst, medlem og redaktør, og svartid i en ny forbindelse: første kald højst 2 sekunder, medianen af de næste højst 700 ms. Notér i `docs/database-current-state.md` og `docs/database-historik.md`. Merge efter ja.
