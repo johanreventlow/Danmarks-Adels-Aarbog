@@ -1,7 +1,7 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; tal uden er fra før importen af 7b blev skrevet
-> 2026-12-25. Seneste ændring: [§116](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal; fakta er målt 2026-12-26. Tal med egen måledato siger det selv; de øvrige er ikke målt igen
+> ved §116. Seneste ændring: [§116](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -20,11 +20,11 @@
 | Evidens | 9.267 fakta, 12.318 påstande, 11.460 konklusioner |
 | Relationer | 2.837, heraf 798 fra person til gods og 818 `samme_som` |
 | Familier | 866 familier, 2.979 medlemskaber (målt 2026-12-26) |
-| Tekster | 1.382 narrativer (målt 2026-12-26 før udgivelsen, som ikke ændrer antallet), 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier |
+| Tekster | 1.382 narrativer (målt før udgivelsen 2026-12-26, som ikke ændrer antallet), 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier |
 | Steder og godser | 924 steder, 450 godser |
 | Medier | 217, alle `klar`; bucketen `media` er privat |
 | Ændringslog | 7.147 ændringssæt (målt 2026-12-26 efter §116); hændelserne er ikke talt op efter §116 |
-| Import af nye slægter (7b) | 1 import, udgivet 2026-12-26 (§116). Den kan skjules og udgives igen, men ikke fortrydes |
+| Import af nye slægter (7b) | 1 import, udgivet 2026-12-26 (§116; målt 2026-12-26). Den kan skjules og udgives igen, men ikke fortrydes |
 | Narrativkontrakt | version 2 |
 | Base | PostgreSQL 17.6, 152 MB, Supabase, EU |
 

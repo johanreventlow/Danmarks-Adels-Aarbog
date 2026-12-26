@@ -544,11 +544,11 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 
 ## 116. Importen af von Walstorp, von Muggele og Revenfeld (7b) er udgivet — data i prod (2026-12-26)
 
-Kun data, ingen DDL. Importen har nøglen `daa-2018-20-7b-l1a` og dækker de tre slægter fra DAA 2018-20 med 137 nye personer. Projektejeren kørte den
-med `tools/7b-importstart/importstart.py` ([runbook §8.7](runbooks/2026-12-20-7b-l1b-import-ddl.md)).
+Kun data, ingen DDL. Importen har nøglen `daa-2018-20-7b-l1a` og dækker de tre slægter fra DAA 2018-20 med 137 nye personer.
 
 - **Skrevet skjult 2026-12-25** i 25 batches.
-- **Udgivet 2026-12-26** fra commit `db738978c`: 137 personer, 92 biografier og 3 slægter (status `historical`), 0 levende. Der blev taget en
+- **Udgivet 2026-12-26** af projektejeren med `tools/7b-importstart/importstart.py` ([runbook §8.7](runbooks/2026-12-20-7b-l1b-import-ddl.md)) fra commit
+  `db738978c`: 137 personer, 92 biografier og 3 slægter (status `historical`), 0 levende. Der blev taget en
   sikkerhedskopi lige før.
 - **Redaktionel rettelse lige efter,** med `red_*`-funktioner i ét script uden for repoet, prøvet på en kopi først:
   - køn på 110 personer (1 er uden køn),
