@@ -6,7 +6,8 @@
 -- oprettelsesrækker og dødskort. Posterne er opdigtede; hver har ét formål (specifikationen står i pf_scenarie).
 
 -- Én post. p_spec: {key, plac: 'stamtavle'|'ingen', pp: <bool: eksisterende accepteret persona-placering>,
--- interps: [[prædikat, tekst(, status)], ...], form: 'objekt' (ellers S3's JSON-streng)}. Kaldes, mens setup-batchen er åben (skrivelisten).
+-- interps: [[prædikat, tekst(, status(, 'uden_persona'))], ...], form: 'objekt' (ellers S3's JSON-streng)}. Kaldes, mens setup-batchen er åben (skrivelisten).
+-- Arten slås op på prædikatet; hændelser og omtaler får altid objektformen {"raw":..}. 'uden_persona' giver source_persona_id NULL.
 CREATE FUNCTION pg_temp.pf_post(p_src jsonb,p_scheme_entry bigint,p_spec jsonb,p_nr integer) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v_run uuid:=(p_src->>'run')::uuid; v_key text:=(p_spec->>'key')||'/'||p_nr; v_actor uuid:='11000000-0000-0000-0000-00000000ca03';
   v_text text:=coalesce(p_spec->>'text','Postens tekst '||v_key||', opdigtet.'); v_rec uuid; v_occ uuid; v_help uuid; v_header uuid; v_mention uuid;
@@ -109,8 +110,10 @@ BEGIN
     INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,
       value,schema_version,derivation_kind,confidence,status,method,extraction_run_id,
       decided_by,decided_by_name,decided_at,decision_evidence)
-    VALUES (v_id,gen_random_uuid(),1,-990061,v_persona,'property',v_i->>0,
-            CASE WHEN p_spec->>'form'='objekt' THEN jsonb_build_object('raw',v_i->>1) ELSE to_jsonb(v_i->>1) END,'fixture',
+    VALUES (v_id,gen_random_uuid(),1,-990061,CASE WHEN v_i->>3='uden_persona' THEN NULL ELSE v_persona END,
+            (SELECT interpretation_kind FROM private.interpretation_predicate WHERE predicate=v_i->>0),v_i->>0,
+            CASE WHEN p_spec->>'form'='objekt' OR (SELECT interpretation_kind FROM private.interpretation_predicate WHERE predicate=v_i->>0)<>'property'
+                 THEN jsonb_build_object('raw',v_i->>1) ELSE to_jsonb(v_i->>1) END,'fixture',
             'model_inference',0.9,coalesce(v_i->>2,'proposed'),'fixture',v_run,
             CASE WHEN v_i->>2 IS NULL THEN NULL ELSE '11000000-0000-0000-0000-00000000ca03'::uuid END,
             CASE WHEN v_i->>2 IS NULL THEN NULL ELSE 'fixture' END,CASE WHEN v_i->>2 IS NULL THEN NULL ELSE clock_timestamp() END,

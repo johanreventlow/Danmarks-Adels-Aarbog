@@ -46,6 +46,24 @@ describe('fetchFamilieArk', () => {
     await fetchFamilieArk();
     expect(valgt.fact.split(',')).toContain('sted_id');
   });
+
+  it('henter alle citationer, også over 1.000 (#860 R39-09)', async () => {
+    const raekker: Record<string, unknown[]> = {
+      family: [{ id: 1, type: 'vielse' }], fact: [{ id: 5, subjekt_id: 1, faktatype: 'vielse', sted_id: null, place: null }],
+      assertion: [{ id: 7, target_id: 5, date_raw: '1700', date_min: null, date_max: null, uforanderlig: true }],
+      citation: [...Array.from({ length: 1000 }, () => ({ assertion_id: 0, source_id: 1 })), { assertion_id: 7, source_id: 3 }],
+    };
+    vi.mocked(supabase.from).mockImplementation((tabel: string) => {
+      let [fra, til] = [0, 999];
+      const q: Record<string, unknown> = {
+        range: (a: number, b: number) => { [fra, til] = [a, b]; return q; },
+        then: (ok: (r: unknown) => unknown) => Promise.resolve({ data: (raekker[tabel] ?? []).slice(fra, til + 1), error: null }).then(ok),
+      };
+      for (const m of ['select', 'eq', 'in', 'order']) q[m] = () => q;
+      return q as never;
+    });
+    expect((await fetchFamilieArk())[0].begivenheder[0].paastande[0].sourceIds).toEqual([3]);
+  });
 });
 
 describe('byggFamilieArk', () => {

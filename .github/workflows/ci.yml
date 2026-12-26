@@ -582,6 +582,10 @@ jobs:
           createdb -h localhost -U postgres -T reimport_legacy_empty_153 udvaelg_20g
           psql -h localhost -U postgres -d udvaelg_20g -v ON_ERROR_STOP=1 -f tests/sql/import-kontrol/udvaelg-opsaet.sql
           PGHOST=localhost PGUSER=postgres PGDATABASE=udvaelg_20g python3 tests/sql/test-import-udvaelg.py
+          # 7b L2/L3: det læsende udtræk til de lokale værktøjer (egen kopi af databasen).
+          createdb -h localhost -U postgres -T reimport_legacy_empty_153 faktatillaeg
+          psql -h localhost -U postgres -d faktatillaeg -v ON_ERROR_STOP=1 -f tests/sql/import-kontrol/faktatillaeg-opsaet.sql
+          PGHOST=localhost PGUSER=postgres PGDATABASE=faktatillaeg python3 tests/sql/test-faktatillaeg-udtraek.py
           # 7b L1b PR 3 Task 15a: grundlaget for importens overgange (start, skrevet-port, kørselsvagt, låseorden).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=begin_uaendret -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_startstatus -f tests/sql/test-import-fortryd.sql
