@@ -22,7 +22,7 @@ NOEGLER = {
     "personer": {"id", "gruppe", "gruppe_doed", "kanonisk", "staged"},
     "fakta": {"id", "subjekt", "type", "konklusion", "sted_id", "paastande"},
     "familier": {"id", "partnere"},
-    "forhold": {"id", "person_id", "maal", "rolle", "periode", "kilder"},
+    "forhold": {"id", "person_id", "maal", "rolle", "periode", "konklusion", "kilder"},
     "godser": {"id", "navn", "slags", "sted", "sammenlagt_i"},
     "organisationer": {"id", "navn", "slags"},
     "steder": {"id", "former"},
@@ -197,9 +197,12 @@ def main() -> int:
          [("1760", None, True, [-990061]), ("1761", None, False, [])], begr)
     tjek("gruppemedlemmets fakta er med", [f["paastande"][0]["tekst"] for f in u["fakta"] if f["subjekt"] == ["person", -990201]
                                             and f["type"] == "titel"] == ["Aliasgreve"])
-    forhold = sorted((r["maal"], r["rolle"], r["periode"], r["kilder"]) for r in u["forhold"] if r["person_id"] == pid["ft-a"])
-    tjek("forhold", forhold == [(["estate", -990401], "ejer", "1700-10", [-990061]),
-                                (["organisation", -990501], "amtmand", "1720-30", [-990061])], forhold)
+    forhold = sorted((r["maal"], r["rolle"], r["periode"], r["konklusion"] or "", r["kilder"]) for r in u["forhold"]
+                     if r["person_id"] == pid["ft-a"])
+    tjek("forhold", forhold == [(["estate", -990401], "ejer", "1700-10", "afklaret", [-990061]),
+                                (["estate", -990401], "medejer", "1705", "tilbagetrukket", [-990061]),
+                                (["organisation", -990502], "oberst", "1725", "", [-990061]),
+                                (["organisation", -990501], "amtmand", "1720-30", "afklaret", [-990061])], forhold)
     tjek("samme_som er ikke et forhold", all(r["maal"][0] in ("estate", "organisation") for r in u["forhold"]))
 
     # Familier: kun dem, en person i en død gruppe er partner i; familiens fakta kun, når alle partnere er døde.

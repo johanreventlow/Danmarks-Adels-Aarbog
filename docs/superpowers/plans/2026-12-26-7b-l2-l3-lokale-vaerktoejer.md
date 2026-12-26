@@ -81,11 +81,13 @@ I planen er dermed 376 forslag plus de 6 om fødsel og død uden binding: **382*
  "fakta": [{"id": 5, "subjekt": ["person", 1], "type": "titel", "konklusion": "afklaret", "sted_id": null,
             "paastande": [{"id": 7, "tekst": "greve", "dato": null, "valgt": true, "kilder": [-990061]}]}],
  "familier": [{"id": 3, "partnere": [{"id": 1, "doed": true, "navn": "Ib Opdigtsen"}, {"id": 2, "doed": true, "navn": "Else Prøvedatter"}]}],
- "forhold": [{"id": 9, "person_id": 1, "maal": ["estate", 4], "rolle": "ejer", "periode": "1700-10", "kilder": [-990061]}],
+ "forhold": [{"id": 9, "person_id": 1, "maal": ["estate", 4], "rolle": "ejer", "periode": "1700-10", "konklusion": "afklaret", "kilder": [-990061]}],
  "godser": [{"id": 4, "navn": "Prøvegaard", "slags": "gård", "sted": "Opdigt S.", "sammenlagt_i": null}],
  "organisationer": [{"id": 6, "navn": "Prøve Regiment", "slags": "regiment"}],
  "steder": [{"id": 8, "former": ["Prøvekøbing"]}]}
 ```
+
+Et forholds `konklusion` læses som et faktums (`afklaret`, `omstridt`, `forældet`, `tilbagetrukket` eller `null`). Et udtræk uden feltet afvises (`FAKTATILLAEG_UDTRAEK_UGYLDIGT`) og tages igen; svarene i `udsnit.json` er bundet til forslagets `version` og gælder stadig.
 
 `tekst` er `null`, når programmet ikke må eller behøver læse den: forslag uden for planen, på en person, importen ikke oprettede, uden persona (undtagen `lineage.adelsnavn`), på en person eller gruppe, der ikke er død, og vielser, hvor en partner ikke er død.
 
@@ -114,14 +116,16 @@ rækken uden tekst, i denne rækkefølge: en partner, der ikke er død → `PART
 
 - `version` er forslagets `version`, og `hvorfor` er en ikke-tom begrundelse; begge står på svarets yderste niveau, også ved `flere` og `grund`. Mangler versionen, eller afviger den, stopper kørslen med `FAKTATILLAEG_UDSNIT_FORAELDET`. Planen viser `hvorfor` i rækkens `afgjort`.
 - `grund` er `om_en_anden`, `ikke_et_gods`, `intet_embede` (kun embede, hofembede, grad, tjeneste, udnævnelse og afsked), `bliver_i_biografien` eller `samme_som_andet_forslag`. Den sidste, og kun den, har `samme_som`: nøglen på en anden række i samme gruppe,
-  der ender som `skriv` eller `findes_i_forvejen` uden kort (ellers `FAKTATILLAEG_UDSNIT_SAMME_SOM`). En grund kan gives til enhver række, der ellers ville blive skrevet eller være et kort, også til en række, reglerne selv har delt op.
-  En række, der allerede har en grund, beholder sin.
+  der ender som `skriv` eller `findes_i_forvejen` uden kort (ellers `FAKTATILLAEG_UDSNIT_SAMME_SOM`). `ikke_et_gods` kan kun gives til gods (ellers `FAKTATILLAEG_UDSNIT_UGYLDIGT`).
+  Målet for `samme_som` skal være i samme familie af slags (ejerskab og erhvervelse; embede, hofembede, grad, tjeneste, udnævnelse og afsked; ellers samme `slags`) og må være en række, sorteringen selv har lukket som `findes_i_forvejen`.
+  En grund kan gives til en række, der ellers ville blive skrevet eller være et kort, også til en række, reglerne selv har delt op. En række, der allerede har en grund fra sammenligningen, beholder sin. Et svar til en række, sorteringen har lukket, stopper kørslen
+  (`FAKTATILLAEG_UDSNIT_IKKE_AABEN`). En grund lukker heller aldrig en række, hvis tekst er holdt tilbage.
 - Et opdelt svar (`dele` eller `flere`) kan også erstatte reglernes egen opdeling. Et ufuldstændigt svar til en delt række er en fejl.
 - `laest` (valgfrit) er dele, Claude har læst, men ikke kan klippe ordret ud: `{"periode": "1700", "rolle": "oberst"}` ved »s.å.«/»s.m.«, hvor året står tidligere i bogen, en rolle i ejefald eller flertal, eller `sted` fra bogens overskrift (gods, begravelse,
   dåb, vielse). Kun delnavne for den `slags`, ikke-tom tekst, aldrig samme del i både `dele` og `laest`, og et element under `flere` med `laest` har sin egen `hvorfor`. `floruit` deles ikke op, men må have `laest: {"periode": …}`. Et navn, en rolle og en
   ægtefælle har intet årstal. En rolle i `laest` opfylder kravet om rolle; et godsnavn skal stå i `dele`. Planen sammenligner med den læste værdi, og rækken viser `laest`, så arket kan vise den ved siden af bogens ord.
-- `ejerform` (kun gods): `ejer`, `medejer`, `panthaver`, `forpagter` eller `lejer`. Den bliver rollen; uden den er rollen `ejer`.
-- `maal` (gods og embeder, ikke afsked): id'et på et gods eller en organisation i udtrækket, når opslaget ikke selv ramte entydigt. Id'et skal findes, et gods må hverken være `ikke_gods` eller sammenlagt, og opslaget må ikke selv have ramt et andet entydigt mål,
+- `ejerform` (kun gods): `ejer`, `medejer`, `panthaver`, `forpagter` eller `lejer`. Den bliver rollen; uden den er rollen `ejer`. **Siger teksten pant, forlening, leje, forpagtning eller andel** (reglen står som `EJERFORM` eller `FORLENING`, eller ordene findes), **skal hvert sæt have `ejerform`**, ellers `FAKTATILLAEG_UDSNIT_UGYLDIGT`.
+- `maal` (gods og embeder, ikke afsked): id'et på et gods eller en organisation i udtrækket, når opslaget ikke selv ramte entydigt. Id'et skal findes; fandt opslaget flere, skal det være et af dem. Et gods må hverken være `ikke_gods` eller sammenlagt, og opslaget må ikke selv have ramt et andet entydigt mål,
   eller have kaldt bogens navn `ikke_gods` (ellers `FAKTATILLAEG_UDSNIT_MAAL`). Modstrid i sted og art prøves også mod det valgte gods.
 - `art` (kun gods): `gård`, `byejendom`, `grevskab`, `baroni`, `stamhus`, `landsby` eller `null` (ukendt). Bruges kun, når godset er nyt. **Arten på et nyt gods er `null`, medmindre teksten (grevskab, baroni, stamhus) eller svaret giver den; »gård« gættes aldrig.**
   `landsby` findes endnu ikke i vokabularet `estate_slags` og skal tilføjes eller oversættes, før skriveren bygges.
@@ -131,7 +135,7 @@ rækken uden tekst, i denne rækkefølge: en partner, der ikke er død → `PART
 - Et opdelt svar til en række, der ikke sammenlignes (sorteringens grund, ikke død, `unresolved`, vielse uden tekst), og et svar til en nøgle uden for planen stopper kørslen.
 
 **Værnene: intet i `udsnit.json` kommer uden om dem.** Rækken bliver stående som kort, når den ellers ville være `GRUPPEMEDLEM_IKKE_DOEDT`, `PARTNER_IKKE_DOED`, `TRUKKET_TILBAGE`, `UDEN_KONKLUSION`, `ANDEN_VAERDI` eller `FLERE_FAKTA`, eller personen er en
-kladde eller et alias. Ved en række med åbent udsnit ses der efter fakta af samme slags, der ikke er afklaret. Et nyt svar til en delt række må desuden ikke udelade et ægtefællenavn, reglerne ikke kunne holde op mod basen, eller skrive et forhold (eller en
+kladde eller et alias. Ved en række med åbent udsnit, og ved en grad eller tjeneste uden institution, ses der efter fakta og forhold, der ikke er afklaret. Er reglernes eget udfald et kort (også et, der først opstår mellem forslagene: planen uden svar afgør det), og mangler et sæt i svaret en del, som reglerne har i `dele`, bliver kortet stående (`laest` tæller ikke med; en `grund` kan stadig lukke rækken). Et nyt svar må heller ikke skrive et forhold (eller en
 vielse), basen har, på et andet mål (`DELVIS_ENS`). Dobbelt skriv fanges også ved: to ejerformer på samme gods til samme tid, samme år skrevet på to måder, og et valgt `maal`, når personen har forholdet til en anden af opslagets muligheder.
 
 ### Opslag (opgave 4)
@@ -150,12 +154,12 @@ vielse), basen har, på et andet mål (`DELVIS_ENS`). Dobbelt skriv fanges også
 `{"format", "raekker": […], "nye_godser": […], "nye_organisationer": […], "uden_for_planen": {prædikat: antal}, "navne_uden_binding": antal}`.
 
 En række: `noegle`, `slags`, `leverance` (`L2`, `L3` eller `null`), `udfald`, `kode`, `maal` (`["estate", 4]`, `["family", 3]`, `["person", 1]` eller `null`), `dele`, `laest` (`{}`, når intet er læst), `form`, `findes` (id'et på det faktum eller forhold, der allerede er der, ellers `null`),
-`sted_id`, `sted_mangler`, `ejerform` (rollen på et gods, ellers `null`), `afgjort` (svarets `hvorfor`, ellers `null`).
+`sted_id`, `sted_mangler`, `ejerform` (rollen på et gods, ellers `null`), `valgt_maal` (`true`, når `maal` er Claudes valg), `samme_som` (nøglen, ellers `null`), `afgjort` (svarets `hvorfor`, **kun når svaret er brugt**, ellers `null`), `afvist_af_vaern` og `afvist_begrundelse` (`true` og svarets `hvorfor`, når rækken står, som reglerne eller et værn gav den, trods et svar). `findes` er også sat, når tvillingen kun står i basen.
 
 En nøgle besvaret med `flere` er stadig **én række**. Dens `maal`, `dele`, `laest`, `form`, `findes`, `sted_id` og `ejerform` er `null`, `sted_mangler` er `false`, og den har `delresultater`: en liste i svarets rækkefølge med `udfald`, `kode`, `maal`, `dele`, `laest`,
-`form`, `findes`, `sted_id`, `sted_mangler`, `ejerform` og `afgjort` (sættets egen `hvorfor`). Rækkens `udfald` og `kode` er det værste delresultats: `kort` før `skriv` før `grund`.
+`form`, `findes`, `sted_id`, `sted_mangler`, `ejerform`, `valgt_maal`, `samme_som`, `afgjort` (sættets egen `hvorfor`, ellers svarets), `afvist_af_vaern` og `afvist_begrundelse`. På selve rækken er `samme_som` `null` og `valgt_maal` `false`; `afgjort` og de to `afvist`-felter samler delresultaternes; er ét delresultat afvist, er rækkens `afgjort` `null`. Rækkens `udfald` og `kode` er det værste delresultats: `kort` før `skriv` før `grund`.
 
-En linje i `nye_godser` har `navn`, `art`, `sted` (`null`, når rækkerne nævner forskellige steder), `ligner` og `noegler`; i `nye_organisationer` `navn`, `efter_rolle`, `ligner` og `noegler`. Gentagelser (`samme_som_andet_forslag`) tæller med i linjen.
+En linje i `nye_godser` har `navn`, `art`, `sted` (`null`, når rækkerne nævner forskellige steder), `ligner`, `noegler` og `delresultater`; i `nye_organisationer` `navn`, `efter_rolle`, `ligner`, `noegler` og `delresultater`. `delresultater` er `{}`, undtagen for en nøgle besvaret med flere sæt: `{"i-1": [1]}` peger på pladsen (fra 0) i rækkens `delresultater`. Gentagelser (`samme_som_andet_forslag`) tæller med i linjen.
 
 | `udfald` | `kode` |
 |---|---|
@@ -184,6 +188,7 @@ En linje i `nye_godser` har `navn`, `art`, `sted` (`null`, når rækkerne nævne
 - Nye organisationer, hvis tal er forskellige (»kong Ib 7.« og »kong Ib 4.«, også romertal), er forskellige: de er aldrig kort alene af den grund.
 - `ligner` for en ny organisation viser også navne, hvor alle ordene i det ene findes i det andet, med »karakt.« og »virkl.« skrevet ud. Kun visning: det afgør intet.
 - Et næsten ens gods mærket `ikke_gods` vises i `ligner`, men afgør intet.
+- `tjek_daekning` stopper med `FAKTATILLAEG_DOBBELT_SKRIV`, hvis to `skriv` af gods eller embede har samme gruppe, mål (eller nyt navn), rolle og periode.
 - `plan` overskriver en gammel `plan.json` med en ugyldig markering, før den begynder.
 
 Planen er en oversigt over, hvad vi ved. **Den er ikke et manifest og kan ikke skrives i databasen.**

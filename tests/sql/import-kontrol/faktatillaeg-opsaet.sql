@@ -153,8 +153,9 @@ BEGIN
     INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('fact',v_f,v_a,p_status);
   END IF;
 END $$;
--- Et ejerforhold eller embede med påstand, kilde og konklusion.
-CREATE FUNCTION pg_temp.ft_forhold(p_person bigint,p_type text,p_maal bigint,p_rolle text,p_periode text) RETURNS void
+-- Et ejerforhold eller embede med påstand, kilde og (medmindre p_status er NULL) konklusion.
+CREATE FUNCTION pg_temp.ft_forhold(p_person bigint,p_type text,p_maal bigint,p_rolle text,p_periode text,
+  p_status text DEFAULT 'afklaret') RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE v_r bigint; v_a bigint;
 BEGIN
@@ -162,14 +163,18 @@ BEGIN
     VALUES ('person',p_person,p_type,p_maal,p_rolle,p_periode) RETURNING id INTO v_r;
   INSERT INTO public.assertion(target_type,target_id) VALUES ('relation',v_r) RETURNING id INTO v_a;
   INSERT INTO public.citation(assertion_id,source_id) VALUES (v_a,-990061);
-  INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('relation',v_r,v_a,'afklaret');
+  IF p_status IS NOT NULL THEN
+    INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('relation',v_r,v_a,p_status);
+  END IF;
 END $$;
 
 SELECT pg_temp.ft_fakta('person',id,'titel','Trukketgreve','tilbagetrukket'),
        pg_temp.ft_fakta('person',id,'titel','Uafgjortgreve',NULL),
        pg_temp.ft_fakta('person',id,'begravelse',NULL,'afklaret','1760',-990302),
        pg_temp.ft_forhold(id,'estate',-990401,'ejer','1700-10'),
-       pg_temp.ft_forhold(id,'organisation',-990501,'amtmand','1720-30')
+       pg_temp.ft_forhold(id,'organisation',-990501,'amtmand','1720-30'),
+       pg_temp.ft_forhold(id,'estate',-990401,'medejer','1705','tilbagetrukket'),
+       pg_temp.ft_forhold(id,'organisation',-990502,'oberst','1725',NULL)
   FROM ft_person WHERE noegle='ft-a' \g /dev/null
 -- Anden påstand på begravelsen, uden kilde og ikke valgt.
 INSERT INTO public.assertion(target_type,target_id,date_raw)

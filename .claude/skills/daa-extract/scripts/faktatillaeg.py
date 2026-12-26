@@ -12,7 +12,7 @@ en kladde eller et alias. Så holdes forslagene op mod hinanden (kun inden for s
 gentagelser, titel mod embede, embede mod udnævnelse og afsked. Til sidst prøver `tjek_daekning` den færdige plan.
 
 udsnit.json: hvert svar bærer forslagets `version` og en `hvorfor` på yderste niveau, også ved `flere` og `grund`;
-rækken viser den som `afgjort`. `laest` er dele, Claude har læst, men ikke kan klippe ud af teksten; planen
+rækken viser den som `afgjort`, når svaret er brugt, ellers `afvist_af_vaern`. `laest` er dele, Claude har læst, men ikke kan klippe ud af teksten; planen
 sammenligner med dem, og rækken viser dem. Et opdelt svar kan erstatte reglernes opdeling og kan vælge `ejerform`,
 `maal` og `art`; en `grund` kan gives til enhver række, der ellers ville blive skrevet eller være et kort. Ingen af
 delene kommer uden om værnene (`_vaern`): levende eller private, kladde og alias, og basens egne oplysninger.
@@ -57,7 +57,8 @@ KODER = {
               "om_en_anden", "ikke_et_gods", "intet_embede", "ikke_bygget", "afvist"),
 }
 _VAERST = ("kort", "skriv", "grund")  # en række med flere delresultater får det første af disse, den har
-_FELTER = ("udfald", "kode", "maal", "dele", "laest", "form", "findes", "sted_id", "sted_mangler", "ejerform", "afgjort")
+_FELTER = ("udfald", "kode", "maal", "dele", "laest", "form", "findes", "sted_id", "sted_mangler", "ejerform", "afgjort",
+           "valgt_maal", "samme_som", "afvist_af_vaern", "afvist_begrundelse")
 # Kort, ingen afgørelse i udsnit.json kan fjerne: dem afgør kun projektejeren (kladde og alias ses på personen).
 _VAERNEDE = ("GRUPPEMEDLEM_IKKE_DOEDT", "PARTNER_IKKE_DOED", "TRUKKET_TILBAGE", "UDEN_KONKLUSION", "ANDEN_VAERDI",
              "FLERE_FAKTA")
@@ -250,6 +251,7 @@ def _slutaar(periode: str | None) -> int | None:
 
 class _Db:
     def __init__(self, udtraek: dict):
+        self.kort_efter_reglerne: set = set()
         self.udtraek = udtraek
         self.kilde = udtraek["source_id"]
         self.personer = {p["id"]: p for p in udtraek["personer"]}
@@ -304,7 +306,9 @@ class _Post:
     rolle: str = ""  # normaliseret; kun gods og embeder
     nyt: dict | None = None  # linjen til »nye godser« eller »nye organisationer«
     ejerform: str | None = None  # kun godser; bliver til rollen
-    afgjort: str | None = None  # Claudes »hvorfor«
+    afgjort: str | None = None  # Claudes »hvorfor«, når afgørelsen er brugt
+    afvist_af_vaern: bool = False  # rækken står, som reglerne gav den, trods et svar
+    afvist_begrundelse: str | None = None
     valgt_maal: int | None = None  # Claudes valg i udsnit.json
     valgt_art: str | None = None
     samme_som: str | None = None  # nøglen, en »samme_som_andet_forslag« fra Claude peger på
@@ -463,6 +467,14 @@ def _vielse(p: _Post, db: _Db) -> None:
 # ---------------------------------------------------------------- godser, embeder og afskeder
 
 
+def _uafklaret(raekker: list) -> str | None:
+    """Koden, når et af fakta eller forholdene ikke er afklaret."""
+    konklusioner = {x["konklusion"] for x in raekker} - {"afklaret"}
+    if not konklusioner:
+        return None
+    return "TRUKKET_TILBAGE" if "tilbagetrukket" in konklusioner else "UDEN_KONKLUSION"
+
+
 def _mod_forhold(p: _Post, db: _Db) -> bool:
     """Sammenlign med personens forhold til samme mål. False: der er ingen."""
     egne = [r for r in db.forhold(p.gruppe, p.maal[0]) if r["maal"] == p.maal]
@@ -470,6 +482,11 @@ def _mod_forhold(p: _Post, db: _Db) -> bool:
     ens = [r for r in samme_rolle if _norm_periode(r["periode"]) == _norm_periode(p.del_("periode"))]
     if not egne:
         return False
+    if kode := _uafklaret(egne):  # et trukket eller uafgjort forhold bekræftes aldrig
+        tvivl = [r for r in egne if r["konklusion"] != "afklaret"]
+        p.findes = tvivl[0]["id"] if len(tvivl) == 1 else None
+        p.kort(kode)
+        return True
     if len(ens) > 1:
         p.kort("FLERE_FAKTA")
         return True
@@ -491,9 +508,9 @@ def _ligner_ikke_gods(navn: str, sted: str | None, db: _Db) -> set:
 
 
 def _tjek_valgt(p: _Post, svar: dict, lovlige) -> None:
-    """Claude må kun vælge et mål, der findes, og ikke, når opslaget selv ramte et andet entydigt."""
+    """Claude må kun vælge et mål, der findes: ét af opslagets, når det fandt flere, og intet andet, når det ramte ét."""
     if (p.valgt_maal not in lovlige or svar["udfald"] == "ikke_gods"
-            or (svar["udfald"] == "et_hit" and svar["ids"] != [p.valgt_maal])):
+            or (svar["udfald"] in ("et_hit", "flere") and p.valgt_maal not in svar["ids"])):
         raise PlanFejl("FAKTATILLAEG_UDSNIT_MAAL")
 
 
@@ -521,6 +538,12 @@ def _valgt_gods(p: _Post, svar: dict, navn: str, sted: str | None, db: _Db) -> N
         p.skriv("NY")
 
 
+def _gods_gruppering(navn: str) -> str:
+    """Navnet, et nyt gods samles under."""
+    bog = faktatillaeg_opslag._gods_navn(_uden_slutpunktum(navn))
+    return faktatillaeg_opslag._uden_artsord(bog.noegle) or bog.noegle
+
+
 def _gods(p: _Post, db: _Db) -> None:
     navn, sted = p.del_("navn"), p.del_("sted")
     opslagsnavn = _uden_slutpunktum(navn)
@@ -540,7 +563,7 @@ def _gods(p: _Post, db: _Db) -> None:
             p.skriv("NY")
     else:
         bog = faktatillaeg_opslag._gods_navn(opslagsnavn)
-        p.nyt = {"art_liste": "nye_godser", "gruppering": faktatillaeg_opslag._uden_artsord(bog.noegle) or bog.noegle,
+        p.nyt = {"art_liste": "nye_godser", "gruppering": _gods_gruppering(navn),
                  "noegle": bog.noegle, "sted": sted, "navn": navn, "ligner": svar["ligner"],
                  # Arten gættes aldrig: opslagets »gård« er kun en standardværdi.
                  "art": p.valgt_art or (bog.art if bog.art in faktatillaeg_opslag._F.MAJORAT else None)}
@@ -632,11 +655,11 @@ def _svarsaet(slags: str, tekst: str, svar) -> list | None:
     return svar.get("flere", [svar])
 
 
-def _delt(p: _Post, saet: list, db: _Db) -> list:
+def _delt(p: _Post, saet: list, hvorfor: str, db: _Db) -> list:
     """Én post pr. sæt, sammenlignet med databasen."""
     poster = [replace(p, nr=nr, dele={k: list(v) for k, v in x["dele"].items()}, form=x.get("form"),
                       laest=dict(x.get("laest", {})), ejerform=x.get("ejerform"), valgt_maal=x.get("maal"),
-                      valgt_art=x.get("art"), afgjort=x.get("hvorfor"))
+                      valgt_art=x.get("art"), afgjort=x.get("hvorfor") or hvorfor)
               for nr, x in enumerate(saet)]
     for x in poster:
         _sammenlign(x, db)
@@ -656,10 +679,10 @@ def _vaern(p: _Post, db: _Db) -> str | None:
     # Er rækken aldrig sammenlignet (åbent udsnit), ses der efter her.
     fakta = ([x for fid, _ in familier for x in db.fakta("family", (fid,), "vielse")] if p.slags == "vielse"
              else db.fakta("person", p.gruppe, p.slags))
-    uafklaret = {x["konklusion"] for x in fakta} - {"afklaret"}
-    if not uafklaret:
-        return None
-    return "TRUKKET_TILBAGE" if "tilbagetrukket" in uafklaret else "UDEN_KONKLUSION"
+    art = "estate" if p.slags in _GODS else "organisation" if p.slags in (*_EMBEDE, "afsked") else None
+    if art and p.kode in ("AABENT_UDSNIT", "UAFKLARET", "AFSKED_ALENE"):
+        fakta = fakta + [r for r in db.forhold(p.gruppe, art) if not p.rolle or _norm_tekst(r["rolle"]) == p.rolle]
+    return _uafklaret(fakta + _tvillinger_i_basen(p, db))
 
 
 def _ikke_et_andet_sted(poster: list, base: _Post) -> None:
@@ -673,18 +696,26 @@ def _ikke_et_andet_sted(poster: list, base: _Post) -> None:
             p.kort("DELVIS_ENS")
 
 
+def _afvis(p: _Post, hvorfor: str) -> _Post:
+    """Svaret bruges ikke; rækken siger det og viser begrundelsen."""
+    p.afvist_af_vaern, p.afvist_begrundelse = True, hvorfor
+    return p
+
+
 def _med_grund(p: _Post, svar: dict, db: _Db) -> _Post:
     """Claudes grund oven på det udfald, rækken ellers fik."""
     if p.udfald == "grund":
-        return p
+        return _afvis(p, svar["hvorfor"])
     if kode := _vaern(p, db):
         p.kort(kode)
-        return p
+        return _afvis(p, svar["hvorfor"])
+    if p.tekst is None:  # ingen kan have læst en tekst, udtrækket holdt tilbage
+        return _afvis(p, svar["hvorfor"])
     if p.kode == "GODS_MODSTRID":
         p.tvivl_maal = p.maal  # tvivlen om godset gælder stadig de andre rækker
     p.grund(svar["grund"])
     p.maal = p.nyt = p.findes = None
-    p.samme_som = svar.get("samme_som")
+    p.samme_som, p.afgjort = svar.get("samme_som"), svar["hvorfor"]
     return p
 
 
@@ -706,8 +737,10 @@ def _afgoer(forslag: dict, raekke: dict, udsnit: dict, db: _Db) -> list:
         return faerdig(p)
 
     if raekke["kode"]:
+        if svar is not None:  # sorteringen har lukket rækken: et svar må ikke falde bort i stilhed
+            raise PlanFejl("FAKTATILLAEG_UDSNIT_IKKE_AABEN")
         p.grund(raekke["kode"])
-        return uden_opdeling()
+        return [p]
     person = db.personer.get(p.person_id)
     if person is None:
         raise PlanFejl("FAKTATILLAEG_UDTRAEK_UGYLDIGT")
@@ -725,7 +758,7 @@ def _afgoer(forslag: dict, raekke: dict, udsnit: dict, db: _Db) -> list:
         raise PlanFejl("FAKTATILLAEG_TEKST_MANGLER")
     if _er_tom(_nfc(p.tekst)):
         p.kort("UAFKLARET")  # »–« eller »?« siger intet, og der er intet at dele op
-        return faerdig(p)
+        return faerdig(p) if delsvar is None else [_afvis(p, delsvar["hvorfor"])]
 
     regel = faktatillaeg_udsnit.del_op(p.slags, p.tekst)
     if regel["aaben"] is None:
@@ -738,11 +771,12 @@ def _afgoer(forslag: dict, raekke: dict, udsnit: dict, db: _Db) -> list:
             raise PlanFejl("FAKTATILLAEG_UDSNIT_UGYLDIGT")
         if kode := _vaern(base, db):  # et nyt svar må ikke lave kortet om
             base.kort(kode)
-            return [base]
-        poster = _delt(p, saet, db)
-        if (base.kode in ("AEGTEFAELLE_ANDET_NAVN", "AEGTEFAELLE_UDEN_NAVN")
-                and any(x.del_("aegtefaelle") is None for x in poster)):
-            return [base]  # et navn, der ikke kunne holdes op mod basen, må ikke bare udelades
+            return [_afvis(base, delsvar["hvorfor"])]
+        # Reglens kort bygger på alle dens dele: et svar, der udelader en af dem, løser det ikke.
+        if ((base.udfald == "kort" or p.noegle in db.kort_efter_reglerne)
+                and any(set(base.dele) - set(x["dele"]) for x in saet)):
+            return [_afvis(base, delsvar["hvorfor"])]
+        poster = _delt(p, saet, delsvar["hvorfor"], db)
         if base.kode in ("findes_i_forvejen", "BEKRAEFTER"):
             _ikke_et_andet_sted(poster, base)
         return poster
@@ -750,7 +784,10 @@ def _afgoer(forslag: dict, raekke: dict, udsnit: dict, db: _Db) -> list:
     if saet is None:
         p.kort("AABENT_UDSNIT")
         return faerdig(p)
-    return _delt(p, saet, db)
+    if (p.slags in _GODS and any(not x.get("ejerform") for x in saet)
+            and (regel["aaben"] in ("EJERFORM", "FORLENING") or faktatillaeg_udsnit.kraever_ejerform(p.tekst))):
+        raise PlanFejl("FAKTATILLAEG_UDSNIT_UGYLDIGT")  # pant og forlening må ikke stille blive til »ejer«
+    return _delt(p, saet, delsvar["hvorfor"], db)
 
 
 # ---------------------------------------------------------------- forslagene mod hinanden
@@ -772,6 +809,9 @@ def _kladder_og_alias(poster: list, db: _Db) -> None:
     for p in poster:
         if p.udfald == "skriv" and (db.personer[p.person_id]["staged"] or not db.personer[p.person_id]["kanonisk"]):
             p.kort("PERSON_KLADDE_ELLER_ALIAS")
+            if p.afgjort:
+                _afvis(p, p.afgjort)
+                p.afgjort = None
 
 
 def _klumper(poster, noegle) -> list:
@@ -915,6 +955,16 @@ def _uden_institution(p: _Post) -> bool:
     return p.slags in _EMBEDE and not p.del_("navn") and p.valgt_maal is None
 
 
+def _tvillinger_i_basen(p: _Post, db: _Db) -> list:
+    """Forholdene i basen, en grad eller tjeneste uden institution kan være: samme rolle, en institution, passende tid."""
+    if p.slags not in ("grad", "tjeneste") or not _uden_institution(p):
+        return []
+    periode = _norm_periode(p.del_("periode"))
+    return [r for r in db.forhold(p.gruppe, "organisation")
+            if _norm_tekst(r["rolle"]) == p.rolle and (not periode or _norm_periode(r["periode"]) == periode)
+            and _norm_tekst(db.organisationer.get(r["maal"][1])) != p.rolle]
+
+
 def _tvillinger(poster: list, db: _Db) -> None:
     """En grad eller tjeneste uden institution er samme oplysning som den ene, der nævner den."""
     for p in poster:
@@ -926,9 +976,11 @@ def _tvillinger(poster: list, db: _Db) -> None:
         def passer(anden: str | None) -> bool:
             return not periode or _norm_periode(anden) == periode
 
-        maal = {tuple(r["maal"]) for r in db.forhold(p.gruppe, "organisation")
-                if _norm_tekst(r["rolle"]) == p.rolle and passer(r["periode"])
-                and _norm_tekst(db.organisationer.get(r["maal"][1])) != p.rolle}
+        i_basen = _tvillinger_i_basen(p, db)
+        if kode := _uafklaret(i_basen):
+            p.kort(kode)
+            continue
+        maal = {tuple(r["maal"]) for r in i_basen}
         egne = [q for q in poster
                 if q.slags in _EMBEDE and q.gruppe == p.gruppe and q.rolle == p.rolle and q.del_("navn")
                 and (q.udfald != "grund" or q.kode in ("findes_i_forvejen", "samme_som_andet_forslag"))
@@ -936,7 +988,8 @@ def _tvillinger(poster: list, db: _Db) -> None:
         maal |= {_maalnoegle(q) if q.maal or q.nyt else ("?", q.noegle, q.nr) for q in egne}
         if len(maal) == 1 and not any(q.udfald == "kort" for q in egne):
             p.grund("samme_som_andet_forslag")
-            p.maal = p.nyt = p.findes = None
+            p.maal = p.nyt = None
+            p.findes = i_basen[0]["id"] if not egne and len(i_basen) == 1 else None  # tvillingen står kun i basen
 
 
 def _gentagne_forhold(poster: list, db: _Db) -> None:
@@ -1006,46 +1059,65 @@ def _afskeder(poster: list, db: _Db) -> None:
         aar = faktatillaeg_udsnit._aarstal(p.del_("periode") or "")
         if not aar:
             continue
-        kendte = [(db.organisationer.get(r["maal"][1], ""), r["periode"])
+        kendte = [(db.organisationer.get(r["maal"][1], ""), r["periode"], r["konklusion"])
                   for r in db.forhold(p.gruppe, "organisation") if _norm_tekst(r["rolle"]) == p.rolle]
-        kendte += [(x.del_("navn") or x.del_("rolle"), x.del_("periode")) for x in poster
+        kendte += [(x.del_("navn") or x.del_("rolle"), x.del_("periode"), "afklaret") for x in poster
                    if x.slags in _EMBEDE and x.udfald == "skriv" and x.gruppe == p.gruppe and x.rolle == p.rolle]
         navn = p.del_("navn")
-        if any(_slutaar(periode) == aar[-1] and (navn is None or _orgnoegle(org) == _orgnoegle(navn))
-               for org, periode in kendte):
+        passer = [{"konklusion": konklusion} for org, periode, konklusion in kendte
+                  if _slutaar(periode) == aar[-1] and (navn is None or _orgnoegle(org) == _orgnoegle(navn))]
+        if kode := _uafklaret(passer):
+            p.kort(kode)
+        elif passer:
             p.grund("samme_som_andet_forslag")
 
 
 # ---------------------------------------------------------------- planen
 
 
-def _tjek_samme_som(pr_noegle: dict) -> None:
-    """Claudes »samme som« skal pege på en anden række i gruppen, der skrives eller allerede findes, uden kort."""
+def _slagsfamilie(slags: str) -> str:
+    return "gods" if slags in _GODS else "embede" if slags in (*_EMBEDE, "afsked") else slags
+
+
+def _tjek_samme_som(pr_noegle: dict, db: _Db) -> None:
+    """Claudes »samme som« skal pege på en anden række af samme familie af slags i gruppen, der skrives eller allerede
+    findes (også lukket af sorteringen), uden kort."""
     for noegle, egne in pr_noegle.items():
         for p in egne:
             if p.samme_som is None:
                 continue
             maal = pr_noegle.get(p.samme_som, [])
-            if (p.samme_som == noegle or not maal or maal[0].gruppe != p.gruppe
+            person = db.personer.get(maal[0].person_id) if maal else None
+            if (p.samme_som == noegle or person is None or tuple(sorted(person["gruppe"])) != p.gruppe
+                    or _slagsfamilie(maal[0].slags) != _slagsfamilie(p.slags)
                     or any(q.udfald == "kort" for q in maal)
                     or not any(q.udfald == "skriv" or q.kode == "findes_i_forvejen" for q in maal)):
                 raise PlanFejl("FAKTATILLAEG_UDSNIT_SAMME_SOM")
+
+
+def _felter(p: _Post) -> dict:
+    return {**{f: getattr(p, f) for f in _FELTER}, "valgt_maal": p.valgt_maal is not None}
 
 
 def _raekke(poster: list) -> dict:
     hoved = poster[0]
     ud = {"noegle": hoved.noegle, "slags": hoved.slags, "leverance": hoved.leverance}
     if len(poster) == 1:
-        return {**ud, **{f: getattr(hoved, f) for f in _FELTER}}
+        return {**ud, **_felter(hoved)}
     vaerst = min(poster, key=lambda p: (_VAERST.index(p.udfald), p.nr))
-    return {**ud, "udfald": vaerst.udfald, "kode": vaerst.kode, "maal": None, "dele": None, "laest": None, "form": None,
-            "findes": None,
-            "sted_id": None, "sted_mangler": False, "ejerform": None, "afgjort": None,
-            "delresultater": [{f: getattr(p, f) for f in _FELTER} for p in poster]}
+    tomme = {**dict.fromkeys(_FELTER), "sted_mangler": False, "valgt_maal": False, "afvist_af_vaern": False}
+    fra_svaret = {f: next((getattr(p, f) for p in poster if getattr(p, f)), None)
+                  for f in ("afgjort", "afvist_begrundelse")}
+    if any(p.afvist_af_vaern for p in poster):
+        fra_svaret["afgjort"] = None  # er ét sæt afvist, er svaret ikke brugt som givet
+    return {**ud, **tomme, **fra_svaret, "udfald": vaerst.udfald, "kode": vaerst.kode,
+            "afvist_af_vaern": any(p.afvist_af_vaern for p in poster),
+            "delresultater": [_felter(p) for p in poster]}
 
 
-def _nye(poster: list, art_liste: str) -> list:
-    """Én linje pr. nyt navn med det, alle rækkerne ved, også gentagelserne."""
+def _nye(poster: list, art_liste: str, flere: set) -> list:
+    """Én linje pr. nyt navn med det, alle rækkerne ved, også gentagelserne. `delresultater` siger for en nøgle med
+    flere sæt, hvilke af dem linjen hører til."""
     egne = [p for p in poster if p.nyt and p.nyt["art_liste"] == art_liste
             and (p.udfald != "grund" or (p.kode == "samme_som_andet_forslag"
                                          and not (p.slags in _EMBEDE and p.rolle in ADELS_TITLER)))]
@@ -1056,11 +1128,13 @@ def _nye(poster: list, art_liste: str) -> list:
         linje = {"navn": g[0].nyt["navn"]}
         if art_liste == "nye_godser":
             steder = {_norm_tekst(p.nyt["sted"]): p.nyt["sted"] for p in g if p.nyt["sted"]}
-            linje |= {"art": next((p.nyt["art"] for p in g if p.nyt["art"]), None), "sted": next(iter(steder.values())) if len(steder) == 1 else None}
+            linje |= {"art": next((p.nyt["art"] for p in g if p.nyt["art"]), None),
+                      "sted": next(iter(steder.values())) if len(steder) == 1 else None}
         else:
             linje |= {"efter_rolle": g[0].nyt["efter_rolle"]}
-        linje |= {"ligner": sorted({i for p in g for i in p.nyt["ligner"]}),
-                  "noegler": sorted({p.noegle for p in g})}
+        noegler = sorted({p.noegle for p in g})
+        linje |= {"ligner": sorted({i for p in g for i in p.nyt["ligner"]}), "noegler": noegler,
+                  "delresultater": {n: sorted(p.nr for p in g if p.noegle == n) for n in noegler if n in flere}}
         linjer.append(linje)
     return linjer
 
@@ -1085,6 +1159,9 @@ def laeg_plan(udtraek: dict, udsnit: dict) -> dict:
         raise PlanFejl("FAKTATILLAEG_UDSNIT_IKKE_AABEN")
 
     db = _Db(udtraek)
+    if any("grund" not in svar for svar in udsnit.values()):
+        # »Reglernes kort« er også dem, der først opstår mellem forslagene: planen uden svar siger hvilke.
+        db.kort_efter_reglerne = {r["noegle"] for r in laeg_plan(udtraek, {})["raekker"] if r["udfald"] == "kort"}
     pr_noegle = {f["noegle"]: _afgoer(f, sorteret["raekker"][f["noegle"]], udsnit, db)
                  for f in forslag if f["noegle"] in sorteret["raekker"]}
     poster = [p for egne in pr_noegle.values() for p in egne]
@@ -1100,18 +1177,34 @@ def laeg_plan(udtraek: dict, udsnit: dict) -> dict:
     _to_roller(poster)
     _titler_mod_embeder(poster)
     _afskeder(poster, db)
-    _tjek_samme_som(pr_noegle)  # til sidst: målets udfald er først endeligt her
+    _tjek_samme_som(pr_noegle, db)  # til sidst: målets udfald er først endeligt her
+    flere = {n for n, egne in pr_noegle.items() if len(egne) > 1}
 
     plan = {
         "format": FORMAT_PLAN,
-        "raekker": [{**_raekke(egne), "afgjort": udsnit.get(n, {}).get("hvorfor")} for n, egne in pr_noegle.items()],
-        "nye_godser": _nye(poster, "nye_godser"),
-        "nye_organisationer": _nye(poster, "nye_organisationer"),
+        "raekker": [_raekke(egne) for egne in pr_noegle.values()],
+        "nye_godser": _nye(poster, "nye_godser", flere),
+        "nye_organisationer": _nye(poster, "nye_organisationer", flere),
         "uden_for_planen": sorteret["uden_for_planen"],
         "navne_uden_binding": sorteret["navne_uden_binding"],
     }
     tjek_daekning(udtraek, plan)
     return plan
+
+
+def _forholdsnoegle(tekst: str, slags: str, raekke: dict, gruppe) -> tuple:
+    """Hvad et `skriv` af et gods eller embede bliver til: gruppe, mål, rolle og periode."""
+    def vaerdi(navn: str) -> str | None:
+        if navn in raekke["laest"]:
+            return raekke["laest"][navn]
+        v = raekke["dele"].get(navn)
+        return tekst[v[0]:v[1]] if v else None
+
+    gods, navn = slags in _GODS, vaerdi("navn")
+    rolle = raekke["ejerform"] if gods else _norm_tekst(vaerdi("rolle"))
+    maal = tuple(raekke["maal"]) if raekke["maal"] else (
+        "ny", _gods_gruppering(navn) if gods else _orgnoegle(navn or vaerdi("rolle")))
+    return tuple(sorted(gruppe)), gods, maal, rolle, _norm_periode(vaerdi("periode"))
 
 
 def tjek_daekning(udtraek: dict, plan: dict) -> None:
@@ -1128,6 +1221,7 @@ def tjek_daekning(udtraek: dict, plan: dict) -> None:
         raise PlanFejl("FAKTATILLAEG_KODE_UKENDT")
 
     db = _Db(udtraek)
+    skrevne: set = set()
     for r, x in udfald:
         if x["udfald"] != "skriv" or "delresultater" in x:
             continue
@@ -1144,6 +1238,11 @@ def tjek_daekning(udtraek: dict, plan: dict) -> None:
             raise PlanFejl("FAKTATILLAEG_PERSON_KLADDE")
         if not person["kanonisk"]:
             raise PlanFejl("FAKTATILLAEG_PERSON_ALIAS")
+        if r["slags"] in (*_GODS, *_EMBEDE):
+            noegle = _forholdsnoegle(forslag[r["noegle"]]["tekst"], r["slags"], x, person["gruppe"])
+            if noegle in skrevne:
+                raise PlanFejl("FAKTATILLAEG_DOBBELT_SKRIV")
+            skrevne.add(noegle)
 
 
 def taellinger(udtraek: dict, plan: dict) -> dict:
@@ -1191,7 +1290,9 @@ def _laes_udtraek(data: bytes | str) -> dict:
     kode = "FAKTATILLAEG_UDTRAEK_UGYLDIGT"
     d = _json(data, kode)
     if not (isinstance(d, dict) and d.get("format") == FORMAT_UDTRAEK and type(d.get("source_id")) is int
-            and type(d.get("udeladt_ikke_doed")) is int and all(isinstance(d.get(k), list) for k in _LISTER)):
+            and type(d.get("udeladt_ikke_doed")) is int and all(isinstance(d.get(k), list) for k in _LISTER)
+            # Et udtræk fra før forholdene fik konklusion må tages igen.
+            and all(isinstance(r, dict) and "konklusion" in r for r in d["forhold"])):
         raise PlanFejl(kode)
     return d
 

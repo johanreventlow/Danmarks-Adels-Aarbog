@@ -122,11 +122,12 @@ fakta AS (
       OR (ft.subjekt_type = 'family' AND ft.subjekt_id IN
             (SELECT family_id FROM part GROUP BY family_id HAVING bool_and(doed) AND count(DISTINCT menneske) >= 2))),
 forhold AS (
-  SELECT r.id, r.subjekt_id, r.objekt_type, r.objekt_id, r.rolle, r.periode_raw,
+  SELECT r.id, r.subjekt_id, r.objekt_type, r.objekt_id, r.rolle, r.periode_raw, co.status AS konklusion,
          (SELECT coalesce(jsonb_agg(DISTINCT c.source_id ORDER BY c.source_id), '[]'::jsonb)
             FROM public.assertion a JOIN public.citation c ON c.assertion_id = a.id AND c.source_id IS NOT NULL
            WHERE a.target_type = 'relation' AND a.target_id = r.id) AS kilder
     FROM public.relation r
+    LEFT JOIN public.conclusion co ON co.target_type = 'relation' AND co.target_id = r.id
    WHERE r.subjekt_type = 'person' AND r.subjekt_id IN (SELECT id FROM doede)
      AND r.objekt_type IN ('estate', 'organisation')),
 -- Et sted slås op på sit navn og på de navneformer, der må bruges til opslag (spec 2026-12-10, steder-navneform).
@@ -164,7 +165,7 @@ SELECT jsonb_build_object(
       ORDER BY fam.id), '[]'::jsonb) FROM fam),
   'forhold', (SELECT coalesce(jsonb_agg(jsonb_build_object(
         'id', x.id, 'person_id', x.subjekt_id, 'maal', jsonb_build_array(x.objekt_type, x.objekt_id), 'rolle', x.rolle,
-        'periode', x.periode_raw, 'kilder', x.kilder)
+'periode', x.periode_raw, 'konklusion', x.konklusion, 'kilder', x.kilder)
       ORDER BY x.id), '[]'::jsonb) FROM forhold x),
   'godser', (SELECT coalesce(jsonb_agg(jsonb_build_object(
         'id', e.id, 'navn', e.navn, 'slags', e.slags, 'sted', pl.navn,

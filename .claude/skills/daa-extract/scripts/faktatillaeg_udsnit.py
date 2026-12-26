@@ -13,7 +13,7 @@ import unicodedata
 from pathlib import Path
 from typing import NamedTuple
 
-__all__ = ["AABEN", "DELE", "GRUNDE", "UdsnitFejl", "del_op", "tjek_udsnit"]
+__all__ = ["AABEN", "DELE", "GRUNDE", "UdsnitFejl", "del_op", "kraever_ejerform", "tjek_udsnit"]
 
 
 def _indlaes(navn: str, mappe: str, fil: str):
@@ -279,6 +279,21 @@ _GODSENDELSE = re.compile(
 # Sammensat len (»Prøvelen«) er en forlening, ikke et ejerforhold; »-dalen«, »-møllen« o.l. er ikke len.
 _LEN_SAMMENSAT = re.compile(r"\b\w+(?:(?<!l)(?<!da)(?<!de)(?<!ki)(?<!sa)len|lehn)\b")
 _BROEK = re.compile(r"[½⅓¼⅔¾]|(?<![0-9/])(?:1/[234]|2/3|3/4)(?![0-9/])")
+
+
+def kraever_ejerform(tekst: str) -> bool:
+    """Siger teksten pant, forlening, leje, forpagtning eller andel? Reglen standser ved det første, den ikke kan læse
+    (»i pant s.å.« giver koden REST), så ordene søges for sig. Et ord med stort tæller kun, når det selv er et af dem
+    (»Pantegaard« er ikke pant)."""
+    ordlister = (_FORLENING, _EJERFORM_EKSTRA, _EJERFORMSORD)
+    ordene = []
+    for o in re.findall(rf"(?:{_BOGSTAV})+", unicodedata.normalize("NFC", tekst)):
+        lille = _norm(o)
+        if not o[0].isupper() or any(liste.fullmatch(lille) for liste in ordlister):
+            ordene.append(lille)
+    smaa = " ".join(ordene)
+    return bool(_BROEK.search(tekst) or _FORLENING.search(smaa) or _LEN_SAMMENSAT.search(_norm(tekst))
+                or _EJERFORM_EKSTRA.search(smaa) or _regler.foreslaa_rolle(smaa).periode is not None)
 
 
 def _godsnavn(r: _Raekke, i: int) -> tuple[int, bool]:
@@ -714,6 +729,7 @@ def _gyldigt(slags: str, tekst: str, udsnit: dict) -> bool:
         grund, samme = udsnit["grund"], udsnit.get("samme_som")
         return (set(udsnit) <= {"grund", "hvorfor", "samme_som"} and grund in GRUNDE
                 and (grund != "intet_embede" or slags in _EMBEDSSLAGS)
+                and (grund != "ikke_et_gods" or slags in _GODSSLAGS)
                 and ("samme_som" in udsnit) == (grund == "samme_som_andet_forslag")
                 and ("samme_som" not in udsnit or (isinstance(samme, str) and bool(samme))))
     if "flere" in udsnit:  # flere godser eller embeder i samme forslag, hvert sæt for sig

@@ -46,9 +46,9 @@ def faktum(fid, type_, tekst=None, dato=None, konklusion="afklaret", subjekt=("p
             "paastande": paastande or [paastand(fid * 10, tekst, dato, True, kilder)]}
 
 
-def forhold(rid, maal, rolle, periode=None, person_id=1, kilder=(ANDEN,)):
+def forhold(rid, maal, rolle, periode=None, person_id=1, kilder=(ANDEN,), konklusion="afklaret"):
     return {"id": rid, "person_id": person_id, "maal": list(maal), "rolle": rolle, "periode": periode,
-            "kilder": list(kilder)}
+            "kilder": list(kilder), "konklusion": konklusion}
 
 
 def partner(pid, navn, doed=True):
@@ -128,7 +128,8 @@ def test_intet_af_typen_er_ny():
     r = raekke(laeg(udtraek(TITEL)), "i-1")
     assert r == {"noegle": "i-1", "slags": "titel", "leverance": "L2", "udfald": "skriv", "kode": "NY",
                  "maal": ["person", 1], "dele": {}, "laest": {}, "form": None, "findes": None, "sted_id": None, "sted_mangler": False,
-                 "ejerform": None, "afgjort": None}
+                 "ejerform": None, "afgjort": None, "valgt_maal": False, "samme_som": None,
+                 "afvist_af_vaern": False, "afvist_begrundelse": None}
 
 
 def test_planens_format():
@@ -609,7 +610,7 @@ def test_to_forslag_til_samme_ukendte_gods_giver_en_linje():
                         godser=[gods(4, "Prøvegård")]))
     assert (udfald(plan, "i-1"), udfald(plan, "i-2")) == (("skriv", "NYT_GODS"),) * 2
     assert plan["nye_godser"] == [{"navn": "Prøvegaard", "art": None, "sted": None, "ligner": [4],
-                                   "noegler": ["i-1", "i-2"]}]
+                                   "noegler": ["i-1", "i-2"], "delresultater": {}}]
     assert raekke(plan, "i-1")["maal"] is None
 
 
@@ -665,8 +666,8 @@ def test_ny_organisation_efter_bogen_og_efter_rollen():
                         f("i-2", "person.rank", "oberst 1700")))
     assert (udfald(plan, "i-1"), udfald(plan, "i-2")) == (("skriv", "NY_ORGANISATION"),) * 2
     assert plan["nye_organisationer"] == [
-        {"navn": "Prøveamt", "efter_rolle": False, "ligner": [], "noegler": ["i-1"]},
-        {"navn": "oberst", "efter_rolle": True, "ligner": [], "noegler": ["i-2"]}]
+        {"navn": "Prøveamt", "efter_rolle": False, "ligner": [], "noegler": ["i-1"], "delresultater": {}},
+        {"navn": "oberst", "efter_rolle": True, "ligner": [], "noegler": ["i-2"], "delresultater": {}}]
 
 
 def test_to_forslag_til_samme_ukendte_organisation_giver_en_linje():
@@ -1704,7 +1705,7 @@ def g(kode="om_en_anden", **mere):
     return {"grund": kode, "hvorfor": "Claude har læst posten", **mere}
 
 
-@pytest.mark.parametrize("kode", ["om_en_anden", "ikke_et_gods", "bliver_i_biografien"])
+@pytest.mark.parametrize("kode", ["om_en_anden", "bliver_i_biografien"])
 def test_grund_til_en_raekke_reglerne_selv_har_delt_op(kode):
     r = raekke(laeg(udtraek(TITEL), {"i-1": g(kode)}), "i-1")
     assert (r["udfald"], r["kode"], r["maal"], r["afgjort"]) == ("grund", kode, None, "Claude har læst posten")
@@ -1849,7 +1850,7 @@ FLOR = f("i-1", "person.floruit", "1700-30")
 def test_vaern_en_laest_periode_kommer_ikke_uden_om_basen(db, kode):
     svar = {"i-1": {"dele": {}, "laest": {"periode": "1710-30"}}}
     r = raekke(laeg(udtraek(FLOR, fakta=[db]), svar), "i-1")
-    assert (r["udfald"], r["kode"], r["laest"], r["afgjort"]) == ("kort", kode, {}, "opdigtet")
+    assert (r["udfald"], r["kode"], r["laest"], r["afgjort"], r["afvist_af_vaern"]) == ("kort", kode, {}, None, True)
 
 
 @pytest.mark.parametrize("svar", [
@@ -2096,3 +2097,286 @@ def test_vaern_en_aegtefaelle_uden_navn_i_basen_kan_ikke_omgaas():
     fam = [familie(50, IB, partner(2, None))]
     assert et(x, familier=fam) == kort("AEGTEFAELLE_UDEN_NAVN")
     assert et(x, udsnit={"i-1": {"dele": {"dato": [3, 7]}}}, familier=fam) == kort("AEGTEFAELLE_UDEN_NAVN")
+
+
+# ---------------------------------------------------------------- pant og forlening kræver en ejerform
+
+
+@pytest.mark.parametrize("tekst, dele", [
+    ("Prøvegaard i pant 1700", {"navn": [0, 10], "periode": [18, 22]}),
+    ("forlenet med Prøvegaard 1700", {"navn": [13, 23], "periode": [24, 28]}),
+    ("Prøvegaard i pant s.å.", {"navn": [0, 10]}),           # reglerne standser ved »s.å.«, ikke ved pantet
+    ("Pant i Prøvegaard s.m.", {"navn": [7, 17]}),
+])
+def test_pant_og_forlening_uden_ejerform_stopper(tekst, dele):
+    x = f("i-1", "person.estate", tekst)
+    for svar in ({"dele": dele}, {"flere": [{"dele": dele, "ejerform": "panthaver"}, {"dele": dele}]}):
+        with pytest.raises(ft.PlanFejl, match="^FAKTATILLAEG_UDSNIT_UGYLDIGT$"):
+            laeg(udtraek(x), {"i-1": svar})
+    r = raekke(laeg(udtraek(x), {"i-1": {"dele": dele, "ejerform": "panthaver"}}), "i-1")
+    assert (r["udfald"], r["ejerform"]) == ("skriv", "panthaver")
+    assert et(x, udsnit={"i-1": {"grund": "bliver_i_biografien"}}) == grund("bliver_i_biografien")
+
+
+def test_en_gaard_der_hedder_noget_med_pant_kraever_ingen_ejerform():
+    x = f("i-1", "person.estate", "Pantegaard og Opdigtsholm 1700")
+    assert et(x, udsnit={"i-1": {"dele": {"navn": [0, 10]}}})[0] == "skriv"
+
+
+# ---------------------------------------------------------------- et nyt svar må ikke udelade det, reglen holdt op mod basen
+
+
+GAARD_1700 = [forhold(9, ("estate", 4), "ejer", "1700-10")]
+
+
+@pytest.mark.parametrize("x, svar, db, kode", [
+    (f("i-1", "event.marriage", "g. 3. maj 1700 m. Anna Prøvesen"),
+     {"dele": {"dato": [3, 14]}, "laest": {"aegtefaelle": "Else Prøvedatter"}}, {"familier": FAM},
+     "AEGTEFAELLE_ANDET_NAVN"),
+    (f("i-1", "person.estate", "til Prøvegaard 1700-20"),
+     {"dele": {"navn": [4, 14]}, "laest": {"periode": "1700-10"}},
+     {"godser": HOVED, "forhold": GAARD_1700}, "ANDEN_PERIODE"),
+    (f("i-1", "person.estate", "til Prøvegaard, Test S. 1700"), {"dele": {"navn": [4, 14], "periode": [24, 28]}},
+     {"godser": [gods(4, "Prøvegaard", sted="Opdigt S.")]}, "GODS_MODSTRID"),
+    (f("i-1", "person.estate", "til Prøvegaard, Test S. 1700"),
+     {"dele": {"navn": [4, 14], "periode": [24, 28]}, "maal": 4},
+     {"godser": [gods(4, "Prøvegaard", sted="Opdigt S.")]}, "GODS_MODSTRID"),
+])
+def test_reglens_kort_staar_naar_svaret_mangler_en_del(x, svar, db, kode):
+    assert et(x, **db) == kort(kode)
+    r = raekke(laeg(udtraek(x, **db), {"i-1": svar}), "i-1")
+    assert (r["udfald"], r["kode"], r["laest"], r["afgjort"], r["afvist_af_vaern"], r["afvist_begrundelse"]) == \
+        ("kort", kode, {}, None, True, "opdigtet")
+    assert et(x, udsnit={"i-1": {"grund": "om_en_anden"}}, **db) == grund("om_en_anden")
+
+
+def test_et_svar_med_alle_reglens_dele_bruges():
+    x = f("i-1", "person.estate", "til Prøvegaard 1700-20")
+    svar = {"i-1": {"dele": {"navn": [4, 14], "periode": [15, 22]}, "maal": 4}}
+    db = {"godser": [gods(4, "Prøvegaard", sted="Opdigt S."), gods(5, "Prøvegaard", sted="Test S.")]}
+    r = raekke(laeg(udtraek(x, **db), svar), "i-1")
+    assert (r["kode"], r["afgjort"], r["afvist_af_vaern"], r["valgt_maal"]) == ("NY", "opdigtet", False, True)
+
+
+# ---------------------------------------------------------------- valgt mål og »samme som«
+
+
+def test_maal_skal_staa_blandt_opslagets_muligheder():
+    with pytest.raises(ft.PlanFejl, match="^FAKTATILLAEG_UDSNIT_MAAL$"):
+        laeg(udtraek(EJET, godser=[*TO_ENS, gods(99, "Heltandet")]), {"i-1": {**NAVN_AAR, "maal": 99}})
+    x = f("i-1", "person.office", "amtmand i Prøveamt 1700")
+    orgs = [org(6, "Prøveamt"), org(7, "Prøveamt"), org(77, "Heltandet Kollegium")]
+    dele = {"dele": {"rolle": [0, 7], "navn": [10, 18], "periode": [19, 23]}}
+    with pytest.raises(ft.PlanFejl, match="^FAKTATILLAEG_UDSNIT_MAAL$"):
+        laeg(udtraek(x, organisationer=orgs), {"i-1": {**dele, "maal": 77}})
+
+
+def test_valgt_maal_vises_kun_naar_claude_valgte():
+    assert raekke(laeg(udtraek(EJET, godser=HOVED)), "i-1")["valgt_maal"] is False
+    plan = laeg(udtraek(EJET, godser=TO_ENS), {"i-1": {"flere": [{**NAVN_AAR, "maal": 5}, {**NAVN_AAR, "maal": 5}]}})
+    r = raekke(plan, "i-1")
+    assert [d["valgt_maal"] for d in r["delresultater"]] == [True, True] and r["valgt_maal"] is False
+
+
+def test_samme_som_staar_i_planen():
+    r = raekke(laeg(udtraek(TITEL, BARON), {"i-2": samme_som("i-1")}), "i-2")
+    assert (r["samme_som"], r["afgjort"]) == ("i-1", "Claude har læst posten")
+    assert raekke(laeg(udtraek(TITEL, BARON)), "i-2")["samme_som"] is None
+
+
+@pytest.mark.parametrize("maal, kilde, lovligt", [
+    (f("i-1", "person.title", "greve"), f("i-2", "person.estate", "Prøvegaard 1700"), False),
+    (f("i-1", "person.title", "greve"), f("i-2", "person.rank", "kaptajn 1700"), False),
+    (f("i-1", "person.estate", "Prøvegaard 1700"), f("i-2", "event.acquisition", "købte Prøvegaard 1700"), True),
+    (f("i-1", "person.office", "amtmand 1700"), f("i-2", "event.appointment", "udnævnt til amtmand 1700"), True),
+    (f("i-1", "person.office", "amtmand 1700"), f("i-2", "event.dismissal", "afsked som amtmand 1710"), True),
+    (f("i-1", "person.title", "greve"), f("i-2", "person.floruit", "1700-30"), False),
+])
+def test_samme_som_kun_inden_for_samme_familie_af_slags(maal, kilde, lovligt):
+    u = udtraek(maal, kilde)
+    if lovligt:
+        assert udfald(laeg(u, {"i-2": samme_som("i-1")}), "i-2") == SAMME
+    else:
+        with pytest.raises(ft.PlanFejl, match="^FAKTATILLAEG_UDSNIT_SAMME_SOM$"):
+            laeg(u, {"i-2": samme_som("i-1")})
+
+
+def test_samme_som_en_raekke_sorteringen_har_lukket():
+    bundet = f("i-1", "person.title", "greve", har_binding=True)
+    assert et(bundet) == FINDES
+    assert udfald(laeg(udtraek(bundet, BARON), {"i-2": samme_som("i-1")}), "i-2") == SAMME
+    with pytest.raises(ft.PlanFejl, match="^FAKTATILLAEG_UDSNIT_SAMME_SOM$"):
+        laeg(udtraek(f("i-1", "person.title", "greve", person_id=2, har_binding=True), BARON), {"i-2": samme_som("i-1")})
+
+
+def test_en_grund_paa_en_raekke_sorteringen_har_lukket_stopper():
+    bundet = f("i-1", "person.title", "greve", har_binding=True)
+    with pytest.raises(ft.PlanFejl, match="^FAKTATILLAEG_UDSNIT_IKKE_AABEN$"):
+        laeg(udtraek(bundet), {"i-1": {"grund": "om_en_anden"}})
+
+
+# ---------------------------------------------------------------- tvillingen i basen
+
+
+def test_tvilling_kun_i_basen_saetter_findes():
+    x = rang("i-1", "kaptajn")
+    db = [forhold(9, ("organisation", 6), "kaptajn", "1700")]
+    r = raekke(laeg(udtraek(x, organisationer=[REG], forhold=db)), "i-1")
+    assert (r["kode"], r["findes"]) == ("samme_som_andet_forslag", 9)
+    to = [*db, forhold(10, ("organisation", 6), "kaptajn", "1710")]
+    assert raekke(laeg(udtraek(x, organisationer=[REG], forhold=to)), "i-1")["findes"] is None
+    begge = laeg(udtraek(x, rang("i-2", "kaptajn i Prøve Regiment 1700"), organisationer=[REG], forhold=db))
+    assert raekke(begge, "i-1")["findes"] is None
+
+
+# ---------------------------------------------------------------- afviste og brugte afgørelser
+
+
+@pytest.mark.parametrize("x, svar, db", [
+    (TITEL, {"grund": "om_en_anden"}, {"fakta": [faktum(5, "titel", "Baron", konklusion="tilbagetrukket")]}),
+    (TITEL, {"grund": "om_en_anden"}, {"fakta": [faktum(5, "titel", "greve", kilder=(BOG,))]}),
+    (TITEL, {"grund": "om_en_anden"}, {"personer": [person(1, staged=True)]}),
+    (TITEL, {"grund": "om_en_anden"}, {"personer": [person(1, doed=False)]}),
+    (FLOR, {"dele": {}, "laest": {"periode": "1710"}}, {"fakta": [faktum(5, "floruit", "1710-30")]}),
+    (f("i-1", "person.title", "?"), {"dele": {}}, {}),
+])
+def test_en_afvist_afgoerelse_vises_som_afvist(x, svar, db):
+    r = raekke(laeg(udtraek(x, **db), {"i-1": svar}), "i-1")
+    assert (r["afgjort"], r["afvist_af_vaern"], r["afvist_begrundelse"]) == (None, True, "opdigtet")
+
+
+def test_et_stadig_aabent_svar_er_hverken_brugt_eller_afvist():
+    r = raekke(laeg(udtraek(AABEN), {"i-1": {"dele": {}}}), "i-1")
+    assert (r["kode"], r["afgjort"], r["afvist_af_vaern"]) == ("AABENT_UDSNIT", None, False)
+
+
+# ---------------------------------------------------------------- forhold, der ikke er afklaret
+
+
+IKKE_AFKLARET = [("tilbagetrukket", "TRUKKET_TILBAGE"), (None, "UDEN_KONKLUSION"), ("omstridt", "UDEN_KONKLUSION")]
+
+
+@pytest.mark.parametrize("konklusion, kode", IKKE_AFKLARET)
+@pytest.mark.parametrize("kilder", [(BOG,), (ANDEN,)])
+@pytest.mark.parametrize("x, maal, rolle, db", [
+    (EJET, ("estate", 4), "ejer", {"godser": HOVED}),
+    (f("i-1", "person.office", "amtmand i Prøveamt 1700"), ("organisation", 6), "amtmand",
+     {"organisationer": [org(6, "Prøveamt")]}),
+])
+def test_et_forhold_der_ikke_er_afklaret_bekraeftes_aldrig(konklusion, kode, kilder, x, maal, rolle, db):
+    forh = [forhold(9, maal, rolle, "1700", kilder=kilder, konklusion=konklusion)]
+    r = raekke(laeg(udtraek(x, forhold=forh, **db)), "i-1")
+    assert (r["udfald"], r["kode"], r["findes"]) == ("kort", kode, 9)
+    assert et(x, udsnit={"i-1": {"grund": "om_en_anden"}}, forhold=forh, **db) == kort(kode)
+
+
+@pytest.mark.parametrize("konklusion, kode", IKKE_AFKLARET)
+def test_en_tvilling_i_basen_der_ikke_er_afklaret_loeser_intet(konklusion, kode):
+    db = [forhold(9, ("organisation", 6), "kaptajn", "1700", konklusion=konklusion)]
+    assert et(rang("i-1", "kaptajn"), organisationer=[REG], forhold=db) == kort(kode)
+
+
+def test_en_afsked_lukkes_ikke_af_et_trukket_forhold():
+    x = f("i-1", "event.dismissal", "afsked som amtmand 1710")
+    db = [forhold(9, ("organisation", 6), "amtmand", "1700-10", konklusion="tilbagetrukket")]
+    assert et(x, organisationer=[org(6, "Prøveamt")], forhold=db) == kort("TRUKKET_TILBAGE")
+
+
+def test_grund_paa_et_aabent_gods_med_et_trukket_forhold():
+    db = [forhold(9, ("estate", 4), "ejer", "1700", konklusion="tilbagetrukket")]
+    assert et(AABEN, udsnit={"i-1": {"grund": "om_en_anden"}}, godser=HOVED, forhold=db) == kort("TRUKKET_TILBAGE")
+
+
+def test_et_udtraek_uden_konklusion_paa_forholdene_afvises():
+    u = udtraek(EJET, forhold=[forhold(9, ("estate", 4), "ejer")])
+    del u["forhold"][0]["konklusion"]
+    with pytest.raises(ft.PlanFejl, match="^FAKTATILLAEG_UDTRAEK_UGYLDIGT$"):
+        ft._laes_udtraek(json.dumps(u))
+
+
+# ---------------------------------------------------------------- grunde
+
+
+def test_en_grund_lukker_ikke_en_raekke_uden_tekst():
+    x = vielse(None)
+    familier = [*FAM, familie(51, IB, partner(3, "Karen Opdigtsdatter"))]
+    r = raekke(laeg(udtraek(x, familier=familier), {x["noegle"]: {"grund": "om_en_anden"}}), x["noegle"])
+    assert (r["kode"], r["afvist_af_vaern"]) == ("FLERE_FAMILIER", True)
+
+
+@pytest.mark.parametrize("x", [TITEL, f("i-1", "person.office", "amtmand 1700"),
+                               f("i-1", "person.burial", "begr. 3. maj 1700")])
+def test_ikke_et_gods_kun_ved_godser(x):
+    with pytest.raises(ft.faktatillaeg_udsnit.UdsnitFejl):
+        laeg(udtraek(x), {"i-1": {"grund": "ikke_et_gods"}})
+
+
+# ---------------------------------------------------------------- dækningen og de nye navne
+
+
+@pytest.mark.parametrize("x, db", [
+    (EJET, {"godser": HOVED}), (EJET, {}),
+    (f("i-1", "person.office", "amtmand i Prøveamt 1700"), {"organisationer": [org(6, "Prøveamt")]}),
+    (f("i-1", "person.office", "amtmand 1700"), {}),
+])
+def test_daekningen_afviser_det_samme_forhold_to_gange(x, db):
+    y = {**x, "noegle": "i-2"}
+    u = udtraek(x, y, **db)
+    plan = laeg(u)
+    assert udfald(plan, "i-2") == SAMME
+    plan["raekker"][1] = {**plan["raekker"][0], "noegle": "i-2"}
+    with pytest.raises(ft.PlanFejl, match="^FAKTATILLAEG_DOBBELT_SKRIV$"):
+        ft.tjek_daekning(u, plan)
+
+
+def test_linjen_for_et_nyt_gods_siger_hvilket_delresultat():
+    plan = laeg(udtraek(AABEN), {"i-1": TO_SAET})
+    assert [(x["navn"], x["noegler"], x["delresultater"]) for x in plan["nye_godser"]] == \
+        [("Prøvegaard", ["i-1"], {"i-1": [0]}), ("Opdigtsholm", ["i-1"], {"i-1": [1]})]
+    (linje,) = laeg(udtraek(EJET))["nye_godser"]
+    assert linje["delresultater"] == {}
+
+
+@pytest.mark.parametrize("hvem", [{"staged": True}, {"kanonisk": False}])
+@pytest.mark.parametrize("svar", [{"dele": {"navn": [0, 10]}}, TO_SAET])
+def test_kladdevaernet_efter_et_svar_vises_som_afvist(hvem, svar):
+    x = AABEN if svar is TO_SAET else EJET
+    r = raekke(laeg(udtraek(x, personer=[person(1, **hvem)]), {x["noegle"]: {**svar, "hvorfor": "opdigtet"}}), x["noegle"])
+    assert (r["kode"], r["afgjort"], r["afvist_af_vaern"], r["afvist_begrundelse"]) == \
+        ("PERSON_KLADDE_ELLER_ALIAS", None, True, "opdigtet")
+    for d in r.get("delresultater", []):
+        assert (d["afgjort"], d["afvist_af_vaern"]) == (None, True)
+
+
+def test_flere_saet_viser_den_faelles_begrundelse_paa_raekken_og_saettene():
+    r = raekke(laeg(udtraek(AABEN, godser=GAARD), {"i-1": TO_SAET}), "i-1")
+    assert [r["afgjort"], *(d["afgjort"] for d in r["delresultater"])] == ["opdigtet"] * 3
+
+
+@pytest.mark.parametrize("konklusion, kode", IKKE_AFKLARET)
+@pytest.mark.parametrize("svar", [{"grund": "intet_embede"}, {"grund": "om_en_anden"},
+                                  {"dele": {"rolle": [0, 7]}, "laest": {"navn": "Opdigt Amt"}}])
+def test_en_uklar_tvilling_i_basen_kan_intet_svar_lukke(konklusion, kode, svar):
+    db = [forhold(9, ("organisation", 6), "kaptajn", "1700", konklusion=konklusion)]
+    x = rang("i-1", "kaptajn")
+    r = raekke(laeg(udtraek(x, organisationer=[REG], forhold=db), {"i-1": {**svar, "hvorfor": "opdigtet"}}), "i-1")
+    assert (r["udfald"], r["kode"], r["afgjort"], r["afvist_af_vaern"]) == ("kort", kode, None, True)
+
+
+@pytest.mark.parametrize("hvem", [("i-2",), ("i-1", "i-2")])
+def test_reglernes_kort_mellem_to_forslag_staar_naar_svaret_udelader_en_del(hvem):
+    x = f("i-1", "person.estate", "Prøveholm, Opdigt S., 1700")
+    y = f("i-2", "person.estate", "Prøveholm, Tænkt S., 1700", person_id=2)
+    u = udtraek(x, y)
+    uden_sted = {z["noegle"]: {"dele": {"navn": [0, 9], "periode": [len(z["tekst"]) - 4, len(z["tekst"])]},
+                               "hvorfor": "opdigtet"} for z in (x, y) if z["noegle"] in hvem}
+    plan = laeg(u, uden_sted)
+    assert (udfald(plan, "i-1"), udfald(plan, "i-2")) == (kort("GODS_MODSTRID"),) * 2
+    assert all(raekke(plan, n)["afvist_af_vaern"] for n in hvem)
+
+
+def test_samlerakken_viser_ikke_afgjort_naar_et_saet_er_afvist():
+    db = [forhold(9, ("estate", 4), "ejer", "1710")]
+    r = raekke(laeg(udtraek(AABEN, personer=[person(1, staged=True)], godser=GAARD, forhold=db), {"i-1": TO_SAET}), "i-1")
+    assert (r["afvist_af_vaern"], r["afgjort"]) == (True, None)
+    assert {d["kode"] for d in r["delresultater"]} != {"PERSON_KLADDE_ELLER_ALIAS"}

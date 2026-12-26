@@ -170,6 +170,24 @@ dubletter op, så det gør scriptet først.
 **Adelsnavnet ændrer det navn, læseren ser:** en person med adelig titel på linjen vises som fornavn, titel og linjens adelsnavn (`adelsnavn.ts`). To forskellige navne på samme linje slår reglen fra. Der er fire forslag og tre nye
 linjer, så projektejeren ser i arket, hvilket navn hver linje får, og hvem det ændrer.
 
+### 5.5 Claudes svar, værnene og hvad de kommende skrivere skal vide
+
+De lokale værktøjer lægger Claudes svar (`udsnit.json`) oven på faste regler. Formaterne står i byggeplanen.
+
+- **`maal`** er valget af et gods eller en organisation, der findes. Fandt opslaget flere, vælges blandt dem; ramte det ét, kan et andet ikke vælges. `valgt_maal` viser, at valget er Claudes.
+- **`art`** bruges kun, når godset er nyt. Uden arten i teksten eller svaret er den ukendt; »gård« gættes aldrig.
+- **`ejerform`** er rollen på et gods. Siger teksten pant, forlening, leje, forpagtning eller andel, skal svaret sige den.
+- **`grund`** lukker en række uden at skrive. Den gælder kun rækker, hvis tekst kan læses, og ikke rækker, sorteringen selv har lukket.
+- **Værnene** går forud for ethvert svar: ikke død eller privat, kladde eller alias, fakta og forhold, der ikke er afklaret, en anden værdi i databasen, og intet dobbelt forhold. De rækker afgør kun projektejeren. Et svar kan heller ikke løse reglernes kort ved at udelade en del. Planen viser et afvist svar som `afvist_af_vaern` med begrundelsen.
+
+**En skriver skal vide:**
+
+1. `plan.json` har ikke bogens tekst. Teksten hentes fra forslaget i databasen.
+2. Positionerne i `dele` er regnet i den unormaliserede tekst, i Unicode-tegn, `[fra, til)`.
+3. `laest` går forud: står et delnavn der, bruges den værdi og ikke noget klip af teksten.
+4. En række med `delresultater` har tomme felter øverst. Alt, der skrives, står i delresultaterne.
+5. Planen bærer hverken `import_key` eller forslagenes `version`. En skriver må selv sikre, at planen hører til den udgave, den skriver på, eller felterne skal i planen først.
+
 ## 6. Ingen dubletter mod redaktøren
 
 ### 6.1 Reglen
