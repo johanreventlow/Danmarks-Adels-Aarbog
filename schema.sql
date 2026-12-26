@@ -31383,7 +31383,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_cat
   SELECT CASE WHEN p_gl IS NULL OR p_ny IS NULL THEN p_gl IS NULL AND p_ny IS NULL
               WHEN p_gl=p_ny THEN true
               WHEN char_length(p_gl)<>char_length(p_ny) THEN false
-              WHEN translate(p_ny,'█','')='' THEN true   -- dækket helt: et manifest på millioner af tegn sammenlignes ikke tegn for tegn
+              WHEN p_ny=repeat('█',char_length(p_ny)) THEN true   -- dækket helt: et manifest på millioner af tegn sammenlignes ikke tegn for tegn
               ELSE NOT EXISTS (SELECT 1 FROM unnest(string_to_array(p_gl,NULL),string_to_array(p_ny,NULL)) t(gl,ny)
                                 WHERE t.ny<>t.gl AND t.ny<>'█') END
 $bogtekst_er_daekning$;
@@ -31395,7 +31395,9 @@ RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = pg
 DECLARE v_type text:=jsonb_typeof(p_gl);
 BEGIN
   IF p_gl IS NULL OR p_ny IS NULL THEN RETURN p_gl IS NULL AND p_ny IS NULL; END IF;
-  IF p_gl=p_ny THEN RETURN true; END IF;
+  -- Ens lister og objekter afgøres på bytes: »=« sorterer lange tekster sprogligt på hvert niveau. Er de ens uden at være det i bytes,
+  -- afgør leddene det.
+  IF (CASE WHEN v_type IN ('object','array') THEN record_image_eq(ROW(p_gl),ROW(p_ny)) WHEN v_type<>'string' THEN p_gl=p_ny END) THEN RETURN true; END IF;
   IF v_type NOT IN ('object','array') AND jsonb_typeof(p_ny)='null' THEN RETURN true; END IF;
   IF jsonb_typeof(p_ny)<>v_type THEN RETURN false; END IF;
   IF v_type='object' THEN
@@ -31896,12 +31898,11 @@ $bogtekst_kan_daekkes$;
 CREATE OR REPLACE FUNCTION private.bogtekst_manifester(p_v jsonb)
 RETURNS TABLE(sti text[], tekst text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_manifester$
   WITH RECURSIVE led(sti,v) AS (
-    -- Kun en værdi med sådan en tekst gennemgås led for led: en godkendelse af en hel liste har titusindvis af led og som regel ingen.
-    SELECT '{}'::text[],p_v WHERE jsonb_path_exists(p_v,'strict $.** ? (@.type() == "string" && @ like_regex "^\\s*[\\[{]")')
+    SELECT '{}'::text[],p_v
     UNION ALL SELECT l.sti||x.k,x.v FROM led l CROSS JOIN LATERAL (
       SELECT o.key,o.value FROM jsonb_each(CASE WHEN jsonb_typeof(l.v)='object' THEN l.v END) o
       UNION ALL SELECT (a.nr-1)::text,a.value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(l.v)='array' THEN l.v END) WITH ORDINALITY a(value,nr)) x(k,v))
-  SELECT sti,v#>>'{}' FROM led WHERE jsonb_typeof(v)='string' AND left(ltrim(v#>>'{}',E' \n\r\t'),1) IN ('[','{')
+  SELECT sti,v#>>'{}' FROM led WHERE CASE WHEN jsonb_typeof(v)='string' THEN v#>>'{}' ~ '^\s*[[{]' END
 $bogtekst_manifester$;
 
 -- Planen. Hver række er en celle eller et stykke af den; kolonne er »kolonne« eller »kolonne#{sti}« (en sti i JSON eller nummeret i en
@@ -32068,7 +32069,8 @@ BEGIN
       UNION ALL SELECT ARRAY[x.key,'dispositioner',(d.nr-1)::text],NULL,d.value FROM jsonb_each(CASE WHEN jsonb_typeof(g.v)='object' THEN g.v END) x
         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(x.value->'dispositioner')='array' THEN x.value->'dispositioner' END) WITH ORDINALITY d(value,nr)
       UNION ALL SELECT ARRAY[(x.nr-1)::text],x.value->>'element_id',x.value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g.v)='array' THEN g.v END) WITH ORDINALITY x(value,nr)) e),
-  ramt AS MATERIALIZED (SELECT e.*,coalesce(n.k && k.helt,false) AS helt FROM element e JOIN kilde k ON k.source_id=e.source_id CROSS JOIN LATERAL (SELECT private.bogtekst_element_noegler(e.element_id,e.v) AS k) n WHERE n.k && k.helt OR n.k && k.tekst),
+  -- OFFSET 0: ellers regnes nøglerne ud flere gange for hvert element.
+  ramt AS MATERIALIZED (SELECT e.*,coalesce(n.k && k.helt,false) AS helt FROM element e JOIN kilde k ON k.source_id=e.source_id CROSS JOIN LATERAL (SELECT private.bogtekst_element_noegler(e.element_id,e.v) AS k OFFSET 0) n WHERE n.k && k.helt OR n.k && k.tekst),
   -- Kun hændelsen har kvitteringen, der siger, hvilken fortolkning en påstand blev til; godkendelsen har det samme element_id.
   krav AS MATERIALIZED (SELECT DISTINCT h.source_id,h.element_id,c.value->>'claim_id' AS claim FROM haendelse h CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h.payload#>'{result_receipt,claims}')='array' THEN h.payload#>'{result_receipt,claims}' END) c
       WHERE c.value->>'interpretation_key'=ANY(v_fort::text[])),
@@ -32080,7 +32082,8 @@ BEGIN
        UNION ALL SELECT 'private.reimport_authorization',to_jsonb(id),source_id,'import_metadata',import_metadata FROM private.reimport_authorization WHERE source_id=ANY(v_kilder)) g
      JOIN (SELECT source_id,'[":]('||string_agg(DISTINCT regexp_replace(noegle,'([^[:alnum:]])','\\\1','g'),'|')||')\\*"' AS udtryk FROM (
          SELECT source_id,noegle FROM noegle UNION ALL SELECT source_id,substr(element_id,strpos(element_id,':')+1) FROM krav) n GROUP BY 1) n ON n.source_id=g.source_id
-     CROSS JOIN LATERAL private.bogtekst_manifester(g.v) b WHERE b.tekst ~ n.udtryk),
+     -- Kun en værdi med sådan en tekst gennemgås led for led: en godkendelse af en hel liste har titusindvis af led og som regel ingen.
+     CROSS JOIN LATERAL private.bogtekst_manifester(g.v) b WHERE jsonb_path_exists(g.v,'strict $.** ? (@.type() == "string" && @ like_regex "^\\s*[\\[{]")') AND b.tekst ~ n.udtryk),
   -- En fortrudt imports kopier af de rækker, den slettede. Personens egne findes på det person-id, personaen var koblet til.
   kopi AS MATERIALIZED (SELECT f.*,c.source_id FROM private.creation_import_fortrydelse_raekke f JOIN private.creation_import_fortrydelse x ON x.id=f.fortrydelse_id JOIN private.creation_import c ON c.id=x.import_id WHERE c.source_id=ANY(v_kilder)),
   kopiperson AS MATERIALIZED (SELECT DISTINCT fortrydelse_id,(raekke->>'canonical_person_id')::bigint AS id FROM kopi WHERE tabel='private.source_persona_identity' AND (raekke->>'source_persona_id')::uuid=ANY(p_personaer)),

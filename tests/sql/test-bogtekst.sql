@@ -282,6 +282,18 @@ BEGIN
 END $t$;
 \echo OK er_daekning
 
+-- Genvejen for en tekst, der er dækket helt, ændrer intet svar: hver tekst på op til tre tegn (også linjeskift, mellemrum, tom og NULL) mod
+-- hver anden, holdt op mod reglen tegn for tegn.
+DO $t$
+DECLARE v_n int; v_fejl text;
+BEGIN
+  WITH t(a) AS (SELECT unnest(ARRAY['','x','█',' ',E'\n','é'])), s AS (SELECT DISTINCT x.a||y.a||z.a AS v FROM t x,t y,t z UNION ALL SELECT NULL)
+  SELECT count(*),string_agg(format('%L→%L',g.v,n.v),', ') FILTER (WHERE private.bogtekst_er_daekning(g.v,n.v) IS DISTINCT FROM CASE WHEN g.v IS NULL OR n.v IS NULL THEN g.v IS NULL AND n.v IS NULL
+      ELSE char_length(g.v)=char_length(n.v) AND NOT EXISTS (SELECT 1 FROM generate_series(1,char_length(n.v)) i WHERE substr(n.v,i,1) NOT IN (substr(g.v,i,1),'█')) END) INTO v_n,v_fejl FROM s g,s n;
+  IF v_n<>157*157 OR v_fejl IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED er_daekning_reglen: % par, afviger: %',v_n,left(v_fejl,200); END IF;
+END $t$;
+\echo OK er_daekning_reglen
+
 -- daek_json: planens tilfælde. name.full er ikke et prædikat i skemaet (person.name er), så planens eksempel får et
 -- opdigtet prædikat i denne transaktion, der rulles tilbage: et fast ord er det, tabellen kender, ikke »ser ud som et ord«.
 BEGIN;
@@ -369,6 +381,8 @@ BEGIN
   ASSERT NOT private.bogtekst_er_daekning_json('[]','{}') AND NOT private.bogtekst_er_daekning_json('{}',NULL)
      AND NOT private.bogtekst_er_daekning_json(NULL,'{}');
   ASSERT NOT private.bogtekst_er_daekning_json('{"a":"███"}','{"a":"Zax"}');
+  -- Lister og objekter sammenlignes på bytes først; samme tal i en anden skrivemåde er stadig uændret.
+  ASSERT private.bogtekst_er_daekning_json('{"a":[1.0,{"b":2}],"c":"Zax"}','{"a":[1,{"b":2.0}],"c":"Zax"}') AND NOT private.bogtekst_er_daekning_json('{"a":[1.0]}','{"a":[1.1]}');
 END $t$;
 \echo OK er_daekning_json
 
@@ -3192,7 +3206,10 @@ END $$;
 CREATE FUNCTION pg_temp.r_beskrivelse_to_kilder() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v bigint; v_p uuid;
 BEGIN
-  SELECT id INTO STRICT v_p FROM private.source_record WHERE source_id=bogtekst_test.id('stamtavle') LIMIT 1;
+  -- Den umærkede bog har det højeste nummer, så en regel, der kun ser på den første kilde, bliver opdaget.
+  PERFORM pg_temp.uden_triggere('INSERT INTO public.source SELECT (jsonb_populate_record(s,''{"id":883099,"import_key":"umaerket-hoej"}'')).* FROM public.source s WHERE id='||bogtekst_test.id('stamtavle'));
+  PERFORM pg_temp.uden_triggere('INSERT INTO private.source_record(source_id,record_key,record_kind,created_run_id) SELECT 883099,''H#1'',record_kind,created_run_id FROM private.source_record WHERE id='||quote_literal(bogtekst_test.uid('record1_B')));
+  SELECT id INTO STRICT v_p FROM private.source_record WHERE source_id=883099;
   PERFORM pg_temp.uden_triggere('INSERT INTO public.entity_description(subjekt_type,subjekt_id,kind,tekst) VALUES (''estate'',1,''overview'',''Beboet af Zaxaria Zvita.'')'); SELECT max(id) INTO v FROM public.entity_description;
   PERFORM pg_temp.uden_triggere(format('INSERT INTO private.entity_description_source(description_id,source_record_id) VALUES (%1$s,%2$L),(%1$s,%3$L)',v,bogtekst_test.uid('record1_B'),v_p));
   RETURN pg_temp.kun_vist(jsonb_build_object('tabel','public.entity_description','pk',jsonb_build_object('id',v)),'anden_oplysning');
