@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116. Seneste ændring: [§116](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118. Seneste ændring: [§119](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -22,7 +22,7 @@
 | Tekster | 1.382 narrativer (målt 2026-12-26), 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier (bindinger, hændelser og historier målt 2026-12-24) |
 | Steder og godser | 924 steder, 450 godser |
 | Medier | 217, alle `klar`; bucketen `media` er privat |
-| Ændringslog | 7.147 ændringssæt, 33.013 ændringshændelser (målt 2026-12-26) |
+| Ændringslog | 7.159 ændringssæt, 33.035 ændringshændelser (målt 2026-12-26) |
 | Import af nye slægter (7b) | 1 import, udgivet 2026-12-26 (§116; målt 2026-12-26). Den kan skjules og udgives igen, men ikke fortrydes |
 | Narrativkontrakt | version 2 |
 | Base | PostgreSQL 17.6, 152 MB, Supabase, EU |
@@ -31,7 +31,7 @@
 
 - **Alle 45 tabeller i `public` har RLS**, med 89 politikker. De 73 tabeller i `private` er til databasens egne funktioner.
 - **Gæster (`anon`) kan kun læse.** Den eneste tabel, en indlogget kan skrive direkte i, er `bookmark`.
-- **Redaktionen skriver gennem `red_*`-funktioner,** som selv tjekker rollen `redaktion`. 219 af de 235 kan kaldes af indloggede. Undtagelsen er
+- **Redaktionen skriver gennem `red_*`-funktioner,** som selv tjekker rollen `redaktion`. 221 af de 237 kan kaldes af indloggede. Undtagelsen er
   `red_suggest`: den kræver kun login og lægger et forslag til redaktionen. Redaktionen kan desuden skrive filer direkte i bucketen `media`.
 - **En indlogget uden rollen `redaktion` ser det samme som en gæst,** plus sine egne bogmærker, forslag og profil. Medlemsadgang med samtykke er ikke bygget; der findes ingen
   samtykkekolonne.

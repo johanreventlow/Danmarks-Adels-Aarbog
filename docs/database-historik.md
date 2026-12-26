@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§116 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§119 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -542,6 +542,42 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 119. Læsefunktioner til redaktionens Overblik og søgning (#552 etape 3b): blokken `redaktion-etape3` — LIVE i prod (2026-12-26)
+
+PR #931. To nye funktioner, som kun læser, og som kun redaktøren kan bruge. Ingen data, tabeller, indekser eller politikker er ændret, og ingen
+klientkode bruger funktionerne endnu.
+
+- **Nyt:** `public.red_seneste_aendringer(bigint,integer,uuid)` og `public.red_sted_navneformer_alle()` (`SECURITY DEFINER`; EXECUTE kun til
+  `authenticated`, og begge afviser andre end redaktøren).
+- **Kørt af projektejeren** kl. 09.25 fra commit `b994559f3` ([runbook](runbooks/2026-12-26-redaktion-etape3-ddl.md)): før-kontrol, blok, verify-enhed og
+  adgangskontrol i én transaktion. Blokkens sha256 er `73e00d54d50a…`. Generalprøven kl. 09.21 kørte blok, tilbagerulning og blok igen på en lokal kopi.
+- **Kontrol efter:** verify-enheden er grøn, redaktøren får svar, og gæst og medlem afvises af begge funktioner. Kørt kl. 09.26, 10.59 og 12.42.
+- **Svartid** målt inde i databasen, fem gange 26/12: første kald 2.297 og 2.012 ms i nye forbindelser og 213-657 ms i genbrugte; de næste 145-167 ms i median.
+  Kravet var højst 2.000 ms for det første kald; projektejeren hævede det samme dag til 3.000 ([beslutning](decisions.md)). Scriptets `--efter` advarer stadig fra 2.000.
+  Der var kun 3 rækker at vise, så en fuld side er ikke målt i prod.
+- **Supabases sikkerhedsråd** bagefter: 0 fejl. De to funktioner står kun under advarslen for indloggede.
+- **Tilbagerulning:** `zsh tools/redaktion-etape3-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kræver en frisk sikkerhedskopi.
+
+## 118. V-82..V-92 har fået deres plads i DAA 2018-20 (#423 punkt 13) — data i prod (2026-12-26)
+
+Kun data, ingen DDL. De elleve søskende stod som de sidste uafklarede (`unresolved`) efter 5c-1 (§13), fordi bogen sætter dem i samme slægtled som
+deres forælder.
+
+- **Værdier:** linje V, slægtled 6 (17 gennem slægten), kuld IV, med bogens numre 82-92.
+- **Kørt af projektejeren** med `tools/placering-423/koer.zsh --jeg-mener-det` fra commit `8f5cec96c` (PR #865 og #917,
+  [runbook](runbooks/2026-12-23-placering-423.md)), umiddelbart efter en frisk sikkerhedskopi:
+  `FIX423_SKREVET poster=11 medlemskaber=11 revalideret=11 (COMMIT)`, `tilstand=placeret`, `OK placering`.
+- **Backup før:** `daa-prod-20261226083442-foer-423.dump` (sha256 `9bbef748…`). Fælles sikkerhedskopi `daa-kopi-20261226T084524Z.tar.age`
+  (sha256 `bd392889…`).
+- **Generalprøve** samme dag på backuppen: placering og fortrydelse med ROLLBACK og med COMMIT, alle grønne. Forinden prøvet på en kopi
+  med 7b's import i.
+- **Kontrol bagefter (kun læsning):** Reventlow har 591 placeringer, og de 580 tidligere har uændret aftryk (`fb28df0b…`). Walstorp 53,
+  Muggele 15 og Revenfeld 25 er de samme. 0 uafklarede i kilden.
+- **Tal:** 12 nye ændringssæt (10687-10698); nu 7.159 ændringssæt og 33.035 ændringshændelser.
+- **Gæstekontrol** gennem den offentlige adgang: alle elleve vises med linje V, 6. slægtled (17. gennem slægten), kuld IV og nr. 82-92.
+  Værdierne er de samme som før kørslen.
+- **Fortrydelse:** `koer.zsh fortryd --jeg-mener-det`. Derefter kan kørslen ikke gentages med samme fil.
+
 ## 116. Importen af von Walstorp, von Muggele og Revenfeld (7b) er udgivet — data i prod (2026-12-26)
 
 Kun data, ingen DDL. Importen har nøglen `daa-2018-20-7b-l1a` og dækker de tre slægter fra DAA 2018-20 med 137 nye personer.
@@ -571,7 +607,7 @@ Kun data, ingen DDL. Importen har nøglen `daa-2018-20-7b-l1a` og dækker de tre
 - De tre slægter har ingen indledning.
 - Kort livsdato viser »formentlig i 1550'erne« som »formentlig 1550« (`kortLivsdato` i `packages/core`).
 - 14 poster i VI og 4 i VIII står uden forbindelse til andre, fordi bogen kun siger »hørte formentlig« til en generation.
-- Placeringen af V-82..V-92 (#423 punkt 13, PR #917, merget) er ikke kørt i prod. Den må køres nu efter projektejerens ja.
+- Placeringen af V-82..V-92 (#423 punkt 13, PR #917, merget) blev kørt i prod senere samme dag (§118).
 
 ## 115. Læsereglen for fakta følger konklusionens status: blokken `fakta-laeseregel` — LIVE i prod (2026-12-26)
 

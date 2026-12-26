@@ -18907,6 +18907,8 @@ DECLARE
     to_regprocedure('public.red_relation_oprindelse(bigint[])'),  -- redaktion-etape1, defineres sidst
     to_regprocedure('public.red_historik(text,bigint,bigint,integer)'),  -- redaktion-etape1, defineres sidst
     to_regprocedure('public.red_min_handling(uuid)'),  -- redaktion-etape1, defineres sidst
+    to_regprocedure('public.red_seneste_aendringer(bigint,integer,uuid)'),  -- redaktion-etape3, defineres sidst
+    to_regprocedure('public.red_sted_navneformer_alle()'),  -- redaktion-etape3, defineres sidst
     to_regprocedure('public.red_marriage_ordinal_correction_input(bigint)'),
     to_regprocedure('public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'),
     to_regprocedure('public.red_ret_ejerforhold(bigint,text,text)'),  -- #471 godser-fase2, defineres sidst
@@ -82823,6 +82825,89 @@ BEGIN
 END
 $fakta_laeseregel_politikker$;
 -- END fakta-laeseregel
+
+-- BEGIN redaktion-etape3
+-- Redaktion etape 3 (#552): to læsefunktioner til Overblik og den fælles søgning, ordret som i schema.sql. Ingen data ændres. Kan køres
+-- igen. Prod kører blokken alene i én transaktion; indstillingerne nulstilles sidst.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+SET LOCAL search_path TO public;
+
+-- ---------- REDAKTION ETAPE 3 (#552, spec 2026-12-25 afsnit 6): Overblik og fælles søgning ----------
+-- De seneste handlinger på tværs af alle poster, nyeste først: {raekker: [{noegle, antal, antal_fortrudt, saet, andre_poster}],
+-- naeste_foer_id}. En handling er alle ændringssæt med samme handling_noegle; sæt uden nøgle er ikke med. saet er sætobjektet fra
+-- red_historik for handlingens nyeste sæt; antal og antal_fortrudt gælder hele handlingen. andre_poster er højst ti af det viste sæts
+-- poster af de typer, sætobjektet ikke navngiver. p_noegle folder én handling ud: ét sæt pr. række, også andre redaktørers.
+-- p_foer_id henter de næste. Læser kun. Kun redaktion (42501).
+CREATE OR REPLACE FUNCTION public.red_seneste_aendringer(p_foer_id bigint DEFAULT NULL, p_limit integer DEFAULT 20, p_noegle uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+DECLARE v_ids bigint[]; v_naeste bigint; v_raekker jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR public.current_rolle() IS DISTINCT FROM 'redaktion' THEN
+    RAISE EXCEPTION 'Kun redaktion' USING ERRCODE = '42501';
+  END IF;
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50 THEN
+    RAISE EXCEPTION 'SENESTE_GRAENSE: p_limit skal være 1-50 (fik %)', p_limit USING ERRCODE = '22023';
+  END IF;
+  -- Grupperingen sker før afgrænsningen: en handling står på sit nyeste sæts plads og deles aldrig mellem to sider.
+  SELECT coalesce(array_agg(r.id ORDER BY r.id DESC), '{}') INTO v_ids
+    FROM (SELECT max(cs.id) AS id FROM public.change_set cs
+           WHERE cs.handling_noegle IS NOT NULL AND (p_noegle IS NULL OR cs.handling_noegle = p_noegle)
+           GROUP BY cs.handling_noegle, CASE WHEN p_noegle IS NOT NULL THEN cs.id END
+          HAVING p_foer_id IS NULL OR max(cs.id) < p_foer_id
+           ORDER BY 1 DESC LIMIT p_limit + 1) r;
+  IF cardinality(v_ids) > p_limit THEN
+    v_ids := v_ids[1:p_limit];
+    v_naeste := v_ids[p_limit];
+  END IF;
+  WITH andre AS MATERIALIZED (
+    SELECT h.change_set_id AS sid, h.post_type AS t, h.post_id AS i FROM private.historik_event_poster(v_ids) h
+     WHERE h.post_type IN ('family','source','coat_of_arms','lineage','slaegt') AND h.post_id IS NOT NULL
+    UNION
+    SELECT cs.id, cs.subjekt_type, cs.subjekt_id FROM public.change_set cs
+     WHERE cs.id = ANY (v_ids) AND cs.subjekt_type IN ('family','source','coat_of_arms','lineage','slaegt') AND cs.subjekt_id IS NOT NULL
+  ), nummereret AS (
+    SELECT a.sid, a.t, a.i, row_number() OVER (PARTITION BY a.sid ORDER BY a.t COLLATE "C", a.i) AS nr FROM andre a
+  ), poster AS (
+    SELECT n.sid, jsonb_agg(jsonb_build_object('type', n.t, 'id', n.i, 'findes', private.historik_post_findes(n.t, n.i)) ORDER BY n.nr) AS andre
+      FROM nummereret n WHERE n.nr <= 10 GROUP BY n.sid
+  ), antal AS (
+    SELECT v.id AS sid, count(*) AS antal,
+           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM public.change_set f WHERE f.reverterer_id = a.id)) AS fortrudt
+      FROM public.change_set v JOIN public.change_set a ON a.handling_noegle = v.handling_noegle AND (p_noegle IS NULL OR a.id = v.id)
+     WHERE v.id = ANY (v_ids) GROUP BY v.id
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object('noegle', cs.handling_noegle, 'antal', antal.antal, 'antal_fortrudt', antal.fortrudt,
+                                               'saet', j.saet, 'andre_poster', coalesce(poster.andre, '[]'::jsonb)) ORDER BY cs.id DESC), '[]'::jsonb)
+    INTO v_raekker
+    FROM private.historik_side_json(v_ids, NULL, NULL) j
+    JOIN public.change_set cs ON cs.id = j.change_set_id
+    JOIN antal ON antal.sid = cs.id
+    LEFT JOIN poster ON poster.sid = cs.id;
+  RETURN jsonb_build_object('raekker', v_raekker, 'naeste_foer_id', v_naeste);
+END $$;
+REVOKE ALL ON FUNCTION public.red_seneste_aendringer(bigint,integer,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.red_seneste_aendringer(bigint,integer,uuid) TO authenticated;
+
+-- Stedernes navneformer til redaktionens søgning: {"<sted-id>": ["navneform", …]}. Læser kun. Kun redaktion (42501).
+CREATE OR REPLACE FUNCTION public.red_sted_navneformer_alle()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF auth.uid() IS NULL OR public.current_rolle() IS DISTINCT FROM 'redaktion' THEN
+    RAISE EXCEPTION 'Kun redaktion' USING ERRCODE = '42501';
+  END IF;
+  RETURN coalesce((SELECT jsonb_object_agg(x.place_id, x.former)
+    FROM (SELECT n.place_id, jsonb_agg(n.navneform ORDER BY n.navneform, n.id) AS former
+            FROM public.place_navneform n GROUP BY n.place_id) x), '{}'::jsonb);
+END $$;
+REVOKE ALL ON FUNCTION public.red_sted_navneformer_alle() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.red_sted_navneformer_alle() TO authenticated;
+
+SET LOCAL search_path TO DEFAULT;
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+NOTIFY pgrst, 'reload schema';
+-- END redaktion-etape3
 
 -- BEGIN import-dato-omkring
 -- Ældre årbøger skriver »o. 1550« for omkring 1550 og »falden 1500«, »dræbt 1603« eller »druknet 1872« i stedet for »†«.  Datolæseren læser dem
