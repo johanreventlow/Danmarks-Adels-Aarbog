@@ -8,10 +8,10 @@
 
 Exit 0 = alt holder, 1 = mindst én påstand holder ikke. En påstand, der ikke holder, er et fund om låseformen: ret den ikke for at få grønt.
 
-Formålet: red_tillaeg_laas skal tage P1, P1a (eksklusiv), P1b og P2 og derefter P6 (source_record) og P7 (change_set). En funktion, der holder
-change_set og først DEREFTER venter på en af P1-P2 (eller P4), låser sig fast mod et tillæg, der venter på P7 (40P01). Derfor tager tillægget P6
-og P7 med NOWAIT: den, der aldrig venter på dem, kan ikke indgå i den cyklus. P-numrene er dem i blokken »GLOBAL LÅSEORDEN FOR IMPORTENS
-WRITERE OG OVERGANGE« i schema.sql; valget står i docs/decisions.md (2026-12-26).
+Formålet: red_tillaeg_laas skal tage daa-reimport, så P1, P1a (eksklusiv), P1b, P2, P3 (delt) og P4 og derefter P6 (source_record), P7
+(change_set) og P8; det er ORDEN nedenfor. En funktion, der holder change_set og først DEREFTER venter på en af P1-P4, låser sig fast mod et
+tillæg, der venter på P7 (40P01). Derfor tager tillægget P6 og P7 med NOWAIT: den, der aldrig venter på dem, kan ikke indgå i den cyklus.
+P-numrene er dem i blokken »GLOBAL LÅSEORDEN FOR IMPORTENS WRITERE OG OVERGANGE« i schema.sql; valget står i docs/decisions.md (2026-12-26).
 
 Tre navngivne lister, som alle skal passe præcist: en ny funktion giver exit 1, og det gør en funktion, der ikke længere passer, også.
   KENDT_SENE  påstand (b): de funktioner, der tager en af P1-P2 eller P4 efter change_set. Prøven er ikke et ja til en tredje: den skal vurderes.

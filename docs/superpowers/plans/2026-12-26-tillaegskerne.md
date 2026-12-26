@@ -93,7 +93,8 @@ selv, også dem, programmet i dag tager pr. manifest. Programmet tager ingen. El
 | derefter | målets fakta, påstande, konklusioner, citationer, relationer, godser, organisationer, steder og kilden | `NOWAIT` | samme |
 
 Profilerne sorteres efter kilde og derefter profilnavn `COLLATE "C"`, som sletningen gør. **Senere kald tager P1-P4 igen** (`red_preflight_reimport_authorization`,
-begyndelsen af hver batch og hvert trin gennem `require_reimport_open_batch`); de venter ikke, for transaktionen holder dem allerede.
+begyndelsen af hver batch og hvert trin gennem `require_reimport_open_batch`); de venter ikke, for transaktionen holder dem allerede. Det gælder også, når
+begyndelsen af en batch tager P1a delt oven på den eksklusive, mens en fortrydelse eller sletning står i kø til den (opgave 1, engangsforsøget).
 
 Ved `fortryd` tager `import_overgang_laas` selv P8 eksklusivt. En delt lås først ville derfor blive hævet undervejs, og det kan to transaktioner gensidigt
 spærre for. Rækker låses i id-orden pr. tabel, mindst så stærkt som de funktioner, trinene kalder (opgave 1, liste 2). Er noget optaget, eller varer en
@@ -270,12 +271,14 @@ efter spec 11.3. Reglerne og skriveren for `event.marriage` og `event.divorce` e
 | Redaktøren | Hun er først og standses i vinduet | Udgivelsen er først og står mellem P2 og P3 | Udgivelsen har alle låse |
 |---|---|---|---|
 | `red_slet_person_helt` (stop mellem P1a og P4) | udgivelsen venter på P1a | hun venter på P1a | hun venter på P1a |
-| `red_fortryd_change_set` på et »samme person«-sæt (stop efter P1a) | udgivelsen venter på P1a | hun venter på P1a | hun venter på P1a |
+| `red_fortryd_change_set` på et »samme person«-sæt (stop efter P1a) | udgivelsen venter på P1a | hun venter på P1a | hun venter på P1a; ved første kald på en forbindelse på P7, før hun har nogen lås |
 | `red_flyt_barn` (stop efter `begin_change_set`) | `TILLAEG_LAAS_OPTAGET` (P7), 2. forsøg lykkes | samme: hun holder P7 og venter på P1a | hun venter på P7 |
 | `red_revider_publiceret_person_narrative_record` (stop mellem P6 og P7) | `TILLAEG_LAAS_OPTAGET` (P6), 2. forsøg lykkes | hun bliver færdig imens | hun venter på P6 |
 
       Kontroller med de fravalgte former gav 40P01: P7 med ventetid mod `red_flyt_barn` og `red_vaelg_foraeldre`, P6 efter P7 mod biografien, og P4 før P1a mod
-      `red_slet_person_helt` (begge rækkefølger). `red_vaelg_foraeldre` blev kun prøvet med P1a-P2 og `NOWAIT` på P6 og P7: 3 af 3 uden 40P01.
+      `red_slet_person_helt` (begge rækkefølger). `red_vaelg_foraeldre` opfører sig som `red_flyt_barn`: 0 × 40P01 i 6 kørsler. Hvem der venter på hvad, er
+      aflæst i `pg_locks`. Med alle låse i hånden tog udgivelsen P1-P7 igen med 1 ms ventetid, mens en sletning eller fortrydelse stod i kø til P1a (3 gange
+      hver): ingen ventetid.
       En efterligning af en almindelig importkørsels låse på samme profil (`daa-reimport`, P3, P4, så P1-P2) gav 0 × 40P01 i 6 kørsler, begge rækkefølger.
       Uden `daa-reimport` gav den 40P01; derfor skal tillægget tage den som den første.
 
@@ -445,7 +448,8 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
 - [ ] Skriv `laase_daekket`: for hver linje på opgave 1's liste 2 tager `red_tillaeg_laas` samme tabel med mindst samme styrke. En ny linje på listen uden en
       lås gør prøven rød.
 - [ ] Skriv `laas_profiler`: `red_tillaeg_laas` tager låsene i samme orden som `ORDEN` i `laase_inventar` (aflæst i `pg_locks`, mens en anden forbindelse holder
-      én ad gangen); efter kaldet lykkes preflight, begyndelse, trin og finalize med `lock_timeout='1ms'`; hver fejlkode for `p_profiler`; og en batch med en
+      én ad gangen); efter kaldet lykkes preflight, begyndelse, trin og finalize med `lock_timeout='1ms'`, også
+      mens en redaktør venter på P1a; hver fejlkode for `p_profiler`; og en batch med en
       profil uden for beviset afvises.
 - [ ] Skriv `laas_optaget`: en anden forbindelse holder en person, et medlem, en konklusion, et gods, et sted, en fortolkning, en placering, en regellinje og
       en post (`source_record`), én ad gangen, P8 delt ved `fortryd`, og `change_set` både efter en gemning og efter en ren læsning; hver giver
