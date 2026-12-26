@@ -207,3 +207,21 @@ describe('vielseVisningPrAegtefaelle — familien bag den viste dato', () => {
     expect(vielseVisningPrAegtefaelle(to.slice(0, 1), { '1': '⚭ 1670' }, {}, []).m1).toEqual({ tekst: '⚭ 1670', noter: [] });
   });
 });
+
+// #883 B0: er et barn skjult, ser gæsten vielsen uden kilde, så udgaven er ukendt.
+describe('vielseVisningPrAegtefaelle — en vielse uden kilde', () => {
+  const udgaver = [{ sourceId: 'S1', titel: 'DAA 1939', aar: 1939 }, { sourceId: 'S2', titel: 'DAA 2018-20', aar: 2018 }] as never;
+  const to = [{ spouseId: 'm1', familyId: '1' }, { spouseId: 'm1', familyId: '2' }];
+  const sted = (navn: string, id: number, ...kilder: string[]) => ({ sted: { stedId: id, navn, type: 'by', forfaedre: [] } as never, kilder });
+  const kilder = { '2': { vielse: ['S2'], skilsmisse: [] } }; // familie 1 er uden kilde
+  it('én familie: dato og sted vises uden note', () => {
+    expect(vielseVisningPrAegtefaelle(to.slice(0, 1), { '1': '⚭ 24. okt. 1708' }, { '1': sted('Nordby', 10) }, udgaver).m1).toEqual({ tekst: '⚭ 24. okt. 1708 · Nordby', noter: [] });
+  });
+  // Låser, hvad siden gør i dag. Prod-scriptets »uenige_par« tæller, om det rammer nogen (planen, opgave 4).
+  it('to familier: den mest præcise dato vises, også uden kilde og uden note', () => {
+    expect(vielseVisningPrAegtefaelle(to, { '1': '⚭ 3. maj 1709', '2': '⚭ 1708' }, {}, udgaver, kilder).m1).toEqual({ tekst: '⚭ 3. maj 1709', noter: [], familyId: '1' });
+  });
+  it('to familier med uenige steder, det ene uden kilde: intet sted (gæt ikke)', () => {
+    expect(vielseVisningPrAegtefaelle(to, { '2': '⚭ 1708' }, { '1': sted('Nordby', 10), '2': sted('Sydby', 11, 'S2') }, udgaver, kilder).m1.tekst).toBe('⚭ 1708');
+  });
+});

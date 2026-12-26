@@ -18944,6 +18944,7 @@ DECLARE
     to_regprocedure('public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)'),  -- #564
     'public.red_opret_story(text,bigint,text,text,bigint,bigint,bigint,bigint,date,date,text,text,boolean)'::regprocedure,
     to_regprocedure('public.red_opret_foraeldrefamilie(bigint)'),  -- defineres i blokken red-opret-foraeldrefamilie sidst i filen
+    to_regprocedure('public.red_set_familie_type(bigint,text)'),  -- defineres i blokken ugift-union sidst i filen
     'public.red_opret_union(bigint,bigint,text,integer)'::regprocedure,
     -- 6c-2b: findes først efter blokken sidst i filen; to_regprocedure som red_normaliser_forslag.
     to_regprocedure('public.red_paastand_historik(bigint)'),
@@ -82794,7 +82795,7 @@ NOTIFY pgrst, 'reload schema';
 -- BEGIN fakta-laeseregel
 -- Læsereglen for fakta følger konklusionens status. Ét delvist indeks, én funktion i private og politikkerne anon_read og auth_read på
 -- fact; påstande, konklusioner, kilder og noter arver reglen gennem deres EXISTS på fact. Ingen data røres. Kan køres igen. Funktionen og
--- indekset er ordret schema.sql's, politikkerne ordret db-rls.sql's. Køres i én transaktion.
+-- indekset er ordret schema.sql's. Politikkerne er afløst af blokken vielse-synlighed, som står efter denne. Køres i én transaktion.
 -- Læsereglen for fakta følger konklusionens status: politikkerne anon_read og auth_read på fact (db-rls.sql) skjuler de fakta, hvis
 -- konklusion er »tilbagetrukket«. Listen slås op som InitPlan, én gang pr. forespørgsel. Funktionen står i private, som klientrollerne
 -- ikke har USAGE på, så den kan ikke kaldes med navn; politikudtrykket kræver kun EXECUTE. SECURITY DEFINER: conclusion har selv en
@@ -82908,6 +82909,74 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 NOTIFY pgrst, 'reload schema';
 -- END redaktion-etape3
+-- BEGIN vielse-synlighed
+-- Vielse og skilsmisse skjules ikke af et barn (#883, B0; design 2026-12-25). Én funktion i private og politikkerne anon_read og auth_read på fact,
+-- citation og note. Ingen data røres. Kan køres igen. Funktionen er ordret schema.sql's, politikkerne ordret db-rls.sql's. Køres i én transaktion.
+-- Vielse og skilsmisse skjules ikke af et barn: må de ses, når familien som helhed ikke må? Ja, når mindst to partnere er registreret, og alle
+-- partnere må ses. Bruges af anon_read og auth_read på fact (db-rls.sql). I private uden USAGE til klientrollerne, som fakta_tilbagetrukne().
+-- plpgsql (sen binding), fordi public.person_offentlig først oprettes i db-rls.sql.
+CREATE OR REPLACE FUNCTION private.family_par_offentligt(p_family_id bigint)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  RETURN (SELECT count(*) >= 2 AND bool_and(public.person_offentlig(m.person_id))
+            FROM public.family_member m WHERE m.family_id = p_family_id AND m.rolle = 'partner') IS TRUE;
+END $$;
+REVOKE ALL ON FUNCTION private.family_par_offentligt(bigint) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authenticated;
+-- Som i blokken fakta-laeseregel: på en frisk base uden db-rls.sql opretter den fil politikkerne.
+DO $vielse_synlighed_politikker$
+BEGIN
+  IF to_regprocedure('public.entitet_offentlig(text,bigint)') IS NOT NULL THEN
+    drop policy if exists anon_read on public.fact;
+    create policy anon_read on public.fact for select to anon
+      using ((public.entitet_offentlig(subjekt_type, subjekt_id)
+          or (subjekt_type = 'family' and faktatype in ('vielse', 'skilsmisse') and private.family_par_offentligt(subjekt_id)))
+        and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
+    drop policy if exists auth_read on public.fact;
+    create policy auth_read on public.fact for select to authenticated
+      using ((public.entitet_offentlig(subjekt_type, subjekt_id)
+          or (subjekt_type = 'family' and faktatype in ('vielse', 'skilsmisse') and private.family_par_offentligt(subjekt_id)))
+        and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
+    drop policy if exists anon_read on public.citation;
+    create policy anon_read on public.citation for select to anon
+      using (exists (select 1 from public.assertion a where a.id = assertion_id
+        and (a.target_type <> 'fact' or exists (select 1 from public.fact f where f.id = a.target_id
+          and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id))))));
+    drop policy if exists auth_read on public.citation;
+    create policy auth_read on public.citation for select to authenticated
+      using (exists (select 1 from public.assertion a where a.id = assertion_id
+        and (a.target_type <> 'fact' or exists (select 1 from public.fact f where f.id = a.target_id
+          and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id))))));
+    drop policy if exists anon_read on public.note;
+    create policy anon_read on public.note for select to anon
+      using (
+        coalesce(privat, false) = false
+        and case
+          -- note på et faktum/relation arver targetets synlighed (cascade gennem dets RLS); ved en familie skal hele familien må ses
+          when target_type = 'fact'     then exists (select 1 from public.fact f     where f.id = target_id
+            and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id)))
+          when target_type = 'relation' then exists (select 1 from public.relation r where r.id = target_id)
+          -- note på en entitet (person/family/sted/…): entitets-reglen, fail-closed på ukendt
+          else public.entitet_offentlig(target_type, target_id)
+        end
+      );
+    drop policy if exists auth_read on public.note;
+    create policy auth_read on public.note for select to authenticated
+      using (
+        coalesce(privat, false) = false
+        and case
+          -- note på et faktum/relation arver targetets synlighed (cascade gennem dets RLS); ved en familie skal hele familien må ses
+          when target_type = 'fact'     then exists (select 1 from public.fact f     where f.id = target_id
+            and (f.subjekt_type <> 'family' or public.entitet_offentlig('family', f.subjekt_id)))
+          when target_type = 'relation' then exists (select 1 from public.relation r where r.id = target_id)
+          -- note på en entitet (person/family/sted/…): entitets-reglen, fail-closed på ukendt
+          else public.entitet_offentlig(target_type, target_id)
+        end
+      );
+  END IF;
+END
+$vielse_synlighed_politikker$;
+-- END vielse-synlighed
 
 -- BEGIN import-dato-omkring
 -- Ældre årbøger skriver »o. 1550« for omkring 1550 og »falden 1500«, »dræbt 1603« eller »druknet 1872« i stedet for »†«.  Datolæseren læser dem
@@ -82929,3 +82998,524 @@ REVOKE ALL ON FUNCTION private.fact_create_har_sted(text) FROM PUBLIC,anon,authe
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END import-dato-omkring
+
+-- BEGIN slet-spaerring
+-- #860 R39-56: hvad der spærrer for den fortrydelige sletning af en person, ud over at personen skal være offentlig
+-- (person_slet_aarsag). NULL = intet. Rækkerne er en del af sporet og slettes ikke af red_slet_person; kun »Slet helt« kan.
+-- red_slet_person_preview og red_slet_person bruger den samme regel, så forhåndsvisningen ikke lover mere, end sletningen
+-- kan. Verify-enheden slet-spaerring kræver, at hver fremmednøgle, der kan spærre, enten er her eller ryddes af red_slet_person.
+CREATE OR REPLACE FUNCTION private.person_slet_spaerring(p_person_id bigint)
+RETURNS text LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, private AS $person_slet_spaerring$
+BEGIN
+  RETURN CASE
+    WHEN EXISTS (SELECT 1 FROM public.narrative n
+                  WHERE n.subjekt_type = 'person' AND n.subjekt_id = p_person_id
+                    AND (EXISTS (SELECT 1 FROM private.narrative_publication_event e WHERE e.narrative_id = n.id)
+                      OR EXISTS (SELECT 1 FROM private.narrative_legacy_publication l WHERE l.narrative_id = n.id))) THEN 'publicering'
+    WHEN EXISTS (SELECT 1 FROM private.source_persona_identity_event e WHERE e.canonical_person_id = p_person_id)
+      OR EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.canonical_person_id = p_person_id) THEN 'kildeidentitet'
+    WHEN EXISTS (SELECT 1 FROM private.source_persona_identity_candidate c WHERE c.candidate_person_id = p_person_id) THEN 'kandidat'
+    WHEN EXISTS (SELECT 1 FROM private.creation_import_disposition d WHERE d.person_id = p_person_id)
+      OR EXISTS (SELECT 1 FROM private.creation_import_udskudt u WHERE u.person_id = p_person_id) THEN 'import'
+  END;
+END $person_slet_spaerring$;
+REVOKE ALL ON FUNCTION private.person_slet_spaerring(bigint) FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION red_slet_person(p_person_id bigint)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_facts bigint[]; v_rels bigint[]; v_contract_version integer; v_aarsag text; v_spaerring text;
+BEGIN
+  -- #152: serialize with the atomic narrative-record cutover before every
+  -- existing delete lock. Publication history is append-only, so whole-person
+  -- hard delete stays fail-closed until the retention/tombstone design exists.
+  PERFORM pg_advisory_xact_lock_shared(
+    hashtextextended('daa-narrative-record-contract',0)
+  );
+  v_contract_version:=public.narrative_record_contract_version();
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  -- Review 37 D9: fortryd/slet-låsen (delt) lige efter kontraktlåsen og før alle andre låse, i samme orden som
+  -- red_fortryd_change_set (kontrakt → fortryd/slet).
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF EXISTS (
+    SELECT 1
+      FROM private.narrative_publication_event event
+      JOIN public.narrative narrative ON narrative.id=event.narrative_id
+     WHERE narrative.subjekt_type='person'
+       AND narrative.subjekt_id=p_person_id
+  ) THEN
+    RAISE EXCEPTION 'PERSON_HAR_NARRATIVE_PUBLICATION_HISTORY';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+  PERFORM private.guard_identity_mutation_snapshot();
+
+  -- 2026-08-20: private.source_persona_identity(_event).canonical_person_id har FK mod person
+  -- uden ON DELETE, og _event er append-only (kun BEFORE INSERT-trigger). Har personen én gang
+  -- været mål for en ACCEPTERET kilde-identifikation, bærer den historiske event stadig id'et,
+  -- og sletningen kan aldrig lykkes — heller ikke efter en tilbagetrækning. Vi afviser derfor
+  -- tidligt med en forståelig fejl i stedet for at lade en rå FK-violation slippe ud midt i
+  -- en halvt udført sletning. Den varige løsning er et arkitekturvalg; se docs/decisions.md.
+  IF EXISTS (SELECT 1 FROM private.source_persona_identity_event
+               WHERE canonical_person_id = p_person_id)
+     OR EXISTS (SELECT 1 FROM private.source_persona_identity
+               WHERE canonical_person_id = p_person_id) THEN
+    RAISE EXCEPTION 'PERSON_HAR_KILDEIDENTITET: personen er mål for en accepteret kilde-identifikation, og beslutningssporet er uforanderligt. Sletning er ikke mulig — se docs/decisions.md om tombstone-valget.';
+  END IF;
+
+  PERFORM begin_change_set('red_slet_person', format('Slettede person %s', p_person_id), 'person', p_person_id);
+
+  -- Fælles skriveorden med OCR-rettelsen: source/external-id → person → evidens.
+  -- Sletningen må vente her, før den tager citation/assertion, ellers kan to transaktioner
+  -- danne cyklussen external-id→citation / citation→external-id.
+  PERFORM 1 FROM source s JOIN person_external_id pei ON pei.source_id=s.id
+    WHERE pei.person_id=p_person_id ORDER BY s.id,pei.source_id FOR UPDATE OF s,pei;
+  -- Review 37 R37P11-3 (ceremoni 2): lås hele samme_som-gruppen (stigende id, i ét kald), ikke kun P. Om P er offentlig,
+  -- afhænger også af de andre medlemmers levende/privat (person_gruppe_skjult); uden låsen kunne red_set_privat på et
+  -- medlem committe mellem tjekket og sletningen. Kanterne er stabile under samme_som_mutation-låsen ovenfor. Kun
+  -- medlemmer, der findes: en kant til en manglende person gør gruppen skjult, og så afvises sletningen nedenfor.
+  PERFORM private.lock_identity_people(ARRAY(
+    WITH RECURSIVE grp(pid) AS (
+      SELECT p_person_id
+      UNION
+      SELECT n.pid FROM grp g CROSS JOIN LATERAL (
+        SELECT r.objekt_id FROM public.relation r
+         WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=g.pid
+        UNION ALL
+        SELECT r.subjekt_id FROM public.relation r
+         WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.objekt_id=g.pid
+      ) n(pid))
+    SELECT g.pid FROM grp g WHERE g.pid=p_person_id OR EXISTS (SELECT 1 FROM public.person p WHERE p.id=g.pid)));
+
+  -- Review 37 P11: kun en offentlig person kan slettes, så det kan fortrydes. En offentlig person indgår ikke i nogen
+  -- skjul-regel (family_offentlig skjuler for et IKKE-offentligt medlem, media_afbilder_skjult for en ikke-offentlig
+  -- afbildet person eller familie, media_afbilder_privat for et privat medlem, person_gruppe_skjult for et levende
+  -- eller privat gruppemedlem), så at fjerne den kan ikke gøre noget skjult offentligt: dens familier, billeder og
+  -- samme_som-gruppe bliver højst mere skjulte. Fjernes derimod en ikke-offentlig person, bliver en familie med en
+  -- offentlig partner offentlig (vielsen), et fællesbillede mister sin skjul-kobling, og en ældre udgaves registrering
+  -- af samme nulevende bliver synlig. Og en ikke-offentlig persons oplysninger skal alligevel slettes helt
+  -- (red_slet_person_helt): change_event-historikken, som gør denne sletning fortrydelig, bevarer dem ellers.
+  -- Efter rollegaten (intet orakel for ikke-redaktører) og efter låsene: personrækkerne i hele samme_som-gruppen er
+  -- låst FOR UPDATE (lock_identity_people, red_set_privat venter), og samme_som-mutationerne venter på advisory-låsen.
+  -- Undtagelsen ruller også change_set'et tilbage.
+  v_aarsag:=private.person_slet_aarsag(p_person_id);
+  IF v_aarsag IS NOT NULL THEN
+    RAISE EXCEPTION 'SLET_KRAEVER_SLET_HELT: % — personen er ikke offentlig, så den skal slettes helt (»Slet helt«), og det kan ikke fortrydes', v_aarsag
+      USING ERRCODE='P0001';
+  END IF;
+  -- #860 R39-56: samme regel som forhåndsvisningen. Efter låsene: personrækken er låst FOR UPDATE, så en ny henvisning til
+  -- den (fx et forslag fra en import) venter, og fremmednøglen kan ikke nå at fejle midt i sletningen.
+  v_spaerring:=private.person_slet_spaerring(p_person_id);
+  IF v_spaerring IS NOT NULL THEN
+    RAISE EXCEPTION 'PERSON_SLET_SPAERRET: % — personen kan ikke slettes, så det kan fortrydes; brug »Slet helt«', v_spaerring
+      USING ERRCODE='P0001';
+  END IF;
+
+  SELECT coalesce(array_agg(id),'{}') INTO v_facts FROM fact
+    WHERE subjekt_type='person' AND subjekt_id=p_person_id;
+  SELECT coalesce(array_agg(id),'{}') INTO v_rels FROM relation
+    WHERE (subjekt_type='person' AND subjekt_id=p_person_id)
+       OR (objekt_type='person'  AND objekt_id=p_person_id)
+       -- Task 8a: relationer til P's fakta skal også have evidensen ryddet før faktasletning.
+       OR (subjekt_type='fact' AND subjekt_id = ANY(v_facts))
+       OR (objekt_type='fact' AND objekt_id = ANY(v_facts));
+
+  UPDATE profiles SET reventlow_person_id = NULL WHERE reventlow_person_id = p_person_id;
+
+  DELETE FROM citation WHERE assertion_id IN (
+    SELECT id FROM assertion WHERE (target_type='fact'     AND target_id = ANY(v_facts))
+                                OR (target_type='relation' AND target_id = ANY(v_rels)));
+  DELETE FROM conclusion WHERE (target_type='fact'     AND target_id = ANY(v_facts))
+                            OR (target_type='relation' AND target_id = ANY(v_rels));
+  DELETE FROM assertion  WHERE (target_type='fact'     AND target_id = ANY(v_facts))
+                            OR (target_type='relation' AND target_id = ANY(v_rels));
+
+  DELETE FROM note WHERE (target_type='person'   AND target_id=p_person_id)
+                      OR (target_type='fact'     AND target_id = ANY(v_facts))
+                      OR (target_type='relation' AND target_id = ANY(v_rels));
+
+  -- 2026-08-20: private.narrative_record_publication har FK mod narrative(id) UDEN ON DELETE,
+  -- så den blokerede sletningen for alle 551 narrativ-bundne 1939-personer. Bindingen siger
+  -- »dette narrativ stammer fra denne kilderecord« — når narrativet går, er udsagnet
+  -- meningsløst, så bindingen skal med. private.source_record røres derimod ALDRIG: at
+  -- teksten står på siden er stadig sandt. Skema-kvalificeret, fordi SET search_path=public.
+  DELETE FROM private.narrative_record_publication WHERE narrative_id IN (
+    SELECT id FROM narrative WHERE subjekt_type='person' AND subjekt_id=p_person_id);
+  DELETE FROM narrative          WHERE subjekt_type='person' AND subjekt_id=p_person_id;
+  -- 2026-08-20: haendelse.relation_id/fact_id har FK uden ON DELETE. relation_id er en PÅVIST
+  -- blokering: red_slet_person samler relationer hvor personen er subjekt ELLER objekt, mens
+  -- hændelses-loaderen forankrer efter subjekt alene — en relation Q→P kan derfor bære en
+  -- hændelse under Q's narrativ, som overlever når P slettes. fact_id tages med for symmetri
+  -- (loaderen filtrerer i dag fakta til narrativets egen person, så den sti er ikke påvist).
+  -- Hændelseslaget er regenererbart, og begge kolonner er skip-cols i versioneringen, så vi
+  -- løsner ankeret i stedet for at slette en anden persons hændelse.
+  UPDATE haendelse SET relation_id = NULL WHERE relation_id = ANY(v_rels);
+  UPDATE haendelse SET fact_id     = NULL WHERE fact_id     = ANY(v_facts);
+
+  DELETE FROM relation           WHERE id = ANY(v_rels);
+  DELETE FROM fact               WHERE id = ANY(v_facts);
+  DELETE FROM person_external_id WHERE person_id = p_person_id;
+  DELETE FROM family_member      WHERE person_id = p_person_id;
+  -- review 19 H2: slaegtsnavn_karantaene.person_id har ingen ON DELETE CASCADE — uden denne linje
+  -- fejler sletningen for enhver person der har >1 distinkt effektivt efternavn (fan-out).
+  DELETE FROM slaegtsnavn_karantaene WHERE person_id = p_person_id;
+  -- 2026-08-20: samme klasse som H2 ovenfor — person_id er NOT NULL uden ON DELETE CASCADE,
+  -- så et medlemskab blokerer sletningen. Et medlemskab uden sin person er meningsløst.
+  DELETE FROM person_slaegt_membership   WHERE person_id = p_person_id;
+  DELETE FROM person_lineage_membership  WHERE person_id = p_person_id;
+  DELETE FROM person             WHERE id = p_person_id;
+END $$;
+
+CREATE OR REPLACE FUNCTION red_slet_person_preview(p_person_id bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE
+  v_rels jsonb;
+  v_nfacts int;
+  v_nnarr int;
+  v_nbind int;
+  v_nmedlem int;
+  v_nevents int;
+  v_aarsag text;
+  v_spaerring text;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  -- Review 37 P11: samme regel som afvisningen i red_slet_person, så klienten kan vælge vej før klikket.
+  v_aarsag:=private.person_slet_aarsag(p_person_id);
+  v_spaerring:=private.person_slet_spaerring(p_person_id);  -- #860 R39-56
+  SELECT count(*) INTO v_nfacts FROM fact
+    WHERE subjekt_type='person' AND subjekt_id=p_person_id;
+  -- 2026-08-20: preview rapporterede kun fakta og relationer, så redaktøren kunne ikke se at
+  -- en biografi og dens kildebinding fulgte med. Skema-kvalificeret (SET search_path=public).
+  SELECT count(*) INTO v_nnarr FROM narrative
+    WHERE subjekt_type='person' AND subjekt_id=p_person_id;
+  SELECT count(*) INTO v_nbind FROM private.narrative_record_publication p
+    JOIN narrative n ON n.id = p.narrative_id
+    WHERE n.subjekt_type='person' AND n.subjekt_id=p_person_id;
+  SELECT count(*) INTO v_nevents
+    FROM private.narrative_publication_event event
+    JOIN narrative n ON n.id=event.narrative_id
+   WHERE n.subjekt_type='person' AND n.subjekt_id=p_person_id;
+  SELECT (SELECT count(*) FROM person_slaegt_membership  WHERE person_id=p_person_id)
+       + (SELECT count(*) FROM person_lineage_membership WHERE person_id=p_person_id)
+    INTO v_nmedlem;
+  SELECT coalesce(jsonb_agg(r), '[]'::jsonb) INTO v_rels FROM (
+    SELECT rolle,
+           CASE WHEN subjekt_type='person' AND subjekt_id=p_person_id
+                THEN 'ud' ELSE 'ind' END AS retning,
+           CASE WHEN subjekt_type='person' AND subjekt_id=p_person_id
+                THEN objekt_id ELSE subjekt_id END AS modpart_id
+    FROM relation
+    WHERE (subjekt_type='person' AND subjekt_id=p_person_id)
+       OR (objekt_type='person'  AND objekt_id=p_person_id)
+  ) r;
+  RETURN jsonb_build_object(
+    'antal_relationer', jsonb_array_length(v_rels),
+    'antal_facts', v_nfacts,
+    'antal_narrativer', v_nnarr,
+    'antal_bindinger', v_nbind,
+    'antal_medlemskaber', v_nmedlem,
+    'antal_publication_events', v_nevents,
+    -- spaerring: publicering | kildeidentitet | kandidat | import | null (private.person_slet_spaerring).
+    'sletning_blokeret', v_spaerring IS NOT NULL,
+    'spaerring', v_spaerring,
+    -- Review 37 P11: kan_fortrydes = public.person_offentlig; ellers aarsag (private.person_slet_aarsag) og »Slet helt«.
+    'kan_fortrydes', v_aarsag IS NULL,
+    'aarsag', v_aarsag,
+    'relationer', v_rels);
+END $$;
+-- END slet-spaerring
+
+-- BEGIN ugift-union
+-- Forældre, der ikke var gift: redaktøren kan rette forholdets art på en familie, der findes (red_set_familie_type), og de to læsekald siger,
+-- hvilke familier der er 'ugift union' (ugifte_familier). Kun funktioner, ordret som i schema.sql: ingen tabeller låses, og ingen data ændres.
+-- Hjemmeside og app fra før kender ikke det nye felt og viser som hidtil. Kan køres igen.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+SET LOCAL search_path TO public;
+
+-- Ret forholdets art på en familie, der findes: gift ('vielse'), partnerskab eller 'ugift union' (forældre, der ikke var gift).
+-- Læserne viser 'ugift union' som »uden for ægteskab«; de øvrige værdier vises som ægteskab.
+CREATE OR REPLACE FUNCTION red_set_familie_type(p_family_id bigint, p_type text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM begin_change_set('red_set_familie_type', format('Satte type %s på familie %s', p_type, p_family_id), 'family', p_family_id);
+  IF p_type IS NULL OR p_type NOT IN ('vielse','partnerskab','ugift union') THEN RAISE EXCEPTION 'Ugyldig union-type %', p_type; END IF;
+  UPDATE family SET type=p_type WHERE id=p_family_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Familie % findes ikke', p_family_id; END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.red_set_familie_type(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_set_familie_type(bigint,text) TO authenticated;
+
+-- Historikken kender handlingen, så den kan fortrydes.
+CREATE OR REPLACE FUNCTION private.historik_handling_regel()
+RETURNS TABLE(prioritet int, handling text, operation text, tabeller text[], kraever text, hovedtabel text, maks int)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN QUERY
+  -- Delte operationer (hændelserne afgør, hvilken handling det var) og handlinger med mere end én række.
+  SELECT v.p, v.h, v.o, v.t, v.k, v.ht, v.m FROM (VALUES
+    (1, 'sted_sammenlaeg', 'steder', ARRAY['place','place_navneform','fact','fact_stedform','estate'], 'place:DELETE', 'place:DELETE', 1),
+    (2, 'sted_opret', 'steder', ARRAY['place'], 'place:INSERT', 'place', 1),
+    -- Ét kald flytter op til 200 fakta til ét sted. Står de der allerede, kobles de kun til én navneform på det.
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact','fact_stedform','place_navneform','relativ_henvisning'], 'fact:UPDATE', 'fact.sted', 1),
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact_stedform','place_navneform'], 'fact_stedform:INSERT', 'fact_stedform.navneform', 1),
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact_stedform','place_navneform'], 'fact_stedform:UPDATE', 'fact_stedform.navneform', 1),
+    (4, 'sted_navneform_detalje', 'steder', ARRAY['place_navneform'], NULL, 'place_navneform', 1),
+    (5, 'sted_ret', 'steder', ARRAY['place','place_navneform'], 'place:UPDATE', 'place', 1),
+    (1, 'kort_placer_gods', 'kortredaktoer', ARRAY['place','estate'], 'place:INSERT', 'place', 1),
+    (2, 'kort_placer_sted', 'kortredaktoer', ARRAY['place'], 'place:UPDATE', 'place', 1),
+    -- Mediets egen række logges kun, når status eller flag ændres; ellers er sættet op til tre oplysninger (licens,
+    -- kildehenvisning og gengivelsestilladelse).
+    (1, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['media','fact','assertion','citation','conclusion'], 'media:UPDATE', 'media', 1),
+    (2, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['fact','assertion','citation','conclusion'], NULL, 'assertion', 3),
+    -- Sletningen skrev også på en fortælling (databasens kaskade, #784). kraever: er sletningen selv fjernet fra loggen ved en
+    -- fuld personsletning, er resten ikke en handling.
+    (2, 'red_slet_relation', 'red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_fjern_samme_som', 'red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_fjern_ikke_samme_som', 'red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_slet_medierelation_uden_evidens', 'red_slet_medierelation_uden_evidens', ARRAY['relation','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_saet_vaaben', 'red_saet_vaaben', ARRAY['relation','story'], 'relation:DELETE', 'relation.subjekt', 1),
+    (2, 'red_slet_story', 'red_slet_story', ARRAY['story','story_kilde'], 'story:DELETE', 'story', 1)
+  ) v(p, h, o, t, k, ht, m)
+  UNION ALL
+  -- Resten har hver sin operation, og handlingen hedder det samme.
+  SELECT 1, v.o, v.o, v.t, NULL, v.ht, v.m FROM (VALUES
+    -- oplysninger
+    -- Loftet tæller den nye påstand: en erstatning sletter også den gamle.
+    ('red_edit_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion:INSERT', 1),
+    ('red_tilfoej_oplysning', ARRAY['assertion','citation'], 'assertion', 1),
+    ('red_set_konklusion', ARRAY['conclusion'], 'conclusion', 1),
+    ('red_slet_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion', 1),
+    ('red_tilbagetraek_fakta', ARRAY['conclusion'], 'conclusion', 1),
+    ('red_upsert_fakta', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
+    ('red_opret_fakta', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
+    ('red_ret_ocr_paastand', ARRAY['assertion'], 'assertion', 1),
+    ('red_ret_ocr_felt', ARRAY['import_korrektion','assertion','person'], 'import_korrektion', 1),
+    -- personen selv, feedet og hændelserne
+    ('red_set_koen', ARRAY['person'], 'person', 1),
+    ('red_set_levende', ARRAY['person'], 'person', 1),
+    ('red_set_privat', ARRAY['person'], 'person', 1),
+    ('red_set_feed_pin', ARRAY['feed_pin'], 'feed_pin', 1),
+    ('red_fjern_feed_pin', ARRAY['feed_pin'], 'feed_pin', 1),
+    ('red_set_haendelse_status', ARRAY['haendelse'], 'haendelse', 1),
+    -- relationer og ejerforhold
+    ('red_relation', ARRAY['relation'], 'relation', 1),
+    ('red_tilfoej_relation', ARRAY['relation'], 'relation', 1),
+    ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_tilfoej_embede', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_ret_embede', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_hoerer_under', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    -- steder: sletning af et ubrugt sted (#746); kun ét sted pr. kald
+    ('red_slet_sted', ARRAY['place','place_navneform','relativ_henvisning'], 'place:DELETE', 1),
+    -- godser, kilder og nye personer
+    ('red_saet_estate', ARRAY['estate','citation'], 'estate', 1),
+    ('red_sammenlaeg_estate', ARRAY['relation','citation','estate'], 'relation:INSERT', 1),
+    ('red_opret_estate', ARRAY['estate'], 'estate', 1),
+    ('red_opret_kilde', ARRAY['source'], 'source', 1),
+    ('red_opret_person', ARRAY['person','fact','assertion','citation','conclusion'], 'person', 1),
+    -- familier
+    ('red_opret_union', ARRAY['family','family_member'], 'family', 1),
+    ('red_tilfoej_barn', ARRAY['family_member','fact','assertion','citation','conclusion'], 'family_member', 1),
+    ('red_tilfoej_partner', ARRAY['family_member'], 'family_member', 1),
+    -- Ét kald sletter barnets gamle link og opretter det nye.
+    ('red_flyt_barn', ARRAY['family_member','fact','assertion','citation','conclusion'], 'family_member', 2),
+    ('red_slet_familie_link', ARRAY['family_member','conclusion'], 'family_member', 1),
+    ('red_set_familie_ordinal', ARRAY['family_member'], 'family_member', 1),
+    ('red_set_familie_type', ARRAY['family'], 'family', 1),
+    ('red_set_familie_konfidens', ARRAY['family_member'], 'family_member', 1),
+    ('red_vaelg_foraeldre', ARRAY['family_member','conclusion'], 'conclusion', 1),
+    ('red_tilfoej_foraeldre_paastand', ARRAY['family_member','fact','assertion','citation','conclusion'], 'assertion', 1),
+    -- samme person
+    ('red_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
+    ('red_ikke_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
+    ('red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    -- fortællinger og tekst
+    ('red_opret_story', ARRAY['story'], 'story', 1),
+    ('red_rediger_story', ARRAY['story'], 'story', 1),
+    ('red_slet_story', ARRAY['story'], 'story', 1),
+    ('red_set_story_status', ARRAY['story'], 'story', 1),
+    ('red_set_story_kilder', ARRAY['story_kilde'], 'story_kilde.story', 1),
+    ('red_upsert_narrativ', ARRAY['narrative'], 'narrative', 1),
+    -- billeder og våben
+    ('red_saet_portraet', ARRAY['relation'], 'relation.subjekt', 1),
+    ('red_saet_vaaben', ARRAY['relation'], 'relation.subjekt', 1),
+    ('red_saet_vaabenmaerke', ARRAY['relation'], 'relation.objekt', 1),
+    ('red_opdater_media', ARRAY['media'], 'media', 1),
+    ('red_fjern_media', ARRAY['media'], 'media', 1),
+    ('red_genopret_media', ARRAY['media'], 'media', 1),
+    ('red_erstat_media_fil', ARRAY['media'], 'media', 1),
+    ('red_upload_media', ARRAY['media','relation'], 'media', 1),
+    ('red_bekraeft_media_upload', ARRAY['media'], 'media', 1),
+    ('red_udrens_media', ARRAY['media'], 'media', 1),
+    ('red_slet_medierelation_uden_evidens', ARRAY['relation'], 'relation', 1),
+    -- publicering af personer
+    ('red_publicer_personer', ARRAY['person'], NULL, NULL),
+    ('red_publicer_udgave', ARRAY['person'], NULL, NULL)
+  ) v(o, t, ht, m);
+END $$;
+REVOKE ALL ON FUNCTION private.historik_handling_regel() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.public_person_kreds(p_person_id bigint)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+DECLARE
+  v_kreds bigint[]:='{}'; v_nye bigint[]; v_led integer;
+  v_egne bigint[]; v_foedt bigint[]; v_familier bigint[];
+  v_art text; v_fakta jsonb; v_konklusioner jsonb; v_fakta_ids bigint[]; v_paastand_ids bigint[]; v_evidens jsonb:='{}';
+BEGIN
+  FOR v_trin IN 1..4 LOOP
+    IF v_trin=1 THEN
+      v_nye:=ARRAY(SELECT p.id FROM public.person p WHERE p.id=p_person_id);
+      IF v_nye='{}' THEN RETURN NULL; END IF;
+    ELSIF v_trin=2 THEN
+      -- Personens ægteskaber med alle medlemmer, og forældrene i fødselsfamilierne. Roller sammenlignes med små bogstaver, som klienten gør.
+      v_egne:=ARRAY(SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_kreds) AND lower(m.rolle)='partner');
+      v_foedt:=ARRAY(SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_kreds) AND lower(m.rolle)='barn');
+      v_nye:=ARRAY(SELECT DISTINCT m.person_id FROM public.family_member m
+                    WHERE m.family_id=ANY(v_egne||v_foedt) AND (m.family_id=ANY(v_egne) OR lower(m.rolle)='partner')
+                      AND NOT m.person_id=ANY(v_kreds));
+    ELSIF v_trin=3 THEN
+      -- Forældrene i fødselsfamilierne for alle, der er fundet indtil nu.
+      v_foedt:=ARRAY(SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_kreds) AND lower(m.rolle)='barn');
+      v_nye:=ARRAY(SELECT DISTINCT m.person_id FROM public.family_member m
+                    WHERE m.family_id=ANY(v_foedt) AND lower(m.rolle)='partner' AND NOT m.person_id=ANY(v_kreds));
+    ELSE
+      -- Den anden part i en henvisning eller fejlpost.
+      v_nye:=ARRAY(SELECT x.id FROM (
+          SELECT r.objekt_id AS id FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='person'
+             AND r.rolle IN ('henviser_til','fejlpost_af') AND r.subjekt_id=ANY(v_kreds)
+          UNION SELECT r.subjekt_id FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='person'
+             AND r.rolle IN ('henviser_til','fejlpost_af') AND r.objekt_id=ANY(v_kreds)) x
+        WHERE NOT x.id=ANY(v_kreds));
+    END IF;
+    -- De fundnes øvrige poster: afklarede samme_som i begge retninger, ét led ad gangen. En ring standser, fordi kun nye id'er følges.
+    v_led:=0;
+    WHILE v_nye<>'{}' LOOP
+      IF v_led>10 THEN RAISE EXCEPTION 'PERSON_KREDS_LED' USING ERRCODE='22023'; END IF;
+      v_kreds:=v_kreds||v_nye;
+      IF cardinality(v_kreds)>600 THEN RAISE EXCEPTION 'PERSON_KREDS_STOR' USING ERRCODE='22023'; END IF;
+      v_nye:=ARRAY(SELECT x.id FROM (
+          SELECT r.objekt_id AS id,r.id AS relation_id FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person'
+             AND r.objekt_type='person' AND r.subjekt_id=ANY(v_nye)
+          UNION ALL SELECT r.subjekt_id,r.id FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person'
+             AND r.objekt_type='person' AND r.objekt_id=ANY(v_nye)) x
+        WHERE NOT x.id=ANY(v_kreds) AND EXISTS (SELECT 1 FROM public.conclusion c
+                WHERE c.target_type='relation' AND c.target_id=x.relation_id AND c.status='afklaret')
+        GROUP BY x.id);
+      v_led:=v_led+1;
+    END LOOP;
+  END LOOP;
+  v_familier:=v_egne||v_foedt;
+
+  -- Fakta → afklaret konklusion → valgt påstand. Hvert opslag har en id-liste.
+  FOREACH v_art IN ARRAY ARRAY['skilsmisser','foedenavne','adelsnavne'] LOOP
+    SELECT array_agg(f.id),jsonb_agg(jsonb_build_object('id',f.id,'subjekt_id',f.subjekt_id) ORDER BY f.id) INTO v_fakta_ids,v_fakta
+      FROM public.fact f
+     WHERE f.subjekt_type=CASE v_art WHEN 'skilsmisser' THEN 'family' WHEN 'foedenavne' THEN 'person' ELSE 'lineage' END
+       AND f.faktatype=CASE v_art WHEN 'skilsmisser' THEN 'skilsmisse' WHEN 'foedenavne' THEN 'fødenavn' ELSE 'adelsnavn' END
+       AND f.subjekt_id=ANY(CASE v_art WHEN 'skilsmisser' THEN v_familier WHEN 'foedenavne' THEN v_kreds
+                                       ELSE ARRAY(SELECT l.id FROM public.lineage l) END);
+    SELECT array_agg(c.valgt_assertion_id),
+           jsonb_agg(jsonb_build_object('target_id',c.target_id,'valgt_assertion_id',c.valgt_assertion_id)
+                     ||CASE v_art WHEN 'skilsmisser' THEN jsonb_build_object('status',c.status) ELSE '{}' END ORDER BY c.id)
+      INTO v_paastand_ids,v_konklusioner
+      FROM public.conclusion c WHERE c.target_type='fact' AND c.status='afklaret' AND c.target_id=ANY(v_fakta_ids);
+    v_evidens:=v_evidens||jsonb_build_object(v_art,jsonb_build_object(
+      'fakta',coalesce(v_fakta,'[]'),'konklusioner',coalesce(v_konklusioner,'[]'),
+      'paastande',(SELECT coalesce(jsonb_agg(CASE v_art
+             WHEN 'skilsmisser' THEN jsonb_build_object('id',a.id,'date_min',a.date_min,'date_max',a.date_max)
+             ELSE jsonb_build_object('id',a.id,'vaerdi_tekst',a.vaerdi_tekst) END ORDER BY a.id),'[]')
+           FROM public.assertion a WHERE a.id=ANY(v_paastand_ids))));
+  END LOOP;
+
+  RETURN jsonb_build_object(
+    'version',1,
+    'person_id',p_person_id,
+    'personer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende,
+               -- BARN_ROLLER i packages/core/src/personNavn.ts: afgør »Unavngivet barn«, også når familien ikke er med i kredsen.
+               EXISTS (SELECT 1 FROM public.family_member m WHERE m.person_id=p.id
+                        AND lower(m.rolle) IN ('barn','adopteret_barn','plejebarn','stedbarn')) AS er_barn
+          FROM public.person p WHERE p.id=ANY(v_kreds)) x),
+    -- Ægteskabernes medlemmer og fødselsfamiliernes forældre er alle i kredsen; af fødselsfamiliernes børn kun dem, der er det.
+    'familiemedlemmer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.family_id,x.person_id,x.rolle),'[]') FROM (
+        SELECT m.family_id,m.person_id,m.rolle,m.ordinal,m.konfidens
+          FROM public.family_member m WHERE m.family_id=ANY(v_familier) AND m.person_id=ANY(v_kreds)) x),
+    -- Forældre, der ikke var gift. Klienten viser dem ikke som ægtefæller.
+    'ugifte_familier',(SELECT coalesce(jsonb_agg(f.id ORDER BY f.id),'[]') FROM public.family f WHERE f.type='ugift union' AND f.id=ANY(v_familier)),
+    'samme_som',(SELECT coalesce(jsonb_agg(jsonb_build_object('alias',r.subjekt_id,'canonical',r.objekt_id) ORDER BY r.id),'[]')
+        FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+         AND r.subjekt_id=ANY(v_kreds) AND r.objekt_id=ANY(v_kreds)
+         AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')),
+    'koordinater',(SELECT coalesce(jsonb_agg(to_jsonb(k) ORDER BY k.person_id,k.source_id),'[]')
+        FROM public.public_person_koordinater_for(v_kreds) k),
+    'postmarkeringer',(SELECT coalesce(jsonb_agg(jsonb_build_object('subjekt_id',r.subjekt_id,'objekt_id',r.objekt_id,'rolle',r.rolle)
+                                                 ORDER BY r.id),'[]')
+        FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='person' AND r.rolle IN ('henviser_til','fejlpost_af')
+         AND r.subjekt_id=ANY(v_kreds) AND r.objekt_id=ANY(v_kreds)),
+    'linjer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT l.id,l.source_id,l.kode,l.navn,l.canonical_label,l.slaegt_id,l.slaegtsnavn,l.parent_lineage_id FROM public.lineage l) x),
+    'skemaer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT s.id,s.slaegt_id,s.source_id,s.kind FROM public.lineage_scheme s) x),
+    'skemaindgange',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT e.id,e.scheme_id,e.code,e.label FROM public.lineage_scheme_entry e) x),
+    'skemalinjer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.entry_id,x.lineage_id,x.relation_kind),'[]') FROM (
+        SELECT e.entry_id,e.lineage_id,e.relation_kind FROM public.lineage_scheme_entry_lineage e) x),
+    'kilder',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT s.id,s.slags,s.titel,s.udgave,s.aar,s.ekstern FROM public.source s) x)
+  )||v_evidens;
+END $$;
+REVOKE ALL ON FUNCTION public.public_person_kreds(bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_person_kreds(bigint) TO anon,authenticated;
+
+CREATE OR REPLACE FUNCTION public.public_slaegt_familier()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
+DECLARE
+  v_art text; v_fakta jsonb; v_konklusioner jsonb; v_fakta_ids bigint[]; v_paastand_ids bigint[]; v_evidens jsonb:='{}';
+BEGIN
+  -- Fakta → afklaret konklusion → valgt påstand, som i public_person_kreds.
+  FOREACH v_art IN ARRAY ARRAY['skilsmisser','foedenavne','adelsnavne','foraeldre_ukendt'] LOOP
+    SELECT array_agg(f.id),jsonb_agg(jsonb_build_object('id',f.id,'subjekt_id',f.subjekt_id) ORDER BY f.id) INTO v_fakta_ids,v_fakta
+      FROM public.fact f
+     WHERE f.subjekt_type=CASE v_art WHEN 'skilsmisser' THEN 'family' WHEN 'adelsnavne' THEN 'lineage' ELSE 'person' END
+       AND f.faktatype=CASE v_art WHEN 'skilsmisser' THEN 'skilsmisse' WHEN 'foedenavne' THEN 'fødenavn' WHEN 'adelsnavne' THEN 'adelsnavn'
+                                  ELSE 'forældre_ukendt' END;
+    SELECT array_agg(c.valgt_assertion_id),
+           jsonb_agg(jsonb_build_object('target_id',c.target_id,'valgt_assertion_id',c.valgt_assertion_id)
+                     ||CASE v_art WHEN 'skilsmisser' THEN jsonb_build_object('status',c.status) ELSE '{}' END ORDER BY c.id)
+      INTO v_paastand_ids,v_konklusioner
+      FROM public.conclusion c WHERE c.target_type='fact' AND c.status='afklaret' AND c.target_id=ANY(v_fakta_ids);
+    v_evidens:=v_evidens||jsonb_build_object(v_art,jsonb_build_object(
+      'fakta',coalesce(v_fakta,'[]'),'konklusioner',coalesce(v_konklusioner,'[]'),
+      'paastande',(SELECT coalesce(jsonb_agg(CASE v_art
+             WHEN 'skilsmisser' THEN jsonb_build_object('id',a.id,'date_min',a.date_min,'date_max',a.date_max)
+             ELSE jsonb_build_object('id',a.id,'vaerdi_tekst',a.vaerdi_tekst) END ORDER BY a.id),'[]')
+           FROM public.assertion a WHERE a.id=ANY(v_paastand_ids)))
+      ||CASE v_art WHEN 'foraeldre_ukendt' THEN jsonb_build_object('henvisninger',(SELECT coalesce(jsonb_agg(jsonb_build_object(
+             'assertion_id',t.assertion_id,'citat_tekst',t.citat_tekst,'source_id',t.source_id,'side_trykt',public.side_trykt(t),
+             'source',(SELECT jsonb_build_object('udgave',s.udgave,'titel',s.titel) FROM public.source s WHERE s.id=t.source_id)) ORDER BY t.id),'[]')
+           FROM public.citation t WHERE t.assertion_id=ANY(v_paastand_ids))) ELSE '{}' END);
+  END LOOP;
+  RETURN jsonb_build_object(
+    'version',1,
+    'familiemedlemmer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.family_id,x.person_id,x.rolle),'[]') FROM (
+        SELECT m.family_id,m.person_id,m.rolle,m.ordinal,m.konfidens FROM public.family_member m) x),
+    'ugifte_familier',(SELECT coalesce(jsonb_agg(f.id ORDER BY f.id),'[]') FROM public.family f WHERE f.type='ugift union'),
+    'samme_som',(SELECT coalesce(jsonb_agg(jsonb_build_object('alias',r.subjekt_id,'canonical',r.objekt_id) ORDER BY r.id),'[]')
+        FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+         AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')),
+    'postmarkeringer',(SELECT coalesce(jsonb_agg(jsonb_build_object('subjekt_id',r.subjekt_id,'objekt_id',r.objekt_id,'rolle',r.rolle) ORDER BY r.id),'[]')
+        FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='person' AND r.rolle IN ('henviser_til','fejlpost_af'))
+  )||v_evidens;
+END $$;
+REVOKE ALL ON FUNCTION public.public_slaegt_familier() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_slaegt_familier() TO anon,authenticated;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+SET LOCAL search_path TO DEFAULT;
+NOTIFY pgrst, 'reload schema';
+-- END ugift-union

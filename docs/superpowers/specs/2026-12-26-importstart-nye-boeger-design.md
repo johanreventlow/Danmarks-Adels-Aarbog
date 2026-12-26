@@ -1,6 +1,6 @@
 # Importstart til nye bøger: design
 
-> **Status:** andet udkast 26/12, efter en uafhængig gennemgang; ikke bygget. Bygges først, når 7b's import er udgivet, og den gentagne prøveimport af DAA 1948 er grøn.
+> **Status:** andet udkast 26/12, efter en uafhængig gennemgang; ikke bygget. Prøveimporten af DAA 1948 er grøn, og 7b er udgivet. Databaseændringens egen PR kommer først, se »Før byggeriet«.
 > **Hører til:** plan C, opgave 11 (`docs/superpowers/plans/2026-12-24-bardenfleth-c-importvaerktoejer.md`). Første brug: Bardenfleth (DAA 1948), derefter Ahlefeldt (DAA 1929).
 > **Roadmapmål:** næste udgave gennem den fælles importvej. **Erstatter:** et nyt, håndskrevet importprogram for hver bog.
 
@@ -116,6 +116,7 @@ Punkt 1-3 kontrolleres igen før **hvert** skrivetrin, så en ændring fra en an
 4. Sikkerhedskopien er frisk (`kraev-frisk`, `docs/runbooks/sikkerhedskopi.md`). Også før `udgiv`.
 5. Ingen anden import er åben, der er netop én redaktør, og rollen har sine rettigheder.
 6. Runnerens forbindelse må skrive og har 15 minutters tidsgrænse.
+7. Forbindelsen til prod kontrollerer serverens certifikat: altid `verify-full` med `tools/sikkerhedskopi/supabase-ca.crt`, uanset `SUPABASE_SSLMODE`. 7b's `importstart.py` nøjes med `require`; det arves ikke.
 
 ## Tid
 
@@ -150,6 +151,18 @@ Punkt 1-3 kontrolleres igen før **hvert** skrivetrin, så en ændring fra en an
 ## Hvad der rammer prod
 
 Intet, når koden merges. Hver kørsel mod prod kræver projektejerens særskilte ja til databaseændringen, til importen og til udgivelsen, og en ny post i `docs/decisions.md`.
+
+## Før byggeriet (tilføjet 26/12 efter den grønne prøveimport)
+
+- **7b kan fortrydes til og med 9/1-2027.** Indtil da ændres 7b's fil ikke. Vejen tilbage (`skjul`, `fortryd`) skal være bevist for bogens egen nøgle, før noget skrivetrin tilbydes i prod.
+- **Den grønne kopi kan ikke give facit.** Prøveprogrammet målte hverken antal eller tid pr. trin, og kodesummen ændres, når `Bogstart` kommer til. Facit kræver en ny, frisk kopi og en testkonto.
+- **Dødslisten** sammenlignes lige før kædetrinnene `s5` og `s6`, ikke ved gruppernes grænse: ægtefællernes personaer oprettes inde i gruppen `aegtefaeller`. Godkendelsen er bundet til de sorterede
+  linjer, ikke til den viste side, for siden kan ikke dannes, før personerne findes. Ægtefællens nøgle består af postens og tekststykkets plads i bogen og er derfor ens på alle kopier.
+- **Dødslisten skal også vise** dem, der kun er døde på et bekræftet dødsår og ikke har et eget, sikkert fødselsår. En andens dødsår, som reglerne ikke genkender, kan kun ses dér.
+- **Kildens id** var 7 på kopien, men kan blive et andet i prod. Ingen sum i facit må afhænge af det.
+- **7b-bundne værdier** findes også uden for navnene: kilde-id 1 i `opret.sql`, `relationspersona` og `laesning`, og profilens id i `tilstand.sql`. Prøven af, hvad `Bogstart` kan nå, skal dække dem.
+- **R's forbindelse** sætter ikke selv `sslmode`. `verify-full` og certifikatet skal derfor stå i miljøet (`PGSSLMODE`, `PGSSLROOTCERT`), og en prøve skal vise, at de når frem til R.
+- Programmet prøves aldrig med målet `prod` under byggeriet, heller ikke med `--foer` eller `--status`; prod-grenen prøves med attrapper.
 
 ## Kan først afgøres på en kopi
 

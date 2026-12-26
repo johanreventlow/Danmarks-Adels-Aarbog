@@ -11,7 +11,7 @@ import { erTekniskLinje } from '../data/lineage';
 import { erKunSlaegten,
   byggUdgaveFakta, byggUdgaveVaelger, foedtISlaegten, godserTilVisning,
   udgaverKunMedStedfakta, udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
-  slaegtsnavnFor, sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter, type UdgaveFaktaInput,
+  slaegtsnavnFor, sorterKilder, unikkeKildelinjer, gaeldendeLinjeRaekker, b6Noter, type UdgaveFaktaInput,
 } from '@daa/core';
 
 // Fakta-reglernes grundlag: detaljens rækker med det, modellen ved om personen. Delt med redaktionens samlede side (#552).
@@ -66,14 +66,13 @@ export function usePersonVisning(model: FamilieModel, focusId: string, detail: S
   const linjeRaekker = model.linjeRaekkerBy?.[focusId] ?? [];
   const raekkeKilder = [...new Set(linjeRaekker.map((r) => r.sourceId))];
   const hovedKilde = valgtUdgave ?? (raekkeKilder.length === 1 ? raekkeKilder[0] : null);
+  const visteRaekker = (hovedKilde ? [hovedKilde] : raekkeKilder).flatMap((sid) => gaeldendeLinjeRaekker(linjeRaekker, model.sourcesBy?.[focusId], sid));
   const hovedLinjer = linjeRaekker.length === 0
     ? linjer.filter((lk) => !erKunSlaegten(model.lineage, lk)).map((lk) => model.lineage?.navn[lk] ?? `Linje ${lk}`)
-    : [...new Set((hovedKilde ? [hovedKilde] : raekkeKilder).flatMap((sid) => linjerForUdgave(linjeRaekker, sid)))];
+    : [...new Set(visteRaekker.map((r) => r.navn))];
   const linjeNoter = hovedKilde ? b6Noter(linjeRaekker, hovedKilde) : [];
   // De viste linjers kanoniske lineage-id'er (samme udgavevalg som hovedLinjer) — slægtskortets mærke følger dem.
-  const hovedLinjeIder = [...new Set(linjeRaekker
-    .filter((r) => r.lineageId != null && (hovedKilde ? r.sourceId === hovedKilde : true))
-    .map((r) => r.lineageId as string))];
+  const hovedLinjeIder = [...new Set(visteRaekker.flatMap((r) => (r.lineageId != null ? [r.lineageId] : [])))];
   // Bog-nummeret ("Linje II, nr. 4") vinder; citation-proveniensen udfylder kun for personer bogen
   // ikke gav et opslag — typisk ægtefæller, der ellers stod helt uden kilde.
   // Eksakte dubletter (samme værk + ref, fx to 1939-legacy-poster for én foldet person) vises én gang (M-6).

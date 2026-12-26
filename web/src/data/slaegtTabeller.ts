@@ -12,9 +12,11 @@ import type { SlaegtRaekker } from './slaegtSamlet';
 
 export async function hentSlaegtFraTabeller({ collapse }: { collapse: boolean }): Promise<{ raekker: SlaegtRaekker; ufuldstaendig: boolean }> {
   const { tomtVedFejl, erUfuldstaendig } = tolerant();
-  const [persons, members, sammeSom, postRows, foraeldreUkendt, adelsnavne, skilsmisser, foedenavne] = await Promise.all([
+  const [persons, members, ugifte, sammeSom, postRows, foraeldreUkendt, adelsnavne, skilsmisser, foedenavne] = await Promise.all([
     getAll<ModelPersonRaekke>(() => supabase.from('person').select('id,visning_navn,visning_fuldt_navn,visning_foedt,visning_doed,visning_floruit,visning_titel,koen,privat,levende').order('id')),
     getAll<ModelMedlemRaekke>(() => supabase.from('family_member').select('family_id,person_id,rolle,ordinal,konfidens').order('family_id').order('person_id').order('rolle')),
+    getAllMedGenforsoeg<{ id: number | string }>('ugifte familier', () => supabase.from('family').select('id').eq('type', 'ugift union').order('id'))
+      .catch(tomtVedFejl<{ id: number | string }>('[loadModel] ugifte familier utilgængelige — vises som gift:')),
     // samme_som-kanter (alias → kanonisk) til collapse — kun afklarede (review 37 Y2: kun samme_som-konklusionerne
     // hentes, og en fejl afviser loadModel efter ét genforsøg pr. kald i stedet for tavst at vise dubletpersoner).
     // Redaktionen (collapse: false) arbejder i det rå id-rum og henter dem slet ikke.
@@ -29,7 +31,7 @@ export async function hentSlaegtFraTabeller({ collapse }: { collapse: boolean })
     fetchSkilsmisser(),
     fetchFoedenavne(),
   ]);
-  return { raekker: { persons, members, sammeSom, postRows, foraeldreUkendt, adelsnavne, skilsmisser, foedenavne }, ufuldstaendig: erUfuldstaendig() };
+  return { raekker: { persons, members, ugifteFamilier: ugifte.map((f) => f.id), sammeSom, postRows, foraeldreUkendt, adelsnavne, skilsmisser, foedenavne }, ufuldstaendig: erUfuldstaendig() };
 }
 
 // Hent de RÅ rækker til "forældre ukendt"-markeringer (faktatype 'forældre_ukendt' + afklaret

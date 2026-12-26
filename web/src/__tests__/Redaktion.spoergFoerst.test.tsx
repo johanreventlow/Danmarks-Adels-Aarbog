@@ -311,15 +311,22 @@ describe('spørg først — øvrige krav', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  test('rækkefølge og sikkerhed på et barn spørger ikke', async () => {
+  test('forholdets art: en eksisterende familie kan sættes til uden for ægteskab', async () => {
     mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE);
     render(<Redaktion />);
-    fireEvent.click((await screen.findAllByText('↓'))[0]);
+    const valg = await screen.findByLabelText('Forholdets art') as HTMLSelectElement;
+    expect(valg.selectedOptions[0].textContent).toBe('gift');
+    fireEvent.change(valg, { target: { value: 'ugift union' } });
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
-    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setFamilieOrdinal', personId: '-4' });
-    fireEvent.click(screen.getAllByTitle('formodet')[0]);
-    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
-    expect(mocks.submitChange.mock.calls[1][0]).toMatchObject({ art: 'setFamilieKonfidens', konfidens: 'formodet' });
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setFamilieType', familyId: '-10', payload: { type: 'ugift union' } });
+  });
+
+  test('sikkerhed på et barn spørger ikke', async () => {
+    mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE);
+    render(<Redaktion />);
+    fireEvent.click((await screen.findAllByTitle('formodet'))[0]);
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setFamilieKonfidens', konfidens: 'formodet' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

@@ -27,12 +27,6 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 - **Beslutning (projektejeren):** Bogen nævner hverken deres fødselsår eller død. Var de 18 år ved vielsen, er de mindst 117 år i dag. De oprettes som afdøde.
 - **Afgrænsning:** Gælder kun de ni på den private liste, bundet til filens sha256. Det er ikke en regel for andre bøger. Slægtens egne mulige nulevende er fortsat skjult.
 
-## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)
-
-- Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
-  [spec'en](superpowers/specs/2026-12-01-7b-samlet-importvej-design.md) lægger prod efter dem.
-- **Følge:** importen kan ikke længere fortrydes, og L2 og L3 skrives senere som tillæg til udgivne personer.
-
 ## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
 
 **Ikke merget.** Ligger i `livskrydstjek.py`, som ældre udgaver er fælles om. Ingen databaseændring.
@@ -44,9 +38,12 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
   være en navngiven andens død. Et årstal, der ikke kan læses (»12/3 98«, »19I4«), stopper reglen, for det kan være sent. Et kors, opdelingen selv tvivler på, bekræftes aldrig.
 - **Review:** Et uafhængigt review (Claude) sagde nej til første udgave, fordi den kunne bekræfte »da Per Fiktiv døde 1651«. Eksemplerne er nu test. I Ahlefeldt-bogen fandt det
   ingen forkert person og intet forkert år blandt første udgaves 225 datoer.
-- **Slutreview (26/12):** reglen kunne stadig bekræfte »Arving efter Per Fiktiv, falden 1651« og »† 1680, efter Gravstenen 1681«. Nu stopper den, når leddet lige før mærket
-  nævner en anden ved navn, når leddet lige efter året tvivler, og når posten har et årstal med to cifre (»12 Marts 98«).
-- **Måling:** 176 datoer mere end uden reglen (de sidste stramninger kostede 30 rigtige). Nyere poster læses som før; de datoer, der mangler, sættes i Redaktionen.
+- **Skærpet 26/12:** en ny kontrol viste, at den stramme læsning kunne bekræfte en andens år, når den enklere sagde nej. Begge veje spørger nu først det samme. Oplysningen bliver et
+  kort, når et årstal ikke kan læses, når et senere årstal (også vielsens) modsiger døden, eller når en anden er nævnt ved navn før mærket. Kun når personens eget fødselsår er sikkert,
+  højst 1906 og står før navnet, ses der bort fra navne tidligere i karrieren: da er personen død under alle omstændigheder. Har modellen udeladt året, bruges det sikre år ved
+  korset, og findes det ikke, bliver det et kort. Prisen er ni kort mere i DAA 1948. Tilsvarende beviser en
+  vielse intet om ægtefællens død, når et årstal i hovedpersonens vielser ligger efter dødsåret, eller hovedpersonen ikke var fyldt 14.
+- **Måling:** 206 datoer mere før skærpelsen (89 fødsler og 117 dødsfald). Nyere poster læses som før; de datoer, der mangler, sættes i Redaktionen.
 
 ## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
 
@@ -85,6 +82,39 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 - **Ændrer** Bardenfleths kendte grænse fra samme dato (importen opretter ingen med en titel i navnet), hvis de henter ændringen ind.
 - **Fravalgt:** et script, der opretter ægtefællerne gennem Redaktionens funktioner bagefter. Det ville gå uden om importens kontrol af dubletter, levende og kilde.
 
+## BESLUTTET: en ny titel fra et tillæg skifter aldrig den øverste titel uden et ja (2026-12-26)
+
+- Giver en præsensliste eller et andet tillæg en person en adelstitel, som siden ikke kender, kan den blive den titel, læseren ser øverst. Redaktøren får da
+  et kort for hver person og svarer ja eller nej (projektejerens valg, #883). Uden et ja stopper udgivelsen.
+- **Fravalgt:** at titlen skifter af sig selv. Prisen er lidt flere kort.
+- Bygges i opgave 8 i [byggeplanen for tillægskernen](superpowers/plans/2026-12-26-tillaegskerne.md).
+
+## BESLUTTET: en linjegrundlægger hører til den linje, han grundlagde (2026-12-26)
+
+- **Projektejeren 26/12:** den, der er født i én linje og grundlægger en ny, vises i den nye, også med dens våben. *Afløser* reglen fra 2026-12-07 om, at to
+  linjer med hver sit våben giver slægtens.
+- **Reglen:** står personen i flere linjer i samme udgave, gælder den, hvor slægtleddet er lavest (`gaeldendeLinjeRaekker`), som i etiketten over navnet. Kan
+  slægtleddene ikke skille linjerne, vises de alle, og våbnet er slægtens.
+- **Kun visningen.** Begge placeringer bevares i data, under kilderne og i linjernes personlister.
+
+## BESLUTTET: en fortrydelig personsletning afvises, når bogens spor peger på personen (2026-12-26)
+
+- Er en person koblet til eller foreslået som match til en post i en trykt årbog, har den en publiceringshistorik eller er den oprettet af en import,
+  afviser `red_slet_person` med en årsag, og forhåndsvisningen viser den før klikket (#860 R39-56). Kun »Slet helt« er mulig.
+- **Fravalgt:** at rydde koblinger og forslag i den fortrydelige sletning. De er en del af dokumentationen for, hvor oplysningerne kommer fra.
+- Reglen står ét sted, `private.person_slet_spaerring`. Verify-enheden `slet-spaerring` bliver rød, hvis en ny fremmednøglekolonne kan spærre uden at stå på listen.
+
+## BESLUTTET: forældre, der ikke var gift, er en egen art familie (blokken `ugift-union`, 2026-12-26)
+
+> Projektejeren valgte samme dag at bygge det til web og mobil. Anledningen er børn født uden for ægteskab, der selv blev adlet.
+
+- **`family.type = 'ugift union'` betyder »uden for ægteskab«.** Alle andre værdier, også `union` fra importen og ingen værdi, vises som ægteskab, som før.
+- **Medforælderen er ikke ægtefælle:** intet »Gift med«, ingen titel efter ægteskab og intet kort om ægteskab i feedet. Slægtskab, halvsøskende og slægtens sider regner med
+  medforælderen som forælder.
+- **Er parret også gift i en anden familie, tæller ægteskabet.** Har samme par en familie pr. udgave, skal alle derfor markeres.
+- **Et ugift par uden børn vises ikke på siden.** Forbindelsen ses kun som overskrift over fælles børn.
+- **`red_set_familie_type` er kun for redaktøren.** Gæster får kun id'erne på de markerede familier gennem de to læsefunktioner, de allerede har adgang til; ingen ny anon-adgang.
+
 ## BESLUTTET: importen forstår de ældre årbøgers »o. 1550« og »falden 1500« (blokken `import-dato-omkring`, 2026-12-25)
 
 - **Problemet:** DAA 1929 skriver »o.« for omkring og ofte »falden«, »dræbt«, »druknet« eller »skudt« i stedet for »†«. Datolæseren læste dem rigtigt,
@@ -92,7 +122,7 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 - **Målt på Ahlefeldt:** 144 datoer mere (92 fødsler, 52 dødsfald). Alle 144 er læst rigtigt. DAA 1948 bruger ikke »o.« og får én dato mere.
 - **Reglen er stadig lukket.** Alt andet end en ren dato springes over som før, fx et sted, »var † 1470« (en grænse, ikke en dødsdato) og
   »† o. 1575, før 1578«. De ord står kun i postens tekst og kan sættes i Redaktionen.
-- **Python og databasen har samme udtryk** og prøves mod samme eksempelfil. Blokken er ikke kørt i prod; den skal være det, før en kilde med de former importeres.
+- **Python og databasen har samme udtryk** og prøves mod samme eksempelfil. Blokken er i prod siden 2026-12-26 ([historik §120](database-historik.md)).
 ## BESLUTTET: L2 og L3 i 7b skrives som to tillæg til de udgivne personer (2026-12-26)
 
 > Projektejerens svar til [designet](superpowers/specs/2026-12-26-7b-l2-l3-tillaeg-design.md) samme dag. Skrivninger og databaseændringer i prod kræver fortsat hver sit ja.
@@ -106,6 +136,18 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 - **Nye godser godkendes på én liste i arket,** før de oprettes. Fravalgt: en fast side i Redaktionen for et tocifret antal.
 - **Godser og embeder fra bogen kan rettes, men ikke fjernes, efter de 14 dage,** som hos Reventlow. Et embede på en forkert person eller institution kræver en særskilt rettelse.
 - **Kategorier uden forslag** (bisættelse, skilsmisse, dødsårsag, klosterindgang, fødenavn) bygges først, når en bog har dem.
+
+## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)
+
+- Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
+  [spec'en](superpowers/specs/2026-12-01-7b-samlet-importvej-design.md) lægger prod efter dem.
+- **Følge:** importen kan ikke længere fortrydes, og L2 og L3 skrives senere som tillæg til udgivne personer.
+
+## BESLUTTET: anon får EXECUTE på én private-funktion mere, så vielsen kan ses trods et skjult barn (#883 B0, 2026-12-26)
+
+- **Anon-grant:** `private.family_par_offentligt(bigint)` har EXECUTE for `anon` og `authenticated`, fordi politikkerne på `fact` kalder den. Den kan ikke kaldes med navn (ingen
+  USAGE på `private`) og svarer kun ja eller nej. SECURITY DEFINER, fordi `family_member`'s egen politik skjuler netop de medlemmer, reglen skal regne med.
+- Byggeplanen er godkendt af projektejeren samme dag; reglen selv står i beslutningen om vielsen og kilden.
 
 ## BESLUTTET: læsereglen for fakta følger konklusionens status, og anon får EXECUTE på én private-funktion (2026-12-25)
 
@@ -149,6 +191,10 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 - **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
 - **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
   slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den.
+- **En person fra en anden slægt står ikke på slægtens personliste** (projektejeren 26/12, om en Reventlow, der er far til den første Revenfeld). Han tælles heller ikke med
+  og har ikke steder på slægtens kort eller kort i dens feed, men stamtræet viser ham stadig som forælder eller ægtefælle. En ægtefælle uden egen slægt er med som før.
+- **En besiddelse står kun under ejerens egen slægt** (projektejeren 26/12). En far fra Reventlow vises på sit barns slægts sider, men hans godser gør ikke. En ejer uden
+  slægt, fx en ægtefælle, følger familien. Fravalgt: at godserne følger alle, der vises på slægtens sider.
 - **En linje, der kun er slægten selv** (slægtens eneste linje med kode, og den hedder som slægten), vises ikke som linje. Reglen er generel; der står ingen koder eller id'er i programmet.
 - **Ingen databaseændring.** Design, kendte rester og rækkefølgen kode → gennemsyn → udgivelse: [designet](superpowers/specs/2026-12-25-flere-slaegter-visning-design.md).
 

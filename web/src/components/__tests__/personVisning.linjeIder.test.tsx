@@ -41,4 +41,14 @@ describe('usePersonVisning — hovedLinjeIder', () => {
     act(() => result.current.vaelgChip(idx1939));
     expect(result.current.hovedLinjeIder).toEqual(['7']);
   });
+
+  it('en linjegrundlægger vises kun i den linje, han er stamfar til', () => {
+    const grundlaegger = { ...model,
+      linjeRaekkerBy: { '10': [{ ...raekke('1', 'III', 'Den gamle linje', '4'), navn: 'Den gamle linje' }, { ...raekke('1', 'V', 'Den nye linje', '5'), navn: 'Den nye linje' }] },
+      sourcesBy: { '10': [{ work: '', ref: '', sourceId: '1', lineageId: '4', slaegtled: 6 }, { work: '', ref: '', sourceId: '1', lineageId: '5', slaegtled: 1 }] },
+    } as unknown as Model;
+    const { result } = renderHook(() => usePersonVisning(grundlaegger, '10', detalje));
+    expect(result.current.hovedLinjer).toEqual(['Den nye linje']);
+    expect(result.current.hovedLinjeIder).toEqual(['5']);
+  });
 });

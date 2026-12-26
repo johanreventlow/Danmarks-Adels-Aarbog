@@ -57,3 +57,40 @@ export function sletKraeverSletHelt(message: string): SletAarsag | null {
 export function sletKraeverSletHeltTekst(aarsag: SletAarsag): string {
   return `Personen kan ikke længere slettes, så det kan fortrydes — dens status er ændret, siden forhåndsvisningen blev hentet. ${sletAarsagTekst(aarsag).hvorfor} Brug »Slet helt« i stedet. Intet er slettet.`;
 }
+
+// #860 R39-56: hvad der spærrer for den fortrydelige sletning, selv om personen er offentlig. Databasen svarer med
+// `spaerring` (private.person_slet_spaerring); den fulde sletning kan stadig bruges.
+export type SletSpaerring = 'publicering' | 'kildeidentitet' | 'kandidat' | 'import' | 'ukendt';
+const SPAERRINGER: readonly SletSpaerring[] = ['publicering', 'kildeidentitet', 'kandidat', 'import'];
+const somSpaerring = (v: unknown): SletSpaerring => SPAERRINGER.find((k) => k === v) ?? 'ukendt';
+
+// En database fra før R39-56 har kun sletning_blokeret, og den gælder da altid biografiens udgivelseshistorik.
+export function sletSpaerringFraPreview(raw: unknown): SletSpaerring | null {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { sletning_blokeret?: unknown; spaerring?: unknown };
+  if (r.spaerring != null) return somSpaerring(r.spaerring);
+  if (r.sletning_blokeret !== true) return null;
+  return 'spaerring' in r ? 'ukendt' : 'publicering';
+}
+
+const SPAERRING_HVORFOR: Record<SletSpaerring, string> = {
+  publicering: 'Personens biografi har en udgivelseshistorik, som skal bevares.',
+  kildeidentitet: 'Personen er eller har været koblet til en post i en trykt årbog, og koblingen er en del af dokumentationen.',
+  kandidat: 'Personen har været foreslået som match til en post i en trykt årbog, og forslaget er en del af dokumentationen.',
+  import: 'Personen indgår i en import, og importens afgørelser om personen skal bevares.',
+  ukendt: 'Andre oplysninger i databasen bygger på personen.',
+};
+export function sletSpaerringTekst(spaerring: SletSpaerring): string {
+  return `Personen kan ikke slettes, så det kan fortrydes. ${SPAERRING_HVORFOR[spaerring]}`;
+}
+
+// Sletningens egne fejl (personen blev spærret mellem forhåndsvisning og klik). NULL = en anden fejl.
+export function sletSpaerringFraFejl(message: string): SletSpaerring | null {
+  const m = /\bPERSON_SLET_SPAERRET\b(?::\s*([a-z_]+))?/.exec(message);
+  if (m) return somSpaerring(m[1]);
+  if (/\bPERSON_HAR_NARRATIVE_PUBLICATION_HISTORY\b/.test(message)) return 'publicering';
+  if (/\bPERSON_HAR_KILDEIDENTITET\b/.test(message)) return 'kildeidentitet';
+  return null;
+}
+export function sletSpaerringFejlTekst(spaerring: SletSpaerring): string {
+  return `${sletSpaerringTekst(spaerring)} Intet er slettet. Kun den fulde sletning (»Slet helt«) er mulig, og den kan ikke fortrydes.`;
+}

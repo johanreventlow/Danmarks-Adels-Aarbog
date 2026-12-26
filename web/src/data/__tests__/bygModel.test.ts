@@ -31,6 +31,7 @@ const TABELLER: Record<string, Raekke[]> = {
     person(4, 'Clara', 'kvinde', null, '† ung', { visning_floruit: '1840' }), person(5, 'David', null, '1830', null), person(6, null, null, '1841', null),
     person(7, 'Eva', 'kvinde', '1700', null), person(8, 'Evald', 'mand', '1700', null, { privat: true }), person(9, 'Frida', 'kvinde', '1775', null, { levende: true }),
   ],
+  family: [],
   family_member: [
     medlem(9, 1, 'partner', 1), medlem(9, 3, 'partner', 1), medlem(9, 5, 'barn', 1, 'sikker'), medlem(9, 6, 'adopteret_barn', 2),
     medlem(10, 9, 'partner', 1), medlem(10, 1, 'barn', 1, 'formodet'), medlem(12, 1, 'partner', 2), medlem(12, 4, 'partner', 1), medlem(12, 6, 'barn', 1),

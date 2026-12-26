@@ -1,3 +1,4 @@
+import { gaeldendeLinjeRaekker } from './b6Note';
 import { foedtISlaegten } from './statuslinje';
 import type { Model } from './types';
 
@@ -77,5 +78,6 @@ export function vaabenLinjeIder(model: Model, id: string): string[] | null {
   const raekker = model.linjeRaekkerBy?.[id] ?? [];
   const aar = (sourceId: string) => model.udgaver?.find((u) => u.sourceId === sourceId)?.aar ?? Number.NEGATIVE_INFINITY;
   const nyeste = raekker.reduce<string | null>((b, r) => (b == null || aar(r.sourceId) > aar(b) ? r.sourceId : b), null);
-  return [...new Set(raekker.flatMap((r) => (r.sourceId === nyeste && r.lineageId != null ? [r.lineageId] : [])))];
+  const gaeldende = nyeste == null ? [] : gaeldendeLinjeRaekker(raekker, model.sourcesBy?.[id], nyeste);
+  return [...new Set(gaeldende.flatMap((r) => (r.lineageId != null ? [r.lineageId] : [])))];
 }

@@ -5,7 +5,7 @@
 // redaktøren selv vælge den fulde sletning. Ændrer personens status sig mellem forhåndsvisning og klik, afviser databasen
 // med SLET_KRAEVER_SLET_HELT, og dialogen tilbyder »Slet helt«.
 import { useEffect, useRef, useState } from 'react';
-import { sletAarsagTekst, sletKraeverSletHelt, type SletAarsag } from '@daa/core';
+import { sletAarsagTekst, sletKraeverSletHelt, sletSpaerringFraFejl, sletSpaerringTekst, type SletAarsag } from '@daa/core';
 import { fetchSletPreview, type SletPreview } from '../data/redaktionRead';
 import { oversaetFejl } from '../data/redaktionWrite';
 import { SletHeltDialog } from './SletHeltDialog';
@@ -44,6 +44,8 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
   const [fejl, setFejl] = useState('');
   // Status ændret mellem forhåndsvisning og klik: databasen kræver nu den fulde sletning.
   const [raceAarsag, setRaceAarsag] = useState<SletAarsag | null>(null);
+  // Spærret mellem forhåndsvisning og klik (#860 R39-56): et nyt forsøg giver samme svar.
+  const [raceSpaerret, setRaceSpaerret] = useState(false);
   const [helt, setHelt] = useState<{ grund: 'valgt' } | { grund: 'paakraevet'; aarsag: SletAarsag } | null>(direkteHelt ? { grund: 'valgt' } : null);
   const writing = useRef(false);
 
@@ -87,13 +89,15 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
       setRaceAarsag(sletKraeverSletHelt(msg));
+      setRaceSpaerret(sletSpaerringFraFejl(msg) !== null);
       setFejl(oversaetFejl(msg));
     } finally { writing.current = false; setBusy(false); }
   };
 
   const pv = preview;
-  const kanSlette = redaktion ? !!pv && pv.kanFortrydes && !pv.sletningBlokeret && ack && !busy && !raceAarsag : ack && !busy;
-  const titel = !redaktion ? 'Foreslå sletning' : 'Slet person — kan fortrydes';
+  const kanSlette = redaktion ? !!pv && pv.kanFortrydes && !pv.spaerring && ack && !busy && !raceAarsag && !raceSpaerret : ack && !busy;
+  const spaerret = redaktion && !!pv?.spaerring;
+  const titel = !redaktion ? 'Foreslå sletning' : spaerret ? 'Slet person' : 'Slet person — kan fortrydes';
   return <div style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,.4)', display: 'grid', placeItems: 'center' }}>
     <section role="dialog" aria-modal="true" aria-labelledby="slet-person-titel"
       style={{ background: T.surfaceRaised, color: T.ink, borderRadius: 16, padding: '20px 22px', width: 'min(520px, 92vw)', maxHeight: '90vh', overflowY: 'auto', fontFamily: T.sans }}>
@@ -106,16 +110,16 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
         <p>Forhåndsvisningen kunne ikke hentes: {previewFejl}</p>
         <button type="button" onClick={() => setRevision((n) => n + 1)}>Hent igen</button>
       </div>}
-      {redaktion && pv && <>
+      {pv?.spaerring && <p role="alert" style={{ fontSize: 14, lineHeight: 1.5 }}>{sletSpaerringTekst(pv.spaerring)} Brug den fulde sletning nedenfor, hvis <b>{navn}</b> (id {personId}) alligevel skal slettes.</p>}
+      {redaktion && pv && !spaerret && <>
         <p style={{ fontSize: 14, lineHeight: 1.5, color: T.inkSecondary }}>Du er ved at slette <b>{navn}</b> (id {personId}). Personen og dens oplysninger fjernes fra siden.</p>
         <div style={{ background: T.bordeauxTint, borderRadius: 11, padding: '12px 14px' }}>
           <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>{`Det her forsvinder: ${pv.antalRelationer} relation(er), ${pv.antalFacts} fakta, ${pv.antalNarrativer} biografi(er) og ${pv.antalMedlemskaber} slægts-/linjemedlemskab(er).`}</p>
           {pv.antalBindinger > 0 && <p style={{ margin: '6px 0 0', fontSize: 12.5 }}>{`Heraf er ${pv.antalBindinger} biografi(er) bundet til en kildepost. Bindingen fjernes med biografien — selve registreringen af, at teksten står på siden, bevares.`}</p>}
         </div>
         <p style={{ fontSize: 14, lineHeight: 1.5 }}><b>Historikken gemmes</b>, så sletningen kan fortrydes bagefter under »Slettede personer« i redaktionen (og straks fra personens ændringshistorik, hvor den står som »Slettede person {personId}«).</p>
-        {pv.sletningBlokeret && <p role="alert">Personen har narrativ-publiceringshistorik og kan ikke slettes, så det kan fortrydes. Brug den fulde sletning nedenfor.</p>}
       </>}
-      {(!redaktion || pv) && <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 0', fontSize: 13 }}>
+      {(!redaktion || (pv && !spaerret)) && <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 0', fontSize: 13 }}>
         <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} disabled={busy} />
         Jeg forstår, at relationerne brydes
       </label>}

@@ -1,5 +1,63 @@
 # Changelog
 
+## 2026-12-26 — Børnenes pile er væk, og lange lister mangler ikke rækker (#860 R39-08, R39-09, R39-15, R39-17, R39-22)
+
+- Pilene, der flyttede et barn op eller ned, er fjernet i redaktionen. De kunne flytte barnet forkert, og læserne ser børnene i bogens rækkefølge.
+  Tillid, »flyt til et andet forhold« og fjernelse er uændret, og gamle flytninger kan stadig ses og fortrydes i historikken.
+- Præsenslisten bliver ikke længere langsom, når der kommer flere personer: opslaget af skilte par tog 6,5 sekunder ved 8.000 opdigtede personer og
+  tager nu under 0,01 sekund.
+- Familiearkets kilder, listerne over konflikter og de udgivne minihistorier kunne tavst mangle rækker over 1.000. Nu hentes de alle.
+- En ny test bliver rød, hvis hjemmesiden eller appen læser et felt, der ikke findes i databasens skema.
+
+På telefonen efter næste opdatering af appen. Ingen ændring i databasen.
+
+## 2026-12-26 — En linjegrundlægger vises i sin egen linje, med dens våben
+
+Den, der grundlagde en ny linje, står to gange i bogen: i linjen, han blev født i, og først i sin egen. Personsiden nævnte begge linjer og viste slægtens våben. Nu
+viser brødkrummen, kortet med våbnet og forsidens personkort kun hans egen linje. Begge steder i bogen står fortsat under kilderne. På telefonen efter
+næste opdatering af appen.
+
+## 2026-12-26 — Tre måletests rydder op efter sig selv (#947)
+
+Testene for record_persona, trin 6d-2a og trin 6d-3 lavede en ny lokal database ved hver kørsel og slettede den aldrig. Nu slettes den, også når testen fejler, og
+en fejl i oprydningen gør testen rød. Kontrollerne er uændrede. Ingen ændring for læsere eller i prod.
+
+## 2026-12-26 — Sletteboksen siger på forhånd, når en person ikke kan slettes med fortrydelse (#860 R39-56)
+
+- »Slet (kan fortrydes)« lovede før en sletning, som databasen bagefter afviste, hvis personen var koblet til eller foreslået som match til en post
+  i en trykt årbog. Nu står årsagen i boksen, før redaktøren klikker, og knappen er slået fra. Den fulde sletning (»Slet helt«) kan stadig bruges.
+- Gælder hjemmesiden og telefonen. Koblinger og forslag bliver stående; de er en del af dokumentationen.
+- Forhåndsvisningen og sletningen bruger nu samme regel i databasen, og en kontrol bliver rød, hvis en ny tabel kan spærre uden at stå i reglen.
+  I prod 26/12 ([§122](database-historik.md)).
+
+## 2026-12-26 — Forældre, der ikke var gift
+
+En mor eller far til børn født uden for ægteskab kan nu registreres uden at blive vist som ægtefælle. Børnene står under »Med … (uden for ægteskab)« hos begge
+forældre, og den anden forælder får ingen titel efter ægteskab. Redaktøren vælger »uden for ægteskab« under Familie, også på en familie, der allerede findes.
+Alle andre familier vises som før. Gælder hjemmesiden, og telefonen efter næste opdatering af appen. Databaseændring: blok `ugift-union`.
+
+## 2026-12-26 — En besiddelse står kun under ejerens egen slægt
+
+En fars godser stod også under hans barns slægt, når den var en anden, fordi nær familie vises på slægtens sider. Nu står de kun under hans egen. En ejer uden egen
+slægt, fx en ægtefælle, følger stadig familien. Gælder listen over besiddelser og kortet på hjemmesiden; på telefonen efter næste opdatering af appen.
+
+## 2026-12-26 — En slægts personliste har kun slægtens egne og deres ægtefæller
+
+En far eller ægtefælle fra en anden slægt stod på listen og blev talt med. Nu står han kun hos sin egen slægt, men stadig i stamtræet, så man kan se, hvor slægten kommer
+fra. En ægtefælle uden egen slægt er med som før. Gælder også slægtens kort og blade fra Aarbogen; på telefonen efter næste opdatering af appen.
+
+## 2026-12-26 — En vielse skjules ikke længere af et barn (#883, B0)
+
+Må begge ægtefæller ses, ser gæster og medlemmer vielse og skilsmisse med dato og sted, også når parret har et barn, der er skjult. Barnet selv,
+bogens kilde til vielsen og noterne er fortsat skjult. Lever en af ægtefællerne, er vielsen skjult som før. Blok
+`vielse-synlighed`, i prod 26/12 ([§121](database-historik.md)).
+
+## 2026-12-26 — Importen forstår de ældre årbøgers »o. 1550« og »falden 1500«
+
+Databaseændring uden synlig virkning nu. Når en ældre årbog importeres, bliver »o. 1550« til »omkring 1550« og »falden 1500« til et dødsår i stedet for at stå
+uden dato. Reglen gælder alle kommende importer; det, der allerede er importeret, er uændret. Blok `import-dato-omkring`, i prod 26/12
+([§120](database-historik.md)).
+
 ## 2026-12-26 — De sidste elleve personer har fået deres plads i DAA 2018-20 (#423 punkt 13)
 
 Søskendeflokken V-82 til V-92 stod som uafklaret, fordi bogen sætter dem i samme slægtled som deres forælder. Det er rigtigt: faren er gift med sin

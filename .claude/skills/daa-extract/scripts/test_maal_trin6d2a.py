@@ -1,7 +1,7 @@
 """Trin 6d-2a Task 6: maalingen maal_trin6d2a.sql, koert mod en lokal fixturebase (foer -> ddl -> data).
 
 Kraever en PostgreSQL 17 (PG*-miljoevariabler) og psql; basen oprettes af testen (t6d2a_t6_maal_<pid>) og droppes
-ALDRIG af den (i CI er serveren engangs). Mangler psql/serveren, springes testen kun over lokalt; i CI (CI=true)
+af den bagefter, ogsaa ved fejl. Mangler psql/serveren, springes testen kun over lokalt; i CI (CI=true)
 fejler den. Alt er syntetisk, og maalingen viser kun tal og hashes.
 """
 from __future__ import annotations
@@ -38,6 +38,11 @@ def _must(proc: subprocess.CompletedProcess, what: str) -> str:
     return proc.stdout
 
 
+def _drop(navn: str) -> None:
+    """Kun baser, testen selv har oprettet; uden --force, og en fejl er synlig, saa rester ikke hober sig op."""
+    _must(subprocess.run(["dropdb", navn], capture_output=True, text=True), "dropdb")
+
+
 @pytest.fixture(scope="module")
 def db():
     if shutil.which("psql") is None or subprocess.run(["psql", "-X", "-Atc", "select 1", "-d", "postgres"],
@@ -46,10 +51,13 @@ def db():
             pytest.fail("PostgreSQL er ikke tilgaengelig i CI")
         pytest.skip("ingen lokal PostgreSQL")
     _must(subprocess.run(["createdb", DB], capture_output=True, text=True), "createdb")
-    for f in ("tests/sql/evidence-promotion-bootstrap.sql", "schema.sql", "db-rls.sql"):
-        _must(_psql("-f", f, db=DB), f)
-    _must(_psql(db=DB, stdin=_SETUP), "setup")
-    return DB
+    try:
+        for f in ("tests/sql/evidence-promotion-bootstrap.sql", "schema.sql", "db-rls.sql"):
+            _must(_psql("-f", f, db=DB), f)
+        _must(_psql(db=DB, stdin=_SETUP), "setup")
+        yield DB
+    finally:
+        _drop(DB)
 
 
 # To kilder; kilden har to personaer (en unresolved, en uden identitetsraekke) og en person med en offentlig narrativ.

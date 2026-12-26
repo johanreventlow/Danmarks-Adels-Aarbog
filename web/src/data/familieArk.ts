@@ -4,7 +4,6 @@
 // som flere familier (273 par i prod 1/12). De flettes aldrig her; arket viser i stedet tvillingerne (samme_som).
 import { getAll } from '@daa/core';
 import { supabase } from '../supabase';
-import { orThrow } from './orThrow';
 
 // dateMin/dateMax: de gemte grænser (til »Forstået som …« ved redigering). sideTrykt: den trykte side på den første
 // bundne kilde, så »Ret« kan forudfylde bog og side som på personens fakta (#389). uforanderlig: importeret
@@ -152,8 +151,8 @@ export async function fetchFamilieArk(): Promise<FamilieArk[]> {
       .eq('target_type', 'fact').in('target_id', factIds).order('target_id') as never),
   ]) : [[], []];
   const citations = assertions.length
-    ? orThrow(await supabase.from('citation').select('assertion_id,source_id,side_trykt').in('assertion_id', assertions.map((a) => a.id)),
-      'fetchFamilieArk/citation') as RawCit[]
+    ? await getAll<RawCit>(() => supabase.from('citation').select('assertion_id,source_id,side_trykt')
+      .in('assertion_id', assertions.map((a) => a.id)).order('id') as never)
     : [];
   return byggFamilieArk({ families, members, facts, assertions, conclusions, citations, externalIds });
 }

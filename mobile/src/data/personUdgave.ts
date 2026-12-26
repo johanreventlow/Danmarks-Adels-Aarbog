@@ -9,7 +9,7 @@
 // foldet person uden biografi i hver udgave ingen vælger, mens fakta hentes (eller offline), og hovedet viste
 // linjerne fra begge udgaver side om side.
 import {
-  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erKunSlaegten, erTekniskLinje, foedtISlaegten, linjerForUdgave, slaegtsnavnFor, sorterKilder, udgaverKunMedStedfakta, udgaverMedFakta,
+  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erKunSlaegten, erTekniskLinje, foedtISlaegten, gaeldendeLinjeRaekker, slaegtsnavnFor, sorterKilder, udgaverKunMedStedfakta, udgaverMedFakta,
   unikkeKildelinjer,
   type BioSourceVersion, type BioSourceVersionV2, type SourceRef, type UdgaveChip, type UdgaveFaktaInput,
   type UdgaveFaktaVisning, type UdgaveVaelger,
@@ -80,13 +80,13 @@ export function byggPersonUdgave(
   const linjeRaekker = model.linjeRaekkerBy?.[personId] ?? [];
   const raekkeKilder = [...new Set(linjeRaekker.map((r) => r.sourceId))];
   const hovedKilde = valgtUdgave ?? (raekkeKilder.length === 1 ? raekkeKilder[0] : null);
+  const visteRaekker = (hovedKilde ? [hovedKilde] : raekkeKilder).flatMap((sid) => gaeldendeLinjeRaekker(linjeRaekker, model.sourcesBy?.[personId], sid));
   const hovedLinjer = linjeRaekker.length === 0
     ? [...new Set(linjer.map((lk) => model.lineage?.navn[lk] ?? `Linje ${lk}`))]
-    : [...new Set((hovedKilde ? [hovedKilde] : raekkeKilder).flatMap((sid) => linjerForUdgave(linjeRaekker, sid)))];
-  const visteKilder = new Set(hovedKilde ? [hovedKilde] : raekkeKilder);
+    : [...new Set(visteRaekker.map((r) => r.navn))];
   const hovedLinjeIder = hovedLinjer.map((navn) => {
-    const ider = new Set(linjeRaekker
-      .filter((r) => visteKilder.has(r.sourceId) && r.lineageId != null && r.navn === navn)
+    const ider = new Set(visteRaekker
+      .filter((r) => r.lineageId != null && r.navn === navn)
       .map((r) => r.lineageId as string));
     return ider.size === 1 ? [...ider][0] : null;
   });

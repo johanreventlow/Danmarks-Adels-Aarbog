@@ -213,7 +213,11 @@ def main(argv=None) -> int:
     ap.add_argument("--kun", metavar="REGEX", help="med --fuld: kun de tests, hvis navn passer")
     ap.add_argument("--samtidige", type=int, default=6)
     a = ap.parse_args(argv)
+    if (a.kun or a.uden_tillaeg) and not a.fuld:     # ellers bliver filteret stiltiende overset
+        ap.error("--kun og --uden-tillaeg kræver --fuld")
     valgte = a.gruppe or grupper()
+    if not valgte:
+        ap.error(f"{TEST} har ingen grupper")
     if ukendte := set(valgte) - set(grupper()):
         print(f"ukendt gruppe: {sorted(ukendte)}", file=sys.stderr)
         return 2
@@ -252,6 +256,9 @@ def main(argv=None) -> int:
                     b.psql(f"{tilstand}_1939", *arg)
             roede += [f"følger med passer ikke: {x}" for x in ret_kopi(kopier["efter"], pins)]
             job = [j for t in ("foer", "efter") for j in fuldt_saet(t, kopier[t]) if re.search(a.kun or "", j[0])]
+            if not job:     # ellers ligner et forkert filter en grøn prøve
+                roede.append("filteret")
+                print(f"RØD  --kun {a.kun!r} rammer ingen tests", flush=True)
             print(f"kører {len(job)} tests", flush=True)
             roede += koer_alle(b, job, a.samtidige)
             if not a.uden_tillaeg:

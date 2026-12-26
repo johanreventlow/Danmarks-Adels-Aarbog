@@ -217,9 +217,21 @@ kædeprøven køres igen, når 7b's import er færdig, og **før** prøveimporte
 
 - [x] Flet main ind, når #915 (`fakta-laeseregel`, §115, i prod 26/12) er merget, og byg opgraderingstesten på prods SQL efter §115.
 - [x] Hent rettelserne fra `feat/ahlefeldt-importvaerktoejer`: 52ed0775a, c45a8dd64, fe9af0b36, 664bf86a4, 65ca19811, d12097f89 og 56f38d10f (b5b215c3b og 52e2f6f80 har vi selv).
-- [ ] Kør `--fuld` igen, når maskinen er fri.
-- [ ] Brug en ny kopi, lavet af en sikkerhedskopi fra efter §115.
-- [ ] Skift til `opsaetning-ny.json`: sønnen i `BF-I.6.0-U` har fået sit præcise sted. Posten er to tekststykker, og første prøveimport stoppede på det (`KAEDE_FAMILIE_KLAUSUL`).
+- [x] Kør `--fuld` igen, når maskinen er fri (322 grønne på 8f6aa173f).
+- [x] Brug en ny kopi, lavet af en sikkerhedskopi fra efter §115 (den sidste er fra efter §122).
+- [x] Skift til `opsaetning-ny.json`: sønnen i `BF-I.6.0-U` har fået sit præcise sted. Posten er to tekststykker, og første prøveimport stoppede på det (`KAEDE_FAMILIE_KLAUSUL`).
+
+## Sidste prøveimport (26/12, kopi fra efter §122): grøn
+
+- Programmet sluttede for første gang uden afvigelse: 95 poster, 57 vielser (2 uden brugbart navn), 150 personer (95 af posterne og 55 ægtefæller), 60 familier og 208 familieled.
+- 93 af 93 børn har bogens forælder, og 88 har begge. Hos fire af de fem sidste (`BF-I.2.0-U` til `BF-I.5.0-U`) er den anden forælder ukendt. Alle 21 børn med ægteskabsoverskrift har den mor, overskriften nævner.
+- Titelreglen gav syv ægtefæller mere og ti børn deres mor. `BF-I.7.0-U` og hans kone er med; svaret »opret ikke« i de to første kørsler var en nødløsning og må ikke genbruges.
+- Netop de seks fra håndarket kan leve, og ingen af importens personer er synlige.
+- To forbindelser »samme person«: `BF-B.8.II-2` til person 839, og `BF-B.1.0-U` til `BF-A.2.0-4`.
+- **Rest efter importen:** ægtefællen til `BF-B.8.II-2` findes allerede som person 442 med samme navn og fødselsdag, men får intet kort, fordi importen ikke læser hans fødselsår. Han
+  oprettes én gang til og forbindes i Redaktionen. En sammenligning af alle hele datoer i de tilladte poster med basens afdøde fandt ingen andre.
+- Bekræftelsen ved `BF-B.7.I-9` (to ægteskaber i samme tekst) skal gives i arket: bogen har »1°« og »2°« med hver sin hustru.
+- Dødslisten er dannet af `private.doedsgrundlag_for_persona` og ligger i den private mappe til projektejeren.
 
 ## Opgave 11: importstart til nye bøger (aftalt med 1929-sessionen 25/12; begynder, når prøveimporten er grøn)
 

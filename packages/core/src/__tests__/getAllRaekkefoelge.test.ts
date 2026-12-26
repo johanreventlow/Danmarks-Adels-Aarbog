@@ -17,6 +17,8 @@ const NOEGLER: Record<string, string[]> = {
   feed_pin: ['kort_noegle'],
   lineage_scheme_entry_lineage: ['entry_id', 'lineage_id', 'relation_kind'],
   person_external_id: ['person_id', 'source_id'],
+  red_foraeldre_konflikt: ['fact_id'],
+  red_konflikt: ['fact_id'],
   text_mention: ['kilde_type', 'kilde_id', 'maal_type', 'maal_id'],
   'specs.mentions.table': ['kilde_type', 'kilde_id', 'maal_type', 'maal_id'], // text_mention i redaktionRead
 };

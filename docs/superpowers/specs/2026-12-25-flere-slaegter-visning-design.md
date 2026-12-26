@@ -120,13 +120,13 @@ Personsiden tager slægtens navn fra det kald, den allerede laver; link og våbe
 - De får aldrig slægtens navn eller våben. Sådan er det også i dag.
 - På en slægts sider tæller de med, hvis de gennem ægteskab eller forældre/børn når et medlem af slægten uden at gå gennem en
   anden slægts medlem. En ægtefælle kan derfor høre til to slægters sider.
-- Det samme gælder en person med linje i én slægt, der er gift ind i en anden: han vises og tælles også dér, men beholder sin egen
+- Det samme gælder en person med linje i én slægt, der er gift ind i en anden: han vises i stamtræet dér, men står ikke på listen og tælles ikke med (rettet 26/12), og beholder sin egen
   slægts navn, etiket og våben. Søgningen gennem familien går ikke videre fra ham.
 - »Vis i stamtræet« bruger den slægt, personen vises under. Er der flere eller ingen, vises træet uden slægtsbjælke.
 - Kan en person ikke kobles til nogen slægt, findes han gennem søgning og direkte link, men står ikke på en slægts side.
 
 **D. Hver slægts sider viser kun slægtens egne data:** tal, linjer, »Om slægten«, forslag, feed, stamtræets start og »Skift«,
-våben, besiddelser og kort. En besiddelse hører til de slægter, hvis personer har ejet den, og kan stå under flere. Våben og
+våben, besiddelser og kort. En besiddelse hører til ejernes egne slægter (rettet 26/12: ikke til slægter, hvor ejeren kun står som nær familie) og kan stå under flere. Våben og
 besiddelser, der ikke er koblet til nogen, bliver under Reventlow, hvor de står i dag. Stamtræ og »Er vi i familie?« følger
 fortsat familien på tværs af slægter.
 

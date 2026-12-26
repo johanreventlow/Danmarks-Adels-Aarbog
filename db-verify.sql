@@ -3245,6 +3245,7 @@ DECLARE
     'public.red_seal_identity_control_run(uuid,text,text)'::regprocedure,
     'public.red_set_familie_konfidens(bigint,bigint,text,text)'::regprocedure,
     'public.red_set_familie_ordinal(bigint,bigint,text,integer)'::regprocedure,
+    'public.red_set_familie_type(bigint,text)'::regprocedure,
     'public.red_set_feed_pin(text,text)'::regprocedure,
     'public.red_set_haendelse_status(bigint,text)'::regprocedure,
     'public.red_set_koen(bigint,text)'::regprocedure,
@@ -16474,13 +16475,13 @@ BEGIN
   -- Task 10: pins. Hele proconfig er med, også planner-indstillingerne på historikkens tre opslag (uden dem er svaret det samme,
   -- men langsomt). De to, som enheden import-fortryd-l1b også pinner (person_purge_undtagelser, red_publicer_udgave), ændres
   -- begge steder. En ny eller ændret funktion i blokken skal have sin række her; opgraderingstesten prøver hver enkelt.
-  -- historik_handling_regel, historik_linjer_for og relationers_oprindelse pinner kroppene fra blokken redaktion-etape2 (#552).
+  -- historik_handling_regel, historik_linjer_for og relationers_oprindelse pinner kroppene fra blokken redaktion-etape2 (#552); historik_handling_regel er fra ugift-union.
   FOR v_r IN SELECT * FROM (VALUES
     ('private.historik_dato(date,date,text)','b5d4292f8c10b368e43df3233e648b05','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_handling_regel()','2b7f41af6078f380b5cf5de40baab4bd','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','7d2292e20bc49399e558f4380ed32c4c','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer_for(bigint[],text,bigint)','cd2880b6068f408c771e648326332b4d','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
@@ -17186,7 +17187,7 @@ BEGIN
                  FROM (VALUES ('anon_read'),('auth_read')) n(navn)
                  LEFT JOIN pg_policy p ON p.polrelid='public.fact'::regclass AND p.polname=n.navn LOOP
     IF v_pol.udtryk IS NULL OR regexp_replace(v_pol.udtryk,'(public|private)\.','','g') IS DISTINCT FROM
-       '(entitet_offentlig(subjekt_type, subjekt_id) AND (NOT (id = ANY (( SELECT fakta_tilbagetrukne() AS fakta_tilbagetrukne)::bigint[]))))' THEN
+       '((entitet_offentlig(subjekt_type, subjekt_id) OR ((subjekt_type = ''family''::text) AND (faktatype = ANY (ARRAY[''vielse''::text, ''skilsmisse''::text])) AND family_par_offentligt(subjekt_id))) AND (NOT (id = ANY (( SELECT fakta_tilbagetrukne() AS fakta_tilbagetrukne)::bigint[]))))' THEN
       RAISE EXCEPTION 'VERIFY_FAILED: fakta-laeseregel — politikken % på fact er %', v_pol.navn, coalesce(v_pol.udtryk,'væk');
     END IF;
   END LOOP;
@@ -17242,6 +17243,54 @@ BEGIN
 END
 $verify_redaktion_etape3$;
 -- END-VERIFY redaktion-etape3
+-- BEGIN-VERIFY vielse-synlighed
+-- ===== Vielse og skilsmisse skjules ikke af et barn; kilde og note følger hele familien (#883, B0) =====
+-- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-vielse-synlighed.sql. Politikkerne på fact låses af enheden fakta-laeseregel.
+DO $verify_vielse_synlighed$
+DECLARE v_f regprocedure := to_regprocedure('private.family_par_offentligt(bigint)'); v_pol record; v_lukket bigint[]; v_paastande bigint[]; v_n bigint;
+BEGIN
+  IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-synlighed — private.family_par_offentligt(bigint) mangler'; END IF;
+  IF NOT (SELECT p.prosecdef AND p.provolatile='s' AND p.prorettype='boolean'::regtype AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=""']
+                 AND p.proowner=(SELECT relowner FROM pg_class WHERE oid='public.family_member'::regclass)
+            FROM pg_proc p WHERE p.oid=v_f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: vielse-synlighed — funktionen skal være STABLE, SECURITY DEFINER, ejet som family_member og med tom search_path';
+  END IF;
+  IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+        LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: vielse-synlighed — funktionen skal kunne udføres af anon og authenticated og ingen andre';
+  END IF;
+  IF has_schema_privilege('anon','private','USAGE') OR has_schema_privilege('authenticated','private','USAGE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: vielse-synlighed — en klientrolle har USAGE på private';
+  END IF;
+  FOR v_pol IN SELECT t.tabel, n.navn, t.ventet, pg_get_expr(p.polqual,p.polrelid) AS udtryk
+                 FROM (VALUES
+                   ('citation','(EXISTS ( SELECT 1 FROM assertion a WHERE ((a.id = citation.assertion_id) AND ((a.target_type <> ''fact''::text) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = a.target_id) AND ((f.subjekt_type <> ''family''::text) OR entitet_offentlig(''family''::text, f.subjekt_id)))))))))'),
+                   ('note','((COALESCE(privat, false) = false) AND CASE WHEN (target_type = ''fact''::text) THEN (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = note.target_id) AND ((f.subjekt_type <> ''family''::text) OR entitet_offentlig(''family''::text, f.subjekt_id))))) WHEN (target_type = ''relation''::text) THEN (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = note.target_id))) ELSE entitet_offentlig(target_type, target_id) END)')) t(tabel,ventet)
+                 CROSS JOIN (VALUES ('anon_read'),('auth_read')) n(navn)
+                 LEFT JOIN pg_policy p ON p.polrelid=('public.'||t.tabel)::regclass AND p.polname=n.navn LOOP
+    IF v_pol.udtryk IS NULL OR regexp_replace(regexp_replace(v_pol.udtryk,'(public|private)\.','','g'),'\s+',' ','g') IS DISTINCT FROM v_pol.ventet THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: vielse-synlighed — politikken % på % er %', v_pol.navn, v_pol.tabel, coalesce(v_pol.udtryk,'væk');
+    END IF;
+  END LOOP;
+  -- Reglen skrevet ud: mindst to partnere, og alle må ses. Funktionen skal svare det samme for hver familie.
+  SELECT count(*) INTO v_n FROM public.family g WHERE private.family_par_offentligt(g.id) IS DISTINCT FROM
+    ((SELECT count(*) FROM public.family_member m WHERE m.family_id=g.id AND m.rolle='partner') >= 2
+      AND NOT EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=g.id AND m.rolle='partner' AND public.person_offentlig(m.person_id) IS NOT TRUE));
+  IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-synlighed — funktionen svarer forkert for % familier', v_n; END IF;
+  -- Som gæst, uden en redaktørs id fra sessionen: ingen kilde eller note ved et faktum om en familie, der ikke må ses som helhed.
+  v_lukket := ARRAY(SELECT f.id FROM public.fact f JOIN (SELECT g.id FROM public.family g WHERE NOT public.family_offentlig(g.id)) x ON x.id=f.subjekt_id
+                     WHERE f.subjekt_type='family');
+  v_paastande := ARRAY(SELECT id FROM public.assertion WHERE target_type='fact' AND target_id=ANY(v_lukket));
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SET LOCAL ROLE anon;
+  SELECT (SELECT count(*) FROM public.citation WHERE assertion_id=ANY(v_paastande))
+       + (SELECT count(*) FROM public.note WHERE target_type='fact' AND target_id=ANY(v_lukket)) INTO v_n;
+  RESET ROLE;
+  IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-synlighed — gæsten læser % kilder og noter ved skjulte familier', v_n; END IF;
+  RAISE NOTICE 'OK: vielse-synlighed — vielsen ses, når parret må ses; kilde og note følger hele familien';
+END
+$verify_vielse_synlighed$;
+-- END-VERIFY vielse-synlighed
 
 -- BEGIN-VERIFY import-dato-omkring
 -- »Kun dato«-grammatikken kender de ældre årbøgers »o.« og de voldsomme dødsord.  Kun katalog og tre opslag uden data; alle eksemplerne prøves i
@@ -17265,3 +17314,89 @@ BEGIN
   RAISE NOTICE 'OK: import-dato-omkring — »o.« og de voldsomme dødsord er datoer, og et sted er stadig et sted';
 END $verify_import_dato_omkring$;
 -- END-VERIFY import-dato-omkring
+
+-- BEGIN-VERIFY slet-spaerring
+-- ===== #860 R39-56: forhåndsvisningen og den fortrydelige sletning bruger samme regel for, hvad der spærrer =====
+-- Læser kun kataloget. Hver fremmednøglekolonne, der spærrer for en sletning (NO ACTION/RESTRICT), til en tabel, red_slet_person
+-- sletter fra, skal stå på listen nedenfor: enten ryddes den af red_slet_person, eller også står den i
+-- private.person_slet_spaerring. Ellers ender sletningen i en rå databasefejl. Adfærd: tests/sql/test-slet-spaerring.sql.
+DO $slet_spaerring$
+DECLARE v_slet text; v_pv text; v_sp text; v_mangler text; v_f oid:=to_regprocedure('private.person_slet_spaerring(bigint)');
+BEGIN
+  IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — private.person_slet_spaerring mangler'; END IF;
+  SELECT regexp_replace(prosrc,'--[^\n]*','','g') INTO v_slet FROM pg_proc WHERE oid='public.red_slet_person(bigint)'::regprocedure;
+  SELECT regexp_replace(prosrc,'--[^\n]*','','g') INTO v_pv FROM pg_proc WHERE oid='public.red_slet_person_preview(bigint)'::regprocedure;
+  SELECT regexp_replace(prosrc,'--[^\n]*','','g') INTO v_sp FROM pg_proc WHERE oid=v_f;
+  IF strpos(v_slet,'private.person_slet_spaerring(p_person_id)')=0 OR strpos(v_pv,'private.person_slet_spaerring(p_person_id)')=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — sletningen og forhåndsvisningen bruger ikke samme regel'; END IF;
+  IF strpos(v_slet,'private.person_slet_spaerring(p_person_id)')<strpos(v_slet,'private.lock_identity_people') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — reglen skal læses efter låsen på personen'; END IF;
+  IF has_function_privilege('anon',v_f,'EXECUTE') OR has_function_privilege('authenticated',v_f,'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — klienterne kan kalde den interne regel'; END IF;
+  WITH kendt(skema,tabel,kolonne,vej) AS (VALUES
+      ('public','citation','assertion_id','ryddes'),('public','conclusion','valgt_assertion_id','ryddes'),
+      ('public','haendelse','fact_id','ryddes'),('public','haendelse','relation_id','ryddes'),
+      ('public','family_member','person_id','ryddes'),('public','person_external_id','person_id','ryddes'),
+      ('public','person_lineage_membership','person_id','ryddes'),('public','person_slaegt_membership','person_id','ryddes'),
+      ('public','profiles','reventlow_person_id','ryddes'),('public','slaegtsnavn_karantaene','person_id','ryddes'),
+      ('private','narrative_record_publication','narrative_id','ryddes'),
+      ('private','narrative_publication_event','narrative_id','regel'),
+      -- Samme hændelse som narrative_id: triggeren kræver, at bindingen hører til hændelsens narrativ.
+      ('private','narrative_publication_event','binding_id','regel'),
+      ('private','narrative_legacy_publication','narrative_id','regel'),
+      ('private','source_persona_identity','canonical_person_id','regel'),
+      ('private','source_persona_identity_event','canonical_person_id','regel'),
+      ('private','source_persona_identity_candidate','candidate_person_id','regel'),
+      ('private','creation_import_disposition','person_id','regel'),('private','creation_import_udskudt','person_id','regel')),
+  fk AS (
+    SELECT DISTINCT n.nspname skema, t.relname tabel, a.attname kolonne
+      FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
+      JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
+     WHERE c.contype='f' AND c.confdeltype IN ('a','r')
+       AND c.confrelid IN ('public.person'::regclass,'public.narrative'::regclass,'public.fact'::regclass,'public.relation'::regclass,
+             'public.assertion'::regclass,'public.citation'::regclass,'public.conclusion'::regclass,'public.note'::regclass,
+             'public.family_member'::regclass,'public.person_external_id'::regclass,'public.slaegtsnavn_karantaene'::regclass,
+             'public.person_slaegt_membership'::regclass,'public.person_lineage_membership'::regclass,
+             'private.narrative_record_publication'::regclass))
+  SELECT string_agg(skema||'.'||tabel||'.'||kolonne,', ' ORDER BY skema,tabel,kolonne) INTO v_mangler
+    FROM fk FULL JOIN kendt k USING (skema,tabel,kolonne)
+   WHERE k.vej IS NULL
+      OR (k.vej='ryddes' AND v_slet !~ ('(DELETE\s+FROM|UPDATE)\s+(public\.|private\.)?'||k.tabel||'\M'))
+      OR (k.vej='regel' AND v_sp !~ ('\mFROM\s+private\.'||k.tabel||'\M'));
+  IF v_mangler IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — % kan spærre for sletningen uden at stå i reglen', v_mangler
+      USING HINT='Ryd kolonnen i red_slet_person, eller føj den til private.person_slet_spaerring og teksterne i packages/core/src/sletVej.ts; føj den så til listen her'; END IF;
+  RAISE NOTICE 'OK: slet-spaerring — forhåndsvisningen og sletningen kender de samme spærringer';
+END $slet_spaerring$;
+-- END-VERIFY slet-spaerring
+
+-- BEGIN-VERIFY ugift-union
+-- Forældre, der ikke var gift. Læser kun; historik_handling_regel pinnes i enheden redaktion-etape1, og adfærden prøves på opdigtede data i
+-- tests/sql/test-ugift-union.sql, test-person-kreds-622.sh og test-tillid-historik.sql.
+DO $verify_ugift_union$
+DECLARE v_r record; v_f regprocedure; v_ids jsonb;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES
+      ('public.red_set_familie_type(bigint,text)','02e55d9c02eeb9bbc84eb0d9912ba666',true,'authenticated'),
+      ('public.public_person_kreds(bigint)','1d4ecdbe2e5149cb3bc0e10514194806',false,'anon,authenticated'),
+      ('public.public_slaegt_familier()','5e2e96d24b5b0fdde2564d3189e8c552',false,'anon,authenticated')) AS t(f,krop,definer,roller) LOOP
+    v_f:=to_regprocedure(v_r.f);
+    IF v_f IS NULL OR NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_f AND md5(p.prosrc)=v_r.krop AND p.prosecdef=v_r.definer) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: ugift-union — % mangler eller har en afvigende krop',v_r.f;
+    END IF;
+    IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM v_r.roller THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: ugift-union — % har forkerte rettigheder',v_r.f;
+    END IF;
+  END LOOP;
+  -- Som gæst: præcis de ugifte familier, tabellen viser.
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SET LOCAL ROLE anon;
+  v_ids:=public.public_slaegt_familier()->'ugifte_familier';
+  IF v_ids IS DISTINCT FROM (SELECT coalesce(jsonb_agg(id ORDER BY id),'[]') FROM public.family WHERE type='ugift union') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: ugift-union — gæstens svar er ikke tabellens ugifte familier';
+  END IF;
+  RESET ROLE;
+  RAISE NOTICE 'OK: ugift-union — forholdets art kan rettes af redaktøren alene, og læsekaldene nævner de ugifte familier';
+END $verify_ugift_union$;
+-- END-VERIFY ugift-union

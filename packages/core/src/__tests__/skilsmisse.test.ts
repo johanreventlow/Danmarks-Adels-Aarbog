@@ -60,6 +60,14 @@ describe('skilsmisse', () => {
     expect(parSkilsmisse(model, 'a', 'b')).toEqual({ dateMin: '2001-05-01', dateMax: '2001-05-01' });
     expect(parSkilsmisse(model, 'a1939', 'b')).toEqual({ dateMin: '2001-05-01', dateMax: '2001-05-01' });
   });
+  it('parSkilsmisse: gennemløber kun familierne én gang pr. model (#860 R39-17)', () => {
+    let gennemloeb = 0;
+    const unionById = new Proxy(basis.indexes.unionById, { ownKeys: (t) => { gennemloeb++; return Reflect.ownKeys(t); } });
+    const model = { ...basis, indexes: { ...basis.indexes, unionById }, skilsmisser: { '360': { dateMin: null, dateMax: null } } };
+    expect([parSkilsmisse(model, 'a', 'b'), parSkilsmisse(model, 'c', 'a'), parSkilsmisse(model, 'b', 'c')])
+      .toEqual([null, { dateMin: null, dateMax: null }, null]);
+    expect(gennemloeb).toBe(1);
+  });
   it('parSkilsmisse: null når ingen familie er skilt; undefined når skilsmisser er null eller mangler', () => {
     expect(parSkilsmisse({ ...basis, skilsmisser: { '350': { dateMin: null, dateMax: null } } }, 'a', 'c')).toBeNull();
     expect(parSkilsmisse({ ...basis, skilsmisser: {} }, 'a', 'b')).toBeNull();

@@ -100,13 +100,12 @@ export function slaegtensIder(model: Model, slaegter: readonly Slaegt[], slug: s
   return m === model ? null : new Set(m.persons.map((p) => p.id));
 }
 
-/** Besiddelserne på en slægts sider: dem, dens personer har ejet; de uden kobling står hos standardslægten. */
+/** Besiddelserne på en slægts sider: dem, dens egne har ejet; de uden kobling står hos standardslægten. */
 export function slaegtensBesiddelser<E extends { ejerIds?: readonly string[] | null }>(
   besiddelser: readonly E[], model: Model | null, slaegter: readonly Slaegt[], slug: string,
 ): E[] {
   if (!model || slaegter.length <= 1) return [...besiddelser];
-  const personer = slaegter.map((slaegt) => ({ slaegt, personer: slaegtensIder(model, slaegter, slaegt.slug) ?? new Set<string>() }));
-  return besiddelser.filter((e) => besiddelsensSlaegter(e, model, personer).some((s) => s.slug === slug));
+  return besiddelser.filter((e) => besiddelsensSlaegter(e, model, slaegter).some((s) => s.slug === slug));
 }
 
 /** Linjelisten på en flade med flere slægter: samlet pr. slægt, og hver linje siger sin slægt. */

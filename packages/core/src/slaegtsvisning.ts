@@ -74,11 +74,14 @@ export function slaegtOgLinje(model: FamilieModel | null, id: string, linje: str
   return medSlaegt(personSlaegter(model, id, slaegter).map((s) => s.navn), linje);
 }
 
-/** De slægter, en besiddelse hører til gennem sine ejere. Uden kobling til nogen slægt står den hos standardslægten. */
-export function besiddelsensSlaegter(e: { ejerIds?: readonly string[] | null }, model: Pick<Model, 'canonicalIdById'>, slaegtPersoner: readonly { slaegt: LaeserSlaegt; personer: ReadonlySet<string> }[]): LaeserSlaegt[] {
-  const ejere = (e.ejerIds ?? []).map((id) => model.canonicalIdById?.[id] ?? id);
-  const fundne = slaegtPersoner.filter((s) => ejere.some((id) => s.personer.has(id))).map((s) => s.slaegt);
-  return fundne.length ? fundne : slaegtPersoner.filter((s) => s.slaegt.slug === STANDARDSLAEGT.slug).map((s) => s.slaegt);
+/**
+ * De slægter, en besiddelse hører til: ejernes egne, og for en ejer uden slægt (en ægtefælle) familiens. At ejeren står på en
+ * anden slægts sider som nær familie, tæller ikke. Uden kobling til nogen slægt står den hos standardslægten.
+ */
+export function besiddelsensSlaegter(e: { ejerIds?: readonly string[] | null }, model: Model, slaegter: readonly LaeserSlaegt[]): LaeserSlaegt[] {
+  const ider = new Set((e.ejerIds ?? []).flatMap((id) => visesUnder(model, model.canonicalIdById?.[id] ?? id)));
+  const fundne = slaegter.filter((s) => s.id != null && ider.has(s.id));
+  return fundne.length ? fundne : slaegter.filter((s) => s.slug === STANDARDSLAEGT.slug);
 }
 
 /** Våben-id → de slægter, det er koblet til (selv eller gennem en linje). Tomt sæt: koblet, men slægten kendes ikke. */

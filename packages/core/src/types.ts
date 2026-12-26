@@ -103,6 +103,7 @@ export type Union = {
   p2: string | null;
   p2_name: string | null;
   year: number | null;
+  ugift?: true; // forældre, der ikke var gift (family.type 'ugift union')
 };
 // Udgaverne er uenige om en forælder (sat af collapseSameAs): to udgavers poster for barnet deler mindst én forælder,
 // men nævner hver en anden forælder ved siden af (fx samme far, to forskellige mødre). Kun kanterne til de forældre,
@@ -185,6 +186,8 @@ export type ModelPerson = AppPerson & {
 // i Zustand SKAL de gemmes eksplicit som state (advisor 2026-06-23).
 export type ModelIndexes = {
   spousesBy: Record<string, { id: string | null; name: string }[]>;
+  // Medforælder, som personen ikke var gift med i nogen familie; aldrig i spousesBy.
+  medforaeldreBy: Record<string, string[]>;
   childIdx: Record<string, Set<string>>;
   parentsByChild: Record<string, string[]>;
   childrenByUnion: Record<string, Record<string, string[]>>;

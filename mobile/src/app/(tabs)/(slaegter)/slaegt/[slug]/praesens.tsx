@@ -306,9 +306,9 @@ export default function PraesensScreen() {
     if (!alleIds?.length) {
       return () => { aktiv = false; };
     }
-    // Skilte par (model.skilsmisser via parSkilsmisse, pr. par på tværs af familier; null/manglende = ukendt → ingen
+    // Skilte og ugifte par (model.skilsmisser via parSkilsmisse, pr. par på tværs af familier; null/manglende = ukendt → ingen
     // ægtefælle-titel, fail-closed).
-    const erSkiltPar = model == null || model.skilsmisser == null ? null : (a: string, b: string) => parSkilsmisse(model, a, b) != null;
+    const erSkiltPar = model == null || model.skilsmisser == null ? null : (a: string, b: string) => parSkilsmisse(model, a, b) != null || !!model.indexes.medforaeldreBy?.[a]?.includes(b);
     fetchPresensNavneDele(alleIds, erSkiltPar)
       .then((resultat) => { if (aktiv) setNavneDele(resultat); })
       .catch(() => { if (aktiv) setNavneDele({}); });

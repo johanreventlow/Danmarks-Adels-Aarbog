@@ -12,7 +12,7 @@ import { Link } from '../Link';
 import { erKunSlaegten, traeTitel, uenigOmForaelder } from '@daa/core';
 import { personPath } from '../data/nav';
 import type { Model } from '../data/types';
-import { byggFokusRaekker, type FokusRelation, type FokusSoeskende } from '../data/fokusTrae';
+import { boerneGruppeTitel, byggFokusRaekker, type FokusRelation, type FokusSoeskende } from '../data/fokusTrae';
 import { BookmarkFlag } from './primitives';
 import { erTekniskLinje } from '../data/lineage';
 import { kunIAeldreTekst } from '../data/kunIAeldre';
@@ -184,9 +184,11 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
             if (!vis.length) return null;
             return (
               <div key={g.aegteskab?.unionId ?? `uden-${gi}`} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {r.aegteskaber.length > 1 && (
+                {boerneGruppeTitel(r, g) && (
                   <p style={{ margin: 0, fontFamily: T.serif, fontStyle: 'italic', fontSize: 16, color: T.inkSecondary }}>
-                    {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke registreret'}
+                    {g.aegteskab?.ugift
+                      ? <Link href={personHref(g.aegteskab.aegtefaelleId!)} onNavigate={() => onPick(g.aegteskab!.aegtefaelleId!)} style={{ color: T.bordeaux }}>{boerneGruppeTitel(r, g)}</Link>
+                      : boerneGruppeTitel(r, g)}
                   </p>
                 )}
                 {!g.aegteskab && r.boerneNote && <p style={{ margin: 0, fontSize: 13, lineHeight: '19px', color: T.inkMuted }}>{r.boerneNote}</p>}

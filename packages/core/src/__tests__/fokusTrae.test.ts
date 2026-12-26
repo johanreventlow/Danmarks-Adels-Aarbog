@@ -3,10 +3,15 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson, type BogNr, type Db } from '../index';
 import type { Model } from '../types';
-import { BOERN_UDEN_AEGTESKAB, byggFokusRaekker, erHalvSoeskende } from '../fokusTrae';
+import { BOERN_UDEN_AEGTESKAB, boerneGruppeTitel, byggFokusRaekker, erHalvSoeskende } from '../fokusTrae';
 import { childrenOf, parentsOf } from '../modelTraversering';
 import { konfTekst } from '../konfTekst';
 import { vielsesDatoerPrFamilie } from '../vielse';
+import { byggFamilier, type FamilieMedlem } from '../familier';
+import { computeRelationship } from '../relationship';
+import { byggStatuslinje } from '../statuslinje';
+import { slaegtensPersoner } from '../slaegtsregister';
+import { slaegtskabsKontekst } from '../slaegtskab';
 
 const P = (id: string, name: string, born: number | null = null): AppPerson =>
   ({ id, name, born, died: null, years: '', title: '', bio: '', privat: false, koen: null });
@@ -96,5 +101,53 @@ describe('byggFokusRaekker: skilt', () => {
     expect(byggFokusRaekker(skilt, 'F')!.aegteskaber.map((a) => a.skilt)).toEqual([true, false]);
     expect(byggFokusRaekker({ ...model, skilsmisser: {} }, 'F')!.aegteskaber.map((a) => a.skilt)).toEqual([false, false]);
     expect(byggFokusRaekker({ ...model, skilsmisser: null }, 'F')!.aegteskaber.map((a) => a.skilt)).toEqual([false, false]);
+  });
+});
+
+// Forældre, der ikke var gift (family.type 'ugift union'). Opdigtet: en greve med én hustru og to børn med en anden kvinde.
+describe('forældre uden for ægteskab', () => {
+  const personer: AppPerson[] = [
+    { ...P('1', 'Greve Eksempel'), koen: 'mand', title: 'greve' }, { ...P('2', 'Hustru Eksempel'), koen: 'kvinde' }, { ...P('3', 'Mor Eksempel'), koen: 'kvinde' },
+    P('4', 'Ægtebarn'), P('5', 'Anders'), P('6', 'Berte'),
+  ];
+  const m = (family_id: number, person_id: number, rolle: string): FamilieMedlem => ({ family_id, person_id, rolle, ordinal: null });
+  const medlemmer = [m(1, 1, 'partner'), m(1, 2, 'partner'), m(1, 4, 'barn'), m(2, 1, 'partner'), m(2, 3, 'partner'), m(2, 5, 'barn'), m(2, 6, 'barn')];
+  const byg = (ugifte: number[], rk = medlemmer): Model => ({
+    ...buildModel({ persons: personer, ...byggFamilier(rk, { 1: 'mand', 2: 'kvinde', 3: 'kvinde' }, ugifte) }),
+    skilsmisser: {}, lineage: { byPerson: { 1: ['slaegt:9:lineage:9'] }, list: [], navn: {} } as unknown as Model['lineage'], slaegtsnavn: 'Eksempel',
+  });
+  const titler = (mo: Model, id: string) => { const r = byggFokusRaekker(mo, id)!; return r.boerneGrupper.map((g) => [boerneGruppeTitel(r, g), g.boern.map((b) => b.person.id)]); };
+
+  it('moderen er ikke hustru, men står over sine børn, hos begge forældre', () => {
+    const mo = byg([2]);
+    expect(byggFokusRaekker(mo, '1')!.aegteskaber.map((a) => a.navn)).toEqual(['Hustru Eksempel']);
+    expect(titler(mo, '1')).toEqual([['Med Hustru Eksempel', ['4']], ['Med Mor Eksempel (uden for ægteskab)', ['5', '6']]]);
+    expect(byggFokusRaekker(mo, '3')!.aegteskaber).toEqual([]);
+    expect(titler(mo, '3')).toEqual([['Med Greve Eksempel (uden for ægteskab)', ['5', '6']]]);
+    expect(mo.byId['3'].spouse).toBe('');
+  });
+
+  it('hun får ingen titel efter ham, og hun er ikke gift med ham', () => {
+    expect(byggStatuslinje(byg([]), '3', null)).toBe('Gift grevinde Eksempel');
+    expect(byggStatuslinje(byg([2]), '3', null)).toBeNull();
+    expect(slaegtskabsKontekst(byg([2]), '1', '3')).toEqual({ art: 'ingen' });
+  });
+
+  it('børnene er helsøskende i én linje og halvsøskende til ægtebarnet', () => {
+    const mo = byg([2]);
+    const hel = computeRelationship(mo, '5', '6');
+    expect([hel.lines.length, hel.lines[0].half]).toEqual([1, false]);
+    expect(computeRelationship(mo, '5', '4').lines[0].half).toBe(true);
+    expect(byggFokusRaekker(mo, '5')!.soeskende.filter((s) => s.halv).map((s) => s.person.id)).toEqual(['4']);
+  });
+
+  it('moderen bliver på slægtens sider', () => {
+    expect([...slaegtensPersoner(byg([2]), '9')].sort()).toEqual(['1', '2', '3', '4', '5', '6']);
+  });
+
+  it('er parret også gift i en anden familie, tæller ægteskabet', () => {
+    const mo = byg([2], [...medlemmer, m(3, 1, 'partner'), m(3, 3, 'partner')]);
+    expect(byggFokusRaekker(mo, '1')!.aegteskaber.map((a) => a.navn)).toEqual(['Hustru Eksempel', 'Mor Eksempel']);
+    expect(titler(mo, '1')).toEqual([['Med Hustru Eksempel', ['4']], ['Med Mor Eksempel', ['5', '6']]]);
   });
 });

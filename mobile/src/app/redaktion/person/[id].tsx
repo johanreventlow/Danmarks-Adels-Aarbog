@@ -48,7 +48,6 @@ import {
   fetchPersonPrivat,
   fetchMediaAnvendelse,
   fetchUdrensPreview,
-  nudgeOrdinal,
   type HaendelsePost,
   type StoryPost,
   type TidslinjePost,
@@ -63,7 +62,7 @@ import {
 } from '../../../data/redaktionRead';
 import { fetchExistingMediaBySha } from '../../../data/mediaDedup';
 import { cleanupUdrensStorage } from '../../../data/mediaUdrens';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, kildefeltTekst, type SameAsEdge } from '@daa/core';
+import { FAMILIE_ARTER, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, kildefeltTekst, type SameAsEdge } from '@daa/core';
 import { eraAdvarsel } from '../../../data/eraAdvarsel';
 import { FELT_FAKTATYPE, MANGE_FELT, type Change } from '../../../data/redaktionWrite';
 import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
@@ -689,7 +688,15 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
               {/* ÆGTEFÆLLER + BØRN (redigerbart, pr. union) */}
               {familie.somPartner.map((u) => (
                 <View key={u.familyId}>
-                  <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>ÆGTEFÆLLE ({u.type})</Mono>
+                  <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>{u.type === 'ugift union' ? 'MEDFORÆLDER' : 'ÆGTEFÆLLE'}</Mono>
+                  <View style={{ flexDirection: 'row', gap: 4, flexWrap: 'wrap' }}>
+                    {FAMILIE_ARTER.map(({ type, tekst }) => (
+                      <Pressable key={type} style={[personEditorSheetStyles.koenPille, u.type === type && personEditorSheetStyles.koenPilleAktiv]}
+                        onPress={() => { if (u.type !== type) setPending({ art: 'setFamilieType', subjektType: 'person', subjektId: id!, familyId: u.familyId, payload: { type } }); }}>
+                        <BtnLabel size={10} color={u.type === type ? '#fff' : Colors.inkMuted}>{tekst}</BtnLabel>
+                      </Pressable>
+                    ))}
+                  </View>
                   {u.partnere.map((pt) => (
                     <FamilieEditRad key={pt.personId} label={pt.navn} aar={pt.aar} konfidens={pt.konfidens}
                       onOpen={() => router.push(`/redaktion/person/${pt.personId}` as never)}
@@ -697,16 +704,12 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                       onSlet={() => setPending({ art: 'sletFamilieLink', subjektType: 'person', subjektId: id!, familyId: u.familyId, personId: pt.personId, rolle: 'partner' })} />
                   ))}
                   <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>BØRN</Mono>
-                  {u.boern.map((b, i) => {
-                    const opOrdinal = nudgeOrdinal(u.boern, i, 'op');
-                    const nedOrdinal = nudgeOrdinal(u.boern, i, 'ned');
+                  {u.boern.map((b) => {
                     return (
                       <FamilieEditRad key={`${b.personId}-${b.rolle}`} label={b.navn + (b.rolle !== 'barn' ? ' · ' + b.rolle : '')} aar={b.aar} konfidens={b.konfidens}
                         onOpen={() => router.push(`/redaktion/person/${b.personId}` as never)}
                         onKonfidens={(k) => setPending({ art: 'setFamilieKonfidens', subjektType: 'person', subjektId: id!, familyId: u.familyId, personId: b.personId, rolle: b.rolle, konfidens: k })}
                         onSlet={() => setPending({ art: 'sletFamilieLink', subjektType: 'person', subjektId: id!, familyId: u.familyId, personId: b.personId, rolle: b.rolle })}
-                        onOp={opOrdinal == null ? undefined : () => setPending({ art: 'setFamilieOrdinal', subjektType: 'person', subjektId: id!, familyId: u.familyId, personId: b.personId, rolle: b.rolle, ordinal: opOrdinal })}
-                        onNed={nedOrdinal == null ? undefined : () => setPending({ art: 'setFamilieOrdinal', subjektType: 'person', subjektId: id!, familyId: u.familyId, personId: b.personId, rolle: b.rolle, ordinal: nedOrdinal })}
                         onFlyt={() => setFlytBarnScratch({ fraFamilyId: u.familyId, personId: b.personId, rolle: b.rolle, navn: b.navn })} />
                     );
                   })}

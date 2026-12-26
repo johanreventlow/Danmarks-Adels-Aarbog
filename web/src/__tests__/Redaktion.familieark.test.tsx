@@ -113,16 +113,13 @@ test('en tilbagetrukket vielse er markeret, har ingen valgt påstand og intet vi
   expect(screen.getByText('2 børn · Udgave A')).toBeTruthy();
 });
 
-test('flyt barn ned og sæt tillid sender de samme kald som person-editoren og genhenter arket efter LIVE', async () => {
+test('sæt tillid sender samme kald som person-editoren og genhenter arket efter LIVE', async () => {
   render(<Redaktion />);
   await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
-  expect((screen.getByRole('button', { name: 'Flyt Barn Et op' }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Flyt Barn Et ned' }));
-  await waitFor(() => expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(2));
-  expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setFamilieOrdinal', familyId: '5', personId: '3', rolle: 'barn', ordinal: 21 });
+  expect(screen.queryByRole('button', { name: /^Flyt Barn/ })).toBeNull(); // #860 R39-15: rækkefølgen er bogens
   fireEvent.change(screen.getByLabelText('Tillid til Barn To som barn'), { target: { value: 'sandsynlig' } });
-  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
-  expect(mocks.submitChange.mock.calls[1][0]).toMatchObject({ art: 'setFamilieKonfidens', familyId: '5', personId: '4', konfidens: 'sandsynlig' });
+  await waitFor(() => expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(2));
+  expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setFamilieKonfidens', familyId: '5', personId: '4', konfidens: 'sandsynlig' });
 });
 
 test('+ Tilføj barn åbner vælgeren og kobler barnet til familien', async () => {
