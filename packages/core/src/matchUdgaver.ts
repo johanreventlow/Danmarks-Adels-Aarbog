@@ -4,7 +4,7 @@
 // intet tier udløser en skrivning — hvert samme_som-link kræver et redaktør-klik (spec §3.4).
 import { matchKey } from './navnevarianter';
 import { fmtYears, kortLivsdatoEllerAar, parseYear } from './fields';
-import type { Union } from './types';
+import type { ParentChild, Union } from './types';
 
 export type Sex = 'mand' | 'kvinde' | 'ukendt';
 export type Id = string | number;
@@ -354,6 +354,7 @@ export type RedMatchPerson = {
   // aldrig få en modpart (DAA 1939s fyenske Linje: 2018-20 udelod den bevidst). Sat ud fra
   // et eksplicit flag på lineage-rækken — statusteksten parses ALDRIG.
   udenforMatchning: boolean;
+  slaegtUdenModpart?: true; // … og den eneste grund er slægten: den har kun linjer i én udgave
 };
 
 export type MatchBogReference = {
@@ -392,13 +393,24 @@ export type MatchExtIdRow = {
   kuld?: string | null;
 };
 export type MatchLineageRow = {
-  source_id: number;
-  kode: string;
+  source_id: number | null;
+  kode: string | null; // null = slægtens rod, ikke en linje
   navn: string | null;
+  slaegt_id?: number | null;
   // Udledt i datalaget (ikke i UI'et), så reglen står ét sted: en linje hvis
   // gren_af-relation er 'omstridt' har ingen modpart at matche imod.
   udenforMatchning?: boolean;
 };
+
+// Slægter med linjer i kun én udgave. Uden en linje i den anden udgave har slægtens personer ingen modpart. Er en linjes
+// slægt ukendt, kan den være enhver slægts, og så gælder reglen ingen: en skjult kandidat er værre end en for meget.
+function slaegterIKunEnUdgave(lineages: readonly MatchLineageRow[]): Set<number> {
+  const linjer = lineages.filter((l) => l.kode && l.source_id != null);
+  if (linjer.some((l) => l.slaegt_id == null) || new Set(linjer.map((l) => l.source_id)).size < 2) return new Set();
+  const udgaver = new Map<number, Set<number>>();
+  for (const l of linjer) udgaver.set(l.slaegt_id!, (udgaver.get(l.slaegt_id!) ?? new Set()).add(l.source_id!));
+  return new Set([...udgaver].filter(([, u]) => u.size === 1).map(([s]) => s));
+}
 
 /** Ren samling: personer + konkluderede fødsels-/døds-intervaller + kilde-medlemskab →
  *  MatchFrame-input. Fødsel/død fra den VALGTE assertions date_min/date_max (as-of-korrekt). */
@@ -441,6 +453,9 @@ export function buildMatchPersoner(
   const lineageBySourceAndCode = new Map(
     lineages.map((l) => [`${l.source_id}:${l.kode ?? ''}`, l]),
   );
+  // Slægten undtager kun, når alle personens nummererede poster er i sådan en slægt.
+  const enUdgave = slaegterIKunEnUdgave(lineages);
+  const alleIEnUdgave = new Map<number, boolean>();
   for (const e of extIds) {
     const arr = srcByPerson.get(e.person_id);
     if (arr) arr.push(e.source_id); else srcByPerson.set(e.person_id, [e.source_id]);
@@ -459,6 +474,9 @@ export function buildMatchPersoner(
     const refs = refsByPerson.get(e.person_id);
     if (refs) refs.push(ref); else refsByPerson.set(e.person_id, [ref]);
     if (lineage?.udenforMatchning) udenfor.add(e.person_id);
+    if (e.linje != null) {
+      alleIEnUdgave.set(e.person_id, (alleIEnUdgave.get(e.person_id) ?? true) && lineage?.slaegt_id != null && enUdgave.has(lineage.slaegt_id));
+    }
   }
   return persons.map((p) => ({
     id: String(p.id),
@@ -473,7 +491,8 @@ export function buildMatchPersoner(
     bogReferencer: refsByPerson.get(p.id) ?? [],
     sourceIds: srcByPerson.get(p.id) ?? [],
     staged: Boolean(p.staged),
-    udenforMatchning: udenfor.has(p.id),
+    udenforMatchning: udenfor.has(p.id) || alleIEnUdgave.get(p.id) === true,
+    ...(alleIEnUdgave.get(p.id) && !udenfor.has(p.id) ? { slaegtUdenModpart: true as const } : {}),
   }));
 }
 
@@ -513,6 +532,53 @@ export function markerFoedtEfterAndreUdgaver<
     if (!andre.length || foedt <= Math.max(...andre)) return p;
     return { ...p, udenforMatchning: true };
   });
+}
+
+/** Afstemmer med familien, hvem der er holdt ude, fordi slægten kun har linjer i én udgave. Køres før `udledKilderForAegtefaeller`,
+ *  så en ægtefælle uden post arver det. Ren funktion.
+ *  - Er personen gift ind i en slægt med linjer i begge udgaver, kan hun stå dér uden nummer i den anden udgave: hun holdes ikke ude.
+ *  - En post i bogen uden linje siger ikke slægten. Den kendes gennem familien: alle ægtefæller, forældre og børn, der har en linje,
+ *    er i en slægt med kun én udgave (mindst én). Er blot én ikke, bliver personen. */
+export function afstemUdeholdte(
+  personer: RedMatchPerson[], familie: { unions: Union[]; parentChild: ParentChild[] },
+): RedMatchPerson[] {
+  if (!personer.some((p) => p.slaegtUdenModpart)) return personer;
+  const byId = new Map(personer.map((p) => [p.id, p]));
+  const harLinje = (p: RedMatchPerson) => p.bogReferencer.some((r) => r.linje != null);
+  const aegtefaeller = new Map<string, string[]>(), foraeldreOgBoern = new Map<string, string[]>();
+  const kant = (til: Map<string, string[]>, a: string | null | undefined, b: string | null | undefined) => {
+    if (a == null || b == null) return;
+    til.set(a, [...(til.get(a) ?? []), b]);
+    til.set(b, [...(til.get(b) ?? []), a]);
+  };
+  for (const u of familie.unions) kant(aegtefaeller, u.p1, u.p2);
+  for (const pc of familie.parentChild) kant(foraeldreOgBoern, pc.parent, pc.child);
+  const medLinje = (ids: string[] = []) => ids.map((id) => byId.get(id)).filter((x): x is RedMatchPerson => !!x && harLinje(x));
+  return personer.map((p) => {
+    const gift = medLinje(aegtefaeller.get(p.id));
+    if (p.slaegtUdenModpart) {
+      if (!gift.some((x) => !x.udenforMatchning)) return p;
+      const { slaegtUdenModpart: _ophaevet, ...rest } = p;
+      return { ...rest, udenforMatchning: false };
+    }
+    if (p.udenforMatchning || !p.sourceIds.length || harLinje(p)) return p;
+    const naermeste = [...gift, ...medLinje(foraeldreOgBoern.get(p.id))];
+    return naermeste.length && naermeste.every((x) => x.slaegtUdenModpart) ? { ...p, udenforMatchning: true, slaegtUdenModpart: true } : p;
+  });
+}
+
+/** Hvor mange der er holdt ude på grund af slægten, pr. linje: står en linje under en forkert slægt, ses det her. Null, når ingen er. */
+export function udeholdtOversigt(personer: readonly RedMatchPerson[]): string | null {
+  const ude = personer.filter((p) => p.slaegtUdenModpart);
+  if (!ude.length) return null;
+  const antal = new Map<string, number>();
+  for (const p of ude) {
+    const ref = p.bogReferencer.find((r) => r.linje != null);
+    const navn = ref ? ref.grenNavn ?? `linje ${ref.linje}` : 'uden linje';
+    antal.set(navn, (antal.get(navn) ?? 0) + 1);
+  }
+  const linjer = [...antal].sort((a, b) => b[1] - a[1]).map(([navn, n]) => `${navn} (${n})`).join(', ');
+  return `${ude.length} ${ude.length === 1 ? 'person' : 'personer'} er holdt ude, fordi deres slægt kun har linjer i den ene udgave: ${linjer}. Deres ægtefæller uden nummer er også holdt ude.`;
 }
 
 /** Udled udgave-tilhør for ægtefæller uden eget bog-nummer.

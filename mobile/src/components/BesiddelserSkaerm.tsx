@@ -12,21 +12,24 @@ import { TopBar } from '@/components/TopBar';
 import { Body, BtnLabel, Serif } from '@/components/Typography';
 import { estatePoints } from '@daa/core';
 import { besiddelserVist, ejerTekst } from '@/data/besiddelser';
+import { slaegtensBesiddelser } from '@/data/slaegter';
 import { useGeoOnMount } from '@/hooks/useGeoOnMount';
 import { useStore } from '@/store/useStore';
 import { Border, Colors, NavigationSize, Radius, Shadow, Space } from '@/theme/tokens';
 
-export default function EstatesScreen() {
+export default function EstatesScreen({ slug }: { slug: string }) {
   const router = useRouter();
   const aux = useStore((s) => s.aux);
   const model = useStore((s) => s.model);
+  const slaegter = useStore((s) => s.slaegter);
   const geo = useStore((s) => s.geo);
   const geoLoading = useStore((s) => s.geoLoading);
   const geoFejl = useStore((s) => s.geoFejl);
   const genhentGeo = useStore((s) => s.genhentGeo);
-  const estateList = useMemo(() => besiddelserVist(aux?.estateList ?? [], model), [aux, model]);
+  const estateList = useMemo(() => slaegtensBesiddelser(besiddelserVist(aux?.estateList ?? [], model), model, slaegter, slug), [aux, model, slaegter, slug]);
   const [viewMode, setViewMode] = useState<'liste' | 'kort'>('liste');
-  const points = estatePoints(geo);
+  const vist = new Set(estateList.map((e) => e.id));
+  const points = estatePoints(geo).filter((p) => slaegter.length === 1 || (p.estateId != null && vist.has(p.estateId)));
 
   // Lazy geo-kæde (review 27 P3): Godser-fladen bruger geo (kort-toggle + gods-minikort på
   // detalje) — udløs hentningen ved mount af hele fladen, ikke kun når kort-toggle vælges

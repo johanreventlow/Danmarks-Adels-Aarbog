@@ -5,7 +5,7 @@
 
 ## Aktivt programmål
 
-**Trin 7b — fælles import af von Walstorp, von Muggele og Revenfeld (DAA 2018-20, s. 370–384 og 404–412). Fase L1a færdig; L1b's databasedel er i prod (2026-12-22), importkæden (PR #786) mangler.**
+**Trin 7b — fælles import af von Walstorp, von Muggele og Revenfeld (DAA 2018-20, s. 370–384 og 404–412). De tre slægter er udgivet i prod (2026-12-26); trinnet er ikke færdigt.**
 Beslutningspunktet efter trin 6 er lukket med »fortsæt med 7b« (decisions 2026-12-01). Leverancen er én samlet
 importvej for en ny slægt, inkl. opret-benet (B4) og de runder Reventlow fik i separate omgange; beviset dækker
 oprettelse af en ny slægt, ikke »en tredje årbog«. [Spec'en](../superpowers/specs/2026-12-01-7b-samlet-importvej-design.md)
@@ -20,9 +20,14 @@ afgjort af projektejeren 2026-12-07 (decisions): udskudte rækker (S8) er mindst
 Reventlows preview ville placere 11 records, som 5c-1 med vilje lod stå uplacerede (planlæggeren mangler 5c-1's
 forælder-barn-krydstjek). L1b (rygrad og fortrydelse): writerne og fortrydelsen er i prod siden 2026-12-20 (§100), og resterne — sikrere
 dødsgrundlag, tillægsgodkendelsen og et hurtigere fortrydelsesvindue — siden 2026-12-22 (§108, PR #787). Importkæden er merget (PR #786), og en målekørsel på en
-prod-kopi fandt tre databasefejl, som er rettet i prod 2026-12-23 (§112, PR #864). Der er 0 importer i prod. Næste skridt: kædens rettelser efter
-målekørslen, projektejerens svar i arket og en ny kørsel på en prod-kopi; den første import i prod kræver projektejerens særskilte ja, fordi blokken fra §108 ikke kan rulles
-tilbage, når den første kandidatkørsel er registreret ([runbook §8.4](../runbooks/2026-12-20-7b-l1b-import-ddl.md)). Derefter L2-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)). Status,
+prod-kopi fandt tre databasefejl, som er rettet i prod 2026-12-23 (§112, PR #864).
+**Importen er i prod:** skrevet skjult 2026-12-25 og udgivet 2026-12-26 af projektejeren (137 personer, 92 biografier og 3 slægter, 0 levende),
+med en efterfølgende redaktionel rettelse af bl.a. køn, forældreforbindelser og tre datoer ([historik §116](../database-historik.md)). Importen kan
+skjules og udgives igen, men ikke længere fortrydes. Visningen pr. slægt (S13) er merget på web, telefon og i Redaktionen; telefonen får den ved
+næste telefonbyg.
+**Ikke nået:** L2 (de øvrige fakta, S7b; `fact_create` skriver kun navn samt fødsel og død uden sted), L3 (godser og embeder, S9), slægternes
+indledninger (S10) og færdigbeviset i spec'ens §10 som helhed. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22
+([færdigbevis](trin6-faerdigbevis.md)). Status,
 modenhed pr. led og gates: [status.md](status.md). Sektionen her og status' »Aktivt programmål« skal sige det samme.
 
 ## Styrende rækkefølge
