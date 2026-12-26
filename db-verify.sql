@@ -13784,7 +13784,7 @@ BEGIN
     ('public_person_bio_source_versions(bigint[])'), ('public_person_bio_source_versions_v2(bigint[])'),
     ('public_person_facts(bigint[])'), ('public_person_koordinater_for(bigint[])'), ('public_person_kreds(bigint)'),
     ('public_person_source_coordinates()'),
-    ('public_person_source_coordinates_samlet()'), ('public_slaegt_familier()'), ('public_slaegt_personer()'), ('side_trykt(citation)'), ('slaegtsnavn_normaliser(text)'),
+    ('public_person_source_coordinates_samlet()'), ('public_slaegt_familier()'), ('public_slaegt_personer()'), ('public_slaegtsmedlemmer_uden_linje()'), ('side_trykt(citation)'), ('slaegtsnavn_normaliser(text)'),
     ('slaegtsnavn_suffiks_match(text, text)'), ('source_trykt_side(bigint, text)')),
   forventet(l) AS (
     SELECT r||':'||fn FROM begge, (VALUES ('anon'), ('authenticated')) v(r)
@@ -17207,3 +17207,59 @@ BEGIN
 END
 $verify_fakta_laeseregel$;
 -- END-VERIFY fakta-laeseregel
+-- BEGIN-VERIFY slaegtsmedlem-uden-linje
+-- ===== Slægtens medlemmer uden linje =====
+-- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-slaegtsmedlem-uden-linje.sql og tests/sql/test-person-kreds-622.sh.
+DO $verify_slaegtsmedlem_uden_linje$
+DECLARE
+  v_f regprocedure:=to_regprocedure('public.public_slaegtsmedlemmer_uden_linje()'); v_navn text; v_facit jsonb; v_felt jsonb; v_id bigint; v_antal integer;
+BEGIN
+  IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen mangler'; END IF;
+  IF NOT (SELECT p.prosecdef AND p.provolatile='s' AND l.lanname='plpgsql' AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=pg_catalog']
+                 AND pg_get_function_result(p.oid)='TABLE(person_id bigint, slaegt_id bigint)'
+            FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid=v_f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen skal være STABLE, SECURITY DEFINER med search_path=pg_catalog og kun give person og slægt';
+  END IF;
+  IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+        LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen skal kunne kaldes af anon og authenticated og ingen andre';
+  END IF;
+  IF strpos(pg_get_functiondef(v_f),'WHERE (v_red OR (u.vises AND public.entitet_offentlig(''person'',u.person_id)))')=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — adgangsreglen er ændret';
+  END IF;
+  FOREACH v_navn IN ARRAY ARRAY['public.public_slaegt_personer()','public.public_person_kreds(bigint)'] LOOP
+    IF (SELECT strpos(prosrc,'''slaegter_uden_linje''')=0 FROM pg_proc WHERE oid=to_regprocedure(v_navn)) IS NOT FALSE THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — % mangler feltet slaegter_uden_linje',v_navn;
+    END IF;
+  END LOOP;
+  -- Medlemstabellerne er fortsat lukkede for klientrollerne.
+  IF EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated']) rol, unnest(ARRAY['public.person_slaegt_membership','public.person_lineage_membership']) tab
+              WHERE has_table_privilege(rol,tab,'SELECT')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — en klientrolle kan læse en medlemstabel direkte';
+  END IF;
+  -- Det ventede svar for en gæst, regnet ud af tabellerne uden funktionen. Reglen for personen er tabellens egen: rækken kan læses som gæst.
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SELECT coalesce(jsonb_agg(jsonb_build_object('person_id',m.person_id,'slaegt_id',m.slaegt_id) ORDER BY m.person_id,m.slaegt_id),'[]') INTO v_facit
+    FROM public.person_slaegt_membership m
+   WHERE m.membership_kind IN ('agnatic','editorial') AND (SELECT status FROM public.slaegt WHERE id=m.slaegt_id) IN ('active','historical')
+     AND NOT m.slaegt_id=ANY(ARRAY(SELECT l.slaegt_id FROM public.lineage l JOIN public.person_lineage_membership pl ON pl.lineage_id=l.id
+                                    WHERE pl.person_id=m.person_id AND l.slaegt_id IS NOT NULL));
+  SET LOCAL ROLE anon;
+  SELECT coalesce(jsonb_agg(x ORDER BY (x->>'person_id')::bigint,(x->>'slaegt_id')::bigint),'[]') INTO v_facit
+    FROM jsonb_array_elements(v_facit) x WHERE EXISTS (SELECT 1 FROM public.person p WHERE p.id=(x->>'person_id')::bigint);
+  v_felt:=public.public_slaegt_personer()->'slaegter_uden_linje';
+  IF v_felt IS DISTINCT FROM v_facit THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — hele slægtens felt afviger fra tabellerne'; END IF;
+  -- Kredsen for op til fem af dem: feltet er præcis kredsens egne personer.
+  FOR v_id IN SELECT DISTINCT (x->>'person_id')::bigint FROM jsonb_array_elements(v_facit) x ORDER BY 1 LIMIT 5 LOOP
+    v_felt:=public.public_person_kreds(v_id);
+    IF v_felt->'slaegter_uden_linje' IS DISTINCT FROM (SELECT jsonb_agg(x ORDER BY (x->>'person_id')::bigint,(x->>'slaegt_id')::bigint)
+         FROM jsonb_array_elements(v_facit) x WHERE v_felt->'personer' @> jsonb_build_array(jsonb_build_object('id',x->'person_id'))) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — kredsens felt afviger fra tabellerne';
+    END IF;
+  END LOOP;
+  RESET ROLE;
+  v_antal:=jsonb_array_length(v_facit);
+  RAISE NOTICE 'OK: slaegtsmedlem-uden-linje — gæsten får % rækker, præcis dem, tabellerne giver, og medlemstabellerne er lukkede',v_antal;
+END
+$verify_slaegtsmedlem_uden_linje$;
+-- END-VERIFY slaegtsmedlem-uden-linje
