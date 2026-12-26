@@ -135,6 +135,12 @@ describe('medlemmer uden linje', () => {
     expect(visesUnder(m, 'fri')).toEqual([]);
     expect([...slaegtensPersoner(uden, '2')]).toEqual(['b1']); // uden feltet: som før
   });
+  it('en anden slægts side følger ikke længere familien gennem en person, der nu har sin egen slægt', () => {
+    // a1 (Ask) ⚭ v, og uv er vs mor: uden feltet har v ingen slægt, og hendes mor tæller med hos Ask; med feltet standser det ved v.
+    expect([...slaegtensPersoner(uden, '1')].sort()).toEqual(['a1', 'a2', 'a2k', 'uv', 'v']);
+    expect([...slaegtensPersoner(m, '1')].sort()).toEqual(['a1', 'a2', 'a2k', 'v']);
+    expect([visesUnder(uden, 'uv'), visesUnder(m, 'uv')]).toEqual([['1'], ['2']]);
+  });
   it('slægtsnavnet er deres egen slægts, og ægtefællens er familiens; med en linje er det fortsat linjens', () => {
     expect([slaegtsnavnFor(uden, 'u'), slaegtsnavnFor(uden, 'uk')]).toEqual(['Ask', 'Ask']); // fejlen: registrets første navn
     expect([slaegtsnavnFor(m, 'u'), slaegtsnavnFor(m, 'uk'), slaegtsnavnFor(m, 'x')]).toEqual(['Birk', 'Birk', 'Revn']);
