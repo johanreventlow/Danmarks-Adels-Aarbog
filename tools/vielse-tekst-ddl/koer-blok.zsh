@@ -40,12 +40,12 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=40fce25bc49ef45f04e11854ef8c0b8150f6c28e819351996331dcac63e34485
-SHA_FOER=f85bb48e5a3f6b33755f8a27cacfdc247070917e673ce3d6082b4f7f287538d6
+SHA_BLOK=88be5c4397f37e533de9db2f2a8bf1adae862438e02799a817e3698b4006c46b
+SHA_FOER=6a4297b31bb71d3ed9d09a942f90ffa0787930e512969aa3fea869ae4e75ab65
 SHA_FORTRYD=1114f550cb3c52a462af3499c17149aa018554a148c285b4f834197d871f7c94
 SHA_GAEST=8605c20795ab711dd5d70090bba591176e6f445ebce9e5533403525d4409585d
 SHA_KORT=a99ca58af08ce133349528f272ce9a5ffc9284c278bbf376acb2660389b59910
-SHA_ENHED=fec18271d59046828d05fca0e7a98bc675417c6a6d7b3081271086c9ffbef62a
+SHA_ENHED=63494f23ce27b66e06cb1bf270358ec8e36e7fba07b34e6c8dad69aebf53d0eb
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven: så længe kan læsere vente, og gæsten har 3 s
 VENTEDE_LAASE='laas_AccessExclusiveLock_assertion laas_AccessExclusiveLock_fact_stedform'
 FORSOEG=10           # så mange gange prøves en transaktion, der ikke fik sine låse; tilbagerulningen prøver i op til et par minutter

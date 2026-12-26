@@ -48,7 +48,7 @@ SELECT 'ANTAL change_event ' || count(*) FROM public.change_event;
 DO $vt_foer_antal$
 DECLARE
   -- De navngivne led og udtrykket nedenfor er ordret fra private.er_kun_dato: funktionen findes ikke endnu.
-  par CONSTANT text := '(?:(?:gift|viet|skilt) )?';
+  par CONSTANT text := '(?:(?:gift(?: [1-9][°º])?|viet|skilt) )?';
   dag CONSTANT text := '(?:0?[1-9]|[12][0-9]|3[01])';
   nr CONSTANT text := '(?:0?[1-9]|1[0-2])';
   aar CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})';

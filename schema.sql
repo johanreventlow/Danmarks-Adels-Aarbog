@@ -10288,7 +10288,7 @@ END $$;
 REVOKE ALL ON FUNCTION private.family_par_offentligt(bigint) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authenticated;
 -- Er teksten kun en dato (#883)? Lukket grammatik; store og små bogstaver er lige gode, og alt andet afvises, også NULL:
---   tekst   = [gift|viet|skilt ] udtryk                    højst 60 tegn, kun almindelige, enkelte mellemrum
+--   tekst   = [gift|gift 1°|viet|skilt ] udtryk            højst 60 tegn, kun almindelige, enkelte mellemrum; 1°-9° også skrevet 1º
 --   udtryk  = [ca.|o.|omkr.|før|efter ] dato  |  dato–dato (også med bindestreg)  |  mellem dato og dato
 --           | mellem dag og dag måned år      |  år/år (1670/71, 1670/1671)
 --   dato    = dag måned år | dag/måned år | dag.måned.år | måned år | år, evt. fulgt af »?« eller »(?)«
@@ -10302,7 +10302,7 @@ GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authent
 CREATE OR REPLACE FUNCTION private.er_kun_dato(p_tekst text)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
-  par CONSTANT text := '(?:(?:gift|viet|skilt) )?';
+  par CONSTANT text := '(?:(?:gift(?: [1-9][°º])?|viet|skilt) )?';
   dag CONSTANT text := '(?:0?[1-9]|[12][0-9]|3[01])';
   nr CONSTANT text := '(?:0?[1-9]|1[0-2])';
   aar CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})';

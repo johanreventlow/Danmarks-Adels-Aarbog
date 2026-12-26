@@ -8,7 +8,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   dato: ingen værditekst, ingen henvisning, kalenderen er tom, `gregoriansk` eller `juliansk`, og `date_raw` er tom eller kun en dato. Stedets detalje er skjult. Databasen håndhæver det.
 - **Hele påstanden skjules,** for læsereglen gælder pr. række. Vielsen vises da med sted, men uden dato.
 - **»Kun en dato«** er `private.er_kun_dato(text)` med sin egen lukkede grammatik, højst 60 tegn:
-  - tekst = [`gift`, `viet` eller `skilt`] + udtryk. Andre mærker (født, død, † …) kan handle om en anden og afvises.
+  - tekst = [`gift`, `gift 1°` (ét ciffer, som bogen skriver det), `viet` eller `skilt`] + udtryk. Andre mærker (født, død, † …) kan handle om en anden og afvises.
   - udtryk = [`ca.`, `o.`, `omkr.`, `før` eller `efter`] dato · dato–dato · `mellem` dato `og` dato · `mellem` dag `og` dag måned år · år/år som 1670/71.
   - dato = dag måned år · dag/måned år · dag.måned.år · måned år · år, evt. med »?« eller »(?)«. Dag 1-31, måned 1-12 eller bogens navne og forkortelser, år 100-2099.
   - Årene skal passe sammen: ved dato–dato og `mellem` … `og` … ligger det andet år 0-100 år efter det første, og i år/år er det andet år det næste (1670/71, 1670/1671, 1699/00).
