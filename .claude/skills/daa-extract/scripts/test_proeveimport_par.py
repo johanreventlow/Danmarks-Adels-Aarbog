@@ -15,24 +15,40 @@ SHA = "a" * 64
 
 
 class Attrap(pi.Proeve):
-    """Kæden svarer med afvigelserne, til hver af dem har et svar med den rigtige sum."""
+    """Kædens port: afviger noget uden svar, venter den; ellers låser den svarene og går videre til at skrive."""
 
     def __init__(self, rod: Path, afviger: list, **opsaetning):
-        self.o, self.bog, self.rod, self.afviger, self.kald = opsaetning, {"navn": "px", "noegle": "px"}, rod, afviger, 0
+        self.o, self.bog, self.rod, self.afviger, self.skrevet = opsaetning, {"navn": "px", "noegle": "px"}, rod, afviger, 0
         self.k2.mkdir(parents=True)
         (self.k2 / "pakke.json").write_text(json.dumps({"profiles": [{"profile_id": "px-placering", "profile_sha256": SHA}]}))
         (self.k2 / "s4.json").write_text(json.dumps({"operations": [{"source_record_key": "A", "generation_local": 1}]}))
         (self.k2 / "kaede.json").write_text(json.dumps({"steps": [{"klasse": "record_placement", "manifest": "s4.json"}]}))
+        (rod / "s1.json").write_text(json.dumps({"operations": [{"source_record_key": k, "verbatim_text": "Opdigtet tekst."} for k in "ABCD"]}))
+        (rod / "s2.json").write_text(json.dumps({"operations": [{"source_record_key": "A", "clauses": [{"char_from": 0, "char_to": 2}, {"char_from": 3, "char_to": 15}]}]}))
 
     k2 = property(lambda self: self.rod / "k2")
     fsha = lambda self: (SHA, SHA)  # noqa: E731
     s3_arg = lambda self: []  # noqa: E731
+    manifester = lambda self: {("source_evidence", "person_post"): self.rod / "s1.json", ("clause_evidence", "person_post"): self.rod / "s2.json"}  # noqa: E731
 
-    def l1a(self, _mappe, _slut, *_arg):
-        self.kald += 1
+    @property
+    def laas(self) -> Path:
+        return self.k2 / pi.ric.KRYDSTJEK_BUNDET
+
+    def kaede(self, _navn, _fil, *_arg):
         svar = {(a["noegle"]["record_key"], a["input_sha256"]) for a in self.svar() if a["valg"] == "par_forkert"}
         rest = [a for a in self.afviger if (a["record_key"], a["input_sha256"]) not in svar]
-        return {"status": "venter_paa_krydstjek" if rest else "faerdig", "krydstjek": {"afviger": rest}}
+        if rest:
+            return {"status": "venter_paa_krydstjek", "krydstjek": {"afviger": rest}}
+        self.laas.write_text("{}")
+        return {"status": "faerdig" if self.skrevet else "venter_paa_autorisation", "krydstjek": {"afviger": []}}
+
+    def l1a(self, mappe, _slut, *arg):
+        r = self.kaede("l1a", self.kaedefil(mappe), *arg)
+        if r["status"] == "venter_paa_autorisation":
+            self.skrevet += 1
+            r = self.kaede("l1a", None)
+        return r
 
     def svar(self) -> list:
         sti = self.rod / "krydstjek.json"
@@ -55,14 +71,27 @@ def test_et_forkert_par_bliver_svaret_paa_netop_den_afvigelse(tmp_path):
         ({"record_key": "C", "klasse": "record_placement"}, "c", "par_forkert", "trykfejl")]
     foer = (tmp_path / "krydstjek.json").read_bytes()
     p.placering()
-    assert p.kald == 3 and (tmp_path / "krydstjek.json").read_bytes() == foer
+    assert p.skrevet == 1 and (tmp_path / "krydstjek.json").read_bytes() == foer
 
 
-@pytest.mark.parametrize("afviger", [[], [_a("X")], [_a("B"), _a("B", "c")]])
-def test_uden_netop_en_afvigelse_stopper_det(tmp_path, afviger):
+@pytest.mark.parametrize("afviger", [[], [_a("C")], [_a("B"), _a("B", "c")]])
+def test_uden_netop_en_afvigelse_stopper_det_og_kan_rettes(tmp_path, afviger):
+    p = Attrap(tmp_path, afviger, ikke_par=[["B", "x"]])
     with pytest.raises(pi.Stop) as fejl:
-        Attrap(tmp_path, afviger, ikke_par=[["B", "x"]]).placering()
+        p.placering()
     assert fejl.value.kode == "PROEVE_IKKE_PAR" and not (tmp_path / "krydstjek.json").exists()
+    assert not p.skrevet and not p.laas.exists()
+    p.o, p.afviger = {"ikke_par": [["C", "x"]]}, [_a("C")]
+    p.placering()
+    assert p.skrevet == 1 and [a["noegle"]["record_key"] for a in p.svar()] == ["C"]
+
+
+@pytest.mark.parametrize("opsaetning", [{"ikke_par": [["X", "x"]]}, {"par": [["X", "A", "sikker", "x", [3, 9]]]}, {"par": [["B", "X", "sikker", "x", [3, 9]]]}])
+def test_en_ukendt_post_stopper_foer_kaeden(tmp_path, opsaetning):
+    p = Attrap(tmp_path, [], **opsaetning)
+    with pytest.raises(pi.Stop) as fejl:
+        p.placering()
+    assert fejl.value.kode == "PROEVE_PAR_UKENDT_POST" and not p.skrevet and not p.laas.exists()
 
 
 def test_en_afvigelse_uden_svar_stopper_stadig(tmp_path):
@@ -71,12 +100,8 @@ def test_en_afvigelse_uden_svar_stopper_stadig(tmp_path):
     assert fejl.value.kode == "PROEVE_KRYDSTJEK" and "1 poster" in str(fejl.value) and "C" in str(fejl.value)
 
 
-def test_erklaerede_par_bliver_staaende_ved_siden_af(tmp_path, monkeypatch):
+def test_erklaerede_par_bliver_staaende_ved_siden_af(tmp_path):
     p = Attrap(tmp_path, [_a("B")], par=[["D", "A", "sandsynlig", "ældre følge", [3, 9]]], ikke_par=[["B", "x"]])
-    kilde, klausul = tmp_path / "s1.json", tmp_path / "s2.json"
-    kilde.write_text(json.dumps({"operations": [{"source_record_key": k, "verbatim_text": "Opdigtet tekst."} for k in "AD"]}))
-    klausul.write_text(json.dumps({"operations": [{"source_record_key": "A", "clauses": [{"char_from": 0, "char_to": 2}, {"char_from": 3, "char_to": 15}]}]}))
-    p.manifester = lambda: {("source_evidence", "person_post"): kilde, ("clause_evidence", "person_post"): klausul}
     p.placering()
     assert [(a["noegle"]["record_key"], a["valg"]) for a in p.svar()] == [
         ("D", {"foraelder": "A", "konfidens": "sandsynlig", "klausuler": [[3, 9]]}), ("B", "par_forkert")]
@@ -91,9 +116,26 @@ def test_et_barn_maa_kun_staa_eet_sted(tmp_path):
 def test_en_rettelse_efter_det_skrevne_trin_stopper(tmp_path):
     p = Attrap(tmp_path, [_a("B")], ikke_par=[["B", "x"]])
     p.placering()
-    (p.k2 / pi.ric.KRYDSTJEK_BUNDET).write_text("{}")
-    p.placering()
     p.o = {"ikke_par": [["B", "y"]]}
     with pytest.raises(pi.Stop) as fejl:
         p.placering()
     assert fejl.value.kode == "PROEVE_OPSAETNING_AENDRET"
+
+
+def _forbindelser(tmp_path, monkeypatch, raekker):
+    p = Attrap(tmp_path, [], ikke_par=[["B", "x"]])
+    p.bog["slaegtskode"], p.o["verificeret"], p.hjem = "x", "s1.json", tmp_path
+    poster = [{"adresse": a, "foraelder": f, "aegteskab": None} for a, f in (("A", None), ("B", "A"), ("C", "A"))]
+    monkeypatch.setattr(pi.segment_flok, "segmenter", lambda *_a, **_k: {"poster": poster})
+    monkeypatch.setattr(pi.flok_s1, "noegler", lambda adresser, **_k: {a: {"linje": "x", "nr_label": a} for a in adresser})
+    p.o["ikke_par"] = [["x-B", "x"]]
+    p.psql = lambda *_a, **_k: json.dumps([{"barn": f"x-{b}", "familie": n, "foraeldre": f, "aegtefaeller": []} for n, (b, f) in enumerate(raekker)])
+    p.forbindelser()
+
+
+def test_et_afvist_barn_maa_ikke_staa_i_en_familie(tmp_path, monkeypatch):
+    _forbindelser(tmp_path, monkeypatch, [("C", ["x-A"])])
+    for nr, foraeldre in enumerate((["x-A"], ["x-C", None], [None, None])):
+        with pytest.raises(pi.Stop) as fejl:
+            _forbindelser(tmp_path / str(nr), monkeypatch, [("C", ["x-A"]), ("B", foraeldre)])
+        assert fejl.value.kode == "PROEVE_FORAELDRE_AFVIGER" and "x-B" in str(fejl.value)

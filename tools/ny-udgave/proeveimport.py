@@ -14,6 +14,7 @@ Opsætningen er en privat fil; stierne er relative til den:
    "opdeling": {"form": <segment_flok.FORMER>, "rettelser": <segment_flok.segmenter>}}
   Stedet [fra, til] er barnets omtale i forælderens post.  Det kan udelades, når posten er ét tekststykke; ellers skal det ligge i netop ét.
   `ikke_par` er børn, hvis forælder efter bogens opstilling er forkert; programmet svarer på netop den ene afvigelse, krydstjekket har for barnet.
+  Barnet får da ingen forælder i importen; den rigtige kan ikke erklæres samtidig, men sættes i Redaktionen efter udgivelsen.
   `opdeling` udelades for den klassiske form.  `par`, `ikke_par`, `erklaeringer` og `opdeling` kan udelades.
 
 Der er intet modelkald: de gemte svar bindes til kildens nye id, og mangler ét, stopper kørslen.  Bygger på 7b's importstart.py (forbindelse, log og
@@ -78,6 +79,7 @@ class Proeve(ims.Importstart):
         super().__init__(f"lokal:{base}", None, self.hjem / "kaede")
         krav(not self.prod and self.lokalflag == ["--lokal-kopi"], "PROEVE_KUN_LOKALT", "målet skal være en lokal kopi")
         self.profiler = self.rod / "profiler"
+        krav(not self.o.get("opdeling"), "PROEVE_OPDELING", "bogens opstilling kan endnu ikke gives videre til kædens egne trin; det kommer med værktøjet til den fortløbende form")
 
     def uaendret(self, navn: str, afledt: Path, data: Any, laast: bool, hvad: str) -> bool:
         """Er grundlaget for den afledte fil det samme som sidst?  En rettelse må ikke blive overset: før trinnet er skrevet, bygges filen igen, og bagefter stopper det."""
@@ -165,10 +167,15 @@ class Proeve(ims.Importstart):
         return int((self.rod / "kilde-id.txt").read_text())
 
     # --- L1a: bogens poster ------------------------------------------------------------------------------------------------------
-    def l1a(self, mappe: Path, slut: tuple, *arg: Any) -> dict:
+    @staticmethod
+    def kaedefil(mappe: Path) -> Path:
         kaede = mappe / "kaede-koersel.json"
         if not kaede.exists():
             skriv(kaede, (mappe / "kaede.json").read_bytes())
+        return kaede
+
+    def l1a(self, mappe: Path, slut: tuple, *arg: Any) -> dict:
+        kaede = self.kaedefil(mappe)
         while True:
             res = self.kaede("l1a", kaede, *arg)
             if res["status"] in slut:
@@ -269,10 +276,13 @@ class Proeve(ims.Importstart):
         boern = [b for b, *_ in [*par, *ikke]]
         krav(len(boern) == len(set(boern)), "PROEVE_PAR_DOBBELT", "et barn står to gange i opsætningens par og ikke_par")
         self.uaendret("par", sti, {"par": par, "ikke_par": ikke} if ikke else par, (self.k2 / ric.KRYDSTJEK_BUNDET).exists(), "forældreparrene i opsætningen")
-        if sti.exists() or not par:
+        if sti.exists() or not boern:
             return
         tekst = {o["source_record_key"]: o["verbatim_text"] for (k, _), f in self.manifester().items() if k == "source_evidence" for o in laes(f)["operations"]}
-        krav(all(b in tekst and f in tekst for b, f, *_ in par), "PROEVE_PAR_UKENDT_POST", "opsætningens par nævner en post, bogen ikke har")
+        ukendte = sorted({*boern, *(f for _, f, *_ in par)} - tekst.keys())
+        krav(not ukendte, "PROEVE_PAR_UKENDT_POST", f"opsætningens par eller ikke_par nævner poster, bogen ikke har: {', '.join(ukendte[:20])}")
+        if not par:
+            return
         # Familietrinnet binder børnene til ét tekststykke i forælderens post.  Findes det ikke, opdages det ellers først, når placeringen er låst.
         stykker = {o["source_record_key"]: o["clauses"] for (k, _), f in self.manifester().items() if k == "clause_evidence" for o in laes(f)["operations"]}
         sted = {b: (rest[0] if rest else [0, len(tekst[f])]) for b, f, _, _, *rest in par}
@@ -281,28 +291,34 @@ class Proeve(ims.Importstart):
         self.krydstjek_svar([{"noegle": {"record_key": b, "klasse": "record_placement", "praedikat": kt.ERKLAERET}, "input_sha256": kt.erklaering_input_sha256(b, f, er.sha256_text(tekst[f])),
                               "valg": {"foraelder": f, "konfidens": konfidens, "klausuler": [sted[b]]}, "begrundelse": grund} for b, f, konfidens, grund, *_ in par])
 
-    def afviste_par(self, afviger: list) -> bool:
-        """Svar på opsætningens `ikke_par`.  Svaret er bundet til afvigelsens sum, som først kendes, når krydstjekket har kørt.  Sandt, når der er nye svar."""
-        sti, ikke = self.rod / "krydstjek.json", dict(self.o.get("ikke_par") or [])
+    def ubesvarede_par(self) -> list:
+        sti = self.rod / "krydstjek.json"
+        svarede = {a["noegle"]["record_key"] for a in laes(sti)["afgoerelser"]} if sti.exists() else set()
+        return sorted({b for b, _ in self.o.get("ikke_par") or []} - svarede)
+
+    def afviste_par(self, afviger: list) -> None:
+        """Svar på opsætningens `ikke_par`.  Svaret er bundet til afvigelsens sum, som først kendes, når krydstjekket har kørt."""
+        sti, ikke, mangler = self.rod / "krydstjek.json", dict(self.o["ikke_par"]), self.ubesvarede_par()
         gemte = laes(sti)["afgoerelser"] if sti.exists() else []
-        mangler = sorted(ikke.keys() - {a["noegle"]["record_key"] for a in gemte})
-        if not mangler:
-            return False
         fundet = {b: [a["input_sha256"] for a in afviger if a["record_key"] == b] for b in mangler}
         skaeve = [b for b in mangler if len(fundet[b]) != 1]
         krav(not skaeve, "PROEVE_IKKE_PAR", f"krydstjekket har ikke netop én afvigelse for {', '.join(skaeve[:20])}; ret ikke_par i opsætningen")
         self.krydstjek_svar([*({n: v for n, v in a.items() if n not in ("art", "profile_id")} for a in gemte),
                              *({"noegle": {"record_key": b, "klasse": "record_placement"}, "input_sha256": fundet[b][0], "valg": "par_forkert", "begrundelse": ikke[b]} for b in mangler)])
-        return True
 
     def placering(self) -> None:
         self.erklaerede_par()
         f1, f2 = self.fsha()
-        while True:
-            r = self.l1a(self.k2, ("faerdig", "venter_paa_krydstjek"), "--fase1-sha256", f1, "--fase2-sha256", f2, *self.s3_arg(), *self.par_arg())
-            krydstjek = r.get("krydstjek", {}).get("afviger", [])
-            if not self.afviste_par(krydstjek):
-                break
+        arg = lambda: ("--fase1-sha256", f1, "--fase2-sha256", f2, *self.s3_arg(), *self.par_arg())  # noqa: E731
+        if self.ubesvarede_par():
+            # Kør kun til porten.  Uden afvigelser låser kæden svarene og går videre til at skrive, og så kunne opsætningen ikke længere rettes.
+            res, bundet = self.kaede("l1a", self.kaedefil(self.k2), *arg()), self.k2 / ric.KRYDSTJEK_BUNDET
+            krav(res["status"] in ("venter_paa_krydstjek", "venter_paa_autorisation"), "PROEVE_KAEDEN_STOPPET", self.kaedefejl(res))
+            if res["status"] == "venter_paa_autorisation":
+                bundet.unlink(missing_ok=True)   # der er intet skrevet efter porten endnu
+            self.afviste_par(res.get("krydstjek", {}).get("afviger", []))
+        r = self.l1a(self.k2, ("faerdig", "venter_paa_krydstjek"), *arg())
+        krydstjek = r.get("krydstjek", {}).get("afviger", [])
         afviger = sorted({a["record_key"] for a in krydstjek})
         krav(r["status"] == "faerdig" and not afviger, "PROEVE_KRYDSTJEK", f"{len(afviger)} poster har en forælder, der ikke passer med bogens opstilling: {', '.join(afviger[:20])}")
         # Fra andet slægtled giver en manglende forælder et kort.  En linjes første led må godt stå uden, så et glemt par ses kun her.
@@ -425,12 +441,12 @@ class Proeve(ims.Importstart):
         rk = {a: f"{n['linje']}-{n['nr_label']}" for a, n in flok_s1.noegler([p["adresse"] for p in poster], slaegtskode=self.bog["slaegtskode"]).items()}
         ventet = {rk[p["adresse"]]: rk[p["foraelder"]] for p in poster if p["foraelder"]} | {b: f for b, f, *_ in self.o.get("par") or []}
         for b, *_ in self.o.get("ikke_par") or []:
-            ventet.pop(b, None)
+            ventet.pop(b, None)   # og barnet må da ikke stå i nogen familie
         overskrift = {rk[p["adresse"]]: p["aegteskab"] for p in poster}
         fundet: dict = {}
         for r in json.loads(self.psql("forbindelser", HER / "forbindelser.sql", noegle=self.bog["noegle"])):
             fundet.setdefault(r["barn"], []).append(r)
-        forkerte = sorted(b for b in ventet.keys() | fundet.keys() if len(fundet.get(b, [])) != 1 or ventet.get(b) not in fundet[b][0]["foraeldre"])
+        forkerte = sorted(b for b in ventet.keys() | fundet.keys() if b not in ventet or len(fundet.get(b, [])) != 1 or ventet[b] not in fundet[b][0]["foraeldre"])
         krav(not forkerte, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet i kopien, men {len(forkerte)} børn har ikke netop den forælder, bogen siger: {', '.join(forkerte[:20])}")
         ene = sorted(b for b, (r,) in fundet.items() if len(r["foraeldre"]) < 2)
         grupper: dict = {}   # (forælder, overskrift) skal svare til én familie og omvendt
@@ -477,7 +493,7 @@ class Proeve(ims.Importstart):
         poster = sum(len(laes(f)["operations"]) for (k, art), f in self.manifester().items() if (k, art) == ("source_evidence", "person_post"))
         vielser = sum(r["predicate"] == "relation.marriage" for r in laes(self.rod / "foer-v3.json")["rows"])
         uden = sum(e["praedikat"] == "aegteskab" for e in laes(self.rod / "erklaeringer.json"))
-        tal = {"poster": poster, "vielser": vielser, "uden_navn": uden, "aegtefaeller": t["skriv"].get("INSERT person", 0) - poster}
+        tal = {"poster": poster, "vielser": vielser, "uden_navn": uden, "aegtefaeller": int(self.psql("aegtefaeller", HER / "aegtefaeller.sql", noegle=self.bog["noegle"]))}
         print(json.dumps({"status": "skrevet", **tal, "skrevet": {k.removeprefix("INSERT "): v for k, v in sorted(t["skriv"].items()) if k.startswith("INSERT ") and not k.startswith("INSERT private.")},
                           "kan_leve": t["importens_levende"], "synlige": t["importens_synlige"]}, ensure_ascii=False))
         krav(tal["aegtefaeller"] == vielser - uden and tal["aegtefaeller"] > 0, "PROEVE_AEGTEFAELLER_AFVIGER", "importen er skrevet i kopien, men antallet af ægtefæller passer ikke med "
