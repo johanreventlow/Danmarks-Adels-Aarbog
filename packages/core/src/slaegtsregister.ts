@@ -190,8 +190,8 @@ export function medSynligeSlaegter<M extends FamilieModel>(
 const prModel = new WeakMap<Model, Map<string, Model>>();
 
 /**
- * Modellen til én slægts sider: kun slægtens personer og linjer i listerne. Opslag på id og familie er hele registrets, så
- * stamtræet kan følge familien ind i en anden slægt. Regnes én gang pr. model.
+ * Modellen til én slægts sider: kun slægtens personer og linjer i listerne. Nær familie uden slægt er med; en person fra en anden
+ * slægt (fx en far) er ikke. Opslag på id og familie er hele registrets, så stamtræet stadig viser ham. Regnes én gang pr. model.
  */
 export function modelForSlaegt(model: Model, slaegtId: string): Model {
   const gemte = prModel.get(model) ?? new Map<string, Model>();
@@ -201,7 +201,11 @@ export function modelForSlaegt(model: Model, slaegtId: string): Model {
   const ider = slaegtensPersoner(model, slaegtId);
   const ny: Model = {
     ...model,
-    persons: model.persons.filter((p) => ider.has(p.id)),
+    persons: model.persons.filter((p) => {
+      if (!ider.has(p.id)) return false;
+      const egne = personensSlaegter(model, p.id);
+      return egne.length === 0 || egne.includes(slaegtId);
+    }),
     ...(model.lineage ? { lineage: { ...model.lineage, list: model.lineage.list.filter((l) => slaegtIdAfNoegle(l.linje) === slaegtId) } } : {}),
     slaegtsnavn: model.slaegtsnavne?.[slaegtId] ?? model.slaegtsnavn,
   };
