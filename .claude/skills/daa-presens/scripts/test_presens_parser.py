@@ -63,6 +63,15 @@ def test_foraeldre_kommer_af_boern_og_nummerstil():
     assert {n["Tove"]["foraelder"], n["Rie"]["foraelder"]} == {n["Axel"]["id"]}
 
 
+def test_den_der_staar_boern_under_er_en_mand_hvis_koennet_ikke_er_trykt():
+    uden_titel = LISTE.replace("Greve {sp:Emil} Hans,", "{sp:Emil} Hans,").replace("Greve {sp:Bo},", "{sp:Bo},")
+    n = _navne(_parse(uden_titel))
+    assert (n["Emil"]["koen"], n["Bo"]["koen"]) == ("mand", "ukendt")
+    assert n["Nina"]["koen"] == "kvinde"        # titlen går forud
+    n = _navne(_parse(uden_titel.replace("{sp:Emil} Hans,", "{sp:Emil} Hans, født Dal,")))
+    assert n["Emil"]["koen"] == "ukendt"
+
+
 def test_overskriften_er_relativ_til_overhovedet():
     n = _navne(_parse())
     assert n["Vera"]["slaegtskab"] == {"led_op": 1, "art": "søskende"}
@@ -245,8 +254,97 @@ def test_moderen_med_titel_faar_sin_egen_doed():
     note = "søn af greve Ole, * 2. juni 1920 og komtesse Eva, * 4. aug. 1922, † 3. juli 1990"
     far, mor = pp._foraeldre(note, " " * len(note))
     assert (far["navn"], far["afdoed"], mor["navn"], mor["afdoed"]) == ("Ole", False, "Eva", True)
+    note = "søn af greve Ole, * 2. juni 1920, † 1985 og Eva, * 4. aug. 1922, g. 2. nov. 1932, † 3. juli 1990"
+    far, mor = pp._foraeldre(note, " " * len(note))
+    assert (far["doed"]["raa"], mor["doed"]["raa"]) == ("1985", "3. juli 1990")
     for tvetydig in ("søn af Ole, * 2. juni 1920 og komtesse Eva, † 3. juli 1990", "søn af Ole til Prøvegård og Eva, † 3. juli 1990, † 4. juli 1991"):
         assert pp._tabt_foraelder(tvetydig, pp._foraeldre(tvetydig, " " * len(tvetydig)))
+
+
+_EGET = ["g. 2. nov. 1932, † 1998", "g. 2. nov. 1932 i Prøveby, † 1998", "g. 1932 i Prøveby (Test K.), † 1998", "g. ca. 1932, † 1998",
+         "g. nov. 1932 (b.v.), † 1998", "† 1998", "† 1998, g. 2. nov. 1932 m. Bo Vang",
+         "g. 1932, † 1998, sygeplejerske, uddannet med udmærkelse", "g. 1932 i Nyby, CA., † 1998"]
+_INTET = ["g. 2. nov. 1932", "g. 2. nov. 1932 m. Bo Vang", "g. nov. 1932 med Bo Vang"]
+#: korset kan være en andens
+_TVIVL = [f"g. 2. nov. 1932{x}, † 1998" for x in (
+              " m. Bo Vang", " m.Bo Vang", " med Bo Vang", ", m.{sp:Bo} Vang", " {sp:Bo} Vang", " (m. Bo Vang)", " [m. Bo Vang]", " Bo Vang",
+              " M. Bo Vang", " Med Bo Vang", " m Bo Vang", " til Bo Vang", " & Bo Vang", " (Bo Vang)", " i Prøveby, Bo Vang",
+              " i Prøveby m. Bo Vang", " i Prøveby {sp:Bo} Vang", " i Prøveby M. Bo Vang", " i Prøveby Med Bo Vang",
+              " i Prøveby og Bo Vang", " i Prøveby Dr. Bo Vang", " i Prøveby Greve Bo Vang", " (Bo H.)", " (M. Bo K.)", " og Ida, * 3. maj 1910 og Bo Vang", ", 2° 1950", "; 2° 1950 med Bo Vang", ", g. 3. maj 1950", ", * 1899")] \
+    + [f"{x}, † 1998" for x in (
+        "g. nov. 1932 m. Bo Vang", "g. ca. 1932 m. Bo Vang", "g. før 1932 m. Bo Vang", "g. ... m. Bo Vang", "g. (b.v.) 2. nov. 1932 m. Bo Vang",
+        "g. Prøveby 1932 m. Bo Vang", "g. m. Bo Vang", "g.m. Bo Vang", "gift 1932 m. Bo Vang", "G. 2. nov. 1932 m. Bo Vang", "viet 1932 til Bo Vang",
+        "enke efter Bo Vang", "enke")] \
+    + ["g. 1932, manden † 1998", "g. 1932, han † 1998", "g. 1932 (Bo Vang † 1998)", "(g. 1932 m. Bo Vang, † 1998)", "g. 1932, † 1998, † 1999",
+       "† 1950, g. 1932 m. Bo Vang, † 1998", "g. 1932, † 1998 m. Bo Vang", "g. 1932, † 1998, m. Bo Vang", "† Bo Vang 1998",
+       "† hendes mand 1998", "† (manden) 1998", "† 1998 med Bo Vang", "† 1998, med Bo Vang", "g. 1932 i Vig og Eg, † 1998"]
+
+
+@pytest.mark.parametrize("hale,doed", [(x, "1998") for x in _EGET] + [(x, False) for x in _INTET] + [(x, None) for x in _TVIVL])
+@pytest.mark.parametrize("foerst", [False, True])
+def test_kun_en_foraelders_eget_kors_goer_den_doed(hale, doed, foerst):
+    """doed: datoen, False (intet kors) eller None (tvivl: ingen bliver død, og et menneske ser posten).  foerst: noten står ved
+    den første forælder, så den andens oplysninger kommer bagefter."""
+    note = f"greve Ole, * 2. juni 1900, {hale} og Eva, * 4. aug. 1902" if foerst else f"greve Ole, * 2. juni 1900 og Eva, * 4. aug. 1902, {hale}"
+    t = "**TESTSLÆGT**\n**I LINJE**\nGrev {sp:Hans} (søn af " + note + "), * 1. jan. 1940 i Prøveby.\n"
+    res = pp.parse(t, "daa:test", ("TESTSLÆGT",))
+    p, = res["poster"]
+    assert len(p["foraeldre"]) == 2 and [q["afdoed"] for q in p["foraeldre"]] == [bool(doed) and i != foerst for i in (0, 1)]
+    if doed:
+        assert p["foraeldre"][not foerst]["doed"]["min"][:4] == doed
+    assert ("FORAELDERS_DOEDSKORS_TVIVL" in {a["kode"] for a in res["afvigelser"]}) == (doed is None)
+    assert "kors_tvivl" not in str(res["poster"])
+
+
+def test_tvivl_om_den_ene_foraelder_skjuler_ikke_den_anden():
+    note = "søn af Ole, * 2. juni 1900, g. 1932, † 1990 og Eva, * 4. aug. 1902, g. 3. maj 1950 med Bo Vang, † 1998"
+    assert [(q["navn"], q["doed"] and q["doed"]["raa"]) for q in pp._foraeldre(note, " " * len(note))] == [("Ole", "1990"), ("Eva", None)]
+
+
+@pytest.mark.parametrize("note,ventet", [
+    ("søn af læge, cand.med. greve Mandrup Lund, * 1900, † 1990 og Eva, * 1902", [("1990", False), (None, False)]),
+    # to personer i navnet: korset kan være den andens
+    *[(f"søn af {x}, * 1902, † 1998", [(None, True)]) for x in (
+        "greve Ole til Prøvegård og Eva", "greve Ole til Prøvegård og grevinde Eva Vang", "læge Ole Lund og sygeplejerske Eva Vang",
+        "Ole Lund & Eva Vang", "Ole Lund samt Eva Vang", "Ole Lund, Eva Vang", "Eva, datter af Bo Vang", "Eva, F.: Bo Vang",
+        "Eva, søster til Bo Vang", "Eva, ægtefælle Bo Vang", "Ole Lund sygeplejerske Eva Vang")],
+    ("søn af greve Ole (Bob) Lund til Prøvegård, * 1900 i Vig (Test K.), † 1998 sst.", [("1998", False)]),
+    ("søn af Ole Lund til Prøvegård og Nygård, * 1900, † 1998 g. 2. nov. 1932 og Eva Vang født baronesse von dem Lund-Vang, * 1902, † 1999",
+     [("1998", False), ("1999", False)]),
+    ("søn af Ole Lund til Prøvegård og Nygård, * 1900, † 1998", [("1998", False)]),
+    ("søn af Ole Lund til Prøvegård og Nyby, * 1900, † 1998", [(None, True)]),
+    ("søn af Ole, * 1900, † 1998, Eva Vang, * 1902", [(None, True)]), ("søn af enke efter Bo Vang, * 1900, † 1998", [(None, True)]),
+    # her ligner »Eg« en person: så er korset tvivl, også selv om opdelingen er forkert
+    ("søn af Ole, * 1900, g. 1932 i Vig og Eg, † 1998 og Eva, * 1902", [(None, False), (None, True)]),
+    ("søn af Ole, enke efter Bo Vang, * 1900, † 1990", [(None, True)]), ("søn af Ole (Bo Vang † 1990)", [(None, True)]),
+    ("søn af Ole (søn af Per, * 1870, † 1930), * 1900, † 1990", [("1990", False)]),
+    ("søn af Ole (søn af Per, * 1870, † 1930), * 1900", [(None, False)])])
+def test_navn_og_sted_foran_en_foraelders_kors(note, ventet):
+    assert [(q["doed"] and q["doed"]["raa"], q["foraeldre_kors_tvivl"]) for q in pp._foraeldre(note, " " * len(note))] == ventet
+
+
+def test_mange_stillinger_goer_ikke_laesningen_langsom():
+    note = "søn af " + "læge, " * 400 + "!, * 1900, † 1998"
+    assert [q["afdoed"] for q in pp._foraeldre(note, " " * len(note))] == [False]
+
+
+def test_skarp_parentes_i_foraeldrenes_note():
+    """En bopæl fjernes også dér; den må ikke ende i et felt, der eksporteres."""
+    t = "**TESTSLÆGT**\n**I LINJE**\nGrev {sp:Hans} (søn af Ole, * 2. juni 1900 [Prøvevej 7, Andenby] og Eva, * 1902), * 1. jan. 1940 i Prøveby.\n"
+    p, = pp.parse(t, "daa:test", ("TESTSLÆGT",))["poster"]
+    assert "Prøvevej" not in str(p["foraeldre"]) and p["bopael"] == ["Prøvevej 7, Andenby"]
+
+
+def test_foraelderens_vielse_bliver_ikke_en_stilling():
+    note = "søn af Ole, * 1900 og Eva, * 1902, sygeplejerske, g. nov. 1932 m. Bo Vang"
+    assert [q["oevrigt"] for q in pp._foraeldre(note, " " * len(note))] == [[], ["sygeplejerske"]]
+
+
+def test_tvivl_om_en_aegtefaelles_foraeldre_bliver_meldt():
+    t = "**TESTSLÆGT**\n**I LINJE**\nGrev {sp:Hans}, * 1. jan. 1940 i Prøveby, g. 1. maj 1960 m. {sp:Ida} Vang (datter af Ole, * 1900 og Eva, * 1902, g. nov. 1932 m. Bo Lund, † 1998), * 1. jan. 1941.\n"
+    res = pp.parse(t, "daa:test", ("TESTSLÆGT",))
+    assert not any(q["afdoed"] for q in res["poster"][0]["aegteskaber"][0]["partner"]["foraeldre"])
+    assert "FORAELDERS_DOEDSKORS_TVIVL" in {a["kode"] for a in res["afvigelser"]}
 
 
 def test_delstat_og_sogn_efter_stedet_er_ikke_en_stilling():
@@ -266,3 +364,51 @@ def test_sst_efter_foraeldrene_er_den_sidst_naevnte_foraelders_foedested():
                       "3. {sp:Tom}, * 6. okt. 1980 sst.\n"))
     # Bo følger sin far, Ida følger sin mor; Tom kan være født i brorens eller svigerindens fødeby
     assert [n[x]["foedsel"]["sted_udledt"] for x in ("Bo", "Ida", "Tom")] == ["Nyby", "Fjernby", None]
+
+
+def test_ahlefeldts_opstilling():
+    """Femte nummertrin, halvsøskende over flere linjer, enke, uddød gren, SE-henvisning og grene skilt ved navnet alene."""
+    res = pp.parse("""**TESTSLÆGT**
+**I LINJE**
+**TESTSLÆGT-DAL**
+{k:Uddød i mandslinjen 1. jan. 1996}
+Greve {sp:Bo}, * 1. maj 1950 (søn af smed greve {sp:Ole}, * 2. juni 1920, † 3. juli 1990 og {sp:eva} Vang, † 1991). Børn:
+(1 Greve {sp:Emil}, * 6. okt. 1977. Børn:
+(a Greve {sp:Finn}, * 7. nov. 2004.
+(b Komtesse {sp:Gerda}, * 8. dec. 2006.
+(2 Greve {sp:Jens}, * 9. jan. 1979.
+**FARS ENKE**
+{sp:Clara} grevinde Testslægt, født Holm, * 3. marts 1930.
+**SØSKENDE**
+1. Komtesse {sp:Rie}, * 4. marts 1952.
+{k:af faderens 2. ægteskab m. Ida Lund, * 5. april 1925, g. 1960, †}
+{k:4. juli 1989:}
+2. Greve {sp:Knud}, * 5. maj 1961.
+**FARFARS FARBROR**
+{k:Greve }{spk:Axel}{k:, * 1850, † 1909.} Søn:
+**SE TESTSLÆGT-DAL**
+{k:Greve }{spk:Otto}{k:, * 1880, † 1946.}
+**TESTSLÆGT-DAL**
+{k:Ved patent af 1905 fik greve Axel tilladelse.}
+{sp:Sven} greve Testslægt-Dal, * 6. juni 1953.
+""", "daa:test", ("TESTSLÆGT", "TESTSLÆGT-DAL"))
+    assert res["ulaeste_linjer"] == [] and res["afvigelser"] == []
+    n = _navne(res)
+    assert [f["navn"] for f in n["Bo"]["foraeldre"]] == ["Ole", "eva Vang"] and n["Bo"]["foraeldre"][0]["doed"]["min"] == "1990-07-03"
+    assert n["Finn"]["foraelder"] == n["Gerda"]["foraelder"] == n["Emil"]["id"]
+    assert n["Emil"]["foraelder"] == n["Jens"]["foraelder"] == n["Bo"]["id"]
+    assert n["Clara"]["slaegtskab"] == {"led_op": 1, "art": "enke"}
+    assert (n["Rie"]["slaegtskab"]["art"], n["Knud"]["slaegtskab"]["art"]) == ("søskende", "halvsøskende")
+    assert n["Knud"]["kuld_raa"].endswith("4. juli 1989:") and n["Rie"]["foedsel"]["raa"] == "4. marts 1952"
+    assert n["Otto"]["foraelder"] == n["Axel"]["id"]
+    assert n["Sven"]["overhoved"] and n["Sven"]["adresse"]["linje"] == "TESTSLÆGT-DAL"
+    assert "Uddød" in res["indledning"] and "Ved patent" in res["indledning"]
+
+
+def test_med_paa_og_stort_maanedsnavn():
+    p, = _parse("**TESTSLÆGT**\n{sp:Bo} Testslægt, * 6. Jan. 1950 paa Prøvegaard, g. 2. juni 1980 i Nyby, Texas (Test K.) med "
+                "smed baronesse Eva {sp:Ida} Lund, * 3. marts 1955, skilt.\n")["poster"]
+    a, = p["aegteskaber"]
+    assert (p["foedsel"]["min"], p["foedsel"]["sted"]) == ("1950-01-06", "Prøvegaard")
+    assert (a["vielse"]["sted"], a["partner"]["navn"], a["skilt"]) == ("Nyby, Texas", "Eva Ida Lund", True)
+    assert (a["vielse"]["sogn"], a["partner"]["stilling_foran"], a["partner"]["titel"]) == ("Test K.", "smed", "baronesse")

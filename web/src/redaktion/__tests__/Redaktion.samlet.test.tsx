@@ -46,6 +46,7 @@ vi.mock('../SamletPerson', async (o) => {
   return { ...aegte, SamletPerson: (p: Parameters<typeof aegte.SamletPerson>[0]) => { mocks.kontrakt = p.kontrakt; return aegte.SamletPerson(p); } };
 });
 
+import { fetchRedaktionPersoner } from '../../data/redaktionRead';
 import Redaktion from '../../Redaktion';
 import type { Gemt } from '../SamletPerson';
 import { navigate } from '../../router';
@@ -184,6 +185,16 @@ describe('kontrakten', () => {
     await waitFor(() => expect(kald('red_min_handling')[0][1]).toEqual({ p_noegle: noegle }));
     expect(await within(screen.getByRole('status')).findByRole('button', { name: 'Fortryd' })).toBeTruthy();
     await waitFor(() => expect(mocks.hentSamlet).toHaveBeenCalledTimes(2));
+  });
+  // #860 R39-10: fejlen skal kunne ses og prøves igen her på siden, ikke kun på den gamle personside.
+  test('efter en OCR-rettelse hentes personens linje igen, og en fejl siges på den samlede side', async () => {
+    await aaben();
+    ocrSvar = () => ({ data: raekkeSvar, error: null });
+    vi.mocked(fetchRedaktionPersoner).mockRejectedValueOnce(new Error('eksempelfejl'));
+    await act(async () => { await mocks.kontrakt!.gemOcrFelt(ocr, tekst); });
+    expect(vi.mocked(fetchRedaktionPersoner).mock.lastCall).toEqual([ocr.personId]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Hent linjen igen' }));
+    await waitFor(() => expect(screen.queryByText(/kunne ikke hentes igen for/)).toBeNull());
   });
   test('en fejl fra gemOcrFelt går til formularen uden kvittering', async () => {
     await aaben();

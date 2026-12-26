@@ -44,12 +44,15 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
    afsnittets første og sidste linje er med. Skal over 30 % af linjerne ses efter, er tekstlaget for dårligt: brug to læsere (`ocr_sammenlign.py`).
 2. `presens_parser.py` deler teksten i poster med familiebånd. Bogens trykfejl og fejlplacerede poster rettes kun i
    `rettelser.json`, hver med en grund. Den skal ende med 0 ulæste linjer og 0 afvigelser.
+   `FORAELDERS_DOEDSKORS_TVIVL`: et dødskors i forældrenes note kan være ægtefællens, så ingen er læst som død. Slå op på siden.
+   Er det forælderens eget, så ret både `doed` og `afdoed` for forælderen; ellers godkendes afvigelsen med en grund.
 3. Et uafhængigt syn: læsere, der ikke ser parserens svar, bestemmer forælder, kuld og ægtefæller for alle poster.
 4. `presens_sammenlign.py` kobler personer på tværs af lister og stamtavle og fordeler forskellene på fem udfald. Afgørelser og
    forklarede forskelle står i `kobling.json`. `ubrugte_koblinger` er dem, der nævner en post uden for kørslen; andet end 0 er som regel et
    forkert id eller en liste, der mangler.
    **Dødslister** (`work_doedslister/`) læses på samme måde som i trin 1. `doedsliste_parser.py 1997-99=<fil> … --ud doedslister.json` tager alle
    årbøger på én gang, så en person, der står under to slægter eller i to årbøger, får ét nummer (`person`).
+   En ældre stamtavle med børneflokke (1948, 1929) oversættes først: `flok_til_clean.py poster.json vielser.json --ud clean.json`.
 5. `presens_eksport.py` skriver importklare filer uden bopæl.
 6. Tillægget (design: `docs/superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md`) afgør, hvad listen betyder for dem, vi
    har. Listerne tages én ad gangen, den ældste først, og `sammenligning.json` skal rumme stamtavlen (`--gammel-stamtavle`) og alle listerne:
