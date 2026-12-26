@@ -161,3 +161,17 @@ def test_delte_ord_samles_i_hele_kaeden(tmp_path, capsys):
     valg.write_text('{"behold_bindestreg": []}', encoding="utf-8")
     assert flok_s1.main([str(kilde), "--slaegtskode", "PX", "--saml-orddeling", str(valg)]) == 0
     assert json.loads(capsys.readouterr().out)["samlede_orddelinger"] == efter["samlede_orddelinger"]
+
+
+_BOG = "#pdfside 1\nIndledning om slægten Prøve.\nI.\n**Testlinjen.**\n(S. 9)\nFørste Slægtled.\n{sp:Per} Prøve, f. 1700, † 1750. Børn:\nAndet Slægtled.\n%s\n#side 1\n"
+
+
+@pytest.mark.parametrize("hale, kode", [
+    # En nummereret person lige under en ny linje, uden »Første Slægtled.« over sig.
+    ("1. {sp:Ole} Prøve, f. 1730, † 1790.\nII.\n**Anden linje.**\n(S. 10)\n1. {sp:Bo} Prøve, f. 1702, † 1760.", "FLOK_ULAESTE_POSTER"),
+    # »Tredje Slægtled.« læses som en del af henvisningen, og Oles børn ville blive hans søskende.
+    ("1. {sp:Ole} Prøve, f. 1730, † 1790. Børn:\nTredje Slægtled.\n{k:af første Ægteskab med Anna Test:}\n1. {sp:Kaj} Prøve, f. 1760, † 1800.", "FLOK_FORAELDRE_UAFKLAREDE")])
+def test_poster_tabes_ikke_og_faar_ikke_forkert_foraelder_i_stilhed(hale, kode):
+    assert s1_poster(_BOG % "1. {sp:Ole} Prøve, f. 1730, † 1790.", [], slaegtskode="PX", form="fortloebende")["poster"]
+    with pytest.raises(flok_s1.FlokS1Fejl, match=kode):
+        s1_poster(_BOG % hale, [], slaegtskode="PX", form="fortloebende")

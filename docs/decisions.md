@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## KRAV FØR NÆSTE ÆLDRE BOG: fire huller fra reviewet af importværktøjerne (2026-12-26)
+
+Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen vej fra de lokale værktøjer til prod. Ingen af fundene rammer Ahlefeldt; alle er målt på hele bogen.
+
+- **Rettet:** i en bog med fortløbende linjer kunne nummererede personer lige under en ny linje forsvinde uden fejl, og en slugt slægtledsoverskrift kunne give børn en forkert
+  forælder. Nu stopper begge dele. Bogen giver de samme 1.380 poster som før.
+- **Skal ses igennem i hver ny bog:** (1) poster uden eget fødselsår, hvor en anden er nævnt ved navn før dødskorset (»arvede Testgaard fra Per Fiktiv † 1901«). I Ahlefeldt er det
+  78 poster; alle kors er personens egne, og det seneste er fra 1871. (2) Ægtefællenavne, der begynder med en stilling (»Gartner Hans Prøve«). I Ahlefeldt er der ingen blandt 809.
+- **Hvorfor ikke en regel nu:** begge kræver en ny regel, der rammer mange rigtige poster. De løses, når en bog har dem.
+
 ## KENDT GRÆNSE: importen af ældre udgaver skriver ikke ægtefællens dødsår (2026-12-26)
 
 - **Hvad:** En ægtefælle uden egen post får navn og fødselsår, men dødsåret (»† 1812«) står kun i hovedpersonens tekst. Det gælder al import ad relationsvejen, og
