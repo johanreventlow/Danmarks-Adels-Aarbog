@@ -13,7 +13,11 @@ holder. Det gælder kun kilder, der er **mærket**. [Designet](../superpowers/sp
 
 ## 1. Udrulning
 
-Kræver projektejerens ja, grøn CI og §115 i prod. Kør fra roden af et rent checkout af det godkendte commit:
+Kræver projektejerens ja, grøn CI, og at blokken er bygget på den SQL, prod har **nu**. Den er bygget på §115 (`PROD_SQL` i `tests/sql/test-bogtekst-upgrade.sh`).
+Er der kommet en anden blok i prod siden, fx redaktion-etape3 (#931), så flet den ind, ret `PROD_SQL`, kør `python3 tools/bogtekst-sletning-ddl/synk.py` og hele
+opgraderingstesten igen, og lad ændringen godkende. Har den anden blok ændret en af de 11 funktioner, denne erstatter, stopper `--foer` med `BT_FOER_FUNKTION`.
+
+Kør fra roden af et rent checkout af det godkendte commit:
 
 ```bash
 zsh tools/bogtekst-sletning-ddl/koer-blok.zsh                      # tørløb: kontrol af filerne
