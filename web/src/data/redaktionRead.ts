@@ -1048,21 +1048,6 @@ type RawFamRow = { family_id: number; person_id: number; rolle: string; ordinal:
 type RawFamilyMeta = { id: number; type: string | null };
 export const BARN_ROLLER = ['barn', 'adopteret_barn', 'plejebarn', 'stedbarn'] as const;
 
-// Beregner ny ordinal-værdi til at flytte ét barn ét skridt op/ned i søskende-visningsrækkefølgen
-// (porteret fra mobile/src/data/redaktionRead.ts — hold i sync). "Klem ind"-teknik: sætter KUN
-// det flyttede barns ordinal (ét red_set_familie_ordinal-kald), til en værdi der sorterer lige
-// før/efter naboen — rører aldrig naboens egen ordinal-værdi. `boern` skal være i NUVÆRENDE
-// visningsrækkefølge (som fetchPersonFamilie allerede leverer).
-export function nudgeOrdinal(
-  boern: { ordinal: number | null }[],
-  index: number,
-  retning: 'op' | 'ned',
-): number | null {
-  const effektiv = (i: number) => boern[i].ordinal ?? (i + 1) * 10;
-  if (retning === 'op') return index > 0 ? effektiv(index - 1) - 1 : null;
-  return index < boern.length - 1 ? effektiv(index + 1) + 1 : null;
-}
-
 export function mapFamilieRows(personId: string, families: RawFamilyMeta[], members: RawFamRow[], model: Model | null): PersonFamilie {
   const navnAf = (pid: number) => model?.byId?.[String(pid)]?.name ?? `#${pid}`;
   // Fødsels/dødsår slås op fra samme cache som navnet (model.byId[pid].years, fx "1650–1700",
