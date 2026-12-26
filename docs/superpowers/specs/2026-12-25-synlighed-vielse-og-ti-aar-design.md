@@ -36,9 +36,9 @@ vielsen. Derfor:
 
 | Ved vielsen | Gæster ser det |
 |---|---|
-| Dato og sted (påstand og konklusion) | Ja |
+| Dato og sted (faktum, konklusion og en påstand, der kun er en dato) | Ja |
 | Kildehenvisning med citat, og noter | Kun når hele familien må ses |
-| Fri tekst ved dato og sted (`vaerdi_tekst`, `date_raw` og stedets `detalje`) | Ja, men forud for udrulningen kontrolleres de berørte vielser for andet end dato og sted |
+| Fri tekst ved dato og sted (`vaerdi_tekst`, en henvisning, `date_raw` med andet end en dato, og stedets `detalje`) | Kun når hele familien må ses (blokken `vielse-tekst`, `docs/decisions.md` 2026-12-26) |
 
 **Kan barnet udledes?** En gæst kan se, at vielsen mangler en kilde, og kan spørge `entitet_offentlig('family', id)`, som svarer nej. Det afslører, at *noget* i familien er skjult, men ikke hvem eller hvor mange.
 Det kan man også i dag, hvor vielsen mangler helt.

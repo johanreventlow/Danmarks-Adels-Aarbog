@@ -2,6 +2,18 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: fri tekst på vielser følger hele familien, ligesom kilde og note (blokken `vielse-tekst`, 2026-12-26)
+
+- **Reglen (projektejeren):** må familien ikke ses som helhed, ser gæster og medlemmer vielse og skilsmisse med dato og sted og intet andet. En påstand ses kun, når den er en ren
+  dato: ingen værditekst, ingen henvisning, og `date_raw` er tom eller kun en dato. Stedets detalje er skjult. Databasen håndhæver det; ingen skal læse teksterne igennem.
+- **Hele påstanden skjules,** for læsereglen gælder pr. række. Vielsen vises da med sted, men uden dato. Det rammer også en harmløs skrivemåde uden for ordlisten, fx »Gift ca. 1670«.
+- **»Kun en dato«** er importens lukkede ordliste (`private.fact_create_har_sted`) uden dens mærker (»f.«, »død«, »†« …), som kan handle om en anden. Udvides ordlisten, udvides
+  det, gæster ser, også; prøverne i `test-vielse-tekst.sql` og verify-enheden skal stadig holde.
+- **EXECUTE til `anon` og `authenticated` på `private.er_kun_dato(text)`:** politikkerne på `assertion` kræver det. Funktionen læser ingen data og kan ikke kaldes med navn, for
+  klientrollerne har ingen adgang til skemaet `private`.
+- **`fact_stedform` får `redaktion_read`,** så redaktøren fortsat ser alle steddetaljer.
+- **Formen er valgt ved måling:** to opslag i `fact`, så påstande om andet end familier afgøres samlet, og den dyre familieregel kun spørges, når teksten kræver det.
+
 ## BESLUTTET: importen forstår de ældre årbøgers »o. 1550« og »falden 1500« (blokken `import-dato-omkring`, 2026-12-25)
 
 - **Problemet:** DAA 1929 skriver »o.« for omkring og ofte »falden«, »dræbt«, »druknet« eller »skudt« i stedet for »†«. Datolæseren læste dem rigtigt,

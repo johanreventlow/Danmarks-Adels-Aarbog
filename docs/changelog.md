@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-26 — Fri tekst på en vielse følger hele familien (#883)
+
+Er et barn skjult, ser gæster og medlemmer stadig forældrenes vielse og skilsmisse med dato og sted. Al anden tekst på vielsen, fx en bemærkning ved datoen eller en
+gade ved stedet, ses kun, når hele familien må ses, ligesom kilden og noterne. Redaktøren ser alt som før. Blok `vielse-tekst`; ikke i prod endnu.
+
 ## 2026-12-26 — En besiddelse står kun under ejerens egen slægt
 
 En fars godser stod også under hans barns slægt, når den var en anden, fordi nær familie vises på slægtens sider. Nu står de kun under hans egen. En ejer uden egen
