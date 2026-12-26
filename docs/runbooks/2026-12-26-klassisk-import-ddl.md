@@ -77,3 +77,9 @@ blokken, og så er vejen frem en ny rettelse:
 - `KI_FORTRYD_DISPOSITION`: en afgørelse har arten `vielse_konfidens` eller `samme_person`, eller den henviser til en flok.
 - `KI_FORTRYD_SKRIVERPROFIL`: en skriverprofil har et af de nye valg. Profiler kan ikke slettes, så allerede en oprettet bog spærrer.
 - `KI_FORTRYD_SAMME_SOM`: importen har skrevet eller fået lov til at skrive en `samme_som`-forbindelse.
+
+**Rækkefølgen mellem tilbagerulninger.** De nyeste blokke rulles tilbage først. `bogtekst-sletning` og `ugift-union` må ikke rulles tilbage, mens `klassisk-import`
+er i prod: deres tilbagerulning ville sætte gamle funktioner ind under denne blok, og enheden `klassisk-import` ville blive rød. Er en import skrevet, og kan
+denne blok derfor ikke rulles tilbage, er vejen frem en ny rettelse, også for dem. Deres scripts kan ikke længere køres fra main (de stopper med en forkert
+SHA-256), og de må ikke køres fra et ældre commit. Omvendt skal en senere blok, der ændrer en af de 23 funktioner, pensionere tilbagerulningen her:
+den ser ikke efter, om en funktion er ændret siden.
