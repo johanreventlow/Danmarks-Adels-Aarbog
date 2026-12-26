@@ -1,6 +1,6 @@
 // Stamtræets fokus (spec docs/superpowers/specs/2026-11-29-stamtrae-fokus-design.md): hvem træet starter på, og
 // listen »Senest set«. Rene regler, så web og mobil vælger ens; lagringen (localStorage / AsyncStorage) bor i apps.
-import { kanoniskeLinjer, synligeLinjer } from './lineage';
+import { erTekniskLinje, kanoniskeLinjer } from './lineage';
 import type { Model } from './types';
 
 export const SENEST_SET_MAKS = 5;
@@ -51,7 +51,8 @@ export function linjernesStamfaedre(model: Model): { id: string; linje: string; 
   const lin = model.lineage;
   if (!lin) return [];
   const ud: { id: string; linje: string; noegle: string }[] = [];
-  for (const l of synligeLinjer(lin.list)) {
+  for (const l of lin.list) {
+    if (erTekniskLinje(l.linje)) continue; // en linje, der kun er slægten selv, har stadig slægtens stamfader
     const id = l.headId ? model.canonicalIdById?.[l.headId] ?? l.headId : null;
     if (!id || !model.byId[id] || ud.some((x) => x.id === id)) continue;
     ud.push({ id, linje: l.navn ?? lin.navn[l.linje] ?? 'Linje', noegle: l.linje });

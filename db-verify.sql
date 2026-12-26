@@ -17163,3 +17163,50 @@ BEGIN
 END
 $verify_redaktion_etape2$;
 -- END-VERIFY redaktion-etape2
+-- BEGIN-VERIFY fakta-laeseregel
+-- ===== Læsereglen for fakta følger konklusionens status =====
+-- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-fakta-laeseregel.sql.
+DO $verify_fakta_laeseregel$
+DECLARE v_f regprocedure := to_regprocedure('private.fakta_tilbagetrukne()'); v_pol record; v_ids bigint[]; v_n bigint;
+BEGIN
+  IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: fakta-laeseregel — private.fakta_tilbagetrukne() mangler'; END IF;
+  IF NOT (SELECT p.prosecdef AND p.provolatile='s' AND p.prorettype='bigint[]'::regtype AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=""']
+                 AND p.proowner=(SELECT relowner FROM pg_class WHERE oid='public.conclusion'::regclass)
+            FROM pg_proc p WHERE p.oid=v_f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fakta-laeseregel — funktionen skal være STABLE, SECURITY DEFINER, ejet som conclusion og med tom search_path';
+  END IF;
+  IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+        LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fakta-laeseregel — funktionen skal kunne udføres af anon og authenticated og ingen andre';
+  END IF;
+  IF has_schema_privilege('anon','private','USAGE') OR has_schema_privilege('authenticated','private','USAGE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fakta-laeseregel — en klientrolle har USAGE på private';
+  END IF;
+  FOR v_pol IN SELECT n.navn, pg_get_expr(p.polqual,p.polrelid) AS udtryk
+                 FROM (VALUES ('anon_read'),('auth_read')) n(navn)
+                 LEFT JOIN pg_policy p ON p.polrelid='public.fact'::regclass AND p.polname=n.navn LOOP
+    IF v_pol.udtryk IS NULL OR regexp_replace(v_pol.udtryk,'(public|private)\.','','g') IS DISTINCT FROM
+       '(entitet_offentlig(subjekt_type, subjekt_id) AND (NOT (id = ANY (( SELECT fakta_tilbagetrukne() AS fakta_tilbagetrukne)::bigint[]))))' THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: fakta-laeseregel — politikken % på fact er %', v_pol.navn, coalesce(v_pol.udtryk,'væk');
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid=to_regclass('public.ix_conclusion_fakta_tilbagetrukne') AND i.indisvalid
+                   AND i.indpred IS NOT NULL AND pg_get_expr(i.indpred,i.indrelid) LIKE '%tilbagetrukket%') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fakta-laeseregel — det delvise indeks mangler';
+  END IF;
+  v_ids := ARRAY(SELECT target_id FROM public.conclusion WHERE target_type='fact' AND status='tilbagetrukket' ORDER BY 1);
+  IF ARRAY(SELECT x FROM unnest(private.fakta_tilbagetrukne()) x ORDER BY 1) IS DISTINCT FROM v_ids THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fakta-laeseregel — funktionen giver ikke de tilbagetrukne fakta';
+  END IF;
+  -- Som gæst, uden en redaktørs id fra sessionen: ingen af dem kan læses, hverken som faktum eller gennem påstand og konklusion.
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SET LOCAL ROLE anon;
+  SELECT (SELECT count(*) FROM public.fact WHERE id=ANY(v_ids))
+       + (SELECT count(*) FROM public.assertion WHERE target_type='fact' AND target_id=ANY(v_ids))
+       + (SELECT count(*) FROM public.conclusion WHERE target_type='fact' AND target_id=ANY(v_ids)) INTO v_n;
+  RESET ROLE;
+  IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: fakta-laeseregel — gæsten læser % rækker om tilbagetrukne fakta', v_n; END IF;
+  RAISE NOTICE 'OK: fakta-laeseregel — læsereglen for fakta følger konklusionens status';
+END
+$verify_fakta_laeseregel$;
+-- END-VERIFY fakta-laeseregel

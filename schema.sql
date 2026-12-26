@@ -10263,6 +10263,19 @@ CREATE INDEX IF NOT EXISTS ix_fact_type_subjekt  ON fact(subjekt_type, faktatype
 CREATE INDEX IF NOT EXISTS ix_fact_sted          ON fact(sted_id) WHERE sted_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_assertion_target   ON assertion(target_type, target_id);
 CREATE INDEX IF NOT EXISTS ix_conclusion_target  ON conclusion(target_type, target_id);
+-- Læsereglen for fakta følger konklusionens status: politikkerne anon_read og auth_read på fact (db-rls.sql) skjuler de fakta, hvis
+-- konklusion er »tilbagetrukket«. Listen slås op som InitPlan, én gang pr. forespørgsel. Funktionen står i private, som klientrollerne
+-- ikke har USAGE på, så den kan ikke kaldes med navn; politikudtrykket kræver kun EXECUTE. SECURITY DEFINER: conclusion har selv en
+-- politik, der spørger fact. Altid et array, aldrig NULL.
+CREATE INDEX IF NOT EXISTS ix_conclusion_fakta_tilbagetrukne ON public.conclusion(target_id)
+  WHERE target_type = 'fact' AND status = 'tilbagetrukket';
+CREATE OR REPLACE FUNCTION private.fakta_tilbagetrukne()
+RETURNS bigint[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT coalesce(array_agg(c.target_id), '{}'::bigint[]) FROM public.conclusion c
+   WHERE c.target_type = 'fact' AND c.status = 'tilbagetrukket'
+$$;
+REVOKE ALL ON FUNCTION private.fakta_tilbagetrukne() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.fakta_tilbagetrukne() TO anon, authenticated;
 -- Kodereview 36 P6: FK'en til assertion uden indeks gav en fuld scanning af conclusion pr. slettet påstand
 -- (FK-tjekket og trg_regen_from_assertion), fx i red_reverse_reimport's sletteløkke.
 CREATE INDEX IF NOT EXISTS ix_conclusion_valgt_assertion ON conclusion(valgt_assertion_id);

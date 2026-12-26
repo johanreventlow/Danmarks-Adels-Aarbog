@@ -57,7 +57,7 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
   return (
     <div style={{ padding: '30px clamp(16px, 4vw, 40px) 50px', height: viewMode === 'kort' ? 'calc(100vh - 60px)' : undefined, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-        <ViewHeader title="Besiddelser" />
+        <ViewHeader title="Besiddelser" slaegt={slaegt.navn} />
         <div role="group" aria-label="Visning" style={{ display: 'flex', gap: 2, background: T.surfaceSunken, borderRadius: 8, padding: 2, flex: 'none' }}>
           {(['liste', 'kort'] as const).map((m) => (
             <button key={m} type="button" aria-pressed={viewMode === m} onClick={() => setViewMode(m)} style={{

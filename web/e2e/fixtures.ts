@@ -60,7 +60,11 @@ export const ARMS = [
 // relation, conclusion, fact, media, media_variant) besvares tolerant med en tom liste — hele
 // vejen igennem den rigtige kode er disse enten .catch()-hærdede eller degraderer gracefully
 // til en tom liste/tomt map, matcher den etablerede "aldrig et brud på siden"-invariant.
+// Uden standardslægten er slægtslisten en fejl (useSlaegter.ts), så den er altid med.
+export const SLAEGT = { id: 1, slug: 'reventlow', navn: 'Reventlow', sorteringsnavn: null, status: 'active' };
+
 export const TABLE_FIXTURES: Record<string, unknown[]> = {
+  slaegt: [SLAEGT],
   person: PERSONS,
   family_member: FAMILY_MEMBERS,
   narrative: NARRATIVES,
@@ -520,4 +524,16 @@ export function tilladEmbeder(mock: RedMock): void {
     t.conclusion = t.conclusion.filter((k) => !(paaRelation(k) && k.target_id === id));
     return { saet: saet('red_slet_relation', r.subjekt_id) };
   };
+}
+
+// Det, personsiden læser ud over redaktionens skærme: det samlede kald, regnet af prøvens egne tabeller, standardslægten og to tomme tabeller.
+export async function medPersonside(page: Page, mock: RedMock): Promise<void> {
+  Object.assign(mock.tabeller, { bookmark: [], coat_of_arms: [], slaegt: [SLAEGT] });
+  await page.route('**/rest/v1/rpc/public_person_kreds', (route) => {
+    const t = mock.tabeller;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(personKreds(route, {
+      person: t.person as { id: number }[], family_member: t.family_member, source: t.source, koordinater: mock.koordinater,
+      sammeSom: t.relation.filter((r) => r.rolle === 'samme_som') as { subjekt_id: number; objekt_id: number }[],
+    })) });
+  });
 }

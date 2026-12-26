@@ -82791,3 +82791,37 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 NOTIFY pgrst, 'reload schema';
 -- END redaktion-etape2
+-- BEGIN fakta-laeseregel
+-- Læsereglen for fakta følger konklusionens status. Ét delvist indeks, én funktion i private og politikkerne anon_read og auth_read på
+-- fact; påstande, konklusioner, kilder og noter arver reglen gennem deres EXISTS på fact. Ingen data røres. Kan køres igen. Funktionen og
+-- indekset er ordret schema.sql's, politikkerne ordret db-rls.sql's. Køres i én transaktion.
+-- Læsereglen for fakta følger konklusionens status: politikkerne anon_read og auth_read på fact (db-rls.sql) skjuler de fakta, hvis
+-- konklusion er »tilbagetrukket«. Listen slås op som InitPlan, én gang pr. forespørgsel. Funktionen står i private, som klientrollerne
+-- ikke har USAGE på, så den kan ikke kaldes med navn; politikudtrykket kræver kun EXECUTE. SECURITY DEFINER: conclusion har selv en
+-- politik, der spørger fact. Altid et array, aldrig NULL.
+CREATE INDEX IF NOT EXISTS ix_conclusion_fakta_tilbagetrukne ON public.conclusion(target_id)
+  WHERE target_type = 'fact' AND status = 'tilbagetrukket';
+CREATE OR REPLACE FUNCTION private.fakta_tilbagetrukne()
+RETURNS bigint[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT coalesce(array_agg(c.target_id), '{}'::bigint[]) FROM public.conclusion c
+   WHERE c.target_type = 'fact' AND c.status = 'tilbagetrukket'
+$$;
+REVOKE ALL ON FUNCTION private.fakta_tilbagetrukne() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.fakta_tilbagetrukne() TO anon, authenticated;
+-- På en frisk base uden db-rls.sql (rækkefølgen schema → migrations → rls) findes entitet_offentlig ikke endnu; db-rls.sql opretter
+-- da politikkerne. Prod har den, og verify-enheden fakta-laeseregel fejler, hvis politikkerne ikke blev sat.
+DO $fakta_laeseregel_politikker$
+BEGIN
+  IF to_regprocedure('public.entitet_offentlig(text,bigint)') IS NOT NULL THEN
+    drop policy if exists anon_read on public.fact;
+    create policy anon_read on public.fact for select to anon
+      using (public.entitet_offentlig(subjekt_type, subjekt_id)
+        and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
+    drop policy if exists auth_read on public.fact;
+    create policy auth_read on public.fact for select to authenticated
+      using (public.entitet_offentlig(subjekt_type, subjekt_id)
+        and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
+  END IF;
+END
+$fakta_laeseregel_politikker$;
+-- END fakta-laeseregel

@@ -17,8 +17,8 @@ import type { GeoPoint } from '../data/types';
 // Stabil tom liste: et nyt [] pr. gengivelse ville få kortet til at sætte data og zoome ud igen.
 const INGEN: GeoPoint[] = [];
 
-export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, onProevGeoIgen, onPickPerson, onPickEstate }: {
-  model: Model | null; geoLoading: boolean; geoFejl?: boolean; onProevGeoIgen?: () => void; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
+export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, onProevGeoIgen, onPickPerson, onPickEstate, slaegtNavn }: {
+  slaegtNavn?: string; model: Model | null; geoLoading: boolean; geoFejl?: boolean; onProevGeoIgen?: () => void; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
 }) {
   const smal = useSmalSkaerm(); // på telefon skal der være plads til at rulle forbi kortet til stedlisten
   const [linje, setLinje] = useState<string | null>(null);
@@ -71,7 +71,7 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
   return (
     <div style={{ padding: '30px clamp(16px, 4vw, 40px) 0' }}>
     <div>
-      <ViewHeader title="Slægtens kort" />
+      <ViewHeader title="Slægtens kort" slaegt={slaegtNavn} />
       <div style={{ fontSize: 14, color: T.inkMuted, marginTop: 4, marginBottom: 12 }}>
         {geoLoading ? 'Indlæser kortlagte steder…'
           : geoFejl ? <KortFejl tekst={allPoints.length ? 'Nogle steder kunne ikke hentes.' : undefined} onProevIgen={onProevGeoIgen} />

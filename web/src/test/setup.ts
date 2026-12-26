@@ -1,10 +1,13 @@
 import { configure } from '@testing-library/dom';
-import { vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
 
 // Den første tegning af en side kan tage mere end Testing Librarys standardgrænse på 1 sekund for findBy/waitFor,
 // når maskinen er presset, og så fejler en rigtig test. --testTimeout ændrer ikke den grænse; den sættes her.
 // testTimeout i vitest.config.ts er hævet tilsvarende, så opslaget når at fejle med sin egen besked først.
 configure({ asyncUtilTimeout: 5000 });
+
+// Fanens lager lever på tværs af testene i en fil, og øvetilstand og »Ret denne side« huskes i det (#552).
+beforeEach(() => { if (typeof window !== 'undefined') window.sessionStorage.clear(); });
 
 // maplibre-gl's top-level module code kalder window.URL.createObjectURL(...) ubetinget
 // (Worker-bootstrapping) — jsdom implementerer ikke createObjectURL, så et almindeligt import

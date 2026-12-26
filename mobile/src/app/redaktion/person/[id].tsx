@@ -11,6 +11,7 @@ import { HaendelseTidslinje } from '../../../components/redaktion/HaendelseTidsl
 import { SletBekraeftSheet } from '../../../components/redaktion/SletBekraeftSheet';
 import { SkrivePreviewSheet } from '../../../components/redaktion/SkrivePreviewSheet';
 import { EntitetPicker } from '../../../components/redaktion/EntitetPicker';
+import { HvervSheet } from '../../../components/redaktion/HvervSheet';
 import { PersonPicker } from '../../../components/redaktion/PersonPicker';
 import { NarrativEditor } from '../../../components/redaktion/NarrativEditor';
 import { MediaUploadSheet } from '../../../components/redaktion/MediaUploadSheet';
@@ -82,6 +83,12 @@ type StoryDraft = {
   haendelseId: number | null; dateMin: string; dateMax: string;
   dateQualifier: string; dateRaw: string;
   kilder: { sourceId: number; side: string }[];
+  /** Gemmet fik intet svar: udkastet må ikke forsvinde, før det gemmes eller kasseres. */
+  uafklaret?: boolean;
+  /** Teksten er gemt, men den ændrede kildeliste er ikke. */
+  kilderMangler?: boolean;
+  /** Historien er gemt, men uden sit nye id her: kilderne kan kun gemmes fra listen. */
+  gemtUdenId?: boolean;
 };
 
 // Tomme standardværdier med fast identitet (så memoiseringer ikke genberegnes ved hver render).
@@ -123,6 +130,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const [storyEditor, setStoryEditor] = useState<StoryDraft | null>(null);
   const [storyKilderEfterGem, setStoryKilderEfterGem] = useState<StoryDraft['kilder'] | null>(null);
   const [pending, setPending] = useState<Change | null>(null);
+  // Udkast uden svar, som redaktøren har lukket for at se efter på listen.
+  const [parkerede, setParkerede] = useState<StoryDraft[]>([]);
+  const [addUafklaret, setAddUafklaret] = useState(false);
   const markeringH = useHentning<ForaeldreUkendtMarkering | null>(noegle, useCallback(() => fetchForaeldreUkendtMarkering(id!), [id]));
   const markering = markeringH.data;
   const [foraeldreReload, setForaeldreReload] = useState(0); // refetch forældre-slot efter vaelgForaeldre
@@ -132,7 +142,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const person = id && redaktionModel ? redaktionModel.byId[id] : null;
 
   // Kontakten »Privat« viser den værdi, databasen sidst svarede (R39-14): en lokal kopi blev stående, når redaktøren
-  // fortrød, og modellen hentes ikke igen efter et gem. Derfor hentes værdien også, når skærmen får fokus igen (fx efter
+  // fortrød, og modellen hentes først igen i baggrunden. Derfor hentes værdien også, når skærmen får fokus igen (fx efter
   // »Fortryd« i Historik); første fokus springes over, fordi useHentning selv henter ved åbning. Mens der hentes igen,
   // kan den gamle værdi være forkert, så da vises »Henter…« (useHentning beholder ellers de gamle data).
   const privatH = useHentning<boolean>(noegle, useCallback(() => fetchPersonPrivat(id!), [id]));
@@ -142,11 +152,14 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
     setPrivatHentes((n) => n + 1);
     void genhentPrivatRaa().finally(() => setPrivatHentes((n) => n - 1));
   }, [genhentPrivatRaa]);
+  const genhentOplysninger = evH.genhent;
+  const genhentHaendelser = haendelserH.genhent;
   const harHaftFokus = useRef(false);
   useFocusEffect(useCallback(() => {
-    if (harHaftFokus.current) genhentPrivat();
+    // Oplysninger og hændelser kan også være ændret af »Fortryd«; ellers modsiger de det navn, overskriften viser.
+    if (harHaftFokus.current) { genhentPrivat(); void genhentOplysninger(); void genhentHaendelser(); }
     harHaftFokus.current = true;
-  }, [genhentPrivat]));
+  }, [genhentPrivat, genhentOplysninger, genhentHaendelser]));
 
   // Kan læserne ikke se personen, eller vides det ikke (heller ikke mens »Privat« hentes), ser de heller ikke oplysningerne.
   const skjult = privatHentes > 0 || privatH.data !== false || ev?.kanSes !== true;
@@ -167,9 +180,15 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
     setMarkKilde(markering.kilde ?? '');
   }
 
-  const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, redaktionAux), [id, redaktionAux]));
+  // Navnene læses fra storen, når der hentes: gem-arket kan holde en ældre genhent-funktion, som ellers lagde gamle navne
+  // tilbage. `??` holder modellen som ægte afhængighed (også for React Compiler), så der hentes igen, når den skifter.
+  const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, useStore.getState().redaktionAux ?? redaktionAux), [id, redaktionAux]));
   const relationer = relationerH.data ?? INGEN_RELATIONER;
-  const [pickerType, setPickerType] = useState<'estate' | null>(null);
+  const [pickerType, setPickerType] = useState<'estate' | 'organisation' | null>(null);
+  // »Tilføj hverv«: arket venter på forhåndsvisningen; hvervSvar siger, om der blev skrevet.
+  const [hvervOrg, setHvervOrg] = useState<{ id: string; navn: string } | null>(null);
+  const hvervSvar = useRef<{ svar: (gemt: boolean) => void; afvis: (fejl: Error) => void } | null>(null);
+  const svarHverv = (gemt: boolean) => { hvervSvar.current?.svar(gemt); hvervSvar.current = null; };
   const valgtEntitet = useRef<{ objektType: string; objektId: string; navn: string } | null>(null);
 
   // Samme person (identitets-links, samme_som).
@@ -191,7 +210,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const ssKanter: SameAsEdge[] | null | 'fejl' = ssKanterH.status === 'fejl' ? 'fejl' : ssKanterH.data;
 
   // Familie (2C-2b): redigerbar partner+barn-sektion.
-  const familieH = useHentning<PersonFamilie>(noegle, useCallback(() => fetchPersonFamilie(id!, redaktionModel), [id, redaktionModel]));
+  const familieH = useHentning<PersonFamilie>(noegle, useCallback(() => fetchPersonFamilie(id!, useStore.getState().redaktionModel ?? redaktionModel), [id, redaktionModel]));
   const familie = familieH.data ?? INGEN_FAMILIE;
 
   // Add-flow state for familie:
@@ -320,6 +339,24 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
     });
   }
 
+  // Efter en skrivning, og efter et kald uden svar (ændringen kan være gemt).
+  function genhentEfterSkrivning(applied: Change | null, uafklaret = false) {
+    void genindlaesRedaktion(undefined, { uafklaret }); // navn og årstal kommer fra modellen (R39-10); skærmen og ugemt tekst bliver stående
+    if (applied?.art === 'setPrivat') genhentPrivat();
+    // Genindlæsningerne kasserer selv ældre svar; en fejl vises i sektionen med »Prøv igen«.
+    void evH.genhent();
+    void haendelserH.genhent();
+    void storiesH.genhent();
+    void markeringH.genhent();
+    setForaeldreReload((k) => k + 1);
+    void relationerH.genhent();
+    void familieH.genhent();
+    void sammeSomH.genhent();
+    if (['uploadMedia','opdaterMedia','genopretMedia','mediaRettigheder','fjernMedia','sletRelation','tilknytMedia','erstatMediaFil','udrensMedia','saetPortraet'].includes(applied?.art ?? '')) {
+      void refreshMedia();
+    }
+  }
+
   if (redaktionStatus === 'idle' || redaktionStatus === 'loading') return <CenterMsg title="Person">Henter…</CenterMsg>;
   if (redaktionStatus === 'error') return <CenterMsg title="Person" onProevIgen={() => { void loadRedaktionModel(); }}>Kunne ikke hente redaktion-data.</CenterMsg>;
   if (!person) return <CenterMsg title="Person" onProevIgen={() => { void genindlaesRedaktion(); }}>Personen blev ikke fundet.</CenterMsg>;
@@ -328,7 +365,10 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const lukArk = () => {
     setPickerType(null); setSkiftSted(null); setPartnerPicker(false); setUnionScratch(null); setBarnPickerFam(null);
     setBarnScratch(null); setFlytBarnScratch(null); setSsPicker(false); setSsScratch(null); setMediaDetalje(null);
-    setVaelgEksisterendeOpen(false); setStoryEditor(null);
+    setVaelgEksisterendeOpen(false);
+    // Et udkast, hvis gem ikke fik svar, må ikke forsvinde med arket.
+    if (storyEditor?.uafklaret) setParkerede((alle) => [...alle, storyEditor]);
+    setStoryEditor(null);
   };
   const datoeFor = (pid: string) => ({ foedsel: redaktionModel?.byId?.[pid]?.born ?? null, doed: redaktionModel?.byId?.[pid]?.died ?? null });
 
@@ -444,11 +484,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           </Mono>
         ) : null}
         <SektionGraense navn="Oplysninger" tegn={() => (<>
-        {evH.status === 'fejl' ? (
-          <HenteFejl hvad="personens oplysninger" onProevIgen={evH.genhent} />
-        ) : ev === null ? (
+        {/* Fejler en genhentning, bliver kortene stående under fejlen: de holder tekst, der ikke er gemt. */}
+        {evH.status === 'fejl' ? <HenteFejl hvad="personens oplysninger" onProevIgen={evH.genhent} /> : null}
+        {ev === null ? (evH.status === 'fejl' ? null : (
           <Mono size={9} color={Colors.inkMuted} style={{ marginVertical: 8 }}>Henter oplysninger…</Mono>
-        ) : (<>
+        )) : (<>
         {FELTER.map((felt) => {
           const facts = ev?.felter[felt] ?? [];
           return (
@@ -483,14 +523,15 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                     onChangeText={(v) => setAddScratch((s) => ({ ...s, kilde: v }))}
                   />
                   <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen', skjult })}</Body>
+                  {addUafklaret ? (
+                    <Body size={12} color={Colors.danger}>Vi fik intet svar. Se efter på listen, før du gemmer igen.</Body>
+                  ) : null}
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <Pressable
                       style={personEditorSheetStyles.addOpret}
                       onPress={() => {
                         if (!addScratch.vaerdi.trim()) return;
                         opretFakta(felt, addScratch.vaerdi.trim(), addScratch.kilde.trim());
-                        setAddFelt(null);
-                        setAddScratch({ vaerdi: '', kilde: '' });
                       }}
                     >
                       <BtnLabel color="#fff">Opret</BtnLabel>
@@ -502,7 +543,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                 </View>
               ) : (
                 <Pressable
-                  onPress={() => { setAddFelt(felt); setAddScratch({ vaerdi: '', kilde: '' }); }}
+                  onPress={() => { setAddFelt(felt); setAddScratch({ vaerdi: '', kilde: '' }); setAddUafklaret(false); }}
                   style={{ paddingVertical: 6 }}
                 >
                   <Mono size={9} color={Colors.bordeaux}>+ Ny {FELT_LABEL[felt] ?? felt}</Mono>
@@ -557,6 +598,22 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         <View style={editorStyles.narrativSektion}>
           <Mono size={10} color={Colors.inkMuted} style={{ marginBottom: 7 }}>MINIHISTORIER · ALLE STATUSSER</Mono>
           {storiesH.status === 'fejl' ? <HenteFejl hvad="historierne" onProevIgen={storiesH.genhent} /> : null}
+          {parkerede.map((udkast, index) => {
+            const fjern = () => setParkerede((alle) => alle.filter((_, i) => i !== index));
+            return (
+              <View key={index} style={editorStyles.storyCard}>
+                <Body size={12} color={Colors.danger}>Udkast, der måske ikke er gemt: {udkast.titel || udkast.tekst}</Body>
+                <View style={editorStyles.storyStatusRow}>
+                  <Pressable onPress={() => { fjern(); setStoryEditor(udkast); }}>
+                    <BtnLabel size={10} color={Colors.bordeaux}>Åbn udkastet</BtnLabel>
+                  </Pressable>
+                  <Pressable onPress={fjern}>
+                    <BtnLabel size={10} color={Colors.inkMuted}>Kassér</BtnLabel>
+                  </Pressable>
+                </View>
+              </View>
+            );
+          })}
           {stories.map((story) => (
             <View key={story.id} style={editorStyles.storyCard}>
               <Serif size={17}>{story.titel || 'Historie uden titel'}</Serif>
@@ -700,10 +757,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                   ) : null}
                 </View>
               ))}
-              {/* Et hverv kræver kilde og bogens ordlyd, som kun web kan tage imod (#552). */}
-              <View style={{ paddingVertical: 6 }}>
-                <Mono size={9} color={Colors.inkMuted}>Tilføjes på web med kilde</Mono>
-              </View>
+              <Pressable style={{ paddingVertical: 6 }} accessibilityRole="button" onPress={() => setPickerType('organisation')}>
+                <Mono size={9} color={Colors.bordeaux}>+ Tilføj hverv</Mono>
+              </Pressable>
 
               {/* GODSER (redigerbart) */}
               <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>GODSER</Mono>
@@ -761,6 +817,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             valgtEntitet.current = null;
             setPickerType(null);
             if (!v) return;
+            if (v.objektType === 'organisation') { setHvervOrg({ id: v.objektId, navn: v.navn }); return; }
             router.push(godsRuteMedForvalg(id!, v) as never);
           }} />
       ) : null}
@@ -852,8 +909,12 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         <StoryEditorSheet
           draft={storyEditor}
           sources={redaktionAux?.kildeListe ?? []}
+          skjult={pending != null}
           onChange={setStoryEditor}
-          onClose={() => setStoryEditor(null)}
+          onClose={() => {
+            if (storyEditor.uafklaret) setParkerede((alle) => [...alle, storyEditor]);
+            setStoryEditor(null);
+          }}
           onGem={() => {
             const payload = {
               titel: storyEditor.titel.trim() || null, tekst: storyEditor.tekst.trim(),
@@ -865,7 +926,6 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             setPending(storyEditor.storyId == null
               ? { art: 'opretStory', subjektType: 'person', subjektId: id!, payload }
               : { art: 'redigerStory', subjektType: 'person', subjektId: id!, storyId: storyEditor.storyId, payload });
-            setStoryEditor(null);
           }}
         />
       ) : null}
@@ -889,6 +949,18 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           }} />
       ) : null}
       </>)} />
+      <SektionGraense navn="Hverv" skriver onLuk={() => { setHvervOrg(null); svarHverv(false); }} tegn={() => (<>
+      {hvervOrg ? (
+        <HvervSheet organisation={hvervOrg} kilder={redaktionAux?.kildeListe ?? []}
+          onClose={() => setHvervOrg(null)}
+          onGem={(v) => new Promise<boolean>((resolve, reject) => {
+            hvervSvar.current = { svar: resolve, afvis: reject };
+            setPending({ art: 'tilfoejEmbede', subjektType: 'person', subjektId: id!, payload: {
+              organisationId: hvervOrg.id, rolle: v.rolle, periodeRaw: v.periode, naevntSom: v.naevntSom,
+              sourceId: v.sourceId, sideTrykt: v.sideTrykt, citat: v.citat } });
+          })} />
+      ) : null}
+      </>)} />
       <SektionGraense navn="Upload" skriver onLuk={() => setUploadSheetOpen(false)}>
         {uploadSheetOpen ? (
           <MediaUploadSheet
@@ -902,42 +974,58 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           />
         ) : null}
       </SektionGraense>
-      <SektionGraense navn="Gem ændringen" skriver onLuk={() => setPending(null)}>
+      <SektionGraense navn="Gem ændringen" skriver onLuk={() => { setPending(null); svarHverv(false); }}>
       <SkrivePreviewSheet
         change={pending}
-        onClose={() => setPending(null)}
+        onClose={() => { setPending(null); svarHverv(false); }}
         // Et fejlet gem kan være nået frem, uden at svaret kom tilbage: spørg databasen, hvad der står.
         onError={() => { if (pending?.art === 'setPrivat') genhentPrivat(); }}
+        onUafklaret={(gemt) => {
+          if (gemt && pending?.art === 'opretStory') {
+            setStoryEditor((d) => (d?.kilder.length ? { ...d, uafklaret: false, gemtUdenId: true } : null));
+          } else if (pending?.art === 'opretStory' || pending?.art === 'redigerStory' || pending?.art === 'setStoryKilder') {
+            setStoryEditor((d) => d && { ...d, uafklaret: true });
+          }
+          if (pending?.art === 'opretFakta' && pending.felt === addFelt) {
+            setAddUafklaret(!gemt);
+            if (gemt) { setAddFelt(null); setAddScratch({ vaerdi: '', kilde: '' }); }
+          }
+          if (pending?.art === 'tilfoejEmbede') {
+            hvervSvar.current?.afvis(new Error('Vi fik intet svar. Gem igen: står hvervet der allerede, bliver det ikke gemt to gange.'));
+            hvervSvar.current = null;
+          }
+          genhentEfterSkrivning(pending, true);
+        }}
         onApplied={async (result) => {
           const applied = pending;
-          if (applied?.art === 'setPrivat') genhentPrivat();
+          if (applied?.art === 'tilfoejEmbede') { setHvervOrg(null); svarHverv(true); }
           const storageWarning = applied?.art === 'udrensMedia'
             ? await cleanupUdrensStorage(result, async (bucket, stier) => {
                 if (!supabase) return { error: { message: 'Supabase ikke konfigureret' } };
                 return supabase.storage.from(bucket).remove(stier);
               })
             : null;
-          // Genindlæsningerne kasserer selv ældre svar; en fejl vises i sektionen med »Prøv igen«.
-          void evH.genhent();
-          void haendelserH.genhent();
-          void storiesH.genhent();
-          void markeringH.genhent();
-          setForaeldreReload((k) => k + 1);
-          void relationerH.genhent();
-          void familieH.genhent();
-          void sammeSomH.genhent();
-          if (['uploadMedia','opdaterMedia','genopretMedia','mediaRettigheder','fjernMedia','sletRelation','tilknytMedia','erstatMediaFil','udrensMedia','saetPortraet'].includes(applied?.art ?? '')) {
-            void refreshMedia();
+          genhentEfterSkrivning(applied);
+          if (applied?.art === 'opretFakta' && applied.felt === addFelt) {
+            setAddFelt(null); setAddScratch({ vaerdi: '', kilde: '' }); setAddUafklaret(false);
           }
           if ((applied?.art === 'opretStory' || applied?.art === 'redigerStory') && storyKilderEfterGem) {
             const storyId = applied.storyId ?? Number(result);
             setStoryKilderEfterGem(null);
             if (Number.isFinite(storyId)) {
+              // Historien findes nu: et nyt gem af udkastet skal rette den, ikke oprette en til.
+              const liste = (kilder: StoryDraft['kilder']) => JSON.stringify(kilder.map((k) => [k.sourceId, k.side.trim()]));
+              const gemte = stories.find((s) => s.id === storyId)?.kilder ?? [];
+              const aendret = liste(storyKilderEfterGem) !== liste(gemte.map((k) => ({ sourceId: k.sourceId, side: k.side ?? '' })));
+              setStoryEditor((d) => d && { ...d, storyId, uafklaret: false, kilderMangler: aendret });
               setPending({ art: 'setStoryKilder', subjektType: 'person', subjektId: id!, storyId,
                 kilder: storyKilderEfterGem.map((k) => ({ sourceId: k.sourceId,
                   ...(k.side.trim() ? { side: k.side.trim() } : {}) })) });
               return;
             }
+          }
+          if (applied?.art === 'opretStory' || applied?.art === 'redigerStory' || applied?.art === 'setStoryKilder') {
+            setStoryEditor(null);
           }
           setPending(null);
           if (storageWarning) Alert.alert('Storage-advarsel', storageWarning);
@@ -952,6 +1040,12 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           onDeleted={() => {
             setConfirmDeleteOpen(false);
             router.back();
+            void genindlaesRedaktion(); // ellers står den slettede person stadig i listerne
+          }}
+          onUafklaret={() => {
+            setConfirmDeleteOpen(false);
+            router.back();
+            void genindlaesRedaktion(undefined, { uafklaret: true });
           }}
         />
       ) : null}
@@ -960,8 +1054,10 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   );
 }
 
-function StoryEditorSheet({ draft, sources, onChange, onClose, onGem }: {
+function StoryEditorSheet({ draft, sources, skjult, onChange, onClose, onGem }: {
   draft: StoryDraft;
+  /** Forhåndsvisningen er åben (kun én native Modal ad gangen). */
+  skjult: boolean;
   sources: { id: string; titel: string; slags: string; udgave: string }[];
   onChange: (draft: StoryDraft) => void;
   onClose: () => void;
@@ -971,7 +1067,7 @@ function StoryEditorSheet({ draft, sources, onChange, onClose, onGem }: {
   const setKilde = (index: number, value: Partial<StoryDraft['kilder'][number]>) =>
     onChange({ ...draft, kilder: draft.kilder.map((k, i) => i === index ? { ...k, ...value } : k) });
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={!skjult} transparent animationType="slide" onRequestClose={onClose}>
       <View style={storySheetStyles.backdrop}>
         <View style={storySheetStyles.sheet}>
           <View style={storySheetStyles.header}>
@@ -979,6 +1075,19 @@ function StoryEditorSheet({ draft, sources, onChange, onClose, onGem }: {
             <Pressable onPress={onClose}><BtnLabel color={Colors.inkMuted}>Luk</BtnLabel></Pressable>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled">
+            {draft.gemtUdenId ? (
+              <Body size={12} color={Colors.danger} style={{ marginBottom: 8 }}>
+                Historien er gemt, men kilderne her er ikke gemt. Notér dem, luk, og åbn historien fra listen for at tilføje dem.
+              </Body>
+            ) : draft.uafklaret ? (
+              <Body size={12} color={Colors.danger} style={{ marginBottom: 8 }}>
+                Vi fik intet svar. Se efter på listen, om historien er der, før du gemmer igen. Er den der, så kontrollér kilderne.
+              </Body>
+            ) : draft.kilderMangler ? (
+              <Body size={12} color={Colors.danger} style={{ marginBottom: 8 }}>
+                Teksten er gemt, men kildelisten her er ikke gemt. Tryk »Gem historie« for at gemme den.
+              </Body>
+            ) : null}
             <TextInput style={storySheetStyles.input} value={draft.titel} placeholder="Titel (valgfri)"
               placeholderTextColor={Colors.inkMuted} onChangeText={(titel) => onChange({ ...draft, titel })} />
             <TextInput style={[storySheetStyles.input, storySheetStyles.textarea]} value={draft.tekst}
@@ -1020,7 +1129,7 @@ function StoryEditorSheet({ draft, sources, onChange, onClose, onGem }: {
               onPress={() => onChange({ ...draft, kilder: [...draft.kilder, { sourceId: Number(sources[0].id), side: '' }] })}>
               <BtnLabel color={Colors.bordeaux}>+ Kilde</BtnLabel>
             </Pressable>
-            <Pressable disabled={!draft.tekst.trim()} style={[storySheetStyles.saveButton, !draft.tekst.trim() && { opacity: 0.45 }]} onPress={onGem}>
+            <Pressable disabled={!draft.tekst.trim() || draft.gemtUdenId} style={[storySheetStyles.saveButton, (!draft.tekst.trim() || draft.gemtUdenId) && { opacity: 0.45 }]} onPress={onGem}>
               <BtnLabel color="#fff">Gem historie</BtnLabel>
             </Pressable>
           </ScrollView>

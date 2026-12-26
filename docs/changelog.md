@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026-12-25 — Redaktøren kan rette fra den side, læserne ser (#552 etape 2d)
+
+- På en personside har redaktører nu kontakten »Ret denne side«. Slås den til, står der »Ret« ved linjerne: fakta, embeder, besiddelser, vielser,
+  biografi og billeder. Et tryk åbner arbejdsbordet på netop den linje, og »Tilbage til siden« fører tilbage til samme udgave.
+- Ved leveår, statuslinje og slægtskab står »Hvor kommer det fra?«, som viser, hvad de bygger på.
+- Øvetilstand holder nu, når redaktøren går ud på personsiden og tilbage igen, indtil den slås fra, eller redaktøren logger ud.
+- Noget rettes stadig i de gamle skærme, på telefon står der så »Rettes på computer«.
+- Det er kun for redaktører. Læserne og medlemmerne mærker intet, og der er ikke ændret i databasen. Appen får det senere (#781).
+
+## 2026-12-26 — Et tabt svar giver ikke længere to ens personer fra telefonen (#860 R39-02)
+
+Gik svaret på en oprettelse tabt, kunne redaktøren trykke »Prøv igen« og få personen to gange. Nu mærker appen hvert gem med en nøgle, som
+hjemmesiden allerede gør. Kommer der intet svar, spørger appen selv databasen, om posten blev gemt, og opretter kun igen, når den ikke gjorde.
+Det gælder personer, godser, kilder, organisationer, oplysninger, historier, ægteskaber, børn og relationer. Databasen er ikke ændret.
+
+## 2026-12-25 — Læsereglen for fakta følger konklusionens status
+
+Databaseændring. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, i prod 26/12 ([§115](database-historik.md)).
+
+## 2026-12-25 — Hastighedsarbejdet er færdigt for nu (#622)
+
+Den nye app er installeret og prøvet på projektejerens telefon, og login er prøvet på hjemmesiden. Målt på hjemmesiden på en telefon med langsomt net
+hopper siderne typisk ikke (CLS højst 0,04 i median). Forsiden og »Er vi i familie?« med to valgte personer når ikke målet på 2,5 s; tallene står i #622.
+Færdigbyggede sider og en løsning for mange flere slægter venter, se [beslutningen](decisions.md).
+
+## 2026-12-25 — Et rettet navn eller årstal vises med det samme i telefonens redaktion (#860 R39-10)
+
+Telefonen viste det gamle navn, til appen blev genstartet. Nu hentes redaktionens data igen efter hvert gem på en person, efter en fortrydelse og
+efter en sletning, også når svaret på et gem går tabt.
+Det gælder også »Til gennemsyn« på forsiden og navnene i sletteboksen. Tekst, der ikke er gemt, bliver stående imens. Kan data ikke hentes, siger appen det og tilbyder »Prøv igen«.
+
+## 2026-12-25 — Tre huller i redaktionen lukket (etape 2e, #552)
+
+Intet er ændret i databasen. Læsere mærker intet.
+
+- Stedet for en vielse eller skilsmisse kan skiftes direkte fra familiearket på web.
+- Et ejerforholds rolle og periode kan rettes fra godsets side på web. Her rettes kun læsefejl.
+- Appen kan tilføje et hverv fra personsiden med organisation, rolle, kilde og bogens ordlyd. Det kan prøves i øvetilstand først.
+- Mister appen forbindelsen, eller kommer der intet svar, står det nu på dansk. Appen siger, at vi ikke ved, om ændringen er gemt, og henter siden igen,
+  når du lukker beskeden. Et billede, der ikke kan sendes, låser ikke længere appen.
+- Endnu ikke i appen: skift af vielsessted og ret af ejerforhold (etape 7, #781).
+
 ## 2026-12-25 — Et rettet navn eller årstal vises med det samme i webredaktionen (#860 R39-10)
 
 Rettede redaktøren en persons navn eller årstal, viste listen, overskriften og sletteboksen det gamle, til siden blev genindlæst. Nu hentes personens
