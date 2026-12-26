@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { logIndSomRedaktoer, mockRedaktion, personKreds, SAMLET, tilfoejSamletPerson, type RedMock } from './fixtures';
+import { logIndSomRedaktoer, medPersonside, mockRedaktion, SAMLET, tilfoejSamletPerson, type RedMock } from './fixtures';
 
 // Hele vejen (#552, etape 2c, spec 2026-12-23 §6.1): redaktøren giver en bedre begravelsesdato på den samlede side, og læserne ser
 // den på personsiden under bogens ord, uanset udgaven. En registreret kilde ses, redaktørens note aldrig. Alle Supabase-kald er mocket, og personen, datoerne og kilden er opdigtede.
@@ -34,18 +34,6 @@ function tilladRet(mock: RedMock): void {
     t.conclusion = t.conclusion.map((k) => (k.target_type === 'fact' && k.target_id === BEGRAVELSE.ny ? { ...k, valgt_assertion_id: NY_PAASTAND } : k));
     return { body: { ny_assertion_id: NY_PAASTAND, citation_id: 900700 } };
   };
-}
-
-// Det, personsiden læser ud over redaktionens skærme: det samlede kald, regnet af prøvens egne tabeller, og tre tomme tabeller.
-async function medPersonside(page: Page, mock: RedMock): Promise<void> {
-  Object.assign(mock.tabeller, { bookmark: [], coat_of_arms: [], slaegt: [] });
-  await page.route('**/rest/v1/rpc/public_person_kreds', (route) => {
-    const t = mock.tabeller;
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(personKreds(route, {
-      person: t.person as { id: number }[], family_member: t.family_member, source: t.source, koordinater: mock.koordinater,
-      sammeSom: t.relation.filter((r) => r.rolle === 'samme_som') as { subjekt_id: number; objekt_id: number }[],
-    })) });
-  });
 }
 
 const oplysning = (page: Page): Locator => page.getByText(`Redaktionens oplysning: ${DATO.redaktionens}`, { exact: true });

@@ -1,6 +1,6 @@
 // Vagt om det byggede (#622 trin 4). Kør efter `npm run build -w web`: node --test web/scripts/byg.test.mjs
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -63,4 +63,14 @@ test('sidefilerne i index.html findes, og personsiden er blandt dem', (t) => {
   for (const filer of Object.values(sider)) for (const f of filer) assert.ok(existsSync(`${dist}assets/${fil(f)}`), f);
   const person = sider.person.map(fil);
   t.diagnostic(`personsiden: ${person.length} filer, ${kB(person.reduce((n, f) => n + gz(f), 0))} (${person.map((f) => `${f} ${kB(gz(f))}`).join(', ')})`);
+});
+
+test('»Ret« (#552) er sin egen fil, som hverken index.html eller en gæsts personside henter', () => {
+  const lag = readdirSync(`${dist}assets`).filter((f) => /^RetLag-.*\.js$/.test(f));
+  assert.equal(lag.length, 1, `RetLag-filer: ${lag.join(', ') || 'ingen'}`);
+  const sider = JSON.parse(uHtml(attr((html.match(/<meta\b[^>]*>/g) ?? []).find((m) => attr(m, 'name') === 'daa-sidefiler'), 'content')));
+  const hentes = new Set(app);
+  for (const f of sider.person.map(fil)) if (f.endsWith('.js')) medImports(f, hentes);
+  assert.ok(!html.includes(lag[0]), 'index.html peger på RetLag');
+  assert.ok(!hentes.has(lag[0]), 'RetLag hentes med personsiden');
 });

@@ -16,6 +16,14 @@ const estates: GodsRef[] = [
 ];
 
 describe('godserTilVisning', () => {
+  it('samler relationernes id\'er for alle rækker i linjen, også dem hvis periode allerede står der', () => {
+    const g = [
+      { ...e('9', 'Eksempelgård', '1712–38', '80'), relationIds: ['-1'] },
+      { ...e('9', 'Eksempelgård', '1712-1738', '80'), relationIds: ['-2', '-1'] },
+      e('9', 'Eksempelgård', '1755–', '80'),
+    ];
+    expect(godserTilVisning(g, null, [], null)).toEqual([{ id: '9', navn: 'Eksempelgård', perioder: '1712–38, 1755–', relationIds: ['-1', '-2'] }]);
+  });
   it('valgt udgave: kun dens godser; samme gods én gang med alle perioder', () => {
     expect(godserTilVisning(estates, input, udgaver, '2')).toEqual([
       { id: '1', navn: 'Christianssæde', perioder: '1700-10, 1720-30' },
