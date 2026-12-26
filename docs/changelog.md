@@ -6,7 +6,7 @@
   i en trykt årbog. Nu står årsagen i boksen, før redaktøren klikker, og knappen er slået fra. Den fulde sletning (»Slet helt«) kan stadig bruges.
 - Gælder hjemmesiden og telefonen. Koblinger og forslag bliver stående; de er en del af dokumentationen.
 - Forhåndsvisningen og sletningen bruger nu samme regel i databasen, og en kontrol bliver rød, hvis en ny tabel kan spærre uden at stå i reglen.
-  Virker først, når databaseblokken `slet-spaerring` er i prod.
+  I prod 26/12 ([§122](database-historik.md)).
 
 ## 2026-12-26 — En besiddelse står kun under ejerens egen slægt
 
