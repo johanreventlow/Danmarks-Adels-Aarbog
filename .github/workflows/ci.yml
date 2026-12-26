@@ -1142,8 +1142,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.db == 'true'
     runs-on: ubuntu-latest
-    # Egne jobs (#883): prøverne gemmer og kopierer baser mange gange. I writer-jobbet tog de over 45 min på GitHub, hvor
-    # databasen venter på disken ved hver commit; lokalt uden den ventetid 22 min i alt. Samtidigheden har sin egen maskine.
+    # Egne jobs (#883): i writer-jobbet nåede prøverne ikke at blive færdige på 45 min. De bygger og kopierer mange baser, og GitHubs
+    # PostgreSQL oversætter store forespørgsler (JIT), hvad Homebrews ikke gør. Samtidigheden har sin egen maskine.
     timeout-minutes: 45
     services:
       postgres:
@@ -1156,13 +1156,14 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - name: Skriv ikke hver commit helt ned på disken (engangsbase)
+      - name: Hent prods SQL (kun det ene commit; hele historikken hentes kun i writer-jobbet)
+        run: git fetch -q --depth=1 origin "$(sed -nE 's/.*PROD_SQL=([0-9a-f]{40}).*/\1/p' tests/sql/test-bogtekst-upgrade.sh | head -1)"
+      - name: Hurtig engangsbase (ingen JIT, ingen ventetid på disken)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Sletningens fem indgange har selv `SET jit = off`; prøverne kalder også de indre funktioner direkte.
         run: |
-          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET full_page_writes = off" \
-            -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET jit = off" -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
       - name: Sletning af bogens tekst · opgradering fra prods skema, tilbagerulning og fuld verify; læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har. Første trin er
@@ -1195,13 +1196,12 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - name: Skriv ikke hver commit helt ned på disken (engangsbase)
+      - name: Hurtig engangsbase (ingen JIT, ingen ventetid på disken)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Sletningens fem indgange har selv `SET jit = off`; prøverne kalder også de indre funktioner direkte.
         run: |
-          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET fsync = off" -c "ALTER SYSTEM SET full_page_writes = off" \
-            -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET jit = off" -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
       - name: Sletning af bogens tekst · samtidighed, begge rækkefølger (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
         run: bash tests/sql/test-bogtekst-samtidig.sh ci_btsam

@@ -85120,7 +85120,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog,
 $bogtekst_kildetekst_svar$;
 
 CREATE OR REPLACE FUNCTION public.red_slet_kildetekst_preview(p_person_id bigint, p_personaer uuid[], p_hele_poster uuid[], p_fund jsonb)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $red_slet_kildetekst_preview$
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private SET jit = off AS $red_slet_kildetekst_preview$
 DECLARE v_personaer uuid[]; v_poster uuid[]; v_fund jsonb; v_alle uuid[];
 BEGIN
   IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
@@ -85133,7 +85133,7 @@ $red_slet_kildetekst_preview$;
 
 -- Låseordenen er personsletningens (L0-L13 i red_slet_person_helt) uden person-, familie- og medielåsene.
 CREATE OR REPLACE FUNCTION public.red_slet_kildetekst(p_person_id bigint, p_personaer uuid[], p_hele_poster uuid[], p_fund jsonb, p_preview_sha256 text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $red_slet_kildetekst$
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private SET jit = off AS $red_slet_kildetekst$
 DECLARE v_personaer uuid[]; v_poster uuid[]; v_fund jsonb; v_alle uuid[]; v_laas jsonb; v_plan jsonb; v_preview jsonb; v_kilde bigint;
 BEGIN
   PERFORM set_config('lock_timeout','5s',true);
@@ -85175,7 +85175,7 @@ $red_slet_kildetekst$;
 -- offentlig række og dens log kan redaktøren læse i forvejen, og den vises også, når den ikke kan dækkes. Kun paastand_korrektion har ingen
 -- anden læsevej: den må ikke høre til en umærket kilde, medmindre dens påstand er udgivet fra en fortolkning i en mærket. Skriver intet.
 CREATE OR REPLACE FUNCTION public.red_slet_kildetekst_uddrag(p_fund jsonb)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $red_slet_kildetekst_uddrag$
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private SET jit = off AS $red_slet_kildetekst_uddrag$
 DECLARE f record; v_tabel text; v_rod text; v_sti text[]; v_tekst text; v_ud jsonb:='[]';
 BEGIN
   IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
@@ -85922,7 +85922,7 @@ $purge_preview$;
 REVOKE ALL ON FUNCTION private.person_purge_preview_fra_plan(bigint,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION public.red_slet_person_helt_preview(p_person_id bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, public, private AS $purge_preview$
+SET search_path = pg_catalog, public, private SET jit = off AS $purge_preview$
 DECLARE v_plan jsonb;
 BEGIN
   IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
@@ -85975,7 +85975,7 @@ SELECT jsonb_build_object(
 $$;
 CREATE OR REPLACE FUNCTION public.red_slet_person_helt(p_person_id bigint,p_preview_sha256 text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
-SET search_path = pg_catalog, public, private AS $purge_execute$
+SET search_path = pg_catalog, public, private SET jit = off AS $purge_execute$
 DECLARE
   v_laas jsonb; v_nu jsonb; v_historik jsonb; v_plan jsonb; v_preview jsonb; v_delete jsonb;
   v_saet bigint[]; v_saet_nu bigint[]; v_medier bigint[]; v_medier_nu bigint[]; v_people bigint[]; v_deleted jsonb;

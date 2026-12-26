@@ -17444,11 +17444,11 @@ BEGIN
     ('private.reject_reimport_case_event_mutation()','e9bade0c2ddb5270efe7c350ec596cdc','search_path=pg_catalog, public, private',true,false),
     ('private.reject_reimport_writer_mutation()','13b3d84f5be96f4d539147bde6a8b2f3','search_path=pg_catalog, public, private',true,false),
     ('private.validate_narrative_legacy_publication()','48b2cda37ea3f47177906e89fdf9d9f0','search_path=pg_catalog',false,false),
-    ('public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)','9d6cd3534103b030cb347cd3f5f916f5','search_path=pg_catalog, public, private',true,true),
-    ('public.red_slet_kildetekst_preview(bigint,uuid[],uuid[],jsonb)','f61471647b658139dc1b47ea8c451492','search_path=pg_catalog, public, private',true,true),
-    ('public.red_slet_kildetekst_uddrag(jsonb)','0388fba0a93c89aa5f63d09fe869b7a4','search_path=pg_catalog, public, private',true,true),
-    ('public.red_slet_person_helt(bigint,text)','54efeba970750185f9485114957ba5e0','search_path=pg_catalog, public, private',true,true),
-    ('public.red_slet_person_helt_preview(bigint)','4e53759e79693a3f5c836ab8a6bc97fd','search_path=pg_catalog, public, private',true,true)
+    ('public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)','9d6cd3534103b030cb347cd3f5f916f5','search_path=pg_catalog, public, private, jit=off',true,true),
+    ('public.red_slet_kildetekst_preview(bigint,uuid[],uuid[],jsonb)','f61471647b658139dc1b47ea8c451492','search_path=pg_catalog, public, private, jit=off',true,true),
+    ('public.red_slet_kildetekst_uddrag(jsonb)','0388fba0a93c89aa5f63d09fe869b7a4','search_path=pg_catalog, public, private, jit=off',true,true),
+    ('public.red_slet_person_helt(bigint,text)','54efeba970750185f9485114957ba5e0','search_path=pg_catalog, public, private, jit=off',true,true),
+    ('public.red_slet_person_helt_preview(bigint)','4e53759e79693a3f5c836ab8a6bc97fd','search_path=pg_catalog, public, private, jit=off',true,true)
     -- SYNK SLUT summer
   ) AS p(sig,body_md5,config,definer,klient) LOOP
     v_oid:=to_regprocedure(r.sig);

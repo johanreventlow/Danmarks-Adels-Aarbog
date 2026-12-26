@@ -122,9 +122,10 @@ class Funktion:
     @property
     def indstillinger(self):
         m = re.search(r"SET\s+search_path\s*(?:=|TO)\s*([a-z_]+(?:\s*,\s*[a-z_]+)*)", self.hoved)
-        if not m or len(re.findall(r"\bSET\s", self.hoved)) != 1:
-            fejl(f"{self.signatur}: forventede netop ét SET search_path")
-        return "search_path=" + ", ".join(re.split(r"\s*,\s*", m[1]))
+        jit = bool(re.search(r"\bSET\s+jit\s*=\s*off\b", self.hoved))
+        if not m or len(re.findall(r"SET\s", self.hoved)) != 1 + jit:
+            fejl(f"{self.signatur}: forventede netop ét SET search_path og højst SET jit = off")
+        return "search_path=" + ", ".join(re.split(r"\s*,\s*", m[1])) + (", jit=off" if jit else "")
 
     @property
     def definer(self):
