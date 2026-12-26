@@ -2,21 +2,25 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
-## BESLUTTET: udgivelsen af et tillæg venter aldrig på ændringsloggen (2026-12-26)
+## BESLUTTET: udgivelsen af et tillæg venter kun på sin første lås (2026-12-26)
 
-- **Problemet:** opgave 1 i [byggeplanen for tillægskernen](superpowers/plans/2026-12-26-tillaegskerne.md) viste, at »flyt barn« og »vælg forældre« åbner
-  ændringsloggen, før de beder om fortryd-låsen. Udgivelsen gør det omvendt. Ventede de på hinanden, afbrød databasen den ene med en fejl (40P01).
-- **Valget:** udgivelsen tager ændringsloggen (`change_set`) og, lige før den, biografiernes poster (`source_record`) uden at vente (`NOWAIT`). Er en af dem
-  optaget, stopper den med `TILLAEG_LAAS_OPTAGET`, før noget er skrevet. Den, der aldrig venter, kan ikke indgå i sådan en ring, heller ikke med funktioner,
-  der kommer senere. Afprøvet med to forbindelser: ingen 40P01, og redaktøren lykkes hver gang.
-- **Prisen:** en gemning eller en læsning af ændringsloggen i netop det øjeblik stopper udgivelsen. Programmet gør derfor selv højst tre forsøg med 5 s pause.
+- **Problemet:** opgave 1 i [byggeplanen for tillægskernen](superpowers/plans/2026-12-26-tillaegskerne.md) viste, at redaktørens handlinger og importerne ikke
+  alle tager databasens låse i samme rækkefølge. Venter udgivelsen på én af dem med en anden lås i hånden, kan de stå og vente på hinanden, og databasen
+  afbryder den ene med en fejl (40P01). Det skete i forsøg med »flyt barn«, »vælg forældre«, biografierne, »Slet helt« og i en ring med tre parter: en import,
+  »flyt barn« og udgivelsen.
+- **Valget:** udgivelsen venter kun på `daa-reimport`, som er dens allerførste lås. Alle andre tager den kun, hvis de er ledige; ellers stopper den med
+  `TILLAEG_LAAS_OPTAGET`, før noget er skrevet. Den, der venter, har altså ikke andet i hånden, og ingen må bede om `daa-reimport` med en anden lås i hånden.
+  Så kan den ikke være med i en ring, uanset hvor mange der er med, og heller ikke med funktioner, der kommer senere. `tests/sql/tillaeg-laase-inventar.py`
+  bliver rød, hvis en funktion i `schema.sql` bryder den regel. Afprøvet med to og tre forbindelser: ingen 40P01, og alle parter lykkes.
+- **Prisen:** en sletning, en fortrydelse, en gemning eller en læsning af ændringsloggen i netop det øjeblik stopper udgivelsen. Programmet gør derfor selv
+  højst tre forsøg med 5 s pause.
+- **Fravalgt:** at vente på fortryd-låsen (P1a) og importrækken (P1) og kun tage resten som forsøg. Det ville standse færre udgivelser, men så skal hver ny ring
+  vurderes for sig; den med tre parter blev først fundet ved en gennemgang.
 - **Et tillæg udgiver ingen biografier** (`TILLAEG_BIOGRAFI`): skjules de, får publiceringsloggen nye rækker hver gang, og så kan en fortrydelse ikke
   godkendes på forhånd.
-- **Fravalgt:** at rette de to funktioner i samme ombæring. Det er rigtigt for risikoen mod `red_fortryd_change_set` (#397 R37B-6), men ændrer redaktørens
+- **Fravalgt:** at rette »flyt barn« og »vælg forældre« i samme ombæring. Det er rigtigt for risikoen mod `red_fortryd_change_set` (#397 R37B-6), men ændrer redaktørens
   funktioner i prod og dækker ikke den næste.
-- **`red_tillaeg_laas` tager alle låsene selv, også importens skriverlås, og først efter fortryd-låsen.** »Slet helt« (`red_slet_person_helt`) tager dem i den
-  orden; tog programmet skriverlåsen først som i dag, kunne de to vente på hinanden. **Fravalgt:** at tage fortryd-låsen som forsøg; så ville enhver
-  sletning eller fortrydelse stoppe udgivelsen. Rækkefølgen prøves mod alle funktioner i `tests/sql/tillaeg-laase-inventar.py`.
+- **`red_tillaeg_laas` tager alle låsene selv, også importens skriverlås.** Tog programmet den pr. manifest som i dag, ville den komme efter ændringsloggen.
 - **Kendt rest:** dagens importer har stadig den omvendte orden og kan give samme fejl mod »Slet helt«, hvis de kører samtidig. Intet skrives halvt (#397 R37B-6).
 
 ## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
