@@ -322,10 +322,10 @@ END $liste1_relation$;
 SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
 INSERT INTO bogtekst_test.trin(navn) VALUES ('liste1_identitet');
 
--- Placering og udgivelse. Direkte: overskriften (en egen forekomst før posterne) og placeringerne; header- og placeringsskriverne hører
--- til 7b's import og er prøvet dér. Overskriften nævner A, også over B's post: ordet skal væk fra begge, når A slettes.
+-- Placering og udgivelse. Direkte: overskriften (en egen forekomst før posterne), placeringerne og importens kopier af dem; header- og
+-- placeringsskriverne hører til 7b's import og er prøvet dér. Overskriften nævner A, også over B's post: vælger redaktøren den, skal ordet væk fra begge.
 DO $liste1_udgivelse$
-DECLARE v_run uuid; v_rend uuid; v_hocc uuid; v_hoved uuid; r record; v_rp uuid; v_pp uuid; v_sha text; v_res jsonb; v_overskrift text:='Zaxaria og hans søskende';
+DECLARE v_run uuid; v_rend uuid; v_hocc uuid; v_hoved uuid; r record; v_rp uuid; v_pp uuid; v_sha text; v_res jsonb; v_overskrift text:='Zaxaria og hans søskende'; v_batch uuid; v_elementer jsonb;
 BEGIN
   SELECT id INTO STRICT v_run FROM private.extraction_run WHERE source_id=-883001 ORDER BY created_at,id LIMIT 1;
   SELECT id INTO STRICT v_rend FROM private.source_rendition WHERE source_id=-883001 AND rendition_key='fixture-r1';
@@ -355,6 +355,19 @@ BEGIN
     PERFORM set_config('app.change_set_id','',true);
     RESET ROLE;
   END LOOP;
+  -- Kopierne, som header_evidence- og record_placement-skriverne lægger i importens hændelser og godkendelse.
+  PERFORM set_config('session_replication_role','replica',true);
+  SELECT e.batch_id INTO STRICT v_batch FROM private.reimport_event e JOIN private.reimport_batch b ON b.id=e.batch_id WHERE b.source_id=-883001 AND e.element_id='source-evidence:L1#1';
+  SELECT jsonb_object_agg(x.noegle,x.v) INTO v_elementer FROM (
+    SELECT 'header-evidence:fixture-hdr:900' AS noegle,jsonb_build_object('run_key','fixture-hdr','rendition_content_sha256',repeat('7',64),'header',jsonb_build_object('kind','header_linje','element_id','header:900','char_from',900,'char_to',900+char_length(v_overskrift),
+        'page_from',10,'page_to',10,'verbatim_text',v_overskrift,'verbatim_sha256',encode(sha256(convert_to(v_overskrift,'UTF8')),'hex'))) AS v
+    UNION ALL SELECT 'record-placement:'||q.record_key,jsonb_build_object('source_record_key',q.record_key,'slaegt_slug','bt','entry_code','A','printed_number',p.printed_number,'generation_local',p.generation_local,'generation_label_raw',p.generation_label_raw,
+        'kuld_label',p.kuld_label,'section_path',to_jsonb(p.section_path),'header_run_key','fixture-hdr','header_char_from',900) FROM private.source_record_placement p JOIN private.source_record q ON q.id=p.source_record_id WHERE q.source_id=-883001) x;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,source_record_key,payload,after_sha256)
+    SELECT v_batch,key,CASE WHEN key LIKE 'header%' THEN 'header_evidence' ELSE 'record_placement' END,value->>'source_record_key',value||jsonb_build_object('result_receipt',jsonb_build_object('status','oprettet')||CASE WHEN key LIKE 'header%' THEN jsonb_build_object('occurrence_id',v_hocc,'observation_id',v_hoved)
+        ELSE jsonb_build_object('placement_id',(SELECT p.id FROM private.source_record_placement p JOIN private.source_record q ON q.id=p.source_record_id WHERE q.source_id=-883001 AND q.record_key=value->>'source_record_key')) END),repeat('8',64) FROM jsonb_each(v_elementer);
+  INSERT INTO private.reimport_authorization SELECT (jsonb_populate_record(a,jsonb_build_object('id',gen_random_uuid(),'nonce',gen_random_uuid(),'manifest_sha256',repeat('9',64),'authorized_elements',v_elementer))).* FROM private.reimport_authorization a WHERE a.source_id=-883001 AND a.authorized_elements ? 'source-evidence:L1#1';
+  PERFORM set_config('session_replication_role','origin',true);
 END $liste1_udgivelse$;
 SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
 INSERT INTO bogtekst_test.trin(navn) VALUES ('liste1_udgivet');

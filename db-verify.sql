@@ -3261,8 +3261,9 @@ DECLARE
     'public.red_slet_person_preview(bigint)'::regprocedure,
     'public.red_slet_person_helt(bigint,text)'::regprocedure,
     'public.red_slet_person_helt_preview(bigint)'::regprocedure,
-    to_regprocedure('public.red_slet_kildetekst(uuid[],uuid[],text)'),  -- bogtekst-sletning (#883), defineres sidst
-    to_regprocedure('public.red_slet_kildetekst_preview(uuid[],uuid[])'),  -- bogtekst-sletning (#883)
+    to_regprocedure('public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)'),  -- bogtekst-sletning (#883), defineres sidst
+    to_regprocedure('public.red_slet_kildetekst_preview(bigint,uuid[],uuid[],jsonb)'),  -- bogtekst-sletning (#883)
+    to_regprocedure('public.red_slet_kildetekst_uddrag(jsonb)'),  -- bogtekst-sletning (#883)
     to_regprocedure('public.red_person_navn_i_log(bigint)'),  -- person-navn-i-log (#783), defineres sidst
     to_regprocedure('public.red_rens_navn_i_log(bigint,text[])'),  -- navn-rens (#783 trin 2), defineres sidst
     'public.red_slettede_personer(integer)'::regprocedure,
@@ -13634,7 +13635,7 @@ BEGIN
     (16,$re$PERFORM private.lock_family_rows\(ARRAY\[p_person_id\]\);$re$),
     (17,$re$PERFORM 1 FROM public.media WHERE id=ANY\(v_medier\) ORDER BY id FOR UPDATE;$re$),
     (18,$re$v_nu\s*:=\s*private.person_purge_laasemaengder\(p_person_id\);$re$),
-    (19,$re$v_preview\s*:=\s*private.person_purge_preview_fra_plan\(p_person_id,v_plan\);$re$)
+    (19,$re$v_preview\s*:=\s*private.person_purge_preview_fra_plan\(p_person_id,v_plan,v_bogplan\);$re$)
   ) x(n,pattern) ORDER BY n LOOP
     v_position:=regexp_instr(v_body,r.pattern,1,1,0,'i');
     IF v_position IS NULL OR v_position<=v_previous OR regexp_count(v_body,r.pattern,1,'i')<>1 THEN
@@ -16773,7 +16774,7 @@ BEGIN
     ('public.red_register_identity_control_run(uuid,text)','6b2f9913e3c426133f960064cdb47732','search_path=pg_catalog, public, private, extensions',true),
     ('private.check_family_corroboration(uuid,bigint,integer,text,jsonb)','98638c51794c5bc2a82b18bead81ea3b','search_path=pg_catalog, public, private',false),
     ('private.spouse_exception_projection(bigint)','b4c88e7fc2511c661e32bf63fd1122eb','search_path=pg_catalog, public, private',false),
-    ('private.person_purge_preview_fra_plan(bigint,jsonb)','431c2db46d46f77c40b4f8362768feae','search_path=pg_catalog, public, private',false)
+    ('private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)','7d23204c17dea3e5e8eb3a555f28d8c9','search_path=pg_catalog, public, private',false)
   ) AS x(sig,md5,cfg,klient) LOOP
     v_proc:=to_regprocedure(r.sig);
     IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % mangler',r.sig; END IF;
