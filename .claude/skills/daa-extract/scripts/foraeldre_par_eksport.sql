@@ -26,6 +26,13 @@
 --                          records, der allerede har en private.source_record_placement (en genkørsel efter S4).
 --   -v source_id=<n>     : records = ALLE records i kilden med accepteret anker, undtagen dem, en creation_import
 --                          har INSERT'et (Reventlow-regressionen: den gamle kilde). Output har "source_id".
+--   -v flok=1            : kun for en udgave, hvis børnehenvisninger peger på en hel flok (»Børn: Sjette Slægtled II«, »Søn:«). Klausulen er
+--                          børneordet og resten af sætningen, læst af private.relation_child_ref_flok; det, der ikke kan læses, får ref null.
+--                          Output har "form":"flok", og hver record også forekomstens længde og sha256 (et erklæret pars belæg bindes til dem).
+\if :{?flok}
+\else
+  \set flok 0
+\endif
 \if :{?import_id}
   \set mode import
   \set source_id 0
@@ -57,8 +64,13 @@ m AS (
     SELECT g.m[1] AS frag, g.ord
     FROM (SELECT mm.m, mm.ord
           FROM regexp_matches(rec.t,
+\if :flok
+            '(?<![[:alnum:]])((?:Børn|Sønner|Døtre|Søn|Datter)\s*(?:[(][?][)]|[?])?\s*:(?:[^.]{0,80}[^.[:space:]])?)',
+            'g') WITH ORDINALITY AS mm(m, ord)) g
+\else
             '((?:[0-9]+|et|en|to|tre|fire|fem|seks|syv|otte|ni|ti)?\s*(?:børn|barn|søn|sønner|datter|døtre)[^–]*?slægtled,?(?:\s*[IVX]+,)?\s*nr\.\s*[0-9]+(?:\s*[-–]\s*[0-9]+)?)',
             'gi') WITH ORDINALITY AS mm(m, ord)) g
+\endif
   ) x
 ),
 pos AS (
@@ -73,7 +85,11 @@ pos AS (
 ),
 klausul AS (
   SELECT record_key, occurrence_id, char_from, char_from + length(frag) AS char_to,
+\if :flok
+         private.relation_child_ref_flok(frag) AS ref
+\else
          private.relation_child_ref(frag) AS ref
+\endif
   FROM pos
 ),
 -- S3-navne. Record via fortolkning -> observation -> occurrence -> accepteret anker.
@@ -112,6 +128,9 @@ navneliste AS (
 SELECT (jsonb_build_object(
   'records', coalesce((SELECT jsonb_agg(jsonb_build_object('record_key', r.record_key, 'occurrence_id', r.occurrence_id,
                                                       'occurrence_key', r.occurrence_key)
+\if :flok
+        || jsonb_build_object('laengde', length(r.t), 'tekst_sha256', encode(sha256(convert_to(r.t, 'UTF8')), 'hex'))
+\endif
       ORDER BY r.record_key, r.occurrence_id) FROM rec r), '[]'::jsonb),
   'klausuler', coalesce((SELECT jsonb_agg(jsonb_build_object(
       'record_key', k.record_key, 'occurrence_id', k.occurrence_id,
@@ -120,7 +139,11 @@ SELECT (jsonb_build_object(
   's3_navne', coalesce((
     SELECT jsonb_agg(q.n ORDER BY q.n->>'record_key', q.n->>'predicate', q.n->>'interpretation_key', q.n->>'fornavn')
     FROM navneliste q), '[]'::jsonb)
-) || CASE WHEN :'mode' = 'import' THEN jsonb_build_object('import_id', :'import_id',
+)
+\if :flok
+  || '{"form":"flok"}'::jsonb
+\endif
+  || CASE WHEN :'mode' = 'import' THEN jsonb_build_object('import_id', :'import_id',
             'placerede', coalesce((SELECT jsonb_agg(DISTINCT r.record_key ORDER BY r.record_key) FROM rec r
                                     WHERE EXISTS (SELECT 1 FROM private.source_record_placement p
                                                    WHERE p.source_record_id = r.record_id)), '[]'::jsonb))

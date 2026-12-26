@@ -18,10 +18,14 @@ from build_43b_proposal_manifest import (
 from compare_interpretation_proposal_projection import strict_json_loads
 from evidence_extract import predicate_kind
 from evidence_runner import canonical_clause_set, canonical_record_input, partition_record_claims, sha256_text
+import livskrydstjek
 from private_io import write_private_replace
 from reimport_profile import FRASORTER_UKENDTE_TILSTANDE, laes_afvisningsregel, load_profile
+from segment_flok import livsstatus
 
 KLASSE = "interpretation_proposal"
+#: De oplysninger, databasen kræver krydstjekkets svar på, når profilen har valgt uafklarede_forslag.
+LIV = ("person.birth", "person.death", "person.burial")
 KOERSEL = {"foerste": "terra-1", "sol": "sol"}
 
 
@@ -59,8 +63,11 @@ def operation(key, row, rec, profil, runner, model_sha, *, frasorter_ukendt_prae
     # Pakken fryser runnerens gyldige claims. Afvisninger står som tælling i rækken.
     require(not afviste, "S3_RUNNER_OUTPUT_UGYLDIG")
     cited = {c["ordinal"]: c["verbatim_sha256"] for c in rec["clauses"]}
+    krydstjek = "uafklarede_forslag" in profil["writer_config"]
+    tekst = rec["post_verbatim_text"]
+    uafklarede = livskrydstjek.uafklarede(claims, {"tekst": tekst, "liv": livsstatus(tekst)}) if krydstjek else set()
     payload = {}
-    for c in claims:
+    for i, c in enumerate(claims):
         pred, value = c["predicate"], c["value"]
         if pred.startswith("relation.") and uden_modpart(value, profil["no_counterpart_denylist"]):
             continue
@@ -71,6 +78,9 @@ def operation(key, row, rec, profil, runner, model_sha, *, frasorter_ukendt_prae
             "value": value, "confidence": c["confidence"], "persona_role": persona_rolle(pred, roles),
             "cited_clauses": [{"ordinal": o, "verbatim_sha256": cited[o]} for o in ordinals],
         })
+        if krydstjek and pred in LIV and payload[claim_id]["persona_role"] == "principal":
+            require(c.get("source_persona_id"), "S3_KRYDSTJEK_MANGLER")   # krydstjekket ser kun hovedpersonens egne oplysninger
+            payload[claim_id]["uafklaret"] = i in uafklarede
     require(payload, "S3_FORSLAG_MANGLER")
     return {"dependency_class": KLASSE, "element_id": f"interpretation-proposal:{key}",
             "element_key": deterministisk_noegle_tekst(KLASSE, {"record_key": key}),
@@ -131,6 +141,18 @@ def build_manifest(pkg, profil, runner, records, *, import_id, expected_package_
     return manifest
 
 
+def krydstjek_tal(manifest, records):
+    """Kun antal: bekræftede og uafklarede livsoplysninger, og de poster, hvor bogen har en død eller fødsel, udtrækket mangler."""
+    svar = [c["uafklaret"] for op in manifest["operations"] for c in op["claims"] if "uafklaret" in c]
+    tal = {"bekraeftet": svar.count(False), "uafklaret": svar.count(True)}
+    for op in manifest["operations"]:
+        tekst = records[op["source_record_key"]]["post_verbatim_text"]
+        egne = [{"predicate": c["predicate"], "source_persona_id": c["persona_role"] == "principal"} for c in op["claims"]]
+        for kode in livskrydstjek.mangler(egne, {"tekst": tekst, "liv": livsstatus(tekst)}):
+            tal[kode.lower()] = tal.get(kode.lower(), 0) + 1
+    return tal
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("runner-manifest", "runner-input", "profile", "pakke", "out"):
@@ -158,7 +180,9 @@ def main(argv=None):
         return 1
     print(json.dumps({"elementer": len(manifest["operations"]),
                       "manifest_content_sha256": manifest["manifest_content_sha256"],
-                      "preview_sha256": manifest["provenance"]["database_preview_sha256"]}))
+                      "preview_sha256": manifest["provenance"]["database_preview_sha256"],
+                      **({"krydstjek": krydstjek_tal(manifest, source["records"])}
+                         if "uafklarede_forslag" in profil["writer_config"] else {})}))
     return 0
 
 

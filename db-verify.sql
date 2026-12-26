@@ -3264,6 +3264,9 @@ DECLARE
     'public.red_slet_person_preview(bigint)'::regprocedure,
     'public.red_slet_person_helt(bigint,text)'::regprocedure,
     'public.red_slet_person_helt_preview(bigint)'::regprocedure,
+    to_regprocedure('public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)'),  -- bogtekst-sletning (#883), defineres sidst
+    to_regprocedure('public.red_slet_kildetekst_preview(bigint,uuid[],uuid[],jsonb)'),  -- bogtekst-sletning (#883)
+    to_regprocedure('public.red_slet_kildetekst_uddrag(jsonb)'),  -- bogtekst-sletning (#883)
     to_regprocedure('public.red_person_navn_i_log(bigint)'),  -- person-navn-i-log (#783), defineres sidst
     to_regprocedure('public.red_rens_navn_i_log(bigint,text[])'),  -- navn-rens (#783 trin 2), defineres sidst
     'public.red_slettede_personer(integer)'::regprocedure,
@@ -13635,7 +13638,7 @@ BEGIN
     (16,$re$PERFORM private.lock_family_rows\(ARRAY\[p_person_id\]\);$re$),
     (17,$re$PERFORM 1 FROM public.media WHERE id=ANY\(v_medier\) ORDER BY id FOR UPDATE;$re$),
     (18,$re$v_nu\s*:=\s*private.person_purge_laasemaengder\(p_person_id\);$re$),
-    (19,$re$v_preview\s*:=\s*private.person_purge_preview_fra_plan\(p_person_id,v_plan\);$re$)
+    (19,$re$v_preview\s*:=\s*private.person_purge_preview_fra_plan\(p_person_id,v_plan,v_bogplan\);$re$)
   ) x(n,pattern) ORDER BY n LOOP
     v_position:=regexp_instr(v_body,r.pattern,1,1,0,'i');
     IF v_position IS NULL OR v_position<=v_previous OR regexp_count(v_body,r.pattern,1,'i')<>1 THEN
@@ -16144,7 +16147,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('private.import_overgang_startstatus(text)','5abb47a586e5b588cf38d8f9d5c48e07','search_path=pg_catalog',NULL),
     ('private.begin_reimport_kerne(uuid,text,text)','e279ace80215ef1d06ae3668707e04a9','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_undtagelser()','8b0809b74d42b95131e7eb3c66cb21dc','search_path=pg_catalog, public, private',NULL),  -- redaktion-etape1: handling_noegle
+    ('private.person_purge_undtagelser()','2f4e06145917e246f063946e6c702d79','search_path=pg_catalog, public, private',NULL),  -- redaktion-etape1: handling_noegle
     ('public.red_begin_reimport(uuid,text,text)','c12d08e0001606ce74d5cb763b937d4c','search_path=pg_catalog, public, private','authenticated'),
     -- begin_import_kerne erstattes i blokken import-l1b-rester (kørselsvagten IMPORT_BATCH_KOERSEL_AFVIGER) og pinnes i den enhed.
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
@@ -16157,10 +16160,10 @@ BEGIN
     ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
     -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
-    ('private.creation_import_tabelklasse()','a216bf13ab6125ee1c4c9fcbf82bb0bb','search_path=pg_catalog, public, private',NULL),
+    ('private.creation_import_tabelklasse()','240b6cc46d67704cb67b17732919419c','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_inventar()','1012451163fc54d89550794c5f989089','search_path=pg_catalog, public, private',NULL),
-    ('private.reject_evidence_mutation()','63000f2070fecc2f5dfa183c75528dba','search_path=pg_catalog, public, private',NULL),
-    ('private.reject_narrative_publication_event_mutation()','68ff5e900a5e7be33e0d7865b8a66122','search_path=pg_catalog, public, private',NULL),
+    ('private.reject_evidence_mutation()','51c88e084c4fea5ac05335ea7ee318b9','search_path=pg_catalog, public, private',NULL),
+    ('private.reject_narrative_publication_event_mutation()','6f84d3ba7027feeec2866e37d734d2ec','search_path=pg_catalog, public, private',NULL),
     ('private.creation_import_slettetilladte_tabeller()','77e78c992fb35192801e36f2fb227689','search_path=pg_catalog, public, private',NULL),
     ('private.slettetilladelse_tilladt(text,jsonb)','96c99f813e5236f1e1c02a8f800beba4','search_path=pg_catalog, private',NULL),
     ('private.slettetilladelse_giv(text,jsonb)','688d331d58c7107247e3c1344b8bf40f','search_path=pg_catalog, private',NULL),
@@ -16192,8 +16195,8 @@ BEGIN
     -- Fix-runde 4 (N3): manifestvagten undtager DELETE på uforanderlige evidenstabeller og ændres i prod (B55a, B55b); pinnes som de øvrige.
     ('private.person_purge_tilladt(text,jsonb)','d841a95a6117faadad29d571553ad8aa','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_findes(bigint)','6ab751a2c3c42acd6d1664dd033e8133','search_path=pg_catalog, public, private',NULL),
-    ('public.red_slet_person_helt_preview(bigint)','04f087c20fe057f9a46f70e581dfd109','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_slet_person_helt(bigint,text)','198e879ab9d2de5f5e3bb578de95d0d5','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_slet_person_helt_preview(bigint)','4e53759e79693a3f5c836ab8a6bc97fd','search_path=pg_catalog, public, private, jit=off','authenticated'),
+    ('public.red_slet_person_helt(bigint,text)','54efeba970750185f9485114957ba5e0','search_path=pg_catalog, public, private, jit=off','authenticated'),
     -- red_fortryd_change_set pinnes i enheden fortryd-d9-694 (#694), som erstatter dens krop.
     -- Task 15c (B57): importvagten (filter) i de to publiceringsfunktioner, web kalder (prodfunktioner, ACL uændret: kun authenticated).
     ('public.red_publicer_udgave(bigint)','14a6d2e301ab0a50b2617997d5fee51a','search_path=public','authenticated'),  -- redaktion-etape1: kilden som subjekt
@@ -16489,7 +16492,7 @@ BEGIN
     ('private.historik_saet_for_post(text,bigint)','3ba1221c079db203de3e9e4b793c5a0f','search_path=pg_catalog, public, private, enable_nestloop=off, enable_mergejoin=off, enable_memoize=off, jit=off','s',NULL),
     ('private.historik_saet_json(bigint,text,bigint)','fa69a35b5b5ee77a0694d6134e1b728f','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_side_json(bigint[],text,bigint)','2a5f95519704ce8d7e899cd774c49121','search_path=pg_catalog, public, private','s',NULL),
-    ('private.person_purge_undtagelser()','8b0809b74d42b95131e7eb3c66cb21dc','search_path=pg_catalog, public, private','i',NULL),
+    ('private.person_purge_undtagelser()','2f4e06145917e246f063946e6c702d79','search_path=pg_catalog, public, private','i',NULL),
     ('private.relation_oprindelse(bigint)','1a2c0ccb4011a196837ccb07b4d7caf7','search_path=pg_catalog, public, private','s',NULL),
     ('private.relationers_oprindelse(bigint[])','15f036f2a8c77aef2b7d65b0b2810e0a','search_path=pg_catalog, public, private','s',NULL),
     ('public.begin_change_set(text,text,text,bigint)','b8f80fbd23bbc7baa8f0138873a157f4','search_path=public','v',NULL),
@@ -16774,7 +16777,7 @@ BEGIN
     ('public.red_register_identity_control_run(uuid,text)','6b2f9913e3c426133f960064cdb47732','search_path=pg_catalog, public, private, extensions',true),
     ('private.check_family_corroboration(uuid,bigint,integer,text,jsonb)','98638c51794c5bc2a82b18bead81ea3b','search_path=pg_catalog, public, private',false),
     ('private.spouse_exception_projection(bigint)','b4c88e7fc2511c661e32bf63fd1122eb','search_path=pg_catalog, public, private',false),
-    ('private.person_purge_preview_fra_plan(bigint,jsonb)','431c2db46d46f77c40b4f8362768feae','search_path=pg_catalog, public, private',false)
+    ('private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)','7d23204c17dea3e5e8eb3a555f28d8c9','search_path=pg_catalog, public, private',false)
   ) AS x(sig,md5,cfg,klient) LOOP
     v_proc:=to_regprocedure(r.sig);
     IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % mangler',r.sig; END IF;
@@ -17400,3 +17403,172 @@ BEGIN
   RAISE NOTICE 'OK: ugift-union — forholdets art kan rettes af redaktøren alene, og læsekaldene nævner de ugifte familier';
 END $verify_ugift_union$;
 -- END-VERIFY ugift-union
+
+-- BEGIN-VERIFY bogtekst-sletning
+-- ===== Sletning af bogens tekst (#883) =====
+-- Læser kun katalog og de to små tabeller. Adfærden bevises på opdigtede data i tests/sql/test-bogtekst.sh. Listen skrives af
+-- tools/bogtekst-sletning-ddl/synk.py ud fra schema.sql: er en krop rettet dér, så kør scriptet; ret ikke en sum her.
+DO $verify_bogtekst_sletning$
+DECLARE r record; v_oid oid; v_sig text[]:='{}'; v_ud text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    -- SYNK summer
+    ('private.bogtekst_behold_noegler()','c85de127c0de9c4e9e13d36ec4035b44','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_beholdes(text,jsonb)','8747d7c7981a818c93020b9286648676','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_daek(text,int,int)','1043210157370408cc88b118d13092b4','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_daek_json(jsonb,boolean)','f4955c7468b39d01435ec267ded62323','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_daek_strenge(jsonb)','d8c5c8067b46fd740f697324ebd9bfa1','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_daekket_raekke(text,jsonb,jsonb)','e51957338fbaace43b8f0d161ff547ed','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_daekning_tilladt(text,jsonb,jsonb)','d7e757c59cbc7dfcc663eb03cedb193b','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_element_afvises(bigint,jsonb)','6773ab7e24c0986dea913f26f3c2756c','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_element_dele(jsonb)','84c3346623d1fe740f43af0e04aebc9a','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_element_noegler(text,jsonb)','e89f337cfdfecf013a5fed0e503ff0f8','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_er_daekning(text,text)','bef9bc998f2ad9bc7f923855c6bc8dcf','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_er_daekning_json(jsonb,jsonb)','9a31bcddca810c61ae75fb2f6ab9de51','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_er_postnoegle(text)','6d9ccb83e352e33d3483bf62315dd874','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_faste_ord()','dc9a08a99ffbaf735b4b131fe0ce473c','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_find(text,text[])','7add28d55733d413c4c4c3e80f77e417','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_fundliste(jsonb)','c5961d1df21e8908aa33124ab3cbf8e3','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_gyldige_udgivelser(jsonb)','d0d87be4694a04316af0eca95e5ccdd2','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_idliste(uuid[])','4c46c9c634de374177cbfb24785769de','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_import_aaben(uuid)','c62ad88535405e658298889c8145d7c4','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_kan_daekkes(text,jsonb)','7f2769bd6710a2dc52779f1bdab31b1f','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_kilde(text,jsonb)','1a8949085b623cfb3a173808b8ec540a','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_kildetekst_svar(bigint,uuid[],jsonb,uuid[],jsonb)','c3cf6601a3e0d825eb9668513b588c05','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)','3db30232ec8b4f8dd70e066186b0ea69','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_laas_importer(jsonb,text)','e201b4ce5ff51d0ad71041218810693c','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_laas_raekker(jsonb)','ed064e1c743c133f6f66b0e43d460a40','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)','642a2db629bc2573222c3d4ac4e83884','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_laast_plan(uuid[],uuid[],jsonb)','6875ff82e8d5bec0150738aecca4fd78','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_log(text[])','d8a3cc812992eeee6d4681fb0483fb86','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_manifester(jsonb)','813b5fdf87f355beb9bb31f28fecb8ca','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_navneord(text[])','03e736b7f96503e82cb34cb82a13597c','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_normal(text)','86859b2fa2e43d12bb1e4dd8d32611af','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_noter(bigint[],text[])','e8957d52e78153366e703273ff79d315','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_omfang(uuid[],uuid[],boolean)','09391fdf85b039eb71da6ddb13f0eb14','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_overskrift_tager_imod(bigint,text)','93d13b31201c0abfbb620677a0f10709','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_personanavne(uuid[])','72d317adc235ec2bc9ee723d017d43bf','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_plan(uuid[],uuid[],jsonb)','1a4128f5a88220720af896c6f88666c1','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_plan_json(uuid[],uuid[],jsonb)','7c001c29311debe060da055aa7978837','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_plan_sum(jsonb)','95f5c04fca70eeb861ff84de40fa1bdf','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_post_daekket(uuid)','8608286b71d3abe8e698389d6d4330a6','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_post_tager_imod(uuid,text)','442a7a637bb883c87700752cc4f81be8','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_postens_forekomster(uuid)','61f884c8dab934fd029ba53f06c9ed3e','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_preview_fra_plan(bigint,uuid[],jsonb,jsonb)','cb1a9ee050b6665103fc7314b32ad556','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_raekke(text,jsonb)','3d1dbeab5c2e6849097a1c30fbb61808','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_raekkes_kilde(text,jsonb)','fd958c343ebeadad72d82f2dce8c5d61','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_samme_raekke(text)','fa2f39f1c155a61864d2757624c8df40','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_soegenavne(bigint,uuid[])','4be479b016a3e7730fa4e6ed7c4d68f0','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_sorte_felter(text)','1e7b26413c2b36a011f96311b89df26d','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_steder()','c2278fa835274021ae9b6bad5626f5a4','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_udfoer(jsonb)','7c607ad2934516332cba41bdcbbd4a66','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_udgiv_igen(uuid[])','ff3d597bfac65dd9c8e7e5882c291830','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_ukendte_fund(jsonb,jsonb)','847c91b59a1e456e5df3391adf0638c5','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_vaern_godkendelse()','44008cf9ced8f19c0a516adbab664829','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_vaern_indsaet()','99bd8623e9e1bd89e202d5a3f2346dfa','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_valg_proev(bigint,uuid[],uuid[],jsonb,uuid[])','0c95d642606b909a2302efd9124aedd3','search_path=pg_catalog, public, private',true,false),
+    ('private.creation_import_tabelklasse()','240b6cc46d67704cb67b17732919419c','search_path=pg_catalog, public, private',true,false),
+    ('private.person_purge_laasemaengder(bigint)','dcd5bf52429fa40a27f884a14bf96f04','search_path=pg_catalog, public, private',true,false),
+    ('private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)','7d23204c17dea3e5e8eb3a555f28d8c9','search_path=pg_catalog, public, private',true,false),
+    ('private.person_purge_undtagelser()','2f4e06145917e246f063946e6c702d79','search_path=pg_catalog, public, private',true,false),
+    ('private.reject_evidence_mutation()','51c88e084c4fea5ac05335ea7ee318b9','search_path=pg_catalog, public, private',true,false),
+    ('private.reject_narrative_publication_event_mutation()','6f84d3ba7027feeec2866e37d734d2ec','search_path=pg_catalog, public, private',true,false),
+    ('private.reject_reimport_case_event_mutation()','e9bade0c2ddb5270efe7c350ec596cdc','search_path=pg_catalog, public, private',true,false),
+    ('private.reject_reimport_writer_mutation()','13b3d84f5be96f4d539147bde6a8b2f3','search_path=pg_catalog, public, private',true,false),
+    ('private.validate_narrative_legacy_publication()','48b2cda37ea3f47177906e89fdf9d9f0','search_path=pg_catalog',false,false),
+    ('public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)','9d6cd3534103b030cb347cd3f5f916f5','search_path=pg_catalog, public, private, jit=off',true,true),
+    ('public.red_slet_kildetekst_preview(bigint,uuid[],uuid[],jsonb)','f61471647b658139dc1b47ea8c451492','search_path=pg_catalog, public, private, jit=off',true,true),
+    ('public.red_slet_kildetekst_uddrag(jsonb)','0388fba0a93c89aa5f63d09fe869b7a4','search_path=pg_catalog, public, private, jit=off',true,true),
+    ('public.red_slet_person_helt(bigint,text)','54efeba970750185f9485114957ba5e0','search_path=pg_catalog, public, private, jit=off',true,true),
+    ('public.red_slet_person_helt_preview(bigint)','4e53759e79693a3f5c836ab8a6bc97fd','search_path=pg_catalog, public, private, jit=off',true,true)
+    -- SYNK SLUT summer
+  ) AS p(sig,body_md5,config,definer,klient) LOOP
+    v_oid:=to_regprocedure(r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — % mangler',r.sig; END IF;
+    v_sig:=v_sig||v_oid::regprocedure::text;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid)<>1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — % findes i mere end én form',r.sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND md5(p.prosrc)=r.body_md5 AND p.prosecdef=r.definer AND array_to_string(p.proconfig,', ')=r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — % har afvigende krop, SECURITY eller search_path',r.sig;
+    END IF;
+    IF ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol,v_oid,'EXECUTE'))
+         IS DISTINCT FROM (CASE WHEN r.klient THEN ARRAY['authenticated'] ELSE '{}' END)
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_oid AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — % har afvigende EXECUTE',r.sig;
+    END IF;
+  END LOOP;
+  -- Ingen bogtekst-funktion uden for listen, og klienterne kan kun kalde sletningens tre indgange og personsletningens to.
+  SELECT string_agg(p.oid::regprocedure::text,', ') INTO v_ud FROM pg_proc p
+   WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace) AND p.proname ~ '^(bogtekst_|red_slet_kildetekst)' AND NOT p.oid::regprocedure::text=ANY(v_sig);
+  IF v_ud IS NOT NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — ukendte funktioner: %',v_ud; END IF;
+  -- Beviset skrives kun af selve dækningen, og mærket på en kilde sættes aldrig af en funktion.
+  IF (SELECT string_agg(DISTINCT p.proname,',') FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace)
+        AND p.prosrc ~* '(insert\s+into|update|delete\s+from|merge\s+into|truncate(\s+table)?|copy)\s+(only\s+)?(private\.)?"?bogtekst_tilladelse') IS DISTINCT FROM 'bogtekst_udfoer' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — andre end bogtekst_udfoer skriver i private.bogtekst_tilladelse';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace)
+        AND p.prosrc ~* '(insert\s+into|update|delete\s+from|merge\s+into|truncate(\s+table)?|copy)\s+(only\s+)?(private\.)?"?bogtekst_sletbar') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — en funktion skriver i private.bogtekst_sletbar';
+  END IF;
+  -- Undtagelsen »en ren dækning må igennem« står i præcis de værn, den er bevist for.
+  IF (SELECT string_agg(p.proname,',' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace)
+        AND strpos(p.prosrc,'bogtekst_daekning_tilladt(')>0) IS DISTINCT FROM 'bogtekst_vaern_godkendelse,reject_evidence_mutation,'
+        'reject_narrative_publication_event_mutation,reject_reimport_case_event_mutation,reject_reimport_writer_mutation,validate_narrative_legacy_publication' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — dækningens undtagelse står ikke i præcis de seks værn';
+  END IF;
+  -- De to tabeller: RLS uden politikker, ingen rettigheder, nøgler, egne triggere, klasse i importen, og intet bevis efterladt.
+  FOR r IN SELECT x.navn,x.kolonner,x.noegle,x.klasse,x.triggere FROM (VALUES
+    ('private.bogtekst_sletbar','source_id bigint nn,grund text nn,oprettet_at timestamp with time zone nn','source_id','aldrig',
+      'trg_bogtekst_sletbar_append_only 27 private.reject_evidence_mutation,trg_bogtekst_sletbar_append_only_truncate 34 private.reject_evidence_mutation,'
+      'trg_creation_import 29 private.creation_import_capture,trg_creation_import_truncate 34 private.creation_import_truncate_afvis'),
+    ('private.bogtekst_tilladelse','xid xid8 nn,backend_pid integer nn,tabel text nn,pk jsonb nn','xid,backend_pid,tabel,pk','midlertidig',
+      'trg_creation_import 29 private.creation_import_capture,trg_creation_import_truncate 34 private.creation_import_truncate_afvis')
+  ) AS x(navn,kolonner,noegle,klasse,triggere) LOOP
+    v_oid:=to_regclass(r.navn);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — % mangler',r.navn; END IF;
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid=v_oid) OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=v_oid)
+       OR EXISTS (SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE c.oid=v_oid AND a.grantee<>c.relowner) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — % har forkert RLS eller rettigheder',r.navn;
+    END IF;
+    IF (SELECT string_agg(a.attname||' '||format_type(a.atttypid,a.atttypmod)||CASE WHEN a.attnotnull THEN ' nn' ELSE '' END,',' ORDER BY a.attnum)
+          FROM pg_attribute a WHERE a.attrelid=v_oid AND a.attnum>0 AND NOT a.attisdropped) IS DISTINCT FROM r.kolonner
+       OR (SELECT string_agg(a.attname,',' ORDER BY k.nr) FROM pg_constraint c CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY k(attnum,nr)
+             JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=k.attnum WHERE c.conrelid=v_oid AND c.contype='p') IS DISTINCT FROM r.noegle THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — % har andre kolonner eller en anden nøgle',r.navn;
+    END IF;
+    IF (SELECT string_agg(t.tgname||' '||t.tgtype||' '||(SELECT n.nspname||'.'||p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.oid=t.tgfoid),',' ORDER BY t.tgname) FROM pg_trigger t
+          WHERE t.tgrelid=v_oid AND NOT t.tgisinternal AND t.tgenabled='O') IS DISTINCT FROM r.triggere THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — triggerne på % afviger',r.navn;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() k WHERE k.tabel=r.navn AND k.klasse=r.klasse) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — % har ikke klassen %',r.navn,r.klasse;
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.bogtekst_sletbar'::regclass AND contype='f' AND confrelid='public.source'::regclass AND confdeltype='a') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — mærket peger ikke på source';
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.bogtekst_tilladelse) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — private.bogtekst_tilladelse er ikke tom; en tilladelse må aldrig overleve sin transaktion';
+  END IF;
+  -- Værnet mod, at en dækket post får teksten igen, og indekset, det slår op i.
+  IF (SELECT string_agg(n.nspname||'.'||c.relname,',' ORDER BY n.nspname,c.relname) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE t.tgname='trg_bogtekst_indsaet' AND t.tgenabled='O' AND t.tgtype=7 AND t.tgqual IS NULL AND t.tgfoid=to_regprocedure('private.bogtekst_vaern_indsaet()'))
+     IS DISTINCT FROM 'private.interpretation_observation,private.reimport_authorization,private.source_observation,private.source_observation_text,'
+       'private.source_record_anchor_event,private.source_record_placement,public.haendelse,public.lineage,public.lineage_scheme,public.lineage_scheme_entry' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — trg_bogtekst_indsaet står ikke på præcis de ti tabeller';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid='private.reimport_authorization'::regclass AND t.tgname='trg_reimport_authorization_tekst' AND t.tgenabled='O'
+       AND t.tgtype=19 AND t.tgqual IS NULL AND t.tgfoid=to_regprocedure('private.bogtekst_vaern_godkendelse()')
+       AND ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid=t.tgrelid AND a.attnum=ANY(t.tgattr::int2[]) ORDER BY 1)=ARRAY['authorized_elements','import_metadata']) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — trg_reimport_authorization_tekst mangler eller afviger';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid=to_regclass('private.ix_source_observation_occurrence') AND i.indrelid='private.source_observation'::regclass
+       AND i.indisvalid AND i.indpred IS NULL AND NOT i.indisunique AND pg_get_indexdef(i.indexrelid,1,true)='occurrence_id' AND i.indnatts=1) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — indekset ix_source_observation_occurrence mangler eller afviger';
+  END IF;
+  RAISE NOTICE 'OK: bogtekst-sletning — % funktioner, to tabeller, værnene og indekset; kun bogtekst_udfoer giver tilladelser, ingen funktion mærker en kilde',cardinality(v_sig);
+END
+$verify_bogtekst_sletning$;
+-- END-VERIFY bogtekst-sletning

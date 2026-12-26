@@ -748,7 +748,7 @@ def test_kodesummen_rummer_det_importen_kalder():
     navne = {f.name for f in ims.kodefiler()}
     kaldt = set(re.findall(r'"([a-z_0-9]+\.(?:py|R|sql))"', (REPO / "tools/7b-importstart/importstart.py").read_text()))
     assert kaldt - {"export-import-mentions.sql"} <= navne and {t["udvaelger"] for t in ims.ric.RYGRAD_TRIN if t.get("udvaelger")} <= navne
-    assert {"apply_reimport_helpers.R", "lokal_kopi_vagt.sql", "rygrad_skrevet.sql"} <= navne and "segment_flok.py" not in navne
+    assert {"apply_reimport_helpers.R", "lokal_kopi_vagt.sql", "rygrad_skrevet.sql"} <= navne and "segment_1939.py" not in navne
 
 
 def test_vagterne_findes_paa_den_form_kodesummen_kender():
