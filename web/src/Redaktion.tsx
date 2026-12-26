@@ -60,7 +60,7 @@ import {
 import { executeMediaMerge, fetchMediaMergeRelationEvidence, findMediaMergeCandidates, mediaMentionFingerprint, sortMediaForQueue } from './data/mediaMerge';
 import { executeUdrens } from './data/mediaUdrens';
 import { GemtUdenSvarFejl, LoggetUdFejl, UafklaretFejl, hentMinHandling, nyHandling, skriveFejlTitel, taalTabtSvar } from './data/handling';
-import { executePurgeOprydning, executeRensNavnILog, executeSletHelt, purgeStorage } from './data/personPurge';
+import { executeDaekKildetekst, executePurgeOprydning, executeRensNavnILog, executeSletHelt, purgeStorage } from './data/personPurge';
 import { SletPersonDialog } from './components/SletPersonDialog';
 import { SkiftStedDialog } from './components/SkiftStedDialog';
 import { SlettedePersoner } from './components/SlettedePersoner';
@@ -2409,6 +2409,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
         executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache); }}
         rensHelt={(opts) => { begyndSkrivning(); return executeRensNavnILog({ ...opts, role }, (c, o) => submitChange(c, { ...o, erAktuel: () => erAktuelRef.current() })); }}
+        kildeNavn={(id) => { const s = sources.find((x) => String(x.id) === String(id)); return s?.udgave || s?.titel || `Kilde ${id}`; }}
+        // #883: en dækning ændrer også andres tekster, så intet hentet må blive stående og kunne gemmes igen. Også ved fejl (tabt svar).
+        daekHelt={(opts) => { begyndSkrivning(); return executeDaekKildetekst({ ...opts, role }, (c, o) => submitChange(c, { ...o, erAktuel: () => erAktuelRef.current() }))
+          .finally(() => { if (!opts.dryRun) { setRecCache({}); fetchedRef.current.clear(); rydSammenlignCache(); } }); }}
         oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }); }}
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
           fjernPerson(sletPerson.id);

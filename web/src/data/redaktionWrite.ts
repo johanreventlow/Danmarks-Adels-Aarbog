@@ -112,7 +112,7 @@ type StedKald = { subjektType: 'place' } & (
 
 export type Change = ({
   art: 'fakta' | 'narrativ' | 'relation' | 'gods' | 'hverv'
-     | 'redigerOplysning' | 'retLaesefejl' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'setLevende' | 'sletPerson' | 'sletPersonHelt' | 'rensNavnILog' | 'kvitterPersonPurgeFil'
+     | 'redigerOplysning' | 'retLaesefejl' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'setLevende' | 'sletPerson' | 'sletPersonHelt' | 'rensNavnILog' | 'daekKildetekst' | 'kvitterPersonPurgeFil'
      | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'sletMediaRelationUdenEvidens' | 'tilfoejRelation'
      | 'opretUnion' | 'tilfoejBarn' | 'setFamilieKonfidens' | 'sletFamilieLink'
      | 'setFamilieType' | 'flytBarn'
@@ -526,6 +526,14 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     const steder = c.payload?.steder;
     if (id == null || !Array.isArray(steder) || steder.length < 1 || steder.length > 200 || !steder.every((s) => typeof s === 'string' && s)) return null;
     return { fn: 'red_rens_navn_i_log', args: { p_person_id: id, p_steder: steder } };
+  }
+  if (c.art === 'daekKildetekst') {
+    const id = parsePostgresBigintId(c.subjektId);
+    const { personaer, helePoster, fund, previewSha256 } = c.payload ?? {};
+    const liste = (x: unknown): x is unknown[] => Array.isArray(x) && x.length <= 50;
+    if (id == null || !liste(personaer) || !liste(helePoster) || !liste(fund) || personaer.length + helePoster.length + fund.length === 0
+      || typeof previewSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(previewSha256)) return null;
+    return { fn: 'red_slet_kildetekst', args: { p_person_id: id, p_personaer: personaer, p_hele_poster: helePoster, p_fund: fund, p_preview_sha256: previewSha256 } };
   }
   if (c.art === 'kvitterPersonPurgeFil') {
     const { bucket, sti } = c.payload ?? {};
@@ -1084,7 +1092,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // Arter hvor et ufuldstændigt Change ALDRIG må degradere til red_suggest: de beskriver en
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
-const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'rensNavnILog', 'kvitterPersonPurgeFil', 'setLevende',
+const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'rensNavnILog', 'daekKildetekst', 'kvitterPersonPurgeFil', 'setLevende',
   'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'retEjerforhold', 'tilfoejEmbede', 'retEmbede', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
   'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje', 'sletSted',
   // #552: en sletning uden gyldigt mål må hverken sendes eller blive til et forslag.
@@ -1096,7 +1104,7 @@ export function planCall(c: Change, role: string | undefined): RpcCall {
   if (KRAEVER_GYLDIGT_KALD.has(c.art) && !bygget) {
     throw new Error(c.art === 'tilknytMedia' ? 'Ugyldig medietilknytning.' : 'Ufuldstændig ændring — handlingen blev ikke sendt.');
   }
-  if ((c.art === 'sletPersonHelt' || c.art === 'rensNavnILog' || c.art === 'kvitterPersonPurgeFil') && role !== 'redaktion') {
+  if ((c.art === 'sletPersonHelt' || c.art === 'rensNavnILog' || c.art === 'daekKildetekst' || c.art === 'kvitterPersonPurgeFil') && role !== 'redaktion') {
     throw new Error('Fuld personsletning kræver redaktør-rettigheder — kan ikke sendes som forslag.');
   }
   if ((c.art === 'narrativRecord' || c.art === 'fortrydNarrativPublicering') && role !== 'redaktion') {
@@ -1227,6 +1235,7 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
     erstatMediaFil: 'Medieupload', // bærer fil-bytes, samme fælde som uploadMedia
     sletPersonHelt: 'Fuld personsletning',
     rensNavnILog: 'Fjernelse af tekst fra ændringsloggen',
+    daekKildetekst: 'Dækning af bogens tekst',
     kvitterPersonPurgeFil: 'Kvittering af filsletning',
     udrensMedia: 'Udrensning', // destruktiv + afhænger af de RETURNEREDE stier (spec §6)
     fortryd: 'Fortryd', // et "fortryd-forslag" er en tom kø-post der kvitteres, mens intet fortrydes

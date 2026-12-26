@@ -899,6 +899,9 @@ BEGIN
     'public.red_slet_person_preview(bigint)',
     'public.red_slet_person_helt(bigint,text)',
     'public.red_slet_person_helt_preview(bigint)',
+    'public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)',
+    'public.red_slet_kildetekst_preview(bigint,uuid[],uuid[],jsonb)',
+    'public.red_slet_kildetekst_uddrag(jsonb)',
     'public.red_person_navn_i_log(bigint)',
     'public.red_rens_navn_i_log(bigint,text[])',
     'public.red_slettede_personer(integer)',
@@ -2103,7 +2106,7 @@ GRANT EXECUTE ON FUNCTION public.red_set_feed_pin(text,text),public.red_fortryd_
 REVOKE ALL ON FUNCTION public.red_slet_person_helt(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_slet_person_helt(bigint,text) TO authenticated;
 REVOKE ALL ON FUNCTION private.person_purge_plan_fra_historik(bigint,jsonb),
-  private.person_purge_preview_fra_plan(bigint,jsonb),private.person_purge_laasemaengder(bigint)
+  private.person_purge_preview_fra_plan(bigint,jsonb,jsonb),private.person_purge_laasemaengder(bigint)
   FROM PUBLIC,anon,authenticated,service_role;
 
 -- Fuld personsletning (2026-11-14), Task 12: authenticated-facader, intern rollegate.

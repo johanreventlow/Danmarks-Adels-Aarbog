@@ -61,6 +61,8 @@ const RPCER: Record<string, Post> = {
   red_person_purge_udbakke: web(IKKE_SLET_HELT),
   red_slet_person_helt_preview: web(IKKE_SLET_HELT),
   red_person_navn_i_log: web(IKKE_SLET_HELT),
+  red_slet_kildetekst_preview: web(IKKE_SLET_HELT),
+  red_slet_kildetekst_uddrag: web(IKKE_SLET_HELT),
   red_slettede_personer: web(IKKE_SLET_HELT),
   red_source_persona_detail: web(IKKE_PERSONA),
   red_source_persona_history: web(IKKE_PERSONA),
@@ -70,6 +72,7 @@ const RPCER: Record<string, Post> = {
 // Skrivninger bygget som `fn: '…'` i redaktionWrite.ts og sendt gennem submitChange: RPCER ovenfor ser kun .rpc('…').
 // Her står dem, der bevidst kun findes i den ene app; får den anden dem også, fejler testen, og posten skal væk.
 const SKRIVEKALD: Record<string, Post> = {
+  red_slet_kildetekst: web(IKKE_SLET_HELT),
   red_ret_embede: web('embeder rettes kun på web indtil redaktionens etape 7 (#552)'),
   red_ret_ejerforhold: web('ejerforhold rettes kun på web indtil redaktionens etape 7 (#552)'),
 };
@@ -168,7 +171,7 @@ describe('paritet: databasekald i web og mobil', () => {
     expect(fejl, '\n' + fejl.join('\n')).toEqual([]);
   });
 
-  it('skrivekald til embeder og ejerforhold findes kun i den app, listen siger', () => {
+  it('skrivekald på listen findes kun i den app, listen siger', () => {
     const bygges = (app: App, navn: string) => kilde[app].some((k) => new RegExp(`\\bfn: '${navn}'`).test(k.tekst));
     for (const [navn, p] of Object.entries(SKRIVEKALD)) {
       const i = (['web', 'mobil'] as const).filter((app) => bygges(app, navn));

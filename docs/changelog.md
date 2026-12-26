@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-26 — Bogens tekst om en slettet nulevende kan også slettes (#883)
+
+Databaseændring, **ikke i prod endnu**. Slettes en person helt, dækkes bogens ord om personen med `█` i de kilder, der er mærket til det.
+Andre i samme post beholder deres egne oplysninger og henvisninger. Ingen kilde er mærket, så læserne og redaktionen mærker intet nu.
+
+- Før sletningen vises en liste over steder, hvor navnet også kan stå. Redaktøren vælger selv for hvert sted.
+- En dækning kan ikke fortrydes, og teksten kan ikke komme ind igen med samme import.
+- Stamtavlernes tekst bliver stående, til projektejeren har taget stilling til dem.
+- Blok `bogtekst-sletning`; [runbook](runbooks/bogtekst-sletning-prod.md).
+
 ## 2026-12-26 — Børnenes pile er væk, og lange lister mangler ikke rækker (#860 R39-08, R39-09, R39-15, R39-17, R39-22)
 
 - Pilene, der flyttede et barn op eller ned, er fjernet i redaktionen. De kunne flytte barnet forkert, og læserne ser børnene i bogens rækkefølge.

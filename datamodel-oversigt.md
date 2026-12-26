@@ -106,11 +106,18 @@ Det historiker-kritiske lag. Princippet: **påstande overskrives aldrig; fortolk
 
 Resultat: variation forbliver *synlig*, samtidig med at der er en eksplicit, sporbar autoritet.
 
+**Den ene undtagelse: bogens ord om en slettet nulevende kan dækkes.** Hvert tegn erstattes med `█`; rækken, dens nøgler, længder og positioner bliver, så
+alle henvisninger holder. Databasen tillader kun dækning, aldrig omskrivning, kun i kilder, der er mærket (`private.bogtekst_sletbar`), og kun inde i selve
+sletningen. En dækket post tager ikke imod teksten igen. En kildes mærke kan ikke fjernes, og en dækning kan ikke fortrydes. Registret
+`private.bogtekst_steder()` siger for hver kolonne med fri tekst, om den dækkes, slettes eller bliver, og en ny kolonne uden et valg gør testen rød.
+Brug: [runbooken](docs/runbooks/bogtekst-sletning-prod.md).
+
 ---
 
 ## 7. Privatliv / GDPR
 
 - **Levende vs. afdøde** som grundfelt på personen. Afdøde/historiske data kan være relativt åbne; levende kræver samtykke og dataminimering.
+- **Ret til at blive slettet** — en person kan slettes helt, også bogens ord om personen, når kilden er mærket til det (afsnit 6).
 - **Granularitet pr. levende person** — den enkelte kan styre synlighed (fx kun fødeår, ingen børn).
 - Denne opdeling er *også* forretningsmodellen: det historiske arkiv kan åbnes for forskere (betalt), mens det levende netværk forbliver privat for medlemmer.
 
