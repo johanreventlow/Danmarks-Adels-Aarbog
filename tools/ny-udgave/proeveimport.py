@@ -111,7 +111,8 @@ class Proeve(ims.Importstart):
         pins = re.findall(r"^\| `([^`]+)` \| `([0-9a-f]{32})` \| `([0-9a-f]{32})` \|$", (UDKAST / "README.md").read_text(encoding="utf-8"), re.M)
         krav(pins, "PROEVE_PINLISTE", "udkastets README har ingen pinliste")
         udkast, sql, gemt = UDKAST / "udkast-klassisk.sql", self.rod / "kroppe.sql", self.rod / "udkast-sha.txt"
-        nye = self.nye_funktioner(udkast.read_text(encoding="utf-8"))
+        krop = udkast.read_bytes()   # læst én gang: det, der lægges i, er det, summen gælder
+        nye = self.nye_funktioner(krop.decode("utf-8"))
         skriv(sql, "SELECT json_object_agg(format('%I.%s',n.nspname,regexp_replace(p.oid::regprocedure::text,'^.*?([^.(]+\\()','\\1')),md5(p.prosrc)) "
                    "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private');\n")
 
@@ -121,16 +122,17 @@ class Proeve(ims.Importstart):
                 efter_navn.setdefault(signatur.split("(")[0], []).append(md5)
             return nu, efter_navn, [f for f, _, efter in pins if nu.get(f) != efter] + [f for f, md5 in nye.items() if efter_navn.get(f) != [md5]]
         nu, navne, mangler = kroppe("kroppe")
-        lagt_ind = not gemt.exists() or gemt.read_text() == sha(udkast)   # summen dækker også det, der ikke er funktioner, når programmet selv lagde udkastet i
-        if not mangler and lagt_ind:
+        if nye.keys() & navne.keys():
+            # Summen dækker også det, der ikke er funktioner, når programmet selv lagde udkastet i.  Uden sum kom ændringen med kopien fra prod.
+            krav(not mangler and (not gemt.exists() or gemt.read_text() == sha(krop)), "PROEVE_ANDET_UDKAST", "kopien har et databaseudkast, men ikke det, der ligger i repoet; brug en ny kopi")
             return
-        krav(lagt_ind and not nye.keys() & navne.keys(), "PROEVE_ANDET_UDKAST", "kopien har et databaseudkast, men ikke det, der ligger i repoet; brug en ny kopi")
         afviger = [f for f, foer, _ in pins if nu.get(f) != foer]
         krav(not afviger, "PROEVE_FUNKTION_AFVIGER", f"{len(afviger)} af {len(pins)} funktioner er ikke dem, udkastet er skrevet til: {', '.join(afviger)}")
-        self.psql("udkast", udkast)
+        skriv(self.rod / "udkast.sql", krop)
+        skriv(gemt, sha(krop))   # før: afbrydes der bagefter, ved den næste kørsel, hvilket udkast der ligger i kopien
+        self.psql("udkast", self.rod / "udkast.sql")
         *_, mangler = kroppe("kroppe-efter")
         krav(not mangler, "PROEVE_UDKAST_AFVIGER", f"efter udkastet er {len(mangler)} funktioner ikke udkastets: {', '.join(mangler[:20])}")
-        skriv(gemt, sha(udkast))
         print(f"OK databaseudkastet er lagt i kopien; de {len(pins)} ændrede og {len(nye)} nye funktioner er som ventet")
 
     def tilstand(self) -> dict:

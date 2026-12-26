@@ -73,6 +73,40 @@ def test_et_andet_udkast_end_det_programmet_selv_lagde_i_stopper(tmp_path):
     assert _kode(p) == "PROEVE_ANDET_UDKAST"
 
 
+def _afbryd(p, efter: bool):
+    """Programmet dør i psql: før eller efter at basen har gemt."""
+    rigtig = p.psql
+
+    def psql(navn, fil, **kw):
+        if navn == "udkast":
+            if efter:
+                rigtig(navn, fil)
+            raise KeyboardInterrupt
+        return rigtig(navn, fil, **kw)
+    p.psql = psql
+    with pytest.raises(KeyboardInterrupt):
+        p.udkast()
+    p.psql = rigtig
+
+
+@pytest.mark.parametrize("efter", [True, False])
+def test_en_afbrydelse_kan_genoptages(tmp_path, efter):
+    p = Attrap(tmp_path, FOER)
+    _afbryd(p, efter)
+    p.udkast()
+    assert p.lagt == 1
+
+
+def test_et_udkast_rettet_efter_en_afbrydelse_bliver_set(tmp_path):
+    p, fil = Attrap(tmp_path, FOER), tmp_path / "udkast/udkast-klassisk.sql"
+    _afbryd(p, True)
+    fil.write_text(SQL + "ALTER TABLE x ADD CHECK (true);\n")
+    assert _kode(p) == "PROEVE_ANDET_UDKAST"
+    p.basen = FOER   # var intet gemt, kan det rettede udkast lægges i
+    p.udkast()
+    assert p.basen == EFTER
+
+
 def test_et_udkast_der_ikke_virkede_som_ventet_stopper(tmp_path):
     assert _kode(Attrap(tmp_path, FOER, FOER)) == "PROEVE_UDKAST_AFVIGER"
 
