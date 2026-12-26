@@ -212,12 +212,15 @@ efter spec 11.3. Reglerne og skriveren for `event.marriage` og `event.divorce` e
     **`source_persona_placement`** og faktum `FOR SHARE`; påstand `FOR NO KEY UPDATE`.
   - `import_overgang_laas`: P2, narrativernes `source_record`, P7; ved fortryd P8 eksklusiv og personas; personer, familier, medlemmer, kø.
   - Fremmednøgler ved INSERT: kilde, sted, person, familie og faktum (`FOR KEY SHARE`, taget af databasen selv).
+- **Nye godser og organisationer** har intet id i arket og kan ikke stå i `p_maal`. De er dækket af P7: `red_opret_estate` og `red_opret_organisation` kalder
+  `begin_change_set` før INSERT og står på liste 1 som `K1`. Et trin, der opretter dem (7b's `relation`), slår navnet op igen efter låsene og stopper, hvis
+  det findes.
 
 - [ ] Skriv prøven `laase_inventar` med påstandene: (a) enhver offentlig funktion, der når `begin_change_set`, står på liste 1; (b) ingen funktion tager P1,
       P1a, P1b, P2 eller P4 **efter** `begin_change_set`, heller ikke gennem en trigger eller en kaldt funktion; (c) K3 er præcis de fem navngivne funktioner;
       (d) liste 2 følger kald til bunds og indeholder linjerne ovenfor; (e) begge er lig den gemte fil.
 - [ ] Skriv den negative prøve `laase_inventar_fanger`: en opdigtet funktion, der tager P1a efter `begin_change_set`, og en ny rækkelås i en kaldt funktion
-      giver hver exit 1.
+      giver hver exit 1. Det gør også en INSERT i `estate` eller `organisation` før `begin_change_set`.
 - [ ] Kør. Før: `FEJL laase_inventar: 0 linjer i facit`. Gennemgå listerne i hånden, skriv facit med `--skriv`, og kør igen: `OK laase_inventar: <n> + <m>
       linjer, K3=5, 0 sene advisory-låse`. Slår (b) fejl for en rigtig funktion, så **stop**: låseformen hviler på den.
 - [ ] Skriv forprøven `fortryd_forventning_stabil` på 7b's eksisterende importfixtur: skjul, `import_fortryd_beregn`, rul tilbage; skjul igen og regn igen i
@@ -269,6 +272,9 @@ gamle funktionskroppe og den gamle CHECK, så længe ingen række bruger de nye 
 
 `public_person_facts` har sin egen kopi af bindingstjekket, men læser kun fakta på personer; vielser vises derfor med kildens udgave og side, uden link til
 bogposten. 7b føjer regelrækker til og bygger grenen for en dato med sted (PR 2), men ændrer ikke `date_span` og `family_event_binding_ok`.
+
+**Plads til 7b's læste værdier** (fx året bag »s.å.«): 7b bygger selv en regeltype, hvor værdien er læst i sammenhængen. `binding_value_matches` skrives
+derfor som én gren pr. `value_kind`, og `assertion_binding_current` som en liste af kroge, så en gren og en krog kan føjes til uden at røre de andre.
 
 - [ ] Skriv `binding_familie`: ny vielse er gældende; den ophører, når fortolkningen får en ny version, `date_raw` ændres eller ikke er en ren dato,
       `vaerdi_tekst` sættes, faktaets type skifter, eller partneren fjernes. Ét tilfælde ad gangen.
@@ -372,6 +378,8 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
     eller hvis familie har fået et eget faktum;
   - ingen egen vielse eller skilsmisse har tekst, objekt eller andet end en ren dato (`TILLAEG_VIELSE_TEKST`), og ingen ny række har typen bopæl.
 
+  Afslutningen prøver ikke, om en værdi står ordret i forslaget; det gør trinnet og bindingen (af hensyn til 7b's læste værdier).
+
   Kvitteringen har antal pr. tabel og `visning_aendret: [{person_id, felt}]`, også for floruit, så redaktøren kan se, hvad læseren nu ser anderledes.
 - `creation_import_godkendelse.ark_sha256` og `.tilstand_sha256`, begge `text NULL` med SHA-256-CHECK. `red_tillaeg_status` får `ark_sha256`.
 
@@ -403,12 +411,13 @@ har `art='forslag'`.
   `person_id` og `vaerdi={"grundlag":"kendt_person"}`. Dagens regel (`check_import_regel`) slår op samme sted.
 - Dispositioner af forslag: `art='forslag'`, nøgle `private.import_vielse_noegle(id)` (nøgle og værdiens sum, ingen tekst). Lukket grundliste i
   `private.tillaeg_grunde()`: `findes_i_forvejen`, `samme_som_andet_forslag`, `bliver_i_biografien`, `person_findes_i_forvejen`, `person_ukendt`,
-  `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `indtastet_i_redaktionen`, `ikke_et_gods`, `afvist`.
+  `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `indtastet_i_redaktionen`, `ikke_et_gods`, `intet_embede`, `afvist`.
 - `tillaeg:accept:<interpretation_key>`, payload `{version, value_sha256}`: forslaget hører til godkendelsens batches (`TILLAEG_FORSLAG_FREMMED`), prædikatet
   er i profilen, version og sum er gældende (`TILLAEG_FORSLAG_AENDRET`). `proposed` accepteres med `private.decide_interpretation_core` og reglen
   `tillaeg-accept-v1`; `accepted` prøves på samme måde, skriver intet og kvitterer `genbrugt`; andet er `TILLAEG_FORSLAG_AFGJORT`.
 - `private.tillaeg_daekning(p_import_id uuid) RETURNS TABLE(record_key text, art text, antal integer, daekket integer, hul integer)`: univers er alle gældende
-  forslag i godkendelsens batches med profilens prædikater. Dækket er en gældende binding skrevet af denne import **eller** en disposition, ikke begge. Et
+  forslag i godkendelsens batches med profilens prædikater. Dækket er **mindst én** gældende binding skrevet af denne import **eller** en disposition, ikke
+  begge. Et forslag, der giver flere rækker (to godser i samme sætning), tæller én gang: `antal` og `daekket` er forslag, aldrig skrevne rækker. Et
   tomt univers og et antal, der afviger fra `antal` eller `vielser_i_kilden`, er et hul.
 - `private.import_daekning`: CTE'en `imp` udelader tillæg, og `tillaeg_daekning` lægges til med `UNION ALL`. `red_import_skrevet` er uændret.
 
@@ -416,11 +425,11 @@ har `art='forslag'`.
 - [ ] Skriv `godkendelse_personer`: koblingen står som `identitet`-række med `person_id`; en almindelig import afviser grundlaget `kendt_person`.
 - [ ] Skriv `accept_grundlag`, `accept_genbrug`: grundlagets forslag kan accepteres af tillægget, men stadig ikke af en almindelig import
       (`INTERPRETATION_ACCEPT_FREMMED`); et allerede accepteret giver ingen ny version, og med en ændret sum afvises det.
-- [ ] Skriv `daekning_glemt_forslag` (`IMPORT_SKREVET_DAEKNING_MANGLER`), `daekning_tomt`, `daekning_dobbelt`, `daekning_antal` og
-      `daekning_almindelig_import_uaendret` (samme rækker som før på den eksisterende fixtur).
+- [ ] Skriv `daekning_glemt_forslag` (`IMPORT_SKREVET_DAEKNING_MANGLER`), `daekning_tomt`, `daekning_dobbelt`, `daekning_antal`, `daekning_flere_raekker`
+      (ét forslag, to bindinger, tæller én) og `daekning_almindelig_import_uaendret` (samme rækker som før på den eksisterende fixtur).
 - [ ] Skriv `art_liste_samlet`: CHECK'en har `forslag`, `vielse_konfidens` og `samme_person`. Samme påstand ind i verify-enheden, så den, der kommer sidst,
       opdager et tab.
-- [ ] Kør `-v gruppe=godkendelse`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: godkendelse (11)`.
+- [ ] Kør `-v gruppe=godkendelse`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: godkendelse (12)`.
 
 ### Opgave 7: Trinnet `person` (bindingen `kendt_person`)
 
@@ -644,8 +653,9 @@ kræver lokal socket og ryddede `PG*`.
 ## Det har jeg ikke efterprøvet
 
 - Ingen prøve er kørt, og ingen database er brugt. Alt er læst i koden på main, `bardenfleth` og `b1`. Triggernes egne låse er kun delvist kortlagt.
-- `private.er_kun_dato` og dens fixtur: grenen `fix/883-vielse-tekst` fandtes ikke, hvor jeg kunne læse den. Formen er, som den er beskrevet for mig. Heller
-  ikke, hvor mange af 7b's gemte datoer den afviser, og om dens løse talform slipper en umulig dato (»32. maj«) igennem.
+- `private.er_kun_dato` er prøvet på formerne »4. maj 1712«, »15. okt. 1712«, »26. febr. 1712«, »1712«, »ca. 1510« og »før 1473«: alle godkendt. »15. oktbr.«,
+  »4. novbr.« og en dato med sted afvises. En umulig dato (»32. maj«) godkendes som tekst; det er datolæsningen (`date_min`/`date_max`), der skal afvise
+  den. Hvor mange af 7b's gemte datoer den afviser, er ikke talt.
 - At flere autorisationer, batches og en tom `app.change_set_id` kan leve i samme transaktion gennem R-programmet. Prøverne i
   `praesenslister-forundersoegelse/proever/` viser det i ren SQL, uden påstande på kendte personer og med P1a delt.
 - At `import_activate` kan køre for en import helt uden nye personer. Koden har ingen fejl for det, men ingen prøve viser det.
