@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-26 — Forprøver til tillægskernen gav en ny låseform (#883)
+
+To nye prøver undersøger, om et tillæg kan udgives og fortrydes, mens en redaktør arbejder. De ændrer intet i databasen:
+
+- »Flyt barn« og »vælg forældre« tager låsene i en rækkefølge, der kunne støde sammen med udgivelsen, så den ene stoppede med en fejl. Planen er rettet:
+  udgivelsen venter kun på sin allerførste lås. Er noget andet optaget, stopper den straks og prøver igen. Prøven bliver rød, hvis en funktion bryder den
+  regel, det hviler på.
+- Tolv redaktørhandlinger, heraf syv på biografier, låser en række, før de åbner ændringsloggen. Planen nævnte fem. Også de står nu ved navn.
+- Den forventning, en fortrydelse bindes til, er den samme to gange for en import uden publicerede biografier, men ikke med. Et tillæg må derfor ikke
+  udgive biografier. Prøven kræver begge svar.
+- »Slet helt« kunne støde sammen med et tillæg, der begyndte i samme øjeblik, og en import, »flyt barn« og et tillæg kunne vente på hinanden i ring. Den nye
+  regel dækker begge, og sletningen af bogens tekst (#943) er regnet med. Dagens importer har stadig risikoen: den ene får en fejl, og intet skrives halvt.
+
+Listerne over, hvem der låser hvad, står i `tests/sql/tillaeg-laase-inventar.tsv` og bliver kontrolleret mod `schema.sql`. Valget står i
+[beslutningerne](decisions.md).
+
 ## 2026-12-26 — Slægtens medlemmer uden nummer i bogen står nu på slægtens sider
 
 Bogen regner enkelte personer til en slægt uden at give dem et nummer eller en linje. De stod ikke på slægtens sider, og deres egen side sagde ikke,
