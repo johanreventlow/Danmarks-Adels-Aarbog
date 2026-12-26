@@ -36,7 +36,7 @@
 - **En indlogget uden rollen `redaktion` ser det samme som en gæst,** plus sine egne bogmærker, forslag og profil. Medlemsadgang med samtykke er ikke bygget; der findes ingen
   samtykkekolonne.
 - **Fakta, der er trukket tilbage, læses kun af redaktionen** (17 fakta, §115).
-- **24 funktioner kan kaldes af gæster.** Listen vogtes af verify-enheden `c1` i `db-verify.sql`.
+- **25 funktioner kan kaldes af gæster.** Listen vogtes af verify-enheden `c1` i `db-verify.sql`.
 - **Tidsgrænser pr. kald:** gæst 3 sekunder, indlogget 8 sekunder.
 - **Supabases sikkerhedsråd:** ingen fejl. Tre slags advarsler: `SECURITY DEFINER`-funktioner, som gæster kan kalde, det samme for
   indloggede, og at kontrollen mod lækkede adgangskoder er slået fra.

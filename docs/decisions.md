@@ -9,16 +9,20 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Ændrer reglen fra 25/12** om, at slægtens navn og våben kræver en linje. Nu gælder: slægtens navn og våben står ved den, der har en linje i slægten, **og ved den, en udgave regner
   til slægten uden nummer og linje** (`person_slaegt_membership` af arten `agnatic` eller `editorial`). De og deres ægtefæller står på slægtens sider. En ægtefælle får
   fortsat ikke selv slægtens navn og våben, og adopterede og børn af kvindelinjen er ikke omfattet.
-- **Linjelister, linjetal, »Navn«/»Fornavne« og fødenavne er uændrede:** de følger kun linjen. Har en person linje i én slægt og er unummereret i en anden, styrer linjen hans slægtsnavn.
-  Kortene i feedet følger også fortsat linjen.
-- **Anon-grant:** `public.public_slaegtsmedlemmer_uden_linje()` har EXECUTE for `anon` og `authenticated`. Den har ingen parametre og giver kun `person_id` og `slaegt_id`, kun for
-  personer, kalderen selv kan se (`entitet_offentlig`), og kun i udgivne slægter; redaktionen får alle. `SECURITY DEFINER`, fordi medlemstabellerne er lukkede for klienterne og forbliver det.
+- **Linjelister, linjetal, »Navn«/»Fornavne« og fødenavne er uændrede:** de følger kun linjen. Kortene i feedet følger også fortsat linjen.
+- **Slægtsnavnet i navnereglerne ændrer sig for de unummererede og deres ægtefæller** (`slaegtsnavnFor`): det er nu deres egen slægts, hvor det før var registrets første
+  (Reventlow). Har en person linje i én slægt og er unummereret i en anden, styrer linjen fortsat navnet.
+- **Tallet på en anden slægts sider kan falde lidt.** En slægts sider følger familien gennem personer uden slægt og standser ved det første medlem af en anden slægt. Har en
+  indgift nu sin egen slægt, tæller hun selv fortsat med, men hendes forældre og søskende gør ikke; de står på hendes egen slægts sider.
+- **Anon-grant:** `public.public_slaegtsmedlemmer_uden_linje(bigint[])` har EXECUTE for `anon` og `authenticated`. Den giver kun `person_id` og `slaegt_id`, kun for
+  personer, kalderen selv kan se (`entitet_offentlig`), og kun i udgivne slægter; redaktionen får alle. Listen af personer er valgfri: den kan kun give færre rækker, aldrig flere, og over 600
+  numre afvises med `22023`, som kredsens eget loft. `SECURITY DEFINER`, fordi medlemstabellerne er lukkede for klienterne og forbliver det.
 - **Hvorfor ikke en privat funktion:** `public_slaegt_personer()` og `public_person_kreds()` kører med gæstens egne rettigheder, og en gæst har ikke adgang til skemaet `private`; kaldet ville
   fejle. Fravalgt: at gøre de to kald `SECURITY DEFINER` (så skulle hele deres adgangskontrol skrives om) og at give læseadgang til medlemstabellen (den viser også arten og
   rækker om skjulte personer). Klienterne kalder ikke funktionen direkte; de læser feltet `slaegter_uden_linje` i de to kald, de allerede laver.
-- **Pris:** funktionen finder alle unummererede på én gang, også når kun en persons kreds hentes. Målt lokalt som gæst med opdigtede personer: med 2.000 personer (185 uden linje)
-  tager personsidens kald ca. 25 ms mere, med 20.000 (1.847 uden linje) ca. 80 ms mere, og hvis ingen af de 20.000 havde en linje, 0,47 s i alt. Hele slægtens kald: ca. 0,1 s mere
-  ved 20.000. En gæst har 3 s. Prod har 7 uden linje. Personsidens kald er altså ikke længere helt uafhængigt af registrets størrelse; mål igen efter de næste slægter.
+- **Pris:** personsidens kald spørger kun om kredsens egne personer, så det er ikke blevet dyrere og vokser ikke med registret. Målt lokalt som gæst med opdigtede personer, bedste kald før →
+  efter: 10 → 9 ms ved 2.000 personer (185 uden linje) og 5 → 5 ms ved 20.000 (1.847 uden linje). Hele slægtens kald: 231 → 282 ms og 636 → 685 ms. En gæst har 3 s.
+  Fravalgt: én forespørgsel med »listen er NULL eller …«; den læser hele tabellen, også når listen er kort.
 - **Reservevejen side for side** (`slaegtTabeller.ts`) har ikke feltet: den bruges kun, når databasen mangler de samlede kald, og viser personerne som før.
 
 ## BESLUTTET: importen forstår de ældre årbøgers »o. 1550« og »falden 1500« (blokken `import-dato-omkring`, 2026-12-25)

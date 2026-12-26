@@ -18,6 +18,15 @@ Læsere og redaktion kan arbejde som normalt, men der må ikke være en import i
 git fetch origin main && git log --oneline HEAD..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
 ```
 
+4. Se efter ændringer, der er i prod uden at være merget. `main` viser dem ikke. Kommandoen viser de åbne PR'er, der ændrer
+   databasen; læs deres tekst, og spørg de andre sessioner:
+
+```sh
+gh pr list --state open --limit 100 --json number,title,files --jq '.[] | select(any(.files[]; .path | test("^(schema|db-[a-z]+)[.]sql$"))) | "#\(.number) \(.title)"'
+```
+
+   Er der én, så prøv først blokken på dens SQL også. `--foer` opdager kun en ændring af de to kald, ikke af andre funktioner.
+
 ## 2. Forløb
 
 Én kommando ad gangen fra mappens rod. Scriptet viser kun tal, OK-linjer og koder, og dem må du gerne dele. **Del aldrig filerne i
@@ -61,6 +70,9 @@ zsh tools/slaegtsmedlem-uden-linje-ddl/koer-blok.zsh --efter
 | `SQLSTATE 55P03` eller `57014` | En lås eller et trin tog for lang tid. Intet er ændret | Vent lidt, og kør igen |
 
 **Tilbagerulning:** giver de to kald deres gamle kroppe og fjerner den nye funktion. Ingen data går tabt, og hjemmesiden og appen viser personerne som før.
+
+De ældre tilbagerulninger af de samme to kald (`person-kreds-622` §111 og `slaegt-samlet-622` §113) kan først køres, når denne er rullet tilbage: de kender ikke den nye
+funktion.
 
 ```sh
 zsh tools/slaegtsmedlem-uden-linje-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det
