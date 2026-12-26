@@ -17373,8 +17373,9 @@ END $slet_spaerring$;
 -- BEGIN-VERIFY vielse-tekst
 -- ===== Fri tekst på vielser følger hele familien, ligesom kilde og note (#883) =====
 -- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-vielse-tekst.sql. Politikken fact_stedform_laes låses af enheden steder-navneform.
-DO $verify_vielse_tekst$
-DECLARE v_f regprocedure := to_regprocedure('private.er_kun_dato(text)'); v_pol record; v_tekst text; v_lukket bigint[]; v_n bigint;
+-- Tre led, så prod-scriptet kan prøve funktionen, før tabellerne låses, og kun politikkernes tekst, mens de er låst (tools/vielse-tekst-ddl/koer-blok.zsh).
+DO $verify_vielse_tekst_funktion$
+DECLARE v_f regprocedure := to_regprocedure('private.er_kun_dato(text)'); v_tekst text;
 BEGIN
   IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — private.er_kun_dato(text) mangler'; END IF;
   IF NOT (SELECT p.prosecdef AND p.provolatile='i' AND p.prorettype='boolean'::regtype AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=""']
@@ -17394,6 +17395,11 @@ BEGIN
       'Eksempelby 1670','1670 (Eksempelby)','18/11 1670 3/5 2010','010190-1234','4512345678','1990 og Jan 1995','1670-1650','1670-1771','01.01.1990-1234','2045/1234','1670/72','1670, f. 1671',' 1670','1670 ',E'18/11 1670\n',E'1670\nEksempelbarn',E'18/11\u00A01670'] LOOP
     IF private.er_kun_dato(v_tekst) IS NOT FALSE THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — »%« regnes for kun en dato', v_tekst; END IF;
   END LOOP;
+END
+$verify_vielse_tekst_funktion$;
+DO $verify_vielse_tekst_politikker$
+DECLARE v_pol record; v_tekst text;
+BEGIN
   FOR v_pol IN SELECT t.tabel, t.navn, t.rolle, t.ventet, pg_get_expr(p.polqual,p.polrelid) AS udtryk, p.polcmd, p.polpermissive, p.polroles
                  FROM (VALUES
                    ('assertion','anon_read','anon','(((target_type = ''fact''::text) AND ((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type = ''family''::text) AND CASE WHEN ((assertion.vaerdi_tekst IS NULL) AND (assertion.objekt_type IS NULL) AND (assertion.objekt_id IS NULL) AND ((assertion.calendar IS NULL) OR (assertion.calendar = ANY (ARRAY[''gregoriansk''::text, ''juliansk''::text]))) AND ((assertion.date_raw IS NULL) OR er_kun_dato(assertion.date_raw))) THEN true ELSE entitet_offentlig(''family''::text, f.subjekt_id) END))))) OR ((target_type = ''relation''::text) AND (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = assertion.target_id)))))'),
@@ -17413,6 +17419,11 @@ BEGIN
     IF (SELECT string_agg(polname::text,',' ORDER BY polname::text COLLATE "C") FROM pg_policy WHERE polrelid=('public.'||v_tekst)::regclass) IS DISTINCT FROM 'anon_read,auth_read,redaktion_read' THEN
       RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — % har andre politikker end de tre', v_tekst; END IF;
   END LOOP;
+END
+$verify_vielse_tekst_politikker$;
+DO $verify_vielse_tekst_gaest$
+DECLARE v_lukket bigint[]; v_n bigint;
+BEGIN
   -- Som gæst, uden en redaktørs id fra sessionen: ingen anden tekst end datoer og intet steds detalje ved en familie, der ikke må ses som helhed.
   v_lukket := ARRAY(SELECT f.id FROM public.fact f JOIN (SELECT g.id FROM public.family g WHERE NOT public.family_offentlig(g.id)) x ON x.id=f.subjekt_id
                      WHERE f.subjekt_type='family');
@@ -17425,5 +17436,5 @@ BEGIN
   IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — gæsten læser % påstande og steddetaljer ved skjulte familier', v_n; END IF;
   RAISE NOTICE 'OK: vielse-tekst — fri tekst og stedets detalje følger hele familien; vielsens dato og sted ses, når parret må ses';
 END
-$verify_vielse_tekst$;
+$verify_vielse_tekst_gaest$;
 -- END-VERIFY vielse-tekst

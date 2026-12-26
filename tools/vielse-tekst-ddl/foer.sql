@@ -54,12 +54,12 @@ DECLARE
   maaned CONSTANT text := '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
                        || '|(?:jan|febr?|apr|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)';
   dato CONSTANT text := '(?:(?:' || dag || '(?:[.]? ' || maaned || ' |/' || nr || ' |[.]' || nr || '[.])|' || maaned || ' )?' || aar || '(?: ?[?]| ?[(][?][)])?)';
-  p_tekst text; v_kun_dato boolean; r record; v_beroert bigint[]; v_paastande bigint := 0; v_uden_dato bigint := 0;
+  p_tekst text; v_kun_dato boolean; r record; v_beroert bigint[]; v_paastande bigint := 0; v_uden_dato bigint := 0; v_ren bigint; v_skjult bigint;
 BEGIN
   v_beroert := ARRAY(SELECT f.id FROM public.fact f JOIN public.family g ON g.id = f.subjekt_id LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = f.id
      WHERE f.subjekt_type = 'family' AND f.faktatype IN ('vielse', 'skilsmisse') AND c.status IS DISTINCT FROM 'tilbagetrukket'
        AND NOT public.family_offentlig(g.id) AND private.family_par_offentligt(g.id));
-  FOR r IN SELECT a.date_raw, a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL
+  FOR r IN SELECT a.id, a.date_raw, a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL
         OR coalesce(a.calendar NOT IN ('gregoriansk', 'juliansk'), false) AS anden_tekst,
       a.id = c.valgt_assertion_id AND num_nonnulls(a.date_min, a.date_max, a.date_raw) > 0 AS valgt_dato
     FROM public.assertion a LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = a.target_id
@@ -75,8 +75,9 @@ BEGIN
     ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100
   END;
     IF r.anden_tekst OR (p_tekst IS NOT NULL AND NOT v_kun_dato) THEN
-      v_paastande := v_paastande + 1;
+      v_paastande := v_paastande + 1; v_skjult := r.id;
       IF r.valgt_dato THEN v_uden_dato := v_uden_dato + 1; END IF;
+    ELSE v_ren := r.id;
     END IF;
   END LOOP;
   PERFORM set_config('vtddl.antal_beroerte', cardinality(v_beroert)::text, true), set_config('vtddl.antal_paastande', v_paastande::text, true),
@@ -85,6 +86,10 @@ BEGIN
     set_config('vtddl.antal_andre_stempler', (SELECT count(*) FROM public.conclusion c WHERE c.target_type = 'fact' AND c.target_id = ANY (v_beroert)
       AND c.blaastemplet_af NOT IN ('Redaktør', 'Redaktør (strukturel)', 'Redaktør (korroboration)', 'fact-create-v1', 'relation-person-create-v1', 'Opus-escalated')
       AND c.blaastemplet_af !~ '^DAA (?:1[89]|20)[0-9]{2}(?:-(?:[0-9]{2}|(?:19|20)[0-9]{2}))?$')::text, true);
+  -- Til opslaget i kort.sql, mens tabellerne er låst: påstande, gæsten skal se og ikke se bagefter. Vælges her, hvor intet er låst.
+  PERFORM set_config('vtddl.ses', array_remove(v_ren || ARRAY(SELECT a.id FROM public.assertion a JOIN public.fact f ON f.id = a.target_id WHERE a.target_type = 'fact'
+      AND f.subjekt_type = 'person' AND public.entitet_offentlig('person', f.subjekt_id) AND NOT (f.id = ANY ((SELECT private.fakta_tilbagetrukne())::bigint[])) LIMIT 1), NULL)::text, true),
+    set_config('vtddl.skjules', array_remove(ARRAY[v_skjult], NULL)::text, true);
 END $vt_foer_antal$;
 SELECT 'ANTAL beroerte_vielser_og_skilsmisser ' || current_setting('vtddl.antal_beroerte');
 SELECT 'ANTAL paastande_skjules ' || current_setting('vtddl.antal_paastande');

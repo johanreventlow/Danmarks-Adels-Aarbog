@@ -17,13 +17,15 @@
 # Læsning af assertion og fact_stedform er spærret, mens blokken kører. En gæst, der læser imens, kan låse sig fast med udrulningen. Databasen
 # afbryder da den, der har ventet i 1 sekund. Scriptet venter højst 300 ms på hver af de to låse, giver altså op først, og prøver igen, højst 10 gange (tilbagerulningen 100).
 #
-# --jeg-mener-det kræver først en frisk sikkerhedskopi (kraev-frisk, docs/runbooks/sikkerhedskopi.md) og kører derefter foer.sql,
-# blokken, verify-enheden og gaest.sql i ÉN transaktion (psql -X -1). Stopper en af dem, er intet ændret. fortryd-ddl kræver også en
-# frisk kopi og kører tilbagerulningen på samme måde. Ville en vielse miste sin dato, stopper udrulningen (VT_FOER_UDEN_DATO), medmindre
-# --uden-dato-ok er givet; tallet står i --foer og generalprøven (ANTAL vielser_uden_dato). Det samme gælder et stempel (blaastemplet_af) med en
+# --jeg-mener-det kræver først en frisk sikkerhedskopi (kraev-frisk, docs/runbooks/sikkerhedskopi.md) og kører derefter i ÉN transaktion (psql -X -1):
+#   uden låse på tabellerne: foer.sql, blokkens funktion og verify-enhedens kontrol af funktionen
+#   med låsene, som én besked til serveren: politikkerne, verify-enhedens kontrol af deres tekst og ét opslag som gæst (kort.sql); så COMMIT
+# Hver sætning med låsene må højst tage 1 sekund. Stopper noget, er intet ændret. Hele verify-enheden og gaest.sql køres af --efter, som skal køres
+# med det samme; er den rød, er svaret fortryd-ddl. fortryd-ddl kræver også en frisk kopi og kører tilbagerulningen på samme måde.
+# Ville en vielse miste sin dato, stopper udrulningen (VT_FOER_UDEN_DATO), medmindre --uden-dato-ok er givet; tallet står i --foer og generalprøven (ANTAL vielser_uden_dato). Det samme gælder et stempel (blaastemplet_af) med en
 # anden tekst end de faste: VT_FOER_BLAASTEMPLET, --blaastemplet-ok og ANTAL andre_stempler.
 #
-# Før enhver forbindelse: blokken og verify-enheden udtrækkes fra checkoutet (præcis ét par hver), og de fem SHA-256 nedenfor
+# Før enhver forbindelse: blokken og verify-enheden udtrækkes fra checkoutet (præcis ét par hver), og de seks SHA-256 nedenfor
 # skal passe. Ukendte eller ekstra argumenter afvises med exit 2.
 #
 # Udskrift: kun OK-linjer, MAAL- og ANTAL-tal og koder. Alt andet, psql siger, skrives til filer i ~/.private/vielse-tekst/
@@ -39,11 +41,11 @@ zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_BLOK=40fce25bc49ef45f04e11854ef8c0b8150f6c28e819351996331dcac63e34485
-SHA_FOER=0bedca311a789e0abda0558c576f5c7eb662db9011b37536004a99ff3401cc53
+SHA_FOER=05bc5f30832c01f575c2919fc2e01561a0bf5799623eafec6557f3a1f88534ca
 SHA_FORTRYD=1114f550cb3c52a462af3499c17149aa018554a148c285b4f834197d871f7c94
-SHA_GAEST=a6134f90c224de17ee7049b130a81625ba85b4cab83647e0af944ff05a470c73
-SHA_ENHED=09821968dbd4492be628151df9f2cd6d695f23e9e081282f5f25884266f70547
-GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
+SHA_GAEST=8605c20795ab711dd5d70090bba591176e6f445ebce9e5533403525d4409585d
+SHA_KORT=a99ca58af08ce133349528f272ce9a5ffc9284c278bbf376acb2660389b59910
+SHA_ENHED=fc448d0e026016d57b8f8bb8ef209d9d1bbb4283c9239cb399f723df2c666737
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven: så længe kan læsere vente, og gæsten har 3 s
 VENTEDE_LAASE='laas_AccessExclusiveLock_assertion laas_AccessExclusiveLock_fact_stedform'
 FORSOEG=10           # så mange gange prøves en transaktion, der ikke fik sine låse; tilbagerulningen prøver i op til et par minutter
@@ -119,13 +121,21 @@ udtraek $REPO/db-verify.sql '-- BEGIN-VERIFY vielse-tekst' '-- END-VERIFY vielse
 cp $REPO/tools/vielse-tekst-ddl/foer.sql $T/foer.sql
 cp $REPO/docs/runbooks/2026-12-26-vielse-tekst-ddl-fortryd.sql $T/fortryd.sql
 cp $REPO/tools/vielse-tekst-ddl/gaest.sql $T/gaest.sql
-for par in blok:$SHA_BLOK foer:$SHA_FOER fortryd:$SHA_FORTRYD gaest:$SHA_GAEST enhed:$SHA_ENHED; do
+cp $REPO/tools/vielse-tekst-ddl/kort.sql $T/kort.sql
+for par in blok:$SHA_BLOK foer:$SHA_FOER fortryd:$SHA_FORTRYD gaest:$SHA_GAEST kort:$SHA_KORT enhed:$SHA_ENHED; do
   [[ "$(sha $T/${par%%:*}.sql)" == ${par#*:} ]] || stop VT_SHA "${par%%:*} har sha256 $(sha $T/${par%%:*}.sql), godkendt ${par#*:}; intet kørt"
 done
-print "OK sha: blok ${SHA_BLOK[1,12]}, foer ${SHA_FOER[1,12]}, fortryd ${SHA_FORTRYD[1,12]}, gaest ${SHA_GAEST[1,12]}, enhed ${SHA_ENHED[1,12]}; checkout $(cd $REPO && git rev-parse HEAD 2> /dev/null || print ukendt)"
+# Blokken deles ved politikkerne: det før dem låser ingen tabeller. Af enheden bruges to af de tre led under udrulningen.
+awk '$0=="DO $vielse_tekst_politikker$"{exit} {print}' $T/blok.sql > $T/blok-funktion.sql
+awk '$0=="DO $vielse_tekst_politikker$"{p=1} p{print}' $T/blok.sql > $T/blok-politikker.sql
+[[ -s $T/blok-politikker.sql ]] || stop VT_UDTRAEK "politikkerne findes ikke i blokken; intet kørt"
+for led in funktion politikker; do
+  udtraek $T/enhed.sql "DO \$verify_vielse_tekst_$led\$" "\$verify_vielse_tekst_$led\$;" $T/enhed-$led.sql
+done
+print "OK sha: blok ${SHA_BLOK[1,12]}, foer ${SHA_FOER[1,12]}, fortryd ${SHA_FORTRYD[1,12]}, gaest ${SHA_GAEST[1,12]}, kort ${SHA_KORT[1,12]}, enhed ${SHA_ENHED[1,12]}; checkout $(cd $REPO && git rev-parse HEAD 2> /dev/null || print ukendt)"
 
 if [[ $TILSTAND == toerloeb ]]; then
-  print "OK toerloeb: ingen forbindelse oprettet. --jeg-mener-det kræver en frisk sikkerhedskopi og kører i ÉN transaktion foer.sql, blokken ($(wc -l < $T/blok.sql | tr -d ' ') linjer), verify-enheden og gæstekontrollen"
+  print "OK toerloeb: ingen forbindelse oprettet. --jeg-mener-det kræver en frisk sikkerhedskopi og kører i ÉN transaktion foer.sql, blokken ($(wc -l < $T/blok.sql | tr -d ' ') linjer) og en kort kontrol. Kør --efter med det samme bagefter"
   exit 0
 elif [[ $TILSTAND == fortryd-toerloeb ]]; then
   print "OK toerloeb fortryd-ddl: ingen forbindelse oprettet. fortryd-ddl --jeg-mener-det sætter reglen fra før"
@@ -184,7 +194,7 @@ fi
 # Kun kendte linjeformer når terminalen: tal, OK-linjer, egne koder og SQLSTATE.
 tal() { grep -E '^((MAAL|ANTAL) [A-Za-z0-9_.]+ -?[0-9]+([.][0-9]+)?( ms)?|OK .*)$' "$1" || true; }
 koder() {
-  grep -oE '(VT_(FOER|GAEST)_[A-Z0-9_]+|VERIFY_FAILED: vielse-tekst)' "$1" | sort -u | sed 's/^/FEJL /' >&2 \
+  grep -oE '(VT_(FOER|GAEST|KORT)_[A-Z0-9_]+|VERIFY_FAILED: vielse-tekst)' "$1" | sort -u | sed 's/^/FEJL /' >&2 \
     || sed -nE 's/^.*(ERROR|FATAL|PANIC): +([0-9A-Z]{5})(:.*)?$/FEJL SQLSTATE \2/p' "$1" | sort -u >&2
 }
 tabt() { (( $1 == 2 || $1 > 128 )) || grep -qE 'FATAL|connection to server|server closed the connection|could not receive data|SSL SYSCALL|SSL connection' "$2"; }
@@ -198,12 +208,20 @@ print "OK forbindelse: $MILJOE, rolle ${srv##*|}, PostgreSQL $SRV_MAJOR"
 
 # --- 3. byggestenene -----------------------------------------------------------------------------------------------------
 GRAENSER=(-c "SET LOCAL lock_timeout = '300ms'" -c "SET LOCAL statement_timeout = '30s'")
-START_TID=(-c "SELECT set_config('vtddl.start', clock_timestamp()::text, true)" -c 'LOCK TABLE public.assertion, public.fact_stedform IN ACCESS EXCLUSIVE MODE')
-slut_tid() {  # <navn>: tiden siden START_TID og låse på eksisterende tabeller ud over almindelig læsning og skrivning
-  SLUT_TID=(-c "SELECT 'MAAL $1 ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('vtddl.start')::timestamptz), 1) || ' ms'"
-    -c "SELECT 'ANTAL laas_' || l.mode || '_' || c.relname || ' 1' FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+# Med låsene: alt sendes som én besked, for i prod koster hver besked en tur over nettet, mens læserne venter. En gæst har 3 sekunder i alt.
+LAAS_GRAENSER="SET LOCAL lock_timeout = '300ms'; SET LOCAL statement_timeout = '1s';"
+med_laase() {  # <navn> <sql-filer…>: MED_LAASE = tidtagning, filerne, og tid og låse til sidst. Filerne må kun rumme SQL
+  local navn=$1 f
+  shift
+  MED_LAASE="$LAAS_GRAENSER
+SELECT set_config('vtddl.start', clock_timestamp()::text, true);"
+  # Blokken sætter grænserne tilbage til sidst, så de gives igen før hver fil.
+  for f; do MED_LAASE+=$'\n'"$LAAS_GRAENSER"$'\n'"$(<$f)"$'\n'; done
+  # Tiden fra lige før den første lås, og låse på eksisterende tabeller ud over almindelig læsning og skrivning.
+  MED_LAASE+="SELECT 'MAAL $navn ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('vtddl.start')::timestamptz), 1) || ' ms'
+    || coalesce((SELECT string_agg(DISTINCT E'\\nANTAL laas_' || l.mode || '_' || c.relname || ' 1', '') FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
          WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.granted AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock')
-           AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) AND c.relkind IN ('r', 'p', 'v', 'm') ORDER BY 1")
+           AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) AND c.relkind IN ('r', 'p', 'v', 'm')), '')"
 }
 laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-transaktion
   local ud=$UD/$1-$STEMPEL
@@ -248,20 +266,15 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
   tal $ud.txt
   print "MAAL ${navn//-/_}_hele_turen $(printf '%.0f' $(( (EPOCHREALTIME - t) * 1000 ))) ms"
 }
-laeg_paa() {  # <navn>: foer.sql, blokken, verify-enheden og gæstekontrollen i én transaktion
-  slut_tid blok
-  # Låsene holdes til COMMIT, altså også mens verify-enheden og gæstekontrollen kører: blok_til_commit er tiden, læsere kan vente.
-  # Derfor den korte gæstekontrol her (vtddl.kort); --efter og generalprøven kører den fulde bagefter, uden for låsen.
-  transaktion $1 -c "SELECT set_config('vtddl.kort', 'ja', true)" -c "SELECT set_config('vtddl.uden_dato', '$UDEN_DATO', true), set_config('vtddl.blaastemplet', '$BLAASTEMPLET', true)" -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql -f $T/gaest.sql \
-    -c "SELECT 'MAAL blok_til_commit ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('vtddl.start')::timestamptz), 1) || ' ms'"
-  grep -qF 'OK gaest: ' $UD/$1-$STEMPEL.txt || stop VT_OK_MANGLER "gæstekontrollens OK-linje mangler i $1. $SE_EFTER"
-  grep -qF 'OK: vielse-tekst — ' $UD/$1-$STEMPEL.fejl.txt || stop VT_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
+laeg_paa() {  # <navn>: foer.sql og funktionen uden låse, så politikkerne og den korte kontrol med låsene, i én transaktion
+  med_laase blok_til_commit $T/blok-politikker.sql $T/enhed-politikker.sql $T/kort.sql
+  transaktion $1 -c "SELECT set_config('vtddl.uden_dato', '$UDEN_DATO', true), set_config('vtddl.blaastemplet', '$BLAASTEMPLET', true)" -f $T/foer.sql \
+    -f $T/blok-funktion.sql "${GRAENSER[@]}" -f $T/enhed-funktion.sql -c "$MED_LAASE"
 }
 rul_tilbage() {  # <navn>: tilbagerulningen, og at funktionen er væk, i én transaktion. Må gerne køre, mens en import er åben
   local FORSOEG=100
-  slut_tid fortryd
-  transaktion $1 "${START_TID[@]}" -f $T/fortryd.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" \
-    -c "SELECT 'OK vaek: funktionen findes ikke længere' WHERE to_regprocedure('private.er_kun_dato(text)') IS NULL"
+  med_laase fortryd $T/fortryd.sql
+  transaktion $1 -c "$MED_LAASE" -c "SELECT 'OK vaek: funktionen findes ikke længere' WHERE to_regprocedure('private.er_kun_dato(text)') IS NULL"
   grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop VT_OK_MANGLER "funktionen findes stadig efter $1"
 }
 
@@ -279,13 +292,14 @@ case $TILSTAND in
 
   deploy)
     laeg_paa udrulning
-    print "OK udrulning: blokken vielse-tekst er i $MILJOE, og verify-enheden er grøn. Næste:"
+    print "OK udrulning: blokken vielse-tekst er i $MILJOE, og den korte kontrol er grøn. Kør den fulde kontrol NU:"
     print -r -- "$KALD --efter"
     ;;
 
   efter)
-    enhed '' || stop VT_EFTER "verify-enheden er ikke grøn i $MILJOE (udskrift $UD/verify-$STEMPEL.fejl.txt)"
-    laes gaest $T/gaest.sql 'OK gaest: ' || stop VT_EFTER "gæstekontrollen er ikke grøn i $MILJOE (udskrift $UD/gaest-$STEMPEL.fejl.txt)"
+    RUL="Rul tilbage nu: $KALD fortryd-ddl --jeg-mener-det"
+    enhed '' || stop VT_EFTER "verify-enheden er ikke grøn i $MILJOE (udskrift $UD/verify-$STEMPEL.fejl.txt). $RUL"
+    laes gaest $T/gaest.sql 'OK gaest: ' || stop VT_EFTER "gæstekontrollen er ikke grøn i $MILJOE (udskrift $UD/gaest-$STEMPEL.fejl.txt). $RUL"
     print "OK efter: blokken er på plads i $MILJOE"
     ;;
 
@@ -359,16 +373,15 @@ case $TILSTAND in
     print "OK tilbagerulning: kopien har reglen fra før igen"
     laeg_paa gp-blok-igen
     enhed -gp2 || stop VT_GP "verify-enheden er ikke grøn efter blok, tilbagerulning og blok"
+    laes gp-gaest-igen $T/gaest.sql 'OK gaest: ' || stop VT_GP "den fulde gæstekontrol er ikke grøn efter blok, tilbagerulning og blok (udskrift $UD/gp-gaest-igen-$STEMPEL.fejl.txt)"
     gp=($UD/gp-(blok|fortryd|blok-igen)-$STEMPEL.txt)
     # Ventet: blokken og tilbagerulningen låser assertion og fact_stedform helt.
     laase=$(cat $gp | awk -v v="$VENTEDE_LAASE" 'BEGIN{split(v,x," "); for(i in x) ok[x[i]]=1} $1=="ANTAL" && $2 ~ /^laas_/ && !($2 in ok) && !set[$2]++ {printf "%s  ", $2}')
-    blok=$(cat $gp | LC_ALL=C awk -v g=$GRAENSE_BLOK '$1=="MAAL" && $2=="blok" && $3+0 > g {printf "%s ms  ", $3}')
     laas=$(cat $gp | LC_ALL=C awk -v g=$GRAENSE_LAAS '$1=="MAAL" && ($2=="blok_til_commit" || $2=="fortryd") && $3+0 > g {printf "%s %s ms  ", $2, $3}')
     [[ -z $laase ]] || print -u2 "STOP VT_LAASE: uventede låse til COMMIT: $laase"
-    [[ -z $blok ]] || print -u2 "STOP VT_BLOK_LANGSOM: blokken tog over $GRAENSE_BLOK ms på kopien: $blok"
     [[ -z $laas ]] || print -u2 "STOP VT_LAAS_LANG: læsning af assertion og fact_stedform ville være spærret i over $GRAENSE_LAAS ms: $laas. Er maskinen belastet, så kør generalprøven igen, når den er i ro"
-    [[ -z $laase$blok$laas ]] || exit 1
+    [[ -z $laase$laas ]] || exit 1
     GP_OK=1
-    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms, holder låsene under $GRAENSE_LAAS ms og tager kun de ventede låse på assertion og fact_stedform"
+    print "OK generalproeve: alle trin er grønne; blokken holder låsene under $GRAENSE_LAAS ms og tager kun de ventede låse på assertion og fact_stedform"
     ;;
 esac

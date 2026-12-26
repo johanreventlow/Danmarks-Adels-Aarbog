@@ -64,13 +64,20 @@ led = funk.split("DECLARE\n")[1].split("BEGIN\n")[0]
 udtryk = funk.split("  RETURN ")[1].split(";\nEND $$;")[0]
 sys.exit(0 if min(len(led), len(udtryk)) > 500 and foer.count(led) == 1 and foer.count(udtryk) == 1 else 1)
 PY
+# Prod-scriptet deler blokken ved politikkerne og enheden i tre led. Alt før politikkerne køres uden låse på tabellerne; det efterprøves i trin 3.
+[ "$(grep -cxF 'DO $vielse_tekst_politikker$' "$tmp/deploy.sql")" = 1 ] || fail "politikkerne skal stå i præcis én DO-blok"
+awk '$0=="DO $vielse_tekst_politikker$" {exit} {print}' "$tmp/deploy.sql" > "$tmp/foer-politikker.sql"
+for led in funktion politikker gaest; do
+  [ "$(grep -cxF "DO \$verify_vielse_tekst_$led\$" "$tmp/enhed.sql")" = 1 ] || fail "enhedens led $led skal stå præcis én gang"
+done
+if grep -v '^--' "$tmp/deploy.sql" | grep -Eiq 'drop[[:space:]]+trigger'; then fail "blokken må ikke fjerne triggere: det låser tabellen helt i prod"; fi
 # Politikkerne: hver »create policy«-sætning, uden indrykning.
 pol() { awk '{sub(/^[[:space:]]+/, "")} /^create policy ((anon|auth)_read on public\.assertion|(fact_stedform_laes|redaktion_read) on public\.fact_stedform) / {p=1} p{print} p && /;$/ {p=0}' "$1"; }
 pol db-rls.sql | LC_ALL=C sort > "$tmp/pol.rls"; pol "$tmp/deploy.sql" | LC_ALL=C sort > "$tmp/pol.blok"   # rækkefølgen er forskellig
 [ "$(grep -c '^create policy' "$tmp/pol.blok")" = 4 ] && cmp "$tmp/pol.rls" "$tmp/pol.blok" >&2 || fail "politikkerne er ikke ens i db-rls.sql og blokken"
 sha() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 bundet() { grep -qx "SHA_$1=$(sha "$2")" "$ddl/koer-blok.zsh" || fail "SHA_$1 i $ddl/koer-blok.zsh er ikke $(sha "$2")"; }
-bundet BLOK "$tmp/deploy.sql"; bundet ENHED "$tmp/enhed.sql"; bundet FOER "$ddl/foer.sql"; bundet FORTRYD "$fortryd"; bundet GAEST "$ddl/gaest.sql";
+bundet BLOK "$tmp/deploy.sql"; bundet ENHED "$tmp/enhed.sql"; bundet FOER "$ddl/foer.sql"; bundet FORTRYD "$fortryd"; bundet GAEST "$ddl/gaest.sql"; bundet KORT "$ddl/kort.sql"
 echo "OK 0 blokken er ens med schema.sql og db-rls.sql, basen har alle andre blokke, og koer-blok.zsh er bundet til filerne"
 
 lokal_server postgres
@@ -120,9 +127,12 @@ q "$dbp" -At -1 -f "$ddl/foer.sql" | grep -q '^OK foer: ' || fail "foer.sql er i
 echo "OK 2 verify-enheden og testen er røde på prods base ($PROD_SQL)"
 
 # 3) Blokken to gange; anden kørsel ændrer ikke kataloget, og kataloget svarer til den friske base.
-psql -X -1 -q -At -v ON_ERROR_STOP=1 -d "$dbp" -f "$tmp/deploy.sql" -c "SELECT DISTINCT 'laas ' || c.oid::regclass || ' ' || l.mode
+LAASE="SELECT DISTINCT 'laas ' || c.oid::regclass || ' ' || l.mode
     FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE l.pid = pg_backend_pid() AND l.granted AND c.relkind IN ('r', 'p', 'v', 'm')
-     AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock') AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)" \
+     AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock') AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)"
+out=$(psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbp" -c BEGIN -f "$tmp/foer-politikker.sql" -c "$LAASE" -c ROLLBACK 2>&1) && [ -z "$out" ] \
+  || { echo "$out" >&2; fail "delen før politikkerne fejler eller låser en tabel"; }
+psql -X -1 -q -At -v ON_ERROR_STOP=1 -d "$dbp" -f "$tmp/deploy.sql" -c "$LAASE" \
   2> "$tmp/deploy.log" > "$tmp/laase.txt" || { cat "$tmp/deploy.log" >&2; fail "blokken fejlede på $dbp"; }
 LC_ALL=C sort "$tmp/laase.txt" > "$tmp/laase.sorteret"     # basens egen sortering skifter fra maskine til maskine
 diff - "$tmp/laase.sorteret" >&2 <<'LAASE' || fail "blokken tager andre låse, end runbooken lover"
@@ -137,7 +147,7 @@ groen "$dbp"
 paritet "$tmp/blok.kat" "$dbp" "anden kørsel af blokken ændrer kataloget"
 out=$(q "$dbp" -At -f "$ddl/foer.sql" 2>&1) && fail "foer.sql er grøn med blokken"
 grep -qF VT_FOER_BLOK_FINDES <<<"$out" || fail "foer.sql fejler uden VT_FOER_BLOK_FINDES"
-echo "OK 3 blokken to gange, katalogparitet med frisk base, enheden grøn, kun de ventede låse"
+echo "OK 3 blokken to gange, katalogparitet med frisk base, enheden grøn, kun de ventede låse, og ingen før politikkerne"
 
 # 4) Testen på den opgraderede base.
 out=$(ren_test "$dbp") || { echo "$out" | tail -20 >&2; fail "testen fejlede på den opgraderede base"; }
@@ -271,6 +281,10 @@ stopper stop stop "VT_FOER_UDEN_DATO: $uden vielser"
 stopper stop ok "VT_FOER_UDEN_DATO: $uden vielser"
 stopper ok stop "VT_FOER_BLAASTEMPLET: $stempler vielser"
 foer ok ok | grep -q '^OK foer: ' || fail "foer.sql stopper, selv om begge dele er godtaget"
+# Den korte kontrol, som prod-scriptet kører med låsene: rød uden politikkerne, grøn med dem.
+if out=$(q "$dbd" -1 -f "$ddl/foer.sql" -f "$tmp/foer-politikker.sql" -f "$ddl/kort.sql" 2>&1); then fail "kort.sql er grøn uden politikkerne"; fi
+grep -qF 'VT_KORT_GAEST: gæsten ser 2 af 2, der skal ses, og 1 af 1, der skal skjules' <<<"$out" || { echo "$out" >&2; fail "kort.sql fejler ikke med VT_KORT_GAEST uden politikkerne"; }
+out=$(psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbd" -c BEGIN -f "$ddl/foer.sql" -f "$tmp/deploy.sql" -f "$ddl/kort.sql" -c ROLLBACK 2>&1) || { tail -5 <<<"$out" >&2; fail "kort.sql er rød med politikkerne"; }
 deploy "$dbd"
 groen "$dbd"
 ider anon '' > "$tmp/anon.efter"; ider authenticated "$MEDLEM" > "$tmp/medlem.efter"; ider authenticated "$REDAKTION" > "$tmp/redaktion.efter"

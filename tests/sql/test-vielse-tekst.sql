@@ -139,10 +139,7 @@ BEGIN
   END LOOP;
 END $$;
 
--- Prod-scriptets gæstekontrol, den korte og den fulde, er grøn, mens reglen har noget at skjule.
-SELECT set_config('vtddl.kort', 'ja', true);
-\ir ../../tools/vielse-tekst-ddl/gaest.sql
-SELECT set_config('vtddl.kort', '', true);
+-- Prod-scriptets gæstekontrol er grøn, mens reglen har noget at skjule.
 \ir ../../tools/vielse-tekst-ddl/gaest.sql
 
 \o
