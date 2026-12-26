@@ -61392,6 +61392,7 @@ REVOKE ALL ON public.place_navneform, public.fact_stedform FROM anon, authentica
 -- politikker, der gør en kobling og dens form synlige, KUN når læseren kan se faktummet under fact's egen RLS. Alle
 -- kolonner kvalificeres med tabelnavnet: en ukvalificeret »id« i delforespørgslen ville binde til fact.id og gøre
 -- politikken sand for alle rækker, når et faktums id tilfældigvis er lig formens id. Skrivning går kun via writerne.
+-- Politikken på fact_stedform er afløst af blokken vielse-tekst, som står sidst i filen.
 GRANT SELECT (id, detalje) ON public.place_navneform TO anon, authenticated;
 GRANT SELECT (fact_id, navneform_id) ON public.fact_stedform TO anon, authenticated;
 DROP POLICY IF EXISTS fact_stedform_laes ON public.fact_stedform;
@@ -82997,3 +82998,62 @@ REVOKE ALL ON FUNCTION private.fact_create_har_sted(text) FROM PUBLIC,anon,authe
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END import-dato-omkring
+
+-- BEGIN vielse-tekst
+-- Fri tekst på vielser følger hele familien, ligesom kilde og note (#883). Én funktion i private og politikkerne på assertion (anon_read, auth_read)
+-- og fact_stedform (fact_stedform_laes, redaktion_read). Ingen data røres. Kan køres igen. Funktionen er ordret schema.sql's, politikkerne ordret
+-- db-rls.sql's. Køres i én transaktion efter blokkene vielse-synlighed og import-dato-omkring.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+-- Fri tekst på vielser følger hele familien (#883): er teksten kun en dato? Bygger på importens lukkede ordliste, private.fact_create_har_sted. Den
+-- tillader ét mærke (f., død, † …) foran datoen; her står der altid et i forvejen, så en tekst med sit eget mærke afvises: den kan handle om en
+-- anden. NULL og tekst uden et ciffer er ikke en dato. Bruges af politikkerne på assertion (db-rls.sql); i private uden USAGE til klientrollerne.
+CREATE OR REPLACE FUNCTION private.er_kun_dato(p_tekst text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  RETURN p_tekst IS NOT NULL AND p_tekst ~ '[0-9]' AND NOT private.fact_create_har_sted('† ' || p_tekst);
+END $$;
+REVOKE ALL ON FUNCTION private.er_kun_dato(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.er_kun_dato(text) TO anon, authenticated;
+-- Som i blokken vielse-synlighed: på en frisk base uden db-rls.sql opretter den fil politikkerne.
+DO $vielse_tekst_politikker$
+BEGIN
+  IF to_regprocedure('public.entitet_offentlig(text,bigint)') IS NOT NULL THEN
+    drop policy if exists anon_read on public.assertion;
+    create policy anon_read on public.assertion for select to anon
+      using (
+        (target_type = 'fact' and (
+          exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type <> 'family')
+          -- ved en familie skal hele familien må ses, medmindre påstanden kun er en dato
+          or exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type = 'family'
+            and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (date_raw is null or private.er_kun_dato(date_raw)) then true
+                     else public.entitet_offentlig('family', f.subjekt_id) end)))
+        or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
+      );
+    drop policy if exists auth_read on public.assertion;
+    create policy auth_read on public.assertion for select to authenticated
+      using (
+        (target_type = 'fact' and (
+          exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type <> 'family')
+          -- ved en familie skal hele familien må ses, medmindre påstanden kun er en dato
+          or exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type = 'family'
+            and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (date_raw is null or private.er_kun_dato(date_raw)) then true
+                     else public.entitet_offentlig('family', f.subjekt_id) end)))
+        or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
+      );
+    drop policy if exists fact_stedform_laes on public.fact_stedform;
+    create policy fact_stedform_laes on public.fact_stedform for select to anon, authenticated
+      using (exists (select 1 from public.fact f where f.id = fact_stedform.fact_id and f.subjekt_type <> 'family')
+        or exists (select 1 from public.fact f where f.id = fact_stedform.fact_id and f.subjekt_type = 'family'
+          and public.entitet_offentlig('family', f.subjekt_id)));
+    drop policy if exists redaktion_read on public.fact_stedform;
+    create policy redaktion_read on public.fact_stedform for select to authenticated
+      using ((select public.current_rolle()) = 'redaktion');
+  END IF;
+END
+$vielse_tekst_politikker$;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END vielse-tekst

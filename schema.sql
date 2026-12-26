@@ -10279,6 +10279,16 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.family_par_offentligt(bigint) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authenticated;
+-- Fri tekst på vielser følger hele familien (#883): er teksten kun en dato? Bygger på importens lukkede ordliste, private.fact_create_har_sted. Den
+-- tillader ét mærke (f., død, † …) foran datoen; her står der altid et i forvejen, så en tekst med sit eget mærke afvises: den kan handle om en
+-- anden. NULL og tekst uden et ciffer er ikke en dato. Bruges af politikkerne på assertion (db-rls.sql); i private uden USAGE til klientrollerne.
+CREATE OR REPLACE FUNCTION private.er_kun_dato(p_tekst text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  RETURN p_tekst IS NOT NULL AND p_tekst ~ '[0-9]' AND NOT private.fact_create_har_sted('† ' || p_tekst);
+END $$;
+REVOKE ALL ON FUNCTION private.er_kun_dato(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.er_kun_dato(text) TO anon, authenticated;
 -- Kodereview 36 P6: FK'en til assertion uden indeks gav en fuld scanning af conclusion pr. slettet påstand
 -- (FK-tjekket og trg_regen_from_assertion), fx i red_reverse_reimport's sletteløkke.
 CREATE INDEX IF NOT EXISTS ix_conclusion_valgt_assertion ON conclusion(valgt_assertion_id);

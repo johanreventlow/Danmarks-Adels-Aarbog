@@ -15705,7 +15705,8 @@ BEGIN
                 WHERE c.oid = v_rel AND x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole)) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % har tabelrettigheder til klientroller (kun kolonne-SELECT ventet)', v_navn;
     END IF;
-    -- Læsning (Task 2): præcis de udleverede kolonner og præcis én SELECT-politik for anon + authenticated, der korrelerer mod fact.
+    -- Læsning (Task 2): præcis de udleverede kolonner og præcis én SELECT-politik for anon + authenticated, der korrelerer mod fact. fact_stedform har
+    -- desuden redaktion_read (blokken vielse-tekst), hvis udtryk enheden vielse-tekst låser.
     IF (SELECT string_agg(DISTINCT a.attname || ':' || x.grantee::regrole::text || ':' || x.privilege_type, ',' ORDER BY a.attname || ':' || x.grantee::regrole::text || ':' || x.privilege_type)
           FROM pg_attribute a, aclexplode(a.attacl) x
          WHERE a.attrelid = v_rel AND a.attnum > 0 AND NOT a.attisdropped AND x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole))
@@ -15714,15 +15715,15 @@ BEGIN
             ELSE 'fact_id:anon:SELECT,fact_id:authenticated:SELECT,navneform_id:anon:SELECT,navneform_id:authenticated:SELECT' END) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — kolonnerettighederne på % er forkerte (kun SELECT på de udleverede kolonner)', v_navn;
     END IF;
-    IF (SELECT count(*) FROM pg_policy p WHERE p.polrelid = v_rel) <> 1
+    IF (SELECT count(*) FROM pg_policy p WHERE p.polrelid = v_rel AND NOT (v_navn = 'fact_stedform' AND p.polname = 'redaktion_read')) <> 1
        OR NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = v_rel AND p.polname = v_navn || '_laes' AND p.polcmd = 'r'
                          AND p.polroles @> ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid] AND cardinality(p.polroles) = 2
                          AND regexp_replace(regexp_replace(pg_get_expr(p.polqual, p.polrelid), 'public\.', '', 'g'), '\s+', ' ', 'g') =
                              CASE v_navn
-                               WHEN 'fact_stedform' THEN '(EXISTS ( SELECT 1 FROM fact f WHERE (f.id = fact_stedform.fact_id)))'
+                               WHEN 'fact_stedform' THEN '((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = fact_stedform.fact_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = fact_stedform.fact_id) AND (f.subjekt_type = ''family''::text) AND entitet_offentlig(''family''::text, f.subjekt_id)))))'
                                ELSE '(EXISTS ( SELECT 1 FROM (fact_stedform s JOIN fact f ON ((f.id = s.fact_id))) WHERE (s.navneform_id = place_navneform.id)))' END
                          AND p.polwithcheck IS NULL) THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal have præcis politikken %_laes (SELECT, anon + authenticated, med det forventede prædikat mod fact)', v_navn, v_navn;
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal have præcis læsepolitikken %_laes (SELECT, anon + authenticated, med det forventede prædikat mod fact)', v_navn, v_navn;
     END IF;
     -- Versionering og 7b.
     IF NOT EXISTS (SELECT 1 FROM public.version_pk_registry r WHERE r.tabel = v_navn AND r.skip_cols = '{}'
@@ -17313,3 +17314,56 @@ BEGIN
   RAISE NOTICE 'OK: import-dato-omkring — »o.« og de voldsomme dødsord er datoer, og et sted er stadig et sted';
 END $verify_import_dato_omkring$;
 -- END-VERIFY import-dato-omkring
+
+-- BEGIN-VERIFY vielse-tekst
+-- ===== Fri tekst på vielser følger hele familien, ligesom kilde og note (#883) =====
+-- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-vielse-tekst.sql. Politikken fact_stedform_laes låses af enheden steder-navneform.
+DO $verify_vielse_tekst$
+DECLARE v_f regprocedure := to_regprocedure('private.er_kun_dato(text)'); v_pol record; v_tekst text; v_lukket bigint[]; v_n bigint;
+BEGIN
+  IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — private.er_kun_dato(text) mangler'; END IF;
+  IF NOT (SELECT p.prosecdef AND p.provolatile='i' AND p.prorettype='boolean'::regtype AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=""']
+                 AND p.proowner=(SELECT relowner FROM pg_class WHERE oid='public.assertion'::regclass)
+            FROM pg_proc p WHERE p.oid=v_f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — funktionen skal være IMMUTABLE, SECURITY DEFINER, ejet som assertion og med tom search_path';
+  END IF;
+  IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+        LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — funktionen skal kunne udføres af anon og authenticated og ingen andre';
+  END IF;
+  -- Flere eksempler prøves i test-vielse-tekst.sql. Funktionen bygger på importens ordliste: udvides den, skal eksemplerne her stadig holde.
+  FOREACH v_tekst IN ARRAY ARRAY['1670','18/11 1670','18. nov. 1670','ca. 1670','før 1261','mellem 1670 og 1675','(1670)'] LOOP
+    IF private.er_kun_dato(v_tekst) IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — datoen »%« genkendes ikke', v_tekst; END IF;
+  END LOOP;
+  FOREACH v_tekst IN ARRAY ARRAY[NULL,'','maj','f. 1670','f.1670','født 1670','d. 1670','død 1670','†1670','* 1670','falden 1670','† f. 1670','18/11 1670 med Eksempelbarn',
+      'Eksempelby 1670','1670 (Eksempelby)','1670, f. 1671',' 1670','1670 ',E'18/11 1670\n',E'1670\nEksempelbarn',E'18/11\u00A01670'] LOOP
+    IF private.er_kun_dato(v_tekst) IS NOT FALSE THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — »%« regnes for kun en dato', v_tekst; END IF;
+  END LOOP;
+  FOR v_pol IN SELECT t.tabel, t.navn, t.rolle, t.ventet, pg_get_expr(p.polqual,p.polrelid) AS udtryk, p.polcmd, p.polpermissive, p.polroles
+                 FROM (VALUES
+                   ('assertion','anon_read','anon','(((target_type = ''fact''::text) AND ((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type = ''family''::text) AND CASE WHEN ((assertion.vaerdi_tekst IS NULL) AND (assertion.objekt_type IS NULL) AND (assertion.objekt_id IS NULL) AND ((assertion.date_raw IS NULL) OR er_kun_dato(assertion.date_raw))) THEN true ELSE entitet_offentlig(''family''::text, f.subjekt_id) END))))) OR ((target_type = ''relation''::text) AND (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = assertion.target_id)))))'),
+                   ('assertion','auth_read','authenticated','(((target_type = ''fact''::text) AND ((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type = ''family''::text) AND CASE WHEN ((assertion.vaerdi_tekst IS NULL) AND (assertion.objekt_type IS NULL) AND (assertion.objekt_id IS NULL) AND ((assertion.date_raw IS NULL) OR er_kun_dato(assertion.date_raw))) THEN true ELSE entitet_offentlig(''family''::text, f.subjekt_id) END))))) OR ((target_type = ''relation''::text) AND (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = assertion.target_id)))))'),
+                   ('assertion','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)'),
+                   ('fact_stedform','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)')) t(tabel,navn,rolle,ventet)
+                 LEFT JOIN pg_policy p ON p.polrelid=('public.'||t.tabel)::regclass AND p.polname=t.navn LOOP
+    IF v_pol.udtryk IS NULL OR v_pol.polcmd<>'r' OR NOT v_pol.polpermissive OR v_pol.polroles IS DISTINCT FROM ARRAY[v_pol.rolle::regrole::oid]
+       OR regexp_replace(regexp_replace(v_pol.udtryk,'(public|private)\.','','g'),'\s+',' ','g') IS DISTINCT FROM v_pol.ventet THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — politikken % på % er %', v_pol.navn, v_pol.tabel, coalesce(v_pol.udtryk,'væk');
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM pg_policy WHERE polrelid='public.assertion'::regclass) <> 3 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — assertion har andre politikker end de tre'; END IF;
+  -- Som gæst, uden en redaktørs id fra sessionen: ingen anden tekst end datoer og intet steds detalje ved en familie, der ikke må ses som helhed.
+  v_lukket := ARRAY(SELECT f.id FROM public.fact f JOIN (SELECT g.id FROM public.family g WHERE NOT public.family_offentlig(g.id)) x ON x.id=f.subjekt_id
+                     WHERE f.subjekt_type='family');
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SET LOCAL ROLE anon;
+  SELECT (SELECT count(*) FROM public.assertion WHERE target_type='fact' AND target_id=ANY(v_lukket)
+             AND (vaerdi_tekst IS NOT NULL OR objekt_type IS NOT NULL OR objekt_id IS NOT NULL OR date_raw !~ '[0-9]' OR date_raw ~* '[[:cntrl:]]|(^|[^[:alpha:]])(f|fød|født|d|død|døde)([^[:alpha:]]|$)'))
+       + (SELECT count(*) FROM public.fact_stedform WHERE fact_id=ANY(v_lukket)) INTO v_n;
+  RESET ROLE;
+  IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — gæsten læser % påstande og steddetaljer ved skjulte familier', v_n; END IF;
+  RAISE NOTICE 'OK: vielse-tekst — fri tekst og stedets detalje følger hele familien; vielsens dato og sted ses, når parret må ses';
+END
+$verify_vielse_tekst$;
+-- END-VERIFY vielse-tekst
