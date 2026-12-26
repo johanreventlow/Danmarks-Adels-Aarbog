@@ -180,7 +180,7 @@ knapperne, så funktionens navn kan ikke skille dem ad, og én rettelse på fler
   og sættets eget subjekt. Klienten skriver »En familie«, »En kilde« osv. med link, når posten findes (`private.historik_post_findes`). Er der slet ingen post, står kun, hvad der skete.
 - `change_set.summary` returneres aldrig, for den kan bære en slettet persons navn. Svaret kan nævne nulevende, præcis som `red_historik` i dag, og kun for redaktører.
 - **Målt lokalt** med foreløbige forespørgsler på opdigtede data i prods størrelse fra 20/12 (6.000 sæt, 25.000 hændelser): 53-87 ms for en side og 51 ms for de 20 største
-  sæt. Det allerførste kald i en ny forbindelse tog 578 ms. Krav (projektejeren 25/12, efter målingen i prod): højst 2 sekunder for det første kald i en ny forbindelse og højst 700 ms for de næste. Funktionen måles i prod, når den er lagt ind, og før Overblik bygges.
+  sæt. Det allerførste kald i en ny forbindelse tog 578 ms. Krav (projektejeren 25/12, efter målingen i prod): højst 2 sekunder for det første kald i en ny forbindelse og højst 700 ms for de næste. Målt i prod 26/12 til 2,0 og 2,3 sekunder; projektejeren hævede samme dag kravet til højst 3 sekunder for det første kald.
 
 Blokken følger `docs/database-current-state.md`: `schema.sql`, navngiven blok i `db-migrations.sql`, `red_*`-listen i `db-rls.sql`, verify-enhed, opgraderingstest,
 tilbagerulning og runbook. Kørslen i prod kræver særskilt ja. Findes funktionen ikke, viser del B »Kunne ikke hentes«; resten af siden virker.
