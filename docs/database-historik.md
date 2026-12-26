@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§122 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§123 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 123. Forældre, der ikke var gift: blokken `ugift-union` — LIVE i prod (2026-12-26)
+
+PR #950 (merge `d485d947`). En familie kan markeres »uden for ægteskab«, så forældrene ikke vises som gift. Ingen data er ændret; ingen familie havde
+markeringen, da blokken var lagt på.
+
+- **Nyt:** `red_set_familie_type(bigint, text)`. EXECUTE kun til `authenticated`; gæster kan ikke kalde den.
+- **Erstattet:** kroppene i `public_person_kreds` og `public_slaegt_familier` (nyt felt `ugifte_familier`) og i `private.historik_handling_regel`.
+  Rettighederne er uændrede.
+- **Kørt af projektejeren** ([runbook](runbooks/2026-12-26-ugift-union-ddl.md)). Tider og kontroltal fra kørslen er ikke overleveret.
+- **Kontrol bagefter (kun læsning):** alle fire funktioner er byte for byte som i `schema.sql` på `d485d947`, og rettighederne passer.
+  Advisors (security): kun den almindelige advarsel, som de andre `red_*`-funktioner også har.
+- **Lærdom:** blokken lå i prod, før PR'en var merget og skrevet ind her. Næste ændring af `public_person_kreds` (#940) blev derfor bygget på en gammel krop;
+  dens før-kontrol stoppede generalprøven. Merge og et afsnit her hører til straks efter kørslen.
+- **Tilbagerulning:** `zsh tools/ugift-union-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`. Familier, der er sat til »uden for ægteskab«, vises da som gift.
 
 ## 122. Spærring for fortrydelig personsletning (#860 R39-56): blokken `slet-spaerring` — LIVE i prod (2026-12-26)
 

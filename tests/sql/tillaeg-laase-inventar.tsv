@@ -79,6 +79,7 @@
 1	red_sammenlaeg_sted	redaktør	begin_change_set	delt	P1a:delt,P1b:eksklusiv	estate:NO KEY UPDATE,fact:NO KEY UPDATE,place:UPDATE	-	auth.users:KEY SHARE:FK,estate:NO KEY UPDATE,fact:KEY SHARE:FK,fact:NO KEY UPDATE,fact_stedform:NO KEY UPDATE,place:KEY SHARE:FK,place:NO KEY UPDATE,place:UPDATE,place_navneform:KEY SHARE:FK,place_navneform:NO KEY UPDATE,place_navneform:UPDATE	change_set:KEY SHARE:FK:T	K2
 1	red_set_familie_konfidens	redaktør	begin_change_set	ingen	-	-	-	auth.users:KEY SHARE:FK,family_member:NO KEY UPDATE	change_set:KEY SHARE:FK:T,family:UPDATE:T,person:NO KEY UPDATE:T	K1
 1	red_set_familie_ordinal	redaktør	begin_change_set	ingen	-	-	-	auth.users:KEY SHARE:FK,family_member:NO KEY UPDATE	change_set:KEY SHARE:FK:T,family:UPDATE:T	K1
+1	red_set_familie_type	redaktør	begin_change_set	ingen	-	-	-	auth.users:KEY SHARE:FK,family:NO KEY UPDATE	change_set:KEY SHARE:FK:T	K1
 1	red_set_feed_pin	redaktør	begin_change_set	ingen	-	-	-	auth.users:KEY SHARE:FK,family:KEY SHARE,feed_pin:NO KEY UPDATE,person:KEY SHARE	change_set:KEY SHARE:FK:T	K1
 1	red_set_haendelse_status	redaktør	begin_change_set	ingen	-	-	-	auth.users:KEY SHARE:FK,haendelse:NO KEY UPDATE	change_set:KEY SHARE:FK:T	K1
 1	red_set_koen	redaktør	begin_change_set	ingen	-	-	-	auth.users:KEY SHARE:FK,person:NO KEY UPDATE	change_set:KEY SHARE:FK:T	K1

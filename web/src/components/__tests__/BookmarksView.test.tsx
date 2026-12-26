@@ -11,7 +11,7 @@ function makeModel(persons: ModelPerson[]): Model {
   return {
     persons,
     byId: Object.fromEntries(persons.map((p) => [p.id, p])),
-    indexes: { spousesBy: {}, childIdx: {}, parentsByChild: {}, childrenByUnion: {}, unionById: {}, konfByEdge: {} },
+    indexes: { spousesBy: {}, medforaeldreBy: {}, childIdx: {}, parentsByChild: {}, childrenByUnion: {}, unionById: {}, konfByEdge: {} },
     lineage: { byPerson: {}, list: [], navn: {} },
   };
 }
