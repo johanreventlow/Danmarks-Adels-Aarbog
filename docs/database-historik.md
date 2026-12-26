@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§118 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§119 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,22 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 119. Læsefunktioner til redaktionens Overblik og søgning (#552 etape 3b): blokken `redaktion-etape3` — LIVE i prod (2026-12-26)
+
+PR #931. To nye funktioner, som kun læser, og som kun redaktøren kan bruge. Ingen data, tabeller, indekser eller politikker er ændret, og ingen
+klientkode bruger funktionerne endnu.
+
+- **Nyt:** `public.red_seneste_aendringer(bigint,integer,uuid)` og `public.red_sted_navneformer_alle()` (`SECURITY DEFINER`; EXECUTE kun til
+  `authenticated`, og begge afviser andre end redaktøren).
+- **Kørt af projektejeren** kl. 09.25 fra commit `b994559f3` ([runbook](runbooks/2026-12-26-redaktion-etape3-ddl.md)): før-kontrol, blok, verify-enhed og
+  adgangskontrol i én transaktion. Blokkens sha256 er `73e00d54d50a…`. Generalprøven kl. 09.21 kørte blok, tilbagerulning og blok igen på en lokal kopi.
+- **Kontrol efter:** verify-enheden er grøn, redaktøren får svar, og gæst og medlem afvises af begge funktioner. Kørt kl. 09.26, 10.59 og 12.42.
+- **Svartid** målt inde i databasen, fem gange 26/12: første kald 2.297 og 2.012 ms i nye forbindelser og 213-657 ms i genbrugte; de næste 145-167 ms i median.
+  Kravet var højst 2.000 ms for det første kald; projektejeren hævede det samme dag til 3.000 ([beslutning](decisions.md)). Scriptets `--efter` advarer stadig fra 2.000.
+  Der var kun 3 rækker at vise, så en fuld side er ikke målt i prod.
+- **Supabases sikkerhedsråd** bagefter: 0 fejl. De to funktioner står kun under advarslen for indloggede.
+- **Tilbagerulning:** `zsh tools/redaktion-etape3-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; kræver en frisk sikkerhedskopi.
 
 ## 118. V-82..V-92 har fået deres plads i DAA 2018-20 (#423 punkt 13) — data i prod (2026-12-26)
 

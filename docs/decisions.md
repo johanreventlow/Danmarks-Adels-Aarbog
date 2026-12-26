@@ -2,6 +2,28 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: importen forstår de ældre årbøgers »o. 1550« og »falden 1500« (blokken `import-dato-omkring`, 2026-12-25)
+
+- **Problemet:** DAA 1929 skriver »o.« for omkring og ofte »falden«, »dræbt«, »druknet« eller »skudt« i stedet for »†«. Datolæseren læste dem rigtigt,
+  men importens »kun dato«-regel kendte dem ikke. Personen blev oprettet uden årstal; intet blev forkert.
+- **Målt på Ahlefeldt:** 144 datoer mere (92 fødsler, 52 dødsfald). Alle 144 er læst rigtigt. DAA 1948 bruger ikke »o.« og får én dato mere.
+- **Reglen er stadig lukket.** Alt andet end en ren dato springes over som før, fx et sted, »var † 1470« (en grænse, ikke en dødsdato) og
+  »† o. 1575, før 1578«. De ord står kun i postens tekst og kan sættes i Redaktionen.
+- **Python og databasen har samme udtryk** og prøves mod samme eksempelfil. Blokken er ikke kørt i prod; den skal være det, før en kilde med de former importeres.
+## BESLUTTET: L2 og L3 i 7b skrives som to tillæg til de udgivne personer (2026-12-26)
+
+> Projektejerens svar til [designet](superpowers/specs/2026-12-26-7b-l2-l3-tillaeg-design.md) samme dag. Skrivninger og databaseændringer i prod kræver fortsat hver sit ja.
+
+- **To importer af arten `tillaeg`** på den udgivne import, først fakta og vielser (L2), så godser og embeder (L3). De bygges efter Bardenfleths databaseændringer (#901) og på den
+  fælles kerne, som #883 bygger. 7b bygger kun skriverne. *Pris:* læseren får oplysningerne senere, end hvis 7b byggede sin egen vej.
+- **Bliver i biografien:** uddannelse, bopæl, civilt erhverv, rejser og navnevarianter. Militære grader og tjeneste står under »Embeder og hverv«, som hos Reventlow.
+- **Kun personer, som den første import oprettede, og kun døde.** En vielse uden en familie med to kendte partnere skrives ikke. Et ukendt sted giver en oplysning uden sted på kortet.
+- **Tre adlinger og fire adelsnavne skrives med Redaktionens funktioner,** ikke af importen. Afløser S7 i [designet fra 1/12](superpowers/specs/2026-12-01-7b-samlet-importvej-design.md), hvor
+  adelsnavnet skrives af importen.
+- **Nye godser godkendes på én liste i arket,** før de oprettes. Fravalgt: en fast side i Redaktionen for et tocifret antal.
+- **Godser og embeder fra bogen kan rettes, men ikke fjernes, efter de 14 dage,** som hos Reventlow. Et embede på en forkert person eller institution kræver en særskilt rettelse.
+- **Kategorier uden forslag** (bisættelse, skilsmisse, dødsårsag, klosterindgang, fødenavn) bygges først, når en bog har dem.
+
 ## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)
 
 - Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
@@ -37,7 +59,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **[Planen](superpowers/plans/2026-12-25-redaktion-etape3-overblik.md) er godkendt samme dag,** med to nye læsefunktioner kun for redaktører: `red_seneste_aendringer` og `red_sted_navneformer_alle`. Den sidste
   er tilføjet, fordi steder ellers kun kan søges på hovednavnet. Ingen anon-adgang. Hver merge og databaseændringen kræver fortsat særskilt ja.
 - **»Seneste ændringer« må tage op til 2 sekunder ved det første kald** i en ny forbindelse og højst 700 ms ved de næste. Første kald blev målt til 1.473 ms i prod. Fravalgt: at holde fast i 700 ms
-  for alle kald, fordi årsagen så først skulle findes med flere målinger i prod.
+  for alle kald, fordi årsagen så først skulle findes med flere målinger i prod. **Hævet til 3 sekunder af projektejeren 26/12:** målt til 2,0 og 2,3 sekunder i nye
+  forbindelser ([§119](database-historik.md)). Kun redaktøren mærker det, og kun ved det første kald. De 700 ms for de næste gælder stadig. Overblik kan bygges.
 
 ## BESLUTTET: hvilke slægter siden viser, afgøres af `slaegt.status` i databasen (7b L4, 2026-12-25)
 
