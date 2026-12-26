@@ -101,8 +101,8 @@ it('en biografi uden kilde kan kun vises og har et link til den', async () => {
   expect(screen.getByRole('button', { name: 'Vis teksten i linje 1' })).toBeTruthy();
 });
 const GAMMEL: BogKontrol = { grund: 'aeldre_udgave', tabel: 'public.change_event', pk: { tabel: 'narrative', id: 3 }, kolonne: 'tekst', antal: 2 };
-const SET = 'Jeg har set, at teksten bliver stående';
-const setFelt = () => screen.getByRole('checkbox', { name: SET }) as HTMLInputElement;
+const SET = /^Jeg har set, at teksten bliver stående i linje \d+$/;
+const setFelt = () => screen.getByRole('checkbox', { name: 'Jeg har set, at teksten bliver stående i linje 1' }) as HTMLInputElement;
 it('en ældre udgave af en biografi uden kilde har ingen valg, men skal ses og krydses af, før der kan slettes', async () => {
   const p = setup(preview(bog({ kontrol: [GAMMEL] })));
   await screen.findByText('En ældre udgave af en biografi uden kilde kan nævne personen. Den ligger kun i ændringsloggen og kan ikke dækkes her, heller ikke ved at rette biografien. En fortrydelse kan bringe teksten tilbage.');

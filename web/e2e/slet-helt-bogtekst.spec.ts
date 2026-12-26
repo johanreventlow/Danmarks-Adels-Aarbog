@@ -26,7 +26,7 @@ test('slet helt: kontrollisten besvares, et sted dækkes, og profilen slettes', 
       body: JSON.stringify(svar((route.request().postDataJSON() ?? {}) as Record<string, unknown>)) }));
   await laes('red_slet_person_preview', () => ({ kanFortrydes: false, aarsag: 'levende' }));
   await laes('red_slet_person_helt_preview', () => ({
-    person_id: PERSON, navn: 'Eksempel Nielsen', sha256: daekket ? EFTER : FOER, steder: {}, familier_slettes: [], familier_bevares: [],
+    person_id: PERSON, navn: `Eksempel ${'Langtnavn'.repeat(15)}`, sha256: daekket ? EFTER : FOER, steder: {}, familier_slettes: [], familier_bevares: [],
     blokeringer: [], advarsler: [], til_kontrol: [], levende_bruger: false,
     bogtekst: { lister: [{ source_id: 1, egne_poster: 1, andres_poster: 2 }], kontrol: daekket ? linjer.slice(1) : linjer,
       bliver: [{ source_id: 9, poster: 1 }], aabne_importer: [], aabne_koersler: [], plan_sha256: 'c'.repeat(64) },
@@ -46,9 +46,12 @@ test('slet helt: kontrollisten besvares, et sted dækkes, og profilen slettes', 
   await expect(dialog.getByText('2 linjer på kontrollisten mangler et svar, før du kan slette.')).toBeVisible();
   await expect(dialog.getByText(/kan ikke dækkes her, heller ikke ved at rette biografien\. En fortrydelse kan bringe teksten tilbage\./)).toBeVisible();
 
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await dialog.getByRole('heading', { level: 2 }).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await dialog.getByRole('button', { name: /Vis teksten i de næste/ }).click();
   await expect(dialog.locator('mark').first()).toHaveText('Eksempel');
-  await dialog.getByRole('checkbox', { name: 'Jeg har set, at teksten bliver stående' }).check();
+  await dialog.getByRole('checkbox', { name: 'Jeg har set, at teksten bliver stående i linje 2' }).check();
   await dialog.getByRole('radio', { name: 'Dæk stedet' }).check();
   await dialog.getByRole('button', { name: /Se hvad der dækkes i linje/ }).click();
   const bekraeft = dialog.getByRole('group', { name: 'Bekræft dækningen' });
@@ -59,8 +62,8 @@ test('slet helt: kontrollisten besvares, et sted dækkes, og profilen slettes', 
   await expect(dialog.getByText('Teksten er dækket. Profilen er ikke slettet endnu.')).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'Kontrolliste for bogens tekst (2)' })).toBeFocused();
   await expect(dialog.getByRole('radio')).toHaveCount(0);
-  // Krydset huskes for den uændrede linje, så intet mangler efter dækningen.
-  await expect(dialog.getByRole('checkbox', { name: 'Jeg har set, at teksten bliver stående' })).toBeChecked();
+  // Krydset huskes for den uændrede linje (nu nummer 1), så intet mangler efter dækningen.
+  await expect(dialog.getByRole('checkbox', { name: 'Jeg har set, at teksten bliver stående i linje 1' })).toBeChecked();
   await expect(dialog.getByText(/mangler et svar/)).toHaveCount(0);
   await dialog.getByLabel('Personens id').fill(String(PERSON));
   await slet.click();

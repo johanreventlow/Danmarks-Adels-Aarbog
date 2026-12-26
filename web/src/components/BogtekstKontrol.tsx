@@ -229,7 +229,8 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
       {u.afkortet && <span style={daempet}> (kun de første 4.000 tegn vises)</span>}
     </blockquote>)}
     {skalSes(l) && <label style={{ display: 'block', margin: '6px 0 0' }}>
-      <input type="checkbox" checked={valgt === 'staa'} disabled={lukket} onChange={(e) => vaelg(e.target.checked ? 'staa' : '')} /> Jeg har set, at teksten bliver stående</label>}
+      <input type="checkbox" checked={valgt === 'staa'} disabled={lukket} onChange={(e) => vaelg(e.target.checked ? 'staa' : '')}
+        aria-label={`Jeg har set, at teksten bliver stående i linje ${nr}`} /> Jeg har set, at teksten bliver stående</label>}
     {harValg(l) && <fieldset style={{ border: 0, padding: 0, margin: '6px 0 0' }} disabled={lukket}>
       <legend style={daempet}>Hvad skal der ske med linje {nr}?</legend>
       {[{ id: 'staa', tekst: 'Lad den stå' }, ...valg].map((v) => <label key={v.id} style={{ display: 'block' }}>
