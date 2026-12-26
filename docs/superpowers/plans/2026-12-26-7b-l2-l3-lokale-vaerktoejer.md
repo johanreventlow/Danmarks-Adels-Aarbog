@@ -123,6 +123,8 @@ En række: `noegle`, `slags`, `leverance` (`L2`, `L3` eller `null`), `udfald`, `
 | `kort` | `AABENT_UDSNIT`, `UAFKLARET`, `TRUKKET_TILBAGE`, `UDEN_KONKLUSION`, `ANDEN_VAERDI`, `DELVIS_ENS`, `FLERE_FAKTA`, `TITEL_ELLER_EMBEDE`, `ANDEN_PERIODE`, `AFSKED_ALENE`, `FLERE_FAMILIER`, `AEGTEFAELLE_ANDET_NAVN`, `AEGTEFAELLE_UDEN_NAVN`, `PARTNER_IKKE_DOED`, `GRUPPEMEDLEM_IKKE_DOEDT`, `DATO_MANGLER`, `GODS_FLERE`, `GODS_MODSTRID`, `ORGANISATION_FLERE` |
 | `grund` | `findes_i_forvejen`, `samme_som_andet_forslag`, `bliver_i_biografien`, `indtastet_i_redaktionen`, `person_findes_i_forvejen`, `person_ukendt`, `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `ikke_et_gods`, `ikke_bygget`, `afvist` |
 
+`ikke_bygget` findes **kun her**, ikke på databasens liste: har en ny bog sådan et forslag, skal kategorien bygges eller afgøres, før bogens tillæg kan udgives. For 7b er tallet 0.
+
 Planen er en oversigt over, hvad vi ved. **Den er ikke et manifest og kan ikke skrives i databasen.**
 
 ---
@@ -137,10 +139,11 @@ Forbillede for opsætningen: `tillaeg-opsaet.sql` og `udvaelg-opsaet.sql`.
 - [ ] **Udvid `pf_post` i `person-fixture.sql`** (løkken over `interps`). I dag skriver den altid arten `property` og altid en persona, så `event.*`, `mention.*` og `lineage.adelsnavn` ikke kan laves:
   - arten slås op: `(SELECT interpretation_kind FROM private.interpretation_predicate WHERE predicate = v_i->>0)`;
   - et valgfrit fjerde led `"uden_persona"` i `interps` giver `source_persona_id = NULL`: `["lineage.adelsnavn", "af Prøve", null, "uden_persona"]`;
+  - værdien skrives som objekt med `raw`, når posten har `form: "objekt"` som i dag, **eller** arten ikke er `property`, for sådan skriver udtrækket hændelser og omtaler;
   - de nuværende kald er uændrede: de bruger kun prædikater af arten `property`.
 - [ ] **`faktatillaeg-opsaet.sql`** kører i en kopi af `reimport_legacy_empty_153`, **ikke** af `udvaelg_20g`: `pg_temp`-hjælperne findes kun i den session, der indlæste dem, og `rygrad-fixture.sql` kan ikke indlæses to gange (kilden -990061). I én transaktion:
   `\ir rygrad-fixture.sql`, `\ir hjaelpere.sql`, `\ir person-fixture.sql`, `\ir identitet-fixture.sql`, `\ir fakta-fixture.sql`. Derefter:
-  - importen: `pf_scenarie(<nr>, 0, true, <ekstra poster>)` med de prædikater, testen skal bruge, og `fk_personer` for de poster, der skal have en person. En anden import på samme måde. Forslag indsættes **ikke** direkte: »fra importen« læses af skrivelisten, som kun denne vej fylder;
+  - importen: `pf_scenarie(<nr>, 0, true, <ekstra poster>)` med de prædikater, testen skal bruge, og `fk_personer` for de poster, der skal have en person. En anden import på samme måde. Forslagene skal skrives, mens importens batch er åben, for »fra importen« læses af skrivelisten. Det gør `pf_scenarie`; en direkte indsættelse bagefter gør ikke;
   - en titel, redaktøren accepterer **uden for** importen, med `private.decide_interpretation_core`, som `kn-a` i `udvaelg-opsaet.sql`;
   - offentlige rækker må indsættes direkte: et trukket titelfaktum, et faktum uden konklusion, familier, en vielse, et ejerforhold, et sammenlagt gods, et `ikke_gods`, to organisationer og et sted med to navneformer, hvoraf én har `opslag=false`;
   - `public.faktatillaeg_test(navn, import_key)`, så testen kender nøglerne. Afslut med `COMMIT`.
@@ -148,6 +151,7 @@ Forbillede for opsætningen: `tillaeg-opsaet.sql` og `udvaelg-opsaet.sql`.
   - to kørsler giver samme bytes, alle nøgler i formatet findes, og et forslag fra den anden import er ikke med;
   - `kn-a`: titlen er med én gang, som version 2 og `accepted`, selv om version 2 ikke står på skrivelisten;
   - et `rejected`, et `unresolved` og et `superseded` forslag kommer med deres status. Kun den nyeste version tæller;
+  - teksten er den samme, hvad enten værdien er en streng (`person.title`) eller et objekt med `raw` (`person.title` i en post med `form: "objekt"`, og `event.marriage`);
   - `fra_importen` er sand for en person, importen oprettede, og falsk for en, der fandtes. Et forslag uden persona har `person_id: null`;
   - det trukne faktum har `konklusion: "tilbagetrukket"`, og det uden konklusion har `null`;
   - **levende:** en person med `levende` forskellig fra `false` giver ingen tekst, fakta eller forhold, og `udeladt_ikke_doed` stiger med 1. Er et medlem af `samme_som`-gruppen ikke dødt, er `gruppe_doed` falsk, og intet fra gruppen er med. En partner,
@@ -157,7 +161,8 @@ Forbillede for opsætningen: `tillaeg-opsaet.sql` og `udvaelg-opsaet.sql`.
   - en ukendt importnøgle giver `FAKTATILLAEG_IMPORT_UKENDT`.
 - [ ] Kør testen, og se den fejle, fordi SQL-filen mangler.
 - [ ] **Skriv `faktatillaeg_udtraek.sql`** med variablerne `import_key` og `i_planen` (prædikater adskilt af komma). Find først nøglerne: skrivelistens id'er → deres `interpretation_key`, i en `MATERIALIZED` liste. Slå derefter den nyeste version op pr. nøgle.
-  Viewet `interpretation_current` må ikke læses i sin helhed; et sådant opslag var årsagen til Ahlefeldts 54 minutter.
+  Viewet `interpretation_current` må ikke læses i sin helhed, for det sorterer alle fortolkninger i databasen.
+  `tekst` er værdien selv, når den er en streng, ellers feltet `raw` (samme `CASE` som `value_text` i `faktaforslag_maal.sql`).
 - [ ] Føj til `ci.yml` lige efter `test-import-udvaelg.py`:
 
 ```bash
@@ -167,8 +172,9 @@ psql -h localhost -U postgres -d faktatillaeg -v ON_ERROR_STOP=1 -f tests/sql/im
 PGHOST=localhost PGUSER=postgres PGDATABASE=faktatillaeg python3 tests/sql/test-faktatillaeg-udtraek.py
 ```
 
-**Accept:** testen er grøn, SQL'en skriver intet, og alle andre tests, der bruger `person-fixture.sql`, er stadig grønne (`test-import-rygrad.sql`, `test-import-fortryd.sql`, `test-import-udvaelg.py` og `test-import-tillaeg.py`).
-**Verifikation:** `python3 tools/ci-lokalt/ci_lokalt.py --jobs writer-1939-v50-db,interpretation-proposal-db`. De to jobs kører alle fire.
+**Accept:** testen er grøn, SQL'en skriver intet, og alle andre tests i CI, der bruger `person-fixture.sql`, er stadig grønne: `test-import-rygrad.sql`, `test-import-fortryd.sql`,
+`test-import-vindue-hurtig.sql`, `test-import-rundtur.sh`, de to `test-import-fortryd-to-sessioner*.sh`, `test-import-udvaelg.py` og `test-import-tillaeg.py`.
+**Verifikation:** `python3 tools/ci-lokalt/ci_lokalt.py --jobs writer-1939-v50-db,interpretation-proposal-db`. De to jobs kører dem alle. Opgraderingstestene af L1b (`test-import-*-upgrade.sh`) er engangstests, som `tests/ikke-i-ci.txt` har lagt til side; de køres ikke.
 **Hvis kernen bliver anderledes:** #883's B7 laver også et udtræk af databasen. Passer det, skiftes SQL-filen ud, og formatet ovenfor beholdes. Opgave 2-5 mærker det ikke.
 
 ## Opgave 2: Sortering af forslagene

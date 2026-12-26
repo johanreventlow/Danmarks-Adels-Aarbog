@@ -75,7 +75,7 @@ godkendelsestillægget i L1b (kædetrinnet `tillaeg`, `TILLAEG_ARTER` i `build_i
 
 ## 4. Omfang
 
-Bogen gav 1.409 forslag: 206 er accepteret i L1b (navn, fødsel, død; de fleste er skrevet, se 6.2), 87 var grundlag for familierne (vielserne bruges igen til dato og sted), 495 er omtaler (bruges kun til at slå navne op), 294 hører til L4, og 327 er L2 og L3's.
+Bogen gav 1.409 forslag: 206 er accepteret i L1b (navn, fødsel, død), og 195 af dem blev til fakta, 87 var grundlag for familierne (vielserne bruges igen til dato og sted), 495 er omtaler (bruges kun til at slå navne op), 294 hører til L4, og 327 er L2 og L3's.
 De 327 er 276 nye fakta, godser og embeder, 7 enkelttilfælde, 26, der bliver i biografien, og 18 på andre personer. De 48 vielser i tabellen er talt med under de 87.
 
 **Målt i prod 26/12, forslag på de 137 personer.** Det er forslag, ikke rækker: et embede og dets udnævnelse kan være samme oplysning (A2).
@@ -150,7 +150,7 @@ Følgen for Bardenfleth og Ahlefeldt: de udgiver først deres slægt og får fak
 7. **Udgiv** i én transaktion (T7): nye godser og organisationer, alle fakta eller relationer, `red_import_skrevet` og aktivering. Fejler ét led, skrives intet.
 
 **Dækning (K12):** tillægget får sin egen kontrol. Hvert forslag i leverancens kategorier under grundlagsimporten skal enten være skrevet eller have en grund fra en lukket liste: `findes_i_forvejen`,
-`samme_som_andet_forslag`, `bliver_i_biografien`, `person_findes_i_forvejen`, `person_ukendt`, `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `indtastet_i_redaktionen`, `ikke_et_gods`, `ikke_bygget`, `afvist`. Kontrollen ligger i **databasen**, i `red_import_skrevet`,
+`samme_som_andet_forslag`, `bliver_i_biografien`, `person_findes_i_forvejen`, `person_ukendt`, `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `indtastet_i_redaktionen`, `ikke_et_gods`, `afvist`. Kontrollen ligger i **databasen**, i `red_import_skrevet`,
 og ikke kun i værktøjet; i dag ville den godkende et tomt tillæg. Ét hul stopper udgivelsen. Det er samtidig færdigkravet fra 1/12-designet.
 
 **Varighed og afbrydelse** (foreslåede grænser)**:** mens udgivelsen kører, kan ingen redaktør gemme. Den tidsmåles på kopien og må højst tage 30 sekunder dér. I prod opgiver den efter 5 sekunder, hvis den ikke får låsene, og stopper efter 60 sekunder.
@@ -265,7 +265,7 @@ Godsoprydningen (#471) skyldtes, at importen dengang oprettede en ny række for 
 | Intet hit, sted | Faktummet skrives **uden** kobling til et sted. Bogens ord vises stadig; kun prikken på landkortet mangler. Den kan tilføjes efter fristen (6.3). Ingen tvivlskort og ingen nye steder i første omgang |
 | »s.st.« og lignende | Aldrig et sted (`private.er_relativ_ordlyd`). Skrives uden kobling |
 
-- Ejerskab: rollen er `ejer`, medmindre bogen skriver pant, forpagtning, leje, medeje eller forlening; så er det et kort (forlening er ikke ejerskab) (tjeklisten i `ny-udgave-erfaringer.md`). Perioden er bogens tegn, læst af `private.laes_periode`; en omvendt periode er et kort.
+- Ejerskab: rollen er `ejer`, medmindre bogen skriver pant, forpagtning, leje, medeje eller forlening; så er det et kort (tjeklisten i `ny-udgave-erfaringer.md`; forlening er ikke ejerskab). Perioden er bogens tegn, læst af `private.laes_periode`; en omvendt periode er et kort.
   Erhvervelsesmåden sættes kun, når bogen siger den. »X med Y (periode)« giver begge perioden; »X og Y (periode)« er et kort.
 - Embede: en enkelt dato er tiltrædelsen, »var« og »nævnt som« er floruit (#530). Et embede og dets udnævnelse i samme sætning bliver til én relation; den anden får `samme_som_andet_forslag`.
 - Citatet er godsets eller embedets fulde ord i bogen, ikke hele sætningen, som kan nævne andre personer.
