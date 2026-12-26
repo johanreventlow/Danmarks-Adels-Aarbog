@@ -9,7 +9,8 @@ To nye prøver undersøger, om et tillæg kan udgives og fortrydes, mens en reda
 - Tolv redaktørhandlinger, heraf syv på biografier, låser en række, før de åbner ændringsloggen. Planen nævnte fem. Også de står nu ved navn.
 - Den forventning, en fortrydelse bindes til, er den samme to gange for en import uden publicerede biografier, men ikke med. Et tillæg må derfor ikke
   udgive biografier. Prøven kræver begge svar.
-- Ét sammenstød er stadig åbent: »Slet helt« mod en import eller et tillæg, der begynder i samme øjeblik. Den ene får en fejl, og intet skrives halvt.
+- »Slet helt« kunne støde sammen med et tillæg, der begyndte i samme øjeblik. Udgivelsen tager nu alle låse i samme rækkefølge som sletningen, og prøven
+  sammenligner rækkefølgen for alle funktioner. Dagens importer har stadig risikoen: den ene får en fejl, og intet skrives halvt.
 
 Listerne over, hvem der låser hvad, står i `tests/sql/tillaeg-laase-inventar.tsv` og bliver kontrolleret mod `schema.sql`. Valget står i
 [beslutningerne](decisions.md).
