@@ -1,6 +1,6 @@
 // Slægterne på læserens sider. Opdigtede slægter og personer.
 import { describe, expect, it } from 'vitest';
-import { EMPTY_GEO, slaegtsnavnePrSlaegt, STANDARDSLAEGT, type GeoPoint } from '@daa/core';
+import { EMPTY_GEO, slaegtensPersoner, slaegtsnavnePrSlaegt, STANDARDSLAEGT, type GeoPoint } from '@daa/core';
 import { besiddelsensSlaegter, ikkeUdgivne, synligeVaaben, personSlaegter, slaegtensGeo, slaegtOgLinje, standardSlaegtId, traeSlug, vaabensSlaegter } from '../slaegter';
 import { SLAEGTER, STANDARD_SLAEGT, type Slaegt } from '../nav';
 import type { EstateItem } from '../public';
@@ -106,13 +106,24 @@ it('våbenkort: kun synlige slægters; standardslægtens bliver, når listen ikk
   expect(vis(SLAEGTER, '1')).toEqual([['r1', null], ['fri', null]]); // listen fejlede: id'et kendes fra modellen
 });
 
-it('besiddelser følger ejerne (også en, der er lagt sammen); uden ejere står de hos standardslægten', () => {
-  const pr = ALLE.map((slaegt) => ({ slaegt, personer: new Set(slaegt === ASK ? ['a', 'ra'] : slaegt === R ? ['r', 'ra'] : ['b']) }));
-  const af = (ejerIds?: string[]) => besiddelsensSlaegter({ ejerIds } as unknown as EstateItem, { canonicalIdById: { gammel: 'a' } }, pr).map((s) => s.slug);
-  expect(af(['gammel'])).toEqual(['ask']);
-  expect(af(['ra'])).toEqual(['ask', 'reventlow']);
-  expect(af([])).toEqual(['reventlow']);
-  expect(af()).toEqual(['reventlow']);
+describe('besiddelser', () => {
+  const af = (ejerIds?: string[], m: Model = model) => besiddelsensSlaegter({ ejerIds } as unknown as EstateItem, m, ALLE).map((s) => s.slug);
+  it('følger ejernes egen slægt (også en, der er lagt sammen); uden ejere står de hos standardslægten', () => {
+    expect(af(['gammel'], { ...model, canonicalIdById: { gammel: 'a' } })).toEqual(['ask']);
+    expect(af(['ra'])).toEqual(['ask', 'reventlow']);
+    expect(af(['r', 'a'])).toEqual(['ask', 'reventlow']);
+    for (const ingen of [['fri'], [], undefined]) expect(af(ingen)).toEqual(['reventlow']);
+  });
+  it('en ejer uden slægt følger familien', () => {
+    expect(af(['ga'])).toEqual(['ask']);
+    expect(af(['begge'])).toEqual(['ask', 'reventlow']);
+  });
+  it('far i én slægt og barn i en anden: hver sine, selv om de står på hinandens sider', () => {
+    const m = { ...model, indexes: { ...model.indexes, childIdx: { r: ['a'] }, parentsByChild: { a: ['r'] } } } as unknown as Model;
+    expect(slaegtensPersoner(m, '2').has('r')).toBe(true);
+    expect(af(['r'], m)).toEqual(['reventlow']);
+    expect(af(['a'], m)).toEqual(['ask']);
+  });
 });
 
 it('kortet på en slægts side: dens personer, vielser og besiddelser', () => {
