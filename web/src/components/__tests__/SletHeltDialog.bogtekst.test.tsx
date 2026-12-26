@@ -47,7 +47,7 @@ const bekraeft = async () => {
   await waitFor(() => expect(within(gruppe).queryByText(/Henter forhåndsvisning/)).toBeNull());
   return { gruppe, knap };
 };
-const IKKE_FUNDET = 'Søgningen finder ikke stavefejl, kælenavne, navne skrevet sammen med et andet ord og navne delt på andre måder end med bindestreg eller linjeskift.';
+const IKKE_FUNDET = 'Søgningen finder ikke stavefejl, kælenavne, navne skrevet sammen med et andet ord og navne delt på andre måder end med bindestreg eller linjeskift. Den søger kun i bøger, der er godkendt til sletning af tekst, så andre bøger, også citater fra dem, kan stadig nævne personen.';
 
 it('uden feltet bogtekst er der intet om bogens tekst, og sletningen kræver kun id', async () => {
   setup(preview()); await skrivId();
@@ -307,8 +307,29 @@ it('besvarede linjer, der står uændret efter en dækning, skal ikke besvares i
 it.each(['BOGTEKST_PREVIEW_AENDRET', 'BOGTEKST_FUND_UKENDT'])('%s ved dækningen: prøv igen, og forhåndsvisningen hentes på ny', async (kode) => {
   const p = setup(preview(bog({ kontrol: [linje()] })), { daek: vi.fn().mockRejectedValue({ code: 'P0001', message: kode }) });
   await vis(); fireEvent.click(radio('Dæk stedet')); seDaekning(); fireEvent.click((await bekraeft()).knap);
-  await screen.findByText(/intet er ændret\. Prøv igen\.|Intet er ændret\. Prøv igen\./);
+  // Stedet kan være dækket af en tidligere dækning, hvis svar gik tabt. Derfor loves der ikke, at intet er ændret.
+  await screen.findByText(kode === 'BOGTEKST_FUND_UKENDT' ? 'Stedet står ikke længere på listen. Det kan allerede være dækket. Se listen igen.'
+    : 'Noget ændrede sig undervejs, så intet er ændret. Prøv igen.');
   await waitFor(() => expect(p.loadPreview).toHaveBeenCalledTimes(2));
+});
+it('de former af pk, databasen sender, vises og sendes uændret tilbage; et uddrag har fra og til som null', async () => {
+  const former = [{ id: 'obs-1' }, { id: 3, tabel: 'narrative' }, { fortrydelse_id: 'f-1', pk: { id: 4 }, tabel: 'note' },
+    { card_id: 'k-1', seq: 2 }, { control_run_id: 'r-1', seq: 7 }];
+  const load = vi.fn(async (fund: BogFund[]): Promise<BogUddrag[]> => fund.map((f) => ({ ...f, fra: null, til: null, foer: '',
+    sted: `tekst til ${Object.keys(f.pk).join(' ')}`, efter: '', afkortet: false }) as unknown as BogUddrag));
+  const p = setup(preview(bog({ kontrol: former.map((pk) => linje({ grund: 'anden_oplysning', pk, steder: undefined })) })), { loadUddrag: load });
+  fireEvent.click(await screen.findByRole('button', { name: 'Vis teksten i de næste 5 linjer' }));
+  for (const pk of former) await screen.findByText(`tekst til ${Object.keys(pk).join(' ')}`);
+  expect(load.mock.calls[0]![0].map((f) => f.pk)).toEqual(former);
+  expect(document.querySelector('mark')).toBeNull();
+  const felter = screen.getAllByRole('radio', { name: 'Dæk hele feltet' });
+  for (const [i, pk] of former.entries()) {
+    fireEvent.click(felter[i]!);
+    fireEvent.click(screen.getByRole('button', { name: `Se hvad der dækkes i linje ${i + 1}` }));
+    const { gruppe } = await bekraeft();
+    expect(p.loadKildetekstPreview).toHaveBeenLastCalledWith('1791', { personaer: [], helePoster: [], fund: [{ tabel: 'private.source_observation', pk, kolonne: 'verbatim_text' }] });
+    fireEvent.click(within(gruppe).getByRole('button', { name: 'Annullér' }));
+  }
 });
 it('tabt svar under en dækning: status hentes igen, og der sendes ikke to gange', async () => {
   const p = setup(preview(bog({ kontrol: [linje()] })), { daek: vi.fn().mockRejectedValue(new UafklaretFejl('x')) });

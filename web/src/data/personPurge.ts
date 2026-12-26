@@ -119,7 +119,7 @@ function rawError(e: unknown): string {
 const BOGTEKST_FEJL: Record<string, { kind: 'retry' | 'blocked' | 'raw'; tekst: string }> = {
   BOGTEKST_BUNDET: { kind: 'blocked', tekst: 'Personen i listen er koblet til en profil. Teksten om den slettes gennem profilen. Intet er ændret.' },
   BOGTEKST_DAEKKET: { kind: 'blocked', tekst: 'Teksten er dækket og kan ikke skrives igen. Intet er ændret.' },
-  BOGTEKST_FUND_UKENDT: { kind: 'retry', tekst: 'Stedet står ikke længere på kontrollisten. Intet er ændret. Prøv igen.' },
+  BOGTEKST_FUND_UKENDT: { kind: 'retry', tekst: 'Stedet står ikke længere på listen. Det kan allerede være dækket. Se listen igen.' },
   BOGTEKST_IKKE_SLETBAR: { kind: 'blocked', tekst: 'Teksten kan ikke dækkes, fordi den ikke hører til en bog, der er mærket til det. Intet er ændret.' },
   BOGTEKST_IMPORT_AABEN: { kind: 'blocked', tekst: 'Fortryd eller udgiv importen først. Intet er ændret.' },
   BOGTEKST_PREVIEW_AENDRET: { kind: 'retry', tekst: 'Noget ændrede sig undervejs, så intet er ændret. Prøv igen.' },

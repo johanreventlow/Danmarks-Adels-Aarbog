@@ -180,7 +180,7 @@ export function BogtekstAfsnit({ personId, bog, kildeNavn, hentPreview, hentUddr
     {bog.aabne_importer.length > 0 && <p>Fortryd eller udgiv importen først.</p>}
 
     <h4 ref={overskrift} tabIndex={-1}>Kontrolliste for bogens tekst{linjer.length ? ` (${linjer.length})` : ''}</h4>
-    <p style={daempet}>Søgningen finder ikke stavefejl, kælenavne, navne skrevet sammen med et andet ord og navne delt på andre måder end med bindestreg eller linjeskift.</p>
+    <p style={daempet}>Søgningen finder ikke stavefejl, kælenavne, navne skrevet sammen med et andet ord og navne delt på andre måder end med bindestreg eller linjeskift. Den søger kun i bøger, der er godkendt til sletning af tekst, så andre bøger, også citater fra dem, kan stadig nævne personen.</p>
     {linjer.length === 0 && <p>Søgningen fandt ingen steder at se efter.</p>}
     {portion.length > 0 && <button type="button" disabled={henter || laast} onClick={() => void hent(portion)}>
       {portion.length === 1 ? 'Vis teksten i næste linje' : `Vis teksten i de næste ${portion.length} linjer`}</button>}
