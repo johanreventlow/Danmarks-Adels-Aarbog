@@ -21,8 +21,8 @@
 # Udskrift: kun OK-linjer, MAAL- og ANTAL-tal og koder. Alt andet, psql siger, skrives til filer i ~/.private/import-dato-omkring/
 # (0600), fordi en fejltekst fra databasen kan bære data om nulevende.
 #
-# Forbindelsen til prod: SUPABASE_HOST/PORT/USER/PASSWORD/DB/SSLMODE i ~/.Renviron (udskrives aldrig); brugeren eller værten skal
-# nævne prods projekt-id. Test: DATO_DDL_TEST=1 bruger PG*-miljøet mod en LOKAL unix-socket, skriver under DATO_DDL_PRIVAT_ROD og kalder
+# Forbindelsen til prod: SUPABASE_HOST/PORT/USER/PASSWORD/DB i ~/.Renviron (udskrives aldrig); brugeren eller værten skal
+# nævne prods projekt-id, og certifikatet kontrolleres (verify-full). Test: DATO_DDL_TEST=1 bruger PG*-miljøet mod en LOKAL unix-socket, skriver under DATO_DDL_PRIVAT_ROD og kalder
 # DATO_DDL_KRAEV i stedet for kraev-frisk (den rigtige nås aldrig i testtilstand).
 set -euo pipefail
 setopt NO_XTRACE
@@ -142,10 +142,13 @@ else
     v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
     case $k in
       SUPABASE_HOST) export PGHOST=$v;; SUPABASE_PORT) export PGPORT=$v;; SUPABASE_USER) export PGUSER=$v;;
-      SUPABASE_PASSWORD) export PGPASSWORD=$v;; SUPABASE_DB) export PGDATABASE=$v;; SUPABASE_SSLMODE) export PGSSLMODE=$v;;
+      SUPABASE_PASSWORD) export PGPASSWORD=$v;; SUPABASE_DB) export PGDATABASE=$v;;
     esac
-  done < <(grep -E '^SUPABASE_(HOST|PORT|USER|PASSWORD|DB|SSLMODE)=' ~/.Renviron)
-  : ${PGDATABASE:=postgres}; : ${PGSSLMODE:=require}; export PGDATABASE PGSSLMODE
+  done < <(grep -E '^SUPABASE_(HOST|PORT|USER|PASSWORD|DB)=' ~/.Renviron)
+  : ${PGDATABASE:=postgres}; export PGDATABASE
+  # Som sikkerhedskopien: serveren skal bevise med Supabases eget rodcertifikat, at den er den rigtige. ~/.Renviron kan ikke slække på det.
+  export PGSSLMODE=verify-full PGSSLROOTCERT=$REPO/tools/sikkerhedskopi/supabase-ca.crt
+  [[ -r $PGSSLROOTCERT ]] || stop DATO_FORBINDELSE "certifikatet tools/sikkerhedskopi/supabase-ca.crt mangler"
   [[ -n "${PGHOST:-}" && -n "${PGUSER:-}" && -n "${PGPASSWORD:-}" ]] || stop DATO_FORBINDELSE "SUPABASE_HOST/USER/PASSWORD mangler i ~/.Renviron"
   [[ "$PGUSER" == *$PROD_ID* || "$PGHOST" == *$PROD_ID* ]] || stop DATO_FORBINDELSE "forbindelsen nævner ikke prods projekt-id"
 fi
