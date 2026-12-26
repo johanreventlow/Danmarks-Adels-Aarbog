@@ -247,6 +247,13 @@ jobs:
           skipped=$(grep -Eo '[0-9]+ skipped' pytest.log | tail -1 | grep -Eo '[0-9]+' || true)
           echo "skippede python-tests: ${skipped:-0} (loft $SKIP_LOFT)"
           if [ "${skipped:-0}" -gt "$SKIP_LOFT" ]; then echo "FEJL: ${skipped} skippede python-tests overstiger loftet $SKIP_LOFT"; exit 1; fi
+      # #883, tillægskernens opgave 1: låselisterne læst af schema.sql (kun stdlib, ingen database). Den negative prøve først, så den altid køres.
+      - name: låselister for tillægget · opdigtede brud fanges
+        if: ${{ !cancelled() }}
+        run: python3 tests/sql/tillaeg-laase-inventar.py --fanger
+      - name: låselister for tillægget · laase_inventar
+        if: ${{ !cancelled() }}
+        run: python3 tests/sql/tillaeg-laase-inventar.py
 
   evidence-promotion-db:
     name: evidence promotion · PostgreSQL 17
@@ -578,6 +585,8 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=medlemskab -f tests/sql/test-import-rygrad.sql
           # 7b L1b-rester: tillægsgodkendelsen (d) og K2 (ægtefælle med egen hovedpost i led A).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=tillaeg -f tests/sql/test-import-rygrad.sql
+          # #883, tillægskernens opgave 1: kopi til forprøven (eget trin sidst i jobbet), før senere test ændrer databasen.
+          createdb -h localhost -U postgres -T reimport_legacy_empty_153 fortryd_forventning
           # 7b L1b Task 20g: SQL-udvælgerne mod en committet fixture (kopi af databasen; udvælgerne kører i egne forbindelser).
           createdb -h localhost -U postgres -T reimport_legacy_empty_153 udvaelg_20g
           psql -h localhost -U postgres -d udvaelg_20g -v ON_ERROR_STOP=1 -f tests/sql/import-kontrol/udvaelg-opsaet.sql
@@ -1146,6 +1155,11 @@ jobs:
             createdb -T c3_tpl "$db"
             PGDATABASE="$db" Rscript "tests/integration/test-1939-v50-c3-$t.R"
           done
+      # #883, tillægskernens opgave 1: er fortrydelsens forventning den samme to gange? Egen kopi, for fixturen gemmes (COMMIT).
+      - name: Forprøve · fortrydelsens forventning er stabil
+        if: ${{ !cancelled() }}
+        env: {PGPASSWORD: postgres}
+        run: psql -X -h localhost -U postgres -d fortryd_forventning -v ON_ERROR_STOP=1 -f tests/sql/test-fortryd-forventning.sql
 
   narrative-record-contract-db:
     name: 'narrative record #152 · PostgreSQL 17'
