@@ -2,6 +2,13 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: en fortrydelig personsletning afvises, når bogens spor peger på personen (2026-12-26)
+
+- Er en person koblet til eller foreslået som match til en post i en trykt årbog, har den en publiceringshistorik eller er den oprettet af en import,
+  afviser `red_slet_person` med en årsag, og forhåndsvisningen viser den før klikket (#860 R39-56). Kun »Slet helt« er mulig.
+- **Fravalgt:** at rydde koblinger og forslag i den fortrydelige sletning. De er en del af dokumentationen for, hvor oplysningerne kommer fra.
+- Reglen står ét sted, `private.person_slet_spaerring`. Verify-enheden `slet-spaerring` bliver rød, hvis en ny fremmednøglekolonne kan spærre uden at stå på listen.
+
 ## BESLUTTET: rygraden i 7b udgives før L2 og L3 (2026-12-26)
 
 - Projektejeren udgav rygraden ([historik §116](database-historik.md)) før L2 (øvrige fakta) og L3 (godser og embeder), selv om
