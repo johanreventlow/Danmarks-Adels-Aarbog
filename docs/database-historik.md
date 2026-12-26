@@ -558,8 +558,9 @@ Kun data, ingen DDL. Importen har nøglen `daa-2018-20-7b-l1a` og dækker de tre
 - **Gæstekontrol bagefter:** alle 137 personer, 92 biografier og 3 slægter er synlige. Resten er uændret med 1.726 personer og 1.100 biografier.
   0 levende.
 - **Tal i prod efter rettelsen:** 2.362 personer (uændret af udgivelsen), 866 familier, 2.979 familiemedlemskaber, 7.147 ændringssæt, 4 slægter
-  (Reventlow `active`, tre `historical`) og 1 import. 1.382 narrativer, målt før udgivelsen, som ikke ændrer antallet. Antallet af
-  ændringshændelser er ikke målt efter rettelsen.
+  (Reventlow `active`, tre `historical`) og 1 import. 1.382 narrativer. Målt efter rettelsen: 33.013 ændringshændelser, 2.837 relationer,
+  9.290 fakta, 12.536 påstande, 11.678 konklusioner, 11.508 kildehenvisninger, 5 kilder og 1.287 bogposter. Linjer med kode: Reventlow 6,
+  Walstorp 2, Muggele 1, Revenfeld 1, hver med 1 rodrække ved siden af.
 - **Ingen fortrydelse:** efter rettelsen kan importen ikke længere fortrydes, kun skjules og udgives igen. Genudgivelse kan kun ske fra commit
   `db738978c`, fordi importens kodesum omfatter `packages/core/src/matchUdgaver.ts`, som PR #930 har ændret.
 - **Visningen** viser hver slægt for sig: hjemmesiden (PR #912 og #916), telefonens læserflade (PR #927) og Redaktionen (PR #930). Alle fire er
