@@ -288,8 +288,11 @@ export function NarrativEditor({ subjektType, subjektId, media, mediaThumbUris }
         change={pendingOwner === editorOwner ? pending : null}
         onClose={() => { setPending(null); setPendingOwner(null); }}
         // Kun kildelisten hentes igen: indlæs() ville skrive den gemte tekst oven i den ugemte kladde.
-        onUafklaret={() => {
-          if (pending?.art === 'opretKilde') fetchSources().then(setSources).catch(() => {});
+        onUafklaret={(gemt) => {
+          if (pending?.art === 'opretKilde') {
+            if (gemt) setNyUdgave(null); // udgaven vælges på listen
+            fetchSources().then(setSources).catch(() => {});
+          }
           else {
             if (pending?.art === 'narrativRecord') {
               sendtUdenSvar.current.push({ tekst: pending.vaerdi ?? '', privat: Boolean(pending.payload?.privat) });
