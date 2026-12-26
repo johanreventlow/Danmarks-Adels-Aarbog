@@ -121,9 +121,9 @@ Punkt 1-3 kontrolleres igen før **hvert** skrivetrin, så en ændring fra en an
 
 - **Alle** trin, også `udgiv`, kører med 15 minutters tidsgrænse. I 7b har kun `skjul` og `fortryd` den.
 - `private.import_daekning` må kun kaldes med `SET LOCAL enable_nestloop=off`: 0,27 s mod 58-219 s uden, målt på DAA 1948.
-- Grænsen gælder pr. sætning, ikke pr. trin. Skrivningen af navne og datoer (`s7a`) tog 54 minutter i én transaktion på DAA 1929 (2.950 elementer), mens prøven af samme trin tog 225 sekunder. Årsagen
-  er ikke fundet. DAA 1929 må ikke skrives i prod, før den er. Tager et trin på kopien mere end 5 minutter, stopper `Bogstart` før det, medmindre facit har en
-  aftalt tid for netop det trin.
+- Grænsen gælder pr. sætning, ikke pr. trin. Skrivningen af navne og datoer (`s7a`) tog 54 minutter i én transaktion på DAA 1929. To årsager er fundet: et opslag, der læste alle fortolkninger, og som
+  også ville ramme prod (rettet i databaseudkastet), og forkert statistik efter prøven, som kun ses, når basen er tom i forvejen. Med rettelsen og uden årsag to tog trinnet 323 sekunder.
+- `s7a` tidsmåles på en kopi af prod før hver import. Tager et trin på kopien mere end 5 minutter, stopper `Bogstart` før det, medmindre facit har en aftalt tid for netop det trin.
 
 ## Kort, der ændrer sig
 
