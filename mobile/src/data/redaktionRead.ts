@@ -152,12 +152,13 @@ export function mapKonfliktRow(r: { person_id: number; faktatype: string; antal_
 }
 
 export async function fetchKonflikter(): Promise<Konflikt[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase.from('red_konflikt').select('person_id,faktatype,antal_vaerdier,fact_id');
+  const sb = supabase;
+  if (!sb) return [];
   // Kast ved fejl — ellers ville en RLS/grant/migration-fejl vise sig som en TOM kø
   // ("ingen konflikter"), hvilket skjuler præcis de poster der skal gennemses (cycle 03 NEW1).
-  if (error) throw new Error(error.message);
-  return (data ?? []).map(mapKonfliktRow);
+  const rows = await getAll<Parameters<typeof mapKonfliktRow>[0]>(
+    () => sb.from('red_konflikt').select('person_id,faktatype,antal_vaerdier,fact_id').order('fact_id') as never);
+  return rows.map(mapKonfliktRow);
 }
 
 export type SletPreview = {
@@ -313,12 +314,12 @@ export async function fetchForaeldreKonflikter(): Promise<ForaeldreKonflikt[]> {
   const sb = supabase;
   if (!sb) return [];
   // Kast fejl frem for tavst [] (review 30): discovery-fladen må ikke maskere en brudt view/RLS.
-  const { data, error } = await sb.from('red_foraeldre_konflikt').select('person_id,fact_id,antal_familier,antal_paastande,status');
-  if (error) throw error;
-  const rows = (data ?? []) as { person_id: number; fact_id: number; antal_familier: number; antal_paastande: number; status: string | null }[];
+  const rows = await getAll<{ person_id: number; fact_id: number; antal_familier: number; antal_paastande: number; status: string | null }>(
+    () => sb.from('red_foraeldre_konflikt').select('person_id,fact_id,antal_familier,antal_paastande,status').order('fact_id') as never);
   if (!rows.length) return [];
-  const persons = orThrow(await sb.from('person').select('id,visning_navn').in('id', rows.map((r) => r.person_id)), 'fetchForaeldreKonflikter/person');
-  const navnById = new Map(((persons ?? []) as { id: number; visning_navn: string | null }[]).map((p) => [p.id, p.visning_navn]));
+  const persons = await getAll<{ id: number; visning_navn: string | null }>(
+    () => sb.from('person').select('id,visning_navn').in('id', rows.map((r) => r.person_id)).order('id') as never);
+  const navnById = new Map(persons.map((p) => [p.id, p.visning_navn]));
   return rows.map((r) => ({ personId: r.person_id, factId: r.fact_id, antalFamilier: r.antal_familier,
     antalPaastande: r.antal_paastande, status: r.status, navn: navnById.get(r.person_id) ?? null }));
 }
