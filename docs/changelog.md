@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-26 — Tre måletests rydder op efter sig selv (#947)
+
+Testene for record_persona, trin 6d-2a og trin 6d-3 lavede en ny lokal database ved hver kørsel og slettede den aldrig. Nu slettes den, også når testen fejler, og
+en fejl i oprydningen gør testen rød. Kontrollerne er uændrede. Ingen ændring for læsere eller i prod.
+
 ## 2026-12-26 — Sletteboksen siger på forhånd, når en person ikke kan slettes med fortrydelse (#860 R39-56)
 
 - »Slet (kan fortrydes)« lovede før en sletning, som databasen bagefter afviste, hvis personen var koblet til eller foreslået som match til en post
