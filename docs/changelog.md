@@ -9,6 +9,12 @@ Walstorp og Revenfeld og kommer til at gælde de næste slægter. Linjerne og de
 - Kræver en databaseændring (blokken `slaegtsmedlem-uden-linje`). Uden den viser hjemmesiden og appen personerne som før.
 - Appen på telefonen får det med næste byg.
 
+## 2026-12-26 — En vielse skjules ikke længere af et barn (#883, B0)
+
+Må begge ægtefæller ses, ser gæster og medlemmer vielse og skilsmisse med dato og sted, også når parret har et barn, der er skjult. Barnet selv,
+bogens kilde til vielsen og noterne er fortsat skjult. Lever en af ægtefællerne, er vielsen skjult som før. Blok
+`vielse-synlighed`, i prod 26/12 ([§121](database-historik.md)).
+
 ## 2026-12-26 — Importen forstår de ældre årbøgers »o. 1550« og »falden 1500«
 
 Databaseændring uden synlig virkning nu. Når en ældre årbog importeres, bliver »o. 1550« til »omkring 1550« og »falden 1500« til et dødsår i stedet for at stå

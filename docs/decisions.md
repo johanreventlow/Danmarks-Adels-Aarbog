@@ -54,6 +54,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   [spec'en](superpowers/specs/2026-12-01-7b-samlet-importvej-design.md) lægger prod efter dem.
 - **Følge:** importen kan ikke længere fortrydes, og L2 og L3 skrives senere som tillæg til udgivne personer.
 
+## BESLUTTET: anon får EXECUTE på én private-funktion mere, så vielsen kan ses trods et skjult barn (#883 B0, 2026-12-26)
+
+- **Anon-grant:** `private.family_par_offentligt(bigint)` har EXECUTE for `anon` og `authenticated`, fordi politikkerne på `fact` kalder den. Den kan ikke kaldes med navn (ingen
+  USAGE på `private`) og svarer kun ja eller nej. SECURITY DEFINER, fordi `family_member`'s egen politik skjuler netop de medlemmer, reglen skal regne med.
+- Byggeplanen er godkendt af projektejeren samme dag; reglen selv står i beslutningen om vielsen og kilden.
+
 ## BESLUTTET: læsereglen for fakta følger konklusionens status, og anon får EXECUTE på én private-funktion (2026-12-25)
 
 - Et faktum, hvis konklusion er `tilbagetrukket`, læses kun af redaktøren. Påstande, konklusion, kilder og noter arver reglen. Projektejeren har godkendt målet.

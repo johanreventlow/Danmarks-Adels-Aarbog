@@ -10268,6 +10268,17 @@ RETURNS bigint[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 REVOKE ALL ON FUNCTION private.fakta_tilbagetrukne() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.fakta_tilbagetrukne() TO anon, authenticated;
+-- Vielse og skilsmisse skjules ikke af et barn: må de ses, når familien som helhed ikke må? Ja, når mindst to partnere er registreret, og alle
+-- partnere må ses. Bruges af anon_read og auth_read på fact (db-rls.sql). I private uden USAGE til klientrollerne, som fakta_tilbagetrukne().
+-- plpgsql (sen binding), fordi public.person_offentlig først oprettes i db-rls.sql.
+CREATE OR REPLACE FUNCTION private.family_par_offentligt(p_family_id bigint)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  RETURN (SELECT count(*) >= 2 AND bool_and(public.person_offentlig(m.person_id))
+            FROM public.family_member m WHERE m.family_id = p_family_id AND m.rolle = 'partner') IS TRUE;
+END $$;
+REVOKE ALL ON FUNCTION private.family_par_offentligt(bigint) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authenticated;
 -- Kodereview 36 P6: FK'en til assertion uden indeks gav en fuld scanning af conclusion pr. slettet påstand
 -- (FK-tjekket og trg_regen_from_assertion), fx i red_reverse_reimport's sletteløkke.
 CREATE INDEX IF NOT EXISTS ix_conclusion_valgt_assertion ON conclusion(valgt_assertion_id);
