@@ -121,7 +121,7 @@ Ingen ændring er ventet. `packages/core/src/vielse.ts` regner en manglende kild
 
 ## Opgave 5: Prod-script og runbook
 
-**Filer:** `tools/vielse-synlighed-ddl/{koer-blok.zsh,foer.sql,gaest.sql,efter.sql}`, `docs/runbooks/2026-12-26-vielse-synlighed-ddl.md` og `-fortryd.sql`
+**Filer:** `tools/vielse-synlighed-ddl/{koer-blok.zsh,foer.sql,gaest.sql,fritekst.sql}`, `docs/runbooks/2026-12-26-vielse-synlighed-ddl.md` og `-fortryd.sql`
 
 - [x] Kopiér formen fra `tools/fakta-laeseregel-ddl/`: tørløb, `--backup`, `--generalproeve`, `--foer`, `--jeg-mener-det` med `kraev-frisk`, `--efter` og `fortryd-ddl`.
 - [x] Transaktionen låser `fact`, `citation` og `note`. En gæst, der læser imens, kan låse sig fast med udrulningen, uanset rækkefølgen (efterprøvet i reviewet: gæsten fik fejlen). Sæt derfor `lock_timeout` til 300 ms, så de tre låse tilsammen er under databasens

@@ -50,7 +50,7 @@ SELECT 'ANTAL ' || navn || ' ' || antal FROM (
   UNION ALL SELECT 2, 'nye_skilsmisser', count(*) FROM nye WHERE faktatype = 'skilsmisse'
   UNION ALL SELECT 3, 'nye_familier', count(DISTINCT family_id) FROM nye
   UNION ALL SELECT 4, 'nye_med_fritekst', count(*) FROM nye n
-     WHERE EXISTS (SELECT 1 FROM public.assertion a WHERE a.target_type = 'fact' AND a.target_id = n.id AND (a.vaerdi_tekst IS NOT NULL OR length(a.date_raw) > 20))
+     WHERE EXISTS (SELECT 1 FROM public.assertion a WHERE a.target_type = 'fact' AND a.target_id = n.id AND (a.vaerdi_tekst IS NOT NULL OR a.objekt_id IS NOT NULL OR length(a.date_raw) > 20))
         OR EXISTS (SELECT 1 FROM public.fact_steddetalje d WHERE d.fact_id = n.id AND d.detalje IS NOT NULL)
   UNION ALL SELECT 5, 'uenige_par', count(DISTINCT n.parret) FROM nye n JOIN fakta o ON o.i_dag AND o.faktatype = n.faktatype AND o.parret = n.parret
      WHERE (o.date_min, o.date_max) IS DISTINCT FROM (n.date_min, n.date_max) OR o.sted_id IS DISTINCT FROM n.sted_id) x ORDER BY nr;

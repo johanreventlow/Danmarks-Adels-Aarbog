@@ -14,7 +14,7 @@
 #   zsh tools/vielse-synlighed-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det    tilbagerulning i prod (reglen fra før)
 #
 # Læsning af fact, citation og note er spærret, mens blokken kører. En gæst, der læser imens, kan låse sig fast med udrulningen. Databasen
-# afbryder da den, der har ventet i 1 sekund. Scriptet venter højst 300 ms på hver af de tre låse, giver altså op først, og prøver igen, højst 10 gange.
+# afbryder da den, der har ventet i 1 sekund. Scriptet venter højst 300 ms på hver af de tre låse, giver altså op først, og prøver igen, højst 10 gange (tilbagerulningen 100).
 #
 # --jeg-mener-det kræver først en frisk sikkerhedskopi (kraev-frisk, docs/runbooks/sikkerhedskopi.md) og kører derefter foer.sql,
 # blokken, verify-enheden og gaest.sql i ÉN transaktion (psql -X -1). Stopper en af dem, er intet ændret. fortryd-ddl kræver også en
@@ -36,15 +36,15 @@ zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_BLOK=a861231eaec123e60a089d6ea47273f78b6b74d6120ff85d510f4f32a174ef34
-SHA_FOER=ce154c8e48f8d82aa1fbc87fe7481279235e2473aed48b6a3fa45c0b50d7251d
+SHA_FOER=d4f8bb78e3bbaef030503c885a888fd6fbd9f2b5445b1da7454c633c2909aec6
 SHA_FORTRYD=5de87fbac54e12e138e65b08f0ebda0e164010f8e4bd4db1b653447d79040c02
 SHA_GAEST=c500d349e5d65421aa5983e88355bc040b9049022bdb448fe9a436701cbea4e4
-SHA_FRITEKST=bb868cf69dbbb5a024281320b9c3cbf22b1dcd09a5cc4138c394ff8c6e506120
-SHA_ENHED=e17be556fc5a4ca9010806f48d04267ccf2fcbff3388fe821745bf5b19119272
+SHA_FRITEKST=86fa3fced6cfd313213861f123cbb08573313f854f5f457cca4051d189e789b0
+SHA_ENHED=8fde33846d57a6e62f6a3b68c85dc489c556d1ade0c3ee8943b4f69453e11778
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven: så længe kan læsere vente, og gæsten har 3 s
 VENTEDE_LAASE='laas_AccessExclusiveLock_fact laas_AccessExclusiveLock_citation laas_AccessExclusiveLock_note'
-FORSOEG=10           # så mange gange prøves en transaktion, der ikke fik sine låse
+FORSOEG=10           # så mange gange prøves en transaktion, der ikke fik sine låse; tilbagerulningen prøver i op til et par minutter
 FRI_MB=2048          # mindste fri plads til generalprøven
 
 KALD="zsh tools/vielse-synlighed-ddl/koer-blok.zsh"
@@ -242,6 +242,7 @@ laeg_paa() {  # <navn>: foer.sql, blokken, verify-enheden og gæstekontrollen i 
   grep -qF 'OK: vielse-synlighed — ' $UD/$1-$STEMPEL.fejl.txt || stop VS_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
 }
 rul_tilbage() {  # <navn>: tilbagerulningen, og at funktionen er væk, i én transaktion. Må gerne køre, mens en import er åben
+  local FORSOEG=100
   slut_tid fortryd
   transaktion $1 "${START_TID[@]}" -f $T/fortryd.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" \
     -c "SELECT 'OK vaek: funktionen findes ikke længere' WHERE to_regprocedure('private.family_par_offentligt(bigint)') IS NULL"
@@ -277,6 +278,8 @@ case $TILSTAND in
     enhed '' || stop VS_EFTER "verify-enheden er ikke grøn i $MILJOE (udskrift $UD/verify-$STEMPEL.fejl.txt)"
     laes gaest $T/gaest.sql 'OK gaest: ' || stop VS_EFTER "gæstekontrollen er ikke grøn i $MILJOE (udskrift $UD/gaest-$STEMPEL.fejl.txt)"
     print "OK efter: blokken er på plads i $MILJOE"
+    a=($UD/fritekst-*.txt(N)); a=(${a:#*.fejl.txt})
+    (( ! $#a )) || print -l "HUSK: disse filer rummer navne på nulevende. Slet dem nu:" $a
     ;;
 
   fortryd)

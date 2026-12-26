@@ -188,7 +188,7 @@ for k in anon medlem; do
   { LC_ALL=C comm -13 "$tmp/$k.foer" "$tmp/$k.efter" | cmp - "$tmp/ventet"; } >&2 || fail "$k ser ikke præcis de ventede nye rækker"
   [ -z "$(LC_ALL=C comm -23 "$tmp/$k.foer" "$tmp/$k.efter")" ] || fail "rækker er forsvundet for $k"
 done
-q "$dbd" -At -f "$ddl/gaest.sql" | grep -q "^ANTAL vielser_og_skilsmisser_trods_skjult_barn $antal$" || fail "gaest.sql er ikke grøn med data"
+q "$dbd" -At -1 -f "$ddl/gaest.sql" | grep -q "^ANTAL vielser_og_skilsmisser_trods_skjult_barn $antal$" || fail "gaest.sql er ikke grøn med data"
 echo "OK 8 gæst og medlem ser $antal nye vielser og skilsmisser, og ellers præcis det samme"
 
 echo "Baserne bevares: $dbf, $dbm, $dbp, $dbv, $dbi og $dbd"

@@ -587,7 +587,7 @@ PR #915. Et faktum, hvis konklusion er `tilbagetrukket`, læses kun af redaktør
 - **Kontrol efter:** verify-enheden og den fulde gæstekontrol er grønne ved `--efter`.
 - **Sikkerhedskopi:** én lige før og én lige efter. Kopier fra før ændringen mangler funktionen: `gendan` med mains `db-rls.sql` stopper med
   `AELDRE_DATABASE`, til blokken er lagt på kopien.
-- **Tilbagerulning:** `zsh tools/fakta-laeseregel-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; se [runbooken](runbooks/2026-12-25-fakta-laeseregel-ddl.md).
+- **Tilbagerulning:** `zsh tools/fakta-laeseregel-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`, så længe `vielse-synlighed` ikke er lagt på; se [runbooken](runbooks/2026-12-25-fakta-laeseregel-ddl.md).
 
 ## 114. Tilføj, ret og fjern embeder i Redaktionen (#552 etape 2b): blokken `redaktion-etape2` — LIVE i prod (2026-12-24)
 

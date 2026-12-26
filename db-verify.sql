@@ -17236,6 +17236,11 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: vielse-synlighed — politikken % på % er %', v_pol.navn, v_pol.tabel, coalesce(v_pol.udtryk,'væk');
     END IF;
   END LOOP;
+  -- Reglen skrevet ud: mindst to partnere, og alle må ses. Funktionen skal svare det samme for hver familie.
+  SELECT count(*) INTO v_n FROM public.family g WHERE private.family_par_offentligt(g.id) IS DISTINCT FROM
+    ((SELECT count(*) FROM public.family_member m WHERE m.family_id=g.id AND m.rolle='partner') >= 2
+      AND NOT EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=g.id AND m.rolle='partner' AND public.person_offentlig(m.person_id) IS NOT TRUE));
+  IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-synlighed — funktionen svarer forkert for % familier', v_n; END IF;
   -- Som gæst, uden en redaktørs id fra sessionen: ingen kilde eller note ved et faktum om en familie, der ikke må ses som helhed.
   v_lukket := ARRAY(SELECT f.id FROM public.fact f JOIN (SELECT g.id FROM public.family g WHERE NOT public.family_offentlig(g.id)) x ON x.id=f.subjekt_id
                      WHERE f.subjekt_type='family');
