@@ -10,8 +10,8 @@
 DO $vt_gaest$
 DECLARE v_kort boolean := coalesce(current_setting('vtddl.kort', true), '') = 'ja'; v_lukket bigint[]; v_nye bigint[]; v_paastande bigint[]; v_rene bigint[];
   v_proeve bigint[]; v_former bigint[]; v_ventet bigint; v_ventet_sted bigint; v_kalder text; v_nogen bigint; v_ser bigint; v_laek bigint; v_sted bigint;
-  -- Hvert ord, en ren dato må rumme, skrevet ud her og ikke hentet fra funktionen.
-  v_ord constant text := '^(jan|januar|feb|febr|februar|marts|apr|april|maj|juni|juli|aug|august|sep|sept|septbr|september|okt|oktbr|oktober|nov|novbr|november|dec|decbr|december|ca|o|omkr|før|efter|mellem|og|gift|viet|skilt)$';
+  -- Hvert ord, en ren dato må rumme, skrevet ud her og ikke hentet fra funktionen. Bogstaverne står udtrykkeligt: [[:alpha:]] følger basens sprog.
+  v_ord constant text := '^(jan|januar|feb|febr|februar|marts|apr|april|maj|juni|juli|aug|august|sep|sept|septbr|september|okt|oktbr|oktober|nov|novbr|november|dec|decbr|december|ca|o|omkr|f[øØ]r|efter|mellem|og|gift|viet|skilt)$';
 BEGIN
   -- Læses, før rollen skiftes: kontrollen skal kende det, kalderen ikke må se.
   WITH fam AS MATERIALIZED (SELECT f.id, coalesce((SELECT count(*) >= 2 AND bool_and(public.person_offentlig(m.person_id))
@@ -49,8 +49,8 @@ BEGIN
     SELECT (SELECT count(*) FROM public.fact WHERE id = ANY (v_nye)) + (SELECT count(*) FROM public.assertion WHERE id = ANY (v_rene)) INTO v_ser;
     -- Ordene i den rå tekst efterprøves, uden om funktionen, på det, kalderen faktisk får.
     SELECT (SELECT count(*) FROM public.assertion a WHERE a.id = ANY (v_paastande) AND (a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL
-              OR a.calendar NOT IN ('gregoriansk', 'juliansk') OR length(a.date_raw) > 60 OR a.date_raw !~ '^[[:alnum:] ./?()–-]*[0-9][[:alnum:] ./?()–-]*$'
-              OR EXISTS (SELECT 1 FROM regexp_split_to_table(lower(a.date_raw), '[^[:alpha:]]+') o WHERE o <> '' AND o !~ v_ord)))
+              OR a.calendar NOT IN ('gregoriansk', 'juliansk') OR length(a.date_raw) > 60 OR a.date_raw !~ '^[A-Za-zøØ0-9 ./?()–-]*[0-9][A-Za-zøØ0-9 ./?()–-]*$'
+              OR EXISTS (SELECT 1 FROM regexp_split_to_table(a.date_raw, '[^A-Za-zøØ]+') o WHERE o <> '' AND o !~* v_ord)))
          + (SELECT count(*) FROM public.citation WHERE assertion_id = ANY (v_paastande))
          + (SELECT count(*) FROM public.fact_stedform WHERE fact_id = ANY (v_lukket))
          + (SELECT count(*) FROM public.place_navneform WHERE id = ANY (v_former)) INTO v_laek;

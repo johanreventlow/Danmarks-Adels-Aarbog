@@ -17419,7 +17419,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
   SET LOCAL ROLE anon;
   SELECT (SELECT count(*) FROM public.assertion WHERE target_type='fact' AND target_id=ANY(v_lukket)
-             AND (vaerdi_tekst IS NOT NULL OR objekt_type IS NOT NULL OR objekt_id IS NOT NULL OR calendar NOT IN ('gregoriansk','juliansk') OR date_raw !~ '[0-9]' OR date_raw ~* '[[:cntrl:]]|(^|[^[:alpha:]])(f|fød|født|d|død|døde)([^[:alpha:]]|$)'))
+             AND (vaerdi_tekst IS NOT NULL OR objekt_type IS NOT NULL OR objekt_id IS NOT NULL OR calendar NOT IN ('gregoriansk','juliansk') OR date_raw !~ '[0-9]' OR date_raw ~* '[[:cntrl:]]|(^|[^a-zæøåÆØÅ])(f|fød|født|d|død|døde)([^a-zæøåÆØÅ]|$)'))
        + (SELECT count(*) FROM public.fact_stedform WHERE fact_id=ANY(v_lukket)) INTO v_n;
   RESET ROLE;
   IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — gæsten læser % påstande og steddetaljer ved skjulte familier', v_n; END IF;
