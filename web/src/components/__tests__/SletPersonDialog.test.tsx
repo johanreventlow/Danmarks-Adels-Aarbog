@@ -174,3 +174,12 @@ it('direkteHelt (#783): en renset, slettet person går lige til den fulde sletni
   await screen.findByLabelText('Personens id');
   expect(loadPreview).not.toHaveBeenCalled(); expect(screen.queryByText(/Vil du hellere kunne fortryde/)).toBeNull();
 });
+
+it('spærret mellem forhåndsvisning og klik: fejlen på dansk, og kun den fulde sletning er tilbage (#860 R39-56)', async () => {
+  setup(preview(), { slet: () => Promise.reject(new Error('PERSON_SLET_SPAERRET: kandidat — personen kan ikke slettes')) });
+  fireEvent.click(await screen.findByLabelText('Jeg forstår, at relationerne brydes'));
+  fireEvent.click(primaer());
+  expect((await screen.findByRole('alert')).textContent).toMatch(/foreslået som match.*Intet er slettet/);
+  expect(primaer().disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Slet helt i stedet (GDPR, kan ikke fortrydes)…' })).toBeTruthy();
+});

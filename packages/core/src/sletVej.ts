@@ -92,5 +92,5 @@ export function sletSpaerringFraFejl(message: string): SletSpaerring | null {
   return null;
 }
 export function sletSpaerringFejlTekst(spaerring: SletSpaerring): string {
-  return `${sletSpaerringTekst(spaerring)} Intet er slettet. Den fulde sletning (»Slet helt«, kan ikke fortrydes) findes i web-redaktionen.`;
+  return `${sletSpaerringTekst(spaerring)} Intet er slettet. Kun den fulde sletning (»Slet helt«) er mulig, og den kan ikke fortrydes.`;
 }

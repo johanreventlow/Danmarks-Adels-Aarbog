@@ -3,7 +3,7 @@
 // person forklarer arket hvorfor og henviser til web-redaktionen, og den simple sletning er slået fra.
 import { useEffect, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { sletAarsagTekst, sletKraeverSletHelt, sletSpaerringTekst } from '@daa/core';
+import { sletAarsagTekst, sletKraeverSletHelt, sletSpaerringFraFejl, sletSpaerringTekst } from '@daa/core';
 import { fetchSletPreview, type SletPreview } from '../../data/redaktionRead';
 import { erUafklaret, oversaetFejl, oversaetLaeseFejl, submitChange } from '../../data/redaktionWrite';
 import { useStore } from '../../store/useStore';
@@ -55,7 +55,7 @@ export function SletBekraeftSheet({ personId, onClose, onDeleted, onUafklaret }:
         onUafklaret();
         return;
       }
-      setKraeverHelt(sletKraeverSletHelt(msg) !== null);
+      setKraeverHelt(sletKraeverSletHelt(msg) !== null || sletSpaerringFraFejl(msg) !== null);
       setFejl(oversaetFejl(msg));
       setStatus('err');
     }
@@ -72,7 +72,7 @@ export function SletBekraeftSheet({ personId, onClose, onDeleted, onUafklaret }:
     <Modal visible transparent animationType="slide" onRequestClose={luk}>
       <Pressable testID="slet-baggrund" style={styles.backdrop} onPress={luk} />
       <View style={styles.sheet}>
-        <Serif size={20} style={{ marginBottom: 6 }}>{helt ? 'Slet helt — kan ikke fortrydes' : 'Slet person — kan fortrydes'}</Serif>
+        <Serif size={20} style={{ marginBottom: 6 }}>{helt ? 'Slet helt — kan ikke fortrydes' : preview?.spaerring ? 'Slet person' : 'Slet person — kan fortrydes'}</Serif>
         <Mono size={10} color={dryRun ? Colors.inkMuted : Colors.live} style={{ marginBottom: 12 }}>
           {dryRun ? 'Dry-run · skriver ikke' : 'LIVE · sletter permanent'}
         </Mono>

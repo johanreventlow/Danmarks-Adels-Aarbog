@@ -34,7 +34,19 @@ describe('SletBekraeftSheet (review 37 P11)', () => {
       await waitFor(() => expect(view.getByText(hvorfor)).toBeTruthy());
       expect(view.queryByText(/Slet \(kan fortrydes\)/)).toBeNull();
       expect(view.queryByText(/Historikken gemmes/)).toBeNull();
+      expect(view.getByText('Slet person')).toBeTruthy();
     });
+
+  it('spærret mellem forhåndsvisning og klik: fejlen på dansk, vejen videre og ingen sletteknap (#860 R39-56)', async () => {
+    mockFetchSletPreview.mockResolvedValue(preview());
+    mockSubmitChange.mockRejectedValue(new Error('PERSON_SLET_SPAERRET: kandidat — personen kan ikke slettes'));
+    const view = render(<SletBekraeftSheet personId="7" onClose={jest.fn()} onDeleted={jest.fn()} onUafklaret={jest.fn()} />);
+    fireEvent.press(await view.findByText('Jeg bekræfter at personen skal slettes'));
+    fireEvent.press(view.getByText(/Slet \(kan fortrydes\)/));
+    await waitFor(() => expect(view.getByText(/foreslået som match.*Intet er slettet/)).toBeTruthy());
+    expect(view.getByText(/findes kun i web-redaktionen/)).toBeTruthy();
+    expect(view.queryByText(/Slet \(kan fortrydes\)/)).toBeNull();
+  });
 
   it('offentlig person: »kan fortrydes« og sletning efter bekræftelse', async () => {
     mockFetchSletPreview.mockResolvedValue(preview());

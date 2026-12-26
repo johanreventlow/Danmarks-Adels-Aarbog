@@ -59,6 +59,6 @@ describe('spærring for den fortrydelige sletning (#860 R39-56)', () => {
     expect(sletSpaerringFraFejl('Kun redaktion')).toBeNull();
   });
   it('fejlteksten siger, at intet er slettet, og hvad man kan gøre', () => {
-    expect(sletSpaerringFejlTekst('kandidat')).toBe(`${sletSpaerringTekst('kandidat')} Intet er slettet. Den fulde sletning (»Slet helt«, kan ikke fortrydes) findes i web-redaktionen.`);
+    expect(sletSpaerringFejlTekst('kandidat')).toBe(`${sletSpaerringTekst('kandidat')} Intet er slettet. Kun den fulde sletning (»Slet helt«) er mulig, og den kan ikke fortrydes.`);
   });
 });

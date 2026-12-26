@@ -5,7 +5,7 @@
 // redaktøren selv vælge den fulde sletning. Ændrer personens status sig mellem forhåndsvisning og klik, afviser databasen
 // med SLET_KRAEVER_SLET_HELT, og dialogen tilbyder »Slet helt«.
 import { useEffect, useRef, useState } from 'react';
-import { sletAarsagTekst, sletKraeverSletHelt, sletSpaerringTekst, type SletAarsag } from '@daa/core';
+import { sletAarsagTekst, sletKraeverSletHelt, sletSpaerringFraFejl, sletSpaerringTekst, type SletAarsag } from '@daa/core';
 import { fetchSletPreview, type SletPreview } from '../data/redaktionRead';
 import { oversaetFejl } from '../data/redaktionWrite';
 import { SletHeltDialog } from './SletHeltDialog';
@@ -44,6 +44,8 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
   const [fejl, setFejl] = useState('');
   // Status ændret mellem forhåndsvisning og klik: databasen kræver nu den fulde sletning.
   const [raceAarsag, setRaceAarsag] = useState<SletAarsag | null>(null);
+  // Spærret mellem forhåndsvisning og klik (#860 R39-56): et nyt forsøg giver samme svar.
+  const [raceSpaerret, setRaceSpaerret] = useState(false);
   const [helt, setHelt] = useState<{ grund: 'valgt' } | { grund: 'paakraevet'; aarsag: SletAarsag } | null>(direkteHelt ? { grund: 'valgt' } : null);
   const writing = useRef(false);
 
@@ -87,12 +89,13 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
       setRaceAarsag(sletKraeverSletHelt(msg));
+      setRaceSpaerret(sletSpaerringFraFejl(msg) !== null);
       setFejl(oversaetFejl(msg));
     } finally { writing.current = false; setBusy(false); }
   };
 
   const pv = preview;
-  const kanSlette = redaktion ? !!pv && pv.kanFortrydes && !pv.spaerring && ack && !busy && !raceAarsag : ack && !busy;
+  const kanSlette = redaktion ? !!pv && pv.kanFortrydes && !pv.spaerring && ack && !busy && !raceAarsag && !raceSpaerret : ack && !busy;
   const spaerret = redaktion && !!pv?.spaerring;
   const titel = !redaktion ? 'Foreslå sletning' : spaerret ? 'Slet person' : 'Slet person — kan fortrydes';
   return <div style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,.4)', display: 'grid', placeItems: 'center' }}>
