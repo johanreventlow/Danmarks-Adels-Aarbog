@@ -1,6 +1,7 @@
 """Tests for livskrydstjek.py — opdigtede poster, delt af den rigtige opdeling."""
 from __future__ import annotations
 
+import livskrydstjek
 from livskrydstjek import mangler, uafklarede
 from segment_flok import livsstatus
 
@@ -83,3 +84,47 @@ def test_gammel_post_med_tvivl_eller_en_anden_person_er_uafklaret():
         ("2. Ole Prøve, boede her; gift 1670 m. Else Fiktiv † her 1710.", "† her 1710"),                 # efter vielsen
     ):
         assert uafklarede([c("person.death", vaerdi)], post(tekst)) == {0}, tekst
+
+
+def _aar(praedikat, tekst, vaerdi):
+    return livskrydstjek._gammel_post_aar(praedikat, tekst, vaerdi)
+
+
+def test_en_navngiven_andens_doed_bekraeftes_ikke():
+    for tekst, vaerdi in (
+        ("3. Ole Prøve, overtog Gaarden, da Per Fiktiv døde 1651.", "døde 1651"),
+        ("3. Ole Prøve, dræbte 1650 Per Fiktiv, der døde 1651.", "døde 1651"),
+        ("3. Ole Prøve, bor paa Prøvegaard, hvor Oberst Per Fiktiv faldt 1650.", "faldt 1650"),
+        ("3. Ole Prøve, tjente Per Fiktiv, der † 1651.", "† 1651"),
+        ("3. Ole Prøve, Broder til Per Fiktiv † 1651.", "† 1651"),
+        ("3. Ole Prøve, vel den Ole Prøve, der ejede Gaarden † 1651.", "† 1651"),
+        ("3. Ole Prøve, faldt 1651 i Unaade.", "faldt 1651"),
+        ("3. Ole Prøve, var død før 1651.", "død før 1651"),
+        ("3. Ole Prøve, nævnes ikke som død 1651.", "død 1651"),
+    ):
+        assert _aar("person.death", tekst, vaerdi) is None, tekst
+    assert _aar("person.death", "3. Ole Prøve, falden 1651 ved Prøveby.", "falden 1651") == 1651
+    assert _aar("person.death", "3. Ole Prøve, var Major og døde 1651.", "døde 1651") is None          # koster lidt, men er sikkert
+    assert _aar("person.death", "3. Ole Prøve (Broder til Per Fiktiv) † 1651.", "† 1651") == 1651       # parentesen er ikke afsnittets
+
+
+def test_tvivl_og_intervaller_bekraeftes_ikke():
+    for hale in ("maaske † 1651", "vist † 1651", "† vist 1651", "† siges 1651", "† 1651 el. 52", "† 1651/52", "† 1651—52", "† mellem 1651 og 60", "† m. 1651 og 60",
+                 "† 1651 (efter andre 52)", "† 1651 (1652)", "† 1651, efter andre 1649", "† 1651, rettere 1652", "† 1651 1652"):
+        tekst = f"3. Ole Prøve, {hale}."
+        assert _aar("person.death", tekst, hale) is None and _aar("person.death", tekst, "† 1651") is None, tekst
+    assert _aar("person.birth", "3. Ole Prøve, vistnok f. 1651, Major.", "f. 1651") is None
+
+
+def test_et_aar_der_ikke_kan_laeses_kan_vaere_sent():
+    for sent in ("f. 12/3 98", "Løjtnant 19I4", "Løjtnant 1 914", "Student 16..", "Student '98"):
+        assert _aar("person.death", f"3. Ole Prøve, {sent}; Major † her 1650.", "† her 1650") is None, sent
+    assert _aar("person.death", "3. Ole Prøve, Major † her 1850.", "† her 1850") == 1850
+    assert _aar("person.death", "3. Ole Prøve, Major † her 1850; Gaarden solgt 1851.", "† her 1850") is None
+
+
+def test_modellens_vaerdi_skal_staa_ved_maerket_med_sit_forbehold():
+    assert _aar("person.death", "3. Ole Prøve † før 1651.", "† 1651") is None
+    assert _aar("person.death", "3. Ole Prøve † her 12 Maj 1651.", "† 3 Juni 1651") is None
+    assert _aar("person.death", "3. Ole Prøve, Major 1651 † her 1651.", "Major 1651") is None
+    assert _aar("person.death", "3. Ole Prøve † før 1651.", "† før 1651") == 1651

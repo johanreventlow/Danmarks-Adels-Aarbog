@@ -8,9 +8,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 - **Problemet:** Modellens fødsels- og dødsår skrives kun som oplysning, når opdelingen læser det samme år. Dens læsning er stram for at beskytte dem, der kan leve, og siger
   »ved ikke« ved ethvert ukendt ord efter årstallet. I Ahlefeldt-bogen stod 150 fødsler og 280 dødsfald derfor kun i teksten, uden at noget var forkert.
-- **Reglen:** Er alle årstal i posten senest 1850, kan ingen i den leve, og kun rigtigheden er på spil. Så er året bekræftet, når mærket står præcis én gang i personens eget
-  afsnit før vielsen, ingen anden er nævnt før det, leddet har ét årstal uden tvivl, og det er samme år som modellens. Et kors, opdelingen selv tvivler på, bekræftes aldrig.
-- **Måling:** 225 datoer mere (90 fødsler og 135 dødsfald). 30 tilfældige er læst mod bogen, og alle var rigtige. Nyere poster læses som før; de datoer, der mangler dér, sættes i Redaktionen.
+- **Reglen:** Kan alle årstal i posten læses, og er de senest 1850, er året bekræftet, når mærket står præcis én gang i personens eget afsnit før vielsen, ingen anden er nævnt
+  før det, leddet har ét årstal uden tvivl eller interval, og modellens værdi står ordret om mærket. Et ord som »falden« tæller kun, når det åbner sit led, for ellers kan det
+  være en navngiven andens død. Et årstal, der ikke kan læses (»12/3 98«, »19I4«), stopper reglen, for det kan være sent. Et kors, opdelingen selv tvivler på, bekræftes aldrig.
+- **Review:** Et uafhængigt review (Claude) sagde nej til første udgave, fordi den kunne bekræfte »da Per Fiktiv døde 1651«. Eksemplerne er nu test. I Ahlefeldt-bogen fandt det
+  ingen forkert person og intet forkert år blandt første udgaves 225 datoer.
+- **Måling:** 206 datoer mere (89 fødsler og 117 dødsfald). Nyere poster læses som før; de datoer, der mangler, sættes i Redaktionen.
 
 ## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
 
