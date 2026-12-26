@@ -9,9 +9,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Hele påstanden skjules,** for læsereglen gælder pr. række. Vielsen vises da med sted, men uden dato.
 - **»Kun en dato«** er `private.er_kun_dato(text)` med sin egen lukkede grammatik, højst 60 tegn:
   - tekst = [`gift`, `gift 1°` (ét ciffer, som bogen skriver det), `viet` eller `skilt`] + udtryk. Andre mærker (født, død, † …) kan handle om en anden og afvises.
-  - udtryk = [`ca.`, `o.`, `omkr.`, `før` eller `efter`] dato · dato–dato · `mellem` dato `og` dato · `mellem` dag `og` dag måned år · år/år som 1670/71.
-  - dato = dag måned år · dag/måned år · dag.måned.år · måned år · år, evt. med »?« eller »(?)«. Dag 1-31, måned 1-12 eller bogens navne og forkortelser, år 100-2099.
-  - Årene skal passe sammen: ved dato–dato og `mellem` … `og` … ligger det andet år 0-100 år efter det første, og i år/år er det andet år det næste (1670/71, 1670/1671, 1699/00).
+  - udtryk = [`ca.`, `ca`, `o.`, `omkr.`, `omkring`, `før`, `efter` eller `senest`] dato eller år-måned-dag (1670-11-18) · dato–dato · `mellem` dato `og` dato · `mellem` dag `og` dag måned år ·
+    år/år som 1670/71 · år-år som 1670-75.
+  - dato = [`den`] dag måned år · [`den`] dag/måned år · [`den`] dag.måned.år · måned år · år, evt. med »?« eller »(?)«. Foran et månedsnavn må der stå to dage: »3.-5. juni« eller »18 (28) juli«. Dag 1-31, måned 1-12 eller bogens navne og forkortelser, år 100-2099.
+  - Årene skal passe sammen: ved dato–dato og `mellem` … `og` … ligger det andet år 0-100 år efter det første, og i år/år er det andet år det næste (1670/71, 1670/1671, 1699/00). I 1670-75 er de to sidste cifre højere end årets egne.
   - **Kendt rest:** to stigende tal inden for 100 år læses som årstal, og »maj 1990« kan ikke skelnes fra et navn med et årstal.
   - Eksemplerne i `tests/fixtures/kun-dato.json` er fælles: en udgave i et andet sprog prøves mod den samme fil.
 - **Uafhængig af importens ordliste** (`private.fact_create_har_sted`): den kan udvides, uden at det ændrer, hvad gæster ser.

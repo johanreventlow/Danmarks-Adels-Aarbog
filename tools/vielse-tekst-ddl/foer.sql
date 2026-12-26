@@ -53,8 +53,12 @@ DECLARE
   nr CONSTANT text := '(?:0?[1-9]|1[0-2])';
   aar CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})';
   maaned CONSTANT text := '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
-                       || '|(?:jan|febr?|apr|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)';
-  dato CONSTANT text := '(?:(?:' || dag || '(?:[.]? ' || maaned || ' |/' || nr || ' |[.]' || nr || '[.])|' || maaned || ' )?' || aar || '(?: ?[?]| ?[(][?][)])?)';
+                       || '|(?:jan|febr?|mar|apr|jun|jul|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)';
+  dage CONSTANT text := dag || '(?:[.]? ?[-–] ?' || dag || '|[.]? ?[(]' || dag || '[.]?[?]?[)])?';
+  dato CONSTANT text := '(?:(?:(?:den )?(?:' || dage || '[.]? ' || maaned || ' |' || dag || '(?:/' || nr || ' |[.]' || nr || '[.]))|' || maaned || ' )?'
+                     || aar || '(?: ?[?]| ?[(][?][)])?)';
+  aar4 CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2})';
+  iso CONSTANT text := aar4 || '-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])';
   p_tekst text; v_kun_dato boolean; r record; v_beroert bigint[]; v_paastande bigint := 0; v_uden_dato bigint := 0; v_ren bigint; v_skjult bigint;
 BEGIN
   v_beroert := ARRAY(SELECT f.id FROM public.fact f JOIN public.family g ON g.id = f.subjekt_id LEFT JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = f.id
@@ -68,11 +72,13 @@ BEGIN
     p_tekst := r.date_raw;
     v_kun_dato := CASE
     WHEN p_tekst IS NULL OR length(p_tekst) > 60 THEN false
-    WHEN p_tekst ~* ('^' || par || '(?:(?:ca[.]|o[.]|omkr[.]|f[øØ]r|efter) )?' || dato || '$') THEN true
+    WHEN p_tekst ~* ('^' || par || '(?:(?:ca[.]?|o[.]|omkr[.]|omkring|f[øØ]r|efter|senest) )?(?:' || dato || '|' || iso || ')$') THEN true
     WHEN p_tekst !~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
-                      || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || '))$') THEN false
+                      || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || ')|' || aar4 || ' ?[-–] ?[0-9]{2})$') THEN false
     WHEN p_tekst ~ '[0-9]{3}/' THEN  -- år/år
       right((substring(p_tekst FROM '([0-9]{3,4})/')::int + 1)::text, CASE length(split_part(p_tekst, '/', 2)) WHEN 2 THEN 2 ELSE 4 END) = split_part(p_tekst, '/', 2)
+    WHEN p_tekst ~ '[0-9]{4} ?[-–] ?[0-9]{2}$' THEN  -- 1670-75
+      right(p_tekst, 2)::int > substring(p_tekst FROM '[0-9]{2}([0-9]{2}) ?[-–]')::int
     ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100
   END;
     IF r.anden_tekst OR (p_tekst IS NOT NULL AND NOT v_kun_dato) THEN

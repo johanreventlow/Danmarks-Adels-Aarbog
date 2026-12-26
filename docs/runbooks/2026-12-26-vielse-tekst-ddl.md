@@ -39,7 +39,7 @@ zsh tools/vielse-tekst-ddl/koer-blok.zsh --efter              # med det samme
 
 - `ANTAL paastande_skjules` (ventet 0): påstande med anden tekst end en dato ved de berørte vielser og skilsmisser.
 - `ANTAL vielser_uden_dato` (ventet 0): heraf den valgte påstand med en dato, så vielsen fremover vises uden dato. Er tallet over 0, stopper `--jeg-mener-det` med `VT_UDEN_DATO`. Se
-  datoerne efter i Redaktionen: står der fx »1670-75«, kan en ny påstand med »1670-1675« vælges. Skal vielserne vises uden dato, så kør
+  datoerne efter i Redaktionen: står der fx »9. okt.1670«, kan en ny påstand med »9. okt. 1670« vælges. Skal vielserne vises uden dato, så kør
   `--jeg-mener-det --uden-dato-ok`.
 - `ANTAL andre_stempler` (ventet 0): berørte vielser, hvor `conclusion.blaastemplet_af` har en anden tekst end dem, skriverne i `schema.sql` og indlæsningsscripterne sætter. Er
   tallet over 0, stopper `--jeg-mener-det` med `VT_BLAASTEMPLET`. Se afvigelserne efter i databasen: skal de rettes til en af de faste tekster, eller er de i orden

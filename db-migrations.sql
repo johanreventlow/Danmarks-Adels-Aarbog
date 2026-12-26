@@ -86880,11 +86880,13 @@ SET LOCAL statement_timeout = '30s';
 
 -- Er teksten kun en dato (#883)? Lukket grammatik; store og små bogstaver er lige gode, og alt andet afvises, også NULL:
 --   tekst   = [gift|gift 1°|viet|skilt ] udtryk            højst 60 tegn, kun almindelige, enkelte mellemrum; 1°-9° også skrevet 1º
---   udtryk  = [ca.|o.|omkr.|før|efter ] dato  |  dato–dato (også med bindestreg)  |  mellem dato og dato
---           | mellem dag og dag måned år      |  år/år (1670/71, 1670/1671)
---   dato    = dag måned år | dag/måned år | dag.måned.år | måned år | år, evt. fulgt af »?« eller »(?)«
+--   udtryk  = [ca.|ca|o.|omkr.|omkring|før|efter|senest ] dato eller år-måned-dag (1670-11-18)  |  dato–dato (også med bindestreg)
+--           | mellem dato og dato  |  mellem dag og dag måned år  |  år/år (1670/71, 1670/1671)  |  år-år (1670-75)
+--   dato    = [den ]dage måned år | [den ]dag/måned år | [den ]dag.måned.år | måned år | år, evt. fulgt af »?« eller »(?)«
+--   dage    = dag | dag-dag (3.-5.) | dag (dag) (18 (28) juli, gammel og ny stil)
 --   dag 1-31 (evt. punktum), månedsnummer 1-12, år 100-2099; måned = hele navnet eller bogens forkortelse med eller uden punktum
 -- Årene skal passe sammen, så en række tal ikke går for at være en dato: mellem to datoer ligger der 0-100 år, og i år/år er det andet år det næste.
+-- I 1670-75 skal de to sidste cifre være højere end årets egne.
 -- Det kan ikke ses på teksten, om to stigende tal inden for 100 år er årstal, eller om »maj 1990« er en måned eller et navn med et årstal.
 -- Kun ord om parret selv må stå foran, for »født«, »død«, »†« o.l. kan handle om en anden. Uafhængig af importens ordliste
 -- (private.fact_create_har_sted): den kan udvides, uden at det ændrer, hvad gæster ser. Eksempler: tests/fixtures/kun-dato.json.
@@ -86898,16 +86900,22 @@ DECLARE
   nr CONSTANT text := '(?:0?[1-9]|1[0-2])';
   aar CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})';
   maaned CONSTANT text := '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
-                       || '|(?:jan|febr?|apr|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)';
-  dato CONSTANT text := '(?:(?:' || dag || '(?:[.]? ' || maaned || ' |/' || nr || ' |[.]' || nr || '[.])|' || maaned || ' )?' || aar || '(?: ?[?]| ?[(][?][)])?)';
+                       || '|(?:jan|febr?|mar|apr|jun|jul|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)';
+  dage CONSTANT text := dag || '(?:[.]? ?[-–] ?' || dag || '|[.]? ?[(]' || dag || '[.]?[?]?[)])?';
+  dato CONSTANT text := '(?:(?:(?:den )?(?:' || dage || '[.]? ' || maaned || ' |' || dag || '(?:/' || nr || ' |[.]' || nr || '[.]))|' || maaned || ' )?'
+                     || aar || '(?: ?[?]| ?[(][?][)])?)';
+  aar4 CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2})';
+  iso CONSTANT text := aar4 || '-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])';
 BEGIN
   RETURN CASE
     WHEN p_tekst IS NULL OR length(p_tekst) > 60 THEN false
-    WHEN p_tekst ~* ('^' || par || '(?:(?:ca[.]|o[.]|omkr[.]|f[øØ]r|efter) )?' || dato || '$') THEN true
+    WHEN p_tekst ~* ('^' || par || '(?:(?:ca[.]?|o[.]|omkr[.]|omkring|f[øØ]r|efter|senest) )?(?:' || dato || '|' || iso || ')$') THEN true
     WHEN p_tekst !~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
-                      || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || '))$') THEN false
+                      || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || ')|' || aar4 || ' ?[-–] ?[0-9]{2})$') THEN false
     WHEN p_tekst ~ '[0-9]{3}/' THEN  -- år/år
       right((substring(p_tekst FROM '([0-9]{3,4})/')::int + 1)::text, CASE length(split_part(p_tekst, '/', 2)) WHEN 2 THEN 2 ELSE 4 END) = split_part(p_tekst, '/', 2)
+    WHEN p_tekst ~ '[0-9]{4} ?[-–] ?[0-9]{2}$' THEN  -- 1670-75
+      right(p_tekst, 2)::int > substring(p_tekst FROM '[0-9]{2}([0-9]{2}) ?[-–]')::int
     ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100
   END;
 END $$;
