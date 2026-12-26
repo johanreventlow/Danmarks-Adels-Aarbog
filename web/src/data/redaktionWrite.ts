@@ -3,7 +3,7 @@
 // Oversætter en UI-redigering ("change") til ét RPC-kald mod skrive-laget (Task 3–6).
 // Ren build-funktion (buildRpcCall) er netværksfri og unit-testes; submitChange udfører.
 import { supabase } from '../supabase';
-import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, UDEN_NAVN, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, UDEN_NAVN, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
 import { performUpload } from './mediaUpload';
 import type { ResizedVariant } from './mediaUpload';
 import { MEDIA_FAKTATYPER } from './media';
@@ -115,7 +115,7 @@ export type Change = ({
      | 'redigerOplysning' | 'retLaesefejl' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'setLevende' | 'sletPerson' | 'sletPersonHelt' | 'rensNavnILog' | 'kvitterPersonPurgeFil'
      | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'sletMediaRelationUdenEvidens' | 'tilfoejRelation'
      | 'opretUnion' | 'tilfoejBarn' | 'setFamilieKonfidens' | 'sletFamilieLink'
-     | 'setFamilieOrdinal' | 'flytBarn'
+     | 'flytBarn'
      | 'tilfoejPartner' // union-redigering (2026-08-01): tilføj en manglende part til en eksisterende union
      | 'sammeSom' | 'fjernSammeSom' // redaktionel identitets-sammenkædning (samme_som)
      | 'ikkeSammeSom' | 'fjernIkkeSammeSom' // persisteret identitets-afvisning (tværudgave §4)
@@ -169,7 +169,6 @@ export type Change = ({
   personId?: string;
   rolle?: string;
   konfidens?: string | null;
-  ordinal?: number | null;
   felt?: string;
   vaerdi?: string;
   kildeFritekst?: string;
@@ -819,8 +818,6 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     if (familie == null || person == null || !c.rolle) return null;
     return { fn: 'red_slet_familie_link', args: { p_family_id: familie, p_person_id: person, p_rolle: c.rolle } };
   }
-  if (c.art === 'setFamilieOrdinal') { const b = famLinkBase(c); if (!b || c.ordinal == null) return null;
-    return { fn: 'red_set_familie_ordinal', args: { ...b, p_ordinal: c.ordinal } }; }
   if (c.art === 'sammeSom') {
     const p = c.payload || {};
     if (p.aliasId == null || p.objektId == null) return null;
@@ -1110,7 +1107,7 @@ const SVAR_FRIST_MS = 30_000;
 // Positiv liste: arter, hvis kaldere kan undvære RPC'ens svar. Kun de kan meldes gemt uden det.
 const KLARER_SIG_UDEN_SVAR = new Set<Change['art']>([
   'redigerOplysning', 'retLaesefejl', 'sletOplysning', 'setKonklusion', 'setPrivat', 'setLevende', 'sletRelation', 'relation',
-  'setFamilieKonfidens', 'setFamilieOrdinal', 'sletFamilieLink', 'redigerStory', 'setStoryStatus', 'setStoryKilder', 'sletStory',
+  'setFamilieKonfidens', 'sletFamilieLink', 'redigerStory', 'setStoryStatus', 'setStoryKilder', 'sletStory',
   'saetEstate', 'placerSted', 'retSted', 'sletSted', 'fjernSammeSom', 'fjernIkkeSammeSom', 'tilbagetraekFakta', 'fortryd',
   'tilfoejEmbede', 'retEmbede', 'retEjerforhold',
 ]);
@@ -1431,6 +1428,9 @@ export function oversaetFejl(message: string): string {
     if (!forklaring) return 'Handlingen på stedet kunne ikke gennemføres.';
     return forklaring.charAt(0).toUpperCase() + forklaring.slice(1) + (/[.!?…)]$/.test(forklaring) ? '' : '.');
   }
+  // #860 R39-56: personen blev spærret mellem forhåndsvisning og klik.
+  const spaerring = sletSpaerringFraFejl(message);
+  if (spaerring) return sletSpaerringFejlTekst(spaerring);
   switch (narrativeRecordErrorState(message)) {
     case 'stale_state': return 'Narrativet er ændret siden indlæsning. Genindlæs før du fortsætter.';
     case 'identity_required': return 'Kildeposten mangler en accepteret identitetsafgørelse for personen.';

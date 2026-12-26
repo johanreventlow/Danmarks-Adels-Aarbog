@@ -17315,6 +17315,61 @@ BEGIN
 END $verify_import_dato_omkring$;
 -- END-VERIFY import-dato-omkring
 
+-- BEGIN-VERIFY slet-spaerring
+-- ===== #860 R39-56: forhåndsvisningen og den fortrydelige sletning bruger samme regel for, hvad der spærrer =====
+-- Læser kun kataloget. Hver fremmednøglekolonne, der spærrer for en sletning (NO ACTION/RESTRICT), til en tabel, red_slet_person
+-- sletter fra, skal stå på listen nedenfor: enten ryddes den af red_slet_person, eller også står den i
+-- private.person_slet_spaerring. Ellers ender sletningen i en rå databasefejl. Adfærd: tests/sql/test-slet-spaerring.sql.
+DO $slet_spaerring$
+DECLARE v_slet text; v_pv text; v_sp text; v_mangler text; v_f oid:=to_regprocedure('private.person_slet_spaerring(bigint)');
+BEGIN
+  IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — private.person_slet_spaerring mangler'; END IF;
+  SELECT regexp_replace(prosrc,'--[^\n]*','','g') INTO v_slet FROM pg_proc WHERE oid='public.red_slet_person(bigint)'::regprocedure;
+  SELECT regexp_replace(prosrc,'--[^\n]*','','g') INTO v_pv FROM pg_proc WHERE oid='public.red_slet_person_preview(bigint)'::regprocedure;
+  SELECT regexp_replace(prosrc,'--[^\n]*','','g') INTO v_sp FROM pg_proc WHERE oid=v_f;
+  IF strpos(v_slet,'private.person_slet_spaerring(p_person_id)')=0 OR strpos(v_pv,'private.person_slet_spaerring(p_person_id)')=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — sletningen og forhåndsvisningen bruger ikke samme regel'; END IF;
+  IF strpos(v_slet,'private.person_slet_spaerring(p_person_id)')<strpos(v_slet,'private.lock_identity_people') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — reglen skal læses efter låsen på personen'; END IF;
+  IF has_function_privilege('anon',v_f,'EXECUTE') OR has_function_privilege('authenticated',v_f,'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — klienterne kan kalde den interne regel'; END IF;
+  WITH kendt(skema,tabel,kolonne,vej) AS (VALUES
+      ('public','citation','assertion_id','ryddes'),('public','conclusion','valgt_assertion_id','ryddes'),
+      ('public','haendelse','fact_id','ryddes'),('public','haendelse','relation_id','ryddes'),
+      ('public','family_member','person_id','ryddes'),('public','person_external_id','person_id','ryddes'),
+      ('public','person_lineage_membership','person_id','ryddes'),('public','person_slaegt_membership','person_id','ryddes'),
+      ('public','profiles','reventlow_person_id','ryddes'),('public','slaegtsnavn_karantaene','person_id','ryddes'),
+      ('private','narrative_record_publication','narrative_id','ryddes'),
+      ('private','narrative_publication_event','narrative_id','regel'),
+      -- Samme hændelse som narrative_id: triggeren kræver, at bindingen hører til hændelsens narrativ.
+      ('private','narrative_publication_event','binding_id','regel'),
+      ('private','narrative_legacy_publication','narrative_id','regel'),
+      ('private','source_persona_identity','canonical_person_id','regel'),
+      ('private','source_persona_identity_event','canonical_person_id','regel'),
+      ('private','source_persona_identity_candidate','candidate_person_id','regel'),
+      ('private','creation_import_disposition','person_id','regel'),('private','creation_import_udskudt','person_id','regel')),
+  fk AS (
+    SELECT DISTINCT n.nspname skema, t.relname tabel, a.attname kolonne
+      FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
+      JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
+     WHERE c.contype='f' AND c.confdeltype IN ('a','r')
+       AND c.confrelid IN ('public.person'::regclass,'public.narrative'::regclass,'public.fact'::regclass,'public.relation'::regclass,
+             'public.assertion'::regclass,'public.citation'::regclass,'public.conclusion'::regclass,'public.note'::regclass,
+             'public.family_member'::regclass,'public.person_external_id'::regclass,'public.slaegtsnavn_karantaene'::regclass,
+             'public.person_slaegt_membership'::regclass,'public.person_lineage_membership'::regclass,
+             'private.narrative_record_publication'::regclass))
+  SELECT string_agg(skema||'.'||tabel||'.'||kolonne,', ' ORDER BY skema,tabel,kolonne) INTO v_mangler
+    FROM fk FULL JOIN kendt k USING (skema,tabel,kolonne)
+   WHERE k.vej IS NULL
+      OR (k.vej='ryddes' AND v_slet !~ ('(DELETE\s+FROM|UPDATE)\s+(public\.|private\.)?'||k.tabel||'\M'))
+      OR (k.vej='regel' AND v_sp !~ ('\mFROM\s+private\.'||k.tabel||'\M'));
+  IF v_mangler IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — % kan spærre for sletningen uden at stå i reglen', v_mangler
+      USING HINT='Ryd kolonnen i red_slet_person, eller føj den til private.person_slet_spaerring og teksterne i packages/core/src/sletVej.ts; føj den så til listen her'; END IF;
+  RAISE NOTICE 'OK: slet-spaerring — forhåndsvisningen og sletningen kender de samme spærringer';
+END $slet_spaerring$;
+-- END-VERIFY slet-spaerring
+
 -- BEGIN-VERIFY vielse-tekst
 -- ===== Fri tekst på vielser følger hele familien, ligesom kilde og note (#883) =====
 -- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-vielse-tekst.sql. Politikken fact_stedform_laes låses af enheden steder-navneform.

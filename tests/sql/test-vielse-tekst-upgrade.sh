@@ -9,10 +9,10 @@
 #
 # Baserne bevares til inspektion; scriptet sletter ingen baser:
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
-#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokken import-dato-omkring er rullet tilbage
+#   · <præfiks>_v hele db-verify med blokken · <præfiks>_i prods base, hvor blokken slet-spaerring er rullet tilbage
 #   · <præfiks>_d prods base med opdigtede data, før og efter blokken.
 set -euo pipefail
-PROD_SQL=6433a73f56a82d855e0a915f7ede0738d828e7f1     # det commit, hvis SQL er i prod (efter 26/12 §121, vielse-synlighed; hele id'et)
+PROD_SQL=3132ed118d1862c9a3692773facf5c9760c44d11     # det commit, hvis SQL er i prod (efter 26/12 §122, slet-spaerring; hele id'et)
 
 name=${1:?database-praefiks}
 fail() { echo "VIELSE_TEKST_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -190,11 +190,11 @@ if grep -q 'VERIFY_FAILED' <<<"$out"; then grep 'VERIFY_FAILED' <<<"$out" >&2; f
 grep -qF "OK: $blok — " <<<"$out" && grep -qF 'OK: full db-verify.sql completed' <<<"$out" || fail "db-verify nåede ikke til enden på den opgraderede base"
 echo "OK 6 hele db-verify er grøn på den opgraderede base"
 
-# 7) Blokken import-dato-omkring, hvis egen upgrade-test er pensioneret (tests/ikke-i-ci.txt), kan stadig rulles tilbage på prods base.
-out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f docs/runbooks/2026-12-25-import-dato-omkring-ddl-fortryd.sql -f docs/runbooks/2026-12-25-import-dato-omkring-foer.sql 2>&1) \
-  || { tail -5 <<<"$out" >&2; fail "tilbagerulningen af import-dato-omkring fejlede på prods base"; }
-grep -qx 'OK foer: IMPORT_DATO_FOER_OK' <<<"$out" || fail "før-kontrollen for import-dato-omkring er ikke grøn efter tilbagerulningen"
-echo "OK 7 tilbagerulningen af import-dato-omkring virker på prods base"
+# 7) Blokken slet-spaerring, hvis egen upgrade-test er pensioneret (tests/ikke-i-ci.txt), kan stadig rulles tilbage på prods base.
+out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f docs/runbooks/2026-12-26-slet-spaerring-ddl-fortryd.sql -f docs/runbooks/2026-12-26-slet-spaerring-foer.sql 2>&1) \
+  || { tail -5 <<<"$out" >&2; fail "tilbagerulningen af slet-spaerring fejlede på prods base"; }
+grep -qx 'OK foer: SLET_SPAERRING_FOER_OK' <<<"$out" || fail "før-kontrollen for slet-spaerring er ikke grøn efter tilbagerulningen"
+echo "OK 7 tilbagerulningen af slet-spaerring virker på prods base"
 
 # 8) Med opdigtede data: gæst og medlem mister præcis de ventede påstande og steddetaljer. Intet kommer til, og redaktøren ser det samme som før.
 q "$dbd" -v n=2000 -f tests/sql/fixtures/adgangsregel-622-data.sql > "$tmp/data.log" 2>&1 || { tail -5 "$tmp/data.log" >&2; fail "testdata kunne ikke lægges ind"; }

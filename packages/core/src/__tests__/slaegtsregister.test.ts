@@ -94,13 +94,20 @@ describe('personerne på en slægts sider', () => {
   });
   it('modelForSlaegt: kun slægtens personer og linjer i listerne, men hele familien i opslagene', () => {
     const b = modelForSlaegt(m, '2');
-    expect(b.persons.map((p) => p.id).sort()).toEqual(['a1', 'b1', 'b2', 'g', 'gfar']);
+    expect(b.persons.map((p) => p.id).sort()).toEqual(['b1', 'b2', 'g', 'gfar']); // a1 er fra en anden slægt; g har ingen egen
+    expect(b.byId.a1).toBeDefined();
     expect(b.lineage!.list.map((l) => l.navn)).toEqual(['Birk til Skov']);
     expect(b.byId.fri).toBeDefined();
     expect(b.slaegtsnavn).toBe('Birk');
     expect(personensSlaegter(b, 'a1')).toEqual(['1']); // en indgift beholder sin egen slægt
     expect(modelForSlaegt(m, '2')).toBe(b); // regnes én gang
     expect(kunModellensPersoner(b).byId.fri).toBeUndefined();
+  });
+  it('en far fra en anden slægt står ikke i listen, men findes stadig som forælder; en person i to slægter står i begge', () => {
+    const x = byg({ far: 'I', barn: 'VIII', ab: 'I,VIII' }, [], [['barn', 'far']]);
+    expect(modelForSlaegt(x, '2').persons.map((p) => p.id).sort()).toEqual(['ab', 'barn']);
+    expect(modelForSlaegt(x, '1').persons.map((p) => p.id).sort()).toEqual(['ab', 'far']);
+    expect(modelForSlaegt(x, '2').indexes.parentsByChild.barn).toEqual(['far']);
   });
   it('slægt nr. 10 kommer ikke før nr. 1 som startperson', () => {
     const x = byg({ a1: 'I', r1: 'S9' });
