@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-26 — Redaktionen samler linjerne pr. slægt (7b L4)
+
+De nye slægters linjer stod i Redaktionen, som om de hørte til Reventlow. Nu står de under hver sin slægt på både hjemmesiden og telefonen, mærket »Ikke udgivet«.
+
+- Slægtens øverste række uden kode vises ikke, og en slægt med kun én linje står under sit eget navn.
+- Listen »Slægten« har kun linjer i udgivne slægter, for en linjetekst er offentlig med det samme.
+- Et våben kan knyttes til en slægt, der ikke er udgivet. Kvalitetsarket siger slægten og kan filtrere på den.
+- Sammenligningen af udgaver holder personer ude, når deres slægt kun har linjer i den ene udgave, og siger hvor mange pr. linje. Den, der er gift ind i en
+  slægt med begge udgaver, er stadig med.
+- Skal en udgivet slægt skjules igen, så gør dens linjetekster private først; bagefter kan de ikke åbnes i Redaktionen.
+- »Generelt« hedder nu »Generelt om Reventlow«.
+
 ## 2026-12-25 — Redaktøren kan rette fra den side, læserne ser (#552 etape 2d)
 
 - På en personside har redaktører nu kontakten »Ret denne side«. Slås den til, står der »Ret« ved linjerne: fakta, embeder, besiddelser, vielser,

@@ -182,6 +182,7 @@ export const redSteder = (): RedSted[] => [
 // Kendte tabeller; alle andre læsninger er »ukendte« og afvises. En tom liste er et bevidst svar: »findes ikke for personen«.
 export const RED_TABELLER: Record<string, Record<string, unknown>[]> = {
   person: RED_PERSONER, source: [RED_KILDE], estate: [{ id: 900031, navn: 'Eksempelgård' }, { id: 900032, navn: 'Eksempelholm' }], family_member: [], family: [], lineage: [], lineage_scheme: [],
+  slaegt: [{ id: 1, slug: 'reventlow', navn: 'Reventlow', sorteringsnavn: 'Reventlow', status: 'active' }],
   lineage_scheme_entry: [], lineage_scheme_entry_lineage: [], person_external_id: [], profiles: [{ id: REDAKTOER.uid, rolle: 'redaktion' }],
   fact: FAKTA, assertion: PAASTANDE, conclusion: KONKLUSIONER, citation: CITATIONER, relation: RELATIONER, media: MEDIER,
   media_variant: [], fact_steddetalje: [], haendelse: [], story: [], narrative: [], text_mention: [], organisation: [
