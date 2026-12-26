@@ -11,6 +11,9 @@
 # kontrakt v2 (reimport-writer-v2-bootstrap.sql) og til sidst tests/sql/fixtures/bogtekst.sql. Hver testgruppe får sin egen
 # kopi (createdb -T), så en gruppe kan COMMIT'e i sin kopi (udskudte triggere kører ikke ved ROLLBACK).
 #
+# BOGTEKST_BASE=<base>: skabelonen er en kopi af den base (uden fixtur) i stedet for en frisk; så prøves en opgraderet base
+# (test-bogtekst-upgrade.sh). Basen selv røres ikke.
+#
 # Baserne BEHOLDES som standard. BOGTEKST_DROP_DBS=1 sletter de baser, scriptet selv har oprettet i denne kørsel (og kun dem).
 # Output: kun tal, id'er, tabel- og kolonnenavne og fejlkoder (ingen rækkeindhold).
 set -uo pipefail
@@ -49,10 +52,14 @@ a() { env -u PGOPTIONS psql -X -At -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Skabelonen.
-createdb "$TMPL" || die "createdb $TMPL"; CREATED="$CREATED $TMPL"
-for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do
-  q "$TMPL" -f "$f" || die "byg $f"
-done
+if [ -n "${BOGTEKST_BASE:-}" ]; then
+  createdb -T "$BOGTEKST_BASE" "$TMPL" || die "createdb $TMPL af $BOGTEKST_BASE"; CREATED="$CREATED $TMPL"
+else
+  createdb "$TMPL" || die "createdb $TMPL"; CREATED="$CREATED $TMPL"
+  for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do
+    q "$TMPL" -f "$f" || die "byg $f"
+  done
+fi
 # Registret skal findes, før den store fixtur bygges: en manglende funktion skal ses straks.
 [ "$(a "$TMPL" 'SELECT count(*)>0 FROM private.bogtekst_steder()')" = t ] || die "registret private.bogtekst_steder() mangler eller er tomt"
 q "$TMPL" -c 'BEGIN' -f tests/sql/reimport-writer-v2-bootstrap.sql -c 'COMMIT' || die "byg kontrakt v2"
