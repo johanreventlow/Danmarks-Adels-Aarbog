@@ -336,12 +336,12 @@ export async function fetchForaeldreKonfliktAntal(): Promise<number> {
 export async function fetchForaeldreKonflikter(): Promise<ForaeldreKonflikt[]> {
   // Kast fejl frem for tavst [] (review 30): dette er discovery-fladen — en brudt view/RLS må
   // IKKE maskeres som "ingen konflikter".
-  const { data, error } = await supabase.from('red_foraeldre_konflikt').select('person_id,fact_id,antal_familier,antal_paastande,status');
-  if (error) throw error;
-  const rows = (data ?? []) as { person_id: number; fact_id: number; antal_familier: number; antal_paastande: number; status: string | null }[];
+  const rows = await getAll<{ person_id: number; fact_id: number; antal_familier: number; antal_paastande: number; status: string | null }>(
+    () => supabase.from('red_foraeldre_konflikt').select('person_id,fact_id,antal_familier,antal_paastande,status').order('fact_id') as never);
   if (!rows.length) return [];
-  const persons = orThrow(await supabase.from('person').select('id,visning_navn').in('id', rows.map((r) => r.person_id)), 'fetchForaeldreKonflikter/person');
-  const navnById = new Map(((persons ?? []) as { id: number; visning_navn: string | null }[]).map((p) => [p.id, p.visning_navn]));
+  const persons = await getAll<{ id: number; visning_navn: string | null }>(
+    () => supabase.from('person').select('id,visning_navn').in('id', rows.map((r) => r.person_id)).order('id') as never);
+  const navnById = new Map(persons.map((p) => [p.id, p.visning_navn]));
   return rows.map((r) => ({ personId: r.person_id, factId: r.fact_id, antalFamilier: r.antal_familier,
     antalPaastande: r.antal_paastande, status: r.status, navn: navnById.get(r.person_id) ?? null }));
 }
@@ -732,11 +732,10 @@ export async function fetchStoriesForPerson(personId: string): Promise<StoryPost
 }
 
 export async function fetchPubliceredeStories(): Promise<(StoryPost & { subjektId: number })[]> {
-  const { data, error } = await supabase.from('story')
+  const rows = await getAll<RawStoryRow & { subjekt_id: number }>(() => supabase.from('story')
     .select('id,subjekt_id,titel,tekst,date_min,date_max,date_qualifier,date_raw,status,publiceret_dato,privat,haendelse_id,fact_id,relation_id,historical_event_id,story_kilde(id,source_id,side,source:source_id(titel,udgave))')
-    .eq('subjekt_type', 'person').eq('status', 'publiceret').order('id');
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as unknown as Array<RawStoryRow & { subjekt_id: number }>).map((row) => ({
+    .eq('subjekt_type', 'person').eq('status', 'publiceret').order('id') as never);
+  return rows.map((row) => ({
     ...mapStories([row])[0], subjektId: Number(row.subjekt_id),
   }));
 }
@@ -1047,21 +1046,6 @@ export type PersonFamilie = { somPartner: FamilieUnion[]; somBarn: SomBarn[] };
 type RawFamRow = { family_id: number; person_id: number; rolle: string; ordinal: number | null; konfidens: string | null };
 type RawFamilyMeta = { id: number; type: string | null };
 export const BARN_ROLLER = ['barn', 'adopteret_barn', 'plejebarn', 'stedbarn'] as const;
-
-// Beregner ny ordinal-værdi til at flytte ét barn ét skridt op/ned i søskende-visningsrækkefølgen
-// (porteret fra mobile/src/data/redaktionRead.ts — hold i sync). "Klem ind"-teknik: sætter KUN
-// det flyttede barns ordinal (ét red_set_familie_ordinal-kald), til en værdi der sorterer lige
-// før/efter naboen — rører aldrig naboens egen ordinal-værdi. `boern` skal være i NUVÆRENDE
-// visningsrækkefølge (som fetchPersonFamilie allerede leverer).
-export function nudgeOrdinal(
-  boern: { ordinal: number | null }[],
-  index: number,
-  retning: 'op' | 'ned',
-): number | null {
-  const effektiv = (i: number) => boern[i].ordinal ?? (i + 1) * 10;
-  if (retning === 'op') return index > 0 ? effektiv(index - 1) - 1 : null;
-  return index < boern.length - 1 ? effektiv(index + 1) + 1 : null;
-}
 
 export function mapFamilieRows(personId: string, families: RawFamilyMeta[], members: RawFamRow[], model: Model | null): PersonFamilie {
   const navnAf = (pid: number) => model?.byId?.[String(pid)]?.name ?? `#${pid}`;

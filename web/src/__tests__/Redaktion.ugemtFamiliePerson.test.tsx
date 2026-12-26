@@ -67,6 +67,8 @@ function App() {
 }
 const iRo = () => act(async () => { await new Promise((r) => setTimeout(r, 40)); });
 const klik = (navn: string) => fireEvent.click(screen.getByRole('button', { name: navn }));
+// En skrivning på familien uden for formularen: tilliden til et barn.
+const andenAendring = () => skriv(screen.getByLabelText('Tillid til Carl Eksempel som barn'), 'formodet');
 const knap = (navn: string) => screen.getByRole<HTMLButtonElement>('button', { name: navn });
 const skriv = (el: HTMLElement, v: string) => fireEvent.change(el, { target: { value: v } });
 const dato = () => screen.getByLabelText<HTMLInputElement>('Dato');
@@ -227,7 +229,7 @@ describe('familiens formularer', () => {
     skriv(await aabnRet(), '1703');
     live();
     mocks.fetchFamilieArk.mockRejectedValueOnce(new Error('opdigtet hentefejl'));
-    klik('Flyt Carl Eksempel ned');
+    andenAendring();
     await screen.findByText(/kan være forældet/);
     expect(dato().value).toBe('1703');
     expect(noegler()).toEqual(['familie:-5:ret:-81']);
@@ -241,12 +243,12 @@ describe('familiens formularer', () => {
     await aabnRet();
     live();
     mocks.fetchFamilieArk.mockResolvedValue([familie('-5', [paastand('-81', '1707')])]);
-    klik('Flyt Carl Eksempel ned');
+    andenAendring();
     await waitFor(() => expect(dato().value).toBe('1707'));
     expect(noegler()).toEqual([]);
     skriv(dato(), '1708');
     mocks.fetchFamilieArk.mockResolvedValue([familie('-5', [paastand('-81', '1709')])]);
-    klik('Flyt Carl Eksempel ned');
+    andenAendring();
     await screen.findByRole('link', { name: /Anna Eksempel ⚭.*1709|1709/ });
     expect(dato().value).toBe('1708');
   });
@@ -259,7 +261,7 @@ describe('familiens formularer', () => {
     skriv(await aabnRet(), '1703, opdigtet');
     live();
     mocks.fetchFamilieArk.mockResolvedValue(nye());
-    klik('Flyt Carl Eksempel ned');
+    andenAendring();
     const d = await screen.findByRole('dialog', { name: /lukket/ });
     expect(d.textContent).toContain('1703, opdigtet');
     expect(noegler()).toEqual([]);

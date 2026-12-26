@@ -49,7 +49,7 @@ vi.mock('../data/auth', () => ({
 }));
 
 // Kun de fetchere `loadPerson`/mount-effekterne rent faktisk kalder overstyres — resten
-// (buildTidslinje, storyPrefillFraPost, nudgeOrdinal, formatMedieAlder m.fl.) forbliver de
+// (buildTidslinje, storyPrefillFraPost, formatMedieAlder m.fl.) forbliver de
 // ægte, rene funktioner via importOriginal (samme mønster som MatchOversigt.test.tsx).
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),

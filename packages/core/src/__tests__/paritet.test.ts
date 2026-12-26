@@ -1,7 +1,8 @@
 // Paritetstest mellem web og mobil (paritetsplanens "hvordan stopper vi drift", punkt 3).
-// Læser kildefilerne som tekst (ingen database, intet netværk) og sikrer to ting:
+// Læser kildefilerne som tekst (ingen database, intet netværk) og sikrer tre ting:
 //  (a) at hvert tabel-/RPC-kald i web/src og mobile/src er kendt her — et nyt ensidigt kald kræver en skrevet grund;
-//  (b) at de argumentnøgler, redaktionWrite.ts bygger til red_*-RPC'erne, er parametre i schema.sql.
+//  (b) at de argumentnøgler, redaktionWrite.ts bygger til red_*-RPC'erne, er parametre i schema.sql;
+//  (c) at de felter, der læses med .from('…'), findes i schema.sql (#860 R39-22).
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -404,4 +405,95 @@ describe('paritet: redaktionWrite sender kun parametre, schema.sql kender', () =
       expect(fejl, '\n' + fejl.join('\n')).toEqual([]);
     });
   }
+});
+
+// ---------- (c) læste felter mod schema.sql ----------
+
+type Tabel = { felter: Set<string>; fk: Map<string, string> }; // fk: kolonne → tabellen, den peger på
+
+/** Tabeller og views i public → felter: kolonner, tilføjede kolonner og beregnede felter (funktion med rækken som argument). */
+function schemaFelter(): Map<string, Tabel> {
+  const sql = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8').replace(/--.*$/gm, '');
+  const kort = new Map<string, Tabel>();
+  const kolonne = (tabel: string, def: string) => {
+    const t = kort.get(tabel) ?? { felter: new Set<string>(), fk: new Map<string, string>() };
+    kort.set(tabel, t);
+    const navn = def.trim().split(/\s+/)[0];
+    if (/^(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|EXCLUDE)$/i.test(navn)) return;
+    t.felter.add(navn);
+    const ref = /\bREFERENCES\s+(?:public\.)?(\w+)/i.exec(def)?.[1];
+    if (ref) t.fk.set(navn, ref);
+  };
+  for (const m of sql.matchAll(/^CREATE TABLE (?:IF NOT EXISTS )?(?:public\.)?(\w+)\s*\(/gm)) {
+    for (const def of delPaaKomma(balanceret(sql, m.index! + m[0].length - 1) ?? '')) kolonne(m[1], def);
+  }
+  for (const m of sql.matchAll(/^\s*ALTER TABLE (?:ONLY )?(?:public\.)?(\w+)\s([^;]*);/gm)) {
+    for (const k of m[2].matchAll(/\bADD COLUMN (?:IF NOT EXISTS )?([^,;]+)/g)) if (kort.has(m[1])) kolonne(m[1], k[1]);
+  }
+  for (const m of sql.matchAll(/^CREATE (?:OR REPLACE )?VIEW (?:public\.)?(\w+)\s[^;]*?\bAS\s+SELECT\s([^;]*?)\sFROM\s+(?:public\.)?(\w+)/gm)) {
+    for (const del of delPaaKomma(m[2])) {
+      if (del.endsWith('*')) for (const f of kort.get(m[3])?.felter ?? []) kolonne(m[1], f);
+      else kolonne(m[1], /(\w+)$/.exec(del)![1]);
+    }
+  }
+  for (const m of sql.matchAll(/FUNCTION public\.(\w+)\(\w+ public\.(\w+)\)/g)) kort.get(m[2])?.felter.add(m[1]);
+  return kort;
+}
+
+/** Felterne i en select-streng, også i indlejrede tabeller: »a,alias:b,place:sted_id(navn)«. */
+function ukendteFelter(schema: Map<string, Tabel>, tabel: string, select: string): string[] {
+  const t = schema.get(tabel);
+  if (!t) return [`tabellen ${tabel}`];
+  return delPaaKomma(select).flatMap((del) => {
+    const m = /^(?:\w+:)?(\w+|\*)(?:!\w+)*(?:::\w+)?\s*(\([\s\S]*\))?$/.exec(del);
+    if (!m) return [`${tabel}: »${del}« kan ikke læses`];
+    if (m[2]) return ukendteFelter(schema, t.fk.get(m[1]) ?? m[1], m[2].slice(1, -1));
+    return m[1] === '*' || t.felter.has(m[1]) ? [] : [`${tabel}.${m[1]}`];
+  });
+}
+
+const strenge = (t: string) => [...t.matchAll(/'([^']*)'|"([^"]*)"|`([^`$]*)`/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+const FILTRE = new Set(['eq', 'neq', 'in', 'is', 'not', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'order']);
+
+/** Følger kæden efter .from('tabel'): .select('…') og filtre med feltet som første argument. */
+function tjekFelter(schema: Map<string, Tabel>, raa: string): { antal: number; fejl: string[] } {
+  const t = udenKommentarer(raa);
+  const fejl: string[] = [];
+  let antal = 0;
+  for (const m of t.matchAll(/(?<!storage\s*)\.from\(\s*'(\w+)'(?:\s+as\s+\w+)?\s*\)/g)) {
+    let i = m.index! + m[0].length;
+    for (let led; (led = /^\s*!?\.(\w+)\(/.exec(t.slice(i, i + 200))); ) {
+      const start = i + led[0].length;
+      const ind = balanceret(t, start - 1);
+      if (ind == null) break;
+      const arg = foersteArgument(t, start).trim();
+      // En navngiven select-konstant slås op i samme fil.
+      const tekst = /^\w+$/.test(arg) ? new RegExp(`\\bconst ${arg}\\b[^=]*=([^;]*);`).exec(t)?.[1] ?? '' : arg;
+      const fundne = led[1] === 'select' ? strenge(tekst) : FILTRE.has(led[1]) && /^['"]/.test(arg) ? strenge(arg).filter((f) => !f.includes('.')) : [];
+      antal += fundne.length;
+      for (const f of fundne) fejl.push(...ukendteFelter(schema, m[1], f).map((u) => `linje ${t.slice(0, m.index).split('\n').length}: ${u}`));
+      i = start + ind.length + 1;
+    }
+  }
+  return { antal, fejl };
+}
+
+describe('paritet: læste felter findes i schema.sql (#860 R39-22)', () => {
+  const schema = schemaFelter();
+
+  for (const app of ['web', 'mobil'] as const) {
+    it(`${app}: select, filtre og sortering bruger kun kendte felter`, () => {
+      const r = kilde[app].map((k) => ({ ...tjekFelter(schema, k.tekst), fil: rel(k.fil) }));
+      expect(r.reduce((n, x) => n + x.antal, 0), 'fandt for få felter — parseren er gået i stykker').toBeGreaterThan(200);
+      const fejl = r.flatMap((x) => x.fejl.map((f) => `${x.fil} ${f}`));
+      expect(fejl, '\n' + fejl.join('\n')).toEqual([]);
+    });
+  }
+
+  it.each([
+    ["sb.from('person').select('id,visning_nvan')", ['linje 1: person.visning_nvan']],
+    ["sb.from('fact').select('id,place:sted_id(navn,tpye)').eq('subjekt_tpye', 'x')", ['linje 1: place.tpye', 'linje 1: fact.subjekt_tpye']],
+    ["sb.from('citation').select(b ? 'id,side_trykt' : 'id,sdie').order('id')", ['linje 1: citation.sdie']],
+    ["sb.from('red_konflikt').select('fact_id,antal')", ['linje 1: red_konflikt.antal']],
+  ])('%s → %j', (kode, ventet) => expect(tjekFelter(schema, kode).fejl).toEqual(ventet));
 });

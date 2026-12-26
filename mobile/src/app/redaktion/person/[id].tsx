@@ -48,7 +48,6 @@ import {
   fetchPersonPrivat,
   fetchMediaAnvendelse,
   fetchUdrensPreview,
-  nudgeOrdinal,
   type HaendelsePost,
   type StoryPost,
   type TidslinjePost,
@@ -697,16 +696,12 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                       onSlet={() => setPending({ art: 'sletFamilieLink', subjektType: 'person', subjektId: id!, familyId: u.familyId, personId: pt.personId, rolle: 'partner' })} />
                   ))}
                   <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>BØRN</Mono>
-                  {u.boern.map((b, i) => {
-                    const opOrdinal = nudgeOrdinal(u.boern, i, 'op');
-                    const nedOrdinal = nudgeOrdinal(u.boern, i, 'ned');
+                  {u.boern.map((b) => {
                     return (
                       <FamilieEditRad key={`${b.personId}-${b.rolle}`} label={b.navn + (b.rolle !== 'barn' ? ' · ' + b.rolle : '')} aar={b.aar} konfidens={b.konfidens}
                         onOpen={() => router.push(`/redaktion/person/${b.personId}` as never)}
                         onKonfidens={(k) => setPending({ art: 'setFamilieKonfidens', subjektType: 'person', subjektId: id!, familyId: u.familyId, personId: b.personId, rolle: b.rolle, konfidens: k })}
                         onSlet={() => setPending({ art: 'sletFamilieLink', subjektType: 'person', subjektId: id!, familyId: u.familyId, personId: b.personId, rolle: b.rolle })}
-                        onOp={opOrdinal == null ? undefined : () => setPending({ art: 'setFamilieOrdinal', subjektType: 'person', subjektId: id!, familyId: u.familyId, personId: b.personId, rolle: b.rolle, ordinal: opOrdinal })}
-                        onNed={nedOrdinal == null ? undefined : () => setPending({ art: 'setFamilieOrdinal', subjektType: 'person', subjektId: id!, familyId: u.familyId, personId: b.personId, rolle: b.rolle, ordinal: nedOrdinal })}
                         onFlyt={() => setFlytBarnScratch({ fraFamilyId: u.familyId, personId: b.personId, rolle: b.rolle, navn: b.navn })} />
                     );
                   })}
