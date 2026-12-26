@@ -214,3 +214,23 @@ test('fejler kildeopslaget, står fakta stadig', async ({ page }) => {
   await expect(page.getByText('1780', { exact: true })).toBeVisible();
   await expect(page.getByText('Fakta kunne ikke hentes')).toHaveCount(0);
 });
+
+// #883 B0: er et barn i familien skjult, må gæsten se vielsen, men ikke kilden (citation svarer tomt).
+test('en vielse uden kilde vises med dato og sted og uden note om en udgave', async ({ page }) => {
+  await mockSupabase(page, { coords: 0, legacy: 0, facts: [] });
+  const vielse = { id: 71, subjekt_id: 1, subjekt_type: 'family', faktatype: 'vielse', sted_id: 81, place: { navn: 'Eksempelby Kirke', type: 'kirke', parent_id: null } };
+  const tabeller: Record<string, { gaelder: (q: URLSearchParams) => boolean; raekker: unknown[] }> = {
+    fact: { gaelder: (q) => q.get('subjekt_type') === 'eq.family' && q.get('faktatype') !== 'eq.skilsmisse', raekker: [vielse] },
+    conclusion: { gaelder: (q) => q.get('target_id') === 'in.(71)', raekker: [{ target_id: 71, valgt_assertion_id: 72 }] },
+    assertion: { gaelder: (q) => /in\.\(7[12]\)/.test(q.get('target_id') ?? q.get('id') ?? ''), raekker: [{ id: 72, target_id: 71, date_min: '1725-10-24', date_max: '1725-10-24', date_qualifier: null, date_raw: '24/10 1725' }] },
+  };
+  await page.route('**/rest/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    const tabel = tabeller[url.pathname.split('/rest/v1/')[1] ?? ''];
+    return tabel?.gaelder(url.searchParams)
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(tabel.raekker) }) : route.fallback();
+  });
+  await page.goto('/person/1');
+  await expect(page.getByText('⚭ 24. okt. 1725 · Eksempelby Kirke')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/skriver:/)).toHaveCount(0);
+});
