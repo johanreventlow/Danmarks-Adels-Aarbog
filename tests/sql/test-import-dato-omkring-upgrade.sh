@@ -41,7 +41,11 @@ skaer "$tmp/base-schema.sql" "$FN" 'END $$;' > "$tmp/fn.base"; skaer "$FORTRYD" 
 [ -s "$tmp/fn.base" ] && cmp -s "$tmp/fn.base" "$tmp/fn.fortryd" || fail "funktionen i tilbagerulningen er ikke ordret prods"
 skaer db-verify.sql "-- BEGIN-VERIFY $BLOK" "-- END-VERIFY $BLOK" > "$tmp/v-unit.sql"
 [ "$(tail -1 "$tmp/v-unit.sql")" = "-- END-VERIFY $BLOK" ] || fail "verify-enheden $BLOK mangler"
-echo "OK 0 blokken står sidst, er den eneste nye og svarer ordret til schema.sql"
+DDL=tools/import-dato-omkring-ddl/koer-blok.zsh
+sha() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
+bundet() { grep -qx "SHA_$1=$(sha "$2")" "$DDL" || fail "SHA_$1 i $DDL er ikke $(sha "$2")"; }
+bundet BLOK "$tmp/deploy.sql"; bundet ENHED "$tmp/v-unit.sql"; bundet FOER "$FOER"; bundet FORTRYD "$FORTRYD"
+echo "OK 0 blokken står sidst, er den eneste nye og svarer ordret til schema.sql, og koer-blok.zsh er bundet til filerne"
 
 . tests/sql/import-kontrol/lokal-forbindelse.sh
 lokal_miljoe
