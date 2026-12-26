@@ -36647,10 +36647,10 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_identity_rule(uuid,text,json
 -- FACT_CREATE_CACHE_INVALID. Record-etiketten i B11 hører til Task 15 (den kræver en publiceret narrativbinding).
 CREATE OR REPLACE FUNCTION private.fact_create_har_sted(p_tekst text)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_tok text:='(?:[0-9(][0-9/.?()–-]*|(?:jan(?:uar)?|feb(?:r(?:uar)?)?|mar(?:ts)?|apr(?:il)?|maj|jun(?:i)?|jul(?:i)?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?)[.]?|(?:ca[.]|omkr[.]|før|efter|mellem|og))';
+DECLARE v_tok text:='(?:[0-9(][0-9/.?()–-]*|(?:jan(?:uar)?|feb(?:r(?:uar)?)?|mar(?:ts)?|apr(?:il)?|maj|jun(?:i)?|jul(?:i)?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?)[.]?|(?:ca[.]|o[.]|omkr[.]|før|efter|mellem|og))';
 BEGIN
   -- B34h: lukket »kun dato«-grammatik, tegn for tegn som Pythons fact_create_har_sted. NULL og alt andet end en ren dato er sted.
-  RETURN p_tekst IS NULL OR p_tekst !~* ('^(?:(?:f[.]|fød[.]|født|[*]|†|d[.]|død|døde) ?)?'||v_tok||'(?: '||v_tok||')*$');
+  RETURN p_tekst IS NULL OR p_tekst !~* ('^(?:(?:f[.]|fød[.]|født|[*]|†|d[.]|død|døde|falden|faldt|dræbt|druknet|druknede|skudt) ?)?'||v_tok||'(?: '||v_tok||')*$');
 END $$;
 
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_fact_create(p_batch_id uuid,p_element_id text,p_payload jsonb)

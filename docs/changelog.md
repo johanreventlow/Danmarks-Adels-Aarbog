@@ -10,6 +10,12 @@ Andre i samme post beholder deres egne oplysninger og henvisninger. Ingen kilde 
 - Stamtavlernes tekst bliver stående, til projektejeren har taget stilling til dem.
 - Blok `bogtekst-sletning`; [runbook](runbooks/bogtekst-sletning-prod.md).
 
+## 2026-12-26 — Importen forstår de ældre årbøgers »o. 1550« og »falden 1500«
+
+Databaseændring uden synlig virkning nu. Når en ældre årbog importeres, bliver »o. 1550« til »omkring 1550« og »falden 1500« til et dødsår i stedet for at stå
+uden dato. Reglen gælder alle kommende importer; det, der allerede er importeret, er uændret. Blok `import-dato-omkring`, i prod 26/12
+([§120](database-historik.md)).
+
 ## 2026-12-26 — De sidste elleve personer har fået deres plads i DAA 2018-20 (#423 punkt 13)
 
 Søskendeflokken V-82 til V-92 stod som uafklaret, fordi bogen sætter dem i samme slægtled som deres forælder. Det er rigtigt: faren er gift med sin
