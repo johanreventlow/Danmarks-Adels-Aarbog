@@ -994,10 +994,9 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, fakta-laeseregel, redaktion-etape3, vielse-synlighed og import-dato-omkring er pensioneret
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, fakta-laeseregel, redaktion-etape3, vielse-synlighed, slaegt-samlet-622, import-dato-omkring og slet-spaerring er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. To upgrade-tests af de nyeste blokke kører nedenfor: slaegt-samlet-622 på prods SQL efter
-      # PR #864 (import-maaling) og slet-spaerring på prods SQL efter 26/12 §121 (vielse-synlighed).
+      # upgrade-test. Upgrade-testen af den nyeste blok kører nedenfor: ugift-union på prods SQL efter 26/12 §122.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -1006,20 +1005,16 @@ jobs:
       - name: Gemte slægtled og bognumre · rigtige commits, fejl, afbrydelse og samtidighed (#622 trin 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-koordinat-gemt.sh ci_koordinat
-      - name: Opgradering fra prods skema (slaegt-samlet-622 · katalogdelta, tilbagerulning og fuld verify)
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # fe9be2c5 = main efter PR #864: prods SQL efter 23/12 §112.
-        run: bash tests/sql/test-slaegt-samlet-622-upgrade.sh ci_slaegt_samlet_622 fe9be2c5d1c69e617b296feaa759f3a36b407ca2
-      - name: Spærring for personsletning · opgradering fra prods skema, tilbagerulning og fuld verify (#860)
+      - name: Opgradering fra prods skema (ugift-union · tilbagerulning og fuld verify)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har.
-        run: bash tests/sql/test-slet-spaerring-upgrade.sh ci_slet_spaerring
-      - name: Læsereglen for fakta og vielsesreglen · indhold på en frisk base
+        run: bash tests/sql/test-ugift-union-upgrade.sh ci_ugift_union
+      - name: Læsereglen for fakta, vielsesreglen, forholdets art og spærring for personsletning · indhold på en frisk base
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: |
           createdb ci_fakta_laeseregel
           psql -X -q -v ON_ERROR_STOP=1 -d ci_fakta_laeseregel -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_fakta_laeseregel -f tests/sql/test-fakta-laeseregel.sql -f tests/sql/test-vielse-synlighed.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_fakta_laeseregel -f tests/sql/test-fakta-laeseregel.sql -f tests/sql/test-vielse-synlighed.sql -f tests/sql/test-ugift-union.sql -f tests/sql/test-slet-spaerring.sql
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
