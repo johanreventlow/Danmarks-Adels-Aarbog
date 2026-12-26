@@ -15,7 +15,7 @@ Opsætningen er en privat fil; stierne er relative til den:
   Stedet [fra, til] er barnets omtale i forælderens post.  Det kan udelades, når posten er ét tekststykke; ellers skal det ligge i netop ét.
   `ikke_par` er børn, hvis forælder efter bogens opstilling er forkert; programmet svarer på netop den ene afvigelse, krydstjekket har for barnet.
   Barnet får da ingen forælder i importen; den rigtige kan ikke erklæres samtidig, men sættes i Redaktionen efter udgivelsen.
-  `opdeling` udelades for den klassiske form.  `par`, `ikke_par`, `erklaeringer` og `opdeling` kan udelades.
+  `opdeling` er til den fortløbende form og afvises, til kædens egne trin også kan den.  `par`, `ikke_par`, `erklaeringer` og `opdeling` kan udelades.
 
 Der er intet modelkald: de gemte svar bindes til kildens nye id, og mangler ét, stopper kørslen.  Bygger på 7b's importstart.py (forbindelse, log og
 kædekald), som ikke ændres.  Skærmen viser kun antal, koder og postnøgler.  Alt andet ligger i `kaede/` ved siden af opsætningen, som ingen model må læse.
@@ -315,6 +315,8 @@ class Proeve(ims.Importstart):
             res, bundet = self.kaede("l1a", self.kaedefil(self.k2), *arg()), self.k2 / ric.KRYDSTJEK_BUNDET
             krav(res["status"] in ("venter_paa_krydstjek", "venter_paa_autorisation"), "PROEVE_KAEDEN_STOPPET", self.kaedefejl(res))
             if res["status"] == "venter_paa_autorisation":
+                foerste = next(s["navn"] for s in laes(self.k2 / "kaede.json")["steps"] if s["klasse"] in ("header_evidence", "record_placement"))
+                krav(res["stoppet_ved"] == foerste, "PROEVE_KAEDEN_STOPPET", "kæden er længere end porten, men et ikke_par mangler svar; begynd på en ny kopi")
                 bundet.unlink(missing_ok=True)   # der er intet skrevet efter porten endnu
             self.afviste_par(res.get("krydstjek", {}).get("afviger", []))
         r = self.l1a(self.k2, ("faerdig", "venter_paa_krydstjek"), *arg())

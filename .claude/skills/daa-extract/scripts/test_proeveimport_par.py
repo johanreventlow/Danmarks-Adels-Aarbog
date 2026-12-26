@@ -22,10 +22,11 @@ class Attrap(pi.Proeve):
         self.k2.mkdir(parents=True)
         (self.k2 / "pakke.json").write_text(json.dumps({"profiles": [{"profile_id": "px-placering", "profile_sha256": SHA}]}))
         (self.k2 / "s4.json").write_text(json.dumps({"operations": [{"source_record_key": "A", "generation_local": 1}]}))
-        (self.k2 / "kaede.json").write_text(json.dumps({"steps": [{"klasse": "record_placement", "manifest": "s4.json"}]}))
+        (self.k2 / "kaede.json").write_text(json.dumps({"steps": [{"navn": "s4", "klasse": "record_placement", "manifest": "s4.json"}, {"navn": "s4b", "klasse": "record_placement", "manifest": "s4.json"}]}))
         (rod / "s1.json").write_text(json.dumps({"operations": [{"source_record_key": k, "verbatim_text": "Opdigtet tekst."} for k in "ABCD"]}))
         (rod / "s2.json").write_text(json.dumps({"operations": [{"source_record_key": "A", "clauses": [{"char_from": 0, "char_to": 2}, {"char_from": 3, "char_to": 15}]}]}))
 
+    ved = "s4"
     k2 = property(lambda self: self.rod / "k2")
     fsha = lambda self: (SHA, SHA)  # noqa: E731
     s3_arg = lambda self: []  # noqa: E731
@@ -41,7 +42,7 @@ class Attrap(pi.Proeve):
         if rest:
             return {"status": "venter_paa_krydstjek", "krydstjek": {"afviger": rest}}
         self.laas.write_text("{}")
-        return {"status": "faerdig" if self.skrevet else "venter_paa_autorisation", "krydstjek": {"afviger": []}}
+        return {"status": "faerdig" if self.skrevet else "venter_paa_autorisation", "stoppet_ved": self.ved, "krydstjek": {"afviger": []}}
 
     def l1a(self, mappe, _slut, *arg):
         r = self.kaede("l1a", self.kaedefil(mappe), *arg)
@@ -84,6 +85,14 @@ def test_uden_netop_en_afvigelse_stopper_det_og_kan_rettes(tmp_path, afviger):
     p.o, p.afviger = {"ikke_par": [["C", "x"]]}, [_a("C")]
     p.placering()
     assert p.skrevet == 1 and [a["noegle"]["record_key"] for a in p.svar()] == ["C"]
+
+
+def test_laasen_bliver_staaende_naar_kaeden_er_laengere_end_porten(tmp_path):
+    p = Attrap(tmp_path, [], ikke_par=[["B", "x"]])
+    p.ved = "s4b"
+    with pytest.raises(pi.Stop) as fejl:
+        p.placering()
+    assert fejl.value.kode == "PROEVE_KAEDEN_STOPPET" and p.laas.exists()
 
 
 @pytest.mark.parametrize("opsaetning", [{"ikke_par": [["X", "x"]]}, {"par": [["X", "A", "sikker", "x", [3, 9]]]}, {"par": [["B", "X", "sikker", "x", [3, 9]]]}])
