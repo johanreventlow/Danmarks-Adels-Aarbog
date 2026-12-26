@@ -90,7 +90,7 @@ def test_alle_forbindelser_faar_det_kontrollerede_miljoe_og_vagten(kopi, kald, m
     for argv, _ in kald[:2]:
         assert argv[0] == "psql" and "-X" in argv and "ON_ERROR_STOP=1" in argv and argv[argv.index("-f") + 1] == str(lk.VAGT)
     assert kald[1][0][-1] == str(tmp_path / "x.sql")
-    assert kald[2][0] == ["Rscript", "--vanilla", str(rc.RUNNER), "--lokal-kopi", "--manifest", "m"]
+    assert kald[2][0] == ["Rscript", "--vanilla", str(rc.RUNNER), "--lokal-kopi", "--manifest", "m", "--tidsgraense-min", "15"]
 
 
 def test_serverens_eget_nej_stopper_og_libpqs_fejl_vises_ikke(kopi, kald):
