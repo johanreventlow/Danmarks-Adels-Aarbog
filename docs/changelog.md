@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-26 — Redaktionen samler linjerne pr. slægt (7b L4)
+
+De nye slægters linjer stod i Redaktionen, som om de hørte til Reventlow. Nu står de under hver sin slægt på både hjemmesiden og telefonen, mærket »Ikke udgivet«.
+
+- Slægtens øverste række uden kode vises ikke, og en slægt med kun én linje står under sit eget navn.
+- Listen »Slægten« har kun linjer i udgivne slægter, for en linjetekst er offentlig med det samme og spærrer for at fortryde importen.
+- Et våben kan knyttes til en slægt, der ikke er udgivet. Kvalitetsarket siger slægten og kan filtrere på den.
+- Sammenligningen af udgaver holder personer ude, når deres slægt kun har linjer i den ene udgave.
+- »Generelt« hedder nu »Generelt om Reventlow«.
+
 ## 2026-12-25 — Telefonen kan vise flere slægter (7b L4)
 
 Telefonen følger nu hjemmesiden: hver slægt har sin egen forside, sit eget stamtræ, sine egne besiddelser og sit eget kort. For læsere er der intet nyt at
