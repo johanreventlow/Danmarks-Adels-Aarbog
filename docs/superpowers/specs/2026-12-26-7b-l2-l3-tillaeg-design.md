@@ -55,6 +55,7 @@ godkendelsestillægget i L1b (kædetrinnet `tillaeg`, `TILLAEG_ARTER` i `build_i
 | K12a | Aktiveringen låser `change_set` eksklusivt til sidst, **efter** at rækkerne er skrevet. En almindelig importbatch tager ikke fortryd/slet-låsen. Redaktørens faktafunktioner begynder deres ændringssæt før skrivningen, men låser ikke personen, når de retter et faktum, der findes | `import_overgang_laas`, 36546-36560; `begin_import_kerne`, 36291; `red_upsert_fakta`, 9927 |
 | K12b | En regel for tekst kræver arten `property`, og `event.marriage` er en `event` med et objekt som værdi. Kræver reglen en persons identitet, skal faktummet stå på personen, ikke på familien | 1515-1521, 1281, 27183 |
 | K12c | Bogens embeder kan ikke slettes eller flyttes i Redaktionen, kun rettes i rolle og periode. Bogens ejerforhold kan heller ikke slettes, men de kan flyttes til et andet gods. Fakta kan trækkes tilbage (`red_tilbagetraek_fakta`); det kan forhold ikke. Reglerne gælder også Reventlows | `red_slet_relation`, 10812; `red_ret_embede`, 9175; `red_flyt_estate_relation`, 8380 |
+| K12d | Redaktørens funktioner for godser, ejerforhold og embeder tager fortryd/slet-låsen delt, låser så gods, relation eller organisation og åbner til sidst ændringssættet. Fakta-funktionerne åbner ændringssættet uden den lås | fx `red_saet_estate`, 8332-8359; `red_tilfoej_embede`, 9129-9148; den dokumenterede orden P1-P13, 36196-36225 |
 | K13 | Nye godser og steder fra en import er låst for sammenlægning og rettelse, mens dens frist er åben (`PLACE_7B_LAAST`) | fx 4118, 8533 |
 | K14 | Personsiden viser også faktatyper, den ikke kender, med typens navn som etiket og sidst på listen. Der skal ikke bygges visning for de typer, der foreslås her | `personFacts.ts` (`typeRank`), `faktaVisning.ts:19` |
 | K15 | Reventlows militære grader og hofembeder er indlæst som embeder. Uden en institution i bogen er organisationen navngivet efter rollen. Civilt erhverv og uddannelse blev i biografien | `extract-prompt.md:90-92`, `load_daa.R:774, 949-952` |
@@ -101,6 +102,13 @@ som en liste i arket, så redaktøren kan sammenligne dem i hånden.
 **Ti personer har et forslag, men ingen familie med to partnere.** De skrives ikke: en vielse står på en familie, og et tillæg opretter hverken personer eller familier. Den må heller ikke lægges på en familie med kun én kendt
 forælder, for det ville påstå, at netop den ægtefælle er den ukendte. De får grunden `ingen_familie_med_begge` og står i arket med det antal familier, personen har. Læseren har vielsen i biografien. Opretter redaktøren senere
 ægtefællen, tilføjes vielsen samtidig i Redaktionen.
+
+**Optællingen går ikke helt op:** 37 + 10 + 2 giver 49 vielsesforslag, men tabellen har 48. Forskellen er ikke forklaret. PR 1's udvælger skriver hvert forslag på en linje, så den findes dér.
+
+**Steder på fødsel og død** tilføjes ikke af importen: faktummet findes, og en import må ikke ændre det (K9). Redaktøren kan gøre det med »Skift sted«. F6 giver antallet.
+
+**De otte unummererede poster** (fem efter VI-43 og tre hos Revenfeld) skulle efter 1/12-designet blive kort i L2. Målingen viser, at alle otte har en person i prod og kun mangler en plads i stamtavlen. De får derfor fakta,
+godser og embeder som alle andre. Pladsen er ikke et faktum og afgøres i Redaktionen.
 
 Bisættelse, skilsmisse, dødsårsag, klosterindgang og fødenavn har 0 forslag og bygges, når en bog har dem.
 
@@ -159,6 +167,9 @@ i ét fortrydeligt sæt pr. række, efter udgivelsen af L2 og efter projektejere
 Viser Ahlefeldt mange adlinger, tages reglen op dér. `red_upsert_fakta` bruges ikke: den skriver oven i et faktum af samme type, også et, der er trukket tilbage. Til gengæld slår `red_opret_fakta` ikke
 dubletter op, så det gør scriptet først.
 
+**Adelsnavnet ændrer det navn, læseren ser:** en person med adelig titel på linjen vises som fornavn, titel og linjens adelsnavn (`adelsnavn.ts`). To forskellige navne på samme linje slår reglen fra. Der er fire forslag og tre nye
+linjer, så projektejeren ser i arket, hvilket navn hver linje får, og hvem det ændrer.
+
 ## 6. Ingen dubletter mod redaktøren
 
 ### 6.1 Reglen
@@ -201,8 +212,8 @@ Løsningen kræver ingen ny bindingsform for dåb og begravelse: bogens ord stå
 **Vielsen kræver mere (K12b):** en regel, der må tage arten `event`, en sammenligning med objektets tekst og en binding til et faktum på familien, som kræver, at bogpostens person er partner i netop den familie. Slås kravet om
 personens identitet bare fra, kan en vielse bindes til en forkert familie uden fejl.
 
-**Steder, der tilføjes bagefter:** har faktummet intet sted, kan redaktøren sætte det med »Skift sted« (#775, `red_flyt_fakta_sted`), som også gemmer bogens skrivemåde (`fact_stedform`). Det ændrer tillæggets egen række og lukker dermed
-fristen. **Steder tilføjes derfor først, når de 14 dage er gået.** Kendes stedet, når tillægget skrives, skrives sted og skrivemåde med det samme. Skrivemåden kan ikke gemmes uden et sted; den står i bogens ord.
+**Steder, der tilføjes bagefter:** har faktummet intet sted, kan redaktøren sætte det med »Skift sted« (#775, `red_flyt_fakta_sted`), som også gemmer bogens skrivemåde (`fact_stedform`). Så længe
+fristen er åben, afvises det for tillæggets egne fakta (`PLACE_7B_LAAST`). **Steder tilføjes derfor først, når de 14 dage er gået.** Kendes stedet, når tillægget skrives, skrives sted og skrivemåde med det samme. Skrivemåden kan ikke gemmes uden et sted; den står i bogens ord.
 
 ### 6.4 Fortrydelse
 
@@ -273,7 +284,7 @@ mod bogens tekst og afgør det, der kan afgøres af teksten, med en skreven grun
 
 **Projektejeren mangler at svare på:**
 
-1. **Er det i orden, at syv oplysninger tastes ind for sig?** Det er tre adlinger og fire adelsnavne. *Ja (anbefalet):* de skrives med de samme funktioner, som du bruger i Redaktionen, med bogen som kilde. De kan fortrydes én ad gangen og
+1. **Er det i orden, at syv oplysninger tastes ind for sig?** Det er tre adlinger og fire adelsnavne. Adelsnavnet bestemmer, hvordan navnet på en person med adelig titel vises; du ser ændringerne i arket først. *Ja (anbefalet):* de skrives med de samme funktioner, som du bruger i Redaktionen, med bogen som kilde. De kan fortrydes én ad gangen og
    står som redaktionens oplysninger. *Nej:* importen skal lære to nye slags oplysninger for syv linjers skyld, og L2 bliver senere færdig.
 2. **Er det nok, at du godkender nye godser på én liste?** *Ja (anbefalet):* du får listen, før noget skrives, med de godser, der ligner, ved siden af. Intet gods oprettes uden den. *Nej:* der skal først bygges en fast side i Redaktionen,
    hvor ukendte godser venter på dig. Det kan betale sig, hvis Ahlefeldt giver flere hundrede.
@@ -281,7 +292,9 @@ mod bogens tekst og afgør det, der kan afgøres af teksten, med en skreven grun
    en forkert institution eller person, kan ikke fjernes i Redaktionen. *Ja (anbefalet):* vi fanger fejlene i arket, på kopien og i de 14 dage, og finder du senere en, laves en særskilt rettelse. *Nej:* så bygges »træk tilbage« også for godser
    og embeder, som det findes for fakta. Det gavner alle fire slægter, men er sin egen opgave og bør ikke forsinke L3. At mærke dem som redaktionens egne, så de kan slettes, frarådes: så forsvinder det, at bogen har sagt det.
 
-**Tekniske afvigelser fra designet fra 1/12, afgjort:** kategorier uden forslag bygges først, når en bog har dem. L2 kommer før L3, og et ukendt sted giver et faktum uden kobling. De unummererede poster holdes uden for L2 (afsnit 15).
+**Tekniske afvigelser fra designet fra 1/12, afgjort:** kategorier uden forslag bygges først, når en bog har dem. L2 kommer før L3, og et ukendt sted giver et faktum uden kobling.
+
+*Bogstaverne fra første udkast:* A er spørgsmål 1, B er spørgsmål 2, C (kategorier uden forslag) og D (L2 før L3, ukendt sted) er afgjort, og E (de unummererede poster) er afklaret af målingen (afsnit 4).
 
 **Projektejeren, senere:** ét ark pr. leverance: godkendelse af listen, de nye godser samlet og kun de kort, som reglerne ovenfor kræver. Mål: højst 10 kort pr. leverance. Kommer der over 25, forbedres reglerne,
 før arket vises. Desuden de særskilte ja'er til databaseændring og skrivning i prod.
@@ -305,8 +318,9 @@ sammenligningen af forslag med databasen fra trin 6m (`faktaforslag_maal.sql`, `
 
 **7b's krav til kernen.** Nr. 1, 2 og 5 er nødvendige, for at 7b kan bruge den:
 
-1. **Låsene tages først og i låseordenen:** importens række, fortryd/slet-låsen (delt), stedstrukturen, `samme_som`, `change_set` eksklusivt, personerne med deres grupper, familierne og til sidst godser og organisationer. I dag låses
-   `change_set` først ved aktiveringen, når rækkerne er skrevet (K12a). Så kan en redaktør og udgivelsen vente på hinanden, og en rettelse kan nå ind efter sammenligningen.
+1. **Alle låse tages, før der sammenlignes, og i den dokumenterede orden** (P1, P1a, P1b, P2, P7, P11, P12), og til sidst godser og organisationer, som ordenen ikke har i dag. Nu låses `change_set` først ved aktiveringen, når rækkerne er
+   skrevet (K12a), så en rettelse kan nå ind efter sammenligningen. **Rækkefølgen alene er ikke nok:** en redaktør, der retter et gods, holder godset og venter på `change_set`, mens udgivelsen holder `change_set` og venter på godset (K12d).
+   Forslag: udgivelsen af et tillæg tager fortryd/slet-låsen (P1a) **eksklusivt fra begyndelsen**; så er de funktioner enten færdige eller ikke begyndt. En delt lås må ikke gøres eksklusiv undervejs. #883 afgør formen, og prøve 4 viser, om den holder.
 2. **Kontrolsummen beregnes efter låsene** og dækker også familier, godser og organisationer.
 3. **Grundlagsimporten er navngivet i profilen.** Den skal være udgivet, og dens frist skal være registreret lukket (`red_luk_import_vindue`). For 7b er den endnu ikke registreret; det er en lille skrivning i prod med eget ja.
 4. **Et forslag fra grundlagsimporten kan accepteres,** og et, der allerede er accepteret i en tidligere kørsel, genbruges (K3).
@@ -402,7 +416,7 @@ En volumenprøve på Ahlefeldts størrelse hører til Ahlefeldts eget spor, før
 
 | Nr. | Svar |
 |---|---|
-| F1 Forslag pr. kategori | Tabellen i afsnit 4 |
+| F1 Forslag pr. kategori | Tabellen i afsnit 4. Målingens sum på 324 rummer adling 3 og ikke tilnavn 3; tabellens 324 er omvendt |
 | F3 Datoer uden påstand | 2 dødsforslag på de 137, begge med et faktum i forvejen; 4 på andre personer |
 | F4 Vielser og familier | 37 personer en til en (1 har allerede en vielse), 10 uden familie med to partnere, 1 med to forslag og to familier |
 | F9 Importens tilstand | Udgivet; fristen er ikke registreret lukket (krav 3 i afsnit 10) |
@@ -499,9 +513,6 @@ læse skemaet `private`. PR 1's udvælger giver de samme tal på en kopi.
 ## 15. Uden for dette design
 
 L4 (indledning, henvisninger, noter), hændelser og billeder (S12), steder uden kobling, koordinater og alt om levende personer.
-
-**De otte unummererede poster** (fem efter VI-43 og tre hos Revenfeld) skulle efter 1/12-designet blive kort i L2. Målingen 26/12 viser, at alle otte har en person i prod og kun mangler en plads i stamtavlen. De får derfor fakta,
-godser og embeder som alle andre. Pladsen er ikke et faktum og afgøres i Redaktionen.
 
 ## 16. Forslag til `docs/decisions.md`, når afsnit 9 er besvaret
 
