@@ -172,10 +172,30 @@ describe('PersonKvalitetsark — søgning, filtre, sortering, kolonner', () => {
     ];
     render(<PersonKvalitetsark rows={rows} {...baseProps} onSelect={vi.fn()} onOpenPerson={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('Filtrér på kilde'), { target: { value: 'DAA 2018-20' } });
-    fireEvent.change(screen.getByLabelText('Filtrér på linje'), { target: { value: 'III' } });
+    fireEvent.change(screen.getByLabelText('Filtrér på slægt og linje'), { target: { value: '|III' } });
     expect(screen.getByText('Match')).toBeTruthy();
     expect(screen.queryByText('AndenKilde')).toBeNull();
     expect(screen.queryByText('AndenLinje')).toBeNull();
+  });
+
+  test('samme linjekode i to slægter: slægten står på linjen og kan vælges i filteret', () => {
+    const rows = [row({ personId: '1', navn: 'Anna Eksempel', sourceId: '5', linje: 'I', nr: 4 }), row({ personId: '2', navn: 'Bent Eksempel', sourceId: '6', linje: 'I', nr: 4 }),
+      row({ personId: '3', navn: 'Clara Eksempel', sourceId: '5', linje: 'S9', nr: 2 })];
+    render(<PersonKvalitetsark rows={rows} {...baseProps} onSelect={vi.fn()} onOpenPerson={vi.fn()}
+      slaegter={[{ id: '2', slug: 'ask', navn: 'Ask', ikkeUdgivet: true }, { id: '3', slug: 'elm', navn: 'Elm' }, { id: '1', slug: 'reventlow', navn: 'Reventlow' }]}
+      linjer={[{ id: 1, source_id: 5, kode: 'I', navn: 'Nordre Linje', slaegt_id: 1 }, { id: 2, source_id: 6, kode: 'I', navn: 'Ældre Linje', slaegt_id: 2 }, { id: 3, source_id: 5, kode: 'S9', navn: 'Elm', slaegt_id: 3 }]} />);
+    expect(screen.getByText('Reventlow I-4')).toBeTruthy();
+    expect(screen.getByText('Ask I-4')).toBeTruthy();
+    expect(screen.getByText('Elm 2')).toBeTruthy();
+    const filter = screen.getByLabelText('Filtrér på slægt og linje');
+    expect(filter.querySelector('optgroup')?.label).toBe('Ask (ikke udgivet)');
+    expect(filter.textContent).not.toContain('S9');
+    fireEvent.change(filter, { target: { value: '2|I' } });
+    expect(screen.queryByText('Anna Eksempel')).toBeNull();
+    expect(screen.getByText('Bent Eksempel')).toBeTruthy();
+    fireEvent.change(filter, { target: { value: '3|' } });
+    expect(screen.getByText('Clara Eksempel')).toBeTruthy();
+    expect(screen.queryByText('Bent Eksempel')).toBeNull();
   });
 
   test('felt-filter vælger blandt de fire OCR-felter, og "Alle felter" nulstiller', () => {

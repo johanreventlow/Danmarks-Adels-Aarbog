@@ -3,12 +3,14 @@
 // (konklusion ← oplysninger) via de rigtige red_*-RPC'er; generiske entiteter foreslås til
 // staging (red_suggest). Øvetilstand viser, hvad der ville ske; ellers skriver den (redaktøren starter uden). Pixel-tro mod designet,
 // men struktur er ren React (ikke prototypens DCLogic).
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, saetNavigationsvagt, usePath } from './router';
 import { forladSikkert as forladUgemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt } from './data/ugemt';
 import { Link } from './Link';
 import { personPath, redaktionPersonPath, redaktionSamletPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
+import { useSlaegtsliste } from './data/useSlaegter';
+import { IkkeUdgivet } from './components/IkkeUdgivet';
 import { SammenlignUdgaver, rydSammenlignCache } from './components/SammenlignUdgaver';
 import { FeedStyring } from './components/FeedStyring';
 import { signIn, signOut, currentSession, onAuthChange, loginFejlTekst, type RedSession } from './data/auth';
@@ -21,7 +23,7 @@ import {
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { STANDARDSLAEGT, filterlinjerUnderSlaegt, linjerTilTekst, linjevalg, medSynligeSlaegter, slaegtIdAfNoegle, type LaeserSlaegt, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
 import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, FELT_FAKTATYPE, TEKST_DATO_FELT, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
@@ -104,6 +106,16 @@ type StoryStart = Omit<StoryDraft, 'kilder'> & { kilder: StoryDraft['kilder'] | 
 // Nye data til en åben historie: de felter, redaktøren har ændret siden start, bliver stående; resten følger serveren.
 const medNyeStoryData = (udkast: StoryDraft, start: StoryStart, ny: StoryDraft): StoryDraft => Object.fromEntries(
   (Object.keys(ny) as (keyof StoryDraft)[]).map((k) => [k, JSON.stringify(udkast[k]) === JSON.stringify(start[k]) ? ny[k] : udkast[k]])) as StoryDraft;
+const GENERELT = `Generelt om ${STANDARDSLAEGT.navn}`; // den eneste slægt, hvis indledning kan skrives her
+
+function SlaegtOverskrift({ slaegt }: { slaegt: LaeserSlaegt }) {
+  return (
+    <div role="heading" aria-level={3} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 10px 4px', fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.ink }}>
+      {slaegt.navn}{slaegt.ikkeUdgivet && <IkkeUdgivet />}
+    </div>
+  );
+}
+
 type NarrativUdkast = { tekst: string; privat: boolean; side: string };
 const TOMT_NARRATIV: NarrativUdkast = { tekst: '', privat: false, side: '' };
 const narrativUdkastFra = (n: PersonNarrativ | null | undefined): NarrativUdkast =>
@@ -731,6 +743,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, [session.role, saetKvittering, slaaOp]);
 
   const role = session?.role;
+  // Alle slægter, også dem, der ikke er udgivet. Til de er hentet (eller hvis det fejler), står linjerne uden slægt.
+  const { slaegter, fejl: slaegterFejl, proevIgen: hentSlaegterIgen } = useSlaegtsliste(role === 'redaktion', role === 'redaktion');
+  const linjer = useMemo(() => linjevalg(lineages, slaegter), [lineages, slaegter]);
+  const tekstlinjer = useMemo(() => linjerTilTekst(lineages, slaegter), [lineages, slaegter]);
   const rolleRef = useRef(role);
   rolleRef.current = role;
   // Arbejdskø-tal i menuen (#552). Genhentes ved hvert faneskift, så tallet falder, når redaktøren
@@ -1012,12 +1028,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     fetchSources().then((s) => { setSources(s); setKildelisteFejl(false); })
       .catch(() => { setSources([]); setKildelisteFejl(true); });
   }, []);
-  // Linje-listen bruges KUN af 'slaegt'-entiteten — dovent hentet ved første besøg der (ikke ved
+  // Linje-listen bruges af 'slaegt'-entiteten og kvalitetsarket — dovent hentet ved første besøg der (ikke ved
   // hver person-visning), refetches ikke når man forlader/genbesøger fanen (lineages.length>0).
   useEffect(() => {
-    if (entity !== 'slaegt' || lineages.length > 0) return;
+    if ((entity !== 'slaegt' && !(entity === 'person' && personVisning === 'kvalitetsark')) || lineages.length > 0) return;
     fetchLineages().then(setLineages).catch(() => setLineages([]));
-  }, [entity, lineages.length]);
+  }, [entity, personVisning, lineages.length]);
 
   // Navigationen kan holdes af vagten (ugemt tekst, #552): valget skifter derfor først, når adressen gør (effekten på path
   // nedenfor), og alt andet, der skal ske sammen med den, ligger i forladSikkert.
@@ -1439,10 +1455,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // lineage.id (fra fetchLineages, valgt i renderList's slaegt-gren).
   const slaegtSubjekt = useMemo(() => {
     if (entity !== 'slaegt' || !recordId) return null;
-    if (recordId === 'generelt') return { type: 'slaegt' as const, id: SLAEGT_SUBJEKT_ID, label: 'Generelt' };
-    const l = lineages.find((x) => String(x.id) === recordId);
-    return l ? { type: 'lineage' as const, id: l.id, label: l.navn ?? `Linje ${l.kode}` } : null;
-  }, [entity, recordId, lineages]);
+    if (recordId === 'generelt') return { type: 'slaegt' as const, id: SLAEGT_SUBJEKT_ID, label: GENERELT };
+    const l = tekstlinjer.find((x) => x.id === recordId);
+    return l ? { type: 'lineage' as const, id: Number(l.id), label: l.label } : null;
+  }, [entity, recordId, tekstlinjer]);
   useUgemt({
     noegle: `narrativ:tekst:${slaegtSubjekt?.type}:${slaegtSubjekt?.id}:${aktivSourceId}`, navn: `Slægtstekst: ${slaegtSubjekt?.label ?? ''}`,
     aendret: role === 'redaktion' && slaegtSubjekt !== null && (narrativUdkast.tekst !== narrativStart.tekst
@@ -1510,7 +1526,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // modellen loades `collapse:false` (model-person-id == rå RedPerson-id); et `name`-alias lader
   // RedPerson opfylde buildBrowse's minimale BrowsePerson-shape. Kun beregnet for person-entiteten
   // (null ellers) — så et søge-tastetryk under fx Kilder ikke browser hele slægten unødigt.
-  const linjeList = model?.lineage?.list ?? [];
+  const linjeList = useMemo(() => {
+    const navne = Object.fromEntries(slaegter.flatMap((s) => (s.id ? [[s.id, s.navn]] : [])));
+    return model ? medSynligeSlaegter(model, null, navne).lineage?.list ?? [] : []; // mærker de linjer, der kun er slægten selv
+  }, [model, slaegter]);
+  const linjegrupper = useMemo(() => filterlinjerUnderSlaegt(slaegter, linjeList), [slaegter, linjeList]);
+  const linjetekst = (l: { linje: string; navn: string | null; kunSlaegten?: boolean }) =>
+    (l.kunSlaegten ? slaegter.find((s) => s.id === slaegtIdAfNoegle(l.linje))?.navn : null) ?? l.navn ?? `Linje ${l.linje}`;
   // Listens nøgler er kanoniske (én pr. linje på tværs af udgaver); filtret slår op i samme nøglerum.
   const linjeByPerson = useMemo(() => (model?.lineage ? kanoniskeLinjerPrPerson(model.lineage) : undefined), [model]);
   const personBrowse = useMemo(
@@ -2413,11 +2435,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.16em', textTransform: 'uppercase', color: T.inkMuted, marginTop: 2 }}>Redaktion · Dansk Adels Forening</div>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9, background: T.surfaceGround, border: '1px solid rgba(34,31,26,.12)', borderRadius: 9, padding: '6px 12px', flex: 'none' }}>
-          <span style={{ width: 26, height: 26, borderRadius: '50%', border: '1px solid rgba(136,26,51,.55)', boxShadow: `inset 0 0 0 2px ${T.surfaceGround}, inset 0 0 0 2.5px rgba(136,26,51,.28)`, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', fontFamily: T.serif, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>R</span>
-          <span style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600, color: T.ink }}>Reventlow</span>
-          <span style={{ fontFamily: T.sans, fontSize: 12, color: T.inkMuted }}>▾</span>
-        </div>
         <div style={{ flex: 1 }} />
         <div onClick={() => setShowAnno((v) => !v)} style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', border: `1px solid ${T.lineStrong}`, borderRadius: 8, padding: '5px 11px' }}>
           <span style={{ width: 9, height: 9, borderRadius: '50%', background: showAnno ? '#1f8a5b' : T.inkMuted }} />
@@ -2505,6 +2522,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           </div>
           <div style={{ flex: 1, minHeight: 0 }}>
             <PersonKvalitetsark rows={kvRows} loading={kvLoading} error={kvError} selected={kvSelected}
+              linjer={lineages} slaegter={slaegter}
               onSelect={handleKvSelect} onOpenPerson={handleKvOpenPerson} />
           </div>
         </div>
@@ -2619,19 +2637,22 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             {linjeList.length > 0 && (
               <div style={{ padding: '0 14px 8px' }}>
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted, marginBottom: 7 }}>Linjer</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {[{ linje: null as string | null, navn: null as string | null }, ...linjeList].map((l) => {
-                    const on = activeLinje === l.linje;
+                {[{ slaegt: null, linjer: [null] }, ...linjegrupper].map((g, i) => (
+                <div key={i === 0 ? 'alle' : g.slaegt?.slug ?? 'uden'} role="group" aria-label={g.slaegt?.navn} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+                  {g.slaegt && <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.ink, marginTop: 2 }}>{g.slaegt.navn}{g.slaegt.ikkeUdgivet && <IkkeUdgivet />}</div>}
+                  {g.linjer.map((l) => {
+                    const on = activeLinje === (l?.linje ?? null);
                     return (
-                      <div key={l.linje ?? 'all'} onClick={() => setActiveLinje(l.linje)} title={l.navn ?? undefined} style={{ padding: '5px 11px', borderRadius: 15, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: on ? T.bordeaux : 'transparent', color: on ? T.onBordeaux : T.inkMuted, border: `1px solid ${on ? T.bordeaux : T.lineStrong}` }}>{l.linje ? (l.navn ?? `Linje ${l.linje}`) : 'Hele slægten'}</div>
+                      <div key={l?.linje ?? 'all'} onClick={() => setActiveLinje(l?.linje ?? null)} title={l?.navn ?? undefined} style={{ padding: '5px 11px', borderRadius: 15, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: on ? T.bordeaux : 'transparent', color: on ? T.onBordeaux : T.inkMuted, border: `1px solid ${on ? T.bordeaux : T.lineStrong}` }}>{l ? linjetekst(l) : 'Alle'}</div>
                     );
                   })}
                 </div>
+                ))}
               </div>
             )}
 
             <div style={{ padding: '0 14px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.inkMuted }}>{`${activeLinje ? `${linjeList.find((l) => l.linje === activeLinje)?.navn ?? `Linje ${activeLinje}`} · ` : ''}${b.flat.length} ${query ? 'træffere' : 'personer'}`}</span>
+              <span style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.inkMuted }}>{`${activeLinje ? `${linjetekst(linjeList.find((l) => l.linje === activeLinje) ?? { linje: activeLinje, navn: null })} · ` : ''}${b.flat.length} ${query ? 'træffere' : 'personer'}`}</span>
               <div style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 7, padding: 2, gap: 2, flex: 'none' }}>
                 {(['navn', 'aar'] as const).map((s) => (
                   <span key={s} onClick={() => setBrowseSort(s)} style={{ fontFamily: T.sans, fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: 5, cursor: 'pointer', background: browseSort === s ? T.bordeaux : 'transparent', color: browseSort === s ? T.onBordeaux : T.inkSecondary }}>{s === 'navn' ? 'A–Å' : 'Født'}</span>
@@ -2664,13 +2685,23 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           </>
         ) : entity === 'slaegt' ? (
           // Slægts/linje-narrativ-editor (Slice C3): "Generelt" (fast sentinel) + én række pr.
-          // navngiven linje — IKKE via fetchEntityRecords/records (ingen bagvedliggende tabel for
-          // "Generelt"), egen lille liste af de 5 lineage-rækker + sentinellen.
+          // linje, samlet pr. slægt — IKKE via fetchEntityRecords/records (ingen bagvedliggende tabel for "Generelt").
           <div style={{ padding: '2px 10px 12px' }}>
-            {[{ id: 'generelt', badge: '⚘', label: 'Generelt', sub: 'hele slægten' },
-              ...lineages.map((l) => ({ id: String(l.id), badge: l.kode, label: l.navn ?? `Linje ${l.kode}`, sub: 'linje' }))]
-              .filter((r) => !query.trim() || r.label.toLowerCase().includes(query.trim().toLowerCase()))
-              .map((r) => listRow({ id: r.id, badge: r.badge, label: r.label, sub: r.sub, round: 7 }))}
+            {[{ id: 'generelt', badge: '⚘', label: GENERELT, sub: 'hele slægten', slaegt: null },
+              ...tekstlinjer.map((l) => ({ id: l.id, badge: l.kode || '⚘', label: l.label, sub: l.kode ? 'linje' : l.sub, slaegt: l.slaegt }))]
+              .filter((r) => !query.trim() || `${r.label} ${r.slaegt?.navn ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
+              .map((r, i, alle) => (
+                <Fragment key={r.id}>
+                  {r.slaegt && r.slaegt !== alle[i - 1]?.slaegt && <SlaegtOverskrift slaegt={r.slaegt} />}
+                  {listRow({ id: r.id, badge: r.badge, label: r.label, sub: r.sub, round: 7 })}
+                </Fragment>
+              ))}
+            {slaegterFejl && linjer.length > tekstlinjer.length && (
+              <div role="alert" style={{ padding: 10, fontSize: 13, color: T.inkMuted }}>
+                Slægterne kunne ikke hentes, så linjerne vises ikke.{' '}
+                <button type="button" onClick={hentSlaegterIgen} style={{ border: 0, padding: 0, background: 'none', cursor: 'pointer', font: 'inherit', fontWeight: 600, color: T.bordeaux }}>Hent slægterne igen</button>
+              </div>
+            )}
           </div>
         ) : (
           <div style={{ padding: '2px 10px 12px' }}>
@@ -3029,7 +3060,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // slaegt-gren), genbruger narrativ-editoren fuldt ud + Materiale for linjer (ikke "Generelt",
   // der er en sentinel uden egen billed-samling).
   function renderSlaegtEditor() {
-    if (!slaegtSubjekt) return <div style={{ padding: 30, color: T.inkMuted }}>Vælg "Generelt" eller en linje.</div>;
+    if (!slaegtSubjekt) return <div style={{ padding: 30, color: T.inkMuted }}>Vælg »{GENERELT}« eller en linje.</div>;
     return (
       <div style={{ padding: '24px 30px 60px', maxWidth: 780 }}>
         <div style={{ fontFamily: T.serif, fontSize: 30, fontWeight: 600, lineHeight: 1, marginBottom: 16 }}>{slaegtSubjekt.label}</div>
@@ -4034,15 +4065,15 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       { key: 'person', label: 'Person' }, { key: 'estate', label: 'Gods' },
       { key: 'coat_of_arms', label: 'Våben' }, { key: 'lineage', label: 'Linje' },
     ];
-    const items: { id: string; label: string; sub: string }[] = maalType === 'person'
+    const items: { id: string; label: string; sub: string; slaegt?: LaeserSlaegt | null }[] = maalType === 'person'
       ? persons.map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
       : maalType === 'lineage'
-        ? lineages.map((l) => ({ id: String(l.id), label: l.navn ?? `Linje ${l.kode}`, sub: `Linje ${l.kode}` }))
+        ? linjer
         : (recCache[maalType === 'estate' ? 'estate' : 'arms'] ?? []).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
     const tilknyttede = new Set((mediaAnvendelse?.afbildet ?? []).map((a) => `${a.type}:${a.id}`));
     const synlige = items
       .filter((it) => !tilknyttede.has(`${maalType}:${it.id}`))
-      .filter((it) => !q || `${it.label} ${it.sub}`.toLowerCase().includes(q)).slice(0, 50);
+      .filter((it) => !q || `${it.label} ${it.sub} ${it.slaegt?.navn ?? ''}`.toLowerCase().includes(q)).slice(0, 50);
     const luk = () => { setMediaTilknytPicker(null); setMediaTilknytQuery(''); };
     return (
       <div onClick={() => lukVaelger(luk)} style={overlay(130)}>
@@ -4056,12 +4087,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             <input autoFocus value={mediaTilknytQuery} onChange={(e) => setMediaTilknytQuery(e.target.value)} placeholder="Søg…" style={{ ...inp, background: '#fff' }} />
           </div>
           <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '0 10px 12px' }}>
-            {synlige.map((it) => <div key={it.id} onClick={() => {
+            {synlige.map((it, i) => <Fragment key={it.id}>{it.slaegt && it.slaegt !== synlige[i - 1]?.slaegt && <SlaegtOverskrift slaegt={it.slaegt} />}<div onClick={() => {
               void runOgLuk({ art: 'tilknytMedia', subjektType: 'media', subjektId: mediaTilknytPicker.mediaId, mediaId: mediaTilknytPicker.mediaId, payload: { maalType, maalId: it.id } }, 'Tilknyt medie', luk);
             }} style={{ padding: '9px 10px', borderRadius: 8, cursor: 'pointer' }}>
               <div style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600 }}>{it.label}</div>
               <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{it.sub}</div>
-            </div>)}
+            </div></Fragment>)}
             {!synlige.length && <div style={{ padding: '18px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>Ingen træffere.</div>}
           </div>
         </div>
@@ -4108,7 +4139,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const subjektLabel = target.maalType === 'person'
       ? persons.find((p) => p.id === target.maalId)?.navn
       : target.maalType === 'lineage'
-        ? lineages.find((l) => String(l.id) === target.maalId)?.navn
+        ? linjer.find((l) => l.id === target.maalId)?.label
         : (recCache[target.maalType === 'coat_of_arms' ? 'arms' : 'estate'] ?? []).find((r) => r.id === target.maalId)?.label;
 
     const luk = () => setMediaDedup(null);

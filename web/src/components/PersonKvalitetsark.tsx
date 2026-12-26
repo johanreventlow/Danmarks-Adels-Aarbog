@@ -11,13 +11,15 @@ import { memo, useDeferredValue, useMemo, useState, type CSSProperties } from 'r
 import { Link } from '../Link';
 import { T } from '../theme';
 import {
-  filterKvalitetsark, sortKvalitetsark,
+  filterKvalitetsark, medLinjensSlaegt, sortKvalitetsark,
   type KvalitetsarkFilter, type KvalitetsarkPreset, type KvalitetsarkSortKey,
-  type OcrFelt, type OcrReviewStatus, type PersonKvalitetsarkRow,
+  type LaeserSlaegt, type OcrFelt, type OcrReviewStatus, type PersonKvalitetsarkRow, type RedLinjeRaekke,
 } from '@daa/core';
 
 export type PersonKvalitetsarkProps = {
   rows: PersonKvalitetsarkRow[];
+  linjer?: RedLinjeRaekke[]; // med slægterne får hver linje sin slægt
+  slaegter?: readonly LaeserSlaegt[];
   loading: boolean;
   error: string | null;
   selected: { personId: string; felt: OcrFelt } | null;
@@ -110,7 +112,8 @@ function kildeTekst(row: PersonKvalitetsarkRow): string {
 
 function linjeTekst(row: PersonKvalitetsarkRow): string {
   if (row.linje === null && row.nr === null) return '—';
-  return `${row.linje ?? ''}${row.nr != null ? `-${row.nr}` : ''}`;
+  if (row.slaegt?.hele) return [row.slaegt.navn, row.nr].filter((v) => v != null).join(' ');
+  return `${row.slaegt ? `${row.slaegt.navn} ` : ''}${row.linje ?? ''}${row.nr != null ? `-${row.nr}` : ''}`;
 }
 
 // De fire redigerbare OCR-felt-kolonner deler samme celle-form (renderEditableCell) og
@@ -202,6 +205,46 @@ function FilterSelect({ label, alleLabel, value, options, onChange }: {
 
 // Delt af "Filtrér på felt" og "Filtrér på reviewstatus" — samme form som FilterSelect,
 // men med separate value/label-par (koderne fra @daa/core er ikke selvforklarende Dansk).
+type Linjefilter = { slaegt: string | null; linje: string | null };
+const ALLE_LINJER: Linjefilter = { slaegt: null, linje: null };
+type Linjegruppe = { slaegt: LaeserSlaegt | null; koder: string[] };
+
+// Arkets linjekoder pr. slægt; koden alene går igen fra slægt til slægt. Uden kendt slægt står de til sidst for sig.
+function linjerIArket(rows: PersonKvalitetsarkRow[], slaegter: readonly LaeserSlaegt[]): Linjegruppe[] {
+  return [...slaegter.filter((s) => s.id != null), null].flatMap((slaegt) => {
+    const egne = rows.filter((r) => (r.slaegt?.id ?? null) === (slaegt?.id ?? null));
+    return egne.length ? [{ slaegt, koder: uniqueSorted(egne, (r) => (r.slaegt?.hele ? null : r.linje)) }] : [];
+  });
+}
+
+function LinjefilterSelect({ grupper, value, onChange }: { grupper: Linjegruppe[]; value: Linjefilter; onChange: (v: Linjefilter) => void }) {
+  const noegle = (slaegt: string | null, linje: string | null) => (slaegt == null && linje == null ? '' : `${slaegt ?? ''}|${linje ?? ''}`);
+  return (
+    <label style={{ display: 'flex', flexDirection: 'column', fontSize: 10.5, color: T.inkMuted, gap: 2 }}>
+      Filtrér på slægt og linje
+      <select
+        value={noegle(value.slaegt, value.linje)}
+        onChange={(e) => {
+          const skel = e.target.value.indexOf('|');
+          onChange(skel < 0 ? ALLE_LINJER : { slaegt: e.target.value.slice(0, skel) || null, linje: e.target.value.slice(skel + 1) || null });
+        }}
+        style={{ fontSize: 13, padding: '5px 8px', border: '1px solid rgba(34,31,26,.16)', borderRadius: 6 }}
+      >
+        <option value="">Alle linjer</option>
+        {grupper.map(({ slaegt, koder }) => {
+          const valg = koder.map((k) => <option key={k} value={noegle(slaegt?.id ?? null, k)}>{slaegt ? `${slaegt.navn} ${k}` : k}</option>);
+          return slaegt ? (
+            <optgroup key={slaegt.slug} label={slaegt.ikkeUdgivet ? `${slaegt.navn} (ikke udgivet)` : slaegt.navn}>
+              <option value={noegle(slaegt.id!, null)}>Hele slægten {slaegt.navn}</option>
+              {valg}
+            </optgroup>
+          ) : valg;
+        })}
+      </select>
+    </label>
+  );
+}
+
 function EnumFilterSelect<K extends string>({ label, alleLabel, value, options, onChange }: {
   label: string;
   alleLabel: string;
@@ -365,11 +408,15 @@ const KvRaekke = memo(function KvRaekke({ row, columns, selectedFelt, onSelect, 
   );
 });
 
-export function PersonKvalitetsark({ rows, loading, error, selected, onSelect, onOpenPerson }: PersonKvalitetsarkProps) {
+const INGEN_LINJER: RedLinjeRaekke[] = [];
+const INGEN_SLAEGTER: LaeserSlaegt[] = [];
+
+export function PersonKvalitetsark({ rows: raa, linjer = INGEN_LINJER, slaegter = INGEN_SLAEGTER, loading, error, selected, onSelect, onOpenPerson }: PersonKvalitetsarkProps) {
+  const rows = useMemo(() => medLinjensSlaegt(raa, linjer, slaegter), [raa, linjer, slaegter]);
   const [preset, setPreset] = useState<KvalitetsarkPreset>('alle');
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<string | null>(null);
-  const [linjeFilter, setLinjeFilter] = useState<string | null>(null);
+  const [linjeFilter, setLinjeFilter] = useState<Linjefilter>(ALLE_LINJER);
   const [feltFilter, setFeltFilter] = useState<OcrFelt | null>(null);
   const [reviewStatusFilter, setReviewStatusFilter] = useState<OcrReviewStatus | null>(null);
   const [stagedFilter, setStagedFilter] = useState<boolean | null>(null);
@@ -380,7 +427,7 @@ export function PersonKvalitetsark({ rows, loading, error, selected, onSelect, o
   const [hiddenColumns, setHiddenColumns] = useState<ReadonlySet<ColumnKey>>(new Set());
 
   const kilder = useMemo(() => uniqueSorted(rows, (r) => r.sourceTitel), [rows]);
-  const linjer = useMemo(() => uniqueSorted(rows, (r) => r.linje), [rows]);
+  const linjegrupper = useMemo(() => linjerIArket(rows, slaegter), [rows, slaegter]);
 
   // rows kan være op til ~2000 lange, og sortKvalitetsark sammenligner med en Intl.Collator
   // pr. par — genberegnes derfor kun når filter-/sorteringsinput reelt ændrer sig, ikke ved
@@ -389,7 +436,7 @@ export function PersonKvalitetsark({ rows, loading, error, selected, onSelect, o
   const deferredQuery = useDeferredValue(query);
   const sorted = useMemo(() => {
     const filter: KvalitetsarkFilter = {
-      preset, query: deferredQuery, source: sourceFilter, linje: linjeFilter,
+      preset, query: deferredQuery, source: sourceFilter, ...linjeFilter,
       felt: feltFilter, reviewStatus: reviewStatusFilter, staged: stagedFilter, sammeSom: sammeSomFilter,
     };
     return sortKvalitetsark(filterKvalitetsark(rows, filter), sortKey, sortDir);
@@ -462,10 +509,7 @@ export function PersonKvalitetsark({ rows, loading, error, selected, onSelect, o
           label="Filtrér på kilde" alleLabel="Alle kilder"
           value={sourceFilter} options={kilder} onChange={setSourceFilter}
         />
-        <FilterSelect
-          label="Filtrér på linje" alleLabel="Alle linjer"
-          value={linjeFilter} options={linjer} onChange={setLinjeFilter}
-        />
+        <LinjefilterSelect grupper={linjegrupper} value={linjeFilter} onChange={setLinjeFilter} />
         <EnumFilterSelect
           label="Filtrér på felt" alleLabel="Alle felter"
           value={feltFilter}
