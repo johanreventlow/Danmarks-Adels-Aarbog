@@ -44,6 +44,7 @@ SELECT 'ANTAL change_event ' || count(*) FROM public.change_event;
 -- uden_dato: berørte, hvis valgte påstand har en dato og skjules, så de fremover vises uden dato. steddetaljer_skjules: berørte med en detalje om stedet.
 -- andre_stempler: berørte, hvis konklusion har en anden tekst i blaastemplet_af end dem, skriverne i schema.sql og indlæsningsscripterne sætter på fakta.
 -- Scripterne skriver årbogens navn (DAA 1939, DAA 2018-20, DAA 2012-2014) eller Opus-escalated. En ny skrivers tekst skal føjes til listen.
+-- Et tomt stempel (NULL) godtages, for det rummer ingen tekst; en tom streng tælles med som en afvigelse.
 DO $vt_foer_antal$
 DECLARE
   -- De navngivne led og udtrykket nedenfor er ordret fra private.er_kun_dato: funktionen findes ikke endnu.

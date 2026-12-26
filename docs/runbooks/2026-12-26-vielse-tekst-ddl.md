@@ -45,8 +45,12 @@ zsh tools/vielse-tekst-ddl/koer-blok.zsh --efter              # med det samme
   (`--blaastemplet-ok`)? De to flag kan bruges sammen.
 - `ANTAL steddetaljer_skjules`: berørte vielser, hvor en gade eller kirke ved stedet ikke længere vises; stedet selv ses stadig.
 
-**Kør `--efter` med det samme.** Først den kører hele verify-enheden og tæller, at gæst og medlem ser præcis de påstande og steddetaljer, de skal; under udrulningen er kun
-politikkernes tekst og ét opslag kontrolleret. **Er den rød, er svaret `fortryd-ddl --jeg-mener-det`.**
+**Kør `--efter` med det samme.** Først den kører hele verify-enheden og tæller, at gæst og medlem ser præcis de påstande og steddetaljer, de skal. Den korte kontrol under
+udrulningen læser politikkernes tekst og slår kun op som gæst, og kun i `assertion`; medlemmets læsning og steddetaljerne prøves altså først her. **Er den rød, er svaret
+`fortryd-ddl --jeg-mener-det`.**
+
+Tiden mellem COMMIT og `--efter` er ikke værre end tiden før udrulningen: reglerne bliver kun strammere, så intet bliver synligt, som ikke var det i forvejen. Er noget galt, er
+det enten uændret i forhold til før eller skjult for meget.
 
 Generalprøvens kopi og dumpet rummer oplysninger om nulevende: slet kopien, som scriptet beder om, og dumpet, når udrulningen er bekræftet.
 
