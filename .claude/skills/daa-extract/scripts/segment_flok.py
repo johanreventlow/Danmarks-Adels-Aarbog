@@ -409,6 +409,8 @@ def segmenter(tekst: str, form: str = "klassisk", rettelser: dict | None = None)
                 led = 1
             else:
                 kontekst += 1
+                if art in ("nummer", "aegteskab"):      # en nummereret person uden slægtled over sig må ikke forsvinde i stilhed
+                    ulaeste.append(i)
                 continue
         if ny_form and art == "fed" and post is not None and not i_overskrift:
             art = "tekst"                               # fed skrift midt i en post; gennemses som mulig poststart

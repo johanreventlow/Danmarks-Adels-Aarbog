@@ -89,6 +89,9 @@ def s1_poster(verificeret: str, indledning: list[dict], *, slaegtskode: str, beh
     delt = segment_flok.segmenter(verificeret, form, rettelser)
     if delt["ulaeste"]:
         raise FlokS1Fejl("FLOK_ULAESTE_POSTER")
+    # En slugt overskrift giver børnene en forkert forælder; så peger en henvisning på en flok, der ikke findes.
+    if form != "klassisk" and (delt["rapport"]["henvisninger_uden_flok"] or delt["rapport"]["floks_uden_foraelder"]):
+        raise FlokS1Fejl("FLOK_FORAELDRE_UAFKLAREDE")
     alle = sorted([*indledning, *delt["poster"]], key=lambda p: p["linjenumre"])
     noegle = noegler([p["adresse"] for p in alle], slaegtskode=slaegtskode)
     resultat = kildetekst_af_ocr.omform(verificeret, behold_bindestreg=behold_bindestreg, poster=alle)
