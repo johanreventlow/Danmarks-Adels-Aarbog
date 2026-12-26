@@ -31383,6 +31383,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_cat
   SELECT CASE WHEN p_gl IS NULL OR p_ny IS NULL THEN p_gl IS NULL AND p_ny IS NULL
               WHEN p_gl=p_ny THEN true
               WHEN char_length(p_gl)<>char_length(p_ny) THEN false
+              WHEN translate(p_ny,'█','')='' THEN true   -- dækket helt: et manifest på millioner af tegn sammenlignes ikke tegn for tegn
               ELSE NOT EXISTS (SELECT 1 FROM unnest(string_to_array(p_gl,NULL),string_to_array(p_ny,NULL)) t(gl,ny)
                                 WHERE t.ny<>t.gl AND t.ny<>'█') END
 $bogtekst_er_daekning$;
@@ -31876,11 +31877,12 @@ $bogtekst_raekkes_kilde$;
 CREATE OR REPLACE FUNCTION private.bogtekst_manifester(p_v jsonb)
 RETURNS TABLE(sti text[], tekst text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_manifester$
   WITH RECURSIVE led(sti,v) AS (
-    SELECT '{}'::text[],p_v
+    -- Kun en værdi med sådan en tekst gennemgås led for led: en godkendelse af en hel liste har titusindvis af led og som regel ingen.
+    SELECT '{}'::text[],p_v WHERE jsonb_path_exists(p_v,'strict $.** ? (@.type() == "string" && @ like_regex "^\\s*[\\[{]")')
     UNION ALL SELECT l.sti||x.k,x.v FROM led l CROSS JOIN LATERAL (
       SELECT o.key,o.value FROM jsonb_each(CASE WHEN jsonb_typeof(l.v)='object' THEN l.v END) o
       UNION ALL SELECT (a.nr-1)::text,a.value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(l.v)='array' THEN l.v END) WITH ORDINALITY a(value,nr)) x(k,v))
-  SELECT sti,v#>>'{}' FROM led WHERE jsonb_typeof(v)='string' AND v#>>'{}' ~ '^\s*[[{]'
+  SELECT sti,v#>>'{}' FROM led WHERE jsonb_typeof(v)='string' AND left(ltrim(v#>>'{}',E' \n\r\t'),1) IN ('[','{')
 $bogtekst_manifester$;
 
 -- Planen. Hver række er en celle eller et stykke af den; kolonne er »kolonne« eller »kolonne#{sti}« (en sti i JSON eller nummeret i en
@@ -32049,6 +32051,15 @@ BEGIN
   -- Kun hændelsen har kvitteringen, der siger, hvilken fortolkning en påstand blev til; godkendelsen har det samme element_id.
   krav AS MATERIALIZED (SELECT DISTINCT h.source_id,h.element_id,c.value->>'claim_id' AS claim FROM haendelse h CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h.payload#>'{result_receipt,claims}')='array' THEN h.payload#>'{result_receipt,claims}' END) c
       WHERE c.value->>'interpretation_key'=ANY(v_fort::text[])),
+  -- Et manifest er JSON skrevet som tekst; importens egen godkendelse bærer hele S3-manifester. Teksten kan ikke deles i elementer uden at
+  -- skrive den om, så den dækkes helt, når en af nøglerne står i den som værdi, nøgle eller sidst i et element_id. Et manifest i et manifest
+  -- har skråstreger foran citationstegnet.
+  manifest AS (SELECT g.tabel,jsonb_build_object('id',g.id) AS pk,g.rod||'#'||b.sti::text AS kolonne FROM (
+       SELECT tabel,to_jsonb(id) AS id,source_id,'authorized_elements' AS rod,v FROM godkendelse UNION ALL SELECT tabel,to_jsonb(id),source_id,'payload',payload FROM haendelse
+       UNION ALL SELECT 'private.reimport_authorization',to_jsonb(id),source_id,'import_metadata',import_metadata FROM private.reimport_authorization WHERE source_id=ANY(v_kilder)) g
+     JOIN (SELECT source_id,'[":]('||string_agg(DISTINCT regexp_replace(noegle,'([^[:alnum:]])','\\\1','g'),'|')||')\\*"' AS udtryk FROM (
+         SELECT source_id,noegle FROM noegle UNION ALL SELECT source_id,substr(element_id,strpos(element_id,':')+1) FROM krav) n GROUP BY 1) n ON n.source_id=g.source_id
+     CROSS JOIN LATERAL private.bogtekst_manifester(g.v) b WHERE b.tekst ~ n.udtryk),
   -- En fortrudt imports kopier af de rækker, den slettede. Personens egne findes på det person-id, personaen var koblet til.
   kopi AS MATERIALIZED (SELECT f.*,c.source_id FROM private.creation_import_fortrydelse_raekke f JOIN private.creation_import_fortrydelse x ON x.id=f.fortrydelse_id JOIN private.creation_import c ON c.id=x.import_id WHERE c.source_id=ANY(v_kilder)),
   kopiperson AS MATERIALIZED (SELECT DISTINCT fortrydelse_id,(raekke->>'canonical_person_id')::bigint AS id FROM kopi WHERE tabel='private.source_persona_identity' AND (raekke->>'source_persona_id')::uuid=ANY(p_personaer)),
@@ -32073,8 +32084,9 @@ BEGIN
   ud(tabel,pk,kolonne,regel,fra,til) AS (
     SELECT tabel,pk,rod||'#'||sti::text,'hel',NULL::int,NULL::int FROM etiketkopi WHERE nu=v
     UNION ALL SELECT tabel,pk,rod||CASE WHEN sti='{}' THEN '' ELSE '#'||sti::text END,CASE WHEN helt THEN 'json_hel' ELSE 'json_tekst' END,NULL::int,NULL::int FROM ramt
-    UNION ALL SELECT r.tabel,r.pk,r.rod||'#'||(r.sti||ARRAY['claims',(c.nr-1)::text])::text,'json_hel',NULL,NULL FROM ramt r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.v->'claims')='array' THEN r.v->'claims' END) WITH ORDINALITY c(value,nr)
-        JOIN krav k ON k.source_id=r.source_id AND k.element_id=r.element_id AND k.claim=c.value->>'claim_id' WHERE NOT r.helt
+    UNION ALL SELECT r.tabel,r.pk,r.rod||'#'||(r.sti||ARRAY['claims',(c.nr-1)::text])::text,'json_hel',NULL,NULL FROM element r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.v->'claims')='array' THEN r.v->'claims' END) WITH ORDINALITY c(value,nr)
+        JOIN krav k ON k.source_id=r.source_id AND k.element_id=r.element_id AND k.claim=c.value->>'claim_id'
+    UNION ALL SELECT tabel,pk,kolonne,'hel',NULL,NULL FROM manifest
     UNION ALL SELECT 'private.creation_import_fortrydelse_raekke',private.creation_import_pk('private.creation_import_fortrydelse_raekke',to_jsonb(q)-'source_id'),'raekke','json_hel',NULL,NULL FROM kopi q
         WHERE EXISTS (SELECT 1 FROM kopiperson p WHERE p.fortrydelse_id=q.fortrydelse_id AND q.person_ids=ARRAY[p.id]) OR (q.raekke->>'source_persona_id')::uuid=ANY(p_personaer)
            OR (q.raekke->>'interpretation_key')::uuid=ANY(v_fort) OR (q.raekke->>'interpretation_id')::uuid IN (SELECT id FROM private.interpretation WHERE interpretation_key=ANY(v_fort)) OR (q.raekke->>'source_record_id')::uuid=ANY(v_egne)
@@ -32090,11 +32102,6 @@ BEGIN
   SELECT v||coalesce(jsonb_agg(jsonb_build_object('tabel','private.creation_import_fortrydelse_raekke','pk',private.creation_import_pk('private.creation_import_fortrydelse_raekke',to_jsonb(q)),'kolonne','raekke','regel','json_tekst','fra',NULL,'til',NULL)),'[]') INTO v
     FROM private.creation_import_fortrydelse_raekke q WHERE q.tabel='private.narrative_publication_event' AND EXISTS (SELECT 1 FROM jsonb_to_recordset(v) c(tabel text,pk jsonb) WHERE c.tabel='private.creation_import_fortrydelse_raekke' AND c.pk->>'tabel'='narrative'
       AND c.pk->>'fortrydelse_id'=q.fortrydelse_id::text AND c.pk#>'{pk,id}'=q.raekke->'narrative_id');
-  -- Et gammelt manifest er JSON skrevet som tekst: har det en berørt posts nøgle, dækkes hele strengen.
-  SELECT v||coalesce(jsonb_agg(jsonb_build_object('tabel','private.reimport_authorization','pk',jsonb_build_object('id',a.id),'kolonne','import_metadata#'||b.sti::text,'regel','hel','fra',NULL,'til',NULL)),'[]') INTO v
-    FROM private.reimport_authorization a CROSS JOIN LATERAL private.bogtekst_manifester(a.import_metadata) b
-   WHERE a.source_id=ANY(v_kilder) AND EXISTS (SELECT 1 FROM private.source_record q WHERE q.id=ANY(v_egne||v_andre) AND q.source_id=a.source_id AND strpos(b.tekst,to_jsonb(q.record_key)::text)>0);
-
   -- Ændringsloggen følger rækken og slås kun op på dens nøgle; en slettet hændelse findes på biografiens person. En række, en fortrudt
   -- import har slettet, følger sin kopi.
   WITH kopi AS MATERIALIZED (SELECT 'public.'||(c.pk->>'tabel') AS tabel,c.pk->'pk' AS pk,c.kolonne,c.regel,c.fra,c.til,q.raekke FROM jsonb_to_recordset(v) c(tabel text,pk jsonb,kolonne text,regel text,fra int,til int)

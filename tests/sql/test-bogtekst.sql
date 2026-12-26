@@ -2016,7 +2016,8 @@ CREATE FUNCTION pg_temp.celler(p_plan jsonb,p_tabel text,p_id text,p_rod text DE
   SELECT string_agg(k,', ' ORDER BY k COLLATE "C") FROM (SELECT (x->>'kolonne')||' '||(x->>'regel') AS k FROM jsonb_array_elements(p_plan) x WHERE x->>'tabel'=p_tabel AND x#>>'{pk,id}'=p_id AND (p_rod IS NULL OR split_part(x->>'kolonne','#',1)=p_rod)) q $$;
 BEGIN;
 DO $t$
-DECLARE v jsonb; v_a bigint; v_f public.narrative%ROWTYPE; v_fra int; v_h bigint; v_saet bigint; v_gl bigint; v_del bigint; v_nabo bigint; v_w bigint; v_m uuid; v_fam bigint; v_krav bigint; v_paa bigint[]; v_i uuid;
+DECLARE v jsonb; v_a bigint; v_f public.narrative%ROWTYPE; v_fra int; v_h bigint; v_saet bigint; v_gl bigint; v_del bigint; v_nabo bigint; v_w bigint; v_m uuid; v_fam bigint; v_krav bigint; v_paa bigint[]; v_i uuid; v_fjern bigint; v_kvit bigint; v_s3 uuid; v_sag uuid;
+  v_sti constant text[]:='{import-godkendelse:bogtekst-liste1,s3_manifester,0,manifest_text}'; v_led constant text:='authorized_elements#'||v_sti::text||' hel';
 BEGIN
   PERFORM set_config('session_replication_role','replica',true);
   SELECT id INTO STRICT v_a FROM public.narrative WHERE source_id=bogtekst_test.id('liste1') AND subjekt_type='person' AND subjekt_id=bogtekst_test.id('A');
@@ -2030,28 +2031,49 @@ BEGIN
   INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,span_start,span_laengde,klausul) VALUES ('person',bogtekst_test.id('F'),v_f.id,'prøve',v_fra,7,'Zfabian') RETURNING id INTO v_h;
   INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen,foer,efter) SELECT import_id,batch_id,990001,'narrative',jsonb_build_object('id',v_a),'UPDATE',klasse,false,jsonb_build_object('id',v_a,'tekst','Zaxaria før importen'),NULL
     FROM private.creation_import_write WHERE import_id=bogtekst_test.uid('import_udgivet') ORDER BY id LIMIT 1 RETURNING id INTO STRICT v_w;
-  UPDATE private.reimport_authorization SET import_metadata=jsonb_build_object('gammelt','{"poster":{"L1#2":"Zaxaria"}}','andet','{"poster":{"L1#22":"Zbodil"}}') WHERE id=(SELECT id FROM private.reimport_authorization WHERE source_id=bogtekst_test.id('liste1') ORDER BY id LIMIT 1) RETURNING id INTO v_m;
+  UPDATE private.reimport_authorization SET import_metadata=jsonb_build_object('gammelt','{"poster":{"L1#2":"Zaxaria"}}','andet','{"poster":{"L1#22":"Zbodil"}}',
+      'andens_element','{"element_id":"interpretation-proposal:L1#22"}','fremmed_persona','{"persona_key":"liste1:L1#22"}') WHERE id=(SELECT id FROM private.reimport_authorization WHERE source_id=bogtekst_test.id('liste1') ORDER BY id LIMIT 1) RETURNING id INTO v_m;
   -- To hændelser: en families element, der kun nævner A blandt børnene, og et i F's element med én påstand om A.
   SELECT i.interpretation_key INTO STRICT v_i FROM private.interpretation i WHERE i.source_persona_id=bogtekst_test.uid('persona1_A') AND i.predicate='person.birth' LIMIT 1;
   INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) SELECT batch_id,'family_create:prøve','family_create',jsonb_build_object('principal_persona_key','en-anden','born',jsonb_build_array(jsonb_build_object('persona_key',(SELECT persona_key FROM private.source_persona WHERE id=bogtekst_test.uid('persona1_A'))))),after_sha256
     FROM private.reimport_event WHERE element_id='source-evidence:L1#1' ORDER BY id LIMIT 1 RETURNING id INTO v_fam;
   INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) SELECT batch_id,'interpretation-proposal:L1#1','interpretation_proposal',jsonb_build_object('claims','[{"claim_id":"c1","ord":"Zfabian"},{"claim_id":"c2","ord":"Zaxaria"}]'::jsonb,'result_receipt',jsonb_build_object('claims',jsonb_build_array(jsonb_build_object('claim_id','c1','interpretation_key',gen_random_uuid()),jsonb_build_object('claim_id','c2','interpretation_key',v_i)))),after_sha256
     FROM private.reimport_event WHERE element_id='source-evidence:L1#1' ORDER BY id LIMIT 1 RETURNING id INTO v_krav;
+  -- En post, der ikke er med i planen, har en påstand, som blev til A's fortolkning.
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) SELECT batch_id,'interpretation-proposal:FJERN#1','interpretation_proposal',payload||'{"verbatim_text":"Zfabian"}',after_sha256
+    FROM private.reimport_event WHERE id=v_krav RETURNING id INTO v_fjern;
+  -- Manifester, der hver kun kendes på én slags nøgle: kildepersonen, fortolkningens element, elementet med påstanden og et manifest i et manifest.
+  UPDATE private.reimport_authorization SET import_metadata=import_metadata||jsonb_build_object('persona',jsonb_pretty('{"persona_key":"liste1:L1#2","x":"Zaxaria"}'),
+      'element',jsonb_build_array(jsonb_build_object('element_id','relation-persona:'||v_i,'x','Zaxaria'))::text,'paastand','{"interpretation-proposal:FJERN#1":"Zaxaria"}',
+      'dobbelt',jsonb_build_object('indre',jsonb_build_object('source_record_key','L1#2','x','Zaxaria')::text)::text) WHERE id=v_m;
+  -- Et manifest i en hændelse, hvis element ikke selv nævner nogen af nøglerne.
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) SELECT batch_id,'import-godkendelse:prøve','import_godkendelse','{"result_receipt":{"manifest_text":"[{\"source_record_key\":\"L1#2\",\"x\":\"Zaxaria\"}]"}}',after_sha256
+    FROM private.reimport_event WHERE id=v_krav RETURNING id INTO v_kvit;
+  SELECT id INTO STRICT v_s3 FROM private.reimport_authorization WHERE authorized_elements ? 'import-godkendelse:bogtekst-liste1';
+  -- Sagernes godkendelse kan ikke bære et manifest gennem sin skriver; planen ser alligevel efter.
+  INSERT INTO private.reimport_case_authorization(source_id,phase,operation,manifest_sha256,preview_sha256,approval_sha256,decisions_sha256,state_sha256,text_bundle_sha256,database_name,system_identifier,expected_counts,authorized_elements,principal_id,nonce,expires_at)
+    SELECT bogtekst_test.id('liste1'),'c3','apply',repeat('1',64),repeat('2',64),repeat('3',64),repeat('4',64),repeat('5',64),repeat('6',64),'x','1','{}',authorized_elements,principal_id,gen_random_uuid(),expires_at FROM private.reimport_authorization WHERE id=v_s3 RETURNING id INTO v_sag;
   -- Af A's to påstande har den ene nu også stamtavlen som kilde.
   SELECT array_agg(DISTINCT p.target_id ORDER BY p.target_id) INTO v_paa FROM private.interpretation_promotion p JOIN private.interpretation i ON i.id=p.interpretation_id WHERE p.target_type='assertion' AND i.source_persona_id IN (bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A'));
   PERFORM pg_temp.skal('kopierne påstande',cardinality(v_paa)::text,'2');
   INSERT INTO public.citation(assertion_id,source_id) VALUES (v_paa[1],bogtekst_test.id('stamtavle'));
   PERFORM set_config('session_replication_role','origin',true);
 
+  CREATE TEMP TABLE foer_s3 ON COMMIT DROP AS SELECT authorized_elements AS v FROM private.reimport_authorization WHERE id=v_s3;
   v:=pg_temp.plan(pg_temp.personaer('A'));
   PERFORM pg_temp.skal('kopierne log',pg_temp.celler(v,'public.change_event',v_gl::text),'efter#{tekst} hel, foer#{tekst} hel');
   PERFORM pg_temp.skal('kopierne slettet hændelse',pg_temp.celler(v,'public.change_event',v_del::text),'foer#{date_raw} hel, foer#{klausul} hel, foer#{noegle} hel');
   PERFORM pg_temp.skal('kopierne slettet hændelse uden plads',pg_temp.celler(v,'public.change_event',v_nabo::text),NULL);
   PERFORM pg_temp.skal('kopierne hændelse uden plads',pg_temp.celler(v,'public.haendelse',v_h::text),NULL);
   PERFORM pg_temp.skal('kopierne skriveliste',pg_temp.celler(v,'private.creation_import_write',v_w::text),'foer#{tekst} hel');
-  PERFORM pg_temp.skal('kopierne manifest',pg_temp.celler(v,'private.reimport_authorization',v_m::text,'import_metadata'),'import_metadata#{gammelt} hel');
+  PERFORM pg_temp.skal('kopierne manifest',pg_temp.celler(v,'private.reimport_authorization',v_m::text,'import_metadata'),'import_metadata#{dobbelt} hel, import_metadata#{element} hel, import_metadata#{gammelt} hel, import_metadata#{paastand} hel, import_metadata#{persona} hel');
+  -- Importens egen godkendelse bærer S3-manifesterne som tekst: det med A's og F's poster dækkes, og B's er urørt.
+  PERFORM pg_temp.skal('kopierne S3-manifest',pg_temp.celler(v,'private.reimport_authorization',v_s3::text),v_led);
+  PERFORM pg_temp.skal('kopierne manifest i en hændelse',pg_temp.celler(v,'private.reimport_event',v_kvit::text),'payload#{result_receipt,manifest_text} hel');
+  PERFORM pg_temp.skal('kopierne S3-manifest i en sag',pg_temp.celler(v,'private.reimport_case_authorization',v_sag::text),v_led);
   PERFORM pg_temp.skal('kopierne familie',pg_temp.celler(v,'private.reimport_event',v_fam::text),'payload json_hel');
   PERFORM pg_temp.skal('kopierne påstand i F''s element',pg_temp.celler(v,'private.reimport_event',v_krav::text),'payload json_tekst, payload#{claims,1} json_hel');
+  PERFORM pg_temp.skal('kopierne påstand i en urørt post',pg_temp.celler(v,'private.reimport_event',v_fjern::text),'payload#{claims,1} json_hel');
   PERFORM pg_temp.skal('kopierne påstand med umærket kilde',pg_temp.celler(v,'public.assertion',v_paa[1]::text),NULL);
   PERFORM pg_temp.skal('kopierne påstand',pg_temp.celler(v,'public.assertion',v_paa[2]::text),'date_raw hel, vaerdi_tekst hel');
   -- Planen kan også udføres på dem med værnene slået til, og ordet er væk i hver af rækkerne.
@@ -2062,7 +2084,10 @@ BEGIN
       UNION ALL SELECT 'skriveliste',to_jsonb(w)::text FROM private.creation_import_write w WHERE id=v_w UNION ALL SELECT 'manifest',import_metadata::text FROM private.reimport_authorization WHERE id=v_m
       UNION ALL SELECT 'påstand',to_jsonb(p)::text FROM public.assertion p WHERE id=v_paa[2]) x(navn,t)),'log false, manifest false, påstand false, skriveliste false, slettet hændelse false');
   PERFORM pg_temp.skal('kopierne udført naboer',(SELECT string_agg(t,', ' ORDER BY t) FROM (SELECT foer->>'klausul' FROM public.change_event WHERE id=v_nabo UNION ALL SELECT klausul FROM public.haendelse WHERE id=v_h
-      UNION ALL SELECT import_metadata->>'andet' FROM private.reimport_authorization WHERE id=v_m) x(t)),'{"poster":{"L1#22":"Zbodil"}}, Zfabian, Zfabian');
+      UNION ALL SELECT import_metadata->>k FROM private.reimport_authorization CROSS JOIN unnest(ARRAY['andet','andens_element','fremmed_persona']) k WHERE id=v_m) x(t)),'{"element_id":"interpretation-proposal:L1#22"}, {"persona_key":"liste1:L1#22"}, {"poster":{"L1#22":"Zbodil"}}, Zfabian, Zfabian');
+  -- Samme antal tegn; det andet manifest og alt andet i godkendelsen er det samme som før.
+  PERFORM pg_temp.skal('kopierne udført S3-manifest',(SELECT string_agg((n.v#>>v_sti=repeat('█',char_length(g.v#>>v_sti)) AND n.v#-v_sti=g.v#-v_sti)::text,', ')
+      FROM foer_s3 g CROSS JOIN LATERAL (SELECT authorized_elements FROM private.reimport_authorization WHERE id=v_s3 UNION ALL SELECT authorized_elements FROM private.reimport_case_authorization WHERE id=v_sag) n(v)),'true, true');
   PERFORM pg_temp.skal('kopierne udført krav',(SELECT (payload#>>'{claims,0,ord}')||' '||(payload#>>'{claims,1,ord}') FROM private.reimport_event WHERE id=v_krav),'Zfabian ███████');
 END $t$;
 ROLLBACK;
@@ -2511,7 +2536,7 @@ BEGIN
     UNION ALL SELECT tabel,'er væk' FROM sammenlign WHERE efter IS NULL AND handling IS DISTINCT FROM 'slet' AND NOT (tabel='private.person_kilde_koordinat' AND foer->>'person_id'=(SELECT vis->>'person_id' FROM svar))
     UNION ALL SELECT tabel,'er ændret uden for planen' FROM (SELECT s.*,CASE WHEN celler IS NULL THEN foer ELSE pg_temp.som_planlagt(tabel,foer,celler) END AS ventet FROM sammenlign s WHERE foer IS NOT NULL AND efter IS NOT NULL) y
       WHERE efter<>ventet AND CASE tabel
-        WHEN 'private.creation_import' THEN pk->>'id'<>bogtekst_test.uid('import_udgivet')::text OR efter-'{updated_at,vindue_lukket_at,vindue_lukket_grund}'::text[]<>foer-'{updated_at,vindue_lukket_at,vindue_lukket_grund}'::text[]
+        WHEN 'private.creation_import' THEN pk->>'id' NOT IN (bogtekst_test.tekst('import_udgivet'),bogtekst_test.tekst('import1')) OR efter-'{updated_at,vindue_lukket_at,vindue_lukket_grund}'::text[]<>foer-'{updated_at,vindue_lukket_at,vindue_lukket_grund}'::text[]
         WHEN 'private.identity_mutation_generation' THEN false
         WHEN 'private.source_persona_identity' THEN handling IS DISTINCT FROM 'slet' OR efter->'evidence'<>'{"reason":"not_a_person"}'
         ELSE true END) x;
@@ -2540,11 +2565,11 @@ BEGIN
 END $t$;
 \echo OK de_andre
 
--- vindue: den udgivne liste kan ikke længere fortrydes, og grunden står; den fortrudte er som før. Låsene er importprogrammets.
+-- vindue: de udgivne lister kan ikke længere fortrydes, og grunden står; den fortrudte er som før. Låsene er importprogrammets.
 DO $t$
 BEGIN
   PERFORM pg_temp.skal('vindue',(SELECT (vindue_lukket_at IS NOT NULL)||' '||vindue_lukket_grund FROM private.creation_import WHERE id=bogtekst_test.uid('import_udgivet')),'true bogtekst_daekket');
-  PERFORM pg_temp.skal('vindue svar',(SELECT (res->'bogtekst')-'raekker' FROM svar)::text,'{"importer_lukket": 1}');
+  PERFORM pg_temp.skal('vindue svar',(SELECT (res->'bogtekst')-'raekker' FROM svar)::text,'{"importer_lukket": 2}');
   PERFORM pg_temp.skal('vindue låse',(SELECT laase FROM svar),'true,true');
   IF EXISTS (SELECT 1 FROM private.bogtekst_tilladelse) OR EXISTS (SELECT 1 FROM private.person_purge_manifest) THEN RAISE EXCEPTION 'TEST_FAILED vindue: tilladelser eller manifest'; END IF;
 END $t$;
