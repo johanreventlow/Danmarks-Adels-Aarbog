@@ -31,7 +31,8 @@ zsh tools/bogtekst-sletning-ddl/koer-blok.zsh --efter
 
 Varsl de andre sessioner først: kun én prod-ændring ad gangen, og ingen import må være i gang.
 
-**Hvad der låses.** Læserne mærker intet. Der kan ikke **skrives** i disse 11 tabeller, fra blokken når dem, og til transaktionen er slut: `source`,
+**Hvad der låses.** I generalprøven mærker læserne intet. **I prod blev ti af tabellerne (alle undtagen `source`) også låst for læsning, og blokken tog
+25 sekunder** ([§124](../database-historik.md)). Der kan ikke **skrives** i disse 11 tabeller, fra blokken når dem, og til transaktionen er slut: `source`,
 `haendelse`, `lineage`, `lineage_scheme`, `lineage_scheme_entry` og i `private`: `interpretation_observation`, `reimport_authorization`,
 `source_observation`, `source_observation_text`, `source_record_anchor_event`, `source_record_placement`. En redaktør, der gemmer i samme øjeblik, venter.
 Kan en lås ikke tages inden for 2 sekunder, afbrydes alt, og intet er ændret. Generalprøven udskriver tiden som `MAAL blok_til_commit` og stopper over 5
