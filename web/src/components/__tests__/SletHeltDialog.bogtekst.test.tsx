@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { SletHeltDialog } from '../SletHeltDialog';
 import type { BogFund, BogKontrol, BogUddrag, Bogtekst, KildetekstPreview, PurgePreview } from '../../data/personPurge';
-import { UafklaretFejl } from '../../data/handling';
+import { GemtUdenSvarFejl, UafklaretFejl } from '../../data/handling';
 vi.mock('../../supabase', () => ({ supabase: { rpc: vi.fn() } }));
 afterEach(cleanup);
 
@@ -137,6 +137,26 @@ it('en afbrudt forbindelse under opslaget låser ikke valgene op', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Vis teksten i linje 1' }));
   await screen.findByText('Teksten kunne ikke hentes. Prøv igen.');
   expect((radio('Lad den stå').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true);
+});
+it('svarer databasen med en fejl, kan linjen lades stå uset, men ikke dækkes', async () => {
+  setup(preview(bog({ kontrol: [linje()] })), { loadUddrag: vi.fn().mockRejectedValue({ code: '57014', message: 'canceling statement due to statement timeout' }) });
+  fireEvent.click(await screen.findByRole('button', { name: 'Vis teksten i linje 1' }));
+  await screen.findByText('Teksten kunne ikke hentes og er ikke set. Prøv igen, eller lad den stå.');
+  expect(radio('Dæk stedet').disabled).toBe(true);
+  fireEvent.click(radio('Lad den stå'));
+  await skrivId(); expect(sletKnap().disabled).toBe(false);
+});
+it('dækkes der ingen hele poster, loves der ikke, at kun feltet rammes', async () => {
+  setup(preview(bog({ kontrol: [linje({ grund: 'andens_note' })] })), { loadKildetekstPreview: vi.fn().mockResolvedValue(daekPreview({ lister: [] })) });
+  await vis(); fireEvent.click(radio('Dæk hele feltet')); seDaekning();
+  const { gruppe } = await bekraeft();
+  expect(within(gruppe).getByText('Det valgte dækkes, også i de kopier af teksten, databasen kender. Ingen hele poster.')).toBeTruthy();
+});
+it('går svaret tabt, efter at teksten er dækket, siges det, og listen hentes igen', async () => {
+  const p = setup(preview(bog({ kontrol: [linje()] })), { daek: vi.fn().mockRejectedValue(new GemtUdenSvarFejl('x')) });
+  await vis(); fireEvent.click(radio('Dæk stedet')); seDaekning(); fireEvent.click((await bekraeft()).knap);
+  await screen.findByText('Teksten er dækket, men svaret gik tabt. Listen hentes igen.');
+  await waitFor(() => expect(p.loadPreview).toHaveBeenCalledTimes(2));
 });
 it('alle linjer med valg skal besvares, før der kan slettes; »Lad den stå« gemmes ikke', async () => {
   const p = setup(preview(bog({ kontrol: [linje()] })));

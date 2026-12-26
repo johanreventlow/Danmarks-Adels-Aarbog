@@ -72,6 +72,14 @@ function daekValg(l: BogKontrol): Valg[] {
   return ud;
 }
 
+// Hvorfor en linjes tekst ikke blev vist. kan_ikke: den kan slet ikke vises, så valgene åbnes. afvist: databasen svarede med
+// en fejl, så linjen kan lades stå uset, men ikke dækkes. net: intet svar; alt forbliver låst.
+type Fejlet = 'kan_ikke' | 'afvist' | 'net';
+const FEJLET: Record<Fejlet, string> = {
+  kan_ikke: 'Teksten kan ikke vises her.',
+  afvist: 'Teksten kunne ikke hentes og er ikke set. Prøv igen, eller lad den stå.',
+  net: 'Teksten kunne ikke hentes. Prøv igen.',
+};
 const poster = (n: number) => `${n} ${n === 1 ? 'post' : 'poster'}`;
 const boks = { border: `1px solid ${T.line}`, borderRadius: 9, padding: 12, margin: '8px 0' } as const;
 const daempet = { fontSize: 12.5, color: T.inkSecondary } as const;
@@ -89,8 +97,7 @@ type Props = {
 export function BogtekstAfsnit({ personId, bog, kildeNavn, hentPreview, hentUddrag, udfoer, onFejl, laast, fokus, ladStaa, svar }: Props) {
   // Uddragene og de valgte, endnu ikke udførte, dækninger hører til linjens indhold.
   const [uddrag, setUddrag] = useState<ReadonlyMap<string, BogUddrag[]>>(new Map());
-  // Sand: stedet kan slet ikke vises (ikke blot en afbrudt forbindelse).
-  const [fejlede, setFejlede] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [fejlede, setFejlede] = useState<ReadonlyMap<string, Fejlet>>(new Map());
   const [henter, setHenter] = useState(false);
   const [valgte, setValgte] = useState<ReadonlyMap<string, string>>(new Map());
   const [bekraeft, setBekraeft] = useState<{ noegle: string; valg: BogValg; preview: KildetekstPreview | null } | null>(null);
@@ -127,7 +134,8 @@ export function BogtekstAfsnit({ personId, bog, kildeNavn, hentPreview, hentUddr
         // Et samlet opslag fejler helt, hvis ét sted ikke kan vises. Så prøves linjerne enkeltvis.
         const kanIkkeVises = /\bBOGTEKST_IKKE_SLETBAR\b/.test(String((e as { message?: string })?.message));
         if (kanIkkeVises && xs.length > 1) { for (const x of xs) await prov([x]); return; }
-        setFejlede((m) => new Map([...m, ...xs.map((x) => [x.noegle, kanIkkeVises] as const)]));
+        const art: Fejlet = kanIkkeVises ? 'kan_ikke' : (e as { code?: string })?.code ? 'afvist' : 'net';
+        setFejlede((m) => new Map([...m, ...xs.map((x) => [x.noegle, art] as const)]));
       }
     };
     await prov(valgteLinjer);
@@ -137,7 +145,7 @@ export function BogtekstAfsnit({ personId, bog, kildeNavn, hentPreview, hentUddr
   const portion: typeof linjer = [];
   let antalSteder = 0;
   for (const x of linjer) {
-    if (!x.fund.length || uddrag.has(x.noegle) || fejlede.get(x.noegle)) continue;
+    if (!x.fund.length || uddrag.has(x.noegle) || fejlede.get(x.noegle) === 'kan_ikke') continue;
     if (portion.length && antalSteder + x.fund.length > 50) break;
     portion.push(x); antalSteder += x.fund.length;
   }
@@ -182,7 +190,7 @@ export function BogtekstAfsnit({ personId, bog, kildeNavn, hentPreview, hentUddr
 }
 
 function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, valgt, vaelg, se, children }: {
-  nr: number; l: BogKontrol; kildeNavn: Props['kildeNavn']; uddrag: BogUddrag[] | undefined; fejlet: boolean | undefined; henter: boolean; laast: boolean;
+  nr: number; l: BogKontrol; kildeNavn: Props['kildeNavn']; uddrag: BogUddrag[] | undefined; fejlet: Fejlet | undefined; henter: boolean; laast: boolean;
   vis: (() => void) | null; valg: Valg[]; valgt: string; vaelg: (id: string) => void; se: (v: BogValg) => void; children: ReactNode;
 }) {
   const titelId = useId();
@@ -194,7 +202,8 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
     : l.grund === 'navn_ikke_soegt' ? `Der er ikke søgt på forbogstaver og romertal i navnet (${l.antal}).`
       : FORKLARING[l.grund] ?? l.grund;
   // Et valg kræver, at stedet er set (eller ikke kan vises).
-  const lukket = laast || (!!vis && !uddrag && !fejlet);
+  const uset = !!vis && !uddrag && fejlet !== 'kan_ikke';
+  const lukket = laast || (uset && fejlet !== 'afvist');
   // Annulleres bekræftelsen, går fokus tilbage til knappen, der åbnede den.
   const seKnap = useRef<HTMLButtonElement>(null);
   const aaben = !!children;
@@ -207,7 +216,7 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
     {udenKilde(l) && l.pk?.id != null && <p style={{ margin: '4px 0' }}>
       <a href={`/redaktion/narrative/${encodeURIComponent(String(l.pk.id))}`} target="_blank" rel="noreferrer">Åbn biografien</a></p>}
     {vis && !uddrag && <button type="button" disabled={henter} onClick={vis} aria-label={`Vis teksten i linje ${nr}`}>Vis teksten</button>}
-    {fejlet !== undefined && !uddrag && <p role="alert" style={{ margin: '4px 0' }}>{fejlet ? 'Teksten kan ikke vises her.' : 'Teksten kunne ikke hentes. Prøv igen.'}</p>}
+    {fejlet !== undefined && !uddrag && <p role="alert" style={{ margin: '4px 0' }}>{FEJLET[fejlet]}</p>}
     {uddrag?.map((u, i) => <blockquote key={i} style={{ margin: '6px 0', padding: '6px 10px', borderLeft: `3px solid ${T.line}`, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
       {uddrag.length > 1 && <span style={daempet}>Sted {i + 1}: </span>}
       {u.fra == null ? u.sted : <>{u.foer}<mark>{u.sted}</mark>{u.efter}</>}
@@ -216,8 +225,8 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
     {harValg(l) && <fieldset style={{ border: 0, padding: 0, margin: '6px 0 0' }} disabled={lukket}>
       <legend style={daempet}>Hvad skal der ske med linje {nr}?</legend>
       {[{ id: 'staa', tekst: 'Lad den stå' }, ...valg].map((v) => <label key={v.id} style={{ display: 'block' }}>
-        <input type="radio" name={titelId} checked={valgt === v.id} onChange={() => vaelg(v.id)} /> {v.tekst}</label>)}
-      {chosen && <button type="button" ref={seKnap} disabled={aaben} onClick={() => se(chosen.valg)} aria-label={`Se hvad der dækkes i linje ${nr}`}>Se hvad der dækkes</button>}
+        <input type="radio" name={titelId} checked={valgt === v.id} disabled={uset && v.id !== 'staa'} onChange={() => vaelg(v.id)} /> {v.tekst}</label>)}
+      {chosen && <button type="button" ref={seKnap} disabled={aaben || uset} onClick={() => se(chosen.valg)} aria-label={`Se hvad der dækkes i linje ${nr}`}>Se hvad der dækkes</button>}
     </fieldset>}
     {children}
   </li>;
@@ -234,7 +243,7 @@ function Bekraeft({ preview, kildeNavn, laast, annuller, udfoer }: {
       {preview.lister.length
         ? <ul>{preview.lister.map((x) => <li key={String(x.source_id)}>{kildeNavn(x.source_id)}: teksten dækkes i {poster(x.egne_poster + x.andres_poster)}
           {x.egne_poster > 0 && ` (${x.egne_poster} helt)`}</li>)}</ul>
-        : <p>Kun det valgte felt dækkes.</p>}
+        : <p>Det valgte dækkes, også i de kopier af teksten, databasen kender. Ingen hele poster.</p>}
       <p><b>Det kan ikke fortrydes, heller ikke hvis profilen alligevel ikke slettes.</b></p>
       {preview.aabne_importer.length > 0 && <p>Fortryd eller udgiv importen først.</p>}
       {preview.aabne_koersler.length > 0 && <p>En batch er stadig åben.</p>}
