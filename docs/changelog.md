@@ -15,6 +15,25 @@ Gik svaret på en oprettelse tabt, kunne redaktøren trykke »Prøv igen« og f�
 hjemmesiden allerede gør. Kommer der intet svar, spørger appen selv databasen, om posten blev gemt, og opretter kun igen, når den ikke gjorde.
 Det gælder personer, godser, kilder, organisationer, oplysninger, historier, ægteskaber, børn og relationer. Databasen er ikke ændret.
 
+## 2026-12-25 — Telefonen kan vise flere slægter (7b L4)
+
+Telefonen følger nu hjemmesiden: hver slægt har sin egen forside, sit eget stamtræ, sine egne besiddelser og sit eget kort. For læsere er der intet nyt at
+se, før en slægt udgives. Redaktører ser de skjulte slægter, mærket »Ikke udgivet«.
+
+- Søgning, kort, personvælger og bogmærker siger slægten ved linjer og personer, når der er flere.
+- Reglerne er flyttet til `@daa/core`, så hjemmesiden og telefonen bruger de samme.
+- Telefonens gemte kopi får et nyt format; første opstart efter opdateringen henter alt forfra.
+- Telefonens redaktørskærme følger senere.
+
+## 2026-12-25 — Hjemmesiden kan vise flere slægter (7b L4)
+
+Nye slægter blev vist som linjer under Reventlow. Nu læses slægterne fra databasen, og hver får sin egen forside med stamtræ, besiddelser, kort og våben.
+
+- Læsere ser kun udgivne slægter, så der er intet nyt at se for dem, før en slægt udgives. Redaktører ser også de andre, mærket »Ikke udgivet«.
+- Personsiden siger personens egen slægt; er en person født i to, nævnes begge. »Vis i stamtræet« går til den rigtige slægts træ, også for en ægtefælle uden linje.
+- Søgningen deler linjerne efter slægt og siger slægten ved hvert fund, når der er flere.
+- Redaktionens linjevælgere følger i en egen PR.
+
 ## 2026-12-25 — Læsereglen for fakta følger konklusionens status
 
 Databaseændring. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, i prod 26/12 ([§115](database-historik.md)).

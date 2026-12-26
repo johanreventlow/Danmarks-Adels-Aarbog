@@ -49,6 +49,7 @@ export * from './linjeVisning';
 export * from './slaegtsrod';
 export * from './slaegter';
 export * from './slaegtsregister';
+export * from './slaegtsvisning';
 export * from './entityDescriptions';
 export * from './presensLabels';
 export * from './presensListe';
