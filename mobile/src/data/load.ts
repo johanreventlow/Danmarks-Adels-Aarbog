@@ -352,7 +352,7 @@ export async function loadFromSupabase(opts?: {
   godsRelP.catch(() => undefined);
 
   const [
-    { persons, members, sammeSom, postRows, adelsnavne, skilsmisser, foedenavne, foraeldreUkendt },
+    { persons, members, ugifteFamilier, sammeSom, postRows, adelsnavne, skilsmisser, foedenavne, foraeldreUkendt },
     extIds,
     sources,
     relations,
@@ -469,7 +469,7 @@ export async function loadFromSupabase(opts?: {
   appPersons.forEach((p) => { koenById[p.id] = p.koen ?? null; });
 
   // Familie-nav → unions + parentChild (partner × barn).
-  const { unions, parentChild } = byggFamilier(members || [], koenById);
+  const { unions, parentChild } = byggFamilier(members || [], koenById, ugifteFamilier);
 
   const rawDb: Db = { persons: appPersons, unions, parentChild };
   if (!rawDb.persons.length) throw new Error('Ingen personer hentet');

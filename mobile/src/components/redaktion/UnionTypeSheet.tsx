@@ -1,11 +1,10 @@
+import { FAMILIE_ARTER } from '@daa/core';
 import { useState } from 'react';
 import { Modal, Pressable, TextInput, View } from 'react-native';
 import { Body, BtnLabel, Serif } from '../Typography';
 import { Colors } from '../../theme/tokens';
 import { SheetButtons } from './SheetButtons';
 import { personEditorSheetStyles as editorStyles } from './personEditorSheetStyles';
-
-const UNION_TYPER = ['vielse', 'partnerskab', 'ugift union'] as const;
 
 export function UnionTypeSheet({ partner, onClose, onGem }: {
   partner: { personId: string; navn: string };
@@ -21,11 +20,11 @@ export function UnionTypeSheet({ partner, onClose, onGem }: {
         <Serif size={20} style={{ marginBottom: 10 }}>Ny union</Serif>
         <Body size={14} style={{ marginBottom: 12 }}>Partner: {partner.navn}</Body>
         <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
-          {UNION_TYPER.map((t) => (
+          {FAMILIE_ARTER.map(({ type: t, tekst }) => (
             <Pressable key={t}
               style={[editorStyles.koenPille, valgtType === t && editorStyles.koenPilleAktiv]}
               onPress={() => setValgtType(t)}>
-              <BtnLabel size={11} color={valgtType === t ? '#fff' : Colors.inkMuted}>{t}</BtnLabel>
+              <BtnLabel size={11} color={valgtType === t ? '#fff' : Colors.inkMuted}>{tekst}</BtnLabel>
             </Pressable>
           ))}
         </View>

@@ -11991,6 +11991,18 @@ BEGIN
   IF v_n = 0 THEN RAISE EXCEPTION 'Familie-link findes ikke (%, %, %)', p_family_id, p_person_id, p_rolle; END IF;
 END $$;
 
+-- Ret forholdets art på en familie, der findes: gift ('vielse'), partnerskab eller 'ugift union' (forældre, der ikke var gift).
+-- Læserne viser 'ugift union' som »uden for ægteskab«; de øvrige værdier vises som ægteskab.
+CREATE OR REPLACE FUNCTION red_set_familie_type(p_family_id bigint, p_type text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM begin_change_set('red_set_familie_type', format('Satte type %s på familie %s', p_type, p_family_id), 'family', p_family_id);
+  IF p_type IS NULL OR p_type NOT IN ('vielse','partnerskab','ugift union') THEN RAISE EXCEPTION 'Ugyldig union-type %', p_type; END IF;
+  UPDATE family SET type=p_type WHERE id=p_family_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Familie % findes ikke', p_family_id; END IF;
+END $$;
+
 -- Flyt et barn fra ét forhold til et andet (fx rettelse af forkert mor/far-par — barnet var
 -- registreret under den forkerte af personens flere unioner). Tynd wrapper om
 -- red_tilfoej_barn + red_slet_familie_link: genbruger deres cyklus-/partner-guards uændret i
@@ -14678,6 +14690,7 @@ BEGIN
     ('red_flyt_barn', ARRAY['family_member','fact','assertion','citation','conclusion'], 'family_member', 2),
     ('red_slet_familie_link', ARRAY['family_member','conclusion'], 'family_member', 1),
     ('red_set_familie_ordinal', ARRAY['family_member'], 'family_member', 1),
+    ('red_set_familie_type', ARRAY['family'], 'family', 1),
     ('red_set_familie_konfidens', ARRAY['family_member'], 'family_member', 1),
     ('red_vaelg_foraeldre', ARRAY['family_member','conclusion'], 'conclusion', 1),
     ('red_tilfoej_foraeldre_paastand', ARRAY['family_member','fact','assertion','citation','conclusion'], 'assertion', 1),
@@ -38046,6 +38059,8 @@ BEGIN
     'familiemedlemmer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.family_id,x.person_id,x.rolle),'[]') FROM (
         SELECT m.family_id,m.person_id,m.rolle,m.ordinal,m.konfidens
           FROM public.family_member m WHERE m.family_id=ANY(v_familier) AND m.person_id=ANY(v_kreds)) x),
+    -- Forældre, der ikke var gift. Klienten viser dem ikke som ægtefæller.
+    'ugifte_familier',(SELECT coalesce(jsonb_agg(f.id ORDER BY f.id),'[]') FROM public.family f WHERE f.type='ugift union' AND f.id=ANY(v_familier)),
     'samme_som',(SELECT coalesce(jsonb_agg(jsonb_build_object('alias',r.subjekt_id,'canonical',r.objekt_id) ORDER BY r.id),'[]')
         FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
          AND r.subjekt_id=ANY(v_kreds) AND r.objekt_id=ANY(v_kreds)
@@ -38115,6 +38130,7 @@ BEGIN
     'version',1,
     'familiemedlemmer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.family_id,x.person_id,x.rolle),'[]') FROM (
         SELECT m.family_id,m.person_id,m.rolle,m.ordinal,m.konfidens FROM public.family_member m) x),
+    'ugifte_familier',(SELECT coalesce(jsonb_agg(f.id ORDER BY f.id),'[]') FROM public.family f WHERE f.type='ugift union'),
     'samme_som',(SELECT coalesce(jsonb_agg(jsonb_build_object('alias',r.subjekt_id,'canonical',r.objekt_id) ORDER BY r.id),'[]')
         FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
          AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')),

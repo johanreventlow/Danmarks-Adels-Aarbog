@@ -16,6 +16,13 @@ const PARTNER_ROLLER = ['partner'];
 // adopteret_/pleje-/stedbarn (som redaktionen kan se) indgår bevidst IKKE i stamtræet/finderen.
 const BARN_ROLLE = 'barn';
 
+// Forholdets art (family.type), som redaktøren kan vælge. En familie fra bogen kan også have 'union' eller ingen art; den vises som ægteskab.
+export const FAMILIE_ARTER: readonly { type: string; tekst: string }[] = [
+  { type: 'vielse', tekst: 'gift' },
+  { type: 'partnerskab', tekst: 'partnerskab' },
+  { type: 'ugift union', tekst: 'uden for ægteskab' },
+];
+
 // Normalisér den rå streng fra basen til den typede union (ukendt → null).
 export function normalizeKonfidens(k: string | null | undefined): Konfidens {
   return k != null && (KONFIDENS_VALUES as readonly string[]).includes(k) ? (k as Konfidens) : null;
@@ -40,7 +47,9 @@ export function compareParentOrder(
 export function byggFamilier(
   members: FamilieMedlem[],
   koenById: Record<string, string | null>,
+  ugifteFamilier: readonly (number | string)[] = [],
 ): { unions: Union[]; parentChild: ParentChild[] } {
+  const ugifte = new Set(ugifteFamilier.map(String));
   // Et objekt, ikke en Map: Object.keys giver heltals-id'er i stigende talorden, og statuslinjens »1°, 2°«
   // afhænger af den orden. En Map ville følge rækkernes orden.
   const byFam: Record<string, FamilieMedlem[]> = {};
@@ -57,7 +66,7 @@ export function byggFamilier(
       .filter((m) => String(m.rolle ?? '').toLowerCase() === BARN_ROLLE)
       .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
     if (parents.length) {
-      unions.push({ id: 'f' + fid, p1: String(parents[0].person_id), p2: parents[1] ? String(parents[1].person_id) : null, p2_name: null, year: null });
+      unions.push({ id: 'f' + fid, p1: String(parents[0].person_id), p2: parents[1] ? String(parents[1].person_id) : null, p2_name: null, year: null, ...(ugifte.has(fid) ? { ugift: true as const } : {}) });
     }
     children.forEach((c) => {
       // Konfidens sidder på BARNETS medlemskabslink (rolle='barn'), ikke forælderens.

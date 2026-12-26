@@ -28,7 +28,7 @@ import { NarrativRenderer } from './NarrativRenderer';
 import { FaktaPladsholder, PersonFakta } from './PersonFakta';
 import { SlaegtskabsLinje } from './SlaegtskabsLinje';
 import { slaegtskabsKontekst } from '../data/slaegtskab';
-import { byggFokusRaekker } from '../data/fokusTrae';
+import { boerneGruppeTitel, byggFokusRaekker } from '../data/fokusTrae';
 import { Lightbox } from './Lightbox';
 import { Tilstand, tilstandSekundaer } from './Tilstand';
 import { usePersonVisning } from './personVisning';
@@ -386,9 +386,11 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                   <>
                     {(fam?.boerneGrupper ?? []).map((g, gi) => (
                       <div key={g.aegteskab?.unionId ?? g.aegteskab?.navn ?? `uden-${gi}`} style={{ marginTop: gi > 0 ? 10 : 0 }}>
-                        {(fam?.aegteskaber.length ?? 0) > 1 && (
+                        {fam && boerneGruppeTitel(fam, g) && (
                           <p style={{ margin: '0 0 2px', fontFamily: T.serif, fontStyle: 'italic', fontSize: 16, color: T.inkSecondary }}>
-                            {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke registreret'}
+                            {g.aegteskab?.ugift
+                              ? <Link href={personPath(g.aegteskab.aegtefaelleId!)} onNavigate={() => onVisPerson(g.aegteskab!.aegtefaelleId!)} style={{ color: T.bordeaux }}>{boerneGruppeTitel(fam, g)}</Link>
+                              : boerneGruppeTitel(fam, g)}
                           </p>
                         )}
                         {!g.aegteskab && fam?.boerneNote && <Mangel>{fam.boerneNote}</Mangel>}

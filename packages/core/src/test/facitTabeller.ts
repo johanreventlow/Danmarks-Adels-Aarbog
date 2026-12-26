@@ -13,7 +13,7 @@ export function facitTabeller(fuld: FacitRaekker): Record<string, Raekke[]> {
     ...fuld.postmarkeringer.map((r, i) => ({ id: 2000 + i, ...r })),
   ].map((r) => ({ ...r, subjekt_type: 'person', objekt_type: 'person' }));
   return {
-    person: fuld.personer, family_member: fuld.familiemedlemmer, lineage: fuld.linjer as Raekke[], lineage_scheme: fuld.skemaer as Raekke[], lineage_scheme_entry: fuld.skemaindgange as Raekke[],
+    person: fuld.personer, family_member: fuld.familiemedlemmer, family: (fuld.ugifte_familier ?? []).map((id) => ({ id, type: 'ugift union' })), lineage: fuld.linjer as Raekke[], lineage_scheme: fuld.skemaer as Raekke[], lineage_scheme_entry: fuld.skemaindgange as Raekke[],
     lineage_scheme_entry_lineage: fuld.skemalinjer as Raekke[], source: fuld.kilder as Raekke[], estate: [], relation: relationer,
     fact: evidens.flatMap(([felt, subjekt_type, faktatype]) => fuld[felt].fakta.map((f) => ({ ...f, subjekt_type, faktatype, sted_id: null }))),
     conclusion: [

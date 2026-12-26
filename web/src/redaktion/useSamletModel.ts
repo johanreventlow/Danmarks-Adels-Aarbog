@@ -7,7 +7,7 @@ import { oversaetFejl, type Change } from '../data/redaktionWrite';
 
 // Skrivninger, der ændrer personer, grupper eller familier. Personens egne oplysninger henter siden selv igen.
 const AENDRER_MODELLEN = new Set<Change['art']>(['sammeSom', 'fjernSammeSom', 'opretPerson', 'sletPerson', 'sletPersonHelt',
-  'opretUnion', 'tilfoejBarn', 'tilfoejPartner', 'sletFamilieLink', 'flytBarn', 'setFamilieKonfidens', 'setFamilieOrdinal', 'foraeldrePaastand', 'vaelgForaeldre']);
+  'opretUnion', 'tilfoejBarn', 'tilfoejPartner', 'sletFamilieLink', 'flytBarn', 'setFamilieKonfidens', 'setFamilieOrdinal', 'setFamilieType', 'foraeldrePaastand', 'vaelgForaeldre']);
 // Kønnet står på personen i modellen (pronomenet i de dæmpede noter).
 export const aendrerSamletModel = (c: Change): boolean => AENDRER_MODELLEN.has(c.art) || (c.art === 'fakta' && c.felt === 'koen');
 // En fortrydelse kendes kun på den fortrudte handlings navn: er den ukendt, hentes modellen igen.

@@ -288,6 +288,10 @@ describe('buildForbundet', () => {
     expect(cards).toHaveLength(1);
     expect((cards[0] as { marBottom: string }).marBottom).toBe('gift 1750');
   });
+
+  it('forældre, der ikke var gift, giver intet kort', () => {
+    expect(buildForbundet(mkModel([person('a'), person('b')], [{ id: 'f1', p1: 'a', p2: 'b', p2_name: null, year: null, ugift: true }]))).toEqual([]);
+  });
 });
 
 describe('buildGods/buildVaaben/buildEmbeder — tom aux', () => {

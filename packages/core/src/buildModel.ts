@@ -51,10 +51,22 @@ export function buildModel(db: Db): Model {
     if (!(pid in sp)) sp[pid] = oname;
   };
   unions.forEach((u) => {
+    if (u.ugift) return;
     const n2 = u.p2_name || (u.p2 ? nameOf(u.p2) : '');
     const n1 = u.p1 ? nameOf(u.p1) : '';
     addSpouse(u.p1, u.p2 || null, n2);
     addSpouse(u.p2, u.p1 || null, n1);
+  });
+
+  const medforaeldreBy: Record<string, string[]> = {};
+  const addMedforaelder = (pid: string, oid: string) => {
+    const arr = (medforaeldreBy[pid] = medforaeldreBy[pid] || []);
+    if (!arr.includes(oid)) arr.push(oid);
+  };
+  unions.forEach((u) => {
+    if (!u.ugift || !u.p2 || spousesBy[u.p1]?.some((s) => s.id === u.p2)) return;
+    addMedforaelder(u.p1, u.p2);
+    addMedforaelder(u.p2, u.p1);
   });
 
   // Forældre pr. barn — KUN fra primær fødselsfamilie (første union), så et barn der
@@ -133,6 +145,7 @@ export function buildModel(db: Db): Model {
 
   const indexes: ModelIndexes = {
     spousesBy,
+    ...(Object.keys(medforaeldreBy).length ? { medforaeldreBy } : {}),
     childIdx,
     parentsByChild,
     childrenByUnion,

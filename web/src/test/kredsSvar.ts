@@ -96,6 +96,7 @@ export function kredsSvar(alt: Raekker, personId: Id): KredsRaekker | null {
     personer: alt.personer.filter((p) => alle.has(tekst(p.id)))
       .map((p) => ({ ...p, er_barn: p.er_barn || medlemmer.some((m) => tekst(m.person_id) === tekst(p.id) && BARN_ROLLER.has(rolleAf(m))) })),
     familiemedlemmer: medlemmer.filter((m) => familieIder.has(tekst(m.family_id)) && alle.has(tekst(m.person_id))),
+    ...(alt.ugifte_familier ? { ugifte_familier: alt.ugifte_familier.filter((f) => familieIder.has(tekst(f))) } : {}),
     samme_som: alt.samme_som.filter((k) => alle.has(tekst(k.alias)) && alle.has(tekst(k.canonical))),
     koordinater: alt.koordinater.filter((k) => alle.has(tekst(k.person_id)) || stifterRaekker.has(k)),
     postmarkeringer: alt.postmarkeringer.filter((r) => alle.has(tekst(r.subjekt_id)) && alle.has(tekst(r.objekt_id))),
