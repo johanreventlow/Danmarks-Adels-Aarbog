@@ -1,0 +1,18 @@
+{
+  "schema_version": "model-leverandoerer-1.0",
+  "kilder": {
+    "daa-1948-bardenfleth": {
+      "leverandoerer": ["anthropic"],
+      "liste_sha256": "639b5e40ee2bd85dca4a5d415d0cfaafb77e94c539e39c96a36f990eda4539a2",
+      "antal_tilladte": 90,
+      "antal_udelukkede": 6,
+      "koersel_godkendt": {
+        "dato": "2026-12-24",
+        "manifester": [
+          "4d941506d81b40cc07f0815156573ff000a915940fc333410d61a6312b44faa0",
+          "485eb0c02368611619155bfd913ff0c378227be3d3662efc0ba9f1c07f29c7f7"
+        ]
+      }
+    }
+  }
+}

@@ -246,6 +246,17 @@ Kun et design. Intet er ændret i databasen eller appen.
   både opdaterer dem, vi har, og opretter nye børn og ægtefæller i én import med ét ark.
 - Målt på Reventlow, som om kun stamtavlen fra 1939 fandtes: de seks lister ville give op til 80 nye personer, heraf 54 fra den første liste.
 
+## 2026-12-25 — Importvejen kan læse de ældre årbøger (Bardenfleth, DAA 1948)
+
+Intet er ændret i prod, og ingen slægt er importeret. Læsere og redaktører mærker intet.
+
+- Stamtavler delt i slægtled og flokke kan læses, deles op og føres gennem importen. De nye regler vælges i en udgaves profil; uden valget er importen af de tre
+  2018-20-slægter uændret.
+- Et årstal beviser kun, at en person er død, når teksten om det har en kendt form. Alt andet giver et kort. Personer, der kan leve i dag, sendes aldrig til en model og
+  kan hverken ses af gæster eller medlemmer.
+- Én person, der står to steder i bogen, bliver to poster, som er forbundet, så læseren ser én person.
+- Databaseændringerne er et [udkast](evidensbaseret-genimport/ny-udgave/README.md), prøvet i en engangsdatabase med opdigtede personer.
+
 ## 2026-12-24 — Importen af de tre nye slægter kan køres trin for trin (7b)
 
 Intet er ændret i prod, og importen er ikke startet. Læsere og redaktører mærker intet.

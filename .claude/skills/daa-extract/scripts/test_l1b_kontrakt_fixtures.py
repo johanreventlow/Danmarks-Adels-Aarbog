@@ -14,7 +14,7 @@ import byg_l1b_kontrakt_fixtures as fx  # noqa: E402
 
 def test_fixturerne_er_friske():
     bygget = fx.byg_alle()
-    assert set(bygget) == {fx.filnavn(k) for k in fx.KLASSER} and len(bygget) == 12
+    assert set(bygget) == {fx.filnavn(k) for k in fx.KLASSER} and len(bygget) == 13
     fundet = {f.name for f in fx.FIXTURER.glob("l1b-manifest-*.json")}
     assert fundet == set(bygget), "en fixture mangler eller er forældet: kør byg_l1b_kontrakt_fixtures.py"
     for navn, raa in bygget.items():

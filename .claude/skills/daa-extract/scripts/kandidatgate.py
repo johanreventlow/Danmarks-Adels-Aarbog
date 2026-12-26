@@ -54,6 +54,9 @@ KORT_SAMME_PERSON_RE = re.compile(r"kort_samme:(-?[1-9][0-9]{0,15})")
 #: `klynge:<persona_key>` (kun led B): ægtefællen er samme person som den af importens egne personer, hovedposten hører til. Uden nøgle
 #: kræver klynge i led B præcis én egen kandidat.
 KLYNGE_POST_RE = re.compile(r"klynge:(.+)")
+#: `samme_person:<person_id>` (kun led A, og kun når profilen har valgt en ældre udgaves regler): posten bliver sin egen person og forbindes med
+#: prod-kandidaten (samme_som). Gaten kender ikke profilen; byggeren afviser svaret uden valget, og kun arket viser det.
+SAMME_PERSON_RE = re.compile(r"samme_person:(-?[1-9][0-9]{0,15})")
 UDFALD = ("ny_person", "kort", "samme_klynge")
 STATUS_VENTER = "venter_paa_identitet"
 STATUS_KLAR = "identitet_klar"
@@ -80,6 +83,12 @@ def kort_samme_person(valg: Any) -> "int | None":
     return int(m.group(1)) if m else None
 
 
+def samme_person(valg: Any) -> "int | None":
+    """Prod-personens id i `samme_person:<person_id>`, ellers None."""
+    m = SAMME_PERSON_RE.fullmatch(valg) if isinstance(valg, str) else None
+    return int(m.group(1)) if m else None
+
+
 def klynge_post(valg: Any) -> "str | None":
     """Hovedpostens persona_key i `klynge:<persona_key>` (led B), ellers None (også for det nøgleløse `klynge`)."""
     m = KLYNGE_POST_RE.fullmatch(valg) if isinstance(valg, str) else None
@@ -100,6 +109,8 @@ def valg_gyldigt(valg: Any, klynge: "dict | None" = None, led: str = "A") -> boo
     if post is not None:
         return klynge is None or (led == "B" and any(post in c["persona_keys"] for c in klynge["egne_kandidater"]))
     person = kort_samme_person(valg)
+    if person is None and led == "A":
+        person = samme_person(valg)
     return person is not None and (klynge is None or any(c["person_id"] == person for c in klynge["prod_kandidater"]))
 
 
