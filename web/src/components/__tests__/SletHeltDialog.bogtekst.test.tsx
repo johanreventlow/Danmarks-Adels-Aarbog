@@ -149,7 +149,6 @@ it.each([
   ['en hændelse i ændringsloggen', logLinje('haendelse', { kan_daekkes: false })],
   ['en påstands loglinje', logLinje('assertion', { kan_daekkes: false, source_id: undefined })],
   ['et ændringssæts beskrivelse', linje({ grund: 'anden_oplysning', tabel: 'public.change_set', kolonne: 'summary', source_id: undefined, kan_daekkes: false })],
-  ['en linje uden feltet kan_daekkes', linje({ kan_daekkes: undefined })],
   ['en ubundet person, der ikke kan dækkes', linje({ grund: 'ubundet_person', persona_id: 'pers-1', kan_daekkes: false })],
 ])('%s har ingen dækvalg, men skal krydses af', async (_navn, l) => {
   setup(preview(bog({ kontrol: [l] })));
@@ -161,6 +160,28 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'Vis teksten i linje 1' }));
   await waitFor(() => expect(setFelt().disabled).toBe(false));
   fireEvent.click(setFelt()); expect(sletKnap().disabled).toBe(false);
+});
+const UVENTET = 'Databasen svarer ikke, som siden forventer. Profilen kan ikke slettes, før det er rettet.';
+it.each([
+  ['feltet mangler', linje({ kan_daekkes: undefined })],
+  ['feltet er null', linje({ kan_daekkes: null as unknown as boolean })],
+  ['feltet er en tekst', linje({ kan_daekkes: 'false' as unknown as boolean })],
+  ['en biografi uden kilde mangler feltet', logLinje('narrative', { source_id: undefined, kan_daekkes: undefined })],
+])('%s: hverken valg eller kryds, og der kan ikke slettes', async (_navn, l) => {
+  const p = setup(preview(bog({ kontrol: [l] })));
+  await screen.findByText(UVENTET);
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: SET })).toBeNull();
+  expect(screen.queryByText(IKKE_GODKENDT)).toBeNull();
+  expect(screen.queryByText(/mangler et svar/)).toBeNull();
+  await skrivId(); expect(sletKnap().disabled).toBe(true);
+  fireEvent.click(sletKnap()); expect(p.execute).not.toHaveBeenCalled();
+});
+it('en linje, der kun er oplysning, må gerne mangle feltet', async () => {
+  setup(preview(bog({ kontrol: [{ grund: 'intet_navn' }] })));
+  await screen.findByText(/intet navn at søge efter/);
+  expect(screen.queryByText(UVENTET)).toBeNull();
+  await skrivId(); expect(sletKnap().disabled).toBe(false);
 });
 it('en ældre udgave, der ikke kan dækkes, siger stadig, at en fortrydelse kan bringe teksten tilbage', async () => {
   setup(preview(bog({ kontrol: [logLinje('haendelse', { kan_daekkes: false })] })));

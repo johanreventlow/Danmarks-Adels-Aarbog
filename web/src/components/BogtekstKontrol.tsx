@@ -28,10 +28,9 @@ const FORKLARING: Record<string, string> = {
   intet_navn: 'Der er intet navn at søge efter, så kontrollisten kan mangle steder.',
 };
 
-// Databasen afgør med kan_daekkes, hvad der kan dækkes. Mangler feltet, kan linjen ikke dækkes. Grunde, der kun er oplysning,
-// har hverken valg eller kryds.
+// Databasen afgør med kan_daekkes, hvad der kan dækkes. Grunde, der kun er oplysning, har hverken valg eller kryds.
 const harValg = (l: BogKontrol) => !KUN_OPLYSNING.has(l.grund) && l.kan_daekkes === true;
-const ikkeDaekbar = (l: BogKontrol) => !KUN_OPLYSNING.has(l.grund) && l.kan_daekkes !== true;
+const ikkeDaekbar = (l: BogKontrol) => !KUN_OPLYSNING.has(l.grund) && l.kan_daekkes === false;
 // To særtilfælde har deres egen tekst: en biografi uden kilde, nu eller som ældre udgave i ændringsloggen.
 const udenKilde = (l: BogKontrol) => ikkeDaekbar(l) && l.source_id == null
   && (l.tabel === 'public.narrative' || (l.tabel === 'public.change_event' && l.pk?.tabel === 'narrative'));
@@ -43,6 +42,10 @@ const stabil = (x: unknown): string => x && typeof x === 'object'
   ? Array.isArray(x) ? `[${x.map(stabil).join(',')}]`
     : `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${stabil((x as Record<string, unknown>)[k])}`).join(',')}}`
   : JSON.stringify(x);
+// Mangler feltet, eller er det ikke sandt eller falsk, ved siden ikke, hvad databasen mener. Så kan intet kryds gøre ud for
+// et svar, og profilen kan ikke slettes.
+export const uventetSvar = (kontrol: BogKontrol[]): boolean =>
+  kontrol.some((l) => !KUN_OPLYSNING.has(l.grund) && typeof l.kan_daekkes !== 'boolean');
 export const ubesvarede = (kontrol: BogKontrol[], ladStaa: ReadonlySet<string>): number =>
   kontrol.filter((l) => (harValg(l) || skalSes(l)) && !ladStaa.has(stabil(l))).length;
 

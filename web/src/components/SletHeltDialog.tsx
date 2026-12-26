@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fetchKildetekstPreview, fetchKildetekstUddrag, fetchNavnILog, fetchPurgePreview, kildetekstFejl, purgeFejl, rensFejl, type BogFund, type BogUddrag, type BogValg, type DaekOpts, type KildetekstPreview, type NavnILog, type NavnILogFund, type PurgePreview, type PurgeResult, type RensGrund, type RensOpts } from '../data/personPurge';
-import { BogtekstAfsnit, ubesvarede } from './BogtekstKontrol';
+import { BogtekstAfsnit, ubesvarede, uventetSvar } from './BogtekstKontrol';
 import { T } from '../theme';
 
 const purgeLabels: Record<string, string> = {
@@ -245,7 +245,8 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
   };
   const done = result?.kind === 'completed';
   const manglerSvar = preview?.bogtekst ? ubesvarede(preview.bogtekst.kontrol, ladStaa) : 0;
-  const canDelete = !!preview && !loading && !busy && !done && !error && valgte.size === 0 && manglerSvar === 0
+  const uventet = !!preview?.bogtekst && uventetSvar(preview.bogtekst.kontrol);
+  const canDelete = !!preview && !loading && !busy && !done && !error && valgte.size === 0 && manglerSvar === 0 && !uventet
     && typedId === personId && preview.blokeringer.length === 0;
   const perform = async () => {
     if (!canDelete || !preview || writing.current) return;
@@ -339,6 +340,7 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
         {preview.levende_bruger && <p>Personen er selv bruger. Brugernavnet bliver stående ved de ændringer, personen har lavet, og er ikke med i søgningen.</p>}
         {preview.bogtekst && <>
           <p><b>Det, der står tilbage i bogens tekst, kan ikke findes igen, når profilen er slettet.</b></p>
+          {uventet && <p role="alert">Databasen svarer ikke, som siden forventer. Profilen kan ikke slettes, før det er rettet.</p>}
           {manglerSvar > 0 && <p>{manglerSvar === 1 ? '1 linje' : `${manglerSvar} linjer`} på kontrollisten mangler et svar, før du kan slette.</p>}
         </>}
         <label>Skriv personens id for at bekræfte
