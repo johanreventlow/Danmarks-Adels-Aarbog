@@ -17207,3 +17207,35 @@ BEGIN
 END
 $verify_fakta_laeseregel$;
 -- END-VERIFY fakta-laeseregel
+
+-- BEGIN-VERIFY slet-spaerring
+-- ===== #860 R39-56: forhåndsvisningen og den fortrydelige sletning bruger samme regel for, hvad der spærrer =====
+-- Læser kun kataloget. Hver fremmednøgle, der spærrer for en sletning (NO ACTION/RESTRICT), til en tabel, red_slet_person
+-- sletter fra, skal enten ryddes af red_slet_person eller stå i private.person_slet_spaerring. Ellers ender sletningen i en
+-- rå databasefejl. Adfærden prøves i tests/sql/test-slet-spaerring.sql.
+DO $slet_spaerring$
+DECLARE v_slet text; v_pv text; v_sp text; v_mangler text; v_f oid:=to_regprocedure('private.person_slet_spaerring(bigint)');
+BEGIN
+  IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — private.person_slet_spaerring mangler'; END IF;
+  SELECT regexp_replace(prosrc,'--[^\n]*','','g') INTO v_slet FROM pg_proc WHERE oid='public.red_slet_person(bigint)'::regprocedure;
+  SELECT regexp_replace(prosrc,'--[^\n]*','','g') INTO v_pv FROM pg_proc WHERE oid='public.red_slet_person_preview(bigint)'::regprocedure;
+  SELECT regexp_replace(prosrc,'--[^\n]*','','g') INTO v_sp FROM pg_proc WHERE oid=v_f;
+  IF strpos(v_slet,'private.person_slet_spaerring(p_person_id)')=0 OR strpos(v_pv,'private.person_slet_spaerring(p_person_id)')=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — sletningen og forhåndsvisningen bruger ikke samme regel'; END IF;
+  IF strpos(v_slet,'private.person_slet_spaerring(p_person_id)')<strpos(v_slet,'private.lock_identity_people') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — reglen skal læses efter låsen på personen'; END IF;
+  IF has_function_privilege('anon',v_f,'EXECUTE') OR has_function_privilege('authenticated',v_f,'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — klienterne kan kalde den interne regel'; END IF;
+  SELECT string_agg(DISTINCT c.conrelid::regclass::text,', ') INTO v_mangler
+    FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid
+   WHERE c.contype='f' AND c.confdeltype IN ('a','r')
+     AND c.confrelid IN ('public.person'::regclass,'public.narrative'::regclass,'public.fact'::regclass,'public.relation'::regclass,
+                         'public.assertion'::regclass,'public.person_external_id'::regclass)
+     AND v_slet !~ ('(FROM|UPDATE)\s+(public\.|private\.)?'||t.relname||'\M\s+(WHERE|SET)')
+     AND v_sp !~ ('\mFROM\s+private\.'||t.relname||'\M');
+  IF v_mangler IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slet-spaerring — % kan spærre for sletningen uden at stå i reglen', v_mangler
+      USING HINT='Ryd tabellen i red_slet_person, eller føj den til private.person_slet_spaerring og teksterne i packages/core/src/sletVej.ts'; END IF;
+  RAISE NOTICE 'OK: slet-spaerring — forhåndsvisningen og sletningen kender de samme spærringer';
+END $slet_spaerring$;
+-- END-VERIFY slet-spaerring

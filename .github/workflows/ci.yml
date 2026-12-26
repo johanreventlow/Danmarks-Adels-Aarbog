@@ -989,10 +989,10 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling og redaktion-etape2 er pensioneret
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2 og fakta-laeseregel er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
       # upgrade-test. To upgrade-tests af de nyeste blokke kører nedenfor: slaegt-samlet-622 på prods SQL efter
-      # PR #864 (import-maaling) og fakta-laeseregel på prods SQL efter PR #877 (redaktion-etape2).
+      # PR #864 (import-maaling) og slet-spaerring på prods SQL efter PR #915 (fakta-laeseregel).
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -1005,12 +1005,12 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # fe9be2c5 = main efter PR #864: prods SQL efter 23/12 §112.
         run: bash tests/sql/test-slaegt-samlet-622-upgrade.sh ci_slaegt_samlet_622 fe9be2c5d1c69e617b296feaa759f3a36b407ca2
-      - name: Læsereglen for fakta · opgradering fra prods skema, tilbagerulning og fuld verify
+      - name: Spærring for personsletning · opgradering fra prods skema, tilbagerulning og fuld verify (#860)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har.
         run: |
-          bash tests/sql/test-fakta-laeseregel-upgrade.sh ci_fakta_laeseregel
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_fakta_laeseregel_f -f tests/sql/test-fakta-laeseregel.sql
+          bash tests/sql/test-slet-spaerring-upgrade.sh ci_slet_spaerring
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_slet_spaerring_f -f tests/sql/test-fakta-laeseregel.sql
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
