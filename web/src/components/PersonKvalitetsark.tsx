@@ -7,7 +7,7 @@
 // Én grid-række = én fysisk person.id. Rows løber ALDRIG gennem collapseSameAs —
 // samme_som er read-only kontekst (Global Constraints), så to fysiske personer med
 // samme kanoniske person vises begge, uafhængigt af hinanden.
-import { memo, useDeferredValue, useMemo, useState, type CSSProperties } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link } from '../Link';
 import { T } from '../theme';
 import {
@@ -216,6 +216,9 @@ function linjerIArket(rows: PersonKvalitetsarkRow[], slaegter: readonly LaeserSl
     return egne.length ? [{ slaegt, koder: uniqueSorted(egne, (r) => (r.slaegt?.hele ? null : r.linje)) }] : [];
   });
 }
+
+const findesILinjer = (v: Linjefilter, grupper: Linjegruppe[]) => (v.slaegt == null && v.linje == null)
+  || grupper.some((g) => (g.slaegt?.id ?? null) === v.slaegt && (v.linje == null || g.koder.includes(v.linje)));
 
 function LinjefilterSelect({ grupper, value, onChange }: { grupper: Linjegruppe[]; value: Linjefilter; onChange: (v: Linjefilter) => void }) {
   const noegle = (slaegt: string | null, linje: string | null) => (slaegt == null && linje == null ? '' : `${slaegt ?? ''}|${linje ?? ''}`);
@@ -428,6 +431,9 @@ export function PersonKvalitetsark({ rows: raa, linjer = INGEN_LINJER, slaegter 
 
   const kilder = useMemo(() => uniqueSorted(rows, (r) => r.sourceTitel), [rows]);
   const linjegrupper = useMemo(() => linjerIArket(rows, slaegter), [rows, slaegter]);
+  // Findes valget ikke længere, ville listen være tom, mens filteret viser »Alle linjer«.
+  const linjeMangler = !loading && !findesILinjer(linjeFilter, linjegrupper);
+  useEffect(() => { if (linjeMangler) setLinjeFilter(ALLE_LINJER); }, [linjeMangler]);
 
   // rows kan være op til ~2000 lange, og sortKvalitetsark sammenligner med en Intl.Collator
   // pr. par — genberegnes derfor kun når filter-/sorteringsinput reelt ændrer sig, ikke ved

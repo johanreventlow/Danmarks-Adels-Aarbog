@@ -198,6 +198,19 @@ describe('PersonKvalitetsark — søgning, filtre, sortering, kolonner', () => {
     expect(screen.queryByText('Bent Eksempel')).toBeNull();
   });
 
+  test('findes den valgte linje ikke længere, er filteret nulstillet, og alle vises', () => {
+    const vis = (rows: ReturnType<typeof row>[]) => <PersonKvalitetsark rows={rows} {...baseProps} onSelect={vi.fn()} onOpenPerson={vi.fn()} />;
+    const anna = row({ personId: '1', navn: 'Anna Eksempel', linje: 'III' }), bent = row({ personId: '2', navn: 'Bent Eksempel', linje: 'V' });
+    const { rerender } = render(vis([anna, bent]));
+    const filter = screen.getByLabelText('Filtrér på slægt og linje') as HTMLSelectElement;
+    fireEvent.change(filter, { target: { value: '|V' } });
+    rerender(vis([anna]));
+    expect(screen.getByText('Anna Eksempel')).toBeTruthy();
+    expect(filter.value).toBe('');
+    rerender(vis([anna, bent]));
+    expect(screen.getByText('Anna Eksempel')).toBeTruthy(); // et gammelt valg vender ikke tilbage
+  });
+
   test('felt-filter vælger blandt de fire OCR-felter, og "Alle felter" nulstiller', () => {
     const rows = [
       row({ personId: '1', navn: 'HarNavnStatus', reviewStatus: { navn: 'rettet' } }),
