@@ -36,11 +36,11 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=a9497834dc7c3e65f21e21ecbafc2d824564b2dbda2581d0bd67d894844efa09
-SHA_FOER=1eaabf4abe64999f682daeaf09b257d8b3d5cdf5cb1f58d02886d774ddb24f48
+SHA_BLOK=cb4152ab3342754d86525fc31616965c52c67c9ff2878d43124e34c8dd5a281d
+SHA_FOER=8bd801037f44bd996693b7bff5e2dc1808f1ca0e80784ecabd6c5fe32bb7cc3f
 SHA_FORTRYD=1114f550cb3c52a462af3499c17149aa018554a148c285b4f834197d871f7c94
 SHA_GAEST=a6134f90c224de17ee7049b130a81625ba85b4cab83647e0af944ff05a470c73
-SHA_ENHED=f7cc6df310bc76bcdb85ac5368c8e6c6af3b4a61110670e1c4ecf82f64fa4f33
+SHA_ENHED=09821968dbd4492be628151df9f2cd6d695f23e9e081282f5f25884266f70547
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven: så længe kan læsere vente, og gæsten har 3 s
 VENTEDE_LAASE='laas_AccessExclusiveLock_assertion laas_AccessExclusiveLock_fact_stedform'

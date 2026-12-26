@@ -17387,11 +17387,11 @@ BEGIN
     RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — funktionen skal kunne udføres af anon og authenticated og ingen andre';
   END IF;
   -- Et udvalg; alle eksemplerne (tests/fixtures/kun-dato.json) prøves i test-vielse-tekst.sql.
-  FOREACH v_tekst IN ARRAY ARRAY['1670','18/11 1670','4. novbr. 1712','ca. 1670','før 1261','mellem 1670 og 1675','1670–1675','1670/71','1510 (?)','Gift ca. 1670'] LOOP
+  FOREACH v_tekst IN ARRAY ARRAY['1670','18/11 1670','4. novbr. 1712','ca. 1670','før 1261','mellem 1670 og 1675','1670–1675','1670-1770','1670/71','1699/1700','1510 (?)','Gift ca. 1670'] LOOP
     IF private.er_kun_dato(v_tekst) IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — datoen »%« genkendes ikke', v_tekst; END IF;
   END LOOP;
   FOREACH v_tekst IN ARRAY ARRAY[NULL,'','maj','f. 1670','f.1670','født 1670','d. 1670','død 1670','†1670','* 1670','falden 1670','† f. 1670','18/11 1670 med Eksempelbarn',
-      'Eksempelby 1670','1670 (Eksempelby)','18/11 1670 3/5 2010','010190-1234','4512345678','1990 og Jan 1995','1670, f. 1671',' 1670','1670 ',E'18/11 1670\n',E'1670\nEksempelbarn',E'18/11\u00A01670'] LOOP
+      'Eksempelby 1670','1670 (Eksempelby)','18/11 1670 3/5 2010','010190-1234','4512345678','1990 og Jan 1995','1670-1650','1670-1771','01.01.1990-1234','2045/1234','1670/72','1670, f. 1671',' 1670','1670 ',E'18/11 1670\n',E'1670\nEksempelbarn',E'18/11\u00A01670'] LOOP
     IF private.er_kun_dato(v_tekst) IS NOT FALSE THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — »%« regnes for kun en dato', v_tekst; END IF;
   END LOOP;
   FOR v_pol IN SELECT t.tabel, t.navn, t.rolle, t.ventet, pg_get_expr(p.polqual,p.polrelid) AS udtryk, p.polcmd, p.polpermissive, p.polroles

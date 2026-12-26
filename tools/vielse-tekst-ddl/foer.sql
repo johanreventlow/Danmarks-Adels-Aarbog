@@ -53,7 +53,10 @@ skjules AS MATERIALIZED (
   SELECT p_tekst IS NOT NULL AND length(p_tekst) <= 60
      AND (p_tekst ~* ('^' || par || '(?:(?:ca[.]|o[.]|omkr[.]|f[øØ]r|efter) )?' || dato || '$')
        OR p_tekst ~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
-                          || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || '))$'))
+                          || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || '))$')
+          AND CASE WHEN p_tekst ~ '[0-9]{3}/'
+                   THEN right((substring(p_tekst FROM '([0-9]{3,4})/')::int + 1)::text, CASE length(split_part(p_tekst, '/', 2)) WHEN 2 THEN 2 ELSE 4 END) = split_part(p_tekst, '/', 2)
+                   ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100 END)
     FROM (SELECT *, '(?:(?:' || dag || '(?:[.]? ' || maaned || ' |/' || nr || ' |[.]' || nr || '[.])|' || maaned || ' )?' || aar || '(?: ?[?]| ?[(][?][)])?)' AS dato
             FROM (SELECT '(?:(?:gift|viet|skilt) )?' AS par, '(?:0?[1-9]|[12][0-9]|3[01])' AS dag, '(?:0?[1-9]|1[0-2])' AS nr, '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})' AS aar,
                     '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'

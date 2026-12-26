@@ -11,6 +11,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   - tekst = [`gift`, `viet` eller `skilt`] + udtryk. Andre mærker (født, død, † …) kan handle om en anden og afvises.
   - udtryk = [`ca.`, `o.`, `omkr.`, `før` eller `efter`] dato · dato–dato · `mellem` dato `og` dato · `mellem` dag `og` dag måned år · år/år som 1670/71.
   - dato = dag måned år · dag/måned år · dag.måned.år · måned år · år, evt. med »?« eller »(?)«. Dag 1-31, måned 1-12 eller bogens navne og forkortelser, år 100-2099.
+  - Årene skal passe sammen: ved dato–dato og `mellem` … `og` … ligger det andet år 0-100 år efter det første, og i år/år er det andet år det næste (1670/71, 1670/1671, 1699/00).
+  - **Kendt rest:** to stigende tal inden for 100 år læses som årstal, og »maj 1990« kan ikke skelnes fra et navn med et årstal.
   - Eksemplerne i `tests/fixtures/kun-dato.json` er fælles: en udgave i et andet sprog prøves mod den samme fil.
 - **Uafhængig af importens ordliste** (`private.fact_create_har_sted`): den kan udvides, uden at det ændrer, hvad gæster ser.
 - **EXECUTE til `anon` og `authenticated` på `private.er_kun_dato(text)`:** politikkerne på `assertion` kræver det. Funktionen læser ingen data og kan ikke kaldes med navn, for
