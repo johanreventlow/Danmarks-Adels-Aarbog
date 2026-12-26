@@ -2,6 +2,54 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
+
+**Ikke merget.** Ligger i `livskrydstjek.py`, som ældre udgaver er fælles om. Ingen databaseændring.
+
+- **Problemet:** Modellens fødsels- og dødsår skrives kun som oplysning, når opdelingen læser det samme år. Dens læsning er stram for at beskytte dem, der kan leve, og siger
+  »ved ikke« ved ethvert ukendt ord efter årstallet. I Ahlefeldt-bogen stod 150 fødsler og 280 dødsfald derfor kun i teksten, uden at noget var forkert.
+- **Reglen:** Kan alle årstal i posten læses, og er de senest 1850, er året bekræftet, når mærket står præcis én gang i personens eget afsnit før vielsen, ingen anden er nævnt
+  før det, leddet har ét årstal uden tvivl eller interval, og modellens værdi står ordret om mærket. Et ord som »falden« tæller kun, når det åbner sit led, for ellers kan det
+  være en navngiven andens død. Et årstal, der ikke kan læses (»12/3 98«, »19I4«), stopper reglen, for det kan være sent. Et kors, opdelingen selv tvivler på, bekræftes aldrig.
+- **Review:** Et uafhængigt review (Claude) sagde nej til første udgave, fordi den kunne bekræfte »da Per Fiktiv døde 1651«. Eksemplerne er nu test. I Ahlefeldt-bogen fandt det
+  ingen forkert person og intet forkert år blandt første udgaves 225 datoer.
+- **Måling:** 206 datoer mere (89 fødsler og 117 dødsfald). Nyere poster læses som før; de datoer, der mangler, sættes i Redaktionen.
+
+## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
+
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (`private.foraelder_vielser`).
+
+- **Fejlen:** Var en forælder gift to gange, og kunne importen kun navngive den ene ægtefælle, blev hun mor til alle børnene, også når bogen ikke siger, hvilket ægteskab de er af. Vielsen uden brugbart navn har ingen parter og blev derfor ikke talt.
+- **Reglen:** Alle ikke-afviste vielser i forælderens post tælles. Er der mere end én, og siger bogen ikke hvilken, får barnet kun den kendte forælder, og moderen kan vælges i Redaktionen.
+- **Måling:** I den hele Ahlefeldt-bog skifter 12 børn i to flokke fra en mor, bogen ikke angiver, til ingen mor. Ingen andre børn ændres. Den opdigtede 1929-bog har fået en post, der er rød uden rettelsen.
+- **Kendte begrænsninger:** (1) Tager modellen ægtefællens eget andet ægteskab i en parentes med, tæller det også; børnene mister da moderen, men får aldrig en forkert. (2) Er en vielse slet ikke læst, og svarer redaktøren »ja, et ægteskab« på dækningskortet, får børn uden overskrift stadig den læste ægtefælle. Ahlefeldt har ingen af delene for poster med børn uden overskrift: de tre poster med et ulæst sted og ni sådanne børn er alle hustruens eget senere ægteskab. En regel, der altid fjernede moderen ved et ulæst sted, ville tage den rigtige mor fra dem.
+- **Den almindelige vej i prod** (`public.red_apply_reimport_family_create` uden profilvalget `mor_af_overskrift`) har samme hul og er ikke rettet her.
+
+## FORESLÅET: importen leder kun efter en ægtefælle at genbruge, når kilden har en tekstrevision (2026-12-25)
+
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (»Hastighed«).
+
+- **Problemet:** `private.write_relation_persona` ledte ved hvert ægteskab efter en ægtefælle, der kunne genbruges efter en tekstrevision, og læste alle påstande
+  igen for hver ægtefælle, der allerede var skrevet. Tiden voksede med kvadratet på antallet. I prøven med Ahlefeldts 1.380 poster tog hvert ægteskab
+  10 sekunder efter 300 og ville have holdt én transaktion åben i timer.
+- **Rettelsen:** opslaget køres kun, når kilden har en påstand, der er forældet af en tekstrevision. Betingelsen er et led i opslagets egen, så svaret er
+  uændret. Trinnets 725 ægtefæller tager nu under 2½ minut.
+- **Hvem det rammer:** alle udgaver. Den var for lille til at ses ved importen af Walstorp, Muggele og Revenfeld.
+- **Dækning:** `test-relation-persona-reuse.sql` og de øvrige importtests er grønne med og uden rettelsen.
+
+## FORESLÅET: en titel midt i ægtefællens navn tages ud, når en ældre udgave importeres (2026-12-25)
+
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger som D10 i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql`.
+
+- **Problemet:** de ældre årbøger skriver »Else Baronesse von Prøve«. Importen opretter ingen med en titel som navn, så ægtefællen skulle oprettes i hånden, og
+  børnene manglede så længe den ene forælder. Det gælder 76 af 827 vielser i Ahlefeldt og syv i Bardenfleth.
+- **Reglen:** præcis ét adelstitelord midt i navnet tages ud, så personen hedder »Else von Prøve«. Er der to titler, står titlen først eller sidst, eller
+  rummer navnet »til«, »og«, »af«, en fyrstetitel eller en stillingsbetegnelse, parkeres ægtefællen som hidtil. Den gælder kun kilder med den klassiske vielsesform; andre udgaver er uændrede.
+- **Bogens ord bevares:** omtalen i kildelaget er stadig ordret. Navnets bevis bærer en egen regel (`relationspersona-navn-v2`) og det udeladte ord.
+- **Virkningen** på hele Ahlefeldt: 71 navne bliver brugbare, set igennem enkeltvis, og 31 ægtefæller er tilbage til Redaktionen.
+- **Ændrer** Bardenfleths kendte grænse fra samme dato (importen opretter ingen med en titel i navnet), hvis de henter ændringen ind.
+- **Fravalgt:** et script, der opretter ægtefællerne gennem Redaktionens funktioner bagefter. Det ville gå uden om importens kontrol af dubletter, levende og kilde.
+
 ## BESLUTTET: læsereglen for fakta følger konklusionens status, og anon får EXECUTE på én private-funktion (2026-12-25)
 
 - Et faktum, hvis konklusion er `tilbagetrukket`, læses kun af redaktøren. Påstande, konklusion, kilder og noter arver reglen. Projektejeren har godkendt målet.
