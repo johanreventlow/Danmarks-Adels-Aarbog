@@ -87,6 +87,8 @@ type StoryDraft = {
   uafklaret?: boolean;
   /** Teksten er gemt, men den ændrede kildeliste er ikke. */
   kilderMangler?: boolean;
+  /** Historien er gemt, men uden sit nye id her: kilderne kan kun gemmes fra listen. */
+  gemtUdenId?: boolean;
 };
 
 // Tomme standardværdier med fast identitet (så memoiseringer ikke genberegnes ved hver render).
@@ -978,11 +980,16 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         onClose={() => { setPending(null); svarHverv(false); }}
         // Et fejlet gem kan være nået frem, uden at svaret kom tilbage: spørg databasen, hvad der står.
         onError={() => { if (pending?.art === 'setPrivat') genhentPrivat(); }}
-        onUafklaret={() => {
-          if (pending?.art === 'opretStory' || pending?.art === 'redigerStory' || pending?.art === 'setStoryKilder') {
+        onUafklaret={(gemt) => {
+          if (gemt && pending?.art === 'opretStory') {
+            setStoryEditor((d) => (d?.kilder.length ? { ...d, uafklaret: false, gemtUdenId: true } : null));
+          } else if (pending?.art === 'opretStory' || pending?.art === 'redigerStory' || pending?.art === 'setStoryKilder') {
             setStoryEditor((d) => d && { ...d, uafklaret: true });
           }
-          if (pending?.art === 'opretFakta' && pending.felt === addFelt) setAddUafklaret(true);
+          if (pending?.art === 'opretFakta' && pending.felt === addFelt) {
+            setAddUafklaret(!gemt);
+            if (gemt) { setAddFelt(null); setAddScratch({ vaerdi: '', kilde: '' }); }
+          }
           if (pending?.art === 'tilfoejEmbede') {
             hvervSvar.current?.afvis(new Error('Vi fik intet svar. Gem igen: står hvervet der allerede, bliver det ikke gemt to gange.'));
             hvervSvar.current = null;
@@ -1068,7 +1075,11 @@ function StoryEditorSheet({ draft, sources, skjult, onChange, onClose, onGem }: 
             <Pressable onPress={onClose}><BtnLabel color={Colors.inkMuted}>Luk</BtnLabel></Pressable>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled">
-            {draft.uafklaret ? (
+            {draft.gemtUdenId ? (
+              <Body size={12} color={Colors.danger} style={{ marginBottom: 8 }}>
+                Historien er gemt, men kilderne her er ikke gemt. Notér dem, luk, og åbn historien fra listen for at tilføje dem.
+              </Body>
+            ) : draft.uafklaret ? (
               <Body size={12} color={Colors.danger} style={{ marginBottom: 8 }}>
                 Vi fik intet svar. Se efter på listen, om historien er der, før du gemmer igen. Er den der, så kontrollér kilderne.
               </Body>
@@ -1118,7 +1129,7 @@ function StoryEditorSheet({ draft, sources, skjult, onChange, onClose, onGem }: 
               onPress={() => onChange({ ...draft, kilder: [...draft.kilder, { sourceId: Number(sources[0].id), side: '' }] })}>
               <BtnLabel color={Colors.bordeaux}>+ Kilde</BtnLabel>
             </Pressable>
-            <Pressable disabled={!draft.tekst.trim()} style={[storySheetStyles.saveButton, !draft.tekst.trim() && { opacity: 0.45 }]} onPress={onGem}>
+            <Pressable disabled={!draft.tekst.trim() || draft.gemtUdenId} style={[storySheetStyles.saveButton, (!draft.tekst.trim() || draft.gemtUdenId) && { opacity: 0.45 }]} onPress={onGem}>
               <BtnLabel color="#fff">Gem historie</BtnLabel>
             </Pressable>
           </ScrollView>

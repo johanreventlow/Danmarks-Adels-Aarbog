@@ -176,7 +176,7 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
       </View>
     </Modal>
     <SkrivePreviewSheet change={pending} onClose={() => setPending(null)} onApplied={efterOpret}
-      onUafklaret={() => { setUafklaret(true); void genindlaesRedaktion(undefined, { uafklaret: true }); }} />
+      onUafklaret={(gemt) => { if (gemt) { nulstil(); onClose(); } else setUafklaret(true); void genindlaesRedaktion(undefined, { uafklaret: true }); }} />
     </>
   );
 }

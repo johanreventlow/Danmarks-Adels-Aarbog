@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { buildRpcCall, describeCall, erUafklaret, oversaetFejl, submitChange, type Change } from '../../data/redaktionWrite';
+import { GemtUdenSvarFejl } from '../../data/handling';
 import { useStore } from '../../store/useStore';
 import { Border, Colors, Radius } from '../../theme/tokens';
 import { BtnLabel, Mono, Serif } from '../Typography';
@@ -12,19 +13,22 @@ export function SkrivePreviewSheet({ change, onClose, onApplied, onError, onUafk
   // Ekstra hook (additiv, ingen ændring for eksisterende kaldere): rå fejlbesked,
   // før dansk oversættelse — bruges fx til at genkende DB-RAISE-mønstre (fortryd-konflikt).
   onError?: (rawMessage: string) => void;
-  // Arket lukkes, efter at et kald ikke fik svar: kalderen henter igen. Kaldes før onClose.
-  onUafklaret?: () => void;
+  // Arket lukkes, efter at et kald ikke fik svar: kalderen henter igen. Kaldes før onClose. gemt: opslaget viste, at det står i
+  // databasen, så formularen må ikke blive stående, som om det var uvist.
+  onUafklaret?: (gemt: boolean) => void;
 }) {
   const dryRun = useStore((s) => s.dryRun);
   const [status, setStatus] = useState<'idle' | 'busy' | 'ok' | 'err'>('idle');
   const [fejl, setFejl] = useState<string | null>(null);
   // Bliver stående, til ændringen er gemt eller skiftet: afvises et nyt forsøg, er det første kald stadig uafklaret.
   const [uafklaret, setUafklaret] = useState(false);
+  const [gemtUdenSvar, setGemtUdenSvar] = useState(false); // gemt, men kalderen fik ikke det nye id: intet at prøve igen
 
   useEffect(() => {
     setStatus('idle');
     setFejl(null);
     setUafklaret(false);
+    setGemtUdenSvar(false);
   }, [change]);
 
   if (!change) return null;
@@ -43,13 +47,14 @@ export function SkrivePreviewSheet({ change, onClose, onApplied, onError, onUafk
       const raw = e instanceof Error ? e.message : String(e);
       setFejl(oversaetFejl(raw));
       setStatus('err');
-      if (erUafklaret(raw)) setUafklaret(true);
+      if (e instanceof GemtUdenSvarFejl) setGemtUdenSvar(true);
+      if (e instanceof GemtUdenSvarFejl || erUafklaret(raw)) setUafklaret(true);
       onError?.(raw);
     }
   }
 
   const seEfter = uafklaret && status !== 'busy';
-  const lukArket = () => { if (uafklaret) onUafklaret?.(); onClose(); };
+  const lukArket = () => { if (uafklaret) onUafklaret?.(gemtUdenSvar); onClose(); };
 
   const btnLabel = seEfter
     ? 'Luk og se efter'
@@ -91,7 +96,7 @@ export function SkrivePreviewSheet({ change, onClose, onApplied, onError, onUafk
         >
           <BtnLabel color="#fff">{btnLabel}</BtnLabel>
         </Pressable>
-        {status !== 'busy' ? (
+        {status !== 'busy' && !gemtUdenSvar ? (
           <Pressable style={styles.cancelBtn} onPress={seEfter ? run : onClose}>
             <BtnLabel color={Colors.inkSecondary}>{seEfter ? 'Prøv igen' : 'Annullér'}</BtnLabel>
           </Pressable>

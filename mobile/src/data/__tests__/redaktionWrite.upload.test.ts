@@ -2,9 +2,9 @@ const events: string[] = [];
 
 jest.mock('../../lib/supabase', () => ({
   supabase: {
-    rpc: jest.fn(async (fn: string) => {
+    rpc: jest.fn((fn: string) => {
       events.push(`rpc:${fn}`);
-      return { data: fn === 'red_upload_media' ? 91 : null, error: null };
+      return Object.assign(Promise.resolve({ data: fn === 'red_upload_media' ? 91 : null, error: null }), { setHeader() { return this; } });
     }),
   },
 }));

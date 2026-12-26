@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { FetchError } from 'expo/src/winter/fetch/FetchErrors';
 
 const mockRpc = jest.fn();
-jest.mock('../../lib/supabase', () => ({ supabase: { rpc: (...a: unknown[]) => mockRpc(...a) } }));
+jest.mock('../../lib/supabase', () => ({ supabase: { rpc: (...a: unknown[]) => Object.assign(Promise.resolve(mockRpc(...a)), { setHeader() { return this; } }) } }));
 
 import { erUafklaret, oversaetFejl, oversaetLaeseFejl, submitChange } from '../redaktionWrite';
 
