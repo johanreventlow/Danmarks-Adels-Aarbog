@@ -32057,6 +32057,12 @@ BEGIN
       -- En dækket overskrifts element findes på kvitteringen; godkendelsen har det samme element_id.
       UNION ALL SELECT h.source_id,substr(h.element_id,strpos(h.element_id,':')+1),true FROM haendelse h WHERE h.element_id LIKE 'header-evidence:%'
         AND h.payload#>>'{result_receipt,observation_id}' IN (SELECT c.pk->>'id' FROM jsonb_to_recordset(v) c(tabel text,pk jsonb) WHERE c.tabel='private.source_observation')) n(source_id,noegle,helt)),
+  -- Et valgt sted i en forekomst uden godkendt kobling eller uden for posten: kopierne findes på forekomstens egen nøgle (importens
+  -- element_id), når de har dens tekst eller en udgave af den. En kopi med en anden tekst hører til en anden forekomst.
+  valgt AS MATERIALIZED (SELECT DISTINCT g.source_id,substr(o.occurrence_key,strpos(o.occurrence_key,':')+1) AS noegle,x.tekst FROM jsonb_to_recordset(p_fund) f(tabel text,pk jsonb)
+      LEFT JOIN private.source_observation_text t ON t.id=CASE WHEN f.tabel='private.source_observation_text' THEN (f.pk->>'id')::uuid END LEFT JOIN private.source_observation b ON b.id=CASE f.tabel WHEN 'private.source_observation' THEN (f.pk->>'id')::uuid ELSE t.observation_id END AND b.observation_kind NOT LIKE 'header%'
+      JOIN private.source_record_occurrence o ON o.id=CASE f.tabel WHEN 'private.source_record_occurrence' THEN (f.pk->>'id')::uuid ELSE b.occurrence_id END JOIN private.source_rendition g ON g.id=o.rendition_id AND g.source_id=ANY(v_kilder)
+      CROSS JOIN LATERAL (SELECT o.verbatim_text UNION SELECT y.verbatim_text FROM private.source_observation y WHERE y.occurrence_id=o.id AND y.parent_observation_id IS NULL UNION SELECT z.verbatim_text FROM private.source_observation y JOIN private.source_observation_text z ON z.observation_id=y.id WHERE y.occurrence_id=o.id) x(tekst)),
   kilde AS MATERIALIZED (SELECT source_id,array_agg(noegle) FILTER (WHERE helt) AS helt,array_agg(noegle) FILTER (WHERE NOT helt) AS tekst FROM noegle GROUP BY 1),
   godkendelse AS MATERIALIZED (
     SELECT 'private.reimport_authorization' AS tabel,a.id,a.source_id,a.authorized_elements AS v FROM private.reimport_authorization a WHERE a.source_id=ANY(v_kilder)
@@ -32071,7 +32077,8 @@ BEGIN
         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(x.value->'dispositioner')='array' THEN x.value->'dispositioner' END) WITH ORDINALITY d(value,nr)
       UNION ALL SELECT ARRAY[(x.nr-1)::text],x.value->>'element_id',x.value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g.v)='array' THEN g.v END) WITH ORDINALITY x(value,nr)) e),
   -- OFFSET 0: ellers regnes nøglerne ud flere gange for hvert element.
-  ramt AS MATERIALIZED (SELECT e.*,coalesce(n.k && k.helt,false) AS helt FROM element e JOIN kilde k ON k.source_id=e.source_id CROSS JOIN LATERAL (SELECT private.bogtekst_element_noegler(e.element_id,e.v) AS k OFFSET 0) n WHERE n.k && k.helt OR n.k && k.tekst),
+  ramt AS MATERIALIZED (SELECT e.*,coalesce(n.k && k.helt,false) AS helt FROM element e LEFT JOIN kilde k ON k.source_id=e.source_id CROSS JOIN LATERAL (SELECT private.bogtekst_element_noegler(e.element_id,e.v) AS k OFFSET 0) n WHERE n.k && k.helt OR n.k && k.tekst
+      OR EXISTS (SELECT 1 FROM valgt x WHERE x.source_id=e.source_id AND x.noegle=ANY(n.k) AND coalesce(coalesce(e.v->>'verbatim_text',e.v#>>'{narrative,text}')=x.tekst,true))),
   -- Kun hændelsen har kvitteringen, der siger, hvilken fortolkning en påstand blev til; godkendelsen har det samme element_id.
   krav AS MATERIALIZED (SELECT DISTINCT h.source_id,h.element_id,c.value->>'claim_id' AS claim FROM haendelse h CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h.payload#>'{result_receipt,claims}')='array' THEN h.payload#>'{result_receipt,claims}' END) c
       WHERE c.value->>'interpretation_key'=ANY(v_fort::text[])),
@@ -32082,7 +32089,7 @@ BEGIN
        SELECT tabel,to_jsonb(id) AS id,source_id,'authorized_elements' AS rod,v FROM godkendelse UNION ALL SELECT tabel,to_jsonb(id),source_id,'payload',payload FROM haendelse
        UNION ALL SELECT 'private.reimport_authorization',to_jsonb(id),source_id,'import_metadata',import_metadata FROM private.reimport_authorization WHERE source_id=ANY(v_kilder)) g
      JOIN (SELECT source_id,'[":]('||string_agg(DISTINCT regexp_replace(noegle,'([^[:alnum:]])','\\\1','g'),'|')||')\\*"' AS udtryk FROM (
-         SELECT source_id,noegle FROM noegle UNION ALL SELECT source_id,substr(element_id,strpos(element_id,':')+1) FROM krav) n GROUP BY 1) n ON n.source_id=g.source_id
+         SELECT source_id,noegle FROM noegle UNION ALL SELECT source_id,noegle FROM valgt UNION ALL SELECT source_id,substr(element_id,strpos(element_id,':')+1) FROM krav) n GROUP BY 1) n ON n.source_id=g.source_id
      -- Kun en værdi med sådan en tekst gennemgås led for led: en godkendelse af en hel liste har titusindvis af led og som regel ingen.
      CROSS JOIN LATERAL private.bogtekst_manifester(g.v) b WHERE jsonb_path_exists(g.v,'strict $.** ? (@.type() == "string" && @ like_regex "^\\s*[\\[{]")') AND b.tekst ~ n.udtryk),
   -- En fortrudt imports kopier af de rækker, den slettede. Personens egne findes på det person-id, personaen var koblet til.

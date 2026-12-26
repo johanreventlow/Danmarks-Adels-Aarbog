@@ -101,6 +101,7 @@ Grundene er en lukket liste, og hver har sine valg ud over at lade stedet stå:
 | `fri_tekst`, `navn_for_almindeligt`, `intet_navn`, `navn_ikke_soegt` | kun oplysning |
 
 »Dæk stedet« gælder **én position** fra linjen, ikke alle træf i feltet: i broderens post kan samme navn også være hans eget mellemnavn. Vælges et sted i en post, regnes posten som berørt, så dens kopier i hændelser og godkendelser følger 3c.
+Har forekomsten ikke en godkendt post, eller er stedet uden for posten, findes kopierne på forekomstens egen nøgle (importens element) og følger med, når de har forekomstens tekst eller en udgave af den.
 
 ### 3c. Stederne
 
@@ -204,7 +205,8 @@ Alt med opdigtede personer i en syntetisk testbase:
 12. **Andet review (2026-12-26).** Hvert fund er en fast test: skrivemåderne ovenfor, en egen post i en anden liste, når fornavnet står mange steder, en afvist og en rettet forbindelse, et navn kun i en ældre udgave. I bevis 11 må et antal kun forklare et sted med ét fornavn og hverken
    fødselsår, andet fornavn eller andet slægtsnavn.
 13. **Forekomst og post.** Med en andens sætning foran posten, med en rettet post, med en helt anden tekst og med en overskrift: forekomsten er uændret uden valg, linjen har de rigtige pladser, og kun det valgte sted dækkes.
-14. **Kun mærkede kilder.** For hver tabel, der kan vælges, både som den står og i ændringsloggen: det samme valg dækker, når rækkens kilde er mærket, og intet, når den ikke er.
+14. **Kopierne følger et valgt sted**, også uden en godkendt kobling og uden for posten. En kopi med en anden tekst eller en anden nøgle er uændret.
+15. **Kun mærkede kilder.** For hver tabel, der kan vælges, både som den står og i ændringsloggen: det samme valg dækker, når rækkens kilde er mærket, og intet, når den ikke er.
 
 Ændringen i prod kræver sit eget ja, efter en prøve på en lokal kopi.
 

@@ -3104,6 +3104,37 @@ END $$;
 CREATE FUNCTION pg_temp.r_overskrift_med_rest() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.overskriftens('Zvitas linje. Zaxaria Zvita, f. 1730.','████████████. Zaxaria Zvita, f. 1730.',true) $$;
 CREATE FUNCTION pg_temp.r_overskrift_anden_tekst() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.overskriftens('Zaxaria Zvita, f. 1730.','Zaxaria Zvita, f. 1730.',true) $$;
 CREATE FUNCTION pg_temp.r_overskrift_ens() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.overskriftens('Zvitas linje','████████████',false) $$;
+-- Importens egne kopier af en forekomst (hændelse og godkendelse) følger et valgt sted, også når posten ikke har en godkendt kobling, eller
+-- stedet er uden for posten. En kopi under samme nøgle med en anden tekst hører til en anden forekomst og bliver.
+CREATE FUNCTION pg_temp.kopi(p_noegle text,p_tekst text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE e jsonb:=jsonb_build_object('source_id',bogtekst_test.id('liste1'),'source_record_key',p_noegle,'verbatim_text',p_tekst);
+BEGIN
+  PERFORM pg_temp.uden_triggere(format('INSERT INTO private.reimport_event(batch_id,element_id,operation,source_record_key,payload,after_sha256) SELECT id,%1$L,''source_evidence'',%2$L,%3$L,repeat(''a'',64) FROM private.reimport_batch WHERE source_id=%4$s ORDER BY id LIMIT 1 OFFSET (SELECT count(*) FROM private.reimport_event WHERE element_id=%1$L)',
+      'source-evidence:'||p_noegle,p_noegle,e,bogtekst_test.id('liste1'))),
+    pg_temp.uden_triggere(format('INSERT INTO private.reimport_authorization SELECT (jsonb_populate_record(a,jsonb_build_object(''id'',gen_random_uuid(),''nonce'',gen_random_uuid(),''manifest_sha256'',encode(sha256(convert_to(%L,''UTF8'')),''hex''),''authorized_elements'',%L::jsonb,''import_metadata'',%L::jsonb))).* FROM private.reimport_authorization a WHERE source_id=%s ORDER BY id LIMIT 1',
+      p_noegle||p_tekst,jsonb_build_object('source-evidence:'||p_noegle,e,'narrative-publish:'||p_noegle,jsonb_build_object('source_record_key',p_noegle,'narrative',jsonb_build_object('text',p_tekst))),
+      jsonb_build_object('manifest_text',jsonb_build_object('operations',jsonb_build_array(e))::text),bogtekst_test.id('liste1')));
+END $$;
+CREATE FUNCTION pg_temp.kopier(p_noegle text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT string_agg(DISTINCT t,' || ' ORDER BY t) FROM (SELECT payload->>'verbatim_text' FROM private.reimport_event WHERE element_id='source-evidence:'||p_noegle
+    UNION ALL SELECT x.t FROM private.reimport_authorization a CROSS JOIN LATERAL (VALUES (a.authorized_elements#>>ARRAY['source-evidence:'||p_noegle,'verbatim_text']),(a.authorized_elements#>>ARRAY['narrative-publish:'||p_noegle,'narrative','text'])) x(t) WHERE a.authorized_elements ? ('source-evidence:'||p_noegle)) x(t) $$;
+CREATE FUNCTION pg_temp.kopi_foelger(p_kobling text,p_foran text,p_tekst text,p_hel boolean) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v uuid:=pg_temp.ny_post('R#1',p_tekst,p_foran); v_pk jsonb:=jsonb_build_object('id',pg_temp.helpost(v)); v_l jsonb; v_f text;
+BEGIN
+  PERFORM pg_temp.kopi('R#1',p_foran||p_tekst),pg_temp.kopi('R#1','En anden udgave om Zaxaria.'),pg_temp.kopi('R#9',p_foran||p_tekst);
+  IF p_kobling='foreslået' THEN PERFORM pg_temp.foreslaaet(v); ELSIF p_kobling='ingen' THEN PERFORM pg_temp.uden_triggere(format('DELETE FROM private.source_record_anchor_event WHERE source_record_id=%L',v)),
+    pg_temp.uden_triggere('UPDATE private.source_record_occurrence SET occurrence_key=''source-evidence:R#1'' WHERE occurrence_key=''R#1'''); END IF;   -- skriverens form
+  SELECT k INTO v_l FROM pg_temp.kontrol() k WHERE k->>'source_record_id'=v::text OR k->'pk'=v_pk;
+  IF v_l IS NULL THEN RETURN 'ingen linje'; END IF;
+  v_f:=pg_temp.vaelg(CASE WHEN p_hel THEN v_l-'steder' ELSE v_l END);
+  IF v_f IS NULL AND EXISTS (SELECT 1 FROM private.reimport_authorization WHERE authorized_elements ? 'source-evidence:R#1' AND import_metadata::text ~ 'Zaxaria') THEN v_f:='manifestet er ikke dækket'; END IF;
+  RETURN coalesce(v_f,pg_temp.ens('en anden posts kopi',pg_temp.kopier('R#9'),p_foran||p_tekst),pg_temp.ens('kopierne',pg_temp.kopier('R#1'),(SELECT string_agg(t,' || ' ORDER BY t) FROM (VALUES (repeat('█',char_length(p_foran||p_tekst))),('En anden udgave om Zaxaria.')) x(t))));
+END $$;
+CREATE FUNCTION pg_temp.r_kopi_foreslaaet_sted() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.kopi_foelger('foreslået','','Xylo Beta. Gudsøn af Zaxaria Zvita, f. 1730.',false) $$;
+CREATE FUNCTION pg_temp.r_kopi_foreslaaet_hel() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.kopi_foelger('foreslået','','Xylo Beta. Gudsøn af Zaxaria Zvita, f. 1730.',true) $$;
+CREATE FUNCTION pg_temp.r_kopi_foreslaaet_foran() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.kopi_foelger('foreslået','Yrsa Omega i Vesterby. ','Xylo Beta. Gudsøn af Zaxaria Zvita, f. 1730.',false) $$;
+CREATE FUNCTION pg_temp.r_kopi_uden_kobling() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.kopi_foelger('ingen','','Xylo Beta. Gudsøn af Zaxaria Zvita, f. 1730.',false) $$;
+CREATE FUNCTION pg_temp.r_kopi_uden_for_posten() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.kopi_foelger('godkendt','Yrsa. Zaxaria Zvita i Vesterby. ','Xylo Beta.',false) $$;
 CREATE FUNCTION pg_temp.r_foreslaaet_kobling() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_p uuid:=pg_temp.ny_post('R#1','Zaxaria Zvita Malurthøj, f. 1730.'); v_h uuid:=pg_temp.helpost(v_p); v_f text;
 BEGIN
@@ -3435,7 +3466,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 71 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 76 ELSE 11 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif
