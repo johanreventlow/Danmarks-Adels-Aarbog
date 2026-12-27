@@ -30,8 +30,9 @@ import kort_ark  # noqa: E402
 from bogimport import HER, REPO, S, Bogimport, Stop, ims, krav, laes, ric, sha, skriv, skriv_json  # noqa: E402
 from proeveimport import Proeve  # noqa: E402
 
-#: Projektejerens ja til at skrive i prod, også til vejen tilbage.  Må først åbnes, når skjul og fortryd er bevist for bogens egen nøgle.  Åbningen er
-#: lokal og committes ikke; linjen tæller ikke med i kodens sum.
+#: Projektejerens ja til at skrive i prod.  Må først åbnes, når skjul og fortryd er bevist for bogens egen nøgle, og `prod --foer` er grøn.  Åbningen er
+#: lokal og committes ikke; linjen tæller ikke med i kodens sum.  Vejen tilbage (skjul og fortryd) venter ikke på den: åbningen forsvinder ved skift af
+#: arbejdsmappe, og en import, der er i prod, skal altid kunne tages tilbage.  Den kræver stadig --jeg-mener-det, den rigtige base og import og et ja.
 PROD_SKRIVNING_TILLADT = False
 #: Så længe må et skrivetrin højst have taget på kopien, medmindre facit har en aftalt tid for det.
 LANGT_TRIN_SEK = 300
@@ -158,7 +159,6 @@ class Bogstart(Bogimport):
     def udsted(self, trin: str, manifest: Path, preview: str) -> dict:
         """Det sidste før hver skrivning."""
         if trin in ims.TILBAGE:
-            tjek_prod_vagt(self.prod)
             return super().udsted(trin, manifest, preview)
         self.tjek_foer_skrivning()
         krav(self.sprunget().get(trin) == self.f["sprunget"].get(trin), "BOG_POST_SPRUNGET", f"{trin} springer noget andet over end i prøven; intet er skrevet i trinnet")
@@ -304,7 +304,7 @@ def main(argv: "list[str] | None" = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
     try:
-        if skriver:
+        if skriver and not tilbage:
             tjek_prod_vagt(prod)
         sti = bi.facit_sti(a.bog)
         krav(tilbage or a.status or sti.is_file(), "BOG_FACIT", "der er intet facit ved bogfilen; det skrives af proeveimport.py --facit")

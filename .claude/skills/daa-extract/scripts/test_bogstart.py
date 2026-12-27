@@ -120,7 +120,10 @@ def test_prod_vagten_er_lukket_i_repoet():
     assert linjer == [f"{bi.PROD_VAGT} = False"] and bs.PROD_SKRIVNING_TILLADT is False
 
 
-@pytest.mark.parametrize("trin", bs.SKRIVER)
+FREM = [t for t in bs.SKRIVER if t not in ("skjul", "fortryd")]
+
+
+@pytest.mark.parametrize("trin", FREM)
 def test_hvert_skrivetrin_i_prod_er_spaerret(verden, monkeypatch, capsys, trin):
     for x in ims.VAGTER:
         monkeypatch.setattr(ims.ric, x, True)
@@ -131,7 +134,7 @@ def test_hvert_skrivetrin_i_prod_er_spaerret(verden, monkeypatch, capsys, trin):
 
 def test_spaerringen_gaelder_ogsaa_uden_om_main(verden, capsys):
     b = verden.start()
-    for f, *a in ((b.udsted, "s5", verden.manifest, "p"), (b.udsted, "skjul", verden.manifest, "p"), (b.udsted, "fortryd", verden.manifest, "p"), (b.kaede, "l1b", verden.manifest), (b.tjek_foer_skrivning,)):
+    for f, *a in ((b.udsted, "s5", verden.manifest, "p"), (b.udsted, "udgiv", verden.manifest, "p"), (b.kaede, "l1b", verden.manifest), (b.tjek_foer_skrivning,)):
         stop("BOG_PROD_LUKKET", f, *a)
     assert verden.kald == []
 
@@ -140,10 +143,10 @@ def test_skriver_er_alle_trin_undtagen_dem_der_kun_laeser():
     assert set(bs.SKRIVER) == {"opret", "kilder", "laesning", "placering", "kandidater", "personer", "aegtefaeller", "familier", "udgiv", "skjul", "fortryd"}
 
 
-@pytest.mark.parametrize("trin", bs.SKRIVER)
-def test_uden_en_terminal_kan_intet_skrives_i_prod(verden, monkeypatch, capsys, trin):
+@pytest.mark.parametrize("trin, aaben_vagt", [*((t, True) for t in bs.SKRIVER), ("skjul", False), ("fortryd", False)])
+def test_uden_en_terminal_kan_intet_skrives_i_prod(verden, monkeypatch, capsys, trin, aaben_vagt):
     """Selv når alt andet er åbnet."""
-    monkeypatch.setattr(bs, "PROD_SKRIVNING_TILLADT", True)
+    monkeypatch.setattr(bs, "PROD_SKRIVNING_TILLADT", aaben_vagt)
     for x in ims.VAGTER:
         monkeypatch.setattr(ims.ric, x, True)
     if trin in bi.GRUPPER:
@@ -474,17 +477,65 @@ def test_udgivelsen_venter_ikke_de_levendes_biografier_og_siger_skjul_ved_et_hul
     stop("BOG_LEVENDE_AFVIGER", b.overgang, "udgiv")
 
 
-@pytest.mark.parametrize("navn", ["skjul", "fortryd"])
-def test_vejen_tilbage_kraever_hverken_facit_kilder_eller_backup(aaben, monkeypatch, capsys, navn):
-    bi.facit_sti(aaben.bogfil).unlink()
-    for f in sorted(aaben.kilder.rglob("*"), reverse=True):
+def _imp(status, **over):
+    return tilstand(**{"import": {"id": IMP, "status": status, "koersel": 1}, "skriv": {"INSERT person": 3, "INSERT narrative": 3}, **over})
+
+
+TILBAGE = {"skjul": (_imp("publiceret", importens_synlige=3, importens_udgivne_biografier=2), _imp("skjult igen")),
+           "fortryd": (_imp("delvist skrevet"), _imp("fortrudt", skriv={}, levende_poster=[], importens_levende=0))}
+
+
+@pytest.fixture
+def tilbage(verden, monkeypatch):
+    """Alt, vejen tilbage ikke må behøve, er væk: facit, kilder/ og hver åbning.  `skrevet` er basen efter en rigtig skrivning."""
+    bi.facit_sti(verden.bogfil).unlink()
+    for f in sorted(verden.kilder.rglob("*"), reverse=True):
         f.unlink() if f.is_file() else f.rmdir()
-    for x in ims.VAGTER:
-        monkeypatch.setattr(ims.ric, x, False)
-    status = {"skjul": "skjult igen", "fortryd": "fortrudt"}[navn]
-    aaben.t = tilstand(skriv={}, levende_poster=[], **{"import": {"id": IMP, "status": status, "koersel": 1}})
-    assert aaben.koer(navn, "--jeg-mener-det") == 0, capsys.readouterr().err
-    assert "er allerede sket" in capsys.readouterr().out and "sikkerhedskopi.zsh" not in aaben.navne()
+    verden.kilder.rmdir()
+    assert not bs.PROD_SKRIVNING_TILLADT and not any(getattr(ims.ric, x) for x in ims.VAGTER)
+    verden.spurgt, verden.skrevet = [], None
+    monkeypatch.setattr(ims, "tjek_terminal", lambda: None)
+    monkeypatch.setattr(ims, "spoerg_ja", verden.spurgt.append)
+    verden.svar.update({"analyse.sql": "null", "fortryd_preview.sql": json.dumps({"preview_sha256": "e" * 64, "afvigelser": 0, "grunde": None, "payload": {}})})
+    run = verden.run
+
+    def skriver(argv, **k):
+        r = run(argv, **k)
+        if verden.navne()[-1] == "apply_reimport.R" and "--apply" in argv:
+            verden.t = verden.skrevet
+        return r
+    monkeypatch.setattr(ims.subprocess, "run", skriver)
+    return verden
+
+
+@pytest.mark.parametrize("navn", TILBAGE)
+def test_vejen_tilbage_i_prod_gaar_hele_vejen_uden_facit_kilder_og_aabninger(tilbage, capsys, navn):
+    tilbage.t, tilbage.skrevet = TILBAGE[navn]
+    assert tilbage.koer(navn, "--jeg-mener-det") == 0, capsys.readouterr().err
+    assert f"OK {navn}: import" in capsys.readouterr().out and len(tilbage.spurgt) == 1 and tilbage.spurgt[0].startswith("PROD: ")
+    proeve = [("apply_reimport.R", "--dry-run")] if navn == "skjul" else []   # fortryd prøves af sit preview
+    skridt = [(n, next((x for x in ("--dry-run", "--apply") if x in a), "")) for n, a, _ in tilbage.kald if n in ("autoriser.R", "apply_reimport.R")]
+    assert skridt == [*proeve, ("autoriser.R", ""), ("apply_reimport.R", "--apply")]
+    skriv = next(a for n, a, _ in tilbage.kald if "--apply" in a)
+    assert json.loads(skriv[skriv.index("--authorization") + 1]) == {"id": IMP} and json.loads(skriv[skriv.index("--forventet-maal") + 1]) == MAAL
+    assert "sikkerhedskopi.zsh" not in tilbage.navne() and all(e.get("PGSSLMODE") == "verify-full" for *_, e in tilbage.kald)
+    # anden gang skrives der ikke igen
+    tilbage.kald.clear()
+    assert tilbage.koer(navn, "--jeg-mener-det") == 0 and "er allerede sket" in capsys.readouterr().out and "apply_reimport.R" not in tilbage.navne()
+
+
+@pytest.mark.parametrize("navn", TILBAGE)
+def test_vejen_tilbage_i_prod_beholder_sine_andre_vaern(tilbage, monkeypatch, capsys, navn):
+    def nej(_spoergsmaal):
+        raise bs.Stop("IMPSTART_NEJ", "nej")
+    tilbage.t, tilbage.skrevet = TILBAGE[navn]
+    assert tilbage.koer(navn) == 2 and tilbage.kald == []
+    tilbage.t = {**tilbage.t, "import": None}
+    assert tilbage.koer(navn, "--jeg-mener-det") == 1 and "importen har status None" in capsys.readouterr().err and tilbage.spurgt == []
+    tilbage.t = TILBAGE[navn][0]
+    monkeypatch.setattr(ims, "spoerg_ja", nej)
+    assert tilbage.koer(navn, "--jeg-mener-det") == 1 and "IMPSTART_NEJ" in capsys.readouterr().err
+    assert not any("--apply" in a for _, a, _ in tilbage.kald) and "autoriser.R" not in tilbage.navne()
 
 
 def test_vejledningen_findes_hvor_meddelelserne_siger():

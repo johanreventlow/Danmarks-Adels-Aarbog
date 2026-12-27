@@ -32,7 +32,7 @@ af prods base prøves af `tests/sql/test-klassisk-import-upgrade.sh`.
   Med `--facit` udgives kopien, og det prøves, hvad gæst og medlem kan se. Derefter skrives `<bogfil>-facit.json`: antal, tider og summer, som den
   rigtige import skal ramme. Projektejeren skal først have godkendt dødslisten og de tekster, der kan nævne en levende.
 - `tools/ny-udgave/bogstart.py`: fører bogen ind i databasen, som facit siger, med et ja ved hvert skrivetrin og `skjul` og `fortryd` som vejen tilbage.
-  Skrivning i prod er lukket med konstanten `PROD_SKRIVNING_TILLADT`, til projektejeren åbner den. Fælles kode med prøveimporten ligger i `bogimport.py`.
+  Skrivning i prod er lukket med konstanten `PROD_SKRIVNING_TILLADT`, til projektejeren åbner den; `skjul` og `fortryd` virker uden. Fælles kode med prøveimporten ligger i `bogimport.py`.
 - `tools/ny-udgave/udelukkede-navne.sql` og `udelukkede-synlighed.sql`: persondatatjekkene før og efter aktivering (spec afsnit 7). De viser kun antal og navne på tabeller og funktioner.
   Synlighedstjekket finder selv tabellerne i kataloget og stopper, hvis der er kommet en ny læserfunktion til. Navnetjekkets `skal_ses` er tekster, hvor
   fornavnet også er personens eget; dem skal et menneske se på.
@@ -57,8 +57,8 @@ Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen o
 5. Gennemsyn i Redaktionen, og derefter `udgiv`. Den kører selv `kontrol` først.
 
 Afviger noget fra facit, stopper programmet, og der findes intet svar, der får det videre: vis linjerne, find årsagen, og gentag prøveimporten. `skjul` og derefter
-`fortryd` er vejen tilbage i 14 dage fra udgivelsen. De kræver hverken facit, kilder eller svar, kun den rigtige base, den rigtige import og et ja.
-Konstanten `PROD_SKRIVNING_TILLADT` spærrer også `skjul` og `fortryd`, så den skal blive åben, til fristen er gået.
+`fortryd` er vejen tilbage i 14 dage fra udgivelsen. De kræver hverken facit, kilder eller svar, kun den rigtige base, den rigtige import, `--jeg-mener-det` og et ja
+ved terminalen. Konstanten `PROD_SKRIVNING_TILLADT` spærrer dem ikke; den gælder kun trinnene frem mod og med `udgiv`.
 Ret intet på importens personer før gennemsynet er slut: en redaktionel ændring lukker for fortrydelsen.
 
 **Når skjul bliver afvist.** Databasen afviser at skjule en biografi, som en redaktør har udgivet på ny (`IMPORT_SKJUL_NARRATIV_AENDRET`), eller en person, der er ændret, mens
