@@ -575,6 +575,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # (barn_ordinal_af_overskrift) eller »3. Gang« i en kommentar (top_level) — intet af det er et source_id.
   # generic_invariant: private.tillaeg_tilstand (#883) skriver intet; {3} er formen af en uuid, og $3 er en bindeparameter i dynamisk SQL.
   # generic_invariant: public.red_apply_reimport_tillaeg (#883) kalder trinnets funktion med $3 som bindeparameter (nøglens anden del).
+  # generic_invariant: private.tillaeg_kvittering_ok (#883) skriver intet; {3} er formen af en uuid.
   forventet <- list(
     "l1a-schema" = c("l1a-schema/private.record_placement_plan#1/integer_3/001",
                      "l1a-schema/private.sted_kerneord#1/integer_3/001",
@@ -599,6 +600,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      "l1a-schema/public.public_person_kreds#1/integer_3/001",
                      "l1a-schema/private.tillaeg_tilstand#1/integer_3/001",
                      "l1a-schema/private.tillaeg_tilstand#1/integer_3/002",
+                     "l1a-schema/private.tillaeg_kvittering_ok#1/integer_3/001",
                      "l1a-schema/public.red_apply_reimport_tillaeg#1/integer_3/001"),
     "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",

@@ -396,7 +396,7 @@ derfor som én gren pr. `value_kind`, og `assertion_binding_current` som en list
 
 ### Opgave 4: Importarten og operationen `tillaeg`
 
-**Rammer i prod:** nye private funktioner, én offentlig, og små indskud i otte fælles funktioner (se »Præciseret i bygningen«). En import uden nøglen er uændret. **Tilbage:** de gamle
+**Rammer i prod:** nye private funktioner, én offentlig, og små indskud i ti fælles funktioner (se »Præciseret i bygningen«). En import uden nøglen er uændret. **Tilbage:** de gamle
 kroppe fra fortryd-filen, så længe ingen profil har nøglen. **Filer (4-10):** ret SQL-filerne, `tests/sql/test-tillaeg-kerne.sql` og fixturen fra 5a (her en
 mærket kilde). Kun afvigelser nævnes herefter.
 
@@ -422,22 +422,44 @@ mærket kilde). Kun afvigelser nævnes herefter.
   `red_apply_reimport_tillaeg`.
 
 **Præciseret i bygningen:**
-- **De fælles funktioner er otte:** `validate_reimport_writer_config`, `validate_reimport_authorization_payload`, `red_authorize_import_reimport`,
-  `begin_import_kerne`, `red_finalize_reimport`, `red_reimport_batch_result`, `red_finalize_import_batch` og `bogtekst_faste_ord`. Hver har kun fået linjer.
+- **De fælles funktioner er ti:** `validate_reimport_writer_config`, `validate_reimport_authorization_payload`, `red_authorize_import_reimport`,
+  `red_begin_reimport`, `begin_import_kerne`, `red_finalize_reimport`, `red_reimport_batch_result`, `red_finalize_import_batch`, `bogtekst_faste_ord` og
+  `bogtekst_element_noegler`. Hver har kun fået linjer.
 - **Spærringen ligger også i `begin_import_kerne`.** En autorisation fra `red_authorize_reimport` kender ingen import, men kan åbne en batch i en. Kontrollen i
   `red_authorize_import_reimport` alene kunne altså gås uden om. Begge kalder `private.tillaeg_kraev_operationer(import, antal)`, som også kalder
   `tillaeg_forudsaetning`, undtagen for skjul og fortryd: de må aldrig afhænge af grundlagets tilstand.
 - **`private.tillaeg_operationer()`** har en linje pr. operation: `altid`, `ny_bogtekst` eller `aldrig`. db-verify sammenholder den med tabellens CHECK. De private
   forberedende er `source_evidence`, `clause_evidence`, `header_evidence`, `record_placement`, `record_persona_create`, `relation_persona` og
   `interpretation_proposal`. `import_godkendelse`, `interpretation_accept` og `identity_rule` er forbudt: tillæggets egne trin afløser dem.
-- **`TILLAEG_NY_BOGTEKST`** prøves i `red_finalize_import_batch`, én gang pr. batch. En batch, der ikke afsluttes der, kan ikke gemmes.
+- **Kontrollen, når batchen afsluttes,** er `private.tillaeg_kontroller(import, batch)`, kaldt i `red_finalize_import_batch`, én gang pr. batch. En batch, der ikke
+  afsluttes der, kan ikke gemmes. At skjule og fortryde standses aldrig. Den læser skrivelisten og ser derfor ikke en skrivning, som fangsten var slået fra under.
+  - **`TILLAEG_FREMMED_SKRIVNING`:** hver række, som læseren kan se (klassen `slettes`, og skelettet i `public`, fx en linje), skal bære et af autorisationens
+    elementer. Ellers har en anden funktion (redaktionens, eller en almindelig genimport i samme transaktion) skrevet under batchen, og rækken ville blive
+    tillæggets. De syv forberedende operationer mærker ikke altid deres rækker, men skriver kun `skelet` i `private` (målt på alle importprøverne), så de er fri.
+  - **`TILLAEG_NY_BOGTEKST`:** ved `ingen` ingen skrivning i bogens fem tabeller, `narrative`, `private.source_rendition` eller `private.extraction_run`. Hverken
+    `interpretation` eller `citation` er på listen; se opgave 5b og 6.
+- **`TILLAEG_UDEN_IMPORT`:** `red_begin_reimport` afviser en profil med nøglen. Importens egen vej kalder `begin_reimport_kerne` direkte og rammes ikke.
+- **`TILLAEG_PROFIL_MANGLER`:** findes en af importens profiler ikke, stopper `import_tillaeg_config`. Profiler kan ikke slettes, så en almindelig import mærker det aldrig.
+- **Et tillæg må have et andet, udgivet tillæg som grundlag:** en senere rettelse til samme liste. Reglerne er de samme som for enhver import.
 - **`private.tillaeg_praedikater()`** er de tyve prædikater, kernen og 7b's sortering skriver. Børn og andre familieled er heller ikke med. Flere tilføjes her.
 - **Formen på nøglen** tager også `ingen` uden grundlag; det afvises af `tillaeg_forudsaetning` med sin egen kode.
-- **`red_apply_reimport_tillaeg`** har én kode mere: `TILLAEG_KVITTERING_UGYLDIG`, når trinnet ikke giver et objekt med teksten `status`. Skriveren mærker elementet
-  (`app.creation_import_element`), så skrivelisten bærer det. Trinnet må heller ikke efterlade et åbent ændringssæt.
+- **`red_apply_reimport_tillaeg`** mærker elementet (`app.creation_import_element`), så skrivelisten bærer det. Trinnet må ikke efterlade et åbent ændringssæt eller
+  ændre importens to indstillinger (`TILLAEG_TRIN_INDSTILLING`; slår et trin dem fra og til igen, ses det ikke).
+- **Fejl fra et trin** kan bære bogens ord, så skriveren fanger dem. Har beskeden kodeform (`STORE_BOGSTAVER_MED_STREG`), rejses den; ellers `TILLAEG_TRIN_FEJL`.
+  DETAIL er kun elementet, SQLSTATE og reglens navn; et trins egen DETAIL følger ikke med. For 55P03, 40P01, 40001 og 57014 beholdes SQLSTATE (uden egen kode
+  hedder den `TILLAEG_TRIN_AFBRUDT`), så programmet kan prøve igen. Hvert trin er derfor en delransaktion: mål det i `faktum_varighed`, og sammenlign aldrig
+  en rækkes `xmin` med transaktionens id i opgave 5b-10.
+- **Kvitteringen** prøves af `private.tillaeg_kvittering_ok` (`TILLAEG_KVITTERING_UGYLDIG`): teksten `status` skal være der; hvert feltnavn står på listen
+  `private.tillaeg_kvittering_ord()`; værdierne er tal, sandt/falsk, null, uuid, SHA-256, et ord fra listen eller en nøgle, der findes (elementets, importens,
+  en posts eller en personas). Nøgleform alene er ikke nok: »kvastebro« har den også. Et nyt trin føjer sine ord til listen i sin egen opgave.
 - **Dispatchtabellen er tom.** db-verify prøver formen på hver linje. `tillaeg-laase-inventar.py` kan ikke følge kaldet: når et trin kommer til, skal dets
   låse stå i `DYNAMISK` for `red_apply_reimport_tillaeg`.
-- **Manifestet** har elementet `{trin, noegle}`; nøglen må aldrig bære navne eller tekst, for den gemmes i hændelsen.
+- **Manifestet** har elementet `{trin, noegle}`; nøglen må aldrig bære navne eller tekst, for den gemmes i autorisationen og hændelsen og kan ikke dækkes.
+  Formen er den samme i SQL (`private.tillaeg_element_led`, også i autorisationen), Python og R: 1-200 tegn af `a-z A-Z 0-9 . _ : # -`, først et bogstav eller tal,
+  og aldrig et stort bogstav fulgt af to små. De tre læser de samme eksempler (`tests/sql/import-kontrol/tillaeg-noegler.json`). Et enkelt ord med små
+  bogstaver kan formen ikke afvise: **hvert trin skal slå sin nøgle op i databasen**, og et tillægs `import_key` og `persona_key` skal passe til formen.
+- **Når bogtekst slettes,** finder `bogtekst_element_noegler` nøglen efter trinnet, så payloaden i autorisationen dækkes. Et trin, hvis payload bærer bogens ord,
+  skal derfor have postens, personaens eller fortolkningens nøgle i elementet eller øverst i payloaden (`record_key`, `persona_key`, `interpretation_key`).
 
 - [x] Skriv `art_config`: hver ugyldig form afvises (ekstra nøgle, ukendt prædikat, bopæl, tom liste, dubletter); en profil uden nøglen har samme
       `profile_sha256` som før.
@@ -448,8 +470,10 @@ mærket kilde). Kun afvigelser nævnes herefter.
       `reimport_event_operation_check`, så en ny operation uden stillingtagen gør prøven rød.
 - [x] Skriv `haendelse_uden_bogtekst`: en opdigtet tekst i payloaden findes ikke i `reimport_event`, og B1's prøver `register_daekker_katalog` og
       `register_faste_ord` er grønne.
+- [x] Skriv `art_noegle`, `art_fremmede` og `art_fejltekst`: elementets form (fælles liste), skrivere uden for tillæggets elementer, hele livet fra skrevet til
+      fortrudt med et tillæg oven på et tillæg, og at hverken fejl eller kvittering kan bære et navn.
 - [x] Følg skabelonen for operationen. Kør `-v gruppe=art`. Før: `private.tillaeg_config_ok(jsonb) does
-      not exist`, og en profil med nøglen bryder `reimport_writer_profile_config_valid`. Efter: `OK tillaeg-kerne: art (5)`. Kør de
+      not exist`, og en profil med nøglen bryder `reimport_writer_profile_config_valid`. Efter: `OK tillaeg-kerne: art (8)`. Kør de
       eksisterende importtests før og efter: samme svar.
 
 ### Opgave 5a: Kontrolsum og status (kan bygges før #901)
@@ -543,6 +567,8 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
   Afslutningen prøver ikke, om en værdi står ordret i forslaget; det gør trinnet og bindingen (af hensyn til 7b's læste værdier).
 
   Kvitteringen har antal pr. tabel og `visning_aendret: [{person_id, felt}]`, også for floruit, så redaktøren kan se, hvad læseren nu ser anderledes.
+- **Bogtekst, skrivelisten ikke ser:** `citation.citat_tekst` må ved `ingen` være ny, men er kun udgave og side. Afslutningen kræver, at hver egen citation er præcis
+  det, `citation_label_template` giver for forslagets sider (`TILLAEG_CITAT_TEKST`). `TILLAEG_NY_BOGTEKST` kan ikke dække det, for hvert trin skriver en citation.
 - `creation_import_godkendelse.ark_sha256` og `.tilstand_sha256`, begge `text NULL` med SHA-256-CHECK. `red_tillaeg_status` får `ark_sha256`.
 
 - [ ] Skriv `laase_daekket`: for hver linje på opgave 1's liste 2 tager `red_tillaeg_laas` samme tabel med mindst samme styrke. En ny linje på listen uden en
@@ -586,6 +612,9 @@ har `art='forslag'`.
 - `tillaeg:accept:<interpretation_key>`, payload `{version, value_sha256}`: forslaget hører til godkendelsens batches (`TILLAEG_FORSLAG_FREMMED`), prædikatet
   er i profilen, version og sum er gældende (`TILLAEG_FORSLAG_AENDRET`). `proposed` accepteres med `private.decide_interpretation_core` og reglen
   `tillaeg-accept-v1`; `accepted` prøves på samme måde, skriver intet og kvitterer `genbrugt`; andet er `TILLAEG_FORSLAG_AFGJORT`.
+  **`interpretation.value` bærer bogens ord.** Ved `ingen` må accepten kun lægge en ny version af et forslag, der findes i forvejen, med byte for byte samme `value`
+  (`value_sha256`); en ny `interpretation_key` eller en ændret værdi afvises (`TILLAEG_FORSLAG_FREMMED`, `TILLAEG_FORSLAG_AENDRET`). Skrivelisten kan ikke afgøre
+  det, for begge dele er en INSERT i `private.interpretation`.
 - `private.tillaeg_daekning(p_import_id uuid) RETURNS TABLE(record_key text, art text, antal integer, daekket integer, hul integer)`: univers er alle gældende
   forslag i godkendelsens batches med profilens prædikater. Dækket er **mindst én** gældende binding skrevet af denne import **eller** en disposition, ikke
   begge. Et forslag, der giver flere rækker (to godser i samme sætning), tæller én gang: `antal` og `daekket` er forslag, aldrig skrevne rækker. Et

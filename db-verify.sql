@@ -15242,7 +15242,7 @@ BEGIN
            coalesce(array_to_string(p.proconfig,','),'') AS config_nu
       FROM (VALUES
         ('private.validate_reimport_writer_config(jsonb)', '1ff8623df84109d3e7afa31d0341a13e', true, 'search_path=pg_catalog'),
-        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', 'ea2769b75dc1a1060949bbbb3a4f6411', true, 'search_path=pg_catalog'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '8339dcefb9d0e16c5316f328377da2fa', true, 'search_path=pg_catalog'),
         ('public.red_finalize_reimport(uuid)', 'e11ef62079f0ed7f5e64624fbfa71faa', true, 'search_path=pg_catalog, public, private'),
         ('public.red_reimport_batch_result(uuid,uuid)', 'b5e54fc329b406bb4f98c6e70038672e', true, 'search_path=pg_catalog, public, private'),
         ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', true, 'search_path=pg_catalog, public, private'),
@@ -16155,7 +16155,7 @@ BEGIN
     ('private.import_overgang_startstatus(text)','5abb47a586e5b588cf38d8f9d5c48e07','search_path=pg_catalog',NULL),
     ('private.begin_reimport_kerne(uuid,text,text)','e279ace80215ef1d06ae3668707e04a9','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_undtagelser()','2f4e06145917e246f063946e6c702d79','search_path=pg_catalog, public, private',NULL),  -- redaktion-etape1: handling_noegle
-    ('public.red_begin_reimport(uuid,text,text)','c12d08e0001606ce74d5cb763b937d4c','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_begin_reimport(uuid,text,text)','4d0459dad2f3798c844d982e9a4b98b6','search_path=pg_catalog, public, private','authenticated'),
     -- begin_import_kerne erstattes i blokken import-l1b-rester (kørselsvagten IMPORT_BATCH_KOERSEL_AFVIGER) og pinnes i den enhed.
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_begin_import_overgang(uuid,uuid,text,text)','71146b4b2ad1cb05da4286d174ffb3f8','search_path=pg_catalog, public, private','authenticated'),
@@ -17429,7 +17429,7 @@ BEGIN
     ('private.bogtekst_daekning_tilladt(text,jsonb,jsonb)','d7e757c59cbc7dfcc663eb03cedb193b','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_element_afvises(bigint,jsonb)','6773ab7e24c0986dea913f26f3c2756c','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_element_dele(jsonb)','84c3346623d1fe740f43af0e04aebc9a','search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_element_noegler(text,jsonb)','e89f337cfdfecf013a5fed0e503ff0f8','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_element_noegler(text,jsonb)','6002b5600597bde1a8a95af2055b9ac6','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_er_daekning(text,text)','bef9bc998f2ad9bc7f923855c6bc8dcf','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_er_daekning_json(jsonb,jsonb)','9a31bcddca810c61ae75fb2f6ab9de51','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_er_postnoegle(text)','6d9ccb83e352e33d3483bf62315dd874','search_path=pg_catalog, public, private',true,false),
@@ -17804,7 +17804,7 @@ BEGIN
     ('private.tvivl_i_parentes(text)','7ca00ec1af5c9d2d6d915b2096d71e10','search_path=pg_catalog',false,false),
     ('private.uden_klammer(text)','cb115b77c7700c7a28d65f79b1af77d9','search_path=pg_catalog',false,false),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)','44c51a0aa8a14fad3cca27252e0e1b36','search_path=pg_catalog, public, private',true,false),
-    ('private.validate_reimport_authorization_payload(jsonb,jsonb)','ea2769b75dc1a1060949bbbb3a4f6411','search_path=pg_catalog',true,false),
+    ('private.validate_reimport_authorization_payload(jsonb,jsonb)','8339dcefb9d0e16c5316f328377da2fa','search_path=pg_catalog',true,false),
     ('private.validate_reimport_writer_config(jsonb)','1ff8623df84109d3e7afa31d0341a13e','search_path=pg_catalog',true,false),
     ('private.vielse_aar_klassisk(text)','4ffbadf2f4f4e9cdd05e5fe8b2fdac92','search_path=pg_catalog, private',false,false),
     ('private.vielse_ja_flytter_barn(uuid,text)','396e3e00dfaf8f91690c22aad1d2697f','search_path=pg_catalog, private',true,false),
@@ -17940,22 +17940,27 @@ DO $verify_tillaeg_kerne$
 DECLARE v_r record; v_oid oid; v_antal integer:=0; v_ops text[]; v_fejl text;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('private.import_tillaeg_config(uuid)','afa8d5e85bd182e54d124513b8d64159','s',true,'search_path=pg_catalog, private',''),
-    ('public.red_apply_reimport_tillaeg(uuid,text,jsonb)','215d5713a5516fa308f21ec17cea8040','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('private.import_tillaeg_config(uuid)','87b5ea2121a3f0d00d8853d9f17732d7','s',true,'search_path=pg_catalog, private',''),
+    ('public.red_apply_reimport_tillaeg(uuid,text,jsonb)','274495a3a260e1297fa77ec34dc7fb49','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('private.tillaeg_config_ok(jsonb)','8c8c7cd0200d86e11ae6b15e93f33514','i',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_forudsaetning(uuid)','52d3e4e9d741698b8ed47ec7cdc45eaa','v',true,'search_path=pg_catalog, private',''),
-    ('private.tillaeg_kraev_ingen_ny_bogtekst(uuid,uuid)','5cbdb5a1d5614b04163c890ee3c5ec3d','v',true,'search_path=pg_catalog, private',''),
-    ('private.tillaeg_kraev_operationer(uuid,jsonb)','2282130dd350974fac2d044fd71351ee','v',true,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_element_led(text)','1bd7a628b5c1175a28b0f98ff248440e','i',false,'search_path=pg_catalog',''),
+    ('private.tillaeg_kontroller(uuid,uuid)','350e27d57e91b758df135745fd8aa419','v',true,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_kvittering_ok(jsonb,text[])','01b67bbb0361e9da57496911e5606e06','s',true,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_kvittering_ord()','8e71c84e28db96d9a468d2757b833146','s',false,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_kraev_operationer(uuid,jsonb)','813a543e06a14951d07d29cd41ded68f','v',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_operationer()','71e64e99035b384d09a1988ea792b49f','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_praedikater()','e1693865910696c6d8146d2bb8d563da','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_trin()','c86887b060d80a1d2d08ce5868332c5e','s',false,'search_path=pg_catalog, private',''),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','738fc12d7ed682d8bbb4180b344f207c','v',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_element_noegler(text,jsonb)','6002b5600597bde1a8a95af2055b9ac6','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_faste_ord()','369242990aacdc6b09376babd8f0da36','s',true,'search_path=pg_catalog, public, private',''),
     ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','479a98a8cded58962f9d109b143aeba5','v',true,'search_path=pg_catalog, private','service_role'),
-    ('public.red_finalize_import_batch(uuid)','0e775089940e2ce8d001b8b393511e64','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_begin_reimport(uuid,text,text)','4d0459dad2f3798c844d982e9a4b98b6','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_finalize_import_batch(uuid)','3bf9353236e7383ec41696638d041606','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_finalize_reimport(uuid)','e11ef62079f0ed7f5e64624fbfa71faa','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_reimport_batch_result(uuid,uuid)','b5e54fc329b406bb4f98c6e70038672e','v',true,'search_path=pg_catalog, public, private','authenticated'),
-    ('private.validate_reimport_authorization_payload(jsonb,jsonb)','ea2769b75dc1a1060949bbbb3a4f6411','v',true,'search_path=pg_catalog',''),
+    ('private.validate_reimport_authorization_payload(jsonb,jsonb)','8339dcefb9d0e16c5316f328377da2fa','v',true,'search_path=pg_catalog',''),
     ('private.validate_reimport_writer_config(jsonb)','1ff8623df84109d3e7afa31d0341a13e','i',true,'search_path=pg_catalog','')
   ) AS p(sig,body_md5,volatilitet,definer,config,kalder)
   LOOP

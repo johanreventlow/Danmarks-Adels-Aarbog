@@ -4909,6 +4909,17 @@ RETURNS TABLE(praedikat text) LANGUAGE sql IMMUTABLE SET search_path=pg_catalog 
 $tillaeg_praedikater$;
 REVOKE ALL ON FUNCTION private.tillaeg_praedikater() FROM PUBLIC,anon,authenticated,service_role;
 
+-- Elementet tillaeg:<trin>:<nøgle> delt i {trin, nøgle}, eller NULL. Den ene form, som autorisationen, skriveren og sletningen af bogtekst bruger; Python og R har
+-- den samme (tests/sql/import-kontrol/tillaeg-noegler.json). Elementets navn gemmes i databasen og kan ikke dækkes bagefter, så det må ikke rumme
+-- et navn eller en dato i ord: kun a-z, A-Z, 0-9 og . _ : # -, højst 200 tegn, og aldrig et stort bogstav fulgt af to små. Et enkelt ord med små
+-- bogstaver kan formen ikke skelne fra en nøgle; derfor slår hvert trin sin nøgle op i databasen, før det bruger den.
+CREATE OR REPLACE FUNCTION private.tillaeg_element_led(p_element_id text)
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_element_led$
+  SELECT CASE WHEN l[2] !~ '[A-Z][a-z]{2}' THEN l END
+    FROM regexp_match(p_element_id,'^tillaeg:([a-z_]+):([A-Za-z0-9][A-Za-z0-9._:#-]{0,199})$') l
+$tillaeg_element_led$;
+REVOKE ALL ON FUNCTION private.tillaeg_element_led(text) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Nøglens form: præcis {grundlag, bogtekst, praedikater}. grundlag er importnøglen på den import, tillægget bygger på, eller null; bogtekst er »ny«, når
 -- tillægget selv læser bogtekst ind; praedikater er mindst ét af listen ovenfor, hvert én gang. Om grundlaget findes, afgør private.tillaeg_forudsaetning.
 CREATE OR REPLACE FUNCTION private.tillaeg_config_ok(p_config jsonb)
@@ -5329,7 +5340,7 @@ OR (p_expected_counts ? 'person_from_persona' AND (jsonb_typeof(p_expected_count
       OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^import-hide:.+$')<>v_import_hides
       OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^import-reverse:.+$')<>v_import_reverses
       OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^samme-som:.+$')<>v_samme_som
-      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^tillaeg:.+$')<>v_tillaeg THEN
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE private.tillaeg_element_led(key) IS NOT NULL)<>v_tillaeg THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID';
   END IF;
 END $$;
@@ -5440,6 +5451,11 @@ BEGIN
   -- skriveliste og finalize. Gamle autorisationer uden importbinding går den almindelige vej som hidtil.
   IF EXISTS (SELECT 1 FROM private.reimport_authorization a WHERE a.id=p_authorization_id AND coalesce(a.import_metadata ? 'import_id',false)) THEN
     RAISE EXCEPTION 'IMPORT_AUTORISATION_IMPORTBUNDET';
+  END IF;
+  -- #883: tillæggets profil bruges kun i en import; uden om den var der hverken grundlag, prædikatliste, skriveliste eller fortrydelse. Importens egen
+  -- vej kalder kernen direkte og kommer aldrig her.
+  IF EXISTS (SELECT 1 FROM private.reimport_writer_profile w WHERE w.source_id=v_source_id AND w.profile_id=v_profile_id AND w.writer_config ? 'tillaeg') THEN
+    RAISE EXCEPTION 'TILLAEG_UDEN_IMPORT';
   END IF;
   RETURN private.begin_reimport_kerne(p_authorization_id,p_manifest_sha256,p_preview_sha256);
 END $$;
@@ -32239,12 +32255,12 @@ RETURNS TABLE(art text, source_id bigint, id uuid) LANGUAGE sql STABLE SECURITY 
    WHERE n.id<>ALL(coalesce(p_personaer,'{}'))
 $bogtekst_omfang$;
 
--- Nøglerne på et element i en import: det efter kolon i element_id og de poster, personaer, fortolkninger og observationer, det handler
+-- Nøglerne på et element i en import: det efter kolon i element_id (i et tillæg efter trinnet) og de poster, personaer, fortolkninger og observationer, det handler
 -- om. Et element om en familie hører til begge ægtefæller og til de børn, det nævner.
 CREATE OR REPLACE FUNCTION private.bogtekst_element_noegler(p_element_id text, p_v jsonb)
 RETURNS text[] LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_element_noegler$
   SELECT coalesce(array_agg(DISTINCT x) FILTER (WHERE x<>''),'{}') FROM (
-    SELECT substr(p_element_id,strpos(p_element_id,':')+1)
+    SELECT coalesce((private.tillaeg_element_led(p_element_id))[2],substr(p_element_id,strpos(p_element_id,':')+1))
     UNION ALL SELECT p_v->>k FROM unnest(ARRAY['noegle','source_record_key','record_key','persona_key','source_persona_id','interpretation_key','observation_id','clause_observation_id',
         'principal_persona_key','foraelder_persona_key','aegtefaelle_persona_key']) k
     UNION ALL SELECT b.value->>k FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_v->'born')='array' THEN p_v->'born' END) b CROSS JOIN unnest(ARRAY['record_key','persona_key']) k) n(x)
@@ -34125,7 +34141,7 @@ BEGIN
   PERFORM private.require_reimport_open_batch(p_batch_id);
   -- 1. Regel 1, mens batchen er åben.
   PERFORM private.creation_import_kontroller(p_batch_id);
-  PERFORM private.tillaeg_kraev_ingen_ny_bogtekst(v_import,p_batch_id);
+  PERFORM private.tillaeg_kontroller(v_import,p_batch_id);
   -- 2. Nulstil indstillingerne.
   PERFORM set_config('app.creation_import_batch','',true);
   PERFORM set_config('app.creation_import_element','',true);
@@ -41409,16 +41425,17 @@ GRANT EXECUTE ON FUNCTION public.red_tillaeg_status(uuid,jsonb) TO authenticated
 SELECT private.ensure_reimport_operations(ARRAY['tillaeg']);
 
 -- Importens tillægsopsætning, eller NULL for enhver anden import. Alle importens profiler skal have samme nøgle: ellers ville reglerne afhænge af, hvilken
--- profil en batch tilfældigvis bruger.
+-- profil en batch tilfældigvis bruger. Findes en af profilerne ikke, ved ingen, hvad importen er, og så stopper den.
 CREATE OR REPLACE FUNCTION private.import_tillaeg_config(p_import_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $import_tillaeg_config$
-DECLARE v_alle integer; v_med integer; v_slags integer; v_config jsonb;
+DECLARE v_alle integer; v_kendte integer; v_med integer; v_slags integer; v_config jsonb;
 BEGIN
-  SELECT count(*),count(w.writer_config->'tillaeg'),count(DISTINCT w.writer_config->'tillaeg'),(array_agg(w.writer_config->'tillaeg'))[1]
-    INTO v_alle,v_med,v_slags,v_config
+  SELECT count(*),count(w.profile_id),count(w.writer_config->'tillaeg'),count(DISTINCT w.writer_config->'tillaeg'),(array_agg(w.writer_config->'tillaeg'))[1]
+    INTO v_alle,v_kendte,v_med,v_slags,v_config
     FROM private.creation_import i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) p
     LEFT JOIN private.reimport_writer_profile w ON w.source_id=i.source_id AND w.profile_id=p->>'profile_id' AND w.profile_sha256=p->>'profile_sha256'
    WHERE i.id=p_import_id;
+  IF v_kendte<>v_alle THEN RAISE EXCEPTION 'TILLAEG_PROFIL_MANGLER'; END IF;
   IF v_med=0 THEN RETURN NULL; END IF;
   IF v_med<>v_alle OR v_slags<>1 THEN RAISE EXCEPTION 'TILLAEG_PROFIL_BLANDET'; END IF;
   RETURN v_config;
@@ -41488,27 +41505,43 @@ BEGIN
   SELECT min(b COLLATE "C") INTO v_forbudt FROM unnest(v_brugt) b
    WHERE NOT EXISTS (SELECT 1 FROM private.tillaeg_operationer() o WHERE o.taelling=b
                       AND (o.hvornaar='altid' OR (o.hvornaar='ny_bogtekst' AND v_config->>'bogtekst'='ny')));
-  IF v_forbudt IS NOT NULL THEN RAISE EXCEPTION 'TILLAEG_OPERATION_FORBUDT' USING DETAIL=v_forbudt; END IF;
+  IF v_forbudt IS NOT NULL THEN
+    -- Kun en operation på listen nævnes; andre ord kommer udefra.
+    RAISE EXCEPTION 'TILLAEG_OPERATION_FORBUDT' USING DETAIL=CASE WHEN EXISTS (SELECT 1 FROM private.tillaeg_operationer() o WHERE o.taelling=v_forbudt) THEN v_forbudt ELSE 'ukendt' END;
+  END IF;
   IF v_brugt='{}' OR NOT v_brugt<@ARRAY['import_hide','import_reverse'] THEN PERFORM private.tillaeg_forudsaetning(p_import_id); END IF;
 END $tillaeg_kraev_operationer$;
 REVOKE ALL ON FUNCTION private.tillaeg_kraev_operationer(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
--- Et tillæg med bogtekst »ingen« må ikke skrive ny bogtekst. Kontrollen læser skrivelisten, så den fanger ethvert trin, uanset hvem der har skrevet det.
--- Den kaldes, når batchen afsluttes, én gang for hele batchen; en batch, der ikke afsluttes, kan ikke gemmes.
-CREATE OR REPLACE FUNCTION private.tillaeg_kraev_ingen_ny_bogtekst(p_import_id uuid,p_batch_id uuid)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_kraev_ingen_ny_bogtekst$
-DECLARE v_tabel text;
+-- Kontrollen af et tillægs batch, når den afsluttes: én gang for hele batchen, for en batch, der ikke afsluttes, kan ikke gemmes. Den læser skrivelisten, så
+-- den er uafhængig af, hvilken funktion der skrev; den ser ikke en skrivning, som fangsten var slået fra under.
+--   1. Kun batchens egne elementer skriver: en række, som læseren kan se (klassen slettes, og skelettet i public, fx en linje), skal bære et element fra
+--      autorisationen. Ellers har en anden funktion skrevet under batchen, og rækken ville blive tillæggets uden at stå i det. De syv forberedende
+--      operationer, som et tillæg med bogtekst »ny« må bruge, skriver kun bogens eget lag (skelet i private) og mærker ikke altid deres rækker.
+--   2. Et tillæg med bogtekst »ingen« rører ikke bogens tekst: hverken nye rækker eller rettelser.
+-- At skjule og fortryde et tillæg standses aldrig her.
+CREATE OR REPLACE FUNCTION private.tillaeg_kontroller(p_import_id uuid,p_batch_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_kontroller$
+DECLARE v_config jsonb:=private.import_tillaeg_config(p_import_id); v_elementer jsonb; v_tabel text;
 BEGIN
-  IF private.import_tillaeg_config(p_import_id)->>'bogtekst' IS DISTINCT FROM 'ingen' THEN RETURN; END IF;
+  IF v_config IS NULL THEN RETURN; END IF;
+  SELECT a.authorized_elements INTO STRICT v_elementer FROM private.reimport_batch b JOIN private.reimport_authorization a ON a.id=b.authorization_id WHERE b.id=p_batch_id;
+  IF (SELECT bool_and(k ~ '^import-(hide|reverse):') FROM jsonb_object_keys(v_elementer) k) THEN RETURN; END IF;
   SELECT w.tabel INTO v_tabel FROM private.creation_import_write w
-   WHERE w.batch_id=p_batch_id AND w.op='INSERT' AND w.tabel IN ('private.source_record_occurrence','private.source_observation',
-     'private.source_observation_text','private.source_mention','private.source_persona') ORDER BY w.seq LIMIT 1;
-  IF FOUND THEN RAISE EXCEPTION 'TILLAEG_NY_BOGTEKST' USING DETAIL='tabel='||v_tabel; END IF;
-END $tillaeg_kraev_ingen_ny_bogtekst$;
-REVOKE ALL ON FUNCTION private.tillaeg_kraev_ingen_ny_bogtekst(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+   WHERE w.batch_id=p_batch_id AND (w.klasse='slettes' OR (w.klasse='skelet' AND w.tabel NOT LIKE 'private.%'))
+     AND NOT coalesce(v_elementer ? w.element_id,false) ORDER BY w.seq LIMIT 1;
+  IF FOUND THEN RAISE EXCEPTION 'TILLAEG_FREMMED_SKRIVNING' USING DETAIL='tabel='||v_tabel; END IF;
+  IF v_config->>'bogtekst'='ingen' THEN
+    SELECT w.tabel INTO v_tabel FROM private.creation_import_write w
+     WHERE w.batch_id=p_batch_id AND w.tabel IN ('narrative','private.extraction_run','private.source_rendition','private.source_record_occurrence',
+       'private.source_observation','private.source_observation_text','private.source_mention','private.source_persona') ORDER BY w.seq LIMIT 1;
+    IF FOUND THEN RAISE EXCEPTION 'TILLAEG_NY_BOGTEKST' USING DETAIL='tabel='||v_tabel; END IF;
+  END IF;
+END $tillaeg_kontroller$;
+REVOKE ALL ON FUNCTION private.tillaeg_kontroller(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Dispatchtabellen: trin er navnet i elementet tillaeg:<trin>:<nøgle>, nr er rækkefølgen i et tillæg, og tabeller er de tabeller af klassen slettes, trinnet
--- må indsætte i. Hver funktion er (creation_import, reimport_batch, nøgle, payload) → kvittering: et objekt med teksten status og uden payloadens ord.
+-- må indsætte i. Hver funktion er (creation_import, reimport_batch, nøgle, payload) → kvittering (private.tillaeg_kvittering_ok).
 -- Tom, til de første trin kommer; db-verify kontrollerer formen på hver linje.
 CREATE OR REPLACE FUNCTION private.tillaeg_trin()
 RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_trin$
@@ -41516,12 +41549,49 @@ RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUA
 $tillaeg_trin$;
 REVOKE ALL ON FUNCTION private.tillaeg_trin() FROM PUBLIC,anon,authenticated,service_role;
 
+-- De ord, et trins kvittering må bruge, som navn på et felt eller som svar: en lukket liste, for kvitteringen gemmes i hændelsen og vises til redaktøren.
+-- Dertil tabellerne, prædikaterne og visningens kolonner. Et nyt trin føjer sine ord til her.
+CREATE OR REPLACE FUNCTION private.tillaeg_kvittering_ord()
+RETURNS TABLE(ord text) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_kvittering_ord$
+  SELECT unnest(ARRAY['status','trin','version','antal','tabel','felt','noegle','udfald','identitet',
+    'person_id','family_id','fact_id','assertion_id','conclusion_id','citation_id','relation_id','sted_id','promotion_id','interpretation_id','batch_id','godkendelse_id',
+    'source_persona_id','import_key','persona_key','interpretation_key','value_sha256','ark_sha256','afgoerelse_sha256','tilstand_sha256',
+    'visning_aendret','vielser_i_kilden','personer','dispositioner',
+    'skrevet','genbrugt','oprettet','findes','accepteret','nyt','paastand'])
+  UNION SELECT k.tabel FROM private.creation_import_tabelklasse() k
+  UNION SELECT p.praedikat FROM private.tillaeg_praedikater() p
+  UNION SELECT c.kolonne FROM private.creation_import_projektion() c WHERE c.tabel='person'
+$tillaeg_kvittering_ord$;
+REVOKE ALL ON FUNCTION private.tillaeg_kvittering_ord() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Er værdien uden bogens ord? Felterne hedder noget fra listen. Tal, sandt/falsk og null går; en tekst er et ord fra listen, et id, en kontrolsum, en af de
+-- nøgler, kalderen kender (elementets og importens), eller nøglen på en post eller persona, som findes. Gælder også inde i lister og objekter.
+CREATE OR REPLACE FUNCTION private.tillaeg_kvittering_ok(p_v jsonb,p_kendte text[])
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_kvittering_ok$
+DECLARE v_tekst text;
+BEGIN
+  CASE jsonb_typeof(p_v)
+    WHEN 'object' THEN
+      RETURN NOT EXISTS (SELECT 1 FROM jsonb_each(p_v) e WHERE NOT EXISTS (SELECT 1 FROM private.tillaeg_kvittering_ord() o WHERE o.ord=e.key)
+                                                           OR NOT private.tillaeg_kvittering_ok(e.value,p_kendte));
+    WHEN 'array' THEN RETURN NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_v) e WHERE NOT private.tillaeg_kvittering_ok(e,p_kendte));
+    WHEN 'string' THEN
+      v_tekst:=p_v#>>'{}';
+      RETURN v_tekst ~ '^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64})$' OR v_tekst=ANY(p_kendte)
+          OR EXISTS (SELECT 1 FROM private.tillaeg_kvittering_ord() o WHERE o.ord=v_tekst) OR private.bogtekst_er_postnoegle(v_tekst);
+    ELSE RETURN p_v IS NOT NULL;
+  END CASE;
+END $tillaeg_kvittering_ok$;
+REVOKE ALL ON FUNCTION private.tillaeg_kvittering_ok(jsonb,text[]) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Skriveren for operationen tillaeg: de fælles kontroller, og derefter trinnets egen funktion. Hændelsen bærer trinnet, payloadens sum og kvitteringen,
 -- aldrig payloaden, for den har bogens ord. Tager ingen låse selv: importen, samme_som-låsen og batchen er låst, siden batchen blev åbnet i samme
--- transaktion.
+-- transaktion. En fejl fra trinnet kan bære bogens ord i besked, detalje og kontekst; derfor rejses kun trinnets egen kode eller en fast. Er en lås
+-- optaget, eller er kaldet afbrudt, beholdes SQLSTATE, så programmet kan prøve igen.
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_tillaeg(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $red_apply_reimport_tillaeg$
 DECLARE v_import private.creation_import%ROWTYPE; v_batch private.reimport_batch%ROWTYPE; v_led text[]; v_gemt jsonb; v_funktion text; v_kvittering jsonb;
+  v_tilstand text; v_kode text; v_regel text;
 BEGIN
   PERFORM private.require_reimport_writer_editor();
   SELECT i.* INTO v_import FROM private.creation_import_batch c JOIN private.creation_import i ON i.id=c.import_id
@@ -41529,8 +41599,8 @@ BEGIN
      AND current_setting('app.creation_import_batch',true)=p_batch_id::text;
   IF NOT FOUND OR private.import_tillaeg_config(v_import.id) IS NULL THEN RAISE EXCEPTION 'TILLAEG_IKKE_TILLAEG'; END IF;
   v_batch:=private.require_reimport_open_batch(p_batch_id);
-  v_led:=regexp_match(p_element_id,'^tillaeg:([a-z_]+):(.+)$');
-  IF v_led IS NULL OR p_payload IS NULL
+  v_led:=private.tillaeg_element_led(p_element_id);
+  IF p_payload IS NULL
      OR (SELECT a.authorized_elements->p_element_id FROM private.reimport_authorization a WHERE a.id=v_batch.authorization_id) IS DISTINCT FROM p_payload THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED';
   END IF;
@@ -41544,11 +41614,29 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_TRIN_UKENDT' USING DETAIL=v_led[1]; END IF;
   -- Elementet mærkes, så skrivelisten bærer det.
   PERFORM set_config('app.creation_import_element',p_element_id,true);
-  EXECUTE format('SELECT %s($1,$2,$3,$4)',v_funktion) INTO v_kvittering USING v_import,v_batch,v_led[2],p_payload;
+  BEGIN
+    EXECUTE format('SELECT %s($1,$2,$3,$4)',v_funktion) INTO v_kvittering USING v_import,v_batch,v_led[2],p_payload;
+  EXCEPTION WHEN query_canceled OR assert_failure OR OTHERS THEN
+    GET STACKED DIAGNOSTICS v_tilstand=RETURNED_SQLSTATE,v_kode=MESSAGE_TEXT,v_regel=CONSTRAINT_NAME;
+    IF v_kode !~ '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$' THEN
+      IF v_tilstand IN ('55P03','40P01','40001','57014') THEN v_kode:='TILLAEG_TRIN_AFBRUDT';
+      ELSE
+        RAISE EXCEPTION 'TILLAEG_TRIN_FEJL' USING DETAIL='element='||p_element_id||' sqlstate='||v_tilstand
+          ||CASE WHEN v_regel ~ '^[a-z_][a-z0-9_]{0,62}$' THEN ' regel='||v_regel ELSE '' END;
+      END IF;
+    END IF;
+    RAISE EXCEPTION '%',v_kode USING ERRCODE=v_tilstand,DETAIL='element='||p_element_id;
+  END;
+  -- Trinnet må ikke have flyttet fangsten: ellers ville det næste blive skrevet uden om skrivelisten eller på et andet element.
+  IF current_setting('app.creation_import_batch',true) IS DISTINCT FROM p_batch_id::text
+     OR current_setting('app.creation_import_element',true) IS DISTINCT FROM p_element_id THEN
+    RAISE EXCEPTION 'TILLAEG_TRIN_INDSTILLING' USING DETAIL='element='||p_element_id;
+  END IF;
   PERFORM set_config('app.creation_import_element','',true);
   IF coalesce(current_setting('app.change_set_id',true),'')<>'' THEN RAISE EXCEPTION 'TILLAEG_FREMMED_CHANGE_SET'; END IF;
-  IF jsonb_typeof(v_kvittering) IS DISTINCT FROM 'object' OR jsonb_typeof(v_kvittering->'status') IS DISTINCT FROM 'string' THEN
-    RAISE EXCEPTION 'TILLAEG_KVITTERING_UGYLDIG' USING DETAIL=v_led[1];
+  IF jsonb_typeof(v_kvittering->'status') IS DISTINCT FROM 'string'
+     OR NOT private.tillaeg_kvittering_ok(v_kvittering,ARRAY[v_led[2],v_import.import_key]) THEN
+    RAISE EXCEPTION 'TILLAEG_KVITTERING_UGYLDIG' USING DETAIL='element='||p_element_id;
   END IF;
   INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
   VALUES (p_batch_id,p_element_id,'tillaeg',jsonb_build_object('trin',v_led[1],'authorized_payload_sha256',private.reimport_canonical_json_sha256(p_payload),
