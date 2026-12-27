@@ -42,6 +42,9 @@ INSERT INTO tl_id VALUES ('tl-alias',-97001),('tl-ude',-97002),('tl-eva',-97011)
   ('tl-fam-eva',-97021),('tl-fam-hans',-97022),('tl-fam-ude',-97023),('tl-gods',-97031),('tl-gods-ude',-97032),('tl-org',-97041),('tl-org-ude',-97042),
   ('tl-sted',-97051),('tl-sted-ude',-97052);
 INSERT INTO public.source(id,titel,udgave,slags,import_key) VALUES (-97091,'Malurtens ældre prøvebog','fixture-tillaeg','DAA-udgave','tillaeg-fixture');
+-- En ny årgang uden import: dens bogtekst må slettes igen, som et tillæg med ny bogtekst kræver.
+INSERT INTO public.source(id,titel,udgave,slags,import_key) VALUES (-97092,'Malurtens nyeste prøvebog','fixture-tillaeg-ny','DAA-udgave','tillaeg-fixture-ny');
+INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (-97092,'opdigtet kilde til prøverne');
 INSERT INTO public.slaegt(id,navn,sorteringsnavn,slug) VALUES (-97081,'Pilekvist','Pilekvist','tillaeg-pilekvist');
 INSERT INTO public.lineage(id,source_id,kode,navn,slaegtsnavn) VALUES (-97082,-97091,'A','Den ældre linje','Pilekvist'),(-97083,-97091,'B','Den yngre linje','Birkekvist');
 INSERT INTO public.person(id,staged,levende,privat,koen) VALUES (-97001,false,false,false,'mand'),(-97002,false,false,false,'mand'),
@@ -82,3 +85,21 @@ CREATE FUNCTION pg_temp.tl_maal() RETURNS jsonb LANGUAGE sql STABLE AS $$
     'organisationer',jsonb_build_array(pg_temp.tl('tl-org')),'steder',jsonb_build_array(pg_temp.tl('tl-sted')),
     'fortolkninger','["00000000-0000-4000-8000-000000000097"]'::jsonb)
 $$;
+
+-- Prøvernes to tjek.
+CREATE FUNCTION pg_temp.ts_tjek(p_navn text,p_ok boolean,p_detalje text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: %',p_navn USING DETAIL=coalesce(p_detalje,''); END IF;
+END $$;
+-- Kaldet p_sql skal give fejlen p_kode; giver DETAIL.
+CREATE FUNCTION pg_temp.ts_fejl(p_navn text,p_sql text,p_kode text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_besked text:='ingen fejl'; v_detail text;
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_besked=MESSAGE_TEXT, v_detail=PG_EXCEPTION_DETAIL;
+  END;
+  PERFORM pg_temp.ts_tjek(p_navn,v_besked=p_kode,v_besked);
+  RETURN v_detail;
+END $$;

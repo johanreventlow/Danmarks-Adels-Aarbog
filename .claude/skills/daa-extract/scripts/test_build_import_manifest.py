@@ -919,13 +919,15 @@ def test_payload_kontrakt_record_placement_detaljer():
 
 def test_noeglekontrakt_pr_klasse():
     k = bim.NOEGLEKONTRAKT
-    assert set(k) == set(NYE_KLASSER) | {"source_evidence", "person_create"} | set(bim.L1B_KLASSER) | set(bim.L1B_GODKENDELSE)
+    assert set(k) == set(NYE_KLASSER) | {"source_evidence", "person_create"} | set(bim.L1B_KLASSER) | set(bim.L1B_GODKENDELSE) \
+        | set(bim.TILLAEG_KLASSER)
     for klasse, c in k.items():
         assert set(c) == {"kraever_afgoerelse", "noegle_felter"}, klasse
         assert isinstance(c["kraever_afgoerelse"], bool) and c["noegle_felter"], klasse
         assert set(bim.PAYLOAD_BYGGERE) >= {klasse}
     assert {klasse for klasse, c in k.items() if not c["kraever_afgoerelse"]} == (
-        {"structure_create", "header_evidence"} | set(bim.L1B_KLASSER) | set(bim.L1B_GODKENDELSE))
+        {"structure_create", "header_evidence"} | set(bim.L1B_KLASSER) | set(bim.L1B_GODKENDELSE)
+        | set(bim.TILLAEG_KLASSER))
     # Afgørelsesklasser nøgles på pakkens felter; deterministiske klasser på navnefri nøglefelter.
     # L0's to klasser beholder nøglen uden klassefelt (golden); de nye afgørelsesklasser bærer `klasse`, så to klasser
     # på samme post ikke får samme pakkenøgle.
@@ -1535,7 +1537,7 @@ def test_noeglekontrakten_og_pakkens_klasser_er_ens():
     # identity_rule er også en manifestklasse (Task 20c): godkendelsens tre klasser har deterministisk nøgle.
     kortklasser = {"identity_rule", "person_from_persona", "koen_rule", "disposition"}
     assert set(ap.KLASSER_MED_AFGOERELSE) == med_klasse | kortklasser
-    assert set(ap.KLASSER_UDEN_AFGOERELSE) == uden - set(bim.L1B_KLASSER) - set(bim.L1B_GODKENDELSE)
+    assert set(ap.KLASSER_UDEN_AFGOERELSE) == uden - set(bim.L1B_KLASSER) - set(bim.L1B_GODKENDELSE) - set(bim.TILLAEG_KLASSER)
     assert kortklasser - {"disposition"} <= set(bim.L1B_KLASSER) | set(bim.L1B_GODKENDELSE)
 
 
@@ -1602,10 +1604,37 @@ def _l1b_elementer(klasse):
     return [e]
 
 
+def _tillaeg_element(trin="proeve", noegle="ab" * 32, **payload):
+    return {"noegle": {"trin": trin, "noegle": noegle}, "dependency_class": "tillaeg",
+            "grundlag": payload or {"vaerdi": "Zimbelord", "dato": {"min": "1712-05-04", "raa": None}, "udsnit": [[3, 12]]}}
+
+
+def test_tillaeg_elementet_har_serverens_form():
+    (o,) = _alle_klasser_byg_med("tillaeg", [_tillaeg_element()])["operations"]
+    assert o["element_id"] == "tillaeg:proeve:" + "ab" * 32 and re.fullmatch(r"tillaeg:[0-9a-f]{64}", o["element_key"])
+    assert {k: v for k, v in o.items() if k not in bim.RESERVEREDE} == _tillaeg_element()["grundlag"]     # payloaden er urørt
+    # To trin med samme nøgle er to elementer; det samme trin og den samme nøgle er en dublet.
+    to = _alle_klasser_byg_med("tillaeg", [_tillaeg_element(), _tillaeg_element("andet")])
+    assert to["expected_counts"]["tillaeg"] == 2 and len({o["element_id"] for o in to["operations"]}) == 2
+    assert _kode(lambda: _alle_klasser_byg_med("tillaeg", [_tillaeg_element(), _tillaeg_element(x=1)])).kode == "MANIFEST_PREVIEW_DUBLET"
+    for trin, noegle in (("Proeve", "a"), ("pro-eve", "a"), ("pro:eve", "a"), ("", "a"), ("proeve", ""), ("proeve\n", "a"), (None, "a")):
+        assert _kode(lambda: _alle_klasser_byg_med("tillaeg", [_tillaeg_element(trin, noegle)])).kode == "MANIFEST_NOEGLE_UGYLDIG", trin
+    tomt = {**_tillaeg_element(), "grundlag": {}}
+    assert _kode(lambda: _alle_klasser_byg_med("tillaeg", [tomt])).kode == "MANIFEST_GRUNDLAG_UGYLDIG"
+
+
+def test_tillaeg_staar_alene_og_uden_for_grundimportens_kaede():
+    import run_import_chain as ric
+    assert "tillaeg" not in bim.L1B_KLASSER and "tillaeg" not in ric.KAEDE_KLASSER and bim.OPERATIONSKLASSE["tillaeg"] == "slettes"
+    assert [k for k in bim.TILLADTE_TAELLINGER if "tillaeg" in k] == [frozenset({"tillaeg"})]
+
+
 def _alle_klasser_byg(klasse, **kw):
     """(manifest) for en registreret klasse, uanset om den hører til L0, L1a eller L1b."""
     if klasse in bim.L1B_KLASSER + bim.L1B_GODKENDELSE:
         elementer = _l1b_elementer(klasse)
+    elif klasse in bim.TILLAEG_KLASSER:
+        elementer = [_tillaeg_element()]
     elif klasse in bim.NYE_KLASSER:
         elementer = _l1a_elementer(klasse)
     else:

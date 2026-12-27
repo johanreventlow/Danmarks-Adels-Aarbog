@@ -1327,6 +1327,14 @@ def byg_samme_som(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
     return {"record_key": g["record_key"], "source_id": profil["source_id"]}
 
 
+def byg_tillaeg(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
+    """Payload til public.red_apply_reimport_tillaeg (#883): trinnets egen payload uændret. Trinnets funktion på serveren kender formen; her kræves
+    kun, at der er noget. Navne og tekst står aldrig i nøglen, for den gemmes i databasens hændelse, og det gør payloaden ikke."""
+    g = element["grundlag"]
+    _grundlag_krav(bool(g), "et trin i et tillæg skal have en payload")
+    return copy.deepcopy(g)
+
+
 def kraev_ingen_kaede(raekker: list[dict]) -> None:
     """Serverens regel (IMPORT_GODKENDELSE_SAMME_PERSON_KAEDE): en post, der selv er samme person som en tredje, kan ikke være målet."""
     maal = {r["noegle"]: r["vaerdi"].get("record_key") for r in raekker if r["art"] == "samme_person"}
@@ -1948,6 +1956,7 @@ PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict | None]] = {
     "import_godkendelse": _byg_import_godkendelse_element,
     "interpretation_accept": byg_interpretation_accept,
     "identity_rule": byg_identity_rule,
+    "tillaeg": byg_tillaeg,
 }
 #: Klasser, hvis element kan blive et kort i stedet for en payload (B35f): element -> kortgrund eller None.
 KORT_BYGGERE: dict[str, Callable[[dict], str | None]] = {"koen_rule": koen_kort_grund}
@@ -1960,7 +1969,7 @@ KLASSE_RAEKKEFOELGE = ("structure_create", "source_evidence", "clause_evidence",
                        "header_evidence", "record_placement", "person_create",
                        "import_godkendelse",
                        "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_create", "spouse_name", "samme_som",
-                       "family_create", "interpretation_accept", "family_marriage", "membership_create")
+                       "family_create", "interpretation_accept", "family_marriage", "membership_create", "tillaeg")
 #: L1a's nye klasser: en L1a-profil ejer højst én af dem (R's validate_reimport_manifest: basens tællinger plus én ny).
 NYE_KLASSER = ("structure_create", "clause_evidence", "record_persona_create", "header_evidence", "record_placement")
 #: L1b's klasser med byggere (Task 20b). Deres elementer har ingen JSON-nøgle i pakken: nøglen er den deterministiske
@@ -1971,12 +1980,16 @@ L1B_KLASSER = ("person_from_persona", "fact_create", "koen_rule", "spouse_name",
 #: er et valg: godkendelsen kommer før S5, identitetsreglen lige efter S5, og accepten står mellem family_create og family_marriage (B32, B37h);
 #: de tidligere accepter (pakke-accept-v1, relationspersona-accept-v1) står i egne manifester og er ikke bundet af pladsen.
 L1B_GODKENDELSE = ("import_godkendelse", "interpretation_accept", "identity_rule")
+#: #883: et tillægs trin. Klassen er ikke en del af grundimportens kæde og står derfor hverken i L1B_KLASSER eller i driverens KAEDE_KLASSER, som
+#: kræver hver klasse i hver kædefil. Elementet er ``tillaeg:<trin>:<nøgle>``, og trinnene står i serverens private.tillaeg_trin().
+TILLAEG_KLASSER = ("tillaeg",)
+TILLAEG_TRIN_RE = re.compile(r"[a-z_]+")
 #: R1 (B22, Å4): `skelet` skrives igen uændret i en senere kørsel (L1a, S3 og relationspersonaer; et L1a-manifest bærer
 #: ingen R1-nøgler), `slettes` slettes af fortrydelsen og bærer kørselsnummeret `koersel` i sin sha. Alt i L1b er `slettes`,
 #: også de tre klasser, der først får byggere i Task 20c; `relation_persona` er skelet og bygges ikke her.
 OPERATIONSKLASSE = {
     "relation_persona": "skelet",
-    **{k: "slettes" for k in L1B_KLASSER + L1B_GODKENDELSE},
+    **{k: "slettes" for k in L1B_KLASSER + L1B_GODKENDELSE + TILLAEG_KLASSER},
 }
 SKELET, SLETTES = "skelet", "slettes"
 KOERSEL_MAKS = 2_147_483_647  # R kræver et R-integer
@@ -2005,6 +2018,8 @@ TILLADTE_TAELLINGER = frozenset(frozenset(k) for k in (
     (RELATION_PERSONA_TAELLING,),
     # Samme person i to poster: forbindelserne står alene i deres manifest.
     ("samme_som",),
+    # Et tillægs trin (#883) står alene i deres manifest.
+    ("tillaeg",),
 ))
 #: Designvalg 12: nøglekontrakten pr. klasse. `noegle_felter` er felterne i elementets nøgle (sorteret); en klasse uden
 #: afgørelse har navnefrie felter og nøgleformen ``<klasse>:<sha256>``.
@@ -2029,6 +2044,7 @@ NOEGLEKONTRAKT = {
     "import_godkendelse": {"kraever_afgoerelse": False, "noegle_felter": ("afgoerelse_sha256",)},
     "interpretation_accept": {"kraever_afgoerelse": False, "noegle_felter": ("interpretation_key",)},
     "identity_rule": {"kraever_afgoerelse": False, "noegle_felter": ("persona_key",)},
+    "tillaeg": {"kraever_afgoerelse": False, "noegle_felter": ("noegle", "trin")},
 }
 #: Præfikserne kræves af validate_reimport_authorization_payload i schema.sql: klassenavnet med bindestreger; kun
 #: family_create og family_marriage har understreg (``^family_create:.+$``).
@@ -2042,7 +2058,7 @@ def element_praefiks(klasse: str) -> str:
 
 #: Tællingsnavnene i validate_reimport_manifest's expected_counts. L0's to har deres gamle navne; de nye bruger klassens.
 TAELLING = {"source_evidence": "source_evidence", "person_create": "person_creates",
-            **{k: k for k in NYE_KLASSER + L1B_KLASSER + L1B_GODKENDELSE}}
+            **{k: k for k in NYE_KLASSER + L1B_KLASSER + L1B_GODKENDELSE + TILLAEG_KLASSER}}
 RESERVEREDE = {"element_id", "dependency_class", "element_key"}
 
 
@@ -2072,6 +2088,8 @@ def _element_id(e: dict) -> str:
         return element_praefiks(klasse) + n["slug_sha256"]
     if klasse == "header_evidence":
         return f"{element_praefiks(klasse)}{n['rule_version']}:{n['char_from']}"
+    if klasse == "tillaeg":
+        return f"{element_praefiks(klasse)}{n['trin']}:{n['noegle']}"
     return element_praefiks(klasse) + n["record_key"]  # også person_from_persona (`person-from-persona:<record_key>`)
 
 
@@ -2155,6 +2173,8 @@ def _valider_deterministisk_noegle(klasse: str, noegle: Any, hvor: str) -> None:
         ok = _tekst(noegle["rule_version"]) and _tal(noegle["char_from"])
     if ok and klasse in L1B_KLASSER + L1B_GODKENDELSE:
         ok = all(_tal(v) if f == "ordinal" else _tekst(v) for f, v in noegle.items())
+    if ok and klasse == "tillaeg":
+        ok = _tekst(noegle["noegle"]) and _tekst(noegle["trin"]) and TILLAEG_TRIN_RE.fullmatch(noegle["trin"]) is not None
     if not ok:
         raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: {klasse} har en ugyldig deterministisk nøgle")
 

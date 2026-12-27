@@ -1,7 +1,7 @@
 -- Tillægskernen (#883, docs/superpowers/plans/2026-12-26-tillaegskerne.md). Kør fra repo-roden:
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillaeg-kerne.sql
--- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status) og sum
--- (skriver kun fixturens samlede sum, så to baser kan sammenlignes; kræver to baser, hvor intet andet er kørt). Alle data er opdigtede, og hver gruppe rulles tilbage.
+-- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
+-- importarten og operationen tillaeg) og sum (skriver kun fixturens samlede sum, så to baser kan sammenlignes; kræver to baser, hvor intet andet er kørt). Alle data er opdigtede, og hver gruppe rulles tilbage.
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?gruppe}
@@ -9,7 +9,8 @@
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','sum') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='sum' AS g_sum \gset
+SELECT :'gruppe' IN ('udsnit','status','art','sum') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -112,10 +113,6 @@ ROLLBACK;
 BEGIN;
 \ir import-kontrol/tillaeg-fixture.sql
 
-CREATE FUNCTION pg_temp.ts_tjek(p_navn text,p_ok boolean,p_detalje text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
-BEGIN
-  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: %',p_navn USING DETAIL=coalesce(p_detalje,''); END IF;
-END $$;
 -- Tilstanden, efter at p_sql er kørt i en delransaktion, der altid rulles tilbage.
 CREATE FUNCTION pg_temp.ts_efter(p_sql text,p_maal jsonb DEFAULT NULL,p_uden uuid DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v jsonb; n bigint;
@@ -144,19 +141,6 @@ BEGIN
   v:=pg_temp.ts_forskel(private.tillaeg_tilstand(v_maal,NULL),pg_temp.ts_efter(p_sql,v_maal));
   PERFORM pg_temp.ts_tjek(p_navn,v=v_vil,format('ændrede »%s«, forventede »%s«',v,v_vil));
 END $$;
--- Kaldet p_sql skal give fejlen p_kode; giver DETAIL.
-CREATE FUNCTION pg_temp.ts_fejl(p_navn text,p_sql text,p_kode text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v_besked text:='ingen fejl'; v_detail text;
-BEGIN
-  BEGIN
-    EXECUTE p_sql;
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_besked=MESSAGE_TEXT, v_detail=PG_EXCEPTION_DETAIL;
-  END;
-  PERFORM pg_temp.ts_tjek(p_navn,v_besked=p_kode,v_besked);
-  RETURN v_detail;
-END $$;
-
 -- ---------- tilstand_alle_arter: én ændring ad gangen, med alle triggere slået til ----------
 DO $tilstand_alle_arter$
 DECLARE v jsonb:=private.tillaeg_tilstand(pg_temp.tl_maal(),NULL); r record; v_ny jsonb; v_gammel text;
@@ -489,4 +473,329 @@ BEGIN
 END $maal_ugyldig$;
 ROLLBACK;
 \echo 'OK tillaeg-kerne: status (7)'
+\endif
+
+-- ===== art (opgave 4): importarten tillæg og operationen tillaeg =====
+\if :g_art
+BEGIN;
+\ir import-kontrol/tillaeg-fixture.sql
+
+-- Rygradsfixturens profil med eller uden nøglen tillaeg.
+CREATE FUNCTION pg_temp.ar_opsaetning(p_tillaeg jsonb DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT p.writer_config||CASE WHEN p_tillaeg IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('tillaeg',p_tillaeg) END FROM pg_temp.rygrad_profil() p
+$$;
+CREATE FUNCTION pg_temp.ar_tillaeg(p_grundlag text,p_bogtekst text,p_praedikater text[] DEFAULT ARRAY['person.title','event.marriage']) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('grundlag',p_grundlag,'bogtekst',p_bogtekst,'praedikater',to_jsonb(p_praedikater))
+$$;
+CREATE FUNCTION pg_temp.ar_profil(p_id text,p_kilde bigint,p_config jsonb) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+  VALUES (p_kilde,p_id,'v1',private.reimport_canonical_json_sha256(p_config),p_config)
+$$;
+CREATE FUNCTION pg_temp.ar_import(p_noegle text,VARIADIC p_profiler text[]) RETURNS uuid LANGUAGE sql AS $$
+  SELECT public.red_create_import(p_noegle,min(w.source_id),jsonb_agg(jsonb_build_object('profile_id',w.profile_id,'profile_sha256',w.profile_sha256)))
+    FROM private.reimport_writer_profile w WHERE w.profile_id=ANY(p_profiler)
+$$;
+-- Autorisation til importens første profil. p_uden_import: gennem red_authorize_reimport, som ikke kender importen; begyndelsen tager den alligevel.
+CREATE FUNCTION pg_temp.ar_autoriser(p_import uuid,p_taelling jsonb,p_elementer jsonb,p_tryk text,p_uden_import boolean DEFAULT false) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE i private.creation_import%ROWTYPE; v_base text:=jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text;
+  v_t jsonb:='{"person_creates":0,"source_evidence":0}'::jsonb||p_taelling;
+BEGIN
+  SELECT * INTO STRICT i FROM private.creation_import WHERE id=p_import;
+  IF p_uden_import THEN
+    RETURN public.red_authorize_reimport(pg_temp.ft_m(p_tryk),pg_temp.ft_p(p_tryk),v_base,i.source_id,i.profiles#>>'{0,profile_id}',i.profiles#>>'{0,profile_sha256}',
+      v_t,p_elementer,gen_random_uuid(),clock_timestamp()+interval '5 minutes');
+  END IF;
+  RETURN public.red_authorize_import_reimport(pg_temp.ft_m(p_tryk),pg_temp.ft_p(p_tryk),v_base,i.source_id,i.profiles#>>'{0,profile_id}',i.profiles#>>'{0,profile_sha256}',
+    v_t,p_elementer,gen_random_uuid(),clock_timestamp()+interval '5 minutes',p_import,NULL,NULL);
+END $$;
+-- En hel batch med operationen tillaeg: autorisation, begyndelse, hvert element (i nøglens orden) p_gange gange, og finalize.
+CREATE FUNCTION pg_temp.ar_koer(p_import uuid,p_elementer jsonb,p_tryk text,p_gange integer DEFAULT 1) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE e record; v_batch uuid; v_kvit jsonb:='[]'; v_fin jsonb;
+BEGIN
+  v_batch:=public.red_begin_import_batch(p_import,pg_temp.ar_autoriser(p_import,jsonb_build_object('tillaeg',(SELECT count(*) FROM jsonb_object_keys(p_elementer))),p_elementer,p_tryk),
+    pg_temp.ft_m(p_tryk),pg_temp.ft_p(p_tryk));
+  FOR e IN SELECT * FROM jsonb_each(p_elementer) ORDER BY key COLLATE "C" LOOP
+    FOR i IN 1..p_gange LOOP v_kvit:=v_kvit||jsonb_build_array(public.red_apply_reimport_tillaeg(v_batch,e.key,e.value)); END LOOP;
+  END LOOP;
+  v_fin:=public.red_finalize_import_batch(v_batch);
+  RETURN jsonb_build_object('batch',v_batch,'kvitteringer',v_kvit,'finalize',v_fin);
+END $$;
+-- Kan importen få en batch med p_taelling og ét element? »ja« eller fejlen; alt rulles tilbage. Kald: autorisationen for importen eller den uden om den.
+CREATE FUNCTION pg_temp.ar_kan(p_import uuid,p_taelling jsonb,p_element text,p_uden_import boolean) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_auth uuid; v_overgang boolean:=p_element LIKE 'import-%' AND p_element NOT LIKE 'import-godkendelse%';
+BEGIN
+  BEGIN
+    v_auth:=pg_temp.ar_autoriser(p_import,p_taelling,jsonb_build_object(p_element,'{}'::jsonb),'kan',p_uden_import);
+    IF NOT v_overgang THEN PERFORM public.red_begin_import_batch(p_import,v_auth,pg_temp.ft_m('kan'),pg_temp.ft_p('kan')); END IF;
+    RAISE EXCEPTION 'ja';
+  EXCEPTION WHEN OTHERS THEN RETURN SQLERRM;
+  END;
+END $$;
+
+SELECT pg_temp.ar_profil('ar-uden',-990061,pg_temp.ar_opsaetning()) IS NULL AS ar_u \g /dev/null
+
+-- ---------- art_config ----------
+DO $art_config$
+DECLARE r record; v_gyldig jsonb:=pg_temp.ar_tillaeg('en-import','ingen'); v_uden jsonb:=pg_temp.ar_opsaetning();
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('med grundlag',v_gyldig),('uden grundlag, ny bogtekst',pg_temp.ar_tillaeg(NULL,'ny')),
+    ('ét prædikat',pg_temp.ar_tillaeg('en-import','ingen',ARRAY['person.birth']))) x(navn,t) LOOP
+    PERFORM pg_temp.ts_tjek('gyldig: '||r.navn,private.tillaeg_config_ok(r.t) AND private.validate_reimport_writer_config(pg_temp.ar_opsaetning(r.t)));
+    PERFORM pg_temp.ar_profil('ar-gyldig-'||r.navn,-990061,pg_temp.ar_opsaetning(r.t));
+  END LOOP;
+  FOR r IN SELECT * FROM (VALUES
+    ('ekstra nøgle',v_gyldig||'{"mere":1}'),('mangler grundlag',v_gyldig-'grundlag'),('mangler bogtekst',v_gyldig-'bogtekst'),('mangler prædikater',v_gyldig-'praedikater'),
+    ('tomt grundlag',v_gyldig||'{"grundlag":" "}'),('grundlag er et tal',v_gyldig||'{"grundlag":7}'),('ukendt valg af bogtekst',v_gyldig||'{"bogtekst":"måske"}'),
+    ('bogtekst er null',v_gyldig||'{"bogtekst":null}'),('tom liste',v_gyldig||'{"praedikater":[]}'),('listen er tekst',v_gyldig||'{"praedikater":"person.title"}'),
+    ('listen er et objekt',v_gyldig||'{"praedikater":{"person.title":1}}'),('ukendt prædikat',pg_temp.ar_tillaeg('en-import','ingen',ARRAY['person.title','person.skostørrelse'])),
+    ('bopæl',pg_temp.ar_tillaeg('en-import','ingen',ARRAY['person.title','person.residence'])),('forældre',pg_temp.ar_tillaeg('en-import','ingen',ARRAY['relation.parent'])),
+    ('barn',pg_temp.ar_tillaeg('en-import','ingen',ARRAY['relation.child'])),('dublet',pg_temp.ar_tillaeg('en-import','ingen',ARRAY['person.title','person.title'])),
+    ('null i listen',v_gyldig||'{"praedikater":["person.title",null]}'),('tal i listen',v_gyldig||'{"praedikater":[1]}'),
+    ('tom',jsonb '{}'),('liste',jsonb '[]'),('tekst',jsonb '"ny"'),('sandt',jsonb 'true'),('json-null',jsonb 'null')) x(navn,t) LOOP
+    PERFORM pg_temp.ts_tjek('ugyldig: '||r.navn,private.tillaeg_config_ok(r.t) IS FALSE AND private.validate_reimport_writer_config(v_uden||jsonb_build_object('tillaeg',r.t)) IS FALSE);
+    BEGIN
+      PERFORM pg_temp.ar_profil('ar-ugyldig',-990061,v_uden||jsonb_build_object('tillaeg',r.t));
+      RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: profilen blev gemt: %',r.navn;
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+  END LOOP;
+  PERFORM pg_temp.ts_tjek('NULL er ikke gyldig',private.tillaeg_config_ok(NULL) IS FALSE);
+  -- Strukturformen har præcis sine to nøgler og kan ikke være et tillæg.
+  PERFORM pg_temp.ts_tjek('strukturprofil',private.validate_reimport_writer_config('{"writer_kind":"structure","structure_profile_version":"v1"}')
+    AND NOT private.validate_reimport_writer_config(jsonb_build_object('writer_kind','structure','structure_profile_version','v1','tillaeg',v_gyldig)));
+  -- En profil uden nøglen er den samme som før importarten: summen er regnet på schema.sql fra før den.
+  PERFORM pg_temp.ts_tjek('profil uden nøglen har samme sum som før',(SELECT profile_sha256 FROM private.reimport_writer_profile WHERE profile_id='ar-uden')
+    ='74e930f2a3e6f53b915d49b719598a352491bfff4855cbe3d8700a0684256119',(SELECT profile_sha256 FROM private.reimport_writer_profile WHERE profile_id='ar-uden'));
+  -- Den lukkede liste er kun kendte prædikater, og hverken bopæl, forældre eller børn er iblandt.
+  PERFORM pg_temp.ts_tjek('listen findes i prædikattabellen',(SELECT count(*)>0 AND count(*)=count(DISTINCT t.praedikat) AND count(*)=count(p.predicate) FROM private.tillaeg_praedikater() t
+      LEFT JOIN private.interpretation_predicate p ON p.predicate=t.praedikat AND p.status='active')
+    AND NOT EXISTS (SELECT 1 FROM private.tillaeg_praedikater() t WHERE t.praedikat IN ('person.residence','relation.parent','relation.child')));
+  RAISE NOTICE 'OK art_config';
+END $art_config$;
+
+-- ---------- art_grundlag ----------
+DO $art_grundlag$
+DECLARE v_g uuid:=current_setting('tl.import')::uuid; v_noegle text:=(SELECT import_key FROM private.creation_import WHERE id=current_setting('tl.import')::uuid);
+  v uuid; v_status text; r record;
+BEGIN
+  -- Importens profiler: ingen med nøglen er en almindelig import; er de ikke enige, afvises den.
+  PERFORM pg_temp.ts_tjek('grundlaget er en almindelig import',private.import_tillaeg_config(v_g) IS NULL);
+  PERFORM pg_temp.ts_tjek('en ukendt import er ikke et tillæg',private.import_tillaeg_config('00000000-0000-4000-8000-000000000001') IS NULL);
+  PERFORM pg_temp.ar_profil('ar-l',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(v_noegle,'ingen')));
+  PERFORM pg_temp.ar_profil('ar-l2',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(v_noegle,'ingen'))||'{"extractor_version":"fixture-v2"}');
+  PERFORM pg_temp.ar_profil('ar-anden',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(v_noegle,'ingen',ARRAY['person.title'])));
+  v:=pg_temp.ar_import('ar-tillaeg','ar-l','ar-l2');
+  PERFORM pg_temp.ts_tjek('to profiler med samme nøgle',private.import_tillaeg_config(v)=pg_temp.ar_tillaeg(v_noegle,'ingen'));
+  FOR r IN SELECT * FROM (VALUES ('én uden nøglen','ar-uden'),('to forskellige','ar-anden')) x(navn,profil) LOOP
+    PERFORM pg_temp.ts_fejl('blandet: '||r.navn,format('SELECT private.import_tillaeg_config(%L)',pg_temp.ar_import('ar-blandet-'||r.profil,'ar-l',r.profil)),'TILLAEG_PROFIL_BLANDET');
+    PERFORM pg_temp.ts_tjek('en blandet import får ingen batch: '||r.navn,pg_temp.ar_kan(pg_temp.ar_import('ar-blandet-'||r.profil,'ar-l',r.profil),'{"tillaeg":1}','tillaeg:proeve:a',u)='TILLAEG_PROFIL_BLANDET')
+      FROM unnest(ARRAY[false,true]) u;
+  END LOOP;
+  PERFORM private.tillaeg_forudsaetning(v);
+  PERFORM pg_temp.ts_fejl('en almindelig import har ingen forudsætning',format('SELECT private.tillaeg_forudsaetning(%L)',v_g),'TILLAEG_IKKE_TILLAEG');
+
+  -- Grundlaget i hver status, og med åben frist. Tilstanden sættes direkte og rulles tilbage.
+  FOREACH v_status IN ARRAY ARRAY['forberedt','delvist skrevet','skrevet','publiceret','skjult igen','fortrudt'] LOOP
+    BEGIN
+      UPDATE private.creation_import SET status=v_status WHERE id=v_g;
+      IF v_status='publiceret' THEN
+        PERFORM private.tillaeg_forudsaetning(v);
+        PERFORM pg_temp.ts_tjek('udgivet grundlag: '||x.n,pg_temp.ar_kan(v,'{"tillaeg":1}','tillaeg:proeve:a',x.u)='ja',pg_temp.ar_kan(v,'{"tillaeg":1}','tillaeg:proeve:a',x.u)) FROM (VALUES ('import',false),('uden om',true)) x(n,u);
+      ELSE
+        PERFORM pg_temp.ts_fejl('grundlag i status '||v_status,format('SELECT private.tillaeg_forudsaetning(%L)',v),'TILLAEG_GRUNDLAG_IKKE_UDGIVET');
+        PERFORM pg_temp.ts_tjek('ingen batch med grundlag i status '||v_status,pg_temp.ar_kan(v,'{"tillaeg":1}','tillaeg:proeve:a',u)='TILLAEG_GRUNDLAG_IKKE_UDGIVET') FROM unnest(ARRAY[false,true]) u;
+        -- At skjule eller fortryde et tillæg må aldrig hænge på grundlaget.
+        PERFORM pg_temp.ts_tjek('skjul og fortryd spørger ikke grundlaget',pg_temp.ar_kan(v,jsonb_build_object(replace(e,'-','_'),1),e||':ar-tillaeg',false)='ja') FROM unnest(ARRAY['import-hide','import-reverse']) e;
+        PERFORM pg_temp.ts_tjek('udgivelsen gør',pg_temp.ar_kan(v,'{"import_activate":1}','import-activate:ar-tillaeg',false)='TILLAEG_GRUNDLAG_IKKE_UDGIVET');
+      END IF;
+      RAISE EXCEPTION 'AR_RULLET_TILBAGE';
+    EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AR_RULLET_TILBAGE' THEN RAISE; END IF;
+    END;
+  END LOOP;
+  BEGIN
+    UPDATE private.creation_import SET vindue_lukket_at=NULL,vindue_lukket_grund=NULL WHERE id=v_g;
+    PERFORM pg_temp.ts_fejl('åben frist',format('SELECT private.tillaeg_forudsaetning(%L)',v),'TILLAEG_GRUNDLAG_FRIST_AABEN');
+    PERFORM pg_temp.ts_tjek('ingen batch med åben frist',pg_temp.ar_kan(v,'{"tillaeg":1}','tillaeg:proeve:a',u)='TILLAEG_GRUNDLAG_FRIST_AABEN') FROM unnest(ARRAY[false,true]) u;
+    RAISE EXCEPTION 'AR_RULLET_TILBAGE';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AR_RULLET_TILBAGE' THEN RAISE; END IF;
+  END;
+
+  FOR r IN SELECT * FROM (VALUES
+    ('ukendt grundlag',-990061,pg_temp.ar_tillaeg('findes-ikke','ingen'),'TILLAEG_GRUNDLAG_UKENDT'),
+    ('grundlag i en anden kilde',-97092,pg_temp.ar_tillaeg(v_noegle,'ingen'),'TILLAEG_GRUNDLAG_KILDE'),
+    ('grundlag i en anden kilde, ny bogtekst',-97092,pg_temp.ar_tillaeg(v_noegle,'ny'),'TILLAEG_GRUNDLAG_KILDE'),
+    ('ingen bogtekst uden grundlag',-990061,pg_temp.ar_tillaeg(NULL,'ingen'),'TILLAEG_BOGTEKST_GRUNDLAG')) x(navn,kilde,t,kode) LOOP
+    PERFORM pg_temp.ar_profil('ar: '||r.navn,r.kilde,pg_temp.ar_opsaetning(r.t));
+    v:=pg_temp.ar_import('ar: '||r.navn,'ar: '||r.navn);
+    PERFORM pg_temp.ts_fejl(r.navn,format('SELECT private.tillaeg_forudsaetning(%L)',v),r.kode);
+    PERFORM pg_temp.ts_tjek('ingen batch: '||r.navn,pg_temp.ar_kan(v,'{"tillaeg":1}','tillaeg:proeve:a',u)=r.kode) FROM unnest(ARRAY[false,true]) u;
+  END LOOP;
+  RAISE NOTICE 'OK art_grundlag';
+END $art_grundlag$;
+
+-- Et prøvetrin: skriver, hvad payloaden beder om, og kvitterer uden payloadens ord. Trinnene selv kommer i opgave 6-9.
+CREATE FUNCTION private.tillaeg_trin_proeve(p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_tabel text:=p_payload->>'tabel'; v_ny jsonb; v_n integer;
+BEGIN
+  IF p_payload ? 'uden_kvittering' THEN RETURN p_payload->'uden_kvittering'; END IF;
+  IF p_payload ? 'luk_saet' THEN PERFORM set_config('app.change_set_id','',true); END IF;
+  IF p_payload ? 'aabn_saet' THEN PERFORM public.begin_change_set('proeve','opdigtet'); END IF;
+  -- En kopi af en af grundlagets rækker med eget id.
+  IF v_tabel IS NOT NULL THEN
+    v_ny:=jsonb_build_object('id',gen_random_uuid(),'occurrence_key','ar-'||p_noegle,'persona_key','ar-'||p_noegle);
+    IF v_tabel='source_observation_text' THEN
+      INSERT INTO private.source_observation_text(observation_id,rendition_id,version,verbatim_text,char_from,char_to)
+      SELECT o.id,c.rendition_id,1,o.verbatim_text,o.char_from,o.char_to FROM private.source_observation o JOIN private.source_record_occurrence c ON c.id=o.occurrence_id
+       WHERE NOT EXISTS (SELECT 1 FROM private.source_observation_text t WHERE t.observation_id=o.id) LIMIT 1;
+    ELSE
+      EXECUTE format('INSERT INTO private.%1$I SELECT (jsonb_populate_record(NULL::private.%1$I,to_jsonb(x)||$1)).* FROM (SELECT * FROM private.%1$I LIMIT 1) x',v_tabel) USING v_ny;
+    END IF;
+    GET DIAGNOSTICS v_n=ROW_COUNT;                             -- EXECUTE sætter ikke FOUND
+    IF v_n<>1 THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: ingen række at kopiere i %',v_tabel; END IF;
+  END IF;
+  RETURN jsonb_build_object('status','skrevet','noegle',p_noegle,'import',p_import.import_key,'batch',p_batch.id);
+END $$;
+CREATE OR REPLACE FUNCTION private.tillaeg_trin() RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $$
+  SELECT 'proeve'::text,1,'private.tillaeg_trin_proeve(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,ARRAY['fact']
+$$;
+
+-- ---------- art_bogtekst ----------
+DO $art_bogtekst$
+DECLARE v_l uuid:=(SELECT id FROM private.creation_import WHERE import_key='ar-tillaeg'); v_umaerket uuid; v_maerket uuid; k text; v text; v_koer text;
+BEGIN
+  PERFORM pg_temp.ar_profil('ar-umaerket',-97091,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny')));
+  PERFORM pg_temp.ar_profil('ar-maerket',-97092,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny')));
+  v_umaerket:=pg_temp.ar_import('ar-umaerket','ar-umaerket'); v_maerket:=pg_temp.ar_import('ar-maerket','ar-maerket');
+  PERFORM pg_temp.ts_fejl('ny bogtekst i en kilde uden mærke',format('SELECT private.tillaeg_forudsaetning(%L)',v_umaerket),'TILLAEG_KILDE_IKKE_MAERKET');
+  PERFORM pg_temp.ts_tjek('ingen batch uden mærke',pg_temp.ar_kan(v_umaerket,'{"source_evidence":1}','source-evidence:a',u)='TILLAEG_KILDE_IKKE_MAERKET') FROM unnest(ARRAY[false,true]) u;
+  PERFORM private.tillaeg_forudsaetning(v_maerket);
+  PERFORM pg_temp.ts_tjek('med mærke går det',pg_temp.ar_kan(v_maerket,'{"source_evidence":1}','source-evidence:a',u)='ja') FROM unnest(ARRAY[false,true]) u;
+  -- Et trin, der skriver ny bogtekst, fanges på skrivelisten, når tillægget ikke har ny bogtekst.
+  FOREACH k IN ARRAY ARRAY['source_record_occurrence','source_observation','source_observation_text','source_mention','source_persona'] LOOP
+    v_koer:=format('SELECT pg_temp.ar_koer(%%L,%L,%L)',jsonb_build_object('tillaeg:proeve:'||k,jsonb_build_object('tabel',k)),'bogtekst-'||k);
+    v:=pg_temp.ts_fejl('ingen bogtekst: '||k,format(v_koer,v_l),'TILLAEG_NY_BOGTEKST');
+    PERFORM pg_temp.ts_tjek('fejlen nævner tabellen og intet andet',v='tabel=private.'||k,v);
+    EXECUTE format(v_koer,v_maerket);
+    -- Rækken på skrivelisten bærer elementet.
+    PERFORM pg_temp.ts_tjek('med ny bogtekst går '||k,EXISTS (SELECT 1 FROM private.creation_import_write WHERE import_id=v_maerket AND tabel='private.'||k AND op='INSERT' AND element_id='tillaeg:proeve:'||k));
+  END LOOP;
+  RAISE NOTICE 'OK art_bogtekst';
+END $art_bogtekst$;
+
+-- ---------- art_spaerrer ----------
+-- Hvad prøven venter af hver operation: 'altid' i ethvert tillæg, 'ny' kun med ny bogtekst, 'aldrig'. Tællingen er NULL for dem, ingen autorisation tager.
+CREATE TEMP TABLE ar_ventet(operation text PRIMARY KEY,taelling text,hvornaar text NOT NULL) ON COMMIT DROP;
+INSERT INTO ar_ventet VALUES ('tillaeg','tillaeg','altid'),('import_activate','import_activate','altid'),('import_hide','import_hide','altid'),('import_reverse','import_reverse','altid'),
+  ('source_evidence','source_evidence','ny'),('clause_evidence','clause_evidence','ny'),('header_evidence','header_evidence','ny'),('record_placement','record_placement','ny'),
+  ('record_persona_create','record_persona_create','ny'),('relation_persona','relation_personas','ny'),('interpretation_proposal','interpretation_proposals','ny'),
+  ('activation',NULL,'aldrig'),('canonical_delta',NULL,'aldrig'),('reversal',NULL,'aldrig'),
+  ('clause_revision','clause_revisions','aldrig'),('fact_create','fact_create','aldrig'),('family_create','family_create','aldrig'),('family_marriage','family_marriage','aldrig'),
+  ('identity_rule','identity_rule','aldrig'),('import_godkendelse','import_godkendelse','aldrig'),('interpretation_accept','interpretation_accept','aldrig'),('koen_rule','koen_rule','aldrig'),
+  ('legacy_migration','legacy_migrations','aldrig'),('membership_create','membership_create','aldrig'),('person_create','person_creates','aldrig'),
+  ('person_from_persona','person_from_persona','aldrig'),('publication_identity','publication_identities','aldrig'),('publication_persona','publication_personas','aldrig'),
+  ('record_persona','record_personas','aldrig'),('relation_disposition','relation_dispositions','aldrig'),('relation_person_create','relation_person_creates','aldrig'),
+  ('samme_som','samme_som','aldrig'),('source_text_revision','source_text_revision','aldrig'),('spouse_create','spouse_create','aldrig'),('spouse_name','spouse_name','aldrig'),
+  ('structure_create','structure_create','aldrig');
+DO $art_spaerrer$
+DECLARE v_l uuid:=(SELECT id FROM private.creation_import WHERE import_key='ar-tillaeg'); v_ny uuid:=(SELECT id FROM private.creation_import WHERE import_key='ar-maerket');
+  v_alm uuid:=pg_temp.ar_import('ar-almindelig','ar-uden'); r record; v text; v_ops text[]; v_batch uuid; v_uden_om boolean; v_el text; v_t jsonb;
+BEGIN
+  -- Listen læses af tabellens egen regel: en ny operation, ingen har taget stilling til, gør prøven rød.
+  SELECT string_to_array(substring(pg_get_constraintdef(oid) FROM '\{([a-z_,]+)\}'),',') INTO v_ops FROM pg_constraint
+   WHERE conrelid='private.reimport_event'::regclass AND conname='reimport_event_operation_check';
+  SELECT string_agg(x,' ') INTO v FROM (SELECT o FROM unnest(v_ops) o EXCEPT SELECT operation FROM ar_ventet) y(x);
+  PERFORM pg_temp.ts_tjek('hver operation har en stillingtagen',cardinality(v_ops)>30 AND v IS NULL,v);
+  SELECT string_agg(operation,' ') INTO v FROM ar_ventet WHERE operation<>ALL(v_ops);
+  PERFORM pg_temp.ts_tjek('hver stillingtagen er om en operation',v IS NULL,v);
+  SELECT string_agg(coalesce(a.operation,b.operation),' ') INTO v FROM ar_ventet a FULL JOIN private.tillaeg_operationer() b USING (operation)
+   WHERE (a.taelling,CASE a.hvornaar WHEN 'ny' THEN 'ny_bogtekst' ELSE a.hvornaar END) IS DISTINCT FROM (b.taelling,b.hvornaar);
+  PERFORM pg_temp.ts_tjek('kernens liste er prøvens',v IS NULL,v);
+
+  FOR r IN SELECT * FROM ar_ventet WHERE taelling IS NOT NULL ORDER BY operation COLLATE "C" LOOP
+    v_el:=CASE WHEN r.operation IN ('family_create','family_marriage') THEN r.operation ELSE replace(r.operation,'_','-') END||':'||CASE WHEN r.operation='tillaeg' THEN 'proeve:a' ELSE 'a' END;
+    v_t:=jsonb_build_object(r.taelling,1);
+    FOREACH v_uden_om IN ARRAY ARRAY[false,true] LOOP
+      -- En overgang kan ikke begynde uden autorisationen for importen; og et forslag kræver manifestets tekst, når autorisationen er for importen.
+      CONTINUE WHEN v_uden_om AND r.operation IN ('import_activate','import_hide','import_reverse');
+      v:=pg_temp.ar_kan(v_l,v_t,v_el,v_uden_om);
+      PERFORM pg_temp.ts_tjek(r.operation||' i et tillæg uden ny bogtekst',v=CASE WHEN r.hvornaar='altid' THEN 'ja' ELSE 'TILLAEG_OPERATION_FORBUDT' END,v);
+      v:=pg_temp.ar_kan(v_ny,v_t,v_el,v_uden_om);
+      PERFORM pg_temp.ts_tjek(r.operation||' i et tillæg med ny bogtekst',v=CASE WHEN r.hvornaar='aldrig' THEN 'TILLAEG_OPERATION_FORBUDT'
+        WHEN r.operation='interpretation_proposal' AND NOT v_uden_om THEN 'IMPORT_AUTORISATION_MANIFEST_UGYLDIG' ELSE 'ja' END,v);
+      v:=pg_temp.ar_kan(v_alm,v_t,v_el,v_uden_om);
+      PERFORM pg_temp.ts_tjek(r.operation||' i en almindelig import',v=CASE WHEN r.operation='tillaeg' THEN 'TILLAEG_IKKE_TILLAEG'
+        WHEN r.operation='interpretation_proposal' AND NOT v_uden_om THEN 'IMPORT_AUTORISATION_MANIFEST_UGYLDIG' ELSE 'ja' END,v);
+    END LOOP;
+    -- Sammen med et trin er den lige så forbudt.
+    IF r.hvornaar='aldrig' THEN
+      BEGIN
+        PERFORM pg_temp.ar_autoriser(v_l,v_t||'{"tillaeg":1}',jsonb_build_object(v_el,'{}'::jsonb,'tillaeg:proeve:a','{}'::jsonb),'sammen'); v:='ingen fejl';
+      EXCEPTION WHEN raise_exception THEN v:=SQLERRM; END;
+      PERFORM pg_temp.ts_tjek(r.operation||' sammen med et trin',v='TILLAEG_OPERATION_FORBUDT',v);
+    END IF;
+  END LOOP;
+
+  -- Skriveren selv. Uden en import: autoriseret og begyndt uden om importerne.
+  BEGIN
+    v_batch:=public.red_begin_reimport(pg_temp.ar_autoriser(v_l,'{"tillaeg":1}','{"tillaeg:proeve:a":{}}','uden-import',true),pg_temp.ft_m('uden-import'),pg_temp.ft_p('uden-import'));
+    PERFORM public.red_apply_reimport_tillaeg(v_batch,'tillaeg:proeve:a','{}'); v:='ingen fejl';
+  EXCEPTION WHEN raise_exception THEN v:=SQLERRM; END;
+  PERFORM pg_temp.ts_tjek('skriveren uden en import',v='TILLAEG_IKKE_TILLAEG',v);
+  -- En anden payload, et andet element, en lukket batch, en ukendt batch, en fremmed og et ukendt trin.
+  FOR r IN SELECT * FROM (VALUES ('anden payload','tillaeg:proeve:a','{"x":1}'::jsonb),('andet element','tillaeg:proeve:b','{}'),('intet element',NULL,'{}'),('ingen payload','tillaeg:proeve:a',NULL),
+      ('uden trin','tillaeg:a','{"y":1}')) x(navn,el,p) LOOP
+    BEGIN
+      v_batch:=public.red_begin_import_batch(v_l,pg_temp.ar_autoriser(v_l,'{"tillaeg":2}','{"tillaeg:proeve:a":{},"tillaeg:a":{"y":1}}','element'),pg_temp.ft_m('element'),pg_temp.ft_p('element'));
+      PERFORM public.red_apply_reimport_tillaeg(v_batch,r.el,r.p); v:='ingen fejl';
+    EXCEPTION WHEN raise_exception THEN v:=SQLERRM; END;
+    PERFORM pg_temp.ts_tjek(r.navn,v='REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED',v);
+  END LOOP;
+  PERFORM pg_temp.ts_fejl('ukendt batch','SELECT public.red_apply_reimport_tillaeg(''00000000-0000-4000-8000-000000000001'',''tillaeg:proeve:a'',''{}'')','TILLAEG_IKKE_TILLAEG');
+  PERFORM pg_temp.ts_fejl('ukendt trin',format('SELECT pg_temp.ar_koer(%L,''{"tillaeg:ukendt:a":{}}'',''ukendt'')',v_l),'TILLAEG_TRIN_UKENDT');
+  -- Et åbent ændringssæt: før trinnet (også når trinnet selv lukker det), og åbnet af trinnet selv.
+  BEGIN
+    v_batch:=public.red_begin_import_batch(v_l,pg_temp.ar_autoriser(v_l,'{"tillaeg":1}','{"tillaeg:proeve:a":{"luk_saet":true}}','saet'),pg_temp.ft_m('saet'),pg_temp.ft_p('saet'));
+    PERFORM public.begin_change_set('proeve','opdigtet');
+    PERFORM public.red_apply_reimport_tillaeg(v_batch,'tillaeg:proeve:a','{"luk_saet":true}'); v:='ingen fejl';
+  EXCEPTION WHEN raise_exception THEN v:=SQLERRM; END;
+  PERFORM pg_temp.ts_tjek('åbent ændringssæt',v='TILLAEG_FREMMED_CHANGE_SET',v);
+  PERFORM pg_temp.ts_fejl('et trin, der åbner et ændringssæt',format('SELECT pg_temp.ar_koer(%L,''{"tillaeg:proeve:a":{"aabn_saet":true}}'',''saet2'')',v_l),'TILLAEG_FREMMED_CHANGE_SET');
+  -- Kun redaktøren kan kalde skriveren.
+  PERFORM pg_temp.ts_fejl('gæst afvises',format('SELECT pg_temp.km_antal(''gaest'',%L)','SELECT public.red_apply_reimport_tillaeg(''00000000-0000-4000-8000-000000000001'',''tillaeg:proeve:a'',''{}'')'),
+    'permission denied for function red_apply_reimport_tillaeg');
+  PERFORM pg_temp.ts_fejl(k||' afvises',format('SELECT pg_temp.km_antal(%L,%L)',k,'SELECT public.red_apply_reimport_tillaeg(''00000000-0000-4000-8000-000000000001'',''tillaeg:proeve:a'',''{}'')'),
+    'REIMPORT_WRITER_ROLE_FORBIDDEN') FROM unnest(ARRAY['uden_profil','medlem']) k;
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true);
+  RAISE NOTICE 'OK art_spaerrer';
+END $art_spaerrer$;
+
+-- ---------- haendelse_uden_bogtekst: trinnets vej, genafspilning, og hvad hændelsen bærer ----------
+DO $haendelse_uden_bogtekst$
+DECLARE v_l uuid:=(SELECT id FROM private.creation_import WHERE import_key='ar-tillaeg'); v_payload jsonb:='{"tekst":"Zimbelord Kvastebro","dato":"4. maj 1712","dybt":{"liste":["Zimbelord"]}}';
+  v_el text:='tillaeg:proeve:'||repeat('ab',32)||':a:b'; v jsonb; v_batch uuid; e private.reimport_event%ROWTYPE; r record; v_auth uuid;
+BEGIN
+  v:=pg_temp.ar_koer(v_l,jsonb_build_object(v_el,v_payload),'haendelse',2); v_batch:=(v->>'batch')::uuid;
+  PERFORM pg_temp.ts_tjek('trinnet fik importen, batchen og nøglen',v#>'{kvitteringer,0}'=jsonb_build_object('status','skrevet','noegle',repeat('ab',32)||':a:b','import','ar-tillaeg','batch',v_batch),v::text);
+  PERFORM pg_temp.ts_tjek('genafspilning giver den gemte kvittering',v#>'{kvitteringer,0}'=v#>'{kvitteringer,1}');
+  PERFORM pg_temp.ts_tjek('finalize tæller trinnet',v#>'{finalize,counts,tillaeg}'='1' AND v#>>'{finalize,status}'='finalized',v::text);
+  SELECT * INTO STRICT e FROM private.reimport_event WHERE batch_id=v_batch;
+  PERFORM pg_temp.ts_tjek('hændelsen bærer trin, sum og kvittering og intet andet',e.operation='tillaeg' AND e.element_id=v_el
+    AND e.payload=jsonb_build_object('trin','proeve','authorized_payload_sha256',private.reimport_canonical_json_sha256(v_payload),'result_receipt',v#>'{kvitteringer,0}')
+    AND e.after_sha256=private.reimport_canonical_json_sha256(v#>'{kvitteringer,0}'),to_jsonb(e)::text);
+  PERFORM pg_temp.ts_tjek('payloadens ord står ikke i nogen hændelse',NOT EXISTS (SELECT 1 FROM private.reimport_event x WHERE to_jsonb(x)::text ~ 'Zimbelord|Kvastebro|4\. maj 1712'));
+  SELECT authorization_id INTO v_auth FROM private.reimport_batch WHERE id=v_batch;
+  PERFORM pg_temp.ts_tjek('batchens svar kender operationen',public.red_reimport_batch_result(v_auth,v_batch)->>'status'='finalized');
+  -- En genafspillet batch er den samme.
+  PERFORM pg_temp.ts_tjek('importen er påbegyndt',(SELECT status FROM private.creation_import WHERE id=v_l)='delvist skrevet');
+  PERFORM pg_temp.ts_tjek('bogtekstens ordliste kender operationen',EXISTS (SELECT 1 FROM private.bogtekst_faste_ord() o WHERE o.noegle='operation' AND o.ord='tillaeg'));
+  -- Et trin uden en ordentlig kvittering stopper, så hændelsen altid kan læses igen.
+  FOR r IN SELECT * FROM (VALUES ('null','null'::jsonb),('liste','[]'),('uden status','{}'),('status er et tal','{"status":1}')) x(navn,k) LOOP
+    PERFORM pg_temp.ts_fejl('kvittering: '||r.navn,format('SELECT pg_temp.ar_koer(%L,%L,''kvittering'')',v_l,jsonb_build_object('tillaeg:proeve:k',jsonb_build_object('uden_kvittering',r.k))),'TILLAEG_KVITTERING_UGYLDIG');
+  END LOOP;
+  RAISE NOTICE 'OK haendelse_uden_bogtekst';
+END $haendelse_uden_bogtekst$;
+ROLLBACK;
+\echo 'OK tillaeg-kerne: art (5)'
 \endif

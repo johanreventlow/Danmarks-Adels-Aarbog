@@ -532,6 +532,9 @@ DYNAMISK = {
     'private.creation_import_raekke': [], 'private.import_fortryd_beregn': [], 'private.import_vindue_vurder': [],
     # Kontrolsummen over et tillægs grundlag (opgave 5a): SELECT over elleve faste tabelnavne og et opslag, om målets id'er findes, i fem:
     'private.tillaeg_tilstand': [], 'public.red_tillaeg_status': [],
+    # Kalder ét trins funktion fra private.tillaeg_trin(), og selve kaldet låser intet. Tabellen er tom (opgave 4). Får den et trin, skal trinnets egne
+    # låse stå her, for metoden kan ikke følge kaldet:
+    'public.red_apply_reimport_tillaeg': [],
     # Kun DDL i engangsovergange, som ingen redaktør og intet trin kalder:
     'private.ensure_reimport_operations': [], 'private.apply_narrative_record_cutover': [],
     'private.apply_narrative_record_contract_acl': [],
@@ -568,7 +571,7 @@ DYNAMISK_SUM = {
     'private.place_henvisninger': '54bc79c3b53d', 'private.tillaeg_tilstand': '186f3a8d5d41', 'private.validate_estate_kobling': '82fbd1fe2436',
     'public._version_current_row': 'd1346870e3cb', 'public._version_delete_row': 'e907b5ca6af6', 'public._version_lock_row': 'c4879fcd4fa4',
     'public._version_upsert_row': '8ca8447b998d', 'public.red_fortryd_change_set': 'c735a1e85d01',
-    'public.red_slet_person_helt': '94f40716647c', 'public.red_tillaeg_status': '1d0ca747f0d8',
+    'public.red_slet_person_helt': '94f40716647c', 'public.red_tillaeg_status': '1d0ca747f0d8', 'public.red_apply_reimport_tillaeg': '72c82d43ffc6',
 }
 
 

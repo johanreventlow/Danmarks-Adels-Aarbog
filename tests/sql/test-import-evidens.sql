@@ -1876,7 +1876,7 @@ BEGIN
                       'interpretation_accept','interpretation_proposal','koen_rule','legacy_migration','membership_create','person_create','publication_identity',
                       'person_from_persona','publication_persona','record_persona','record_persona_create','record_placement',
                       'relation_disposition','relation_person_create','relation_persona','reversal','samme_som','source_evidence',
-                      'source_text_revision','spouse_create','spouse_name','structure_create']) x
+                      'source_text_revision','spouse_create','spouse_name','structure_create','tillaeg']) x
    WHERE x <> v_drop;
   FOR r IN SELECT * FROM (VALUES
       ('finalize_anon', 'GRANT EXECUTE ON FUNCTION public.red_finalize_reimport(uuid) TO anon',

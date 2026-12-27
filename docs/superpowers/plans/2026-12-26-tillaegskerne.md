@@ -182,17 +182,18 @@ kan kun fortrydes samlet. Fortrydelsen får sit eget sæt med overskrift af `imp
 
 ### Skabelon for den nye operation
 
-#901's `samme_som` i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (afsnit D8) er forbilledet. Registreringen sker én gang,
+`samme_som` i `schema.sql` (afsnit D8) er forbilledet; udkastet er flyttet dertil med #965. Registreringen sker én gang,
 i opgave 4, for operationen `tillaeg`. Senere trin (også 7b's) registreres kun i `private.tillaeg_trin`.
 
-- [ ] `private.ensure_reimport_operations(ARRAY['tillaeg'])`
-- [ ] `private.validate_reimport_authorization_payload`, `public.red_reimport_batch_result`, `public.red_finalize_reimport`: tælling, navneliste, antal
-      nøgler, sum og elementpræfiks. **Nye ord sættes ind før listens sidste ord, og det nye tal forrest i tallisten**, så udkastets ankertekster
-      (`,26,27,28)`, `'import_hide','import_reverse')`, `+v_import_reverses)`) står uændret
-- [ ] `apply_reimport_helpers.R`: tilladt sæt af tællinger, klassens nøgleform, gren i dispatch og gateway
-- [ ] `build_import_manifest.py` (byggere, klasser, `PAYLOAD_ID_FELT`) og `run_import_chain.py` (`KAEDE_KLASSER`)
-- [ ] `db-rls.sql`'s allow-liste, `db-verify.sql`'s lister og en ny kontrolsum pr. ændret funktion, `db-migrations.sql`'s rettighedsblok
-- [ ] B1's `private.bogtekst_faste_ord()`: operationen `tillaeg` og de nye regelnavne. Id'er, positioner og regelnavn beholder navne fra
+- [x] `private.ensure_reimport_operations(ARRAY['tillaeg'])`
+- [x] `private.validate_reimport_authorization_payload`, `public.red_reimport_batch_result`, `public.red_finalize_reimport`: tælling, navneliste, antal
+      nøgler, sum og elementpræfiks. Udkastets ankertekster gælder ikke mere: nye ord står
+      sidst, og `synk.py` og `proev_udkast.py --fuld` bruges ikke
+- [x] `apply_reimport_helpers.R`: tilladt sæt af tællinger, klassens nøgleform, gren i dispatch og gateway
+- [x] `build_import_manifest.py` (bygger, klasse, nøglekontrakt). **Præciseret i bygningen:** klassen står i sin egen `TILLAEG_KLASSER` og ikke i
+      `KAEDE_KLASSER` i `run_import_chain.py`, for driveren kræver hver af dem i hver kædefil. Payload-id'et kontrolleres ikke, for payloaden er trinnets
+- [x] `db-rls.sql`'s allow-liste, `db-verify.sql`'s lister og en ny kontrolsum pr. ændret funktion, `db-migrations.sql`'s rettighedsblok
+- [x] B1's `private.bogtekst_faste_ord()`: operationen `tillaeg`. Regelnavnene kommer med trinnene i opgave 6-9. Id'er, positioner og regelnavn beholder navne fra
       `bogtekst_behold_noegler()`; resten må gerne blive dækket, for fortrydelsen læser skrivelisten
 
 ## De ni krav
@@ -237,7 +238,7 @@ i opgave 4, for operationen `tillaeg`. Senere trin (også 7b's) registreres kun 
 **Før #901 er i main:** opgave 1 og 5a helt og opgave 2, så snart `fix/883-vielse-tekst` er i main. De rører hverken #901's 21 funktioner eller dens Python-
 og R-filer. 7b's PR 1b venter kun på 5a. Opgave 3 kan skrives, men `validate_interpretation_promotion_items` er blandt de 21.
 
-**»#901 er i main« er ikke nok.** De 21 rettelser ligger i `udkast-klassisk.sql`, ikke i `schema.sql`. Opgave 3, 4 og 5b-12 venter på Bardenfleths egen
+**Opfyldt 27/12:** Bardenfleths DDL er i main (#965) og i prod (§128). Indtil da gjaldt: de 21 rettelser lå i `udkast-klassisk.sql`, ikke i `schema.sql`. Opgave 3, 4 og 5b-12 venter på Bardenfleths egen
 DDL-PR, som flytter dem ind i `schema.sql`; en merge af #901 alene er ikke nok. Bardenfleth går først i prod (besluttet 25/12), så rækkefølgen dér er: B1 (§124),
 `er_kun_dato` (blokken `vielse-tekst`), `tillaeg-status`, Bardenfleths DDL, `tillaeg-binding`, `tillaeg-kerne`. (Databasedelen af B2 kommer før B5, fordi skriverne kun må køre med dens bevis.)
 
@@ -384,7 +385,7 @@ derfor som én gren pr. `value_kind`, og `assertion_binding_current` som en list
 
 ### Opgave 4: Importarten og operationen `tillaeg`
 
-**Rammer i prod:** nye private funktioner, én offentlig, og små indskud i syv fælles funktioner. En import uden nøglen er uændret. **Tilbage:** de gamle
+**Rammer i prod:** nye private funktioner, én offentlig, og små indskud i otte fælles funktioner (se »Præciseret i bygningen«). En import uden nøglen er uændret. **Tilbage:** de gamle
 kroppe fra fortryd-filen, så længe ingen profil har nøglen. **Filer (4-10):** ret SQL-filerne, `tests/sql/test-tillaeg-kerne.sql` og fixturen fra 5a (her en
 mærket kilde). Kun afvigelser nævnes herefter.
 
@@ -409,17 +410,36 @@ mærket kilde). Kun afvigelser nævnes herefter.
   `validate_reimport_authorization_payload`'s kalder for importer (`red_authorize_import_reimport`), som ikke er blandt de 21, og igen i
   `red_apply_reimport_tillaeg`.
 
-- [ ] Skriv `art_config`: hver ugyldig form afvises (ekstra nøgle, ukendt prædikat, bopæl, tom liste, dubletter); en profil uden nøglen har samme
+**Præciseret i bygningen:**
+- **De fælles funktioner er otte:** `validate_reimport_writer_config`, `validate_reimport_authorization_payload`, `red_authorize_import_reimport`,
+  `begin_import_kerne`, `red_finalize_reimport`, `red_reimport_batch_result`, `red_finalize_import_batch` og `bogtekst_faste_ord`. Hver har kun fået linjer.
+- **Spærringen ligger også i `begin_import_kerne`.** En autorisation fra `red_authorize_reimport` kender ingen import, men kan åbne en batch i en. Kontrollen i
+  `red_authorize_import_reimport` alene kunne altså gås uden om. Begge kalder `private.tillaeg_kraev_operationer(import, antal)`, som også kalder
+  `tillaeg_forudsaetning`, undtagen for skjul og fortryd: de må aldrig afhænge af grundlagets tilstand.
+- **`private.tillaeg_operationer()`** har en linje pr. operation: `altid`, `ny_bogtekst` eller `aldrig`. db-verify sammenholder den med tabellens CHECK. De private
+  forberedende er `source_evidence`, `clause_evidence`, `header_evidence`, `record_placement`, `record_persona_create`, `relation_persona` og
+  `interpretation_proposal`. `import_godkendelse`, `interpretation_accept` og `identity_rule` er forbudt: tillæggets egne trin afløser dem.
+- **`TILLAEG_NY_BOGTEKST`** prøves i `red_finalize_import_batch`, én gang pr. batch. En batch, der ikke afsluttes der, kan ikke gemmes.
+- **`private.tillaeg_praedikater()`** er de tyve prædikater, kernen og 7b's sortering skriver. Børn og andre familieled er heller ikke med. Flere tilføjes her.
+- **Formen på nøglen** tager også `ingen` uden grundlag; det afvises af `tillaeg_forudsaetning` med sin egen kode.
+- **`red_apply_reimport_tillaeg`** har én kode mere: `TILLAEG_KVITTERING_UGYLDIG`, når trinnet ikke giver et objekt med teksten `status`. Skriveren mærker elementet
+  (`app.creation_import_element`), så skrivelisten bærer det. Trinnet må heller ikke efterlade et åbent ændringssæt.
+- **Dispatchtabellen er tom.** db-verify prøver formen på hver linje. `tillaeg-laase-inventar.py` kan ikke følge kaldet: når et trin kommer til, skal dets
+  låse stå i `DYNAMISK` for `red_apply_reimport_tillaeg`.
+- **Manifestet** har elementet `{trin, noegle}`; nøglen må aldrig bære navne eller tekst, for den gemmes i hændelsen.
+
+- [x] Skriv `art_config`: hver ugyldig form afvises (ekstra nøgle, ukendt prædikat, bopæl, tom liste, dubletter); en profil uden nøglen har samme
       `profile_sha256` som før.
-- [ ] Skriv `art_grundlag`: hver af fejlkoderne ovenfor, med grundlag i hver status og med åben frist.
-- [ ] Skriv `art_bogtekst`: `ny` uden mærke afvises; `ny` med mærke går; `ingen` afviser INSERT i `source_record_occurrence`, `source_observation`,
+- [x] Skriv `art_grundlag`: hver af fejlkoderne ovenfor, med grundlag i hver status og med åben frist.
+- [x] Skriv `art_bogtekst`: `ny` uden mærke afvises; `ny` med mærke går; `ingen` afviser INSERT i `source_record_occurrence`, `source_observation`,
       `source_observation_text`, `source_mention` og `source_persona` (`TILLAEG_NY_BOGTEKST`), fanget på skrivelisten.
-- [ ] Skriv `art_spaerrer`: alle andre skrivere i et tillæg, `tillaeg` i en almindelig import og et trin med åbent ændringssæt. Listen læses af
+- [x] Skriv `art_spaerrer`: alle andre skrivere i et tillæg, `tillaeg` i en almindelig import og et trin med åbent ændringssæt. Listen læses af
       `reimport_event_operation_check`, så en ny operation uden stillingtagen gør prøven rød.
-- [ ] Skriv `haendelse_uden_bogtekst`: en opdigtet tekst i payloaden findes ikke i `reimport_event`, og B1's prøver `register_daekker_katalog` og
+- [x] Skriv `haendelse_uden_bogtekst`: en opdigtet tekst i payloaden findes ikke i `reimport_event`, og B1's prøver `register_daekker_katalog` og
       `register_faste_ord` er grønne.
-- [ ] Følg skabelonen for operationen. Kør `-v gruppe=art`. Før: `REIMPORT_WRITER_CONFIG`-fejl på nøglen. Efter: `OK tillaeg-kerne: art (5)`. Kør de
-      eksisterende importtests og `python3 tools/ny-udgave/proev_udkast.py --fuld`: grøn, ingen `UDKAST_RETTELSE_PASSER_IKKE`.
+- [x] Følg skabelonen for operationen. Kør `-v gruppe=art`. Før: `private.tillaeg_config_ok(jsonb) does
+      not exist`, og en profil med nøglen bryder `reimport_writer_profile_config_valid`. Efter: `OK tillaeg-kerne: art (5)`. Kør de
+      eksisterende importtests før og efter: samme svar.
 
 ### Opgave 5a: Kontrolsum og status (kan bygges før #901)
 
@@ -848,5 +868,5 @@ kræver lokal socket og ryddede `PG*`.
 - At `SET LOCAL transaction_timeout` virker gennem Supabase' pooler, og varigheden på
   en base i prods størrelse.
 - Tekstrettelsens Python-del med en vielse (SQL-delen er læst til bunds), og hvor mange af 7b's par `vielse` kan bruges på.
-- At #901's ankertekster passer efter kernens indskud (`proev_udkast.py --fuld` skal vise det), og at B1's dækning lader `char_from`/`char_to` stå i gemte
+- At B1's dækning lader `char_from`/`char_to` stå i gemte
   autorisationer med kernens payload. Nøglerne står på listen `bogtekst_behold_noegler`.

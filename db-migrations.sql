@@ -18867,6 +18867,7 @@ DECLARE
     to_regprocedure('public.red_apply_reimport_import_activate(uuid,text,jsonb)'),  -- 7b L1b; oprettes i blokken import-fortryd-l1b sidst i filen
     to_regprocedure('public.red_apply_reimport_import_hide(uuid,text,jsonb)'),  -- 7b L1b; oprettes i blokken import-fortryd-l1b sidst i filen
     to_regprocedure('public.red_apply_reimport_samme_som(uuid,text,jsonb)'),  -- D8; oprettes i blokken klassisk-import sidst i filen
+    to_regprocedure('public.red_apply_reimport_tillaeg(uuid,text,jsonb)'),  -- #883; oprettes i blokken tillaeg-kerne sidst i filen
     to_regprocedure('public.red_apply_reimport_import_reverse(uuid,text,jsonb)'),  -- 7b L1b; oprettes i blokken import-fortryd-l1b sidst i filen
     'public.red_decide_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     to_regprocedure('public.red_decide_relation_interpretations(bigint,text)'),
@@ -56253,7 +56254,7 @@ SET LOCAL statement_timeout = '30s';
 -- kroppe (genkørsel). Ved fuld, historisk genafspilning kan L1b allerede være installeret. Kun L1b 4a's kendte
 -- kroppe og operationsmængde godtages også i den tilstand. Sidste blok geninstallerer dem.
 DO $import_evidens_drift$
-DECLARE r record; v_mangler text; v_hjaelper text; v_n bigint; v_def text; v_ops text[]; v_16 text[]; v_20 text[]; v_21 text[]; v_22 text[]; v_23 text[]; v_24 text[]; v_25 text[]; v_26 text[]; v_27 text[]; v_28 text[]; v_29 text[]; v_30 text[]; v_31 text[]; v_34 text[]; v_35 text[];
+DECLARE r record; v_mangler text; v_hjaelper text; v_n bigint; v_def text; v_ops text[]; v_16 text[]; v_20 text[]; v_21 text[]; v_22 text[]; v_23 text[]; v_24 text[]; v_25 text[]; v_26 text[]; v_27 text[]; v_28 text[]; v_29 text[]; v_30 text[]; v_31 text[]; v_34 text[]; v_35 text[]; v_36 text[];
   v_l1b boolean:=to_regclass('private.creation_import_godkendelse') IS NOT NULL;
 BEGIN
   SELECT string_agg(x.objekt, ', ' ORDER BY x.objekt COLLATE "C") INTO v_mangler
@@ -56309,7 +56310,7 @@ BEGIN
       v_hjaelper USING ERRCODE='55000';
   END IF;
   -- Operations-CHECK'en (Task 8-review a): hjælperen genopbygger den sidst i blokken ud fra den nuværende liste. Listen
-  -- skal være præcis 7ab5f377's 16 operationer, blokkens 20 eller L1b's 31, 34 eller 35, når L1b er installeret.
+  -- skal være præcis 7ab5f377's 16 operationer, blokkens 20 eller L1b's 31, 34, 35 eller 36, når L1b er installeret.
   -- En anden liste stopper blokken her, før noget ændres. Mængderne sammenlignes sorteret (COLLATE "C"); begge former,
   -- hjælperen kan læse (IN ('a',…) og = ANY ('{a,…}')), godtages.
   SELECT count(*), max(pg_catalog.pg_get_constraintdef(c.oid)) INTO v_n, v_def
@@ -56357,10 +56358,13 @@ BEGIN
   -- 35: blokken klassisk-import (sidst i filen) er installeret. Dens funktioner er på dette sted allerede afløst af ældre blokkes kroppe.
   SELECT array_agg(y.op ORDER BY y.op COLLATE "C") INTO v_35
     FROM pg_catalog.unnest(v_34||ARRAY['samme_som']) y(op);
+  -- 36: blokken tillaeg-kerne (sidst i filen) er installeret (#883).
+  SELECT array_agg(y.op ORDER BY y.op COLLATE "C") INTO v_36
+    FROM pg_catalog.unnest(v_35||ARRAY['tillaeg']) y(op);
   IF v_n<>1 OR (v_ops IS DISTINCT FROM v_16 AND v_ops IS DISTINCT FROM v_20
                 AND NOT (v_l1b AND (v_ops IS NOT DISTINCT FROM v_31 OR v_ops IS NOT DISTINCT FROM v_34
-                                    OR v_ops IS NOT DISTINCT FROM v_35))) THEN
-    RAISE EXCEPTION 'IMPORT_EVIDENS_DRIFT: private.reimport_event har % operations-CHECK med «%», forventet 7ab5f377''s 16, blokkens 20 eller installeret L1b med 31, 34 eller 35 operationer — intet ændret',
+                                    OR v_ops IS NOT DISTINCT FROM v_35 OR v_ops IS NOT DISTINCT FROM v_36))) THEN
+    RAISE EXCEPTION 'IMPORT_EVIDENS_DRIFT: private.reimport_event har % operations-CHECK med «%», forventet 7ab5f377''s 16, blokkens 20 eller installeret L1b med 31, 34, 35 eller 36 operationer — intet ændret',
       v_n,pg_catalog.array_to_string(v_ops,',') USING ERRCODE='55000';
   END IF;
 END
@@ -91880,3 +91884,883 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 NOTIFY pgrst, 'reload schema';
 -- END tillaeg-binding
+
+-- BEGIN tillaeg-kerne
+-- #883 opgave 4, som i schema.sql: importarten tillæg og operationen tillaeg. Kroppene er de endelige og afløser otte ældre. Ingen data ændres. Kan køres
+-- igen. Prod kører blokken alene i én transaktion, efter blokken tillaeg-binding.
+-- Låse, første gang: private.reimport_event låses helt, fra CHECK'en skiftes sidst i blokken, til COMMIT; ingen læser og ingen hjemmeside rører den.
+-- Tabellen læses igennem, mens den er låst, for ADD CONSTRAINT kontrollerer hver række. Køres blokken igen, låses intet. CHECK'en på
+-- private.reimport_writer_profile kontrolleres ikke igen; reglen er kun udvidet.
+SET LOCAL lock_timeout = '300ms';
+SET LOCAL statement_timeout = '5s';
+
+-- #883 (blokken tillaeg-kerne): et tillæg er en import, hvis profiler har nøglen `tillaeg`. Den lukkede liste er de prædikater, et tillæg må bære.
+-- Bopæl og forældre er med vilje ikke iblandt, og det er børn og andre familieled heller ikke: de er afgjort, da personen blev importeret.
+CREATE OR REPLACE FUNCTION private.tillaeg_praedikater()
+RETURNS TABLE(praedikat text) LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_praedikater$
+  VALUES ('person.name'),('person.byname'),('person.title'),('person.occupation'),('person.office'),('person.court_office'),('person.rank'),
+    ('person.military_service'),('person.decoration'),('person.estate'),('person.floruit'),
+    ('person.birth'),('person.baptism'),('person.death'),('person.burial'),
+    ('event.marriage'),('event.divorce'),('event.acquisition'),('event.appointment'),('event.dismissal')
+$tillaeg_praedikater$;
+REVOKE ALL ON FUNCTION private.tillaeg_praedikater() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Nøglens form: præcis {grundlag, bogtekst, praedikater}. grundlag er importnøglen på den import, tillægget bygger på, eller null; bogtekst er »ny«, når
+-- tillægget selv læser bogtekst ind; praedikater er mindst ét af listen ovenfor, hvert én gang. Om grundlaget findes, afgør private.tillaeg_forudsaetning.
+CREATE OR REPLACE FUNCTION private.tillaeg_config_ok(p_config jsonb)
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,private AS $tillaeg_config_ok$
+  SELECT CASE WHEN jsonb_typeof(p_config) IS DISTINCT FROM 'object' THEN false ELSE
+    p_config ?& ARRAY['grundlag','bogtekst','praedikater'] AND p_config-ARRAY['grundlag','bogtekst','praedikater']='{}'::jsonb
+    AND CASE jsonb_typeof(p_config->'grundlag') WHEN 'null' THEN true WHEN 'string' THEN btrim(p_config->>'grundlag')<>'' ELSE false END
+    AND p_config->'bogtekst' IN ('"ny"'::jsonb,'"ingen"'::jsonb)
+    AND CASE WHEN jsonb_typeof(p_config->'praedikater')='array' THEN
+      (SELECT count(*)>0 AND count(*)=count(DISTINCT e) AND count(*)=count(t.praedikat)
+         FROM jsonb_array_elements(p_config->'praedikater') e LEFT JOIN private.tillaeg_praedikater() t ON to_jsonb(t.praedikat)=e) ELSE false END
+  END
+$tillaeg_config_ok$;
+REVOKE ALL ON FUNCTION private.tillaeg_config_ok(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Importens tillægsopsætning, eller NULL for enhver anden import. Alle importens profiler skal have samme nøgle: ellers ville reglerne afhænge af, hvilken
+-- profil en batch tilfældigvis bruger.
+CREATE OR REPLACE FUNCTION private.import_tillaeg_config(p_import_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $import_tillaeg_config$
+DECLARE v_alle integer; v_med integer; v_slags integer; v_config jsonb;
+BEGIN
+  SELECT count(*),count(w.writer_config->'tillaeg'),count(DISTINCT w.writer_config->'tillaeg'),(array_agg(w.writer_config->'tillaeg'))[1]
+    INTO v_alle,v_med,v_slags,v_config
+    FROM private.creation_import i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) p
+    LEFT JOIN private.reimport_writer_profile w ON w.source_id=i.source_id AND w.profile_id=p->>'profile_id' AND w.profile_sha256=p->>'profile_sha256'
+   WHERE i.id=p_import_id;
+  IF v_med=0 THEN RETURN NULL; END IF;
+  IF v_med<>v_alle OR v_slags<>1 THEN RAISE EXCEPTION 'TILLAEG_PROFIL_BLANDET'; END IF;
+  RETURN v_config;
+END $import_tillaeg_config$;
+REVOKE ALL ON FUNCTION private.import_tillaeg_config(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Må tillægget skrive lige nu? Grundlaget skal være en udgivet import i samme kilde, og dens frist skal være registreret som lukket: ellers kunne
+-- grundlaget fortrydes væk under tillægget. Ny bogtekst kræver, at kilden er mærket, så teksten kan slettes igen. Læser uden lås; opgave 5b låser.
+CREATE OR REPLACE FUNCTION private.tillaeg_forudsaetning(p_import_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_forudsaetning$
+DECLARE v_config jsonb:=private.import_tillaeg_config(p_import_id); v_kilde bigint; v_grundlag private.creation_import%ROWTYPE;
+BEGIN
+  IF v_config IS NULL THEN RAISE EXCEPTION 'TILLAEG_IKKE_TILLAEG'; END IF;
+  SELECT source_id INTO STRICT v_kilde FROM private.creation_import WHERE id=p_import_id;
+  IF v_config->'grundlag'='null'::jsonb THEN
+    IF v_config->>'bogtekst'='ingen' THEN RAISE EXCEPTION 'TILLAEG_BOGTEKST_GRUNDLAG'; END IF;
+  ELSE
+    SELECT * INTO v_grundlag FROM private.creation_import WHERE import_key=v_config->>'grundlag';
+    IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_GRUNDLAG_UKENDT'; END IF;
+    IF v_grundlag.source_id<>v_kilde THEN RAISE EXCEPTION 'TILLAEG_GRUNDLAG_KILDE'; END IF;
+    IF v_grundlag.status<>'publiceret' THEN RAISE EXCEPTION 'TILLAEG_GRUNDLAG_IKKE_UDGIVET'; END IF;
+    IF v_grundlag.vindue_lukket_at IS NULL THEN RAISE EXCEPTION 'TILLAEG_GRUNDLAG_FRIST_AABEN'; END IF;
+  END IF;
+  IF v_config->>'bogtekst'='ny' AND NOT EXISTS (SELECT 1 FROM private.bogtekst_sletbar b WHERE b.source_id=v_kilde) THEN
+    RAISE EXCEPTION 'TILLAEG_KILDE_IKKE_MAERKET';
+  END IF;
+END $tillaeg_forudsaetning$;
+REVOKE ALL ON FUNCTION private.tillaeg_forudsaetning(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Hver operation i reimport_event og dens nøgle i autorisationens antal (NULL: ingen autorisation af en import tager den). hvornaar: »altid« i ethvert
+-- tillæg, »ny_bogtekst« kun når tillægget selv læser bogtekst ind (de private forberedende skrivere, som kun rører private tabeller), »aldrig« ellers.
+-- En ny operation skal have en linje her; db-verify sammenholder listen med tabellens CHECK, og indtil da er den forbudt i et tillæg.
+CREATE OR REPLACE FUNCTION private.tillaeg_operationer()
+RETURNS TABLE(operation text,taelling text,hvornaar text) LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_operationer$
+  VALUES ('tillaeg','tillaeg','altid'),('import_activate','import_activate','altid'),('import_hide','import_hide','altid'),
+    ('import_reverse','import_reverse','altid'),
+    ('source_evidence','source_evidence','ny_bogtekst'),('clause_evidence','clause_evidence','ny_bogtekst'),
+    ('header_evidence','header_evidence','ny_bogtekst'),('record_placement','record_placement','ny_bogtekst'),
+    ('record_persona_create','record_persona_create','ny_bogtekst'),('relation_persona','relation_personas','ny_bogtekst'),
+    ('interpretation_proposal','interpretation_proposals','ny_bogtekst'),
+    ('activation',NULL,'aldrig'),('canonical_delta',NULL,'aldrig'),('reversal',NULL,'aldrig'),
+    ('clause_revision','clause_revisions','aldrig'),('fact_create','fact_create','aldrig'),('family_create','family_create','aldrig'),
+    ('family_marriage','family_marriage','aldrig'),('identity_rule','identity_rule','aldrig'),('import_godkendelse','import_godkendelse','aldrig'),
+    ('interpretation_accept','interpretation_accept','aldrig'),('koen_rule','koen_rule','aldrig'),('legacy_migration','legacy_migrations','aldrig'),
+    ('membership_create','membership_create','aldrig'),('person_create','person_creates','aldrig'),('person_from_persona','person_from_persona','aldrig'),
+    ('publication_identity','publication_identities','aldrig'),('publication_persona','publication_personas','aldrig'),
+    ('record_persona','record_personas','aldrig'),('relation_disposition','relation_dispositions','aldrig'),
+    ('relation_person_create','relation_person_creates','aldrig'),('samme_som','samme_som','aldrig'),
+    ('source_text_revision','source_text_revision','aldrig'),('spouse_create','spouse_create','aldrig'),('spouse_name','spouse_name','aldrig'),
+    ('structure_create','structure_create','aldrig')
+$tillaeg_operationer$;
+REVOKE ALL ON FUNCTION private.tillaeg_operationer() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Må importen få en batch med disse antal? Kaldes, når autorisationen udstedes for en import, og igen, når batchen åbnes: en autorisation fra
+-- red_authorize_reimport kender ikke importen, men kan åbne en batch i den. I en almindelig import afvises kun operationen tillaeg, og alt andet er som før.
+-- At skjule og fortryde et tillæg afhænger aldrig af grundlagets tilstand.
+CREATE OR REPLACE FUNCTION private.tillaeg_kraev_operationer(p_import_id uuid,p_antal jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_kraev_operationer$
+DECLARE v_config jsonb:=private.import_tillaeg_config(p_import_id); v_brugt text[]; v_forbudt text;
+BEGIN
+  SELECT coalesce(array_agg(k.key),'{}') INTO v_brugt
+    FROM jsonb_each(CASE WHEN jsonb_typeof(p_antal)='object' THEN p_antal ELSE '{}'::jsonb END) k WHERE k.value<>'0'::jsonb;
+  IF v_config IS NULL THEN
+    IF 'tillaeg'=ANY(v_brugt) THEN RAISE EXCEPTION 'TILLAEG_IKKE_TILLAEG'; END IF;
+    RETURN;
+  END IF;
+  SELECT min(b COLLATE "C") INTO v_forbudt FROM unnest(v_brugt) b
+   WHERE NOT EXISTS (SELECT 1 FROM private.tillaeg_operationer() o WHERE o.taelling=b
+                      AND (o.hvornaar='altid' OR (o.hvornaar='ny_bogtekst' AND v_config->>'bogtekst'='ny')));
+  IF v_forbudt IS NOT NULL THEN RAISE EXCEPTION 'TILLAEG_OPERATION_FORBUDT' USING DETAIL=v_forbudt; END IF;
+  IF v_brugt='{}' OR NOT v_brugt<@ARRAY['import_hide','import_reverse'] THEN PERFORM private.tillaeg_forudsaetning(p_import_id); END IF;
+END $tillaeg_kraev_operationer$;
+REVOKE ALL ON FUNCTION private.tillaeg_kraev_operationer(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Et tillæg med bogtekst »ingen« må ikke skrive ny bogtekst. Kontrollen læser skrivelisten, så den fanger ethvert trin, uanset hvem der har skrevet det.
+-- Den kaldes, når batchen afsluttes, én gang for hele batchen; en batch, der ikke afsluttes, kan ikke gemmes.
+CREATE OR REPLACE FUNCTION private.tillaeg_kraev_ingen_ny_bogtekst(p_import_id uuid,p_batch_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_kraev_ingen_ny_bogtekst$
+DECLARE v_tabel text;
+BEGIN
+  IF private.import_tillaeg_config(p_import_id)->>'bogtekst' IS DISTINCT FROM 'ingen' THEN RETURN; END IF;
+  SELECT w.tabel INTO v_tabel FROM private.creation_import_write w
+   WHERE w.batch_id=p_batch_id AND w.op='INSERT' AND w.tabel IN ('private.source_record_occurrence','private.source_observation',
+     'private.source_observation_text','private.source_mention','private.source_persona') ORDER BY w.seq LIMIT 1;
+  IF FOUND THEN RAISE EXCEPTION 'TILLAEG_NY_BOGTEKST' USING DETAIL='tabel='||v_tabel; END IF;
+END $tillaeg_kraev_ingen_ny_bogtekst$;
+REVOKE ALL ON FUNCTION private.tillaeg_kraev_ingen_ny_bogtekst(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Dispatchtabellen: trin er navnet i elementet tillaeg:<trin>:<nøgle>, nr er rækkefølgen i et tillæg, og tabeller er de tabeller af klassen slettes, trinnet
+-- må indsætte i. Hver funktion er (creation_import, reimport_batch, nøgle, payload) → kvittering: et objekt med teksten status og uden payloadens ord.
+-- Tom, til de første trin kommer; db-verify kontrollerer formen på hver linje.
+CREATE OR REPLACE FUNCTION private.tillaeg_trin()
+RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_trin$
+  SELECT NULL::text,NULL::integer,NULL::regprocedure,NULL::text[] WHERE false
+$tillaeg_trin$;
+REVOKE ALL ON FUNCTION private.tillaeg_trin() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Skriveren for operationen tillaeg: de fælles kontroller, og derefter trinnets egen funktion. Hændelsen bærer trinnet, payloadens sum og kvitteringen,
+-- aldrig payloaden, for den har bogens ord. Tager ingen låse selv: importen, samme_som-låsen og batchen er låst, siden batchen blev åbnet i samme
+-- transaktion.
+CREATE OR REPLACE FUNCTION public.red_apply_reimport_tillaeg(p_batch_id uuid,p_element_id text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $red_apply_reimport_tillaeg$
+DECLARE v_import private.creation_import%ROWTYPE; v_batch private.reimport_batch%ROWTYPE; v_led text[]; v_gemt jsonb; v_funktion text; v_kvittering jsonb;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  SELECT i.* INTO v_import FROM private.creation_import_batch c JOIN private.creation_import i ON i.id=c.import_id
+   WHERE c.batch_id=p_batch_id AND c.begin_xid=pg_current_xact_id_if_assigned() AND NOT c.import_finaliseret
+     AND current_setting('app.creation_import_batch',true)=p_batch_id::text;
+  IF NOT FOUND OR private.import_tillaeg_config(v_import.id) IS NULL THEN RAISE EXCEPTION 'TILLAEG_IKKE_TILLAEG'; END IF;
+  v_batch:=private.require_reimport_open_batch(p_batch_id);
+  v_led:=regexp_match(p_element_id,'^tillaeg:([a-z_]+):(.+)$');
+  IF v_led IS NULL OR p_payload IS NULL
+     OR (SELECT a.authorized_elements->p_element_id FROM private.reimport_authorization a WHERE a.id=v_batch.authorization_id) IS DISTINCT FROM p_payload THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED';
+  END IF;
+  -- Et åbent ændringssæt ville tage tillæggets rækker med, når det fortrydes.
+  IF coalesce(current_setting('app.change_set_id',true),'')<>'' THEN RAISE EXCEPTION 'TILLAEG_FREMMED_CHANGE_SET'; END IF;
+  -- Genafspilning i samme batch: elementet er bundet til autorisationens payload, så den gemte kvittering gælder.
+  SELECT e.payload->'result_receipt' INTO v_gemt FROM private.reimport_event e WHERE e.batch_id=p_batch_id AND e.element_id=p_element_id;
+  IF FOUND THEN RETURN v_gemt; END IF;
+  SELECT format('%I.%I',n.nspname,p.proname) INTO v_funktion FROM private.tillaeg_trin() t JOIN pg_proc p ON p.oid=t.funktion
+    JOIN pg_namespace n ON n.oid=p.pronamespace WHERE t.trin=v_led[1];
+  IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_TRIN_UKENDT' USING DETAIL=v_led[1]; END IF;
+  -- Elementet mærkes, så skrivelisten bærer det.
+  PERFORM set_config('app.creation_import_element',p_element_id,true);
+  EXECUTE format('SELECT %s($1,$2,$3,$4)',v_funktion) INTO v_kvittering USING v_import,v_batch,v_led[2],p_payload;
+  PERFORM set_config('app.creation_import_element','',true);
+  IF coalesce(current_setting('app.change_set_id',true),'')<>'' THEN RAISE EXCEPTION 'TILLAEG_FREMMED_CHANGE_SET'; END IF;
+  IF jsonb_typeof(v_kvittering) IS DISTINCT FROM 'object' OR jsonb_typeof(v_kvittering->'status') IS DISTINCT FROM 'string' THEN
+    RAISE EXCEPTION 'TILLAEG_KVITTERING_UGYLDIG' USING DETAIL=v_led[1];
+  END IF;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
+  VALUES (p_batch_id,p_element_id,'tillaeg',jsonb_build_object('trin',v_led[1],'authorized_payload_sha256',private.reimport_canonical_json_sha256(p_payload),
+    'result_receipt',v_kvittering),private.reimport_canonical_json_sha256(v_kvittering));
+  RETURN v_kvittering;
+END $red_apply_reimport_tillaeg$;
+REVOKE ALL ON FUNCTION public.red_apply_reimport_tillaeg(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_apply_reimport_tillaeg(uuid,text,jsonb) TO authenticated;
+
+-- De otte fælles funktioner. Hver er den gamle krop med tilføjelser, der kun rører tillæg. CREATE OR REPLACE beholder deres rettigheder.
+CREATE OR REPLACE FUNCTION private.validate_reimport_writer_config(p_writer_config jsonb)
+RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  -- 7b L1a Task 5: strukturformen (structure_create) er præcis {writer_kind: "structure", structure_profile_version}
+  -- uden rendition-nøgler. Alle andre former har ingen writer_kind og valideres som hidtil.
+  SELECT CASE WHEN jsonb_typeof(p_writer_config)='object' AND p_writer_config ? 'writer_kind' THEN
+    ARRAY(SELECT key FROM jsonb_object_keys(p_writer_config) key ORDER BY key COLLATE "C")
+      = ARRAY['structure_profile_version','writer_kind']
+    AND jsonb_typeof(p_writer_config->'writer_kind')='string' AND p_writer_config->>'writer_kind'='structure'
+    AND jsonb_typeof(p_writer_config->'structure_profile_version')='string'
+    AND btrim(p_writer_config->>'structure_profile_version')<>''
+  ELSE
+  jsonb_typeof(p_writer_config)='object'
+    AND p_writer_config ?& ARRAY['citation_label_template','extractor_version','observation_extraction_method','rendition_key','rendition_kind','rendition_metadata','run_key_prefix','schema_version']
+    AND NOT EXISTS (SELECT 1 FROM jsonb_object_keys(p_writer_config) key
+                     WHERE key <> ALL(ARRAY['citation_label_template','extractor_version','observation_extraction_method','rendition_key','rendition_kind','rendition_metadata','run_key_prefix','schema_version','text_form','helpost_observation_kind','persona_key_prefix','doedsgraense','doedsregel_version','kan_leve','forslag_ophav','uafklarede_forslag','mor_af_overskrift','tillaeg']))
+    AND NOT EXISTS (
+      SELECT 1 FROM unnest(ARRAY['run_key_prefix','schema_version','extractor_version','rendition_key','rendition_kind','observation_extraction_method']) key
+      WHERE jsonb_typeof(p_writer_config->key)<>'string' OR btrim(p_writer_config->>key)=''
+    )
+    AND (NOT p_writer_config ? 'text_form'
+         OR (jsonb_typeof(p_writer_config->'text_form')='string'
+             AND p_writer_config->>'text_form' IN ('raw','folded_projection@anywhere','folded_projection@page_header')))
+    AND (NOT p_writer_config ? 'helpost_observation_kind'
+         OR (jsonb_typeof(p_writer_config->'helpost_observation_kind')='string'
+             AND btrim(p_writer_config->>'helpost_observation_kind')<>''))
+    AND (NOT p_writer_config ? 'persona_key_prefix'
+         OR (jsonb_typeof(p_writer_config->'persona_key_prefix')='string'
+             AND p_writer_config->>'persona_key_prefix'<>''))
+    AND (NOT p_writer_config ? 'doedsgraense'
+         OR (jsonb_typeof(p_writer_config->'doedsgraense')='number'
+             AND (p_writer_config->>'doedsgraense') ~ '^[0-9][0-9][0-9][0-9]$'
+             AND (p_writer_config->>'doedsgraense')::integer BETWEEN 1000 AND 1906))
+    AND (NOT p_writer_config ? 'doedsregel_version'
+         OR (p_writer_config->'doedsregel_version'='2'::jsonb AND p_writer_config->>'doedsregel_version'='2' AND p_writer_config ? 'doedsgraense'
+             AND p_writer_config ?| ARRAY['uafklarede_forslag','forslag_ophav']))
+    AND (NOT p_writer_config ? 'kan_leve' OR p_writer_config->'kan_leve'='true'::jsonb)
+    AND (NOT p_writer_config ? 'forslag_ophav' OR p_writer_config->'forslag_ophav'='"menneske"'::jsonb)
+    AND (NOT p_writer_config ? 'uafklarede_forslag' OR p_writer_config->'uafklarede_forslag'='true'::jsonb)
+    AND (NOT p_writer_config ? 'mor_af_overskrift' OR p_writer_config->'mor_af_overskrift'='true'::jsonb)
+    AND (NOT p_writer_config ? 'tillaeg' OR private.tillaeg_config_ok(p_writer_config->'tillaeg'))
+    AND jsonb_typeof(p_writer_config->'rendition_metadata')='object'
+    AND jsonb_typeof(p_writer_config->'citation_label_template')='string'
+    AND (length(p_writer_config->>'citation_label_template')-length(replace(p_writer_config->>'citation_label_template','{page_from}','')))/length('{page_from}')=1
+    AND regexp_replace(p_writer_config->>'citation_label_template','\{page_from\}','', 'g') !~ '\{[^}]*\}'
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.validate_reimport_authorization_payload(p_expected_counts jsonb,p_authorized_elements jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_person_creates bigint; v_source_evidence bigint; v_legacy_migrations bigint; v_clause_evidence bigint; v_interpretation_proposals bigint; v_clause_revisions bigint; v_relation_personas bigint; v_relation_person_creates bigint; v_relation_dispositions bigint; v_source_text_revisions bigint; v_publication_personas bigint; v_publication_identities bigint; v_record_personas bigint; v_structure_creates bigint; v_record_persona_creates bigint; v_header_evidences bigint; v_record_placements bigint; v_import_godkendelser bigint; v_interpretation_accepts bigint; v_person_from_personas bigint; v_identity_rules bigint; v_fact_creates bigint; v_koen_rules bigint; v_spouse_names bigint; v_spouse_creates bigint; v_family_creates bigint; v_family_marriages bigint; v_membership_creates bigint; v_import_activates bigint; v_import_hides bigint; v_import_reverses bigint; v_authorized_count bigint; v_samme_som bigint; v_tillaeg bigint;
+BEGIN
+  IF jsonb_typeof(p_expected_counts)<>'object' OR jsonb_typeof(p_authorized_elements)<>'object'
+     OR jsonb_typeof(p_expected_counts->'person_creates')<>'number'
+     OR jsonb_typeof(p_expected_counts->'source_evidence')<>'number'
+     OR coalesce(p_expected_counts->>'person_creates','') !~ '^[0-9]+$'
+     OR coalesce(p_expected_counts->>'source_evidence','') !~ '^[0-9]+$'
+     OR (p_expected_counts ? 'legacy_migrations' AND (jsonb_typeof(p_expected_counts->'legacy_migrations')<>'number' OR coalesce(p_expected_counts->>'legacy_migrations','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'clause_evidence' AND (jsonb_typeof(p_expected_counts->'clause_evidence')<>'number' OR coalesce(p_expected_counts->>'clause_evidence','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'interpretation_proposals' AND (jsonb_typeof(p_expected_counts->'interpretation_proposals')<>'number' OR coalesce(p_expected_counts->>'interpretation_proposals','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'clause_revisions' AND (jsonb_typeof(p_expected_counts->'clause_revisions')<>'number' OR coalesce(p_expected_counts->>'clause_revisions','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'relation_personas' AND (jsonb_typeof(p_expected_counts->'relation_personas')<>'number' OR coalesce(p_expected_counts->>'relation_personas','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'relation_person_creates' AND (jsonb_typeof(p_expected_counts->'relation_person_creates')<>'number' OR coalesce(p_expected_counts->>'relation_person_creates','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'relation_dispositions' AND (jsonb_typeof(p_expected_counts->'relation_dispositions')<>'number' OR coalesce(p_expected_counts->>'relation_dispositions','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'source_text_revision' AND (jsonb_typeof(p_expected_counts->'source_text_revision')<>'number' OR coalesce(p_expected_counts->>'source_text_revision','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'publication_personas' AND (jsonb_typeof(p_expected_counts->'publication_personas')<>'number' OR coalesce(p_expected_counts->>'publication_personas','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'publication_identities' AND (jsonb_typeof(p_expected_counts->'publication_identities')<>'number' OR coalesce(p_expected_counts->>'publication_identities','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'record_personas' AND (jsonb_typeof(p_expected_counts->'record_personas')<>'number' OR coalesce(p_expected_counts->>'record_personas','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'structure_create' AND (jsonb_typeof(p_expected_counts->'structure_create')<>'number' OR coalesce(p_expected_counts->>'structure_create','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'record_persona_create' AND (jsonb_typeof(p_expected_counts->'record_persona_create')<>'number' OR coalesce(p_expected_counts->>'record_persona_create','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'header_evidence' AND (jsonb_typeof(p_expected_counts->'header_evidence')<>'number' OR coalesce(p_expected_counts->>'header_evidence','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'record_placement' AND (jsonb_typeof(p_expected_counts->'record_placement')<>'number' OR coalesce(p_expected_counts->>'record_placement','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'import_godkendelse' AND (jsonb_typeof(p_expected_counts->'import_godkendelse')<>'number' OR coalesce(p_expected_counts->>'import_godkendelse','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'interpretation_accept' AND (jsonb_typeof(p_expected_counts->'interpretation_accept')<>'number' OR coalesce(p_expected_counts->>'interpretation_accept','') !~ '^[0-9]+$'))
+OR (p_expected_counts ? 'person_from_persona' AND (jsonb_typeof(p_expected_counts->'person_from_persona')<>'number' OR coalesce(p_expected_counts->>'person_from_persona','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'identity_rule' AND (jsonb_typeof(p_expected_counts->'identity_rule')<>'number' OR coalesce(p_expected_counts->>'identity_rule','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'fact_create' AND (jsonb_typeof(p_expected_counts->'fact_create')<>'number' OR coalesce(p_expected_counts->>'fact_create','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'koen_rule' AND (jsonb_typeof(p_expected_counts->'koen_rule')<>'number' OR coalesce(p_expected_counts->>'koen_rule','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'spouse_name' AND (jsonb_typeof(p_expected_counts->'spouse_name')<>'number' OR coalesce(p_expected_counts->>'spouse_name','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'spouse_create' AND (jsonb_typeof(p_expected_counts->'spouse_create')<>'number' OR coalesce(p_expected_counts->>'spouse_create','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'family_create' AND (jsonb_typeof(p_expected_counts->'family_create')<>'number' OR coalesce(p_expected_counts->>'family_create','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'family_marriage' AND (jsonb_typeof(p_expected_counts->'family_marriage')<>'number' OR coalesce(p_expected_counts->>'family_marriage','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'membership_create' AND (jsonb_typeof(p_expected_counts->'membership_create')<>'number' OR coalesce(p_expected_counts->>'membership_create','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'import_activate' AND (jsonb_typeof(p_expected_counts->'import_activate')<>'number' OR coalesce(p_expected_counts->>'import_activate','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'import_hide' AND (jsonb_typeof(p_expected_counts->'import_hide')<>'number' OR coalesce(p_expected_counts->>'import_hide','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'samme_som' AND (jsonb_typeof(p_expected_counts->'samme_som')<>'number' OR coalesce(p_expected_counts->>'samme_som','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'tillaeg' AND (jsonb_typeof(p_expected_counts->'tillaeg')<>'number' OR coalesce(p_expected_counts->>'tillaeg','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'import_reverse' AND (jsonb_typeof(p_expected_counts->'import_reverse')<>'number' OR coalesce(p_expected_counts->>'import_reverse','') !~ '^[0-9]+$'))
+     OR (SELECT count(*) FROM jsonb_object_keys(p_expected_counts)) NOT IN (2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30)
+     OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_expected_counts) key WHERE key NOT IN ('person_creates','source_evidence','legacy_migrations','clause_evidence','interpretation_proposals','clause_revisions','relation_personas','relation_person_creates','relation_dispositions','source_text_revision','publication_personas','publication_identities','record_personas','structure_create','record_persona_create','header_evidence','record_placement','import_godkendelse','interpretation_accept','person_from_persona','identity_rule','fact_create','koen_rule','spouse_name','spouse_create','family_create','family_marriage','membership_create','import_activate','import_hide','import_reverse','samme_som','tillaeg')) THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID';
+  END IF;
+  v_person_creates:=(p_expected_counts->>'person_creates')::bigint;
+  v_source_evidence:=(p_expected_counts->>'source_evidence')::bigint;
+  v_legacy_migrations:=coalesce((p_expected_counts->>'legacy_migrations')::bigint,0);
+  v_clause_evidence:=coalesce((p_expected_counts->>'clause_evidence')::bigint,0);
+  v_interpretation_proposals:=coalesce((p_expected_counts->>'interpretation_proposals')::bigint,0);
+  v_clause_revisions:=coalesce((p_expected_counts->>'clause_revisions')::bigint,0);
+  v_relation_personas:=coalesce((p_expected_counts->>'relation_personas')::bigint,0);
+  v_relation_person_creates:=coalesce((p_expected_counts->>'relation_person_creates')::bigint,0);
+  v_relation_dispositions:=coalesce((p_expected_counts->>'relation_dispositions')::bigint,0);
+  v_source_text_revisions:=coalesce((p_expected_counts->>'source_text_revision')::bigint,0);
+  v_publication_personas:=coalesce((p_expected_counts->>'publication_personas')::bigint,0);
+  v_publication_identities:=coalesce((p_expected_counts->>'publication_identities')::bigint,0);
+  v_record_personas:=coalesce((p_expected_counts->>'record_personas')::bigint,0);
+  v_structure_creates:=coalesce((p_expected_counts->>'structure_create')::bigint,0);
+  v_record_persona_creates:=coalesce((p_expected_counts->>'record_persona_create')::bigint,0);
+  v_header_evidences:=coalesce((p_expected_counts->>'header_evidence')::bigint,0);
+  v_record_placements:=coalesce((p_expected_counts->>'record_placement')::bigint,0);
+  v_import_godkendelser:=coalesce((p_expected_counts->>'import_godkendelse')::bigint,0);
+  v_interpretation_accepts:=coalesce((p_expected_counts->>'interpretation_accept')::bigint,0);
+  v_person_from_personas:=coalesce((p_expected_counts->>'person_from_persona')::bigint,0);
+  v_identity_rules:=coalesce((p_expected_counts->>'identity_rule')::bigint,0);
+  v_fact_creates:=coalesce((p_expected_counts->>'fact_create')::bigint,0);
+  v_koen_rules:=coalesce((p_expected_counts->>'koen_rule')::bigint,0);
+  v_spouse_names:=coalesce((p_expected_counts->>'spouse_name')::bigint,0);
+  v_spouse_creates:=coalesce((p_expected_counts->>'spouse_create')::bigint,0);
+  v_family_creates:=coalesce((p_expected_counts->>'family_create')::bigint,0);
+  v_family_marriages:=coalesce((p_expected_counts->>'family_marriage')::bigint,0);
+  v_membership_creates:=coalesce((p_expected_counts->>'membership_create')::bigint,0);
+  v_import_activates:=coalesce((p_expected_counts->>'import_activate')::bigint,0);
+  v_import_hides:=coalesce((p_expected_counts->>'import_hide')::bigint,0);
+  v_samme_som:=coalesce((p_expected_counts->>'samme_som')::bigint,0);
+  v_tillaeg:=coalesce((p_expected_counts->>'tillaeg')::bigint,0);
+  v_import_reverses:=coalesce((p_expected_counts->>'import_reverse')::bigint,0);
+  SELECT count(*) INTO v_authorized_count FROM jsonb_object_keys(p_authorized_elements);
+  IF v_authorized_count<>(v_person_creates+v_source_evidence+v_legacy_migrations+v_clause_evidence+v_interpretation_proposals+v_clause_revisions+v_relation_personas+v_relation_person_creates+v_relation_dispositions+v_source_text_revisions+v_publication_personas+v_publication_identities+v_record_personas+v_structure_creates+v_record_persona_creates+v_header_evidences+v_record_placements+v_import_godkendelser+v_interpretation_accepts+v_person_from_personas+v_identity_rules+v_fact_creates+v_koen_rules+v_spouse_names+v_spouse_creates+v_family_creates+v_family_marriages+v_membership_creates+v_import_activates+v_import_hides+v_import_reverses+v_samme_som+v_tillaeg)
+     OR EXISTS(SELECT 1 FROM jsonb_each(p_authorized_elements) element
+                WHERE jsonb_typeof(element.value)<>'object'
+                   OR (element.key !~ '^person-create:.+$' AND element.key !~ '^source-evidence:.+$' AND element.key !~ '^legacy-migration:.+$' AND element.key !~ '^clause-evidence:.+$' AND element.key !~ '^interpretation-proposal:.+$' AND element.key !~ '^clause-revision:.+$' AND element.key !~ '^relation-persona:.+$' AND element.key !~ '^relation-person-create:.+$' AND element.key !~ '^relation-disposition:.+$' AND element.key !~ '^source-text-revision:.+$' AND element.key !~ '^publication-persona:.+$' AND element.key !~ '^publication-identity:.+$' AND element.key !~ '^record-persona:.+$' AND element.key !~ '^structure-create:.+$' AND element.key !~ '^record-persona-create:.+$' AND element.key !~ '^header-evidence:.+$' AND element.key !~ '^record-placement:.+$' AND element.key !~ '^import-godkendelse:.+$' AND element.key !~ '^interpretation-accept:.+$' AND element.key !~ '^person-from-persona:.+$' AND element.key !~ '^identity-rule:.+$' AND element.key !~ '^fact-create:.+$' AND element.key !~ '^koen-rule:.+$' AND element.key !~ '^spouse-name:.+$' AND element.key !~ '^spouse-create:.+$' AND element.key !~ '^family_create:.+$' AND element.key !~ '^family_marriage:.+$' AND element.key !~ '^membership-create:.+$' AND element.key !~ '^import-activate:.+$' AND element.key !~ '^import-hide:.+$' AND element.key !~ '^import-reverse:.+$' AND element.key !~ '^samme-som:.+$' AND element.key !~ '^tillaeg:.+$'))
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^person-create:.+$')<>v_person_creates
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^source-evidence:.+$')<>v_source_evidence
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^legacy-migration:.+$')<>v_legacy_migrations
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^clause-evidence:.+$')<>v_clause_evidence
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^interpretation-proposal:.+$')<>v_interpretation_proposals
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^clause-revision:.+$')<>v_clause_revisions
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^relation-persona:.+$')<>v_relation_personas
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^relation-person-create:.+$')<>v_relation_person_creates
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^relation-disposition:.+$')<>v_relation_dispositions
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^source-text-revision:.+$')<>v_source_text_revisions
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^publication-persona:.+$')<>v_publication_personas
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^publication-identity:.+$')<>v_publication_identities
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^record-persona:.+$')<>v_record_personas
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^structure-create:.+$')<>v_structure_creates
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^record-persona-create:.+$')<>v_record_persona_creates
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^header-evidence:.+$')<>v_header_evidences
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^record-placement:.+$')<>v_record_placements
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^import-godkendelse:.+$')<>v_import_godkendelser
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^interpretation-accept:.+$')<>v_interpretation_accepts
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^person-from-persona:.+$')<>v_person_from_personas
+     OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^identity-rule:.+$')<>v_identity_rules
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^fact-create:.+$')<>v_fact_creates
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^koen-rule:.+$')<>v_koen_rules
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^spouse-name:.+$')<>v_spouse_names
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^spouse-create:.+$')<>v_spouse_creates
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^family_create:.+$')<>v_family_creates
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^family_marriage:.+$')<>v_family_marriages
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^membership-create:.+$')<>v_membership_creates
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^import-activate:.+$')<>v_import_activates
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^import-hide:.+$')<>v_import_hides
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^import-reverse:.+$')<>v_import_reverses
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^samme-som:.+$')<>v_samme_som
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^tillaeg:.+$')<>v_tillaeg THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID';
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.red_finalize_reimport(p_batch_id uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_batch private.reimport_batch%ROWTYPE; v_counts jsonb;
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  IF public.narrative_record_contract_version()<>2 THEN RAISE EXCEPTION 'REIMPORT_NARRATIVE_RECORD_CONTRACT_REQUIRED'; END IF;
+  v_batch:=private.require_reimport_open_batch(p_batch_id);
+  PERFORM private.lock_reimport_writer(v_batch.source_id,v_batch.profile_id);
+  SELECT jsonb_build_object('person_creates',count(*) FILTER(WHERE operation='person_create'),'source_evidence',count(*) FILTER(WHERE operation='source_evidence'))
+         || CASE WHEN v_batch.expected_counts ? 'legacy_migrations'
+                 THEN jsonb_build_object('legacy_migrations',count(*) FILTER(WHERE operation='legacy_migration')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'clause_evidence'
+                 THEN jsonb_build_object('clause_evidence',count(*) FILTER(WHERE operation='clause_evidence')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'interpretation_proposals'
+                 THEN jsonb_build_object('interpretation_proposals',count(*) FILTER(WHERE operation='interpretation_proposal')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'clause_revisions'
+                 THEN jsonb_build_object('clause_revisions',count(*) FILTER(WHERE operation='clause_revision')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'relation_personas'
+                 THEN jsonb_build_object('relation_personas',count(*) FILTER(WHERE operation='relation_persona')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'relation_person_creates'
+                 THEN jsonb_build_object('relation_person_creates',count(*) FILTER(WHERE operation='relation_person_create')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'relation_dispositions'
+                 THEN jsonb_build_object('relation_dispositions',count(*) FILTER(WHERE operation='relation_disposition')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'source_text_revision'
+                 THEN jsonb_build_object('source_text_revision',count(*) FILTER(WHERE operation='source_text_revision')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'publication_personas'
+                 THEN jsonb_build_object('publication_personas',count(*) FILTER(WHERE operation='publication_persona')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'publication_identities'
+                 THEN jsonb_build_object('publication_identities',count(*) FILTER(WHERE operation='publication_identity')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'record_personas'
+                 THEN jsonb_build_object('record_personas',count(*) FILTER(WHERE operation='record_persona')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'structure_create'
+                 THEN jsonb_build_object('structure_create',count(*) FILTER(WHERE operation='structure_create')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'record_persona_create'
+                 THEN jsonb_build_object('record_persona_create',count(*) FILTER(WHERE operation='record_persona_create')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'header_evidence'
+                 THEN jsonb_build_object('header_evidence',count(*) FILTER(WHERE operation='header_evidence')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'record_placement'
+                 THEN jsonb_build_object('record_placement',count(*) FILTER(WHERE operation='record_placement')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'import_godkendelse'
+                 THEN jsonb_build_object('import_godkendelse',count(*) FILTER(WHERE operation='import_godkendelse')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'interpretation_accept'
+                 THEN jsonb_build_object('interpretation_accept',count(*) FILTER(WHERE operation='interpretation_accept')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'person_from_persona'
+                 THEN jsonb_build_object('person_from_persona',count(*) FILTER(WHERE operation='person_from_persona')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'identity_rule'
+                 THEN jsonb_build_object('identity_rule',count(*) FILTER(WHERE operation='identity_rule')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'fact_create'
+                 THEN jsonb_build_object('fact_create',count(*) FILTER(WHERE operation='fact_create')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'koen_rule'
+                 THEN jsonb_build_object('koen_rule',count(*) FILTER(WHERE operation='koen_rule')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'spouse_name'
+                 THEN jsonb_build_object('spouse_name',count(*) FILTER(WHERE operation='spouse_name')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'spouse_create'
+                 THEN jsonb_build_object('spouse_create',count(*) FILTER(WHERE operation='spouse_create')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'family_create'
+                 THEN jsonb_build_object('family_create',count(*) FILTER(WHERE operation='family_create')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'family_marriage'
+                 THEN jsonb_build_object('family_marriage',count(*) FILTER(WHERE operation='family_marriage')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'membership_create'
+                 THEN jsonb_build_object('membership_create',count(*) FILTER(WHERE operation='membership_create')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'import_activate'
+                 THEN jsonb_build_object('import_activate',count(*) FILTER(WHERE operation='import_activate')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'import_hide'
+                 THEN jsonb_build_object('import_hide',count(*) FILTER(WHERE operation='import_hide')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'import_reverse'
+                 THEN jsonb_build_object('import_reverse',count(*) FILTER(WHERE operation='import_reverse')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'samme_som'
+                 THEN jsonb_build_object('samme_som',count(*) FILTER(WHERE operation='samme_som')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'tillaeg'
+                 THEN jsonb_build_object('tillaeg',count(*) FILTER(WHERE operation='tillaeg')) ELSE '{}'::jsonb END
+    INTO v_counts FROM private.reimport_event WHERE batch_id=p_batch_id;
+  IF v_counts<>v_batch.expected_counts THEN RAISE EXCEPTION 'REIMPORT_WRITER_FINALIZE_COUNT_MISMATCH'; END IF;
+  IF v_batch.expected_counts ? 'relation_personas' THEN PERFORM private.verify_relation_persona_receipts(p_batch_id); END IF;
+  IF v_batch.expected_counts ? 'relation_person_creates' THEN PERFORM private.verify_relation_person_create_receipts(p_batch_id); END IF;
+  IF v_batch.expected_counts ? 'relation_dispositions' THEN PERFORM private.verify_relation_disposition_receipts(p_batch_id); END IF;
+  -- Trin 6b: kandidatinputtet bag C's afgørelser er uændret (én genberegning pr. batch).
+  IF v_batch.expected_counts ? 'publication_identities' THEN PERFORM private.verify_publication_identity_input(p_batch_id); END IF;
+  UPDATE private.reimport_batch SET status='finalized',observed_counts=v_counts,finalized_at=clock_timestamp() WHERE id=p_batch_id;
+  RETURN jsonb_build_object('batch_id',p_batch_id,'status','finalized','counts',v_counts);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.red_reimport_batch_result(p_authorization_id uuid,p_batch_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE
+  v_authorization private.reimport_authorization%ROWTYPE;
+  v_batch private.reimport_batch%ROWTYPE;
+  v_actor uuid;
+  v_expected_person_creates bigint;
+  v_person_create_count bigint;
+  v_valid_person_create_count bigint;
+  v_distinct_record_key_count bigint;
+  v_distinct_element_id_count bigint;
+  v_distinct_person_id_count bigint;
+  v_expected_source_evidence bigint;
+  v_expected_legacy_migrations bigint; v_expected_clause_evidence bigint; v_expected_interpretation_proposals bigint; v_expected_clause_revisions bigint; v_expected_relation_personas bigint; v_expected_relation_person_creates bigint; v_expected_relation_dispositions bigint; v_expected_source_text_revisions bigint; v_expected_publication_personas bigint; v_expected_publication_identities bigint; v_expected_record_personas bigint; v_expected_structure_creates bigint; v_expected_record_persona_creates bigint; v_expected_header_evidences bigint; v_expected_record_placements bigint; v_expected_import_godkendelser bigint; v_expected_interpretation_accepts bigint; v_expected_person_from_personas bigint; v_expected_identity_rules bigint; v_expected_fact_creates bigint; v_expected_koen_rules bigint; v_expected_spouse_names bigint; v_expected_spouse_creates bigint; v_expected_family_creates bigint; v_expected_family_marriages bigint; v_expected_membership_creates bigint; v_expected_import_activates bigint; v_expected_import_hides bigint; v_expected_import_reverses bigint; v_expected_samme_som bigint; v_expected_tillaeg bigint;
+  v_authorized_element_count bigint;
+  v_person_id_map jsonb;
+  v_discovered_source_id bigint;
+  v_discovered_profile_id text;
+  v_discovered_auth_source_id bigint;
+  v_discovered_auth_profile_id text;
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  IF public.narrative_record_contract_version()<>2 THEN
+    RAISE EXCEPTION 'REIMPORT_NARRATIVE_RECORD_CONTRACT_REQUIRED';
+  END IF;
+  v_actor:=private.require_reimport_writer_editor();
+  SELECT source_id,profile_id INTO v_discovered_source_id,v_discovered_profile_id
+    FROM private.reimport_batch WHERE id=p_batch_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID'; END IF;
+  SELECT source_id,profile_id INTO v_discovered_auth_source_id,v_discovered_auth_profile_id
+    FROM private.reimport_authorization WHERE id=p_authorization_id;
+  IF NOT FOUND OR v_discovered_auth_source_id IS DISTINCT FROM v_discovered_source_id OR v_discovered_auth_profile_id IS DISTINCT FROM v_discovered_profile_id THEN RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID'; END IF;
+  PERFORM private.lock_reimport_writer(v_discovered_source_id,v_discovered_profile_id);
+  SELECT * INTO v_authorization FROM private.reimport_authorization WHERE id=p_authorization_id FOR UPDATE;
+  IF NOT FOUND OR v_authorization.operation<>'reimport'
+     OR v_authorization.status<>'consumed' OR v_authorization.principal_id<>v_actor THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
+  END IF;
+  SELECT * INTO v_batch FROM private.reimport_batch WHERE id=p_batch_id FOR UPDATE;
+  IF NOT FOUND
+     OR v_batch.source_id IS DISTINCT FROM v_discovered_source_id
+     OR v_batch.profile_id IS DISTINCT FROM v_discovered_profile_id
+     OR v_authorization.source_id IS DISTINCT FROM v_discovered_auth_source_id
+     OR v_authorization.profile_id IS DISTINCT FROM v_discovered_auth_profile_id
+     OR v_batch.principal_id<>v_actor
+     OR v_batch.source_id<>v_authorization.source_id
+     OR v_batch.profile_id<>v_authorization.profile_id
+     OR v_batch.profile_sha256<>v_authorization.profile_sha256
+     OR v_batch.manifest_sha256<>v_authorization.manifest_sha256
+     OR v_batch.preview_sha256<>v_authorization.preview_sha256 THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
+  END IF;
+  IF v_batch.status='open' THEN
+    IF v_batch.authorization_id<>v_authorization.id THEN
+      RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
+    END IF;
+    RETURN jsonb_build_object('batch_id',v_batch.id,'status','open','replayed',false,'person_id_map','{}'::jsonb) || private.relation_batch_results(v_batch.id);
+  END IF;
+  IF v_batch.status<>'finalized' OR v_batch.finalized_at IS NULL
+     OR v_batch.observed_counts IS DISTINCT FROM v_batch.expected_counts
+     OR jsonb_typeof(v_batch.expected_counts)<>'object'
+     OR coalesce(v_batch.expected_counts->>'person_creates','') !~ '^[0-9]+$'
+     OR coalesce(v_batch.expected_counts->>'source_evidence','') !~ '^[0-9]+$'
+     OR (v_batch.expected_counts ? 'legacy_migrations' AND (jsonb_typeof(v_batch.expected_counts->'legacy_migrations')<>'number' OR coalesce(v_batch.expected_counts->>'legacy_migrations','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'clause_evidence' AND (jsonb_typeof(v_batch.expected_counts->'clause_evidence')<>'number' OR coalesce(v_batch.expected_counts->>'clause_evidence','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'interpretation_proposals' AND (jsonb_typeof(v_batch.expected_counts->'interpretation_proposals')<>'number' OR coalesce(v_batch.expected_counts->>'interpretation_proposals','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'clause_revisions' AND (jsonb_typeof(v_batch.expected_counts->'clause_revisions')<>'number' OR coalesce(v_batch.expected_counts->>'clause_revisions','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'relation_personas' AND (jsonb_typeof(v_batch.expected_counts->'relation_personas')<>'number' OR coalesce(v_batch.expected_counts->>'relation_personas','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'relation_person_creates' AND (jsonb_typeof(v_batch.expected_counts->'relation_person_creates')<>'number' OR coalesce(v_batch.expected_counts->>'relation_person_creates','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'relation_dispositions' AND (jsonb_typeof(v_batch.expected_counts->'relation_dispositions')<>'number' OR coalesce(v_batch.expected_counts->>'relation_dispositions','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'source_text_revision' AND (jsonb_typeof(v_batch.expected_counts->'source_text_revision')<>'number' OR coalesce(v_batch.expected_counts->>'source_text_revision','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'publication_personas' AND (jsonb_typeof(v_batch.expected_counts->'publication_personas')<>'number' OR coalesce(v_batch.expected_counts->>'publication_personas','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'publication_identities' AND (jsonb_typeof(v_batch.expected_counts->'publication_identities')<>'number' OR coalesce(v_batch.expected_counts->>'publication_identities','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'record_personas' AND (jsonb_typeof(v_batch.expected_counts->'record_personas')<>'number' OR coalesce(v_batch.expected_counts->>'record_personas','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'structure_create' AND (jsonb_typeof(v_batch.expected_counts->'structure_create')<>'number' OR coalesce(v_batch.expected_counts->>'structure_create','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'record_persona_create' AND (jsonb_typeof(v_batch.expected_counts->'record_persona_create')<>'number' OR coalesce(v_batch.expected_counts->>'record_persona_create','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'header_evidence' AND (jsonb_typeof(v_batch.expected_counts->'header_evidence')<>'number' OR coalesce(v_batch.expected_counts->>'header_evidence','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'record_placement' AND (jsonb_typeof(v_batch.expected_counts->'record_placement')<>'number' OR coalesce(v_batch.expected_counts->>'record_placement','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'import_godkendelse' AND (jsonb_typeof(v_batch.expected_counts->'import_godkendelse')<>'number' OR coalesce(v_batch.expected_counts->>'import_godkendelse','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'interpretation_accept' AND (jsonb_typeof(v_batch.expected_counts->'interpretation_accept')<>'number' OR coalesce(v_batch.expected_counts->>'interpretation_accept','') !~ '^[0-9]+$'))
+OR (v_batch.expected_counts ? 'person_from_persona' AND (jsonb_typeof(v_batch.expected_counts->'person_from_persona')<>'number' OR coalesce(v_batch.expected_counts->>'person_from_persona','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'identity_rule' AND (jsonb_typeof(v_batch.expected_counts->'identity_rule')<>'number' OR coalesce(v_batch.expected_counts->>'identity_rule','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'fact_create' AND (jsonb_typeof(v_batch.expected_counts->'fact_create')<>'number' OR coalesce(v_batch.expected_counts->>'fact_create','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'koen_rule' AND (jsonb_typeof(v_batch.expected_counts->'koen_rule')<>'number' OR coalesce(v_batch.expected_counts->>'koen_rule','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'spouse_name' AND (jsonb_typeof(v_batch.expected_counts->'spouse_name')<>'number' OR coalesce(v_batch.expected_counts->>'spouse_name','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'spouse_create' AND (jsonb_typeof(v_batch.expected_counts->'spouse_create')<>'number' OR coalesce(v_batch.expected_counts->>'spouse_create','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'family_create' AND (jsonb_typeof(v_batch.expected_counts->'family_create')<>'number' OR coalesce(v_batch.expected_counts->>'family_create','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'family_marriage' AND (jsonb_typeof(v_batch.expected_counts->'family_marriage')<>'number' OR coalesce(v_batch.expected_counts->>'family_marriage','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'membership_create' AND (jsonb_typeof(v_batch.expected_counts->'membership_create')<>'number' OR coalesce(v_batch.expected_counts->>'membership_create','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'import_activate' AND (jsonb_typeof(v_batch.expected_counts->'import_activate')<>'number' OR coalesce(v_batch.expected_counts->>'import_activate','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'import_hide' AND (jsonb_typeof(v_batch.expected_counts->'import_hide')<>'number' OR coalesce(v_batch.expected_counts->>'import_hide','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'samme_som' AND (jsonb_typeof(v_batch.expected_counts->'samme_som')<>'number' OR coalesce(v_batch.expected_counts->>'samme_som','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'tillaeg' AND (jsonb_typeof(v_batch.expected_counts->'tillaeg')<>'number' OR coalesce(v_batch.expected_counts->>'tillaeg','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'import_reverse' AND (jsonb_typeof(v_batch.expected_counts->'import_reverse')<>'number' OR coalesce(v_batch.expected_counts->>'import_reverse','') !~ '^[0-9]+$'))
+     OR (SELECT count(*) FROM jsonb_object_keys(v_batch.expected_counts)) NOT IN (2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30)
+     OR EXISTS(SELECT 1 FROM jsonb_object_keys(v_batch.expected_counts) key WHERE key NOT IN ('person_creates','source_evidence','legacy_migrations','clause_evidence','interpretation_proposals','clause_revisions','relation_personas','relation_person_creates','relation_dispositions','source_text_revision','publication_personas','publication_identities','record_personas','structure_create','record_persona_create','header_evidence','record_placement','import_godkendelse','interpretation_accept','person_from_persona','identity_rule','fact_create','koen_rule','spouse_name','spouse_create','family_create','family_marriage','membership_create','import_activate','import_hide','import_reverse','samme_som','tillaeg')) THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
+  END IF;
+  v_expected_person_creates:=(v_batch.expected_counts->>'person_creates')::bigint;
+  v_expected_source_evidence:=(v_batch.expected_counts->>'source_evidence')::bigint;
+  v_expected_legacy_migrations:=coalesce((v_batch.expected_counts->>'legacy_migrations')::bigint,0);
+  v_expected_clause_evidence:=coalesce((v_batch.expected_counts->>'clause_evidence')::bigint,0);
+  v_expected_interpretation_proposals:=coalesce((v_batch.expected_counts->>'interpretation_proposals')::bigint,0);
+  v_expected_clause_revisions:=coalesce((v_batch.expected_counts->>'clause_revisions')::bigint,0);
+  v_expected_relation_personas:=coalesce((v_batch.expected_counts->>'relation_personas')::bigint,0);
+  v_expected_relation_person_creates:=coalesce((v_batch.expected_counts->>'relation_person_creates')::bigint,0);
+  v_expected_relation_dispositions:=coalesce((v_batch.expected_counts->>'relation_dispositions')::bigint,0);
+  v_expected_source_text_revisions:=coalesce((v_batch.expected_counts->>'source_text_revision')::bigint,0);
+  v_expected_publication_personas:=coalesce((v_batch.expected_counts->>'publication_personas')::bigint,0);
+  v_expected_publication_identities:=coalesce((v_batch.expected_counts->>'publication_identities')::bigint,0);
+  v_expected_record_personas:=coalesce((v_batch.expected_counts->>'record_personas')::bigint,0);
+  v_expected_structure_creates:=coalesce((v_batch.expected_counts->>'structure_create')::bigint,0);
+  v_expected_record_persona_creates:=coalesce((v_batch.expected_counts->>'record_persona_create')::bigint,0);
+  v_expected_header_evidences:=coalesce((v_batch.expected_counts->>'header_evidence')::bigint,0);
+  v_expected_record_placements:=coalesce((v_batch.expected_counts->>'record_placement')::bigint,0);
+  v_expected_import_godkendelser:=coalesce((v_batch.expected_counts->>'import_godkendelse')::bigint,0);
+  v_expected_interpretation_accepts:=coalesce((v_batch.expected_counts->>'interpretation_accept')::bigint,0);
+  v_expected_person_from_personas:=coalesce((v_batch.expected_counts->>'person_from_persona')::bigint,0);
+  v_expected_identity_rules:=coalesce((v_batch.expected_counts->>'identity_rule')::bigint,0);
+  v_expected_fact_creates:=coalesce((v_batch.expected_counts->>'fact_create')::bigint,0);
+  v_expected_koen_rules:=coalesce((v_batch.expected_counts->>'koen_rule')::bigint,0);
+  v_expected_spouse_names:=coalesce((v_batch.expected_counts->>'spouse_name')::bigint,0);
+  v_expected_spouse_creates:=coalesce((v_batch.expected_counts->>'spouse_create')::bigint,0);
+  v_expected_family_creates:=coalesce((v_batch.expected_counts->>'family_create')::bigint,0);
+  v_expected_family_marriages:=coalesce((v_batch.expected_counts->>'family_marriage')::bigint,0);
+  v_expected_membership_creates:=coalesce((v_batch.expected_counts->>'membership_create')::bigint,0);
+  v_expected_import_activates:=coalesce((v_batch.expected_counts->>'import_activate')::bigint,0);
+  v_expected_import_hides:=coalesce((v_batch.expected_counts->>'import_hide')::bigint,0);
+  v_expected_samme_som:=coalesce((v_batch.expected_counts->>'samme_som')::bigint,0);
+  v_expected_tillaeg:=coalesce((v_batch.expected_counts->>'tillaeg')::bigint,0);
+  v_expected_import_reverses:=coalesce((v_batch.expected_counts->>'import_reverse')::bigint,0);
+  SELECT count(*) INTO v_authorized_element_count FROM jsonb_object_keys(v_authorization.authorized_elements);
+  IF v_authorized_element_count<>(v_expected_person_creates+v_expected_source_evidence+v_expected_legacy_migrations+v_expected_clause_evidence+v_expected_interpretation_proposals+v_expected_clause_revisions+v_expected_relation_personas+v_expected_relation_person_creates+v_expected_relation_dispositions+v_expected_source_text_revisions+v_expected_publication_personas+v_expected_publication_identities+v_expected_record_personas+v_expected_structure_creates+v_expected_record_persona_creates+v_expected_header_evidences+v_expected_record_placements+v_expected_import_godkendelser+v_expected_interpretation_accepts+v_expected_person_from_personas+v_expected_identity_rules+v_expected_fact_creates+v_expected_koen_rules+v_expected_spouse_names+v_expected_spouse_creates+v_expected_family_creates+v_expected_family_marriages+v_expected_membership_creates+v_expected_import_activates+v_expected_import_hides+v_expected_import_reverses+v_expected_samme_som+v_expected_tillaeg)
+     OR EXISTS(SELECT 1 FROM jsonb_each(v_authorization.authorized_elements) item
+                WHERE jsonb_typeof(item.value)<>'object'
+                   OR (item.key !~ '^person-create:' AND item.key !~ '^source-evidence:' AND item.key !~ '^legacy-migration:' AND item.key !~ '^clause-evidence:' AND item.key !~ '^interpretation-proposal:' AND item.key !~ '^clause-revision:' AND item.key !~ '^relation-persona:' AND item.key !~ '^relation-person-create:' AND item.key !~ '^relation-disposition:' AND item.key !~ '^source-text-revision:' AND item.key !~ '^publication-persona:' AND item.key !~ '^publication-identity:' AND item.key !~ '^record-persona:' AND item.key !~ '^structure-create:' AND item.key !~ '^record-persona-create:' AND item.key !~ '^header-evidence:' AND item.key !~ '^record-placement:' AND item.key !~ '^import-godkendelse:' AND item.key !~ '^interpretation-accept:' AND item.key !~ '^person-from-persona:' AND item.key !~ '^identity-rule:' AND item.key !~ '^fact-create:' AND item.key !~ '^koen-rule:' AND item.key !~ '^spouse-name:' AND item.key !~ '^spouse-create:' AND item.key !~ '^family_create:' AND item.key !~ '^family_marriage:' AND item.key !~ '^membership-create:' AND item.key !~ '^import-activate:' AND item.key !~ '^import-hide:' AND item.key !~ '^import-reverse:' AND item.key !~ '^samme-som:' AND item.key !~ '^tillaeg:'))
+     OR EXISTS(SELECT 1 FROM jsonb_object_keys(v_authorization.authorized_elements) key
+                LEFT JOIN private.reimport_event event ON event.batch_id=v_batch.id AND event.element_id=key
+                WHERE event.id IS NULL)
+     OR EXISTS(SELECT 1 FROM private.reimport_event event
+                LEFT JOIN jsonb_object_keys(v_authorization.authorized_elements) key ON key=event.element_id
+                WHERE event.batch_id=v_batch.id AND event.operation IN ('person_create','source_evidence','legacy_migration','clause_evidence','interpretation_proposal','clause_revision','relation_persona','relation_person_create','relation_disposition','source_text_revision','publication_persona','publication_identity','record_persona','structure_create','record_persona_create','header_evidence','record_placement','import_godkendelse','interpretation_accept','person_from_persona','identity_rule','fact_create','koen_rule','spouse_name','spouse_create','family_create','family_marriage','membership_create','import_activate','import_hide','import_reverse','samme_som','tillaeg') AND key IS NULL) THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
+  END IF;
+  SELECT count(*),
+    count(*) FILTER (WHERE e.source_record_key IS NOT NULL AND e.source_record_key<>''
+      AND e.canonical_person_id IS NOT NULL AND e.canonical_person_id>0
+      AND e.element_id='person-create:'||e.source_record_key
+      AND e.payload->>'source_record_key'=e.source_record_key),
+    count(DISTINCT e.source_record_key),count(DISTINCT e.element_id),count(DISTINCT e.canonical_person_id),
+    coalesce(jsonb_object_agg(e.source_record_key,e.canonical_person_id ORDER BY e.element_id),'{}'::jsonb)
+  INTO v_person_create_count,v_valid_person_create_count,v_distinct_record_key_count,
+    v_distinct_element_id_count,v_distinct_person_id_count,v_person_id_map
+  FROM private.reimport_event e
+  WHERE e.batch_id=v_batch.id AND e.operation='person_create';
+  IF v_person_create_count<>v_expected_person_creates
+     OR v_valid_person_create_count<>v_person_create_count
+     OR v_distinct_record_key_count<>v_person_create_count
+     OR v_distinct_element_id_count<>v_person_create_count
+     OR v_distinct_person_id_count<>v_person_create_count THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
+  END IF;
+  RETURN jsonb_build_object('batch_id',v_batch.id,'status','finalized','replayed',true,'person_id_map',v_person_id_map) || private.relation_batch_results(v_batch.id);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.red_authorize_import_reimport(
+  p_manifest_sha256 text,p_preview_sha256 text,p_database_identity text,p_source_id bigint,p_profile_id text,
+  p_profile_sha256 text,p_expected_counts jsonb,p_authorized_elements jsonb,p_nonce uuid,p_expires_at timestamptz,
+  p_import_id uuid,p_metadata jsonb,p_manifest_text text)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE v_id uuid; v_manifest jsonb; v_elements jsonb; v_text_sha text;
+  v_is_s3 boolean:=p_expected_counts ? 'interpretation_proposals';
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  PERFORM private.validate_import_authorization_metadata(p_metadata);
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import i WHERE i.id=p_import_id AND i.source_id=p_source_id
+       AND i.profiles @> jsonb_build_array(jsonb_build_object('profile_id',p_profile_id,'profile_sha256',p_profile_sha256))) THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG';
+  END IF;
+  -- #883: i et tillæg er kun få operationer tilladt, og operationen tillaeg findes kun dér.
+  PERFORM private.tillaeg_kraev_operationer(p_import_id,p_expected_counts);
+
+  -- B21: hash den originale UTF-8-tekst ved udstedelse. Manifestets indre hash forbliver L1a's replaynøgle.
+  IF v_is_s3 IS DISTINCT FROM (p_manifest_text IS NOT NULL) THEN
+    RAISE EXCEPTION 'IMPORT_AUTORISATION_MANIFEST_UGYLDIG';
+  END IF;
+  IF v_is_s3 THEN
+    BEGIN
+      v_manifest:=p_manifest_text::jsonb;
+    EXCEPTION WHEN data_exception THEN
+      RAISE EXCEPTION 'IMPORT_AUTORISATION_MANIFEST_UGYLDIG';
+    END;
+    IF jsonb_typeof(v_manifest->'operations') IS DISTINCT FROM 'array'
+       OR v_manifest->>'manifest_content_sha256' IS DISTINCT FROM p_manifest_sha256
+       OR v_manifest->'source' IS DISTINCT FROM jsonb_build_object(
+            'id',p_source_id,'profile_id',p_profile_id,'profile_sha256',p_profile_sha256)
+       OR v_manifest#>>'{import,id}' IS DISTINCT FROM p_import_id::text
+       OR coalesce(v_manifest#>>'{import,package_sha256}','') !~ '^[0-9a-f]{64}$'
+       OR (v_manifest->'expected_counts')-'canonical_delta' IS DISTINCT FROM p_expected_counts
+       OR p_expected_counts-ARRAY['person_creates','source_evidence','interpretation_proposals']<>'{}'::jsonb
+       OR (v_manifest-ARRAY['source','import','expected_counts','operations','provenance','dispositions',
+                             'manifest_content_sha256']) IS DISTINCT FROM coalesce(p_metadata,'{}'::jsonb)
+       OR coalesce(p_metadata->>'operationsklasse','skelet')<>'skelet' THEN
+      RAISE EXCEPTION 'IMPORT_AUTORISATION_MANIFEST_UGYLDIG';
+    END IF;
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_manifest->'operations') o
+               WHERE o->>'dependency_class' IS DISTINCT FROM 'interpretation_proposal'
+                  OR nullif(o->>'element_id','') IS NULL)
+       OR jsonb_array_length(v_manifest->'operations')<>(SELECT count(*) FROM jsonb_object_keys(p_authorized_elements)) THEN
+      RAISE EXCEPTION 'IMPORT_AUTORISATION_MANIFEST_UGYLDIG';
+    END IF;
+    SELECT coalesce(jsonb_object_agg(o->>'element_id',o-ARRAY['element_id','dependency_class','element_key']),'{}'::jsonb)
+      INTO v_elements FROM jsonb_array_elements(v_manifest->'operations') o;
+    IF v_elements IS DISTINCT FROM p_authorized_elements THEN
+      RAISE EXCEPTION 'IMPORT_AUTORISATION_MANIFEST_UGYLDIG';
+    END IF;
+    v_text_sha:=encode(sha256(convert_to(p_manifest_text,'UTF8')),'hex');
+  END IF;
+
+  v_id:=public.red_authorize_reimport(p_manifest_sha256,p_preview_sha256,p_database_identity,p_source_id,p_profile_id,
+    p_profile_sha256,p_expected_counts,p_authorized_elements,p_nonce,p_expires_at);
+  UPDATE private.reimport_authorization
+     SET import_metadata=coalesce(p_metadata,'{}'::jsonb)||jsonb_build_object('import_id',p_import_id),
+         manifest_text_sha256=v_text_sha
+   WHERE id=v_id;
+  RETURN v_id;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.begin_import_kerne(p_import_id uuid, p_authorization_id uuid,
+  p_manifest_sha256 text, p_preview_sha256 text, p_overgang boolean)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_foer jsonb; v_efter jsonb; v_auth_source bigint;
+  v_auth_profil text; v_auth_sha text; v_batch uuid; v_status text; v_pk jsonb; v_kolonner text[];
+  v_elements jsonb; v_noegle text; v_operation text; v_actor uuid; v_val jsonb;
+BEGIN
+  v_actor:=private.require_reimport_writer_editor();
+  IF coalesce(current_setting('app.creation_import_batch',true),'')<>'' THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG'; END IF;
+  -- B52a (P5): enhver overgang tager fortryd/slet-låsen delt lige efter creation_import-rækken og før samme_som-advisory'en, så
+  -- red_fortryd_change_set (som tager den eksklusivt først) og en overgang serialiseres i stedet for at låse hinanden fast.
+  IF p_overgang THEN
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+    -- B44b (16b-review I5): stedstrukturens lås lige efter fortryd/slet-låsen og før samme_som-advisory'en for alle overgange (personsletning og
+    -- stedredigering tager den før samme_som); kernen kender ikke operationen før senere, så aktivér og skjul serialiseres også mod stedredigering.
+    PERFORM private.steder_struktur_laas();
+  END IF;
+  -- B44a (P2, låseordenen i import-fortryd-l1b): samme_som-advisory'en tages her, én gang for enhver importbatch og overgang, efter
+  -- creation_import-rækken og før kontrakten, så ingen writer kan tage change_set AE før advisory'en (ellers 40P01 mod red_samme_som).
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+  IF NOT p_overgang AND v_import.status NOT IN ('forberedt','delvist skrevet') THEN RAISE EXCEPTION 'IMPORT_STATUS_UGYLDIG'; END IF;
+  SELECT to_jsonb(a), a.source_id, a.profile_id, a.profile_sha256 INTO v_foer, v_auth_source, v_auth_profil, v_auth_sha
+    FROM private.reimport_authorization a WHERE a.id=p_authorization_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID'; END IF;
+  IF coalesce((v_foer->'import_metadata') ? 'import_id',false) AND v_foer#>>'{import_metadata,import_id}' IS DISTINCT FROM p_import_id::text THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG';
+  END IF;
+  IF p_overgang THEN
+    IF NOT coalesce((v_foer->'import_metadata') ? 'import_id',false) THEN RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG'; END IF;
+    v_elements:=v_foer->'authorized_elements';
+    IF jsonb_typeof(v_elements) IS DISTINCT FROM 'object' OR (SELECT count(*) FROM jsonb_object_keys(v_elements))<>1 THEN
+      RAISE EXCEPTION 'IMPORT_OVERGANG_MANIFEST_UGYLDIG';
+    END IF;
+    SELECT k INTO v_noegle FROM jsonb_object_keys(v_elements) k;
+    v_operation:=CASE v_noegle WHEN 'import-activate:'||v_import.import_key THEN 'import_activate'
+                               WHEN 'import-hide:'||v_import.import_key THEN 'import_hide'
+                               WHEN 'import-reverse:'||v_import.import_key THEN 'import_reverse' END;
+    IF v_operation IS NULL OR v_foer->'expected_counts'->>v_operation IS DISTINCT FROM '1' THEN
+      RAISE EXCEPTION 'IMPORT_OVERGANG_MANIFEST_UGYLDIG';
+    END IF;
+    IF NOT coalesce(v_import.status=ANY(private.import_overgang_startstatus(v_operation)),false) THEN
+      RAISE EXCEPTION 'IMPORT_STATUS_UGYLDIG';
+    END IF;
+    -- B41b: elementets værdi er præcis {status_foer, overgang_nr}, og den passer til importens tilstand lige nu (status og antal tidligere
+    -- overgangsbatches), før autorisationen forbruges; en autorisation udstedt i en tidligere tilstand kan ikke bruges efter en overgang.
+    v_val:=v_elements->v_noegle;
+    IF jsonb_typeof(v_val) IS DISTINCT FROM 'object'
+       OR ARRAY(SELECT k FROM jsonb_object_keys(v_val) k ORDER BY k) IS DISTINCT FROM ARRAY['overgang_nr','status_foer']
+       OR jsonb_typeof(v_val->'status_foer') IS DISTINCT FROM 'string' OR jsonb_typeof(v_val->'overgang_nr') IS DISTINCT FROM 'number'
+       OR v_val->>'status_foer' IS DISTINCT FROM v_import.status
+       OR (v_val->>'overgang_nr') !~ '^[0-9]+$'
+       OR (v_val->>'overgang_nr')::integer IS DISTINCT FROM (
+            SELECT count(*) FROM private.creation_import_batch c
+              JOIN private.reimport_batch b ON b.id=c.batch_id
+              JOIN private.reimport_authorization a ON a.id=b.authorization_id
+             WHERE c.import_id=p_import_id AND a.expected_counts ?| ARRAY['import_activate','import_hide','import_reverse'])
+    THEN
+      RAISE EXCEPTION 'IMPORT_OVERGANG_TILSTAND_AFVIGER';
+    END IF;
+  ELSIF (v_foer->'expected_counts') ?| ARRAY['import_activate','import_hide','import_reverse'] THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG';
+  END IF;
+  IF v_auth_source IS DISTINCT FROM v_import.source_id
+     OR NOT v_import.profiles @> jsonb_build_array(jsonb_build_object('profile_id',v_auth_profil,'profile_sha256',v_auth_sha)) THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG';
+  END IF;
+  -- B41a: en overgang genafspilles aldrig. Et match på kilde, profil, manifest- og preview-hash (reimport_batch har et unikt
+  -- replay-indeks) afvises FØR autorisationen forbruges; kalderen udsteder en ny autorisation med et nyt preview-hash.
+  IF p_overgang AND EXISTS (SELECT 1 FROM private.reimport_batch b JOIN private.reimport_authorization a ON a.id=p_authorization_id
+       WHERE b.source_id=a.source_id AND b.profile_id=a.profile_id AND b.profile_sha256=a.profile_sha256
+         AND b.manifest_sha256=a.manifest_sha256 AND b.preview_sha256=a.preview_sha256 AND b.principal_id=v_actor) THEN
+    RAISE EXCEPTION 'IMPORT_OVERGANG_KRAEVER_NY_AUTORISATION';
+  END IF;
+  v_batch:=private.begin_reimport_kerne(p_authorization_id,p_manifest_sha256,p_preview_sha256);
+  SELECT to_jsonb(a) INTO v_efter FROM private.reimport_authorization a WHERE a.id=p_authorization_id;
+  -- Kun kolonnenavnene; reimport_authorization er audit, ikke skelet, så ingen værdier (Ruling 7).
+  SELECT array_agg(n.key ORDER BY n.key COLLATE "C") INTO v_kolonner
+    FROM jsonb_each(v_efter) n WHERE n.value IS DISTINCT FROM v_foer->n.key;
+  v_pk:=private.creation_import_pk('private.reimport_authorization',v_efter);
+  SELECT status INTO v_status FROM private.reimport_batch WHERE id=v_batch;
+  -- Et forældet elementmærke fra før begin må ikke mærke begins audit-rækker (Ruling 11).
+  PERFORM set_config('app.creation_import_element','',true);
+  IF v_status='open' THEN
+    -- import-l1b-rester (Codex-fund #786): en autorisation med kørsel (operationsklasse slettes) åbner kun en batch i netop den kørsel. Ellers kunne en
+    -- uforbrugt autorisation til kørsel 1 åbne en batch i kørsel 2 efter fortryd og genåbning og skrive dér. Fejlen ruller forbruget tilbage.
+    -- Skelet-autorisationer har ingen kørsel og rammes ikke; replay af en finaliseret batch afvises nedenfor (IMPORT_REPLAY_GAMMEL_KOERSEL).
+    IF coalesce((v_foer->'import_metadata') ? 'koersel',false)
+       AND v_foer#>>'{import_metadata,koersel}' IS DISTINCT FROM v_import.koersel::text THEN
+      RAISE EXCEPTION 'IMPORT_BATCH_KOERSEL_AFVIGER';
+    END IF;
+    -- #883: igen her, for en autorisation uden importens id er ikke kontrolleret, da den blev udstedt.
+    PERFORM private.tillaeg_kraev_operationer(p_import_id,v_foer->'expected_counts');
+    IF (v_foer->'expected_counts') ? 'interpretation_proposals' THEN
+      IF current_setting('transaction_isolation')<>'read committed' THEN
+        RAISE EXCEPTION 'IMPORT_GODKENDELSE_ISOLATION';
+      END IF;
+      IF EXISTS (SELECT 1 FROM private.creation_import_godkendelse g
+                 WHERE g.import_id=p_import_id AND g.koersel=v_import.koersel) THEN
+        RAISE EXCEPTION 'IMPORT_GODKENDELSE_S3_LUKKET';
+      END IF;
+    END IF;
+    INSERT INTO private.creation_import_batch(batch_id,import_id,begin_xid,koersel)
+    VALUES(v_batch,p_import_id,pg_current_xact_id(),v_import.koersel);
+    PERFORM private.creation_import_log(v_batch,'private.reimport_authorization',v_pk,'UPDATE','audit',
+      v_kolonner,NULL,NULL);
+    PERFORM private.creation_import_log(v_batch,'private.reimport_batch',
+      private.creation_import_pk('private.reimport_batch',(SELECT to_jsonb(b) FROM private.reimport_batch b WHERE b.id=v_batch)),
+      'INSERT','audit',NULL,NULL,NULL);
+    PERFORM set_config('app.creation_import_batch',v_batch::text,true);
+  ELSIF v_status='finalized' THEN
+    IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch WHERE batch_id=v_batch AND import_id=p_import_id) THEN
+      RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch
+                    WHERE batch_id=v_batch AND import_id=p_import_id AND koersel=v_import.koersel) THEN
+      RAISE EXCEPTION 'IMPORT_REPLAY_GAMMEL_KOERSEL';
+    END IF;
+    PERFORM private.creation_import_log(v_batch,'private.reimport_authorization',v_pk,'UPDATE','audit',
+      v_kolonner,NULL,NULL);
+    UPDATE private.creation_import_write
+       SET element_id='replay',
+           after_sha256=private.creation_import_after_sha('private.reimport_authorization',v_pk)
+     WHERE batch_id=v_batch AND seq=(SELECT max(seq) FROM private.creation_import_write WHERE batch_id=v_batch);
+  ELSE
+    RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
+  END IF;
+  RETURN v_batch;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.red_finalize_import_batch(p_batch_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import uuid; v_begin_xid xid8; v_foer jsonb; v_efter jsonb; v_kolonner text[]; v_res jsonb; v_liste jsonb;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  SELECT import_id, begin_xid INTO v_import, v_begin_xid FROM private.creation_import_batch WHERE batch_id=p_batch_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
+  IF coalesce(current_setting('app.creation_import_batch',true),'')<>p_batch_id::text
+     OR v_begin_xid<>pg_current_xact_id() THEN
+    RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
+  END IF;
+  PERFORM 1 FROM private.creation_import WHERE id=v_import FOR UPDATE;
+  PERFORM private.require_reimport_open_batch(p_batch_id);
+  -- 1. Regel 1, mens batchen er åben.
+  PERFORM private.creation_import_kontroller(p_batch_id);
+  PERFORM private.tillaeg_kraev_ingen_ny_bogtekst(v_import,p_batch_id);
+  -- 2. Nulstil indstillingerne.
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM set_config('app.creation_import_element','',true);
+  -- 3. Den eksisterende ramme finaliserer batchen.
+  SELECT to_jsonb(b) INTO v_foer FROM private.reimport_batch b WHERE b.id=p_batch_id;
+  v_res:=public.red_finalize_reimport(p_batch_id);
+  SELECT to_jsonb(b) INTO v_efter FROM private.reimport_batch b WHERE b.id=p_batch_id;
+  -- 4. Batchrækkens UPDATE som audit (kun kolonnenavnene).
+  SELECT array_agg(n.key ORDER BY n.key COLLATE "C") INTO v_kolonner
+    FROM jsonb_each(v_efter) n WHERE n.value IS DISTINCT FROM v_foer->n.key;
+  PERFORM private.creation_import_log(p_batch_id,'private.reimport_batch',
+    private.creation_import_pk('private.reimport_batch',v_efter),'UPDATE','audit',v_kolonner,NULL,NULL);
+  -- 5. Indholds-sha på den seneste logrække pr. nøgle.
+  UPDATE private.creation_import_write w
+     SET after_sha256=private.creation_import_after_sha(w.tabel,w.pk)
+   WHERE w.id IN (SELECT DISTINCT ON (x.tabel,x.pk) x.id FROM private.creation_import_write x
+                   WHERE x.batch_id=p_batch_id ORDER BY x.tabel,x.pk,x.seq DESC);
+  -- 6. Importens status og koblingens markør.
+  UPDATE private.creation_import SET status='delvist skrevet', updated_at=clock_timestamp()
+   WHERE id=v_import AND status='forberedt';
+  UPDATE private.creation_import_batch SET import_finaliseret=true WHERE batch_id=p_batch_id;
+  SELECT coalesce(jsonb_object_agg(t.tabel,t.klasser),'{}'::jsonb) INTO v_liste
+    FROM (SELECT x.tabel, jsonb_object_agg(x.klasse,x.n) AS klasser
+            FROM (SELECT w.tabel, w.klasse, count(*) AS n FROM private.creation_import_write w
+                   WHERE w.batch_id=p_batch_id GROUP BY w.tabel, w.klasse) x
+           GROUP BY x.tabel) t;
+  RETURN v_res||jsonb_build_object('skriveliste',v_liste);
+END $$;
+
+CREATE OR REPLACE FUNCTION private.bogtekst_faste_ord()
+RETURNS TABLE(noegle text, ord text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_faste_ord$
+  SELECT 'predicate',p.predicate FROM private.interpretation_predicate p
+  UNION ALL
+  SELECT CASE w.scheme WHEN 'clause_classification' THEN 'classification' ELSE 'disposition' END,w.code FROM private.vocab w
+   WHERE w.scheme IN ('clause_classification','clause_disposition_machine','clause_disposition_human')
+  UNION ALL
+  SELECT v.noegle,o.ord FROM (VALUES
+    ('rule', ARRAY['familie-accept-v1','boerneklausul-v1','relationspersona-accept-v1','pakke-accept-v1','relationspersona-navn-v1',
+      'import-klynge-v1','koen-v1','identity-per-actor-v1']),
+    ('reason', ARRAY['new_person_needed','publication_binding_disputed','unknown']),
+    ('basis', ARRAY['web_detail','human_sheet','family_corroboration','source_text_revision']),
+    ('action', ARRAY['same','different','unresolved','new_person_needed']),
+    ('duplicate_binding', ARRAY['rank','family']),
+    ('status', ARRAY['proposed','accepted','rejected','unresolved','superseded','draft','published','withdrawn']),
+    ('decision_status', ARRAY['proposed','accepted','rejected','unresolved','superseded']),
+    ('interpretation_kind', ARRAY['property','relation','event','mention']),
+    ('evidence_role', ARRAY['supporting','context','contradicting']),
+    ('party_role', ARRAY['principal','spouse','child','parent']),
+    ('placement_role', ARRAY['principal_member','co_principal','mentioned_spouse','child_reference']),
+    ('target_type', ARRAY['person','family','fact','assertion','relation','narrative','haendelse','lineage','source','coat_of_arms',
+      'historical_event']),
+    ('operation', ARRAY['reimport','reversal','cutover','name_completion','person_create','source_evidence','clause_evidence','clause_revision',
+      'source_text_revision','interpretation_proposal','relation_persona','relation_person_create','relation_disposition','tillaeg'])
+  ) v(noegle, ordliste)
+  CROSS JOIN LATERAL unnest(v.ordliste) o(ord)
+$bogtekst_faste_ord$;
+
+-- Sidst, fordi den låser: operationen føjes til CHECK'en, hvis den mangler.
+DO $tillaeg_operation$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.reimport_event'::regclass AND conname='reimport_event_operation_check'
+                  AND pg_get_constraintdef(oid) ~ '[{,]tillaeg[,}]') THEN
+    PERFORM private.ensure_reimport_operations(ARRAY['tillaeg']);
+  END IF;
+END $tillaeg_operation$;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+NOTIFY pgrst, 'reload schema';
+-- END tillaeg-kerne

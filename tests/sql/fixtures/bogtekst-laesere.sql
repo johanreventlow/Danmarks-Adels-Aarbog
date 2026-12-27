@@ -139,6 +139,7 @@ INSERT INTO laeser VALUES
   ('public.red_apply_reimport_spouse_create','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_apply_reimport_spouse_name','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_apply_reimport_structure_create','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
+  ('public.red_apply_reimport_tillaeg','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_authorize_import_reimport','genkoersel',0,''),
   ('public.red_authorize_reimport','genkoersel',0,''),
   ('public.red_authorize_reimport_case_reversal','andet',0,'tilladelse til narrativsagerne, hvis skriver er slået fra; red_reverse_reimport_cases prøves'),
