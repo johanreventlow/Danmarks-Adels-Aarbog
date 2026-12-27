@@ -1,5 +1,8 @@
 # Sletning af bogens tekst: udrulning, mærkning og sletning i prod (#883)
 
+> **Når blokken `klassisk-import` er i prod, må blokken her ikke rulles tilbage**, heller ikke fra et ældre commit. Se afsnittet »Tilbagerulning« i
+> [klassisk-import](2026-12-26-klassisk-import-ddl.md).
+
 Slettes en nulevende helt, kan bogens tekst om personen nu også forsvinde. Hvert tegn erstattes med `█`, og rækkerne bliver, så alle henvisninger
 holder. Det gælder kun kilder, der er **mærket**. [Designet](../superpowers/specs/2026-12-25-sletning-af-bogtekst-design.md) siger hvorfor.
 

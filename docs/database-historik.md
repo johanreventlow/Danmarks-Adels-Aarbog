@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§126 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§128 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,39 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 128. Databasen kan tage imod de ældre årbøger: blokken `klassisk-import` — LIVE i prod (2026-12-27)
+
+PR #965. Reglerne for import af en ældre, klassisk opstillet stamtavle, fx Bardenfleth i DAA 1948. De gælder kun, når en bogs profil vælger dem. Ingen data er ændret, ingen
+bog er importeret, og læserne mærker intet.
+
+- **Nyt:** 33 funktioner. Ingen klient kan kalde dem, undtagen `public.red_apply_reimport_samme_som`, EXECUTE kun til `authenticated`, og kun redaktøren slipper igennem. Desuden
+  kolonnen `private.relation_persona_profile.vielsesform` (`moderne` for de fire rækker, der var i forvejen).
+- **Erstattet:** 23 funktioner i importen og personsletningen og tre tabelregler på `private.creation_import_disposition` og `private.reimport_event`.
+- **Kørt af projektejeren** fra commit `340e07c01` ([runbook](runbooks/2026-12-26-klassisk-import-ddl.md)): backup, generalprøve på en lokal kopi (blok, tilbagerulning, blok), frisk
+  sikkerhedskopi (`daa-kopi-20261227T080935Z`), før-kontrol, blok og verify-enhed, i første forsøg. Blokkens sha256 er `46253d560d28…`. 7.183 ændringssæt og 33.085 ændringshændelser
+  før blokken.
+- **Låse:** `relation_persona_profile`, `creation_import_disposition` og `reimport_event` var låst helt i højst 6,9 sekunder. I generalprøven var det 60-70 ms, altså omkring 100 gange
+  mindre. Kun importen, dens visninger i redaktionen og sletning af personer og steder bruger tabellerne. Hele turen tog 8,2 s.
+- **Kontrol bagefter:** verify-enheden er grøn i en ny forbindelse. Advisors (security): ingen af blokkens funktioner er åbne for gæster, og den ene nye, der kan kaldes af indloggede,
+  er den ventede.
+- **Tilbagerulning:** `zsh tools/klassisk-import-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`, til en import har brugt blokken. `bogtekst-sletning` (§124) og `ugift-union` (§123) må ikke
+  rulles tilbage, så længe denne blok er i prod.
+
+## 127. Kontrolsum over det, et tillæg bygger på (#883): blokken `tillaeg-status` — LIVE i prod (2026-12-27)
+
+PR #957 (merge `43957adb`). Et tillæg føjer oplysninger fra en ny liste til personer, siden kender. Kontrolsummen viser, om nogen har rettet det, tillægget bygger på, siden
+arket blev godkendt. Ingen data er ændret, og intet bruger summen endnu.
+
+- **Nyt:** `private.tillaeg_tilstand(jsonb, uuid)`, som ingen klient kan kalde, og `public.red_tillaeg_status(uuid, jsonb)`, EXECUTE kun til `authenticated`, og kun redaktøren
+  slipper igennem. Begge læser kun.
+- **Kørt af Claude efter projektejerens ja** fra commit `84eeac923` ([runbook](runbooks/2026-12-26-tillaegskerne-ddl.md)): frisk sikkerhedskopi (`daa-kopi-20261227T064246Z`),
+  generalprøve på en lokal kopi (blok, tilbagerulning, blok), blok og verify-enhed, i første forsøg. Blokkens sha256 er `c7fa57cdc6cf…`. 7.181 ændringssæt og 33.083
+  ændringshændelser før blokken.
+- **Tid:** blokken tog 299 ms (20 ms i generalprøven), hele turen 1,2 s. Den låser ingen tabel. Summen over 400 personer tog 0,9 s (0,28 s i generalprøven); kravet er under 2 s.
+- **Kontrol bagefter:** verify-enheden er grøn i en ny forbindelse, og hjemmesiden svarer. Advisors (security): ingen fejl og ét nyt punkt, det ventede om, at indloggede kan kalde
+  `red_tillaeg_status`.
+- **Tilbagerulning:** `zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-status fortryd-ddl --jeg-mener-det`.
 
 ## 126. Fri tekst på en vielse følger hele familien (#883): blokken `vielse-tekst` — LIVE i prod (2026-12-27)
 

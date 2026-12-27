@@ -58,7 +58,8 @@ from afgoerelsespakke import SCHEMA_VERSION  # noqa: E402
 from importstart import Stop, krav, laes, sha, skriv, skriv_json  # noqa: E402
 from reimport_profile import load_profile  # noqa: E402
 
-UDKAST = REPO / "docs/evidensbaseret-genimport/ny-udgave"
+#: Databaseændringen for ældre årbøger: blokken og de kroppe, den er skrevet til.  Begge skrives af tools/klassisk-import-ddl/synk.py.
+BLOK, BLOKFIL, FOER = "klassisk-import", REPO / "db-migrations.sql", REPO / "tools/klassisk-import-ddl/foer.sql"
 ARTER = ("person_post", "slaegt_tekst")
 S = ims.S
 
@@ -96,22 +97,23 @@ class Proeve(ims.Importstart):
 
     # --- basen ---------------------------------------------------------------------------------------------------------------
     @staticmethod
-    def nye_funktioner(sql: str) -> dict:
-        """{skema.navn: md5 af kroppen} for de funktioner, udkastet opretter.  Pinlisten har kun dem, der fandtes i forvejen."""
-        fundne = re.findall(r"^CREATE FUNCTION ((?:public|private)\.\w+)\(.*?\bAS (\$\w*\$)(.*?)\2", sql, re.M | re.S)
-        nye = {navn: hashlib.md5(krop.encode("utf-8")).hexdigest() for navn, _, krop in fundne}
-        krav(len(nye) == len(fundne) == len(re.findall(r"^CREATE (?:OR REPLACE )?FUNCTION (?:public|private)\.", sql, re.M)), "PROEVE_UDKAST_ULAESELIGT",
-             "udkastets nye funktioner kan ikke læses entydigt")
-        return nye
+    def blokken(sql: str, foer: str) -> tuple:
+        """(blokkens tekst, {skema.navn: md5 af kroppen} for alle dens funktioner, {signatur: md5 før} for dem, der fandtes i forvejen)."""
+        dele = re.findall(rf"^-- BEGIN {BLOK}\n.*?^-- END {BLOK}$", sql, re.M | re.S)
+        gamle = dict(re.findall(r"^    \('((?:public|private)\.[^']+)','([0-9a-f]{32})'", foer, re.M))
+        krav(len(dele) == 1 and gamle, "PROEVE_BLOK_ULAESELIG", f"blokken {BLOK} eller før-kontrollens summer kan ikke læses entydigt")
+        fundne = re.findall(r"^CREATE OR REPLACE FUNCTION ((?:public|private)\.\w+)\(.*?\bAS (\$\w*\$)(.*?)\2", dele[0], re.M | re.S)
+        kroppe = {navn: hashlib.md5(krop.encode("utf-8")).hexdigest() for navn, _, krop in fundne}
+        krav(len(kroppe) == len(fundne) == len(re.findall(r"^CREATE (?:OR REPLACE )?FUNCTION ", dele[0], re.M)) and {f.split("(")[0] for f in gamle} < kroppe.keys(),
+             "PROEVE_BLOK_ULAESELIG", "blokkens funktioner kan ikke læses entydigt")
+        return dele[0] + "\n", kroppe, gamle
 
-    def udkast(self) -> None:
-        """Hver funktion, udkastet ændrer, skal være den, udkastet er skrevet til.  Kopien er bygget af prods migrationer, udkastet prøvet på schema.sql.
-        Er ændringen allerede i kopien, fordi den er i prod, skal både de ændrede og de nye funktioner være udkastets."""
-        pins = re.findall(r"^\| `([^`]+)` \| `([0-9a-f]{32})` \| `([0-9a-f]{32})` \|$", (UDKAST / "README.md").read_text(encoding="utf-8"), re.M)
-        krav(pins, "PROEVE_PINLISTE", "udkastets README har ingen pinliste")
-        udkast, sql, gemt = UDKAST / "udkast-klassisk.sql", self.rod / "kroppe.sql", self.rod / "udkast-sha.txt"
-        krop = udkast.read_bytes()   # læst én gang: det, der lægges i, er det, summen gælder
-        nye = self.nye_funktioner(krop.decode("utf-8"))
+    def databaseaendring(self) -> None:
+        """Har kopien ikke databaseændringen for ældre årbøger, lægges blokken klassisk-import i.  Hver funktion, den ændrer, skal være den, blokken er skrevet til.
+        Er blokken allerede i kopien, skal alle dens funktioner være repoets."""
+        blok, ventet, gamle = self.blokken(BLOKFIL.read_text(encoding="utf-8"), FOER.read_text(encoding="utf-8"))
+        nye, sql, gemt = ventet.keys() - {f.split("(")[0] for f in gamle}, self.rod / "kroppe.sql", self.rod / "blok-sha.txt"
+        krop = f"\\set ON_ERROR_STOP on\nBEGIN;\n{blok}COMMIT;\n".encode("utf-8")   # blokken har selv ingen transaktion
         skriv(sql, "SELECT json_object_agg(format('%I.%s',n.nspname,regexp_replace(p.oid::regprocedure::text,'^.*?([^.(]+\\()','\\1')),md5(p.prosrc)) "
                    "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private');\n")
 
@@ -119,20 +121,20 @@ class Proeve(ims.Importstart):
             nu, efter_navn = json.loads(self.psql(navn, sql)), {}
             for signatur, md5 in nu.items():
                 efter_navn.setdefault(signatur.split("(")[0], []).append(md5)
-            return nu, efter_navn, [f for f, _, efter in pins if nu.get(f) != efter] + [f for f, md5 in nye.items() if efter_navn.get(f) != [md5]]
+            return nu, efter_navn, sorted(f for f, md5 in ventet.items() if efter_navn.get(f) != [md5])
         nu, navne, mangler = kroppe("kroppe")
-        if nye.keys() & navne.keys():
-            # Summen dækker også det, der ikke er funktioner, når programmet selv lagde udkastet i.  Uden sum kom ændringen med kopien fra prod.
-            krav(not mangler and (not gemt.exists() or gemt.read_text() == sha(krop)), "PROEVE_ANDET_UDKAST", "kopien har et databaseudkast, men ikke det, der ligger i repoet; brug en ny kopi")
+        if nye & navne.keys():
+            # Summen dækker også det, der ikke er funktioner, når programmet selv lagde blokken i.  Uden sum kom den med kopien fra prod.
+            krav(not mangler and (not gemt.exists() or gemt.read_text() == sha(krop)), "PROEVE_ANDEN_BLOK", "kopien har databaseændringen, men ikke den, der ligger i repoet; brug en ny kopi")
             return
-        afviger = [f for f, foer, _ in pins if nu.get(f) != foer]
-        krav(not afviger, "PROEVE_FUNKTION_AFVIGER", f"{len(afviger)} af {len(pins)} funktioner er ikke dem, udkastet er skrevet til: {', '.join(afviger)}")
-        skriv(self.rod / "udkast.sql", krop)
-        skriv(gemt, sha(krop))   # før: afbrydes der bagefter, ved den næste kørsel, hvilket udkast der ligger i kopien
-        self.psql("udkast", self.rod / "udkast.sql")
+        afviger = [f for f, foer in gamle.items() if nu.get(f) != foer]
+        krav(not afviger, "PROEVE_FUNKTION_AFVIGER", f"{len(afviger)} af {len(gamle)} funktioner er ikke dem, blokken er skrevet til: {', '.join(afviger)}")
+        skriv(self.rod / "blok.sql", krop)
+        skriv(gemt, sha(krop))   # før: afbrydes der bagefter, ved den næste kørsel, hvilken blok der ligger i kopien
+        self.psql("blok", self.rod / "blok.sql")
         *_, mangler = kroppe("kroppe-efter")
-        krav(not mangler, "PROEVE_UDKAST_AFVIGER", f"efter udkastet er {len(mangler)} funktioner ikke udkastets: {', '.join(mangler[:20])}")
-        print(f"OK databaseudkastet er lagt i kopien; de {len(pins)} ændrede og {len(nye)} nye funktioner er som ventet")
+        krav(not mangler, "PROEVE_BLOK_AFVIGER", f"efter blokken er {len(mangler)} funktioner ikke repoets: {', '.join(mangler[:20])}")
+        print(f"OK databaseændringen {BLOK} er lagt i kopien; de {len(gamle)} ændrede og {len(nye)} nye funktioner er som ventet")
 
     def tilstand(self) -> dict:
         return json.loads(self.psql("tilstand", ims.HER / "tilstand.sql", noegle=self.bog["noegle"]))
@@ -512,7 +514,7 @@ class Proeve(ims.Importstart):
         # Værktøjernes midlertidige filer kan rumme bogens tekst og basens navne; efter et hårdt stop skal de ligge her og ikke i systemets mappe.
         (self.rod / "tmp").mkdir(exist_ok=True, mode=0o700)
         self.env["TMPDIR"] = tempfile.tempdir = str(self.rod / "tmp")
-        self.udkast()
+        self.databaseaendring()
         faerdig = (self.tilstand()["import"] or {}).get("status") == "skrevet"   # så tager kæden ikke imod flere kørsler; vis kun tallene igen
         for trin in () if faerdig else (self.opret, self.kilder_ind, self.forslag, self.placering, self.rygrad):
             t0 = time.monotonic()

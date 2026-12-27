@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Prøveimportens program (tools/ny-udgave/proeveimport.py) på den opdigtede bog fra test-ny-udgave-kaede.py, i en engangsbase UDEN databaseudkastet.
+"""Prøveimportens program (tools/ny-udgave/proeveimport.py) på den opdigtede bog fra test-ny-udgave-kaede.py, i en engangsbase med eller
+uden databaseændringen (blokken klassisk-import).
 
   PGHOST=<socket-mappe> PGPORT=… test-ny-udgave-proeveimport.py <skabelonbase> <præfiks>
 
-Prøver, at programmet lægger udkastet i basen, stopper ved hvert menneskes svar og fortsætter med samme kommando, ikke kalder en model, og at
-resultatet er det samme facit som kædeprøvens.  Skærmen må aldrig vise et navn fra bogen.
+Prøver, at programmet lægger blokken i en base, der mangler den, og kun dér; at det stopper ved hvert menneskes svar, fortsætter med samme
+kommando og ikke kalder en model; og at resultatet er det samme facit som kædeprøvens.  Skærmen må aldrig vise et navn fra bogen.
 """
 from __future__ import annotations
 
@@ -113,13 +114,15 @@ def main():
             K.psql(db, K.ROD / "tests/sql/import-kontrol/e2e-bootstrap.sql")
             h = Path(t).resolve() / "px"
             haand = privat_mappe(h)
+            har_blok = K.psql(db, "SELECT to_regprocedure('private.uden_klammer(text)') IS NOT NULL").strip() == "t"
             Proeve.leverandoerfil = h / "leverandoerer.json"
             aendret = baser.kopi(db, "aendret")
             K.psql(aendret, "UPDATE pg_proc SET prosrc=prosrc||' ' WHERE oid='private.creation_import_tabelklasse()'::regprocedure")
-            koer(aendret, h, 1, "PROEVE_FUNKTION_AFVIGER")
-            T.ok("en funktion, der ikke er den, udkastet er skrevet til, stopper kørslen, før noget er ændret")
+            koer(aendret, h, 1, "PROEVE_ANDEN_BLOK" if har_blok else "PROEVE_FUNKTION_AFVIGER")
+            T.ok("en funktion, der ikke er den ventede, stopper kørslen, før noget er ændret")
             grundlag(h / "grundlag")
-            koer(db, h, 3, "PROEVE_HAANDARK_MANGLER")
+            alt = koer(db, h, 3, "PROEVE_HAANDARK_MANGLER")
+            krav(("er lagt i kopien" in alt) != har_blok, "blokken lægges i en base, der mangler den, og kun dér")
             K.skriv(h / "haandark-svar.json", haand)
             et_svar = next(f for f in sorted((h / "lager-person_post").rglob("*.json")))
             gemt = et_svar.read_bytes()
@@ -131,7 +134,7 @@ def main():
             foerst = koer(db, h, 1, f"PROEVE_PAR_STED: stedet i forælderens post ligger ikke i netop ét tekststykke: {K.BENT} hos {K.AAGE}")
             K.skriv(h / "opsaetning.json", {**o, "erklaeringer": None, "par": [[*o["par"][0], [0, 5]], *o["par"][1:]]})
             alt = foerst + koer(db, h, 3, "ark-01 venter på svar")
-            krav(alt.count("0 modelkald") == 2 and "lagt i kopien" not in alt, "svarene skal genbruges, og udkastet kun lægges i én gang")
+            krav(alt.count("0 modelkald") == 2 and "lagt i kopien" not in alt, "svarene skal genbruges, og blokken kun lægges i én gang")
             krav("KORT ark-01" in alt and f"første led uden forælder: {', '.join(sorted((K.AAGE, K.EJLER_B)))}\n" in alt, "det første ark eller listen over første led uden forælder mangler")
             o["par"][0].append([0, 5])
             K.skriv(h / "opsaetning.json", {**o, "par": o["par"][:1], "erklaeringer": None})
@@ -163,8 +166,8 @@ def main():
             K.psql(db, f"SET session_replication_role=replica; DELETE FROM public.family_member m WHERE {barn % K.BO}")
             koer(db, h, 4, f"1 børn har ikke netop den forælder, bogen siger: {K.BO}")
             T.ok("et barn i det forkerte ægteskab og et barn uden forælder bliver fundet, også når kæden er tilfreds")
-            K.skriv(rod / "udkast-sha.txt", "x")
-            koer(db, h, 1, "PROEVE_ANDET_UDKAST")
+            K.skriv(rod / "blok-sha.txt", "x")
+            koer(db, h, 1, "PROEVE_ANDEN_BLOK")
             aabne = [f for f in rod.rglob("*") if f.is_file() and f.stat().st_mode & 0o077]
             krav(not aabne, f"{len(aabne)} filer kan læses af andre")
             T.ok("en ny kørsel ændrer intet, og alle filer er private")

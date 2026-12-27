@@ -430,7 +430,7 @@ def test_strukturprofilens_manifest_gaar_igennem_byggeren():
 # --- valg for en ældre udgave ------------------------------------------------------------------------------------------
 
 def _sql_profilregler():
-    """Rækkerne (nøgle, værdi, gyldig) fra databaseudkastets egen test, så de to sider ikke kan være uenige."""
+    """Rækkerne (nøgle, værdi, gyldig) fra databaseændringens egen test, så de to sider ikke kan være uenige."""
     import re
     tekst = (REPO_ROOT / "tests/sql/test-ny-udgave-klassisk.sql").read_text(encoding="utf-8")
     blok = tekst[tekst.index("FOR r IN SELECT * FROM (VALUES"):tekst.index(") x(noegle,vaerdi,gyldig) LOOP")]

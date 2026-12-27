@@ -1,10 +1,10 @@
 """Hele importkæden for en stamtavle i de ældre årbøgers form: fra korrekturlæst tekst til `red_import_skrevet` gennem den rigtige forberedelse,
-den rigtige driver, den rigtige runner og de rigtige writere, på en base med udkastet (docs/evidensbaseret-genimport/ny-udgave/).
+den rigtige driver, den rigtige runner og de rigtige writere, på en base med blokken klassisk-import (docs/evidensbaseret-genimport/ny-udgave/).
 
 Falsk er kun modellens svar og redaktørens valg.  Bogen og alle personer er opdigtede, og facit er skrevet i hånden ud fra bogen.
 
 Brug (fra repo-roden; kun en lokal PostgreSQL, PG*-miljø som test-import-tillaeg.py):
-  python3 tests/sql/test-ny-udgave-kaede.py <skabelonbase med udkastet> <præfiks>
+  python3 tests/sql/test-ny-udgave-kaede.py <skabelonbase> <præfiks>
 Scriptet læser skabelonen (createdb -T) og sletter kun de baser, det selv har oprettet."""
 from __future__ import annotations
 
@@ -581,6 +581,11 @@ END $h$;"""
 #: De veje, tjekket mindst skal nævne, når HUL er åbent.
 VEJE = ("person=", "family_member=", "fact=", "assertion=", "conclusion=", "citation=", "narrative=", "public_slaegt_personer()=", "public_slaegt_familier()=",
         "public_person_kreds(levende)=", "public_person_kreds(afdoede)=")
+#: Funktionen om slægtens medlemmer uden linje spørger ikke tabellernes læseregler, kun `entitet_offentlig`.  Den åbnes her, og den levende bliver medlem uden linje.
+HUL_UDEN_LINJE = """DELETE FROM public.person_lineage_membership WHERE person_id=:jens;
+INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind) SELECT :jens,min(id),'agnatic' FROM public.slaegt WHERE status='active' ON CONFLICT DO NOTHING;
+CREATE OR REPLACE FUNCTION public.entitet_offentlig(p_type text, p_id bigint) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true';"""
+VEJE_UDEN_LINJE = ("public_slaegtsmedlemmer_uden_linje()=", "public_slaegtsmedlemmer_uden_linje(levende)=", "public_slaegt_personer().slaegter_uden_linje=")
 
 
 def aktivering(k):
@@ -607,6 +612,7 @@ def aktivering(k):
     # Hver vej ind lukkes op, for én rolle ad gangen: tjekket skal nævne dem alle.
     for rolle in ("anon", "authenticated"):
         tjek(k, "synlighed", f"UDELUKKEDE_SYNLIGE: {rolle}", *VEJE, db=fyldt, saml=HUL.replace(":rolle", rolle))
+    tjek(k, "synlighed", "UDELUKKEDE_SYNLIGE: anon", *VEJE_UDEN_LINJE, db=aktiv, saml=HUL_UDEN_LINJE.replace(":jens", person("Jens")))
     tjek(k, "synlighed", "UDELUKKEDE_FUNKTION_UKENDT: public_px_ny", db=aktiv,
          saml="CREATE FUNCTION public.public_px_ny() RETURNS integer LANGUAGE sql AS 'SELECT 1'; GRANT EXECUTE ON FUNCTION public.public_px_ny() TO anon;")
     T.ok("efter aktivering ser hverken gæst eller medlem noget om den, der kan leve, heller ikke hans ægteskab; åbnes en vej ind, bliver den fundet")

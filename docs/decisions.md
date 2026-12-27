@@ -2,6 +2,23 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: hvad kontrolsummen over et tillægs grundlag dækker (blokken `tillaeg-status`, #883, 2026-12-26)
+
+- **Serveren udvider selv arkets mål** med samme person i andre udgaver, ægtefællerne i de nævnte familier, personernes øvrige familier og alt, der ligger
+  under dem, så det meste af det, et ark glemmer, er med alligevel. At summen aldrig er mindre end det, udgivelsen rører, gælder først, når opgave 5b's
+  afslutningskontrol er bygget: den afviser en udgivelse, der har skrevet uden for målet. *Pris:* et ark skal laves om, også når det er en
+  nærtstående oplysning, der er rettet.
+- **Ikke med:** børn i en nævnt familie og fremmede ejere af et nævnt gods (deres rettelser vedkommer ikke arket), afledte værdier, bogens tekst,
+  slægts- og linjemedlemskaber og stedernes andre navne. Heller ikke billeder og et steds koordinater (med kilde, sikkerhed og QID, som skrives i samme
+  ombæring): et tillæg bruger dem ikke, og et nyt foto skal ikke stoppe en udgivelse. Prøverne `tilstand_tabeller` og `tilstand_kolonner` har grundene; den
+  første bliver rød, når der kommer en ny tabel, og en ny kolonne tæller med af sig selv.
+- **En nærtstående, der ikke selv er i målet,** er kun med som række i familien. En rettelse af ægtefællens, forældrenes eller børnenes eget navn eller
+  `levende` ændrer ikke summen; det gør navnet på et gods, en organisation eller et sted, som personens rækker peger på, heller ikke. Nævner målet familien,
+  er ægtefællerne med. Et ark, der genkender en person på en anden, skal derfor nævne den anden i målet (krav 11 til B4 i byggeplanen).
+- **Forhold mellem to organisationer eller to steder** er heller ikke med. Alle faste roller har andre parter (godser, personer, våben, billeder), og ingen
+  funktion eller skærm laver dem. Databasen forbyder dem ikke: en fri rolle skrevet direkte med `red_relation` ses altså ikke i summen.
+- **Fravalgt:** `private.reimport_canonical_json_sha256`. Den sorterer nøgler efter basens egen sortering, og arket laves på en kopi, der kan sortere anderledes end prod.
+
 ## BESLUTTET: fri tekst på vielser følger hele familien, ligesom kilde og note (blokken `vielse-tekst`, 2026-12-26)
 
 - **Reglen (projektejeren):** må familien ikke ses som helhed, ser gæster og medlemmer vielse og skilsmisse med dato og sted og intet andet. En påstand ses kun, når den er en ren
@@ -125,7 +142,7 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 
 ## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
 
-**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (`private.foraelder_vielser`).
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i blokken `klassisk-import` i `db-migrations.sql` (`private.foraelder_vielser`).
 
 - **Fejlen:** Var en forælder gift to gange, og kunne importen kun navngive den ene ægtefælle, blev hun mor til alle børnene, også når bogen ikke siger, hvilket ægteskab de er af. Vielsen uden brugbart navn har ingen parter og blev derfor ikke talt.
 - **Reglen:** Alle ikke-afviste vielser i forælderens post tælles. Er der mere end én, og siger bogen ikke hvilken, får barnet kun den kendte forælder, og moderen kan vælges i Redaktionen.
@@ -135,7 +152,7 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 
 ## FORESLÅET: importen leder kun efter en ægtefælle at genbruge, når kilden har en tekstrevision (2026-12-25)
 
-**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (»Hastighed«).
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i blokken `klassisk-import` i `db-migrations.sql` (»Hastighed«).
 
 - **Problemet:** `private.write_relation_persona` ledte ved hvert ægteskab efter en ægtefælle, der kunne genbruges efter en tekstrevision, og læste alle påstande
   igen for hver ægtefælle, der allerede var skrevet. Tiden voksede med kvadratet på antallet. I prøven med Ahlefeldts 1.380 poster tog hvert ægteskab
@@ -147,7 +164,7 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 
 ## FORESLÅET: en titel midt i ægtefællens navn tages ud, når en ældre udgave importeres (2026-12-25)
 
-**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger som D10 i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql`.
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i blokken `klassisk-import` i `db-migrations.sql` (D10).
 
 - **Problemet:** de ældre årbøger skriver »Else Baronesse von Prøve«. Importen opretter ingen med en titel som navn, så ægtefællen skulle oprettes i hånden, og
   børnene manglede så længe den ene forælder. Det gælder 76 af 827 vielser i Ahlefeldt og syv i Bardenfleth.

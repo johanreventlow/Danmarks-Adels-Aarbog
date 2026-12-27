@@ -822,6 +822,7 @@ BEGIN
     'public.red_min_handling(uuid)',  -- redaktion-etape1 (#552)
     'public.red_seneste_aendringer(bigint,integer,uuid)',  -- redaktion-etape3 (#552)
     'public.red_sted_navneformer_alle()',  -- redaktion-etape3 (#552)
+    'public.red_tillaeg_status(uuid,jsonb)',  -- tillaeg-status (#883)
     'public.red_marriage_ordinal_correction_input(bigint)',
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)',
     'public.red_ret_ejerforhold(bigint,text,text)',
@@ -1631,6 +1632,7 @@ REVOKE ALL ON FUNCTION public.red_authorize_reimport(text,text,text,bigint,text,
   public.red_apply_reimport_import_activate(uuid,text,jsonb),
   public.red_apply_reimport_import_hide(uuid,text,jsonb),
   public.red_apply_reimport_import_reverse(uuid,text,jsonb),
+  public.red_apply_reimport_samme_som(uuid,text,jsonb),
   public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text),
   public.red_apply_reimport_record_placement(uuid,text,jsonb),
   public.red_apply_reimport_publication_identity(uuid,text,jsonb),
@@ -1675,6 +1677,7 @@ GRANT EXECUTE ON FUNCTION public.red_preflight_reimport_authorization(uuid,text,
   public.red_apply_reimport_import_activate(uuid,text,jsonb),
   public.red_apply_reimport_import_hide(uuid,text,jsonb),
   public.red_apply_reimport_import_reverse(uuid,text,jsonb),
+  public.red_apply_reimport_samme_som(uuid,text,jsonb),
   public.red_apply_reimport_record_placement(uuid,text,jsonb),
   public.red_apply_reimport_publication_identity(uuid,text,jsonb),
   public.red_apply_reimport_relation_person_create(uuid,text,jsonb),
@@ -1978,6 +1981,7 @@ BEGIN
     ('public.red_apply_reimport_import_activate(uuid,text,jsonb)'),
     ('public.red_apply_reimport_import_hide(uuid,text,jsonb)'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_samme_som(uuid,text,jsonb)'),
     ('public.red_apply_reimport_record_placement(uuid,text,jsonb)'),
     ('public.red_apply_reimport_publication_identity(uuid,text,jsonb)'),
     ('public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'),
