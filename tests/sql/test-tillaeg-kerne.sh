@@ -17,18 +17,23 @@ lokal_miljoe
 lokal_server postgres
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 q() { psql -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}"; }
-byg() {  # <base> [createdb-argumenter]
+opret() {  # <base> [createdb-argumenter]
   createdb "${@:2}" "$1"
-  q "$1" -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql > "$tmp/$1.log" 2>&1 || { tail -5 "$tmp/$1.log" >&2; fail "$1 kunne ikke bygges"; }
+  q "$1" -f tests/sql/evidence-promotion-bootstrap.sql > "$tmp/$1.log" 2>&1 || { tail -5 "$tmp/$1.log" >&2; fail "$1 kunne ikke oprettes"; }
+}
+byg() {  # <base>
+  q "$1" -f schema.sql -f db-rls.sql > "$tmp/$1.log" 2>&1 || { tail -5 "$tmp/$1.log" >&2; fail "$1 kunne ikke bygges"; }
 }
 sortering() { q "$1" -At -c "SELECT string_agg(x, '' ORDER BY x) FROM unnest(ARRAY['B','a','A','b','å','z']) x"; }
 kontrolsum() {
   q "$1" -At -v gruppe=sum -f tests/sql/test-tillaeg-kerne.sql 2> "$tmp/sum.log" | grep -E '^SUM [0-9a-f]{64}$' || { tail -5 "$tmp/sum.log" >&2; fail "ingen sum fra $1"; }
 }
 a="${name}_libc"; b="${name}_icu"; c="${name}_c"
+# Rollerne er fælles for hele serveren: opret dem én base ad gangen, før baserne bygges samtidig.
+opret "$a"; opret "$c" -T template0 --locale=C; opret "$b" -T template0 --locale-provider=icu --icu-locale=da-DK --locale=C
 byg "$a" & pid=$!
-byg "$c" -T template0 --locale=C & pid_c=$!
-byg "$b" -T template0 --locale-provider=icu --icu-locale=da-DK --locale=C
+byg "$c" & pid_c=$!
+byg "$b"
 wait "$pid" || fail "$a kunne ikke bygges"; wait "$pid_c" || fail "$c kunne ikke bygges"
 
 # Summen først: id'erne er kun ens, mens ingen anden prøve har brugt basernes tællere.
