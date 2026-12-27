@@ -16190,7 +16190,7 @@ BEGIN
     -- import_vindue_vurder erstattes i blokken import-l1b-rester (kandidatopslag via indekset) og pinnes i den enhed.
     ('private.import_vindue_persontabeller()','b8a1c453b5aeea9ef0a85230cad25194','search_path=pg_catalog',NULL),
     ('public.red_luk_import_vindue(uuid)','9b2d0d3f97d13d47345276f8207d227c','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_genaabn_import(uuid)','d1adf875a0013e129e11e8522ff8e0e1','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_genaabn_import(uuid)',CASE WHEN to_regprocedure('private.bogtekst_personaer(bigint)') IS NULL THEN 'd1adf875a0013e129e11e8522ff8e0e1' ELSE '61578e10362dfceb21ef47c203766abc' END,'search_path=pg_catalog, public, private','authenticated'),
     ('private.creation_import_raekke(text,jsonb)','3ee5f4f925d554b62cac9b520ed591e3','search_path=pg_catalog, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
     ('private.import_fortryd_entitet(text,bigint,integer)','f540ca03590a0c2072a0fb9c4ed0cf15','search_path=pg_catalog, public, private',NULL),
     -- import_fortryd_personer erstattes i blokken import-l1b-rester (kopier af fortolkninger med familiekobling får familiens medlemmer) og pinnes i den enhed.
@@ -17971,6 +17971,7 @@ BEGIN
     ('private.bogtekst_kontrol(bigint,uuid[],jsonb)','51891a795471008697a63c734db5df51','s',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)','bafbe4c9123e8a932c64b522f8a12bf6','s',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_personaer(bigint)','c414391c276ebdecff5bbbe643d3dfaa','s',true,'search_path=pg_catalog, public, private',''),
+    ('public.red_genaabn_import(uuid)','61578e10362dfceb21ef47c203766abc','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('private.import_fortryd_beregn(uuid)','9c17cb07d5ef7929c3bab25e581fedea','v',true,'search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',''),
     ('private.import_fortryd_slet_tabel(text)','e1810b119545f84213be62bddb9b3a16','v',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_config_ok(jsonb)','8c8c7cd0200d86e11ae6b15e93f33514','i',false,'search_path=pg_catalog, private',''),

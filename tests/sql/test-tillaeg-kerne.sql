@@ -5177,6 +5177,29 @@ SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-g1'),'fortryd') \g /dev/null
 SELECT pg_temp.tr_fortryd('tr-g1') \g /dev/null
 COMMIT;
 SELECT pg_temp.ts_tjek('når begge er fortrudt, spærrer intet',pg_temp.tr_grund_afvigelser()='[]',pg_temp.tr_grund_afvigelser()::text) \g /dev/null
+-- Grundlagets status og frist afgør, om et fortrudt tillæg kan genåbnes. Uden kontrollen blev det forberedt og kunne hverken skrives eller fortrydes.
+CREATE FUNCTION pg_temp.tr_genaabn(p_navn text,p_saet text,p_kode text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id('tr-g1'); v_foer jsonb:=(SELECT to_jsonb(x) FROM private.creation_import x WHERE id=i);
+BEGIN
+  PERFORM set_config('session_replication_role','replica',true);
+  EXECUTE 'UPDATE private.creation_import SET '||p_saet||' WHERE id=(SELECT id FROM tr_grund)';
+  PERFORM set_config('session_replication_role','origin',true);
+  PERFORM pg_temp.ts_fejl('genåbn: '||p_navn,format('SELECT public.red_genaabn_import(%L)',i),p_kode);
+  PERFORM pg_temp.ts_tjek('genåbn: '||p_navn||', tillægget er uændret',(SELECT to_jsonb(x)=v_foer AND x.status='fortrudt' FROM private.creation_import x WHERE id=i));
+  RAISE EXCEPTION 'TR_RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM<>'TR_RUL_TILBAGE' THEN RAISE; END IF;
+END $$;
+SELECT pg_temp.tr_genaabn('grundlaget er skjult','status=''skjult igen''','TILLAEG_GRUNDLAG_IKKE_UDGIVET'),
+  pg_temp.tr_genaabn('grundlaget er fortrudt','status=''fortrudt''','TILLAEG_GRUNDLAG_IKKE_UDGIVET'),
+  pg_temp.tr_genaabn('grundlagets frist er åben','vindue_lukket_at=NULL,vindue_lukket_grund=NULL','TILLAEG_GRUNDLAG_FRIST_AABEN') \g /dev/null
+-- En almindelig import genåbnes som før, også når dens egen frist aldrig er lukket.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+UPDATE private.creation_import SET status='fortrudt',vindue_lukket_at=NULL,vindue_lukket_grund=NULL WHERE id=(SELECT id FROM tr_grund);
+SET LOCAL session_replication_role=origin;
+SELECT pg_temp.ts_tjek('en almindelig import genåbnes',public.red_genaabn_import(id)->>'status'='forberedt') FROM tr_grund \g /dev/null
+ROLLBACK;
 -- Genåbnet: kortene fra den fortrudte kørsel spærrer ikke, et kort fra den nye gør, også før tillægget er udgivet.
 BEGIN;
 SELECT public.red_genaabn_import(pg_temp.tf_id('tr-g1')) \g /dev/null

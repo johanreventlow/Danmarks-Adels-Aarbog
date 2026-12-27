@@ -40807,7 +40807,8 @@ END $$;
 
 -- Genåbner en fortrudt import for en ny kørsel (B41): status forberedt, kørslen hæves med 1 (en batch fra en tidligere kørsel kan ikke
 -- genafspilles, og godkendelsen er pr. kørsel), og vinduet og fristen nulstilles (en ny kørsel har sit eget vindue). Skelettet, godkendelserne og
--- fortrydelsen for de tidligere kørsler står. Kun fra status fortrudt, uden åben batch. Tager kun importrækken (P1).
+-- fortrydelsen for de tidligere kørsler står. Kun fra status fortrudt, uden åben batch. Tager kun importrækken (P1). Et tillæg genåbnes kun, når
+-- dets grundlag er udgivet og fristen registreret som lukket (#883).
 CREATE OR REPLACE FUNCTION public.red_genaabn_import(p_import_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE v_import private.creation_import%ROWTYPE;
@@ -40820,6 +40821,8 @@ BEGIN
   IF EXISTS (SELECT 1 FROM private.creation_import_batch c WHERE c.import_id=p_import_id AND NOT c.import_finaliseret) THEN
     RAISE EXCEPTION 'IMPORT_GENAABN_BATCH_AABEN';
   END IF;
+  -- #883: et genåbnet tillæg kan kun skrives eller fortrydes igen, når dets grundlag er på plads. Ellers sad det fast som forberedt.
+  IF private.import_tillaeg_config(p_import_id) IS NOT NULL THEN PERFORM private.tillaeg_forudsaetning(p_import_id); END IF;
   UPDATE private.creation_import
      SET status='forberedt',koersel=koersel+1,vindue_lukket_at=NULL,vindue_lukket_grund=NULL,publiceret_at=NULL,updated_at=clock_timestamp()
    WHERE id=p_import_id;

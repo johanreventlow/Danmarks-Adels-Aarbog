@@ -92728,6 +92728,26 @@ BEGIN
 END
 $bogtekst_laasemaengde$;
 
+CREATE OR REPLACE FUNCTION public.red_genaabn_import(p_import_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import private.creation_import%ROWTYPE;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'IMPORT_GENAABN_ISOLATION'; END IF;
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_GENAABN_IMPORT_UKENDT'; END IF;
+  IF v_import.status IS DISTINCT FROM 'fortrudt' THEN RAISE EXCEPTION 'IMPORT_GENAABN_STATUS' USING DETAIL=v_import.status; END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_batch c WHERE c.import_id=p_import_id AND NOT c.import_finaliseret) THEN
+    RAISE EXCEPTION 'IMPORT_GENAABN_BATCH_AABEN';
+  END IF;
+  -- #883: et genåbnet tillæg kan kun skrives eller fortrydes igen, når dets grundlag er på plads. Ellers sad det fast som forberedt.
+  IF private.import_tillaeg_config(p_import_id) IS NOT NULL THEN PERFORM private.tillaeg_forudsaetning(p_import_id); END IF;
+  UPDATE private.creation_import
+     SET status='forberedt',koersel=koersel+1,vindue_lukket_at=NULL,vindue_lukket_grund=NULL,publiceret_at=NULL,updated_at=clock_timestamp()
+   WHERE id=p_import_id;
+  RETURN jsonb_build_object('import_id',p_import_id,'status','forberedt','koersel',v_import.koersel+1);
+END $$;
+
 -- Må tillægget skrive lige nu? Grundlaget skal være en udgivet import i samme kilde, og dens frist skal være registreret som lukket: ellers kunne
 -- grundlaget fortrydes væk under tillægget. Ny bogtekst kræver, at kilden er mærket, så teksten kan slettes igen. Læser uden lås; opgave 5b låser.
 CREATE OR REPLACE FUNCTION private.tillaeg_forudsaetning(p_import_id uuid)
