@@ -103,7 +103,18 @@ def _kaldte(f):
                     yield x
 
 
-def bundet(klasse, *ekstra):
+#: Ord på skærmen, som kun passer på 7b: runbookens afsnit, de to vagter, 7b's backup og selve navnet.
+SYVB_ORD = re.compile(r"§|runbooken|to vagter|ændringssæt|kopiprøve|\b7b\b|import-l1b", re.I)
+
+
+def syvb_tekster(f):
+    """De tekster i en af 7b's funktioner, som ville nå skærmen med 7b's ord."""
+    if not _syvb(f):
+        return set()
+    return {x for kode in _koder(f.__code__) for x in _flad(kode.co_consts) if isinstance(x, str) and x != f.__doc__ and SYVB_ORD.search(bi.bogens_ord(x))}
+
+
+def bundet(klasse, *ekstra, tegn=_tegn):
     """{metode: det 7b-bundne, den kan nå}."""
     def arvet(navn, fra):
         i = next((i for i, k in enumerate(klasse.__mro__) if i >= fra and navn in k.__dict__), None)
@@ -117,7 +128,7 @@ def bundet(klasse, *ekstra):
             if f in set_:
                 continue
             set_.add(f)
-            fund |= _tegn(f)
+            fund |= tegn(f)
             koe += [(x, 0) for x in _kaldte(f)] + [x for m in _super(f) if (x := arvet(m, i + 1))]
         if fund:
             ud[navn] = fund
@@ -175,6 +186,20 @@ def _skriv(sti, data):
 def test_bogstart_naar_ingen_af_7bs_vaerdier(bog):
     bog()
     assert bundet(bs.Bogstart, bs.main) == {}
+
+
+def test_ingen_af_7bs_egne_ord_naar_skaermen(bog, monkeypatch, capsys):
+    """Hver tekst i de arvede metoder læses, også §-henvisningen.  Uden listen er prøven rød, og et ord på listen, 7b ikke længere bruger, skal ud igen."""
+    bog()
+    assert bundet(bs.Bogstart, bs.main, tegn=syvb_tekster) == {}
+    kilde = (SYVB / "importstart.py").read_text(encoding="utf-8")
+    assert all(x in kilde for x in bi.ORD)
+    bi.ims.print("OK fortryd: importen er fortrudt. Det, der bliver tilbage, står i runbookens §8.7", file=sys.stderr)
+    assert "§" not in (vist := capsys.readouterr().err) and bi.RUNBOOK.rsplit("/", 1)[0] in vist
+    assert str(bi.ims.Stop("X", "kør kopiprøven igen")) == "X: kør prøveimporten igen" and str(syvb.Stop("X", "kopiprøven")) == "X: kopiprøven"
+    assert "Det, der bliver tilbage efter en fortrydelse" in (REPO / bi.RUNBOOK).read_text(encoding="utf-8")
+    monkeypatch.setattr(bi, "ORD", {})
+    assert {"fortryd", "foer", "tjek_operationer", "rygrad", "aabn_rod"} <= set(bundet(bs.Bogstart, bs.main, tegn=syvb_tekster))
 
 
 def test_uden_erstatningerne_er_proeven_roed(bog, monkeypatch):

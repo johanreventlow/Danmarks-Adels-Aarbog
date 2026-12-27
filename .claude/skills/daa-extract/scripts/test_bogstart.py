@@ -561,7 +561,8 @@ def tilbage(verden, monkeypatch):
 def test_vejen_tilbage_i_prod_gaar_hele_vejen_uden_facit_kilder_og_aabninger(tilbage, capsys, navn):
     tilbage.t, tilbage.skrevet = TILBAGE[navn]
     assert tilbage.koer(navn, "--jeg-mener-det") == 0, capsys.readouterr().err
-    assert f"OK {navn}: import" in capsys.readouterr().out and len(tilbage.spurgt) == 1 and tilbage.spurgt[0].startswith("PROD: ")
+    ud = capsys.readouterr()
+    assert f"OK {navn}: import" in ud.out and "§" not in ud.out + ud.err and len(tilbage.spurgt) == 1 and tilbage.spurgt[0].startswith("PROD: ")
     proeve = [("apply_reimport.R", "--dry-run")] if navn == "skjul" else []   # fortryd prøves af sit preview
     skridt = [(n, next((x for x in ("--dry-run", "--apply") if x in a), "")) for n, a, _ in tilbage.kald if n in ("autoriser.R", "apply_reimport.R")]
     assert skridt == [*proeve, ("autoriser.R", ""), ("apply_reimport.R", "--apply")]

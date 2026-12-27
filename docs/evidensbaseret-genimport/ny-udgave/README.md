@@ -59,7 +59,12 @@ Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen o
 
 Afviger noget fra facit, stopper programmet, og der findes intet svar, der får det videre: vis linjerne, find årsagen, og gentag prøveimporten. `skjul` og derefter
 `fortryd` er vejen tilbage i 14 dage fra udgivelsen. De kræver hverken facit, kilder eller svar, kun den rigtige base, den rigtige import, `--jeg-mener-det` og et ja
-ved terminalen. Konstanten `PROD_SKRIVNING_TILLADT` spærrer dem ikke; den gælder kun trinnene frem mod og med `udgiv`.
+ved terminalen. Konstanten `PROD_SKRIVNING_TILLADT` spærrer dem ikke; den gælder kun trinnene til og med `udgiv`.
+
+**Det, der bliver tilbage efter en fortrydelse**, er kilden med dens poster, klausuler, personaer og læsninger i de private tabeller, profilerne, kandidatkørslerne, importens
+egen række (`fortrudt`) med en kopi af det slettede, navnene på de slægter, importen selv oprettede, og ændringsloggen. Personer, familier, oplysninger, tekster og
+medlemskaber er væk. En ny kørsel kræver, at importen genåbnes; det kan programmet ikke, og det er en ny aftale.
+
 Ret intet på importens personer før gennemsynet er slut: en redaktionel ændring lukker for fortrydelsen.
 
 **Når serverens certifikat bliver afvist.** Prøv først fra et andet net (ikke et hotel eller en café). Har Supabase skiftet sit rodcertifikat, så hent det nye fra

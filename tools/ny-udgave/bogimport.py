@@ -15,6 +15,7 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 HER = Path(__file__).resolve().parent
@@ -53,13 +54,27 @@ class Bundet:
     __iter__ = __str__ = __format__ = __getitem__ = __contains__ = __len__ = __eq__ = __hash__ = stop
 
 
+#: Det, 7b's program skriver på skærmen om 7b, og det, der gælder for en bog.  Alt andet, det skriver, er rigtigt for begge.
+ORD = {"højst de to vagter": "højst projektejerens åbninger", "den passer med antallet af ændringssæt": "den er frisk", "kopiprøven": "prøveimporten",
+       "Det, der bliver tilbage, står i runbookens §8.7": "Det, der bliver tilbage, står i README.md i docs/evidensbaseret-genimport/ny-udgave", "7b-importstart-": "bogstart-"}
+
+
+def bogens_ord(tekst: Any) -> Any:
+    for gammel, ny in ORD.items():
+        tekst = tekst.replace(gammel, ny) if isinstance(tekst, str) else tekst
+    return tekst
+
+
 def _importstart() -> Any:
     spec = importlib.util.spec_from_file_location("importstart_til_boeger", REPO / "tools/7b-importstart/importstart.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     for n in BUNDNE:
         setattr(m, n, Bundet(n))
-    syvb_miljoe = m.supabase_miljoe
+    syvb_miljoe, syvb_stop = m.supabase_miljoe, m.Stop.__init__
+    m.print = lambda *a, **k: print(*map(bogens_ord, a), **k)
+    m.Stop.__init__ = lambda self, kode, besked: syvb_stop(self, kode, bogens_ord(besked))
+    m.tempfile = SimpleNamespace(TemporaryFile=tempfile.TemporaryFile, mkdtemp=lambda prefix: tempfile.mkdtemp(prefix=bogens_ord(prefix)))   # mappens navn vises
     # Serverens certifikat kontrolleres altid, uanset SUPABASE_SSLMODE.  R sætter ikke selv sslmode, så begge dele skal stå i miljøet.
     m.supabase_miljoe = lambda renviron: {**syvb_miljoe(renviron), "PGSSLMODE": "verify-full", "PGSSLROOTCERT": str(CA)}
     return m
