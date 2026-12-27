@@ -560,7 +560,8 @@ PR #971 (merge `bdf2e260a`). Et tillæg skal kunne vise, hvilke af bogens ord en
   første åbning (`public_haendelse_feed` én gang, `public_person_bio_source_versions_v2` to gange). Bagefter svarede den uden fejl i ti åbninger. **Årsagen er ikke målt.**
   Blokken ændrer hverken de to funktioner eller dem, de kalder direkte. Den sandsynlige forklaring er, at forsidens færdige fil ikke var klar inden for 2 sekunder, så browseren
   hentede direkte, mens `--efter` målte svartiden, og ramte gæsternes tidsgrænse på 3 sekunder. Åbn derfor først hjemmesiden, når `--efter` er færdig.
-- **Tilbagerulning:** `zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding fortryd-ddl --jeg-mener-det`, til en oplysning er bundet efter en af de tre regler.
+- **Tilbagerulning:** `zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding fortryd-ddl --jeg-mener-det`, til en oplysning er bundet efter en af de tre regler,
+  eller blokken `tillaeg-kerne` er lagt på.
 
 ## 128. Databasen kan tage imod de ældre årbøger: blokken `klassisk-import` — LIVE i prod (2026-12-27)
 

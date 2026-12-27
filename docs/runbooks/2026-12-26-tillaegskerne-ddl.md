@@ -1,9 +1,9 @@
 # Tillægskernen: udrulning i prod (#883)
 
-> **`tillaeg-status` er kørt i prod 2026-12-27:** se [§127](../database-historik.md).
+> **Begge blokke er kørt i prod 2026-12-27:** `tillaeg-status` ([§127](../database-historik.md)) og `tillaeg-binding` ([§129](../database-historik.md)).
 
 Runbooken dækker to blokke i [planen](../superpowers/plans/2026-12-26-tillaegskerne.md): `tillaeg-status` (opgave 5a, kørt; afsnit 1-3) og
-`tillaeg-binding` (opgave 2 og 3, **ikke kørt**; [afsnit 4](#4-blokken-tillaeg-binding)). Blokkene fra opgave 5b og frem føjes til her og i
+`tillaeg-binding` (opgave 2 og 3, kørt; [afsnit 4](#4-blokken-tillaeg-binding)). Blokkene fra opgave 5b og frem føjes til her og i
 `tools/tillaeg-kerne-ddl/`.
 
 Blokken `tillaeg-status` i `db-migrations.sql` tilføjer to funktioner, der kun læser:
@@ -77,7 +77,7 @@ skal den også stå i `tests/sql/tillaeg-laase-inventar.py`. Projektejeren skal 
 
 ## 4. Blokken tillaeg-binding
 
-**I prod 27/12-2026** ([§129](../database-historik.md)).
+**I prod 2026-12-27** ([§129](../database-historik.md)).
 
 **Hvad den gør:** bogens ord om erhverv, vielse og skilsmisse kan bindes til oplysningerne, og der kan tages et ordret udsnit af bogens tekst. Fem nye
 funktioner, seks ændrede (deriblandt læserens `public_person_facts`), tre nye regelrækker og en udvidet regel på tabellen
@@ -116,7 +116,7 @@ zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding --efter
 
 Vent med at åbne hjemmesiden, til `--efter` er færdig: målingen belaster basen og kan få forsiden til at ramme tidsgrænsen.
 
-Bagefter som i afsnit 1: sikkerhedstjek (vi venter ingen nye linjer, men det er ikke prøvet), slet generalprøvens kopi og dumpet, og skriv afsnittet i
+Bagefter som i afsnit 1: sikkerhedstjek (blokken gav ingen nye linjer 2026-12-27), slet generalprøvens kopi og dumpet, og skriv afsnittet i
 `docs/database-historik.md`, før PR'en merges.
 
 ### Hvad man ser
