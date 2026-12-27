@@ -26,7 +26,7 @@ def tilstand(**over):
     return {"import": {"id": IMP, "status": "delvist skrevet", "koersel": 1}, "andre_aabne_importer": 0, "aabne_batches": 0, "kandidatkoersler": 0, "skriv": {"INSERT person": 3},
             "importens_levende": 1, "levende_poster": [LEVER], "levende_ikke_lukket": 0, "levendes_biografier": 1, "importens_synlige": 0, "importens_udgivne_biografier": 0,
             "importens_aktive_slaegter": 0, "overgang_nr": 0, "rygrad_profil": {"id": 7, "profile_id": "rygrad", "profile_sha256": "c" * 64}, "importens_fremmede_medlemskaber": 0,
-            "basen": {"person": 100, "change_set": 5, "change_event": 9}, "redaktoerer": [AKT], "mangler_rettighed": 0, **over}
+            "basen": {"person": 100, "change_set": 5, "change_event": 9}, "redaktoerer": [AKT], "mangler_rettighed": 0, "roller_mangler": [], **over}
 
 
 class Verden:
@@ -274,6 +274,18 @@ def test_en_aendret_databasefunktion_stopper_foer_hvert_trin(verden):
     for f, *a in ((b.udsted, "s7a", verden.manifest, "p"), (b.udsted, "udgiv", verden.manifest, "p"), (b.kaede, "l1a", verden.manifest), (b.foer,), (b.opret,)):
         stop("BOG_FUNKTIONER", f, *a)
     assert not {"autoriser.R", "run_import_chain.py", "opret-kilde.sql"} & set(verden.navne())
+
+
+def test_foer_stopper_naar_basen_ikke_kan_ses_som_gaest_og_medlem(verden):
+    """Ellers blev det først opdaget efter udgivelsen, hvor synligheden prøves."""
+    b = verden.start("lokal:x")
+    verden.t = tilstand(**{"import": None})
+    b.foer()
+    verden.t = tilstand(**{"import": None}, roller_mangler=["anon"])
+    assert "anon" in stop("BOG_ROLLER", b.foer)
+    sql = (bi.HER / "tilstand.sql").read_text(encoding="utf-8")
+    assert "pg_has_role(x.oid, 'SET')" in sql and re.findall(r"ARRAY\['anon', 'authenticated'\]", sql)
+    assert re.search(r"ARRAY\['anon','authenticated'\] LOOP", (bi.HER / "udelukkede-synlighed.sql").read_text(encoding="utf-8"))
 
 
 def test_facit_til_en_anden_bog_stopper(verden):

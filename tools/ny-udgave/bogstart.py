@@ -194,6 +194,8 @@ class Bogstart(Bogimport):
     def foer(self) -> dict:
         krav(self.funktioner_sha() == self.f["funktioner_sha256"], "BOG_FUNKTIONER", "databasens funktioner er ikke dem, prøven kørte med; gentag prøven på en ny kopi")
         print("OK databasens funktioner er prøvens")
+        mangler = self.tilstand()["roller_mangler"]
+        krav(not mangler, "BOG_ROLLER", f"rollen må ikke skifte til {' og '.join(mangler)}, så det kan ikke prøves, hvad læserne ser, når bogen er udgivet; intet er ændret")
         return super().foer()
 
     def opret(self) -> None:

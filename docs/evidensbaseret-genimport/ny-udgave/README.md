@@ -51,7 +51,8 @@ Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen o
 1. Kør `proeveimport.py … --facit` på en frisk kopi. Facit skal reviewes og committes ved bogfilen. Filen siger ikke, hvem der kan leve;
    listerne med postnøgler ligger i prøvens private kædemappe, og facit har kun deres antal og sum.
 2. `bogstart.py prod klargoer --bog <bogfil> --opsaetning <opsætning> --kopi <kopiens navn>` kopierer kilder og svar til bogens private mappe.
-3. `bogstart.py prod --foer --bog <bogfil>`: kode, kilder, databasens funktioner, sikkerhedskopi og forbindelse. Læser kun.
+3. `bogstart.py prod --foer --bog <bogfil>`: kode, kilder, databasens funktioner, sikkerhedskopi, forbindelse og retten til at se basen som gæst og medlem. Læser kun.
+   Den skal være kørt grønt, før `PROD_SKRIVNING_TILLADT` og de to vagter i `run_import_chain.py` åbnes.
 4. `opret`, `kilder`, `laesning`, `placering`, `kandidater`, `personer`, `aegtefaeller`, `familier`, ét kald ad gangen. Bliver et trin afbrudt, køres samme kommando igen;
    det, der er skrevet, skrives ikke igen. Importen er skjult for alle læsere.
 5. Gennemsyn i Redaktionen, og derefter `udgiv`. Den kører selv `kontrol` først.
@@ -60,6 +61,10 @@ Afviger noget fra facit, stopper programmet, og der findes intet svar, der får 
 `fortryd` er vejen tilbage i 14 dage fra udgivelsen. De kræver hverken facit, kilder eller svar, kun den rigtige base, den rigtige import, `--jeg-mener-det` og et ja
 ved terminalen. Konstanten `PROD_SKRIVNING_TILLADT` spærrer dem ikke; den gælder kun trinnene frem mod og med `udgiv`.
 Ret intet på importens personer før gennemsynet er slut: en redaktionel ændring lukker for fortrydelsen.
+
+**Når serverens certifikat bliver afvist.** Prøv først fra et andet net (ikke et hotel eller en café). Har Supabase skiftet sit rodcertifikat, så hent det nye fra
+Supabases egen side, og ret `tools/sikkerhedskopi/supabase-ca.crt` og dets sum i `miljoe.py` i en almindelig PR med review. Kontrollen slås aldrig fra.
+Certifikatet tæller med i kodens sum, så før et skrivetrin skal prøveimporten gentages; `skjul` og `fortryd` virker, så snart filen er rettet.
 
 **Når skjul bliver afvist.** Databasen afviser at skjule en biografi, som en redaktør har udgivet på ny (`IMPORT_SKJUL_NARRATIV_AENDRET`), eller en person, der er ændret, mens
 biografien er udgivet, fx sat til nulevende (`NARRATIVE_PUBLICATION_EVENT_STATE_DRIFT`). Intet er da skjult. Gør sådan:

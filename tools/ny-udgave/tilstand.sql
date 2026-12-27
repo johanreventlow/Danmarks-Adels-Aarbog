@@ -40,5 +40,8 @@ SELECT jsonb_build_object(
   'mangler_rettighed', (SELECT count(*) FROM pg_proc f WHERE f.pronamespace = 'public'::regnamespace AND f.proname ~ '^red_(apply_reimport_|begin_import_|authorize_import_|finalize_import_|create_import$|import_)'
        AND NOT has_function_privilege(f.oid, 'EXECUTE'))
      + (SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'private'::regnamespace AND c.relkind = 'r' AND c.relname ~ '^(creation_import|reimport_|source_|interpretation|clause_)'
-       AND NOT has_table_privilege(c.oid, 'SELECT'))
+       AND NOT has_table_privilege(c.oid, 'SELECT')),
+  -- udelukkede-synlighed.sql ser basen som en gæst og som et medlem.  'SET' er retten til SET ROLE; 'MEMBER' er sand uden den (PostgreSQL 16 og senere)
+  'roller_mangler', (SELECT coalesce(jsonb_agg(r ORDER BY r), '[]'::jsonb) FROM unnest(ARRAY['anon', 'authenticated']) r
+     WHERE NOT EXISTS (SELECT 1 FROM pg_roles x WHERE x.rolname = r AND pg_has_role(x.oid, 'SET')))
 )::text;
