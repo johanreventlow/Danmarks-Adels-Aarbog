@@ -581,10 +581,11 @@ END $h$;"""
 #: De veje, tjekket mindst skal nævne, når HUL er åbent.
 VEJE = ("person=", "family_member=", "fact=", "assertion=", "conclusion=", "citation=", "narrative=", "public_slaegt_personer()=", "public_slaegt_familier()=",
         "public_person_kreds(levende)=", "public_person_kreds(afdoede)=")
-#: Funktionen om slægtens medlemmer uden linje spørger ikke tabellernes læseregler, kun `entitet_offentlig`.  Den åbnes her, og den levende bliver medlem uden linje.
-HUL_UDEN_LINJE = """DELETE FROM public.person_lineage_membership WHERE person_id=:jens;
-INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind) SELECT :jens,min(id),'agnatic' FROM public.slaegt WHERE status='active' ON CONFLICT DO NOTHING;
-CREATE OR REPLACE FUNCTION public.entitet_offentlig(p_type text, p_id bigint) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true';"""
+#: Funktionen om slægtens medlemmer uden linje spørger ikke tabellernes læseregler, kun `entitet_offentlig`.  Den levende er medlem af importens slægt og mister her sin linje;
+#: først skal han stadig være skjult, og derefter åbnes reglen.
+UDEN_LINJE = "DELETE FROM public.person_lineage_membership WHERE person_id=:jens;"
+HUL_UDEN_LINJE = UDEN_LINJE + """
+CREATE OR REPLACE FUNCTION public.entitet_offentlig(p_type text, p_id bigint) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT CASE WHEN coalesce(current_setting('request.jwt.claim.sub',true),'')='' THEN 'anon' ELSE 'authenticated' END=':rolle'$$;"""
 VEJE_UDEN_LINJE = ("public_slaegtsmedlemmer_uden_linje()=", "public_slaegtsmedlemmer_uden_linje(levende)=", "public_slaegt_personer().slaegter_uden_linje=")
 
 
@@ -612,7 +613,9 @@ def aktivering(k):
     # Hver vej ind lukkes op, for én rolle ad gangen: tjekket skal nævne dem alle.
     for rolle in ("anon", "authenticated"):
         tjek(k, "synlighed", f"UDELUKKEDE_SYNLIGE: {rolle}", *VEJE, db=fyldt, saml=HUL.replace(":rolle", rolle))
-    tjek(k, "synlighed", "UDELUKKEDE_SYNLIGE: anon", *VEJE_UDEN_LINJE, db=aktiv, saml=HUL_UDEN_LINJE.replace(":jens", person("Jens")))
+    tjek(k, "synlighed", db=aktiv, saml=UDEN_LINJE.replace(":jens", person("Jens")))
+    for rolle in ("anon", "authenticated"):   # tjekket stopper ved den første rolle, så reglen åbnes for én ad gangen
+        tjek(k, "synlighed", f"UDELUKKEDE_SYNLIGE: {rolle}", *VEJE_UDEN_LINJE, db=aktiv, saml=HUL_UDEN_LINJE.replace(":jens", person("Jens")).replace(":rolle", rolle))
     tjek(k, "synlighed", "UDELUKKEDE_FUNKTION_UKENDT: public_px_ny", db=aktiv,
          saml="CREATE FUNCTION public.public_px_ny() RETURNS integer LANGUAGE sql AS 'SELECT 1'; GRANT EXECUTE ON FUNCTION public.public_px_ny() TO anon;")
     T.ok("efter aktivering ser hverken gæst eller medlem noget om den, der kan leve, heller ikke hans ægteskab; åbnes en vej ind, bliver den fundet")
