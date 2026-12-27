@@ -18052,7 +18052,9 @@ BEGIN
   -- Hver linje i dispatchtabellen: ét navn, ét nummer, en privat funktion med den aftalte form, som kun ejeren kan kalde, og tabeller, fortrydelsen kender.
   SELECT string_agg(coalesce(t.trin,'?'),', ' ORDER BY t.nr) INTO v_fejl FROM private.tillaeg_trin() t LEFT JOIN pg_proc p ON p.oid=t.funktion
    WHERE t.trin IS NULL OR t.trin !~ '^[a-z_]+$' OR t.nr IS NULL OR p.oid IS NULL OR p.pronamespace<>'private'::regnamespace
-      OR pg_get_function_identity_arguments(p.oid)<>'p_import private.creation_import, p_batch private.reimport_batch, p_noegle text, p_payload jsonb'
+      OR p.proargnames IS DISTINCT FROM ARRAY['p_import','p_batch','p_noegle','p_payload']
+      -- Typerne sammenlignes som oid: teksten skifter med søgestien.
+      OR p.proargtypes::text<>concat_ws(' ','private.creation_import'::regtype::oid,'private.reimport_batch'::regtype::oid,'text'::regtype::oid,'jsonb'::regtype::oid)
       OR p.prorettype<>'jsonb'::regtype OR p.proretset
       OR EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.privilege_type='EXECUTE' AND a.grantee<>p.proowner)
       OR t.tabeller IS NULL OR EXISTS (SELECT 1 FROM unnest(t.tabeller) x WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() k WHERE k.tabel=x AND k.klasse IN ('slettes','skelet')));

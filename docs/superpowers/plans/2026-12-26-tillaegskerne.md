@@ -734,6 +734,16 @@ har `art='forslag'`.
       opdager et tab.
 - [ ] Kør `-v gruppe=godkendelse`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: godkendelse (13)`.
 
+**Præciseret i bygningen:**
+- `private.tillaeg_forslag(p_kilde, p_batches, p_noegle)` er det ene sted, der finder et forslags gældende version og dets batch; accept og dækning bruger
+  den begge. En fortolkning tæller kun, når dens første version er skrevet i en af godkendelsens batches.
+- En binding dækker kun, når `assertion_binding_current` godtager den; det kræver bl.a., at fortolkningens persona har en accepteret identitet
+  (trinnet `person`, opgave 7).
+- `import_daekning` kan nu give `IMPORT_SKREVET_DAEKNING_MANGLER` før låsekontrollen i `red_import_skrevet`. Prøvegruppen `udgivelse` har ingen forslag og slår
+  derfor dækningen fra i sin egen base; den rigtige dækning prøves i `godkendelse`.
+- Verify-enheden sammenligner trinfunktionernes argumenttyper som oid. Teksten fra `pg_get_function_identity_arguments` skifter med søgestien, og fejlen
+  kunne først ses, da dispatchtabellen fik sine første linjer.
+
 ### Opgave 7: Trinnet `person` (bindingen `kendt_person`)
 
 Brug samme udgivelsesbevis som de andre trin og hold dig inden for det låste mål. Hvis et nyt trin indsætter en
