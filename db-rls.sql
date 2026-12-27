@@ -945,6 +945,8 @@ BEGIN
     'public.red_vaelg_foraeldre(bigint,text)'
   ] LOOP
     IF to_regprocedure(v_signature) IS NULL THEN
+      CONTINUE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL AND v_signature IN
+        ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','public.red_tillaeg_afslut(uuid)');
       RAISE EXCEPTION 'RLS_REDACTION_RPC_ALLOW_LIST_SIGNATURE_MISSING: %',v_signature;
     END IF;
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated',v_signature);
@@ -1635,9 +1637,6 @@ REVOKE ALL ON FUNCTION public.red_authorize_reimport(text,text,text,bigint,text,
   public.red_apply_reimport_import_hide(uuid,text,jsonb),
   public.red_apply_reimport_import_reverse(uuid,text,jsonb),
   public.red_apply_reimport_samme_som(uuid,text,jsonb),
-  public.red_apply_reimport_tillaeg(uuid,text,jsonb),
-  public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb),
-  public.red_tillaeg_afslut(uuid),
   public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text),
   public.red_apply_reimport_record_placement(uuid,text,jsonb),
   public.red_apply_reimport_publication_identity(uuid,text,jsonb),
@@ -1683,9 +1682,6 @@ GRANT EXECUTE ON FUNCTION public.red_preflight_reimport_authorization(uuid,text,
   public.red_apply_reimport_import_hide(uuid,text,jsonb),
   public.red_apply_reimport_import_reverse(uuid,text,jsonb),
   public.red_apply_reimport_samme_som(uuid,text,jsonb),
-  public.red_apply_reimport_tillaeg(uuid,text,jsonb),
-  public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb),
-  public.red_tillaeg_afslut(uuid),
   public.red_apply_reimport_record_placement(uuid,text,jsonb),
   public.red_apply_reimport_publication_identity(uuid,text,jsonb),
   public.red_apply_reimport_relation_person_create(uuid,text,jsonb),
@@ -1696,6 +1692,15 @@ GRANT EXECUTE ON FUNCTION public.red_preflight_reimport_authorization(uuid,text,
   public.red_begin_reimport_name_completion(uuid,text,uuid),public.red_apply_reimport_name_completion(uuid,text,jsonb),
   public.red_finalize_reimport_name_completion(uuid)
   TO authenticated;
+
+-- #883: apply følger writerens egen ACL. Lås og afslutning åbnes af allow-listen ovenfor.
+DO $rls_tillaeg_writer$
+BEGIN
+  IF to_regprocedure('public.red_apply_reimport_tillaeg(uuid,text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION public.red_apply_reimport_tillaeg(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+    GRANT EXECUTE ON FUNCTION public.red_apply_reimport_tillaeg(uuid,text,jsonb) TO authenticated;
+  END IF;
+END $rls_tillaeg_writer$;
 
 -- #153 retains the historic 1939 entry points only as pinned compatibility
 -- adapters.  The views never expose their generic private base tables.  Reset
@@ -2266,4 +2271,9 @@ BEGIN
 END $rls_slaegtled_gemt_622$;
 
 -- #883: kun kernens SECURITY DEFINER-funktioner må læse eller skrive transaktionsbeviset.
-REVOKE ALL ON TABLE private.tillaeg_udgivelse FROM PUBLIC,anon,authenticated,service_role;
+DO $rls_tillaeg_udgivelse$
+BEGIN
+  IF to_regclass('private.tillaeg_udgivelse') IS NOT NULL THEN
+    REVOKE ALL ON TABLE private.tillaeg_udgivelse FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_tillaeg_udgivelse$;

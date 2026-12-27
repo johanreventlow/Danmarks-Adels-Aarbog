@@ -1274,10 +1274,20 @@ def liste2(a):
     return sorted(linjer)
 
 
-# Liste 2 følger også klassiske skrivere, generiske polymorfe triggere og de udskudte cachetriggere.
-# De kendte linjer uden en tilsvarende forlåsning bindes samlet: en ny linje uden dækning bliver rød,
-# også når den låser en af de tabeller, som allerede har en begrundet undtagelse.
-UDEN_TILLAEG_LAAS = 'ff1a4f6c7260df6657a675800f5526a1c4ee4c4826ac2ba47863384f4a90421f'
+def laase_undtagelser():
+    """De nøjagtige linjer standser fortsat en ny lås, også efter --skriv."""
+    fil = pathlib.Path(__file__).with_name('tillaeg-laase-undtagelser.tsv')
+    begrundelse, linjer = None, {}
+    for linje in fil.read_text(encoding='utf-8').splitlines()[2:]:
+        if not linje:
+            begrundelse = None
+        elif linje.startswith('# '):
+            begrundelse = linje[2:]
+        elif begrundelse and linje not in linjer and linje.count('\t') == 5:
+            linjer[linje] = begrundelse
+        else:
+            raise ValueError(f'Undtagelsen mangler en gruppe, gentages eller har forkert form: {linje}')
+    return linjer
 
 
 def laase_daekket(a, linjer):
@@ -1314,13 +1324,14 @@ def laase_daekket(a, linjer):
         holdt[tabel] = max(holdt.get(tabel, -1), styrker[styrke])
     if list(dict.fromkeys(orden)) != ORDEN:
         fejl.append('(d) laase_daekket: P0-P8 afviger fra ORDEN')
-    uden = []
+    uden = set()
     for linje in linjer:
         _, _, _, tabel, styrke, _ = linje.split('\t')
         if holdt.get(tabel, -1) < styrker[styrke]:
-            uden.append(linje)
-    if hashlib.sha256('\n'.join(uden).encode()).hexdigest() != UDEN_TILLAEG_LAAS:
-        fejl.append('(d) laase_daekket: liste 2 har ændret udækkede låse (%d), se de gennemgåede undtagelser i opgave 5b' % len(uden))
+            uden.add(linje)
+    begrundede = laase_undtagelser().keys()
+    fejl.extend('(d) laase_daekket: udækket lås uden begrundelse: '+x for x in sorted(uden - begrundede))
+    fejl.extend('(d) laase_daekket: fjern undtagelse for en lås, der er væk eller dækket: '+x for x in sorted(begrundede - uden))
     return fejl
 
 
@@ -1468,9 +1479,15 @@ def fanger(sql, facit):
     medlem = 'WHERE m.family_id=ANY(v_familier) ORDER BY m.family_id,m.person_id,m.rolle COLLATE "C" FOR UPDATE NOWAIT;'
     assert sql.count(medlem) == 1
     sql = sql.replace(medlem, medlem.replace(' NOWAIT', ''))
+    # En eksisterende undtagelse for story dækker ikke en ny linje, der rammer samme tabel.
+    sql = sql.replace('  PERFORM 1 FROM public.place WHERE id=1 FOR UPDATE;\n',
+                      '  PERFORM 1 FROM public.place WHERE id=1 FOR UPDATE;\n'
+                      '  PERFORM 1 FROM public.story WHERE id=1 FOR UPDATE;\n', 1)
     venter += [
-        ('for svag lås på person', '(d) laase_daekket: liste 2 har ændret udækkede låse'),
+        ('for svag lås på person', '(d) laase_daekket: udækket lås uden begrundelse:'),
         ('ventende medlemslås', '(d) laase_daekket: rækkelåsen på public.family_member mangler NOWAIT'),
+        ('ny lås på en tabel med andre undtagelser',
+         '(d) laase_daekket: udækket lås uden begrundelse: 2\tprivate.decide_source_persona_identity\tprivate.lock_family_rows\tstory\tUPDATE'),
     ]
     fejl = proev(sql, facit)[0]
     fejl += ['gammel: ' + x for x in proev(rigtig, facit, ORDEN_GAMMEL)[0]]

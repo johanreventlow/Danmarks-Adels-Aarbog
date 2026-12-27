@@ -1,5 +1,5 @@
--- Opdigtet fixture til tillægskernen (#883, docs/superpowers/plans/2026-12-26-tillaegskerne.md). Indlæses i testens transaktion og rulles
--- tilbage: \ir import-kontrol/tillaeg-fixture.sql. Alle navne, datoer og steder er opdigtede.
+-- Opdigtet fixture til tillægskernen (#883, docs/superpowers/plans/2026-12-26-tillaegskerne.md). Indlæses i en disponibel base.
+-- Prøvegruppen styrer fixturtransaktionen. Alle navne, datoer og steder er opdigtede.
 --
 -- Grundlaget: en import skrevet af de rigtige writere, udgivet, og med fristen registreret lukket. Den har fem døde (tl-fm-a og hustruen
 -- tl-hustru med to børn, og tl-fk med navn og fødsel). Oven på den står det, databasen »ellers kender«:
@@ -12,7 +12,7 @@
 -- pg_temp.tl(navn) giver id'et. pg_temp.tl_maal() giver målet, som et ark ville have det: kun det, arket selv nævner. tl-alias, familierne
 -- tl-fam-eva og tl-fam-hans, medlemsrækkerne og alt under personerne skal serveren selv finde.
 \ir fortryd-alt.sql
-CREATE TEMP TABLE tl_id(navn text PRIMARY KEY, id bigint NOT NULL) ON COMMIT DROP;
+CREATE TEMP TABLE tl_id(navn text PRIMARY KEY, id bigint NOT NULL);
 CREATE FUNCTION pg_temp.tl(p_navn text) RETURNS bigint LANGUAGE plpgsql STABLE AS $$
 DECLARE v bigint;
 BEGIN

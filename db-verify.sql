@@ -17942,18 +17942,18 @@ DO $verify_tillaeg_kerne$
 DECLARE v_r record; v_oid oid; v_antal integer:=0; v_ops text[]; v_fejl text;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','ff98d071b48279c927fa23cac41d1433','v',true,'search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_tillaeg_afslut(uuid)','304b2e5e2f87af94012d6ffb54facc37','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','eb1aed4d1396cd58f0ae38f6048917b4','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_tillaeg_afslut(uuid)','ce78b0dd6dd8603f86a691d5c54e20ab','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_tillaeg_status(uuid,jsonb)','89bc869a183c740e11bd3273540e3c04','s',true,'search_path=pg_catalog, public, private, TimeZone=UTC, jit=off','authenticated'),
     ('private.lock_reimport_writer(bigint,text)','36f2b18f21e27c6238be3bc2f1206a2f','v',true,'search_path=pg_catalog',''),
     ('private.tillaeg_udgivelse_vagt()','0d618ee1899ca0e6273a7a608d09ce77','v',true,'search_path=pg_catalog, public, private',''),
-    ('private.tillaeg_status_vagt()','34f057cf44433d52bac2f39927b2ac47','v',true,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_status_vagt()','6747a03d8d49a7f3f0c34e690a02c087','v',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_bevis(uuid,text)','78e290f40661713247a3d9171129eb33','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_batchprofil(uuid,text,bigint,text)','ccdd3e45a96b343cc80c672d44156129','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_egne(uuid)','e4758fe5803dcb90b21b1ba87036f3c2','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.tillaeg_fortryd_maal(uuid)','cc98b494c7397aa7928f1d71e38b7027','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.tillaeg_visning(bigint[],uuid)','8904a3602bcf524835a7c990b53397b3','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.tillaeg_floruit_personer(uuid)','c44c59faf0392e5c043e594fec0d9da9','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_fortryd_maal(uuid)','8171f5f61a2b2168f015ffcc99303dff','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_visning(bigint[],uuid)','89b65ae63755f902c600406839f8126d','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_floruit_personer(uuid)','3bfe7dd4bc12d84f8c7cf94e567c7c77','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_maalraekker(jsonb,jsonb)','548f38c4ee39ec945c1f99a41bc52b91','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_maal_kontroller(jsonb)','225c2c18402709d107ac10332e911574','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_tilstand(jsonb,uuid)','6d796069054dcf37a5fcf2a4bb9ba7b1','s',true,'search_path=pg_catalog, public, private, TimeZone=UTC, DateStyle=ISO, YMD, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex, jit=off',''),
@@ -17961,7 +17961,7 @@ BEGIN
     ('private.person_purge_undtagelser()','0f82ac258fdbf55e4663df7861cf4bd5','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_steder()','cc361edb79565b6735abe8c175376881','i',true,'search_path=pg_catalog, public, private',''),
     ('private.import_tillaeg_config(uuid)','87b5ea2121a3f0d00d8853d9f17732d7','s',true,'search_path=pg_catalog, private',''),
-    ('public.red_apply_reimport_tillaeg(uuid,text,jsonb)','b395cbe0be782b4a18c13b3382f7a0d4','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_apply_reimport_tillaeg(uuid,text,jsonb)','214c42aa65d036972471f4e1e523bf0f','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('private.tillaeg_config_ok(jsonb)','8c8c7cd0200d86e11ae6b15e93f33514','i',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_forudsaetning(uuid)','5c2b65168029684bdb2aefa878b63897','v',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_element_led(text)','56700de91c597f0e187d9f1224546c78','i',false,'search_path=pg_catalog',''),
@@ -18015,9 +18015,8 @@ BEGIN
        AND tgname='trg_tillaeg_udgivelse_vagt' AND tgfoid='private.tillaeg_udgivelse_vagt()'::regprocedure
        AND tgenabled='O' AND tgdeferrable AND tginitdeferred AND tgtype=21)
      OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='private.creation_import'::regclass
-       AND tgname='trg_tillaeg_status' AND tgfoid='private.tillaeg_status_vagt()'::regprocedure AND tgenabled='O' AND tgtype=19
-       AND cardinality(tgattr::int2[])=1
-       AND (SELECT attnum FROM pg_attribute WHERE attrelid='private.creation_import'::regclass AND attname='status')=ANY(tgattr::int2[])) THEN
+       AND tgname='trg_tillaeg_status' AND tgfoid='private.tillaeg_status_vagt()'::regprocedure AND tgenabled='O' AND tgtype=23
+       AND cardinality(tgattr::int2[])=0 AND tgqual IS NULL) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-kerne — statusvagten eller den udskudte vagt afviger';
   END IF;
   FOR v_r IN SELECT unnest(ARRAY['ark_sha256','tilstand_sha256']) AS kolonne LOOP
@@ -18045,7 +18044,7 @@ BEGIN
       OR pg_get_function_identity_arguments(p.oid)<>'p_import private.creation_import, p_batch private.reimport_batch, p_noegle text, p_payload jsonb'
       OR p.prorettype<>'jsonb'::regtype OR p.proretset
       OR EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.privilege_type='EXECUTE' AND a.grantee<>p.proowner)
-      OR t.tabeller IS NULL OR EXISTS (SELECT 1 FROM unnest(t.tabeller) x WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() k WHERE k.tabel=x AND k.klasse='slettes'));
+      OR t.tabeller IS NULL OR EXISTS (SELECT 1 FROM unnest(t.tabeller) x WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() k WHERE k.tabel=x AND k.klasse IN ('slettes','skelet')));
   IF v_fejl IS NOT NULL OR (SELECT count(*)<>count(DISTINCT trin) OR count(*)<>count(DISTINCT nr) FROM private.tillaeg_trin()) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-kerne — dispatchtabellen har en ugyldig linje: %', v_fejl;
   END IF;

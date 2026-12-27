@@ -659,7 +659,34 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
 | Optælling, slettet bevis, arksum i status og succesfuld fortrydelse | `afledt_er_ikke_aendring`, `laas_genindtraeden` og `art_fremmede` |
 
 
+**Genkontrol af 5b**
+
+- `red_tillaeg_laas` er første skrivende kald i en ny READ COMMITTED-transaktion. En tildelt xid eller en stærkere
+  lås end AccessShare på `change_set` giver `TILLAEG_ARGUMENT_UVENTET`. Forberedelse og udstedelse af eventuelle
+  forhåndsautorisationer afsluttes i egne transaktioner. Ved udgivelse giver eksisterende egne `slettes`-rækker i den
+  aktuelle kørsel `TILLAEG_ALLEREDE_SKREVET`. Dispatch kræver samme transaktions udgivelsesbevis, også ved replay.
+- Optaget lås giver `TILLAEG_LAAS_OPTAGET` med SQLSTATE `55P03` og et fast låsetrin. Programmet ruller hele
+  transaktionen tilbage og prøver igen på `55P03`, også når en lås fra et trin kommer sent. `laase_daekket`
+  læser de gennemgåede, grupperede undtagelser i `tests/sql/tillaeg-laase-undtagelser.tsv`.
+- Kontrollen slår egne id'er op på de typede primærnøgler og beregner citationsbindinger pr. påstand. Den ser også
+  egne offentlige `skelet`-rækker og private `skelet`-rækker fra udgivelsestransaktionen eller et tillægstrin.
+  Private forberedelsesrækker fra tidligere transaktioner er fortsat tilladt. Elementnøglen, hændelsens trin og trinnets tabelliste skal stemme sammen.
+- Navnets visningsbevis dækker både navn, efternavn og fuldt navn. Citationens dato og kvalitet er NULL i kernen.
+  Konklusionens `blaastemplet_af` er NULL (`TILLAEG_KONKLUSION_TEKST`). De klassiske importwritere med faste
+  værdier er fortsat spærret for tillæg. Gæstereglen accepterer også `gregoriansk` og `juliansk`. Tillæggets
+  vielses- og skilsmissepåstande kræver NULL i `calendar`.
+- Fortrydelsens mål medtager egne familier og rækkerne bag egne påstande, også relationsendepunkter, når relationen
+  omfattes af kontrolsummen. Manglende dækning giver `TILLAEG_FORTRYD_MAAL_MANGLER`. Ren forberedelse uden et
+  offentligt mål kan stadig fortrydes. Relationstrin skal udvide afslutningens mål-, påstands- og citationskontrol.
+- Statusvagten ser på både den gamle og den nye profil ved en ændring og på den nye ved INSERT. `forberedt` kan
+  fortsat oprettes. Rettighedsfilen kan køre inden 5b, så opgraderingen prøver den også på den tidligere base.
+
+
 ### Opgave 6: Trinnene `godkendelse` og `accept`, og dækning
+
+Kald låsen først i udgivelsestransaktionen. Dispatch kræver bevis, også ved replay. Registrér godkendelsens egne
+`skelet`-tabeller for trinnet. Hvis accept når `bogtekst_vaern_indsaet` med et narrativ-id, skal trinnet tage
+`narrative FOR KEY SHARE NOWAIT` for de relevante rækker før indsættelsen.
 
 **Rammer i prod:** ordet `forslag` i CHECK på `creation_import_disposition.art` og én krog i `import_daekning`. **Tilbage:** begge dele, så længe ingen række
 har `art='forslag'`.
@@ -708,6 +735,10 @@ har `art='forslag'`.
 
 ### Opgave 7: Trinnet `person` (bindingen `kendt_person`)
 
+Brug samme udgivelsesbevis som de andre trin og hold dig inden for det låste mål. Hvis et nyt trin indsætter en
+relation, tager det selv `daa-postmarkering` eksklusivt med try før INSERT og tilføjer relationens egen gren i
+afslutningskontrollen.
+
 Bruges af listerne, hvis bogposter er nye; 7b's personas er bundet af grundlaget. **Rammer i prod:** en ny regel i `check_import_regel` gennem én krog.
 **Tilbage:** krogen fjernes; ingen import har brugt reglen.
 
@@ -728,6 +759,10 @@ Bruges af listerne, hvis bogposter er nye; 7b's personas er bundet af grundlaget
 - [ ] Kør `-v gruppe=person`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: person (2)`, og de eksisterende identitetsprøver er grønne.
 
 ### Opgave 8: Trinnet `faktum`
+
+Brug udgivelsesbeviset fra transaktionens første kald. Titlens eget kort skal navngive personen, og hændelsen
+skal være fra `faktum` med `maa_aendre_visning=true`. Skriv NULL i citationens dato/kvalitet og konklusionens
+`blaastemplet_af`.
 
 **Rammer i prod:** en ny privat funktion og en linje i `tillaeg_trin()`. **Tilbage:** fjern linjen.
 
@@ -762,6 +797,9 @@ Bruges af listerne, hvis bogposter er nye; 7b's personas er bundet af grundlaget
 - [ ] Kør `-v gruppe=faktum`. Efter: `OK tillaeg-kerne: faktum (10)` og `VARIGHED faktum: <n> s`.
 
 ### Opgave 9: Trinnet `vielse`
+
+Brug udgivelsesbeviset fra transaktionens første kald. Sæt `calendar` udtrykkeligt til NULL, også ved en ren
+dato, fordi tabellens standard er `gregoriansk`. Citation og konklusion følger 5b's NULL-regler.
 
 Kun dato og sted. Det afviger fra 7b-specens afsnit 6.3: bindingen sammenligner ikke objektets tekst, kun datoudsnittet. **Rammer i prod:** som opgave 8.
 **Tilbage:** fjern linjen i `tillaeg_trin()`.
@@ -799,6 +837,10 @@ Den bygges ikke nu; vielser vises alligevel uden link til bogposten.
 - [ ] Kør `-v gruppe=vielse`. Efter: `OK tillaeg-kerne: vielse (9)`.
 
 ### Opgave 10: Fortrydelse
+
+Både prøvekørslen og den endelige fortrydelse begynder i hver sin friske READ COMMITTED-transaktion med låsekaldet
+før autorisation, skjul og skrivning. Programmet prøver igen på `55P03` efter fuld rollback. Fortrydelse med
+relationer kræver, at relationen er omfattet af grundlagssummen. Senere relationstrin udvider deres egen gren.
 
 **Rammer i prod:** ingen ny DDL ud over evt. rækkefølgen i `import_fortryd_raekkefoelge()` (ingen ny tabel, der skal slettes fra). **Tilbage:** intet.
 
