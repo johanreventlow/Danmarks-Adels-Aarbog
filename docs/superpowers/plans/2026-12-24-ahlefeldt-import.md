@@ -101,6 +101,8 @@ Prøvekopi af prod, dubletter mod databasen, DDL og importstart. De venter på 7
 
 ## Rækkefølge i prod og to ekstra kontroller (projektejeren, 2026-12-27)
 
+Køreplanen med kommandoerne står i [runbooken](../../runbooks/2026-12-27-ahlefeldt-import.md).
+
 Bardenfleth importeres først, så Ahlefeldt, og derefter tillæggets databaseændring (PR 976). Ahlefeldts sidste prøve køres på en kopi af prod, der er lavet,
 efter at Bardenfleth er importeret. Fra den prøve, til Ahlefeldt er importeret, ændres databasens funktioner og importværktøjerne ikke.
 
