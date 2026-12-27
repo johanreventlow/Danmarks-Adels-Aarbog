@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§128 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§129 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,25 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 129. Erhverv, vielser og skilsmisser kan bindes til bogens ord (#883): blokken `tillaeg-binding` — LIVE i prod (2026-12-27)
+
+PR #971 (merge `bdf2e260a`). Et tillæg skal kunne vise, hvilke af bogens ord en oplysning bygger på, også når den er et erhverv eller en vielse på en familie. Ingen data er
+ændret, intet er bundet efter de nye regler endnu, og læserne mærker intet.
+
+- **Nyt:** fem private funktioner, som ingen klient kan kalde (`tillaeg_har_ordtegn`, `tillaeg_deler_ord`, `tillaeg_udsnit`, `date_span_matches`, `family_event_binding_ok`), og
+  reglerne `person-occupation-v1`, `event-marriage-v1` og `event-divorce-v1`.
+- **Erstattet:** seks funktioner, deriblandt læserens `public_person_facts`, og reglen for `rule_mode` på `private.interpretation_promotion_rule`.
+- **Kørt af Claude efter projektejerens ja** fra commit `cd8e29527` ([runbook](runbooks/2026-12-26-tillaegskerne-ddl.md)): frisk sikkerhedskopi (`daa-kopi-20261227T120606Z`),
+  generalprøve på en lokal kopi (blok, tilbagerulning, blok), før-kontrol, blok og verify-enhed, i første forsøg. Blokkens sha256 er `7d614c75f830…`. 7.183 ændringssæt og 33.085
+  ændringshændelser før blokken.
+- **Tid og låse:** blokken tog 256 ms (20-24 ms i generalprøven), hele turen 1,2 s. Reglernes tabel var låst helt i højst den tid.
+- **Læserens svartid:** `public_person_facts` for 200 personer gik fra 539,5 til 547,8 ms på kopien (+1,5 %, grænsen er 10 %). I prod tog det 1.090 ms bagefter; der er intet tal for
+  prod før blokken.
+- **Kontrol bagefter:** verify-enheden er grøn i en ny forbindelse. Advisors (security): intet nyt fra blokken. Forsiden gav tre fejl 500, da den blev åbnet, mens svartiden blev
+  målt: dens færdige fil var udløbet, så browseren hentede direkte og ramte tidsgrænsen. De to funktioner bag fejlene er ikke ændret, og bagefter svarede forsiden uden fejl.
+  **Åbn derfor ikke hjemmesiden samtidig med `--efter`.**
+- **Tilbagerulning:** `zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding fortryd-ddl --jeg-mener-det`, til en oplysning er bundet efter en af de tre regler.
 
 ## 128. Databasen kan tage imod de ældre årbøger: blokken `klassisk-import` — LIVE i prod (2026-12-27)
 

@@ -77,6 +77,8 @@ skal den også stå i `tests/sql/tillaeg-laase-inventar.py`. Projektejeren skal 
 
 ## 4. Blokken tillaeg-binding
 
+**I prod 27/12-2026** ([§129](../database-historik.md)).
+
 **Hvad den gør:** bogens ord om erhverv, vielse og skilsmisse kan bindes til oplysningerne, og der kan tages et ordret udsnit af bogens tekst. Fem nye
 funktioner, seks ændrede (deriblandt læserens `public_person_facts`), tre nye regelrækker og en udvidet regel på tabellen
 `private.interpretation_promotion_rule`. Ingen andre data ændres, og læserne skal ikke kunne se forskel.
@@ -111,6 +113,8 @@ zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding --foer
 zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding --jeg-mener-det      # kalder selv kraev-frisk
 zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding --efter
 ```
+
+Vent med at åbne hjemmesiden, til `--efter` er færdig: målingen belaster basen, og forsiden kan ramme tidsgrænsen.
 
 Bagefter som i afsnit 1: sikkerhedstjek (vi venter ingen nye linjer, men det er ikke prøvet), slet generalprøvens kopi og dumpet, og skriv afsnittet i
 `docs/database-historik.md`, før PR'en merges.
