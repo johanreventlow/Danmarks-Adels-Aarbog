@@ -95526,11 +95526,12 @@ REVOKE ALL ON FUNCTION private.tillaeg_fakta_flere(),
   private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Opgave 9: »Slet helt« af den ene ægtefælle må ikke spærres af den andens tillægspromotion. B55b lod kun en imports promotion på selve
--- familien vige; tillægget binder til en påstand på familiens faktum. Planen og vagten, der tillader sletningen, spørger begge her:
--- et tillægs egen, skrevne promotion på en påstand om en families vielse eller skilsmisse. Ingen række betyder, at de hidtidige regler gælder.
+-- familien vige; tillægget binder til en påstand på familiens faktum. Tillæggets promotion følger derfor sit faktum: slettes faktummet, slettes den
+-- med, også når familien selv bevares på grund af børn, og bliver faktummet stående, bliver den stående. Planen og vagten, der tillader sletningen,
+-- spørger begge her: hvilken families vielse eller skilsmisse gælder et tillægs egen, skrevne promotion? Ingen række: de hidtidige regler gælder.
 CREATE OR REPLACE FUNCTION private.tillaeg_vielse_promotion(p_promotion_id uuid)
-RETURNS TABLE(fact_id bigint,family_id bigint) LANGUAGE sql STABLE ROWS 1 SET search_path=pg_catalog,public,private AS $tillaeg_vielse_promotion$
-  SELECT f.id,f.subjekt_id FROM private.interpretation_promotion p
+RETURNS TABLE(fact_id bigint) LANGUAGE sql STABLE ROWS 1 SET search_path=pg_catalog,public,private AS $tillaeg_vielse_promotion$
+  SELECT f.id FROM private.interpretation_promotion p
   JOIN public.assertion a ON a.id=p.target_id AND a.target_type='fact'
   JOIN public.fact f ON f.id=a.target_id AND f.subjekt_type='family' AND f.faktatype IN ('vielse','skilsmisse')
   WHERE p.id=p_promotion_id AND p.target_type='assertion' AND p.evidence->>'operation'='tillaeg'
@@ -95681,9 +95682,10 @@ WITH RECURSIVE
       -- B55b (fix-runde 4): S39b viger også for den, når målet er en familie, der slettes (Fam_del).
       EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.tabel='private.interpretation_promotion' AND w.op='INSERT'
         AND w.pk=jsonb_build_object('id',t.id)) AS import_egen,
+      -- Opgave 9: tillæggets vielse følger sit faktum (ff), som også kan slettes fra en familie, der selv bevares.
       (t.target_type='family' AND t.target_id IN (SELECT id FROM fam_del)
         OR (t.target_type='assertion' AND EXISTS (SELECT 1 FROM private.tillaeg_vielse_promotion(t.id) v
-          WHERE v.family_id IN (SELECT id FROM fam_del) AND v.fact_id IN (SELECT id FROM ff)))) AS fam_del_target,
+          WHERE v.fact_id IN (SELECT id FROM ff)))) AS fam_del_target,
       -- R39: andres bevarede promotion, hvor P's persona er en gældende part, men ikke principal (S39f's betingelse).
       (t.target_type='family' AND t.target_id IN (SELECT id FROM fam_keep) AND NOT (coalesce(i.source_persona_id IN (SELECT id FROM x),false) OR EXISTS (
         SELECT 1 FROM private.interpretation_party_current principal
@@ -96231,11 +96233,11 @@ BEGIN
             AND EXISTS (SELECT 1 FROM private.person_purge_manifest q WHERE q.xid=m.xid AND q.backend_pid=m.backend_pid
               AND q.person_id=m.person_id AND q.tabel='family' AND q.grund='familie'
               AND q.pk=jsonb_build_object('id',(p_old->>'target_id')::bigint)))
-          -- Opgave 9: tillæggets egen vielsespåstand på en familie, der slettes. Både familien og netop det faktum står i manifestet.
+          -- Opgave 9: tillæggets egen vielsespåstand følger sit faktum, og netop det faktum står i manifestet. At faktummet hører til en familie,
+          -- hvis indhold slettes med personen, er allerede regnet ud af a ovenfor.
           OR EXISTS (SELECT 1 FROM private.tillaeg_vielse_promotion((p_old->>'id')::uuid) v
-            WHERE v.family_id IN (SELECT id FROM fam_del) AND 2=(SELECT count(*) FROM private.person_purge_manifest q
-              WHERE q.xid=m.xid AND q.backend_pid=m.backend_pid AND q.person_id=m.person_id AND q.grund='familie'
-                AND (q.tabel,q.pk) IN (('family',jsonb_build_object('id',v.family_id)),('fact',jsonb_build_object('id',v.fact_id))))))) INTO v_ok;
+            JOIN private.person_purge_manifest q ON q.xid=m.xid AND q.backend_pid=m.backend_pid AND q.person_id=m.person_id
+              AND q.tabel='fact' AND q.grund='familie' AND q.pk=jsonb_build_object('id',v.fact_id)))) INTO v_ok;
       RETURN v_ok;
     ELSE RETURN false;
   END CASE;

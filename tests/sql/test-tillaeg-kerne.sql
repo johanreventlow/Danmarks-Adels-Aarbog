@@ -3910,8 +3910,30 @@ CREATE FUNCTION pg_temp.tv_person_alt(p_person bigint) RETURNS jsonb LANGUAGE sq
       WHERE f.subjekt_type='person' AND f.subjekt_id=p_person),
     'prosa',(SELECT jsonb_agg(to_jsonb(n) ORDER BY id) FROM public.narrative n WHERE subjekt_type='person' AND subjekt_id=p_person))
 $$;
+-- Rækker, der peger på noget, som ikke findes. Listen skal være den samme før og efter en sletning.
+CREATE FUNCTION pg_temp.tv_haengende() RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object(
+    'paastande',(SELECT jsonb_agg(a.id ORDER BY a.id) FROM public.assertion a WHERE a.target_type='fact' AND NOT EXISTS (SELECT 1 FROM public.fact f WHERE f.id=a.target_id)),
+    'citationer',(SELECT jsonb_agg(c.id ORDER BY c.id) FROM public.citation c WHERE NOT EXISTS (SELECT 1 FROM public.assertion a WHERE a.id=c.assertion_id)),
+    'konklusioner',(SELECT jsonb_agg(c.id ORDER BY c.id) FROM public.conclusion c WHERE (c.target_type='fact' AND NOT EXISTS (SELECT 1 FROM public.fact f WHERE f.id=c.target_id))
+      OR (c.valgt_assertion_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.assertion a WHERE a.id=c.valgt_assertion_id))),
+    'bindinger',(SELECT jsonb_agg(p.id ORDER BY p.id) FROM private.interpretation_promotion p WHERE p.target_type='assertion'
+      AND NOT EXISTS (SELECT 1 FROM public.assertion a WHERE a.id=p.target_id)),
+    'fakta',(SELECT jsonb_agg(f.id ORDER BY f.id) FROM public.fact f WHERE f.subjekt_type='family' AND NOT EXISTS (SELECT 1 FROM public.family x WHERE x.id=f.subjekt_id)),
+    'medlemmer',(SELECT jsonb_agg(m ORDER BY m.family_id,m.person_id) FROM public.family_member m WHERE NOT EXISTS (SELECT 1 FROM public.person x WHERE x.id=m.person_id)
+      OR NOT EXISTS (SELECT 1 FROM public.family x WHERE x.id=m.family_id)))
+$$;
+-- Familierne og de andres medlemskab i de familier, som bevares.
+CREATE FUNCTION pg_temp.tv_familier(p_familier bigint[],p_uden bigint) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_array((SELECT jsonb_agg(f ORDER BY id) FROM public.family f WHERE id=ANY(p_familier)),
+    (SELECT jsonb_agg(m ORDER BY family_id,person_id,rolle COLLATE "C") FROM public.family_member m WHERE family_id=ANY(p_familier) AND person_id<>p_uden))
+$$;
+-- Udfald: egen/importens = familien slettes, og bindingen er personens egen eller den andens · indhold_egen/indhold = familien bevares på grund af børn,
+-- men dens fakta slettes · bevaret = familien og vielsen bliver stående · spaerret = S39b · personfaktum = se kaldet.
 CREATE FUNCTION pg_temp.tv_slet(p_navn text,p_person bigint,p_udfald text,p_sql text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE j jsonb; v_familie bigint; v_anden bigint; v_prom uuid[]; v_fakta bigint[]; v_alt jsonb; v text;
+  v_haengende jsonb; v_rest jsonb; v_bliver bigint[]; v_floruit text;
+  v_familie_bliver boolean:=p_udfald IN ('bevaret','indhold','indhold_egen'); v_vielse_bliver boolean:=p_udfald='bevaret';
 BEGIN
   SELECT s.familie,CASE WHEN p_person=-s.nr THEN -s.anden ELSE -s.nr END,
     array_agg((k.svar->>'promotion_id')::uuid ORDER BY k.svar->>'promotion_id'),array_agg((k.svar->>'fact_id')::bigint)
@@ -3929,17 +3951,23 @@ BEGIN
     PERFORM pg_temp.ts_fejl('sletningen afvises: '||p_navn,format('SELECT public.red_slet_person_helt(%L,%L)',p_person,j->>'sha256'),'PURGE_BLOKERET: anden_promotion');
   ELSE
     PERFORM pg_temp.ts_tjek('kan slettes: '||p_navn,j->'blokeringer'='[]'::jsonb
-      AND (j->'steder' ? 'L1b-prom-import-fam')=(p_udfald='importens'),j->>'blokeringer');
+      AND (j->'steder' ? 'L1b-prom-import-fam')=(p_udfald IN ('importens','indhold')),j->>'blokeringer');
     -- Uden for personsletningen kan promotionen aldrig slettes direkte, heller ikke når planen gerne vil slette den.
     PERFORM pg_temp.ts_fejl('direkte sletning afvises: '||p_navn,format('DELETE FROM private.interpretation_promotion WHERE id=%L',v_prom[1]),
       'EVIDENCE_APPEND_ONLY: private.interpretation_promotion kan ikke DELETE');
     v_alt:=pg_temp.tv_person_alt(v_anden);
+    SELECT visning_floruit INTO v_floruit FROM public.person WHERE id=v_anden;
+    v_haengende:=pg_temp.tv_haengende();
+    -- Kun familier, planen selv sletter, må forsvinde; alle andre og deres øvrige medlemmer sammenlignes helt.
+    SELECT array_agg(f.id) INTO v_bliver FROM public.family f WHERE NOT EXISTS (SELECT 1 FROM private.person_purge_plan(p_person) x
+      WHERE x.tabel='family' AND x.handling='slet' AND x.pk=jsonb_build_object('id',f.id));
+    v_rest:=pg_temp.tv_familier(v_bliver,p_person);
     PERFORM pg_temp.ts_tjek('den anden ægtefælle har en identitet at bevare: '||p_navn,jsonb_array_length(v_alt->'identitet')>0);
     -- Planen er forhåndsvisningens; efter udførelsen må ingen af dens slettede rækker stå tilbage.
     CREATE TEMP TABLE tv_plan ON COMMIT DROP AS SELECT DISTINCT tabel,pk FROM private.person_purge_plan(p_person) WHERE handling='slet';
     PERFORM public.red_slet_person_helt(p_person,j->>'sha256');
     SET CONSTRAINTS ALL IMMEDIATE;
-    PERFORM pg_temp.ts_tjek('planen og udførelsen er enige om promotionerne: '||p_navn,(p_udfald='bevaret')=(NOT EXISTS (
+    PERFORM pg_temp.ts_tjek('planen og udførelsen er enige om promotionerne: '||p_navn,v_vielse_bliver=(NOT EXISTS (
         SELECT 1 FROM tv_plan WHERE tabel='private.interpretation_promotion' AND (pk->>'id')::uuid=ANY(v_prom)))
       AND NOT EXISTS (SELECT 1 FROM tv_plan t JOIN private.interpretation_promotion q ON t.tabel='private.interpretation_promotion' AND t.pk=jsonb_build_object('id',q.id))
       AND NOT EXISTS (SELECT 1 FROM tv_plan t JOIN public.assertion q ON t.tabel='assertion' AND t.pk=jsonb_build_object('id',q.id))
@@ -3947,14 +3975,17 @@ BEGIN
     PERFORM pg_temp.ts_tjek('den anden ægtefælles oplysninger er uændrede: '||p_navn,pg_temp.tv_person_alt(v_anden) IS NOT DISTINCT FROM v_alt,
       (SELECT string_agg(k,',') FROM jsonb_object_keys(v_alt) k WHERE pg_temp.tv_person_alt(v_anden)->k IS DISTINCT FROM v_alt->k));
     PERFORM pg_temp.ts_tjek('den anden ægtefælles floruit følger de oplysninger, der er tilbage: '||p_navn,
-      (SELECT visning_floruit IS NOT DISTINCT FROM CASE WHEN p_udfald='bevaret' THEN '1712–1763' END FROM public.person WHERE id=v_anden),
+      (SELECT visning_floruit IS NOT DISTINCT FROM CASE WHEN v_vielse_bliver THEN v_floruit END FROM public.person WHERE id=v_anden),
       (SELECT visning_floruit FROM public.person WHERE id=v_anden));
+    PERFORM pg_temp.ts_tjek('intet hænger efter sletningen: '||p_navn,pg_temp.tv_haengende() IS NOT DISTINCT FROM v_haengende,pg_temp.tv_haengende()::text);
+    PERFORM pg_temp.ts_tjek('de bevarede familier og børnenes medlemskab er uændrede: '||p_navn,(v_familie=ANY(v_bliver))=v_familie_bliver
+      AND pg_temp.tv_familier(v_bliver,p_person) IS NOT DISTINCT FROM v_rest);
     FOR v IN SELECT koden FROM tv_verify LOOP EXECUTE v; END LOOP;
-    PERFORM pg_temp.ts_tjek('kun den ene person er væk, og familiens vielse følger familien: '||p_navn,
+    PERFORM pg_temp.ts_tjek('kun den ene person er væk, og vielsen og dens binding følges ad: '||p_navn,
       NOT EXISTS (SELECT 1 FROM public.person WHERE id=p_person) AND EXISTS (SELECT 1 FROM public.person WHERE id=v_anden)
-      AND (SELECT count(*) FROM public.family WHERE id=v_familie)=(p_udfald='bevaret')::integer
-      AND (SELECT count(*) FROM public.fact WHERE id=ANY(v_fakta))=(CASE WHEN p_udfald='bevaret' THEN cardinality(v_fakta) ELSE 0 END)
-      AND (SELECT count(*) FROM private.interpretation_promotion WHERE id=ANY(v_prom))=(CASE WHEN p_udfald='bevaret' THEN cardinality(v_prom) ELSE 0 END));
+      AND (SELECT count(*) FROM public.family WHERE id=v_familie)=v_familie_bliver::integer
+      AND (SELECT count(*) FROM public.fact WHERE id=ANY(v_fakta))=(CASE WHEN v_vielse_bliver THEN cardinality(v_fakta) ELSE 0 END)
+      AND (SELECT count(*) FROM private.interpretation_promotion WHERE id=ANY(v_prom))=(CASE WHEN v_vielse_bliver THEN cardinality(v_prom) ELSE 0 END));
   END IF;
   RAISE EXCEPTION USING ERRCODE='P3210';
 EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
@@ -3964,15 +3995,15 @@ BEGIN;
 SET LOCAL session_replication_role=replica;
 UPDATE private.creation_import SET status='fortrudt' WHERE private.bogtekst_import_aaben(id);
 SET LOCAL session_replication_role=origin;
--- Vagten for sig: selv med promotionen på sletningens liste kræver den både familien og netop det faktum samme sted.
+-- Vagten for sig: selv med promotionen på sletningens liste kræver den netop det faktum samme sted.
 -- Anonym blok: katalogvagten tillader kun personsletningen selv som funktion, der skriver på listen.
 DO $$
 DECLARE q jsonb:=(SELECT svar FROM tv_kvittering WHERE navn='vielse_ny'); v_sql text; v_udelad text;
 BEGIN
   v_sql:=format('DELETE FROM private.interpretation_promotion WHERE id=%L',q->>'promotion_id');
-  PERFORM pg_temp.ts_tjek('hjælperen finder vielsens faktum og familie',(SELECT (fact_id,family_id)=((q->>'fact_id')::bigint,-97611)
+  PERFORM pg_temp.ts_tjek('hjælperen finder vielsens faktum',(SELECT fact_id=(q->>'fact_id')::bigint
     FROM private.tillaeg_vielse_promotion((q->>'promotion_id')::uuid)));
-  FOREACH v_udelad IN ARRAY ARRAY['fact','family',''] LOOP
+  FOREACH v_udelad IN ARRAY ARRAY['fact',''] LOOP
     INSERT INTO private.person_purge_manifest(xid,backend_pid,person_id,tabel,pk,grund)
     SELECT pg_current_xact_id(),pg_backend_pid(),-97602,t,pk,g FROM (VALUES
       ('private.interpretation_promotion',jsonb_build_object('id',q->'promotion_id'),'egen'),
@@ -3984,7 +4015,7 @@ BEGIN
     ELSE
       BEGIN
         UPDATE private.person_purge_manifest SET grund='egen';
-        PERFORM pg_temp.ts_fejl('vagten kræver, at familien står som familie',v_sql,'EVIDENCE_APPEND_ONLY: private.interpretation_promotion kan ikke DELETE');
+        PERFORM pg_temp.ts_fejl('vagten kræver, at faktummet slettes som familiens',v_sql,'EVIDENCE_APPEND_ONLY: private.interpretation_promotion kan ikke DELETE');
         RAISE EXCEPTION USING ERRCODE='P3211';
       EXCEPTION WHEN SQLSTATE 'P3211' THEN NULL;
       END;
@@ -4006,17 +4037,27 @@ BEGIN
       EXECUTE v_sql;
     END IF;
   END LOOP;
-  -- Familien bevares på grund af et barn, men dens indhold hører til den levende part. Så er det kun vagtens eget opslag, der siger nej.
+  -- Familien bevares på grund af et barn, men dens fakta slettes med den levende part. Bindingen følger faktummet, og kun når det er med i sletningen.
   DELETE FROM private.person_purge_manifest;
   SELECT svar INTO STRICT q FROM tv_kvittering WHERE navn='vielse_levende';
   v_sql:=format('DELETE FROM private.interpretation_promotion WHERE id=%L',q->>'promotion_id');
   INSERT INTO private.person_purge_manifest(xid,backend_pid,person_id,tabel,pk,grund)
   SELECT pg_current_xact_id(),pg_backend_pid(),-97603,t,pk,g FROM (VALUES
     ('private.interpretation_promotion',jsonb_build_object('id',q->'promotion_id'),'egen'),
-    ('fact',jsonb_build_object('id',(q->>'fact_id')::bigint),'familie'),('family',jsonb_build_object('id',-97612),'familie')) v(t,pk,g);
+    ('fact',jsonb_build_object('id',(SELECT (svar->>'fact_id')::bigint FROM tv_kvittering WHERE navn='skilsmisse_levende')),'familie')) v(t,pk,g);
   INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97612,-97607,'barn');
-  PERFORM pg_temp.ts_fejl('vagten afviser en bevaret familie med en levende part',v_sql,'EVIDENCE_APPEND_ONLY: private.interpretation_promotion kan ikke DELETE');
-  DELETE FROM public.family_member WHERE family_id=-97612 AND rolle='barn';
+  PERFORM pg_temp.ts_fejl('vagten afviser, når det er et andet faktum på familien, der slettes',v_sql,
+    'EVIDENCE_APPEND_ONLY: private.interpretation_promotion kan ikke DELETE');
+  UPDATE private.person_purge_manifest SET pk=jsonb_build_object('id',(q->>'fact_id')::bigint) WHERE tabel='fact';
+  -- Rækker i forskellige tabeller kan have samme nummer, og en anden persons eller en anden transaktions sletning beviser intet om denne.
+  FOREACH v_udelad IN ARRAY ARRAY[$a$tabel='family'$a$,$a$person_id=-97604$a$,$a$xid='3'::xid8$a$,$a$backend_pid=-1$a$] LOOP
+    BEGIN
+      EXECUTE format('UPDATE private.person_purge_manifest SET %s WHERE tabel=''fact''',v_udelad);
+      PERFORM pg_temp.ts_fejl('vagten afviser et bevis med '||v_udelad,v_sql,'EVIDENCE_APPEND_ONLY: private.interpretation_promotion kan ikke DELETE');
+      RAISE EXCEPTION USING ERRCODE='P3211';
+    EXCEPTION WHEN SQLSTATE 'P3211' THEN NULL;
+    END;
+  END LOOP;
   EXECUTE v_sql;
   RAISE EXCEPTION USING ERRCODE='P3210';
 EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
@@ -4047,12 +4088,57 @@ SELECT pg_temp.tv_slet('bogpostens egen person',-97601,'egen'),
   pg_temp.tv_slet('faktum på personen selv',-97602,'personfaktum',
     'UPDATE public.fact SET subjekt_type=''person'',subjekt_id=-97602 WHERE id IN (SELECT a.target_id FROM public.assertion a
       JOIN private.interpretation_promotion p ON p.target_id=a.id WHERE p.id=ANY($1))'),
-  -- En familie med et barn bevares. En offentlig part kan slettes, og vielsen bliver stående hos den anden; er parten ikke offentlig,
-  -- ville familiens indhold blive slettet, og det spærrer S39b for som hidtil.
-  pg_temp.tv_slet('bevaret familie, offentlig part',-97602,'bevaret',
+  -- En familie med et barn bevares. Tillæggets binding følger sit faktum: er personen offentlig, bliver vielsen stående hos den anden, begge veje;
+  -- er personen ikke offentlig, sletter planen familiens fakta, og bindingen følger med. Før spærrede S39b, og så kunne en levende forælder ikke slettes.
+  pg_temp.tv_slet('børn, begge døde, den anden part',-97602,'bevaret',
     'INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97611,-97607,''barn'' WHERE $1 IS NOT NULL'),
-  pg_temp.tv_slet('bevaret familie, levende part',-97603,'spaerret',
-    'INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97612,-97607,''barn'' WHERE $1 IS NOT NULL') \g /dev/null
+  pg_temp.tv_slet('børn, begge døde, bogpostens person',-97601,'bevaret',
+    'INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97611,-97607,''barn'' WHERE $1 IS NOT NULL'),
+  pg_temp.tv_slet('børn, levende og afdød, den levende',-97603,'indhold',
+    'INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97612,-97607,''barn'' WHERE $1 IS NOT NULL'),
+  pg_temp.tv_slet('børn, levende og afdød, den afdøde',-97604,'bevaret',
+    'INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97612,-97607,''barn'' WHERE $1 IS NOT NULL'),
+  pg_temp.tv_slet('børn, begge levende, den anden part',-97603,'indhold',
+    'WITH l AS (UPDATE public.person SET levende=true WHERE id=ANY(ARRAY[-97604])) INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97612,-97607,''barn'' WHERE $1 IS NOT NULL'),
+  pg_temp.tv_slet('børn, begge levende, bogpostens person',-97604,'indhold_egen',
+    'WITH l AS (UPDATE public.person SET levende=true WHERE id=ANY(ARRAY[-97604])) INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97612,-97607,''barn'' WHERE $1 IS NOT NULL'),
+  pg_temp.tv_slet('to familier uden børn',-97602,'importens',
+    'WITH l AS (UPDATE public.person SET levende=false WHERE id=-97602),
+      m AS (INSERT INTO public.family_member(family_id,person_id,rolle) SELECT * FROM (VALUES (-97614,-97602,''partner'')) x(f,p,r) WHERE $1 IS NOT NULL),
+      f AS (INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (''family'',-97614,''vielse'') RETURNING id),
+      a AS (INSERT INTO public.assertion(target_type,target_id,date_raw,calendar) SELECT ''fact'',id,''1715'',NULL FROM f RETURNING id,target_id),
+      c AS (INSERT INTO public.citation(assertion_id,source_id) SELECT id,-990061 FROM a)
+      INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) SELECT ''fact'',target_id,id,''afklaret'' FROM a'),
+  pg_temp.tv_slet('to familier med børn, afdød',-97602,'bevaret',
+    'WITH l AS (UPDATE public.person SET levende=false WHERE id=-97602),
+      m AS (INSERT INTO public.family_member(family_id,person_id,rolle) SELECT * FROM (VALUES (-97614,-97602,''partner''),(-97614,-97606,''barn''),(-97611,-97607,''barn'')) x(f,p,r) WHERE $1 IS NOT NULL),
+      f AS (INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (''family'',-97614,''vielse'') RETURNING id),
+      a AS (INSERT INTO public.assertion(target_type,target_id,date_raw,calendar) SELECT ''fact'',id,''1715'',NULL FROM f RETURNING id,target_id),
+      c AS (INSERT INTO public.citation(assertion_id,source_id) SELECT id,-990061 FROM a)
+      INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) SELECT ''fact'',target_id,id,''afklaret'' FROM a'),
+  pg_temp.tv_slet('to familier med børn, levende',-97602,'indhold',
+    'WITH l AS (UPDATE public.person SET levende=true WHERE id=-97602),
+      m AS (INSERT INTO public.family_member(family_id,person_id,rolle) SELECT * FROM (VALUES (-97614,-97602,''partner''),(-97614,-97606,''barn''),(-97611,-97607,''barn'')) x(f,p,r) WHERE $1 IS NOT NULL),
+      f AS (INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (''family'',-97614,''vielse'') RETURNING id),
+      a AS (INSERT INTO public.assertion(target_type,target_id,date_raw,calendar) SELECT ''fact'',id,''1715'',NULL FROM f RETURNING id,target_id),
+      c AS (INSERT INTO public.citation(assertion_id,source_id) SELECT id,-990061 FROM a)
+      INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) SELECT ''fact'',target_id,id,''afklaret'' FROM a'),
+  -- Undtagelsen gælder kun tillægget; de andres bindinger på samme slags faktum spærrer som før.
+  pg_temp.tv_slet('børn, den levende, almindelig import',-97603,'spaerret',
+    'WITH e AS (UPDATE private.interpretation_promotion SET evidence=evidence-''operation'' WHERE id=ANY($1))
+      INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97612,-97607,''barn'' WHERE $1 IS NOT NULL'),
+  pg_temp.tv_slet('børn, den levende, importen er ikke et tillæg',-97603,'spaerret',
+    'WITH e AS (UPDATE private.creation_import_write SET import_id=(SELECT id FROM private.creation_import
+      WHERE private.import_tillaeg_config(id) IS NULL ORDER BY id LIMIT 1) WHERE tabel=''private.interpretation_promotion'' AND (pk->>''id'')::uuid=ANY($1))
+      INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97612,-97607,''barn'' WHERE $1 IS NOT NULL'),
+  pg_temp.tv_slet('børn, den levende, et menneske',-97603,'spaerret',
+    'WITH x AS (DELETE FROM private.creation_import_write WHERE tabel=''private.interpretation_promotion'' AND (pk->>''id'')::uuid=ANY($1)),
+      e AS (UPDATE private.interpretation_promotion SET evidence=''{"afgjort_af":"redaktør"}'' WHERE id=ANY($1))
+      INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97612,-97607,''barn'' WHERE $1 IS NOT NULL'),
+  pg_temp.tv_slet('børn, begge døde, et menneske',-97602,'bevaret',
+    'WITH x AS (DELETE FROM private.creation_import_write WHERE tabel=''private.interpretation_promotion'' AND (pk->>''id'')::uuid=ANY($1)),
+      e AS (UPDATE private.interpretation_promotion SET evidence=''{"afgjort_af":"redaktør"}'' WHERE id=ANY($1))
+      INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97611,-97607,''barn'' WHERE $1 IS NOT NULL') \g /dev/null
 ROLLBACK;
 
 BEGIN;
@@ -4211,8 +4297,16 @@ INSERT INTO tv_sag SELECT n::text,98000+2*n-1,98000+2*n,-979000-n,-97621 FROM ge
 SELECT pg_temp.tf_s3(pg_temp.tf_id('tv-mangde'),$q$
   SELECT pg_temp.tf_forslag(navn,nr,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}') FROM tv_sag
 $q$) \g /dev/null
+-- En base i drift har tusindvis af fakta og planlægningsstatistik. I en næsten tom base sammenligner bindingstjekket værdien med hver eneste vielse,
+-- og om det sker, afhænger af, hvor mange sider prøverne ovenfor har efterladt. Bestanden er opdigtet og hører ikke til tillægget.
+SET LOCAL session_replication_role=replica;
+WITH n AS (SELECT n,-970000-n AS id FROM generate_series(1,5000) n),
+f AS (INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) SELECT id,'person',-979500-1-n%400,'erhverv' FROM n),
+a AS (INSERT INTO public.assertion(id,target_type,target_id,vaerdi_tekst) SELECT id,'fact',id,'Prøvemager '||n FROM n),
+c AS (INSERT INTO public.citation(assertion_id,source_id) SELECT id,-990061 FROM n)
+INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) SELECT 'fact',id,id,'afklaret' FROM n;
+SET LOCAL session_replication_role=origin;
 COMMIT;
--- En base i drift har planlægningsstatistik. Uden den vælger bindingstjekket at gennemgå alle vielser (ca. 25 ms pr. kald).
 ANALYZE;
 CREATE TEMP TABLE tv_ur AS SELECT clock_timestamp() AS startet;
 BEGIN;
