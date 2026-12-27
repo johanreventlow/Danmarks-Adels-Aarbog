@@ -624,7 +624,7 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
 - [ ] Skriv `art_fremmede` om (den er grøn i dag og bliver rød af triggeren): »hele livet« sætter `status='skrevet'` direkte og udgiver, skjuler og fortryder uden
       bevis. Den skal i stedet kalde `red_tillaeg_laas` før og `red_tillaeg_afslut` efter hver udgivelse og fortrydelse. Se også efter andre prøver i gruppen
       `art`, der sætter `creation_import.status` på et tillæg.
-- [ ] Kør `-v gruppe=udgivelse`. Før: `red_tillaeg_laas … does not exist`. Efter: `OK tillaeg-kerne: udgivelse (8)`.
+- [ ] Kør `-v gruppe=udgivelse`. Før: `red_tillaeg_laas … does not exist`. Efter: `OK tillaeg-kerne: udgivelse (10)` (de to sidste er føjet til i opgave 10).
 
 **Præciseret i bygningen**
 
@@ -1003,26 +1003,72 @@ Både prøvekørslen og den endelige fortrydelse begynder i hver sin friske READ
 før autorisation, skjul og skrivning. Programmet prøver igen på `55P03` efter fuld rollback. Fortrydelse med
 relationer kræver, at relationen er omfattet af grundlagssummen. Senere relationstrin udvider deres egen gren.
 
-**Rammer i prod:** ingen ny DDL ud over evt. rækkefølgen i `import_fortryd_raekkefoelge()` (ingen ny tabel, der skal slettes fra). **Tilbage:** intet.
+**Rammer i prod:** ingen ny tabel og ingen ændring af rækkefølgen i `import_fortryd_raekkefoelge()`. Blokken `tillaeg-kerne` erstatter to fælles funktioner,
+`import_fortryd_beregn` og `import_fortryd_slet_tabel`, og får én ny hjælper, `private.tillaeg_kort_fortrudt` (se »Præciseret i bygningen«).
+**Tilbage:** de to funktioner som før blokken.
 
-**Interfaces:** ingen nye. Et udgivet tillæg fortrydes i én transaktion: `red_tillaeg_laas(id,'fortryd',profiler,NULL,NULL,NULL)` → overgang `import_hide` →
+**Interfaces:** ingen nye til programmet. Et udgivet tillæg fortrydes i én transaktion: `red_tillaeg_laas(id,'fortryd',profiler,NULL,NULL,NULL)` → overgang `import_hide` →
 finalize → overgang `import_reverse` → finalize → optælling → `red_tillaeg_afslut`, som kræver `fortrudt`; skjul alene kan derfor ikke gemmes. **Et tillæg,
 der kun er forberedt, springer skjul over:** `import_hide` går kun fra `publiceret`, `import_reverse` direkte fra `delvist skrevet`. Forventningen kan først
 regnes, når importen er skjult (`import_fortryd_beregn` melder ellers en statusafvigelse). Programmet laver den i en prøvekørsel, der rulles tilbage, og den
 endelige autorisation bindes til dens to summer. Det holder kun, fordi et tillæg ikke har publicerede biografier: uden dem er summerne ens hver gang, med dem
 aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede ved udgivelsen (`TILLAEG_BIOGRAFI`).
 
-- [ ] Skriv `fortryd_rundtur`: snapshot før tillægget og efter fortrydelsen er ens, også `visning_floruit` (`tests/sql/import-kontrol/sammenlign.sql`),
+- [x] Skriv `fortryd_rundtur`: snapshot før tillægget og efter fortrydelsen er ens, også `visning_floruit` (`tests/sql/import-kontrol/sammenlign.sql`),
       bortset fra klasserne skelet og audit. **Forslag, tillægget accepterede, bliver ved med at være accepterede**; de hører til skelettet. Et nyt tillæg på
       de samme forslag går igennem og får `genbrugt`.
-- [ ] Skriv `fortryd_redaktoer_valgte`: vælger redaktøren tillæggets påstand, spærrer en indgående henvisning; efter valget er flyttet, går det.
-- [ ] Skriv `fortryd_raekkefoelge`: to tillæg på samme person fortrydes kun i omvendt rækkefølge, når det andet bygger på det første.
-- [ ] Skriv `fortryd_skjul_alene` (COMMIT afvises), `fortryd_kun_forberedt` (uden skjul; et forsøg på skjul afvises).
-- [ ] Skriv `frist_egne_raekker`: redaktørens arbejde på et andet faktum hos samme person lukker ikke fristen; arbejde på tillæggets faktum gør.
-- [ ] Skriv `grundlag_skjul_genudgiv`: grundlaget kan skjules og udgives igen med tillægget oven på; tillæggets oplysninger følger med.
-- [ ] Skriv `fortryd_grundlag`: efter fortrydelse af tillægget kan importen, der oprettede personerne, også fortrydes. Kortets `creation_import_disposition.person_id`
-      fra det fortrudte tillæg giver i dag `INDGAAENDE_FK` i `import_fortryd_beregn`. Håndtér kortets henvisning i denne opgave.
-- [ ] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (8)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
+- [x] Skriv `fortryd_redaktoer_valgte`: vælger redaktøren tillæggets påstand, spærrer en indgående henvisning; efter valget er flyttet, går det.
+- [x] Skriv `fortryd_raekkefoelge`: to tillæg på samme person fortrydes kun i omvendt rækkefølge, når det andet bygger på det første.
+- [x] Skriv `fortryd_skjul_alene` (COMMIT afvises), `fortryd_kun_forberedt` (uden skjul; et forsøg på skjul afvises).
+- [x] Skriv `frist_egne_raekker`: redaktørens arbejde på et andet faktum hos samme person lukker ikke fristen; arbejde på tillæggets faktum gør.
+- [x] Skriv `grundlag_skjul_genudgiv`: grundlaget kan skjules og udgives igen med tillægget oven på; tillæggets oplysninger følger med.
+- [x] Skriv `fortryd_grundlag`: efter fortrydelse af tillægget kan importen, der oprettede personerne, også fortrydes. Kortets `creation_import_disposition.person_id`
+      fra det fortrudte tillæg spærrer ikke og nulstilles, lige før personen slettes. Et tillæg, der ikke er fortrudt, spærrer med `TILLAEG_FORTRYD_FOERST`.
+- [x] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (16)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
+
+#### Præciseret i bygningen
+
+**Kortets henvisning til personen.** `creation_import_disposition.person_id` beholdes, så længe personen findes. `private.tillaeg_kort_fortrudt(import, kørsel)`
+afgør, om et kort må slippe personen: NULL for en almindelig import (som før), ellers sandt, når tillægget er fortrudt, eller kortet hører til en tidligere
+kørsel af et genåbnet tillæg.
+
+- `import_fortryd_beregn` melder et kort i et tillæg, der ikke er fortrudt, som `TILLAEG_FORTRYD_FOERST` med tillæggets id, nøgle og antal kort, én linje pr.
+  tillæg. Koden står i DETAIL på `IMPORT_FORTRYD_AFVIGELSE` som de andre afvigelser. En almindelig imports kort giver uændret `INDGAAENDE_FK`.
+- `import_fortryd_slet_tabel` nulstiller henvisningen i samme transaktion, lige før personerne slettes. Resten af kortet er uændret (princippet fra
+  personsletningens `L1b-disposition`). Fangsten `trg_creation_import` er slået fra om netop den ene UPDATE: importkontrollen forbyder ellers at ændre en
+  række, en anden import har skrevet, og grundlagets skriveliste skal ikke eje tillæggets kort.
+- Et tillæg kræver, at grundlagets frist er lukket. Grundlaget kan derfor først fortrydes, når fristen er åbnet igen; prøven gør det direkte i tabellen.
+
+**To huller i afslutningen, som prøverne fandt.** Begge er lukket i `red_tillaeg_afslut` ved udgivelse:
+
+- Et trin kunne skrive `person.visning_foedt` eller `visning_doed` direkte på et tomt felt. Afslutningen beregner nu visningen forfra for de ændrede personer i en
+  deltransaktion, der rulles tilbage, og afviser en forskel med `TILLAEG_VISNING_AENDRET`. Kun de ændrede felter sammenlignes. Var en værdi i cachen
+  forældet, før tillægget kom til, kan udgivelsen i sjældne tilfælde afvises; det er den sikre side. En ændret person uden for målet giver `TILLAEG_SKRIVNING_UVENTET`.
+- En relation uden påstand kunne udgives, fordi kun påstandens mål blev kontrolleret. Nu giver enhver ny relation `TILLAEG_SKRIVNING_UVENTET`. Et kommende relationstrin
+  åbner sin egen gren her. Fortrydelsens mål dækker allerede relationer, og en relation og et faktum med samme id holdes adskilt.
+
+**Hvad fortrydelsen efterlader.** Rundturen sammenligner hver tabel i `public` og `private`. Forskellen er `change_set`, tillæggets egen række i `creation_import`,
+`creation_import_batch`, `_write`, `_godkendelse`, `_disposition`, `_fortrydelse`, `_fortrydelse_raekke`, `reimport_authorization`, `_batch` og `_event`, og første gang
+de accepterede forslag i `interpretation` og `interpretation_observation`. Anden gang er de to sidste uændrede (`genbrugt`).
+
+**Regler, der er fastholdt med en prøve, ikke ændret:**
+
+| Situation | Udfald |
+|---|---|
+| Noget ændres mellem prøvekørslen og den endelige kørsel | `IMPORT_FORTRYD_PREVIEW_AENDRET` |
+| Fristen er udløbet eller lukket | Afvigelsen `VINDUE_LUKKET` med samme grund som en almindelig import |
+| En redaktør lægger en påstand på tillæggets faktum | `INDGAAENDE_POLYMORF`; fristen er stadig åben |
+| En redaktør vælger en anden konklusion på tillæggets faktum | `VINDUE_LUKKET` (`fremmed_aendring`) og `INDHOLD_AENDRET` |
+| En redaktør ændrer en af tillæggets koblinger | `INDHOLD_AENDRET` |
+| »Slet helt« af en person i tillægget | `VINDUE_LUKKET` (`bogtekst_daekket`), `RAEKKE_VAEK` og `INDHOLD_AENDRET` |
+| Grundlaget ændres i samme transaktion som fortrydelsen | Afslutningen afviser med `TILLAEG_GRUNDLAG_ROERT` |
+| Et vist felt, tillægget ikke leverer, skifter ved fortrydelsen (cachen var forældet) | Afslutningen afviser med `TILLAEG_VISNING_AENDRET`; cachen regnes om, og fortrydelsen prøves igen |
+| Den slettede var tillæggets eneste person | Låsekaldet afviser med `TILLAEG_FORTRYD_MAAL_MANGLER` |
+
+Efter »Slet helt« kan tillægget altså ikke længere fortrydes. Er der kort på andre af grundlagets personer i det, kan grundlaget heller ikke.
+
+**Varighed.** `fortryd_varighed` fortryder et tillæg med 137 personer og 800 oplysninger efter ANALYZE, prøvekørsel og endelig kørsel lagt sammen; kravet er 30 s.
+Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gange i hver kørsel i prøven (forventningen og skriveren).
 
 ### Opgave 11a: Programmet
 

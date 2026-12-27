@@ -4,7 +4,7 @@
 # 1) To baser med samme data, men hver sin sortering (serverens egen og ICU på dansk), skal give samme kontrolsum: et ark laves på en kopi
 #    og efterprøves i prod. 2) Gruppen udsnit i begge og i en tredje base med C: ordgrænserne må ikke afhænge af sorteringen. 3) De øvrige grupper i
 #    test-tillaeg-kerne.sql på den første base. Udgivelse bruger en fjerde base, så to forbindelser kan se fixturen.
-# Baserne bevares til inspektion: <præfiks>_libc · <præfiks>_icu · <præfiks>_c · <præfiks>_u · <præfiks>_g · <præfiks>_p · <præfiks>_f · <præfiks>_v.
+# Baserne bevares til inspektion: <præfiks>_libc · <præfiks>_icu · <præfiks>_c · <præfiks>_u · <præfiks>_g · <præfiks>_p · <præfiks>_f · <præfiks>_v · <præfiks>_r.
 set -euo pipefail
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_KERNE_FAIL: $1" >&2; exit 1; }
@@ -69,4 +69,10 @@ opret "$v"; byg "$v"
 gruppe_ok "$v" vielse
 grep -E '^OK tillaeg-kerne: vielse \(9\)$' "$tmp/gruppe.log" || fail "gruppen vielse nåede ikke til enden"
 grep -E '^VARIGHED vielse: [0-9.]+ s$' "$tmp/gruppe.log" || fail "gruppen vielse målte ingen varighed"
+r="${name}_r"
+opret "$r"; byg "$r"
+gruppe_ok "$r" fortryd
+grep -E '^OK tillaeg-kerne: fortryd \(16\)$' "$tmp/gruppe.log" || fail "gruppen fortryd nåede ikke til enden"
+[ "$(grep -cE '^VARIGHED fortryd, (prøvekørsel|endelig): [0-9.]+ s$' "$tmp/gruppe.log")" = 2 ] || fail "gruppen fortryd målte ikke begge kørsler"
+grep -E '^VARIGHED fortryd' "$tmp/gruppe.log"
 echo "OK test-tillaeg-kerne"

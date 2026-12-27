@@ -585,7 +585,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # generic_invariant: private.check_tillaeg_regel (#883) skriver intet; {3} er formen af en uuid.
   # creation_import_projektion defineres også igen i blokken; tallene er »#622 trin 3« og »kort spor 3« i kommentarer.
   # Tillægsblokken erstatter også nogle fælles funktioner. Tallet i red_finalize_import_batch er et trin i en kommentar,
-  # og i decide_source_persona_identity er begge tal afsnitsnumre i kommentarer. De øvrige forekomster er klassificeret ovenfor.
+  # og i decide_source_persona_identity er begge tal afsnitsnumre i kommentarer. import_fortryd_beregn beholder sine tre bindeparametre. De øvrige forekomster er klassificeret ovenfor.
   forventet <- list(
     "l1a-schema" = c("l1a-schema/private.record_placement_plan#1/integer_3/001",
                      "l1a-schema/private.sted_kerneord#1/integer_3/001",
@@ -646,6 +646,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
                         "l1a-migration/private.record_placement_plan#1/integer_3/001"),
     "tillaeg-migration" = paste0("tillaeg-migration/", c(
+      sprintf("private.import_fortryd_beregn#1/integer_3/%03d", 1:3),
       "private.tillaeg_kraev_noegler#1/integer_3/001",
       "private.tillaeg_kvittering_ok#1/integer_3/001",
       "public.red_apply_reimport_tillaeg#1/integer_3/001",

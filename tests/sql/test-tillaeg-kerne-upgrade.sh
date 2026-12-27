@@ -2,13 +2,13 @@
 # #883 opgave 4 og frem (blokken tillaeg-kerne). Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
 #   bash tests/sql/test-tillaeg-kerne-upgrade.sh <database-præfiks>
 # Blokken lægges to gange på prods SQL (PROD_SQL); kataloget og regelrækkerne skal derefter svare til en frisk base af HEAD, hele db-verify og
-# test-tillaeg-binding og grupperne person, binding, faktum og vielse skal være grønne, og blokken må kun låse de tabeller, der står i trin 3.
+# test-tillaeg-binding og grupperne person, binding, faktum, vielse og fortryd skal være grønne, og blokken må kun låse de tabeller, der står i trin 3.
 # Mangler, til blokken er færdig (opgave 12): før-kontrol, tilbagerulning og binding til tools/tillaeg-kerne-ddl/koer-blok.zsh.
 # Kommer en anden databaseændring i prod før denne, skal PROD_SQL skiftes; trin 0 stopper, hvis HEAD har en blok, basen ikke har. Trin 4 skal rulle
 # den nye ændring tilbage først, og dens egen upgrade-test pensioneres (tests/ikke-i-ci.txt).
 # Baserne bevares til inspektion; scriptet sletter ingen baser: <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls
 #   · <præfiks>_p prods base med blokken · <præfiks>_i prods base til de tidligere tilbagerulninger · <præfiks>_k hele filkæden oven på blokken
-#   · <præfiks>_v hele db-verify · <præfiks>_t test-tillaeg-binding, person og binding · <præfiks>_tf faktum · <præfiks>_tv vielse · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
+#   · <præfiks>_v hele db-verify · <præfiks>_t test-tillaeg-binding, person og binding · <præfiks>_tf faktum · <præfiks>_tv vielse · <præfiks>_tr fortryd · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
 set -euo pipefail
 PROD_SQL=bdf2e260a71126fb5d58a90a9d74b1ccc6a523f3     # SQL'en i prod efter tillaeg-binding (27/12, §129, PR #971)
 
@@ -55,7 +55,8 @@ skema = s.funktioner((rod / "schema.sql").read_text(encoding="utf-8"))
 # En fælles funktion findes også på basis. En blok, der udelader den, kan godt bestå sammenligningen af de øvrige funktioner.
 faelles = {"private.check_import_regel", "private.decide_source_persona_identity", "public.red_reimport_batch_result",
            "private.assertion_binding_current", "private.person_purge_plan_fra_historik", "private.person_purge_tilladt", "private.creation_import_tabelklasse",
-           "private.creation_import_projektion", "private.family_event_binding_ok"}
+           "private.creation_import_projektion", "private.family_event_binding_ok",
+           "private.import_fortryd_beregn", "private.import_fortryd_slet_tabel"}
 mangler = {navn for navn in faelles if not any(f.signatur.startswith(navn + "(") for f in blok.values())}
 if mangler:
     sys.exit(f"fælles funktioner uden erstatning i blokken: {sorted(mangler)}")
@@ -164,6 +165,9 @@ out=$(q "${name}_tf" -v gruppe=faktum -f tests/sql/test-tillaeg-kerne.sql 2>&1) 
 createdb -T "$dbp" "${name}_tv"
 out=$(q "${name}_tv" -v gruppe=vielse -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
   grep -qx 'OK tillaeg-kerne: vielse (9)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "vielsesgruppen er rød på den opgraderede base"; }
+createdb -T "$dbp" "${name}_tr"
+out=$(q "${name}_tr" -v gruppe=fortryd -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
+  grep -qx 'OK tillaeg-kerne: fortryd (16)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "fortrydelsesgruppen er rød på den opgraderede base"; }
 createdb -T "$dbp" "$dbk"
 for fil in db-migrations.sql db-rls.sql; do laes_ind "$dbk" "$fil"; done
 paritet "$tmp/frisk.kat" "$dbk" "hele migrationen oven på blokken afviger fra en frisk base"
@@ -178,7 +182,7 @@ for g in $grupper; do
   antal=$((antal + 1))
 done
 [ "$antal" -ge 15 ] || fail "test-ny-udgave-klassisk.sql har kun $antal grupper"
-echo "OK 3 blokken to gange med kun de ventede låse, katalog og regler som en frisk base, test-tillaeg-binding, grupperne person, binding, faktum og vielse, hele db-verify og $antal klassiske testgrupper"
+echo "OK 3 blokken to gange med kun de ventede låse, katalog og regler som en frisk base, test-tillaeg-binding, grupperne person, binding, faktum, vielse og fortryd, hele db-verify og $antal klassiske testgrupper"
 
 # 4) Tidligere blokke, hvis egne upgrade-tests er pensioneret (tests/ikke-i-ci.txt), kan stadig rulles tilbage på prods base, nyeste først.
 kf=docs/runbooks/2026-12-26-klassisk-import-ddl-fortryd.sql

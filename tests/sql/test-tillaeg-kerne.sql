@@ -1,8 +1,8 @@
 -- Tillægskernen (#883, docs/superpowers/plans/2026-12-26-tillaegskerne.md). Kør fra repo-roden:
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillaeg-kerne.sql
 -- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
--- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7), faktum (opgave 8), vielse (opgave 9)
--- og binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver).
+-- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7), faktum (opgave 8), vielse (opgave 9),
+-- fortryd (opgave 10) og binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver).
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -11,11 +11,11 @@
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person','faktum','vielse','binding') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='binding' AS g_binding,
-  :'gruppe' IN ('faktum','vielse') AS g_fakta_faelles,
-  :'gruppe' IN ('godkendelse','person','faktum','vielse') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
-  :'gruppe' IN ('art','udgivelse','godkendelse','person','faktum','vielse') AS g_art_faelles \gset
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person','faktum','vielse','fortryd','binding') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe'='binding' AS g_binding,
+  :'gruppe' IN ('faktum','vielse','fortryd') AS g_fakta_faelles,
+  :'gruppe' IN ('godkendelse','person','faktum','vielse','fortryd') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
+  :'gruppe' IN ('art','udgivelse','godkendelse','person','faktum','vielse','fortryd') AS g_art_faelles \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -1355,10 +1355,10 @@ CREATE TEMP TABLE ud_proeve AS
   )) AS maal, pg_temp.ar_autoriser(:'ui'::uuid,'{"tillaeg":1}','{"tillaeg:proeve:a":{}}','fremmed') AS fremmed_auth;
 COMMIT;
 
-SELECT extensions.dblink_connect('ud_holder',format('dbname=%s port=%s host=%s',current_database(),current_setting('port'),
-  split_part(current_setting('unix_socket_directories'),',',1))) \g /dev/null
-SELECT extensions.dblink_connect('ud_kalder',format('dbname=%s port=%s host=%s',current_database(),current_setting('port'),
-  split_part(current_setting('unix_socket_directories'),',',1))) \g /dev/null
+SELECT extensions.dblink_connect('ud_holder',format('dbname=%s port=%s host=%s user=%s',current_database(),current_setting('port'),
+  split_part(current_setting('unix_socket_directories'),',',1),session_user)) \g /dev/null
+SELECT extensions.dblink_connect('ud_kalder',format('dbname=%s port=%s host=%s user=%s',current_database(),current_setting('port'),
+  split_part(current_setting('unix_socket_directories'),',',1),session_user)) \g /dev/null
 SELECT extensions.dblink_exec('ud_kalder','SET request.jwt.claim.sub=''11000000-0000-0000-0000-00000000ca03''') \g /dev/null
 SELECT extensions.dblink_exec('ud_holder','SET request.jwt.claim.sub=''11000000-0000-0000-0000-00000000ca03''') \g /dev/null
 CREATE FUNCTION pg_temp.ud_fejl(p_sql text,p_kode text,p_detail text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
@@ -1884,6 +1884,14 @@ DECLARE r record; v_titel text:=$q$
     SELECT 'fact',id,'baronesse',true FROM f RETURNING id,target_id)
   INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status)
     SELECT 'fact',target_id,id,'afklaret' FROM a$q$;
+  v_foedt text:=$q$
+  WITH f AS (INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',-97011,'fødsel') RETURNING id),
+  a AS (INSERT INTO public.assertion(target_type,target_id,date_raw,date_min,date_max,uforanderlig)
+    SELECT 'fact',id,'1713','1713-01-01','1713-12-31',true FROM f RETURNING id,target_id)
+  INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status)
+    SELECT 'fact',target_id,id,'afklaret' FROM a$q$;
+  v_relation text:=$q$WITH r AS (INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      VALUES ('person',-97011,'estate',-97031,'ejer') RETURNING id)$q$;
 BEGIN
   PERFORM pg_temp.ud_laas_afslut();
   -- Dispatch kun for prøven. Kortet skal godkende præcis den person, hvis visning ændres.
@@ -1969,14 +1977,59 @@ BEGIN
   LOOP
     PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L,%L)',r.sql,r.efter),'TILLAEG_FORTRYD_MAAL_MANGLER');
   END LOOP;
-  -- Et trin, der må skrive relationer, kan ikke udgive en relation, som fortrydelsen ikke kan finde igen.
+  -- Fortrydelsens mål kender ikke en relation uden for grundlagssummen, og stopper frem for at overse den.
   BEGIN
     EXECUTE $q$CREATE OR REPLACE FUNCTION private.tillaeg_trin()
       RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS
       $t$SELECT 'proeve',1,'private.tillaeg_trin_proeve(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,ARRAY['relation']$t$$q$;
     PERFORM pg_temp.ts_tjek('fixturen har en organisation',EXISTS(SELECT 1 FROM public.organisation));
-    PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L)',$q$INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
-      SELECT 'organisation',o.id,'place',-97051,'beliggende_i' FROM public.organisation o ORDER BY o.id LIMIT 1$q$),'TILLAEG_FORTRYD_MAAL_MANGLER');
+    PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L,%L)',$q$INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      SELECT 'organisation',o.id,'place',-97051,'beliggende_i' FROM public.organisation o ORDER BY o.id LIMIT 1$q$,'SELECT private.tillaeg_fortryd_maal($1)'),
+      'TILLAEG_FORTRYD_MAAL_MANGLER');
+    RAISE EXCEPTION USING ERRCODE='P3210';
+  EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+  END;
+  -- Et trin kan ikke selv skrive visningen, heller ikke hvor feltet var tomt, eller hvor trinnets eget faktum forklarer en anden værdi.
+  PERFORM pg_temp.ts_tjek('visning_trin: felterne er tomme i forvejen',(SELECT visning_foedt IS NULL AND visning_doed IS NULL AND visning_titel IS NULL FROM public.person WHERE id=-97011));
+  FOR r IN SELECT * FROM (VALUES
+    ('tomt fødselsfelt','UPDATE public.person SET visning_foedt=''1713'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
+    ('tomt dødsfelt','UPDATE public.person SET visning_doed=''1778'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
+    ('tomt fornavnefelt','UPDATE public.person SET visning_efternavn=''Andenprøve'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
+    ('eget faktum med en anden dato',v_foedt||'; UPDATE public.person SET visning_foedt=''1714'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
+    ('egen konklusion, floruit skrevet om',replace(v_foedt,'''fødsel''','''erhverv''')||'; UPDATE public.person SET visning_floruit=''1714'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
+    ('en person uden for målet','UPDATE public.person SET visning_foedt=''1713'' WHERE id=-97002','TILLAEG_SKRIVNING_UVENTET')
+  ) x(navn,sql,kode) LOOP
+    PERFORM pg_temp.ts_fejl('visning_trin: '||r.navn,format('SELECT pg_temp.ud_afslut(%L)',r.sql),r.kode);
+  END LOOP;
+  PERFORM pg_temp.ts_fejl('visning_trin: egen titel skrevet om',format('SELECT pg_temp.ud_afslut(%L,NULL,-97011)',
+    v_titel||'; UPDATE public.person SET visning_titel=''grevinde'' WHERE id=-97011'),'TILLAEG_VISNING_AENDRET');
+  -- Modstykket: den afledte visning går igennem, og kontrollen har ikke selv efterladt en skrivning.
+  BEGIN
+    PERFORM pg_temp.ts_tjek('visning_trin: den afledte fødsel går igennem',
+      pg_temp.ud_afslut(v_foedt)->'visning_aendret' @> '[{"person_id":-97011,"felt":"visning_foedt"}]');
+    PERFORM pg_temp.ts_tjek('visning_trin: kontrollen lader den stå',(SELECT visning_foedt='1713' AND NOT EXISTS (SELECT 1 FROM private.tillaeg_udgivelse) FROM public.person WHERE id=-97011));
+    RAISE EXCEPTION USING ERRCODE='P3210';
+  EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+  END;
+  -- Afslutningen kender kun påstande på fakta. Et relationstrin skal have sin egen gren, før det kan bruges, også når målet dækker relationen.
+  BEGIN
+    INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-97197,'person',-97002,'uddannelse');
+    EXECUTE $q$CREATE OR REPLACE FUNCTION private.tillaeg_trin()
+      RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS
+      $t$SELECT 'proeve',1,'private.tillaeg_trin_proeve(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+        ARRAY['relation','assertion','conclusion','citation']$t$$q$;
+    PERFORM pg_temp.ts_fejl('relationstrin: egen relation med påstand',format('SELECT pg_temp.ud_afslut(%L)',v_relation||$q$,
+      a AS (INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,uforanderlig) SELECT 'relation',id,'1740-1750',true FROM r RETURNING id) SELECT 1 FROM a$q$),
+      'TILLAEG_SKRIVNING_UVENTET');
+    -- Relationen har samme id som et faktum hos en anden person. Påstanden på relationen må ikke trække den anden person ind i målet.
+    PERFORM pg_temp.ts_tjek('relationstrin: faktummet tilhører en anden',(SELECT subjekt_type='person' AND subjekt_id=-97002 FROM public.fact WHERE id=-97197)
+      AND NOT EXISTS (SELECT 1 FROM public.relation WHERE id=-97197));
+    PERFORM pg_temp.ts_fejl('relationstrin: relation og faktum med samme id',format('SELECT pg_temp.ud_afslut(%L,%L)',$q$
+      INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (-97197,'person',-97011,'estate',-97031,'ejer');
+      INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('relation',-97197,'1740-1750',true)$q$,
+      $q$SELECT pg_temp.ts_tjek('relationstrin: målet er relationens to ender',private.tillaeg_fortryd_maal($1) @> '{"personer":[-97011],"godser":[-97031]}'
+        AND private.tillaeg_fortryd_maal($1)->'personer'='[-97011]',private.tillaeg_fortryd_maal($1)::text)$q$),'TILLAEG_SKRIVNING_UVENTET');
+    PERFORM pg_temp.ts_fejl('relationstrin: egen relation uden påstand',format('SELECT pg_temp.ud_afslut(%L)',v_relation||' SELECT 1 FROM r'),'TILLAEG_SKRIVNING_UVENTET');
     RAISE EXCEPTION USING ERRCODE='P3210';
   EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
   END;
@@ -1993,7 +2046,7 @@ ALTER FUNCTION public.red_tillaeg_afslut(uuid) RENAME TO ud_afslut_gemt;
 ALTER FUNCTION public.red_apply_reimport_tillaeg(uuid,text,jsonb) RENAME TO ud_trin_gemt;
 \ir ../../db-rls.sql
 ROLLBACK;
-\echo 'OK tillaeg-kerne: udgivelse (8)'
+\echo 'OK tillaeg-kerne: udgivelse (10)'
 \endif
 
 \if :g_ark_faelles
@@ -2027,10 +2080,11 @@ BEGIN
   PERFORM pg_temp.ts_tjek('sikker fejldetalje',coalesce(v_detail,'') !~* 'prøvespire|prydvogter|1713|malurthøj'
     AND (NOT p_uden_detail OR coalesce(v_detail,'')=''));
 END $$;
-CREATE FUNCTION pg_temp.tg_overgang(p_import uuid,p_op text) RETURNS void LANGUAGE plpgsql AS $$
+-- p_preview: fortrydelsens sum fra en tidligere prøvekørsel; uden den regnes den nu.
+CREATE FUNCTION pg_temp.tg_overgang(p_import uuid,p_op text,p_preview text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE v_batch uuid; v_el text:='import-'||p_op||':'||(SELECT import_key FROM private.creation_import WHERE id=p_import);
   v jsonb:=pg_temp.ft_overgang_vaerdi(p_import); v_tryk text:=p_op||':'||gen_random_uuid();
-  v_p text:=CASE WHEN p_op='reverse' THEN public.red_fortryd_import_preview(p_import)->>'preview_sha256' ELSE pg_temp.ft_p(v_tryk) END;
+  v_p text:=CASE WHEN p_op='reverse' THEN coalesce(p_preview,public.red_fortryd_import_preview(p_import)->>'preview_sha256') ELSE pg_temp.ft_p(v_tryk) END;
 BEGIN
   v_batch:=public.red_begin_import_overgang(p_import,pg_temp.ar_autoriser(p_import,jsonb_build_object('import_'||p_op,1),jsonb_build_object(v_el,v),
     v_tryk,false,v_p),pg_temp.ft_m(v_tryk),v_p);
@@ -4460,6 +4514,734 @@ SELECT extract(epoch FROM clock_timestamp()-startet)::numeric(10,3) AS sekunder 
 SELECT pg_temp.ts_tjek('vielse_varighed under 5 sekunder',:sekunder < 5) \g /dev/null
 \echo 'OK tillaeg-kerne: vielse (9)'
 \endif
+
+-- ===== fortryd (opgave 10): skjul, fortrydelse, genåbning og grundlagets egen fortrydelse =====
+\if :g_fortryd
+CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
+-- Hver import har sin egen profil, sine egne poster og sin egen S3-batch. Alle navne, datoer og steder er opdigtede.
+CREATE TEMP TABLE tr_kort(imp text NOT NULL, nr integer PRIMARY KEY, person_id bigint NOT NULL);
+CREATE TEMP TABLE tr_plan(imp text NOT NULL, navn text PRIMARY KEY, fact_id bigint, familie bigint, sted bigint, nr serial);
+CREATE FUNCTION pg_temp.tr_noegle(p_nr integer) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT 'tr-kobling-'||p_nr $$;
+-- En post og en ny persona, som importen selv opretter under rigtig fangst. Personen kobles først af tillæggets eget persontrin.
+CREATE FUNCTION pg_temp.tr_koblinger(p_import text,p_fra integer,p_personer bigint[]) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE b uuid; n integer; v_post jsonb; v_persona uuid;
+BEGIN
+  FOR n IN 1..cardinality(p_personer) LOOP
+    INSERT INTO tf_poster VALUES (p_fra+n-1,p_personer[n],pg_temp.accept_post(p_fra+n-1));
+    INSERT INTO tr_kort VALUES (p_import,p_fra+n-1,p_personer[n]);
+  END LOOP;
+  b:=pg_temp.tg_aabn(pg_temp.tf_id(p_import),'{}',p_import||'-personaer','source_evidence');
+  FOR n IN p_fra..p_fra+cardinality(p_personer)-1 LOOP
+    SELECT post INTO STRICT v_post FROM tf_poster WHERE nr=n;
+    INSERT INTO private.source_persona(source_id,persona_key,created_run_id)
+      VALUES (-990061,pg_temp.tr_noegle(n),(v_post->>'run')::uuid) RETURNING id INTO v_persona;
+    INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+      SELECT v_persona,m.mention_id,'primary',1 FROM private.source_persona_mention m WHERE m.persona_id=(v_post->>'principal')::uuid;
+    UPDATE tf_poster SET post=post||jsonb_build_object('principal',v_persona) WHERE nr=n;
+  END LOOP;
+  PERFORM public.red_finalize_import_batch(b);
+END $$;
+CREATE FUNCTION pg_temp.tr_import(p_import text,p_grundlag text,p_praedikater text[]) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_temp.ar_profil(p_import,-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(p_grundlag,'ny',p_praedikater)));
+  PERFORM pg_temp.ar_import(p_import,p_import);
+END $$;
+CREATE FUNCTION pg_temp.tr_maal(p_import text) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_object(
+    'personer',ARRAY(SELECT person_id FROM tr_kort WHERE imp=p_import UNION SELECT f.person_id FROM tr_plan p JOIN tf_forslag f USING(navn) WHERE p.imp=p_import
+      UNION SELECT m.person_id FROM tr_plan p JOIN public.family_member m ON m.family_id=p.familie WHERE p.imp=p_import ORDER BY 1),
+    'familier',ARRAY(SELECT DISTINCT familie FROM tr_plan WHERE imp=p_import AND familie IS NOT NULL ORDER BY 1),
+    'godser','[]'::jsonb,'organisationer','[]'::jsonb,
+    'steder',ARRAY(SELECT DISTINCT sted FROM tr_plan WHERE imp=p_import AND sted IS NOT NULL ORDER BY 1),
+    'fortolkninger',ARRAY(SELECT f.noegle FROM tr_plan p JOIN tf_forslag f USING(navn) WHERE p.imp=p_import ORDER BY 1))
+$$;
+CREATE FUNCTION pg_temp.tr_payload(p_navn text) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN p.familie IS NULL THEN pg_temp.tf_payload(p_navn,p.fact_id,f.praedikat<>'person.occupation')
+    ELSE jsonb_build_object('family_id',p.familie,'bevis',jsonb_build_object('art','persona','persona_id',pg_temp.tf_persona(9802)),'sted_id',p.sted,
+      'dato',jsonb_build_object('char_from',3,'char_to',14,'date_min','1712-05-04','date_max','1712-05-04','date_qualifier',NULL,'date_certainty',NULL,
+        'date_regel','datolaesning-v1')) END
+  FROM tr_plan p JOIN tf_forslag f USING(navn) WHERE p.navn=p_navn
+$$;
+-- Godkendelse, koblinger, accept og skrivning; hvert element i sin egen batch.
+CREATE FUNCTION pg_temp.tr_skriv(p_import text,p_accept text DEFAULT 'accepteret') RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id(p_import); v_ark jsonb; r record; q jsonb;
+BEGIN
+  v_ark:=pg_temp.tf_ark(i,ARRAY(SELECT navn FROM tr_plan WHERE imp=p_import),NULL,false)||jsonb_build_object(
+    'personer',(SELECT coalesce(jsonb_agg(jsonb_build_object('persona_key',pg_temp.tr_noegle(nr),'person_id',person_id) ORDER BY nr),'[]') FROM tr_kort WHERE imp=p_import),
+    'vielser_i_kilden',(SELECT count(*) FILTER (WHERE f.praedikat='event.marriage') FROM tr_plan p JOIN tf_forslag f USING(navn) WHERE p.imp=p_import
+      HAVING private.import_tillaeg_config(i)->'praedikater' ? 'event.marriage'));
+  PERFORM pg_temp.tf_beslut(i,'godkendelse',p_import,v_ark);
+  FOR r IN SELECT * FROM tr_kort WHERE imp=p_import ORDER BY nr LOOP
+    PERFORM pg_temp.ts_tjek('koblingen er ny',pg_temp.tf_beslut(i,'person',pg_temp.tr_noegle(r.nr),jsonb_build_object('person_id',r.person_id))->>'status'='skrevet');
+  END LOOP;
+  FOR r IN SELECT p.navn,p.familie,f.noegle FROM tr_plan p JOIN tf_forslag f USING(navn) WHERE p.imp=p_import ORDER BY p.nr LOOP
+    q:=pg_temp.tf_accept(i,r.navn);
+    PERFORM pg_temp.ts_tjek('forslagets accept: '||r.navn,q->>'status'=p_accept,q->>'status');
+    PERFORM pg_temp.ts_tjek('oplysningen er skrevet: '||r.navn,pg_temp.tf_beslut(i,CASE WHEN r.familie IS NULL THEN 'faktum' ELSE 'vielse' END,
+      r.noegle::text,pg_temp.tr_payload(r.navn))->>'status'='skrevet');
+  END LOOP;
+END $$;
+CREATE FUNCTION pg_temp.tr_udgiv(p_import text,p_accept text DEFAULT 'accepteret') RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id(p_import);
+BEGIN
+  PERFORM pg_temp.tr_skriv(p_import,p_accept);
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+  RETURN public.red_tillaeg_afslut(i);
+END $$;
+-- De to summer, den endelige fortrydelse bindes til, og kvitteringen. p_preview er prøvekørslens sum.
+CREATE FUNCTION pg_temp.tr_sum(p_import text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT v-'saet' FROM private.import_fortryd_beregn(pg_temp.tf_id(p_import)) v
+$$;
+CREATE FUNCTION pg_temp.tr_fortryd(p_import text,p_preview text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id(p_import); v_sum jsonb;
+BEGIN
+  PERFORM pg_temp.tg_overgang(i,'hide');
+  v_sum:=pg_temp.tr_sum(p_import);
+  PERFORM pg_temp.tg_overgang(i,'reverse',p_preview);
+  RETURN v_sum||jsonb_build_object('kvittering',public.red_tillaeg_afslut(i));
+END $$;
+-- Afvigelserne, når importen er skjult. Fortrydelsen skal give netop dem som DETAIL.
+CREATE FUNCTION pg_temp.tr_afvigelser(p_import text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id(p_import); v jsonb;
+BEGIN
+  PERFORM pg_temp.tg_overgang(i,'hide');
+  v:=pg_temp.tr_sum(p_import)->'afvigelser';
+  IF v<>'[]' THEN
+    PERFORM pg_temp.ts_tjek('skriveren afviser med previewets afvigelser',
+      pg_temp.ts_fejl('fortrydelsen afvises',format('SELECT pg_temp.tg_overgang(%L,%L)',i,'reverse'),'IMPORT_FORTRYD_AFVIGELSE')::jsonb IS NOT DISTINCT FROM v);
+  END IF;
+  RETURN v;
+END $$;
+CREATE FUNCTION pg_temp.tr_status(p_import text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT status FROM private.creation_import WHERE import_key=p_import
+$$;
+-- Hver række i hver tabel i public og private.
+CREATE TEMP TABLE tr_foto(navn text NOT NULL, tabel text NOT NULL, raekke text NOT NULL);
+CREATE FUNCTION pg_temp.tr_fotografer(p_navn text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE r record;
+BEGIN
+  DELETE FROM tr_foto WHERE navn=p_navn;
+  FOR r IN SELECT n.nspname,c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+           WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p') AND NOT c.relispartition LOOP
+    EXECUTE format('INSERT INTO tr_foto SELECT %L,%L,to_jsonb(t)::text FROM %I.%I t',p_navn,
+      CASE WHEN r.nspname='public' THEN r.relname ELSE 'private.'||r.relname END,r.nspname,r.relname);
+  END LOOP;
+END $$;
+-- Tabel til antal nye og forsvundne rækker (en ændret række er begge dele). Tabeller uden forskel er ikke med.
+CREATE FUNCTION pg_temp.tr_forskel(p_foer text,p_efter text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT coalesce(jsonb_object_agg(tabel,jsonb_build_object('nye',nye,'vaek',vaek)),'{}') FROM (
+    SELECT tabel,sum(greatest(d,0)) AS nye,sum(greatest(-d,0)) AS vaek FROM (
+      SELECT tabel,raekke,count(*) FILTER (WHERE navn=p_efter)-count(*) FILTER (WHERE navn=p_foer) AS d
+      FROM tr_foto WHERE navn IN (p_foer,p_efter) GROUP BY tabel,raekke) x WHERE d<>0 GROUP BY tabel) y
+$$;
+
+INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (-990061,'opdigtet kilde til fortrydelsesprøverne');
+INSERT INTO public.person(id,levende,privat,staged) VALUES (-97801,false,false,false),(-97802,false,false,false),(-97803,false,false,false),
+  (-97804,false,false,false),(-97805,false,false,false);
+INSERT INTO public.family(id,type) VALUES (-97821,'vielse');
+INSERT INTO public.family_member(family_id,person_id,rolle,konfidens) VALUES (-97821,-97801,'partner','sikker'),(-97821,-97802,'partner','sikker');
+INSERT INTO public.place(id,navn,type) VALUES (-97831,'Prøvelund','by');
+INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-97811,'person',-97801,'erhverv'),(-97812,'person',-97801,'uddannelse');
+SELECT pg_temp.tl_evidens('fact',-97811,'Kvastbinder',NULL),pg_temp.tl_evidens('fact',-97812,'Penselskolen',NULL) \g /dev/null
+SELECT pg_temp.tf_post(9802,-97802) \g /dev/null
+
+-- Det andet grundlag: en almindelig import, der selv opretter sine personer, og som ingen har rørt siden.
+SELECT pg_temp.ak_alt(971) AS tr_g \gset
+SELECT pg_temp.ak_overgang((:'tr_g'::jsonb->>'import')::uuid,'activate','tr-grund') \g /dev/null
+CREATE TEMP TABLE tr_grund AS SELECT i.id,i.import_key,(:'tr_g'::jsonb#>>'{personer,fk-a}')::bigint AS person,(:'tr_g'::jsonb#>>'{personer,fm-a}')::bigint AS anden
+  FROM private.creation_import i WHERE i.id=(:'tr_g'::jsonb->>'import')::uuid;
+
+SELECT pg_temp.tr_import('tr-a',NULL,ARRAY['person.title','person.occupation','person.death','event.marriage']) \g /dev/null
+SELECT pg_temp.tr_import(k,NULL,ARRAY['person.occupation']) FROM unnest(ARRAY['tr-b','tr-u','tr-kun','tr-s','tr-ene']) k \g /dev/null
+SELECT pg_temp.tr_import(k,import_key,ARRAY['person.occupation']) FROM tr_grund,unnest(ARRAY['tr-g1','tr-g2']) k \g /dev/null
+-- Fristen lukkes her af tiden. Et tillæg må først bygge på et grundlag, når den er lukket.
+UPDATE private.creation_import SET vindue_lukket_at=clock_timestamp(),vindue_lukket_grund='14_dage' WHERE id=(SELECT id FROM tr_grund);
+SELECT pg_temp.tr_koblinger('tr-a',9801,ARRAY[-97801]),pg_temp.tr_koblinger('tr-b',9803,ARRAY[-97801]),pg_temp.tr_koblinger('tr-u',9804,ARRAY[-97801]),
+  pg_temp.tr_koblinger('tr-kun',9805,ARRAY[-97801]),pg_temp.tr_koblinger('tr-s',9806,ARRAY[-97803,-97804]),pg_temp.tr_koblinger('tr-ene',9808,ARRAY[-97805]) \g /dev/null
+SELECT pg_temp.tr_koblinger('tr-g1',9811,ARRAY[person,anden]),pg_temp.tr_koblinger('tr-g2',9813,ARRAY[person]) FROM tr_grund \g /dev/null
+CREATE FUNCTION pg_temp.tr_s3(p_import text,p_forslag text) RETURNS void LANGUAGE sql AS $$ SELECT pg_temp.tf_s3(pg_temp.tf_id(p_import),p_forslag) $$;
+SELECT pg_temp.tr_s3('tr-a',$q$SELECT pg_temp.tf_forslag('a-titel',9801,'person.title','"baron"'),pg_temp.tf_forslag('a-nyt',9801,'person.occupation','"Penselpasser"'),
+    pg_temp.tf_forslag('a-paastand',9801,'person.occupation','"Kvastkløver"'),pg_temp.tf_forslag('a-doed',9801,'person.death','"1764"'),
+    pg_temp.tf_forslag('a-vielse',9801,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}')$q$),
+  pg_temp.tr_s3('tr-b',$q$SELECT pg_temp.tf_forslag('b-bygger',9803,'person.occupation','"Penselmester"')$q$),
+  pg_temp.tr_s3('tr-u',$q$SELECT pg_temp.tf_forslag('u-nyt',9804,'person.occupation','"Mosevogter"')$q$),
+  pg_temp.tr_s3('tr-kun',$q$SELECT pg_temp.tf_forslag('kun-nyt',9805,'person.occupation','"Blysliber"')$q$),
+  pg_temp.tr_s3('tr-s',$q$SELECT pg_temp.tf_forslag('s-en',9806,'person.occupation','"Kiselmager"'),pg_temp.tf_forslag('s-to',9807,'person.occupation','"Koglekløver"')$q$),
+  pg_temp.tr_s3('tr-ene',$q$SELECT pg_temp.tf_forslag('ene',9808,'person.occupation','"Kvistemager"')$q$),
+  pg_temp.tr_s3('tr-g1',$q$SELECT pg_temp.tf_forslag('g1-en',9811,'person.occupation','"Spirevogter"'),pg_temp.tf_forslag('g1-to',9812,'person.occupation','"Barkmaler"')$q$),
+  pg_temp.tr_s3('tr-g2',$q$SELECT pg_temp.tf_forslag('g2-en',9813,'person.occupation','"Løvsanker"')$q$) \g /dev/null
+INSERT INTO tr_plan(imp,navn,fact_id,familie,sted) VALUES ('tr-a','a-titel',NULL,NULL,NULL),('tr-a','a-nyt',NULL,NULL,NULL),('tr-a','a-paastand',-97811,NULL,NULL),
+  ('tr-a','a-doed',NULL,NULL,NULL),('tr-a','a-vielse',NULL,-97821,-97831),('tr-b','b-bygger',NULL,NULL,NULL),('tr-u','u-nyt',NULL,NULL,NULL),
+  ('tr-kun','kun-nyt',NULL,NULL,NULL),('tr-s','s-en',NULL,NULL,NULL),('tr-s','s-to',NULL,NULL,NULL),('tr-ene','ene',NULL,NULL,NULL),
+  ('tr-g1','g1-en',NULL,NULL,NULL),('tr-g1','g1-to',NULL,NULL,NULL),('tr-g2','g2-en',NULL,NULL,NULL);
+-- Fixturhjælperne indsætter en identitet uden hændelse; modstykket skal findes før COMMIT.
+INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
+SELECT s.source_persona_id,s.canonical_person_id,s.decision_status,s.version,s.evidence,s.decided_by,s.decided_by_name,s.decided_at
+FROM private.source_persona_identity s WHERE NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event e WHERE e.source_persona_id=s.source_persona_id);
+COMMIT;
+SET request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
+
+-- Gæsten læser over sin egen forbindelse gennem de almindelige kald. Venter et af dem på en lås, giver det fejl efter 200 ms.
+SELECT extensions.dblink_connect('tr_gaest',format('dbname=%s port=%s host=%s user=%s',current_database(),current_setting('port'),
+  split_part(current_setting('unix_socket_directories'),',',1),session_user)) \g /dev/null
+SELECT extensions.dblink_exec('tr_gaest','SET lock_timeout=''200ms'''),extensions.dblink_exec('tr_gaest','SET statement_timeout=''10s'''),
+  extensions.dblink_exec('tr_gaest','SET ROLE anon') \g /dev/null
+CREATE FUNCTION pg_temp.tr_gaest(p_person bigint) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT j FROM extensions.dblink('tr_gaest',format($q$SELECT jsonb_build_object('rolle',current_user,
+    'person',(SELECT to_jsonb(p) FROM public.person p WHERE id=%1$s),'fakta',(SELECT jsonb_agg(f ORDER BY id) FROM public.fact f WHERE subjekt_type='person' AND subjekt_id=%1$s),
+    'paastande',(SELECT jsonb_agg(a.vaerdi_tekst ORDER BY a.id) FROM public.assertion a JOIN public.fact f ON a.target_type='fact' AND a.target_id=f.id
+      WHERE f.subjekt_type='person' AND f.subjekt_id=%1$s),
+    'opslag',(SELECT jsonb_agg(x) FROM public.public_person_facts(ARRAY[%1$s]::bigint[]) x),'kreds',public.public_person_kreds(%1$s),
+    'familie',(SELECT jsonb_agg(m) FROM public.family_member m WHERE person_id=%1$s))$q$,p_person)) d(j jsonb)
+$$;
+-- Tabellerne, en hel tur må efterlade spor i. Alt andet i public og private skal være ens række for række.
+CREATE FUNCTION pg_temp.tr_spor(p_foer text,p_efter text,p_foerste boolean,p_kort boolean DEFAULT true) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v jsonb:=pg_temp.tr_forskel(p_foer,p_efter); v_vil text[]:=ARRAY['change_set','private.creation_import','private.creation_import_batch',
+  'private.creation_import_fortrydelse','private.creation_import_fortrydelse_raekke','private.creation_import_write','private.reimport_authorization',
+  'private.reimport_batch','private.reimport_event'];
+BEGIN
+  IF p_kort THEN v_vil:=v_vil||ARRAY['private.creation_import_disposition','private.creation_import_godkendelse']; END IF;
+  IF p_foerste THEN v_vil:=v_vil||ARRAY['private.interpretation','private.interpretation_observation']; END IF;
+  PERFORM pg_temp.ts_tjek('kun skelet, revision og importens egne kontroltabeller har fået rækker',
+    (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(v) k)=(SELECT array_agg(k ORDER BY k COLLATE "C") FROM unnest(v_vil) k),v::text);
+  -- Den ene ændrede række er importens egen; intet andet er rettet eller fjernet.
+  PERFORM pg_temp.ts_tjek('kun importens egen række er ændret',NOT EXISTS (SELECT 1 FROM jsonb_each(v) e
+    WHERE (e.value->>'vaek')::integer<>CASE WHEN e.key='private.creation_import' THEN 1 ELSE 0 END),v::text);
+  PERFORM pg_temp.ts_tjek('tabellerne har klassen skelet eller audit, eller er kontroltabeller',NOT EXISTS (
+    SELECT 1 FROM unnest(v_vil) t LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=t
+    WHERE coalesce(k.klasse,'kontrol') NOT IN ('skelet','audit','kontrol')
+      OR (k.klasse IS NULL AND t NOT IN ('private.creation_import','private.creation_import_batch','private.creation_import_write'))));
+END $$;
+
+-- ----- fortryd_rundtur, fortryd_forventning og fortryd_laesere -----
+-- En ejerrelation med samme id som det faktum, tillægget lægger en påstand på. Dens evidens må fortrydelsen ikke røre.
+INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw) VALUES (-97811,'person',-97801,'estate',-97031,'ejer','1740-1750');
+SELECT pg_temp.tl_evidens('relation',-97811,'1740-1750',NULL) \g /dev/null
+SELECT pg_temp.tr_fotografer('foer') \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'udgiv',pg_temp.tr_maal('tr-a')) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tr_udgiv('tr-a') \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('tillægget udfylder dødsåret og ægteskabets årsspænd og giver titlen',
+  (SELECT visning_titel='baron' AND visning_doed='1764' FROM public.person WHERE id=-97801)
+  AND (SELECT visning_floruit='1712' FROM public.person WHERE id=-97802)) \g /dev/null
+-- Ægtefællen står ikke i målet; hun følger med familien, når det foldes ud (private.tillaeg_maalraekker).
+SELECT pg_temp.ts_tjek('fortrydelsens mål er udgivelsens, også ægteskabets sted',
+  private.tillaeg_fortryd_maal(pg_temp.tf_id('tr-a'))=jsonb_set(pg_temp.tr_maal('tr-a'),'{personer}','[-97801]'),
+  private.tillaeg_fortryd_maal(pg_temp.tf_id('tr-a'))::text) \g /dev/null
+SELECT pg_temp.tr_fotografer('udgivet'),pg_temp.tr_gaest(-97801) AS tr_set \gset
+SELECT pg_temp.ts_tjek('gæsten ser tillæggets oplysninger',:'tr_set'::jsonb->>'rolle'='anon'
+  AND :'tr_set'::jsonb->'paastande' @> '["Kvastbinder","Penselpasser","Kvastkløver","baron"]' AND :'tr_set'::jsonb#>>'{person,visning_doed}'='1764') \g /dev/null
+-- Prøvekørslen.
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tr_fortryd('tr-a') AS tr_1 \gset
+ROLLBACK;
+-- Den endelige kørsel. Imens læser gæsten videre uden at vente og ser den udgivne tilstand.
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.ts_tjek('gæsten læser, mens låsene er taget',pg_temp.tr_gaest(-97801)=:'tr_set'::jsonb) \g /dev/null
+SELECT pg_temp.tr_fortryd('tr-a',:'tr_1'::jsonb->>'preview_sha256') AS tr_2 \gset
+SELECT pg_temp.ts_tjek('gæsten læser, mens rækkerne er slettet, men ikke gemt',pg_temp.tr_gaest(-97801)=:'tr_set'::jsonb) \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('prøvekørslen og den endelige kørsel har de samme to summer og ingen afvigelser',
+  :'tr_1'::jsonb-'kvittering'=:'tr_2'::jsonb-'kvittering' AND :'tr_1'::jsonb->'afvigelser'='[]' AND :'tr_1'::jsonb ?& ARRAY['preview_sha256','saet_sha256']) \g /dev/null
+SELECT pg_temp.ts_tjek('kvitteringen tæller hver slettet oplysning og nævner de felter, der skiftede',
+  :'tr_2'::jsonb#>'{kvittering,antal}' @> '{"fact":4,"assertion":5,"citation":5,"conclusion":4,"private.source_persona_identity":1,"private.source_persona_identity_event":1,"private.interpretation_promotion":5}'
+  AND (SELECT count(*)=3 FROM jsonb_array_elements(:'tr_2'::jsonb#>'{kvittering,visning_aendret}'))
+  AND :'tr_2'::jsonb#>'{kvittering,visning_aendret}' @> '[{"person_id":-97802,"felt":"visning_floruit"},{"person_id":-97801,"felt":"visning_doed"},{"person_id":-97801,"felt":"visning_titel"}]',
+  :'tr_2'::jsonb->>'kvittering') \g /dev/null
+SELECT pg_temp.tr_fotografer('efter') \g /dev/null
+SELECT pg_temp.tr_spor('foer','efter',true) \g /dev/null
+CREATE FUNCTION pg_temp.tr_forslag_ok(p_import text) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT count(*)>0 AND bool_and(c.status='accepted' AND c.version=2) FROM tr_plan p JOIN tf_forslag f USING(navn)
+    JOIN private.interpretation_current c ON c.interpretation_key=f.noegle WHERE p.imp=p_import
+$$;
+SELECT pg_temp.ts_tjek('forslagene er stadig accepterede, og kopierne dækker alt det slettede',pg_temp.tr_forslag_ok('tr-a')
+  AND (SELECT count(*)=25 FROM private.creation_import_fortrydelse_raekke) AND pg_temp.tr_status('tr-a')='fortrudt') \g /dev/null
+-- Genåbning, nyt ark og ny udgivelse på de samme forslag.
+SELECT public.red_genaabn_import(pg_temp.tf_id('tr-a')) \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'udgiv',pg_temp.tr_maal('tr-a')) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tr_udgiv('tr-a','genbrugt') \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('gæsten ser det samme som efter første udgivelse',
+  (pg_temp.tr_gaest(-97801)->'paastande')=:'tr_set'::jsonb->'paastande' AND pg_temp.tr_gaest(-97801)->'person'=:'tr_set'::jsonb->'person') \g /dev/null
+-- En fremmed relation med samme id som tillæggets eget faktum peger ikke på det.
+CREATE FUNCTION pg_temp.tr_egen(p_navn text,p_tabel text) RETURNS bigint LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN p_tabel='assertion' THEN a.id ELSE a.target_id END FROM tf_forslag f JOIN private.interpretation i ON i.interpretation_key=f.noegle
+    JOIN private.interpretation_promotion p ON p.interpretation_id=i.id AND p.target_type='assertion' JOIN public.assertion a ON a.id=p.target_id WHERE f.navn=p_navn
+$$;
+INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw)
+  SELECT pg_temp.tr_egen('a-nyt','fact'),'person',-97801,'estate',-97031,'ejer','1751-1752';
+SELECT pg_temp.tl_evidens('relation',pg_temp.tr_egen('a-nyt','fact'),'1751-1752',NULL) \g /dev/null
+SELECT pg_temp.tr_fotografer('foer2') \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tr_fortryd('tr-a') \g /dev/null
+COMMIT;
+SELECT pg_temp.tr_fotografer('efter2') \g /dev/null
+-- Forslagene var accepterede før anden tur, så de har ingen nye versioner. De to rækker om relationen er prøvens egne.
+SELECT pg_temp.ts_tjek('anden fortrydelse fjerner præcis det, anden udgivelse skrev',NOT EXISTS (
+  SELECT 1 FROM jsonb_each(pg_temp.tr_forskel('efter','efter2')) e
+  WHERE e.key IN ('fact','person','family','family_member','place','narrative','private.interpretation','private.interpretation_observation','private.interpretation_promotion',
+    'private.source_persona_identity','private.source_persona_identity_event')
+    OR (e.key IN ('relation','assertion','citation','conclusion') AND e.value<>'{"nye":1,"vaek":0}')
+    OR (e.key NOT IN ('relation','assertion','citation','conclusion') AND (e.value->>'vaek')::integer<>CASE WHEN e.key='private.creation_import' THEN 1 ELSE 0 END)),
+  pg_temp.tr_forskel('efter','efter2')::text) \g /dev/null
+SELECT pg_temp.ts_tjek('relationerne med samme id som et faktum har stadig deres evidens',
+  (SELECT count(*)=2 AND bool_and(valgt_assertion_id IS NOT NULL) FROM public.conclusion c JOIN public.relation r ON c.target_type='relation' AND c.target_id=r.id
+   WHERE r.subjekt_type='person' AND r.subjekt_id=-97801)) \g /dev/null
+\echo 'OK fortryd_rundtur'
+\echo 'OK fortryd_forventning'
+\echo 'OK fortryd_laesere'
+
+-- ----- fortryd_kun_forberedt -----
+SELECT pg_temp.tr_fotografer('foer') \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-kun'),'fortryd') \g /dev/null
+SELECT pg_temp.ts_tjek('tillægget er kun forberedt',pg_temp.tr_status('tr-kun')='delvist skrevet',pg_temp.tr_status('tr-kun')),
+  pg_temp.ts_fejl('et tillæg, der ikke er udgivet, kan ikke skjules',format('SELECT pg_temp.tg_overgang(%L,%L)',pg_temp.tf_id('tr-kun'),'hide'),'IMPORT_STATUS_UGYLDIG'),
+  pg_temp.ts_fejl('afslutningen kræver, at tillægget er fortrudt',format('SELECT public.red_tillaeg_afslut(%L)',pg_temp.tf_id('tr-kun')),'TILLAEG_IKKE_FAERDIG') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-kun'),'reverse') \g /dev/null
+SELECT pg_temp.ts_tjek('der var intet at slette',public.red_tillaeg_afslut(pg_temp.tf_id('tr-kun'))='{"antal":{},"visning_aendret":[]}') \g /dev/null
+COMMIT;
+SELECT pg_temp.tr_fotografer('efter') \g /dev/null
+SELECT pg_temp.ts_tjek('fortrudt uden at røre bogens lag eller de offentlige tabeller',pg_temp.tr_status('tr-kun')='fortrudt'
+  AND (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(pg_temp.tr_forskel('foer','efter')) k)=ARRAY['change_set','private.creation_import',
+    'private.creation_import_batch','private.creation_import_fortrydelse','private.creation_import_write','private.reimport_authorization',
+    'private.reimport_batch','private.reimport_event'],pg_temp.tr_forskel('foer','efter')::text) \g /dev/null
+\echo 'OK fortryd_kun_forberedt'
+
+-- ----- fortryd_skjul_alene -----
+-- En forældet visning, som tillægget ikke rører: ægtefællen får kun nyt årsspænd. Afslutningens genberegning må ikke rette den i forbifarten.
+CREATE FUNCTION pg_temp.tr_foraeldet(p_person bigint,p_vaerdi text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('session_replication_role','replica',true);
+  UPDATE public.person SET visning_efternavn=p_vaerdi WHERE id=p_person;
+  PERFORM set_config('session_replication_role','origin',true);
+END $$;
+SELECT pg_temp.tr_foraeldet(-97802,'Forældet') \g /dev/null
+SELECT public.red_genaabn_import(pg_temp.tf_id('tr-a')) \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'udgiv',pg_temp.tr_maal('tr-a')) \g /dev/null
+SELECT pg_temp.tr_udgiv('tr-a','genbrugt') \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('afslutningens genberegning er rullet tilbage',(SELECT visning_efternavn='Forældet' AND visning_floruit='1712' FROM public.person WHERE id=-97802)) \g /dev/null
+SELECT pg_temp.tr_foraeldet(-97802,NULL) \g /dev/null
+SELECT pg_temp.tr_fotografer('foer'),pg_temp.tr_gaest(-97801) AS tr_set \gset
+CREATE FUNCTION pg_temp.tr_uroert(p_navn text,p_import text,p_status text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_temp.tr_fotografer('nu');
+  PERFORM pg_temp.ts_tjek(p_navn||': intet er gemt',pg_temp.tr_forskel('foer','nu')='{}' AND pg_temp.tr_status(p_import)=p_status
+    AND NOT EXISTS (SELECT 1 FROM private.tillaeg_udgivelse),pg_temp.tr_forskel('foer','nu')::text);
+END $$;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'hide') \g /dev/null
+SELECT pg_temp.ts_fejl('afslutningen godtager ikke et skjult tillæg',format('SELECT public.red_tillaeg_afslut(%L)',pg_temp.tf_id('tr-a')),'TILLAEG_IKKE_FAERDIG') \g /dev/null
+\set ON_ERROR_STOP off
+COMMIT;
+\set tr_fejl :LAST_ERROR_MESSAGE
+\set ON_ERROR_STOP on
+SELECT pg_temp.ts_tjek('skjul alene kan ikke gemmes',:'tr_fejl'='TILLAEG_UDGIVELSE_UFULDSTAENDIG',:'tr_fejl'),pg_temp.tr_uroert('skjul alene','tr-a','publiceret') \g /dev/null
+\echo 'OK fortryd_skjul_alene'
+
+-- ----- fortryd_afbrudt -----
+-- Et andet kald holder ægteskabets sted. Låsekaldet er da midt i MAAL, det sidste trin.
+SELECT extensions.dblink_connect('tr_holder',format('dbname=%s port=%s host=%s user=%s',current_database(),current_setting('port'),
+  split_part(current_setting('unix_socket_directories'),',',1),session_user)) \g /dev/null
+CREATE FUNCTION pg_temp.tr_laas_optaget(p_sql text,p_trin text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_kode text; v_detail text; v_state text; i uuid:=pg_temp.tf_id('tr-a'); v_profiler jsonb:=pg_temp.ar_profiler(i);
+BEGIN
+  PERFORM extensions.dblink_exec('tr_holder','BEGIN'),extensions.dblink_exec('tr_holder',format('DO $x$ BEGIN PERFORM %s; END $x$',substr(p_sql,8)));
+  -- Kaldet skal være det første i sin transaktion; derfor over den anden forbindelse.
+  BEGIN
+    PERFORM x FROM extensions.dblink(format('dbname=%s port=%s host=%s user=%s options=''-c request.jwt.claim.sub=%s''',current_database(),current_setting('port'),
+      split_part(current_setting('unix_socket_directories'),',',1),session_user,'11000000-0000-0000-0000-00000000ca03'),
+      format('SELECT public.red_tillaeg_laas(%L,%L,%L,NULL,NULL,NULL)',i,'fortryd',v_profiler)) d(x jsonb);
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_kode=MESSAGE_TEXT,v_detail=PG_EXCEPTION_DETAIL,v_state=RETURNED_SQLSTATE;
+  END;
+  PERFORM extensions.dblink_exec('tr_holder','ROLLBACK');
+  PERFORM pg_temp.ts_tjek('låsen er optaget og kan prøves igen: '||p_trin,v_kode='TILLAEG_LAAS_OPTAGET' AND v_state='55P03' AND v_detail=p_trin,
+    concat_ws(' ',v_kode,v_state,v_detail));
+END $$;
+SELECT pg_temp.tr_laas_optaget('SELECT 1 FROM public.place WHERE id=-97831 FOR UPDATE','MAAL') \g /dev/null
+SELECT pg_temp.tr_uroert('afbrudt låsning','tr-a','publiceret') \g /dev/null
+SELECT pg_temp.tr_laas_optaget('SELECT 1 FROM public.person WHERE id=-97802 FOR UPDATE','P11') \g /dev/null
+SELECT pg_temp.tr_uroert('afbrudt låsning af en person','tr-a','publiceret') \g /dev/null
+-- Skjult og afbrudt, før fortrydelsen er skrevet: programmet dør, og COMMIT kommer aldrig igennem.
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'hide') \g /dev/null
+\set ON_ERROR_STOP off
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'reverse',repeat('0',64)) \g /dev/null
+\set tr_fejl :LAST_ERROR_MESSAGE
+COMMIT;
+\set ON_ERROR_STOP on
+SELECT pg_temp.ts_tjek('en forkert sum afvises',:'tr_fejl'='IMPORT_FORTRYD_PREVIEW_AENDRET',:'tr_fejl'),pg_temp.tr_uroert('fejl efter skjul','tr-a','publiceret') \g /dev/null
+SELECT pg_temp.ts_tjek('tillægget er stadig læsbart for gæsten',pg_temp.tr_gaest(-97801)=:'tr_set'::jsonb) \g /dev/null
+\echo 'OK fortryd_afbrudt'
+
+-- ----- fortryd_kontroller -----
+-- Fortrydelsen må kun fjerne tillæggets eget. Ændres grundlaget i samme transaktion, stopper afslutningen.
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'hide') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'reverse') \g /dev/null
+INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',-97801,'erhverv');
+SELECT pg_temp.ts_fejl('noget andet end tillægget er ændret',format('SELECT public.red_tillaeg_afslut(%L)',pg_temp.tf_id('tr-a')),'TILLAEG_GRUNDLAG_ROERT') \g /dev/null
+ROLLBACK;
+-- Et vist felt, tillægget ikke selv leverer, må ikke skifte. Her er cachen forældet, og sletningen af tillæggets konklusioner regner den om.
+SELECT pg_temp.tr_foraeldet(-97801,'Forældet') \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'hide') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'reverse') \g /dev/null
+SELECT pg_temp.ts_tjek('sletningen regnede cachen om',(SELECT visning_efternavn IS NULL FROM public.person WHERE id=-97801)),
+  pg_temp.ts_fejl('en andens visning er ændret',format('SELECT public.red_tillaeg_afslut(%L)',pg_temp.tf_id('tr-a')),'TILLAEG_VISNING_AENDRET') \g /dev/null
+ROLLBACK;
+SELECT pg_temp.tr_foraeldet(-97801,NULL) \g /dev/null
+SELECT pg_temp.tr_uroert('kontrollerne','tr-a','publiceret') \g /dev/null
+\echo 'OK fortryd_kontroller'
+
+-- ----- fortryd_redaktoer_valgte -----
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_fortryd('tr-a')-'kvittering' AS tr_1 \gset
+ROLLBACK;
+SELECT c.valgt_assertion_id AS tr_valgt FROM public.conclusion c WHERE target_type='fact' AND target_id=-97811 \gset
+SELECT public.red_set_konklusion(pg_temp.tr_egen('a-paastand','assertion')) \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_afvigelser('tr-a') AS tr_afv \gset
+SELECT pg_temp.ts_tjek('kun redaktørens konklusion spærrer',jsonb_array_length(:'tr_afv')=1 AND :'tr_afv'::jsonb @>
+  '[{"art":"INDGAAENDE_FK","fra_tabel":"conclusion","til_tabel":"assertion","fremmednoegle":"conclusion_valgt_assertion_id_fkey"}]',:'tr_afv') \g /dev/null
+SELECT pg_temp.ts_fejl('ændringen siden prøvekørslen opdages på summen',format('SELECT pg_temp.tg_overgang(%L,%L,%L)',pg_temp.tf_id('tr-a'),'reverse',
+  :'tr_1'::jsonb->>'preview_sha256'),'IMPORT_FORTRYD_PREVIEW_AENDRET') \g /dev/null
+ROLLBACK;
+SELECT public.red_set_konklusion(:tr_valgt) \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.ts_tjek('når valget er flyttet, er summerne prøvekørslens',pg_temp.tr_fortryd('tr-a',:'tr_1'::jsonb->>'preview_sha256')-'kvittering'=:'tr_1'::jsonb) \g /dev/null
+ROLLBACK;
+\echo 'OK fortryd_redaktoer_valgte'
+
+-- ----- frist_egne_raekker -----
+SELECT public.red_set_konklusion((public.red_tilfoej_oplysning(-97812,'Kvastskolen',p_kilde_fritekst=>'opdigtet')->>'assertion_id')::bigint) \g /dev/null
+SELECT pg_temp.ts_tjek('arbejde på et andet faktum hos samme person lukker ikke fristen',
+  public.red_luk_import_vindue(pg_temp.tf_id('tr-a')) @> '{"lukket":false,"registreret":false,"status":"publiceret"}') \g /dev/null
+-- Afvigelserne efter en ændring i samme transaktion som låsekaldet; ændringen rulles tilbage igen.
+CREATE FUNCTION pg_temp.tr_efter(p_navn text,p_import text,p_sql text,p_afvigelser jsonb) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v jsonb;
+BEGIN
+  BEGIN
+    IF p_sql IS NOT NULL THEN EXECUTE p_sql; END IF;
+    PERFORM set_config('app.change_set_id','',true);
+    v:=pg_temp.tr_afvigelser(p_import);
+    RAISE EXCEPTION USING ERRCODE='P3210';
+  EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+  END;
+  PERFORM pg_temp.ts_tjek(p_navn,jsonb_array_length(v)=jsonb_array_length(p_afvigelser) AND v @> p_afvigelser,v::text);
+END $$;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_efter('redaktørens arbejde på et andet faktum spærrer ikke','tr-a',NULL,'[]'),
+  -- En ny påstand på tillæggets faktum lukker ikke fristen, for ingen af tillæggets rækker er ændret; henvisningen spærrer selv.
+  pg_temp.tr_efter('en ny påstand på tillæggets faktum spærrer','tr-a',format('SELECT public.red_tilfoej_oplysning(%s,%L,p_kilde_fritekst=>%L)',
+    pg_temp.tr_egen('a-nyt','fact'),'Penselholder','opdigtet'),'[{"art":"INDGAAENDE_POLYMORF","fra_tabel":"assertion","til_tabel":"fact"}]'),
+  pg_temp.tr_efter('redaktørens valg på tillæggets faktum lukker fristen','tr-a',format('SELECT public.red_set_konklusion(%s)',pg_temp.tr_egen('a-nyt','assertion')),
+    '[{"art":"VINDUE_LUKKET","grund":"fremmed_aendring"},{"art":"INDHOLD_AENDRET","tabel":"conclusion"}]') \g /dev/null
+\echo 'OK frist_egne_raekker'
+
+-- ----- fortryd_frist_udloebet og fortryd_redaktoer_kobling -----
+-- Samme kode og samme afvigelse som en almindelig import, også når lukningen er registreret (grundlaget tr_grund prøves nedenfor).
+SELECT pg_temp.tr_efter('14 dage efter udgivelsen er fristen gået','tr-a',
+    format('UPDATE private.creation_import SET publiceret_at=publiceret_at-interval ''14 days'' WHERE id=%L',pg_temp.tf_id('tr-a')),'[{"art":"VINDUE_LUKKET","grund":"14_dage"}]'),
+  pg_temp.tr_efter('13 dage og 23 timer efter er den åben','tr-a',
+    format('UPDATE private.creation_import SET publiceret_at=publiceret_at-interval ''13 days 23 hours'' WHERE id=%L',pg_temp.tf_id('tr-a')),'[]'),
+  pg_temp.tr_efter('en registreret lukning gælder, også når tiden ikke er gået','tr-a',
+    format('UPDATE private.creation_import SET vindue_lukket_at=clock_timestamp(),vindue_lukket_grund=''fremmed_aendring'' WHERE id=%L',pg_temp.tf_id('tr-a')),
+    '[{"art":"VINDUE_LUKKET","grund":"fremmed_aendring"}]') \g /dev/null
+SELECT pg_temp.tr_efter('redaktøren har flyttet en af tillæggets koblinger','tr-a',
+  format('SELECT public.red_afgoer_source_persona(%L,1,''same'',-97803,''Opdigtet ny afgørelse'')',pg_temp.tf_persona(9801)),
+  jsonb_build_array(jsonb_build_object('art','INDHOLD_AENDRET','tabel','private.source_persona_identity','pk',jsonb_build_object('source_persona_id',pg_temp.tf_persona(9801))))) \g /dev/null
+ROLLBACK;
+\echo 'OK fortryd_frist_udloebet'
+\echo 'OK fortryd_redaktoer_kobling'
+
+-- ----- fortryd_raekkefoelge -----
+-- tr-b lægger en påstand på det faktum, tr-a oprettede; tr-u skriver sit eget faktum på samme person.
+UPDATE tr_plan SET fact_id=pg_temp.tr_egen('a-nyt','fact') WHERE navn='b-bygger';
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-b'),'udgiv',pg_temp.tr_maal('tr-b')) \g /dev/null
+SELECT pg_temp.tr_udgiv('tr-b') \g /dev/null
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-u'),'udgiv',pg_temp.tr_maal('tr-u')) \g /dev/null
+SELECT pg_temp.tr_udgiv('tr-u') \g /dev/null
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_efter('det første tillæg kan ikke fortrydes, mens det andet bygger på det','tr-a',NULL,jsonb_build_array(jsonb_build_object('art','INDGAAENDE_POLYMORF',
+  'fra_tabel','assertion','til_tabel','fact','fra_pk',jsonb_build_object('id',pg_temp.tr_egen('b-bygger','assertion'))))) \g /dev/null
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-b'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_fortryd('tr-b') \g /dev/null
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_fortryd('tr-a') \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('i omvendt rækkefølge går det, og et uafhængigt tillæg på samme person står',
+  pg_temp.tr_status('tr-a')='fortrudt' AND pg_temp.tr_status('tr-b')='fortrudt' AND pg_temp.tr_status('tr-u')='publiceret'
+  AND pg_temp.tr_gaest(-97801)->'paastande' @> '["Kvastbinder","Mosevogter"]' AND NOT pg_temp.tr_gaest(-97801)->'paastande' ?| ARRAY['Penselpasser','Penselmester','baron']) \g /dev/null
+\echo 'OK fortryd_raekkefoelge'
+
+-- ----- grundlag_skjul_genudgiv -----
+CREATE FUNCTION pg_temp.tr_g(p_felt text DEFAULT 'person') RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT CASE p_felt WHEN 'person' THEN person ELSE anden END FROM tr_grund $$;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-g1'),'udgiv',pg_temp.tr_maal('tr-g1')) \g /dev/null
+SELECT pg_temp.tr_udgiv('tr-g1') \g /dev/null
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-g2'),'udgiv',pg_temp.tr_maal('tr-g2')) \g /dev/null
+SELECT pg_temp.tr_udgiv('tr-g2') \g /dev/null
+COMMIT;
+SELECT pg_temp.tr_gaest(pg_temp.tr_g()) AS tr_set \gset
+SELECT pg_temp.ts_tjek('gæsten ser begge tillægs oplysninger på grundlagets person',:'tr_set'::jsonb->'paastande' @> '["Spirevogter","Løvsanker"]',:'tr_set') \g /dev/null
+BEGIN;
+SELECT pg_temp.ak_overgang(id,'hide','tr-grund-skjul') FROM tr_grund \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('skjules grundlaget, ser gæsten hverken personen eller tillæggenes oplysninger om den',
+  pg_temp.tr_gaest(pg_temp.tr_g())->>'person' IS NULL AND pg_temp.tr_gaest(pg_temp.tr_g())->>'fakta' IS NULL AND pg_temp.tr_gaest(pg_temp.tr_g())->>'paastande' IS NULL
+  AND pg_temp.tr_gaest(pg_temp.tr_g())->>'opslag' IS NULL AND pg_temp.tr_status('tr-g1')='publiceret',pg_temp.tr_gaest(pg_temp.tr_g())::text) \g /dev/null
+-- Et tillæg kan fortrydes, også mens grundlaget er skjult.
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-g2'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_fortryd('tr-g2') \g /dev/null
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.ak_overgang(id,'activate','tr-grund-igen') FROM tr_grund \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('udgives grundlaget igen, følger tillæggenes oplysninger med',pg_temp.tr_gaest(pg_temp.tr_g())=:'tr_set'::jsonb,
+  pg_temp.tr_gaest(pg_temp.tr_g())::text) \g /dev/null
+\echo 'OK grundlag_skjul_genudgiv'
+
+-- ----- fortryd_grundlag -----
+-- Grundlagets fortrydelse, skjult og regnet for sig selv. Er der afvigelser, skal skriveren afvise med netop dem.
+CREATE FUNCTION pg_temp.tr_grund_afvigelser(p_aabn boolean DEFAULT true) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v jsonb; i uuid:=(SELECT id FROM tr_grund);
+BEGIN
+  BEGIN
+    -- Et tillæg kræver, at grundlagets frist er lukket. Vejen til at fortryde grundlaget findes derfor kun, når den er åbnet igen.
+    IF p_aabn THEN UPDATE private.creation_import SET vindue_lukket_at=NULL,vindue_lukket_grund=NULL WHERE id=i; END IF;
+    PERFORM set_config('app.change_set_id','',true);
+    PERFORM pg_temp.tg_overgang(i,'hide');
+    v:=private.import_fortryd_beregn(i)->'afvigelser';
+    IF v<>'[]' THEN
+      PERFORM pg_temp.ts_tjek('skriveren afviser grundlaget med de samme afvigelser',
+        pg_temp.ts_fejl('grundlaget kan ikke fortrydes',format('SELECT pg_temp.tg_overgang(%L,%L)',i,'reverse'),'IMPORT_FORTRYD_AFVIGELSE')::jsonb=v);
+    END IF;
+    RAISE EXCEPTION USING ERRCODE='P3210';
+  EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+  END;
+  RETURN v;
+END $$;
+CREATE FUNCTION pg_temp.tr_foerst(p_afvigelser jsonb) RETURNS text[] LANGUAGE sql AS $$
+  SELECT coalesce(array_agg((e->>'import_key')||':'||(e->>'kort') ORDER BY nr),'{}') FROM jsonb_array_elements(p_afvigelser) WITH ORDINALITY x(e,nr) WHERE e->>'art'='TILLAEG_FORTRYD_FOERST'
+$$;
+CREATE FUNCTION pg_temp.tr_kortfri(p_afvigelser jsonb) RETURNS boolean LANGUAGE sql AS $$
+  SELECT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_afvigelser) e WHERE e->>'fremmednoegle'='creation_import_disposition_person_id_fkey')
+$$;
+SELECT pg_temp.ts_tjek('er grundlagets frist lukket, afvises det med samme kode og afvigelse som tillægget',
+  pg_temp.tr_grund_afvigelser(false) @> '[{"art":"VINDUE_LUKKET","grund":"14_dage"}]' AND NOT pg_temp.tr_grund_afvigelser() @> '[{"art":"VINDUE_LUKKET"}]') \g /dev/null
+SELECT pg_temp.tr_grund_afvigelser() AS tr_afv \gset
+SELECT pg_temp.ts_tjek('begge tillæg skal fortrydes først, og koden nævner dem med navn',
+  (SELECT array_agg(x ORDER BY x) FROM unnest(pg_temp.tr_foerst(:'tr_afv')) x)=ARRAY['tr-g1:2','tr-g2:1'] AND pg_temp.tr_kortfri(:'tr_afv')
+  AND :'tr_afv'::jsonb @> jsonb_build_array(jsonb_build_object('import_id',pg_temp.tf_id('tr-g1')),jsonb_build_object('import_id',pg_temp.tf_id('tr-g2'))),:'tr_afv') \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-g2'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_fortryd('tr-g2') \g /dev/null
+COMMIT;
+SELECT pg_temp.tr_grund_afvigelser() AS tr_afv \gset
+SELECT pg_temp.ts_tjek('kun det tillæg, der ikke er fortrudt, spærrer',pg_temp.tr_foerst(:'tr_afv')=ARRAY['tr-g1:2'] AND pg_temp.tr_kortfri(:'tr_afv'),:'tr_afv') \g /dev/null
+-- Sletningen ser selv efter, hvis kort det er. Fremmednøglerne er slået fra, for ellers stopper de den, før resultatet kan ses.
+BEGIN;
+SELECT private.import_fortryd_beregn(id) FROM tr_grund \g /dev/null
+SET LOCAL session_replication_role=replica;
+SELECT private.import_fortryd_slet_tabel('person') \g /dev/null
+SELECT pg_temp.ts_tjek('kun det fortrudte tillægs kort har sluppet personen',(SELECT jsonb_object_agg(d.noegle,d.person_id) FROM private.creation_import_disposition d
+    WHERE d.import_id IN (pg_temp.tf_id('tr-g1'),pg_temp.tf_id('tr-g2')))
+  =(SELECT jsonb_build_object('tr-kobling-9811',person,'tr-kobling-9812',anden,'tr-kobling-9813',NULL) FROM tr_grund)
+  AND NOT EXISTS (SELECT 1 FROM public.person JOIN tr_grund ON person.id IN (person,anden))) \g /dev/null
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-g1'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_fortryd('tr-g1') \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('når begge er fortrudt, spærrer intet',pg_temp.tr_grund_afvigelser()='[]',pg_temp.tr_grund_afvigelser()::text) \g /dev/null
+-- Genåbnet: kortene fra den fortrudte kørsel spærrer ikke, et kort fra den nye gør, også før tillægget er udgivet.
+BEGIN;
+SELECT public.red_genaabn_import(pg_temp.tf_id('tr-g1')) \g /dev/null
+SELECT pg_temp.ts_tjek('et genåbnet tillæg uden nye kort spærrer ikke',pg_temp.tr_grund_afvigelser()='[]') \g /dev/null
+INSERT INTO private.creation_import_godkendelse SELECT (jsonb_populate_record(g,'{"koersel":2}')).* FROM private.creation_import_godkendelse g WHERE import_id=pg_temp.tf_id('tr-g1');
+INSERT INTO private.creation_import_disposition SELECT (jsonb_populate_record(d,jsonb_build_object('id',gen_random_uuid(),'koersel',2))).*
+  FROM private.creation_import_disposition d WHERE import_id=pg_temp.tf_id('tr-g1') AND person_id=(SELECT person FROM tr_grund);
+SELECT pg_temp.ts_tjek('et kort fra den nye kørsel spærrer',pg_temp.tr_foerst(pg_temp.tr_grund_afvigelser())=ARRAY['tr-g1:1'],pg_temp.tr_grund_afvigelser()::text) \g /dev/null
+ROLLBACK;
+-- En almindelig imports kort spærrer som før, med samme afvigelse, også når den er fortrudt.
+BEGIN;
+SELECT i.id AS tr_alm FROM private.creation_import i JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=1
+  WHERE private.import_tillaeg_config(i.id) IS NULL AND i.id<>(SELECT id FROM tr_grund) ORDER BY i.import_key LIMIT 1 \gset
+INSERT INTO private.creation_import_disposition(id,import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+  SELECT '97800000-0000-0000-0000-000000000001',:'tr_alm',1,'samme_person','tr-almindelig','{}',person,repeat('a',64),'11000000-0000-0000-0000-00000000ca03' FROM tr_grund;
+SELECT pg_temp.ts_tjek('en almindelig imports kort giver den uændrede afvigelse',pg_temp.tr_grund_afvigelser()='[{"art":"INDGAAENDE_FK","fra_tabel":"private.creation_import_disposition",
+  "fra_pk":{"id":"97800000-0000-0000-0000-000000000001"},"til_tabel":"person","fremmednoegle":"creation_import_disposition_person_id_fkey"}]',pg_temp.tr_grund_afvigelser()::text) \g /dev/null
+SET LOCAL session_replication_role=replica;
+UPDATE private.creation_import SET status='fortrudt' WHERE id=:'tr_alm';
+SET LOCAL session_replication_role=origin;
+SELECT pg_temp.ts_tjek('også når den import er fortrudt',jsonb_array_length(pg_temp.tr_grund_afvigelser())=1 AND NOT pg_temp.tr_kortfri(pg_temp.tr_grund_afvigelser())) \g /dev/null
+ROLLBACK;
+-- Hele vejen til COMMIT.
+CREATE TEMP TABLE tr_kort_foer AS SELECT d.* FROM private.creation_import_disposition d;
+SELECT count(*) AS tr_n FROM tr_kort_foer WHERE person_id IN (SELECT unnest(ARRAY[person,anden]) FROM tr_grund) \gset
+UPDATE private.creation_import SET vindue_lukket_at=NULL,vindue_lukket_grund=NULL WHERE id=(SELECT id FROM tr_grund);
+BEGIN;
+SELECT pg_temp.tg_overgang(id,'hide') FROM tr_grund \g /dev/null
+SELECT pg_temp.tg_overgang(id,'reverse') FROM tr_grund \g /dev/null
+SELECT pg_temp.ts_tjek('fangsten er ikke slået til uden for skriveren',coalesce(current_setting('app.creation_import_batch',true),'')='') \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('grundlaget og dets personer er væk',(SELECT status='fortrudt' FROM private.creation_import JOIN tr_grund USING(id))
+  AND NOT EXISTS (SELECT 1 FROM public.person JOIN tr_grund ON person.id IN (person,anden))) \g /dev/null
+SELECT pg_temp.ts_tjek('kortene står der endnu, og kun henvisningen til personen er væk',:tr_n=3
+  AND (SELECT count(*)=:tr_n AND bool_and(e.person_id IS NULL AND to_jsonb(f)-'person_id'=to_jsonb(e)-'person_id') FROM tr_kort_foer f JOIN private.creation_import_disposition e USING(id)
+       WHERE f.person_id IN (SELECT unnest(ARRAY[person,anden]) FROM tr_grund))
+  AND NOT EXISTS (SELECT 1 FROM tr_kort_foer f FULL JOIN private.creation_import_disposition e USING(id)
+       WHERE to_jsonb(f) IS DISTINCT FROM to_jsonb(e) AND f.person_id IS DISTINCT FROM (SELECT person FROM tr_grund) AND f.person_id IS DISTINCT FROM (SELECT anden FROM tr_grund))) \g /dev/null
+-- Personernes egne sletninger er fanget i fortrydelsens batch, så fangsten kom i gang igen; kortene er ikke importens rækker og står ikke dér.
+SELECT pg_temp.ts_tjek('kun importens egne rækker står i fortrydelsens skriveliste',count(*) FILTER (WHERE w.tabel='person' AND w.op='DELETE')>=2
+  AND count(*) FILTER (WHERE w.tabel='private.creation_import_disposition')=0,string_agg(DISTINCT w.tabel||':'||w.op,', '))
+  FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id JOIN tr_grund g ON g.id=b.import_id
+  WHERE EXISTS (SELECT 1 FROM private.reimport_event e WHERE e.batch_id=b.batch_id AND e.operation='import_reverse') \g /dev/null
+\echo 'OK fortryd_grundlag'
+
+-- ----- fortryd_efter_slet_helt -----
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-s'),'udgiv',pg_temp.tr_maal('tr-s')) \g /dev/null
+SELECT pg_temp.tr_udgiv('tr-s') \g /dev/null
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-ene'),'udgiv',pg_temp.tr_maal('tr-ene')) \g /dev/null
+SELECT pg_temp.tr_udgiv('tr-ene') \g /dev/null
+COMMIT;
+-- Fixturens halvt skrevne import på kilden ville med rette stoppe sletningen (BOGTEKST_IMPORT_AABEN).
+BEGIN;
+SET LOCAL session_replication_role=replica;
+UPDATE private.creation_import SET status='fortrudt' WHERE private.bogtekst_import_aaben(id);
+COMMIT;
+SELECT public.red_slet_person_helt_preview(-97803)->>'sha256' AS tr_1 \gset
+SELECT public.red_slet_person_helt(-97803,:'tr_1') \g /dev/null
+SELECT public.red_slet_person_helt_preview(-97805)->>'sha256' AS tr_1 \gset
+SELECT public.red_slet_person_helt(-97805,:'tr_1') \g /dev/null
+SELECT pg_temp.ts_tjek('kortene står uden de slettede personer',(SELECT jsonb_object_agg(d.noegle,d.person_id) FROM private.creation_import_disposition d
+  WHERE d.import_id IN (pg_temp.tf_id('tr-s'),pg_temp.tf_id('tr-ene')))='{"tr-kobling-9806":null,"tr-kobling-9807":-97804,"tr-kobling-9808":null}') \g /dev/null
+-- Som ved en almindelig import: sletningen lukker fristen, og de slettede rækker mangler. Tillægget kan ikke længere fortrydes.
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-s'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_afvigelser('tr-s') AS tr_afv \gset
+ROLLBACK;
+SELECT pg_temp.ts_tjek('fristen er lukket af sletningen, og hver af den slettedes rækker er nævnt',
+  (SELECT array_agg(concat_ws(':',e->>'art',e->>'tabel',e->>'grund') ORDER BY concat_ws(':',e->>'art',e->>'tabel',e->>'grund') COLLATE "C") FROM jsonb_array_elements(:'tr_afv') e)
+  =ARRAY['INDHOLD_AENDRET:private.source_persona_identity','RAEKKE_VAEK:assertion','RAEKKE_VAEK:citation','RAEKKE_VAEK:conclusion','RAEKKE_VAEK:fact',
+    'RAEKKE_VAEK:private.interpretation_promotion','RAEKKE_VAEK:private.source_persona_identity_event','VINDUE_LUKKET:bogtekst_daekket'],:'tr_afv') \g /dev/null
+-- Var den slettede den eneste, er der intet mål tilbage at låse, og låsekaldet selv stopper med sin egen kode.
+\set ON_ERROR_STOP off
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-ene'),'fortryd') \g /dev/null
+\set tr_fejl :LAST_ERROR_MESSAGE
+ROLLBACK;
+\set ON_ERROR_STOP on
+SELECT pg_temp.ts_tjek('den eneste er slettet',:'tr_fejl'='TILLAEG_FORTRYD_MAAL_MANGLER' AND pg_temp.tr_status('tr-ene')='publiceret',:'tr_fejl') \g /dev/null
+\echo 'OK fortryd_efter_slet_helt'
+
+-- ----- fortryd_varighed -----
+-- Det største tillæg, programmet tillader: 800 nye oplysninger, her på 137 nulevende med hver sin nye kobling, i en base med 5.000 andre fakta.
+BEGIN;
+INSERT INTO public.person(id,levende,privat,staged) SELECT -986000-n,true,true,false FROM generate_series(1,137) n;
+SELECT pg_temp.tr_import('tr-mange',NULL,ARRAY['person.occupation']) \g /dev/null
+SELECT pg_temp.tr_koblinger('tr-mange',20001,ARRAY(SELECT -986000-n FROM generate_series(1,137) n)) \g /dev/null
+SELECT pg_temp.tr_s3('tr-mange',$q$SELECT pg_temp.tf_forslag('m'||n,20001+(n-1)%137,'person.occupation',to_jsonb('Kvastbinder '||n)) FROM generate_series(1,800) n$q$) \g /dev/null
+INSERT INTO tr_plan(imp,navn) SELECT 'tr-mange','m'||n FROM generate_series(1,800) n;
+INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
+SELECT s.source_persona_id,s.canonical_person_id,s.decision_status,s.version,s.evidence,s.decided_by,s.decided_by_name,s.decided_at
+FROM private.source_persona_identity s WHERE NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event e WHERE e.source_persona_id=s.source_persona_id);
+SET LOCAL session_replication_role=replica;
+WITH n AS (SELECT n,-970000-n AS id FROM generate_series(1,5000) n),
+f AS (INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) SELECT id,'person',-986001-n%137,'uddannelse' FROM n),
+a AS (INSERT INTO public.assertion(id,target_type,target_id,vaerdi_tekst) SELECT id,'fact',id,'Prøveskole '||n FROM n),
+c AS (INSERT INTO public.citation(assertion_id,source_id) SELECT id,-990061 FROM n)
+INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) SELECT 'fact',id,id,'afklaret' FROM n;
+SET LOCAL session_replication_role=origin;
+COMMIT;
+ANALYZE;
+CREATE FUNCTION pg_temp.tr_udgiv_mange() RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id('tr-mange'); v_led text; e jsonb; b uuid; r record; n integer;
+BEGIN
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tr-mange',pg_temp.tf_ark(i,ARRAY(SELECT navn FROM tr_plan WHERE imp='tr-mange'),NULL,false)||jsonb_build_object(
+    'personer',(SELECT jsonb_agg(jsonb_build_object('persona_key',pg_temp.tr_noegle(nr),'person_id',person_id) ORDER BY nr) FROM tr_kort WHERE imp='tr-mange')));
+  FOR n IN 0..8 LOOP
+    FOREACH v_led IN ARRAY CASE WHEN n=0 THEN ARRAY['person'] ELSE ARRAY['accept','faktum'] END LOOP
+      IF v_led='person' THEN
+        SELECT jsonb_object_agg('tillaeg:person:'||pg_temp.tr_noegle(nr),jsonb_build_object('person_id',person_id)) INTO e FROM tr_kort WHERE imp='tr-mange';
+      ELSE
+        SELECT jsonb_object_agg('tillaeg:'||v_led||':'||noegle,CASE v_led WHEN 'accept' THEN pg_temp.tg_accept(noegle) ELSE pg_temp.tf_payload(navn) END) INTO e
+          FROM tf_forslag WHERE navn IN (SELECT 'm'||x FROM generate_series(100*n-99,100*n) x);
+      END IF;
+      b:=pg_temp.tg_aabn(i,e,'tr-mange-'||v_led||n);
+      FOR r IN SELECT key,value FROM jsonb_each(e) LOOP PERFORM public.red_apply_reimport_tillaeg(b,r.key,r.value); END LOOP;
+      PERFORM public.red_finalize_import_batch(b);
+    END LOOP;
+  END LOOP;
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+  RETURN public.red_tillaeg_afslut(i);
+END $$;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-mange'),'udgiv',pg_temp.tr_maal('tr-mange')) \g /dev/null
+SELECT pg_temp.ts_tjek('alt er udgivet',pg_temp.tr_udgiv_mange()->'antal' @> '{"fact":800,"assertion":800,"private.source_persona_identity":137}') \g /dev/null
+COMMIT;
+ANALYZE;
+-- Uret går fra låsekaldet: prøvekørslen til og med ROLLBACK, den endelige til og med COMMIT.
+SELECT clock_timestamp() AS startet \gset
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-mange'),'fortryd') \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tr_fortryd('tr-mange') AS tr_1 \gset
+ROLLBACK;
+SELECT extract(epoch FROM clock_timestamp()-:'startet'::timestamptz)::numeric(10,3) AS sek_1,clock_timestamp() AS startet \gset
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-mange'),'fortryd') \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tr_fortryd('tr-mange',:'tr_1'::jsonb->>'preview_sha256') AS tr_2 \gset
+COMMIT;
+SELECT extract(epoch FROM clock_timestamp()-:'startet'::timestamptz)::numeric(10,3) AS sek_2 \gset
+\echo VARIGHED fortryd, prøvekørsel: :sek_1 s
+\echo VARIGHED fortryd, endelig: :sek_2 s
+SELECT pg_temp.ts_tjek('alt er fortrudt med de samme summer',:'tr_1'::jsonb=:'tr_2'::jsonb AND :'tr_2'::jsonb#>'{kvittering,antal}' @> '{"fact":800,"private.source_persona_identity":137}'
+  AND NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id BETWEEN -986137 AND -986001 AND faktatype='erhverv')) \g /dev/null
+SELECT pg_temp.ts_tjek('hele forløbet under 30 sekunder',:sek_1+:sek_2 < 30) \g /dev/null
+\echo 'OK fortryd_varighed'
+\echo 'OK tillaeg-kerne: fortryd (16)'
+\endif
+-- ===== slut fortryd =====
 
 -- ===== binding (opgave 8): plpgsql-udgaverne svarer som de gamle sql-udgaver =====
 \if :g_binding

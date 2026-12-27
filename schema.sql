@@ -40436,7 +40436,8 @@ END $$;
 -- ingen data uden for den midlertidige tabel. Afvigelsernes arter: STATUS (importen kan ikke fortrydes fra sin status), RAEKKE_VAEK
 -- (en række, importen skrev, findes ikke længere), INDHOLD_AENDRET (rækken er ændret efter importens sidste efterbillede),
 -- INDGAAENDE_FK og INDGAAENDE_POLYMORF (en række uden for sættet peger på en række i sættet, B53), VINDUE_LUKKET (Task 17: fortrydelsesvinduet er
--- lukket, grund fremmed_aendring eller 14_dage; private.import_vindue_vurder).
+-- lukket, grund fremmed_aendring eller 14_dage; private.import_vindue_vurder), TILLAEG_FORTRYD_FOERST (#883: et tillæg, der ikke er fortrudt, har et
+-- kort på en af importens personer).
 CREATE OR REPLACE FUNCTION private.import_fortryd_beregn(p_import_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC'
   SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $$
@@ -40493,14 +40494,25 @@ BEGIN
                  'til_tabel',$3,'fremmednoegle',$4) AS h
           FROM %s r
          WHERE (%s) IN (SELECT %s FROM jsonb_array_elements($1) j(v))
-           AND NOT EXISTS (SELECT 1 FROM pg_temp.ik_saet x WHERE x.tabel=$2 AND x.pk=private.creation_import_pk($2,to_jsonb(r)))
+           AND NOT EXISTS (SELECT 1 FROM pg_temp.ik_saet x WHERE x.tabel=$2 AND x.pk=private.creation_import_pk($2,to_jsonb(r)))%s
          LIMIT 20) q$q$,
       v_rel,
       (SELECT string_agg(format('r.%I',x),',' ORDER BY ord) FROM unnest(v_kol) WITH ORDINALITY u(x,ord)),
-      (SELECT string_agg(format('(j.v->>%s)::%s',ord-1,t),',' ORDER BY ord) FROM unnest(v_typ) WITH ORDINALITY u(t,ord)));
+      (SELECT string_agg(format('(j.v->>%s)::%s',ord-1,t),',' ORDER BY ord) FROM unnest(v_typ) WITH ORDINALITY u(t,ord)),
+      -- #883: et tillægs kort har sin egen regel nedenfor og tager ikke plads blandt de 20.
+      CASE WHEN c.fra='private.creation_import_disposition' AND c.til='person' THEN ' AND private.tillaeg_kort_fortrudt(r.import_id,r.koersel) IS NULL' ELSE '' END);
     EXECUTE v_sql INTO v_hits USING v_vaerdier,c.fra,c.til,c.conname;
     v_afv:=v_afv||v_hits;
   END LOOP;
+  -- #883: kort i et tillæg, der ikke er fortrudt, peger på en af importens personer: tillægget skal fortrydes først. Kort fra en fortrudt kørsel
+  -- spærrer ikke; import_fortryd_slet_tabel fjerner deres henvisning, lige før personen slettes.
+  SELECT coalesce(jsonb_agg(q.h),'[]'::jsonb) INTO v_hits FROM (
+    SELECT jsonb_build_object('art','TILLAEG_FORTRYD_FOERST','import_id',i.id,'import_key',i.import_key,'kort',count(*)) AS h
+      FROM private.creation_import_disposition d JOIN private.creation_import i ON i.id=d.import_id
+     WHERE d.person_id IN (SELECT (s.pk->>'id')::bigint FROM pg_temp.ik_saet s WHERE s.tabel='person' AND s.raekke IS NOT NULL)
+       AND NOT private.tillaeg_kort_fortrudt(d.import_id,d.koersel)
+     GROUP BY i.id,i.import_key ORDER BY i.import_key COLLATE "C" LIMIT 20) q;
+  v_afv:=v_afv||v_hits;
   -- B53: indgående polymorfe referencer (type + id) fra rækker uden for sættet. Revisionsklassen (change_set) afviser ikke.
   FOR c IN SELECT p.tabel,p.type_kolonne,p.id_kolonne FROM private.creation_import_polymorf() p
             WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() k WHERE k.tabel=p.tabel AND k.klasse IN ('audit','midlertidig'))
@@ -40578,7 +40590,8 @@ RETURNS TABLE(nr integer, tabel text) LANGUAGE sql IMMUTABLE SECURITY DEFINER SE
 $$;
 
 -- Sletter sættets rækker i én tabel (efter primærnøgle). For en tabel på den lukkede tilladelsesliste gives først en slettetilladelse pr.
--- række (B48a), og efter sletningen fjernes kun de tilladelser, funktionen selv gav (B48b). Giver antal slettede rækker.
+-- række (B48a), og efter sletningen fjernes kun de tilladelser, funktionen selv gav (B48b). Giver antal slettede rækker. Før personerne slettes,
+-- mister kort i fortrudte tillæg deres henvisning til dem (#883).
 CREATE OR REPLACE FUNCTION private.import_fortryd_slet_tabel(p_tabel text)
 RETURNS integer LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE v_rel text; v_pred text; v_n integer; r record; v_givet jsonb[]:='{}'; v_guc text:=coalesce(current_setting('app.creation_import_batch',true),'');
@@ -40588,6 +40601,14 @@ BEGIN
     INTO v_pred FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
    WHERE i.indrelid=to_regclass(v_rel) AND i.indisprimary;
   IF v_pred IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_PK_MANGLER' USING DETAIL=p_tabel; END IF;
+  -- #883: kortene i fortrudte tillæg bevares som revision uden personen, som ved personsletningen (L1b-disposition, nulstil). Fangsten er slået fra
+  -- for netop den sætning: kortet er et andet tillægs række, og importens egne kontroller tillader ingen rettelse af det.
+  IF p_tabel='person' THEN
+    PERFORM set_config('app.creation_import_batch','',true);
+    UPDATE private.creation_import_disposition d SET person_id=NULL FROM pg_temp.ik_saet s
+     WHERE s.tabel='person' AND s.raekke IS NOT NULL AND d.person_id=(s.pk->>'id')::bigint AND private.tillaeg_kort_fortrudt(d.import_id,d.koersel);
+    PERFORM set_config('app.creation_import_batch',v_guc,true);
+  END IF;
   IF EXISTS (SELECT 1 FROM private.creation_import_slettetilladte_tabeller() t WHERE t.tabel=p_tabel) THEN
     FOR r IN SELECT s.raekke FROM pg_temp.ik_saet s WHERE s.tabel=p_tabel AND s.raekke IS NOT NULL ORDER BY s.pk::text COLLATE "C" LOOP
       v_givet:=v_givet||private.slettetilladelse_giv(p_tabel,r.raekke);
@@ -41456,6 +41477,16 @@ BEGIN
 END $import_tillaeg_config$;
 REVOKE ALL ON FUNCTION private.import_tillaeg_config(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Er kørslen bag et tillægs identitetskort fortrudt? NULL for enhver anden import, hvis kort spærrer som før. Kortet peger på en person, en anden import kan
+-- have oprettet, og det bevares som revision, når tillægget fortrydes. En genåbnet import har kun kort fra sin nye kørsel i brug: de ældre hører til en
+-- kørsel, der er fortrudt, for red_genaabn_import går kun fra den status. Bruges af grundlagets fortrydelse, både når den regnes, og når den skriver.
+CREATE OR REPLACE FUNCTION private.tillaeg_kort_fortrudt(p_import_id uuid,p_koersel integer)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_kort_fortrudt$
+  SELECT CASE WHEN private.import_tillaeg_config(i.id) IS NOT NULL THEN i.status='fortrudt' OR p_koersel<i.koersel END
+    FROM private.creation_import i WHERE i.id=p_import_id
+$tillaeg_kort_fortrudt$;
+REVOKE ALL ON FUNCTION private.tillaeg_kort_fortrudt(uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Må tillægget skrive lige nu? Grundlaget skal være en udgivet import i samme kilde, og dens frist skal være registreret som lukket: ellers kunne
 -- grundlaget fortrydes væk under tillægget. Ny bogtekst kræver, at kilden er mærket, så teksten kan slettes igen. Læser uden lås; opgave 5b låser.
 CREATE OR REPLACE FUNCTION private.tillaeg_forudsaetning(p_import_id uuid)
@@ -42265,7 +42296,8 @@ CREATE OR REPLACE FUNCTION public.red_tillaeg_afslut(p_import_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE
   v_bevis private.tillaeg_udgivelse%ROWTYPE; v_import private.creation_import%ROWTYPE;
-  v_maal record; v_visning jsonb; v_aendret jsonb:='[]'; v_antal jsonb; v_floruit bigint[]; v_titelkort bigint[]; v_fejl text; r record;
+  v_maal record; v_visning jsonb; v_afledt jsonb; v_aendret jsonb:='[]'; v_antal jsonb; v_floruit bigint[]; v_titelkort bigint[]; v_personer bigint[];
+  v_fejl text; r record;
   v_tom constant text:=encode(sha256(convert_to('null','UTF8')),'hex');
   v_blank constant text:=encode(sha256(convert_to('""','UTF8')),'hex');
 BEGIN
@@ -42339,8 +42371,12 @@ BEGIN
             WHEN 'family' THEN ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(v_bevis.maal->'familier') e)
             WHEN 'estate' THEN v_maal.godser
             WHEN 'organisation' THEN v_maal.organisationer WHEN 'place' THEN v_maal.steder END),false)
-      -- Et fremtidigt relationstrin skal tilføje sin egen gren for mål, påstande og citationer.
-      ) OR EXISTS (SELECT 1 FROM egne_paastande WHERE target_type<>'fact') THEN 'TILLAEG_SKRIVNING_UVENTET'
+      -- Visningen er kun kontrolleret for målets personer, så ingen andre må være rørt.
+      ) OR EXISTS (
+        SELECT 1 FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+        WHERE w.import_id=p_import_id AND b.koersel=v_import.koersel AND w.tabel='person' AND w.op='UPDATE' AND NOT (w.pk->>'id')::bigint=ANY(v_maal.personer)
+      -- Et fremtidigt relationstrin skal tilføje sin egen gren for mål, påstande og citationer; indtil da kan ingen relation udgives, heller ikke uden påstand.
+      ) OR EXISTS (SELECT 1 FROM egne WHERE tabel='relation') OR EXISTS (SELECT 1 FROM egne_paastande WHERE target_type<>'fact') THEN 'TILLAEG_SKRIVNING_UVENTET'
       WHEN EXISTS (
         SELECT 1 FROM egne_paastande a JOIN public.fact f ON a.target_type='fact' AND a.target_id=f.id
         WHERE f.faktatype IN ('vielse','skilsmisse')
@@ -42400,6 +42436,19 @@ BEGIN
     END IF;
     v_aendret:=v_aendret||jsonb_build_array(jsonb_build_object('person_id',r.person_id,'felt',r.felt));
   END LOOP;
+  -- Visningen er afledt (invariant 4): hvert ændret felt skal være det, konklusionerne giver, og ikke noget, et trin har skrevet selv. Den regnes
+  -- forfra og rulles tilbage, så kontrollen ikke skriver, og kun de ændrede felter sammenlignes: en gammel afvigelse i et andet felt er ikke tillæggets.
+  v_personer:=ARRAY(SELECT DISTINCT (e->>'person_id')::bigint FROM jsonb_array_elements(v_aendret) e ORDER BY 1);
+  BEGIN
+    PERFORM public.regen_person_visning(p) FROM unnest(v_personer) p;
+    v_afledt:=private.tillaeg_visning(v_personer);
+    RAISE EXCEPTION USING ERRCODE='TV001';
+  EXCEPTION WHEN SQLSTATE 'TV001' THEN NULL;
+  END;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_aendret) e WHERE v_afledt#>>ARRAY['felter',e->>'person_id',e->>'felt']
+      IS DISTINCT FROM v_visning#>>ARRAY['felter',e->>'person_id',e->>'felt']) THEN
+    RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET';
+  END IF;
 
   IF v_bevis.formaal='fortryd' THEN
     SELECT coalesce(jsonb_object_agg(tabel,n),'{}') INTO v_antal FROM (
