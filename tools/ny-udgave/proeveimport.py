@@ -69,21 +69,30 @@ class Proeve(Bogimport):
              "PROEVE_BLOK_ULAESELIG", "blokkens funktioner kan ikke læses entydigt")
         return dele[0] + "\n", kroppe, gamle
 
+    @staticmethod
+    def nyeste(sql: str, kroppe: dict) -> dict:
+        """Blokkens funktioner, som de er, når hele filen er kørt: en senere blok kan have erstattet nogle af kroppene, og så er det dem, prod har."""
+        senere = sql.split(f"-- END {BLOK}\n", 1)[1]
+        fundne = re.findall(r"^CREATE (?:OR REPLACE )?FUNCTION ((?:public|private)\.\w+)\(.*?\bAS (\$\w*\$)(.*?)\2", senere, re.M | re.S)
+        krav(len(fundne) == len(re.findall(r"^CREATE (?:OR REPLACE )?FUNCTION ", senere, re.M)), "PROEVE_BLOK_ULAESELIG", f"funktionerne efter blokken {BLOK} kan ikke læses entydigt")
+        return kroppe | {navn: hashlib.md5(krop.encode("utf-8")).hexdigest() for navn, _, krop in fundne if navn in kroppe}
+
     def databaseaendring(self) -> None:
         """Har kopien ikke databaseændringen for ældre årbøger, lægges blokken klassisk-import i.  Hver funktion, den ændrer, skal være den, blokken er skrevet til.
-        Er blokken allerede i kopien, skal alle dens funktioner være repoets."""
-        blok, ventet, gamle = self.blokken(BLOKFIL.read_text(encoding="utf-8"), FOER.read_text(encoding="utf-8"))
+        Kom blokken med kopien fra prod, skal alle dens funktioner være repoets nyeste; lagde programmet den selv i, skal de være blokkens."""
+        filen = BLOKFIL.read_text(encoding="utf-8")
+        blok, ventet, gamle = self.blokken(filen, FOER.read_text(encoding="utf-8"))
         nye, sql, gemt = ventet.keys() - {f.split("(")[0] for f in gamle}, self.rod / "kroppe.sql", self.rod / "blok-sha.txt"
         krop = f"\\set ON_ERROR_STOP on\nBEGIN;\n{blok}COMMIT;\n".encode("utf-8")   # blokken har selv ingen transaktion
         skriv(sql, "SELECT json_object_agg(format('%I.%s',n.nspname,regexp_replace(p.oid::regprocedure::text,'^.*?([^.(]+\\()','\\1')),md5(p.prosrc)) "
                    "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private');\n")
 
-        def kroppe(navn: str) -> tuple:
+        def kroppe(navn: str, ventet: dict) -> tuple:
             nu, efter_navn = json.loads(self.psql(navn, sql)), {}
             for signatur, md5 in nu.items():
                 efter_navn.setdefault(signatur.split("(")[0], []).append(md5)
             return nu, efter_navn, sorted(f for f, md5 in ventet.items() if efter_navn.get(f) != [md5])
-        nu, navne, mangler = kroppe("kroppe")
+        nu, navne, mangler = kroppe("kroppe", ventet if gemt.exists() else self.nyeste(filen, ventet))
         if nye & navne.keys():
             # Summen dækker også det, der ikke er funktioner, når programmet selv lagde blokken i.  Uden sum kom den med kopien fra prod.
             krav(not mangler and (not gemt.exists() or gemt.read_text() == sha(krop)), "PROEVE_ANDEN_BLOK", "kopien har databaseændringen, men ikke den, der ligger i repoet; brug en ny kopi")
@@ -93,7 +102,7 @@ class Proeve(Bogimport):
         skriv(self.rod / "blok.sql", krop)
         skriv(gemt, sha(krop))   # før: afbrydes der bagefter, ved den næste kørsel, hvilken blok der ligger i kopien
         self.psql("blok", self.rod / "blok.sql")
-        *_, mangler = kroppe("kroppe-efter")
+        *_, mangler = kroppe("kroppe-efter", ventet)
         krav(not mangler, "PROEVE_BLOK_AFVIGER", f"efter blokken er {len(mangler)} funktioner ikke repoets: {', '.join(mangler[:20])}")
         print(f"OK databaseændringen {BLOK} er lagt i kopien; de {len(gamle)} ændrede og {len(nye)} nye funktioner er som ventet")
 
