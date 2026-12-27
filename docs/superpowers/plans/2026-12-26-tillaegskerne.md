@@ -1024,7 +1024,7 @@ aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede
 - [x] Skriv `grundlag_skjul_genudgiv`: grundlaget kan skjules og udgives igen med tillægget oven på; tillæggets oplysninger følger med.
 - [x] Skriv `fortryd_grundlag`: efter fortrydelse af tillægget kan importen, der oprettede personerne, også fortrydes. Kortets `creation_import_disposition.person_id`
       fra det fortrudte tillæg spærrer ikke og nulstilles, lige før personen slettes. Et tillæg, der ikke er fortrudt, spærrer med `TILLAEG_FORTRYD_FOERST`.
-- [x] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (16)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
+- [x] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (17)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
 
 #### Præciseret i bygningen
 

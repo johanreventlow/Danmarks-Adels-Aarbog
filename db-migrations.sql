@@ -92012,6 +92012,36 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,
 $tillaeg_kort_fortrudt$;
 REVOKE ALL ON FUNCTION private.tillaeg_kort_fortrudt(uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Personens kildepersonaer til sletningen af bogens tekst: »egen« er dem, hvis tekst dækkes, »anden« dem, redaktøren skal se efter. De godkendte
+-- identiteter er altid egne. Fortrydelsen af et tillæg sletter identiteten, men bogens ord bliver stående. Derfor tæller tillæggets identitetskort også,
+-- uanset kørsel og status, og fortrydelsens egen kopi af identiteten: den husker personen, når grundlaget siden er fortrudt og kortet nulstillet. Den
+-- nyeste afgørelse gælder: er personaen siden godkendt på en anden, afvist af et menneske eller koblet til en anden på et senere kort, dækkes teksten
+-- ikke, men posten kommer på kontrollisten. Kun mærkede kilder, og en almindelig import tæller aldrig. En eneste profil med nøglen tillaeg er nok: her
+-- må en skæv opsætning hverken skjule teksten eller stoppe en sletning.
+CREATE OR REPLACE FUNCTION private.bogtekst_personaer(p_person_id bigint)
+RETURNS TABLE(art text,id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $bogtekst_personaer$
+  WITH godkendt AS (SELECT i.source_persona_id AS id FROM private.source_persona_identity i WHERE i.canonical_person_id=p_person_id AND i.decision_status='accepted'),
+  -- Personens egne kort og kopier først; kun kilderne bag dem ses efter.
+  spor AS MATERIALIZED (SELECT d.import_id FROM private.creation_import_disposition d WHERE d.person_id=p_person_id AND d.art='identitet'
+    UNION SELECT f.import_id FROM private.creation_import_fortrydelse_raekke r JOIN private.creation_import_fortrydelse f ON f.id=r.fortrydelse_id
+     WHERE r.person_ids @> ARRAY[p_person_id] AND r.tabel='private.source_persona_identity'),
+  tillaeg AS MATERIALIZED (SELECT i.id,i.source_id FROM private.creation_import i WHERE i.source_id IN (SELECT x.source_id FROM spor s JOIN private.creation_import x ON x.id=s.import_id
+        JOIN private.bogtekst_sletbar b ON b.source_id=x.source_id)
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements(i.profiles) p JOIN private.reimport_writer_profile w ON w.source_id=i.source_id
+        AND w.profile_id=p->>'profile_id' AND w.profile_sha256=p->>'profile_sha256' WHERE w.writer_config ? 'tillaeg')),
+  kobling AS MATERIALIZED (SELECT s.id,d.person_id,d.afgjort_at AS hvornaar,d.koersel FROM tillaeg t JOIN private.creation_import_disposition d ON d.import_id=t.id AND d.art='identitet'
+        JOIN private.source_persona s ON s.source_id=t.source_id AND s.persona_key=d.noegle
+    UNION ALL SELECT (r.pk->>'source_persona_id')::uuid,r.person_ids[1],f.created_at,NULL FROM tillaeg t JOIN private.creation_import_fortrydelse f ON f.import_id=t.id
+        JOIN private.creation_import_fortrydelse_raekke r ON r.fortrydelse_id=f.id AND r.tabel='private.source_persona_identity'),
+  -- Den nyeste kobling af hver af personens personaer, uanset hvem den peger på.
+  nyeste AS (SELECT DISTINCT ON (k.id) k.id,k.person_id FROM kobling k WHERE k.id IN (SELECT m.id FROM kobling m WHERE m.person_id=p_person_id)
+     ORDER BY k.id,k.hvornaar DESC,k.koersel DESC)
+  SELECT 'egen',g.id FROM godkendt g
+  UNION ALL SELECT CASE WHEN n.person_id IS NOT DISTINCT FROM p_person_id AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.source_persona_id=n.id AND i.decision_status<>'proposed')
+    THEN 'egen' ELSE 'anden' END,n.id FROM nyeste n WHERE n.id NOT IN (SELECT g.id FROM godkendt g)
+$bogtekst_personaer$;
+REVOKE ALL ON FUNCTION private.bogtekst_personaer(bigint) FROM PUBLIC,anon,authenticated,service_role;
+
 -- De to fælles funktioner bag fortrydelsen af en import, der erstattes her, så kort i fortrudte tillæg ikke spærrer for grundlagets egen fortrydelse. For enhver
 -- anden import er afvigelserne, summerne og sletningen uændrede.
 CREATE OR REPLACE FUNCTION private.import_fortryd_beregn(p_import_id uuid)
@@ -92166,6 +92196,537 @@ BEGIN
   END IF;
   RETURN v_n;
 END $$;
+
+-- #883: sletningen af bogens tekst finder også personaer gennem tillæggets kort (private.bogtekst_personaer). De følgende fælles funktioner er ellers uændrede.
+CREATE OR REPLACE FUNCTION private.person_purge_preview_fra_plan(p_person_id bigint,p_plan jsonb,p_bogplan jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, private AS $purge_preview$
+DECLARE v_navn text; v_plan jsonb := p_plan; v_result jsonb; v_bogtekst jsonb;
+BEGIN
+  SELECT visning_navn INTO v_navn FROM public.person WHERE id=p_person_id;
+  IF NOT FOUND AND NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
+  WITH
+  plan AS MATERIALIZED (SELECT * FROM jsonb_to_recordset(v_plan)
+    q(sted text,tabel text,pk jsonb,handling text,grund text,fase text,ekstra jsonb)),
+  slettes AS MATERIALIZED (SELECT tabel,pk FROM plan WHERE handling='slet'),
+  fam AS MATERIALIZED (SELECT DISTINCT family_id AS id FROM public.family_member WHERE person_id=p_person_id UNION SELECT id FROM private.person_purge_spoegelsesfamilier(p_person_id)),
+  fam_del AS MATERIALIZED (SELECT (pk->>'id')::bigint AS id FROM slettes WHERE tabel='family' UNION SELECT id FROM private.person_purge_spoegelsesfamilier(p_person_id)),
+  fam_keep AS MATERIALIZED (SELECT id FROM fam EXCEPT SELECT id FROM fam_del),
+  x AS MATERIALIZED (SELECT (pk->>'source_persona_id')::uuid AS id FROM slettes WHERE tabel='private.source_persona_identity'),
+  xy AS MATERIALIZED (SELECT id FROM x UNION SELECT source_persona_id FROM private.source_persona_identity_event
+    WHERE canonical_person_id=p_person_id),
+  candidates AS MATERIALIZED (SELECT id,run_id FROM private.source_persona_identity_candidate WHERE candidate_person_id=p_person_id),
+  -- §4.3: population, mapping, expected, exclusions og forældrekort er selvstændige indgange.
+  affected_control AS MATERIALIZED (
+    SELECT s.control_run_id AS id FROM private.identity_control_sample s WHERE s.source_persona_id IN (SELECT id FROM xy)
+      OR s.expected IN (SELECT id::text FROM candidates)
+      OR EXISTS (SELECT 1 FROM jsonb_each_text(s.mapping) m WHERE m.value IN (SELECT id::text FROM candidates))
+    UNION SELECT control_run_id FROM private.identity_control_exclusion WHERE source_persona_id IN (SELECT id FROM x)
+    UNION SELECT control_run_id FROM private.identity_control_parent_card
+      WHERE counterpart_person_id=p_person_id OR p_person_id=ANY(partner_ids) OR family_id IN (SELECT id FROM fam)
+    UNION SELECT r.id FROM private.identity_control_run r WHERE r.candidate_run_id IN (SELECT run_id FROM candidates)),
+  control AS MATERIALIZED (
+    SELECT r.id,r.source_id,r.candidate_run_id,
+      (SELECT e.status FROM private.identity_control_event e WHERE e.control_run_id=r.id ORDER BY e.seq DESC LIMIT 1) AS status,
+      r.candidate_run_id=private.gaeldende_kandidatkoersel(r.source_id) AS gaeldende
+    FROM private.identity_control_run r WHERE r.id IN (SELECT id FROM affected_control)),
+  sources AS MATERIALIZED (
+    SELECT source_id AS id FROM public.person_external_id WHERE person_id=p_person_id
+    UNION SELECT source_id FROM private.source_persona WHERE id IN (SELECT id FROM xy)
+    UNION SELECT r.source_id FROM private.source_persona_identity_candidate_run r WHERE r.id IN (SELECT run_id FROM candidates)
+    UNION SELECT source_id FROM control),
+  c_removed AS MATERIALIZED (
+    SELECT e.id,e.batch_id,e.payload->>'persona_batch_id' AS persona_batch_id
+    FROM private.reimport_event e JOIN slettes d ON d.tabel='private.reimport_event' AND d.pk=jsonb_build_object('id',e.id)
+    JOIN private.reimport_batch b ON b.id=e.batch_id AND b.status IN ('finalized','activated')
+    WHERE e.operation='publication_identity'),
+  blockers AS (
+    SELECT jsonb_build_object('art',CASE WHEN sted IN ('S20','NY-A') THEN 'anden_paastand'
+      WHEN sted IN ('S39b','S39f','S49d') THEN 'anden_promotion'
+      WHEN sted='L1b-disposition' THEN 'import_disposition'
+      WHEN sted='L1b-udskudt' THEN 'import_udskudt' ELSE 'link_i_tekst' END,
+      'sted',sted,'tabel',tabel,'pk',pk) AS j FROM plan WHERE handling='blokér'
+    UNION ALL SELECT jsonb_build_object('art','aaben_koersel','pk',jsonb_build_object('id',id),
+      'tabel','private.identity_control_run') FROM control WHERE status IS NULL OR status='sealed'
+    UNION ALL SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_batch','pk',jsonb_build_object('id',b.id))
+      FROM private.reimport_batch b WHERE b.source_id IN (SELECT id FROM sources) AND
+        (b.status='open' OR (b.status='finalized' AND EXISTS (SELECT 1 FROM private.reimport_event e
+          WHERE e.batch_id=b.id AND e.operation='person_create' AND e.canonical_person_id=p_person_id)))
+    UNION ALL SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_batch','pk',jsonb_build_object('id',c.id))
+      FROM private.reimport_batch c JOIN private.reimport_authorization a ON a.id=c.authorization_id AND a.operation='name_completion'
+      JOIN private.reimport_batch b ON to_jsonb(b.id)=a.authorized_elements->'source_batch_id'
+      WHERE c.source_id IN (SELECT id FROM sources) AND c.status='finalized' AND b.status='finalized'
+        AND EXISTS (SELECT 1 FROM private.reimport_event e WHERE e.batch_id=b.id AND e.operation='person_create'
+          AND e.canonical_person_id=p_person_id)
+    UNION ALL SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_authorization','pk',jsonb_build_object('id',id))
+      FROM private.reimport_authorization WHERE source_id IN (SELECT id FROM sources) AND status='issued' AND expires_at>now()
+    UNION ALL SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_case_batch','pk',jsonb_build_object('id',id))
+      FROM private.reimport_case_batch WHERE source_id IN (SELECT id FROM sources) AND status='open'
+    UNION ALL SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_case_authorization','pk',jsonb_build_object('id',id))
+      FROM private.reimport_case_authorization WHERE source_id IN (SELECT id FROM sources) AND status='issued'
+    -- Kun tab af den SIDSTE gyldige C-hændelse for B genlukker køen; en C i en anden batch tæller også.
+    UNION ALL SELECT DISTINCT jsonb_build_object('art','aaben_batch','tabel','private.reimport_batch',
+        'pk',jsonb_build_object('id',r.persona_batch_id)) FROM c_removed r
+      WHERE r.persona_batch_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM private.reimport_event e JOIN private.reimport_batch b ON b.id=e.batch_id
+        WHERE e.operation='publication_identity' AND e.payload->>'persona_batch_id'=r.persona_batch_id
+          AND b.status IN ('finalized','activated') AND b.source_id IN (SELECT id FROM sources)
+          AND e.id NOT IN (SELECT id FROM c_removed))
+    UNION ALL SELECT jsonb_build_object('art','afventer_kontrol','tabel','private.source_persona','pk',jsonb_build_object('id',id))
+      FROM xy WHERE private.persona_awaiting_control(id)
+    UNION ALL SELECT jsonb_build_object('art','samme_som_knudepunkt','antal',count(DISTINCT
+      CASE WHEN r.subjekt_id=p_person_id THEN r.objekt_id ELSE r.subjekt_id END))
+      FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+        AND (r.subjekt_id=p_person_id OR r.objekt_id=p_person_id)
+      HAVING count(DISTINCT CASE WHEN r.subjekt_id=p_person_id THEN r.objekt_id ELSE r.subjekt_id END)>=2),
+  affected_records AS MATERIALIZED (
+    SELECT DISTINCT rp.source_record_id AS id FROM private.source_persona_placement_current pp
+      JOIN private.source_record_placement_current rp ON rp.id=pp.record_placement_id
+      WHERE pp.source_persona_id IN (SELECT id FROM x) AND pp.decision_status='accepted'
+        AND pp.placement_role IN ('principal_member','co_principal') AND rp.decision_status='accepted'),
+  stale_narratives AS MATERIALIZED (
+    SELECT DISTINCT np.narrative_id AS id FROM private.narrative_record_publication np
+      WHERE np.source_record_id IN (SELECT id FROM affected_records) AND np.status IN ('draft','published')
+        AND np.narrative_id NOT IN (SELECT (pk->>'id')::bigint FROM slettes WHERE tabel='narrative')
+    UNION SELECT h.narrative_id FROM public.haendelse h JOIN slettes d ON d.tabel='haendelse' AND d.pk=jsonb_build_object('id',h.id)
+      WHERE h.narrative_id NOT IN (SELECT (pk->>'id')::bigint FROM slettes WHERE tabel='narrative')
+        AND NOT EXISTS (SELECT 1 FROM public.haendelse kept WHERE kept.narrative_id=h.narrative_id AND kept.id NOT IN
+          (SELECT (pk->>'id')::bigint FROM slettes WHERE tabel='haendelse'))),
+  stale_bindings AS MATERIALIZED (
+    SELECT p.id FROM private.interpretation_promotion p WHERE p.target_type='family' AND p.target_id IN (SELECT id FROM fam)
+      AND p.id NOT IN (SELECT (pk->>'id')::uuid FROM slettes WHERE tabel='private.interpretation_promotion')),
+  warnings AS (
+    SELECT jsonb_build_object('art','fortrydelse_mistes','batch_id',batch_id,'vej',vej,'niveau',niveau) AS j
+      FROM private.person_purge_fortrydelse(p_person_id,v_plan) WHERE niveau IS NOT NULL
+    UNION ALL SELECT jsonb_build_object('art','kontrolkoersel_failer','control_run_id',id,'niveau','advarsel')
+      FROM control WHERE status='passed' AND gaeldende
+    UNION ALL SELECT jsonb_build_object('art','forældede_bindinger','niveau','advarsel',
+      'narrativer',(SELECT count(*) FROM stale_narratives),'bindinger',(SELECT count(*) FROM stale_bindings))
+      WHERE EXISTS (SELECT 1 FROM stale_narratives) OR EXISTS (SELECT 1 FROM stale_bindings)),
+  -- Codex-fund B (runde 4): familieejerskab for de bevarede Fam_ind-familier (fi), afledt TRANSITIVT: familie → fakta
+  -- → relationer (familie- eller fakta-ende) → noter, forslag og evidens; narrativ → hændelser; story → kilder. Kilderne
+  -- er de levende rækker og de historik-events, der SLETTES (slettes-id'erne): alt familieindhold i historikken, der
+  -- fjernes, ligger dér, så ingen fuld scanning af change_event (preview-loftet er 8 s). Samme mapping giver
+  -- kategorierne og historiktællingen. Bruges kun til visning; sletningen afgøres af planen.
+  fi AS MATERIALIZED (SELECT id FROM private.person_purge_familieindhold(p_person_id) EXCEPT SELECT id FROM fam_del),
+  -- Koblinger (fact_stedform) er nøglet på {fact_id}; rid er da faktummets id, så de tælles under faktummets familie.
+  ev AS MATERIALIZED (SELECT e.id,e.change_set_id,e.tabel,e.op,
+      CASE e.tabel WHEN 'fact_stedform' THEN e.row_pk->>'fact_id' ELSE e.row_pk->>'id' END AS rid,v.j FROM public.change_event e
+    CROSS JOIN LATERAL (VALUES(e.foer),(e.efter)) v(j)
+    WHERE EXISTS (SELECT 1 FROM fi) AND v.j IS NOT NULL
+      AND e.id IN (SELECT (pk->>'id')::bigint FROM slettes WHERE tabel='change_event')),
+  ofa AS MATERIALIZED (
+    SELECT f.subjekt_id AS k,f.id::text AS id FROM public.fact f WHERE f.subjekt_type='family' AND f.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT (j->>'subjekt_id')::bigint,rid FROM ev
+      WHERE tabel='fact' AND j->>'subjekt_type'='family' AND j->>'subjekt_id' IN (SELECT id::text FROM fi)),
+  orl AS MATERIALIZED (
+    SELECT r.subjekt_id AS k,r.id::text AS id FROM public.relation r WHERE r.subjekt_type='family' AND r.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT r.objekt_id,r.id::text FROM public.relation r WHERE r.objekt_type='family' AND r.objekt_id IN (SELECT id FROM fi)
+    UNION SELECT o.k,r.id::text FROM public.relation r JOIN ofa o ON r.subjekt_type='fact' AND r.subjekt_id::text=o.id
+    UNION SELECT o.k,r.id::text FROM public.relation r JOIN ofa o ON r.objekt_type='fact' AND r.objekt_id::text=o.id
+    UNION SELECT (j->>'subjekt_id')::bigint,rid FROM ev
+      WHERE tabel='relation' AND j->>'subjekt_type'='family' AND j->>'subjekt_id' IN (SELECT id::text FROM fi)
+    UNION SELECT (j->>'objekt_id')::bigint,rid FROM ev
+      WHERE tabel='relation' AND j->>'objekt_type'='family' AND j->>'objekt_id' IN (SELECT id::text FROM fi)
+    UNION SELECT o.k,ev.rid FROM ev JOIN ofa o ON ev.tabel='relation'
+      AND ((ev.j->>'subjekt_type'='fact' AND ev.j->>'subjekt_id'=o.id) OR (ev.j->>'objekt_type'='fact' AND ev.j->>'objekt_id'=o.id))),
+  onr AS MATERIALIZED (
+    SELECT n.subjekt_id AS k,n.id::text AS id FROM public.narrative n WHERE n.subjekt_type='family' AND n.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT (j->>'subjekt_id')::bigint,rid FROM ev
+      WHERE tabel='narrative' AND j->>'subjekt_type'='family' AND j->>'subjekt_id' IN (SELECT id::text FROM fi)),
+  ost AS MATERIALIZED (
+    SELECT t.subjekt_id AS k,t.id::text AS id FROM public.story t WHERE t.subjekt_type='family' AND t.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT (j->>'subjekt_id')::bigint,rid FROM ev
+      WHERE tabel='story' AND j->>'subjekt_type'='family' AND j->>'subjekt_id' IN (SELECT id::text FROM fi)),
+  -- Mål (fakta/relationer) for evidens og noter: (k, 'fact'|'relation', id).
+  omaal AS MATERIALIZED (SELECT k,'fact'::text AS typ,id FROM ofa UNION ALL SELECT k,'relation',id FROM orl),
+  oas AS MATERIALIZED (
+    SELECT o.k,a.id::text AS id FROM public.assertion a JOIN omaal o ON a.target_type=o.typ AND a.target_id::text=o.id
+    UNION SELECT o.k,ev.rid FROM ev JOIN omaal o ON ev.tabel='assertion' AND ev.j->>'target_type'=o.typ AND ev.j->>'target_id'=o.id),
+  ocn AS MATERIALIZED (
+    SELECT o.k,c.id::text AS id FROM public.conclusion c JOIN omaal o ON c.target_type=o.typ AND c.target_id::text=o.id
+    UNION SELECT o.k,ev.rid FROM ev JOIN omaal o ON ev.tabel='conclusion' AND ev.j->>'target_type'=o.typ AND ev.j->>'target_id'=o.id),
+  oci AS MATERIALIZED (
+    SELECT o.k,c.id::text AS id FROM public.citation c JOIN oas o ON c.assertion_id::text=o.id
+    UNION SELECT o.k,ev.rid FROM ev JOIN oas o ON ev.tabel='citation' AND ev.j->>'assertion_id'=o.id),
+  ono AS MATERIALIZED (
+    SELECT o.target_id AS k,o.id::text AS id FROM public.note o WHERE o.target_type='family' AND o.target_id IN (SELECT id FROM fi)
+    UNION SELECT m.k,o.id::text FROM public.note o JOIN omaal m ON o.target_type=m.typ AND o.target_id::text=m.id
+    UNION SELECT (j->>'target_id')::bigint,rid FROM ev
+      WHERE tabel='note' AND j->>'target_type'='family' AND j->>'target_id' IN (SELECT id::text FROM fi)
+    UNION SELECT m.k,ev.rid FROM ev JOIN omaal m ON ev.tabel='note' AND ev.j->>'target_type'=m.typ AND ev.j->>'target_id'=m.id),
+  -- Hændelser: levende under familien eller dens narrativ; historiske med samme beviser som historiklukningen (feed-dom
+  -- åbnet for netop hændelsen med familien som subjekt, eller kaskadesletning af familiens narrativ).
+  oha AS MATERIALIZED (
+    SELECT h.subjekt_id AS k,h.id::text AS id FROM public.haendelse h WHERE h.subjekt_type='family' AND h.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT o.k,h.id::text FROM public.haendelse h JOIN onr o ON h.narrative_id::text=o.id
+    UNION SELECT cs.subjekt_id,ev.rid FROM ev JOIN public.change_set cs ON cs.id=ev.change_set_id
+      WHERE ev.tabel='haendelse' AND cs.operation='red_set_haendelse_status' AND cs.subjekt_type='family'
+        AND cs.subjekt_id IN (SELECT id FROM fi) AND cs.summary LIKE '% på hændelse '||ev.rid
+    UNION SELECT o.k,ev.rid FROM ev JOIN ev x ON x.change_set_id=ev.change_set_id AND x.tabel='narrative' AND x.op='DELETE'
+      JOIN onr o ON o.id=x.rid WHERE ev.tabel='haendelse' AND ev.op='DELETE'),
+  osk AS MATERIALIZED (
+    SELECT o.k,t.id::text AS id FROM public.story_kilde t JOIN ost o ON t.story_id::text=o.id
+    UNION SELECT o.k,ev.rid FROM ev JOIN ost o ON ev.tabel='story_kilde' AND ev.j->>'story_id'=o.id),
+  osg AS MATERIALIZED (
+    SELECT g.subjekt_id AS k,g.id::text AS id FROM public.suggestion g WHERE g.subjekt_type='family' AND g.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT m.k,g.id::text FROM public.suggestion g JOIN omaal m ON g.subjekt_type=m.typ AND g.subjekt_id::text=m.id),
+  ofp AS MATERIALIZED (
+    SELECT o.k,ev.rid AS id FROM ev JOIN ost o ON ev.tabel='feed_pin' AND ev.j->>'kort_noegle'='story:'||o.id
+    UNION SELECT o.k,ev.rid FROM ev JOIN oha o ON ev.tabel='feed_pin'
+      AND ev.j->>'kort_noegle' IN ('arkiv:'||o.id,'paadennedag:h:'||o.id)),
+  own AS MATERIALIZED (
+    SELECT k,'fact'::text AS tabel,id FROM ofa UNION SELECT k,'fact_stedform',id FROM ofa
+    UNION SELECT k,'relation',id FROM orl UNION SELECT k,'narrative',id FROM onr
+    UNION SELECT k,'story',id FROM ost UNION SELECT k,'assertion',id FROM oas UNION SELECT k,'conclusion',id FROM ocn
+    UNION SELECT k,'citation',id FROM oci UNION SELECT k,'note',id FROM ono UNION SELECT k,'haendelse',id FROM oha
+    UNION SELECT k,'story_kilde',id FROM osk UNION SELECT k,'suggestion',id FROM osg UNION SELECT k,'feed_pin',id FROM ofp),
+  fi_slettes AS MATERIALIZED (SELECT o.k,d.tabel,(d.pk->>'id')::bigint AS id FROM slettes d JOIN own o
+    ON o.tabel=d.tabel AND o.id=d.pk->>'id' WHERE d.tabel IN ('fact','note','narrative','haendelse','story','relation','suggestion')),
+  fi_historik AS MATERIALIZED (SELECT o.k,count(DISTINCT ev.id) AS n FROM ev JOIN own o ON o.tabel=ev.tabel AND o.id=ev.rid GROUP BY o.k),
+  steder AS (SELECT sted,jsonb_agg(jsonb_build_object('tabel',tabel,'pk',pk,'handling',handling,'grund',grund,'fase',fase,'ekstra',ekstra)
+      ORDER BY tabel COLLATE "C",pk::text COLLATE "C") AS j FROM plan GROUP BY sted),
+  storage AS (SELECT DISTINCT ekstra->>'bucket' AS bucket,ekstra->>'storage_path' AS sti
+    FROM plan WHERE handling='slet' AND tabel IN ('media','media_variant') AND ekstra->>'storage_path' IS NOT NULL)
+  SELECT jsonb_build_object(
+    'person_id',p_person_id,'navn',v_navn,
+    'steder',coalesce((SELECT jsonb_object_agg(sted,j) FROM steder),'{}'::jsonb),
+    'historik',jsonb_build_object('events',(SELECT count(*) FROM slettes WHERE tabel='change_event'),
+      'saet',(SELECT count(*) FROM slettes WHERE tabel='change_set')),
+    'familier_slettes',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fam_del),'[]'::jsonb),
+    'familier_bevares',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fam_keep),'[]'::jsonb),
+    -- Review 37 P1+P2: kun vielser, der faktisk bliver stående. Bevarede familiers indhold, der slettes (Fam_ind),
+    -- pr. familie; de låste medier står for sig.
+    'vielser_staar',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM public.fact
+      WHERE subjekt_type='family' AND subjekt_id IN (SELECT id FROM fam_keep) AND faktatype='vielse'
+        AND jsonb_build_object('id',id) NOT IN (SELECT pk FROM slettes WHERE tabel='fact')),'[]'::jsonb),
+    -- Codex-fund B: berørte familier udledes af hele Fam_ind-sletteplanen, alle kategorier inkl. historik, via den
+    -- transitive ejerskabsmapping ovenfor (own), så en familie med fx kun en story, en relation eller kun historik vises.
+    'familieindhold_slettes',coalesce((SELECT jsonb_agg(x.j ORDER BY x.k) FROM (
+      SELECT k.id AS k,jsonb_build_object('family_id',k.id,
+        'fakta',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='fact'),'[]'::jsonb),
+        'noter',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='note'),'[]'::jsonb),
+        'narrativer',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='narrative'),'[]'::jsonb),
+        'haendelser',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='haendelse'),'[]'::jsonb),
+        'stories',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='story'),'[]'::jsonb),
+        'relationer',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='relation'),'[]'::jsonb),
+        'forslag',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='suggestion'),'[]'::jsonb),
+        -- Antal slettede historik-events om familiens indhold (medlemskaber er ikke indhold og tælles ikke).
+        'historik',coalesce((SELECT n FROM fi_historik WHERE k=k.id),0)) AS j
+      FROM fi k WHERE EXISTS (SELECT 1 FROM fi_slettes WHERE k=k.id) OR EXISTS (SELECT 1 FROM fi_historik WHERE k=k.id)) x),
+      '[]'::jsonb),
+    'medier_skjules',coalesce((SELECT jsonb_agg((pk->>'id')::bigint ORDER BY (pk->>'id')::bigint) FROM plan
+      WHERE tabel='media' AND handling='skjul'),'[]'::jsonb),
+    'samme_som_komponent',coalesce((SELECT jsonb_agg(pid ORDER BY pid) FROM public._samme_som_gruppe(p_person_id)),'[]'::jsonb),
+    'forældes',jsonb_build_object('narrativer',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM stale_narratives),'[]'::jsonb),
+      'bindinger',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM stale_bindings),'[]'::jsonb)),
+    'storage',coalesce((SELECT jsonb_agg(jsonb_build_object('bucket',bucket,'sti',sti)
+      ORDER BY bucket COLLATE "C",sti COLLATE "C") FROM storage),'[]'::jsonb),
+    'blokeringer',coalesce((SELECT jsonb_agg(j ORDER BY j::text COLLATE "C") FROM (SELECT DISTINCT j FROM blockers) b),'[]'::jsonb),
+    'advarsler',coalesce((SELECT jsonb_agg(j ORDER BY j::text COLLATE "C") FROM warnings),'[]'::jsonb),
+    'til_kontrol',coalesce((SELECT jsonb_agg(to_jsonb(k) ORDER BY k.sted COLLATE "C",k.tabel COLLATE "C",k.pk::text COLLATE "C")
+      FROM private.person_purge_kontrol(p_person_id,v_plan) k),'[]'::jsonb),
+    'levende_bruger',EXISTS(SELECT 1 FROM public.profiles WHERE reventlow_person_id=p_person_id)) INTO v_result;
+  -- #883: bogens tekst om personen. NULL uden mærkede kilder; så er svaret og summen som før.
+  v_bogtekst:=private.bogtekst_preview_fra_plan(p_person_id,ARRAY(SELECT id FROM private.bogtekst_personaer(p_person_id) WHERE art='egen' ORDER BY 1),p_bogplan);
+  IF v_bogtekst IS NOT NULL THEN
+    v_result:=v_result||jsonb_build_object('bogtekst',v_bogtekst,'blokeringer',(SELECT coalesce(jsonb_agg(j ORDER BY j::text COLLATE "C"),'[]') FROM (
+      SELECT value AS j FROM jsonb_array_elements(v_result->'blokeringer')
+      UNION SELECT jsonb_build_object('art','bogtekst_import_aaben','tabel','private.creation_import','pk',jsonb_build_object('id',value)) FROM jsonb_array_elements(v_bogtekst->'aabne_importer')
+      UNION SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_batch','pk',jsonb_build_object('id',value)) FROM jsonb_array_elements(v_bogtekst->'aabne_koersler')) b));
+  END IF;
+  RETURN v_result||jsonb_build_object('sha256',encode(extensions.digest(convert_to(v_result::text,'UTF8'),'sha256'),'hex'));
+END
+$purge_preview$;
+
+CREATE OR REPLACE FUNCTION public.red_slet_person_helt_preview(p_person_id bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, private SET jit = off AS $purge_preview$
+DECLARE v_plan jsonb;
+BEGIN
+  IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
+  SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.tabel COLLATE "C",p.pk::text COLLATE "C"),'[]'::jsonb)
+    INTO v_plan FROM private.person_purge_plan(p_person_id) p;
+  RETURN private.person_purge_preview_fra_plan(p_person_id,v_plan,CASE WHEN EXISTS (SELECT 1 FROM private.bogtekst_sletbar) THEN
+    private.bogtekst_plan_json(ARRAY(SELECT id FROM private.bogtekst_personaer(p_person_id) WHERE art='egen'),'{}','[]') END);
+END
+$purge_preview$;
+
+CREATE OR REPLACE FUNCTION private.person_purge_laasemaengder(p_person_id bigint)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+WITH
+  x AS MATERIALIZED (SELECT source_persona_id id FROM private.source_persona_identity
+    WHERE canonical_person_id=p_person_id AND decision_status='accepted'),
+  xy AS MATERIALIZED (SELECT id FROM x UNION SELECT source_persona_id FROM private.source_persona_identity_event
+    WHERE canonical_person_id=p_person_id),
+  candidates AS MATERIALIZED (SELECT id,run_id,source_persona_id FROM private.source_persona_identity_candidate
+    WHERE candidate_person_id=p_person_id),
+  -- #883: også personaer, et tillægs kort knytter til personen, når identiteten er fortrudt eller afgjort anderledes. Kun til bogens tekst.
+  bog AS MATERIALIZED (SELECT art,id FROM private.bogtekst_personaer(p_person_id)),
+  fam AS MATERIALIZED (SELECT family_id id FROM public.family_member WHERE person_id=p_person_id),
+  control AS MATERIALIZED (
+    SELECT s.control_run_id id FROM private.identity_control_sample s WHERE s.source_persona_id IN (SELECT id FROM xy)
+      OR s.expected IN (SELECT id::text FROM candidates)
+      OR EXISTS (SELECT 1 FROM jsonb_each_text(s.mapping) m WHERE m.value IN (SELECT id::text FROM candidates))
+    UNION SELECT control_run_id FROM private.identity_control_exclusion WHERE source_persona_id IN (SELECT id FROM x)
+    UNION SELECT control_run_id FROM private.identity_control_parent_card
+      WHERE counterpart_person_id=p_person_id OR p_person_id=ANY(partner_ids) OR family_id IN (SELECT id FROM fam)
+    UNION SELECT id FROM private.identity_control_run WHERE candidate_run_id IN (SELECT run_id FROM candidates)),
+  records AS MATERIALIZED (
+    SELECT rp.source_record_id id FROM private.source_persona_placement pp
+      JOIN private.source_record_placement rp ON rp.id=pp.record_placement_id WHERE pp.source_persona_id IN (SELECT id FROM xy)
+    UNION SELECT b.source_record_id FROM private.narrative_record_publication b JOIN public.narrative n ON n.id=b.narrative_id
+      WHERE (n.subjekt_type='person' AND n.subjekt_id=p_person_id)
+         OR (n.subjekt_type='family' AND n.subjekt_id IN (SELECT id FROM private.person_purge_fam_del(p_person_id)
+           UNION SELECT id FROM private.person_purge_familieindhold(p_person_id)))
+    -- #883: egne og andres poster, hvor bogens tekst om personen dækkes; ingen uden mærkede kilder.
+    UNION SELECT o.id FROM private.bogtekst_omfang(ARRAY(SELECT id FROM bog WHERE art='egen'),'{}') o WHERE o.art IN ('egen','anden')),
+  sources AS MATERIALIZED (
+    SELECT source_id id FROM public.person_external_id WHERE person_id=p_person_id
+    UNION SELECT source_id FROM private.source_persona WHERE id IN (SELECT id FROM xy UNION SELECT id FROM bog UNION SELECT source_persona_id FROM candidates)
+    UNION SELECT source_id FROM private.source_persona_identity_candidate_run WHERE id IN (SELECT run_id FROM candidates)
+    UNION SELECT source_id FROM private.identity_control_run WHERE id IN (SELECT id FROM control)
+    UNION SELECT source_id FROM private.source_record WHERE id IN (SELECT id FROM records))
+SELECT jsonb_build_object(
+  'sources',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM sources WHERE id IS NOT NULL),'[]'::jsonb),
+  'profiles',coalesce((SELECT jsonb_agg(jsonb_build_object('source_id',source_id,'profile_id',profile_id)
+    ORDER BY source_id,profile_id COLLATE "C") FROM private.reimport_writer_profile WHERE source_id IN (SELECT id FROM sources)),'[]'::jsonb),
+  'records',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM records),'[]'::jsonb),
+  'personas',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM (SELECT id FROM xy UNION SELECT id FROM bog) p),'[]'::jsonb))
+$$;
+
+CREATE OR REPLACE FUNCTION private.bogtekst_kontrol(p_person_id bigint, p_personaer uuid[], p_plan jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_kontrol$
+DECLARE v_kilder bigint[]; v_navne jsonb; v_for text[]; v_sam text[]; v_sla text[]; v_aar text[]; v_ord text[]; v_par text[]; v_parled text[]; v_andre uuid[]; v_naer uuid[]; v_loes uuid[]; v_afvist uuid[]; v_personer bigint[]; v_naerposter uuid[]; v_om uuid[]; v_egne uuid[]; v_fam bigint[]; v_fast text[]; v_linjer jsonb; v_log jsonb; v_liste jsonb; v_kort uuid[]; v_kortposter uuid[];
+BEGIN
+  SELECT coalesce(array_agg(source_id),'{}') INTO v_kilder FROM private.bogtekst_sletbar;
+  v_navne:=private.bogtekst_soegenavne(p_person_id,p_personaer);
+  v_for:=ARRAY(SELECT jsonb_array_elements_text(v_navne->'fornavne')); v_sam:=ARRAY(SELECT jsonb_array_elements_text(v_navne->'sammensatte'));
+  v_sla:=ARRAY(SELECT jsonb_array_elements_text(v_navne->'slaegtsnavne')); v_aar:=ARRAY(SELECT jsonb_array_elements_text(v_navne->'foedselsaar')); v_ord:=v_for||v_sam||v_sla;
+  -- »Z. Malurthøj«: parrene til bogtekst_find og det, teksten i den fælles form mindst må have, før det er værd at lede.
+  v_par:=ARRAY(SELECT f||' '||s FROM unnest(v_for) f CROSS JOIN unnest(v_sla) s); v_parled:=ARRAY(SELECT DISTINCT left(f,n)||s FROM unnest(v_for) f CROSS JOIN unnest(v_sla) s CROSS JOIN generate_series(1,2) n);
+  SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_array(x.source_id,o.ord)),'[]') INTO v_liste FROM (SELECT s.source_id,g.navn FROM public.lineage_scheme s JOIN public.slaegt g ON g.id=s.slaegt_id WHERE s.source_id=ANY(v_kilder)
+      UNION SELECT l.source_id,l.slaegtsnavn FROM public.lineage l WHERE l.source_id=ANY(v_kilder) UNION SELECT l.source_id,g.navn FROM public.lineage l JOIN public.slaegt g ON g.id=l.slaegt_id WHERE l.source_id=ANY(v_kilder)) x CROSS JOIN LATERAL private.bogtekst_navneord(ARRAY[x.navn]) o;
+  -- De nærmeste: fra kilden, og når personen har en profil, fra familierne.
+  SELECT coalesce(array_agg(id) FILTER (WHERE art='anden'),'{}'),coalesce(array_agg(id) FILTER (WHERE art='naer'),'{}'),coalesce(array_agg(id) FILTER (WHERE art='loes'),'{}'),coalesce(array_agg(id) FILTER (WHERE art='afvist'),'{}'),coalesce(array_agg(id) FILTER (WHERE art='om'),'{}'),coalesce(array_agg(id) FILTER (WHERE art='egen'),'{}') INTO v_andre,v_naer,v_loes,v_afvist,v_om,v_egne FROM private.bogtekst_omfang(p_personaer,'{}');
+  -- Personaer, et tillægs kort knytter til personen, men som siden er afgjort anderledes: teksten dækkes ikke, men hver post, de er nævnt i, vises altid.
+  v_kort:=ARRAY(SELECT b.id FROM private.bogtekst_personaer(p_person_id) b WHERE b.art='anden' AND b.id<>ALL(p_personaer) ORDER BY 1); v_naer:=v_naer||v_kort;
+  v_kortposter:=ARRAY(SELECT DISTINCT a.source_record_id FROM private.source_persona_mention x JOIN private.source_mention m ON m.id=x.mention_id JOIN private.source_observation b ON b.id=m.observation_id AND b.observation_kind NOT LIKE 'header%'
+    JOIN private.source_record_anchor_event a ON a.occurrence_id=b.occurrence_id AND a.decision_status='accepted' WHERE x.persona_id=ANY(v_kort));
+  SELECT coalesce(array_agg(DISTINCT x.id),'{}') INTO v_personer FROM (
+    SELECT canonical_person_id AS id FROM private.source_persona_identity WHERE source_persona_id=ANY(v_naer) AND decision_status='accepted'
+    UNION SELECT b.person_id FROM public.family_member a JOIN public.family_member b ON b.family_id=a.family_id WHERE a.person_id=p_person_id) x WHERE x.id IS DISTINCT FROM p_person_id AND x.id IS NOT NULL;
+  SELECT v_naer||coalesce(array_agg(source_persona_id),'{}') INTO v_naer FROM private.source_persona_identity WHERE canonical_person_id=ANY(v_personer) AND decision_status='accepted';
+  SELECT v_andre||coalesce(array_agg(DISTINCT a.source_record_id),'{}') INTO v_naerposter FROM private.source_persona_mention x JOIN private.source_mention m ON m.id=x.mention_id JOIN private.source_observation b ON b.id=m.observation_id AND b.observation_kind NOT LIKE 'header%'
+    JOIN private.source_record_anchor_event a ON a.occurrence_id=b.occurrence_id AND a.decision_status='accepted' WHERE x.mention_role='primary' AND x.persona_id=ANY(v_naer||p_personaer);
+  -- Det offentlige, der er bundet til personen på id, vises altid, til det er dækket: en påstand eller en relation, en fortolkning om personen er
+  -- udgivet til, og en beskrivelse, der er skrevet efter personens egen post. Planen lader det stå, når en umærket bog også er kilden, og
+  -- navnet står der ikke altid. Det, personsletningen selv sletter, er ikke med.
+  v_fam:=ARRAY(SELECT id FROM private.person_purge_fam_del(p_person_id) UNION SELECT id FROM private.person_purge_familieindhold(p_person_id));
+  v_fast:=ARRAY(WITH maal AS (SELECT p.target_type,p.target_id FROM private.interpretation i JOIN private.interpretation_promotion p ON p.interpretation_id=i.id AND p.target_type IN ('assertion','relation') WHERE i.interpretation_key=ANY(v_om)),
+      om AS (SELECT * FROM maal UNION SELECT a.target_type,a.target_id FROM maal m JOIN public.assertion a ON m.target_type='assertion' AND a.id=m.target_id AND a.target_type='relation')
+    SELECT o.target_type||'|'||o.target_id FROM om o LEFT JOIN public.assertion a ON o.target_type='assertion' AND a.id=o.target_id LEFT JOIN public.fact f ON a.target_type='fact' AND f.id=a.target_id
+        LEFT JOIN public.relation r ON r.id=CASE WHEN o.target_type='relation' THEN o.target_id WHEN a.target_type='relation' THEN a.target_id END
+      WHERE NOT EXISTS (SELECT 1 FROM (VALUES (f.subjekt_type,f.subjekt_id),(r.subjekt_type,r.subjekt_id),(r.objekt_type,r.objekt_id)) x(t,id) WHERE x.t='person' AND x.id=p_person_id OR x.t='family' AND x.id=ANY(v_fam))
+    UNION SELECT 'entity_description|'||e.description_id FROM private.entity_description_source e WHERE e.source_record_id=ANY(v_egne));
+
+  WITH celle AS MATERIALIZED (SELECT p.tabel,p.pk,jsonb_agg(to_jsonb(p)) AS celler FROM jsonb_to_recordset(p_plan) p(tabel text,pk jsonb,kolonne text,regel text,fra int,til int) GROUP BY 1,2),
+  beroert AS MATERIALIZED (SELECT DISTINCT b.occurrence_id FROM celle c JOIN private.source_observation b ON b.id=(c.pk->>'id')::uuid WHERE c.tabel='private.source_observation' AND b.observation_kind NOT LIKE 'header%'),
+  -- Hver posts gældende tekst. egen: hele posten dækkes. En forekomst uden godkendt kobling er sin egen gruppe uden post.
+  forekomst AS (SELECT q.id AS post,q.source_id,f.id,q.id AS gruppe FROM private.source_record q CROSS JOIN LATERAL private.bogtekst_postens_forekomster(q.id) f(id) WHERE q.source_id=ANY(v_kilder)
+    UNION ALL SELECT NULL,g.source_id,o.id,o.id FROM private.source_rendition g JOIN private.source_record_occurrence o ON o.rendition_id=g.id WHERE g.source_id=ANY(v_kilder)
+      AND NOT EXISTS (SELECT 1 FROM private.source_record_anchor_event a WHERE a.occurrence_id=o.id AND a.decision_status='accepted')),
+  post AS MATERIALIZED (
+    SELECT q.post AS id,q.source_id,q.gruppe,b.page_from AS side,b.id AS helpost,b.occurrence_id,n.text_id,n.verbatim_text AS nu,x.tabel,x.pk,c.celler,b.occurrence_id IN (SELECT occurrence_id FROM beroert) AS beroert,
+           EXISTS (SELECT 1 FROM jsonb_to_recordset(c.celler) y(kolonne text,regel text,fra int,til int) WHERE y.kolonne='verbatim_text' AND (y.regel='hel' OR y.fra=0 AND y.til=char_length(n.verbatim_text))) AS egen,coalesce(q.post=ANY(v_naerposter),false) AS naer
+      FROM forekomst q JOIN private.source_observation b ON b.occurrence_id=q.id AND b.parent_observation_id IS NULL AND b.observation_kind NOT LIKE 'header%' CROSS JOIN LATERAL private.helpost_text_current(b.id) n
+      CROSS JOIN LATERAL (SELECT CASE WHEN n.text_id IS NULL THEN 'private.source_observation' ELSE 'private.source_observation_text' END AS tabel,jsonb_build_object('id',coalesce(n.text_id,b.id)) AS pk) x
+      LEFT JOIN celle c ON c.tabel=x.tabel AND c.pk=x.pk),
+  -- Forekomster, hvis tekst ikke er præcis postens eller overskriftens. Overskrifterne på deres plads har deres egen linje og er dækket med
+  -- sort, så pladserne passer.
+  skaev AS MATERIALIZED (
+    SELECT o.id,g.source_id,o.page_from AS side,o.char_from,o.verbatim_text AS raa,private.bogtekst_daekket_raekke(NULL,jsonb_build_object('v',o.verbatim_text),
+          (SELECT jsonb_agg(jsonb_build_object('kolonne','v','regel','stykke','fra',y.char_from-o.char_from,'til',y.char_from-o.char_from+char_length(y.verbatim_text))) FROM private.source_observation y
+            WHERE y.occurrence_id=o.id AND y.observation_kind LIKE 'header%' AND substr(o.verbatim_text,y.char_from-o.char_from+1,char_length(y.verbatim_text))=y.verbatim_text))->>'v' AS tekst
+      FROM private.source_rendition g JOIN private.source_record_occurrence o ON o.rendition_id=g.id WHERE g.source_id=ANY(v_kilder)
+       AND NOT coalesce((SELECT bool_and(b.verbatim_text=o.verbatim_text) FROM private.source_observation b WHERE b.occurrence_id=o.id AND b.parent_observation_id IS NULL),false)),
+  -- Postens ældre udgaver og dens forekomst, når den ikke er præcis posten. Dækker planen noget i posten, vises forekomsten altid, til et sted er
+  -- valgt eller dækket.
+  resten AS MATERIALIZED (
+    SELECT p.*,x.aeldre,x.tabel AS xtabel,x.pk AS xpk,x.tekst,p.beroert AND NOT x.aeldre AND strpos(x.raa,'█')=0 AND NOT EXISTS (SELECT 1 FROM celle c WHERE c.tabel=x.tabel AND c.pk=jsonb_build_object('id',x.pk) AND c.celler @> '[{"kolonne":"verbatim_text"}]') AS altid FROM post p CROSS JOIN LATERAL (
+      SELECT true AS aeldre,'private.source_observation' AS tabel,p.helpost AS pk,b.verbatim_text AS tekst,NULL AS raa FROM private.source_observation b WHERE b.id=p.helpost AND p.text_id IS NOT NULL
+      UNION ALL SELECT true,'private.source_observation_text',t.id,t.verbatim_text,NULL FROM private.source_observation_text t WHERE t.observation_id=p.helpost AND t.id IS DISTINCT FROM p.text_id
+      UNION ALL SELECT false,'private.source_record_occurrence',s.id,s.tekst,s.raa FROM skaev s WHERE s.id=p.occurrence_id) x WHERE x.tekst ~ '[[:alpha:]]'),
+  -- Klausuler, der kun er bevis for en ugyldig forbindelse, og som ikke er dækket. Pladsen gælder kun i den udgave, klausulen er målt i.
+  loesklausul AS MATERIALIZED (SELECT coalesce(k.parent_observation_id,k.id) AS helpost,k.parent_text_id,CASE WHEN g.id IS NOT NULL THEN k.post_char_from END AS fra,k.post_char_to AS til FROM private.source_observation k LEFT JOIN private.clause_observation_current g ON g.id=k.id
+      WHERE k.id=ANY(v_loes) AND k.verbatim_text !~ '^█*$' AND NOT EXISTS (SELECT 1 FROM celle c WHERE c.tabel='private.source_observation' AND c.pk=jsonb_build_object('id',k.id))),
+  -- En omtale af personen lagt direkte på posten og ikke inde i en klausul, planen dækker.
+  loes AS (SELECT DISTINCT p.id FROM post p JOIN private.source_mention m ON m.observation_id=p.helpost JOIN private.source_persona_mention x ON x.mention_id=m.id WHERE p.beroert AND p.text_id IS NULL AND x.persona_id=ANY(p_personaer)
+      AND NOT EXISTS (SELECT 1 FROM private.source_observation k JOIN private.clause_observation_current g ON g.id=k.id JOIN celle c ON c.tabel='private.source_observation' AND c.pk=jsonb_build_object('id',k.id) WHERE k.parent_observation_id=p.helpost
+        AND k.post_char_from<=m.char_from AND k.post_char_to>=m.char_to AND c.celler @> '[{"kolonne":"verbatim_text","regel":"hel"}]')),
+  -- Kildepersonas, der ikke er koblet til nogen. post: den post, personaen er om (primær), ellers en, den er nævnt i.
+  loes_persona AS MATERIALIZED (SELECT s.id,s.source_id FROM private.source_persona s WHERE s.source_id=ANY(v_kilder) AND s.id<>ALL(p_personaer) AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.source_persona_id=s.id AND i.decision_status='accepted')),
+  personanavn AS (SELECT n.persona_id,string_agg(n.navn,E'\n' ORDER BY n.navn COLLATE "C") AS tekst,array_agg(o.ord) AS foerste FROM private.bogtekst_personanavne(ARRAY(SELECT id FROM loes_persona)) n
+      LEFT JOIN LATERAL (SELECT ord FROM private.bogtekst_navneord(ARRAY[n.navn]) WHERE foerste) o ON true GROUP BY 1),
+  beroertperson AS MATERIALIZED (SELECT DISTINCT q.source_id,i.canonical_person_id AS person_id FROM post q JOIN private.source_observation k ON q.helpost IN (k.id,k.parent_observation_id) JOIN private.source_mention m ON m.observation_id=k.id
+      JOIN private.source_persona_mention x ON x.mention_id=m.id AND x.mention_role='primary' JOIN private.source_persona_identity i ON i.source_persona_id=x.persona_id AND i.decision_status='accepted' WHERE q.beroert),
+  bio AS MATERIALIZED (
+    SELECT n.id,coalesce(p.source_id,n.source_id) AS source_id,n.side,n.tekst,p.id AS post,b.id IS NOT NULL AS bundet,p.id IS NOT NULL AND n.tekst=p.nu AND p.source_id IS NOT DISTINCT FROM n.source_id AS lig,c.celler,n.subjekt_type='person' AND n.subjekt_id=ANY(v_personer) OR coalesce(p.naer,false) AS naer,
+           -- Posten er berørt, men biografien er en anden udgave eller har fået en anden kilde, eller den er slet ikke bundet til posten.
+           c.celler IS NULL AND (coalesce(p.beroert AND (n.tekst<>p.nu OR p.source_id IS DISTINCT FROM n.source_id),false) OR b.id IS NULL AND n.source_id IS NOT NULL AND n.subjekt_type='person' AND (n.source_id,n.subjekt_id) IN (SELECT source_id,person_id FROM beroertperson)) AS altid
+      FROM public.narrative n LEFT JOIN private.narrative_record_publication b ON b.narrative_id=n.id LEFT JOIN post p ON p.id=b.source_record_id LEFT JOIN celle c ON c.tabel='public.narrative' AND c.pk=jsonb_build_object('id',n.id)
+     WHERE (n.source_id=ANY(v_kilder) OR p.beroert OR n.source_id IS NULL AND n.subjekt_type='person' AND n.subjekt_id=ANY(v_personer)) AND NOT (n.subjekt_type='person' AND n.subjekt_id IS NOT DISTINCT FROM p_person_id)),
+  -- Biografiernes tidligere udgaver i ændringsloggen, dem, planen ikke dækker: én linje pr. biografi.
+  bioudgave AS MATERIALIZED (SELECT b.id,b.source_id,b.naer,b.altid OR b.celler IS NOT NULL AS altid,count(DISTINCT e.id) AS antal,string_agg(DISTINCT x.t,E'\n\n') AS tekst
+      FROM (SELECT DISTINCT ON (id) * FROM bio ORDER BY id) b JOIN private.bogtekst_log(ARRAY(SELECT 'narrative|'||id FROM bio)) e ON e.tabel='narrative' AND coalesce(e.efter,e.foer)->>'id'=b.id::text CROSS JOIN LATERAL (VALUES ('foer',e.foer->>'tekst'),('efter',e.efter->>'tekst')) x(rod,t)
+     WHERE x.t<>b.tekst AND x.t !~ '^█*$' AND NOT EXISTS (SELECT 1 FROM celle c CROSS JOIN LATERAL jsonb_array_elements(c.celler) y WHERE c.tabel='public.change_event' AND c.pk=jsonb_build_object('id',e.id) AND y->>'kolonne'=x.rod||'#{tekst}') GROUP BY 1,2,3,4),
+  hoved AS MATERIALIZED (SELECT b.id,b.page_from AS side,g.source_id,b.verbatim_text AS tekst,c.celler IS NOT NULL AS daekket FROM private.source_rendition g JOIN private.source_record_occurrence o ON o.rendition_id=g.id JOIN private.source_observation b ON b.occurrence_id=o.id
+      LEFT JOIN celle c ON c.tabel='private.source_observation' AND c.pk=jsonb_build_object('id',b.id) WHERE g.source_id=ANY(v_kilder) AND b.observation_kind LIKE 'header%'),
+  etiket AS (
+    SELECT q.source_id,'private.source_record_placement' AS tabel,to_jsonb(p) AS raekke,e.kolonne,e.tekst,q.id=ANY(v_naerposter) AS naer FROM private.source_record q JOIN private.source_record_placement p ON p.source_record_id=q.id
+        CROSS JOIN LATERAL (SELECT * FROM (VALUES ('generation_label_raw',p.generation_label_raw),('kuld_label',p.kuld_label)) x(kolonne,tekst)
+          UNION ALL SELECT 'section_path#'||ARRAY[(x.nr-1)::text]::text,x.tekst FROM unnest(p.section_path) WITH ORDINALITY x(tekst,nr)) e WHERE q.source_id=ANY(v_kilder)
+    UNION ALL SELECT k.source_id,'private.person_kilde_koordinat',to_jsonb(k),'kuld_label',k.kuld_label,k.person_id=ANY(v_personer) FROM private.person_kilde_koordinat k WHERE k.source_id=ANY(v_kilder) AND k.person_id IS DISTINCT FROM p_person_id
+    UNION ALL SELECT x.source_id,'public.person_external_id',to_jsonb(x),e.kolonne,e.tekst,x.person_id=ANY(v_personer) FROM public.person_external_id x CROSS JOIN LATERAL (VALUES ('linje',x.linje),('kuld',x.kuld)) e(kolonne,tekst) WHERE x.source_id=ANY(v_kilder) AND x.person_id IS DISTINCT FROM p_person_id
+    UNION ALL SELECT l.source_id,'public.lineage',to_jsonb(l),e.kolonne,e.tekst,false FROM public.lineage l CROSS JOIN LATERAL (VALUES ('navn',l.navn),('canonical_label',l.canonical_label)) e(kolonne,tekst) WHERE l.source_id=ANY(v_kilder)
+    UNION ALL SELECT s.source_id,'public.lineage_scheme',to_jsonb(s),'label',s.label,false FROM public.lineage_scheme s WHERE s.source_id=ANY(v_kilder)
+    UNION ALL SELECT s.source_id,'public.lineage_scheme_entry',to_jsonb(n),'label',n.label,false FROM public.lineage_scheme s JOIN public.lineage_scheme_entry n ON n.scheme_id=s.id WHERE s.source_id=ANY(v_kilder)),
+  -- Påstande med henvisning til en mærket kilde, de nærmestes påstande uden kilde og dem, der altid vises.
+  paastand AS MATERIALIZED (SELECT a.*,c.source_id,f.subjekt_type='person' AND f.subjekt_id=ANY(v_personer) AS naer,'assertion|'||a.id=ANY(v_fast) AS altid FROM public.assertion a LEFT JOIN LATERAL (SELECT min(c.source_id) FILTER (WHERE c.source_id=ANY(v_kilder)) AS source_id,count(c.source_id) AS n FROM public.citation c WHERE c.assertion_id=a.id) c ON true
+      LEFT JOIN public.fact f ON a.target_type='fact' AND f.id=a.target_id
+     WHERE (c.source_id IS NOT NULL OR 'assertion|'||a.id=ANY(v_fast) OR c.n=0 AND f.subjekt_type='person' AND f.subjekt_id=ANY(v_personer)) AND NOT coalesce(f.subjekt_type='person' AND f.subjekt_id=p_person_id,false)),
+  offentlig(source_id,grund,tabel,raekke,kolonne,vaerdi,naer,altid) AS (
+    SELECT NULL::bigint,'fri_tekst','public.note',to_jsonb(n),'indhold',to_jsonb(n.indhold),true,false FROM public.note n WHERE n.target_type='person' AND n.target_id=ANY(v_personer)
+    UNION ALL SELECT NULL,'fri_tekst','public.story',to_jsonb(s),k,to_jsonb(s)->k,true,false FROM public.story s CROSS JOIN unnest(ARRAY['titel','tekst','date_raw']) k WHERE s.subjekt_type='person' AND s.subjekt_id=ANY(v_personer)
+    UNION ALL SELECT NULL,'fri_tekst','public.suggestion',to_jsonb(s),k,to_jsonb(s)->k,true,false FROM public.suggestion s CROSS JOIN unnest(ARRAY['vaerdi','note','kilde_fritekst','payload']) k WHERE s.subjekt_type='person' AND s.subjekt_id=ANY(v_personer)
+    UNION ALL SELECT NULL,'anden_oplysning','public.change_set',to_jsonb(c),'summary',to_jsonb(c.summary),coalesce(c.subjekt_type='person' AND c.subjekt_id=ANY(v_personer),false),false FROM public.change_set c WHERE NOT coalesce(c.subjekt_type='person' AND c.subjekt_id=p_person_id,false)
+    UNION ALL SELECT p.source_id,'anden_oplysning','public.assertion',to_jsonb(p),k,to_jsonb(p)->k,coalesce(p.naer,false),p.altid FROM paastand p CROSS JOIN unnest(ARRAY['vaerdi_tekst','date_raw']) k
+    UNION ALL SELECT c.source_id,'anden_oplysning','public.citation',to_jsonb(c),'citat_tekst',to_jsonb(c.citat_tekst),coalesce(p.naer,false),p.altid FROM public.citation c JOIN paastand p ON p.id=c.assertion_id WHERE c.source_id=ANY(v_kilder) OR c.source_id IS NULL
+    UNION ALL SELECT p.source_id,'anden_oplysning','public.paastand_korrektion',to_jsonb(k),x,to_jsonb(k)->x,coalesce(p.naer,false),p.altid FROM public.paastand_korrektion k JOIN paastand p ON p.id=k.assertion_id CROSS JOIN unnest(ARRAY['foer','efter']) x
+    UNION ALL SELECT s.id,'anden_oplysning','public.import_korrektion',to_jsonb(k),x,to_jsonb(k)->x,false,false FROM public.source s JOIN public.import_korrektion k ON k.import_key=s.import_key CROSS JOIN unnest(ARRAY['importeret','korrigeret']) x WHERE s.id=ANY(v_kilder)
+    UNION ALL SELECT p.source_id,'anden_oplysning','public.relation',to_jsonb(r),x,to_jsonb(r)->x,'person' IN (r.subjekt_type,r.objekt_type) AND (r.subjekt_id=ANY(v_personer) OR r.objekt_id=ANY(v_personer)),r.altid FROM (SELECT r.*,'relation|'||r.id=ANY(v_fast) AS altid FROM public.relation r) r LEFT JOIN (SELECT target_id,min(source_id) AS source_id FROM paastand WHERE target_type='relation' GROUP BY 1) p ON p.target_id=r.id CROSS JOIN unnest(ARRAY['periode_raw','kvalifikator']) x WHERE r.altid OR p.target_id IS NOT NULL
+    UNION ALL SELECT p.source_id,'anden_oplysning','public.coat_of_arms',to_jsonb(r),x,to_jsonb(r)->x,false,false FROM paastand p JOIN public.coat_of_arms r ON p.target_type='coat_of_arms' AND r.id=p.target_id CROSS JOIN unnest(ARRAY['note','blasonering']) x
+    UNION ALL SELECT q.source_id,'anden_oplysning','public.entity_description',to_jsonb(d),'tekst',to_jsonb(d.tekst),false,'entity_description|'||d.id=ANY(v_fast) FROM private.entity_description_source e JOIN private.source_record q ON q.id=e.source_record_id AND q.source_id=ANY(v_kilder) JOIN public.entity_description d ON d.id=e.description_id),
+  note AS (SELECT n.*,private.bogtekst_kilde(n.tabel,n.raekke) AS source_id,CASE WHEN n.tabel='private.interpretation' THEN (SELECT min(a.source_record_id::text)::uuid FROM private.interpretation_observation x JOIN private.source_observation b ON b.id=x.observation_id
+             JOIN private.source_record_anchor_event a ON a.occurrence_id=b.occurrence_id AND a.decision_status='accepted' WHERE x.interpretation_id=(n.raekke->>'id')::uuid) ELSE coalesce((n.raekke->>'source_record_id')::uuid,(SELECT p.source_record_id FROM private.source_record_placement p WHERE n.tabel='private.source_record_placement_decision' AND p.id=(n.raekke->>'placement_id')::uuid)) END AS post
+      FROM private.bogtekst_noter(v_kilder,v_parled||ARRAY(SELECT o FROM unnest(v_ord) o WHERE EXISTS (SELECT 1 FROM unnest(v_kilder) s WHERE NOT (o=ANY(v_sla) AND v_liste @> jsonb_build_array(jsonb_build_array(s,o)))))) n WHERE NOT (n.tabel='private.creation_import_fortrydelse_raekke' AND n.raekke->'person_ids'=jsonb_build_array(p_person_id))),
+  kand(nr,grund,source_id,side,post,persona,foerste,tabel,pk,raekke,kolonne,vaerdi,naer,altid,kopi) AS MATERIALIZED (
+    SELECT row_number() OVER (),q.* FROM (
+    SELECT CASE WHEN p.beroert AND p.celler IS NULL OR p.helpost IN (SELECT helpost FROM loesklausul) OR p.id=ANY(v_kortposter) THEN 'rettet_uden_binding' WHEN p.id IN (SELECT id FROM loes) THEN 'omtale_uden_klausul' WHEN p.naer THEN 'navn_staar_stadig' ELSE 'ligner_ikke_bundet' END AS grund,
+           p.source_id,p.side::text,p.id AS post,NULL::uuid AS persona,NULL::text[] AS foerste,p.tabel,p.pk,jsonb_build_object('gruppe',p.gruppe,'rang',1) AS raekke,'verbatim_text' AS kolonne,to_jsonb(p.nu) AS vaerdi,p.naer,
+           p.beroert AND p.celler IS NULL OR p.helpost IN (SELECT helpost FROM loesklausul) OR coalesce(p.id IN (SELECT id FROM loes),false) OR coalesce(p.id=ANY(v_kortposter),false) AS altid,false AS kopi
+      FROM post p WHERE NOT p.egen AND p.nu !~ '^█*$'
+    UNION ALL SELECT CASE WHEN r.aeldre THEN 'aeldre_udgave' WHEN r.naer THEN 'navn_staar_stadig' ELSE 'ligner_ikke_bundet' END,r.source_id,r.side::text,r.id,NULL,NULL,r.xtabel,jsonb_build_object('id',r.xpk),jsonb_build_object('gruppe',r.gruppe,'rang',CASE WHEN r.aeldre THEN 3 ELSE 2 END),
+           'verbatim_text',to_jsonb(r.tekst),r.naer,r.altid,false FROM resten r
+    UNION ALL SELECT 'ligner_ikke_bundet',s.source_id,s.side::text,NULL,NULL,NULL,'private.source_record_occurrence',jsonb_build_object('id',s.id),NULL,'verbatim_text',to_jsonb(s.tekst),false,false,false FROM skaev s WHERE s.id NOT IN (SELECT occurrence_id FROM post)
+    UNION ALL SELECT 'aeldre_udgave',b.source_id,NULL,NULL,NULL,NULL,'public.change_event',jsonb_build_object('tabel','narrative','id',b.id),jsonb_build_object('antal',b.antal),'tekst',to_jsonb(b.tekst),b.naer,b.altid,false FROM bioudgave b
+    -- En afvist forbindelse dækkes ikke, men vises, til redaktøren har valgt den.
+    UNION ALL SELECT 'anden_oplysning',i.source_id,NULL,NULL,NULL,NULL,'private.interpretation',jsonb_build_object('id',i.id),NULL,'value',i.value,false,true,false FROM private.interpretation i
+      WHERE i.id=ANY(v_afvist) AND strpos(i.value::text,'█')=0 AND NOT EXISTS (SELECT 1 FROM celle c WHERE c.tabel='private.interpretation' AND c.pk=jsonb_build_object('id',i.id))
+    UNION ALL SELECT 'ubundet_person',s.source_id,o.side::text,o.id,s.id,n.foerste,NULL,NULL,CASE WHEN o.primaer THEN jsonb_build_object('gruppe',o.gruppe,'rang',0) END,CASE WHEN o.primaer THEN 'primaer' END,to_jsonb(n.tekst),false,false,false FROM loes_persona s JOIN personanavn n ON n.persona_id=s.id
+      LEFT JOIN LATERAL (SELECT p.id,p.side,p.gruppe,x.mention_role='primary' AND b.id=p.helpost AS primaer FROM private.source_persona_mention x JOIN private.source_mention m ON m.id=x.mention_id JOIN private.source_observation b ON b.id=m.observation_id JOIN post p ON p.helpost IN (b.id,b.parent_observation_id)
+         WHERE x.persona_id=s.id ORDER BY x.mention_role='primary' AND b.id=p.helpost DESC,p.id LIMIT 1) o ON true
+    UNION ALL SELECT CASE WHEN b.bundet THEN 'biografi_aendret' ELSE 'biografi_uden_binding' END,b.source_id,b.side,b.post,NULL,NULL,'public.narrative',jsonb_build_object('id',b.id),NULL,'tekst',to_jsonb(b.tekst),b.naer,b.altid,b.lig FROM bio b
+    -- En hændelse med en plads, der stadig passer, følger sin biografi. En uden vises: i en biografi, der er dækket i stykker, også uden navn.
+    UNION ALL SELECT 'haendelse_uden_position',b.source_id,b.side,b.post,NULL,NULL,'public.haendelse',jsonb_build_object('id',h.id),NULL,'klausul',to_jsonb(h.klausul),b.naer,b.celler IS NOT NULL AND NOT b.celler @> '[{"kolonne":"tekst","regel":"hel"}]',false
+      FROM bio b JOIN public.haendelse h ON h.narrative_id=b.id WHERE (substr(b.tekst,h.span_start+1,h.span_laengde)=h.klausul) IS NOT TRUE AND NOT EXISTS (SELECT 1 FROM celle c WHERE c.tabel='public.haendelse' AND c.pk=jsonb_build_object('id',h.id))
+    UNION ALL SELECT 'overskrift',h.source_id,h.side::text,NULL,NULL,NULL,'private.source_observation',jsonb_build_object('id',h.id),NULL,'verbatim_text',to_jsonb(h.tekst),false,false,false FROM hoved h WHERE NOT h.daekket
+    UNION ALL SELECT CASE WHEN x.kopi THEN 'overskrift_kopi' ELSE 'overskrift' END,e.source_id,NULL,NULL,NULL,NULL,e.tabel,NULL,e.raekke,e.kolonne,to_jsonb(e.tekst),e.naer,x.kopi,false FROM etiket e CROSS JOIN LATERAL (SELECT e.tekst IN (SELECT tekst FROM hoved WHERE daekket) AS kopi) x WHERE e.tekst IS NOT NULL
+    UNION ALL SELECT o.grund,o.source_id,NULL,NULL,NULL,NULL,o.tabel,NULL,o.raekke,o.kolonne,o.vaerdi,o.naer,o.altid,false FROM offentlig o WHERE jsonb_typeof(o.vaerdi)<>'null'
+    UNION ALL SELECT CASE WHEN n.tabel IN ('private.interpretation','private.extraction_run','private.source_rendition','private.source_persona_identity_candidate_run','private.creation_import_disposition','private.creation_import_fortrydelse_raekke') THEN 'anden_oplysning' ELSE 'andens_note' END,
+        n.source_id,NULL,n.post,(n.raekke->>'source_persona_id')::uuid,NULL,n.tabel,n.pk,NULL,n.kolonne,n.vaerdi,coalesce(n.post=ANY(v_naerposter),false) OR coalesce((n.raekke->>'source_persona_id')::uuid=ANY(v_naer),false),false,n.tabel='private.interpretation' FROM note n) q),
+  -- Listens eget slægtsnavn står overalt i den og siger intet, undtagen efter et bogstav.
+  soegeord AS MATERIALIZED (SELECT s.source_id,x.ord||v_par AS ord,x.ord||v_parled AS led FROM unnest(0||v_kilder) s(source_id) CROSS JOIN LATERAL (SELECT ARRAY(SELECT o FROM unnest(v_ord) o WHERE NOT (o=ANY(v_sla) AND v_liste @> jsonb_build_array(jsonb_build_array(s.source_id,o)))) AS ord) x),
+  -- De, der har et af ordene, med planen lagt på. helt: der er intet tilbage at dække i feltet.
+  tekst AS MATERIALIZED (
+    SELECT k.nr,private.bogtekst_daek_json(d.v,false)=d.v AS helt,CASE WHEN jsonb_typeof(d.v)='string' THEN d.v#>>'{}' ELSE regexp_replace(d.v::text,'\\[nrt]',' ','g') END AS t,jsonb_typeof(d.v)='string' AS fri,x.pk,k.ord
+      FROM (SELECT k.*,g.ord FROM kand k JOIN soegeord g ON g.source_id=coalesce(k.source_id,0) WHERE k.altid OR EXISTS (SELECT 1 FROM private.bogtekst_normal(CASE WHEN jsonb_typeof(k.vaerdi)='string' THEN k.vaerdi#>>'{}' ELSE regexp_replace(k.vaerdi::text,'\\[nrt]',' ','g') END) n CROSS JOIN unnest(g.led) o WHERE strpos(n,o)>0)) k
+      CROSS JOIN LATERAL (SELECT CASE WHEN k.pk IS NOT NULL OR k.tabel IS NULL THEN k.pk ELSE private.creation_import_pk(regexp_replace(k.tabel,'^public\.',''),k.raekke) END AS pk) x
+      LEFT JOIN celle c ON c.tabel=k.tabel AND c.pk=x.pk
+      CROSS JOIN LATERAL (SELECT CASE WHEN c.celler IS NULL THEN k.vaerdi ELSE private.bogtekst_daekket_raekke(k.tabel,jsonb_build_object('v',k.vaerdi),
+        (SELECT coalesce(jsonb_agg(y||jsonb_build_object('kolonne','v'||substr(y->>'kolonne',char_length(k.kolonne)+1))),'[]') FROM jsonb_array_elements(c.celler) y WHERE y->>'kolonne'=k.kolonne OR starts_with(y->>'kolonne',k.kolonne||'#')))->'v' END AS v) d),
+  -- Uden ord: klausulen, der kun hænger på en ugyldig forbindelse, er selv et sted, der kan vælges. Det samme er det dækkede i en post på dets
+  -- plads i forekomsten.
+  fund AS MATERIALIZED (SELECT t.nr,f.* FROM tekst t CROSS JOIN LATERAL private.bogtekst_find(t.t,t.ord||v_aar) f
+    UNION ALL SELECT k.nr,NULL,l.fra,l.til FROM kand k JOIN post p ON p.tabel=k.tabel AND p.pk=k.pk JOIN loesklausul l ON l.helpost=p.helpost AND l.parent_text_id IS NOT DISTINCT FROM p.text_id WHERE k.grund='rettet_uden_binding' AND l.fra IS NOT NULL
+    UNION ALL SELECT k.nr,NULL,x.start+coalesce(y.fra,0),x.start+coalesce(y.til,char_length(b.verbatim_text)) FROM kand k JOIN skaev s ON k.altid AND k.tabel='private.source_record_occurrence' AND k.pk=jsonb_build_object('id',s.id) JOIN post p ON p.occurrence_id=s.id
+        JOIN private.source_observation b ON b.id=p.helpost JOIN celle c ON c.tabel='private.source_observation' AND c.pk=jsonb_build_object('id',b.id) CROSS JOIN LATERAL jsonb_to_recordset(c.celler) y(kolonne text,fra int,til int)
+        CROSS JOIN LATERAL (SELECT b.char_from-s.char_from AS start) x WHERE y.kolonne='verbatim_text' AND substr(s.raa,x.start+1,char_length(b.verbatim_text))=b.verbatim_text),
+  maal AS (SELECT k.*,t.t,t.fri,t.helt,t.pk AS pk2,f.navne,f.point,f.fornavn,CASE WHEN t.fri THEN f.steder END AS steder,
+             CASE WHEN k.altid AND NOT t.helt OR k.naer AND f.navne>0 OR f.point>=2 THEN 'vis' WHEN f.fornavn IS NOT NULL AND (k.foerste IS NULL OR EXISTS (SELECT 1 FROM unnest(k.foerste) e WHERE starts_with(f.fornavn,e))) THEN 'enkelt' END AS klasse
+      FROM kand k JOIN tekst t ON t.nr=k.nr LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE f.ord=ANY(v_ord)) AS navne,min(f.ord) FILTER (WHERE f.ord=ANY(v_for)) AS fornavn,
+          count(DISTINCT f.ord) FILTER (WHERE f.ord=ANY(v_for))+2*max((f.ord=ANY(v_sam))::int)+max((f.ord=ANY(v_sla) AND f.ord<>ALL(v_for))::int)+max((f.ord=ANY(v_aar))::int) AS point,
+          (SELECT jsonb_agg(jsonb_build_object('fra',s.fra,'til',s.til) ORDER BY s.fra) FROM (SELECT DISTINCT y.fra,y.til FROM fund y WHERE y.nr=k.nr AND (y.ord IS NULL OR y.ord=ANY(v_ord))) s) AS steder FROM fund f WHERE f.nr=k.nr) f ON true),
+  -- Én linje pr. post: linjen med nr viger for den med for_nr. En ubundet kildeperson overtager postens linje, den gældende tekst går forud for
+  -- det uden for posten og for de ældre udgaver, og en biografi og en fortolkning, der er kopier, viger for posten eller kildepersonen.
+  viger AS MATERIALIZED (
+    SELECT t.nr,v.nr AS for_nr FROM maal t JOIN maal v ON v.raekke->>'gruppe'=t.raekke->>'gruppe' WHERE t.klasse IS NOT NULL AND v.klasse IS NOT NULL AND NOT t.altid AND t.kolonne='verbatim_text'
+       AND (v.grund='ubundet_person' OR (t.raekke->'rang')>'1' AND (v.raekke->'rang',v.nr)<(t.raekke->'rang',t.nr))
+    UNION SELECT t.nr,v.nr FROM maal t JOIN maal v ON v.post=t.post AND v.kolonne IN ('verbatim_text','primaer') WHERE t.kopi AND t.klasse IS NOT NULL AND v.klasse IS NOT NULL AND NOT v.kopi
+    UNION SELECT t.nr,v.nr FROM maal t JOIN maal v ON v.persona=t.persona AND v.grund='ubundet_person' WHERE t.kopi AND t.tabel='private.interpretation' AND t.klasse IS NOT NULL AND v.klasse IS NOT NULL),
+  -- Den, der overtager en linje, arver dens klasse: et sikkert sted må ikke ende i antallet.
+  valgt AS MATERIALIZED (SELECT m.nr,m.grund,m.source_id,m.side,m.post,m.persona,m.tabel,m.raekke,m.kolonne,m.t,m.fri,m.helt,m.pk2,m.fornavn,m.steder,p.steder AS poststeder,p.tabel AS posttabel,p.pk2 AS postpk,
+        CASE WHEN EXISTS (SELECT 1 FROM viger x JOIN maal t ON t.nr=x.nr WHERE x.for_nr=m.nr AND t.klasse='vis') THEN 'vis' ELSE m.klasse END AS klasse
+      FROM maal m LEFT JOIN LATERAL (SELECT q.* FROM maal q WHERE m.kolonne='primaer' AND q.raekke->>'gruppe'=m.raekke->>'gruppe' AND q.kolonne='verbatim_text' AND q.klasse IS NOT NULL ORDER BY q.raekke->'rang',q.nr LIMIT 1) p ON true
+     WHERE m.klasse IS NOT NULL AND m.nr NOT IN (SELECT nr FROM viger)),
+  -- Den samme etiket eller note i flere rækker er ét sted i bogen.
+  talt AS (SELECT v.*,a.antal FROM valgt v LEFT JOIN (SELECT source_id,fornavn,count(DISTINCT CASE WHEN kolonne='verbatim_text' AND post IS NOT NULL OR grund='ubundet_person' THEN nr::text ELSE md5(t) END) AS antal FROM valgt WHERE klasse='enkelt' GROUP BY 1,2) a
+      ON v.klasse='enkelt' AND a.source_id IS NOT DISTINCT FROM v.source_id AND a.fornavn=v.fornavn),
+  ud AS (
+    SELECT jsonb_strip_nulls(jsonb_build_object('grund',grund,'source_id',source_id,'side',side,'source_record_id',post,'persona_id',CASE WHEN grund='ubundet_person' THEN persona END,'tabel',coalesce(tabel,posttabel),'pk',coalesce(pk2,postpk),
+             'kolonne',CASE WHEN grund<>'ubundet_person' THEN kolonne WHEN posttabel IS NOT NULL THEN 'verbatim_text' END,'steder',CASE WHEN grund='ubundet_person' THEN poststeder WHEN fri AND tabel<>'public.change_event' THEN coalesce(steder,'[]') END,'antal',raekke->'antal','kan_daekkes',CASE WHEN helt AND tabel IS NOT NULL THEN false END)) AS l FROM talt WHERE klasse='vis' OR antal<=5
+    UNION ALL SELECT DISTINCT jsonb_strip_nulls(jsonb_build_object('grund','navn_for_almindeligt','source_id',source_id,'antal',antal)) FROM talt WHERE antal>5
+    UNION ALL SELECT jsonb_build_object('grund','navn_ikke_soegt','antal',jsonb_array_length(v_navne->'ikke_soegt')) WHERE v_navne->'ikke_soegt'<>'[]' AND v_ord<>'{}'
+    UNION ALL SELECT jsonb_build_object('grund','intet_navn') WHERE v_ord='{}')
+  SELECT coalesce((SELECT jsonb_agg(l) FROM ud),'[]'),
+    coalesce((SELECT jsonb_agg(jsonb_build_object('id',c.pk->'id','k',y->>'kolonne')) FROM celle c CROSS JOIN LATERAL jsonb_array_elements(c.celler) y WHERE c.tabel='public.change_event'),'[]')
+    INTO v_linjer,v_log;
+
+  -- Tidligere udgaver i ændringsloggen af de nærmestes andre rækker, af det, der altid vises, og af det, en fortrudt import har slettet: én linje pr. felt. Biografierne, der findes, er
+  -- med ovenfor, og det, der kun er fra en umærket bog, bliver.
+  WITH fakta AS MATERIALIZED (SELECT id FROM public.fact WHERE subjekt_type='person' AND subjekt_id=ANY(v_personer)),
+  udgave AS MATERIALIZED (SELECT DISTINCT e.id,e.tabel,coalesce(e.efter,e.foer)->'id' AS raekke,s.kolonne,x.o->s.kolonne AS v,(coalesce(e.efter,e.foer)->>'source_id')::bigint AS source_id,y.altid
+      FROM private.bogtekst_log(v_fast||ARRAY(SELECT 'person|'||x FROM unnest(v_personer) x UNION SELECT (l#>>'{pk,tabel}')||'|'||(l#>>'{pk,pk,id}') FROM jsonb_array_elements(v_linjer) l WHERE l->>'tabel'='private.creation_import_fortrydelse_raekke' UNION SELECT 'fact|'||id FROM fakta UNION SELECT 'assertion|'||a.id FROM public.assertion a JOIN fakta ON a.target_type='fact' AND a.target_id=fakta.id)) e
+      CROSS JOIN LATERAL (VALUES ('foer',e.foer),('efter',e.efter)) x(rod,o) JOIN private.bogtekst_steder() s ON s.tabel='public.'||e.tabel AND s.handling IN ('daek_tekst','daek_json')
+      CROSS JOIN LATERAL (SELECT coalesce(e.tabel||'|'||(coalesce(e.efter,e.foer)->>'id')=ANY(v_fast) OR e.tabel IN ('citation','paastand_korrektion') AND 'assertion|'||(coalesce(e.efter,e.foer)->>'assertion_id')=ANY(v_fast),false) AS altid) y
+     WHERE jsonb_typeof(x.o->s.kolonne)<>'null' AND NOT coalesce((e.tabel='citation' OR NOT y.altid) AND private.bogtekst_kilde('public.'||e.tabel,coalesce(e.efter,e.foer))<>ALL(v_kilder) OR e.tabel='narrative' AND EXISTS (SELECT 1 FROM public.narrative n WHERE n.id=(coalesce(e.efter,e.foer)->>'id')::bigint),false) AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_log) c WHERE c->>'id'=e.id::text AND c->>'k'=x.rod||'#'||ARRAY[s.kolonne]::text)),
+  ramt AS MATERIALIZED (SELECT * FROM udgave u WHERE u.altid AND private.bogtekst_daek_json(u.v,false)<>u.v OR EXISTS (SELECT 1 FROM private.bogtekst_find(CASE WHEN jsonb_typeof(u.v)='string' THEN u.v#>>'{}' ELSE regexp_replace(u.v::text,'\\[nrt]',' ','g') END,v_ord||v_par))),
+  nu AS MATERIALIZED (SELECT r.*,private.bogtekst_raekke('public.'||r.tabel,jsonb_build_object('id',r.raekke))->r.kolonne AS v FROM (SELECT DISTINCT tabel,raekke,kolonne FROM ramt) r)
+  SELECT v_linjer||coalesce(jsonb_agg(l),'[]') INTO v_linjer FROM (SELECT jsonb_strip_nulls(jsonb_build_object('grund','aeldre_udgave','source_id',min(r.source_id),'tabel','public.change_event','pk',jsonb_build_object('tabel',r.tabel,'id',r.raekke),'kolonne',r.kolonne,'antal',count(DISTINCT r.id),'kan_daekkes',CASE WHEN bool_and(private.bogtekst_daek_json(r.v,false)=r.v) THEN false END)) AS l
+      FROM ramt r JOIN nu ON (nu.tabel,nu.raekke,nu.kolonne)=(r.tabel,r.raekke,r.kolonne) WHERE r.v IS DISTINCT FROM nu.v GROUP BY r.tabel,r.raekke,r.kolonne) q;
+  -- kan_daekkes: om linjen kan vælges, eller den kun er oplysning. En ubundet kildeperson uden et sted vælges med sit id. Et felt, der er dækket
+  -- helt, er kun på listen, når navnet står i en nøgle, der aldrig dækkes, og kan ikke vælges igen.
+  RETURN (SELECT coalesce(jsonb_agg(l ORDER BY l->>'grund' COLLATE "C",l->>'source_id' COLLATE "C",l->>'side' COLLATE "C",l::text COLLATE "C"),'[]') FROM (
+      SELECT jsonb_build_object('kan_daekkes',CASE WHEN x ? 'pk' THEN private.bogtekst_kan_daekkes(x->>'tabel',x->'pk') ELSE x ? 'persona_id' END)||x AS l FROM jsonb_array_elements(v_linjer) x) q);
+END
+$bogtekst_kontrol$;
+
+CREATE OR REPLACE FUNCTION private.bogtekst_laasemaengde(p_person_id bigint, p_personaer uuid[], p_hele_poster uuid[], p_fund jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_laasemaengde$
+DECLARE v_personaer uuid[]:='{}'; v_poster uuid[]:='{}';
+BEGIN
+  IF EXISTS (SELECT 1 FROM private.bogtekst_sletbar) THEN
+    v_personaer:=ARRAY(SELECT id FROM private.bogtekst_personaer(p_person_id) WHERE art='egen' UNION SELECT unnest(p_personaer) ORDER BY 1);
+    v_poster:=ARRAY(SELECT o.id FROM private.bogtekst_omfang(v_personaer,p_hele_poster) o WHERE o.art IN ('egen','anden')
+      UNION SELECT a.source_record_id FROM jsonb_to_recordset(p_fund) f(tabel text,pk jsonb) LEFT JOIN private.source_observation_text t ON t.id=CASE WHEN f.tabel='private.source_observation_text' THEN (f.pk->>'id')::uuid END
+        JOIN private.source_observation b ON b.id=CASE f.tabel WHEN 'private.source_observation' THEN (f.pk->>'id')::uuid WHEN 'private.source_observation_text' THEN t.observation_id END AND b.observation_kind NOT LIKE 'header%'
+        JOIN private.source_record_anchor_event a ON a.occurrence_id=b.occurrence_id AND a.decision_status='accepted'
+      UNION SELECT a.source_record_id FROM jsonb_to_recordset(p_fund) f(tabel text,pk jsonb) JOIN private.source_record_anchor_event a ON a.occurrence_id=CASE WHEN f.tabel='private.source_record_occurrence' THEN (f.pk->>'id')::uuid END AND a.decision_status='accepted'
+      -- Et valgt sted kan nå en biografi ad mange veje (selve teksten, loggen, en overskrift i dens udgivelse). Biografien udgives igen, og det kræver
+      -- posten bag den; planen kender dem alle. Uden valgte steder er det posterne ovenfor.
+      UNION SELECT e.source_record_id FROM jsonb_to_recordset(CASE WHEN p_fund<>'[]' THEN private.bogtekst_plan_json(v_personaer,p_hele_poster,p_fund) ELSE '[]' END) q(tabel text,pk jsonb)
+        JOIN private.narrative_publication_event e ON e.id=CASE WHEN q.tabel='private.narrative_publication_event' THEN (q.pk->>'id')::uuid END ORDER BY 1);
+  END IF;
+  RETURN (WITH k AS MATERIALIZED (SELECT s.source_id AS id FROM private.bogtekst_sletbar s WHERE s.source_id IN (
+      SELECT source_id FROM private.source_persona WHERE id=ANY(v_personaer) UNION SELECT source_id FROM private.source_record WHERE id=ANY(v_poster)
+      UNION SELECT private.bogtekst_raekkes_kilde(f.tabel,f.pk) FROM jsonb_to_recordset(p_fund) f(tabel text,pk jsonb)))
+  SELECT jsonb_build_object('kilder',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM k),'[]'),
+    'profiler',coalesce((SELECT jsonb_agg(jsonb_build_object('source_id',w.source_id,'profile_id',w.profile_id) ORDER BY w.source_id,w.profile_id COLLATE "C") FROM private.reimport_writer_profile w JOIN k ON k.id=w.source_id),'[]'),
+    'importer',coalesce((SELECT jsonb_agg(c.id ORDER BY c.id) FROM private.creation_import c JOIN k ON k.id=c.source_id),'[]'),
+    'poster',to_jsonb(v_poster),'personaer',to_jsonb(v_personaer)));
+END
+$bogtekst_laasemaengde$;
 
 -- Må tillægget skrive lige nu? Grundlaget skal være en udgivet import i samme kilde, og dens frist skal være registreret som lukket: ellers kunne
 -- grundlaget fortrydes væk under tillægget. Ny bogtekst kræver, at kilden er mærket, så teksten kan slettes igen. Læser uden lås; opgave 5b låser.

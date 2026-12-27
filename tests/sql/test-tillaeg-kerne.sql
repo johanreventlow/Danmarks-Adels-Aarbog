@@ -4678,7 +4678,7 @@ $$;
 
 INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (-990061,'opdigtet kilde til fortrydelsesprøverne');
 INSERT INTO public.person(id,levende,privat,staged) VALUES (-97801,false,false,false),(-97802,false,false,false),(-97803,false,false,false),
-  (-97804,false,false,false),(-97805,false,false,false),(-97806,false,false,false);
+  (-97804,false,false,false),(-97805,false,false,false),(-97806,false,false,false),(-97807,false,false,false),(-97808,false,false,false),(-97809,false,false,false);
 INSERT INTO public.family(id,type) VALUES (-97821,'vielse');
 INSERT INTO public.family_member(family_id,person_id,rolle,konfidens) VALUES (-97821,-97801,'partner','sikker'),(-97821,-97802,'partner','sikker');
 INSERT INTO public.place(id,navn,type) VALUES (-97831,'Prøvelund','by');
@@ -4696,12 +4696,14 @@ CREATE TEMP TABLE tr_grund AS SELECT i.id,i.import_key,(:'tr_g'::jsonb#>>'{perso
 
 SELECT pg_temp.tr_import('tr-a',NULL,ARRAY['person.title','person.occupation','person.death','event.marriage']) \g /dev/null
 SELECT pg_temp.tr_import(k,NULL,ARRAY['person.occupation']) FROM unnest(ARRAY['tr-b','tr-u','tr-kun','tr-s','tr-ene','tr-kort']) k \g /dev/null
+SELECT pg_temp.tr_import('tr-h',NULL,ARRAY['person.occupation','person.death']) \g /dev/null
 SELECT pg_temp.tr_import(k,import_key,ARRAY['person.occupation']) FROM tr_grund,unnest(ARRAY['tr-g1','tr-g2']) k \g /dev/null
 -- Fristen lukkes her af tiden. Et tillæg må først bygge på et grundlag, når den er lukket.
 UPDATE private.creation_import SET vindue_lukket_at=clock_timestamp(),vindue_lukket_grund='14_dage' WHERE id=(SELECT id FROM tr_grund);
 SELECT pg_temp.tr_koblinger('tr-a',9801,ARRAY[-97801]),pg_temp.tr_koblinger('tr-b',9803,ARRAY[-97801]),pg_temp.tr_koblinger('tr-u',9804,ARRAY[-97801]),
   pg_temp.tr_koblinger('tr-kun',9805,ARRAY[-97801]),pg_temp.tr_koblinger('tr-s',9806,ARRAY[-97803,-97804]),pg_temp.tr_koblinger('tr-ene',9808,ARRAY[-97805]),
-  pg_temp.tr_koblinger('tr-kort',9809,ARRAY[-97801,-97806]) \g /dev/null
+  pg_temp.tr_koblinger('tr-kort',9809,ARRAY[-97801,-97806]),
+  pg_temp.tr_koblinger('tr-h',9814,ARRAY[-97807,-97808]) \g /dev/null
 SELECT pg_temp.tr_koblinger('tr-g1',9811,ARRAY[person,anden]),pg_temp.tr_koblinger('tr-g2',9813,ARRAY[person]) FROM tr_grund \g /dev/null
 CREATE FUNCTION pg_temp.tr_s3(p_import text,p_forslag text) RETURNS void LANGUAGE sql AS $$ SELECT pg_temp.tf_s3(pg_temp.tf_id(p_import),p_forslag) $$;
 SELECT pg_temp.tr_s3('tr-a',$q$SELECT pg_temp.tf_forslag('a-titel',9801,'person.title','"baron"'),pg_temp.tf_forslag('a-nyt',9801,'person.occupation','"Penselpasser"'),
@@ -4712,12 +4714,14 @@ SELECT pg_temp.tr_s3('tr-a',$q$SELECT pg_temp.tf_forslag('a-titel',9801,'person.
   pg_temp.tr_s3('tr-kun',$q$SELECT pg_temp.tf_forslag('kun-nyt',9805,'person.occupation','"Blysliber"')$q$),
   pg_temp.tr_s3('tr-s',$q$SELECT pg_temp.tf_forslag('s-en',9806,'person.occupation','"Kiselmager"'),pg_temp.tf_forslag('s-to',9807,'person.occupation','"Koglekløver"')$q$),
   pg_temp.tr_s3('tr-ene',$q$SELECT pg_temp.tf_forslag('ene',9808,'person.occupation','"Kvistemager"')$q$),
+  pg_temp.tr_s3('tr-h',$q$SELECT pg_temp.tf_forslag('h-en',9814,'person.occupation','"Rørpudser"'),pg_temp.tf_forslag('h-doed',9814,'person.death','"1766"'),
+    pg_temp.tf_forslag('h-to',9815,'person.occupation','"Klokkelapper"')$q$),
   pg_temp.tr_s3('tr-kort',$q$SELECT pg_temp.tf_forslag('kort-nyt',9809,'person.occupation','"Tangsamler"')$q$),
   pg_temp.tr_s3('tr-g1',$q$SELECT pg_temp.tf_forslag('g1-en',9811,'person.occupation','"Spirevogter"'),pg_temp.tf_forslag('g1-to',9812,'person.occupation','"Barkmaler"')$q$),
   pg_temp.tr_s3('tr-g2',$q$SELECT pg_temp.tf_forslag('g2-en',9813,'person.occupation','"Løvsanker"')$q$) \g /dev/null
 INSERT INTO tr_plan(imp,navn,fact_id,familie,sted) VALUES ('tr-a','a-titel',NULL,NULL,NULL),('tr-a','a-nyt',NULL,NULL,NULL),('tr-a','a-paastand',-97811,NULL,NULL),
   ('tr-a','a-doed',NULL,NULL,NULL),('tr-a','a-vielse',NULL,-97821,-97831),('tr-b','b-bygger',NULL,NULL,NULL),('tr-u','u-nyt',NULL,NULL,NULL),
-  ('tr-kun','kun-nyt',NULL,NULL,NULL),('tr-s','s-en',NULL,NULL,NULL),('tr-s','s-to',NULL,NULL,NULL),('tr-ene','ene',NULL,NULL,NULL),('tr-kort','kort-nyt',NULL,NULL,NULL),
+  ('tr-kun','kun-nyt',NULL,NULL,NULL),('tr-s','s-en',NULL,NULL,NULL),('tr-s','s-to',NULL,NULL,NULL),('tr-ene','ene',NULL,NULL,NULL),('tr-kort','kort-nyt',NULL,NULL,NULL),('tr-h','h-en',NULL,NULL,NULL),('tr-h','h-doed',NULL,NULL,NULL),('tr-h','h-to',NULL,NULL,NULL),
   ('tr-g1','g1-en',NULL,NULL,NULL),('tr-g1','g1-to',NULL,NULL,NULL),('tr-g2','g2-en',NULL,NULL,NULL);
 -- Fixturhjælperne indsætter en identitet uden hændelse; modstykket skal findes før COMMIT.
 INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
@@ -5257,6 +5261,169 @@ ROLLBACK;
 SELECT pg_temp.ts_tjek('den eneste er slettet',:'tr_fejl'='TILLAEG_FORTRYD_MAAL_MANGLER' AND pg_temp.tr_status('tr-ene')='publiceret',:'tr_fejl') \g /dev/null
 \echo 'OK fortryd_efter_slet_helt'
 
+-- ----- fortryd_bogtekst -----
+-- »Slet helt« skal finde bogens ord om personen, også når tillægget er fortrudt og identiteten dermed væk. Der ledes i hver række i hver tabel.
+CREATE FUNCTION pg_temp.tr_ord(p_foto text,p_ord text[]) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT coalesce(jsonb_object_agg(o,tabeller),'{}') FROM (SELECT o,jsonb_agg(DISTINCT f.tabel ORDER BY f.tabel) AS tabeller
+    FROM tr_foto f JOIN unnest(p_ord) o ON f.raekke ~ o WHERE f.navn=p_foto GROUP BY o) x
+$$;
+CREATE FUNCTION pg_temp.tr_slet_helt(p_person bigint) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT public.red_slet_person_helt(p_person,public.red_slet_person_helt_preview(p_person)->>'sha256')
+$$;
+CREATE FUNCTION pg_temp.tr_personaer(p_person bigint) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT coalesce(jsonb_object_agg(s.persona_key,b.art),'{}') FROM private.bogtekst_personaer(p_person) b JOIN private.source_persona s ON s.id=b.id
+$$;
+CREATE FUNCTION pg_temp.tr_post(p_nr integer) RETURNS uuid LANGUAGE sql STABLE AS $$
+  SELECT DISTINCT a.source_record_id FROM private.source_persona_mention x JOIN private.source_mention m ON m.id=x.mention_id JOIN private.source_observation b ON b.id=m.observation_id
+    JOIN private.source_record_anchor_event a ON a.occurrence_id=b.occurrence_id AND a.decision_status='accepted' WHERE x.persona_id=pg_temp.tf_persona(p_nr)
+$$;
+-- Forhåndsvisningen, låsemængderne og kontrollisten regner med de samme personaer: p_egne dækkes, og posterne bag p_andre står på kontrollisten.
+CREATE FUNCTION pg_temp.tr_enige(p_navn text,p_person bigint,p_egne integer[],p_andre integer[]) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_preview jsonb:=public.red_slet_person_helt_preview(p_person); v_laas jsonb:=private.person_purge_laasemaengder(p_person);
+  v_bog jsonb:=private.bogtekst_laasemaengde(p_person,'{}','{}','[]'); v_egne uuid[]:=ARRAY(SELECT pg_temp.tf_persona(n) FROM unnest(p_egne) n ORDER BY 1);
+  v_poster uuid[]:=ARRAY(SELECT pg_temp.tr_post(n) FROM unnest(p_egne) n); v_andre uuid[]:=ARRAY(SELECT pg_temp.tr_post(n) FROM unnest(p_andre) n);
+BEGIN
+  PERFORM pg_temp.ts_tjek(p_navn||': personaerne',pg_temp.tr_personaer(p_person)=(SELECT coalesce(jsonb_object_agg(pg_temp.tr_noegle(n),art),'{}')
+    FROM (SELECT unnest(p_egne) AS n,'egen' AS art UNION ALL SELECT unnest(p_andre),'anden') x),pg_temp.tr_personaer(p_person)::text);
+  PERFORM pg_temp.ts_tjek(p_navn||': forhåndsvisningen tæller posterne',coalesce((SELECT sum((x->>'egne_poster')::integer) FROM jsonb_array_elements(v_preview#>'{bogtekst,lister}') x),0)=cardinality(p_egne),
+    (v_preview#>'{bogtekst,lister}')::text);
+  PERFORM pg_temp.ts_tjek(p_navn||': låsemængden bag dækningen',v_bog->'personaer'=to_jsonb(v_egne) AND v_bog->'poster' @> to_jsonb(v_poster),v_bog::text);
+  PERFORM pg_temp.ts_tjek(p_navn||': sletningens låsemængde',v_laas->'personas' @> to_jsonb(v_egne||ARRAY(SELECT pg_temp.tf_persona(n) FROM unnest(p_andre) n))
+    AND v_laas->'records' @> to_jsonb(v_poster) AND (cardinality(p_egne||p_andre)=0 OR v_laas->'sources' @> '[-990061]'),v_laas::text);
+  PERFORM pg_temp.ts_tjek(p_navn||': kontrollisten',ARRAY(SELECT (k->>'source_record_id')::uuid FROM jsonb_array_elements(v_preview#>'{bogtekst,kontrol}') k WHERE k->>'grund'='rettet_uden_binding' AND (k->>'kan_daekkes')::boolean ORDER BY 1)
+    =ARRAY(SELECT x FROM unnest(v_andre) x ORDER BY 1),v_preview#>>'{bogtekst,kontrol}');
+END $$;
+
+-- Den største: tr-a med titel, to erhverv, dødsår og vielse, fortrudt tre gange, og tre andre tillæg på den samme person, det ene stadig udgivet.
+SELECT pg_temp.tr_enige('fortrudt og udgivet',-97801,ARRAY[9801,9803,9804,9809],'{}') \g /dev/null
+CREATE TEMP TABLE tr_ordene AS SELECT ARRAY['Penselpasser','Kvastkløver','"baron\\*"','"1764["\\-]','4\. maj 1712','"1712-05-04','Penselmester','Mosevogter','Tangsamler'] AS a,
+  ARRAY['Rørpudser','"1766["\\-]'] AS h;
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.ts_tjek('hvert af ordene står der før sletningen',(SELECT count(*) FROM jsonb_object_keys(pg_temp.tr_ord('bog',a)))=cardinality(a),pg_temp.tr_ord('bog',a)::text) FROM tr_ordene \g /dev/null
+BEGIN;
+SELECT pg_temp.tr_slet_helt(-97801) \g /dev/null
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.ts_tjek('intet af ordene er tilbage i nogen tabel',pg_temp.tr_ord('bog',a)='{}',pg_temp.tr_ord('bog',a)::text) FROM tr_ordene \g /dev/null
+ROLLBACK;
+
+-- Det samme tillæg som udgivet, skjult, fortrudt og genåbnet. Resultatet af sletningen er det samme, når tillægget er udgivet, og når det er fortrudt.
+BEGIN;
+-- tr-h er forberedt og blev lukket sammen med fixturens halve importer ovenfor.
+SET LOCAL session_replication_role=replica;
+UPDATE private.creation_import SET status='forberedt' WHERE id=pg_temp.tf_id('tr-h');
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-h'),'udgiv',pg_temp.tr_maal('tr-h')) \g /dev/null
+SELECT pg_temp.tr_udgiv('tr-h') \g /dev/null
+COMMIT;
+SELECT pg_temp.tr_enige('udgivet',-97807,ARRAY[9814],'{}') \g /dev/null
+BEGIN;
+SELECT pg_temp.tr_slet_helt(-97807) \g /dev/null
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.ts_tjek('udgivet: personens ord er væk, den andens er der',pg_temp.tr_ord('bog',h)='{}' AND pg_temp.tr_ord('bog',ARRAY['Klokkelapper'])<>'{}',pg_temp.tr_ord('bog',h)::text) FROM tr_ordene \g /dev/null
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-h'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-h'),'hide') \g /dev/null
+SELECT pg_temp.tr_enige('skjult',-97807,ARRAY[9814],'{}'),pg_temp.ts_tjek('en skjult import spærrer for sletningen',
+  public.red_slet_person_helt_preview(-97807)->'blokeringer' @> jsonb_build_array(jsonb_build_object('art','bogtekst_import_aaben','pk',jsonb_build_object('id',pg_temp.tf_id('tr-h'))))) \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-h'),'reverse') \g /dev/null
+SELECT public.red_tillaeg_afslut(pg_temp.tf_id('tr-h')) \g /dev/null
+COMMIT;
+SELECT pg_temp.tr_enige('fortrudt',-97807,ARRAY[9814],'{}') \g /dev/null
+BEGIN;
+SELECT pg_temp.tr_slet_helt(-97807) \g /dev/null
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.ts_tjek('fortrudt: personens ord er væk, den andens er der',pg_temp.tr_ord('bog',h)='{}' AND pg_temp.tr_ord('bog',ARRAY['Klokkelapper'])<>'{}',pg_temp.tr_ord('bog',h)::text) FROM tr_ordene \g /dev/null
+SELECT pg_temp.ts_tjek('kortet peger ikke længere på nogen',(SELECT person_id IS NULL FROM private.creation_import_disposition WHERE import_id=pg_temp.tf_id('tr-h') AND noegle='tr-kobling-9814')) \g /dev/null
+ROLLBACK;
+-- Sammenlagt: kortet følger den person, det nævner, som en identitet gør. Den anden profils sletning rører ikke teksten.
+BEGIN;
+INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',-97807,'person',-97808,'samme_som');
+SELECT pg_temp.tr_enige('sammenlagt',-97807,ARRAY[9814],'{}'),pg_temp.tr_enige('den, der er tilbage',-97808,ARRAY[9815],'{}') \g /dev/null
+SELECT pg_temp.tr_slet_helt(-97808) \g /dev/null
+SELECT pg_temp.tr_enige('efter den anden er slettet',-97807,ARRAY[9814],'{}') \g /dev/null
+SELECT pg_temp.tr_slet_helt(-97807) \g /dev/null
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.ts_tjek('begge er slettet, og ordene er væk',pg_temp.tr_ord('bog',h||'Klokkelapper'::text)='{}',pg_temp.tr_ord('bog',h||'Klokkelapper'::text)::text) FROM tr_ordene \g /dev/null
+ROLLBACK;
+-- Et forslag til en identitet afgør intet. En afvisning af et menneske gør, og posten kommer på kontrollisten.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+INSERT INTO private.source_persona_identity(source_persona_id,decision_status,version,evidence) VALUES (pg_temp.tf_persona(9814),'proposed',1,'{}');
+SELECT pg_temp.tr_enige('kun foreslået',-97807,ARRAY[9814],'{}') \g /dev/null
+UPDATE private.source_persona_identity SET decision_status='rejected',evidence='{"reason":"prøve"}',decided_by='11000000-0000-0000-0000-00000000ca03',decided_by_name='prøve',decided_at=now()
+  WHERE source_persona_id=pg_temp.tf_persona(9814);
+SELECT pg_temp.tr_enige('afvist',-97807,'{}',ARRAY[9814]) \g /dev/null
+ROLLBACK;
+-- Genåbnet: kortet hører til en ældre kørsel, men bogens ord er stadig personens. Sletningen venter, til importen er lukket igen.
+BEGIN;
+SELECT public.red_genaabn_import(pg_temp.tf_id('tr-h')) \g /dev/null
+SELECT pg_temp.tr_enige('genåbnet',-97807,ARRAY[9814],'{}'),pg_temp.ts_fejl('genåbnet',$$SELECT pg_temp.tr_slet_helt(-97807)$$,'PURGE_BLOKERET: bogtekst_import_aaben') \g /dev/null
+COMMIT;
+-- Den nye kørsel kobler posten til en anden. Nu er teksten hendes, og på den første står posten på kontrollisten.
+UPDATE tr_kort SET person_id=-97809 WHERE nr=9814;
+UPDATE tf_poster SET person_id=-97809 WHERE nr=9814;
+UPDATE tf_forslag SET person_id=-97809 WHERE navn IN ('h-en','h-doed');
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-h'),'udgiv',pg_temp.tr_maal('tr-h')) \g /dev/null
+SELECT pg_temp.tr_udgiv('tr-h','genbrugt') \g /dev/null
+COMMIT;
+SELECT pg_temp.tr_enige('godkendt på en anden',-97807,'{}',ARRAY[9814]),pg_temp.tr_enige('den anden',-97809,ARRAY[9814],'{}') \g /dev/null
+BEGIN;
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.tr_ord('bog',h) AS tr_foer FROM tr_ordene \gset
+SELECT pg_temp.tr_slet_helt(-97807) \g /dev/null
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+-- Kun det, fortrydelsen gemte om den slettede selv, er væk.
+SELECT pg_temp.ts_tjek('den andens ord er urørt',pg_temp.tr_ord('bog',h)=replace(:'tr_foer','"private.creation_import_fortrydelse_raekke", ','')::jsonb
+  AND :'tr_foer' LIKE '%"assertion"%"private.interpretation"%' AND NOT private.bogtekst_post_daekket(pg_temp.tr_post(9814)),pg_temp.tr_ord('bog',h)::text) FROM tr_ordene \g /dev/null
+ROLLBACK;
+-- Fortrudt igen: det nyeste kort afgør, hvem teksten er om.
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-h'),'fortryd') \g /dev/null
+SELECT pg_temp.tr_fortryd('tr-h') \g /dev/null
+COMMIT;
+SELECT pg_temp.tr_enige('et nyere kort peger på en anden',-97807,'{}',ARRAY[9814]),pg_temp.tr_enige('det nyeste kort',-97809,ARRAY[9814],'{}') \g /dev/null
+BEGIN;
+SELECT pg_temp.tr_slet_helt(-97809) \g /dev/null
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.ts_tjek('fra den ældre kørsel er intet tilbage',pg_temp.tr_ord('bog',h)='{}',pg_temp.tr_ord('bog',h)::text) FROM tr_ordene \g /dev/null
+ROLLBACK;
+-- Uden et tillægskort på personen er alt som før: personaerne er de godkendte, og en almindelig imports identitetskort ændrer hverken plan, liste eller låse.
+SELECT pg_temp.ts_tjek('uden kort: kun de godkendte identiteter',count(*)>20 AND bool_and(ARRAY(SELECT art||b.id FROM private.bogtekst_personaer(p.id) b ORDER BY 1)
+  =ARRAY(SELECT 'egen'||source_persona_id FROM private.source_persona_identity WHERE canonical_person_id=p.id AND decision_status='accepted' ORDER BY 1)))
+  FROM public.person p WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_disposition d WHERE d.person_id=p.id AND private.import_tillaeg_config(d.import_id) IS NOT NULL) \g /dev/null
+BEGIN;
+SELECT public.red_slet_person_helt_preview(-97802)->'bogtekst' AS tr_1,private.person_purge_laasemaengder(-97802) AS tr_2,private.bogtekst_laasemaengde(-97802,'{}','{}','[]') AS tr_3 \gset
+INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+  SELECT i.id,1,'identitet',pg_temp.tr_noegle(n),'{}',-97802,repeat('a',64),'11000000-0000-0000-0000-00000000ca03' FROM unnest(ARRAY[9805,9814]) n,(SELECT i.id FROM private.creation_import i
+  JOIN private.creation_import_godkendelse k ON k.import_id=i.id AND k.koersel=1 WHERE private.import_tillaeg_config(i.id) IS NULL AND i.source_id=-990061 ORDER BY i.import_key LIMIT 1) i;
+SELECT pg_temp.ts_tjek('en almindelig imports identitetskort ændrer intet',(SELECT count(*)=2 FROM private.creation_import_disposition WHERE person_id=-97802)
+  AND public.red_slet_person_helt_preview(-97802)->'bogtekst'=:'tr_1'::jsonb AND private.person_purge_laasemaengder(-97802)=:'tr_2'::jsonb
+  AND private.bogtekst_laasemaengde(-97802,'{}','{}','[]')=:'tr_3'::jsonb) \g /dev/null
+ROLLBACK;
+-- Er kilden ikke mærket, er der intet at dække: kortet tæller ikke. Mærket kan ikke fjernes, så triggerne er slået fra her.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+DELETE FROM private.bogtekst_sletbar WHERE source_id=-990061;
+SELECT pg_temp.ts_tjek('kun mærkede kilder',pg_temp.tr_personaer(-97809)='{}') \g /dev/null
+ROLLBACK;
+-- Grundlaget er fortrudt efter tillægget: personens række er væk, og kortet er nulstillet, men fortrydelsens kopi af identiteten husker hende.
+SELECT person AS tr_p,anden AS tr_q FROM tr_grund \gset
+SELECT pg_temp.ts_tjek('kortene er nulstillet, og personerne er væk',(SELECT count(*)=3 AND bool_and(person_id IS NULL) FROM private.creation_import_disposition
+  WHERE noegle IN ('tr-kobling-9811','tr-kobling-9812','tr-kobling-9813')) AND NOT EXISTS (SELECT 1 FROM public.person WHERE id IN (:tr_p,:tr_q))),
+  pg_temp.tr_enige('grundlaget er fortrudt',:tr_p,ARRAY[9811,9813],'{}'),pg_temp.tr_enige('grundlagets anden person',:tr_q,ARRAY[9812],'{}') \g /dev/null
+BEGIN;
+SELECT pg_temp.tr_slet_helt(:tr_p) \g /dev/null
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.ts_tjek('grundlaget er fortrudt: ordene er væk, den andens er der',pg_temp.tr_ord('bog',ARRAY['Spirevogter','Løvsanker'])='{}' AND pg_temp.tr_ord('bog',ARRAY['Barkmaler'])<>'{}',
+  pg_temp.tr_ord('bog',ARRAY['Spirevogter','Løvsanker'])::text) \g /dev/null
+-- Efter sletningen er der intet spor af personen, og den sidste vej er kildepersonaen selv.
+SELECT pg_temp.ts_tjek('intet spor er tilbage',pg_temp.tr_personaer(:tr_p)='{}',pg_temp.tr_personaer(:tr_p)::text) \g /dev/null
+ROLLBACK;
+\echo 'OK fortryd_bogtekst'
+
 -- ----- fortryd_varighed -----
 -- Det største tillæg, programmet tillader: 800 nye oplysninger, her på 137 nulevende med hver sin nye kobling, i en base med 5.000 andre fakta.
 BEGIN;
@@ -5324,7 +5491,7 @@ SELECT pg_temp.ts_tjek('alt er fortrudt med de samme summer',:'tr_1'::jsonb=:'tr
   AND NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id BETWEEN -986137 AND -986001 AND faktatype='erhverv')) \g /dev/null
 SELECT pg_temp.ts_tjek('hele forløbet under 30 sekunder',:sek_1+:sek_2 < 30) \g /dev/null
 \echo 'OK fortryd_varighed'
-\echo 'OK tillaeg-kerne: fortryd (16)'
+\echo 'OK tillaeg-kerne: fortryd (17)'
 \endif
 -- ===== slut fortryd =====
 
