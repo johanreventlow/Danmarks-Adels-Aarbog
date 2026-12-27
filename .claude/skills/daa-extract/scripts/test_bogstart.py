@@ -1,6 +1,7 @@
 """Værnene i importprogrammet til nye bøger (tools/ny-udgave/bogstart.py).  Uden database: psql, R og kæden er attrapper, og prods forbindelse er
 opdigtet.  Hele forløbet på en rigtig base er tests/sql/test-ny-udgave-bogstart.py.  Hvert værn har en prøve, der viser, at det stopper."""
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -48,6 +49,15 @@ class Verden:
 
     def navne(self):
         return [n for n, *_ in self.kald]
+
+
+@pytest.fixture(autouse=True)
+def _samme_umask():
+    """`main` sætter umask 077 for hele processen; uden dette arver de næste testfiler den."""
+    foer = os.umask(0o022)
+    os.umask(foer)
+    yield
+    os.umask(foer)
 
 
 @pytest.fixture
