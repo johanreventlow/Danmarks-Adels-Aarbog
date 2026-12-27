@@ -2958,7 +2958,10 @@ BEGIN
   IF p_accept THEN PERFORM pg_temp.tf_accept(i,p_navn); END IF;
   IF p_sql IS NOT NULL THEN EXECUTE p_sql; END IF;
   v_foer:=pg_temp.tf_snapshot();
-  v_detail:=pg_temp.ts_fejl(p_navn,format('SELECT pg_temp.tf_faktum(%L,%L,%L)',i,p_navn,p_payload),p_kode);
+  -- Autorisationen afviser selv en payload, der ikke er et objekt. Trinnets egen kontrol prøves derfor med et direkte kald.
+  v_detail:=pg_temp.ts_fejl(p_navn,CASE WHEN jsonb_typeof(p_payload)='object' THEN format('SELECT pg_temp.tf_faktum(%L,%L,%L)',i,p_navn,p_payload)
+    ELSE format('SELECT private.tillaeg_trin_faktum((SELECT x FROM private.creation_import x WHERE x.id=%L),NULL,(SELECT noegle::text FROM tf_forslag WHERE navn=%L),%L)',
+      i,p_navn,p_payload) END,p_kode);
   PERFORM pg_temp.ts_tjek('fast fejldetalje uden værdi',coalesce(v_detail,'') ~ '^($|element=tillaeg:faktum:[0-9a-f-]{36}$)');
   PERFORM pg_temp.ts_tjek('afvisning skrev ingen fakta eller evidens',pg_temp.tf_snapshot() IS NOT DISTINCT FROM v_foer);
   RAISE EXCEPTION 'TF_RUL_TILBAGE';
@@ -3060,10 +3063,10 @@ BEGIN
   PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_BINDING',
     p_sql=>$q$CREATE OR REPLACE FUNCTION private.validate_interpretation_promotion_items(p_items jsonb,p_lock boolean DEFAULT false)
       RETURNS TABLE(item_ordinal integer,interpretation_id uuid,target_type text,target_id bigint,eligible boolean,rule_key text,rule_version integer,reason_code text)
-      LANGUAGE sql AS $x$ SELECT 1,NULL::uuid,'assertion'::text,NULL::bigint,false,'person-occupation-v1'::text,1,NULL::text $x$$q$);
+      LANGUAGE sql AS $x$ SELECT 1,NULL::uuid,'assertion'::text,NULL::bigint,false,'person-occupation-v1'::text,1,NULL::text $x$ $q$);
   PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_BINDING',
     p_sql=>$q$CREATE OR REPLACE FUNCTION private.assertion_binding_current(p_promotion_id uuid) RETURNS boolean
-      LANGUAGE sql STABLE AS $x$ SELECT false $x$$q$);
+      LANGUAGE sql STABLE AS $x$ SELECT false $x$ $q$);
 END $$;
 
 -- Død ændrer ikke levende, privat eller staged i gældende schema. Prøv den uafhængige efterkontrol med et simuleret triggerindgreb.
