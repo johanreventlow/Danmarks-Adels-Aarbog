@@ -356,8 +356,16 @@ En binding er forbindelsen fra bogens ord til påstanden. I dag kan kun navn, ti
   OCR« også tager et erhverv, og et bundet erhverv får link til bogposten hos læseren, som en titel.
 - Blokken »Trin 5b del 2a« i `db-migrations.sql` genskaber ikke længere den gamle CHECK, når den udvidede findes; ellers kunne filen ikke køres to gange.
 
-`public_person_facts` har sin egen kopi af bindingstjekket, men læser kun fakta på personer; vielser vises derfor med kildens udgave og side, uden link til
+`public_person_facts` har sin egen kopi af bindingstjekket og får samme betingelse, `rule_mode='text_assertion'`; ellers gav en familieregel på en persons
+eget faktum gæsten en henvisning, som enkeltopslaget afviser. Den læser kun fakta på personer; vielser vises derfor med kildens udgave og side, uden link til
 bogposten. 7b føjer regelrækker til og bygger grenen for en dato med sted (PR 2), men ændrer ikke `date_span` og `family_event_binding_ok`.
+
+**Til den, der bygger skriveren af vielser** (fundet ved afprøvning, ikke løst her):
+- Fuld sletning af ægtefællen, når bindingen er lavet på den andens bogpost, stopper med `PURGE_BLOKERET: anden_promotion`. En binding, en import selv har
+  oprettet, går en anden vej i sletningen. Skriveren skal have en prøve af begge ægtefæller, så ingen ender med ikke at kunne slettes.
+- `date_span_matches` bliver hurtigt langsommere med længden: en tekst på 6.000 tegn med 1.000 næsten-træf tog 0,34 s, og 200.000 tegn over 2 minutter. Intet
+  i databasen begrænser fortolkningens `raw`. Skriveren skal gemme vielsens egne ord, ikke hele posten.
+- Dækkes bogens tekst efter en sletning, er datoen ikke længere en dato, og bindingen holder op med at gælde.
 
 **Plads til 7b's læste værdier** (fx året bag »s.å.«): 7b bygger selv en regeltype, hvor værdien er læst i sammenhængen. `binding_value_matches` skrives
 derfor som én gren pr. `value_kind`, og `assertion_binding_current` som en liste af kroge, så en gren og en krog kan føjes til uden at røre de andre.
