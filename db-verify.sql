@@ -16049,7 +16049,7 @@ BEGIN
     -- red_apply_reimport_import_godkendelse (tillægsgrenen) pinnes i enheden import-l1b-rester.
     -- red_begin_import_batch er flyttet til enheden import-fortryd-l1b (Task 15a), som erstatter dens krop.
     -- creation_import_tabelklasse og person_purge_inventar pinnes i enheden import-fortryd-l1b (Task 16a føjede slettetilladelsen).
-    ('private.creation_import_projektion()','b18a9ca1de67249270f67f99ca193972','search_path=pg_catalog, public, private',NULL),
+    ('private.creation_import_projektion()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN 'b18a9ca1de67249270f67f99ca193972' ELSE '8c6ef5c371cf425cbbd3934f09a88612' END,'search_path=pg_catalog, public, private',NULL),
     -- person_purge_undtagelser pinnes i enheden import-fortryd-l1b (Task 15a føjede creation_import_batch.koersel).
     -- person_purge_plan_fra_historik pinnes i enheden import-fortryd-l1b (Task 16b føjede disposition, køpost og fortrydelsesrækker).
     ('private.udskyd_partner(bigint,bigint,integer,text,uuid)','01c3e872b7157faaa4956a8c5328cf6b','search_path=pg_catalog, public, private',NULL),
@@ -16169,7 +16169,7 @@ BEGIN
     ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','47207c41f5834841b8a207897e7b4fdb','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
     -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
-    ('private.creation_import_tabelklasse()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5e3c0b233e0382e80a2fc3db7e990380' ELSE '5a3073bb1c8dacc9ca73d56141765f5c' END,'search_path=pg_catalog, public, private',NULL),
+    ('private.creation_import_tabelklasse()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5e3c0b233e0382e80a2fc3db7e990380' ELSE 'e7454fb538a8c326896eafed6dd2d320' END,'search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_inventar()','b94e1c154f83a0f0e6b51363908fc6a4','search_path=pg_catalog, public, private',NULL),
     ('private.reject_evidence_mutation()','51c88e084c4fea5ac05335ea7ee318b9','search_path=pg_catalog, public, private',NULL),
     ('private.reject_narrative_publication_event_mutation()','6f84d3ba7027feeec2866e37d734d2ec','search_path=pg_catalog, public, private',NULL),
@@ -17066,7 +17066,7 @@ DECLARE r record; v_proc oid; v_acl text[]; v_ref jsonb:=private.relation_child_
   v_par jsonb;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE 'bf451b9bc4b862ee15afaf82ea775e0f' END,'search_path=pg_catalog',false,ARRAY[]::text[]),
+    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE '435a721710786cf13c4535976fbf7289' END,'search_path=pg_catalog',false,ARRAY[]::text[]),
     ('private.foraeldre_par_vaerdi_ok(jsonb)','afea33e620ebe2e1e82b7e97a0a13786','search_path=pg_catalog',true,ARRAY[]::text[]),
     ('private.boerneklausul_observation(uuid,integer,integer)','d112a2630780ace9f36b249e648799fb','search_path=pg_catalog',false,ARRAY[]::text[]),
     ('public.red_apply_reimport_family_create(uuid,text,jsonb)','681c707992709741b1b29c62d7dea54b','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
@@ -17476,7 +17476,7 @@ BEGIN
     ('private.bogtekst_vaern_godkendelse()','44008cf9ced8f19c0a516adbab664829','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_vaern_indsaet()','99bd8623e9e1bd89e202d5a3f2346dfa','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_valg_proev(bigint,uuid[],uuid[],jsonb,uuid[])','0c95d642606b909a2302efd9124aedd3','search_path=pg_catalog, public, private',true,false),
-    ('private.creation_import_tabelklasse()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5e3c0b233e0382e80a2fc3db7e990380' ELSE '5a3073bb1c8dacc9ca73d56141765f5c' END,'search_path=pg_catalog, public, private',true,false),
+    ('private.creation_import_tabelklasse()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5e3c0b233e0382e80a2fc3db7e990380' ELSE 'e7454fb538a8c326896eafed6dd2d320' END,'search_path=pg_catalog, public, private',true,false),
     ('private.person_purge_laasemaengder(bigint)','dcd5bf52429fa40a27f884a14bf96f04','search_path=pg_catalog, public, private',true,false),
     ('private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)','7d23204c17dea3e5e8eb3a555f28d8c9','search_path=pg_catalog, public, private',true,false),
     ('private.person_purge_undtagelser()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '2f4e06145917e246f063946e6c702d79' ELSE '0f82ac258fdbf55e4663df7861cf4bd5' END,'search_path=pg_catalog, public, private',true,false),
@@ -17779,7 +17779,7 @@ BEGIN
     ('private.bogtekst_steder()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '0446c4fbc4ac507e66aafe153128e4cf' ELSE 'cc361edb79565b6735abe8c175376881' END,'search_path=pg_catalog, public, private',true,false),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','37388ffa22c9df7303e9591f558c3796','search_path=pg_catalog, public, private',true,false),
     ('private.creation_import_capture()','64f68dfe5039906ce45656e7bf130bd9','search_path=pg_catalog, private',true,false),
-    ('private.creation_import_tabelklasse()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5e3c0b233e0382e80a2fc3db7e990380' ELSE '5a3073bb1c8dacc9ca73d56141765f5c' END,'search_path=pg_catalog, public, private',true,false),
+    ('private.creation_import_tabelklasse()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5e3c0b233e0382e80a2fc3db7e990380' ELSE 'e7454fb538a8c326896eafed6dd2d320' END,'search_path=pg_catalog, public, private',true,false),
     ('private.doedsgrundlag_for_persona(uuid,jsonb)','561b00b62dfa93779d4d987948645fd8','search_path=pg_catalog, public, private',true,false),
     ('private.er_titelord(text)','e8b481aa07ec2a434c5ed9e64cb72a70','search_path=pg_catalog, private',false,false),
     ('private.family_create_payload_ok(text,jsonb,bigint)','0812dc87783290361ecbfe6fcbfcaebe','search_path=pg_catalog',true,false),
@@ -17887,7 +17887,7 @@ BEGIN
     ('private.date_span_matches(jsonb,text,text)','f87567a48db9bfe4848a582fa2873fd6','i',false,'search_path=pg_catalog'),
     ('private.binding_value_matches(text,jsonb,text,text)','d0ac7030fb8aed2e21948b30a1ca4a92','i',false,'search_path=pg_catalog'),
     ('private.family_event_binding_ok(uuid)','95d651133bcef236971d21227680751f','s',false,'search_path=pg_catalog'),
-    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE 'bf451b9bc4b862ee15afaf82ea775e0f' END,'s',false,'search_path=pg_catalog'),
+    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE '435a721710786cf13c4535976fbf7289' END,'s',false,'search_path=pg_catalog'),
     ('private.validate_interpretation_promotion_rule_predicate()','55be3e4e4fb1d8dad1db559a0f3ee869','v',true,'search_path=pg_catalog, private'),
     ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','f39ce5a4db3f2deae2fb783c25aa7fce','v',false,'search_path=pg_catalog, public, private'),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)','44c51a0aa8a14fad3cca27252e0e1b36','v',true,'search_path=pg_catalog, public, private')
@@ -17957,7 +17957,8 @@ BEGIN
     ('private.tillaeg_maalraekker(jsonb,jsonb)','548f38c4ee39ec945c1f99a41bc52b91','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_maal_kontroller(jsonb)','225c2c18402709d107ac10332e911574','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_tilstand(jsonb,uuid)','6d796069054dcf37a5fcf2a4bb9ba7b1','s',true,'search_path=pg_catalog, public, private, TimeZone=UTC, DateStyle=ISO, YMD, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex, jit=off',''),
-    ('private.creation_import_tabelklasse()','5a3073bb1c8dacc9ca73d56141765f5c','i',true,'search_path=pg_catalog, public, private',''),
+    ('private.creation_import_tabelklasse()','e7454fb538a8c326896eafed6dd2d320','i',true,'search_path=pg_catalog, public, private',''),
+    ('private.creation_import_projektion()','8c6ef5c371cf425cbbd3934f09a88612','i',true,'search_path=pg_catalog, public, private',''),
     ('private.person_purge_undtagelser()','0f82ac258fdbf55e4663df7861cf4bd5','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_steder()','cc361edb79565b6735abe8c175376881','i',true,'search_path=pg_catalog, public, private',''),
     ('private.import_tillaeg_config(uuid)','87b5ea2121a3f0d00d8853d9f17732d7','s',true,'search_path=pg_catalog, private',''),
@@ -17984,7 +17985,7 @@ BEGIN
     ('private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)','0fb596e2155a2364f2f160ce82a2abb6','v',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_fakta_flere()','0751c2e8536dfd84e101d26b2290cefd','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)','c3a50903aab90e6567870aea5638dd5c','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
-    ('private.assertion_binding_current(uuid)','bf451b9bc4b862ee15afaf82ea775e0f','s',false,'search_path=pg_catalog',''),
+    ('private.assertion_binding_current(uuid)','435a721710786cf13c4535976fbf7289','s',false,'search_path=pg_catalog',''),
     ('private.tillaeg_daekning(uuid)','50ab0eda2f55025d8dbe2c2cca1afa07','s',true,'search_path=pg_catalog, private',''),
     ('private.import_daekning(uuid)','d997860c36ba509c1e6b296b57875950','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_trin()','73167164519dd6010f552dda1e770757','s',false,'search_path=pg_catalog, private',''),

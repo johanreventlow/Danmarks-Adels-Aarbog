@@ -35,24 +35,25 @@ BEGIN
   PERFORM pg_temp.bg_tjek('stikprøve af 60: gammel = ny, med både ja og nej',v_n=60 AND v_uens=0 AND v_ja BETWEEN 1 AND 59);
 END $maengde$;
 
--- opslag: rækker læst i kroppens egen plan (generisk, som i en SQL-funktion). Den gamle krop læser hele fortolkningstabellen for hvert kald.
--- Målt på en forældet binding: dér kan en læsning i nøgleorden ikke stoppe ved det første fund, så tallet ikke afhænger af, hvilke rækker basen ellers har.
+-- opslag: rækker, ét kald læser, efter serverens egen tælling i transaktionen. Den gælder både en sql-krop og en plpgsql-krop.
+-- Den gamle krop læser hele fortolkningstabellen for hvert kald. Målt på en forældet binding: dér kan en læsning i nøgleorden ikke stoppe ved det
+-- første fund, så tallet ikke afhænger af, hvilke rækker basen ellers har.
+CREATE FUNCTION pg_temp.bg_laest() RETURNS bigint LANGUAGE sql VOLATILE AS $$
+  SELECT sum(coalesce(seq_tup_read,0)+coalesce(idx_tup_fetch,0))::bigint FROM pg_stat_xact_user_tables WHERE schemaname IN ('public','private')
+$$;
 CREATE FUNCTION pg_temp.bg_raekker(p_fn regprocedure,p_id uuid) RETURNS bigint LANGUAGE plpgsql AS $$
-DECLARE v_plan json; v_n bigint;
+DECLARE v_foer bigint;
 BEGIN
   SET LOCAL plan_cache_mode=force_generic_plan;
-  EXECUTE 'PREPARE bg_krop(uuid) AS '||(SELECT regexp_replace(prosrc,'\mp_promotion_id\M','$1','g') FROM pg_proc WHERE oid=p_fn);
-  EXECUTE format('EXPLAIN (ANALYZE,FORMAT JSON) EXECUTE bg_krop(%L)',p_id) INTO v_plan;
-  DEALLOCATE bg_krop;
-  WITH RECURSIVE k(j) AS (SELECT v_plan::jsonb#>'{0,Plan}' UNION ALL SELECT x FROM k,LATERAL jsonb_array_elements(coalesce(k.j->'Plans','[]'::jsonb)) x)
-  SELECT sum((j->>'Actual Rows')::numeric*(j->>'Actual Loops')::numeric)::bigint INTO v_n FROM k;
-  RETURN v_n;
+  v_foer:=pg_temp.bg_laest();
+  EXECUTE format('SELECT %s(%L)',p_fn::regproc,p_id);
+  RETURN pg_temp.bg_laest()-v_foer;
 END $$;
 DO $opslag$
 DECLARE v_ny bigint:=pg_temp.bg_raekker('private.assertion_binding_current(uuid)'::regprocedure,pg_temp.bg_u(11,100007));
   v_gl bigint:=pg_temp.bg_raekker('pg_temp.binding_gammel(uuid)'::regprocedure,pg_temp.bg_u(11,100007));
 BEGIN
-  RAISE NOTICE 'rækker i planen for ét kald: gammel %, ny %',v_gl,v_ny;
+  RAISE NOTICE 'rækker læst i ét kald: gammel %, ny %',v_gl,v_ny;
   PERFORM pg_temp.bg_tjek('den gamle krop læser hele tabellen (målingen kan skelne)',v_gl>=8000);
   PERFORM pg_temp.bg_tjek('ét opslag læser få rækker',v_ny<=60);
 END $opslag$;
