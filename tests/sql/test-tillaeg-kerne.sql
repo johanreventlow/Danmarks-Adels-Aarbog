@@ -3660,17 +3660,22 @@ BEGIN
   PERFORM pg_temp.bg_tjek('fixturens forventede svar',v_uens=0);
 END $binding$;
 
--- Katalogerne: samme rækker i samme rækkefølge, når listen køres som sql.
+-- Katalogerne: samme rækker i samme rækkefølge, når listen køres som sql, og præcis de rækker, der er aftalt. En ny, ændret eller fjernet række
+-- kræver et nyt antal og en ny sum her.
 DO $kataloger$
-DECLARE r record; v_krop text; v_uens integer; v_antal integer;
+DECLARE r record; v_krop text; v_uens integer; v_antal integer; v_sum text;
 BEGIN
-  FOR r IN SELECT p.oid,p.proname,p.prosrc,p.proargnames FROM pg_proc p WHERE p.oid IN ('private.creation_import_tabelklasse()'::regprocedure,'private.creation_import_projektion()'::regprocedure) LOOP
+  FOR r IN SELECT p.oid,p.proname,p.prosrc,x.antal,x.sum FROM (VALUES
+      ('private.creation_import_tabelklasse()',118,'0fb7f30b8423ee66b90e3c0f6f7646022b4a957da3e83d8305c64951216c436c'),
+      ('private.creation_import_projektion()',41,'60ad9987faaaa9183b846a25ebfac32fb5fe40d110528893fefe6bbb90607955')) x(navn,antal,sum) JOIN pg_proc p ON p.oid=x.navn::regprocedure LOOP
     v_krop:=substring(r.prosrc FROM '^\s*BEGIN\s+RETURN QUERY (SELECT \* FROM \(VALUES.*\) v\([a-z, ]+\));\s*END\s*$');
     PERFORM pg_temp.bg_tjek(r.proname||' er listen og intet andet',v_krop IS NOT NULL);
     EXECUTE format('CREATE FUNCTION pg_temp.%I() RETURNS TABLE(a text,b text,c text) LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS %L','bs_'||r.proname,v_krop);
     EXECUTE format('SELECT count(*),count(*) FILTER (WHERE ROW(ny.a,ny.b,ny.c,ny.nr) IS DISTINCT FROM ROW(gl.a,gl.b,gl.c,gl.nr))
       FROM private.%1$I() WITH ORDINALITY ny(a,b,c,nr) FULL JOIN pg_temp.%2$I() WITH ORDINALITY gl(a,b,c,nr) ON gl.nr=ny.nr',r.proname,'bs_'||r.proname) INTO v_antal,v_uens;
-    PERFORM pg_temp.bg_tjek(format('%s: %s rækker, %s uens',r.proname,v_antal,v_uens),v_antal>=40 AND v_uens=0);
+    PERFORM pg_temp.bg_tjek(format('%s: %s rækker, %s uens',r.proname,v_antal,v_uens),v_antal=r.antal AND v_uens=0);
+    EXECUTE format('SELECT private.reimport_canonical_json_sha256(jsonb_agg(jsonb_build_array(x.a,x.b,x.c) ORDER BY x.nr)) FROM private.%I() WITH ORDINALITY x(a,b,c,nr)',r.proname) INTO v_sum;
+    PERFORM pg_temp.bg_tjek(format('%s: summen er %s',r.proname,v_sum),v_sum=r.sum);
   END LOOP;
 END $kataloger$;
 ROLLBACK;
