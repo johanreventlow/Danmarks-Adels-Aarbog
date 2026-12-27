@@ -137,7 +137,24 @@ def salt_sha(salt: str, data: "bytes | Path") -> str:
 
 
 def fil_summer(salt: str, stier: dict) -> dict:
-    return {n: salt_sha(salt, f) for n, f in sorted(stier.items())}
+    """{navn: saltet sum}.  Et lager af modelsvar bliver til én sum: filernes navne er usaltede summer af posterne, og antallet røber, hvor mange der er holdt ude."""
+    ud, lagre = {}, {}
+    for n, f in sorted(stier.items()):
+        if m := re.fullmatch(r"(model/[^/]+/lager)/(.+)", n):
+            lagre.setdefault(m[1], []).append(f"{m[2]} {sha(f)}")
+        else:
+            ud[n] = salt_sha(salt, f)
+    return ud | {n: linjesum(salt, sorted(x)) for n, x in lagre.items()}
+
+
+def offentlig_liste(salt: str, raekker: list, kan_leve: list) -> dict:
+    """En liste med postnøgler til facit.  En række om en post, der kan leve, står kun i den private mappe og nævnes ikke; summen dækker dem alle."""
+    return {"liste": [x for x in raekker if not set(kan_leve) & {y for y in x if isinstance(y, str)}], "sum": linjesum(salt, [json.dumps(x) for x in raekker])}
+
+
+def ikke_par_liste(salt: str, svar: list, kan_leve: list) -> dict:
+    """Krydstjekkets egen sum er over posternes tekst og skal have salt."""
+    return offentlig_liste(salt, [[*x, salt_sha(salt, summen.encode())] for *x, summen in svar], kan_leve)
 
 
 def kan_leve_fil(salt: str, poster: list) -> dict:
