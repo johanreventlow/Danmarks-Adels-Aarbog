@@ -653,6 +653,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
       "private.tillaeg_trin_accept#1/integer_3/001",
       "private.decide_source_persona_identity#1/integer_3/001",
       "private.decide_source_persona_identity#1/integer_3/002",
+      "private.tillaeg_trin_faktum#1/integer_3/001",
       "private.tillaeg_trin#1/integer_3/001")))
   for (kilde in list(list(navn = "l1a-schema", d = l1a_schema_lines()), list(navn = "l1a-migration", d = l1a_migration_lines()))) {
     obs <- writer_literal_occurrences(kilde$d$lines, kilde$navn, kilde$d$first)
