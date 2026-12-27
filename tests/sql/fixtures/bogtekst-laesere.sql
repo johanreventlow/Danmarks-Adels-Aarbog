@@ -74,6 +74,7 @@ INSERT INTO laeser VALUES
   ('private.relation_persona_v3_input','kald',0,''),
   ('private.spouse_exception_projection','kald',0,''),
   ('private.supersede_for_text_revision','redaktion',0,''),
+  ('private.tillaeg_kontroller','andet',0,'kontrollen af et tillægs åbne batch; læser kun elementernes navne i autorisationen, aldrig deres indhold, og fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
   ('private.udskyd_partner','andet',0,'indre del af family_marriage; kræver importens egen åbne kørsel og læser kun familiens id i afgørelsen'),
   ('private.validate_clause_observation','genkoersel',0,''),
   ('private.validate_evidence_scope','genkoersel',0,''),
