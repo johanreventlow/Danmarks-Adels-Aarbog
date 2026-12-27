@@ -919,7 +919,7 @@ Kun dato og sted. Det afviger fra 7b-specens afsnit 6.3: bindingen sammenligner 
 - Serveren finder selv parterne: bogpostens person gennem dens identitet og ægtefællen gennem den anden persona eller grundlagets gældende familiebinding.
   Begge består `tillaeg_person_ok`; netop én familie har dem som partnere, og det er `family_id` (`TILLAEG_VIELSE_FAMILIE`).
 - Findes der et faktum af typen på familien i nogen tilstand, afvises det (`TILLAEG_FAKTUM_FINDES`); en ny påstand på en eksisterende vielse er altid et kort
-  i arket.
+  i arket. Kontrollen gælder også en familie mellem de to parters dubletter (hele `samme_som`-gruppen for begge, som i `faktum`).
 - Mindst dato eller sted (`TILLAEG_VIELSE_TOM`). `er_kun_dato(date_raw)` er sand (`TILLAEG_VIELSE_DATO_UGYLDIG`). Steder skrives kun som `fact.sted_id` til et
   sted, der findes og står i målet (`TILLAEG_STED_UKENDT`); teksten om stedet skrives ingen steder.
 - Skriver faktum på familien, påstand med `vaerdi_tekst` og `objekt_id` NULL, citation, konklusion og bindingen direkte (som `family_marriage`), og kræver
@@ -953,6 +953,10 @@ Den bygges ikke nu; vielser vises alligevel uden link til bogposten.
   og pege på samme familie med bogpostens kanoniske person som en af parterne. Begge kanoniske personer, familien, forslaget og et eventuelt sted skal stå udtrykkeligt i låsemålet.
   Der søges efter dubletfamilier også uden for målet. Samme batch afspiller den lagrede kvittering. En ny batch med samme forslag eller med et andet forslag
   på samme familie og type får henholdsvis `TILLAEG_FORSLAG_DAEKKET` og `TILLAEG_FAKTUM_FINDES`.
+- **Dubletter.** Har den ene part en dublet, og har dublettens familie med den samme ægtefælle allerede vielsen, ville trinnet ellers skrive den en gang
+  til, og siden ville vise to ens vielser. Trinnet leder derfor efter hændelsen på hver familie, hvor en fra personens gruppe og en fra ægtefællens gruppe
+  begge er partnere. Et andet ægteskab rammes ikke, heller ikke når den ene part er den samme. Låsemålet er ikke udvidet: `tillaeg_maalraekker` lukker
+  allerede personerne over `samme_som` og tager alle deres familier og fakta med i både låsen og kontrolsummen, og det prøves fra en anden forbindelse.
 - Datoudsnittet klippes med den fælles ordgrænsefunktion, og fejl på klip eller dato bruger samme faste kode. Fortolkningens `raw` må højst have 512 tegn
   af hensyn til bindingstjekket. En eventuel dato bærer godkendte ISO-grænser og `datolaesning-v1`, som i faktum. Kun de eksisterende regler
   `event-marriage-v1` og `event-divorce-v1` bruges. En promotion bærer operationsordet `tillaeg` og batchens id.
@@ -987,6 +991,7 @@ Prøver, der bliver røde ved fjernelse af en kontrol:
 | Lukket payload, typer, obligatoriske felter og heltalsgrænser | Manglende nøgler, fri tekst i hvert af de fire forbudte felter, ekstra felter i underobjekterne, scalars og array, UUID-format, decimal og overløb. |
 | S3-oprindelse, post, mål og accepteret version | En anden batch, en støtteobservation fra en anden post, forslag og familie fjernet enkeltvis fra beviset, proposed forslag og en accept med anden versions id. Kørsel 2 prøves både før godkendelse og før genbrugt accept. |
 | Afvist, dækket og dublet | Afvisningsdisposition, afvist status, anden disposition, delvist maskeret råværdi, samme forslag i en ny batch og et andet accepteret forslag på samme familie og type. Samme batch forventer samme kvittering og én hændelse. |
+| Hændelsen findes på en dublets familie | Vielse og skilsmisse hver for sig, med dublet hos personen (to led), hos ægtefællen og hos begge. Skrives alligevel: dubletten har kun den anden hændelse, er gift med en anden eller er barn i familien, og hver part har et andet ægteskab med vielse. En dublet forbundet med `red_samme_som`: dens familie er i målet, et nyt faktum ændrer kontrolsummen, og en anden forbindelse får 55P03 på familien, medlemskabet, vielsen, en ny påstand og en ny dublet, men ikke på en fremmed familie. |
 | Kanoniske identiteter og entydigt par | Hovedperson eller anden identitet fjernet, ukendt persona, samme persona i familie med kun én partner, alias som partner, en anden partner og en dubletfamilie uden for målet. |
 | Grundlagets gældende familiebinding | En rigtig binding fra `family_marriage`, ukendt promotion, manglende skrivelinje, ændret tilstandshash og en levende ægtefælle. |
 | Tilladt faktatype og aktiv regel | Eksakt facttype og regel for både vielse og skilsmisse, og afvisning når vielsesreglen er trukket tilbage. Et tilbagetrukket faktum spærrer også. |

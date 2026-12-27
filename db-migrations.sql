@@ -96496,6 +96496,8 @@ DECLARE
   v_aegtefaelle bigint;
   v_familietilstand jsonb;
   v_familier bigint[];
+  v_persongruppe bigint[];
+  v_aegtefaellegruppe bigint[];
   v_post uuid[];
   v_disposition text;
   v_raw text;
@@ -96662,7 +96664,15 @@ BEGIN
     AND r.status='active' AND r.rule_mode='family_event' AND r.target_type='assertion'
     AND r.value_kind='date_span' AND r.expected_fact_type=v_faktatype;
   IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_VIELSE_REGEL'; END IF;
-  IF EXISTS (SELECT 1 FROM public.fact f WHERE f.subjekt_type='family' AND f.subjekt_id=v_familie AND f.faktatype=v_faktatype) THEN
+  -- En dublet (samme_som) er den samme person: står hændelsen på en familie mellem de to parters grupper, er den skrevet i forvejen.
+  v_persongruppe:=ARRAY(SELECT g.pid FROM public._samme_som_gruppe(v_person) g);
+  v_aegtefaellegruppe:=ARRAY(SELECT g.pid FROM public._samme_som_gruppe(v_aegtefaelle) g);
+  IF EXISTS (
+    SELECT 1 FROM public.family_member a
+    JOIN public.family_member b ON b.family_id=a.family_id AND b.rolle='partner' AND b.person_id=ANY(v_aegtefaellegruppe)
+    JOIN public.fact f ON f.subjekt_type='family' AND f.subjekt_id=a.family_id AND f.faktatype=v_faktatype
+    WHERE a.rolle='partner' AND a.person_id=ANY(v_persongruppe)
+  ) THEN
     RAISE EXCEPTION 'TILLAEG_FAKTUM_FINDES';
   END IF;
   IF v_dato='null' AND v_sted IS NULL THEN RAISE EXCEPTION 'TILLAEG_VIELSE_TOM'; END IF;

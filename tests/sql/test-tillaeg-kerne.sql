@@ -3700,6 +3700,18 @@ FROM (SELECT 'Prøvespire' AS k UNION ALL SELECT upper(noegle::text) FROM tf_for
 CREATE FUNCTION pg_temp.tv_forekomst(p_nr integer) RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT o.occurrence_id FROM tf_poster p JOIN private.source_observation o ON o.id=(p.post->'clauses'->>0)::uuid WHERE p.nr=p_nr
 $$;
+-- Opdigtede dubletter (samme_som) med deres egen familie og en hændelse på den. p_af: hvem de er dubletter af; 0 er en person, der ikke er det.
+CREATE FUNCTION pg_temp.tv_dublet(p_type text,p_a integer,p_b integer,p_roller text[] DEFAULT ARRAY['partner','partner']) RETURNS text LANGUAGE sql AS $$
+  SELECT format($q$SET LOCAL session_replication_role=replica;
+    INSERT INTO public.person(id,levende,privat,staged) VALUES (-97631,false,false,false),(-97632,false,false,false),(-97633,false,false,false);
+    INSERT INTO public.relation(subjekt_type,subjekt_id,rolle,objekt_type,objekt_id)
+      SELECT 'person',a,'samme_som','person',b FROM (VALUES (-97631,%1$s),(-97633,-97631),(-97632,%2$s)) x(a,b) WHERE b<>0;
+    INSERT INTO public.family(id,type) VALUES (-97641,'vielse');
+    INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97641,%3$s,%5$L),(-97641,%4$s,%6$L);
+    INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('family',-97641,%7$L);
+    SET LOCAL session_replication_role=origin$q$,-p_a,-p_b,CASE WHEN p_a=0 THEN -97601 ELSE -97633 END,CASE WHEN p_b=0 THEN -97602 ELSE -97632 END,
+    p_roller[1],p_roller[2],p_type)
+$$;
 -- Modstykket til tv_fejl: opsætningen må IKKE stoppe vielsen, og p_tjek afgør, om det rigtige blev skrevet. Alt rulles tilbage.
 CREATE FUNCTION pg_temp.tv_ok(p_navn text,p_sql text,p_tjek text DEFAULT 'SELECT true') RETURNS void LANGUAGE plpgsql AS $$
 DECLARE i uuid:=pg_temp.tf_id('tv-ny'); q jsonb; v_ok boolean;
@@ -3729,7 +3741,23 @@ SELECT pg_temp.tv_ok('en bibemærkning i en anden bogpost gør ikke posten tvety
     INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
       SELECT i.id,(p.post->'clauses'->>1)::uuid,'supporting',9 FROM private.interpretation i,tf_poster p
       WHERE i.status='accepted' AND i.source_id=-990061 AND p.nr=97601$q$,
-    $q$SELECT side='971' FROM public.citation WHERE id=($1->>'citation_id')::bigint$q$) \g /dev/null
+    $q$SELECT side='971' FROM public.citation WHERE id=($1->>'citation_id')::bigint$q$),
+  -- Dubletkontrollen må kun ramme det samme par og den samme hændelse.
+  pg_temp.tv_ok('dubletten er skilt, men har ingen vielse',pg_temp.tv_dublet('skilsmisse',97601,97602)),
+  pg_temp.tv_ok('personens dublet er gift med en anden',pg_temp.tv_dublet('vielse',97601,97606)),
+  pg_temp.tv_ok('ægtefællens dublet er gift med en anden',pg_temp.tv_dublet('vielse',97606,97602)),
+  pg_temp.tv_ok('personen selv har et andet ægteskab med vielse',pg_temp.tv_dublet('vielse',0,97606)),
+  pg_temp.tv_ok('ægtefællen selv har et andet ægteskab med vielse',pg_temp.tv_dublet('vielse',97606,0)),
+  pg_temp.tv_ok('personens dublet er barn i ægtefællens anden familie',pg_temp.tv_dublet('vielse',97601,0,ARRAY['barn','partner'])),
+  pg_temp.tv_ok('ægtefællens dublet er barn i personens anden familie',pg_temp.tv_dublet('vielse',0,97602,ARRAY['partner','barn'])) \g /dev/null
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('vielse_ny','vielse'),('vielse_skilsmisse','skilsmisse')) x(navn,type)
+    CROSS JOIN (VALUES (97601,0),(0,97602),(97601,97602)) y(a,b) LOOP
+    PERFORM pg_temp.tv_fejl(r.navn,pg_temp.tv_payload(r.navn),'TILLAEG_FAKTUM_FINDES',pg_temp.tv_dublet(r.type,r.a,r.b));
+  END LOOP;
+END $$;
 CREATE FUNCTION pg_temp.tv_aendr_person() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v_batch text:=current_setting('app.creation_import_batch',true);
 BEGIN
@@ -4456,6 +4484,79 @@ BEGIN
     q->>'status'='skrevet' AND private.family_event_binding_ok((q->>'promotion_id')::uuid));
 END $$;
 ROLLBACK;
+
+-- En dublet, som redaktionen selv har forbundet, og som har vielsen på sin egen familie. Tillægget nævner kun parrets familie; dublettens skal
+-- alligevel være med i kontrolsummen og låst, ellers kunne en redaktør skrive vielsen der, lige efter trinnet havde set efter.
+BEGIN;
+INSERT INTO public.person(id,levende,privat,staged) SELECT -97650-n,false,false,false FROM generate_series(1,4) n;
+INSERT INTO public.family(id,type) VALUES (-97661,'vielse'),(-97662,'vielse'),(-97663,'vielse');
+INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97661,-97651,'partner'),(-97661,-97652,'partner'),
+  (-97662,-97653,'partner'),(-97662,-97652,'partner'),(-97663,-97654,'partner');
+INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) SELECT -97670-n,'family',-97660-n,'vielse' FROM generate_series(2,3) n;
+INSERT INTO public.assertion(id,target_type,target_id,date_raw,date_min,date_max) SELECT id,'fact',id,'9. juni 1731','1731-06-09','1731-06-09' FROM public.fact WHERE id IN (-97672,-97673);
+INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) SELECT 'fact',id,id,'afklaret' FROM public.fact WHERE id IN (-97672,-97673);
+SELECT pg_temp.tv_post(97651,-97651),pg_temp.tv_post(97652,-97652) \g /dev/null
+INSERT INTO tv_sag VALUES ('dublet-vielse',97651,97652,-97661,NULL);
+SELECT pg_temp.ar_profil('tv-dublet',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['event.marriage','event.divorce']))),
+  pg_temp.ar_import('tv-dublet','tv-dublet') \g /dev/null
+SELECT pg_temp.tf_s3(pg_temp.tf_id('tv-dublet'),$q$SELECT pg_temp.tf_forslag('dublet-vielse',97651,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}')$q$) \g /dev/null
+CREATE TEMP TABLE tv_dublet_maal AS SELECT jsonb_build_object('personer','[-97652,-97651]'::jsonb,'familier','[-97661]'::jsonb,'godser','[]'::jsonb,
+  'organisationer','[]'::jsonb,'steder','[]'::jsonb,'fortolkninger',jsonb_build_array(noegle)) AS maal FROM tf_forslag WHERE navn='dublet-vielse';
+COMMIT;
+SELECT public.red_samme_som(-97653,-97651) \g /dev/null
+SELECT set_config('app.change_set_id','',false) \g /dev/null
+CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
+SELECT extensions.dblink_connect('tv_anden',format('dbname=%s port=%s host=%s user=%s',current_database(),current_setting('port'),
+  split_part(current_setting('unix_socket_directories'),',',1),session_user)) \g /dev/null
+SELECT extensions.dblink_exec('tv_anden','SET request.jwt.claim.sub=''11000000-0000-0000-0000-00000000ca03''') \g /dev/null
+-- Fejlkoden, som den anden forbindelse får, eller NULL. Den venter højst et kvart sekund.
+CREATE FUNCTION pg_temp.tv_anden(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM extensions.dblink_exec('tv_anden','BEGIN; SET LOCAL lock_timeout=''250ms''');
+  BEGIN
+    PERFORM x FROM extensions.dblink('tv_anden',p_sql) d(x text);
+  EXCEPTION WHEN OTHERS THEN v:=SQLSTATE;
+  END;
+  PERFORM extensions.dblink_exec('tv_anden','ROLLBACK');
+  RETURN v;
+END $$;
+BEGIN;
+DO $$
+DECLARE v_maal jsonb:=(SELECT maal FROM tv_dublet_maal); v_foer jsonb:=private.tillaeg_tilstand(v_maal,pg_temp.tf_id('tv-dublet'));
+BEGIN
+  PERFORM pg_temp.ts_tjek('dublettens familie og dens fakta er med i målet',(SELECT -97662=ANY(m.familier) AND -97672=ANY(m.fakta) AND NOT -97663=ANY(m.familier)
+    FROM private.tillaeg_maalraekker(v_maal,'{}') m));
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('family',-97663,'skilsmisse');
+  PERFORM pg_temp.ts_tjek('en fremmed families fakta ændrer ikke kontrolsummen',private.tillaeg_tilstand(v_maal,pg_temp.tf_id('tv-dublet'))=v_foer);
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('family',-97662,'skilsmisse');
+  PERFORM pg_temp.ts_tjek('et nyt faktum på dublettens familie ændrer kontrolsummen',private.tillaeg_tilstand(v_maal,pg_temp.tf_id('tv-dublet'))<>v_foer);
+END $$;
+ROLLBACK;
+CREATE TEMP TABLE tv_laaseproever(navn text,sql text,laast boolean);
+INSERT INTO tv_laaseproever VALUES
+  ('dublettens familie','SELECT id::text FROM public.family WHERE id=-97662 FOR UPDATE NOWAIT',true),
+  ('dublettens medlemskab','SELECT person_id::text FROM public.family_member WHERE family_id=-97662 AND person_id=-97653 FOR UPDATE NOWAIT',true),
+  ('dublettens vielse','SELECT id::text FROM public.fact WHERE id=-97672 FOR UPDATE NOWAIT',true),
+  ('en redaktørs nye påstand på dublettens vielse','SELECT public.red_tilfoej_oplysning(-97672,NULL,''1731-06-09'',''1731-06-09'',NULL,''9. juni 1731'')::text',true),
+  ('en ny dublet','SELECT public.red_samme_som(-97654,-97652)::text',true),
+  ('en fremmed familie','SELECT id::text FROM public.family WHERE id=-97663 FOR UPDATE NOWAIT',false),
+  ('en fremmed families vielse','SELECT id::text FROM public.fact WHERE id=-97673 FOR UPDATE NOWAIT',false);
+SELECT pg_temp.ts_tjek('uden tillæggets lås kan den anden forbindelse: '||navn,pg_temp.tv_anden(sql) IS NULL) FROM tv_laaseproever \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-dublet'),'udgiv',maal) FROM tv_dublet_maal \g /dev/null
+SELECT pg_temp.ts_tjek('med tillæggets lås, '||CASE WHEN laast THEN 'spærret: ' ELSE 'fri: ' END||navn,
+  pg_temp.tv_anden(sql) IS NOT DISTINCT FROM CASE WHEN laast THEN '55P03' END) FROM tv_laaseproever \g /dev/null
+DO $$
+DECLARE i uuid:=pg_temp.tf_id('tv-dublet');
+BEGIN
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tv-dublet',pg_temp.tv_ark(i,ARRAY['dublet-vielse']));
+  PERFORM pg_temp.tf_accept(i,'dublet-vielse');
+  PERFORM pg_temp.ts_fejl('vielsen står på dublettens familie',format('SELECT pg_temp.tv_skriv(%L,%L,%L)',i,'dublet-vielse',
+    pg_temp.tv_payload('dublet-vielse')),'TILLAEG_FAKTUM_FINDES');
+END $$;
+ROLLBACK;
+SELECT extensions.dblink_disconnect('tv_anden') \g /dev/null
 
 -- 200 par og 200 forslag. Uret måler fra låsekald til gemt udgivelse, inklusive begge batches og kontrolsummer.
 BEGIN;
