@@ -948,8 +948,13 @@ Den bygges ikke nu; vielser vises alligevel uden link til bogposten.
   funktioner er derfor rettet: planen `private.person_purge_plan_fra_historik` og vagten `private.person_purge_tilladt`. Planen alene er ikke nok: så siger
   forhåndsvisningen ja, og sletningen fejler med `EVIDENCE_APPEND_ONLY`. Begge spørger hjælperen `private.tillaeg_vielse_promotion`, så betingelsen er den
   samme: promotionens INSERT står på et tillægs skriveliste, `evidence.operation` er `tillaeg`, og målet er en påstand om vielse eller skilsmisse på en
-  familie. Familien og netop det faktum skal desuden slettes i samme plan. Alt andet opfører sig som før, også en familie, der bevares på grund af børn: er
-  parten offentlig, bliver vielsen stående; er parten ikke offentlig, spærrer S39b fortsat, til tillægget er fortrudt.
+  familie. **Promotionen følger sit faktum:** sletter planen netop det faktum, slettes promotionen med, og bliver faktummet stående, bliver den stående, og
+  intet spærrer. Vagten tillader kun sletningen, når det samme faktum står på den gennemførte sletnings liste som familiens. Andre importers og
+  menneskers promotioner opfører sig som før.
+- **Ændret beslutning om familier, der bevares på grund af børn.** Først krævede reglen også, at familien selv blev slettet. Er personen ikke offentlig,
+  sletter personsletningen allerede familiens fakta, selv om familien bevares (`private.person_purge_familieindhold`), men bindingen til vielsen spærrede
+  så stadig med S39b, indtil hele tillægget var fortrudt. Præsenslisterne handler netop om levende forældre, så »Slet helt« ville være lukket for de
+  mennesker, der har størst krav på den. Kravet om familien er derfor væk begge steder. Er personen offentlig, bliver vielsen stående hos den anden som før.
 - Rettelse af kildeteksten kræver tabet opgjort, og afstemning ændrer alene revisionssporet. Verify kontrollerer de lagrede påstande også efter forældelse.
   B1's fuldt maskerede dato er tilladt i verify, og den er ikke en gældende datobinding.
 - P9 og MAAL dækker de samme evidenstabeller og fremmednøgler som faktum. P12 dækker familien og dens medlemmer, P11 personerne og MAAL stedet. De nye
@@ -969,9 +974,9 @@ Prøver, der bliver røde ved fjernelse af en kontrol:
 | Findes dato eller sted, og er de lovlige? | Kun dato, kun sted, begge, ingen, sted fjernet fra mål og sted fjernet fra databasen, alle afviste datoer i dato-fixturen, ugyldigt datospænd og råværdi over loftet. |
 | Privat tekst, revisionsfelter og binding | Eksakt påstand, citation, promotion, konklusion, kvittering og hændelse, manglende støtteside og bindingstjek der afviser. Datoeksemplerne kontrollerer også fejlens DETAIL. |
 | Person og øvrige grundrækker | Hele snapshots uden `visning_floruit` før og efter trinnet, efter COMMIT og efter fortrydelse, samt en indsat trigger, der ændrer status på hver af parterne eller den viste titel. Floruit prøves for sig: et afdødt par får den og står i `visning_aendret`, et par med en levende part gør ikke, og fortrydelsen fører den tilbage. |
-| Synlighed og personsletning | Gæst, medlem med og uden profil og redaktør læser den udgivne vielse med begge døde og den med en levende part. Hver ægtefælle slettes for sig i rullede prøver, afdød med afdød og levende med afdød; plan og udførelse er enige, den andens oplysninger er uændrede, og verify er grøn. Uændret spærring for almindelig import, et menneske, `tillaeg` uden for skrivelisten, en import uden tillæg, en anden faktatype og en bevaret familie. Vagten afviser direkte sletning og kræver både familien og faktummet på sletningens liste. |
+| Synlighed og personsletning | Gæst, medlem med og uden profil og redaktør læser den udgivne vielse med begge døde og den med en levende part. Hver ægtefælle slettes for sig i rullede prøver, afdød med afdød og levende med afdød; med børn også levende med levende og begge veje, og en person med to familier, hvor kun den ene har tillæggets vielse. Plan og udførelse er enige, intet hænger, den andens oplysninger, de bevarede familier og børnenes medlemskab er uændrede, og verify er grøn. Uændret spærring for almindelig import, et menneske, `tillaeg` uden for skrivelisten, en import uden tillæg og en anden faktatype, også når familien bevares. Vagten afviser direkte sletning og kræver netop det faktum på sletningens liste. |
 | OCR, dækning og tekstrettelse | Afvist OCR med ens rækker, uren dato giver brudt binding og rød verify, fuld maske tillades. Tekstrettelse afviser manglende bindingstab og bevarer rækker og gæsteadgang efter afstemning. |
-| Rundtur, låse, rettigheder og varighed | To udgivelser med fortrydelse og sammenligning imellem. Låseinventaret gennemgår trinnet, verify kontrollerer krop og EXECUTE, opgraderingsprøven kører blokken to gange, og 200 vielser måles fra lås til COMMIT. |
+| Rundtur, låse, rettigheder og varighed | To udgivelser med fortrydelse og sammenligning imellem. Låseinventaret gennemgår trinnet, verify kontrollerer krop og EXECUTE, opgraderingsprøven kører blokken to gange, og 200 vielser måles fra lås til COMMIT i en base med 5.000 andre fakta. |
 
 ### Opgave 10: Fortrydelse
 
