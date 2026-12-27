@@ -30,8 +30,23 @@ Hårde stop og alle trin gælder også her. Kun værktøjerne er andre (`R` = `r
 | 0 | `gh issue view`, `gh pr list` | `gh api R/issues/N`, `gh api R/issues/N/comments` og `gh api -X GET search/issues -f q='repo:johanreventlow/danmarks-adels-aarbog is:pr N'`. Kun `gh api` virker; `gh pr`, `gh issue` og `gh run` er spærret. |
 | 1 | `EnterWorktree`, omdøbning af grenen | Containeren er allerede isoleret. Brug den gren, sessionen har fået tildelt, og bekræft, at den bygger på den nyeste `origin/main`. |
 | 3, 7 | `python3 tools/ci-lokalt/ci_lokalt.py …` | `tools/ci-lokalt/i-skyen.sh …` (samme argumenter; PostgreSQL kan ikke køre som root). `--typecheck` køres som ellers. |
-| 5 | Codex til review A | Codex findes ikke. Kør A som Agent med `model: "opus"`, `effort: "high"`, og nævn det i rapporten. |
+| 5, 6 | codex-companion til review A | Codex reviewer på PR'en, se »Codex på PR'en« nedenfor. |
 | 8 | `gh pr create`, `gh pr checks --watch` | `gh api R/pulls -f title=… -f head=<gren> -f base=main -F body=@<fil> -F draft=true`. Følg CI med `subscribe_pr_activity`, ikke ved at polle. |
+
+**Codex på PR'en** (review A i skyen; projektejeren 27/12). Gælder kode og databaseændringer, ikke rene docs-PR'er:
+
+1. Når trin 3 er grønt, så opret draft-PR'en som i trin 8, kald `subscribe_pr_activity`, skriv kommentaren `@codex review`
+   på PR'en, og start review B. Bed B også se efter manglende tests: på GitHub melder Codex kun alvorlige fejl.
+2. 👀 på kommentaren betyder, at Codex er i gang. Resultatet kommer som review eller kommentar og vækker sessionen.
+   »Didn't find any major issues« er ingen fund, ikke en godkendelse. Tjek, at »Reviewed commit« er PR'ens HEAD.
+3. Afvej fundene som i trin 6. Svar på hver Codex-tråd med rettelsen eller grunden til afvisning.
+4. Saml rettelserne fra A og B i ét push, og skriv `@codex review` igen, hvis A havde bekræftede fund, eller koden er
+   ændret. Højst to Codex-runder; er der stadig vigtige eller omstridte fund, så spørg PE.
+5. Kommer der hverken 👀 eller svar inden for 10 minutter, eller er kvoten brugt, så kør A som Agent med `model: "opus"`,
+   `effort: "high"`, og nævn det i rapporten. Beder Codex om at forbinde GitHub, så skal PE gøre det på
+   <https://chatgpt.com/codex/cloud/settings/connectors>.
+
+Brug det aldrig i det private repo `danmarks-adels-aarbog-kilder`: det må kun Claude læse.
 
 Prod-databasen, `~/.private`, arbejdsmapperne og telefonen kan ikke nås herfra. Kræver issuet en af dem, så gør resten
 færdig, og skriv i PR'en, hvad PE skal gøre på Mac'en.
