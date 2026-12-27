@@ -56,7 +56,9 @@ Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen o
    Den skal være kørt grønt, før `PROD_SKRIVNING_TILLADT` og de to vagter i `run_import_chain.py` åbnes.
    Kør først `npm ci` i den mappe, der importeres fra. Uden `node_modules` finder Node pakkerne i en mappe længere oppe, og så kommer kandidaterne fra en anden
    udgave af koden, end facit er bundet til. Kør prøven, øvelsen og den rigtige import fra samme mappe.
-4. `opret`, `kilder`, `laesning`, `placering`, `kandidater`, `personer`, `aegtefaeller`, `familier`, ét kald ad gangen. Bliver et trin afbrudt, køres samme kommando igen;
+4. `importer` kører alle otte trin i træk efter ét samlet ja. Hver skrivning kontrolleres stadig mod facit, og enhver afvigelse stopper; næste kørsel spørger igen og tager kun
+   det, der mangler. Terminalen skal være åben, når den begynder, men ikke passes. Trinnene kan også køres enkeltvis, og så spørger hvert skrivetrin:
+   `opret`, `kilder`, `laesning`, `placering`, `kandidater`, `personer`, `aegtefaeller`, `familier`, ét kald ad gangen. Bliver et trin afbrudt, køres samme kommando igen;
    det, der er skrevet, skrives ikke igen. Importen er skjult for alle læsere.
 5. Gennemsyn i Redaktionen, og derefter `udgiv`. Den kører selv `kontrol` først. Tag en ny sikkerhedskopi lige før: importen har selv ændret
    basen, så den fra før `opret` bliver afvist. En kopi må højst være 12 timer gammel.

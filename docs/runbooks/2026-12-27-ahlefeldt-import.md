@@ -1,6 +1,6 @@
 # Ahlefeldt (DAA 1929) ind i databasen
 
-Køreplan fra den sidste prøve til udgivelsen. Hvert trin, der skriver i prod, køres af projektejeren i en rigtig terminal og kræver et særskilt ja.
+Køreplan fra den sidste prøve til udgivelsen. Alt, der skriver i prod, køres af projektejeren i en rigtig terminal. Importen kræver ét samlet ja, og udgivelsen kræver sit eget.
 Læserne ser intet nyt før trin 5. Baggrund: [planen](../superpowers/plans/2026-12-24-ahlefeldt-import.md) og [vejledningen til nye udgaver](../evidensbaseret-genimport/ny-udgave/README.md).
 
 ## Før vi begynder
@@ -39,7 +39,7 @@ Den sidste kommando køres to gange. Hver gang skriver den kopiens navn, `nyudg_
 
 ## 3. Øvelsen på den anden kopi
 
-Hele vejen med `bogstart.py lokal:<kopi>`: `klargoer`, `--foer`, de otte trin, `udgiv`, `skjul`, `udgiv`, `skjul` og `fortryd`. Antal i alle tabeller skal være som før.
+Hele vejen med `bogstart.py lokal:<kopi>`: `klargoer`, `--foer`, `importer`, `udgiv`, `skjul`, `udgiv`, `skjul` og `fortryd`. Antal i alle tabeller skal være som før.
 
 - Sæt `BOGSTART_PRIVAT_ROD` til en kort sti uden for repoet (højst cirka 30 tegn, kun læsbar for ejeren). Er stien for lang, stopper `kandidater` med `KAEDE_GATE_FEJL`.
 - I prod må variablen ikke være sat.
@@ -64,13 +64,16 @@ Før-kontrollen læser kun. Den skal være grøn, før de tre vagter åbnes loka
 python3 tools/ny-udgave/bogstart.py prod --foer --bog .claude/skills/daa-extract/references/udgaver/daa-1929-ahlefeldt.json
 ```
 
-Derefter ét trin ad gangen. Erstat `<trin>` med `opret`, `kilder`, `laesning`, `placering`, `kandidater`, `personer`, `aegtefaeller` og `familier`, i den rækkefølge.
+Derefter hele importen. Programmet spørger én gang og kører så de otte trin i træk. Hver skrivning kontrolleres mod prøven, og enhver afvigelse stopper.
 
 ```bash
-python3 tools/ny-udgave/bogstart.py prod <trin> --bog .claude/skills/daa-extract/references/udgaver/daa-1929-ahlefeldt.json --jeg-mener-det
+caffeinate -i python3 tools/ny-udgave/bogstart.py prod importer --bog .claude/skills/daa-extract/references/udgaver/daa-1929-ahlefeldt.json --jeg-mener-det
 ```
 
-- Bliver et trin afbrudt, køres den samme kommando igen. Det, der er skrevet, skrives ikke to gange.
+`caffeinate -i` holder Mac'en vågen imens; låget skal være åbent, og strømmen sat til. Trinnene kan også køres enkeltvis (`opret`, `kilder`, `laesning`, `placering`,
+`kandidater`, `personer`, `aegtefaeller` og `familier`), og så spørger programmet før hver skrivning.
+
+- Bliver importen afbrudt, køres den samme kommando igen. Programmet spørger igen og fortsætter, hvor det slap. Det, der er skrevet, skrives ikke to gange.
 - Stopper et trin med en kode, så ret ikke noget i hånden. Koden siger, hvad der afveg fra prøven, og importen er stadig skjult.
 - Gem ikke noget i Redaktionen, mens importen kører. Sikkerhedskopien gælder ikke længere, når der er kommet nye ændringer (`KOPI_NYE_DATA`).
 
