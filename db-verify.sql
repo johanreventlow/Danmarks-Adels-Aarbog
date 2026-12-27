@@ -17984,7 +17984,7 @@ BEGIN
     ('private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)','0fb596e2155a2364f2f160ce82a2abb6','v',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_fakta_flere()','0751c2e8536dfd84e101d26b2290cefd','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)','ca12594e8c904b3958bf7e85be98533f','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
-    ('private.tillaeg_vielse_promotion(uuid)','d345289f02cea9e5dd063dee308055c9','s',false,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_vielse_promotion(uuid)','9892c9f6085775fc98bc2bbedb4dba74','s',false,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)','3ac8c65e20a1b767abea425ddbc7bafa','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
     ('private.assertion_binding_current(uuid)','bf451b9bc4b862ee15afaf82ea775e0f','s',false,'search_path=pg_catalog',''),
     ('private.tillaeg_daekning(uuid)','50ab0eda2f55025d8dbe2c2cca1afa07','s',true,'search_path=pg_catalog, private',''),

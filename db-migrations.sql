@@ -95463,10 +95463,9 @@ RETURNS TABLE(fact_id bigint,family_id bigint) LANGUAGE sql STABLE ROWS 1 SET se
   JOIN public.fact f ON f.id=a.target_id AND f.subjekt_type='family' AND f.faktatype IN ('vielse','skilsmisse')
   WHERE p.id=p_promotion_id AND p.target_type='assertion' AND p.evidence->>'operation'='tillaeg'
     AND EXISTS (
-      SELECT 1 FROM private.creation_import i
-      JOIN private.creation_import_write w ON w.import_id=i.id AND w.tabel='private.interpretation_promotion'
-        AND w.pk=jsonb_build_object('id',p.id) AND w.op='INSERT'
-      WHERE private.import_tillaeg_config(i.id) IS NOT NULL
+      -- Kun importen på skrivelinjen spørges om sin profil; en anden import med en ødelagt profil må ikke stoppe sletningen.
+      SELECT 1 FROM private.creation_import_write w WHERE w.tabel='private.interpretation_promotion'
+        AND w.pk=jsonb_build_object('id',p.id) AND w.op='INSERT' AND private.import_tillaeg_config(w.import_id) IS NOT NULL
     )
 $tillaeg_vielse_promotion$;
 REVOKE ALL ON FUNCTION private.tillaeg_vielse_promotion(uuid) FROM PUBLIC,anon,authenticated,service_role;
