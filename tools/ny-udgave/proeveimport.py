@@ -245,11 +245,11 @@ class Proeve(Bogimport):
         salt = (self.hjem / bi.SALT).read_text()
         kan_leve = bi.kan_leve_fil(salt, t["levende_poster"])
         skriv_json(self.hjem / bi.KAN_LEVE, kan_leve)
-        trin = {n: {**{k: v for k, v in x.items() if k != "grundlag"}, "levende": bool(x["levende"])} for n, x in maalt.items()}
+        trin = {n: {"foer": bi.talsummer(salt, x["foer"]), "operationer": bi.talsummer(salt, x["operationer"]), "levende": bool(x["levende"]), "sekunder": x["sekunder"]} for n, x in maalt.items()}
         for i, g in enumerate(bi.GRUPPER, 1):   # tallene efter en gruppe er dem før det første trin i en af de næste
             trin[f"efter {g}"] = {k: next(x[k] for n, x in trin.items() if n == "udgiv" or bi.gruppe(n) in list(bi.GRUPPER)[i:]) for k in ("foer", "levende")}
         facit = {"skema": bi.FACIT_SKEMA, "noegle": self.bog["noegle"], "kode_sha256": bi.kode_sha(self.bogfil), "filer": bi.fil_summer(salt, self.kildestier()),
-                 "funktioner_sha256": funktioner, "trin": trin, "aftalt_tid": {n: int(x) for n, x in (self.o.get("aftalt_tid") or {}).items() if n in maalt}, "sprunget": self.sprunget(), "kan_leve": kan_leve["sum"],
+                 "funktioner_sha256": funktioner, "trin": trin, "aftalt_tid": {n: int(x) for n, x in (self.o.get("aftalt_tid") or {}).items() if n in maalt}, "sprunget": bi.sprungsummer(salt, self.sprunget()), "kan_leve": kan_leve["sum"],
                  "doedsliste": {n: bi.linjesum(salt, [x for x in doede.splitlines() if x.startswith(n)]) for n in ("s5", "s6")},
                  "navnetraef": bi.traefsummer(salt, fund), "kontrol": kontrol, "uden_navn": bi.listesum(salt, self.uden_navn()),
                  "ikke_par": bi.listesum(salt, laes(self.rod / "ikke-par.json") if (self.rod / "ikke-par.json").exists() else [])}

@@ -177,12 +177,23 @@ def linjesum(salt: str, linjer: list) -> str:
     return salt_sha(salt, "".join(f"{x}\n" for x in linjer).encode())
 
 
+def talsummer(salt: str, tal: dict) -> dict:
+    """Et trins antal pr. slags som saltede summer.  Forskellen mellem to trins tal er antallet af poster fra håndarket, altså dem, der kan leve; prøven
+    har tallene i sin private måling.  Slagsen er med i summen, så to ens antal af hver sin slags ikke kan ses."""
+    return {k: salt_sha(salt, f"{k}={v}".encode()) for k, v in sorted(tal.items()) if v}
+
+
+def sprungsummer(salt: str, sprunget: dict) -> dict:
+    """Det, hvert trin har sprunget over, med antal og grunde, som én saltet sum pr. trin."""
+    return {n: salt_sha(salt, json.dumps(x, sort_keys=True).encode()) for n, x in sorted(sprunget.items())}
+
+
 def traefsummer(salt: str, fund: list) -> list:
     """Hvert navnetræf for sig, bundet til posten, tekstens art og tekstens sum."""
     return sorted(salt_sha(salt, json.dumps(x, sort_keys=True).encode()) for x in fund)
 
 
-FACIT_SKEMA = "bog-facit-2"
+FACIT_SKEMA = "bog-facit-3"
 
 
 def facit_sti(bogfil: Path) -> Path:

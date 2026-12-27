@@ -199,7 +199,7 @@ def test_ingen_af_7bs_egne_ord_naar_skaermen(bog, monkeypatch, capsys):
     assert str(bi.ims.Stop("X", "kør kopiprøven igen")) == "X: kør prøveimporten igen" and str(syvb.Stop("X", "kopiprøven")) == "X: kopiprøven"
     assert "Det, der bliver tilbage efter en fortrydelse" in (REPO / bi.RUNBOOK).read_text(encoding="utf-8")
     monkeypatch.setattr(bi, "ORD", {})
-    assert {"fortryd", "foer", "tjek_operationer", "rygrad", "aabn_rod"} <= set(bundet(bs.Bogstart, bs.main, tegn=syvb_tekster))
+    assert {"fortryd", "foer", "rygrad", "aabn_rod"} <= set(bundet(bs.Bogstart, bs.main, tegn=syvb_tekster))
 
 
 def test_uden_erstatningerne_er_proeven_roed(bog, monkeypatch):

@@ -20,6 +20,7 @@ import re
 import shutil
 import sys
 import traceback
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -130,11 +131,18 @@ class Bogstart(Bogimport):
         levende = self.levende_fejl(t, self.kan_leve() if ventet["levende"] else [])
         krav(not levende, "BOG_LEVENDE_AFVIGER", f"{levende}. Kør intet mere; se {bi.RUNBOOK}")
         krav(t["aabne_batches"] == 0, "IMPSTART_AABEN_SKRIVNING", "et skrivetrin er ikke afsluttet")
-        afv = sorted(k for k in {*ventet["foer"], *t["skriv"]} if ventet["foer"].get(k, 0) != t["skriv"].get(k, 0))
+        fundet = bi.talsummer(self.salt, t["skriv"])
+        afv = sorted(k for k in {*ventet["foer"], *fundet} if ventet["foer"].get(k) != fundet.get(k))
         for k in afv:
-            print(f"AFVIGER {k}: ventet {ventet['foer'].get(k, 0)}, fundet {t['skriv'].get(k, 0)}", file=sys.stderr)
+            print(f"AFVIGER {k}: fundet {t['skriv'].get(k, 0)}, og det er ikke prøvens antal; det står i prøvens maaling.json", file=sys.stderr)
         krav(not afv, "IMPSTART_ANTAL_AFVIGER", f"før {trin} har importen skrevet noget andet end i prøven. Kør intet mere; se {bi.RUNBOOK}")
         return t
+
+    def tjek_operationer(self, trin: str, manifest: Path) -> str:
+        antal = dict(sorted(Counter(o["dependency_class"] for o in laes(manifest)["operations"]).items()))
+        krav(bi.talsummer(self.salt, antal) == self.f["trin"].get(trin, {}).get("operationer"), "IMPSTART_ANTAL_AFVIGER",
+             f"{trin} vil skrive {antal}, og det er ikke prøvens antal; det står i prøvens maaling.json. Trinnet er ikke kørt")
+        return ", ".join(f"{k} {v}" for k, v in antal.items())
 
     def afvigelser(self, t: dict, ventet: dict) -> list:
         ud = [("IMPSTART_SYNLIGHED", f"synlige er {self.synlige(t)}, skulle være {ventet}")] if self.synlige(t) != ventet else []
@@ -165,7 +173,7 @@ class Bogstart(Bogimport):
         if trin in ims.TILBAGE:
             return super().udsted(trin, manifest, preview)
         self.tjek_foer_skrivning()
-        krav(self.sprunget().get(trin) == self.f["sprunget"].get(trin), "BOG_POST_SPRUNGET", f"{trin} springer noget andet over end i prøven; intet er skrevet i trinnet")
+        krav(bi.sprungsummer(self.salt, self.sprunget()).get(trin) == self.f["sprunget"].get(trin), "BOG_POST_SPRUNGET", f"{trin} springer noget andet over end i prøven; intet er skrevet i trinnet")
         if trin in ("s5", "s6"):
             krav(bi.linjesum(self.salt, self.doedsliste(trin)) == self.f["doedsliste"][trin], "BOG_DOEDSLISTE",
                  f"dem, {trin} vil regne for døde uden en sikker dødsdato, er ikke dem, projektejeren har godkendt; intet er skrevet i trinnet")
@@ -267,7 +275,7 @@ class Bogstart(Bogimport):
         self.tjek_optaelling(tal)
         tal |= self.forbindelser()
         krav(tal == self.f["kontrol"], "BOG_KONTROL", "afviger fra prøven: " + ", ".join(sorted(k for k in {*tal, *self.f["kontrol"]} if tal.get(k) != self.f["kontrol"].get(k))))
-        krav(self.sprunget() == self.f["sprunget"], "BOG_POST_SPRUNGET", "kæden har sprunget noget andet over end i prøven")
+        krav(bi.sprungsummer(self.salt, self.sprunget()) == self.f["sprunget"], "BOG_POST_SPRUNGET", "kæden har sprunget noget andet over end i prøven")
         fund, kendte = bi.traefsummer(self.salt, self.navnetraef(t["importens_levende"])), self.f["navnetraef"]
         nye = [x for x in fund if x not in kendte]
         krav(fund == kendte, "BOG_NAVNETRAEF", f"{len(nye)} tekster kan nævne en, der kan leve, uden at være godkendt, og {len([x for x in kendte if x not in fund])} godkendte findes ikke længere")

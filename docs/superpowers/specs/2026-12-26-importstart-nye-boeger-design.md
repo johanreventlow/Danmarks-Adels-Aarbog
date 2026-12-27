@@ -85,7 +85,7 @@ Den gentagne prøveimport skriver en facitfil med:
 
 - summen af koden, bogfilen, opsætningen, kilderne, alle svar og positivlisten
 - summen af alle funktioner i `public` og `private`, som kopien har efter alle bogens databaseændringer
-- antal pr. trin, og hvor længe hvert skrivetrin tog
+- antal pr. trin som summer med salt (forskellen mellem to trin røber ellers, hvor mange der kan leve; tallene står i prøvens private måling), og hvor længe hvert skrivetrin tog
 - summen med salt af listen over dem, der kan leve (ikke antallet), dødslistens sum og summen af hvert godkendt navnetræf
 - antallet af samme-person-forbindelser og af børn med én og ingen forælder
 - barn, forælder og sum for hver afvigelse, `ikke_par` har svaret på, og postnøgle og grund for hver erklæret vielse uden navn; selve vielsens nøgle er bundet til importens id og dannes igen i prod

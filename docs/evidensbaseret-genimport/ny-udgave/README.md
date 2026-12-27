@@ -29,7 +29,7 @@ af prods base prøves af `tests/sql/test-klassisk-import-upgrade.sh`.
   databaseændringen, kontrollerer den de gamle funktioner og lægger blokken `klassisk-import` i; har kopien den, kontrolleres den. Den stopper, når et
   menneske skal svare; samme kommando fortsætter. Den bygger på 7b's `importstart.py`, som ikke er ændret.
   `opret-import.sql` registrerer profilerne og opretter importen.
-  Med `--facit` udgives kopien, og det prøves, hvad gæst og medlem kan se. Derefter skrives `<bogfil>-facit.json`: antal, tider og summer, som den
+  Med `--facit` udgives kopien, og det prøves, hvad gæst og medlem kan se. Derefter skrives `<bogfil>-facit.json`: kontrollens antal, tider og summer, som den
   rigtige import skal ramme. Projektejeren skal først have godkendt dødslisten og de tekster, der kan nævne en levende.
 - `tools/ny-udgave/bogstart.py`: fører bogen ind i databasen, som facit siger, med et ja ved hvert skrivetrin og `skjul` og `fortryd` som vejen tilbage.
   Skrivning i prod er lukket med konstanten `PROD_SKRIVNING_TILLADT`, til projektejeren åbner den; `skjul` og `fortryd` virker uden. Fælles kode med prøveimporten ligger i `bogimport.py`.
@@ -49,7 +49,7 @@ af prods base prøves af `tests/sql/test-klassisk-import-upgrade.sh`.
 Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen og kræver `--jeg-mener-det`; i prod spørger programmet også ved terminalen.
 
 1. Kør `proeveimport.py … --facit` på en frisk kopi. Facit skal reviewes og committes ved bogfilen. Filen siger hverken, hvem der kan leve, eller hvor mange;
-   listerne med postnøgler ligger i prøvens private kædemappe, og facit har kun deres antal og sum.
+   listerne med postnøgler ligger i prøvens private kædemappe, og facit har kun deres antal og sum. Antallene pr. trin står kun som summer med salt; tallene selv er i prøvens `maaling.json`.
 2. `bogstart.py prod klargoer --bog <bogfil> --opsaetning <opsætning> --kopi <kopiens navn>` kopierer kilder og svar til bogens private mappe.
 3. `bogstart.py prod --foer --bog <bogfil>`: kode, kilder, databasens funktioner, sikkerhedskopi, forbindelse og retten til at se basen som gæst og medlem. Læser kun.
    Den skal være kørt grønt, før `PROD_SKRIVNING_TILLADT` og de to vagter i `run_import_chain.py` åbnes.

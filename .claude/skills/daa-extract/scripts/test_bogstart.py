@@ -72,12 +72,12 @@ def verden(tmp_path, monkeypatch):
                  "kort/ark-01/ark.json": "{}", "kort/ark-01/svar.json": "{}", bi.SALT: "salt", bi.KAN_LEVE: json.dumps(bi.kan_leve_fil("salt", [LEVER]))}.items():
         (v.kilder / n).parent.mkdir(parents=True, exist_ok=True)
         (v.kilder / n).write_text(x)
-    trin = {"foer": {"INSERT person": 3}, "levende": True}
+    trin = {"foer": bi.talsummer("salt", {"INSERT person": 3}), "levende": True}
     facit = {"skema": bi.FACIT_SKEMA, "noegle": BOG["noegle"], "kode_sha256": "k" * 64, "funktioner_sha256": bi.sha(json.dumps(FUNKTIONER, sort_keys=True).encode()), "kan_leve": bi.kan_leve_fil("salt", [LEVER])["sum"],
              "filer": bi.fil_summer("salt", {f.relative_to(v.kilder).as_posix(): f for f in v.kilder.rglob("*") if f.is_file() and f.name not in (bi.SALT, bi.KAN_LEVE)}),
              "aftalt_tid": {}, "sprunget": {}, "ikke_par": bi.listesum("salt", [["B", "A", "x", "b" * 64]]), "kontrol": {}, "navnetraef": [], "uden_navn": bi.listesum("salt", []),
              "doedsliste": {n: bi.linjesum("salt", [f"{n}\tpx:A\t{'d' * 64}"]) for n in ("s5", "s6")},
-             "trin": {n: {**trin, "operationer": {"person_create": 1}, "sekunder": 10} for n in ("s5", "s6", "s7a", "udgiv")} | {"efter familier": trin, "efter opret": {"foer": {}, "levende": False}}}
+             "trin": {n: {**trin, "operationer": bi.talsummer("salt", {"person_create": 1}), "sekunder": 10} for n in ("s5", "s6", "s7a", "udgiv")} | {"efter familier": trin, "efter opret": {"foer": {}, "levende": False}}}
     v.facit = lambda **over: ims.skriv_json(bi.facit_sti(v.bogfil), {**facit, **over})
     v.facit()
     v.start = lambda maal="prod", **over: _start(v, tmp_path, maal, over)
@@ -237,7 +237,8 @@ def test_facit_roeber_ingen_private_filer_og_ikke_hvem_der_kan_leve(verden, monk
     p = bs.Proeve("x", h / "opsaetning.json")
     p.rod.mkdir(parents=True)
     trin = [("01-source_evidence", 0), ("s3-0", 0), ("09-header_evidence", 0), ("s5", 0), ("s7a", 73), ("s6", 73), ("s8-familie", 73), ("udgiv", 73)]   # et antal, der er let at finde
-    ims.skriv(p.rod / "maaling.json", json.dumps({n: {"grundlag": p.grundlag(), "foer": {}, "levende": x, "operationer": {"x": 1}, "sekunder": 1} for n, x in trin}))
+    ims.skriv(p.rod / "maaling.json", json.dumps({n: {"grundlag": p.grundlag(), "foer": {"INSERT x": 100 + 73 * (i > 1)}, "levende": x, "operationer": {"x": 73 if n == "s3-0" else 1}, "sekunder": 1} for i, (n, x) in enumerate(trin)}))
+    ims.skriv_json(p.rod / "sprunget.json", {"s3-0": {"sprunget_over": {"x": {"y": 73}}}})
     fund, ikke = [{"post": LEVER, "art": "n", "tekst_sha256": "9" * 64}], [[LEVER, "PX-1", "x", "8" * 64], ["PX-2", "PX-1", "x", "7" * 64]]
     ims.skriv_json(h / bi.NAVNETRAEF, fund)
     ims.skriv_json(p.rod / "ikke-par.json", ikke)
@@ -256,9 +257,10 @@ def test_facit_roeber_ingen_private_filer_og_ikke_hvem_der_kan_leve(verden, monk
     assert len(private) > 10 and [x for x in forbudt if x in tekst] == []
     assert sorted(n for n in f["filer"] if "lager" in n) == ["model/person_post/lager"]
     assert f["ikke_par"]["antal"] == f["uden_navn"]["antal"] == 2 and f["aftalt_tid"] == {"s7a": 400}
-    assert f["kan_leve"] == ims.laes(h / bi.KAN_LEVE)["sum"] and not re.search(r"\b73\b", tekst + capsys.readouterr().out)
+    assert f["kan_leve"] == ims.laes(h / bi.KAN_LEVE)["sum"] and not re.search(r"\b(73|100|173)\b", tekst + capsys.readouterr().out)
     assert {n: x["levende"] for n, x in f["trin"].items() if n in ("s5", "s7a", "efter placering", "efter familier")} == {"s5": False, "s7a": True, "efter placering": False, "efter familier": True}
-    # listerne er stadig bundet
+    # tallene og listerne er stadig bundet
+    assert f["trin"]["s3-0"]["operationer"] == bi.talsummer((h / bi.SALT).read_text(), {"x": 73}) != bi.talsummer("andet", {"x": 73}) and list(f["sprunget"]) == ["s3-0"]
     aendret = [[LEVER, "PX-1", "x", "5" * 64], ikke[1]]
     salt = (h / bi.SALT).read_text()
     assert bi.listesum(salt, ikke) == f["ikke_par"] != bi.listesum(salt, aendret)
@@ -539,7 +541,7 @@ def test_udgivelsen_venter_ikke_de_levendes_biografier_og_siger_skjul_ved_et_hul
     v, b, _ = kontrol
     ims.skriv_json(b.rod / "faerdige-trin.json", list(bi.GRUPPER))
     skriv = {"INSERT person": 3, "INSERT narrative": 3}
-    b.f["trin"]["efter familier"]["foer"] = skriv
+    b.f["trin"]["efter familier"]["foer"] = bi.talsummer("salt", skriv)
     v.t = tilstand(skriv=skriv, **{"import": {"id": IMP, "status": "skrevet", "koersel": 1}})
     r = b.r
 
