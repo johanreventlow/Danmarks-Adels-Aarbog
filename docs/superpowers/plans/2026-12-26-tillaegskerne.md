@@ -778,11 +778,13 @@ Bruges af listerne, hvis bogposter er nye; 7b's personas er bundet af grundlaget
 
 - Kun en persona, som tillægget selv har indsat, kan køres gennem persontrinnet. Et grundlags personaer er allerede bundet og bruges direkte af de senere trin.
   Trinnet opretter kun version 1. Enhver tilstand, der ikke er en accepteret identitet på præcis den godkendte person, spærrer.
-- Identitetstabellerne har almindeligvis klassen `slettes`. Fangsten klassificerer de to første INSERT fra `tillaeg-kendt-person-v1` under persontrinnet som
-  `skelet`; den aktuelle række og hændelsen bliver begge stående gennem fortrydelse. Kørsel 2 kræver sin egen godkendelse og genbruger den uændrede identitet.
-- Autorisationen slår stadig personanøglen op. Persontrinnets hændelse og skriveliste bruger `tillaeg:person:<sha256>` af hele elementnøglen, og det fælles
-  replay-opslag bruger samme afledning. Identitetshændelsen har faste regelfelter og id'er, og aktørens id bruges også i navnefeltet. Fejl fra persontrinnet
-  gengiver kun en fast kode eller et fast trin med SQLSTATE. Der er fortsat tekniske tidsstempler i revisionskolonnerne.
+- Fangsten bruger tabellernes almindelige klasse `slettes` for tillæggets nye identitet og hændelse. Begge slettes ved fortrydelse. En redaktionel ændring i
+  identiteten giver `INDHOLD_AENDRET`. Efter genåbning kan kørsel 2 godkendes med et nyt ark og binde personaerne til andre personer.
+- Dubletkontrollen omfatter hele målets `samme_som`-gruppe. En anden persona fra samme import kan allerede være bundet til et id, der siden er blevet alias
+  for det kanoniske mål.
+- Hændelse, skriveliste og genafspilning bruger samme rå elementnøgle som autorisationen. Persontrinnets fejl udelader elementnøglen fra DETAIL og bevarer
+  SQLSTATE. Identitetshændelsen har faste regelfelter, id'er og tekniske tidsstempler. For tillægsreglen gemmes aktørens id også i navnefeltet efter kravet
+  om, at egne hændelser kun bærer id'er og faste metadata. De almindelige regler gemmer stadig aktørens navn.
 - Forlåsningen tager i P9 også tabellåsene til personaens omtaler, de to identitetstabeller og transaktionens eget koordinatmærke, alle med NOWAIT. Den
   almindelige, udskudte genopbygning af koordinatcachen prøver stadig sin advisory-lås ved COMMIT. Personer, deres familier og medlemmer er allerede
   dækket i P11–P12.
@@ -794,13 +796,15 @@ Prøver, der bliver røde ved fjernelse af en kontrol:
 | Udgivelsesbevis og godkendelse i den aktuelle kørsel | Gyldigt element uden låsekald, person før godkendelse og person først i kørsel 2 |
 | Personanøglen findes i kilden, og personaen er importens egen | Postnøgle, ukendt UUID, fremmed persona både med og uden accepteret identitet på det rigtige mål |
 | Payloadens lukkede form, type, heltal og område | Direkte kald med JSON-scalar/array og autoriserede objekter med manglende, ekstra, null, tekst, decimal eller for stort id |
-| Kortets mål, grundlag og pakkesum | Afvigende person-id, manglende kort, kort med forkert grundlag og kort fra anden pakke, ét indgreb ad gangen |
-| Personen findes, er udgivet, kanonisk og nævnt i beviset | Manglende person, kladde, eksplicit nævnt alias og gyldig person uden for målet. De to mål-opslag prøves også uden godkendelsens FK og målvagt |
-| Grundlagets ophav og dødsstatus | Afdød fra grundlaget kan bindes. Levende og uafklaret fra grundlaget samt afdød uden for grundlagets skriveliste afvises |
-| To personas på samme person eller to kort på samme persona | Hver dublet prøves i godkendelsen. I kørsel 2 prøves en dublet mod identiteten fra kørsel 1 med kun ét kort i det nye ark |
-| Gammel identitetsafgørelse | Tidligere »ikke samme«, accepteret på anden person, menneskelig accept på samme person og genbrug efter fortrydelse. Prøverne tæller hændelser |
+| Kortets persona, import, kørsel, mål, grundlag og pakkesum | En anden personas kort på samme person, et kort fra kørsel 1 i kørsel 2, et kort fra en anden import, afvigende person-id, manglende kort, forkert grundlag og forkert pakkesum |
+| Personen findes, er udgivet, kanonisk og nævnt i beviset | Manglende person, kladde, eksplicit nævnt alias og gyldig person uden for målet. Direkte kontrol af en person med en anden personrelation, som fortsat kan bindes |
+| Grundlagets ophav og dødsstatus | Afdød fra grundlaget kan bindes. Levende og uafklaret fra grundlaget samt afdød oprettet af en anden import afvises |
+| To personas i samme `samme_som`-gruppe eller to kort på samme persona | Begge arkdubletter afvises i godkendelsen. Et enkelt kort til Gro afvises, når en anden af importens personas allerede er bundet til Eva, som er blevet Gro-alias |
+| Gammel identitetsafgørelse | Tidligere »ikke samme« og accept på anden person spærrer. Menneskelig accept på samme person genbruges med én uændret hændelse |
 | Fælles regels oprindelse, status, version, batch og mærke | Direkte regelkald med ellers gyldigt bevis. Én ændring i hvert forsøg, inkl. batch i anden transaktion eller kørsel, hver af de to afslutningsmarkører og almindelig import |
-| Identitet og revisionsspor | Eksakte kvitteringer, intern genafspilning og fælles replay, aktørens id i navnefeltet, eksakt evidens, bevaret regelord, fejldetaljer og begge rækker som skelet før og efter kørsel 2 |
+| Identitet og revisionsspor | Eksakte kvitteringer, rå nøgle i hændelse og skriveliste, intern genafspilning og fælles replay, aktør-id for tillægsreglen, aktørnavn for almindelig regel, eksakt evidens og bevaret regelord |
+| Fejl fra persontrinnet | Prøvetrinnet rejser 22007 og 55P03. En ukendt fejl bliver `TILLAEG_TRIN_FEJL` med tilstanden i DETAIL, en låsefejl beholder 55P03. Skriveren bruger faste koder og udelader nøglen fra DETAIL |
+| Fortrydelse og nyt ark | Begge identitetsrækker har klassen `slettes`. Efter fortrydelse er person- og identitetsrækker som før. I kørsel 2 bindes `tp-levende` til Finn og `tp-nyt-kort` til Eva. Redaktionel ændring af identiteten giver `INDHOLD_AENDRET` |
 | Låse og skriveomfang | `laas_optaget` holder hver af de nye tabellåse særskilt fra en anden forbindelse. Personprøven kører med 1 ms låsetid, sammenligner hele personrækken og måler 130 nye bindinger |
 | Migration og rettigheder | Upgrade-prøven sammenligner de fælles erstatninger med schema, kører blokken to gange og prøver persontrinnet på den opgraderede base. Verify kontrollerer funktionernes kroppe og EXECUTE |
 
@@ -946,7 +950,9 @@ aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede
 - [ ] Skriv `fortryd_skjul_alene` (COMMIT afvises), `fortryd_kun_forberedt` (uden skjul; et forsøg på skjul afvises).
 - [ ] Skriv `frist_egne_raekker`: redaktørens arbejde på et andet faktum hos samme person lukker ikke fristen; arbejde på tillæggets faktum gør.
 - [ ] Skriv `grundlag_skjul_genudgiv`: grundlaget kan skjules og udgives igen med tillægget oven på; tillæggets oplysninger følger med.
-- [ ] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (7)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
+- [ ] Skriv `fortryd_grundlag`: efter fortrydelse af tillægget kan importen, der oprettede personerne, også fortrydes. Kortets `creation_import_disposition.person_id`
+      fra det fortrudte tillæg giver i dag `INDGAAENDE_FK` i `import_fortryd_beregn`. Håndtér kortets henvisning i denne opgave.
+- [ ] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (8)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
 
 ### Opgave 11a: Programmet
 
@@ -1059,6 +1065,8 @@ kræver lokal socket og ryddede `PG*`.
       venter og kan efter ca. 8 s få en fejl; så gemmer hun igen. `TILLAEG_LAAS_OPTAGET` (efter programmets egne nye forsøg):
       DETAIL siger hvilken lås. Er det `P7`, gemmer eller læser nogen ændringsloggen, en sikkerhedskopi kører, eller databasen rydder selv op i tabellen
       (autovacuum). Luk Redaktionen, vent, til kopien eller oprydningen er færdig (se `pg_stat_activity`), og kør samme pakke igen. `TILLAEG_GRUNDLAG_AENDRET`: nyt ark.
+- [ ] Skriv i runbooken, hvad man gør ved en **fejlkobling**: fortryd tillægget først, og kør igen med et nyt ark. Retter en redaktør koblingen i Redaktion,
+      har identiteten fået en ny version, og hele tillægget kan ikke længere fortrydes (`INDHOLD_AENDRET`), heller ikke når koblingen sættes tilbage.
 - [ ] Kør alle CI-jobs lokalt: `python3 tools/ci-lokalt/ci_lokalt.py`. Forventet: alle grønne, og de nye skridt findes i loggen, ikke »springer over«.
 - [ ] Commit: `test(import): tillægskernen ende til ende` og `chore(db): prod-værktøj til tillægskernen`. Åbn PR som draft med **[MERGE IKKE – prod-DDL
       først]** og »mobil: ikke relevant, fordi kernen ikke ændrer visningen«.
