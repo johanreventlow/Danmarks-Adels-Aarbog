@@ -16185,7 +16185,7 @@ BEGIN
     -- Task 16b (B50-B53): fortrydelsen af en hel import. Kernen, preview-RPC'en og hjælperne (indgående referencer, sæt, rækkefølge).
     ('public.red_fortryd_import_preview(uuid)','c28ec817b895b23fb4b6a781b480420d','search_path=pg_catalog, public, private','authenticated'),
     -- import_fortryd_saet erstattes i blokken import-l1b-rester (v1 af børneklausulen) og pinnes i den enhed.
-    ('private.import_fortryd_beregn(uuid)','2b8c5a3392ef383bf4fe6b93d4afe855','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
+    ('private.import_fortryd_beregn(uuid)',CASE WHEN to_regprocedure('private.tillaeg_kort_fortrudt(uuid,integer)') IS NULL THEN '2b8c5a3392ef383bf4fe6b93d4afe855' ELSE '9c17cb07d5ef7929c3bab25e581fedea' END,'search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
     -- Task 17 (B60, B41): fortrydelsesvinduet og genåbning af en fortrudt import.
     -- import_vindue_vurder erstattes i blokken import-l1b-rester (kandidatopslag via indekset) og pinnes i den enhed.
     ('private.import_vindue_persontabeller()','b8a1c453b5aeea9ef0a85230cad25194','search_path=pg_catalog',NULL),
@@ -16195,7 +16195,7 @@ BEGIN
     ('private.import_fortryd_entitet(text,bigint,integer)','f540ca03590a0c2072a0fb9c4ed0cf15','search_path=pg_catalog, public, private',NULL),
     -- import_fortryd_personer erstattes i blokken import-l1b-rester (kopier af fortolkninger med familiekobling får familiens medlemmer) og pinnes i den enhed.
     ('private.import_fortryd_raekkefoelge()','d831c9895a0a34b1d3f12e40e04a74f8','search_path=pg_catalog',NULL),
-    ('private.import_fortryd_slet_tabel(text)','74458b6079fa5be92c4ad74ab6e5f46f','search_path=pg_catalog, public, private',NULL),
+    ('private.import_fortryd_slet_tabel(text)',CASE WHEN to_regprocedure('private.tillaeg_kort_fortrudt(uuid,integer)') IS NULL THEN '74458b6079fa5be92c4ad74ab6e5f46f' ELSE 'e1810b119545f84213be62bddb9b3a16' END,'search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_plan_fra_historik(bigint,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_vielse_promotion(uuid)') IS NULL THEN '0da1de9fb7588ce78fa4ec6ea021787c' ELSE 'd30d31e028ebdfed24e9d5fdff58120f' END,'search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 1 (B63, B52b, I1): personsletningens gate og preview, personsletningens krop og fortrydelsen af et change_set pinnes (B52 krævede det).
     -- person_purge_preview_fra_plan erstattes i blokken import-l1b-rester (gældende kandidatkørsel via hjælperen) og pinnes i den enhed.
@@ -17943,7 +17943,7 @@ DECLARE v_r record; v_oid oid; v_antal integer:=0; v_ops text[]; v_fejl text;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
     ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','ca9a575331f464f365ea9df3469928c9','v',true,'search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_tillaeg_afslut(uuid)','77c37194cff4278efc7b0ae7a19176ed','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_tillaeg_afslut(uuid)','827258100446f7b394a2bbe2344659b3','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_tillaeg_status(uuid,jsonb)','89bc869a183c740e11bd3273540e3c04','s',true,'search_path=pg_catalog, public, private, TimeZone=UTC, jit=off','authenticated'),
     ('private.lock_reimport_writer(bigint,text)','36f2b18f21e27c6238be3bc2f1206a2f','v',true,'search_path=pg_catalog',''),
     ('private.tillaeg_udgivelse_vagt()','0d618ee1899ca0e6273a7a608d09ce77','v',true,'search_path=pg_catalog, public, private',''),
@@ -17963,6 +17963,9 @@ BEGIN
     ('private.bogtekst_steder()','cc361edb79565b6735abe8c175376881','i',true,'search_path=pg_catalog, public, private',''),
     ('private.import_tillaeg_config(uuid)','87b5ea2121a3f0d00d8853d9f17732d7','s',true,'search_path=pg_catalog, private',''),
     ('public.red_apply_reimport_tillaeg(uuid,text,jsonb)','95734f8d54420d998cbfd82c431a13c6','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('private.tillaeg_kort_fortrudt(uuid,integer)','5613841d8a677ce6f654f1049c74841f','s',true,'search_path=pg_catalog, private',''),
+    ('private.import_fortryd_beregn(uuid)','9c17cb07d5ef7929c3bab25e581fedea','v',true,'search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',''),
+    ('private.import_fortryd_slet_tabel(text)','e1810b119545f84213be62bddb9b3a16','v',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_config_ok(jsonb)','8c8c7cd0200d86e11ae6b15e93f33514','i',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_forudsaetning(uuid)','5c2b65168029684bdb2aefa878b63897','v',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_element_led(text)','d1e2f9cf43307d46d5a0ef3c708b373f','i',false,'search_path=pg_catalog',''),
