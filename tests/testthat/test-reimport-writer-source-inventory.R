@@ -583,6 +583,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # generic_invariant: private.tillaeg_trin_vielse bruger {3} i uuid-formen. Personsletningens fælles plan erstattes
   # i tillægsblokken og beholder sine tre faseangivelser; vagten person_purge_tilladt erstattes også, og dens tal er i en kommentar.
   # generic_invariant: private.check_tillaeg_regel (#883) skriver intet; {3} er formen af en uuid.
+  # creation_import_projektion defineres også igen i blokken; tallene er »#622 trin 3« og »kort spor 3« i kommentarer.
   # Tillægsblokken erstatter også nogle fælles funktioner. Tallet i red_finalize_import_batch er et trin i en kommentar,
   # og i decide_source_persona_identity er begge tal afsnitsnumre i kommentarer. De øvrige forekomster er klassificeret ovenfor.
   forventet <- list(
@@ -617,6 +618,8 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      "l1a-schema/private.creation_import_tabelklasse#1/integer_3/001",
                      "l1a-schema/private.creation_import_tabelklasse#1/integer_3/002",
                      "l1a-schema/private.creation_import_tabelklasse#1/integer_3/003",
+                     "l1a-schema/private.creation_import_projektion#1/integer_3/001",
+                     "l1a-schema/private.creation_import_projektion#1/integer_3/002",
                      "l1a-schema/private.person_purge_undtagelser#1/integer_3/001",
                      "l1a-schema/private.person_purge_undtagelser#1/integer_3/002",
                      "l1a-schema/private.person_purge_undtagelser#1/integer_3/003",
@@ -652,6 +655,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
       "private.tillaeg_maal_kontroller#1/integer_3/001",
       "private.tillaeg_tilstand#1/integer_3/001",
       sprintf("private.creation_import_tabelklasse#1/integer_3/%03d", 1:3),
+      sprintf("private.creation_import_projektion#1/integer_3/%03d", 1:2),
       sprintf("private.person_purge_undtagelser#1/integer_3/%03d", 1:14),
       "private.tillaeg_trin_godkendelse#1/integer_3/001",
       "private.check_tillaeg_regel#1/integer_3/001",

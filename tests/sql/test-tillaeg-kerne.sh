@@ -48,7 +48,7 @@ gruppe_ok() {  # <base> <gruppe>
 }
 for base in "$a" "$b" "$c"; do gruppe_ok "$base" udsnit; done
 echo "OK 2 samme udsnit i tre baser med hver sin sortering"
-for gruppe in status art; do gruppe_ok "$a" "$gruppe"; done
+for gruppe in status art binding; do gruppe_ok "$a" "$gruppe"; done
 u="${name}_u"
 opret "$u"; byg "$u"
 gruppe_ok "$u" udgivelse
@@ -63,6 +63,7 @@ opret "$f"; byg "$f"
 q "$f" -v gruppe=faktum -f tests/sql/test-tillaeg-kerne.sql > "$tmp/faktum.log" 2>&1 || { tail -12 "$tmp/faktum.log" >&2; fail "gruppen faktum er rød i $f"; }
 grep -E '^OK tillaeg-kerne: faktum \(10\)$' "$tmp/faktum.log" || fail "gruppen faktum nåede ikke til enden"
 grep -E '^VARIGHED faktum: [0-9.]+ s$' "$tmp/faktum.log" || fail "gruppen faktum målte ingen varighed"
+grep -E '^VARIGHED faktum, 200 oplysninger: [0-9.]+ s$' "$tmp/faktum.log" || fail "gruppen faktum målte ikke den lille mængde"
 v="${name}_v"
 opret "$v"; byg "$v"
 gruppe_ok "$v" vielse

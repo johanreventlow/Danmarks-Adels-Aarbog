@@ -93711,10 +93711,12 @@ REVOKE ALL ON FUNCTION public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)
 GRANT EXECUTE ON FUNCTION public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb),public.red_tillaeg_afslut(uuid) TO authenticated;
 
 
+-- plpgsql og ikke sql: katalogerne slås op for hver række, fangsten skriver, og en sql-funktion planlægges forfra i hver deltransaktion (#883).
 CREATE OR REPLACE FUNCTION private.creation_import_tabelklasse()
 RETURNS TABLE(tabel text, klasse text, begrundelse text)
-LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
-  SELECT * FROM (VALUES
+LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN QUERY SELECT * FROM (VALUES
     -- slettes: importens kanoniske rækker og hele identitets- og narrativpubliceringsstrømmen (spec §6.2 pkt. 3).
     ('person', 'slettes', 'importens personer'),
     ('person_external_id', 'slettes', 'eksterne id''er for importens personer'),
@@ -93838,8 +93840,67 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.bogtekst_sletbar', 'aldrig', 'mærket på kilder, hvis tekst må dækkes (#883); sættes af projektejeren, ikke af en import'),
     ('private.person_purge_manifest', 'aldrig', 'personsletningens manifest'),
     ('private.person_purge_udbakke', 'aldrig', 'personsletningens udbakke')
-  ) v(tabel, klasse, begrundelse)
-$$;
+  ) v(tabel, klasse, begrundelse);
+END $$;
+
+CREATE OR REPLACE FUNCTION private.creation_import_projektion()
+RETURNS TABLE(tabel text, kolonne text, art text)
+LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $creation_import_projektion$
+BEGIN
+  RETURN QUERY SELECT * FROM (VALUES
+    -- egen: person.staged/levende/privat (ægtefællewriteren) og koen (S7).
+    ('person', 'staged', 'egen'),
+    ('person', 'levende', 'egen'),
+    ('person', 'privat', 'egen'),
+    ('person', 'koen', 'egen'),
+    ('slaegt', 'status', 'egen'),
+    ('narrative', 'privat', 'egen'),
+    -- narrative har ingen published_at; bindingens BEFORE-trigger sætter den ved publicering (Codex fund 1).
+    ('private.narrative_record_publication', 'status', 'egen'),
+    ('private.narrative_record_publication', 'published_at', 'egen'),
+    -- Præcis SET-listen i decide_source_persona_identity's ON CONFLICT (source_persona_id) DO UPDATE.
+    ('private.source_persona_identity', 'canonical_person_id', 'egen'),
+    ('private.source_persona_identity', 'decision_status', 'egen'),
+    ('private.source_persona_identity', 'version', 'egen'),
+    ('private.source_persona_identity', 'evidence', 'egen'),
+    ('private.source_persona_identity', 'decided_by', 'egen'),
+    ('private.source_persona_identity', 'decided_by_name', 'egen'),
+    ('private.source_persona_identity', 'decided_at', 'egen'),
+    ('private.source_persona_identity', 'updated_at', 'egen'),
+    -- Task 4: udskudte_skriv's UPDATE af en køpost (forberedt → skrevet).
+    ('private.creation_import_udskudt', 'status', 'egen'),
+    ('private.creation_import_udskudt', 'promotion_id', 'egen'),
+    ('private.creation_import_udskudt', 'skrevet_at', 'egen'),
+    -- cache: visningscachen (invariant 4) = version_pk_registry.skip_cols for person.
+    ('person', 'visning_navn', 'cache'),
+    ('person', 'visning_foedt', 'cache'),
+    ('person', 'visning_doed', 'cache'),
+    ('person', 'visning_titel', 'cache'),
+    ('person', 'visning_efternavn', 'cache'),
+    ('person', 'visning_fuldt_navn', 'cache'),
+    ('person', 'visning_floruit', 'cache'),
+    -- cache: slægtsnavnskarantænen, som regen_person_visning upserter (ON CONFLICT (person_id) DO UPDATE SET n_distinct,
+    -- noteret_at), også for fremmede personer.
+    ('slaegtsnavn_karantaene', 'n_distinct', 'cache'),
+    ('slaegtsnavn_karantaene', 'noteret_at', 'cache'),
+    -- cache: de gemte koordinater (#622 trin 3); genopbygningen skriver dem, også for fremmede personer.
+    ('private.person_kilde_koordinat', 'legacy_line_code', 'cache'),
+    ('private.person_kilde_koordinat', 'printed_number', 'cache'),
+    ('private.person_kilde_koordinat', 'printed_number_label', 'cache'),
+    ('private.person_kilde_koordinat', 'generation_local', 'cache'),
+    ('private.person_kilde_koordinat', 'generation_global', 'cache'),
+    ('private.person_kilde_koordinat', 'kuld_label', 'cache'),
+    ('private.person_kilde_koordinat', 'provenance_kind', 'cache'),
+    ('private.person_kilde_koordinat', 'printed_page', 'cache'),
+    -- cache: ejerperioden (kort spor 3, invariant 4) = version_pk_registry.skip_cols for relation; trg_relation_periode
+    -- skriver dem ved hver skrivning af relationen, også på fremmede rækker.
+    ('relation', 'ejerperiode_start_min', 'cache'),
+    ('relation', 'ejerperiode_start_max', 'cache'),
+    ('relation', 'ejerperiode_end_min', 'cache'),
+    ('relation', 'ejerperiode_end_max', 'cache'),
+    ('relation', 'ejerperiode_type', 'cache')
+  ) v(tabel, kolonne, art);
+END $creation_import_projektion$;
 
 CREATE OR REPLACE FUNCTION private.person_purge_undtagelser()
 RETURNS TABLE(tabel text, kolonne text, begrundelse text)
@@ -95172,31 +95233,40 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION private.assertion_binding_current(p_promotion_id uuid)
-RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
-  SELECT EXISTS (
-    SELECT 1
-      FROM private.interpretation_promotion p
-      JOIN private.interpretation q ON q.id=p.interpretation_id
-      JOIN private.interpretation_current cur
-        ON cur.interpretation_key=q.interpretation_key AND cur.id=p.interpretation_id AND cur.status='accepted'
-      JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version
-      JOIN public.assertion a ON a.id=p.target_id AND a.target_type='fact'
-      JOIN public.fact f ON f.id=a.target_id
-      LEFT JOIN private.source_persona_identity i
-        ON i.source_persona_id=cur.source_persona_id AND i.decision_status='accepted'
-     WHERE p.id=p_promotion_id AND p.target_type='assertion' AND r.rule_mode='text_assertion'
-       AND f.faktatype=r.expected_fact_type
-       AND (NOT r.requires_persona_identity
-            OR (i.canonical_person_id IS NOT NULL AND f.subjekt_type='person' AND f.subjekt_id=i.canonical_person_id))
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $assertion_binding_current$
+-- plpgsql og ikke sql: en sql-funktion planlægges forfra i hver deltransaktion, og det kostede flere millisekunder pr. element i en udgivelse.
+-- Hvert opslag går på én kendt nøgle, så en plan, der er lagt på små tabeller, også holder, når de vokser. Svaret er det samme som før
+-- (gruppen binding i tests/sql/test-tillaeg-kerne.sql).
+DECLARE
+  v_p private.interpretation_promotion%ROWTYPE;
+  v_noegle uuid;
+  v_cur private.interpretation_current%ROWTYPE;
+BEGIN
+  SELECT p.* INTO v_p FROM private.interpretation_promotion p WHERE p.id=p_promotion_id;
+  IF v_p.target_type='assertion' THEN
+    SELECT q.interpretation_key INTO v_noegle FROM private.interpretation q WHERE q.id=v_p.interpretation_id;
+    SELECT c.* INTO v_cur FROM private.interpretation_current c WHERE c.interpretation_key=v_noegle;
+    IF v_cur.id=v_p.interpretation_id AND v_cur.status='accepted'
        -- B1 kan dække begge værdier med lige mange tegn. For tillæg er sådan en lighed ingen binding.
-       AND (p.evidence->>'operation' IS DISTINCT FROM 'tillaeg' OR strpos(cur.value #>> '{}','█')=0)
-       AND private.binding_value_matches(r.value_kind,cur.value,a.vaerdi_tekst,a.date_raw)
-       -- import-maaling: samme betingelse som på cur ovenfor, men kendt på forhånd, så interpretation_current kun slår én nøgle op og ikke hele tabellen.
-       AND cur.interpretation_key=(SELECT q1.interpretation_key FROM private.interpretation_promotion p1
-                                     JOIN private.interpretation q1 ON q1.id=p1.interpretation_id WHERE p1.id=p_promotion_id)
-  )
-  OR private.family_event_binding_ok(p_promotion_id)
-$$;
+       AND (v_p.evidence->>'operation' IS DISTINCT FROM 'tillaeg' OR strpos(v_cur.value #>> '{}','█')=0)
+       AND EXISTS (
+         SELECT 1
+           FROM private.interpretation_promotion_rule r
+           JOIN public.assertion a ON a.id=v_p.target_id AND a.target_type='fact'
+           JOIN public.fact f ON f.id=a.target_id
+           LEFT JOIN private.source_persona_identity i
+             ON i.source_persona_id=v_cur.source_persona_id AND i.decision_status='accepted'
+          WHERE r.rule_key=v_p.rule_key AND r.rule_version=v_p.rule_version AND r.rule_mode='text_assertion'
+            AND f.faktatype=r.expected_fact_type
+            AND (NOT r.requires_persona_identity
+                 OR (i.canonical_person_id IS NOT NULL AND f.subjekt_type='person' AND f.subjekt_id=i.canonical_person_id))
+            AND private.binding_value_matches(r.value_kind,v_cur.value,a.vaerdi_tekst,a.date_raw)
+       ) THEN
+      RETURN true;
+    END IF;
+  END IF;
+  RETURN private.family_event_binding_ok(p_promotion_id);
+END $assertion_binding_current$;
 REVOKE ALL ON FUNCTION private.assertion_binding_current(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Opgave 8: ét låst, accepteret forslag til et faktum på en kendt person.
@@ -95283,8 +95353,10 @@ BEGIN
 
   -- En ældre accept kan genbruges af accepttrinnet. Hændelsen skal stadig høre til denne udgivelse og pege på denne version.
   IF v_forslag.status IS DISTINCT FROM 'accepted' OR NOT EXISTS (
-    SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id
-    WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.begin_xid=v_bevis.xid
+    -- Batchene som liste: så slås hændelsen op på sin entydige nøgle, også når planen er lagt, før tabellen voksede.
+    SELECT 1 FROM private.reimport_event e
+    WHERE e.batch_id=ANY(ARRAY(SELECT c.batch_id FROM private.creation_import_batch c
+        WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.begin_xid=v_bevis.xid))
       AND e.element_id='tillaeg:accept:'||p_noegle AND e.operation='tillaeg' AND e.payload->>'trin'='accept'
       AND e.payload#>'{result_receipt,interpretation_id}'=to_jsonb(v_forslag.id)
   ) THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_IKKE_ACCEPTERET'; END IF;

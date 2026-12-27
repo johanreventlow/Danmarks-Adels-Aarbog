@@ -842,12 +842,19 @@ skal være fra `faktum` med `maa_aendre_visning=true`. Skriv NULL i citationens 
 - [ ] Skriv `faktum_levende_skiftet`: `levende` sættes til ukendt efter arket; med grundlag stopper det ved kontrolsummen eller i trinnet.
 - [ ] Skriv `faktum_uden_ord`: bogens ord findes i påstanden og intet andet nyt sted (hændelse, citat, fejltekst). Kør B1's `ingen_steder`, `kun_planen` og
       `de_andre` med den nye skriver i B1's fixtur `tests/sql/fixtures/bogtekst.sql`, og at et dækket forslag gør bindingen ikke-gældende.
-- [ ] Mål `faktum_varighed` lokalt: et opdigtet tillæg med 137 personer og 1.400 forslag, fra `red_tillaeg_laas` til afslutningen. Forventet under 20 s. Over:
-      stop, og regn målet og dækningen én gang i stedet for pr. trin.
-- [ ] Kør `-v gruppe=faktum`. Efter: `OK tillaeg-kerne: faktum (10)` og `VARIGHED faktum: <n> s`.
+- [ ] Mål `faktum_varighed` lokalt: et opdigtet tillæg med 800 oplysninger på 137 personer, fra `red_tillaeg_laas` til gemt udgivelse. Under 20 s. Mål også 200
+      oplysninger: tiden pr. oplysning må ved 800 højst være 1,5 gange den ved 200. Over: stop, og find ud af, hvor tiden går.
+- [ ] Kør `-v gruppe=faktum`. Efter: `OK tillaeg-kerne: faktum (10)`, `VARIGHED faktum: <n> s` og `VARIGHED faktum, 200 oplysninger: <n> s`.
+- [ ] Kør `-v gruppe=binding`: bindingstjekket svarer som den gamle udgave, og de to kataloger har samme rækker i samme rækkefølge. Efter:
+      `OK tillaeg-kerne: binding (3)`.
 
 **Præciseret i bygningen:**
 
+- Kravet om tid er, at redaktionen højst er spærret i 20 s. Planen målte det først på 1.400 oplysninger, og det tal var et opdigtet loft. Den største rigtige
+  liste har 416 oplysninger på 91 personer, og 7b's ark har 192. Derfor måles 800 på 137 personer, næsten det dobbelte af den største, og programmet afviser
+  flere end 800 (opgave 11a). Grænsen på 20 s er den samme. Prøven på 200 viser, at tiden følger antallet og ikke vokser hurtigere.
+- Tre fælles funktioner er skrevet om fra sql til plpgsql i tillægsblokken: `assertion_binding_current`, `creation_import_tabelklasse` og
+  `creation_import_projektion`. De svarer det samme. Som sql blev de planlagt forfra ved hvert element, fordi hvert trin er en deltransaktion.
 - Trinnet kræver en acceptkvittering for den gældende version fra samme kørsel og udgivelsestransaktion. I kørsel 2 bruges accepttrinnets `genbrugt`.
   Samme element i samme batch afspilles fra den gemte kvittering. En anden batch med en allerede gældende binding får `TILLAEG_FORSLAG_DAEKKET`.
 - En afvisning giver `TILLAEG_FORSLAG_AFVIST`. En anden disposition, en dækket værdi eller en gældende binding giver `TILLAEG_FORSLAG_DAEKKET`.
@@ -885,7 +892,8 @@ Prøver, der bliver røde ved fjernelse af en kontrol:
 | Citation og gældende promotion | En kontekstobservation uden støtte giver ingen side. Validatoren og bindingens efterkontrol byttes hver for sig ud i rullede prøver med et afslag. Den positive tur kontrollerer kilden, siden, etiketten, de tomme revisionsfelter, påstandens ord og den præcise hændelse. |
 | Personrække, titel og livsdato | Særskilte forsøg med triggerændring af hvert flag og et andet personfelt, regenereret karantæne, titel uden flag eller personkort, uautoriseret fødselsvisning og autoriseret fødsel, der også ville nulstille en forældet navnevisning. Rundturen sammenligner rækker og visning efter fortrydelse. |
 | Dækning og genudgivelse | B1's `ingen_steder`, `kun_planen` og `de_andre` med den rigtige faktaskriver. En særskilt prøve dækker de to værdier ens og kræver en ikke-gældende binding. |
-| Lås, rettigheder og varighed | `laas_optaget` tager de nye tabellåse én ad gangen fra en anden forbindelse. Verify kontrollerer de private funktioner og dispatchtabellen. Faktumgruppen prøver begge ture med 1 ms låsetid og måler 1.400 nye fakta på 137 personer fra låsekald til gemt udgivelse. |
+| Lås, rettigheder og varighed | `laas_optaget` tager de nye tabellåse én ad gangen fra en anden forbindelse. Verify kontrollerer de private funktioner og dispatchtabellen. Faktumgruppen prøver begge ture med 1 ms låsetid og måler 200 og 800 nye fakta på 137 personer fra låsekald til gemt udgivelse. |
+| Bindingstjekkets og katalogernes svar | Gruppen `binding`: den gamle krop ordret som facit, 125 afvigelser med én ændret betingelse ad gangen på fire slags bindinger, alle bindinger i basen, og katalogernes liste kørt som sql række for række. |
 
 ### Opgave 9: Trinnet `vielse`
 
@@ -1021,6 +1029,16 @@ aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede
 - Optaget lås: giver `red_tillaeg_laas` `TILLAEG_LAAS_OPTAGET`, ruller programmet tilbage, venter 5 s og prøver **hele transaktionen** igen, højst tre
   forsøg i alt, med ny `transaction_timeout` hver gang. Kun den fejl og kun fra det kald, hvor intet er skrevet; samme fejl fra et senere trin, og
   alle andre fejl, stopper straks. Hvert forsøg står i udskriften. Efter det sidste: stop med fejlen, og samme pakke kan køres igen.
+- Loft: en pakke med mere end 800 oplysninger (elementer i `faktum` og `vielse` i alle manifester tilsammen) afvises med `TILLAEG_FOR_MANGE_OPLYSNINGER`, før
+  programmet åbner en transaktion og dermed før låsekaldet. En større liste deles i flere tillæg med hver sit ark. Loftet hører til målingen i opgave 8.
+- Netværk: den rigtige database ligger på en anden maskine, så hvert kald koster en tur. 800 oplysninger er ca. 800 accept og 800 fakta, og med ét kald pr.
+  element ville ventetiden alene kunne overskride grænsen (1.600 ture à 30 ms er 48 s), mens låsene holdes. Programmet sender derfor hver batch som én sætning:
+  `SELECT x.nr,x.e->>'element',public.red_apply_reimport_tillaeg($1,x.e->>'element',x.e->'payload') FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY x(e,nr)
+  ORDER BY x.nr`. Listen er i manifestets rækkefølge og sendes som parameter. Programmet kræver én kvittering pr. element i samme rækkefølge.
+  Undersøgt på en lokal base 27/12 med 200 accept og 200 fakta: samlet kald og enkeltkald gav samme kvitteringer felt for felt (kun løbenumre og nye
+  uuid'er var andre, og løbenumrene kom i samme orden), samme rækker i basen og samme tid uden netværk. Med en forkert person i element 100 gav begge samme
+  fejlkode og samme DETAIL med elementets navn. Forskellen er, at et samlet kald, der fejler, ikke giver kvitteringer for de første 99; det koster intet, for
+  hele transaktionen rulles tilbage. `statement_timeout` gælder nu hele batchen og ikke ét element.
 - Afbrudt forbindelse: læs `red_tillaeg_status` på en ny. `publiceret` (eller `fortrudt`) med samme `ark_sha256` er udført; ellers er intet skrevet, og samme
   pakke kan køres igen. Svarer basen ikke: stop uden nyt forsøg.
 
@@ -1033,6 +1051,11 @@ aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede
       forbindelse holder den andens P4: stop straks. Begge er `TILLAEG_LAAS_OPTAGET`, og programmets log viser intet
       låsende kald før `red_tillaeg_laas`), `vaekst_nulevende` (en
       skjult fejl i en læseregel giver `TILLAEG_VAEKST`) og `ét_manifest_uaendret` (eksisterende R-suite).
+- [ ] Skriv `for_mange_oplysninger`: 801 oplysninger fordelt på to manifester giver `TILLAEG_FOR_MANGE_OPLYSNINGER`, og programmets log viser intet kald til basen;
+      800 går videre.
+- [ ] Skriv `samlede_kald`: programmets forbindelse får en kunstig forsinkelse på 30 ms pr. kald. Antallet af kald følger antallet af batches og ikke antallet
+      af elementer, og 800 oplysninger er udgivet inden for 20 s målt fra låsekaldet til COMMIT. En fejl i et element midt i listen melder elementets navn, og
+      intet er skrevet.
 - [ ] Skriv `test_tillaeg_manifest` i Python: element- og trinrækkefølge, ingen bogtekst uden for forslagene, samme bytes ved to kørsler.
 - [ ] Kør `Rscript run-tests.R` og Python-suiten. Før: ukendt flag `--tillaeg`. Efter: grøn, og de nye prøver ovenfor findes i udskriften.
 
