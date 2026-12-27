@@ -17975,7 +17975,7 @@ BEGIN
     ('private.tillaeg_praedikater()','e1693865910696c6d8146d2bb8d563da','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_grunde()','f75fdb9202722d0008c87bfbea492af6','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_forslag(bigint,uuid[],uuid)','3265acf95640cb02d4cab0d21b9e7a99','s',true,'search_path=pg_catalog, private',''),
-    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)','fc944b1aabb7c58030ee892ba43cc44a','v',false,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)','8b52376fdd16676095e20dc46147474d','v',false,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_person_ok(uuid,bigint)','c1d14611aae27f65102127996be10a1b','s',false,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_person_kobling(private.creation_import,uuid,bigint)','a89d37d035f769211d7ce56555d556ec','s',false,'search_path=pg_catalog, public, private',''),
     ('private.check_tillaeg_regel(uuid,bigint,integer,jsonb)','e1712711ce441263420c22db512c536b','s',false,'search_path=pg_catalog, private',''),

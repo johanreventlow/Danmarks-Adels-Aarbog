@@ -699,7 +699,8 @@ har `art='forslag'`.
   afsluttede forslagsbatches (pakkens sum er da `reimport_canonical_json_sha256` af de sorterede manifestsummer). De to første summer skal være bevisets
   (`TILLAEG_GODKENDELSE_AFVIGER`).
 - **Koblingen persona → person** gemmes i den tabel, importen allerede har til det: `creation_import_disposition` med `art='identitet'`, `noegle=persona_key`,
-  `person_id` og `vaerdi={"grundlag":"kendt_person"}`. Dagens regel (`check_import_regel`) slår op samme sted.
+  `person_id` og `vaerdi={"grundlag":"kendt_person"}`. Dagens regel (`check_import_regel`) slår op samme sted. Er personaen allerede
+  koblet (`accepted`) til en anden person end kortets, stopper godkendelsen med `TILLAEG_PERSON_AFVIGER`; samme person er tilladt.
 - Dispositioner af forslag: `art='forslag'`, nøgle `private.import_vielse_noegle(id)` (nøgle og værdiens sum, ingen tekst). Lukket grundliste i
   `private.tillaeg_grunde()`: `findes_i_forvejen`, `samme_som_andet_forslag`, `bliver_i_biografien`, `person_findes_i_forvejen`, `person_ukendt`,
   `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `indtastet_i_redaktionen`, `ikke_et_gods`, `intet_embede`, `afvist`.

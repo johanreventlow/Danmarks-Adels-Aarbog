@@ -2136,6 +2136,8 @@ BEGIN
       jsonb_build_object('persona_key','a','person_id',-97002))),'TILLAEG_PERSON_DOBBELT'),
     (god,ark||jsonb_build_object('personer',jsonb_build_array(jsonb_build_object('persona_key','a','person_id',pg_temp.tl('tl-fm-a')),
       jsonb_build_object('persona_key','b','person_id',pg_temp.tl('tl-fm-a')))),'TILLAEG_PERSON_DOBBELT'),
+    -- »a« er allerede koblet til tl-fm-a.
+    (god,ark||jsonb_build_object('personer',jsonb_build_array(jsonb_build_object('persona_key','a','person_id',pg_temp.tl('tl-eva')))),'TILLAEG_PERSON_AFVIGER'),
     ('tillaeg:godkendelse:tg-uden',ark,'TILLAEG_NOEGLE_UKENDT'),
     ('tillaeg:godkendelse:a',ark,'TILLAEG_NOEGLE_UKENDT'),
     (a,p,'TILLAEG_GODKENDELSE_FOERST')
@@ -2150,7 +2152,7 @@ BEGIN
     EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
     END;
   END LOOP;
-  -- Godkendelse med én gyldig disposition og en kobling til en låst person.
+  -- Godkendelse med én gyldig disposition og et kort på den person, personaen allerede er koblet til.
   ark:=ark||jsonb_build_object('personer',jsonb_build_array(jsonb_build_object('persona_key','a','person_id',pg_temp.tl('tl-fm-a'))),
     'dispositioner',jsonb_build_array(pg_temp.tg_disp(r.vielse,'event.marriage')));
   b:=pg_temp.tg_aabn(i,jsonb_build_object(god,ark,a,p),'tg-skriv');
@@ -2159,6 +2161,9 @@ BEGIN
     AND q=public.red_apply_reimport_tillaeg(b,god,ark));
   PERFORM pg_temp.ts_tjek('godkendelse_grundlag: serverens bevis',EXISTS(SELECT 1 FROM private.creation_import_godkendelse g WHERE g.import_id=i
     AND g.s3_pakke_sha256=r.pakke AND g.s3_batch_ids=r.batches AND g.ark_sha256=ark->>'ark_sha256' AND g.tilstand_sha256=ark->>'tilstand_sha256'));
+  PERFORM pg_temp.ts_tjek('godkendelse_personer: personaen var koblet til samme person i forvejen',EXISTS(SELECT 1 FROM private.source_persona s
+    JOIN private.source_persona_identity si ON si.source_persona_id=s.id AND si.decision_status='accepted'
+    WHERE s.source_id=-990061 AND s.persona_key='a' AND si.canonical_person_id=pg_temp.tl('tl-fm-a')));
   PERFORM pg_temp.ts_tjek('godkendelse_personer',EXISTS(SELECT 1 FROM private.creation_import_disposition d WHERE d.import_id=i
     AND d.art='identitet' AND d.noegle='a' AND d.person_id=pg_temp.tl('tl-fm-a') AND d.vaerdi='{"grundlag":"kendt_person"}'));
   q:=public.red_apply_reimport_tillaeg(b,a,p);
@@ -2519,7 +2524,7 @@ CREATE FUNCTION pg_temp.tp_ark(p_import uuid,p_kort jsonb) RETURNS jsonb LANGUAG
 $$;
 -- Hvert forsøg har sin egen godkendelse. Rul forsøget tilbage, også når fejlen først skal komme fra persontrinnet.
 CREATE FUNCTION pg_temp.tp_afvis(p_import text,p_noegle text,p_person bigint,p_kort jsonb,p_kode text,
-  p_payload jsonb DEFAULT NULL,p_foerst boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
+  p_payload jsonb DEFAULT NULL,p_foerst boolean DEFAULT false,p_i_godkendelsen boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE i uuid:=pg_temp.tp_id(p_import); g text:='tillaeg:godkendelse:'||p_import; n text:='tillaeg:person:'||p_noegle;
   ark jsonb:=pg_temp.tp_ark(i,p_kort); a jsonb:=coalesce(p_payload,jsonb_build_object('person_id',p_person)); b uuid;
   v_besked text; v_detail text; v_hint text;
@@ -2533,8 +2538,8 @@ BEGIN
     GET STACKED DIAGNOSTICS v_besked=MESSAGE_TEXT,v_detail=PG_EXCEPTION_DETAIL,v_hint=PG_EXCEPTION_HINT;
   END;
   PERFORM pg_temp.ts_tjek(p_kode,v_besked=p_kode,v_besked);
-  PERFORM pg_temp.ts_tjek('sikker fejltekst',coalesce(v_detail,'')||coalesce(v_hint,'')='' OR
-    (p_kode='TILLAEG_PERSON_DOBBELT' AND v_detail='element='||g));
+  PERFORM pg_temp.ts_tjek('sikker fejltekst',CASE WHEN p_i_godkendelsen THEN v_detail='element='||g AND coalesce(v_hint,'')=''
+    ELSE coalesce(v_detail,'')||coalesce(v_hint,'')='' OR (p_kode='TILLAEG_PERSON_DOBBELT' AND v_detail='element='||g) END);
 END $$;
 COMMIT;
 SET request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
@@ -2562,7 +2567,7 @@ BEGIN
   PERFORM pg_temp.tp_afvis('tp-ny','tp-levende',pg_temp.tl('tl-finn'),a,'TILLAEG_PERSON_AFVIGER');
   PERFORM pg_temp.tp_afvis('tp-ny','tp-uden-kort',k,'[]','TILLAEG_PERSON_AFVIGER');
   PERFORM pg_temp.tp_afvis('tp-ny','tp-levende',k,jsonb_build_array(pg_temp.tp_kort('tp-nyt-kort',k)),'TILLAEG_PERSON_AFVIGER');
-  PERFORM pg_temp.tp_afvis('tp-ny','tp-andet-maal',k,jsonb_build_array(pg_temp.tp_kort('tp-andet-maal',k)),'TILLAEG_PERSON_AFVIGER');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-andet-maal',k,jsonb_build_array(pg_temp.tp_kort('tp-andet-maal',k)),'TILLAEG_PERSON_AFVIGER',p_i_godkendelsen=>true);
   PERFORM pg_temp.tp_afvis('tp-ny','tp-afvist',k,jsonb_build_array(pg_temp.tp_kort('tp-afvist',k)),'TILLAEG_PERSON_AFGJORT');
   PERFORM pg_temp.tp_afvis('tp-ny','tp-fremmed',k,jsonb_build_array(pg_temp.tp_kort('tp-fremmed',k)),'TILLAEG_PERSONA_FREMMED');
   PERFORM pg_temp.tp_afvis('tp-ny','tp-kladde',-98131,jsonb_build_array(pg_temp.tp_kort('tp-kladde',-98131)),'TILLAEG_PERSON_UKENDT');
@@ -2611,7 +2616,10 @@ BEGIN
       pg_temp.tp_id('tp-fremmed'),i,'identitet'),'TILLAEG_PERSON_AFVIGER'),
     ('kort fra anden pakke',format('UPDATE private.creation_import_disposition SET pakke_sha256=%L WHERE import_id=%L AND art=%L',repeat('d',64),i,'identitet'),'TILLAEG_PERSON_AFVIGER'),
     ('kort med forkert grundlag',format('UPDATE private.creation_import_disposition SET vaerdi=%L WHERE import_id=%L AND art=%L',
-      '{"grundlag":"kort_samme"}',i,'identitet'),'TILLAEG_PERSON_AFVIGER')
+      '{"grundlag":"kort_samme"}',i,'identitet'),'TILLAEG_PERSON_AFVIGER'),
+    -- Godkendelsen prøver kortet mod koblingen; trinnet skal stadig selv standse en kobling, der er kommet til bagefter.
+    ('koblet til en anden efter godkendelsen',format('INSERT INTO private.source_persona_identity SELECT (jsonb_populate_record(s,to_jsonb(s)||%L)).*
+      FROM private.source_persona_identity s WHERE s.source_persona_id=%L',jsonb_build_object('source_persona_id',pid),pg_temp.tp_persona('tp-andet-maal')),'TILLAEG_PERSON_AFVIGER')
   ) x(navn,sql,kode) LOOP
     BEGIN
       -- Slå fangst og FK fra for denne ene ændring. De ville ellers standse prøven før reglen.
@@ -3110,6 +3118,11 @@ SELECT pg_temp.ts_fejl('ukendt nøgle',format('SELECT pg_temp.tf_beslut(%L,%L,%L
   gen_random_uuid(),pg_temp.tf_payload('erhverv-nyt')),'TILLAEG_NOEGLE_UKENDT') \g /dev/null
 SELECT pg_temp.ts_fejl('godkendelsen skal komme først',format('SELECT pg_temp.tf_faktum(%L,%L,%L)',
   pg_temp.tf_id(),'erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')),'TILLAEG_GODKENDELSE_FOERST') \g /dev/null
+-- Et kort på -97190 for en persona, der er koblet til -97191: standses i godkendelsen, også når ingen persontrin følger.
+SELECT pg_temp.ts_fejl('kort og kobling er uenige',format('SELECT pg_temp.tf_beslut(%L,%L,%L,%L)',pg_temp.tf_id(),'godkendelse','tf-ny',
+  pg_temp.tf_ark(pg_temp.tf_id(),ARRAY['erhverv-nyt'])||jsonb_build_object('personer',jsonb_build_array(
+    jsonb_build_object('persona_key',(SELECT persona_key FROM private.source_persona WHERE id=pg_temp.tf_persona(9711)),'person_id',-97190)))),
+  'TILLAEG_PERSON_AFVIGER') \g /dev/null
 SELECT pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_FORSLAG_IKKE_ACCEPTERET',p_accept=>false),
        pg_temp.tf_fejl('fremmed-batch',pg_temp.tf_payload('fremmed-batch'),'TILLAEG_FORSLAG_FREMMED',p_accept=>false),
        pg_temp.tf_fejl('fremmed-post',pg_temp.tf_payload('fremmed-post'),'TILLAEG_FORSLAG_FREMMED'),

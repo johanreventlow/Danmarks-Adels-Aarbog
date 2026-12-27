@@ -43335,6 +43335,13 @@ BEGIN
      WHERE (v_bevis.maal->'personer' @> jsonb_build_array(p->'person_id')) IS NOT TRUE) THEN
     RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL';
   END IF;
+  -- Kortet må ikke modsige en kobling, der allerede er godkendt. Persontrinnet prøver det også, men en bundet persona behøver ikke det trin.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+      JOIN private.source_persona s ON s.source_id=p_import.source_id AND s.persona_key=p->>'persona_key'
+      JOIN private.source_persona_identity i ON i.source_persona_id=s.id AND i.decision_status='accepted'
+     WHERE i.canonical_person_id IS DISTINCT FROM (p->>'person_id')::bigint) THEN
+    RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER';
+  END IF;
 
   IF v_config->>'bogtekst'='ny' THEN
     SELECT array_agg(b.id ORDER BY b.id),private.reimport_canonical_json_sha256(jsonb_agg(b.manifest_sha256 ORDER BY b.manifest_sha256 COLLATE "C"))
