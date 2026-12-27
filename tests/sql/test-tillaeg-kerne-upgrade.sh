@@ -100,7 +100,7 @@ deploy() { q "$1" -1 -f "$tmp/deploy.sql" > "$tmp/deploy.log" 2>&1 || { cat "$tm
 # De låse på eksisterende tabeller ud over almindelig læsning og skrivning, som en fil tager; filen rulles tilbage. COLLATE "C": GitHubs base
 # sorterer mellemrum og _ anderledes end en lokal.
 laase() {
-  q "$1" -At -c BEGIN -c "CREATE TEMP TABLE eksisterende AS SELECT oid FROM pg_class" -f "$2" -c "SELECT DISTINCT (c.oid::regclass || ' ' || l.mode) COLLATE \"C\" FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN eksisterende e ON e.oid=c.oid
+  q "$1" -At -c "SET client_min_messages=warning" -c BEGIN -c "CREATE TEMP TABLE eksisterende AS SELECT oid FROM pg_class" -f "$2" -c "SELECT DISTINCT (c.oid::regclass || ' ' || l.mode) COLLATE \"C\" FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN eksisterende e ON e.oid=c.oid
      WHERE l.pid = pg_backend_pid() AND l.granted AND c.relkind IN ('r', 'p', 'v', 'm') AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock')
        AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) ORDER BY 1" -c ROLLBACK 2>&1
 }
