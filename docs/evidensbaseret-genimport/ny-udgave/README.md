@@ -32,6 +32,7 @@ af prods base prøves af `tests/sql/test-klassisk-import-upgrade.sh`.
 - `tools/ny-udgave/udelukkede-navne.sql` og `udelukkede-synlighed.sql`: persondatatjekkene før og efter aktivering (spec afsnit 7). De viser kun antal og navne på tabeller og funktioner.
   Synlighedstjekket finder selv tabellerne i kataloget og stopper, hvis der er kommet en ny læserfunktion til. Navnetjekkets `skal_ses` er tekster, hvor
   fornavnet også er personens eget; dem skal et menneske se på.
+- Efter hver import i prod: `zsh tools/vielse-tekst-ddl/koer-blok.zsh --optael` (læser kun) tæller vielser, hvis dato gæster ikke ser, og ukendte stempler.
 - `tests/sql/test-ny-udgave-proeveimport.py`: samme bog gennem `proeveimport.py`, med stop og genoptagelse. Køres med `--fuld`, i en base med og en uden blokken.
 - `tests/sql/test-ny-udgave-kaede.py`: en opdigtet bog fra korrekturlæst tekst til skrevet import gennem den rigtige driver, derefter
   aktivering, skjul og fortrydelse. Køres med `--fuld`.
