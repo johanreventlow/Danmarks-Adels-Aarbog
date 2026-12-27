@@ -311,15 +311,21 @@ efter spec 11.3. Reglerne og skriveren for `event.marriage` og `event.divorce` e
 RETURNS boolean` og dens fixtur er i main. Den tager kun datoordene fra `fact_create_har_sted` og afviser NULL og mærker som »født« og »falden«. Kernen ændrer
 den ikke.
 
-**Rammer i prod:** to nye, private funktioner; ingen klient kan kalde dem. **Tilbage:** `DROP FUNCTION` i fortryd-filen. **Filer:** ret `schema.sql`, `db-migrations.sql` (ny
+**Rammer i prod:** tre nye, private funktioner; ingen klient kan kalde dem. **Tilbage:** `DROP FUNCTION` i fortryd-filen. **Filer:** ret `schema.sql`, `db-migrations.sql` (ny
 blok `tillaeg-binding`), `tests/sql/test-tillaeg-kerne.sql` (opret, hvis 5a ikke har gjort det); opret `.claude/skills/daa-extract/scripts/tillaeg_dato.py`,
 `test_tillaeg_dato.py`.
 
 **Interfaces:**
 - `private.tillaeg_udsnit(p_raw text, p_fra integer, p_til integer) RETURNS text IMMUTABLE`: nulbaseret, `p_til` ikke med, som `char_from`/`char_to` ellers i
-  importen; `TILLAEG_UDSNIT_UGYLDIG` uden for teksten, ved tomt udsnit og når udsnittet deler et ord eller tal. Grænsen afgøres af
-  `private.tillaeg_deler_ord(p_tekst text, p_sted integer)` på tegnenes numre, så svaret er det samme i alle sorteringer. Cifre med `.`, `/` eller en
-  streg imellem er ét tal: »1670« kan ikke klippes ud af »1670/71«. Et »ca.« foran datoen kan udelades, uden at udsnittet fejler; det skal arket vise.
+  importen; `TILLAEG_UDSNIT_UGYLDIG` uden for teksten, når udsnittet ikke har et eneste ordtegn, og når det deler et ord eller tal. Et »ca.« foran datoen kan
+  udelades, uden at udsnittet fejler; det skal arket vise.
+- `private.tillaeg_har_ordtegn(p_tekst text) RETURNS boolean IMMUTABLE`: det eneste sted, et ordtegn er defineret (på tegnenes numre, så svaret er det samme
+  i alle sorteringer). Tal og bogstaver er ordtegn; blanktegn, tegnsætning, symboler, usynlige tegn og løse accenter er ikke.
+- `private.tillaeg_deler_ord(p_tekst text, p_sted integer) RETURNS boolean IMMUTABLE`: grænsen. Cifre med streg eller skråstreg imellem (`-`, `/`, U+2010-U+2015,
+  U+2212, U+2044) er ét tal, også med mellemrum eller linjeskift om stregen: »1670« kan ikke klippes ud af »1670 - 71«. En dagsperiode som »4.-5. maj« er ét
+  stykke. Usynlige tegn tænkes væk, og der ses højst 40 tegn til hver side. Følger: »1712« kan heller ikke klippes ud af »1712 - 1780«, og en dato
+  umiddelbart før » - 5 børn« afvises; hellere et nej for meget end et halvt årstal. Kendt rest: står der et bogstav før stregen (»28. april-3. maj 1712«),
+  kan slutdatoen klippes ud.
 - `tillaeg_dato.er_kun_dato(tekst: str | None) -> bool`, samme svar som SQL, så arket og databasen aldrig er uenige.
 
 - [x] Skriv `udsnit`: »g. 4. maj 1712 i Lilleby« med datoens positioner giver »4. maj 1712«; et udsnit, der stopper midt i »1712«, afvises.
@@ -342,7 +348,7 @@ En binding er forbindelsen fra bogens ord til påstanden. I dag kan kun navn, ti
 - Kontrollen af, at reglens `value_kind` er prædikatets (`validate_interpretation_promotion_rule_predicate` og `add_interpretation_promotion_rule_version`),
   får præcis én undtagelse: prædikat `event` med regel `date_span` i `family_event`.
 - `private.binding_value_matches(...)`: ny gren `date_span`: `vaerdi_tekst` er NULL, og `date_raw` er enten NULL eller både en ren dato (`er_kun_dato`) og
-  står som hele ord i værdiens `raw`. Samme signatur. Reglen står i `private.date_span_matches(p_interpretation_value jsonb, p_vaerdi_tekst text,
+  står som hele ord i værdiens `raw`, og `raw` har mindst ét ordtegn, også uden dato. Samme signatur. Reglen står i `private.date_span_matches(p_interpretation_value jsonb, p_vaerdi_tekst text,
   p_date_raw text) RETURNS boolean IMMUTABLE`, så tekst og dato ikke bliver langsommere. Datoen må være et kortere, helt stykke (»1712« af »4. maj 1712«).
 - `private.family_event_binding_ok(p_promotion_id uuid) RETURNS boolean STABLE`: accepteret, gældende version; faktum på en familie; rigtig faktatype;
   bogpostens person (gruppen) er partner i familien; `vaerdi_tekst`, `objekt_type` og `objekt_id` er NULL; `date_raw` er NULL eller en ren dato.
@@ -353,7 +359,9 @@ En binding er forbindelsen fra bogens ord til påstanden. I dag kan kun navn, ti
   og værdien ses på, uanset om målet er en familie eller en person, så kun kernens skriver laver den.
 - Regelrækker: `person.occupation` → `erhverv` (tekst), `event.marriage` → `vielse`, `event.divorce` → `skilsmisse`.
 - **Følger af den første række:** `person.occupation` står nu i `private.interpretation_predicate_promotable`, så redaktionens »ret påstand« og »ret
-  OCR« også tager et erhverv, og et bundet erhverv får link til bogposten hos læseren, som en titel.
+  OCR« tager et erhverv. »Ret OCR« gjorde det allerede før blokken; kun »ret påstand« er ny. »Ret påstand« kan erstatte ét erhverv med et andet erhverv på
+  samme person, præcis som for titler i dag, og et bundet erhverv afvises (`PAASTAND_BINDING_BRYDES`). Et bundet erhverv får link til bogposten hos læseren,
+  som en titel.
 - Blokken »Trin 5b del 2a« i `db-migrations.sql` genskaber ikke længere den gamle CHECK, når den udvidede findes; ellers kunne filen ikke køres to gange.
 
 `public_person_facts` har sin egen kopi af bindingstjekket og får samme betingelse, `rule_mode='text_assertion'`; ellers gav en familieregel på en persons
@@ -363,8 +371,8 @@ bogposten. 7b føjer regelrækker til og bygger grenen for en dato med sted (PR 
 **Til den, der bygger skriveren af vielser** (fundet ved afprøvning, ikke løst her):
 - Fuld sletning af ægtefællen, når bindingen er lavet på den andens bogpost, stopper med `PURGE_BLOKERET: anden_promotion`. En binding, en import selv har
   oprettet, går en anden vej i sletningen. Skriveren skal have en prøve af begge ægtefæller, så ingen ender med ikke at kunne slettes.
-- `date_span_matches` bliver hurtigt langsommere med længden: en tekst på 6.000 tegn med 1.000 næsten-træf tog 0,34 s, og 200.000 tegn over 2 minutter. Intet
-  i databasen begrænser fortolkningens `raw`. Skriveren skal gemme vielsens egne ord, ikke hele posten.
+- `date_span_matches` bliver hurtigt langsommere med længden: 6.000 tegn tog 0,13-0,34 s, og 60.000 tegn 12 s. Intet i databasen begrænser fortolkningens
+  `raw`. Skriveren skal derfor have et loft over længden af `raw` og gemme vielsens egne ord, ikke hele posten.
 - Dækkes bogens tekst efter en sletning, er datoen ikke længere en dato, og bindingen holder op med at gælde.
 
 **Plads til 7b's læste værdier** (fx året bag »s.å.«): 7b bygger selv en regeltype, hvor værdien er læst i sammenhængen. `binding_value_matches` skrives
