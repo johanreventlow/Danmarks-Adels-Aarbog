@@ -314,7 +314,7 @@ class Bogimport(ims.Importstart):
         """Kilden, relationsprofilen, profilerne og importen.  Hver sin transaktion, og hver kan køres igen: findes rækken med samme indhold, gås der videre;
         ellers stopper scriptet."""
         b, kilder = self.bog, ["--verificeret", self.fil("verificeret"), *(["--indledning", self.fil("indledning")] if self.o.get("indledning") else []),
-                               "--saml-orddeling", self.fil("saml_orddeling")]
+                               "--saml-orddeling", self.fil("saml_orddeling"), *self.formarg()]
         self.py("sidekort", "flok_profiler.py", "--bog", self.bogfil, "--kilde", 1, *kilder, "--ud-mappe", self.ny_mappe(self.rod / "sidekort"))
         kilde = self.psql("kilde", HER / "opret-kilde.sql", import_key=b["noegle"], titel=b["titel"], udgave=b["udgave"], aar=str(b["aar"]),
                           sidekort_fil=str(self.rod / "sidekort/sidekort.json")).split()[-1]
@@ -332,6 +332,16 @@ class Bogimport(ims.Importstart):
         skriv(self.rod / "kilde-id.txt", kilde)
         skriv(self.rod / "import-id.txt", imp + "\n")
         print(f"OK kilden, relationsprofilen, {len(filer)} profiler og importen er oprettet")
+
+    def formarg(self) -> list:
+        """Bogens opstilling til profilbyggeren, som skriver den videre i forberedelsens argumenter.  Rettelserne skal være en fil, for profilerne bærer dens sum."""
+        o = self.o.get("opdeling") or {}
+        if not o:
+            return []
+        krav(set(o) <= {"form", "rettelser"} and o.get("form"), "PROEVE_OPDELING", "opdeling skal have form og eventuelt rettelser")
+        if o.get("rettelser"):
+            skriv_json(self.rod / "rettelser.json", o["rettelser"])
+        return ["--flok-form", o["form"], *(["--flok-rettelser", self.rod / "rettelser.json"] if o.get("rettelser") else [])]
 
     def tom_pakke(self) -> None:
         """En pakke uden svar, til kæden har stillet de første kort."""

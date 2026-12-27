@@ -16,7 +16,7 @@ Opsætningen er en privat fil; stierne er relative til den:
   `ikke_par` er børn, hvis forælder efter bogens opstilling er forkert; programmet svarer på netop den ene afvigelse, krydstjekket har for barnet.
   Barnet får da ingen forælder i importen; den rigtige kan ikke erklæres samtidig, men sættes i Redaktionen efter udgivelsen.
   `medlem` er id'et på en testkonto uden særlige rettigheder (kræves af --facit), og `aftalt_tid` {trin: sekunder} er de trin, der må tage over 5 minutter.
-  `opdeling` er til den fortløbende form og afvises, til kædens egne trin også kan den.  `par`, `ikke_par`, `erklaeringer` og `opdeling` kan udelades.
+  `opdeling` er til den fortløbende form og gives videre til bogens profiler.  `par`, `ikke_par`, `erklaeringer` og `opdeling` kan udelades.
 
 --facit skriver <bogfil>-facit.json, som bogstart.py sammenligner den rigtige import med.  Dødslisten og de tekster, der kan nævne en levende, skal først
 være godkendt; programmet siger, hvilke filer det gælder.
@@ -55,7 +55,6 @@ class Proeve(Bogimport):
         self.o, self.opsaetning, self.hjem = laes(opsaetning), opsaetning, opsaetning.resolve().parent
         super().__init__(f"lokal:{base}", REPO / self.o["bog"], None, self.hjem / "kaede")
         krav(not self.prod and self.lokalflag == ["--lokal-kopi"], "PROEVE_KUN_LOKALT", "målet skal være en lokal kopi")
-        krav(not self.o.get("opdeling"), "PROEVE_OPDELING", "bogens opstilling kan endnu ikke gives videre til kædens egne trin; det kommer med værktøjet til den fortløbende form")
 
     # --- basen ---------------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -129,7 +128,9 @@ class Proeve(Bogimport):
 
     # --- kilden, profilerne og importen ----------------------------------------------------------------------------------------
     def opret(self) -> None:
-        if (self.rod / "import-id.txt").exists():
+        oprettet = (self.rod / "import-id.txt").exists()
+        self.uaendret("opdeling", self.rod / "rettelser.json", self.o.get("opdeling") or {}, oprettet, "bogens opstilling")
+        if oprettet:
             return
         self.registrer()
 

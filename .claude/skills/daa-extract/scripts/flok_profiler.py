@@ -17,6 +17,7 @@ from pathlib import Path
 
 import build_clause_ledger
 import build_import_manifest as bim
+import claude_profil
 import evidence_extract
 import flok_s1
 import kildetekst_af_ocr as ko
@@ -47,11 +48,14 @@ def tjek_bog(bog: dict) -> dict:
     return bog
 
 
-def byg(bog: dict, tekst: str, led: list, behold: list, kilde: int) -> dict:
-    """{rendition, sidekort, poster, profiler: [(plads, navn, profil)]}.  `led` er posterne fra indledningen."""
+def byg(bog: dict, tekst: str, led: list, behold: list, kilde: int, opdeling: dict | None = None, rettelser_sha256: str | None = None) -> dict:
+    """{rendition, sidekort, poster, profiler: [(plads, navn, profil)]}.  `led` er posterne fra indledningen.
+
+    `opdeling` er segment_flok.segmenters `form` og `rettelser`, når bogen ikke har den klassiske form; `rettelser_sha256` er rettelsesfilens."""
     tjek_bog(bog)
-    navn, version = bog["navn"], bog["version"]
-    r = flok_s1.s1_poster(tekst, led, slaegtskode=bog["slaegtskode"], behold_bindestreg=behold)
+    navn, version, opdeling = bog["navn"], bog["version"], opdeling or {}
+    _krav(bool(opdeling.get("rettelser")) == bool(rettelser_sha256), "FLOK_PROFIL_RETTELSER")
+    r = flok_s1.s1_poster(tekst, led, slaegtskode=bog["slaegtskode"], behold_bindestreg=behold, **opdeling)
     kildetekst, sha, n = r["kildetekst"], r["kildetekst_sha256"], len(r["poster"])
     koder = sorted(k for k, _ in bog["linjer"])
     _krav({p["linjekode"] for p in r["poster"]} == set(koder), "FLOK_PROFIL_LINJER_AFVIGER")
@@ -59,6 +63,8 @@ def byg(bog: dict, tekst: str, led: list, behold: list, kilde: int) -> dict:
            "rendition_key": f"{navn}-tekst", "rendition_kind": "ocr_text", "run_key_prefix": f"{navn}:", "schema_version": version,
            "rendition_metadata": {"edition": bog["udgave"], "kilde_sha256": hashlib.sha256(tekst.encode()).hexdigest(),
                                   "pages": [int(x) for x in re.findall(r"(?m)^### PAGE (\d+) ###$", kildetekst)]}}
+    if opdeling:
+        cfg["rendition_metadata"] |= {"flok_form": opdeling["form"]} | ({"flok_rettelser_sha256": rettelser_sha256} if rettelser_sha256 else {})
     base, ud = {"source_id": kilde, "profile_version": bog["profilversion"]}, []
 
     def add(slot, slut, **felter):
@@ -72,7 +78,7 @@ def byg(bog: dict, tekst: str, led: list, behold: list, kilde: int) -> dict:
         struktur={"slaegt": bog["slaegt"], "rod": {"navn": bog["slaegt"]["navn"], "slaegtsnavn": bog["slaegt"]["navn"]},
                   "skema": {"kind": "stamtavle", "label": bog["skema"]},
                   "linjer": [{"kode": k, "canonical_label": k, "navn": linje, "sort_order": i} for i, (k, linje) in enumerate(bog["linjer"], 1)]})
-    regler = json.loads((evidence_extract.REFERENCES / "klausulregler-klassisk.json").read_text(encoding="utf-8"))["clause_rules"]["version"]
+    regler = claude_profil.klausulregler(claude_profil.load_profile(bog["klausulprofil"]))["version"]
     for kind, antal in (("person_post", n), ("slaegt_tekst", 1)):
         w = {**cfg, "helpost_observation_kind": kind}
         add("kilde", f"kilde-{kind}", profile_schema_version=rp.PROFILE_SCHEMA_VERSION, raw_text_sha256=sha, segment_version=version,
@@ -89,8 +95,8 @@ def byg(bog: dict, tekst: str, led: list, behold: list, kilde: int) -> dict:
         add("forslag", f"forslag-{slut}", **{k: v for k, v in skabelon(fil).items() if k not in base and k != "profile_id"}
             | {"edition": bog["udgave"], "writer_config": {**cfg, "observation_extraction_method": "clause_segment_v1",
                                                            "schema_version": "interpretation-proposal-manifest-v1", **over}})
-    alle = sorted([*led, *segment_flok.segmenter(tekst)["poster"]], key=lambda p: p["linjenumre"])
-    antal_h = len(overskrifter(tekst, ko.omform(tekst, behold_bindestreg=behold, poster=alle))) + bool(led)
+    alle = sorted([*led, *segment_flok.segmenter(tekst, **opdeling)["poster"]], key=lambda p: p["linjenumre"])
+    antal_h = len(overskrifter(tekst, ko.omform(tekst, behold_bindestreg=behold, poster=alle), opdeling.get("form", "klassisk"))) + bool(led)
     for slot, klasse, antal, w in (("persona", "record_persona_create", n, {"helpost_observation_kind": "person_post", "persona_key_prefix": bog["personpraefiks"]}),
                                    ("header", "header_evidence", antal_h, {}), ("placering", "record_placement", n, {})):
         ekstra = {"header_profile": {"grammar": "flok", "entry_codes": koder, "run_key": f"{navn}-h", "slaegtskode": bog["slaegtskode"]}} if slot == "header" else {}
@@ -119,13 +125,18 @@ def main(argv: list[str] | None = None) -> int:
     for navn in ("bog", "verificeret", "saml-orddeling", "ud-mappe"):
         ap.add_argument(f"--{navn}", type=Path, required=True)
     ap.add_argument("--indledning", type=Path)
+    ap.add_argument("--flok-form", choices=sorted(segment_flok.FORMER), help="stamtavlens opstilling (standard: klassisk)")
+    ap.add_argument("--flok-rettelser", type=Path, help="rettelser til opdelingen (samme fil som segment_flok --rettelser)")
     ap.add_argument("--kilde", type=int, required=True)
     a = ap.parse_args(argv)
     laes = lambda sti: json.loads(sti.read_text(encoding="utf-8"))  # noqa: E731
     m = a.ud_mappe.absolute()
     try:
         bog = tjek_bog(laes(a.bog))
-        ud = byg(bog, a.verificeret.read_bytes().decode("utf-8"), laes(a.indledning)["poster"] if a.indledning else [], ko.laes_orddeling(a.saml_orddeling), a.kilde)
+        _krav(a.flok_form or not a.flok_rettelser, "FLOK_PROFIL_RETTELSER")
+        opdeling = {"form": a.flok_form, **({"rettelser": laes(a.flok_rettelser)} if a.flok_rettelser else {})} if a.flok_form else None
+        ud = byg(bog, a.verificeret.read_bytes().decode("utf-8"), laes(a.indledning)["poster"] if a.indledning else [], ko.laes_orddeling(a.saml_orddeling), a.kilde,
+                 opdeling, hashlib.sha256(a.flok_rettelser.read_bytes()).hexdigest() if a.flok_rettelser else None)
         _krav(not m.exists() and not m.is_symlink(), "FLOK_PROFIL_MAPPE_FINDES")
     except (ValueError, KeyError, TypeError, OSError, AttributeError) as fejl:
         print(str(fejl) if isinstance(fejl, FlokProfilFejl) else re.split(r"[ :]", str(fejl), maxsplit=1)[0] if isinstance(fejl, (flok_s1.FlokS1Fejl, ko.OmformFejl))
@@ -136,7 +147,8 @@ def main(argv: list[str] | None = None) -> int:
     write_private_new(m / "rendition.txt", ud["rendition"].encode("utf-8"))
     skriv("sidekort.json", ud["sidekort"])
     arg = ["--rendition", str(m / "rendition.txt"), "--verificeret", str(a.verificeret.absolute()), "--saml-orddeling", str(a.saml_orddeling.absolute()),
-           *(["--indledning", str(a.indledning.absolute())] if a.indledning else []), "--fortolkningsprofil", bog["klausulprofil"], "--import-key", bog["noegle"]]
+           *(["--indledning", str(a.indledning.absolute())] if a.indledning else []), *(["--flok-form", a.flok_form] if a.flok_form else []),
+           *(["--flok-rettelser", str(a.flok_rettelser.absolute())] if a.flok_rettelser else []), "--fortolkningsprofil", bog["klausulprofil"], "--import-key", bog["noegle"]]
     for slot, navn, profil in ud["profiler"]:
         skriv(f"{navn}.json", profil)
         arg += [f"--{slot}-profil", str(m / f"{navn}.json")]

@@ -1,5 +1,5 @@
 -- Efter aktivering: kan en gæst eller et medlem se noget om dem i importen, der kan leve i dag?  Viser kun antal og navne på tabeller og funktioner.
--- Brug: psql -X -v import_key=… -v antal=<antal udelukkede på positivlisten> -v medlem=<uuid for et almindeligt medlem> -f tools/ny-udgave/udelukkede-synlighed.sql
+-- Brug: psql -X -v import_key=… -v antal=<antal, der kan leve, efter bogens låste private liste> -v medlem=<uuid for et almindeligt medlem> -f tools/ny-udgave/udelukkede-synlighed.sql
 -- Fejler, hvis bare én række om dem kan ses, og også, hvis de afdøde ikke kan ses: så er importen ikke aktiveret, og nul beviser intet.
 --
 -- Tabellerne findes i kataloget, ikke på en liste: hver tabel og visning i public, rollen må læse, og hver kolonne, der peger på en person, et

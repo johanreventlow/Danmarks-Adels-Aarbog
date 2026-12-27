@@ -8,7 +8,7 @@ import pytest
 
 import kildetekst_af_ocr as ko
 from segment_flok import segmenter
-from test_segment_flok import TEKST
+from test_segment_flok import RETTELSER_FORTL, TEKST, TEKST_FORTL
 
 
 @pytest.fixture()
@@ -139,6 +139,17 @@ def _delt(linjer, *poster, behold=()):
     r = ko.omform(tekst, behold_bindestreg=list(behold), poster=poster)
     ud = ko.postspaend(r, poster)
     return tekst, r, ud, ko.kontroller(tekst, r, ud)
+
+
+def test_cli_med_fortloebende_form_og_rettelser(tmp_path, capsys):
+    kilde, ret = tmp_path / "t.txt", tmp_path / "r.json"
+    kilde.write_text(TEKST_FORTL, encoding="utf-8")
+    ret.write_text(json.dumps(RETTELSER_FORTL), encoding="utf-8")
+    assert ko.main([str(kilde), "--form", "fortloebende", "--rettelser", str(ret)]) == 0
+    assert json.loads(capsys.readouterr().out)["poster"] == 12
+    ret.write_text(json.dumps({"uden_flok": ["I.1.-.U"]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="RETTELSE_UDEN_MAAL"):
+        ko.main([str(kilde), "--form", "fortloebende", "--rettelser", str(ret)])
 
 
 def test_orddeling_samles_kun_naar_det_vaelges():

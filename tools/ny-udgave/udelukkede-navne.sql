@@ -1,5 +1,5 @@
 -- Før aktivering: står navnet på en af dem, der kan leve i dag, i en tekst, som udgives sammen med importen?  Viser kun antal, aldrig navne.
--- Brug: psql -X -v import_key=… -v antal=<antal udelukkede på positivlisten> -f tools/ny-udgave/udelukkede-navne.sql
+-- Brug: psql -X -v import_key=… -v antal=<antal, der kan leve, efter bogens låste private liste> -f tools/ny-udgave/udelukkede-navne.sql
 -- Fejler, hvis antallet af levende ikke passer, hvis en af dem mangler et fornavn, der kan søges på (så er intet efterprøvet), eller hvis et navn findes.
 -- Et navn på flere ord søges i alle importens tekster; hvert fornavn for sig kun hos den nærmeste familie, hvor det ikke kan være en anden.  Også med
 -- ejefalds-s.  Hedder den, teksten handler om, selv det samme, kan fornavnet være hans eget: de tekster tælles som `skal_ses` og skal ses af et menneske.
