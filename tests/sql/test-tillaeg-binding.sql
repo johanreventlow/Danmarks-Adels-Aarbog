@@ -212,6 +212,8 @@ BEGIN
     ('bogens ord er årets tal','WITH a AS (UPDATE public.assertion SET date_raw=''1712'' WHERE id=@a) UPDATE private.interpretation SET value=''{"raw":1712}'' WHERE id=@i',false),
     -- Slettes bogens tekst, dækkes ord og dato med ens tegn. Det er ikke en dato, så bindingen gælder ikke mere.
     ('bogens ord og datoen er dækket','WITH a AS (UPDATE public.assertion SET date_raw=repeat(''█'',4) WHERE id=@a) UPDATE private.interpretation SET value=''{"raw":"██ ████"}'' WHERE id=@i',false),
+    ('en dagsperiode som én dag','WITH a AS (UPDATE public.assertion SET date_raw=''5. maj 1712'' WHERE id=@a) UPDATE private.interpretation SET value=''{"raw":"g. 4.-5. maj 1712"}'' WHERE id=@i',false),
+    ('tom bogtekst uden dato','WITH a AS (UPDATE public.assertion SET date_raw=NULL WHERE id=@a) UPDATE private.interpretation SET value=''{"raw":""}'' WHERE id=@i',false),
     ('bogens ord er andre','UPDATE private.interpretation SET value=''{"raw":"g. 1713"}'' WHERE id=@i',false)) x(navn,sql,vil) LOOP
     v_sql:=r.sql;
     IF v_sql LIKE '@ny %' THEN
