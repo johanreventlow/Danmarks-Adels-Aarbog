@@ -109,4 +109,6 @@ efter at Bardenfleth er importeret. Fra den prøve, til Ahlefeldt er importeret,
   udgivelsen. En hurtig måling tæller kun, når kaldet også har givet et rigtigt svar. Importen er skjult for læserne imens.
 - [ ] **Fortrydelse, før tillæggets databaseændring lægges i prod.** På en lokal kopi vises det, at en bog, der er udgivet med de nuværende funktioner, stadig kan
   skjules og fortrydes helt, når tillæggets blok er lagt ovenpå, og at kun bogens egne rækker er væk. Er det ikke vist, venter ændringen, til de 14 dage, hvor
-  Bardenfleth og Ahlefeldt kan fortrydes, er gået. Prøven hører til PR 976.
+  Bardenfleth og Ahlefeldt kan fortrydes, er gået. Prøven hører til PR 976 og bruger det commit, bøgerne er importeret med. Den dækker også en bog, der er skjult, når blokken lægges på.
+- [ ] **Ingen af de to bøger må være skjult, når tillæggets databaseændring lægges i prod.** `udgiv` kræver de funktioner, facit er målt med, så en bog, der
+  skjules bagefter, kan ikke udgives igen uden et nyt facit (`BOG_FUNKTIONER`). `skjul` og `fortryd` har ikke det krav.
