@@ -202,12 +202,15 @@ def tilbage(db, h, start, afbrudt):
 
 
 def certifikatet(db):
-    """R sætter ikke selv sslmode.  Mod en server uden TLS skal skrivningens forbindelse derfor lykkes med `disable` og falde med miljøet til prod."""
-    maal = K.psql(db, P.S / "maal.sql").strip()
-    for ssl, ok in (("disable", True), ("verify-full", False)):
-        env = {**os.environ, "PGHOST": "localhost", "PGDATABASE": db, "PGSSLMODE": ssl, "PGSSLROOTCERT": str(bi.CA), "R_ENVIRON_USER": os.devnull, "R_PROFILE_USER": os.devnull}
-        r = subprocess.run(["Rscript", "--vanilla", P.S / "apply_reimport.R", "--proev-forbindelse", "--forventet-maal", maal, "--tidsgraense-min", "15"], env=env, capture_output=True, text=True)
-        krav((r.returncode == 0) is ok and (ok or "SSL" in r.stderr), f"R med sslmode={ssl}: exit {r.returncode} {r.stderr[-300:]}")
+    """R sætter ikke selv sslmode.  Mod en server uden TLS skal skrivningens forbindelse derfor lykkes med `disable` og falde med miljøet til prod, også når kæden
+    starter R uden --vanilla, og en .Renviron siger noget andet.  Den sidste linje viser, at filen virker, når miljøet ikke spærrer for den."""
+    maal, lukket = K.psql(db, P.S / "maal.sql").strip(), {"R_ENVIRON_USER": os.devnull, "R_PROFILE_USER": os.devnull}
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / ".Renviron").write_text("PGSSLMODE=disable\nSUPABASE_SSLMODE=require\n")
+        for ssl, flag, ekstra, ok in (("disable", ["--vanilla"], lukket, True), ("verify-full", ["--vanilla"], lukket, False), ("verify-full", [], lukket, False), ("verify-full", [], {}, True)):
+            env = {**{k: v for k, v in os.environ.items() if k not in lukket}, "PGHOST": "localhost", "PGDATABASE": db, "PGSSLMODE": ssl, "PGSSLROOTCERT": str(bi.CA), **ekstra}
+            r = subprocess.run(["Rscript", *flag, P.S / "apply_reimport.R", "--proev-forbindelse", "--forventet-maal", maal, "--tidsgraense-min", "15"], env=env, cwd=t, capture_output=True, text=True)
+            krav((r.returncode == 0) is ok and (ok or "SSL" in r.stderr), f"R med sslmode={ssl} {flag} {sorted(ekstra)}: exit {r.returncode} {r.stderr[-300:]}")
     T.ok("kravet om serverens certifikat når frem til R")
 
 
