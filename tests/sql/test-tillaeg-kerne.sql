@@ -4274,8 +4274,16 @@ INSERT INTO tv_sag SELECT n::text,98000+2*n-1,98000+2*n,-979000-n,-97621 FROM ge
 SELECT pg_temp.tf_s3(pg_temp.tf_id('tv-mangde'),$q$
   SELECT pg_temp.tf_forslag(navn,nr,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}') FROM tv_sag
 $q$) \g /dev/null
+-- En base i drift har tusindvis af fakta og planlægningsstatistik. I en næsten tom base sammenligner bindingstjekket værdien med hver eneste vielse,
+-- og om det sker, afhænger af, hvor mange sider prøverne ovenfor har efterladt. Bestanden er opdigtet og hører ikke til tillægget.
+SET LOCAL session_replication_role=replica;
+WITH n AS (SELECT n,-970000-n AS id FROM generate_series(1,5000) n),
+f AS (INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) SELECT id,'person',-979500-1-n%400,'erhverv' FROM n),
+a AS (INSERT INTO public.assertion(id,target_type,target_id,vaerdi_tekst) SELECT id,'fact',id,'Prøvemager '||n FROM n),
+c AS (INSERT INTO public.citation(assertion_id,source_id) SELECT id,-990061 FROM n)
+INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) SELECT 'fact',id,id,'afklaret' FROM n;
+SET LOCAL session_replication_role=origin;
 COMMIT;
--- En base i drift har planlægningsstatistik. Uden den vælger bindingstjekket at gennemgå alle vielser (ca. 25 ms pr. kald).
 ANALYZE;
 CREATE TEMP TABLE tv_ur AS SELECT clock_timestamp() AS startet;
 BEGIN;
