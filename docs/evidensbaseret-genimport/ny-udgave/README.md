@@ -67,6 +67,9 @@ medlemskaber er væk. En ny kørsel kræver, at importen genåbnes; det kan prog
 
 Ret intet på importens personer før gennemsynet er slut: en redaktionel ændring lukker for fortrydelsen.
 
+**Når et kort er ændret siden prøven** (`BOG_KORT_AENDRET`). Nogen har rettet en kandidat i basen, så spørgsmålet er et andet. Linjen nævner det nye ark i den private mappe.
+Se dér, hvilke kort der mangler svar. Svarene kan ikke bruges direkte, for nye svar giver andre antal: gentag prøveimporten på en frisk kopi, besvar kortene i dens ark, og lav et nyt facit.
+
 **Når serverens certifikat bliver afvist.** Prøv først fra et andet net (ikke et hotel eller en café). Har Supabase skiftet sit rodcertifikat, så hent det nye fra
 Supabases egen side, og ret `tools/sikkerhedskopi/supabase-ca.crt` og dets sum i `miljoe.py` i en almindelig PR med review. Kontrollen slås aldrig fra.
 Certifikatet tæller med i kodens sum, så før et skrivetrin skal prøveimporten gentages; `skjul` og `fortryd` virker, så snart filen er rettet.

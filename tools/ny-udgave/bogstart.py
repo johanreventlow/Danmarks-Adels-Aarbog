@@ -234,7 +234,12 @@ class Bogstart(Bogimport):
         if not gamle:
             return False
         svar = [x for a in gamle for x in ("--ark", a, "--ark-sha256", kort_ark.ark_sha256(laes(a / "ark.json")), "--svar", a / "svar.json")]
-        o = json.loads(self.py("ark-indlaes", "kort_ark.py", "indlaes", *svar, "--aktuelt", ud, "--import-key", self.bog["noegle"], "--ud", ny).stdout)
+        try:
+            o = json.loads(self.py("ark-indlaes", "kort_ark.py", "indlaes", *svar, "--aktuelt", ud, "--import-key", self.bog["noegle"], "--ud", ny).stdout)
+        except Stop as fejl:
+            krav("ARK_SVAR_MANGLER" not in str(fejl), "BOG_KORT_AENDRET", f"et kort er ændret eller nyt siden prøven, så svaret gælder ikke længere. Det nye ark er {ud}; dets kort uden "
+                 f"gyldigt svar skal besvares. Nye svar giver andre antal: gentag prøveimporten på en frisk kopi med svarene, og lav et nyt facit; se {bi.RUNBOOK}. Intet er skrevet med svarene")
+            raise
         p = laes(ny)
         try:   # samme regel på kopien som i prod: et forslag, ingen har godkendt, må aldrig føre til en skrivning
             ric.tjek_svarpakke(p, False)

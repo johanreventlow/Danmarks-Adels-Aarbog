@@ -474,6 +474,27 @@ def test_et_svar_der_peger_paa_en_fortrydelig_import_stopper(verden, monkeypatch
     assert b.indlaes_svar() is True
 
 
+@pytest.mark.parametrize("fra_kort_ark, kode", [("ARK_SVAR_MANGLER: 1 kort er ikke besvaret, heraf 1 fordi kortet er ændret siden svaret", "BOG_KORT_AENDRET"), ("ARK_SVAR_MODSIGES: 1", "IMPSTART_DELTRIN")])
+def test_et_kort_der_er_aendret_siden_proeven_siger_hvilket_ark_der_skal_besvares(verden, monkeypatch, fra_kort_ark, kode):
+    b = verden.start("lokal:x")
+    ims.skriv_json(b.pakke, {"afgoerelser": []})
+    for n in ("erklaeringer", "godkendelse_input"):
+        monkeypatch.setattr(b, n, lambda: None)
+    monkeypatch.setattr(b, "uden_navn", lambda: [])
+    monkeypatch.setattr(bs.kort_ark, "ark_sha256", lambda _a: "x")
+    (b.rod / "ark-01").mkdir()   # et tidligere forsøg
+
+    def run(argv, **k):
+        if "indlaes" in argv:
+            return ims.subprocess.CompletedProcess(argv, 2, "", json.dumps({"status": "afvist", "fejl": fra_kort_ark}))
+        return ims.subprocess.CompletedProcess(argv, 0, json.dumps({"spoergsmaal": {}}), "")
+    monkeypatch.setattr(ims.subprocess, "run", run)
+    besked = stop(kode, b.indlaes_svar)
+    assert ims.laes(b.pakke) == {"afgoerelser": []}
+    if kode == "BOG_KORT_AENDRET":
+        assert str(b.rod / "ark-02") in besked and "gentag prøveimporten" in besked and "ARK_SVAR_MANGLER" not in besked
+
+
 def test_vielser_uden_navn_skal_vaere_proevens(verden, monkeypatch):
     b = verden.start("lokal:x")
     monkeypatch.setattr(b, "erklaeringer", lambda: None)
