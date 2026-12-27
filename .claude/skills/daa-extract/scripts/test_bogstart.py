@@ -487,6 +487,10 @@ def test_vejen_tilbage_kraever_hverken_facit_kilder_eller_backup(aaben, monkeypa
     assert "er allerede sket" in capsys.readouterr().out and "sikkerhedskopi.zsh" not in aaben.navne()
 
 
+def test_vejledningen_findes_hvor_meddelelserne_siger():
+    assert "**Når skjul bliver afvist.**" in (REPO / bi.RUNBOOK).read_text(encoding="utf-8")
+
+
 def test_identitetstrinnet_faar_aegtefaellens_navn_naar_det_kommer_igen(verden, monkeypatch):
     """Efter tillægget tager kædens første identitetstrin ægtefællerne.  Under samme navn ville deres tal i facit erstatte hovedposternes, og trinnet hørte til en forkert gruppe."""
     b = verden.start("lokal:x")

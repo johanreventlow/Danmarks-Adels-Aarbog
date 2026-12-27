@@ -70,7 +70,7 @@ Stop, krav, laes, sha, skriv, skriv_json = ims.Stop, ims.krav, ims.laes, ims.sha
 
 ARTER = ("person_post", "slaegt_tekst")
 S = ims.S
-RUNBOOK = "docs/superpowers/specs/2026-12-26-importstart-nye-boeger-design.md"
+RUNBOOK = "docs/evidensbaseret-genimport/ny-udgave/README.md"
 #: Trinnene i den faste rækkefølge.  Kædetrinnene før `kandidater` hedder noget forskelligt fra bog til bog; dem kender kun facit.
 GRUPPER = {"opret": (), "kilder": (), "laesning": (), "placering": (), "kandidater": (), "personer": ("godkendelse", "accept", "s5", "identitetsregel", "s7a", "koen"),
            "aegtefaeller": ("relationspersona", "aegtefaelle-navn", "aegtefaelle-accept", "tillaeg", "identitetsregel-aegtefaelle", "s6", "s7a-aegtefaelle"),

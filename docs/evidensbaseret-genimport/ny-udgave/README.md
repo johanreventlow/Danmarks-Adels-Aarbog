@@ -29,10 +29,38 @@ af prods base prøves af `tests/sql/test-klassisk-import-upgrade.sh`.
   databaseændringen, kontrollerer den de gamle funktioner og lægger blokken `klassisk-import` i; har kopien den, kontrolleres den. Den stopper, når et
   menneske skal svare; samme kommando fortsætter. Den bygger på 7b's `importstart.py`, som ikke er ændret.
   `opret-import.sql` registrerer profilerne og opretter importen.
+  Med `--facit` udgives kopien, og det prøves, hvad gæst og medlem kan se. Derefter skrives `<bogfil>-facit.json`: antal, tider og summer, som den
+  rigtige import skal ramme. Projektejeren skal først have godkendt dødslisten og de tekster, der kan nævne en levende.
+- `tools/ny-udgave/bogstart.py`: fører bogen ind i databasen, som facit siger, med et ja ved hvert skrivetrin og `skjul` og `fortryd` som vejen tilbage.
+  Skrivning i prod er lukket med konstanten `PROD_SKRIVNING_TILLADT`, til projektejeren åbner den. Fælles kode med prøveimporten ligger i `bogimport.py`.
 - `tools/ny-udgave/udelukkede-navne.sql` og `udelukkede-synlighed.sql`: persondatatjekkene før og efter aktivering (spec afsnit 7). De viser kun antal og navne på tabeller og funktioner.
   Synlighedstjekket finder selv tabellerne i kataloget og stopper, hvis der er kommet en ny læserfunktion til. Navnetjekkets `skal_ses` er tekster, hvor
   fornavnet også er personens eget; dem skal et menneske se på.
 - `tests/sql/test-ny-udgave-proeveimport.py`: samme bog gennem `proeveimport.py`, med stop og genoptagelse. Køres med `--fuld`, i en base med og en uden blokken.
+- `tests/sql/test-ny-udgave-bogstart.py`: en lidt større opdigtet bog fra prøve og facit til `bogstart.py` på en anden kopi, med afbrydelser i hvert trin,
+  udgivelse, skjul og fortrydelse. Køres med `--fuld`. Værnene uden database er `test_bogstart.py` og `test_bogstart_bundet.py` i skillens scripts.
 - `tests/sql/test-ny-udgave-kaede.py`: en opdigtet bog fra korrekturlæst tekst til skrevet import gennem den rigtige driver, derefter
   aktivering, skjul og fortrydelse. Køres med `--fuld`.
 - `tests/sql/test-ny-udgave-klassisk.sql`: egne tests med opdigtede data. Uden de nye profilvalg skal alt være uændret. Køres også i CI.
+
+## En bog ind i databasen med bogstart.py
+
+Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen og kræver `--jeg-mener-det`; i prod spørger programmet også ved terminalen.
+
+1. Kør `proeveimport.py … --facit` på en frisk kopi. Facit skal reviewes og committes ved bogfilen. Filen siger ikke, hvem der kan leve.
+2. `bogstart.py prod klargoer --bog <bogfil> --opsaetning <opsætning> --kopi <kopiens navn>` kopierer kilder og svar til bogens private mappe.
+3. `bogstart.py prod --foer --bog <bogfil>`: kode, kilder, databasens funktioner, sikkerhedskopi og forbindelse. Læser kun.
+4. `opret`, `kilder`, `laesning`, `placering`, `kandidater`, `personer`, `aegtefaeller`, `familier`, ét kald ad gangen. Bliver et trin afbrudt, køres samme kommando igen;
+   det, der er skrevet, skrives ikke igen. Importen er skjult for alle læsere.
+5. Gennemsyn i Redaktionen, og derefter `udgiv`. Den kører selv `kontrol` først.
+
+Afviger noget fra facit, stopper programmet, og der findes intet svar, der får det videre: vis linjerne, find årsagen, og gentag prøveimporten. `skjul` og derefter
+`fortryd` er vejen tilbage i 14 dage fra udgivelsen. De kræver hverken facit, kilder eller svar, kun den rigtige base, den rigtige import og et ja.
+Ret intet på importens personer før gennemsynet er slut: en redaktionel ændring lukker for fortrydelsen.
+
+**Når skjul bliver afvist.** Databasen afviser at skjule en biografi, som en redaktør har udgivet på ny (`IMPORT_SKJUL_NARRATIV_AENDRET`), eller en person, der er ændret, mens
+biografien er udgivet, fx sat til nulevende (`NARRATIVE_PUBLICATION_EVENT_STATE_DRIFT`). Intet er da skjult. Gør sådan:
+
+1. Er en af personerne nulevende, så slå straks »Levende« til på personen i Redaktionen. Så kan gæster hverken se personen eller biografien.
+2. Personernes adresser står i filen, som linjen nævner. Åbn hver af dem i Redaktionen, og tryk »Træk publicering tilbage« ved biografien fra bogen.
+3. Kør `skjul` igen. Den skal slutte med `OK skjul`. Importen kan nu skjules, men ikke længere fortrydes.
