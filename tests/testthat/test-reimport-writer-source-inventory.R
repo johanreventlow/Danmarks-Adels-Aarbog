@@ -579,6 +579,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # generic_invariant: private.tillaeg_maal_kontroller (#883) skriver intet; {3} er formen af en uuid. tillaeg_tilstand#2 er 5b's udgave med $3 som
   # bindeparameter. creation_import_tabelklasse og person_purge_undtagelser defineres igen i blokken tillaeg-kerne; tallet står i begrundelser
   # (»invariant 1, … pkt. 3«) og kommentarer — intet af det er et source_id.
+  # generic_invariant: private.tillaeg_trin_godkendelse og private.tillaeg_trin_accept (#883): formen af en uuid; private.tillaeg_trin: dispatchtabellens nummer.
   forventet <- list(
     "l1a-schema" = c("l1a-schema/private.record_placement_plan#1/integer_3/001",
                      "l1a-schema/private.sted_kerneord#1/integer_3/001",
@@ -624,7 +625,10 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      "l1a-schema/private.person_purge_undtagelser#1/integer_3/011",
                      "l1a-schema/private.person_purge_undtagelser#1/integer_3/012",
                      "l1a-schema/private.person_purge_undtagelser#1/integer_3/013",
-                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/014"),
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/014",
+                     "l1a-schema/private.tillaeg_trin_godkendelse#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_trin_accept#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_trin#1/integer_3/001"),
     "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
                         "l1a-migration/private.record_placement_plan#1/integer_3/001"))
