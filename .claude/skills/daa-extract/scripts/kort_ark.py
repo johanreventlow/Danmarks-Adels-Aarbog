@@ -210,6 +210,15 @@ class _Bygger:
             ud.append(f"{hvad}. " + ("Begrundelsen vises ikke." if e["praedikat"] in ("vielse_konfidens", "aegteskab") and skjult else e["begrundelse"]))
         return ud
 
+    def erklaeringer_paa_tvaers(self) -> str:
+        """Summen af erklæringerne uden importens eget id: en vielses nøgle er »<id bundet til importen>#<sum af bogens ord>«, så den er en anden i hver base. Posterne og bogens
+        ord er de samme. Kan to af importens vielser ikke skelnes uden id'et, beholdes nøglen, og så gælder svaret kun i samme base."""
+        faelles = lambda v: [v["poster"], v["noegle"].partition("#")[2]]  # noqa: E731
+        alle = self.u["noegler"]["vielser"]
+        antal = Counter(_kanonisk(faelles(v)) for v in alle)
+        stabil = {v["noegle"]: faelles(v) for v in alle if antal[_kanonisk(faelles(v))] == 1}
+        return _sha(sorted(({**e, "record_key": stabil.get(e["record_key"], e["record_key"])} for e in self.k["erklaeringer"]), key=_kanonisk))
+
     def navn(self, persona: str) -> "str | None":
         if self.er_skjult(persona):
             return bv.NAVN
@@ -585,7 +594,7 @@ def byg_ark(kilder: dict, *, opdigtet: bool = False) -> dict:
     try:
         bygger = _Bygger(kilder)
         kort, grupper, personer, klynger, par = bygger.byg()
-        erklaeret = {"erklaeringer": {"linjer": bygger.erklaeringer(), "sha256": _sha(kilder["erklaeringer"])}} if kilder.get("erklaeringer") else {}
+        erklaeret = {"erklaeringer": {"linjer": bygger.erklaeringer(), "sha256": _sha(kilder["erklaeringer"]), "paa_tvaers_sha256": bygger.erklaeringer_paa_tvaers()}} if kilder.get("erklaeringer") else {}
     except (kg.GateFejl, bim.ManifestFejl) as fejl:
         raise ArkFejl(fejl.kode, "kædens filer kan ikke læses som kort") from None
     antal = Counter(q["id"] for k in kort for q in k["spoergsmaal"])
@@ -918,7 +927,8 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
     if erklaeringer or "erklaeringer" in aktuelt:
         # Erklæringerne er ikke svar: den, der svarede, skal have set dem i mindst ét af arkene.
         _krav(erklaeringer and _sha(erklaeringer) == aktuelt.get("erklaeringer", {}).get("sha256"), "ARK_ERKLAERINGER_AFVIGER", "erklæringerne er ikke det aktuelle arks")
-        _krav(any(ark.get("erklaeringer") == aktuelt["erklaeringer"] for ark, _ in runder), "ARK_ERKLAERINGER_IKKE_VIST", "intet af de besvarede ark viser disse erklæringer")
+        vist_som = lambda ark: {x: v for x, v in (ark.get("erklaeringer") or {}).items() if x != "sha256"}  # noqa: E731
+        _krav(any(vist_som(ark) == vist_som(aktuelt) for ark, _ in runder), "ARK_ERKLAERINGER_IKKE_VIST", "intet af de besvarede ark viser disse erklæringer")
         for e in erklaeringer:
             tilfoej({"record_key": e["record_key"], "praedikat": e["praedikat"], "klasse": "disposition"}, e["valg"],
                     input_sha256(kg.KORT_ART, {"art": e["praedikat"], "noegle": e["record_key"]}), e["begrundelse"])

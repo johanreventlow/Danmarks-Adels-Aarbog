@@ -511,6 +511,30 @@ def test_en_vielse_hos_en_skjult_person_kan_erklaeres_uden_at_vise_hende():
         ka.byg_ark(k)
 
 
+def test_en_erklaeret_vielse_er_set_ogsaa_i_en_anden_base():
+    """Vielsens nøgle begynder med et id, der er bundet til importen.  Svaret fra prøven skal gælde i den rigtige import, men kun om samme vielse med samme ord."""
+    def base(navn, sum_="a" * 64, tvilling=False):
+        k = _kilder()
+        v = next(v for v in k["godkendelse"]["noegler"]["vielser"] if len(v["poster"]) == 1)
+        k = json.loads(json.dumps(k).replace(v["noegle"], f"{navn}#{sum_}"))
+        if tvilling:
+            alle = k["godkendelse"]["noegler"]["vielser"]
+            alle.append({**next(x for x in alle if x["noegle"].startswith(navn)), "noegle": f"{navn}-2#{sum_}"})
+        k["erklaeringer"] = [_erklaer(f"{navn}#{sum_}", "uden_navn", "Navnet har en titel i sig.", praedikat="aegteskab")]
+        return ka.byg_ark(k), k["erklaeringer"]
+
+    def brug(fra, til, **valg):
+        return ka.pakke_af_svar([(fra[0], tk.svarfil(fra[0], tk.alle(fra[0]), tk.GRP(fra[0])))], aktuelt=til[0], erklaeringer=til[1], **valg)[0]
+    proeve, rigtig = base("proeve"), base("rigtig")
+    assert proeve[0]["erklaeringer"]["sha256"] != rigtig[0]["erklaeringer"]["sha256"]
+    assert [a["noegle"]["record_key"] for a in brug(proeve, rigtig)["afgoerelser"] if a["valg"] == "uden_navn"] == ["rigtig#" + "a" * 64]
+    # andre ord, eller to ens vielser hos samme person: arket siger det samme, men det er ikke set
+    for andet in (base("rigtig", "b" * 64), base("rigtig", tvilling=True)):
+        assert andet[0]["erklaeringer"]["linjer"] == proeve[0]["erklaeringer"]["linjer"]
+        with pytest.raises(ka.ArkFejl, match="ARK_ERKLAERINGER_IKKE_VIST"):
+            brug(proeve, andet, delvist=True)
+
+
 def test_filen_med_erklaeringer(tmp_path):
     f = tmp_path / "e.json"
     f.write_text(json.dumps([_erklaer("II-8", "post:I-3"), _erklaer(VIELSE, "formodet", praedikat="vielse_konfidens")]), encoding="utf-8")
