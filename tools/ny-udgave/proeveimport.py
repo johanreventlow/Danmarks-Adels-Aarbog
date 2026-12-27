@@ -16,7 +16,8 @@ Opsætningen er en privat fil; stierne er relative til den:
   `ikke_par` er børn, hvis forælder efter bogens opstilling er forkert; programmet svarer på netop den ene afvigelse, krydstjekket har for barnet.
   Barnet får da ingen forælder i importen; den rigtige kan ikke erklæres samtidig, men sættes i Redaktionen efter udgivelsen.
   `medlem` er id'et på en testkonto uden særlige rettigheder (kræves af --facit), og `aftalt_tid` {trin: sekunder} er de trin, der må tage over 5 minutter.
-  `opdeling` er til den fortløbende form og gives videre til bogens profiler.  `par`, `ikke_par`, `erklaeringer` og `opdeling` kan udelades.
+  `kun_henvisning` er de børn i `ikke_par`, hvor kun den trykte henvisning er forkert: barnet beholder den forælder, bogens opstilling giver, og det kontrolleres.
+  `opdeling` er til den fortløbende form og gives videre til bogens profiler.  `par`, `ikke_par`, `kun_henvisning`, `erklaeringer` og `opdeling` kan udelades.
 
 --facit skriver <bogfil>-facit.json, som bogstart.py sammenligner den rigtige import med.  Dødslisten og de tekster, der kan nævne en levende, skal først
 være godkendt; programmet siger, hvilke filer det gælder.
@@ -147,7 +148,9 @@ class Proeve(Bogimport):
 
     def ark_uden_erklaeringerne(self) -> bool:
         e = self.erklaeringer()
-        viste = laes(kort_ark.kilde_mappe(self.runder()[-1], True) / "ark-kilder.json").get("erklaeringer") or []
+        ark = self.runder()[-1]
+        privat = kort_ark.kilde_mappe(ark, True) / "ark-kilder.json"   # skjuler arket ingen poster, ligger kilderne i arkets egen mappe
+        viste = laes(privat if privat.is_file() else ark / "ark-kilder.json").get("erklaeringer") or []
         return sorted(map(kort_ark._kanonisk, laes(e) if e else [])) != sorted(map(kort_ark._kanonisk, viste))
 
     def besvar(self, ark: Path) -> None:

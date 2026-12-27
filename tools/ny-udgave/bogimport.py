@@ -596,7 +596,9 @@ class Bogimport(ims.Importstart):
         poster = segment_flok.segmenter(self.fil("verificeret").read_text(encoding="utf-8"), **(self.o.get("opdeling") or {}))["poster"]
         rk = {a: f"{n['linje']}-{n['nr_label']}" for a, n in flok_s1.noegler([p["adresse"] for p in poster], slaegtskode=self.bog["slaegtskode"]).items()}
         ventet = {rk[p["adresse"]]: rk[p["foraelder"]] for p in poster if p["foraelder"]} | {b: f for b, f, *_ in self.o.get("par") or []}
-        for b, *_ in self.o.get("ikke_par") or []:
+        afvist, kun = {b for b, *_ in self.o.get("ikke_par") or []}, set(self.o.get("kun_henvisning") or [])
+        krav(kun <= afvist, "PROEVE_KUN_HENVISNING", f"kun_henvisning nævner børn, der ikke står i ikke_par: {', '.join(sorted(kun - afvist)[:20])}")
+        for b in afvist - kun:
             ventet.pop(b, None)   # og barnet må da ikke stå i nogen familie
         overskrift = {rk[p["adresse"]]: p["aegteskab"] for p in poster}
         fundet: dict = {}
@@ -620,7 +622,9 @@ class Bogimport(ims.Importstart):
         sidste = lambda navn: "".join(c for c in navn.split()[-1].casefold() if c.isalpha()) if navn and navn.split() else ""  # noqa: E731
         med = {b: re.search(r"(?:med|m\.) (.+)", o) for b, o in overskrift.items() if o}
         krav(all(med.values()), "PROEVE_OVERSKRIFT_UKENDT", f"{sum(m is None for m in med.values())} ægteskabsoverskrifter nævner ingen ægtefælle")
-        anden = sorted(b for b, m in med.items() if b not in ene and sidste(m[1]) not in {sidste(n) for n in fundet[b][0]["aegtefaeller"]})
+        # Er den anden forælder også af slægten, har den sin egen post, og navnet står dér.
+        andre = lambda b: [*fundet[b][0]["aegtefaeller"], *(n for rk_, n in fundet[b][0]["postnavne"].items() if rk_ != ventet[b])]  # noqa: E731
+        anden = sorted(b for b, m in med.items() if b not in ene and sidste(m[1]) not in {sidste(n) for n in andre(b)})
         krav(not anden, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet, men {len(anden)} børn står hos en anden end den, overskriften nævner: {', '.join(anden[:20])}")
         print(f"OK ægteskabsoverskrifter: {len(med.keys() - set(ene))} af {len(med)} børn står hos den, overskriften nævner")
         print(f"OK forbindelser: {len(ventet)} børn har bogens forælder, og {len(ventet) - len(ene)} har også den anden; uden den anden: {', '.join(ene) or 'ingen'}")
