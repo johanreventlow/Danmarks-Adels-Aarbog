@@ -25,6 +25,7 @@ INSERT INTO laeser VALUES
   ('private.decide_interpretation_core','redaktion',0,''),
   ('private.ensure_reimport_source_evidence','genkoersel',0,''),
   ('private.family_create_payload_ok','kald',1,'børneklausulens sted og vielsens nøgle er dækket i hændelsen; formkontrollen bruges kun på et nyt manifest'),
+  ('private.family_event_binding_ok','andet',0,'krogen i assertion_binding_current, som prøves; fixturen har ingen binding til en vielse, så svaret ville altid være nej. Reglen selv, også på dækket tekst, prøves i test-tillaeg-binding.sql'),
   ('private.family_marriage_payload_ok','kald',0,''),
   ('private.foraelder_vielser','kald',0,''),
   ('private.helpost_text_current','kald',0,''),

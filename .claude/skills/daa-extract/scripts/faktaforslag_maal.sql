@@ -35,6 +35,8 @@ maal0 AS (
     JOIN private.interpretation_promotion_rule_current pr
       ON pr.predicate = f.predicate AND pr.interpretation_kind = f.interpretation_kind
      AND pr.target_type = 'assertion' AND pr.status = 'active'
+     -- #883: erhverv, vielse og skilsmisse hører til tillægskernen; et gammelt forslag får ikke et mål af dem.
+     AND pr.expected_fact_type IN ('navn','tilnavn','titel','fødsel','død')
     LEFT JOIN private.interpretation_predicate_promotable pp
       ON pp.predicate = f.predicate AND pp.interpretation_kind = f.interpretation_kind
     JOIN public.fact ft ON ft.subjekt_type = 'person' AND ft.subjekt_id = f.person_id

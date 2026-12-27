@@ -2,8 +2,9 @@
 # Tillægskernen (#883) på friske baser. Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
 #   bash tests/sql/test-tillaeg-kerne.sh <database-præfiks>
 # 1) To baser med samme data, men hver sin sortering (serverens egen og ICU på dansk), skal give samme kontrolsum: et ark laves på en kopi
-#    og efterprøves i prod. 2) Grupperne i test-tillaeg-kerne.sql på den første base.
-# Baserne bevares til inspektion: <præfiks>_libc · <præfiks>_icu.
+#    og efterprøves i prod. 2) Gruppen udsnit i begge og i en tredje base med C: ordgrænserne må ikke afhænge af sorteringen. 3) De øvrige grupper i
+#    test-tillaeg-kerne.sql på den første base.
+# Baserne bevares til inspektion: <præfiks>_libc · <præfiks>_icu · <præfiks>_c.
 set -euo pipefail
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_KERNE_FAIL: $1" >&2; exit 1; }
@@ -24,10 +25,11 @@ sortering() { q "$1" -At -c "SELECT string_agg(x, '' ORDER BY x) FROM unnest(ARR
 kontrolsum() {
   q "$1" -At -v gruppe=sum -f tests/sql/test-tillaeg-kerne.sql 2> "$tmp/sum.log" | grep -E '^SUM [0-9a-f]{64}$' || { tail -5 "$tmp/sum.log" >&2; fail "ingen sum fra $1"; }
 }
-a="${name}_libc"; b="${name}_icu"
+a="${name}_libc"; b="${name}_icu"; c="${name}_c"
 byg "$a" & pid=$!
+byg "$c" -T template0 --locale=C & pid_c=$!
 byg "$b" -T template0 --locale-provider=icu --icu-locale=da-DK --locale=C
-wait "$pid" || fail "$a kunne ikke bygges"
+wait "$pid" || fail "$a kunne ikke bygges"; wait "$pid_c" || fail "$c kunne ikke bygges"
 
 # Summen først: id'erne er kun ens, mens ingen anden prøve har brugt basernes tællere.
 [ "$(sortering "$a")" != "$(sortering "$b")" ] || fail "de to baser sorterer ens; prøven beviser intet"
@@ -35,8 +37,11 @@ sum_a=$(kontrolsum "$a"); sum_b=$(kontrolsum "$b")
 [ -n "$sum_a" ] && [ "$sum_a" = "$sum_b" ] || fail "kontrolsummen afhænger af basens sortering"
 echo "OK 1 samme kontrolsum i to baser med hver sin sortering"
 
-for gruppe in status; do
-  q "$a" -v gruppe="$gruppe" -f tests/sql/test-tillaeg-kerne.sql > "$tmp/$gruppe.log" 2>&1 || { tail -8 "$tmp/$gruppe.log" >&2; fail "gruppen $gruppe er rød"; }
-  grep -E "^OK tillaeg-kerne: $gruppe \([0-9]+\)$" "$tmp/$gruppe.log" || fail "gruppen $gruppe nåede ikke til enden"
-done
+gruppe_ok() {  # <base> <gruppe>
+  q "$1" -v gruppe="$2" -f tests/sql/test-tillaeg-kerne.sql > "$tmp/gruppe.log" 2>&1 || { tail -8 "$tmp/gruppe.log" >&2; fail "gruppen $2 er rød i $1"; }
+  grep -E "^OK tillaeg-kerne: $2 \([0-9]+\)$" "$tmp/gruppe.log" || fail "gruppen $2 nåede ikke til enden i $1"
+}
+for base in "$a" "$b" "$c"; do gruppe_ok "$base" udsnit; done
+echo "OK 2 samme udsnit i tre baser med hver sin sortering"
+for gruppe in status; do gruppe_ok "$a" "$gruppe"; done
 echo "OK test-tillaeg-kerne"

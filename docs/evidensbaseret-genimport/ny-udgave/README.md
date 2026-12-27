@@ -20,7 +20,7 @@ python3 tools/ny-udgave/proev_udkast.py
 ```
 
 Med `--fuld` køres også CI's importtests, `db-verify.sql`, udvælgerne, hele kæden gennem driveren og prøveimporten (kræver npm og R). Selve opgraderingen
-af prods base prøves af `tests/sql/test-klassisk-import-upgrade.sh`.
+af prods base blev prøvet af `tests/sql/test-klassisk-import-upgrade.sh`, der er pensioneret, efter at blokken kom i prod (§128).
 
 - `tools/ny-udgave/opret-kilde.sql`: opretter en ny udgave som selvstændig kilde.
 - `tools/ny-udgave/opret-relationsprofil.sql`: siger, hvordan kildens ægteskaber læses (efter kilderækken og databaseændringerne).
