@@ -9,6 +9,7 @@ grundlaget og ligger lokalt.  `references/model-leverandoerer.json` låser liste
 leverandør kilden er åben for, og hvilke kørselsmanifester projektejerens ja gælder.
 
 Har projektejeren tilladt alle kildens poster, står datoen dér som `alle_poster`.  Uden den udelukkes mulige nulevende altid.
+Jaet gælder kun Claude: er kilden også åben for en anden leverandør, afvises listen.
 
 `kontroller` kaldes umiddelbart før hvert modelkald, også for poster, der var tilladt, da listen blev dannet.
 """
@@ -161,7 +162,7 @@ def _kilde(liste: dict, leverandoerer: dict, kilde: str, leverandoer: str) -> di
             or (len(liste["tilladte"]), len(liste["udelukkede"])) != (k["antal_tilladte"], k["antal_udelukkede"]):
         raise TilladelseFejl("MODEL_LISTE_AFVIGER")
     if any(t["grundlag"] not in _EGNE_GRUNDE | {"projektejer"} for t in liste["tilladte"]) \
-            and not (alle_poster_tilladt(leverandoerer, kilde) and liste["udelukkede"] == []):
+            and not (alle_poster_tilladt(leverandoerer, kilde) and liste["udelukkede"] == [] and k["leverandoerer"] == ["anthropic"]):
         raise TilladelseFejl("MODEL_ALLE_POSTER_IKKE_GODKENDT")
     return k
 

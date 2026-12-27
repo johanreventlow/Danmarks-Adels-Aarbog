@@ -81,6 +81,9 @@ def test_alle_poster_kun_for_en_kilde_projektejeren_har_aabnet():
         assert not mt.alle_poster_tilladt(lev(liste, **forkert), KILDE)
         assert kode(kontrol, liste, lev(liste, **forkert)) == "MODEL_ALLE_POSTER_IKKE_GODKENDT"
     assert not mt.alle_poster_tilladt(lev(liste, alle_poster="2026-01-01"), "anden")
+    flere = lev(liste, alle_poster="2026-01-01")
+    flere["kilder"][KILDE]["leverandoerer"] = ["anthropic", "anden"]
+    assert kode(kontrol, liste, flere) == "MODEL_ALLE_POSTER_IKKE_GODKENDT"
     blandet = {**liste, "tilladte": liste["tilladte"][1:], "udelukkede": [{k: v for k, v in liste["tilladte"][0].items() if k != "grundlag"}]}
     blandet["liste_sha256"] = mt.liste_sha256(blandet)
     noegle, tekst = next((p["record_key"], p["tekst"]) for p in POSTER if p["record_key"] != blandet["udelukkede"][0]["record_key"])
