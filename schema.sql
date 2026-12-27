@@ -43675,8 +43675,10 @@ BEGIN
 
   -- En ældre accept kan genbruges af accepttrinnet. Hændelsen skal stadig høre til denne udgivelse og pege på denne version.
   IF v_forslag.status IS DISTINCT FROM 'accepted' OR NOT EXISTS (
-    SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id
-    WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.begin_xid=v_bevis.xid
+    -- Batchene som liste: så slås hændelsen op på sin entydige nøgle, også når planen er lagt, før tabellen voksede.
+    SELECT 1 FROM private.reimport_event e
+    WHERE e.batch_id=ANY(ARRAY(SELECT c.batch_id FROM private.creation_import_batch c
+        WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.begin_xid=v_bevis.xid))
       AND e.element_id='tillaeg:accept:'||p_noegle AND e.operation='tillaeg' AND e.payload->>'trin'='accept'
       AND e.payload#>'{result_receipt,interpretation_id}'=to_jsonb(v_forslag.id)
   ) THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_IKKE_ACCEPTERET'; END IF;
