@@ -16,8 +16,8 @@ Blokken `klassisk-import` gør databasen klar til at importere en ældre, klassi
 
 ## Udrulning
 
-Kræver projektejerens ja, grøn CI, og at blokken er bygget på den SQL, prod har **nu**: `PROD_SQL` i `tests/sql/test-klassisk-import-upgrade.sh` (main efter #940).
-Blokkene `bogtekst-sletning` (§124) og `slaegtsmedlem-uden-linje` (§125) er i prod siden 26/12 og er med i den SQL.
+Kræver projektejerens ja, grøn CI, og at blokken er bygget på den SQL, prod har **nu**: `PROD_SQL` i `tests/sql/test-klassisk-import-upgrade.sh` (main efter #958).
+Blokkene `bogtekst-sletning` (§124), `slaegtsmedlem-uden-linje` (§125) og `vielse-tekst` (§126) er i prod og er med i den SQL.
 Er der kommet en anden blok i prod siden, så flet den ind, ret `PROD_SQL`, kør `python3 tools/klassisk-import-ddl/synk.py` og hele
 opgraderingstesten igen, og lad ændringen godkende.
 
