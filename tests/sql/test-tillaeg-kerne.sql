@@ -3746,6 +3746,8 @@ SELECT pg_temp.tv_ok('en bibemærkning i en anden bogpost gør ikke posten tvety
       WHERE i.status='accepted' AND i.source_id=-990061 AND p.nr=97601$q$,
     $q$SELECT side='971' FROM public.citation WHERE id=($1->>'citation_id')::bigint$q$),
   -- Dubletkontrollen må kun ramme det samme par og den samme hændelse.
+  pg_temp.tv_ok('en person med samme nummer som familien har en vielse',$q$
+    INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) SELECT 'person',family_id,'vielse' FROM public.family_member WHERE person_id=-97601 AND rolle='partner'$q$),
   pg_temp.tv_ok('dubletten er skilt, men har ingen vielse',pg_temp.tv_dublet('skilsmisse',97601,97602)),
   pg_temp.tv_ok('personens dublet er gift med en anden',pg_temp.tv_dublet('vielse',97601,97606)),
   pg_temp.tv_ok('ægtefællens dublet er gift med en anden',pg_temp.tv_dublet('vielse',97606,97602)),
