@@ -524,8 +524,8 @@ INSERT INTO bogtekst_test.trin(navn) VALUES ('andres_raekker_og_maerker');
 COMMIT;
 
 -- Trin 6: et tillæg skriver et erhverv på A fra en del af den første klausul. Ældre B1-baser har endnu ingen tillægskerne.
-SELECT to_regprocedure('private.tillaeg_fakta_flere()') IS NOT NULL AS bt_faktum gset
-if :bt_faktum
+SELECT to_regprocedure('private.tillaeg_fakta_flere()') IS NOT NULL AS bt_faktum \gset
+\if :bt_faktum
 BEGIN;
 SET LOCAL request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
 DO $tillaeg_forbered$
@@ -590,5 +590,5 @@ END $tillaeg_udgiv$;
 UPDATE private.creation_import SET publiceret_at=bogtekst_test.tekst('liste2_udgivet_at')::timestamptz WHERE id=bogtekst_test.uid('import_udgivet');
 INSERT INTO bogtekst_test.trin(navn) VALUES ('faktum_tillaeg');
 COMMIT;
-endif
-echo BOGTEKST_FIXTUR_OK
+\endif
+\echo BOGTEKST_FIXTUR_OK
