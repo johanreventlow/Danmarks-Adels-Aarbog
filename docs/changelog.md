@@ -7,6 +7,13 @@ Databaseændring, **ikke i prod endnu**. Reglerne for import af en ældre, klass
 
 - Blok `klassisk-import`; [runbook](runbooks/2026-12-26-klassisk-import-ddl.md). Blokken ændrer ingen data og kan rulles tilbage, til en import har brugt den.
 
+## 2026-12-26 — Kontrolsum over det, et tillæg bygger på (#883, opgave 5a)
+
+Første del af kernen til »tillæg«, hvor en ny liste skal kunne føje oplysninger til personer, siden allerede kender. Databasen kan nu regne en kontrolsum
+over netop de personer, familier, godser og oplysninger, et godkendt ark rører. Har nogen rettet noget imellem godkendelse og udgivelse, er summen en anden.
+To funktioner, der kun læser, og kun for redaktionen. Ingen synlig ændring. Blok `tillaeg-status`; i prod 2026-12-27 ([§127](database-historik.md),
+[runbook](runbooks/2026-12-26-tillaegskerne-ddl.md)).
+
 ## 2026-12-26 — Fri tekst på en vielse følger hele familien (#883)
 
 Er et barn skjult, ser gæster og medlemmer forældrenes vielse og skilsmisse med dato og sted. Al anden tekst på vielsen, fx en bemærkning ved datoen eller en gade
