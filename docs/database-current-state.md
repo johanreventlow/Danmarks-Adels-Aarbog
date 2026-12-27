@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118. Seneste ændring: [§123](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118. Seneste ændring: [§126](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -22,24 +22,27 @@
 | Tekster | 1.382 narrativer (målt 2026-12-26), 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier (bindinger, hændelser og historier målt 2026-12-24) |
 | Steder og godser | 924 steder, 450 godser |
 | Medier | 217, alle `klar`; bucketen `media` er privat |
-| Ændringslog | 7.159 ændringssæt, 33.035 ændringshændelser (målt 2026-12-26) |
+| Ændringslog | 7.181 ændringssæt, 33.083 ændringshændelser (målt 2026-12-27) |
 | Import af nye slægter (7b) | 1 import, udgivet 2026-12-26 (§116; målt 2026-12-26). Den kan skjules og udgives igen, men ikke fortrydes |
 | Narrativkontrakt | version 2 |
 | Base | PostgreSQL 17.6, 152 MB, Supabase, EU |
 
 ## Adgang
 
-- **Alle 45 tabeller i `public` har RLS**, med 89 politikker. De 73 tabeller i `private` er til databasens egne funktioner.
+- **Alle 45 tabeller i `public` har RLS**, med 89 politikker. De 75 tabeller i `private` (73 målt 2026-12-24 og to fra §124) er til databasens egne funktioner.
 - **Gæster (`anon`) kan kun læse.** Den eneste tabel, en indlogget kan skrive direkte i, er `bookmark`.
-- **Redaktionen skriver gennem `red_*`-funktioner,** som selv tjekker rollen `redaktion`. 221 af de 237 kan kaldes af indloggede. Undtagelsen er
+- **Redaktionen skriver gennem `red_*`-funktioner,** som selv tjekker rollen `redaktion`. 221 af de 237 kunne kaldes af indloggede 2026-12-24; siden er flere kommet til (§119, §123, §124). Undtagelsen er
   `red_suggest`: den kræver kun login og lægger et forslag til redaktionen. Redaktionen kan desuden skrive filer direkte i bucketen `media`.
 - **En indlogget uden rollen `redaktion` ser det samme som en gæst,** plus sine egne bogmærker, forslag og profil. Medlemsadgang med samtykke er ikke bygget; der findes ingen
   samtykkekolonne.
 - **Fakta, der er trukket tilbage, læses kun af redaktionen** (17 fakta, §115).
 - **En person, som en trykt årbogs spor peger på, kan ikke slettes med fortrydelse,** kun med »Slet helt« (`private.person_slet_spaerring`, §122).
 - **En familie med `type = 'ugift union'` vises som »uden for ægteskab«,** ikke som ægtefæller. Redaktøren sætter den med `red_set_familie_type` (§123).
-- **Vielse og skilsmisse ses, når begge ægtefæller må ses,** også når et barn er skjult (§121). Kilde og note ses kun, når hele familien må ses.
-- **24 funktioner kan kaldes af gæster.** Listen vogtes af verify-enheden `c1` i `db-verify.sql`.
+- **Bogens tekst om en person, der slettes helt, kan dækkes** i kilder, der står i `private.bogtekst_sletbar`. Ingen kilde står der endnu (§124).
+- **Vielse og skilsmisse ses, når begge ægtefæller må ses,** også når et barn er skjult (§121). Kilde, note og al tekst, der ikke er
+  en ren dato eller stedet, ses kun, når hele familien må ses (§126).
+- **Medlemmer af en slægt uden linje kan læses af gæster** gennem `public_slaegtsmedlemmer_uden_linje`, når personen selv må ses (§125).
+- **25 funktioner kan kaldes af gæster.** Listen vogtes af verify-enheden `c1` i `db-verify.sql`.
 - **Tidsgrænser pr. kald:** gæst 3 sekunder, indlogget 8 sekunder.
 - **Supabases sikkerhedsråd:** ingen fejl. Tre slags advarsler: `SECURITY DEFINER`-funktioner, som gæster kan kalde, det samme for
   indloggede, og at kontrollen mod lækkede adgangskoder er slået fra.
@@ -92,6 +95,7 @@ Enhver ændring kræver projektejerens ja til netop den ændring.
    Ældre scripts, der allerede har kørt, ændres ikke.
 5. **Hold generalprøve på en lokal kopi,** gendannet fra `udpak` af netop den kopi: blokken på, tilbage og på igen. Fjern alle `PG*`-variabler først, så
    kopien ikke havner på Supabase-serveren. Slet den udpakkede mappe og den lokale base bagefter.
+   Prod kan låse hårdere og være langsommere end kopien: `DROP TRIGGER IF EXISTS` på en eksisterende tabel låste læserne ude i §124, men ikke i generalprøven.
 6. **Tjek igen lige før kørslen,** at databasens SQL på `main` er uændret. At intet er gemt i prod siden kopien, tjekker `kraev-frisk`.
 7. **Få projektejerens ja,** og kør før-kontrol, blok og verify i én transaktion. Fejler et led, rulles alt tilbage. **Ryger forbindelsen, er
    udfaldet ukendt:** kør den læsende kontrol, og find ud af, om ændringen er gemt, før noget gentages.

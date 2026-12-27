@@ -13790,7 +13790,7 @@ BEGIN
     ('public_person_bio_source_versions(bigint[])'), ('public_person_bio_source_versions_v2(bigint[])'),
     ('public_person_facts(bigint[])'), ('public_person_koordinater_for(bigint[])'), ('public_person_kreds(bigint)'),
     ('public_person_source_coordinates()'),
-    ('public_person_source_coordinates_samlet()'), ('public_slaegt_familier()'), ('public_slaegt_personer()'), ('side_trykt(citation)'), ('slaegtsnavn_normaliser(text)'),
+    ('public_person_source_coordinates_samlet()'), ('public_slaegt_familier()'), ('public_slaegt_personer()'), ('public_slaegtsmedlemmer_uden_linje(bigint[])'), ('side_trykt(citation)'), ('slaegtsnavn_normaliser(text)'),
     ('slaegtsnavn_suffiks_match(text, text)'), ('source_trykt_side(bigint, text)')),
   forventet(l) AS (
     SELECT r||':'||fn FROM begge, (VALUES ('anon'), ('authenticated')) v(r)
@@ -15709,7 +15709,8 @@ BEGIN
                 WHERE c.oid = v_rel AND x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole)) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % har tabelrettigheder til klientroller (kun kolonne-SELECT ventet)', v_navn;
     END IF;
-    -- Læsning (Task 2): præcis de udleverede kolonner og præcis én SELECT-politik for anon + authenticated, der korrelerer mod fact.
+    -- Læsning (Task 2): præcis de udleverede kolonner og præcis én SELECT-politik for anon + authenticated, der korrelerer mod fact. fact_stedform har
+    -- desuden redaktion_read (blokken vielse-tekst), hvis udtryk enheden vielse-tekst låser.
     IF (SELECT string_agg(DISTINCT a.attname || ':' || x.grantee::regrole::text || ':' || x.privilege_type, ',' ORDER BY a.attname || ':' || x.grantee::regrole::text || ':' || x.privilege_type)
           FROM pg_attribute a, aclexplode(a.attacl) x
          WHERE a.attrelid = v_rel AND a.attnum > 0 AND NOT a.attisdropped AND x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole))
@@ -15718,15 +15719,15 @@ BEGIN
             ELSE 'fact_id:anon:SELECT,fact_id:authenticated:SELECT,navneform_id:anon:SELECT,navneform_id:authenticated:SELECT' END) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — kolonnerettighederne på % er forkerte (kun SELECT på de udleverede kolonner)', v_navn;
     END IF;
-    IF (SELECT count(*) FROM pg_policy p WHERE p.polrelid = v_rel) <> 1
+    IF (SELECT count(*) FROM pg_policy p WHERE p.polrelid = v_rel AND NOT (v_navn = 'fact_stedform' AND p.polname = 'redaktion_read')) <> 1
        OR NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = v_rel AND p.polname = v_navn || '_laes' AND p.polcmd = 'r'
                          AND p.polroles @> ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid] AND cardinality(p.polroles) = 2
                          AND regexp_replace(regexp_replace(pg_get_expr(p.polqual, p.polrelid), 'public\.', '', 'g'), '\s+', ' ', 'g') =
                              CASE v_navn
-                               WHEN 'fact_stedform' THEN '(EXISTS ( SELECT 1 FROM fact f WHERE (f.id = fact_stedform.fact_id)))'
+                               WHEN 'fact_stedform' THEN '((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = fact_stedform.fact_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = fact_stedform.fact_id) AND (f.subjekt_type = ''family''::text) AND entitet_offentlig(''family''::text, f.subjekt_id)))))'
                                ELSE '(EXISTS ( SELECT 1 FROM (fact_stedform s JOIN fact f ON ((f.id = s.fact_id))) WHERE (s.navneform_id = place_navneform.id)))' END
                          AND p.polwithcheck IS NULL) THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal have præcis politikken %_laes (SELECT, anon + authenticated, med det forventede prædikat mod fact)', v_navn, v_navn;
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal have præcis læsepolitikken %_laes (SELECT, anon + authenticated, med det forventede prædikat mod fact)', v_navn, v_navn;
     END IF;
     -- Versionering og 7b.
     IF NOT EXISTS (SELECT 1 FROM public.version_pk_registry r WHERE r.tabel = v_navn AND r.skip_cols = '{}'
@@ -17375,13 +17376,13 @@ END $slet_spaerring$;
 
 -- BEGIN-VERIFY ugift-union
 -- Forældre, der ikke var gift. Læser kun; historik_handling_regel pinnes i enheden redaktion-etape1, og adfærden prøves på opdigtede data i
--- tests/sql/test-ugift-union.sql, test-person-kreds-622.sh og test-tillid-historik.sql.
+-- tests/sql/test-ugift-union.sql, test-person-kreds-622.sh og test-tillid-historik.sql. Kredsens krop er den, blokken slaegtsmedlem-uden-linje giver.
 DO $verify_ugift_union$
 DECLARE v_r record; v_f regprocedure; v_ids jsonb;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
       ('public.red_set_familie_type(bigint,text)','02e55d9c02eeb9bbc84eb0d9912ba666',true,'authenticated'),
-      ('public.public_person_kreds(bigint)','1d4ecdbe2e5149cb3bc0e10514194806',false,'anon,authenticated'),
+      ('public.public_person_kreds(bigint)','22f547b7de89a7e1f64d98d9c005a32b',false,'anon,authenticated'),
       ('public.public_slaegt_familier()','5e2e96d24b5b0fdde2564d3189e8c552',false,'anon,authenticated')) AS t(f,krop,definer,roller) LOOP
     v_f:=to_regprocedure(v_r.f);
     IF v_f IS NULL OR NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_f AND md5(p.prosrc)=v_r.krop AND p.prosecdef=v_r.definer) THEN
@@ -17572,3 +17573,140 @@ BEGIN
 END
 $verify_bogtekst_sletning$;
 -- END-VERIFY bogtekst-sletning
+-- BEGIN-VERIFY slaegtsmedlem-uden-linje
+-- ===== Slægtens medlemmer uden linje =====
+-- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-slaegtsmedlem-uden-linje.sql og tests/sql/test-person-kreds-622.sh.
+DO $verify_slaegtsmedlem_uden_linje$
+DECLARE
+  v_f regprocedure:=to_regprocedure('public.public_slaegtsmedlemmer_uden_linje(bigint[])'); v_navn text; v_facit jsonb; v_felt jsonb; v_id bigint; v_antal integer;
+BEGIN
+  IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen mangler'; END IF;
+  IF (SELECT count(*) FROM pg_proc WHERE proname='public_slaegtsmedlemmer_uden_linje' AND pronamespace='public'::regnamespace)<>1 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen skal findes i præcis én form';
+  END IF;
+  IF NOT (SELECT p.prosecdef AND p.provolatile='s' AND l.lanname='plpgsql' AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=pg_catalog'] AND p.pronargdefaults=1
+                 AND pg_get_function_result(p.oid)='TABLE(person_id bigint, slaegt_id bigint)'
+            FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid=v_f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen skal være STABLE, SECURITY DEFINER med search_path=pg_catalog og kun give person og slægt';
+  END IF;
+  IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+        LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — funktionen skal kunne kaldes af anon og authenticated og ingen andre';
+  END IF;
+  -- Adgangsreglen står i begge grene, og der er præcis to; loftet er kredsens.
+  IF (SELECT array_length(string_to_array(prosrc,'WHERE (v_red OR (u.vises AND public.entitet_offentlig(''person'',u.person_id)))'),1)<>3
+          OR array_length(string_to_array(prosrc,'RETURN QUERY'),1)<>3 OR strpos(prosrc,'cardinality(p_person_ids)>600')=0 FROM pg_proc WHERE oid=v_f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — adgangsreglen eller loftet er ændret';
+  END IF;
+  IF (SELECT strpos(prosrc,'public_slaegtsmedlemmer_uden_linje(v_kreds)')=0 FROM pg_proc WHERE oid=to_regprocedure('public.public_person_kreds(bigint)')) IS NOT FALSE THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — personsidens kald skal kun spørge om kredsens egne personer';
+  END IF;
+  FOREACH v_navn IN ARRAY ARRAY['public.public_slaegt_personer()','public.public_person_kreds(bigint)'] LOOP
+    IF (SELECT strpos(prosrc,'''slaegter_uden_linje''')=0 FROM pg_proc WHERE oid=to_regprocedure(v_navn)) IS NOT FALSE THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — % mangler feltet slaegter_uden_linje',v_navn;
+    END IF;
+  END LOOP;
+  -- Medlemstabellerne er fortsat lukkede for klientrollerne.
+  IF EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated']) rol, unnest(ARRAY['public.person_slaegt_membership','public.person_lineage_membership']) tab
+              WHERE has_table_privilege(rol,tab,'SELECT')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — en klientrolle kan læse en medlemstabel direkte';
+  END IF;
+  -- Det ventede svar for en gæst, regnet ud af tabellerne uden funktionen. Reglen for personen er tabellens egen: rækken kan læses som gæst.
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SELECT coalesce(jsonb_agg(jsonb_build_object('person_id',m.person_id,'slaegt_id',m.slaegt_id) ORDER BY m.person_id,m.slaegt_id),'[]') INTO v_facit
+    FROM public.person_slaegt_membership m
+   WHERE m.membership_kind IN ('agnatic','editorial') AND (SELECT status FROM public.slaegt WHERE id=m.slaegt_id) IN ('active','historical')
+     AND NOT m.slaegt_id=ANY(ARRAY(SELECT l.slaegt_id FROM public.lineage l JOIN public.person_lineage_membership pl ON pl.lineage_id=l.id
+                                    WHERE pl.person_id=m.person_id AND l.slaegt_id IS NOT NULL));
+  SET LOCAL ROLE anon;
+  SELECT coalesce(jsonb_agg(x ORDER BY (x->>'person_id')::bigint,(x->>'slaegt_id')::bigint),'[]') INTO v_facit
+    FROM jsonb_array_elements(v_facit) x WHERE EXISTS (SELECT 1 FROM public.person p WHERE p.id=(x->>'person_id')::bigint);
+  v_felt:=public.public_slaegt_personer()->'slaegter_uden_linje';
+  IF v_felt IS DISTINCT FROM v_facit THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — hele slægtens felt afviger fra tabellerne'; END IF;
+  -- Kredsen for op til fem af dem: feltet er præcis kredsens egne personer.
+  FOR v_id IN SELECT DISTINCT (x->>'person_id')::bigint FROM jsonb_array_elements(v_facit) x ORDER BY 1 LIMIT 5 LOOP
+    v_felt:=public.public_person_kreds(v_id);
+    IF v_felt->'slaegter_uden_linje' IS DISTINCT FROM (SELECT jsonb_agg(x ORDER BY (x->>'person_id')::bigint,(x->>'slaegt_id')::bigint)
+         FROM jsonb_array_elements(v_facit) x WHERE v_felt->'personer' @> jsonb_build_array(jsonb_build_object('id',x->'person_id'))) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegtsmedlem-uden-linje — kredsens felt afviger fra tabellerne';
+    END IF;
+  END LOOP;
+  RESET ROLE;
+  v_antal:=jsonb_array_length(v_facit);
+  RAISE NOTICE 'OK: slaegtsmedlem-uden-linje — gæsten får % rækker, præcis dem, tabellerne giver, og medlemstabellerne er lukkede',v_antal;
+END
+$verify_slaegtsmedlem_uden_linje$;
+-- END-VERIFY slaegtsmedlem-uden-linje
+
+-- BEGIN-VERIFY vielse-tekst
+-- ===== Fri tekst på vielser følger hele familien, ligesom kilde og note (#883) =====
+-- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-vielse-tekst.sql.
+-- Tre led, så prod-scriptet kan prøve funktionen, før tabellerne låses, og kun politikkernes tekst, mens de er låst (tools/vielse-tekst-ddl/koer-blok.zsh).
+DO $verify_vielse_tekst_funktion$
+DECLARE v_f regprocedure := to_regprocedure('private.er_kun_dato(text)'); v_tekst text;
+BEGIN
+  IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — private.er_kun_dato(text) mangler'; END IF;
+  IF NOT (SELECT p.prosecdef AND p.provolatile='i' AND p.prorettype='boolean'::regtype AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=""']
+                 AND p.proowner=(SELECT relowner FROM pg_class WHERE oid='public.assertion'::regclass)
+            FROM pg_proc p WHERE p.oid=v_f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — funktionen skal være IMMUTABLE, SECURITY DEFINER, ejet som assertion og med tom search_path';
+  END IF;
+  IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+        LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — funktionen skal kunne udføres af anon og authenticated og ingen andre';
+  END IF;
+  -- Et udvalg; alle eksemplerne (tests/fixtures/kun-dato.json) prøves i test-vielse-tekst.sql.
+  FOREACH v_tekst IN ARRAY ARRAY['1670','18/11 1670','4. novbr. 1712','ca. 1670','før 1261','mellem 1670 og 1675','1670–1675','1670-1770','1670/71','1699/1700','1510 (?)','Gift ca. 1670','Gift 1° 18. maj 1901','3. jun. 1970','1970-06-03','3.-5. juni 1970','1670-75','18 (28) juli 1670'] LOOP
+    IF private.er_kun_dato(v_tekst) IS NOT TRUE THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — datoen »%« genkendes ikke', v_tekst; END IF;
+  END LOOP;
+  FOREACH v_tekst IN ARRAY ARRAY[NULL,'','maj','f. 1670','f.1670','født 1670','d. 1670','død 1670','†1670','* 1670','falden 1670','† f. 1670','18/11 1670 med Eksempelbarn',
+      'Eksempelby 1670','1670 (Eksempelby)','18/11 1670 3/5 2010','010190-1234','4512345678','1990 og Jan 1995','1670-1650','1670-1771','01.01.1990-1234','2045/1234','1670/72','1670, f. 1671','Gift 1° med Eksempelbarn 1901','1█70','1970-13-01','1675-70','18 (Eksempelbarn) juli 1670',' 1670','1670 ',E'18/11 1670\n',E'1670\nEksempelbarn',E'18/11\u00A01670'] LOOP
+    IF private.er_kun_dato(v_tekst) IS NOT FALSE THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — »%« regnes for kun en dato', v_tekst; END IF;
+  END LOOP;
+END
+$verify_vielse_tekst_funktion$;
+DO $verify_vielse_tekst_politikker$
+DECLARE v_pol record; v_tekst text;
+BEGIN
+  FOR v_pol IN SELECT t.tabel, t.navn, t.rolle, t.ventet, pg_get_expr(p.polqual,p.polrelid) AS udtryk, p.polcmd, p.polpermissive, p.polroles
+                 FROM (VALUES
+                   ('assertion','anon_read','anon','(((target_type = ''fact''::text) AND ((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type = ''family''::text) AND CASE WHEN ((assertion.vaerdi_tekst IS NULL) AND (assertion.objekt_type IS NULL) AND (assertion.objekt_id IS NULL) AND ((assertion.calendar IS NULL) OR (assertion.calendar = ANY (ARRAY[''gregoriansk''::text, ''juliansk''::text]))) AND ((assertion.date_raw IS NULL) OR er_kun_dato(assertion.date_raw))) THEN true ELSE entitet_offentlig(''family''::text, f.subjekt_id) END))))) OR ((target_type = ''relation''::text) AND (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = assertion.target_id)))))'),
+                   ('assertion','auth_read','authenticated','(((target_type = ''fact''::text) AND ((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = assertion.target_id) AND (f.subjekt_type = ''family''::text) AND CASE WHEN ((assertion.vaerdi_tekst IS NULL) AND (assertion.objekt_type IS NULL) AND (assertion.objekt_id IS NULL) AND ((assertion.calendar IS NULL) OR (assertion.calendar = ANY (ARRAY[''gregoriansk''::text, ''juliansk''::text]))) AND ((assertion.date_raw IS NULL) OR er_kun_dato(assertion.date_raw))) THEN true ELSE entitet_offentlig(''family''::text, f.subjekt_id) END))))) OR ((target_type = ''relation''::text) AND (EXISTS ( SELECT 1 FROM relation r WHERE (r.id = assertion.target_id)))))'),
+                   ('assertion','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)'),
+                   ('citation','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)'),
+                   ('fact_stedform','redaktion_read','authenticated','(( SELECT current_rolle() AS current_rolle) = ''redaktion''::text)'),
+                   ('fact_stedform','fact_stedform_laes','anon,authenticated','((EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = fact_stedform.fact_id) AND (f.subjekt_type <> ''family''::text)))) OR (EXISTS ( SELECT 1 FROM fact f WHERE ((f.id = fact_stedform.fact_id) AND (f.subjekt_type = ''family''::text) AND entitet_offentlig(''family''::text, f.subjekt_id)))))')) t(tabel,navn,rolle,ventet)
+                 LEFT JOIN pg_policy p ON p.polrelid=('public.'||t.tabel)::regclass AND p.polname=t.navn LOOP
+    IF v_pol.udtryk IS NULL OR v_pol.polcmd<>'r' OR NOT v_pol.polpermissive
+       OR (SELECT string_agg(o::regrole::text,',' ORDER BY o::regrole::text COLLATE "C") FROM unnest(v_pol.polroles) o) IS DISTINCT FROM v_pol.rolle
+       OR regexp_replace(regexp_replace(v_pol.udtryk,'(public|private)\.','','g'),'\s+',' ','g') IS DISTINCT FROM v_pol.ventet THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — politikken % på % er %', v_pol.navn, v_pol.tabel, coalesce(v_pol.udtryk,'væk');
+    END IF;
+  END LOOP;
+  -- En ekstra politik åbner uden om de andre, og uden rækkesikkerhed gælder ingen af dem. Udtrykkene på fact og citation, og at klientrollerne ikke
+  -- har USAGE på private, låses af enhederne fakta-laeseregel og vielse-synlighed.
+  FOREACH v_tekst IN ARRAY ARRAY['assertion','citation','fact','fact_stedform'] LOOP
+    IF (SELECT string_agg(polname::text,',' ORDER BY polname::text COLLATE "C") FROM pg_policy WHERE polrelid=('public.'||v_tekst)::regclass)
+         IS DISTINCT FROM (CASE v_tekst WHEN 'fact_stedform' THEN 'fact_stedform_laes,redaktion_read' ELSE 'anon_read,auth_read,redaktion_read' END) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — % har andre politikker end de ventede', v_tekst; END IF;
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid=('public.'||v_tekst)::regclass) THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — rækkesikkerheden er slået fra på %', v_tekst; END IF;
+  END LOOP;
+END
+$verify_vielse_tekst_politikker$;
+DO $verify_vielse_tekst_gaest$
+DECLARE v_lukket bigint[]; v_n bigint;
+BEGIN
+  -- Som gæst, uden en redaktørs id fra sessionen: ingen anden tekst end datoer og intet steds detalje ved en familie, der ikke må ses som helhed.
+  v_lukket := ARRAY(SELECT f.id FROM public.fact f JOIN (SELECT g.id FROM public.family g WHERE NOT public.family_offentlig(g.id)) x ON x.id=f.subjekt_id
+                     WHERE f.subjekt_type='family');
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SET LOCAL ROLE anon;
+  SELECT (SELECT count(*) FROM public.assertion WHERE target_type='fact' AND target_id=ANY(v_lukket)
+             AND (vaerdi_tekst IS NOT NULL OR objekt_type IS NOT NULL OR objekt_id IS NOT NULL OR calendar NOT IN ('gregoriansk','juliansk') OR date_raw !~ '[0-9]' OR date_raw ~* '[[:cntrl:]]|(^|[^a-zæøåÆØÅ])(f|fød|født|d|død|døde)([^a-zæøåÆØÅ]|$)'))
+       + (SELECT count(*) FROM public.fact_stedform WHERE fact_id=ANY(v_lukket)) INTO v_n;
+  RESET ROLE;
+  IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: vielse-tekst — gæsten læser % påstande og steddetaljer ved skjulte familier', v_n; END IF;
+  RAISE NOTICE 'OK: vielse-tekst — fri tekst og stedets detalje følger hele familien; vielsens dato og sted ses, når parret må ses';
+END
+$verify_vielse_tekst_gaest$;
+-- END-VERIFY vielse-tekst

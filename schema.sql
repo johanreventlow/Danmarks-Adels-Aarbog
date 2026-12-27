@@ -10287,6 +10287,49 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.family_par_offentligt(bigint) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.family_par_offentligt(bigint) TO anon, authenticated;
+-- Er teksten kun en dato (#883)? Lukket grammatik; store og små bogstaver er lige gode, og alt andet afvises, også NULL:
+--   tekst   = [gift|gift 1°|viet|skilt ] udtryk            højst 60 tegn, kun almindelige, enkelte mellemrum; 1°-9° også skrevet 1º
+--   udtryk  = [ca.|ca|o.|omkr.|omkring|før|efter|senest ] dato eller år-måned-dag (1670-11-18)  |  dato–dato (også med bindestreg)
+--           | mellem dato og dato  |  mellem dag og dag måned år  |  år/år (1670/71, 1670/1671)  |  år-år (1670-75)
+--   dato    = [den ]dage måned år | [den ]dag/måned år | [den ]dag.måned.år | måned år | år, evt. fulgt af »?« eller »(?)«
+--   dage    = dag | dag-dag (3.-5.) | dag (dag) (18 (28) juli, gammel og ny stil)
+--   dag 1-31 (evt. punktum), månedsnummer 1-12, år 100-2099; måned = hele navnet eller bogens forkortelse med eller uden punktum
+-- Årene skal passe sammen, så en række tal ikke går for at være en dato: mellem to datoer ligger der 0-100 år, og i år/år er det andet år det næste.
+-- I 1670-75 skal de to sidste cifre være højere end årets egne.
+-- Det kan ikke ses på teksten, om to stigende tal inden for 100 år er årstal, eller om »maj 1990« er en måned eller et navn med et årstal.
+-- Kun ord om parret selv må stå foran, for »født«, »død«, »†« o.l. kan handle om en anden. Uafhængig af importens ordliste
+-- (private.fact_create_har_sted): den kan udvides, uden at det ændrer, hvad gæster ser. Eksempler: tests/fixtures/kun-dato.json.
+-- To udtryk og ikke ét: det første rammer næsten alt og er tre gange hurtigere end et samlet. plpgsql, fordi udtrykket så kun gøres klar én gang og
+-- ikke ved hvert kald. Bruges af politikkerne på assertion (db-rls.sql).
+CREATE OR REPLACE FUNCTION private.er_kun_dato(p_tekst text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  par CONSTANT text := '(?:(?:gift(?: [1-9][°º])?|viet|skilt) )?';
+  dag CONSTANT text := '(?:0?[1-9]|[12][0-9]|3[01])';
+  nr CONSTANT text := '(?:0?[1-9]|1[0-2])';
+  aar CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})';
+  maaned CONSTANT text := '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
+                       || '|(?:jan|febr?|mar|apr|jun|jul|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)';
+  dage CONSTANT text := dag || '(?:[.]? ?[-–] ?' || dag || '|[.]? ?[(]' || dag || '[.]?[?]?[)])?';
+  dato CONSTANT text := '(?:(?:(?:den )?(?:' || dage || '[.]? ' || maaned || ' |' || dag || '(?:/' || nr || ' |[.]' || nr || '[.]))|' || maaned || ' )?'
+                     || aar || '(?: ?[?]| ?[(][?][)])?)';
+  aar4 CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2})';
+  iso CONSTANT text := aar4 || '-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])';
+BEGIN
+  RETURN CASE
+    WHEN p_tekst IS NULL OR length(p_tekst) > 60 THEN false
+    WHEN p_tekst ~* ('^' || par || '(?:(?:ca[.]?|o[.]|omkr[.]|omkring|f[øØ]r|efter|senest) )?(?:' || dato || '|' || iso || ')$') THEN true
+    WHEN p_tekst !~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
+                      || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || ')|' || aar4 || ' ?[-–] ?[0-9]{2})$') THEN false
+    WHEN p_tekst ~ '[0-9]{3}/' THEN  -- år/år
+      right((substring(p_tekst FROM '([0-9]{3,4})/')::int + 1)::text, CASE length(split_part(p_tekst, '/', 2)) WHEN 2 THEN 2 ELSE 4 END) = split_part(p_tekst, '/', 2)
+    WHEN p_tekst ~ '[0-9]{4} ?[-–] ?[0-9]{2}$' THEN  -- 1670-75
+      right(p_tekst, 2)::int > substring(p_tekst FROM '[0-9]{2}([0-9]{2}) ?[-–]')::int
+    ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100
+  END;
+END $$;
+REVOKE ALL ON FUNCTION private.er_kun_dato(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.er_kun_dato(text) TO anon, authenticated;
 -- Kodereview 36 P6: FK'en til assertion uden indeks gav en fuld scanning af conclusion pr. slettet påstand
 -- (FK-tjekket og trg_regen_from_assertion), fx i red_reverse_reimport's sletteløkke.
 CREATE INDEX IF NOT EXISTS ix_conclusion_valgt_assertion ON conclusion(valgt_assertion_id);
@@ -40051,6 +40094,46 @@ END $$;
 REVOKE ALL ON FUNCTION public.public_person_koordinater_for(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_person_koordinater_for(bigint[]) TO anon,authenticated;
 
+-- Slægtens medlemmer uden linje: personer, en udgave regner til slægten (agnatic eller editorial), men ikke sætter i en af dens linjer, fx poster
+-- uden nummer. Kun person og slægt. public_slaegt_personer() og public_person_kreds() sender rækkerne videre; klienten skriver dem aldrig om til
+-- linjer. SECURITY DEFINER, for medlemstabellerne er lukkede for klientrollerne; adgangen er den samme regel som for personen selv. Offentlig, fordi
+-- de to kaldere kører med gæstens rettigheder, og gæsten ikke har USAGE på private. MATERIALIZED: udvælgelsen først, så reglen kun prøves på dem,
+-- der mangler en linje. Uden liste alle; med liste (højst 600, som kredsens eget loft) kun dem på listen. To grene, fordi »p_person_ids IS NULL OR …«
+-- i én forespørgsel læser hele tabellen: personsidens kald må ikke blive dyrere, når registret vokser.
+CREATE OR REPLACE FUNCTION public.public_slaegtsmedlemmer_uden_linje(p_person_ids bigint[] DEFAULT NULL)
+RETURNS TABLE(person_id bigint, slaegt_id bigint)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+#variable_conflict use_column
+DECLARE v_red boolean:=public.current_rolle()='redaktion';
+BEGIN
+  IF p_person_ids IS NULL THEN
+    RETURN QUERY
+      WITH uden_linje AS MATERIALIZED (
+        SELECT m.person_id,m.slaegt_id,s.status IN ('active','historical') AS vises
+          FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+         WHERE m.membership_kind IN ('agnatic','editorial')
+           AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                            WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id))
+      SELECT u.person_id,u.slaegt_id FROM uden_linje u
+       WHERE (v_red OR (u.vises AND public.entitet_offentlig('person',u.person_id)))
+       ORDER BY 1,2;
+    RETURN;
+  END IF;
+  IF cardinality(p_person_ids)>600 THEN RAISE EXCEPTION 'UDEN_LINJE_STOR' USING ERRCODE='22023'; END IF;
+  RETURN QUERY
+    WITH uden_linje AS MATERIALIZED (
+      SELECT m.person_id,m.slaegt_id,s.status IN ('active','historical') AS vises
+        FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+       WHERE m.membership_kind IN ('agnatic','editorial') AND m.person_id=ANY(p_person_ids)
+         AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                          WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id))
+    SELECT u.person_id,u.slaegt_id FROM uden_linje u
+     WHERE (v_red OR (u.vises AND public.entitet_offentlig('person',u.person_id)))
+     ORDER BY 1,2;
+END $$;
+REVOKE ALL ON FUNCTION public.public_slaegtsmedlemmer_uden_linje(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_slaegtsmedlemmer_uden_linje(bigint[]) TO anon,authenticated;
+
 -- Alt, personsiden viser om en person og familien, som ét objekt med de rækker, loadModel (web/src/data/model.ts) ellers henter for hele
 -- slægten: samme kolonner, samme filtre, samme orden. SECURITY INVOKER: tabellernes egne regler afgør hver række. NULL, når kalderen ikke
 -- kan se personen. Over et loft gives en fejl, aldrig et afkortet svar.
@@ -40161,7 +40244,9 @@ BEGIN
     'skemalinjer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.entry_id,x.lineage_id,x.relation_kind),'[]') FROM (
         SELECT e.entry_id,e.lineage_id,e.relation_kind FROM public.lineage_scheme_entry_lineage e) x),
     'kilder',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
-        SELECT s.id,s.slags,s.titel,s.udgave,s.aar,s.ekstern FROM public.source s) x)
+        SELECT s.id,s.slags,s.titel,s.udgave,s.aar,s.ekstern FROM public.source s) x),
+    'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.person_id,u.slaegt_id),'[]')
+        FROM public.public_slaegtsmedlemmer_uden_linje(v_kreds) u)
   )||v_evidens;
 END $$;
 REVOKE ALL ON FUNCTION public.public_person_kreds(bigint) FROM PUBLIC,anon,authenticated,service_role;
@@ -40176,7 +40261,8 @@ CREATE OR REPLACE FUNCTION public.public_slaegt_personer()
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
   SELECT jsonb_build_object('version',1,'personer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
     SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende
-      FROM public.person p) x))
+      FROM public.person p) x),
+    'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.person_id,u.slaegt_id),'[]') FROM public.public_slaegtsmedlemmer_uden_linje() u))
 $$;
 
 CREATE OR REPLACE FUNCTION public.public_slaegt_familier()

@@ -667,7 +667,8 @@ export default function Folgesvend() {
   const loggetInd = !!session;
   useEffect(() => {
     // Det hentede og ikke det viste: en slægt, der endnu ikke er bekræftet, er grunden til at spørge.
-    if (sidenVist && Object.keys((kredsen.kreds ?? raaModel)?.lineage?.byPerson ?? {}).length > 0) setPersonensSlaegt(true);
+    const lag = (kredsen.kreds ?? raaModel)?.lineage;
+    if (sidenVist && lag && Object.keys({ ...lag.byPerson, ...lag.udenLinje }).length > 0) setPersonensSlaegt(true);
   }, [sidenVist, kredsen.kreds, raaModel]);
   useEffect(() => {
     if (!sidenVist || !sessionKlar) return;

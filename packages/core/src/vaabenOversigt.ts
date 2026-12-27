@@ -1,5 +1,5 @@
 import { gaeldendeLinjeRaekker } from './b6Note';
-import { foedtISlaegten } from './statuslinje';
+import { foedtISlaegten } from './slaegtsregister';
 import type { Model } from './types';
 
 export type VaabenRaekke = { id: string; blasonering: string; note: string };

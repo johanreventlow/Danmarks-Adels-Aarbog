@@ -2,6 +2,81 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: fri tekst på vielser følger hele familien, ligesom kilde og note (blokken `vielse-tekst`, 2026-12-26)
+
+- **Reglen (projektejeren):** må familien ikke ses som helhed, ser gæster og medlemmer vielse og skilsmisse med dato og sted og intet andet. En påstand ses kun, når den er en ren
+  dato: ingen værditekst, ingen henvisning, kalenderen er tom, `gregoriansk` eller `juliansk`, og `date_raw` er tom eller kun en dato. Stedets detalje er skjult. Databasen håndhæver det.
+- **Hele påstanden skjules,** for læsereglen gælder pr. række. Vielsen vises da med sted, men uden dato.
+- **»Kun en dato«** er `private.er_kun_dato(text)` med sin egen lukkede grammatik, højst 60 tegn:
+  - tekst = [`gift`, `gift 1°` (ét ciffer, som bogen skriver det), `viet` eller `skilt`] + udtryk. Andre mærker (født, død, † …) kan handle om en anden og afvises.
+  - udtryk = [`ca.`, `ca`, `o.`, `omkr.`, `omkring`, `før`, `efter` eller `senest`] dato eller år-måned-dag (1670-11-18) · dato–dato · `mellem` dato `og` dato · `mellem` dag `og` dag måned år ·
+    år/år som 1670/71 · år-år som 1670-75.
+  - dato = [`den`] dag måned år · [`den`] dag/måned år · [`den`] dag.måned.år · måned år · år, evt. med »?« eller »(?)«. Foran et månedsnavn må der stå to dage: »3.-5. juni« eller »18 (28) juli«. Dag 1-31, måned 1-12 eller bogens navne og forkortelser, år 100-2099.
+  - Årene skal passe sammen: ved dato–dato og `mellem` … `og` … ligger det andet år 0-100 år efter det første, og i år/år er det andet år det næste (1670/71, 1670/1671, 1699/00). I 1670-75 er de to sidste cifre højere end årets egne.
+  - **Kendt rest:** to stigende tal inden for 100 år læses som årstal, og »maj 1990« kan ikke skelnes fra et navn med et årstal.
+  - Eksemplerne i `tests/fixtures/kun-dato.json` er fælles: en udgave i et andet sprog prøves mod den samme fil.
+- **Uafhængig af importens ordliste** (`private.fact_create_har_sted`): den kan udvides, uden at det ændrer, hvad gæster ser.
+- **EXECUTE til `anon` og `authenticated` på `private.er_kun_dato(text)`:** politikkerne på `assertion` kræver det. Funktionen læser ingen data og kan ikke kaldes med navn, for
+  klientrollerne har ingen adgang til skemaet `private`.
+- **`fact_stedform` får `redaktion_read`,** så redaktøren ser alle steddetaljer.
+- **Formen er valgt ved måling:** to opslag i `fact`, så påstande om andet end familier afgøres samlet, og den dyre familieregel kun spørges, når teksten kræver det. Grammatikken er delt
+  i to udtryk, fordi ét samlet er tre gange langsommere, og funktionen er plpgsql, så kravet om årene ikke gør de almindelige datoer langsommere.
+- **Udrulningen stopper,** hvis en vielse ville miste sin dato; `--uden-dato-ok` godtager det.
+- **Et stempel (`conclusion.blaastemplet_af`) er en af skrivernes faste tekster eller årbogens navn.** Udrulningen tæller afvigelser på de berørte vielser og stopper ved den første;
+  `--blaastemplet-ok` godtager dem. I dag er feltet sikret ved, at alle skrivere bruger faste tekster; databasen håndhæver det ikke. `koer-blok.zsh --optael` efter hver import
+  tæller også fremmede stempler og vielser, der mangler deres dato.
+
+## BESLUTTET: udgivelsen af et tillæg venter kun på sin første lås (2026-12-26)
+
+- **Problemet:** opgave 1 i [byggeplanen for tillægskernen](superpowers/plans/2026-12-26-tillaegskerne.md) viste, at redaktørens handlinger og importerne ikke
+  alle tager databasens låse i samme rækkefølge. Venter udgivelsen på én af dem med en anden lås i hånden, kan de stå og vente på hinanden, og databasen
+  afbryder den ene med en fejl (40P01). Det skete i forsøg med »flyt barn«, »vælg forældre«, biografierne, »Slet helt« og i en ring med tre parter: en import,
+  »flyt barn« og udgivelsen.
+- **Valget:** udgivelsen venter kun på `daa-reimport`, som er dens allerførste lås. Alle andre tager den kun, hvis de er ledige; ellers stopper den med
+  `TILLAEG_LAAS_OPTAGET`, før noget er skrevet. Den, der venter, har altså ikke andet i hånden, og ingen må bede om `daa-reimport` med en anden lås i hånden
+  eller tage flere af dem i en anden rækkefølge. Så kan den ikke være med i en ring, *mens den tager sine låse*, uanset hvor mange der er med.
+  `tests/sql/tillaeg-laase-inventar.py` bliver rød, hvis en funktion i `schema.sql` bryder den regel; flere kald i samme transaktion ser den ikke. Afprøvet
+  med to og tre forbindelser: ingen 40P01, og alle parter lykkes.
+- **Forbehold:** løftet gælder, til `red_tillaeg_laas` er færdig. De senere trin kan stadig vente højst 300 ms på en glemt række, en fremmednøgle eller en unik
+  nøgle, og imens kan en redaktør, der venter på udgivelsen, få fejlen og må gemme igen. Udgivelsen er da hel eller helt væk.
+- **Prisen:** en sletning, en fortrydelse, en gemning eller en læsning af ændringsloggen i netop det øjeblik stopper udgivelsen. Programmet gør derfor selv
+  højst tre forsøg med 5 s pause.
+- **Fravalgt:** at vente på fortryd-låsen (P1a) og importrækken (P1) og kun tage resten som forsøg. Det ville standse færre udgivelser, men så skal hver ny ring
+  vurderes for sig; den med tre parter blev først fundet ved en gennemgang.
+- **Et tillæg udgiver ingen biografier** (`TILLAEG_BIOGRAFI`): skjules de, får publiceringsloggen nye rækker hver gang, og så kan en fortrydelse ikke
+  godkendes på forhånd.
+- **Fravalgt:** at rette »flyt barn« og »vælg forældre« i samme ombæring. Det er rigtigt for risikoen mod `red_fortryd_change_set` (#397 R37B-6), men ændrer redaktørens
+  funktioner i prod og dækker ikke den næste.
+- **`red_tillaeg_laas` tager alle låsene selv, også importens skriverlås.** Tog programmet den pr. manifest som i dag, ville den komme efter ændringsloggen.
+- **`daa-reimport` tages også for grundlagets profiler.** Udgivelsen låser grundlagets importrække, og en samtidig skjulning af grundlaget og en »Slet helt« kunne
+  ellers lukke en ring med den (40P01 i 2 af 2 forsøg; 0 af 3 bagefter).
+- **Kendt rest:** dagens importer har stadig den omvendte orden og kan give samme fejl mod »Slet helt«, hvis de kører samtidig. Intet skrives halvt (#397 R37B-6).
+
+## BESLUTTET: den, bogen regner til slægten uden at give ham en linje, hører til slægten, og anon får EXECUTE på én læsefunktion (2026-12-26)
+
+> Projektejeren 26/12, efter at 10 af de 137 nye personer fra 7b ikke stod på nogen slægts sider.
+
+- **Ændrer reglen fra 25/12** om, at slægtens navn og våben kræver en linje. Nu gælder: slægtens navn og våben står ved den, der har en linje i slægten, **og ved den, en udgave regner
+  til slægten uden nummer og linje** (`person_slaegt_membership` af arten `agnatic` eller `editorial`). De og deres ægtefæller står på slægtens sider. En ægtefælle får
+  fortsat ikke selv slægtens navn og våben, og adopterede og børn af kvindelinjen er ikke omfattet.
+- **Linjelister, linjetal, »Navn«/»Fornavne« og fødenavne er uændrede:** de følger kun linjen. Kortene i feedet følger også fortsat linjen.
+- **Slægtsnavnet i navnereglerne ændrer sig for de unummererede og deres ægtefæller** (`slaegtsnavnFor`): det er nu deres egen slægts, hvor det før var registrets første
+  (Reventlow). Har en person linje i én slægt og er unummereret i en anden, styrer linjen fortsat navnet.
+- **Tallet på en anden slægts sider kan falde lidt.** Har en indgift nu sin egen slægt, er hun en person fra en anden slægt: hun står ikke længere på mandens slægts personliste og
+  tælles ikke med (reglen nedenfor, 25/12 med rettelsen 26/12), og familien følges ikke videre gennem hende. Hun og hendes forældre og søskende står på hendes egen slægts
+  sider. Stamtræet viser hende stadig hos manden.
+- **Anon-grant:** `public.public_slaegtsmedlemmer_uden_linje(bigint[])` har EXECUTE for `anon` og `authenticated`. Den giver kun `person_id` og `slaegt_id`, kun for
+  personer, kalderen selv kan se (`entitet_offentlig`), og kun i udgivne slægter; redaktionen får alle. Listen af personer er valgfri: den kan kun give færre rækker, aldrig flere, og over 600
+  numre afvises med `22023`, som kredsens eget loft. `SECURITY DEFINER`, fordi medlemstabellerne er lukkede for klienterne og forbliver det.
+- **Hvorfor ikke en privat funktion:** `public_slaegt_personer()` og `public_person_kreds()` kører med gæstens egne rettigheder, og en gæst har ikke adgang til skemaet `private`; kaldet ville
+  fejle. Fravalgt: at gøre de to kald `SECURITY DEFINER` (så skulle hele deres adgangskontrol skrives om) og at give læseadgang til medlemstabellen (den viser også arten og
+  rækker om skjulte personer). Klienterne kalder ikke funktionen direkte; de læser feltet `slaegter_uden_linje` i de to kald, de allerede laver.
+- **Pris:** personsidens kald spørger kun om kredsens egne personer, så det er ikke blevet dyrere og vokser ikke med registret. Målt lokalt som gæst med opdigtede personer, bedste kald før →
+  efter: 10 → 9 ms ved 2.000 personer (185 uden linje) og 5 → 5 ms ved 20.000 (1.847 uden linje). Hele slægtens kald: 231 → 282 ms og 636 → 685 ms. En gæst har 3 s.
+  Fravalgt: én forespørgsel med »listen er NULL eller …«; den læser hele tabellen, også når listen er kort.
+- **Reservevejen side for side** (`slaegtTabeller.ts`) har ikke feltet: den bruges kun, når databasen mangler de samlede kald, og viser personerne som før.
+
+## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
 ## KRAV FØR NÆSTE ÆLDRE BOG: fire huller fra reviewet af importværktøjerne (2026-12-26)
 
 Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen vej fra de lokale værktøjer til prod. Ingen af fundene rammer Ahlefeldt; alle er målt på hele bogen.
@@ -126,6 +201,7 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 - **Reglen er stadig lukket.** Alt andet end en ren dato springes over som før, fx et sted, »var † 1470« (en grænse, ikke en dødsdato) og
   »† o. 1575, før 1578«. De ord står kun i postens tekst og kan sættes i Redaktionen.
 - **Python og databasen har samme udtryk** og prøves mod samme eksempelfil. Blokken er i prod siden 2026-12-26 ([historik §120](database-historik.md)).
+
 ## BESLUTTET: L2 og L3 i 7b skrives som to tillæg til de udgivne personer (2026-12-26)
 
 > Projektejerens svar til [designet](superpowers/specs/2026-12-26-7b-l2-l3-tillaeg-design.md) samme dag. Skrivninger og databaseændringer i prod kræver fortsat hver sit ja.
@@ -193,7 +269,8 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 - **Reventlow står stadig i koden**, så siden kan tegnes, før listen er hentet. En tom liste eller en liste uden Reventlow er en fejl: så vises kun Reventlow, med »Prøv igen«.
 - **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
 - **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
-  slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den.
+  slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den
+  (ændret 26/12: også ved dem, en udgave regner til slægten uden linje).
 - **En person fra en anden slægt står ikke på slægtens personliste** (projektejeren 26/12, om en Reventlow, der er far til den første Revenfeld). Han tælles heller ikke med
   og har ikke steder på slægtens kort eller kort i dens feed, men stamtræet viser ham stadig som forælder eller ægtefælle. En ægtefælle uden egen slægt er med som før.
 - **En besiddelse står kun under ejerens egen slægt** (projektejeren 26/12). En far fra Reventlow vises på sit barns slægts sider, men hans godser gør ikke. En ejer uden
@@ -250,7 +327,7 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 - **Hvorfor:** en præsensliste handler næsten kun om nulevende. Bliver teksten liggende, kan en redaktør stadig læse navn, datoer og familie efter sletningen.
 - **Fravalgt:** at lade teksten stå (A), og først at bygge sletningen, når nogen beder om det (C).
 - **Følge:** opgave B1 i [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md) skal være i prod, før en liste importeres. Selve databaseændringen kræver sit eget ja.
-- **Hvordan (bygget 2026-12-26, ikke i prod):** teksten dækkes med `█`, og rækkerne bliver. Det er en undtagelse fra, at kilderækker aldrig ændres: databasen tillader kun dækning, kun i en mærket bog og kun under en sletning.
+- **Hvordan (i prod siden 2026-12-26, [§124](database-historik.md)):** teksten dækkes med `█`, og rækkerne bliver. Det er en undtagelse fra, at kilderækker aldrig ændres: databasen tillader kun dækning, kun i en mærket bog og kun under en sletning.
 - **Grænse:** står personen også i en stamtavle, bliver den tekst stående. Stamtavlen 2018-20 har egne poster om 46 nulevende. Om reglen også skal gælde dem, er ikke afgjort
   ([designet](superpowers/specs/2026-12-25-sletning-af-bogtekst-design.md) afsnit 9).
 - **Rettigheder:** `anon` får intet nyt. `authenticated` får EXECUTE på tre nye funktioner, som alle afviser andre end redaktionen: `red_slet_kildetekst_preview`,

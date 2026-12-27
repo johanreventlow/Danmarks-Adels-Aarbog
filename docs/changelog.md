@@ -1,8 +1,39 @@
 # Changelog
 
+## 2026-12-26 — Fri tekst på en vielse følger hele familien (#883)
+
+Er et barn skjult, ser gæster og medlemmer forældrenes vielse og skilsmisse med dato og sted. Al anden tekst på vielsen, fx en bemærkning ved datoen eller en gade
+ved stedet, ses, når hele familien må ses, ligesom kilden og noterne. Redaktøren ser det hele. Blok `vielse-tekst`, i prod 2026-12-27
+([§126](database-historik.md)).
+
+## 2026-12-26 — Forprøver til tillægskernen gav en ny låseform (#883)
+
+To nye prøver undersøger, om et tillæg kan udgives og fortrydes, mens en redaktør arbejder. De ændrer intet i databasen:
+
+- »Flyt barn« og »vælg forældre« tager låsene i en rækkefølge, der kunne støde sammen med udgivelsen, så den ene stoppede med en fejl. Planen er rettet:
+  udgivelsen venter kun på sin allerførste lås. Er noget andet optaget, stopper den straks og prøver igen. Prøven bliver rød, hvis en funktion bryder den
+  regel, det hviler på.
+- Tolv redaktørhandlinger, heraf syv på biografier, låser en række, før de åbner ændringsloggen. Planen nævnte fem. Også de står nu ved navn.
+- Den forventning, en fortrydelse bindes til, er den samme to gange for en import uden publicerede biografier, men ikke med. Et tillæg må derfor ikke
+  udgive biografier. Prøven kræver begge svar.
+- »Slet helt« kunne støde sammen med et tillæg, der begyndte i samme øjeblik, og en import, »flyt barn« og et tillæg kunne vente på hinanden i ring. Den nye
+  regel dækker begge, og sletningen af bogens tekst (#943) er regnet med. Dagens importer har stadig risikoen: den ene får en fejl, og intet skrives halvt.
+
+Listerne over, hvem der låser hvad, står i `tests/sql/tillaeg-laase-inventar.tsv` og bliver kontrolleret mod `schema.sql`. Valget står i
+[beslutningerne](decisions.md).
+
+## 2026-12-26 — Slægtens medlemmer uden nummer i bogen står nu på slægtens sider
+
+Bogen regner enkelte personer til en slægt uden at give dem et nummer eller en linje. De stod ikke på slægtens sider, og deres egen side sagde ikke,
+hvilken slægt de hørte til. Det samme gjaldt deres ægtefæller. Nu står de på slægtens sider, og personens egen side har slægtens navn og våben. Det gælder ti personer i von
+Walstorp og Revenfeld og kommer til at gælde de næste slægter. Linjerne og deres tal er uændrede.
+
+- Databaseændringen (blokken `slaegtsmedlem-uden-linje`) er i prod siden 2026-12-26 ([§125](database-historik.md)). Uden den viser hjemmesiden og appen personerne som før.
+- Appen på telefonen får det med næste byg.
+
 ## 2026-12-26 — Bogens tekst om en slettet nulevende kan også slettes (#883)
 
-Databaseændring, **ikke i prod endnu**. Slettes en person helt, dækkes bogens ord om personen med `█` i de kilder, der er mærket til det.
+Databaseændring, i prod siden 2026-12-26 ([§124](database-historik.md)). Slettes en person helt, dækkes bogens ord om personen med `█` i de kilder, der er mærket til det.
 Andre i samme post beholder deres egne oplysninger og henvisninger. Ingen kilde er mærket, så læserne og redaktionen mærker intet nu.
 
 - Før sletningen vises en liste over steder, hvor navnet også kan stå. Redaktøren vælger selv for hvert sted.

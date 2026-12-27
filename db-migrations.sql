@@ -61396,6 +61396,7 @@ REVOKE ALL ON public.place_navneform, public.fact_stedform FROM anon, authentica
 -- politikker, der gør en kobling og dens form synlige, KUN når læseren kan se faktummet under fact's egen RLS. Alle
 -- kolonner kvalificeres med tabelnavnet: en ukvalificeret »id« i delforespørgslen ville binde til fact.id og gøre
 -- politikken sand for alle rækker, når et faktums id tilfældigvis er lig formens id. Skrivning går kun via writerne.
+-- Politikken på fact_stedform er afløst af blokken vielse-tekst, som står sidst i filen.
 GRANT SELECT (id, detalje) ON public.place_navneform TO anon, authenticated;
 GRANT SELECT (fact_id, navneform_id) ON public.fact_stedform TO anon, authenticated;
 DROP POLICY IF EXISTS fact_stedform_laes ON public.fact_stedform;
@@ -86700,3 +86701,266 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 NOTIFY pgrst, 'reload schema';
 -- END bogtekst-sletning
+-- BEGIN slaegtsmedlem-uden-linje
+-- Slægtens medlemmer uden linje. Én ny funktion, og de to kald, klienterne allerede laver, får feltet slaegter_uden_linje; resten af deres svar er
+-- uændret. Ingen data røres, og public_slaegt_familier() er ikke med. Kan køres igen. Kroppene er ordret schema.sql's. Køres i én transaktion.
+-- Slægtens medlemmer uden linje: personer, en udgave regner til slægten (agnatic eller editorial), men ikke sætter i en af dens linjer, fx poster
+-- uden nummer. Kun person og slægt. public_slaegt_personer() og public_person_kreds() sender rækkerne videre; klienten skriver dem aldrig om til
+-- linjer. SECURITY DEFINER, for medlemstabellerne er lukkede for klientrollerne; adgangen er den samme regel som for personen selv. Offentlig, fordi
+-- de to kaldere kører med gæstens rettigheder, og gæsten ikke har USAGE på private. MATERIALIZED: udvælgelsen først, så reglen kun prøves på dem,
+-- der mangler en linje. Uden liste alle; med liste (højst 600, som kredsens eget loft) kun dem på listen. To grene, fordi »p_person_ids IS NULL OR …«
+-- i én forespørgsel læser hele tabellen: personsidens kald må ikke blive dyrere, når registret vokser.
+CREATE OR REPLACE FUNCTION public.public_slaegtsmedlemmer_uden_linje(p_person_ids bigint[] DEFAULT NULL)
+RETURNS TABLE(person_id bigint, slaegt_id bigint)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+#variable_conflict use_column
+DECLARE v_red boolean:=public.current_rolle()='redaktion';
+BEGIN
+  IF p_person_ids IS NULL THEN
+    RETURN QUERY
+      WITH uden_linje AS MATERIALIZED (
+        SELECT m.person_id,m.slaegt_id,s.status IN ('active','historical') AS vises
+          FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+         WHERE m.membership_kind IN ('agnatic','editorial')
+           AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                            WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id))
+      SELECT u.person_id,u.slaegt_id FROM uden_linje u
+       WHERE (v_red OR (u.vises AND public.entitet_offentlig('person',u.person_id)))
+       ORDER BY 1,2;
+    RETURN;
+  END IF;
+  IF cardinality(p_person_ids)>600 THEN RAISE EXCEPTION 'UDEN_LINJE_STOR' USING ERRCODE='22023'; END IF;
+  RETURN QUERY
+    WITH uden_linje AS MATERIALIZED (
+      SELECT m.person_id,m.slaegt_id,s.status IN ('active','historical') AS vises
+        FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+       WHERE m.membership_kind IN ('agnatic','editorial') AND m.person_id=ANY(p_person_ids)
+         AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                          WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id))
+    SELECT u.person_id,u.slaegt_id FROM uden_linje u
+     WHERE (v_red OR (u.vises AND public.entitet_offentlig('person',u.person_id)))
+     ORDER BY 1,2;
+END $$;
+REVOKE ALL ON FUNCTION public.public_slaegtsmedlemmer_uden_linje(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_slaegtsmedlemmer_uden_linje(bigint[]) TO anon,authenticated;
+
+CREATE OR REPLACE FUNCTION public.public_person_kreds(p_person_id bigint)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+DECLARE
+  v_kreds bigint[]:='{}'; v_nye bigint[]; v_led integer;
+  v_egne bigint[]; v_foedt bigint[]; v_familier bigint[];
+  v_art text; v_fakta jsonb; v_konklusioner jsonb; v_fakta_ids bigint[]; v_paastand_ids bigint[]; v_evidens jsonb:='{}';
+BEGIN
+  FOR v_trin IN 1..4 LOOP
+    IF v_trin=1 THEN
+      v_nye:=ARRAY(SELECT p.id FROM public.person p WHERE p.id=p_person_id);
+      IF v_nye='{}' THEN RETURN NULL; END IF;
+    ELSIF v_trin=2 THEN
+      -- Personens ægteskaber med alle medlemmer, og forældrene i fødselsfamilierne. Roller sammenlignes med små bogstaver, som klienten gør.
+      v_egne:=ARRAY(SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_kreds) AND lower(m.rolle)='partner');
+      v_foedt:=ARRAY(SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_kreds) AND lower(m.rolle)='barn');
+      v_nye:=ARRAY(SELECT DISTINCT m.person_id FROM public.family_member m
+                    WHERE m.family_id=ANY(v_egne||v_foedt) AND (m.family_id=ANY(v_egne) OR lower(m.rolle)='partner')
+                      AND NOT m.person_id=ANY(v_kreds));
+    ELSIF v_trin=3 THEN
+      -- Forældrene i fødselsfamilierne for alle, der er fundet indtil nu.
+      v_foedt:=ARRAY(SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_kreds) AND lower(m.rolle)='barn');
+      v_nye:=ARRAY(SELECT DISTINCT m.person_id FROM public.family_member m
+                    WHERE m.family_id=ANY(v_foedt) AND lower(m.rolle)='partner' AND NOT m.person_id=ANY(v_kreds));
+    ELSE
+      -- Den anden part i en henvisning eller fejlpost.
+      v_nye:=ARRAY(SELECT x.id FROM (
+          SELECT r.objekt_id AS id FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='person'
+             AND r.rolle IN ('henviser_til','fejlpost_af') AND r.subjekt_id=ANY(v_kreds)
+          UNION SELECT r.subjekt_id FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='person'
+             AND r.rolle IN ('henviser_til','fejlpost_af') AND r.objekt_id=ANY(v_kreds)) x
+        WHERE NOT x.id=ANY(v_kreds));
+    END IF;
+    -- De fundnes øvrige poster: afklarede samme_som i begge retninger, ét led ad gangen. En ring standser, fordi kun nye id'er følges.
+    v_led:=0;
+    WHILE v_nye<>'{}' LOOP
+      IF v_led>10 THEN RAISE EXCEPTION 'PERSON_KREDS_LED' USING ERRCODE='22023'; END IF;
+      v_kreds:=v_kreds||v_nye;
+      IF cardinality(v_kreds)>600 THEN RAISE EXCEPTION 'PERSON_KREDS_STOR' USING ERRCODE='22023'; END IF;
+      v_nye:=ARRAY(SELECT x.id FROM (
+          SELECT r.objekt_id AS id,r.id AS relation_id FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person'
+             AND r.objekt_type='person' AND r.subjekt_id=ANY(v_nye)
+          UNION ALL SELECT r.subjekt_id,r.id FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person'
+             AND r.objekt_type='person' AND r.objekt_id=ANY(v_nye)) x
+        WHERE NOT x.id=ANY(v_kreds) AND EXISTS (SELECT 1 FROM public.conclusion c
+                WHERE c.target_type='relation' AND c.target_id=x.relation_id AND c.status='afklaret')
+        GROUP BY x.id);
+      v_led:=v_led+1;
+    END LOOP;
+  END LOOP;
+  v_familier:=v_egne||v_foedt;
+
+  -- Fakta → afklaret konklusion → valgt påstand. Hvert opslag har en id-liste.
+  FOREACH v_art IN ARRAY ARRAY['skilsmisser','foedenavne','adelsnavne'] LOOP
+    SELECT array_agg(f.id),jsonb_agg(jsonb_build_object('id',f.id,'subjekt_id',f.subjekt_id) ORDER BY f.id) INTO v_fakta_ids,v_fakta
+      FROM public.fact f
+     WHERE f.subjekt_type=CASE v_art WHEN 'skilsmisser' THEN 'family' WHEN 'foedenavne' THEN 'person' ELSE 'lineage' END
+       AND f.faktatype=CASE v_art WHEN 'skilsmisser' THEN 'skilsmisse' WHEN 'foedenavne' THEN 'fødenavn' ELSE 'adelsnavn' END
+       AND f.subjekt_id=ANY(CASE v_art WHEN 'skilsmisser' THEN v_familier WHEN 'foedenavne' THEN v_kreds
+                                       ELSE ARRAY(SELECT l.id FROM public.lineage l) END);
+    SELECT array_agg(c.valgt_assertion_id),
+           jsonb_agg(jsonb_build_object('target_id',c.target_id,'valgt_assertion_id',c.valgt_assertion_id)
+                     ||CASE v_art WHEN 'skilsmisser' THEN jsonb_build_object('status',c.status) ELSE '{}' END ORDER BY c.id)
+      INTO v_paastand_ids,v_konklusioner
+      FROM public.conclusion c WHERE c.target_type='fact' AND c.status='afklaret' AND c.target_id=ANY(v_fakta_ids);
+    v_evidens:=v_evidens||jsonb_build_object(v_art,jsonb_build_object(
+      'fakta',coalesce(v_fakta,'[]'),'konklusioner',coalesce(v_konklusioner,'[]'),
+      'paastande',(SELECT coalesce(jsonb_agg(CASE v_art
+             WHEN 'skilsmisser' THEN jsonb_build_object('id',a.id,'date_min',a.date_min,'date_max',a.date_max)
+             ELSE jsonb_build_object('id',a.id,'vaerdi_tekst',a.vaerdi_tekst) END ORDER BY a.id),'[]')
+           FROM public.assertion a WHERE a.id=ANY(v_paastand_ids))));
+  END LOOP;
+
+  RETURN jsonb_build_object(
+    'version',1,
+    'person_id',p_person_id,
+    'personer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende,
+               -- BARN_ROLLER i packages/core/src/personNavn.ts: afgør »Unavngivet barn«, også når familien ikke er med i kredsen.
+               EXISTS (SELECT 1 FROM public.family_member m WHERE m.person_id=p.id
+                        AND lower(m.rolle) IN ('barn','adopteret_barn','plejebarn','stedbarn')) AS er_barn
+          FROM public.person p WHERE p.id=ANY(v_kreds)) x),
+    -- Ægteskabernes medlemmer og fødselsfamiliernes forældre er alle i kredsen; af fødselsfamiliernes børn kun dem, der er det.
+    'familiemedlemmer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.family_id,x.person_id,x.rolle),'[]') FROM (
+        SELECT m.family_id,m.person_id,m.rolle,m.ordinal,m.konfidens
+          FROM public.family_member m WHERE m.family_id=ANY(v_familier) AND m.person_id=ANY(v_kreds)) x),
+    -- Forældre, der ikke var gift. Klienten viser dem ikke som ægtefæller.
+    'ugifte_familier',(SELECT coalesce(jsonb_agg(f.id ORDER BY f.id),'[]') FROM public.family f WHERE f.type='ugift union' AND f.id=ANY(v_familier)),
+    'samme_som',(SELECT coalesce(jsonb_agg(jsonb_build_object('alias',r.subjekt_id,'canonical',r.objekt_id) ORDER BY r.id),'[]')
+        FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+         AND r.subjekt_id=ANY(v_kreds) AND r.objekt_id=ANY(v_kreds)
+         AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')),
+    'koordinater',(SELECT coalesce(jsonb_agg(to_jsonb(k) ORDER BY k.person_id,k.source_id),'[]')
+        FROM public.public_person_koordinater_for(v_kreds) k),
+    'postmarkeringer',(SELECT coalesce(jsonb_agg(jsonb_build_object('subjekt_id',r.subjekt_id,'objekt_id',r.objekt_id,'rolle',r.rolle)
+                                                 ORDER BY r.id),'[]')
+        FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='person' AND r.rolle IN ('henviser_til','fejlpost_af')
+         AND r.subjekt_id=ANY(v_kreds) AND r.objekt_id=ANY(v_kreds)),
+    'linjer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT l.id,l.source_id,l.kode,l.navn,l.canonical_label,l.slaegt_id,l.slaegtsnavn,l.parent_lineage_id FROM public.lineage l) x),
+    'skemaer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT s.id,s.slaegt_id,s.source_id,s.kind FROM public.lineage_scheme s) x),
+    'skemaindgange',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT e.id,e.scheme_id,e.code,e.label FROM public.lineage_scheme_entry e) x),
+    'skemalinjer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.entry_id,x.lineage_id,x.relation_kind),'[]') FROM (
+        SELECT e.entry_id,e.lineage_id,e.relation_kind FROM public.lineage_scheme_entry_lineage e) x),
+    'kilder',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT s.id,s.slags,s.titel,s.udgave,s.aar,s.ekstern FROM public.source s) x),
+    'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.person_id,u.slaegt_id),'[]')
+        FROM public.public_slaegtsmedlemmer_uden_linje(v_kreds) u)
+  )||v_evidens;
+END $$;
+REVOKE ALL ON FUNCTION public.public_person_kreds(bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_person_kreds(bigint) TO anon,authenticated;
+
+CREATE OR REPLACE FUNCTION public.public_slaegt_personer()
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+  SELECT jsonb_build_object('version',1,'personer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+    SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende
+      FROM public.person p) x),
+    'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.person_id,u.slaegt_id),'[]') FROM public.public_slaegtsmedlemmer_uden_linje() u))
+$$;
+REVOKE ALL ON FUNCTION public.public_slaegt_personer() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_slaegt_personer() TO anon,authenticated;
+NOTIFY pgrst, 'reload schema';
+-- END slaegtsmedlem-uden-linje
+
+-- BEGIN vielse-tekst
+-- Fri tekst på vielser følger hele familien, ligesom kilde og note (#883). Én funktion i private og politikkerne på assertion (anon_read, auth_read)
+-- og fact_stedform (fact_stedform_laes, redaktion_read). Ingen data røres. Kan køres igen. Funktionen er ordret schema.sql's, politikkerne ordret
+-- db-rls.sql's. Køres i én transaktion efter blokken vielse-synlighed.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+-- Er teksten kun en dato (#883)? Lukket grammatik; store og små bogstaver er lige gode, og alt andet afvises, også NULL:
+--   tekst   = [gift|gift 1°|viet|skilt ] udtryk            højst 60 tegn, kun almindelige, enkelte mellemrum; 1°-9° også skrevet 1º
+--   udtryk  = [ca.|ca|o.|omkr.|omkring|før|efter|senest ] dato eller år-måned-dag (1670-11-18)  |  dato–dato (også med bindestreg)
+--           | mellem dato og dato  |  mellem dag og dag måned år  |  år/år (1670/71, 1670/1671)  |  år-år (1670-75)
+--   dato    = [den ]dage måned år | [den ]dag/måned år | [den ]dag.måned.år | måned år | år, evt. fulgt af »?« eller »(?)«
+--   dage    = dag | dag-dag (3.-5.) | dag (dag) (18 (28) juli, gammel og ny stil)
+--   dag 1-31 (evt. punktum), månedsnummer 1-12, år 100-2099; måned = hele navnet eller bogens forkortelse med eller uden punktum
+-- Årene skal passe sammen, så en række tal ikke går for at være en dato: mellem to datoer ligger der 0-100 år, og i år/år er det andet år det næste.
+-- I 1670-75 skal de to sidste cifre være højere end årets egne.
+-- Det kan ikke ses på teksten, om to stigende tal inden for 100 år er årstal, eller om »maj 1990« er en måned eller et navn med et årstal.
+-- Kun ord om parret selv må stå foran, for »født«, »død«, »†« o.l. kan handle om en anden. Uafhængig af importens ordliste
+-- (private.fact_create_har_sted): den kan udvides, uden at det ændrer, hvad gæster ser. Eksempler: tests/fixtures/kun-dato.json.
+-- To udtryk og ikke ét: det første rammer næsten alt og er tre gange hurtigere end et samlet. plpgsql, fordi udtrykket så kun gøres klar én gang og
+-- ikke ved hvert kald. Bruges af politikkerne på assertion (db-rls.sql).
+CREATE OR REPLACE FUNCTION private.er_kun_dato(p_tekst text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  par CONSTANT text := '(?:(?:gift(?: [1-9][°º])?|viet|skilt) )?';
+  dag CONSTANT text := '(?:0?[1-9]|[12][0-9]|3[01])';
+  nr CONSTANT text := '(?:0?[1-9]|1[0-2])';
+  aar CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})';
+  maaned CONSTANT text := '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
+                       || '|(?:jan|febr?|mar|apr|jun|jul|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)';
+  dage CONSTANT text := dag || '(?:[.]? ?[-–] ?' || dag || '|[.]? ?[(]' || dag || '[.]?[?]?[)])?';
+  dato CONSTANT text := '(?:(?:(?:den )?(?:' || dage || '[.]? ' || maaned || ' |' || dag || '(?:/' || nr || ' |[.]' || nr || '[.]))|' || maaned || ' )?'
+                     || aar || '(?: ?[?]| ?[(][?][)])?)';
+  aar4 CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2})';
+  iso CONSTANT text := aar4 || '-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])';
+BEGIN
+  RETURN CASE
+    WHEN p_tekst IS NULL OR length(p_tekst) > 60 THEN false
+    WHEN p_tekst ~* ('^' || par || '(?:(?:ca[.]?|o[.]|omkr[.]|omkring|f[øØ]r|efter|senest) )?(?:' || dato || '|' || iso || ')$') THEN true
+    WHEN p_tekst !~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
+                      || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || ')|' || aar4 || ' ?[-–] ?[0-9]{2})$') THEN false
+    WHEN p_tekst ~ '[0-9]{3}/' THEN  -- år/år
+      right((substring(p_tekst FROM '([0-9]{3,4})/')::int + 1)::text, CASE length(split_part(p_tekst, '/', 2)) WHEN 2 THEN 2 ELSE 4 END) = split_part(p_tekst, '/', 2)
+    WHEN p_tekst ~ '[0-9]{4} ?[-–] ?[0-9]{2}$' THEN  -- 1670-75
+      right(p_tekst, 2)::int > substring(p_tekst FROM '[0-9]{2}([0-9]{2}) ?[-–]')::int
+    ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100
+  END;
+END $$;
+REVOKE ALL ON FUNCTION private.er_kun_dato(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.er_kun_dato(text) TO anon, authenticated;
+-- Som i blokken vielse-synlighed: på en frisk base uden db-rls.sql opretter den fil politikkerne.
+DO $vielse_tekst_politikker$
+BEGIN
+  IF to_regprocedure('public.entitet_offentlig(text,bigint)') IS NOT NULL THEN
+    drop policy if exists anon_read on public.assertion;
+    create policy anon_read on public.assertion for select to anon
+      using (
+        (target_type = 'fact' and (
+          exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type <> 'family')
+          -- ved en familie skal hele familien må ses, medmindre påstanden kun er en dato
+          or exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type = 'family'
+            and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (calendar is null or calendar in ('gregoriansk', 'juliansk'))
+                  and (date_raw is null or private.er_kun_dato(date_raw)) then true
+                     else public.entitet_offentlig('family', f.subjekt_id) end)))
+        or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
+      );
+    drop policy if exists auth_read on public.assertion;
+    create policy auth_read on public.assertion for select to authenticated
+      using (
+        (target_type = 'fact' and (
+          exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type <> 'family')
+          -- ved en familie skal hele familien må ses, medmindre påstanden kun er en dato
+          or exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type = 'family'
+            and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (calendar is null or calendar in ('gregoriansk', 'juliansk'))
+                  and (date_raw is null or private.er_kun_dato(date_raw)) then true
+                     else public.entitet_offentlig('family', f.subjekt_id) end)))
+        or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
+      );
+    drop policy if exists fact_stedform_laes on public.fact_stedform;
+    create policy fact_stedform_laes on public.fact_stedform for select to anon, authenticated
+      using (exists (select 1 from public.fact f where f.id = fact_stedform.fact_id and f.subjekt_type <> 'family')
+        or exists (select 1 from public.fact f where f.id = fact_stedform.fact_id and f.subjekt_type = 'family'
+          and public.entitet_offentlig('family', f.subjekt_id)));
+    drop policy if exists redaktion_read on public.fact_stedform;
+    create policy redaktion_read on public.fact_stedform for select to authenticated
+      using ((select public.current_rolle()) = 'redaktion');
+  END IF;
+END
+$vielse_tekst_politikker$;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END vielse-tekst
