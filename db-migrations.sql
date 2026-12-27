@@ -92917,7 +92917,7 @@ REVOKE ALL ON FUNCTION private.tillaeg_kvittering_ok(jsonb,text[]) FROM PUBLIC,a
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_tillaeg(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $red_apply_reimport_tillaeg$
 DECLARE v_import private.creation_import%ROWTYPE; v_batch private.reimport_batch%ROWTYPE; v_led text[]; v_gemt jsonb; v_funktion text; v_kvittering jsonb;
-  v_tilstand text; v_kode text; v_regel text; v_detail text;
+  v_tilstand text; v_kode text; v_regel text; v_detail text; v_felt text;
 BEGIN
   PERFORM private.require_reimport_writer_editor();
   SELECT i.* INTO v_import FROM private.creation_import_batch c JOIN private.creation_import i ON i.id=c.import_id
@@ -92945,7 +92945,7 @@ BEGIN
   BEGIN
     EXECUTE format('SELECT %s($1,$2,$3,$4)',v_funktion) INTO v_kvittering USING v_import,v_batch,v_led[2],p_payload;
   EXCEPTION WHEN query_canceled OR assert_failure OR OTHERS THEN
-    GET STACKED DIAGNOSTICS v_tilstand=RETURNED_SQLSTATE,v_kode=MESSAGE_TEXT,v_regel=CONSTRAINT_NAME;
+    GET STACKED DIAGNOSTICS v_tilstand=RETURNED_SQLSTATE,v_kode=MESSAGE_TEXT,v_regel=CONSTRAINT_NAME,v_felt=PG_EXCEPTION_DETAIL;
     -- Kun koden forrest i beskeden bliver; resten kan være bogens ord.
     v_kode:=substring(v_kode FROM '^([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)(?:[ :]|$)');
     IF v_kode IS NULL THEN
@@ -92957,6 +92957,10 @@ BEGIN
     END IF;
     IF v_kode='TILLAEG_NOEGLE_UKENDT' THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
     IF v_led[1]='person' THEN RAISE EXCEPTION '%',v_kode USING ERRCODE=v_tilstand; END IF;
+    -- Hvilket vist felt hos hvem der ændrede sig, står i trinnets detalje. Den kommer kun med i den faste form med id og kendte feltnavne.
+    IF v_kode='TILLAEG_VISNING_AENDRET' AND v_felt ~ '^person_id=-?[0-9]+ felt=(,?visning_(navn|efternavn|fuldt_navn|titel|foedt|doed|floruit))+$' THEN
+      v_detail:=v_detail||' '||v_felt;
+    END IF;
     RAISE EXCEPTION '%',v_kode USING ERRCODE=v_tilstand,DETAIL=v_detail;
   END;
   -- Trinnet må ikke have flyttet fangsten: ellers ville det næste blive skrevet uden om skrivelisten eller på et andet element.
@@ -94432,14 +94436,12 @@ BEGIN
     WHERE f.value IS DISTINCT FROM v_visning->'felter'->p.key->>f.key
     ORDER BY p.key::bigint,f.key COLLATE "C"
   LOOP
-    IF r.felt='visning_floruit' THEN
-      IF NOT r.person_id=ANY(v_floruit) THEN RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET'; END IF;
-    ELSIF v_bevis.formaal='fortryd' THEN
-      IF (v_bevis.visning->'egne'->r.person_id::text->r.felt) IS NULL THEN RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET'; END IF;
-    ELSIF r.felt='visning_titel' THEN
-      IF NOT r.person_id=ANY(v_titelkort) THEN RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET'; END IF;
-    ELSIF r.foer NOT IN (v_tom,v_blank) THEN
-      RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET';
+    IF NOT (CASE WHEN r.felt='visning_floruit' THEN r.person_id=ANY(v_floruit)
+                WHEN v_bevis.formaal='fortryd' THEN (v_bevis.visning->'egne'->r.person_id::text->r.felt) IS NOT NULL
+                WHEN r.felt='visning_titel' THEN r.person_id=ANY(v_titelkort)
+                ELSE r.foer IN (v_tom,v_blank) END) THEN
+      -- Kun id og feltnavn: feltets indhold kan være om et nulevende menneske.
+      RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET' USING DETAIL=format('person_id=%s felt=%s',r.person_id,r.felt);
     END IF;
     v_aendret:=v_aendret||jsonb_build_array(jsonb_build_object('person_id',r.person_id,'felt',r.felt));
   END LOOP;
@@ -94452,10 +94454,11 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE='TV001';
   EXCEPTION WHEN SQLSTATE 'TV001' THEN NULL;
   END;
-  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_aendret) e WHERE v_afledt#>>ARRAY['felter',e->>'person_id',e->>'felt']
-      IS DISTINCT FROM v_visning#>>ARRAY['felter',e->>'person_id',e->>'felt']) THEN
-    RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET';
-  END IF;
+  FOR r IN SELECT e->>'person_id' AS person_id,e->>'felt' AS felt FROM jsonb_array_elements(v_aendret) WITH ORDINALITY x(e,nr)
+    WHERE v_afledt#>>ARRAY['felter',e->>'person_id',e->>'felt'] IS DISTINCT FROM v_visning#>>ARRAY['felter',e->>'person_id',e->>'felt'] ORDER BY nr LIMIT 1
+  LOOP
+    RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET' USING DETAIL=format('person_id=%s felt=%s',r.person_id,r.felt);
+  END LOOP;
 
   IF v_bevis.formaal='fortryd' THEN
     SELECT coalesce(jsonb_object_agg(tabel,n),'{}') INTO v_antal FROM (
@@ -96326,7 +96329,10 @@ BEGIN
          AND private.person_visnings_fakt(v_person,'død') IS DISTINCT FROM v_fact)
      OR (v_foer->'visning_floruit' IS DISTINCT FROM v_efter->'visning_floruit'
          AND (v_foer->'visning_foedt',v_foer->'visning_doed') IS NOT DISTINCT FROM (v_efter->'visning_foedt',v_efter->'visning_doed')) THEN
-    RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET';
+    -- Først de felter, trinnet slet ikke må ændre; er der ingen, dem, hvor ændringen ikke kommer fra det skrevne faktum. Aldrig indholdet.
+    RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET' USING DETAIL=(SELECT format('person_id=%s felt=%s',v_person,
+        coalesce(string_agg(k,',' ORDER BY k COLLATE "C") FILTER (WHERE NOT k=ANY(v_visningsfelter)),string_agg(k,',' ORDER BY k COLLATE "C")))
+      FROM jsonb_object_keys(v_foer||v_efter) k WHERE v_foer->k IS DISTINCT FROM v_efter->k);
   END IF;
 
   RETURN jsonb_build_object('status','skrevet','udfald',v_udfald,'fact_id',v_fact,'assertion_id',v_assertion,

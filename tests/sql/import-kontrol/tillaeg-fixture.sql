@@ -101,5 +101,9 @@ BEGIN
     GET STACKED DIAGNOSTICS v_besked=MESSAGE_TEXT, v_detail=PG_EXCEPTION_DETAIL;
   END;
   PERFORM pg_temp.ts_tjek(p_navn,v_besked=p_kode,v_besked);
+  -- Et ændret vist felt nævnes med person og feltnavn. Indholdet må aldrig stå i en fejl: det kan være om et nulevende menneske.
+  IF p_kode='TILLAEG_VISNING_AENDRET' THEN
+    PERFORM pg_temp.ts_tjek(p_navn||': person og felt, intet indhold',coalesce(v_detail,'') ~ '^(element=[a-z0-9:-]+ )?person_id=-?[0-9]+ felt=visning_[a-z_]+(,visning_[a-z_]+)*$',v_detail);
+  END IF;
   RETURN v_detail;
 END $$;

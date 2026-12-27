@@ -970,6 +970,11 @@ BEGIN
     ('fri tekst','DO $x$ BEGIN RAISE EXCEPTION ''Zimbelord Kvastebro findes ikke'' USING DETAIL=''Zimbelord'',HINT=''Kvastebro'',CONSTRAINT=''Zimbelord Kvastebro''; END $x$','P0001','TILLAEG_TRIN_FEJL','element=tillaeg:proeve:a sqlstate=P0001'),
     ('ét ord med store bogstaver','DO $x$ BEGIN RAISE EXCEPTION ''ZIMBELORD''; END $x$','P0001','TILLAEG_TRIN_FEJL','element=tillaeg:proeve:a sqlstate=P0001'),
     ('trinnets egen kode','DO $x$ BEGIN RAISE EXCEPTION ''TILLAEG_FAKTUM_FINDES'' USING DETAIL=''Zimbelord'',HINT=''Kvastebro''; END $x$','P0001','TILLAEG_FAKTUM_FINDES','element=tillaeg:proeve:a'),
+    ('vist felt i fast form','DO $x$ BEGIN RAISE EXCEPTION ''TILLAEG_VISNING_AENDRET'' USING DETAIL=''person_id=-97 felt=visning_doed,visning_navn''; END $x$','P0001','TILLAEG_VISNING_AENDRET',
+      'element=tillaeg:proeve:a person_id=-97 felt=visning_doed,visning_navn'),
+    ('vist felt med indhold','DO $x$ BEGIN RAISE EXCEPTION ''TILLAEG_VISNING_AENDRET'' USING DETAIL=''person_id=-97 felt=visning_navn Zimbelord''; END $x$','P0001','TILLAEG_VISNING_AENDRET','element=tillaeg:proeve:a'),
+    ('vist felt med et ukendt felt','DO $x$ BEGIN RAISE EXCEPTION ''TILLAEG_VISNING_AENDRET'' USING DETAIL=''person_id=-97 felt=visning_zimbelord''; END $x$','P0001','TILLAEG_VISNING_AENDRET','element=tillaeg:proeve:a'),
+    ('vist felt i en anden kode','DO $x$ BEGIN RAISE EXCEPTION ''TILLAEG_FAKTUM_FINDES'' USING DETAIL=''person_id=-97 felt=visning_navn''; END $x$','P0001','TILLAEG_FAKTUM_FINDES','element=tillaeg:proeve:a'),
     ('kode og et tal','DO $x$ BEGIN RAISE EXCEPTION ''INTERPRETATION_DECISION_VERSION_CONFLICT: 7''; END $x$','P0001','INTERPRETATION_DECISION_VERSION_CONFLICT','element=tillaeg:proeve:a'),
     ('kode, kolon og et navn','DO $x$ BEGIN RAISE EXCEPTION ''EVIDENCE_PROEVE: Zimbelord Kvastebro''; END $x$','P0001','EVIDENCE_PROEVE','element=tillaeg:proeve:a'),
     ('kode, mellemrum og et navn','DO $x$ BEGIN RAISE EXCEPTION E''EVIDENCE_PROEVE Zimbelord\nKvastebro''; END $x$','P0001','EVIDENCE_PROEVE','element=tillaeg:proeve:a'),
@@ -1878,7 +1883,7 @@ ROLLBACK;
 BEGIN;
 SET LOCAL request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
 DO $afslut_fanger$
-DECLARE r record; v_titel text:=$q$
+DECLARE r record; v_d text; v_titel text:=$q$
   WITH f AS (INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',-97011,'titel') RETURNING id),
   a AS (INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,uforanderlig)
     SELECT 'fact',id,'baronesse',true FROM f RETURNING id,target_id)
@@ -1960,7 +1965,9 @@ BEGIN
        FROM private.creation_import_batch WHERE import_id=$1$q$)
   ) x(kode,sql,efter)
   LOOP
-    PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L,%L)',r.sql,r.efter),r.kode);
+    PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L,%L)',r.sql,r.efter),r.kode,CASE WHEN r.kode='TILLAEG_VISNING_AENDRET' THEN
+      CASE WHEN r.efter IS NULL THEN 'person_id=-97011 felt=visning_titel'
+           ELSE format('person_id=%s felt=%s',substring(r.efter FROM ' id=(-[0-9]+)'),substring(r.efter FROM 'visning_[a-z_]+')) END END);
   END LOOP;
   PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L,NULL,-97011,false)',v_titel),'TILLAEG_VISNING_AENDRET');
   PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L,NULL,-97011,true,''proeve'')',v_titel),'TILLAEG_VISNING_AENDRET');
@@ -1999,10 +2006,13 @@ BEGIN
     ('egen konklusion, floruit skrevet om',replace(v_foedt,'''fødsel''','''erhverv''')||'; UPDATE public.person SET visning_floruit=''1714'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
     ('en person uden for målet','UPDATE public.person SET visning_foedt=''1713'' WHERE id=-97002','TILLAEG_SKRIVNING_UVENTET')
   ) x(navn,sql,kode) LOOP
-    PERFORM pg_temp.ts_fejl('visning_trin: '||r.navn,format('SELECT pg_temp.ud_afslut(%L)',r.sql),r.kode);
+    v_d:=pg_temp.ts_fejl('visning_trin: '||r.navn,format('SELECT pg_temp.ud_afslut(%L)',r.sql),r.kode);
+    PERFORM pg_temp.ts_tjek('visning_trin: feltet er nævnt: '||r.navn,r.kode<>'TILLAEG_VISNING_AENDRET'
+      OR v_d='person_id=-97011 felt='||substring(r.sql FROM 'SET (visning_[a-z_]+)='),v_d);
   END LOOP;
-  PERFORM pg_temp.ts_fejl('visning_trin: egen titel skrevet om',format('SELECT pg_temp.ud_afslut(%L,NULL,-97011)',
+  v_d:=pg_temp.ts_fejl('visning_trin: egen titel skrevet om',format('SELECT pg_temp.ud_afslut(%L,NULL,-97011)',
     v_titel||'; UPDATE public.person SET visning_titel=''grevinde'' WHERE id=-97011'),'TILLAEG_VISNING_AENDRET');
+  PERFORM pg_temp.ts_tjek('visning_trin: titlen er nævnt, ikke dens tekst',v_d='person_id=-97011 felt=visning_titel',v_d);
   -- Modstykket: den afledte visning går igennem, og kontrollen har ikke selv efterladt en skrivning.
   BEGIN
     PERFORM pg_temp.ts_tjek('visning_trin: den afledte fødsel går igennem',
@@ -3184,7 +3194,7 @@ COMMIT;
 SET request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
 
 CREATE FUNCTION pg_temp.tf_fejl(p_navn text,p_payload jsonb,p_kode text,p_kort boolean DEFAULT true,
-  p_accept boolean DEFAULT true,p_disp text DEFAULT NULL,p_sql text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+  p_accept boolean DEFAULT true,p_disp text DEFAULT NULL,p_sql text DEFAULT NULL,p_detail text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE i uuid:=pg_temp.tf_id(); v_disp jsonb; v_detail text; v_foer jsonb;
 BEGIN
   IF p_disp IS NOT NULL THEN
@@ -3199,7 +3209,8 @@ BEGIN
   v_detail:=pg_temp.ts_fejl(p_navn,CASE WHEN jsonb_typeof(p_payload)='object' THEN format('SELECT pg_temp.tf_faktum(%L,%L,%L)',i,p_navn,p_payload)
     ELSE format('SELECT private.tillaeg_trin_faktum((SELECT x FROM private.creation_import x WHERE x.id=%L),NULL,(SELECT noegle::text FROM tf_forslag WHERE navn=%L),%L)',
       i,p_navn,p_payload) END,p_kode);
-  PERFORM pg_temp.ts_tjek('fast fejldetalje uden værdi',coalesce(v_detail,'') ~ '^($|element=tillaeg:faktum:[0-9a-f-]{36}$)');
+  PERFORM pg_temp.ts_tjek('fast fejldetalje uden værdi',coalesce(v_detail,'') ~ '^($|element=tillaeg:faktum:[0-9a-f-]{36}$)' OR p_kode='TILLAEG_VISNING_AENDRET');
+  IF p_detail IS NOT NULL THEN PERFORM pg_temp.ts_tjek('DETAIL for '||p_navn,v_detail='element=tillaeg:faktum:'||(SELECT noegle FROM tf_forslag WHERE navn=p_navn)||' '||p_detail,v_detail); END IF;
   PERFORM pg_temp.ts_tjek('afvisning skrev ingen fakta eller evidens',pg_temp.tf_snapshot() IS NOT DISTINCT FROM v_foer);
   RAISE EXCEPTION 'TF_RUL_TILBAGE';
 EXCEPTION WHEN raise_exception THEN
@@ -3261,11 +3272,11 @@ SELECT pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_
        pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true)||'{"date_min":null,"date_max":null}','TILLAEG_DATO_UGYLDIG'),
        pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel',NULL,true),'TILLAEG_TITEL_KORT',p_kort=>false),
        pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel'),'TILLAEG_TITEL_KORT'),
-       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel'),'TILLAEG_VISNING_AENDRET'),
+       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel'),'TILLAEG_VISNING_AENDRET',p_detail=>'person_id=-97192 felt=visning_floruit,visning_foedt'),
        pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt',NULL,true),'TILLAEG_VISNING_AENDRET',
-         p_sql=>$q$UPDATE public.person SET visning_floruit='1755' WHERE id=-97191$q$),
+         p_sql=>$q$UPDATE public.person SET visning_floruit='1755' WHERE id=-97191$q$,p_detail=>'person_id=-97191 felt=visning_floruit'),
        pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true),'TILLAEG_VISNING_AENDRET',
-         p_sql=>$q$UPDATE public.person SET visning_navn='Forældet Prøvespire' WHERE id=-97192$q$),
+         p_sql=>$q$UPDATE public.person SET visning_navn='Forældet Prøvespire' WHERE id=-97192$q$,p_detail=>'person_id=-97192 felt=visning_navn'),
        pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')||'{"date_min":"1764-01-01"}','TILLAEG_DATO_UGYLDIG'),
        pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true)||'{"date_regel":"Prøvespire"}','TILLAEG_DATO_UGYLDIG'),
        pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true)||'{"date_qualifier":["before"]}','TILLAEG_DATO_UGYLDIG'),
@@ -3357,7 +3368,8 @@ BEGIN
   END LOOP;
   -- Fødslen stod der i forvejen som tekst, så kun den aktive periode ville forsvinde.
   PERFORM pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true),'TILLAEG_VISNING_AENDRET',
-    p_sql=>pg_temp.tf_uden_vagt($q$UPDATE public.person SET visning_foedt='1700',visning_floruit='1755' WHERE id=-97192$q$));
+    p_sql=>pg_temp.tf_uden_vagt($q$UPDATE public.person SET visning_foedt='1700',visning_floruit='1755' WHERE id=-97192$q$),
+    p_detail=>'person_id=-97192 felt=visning_floruit');
 END $$;
 -- Visningsflaget gælder kun et nyt faktum. En påstand udløser ingen visning i gældende schema, så et triggerindgreb simulerer det.
 CREATE FUNCTION pg_temp.tf_aendr_titel() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -3366,7 +3378,7 @@ BEGIN
   RETURN NULL;
 END $$;
 CREATE TRIGGER z_tf_titel AFTER INSERT ON public.assertion FOR EACH ROW EXECUTE FUNCTION pg_temp.tf_aendr_titel();
-SELECT pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel',-97901,true),'TILLAEG_VISNING_AENDRET') \g /dev/null
+SELECT pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel',-97901,true),'TILLAEG_VISNING_AENDRET',p_detail=>'person_id=-97190 felt=visning_titel') \g /dev/null
 DROP TRIGGER z_tf_titel ON public.assertion;
 -- Citatets side er den første støttes, efter ordinal og ikke efter rækkernes orden.
 DO $$
