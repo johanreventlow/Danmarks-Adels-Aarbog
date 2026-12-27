@@ -1,7 +1,7 @@
 -- Tillægskernen (#883, docs/superpowers/plans/2026-12-26-tillaegskerne.md). Kør fra repo-roden:
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillaeg-kerne.sql
 -- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
--- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) og person (opgave 7).
+-- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7) og faktum (opgave 8).
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -10,10 +10,10 @@
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person,
-  :'gruppe' IN ('godkendelse','person') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
-  :'gruppe' IN ('art','udgivelse','godkendelse','person') AS g_art_faelles \gset
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person','faktum') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum,
+  :'gruppe' IN ('godkendelse','person','faktum') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
+  :'gruppe' IN ('art','udgivelse','godkendelse','person','faktum') AS g_art_faelles \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -1574,6 +1574,9 @@ BEGIN
       ('P7','DO $x$ BEGIN PERFORM public.begin_change_set(''ud-proeve'',''Opdigtet gemning''); END $x$'),
       ('P8','DO $x$ BEGIN PERFORM pg_advisory_xact_lock(hashtextextended(''daa-identity-candidates:-990061'',0)); END $x$'),
       ('P9','LOCK TABLE private.source_persona_mention IN ACCESS EXCLUSIVE MODE'),
+      ('P9','LOCK TABLE private.source_mention IN ACCESS EXCLUSIVE MODE'),
+      ('P9','LOCK TABLE private.source_record_anchor_event IN ACCESS EXCLUSIVE MODE'),
+      ('P9','LOCK TABLE private.interpretation_promotion IN SHARE MODE'),
       ('P9','LOCK TABLE private.source_persona_identity IN SHARE MODE'),
       ('P9','LOCK TABLE private.source_persona_identity_event IN SHARE MODE'),
       ('P9','LOCK TABLE private.koordinat_foraeldet IN SHARE MODE'),
@@ -1584,9 +1587,15 @@ BEGIN
       ('P9','DO $x$ BEGIN PERFORM 1 FROM private.source_persona WHERE source_id=-990061 AND persona_key=''a'' FOR UPDATE; END $x$'),
       ('P9','DO $x$ BEGIN PERFORM 1 FROM private.source_persona_identity i WHERE i.source_persona_id IN
         (SELECT id FROM private.source_persona WHERE source_id=-990061) ORDER BY i.source_persona_id LIMIT 1 FOR UPDATE; END $x$'),
+      ('P11','LOCK TABLE public.person IN SHARE MODE'),
       ('P11','DO $x$ BEGIN PERFORM 1 FROM public.person WHERE id=-97001 FOR UPDATE; END $x$'),
       ('P12','DO $x$ BEGIN PERFORM 1 FROM public.family WHERE id=-97022 FOR UPDATE; END $x$'),
       ('P12','DO $x$ BEGIN PERFORM 1 FROM public.family_member WHERE family_id=-97022 FOR UPDATE; END $x$'),
+      ('MAAL','LOCK TABLE public.fact IN SHARE MODE'),
+      ('MAAL','LOCK TABLE public.assertion IN SHARE MODE'),
+      ('MAAL','LOCK TABLE public.conclusion IN SHARE MODE'),
+      ('MAAL','LOCK TABLE public.citation IN SHARE MODE'),
+      ('MAAL','LOCK TABLE public.slaegtsnavn_karantaene IN SHARE MODE'),
       ('MAAL','DO $x$ BEGIN PERFORM 1 FROM public.assertion WHERE target_type=''fact'' AND target_id=-97106 FOR UPDATE; END $x$'),
       ('MAAL','DO $x$ BEGIN PERFORM 1 FROM public.citation WHERE assertion_id IN
         (SELECT id FROM public.assertion WHERE target_type=''fact'' AND target_id=-97106) FOR UPDATE; END $x$'),
@@ -2777,4 +2786,482 @@ BEGIN
 END $$;
 ROLLBACK;
 \echo 'OK tillaeg-kerne: person (2)'
+\endif
+
+-- ===== faktum (opgave 8) =====
+\if :g_faktum
+CREATE TEMP TABLE tf_poster(nr integer PRIMARY KEY, person_id bigint NOT NULL, post jsonb NOT NULL);
+CREATE TEMP TABLE tf_forslag(navn text PRIMARY KEY, noegle uuid NOT NULL, person_id bigint NOT NULL,
+  praedikat text NOT NULL, value jsonb NOT NULL);
+CREATE FUNCTION pg_temp.tf_id(p_navn text DEFAULT 'tf-ny') RETURNS uuid LANGUAGE sql STABLE AS $$
+  SELECT id FROM private.creation_import WHERE import_key=p_navn
+$$;
+CREATE FUNCTION pg_temp.tf_persona(p_nr integer) RETURNS uuid LANGUAGE sql STABLE AS $$
+  SELECT (post->>'principal')::uuid FROM tf_poster WHERE nr=p_nr
+$$;
+CREATE FUNCTION pg_temp.tf_post(p_nr integer,p_person bigint) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_post jsonb:=pg_temp.accept_post(p_nr);
+BEGIN
+  UPDATE private.source_persona_identity SET canonical_person_id=p_person WHERE source_persona_id=(v_post->>'principal')::uuid;
+  INSERT INTO tf_poster VALUES (p_nr,p_person,v_post);
+END $$;
+CREATE FUNCTION pg_temp.tf_forslag(p_navn text,p_nr integer,p_praedikat text,p_value jsonb,p_belaeg integer DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_post jsonb; v_id uuid:=gen_random_uuid(); v_key uuid:=gen_random_uuid(); v_klausul uuid;
+BEGIN
+  SELECT post INTO STRICT v_post FROM tf_poster WHERE nr=p_nr;
+  SELECT (post->'clauses'->>0)::uuid INTO STRICT v_klausul FROM tf_poster WHERE nr=coalesce(p_belaeg,p_nr);
+  INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,
+    schema_version,derivation_kind,confidence,status,method,extraction_run_id)
+  VALUES (v_id,v_key,1,-990061,(v_post->>'principal')::uuid,'property',p_praedikat,p_value,
+    'fixture','model_inference',0.9,'proposed','fixture',(v_post->>'run')::uuid);
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+  VALUES (v_id,v_klausul,'supporting',1);
+  INSERT INTO tf_forslag SELECT p_navn,v_key,p.person_id,p_praedikat,p_value FROM tf_poster p WHERE nr=p_nr;
+END $$;
+-- S3 har en rigtig autorisation, manifest som tekst og finalize. Fixturens INSERT simulerer S3-skriveren.
+CREATE FUNCTION pg_temp.tf_s3(p_import uuid,p_sql text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE w private.reimport_writer_profile%ROWTYPE; b uuid; a uuid; m jsonb; h text;
+  v text:=pg_temp.ft_p(p_import::text);
+  c constant jsonb:='{"person_creates":0,"source_evidence":0,"interpretation_proposals":0}';
+BEGIN
+  SELECT p.* INTO STRICT w FROM private.creation_import i JOIN private.reimport_writer_profile p
+    ON p.source_id=i.source_id AND p.profile_id=i.profiles#>>'{0,profile_id}' AND p.profile_sha256=i.profiles#>>'{0,profile_sha256}'
+    WHERE i.id=p_import;
+  m:=jsonb_build_object('source',jsonb_build_object('id',w.source_id,'profile_id',w.profile_id,'profile_sha256',w.profile_sha256),
+    'import',jsonb_build_object('id',p_import,'package_sha256',repeat('c',64)),'operations','[]'::jsonb,
+    'operationsklasse','skelet','expected_counts',c||'{"canonical_delta":0}','provenance','{"fixture":"faktum"}'::jsonb);
+  h:=private.reimport_canonical_json_sha256(m);
+  a:=public.red_authorize_import_reimport(h,v,jsonb_build_object('database_name',current_database(),
+    'system_identifier',(pg_control_system()).system_identifier::text)::text,w.source_id,w.profile_id,w.profile_sha256,c,'{}',
+    gen_random_uuid(),clock_timestamp()+interval '5 minutes',p_import,'{"operationsklasse":"skelet"}',
+    jsonb_pretty(m||jsonb_build_object('manifest_content_sha256',h))||E'\n');
+  b:=public.red_begin_import_batch(p_import,a,h,v);
+  EXECUTE p_sql;
+  PERFORM public.red_finalize_import_batch(b);
+END $$;
+CREATE FUNCTION pg_temp.tf_maal() RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_object('personer',ARRAY(SELECT DISTINCT person_id FROM tf_poster ORDER BY person_id),
+    'familier','[]'::jsonb,'godser','[]'::jsonb,'organisationer','[]'::jsonb,'steder','[]'::jsonb,
+    'fortolkninger',ARRAY(SELECT noegle FROM tf_forslag ORDER BY noegle))
+$$;
+CREATE FUNCTION pg_temp.tf_payload(p_navn text,p_maal bigint DEFAULT NULL,p_visning boolean DEFAULT false) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_object('person_id',person_id,'rule','person-'||split_part(praedikat,'.',2)||'-v1',
+    'udfald',CASE WHEN p_maal IS NULL THEN 'nyt' ELSE 'paastand' END,'fact_id',p_maal,'maa_aendre_visning',p_visning,
+    'date_min',CASE WHEN praedikat IN ('person.birth','person.death') THEN CASE WHEN praedikat='person.birth' THEN '1700-01-01' ELSE '1764-01-01' END END,
+    'date_max',CASE WHEN praedikat IN ('person.birth','person.death') THEN CASE WHEN praedikat='person.birth' THEN '1700-12-31' ELSE '1764-12-31' END END,
+    'date_qualifier',NULL,'date_certainty',NULL,'date_regel',CASE WHEN praedikat IN ('person.birth','person.death') THEN 'datolaesning-v1' END)
+  FROM tf_forslag WHERE navn=p_navn
+$$;
+CREATE FUNCTION pg_temp.tf_beslut(p_import uuid,p_op text,p_navn text,p_payload jsonb,p_replay boolean DEFAULT false) RETURNS jsonb
+LANGUAGE plpgsql AS $$
+DECLARE v_el text:='tillaeg:'||p_op||':'||p_navn; b uuid; q jsonb;
+BEGIN
+  b:=pg_temp.tg_aabn(p_import,jsonb_build_object(v_el,p_payload),'tf-'||gen_random_uuid());
+  q:=public.red_apply_reimport_tillaeg(b,v_el,p_payload);
+  IF p_replay THEN
+    PERFORM pg_temp.ts_tjek('faktum_flere replay',q IS NOT DISTINCT FROM public.red_apply_reimport_tillaeg(b,v_el,p_payload)
+      AND (SELECT count(*)=1 FROM private.reimport_event WHERE batch_id=b));
+  END IF;
+  PERFORM public.red_finalize_import_batch(b);
+  RETURN q;
+END $$;
+CREATE FUNCTION pg_temp.tf_ark(p_import uuid,p_forslag text[],p_disp jsonb DEFAULT NULL,p_kort boolean DEFAULT true) RETURNS jsonb
+LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_object('ark_sha256',b.ark_sha256,'tilstand_sha256',b.tilstand->>'samlet',
+    'afgoerelse_sha256',repeat('b',64),'antal',
+      (SELECT jsonb_object_agg(k,(SELECT count(*) FROM tf_forslag f WHERE f.navn=ANY(p_forslag) AND f.praedikat=k))
+       FROM jsonb_array_elements_text(private.import_tillaeg_config(p_import)->'praedikater') k),
+    'vielser_i_kilden',NULL,'personer',CASE WHEN p_kort THEN
+      (SELECT coalesce(jsonb_agg(jsonb_build_object('persona_key',s.persona_key,'person_id',p.person_id)),'[]')
+       FROM tf_poster p JOIN private.source_persona s ON s.id=(p.post->>'principal')::uuid
+       WHERE EXISTS (SELECT 1 FROM tf_forslag f WHERE f.navn=ANY(p_forslag) AND f.person_id=p.person_id AND f.praedikat='person.title'))
+      ELSE '[]' END,'dispositioner',coalesce(p_disp,'[]'))
+  FROM private.tillaeg_udgivelse b WHERE b.import_id=p_import
+$$;
+CREATE FUNCTION pg_temp.tf_accept(p_import uuid,p_navn text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT pg_temp.tf_beslut(p_import,'accept',noegle::text,pg_temp.tg_accept(noegle)) FROM tf_forslag WHERE navn=p_navn
+$$;
+CREATE FUNCTION pg_temp.tf_faktum(p_import uuid,p_navn text,p_payload jsonb,p_replay boolean DEFAULT false) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT pg_temp.tf_beslut(p_import,'faktum',noegle::text,p_payload,p_replay) FROM tf_forslag WHERE navn=p_navn
+$$;
+
+INSERT INTO public.person(id,levende,privat,staged) VALUES
+  (-97190,true,true,false),(-97191,true,true,false),(-97192,NULL,true,false),(-97193,true,true,false);
+SELECT pg_temp.tf_post(9710,-97190),pg_temp.tf_post(9711,-97191),pg_temp.tf_post(9712,-97192),
+  pg_temp.tf_post(9713,pg_temp.tl('tl-fk')),pg_temp.tf_post(9714,-97193) \g /dev/null
+-- Samme numeriske id som en relation, der allerede har sin egen afklarede konklusion.
+INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES
+  (-97202,'person',-97191,'erhverv'),(-97901,'person',-97190,'titel'),(-97902,'person',pg_temp.tl('tl-alias'),'tilnavn'),
+  (-97903,'person',-97191,'erhverv'),(-97904,'person',-97192,'erhverv');
+SELECT pg_temp.tl_evidens('fact',-97202,'Kvastbinder',NULL),
+       pg_temp.tl_evidens('fact',-97901,'Slotsfoged',NULL),
+       pg_temp.tl_evidens('fact',-97902,'Skyggen',NULL),
+       pg_temp.tl_evidens('fact',-97904,'Kvistemager','1733') \g /dev/null
+UPDATE public.conclusion SET status='tilbagetrukket' WHERE target_type='fact' AND target_id=-97902;
+SELECT pg_temp.ar_profil('tf-ny',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',
+  ARRAY['person.title','person.occupation','person.birth','person.death','person.byname','person.name']))),
+  pg_temp.ar_profil('tf-mangde',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['person.occupation']))) \g /dev/null
+INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (-990061,'opdigtet kilde til faktumprøven');
+SELECT pg_temp.ar_import('tf-ny','tf-ny'),pg_temp.ar_import('tf-mangde','tf-mangde') \g /dev/null
+
+SELECT pg_temp.tf_s3(pg_temp.tf_id(),$fixtur$
+  SELECT pg_temp.tf_forslag('titel',9710,'person.title','"baron"'),
+         pg_temp.tf_forslag('erhverv-paastand',9711,'person.occupation','"Kvastkløver "'),
+         pg_temp.tf_forslag('erhverv-nyt',9711,'person.occupation','"Penselpasser"'),
+         pg_temp.tf_forslag('foedsel',9712,'person.birth','"1700"'),
+         pg_temp.tf_forslag('navn',9714,'person.name','"Spire Malurthøj"'),
+         pg_temp.tf_forslag('doed',9712,'person.death','"1764"'),
+         pg_temp.tf_forslag('uren-dato',9712,'person.death','"1764 i Prøvespire"'),
+         pg_temp.tf_forslag('markeret-dato',9712,'person.death','"† 1764"'),
+         pg_temp.tf_forslag('par-dato',9712,'person.death','"gift 1764"'),
+         pg_temp.tf_forslag('alias',9713,'person.byname','"Skyggen"'),
+         pg_temp.tf_forslag('fremmed-post',9714,'person.occupation','"Kiselmager"',9711),
+         pg_temp.tf_forslag('maskeret',9714,'person.occupation','"Mosevogter"'),
+         pg_temp.tf_forslag('afvist',9714,'person.occupation','"Blysliber"');
+$fixtur$) \g /dev/null
+SELECT pg_temp.tf_forslag('fremmed-batch',9714,'person.occupation','"Koglekløver"') \g /dev/null
+-- Identitets-fixturen indsætter kun state. Den tilsvarende hændelse skal findes før første COMMIT.
+INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
+SELECT s.source_persona_id,s.canonical_person_id,s.decision_status,s.version,s.evidence,s.decided_by,s.decided_by_name,s.decided_at
+FROM private.source_persona_identity s WHERE NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event e WHERE e.source_persona_id=s.source_persona_id);
+
+-- Snapshot af hele de rækker, begge udfald kan berøre. Inkluderer relation og dens evidens ved id-sammenfald.
+CREATE FUNCTION pg_temp.tf_snapshot() RETURNS jsonb LANGUAGE sql STABLE AS $$
+  WITH f AS (SELECT * FROM public.fact WHERE subjekt_type='person' AND subjekt_id IN (SELECT person_id FROM tf_poster)),
+       a AS (SELECT * FROM public.assertion WHERE target_type='fact' AND target_id IN (SELECT id FROM f)
+          UNION ALL SELECT * FROM public.assertion WHERE target_type='relation' AND target_id=-97202),
+       c AS (SELECT * FROM public.conclusion WHERE target_type='fact' AND target_id IN (SELECT id FROM f)
+          UNION ALL SELECT * FROM public.conclusion WHERE target_type='relation' AND target_id=-97202)
+  SELECT jsonb_build_array(
+    (SELECT jsonb_agg(p ORDER BY p.id) FROM public.person p WHERE p.id IN (SELECT person_id FROM tf_poster)),
+    (SELECT jsonb_agg(f ORDER BY f.id) FROM f),(SELECT jsonb_agg(a ORDER BY a.id) FROM a),(SELECT jsonb_agg(c ORDER BY c.id) FROM c),
+    (SELECT jsonb_agg(x ORDER BY x.id) FROM public.citation x WHERE x.assertion_id IN (SELECT id FROM a)),
+    (SELECT jsonb_agg(x ORDER BY x.id) FROM private.interpretation_promotion x WHERE x.target_type='assertion' AND x.target_id IN (SELECT id FROM a)),
+    (SELECT to_jsonb(x) FROM public.relation x WHERE x.id=-97202),
+    (SELECT jsonb_agg(x ORDER BY x.person_id) FROM public.slaegtsnavn_karantaene x WHERE x.person_id IN (SELECT person_id FROM tf_poster)))
+$$;
+CREATE TEMP TABLE tf_foer AS SELECT pg_temp.tf_snapshot() AS r,
+  (SELECT to_jsonb(c) FROM public.conclusion c WHERE c.target_type='fact' AND c.target_id=-97202) AS konklusion;
+COMMIT;
+SET request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
+
+CREATE FUNCTION pg_temp.tf_fejl(p_navn text,p_payload jsonb,p_kode text,p_kort boolean DEFAULT true,
+  p_accept boolean DEFAULT true,p_disp text DEFAULT NULL,p_sql text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id(); v_disp jsonb; v_detail text; v_foer jsonb;
+BEGIN
+  IF p_disp IS NOT NULL THEN
+    SELECT jsonb_build_array(pg_temp.tg_disp(jsonb_build_object('id',c.id),f.praedikat,p_disp)) INTO v_disp
+    FROM tf_forslag f JOIN private.interpretation_current c ON c.interpretation_key=f.noegle WHERE f.navn=p_navn;
+  END IF;
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tf-ny',pg_temp.tf_ark(i,ARRAY[p_navn],v_disp,p_kort));
+  IF p_accept THEN PERFORM pg_temp.tf_accept(i,p_navn); END IF;
+  IF p_sql IS NOT NULL THEN EXECUTE p_sql; END IF;
+  v_foer:=pg_temp.tf_snapshot();
+  v_detail:=pg_temp.ts_fejl(p_navn,format('SELECT pg_temp.tf_faktum(%L,%L,%L)',i,p_navn,p_payload),p_kode);
+  PERFORM pg_temp.ts_tjek('fast fejldetalje uden værdi',coalesce(v_detail,'') ~ '^($|element=tillaeg:faktum:[0-9a-f-]{36}$)');
+  PERFORM pg_temp.ts_tjek('afvisning skrev ingen fakta eller evidens',pg_temp.tf_snapshot() IS NOT DISTINCT FROM v_foer);
+  RAISE EXCEPTION 'TF_RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM IS DISTINCT FROM 'TF_RUL_TILBAGE' THEN RAISE; END IF;
+END $$;
+
+SELECT pg_temp.ts_fejl('faktum kræver låsebevis',$q$SELECT private.tillaeg_trin_faktum(
+  (SELECT i FROM private.creation_import i WHERE i.id=pg_temp.tf_id()),NULL,
+  (SELECT noegle::text FROM tf_forslag WHERE navn='erhverv-nyt'),pg_temp.tf_payload('erhverv-nyt'))$q$,'TILLAEG_UDEN_LAAS') \g /dev/null
+
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id(),'udgiv',pg_temp.tf_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.ts_fejl('ukendt nøgle',format('SELECT pg_temp.tf_beslut(%L,%L,%L,%L)',pg_temp.tf_id(),'faktum',
+  gen_random_uuid(),pg_temp.tf_payload('erhverv-nyt')),'TILLAEG_NOEGLE_UKENDT') \g /dev/null
+SELECT pg_temp.ts_fejl('godkendelsen skal komme først',format('SELECT pg_temp.tf_faktum(%L,%L,%L)',
+  pg_temp.tf_id(),'erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')),'TILLAEG_GODKENDELSE_FOERST') \g /dev/null
+SELECT pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_FORSLAG_IKKE_ACCEPTERET',p_accept=>false),
+       pg_temp.tf_fejl('fremmed-batch',pg_temp.tf_payload('fremmed-batch'),'TILLAEG_FORSLAG_FREMMED',p_accept=>false),
+       pg_temp.tf_fejl('fremmed-post',pg_temp.tf_payload('fremmed-post'),'TILLAEG_FORSLAG_FREMMED'),
+       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_FORSLAG_FREMMED',
+         p_sql=>$q$INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+           SELECT pg_temp.tf_persona(9711),m.mention_id,'primary',2
+           FROM private.source_persona_mention m WHERE m.persona_id=pg_temp.tf_persona(9714)$q$),
+       pg_temp.tf_fejl('afvist',pg_temp.tf_payload('afvist'),'TILLAEG_FORSLAG_AFVIST',p_accept=>false,p_disp=>'afvist'),
+       pg_temp.tf_fejl('afvist',pg_temp.tf_payload('afvist'),'TILLAEG_FORSLAG_DAEKKET',p_accept=>false,p_disp=>'findes_i_forvejen'),
+       pg_temp.tf_fejl('maskeret',pg_temp.tf_payload('maskeret'),'TILLAEG_FORSLAG_DAEKKET',
+         p_sql=>$q$SET LOCAL session_replication_role=replica; UPDATE private.interpretation SET value='"██████████"' WHERE id=(SELECT c.id FROM private.interpretation_current c JOIN tf_forslag f ON f.noegle=c.interpretation_key WHERE f.navn='maskeret'); SET LOCAL session_replication_role=origin$q$),
+       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')||'{"person_id":-97192}','TILLAEG_PERSON_AFVIGER'),
+       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_PERSON_AFVIGER',
+         p_sql=>$q$UPDATE private.source_persona_identity SET decision_status='rejected',canonical_person_id=NULL WHERE source_persona_id=pg_temp.tf_persona(9711)$q$),
+       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_PERSON_UKENDT',
+         p_sql=>$q$UPDATE public.person SET staged=true WHERE id=-97191$q$),
+       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_UDEN_FOR_MAAL',
+         p_sql=>$q$UPDATE private.tillaeg_udgivelse b SET maal=b.maal||jsonb_build_object('fortolkninger',b.maal->'fortolkninger'-
+           (SELECT noegle::text FROM tf_forslag WHERE navn='erhverv-nyt')) WHERE b.import_id=pg_temp.tf_id()$q$),
+       pg_temp.tf_fejl('alias',pg_temp.tf_payload('alias')||jsonb_build_object('person_id',pg_temp.tl('tl-alias')),'TILLAEG_PERSON_ALIAS',
+         p_sql=>$q$UPDATE private.source_persona_identity SET canonical_person_id=pg_temp.tl('tl-alias') WHERE source_persona_id=pg_temp.tf_persona(9713)$q$),
+       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_FAKTUM_KARANTAENE',
+         p_sql=>$q$INSERT INTO public.slaegtsnavn_karantaene(person_id,n_distinct) VALUES (-97191,2)$q$),
+       pg_temp.tf_fejl('alias',pg_temp.tf_payload('alias'),'TILLAEG_FAKTUM_FINDES'),
+       pg_temp.tf_fejl('alias',pg_temp.tf_payload('alias',-97902),'TILLAEG_FAKTUM_ALIAS'),
+       pg_temp.tf_fejl('erhverv-paastand',pg_temp.tf_payload('erhverv-paastand',-97903),'TILLAEG_FAKTUM_MAAL'),
+       pg_temp.tf_fejl('erhverv-paastand',pg_temp.tf_payload('erhverv-paastand',-97202),'TILLAEG_FAKTUM_MAAL',
+         p_sql=>$q$UPDATE public.conclusion SET valgt_assertion_id=NULL WHERE target_type='fact' AND target_id=-97202$q$),
+       pg_temp.tf_fejl('erhverv-paastand',pg_temp.tf_payload('erhverv-paastand',-97904),'TILLAEG_FAKTUM_MAAL'),
+       pg_temp.tf_fejl('erhverv-paastand',pg_temp.tf_payload('erhverv-paastand',-99999),'TILLAEG_FAKTUM_MAAL'),
+       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')||'{"rule":"person-title-v1"}','TILLAEG_FAKTUM_REGEL'),
+       pg_temp.tf_fejl('uren-dato',pg_temp.tf_payload('uren-dato',NULL,true),'TILLAEG_DATO_UGYLDIG'),
+       pg_temp.tf_fejl('markeret-dato',pg_temp.tf_payload('markeret-dato',NULL,true),'TILLAEG_DATO_UGYLDIG'),
+       pg_temp.tf_fejl('par-dato',pg_temp.tf_payload('par-dato',NULL,true),'TILLAEG_DATO_UGYLDIG'),
+       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true)||'{"date_min":"1764-02-31"}','TILLAEG_DATO_UGYLDIG'),
+       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true)||'{"date_min":"1765-01-01"}','TILLAEG_DATO_UGYLDIG'),
+       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true)||'{"date_min":null,"date_max":null}','TILLAEG_DATO_UGYLDIG'),
+       pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel',NULL,true),'TILLAEG_TITEL_KORT',p_kort=>false),
+       pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel'),'TILLAEG_TITEL_KORT'),
+       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel'),'TILLAEG_VISNING_AENDRET'),
+       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt',NULL,true),'TILLAEG_VISNING_AENDRET',
+         p_sql=>$q$UPDATE public.person SET visning_floruit='1755' WHERE id=-97191$q$),
+       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true),'TILLAEG_VISNING_AENDRET',
+         p_sql=>$q$UPDATE public.person SET visning_navn='Forældet Prøvespire' WHERE id=-97192$q$),
+       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')||'{"date_min":"1764-01-01"}','TILLAEG_DATO_UGYLDIG'),
+       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true)||'{"date_regel":"Prøvespire"}','TILLAEG_DATO_UGYLDIG'),
+       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true)||'{"date_qualifier":["before"]}','TILLAEG_DATO_UGYLDIG'),
+       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true)||'{"date_certainty":"Prøvespire"}','TILLAEG_DATO_UGYLDIG'),
+       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')||'{"char_from":0}','TILLAEG_FAKTUM_PAYLOAD_UGYLDIG') \g /dev/null
+SELECT pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')||x,'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG')
+FROM unnest(ARRAY['{"person_id":"Prøvespire"}','{"person_id":999999999999999999999}','{"person_id":1.1}','{"person_id":null}',
+  '{"fact_id":2}','{"udfald":"paastand"}','{"udfald":null}','{"maa_aendre_visning":"true"}','{"rule":1}']::jsonb[]) x \g /dev/null
+SELECT pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')-k,'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG')
+FROM jsonb_object_keys(pg_temp.tf_payload('erhverv-nyt')) k \g /dev/null
+SELECT pg_temp.tf_fejl('erhverv-nyt',v,'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG')
+FROM unnest(ARRAY['null','[]','"Prøvespire"']::jsonb[]) v \g /dev/null
+-- Isolér kontrollen af kildeværdi, side og status. Behold acceptens hændelse i den åbne kørsel.
+DO $$
+DECLARE r record; v_sql text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+      ('value','{"raw":"Prøvespire"}','TILLAEG_FAKTUM_VAERDI'),
+      ('status','rejected','TILLAEG_FORSLAG_AFVIST')
+    ) x(felt,vaerdi,kode) LOOP
+    v_sql:=format($q$SET LOCAL session_replication_role=replica;
+      UPDATE private.interpretation SET %I=%L WHERE id=(SELECT c.id FROM private.interpretation_current c
+        JOIN tf_forslag f ON f.noegle=c.interpretation_key WHERE f.navn='erhverv-nyt');
+      SET LOCAL session_replication_role=origin$q$,r.felt,r.vaerdi);
+    PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),r.kode,p_sql=>v_sql);
+  END LOOP;
+  PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_FORSLAG_IKKE_ACCEPTERET',
+    p_sql=>$q$SET LOCAL session_replication_role=replica;
+      UPDATE private.interpretation SET status='proposed',decided_by=NULL,decided_by_name=NULL,decided_at=NULL
+      WHERE id=(SELECT c.id FROM private.interpretation_current c JOIN tf_forslag f ON f.noegle=c.interpretation_key WHERE f.navn='erhverv-nyt');
+      SET LOCAL session_replication_role=origin$q$);
+  PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_CITAT_TEKST',
+    p_sql=>$q$SET LOCAL session_replication_role=replica;
+      UPDATE private.interpretation_observation SET evidence_role='context' WHERE interpretation_id=
+        (SELECT c.id FROM private.interpretation_current c JOIN tf_forslag f ON f.noegle=c.interpretation_key WHERE f.navn='erhverv-nyt');
+      SET LOCAL session_replication_role=origin$q$);
+  PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_BINDING',
+    p_sql=>$q$CREATE OR REPLACE FUNCTION private.validate_interpretation_promotion_items(p_items jsonb,p_lock boolean DEFAULT false)
+      RETURNS TABLE(item_ordinal integer,interpretation_id uuid,target_type text,target_id bigint,eligible boolean,rule_key text,rule_version integer,reason_code text)
+      LANGUAGE sql AS $x$ SELECT 1,NULL::uuid,'assertion'::text,NULL::bigint,false,'person-occupation-v1'::text,1,NULL::text $x$$q$);
+  PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_BINDING',
+    p_sql=>$q$CREATE OR REPLACE FUNCTION private.assertion_binding_current(p_promotion_id uuid) RETURNS boolean
+      LANGUAGE sql STABLE AS $x$ SELECT false $x$$q$);
+END $$;
+
+-- Død ændrer ikke levende, privat eller staged i gældende schema. Prøv den uafhængige efterkontrol med et simuleret triggerindgreb.
+CREATE FUNCTION pg_temp.tf_aendr_person() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.target_type='fact' THEN
+    EXECUTE format('UPDATE public.person SET %I=%L WHERE id=(SELECT subjekt_id FROM public.fact WHERE id=$1)',TG_ARGV[0],TG_ARGV[1]) USING NEW.target_id;
+  END IF;
+  RETURN NULL;
+END $$;
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('levende','false'),('privat','false'),('staged','true'),('status','Prøvespire')) x(felt,vaerdi) LOOP
+    EXECUTE format('CREATE TRIGGER z_tf_person AFTER INSERT ON public.conclusion FOR EACH ROW EXECUTE FUNCTION pg_temp.tf_aendr_person(%L,%L)',r.felt,r.vaerdi);
+    PERFORM pg_temp.tf_fejl('doed',pg_temp.tf_payload('doed',NULL,true),'TILLAEG_PERSON_AENDRET');
+    DROP TRIGGER z_tf_person ON public.conclusion;
+  END LOOP;
+END $$;
+ROLLBACK;
+
+CREATE FUNCTION pg_temp.tf_rundtur(p_koersel integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id(); v_navn text; q jsonb; q_p jsonb; v_payload jsonb; v_disp jsonb; v_ark jsonb;
+  v_med constant text[]:=ARRAY['titel','erhverv-paastand','erhverv-nyt','foedsel','doed','navn'];
+BEGIN
+  SELECT jsonb_agg(pg_temp.tg_disp(jsonb_build_object('id',c.id),f.praedikat)) INTO v_disp
+  FROM tf_forslag f JOIN private.interpretation_current c ON c.interpretation_key=f.noegle
+  WHERE f.navn IS DISTINCT FROM 'fremmed-batch' AND (f.navn=ANY(v_med)) IS NOT TRUE;
+  v_ark:=pg_temp.tf_ark(i,ARRAY(SELECT navn FROM tf_forslag WHERE navn IS DISTINCT FROM 'fremmed-batch'),v_disp);
+  IF p_koersel=2 THEN
+    PERFORM pg_temp.ts_fejl('kørsel 1 er ingen godkendelse af kørsel 2',format('SELECT pg_temp.tf_faktum(%L,%L,%L)',
+      i,'erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')),'TILLAEG_GODKENDELSE_FOERST');
+  END IF;
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tf-ny',v_ark);
+  IF p_koersel=2 THEN
+    PERFORM pg_temp.ts_fejl('gældende accept fra kørsel 1 kræver accepttrinnet igen',format('SELECT pg_temp.tf_faktum(%L,%L,%L)',
+      i,'erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')),'TILLAEG_FORSLAG_IKKE_ACCEPTERET');
+  END IF;
+  FOREACH v_navn IN ARRAY v_med LOOP
+    q:=pg_temp.tf_accept(i,v_navn);
+    PERFORM pg_temp.ts_tjek('accept eller genbrug i gældende kørsel',q->>'status'=CASE WHEN p_koersel=1 THEN 'accepteret' ELSE 'genbrugt' END);
+    v_payload:=pg_temp.tf_payload(v_navn,CASE WHEN v_navn='erhverv-paastand' THEN -97202 END,
+      v_navn IN ('titel','foedsel','doed','navn'));
+    q:=pg_temp.tf_faktum(i,v_navn,v_payload,true);
+    PERFORM pg_temp.ts_tjek('kvittering har præcis de godkendte felter',q->>'status'='skrevet' AND q->'udfald'=v_payload->'udfald'
+      AND (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(q) k)
+          =ARRAY['assertion_id','citation_id','conclusion_id','fact_id','promotion_id','status','udfald']);
+    IF v_navn='erhverv-paastand' THEN q_p:=q; END IF;
+    PERFORM pg_temp.ts_tjek('hel værdi og binding fra samme kald',EXISTS (
+      SELECT 1 FROM private.interpretation_promotion p JOIN public.assertion a ON p.target_type='assertion' AND p.target_id=a.id
+      JOIN public.citation c ON c.assertion_id=a.id JOIN tf_forslag f ON f.navn=v_navn
+      WHERE p.id=(q->>'promotion_id')::uuid AND a.id=(q->>'assertion_id')::bigint AND c.id=(q->>'citation_id')::bigint
+        AND a.target_type='fact' AND a.target_id=(q->>'fact_id')::bigint AND a.uforanderlig AND a.objekt_id IS NULL AND a.objekt_type IS NULL
+        AND (CASE WHEN v_navn IN ('foedsel','doed') THEN a.date_raw=f.value#>>'{}' AND a.vaerdi_tekst IS NULL
+                   ELSE a.vaerdi_tekst=f.value#>>'{}' AND a.date_raw IS NULL AND a.date_min IS NULL AND a.date_max IS NULL END)
+        AND c.side='10' AND c.source_id=-990061 AND c.citat_dato IS NULL AND c.kvalitet IS NULL
+        AND c.citat_tekst=(SELECT replace(writer_config->>'citation_label_template','{page_from}','10')
+          FROM private.reimport_writer_profile WHERE source_id=-990061 AND profile_id='tf-ny')
+        AND p.promoted_by_name=p.promoted_by::text AND p.evidence ?& ARRAY['operation','batch_id']
+        AND (p.evidence-ARRAY['operation','batch_id'])='{}' AND p.evidence->>'operation'='tillaeg'
+        AND private.assertion_binding_current(p.id)));
+    PERFORM pg_temp.ts_tjek('hændelse bærer kun kvittering og sum',EXISTS (
+      SELECT 1 FROM private.reimport_event e WHERE e.payload->'result_receipt'=q AND e.source_record_key IS NULL
+        AND e.payload=jsonb_build_object('trin','faktum','result_receipt',q,'authorized_payload_sha256',private.reimport_canonical_json_sha256(v_payload))));
+  END LOOP;
+  PERFORM pg_temp.ts_fejl('allerede gældende binding spærres i en anden batch',format('SELECT pg_temp.tf_faktum(%L,%L,%L)',
+    i,'erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')),'TILLAEG_FORSLAG_DAEKKET');
+  PERFORM pg_temp.ts_tjek('paastand har ingen ny konklusion, og den gamle er byte for byte ens',
+    q_p->'conclusion_id'='null'::jsonb AND q_p->>'fact_id'='-97202'
+    AND (SELECT to_jsonb(c) FROM public.conclusion c WHERE target_type='fact' AND target_id=-97202)=(SELECT konklusion FROM tf_foer));
+  PERFORM pg_temp.ts_tjek('nyt faktum på samme person ved flerværditype',EXISTS (
+    SELECT 1 FROM public.fact f JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id
+    WHERE f.subjekt_type='person' AND f.subjekt_id=-97191 AND f.faktatype='erhverv' AND f.id>0 AND c.status='afklaret'
+      AND c.blaastemplet_af IS NULL));
+  PERFORM pg_temp.ts_tjek('visning skifter via triggere og synlighed består',
+    (SELECT visning_titel='baron' AND levende AND privat AND NOT staged FROM public.person WHERE id=-97190)
+    AND (SELECT visning_foedt='1700' AND visning_doed='1764' AND visning_floruit IS NULL
+         AND levende IS NULL AND privat AND NOT staged FROM public.person WHERE id=-97192)
+    AND (SELECT visning_navn='Spire Malurthøj' AND visning_fuldt_navn=visning_navn FROM public.person WHERE id=-97193));
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+  PERFORM public.red_tillaeg_afslut(i);
+END $$;
+
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id(),'udgiv',pg_temp.tf_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tf_rundtur(1) \g /dev/null
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id(),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id(),'hide') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id(),'reverse') \g /dev/null
+SELECT public.red_tillaeg_afslut(pg_temp.tf_id()) \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('alle rækker og visningen er tilbage efter fortrydelse',pg_temp.tf_snapshot() IS NOT DISTINCT FROM (SELECT r FROM tf_foer)) \g /dev/null
+SELECT public.red_genaabn_import(pg_temp.tf_id()) \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id(),'udgiv',pg_temp.tf_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tf_rundtur(2) \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('anden kørsel udgivet',(SELECT koersel=2 AND status='publiceret' FROM private.creation_import WHERE id=pg_temp.tf_id())) \g /dev/null
+
+-- Dæk fortolkning og påstand med lige mange tegn som B1. Ligheden alene må ikke genvalidere bindingen.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+DO $$
+DECLARE v_id uuid; v_i uuid; v_a bigint;
+BEGIN
+  SELECT p.id,p.interpretation_id,p.target_id INTO STRICT v_id,v_i,v_a FROM private.interpretation_promotion p
+    JOIN private.interpretation i ON i.id=p.interpretation_id JOIN tf_forslag f ON f.noegle=i.interpretation_key
+    WHERE f.navn='erhverv-nyt' AND p.target_type='assertion';
+  UPDATE private.interpretation SET value='"████████████"' WHERE id=v_i;
+  UPDATE public.assertion SET vaerdi_tekst='████████████' WHERE id=v_a;
+  PERFORM pg_temp.ts_tjek('faktum_uden_ord: lighed mellem masker er ingen binding',private.assertion_binding_current(v_id) IS FALSE);
+END $$;
+ROLLBACK;
+
+-- Samme fødselsforslag kan ikke skrive med grundlag, hvis den låste person er skiftet til ukendt efter arket.
+BEGIN;
+CREATE TEMP TABLE tf_grund AS SELECT i.id AS grundlag,g.s3_batch_ids[1] AS batch,i.import_key FROM private.creation_import i
+  JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+  WHERE i.id=(:'tl_s'::jsonb->>'import')::uuid;
+SELECT pg_temp.tf_forslag('grund-foedsel',9713,'person.birth','"1700"') \g /dev/null
+INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+SELECT g.grundlag,g.batch,980001,'private.interpretation',jsonb_build_object('id',i.id),'INSERT','skelet',true
+FROM tf_grund g CROSS JOIN tf_forslag f JOIN private.interpretation i ON i.interpretation_key=f.noegle WHERE f.navn='grund-foedsel';
+SELECT pg_temp.ar_profil('tf-grund',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(import_key,'ingen',ARRAY['person.birth']))) FROM tf_grund \g /dev/null
+SELECT pg_temp.ar_import('tf-grund','tf-grund') \g /dev/null
+CREATE TEMP TABLE tf_grund_ark AS SELECT jsonb_build_object('personer',jsonb_build_array(pg_temp.tl('tl-fk')),
+  'familier','[]'::jsonb,'godser','[]'::jsonb,'organisationer','[]'::jsonb,'steder','[]'::jsonb,'fortolkninger',jsonb_build_array(f.noegle)) AS maal
+FROM tf_forslag f WHERE f.navn='grund-foedsel';
+ALTER TABLE tf_grund_ark ADD COLUMN tilstand jsonb;
+UPDATE tf_grund_ark SET tilstand=private.tillaeg_tilstand(maal,pg_temp.tf_id('tf-grund'));
+UPDATE public.person SET levende=NULL WHERE id=pg_temp.tl('tl-fk');
+COMMIT;
+BEGIN;
+SELECT pg_temp.ts_fejl('faktum_levende_skiftet efter ark',format('SELECT public.red_tillaeg_laas(%L,%L,%L,%L,%L,%L)',
+  pg_temp.tf_id('tf-grund'),'udgiv',pg_temp.ar_profiler(pg_temp.tf_id('tf-grund')),maal,repeat('a',64),tilstand),
+  'TILLAEG_GRUNDLAG_AENDRET') FROM tf_grund_ark \g /dev/null
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tf-grund'),'udgiv',maal) FROM tf_grund_ark \g /dev/null
+DO $$
+DECLARE i uuid:=pg_temp.tf_id('tf-grund');
+BEGIN
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tf-grund',pg_temp.tf_ark(i,ARRAY['grund-foedsel']));
+  PERFORM pg_temp.tf_accept(i,'grund-foedsel');
+  PERFORM pg_temp.ts_fejl('faktum_levende_skiftet: også frisk låsesum kræver afdød',
+    format('SELECT pg_temp.tf_faktum(%L,%L,%L)',i,'grund-foedsel',pg_temp.tf_payload('grund-foedsel',NULL,true)),
+    'TILLAEG_PERSON_IKKE_AFDOED');
+END $$;
+ROLLBACK;
+
+-- 137 selvstændige personas og 1.400 accepterede, nye erhvervsfakta. Klargør før uret.
+BEGIN;
+TRUNCATE tf_forslag,tf_poster;
+INSERT INTO public.person(id,levende,privat,staged) SELECT -979000-n,true,true,false FROM generate_series(1,137) n;
+SELECT pg_temp.tf_post(9800+n,-979000-n) FROM generate_series(1,137) n \g /dev/null
+INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
+SELECT s.source_persona_id,s.canonical_person_id,s.decision_status,s.version,s.evidence,s.decided_by,s.decided_by_name,s.decided_at
+FROM private.source_persona_identity s JOIN tf_poster p ON s.source_persona_id=(p.post->>'principal')::uuid;
+SELECT pg_temp.tf_s3(pg_temp.tf_id('tf-mangde'),$q$
+  SELECT pg_temp.tf_forslag(n::text,9801+(n-1)%137,'person.occupation',to_jsonb('Kvastbinder '||n)) FROM generate_series(1,1400) n
+$q$) \g /dev/null
+COMMIT;
+CREATE TEMP TABLE tf_ur AS SELECT clock_timestamp() AS startet;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tf-mangde'),'udgiv',pg_temp.tf_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+DO $$
+DECLARE i uuid:=pg_temp.tf_id('tf-mangde'); e jsonb; b uuid; r record; n integer;
+BEGIN
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tf-mangde',pg_temp.tf_ark(i,ARRAY(SELECT navn FROM tf_forslag)));
+  FOR n IN 0..13 LOOP
+    SELECT jsonb_object_agg('tillaeg:accept:'||f.noegle,pg_temp.tg_accept(f.noegle)) INTO e
+    FROM tf_forslag f WHERE f.navn::int BETWEEN 100*n+1 AND 100*n+100;
+    b:=pg_temp.tg_aabn(i,e,'tf-mangde-accept-'||n);
+    FOR r IN SELECT key,value FROM jsonb_each(e) LOOP
+      PERFORM public.red_apply_reimport_tillaeg(b,r.key,r.value);
+    END LOOP;
+    PERFORM public.red_finalize_import_batch(b);
+    SELECT jsonb_object_agg('tillaeg:faktum:'||f.noegle,pg_temp.tf_payload(f.navn)) INTO e
+    FROM tf_forslag f WHERE f.navn::int BETWEEN 100*n+1 AND 100*n+100;
+    b:=pg_temp.tg_aabn(i,e,'tf-mangde-faktum-'||n);
+    FOR r IN SELECT key,value FROM jsonb_each(e) LOOP
+      PERFORM public.red_apply_reimport_tillaeg(b,r.key,r.value);
+    END LOOP;
+    PERFORM public.red_finalize_import_batch(b);
+  END LOOP;
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+  PERFORM pg_temp.ts_tjek('alle 1400 fakta er skrevet',public.red_tillaeg_afslut(i)#>'{antal,fact}'='1400'::jsonb);
+END $$;
+COMMIT;
+SELECT extract(epoch FROM clock_timestamp()-startet)::numeric(10,3) AS sekunder FROM tf_ur \gset
+\echo VARIGHED faktum: :sekunder s
+SELECT pg_temp.ts_tjek('faktum_varighed under 20 sekunder',:sekunder < 20) \g /dev/null
+\echo 'OK tillaeg-kerne: faktum (10)'
 \endif

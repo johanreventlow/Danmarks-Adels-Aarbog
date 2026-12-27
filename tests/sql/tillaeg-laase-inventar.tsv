@@ -252,6 +252,24 @@
 2	private.tillaeg_trin_accept	private.decide_interpretation_core	private.source_observation	KEY SHARE	private.interpretation_observation.observation_id
 2	private.tillaeg_trin_accept	private.decide_interpretation_core	private.source_persona	KEY SHARE	private.interpretation.source_persona_id
 2	private.tillaeg_trin_accept	private.decide_interpretation_core	source	KEY SHARE	private.interpretation.source_id
+2	private.tillaeg_trin_faktum	enforce_relation_evidence_target (trigger)	fact	KEY SHARE	id=NEW.target_id
+2	private.tillaeg_trin_faktum	enforce_relation_evidence_target (trigger)	relation	KEY SHARE	id=NEW.target_id
+2	private.tillaeg_trin_faktum	log_change (trigger)	change_set	KEY SHARE	change_event.change_set_id
+2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	assertion	KEY SHARE	citation.assertion_id
+2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	assertion	KEY SHARE	conclusion.valgt_assertion_id
+2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	private.interpretation	KEY SHARE	private.interpretation_promotion.interpretation_id
+2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	private.interpretation_promotion_rule	KEY SHARE	private.interpretation_promotion.rule_key,rule_version
+2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	source	KEY SHARE	citation.source_id
+2	private.tillaeg_trin_faktum	private.validate_estate_kobling (trigger)	estate	SHARE	e.id = v_id
+2	private.tillaeg_trin_faktum	private.validate_polymorf_subjekt_findes (trigger)	fact	KEY SHARE	id=r.id
+2	private.tillaeg_trin_faktum	private.validate_polymorf_subjekt_findes (trigger)	family	KEY SHARE	id=r.id
+2	private.tillaeg_trin_faktum	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+2	private.tillaeg_trin_faktum	private.validate_polymorf_subjekt_findes (trigger)	person	KEY SHARE	id=r.id
+2	private.tillaeg_trin_faktum	regen_person_floruit (trigger)	person	NO KEY UPDATE	p.id = pid AND p.visning_floruit IS DISTINCT FROM final.floruit
+2	private.tillaeg_trin_faktum	regen_person_visning (trigger)	person	KEY SHARE	slaegtsnavn_karantaene.person_id
+2	private.tillaeg_trin_faktum	regen_person_visning (trigger)	person	NO KEY UPDATE	p.id = pid AND (p.visning_navn, p.visning_foedt, p.visning_doed, p.visning_titel, p.visning_efternavn, p.visning_fuldt_navn) IS DISTINCT FROM (final.navn, final.foedt, final.doed, final.titel, final.efternavn, final.fuldt)
+2	private.tillaeg_trin_faktum	regen_person_visning (trigger)	slaegtsnavn_karantaene	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	private.tillaeg_trin_faktum	regen_person_visning (trigger)	slaegtsnavn_karantaene	UPDATE	person_id = pid
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	person	KEY SHARE	private.creation_import_disposition.person_id
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	private.creation_import	KEY SHARE	private.creation_import_godkendelse.import_id
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	private.creation_import_godkendelse	KEY SHARE	private.creation_import_disposition.import_id,koersel

@@ -2299,3 +2299,13 @@ BEGIN
       FROM PUBLIC,anon,authenticated,service_role;
   END IF;
 END $rls_tillaeg_person$;
+
+-- #883 opgave 8: faktatrinnet nås kun gennem den autoriserede tillægsskriver.
+DO $rls_tillaeg_faktum$
+BEGIN
+  IF to_regprocedure('private.tillaeg_fakta_flere()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_fakta_flere(),
+      private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_tillaeg_faktum$;

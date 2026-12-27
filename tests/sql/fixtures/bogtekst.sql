@@ -110,7 +110,9 @@ BEGIN
       gen_random_uuid(),clock_timestamp()+interval '5 minutes',p_import,NULL,v_tekst);
   END IF;
   SET LOCAL ROLE authenticated;
-  v_batch:=CASE WHEN p_import IS NULL THEN public.red_begin_reimport(v_auth,v_m,v_p) ELSE public.red_begin_import_batch(p_import,v_auth,v_m,v_p) END;
+  v_batch:=CASE WHEN p_import IS NULL THEN public.red_begin_reimport(v_auth,v_m,v_p)
+    WHEN p_antal='import_activate' THEN public.red_begin_import_overgang(p_import,v_auth,v_m,v_p)
+    ELSE public.red_begin_import_batch(p_import,v_auth,v_m,v_p) END;
   FOR e IN SELECT key,value FROM jsonb_each(p_elementer) ORDER BY key LOOP
     IF p_import IS NOT NULL THEN PERFORM set_config('app.creation_import_element',e.key,true); END IF;
     EXECUTE format('SELECT public.%I($1,$2,$3)',p_skriver) USING v_batch,e.key,e.value;
@@ -520,4 +522,73 @@ INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (bogtekst_test.id('
 SET CONSTRAINTS ALL IMMEDIATE;
 INSERT INTO bogtekst_test.trin(navn) VALUES ('andres_raekker_og_maerker');
 COMMIT;
-\echo BOGTEKST_FIXTUR_OK
+
+-- Trin 6: et tillæg skriver et erhverv på A fra en del af den første klausul. Ældre B1-baser har endnu ingen tillægskerne.
+SELECT to_regprocedure('private.tillaeg_fakta_flere()') IS NOT NULL AS bt_faktum gset
+if :bt_faktum
+BEGIN;
+SET LOCAL request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
+DO $tillaeg_forbered$
+DECLARE v_kilde bigint:=bogtekst_test.id('liste1'); w private.reimport_writer_profile%ROWTYPE;
+  v_import uuid; v_config jsonb; v_obs private.source_observation%ROWTYPE; v_noegle uuid;
+BEGIN
+  SELECT * INTO STRICT w FROM private.reimport_writer_profile WHERE source_id=v_kilde AND profile_id='t5-source-text-revision';
+  v_config:=w.writer_config||'{"tillaeg":{"grundlag":null,"bogtekst":"ny","praedikater":["person.occupation"]}}';
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+    VALUES (v_kilde,'bt-faktum','v1',private.reimport_canonical_json_sha256(v_config),v_config);
+  v_import:=public.red_create_import('bt-faktum',v_kilde,jsonb_build_array(
+    jsonb_build_object('profile_id','bt-faktum','profile_sha256',private.reimport_canonical_json_sha256(v_config))));
+  SELECT o.* INTO STRICT v_obs FROM private.clause_observation_current c JOIN private.source_observation o USING (id)
+    WHERE c.parent_observation_id=bogtekst_test.uid('helpost1_A') AND c.clause_ordinal=1;
+  PERFORM bogtekst_test.batch('bt-faktum-s3','interpretation_proposals','red_apply_reimport_interpretation_proposal',
+    jsonb_build_object('interpretation-proposal:L1#2',jsonb_build_object(
+      'source_record_key','L1#2','model_version','fixture-model','prompt_version','fixture-prompt','runner_manifest_sha256',repeat('a',64),
+      'claims',jsonb_build_array(jsonb_build_object('claim_id','erhverv','confidence',0.9,'interpretation_kind','property',
+        'persona_role','principal','predicate','person.occupation','value',to_jsonb(U&'kapte\0301n'::text),
+        'cited_clauses',jsonb_build_array(jsonb_build_object('ordinal',1,
+          'verbatim_sha256',encode(sha256(convert_to(v_obs.verbatim_text,'UTF8')),'hex'))))))),v_kilde,'bt-faktum',v_import);
+  SELECT i.interpretation_key INTO STRICT v_noegle FROM private.interpretation i
+    WHERE i.source_persona_id=bogtekst_test.uid('persona1_A') AND i.predicate='person.occupation';
+  PERFORM bogtekst_test.gem('import_faktum',v_import::text),bogtekst_test.gem('forslag_faktum',v_noegle::text);
+  -- Simulér et udløbet fortrydelsesvindue. Efter tillægget genskabes den anden imports tidsstempel til B1's egne vinduesprøver.
+  PERFORM bogtekst_test.gem('liste2_udgivet_at',(SELECT publiceret_at::text FROM private.creation_import WHERE id=bogtekst_test.uid('import_udgivet')));
+  UPDATE private.creation_import SET publiceret_at=now()-interval '16 days' WHERE id=bogtekst_test.uid('import_udgivet');
+END $tillaeg_forbered$;
+COMMIT;
+
+BEGIN;
+SET LOCAL request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
+DO $tillaeg_udgiv$
+DECLARE v_import uuid:=bogtekst_test.uid('import_faktum'); v_kilde bigint:=bogtekst_test.id('liste1');
+  v_person bigint:=bogtekst_test.id('A'); v_noegle uuid:=bogtekst_test.uid('forslag_faktum');
+  v_maal jsonb:=jsonb_build_object('personer',jsonb_build_array(v_person),'familier','[]'::jsonb,
+    'godser','[]'::jsonb,'organisationer','[]'::jsonb,'steder','[]'::jsonb,'fortolkninger',jsonb_build_array(v_noegle));
+  v_sum jsonb; v_batch uuid; v_binding uuid;
+BEGIN
+  v_sum:=private.tillaeg_tilstand(v_maal,v_import);
+  PERFORM public.red_tillaeg_laas(v_import,'udgiv',jsonb_build_array(jsonb_build_object('source_id',v_kilde,'profile_id','bt-faktum')),
+    v_maal,repeat('a',64),v_sum);
+  PERFORM bogtekst_test.batch('bt-faktum-ark','tillaeg','red_apply_reimport_tillaeg',
+    jsonb_build_object('tillaeg:godkendelse:bt-faktum',jsonb_build_object('ark_sha256',repeat('a',64),
+      'tilstand_sha256',v_sum->>'samlet','afgoerelse_sha256',repeat('b',64),'antal','{"person.occupation":1}'::jsonb,
+      'vielser_i_kilden',NULL,'personer','[]'::jsonb,'dispositioner','[]'::jsonb)),v_kilde,'bt-faktum',v_import);
+  PERFORM bogtekst_test.batch('bt-faktum-accept','tillaeg','red_apply_reimport_tillaeg',
+    jsonb_build_object('tillaeg:accept:'||v_noegle,(SELECT jsonb_build_object('version',i.version,'value_sha256',private.reimport_canonical_json_sha256(i.value))
+      FROM private.interpretation_current i WHERE i.interpretation_key=v_noegle)),v_kilde,'bt-faktum',v_import);
+  v_batch:=bogtekst_test.batch('bt-faktum-skriv','tillaeg','red_apply_reimport_tillaeg',
+    jsonb_build_object('tillaeg:faktum:'||v_noegle,jsonb_build_object('person_id',v_person,'rule','person-occupation-v1',
+      'udfald','nyt','fact_id',NULL,'date_min',NULL,'date_max',NULL,'date_qualifier',NULL,
+      'date_certainty',NULL,'date_regel',NULL,'maa_aendre_visning',false)),v_kilde,'bt-faktum',v_import);
+  SELECT (e.payload#>>'{result_receipt,promotion_id}')::uuid INTO STRICT v_binding FROM private.reimport_event e WHERE e.batch_id=v_batch;
+  IF private.assertion_binding_current(v_binding) IS NOT TRUE THEN RAISE EXCEPTION 'BOGTEKST_FIXTUR: tillæggets binding mangler'; END IF;
+  PERFORM bogtekst_test.gem('binding_faktum',v_binding::text);
+  PERFORM public.red_import_skrevet(v_import);
+  PERFORM bogtekst_test.batch('bt-faktum-udgiv','import_activate','red_apply_reimport_import_activate',
+    jsonb_build_object('import-activate:bt-faktum',pg_temp.ft_overgang_vaerdi(v_import)),v_kilde,'bt-faktum',v_import);
+  PERFORM public.red_tillaeg_afslut(v_import);
+END $tillaeg_udgiv$;
+UPDATE private.creation_import SET publiceret_at=bogtekst_test.tekst('liste2_udgivet_at')::timestamptz WHERE id=bogtekst_test.uid('import_udgivet');
+INSERT INTO bogtekst_test.trin(navn) VALUES ('faktum_tillaeg');
+COMMIT;
+endif
+echo BOGTEKST_FIXTUR_OK

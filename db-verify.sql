@@ -17066,7 +17066,7 @@ DECLARE r record; v_proc oid; v_acl text[]; v_ref jsonb:=private.relation_child_
   v_par jsonb;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('private.assertion_binding_current(uuid)','c185d2b0e17e0ed549603c8c86dfc2ba','search_path=pg_catalog',false,ARRAY[]::text[]),
+    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE 'bf451b9bc4b862ee15afaf82ea775e0f' END,'search_path=pg_catalog',false,ARRAY[]::text[]),
     ('private.foraeldre_par_vaerdi_ok(jsonb)','afea33e620ebe2e1e82b7e97a0a13786','search_path=pg_catalog',true,ARRAY[]::text[]),
     ('private.boerneklausul_observation(uuid,integer,integer)','d112a2630780ace9f36b249e648799fb','search_path=pg_catalog',false,ARRAY[]::text[]),
     ('public.red_apply_reimport_family_create(uuid,text,jsonb)','681c707992709741b1b29c62d7dea54b','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
@@ -17887,7 +17887,7 @@ BEGIN
     ('private.date_span_matches(jsonb,text,text)','f87567a48db9bfe4848a582fa2873fd6','i',false,'search_path=pg_catalog'),
     ('private.binding_value_matches(text,jsonb,text,text)','d0ac7030fb8aed2e21948b30a1ca4a92','i',false,'search_path=pg_catalog'),
     ('private.family_event_binding_ok(uuid)','95d651133bcef236971d21227680751f','s',false,'search_path=pg_catalog'),
-    ('private.assertion_binding_current(uuid)','c185d2b0e17e0ed549603c8c86dfc2ba','s',false,'search_path=pg_catalog'),
+    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE 'bf451b9bc4b862ee15afaf82ea775e0f' END,'s',false,'search_path=pg_catalog'),
     ('private.validate_interpretation_promotion_rule_predicate()','55be3e4e4fb1d8dad1db559a0f3ee869','v',true,'search_path=pg_catalog, private'),
     ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','f39ce5a4db3f2deae2fb783c25aa7fce','v',false,'search_path=pg_catalog, public, private'),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)','44c51a0aa8a14fad3cca27252e0e1b36','v',true,'search_path=pg_catalog, public, private')
@@ -17937,12 +17937,12 @@ $verify_tillaeg_binding$;
 -- BEGIN-VERIFY tillaeg-kerne
 -- ===== #883: importart, lås, bevis, afslutning og tillægstrin =====
 -- Læser kun. De nye og de ændrede funktioner findes i præcis én form med den endelige krop og kan kun kaldes af rollen i sidste kolonne; hver
--- operation i reimport_event har en stillingtagen, og hver linje i dispatchtabellen har den rigtige form. Adfærd: tests/sql/test-tillaeg-kerne.sql (art).
+-- operation i reimport_event har en stillingtagen, og hver linje i dispatchtabellen har den rigtige form. Adfærd: tests/sql/test-tillaeg-kerne.sql.
 DO $verify_tillaeg_kerne$
 DECLARE v_r record; v_oid oid; v_antal integer:=0; v_ops text[]; v_fejl text;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','d3dff1e77dde7cbb672939b214b1062a','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','ca9a575331f464f365ea9df3469928c9','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_tillaeg_afslut(uuid)','77c37194cff4278efc7b0ae7a19176ed','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_tillaeg_status(uuid,jsonb)','89bc869a183c740e11bd3273540e3c04','s',true,'search_path=pg_catalog, public, private, TimeZone=UTC, jit=off','authenticated'),
     ('private.lock_reimport_writer(bigint,text)','36f2b18f21e27c6238be3bc2f1206a2f','v',true,'search_path=pg_catalog',''),
@@ -17984,9 +17984,12 @@ BEGIN
     ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','46bedef73ac7aff0f765a2f061edcb18','v',true,'search_path=pg_catalog, public, private',''),
     ('private.creation_import_capture()','ecf3648d4dce56acf6640a57dec96830','v',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)','0fb596e2155a2364f2f160ce82a2abb6','v',false,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_fakta_flere()','0751c2e8536dfd84e101d26b2290cefd','i',false,'search_path=pg_catalog',''),
+    ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)','38912a5ce2a9474b12f73288d3cc9b93','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
+    ('private.assertion_binding_current(uuid)','bf451b9bc4b862ee15afaf82ea775e0f','s',false,'search_path=pg_catalog',''),
     ('private.tillaeg_daekning(uuid)','50ab0eda2f55025d8dbe2c2cca1afa07','s',true,'search_path=pg_catalog, private',''),
     ('private.import_daekning(uuid)','d997860c36ba509c1e6b296b57875950','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.tillaeg_trin()','d54143546ebf358dcd06ea136b21eb54','s',false,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_trin()','73167164519dd6010f552dda1e770757','s',false,'search_path=pg_catalog, private',''),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','31120acbb661252df762c67e48cc78b7','v',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_element_noegler(text,jsonb)','6002b5600597bde1a8a95af2055b9ac6','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_faste_ord()','b0634ec962613e7a00b4e7e0acae73a2','s',true,'search_path=pg_catalog, public, private',''),

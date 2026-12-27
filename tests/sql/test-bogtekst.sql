@@ -2547,6 +2547,12 @@ DECLARE v text;
 BEGIN
   SELECT string_agg(DISTINCT t.tabel,' ') INTO v FROM pg_temp.med_ord('Zaxaria') t WHERE NOT CASE t.tabel WHEN 'public.change_event' THEN 'public.'||(t.r->>'tabel') ELSE t.tabel END IN ('public.note','public.story','public.suggestion','public.change_set');
   PERFORM pg_temp.skal('ingen_steder',v,NULL);
+  IF EXISTS (SELECT 1 FROM bogtekst_test.ids WHERE navn='binding_faktum') THEN
+    PERFORM pg_temp.skal('ingen_steder tillæggets ord',
+      (SELECT string_agg(DISTINCT t.tabel,' ') FROM pg_temp.med_ord(U&'kapte\0301n') t WHERE t.tabel IN ('public.assertion','private.interpretation','private.reimport_event')),NULL);
+    PERFORM pg_temp.skal('ingen_steder tillæggets binding',
+      private.assertion_binding_current(bogtekst_test.uid('binding_faktum'))::text,'false');
+  END IF;
   PERFORM pg_temp.skal('ingen_steder redaktørens egne',(SELECT count(*)::text FROM pg_temp.med_ord('Zaxaria') WHERE tabel LIKE 'public.%' AND tabel<>'public.change_event'),'4');
   PERFORM pg_temp.skal('ingen_steder note',(SELECT evidence->>'note' FROM private.source_persona_identity WHERE source_persona_id=pg_temp.ubundet_a()),repeat('█',27));
   -- M og C lever videre med deres egne navne, men bogens lag må ikke have ordene om dem fra A's poster.
@@ -2596,7 +2602,7 @@ BEGIN
     UNION ALL SELECT tabel,'er væk' FROM sammenlign WHERE efter IS NULL AND handling IS DISTINCT FROM 'slet' AND NOT (tabel='private.person_kilde_koordinat' AND foer->>'person_id'=(SELECT vis->>'person_id' FROM svar))
     UNION ALL SELECT tabel,'er ændret uden for planen' FROM (SELECT s.*,CASE WHEN celler IS NULL THEN foer ELSE pg_temp.som_planlagt(tabel,foer,celler) END AS ventet FROM sammenlign s WHERE foer IS NOT NULL AND efter IS NOT NULL) y
       WHERE efter<>ventet AND CASE tabel
-        WHEN 'private.creation_import' THEN pk->>'id' NOT IN (bogtekst_test.tekst('import_udgivet'),bogtekst_test.tekst('import1')) OR efter-'{updated_at,vindue_lukket_at,vindue_lukket_grund}'::text[]<>foer-'{updated_at,vindue_lukket_at,vindue_lukket_grund}'::text[]
+        WHEN 'private.creation_import' THEN NOT EXISTS (SELECT 1 FROM bogtekst_test.ids i WHERE i.navn IN ('import_udgivet','import1','import_faktum') AND i.vaerdi=pk->>'id') OR efter-'{updated_at,vindue_lukket_at,vindue_lukket_grund}'::text[]<>foer-'{updated_at,vindue_lukket_at,vindue_lukket_grund}'::text[]
         WHEN 'private.identity_mutation_generation' THEN false
         WHEN 'private.source_persona_identity' THEN handling IS DISTINCT FROM 'slet' OR efter->'evidence'<>'{"reason":"not_a_person"}'
         ELSE true END) x;

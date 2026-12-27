@@ -842,6 +842,47 @@ skal være fra `faktum` med `maa_aendre_visning=true`. Skriv NULL i citationens 
       stop, og regn målet og dækningen én gang i stedet for pr. trin.
 - [ ] Kør `-v gruppe=faktum`. Efter: `OK tillaeg-kerne: faktum (10)` og `VARIGHED faktum: <n> s`.
 
+**Præciseret i bygningen:**
+
+- Trinnet kræver en acceptkvittering for den gældende version fra samme kørsel og udgivelsestransaktion. I kørsel 2 bruges accepttrinnets `genbrugt`.
+  Samme element i samme batch afspilles fra den gemte kvittering. En anden batch med en allerede gældende binding får `TILLAEG_FORSLAG_DAEKKET`.
+- En afvisning giver `TILLAEG_FORSLAG_AFVIST`. En anden disposition, en dækket værdi eller en gældende binding giver `TILLAEG_FORSLAG_DAEKKET`.
+  Et forslag uden for godkendelsens S3-batches eller med en støtteobservation fra en anden post giver `TILLAEG_FORSLAG_FREMMED`. Alle
+  støtteobservationer skal være forankret til den ene post, personaens primære omtaler udpeger. Kontekstobservationer bruges ikke til citationens side.
+- `rule` er nøglen på den aktive bindingsregel, og serveren finder dens version. Datofelterne er obligatoriske JSON-nøgler med null for tekst.
+  Datoer bruger `datolaesning-v1`, mindst én gyldig ISO-grænse og samme kvalifikatorer som rygradens faktaskriver. Hele datoværdien skal bestå
+  `er_kun_dato` og skrives ordret i `date_raw`. Rygradens rå `f.` og `†` kræver således et forslag med ren dato. Parrets markører hører til familiefakta.
+- Det særskilte titelkort er det autoriserede faktumelement med personens id og `maa_aendre_visning=true`. Der skal også være et identitetskort for
+  præcis personaen og personen i samme godkendelse. Kravet gælder ethvert nyt titelfaktum, der bliver valgt til visningen, også når titelfeltet var tomt.
+- Ved `nyt` sammenlignes hele personrækken før og efter. En ændring af `levende`, `privat`, `staged` eller en anden lagret personkolonne giver
+  `TILLAEG_PERSON_AENDRET`. De gældende triggere sætter ingen af de tre flag, heller ikke ved død. En simuleret trigger prøver hvert flag.
+  `paastand` kræver også uændret personrække ved `maa_aendre_visning=true`. En ny fødsel eller død må fjerne floruit, når livsdatoen fra netop dette kald udfylder visningen.
+- Den eksisterende cachetrigger kan opdatere efternavnskarantænens tidsstempel. Hvor den ændrer en karantænerække, afvises trinnet med
+  `TILLAEG_FAKTUM_KARANTAENE`, så fortrydelse ikke skal genskabe et tidligere tidsstempel. Her har kravet om fuld rundtur forrang for 5b's generelle
+  tilladelse til at genberegne denne afledte tabel.
+- B1 kan maske både kildeværdi og påstand til lige mange sorte tegn. Den fælles `assertion_binding_current` får i tillægsblokken en ekstra betingelse
+  alene for promotioner mærket med `operation=tillaeg`. Mærket er et eksisterende fast ord. Bogtekstsletningen og de øvrige promotioners vilkår følger
+  deres hidtidige kode. Opgraderingsprøven kræver erstatningen i blokken.
+- Låsekaldet tager læselåse på omtalernes og ankrenes tabeller i P9 og skrivelåse på promotion i P9, person i P11 og fakta, evidens samt
+  efternavnskarantæne i MAAL. Eksisterende personer, deres fakta og konklusioner er allerede rækkelåst. Nyt faktum og ny påstand er egne rækker,
+  og validatoren bruger læsevejen. Den generiske mediegren i polymorftriggeren kan ikke nås fra disse INSERT.
+
+Prøver, der bliver røde ved fjernelse af en kontrol:
+
+| Kontrol | Isoleret prøve |
+|---|---|
+| Udgivelsesbevis, kendt fortolkning og låst mål | Direkte kald uden bevis, ukendt UUID og ellers gyldigt, accepteret forslag fjernet fra bevisets mål efter accept. |
+| Payloadens lukkede form, typer og område | Hver manglende nøgle, ekstra `char_from`, tekst, null, decimal og overløb som person-id, forkert udfald eller faktum-id og andet end JSON-boolean som visningsflag. |
+| Godkendelsens pakke og accept af den aktuelle version | Et forslag før godkendelse, et forslag fra en anden batch i samme kilde, et proposed forslag, og kørsel 2 før godkendelse samt efter godkendelse men før genbrugt accept. |
+| Afvist, disponeret, dækket eller allerede bundet | Særskilte forsøg med afvisningsdisposition, afvist status, anden disposition, dækket værdi og gentagelse i anden batch. Samme batch må stadig returnere den samme kvittering. |
+| Identitet, person og post | Forkert person-id, en afvist identitet, en identitet der peger på en kladde eller et alias, samme kildes anden post, en persona med to primære poster, og ukendt dødsstatus med grundlag både før og efter en frisk låsesum. |
+| Aktiv regel, hel værdi og ren dato | En anden aktiv regel, en objektværdi, en hel delværdi fra B1's større klausul, dato med sted eller livs- og parmarkører, kalenderugyldig og omvendt grænse, to null-grænser, forkert regel, kvalifikator eller sikkerhed og et datofelt på tekstfakta. |
+| Entydigt nyt faktum og korrekt påstandsmål | En tilbagetrukket forekomst alene på et alias, nyt erhverv trods eksisterende erhverv, alias som påstandsmål, manglende eller fremmed faktum, og faktum uden afklaret konklusion. Hel tur med en relation og et faktum med samme id. |
+| Citation og gældende promotion | En kontekstobservation uden støtte giver ingen side. Validatoren og bindingens efterkontrol byttes hver for sig ud i rullede prøver med et afslag. Den positive tur kontrollerer kilden, siden, etiketten, de tomme revisionsfelter, påstandens ord og den præcise hændelse. |
+| Personrække, titel og livsdato | Særskilte forsøg med triggerændring af hvert flag og et andet personfelt, regenereret karantæne, titel uden flag eller personkort, uautoriseret fødselsvisning og autoriseret fødsel, der også ville nulstille en forældet navnevisning. Rundturen sammenligner rækker og visning efter fortrydelse. |
+| Dækning og genudgivelse | B1's `ingen_steder`, `kun_planen` og `de_andre` med den rigtige faktaskriver. En særskilt prøve dækker de to værdier ens og kræver en ikke-gældende binding. |
+| Lås, rettigheder og varighed | `laas_optaget` tager de nye tabellåse én ad gangen fra en anden forbindelse. Verify kontrollerer de private funktioner og dispatchtabellen. Faktumgruppen prøver begge ture med 1 ms låsetid og måler 1.400 nye fakta på 137 personer fra låsekald til gemt udgivelse. |
+
 ### Opgave 9: Trinnet `vielse`
 
 Brug udgivelsesbeviset fra transaktionens første kald. Sæt `calendar` udtrykkeligt til NULL, også ved en ren

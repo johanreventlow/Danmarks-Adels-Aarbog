@@ -160,3 +160,6 @@
 
 # Læses kun i identitetskernen ved oprindelsen person_create; persontrinnet bruger konstanten import_regel.
 2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.person_create_receipt	UPDATE	person_id=p_canonical_person_id AND xact_id=pg_current_xact_id()
+
+# Faktatrinnet skriver kun fact.subjekt_type='person' og påstande med NULL objekt. Triggerens mediegren er utilgængelig.
+2	private.tillaeg_trin_faktum	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id

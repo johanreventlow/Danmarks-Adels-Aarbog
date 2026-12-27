@@ -77,6 +77,7 @@ INSERT INTO laeser VALUES
   ('private.tillaeg_daekning','andet',0,'læser arkets autoriserede antal og forslagets bindinger. Fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_fortryd_maal','andet',0,'målet for et tillægs fortrydelse; læser kun id''er og fortolkningernes nøgler, aldrig værdien, og fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_trin_accept','andet',0,'prøver summen og kopierer kun den gældende værdi ind i dens egen afgørelsesstrøm. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
+  ('private.tillaeg_trin_faktum','andet',0,'skriver hele forslagets værdi gennem et autoriseret trin med låsebevis. Den rigtige skriver køres i bogtekst.sql og prøves ved sletning'),
   ('private.tillaeg_trin_person','andet',0,'læser alene det godkendte person-id i payloaden. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_trin_godkendelse','andet',0,'prøver arkets lukkede payload og opslagsnøgler. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_kontroller','andet',0,'kontrollen af et tillægs åbne batch; læser kun elementernes navne i autorisationen, aldrig deres indhold, og fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
