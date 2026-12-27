@@ -54,9 +54,15 @@ Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen o
 2. `bogstart.py prod klargoer --bog <bogfil> --opsaetning <opsætning> --kopi <kopiens navn>` kopierer kilder og svar til bogens private mappe.
 3. `bogstart.py prod --foer --bog <bogfil>`: kode, kilder, databasens funktioner, sikkerhedskopi, forbindelse og retten til at se basen som gæst og medlem. Læser kun.
    Den skal være kørt grønt, før `PROD_SKRIVNING_TILLADT` og de to vagter i `run_import_chain.py` åbnes.
+   Kør først `npm ci` i den mappe, der importeres fra. Uden `node_modules` finder Node pakkerne i en mappe længere oppe, og så kommer kandidaterne fra en anden
+   udgave af koden, end facit er bundet til. Kør prøven, øvelsen og den rigtige import fra samme mappe.
 4. `opret`, `kilder`, `laesning`, `placering`, `kandidater`, `personer`, `aegtefaeller`, `familier`, ét kald ad gangen. Bliver et trin afbrudt, køres samme kommando igen;
    det, der er skrevet, skrives ikke igen. Importen er skjult for alle læsere.
-5. Gennemsyn i Redaktionen, og derefter `udgiv`. Den kører selv `kontrol` først.
+5. Gennemsyn i Redaktionen, og derefter `udgiv`. Den kører selv `kontrol` først. Tag en ny sikkerhedskopi lige før: importen har selv ændret
+   basen, så den fra før `opret` bliver afvist. En kopi må højst være 12 timer gammel.
+
+Øves forløbet på en kopi (`lokal:<base>`), så sæt `BOGSTART_PRIVAT_ROD` til en kort sti uden for repoet, højst ca. 30 tegn. Er stien til den midlertidige mappe for lang,
+kan node ikke starte, og `kandidater` stopper med `KAEDE_GATE_FEJL`.
 
 Afviger noget fra facit, stopper programmet, og der findes intet svar, der får det videre: vis linjerne, find årsagen, og gentag prøveimporten. `skjul` og derefter
 `fortryd` er vejen tilbage i 14 dage fra udgivelsen. De kræver hverken facit, kilder eller svar, kun den rigtige base, den rigtige import, `--jeg-mener-det` og et ja
