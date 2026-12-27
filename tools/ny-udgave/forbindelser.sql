@@ -9,6 +9,6 @@ SELECT coalesce(jsonb_agg(jsonb_build_object('barn', b.rk, 'familie', m.family_i
          (SELECT coalesce(jsonb_agg(f.rk), '[]'::jsonb) FROM public.family_member x LEFT JOIN post f ON f.id = x.person_id WHERE x.family_id = m.family_id AND x.rolle <> 'barn')
          , 'aegtefaeller', (SELECT coalesce(jsonb_agg(p.visning_navn), '[]'::jsonb) FROM public.family_member x JOIN public.person p ON p.id = x.person_id
              WHERE x.family_id = m.family_id AND x.rolle <> 'barn' AND x.person_id NOT IN (SELECT id FROM post))
-         , 'postnavne', (SELECT coalesce(jsonb_object_agg(f.rk, p.visning_navn), '{}'::jsonb) FROM public.family_member x JOIN post f ON f.id = x.person_id
+         , 'postnavne', (SELECT coalesce(jsonb_object_agg(f.rk, coalesce(p.visning_fuldt_navn, p.visning_navn)), '{}'::jsonb) FROM public.family_member x JOIN post f ON f.id = x.person_id
              JOIN public.person p ON p.id = x.person_id WHERE x.family_id = m.family_id AND x.rolle <> 'barn'))), '[]'::jsonb)::text
   FROM post b JOIN public.family_member m ON m.person_id = b.id AND m.rolle = 'barn';

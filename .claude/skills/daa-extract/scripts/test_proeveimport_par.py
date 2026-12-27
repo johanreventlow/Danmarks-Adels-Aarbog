@@ -214,7 +214,7 @@ def test_overskriftens_aegtefaelle_maa_have_sin_egen_post(tmp_path, monkeypatch)
     """Er begge forældre af slægten, står moderen med sit eget navn; faderens navn tæller ikke som hendes."""
     raekker, o = [("C", ["x-A", "x-D"])], "af første Ægteskab med Else Fiktiv"
     _forbindelser(tmp_path / "ok", monkeypatch, raekker, overskrift=o, postnavne={"x-A": "Hans Prøve", "x-D": "Else Fiktiv"})
-    for nr, navne in enumerate(({"x-A": "Hans Fiktiv", "x-D": "Karen Prøve"}, {"x-A": "Hans Fiktiv"})):
+    for nr, navne in enumerate(({"x-A": "Hans Fiktiv", "x-D": "Karen Prøve"}, {"x-A": "Hans Fiktiv"}, {"x-A": "Hans Fiktiv", "x-D": "Karen Fiktiv"})):
         with pytest.raises(pi.Stop) as fejl:
             _forbindelser(tmp_path / str(nr), monkeypatch, raekker, overskrift=o, postnavne=navne)
         assert fejl.value.kode == "PROEVE_FORAELDRE_AFVIGER" and "x-C" in str(fejl.value)

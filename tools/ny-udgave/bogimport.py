@@ -622,9 +622,14 @@ class Bogimport(ims.Importstart):
         sidste = lambda navn: "".join(c for c in navn.split()[-1].casefold() if c.isalpha()) if navn and navn.split() else ""  # noqa: E731
         med = {b: re.search(r"(?:med|m\.) (.+)", o) for b, o in overskrift.items() if o}
         krav(all(med.values()), "PROEVE_OVERSKRIFT_UKENDT", f"{sum(m is None for m in med.values())} ægteskabsoverskrifter nævner ingen ægtefælle")
-        # Er den anden forælder også af slægten, har den sin egen post, og navnet står dér.
-        andre = lambda b: [*fundet[b][0]["aegtefaeller"], *(n for rk_, n in fundet[b][0]["postnavne"].items() if rk_ != ventet[b])]  # noqa: E731
-        anden = sorted(b for b, m in med.items() if b not in ene and sidste(m[1]) not in {sidste(n) for n in andre(b)})
+        # Er den anden forælder også af slægten, har den sin egen post, og navnet står dér.  To hustruer kan da have samme efternavn, så et fornavn skal også passe.
+        ord_ = lambda navn: set(re.findall(r"[^\W\d_]+", (navn or "").casefold()))  # noqa: E731
+
+        def passer(b: str, navn: str) -> bool:
+            poster_ = (n for rk_, n in fundet[b][0]["postnavne"].items() if rk_ != ventet[b])
+            return sidste(navn) in {sidste(n) for n in fundet[b][0]["aegtefaeller"]} or any(sidste(navn) == sidste(n) and (ord_(navn) & ord_(n)) - {sidste(n)} for n in poster_)
+
+        anden = sorted(b for b, m in med.items() if b not in ene and not passer(b, m[1]))
         krav(not anden, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet, men {len(anden)} børn står hos en anden end den, overskriften nævner: {', '.join(anden[:20])}")
         print(f"OK ægteskabsoverskrifter: {len(med.keys() - set(ene))} af {len(med)} børn står hos den, overskriften nævner")
         print(f"OK forbindelser: {len(ventet)} børn har bogens forælder, og {len(ventet) - len(ene)} har også den anden; uden den anden: {', '.join(ene) or 'ingen'}")
