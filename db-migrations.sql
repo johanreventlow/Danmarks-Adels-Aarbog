@@ -95312,11 +95312,11 @@ BEGIN
      OR (p_payload->>'person_id' ~ '^-?[0-9]+$' AND pg_input_is_valid(p_payload->>'person_id','bigint')) IS NOT TRUE
      OR jsonb_typeof(p_payload->'rule') IS DISTINCT FROM 'string'
      OR jsonb_typeof(p_payload->'maa_aendre_visning') IS DISTINCT FROM 'boolean'
-     OR CASE p_payload->>'udfald'
+     OR (CASE p_payload->>'udfald'
        WHEN 'nyt' THEN p_payload->'fact_id' IS DISTINCT FROM 'null'
        WHEN 'paastand' THEN jsonb_typeof(p_payload->'fact_id') IS DISTINCT FROM 'number'
          OR (p_payload->>'fact_id' ~ '^-?[0-9]+$' AND pg_input_is_valid(p_payload->>'fact_id','bigint')) IS NOT TRUE
-       ELSE true END THEN
+       ELSE true END) THEN
     RAISE EXCEPTION 'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG';
   END IF;
   v_person:=(p_payload->>'person_id')::bigint;

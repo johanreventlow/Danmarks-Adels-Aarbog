@@ -2994,7 +2994,7 @@ SELECT pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_
        pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_PERSON_UKENDT',
          p_sql=>$q$UPDATE public.person SET staged=true WHERE id=-97191$q$),
        pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_UDEN_FOR_MAAL',
-         p_sql=>$q$UPDATE private.tillaeg_udgivelse b SET maal=b.maal||jsonb_build_object('fortolkninger',b.maal->'fortolkninger'-
+         p_sql=>$q$UPDATE private.tillaeg_udgivelse b SET maal=b.maal||jsonb_build_object('fortolkninger',(b.maal->'fortolkninger')-
            (SELECT noegle::text FROM tf_forslag WHERE navn='erhverv-nyt')) WHERE b.import_id=pg_temp.tf_id()$q$),
        pg_temp.tf_fejl('alias',pg_temp.tf_payload('alias')||jsonb_build_object('person_id',pg_temp.tl('tl-alias')),'TILLAEG_PERSON_ALIAS',
          p_sql=>$q$UPDATE private.source_persona_identity SET canonical_person_id=pg_temp.tl('tl-alias') WHERE source_persona_id=pg_temp.tf_persona(9713)$q$),
