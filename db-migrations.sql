@@ -61401,6 +61401,7 @@ REVOKE ALL ON public.place_navneform, public.fact_stedform FROM anon, authentica
 -- politikker, der gør en kobling og dens form synlige, KUN når læseren kan se faktummet under fact's egen RLS. Alle
 -- kolonner kvalificeres med tabelnavnet: en ukvalificeret »id« i delforespørgslen ville binde til fact.id og gøre
 -- politikken sand for alle rækker, når et faktums id tilfældigvis er lig formens id. Skrivning går kun via writerne.
+-- Politikken på fact_stedform er afløst af blokken vielse-tekst, som står sidst i filen.
 GRANT SELECT (id, detalje) ON public.place_navneform TO anon, authenticated;
 GRANT SELECT (fact_id, navneform_id) ON public.fact_stedform TO anon, authenticated;
 DROP POLICY IF EXISTS fact_stedform_laes ON public.fact_stedform;
@@ -86874,6 +86875,100 @@ REVOKE ALL ON FUNCTION public.public_slaegt_personer() FROM PUBLIC,anon,authenti
 GRANT EXECUTE ON FUNCTION public.public_slaegt_personer() TO anon,authenticated;
 NOTIFY pgrst, 'reload schema';
 -- END slaegtsmedlem-uden-linje
+
+-- BEGIN vielse-tekst
+-- Fri tekst på vielser følger hele familien, ligesom kilde og note (#883). Én funktion i private og politikkerne på assertion (anon_read, auth_read)
+-- og fact_stedform (fact_stedform_laes, redaktion_read). Ingen data røres. Kan køres igen. Funktionen er ordret schema.sql's, politikkerne ordret
+-- db-rls.sql's. Køres i én transaktion efter blokken vielse-synlighed.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+-- Er teksten kun en dato (#883)? Lukket grammatik; store og små bogstaver er lige gode, og alt andet afvises, også NULL:
+--   tekst   = [gift|gift 1°|viet|skilt ] udtryk            højst 60 tegn, kun almindelige, enkelte mellemrum; 1°-9° også skrevet 1º
+--   udtryk  = [ca.|ca|o.|omkr.|omkring|før|efter|senest ] dato eller år-måned-dag (1670-11-18)  |  dato–dato (også med bindestreg)
+--           | mellem dato og dato  |  mellem dag og dag måned år  |  år/år (1670/71, 1670/1671)  |  år-år (1670-75)
+--   dato    = [den ]dage måned år | [den ]dag/måned år | [den ]dag.måned.år | måned år | år, evt. fulgt af »?« eller »(?)«
+--   dage    = dag | dag-dag (3.-5.) | dag (dag) (18 (28) juli, gammel og ny stil)
+--   dag 1-31 (evt. punktum), månedsnummer 1-12, år 100-2099; måned = hele navnet eller bogens forkortelse med eller uden punktum
+-- Årene skal passe sammen, så en række tal ikke går for at være en dato: mellem to datoer ligger der 0-100 år, og i år/år er det andet år det næste.
+-- I 1670-75 skal de to sidste cifre være højere end årets egne.
+-- Det kan ikke ses på teksten, om to stigende tal inden for 100 år er årstal, eller om »maj 1990« er en måned eller et navn med et årstal.
+-- Kun ord om parret selv må stå foran, for »født«, »død«, »†« o.l. kan handle om en anden. Uafhængig af importens ordliste
+-- (private.fact_create_har_sted): den kan udvides, uden at det ændrer, hvad gæster ser. Eksempler: tests/fixtures/kun-dato.json.
+-- To udtryk og ikke ét: det første rammer næsten alt og er tre gange hurtigere end et samlet. plpgsql, fordi udtrykket så kun gøres klar én gang og
+-- ikke ved hvert kald. Bruges af politikkerne på assertion (db-rls.sql).
+CREATE OR REPLACE FUNCTION private.er_kun_dato(p_tekst text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  par CONSTANT text := '(?:(?:gift(?: [1-9][°º])?|viet|skilt) )?';
+  dag CONSTANT text := '(?:0?[1-9]|[12][0-9]|3[01])';
+  nr CONSTANT text := '(?:0?[1-9]|1[0-2])';
+  aar CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2}|[1-9][0-9]{2})';
+  maaned CONSTANT text := '(?:januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december'
+                       || '|(?:jan|febr?|mar|apr|jun|jul|aug|sep(?:t(?:br)?)?|okt(?:br)?|nov(?:br)?|dec(?:br)?)[.]?)';
+  dage CONSTANT text := dag || '(?:[.]? ?[-–] ?' || dag || '|[.]? ?[(]' || dag || '[.]?[?]?[)])?';
+  dato CONSTANT text := '(?:(?:(?:den )?(?:' || dage || '[.]? ' || maaned || ' |' || dag || '(?:/' || nr || ' |[.]' || nr || '[.]))|' || maaned || ' )?'
+                     || aar || '(?: ?[?]| ?[(][?][)])?)';
+  aar4 CONSTANT text := '(?:1[0-9]{3}|20[0-9]{2})';
+  iso CONSTANT text := aar4 || '-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])';
+BEGIN
+  RETURN CASE
+    WHEN p_tekst IS NULL OR length(p_tekst) > 60 THEN false
+    WHEN p_tekst ~* ('^' || par || '(?:(?:ca[.]?|o[.]|omkr[.]|omkring|f[øØ]r|efter|senest) )?(?:' || dato || '|' || iso || ')$') THEN true
+    WHEN p_tekst !~* ('^' || par || '(?:' || dato || ' ?[-–] ?' || dato || '|mellem ' || dato || ' og ' || dato
+                      || '|mellem ' || dag || '[.]? og ' || dag || '[.]? ' || maaned || ' ' || aar || '|' || aar || '/(?:[0-9]{2}|' || aar || ')|' || aar4 || ' ?[-–] ?[0-9]{2})$') THEN false
+    WHEN p_tekst ~ '[0-9]{3}/' THEN  -- år/år
+      right((substring(p_tekst FROM '([0-9]{3,4})/')::int + 1)::text, CASE length(split_part(p_tekst, '/', 2)) WHEN 2 THEN 2 ELSE 4 END) = split_part(p_tekst, '/', 2)
+    WHEN p_tekst ~ '[0-9]{4} ?[-–] ?[0-9]{2}$' THEN  -- 1670-75
+      right(p_tekst, 2)::int > substring(p_tekst FROM '[0-9]{2}([0-9]{2}) ?[-–]')::int
+    ELSE substring(p_tekst FROM '([0-9]{3,4})[^0-9]*$')::int - substring(p_tekst FROM '[0-9]{3,4}')::int BETWEEN 0 AND 100
+  END;
+END $$;
+REVOKE ALL ON FUNCTION private.er_kun_dato(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.er_kun_dato(text) TO anon, authenticated;
+-- Som i blokken vielse-synlighed: på en frisk base uden db-rls.sql opretter den fil politikkerne.
+DO $vielse_tekst_politikker$
+BEGIN
+  IF to_regprocedure('public.entitet_offentlig(text,bigint)') IS NOT NULL THEN
+    drop policy if exists anon_read on public.assertion;
+    create policy anon_read on public.assertion for select to anon
+      using (
+        (target_type = 'fact' and (
+          exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type <> 'family')
+          -- ved en familie skal hele familien må ses, medmindre påstanden kun er en dato
+          or exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type = 'family'
+            and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (calendar is null or calendar in ('gregoriansk', 'juliansk'))
+                  and (date_raw is null or private.er_kun_dato(date_raw)) then true
+                     else public.entitet_offentlig('family', f.subjekt_id) end)))
+        or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
+      );
+    drop policy if exists auth_read on public.assertion;
+    create policy auth_read on public.assertion for select to authenticated
+      using (
+        (target_type = 'fact' and (
+          exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type <> 'family')
+          -- ved en familie skal hele familien må ses, medmindre påstanden kun er en dato
+          or exists (select 1 from public.fact f where f.id = target_id and f.subjekt_type = 'family'
+            and case when vaerdi_tekst is null and objekt_type is null and objekt_id is null and (calendar is null or calendar in ('gregoriansk', 'juliansk'))
+                  and (date_raw is null or private.er_kun_dato(date_raw)) then true
+                     else public.entitet_offentlig('family', f.subjekt_id) end)))
+        or (target_type = 'relation' and exists (select 1 from public.relation r where r.id = target_id))
+      );
+    drop policy if exists fact_stedform_laes on public.fact_stedform;
+    create policy fact_stedform_laes on public.fact_stedform for select to anon, authenticated
+      using (exists (select 1 from public.fact f where f.id = fact_stedform.fact_id and f.subjekt_type <> 'family')
+        or exists (select 1 from public.fact f where f.id = fact_stedform.fact_id and f.subjekt_type = 'family'
+          and public.entitet_offentlig('family', f.subjekt_id)));
+    drop policy if exists redaktion_read on public.fact_stedform;
+    create policy redaktion_read on public.fact_stedform for select to authenticated
+      using ((select public.current_rolle()) = 'redaktion');
+  END IF;
+END
+$vielse_tekst_politikker$;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END vielse-tekst
 
 -- BEGIN klassisk-import
 -- Import af ældre årbøger i klassisk opstilling (docs/evidensbaseret-genimport/ny-udgave/README.md). Alt nyt vælges i en profil eller en ny
