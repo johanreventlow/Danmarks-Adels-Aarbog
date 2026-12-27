@@ -4,9 +4,10 @@
   bogstart.py <mål> klargoer --bog <bogfil> --opsaetning <privat mappe>/opsaetning.json --kopi <prøvekopiens navn>
   bogstart.py <mål> --foer --bog <bogfil>
   bogstart.py <mål> <trin> --bog <bogfil> --jeg-mener-det
+  bogstart.py <mål> importer --bog <bogfil> --jeg-mener-det
   bogstart.py <mål> kontrol | --status --bog <bogfil>
 
-<mål> er prod eller lokal:<base>.  Trinnene er opret, kilder, laesning, placering, kandidater, personer, aegtefaeller og familier; derefter udgiv, og
+<mål> er prod eller lokal:<base>.  importer kører de trin, der mangler til og med familier, efter ét samlet ja.  Trinnene er opret, kilder, laesning, placering, kandidater, personer, aegtefaeller og familier; derefter udgiv, og
 skjul og fortryd er vejen tilbage.  Facit ligger ved bogfilen og skrives af proeveimport.py --facit.  Afviger noget fra facit, stopper programmet, og det
 kan ikke godkendes ved terminalen.  Der er intet modelkald.  Skærmen viser kun antal, koder og postnøgler; resten ligger i ~/.private/bogstart/<bogens navn>.
 """
@@ -38,7 +39,7 @@ PROD_SKRIVNING_TILLADT = False
 #: Så længe må et skrivetrin højst have taget på kopien, medmindre facit har en aftalt tid for det.
 LANGT_TRIN_SEK = 300
 SIKKERHEDSKOPI = REPO / "tools/sikkerhedskopi/sikkerhedskopi.zsh"
-SKRIVER = (*bi.GRUPPER, *ims.OVERGANGE, "fortryd")
+SKRIVER = (*bi.GRUPPER, "importer", *ims.OVERGANGE, "fortryd")
 
 
 def tjek_prod_vagt(prod: bool) -> None:
@@ -48,6 +49,7 @@ def tjek_prod_vagt(prod: bool) -> None:
 class Bogstart(Bogimport):
     kildetrin, laesning = Bogimport.kilder_ind, Bogimport.forslag   #: 7b's navne på trinnene
     overgang_i_gang = False
+    samlet_ja = False   #: sat af importer, når projektejeren har svaret ja til alle trin til og med familier
 
     # --- den private mappe -------------------------------------------------------------------------------------------------------------
     @property
@@ -202,6 +204,35 @@ class Bogstart(Bogimport):
             return "arbejdsmappen er ikke et git-checkout"
         return f"{len(aendret)} filer er ændret i arbejdsmappen; den skal være ren" if aendret else ""
 
+    # --- projektejerens ja ------------------------------------------------------------------------------------------------------------------
+    def spoerg(self, tekst: str) -> None:
+        if self.prod and not self.samlet_ja:
+            ims.spoerg_ja(tekst)
+
+    def skriv_trin(self, trin: str, manifest: Path, preview: str) -> bool:
+        """Som 7b's.  Er der svaret samlet ja, regnes svaret for givet til netop dette manifest; alle kontroller før skrivningen er de samme."""
+        if self.samlet_ja and trin in self.f["trin"] and bi.gruppe(trin):
+            self.ja = (trin, sha(manifest), preview)
+            print(f"NÆSTE {trin}: dækket af det samlede ja; manifest {sha(manifest)[:12]}")
+        return super().skriv_trin(trin, manifest, preview)
+
+    def importer(self) -> None:
+        """De trin, der mangler, i rækkefølge efter ét ja.  Et stop afslutter det hele, og næste kørsel spørger igen.  udgiv er ikke med."""
+        mangler = [g for g in bi.GRUPPER if g not in self.faerdige()]
+        if not mangler:
+            print("OK alle trin er færdige; intet er kørt")
+            return
+        self.tjek_filer()
+        self.spoerg(f"PROD: kør {', '.join(mangler)} for {self.bog['noegle']} uden flere spørgsmål?\nHver skrivning kontrolleres stadig mod prøven, og enhver afvigelse stopper."
+                    + ("\nEfter kandidater kan databaseændringen klassisk-import IKKE rulles tilbage." if "kandidater" in mangler else "")
+                    + "\nImporten er skjult for læserne og kan fortrydes. Udgivelsen spørger for sig.")
+        self.samlet_ja = True
+        try:
+            for g in mangler:
+                self.udfoer(g)
+        finally:
+            self.samlet_ja = False
+
     # --- trinnene ----------------------------------------------------------------------------------------------------------------------------
     def foer(self) -> dict:
         krav(self.funktioner_sha() == self.f["funktioner_sha256"], "BOG_FUNKTIONER", "databasens funktioner er ikke dem, prøven kørte med; gentag prøven på en ny kopi")
@@ -213,8 +244,7 @@ class Bogstart(Bogimport):
     def opret(self) -> None:
         self.foer()
         self.tjek_foer_skrivning()
-        if self.prod:
-            ims.spoerg_ja(f"PROD: opret kilden, profilerne og importen {self.bog['noegle']}?")
+        self.spoerg(f"PROD: opret kilden, profilerne og importen {self.bog['noegle']}?")
         self.registrer()
         krav(self.tilstand()["import"] == {"id": self.importid(), "status": "forberedt", "koersel": 1}, "IMPSTART_OPRET", "importen er ikke i sin første, tomme tilstand")
 
@@ -225,7 +255,7 @@ class Bogstart(Bogimport):
         self.tom_pakke()
         self.godkendelse_input()
         if self.prod and self.tilstand()["kandidatkoersler"] == 0:
-            ims.spoerg_ja("PROD: registrér kandidatkørslen? Herefter kan databaseændringen klassisk-import IKKE rulles tilbage. Selve importen kan stadig fortrydes.")
+            self.spoerg("PROD: registrér kandidatkørslen? Herefter kan databaseændringen klassisk-import IKKE rulles tilbage. Selve importen kan stadig fortrydes.")
         self.rygrad("kandidater")
         if (self.kilder / "kort").is_dir() and not laes(self.pakke)["afgoerelser"]:
             self.indlaes_svar()   # kæden stillede ingen kort, men erklæringerne skal med, før godkendelsen skrives
@@ -341,6 +371,10 @@ def main(argv: "list[str] | None" = None) -> int:
             i.advar("et andet vindue kører bogstart mod samme mål; der fortsættes, og databasens egne låse gælder")
         if a.trin == "klargoer":
             i.klargoer(a)
+        elif a.trin == "importer":
+            if prod:
+                ims.tjek_terminal()
+            i.importer()
         elif a.trin in bi.GRUPPER:
             i.udfoer(a.trin)
         else:

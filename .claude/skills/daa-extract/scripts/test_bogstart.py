@@ -150,7 +150,7 @@ def test_spaerringen_gaelder_ogsaa_uden_om_main(verden, capsys):
 
 
 def test_skriver_er_alle_trin_undtagen_dem_der_kun_laeser():
-    assert set(bs.SKRIVER) == {"opret", "kilder", "laesning", "placering", "kandidater", "personer", "aegtefaeller", "familier", "udgiv", "skjul", "fortryd"}
+    assert set(bs.SKRIVER) == {"opret", "kilder", "laesning", "placering", "kandidater", "personer", "aegtefaeller", "familier", "importer", "udgiv", "skjul", "fortryd"}
 
 
 @pytest.mark.parametrize("trin, aaben_vagt", [*((t, True) for t in bs.SKRIVER), ("skjul", False), ("fortryd", False)])
@@ -638,6 +638,74 @@ def test_vejen_tilbage_i_prod_beholder_sine_andre_vaern(tilbage, monkeypatch, ca
     monkeypatch.setattr(ims, "spoerg_ja", nej)
     assert tilbage.koer(navn, "--jeg-mener-det") == 1 and "IMPSTART_NEJ" in capsys.readouterr().err
     assert not any("--apply" in a for _, a, _ in tilbage.kald) and "autoriser.R" not in tilbage.navne()
+
+
+# --- ét samlet ja ------------------------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def samlet(aaben, monkeypatch):
+    """importer i prod, hvor hvert trin er erstattet af én rigtig skrivning, så spørgsmål og kontroller er de ægte."""
+    aaben.udfoert = []
+
+    def udfoer(self, g):
+        self.forbind()
+        if g == "opret":
+            self.spoerg("PROD: opret?")
+        if g == "personer":
+            assert self.skriv_trin("s7a", aaben.manifest, "p")
+        aaben.udfoert.append(g)
+        ims.skriv_json(self.rod / "faerdige-trin.json", [*self.faerdige(), g])
+    monkeypatch.setattr(bs.Bogstart, "udfoer", udfoer)
+    monkeypatch.setattr(bs.Bogstart, "checkout", lambda self: "")
+    return aaben
+
+
+def test_et_samlet_ja_daekker_alle_trin_men_ikke_udgivelsen(samlet, capsys):
+    assert samlet.koer("importer", "--jeg-mener-det") == 0, capsys.readouterr().err
+    assert samlet.udfoert == list(bi.GRUPPER) and len(samlet.spurgt) == 1 and "udgiv" not in samlet.udfoert
+    for x in (*bi.GRUPPER, BOG["noegle"], "IKKE rulles tilbage", "enhver afvigelse stopper", "Udgivelsen spørger for sig"):
+        assert x in samlet.spurgt[0], x
+    assert samlet.navne().count("apply_reimport.R") == 1 and "dækket af det samlede ja" in capsys.readouterr().out
+    # er alt færdigt, spørges der ikke, og intet køres
+    assert samlet.koer("importer", "--jeg-mener-det") == 0 and len(samlet.spurgt) == 1 and samlet.udfoert == list(bi.GRUPPER)
+    # et enkelt trin og udgivelsen har ikke arvet svaret
+    b = samlet.start()
+    b.forbind()
+    b.skriv_trin("s7a", samlet.manifest, "p")
+    assert samlet.spurgt[1:] == ["PROD: skriv s7a (person_create 1)?"]
+
+
+def test_uden_et_ja_koeres_intet_trin(samlet, monkeypatch, capsys):
+    def nej(_spoergsmaal):
+        raise bs.Stop("IMPSTART_NEJ", "nej")
+    monkeypatch.setattr(ims, "spoerg_ja", nej)
+    assert samlet.koer("importer", "--jeg-mener-det") == 1 and "IMPSTART_NEJ" in capsys.readouterr().err and samlet.udfoert == []
+
+
+def test_et_stop_afslutter_det_samlede_ja_og_resten_kraever_et_nyt(samlet, capsys):
+    samlet.t = tilstand(skriv={"INSERT person": 4})
+    assert samlet.koer("importer", "--jeg-mener-det") == 1 and "IMPSTART_ANTAL_AFVIGER" in capsys.readouterr().err
+    assert samlet.udfoert == ["opret", "kilder", "laesning", "placering", "kandidater"] and "autoriser.R" not in samlet.navne()
+    samlet.t = tilstand()
+    assert samlet.koer("importer", "--jeg-mener-det") == 0 and samlet.udfoert == list(bi.GRUPPER) and len(samlet.spurgt) == 2
+    assert "kør personer, aegtefaeller, familier for" in samlet.spurgt[1] and "rulles tilbage" not in samlet.spurgt[1]
+
+
+@pytest.mark.parametrize("aendring, kode", [
+    (lambda v, b: v.t.update(levende_poster=[LEVER, "PX-X"]), "BOG_LEVENDE_AFVIGER"), (lambda v, b: v.t.update(aabne_batches=1), "IMPSTART_AABEN_SKRIVNING"),
+    (lambda v, b: v.t.update(importens_synlige=1), "IMPSTART_IMPORTEN_BRYDER_REGEL"), (lambda v, b: v.svar.update({"funktioner.sql": '{"private.f()": "b"}'}), "BOG_FUNKTIONER"),
+    (lambda v, b: v.svar.update({"doedsliste.sql": "[]"}), "BOG_DOEDSLISTE"), (lambda v, b: v.manifest.write_text('{"operations": []}'), "IMPSTART_ANTAL_AFVIGER"),
+    (lambda v, b: ims.skriv_json(b.rod / "sprunget.json", {"s5": {"sprunget_over": {"x": {"y": 1}}}}), "BOG_POST_SPRUNGET"),
+    (lambda v, b: (v.kilder / "verificeret").write_text("Ændret."), "IMPSTART_KILDER"), (lambda v, b: b.f.update(kode_sha256="x"), "IMPSTART_KODE"),
+    (lambda v, b: setattr(b, "checkout", lambda: "en fil er ændret"), "IMPSTART_FOER")])
+def test_hver_kontrol_stopper_ogsaa_under_et_samlet_ja(samlet, aendring, kode):
+    b = samlet.start()
+    b.forbind()
+    b.samlet_ja = True
+    assert b.skriv_trin("s5", samlet.manifest, "p") and samlet.spurgt == []
+    samlet.kald.clear()
+    aendring(samlet, b)
+    stop(kode, b.skriv_trin, "s5", samlet.manifest, "p")
+    assert not {"autoriser.R", "apply_reimport.R"} & set(samlet.navne())
 
 
 def test_vejledningen_findes_hvor_meddelelserne_siger():

@@ -166,8 +166,13 @@ def den_rigtige(db, h, privat, kopi):
         for n in (mine[0], mine[-1]) if mine else ():
             afbrudt(g, f"{n}-skriv", "foer", f"NÆSTE {n}")
             afbrudt(g, f"{n}-skriv", "efter")
-        start(0, g, f"OK {g} er færdigt")
+        if g == "laesning":   # importer går videre til det næste trin af sig selv, og et stop dér rører ikke det færdige
+            foerste = next(n for n in trin if bi.gruppe(n) == "placering")
+            afbrudt("importer", f"{foerste}-skriv", "foer", "OK laesning er færdigt", f"NÆSTE {foerste}")
+        else:
+            start(0, "importer" if g == "familier" else g, f"OK {g} er færdigt")
         start(0, g, "er allerede færdigt; intet er kørt")
+    start(0, "importer", "OK alle trin er færdige; intet er kørt")
     T.ok("hvert trin kan afbrydes før og efter skrivningen og fortsætte, og et færdigt trin køres ikke igen")
     return start, rod, afbrudt
 
