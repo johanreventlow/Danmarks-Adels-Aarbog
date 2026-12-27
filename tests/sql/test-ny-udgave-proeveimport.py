@@ -150,7 +150,7 @@ def main():
             Proeve.svarer = True
             alt = koer(db, h, 0, '"status": "skrevet"')
             krav('"poster": 12, "vielser": 5, "uden_navn": 0, "aegtefaeller": 5' in alt and "BEMÆRK" not in alt, "antallet af poster, vielser og ægtefæller passer ikke")
-            krav('"kan_leve": 1' in alt and '"synlige": 0' in alt, "antallet af levende eller synlige passer ikke")
+            krav('"kan_leve": true' in alt and '"synlige": 0' in alt, "importen har ingen, der kan leve, eller noget er synligt")
             k = K.Import.__new__(K.Import)
             k.db = db
             K.facit(k)

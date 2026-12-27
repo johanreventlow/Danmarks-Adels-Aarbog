@@ -159,7 +159,7 @@ def fuldt_saet(mappe: Path) -> list[tuple]:
 
 
 def kaeder(b: Base, mappe: Path) -> list[str]:
-    """Hele rygradskæden gennem den rigtige driver, for 7b's form og for en ældre bog, og prøveimporten i en base med og en uden blokken.
+    """Hele rygradskæden gennem den rigtige driver, for 7b's form og for en ældre bog, prøveimporten i en base med og en uden blokken, og en bog hele vejen med bogstart.py.
     Kræver npm og R; testene laver selv deres kopier af skabelonen."""
     if not (mappe / "node_modules").exists():
         r = b.koer("npm", "ci", "-w", "@daa/identity-candidates", "--ignore-scripts", cwd=mappe)
@@ -169,7 +169,7 @@ def kaeder(b: Base, mappe: Path) -> list[str]:
     def et(prove):
         navn, fil, skabelon, praefiks = prove
         # Prøveimporten virker kun over en lokal socket.
-        r = b.koer("env", *([f"PGHOST={b.sokkel}"] if "proeveimport" in fil else []), sys.executable, f"tests/sql/{fil}", skabelon, praefiks, cwd=mappe)
+        r = b.koer("env", *([f"PGHOST={b.sokkel}"] if fil.endswith(("proeveimport.py", "bogstart.py")) else []), sys.executable, f"tests/sql/{fil}", skabelon, praefiks, cwd=mappe)
         return navn, None if r.returncode == 0 else r.stdout[-1500:] + r.stderr[-2500:]
 
     roede = []
@@ -177,7 +177,7 @@ def kaeder(b: Base, mappe: Path) -> list[str]:
         for navn, fejl in p.map(et, (("tillæg", "test-import-tillaeg.py", "med", "t"), ("ældre bog", "test-ny-udgave-kaede.py", "med", "k"),
                                      ("1929-bog", "test-ny-udgave-kaede-1929.py", "med", "n"),
                                      ("prøveimport uden blokken", "test-ny-udgave-proeveimport.py", "uden", "pu"),
-                                     ("prøveimport med blokken", "test-ny-udgave-proeveimport.py", "med", "pm"))):
+                                     ("prøveimport med blokken", "test-ny-udgave-proeveimport.py", "med", "pm"), ("prøve, facit og bogstart", "test-ny-udgave-bogstart.py", "med", "pb"))):
             if fejl is not None:
                 roede.append(navn)
                 print(f"RØD  {navn}\n     " + fejl.replace("\n", "\n     "), flush=True)
