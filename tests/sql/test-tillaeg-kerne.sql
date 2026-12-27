@@ -3779,8 +3779,25 @@ END $$;
 :tv_verify
 ROLLBACK;
 -- »Slet helt«: tillæggets vielse må ikke gøre den anden ægtefælle umulig at slette (S39b), men undtagelsen åbner ikke for andet.
+\set tv_verify_kerne `sed -n '/^DO .verify_tillaeg_kerne.$/,/^.[v]erify_tillaeg_kerne.;$/p' db-verify.sql`
+CREATE TEMP TABLE tv_verify(enhed text,koden text);
+INSERT INTO tv_verify VALUES ('vielse',:'tv_verify'),('kerne',:'tv_verify_kerne');
+-- Katalogvagten for personsletningen læser alle funktioner og afviser fixturens egne; den køres i db-verify.sql på en frisk base.
+SELECT pg_temp.ts_tjek('verify-enhederne blev læst',bool_and(koden LIKE 'DO $%' AND length(koden)>500)) FROM tv_verify \g /dev/null
+-- Alt om én person, der ikke skyldes familien: grundrækken uden floruit, identiteten, og egne fakta med påstande og bindinger.
+CREATE FUNCTION pg_temp.tv_person_alt(p_person bigint) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('person',(SELECT to_jsonb(p)-'visning_floruit' FROM public.person p WHERE id=p_person),
+    'identitet',(SELECT jsonb_agg(to_jsonb(i) ORDER BY source_persona_id) FROM private.source_persona_identity i WHERE canonical_person_id=p_person),
+    'historik',(SELECT jsonb_agg(to_jsonb(e) ORDER BY id) FROM private.source_persona_identity_event e WHERE canonical_person_id=p_person),
+    'fortolkninger',(SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM private.interpretation q
+      JOIN private.source_persona_identity i USING(source_persona_id) WHERE i.canonical_person_id=p_person),
+    'fakta',(SELECT jsonb_agg(to_jsonb(f) ORDER BY id) FROM public.fact f WHERE subjekt_type='person' AND subjekt_id=p_person),
+    'paastande',(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM public.assertion a JOIN public.fact f ON a.target_type='fact' AND a.target_id=f.id
+      WHERE f.subjekt_type='person' AND f.subjekt_id=p_person),
+    'prosa',(SELECT jsonb_agg(to_jsonb(n) ORDER BY id) FROM public.narrative n WHERE subjekt_type='person' AND subjekt_id=p_person))
+$$;
 CREATE FUNCTION pg_temp.tv_slet(p_navn text,p_person bigint,p_udfald text,p_sql text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE j jsonb; v_familie bigint; v_anden bigint; v_prom uuid[]; v_fakta bigint[];
+DECLARE j jsonb; v_familie bigint; v_anden bigint; v_prom uuid[]; v_fakta bigint[]; v_alt jsonb; v text;
 BEGIN
   SELECT s.familie,CASE WHEN p_person=-s.nr THEN -s.anden ELSE -s.nr END,
     array_agg((k.svar->>'promotion_id')::uuid ORDER BY k.svar->>'promotion_id'),array_agg((k.svar->>'fact_id')::bigint)
@@ -3799,8 +3816,23 @@ BEGIN
   ELSE
     PERFORM pg_temp.ts_tjek('kan slettes: '||p_navn,j->'blokeringer'='[]'::jsonb
       AND (j->'steder' ? 'L1b-prom-import-fam')=(p_udfald='importens'),j->>'blokeringer');
+    -- Uden for personsletningen kan promotionen aldrig slettes direkte, heller ikke når planen gerne vil slette den.
+    PERFORM pg_temp.ts_fejl('direkte sletning afvises: '||p_navn,format('DELETE FROM private.interpretation_promotion WHERE id=%L',v_prom[1]),
+      'EVIDENCE_APPEND_ONLY: private.interpretation_promotion kan ikke DELETE');
+    v_alt:=pg_temp.tv_person_alt(v_anden);
+    PERFORM pg_temp.ts_tjek('den anden ægtefælle har en identitet at bevare: '||p_navn,jsonb_array_length(v_alt->'identitet')>0);
+    -- Planen er forhåndsvisningens; efter udførelsen må ingen af dens slettede rækker stå tilbage.
+    CREATE TEMP TABLE tv_plan ON COMMIT DROP AS SELECT DISTINCT tabel,pk FROM private.person_purge_plan(p_person) WHERE handling='slet';
     PERFORM public.red_slet_person_helt(p_person,j->>'sha256');
     SET CONSTRAINTS ALL IMMEDIATE;
+    PERFORM pg_temp.ts_tjek('planen og udførelsen er enige om promotionerne: '||p_navn,(p_udfald='bevaret')=(NOT EXISTS (
+        SELECT 1 FROM tv_plan WHERE tabel='private.interpretation_promotion' AND (pk->>'id')::uuid=ANY(v_prom)))
+      AND NOT EXISTS (SELECT 1 FROM tv_plan t JOIN private.interpretation_promotion q ON t.tabel='private.interpretation_promotion' AND t.pk=jsonb_build_object('id',q.id))
+      AND NOT EXISTS (SELECT 1 FROM tv_plan t JOIN public.assertion q ON t.tabel='assertion' AND t.pk=jsonb_build_object('id',q.id))
+      AND NOT EXISTS (SELECT 1 FROM tv_plan t JOIN public.fact q ON t.tabel='fact' AND t.pk=jsonb_build_object('id',q.id)));
+    PERFORM pg_temp.ts_tjek('den anden ægtefælles oplysninger er uændrede: '||p_navn,pg_temp.tv_person_alt(v_anden) IS NOT DISTINCT FROM v_alt,
+      (SELECT string_agg(k,',') FROM jsonb_object_keys(v_alt) k WHERE pg_temp.tv_person_alt(v_anden)->k IS DISTINCT FROM v_alt->k));
+    FOR v IN SELECT koden FROM tv_verify LOOP EXECUTE v; END LOOP;
     PERFORM pg_temp.ts_tjek('kun den ene person er væk, og familiens vielse følger familien: '||p_navn,
       NOT EXISTS (SELECT 1 FROM public.person WHERE id=p_person) AND EXISTS (SELECT 1 FROM public.person WHERE id=v_anden)
       AND (SELECT count(*) FROM public.family WHERE id=v_familie)=(p_udfald='bevaret')::integer
@@ -3815,7 +3847,28 @@ BEGIN;
 SET LOCAL session_replication_role=replica;
 UPDATE private.creation_import SET status='fortrudt' WHERE private.bogtekst_import_aaben(id);
 SET LOCAL session_replication_role=origin;
+-- Vagten for sig: selv med promotionen på sletningens liste kræver den både familien og netop det faktum samme sted.
+-- Anonym blok: katalogvagten tillader kun personsletningen selv som funktion, der skriver på listen.
+DO $$
+DECLARE q jsonb:=(SELECT svar FROM tv_kvittering WHERE navn='vielse_ny'); v_sql text; v_udelad text;
+BEGIN
+  v_sql:=format('DELETE FROM private.interpretation_promotion WHERE id=%L',q->>'promotion_id');
+  FOREACH v_udelad IN ARRAY ARRAY['fact','family',''] LOOP
+    INSERT INTO private.person_purge_manifest(xid,backend_pid,person_id,tabel,pk,grund)
+    SELECT pg_current_xact_id(),pg_backend_pid(),-97602,t,pk,g FROM (VALUES
+      ('private.interpretation_promotion',jsonb_build_object('id',q->'promotion_id'),'egen'),
+      ('fact',jsonb_build_object('id',(q->>'fact_id')::bigint),'familie'),('family',jsonb_build_object('id',-97611),'familie')) v(t,pk,g)
+    WHERE t<>v_udelad;
+    IF v_udelad<>'' THEN
+      PERFORM pg_temp.ts_fejl('vagten kræver '||v_udelad||' i samme sletning',v_sql,'EVIDENCE_APPEND_ONLY: private.interpretation_promotion kan ikke DELETE');
+      DELETE FROM private.person_purge_manifest;
+    ELSE EXECUTE v_sql; END IF;
+  END LOOP;
+  RAISE EXCEPTION USING ERRCODE='P3210';
+EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+END $$;
 SELECT pg_temp.tv_slet('bogpostens egen person',-97601,'egen'),
+  pg_temp.tv_slet('bogpostens egen person, gift med en levende',-97604,'egen'),
   pg_temp.tv_slet('den anden, døde part',-97602,'importens'),
   pg_temp.tv_slet('den anden, levende part',-97603,'importens'),
   pg_temp.tv_slet('almindelig import uden operationsord',-97602,'spaerret',
@@ -3827,6 +3880,16 @@ SELECT pg_temp.tv_slet('bogpostens egen person',-97601,'egen'),
   pg_temp.tv_slet('et menneskes promotion',-97602,'spaerret',
     'WITH x AS (DELETE FROM private.creation_import_write WHERE tabel=''private.interpretation_promotion'' AND (pk->>''id'')::uuid=ANY($1))
      UPDATE private.interpretation_promotion SET evidence=''{"afgjort_af":"redaktør"}'' WHERE id=ANY($1)'),
+  pg_temp.tv_slet('importen er ikke et tillæg',-97602,'spaerret',
+    'UPDATE private.creation_import_write SET import_id=(SELECT id FROM private.creation_import
+      WHERE private.import_tillaeg_config(id) IS NULL ORDER BY id LIMIT 1) WHERE tabel=''private.interpretation_promotion'' AND (pk->>''id'')::uuid=ANY($1)'),
+  pg_temp.tv_slet('en anden faktatype på familien',-97602,'spaerret',
+    'UPDATE public.fact SET faktatype=''trolovelse'' WHERE id IN (SELECT a.target_id FROM public.assertion a
+      JOIN private.interpretation_promotion p ON p.target_id=a.id WHERE p.id=ANY($1))'),
+  -- Et faktum på personen selv følger personen som hidtil og går uden om den nye undtagelse.
+  pg_temp.tv_slet('faktum på personen selv',-97602,'personfaktum',
+    'UPDATE public.fact SET subjekt_type=''person'',subjekt_id=-97602 WHERE id IN (SELECT a.target_id FROM public.assertion a
+      JOIN private.interpretation_promotion p ON p.target_id=a.id WHERE p.id=ANY($1))'),
   -- En familie med et barn bevares. En offentlig part kan slettes, og vielsen bliver stående hos den anden; er parten ikke offentlig,
   -- ville familiens indhold blive slettet, og det spærrer S39b for som hidtil.
   pg_temp.tv_slet('bevaret familie, offentlig part',-97602,'bevaret',
@@ -3960,6 +4023,8 @@ SELECT pg_temp.tf_s3(pg_temp.tf_id('tv-mangde'),$q$
   SELECT pg_temp.tf_forslag(navn,nr,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}') FROM tv_sag
 $q$) \g /dev/null
 COMMIT;
+-- En base i drift har planlægningsstatistik. Uden den vælger bindingstjekket at gennemgå alle vielser (ca. 25 ms pr. kald).
+ANALYZE;
 CREATE TEMP TABLE tv_ur AS SELECT clock_timestamp() AS startet;
 BEGIN;
 SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-mangde'),'udgiv',pg_temp.tv_maal()) \g /dev/null
