@@ -14,7 +14,7 @@ Blokken er prøvet på det SQL, der står som `PROD_SQL` i `tests/sql/test-tilla
 
 **Låse:** ingen tabel låses, så ingen læser eller redaktør venter. Blokken, verify-enheden og COMMIT sendes som én besked til serveren. Hver sætning har
 højst 1 sekund, og en optaget lås venter scriptet højst 300 ms på; så rulles alt tilbage, og det prøves igen, højst 10 gange (`ANTAL udrulning_forsoeg`).
-Generalprøven udskriver tiden som `MAAL blok_til_commit` og stopper over 1 sekund. COMMIT selv er ikke målt og har ingen grænse.
+Generalprøven udskriver tiden som `MAAL blok_til_commit` og stopper over 1 sekund. Lokalt er den målt til 16 ms (tilbagerulningen 3 ms). COMMIT selv er ikke målt og har ingen grænse.
 
 Scriptet viser kun tal, OK-linjer og koder. **Send aldrig filerne i `~/.private/tillaeg-kerne/` til nogen:** fejltekster og kopier kan rumme
 oplysninger om nulevende.
