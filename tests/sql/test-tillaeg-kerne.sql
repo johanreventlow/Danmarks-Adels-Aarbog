@@ -2137,6 +2137,8 @@ BEGIN
       jsonb_build_object('persona_key','a','person_id',-97002))),'TILLAEG_PERSON_DOBBELT'),
     (god,ark||jsonb_build_object('personer',jsonb_build_array(jsonb_build_object('persona_key','a','person_id',pg_temp.tl('tl-fm-a')),
       jsonb_build_object('persona_key','b','person_id',pg_temp.tl('tl-fm-a')))),'TILLAEG_PERSON_DOBBELT'),
+    -- »a« er allerede koblet til tl-fm-a.
+    (god,ark||jsonb_build_object('personer',jsonb_build_array(jsonb_build_object('persona_key','a','person_id',pg_temp.tl('tl-eva')))),'TILLAEG_PERSON_AFVIGER'),
     ('tillaeg:godkendelse:tg-uden',ark,'TILLAEG_NOEGLE_UKENDT'),
     ('tillaeg:godkendelse:a',ark,'TILLAEG_NOEGLE_UKENDT'),
     (a,p,'TILLAEG_GODKENDELSE_FOERST')
@@ -2151,7 +2153,7 @@ BEGIN
     EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
     END;
   END LOOP;
-  -- Godkendelse med én gyldig disposition og en kobling til en låst person.
+  -- Godkendelse med én gyldig disposition og et kort på den person, personaen allerede er koblet til.
   ark:=ark||jsonb_build_object('personer',jsonb_build_array(jsonb_build_object('persona_key','a','person_id',pg_temp.tl('tl-fm-a'))),
     'dispositioner',jsonb_build_array(pg_temp.tg_disp(r.vielse,'event.marriage')));
   b:=pg_temp.tg_aabn(i,jsonb_build_object(god,ark,a,p),'tg-skriv');
@@ -2160,6 +2162,9 @@ BEGIN
     AND q=public.red_apply_reimport_tillaeg(b,god,ark));
   PERFORM pg_temp.ts_tjek('godkendelse_grundlag: serverens bevis',EXISTS(SELECT 1 FROM private.creation_import_godkendelse g WHERE g.import_id=i
     AND g.s3_pakke_sha256=r.pakke AND g.s3_batch_ids=r.batches AND g.ark_sha256=ark->>'ark_sha256' AND g.tilstand_sha256=ark->>'tilstand_sha256'));
+  PERFORM pg_temp.ts_tjek('godkendelse_personer: personaen var koblet til samme person i forvejen',EXISTS(SELECT 1 FROM private.source_persona s
+    JOIN private.source_persona_identity si ON si.source_persona_id=s.id AND si.decision_status='accepted'
+    WHERE s.source_id=-990061 AND s.persona_key='a' AND si.canonical_person_id=pg_temp.tl('tl-fm-a')));
   PERFORM pg_temp.ts_tjek('godkendelse_personer',EXISTS(SELECT 1 FROM private.creation_import_disposition d WHERE d.import_id=i
     AND d.art='identitet' AND d.noegle='a' AND d.person_id=pg_temp.tl('tl-fm-a') AND d.vaerdi='{"grundlag":"kendt_person"}'));
   q:=public.red_apply_reimport_tillaeg(b,a,p);
@@ -2520,7 +2525,7 @@ CREATE FUNCTION pg_temp.tp_ark(p_import uuid,p_kort jsonb) RETURNS jsonb LANGUAG
 $$;
 -- Hvert forsøg har sin egen godkendelse. Rul forsøget tilbage, også når fejlen først skal komme fra persontrinnet.
 CREATE FUNCTION pg_temp.tp_afvis(p_import text,p_noegle text,p_person bigint,p_kort jsonb,p_kode text,
-  p_payload jsonb DEFAULT NULL,p_foerst boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
+  p_payload jsonb DEFAULT NULL,p_foerst boolean DEFAULT false,p_i_godkendelsen boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE i uuid:=pg_temp.tp_id(p_import); g text:='tillaeg:godkendelse:'||p_import; n text:='tillaeg:person:'||p_noegle;
   ark jsonb:=pg_temp.tp_ark(i,p_kort); a jsonb:=coalesce(p_payload,jsonb_build_object('person_id',p_person)); b uuid;
   v_besked text; v_detail text; v_hint text;
@@ -2534,8 +2539,8 @@ BEGIN
     GET STACKED DIAGNOSTICS v_besked=MESSAGE_TEXT,v_detail=PG_EXCEPTION_DETAIL,v_hint=PG_EXCEPTION_HINT;
   END;
   PERFORM pg_temp.ts_tjek(p_kode,v_besked=p_kode,v_besked);
-  PERFORM pg_temp.ts_tjek('sikker fejltekst',coalesce(v_detail,'')||coalesce(v_hint,'')='' OR
-    (p_kode='TILLAEG_PERSON_DOBBELT' AND v_detail='element='||g));
+  PERFORM pg_temp.ts_tjek('sikker fejltekst',CASE WHEN p_i_godkendelsen THEN v_detail='element='||g AND coalesce(v_hint,'')=''
+    ELSE coalesce(v_detail,'')||coalesce(v_hint,'')='' OR (p_kode='TILLAEG_PERSON_DOBBELT' AND v_detail='element='||g) END);
 END $$;
 COMMIT;
 SET request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
@@ -2563,7 +2568,7 @@ BEGIN
   PERFORM pg_temp.tp_afvis('tp-ny','tp-levende',pg_temp.tl('tl-finn'),a,'TILLAEG_PERSON_AFVIGER');
   PERFORM pg_temp.tp_afvis('tp-ny','tp-uden-kort',k,'[]','TILLAEG_PERSON_AFVIGER');
   PERFORM pg_temp.tp_afvis('tp-ny','tp-levende',k,jsonb_build_array(pg_temp.tp_kort('tp-nyt-kort',k)),'TILLAEG_PERSON_AFVIGER');
-  PERFORM pg_temp.tp_afvis('tp-ny','tp-andet-maal',k,jsonb_build_array(pg_temp.tp_kort('tp-andet-maal',k)),'TILLAEG_PERSON_AFVIGER');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-andet-maal',k,jsonb_build_array(pg_temp.tp_kort('tp-andet-maal',k)),'TILLAEG_PERSON_AFVIGER',p_i_godkendelsen=>true);
   PERFORM pg_temp.tp_afvis('tp-ny','tp-afvist',k,jsonb_build_array(pg_temp.tp_kort('tp-afvist',k)),'TILLAEG_PERSON_AFGJORT');
   PERFORM pg_temp.tp_afvis('tp-ny','tp-fremmed',k,jsonb_build_array(pg_temp.tp_kort('tp-fremmed',k)),'TILLAEG_PERSONA_FREMMED');
   PERFORM pg_temp.tp_afvis('tp-ny','tp-kladde',-98131,jsonb_build_array(pg_temp.tp_kort('tp-kladde',-98131)),'TILLAEG_PERSON_UKENDT');
@@ -2612,7 +2617,10 @@ BEGIN
       pg_temp.tp_id('tp-fremmed'),i,'identitet'),'TILLAEG_PERSON_AFVIGER'),
     ('kort fra anden pakke',format('UPDATE private.creation_import_disposition SET pakke_sha256=%L WHERE import_id=%L AND art=%L',repeat('d',64),i,'identitet'),'TILLAEG_PERSON_AFVIGER'),
     ('kort med forkert grundlag',format('UPDATE private.creation_import_disposition SET vaerdi=%L WHERE import_id=%L AND art=%L',
-      '{"grundlag":"kort_samme"}',i,'identitet'),'TILLAEG_PERSON_AFVIGER')
+      '{"grundlag":"kort_samme"}',i,'identitet'),'TILLAEG_PERSON_AFVIGER'),
+    -- Godkendelsen prøver kortet mod koblingen; trinnet skal stadig selv standse en kobling, der er kommet til bagefter.
+    ('koblet til en anden efter godkendelsen',format('INSERT INTO private.source_persona_identity SELECT (jsonb_populate_record(s,to_jsonb(s)||%L)).*
+      FROM private.source_persona_identity s WHERE s.source_persona_id=%L',jsonb_build_object('source_persona_id',pid),pg_temp.tp_persona('tp-andet-maal')),'TILLAEG_PERSON_AFVIGER')
   ) x(navn,sql,kode) LOOP
     BEGIN
       -- Slå fangst og FK fra for denne ene ændring. De ville ellers standse prøven før reglen.
@@ -3115,6 +3123,11 @@ SELECT pg_temp.ts_fejl('ukendt nøgle',format('SELECT pg_temp.tf_beslut(%L,%L,%L
   gen_random_uuid(),pg_temp.tf_payload('erhverv-nyt')),'TILLAEG_NOEGLE_UKENDT') \g /dev/null
 SELECT pg_temp.ts_fejl('godkendelsen skal komme først',format('SELECT pg_temp.tf_faktum(%L,%L,%L)',
   pg_temp.tf_id(),'erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')),'TILLAEG_GODKENDELSE_FOERST') \g /dev/null
+-- Et kort på -97190 for en persona, der er koblet til -97191: standses i godkendelsen, også når ingen persontrin følger.
+SELECT pg_temp.ts_fejl('kort og kobling er uenige',format('SELECT pg_temp.tf_beslut(%L,%L,%L,%L)',pg_temp.tf_id(),'godkendelse','tf-ny',
+  pg_temp.tf_ark(pg_temp.tf_id(),ARRAY['erhverv-nyt'])||jsonb_build_object('personer',jsonb_build_array(
+    jsonb_build_object('persona_key',(SELECT persona_key FROM private.source_persona WHERE id=pg_temp.tf_persona(9711)),'person_id',-97190)))),
+  'TILLAEG_PERSON_AFVIGER') \g /dev/null
 SELECT pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_FORSLAG_IKKE_ACCEPTERET',p_accept=>false),
        pg_temp.tf_fejl('fremmed-batch',pg_temp.tf_payload('fremmed-batch'),'TILLAEG_FORSLAG_FREMMED',p_accept=>false),
        pg_temp.tf_fejl('fremmed-post',pg_temp.tf_payload('fremmed-post'),'TILLAEG_FORSLAG_FREMMED'),
@@ -3177,6 +3190,7 @@ DECLARE r record; v_sql text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('value','{"raw":"Prøvespire"}','TILLAEG_FAKTUM_VAERDI'),
+      ('value','""','TILLAEG_FAKTUM_VAERDI'),('value','"   "','TILLAEG_FAKTUM_VAERDI'),
       ('status','rejected','TILLAEG_FORSLAG_AFVIST')
     ) x(felt,vaerdi,kode) LOOP
     v_sql:=format($q$SET LOCAL session_replication_role=replica;
@@ -3202,6 +3216,82 @@ BEGIN
   PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_BINDING',
     p_sql=>$q$CREATE OR REPLACE FUNCTION private.assertion_binding_current(p_promotion_id uuid) RETURNS boolean
       LANGUAGE sql STABLE AS $x$ SELECT false $x$ $q$);
+END $$;
+
+-- Hver kontrol for sig: kun den ene ting er forkert, og uden kontrollen ville trinnet skrive. p_sql køres uden triggere.
+CREATE FUNCTION pg_temp.tf_uden_vagt(p_sql text) RETURNS text LANGUAGE sql AS $$
+  SELECT 'SET LOCAL session_replication_role=replica; '||p_sql||'; SET LOCAL session_replication_role=origin'
+$$;
+DO $$
+DECLARE r record; v_kort text; v_id constant text:=$q$(SELECT c.id FROM private.interpretation_current c JOIN tf_forslag f ON f.noegle=c.interpretation_key WHERE f.navn='erhverv-nyt')$q$;
+BEGIN
+  -- Målets konklusion skal være afklaret og vælge en af målets egne påstande.
+  FOR r IN SELECT * FROM unnest(ARRAY[$q$status='omstridt'$q$,$q$status='tilbagetrukket'$q$,
+      $q$valgt_assertion_id=(SELECT valgt_assertion_id FROM public.conclusion WHERE target_type='fact' AND target_id=-97904)$q$]) x(saet) LOOP
+    PERFORM pg_temp.tf_fejl('erhverv-paastand',pg_temp.tf_payload('erhverv-paastand',-97202),'TILLAEG_FAKTUM_MAAL',
+      p_sql=>pg_temp.tf_uden_vagt('UPDATE public.conclusion SET '||r.saet||$q$ WHERE target_type='fact' AND target_id=-97202$q$));
+  END LOOP;
+  -- Titelkortet skal være denne kørsels og pakkes kort på netop denne persona og person.
+  v_kort:=format($q$ WHERE import_id=%L AND art='identitet' AND person_id=-97190$q$,pg_temp.tf_id());
+  FOR r IN SELECT * FROM unnest(ARRAY[
+      $q$noegle=(SELECT persona_key FROM private.source_persona WHERE id=pg_temp.tf_persona(9711))$q$,
+      'person_id=-97191','koersel=koersel+1',$q$pakke_sha256=repeat('d',64)$q$,$q$vaerdi='{"grundlag":"kort_samme"}'$q$]) x(saet) LOOP
+    PERFORM pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel',NULL,true),'TILLAEG_TITEL_KORT',
+      p_sql=>pg_temp.tf_uden_vagt('UPDATE private.creation_import_disposition SET '||r.saet||v_kort));
+  END LOOP;
+  -- Bopæl er sikret to gange: trinnet afviser reglen, og tabellen kan slet ikke have en tekstregel for bopæl. Åbnes tabellen for den, bliver denne
+  -- linje rød, og trinnets egen afvisning (TILLAEG_FAKTUM_REGEL) skal have sin prøve her.
+  BEGIN
+    PERFORM set_config('session_replication_role','replica',true);
+    UPDATE private.interpretation_promotion_rule SET expected_fact_type='bopæl' WHERE rule_key='person-occupation-v1';
+    RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: der kan nu findes en tekstregel for bopæl';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  -- Kvitteringen er for den forrige version; den nye er også accepteret, men ikke i denne udgivelse.
+  PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_FORSLAG_IKKE_ACCEPTERET',
+    p_sql=>pg_temp.tf_uden_vagt(format($q$WITH ny AS (INSERT INTO private.interpretation SELECT (jsonb_populate_record(x,to_jsonb(x)
+        ||jsonb_build_object('id',gen_random_uuid(),'version',x.version+1,'supersedes_id',x.id))).* FROM private.interpretation x WHERE x.id=%1$s RETURNING id,supersedes_id)
+      INSERT INTO private.interpretation_observation SELECT (jsonb_populate_record(o,to_jsonb(o)||jsonb_build_object('interpretation_id',ny.id))).*
+        FROM ny JOIN private.interpretation_observation o ON o.interpretation_id=ny.supersedes_id$q$,v_id)));
+  -- En fødsel eller død må kun ændre visningen, når det er det nye faktum, der vises. I dag stopper TILLAEG_FAKTUM_FINDES før; prøven gælder den dag,
+  -- typen må have flere (tillaeg_fakta_flere). Personens gamle dato er aldrig regnet med i visningen.
+  FOR r IN SELECT * FROM (VALUES ('foedsel','fødsel','1699'),('doed','død','1763')) x(navn,faktatype,gammel) LOOP
+    PERFORM pg_temp.tf_fejl(r.navn,pg_temp.tf_payload(r.navn,NULL,true),'TILLAEG_VISNING_AENDRET',p_sql=>pg_temp.tf_uden_vagt(format(
+      $q$CREATE OR REPLACE FUNCTION private.tillaeg_fakta_flere() RETURNS TABLE(faktatype text) LANGUAGE sql IMMUTABLE AS $x$ VALUES (%1$L) $x$;
+         INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-97905,'person',-97192,%1$L);
+         SELECT pg_temp.tl_evidens('fact',-97905,NULL,%2$L)$q$,r.faktatype,r.gammel)));
+  END LOOP;
+  -- Fødslen stod der i forvejen som tekst, så kun den aktive periode ville forsvinde.
+  PERFORM pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true),'TILLAEG_VISNING_AENDRET',
+    p_sql=>pg_temp.tf_uden_vagt($q$UPDATE public.person SET visning_foedt='1700',visning_floruit='1755' WHERE id=-97192$q$));
+END $$;
+-- Visningsflaget gælder kun et nyt faktum. En påstand udløser ingen visning i gældende schema, så et triggerindgreb simulerer det.
+CREATE FUNCTION pg_temp.tf_aendr_titel() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE public.person SET visning_titel='baron' WHERE id=-97190;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER z_tf_titel AFTER INSERT ON public.assertion FOR EACH ROW EXECUTE FUNCTION pg_temp.tf_aendr_titel();
+SELECT pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel',-97901,true),'TILLAEG_VISNING_AENDRET') \g /dev/null
+DROP TRIGGER z_tf_titel ON public.assertion;
+-- Citatets side er den første støttes, efter ordinal og ikke efter rækkernes orden.
+DO $$
+DECLARE i uuid:=pg_temp.tf_id(); n uuid; q jsonb;
+BEGIN
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tf-ny',pg_temp.tf_ark(i,ARRAY['erhverv-nyt']));
+  PERFORM pg_temp.tf_accept(i,'erhverv-nyt');
+  PERFORM set_config('session_replication_role','replica',true);
+  UPDATE private.source_observation SET page_from=11,page_to=11 WHERE id=(SELECT (post->'clauses'->>1)::uuid FROM tf_poster WHERE nr=9711);
+  SELECT c.id INTO n FROM private.interpretation_current c JOIN tf_forslag f ON f.noegle=c.interpretation_key WHERE f.navn='erhverv-nyt';
+  UPDATE private.interpretation_observation SET ordinal=2 WHERE interpretation_id=n;
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+    SELECT n,(p.post->'clauses'->>1)::uuid,'supporting',1 FROM tf_poster p WHERE p.nr=9711;
+  PERFORM set_config('session_replication_role','origin',true);
+  q:=pg_temp.tf_faktum(i,'erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'));
+  PERFORM pg_temp.ts_tjek('citatets side følger den første støtte',(SELECT side='11' AND citat_tekst LIKE '%11%' FROM public.citation WHERE id=(q->>'citation_id')::bigint));
+  RAISE EXCEPTION 'TF_RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM IS DISTINCT FROM 'TF_RUL_TILBAGE' THEN RAISE; END IF;
 END $$;
 
 -- Død ændrer ikke levende, privat eller staged i gældende schema. Prøv den uafhængige efterkontrol med et simuleret triggerindgreb.
@@ -3255,8 +3345,8 @@ BEGIN
       JOIN public.citation c ON c.assertion_id=a.id JOIN tf_forslag f ON f.navn=v_navn
       WHERE p.id=(q->>'promotion_id')::uuid AND a.id=(q->>'assertion_id')::bigint AND c.id=(q->>'citation_id')::bigint
         AND a.target_type='fact' AND a.target_id=(q->>'fact_id')::bigint AND a.uforanderlig AND a.objekt_id IS NULL AND a.objekt_type IS NULL
-        AND (CASE WHEN v_navn IN ('foedsel','doed') THEN a.date_raw=f.value#>>'{}' AND a.vaerdi_tekst IS NULL
-                   ELSE a.vaerdi_tekst=f.value#>>'{}' AND a.date_raw IS NULL AND a.date_min IS NULL AND a.date_max IS NULL END)
+        AND (CASE WHEN v_navn IN ('foedsel','doed') THEN a.date_raw=f.value#>>'{}' AND a.vaerdi_tekst IS NULL AND a.calendar='gregoriansk'
+                   ELSE a.vaerdi_tekst=f.value#>>'{}' AND a.date_raw IS NULL AND a.date_min IS NULL AND a.date_max IS NULL AND a.calendar IS NULL END)
         AND c.side='10' AND c.source_id=-990061 AND c.citat_dato IS NULL AND c.kvalitet IS NULL
         AND c.citat_tekst=(SELECT replace(writer_config->>'citation_label_template','{page_from}','10')
           FROM private.reimport_writer_profile WHERE source_id=-990061 AND profile_id='tf-ny')
@@ -4373,6 +4463,32 @@ SELECT pg_temp.ts_tjek('vielse_varighed under 5 sekunder',:sekunder < 5) \g /dev
 
 -- ===== binding (opgave 8): plpgsql-udgaverne svarer som de gamle sql-udgaver =====
 \if :g_binding
+-- Kroppen af private.family_event_binding_ok fra før skiftet, ordret.
+CREATE FUNCTION pg_temp.bs_gammel_familie(p_promotion_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $bs$
+DECLARE v_faktatype text; v_vaerdi text; v_noegle uuid;
+BEGIN
+  SELECT r.expected_fact_type,r.value_kind,q.interpretation_key INTO v_faktatype,v_vaerdi,v_noegle
+    FROM private.interpretation_promotion p
+    JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version AND r.rule_mode='family_event'
+    JOIN private.interpretation q ON q.id=p.interpretation_id
+   WHERE p.id=p_promotion_id AND p.target_type='assertion';
+  IF NOT FOUND THEN RETURN false; END IF;
+  RETURN EXISTS (
+    SELECT 1
+      FROM private.interpretation_promotion p
+      JOIN private.interpretation_current cur ON cur.interpretation_key=v_noegle AND cur.id=p.interpretation_id AND cur.status='accepted'
+      JOIN public.assertion a ON a.id=p.target_id AND a.target_type='fact'
+      JOIN public.fact f ON f.id=a.target_id AND f.subjekt_type='family' AND f.faktatype=v_faktatype
+      JOIN private.source_persona_identity i
+        ON i.source_persona_id=cur.source_persona_id AND i.decision_status='accepted' AND i.canonical_person_id IS NOT NULL
+     WHERE p.id=p_promotion_id
+       AND a.objekt_type IS NULL AND a.objekt_id IS NULL
+       AND private.binding_value_matches(v_vaerdi,cur.value,a.vaerdi_tekst,a.date_raw)
+       AND EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=f.subjekt_id AND m.rolle='partner'
+                      AND m.person_id IN (SELECT g.pid FROM public._samme_som_gruppe(i.canonical_person_id) g))
+  );
+END $bs$;
 BEGIN;
 SET LOCAL client_min_messages=warning;
 \o /dev/null
@@ -4407,6 +4523,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog 
 $$;
 CREATE TEMP TABLE bs_svar(navn text PRIMARY KEY, svar boolean NOT NULL);
 SELECT pg_temp.bg_tjek('den gamle krop er ordret',md5(prosrc)='bf451b9bc4b862ee15afaf82ea775e0f') FROM pg_proc WHERE oid='pg_temp.bs_gammel(uuid)'::regprocedure \g /dev/null
+SELECT pg_temp.bg_tjek('den gamle krop for familier er ordret',md5(prosrc)='95d651133bcef236971d21227680751f') FROM pg_proc WHERE oid='pg_temp.bs_gammel_familie(uuid)'::regprocedure \g /dev/null
 
 -- Fire gyldige bindinger, der hver kan ødelægges: et almindeligt dato-faktum, det samme fra et tillæg, et erhverv fra et tillæg og en vielse.
 SET LOCAL session_replication_role=replica;
@@ -4428,7 +4545,7 @@ SET LOCAL session_replication_role=origin;
 
 -- p_sql køres uden triggere i en deltransaktion, der rulles tilbage; begge udgaver skal give det forventede svar.
 CREATE FUNCTION pg_temp.bs_proev(p_navn text,p_n integer,p_sql text,p_vil boolean) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE v_ny boolean; v_gl boolean; v_raekker bigint; v_id uuid:=pg_temp.bg_u(11,p_n);
+DECLARE v_ny boolean; v_gl boolean; v_fny boolean; v_fgl boolean; v_raekker bigint; v_id uuid:=pg_temp.bg_u(11,p_n);
   v_sql text:=replace(replace(replace(replace(replace(p_sql,'@b',quote_literal(v_id)),'@i',quote_literal(pg_temp.bg_u(3,p_n))),
     '@p',quote_literal(pg_temp.bg_u(2,p_n))),'@fremmed',(-7980000-p_n)::text),'@f',(-7480000-p_n)::text);
 BEGIN
@@ -4441,12 +4558,17 @@ BEGIN
     GET DIAGNOSTICS v_raekker=ROW_COUNT;
     IF v_raekker=0 THEN RAISE EXCEPTION 'BINDING_TEST_FAILED: % ramte ingen rækker',p_navn; END IF;
     v_ny:=private.assertion_binding_current(v_id); v_gl:=pg_temp.bs_gammel(v_id);
+    v_fny:=private.family_event_binding_ok(v_id); v_fgl:=pg_temp.bs_gammel_familie(v_id);
     RAISE EXCEPTION 'BS_RULLET_TILBAGE';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM<>'BS_RULLET_TILBAGE' THEN RAISE; END IF;
   END;
   IF v_ny IS DISTINCT FROM p_vil OR v_gl IS DISTINCT FROM p_vil THEN
     RAISE EXCEPTION 'BINDING_TEST_FAILED: % (%): ny %, gammel %, forventet %',p_navn,p_n,v_ny,v_gl,p_vil;
+  END IF;
+  -- Krogen for familier svarer selv: ja kan kun vielsen få.
+  IF v_fny IS DISTINCT FROM (p_vil AND p_n=204) OR v_fgl IS DISTINCT FROM (p_vil AND p_n=204) THEN
+    RAISE EXCEPTION 'BINDING_TEST_FAILED: % (%), familie: ny %, gammel %',p_navn,p_n,v_fny,v_fgl;
   END IF;
   INSERT INTO bs_svar VALUES (p_navn||' '||p_n,p_vil);
 END $$;
@@ -4457,6 +4579,8 @@ BEGIN
   PERFORM pg_temp.bg_tjek('ukendt id',private.assertion_binding_current('00000000-0000-0000-0000-00000000dead') IS NOT DISTINCT FROM false
     AND pg_temp.bs_gammel('00000000-0000-0000-0000-00000000dead') IS NOT DISTINCT FROM false);
   PERFORM pg_temp.bg_tjek('NULL',private.assertion_binding_current(NULL) IS NOT DISTINCT FROM false AND pg_temp.bs_gammel(NULL) IS NOT DISTINCT FROM false);
+  PERFORM pg_temp.bg_tjek('familie: ukendt id og NULL',private.family_event_binding_ok('00000000-0000-0000-0000-00000000dead') IS NOT DISTINCT FROM false
+    AND private.family_event_binding_ok(NULL) IS NOT DISTINCT FROM false AND pg_temp.bs_gammel_familie(NULL) IS NOT DISTINCT FROM false);
   -- n: hvilke af de fire bindinger; vil: svaret for hver af dem.
   FOR r IN SELECT * FROM (VALUES
     ('uændret',ARRAY[201,202,203,204],'UPDATE private.interpretation_promotion SET promoted_by_name=''anden'' WHERE id=@b',ARRAY[true,true,true,true]),
@@ -4508,32 +4632,94 @@ BEGIN
     ('bindingen peger på en anden påstand',ARRAY[201,202,203,204],'UPDATE private.interpretation_promotion SET target_id=-7480001 WHERE id=@b',ARRAY[false,false,false,false]),
     -- familien
     ('ikke længere partner',ARRAY[204],'DELETE FROM public.family_member WHERE family_id=@f AND person_id=@f',ARRAY[false]),
-    ('den anden partner væk',ARRAY[204],'DELETE FROM public.family_member WHERE family_id=@f AND person_id=@fremmed',ARRAY[true])) x(navn,baser,sql,vil) LOOP
+    ('den anden partner væk',ARRAY[204],'DELETE FROM public.family_member WHERE family_id=@f AND person_id=@fremmed',ARRAY[true]),
+    ('i familien, men ikke som partner',ARRAY[204],'UPDATE public.family_member SET rolle=''barn'' WHERE family_id=@f AND person_id=@f',ARRAY[false]),
+    ('partneren er en anden række for samme person',ARRAY[204],'WITH r AS (INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (''person'',-7480203,''person'',@f,''samme_som''))
+        UPDATE private.source_persona_identity SET canonical_person_id=-7480203 WHERE source_persona_id=@p',ARRAY[true]),
+    ('en tekstregel på en familie',ARRAY[204],'WITH a AS (UPDATE public.fact SET faktatype=''fødsel'' WHERE id=@f), b AS (UPDATE private.interpretation SET value=''"4. maj 1712"'' WHERE id=@i)
+        UPDATE private.interpretation_promotion SET rule_key=''person-birth-v1'' WHERE id=@b',ARRAY[false]),
+    ('vielsen er en skilsmisse',ARRAY[204],'UPDATE public.fact SET faktatype=''skilsmisse'' WHERE id=@f',ARRAY[false]),
+    ('påstanden har fri tekst',ARRAY[204],'UPDATE public.assertion SET vaerdi_tekst=''4. maj 1712'' WHERE id=@f',ARRAY[false]),
+    ('påstanden har et objekt',ARRAY[204],'UPDATE public.assertion SET objekt_type=''person'',objekt_id=@fremmed WHERE id=@f',ARRAY[false]),
+    ('kun objektets slags',ARRAY[204],'UPDATE public.assertion SET objekt_type=''person'' WHERE id=@f',ARRAY[false]),
+    ('kun objektets nummer',ARRAY[204],'UPDATE public.assertion SET objekt_id=@fremmed WHERE id=@f',ARRAY[false]),
+    ('uden dato',ARRAY[204],'UPDATE public.assertion SET date_raw=NULL WHERE id=@f',ARRAY[true]),
+    ('kun en del af datoen',ARRAY[204],'UPDATE public.assertion SET date_raw=''1712'' WHERE id=@f',ARRAY[true])) x(navn,baser,sql,vil) LOOP
     FOR n IN 1..cardinality(r.baser) LOOP PERFORM pg_temp.bs_proev(r.navn,r.baser[n],r.sql,r.vil[n]); END LOOP;
   END LOOP;
   SELECT count(*),count(*) FILTER (WHERE svar) INTO n,v_ja FROM bs_svar;
-  PERFORM pg_temp.bg_tjek(format('afvigelserne: %s, heraf %s gældende',n,v_ja),n=125 AND v_ja=20);
+  PERFORM pg_temp.bg_tjek(format('afvigelserne: %s, heraf %s gældende',n,v_ja),n=135 AND v_ja=23);
   -- Alle bindinger i basen, også de 8.000 i fyldet.
   SELECT count(*),count(*) FILTER (WHERE ny),count(*) FILTER (WHERE ny IS DISTINCT FROM gl) INTO n,v_ja,v_uens
     FROM (SELECT private.assertion_binding_current(p.id) AS ny,pg_temp.bs_gammel(p.id) AS gl FROM private.interpretation_promotion p) x;
   PERFORM pg_temp.bg_tjek(format('alle bindinger: %s, %s gældende, %s uens',n,v_ja,v_uens),n>=8020 AND v_ja>=3435 AND v_ja<n AND v_uens=0);
+  SELECT count(*) FILTER (WHERE private.family_event_binding_ok(p.id) IS DISTINCT FROM pg_temp.bs_gammel_familie(p.id)) INTO v_uens FROM private.interpretation_promotion p;
+  PERFORM pg_temp.bg_tjek('familie: alle bindinger svarer ens',v_uens=0);
   SELECT count(*) INTO v_uens FROM bg_sag s WHERE private.assertion_binding_current(pg_temp.bg_u(10+s.version,s.n)) IS DISTINCT FROM s.forventet;
   PERFORM pg_temp.bg_tjek('fixturens forventede svar',v_uens=0);
 END $binding$;
 
--- Katalogerne: samme rækker i samme rækkefølge, når listen køres som sql.
+-- Katalogerne: samme rækker i samme rækkefølge, når listen køres som sql, og præcis de rækker, der er aftalt. En ny, ændret eller fjernet række
+-- kræver et nyt antal og en ny sum her.
 DO $kataloger$
-DECLARE r record; v_krop text; v_uens integer; v_antal integer;
+DECLARE r record; v_krop text; v_uens integer; v_antal integer; v_sum text;
 BEGIN
-  FOR r IN SELECT p.oid,p.proname,p.prosrc,p.proargnames FROM pg_proc p WHERE p.oid IN ('private.creation_import_tabelklasse()'::regprocedure,'private.creation_import_projektion()'::regprocedure) LOOP
+  FOR r IN SELECT p.oid,p.proname,p.prosrc,x.antal,x.sum FROM (VALUES
+      ('private.creation_import_tabelklasse()',118,'0fb7f30b8423ee66b90e3c0f6f7646022b4a957da3e83d8305c64951216c436c'),
+      ('private.creation_import_projektion()',41,'60ad9987faaaa9183b846a25ebfac32fb5fe40d110528893fefe6bbb90607955')) x(navn,antal,sum) JOIN pg_proc p ON p.oid=x.navn::regprocedure LOOP
     v_krop:=substring(r.prosrc FROM '^\s*BEGIN\s+RETURN QUERY (SELECT \* FROM \(VALUES.*\) v\([a-z, ]+\));\s*END\s*$');
     PERFORM pg_temp.bg_tjek(r.proname||' er listen og intet andet',v_krop IS NOT NULL);
     EXECUTE format('CREATE FUNCTION pg_temp.%I() RETURNS TABLE(a text,b text,c text) LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS %L','bs_'||r.proname,v_krop);
     EXECUTE format('SELECT count(*),count(*) FILTER (WHERE ROW(ny.a,ny.b,ny.c,ny.nr) IS DISTINCT FROM ROW(gl.a,gl.b,gl.c,gl.nr))
       FROM private.%1$I() WITH ORDINALITY ny(a,b,c,nr) FULL JOIN pg_temp.%2$I() WITH ORDINALITY gl(a,b,c,nr) ON gl.nr=ny.nr',r.proname,'bs_'||r.proname) INTO v_antal,v_uens;
-    PERFORM pg_temp.bg_tjek(format('%s: %s rækker, %s uens',r.proname,v_antal,v_uens),v_antal>=40 AND v_uens=0);
+    PERFORM pg_temp.bg_tjek(format('%s: %s rækker, %s uens',r.proname,v_antal,v_uens),v_antal=r.antal AND v_uens=0);
+    EXECUTE format('SELECT private.reimport_canonical_json_sha256(jsonb_agg(jsonb_build_array(x.a,x.b,x.c) ORDER BY x.nr)) FROM private.%I() WITH ORDINALITY x(a,b,c,nr)',r.proname) INTO v_sum;
+    PERFORM pg_temp.bg_tjek(format('%s: summen er %s',r.proname,v_sum),v_sum=r.sum);
   END LOOP;
 END $kataloger$;
+ROLLBACK;
+
+-- En base med mange vielser og lidt andet, hvor tabellerne er talt op, før vielserne kom: ét tjek må sammenligne én dato, uanset hvor mange vielser
+-- der er. Om en samlet forespørgsel går gennem dem alle, afhænger af planen: på en frisk base brugte den gamle krop 7.810 sammenligninger, på en
+-- opgraderet base 20. Derfor er kravet kun til den nye, og den gamles tal står i udskriften.
+\set bg_uden_fyld 1
+BEGIN;
+SET LOCAL client_min_messages=warning;
+\o /dev/null
+\ir fixtures/binding-gaeldende.sql
+\o
+\unset bg_uden_fyld
+ANALYZE;
+SET LOCAL session_replication_role=replica;
+DO $vielser$
+BEGIN
+  PERFORM pg_temp.bg_gren(n,'{}') FROM generate_series(204,603) n;
+  INSERT INTO public.family(id) SELECT -7480000-n FROM generate_series(204,603) n;
+  INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -7480000-n,-7480000-n,'partner' FROM generate_series(204,603) n;
+  UPDATE private.interpretation SET interpretation_kind='event',predicate='event.marriage',value='{"raw":"g. 4. maj 1712"}' WHERE id IN (SELECT pg_temp.bg_u(3,n) FROM generate_series(204,603) n);
+  UPDATE private.interpretation_promotion SET rule_key='event-marriage-v1' WHERE id IN (SELECT pg_temp.bg_u(11,n) FROM generate_series(204,603) n);
+  UPDATE public.fact SET subjekt_type='family',faktatype='vielse' WHERE id BETWEEN -7480603 AND -7480204;
+  UPDATE public.assertion SET date_raw='4. maj 1712' WHERE id BETWEEN -7480603 AND -7480204;
+END $vielser$;
+SET LOCAL session_replication_role=origin;
+SET LOCAL track_functions='all';
+CREATE FUNCTION pg_temp.bs_kald(p_fn regproc) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE v_foer bigint:=coalesce(pg_stat_get_xact_function_calls('private.er_kun_dato(text)'::regprocedure),0); v_ja bigint;
+BEGIN
+  EXECUTE format('SELECT count(*) FILTER (WHERE %s(pg_temp.bg_u(11,n))) FROM generate_series(204,223) n',p_fn) INTO v_ja;
+  PERFORM pg_temp.bg_tjek(p_fn||': alle 20 vielser gælder',v_ja=20);
+  RETURN pg_stat_get_xact_function_calls('private.er_kun_dato(text)'::regprocedure)-v_foer;
+END $$;
+SET LOCAL client_min_messages=notice;
+DO $kald$
+DECLARE m text; v_ny bigint; v_gl bigint;
+BEGIN
+  FOREACH m IN ARRAY ARRAY['force_custom_plan','force_generic_plan'] LOOP
+    PERFORM set_config('plan_cache_mode',m,true);
+    v_ny:=pg_temp.bs_kald('private.family_event_binding_ok'); v_gl:=pg_temp.bs_kald('pg_temp.bs_gammel_familie');
+    PERFORM pg_temp.bg_tjek(format('%s: 20 tjek sammenligner 20 datoer, ikke %s (gammel: %s)',m,v_ny,v_gl),v_ny=20);
+  END LOOP;
+END $kald$;
 ROLLBACK;
 \echo 'OK tillaeg-kerne: binding (3)'
 \endif

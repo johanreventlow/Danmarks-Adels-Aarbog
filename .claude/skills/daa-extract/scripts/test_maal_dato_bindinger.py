@@ -266,22 +266,44 @@ GENVEJ = ("AND cur.interpretation_key=(SELECT q1.interpretation_key FROM private
           "JOIN private.interpretation q1 ON q1.id=p1.interpretation_id WHERE p1.id=p_promotion_id)")
 
 
-def _function_from_where(sql: str, last: bool) -> str:
-    start_pat = "CREATE OR REPLACE FUNCTION private.assertion_binding_current("
-    i = sql.rindex(start_pat) if last else sql.index(start_pat)
-    j = sql.index("REVOKE ALL ON FUNCTION private.assertion_binding_current", i)
+# #883: kun bindinger fra et tillæg har denne betingelse. Måleprogrammet er fra før tillæggene og har den ikke.
+TILLAEG = "AND (p.evidence->>'operation' IS DISTINCT FROM 'tillaeg' OR strpos(cur.value #>> '{}','█')=0)"
+
+
+def _from_where(tekst: str) -> str:
     # #883: efter EXISTS(…) må der kun stå kroge, én funktion pr. form; de er ikke med i den mængdebaserede udgave.
-    m = re.search(r"SELECT 1\s+(FROM .*?)\s*\)\s*OR private\.family_event_binding_ok\(p_promotion_id\)\s*\$\$", sql[i:j], re.S)
+    m = re.search(r"SELECT 1\s+(FROM .*?)\s*\)\s*OR private\.family_event_binding_ok\(p_promotion_id\)\s*\$\$", tekst, re.S)
     assert m, "assertion_binding_current har aendret form"
     krop = _norm(re.sub(r"--[^\n]*", "", m.group(1)))
     assert krop.endswith(GENVEJ), "assertion_binding_current mangler genvejen, eller den staar ikke sidst"
     return _norm(krop.removesuffix(GENVEJ).replace("p.id=p_promotion_id AND", "", 1))
 
 
+def _funktion(sql: str, sidste: bool) -> str:
+    start_pat = "CREATE OR REPLACE FUNCTION private.assertion_binding_current("
+    i = sql.rindex(start_pat) if sidste else sql.index(start_pat)
+    return sql[i:sql.index("REVOKE ALL ON FUNCTION private.assertion_binding_current", i)]
+
+
 @pytest.mark.parametrize("fil,last", [("schema.sql", False), ("db-migrations.sql", True)])
 def test_gyldighedsreglen_er_ordret_funktionens_from_where(fil, last):
-    krop = _function_from_where((ROOT / fil).read_text(encoding="utf-8"), last)
-    assert krop in _norm(MAAL.read_text(encoding="utf-8")), fil
+    # Den sidste udgave i tillægsblokken er plpgsql og prøves nedenfor.
+    sql = (ROOT / fil).read_text(encoding="utf-8").split("-- BEGIN tillaeg-kerne")[0]
+    assert _from_where(_funktion(sql, last)) in _norm(MAAL.read_text(encoding="utf-8")), fil
+
+
+@pytest.mark.parametrize("fil", ["schema.sql", "db-migrations.sql"])
+def test_gyldighedsreglen_foelger_tillaeggets_udgave(fil):
+    """Den gældende krop slår rækkerne op én for én og kan ikke sammenlignes ordret. Gruppen `binding` i test-tillaeg-kerne.sql holder den op mod
+    kroppen fra før (bs_gammel); her holdes måleprogrammet op mod den samme krop, så de tre følges ad."""
+    proeve = (ROOT / "tests/sql/test-tillaeg-kerne.sql").read_text(encoding="utf-8")
+    i = proeve.index("CREATE FUNCTION pg_temp.bs_gammel(p_promotion_id uuid)")
+    facit = _from_where(proeve[i:proeve.index("CREATE TEMP TABLE bs_svar", i)])
+    assert facit.count(TILLAEG) == 1
+    assert _norm(facit.replace(TILLAEG, "")) in _norm(MAAL.read_text(encoding="utf-8"))
+    gaeldende = _funktion((ROOT / fil).read_text(encoding="utf-8"), True)
+    md5 = hashlib.md5(gaeldende.split("$assertion_binding_current$")[1].encode()).hexdigest()
+    assert md5 == "435a721710786cf13c4535976fbf7289", "ny krop: kør gruppen `binding`, og ret facit og måleprogrammet, hvis reglen er ændret"
 
 
 def test_red_decide_interpretation_kopierer_method():
