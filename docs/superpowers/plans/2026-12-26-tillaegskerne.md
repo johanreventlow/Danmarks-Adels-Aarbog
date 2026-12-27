@@ -803,7 +803,7 @@ Prøver, der bliver røde ved fjernelse af en kontrol:
 | Gammel identitetsafgørelse | Tidligere »ikke samme« og accept på anden person spærrer. Menneskelig accept på samme person genbruges med én uændret hændelse |
 | Fælles regels oprindelse, status, version, batch og mærke | Direkte regelkald med ellers gyldigt bevis. Én ændring i hvert forsøg, inkl. batch i anden transaktion eller kørsel, hver af de to afslutningsmarkører og almindelig import |
 | Identitet og revisionsspor | Eksakte kvitteringer, rå nøgle i hændelse og skriveliste, intern genafspilning og fælles replay, aktør-id for tillægsreglen, aktørnavn for almindelig regel, eksakt evidens og bevaret regelord |
-| Fejl fra persontrinnet | Prøvetrinnet rejser 22007 og 55P03. Skriveren bevarer SQLSTATE, bruger faste koder og udelader nøglen fra DETAIL |
+| Fejl fra persontrinnet | Prøvetrinnet rejser 22007 og 55P03. En ukendt fejl bliver `TILLAEG_TRIN_FEJL` med tilstanden i DETAIL, en låsefejl beholder 55P03. Skriveren bruger faste koder og udelader nøglen fra DETAIL |
 | Fortrydelse og nyt ark | Begge identitetsrækker har klassen `slettes`. Efter fortrydelse er person- og identitetsrækker som før. I kørsel 2 bindes `tp-levende` til Finn og `tp-nyt-kort` til Eva. Redaktionel ændring af identiteten giver `INDHOLD_AENDRET` |
 | Låse og skriveomfang | `laas_optaget` holder hver af de nye tabellåse særskilt fra en anden forbindelse. Personprøven kører med 1 ms låsetid, sammenligner hele personrækken og måler 130 nye bindinger |
 | Migration og rettigheder | Upgrade-prøven sammenligner de fælles erstatninger med schema, kører blokken to gange og prøver persontrinnet på den opgraderede base. Verify kontrollerer funktionernes kroppe og EXECUTE |
