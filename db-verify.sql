@@ -17903,6 +17903,12 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-binding — andre end ejeren kan kalde %', v_r.sig;
     END IF;
   END LOOP;
+  -- Læserens funktion har reglens form med i sit eget tjek, og gæst og medlem kan stadig kalde den.
+  IF (SELECT count(*) FROM pg_proc p WHERE p.oid=to_regprocedure('public.public_person_facts(bigint[])') AND md5(p.prosrc)='f152395521088a0d7c1f8cf775568e31' AND p.prosecdef) <> 1
+     OR NOT has_function_privilege('anon','public.public_person_facts(bigint[])','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.public_person_facts(bigint[])','EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-binding — public_person_facts har en anden krop eller andre rettigheder';
+  END IF;
   SELECT pg_get_constraintdef(c.oid) INTO v_check FROM pg_constraint c
    WHERE c.conrelid='private.interpretation_promotion_rule'::regclass AND c.conname='interpretation_promotion_rule_mode_check' AND c.convalidated;
   IF v_check IS NULL OR strpos(v_check,'''family_event''')=0 OR strpos(v_check,'''date_span''')=0 OR strpos(v_check,'''erhverv''')=0

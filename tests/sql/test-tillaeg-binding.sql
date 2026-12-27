@@ -210,6 +210,8 @@ BEGIN
        UPDATE private.interpretation SET value=''{"raw":"nr. 17123, g. 1712"}'' WHERE id=@i',true),
     ('ingen ord og ingen dato','WITH a AS (UPDATE public.assertion SET date_raw=NULL WHERE id=@a) UPDATE private.interpretation SET value=''{}'' WHERE id=@i',false),
     ('bogens ord er årets tal','WITH a AS (UPDATE public.assertion SET date_raw=''1712'' WHERE id=@a) UPDATE private.interpretation SET value=''{"raw":1712}'' WHERE id=@i',false),
+    -- Slettes bogens tekst, dækkes ord og dato med ens tegn. Det er ikke en dato, så bindingen gælder ikke mere.
+    ('bogens ord og datoen er dækket','WITH a AS (UPDATE public.assertion SET date_raw=repeat(''█'',4) WHERE id=@a) UPDATE private.interpretation SET value=''{"raw":"██ ████"}'' WHERE id=@i',false),
     ('bogens ord er andre','UPDATE private.interpretation SET value=''{"raw":"g. 1713"}'' WHERE id=@i',false)) x(navn,sql,vil) LOOP
     v_sql:=r.sql;
     IF v_sql LIKE '@ny %' THEN
@@ -332,7 +334,7 @@ END $$;
 DO $laesere$
 DECLARE g jsonb:=(SELECT x.j FROM tb_data x WHERE x.navn='faelles'); d jsonb:=(SELECT x.j FROM tb_data x WHERE x.navn='vielse'); s jsonb:=(SELECT x.j FROM tb_data x WHERE x.navn='skilsmisse');
   e jsonb:=(SELECT x.j FROM tb_data x WHERE x.navn='erhverv'); m jsonb:=(SELECT x.j FROM tb_data x WHERE x.navn='doed');
-  k text; q text; v_spoerg text[]; v_nu text; v_uden text; v_slet text; v_plan text; v_saet text;
+  sk jsonb; k text; q text; v_spoerg text[]; v_nu text; v_uden text; v_slet text; v_plan text; v_saet text;
   c_facts constant text:='SELECT * FROM %s(ARRAY[-88301,-88302,-88321])';
 BEGIN
   v_spoerg:=ARRAY[format(c_facts,'public.public_person_facts'),
@@ -352,6 +354,11 @@ BEGIN
     v_uden:=pg_temp.tb_som(k,format(c_facts,'pg_temp.public_person_facts_ref'),true);
     PERFORM pg_temp.tb_tjek('public_person_facts svarer som den frosne reference for '||k,v_nu=v_uden,v_nu||E'\n--\n'||v_uden);
   END LOOP;
+  -- En familieregel på en persons eget faktum: læserens tjek og enkeltopslaget er enige om, at den ikke gælder, så gæsten får ingen henvisning.
+  sk:=pg_temp.tb_fakta('person',-88321,'vielse',(m->'post')||jsonb_build_object('src',m->'src'),-88321,(g->>'actor')::uuid,'event.marriage','{"raw":"g. 1722"}',NULL,'1722','event-marriage-v1/event');
+  v_nu:=pg_temp.tb_som('gaest','SELECT r.faktatype,r.record_ref IS NOT NULL AS henvisning FROM public.public_person_facts(ARRAY[-88321]) r');
+  PERFORM pg_temp.tb_tjek('en familieregel på en person giver ingen henvisning',NOT private.assertion_binding_current((sk->>'promotion')::uuid)
+    AND v_nu=E'(død,t)\n(erhverv,t)\n(vielse,f)',v_nu);
   -- Ingen klient kan nå reglerne, bindingerne eller deres funktioner.
   SELECT string_agg(r||' '||f,', ') INTO v_nu FROM unnest(ARRAY['anon','authenticated','service_role']) r CROSS JOIN unnest(ARRAY['private.date_span_matches(jsonb,text,text)',
       'private.family_event_binding_ok(uuid)','private.assertion_binding_current(uuid)','private.binding_value_matches(text,jsonb,text,text)',

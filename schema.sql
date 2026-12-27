@@ -28001,6 +28001,7 @@ BEGIN
       FROM pr
       JOIN cur ON cur.interpretation_key=pr.interpretation_key AND cur.id=pr.interpretation_id AND cur.status='accepted'
       JOIN private.interpretation_promotion_rule r ON r.rule_key=pr.rule_key AND r.rule_version=pr.rule_version
+        AND r.rule_mode='text_assertion'  -- #883: en familieregel gælder aldrig et faktum på en person
       JOIN public.assertion ba ON ba.id=pr.target_id AND ba.target_type='fact'
       JOIN public.fact bf ON bf.id=ba.target_id
       LEFT JOIN private.source_persona_identity i
