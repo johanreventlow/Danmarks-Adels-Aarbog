@@ -4062,6 +4062,34 @@ BEGIN
   RAISE EXCEPTION USING ERRCODE='P3210';
 EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
 END $$;
+-- Et levende barn: familiens fakta slettes med barnet, som de altid har gjort (personsletningens regel fra 2026-11-20), og tillæggets binding følger
+-- med. Forældrene, deres fødselsdatoer og familien selv bliver stående. Er barnet dødt, bliver vielsen stående.
+DO $$
+DECLARE j jsonb; v_prom uuid[]; v_alt jsonb; v_haengende jsonb; v_levende boolean;
+BEGIN
+  SELECT array_agg((svar->>'promotion_id')::uuid ORDER BY svar->>'promotion_id') INTO STRICT v_prom FROM tv_kvittering WHERE navn IN ('vielse_levende','skilsmisse_levende');
+  FOREACH v_levende IN ARRAY ARRAY[true,false] LOOP
+    BEGIN
+      SET LOCAL session_replication_role=replica;
+      UPDATE public.person SET levende=v_levende WHERE id=-97607;
+      INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97612,-97607,'barn');
+      SET LOCAL session_replication_role=origin;
+      v_alt:=jsonb_build_array(pg_temp.tv_person_alt(-97603),pg_temp.tv_person_alt(-97604),pg_temp.tv_familier(ARRAY[-97612],-97607));
+      v_haengende:=pg_temp.tv_haengende();
+      j:=public.red_slet_person_helt_preview(-97607);
+      PERFORM pg_temp.ts_tjek('barnet kan slettes, levende='||v_levende,j->'blokeringer'='[]'::jsonb,j->>'blokeringer');
+      PERFORM public.red_slet_person_helt(-97607,j->>'sha256');
+      SET CONSTRAINTS ALL IMMEDIATE;
+      PERFORM pg_temp.ts_tjek('forældrenes vielse følger sit faktum, og forældrene er uændrede, levende='||v_levende,
+        (SELECT count(*) FROM private.interpretation_promotion WHERE id=ANY(v_prom))=(CASE WHEN v_levende THEN 0 ELSE 2 END)
+        AND (SELECT count(*) FROM public.fact WHERE subjekt_type='family' AND subjekt_id=-97612)=(CASE WHEN v_levende THEN 0 ELSE 2 END)
+        AND NOT EXISTS (SELECT 1 FROM public.person WHERE id=-97607) AND pg_temp.tv_haengende() IS NOT DISTINCT FROM v_haengende
+        AND jsonb_build_array(pg_temp.tv_person_alt(-97603),pg_temp.tv_person_alt(-97604),pg_temp.tv_familier(ARRAY[-97612],-97607)) IS NOT DISTINCT FROM v_alt);
+      RAISE EXCEPTION USING ERRCODE='P3210';
+    EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+    END;
+  END LOOP;
+END $$;
 SELECT pg_temp.tv_slet('bogpostens egen person',-97601,'egen'),
   pg_temp.tv_slet('bogpostens egen person, gift med en levende',-97604,'egen'),
   pg_temp.tv_slet('den anden, døde part',-97602,'importens'),
