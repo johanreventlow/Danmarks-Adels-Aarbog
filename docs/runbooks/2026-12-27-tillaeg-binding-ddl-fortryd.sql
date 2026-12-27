@@ -44,7 +44,7 @@ BEGIN
     ('private.validate_interpretation_promotion_items(jsonb,boolean)','44c51a0aa8a14fad3cca27252e0e1b36','40f19d5cd7ae0ad051c53119bd17e51b'),
     ('public.public_person_facts(bigint[])','f152395521088a0d7c1f8cf775568e31','80168d6400ef5c65adf0664fa8fcae7b'),
     ('private.tillaeg_har_ordtegn(text)','04f1ce079553bd458d7400796f914ad9',NULL),
-    ('private.tillaeg_deler_ord(text,integer)','4a3eb245fde50acad3c856f47f3bcc54',NULL),
+    ('private.tillaeg_deler_ord(text,integer)','bac596ccf1d8a088ef37328bda08a232',NULL),
     ('private.tillaeg_udsnit(text,integer,integer)','b0850dc86efc2a18177b938609067e9a',NULL),
     ('private.date_span_matches(jsonb,text,text)','f87567a48db9bfe4848a582fa2873fd6',NULL),
     ('private.family_event_binding_ok(uuid)','95d651133bcef236971d21227680751f',NULL)

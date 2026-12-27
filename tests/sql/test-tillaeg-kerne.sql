@@ -94,6 +94,8 @@ SELECT pg_temp.tu('usynligt tegn alene: U+'||to_hex(ascii(c)),pg_temp.tu_klip('x
   FROM unnest(ARRAY[U&'\00AD',U&'\200C',U&'\200D',U&'\200E',U&'\200F',U&'\2060',U&'\0301']) c;
 SELECT pg_temp.tu('usynligt tegn i tal: U+'||to_hex(ascii(c)),pg_temp.tu_del('i 17'||c||'12','12'),'TILLAEG_UDSNIT_UGYLDIG')
   FROM unnest(ARRAY[U&'\00AD',U&'\200C',U&'\200D',U&'\200E',U&'\200F',U&'\2060']) c;
+SELECT pg_temp.tu('periode med usynligt tegn: U+'||to_hex(ascii(c)),pg_temp.tu_del('g. 1670'||c||'-71','71'),'TILLAEG_UDSNIT_UGYLDIG')
+  FROM unnest(ARRAY[U&'\00AD',U&'\200C',U&'\200D',U&'\200E',U&'\200F',U&'\2060']) c;
 SELECT pg_temp.tu('snit efter en løs accent',pg_temp.tu_del(U&'Andre\0301sen 1712',U&'Andre\0301'),'TILLAEG_UDSNIT_UGYLDIG');
 -- Kendt rest: står der et bogstav før stregen, ses der ikke en periode, så slutdatoen kan klippes ud.
 SELECT pg_temp.tu('periode over måneder',pg_temp.tu_del('28. april-3. maj 1712','3. maj 1712'),'»3. maj 1712«');

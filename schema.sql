@@ -27415,12 +27415,13 @@ REVOKE ALL ON FUNCTION private.tillaeg_har_ordtegn(text) FROM PUBLIC,anon,authen
 --   * Et ord deles, når der står et ordtegn lige før og lige efter snittet, eller et kombinerende tegn lige efter (det hører til tegnet før).
 --   * En periode er ét tal: ciffer, streg eller skråstreg, ciffer, også med mellemrum og linjeskift omkring stregen (»1670 - 71«), og en dagsperiode
 --     med punktum (»4.-5.«). Et punktum uden streg binder kun to cifre direkte (»4.5.1712«).
--- Usynlige tegn (nulbredde, blød bindestreg, sammenbindere, retningsmærker) tænkes væk. Der ses højst 40 tegn til hver side, så prisen ikke vokser
--- med teksten.
+-- Nulbredde-mellemrum og retningsmærker tænkes væk. Blød bindestreg, sammenbindere og accenter binder ved selve snittet, men tænkes væk, når der ledes
+-- efter en periode. Der ses højst 40 tegn til hver side, så prisen ikke vokser med teksten.
 CREATE OR REPLACE FUNCTION private.tillaeg_deler_ord(p_tekst text, p_sted integer)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_deler_ord$
 DECLARE
-  c_usynlig constant text:=chr(173)||chr(8203)||chr(8204)||chr(8205)||chr(8206)||chr(8207)||chr(8288)||chr(65279);
+  c_usynlig constant text:=chr(8203)||chr(8206)||chr(8207)||chr(65279);
+  c_binder constant text:=chr(173)||chr(8204)||chr(8205)||chr(8288);
   c_blank constant text:=chr(9)||chr(10)||chr(11)||chr(12)||chr(13)||chr(32)||chr(133)||chr(160)||chr(5760)||chr(8192)||chr(8193)||chr(8194)
     ||chr(8195)||chr(8196)||chr(8197)||chr(8198)||chr(8199)||chr(8200)||chr(8201)||chr(8202)||chr(8232)||chr(8233)||chr(8239)||chr(8287)||chr(12288);
   -- - / ‐ ‑ ‒ – — ― − ⁄
@@ -27437,12 +27438,11 @@ BEGIN
   a:=right(v_foer,1); b:=left(v_efter,1); k:=ascii(b);
   IF k BETWEEN 768 AND 879 OR k BETWEEN 6832 AND 6911 OR k BETWEEN 7616 AND 7679
      OR k BETWEEN 8400 AND 8447 OR k BETWEEN 65024 AND 65039 OR k BETWEEN 65056 AND 65071 THEN RETURN true; END IF;
-  -- Accenter lige før snittet hører til bogstavet før dem.
-  WHILE ascii(a) BETWEEN 768 AND 879 OR ascii(a) BETWEEN 6832 AND 6911 OR ascii(a) BETWEEN 7616 AND 7679
-     OR ascii(a) BETWEEN 8400 AND 8447 OR ascii(a) BETWEEN 65024 AND 65039 OR ascii(a) BETWEEN 65056 AND 65071 LOOP
-    v_foer:=left(v_foer,-1); a:=right(v_foer,1);
-  END LOOP;
-  IF private.tillaeg_har_ordtegn(a) AND private.tillaeg_har_ordtegn(b) THEN RETURN true; END IF;
+  -- Et binde- eller accenttegn tæller ved snittet som en del af ordet, også yderst i teksten.
+  IF (private.tillaeg_har_ordtegn(a) OR (a<>'' AND strpos(c_binder,a)>0) OR ascii(a) BETWEEN 768 AND 879 OR ascii(a) BETWEEN 6832 AND 6911
+        OR ascii(a) BETWEEN 7616 AND 7679 OR ascii(a) BETWEEN 8400 AND 8447 OR ascii(a) BETWEEN 65024 AND 65039 OR ascii(a) BETWEEN 65056 AND 65071)
+     AND (private.tillaeg_har_ordtegn(b) OR (b<>'' AND strpos(c_binder,b)>0)) THEN RETURN true; END IF;
+  v_foer:=translate(v_foer,c_binder,''); v_efter:=translate(v_efter,c_binder,''); a:=right(v_foer,1); b:=left(v_efter,1);
   -- »4.5«: et punktum mellem to cifre uden mellemrum.
   IF (ascii(a) BETWEEN 48 AND 57 AND b='.' AND ascii(substr(v_efter,2,1)) BETWEEN 48 AND 57)
      OR (a='.' AND ascii(b) BETWEEN 48 AND 57 AND ascii(right(left(v_foer,-1),1)) BETWEEN 48 AND 57) THEN RETURN true; END IF;
