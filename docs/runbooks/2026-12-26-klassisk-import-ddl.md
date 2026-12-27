@@ -3,7 +3,7 @@
 Blokken `klassisk-import` gør databasen klar til at importere en ældre, klassisk opstillet stamtavle, fx Bardenfleth i DAA 1948.
 [README'en for ældre udgaver](../evidensbaseret-genimport/ny-udgave/README.md) siger hvad og hvorfor.
 
-**Status: ikke i prod.** Udrulningen kræver projektejerens ja. Selve importen af en bog er et særskilt skridt med sit eget ja.
+**Status: i prod siden 2026-12-27** ([§128](../database-historik.md)). Selve importen af en bog er et særskilt skridt med sit eget ja.
 
 **Udrulningen ændrer ingen data.** De nye regler gælder kun, når en bogs profil vælger dem. Læserne mærker intet, og andre importer opfører sig som før.
 
@@ -38,7 +38,7 @@ Varsl de andre sessioner først: kun én prod-ændring ad gangen, og ingen impor
 **Hvad der låses.** Tre tabeller låses helt, fra blokken når dem, og til transaktionen er slut: `private.relation_persona_profile`,
 `private.creation_import_disposition` og `private.reimport_event`. Kun importen, dens visninger i redaktionen og sletning af personer og steder bruger dem;
 ingen læser gør. Kan en lås ikke tages inden for 2 sekunder, afbrydes alt, og intet er ændret. Blokken har ingen `DROP TRIGGER`. Generalprøven udskriver
-tiden som `MAAL blok_til_commit` og stopper over 5 sekunder. På en tom testbase tog det 0,1-0,7 sekunder, mest når maskinen var travl; tiden med prods data kendes først fra generalprøven.
+tiden som `MAAL blok_til_commit` og stopper over 5 sekunder. På en tom testbase tog det 0,1-0,7 sekunder, mest når maskinen var travl; generalprøven på prods data tog 60-70 ms, men i prod tog det 6,9 sekunder.
 
 `db-rls.sql` skal ikke køres for sig: blokken sætter selv alle rettigheder.
 
