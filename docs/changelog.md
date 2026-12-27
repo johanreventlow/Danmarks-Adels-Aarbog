@@ -10,7 +10,8 @@ To funktioner, der kun læser, og kun for redaktionen. Ingen synlig ændring. Bl
 ## 2026-12-26 — Fri tekst på en vielse følger hele familien (#883)
 
 Er et barn skjult, ser gæster og medlemmer forældrenes vielse og skilsmisse med dato og sted. Al anden tekst på vielsen, fx en bemærkning ved datoen eller en gade
-ved stedet, ses, når hele familien må ses, ligesom kilden og noterne. Redaktøren ser det hele. Blok `vielse-tekst`.
+ved stedet, ses, når hele familien må ses, ligesom kilden og noterne. Redaktøren ser det hele. Blok `vielse-tekst`, i prod 2026-12-27
+([§126](database-historik.md)).
 
 ## 2026-12-26 — Forprøver til tillægskernen gav en ny låseform (#883)
 
