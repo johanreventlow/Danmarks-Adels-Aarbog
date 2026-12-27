@@ -150,7 +150,7 @@ koer_bevis() { psql -X -q -At -v ON_ERROR_STOP=1 -d "$1" -1 -c 'SET TRANSACTION 
 roed "beviset på en tom base" IMPORT_MAALING_BEVIS_TOM koer_bevis "$dbf"
 q "$dbb" -f tests/sql/import-kontrol/udvaelg-opsaet.sql > "$tmp/opsaet.log" 2>&1 || { tail -5 "$tmp/opsaet.log" >&2; fail "fixturen kunne ikke lægges"; }
 # De committede bindinger er differentialtestens egen fixtur (gyldige og ugyldige grene og 8.000 fyldrækker).
-sed 's/^ROLLBACK;$/COMMIT;/' tests/sql/test-binding-gaeldende.sql > "$tmp/bindinger.sql"
+sed -e 's/^ROLLBACK;$/COMMIT;/' -e "s#^\\\\ir #\\\\ir $PWD/tests/sql/#" tests/sql/test-binding-gaeldende.sql > "$tmp/bindinger.sql"
 q "$dbb" -f "$tmp/bindinger.sql" > "$tmp/opsaet.log" 2>&1 || { tail -5 "$tmp/opsaet.log" >&2; fail "bindingerne kunne ikke lægges"; }
 koer_bevis "$dbb" > "$tmp/bevis.txt" || { cat "$tmp/bevis.txt" >&2; fail "beviset er rødt på en base med poster"; }
 grep -qx IMPORT_MAALING_BEVIS_OK "$tmp/bevis.txt" || fail "beviset nåede ikke sin OK-linje"

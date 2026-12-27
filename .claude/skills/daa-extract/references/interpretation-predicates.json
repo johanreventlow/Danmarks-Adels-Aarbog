@@ -263,7 +263,7 @@
       "category": "erhverv",
       "interpretation_kind": "property",
       "predicate": "person.occupation",
-      "promotable": false,
+      "promotable": true,
       "value_kind": "text"
     },
     {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-27 — Erhverv, vielser og skilsmisser kan bindes til bogens ord (#883, opgave 2 og 3)
+
+Anden del af kernen til »tillæg«. En oplysning kan nu knyttes til bogens egne ord, også når den er et erhverv eller en vielse på en familie. Rettes ordene,
+datoen, familien eller personen bagefter, holder forbindelsen op med at gælde. Redaktionens almindelige vej afviser vielser; de skrives kun af kernen, når
+den er færdig. Datoen klippes ordret ud af bogens tekst. Ingen synlig ændring, og kontrolarkene får ikke nye kort. Blok `tillaeg-binding`, i prod
+27/12 ([§129](database-historik.md)).
+
 ## 2026-12-27 — Databasen kan tage imod de ældre årbøger (#965)
 
 Databaseændring, i prod 27/12 ([§128](database-historik.md)). Reglerne for import af en ældre, klassisk opstillet stamtavle (fx Bardenfleth i DAA 1948) er flyttet fra et udkast til

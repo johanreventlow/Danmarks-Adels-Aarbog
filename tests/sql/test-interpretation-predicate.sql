@@ -14,13 +14,16 @@ BEGIN
   IF to_regclass('private.interpretation_predicate') IS NULL THEN RAISE EXCEPTION 'PREDICATE_TABLE_MISSING'; END IF;
   SELECT count(*) INTO v_n FROM private.interpretation_predicate WHERE status='active' AND introduced_in<>'db-verify-fixture'; IF v_n<>49 THEN RAISE EXCEPTION 'PREDICATE_SEED_COUNT: %', v_n; END IF;
   SELECT count(*) INTO v_n FROM private.interpretation_predicate WHERE introduced_in='db-verify-fixture'; IF v_n<>8 THEN RAISE EXCEPTION 'PREDICATE_FIXTURE_SEED_COUNT: %', v_n; END IF;
-  FOREACH v_pred IN ARRAY ARRAY['person.name','person.byname','person.title','person.birth','person.death'] LOOP
+  FOREACH v_pred IN ARRAY ARRAY['person.name','person.byname','person.title','person.birth','person.death','person.occupation','event.marriage','event.divorce'] LOOP
     IF NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line l JOIN private.interpretation_predicate p ON p.predicate=l.predicate WHERE l.predicate=v_pred) THEN
       RAISE EXCEPTION 'PREDICATE_RULE_JOIN_MISSING: %', v_pred; END IF;
   END LOOP;
-  SELECT count(*) INTO v_n FROM private.interpretation_predicate_promotable; IF v_n<>5 THEN RAISE EXCEPTION 'PREDICATE_PROMOTABLE_VIEW: %', v_n; END IF;
-  -- Reglens value_kind = prædikatets.
-  IF EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r JOIN private.interpretation_predicate p ON p.predicate=r.predicate WHERE r.value_kind<>p.value_kind) THEN RAISE EXCEPTION 'PREDICATE_VALUE_KIND_DRIFT'; END IF;
+  -- #883: også erhverv; vielse og skilsmisse må redaktionen ikke binde, så de står ikke i viewet.
+  SELECT count(*) INTO v_n FROM private.interpretation_predicate_promotable; IF v_n<>6 THEN RAISE EXCEPTION 'PREDICATE_PROMOTABLE_VIEW: %', v_n; END IF;
+  IF EXISTS (SELECT 1 FROM private.interpretation_predicate_promotable WHERE interpretation_kind<>'property') THEN RAISE EXCEPTION 'PREDICATE_PROMOTABLE_KIND'; END IF;
+  -- Reglens value_kind = prædikatets; eneste undtagelse er en hændelse på en familie, der måles på sin dato (#883).
+  IF EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r JOIN private.interpretation_predicate p ON p.predicate=r.predicate WHERE r.value_kind<>p.value_kind
+              AND NOT (r.rule_mode='family_event' AND r.value_kind='date_span' AND p.value_kind='event')) THEN RAISE EXCEPTION 'PREDICATE_VALUE_KIND_DRIFT'; END IF;
   IF EXISTS (SELECT 1 FROM private.interpretation_predicate WHERE category IS NOT NULL AND NOT EXISTS (SELECT 1 FROM private.vocab v WHERE v.scheme='interpretation_category' AND v.code=category)) THEN RAISE EXCEPTION 'PREDICATE_CATEGORY_UNSEEDED'; END IF;
   RAISE NOTICE 't1 table and seed OK';
 END $t1_table_and_seed$;
@@ -49,9 +52,8 @@ BEGIN
   -- rule_line har bevidst ingen FK (db-verify's syntetiske fixtures), men en regel på et ukendt prædikat afvises.
   INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES('x-v1','person.nonexistent');
   PERFORM pg_temp.expect_error($q$SELECT private.add_interpretation_promotion_rule_version('x-v1','person.nonexistent','property','assertion','navn','text',true,false,true,'active')$q$,'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN');
-  -- Regel for et prædikat med objekt-værdiform afvises (value_kind-binding).
-  INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES('event-marriage-test','event.marriage');
-  PERFORM pg_temp.expect_error($q$SELECT private.add_interpretation_promotion_rule_version('event-marriage-test','event.marriage','property','assertion','navn','text',true,false,true,'active')$q$,'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH');
+  -- Regel for et prædikat med objekt-værdiform afvises (value_kind-binding), også som ny version af vielsens egen regel (#883).
+  PERFORM pg_temp.expect_error($q$SELECT private.add_interpretation_promotion_rule_version('event-marriage-v1','event.marriage','property','assertion','navn','text',true,false,true,'active')$q$,'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH');
   -- Regel med forkert value_kind for et text-prædikat afvises.
   INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES('office-test','person.office');
   PERFORM pg_temp.expect_error($q$SELECT private.add_interpretation_promotion_rule_version('office-test','person.office','property','assertion','titel','date_raw',true,false,true,'active')$q$,'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH');

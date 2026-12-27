@@ -1519,9 +1519,13 @@ CREATE TABLE private.interpretation_promotion_rule (
   CONSTRAINT interpretation_promotion_rule_mode_check CHECK (
     (rule_mode='text_assertion' AND interpretation_kind='property' AND target_type='assertion'
        AND expected_fact_type IS NOT NULL
-       AND expected_fact_type IN ('navn','tilnavn','titel','fødsel','død') AND value_kind IN ('text','date_raw'))
+       AND expected_fact_type IN ('navn','tilnavn','titel','fødsel','død','erhverv') AND value_kind IN ('text','date_raw'))
     OR (rule_mode='structural_family' AND interpretation_kind='relation' AND target_type='family'
-       AND expected_fact_type IS NULL AND value_kind='relation'))
+       AND expected_fact_type IS NULL AND value_kind='relation')
+    -- #883: en vielse eller skilsmisse på en familie; skrives kun af tillægskernen.
+    OR (rule_mode='family_event' AND interpretation_kind='event' AND target_type='assertion'
+       AND expected_fact_type IS NOT NULL
+       AND expected_fact_type IN ('vielse','skilsmisse') AND value_kind='date_span'))
 );
 
 CREATE TABLE private.interpretation_promotion_batch (
@@ -1562,18 +1566,22 @@ SELECT DISTINCT ON (rule_key) *
 
 -- #147 4.2 (revision 3, R3'): samme tre kontroller som i
 -- add_interpretation_promotion_rule_version, så en direkte INSERT ikke kan omgå dem.
-CREATE FUNCTION private.validate_interpretation_promotion_rule_predicate()
+CREATE OR REPLACE FUNCTION private.validate_interpretation_promotion_rule_predicate()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr WHERE pr.predicate=NEW.predicate AND pr.status='active') THEN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN';
   END IF;
   -- Trin 5b 2a: tekst/dato kun for text_assertion; relation kun for structural_family.
+  -- #883: reglens value_kind er prædikatets, med præcis én undtagelse: en hændelse (event) på en familie måles på sin dato (date_span).
   IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr
-                  WHERE pr.predicate=NEW.predicate AND pr.value_kind=NEW.value_kind
-                    AND ((NEW.rule_mode='text_assertion' AND pr.value_kind IN ('text','date_raw'))
-                      OR (NEW.rule_mode='structural_family' AND pr.value_kind='relation'
-                          AND pr.interpretation_kind='relation'))) THEN
+                  WHERE pr.predicate=NEW.predicate
+                    AND ((pr.value_kind=NEW.value_kind
+                          AND ((NEW.rule_mode='text_assertion' AND pr.value_kind IN ('text','date_raw'))
+                            OR (NEW.rule_mode='structural_family' AND pr.value_kind='relation'
+                                AND pr.interpretation_kind='relation')))
+                      OR (NEW.rule_mode='family_event' AND NEW.value_kind='date_span' AND pr.value_kind='event'
+                          AND pr.interpretation_kind='event'))) THEN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH';
   END IF;
   IF (NEW.rule_key LIKE 'verify-%') <> EXISTS (SELECT 1 FROM private.interpretation_predicate pr
@@ -1609,7 +1617,7 @@ SELECT p.predicate, p.interpretation_kind, p.category, p.value_kind, r.rule_key,
    AND r.rule_mode='text_assertion';
 REVOKE ALL ON TABLE private.interpretation_predicate_promotable FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE FUNCTION private.add_interpretation_promotion_rule_version(
+CREATE OR REPLACE FUNCTION private.add_interpretation_promotion_rule_version(
   p_rule_key text,p_predicate text,p_interpretation_kind text,p_target_type text,
   p_expected_fact_type text,p_value_kind text,p_requires_persona_identity boolean,
   p_requires_principal_placement boolean,p_bulk_eligible boolean,p_status text,
@@ -1622,17 +1630,20 @@ BEGIN
    WHERE rule_key=p_rule_key FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_LINE_NOT_FOUND'; END IF;
   IF v_predicate<>p_predicate THEN RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_MISMATCH'; END IF;
-  -- #147 4.2 (revision 3, R3'): INGEN undtagelse. Eksistens og value_kind-lighed
-  -- håndhæves for ALLE regler; det eneste 'verify-%' må, er at pege på et
-  -- fixture-prædikat — og almindelige regler må kun pege på ikke-fixtures.
+  -- #147 4.2 (revision 3, R3'): Eksistens og value_kind-lighed håndhæves for ALLE regler; det eneste 'verify-%' må, er at pege på et
+  -- fixture-prædikat — og almindelige regler må kun pege på ikke-fixtures. #883: én undtagelse fra ligheden, event med date_span i
+  -- family_event, som i triggeren validate_interpretation_promotion_rule_predicate.
   IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr WHERE pr.predicate=p_predicate AND pr.status='active') THEN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr
-                  WHERE pr.predicate=p_predicate AND pr.value_kind=p_value_kind
-                    AND ((p_rule_mode='text_assertion' AND pr.value_kind IN ('text','date_raw'))
-                      OR (p_rule_mode='structural_family' AND pr.value_kind='relation'
-                          AND pr.interpretation_kind='relation'))) THEN
+                  WHERE pr.predicate=p_predicate
+                    AND ((pr.value_kind=p_value_kind
+                          AND ((p_rule_mode='text_assertion' AND pr.value_kind IN ('text','date_raw'))
+                            OR (p_rule_mode='structural_family' AND pr.value_kind='relation'
+                                AND pr.interpretation_kind='relation')))
+                      OR (p_rule_mode='family_event' AND p_value_kind='date_span' AND pr.value_kind='event'
+                          AND pr.interpretation_kind='event'))) THEN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH';
   END IF;
   IF (p_rule_key LIKE 'verify-%') <> EXISTS (SELECT 1 FROM private.interpretation_predicate pr
@@ -17630,6 +17641,9 @@ BEGIN
             THEN 'EVIDENCE_INTERPRETATION_NOT_CURRENT'
           WHEN checked.status<>'accepted' THEN 'EVIDENCE_INTERPRETATION_NOT_ACCEPTED'
           WHEN checked.rule_key IS NULL THEN 'EVIDENCE_PROMOTION_RULE_NOT_ACTIVE'
+          -- #883: vielser og skilsmisser bindes kun af tillægskernens skriver. Står før identiteten og faktaet, så svaret er det samme, uanset hvad
+          -- der peges på: værdien af en date_span kontrolleres ikke her.
+          WHEN checked.value_kind='date_span' THEN 'EVIDENCE_PROMOTION_FAMILY_EVENT_WRITER'
           WHEN NOT checked.has_observation THEN 'EVIDENCE_INTERPRETATION_OBSERVATION_REQUIRED'
           WHEN checked.requires_persona_identity AND checked.canonical_person_id IS NULL
             THEN 'EVIDENCE_PROMOTION_IDENTITY_REQUIRED'
@@ -27368,6 +27382,123 @@ REVOKE ALL ON FUNCTION public.public_family_sources(bigint[]) FROM PUBLIC,anon,a
 GRANT EXECUTE ON FUNCTION public.public_family_sources(bigint[]) TO anon,authenticated;
 
 -- ===================================================================================
+-- #883: udsnit af bogens tekst til tillæg (blokken tillaeg-binding)
+-- Plan: docs/superpowers/plans/2026-12-26-tillaegskerne.md, opgave 2 og 3. Står her, fordi bindingerne nedenfor bruger dem.
+-- ===================================================================================
+-- Har teksten mindst ét ordtegn? Det eneste sted, et ordtegn er defineret. Afgjort på tegnenes numre og ikke med regex-klasser eller store og små
+-- bogstaver: de afhænger af basens sortering, og prøvebaser og prod har ikke den samme.
+-- Ordtegn er tal, bogstaver og alt ukendt fra U+0080 og op; kendte skilletegn, blanktegn, symboler, usynlige tegn og løse accenter er det ikke.
+-- █ (dækket bogtekst) er et.
+CREATE OR REPLACE FUNCTION private.tillaeg_har_ordtegn(p_tekst text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_har_ordtegn$
+DECLARE v_c text; v_tegn integer;
+BEGIN
+  FOREACH v_c IN ARRAY coalesce(string_to_array(p_tekst,NULL),'{}') LOOP
+    v_tegn:=ascii(v_c);
+    IF (CASE
+      WHEN v_tegn<128 THEN v_tegn BETWEEN 48 AND 57 OR v_tegn BETWEEN 65 AND 90 OR v_tegn BETWEEN 97 AND 122
+      WHEN v_tegn<192 THEN v_tegn IN (170,181,186)                                  -- ª, µ, º
+      WHEN v_tegn IN (215,247,5760,12288,65279) THEN false                          -- × ÷, to brede mellemrum og nulbredde-mellemrummet U+FEFF
+      WHEN v_tegn BETWEEN 8192 AND 8303 THEN false                                  -- tegnsætning, mellemrum og usynlige tegn
+      WHEN v_tegn BETWEEN 768 AND 879 OR v_tegn BETWEEN 6832 AND 6911 OR v_tegn BETWEEN 7616 AND 7679
+        OR v_tegn BETWEEN 8400 AND 8447 OR v_tegn BETWEEN 65024 AND 65039 OR v_tegn BETWEEN 65056 AND 65071 THEN false   -- kombinerende
+      WHEN v_tegn BETWEEN 8592 AND 11263 THEN v_tegn BETWEEN 9600 AND 9631          -- pile og symboler (⚭); blokke (█) er ordtegn
+      ELSE true END) THEN
+      RETURN true;
+    END IF;
+  END LOOP;
+  RETURN false;
+END $tillaeg_har_ordtegn$;
+REVOKE ALL ON FUNCTION private.tillaeg_har_ordtegn(text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Deler et snit efter p_sted tegn et ord eller et tal (#883, tillægskernens opgave 2)? Hellere et nej for meget end et halvt ord eller årstal.
+--   * Et ord deles, når der står et ordtegn lige før og lige efter snittet, eller et kombinerende tegn lige efter (det hører til tegnet før).
+--   * En periode er ét tal: ciffer, streg eller skråstreg, ciffer, også med mellemrum og linjeskift omkring stregen (»1670 - 71«), og en dagsperiode
+--     med punktum (»4.-5.«). Et punktum uden streg binder kun to cifre direkte (»4.5.1712«).
+-- Nulbredde-mellemrum og retningsmærker tænkes væk. Blød bindestreg, sammenbindere og accenter binder ved selve snittet, men tænkes væk, når der ledes
+-- efter en periode. Der ses højst 40 tegn til hver side, så prisen ikke vokser med teksten.
+CREATE OR REPLACE FUNCTION private.tillaeg_deler_ord(p_tekst text, p_sted integer)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_deler_ord$
+DECLARE
+  c_usynlig constant text:=chr(8203)||chr(8206)||chr(8207)||chr(65279);
+  c_binder constant text:=chr(173)||chr(8204)||chr(8205)||chr(8288);
+  c_blank constant text:=chr(9)||chr(10)||chr(11)||chr(12)||chr(13)||chr(32)||chr(133)||chr(160)||chr(5760)||chr(8192)||chr(8193)||chr(8194)
+    ||chr(8195)||chr(8196)||chr(8197)||chr(8198)||chr(8199)||chr(8200)||chr(8201)||chr(8202)||chr(8232)||chr(8233)||chr(8239)||chr(8287)||chr(12288);
+  -- - / ‐ ‑ ‒ – — ― − ⁄
+  c_streg constant text:='-/'||chr(8208)||chr(8209)||chr(8210)||chr(8211)||chr(8212)||chr(8213)||chr(8722)||chr(8260);
+  v_foer text; v_efter text; v_rest text; a text; b text; k integer;
+  -- De tre nærmeste tegn, der ikke er blanktegn: l1 l2 l3 baglæns fra snittet, r1 r2 r3 forlæns. d: ciffer, s: streg.
+  l1 text; l2 text; l3 text; r1 text; r2 text; r3 text;
+  dl1 boolean; dl2 boolean; dl3 boolean; dr1 boolean; dr2 boolean; dr3 boolean;
+  sl1 boolean; sr1 boolean; sr2 boolean;
+BEGIN
+  IF p_sted<=0 OR p_sted>=length(p_tekst) THEN RETURN false; END IF;
+  v_foer:=translate(substr(p_tekst,greatest(p_sted-39,1),least(p_sted,40)),c_usynlig,'');
+  v_efter:=translate(substr(p_tekst,p_sted+1,40),c_usynlig,'');
+  a:=right(v_foer,1); b:=left(v_efter,1); k:=ascii(b);
+  IF k BETWEEN 768 AND 879 OR k BETWEEN 6832 AND 6911 OR k BETWEEN 7616 AND 7679
+     OR k BETWEEN 8400 AND 8447 OR k BETWEEN 65024 AND 65039 OR k BETWEEN 65056 AND 65071 THEN RETURN true; END IF;
+  -- Et binde- eller accenttegn tæller ved snittet som en del af ordet, også yderst i teksten.
+  IF (private.tillaeg_har_ordtegn(a) OR (a<>'' AND strpos(c_binder,a)>0) OR ascii(a) BETWEEN 768 AND 879 OR ascii(a) BETWEEN 6832 AND 6911
+        OR ascii(a) BETWEEN 7616 AND 7679 OR ascii(a) BETWEEN 8400 AND 8447 OR ascii(a) BETWEEN 65024 AND 65039 OR ascii(a) BETWEEN 65056 AND 65071)
+     AND (private.tillaeg_har_ordtegn(b) OR (b<>'' AND strpos(c_binder,b)>0)) THEN RETURN true; END IF;
+  v_foer:=translate(v_foer,c_binder,''); v_efter:=translate(v_efter,c_binder,''); a:=right(v_foer,1); b:=left(v_efter,1);
+  -- »4.5«: et punktum mellem to cifre uden mellemrum.
+  IF (ascii(a) BETWEEN 48 AND 57 AND b='.' AND ascii(substr(v_efter,2,1)) BETWEEN 48 AND 57)
+     OR (a='.' AND ascii(b) BETWEEN 48 AND 57 AND ascii(right(left(v_foer,-1),1)) BETWEEN 48 AND 57) THEN RETURN true; END IF;
+  v_rest:=rtrim(v_foer,c_blank); l1:=right(v_rest,1);
+  v_rest:=rtrim(left(v_rest,-1),c_blank); l2:=right(v_rest,1);
+  l3:=right(rtrim(left(v_rest,-1),c_blank),1);
+  v_rest:=ltrim(v_efter,c_blank); r1:=left(v_rest,1);
+  v_rest:=ltrim(substr(v_rest,2),c_blank); r2:=left(v_rest,1);
+  r3:=left(ltrim(substr(v_rest,2),c_blank),1);
+  dl1:=ascii(l1) BETWEEN 48 AND 57; dl2:=ascii(l2) BETWEEN 48 AND 57; dl3:=ascii(l3) BETWEEN 48 AND 57;
+  dr1:=ascii(r1) BETWEEN 48 AND 57; dr2:=ascii(r2) BETWEEN 48 AND 57; dr3:=ascii(r3) BETWEEN 48 AND 57;
+  -- strpos finder også en tom tekst, så et manglende tegn udelukkes.
+  sl1:=l1<>'' AND strpos(c_streg,l1)>0; sr1:=r1<>'' AND strpos(c_streg,r1)>0; sr2:=r2<>'' AND strpos(c_streg,r2)>0;
+  RETURN (dl1 AND sr1 AND dr2) OR (sl1 AND dl2 AND dr1)                                                  -- tal | streg tal, tal streg | tal
+      OR (dl1 AND r1='.' AND sr2 AND dr3) OR (l1='.' AND dl2 AND sr1 AND dr2) OR (sl1 AND l2='.' AND dl3 AND dr1);   -- »4.-5.«, tre snit
+END $tillaeg_deler_ord$;
+REVOKE ALL ON FUNCTION private.tillaeg_deler_ord(text,integer) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Et stykke af bogens tekst, ordret: nulbaseret, og p_til er ikke med (som char_from/char_to ellers i databasen). Et udsnit uden for teksten, et
+-- udsnit uden et eneste ordtegn og et, der deler et ord eller et tal, afvises. Fejlen nævner kun positionerne, aldrig teksten.
+CREATE OR REPLACE FUNCTION private.tillaeg_udsnit(p_raw text, p_fra integer, p_til integer)
+RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_udsnit$
+DECLARE v_ud text;
+BEGIN
+  IF p_fra>=0 AND p_til>p_fra AND p_til<=length(p_raw) THEN
+    v_ud:=substr(p_raw,p_fra+1,p_til-p_fra);
+    IF private.tillaeg_har_ordtegn(v_ud) AND NOT private.tillaeg_deler_ord(p_raw,p_fra) AND NOT private.tillaeg_deler_ord(p_raw,p_til) THEN
+      RETURN v_ud;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'TILLAEG_UDSNIT_UGYLDIG' USING DETAIL=format('fra %s til %s i en tekst på %s tegn',
+    coalesce(p_fra::text,'NULL'),coalesce(p_til::text,'NULL'),coalesce(length(p_raw)::text,'NULL'));
+END $tillaeg_udsnit$;
+REVOKE ALL ON FUNCTION private.tillaeg_udsnit(text,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Passer påstanden om en vielse eller skilsmisse til bogens ord (fortolkningens raw)? Datoen skal stå der ordret, som hele ord med samme grænser som
+-- udsnittet ovenfor, og være en dato og intet andet; den må mangle, når bogen kun nævner stedet, men bogens ord må ikke være tomme (mindst ét ordtegn).
+-- Fri tekst har påstanden aldrig. Svarer aldrig NULL.
+-- En funktion for sig, fordi binding_value_matches planlægges ved hvert bindingstjek: regnestykket herinde koster kun noget for en date_span.
+CREATE OR REPLACE FUNCTION private.date_span_matches(p_interpretation_value jsonb, p_vaerdi_tekst text, p_date_raw text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $date_span_matches$
+DECLARE v_raw text:=p_interpretation_value->>'raw'; v_sted integer:=0; v_naeste integer;
+BEGIN
+  IF jsonb_typeof(p_interpretation_value->'raw') IS DISTINCT FROM 'string' OR p_vaerdi_tekst IS NOT NULL THEN RETURN false; END IF;
+  IF p_date_raw IS NULL THEN RETURN private.tillaeg_har_ordtegn(v_raw); END IF;
+  IF p_date_raw='' OR private.er_kun_dato(p_date_raw) IS NOT TRUE THEN RETURN false; END IF;
+  LOOP
+    v_naeste:=strpos(substr(v_raw,v_sted+1) COLLATE "C",p_date_raw COLLATE "C");
+    IF coalesce(v_naeste,0)=0 THEN RETURN false; END IF;
+    v_sted:=v_sted+v_naeste;
+    IF NOT private.tillaeg_deler_ord(v_raw,v_sted-1) AND NOT private.tillaeg_deler_ord(v_raw,v_sted-1+length(p_date_raw)) THEN RETURN true; END IF;
+  END LOOP;
+END $date_span_matches$;
+REVOKE ALL ON FUNCTION private.date_span_matches(jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- ===================================================================================
 -- 5c-2/B11 (spec 2026-10-29-5c2-b11-laeserflade-design.md §4.1): fakta med kilde for læseren.
 -- assertion_binding_current genkontrollerer en assertion-bindings målinvarianter ved læsning (en assertion-binding
 -- har ingen tilstands-sha, og red_ret_ocr_felt retter værdien på samme assertion-id). Invarianterne er de samme som
@@ -27375,6 +27506,7 @@ GRANT EXECUTE ON FUNCTION public.public_family_sources(bigint[]) TO anon,authent
 -- Validatoren ændres ikke; test-person-facts.sql låser, at de to er enige.
 -- Trin 6c-2a (vej B): værdisammenligningen står ét sted, binding_value_matches, som både enkeltopslaget her og
 -- public_person_facts' set-baserede tjek bruger, så de ikke kan glide fra hinanden.
+-- Én gren pr. value_kind. #883: date_span er en vielses eller skilsmisses dato (date_span_matches ovenfor).
 -- ===================================================================================
 CREATE OR REPLACE FUNCTION private.binding_value_matches(p_value_kind text, p_interpretation_value jsonb,
   p_vaerdi_tekst text, p_date_raw text)
@@ -27384,11 +27516,44 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catal
                             IS NOT DISTINCT FROM lower(btrim(normalize(p_vaerdi_tekst,NFC)))
            WHEN 'date_raw' THEN lower(btrim(normalize(p_interpretation_value #>> '{}',NFC)))
                             IS NOT DISTINCT FROM lower(btrim(normalize(p_date_raw,NFC)))
+           WHEN 'date_span' THEN private.date_span_matches(p_interpretation_value,p_vaerdi_tekst,p_date_raw)
            ELSE false
          END
 $$;
 REVOKE ALL ON FUNCTION private.binding_value_matches(text,jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
 
+-- #883: gælder bindingen fra bogens ord til en vielse eller skilsmisse på en familie? En familie har ingen identitet i bogen, så kravet er, at
+-- bogpostens person (eller en i samme samme_som-gruppe) er partner i familien. Påstanden har hverken fri tekst eller objekt, og datoen måles af
+-- binding_value_matches. Bruges kun som krog i assertion_binding_current, der også spørger om alle de andre bindinger: derfor først ét billigt opslag
+-- af reglen, og plpgsql, som husker sin plan (som SQL kostede krogen omkring 2 ms pr. binding alene i planlægning).
+CREATE OR REPLACE FUNCTION private.family_event_binding_ok(p_promotion_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $family_event_binding_ok$
+DECLARE v_faktatype text; v_vaerdi text; v_noegle uuid;
+BEGIN
+  SELECT r.expected_fact_type,r.value_kind,q.interpretation_key INTO v_faktatype,v_vaerdi,v_noegle
+    FROM private.interpretation_promotion p
+    JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version AND r.rule_mode='family_event'
+    JOIN private.interpretation q ON q.id=p.interpretation_id
+   WHERE p.id=p_promotion_id AND p.target_type='assertion';
+  IF NOT FOUND THEN RETURN false; END IF;
+  RETURN EXISTS (
+    SELECT 1
+      FROM private.interpretation_promotion p
+      JOIN private.interpretation_current cur ON cur.interpretation_key=v_noegle AND cur.id=p.interpretation_id AND cur.status='accepted'
+      JOIN public.assertion a ON a.id=p.target_id AND a.target_type='fact'
+      JOIN public.fact f ON f.id=a.target_id AND f.subjekt_type='family' AND f.faktatype=v_faktatype
+      JOIN private.source_persona_identity i
+        ON i.source_persona_id=cur.source_persona_id AND i.decision_status='accepted' AND i.canonical_person_id IS NOT NULL
+     WHERE p.id=p_promotion_id
+       AND a.objekt_type IS NULL AND a.objekt_id IS NULL
+       AND private.binding_value_matches(v_vaerdi,cur.value,a.vaerdi_tekst,a.date_raw)
+       AND EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=f.subjekt_id AND m.rolle='partner'
+                      AND m.person_id IN (SELECT g.pid FROM public._samme_som_gruppe(i.canonical_person_id) g))
+  );
+END $family_event_binding_ok$;
+REVOKE ALL ON FUNCTION private.family_event_binding_ok(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Tekst og dato på en person afgøres her; andre former er kroge efter OR, én funktion pr. form (#883).
 CREATE OR REPLACE FUNCTION private.assertion_binding_current(p_promotion_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
   SELECT EXISTS (
@@ -27402,7 +27567,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog 
       JOIN public.fact f ON f.id=a.target_id
       LEFT JOIN private.source_persona_identity i
         ON i.source_persona_id=cur.source_persona_id AND i.decision_status='accepted'
-     WHERE p.id=p_promotion_id AND p.target_type='assertion'
+     WHERE p.id=p_promotion_id AND p.target_type='assertion' AND r.rule_mode='text_assertion'
        AND f.faktatype=r.expected_fact_type
        AND (NOT r.requires_persona_identity
             OR (i.canonical_person_id IS NOT NULL AND f.subjekt_type='person' AND f.subjekt_id=i.canonical_person_id))
@@ -27411,6 +27576,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog 
        AND cur.interpretation_key=(SELECT q1.interpretation_key FROM private.interpretation_promotion p1
                                      JOIN private.interpretation q1 ON q1.id=p1.interpretation_id WHERE p1.id=p_promotion_id)
   )
+  OR private.family_event_binding_ok(p_promotion_id)
 $$;
 REVOKE ALL ON FUNCTION private.assertion_binding_current(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -27882,6 +28048,7 @@ BEGIN
       FROM pr
       JOIN cur ON cur.interpretation_key=pr.interpretation_key AND cur.id=pr.interpretation_id AND cur.status='accepted'
       JOIN private.interpretation_promotion_rule r ON r.rule_key=pr.rule_key AND r.rule_version=pr.rule_version
+        AND r.rule_mode='text_assertion'  -- #883: en familieregel gælder aldrig et faktum på en person
       JOIN public.assertion ba ON ba.id=pr.target_id AND ba.target_type='fact'
       JOIN public.fact bf ON bf.id=ba.target_id
       LEFT JOIN private.source_persona_identity i
@@ -34289,6 +34456,22 @@ BEGIN
                         AND p.status='active' AND p.introduced_in='trin7b-l1a');
   IF v_afvig IS NOT NULL THEN RAISE EXCEPTION 'IMPORT_EVIDENS_PRAEDIKAT_DRIFT: %',v_afvig; END IF;
 END $import_evidens_l1a_seed$;
+
+-- #883 (blokken tillaeg-binding): et erhverv bindes som en titel; en vielse og en skilsmisse bindes kun af tillægskernens skriver. Står her, fordi
+-- event.divorce først findes efter blokken ovenfor.
+INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES
+  ('person-occupation-v1','person.occupation'),
+  ('event-marriage-v1','event.marriage'),
+  ('event-divorce-v1','event.divorce')
+ON CONFLICT DO NOTHING;
+INSERT INTO private.interpretation_promotion_rule(
+  rule_key,rule_version,predicate,interpretation_kind,target_type,expected_fact_type,
+  value_kind,requires_persona_identity,requires_principal_placement,bulk_eligible,status,rule_mode
+) VALUES
+  ('person-occupation-v1',1,'person.occupation','property','assertion','erhverv','text',true,false,true,'active','text_assertion'),
+  ('event-marriage-v1',1,'event.marriage','event','assertion','vielse','date_span',true,false,false,'active','family_event'),
+  ('event-divorce-v1',1,'event.divorce','event','assertion','skilsmisse','date_span',true,false,false,'active','family_event')
+ON CONFLICT DO NOTHING;
 
 -- ---------- L1a Task 6: record_persona_create (S2b) ----------
 -- Skriver under en import en source_persona UDEN identitet på en helposts ene mention fra S1 (source_evidence): som

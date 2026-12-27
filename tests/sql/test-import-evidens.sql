@@ -880,7 +880,8 @@ BEGIN
     ((SELECT count(*) FROM private.interpretation_predicate_promotable v
        JOIN private.interpretation_predicate p ON p.predicate=v.predicate WHERE p.introduced_in='trin7b-l1a')
      +(SELECT count(*) FROM private.interpretation_promotion_rule_line l
-       JOIN private.interpretation_predicate p ON p.predicate=l.predicate WHERE p.introduced_in='trin7b-l1a'))::text,'0');
+       -- #883: event.divorce har siden fået tillægskernens regel (family_event); den er heller ikke i viewet ovenfor.
+       JOIN private.interpretation_predicate p ON p.predicate=l.predicate WHERE p.introduced_in='trin7b-l1a' AND l.rule_key<>'event-divorce-v1'))::text,'0');
   PERFORM pg_temp.forvent('nye_praedikater_aktive (i alt)',
     (SELECT count(*) FROM private.interpretation_predicate WHERE status='active' AND introduced_in<>'db-verify-fixture')::text,'49');
 END $t$;

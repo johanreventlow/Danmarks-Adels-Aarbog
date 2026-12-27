@@ -75,6 +75,8 @@ maal0 AS (
     JOIN private.interpretation_promotion_rule_current pr
       ON pr.predicate = ic.predicate AND pr.interpretation_kind = ic.interpretation_kind
      AND pr.target_type = 'assertion' AND pr.status = 'active'
+     -- #883: erhverv, vielse og skilsmisse hører til tillægskernen; en gammel kilde får ikke nye kort af dem.
+     AND pr.expected_fact_type IN ('navn','tilnavn','titel','fødsel','død')
     JOIN private.source_persona_identity i
       ON i.source_persona_id = ic.source_persona_id AND i.decision_status = 'accepted'
     JOIN public.fact f ON f.subjekt_type = 'person' AND f.subjekt_id = i.canonical_person_id
