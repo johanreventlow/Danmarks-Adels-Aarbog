@@ -437,6 +437,11 @@ jobs:
       - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
         with: {use-public-rspm: true}
       - run: Rscript -e 'install.packages(c("DBI","RPostgres","jsonlite","digest","testthat"))'
+      - name: Hurtig engangsbase (ingen JIT, ingen ventetid på disken)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET jit = off" -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
       # Tidligere en matrix med ét job pr. rækkefølge; nu to friske databaser i
       # samme cluster (samme mønster som writer-jobbet). Begge kører, selvom den
       # første fejler.
@@ -463,11 +468,13 @@ jobs:
           createdb tillaeg_skabelon
           for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do
             psql -X -q -v ON_ERROR_STOP=1 -d tillaeg_skabelon -f "$f" >/dev/null; done
-          # To samtidige processer med hver sine baser: forløbene er uafhængige, og i rækkefølge tager de dobbelt så lang tid.
-          python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg_a fuld > tillaeg-fuld.log 2>&1 & fuld=$!
-          kode=0; python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg_b tom nej huller svar || kode=1
-          wait "$fuld" || kode=1
-          cat tillaeg-fuld.log; exit "$kode"
+          # Forløbene er uafhængige: hver sin proces og egne baser. I rækkefølge tager de flere gange så lang tid.
+          pids=()
+          for f in fuld tom nej huller svar; do
+            (time python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon "tillaeg_$f" "$f") > "tillaeg-$f.log" 2>&1 & pids+=($!)
+          done
+          kode=0; for p in "${pids[@]}"; do wait "$p" || kode=1; done
+          tail -n +1 tillaeg-*.log; exit "$kode"
       # Scriptet skriver hvert trins fulde output til ci-out/<rækkefølge>/; kun
       # syntetiske fixtures, ingen dumps. Uploades kun ved fejl (lager er også budget).
       - name: Upload logs ved fejl
@@ -503,6 +510,11 @@ jobs:
       - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
         with: {use-public-rspm: true}
       - run: Rscript -e 'install.packages(c("DBI","RPostgres","jsonlite","digest","processx"))'
+      - name: Hurtig engangsbase (ingen JIT, ingen ventetid på disken)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET jit = off" -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
       - name: Bootstrap og writer-kontrakt
         env: {PGPASSWORD: postgres}
         run: |
