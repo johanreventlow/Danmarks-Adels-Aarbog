@@ -396,7 +396,7 @@ derfor som én gren pr. `value_kind`, og `assertion_binding_current` som en list
 
 ### Opgave 4: Importarten og operationen `tillaeg`
 
-**Rammer i prod:** nye private funktioner, én offentlig, og små indskud i ti fælles funktioner (se »Præciseret i bygningen«). En import uden nøglen er uændret. **Tilbage:** de gamle
+**Rammer i prod:** nye private funktioner, én offentlig, og små indskud i elleve fælles funktioner (se »Præciseret i bygningen«). En import uden nøglen er uændret. **Tilbage:** de gamle
 kroppe fra fortryd-filen, så længe ingen profil har nøglen. **Filer (4-10):** ret SQL-filerne, `tests/sql/test-tillaeg-kerne.sql` og fixturen fra 5a (her en
 mærket kilde). Kun afvigelser nævnes herefter.
 
@@ -422,9 +422,9 @@ mærket kilde). Kun afvigelser nævnes herefter.
   `red_apply_reimport_tillaeg`.
 
 **Præciseret i bygningen:**
-- **De fælles funktioner er ti:** `validate_reimport_writer_config`, `validate_reimport_authorization_payload`, `red_authorize_import_reimport`,
+- **De fælles funktioner er elleve:** `validate_reimport_writer_config`, `validate_reimport_authorization_payload`, `red_authorize_import_reimport`, `red_authorize_reimport`,
   `red_begin_reimport`, `begin_import_kerne`, `red_finalize_reimport`, `red_reimport_batch_result`, `red_finalize_import_batch`, `bogtekst_faste_ord` og
-  `bogtekst_element_noegler`. De ni første har kun fået linjer. I `bogtekst_element_noegler` er et udtryk pakket ind: `substr(…)` er blevet
+  `bogtekst_element_noegler`. De ti første har kun fået linjer. I `bogtekst_element_noegler` er et udtryk pakket ind: `substr(…)` er blevet
   `coalesce((private.tillaeg_element_led(…))[2],substr(…))`, som giver det samme for alle andre elementer end tillæggets. Blokkens udgangspunkt er
   `bdf2e260a` (bindingerne er i prod, §129).
 - **Spærringen ligger også i `begin_import_kerne`.** En autorisation fra `red_authorize_reimport` kender ingen import, men kan åbne en batch i en. Kontrollen i
@@ -445,10 +445,14 @@ mærket kilde). Kun afvigelser nævnes herefter.
     stopper allerede på forhåndsvisningen (`IMPORT_FORTRYD_PREVIEW_AENDRET`).
   - **`TILLAEG_NY_BOGTEKST`:** ved `ingen` ingen skrivning i bogens fem tabeller, `narrative`, `private.source_rendition` eller `private.extraction_run`. Hverken
     `interpretation` eller `citation` er på listen; se opgave 5b og 6.
-- **`TILLAEG_NOEGLE_UKENDT`:** `red_authorize_import_reimport` kalder `private.tillaeg_kraev_noegler`, før autorisationen gemmes. Nøglen skal være et uuid eller en
-  SHA-256 (evt. med `#n`), importens egen `import_key` eller nøglen på en post, persona eller fortolkning, der findes. Et navn eller en dato kan have formen (»kvastebro«,
-  »1712-05-04«) og ville ellers stå i autorisationen for altid. Fejlen nævner ikke nøglen. **Følge:** et manifest med trin autoriseres først, når Forbered er gemt;
-  personaen kan ikke skrives i samme manifest som trinnet (Python tager kun `tillaeg` alene, og programmet autoriserer ét manifest ad gangen).
+- **`TILLAEG_NOEGLE_UKENDT`:** `red_authorize_reimport` kalder `private.tillaeg_kraev_noegler(kilde, elementer)` lige før autorisationen gemmes, og
+  `red_authorize_import_reimport` går gennem den. Nøglen skal være et uuid eller en SHA-256 (evt. med `#n`), `import_key` på en import af samme kilde eller nøglen
+  på en post eller en persona, der findes; en fortolknings nøgle er altid et uuid. Et navn eller en dato kan have formen (»kvastebro«, »1712-05-04«) og ville ellers stå i
+  autorisationen for altid. Fejlen nævner ikke nøglen, og andre elementer prøves ikke. **Følge:** et manifest med trin autoriseres først, når Forbered er gemt; personaen
+  kan ikke skrives i samme manifest som trinnet (Python tager kun `tillaeg` alene, og programmet autoriserer ét manifest ad gangen).
+  - **De andre veje til en autorisation kan ikke bære et tillægselement:** `…_reversal` og `…_cutover` gemmer altid tomme elementer. `…_name_completion` gemmer
+    fire faste nøgler, og de indlejrede elementer skal hedde `name-completion:<en post, der findes>`. `…_cases` og `…_case_reversal` skriver i en anden tabel
+    (`reimport_case_authorization`), har egne elementer og er lukket, siden kontrakten blev version 2. Ingen rolle kan skrive direkte i tabellen.
 - **`TILLAEG_IMPORTNOEGLE_UGYLDIG`:** `tillaeg_forudsaetning` prøver først, at importens `import_key` har nøglens form, så det opdages ved den første autorisation.
 - **`TILLAEG_UDEN_IMPORT`:** `red_begin_reimport` afviser en profil med nøglen. Importens egen vej kalder `begin_reimport_kerne` direkte og rammes ikke.
 - **`TILLAEG_PROFIL_MANGLER`:** findes en af importens profiler ikke, stopper `import_tillaeg_config`. Profiler kan ikke slettes, så en almindelig import mærker det aldrig.
@@ -474,8 +478,7 @@ mærket kilde). Kun afvigelser nævnes herefter.
   og aldrig et stort bogstav fulgt af to små. De tre læser de samme eksempler (`tests/sql/import-kontrol/tillaeg-noegler.json`). Formen kan ikke afvise alle
   navne og datoer; det gør `TILLAEG_NOEGLE_UKENDT` ovenfor. Et uuid og en SHA-256 slås ikke op dér, så **hvert trin skal slå sin nøgle op** (opgave 6-9).
 - **Kendte rester, som ikke lukkes:** tal i en kvittering er frie; en WARNING eller NOTICE fra et trin når klienten; en fejl formet som en kode
-  (»ZIMBELORD_KVASTEBRO«) kan ikke skelnes fra en; `red_authorize_reimport` (uden import) slår ikke nøglen op, så en redaktør kan gemme et navn dér, selv om
-  batchen aldrig kan åbnes uden om en import. Trin bør derfor kun rejse faste koder og aldrig skrive en NOTICE.
+  (»ZIMBELORD_KVASTEBRO«) kan ikke skelnes fra en. Trin bør derfor kun rejse faste koder og aldrig skrive en NOTICE.
 - **Når bogtekst slettes,** finder `bogtekst_element_noegler` nøglen efter trinnet, så payloaden i autorisationen dækkes. Et trin, hvis payload bærer bogens ord,
   skal derfor have postens, personaens eller fortolkningens nøgle i elementet eller øverst i payloaden (`record_key`, `persona_key`, `interpretation_key`).
 
@@ -645,7 +648,8 @@ har `art='forslag'`.
   **`interpretation.value` bærer bogens ord.** Ved `ingen` må accepten kun lægge en ny version af et forslag, der findes i forvejen, med byte for byte samme `value`
   (`value_sha256`); en ny `interpretation_key` eller en ændret værdi afvises (`TILLAEG_FORSLAG_FREMMED`, `TILLAEG_FORSLAG_AENDRET`). Skrivelisten kan ikke afgøre
   det, for begge dele er en INSERT i `private.interpretation`.
-- **Nøglen, i alle trin (opgave 6-9):** autorisationen har kun prøvet, at nøglen findes et sted, eller at den er et id. Trinnet slår den op som sin egen slags og
+- **Nøglen, i alle trin (opgave 6-9):** autorisationen har kun prøvet, at nøglen findes, eller at den er et id; en anden imports nøgle
+  med samme kilde går altså igennem dér. Trinnet slår den op som sin egen slags og
   afviser den ellers med `TILLAEG_NOEGLE_UKENDT` uden DETAIL: `godkendelse` kræver, at nøglen er **importens egen** `import_key` (en anden imports eller en posts
   afvises), `person` en persona i importens kilde, `accept`, `faktum` og `vielse` en `interpretation_key` med en gældende version i importens kilde.
 - **Kvitteringen, i alle trin:** feltet `status` skal være der (`private.tillaeg_kvittering_ok`), og kun ord og felter fra `private.tillaeg_kvittering_ord()` går.
@@ -664,7 +668,7 @@ har `art='forslag'`.
 - [ ] Skriv `daekning_glemt_forslag` (`IMPORT_SKREVET_DAEKNING_MANGLER`), `daekning_tomt`, `daekning_dobbelt`, `daekning_antal`, `daekning_flere_raekker`
       (ét forslag, to bindinger, tæller én) og `daekning_almindelig_import_uaendret` (samme rækker som før på den eksisterende fixtur).
 - [ ] Skriv `noegle_ukendt`: et uuid uden fortolkning, en posts nøgle som `accept`, og en anden imports og en posts nøgle som `godkendelse` giver
-      `TILLAEG_NOEGLE_UKENDT`; fejlen nævner ikke nøglen, og intet er skrevet. Den anden imports nøgle stopper allerede ved autorisationen, så kald trinnet direkte.
+      `TILLAEG_NOEGLE_UKENDT`; fejlen nævner ikke nøglen, og intet er skrevet. Den anden import skal have samme kilde, ellers stopper den ved autorisationen.
 - [ ] Skriv `art_liste_samlet`: CHECK'en har `forslag`, `vielse_konfidens` og `samme_person`. Samme påstand ind i verify-enheden, så den, der kommer sidst,
       opdager et tab.
 - [ ] Kør `-v gruppe=godkendelse`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: godkendelse (13)`.

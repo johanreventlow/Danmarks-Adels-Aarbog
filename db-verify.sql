@@ -16043,7 +16043,7 @@ BEGIN
     ('private.kraev_egen_person(uuid,bigint)','271ff9e3319480f636322f59f27f335e','search_path=pg_catalog, private',NULL::text),
     ('private.kraev_egen_persona(uuid,uuid)','da1686b1b44e9d32c7367f2941559159','search_path=pg_catalog, private',NULL),
     ('private.validate_import_authorization_metadata(jsonb)','86abab180f1dee365b525c804c2ef9dd','search_path=pg_catalog',NULL),
-    ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','5a4d9a9a8be34d3069ace33ac54cfea6','search_path=pg_catalog, private','service_role'),
+    ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','479a98a8cded58962f9d109b143aeba5','search_path=pg_catalog, private','service_role'),
     -- red_apply_reimport_import_godkendelse (tillægsgrenen) pinnes i enheden import-l1b-rester.
     -- red_begin_import_batch er flyttet til enheden import-fortryd-l1b (Task 15a), som erstatter dens krop.
     -- creation_import_tabelklasse og person_purge_inventar pinnes i enheden import-fortryd-l1b (Task 16a føjede slettetilladelsen).
@@ -17948,7 +17948,7 @@ BEGIN
     ('private.tillaeg_kontroller(uuid,uuid)','641e14c013a81770b66d29fbecc2f934','v',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_kvittering_ok(jsonb,text[])','01b67bbb0361e9da57496911e5606e06','s',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_kvittering_ord()','8e71c84e28db96d9a468d2757b833146','s',false,'search_path=pg_catalog, private',''),
-    ('private.tillaeg_kraev_noegler(uuid,jsonb)','2a46a09a7c1b07e548388e25a802d062','s',true,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_kraev_noegler(bigint,jsonb)','f23ed98b1eac7cb754e3bbb51cf23e81','s',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_kraev_operationer(uuid,jsonb)','813a543e06a14951d07d29cd41ded68f','v',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_operationer()','71e64e99035b384d09a1988ea792b49f','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_praedikater()','e1693865910696c6d8146d2bb8d563da','i',false,'search_path=pg_catalog',''),
@@ -17956,7 +17956,8 @@ BEGIN
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','738fc12d7ed682d8bbb4180b344f207c','v',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_element_noegler(text,jsonb)','6002b5600597bde1a8a95af2055b9ac6','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_faste_ord()','369242990aacdc6b09376babd8f0da36','s',true,'search_path=pg_catalog, public, private',''),
-    ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','5a4d9a9a8be34d3069ace33ac54cfea6','v',true,'search_path=pg_catalog, private','service_role'),
+    ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','479a98a8cded58962f9d109b143aeba5','v',true,'search_path=pg_catalog, private','service_role'),
+    ('public.red_authorize_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz)','c3b44d2b18f37299452d76b29cc35ff5','v',true,'search_path=pg_catalog, public, private','service_role'),
     ('public.red_begin_reimport(uuid,text,text)','4d0459dad2f3798c844d982e9a4b98b6','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_finalize_import_batch(uuid)','3bf9353236e7383ec41696638d041606','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_finalize_reimport(uuid)','e11ef62079f0ed7f5e64624fbfa71faa','v',true,'search_path=pg_catalog, public, private','authenticated'),

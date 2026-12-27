@@ -91933,7 +91933,7 @@ NOTIFY pgrst, 'reload schema';
 -- END tillaeg-binding
 
 -- BEGIN tillaeg-kerne
--- #883 opgave 4, som i schema.sql: importarten tillæg og operationen tillaeg. Kroppene er de endelige og afløser ti ældre. Ingen data ændres. Kan køres
+-- #883 opgave 4, som i schema.sql: importarten tillæg og operationen tillaeg. Kroppene er de endelige og afløser elleve ældre. Ingen data ændres. Kan køres
 -- igen. Prod kører blokken alene i én transaktion, efter blokken tillaeg-binding.
 -- Låse, første gang: private.reimport_event låses helt, fra CHECK'en skiftes sidst i blokken, til COMMIT. Hjemmesiden og appens læsere rører den
 -- aldrig, men redaktørens funktioner, der læser den (fx fortryd og sletning af bogtekst), kan vente så længe.
@@ -92072,24 +92072,21 @@ BEGIN
 END $tillaeg_kraev_operationer$;
 REVOKE ALL ON FUNCTION private.tillaeg_kraev_operationer(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
--- Nøglen i hvert trins element, når autorisationen for et tillæg udstedes: den gemmes i autorisationen, før trinnet slår den op, og formen alene kan også
--- bære et navn. Derfor er den et uuid eller en SHA-256 (evt. med #n), tillæggets egen importnøgle eller nøglen på en post eller en persona, der findes.
--- Fejlen nævner ikke nøglen. Personas og forslag er skrevet i forvejen: Forbered er sine egne, afsluttede transaktioner. Et element med ugyldig form afviser
--- private.validate_reimport_authorization_payload lige efter.
-CREATE OR REPLACE FUNCTION private.tillaeg_kraev_noegler(p_import_id uuid,p_elementer jsonb)
+-- Nøglen i hvert trins element, når en autorisation udstedes: den gemmes i autorisationen, før trinnet slår den op, og formen alene kan også bære et navn.
+-- Derfor er den et uuid eller en SHA-256 (evt. med #n), importnøglen på en import af samme kilde eller nøglen på en post eller en persona, der findes. Kaldes ét
+-- sted, i red_authorize_reimport, som begge veje går gennem; den kender ikke importen, så trinnet prøver selv, at en importnøgle er importens egen. Andre
+-- elementer prøves ikke. Fejlen nævner ikke nøglen. Personas og forslag er skrevet i forvejen: Forbered er sine egne, afsluttede transaktioner.
+CREATE OR REPLACE FUNCTION private.tillaeg_kraev_noegler(p_source_id bigint,p_elementer jsonb)
 RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_kraev_noegler$
-DECLARE v_import_key text;
 BEGIN
-  IF private.import_tillaeg_config(p_import_id) IS NULL OR jsonb_typeof(p_elementer) IS DISTINCT FROM 'object' THEN RETURN; END IF;
-  SELECT i.import_key INTO STRICT v_import_key FROM private.creation_import i WHERE i.id=p_import_id;
   IF EXISTS (SELECT 1 FROM jsonb_object_keys(p_elementer) k(element) CROSS JOIN LATERAL (SELECT (private.tillaeg_element_led(k.element))[2] AS noegle) l
-              WHERE l.noegle IS NOT NULL AND l.noegle<>v_import_key
-                AND l.noegle !~ '^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64})(#[0-9]{1,6})?$'
+              WHERE l.noegle IS NOT NULL AND l.noegle !~ '^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64})(#[0-9]{1,6})?$'
+                AND NOT EXISTS (SELECT 1 FROM private.creation_import i WHERE i.source_id=p_source_id AND i.import_key=l.noegle)
                 AND NOT private.bogtekst_er_postnoegle(l.noegle)) THEN
     RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT';
   END IF;
 END $tillaeg_kraev_noegler$;
-REVOKE ALL ON FUNCTION private.tillaeg_kraev_noegler(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.tillaeg_kraev_noegler(bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Kontrollen af et tillægs batch, når den afsluttes: én gang for hele batchen, for en batch, der ikke afsluttes, kan ikke gemmes. Den læser skrivelisten, så
 -- den er uafhængig af, hvilken funktion der skrev; den ser ikke en skrivning, som fangsten var slået fra under.
@@ -92648,6 +92645,28 @@ OR (v_batch.expected_counts ? 'person_from_persona' AND (jsonb_typeof(v_batch.ex
   RETURN jsonb_build_object('batch_id',v_batch.id,'status','finalized','replayed',true,'person_id_map',v_person_id_map) || private.relation_batch_results(v_batch.id);
 END $$;
 
+CREATE OR REPLACE FUNCTION public.red_authorize_reimport(p_manifest_sha256 text,p_preview_sha256 text,p_database_identity text,p_source_id bigint,p_profile_id text,p_profile_sha256 text,p_expected_counts jsonb,p_authorized_elements jsonb,p_nonce uuid,p_expires_at timestamptz)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_id uuid; v_actor uuid;
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  IF public.narrative_record_contract_version()<>2 THEN RAISE EXCEPTION 'REIMPORT_NARRATIVE_RECORD_CONTRACT_REQUIRED'; END IF;
+  IF EXISTS(SELECT 1 FROM private.reimport_writer_profile WHERE source_id=p_source_id AND profile_id=p_profile_id AND profile_sha256 IS DISTINCT FROM p_profile_sha256) THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_PROFILE_HASH_INVALID';
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM private.reimport_writer_profile WHERE source_id=p_source_id AND profile_id=p_profile_id AND profile_sha256=p_profile_sha256 AND profile_sha256=private.reimport_canonical_json_sha256(writer_config)) THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_PROFILE_INVALID';
+  END IF;
+  IF p_manifest_sha256 !~ '^[0-9a-f]{64}$' OR p_preview_sha256 !~ '^[0-9a-f]{64}$' OR p_nonce IS NULL OR p_database_identity IS DISTINCT FROM jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text OR p_expires_at<=clock_timestamp() THEN RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID'; END IF;
+  PERFORM private.validate_reimport_authorization_payload(p_expected_counts,p_authorized_elements);
+  PERFORM private.lock_reimport_writer(p_source_id,p_profile_id);
+  v_actor:=private.require_reimport_writer_editor();
+  -- #883: elementets navn gemmes og kan ikke dækkes; begge veje til en autorisation går herigennem.
+  PERFORM private.tillaeg_kraev_noegler(p_source_id,p_authorized_elements);
+  INSERT INTO private.reimport_authorization(operation,manifest_sha256,preview_sha256,database_identity,source_id,profile_id,profile_sha256,expected_counts,authorized_elements,principal_id,nonce,expires_at) VALUES('reimport',p_manifest_sha256,p_preview_sha256,p_database_identity,p_source_id,p_profile_id,p_profile_sha256,p_expected_counts,p_authorized_elements,v_actor,p_nonce,p_expires_at) RETURNING id INTO v_id;
+  RETURN v_id;
+END $$;
+
 CREATE OR REPLACE FUNCTION public.red_authorize_import_reimport(
   p_manifest_sha256 text,p_preview_sha256 text,p_database_identity text,p_source_id bigint,p_profile_id text,
   p_profile_sha256 text,p_expected_counts jsonb,p_authorized_elements jsonb,p_nonce uuid,p_expires_at timestamptz,
@@ -92664,7 +92683,6 @@ BEGIN
   END IF;
   -- #883: i et tillæg er kun få operationer tilladt, og operationen tillaeg findes kun dér.
   PERFORM private.tillaeg_kraev_operationer(p_import_id,p_expected_counts);
-  PERFORM private.tillaeg_kraev_noegler(p_import_id,p_authorized_elements);
 
   -- B21: hash den originale UTF-8-tekst ved udstedelse. Manifestets indre hash forbliver L1a's replaynøgle.
   IF v_is_s3 IS DISTINCT FROM (p_manifest_text IS NOT NULL) THEN

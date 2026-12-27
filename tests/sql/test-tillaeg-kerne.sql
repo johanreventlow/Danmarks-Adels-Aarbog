@@ -788,7 +788,7 @@ END $art_bogtekst$;
 
 -- ---------- art_noegle: elementets form, og hvor den bruges ----------
 DO $art_noegle$
-DECLARE v_l uuid:=(SELECT id FROM private.creation_import WHERE import_key='ar-tillaeg'); n text; v text; f jsonb; p record; v_auth uuid; v_ny jsonb;
+DECLARE v_antal bigint; v_l uuid:=(SELECT id FROM private.creation_import WHERE import_key='ar-tillaeg'); n text; v text; f jsonb; p record; v_auth uuid; v_ny jsonb;
 BEGIN
   FOR n IN SELECT jsonb_array_elements_text(current_setting('ar.noegler')::jsonb->'gyldige') UNION ALL SELECT repeat('a',200) LOOP
     PERFORM pg_temp.ts_tjek('gyldig nøgle: '||n,private.tillaeg_element_led('tillaeg:proeve:'||n)=ARRAY['proeve',n]);
@@ -802,8 +802,16 @@ BEGIN
   -- Et navn og en dato kan have nøglens form. De afvises, når autorisationen udstedes, for den gemmer elementets navn. Fejlen nævner det ikke.
   FOR n IN SELECT jsonb_array_elements_text(current_setting('ar.noegler')::jsonb->'kun_serveren') LOOP
     PERFORM pg_temp.ts_tjek('formen kan ikke se det: '||n,private.tillaeg_element_led('tillaeg:proeve:'||n) IS NOT NULL);
-    v:=pg_temp.ts_fejl('navn som nøgle: '||n,format('SELECT pg_temp.ar_autoriser(%L,''{"tillaeg":2}'',%L,''x'')',v_l,jsonb_build_object('tillaeg:proeve:a','{}'::jsonb,'tillaeg:proeve:'||n,'{}'::jsonb)),'TILLAEG_NOEGLE_UKENDT');
-    PERFORM pg_temp.ts_tjek('fejlen nævner ikke nøglen',v='',v);
+    -- Begge veje: med importen og uden den. Ingen af dem må efterlade en række.
+    SELECT count(*) INTO v_antal FROM private.reimport_authorization;
+    FOR p IN SELECT u.uden FROM unnest(ARRAY[false,true]) u(uden) LOOP
+      v:=pg_temp.ts_fejl('navn som nøgle: '||n,format('SELECT pg_temp.ar_autoriser(%L,''{"tillaeg":2}'',%L,''x'',%L)',v_l,jsonb_build_object('tillaeg:proeve:a','{}'::jsonb,'tillaeg:proeve:'||n,'{}'::jsonb),p.uden),'TILLAEG_NOEGLE_UKENDT');
+      PERFORM pg_temp.ts_tjek('fejlen nævner ikke nøglen',v='',v);
+    END LOOP;
+    PERFORM pg_temp.ts_tjek('ingen ny autorisation',(SELECT count(*) FROM private.reimport_authorization)=v_antal
+      AND NOT EXISTS (SELECT 1 FROM private.reimport_authorization WHERE authorized_elements ? ('tillaeg:proeve:'||n)));
+    -- En autorisation uden tillægselementer er uændret, også når et element har et navn.
+    PERFORM pg_temp.ts_tjek('andre elementer prøves ikke',pg_temp.ar_autoriser(v_l,'{"person_creates":1}',jsonb_build_object('person-create:'||n,'{}'::jsonb),'x',true) IS NOT NULL);
   END LOOP;
   -- Er elementerne slet ikke et objekt, eller har et element ikke formen, svarer den fælles kontrol som før.
   FOR n IN SELECT unnest(ARRAY['[]','"a"','{"tillaeg:proeve:Zimbelord Kvastebro":{}}']) LOOP

@@ -5401,6 +5401,8 @@ BEGIN
   PERFORM private.validate_reimport_authorization_payload(p_expected_counts,p_authorized_elements);
   PERFORM private.lock_reimport_writer(p_source_id,p_profile_id);
   v_actor:=private.require_reimport_writer_editor();
+  -- #883: elementets navn gemmes og kan ikke dækkes; begge veje til en autorisation går herigennem.
+  PERFORM private.tillaeg_kraev_noegler(p_source_id,p_authorized_elements);
   INSERT INTO private.reimport_authorization(operation,manifest_sha256,preview_sha256,database_identity,source_id,profile_id,profile_sha256,expected_counts,authorized_elements,principal_id,nonce,expires_at) VALUES('reimport',p_manifest_sha256,p_preview_sha256,p_database_identity,p_source_id,p_profile_id,p_profile_sha256,p_expected_counts,p_authorized_elements,v_actor,p_nonce,p_expires_at) RETURNING id INTO v_id;
   RETURN v_id;
 END $$;
@@ -35541,7 +35543,6 @@ BEGIN
   END IF;
   -- #883: i et tillæg er kun få operationer tilladt, og operationen tillaeg findes kun dér.
   PERFORM private.tillaeg_kraev_operationer(p_import_id,p_expected_counts);
-  PERFORM private.tillaeg_kraev_noegler(p_import_id,p_authorized_elements);
 
   -- B21: hash den originale UTF-8-tekst ved udstedelse. Manifestets indre hash forbliver L1a's replaynøgle.
   IF v_is_s3 IS DISTINCT FROM (p_manifest_text IS NOT NULL) THEN
@@ -41518,24 +41519,21 @@ BEGIN
 END $tillaeg_kraev_operationer$;
 REVOKE ALL ON FUNCTION private.tillaeg_kraev_operationer(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
--- Nøglen i hvert trins element, når autorisationen for et tillæg udstedes: den gemmes i autorisationen, før trinnet slår den op, og formen alene kan også
--- bære et navn. Derfor er den et uuid eller en SHA-256 (evt. med #n), tillæggets egen importnøgle eller nøglen på en post eller en persona, der findes.
--- Fejlen nævner ikke nøglen. Personas og forslag er skrevet i forvejen: Forbered er sine egne, afsluttede transaktioner. Et element med ugyldig form afviser
--- private.validate_reimport_authorization_payload lige efter.
-CREATE OR REPLACE FUNCTION private.tillaeg_kraev_noegler(p_import_id uuid,p_elementer jsonb)
+-- Nøglen i hvert trins element, når en autorisation udstedes: den gemmes i autorisationen, før trinnet slår den op, og formen alene kan også bære et navn.
+-- Derfor er den et uuid eller en SHA-256 (evt. med #n), importnøglen på en import af samme kilde eller nøglen på en post eller en persona, der findes. Kaldes ét
+-- sted, i red_authorize_reimport, som begge veje går gennem; den kender ikke importen, så trinnet prøver selv, at en importnøgle er importens egen. Andre
+-- elementer prøves ikke. Fejlen nævner ikke nøglen. Personas og forslag er skrevet i forvejen: Forbered er sine egne, afsluttede transaktioner.
+CREATE OR REPLACE FUNCTION private.tillaeg_kraev_noegler(p_source_id bigint,p_elementer jsonb)
 RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_kraev_noegler$
-DECLARE v_import_key text;
 BEGIN
-  IF private.import_tillaeg_config(p_import_id) IS NULL OR jsonb_typeof(p_elementer) IS DISTINCT FROM 'object' THEN RETURN; END IF;
-  SELECT i.import_key INTO STRICT v_import_key FROM private.creation_import i WHERE i.id=p_import_id;
   IF EXISTS (SELECT 1 FROM jsonb_object_keys(p_elementer) k(element) CROSS JOIN LATERAL (SELECT (private.tillaeg_element_led(k.element))[2] AS noegle) l
-              WHERE l.noegle IS NOT NULL AND l.noegle<>v_import_key
-                AND l.noegle !~ '^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64})(#[0-9]{1,6})?$'
+              WHERE l.noegle IS NOT NULL AND l.noegle !~ '^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64})(#[0-9]{1,6})?$'
+                AND NOT EXISTS (SELECT 1 FROM private.creation_import i WHERE i.source_id=p_source_id AND i.import_key=l.noegle)
                 AND NOT private.bogtekst_er_postnoegle(l.noegle)) THEN
     RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT';
   END IF;
 END $tillaeg_kraev_noegler$;
-REVOKE ALL ON FUNCTION private.tillaeg_kraev_noegler(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.tillaeg_kraev_noegler(bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Kontrollen af et tillægs batch, når den afsluttes: én gang for hele batchen, for en batch, der ikke afsluttes, kan ikke gemmes. Den læser skrivelisten, så
 -- den er uafhængig af, hvilken funktion der skrev; den ser ikke en skrivning, som fangsten var slået fra under.
