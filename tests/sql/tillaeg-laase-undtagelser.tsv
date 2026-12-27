@@ -21,6 +21,11 @@
 2	private.decide_source_persona_identity	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
 2	private.decide_source_persona_identity	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
 2	private.decide_source_persona_identity	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
 2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
 2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
 2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
@@ -152,3 +157,6 @@
 
 # Accept indsætter i interpretation_observation. Triggerens narrative-lås ligger alene i haendelse-grenen.
 2	private.tillaeg_trin_accept	private.bogtekst_vaern_indsaet (trigger)	narrative	KEY SHARE	n.id=NEW.narrative_id
+
+# Læses kun i identitetskernen ved oprindelsen person_create; persontrinnet bruger konstanten import_regel.
+2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.person_create_receipt	UPDATE	person_id=p_canonical_person_id AND xact_id=pg_current_xact_id()

@@ -768,11 +768,41 @@ Bruges af listerne, hvis bogposter er nye; 7b's personas er bundet af grundlaget
   (`TILLAEG_PERSON_FREMMED`, `TILLAEG_PERSON_IKKE_AFDOED`). **Uden grundlag:** må være levende eller privat; `levende` og `privat` læses, men skrives aldrig,
   og der kræves intet dødsbevis. Alle senere trin kalder den.
 
-- [ ] Skriv `kendt_person`: hver fejlkode; en levende person kan bindes uden grundlag og ikke med; to personas i samme liste til samme person afvises
+- [x] Skriv `kendt_person`: hver fejlkode; en levende person kan bindes uden grundlag og ikke med; to personas i samme liste til samme person afvises
       (`TILLAEG_PERSON_DOBBELT`); en persona fra en anden import afvises; et tidligere »ikke samme person« respekteres;
       en posts nøgle i stedet for en personas giver `TILLAEG_NOEGLE_UKENDT`.
-- [ ] Skriv `kendt_person_synlighed`: `staged`, `levende`, `privat` og alle visningsfelter er uændrede; fejlteksten indeholder ikke navnet.
+- [x] Skriv `kendt_person_synlighed`: `staged`, `levende`, `privat` og alle visningsfelter er uændrede; fejlteksten indeholder ikke navnet.
 - [ ] Kør `-v gruppe=person`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: person (2)`, og de eksisterende identitetsprøver er grønne.
+
+**Præciseret i bygningen:**
+
+- Kun en persona, som tillægget selv har indsat, kan køres gennem persontrinnet. Et grundlags personaer er allerede bundet og bruges direkte af de senere trin.
+  Trinnet opretter kun version 1. Enhver tilstand, der ikke er en accepteret identitet på præcis den godkendte person, spærrer.
+- Identitetstabellerne har almindeligvis klassen `slettes`. Fangsten klassificerer de to første INSERT fra `tillaeg-kendt-person-v1` under persontrinnet som
+  `skelet`; den aktuelle række og hændelsen bliver begge stående gennem fortrydelse. Kørsel 2 kræver sin egen godkendelse og genbruger den uændrede identitet.
+- Autorisationen slår stadig personanøglen op. Persontrinnets hændelse og skriveliste bruger `tillaeg:person:<sha256>` af hele elementnøglen, og det fælles
+  replay-opslag bruger samme afledning. Identitetshændelsen har faste regelfelter og id'er, og aktørens id bruges også i navnefeltet. Fejl fra persontrinnet
+  gengiver kun en fast kode eller et fast trin med SQLSTATE. Der er fortsat tekniske tidsstempler i revisionskolonnerne.
+- Forlåsningen tager i P9 også tabellåsene til personaens omtaler, de to identitetstabeller og transaktionens eget koordinatmærke, alle med NOWAIT. Den
+  almindelige, udskudte genopbygning af koordinatcachen prøver stadig sin advisory-lås ved COMMIT. Personer, deres familier og medlemmer er allerede
+  dækket i P11–P12.
+
+Prøver, der bliver røde ved fjernelse af en kontrol:
+
+| Kontrol | Isoleret prøve |
+|---|---|
+| Udgivelsesbevis og godkendelse i den aktuelle kørsel | Gyldigt element uden låsekald, person før godkendelse og person først i kørsel 2 |
+| Personanøglen findes i kilden, og personaen er importens egen | Postnøgle, ukendt UUID, fremmed persona både med og uden accepteret identitet på det rigtige mål |
+| Payloadens lukkede form, type, heltal og område | Direkte kald med JSON-scalar/array og autoriserede objekter med manglende, ekstra, null, tekst, decimal eller for stort id |
+| Kortets mål, grundlag og pakkesum | Afvigende person-id, manglende kort, kort med forkert grundlag og kort fra anden pakke, ét indgreb ad gangen |
+| Personen findes, er udgivet, kanonisk og nævnt i beviset | Manglende person, kladde, eksplicit nævnt alias og gyldig person uden for målet. De to mål-opslag prøves også uden godkendelsens FK og målvagt |
+| Grundlagets ophav og dødsstatus | Afdød fra grundlaget kan bindes. Levende og uafklaret fra grundlaget samt afdød uden for grundlagets skriveliste afvises |
+| To personas på samme person eller to kort på samme persona | Hver dublet prøves i godkendelsen. I kørsel 2 prøves en dublet mod identiteten fra kørsel 1 med kun ét kort i det nye ark |
+| Gammel identitetsafgørelse | Tidligere »ikke samme«, accepteret på anden person, menneskelig accept på samme person og genbrug efter fortrydelse. Prøverne tæller hændelser |
+| Fælles regels oprindelse, status, version, batch og mærke | Direkte regelkald med ellers gyldigt bevis. Én ændring i hvert forsøg, inkl. batch i anden transaktion eller kørsel, hver af de to afslutningsmarkører og almindelig import |
+| Identitet og revisionsspor | Eksakte kvitteringer, intern genafspilning og fælles replay, aktørens id i navnefeltet, eksakt evidens, bevaret regelord, fejldetaljer og begge rækker som skelet før og efter kørsel 2 |
+| Låse og skriveomfang | `laas_optaget` holder hver af de nye tabellåse særskilt fra en anden forbindelse. Personprøven kører med 1 ms låsetid, sammenligner hele personrækken og måler 130 nye bindinger |
+| Migration og rettigheder | Upgrade-prøven sammenligner de fælles erstatninger med schema, kører blokken to gange og prøver persontrinnet på den opgraderede base. Verify kontrollerer funktionernes kroppe og EXECUTE |
 
 ### Opgave 8: Trinnet `faktum`
 

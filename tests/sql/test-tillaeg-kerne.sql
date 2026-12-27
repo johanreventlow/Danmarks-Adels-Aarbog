@@ -1,7 +1,7 @@
 -- Tillægskernen (#883, docs/superpowers/plans/2026-12-26-tillaegskerne.md). Kør fra repo-roden:
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillaeg-kerne.sql
 -- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
--- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) og godkendelse (opgave 6).
+-- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) og person (opgave 7).
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -10,8 +10,10 @@
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe' IN ('art','udgivelse','godkendelse') AS g_art_faelles \gset
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person,
+  :'gruppe' IN ('godkendelse','person') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
+  :'gruppe' IN ('art','udgivelse','godkendelse','person') AS g_art_faelles \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -600,8 +602,7 @@ INSERT INTO private.source_persona(source_id,persona_key,created_run_id)
 SELECT s.source_id,k,s.created_run_id FROM (SELECT * FROM private.source_persona WHERE source_id=-990061 LIMIT 1) s
   CROSS JOIN unnest(ARRAY['a','b','en-anden','source_record_occurrence','source_observation','source_observation_text','source_mention','source_persona']) k;
 
-\if :g_godkendelse
-\else
+\if :g_proevetrin
 -- Et prøvetrin: skriver, hvad payloaden beder om, og kvitterer uden payloadens ord. Trinnene selv kommer i opgave 6-9.
 CREATE FUNCTION private.tillaeg_trin_proeve(p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
@@ -1572,6 +1573,10 @@ BEGIN
       ('P7','DO $x$ BEGIN PERFORM 1 FROM public.change_set LIMIT 1; END $x$'),
       ('P7','DO $x$ BEGIN PERFORM public.begin_change_set(''ud-proeve'',''Opdigtet gemning''); END $x$'),
       ('P8','DO $x$ BEGIN PERFORM pg_advisory_xact_lock(hashtextextended(''daa-identity-candidates:-990061'',0)); END $x$'),
+      ('P9','LOCK TABLE private.source_persona_mention IN ACCESS EXCLUSIVE MODE'),
+      ('P9','LOCK TABLE private.source_persona_identity IN SHARE MODE'),
+      ('P9','LOCK TABLE private.source_persona_identity_event IN SHARE MODE'),
+      ('P9','LOCK TABLE private.koordinat_foraeldet IN SHARE MODE'),
       ('P9','DO $x$ BEGIN PERFORM 1 FROM private.interpretation WHERE source_id=-990061 ORDER BY id LIMIT 1 FOR UPDATE; END $x$'),
       ('P9','DO $x$ BEGIN PERFORM 1 FROM private.source_record_placement p JOIN private.source_record s ON s.id=p.source_record_id
              WHERE s.source_id=-990061 ORDER BY p.id LIMIT 1 FOR UPDATE OF p; END $x$'),
@@ -1980,6 +1985,49 @@ ROLLBACK;
 \echo 'OK tillaeg-kerne: udgivelse (8)'
 \endif
 
+\if :g_ark_faelles
+CREATE FUNCTION pg_temp.tg_aabn(p_import uuid,p_elementer jsonb,p_tryk text,p_taelling text DEFAULT 'tillaeg') RETURNS uuid
+LANGUAGE sql AS $$
+  SELECT public.red_begin_import_batch(p_import,pg_temp.ar_autoriser(p_import,
+    jsonb_build_object(p_taelling,(SELECT count(*) FROM jsonb_object_keys(p_elementer))),p_elementer,p_tryk),
+    pg_temp.ft_m(p_tryk),pg_temp.ft_p(p_tryk))
+$$;
+CREATE FUNCTION pg_temp.tg_maal() RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT pg_temp.tl_maal()||jsonb_build_object('fortolkninger',ARRAY(
+    SELECT DISTINCT i.interpretation_key::text COLLATE "C" FROM private.interpretation i WHERE i.source_id=-990061 ORDER BY 1))
+$$;
+CREATE FUNCTION pg_temp.tg_ark(p_import uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_object('ark_sha256',repeat('a',64),'tilstand_sha256',private.tillaeg_tilstand(pg_temp.tg_maal(),p_import)->>'samlet',
+    'afgoerelse_sha256',repeat('b',64),'antal','{"person.title":1,"event.marriage":1}'::jsonb,
+    'vielser_i_kilden',1,'personer','[]'::jsonb,'dispositioner','[]'::jsonb)
+$$;
+CREATE FUNCTION pg_temp.tg_disp(p_forslag jsonb,p_predikat text,p_grund text DEFAULT 'afvist') RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_object('noegle',private.import_vielse_noegle((p_forslag->>'id')::uuid),'praedikat',p_predikat,'grund',p_grund)
+$$;
+CREATE FUNCTION pg_temp.tg_accept(p_key uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_object('version',i.version,'value_sha256',private.reimport_canonical_json_sha256(i.value))
+  FROM private.interpretation_current i WHERE i.interpretation_key=p_key
+$$;
+CREATE FUNCTION pg_temp.tg_feel(p_batch uuid,p_element text,p_payload jsonb,p_kode text,p_uden_detail boolean DEFAULT false) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE v_detail text;
+BEGIN
+  v_detail:=pg_temp.ts_fejl(p_kode,format('SELECT public.red_apply_reimport_tillaeg(%L,%L,%L)',p_batch,p_element,p_payload),p_kode);
+  PERFORM pg_temp.ts_tjek('sikker fejldetalje',coalesce(v_detail,'') !~* 'prøvespire|prydvogter|1713|malurthøj'
+    AND (NOT p_uden_detail OR coalesce(v_detail,'')=''));
+END $$;
+CREATE FUNCTION pg_temp.tg_overgang(p_import uuid,p_op text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_batch uuid; v_el text:='import-'||p_op||':'||(SELECT import_key FROM private.creation_import WHERE id=p_import);
+  v jsonb:=pg_temp.ft_overgang_vaerdi(p_import); v_tryk text:=p_op||':'||gen_random_uuid();
+  v_p text:=CASE WHEN p_op='reverse' THEN public.red_fortryd_import_preview(p_import)->>'preview_sha256' ELSE pg_temp.ft_p(v_tryk) END;
+BEGIN
+  v_batch:=public.red_begin_import_overgang(p_import,pg_temp.ar_autoriser(p_import,jsonb_build_object('import_'||p_op,1),jsonb_build_object(v_el,v),
+    v_tryk,false,v_p),pg_temp.ft_m(v_tryk),v_p);
+  EXECUTE format('SELECT public.red_apply_reimport_import_%s($1,$2,$3)',p_op) USING v_batch,v_el,v;
+  PERFORM public.red_finalize_import_batch(v_batch);
+END $$;
+\endif
+
 \if :g_godkendelse
 -- Fixturen bruger rigtige importer og batches. Kun S3's skrivninger simuleres som i accept-fixturen.
 CREATE TEMP TABLE tg AS
@@ -2021,12 +2069,6 @@ SELECT pg_temp.ar_profil('tg-ny',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillae
 INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (-990061,'opdigtet kilde til prøverne');
 SELECT pg_temp.ar_import('tg-grund','tg-grund'),pg_temp.ar_import('tg-ny','tg-ny'),pg_temp.ar_import('tg-uden','tg-uden') \g /dev/null
 
-CREATE FUNCTION pg_temp.tg_aabn(p_import uuid,p_elementer jsonb,p_tryk text,p_taelling text DEFAULT 'tillaeg') RETURNS uuid
-LANGUAGE sql AS $$
-  SELECT public.red_begin_import_batch(p_import,pg_temp.ar_autoriser(p_import,
-    jsonb_build_object(p_taelling,(SELECT count(*) FROM jsonb_object_keys(p_elementer))),p_elementer,p_tryk),
-    pg_temp.ft_m(p_tryk),pg_temp.ft_p(p_tryk))
-$$;
 -- Prøv S3-batchvalg med to manifester og en afsluttet batch uden forslagsnøglen.
 CREATE TEMP TABLE tg_nye_batches(id uuid PRIMARY KEY,manifest text);
 DO $$
@@ -2046,30 +2088,6 @@ BEGIN
     END IF;
     IF n<3 THEN INSERT INTO tg_nye_batches VALUES (b,pg_temp.ft_m('tg-s3-'||n)); END IF;
   END LOOP;
-END $$;
-CREATE FUNCTION pg_temp.tg_maal() RETURNS jsonb LANGUAGE sql STABLE AS $$
-  SELECT pg_temp.tl_maal()||jsonb_build_object('fortolkninger',ARRAY(
-    SELECT DISTINCT i.interpretation_key::text COLLATE "C" FROM private.interpretation i WHERE i.source_id=-990061 ORDER BY 1))
-$$;
-CREATE FUNCTION pg_temp.tg_ark(p_import uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
-  SELECT jsonb_build_object('ark_sha256',repeat('a',64),'tilstand_sha256',private.tillaeg_tilstand(pg_temp.tg_maal(),p_import)->>'samlet',
-    'afgoerelse_sha256',repeat('b',64),'antal','{"person.title":1,"event.marriage":1}'::jsonb,
-    'vielser_i_kilden',1,'personer','[]'::jsonb,'dispositioner','[]'::jsonb)
-$$;
-CREATE FUNCTION pg_temp.tg_disp(p_forslag jsonb,p_predikat text,p_grund text DEFAULT 'afvist') RETURNS jsonb LANGUAGE sql STABLE AS $$
-  SELECT jsonb_build_object('noegle',private.import_vielse_noegle((p_forslag->>'id')::uuid),'praedikat',p_predikat,'grund',p_grund)
-$$;
-CREATE FUNCTION pg_temp.tg_accept(p_key uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
-  SELECT jsonb_build_object('version',i.version,'value_sha256',private.reimport_canonical_json_sha256(i.value))
-  FROM private.interpretation_current i WHERE i.interpretation_key=p_key
-$$;
-CREATE FUNCTION pg_temp.tg_feel(p_batch uuid,p_element text,p_payload jsonb,p_kode text,p_uden_detail boolean DEFAULT false) RETURNS void
-LANGUAGE plpgsql AS $$
-DECLARE v_detail text;
-BEGIN
-  v_detail:=pg_temp.ts_fejl(p_kode,format('SELECT public.red_apply_reimport_tillaeg(%L,%L,%L)',p_batch,p_element,p_payload),p_kode);
-  PERFORM pg_temp.ts_tjek('sikker fejldetalje',coalesce(v_detail,'') !~* 'prøvespire|prydvogter|1713|malurthøj'
-    AND (NOT p_uden_detail OR coalesce(v_detail,'')=''));
 END $$;
 COMMIT;
 SET request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
@@ -2320,16 +2338,6 @@ END $$;
 ROLLBACK;
 
 -- En hel tur med ny bogtekst: udgiv, fortryd, genåbn og udgiv igen. Forslagene fra den første kørsel er også grundlaget i den næste.
-CREATE FUNCTION pg_temp.tg_overgang(p_import uuid,p_op text) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE v_batch uuid; v_el text:='import-'||p_op||':'||(SELECT import_key FROM private.creation_import WHERE id=p_import);
-  v jsonb:=pg_temp.ft_overgang_vaerdi(p_import); v_tryk text:=p_op||':'||gen_random_uuid();
-  v_p text:=CASE WHEN p_op='reverse' THEN public.red_fortryd_import_preview(p_import)->>'preview_sha256' ELSE pg_temp.ft_p(v_tryk) END;
-BEGIN
-  v_batch:=public.red_begin_import_overgang(p_import,pg_temp.ar_autoriser(p_import,jsonb_build_object('import_'||p_op,1),jsonb_build_object(v_el,v),
-    v_tryk,false,v_p),pg_temp.ft_m(v_tryk),v_p);
-  EXECUTE format('SELECT public.red_apply_reimport_import_%s($1,$2,$3)',p_op) USING v_batch,v_el,v;
-  PERFORM public.red_finalize_import_batch(v_batch);
-END $$;
 CREATE FUNCTION pg_temp.tg_afvis_alt(p_batches uuid[]) RETURNS jsonb LANGUAGE sql AS $$
   SELECT pg_temp.tg_ark(i.id)||jsonb_build_object('antal',jsonb_build_object('person.title',count(f.id),'event.marriage',0),'vielser_i_kilden',0,
     'dispositioner',jsonb_agg(jsonb_build_object('noegle',private.import_vielse_noegle(f.id),'praedikat',f.predicate,'grund','afvist')))
@@ -2387,4 +2395,386 @@ BEGIN
 END $$;
 COMMIT;
 \echo 'OK tillaeg-kerne: godkendelse (17)'
+\endif
+
+-- ===== person (opgave 7) =====
+\if :g_person
+CREATE TEMP TABLE tp AS SELECT pg_temp.accept_post(9707) AS post, NULL::jsonb AS forslag, NULL::jsonb AS grundforslag;
+INSERT INTO private.source_record(source_id,record_key,record_kind,created_run_id)
+SELECT -990061,'tp-kun-post','person_post',(post->>'run')::uuid FROM tp;
+SELECT pg_temp.ar_profil('tp-ny',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['person.title']))) \g /dev/null
+SELECT pg_temp.ar_profil('tp-grund',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(import_key,'ny',ARRAY['person.title'])))
+FROM private.creation_import WHERE id=current_setting('tl.import')::uuid \g /dev/null
+INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (-990061,'opdigtet kilde til personprøverne');
+SELECT pg_temp.ar_import('tp-ny','tp-ny'),pg_temp.ar_import('tp-grund','tp-grund'),pg_temp.ar_import('tp-fremmed','ar-uden') \g /dev/null
+
+CREATE FUNCTION pg_temp.tp_id(p_import text) RETURNS uuid LANGUAGE sql STABLE AS $$
+  SELECT id FROM private.creation_import WHERE import_key=p_import
+$$;
+CREATE FUNCTION pg_temp.tp_persona(p_noegle text) RETURNS uuid LANGUAGE sql STABLE AS $$
+  SELECT id FROM private.source_persona WHERE source_id=-990061 AND persona_key=p_noegle
+$$;
+-- Boglagene simuleres under rigtig fangst. Der er særskilte personaer til hver kontrol, så en afvisning ikke kan dække den næste.
+CREATE FUNCTION pg_temp.tp_personaer(p_import text,p_noegler text[]) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE b uuid:=pg_temp.tg_aabn(pg_temp.tp_id(p_import),'{}',p_import||'-personaer','source_evidence');
+BEGIN
+  WITH nye AS (
+    INSERT INTO private.source_persona(source_id,persona_key,created_run_id)
+    SELECT -990061,n,(tp.post->>'run')::uuid FROM tp CROSS JOIN unnest(p_noegler) n
+    RETURNING id
+  )
+  INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+  SELECT nye.id,m.mention_id,'primary',1 FROM nye CROSS JOIN tp
+  JOIN private.source_persona_mention m ON m.persona_id=(tp.post->>'principal')::uuid;
+  PERFORM public.red_finalize_import_batch(b);
+END $$;
+SELECT pg_temp.tp_personaer('tp-ny',
+  ARRAY['tp-levende','tp-afvist','tp-andet-maal','tp-kladde','tp-alias','tp-ude','tp-uden-kort']
+  ||ARRAY(SELECT 'tp-maaling-'||n FROM generate_series(1,130) n)) \g /dev/null
+SELECT pg_temp.tp_personaer('tp-grund',ARRAY['tp-g-dod','tp-g-levende','tp-g-fremmed','tp-g-uafklaret']) \g /dev/null
+SELECT pg_temp.tp_personaer('tp-fremmed',ARRAY['tp-fremmed','tp-fremmed-bundet']) \g /dev/null
+
+-- En faktisk S3-autorisation med indre sum og manifesttekst. Selve forslagsskriveren simuleres som i accept-fixturen.
+CREATE FUNCTION pg_temp.tp_s3(p_import text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tp_id(p_import); w private.reimport_writer_profile%ROWTYPE; b uuid; a uuid;
+  m jsonb; h text; v text:=pg_temp.ft_p('tp-s3-'||p_import); f jsonb;
+  c constant jsonb:='{"person_creates":0,"source_evidence":0,"interpretation_proposals":0}';
+BEGIN
+  SELECT * INTO STRICT w FROM private.reimport_writer_profile WHERE source_id=-990061 AND profile_id=p_import;
+  m:=jsonb_build_object('source',jsonb_build_object('id',w.source_id,'profile_id',w.profile_id,'profile_sha256',w.profile_sha256),
+    'import',jsonb_build_object('id',i,'package_sha256',repeat('c',64)),'operations','[]'::jsonb,
+    'operationsklasse','skelet','expected_counts',c||'{"canonical_delta":0}','provenance',jsonb_build_object('fixture','tp-s3-'||p_import));
+  h:=private.reimport_canonical_json_sha256(m);
+  a:=public.red_authorize_import_reimport(h,v,jsonb_build_object('database_name',current_database(),
+    'system_identifier',(pg_control_system()).system_identifier::text)::text,w.source_id,w.profile_id,w.profile_sha256,c,'{}',
+    gen_random_uuid(),clock_timestamp()+interval '5 minutes',i,'{"operationsklasse":"skelet"}',
+    jsonb_pretty(m||jsonb_build_object('manifest_content_sha256',h))||E'\n');
+  b:=public.red_begin_import_batch(i,a,h,v);
+  f:=pg_temp.accept_forslag((SELECT post FROM tp),'person.title','property','{"raw":"Kvastvogter Zimbelrot"}');
+  PERFORM public.red_finalize_import_batch(b);
+  RETURN f;
+END $$;
+UPDATE tp SET forslag=pg_temp.tp_s3('tp-ny'),grundforslag=pg_temp.tp_s3('tp-grund');
+
+INSERT INTO public.person(id,staged,levende,privat)
+SELECT -98000-n,n=131,false,true FROM generate_series(1,131) n;
+UPDATE public.person SET privat=true WHERE id=pg_temp.tl('tl-eva');
+-- Kun dødsgrundlaget er forskelligt fra den positive grundlagsprøve. Personerne er stadig på grundlagets skriveliste.
+UPDATE public.person SET levende=true WHERE id=pg_temp.tl('tl-hustru');
+UPDATE public.person SET levende=NULL WHERE id=pg_temp.tl('tl-c1');
+SELECT private.decide_source_persona_identity(pg_temp.tp_persona('tp-afvist'),NULL,0,'rejected',
+  '{"basis":"human_sheet","action":"different"}','human'),
+  private.decide_source_persona_identity(pg_temp.tp_persona('tp-andet-maal'),pg_temp.tl('tl-finn'),0,'accepted',
+  '{"basis":"human_sheet"}','human'),
+  private.decide_source_persona_identity(pg_temp.tp_persona('tp-fremmed-bundet'),pg_temp.tl('tl-gro'),0,'accepted',
+  '{"basis":"human_sheet"}','human') \g /dev/null
+-- De ældre fixturhjælpere indsætter en tilstand uden hændelse. Opret også dens modstykke før COMMIT.
+INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
+SELECT s.source_persona_id,s.canonical_person_id,s.decision_status,s.version,s.evidence,s.decided_by,s.decided_by_name,s.decided_at
+FROM private.source_persona_identity s
+WHERE NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event e WHERE e.source_persona_id=s.source_persona_id);
+CREATE TEMP TABLE tp_foer AS
+SELECT id,to_jsonb(p) AS raekke FROM public.person p WHERE id=pg_temp.tl('tl-eva') OR id BETWEEN -98131 AND -98001;
+
+CREATE FUNCTION pg_temp.tp_maal() RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT pg_temp.tg_maal()||jsonb_build_object('personer',ARRAY(
+    SELECT DISTINCT id FROM (
+      SELECT x::bigint AS id FROM jsonb_array_elements_text(pg_temp.tl_maal()->'personer') x
+      UNION ALL SELECT id FROM tp_foer
+      UNION ALL SELECT pg_temp.tl('tl-alias')
+    ) q ORDER BY id))
+$$;
+CREATE FUNCTION pg_temp.tp_kort(p_noegle text,p_person bigint) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object('persona_key',p_noegle,'person_id',p_person)
+$$;
+CREATE FUNCTION pg_temp.tp_ark(p_import uuid,p_kort jsonb) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT pg_temp.tg_ark(p_import)||jsonb_build_object('personer',p_kort,'antal','{"person.title":1}'::jsonb,'vielser_i_kilden',NULL,
+    'tilstand_sha256',private.tillaeg_tilstand(pg_temp.tp_maal(),p_import)->>'samlet',
+    'dispositioner',jsonb_build_array(pg_temp.tg_disp(
+      CASE WHEN p_import=pg_temp.tp_id('tp-grund') THEN grundforslag ELSE forslag END,'person.title'))) FROM tp
+$$;
+-- Hvert forsøg har sin egen godkendelse. Rul forsøget tilbage, også når fejlen først skal komme fra persontrinnet.
+CREATE FUNCTION pg_temp.tp_afvis(p_import text,p_noegle text,p_person bigint,p_kort jsonb,p_kode text,
+  p_payload jsonb DEFAULT NULL,p_foerst boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tp_id(p_import); g text:='tillaeg:godkendelse:'||p_import; n text:='tillaeg:person:'||p_noegle;
+  ark jsonb:=pg_temp.tp_ark(i,p_kort); a jsonb:=coalesce(p_payload,jsonb_build_object('person_id',p_person)); b uuid;
+  v_besked text; v_detail text; v_hint text;
+BEGIN
+  BEGIN
+    b:=pg_temp.tg_aabn(i,jsonb_build_object(g,ark,n,a),'tp-afvis-'||gen_random_uuid());
+    IF NOT p_foerst THEN PERFORM public.red_apply_reimport_tillaeg(b,g,ark); END IF;
+    PERFORM public.red_apply_reimport_tillaeg(b,n,a);
+    RAISE EXCEPTION 'PERSONPRØVE_MANGLER_AFVISNING';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_besked=MESSAGE_TEXT,v_detail=PG_EXCEPTION_DETAIL,v_hint=PG_EXCEPTION_HINT;
+  END;
+  PERFORM pg_temp.ts_tjek(p_kode,v_besked=p_kode,v_besked);
+  PERFORM pg_temp.ts_tjek('sikker fejltekst',coalesce(v_detail,'')||coalesce(v_hint,'')='' OR
+    (p_kode='TILLAEG_PERSON_DOBBELT' AND v_detail='element='||g));
+END $$;
+COMMIT;
+SET request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
+
+-- Samme gyldige element kan ikke skrives i en forberedelsestransaktion uden udgivelsesbevis.
+BEGIN;
+DO $$
+DECLARE i uuid:=pg_temp.tp_id('tp-ny'); h jsonb:=jsonb_build_object('person_id',pg_temp.tl('tl-eva')); b uuid;
+BEGIN
+  b:=pg_temp.tg_aabn(i,jsonb_build_object('tillaeg:person:tp-levende',h),'tp-uden-laas');
+  PERFORM pg_temp.tg_feel(b,'tillaeg:person:tp-levende',h,'TILLAEG_UDEN_LAAS',true);
+END $$;
+ROLLBACK;
+
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tp_id('tp-ny'),'udgiv',pg_temp.tp_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+DO $$
+DECLARE k bigint:=pg_temp.tl('tl-eva'); a jsonb:=jsonb_build_array(pg_temp.tp_kort('tp-levende',k));
+  i uuid:=pg_temp.tp_id('tp-ny'); b uuid; e jsonb; g constant text:='tillaeg:godkendelse:tp-ny';
+  p constant text:='tillaeg:person:tp-levende'; h jsonb:=jsonb_build_object('person_id',k); ark jsonb:=pg_temp.tp_ark(i,a);
+  pid uuid:=pg_temp.tp_persona('tp-levende'); ev jsonb; r record; kald text; fejlnavn text;
+BEGIN
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-levende',k,a,'TILLAEG_GODKENDELSE_FOERST',p_foerst=>true);
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-levende',pg_temp.tl('tl-finn'),a,'TILLAEG_PERSON_AFVIGER');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-uden-kort',k,'[]','TILLAEG_PERSON_AFVIGER');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-andet-maal',k,jsonb_build_array(pg_temp.tp_kort('tp-andet-maal',k)),'TILLAEG_PERSON_AFVIGER');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-afvist',k,jsonb_build_array(pg_temp.tp_kort('tp-afvist',k)),'TILLAEG_PERSON_AFGJORT');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-fremmed',k,jsonb_build_array(pg_temp.tp_kort('tp-fremmed',k)),'TILLAEG_PERSONA_FREMMED');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-kladde',-98131,jsonb_build_array(pg_temp.tp_kort('tp-kladde',-98131)),'TILLAEG_PERSON_UKENDT');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-alias',pg_temp.tl('tl-alias'),jsonb_build_array(pg_temp.tp_kort('tp-alias',pg_temp.tl('tl-alias'))),'TILLAEG_PERSON_ALIAS');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-levende',k,a||jsonb_build_array(pg_temp.tp_kort('tp-ude',k)),'TILLAEG_PERSON_DOBBELT');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-levende',k,a||jsonb_build_array(pg_temp.tp_kort('tp-levende',pg_temp.tl('tl-finn'))),'TILLAEG_PERSON_DOBBELT');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-kun-post',k,a,'TILLAEG_NOEGLE_UKENDT');
+  PERFORM pg_temp.tp_afvis('tp-ny','tp-fremmed-bundet',pg_temp.tl('tl-gro'),
+    jsonb_build_array(pg_temp.tp_kort('tp-fremmed-bundet',pg_temp.tl('tl-gro'))),'TILLAEG_PERSONA_FREMMED');
+  PERFORM pg_temp.tp_afvis('tp-ny',gen_random_uuid()::text,k,a,'TILLAEG_NOEGLE_UKENDT');
+  FOR e IN SELECT jsonb_array_elements(jsonb_build_array('{}'::jsonb,'{"person_id":null}'::jsonb,
+       '{"person_id":1.5}'::jsonb,'{"person_id":9223372036854775808}'::jsonb,
+       '{"person_id":"Zimbelrot 13.4.1795"}'::jsonb,h||'{"navn":"Zimbelrot"}'::jsonb)) LOOP
+    PERFORM pg_temp.tp_afvis('tp-ny','tp-levende',k,a,'TILLAEG_PERSON_PAYLOAD_UGYLDIG',e);
+  END LOOP;
+  b:=pg_temp.tg_aabn(i,jsonb_build_object(g,ark,p,h),'tp-isoleret');
+  PERFORM public.red_apply_reimport_tillaeg(b,g,ark);
+  FOR e IN SELECT jsonb_array_elements('[null,[],"Zimbelrot"]') LOOP
+    PERFORM pg_temp.ts_fejl('intern payloadform',
+      format('SELECT private.tillaeg_trin_person(i,b,%L,%L) FROM private.creation_import i,private.reimport_batch b WHERE i.id=%L AND b.id=%L',
+        'tp-levende',e,i,b),'TILLAEG_PERSON_PAYLOAD_UGYLDIG');
+  END LOOP;
+  -- Isolér den fælles regel fra dispatch. Så længe elementmærket mangler, fejler den også med gyldig evidens.
+  ev:=jsonb_build_object('rule','tillaeg-kendt-person-v1','rule_version',1,'batch_id',b);
+  kald:='SELECT private.check_import_regel(%L,%L,%L,%L,%L)';
+  PERFORM pg_temp.ts_fejl('regel uden persontrinnets mærke',format(kald,pid,k,0,'accepted',ev),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM set_config('app.creation_import_element',private.tillaeg_event_element(p),true);
+  PERFORM private.check_import_regel(pid,k,0,'accepted',ev);
+  PERFORM pg_temp.ts_fejl('regel med ukendt persona',format(kald,gen_random_uuid(),k,0,'accepted',ev),'TILLAEG_NOEGLE_UKENDT');
+  FOR r IN SELECT * FROM (VALUES
+    ('forkert version',1,'accepted',k,ev),('manglende version',NULL,'accepted',k,ev),
+    ('forkert afgørelse',0,'rejected',k,ev),('forkert regel',0,'accepted',k,ev||'{"rule":"opdigtet-regel-v1"}'),
+    ('manglende mål',0,'accepted',NULL,ev),('forkert regelversion',0,'accepted',k,ev||'{"rule_version":2}'),
+    ('fri evidens',0,'accepted',k,ev||'{"tekst":"Zimbelrot"}'),
+    ('ugyldig batchtype',0,'accepted',k,ev||'{"batch_id":"Zimbelrot"}'),
+    ('anden batch',0,'accepted',k,ev||jsonb_build_object('batch_id',gen_random_uuid()))
+  ) x(navn,version,status,person,evidens) LOOP
+    PERFORM pg_temp.ts_fejl(r.navn,format(kald,pid,r.person,r.version,r.status,r.evidens),'IMPORT_REGEL_ORIGIN_INVALID');
+  END LOOP;
+  FOR r IN SELECT * FROM (VALUES
+    ('batch startet i andet xid',format('UPDATE private.creation_import_batch SET begin_xid=%L WHERE batch_id=%L','42',b),'IMPORT_REGEL_ORIGIN_INVALID'),
+    ('batch finaliseret i importen',format('UPDATE private.creation_import_batch SET import_finaliseret=true WHERE batch_id=%L',b),'IMPORT_REGEL_ORIGIN_INVALID'),
+    ('batch lukket i reimport',format('UPDATE private.reimport_batch SET status=%L WHERE id=%L','finalized',b),'IMPORT_REGEL_ORIGIN_INVALID'),
+    ('batch fra anden kørsel',format('UPDATE private.creation_import_batch SET koersel=2 WHERE batch_id=%L',b),'IMPORT_REGEL_ORIGIN_INVALID'),
+    ('kort fra anden pakke',format('UPDATE private.creation_import_disposition SET pakke_sha256=%L WHERE import_id=%L AND art=%L',repeat('d',64),i,'identitet'),'TILLAEG_PERSON_AFVIGER'),
+    ('kort med forkert grundlag',format('UPDATE private.creation_import_disposition SET vaerdi=%L WHERE import_id=%L AND art=%L',
+      '{"grundlag":"kort_samme"}',i,'identitet'),'TILLAEG_PERSON_AFVIGER')
+  ) x(navn,sql,kode) LOOP
+    BEGIN
+      -- Opdigtet drift i præcis én præmis. Fangsten ville ellers selv standse en lukket batch før reglen nås.
+      PERFORM set_config('session_replication_role','replica',true);
+      EXECUTE r.sql;
+      PERFORM set_config('session_replication_role','origin',true);
+      PERFORM private.check_import_regel(pid,k,0,'accepted',ev);
+      RAISE EXCEPTION 'PERSONPRØVE_MANGLER_AFVISNING';
+    EXCEPTION WHEN OTHERS THEN fejlnavn:=SQLERRM;
+    END;
+    PERFORM pg_temp.ts_tjek(r.navn,fejlnavn=r.kode,fejlnavn);
+  END LOOP;
+  PERFORM set_config('app.creation_import_element','',true);
+  -- Direkte målkontrol er uafhængig af godkendelsens FK og målkontrol.
+  PERFORM pg_temp.ts_fejl('person mangler',format('SELECT private.tillaeg_person_ok(%L,-9223372036854775808)',i),'TILLAEG_PERSON_UKENDT');
+  PERFORM pg_temp.ts_fejl('person uden for bevisets mål',format('SELECT private.tillaeg_person_ok(%L,%s)',i,pg_temp.tl('tl-ude')),'TILLAEG_UDEN_FOR_MAAL');
+  PERFORM pg_temp.ts_tjek('afvisningerne bevarer identiteterne',
+    (SELECT count(*)=2 FROM private.source_persona_identity_event WHERE source_persona_id IN
+      (pg_temp.tp_persona('tp-afvist'),pg_temp.tp_persona('tp-andet-maal')))
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=pg_temp.tp_persona('tp-levende')));
+END $$;
+ROLLBACK;
+
+-- I en almindelig import kan det nye regelnavn heller ikke bruges gennem den fælles kerne.
+BEGIN;
+DO $$
+DECLARE i uuid:=pg_temp.tp_id('tp-fremmed'); b uuid; e jsonb; p uuid:=pg_temp.tp_persona('tp-fremmed');
+BEGIN
+  b:=pg_temp.tg_aabn(i,'{}','tp-regel-almindelig','source_evidence');
+  e:=jsonb_build_object('rule','tillaeg-kendt-person-v1','rule_version',1,'batch_id',b);
+  PERFORM set_config('app.creation_import_element',private.tillaeg_event_element('tillaeg:person:tp-fremmed'),true);
+  PERFORM pg_temp.ts_fejl('regel i almindelig import',
+    format('SELECT private.check_import_regel(%L,%L,0,%L,%L)',p,pg_temp.tl('tl-eva'),'accepted',e),'IMPORT_REGEL_ORIGIN_INVALID');
+END $$;
+ROLLBACK;
+
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tp_id('tp-grund'),'udgiv',pg_temp.tp_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+DO $$
+DECLARE i uuid:=pg_temp.tp_id('tp-grund'); b uuid; ark jsonb; h jsonb; p bigint:=pg_temp.tl('tl-fm-a');
+  g constant text:='tillaeg:godkendelse:tp-grund'; e constant text:='tillaeg:person:tp-g-dod';
+BEGIN
+  PERFORM pg_temp.tp_afvis('tp-grund','tp-g-levende',pg_temp.tl('tl-hustru'),
+    jsonb_build_array(pg_temp.tp_kort('tp-g-levende',pg_temp.tl('tl-hustru'))),'TILLAEG_PERSON_IKKE_AFDOED');
+  PERFORM pg_temp.tp_afvis('tp-grund','tp-g-uafklaret',pg_temp.tl('tl-c1'),
+    jsonb_build_array(pg_temp.tp_kort('tp-g-uafklaret',pg_temp.tl('tl-c1'))),'TILLAEG_PERSON_IKKE_AFDOED');
+  PERFORM pg_temp.tp_afvis('tp-grund','tp-g-fremmed',-98001,
+    jsonb_build_array(pg_temp.tp_kort('tp-g-fremmed',-98001)),'TILLAEG_PERSON_FREMMED');
+  ark:=pg_temp.tp_ark(i,jsonb_build_array(pg_temp.tp_kort('tp-g-dod',p)));
+  h:=jsonb_build_object('person_id',p);
+  b:=pg_temp.tg_aabn(i,jsonb_build_object(g,ark,e,h),'tp-grund-positiv');
+  PERFORM public.red_apply_reimport_tillaeg(b,g,ark);
+  PERFORM pg_temp.ts_tjek('kan binde grundlagets afdøde person',public.red_apply_reimport_tillaeg(b,e,h)->>'status'='skrevet');
+  PERFORM public.red_finalize_import_batch(b);
+END $$;
+ROLLBACK;
+
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tp_id('tp-ny'),'udgiv',pg_temp.tp_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+DO $$
+DECLARE i uuid:=pg_temp.tp_id('tp-ny'); k bigint:=pg_temp.tl('tl-finn'); b uuid;
+  a jsonb:=pg_temp.tp_ark(i,jsonb_build_array(pg_temp.tp_kort('tp-andet-maal',k))); h jsonb:=jsonb_build_object('person_id',k);
+  g constant text:='tillaeg:godkendelse:tp-ny'; p constant text:='tillaeg:person:tp-andet-maal';
+BEGIN
+  b:=pg_temp.tg_aabn(i,jsonb_build_object(g,a,p,h),'tp-allerede-bundet');
+  PERFORM public.red_apply_reimport_tillaeg(b,g,a);
+  PERFORM pg_temp.ts_tjek('eksisterende menneskelig afgørelse genbruges',
+    public.red_apply_reimport_tillaeg(b,p,h) IS NOT DISTINCT FROM h||'{"status":"genbrugt","identitet":"findes"}'::jsonb
+    AND (SELECT count(*)=1 FROM private.source_persona_identity_event WHERE source_persona_id=pg_temp.tp_persona('tp-andet-maal')));
+  PERFORM set_config('app.creation_import_element',private.tillaeg_event_element(p),true);
+  PERFORM pg_temp.ts_fejl('reglen kan ikke skrive en hændelse oven på en accepteret identitet',
+    format('SELECT private.check_tillaeg_regel(%L,%L,0,%L)',pg_temp.tp_persona('tp-andet-maal'),k,
+      jsonb_build_object('rule','tillaeg-kendt-person-v1','rule_version',1,'batch_id',b)),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM set_config('app.creation_import_element','',true);
+  PERFORM public.red_finalize_import_batch(b);
+END $$;
+ROLLBACK;
+
+-- Rækkefølgen prøves begge veje i deltransaktioner. Hele turen udgives med den gemte disposition som dækning.
+CREATE FUNCTION pg_temp.tp_udgiv(p_genbrug boolean) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tp_id('tp-ny'); k bigint:=pg_temp.tl('tl-eva'); b uuid; q jsonb; h jsonb:=jsonb_build_object('person_id',k);
+  ark jsonb:=pg_temp.tp_ark(i,jsonb_build_array(pg_temp.tp_kort('tp-levende',k)));
+  g constant text:='tillaeg:godkendelse:tp-ny'; p constant text:='tillaeg:person:tp-levende'; a text; v jsonb;
+BEGIN
+  a:='tillaeg:accept:'||(SELECT forslag->>'key' FROM tp);
+  v:=pg_temp.tg_accept(split_part(a,':',3)::uuid);
+  -- Accept og disposition kan ikke dække det samme forslag. Prøv acceptens rækkefølge i en deltransaktion, og udgiv med disposition.
+  BEGIN
+    b:=pg_temp.tg_aabn(i,jsonb_build_object(g,ark||'{"dispositioner":[]}',a,v,p,h),'tp-orden-'||gen_random_uuid());
+    PERFORM public.red_apply_reimport_tillaeg(b,g,ark||'{"dispositioner":[]}');
+    IF p_genbrug THEN PERFORM public.red_apply_reimport_tillaeg(b,a,v); END IF;
+    PERFORM public.red_apply_reimport_tillaeg(b,p,h);
+    IF NOT p_genbrug THEN PERFORM public.red_apply_reimport_tillaeg(b,a,v); END IF;
+    RAISE SQLSTATE 'Z0007';
+  EXCEPTION WHEN SQLSTATE 'Z0007' THEN NULL;
+  END;
+  b:=pg_temp.tg_aabn(i,jsonb_build_object(g,ark,p,h),'tp-tur-'||gen_random_uuid());
+  PERFORM public.red_apply_reimport_tillaeg(b,g,ark);
+  q:=public.red_apply_reimport_tillaeg(b,p,h);
+  PERFORM pg_temp.ts_tjek('præcis kvittering',q IS NOT DISTINCT FROM h||CASE WHEN p_genbrug
+    THEN '{"status":"genbrugt","identitet":"findes"}'::jsonb ELSE '{"status":"skrevet","identitet":"oprettet"}'::jsonb END);
+  PERFORM pg_temp.ts_tjek('replay i batch',public.red_apply_reimport_tillaeg(b,p,h) IS NOT DISTINCT FROM q);
+  PERFORM pg_temp.ts_tjek('hændelsen gemmer kun sikker kvittering og summer',EXISTS(
+    SELECT 1 FROM private.reimport_event WHERE batch_id=b AND operation='tillaeg' AND payload->>'trin'='person'
+      AND element_id ~ '^tillaeg:person:[0-9a-f]{64}$' AND source_record_key IS NULL
+      AND payload=jsonb_build_object('trin','person','result_receipt',q,'authorized_payload_sha256',private.reimport_canonical_json_sha256(h))));
+  PERFORM pg_temp.ts_tjek('identitetshændelsen gemmer kun id og regel',EXISTS(
+    SELECT 1 FROM private.source_persona_identity_event WHERE source_persona_id=pg_temp.tp_persona('tp-levende')
+      AND canonical_person_id=k AND decision_status='accepted' AND version=1 AND decided_by_name=decided_by::text
+      AND evidence=jsonb_build_object('rule','tillaeg-kendt-person-v1','rule_version',1,'batch_id',
+        CASE WHEN p_genbrug THEN (SELECT rb.id FROM private.reimport_batch rb JOIN private.reimport_event ev ON ev.batch_id=rb.id
+          WHERE ev.payload->>'trin'='person' AND ev.payload#>>'{result_receipt,status}'='skrevet' AND rb.status='finalized' LIMIT 1) ELSE b END)));
+  PERFORM pg_temp.ts_tjek('personens rækker på skrivelisten er skelet',
+    (SELECT count(*)=CASE WHEN p_genbrug THEN 0 ELSE 2 END AND coalesce(bool_and(klasse='skelet' AND egen AND op='INSERT'),true)
+     FROM private.creation_import_write WHERE batch_id=b AND tabel IN ('private.source_persona_identity','private.source_persona_identity_event')));
+  PERFORM public.red_finalize_import_batch(b);
+  PERFORM pg_temp.ts_tjek('fælles replay-opslag finder personhændelsen',
+    public.red_reimport_batch_result((SELECT authorization_id FROM private.reimport_batch WHERE id=b),b)->>'status'='finalized');
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+  PERFORM public.red_tillaeg_afslut(i);
+END $$;
+
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tp_id('tp-ny'),'udgiv',pg_temp.tp_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tp_udgiv(false) \g /dev/null
+COMMIT;
+CREATE TEMP TABLE tp_identitet AS
+SELECT to_jsonb(s) AS tilstand,to_jsonb(e) AS haendelse FROM private.source_persona_identity s
+JOIN private.source_persona_identity_event e USING(source_persona_id,version) WHERE s.source_persona_id=pg_temp.tp_persona('tp-levende');
+
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tp_id('tp-ny'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tp_id('tp-ny'),'hide') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tp_id('tp-ny'),'reverse') \g /dev/null
+SELECT public.red_tillaeg_afslut(pg_temp.tp_id('tp-ny')) \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('fortrydelse bevarer hele skeletidentiteten',(SELECT status='fortrudt' FROM private.creation_import WHERE id=pg_temp.tp_id('tp-ny'))
+  AND EXISTS (SELECT 1 FROM tp_identitet q JOIN private.source_persona_identity s ON to_jsonb(s)=q.tilstand
+    JOIN private.source_persona_identity_event e ON to_jsonb(e)=q.haendelse)) \g /dev/null
+SELECT public.red_genaabn_import(pg_temp.tp_id('tp-ny')) \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tp_id('tp-ny'),'udgiv',pg_temp.tp_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tp_afvis('tp-ny','tp-levende',pg_temp.tl('tl-eva'),'[]','TILLAEG_GODKENDELSE_FOERST',p_foerst=>true) \g /dev/null
+SELECT pg_temp.tp_afvis('tp-ny','tp-ude',pg_temp.tl('tl-eva'),jsonb_build_array(pg_temp.tp_kort('tp-ude',pg_temp.tl('tl-eva'))),
+  'TILLAEG_PERSON_DOBBELT') \g /dev/null
+SELECT pg_temp.tp_udgiv(true) \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('kørsel 2 er udgivet med én uændret identitetshændelse',
+  (SELECT status='publiceret' AND koersel=2 FROM private.creation_import WHERE id=pg_temp.tp_id('tp-ny'))
+  AND (SELECT count(*)=1 FROM private.source_persona_identity_event WHERE source_persona_id=pg_temp.tp_persona('tp-levende'))
+  AND EXISTS (SELECT 1 FROM tp_identitet q JOIN private.source_persona_identity s ON to_jsonb(s)=q.tilstand)) \g /dev/null
+SELECT pg_temp.ts_tjek('identitetsreglens navn kan bevares ved sletning af bogtekst',
+  private.bogtekst_beholdes('rule','"tillaeg-kendt-person-v1"')) \g /dev/null
+SELECT pg_temp.ts_tjek('kendt_person_synlighed: hele personrækken er uændret',
+  NOT EXISTS (SELECT 1 FROM tp_foer f LEFT JOIN public.person p USING(id) WHERE to_jsonb(p) IS DISTINCT FROM f.raekke)) \g /dev/null
+
+-- Mål 130 nye bindinger, med den rigtige fangst og kvittering. Opsætning, lås og godkendelse ligger uden for uret.
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tp_id('tp-ny'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tp_id('tp-ny'),'hide') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tp_id('tp-ny'),'reverse') \g /dev/null
+SELECT public.red_tillaeg_afslut(pg_temp.tp_id('tp-ny')) \g /dev/null
+COMMIT;
+SELECT public.red_genaabn_import(pg_temp.tp_id('tp-ny')) \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tp_id('tp-ny'),'udgiv',pg_temp.tp_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+DO $$
+DECLARE i uuid:=pg_temp.tp_id('tp-ny'); b uuid; a jsonb; e jsonb; r record; t timestamptz; v_tid interval;
+  g constant text:='tillaeg:godkendelse:tp-ny';
+BEGIN
+  SELECT pg_temp.tp_ark(i,jsonb_agg(pg_temp.tp_kort('tp-maaling-'||n,-98000-n))),
+    jsonb_object_agg('tillaeg:person:tp-maaling-'||n,jsonb_build_object('person_id',-98000-n))
+    INTO a,e FROM generate_series(1,130) n;
+  b:=pg_temp.tg_aabn(i,e||jsonb_build_object(g,a),'tp-maaling');
+  PERFORM public.red_apply_reimport_tillaeg(b,g,a);
+  t:=clock_timestamp();
+  FOR r IN SELECT * FROM jsonb_each(e) LOOP
+    PERFORM pg_temp.ts_tjek('måling skriver ny identitet',public.red_apply_reimport_tillaeg(b,r.key,r.value)->>'status'='skrevet');
+  END LOOP;
+  v_tid:=clock_timestamp()-t;
+  RAISE NOTICE 'VARIGHED person (130): %',v_tid;
+  PERFORM pg_temp.ts_tjek('130 personer under ét sekund',v_tid<interval '1 second');
+  PERFORM public.red_finalize_import_batch(b);
+END $$;
+ROLLBACK;
+\echo 'OK tillaeg-kerne: person (2)'
 \endif

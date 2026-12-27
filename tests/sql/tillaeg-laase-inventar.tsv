@@ -255,6 +255,23 @@
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	person	KEY SHARE	private.creation_import_disposition.person_id
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	private.creation_import	KEY SHARE	private.creation_import_godkendelse.import_id
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	private.creation_import_godkendelse	KEY SHARE	private.creation_import_disposition.import_id,koersel
+2	private.tillaeg_trin_person	private.decide_source_persona_identity	person	KEY SHARE	private.source_persona_identity.canonical_person_id
+2	private.tillaeg_trin_person	private.decide_source_persona_identity	person	KEY SHARE	private.source_persona_identity_event.canonical_person_id
+2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.person_create_receipt	UPDATE	person_id=p_canonical_person_id AND xact_id=pg_current_xact_id()
+2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.source_persona	KEY SHARE	private.source_persona_identity.source_persona_id
+2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.source_persona	KEY SHARE	private.source_persona_identity_event.source_persona_id
+2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.source_persona	UPDATE	id=p_source_persona_id
+2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.source_persona_identity	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.source_persona_identity	UPDATE	source_persona_id=p_source_persona_id
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	private.tillaeg_trin_person	private.lock_family_rows	family	UPDATE	id IN (SELECT family_id FROM public.family_member WHERE person_id=ANY(p_person_ids))
+2	private.tillaeg_trin_person	private.lock_family_rows	family_member	UPDATE	family_id IN (SELECT family_id FROM public.family_member WHERE person_id=ANY(p_person_ids))
+2	private.tillaeg_trin_person	private.lock_family_rows	person	UPDATE	id=ANY(p_person_ids)
+2	private.tillaeg_trin_person	private.validate_source_persona_identity_event (trigger)	private.source_persona	UPDATE	id=NEW.source_persona_id
 2	private.validate_interpretation_promotion_items	private.validate_interpretation_promotion_items	assertion	NO KEY UPDATE	assertion.id=ANY(ARRAY( SELECT (element.item->>'target_id')::bigint FROM jsonb_array_elements(p_items) AS element(item) ))
 2	private.validate_interpretation_promotion_items	private.validate_interpretation_promotion_items	fact	SHARE	fact.id=ANY(ARRAY( SELECT assertion.target_id FROM public.assertion assertion WHERE assertion.id=ANY(ARRAY( SELECT (element.item->>'target_id')::bigint FROM jsonb_array_elements(p_items) AS element(item) )) AND assertion.target_type='fact' ))
 2	private.validate_interpretation_promotion_items	private.validate_interpretation_promotion_items	private.interpretation	UPDATE	interpretation.id=ANY(ARRAY( SELECT current_interpretation.id FROM private.interpretation requested CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation WHERE requested.id=ANY(ARRAY( SELECT (element.item->>'interpretation_id')::uuid FROM jsonb_array_elements(p_items) AS element(item) )) ))

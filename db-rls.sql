@@ -2288,3 +2288,14 @@ BEGIN
       FROM PUBLIC,anon,authenticated,service_role;
   END IF;
 END $rls_tillaeg_godkendelse$;
+
+-- #883 opgave 7: den gamle base har allerede opgave 6's funktioner, men kan mangle persontrinnet.
+DO $rls_tillaeg_person$
+BEGIN
+  IF to_regprocedure('private.tillaeg_trin_person(private.creation_import,private.reimport_batch,text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_event_element(text),private.tillaeg_person_ok(uuid,bigint),
+      private.tillaeg_person_kobling(private.creation_import,uuid,bigint),private.check_tillaeg_regel(uuid,bigint,integer,jsonb),
+      private.tillaeg_trin_person(private.creation_import,private.reimport_batch,text,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_tillaeg_person$;
