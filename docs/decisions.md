@@ -2,6 +2,12 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: Ahlefeldts 15 linjenavne må ligge i repoet (projektejeren, 2026-12-27)
+
+- Bogfilen `references/udgaver/daa-1929-ahlefeldt.json` har bogens navne på de 15 linjer (DAA 1929), også hvor de nævner historiske personer. Importprogrammet
+  binder facit til bogfilen og dens placering, så den skal ligge her, før den sidste prøve køres.
+- **Undtagelsen gælder kun de 15 navne.** Ingen nulevende er nævnt i dem. Al anden bogtekst og alle personnavne fra bogen holdes stadig ude af git, PR'er og issues.
+
 ## BESLUTTET: hvad kontrolsummen over et tillægs grundlag dækker (blokken `tillaeg-status`, #883, 2026-12-26)
 
 - **Serveren udvider selv arkets mål** med samme person i andre udgaver, ægtefællerne i de nævnte familier, personernes øvrige familier og alt, der ligger
