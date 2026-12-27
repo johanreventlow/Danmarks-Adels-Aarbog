@@ -51,8 +51,7 @@ Input, manifester og svarlager ligger i `work_1929_ahlefeldt/koersel/`; koden er
 - [x] Børneklausulerne er læst med udkastets egen læsefunktion på en engangsbase (`scripts/foraeldre_proeve.py`): reglen finder 1.307 af 1.365 børns
   forælder og ingen forkert.
 - [x] 48 børn i 11 flokke har erklærede par (`scripts/erklaer_par.py`, `lister/foraeldrepar.json`): 41 i 8 flokke, hvis egen henvisning er trykt forkert, og
-  7 i 3 flokke, som en anden henvisnings trykfejl også peger på. 14 afvigelser har svar med grund: de 10 børn uden henvisning og 4 forældre, heraf en, hvis
-  henvisning peger på en flok, der ikke er trykt.
+  7 i 3 flokke, som en anden henvisnings trykfejl også peger på. 14 afvigelser har svar med grund: de 10 børn uden henvisning og 4 forældre.
 - [x] **Bevis:** 1.355 par, 319 af 321 flokke, alle med samme forælder som `segment_flok`, 0 åbne afvigelser. De 10 børn uden henvisning er de eneste uden.
 - [x] **Uafhængigt af rettelsesfilen** (`scripts/par_uafhaengig.py`): i alle 321 flokke følger rækkefølgen forældrenes. Af parrene med begge fødselsår er ét
   urimeligt; det er set efter i bogen. Alle tre læsninger har årstallet, så det er en trykfejl i bogen, og forælderen er rigtig.

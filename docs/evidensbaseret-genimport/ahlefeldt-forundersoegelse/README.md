@@ -55,7 +55,7 @@ nulevende. Hvem de er, og hvorfor resten af stamtavlen er 31 under bogens tal, e
 nummererede begyndelser er sammenlignet med tekstlaget side for side, de ni sider med flere numre i tekstlaget er set efter (alle var almindelig tekst), og
 numrene i flokkene er uden huller. Bogen kan have talt anderledes. Tre dublerede numre er trykfejl i bogen.
 
-**Mulige nulevende.** 60 slægtsmedlemmer: 59 med egen post og én, som bogen kun nævner i en henvisning til en flok, der ikke er trykt. Dertil 3
+**Mulige nulevende.** 60 slægtsmedlemmer: 59 med egen post og én uden. Dertil 3
 ægtefæller uden fødselsår i bogen. Listen ligger kun lokalt (`mulige-nulevende.md`)
 og skal bruges, når en senere import afgør, hvem der er skjult. De er udtrukket som alle andre (projektejerens beslutning 2026-12-24).
 

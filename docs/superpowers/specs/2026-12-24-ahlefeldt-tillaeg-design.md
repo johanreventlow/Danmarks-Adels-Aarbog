@@ -71,7 +71,7 @@ Tallene kommer fra opdelingen og det første udtræk. Dem, der hviler på udtræ
 | Ægtefælle uden egen post, der står i to poster | 11 | To personer. En klynge kræver en hovedpost, og D8 finder personen gennem posten | 11 »samme person« |
 | Stamfader med kort post i den ældre linje og fuld post i sin egen | 14 | D8: den korte peger på den fulde | Intet |
 | Mulige nulevende slægtsmedlemmer med post | 59 | D2: oprettes levende og skjult | Intet |
-| Muligt nulevende slægtsmedlem uden post | 1 | Kan ikke oprettes: bogen henviser til en flok, der ikke er trykt | Oprettes levende og skjult |
+| Muligt nulevende slægtsmedlem uden post | 1 | Kan ikke oprettes af importen; se den private liste | Oprettes levende og skjult |
 | Ægtefælle, der efter reglen kan leve | 1 | Projektejerens svar, afsnit 5 | |
 | Dødskort | 390, foreløbigt | `afdoed`, med bogens bevis pr. person | Intet |
 | Børn under en kursiv overskrift, der siger moderen | 237 under 69 overskrifter | D5. I en simulering får 234 en mor; 3 i én flok får kun faderen, fordi efternavnet er stavet anderledes | Moderen til 3 tilføjes |
@@ -100,7 +100,7 @@ en model; for andre bruges gatens tal og nøgler.
 ## 5. Spørgsmål til projektejeren (blokerer ikke klargøringen)
 
 1. Må nogle ægtefæller uden kendt død regnes for døde? **Besvaret med ja 26/12.** Hvem det gælder, står kun på den private liste.
-2. III.9.I.4 og XII.8.-.6 er formentlig samme kvinde, men bogen giver hende to forældrepar. Anbefaling: begge oprettes, og forbindelsen venter på svaret.
+2. To poster er formentlig samme afdøde person, men med hver sit forældrepar; adresserne står på den private liste. Anbefaling: begge oprettes, og forbindelsen venter på svaret.
 3. Samlet godkendelse af listerne ved sha256, inklusive reglen for de fem mænd i afsnit 4.
 4. DDL, profil og kilderække i prod, og importstart. Først efter 7b og Bardenfleth.
 
