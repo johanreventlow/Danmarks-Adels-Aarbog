@@ -50,6 +50,6 @@ for base in "$a" "$b" "$c"; do gruppe_ok "$base" udsnit; done
 echo "OK 2 samme udsnit i tre baser med hver sin sortering"
 for gruppe in status art; do gruppe_ok "$a" "$gruppe"; done
 u="${name}_u"
-byg "$u"
+opret "$u"; byg "$u"
 gruppe_ok "$u" udgivelse
 echo "OK test-tillaeg-kerne"
