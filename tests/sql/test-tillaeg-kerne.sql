@@ -1412,6 +1412,17 @@ END $laas_foerst$;
 ROLLBACK;
 BEGIN;
 SET LOCAL request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
+DO $laest_foerst$
+DECLARE v_sql text:=pg_temp.ud_kald();
+BEGIN
+  -- Også en ren læsning holder en lås, som en ventende import ellers kan komme i baglås med.
+  PERFORM 1 FROM public.change_set LIMIT 1;
+  PERFORM pg_temp.ts_tjek('læsning uden xid',pg_current_xact_id_if_assigned() IS NULL);
+  PERFORM pg_temp.ud_fejl(v_sql,'TILLAEG_ARGUMENT_UVENTET');
+END $laest_foerst$;
+ROLLBACK;
+BEGIN;
+SET LOCAL request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
 DO $xid_foerst$
 BEGIN
   PERFORM set_config('app.creation_import_batch','00000000-0000-4000-8000-000000000022',true);
@@ -1930,6 +1941,29 @@ BEGIN
   PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L,NULL,-97011,false)',v_titel),'TILLAEG_VISNING_AENDRET');
   PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L,NULL,-97011,true,''proeve'')',v_titel),'TILLAEG_VISNING_AENDRET');
   PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L,NULL,-97012)',v_titel),'TILLAEG_VISNING_AENDRET');
+  -- Målet for fortrydelsen skal dække alt, importen har skrevet: en ukendt ejer, en påstand uden mål og et tomt mål.
+  FOR r IN SELECT * FROM (VALUES
+    ('INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (''slaegt'',-97081,''erhverv''); INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (''person'',-97011,''erhverv'')','SELECT private.tillaeg_fortryd_maal($1)'),
+    ('INSERT INTO public.assertion(target_type,target_id) VALUES (''fact'',-97102); INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (''person'',-97011,''erhverv'')','SET LOCAL session_replication_role=replica; DELETE FROM public.fact WHERE id=-97102;
+       SET LOCAL session_replication_role=origin; SELECT private.tillaeg_fortryd_maal($1)'),
+    ('SELECT 1',$q$INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+       SELECT $1,batch_id,100000,'conclusion','{"id":-97999}','INSERT','slettes',true FROM private.creation_import_batch WHERE import_id=$1;
+       SELECT private.tillaeg_fortryd_maal($1)$q$)
+  ) x(sql,efter)
+  LOOP
+    PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L,%L)',r.sql,r.efter),'TILLAEG_FORTRYD_MAAL_MANGLER');
+  END LOOP;
+  -- Et trin, der må skrive relationer, kan ikke udgive en relation, som fortrydelsen ikke kan finde igen.
+  BEGIN
+    EXECUTE $q$CREATE OR REPLACE FUNCTION private.tillaeg_trin()
+      RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS
+      $t$SELECT 'proeve',1,'private.tillaeg_trin_proeve(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,ARRAY['relation']$t$$q$;
+    PERFORM pg_temp.ts_tjek('fixturen har en organisation',EXISTS(SELECT 1 FROM public.organisation));
+    PERFORM pg_temp.ud_fejl(format('SELECT pg_temp.ud_afslut(%L)',$q$INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      SELECT 'organisation',o.id,'place',-97051,'beliggende_i' FROM public.organisation o ORDER BY o.id LIMIT 1$q$),'TILLAEG_FORTRYD_MAAL_MANGLER');
+    RAISE EXCEPTION USING ERRCODE='P3210';
+  EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+  END;
   PERFORM pg_temp.ts_tjek('titlen godkendt på personens eget kort går igennem',
     pg_temp.ud_afslut(v_titel,NULL,-97011)->'visning_aendret' @> '[{"person_id":-97011,"felt":"visning_titel"}]');
 END $afslut_fanger$;
