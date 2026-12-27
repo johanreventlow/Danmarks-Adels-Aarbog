@@ -114,7 +114,7 @@ zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding --jeg-mener-det      #
 zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding --efter
 ```
 
-Vent med at åbne hjemmesiden, til `--efter` er færdig: målingen belaster basen, og forsiden kan ramme tidsgrænsen.
+Vent med at åbne hjemmesiden, til `--efter` er færdig: målingen belaster basen og kan få forsiden til at ramme tidsgrænsen.
 
 Bagefter som i afsnit 1: sikkerhedstjek (vi venter ingen nye linjer, men det er ikke prøvet), slet generalprøvens kopi og dumpet, og skriv afsnittet i
 `docs/database-historik.md`, før PR'en merges.

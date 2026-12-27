@@ -556,9 +556,10 @@ PR #971 (merge `bdf2e260a`). Et tillæg skal kunne vise, hvilke af bogens ord en
 - **Tid og låse:** blokken tog 256 ms (20-24 ms i generalprøven), hele turen 1,2 s. Reglernes tabel var låst helt i højst den tid.
 - **Læserens svartid:** `public_person_facts` for 200 personer gik fra 539,5 til 547,8 ms på kopien (+1,5 %, grænsen er 10 %). I prod tog det 1.090 ms bagefter; der er intet tal for
   prod før blokken.
-- **Kontrol bagefter:** verify-enheden er grøn i en ny forbindelse. Advisors (security): intet nyt fra blokken. Forsiden gav tre fejl 500, da den blev åbnet, mens svartiden blev
-  målt: dens færdige fil var udløbet, så browseren hentede direkte og ramte tidsgrænsen. De to funktioner bag fejlene er ikke ændret, og bagefter svarede forsiden uden fejl.
-  **Åbn derfor ikke hjemmesiden samtidig med `--efter`.**
+- **Kontrol bagefter:** verify-enheden er grøn i en ny forbindelse. Advisors (security): intet nyt fra blokken. Forsiden gav tre fejl 500 ved
+  første åbning (`public_haendelse_feed` én gang, `public_person_bio_source_versions_v2` to gange). Bagefter svarede den uden fejl i ti åbninger. **Årsagen er ikke målt.**
+  Blokken ændrer hverken de to funktioner eller dem, de kalder direkte. Den sandsynlige forklaring er, at forsidens færdige fil ikke var klar inden for 2 sekunder, så browseren
+  hentede direkte, mens `--efter` målte svartiden, og ramte gæsternes tidsgrænse på 3 sekunder. Åbn derfor først hjemmesiden, når `--efter` er færdig.
 - **Tilbagerulning:** `zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding fortryd-ddl --jeg-mener-det`, til en oplysning er bundet efter en af de tre regler.
 
 ## 128. Databasen kan tage imod de ældre årbøger: blokken `klassisk-import` — LIVE i prod (2026-12-27)
