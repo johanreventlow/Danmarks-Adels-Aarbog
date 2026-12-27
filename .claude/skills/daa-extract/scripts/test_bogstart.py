@@ -264,6 +264,41 @@ def test_facit_roeber_ingen_private_filer_og_ikke_hvem_der_kan_leve(verden, monk
     assert bi.listesum(salt, ikke) == f["ikke_par"] != bi.listesum(salt, aendret)
 
 
+@pytest.mark.parametrize("sted, ok", [("work_opdigtet", True), ("aaben", False), ("work_opdigtet/sporet", False), (None, True)])
+def test_saltet_skrives_kun_hvor_git_ikke_kan_tage_det_med(verden, monkeypatch, tmp_path, sted, ok):
+    """Med rigtig git: en ignoreret mappe, en mappe, der ikke er det, en fil, der er sporet alligevel, og en mappe uden for ethvert repo."""
+    monkeypatch.undo()
+    rod = tmp_path / "repo"
+    h = rod / sted if sted else tmp_path / "uden-for"
+    h.mkdir(parents=True)
+    git = lambda *a: ims.subprocess.run(["git", "-C", rod, *a], check=True, capture_output=True)  # noqa: E731
+    if sted:
+        git("init", "-q")
+        (rod / ".gitignore").write_text("work_*/\n")
+        if sted.endswith("sporet"):
+            (h / bi.SALT).write_text("x")
+            git("add", "-f", h / bi.SALT)
+    ims.skriv_json(h / "opsaetning.json", {"bog": str(verden.bogfil)})
+    monkeypatch.setattr(bi.flok_profiler, "tjek_bog", lambda b: b)
+    for n in ("NOEGLE", "GRUPPER", "RUNBOOK"):
+        monkeypatch.setattr(ims, n, getattr(ims, n))
+    p = bs.Proeve("x", h / "opsaetning.json")
+    p.log.mkdir(parents=True)
+    p.env = {"PATH": bi.os.environ["PATH"]}
+    if ok:
+        p.tjek_ignoreret()
+        monkeypatch.setattr(p, "tilstand", lambda: stop_her())
+        with pytest.raises(ZeroDivisionError):   # først efter kontrollen spørges basen
+            p.lav_facit({})
+    else:
+        assert "salt.txt" in stop("BOG_MAPPE_IKKE_PRIVAT", p.lav_facit, {})
+        assert not (h / bi.KAN_LEVE).exists() and (sted.endswith("sporet") or not (h / bi.SALT).exists())
+
+
+def stop_her():
+    raise ZeroDivisionError
+
+
 @pytest.mark.parametrize("ny", [bi.kan_leve_fil("salt", []), bi.kan_leve_fil("salt", ["PX-X"]), bi.kan_leve_fil("andet salt", [LEVER]), bi.kan_leve_fil("salt", [LEVER]) | {"poster": ["PX-Y"]}])
 def test_en_aendret_liste_over_dem_der_kan_leve_stopper(verden, ny):
     ims.skriv_json(verden.kilder / bi.KAN_LEVE, ny)

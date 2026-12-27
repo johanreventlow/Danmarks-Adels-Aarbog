@@ -206,9 +206,17 @@ class Proeve(Bogimport):
         payload = {"status_foer": t["import"]["status"], "overgang_nr": t["overgang_nr"]}
         self.skriv_trin("udgiv", self.overgangsmanifest("udgiv", "import_activate", payload), ims.bim._sha(payload))
 
+    def tjek_ignoreret(self) -> None:
+        """Saltet og listen over dem, der kan leve, må aldrig kunne committes: mappen skal ligge uden for ethvert repo, eller git skal ignorere filerne."""
+        if any((m / ".git").exists() for m in (self.hjem, *self.hjem.parents)):
+            for n in (bi.SALT, bi.KAN_LEVE):
+                krav(self.koer("git-ignoreret", ["git", "-C", self.hjem, "check-ignore", "-q", self.hjem / n], ok=(0, 1)).returncode == 0, "BOG_MAPPE_IKKE_PRIVAT",
+                     f"git ignorerer ikke {n} i opsætningens mappe, så filen kunne blive committet; flyt mappen, eller føj den til .gitignore. Der er ikke skrevet noget")
+
     def lav_facit(self, kontrol: dict) -> Path:
         """Det, den rigtige import (bogstart.py) skal ramme.  Filen er offentlig: ingen navne, intet id fra basen, og hver sum over private filer har salt.
         Er noget sprunget over, ikke godkendt eller rødt, bliver der intet facit."""
+        self.tjek_ignoreret()
         t, maalt = self.tilstand(), self.maalinger()
         sprunget = sorted(n for n, x in self.sprunget().items() if x.get("udeladt"))
         krav(not sprunget, "BOG_POST_SPRUNGET", f"kæden har udeladt poster i {', '.join(sprunget)}; der laves intet facit")
