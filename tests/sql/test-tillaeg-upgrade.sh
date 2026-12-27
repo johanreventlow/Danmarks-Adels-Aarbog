@@ -9,9 +9,7 @@
 # Baserne bevares til inspektion; scriptet sletter ingen baser: <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls
 #   · <præfiks>_p prods base med blokken · <præfiks>_v hele db-verify · <præfiks>_i prods base, hvor de tidligere blokke er rullet tilbage.
 set -euo pipefail
-# MIDLERTIDIG: spidsen af fix/883-vielse-tekst (PR #958), som lægges i prod før denne blok. SKIFT DEN TIL MERGE-COMMIT'ET, når #958 er flettet:
-# spidsen kan forsvinde, når grenen slettes, og det er merge-commit'et, hvis SQL er i prod.
-PROD_SQL=561976a6303bf68a8f8e9d862e797ac831ae10db     # SQL'en i prod efter vielse-tekst (den næste efter 26/12 §125)
+PROD_SQL=6a83dd2f50c5b4a75d26af34bf176216a0072b2b     # SQL'en i prod efter vielse-tekst (27/12, §126)
 
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_UPGRADE_FAIL: $1" >&2; exit 1; }

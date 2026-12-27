@@ -9,8 +9,8 @@ Blokken `tillaeg-status` i `db-migrations.sql` tilføjer to funktioner, der kun 
 - `public.red_tillaeg_status`: viser redaktøren summen, og hvor en import står.
 
 **Ingen data, tabeller eller andre funktioner ændres, og hjemmesiden og appen mærker intet.** Kræver projektejerens ja, og at blokken
-`vielse-tekst` (#958, den næste efter §125) er i prod og er den nyeste databaseændring dér (ellers: afsnit 3). Før-kontrollen stopper, hvis den mangler.
-Blokken er prøvet på det SQL, der står som `PROD_SQL` i `tests/sql/test-tillaeg-upgrade.sh` (nu `561976a63`, spidsen af #958).
+`vielse-tekst` (#958, §126) er i prod og er den nyeste databaseændring dér (ellers: afsnit 3). Før-kontrollen stopper, hvis den mangler.
+Blokken er prøvet på det SQL, der står som `PROD_SQL` i `tests/sql/test-tillaeg-upgrade.sh` (nu `6a83dd2f5`, fletningen af #958).
 
 **Låse:** ingen tabel låses, så ingen læser eller redaktør venter. Blokken, verify-enheden og COMMIT sendes som én besked til serveren. Hver sætning har
 højst 1 sekund, og en optaget lås venter scriptet højst 300 ms på; så rulles alt tilbage, og det prøves igen, højst 10 gange (`ANTAL udrulning_forsoeg`).
@@ -64,9 +64,6 @@ zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-status fortryd-ddl --jeg-mener
 ```
 
 ## 3. Når en anden databaseændring kommer først
-
-Når #958 er flettet, skiftes `PROD_SQL` i `tests/sql/test-tillaeg-upgrade.sh` til merge-commit'et. Indtil da er det spidsen af grenen `fix/883-vielse-tekst`;
-ændres den, skal den flettes ind igen, og `PROD_SQL` følge med.
 
 Kommer en anden databaseændring imellem: flet main ind, og sørg for, at blokken og verify-enheden stadig står sidst. Skift `PROD_SQL` til det, der nu er i
 prod, pensionér den andens opgraderingstest (`tests/ikke-i-ci.txt`), og lad trin 5 rulle den nye ændring tilbage først. Har ændringen rørt en af de tre
