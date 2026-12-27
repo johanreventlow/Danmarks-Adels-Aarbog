@@ -650,7 +650,9 @@ class Bogimport(ims.Importstart):
         delt |= {b for g in familier.values() if len(g) > 1 for x in g for b in x}
         krav(not delt, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet, men {len(delt)} børn følger ikke bogens ægteskabsoverskrifter: {', '.join(sorted(delt)[:20])}")
         # Overskriften nævner moderen (»af første Ægteskab med Else Fiktiv«).  Efternavnet skal passe; fornavne staves forskelligt.
-        # Et afvist barn står ikke i nogen familie (kontrolleret ovenfor) og har derfor ingen at sammenligne med.
+        # Et afvist barn står ikke i nogen familie (kontrolleret ovenfor) og har derfor ingen at sammenligne med.  Alle andre med en overskrift skal stå i en.
+        uden = sorted(b for b, o in overskrift.items() if o and b not in fundet and b not in afvist - kun)
+        krav(not uden, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet, men {len(uden)} børn under en ægteskabsoverskrift står ikke i nogen familie: {', '.join(uden[:20])}")
         med = {b: re.search(r"(?:med|m\.) (.+)", o) for b, o in overskrift.items() if o and b in fundet}
         krav(all(med.values()), "PROEVE_OVERSKRIFT_UKENDT", f"{sum(m is None for m in med.values())} ægteskabsoverskrifter nævner ingen ægtefælle")
         # Er den anden forælder også af slægten, har den sin egen post, og navnet står dér.  To hustruer kan da have samme efternavn, så et fornavn skal også passe.

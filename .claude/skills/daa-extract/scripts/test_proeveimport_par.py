@@ -154,11 +154,11 @@ def test_en_opstilling_der_aendres_efter_oprettelsen_stopper(tmp_path):
         assert fejl.value.kode == "PROEVE_OPSAETNING_AENDRET"
 
 
-def _forbindelser(tmp_path, monkeypatch, raekker, par=(), overskrift=None, postnavne=None, **opsaetning):
+def _forbindelser(tmp_path, monkeypatch, raekker, par=(), overskrift=None, postnavne=None, c_foraelder="A", **opsaetning):
     p = Attrap(tmp_path, [], ikke_par=[["B", "x"]])
     p.o["par"] = [list(x) for x in par]
     p.bog["slaegtskode"], p.o["verificeret"], p.hjem = "x", "s1.json", tmp_path
-    poster = [{"adresse": a, "foraelder": f, "aegteskab": overskrift if a == "C" else None} for a, f in (("A", None), ("B", "A"), ("C", "A"))]
+    poster = [{"adresse": a, "foraelder": f, "aegteskab": overskrift if a == "C" else None} for a, f in (("A", None), ("B", "A"), ("C", c_foraelder))]
     monkeypatch.setattr(pi.segment_flok, "segmenter", lambda *_a, **_k: {"poster": poster})
     monkeypatch.setattr(pi.flok_s1, "noegler", lambda adresser, **_k: {a: {"linje": "x", "nr_label": a} for a in adresser})
     p.o["ikke_par"] = [["x-B", "x"]]
@@ -212,7 +212,12 @@ def test_en_forkert_trykt_henvisning_fjerner_ikke_barnets_foraelder(tmp_path, mo
 
 
 def test_et_afvist_barn_under_en_overskrift_giver_ingen_fejl(tmp_path, monkeypatch):
-    _forbindelser(tmp_path, monkeypatch, [("B", ["x-A"])], overskrift="af første Ægteskab med Else Fiktiv", ikke_par=[["x-C", "x"]])
+    """Kun det afviste barn må mangle; mangler et andet barn, også uden forælder i opstillingen, siges det."""
+    o = "af første Ægteskab med Else Fiktiv"
+    _forbindelser(tmp_path / "ok", monkeypatch, [("B", ["x-A"])], overskrift=o, ikke_par=[["x-C", "x"]])
+    with pytest.raises(pi.Stop) as fejl:
+        _forbindelser(tmp_path / "mangler", monkeypatch, [("B", ["x-A"])], overskrift=o, c_foraelder=None, ikke_par=[])
+    assert fejl.value.kode == "PROEVE_FORAELDRE_AFVIGER" and "x-C" in str(fejl.value)
 
 
 @pytest.mark.parametrize("bog, post, ens", [
