@@ -939,10 +939,17 @@ Den bygges ikke nu; vielser vises alligevel uden link til bogposten.
 - Datoudsnittet klippes med den fælles ordgrænsefunktion, og fejl på klip eller dato bruger samme faste kode. Fortolkningens `raw` må højst have 512 tegn
   af hensyn til bindingstjekket. En eventuel dato bærer godkendte ISO-grænser og `datolaesning-v1`, som i faktum. Kun de eksisterende regler
   `event-marriage-v1` og `event-divorce-v1` bruges. En promotion bærer operationsordet `tillaeg` og batchens id.
-- Forbuddet mod at ændre `person` har forrang for 5b's mulighed for at flytte `visning_floruit`. Den fælles genberegning springer en valgt vielses- eller
-  skilsmissepåstand med tillæggets promotion over. Trinnet indsætter promotionen før konklusionen, og efterkontrollen sammenligner begge hele personrækker.
-- Personsletningens fælles plan anvender sin eksisterende gren for importens egen promotion, når den allerede sletter familiefaktummet. Ellers ville
-  ægtefællens sletning blive blokeret af den andens tillægspromotion. Begge fælles erstatninger ligger i tillægsblokken og prøves under opgraderingen.
+- `visning_floruit` er afledt af familiens konklusioner og må derfor flytte sig, uanset om påstanden kom fra et tillæg (invariant 4). Den genberegnes af
+  den fælles funktion, som er uændret, og kun for et par uden levende part og uden livsdatoer. Så står begge ægtefæller i `visning_aendret`, både ved
+  udgivelse og ved fortrydelse, som fører floruit tilbage. Trinnet sammenligner begge personrækker før og efter uden den kolonne og stopper med
+  `TILLAEG_PERSON_AENDRET`, hvis noget andet er ændret.
+- »Slet helt« af den ene ægtefælle blev spærret af den andens tillægspromotion (S39b, `anden_promotion`), fordi B55b kun lader en imports promotion på selve
+  familien vige, og tillægget binder til en påstand på familiens faktum. Det ville også ramme en levende, der beder om at blive slettet. To fælles
+  funktioner er derfor rettet: planen `private.person_purge_plan_fra_historik` og vagten `private.person_purge_tilladt`. Planen alene er ikke nok: så siger
+  forhåndsvisningen ja, og sletningen fejler med `EVIDENCE_APPEND_ONLY`. Begge spørger hjælperen `private.tillaeg_vielse_promotion`, så betingelsen er den
+  samme: promotionens INSERT står på et tillægs skriveliste, `evidence.operation` er `tillaeg`, og målet er en påstand om vielse eller skilsmisse på en
+  familie. Familien og netop det faktum skal desuden slettes i samme plan. Alt andet opfører sig som før, også en familie, der bevares på grund af børn: er
+  parten offentlig, bliver vielsen stående; er parten ikke offentlig, spærrer S39b fortsat, til tillægget er fortrudt.
 - Rettelse af kildeteksten kræver tabet opgjort, og afstemning ændrer alene revisionssporet. Verify kontrollerer de lagrede påstande også efter forældelse.
   B1's fuldt maskerede dato er tilladt i verify, og den er ikke en gældende datobinding.
 - P9 og MAAL dækker de samme evidenstabeller og fremmednøgler som faktum. P12 dækker familien og dens medlemmer, P11 personerne og MAAL stedet. De nye
@@ -961,8 +968,8 @@ Prøver, der bliver røde ved fjernelse af en kontrol:
 | Tilladt faktatype og aktiv regel | Eksakt facttype og regel for både vielse og skilsmisse, og afvisning når vielsesreglen er trukket tilbage. Et tilbagetrukket faktum spærrer også. |
 | Findes dato eller sted, og er de lovlige? | Kun dato, kun sted, begge, ingen, sted fjernet fra mål og sted fjernet fra databasen, alle afviste datoer i dato-fixturen, ugyldigt datospænd og råværdi over loftet. |
 | Privat tekst, revisionsfelter og binding | Eksakt påstand, citation, promotion, konklusion, kvittering og hændelse, manglende støtteside og bindingstjek der afviser. Datoeksemplerne kontrollerer også fejlens DETAIL. |
-| Person og øvrige grundrækker | Hele snapshots før og efter trinnet, efter COMMIT og efter fortrydelse, samt en indsat trigger der forsøger at ændre en persons status. |
-| Synlighed og personsletning | Gæst, medlem med og uden profil og redaktør læser den udgivne vielse med begge døde og den med en levende part. Begge ægtefæller slettes hver for sig i rullede prøver. |
+| Person og øvrige grundrækker | Hele snapshots uden `visning_floruit` før og efter trinnet, efter COMMIT og efter fortrydelse, samt en indsat trigger, der ændrer status på hver af parterne eller den viste titel. Floruit prøves for sig: et afdødt par får den og står i `visning_aendret`, et par med en levende part gør ikke, og fortrydelsen fører den tilbage. |
+| Synlighed og personsletning | Gæst, medlem med og uden profil og redaktør læser den udgivne vielse med begge døde og den med en levende part. Hver ægtefælle slettes for sig i rullede prøver, afdød med afdød og levende med afdød; plan og udførelse er enige, den andens oplysninger er uændrede, og verify er grøn. Uændret spærring for almindelig import, et menneske, `tillaeg` uden for skrivelisten, en import uden tillæg, en anden faktatype og en bevaret familie. Vagten afviser direkte sletning og kræver både familien og faktummet på sletningens liste. |
 | OCR, dækning og tekstrettelse | Afvist OCR med ens rækker, uren dato giver brudt binding og rød verify, fuld maske tillades. Tekstrettelse afviser manglende bindingstab og bevarer rækker og gæsteadgang efter afstemning. |
 | Rundtur, låse, rettigheder og varighed | To udgivelser med fortrydelse og sammenligning imellem. Låseinventaret gennemgår trinnet, verify kontrollerer krop og EXECUTE, opgraderingsprøven kører blokken to gange, og 200 vielser måles fra lås til COMMIT. |
 
@@ -1104,6 +1111,12 @@ kræver lokal socket og ryddede `PG*`.
       venter og kan efter ca. 8 s få en fejl; så gemmer hun igen. `TILLAEG_LAAS_OPTAGET` (efter programmets egne nye forsøg):
       DETAIL siger hvilken lås. Er det `P7`, gemmer eller læser nogen ændringsloggen, en sikkerhedskopi kører, eller databasen rydder selv op i tabellen
       (autovacuum). Luk Redaktionen, vent, til kopien eller oprydningen er færdig (se `pg_stat_activity`), og kør samme pakke igen. `TILLAEG_GRUNDLAG_AENDRET`: nyt ark.
+- [ ] Skriv i runbooken, at udgivelsen kræver **frisk statistik**: kør `ANALYZE` på `private.interpretation`, `private.interpretation_promotion`,
+      `private.source_persona_identity`, `private.creation_import_write`, `private.creation_import_batch`, `public.fact`, `public.assertion`,
+      `public.conclusion`, `public.citation`, `public.family` og `public.family_member` efter forslagskørslen og før udgivelsen, uden for udgivelsens
+      transaktion. Uden den vælger databasen at læse alle vielser igennem ved hvert bindingstjek (ca. 25 ms pr. kald): 200 vielser tog 17 s mod under 8 s
+      med statistik, målt før nøglelæsningen blev hurtigere, og tiden vokser med antallet i anden potens. Udgivelsen kan så ramme tidsgrænsen, mens den
+      holder redaktørerne ude.
 - [ ] Skriv i runbooken, hvad man gør ved en **fejlkobling**: fortryd tillægget først, og kør igen med et nyt ark. Retter en redaktør koblingen i Redaktion,
       har identiteten fået en ny version, og hele tillægget kan ikke længere fortrydes (`INDHOLD_AENDRET`), heller ikke når koblingen sættes tilbage.
 - [ ] Kør alle CI-jobs lokalt: `python3 tools/ci-lokalt/ci_lokalt.py`. Forventet: alle grønne, og de nye skridt findes i loggen, ikke »springer over«.
