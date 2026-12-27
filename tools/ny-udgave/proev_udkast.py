@@ -175,6 +175,7 @@ def kaeder(b: Base, mappe: Path) -> list[str]:
     roede = []
     with concurrent.futures.ThreadPoolExecutor(2) as p:
         for navn, fejl in p.map(et, (("tillæg", "test-import-tillaeg.py", "med", "t"), ("ældre bog", "test-ny-udgave-kaede.py", "med", "k"),
+                                     ("1929-bog", "test-ny-udgave-kaede-1929.py", "med", "n"),
                                      ("prøveimport uden blokken", "test-ny-udgave-proeveimport.py", "uden", "pu"),
                                      ("prøveimport med blokken", "test-ny-udgave-proeveimport.py", "med", "pm"))):
             if fejl is not None:

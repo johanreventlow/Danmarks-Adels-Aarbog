@@ -29,7 +29,7 @@ from pathlib import Path
 
 import build_source_evidence_manifest as kaede
 from private_io import write_private_replace
-from segment_flok import segmenter
+from segment_flok import FORMER, segmenter
 
 _AABN = re.compile(r"\{(?:sp|spk|k):")
 _KUN_MARKERING = re.compile(r"(?:\{(?:sp|spk|k):|\}|\*\*)*")
@@ -333,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("kilde", type=Path)
     ap.add_argument("--ekstra", type=Path, help="poster uden for stamrækken, afgrænset i hånden")
+    ap.add_argument("--form", choices=sorted(FORMER), default="klassisk", help="stamtavlens opsætning (segment_flok.py)")
+    ap.add_argument("--rettelser", type=Path, help="trykfejl i bogens henvisninger (segment_flok.py)")
     ap.add_argument("--saml-orddeling", type=Path, help='saml delte ord; JSON {"behold_bindestreg": [ord med ægte bindestreg]}')
     ap.add_argument("--ud-mappe", type=Path, help="skriv kildetekst.txt og kildetekst.json (kun i en gitignoreret mappe)")
     ap.add_argument("--facit", type=Path, help="låste tal; enhver forskel giver exit 1")
@@ -343,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if behold is None:
             r = omform(verificeret)
-        stamraekke = segmenter(verificeret)
+        stamraekke = segmenter(verificeret, a.form, json.loads(a.rettelser.read_text(encoding="utf-8")) if a.rettelser else None)
         poster = sorted(ekstra + stamraekke["poster"], key=lambda p: p["linjenumre"])
         if behold is not None:
             r = omform(verificeret, behold_bindestreg=behold, poster=poster)
