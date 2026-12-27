@@ -2630,6 +2630,9 @@ BEGIN;
 SELECT pg_temp.ar_laas(pg_temp.tp_id('tp-ny'),'udgiv',pg_temp.tp_maal()) \g /dev/null
 SELECT private.decide_source_persona_identity(pg_temp.tp_persona('tp-gruppe-a'),pg_temp.tl('tl-eva'),0,'accepted',
   '{"basis":"human_sheet"}','human') \g /dev/null
+-- Først den simple dublet: en anden persona til præcis samme person, uden nogen samme_som.
+SELECT pg_temp.tp_afvis('tp-ny','tp-gruppe-b',pg_temp.tl('tl-eva'),jsonb_build_array(pg_temp.tp_kort('tp-gruppe-b',pg_temp.tl('tl-eva'))),
+  'TILLAEG_PERSON_DOBBELT') \g /dev/null
 INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
 VALUES ('person',pg_temp.tl('tl-eva'),'person',pg_temp.tl('tl-gro'),'samme_som');
 SELECT pg_temp.ts_tjek('den eksisterende binding står stadig på aliasets id',

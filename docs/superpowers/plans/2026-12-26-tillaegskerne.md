@@ -1024,6 +1024,8 @@ kræver lokal socket og ryddede `PG*`.
       venter og kan efter ca. 8 s få en fejl; så gemmer hun igen. `TILLAEG_LAAS_OPTAGET` (efter programmets egne nye forsøg):
       DETAIL siger hvilken lås. Er det `P7`, gemmer eller læser nogen ændringsloggen, en sikkerhedskopi kører, eller databasen rydder selv op i tabellen
       (autovacuum). Luk Redaktionen, vent, til kopien eller oprydningen er færdig (se `pg_stat_activity`), og kør samme pakke igen. `TILLAEG_GRUNDLAG_AENDRET`: nyt ark.
+- [ ] Skriv i runbooken, hvad man gør ved en **fejlkobling**: fortryd tillægget først, og kør igen med et nyt ark. Retter en redaktør koblingen i Redaktion,
+      har identiteten fået en ny version, og hele tillægget kan ikke længere fortrydes (`INDHOLD_AENDRET`), heller ikke når koblingen sættes tilbage.
 - [ ] Kør alle CI-jobs lokalt: `python3 tools/ci-lokalt/ci_lokalt.py`. Forventet: alle grønne, og de nye skridt findes i loggen, ikke »springer over«.
 - [ ] Commit: `test(import): tillægskernen ende til ende` og `chore(db): prod-værktøj til tillægskernen`. Åbn PR som draft med **[MERGE IKKE – prod-DDL
       først]** og »mobil: ikke relevant, fordi kernen ikke ændrer visningen«.

@@ -94850,8 +94850,8 @@ REVOKE ALL ON FUNCTION private.tillaeg_grunde(),private.tillaeg_forslag(bigint,u
   private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid)
   FROM PUBLIC,anon,authenticated,service_role;
 
--- Opgave 7: samme kroppe som i schema.sql. De fælles funktioner får kun tillæggets nye regel,
--- skeletklassificering og id-form for hændelsen. CREATE OR REPLACE ændrer ikke rettighederne.
+-- Opgave 7: samme kroppe som i schema.sql. De fælles funktioner får kun tillæggets nye regel
+-- og aktørens id i navnefeltet. CREATE OR REPLACE ændrer ikke rettighederne.
 CREATE OR REPLACE FUNCTION private.check_import_regel(p_source_persona_id uuid,p_canonical_person_id bigint,
   p_expected_version integer,p_decision_status text,p_evidence jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
