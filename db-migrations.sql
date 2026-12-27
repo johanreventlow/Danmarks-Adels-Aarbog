@@ -86968,9 +86968,10 @@ SET LOCAL statement_timeout TO DEFAULT;
 
 -- BEGIN tillaeg-status
 -- #883 opgave 5a: kontrolsummen over det, et tillæg bygger på, og redaktionens læsning af den, ordret som i schema.sql. To nye funktioner, der kun
--- læser; ingen data, tabeller eller andre funktioner ændres. Kan køres igen. Prod kører blokken alene i én transaktion; indstillingerne nulstilles sidst.
-SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '30s';
+-- læser; ingen data, tabeller eller andre funktioner ændres, og ingen tabel låses. Kan køres igen. Prod kører blokken alene i én transaktion, efter
+-- blokken vielse-tekst; indstillingerne nulstilles sidst. Grænserne er de samme som i tools/tillaeg-kerne-ddl/koer-blok.zsh.
+SET LOCAL lock_timeout = '300ms';
+SET LOCAL statement_timeout = '1s';
 
 -- Kontrolsummen over det, et tillæg bygger på. p_maal er de id'er, arket nævner, i præcis denne form (sorteret, uden gentagelser, højst 5.000 i
 -- hver liste og ikke alle tomme; ellers TILLAEG_MAAL_UGYLDIG, som aldrig gentager indholdet):

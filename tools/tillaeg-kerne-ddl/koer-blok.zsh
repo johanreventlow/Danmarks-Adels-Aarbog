@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 # Tillægskernen (#883): prod-scriptet for blokkene i docs/superpowers/plans/2026-12-26-tillaegskerne.md. Indtil videre kun blokken tillaeg-status
 # (opgave 5a). Køres efter projektejerens ja, fra et rent checkout af det godkendte commit. Runbook: docs/runbooks/2026-12-26-tillaegskerne-ddl.md.
-# Bygget efter tools/slet-spaerring-ddl/koer-blok.zsh.
+# Bygget efter tools/slet-spaerring-ddl/koer-blok.zsh; transaktionen efter tools/vielse-tekst-ddl/koer-blok.zsh.
 #
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok>                                TØRLØB: udtræk + SHA-256-kontrol; ingen forbindelse
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> --backup                       pg_dump -Fc af prod til ~/.private/tillaeg-kerne/ (0600)
@@ -12,8 +12,11 @@
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> fortryd-ddl                    TØRLØB for tilbagerulningen
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> fortryd-ddl --jeg-mener-det    tilbagerulning i prod
 #
-# --jeg-mener-det kræver først en frisk sikkerhedskopi (kraev-frisk, docs/runbooks/sikkerhedskopi.md) og kører derefter før-kontrollen,
-# blokken og verify-enheden i ÉN transaktion (psql -X -1). Stopper en af dem, er intet ændret. fortryd-ddl kræver også en frisk kopi.
+# --jeg-mener-det kræver først en frisk sikkerhedskopi (kraev-frisk, docs/runbooks/sikkerhedskopi.md) og kører derefter i ÉN transaktion:
+#   foer.sql, som kun læser
+#   som én besked til serveren: blokken, verify-enheden og COMMIT
+# Stopper en af dem før COMMIT, er intet ændret. Kommer fejlen under eller efter COMMIT, siger scriptet, at udfaldet er ukendt. Er en lås optaget i
+# over 300 ms, rulles alt tilbage og prøves igen, højst 10 gange. fortryd-ddl kræver også en frisk kopi og kører tilbagerulningen på samme måde.
 #
 # Før enhver forbindelse: blokken og verify-enheden udtrækkes fra checkoutet (præcis ét par hver), og de fem SHA-256 nedenfor
 # skal passe. Ukendte eller ekstra argumenter afvises med exit 2.
@@ -30,15 +33,15 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=70fe39c4e12fbd1faace9e715c252bd5080b7b44270c4d990322b848cb6f4fbc
-SHA_FOER=1aecd3e5a18142fffade45bef0fb9931bd4cf4fa9fce6a986d2f9f265a7564c5
-SHA_FORTRYD=3b7975c0ed34d902c564ce6630c0547be99f79f3b43eb22d062052520b6b46b5
+SHA_BLOK=c7fa57cdc6cf0b90c32c6fe76a3a3aa551b1f7c2d9e406ecaebf60ad8ce7b7f1
+SHA_FOER=a8a249a24b911d4b25af98738876a1a23e415e77d5409800d90c770b1902ce15
+SHA_FORTRYD=9e004b9ac67a15bf350039dc1931826cfded5a2a2c68bcf487258fd2c6ce1c2b
 SHA_ENHED=08e846626852b4806a72940f77120ab7a3b9d5b8ef812658c985094044d3d603
 SHA_MAAL=7039805cc60aed3d80210f25f0a3e33485a522d97e8f33e9f3f13570587264ed
-GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
 GRAENSE_TILSTAND=2000 # ms, kontrolsummen over 400 personer (projektplanens krav)
 VENTEDE_LAASE=''     # hverken blokken eller tilbagerulningen låser tabeller
+FORSOEG=10           # så mange gange prøves en transaktion, der ikke fik sine låse
 FRI_MB=2048          # mindste fri plads til generalprøven
 
 BLOK=${1:-}
@@ -141,6 +144,7 @@ kun_lokalt() {
 }
 if (( TEST )) || [[ $TILSTAND == generalproeve ]]; then
   kun_lokalt
+  TESTBASE=${PGDATABASE:-tillaeg}
   if [[ $TILSTAND == generalproeve ]]; then export PGDATABASE=postgres; else [[ -n "${PGDATABASE:-}" ]] || stop TILLAEG_IKKE_LOKAL "testtilstand kræver PGDATABASE"; fi
 else
   for v in PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSSLMODE PGSSLROOTCERT PGPASSFILE; do unset $v; done
@@ -184,17 +188,30 @@ srv=$(psql -X -At -c "SELECT coalesce(host(inet_server_addr()),'') || '|' || cur
   || stop TILLAEG_FORBINDELSE "kan ikke forbinde til databasen (udskrift $UD/forbindelse-$STEMPEL.fejl.txt)"
 rm -f $UD/forbindelse-$STEMPEL.fejl.txt
 SRV_MAJOR=${${srv#*|}%%|*}
+# Ældre psql viser kun det sidste svar på en besked med flere sætninger; så ville tiden og låsene mangle.
+KLIENT=$(psql --version | awk '{split($3, v, "."); print v[1]}')
+(( KLIENT >= 15 )) || stop TILLAEG_FORBINDELSE "psql er version $KLIENT; der kræves mindst 15"
 if [[ $MILJOE != prod ]]; then [[ -z "${srv%%|*}" ]] || stop TILLAEG_IKKE_LOKAL "serveren svarer over TCP, ikke en lokal socket"; fi
 print "OK forbindelse: $MILJOE, rolle ${srv##*|}, PostgreSQL $SRV_MAJOR"
 
 # --- 3. byggestenene -----------------------------------------------------------------------------------------------------
-GRAENSER=(-c "SET LOCAL lock_timeout = '2s'" -c "SET LOCAL statement_timeout = '30s'")
-START_TID=(-c "SELECT set_config('tillaegddl.start', clock_timestamp()::text, true)")
-slut_tid() {  # <navn>: tiden siden START_TID og låse på eksisterende tabeller ud over almindelig læsning og skrivning
-  SLUT_TID=(-c "SELECT 'MAAL $1 ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('tillaegddl.start')::timestamptz), 1) || ' ms'"
-    -c "SELECT 'ANTAL laas_' || l.mode || '_' || c.relname || ' 1' FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+GRAENSER=(-c "SET LOCAL lock_timeout = '300ms'" -c "SET LOCAL statement_timeout = '30s'")
+# Alt fra blokkens første sætning til og med COMMIT sendes som én besked, for i prod koster hver besked en tur over nettet, mens låsene holdes. Blokken
+# tillaeg-status låser ingen tabeller; de næste blokke gør, og de skal bruge samme vej.
+med_laase() {  # <navn> <filer…>: MED_LAASE = tidtagning, filerne, tid og låse, COMMIT. Filerne må kun rumme SQL
+  local navn=$1 f
+  shift
+  MED_LAASE="SELECT set_config('tillaegddl.start', clock_timestamp()::text, true);"$'\n'
+  # Filerne kan sætte grænserne tilbage til sidst, så de gives igen før hver. Grænsen på 1 sekund gælder hver sætning for sig.
+  for f; do MED_LAASE+="SET LOCAL lock_timeout = '300ms'; SET LOCAL statement_timeout = '1s';"$'\n'"$(<$f)"$'\n'; done
+  # Tiden fra lige før den første sætning, og låse på eksisterende tabeller ud over almindelig læsning og skrivning.
+  MED_LAASE+="SET LOCAL statement_timeout = '1s';
+SELECT 'MAAL $navn ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('tillaegddl.start')::timestamptz), 1) || ' ms'
+    || coalesce((SELECT string_agg(DISTINCT E'\\nANTAL laas_' || l.mode || '_' || c.relname || ' 1', '') FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
          WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.granted AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock')
-           AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) AND c.relkind IN ('r', 'p', 'v', 'm') ORDER BY 1")
+           AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) AND c.relkind IN ('r', 'p', 'v', 'm')), '');
+COMMIT;
+SELECT 'tillaeg sidste linje'"
 }
 laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-transaktion
   local ud=$UD/$1-$STEMPEL
@@ -211,16 +228,28 @@ svartid() {  # kontrolsummen på basens egne data; over grænsen er en bemærkni
   LC_ALL=C awk -v g=$GRAENSE_TILSTAND '$1=="MAAL" && $2=="tilstand" && $3+0 > g {f=1} END{exit f}' $UD/maal$1-$STEMPEL.txt \
     || print "BEMÆRK TILLAEG_LANGSOM: kontrolsummen tog over $GRAENSE_TILSTAND ms. Funktionerne må blive; kør --efter igen, og sig det til den, der bygger opgave 5b"
 }
-transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
-  local navn=$1 ud=$UD/$1-$STEMPEL rc=0 t=$EPOCHREALTIME
+# Linjen med tiden er det sidste før COMMIT. Står den der, kan COMMIT være gennemført, selv om psql melder en fejl.
+ved_commit() { grep -qE '^MAAL (blok_til_commit|fortryd) ' $1; }
+transaktion() {  # <navn> <psql-argumenter…>: alt eller intet. Argumenterne køres først; til sidst MED_LAASE, som selv slutter med COMMIT
+  local navn=$1 ud=$UD/$1-$STEMPEL rc=0 t n
   shift
   trap "print -u2 'STOP TILLAEG_UDFALD_UKENDT: afbrudt under $navn. $UKENDT'; afbrudt 1" INT TERM HUP
-  "${P[@]}" -1 -c 'SET TRANSACTION ISOLATION LEVEL READ COMMITTED' "${GRAENSER[@]}" "$@" -c "SELECT 'tillaeg sidste linje'" > $ud.txt 2> $ud.fejl.txt || rc=$?
+  for (( n = 1; ; n++ )); do
+    rc=0; t=$EPOCHREALTIME
+    "${P[@]}" -c 'BEGIN ISOLATION LEVEL READ COMMITTED' "${GRAENSER[@]}" "$@" -c "$MED_LAASE" > $ud.txt 2> $ud.fejl.txt || rc=$?
+    # 55P03: låsen kom ikke i tide; 40P01: databasen afbrød os. Begge dele er rullet helt tilbage, når COMMIT ikke var nået.
+    (( (rc == 1 || rc == 3) && n < FORSOEG )) && ! ved_commit $ud.txt && grep -qE 'ERROR: +(55P03|40P01):' $ud.fejl.txt || break
+    sleep 1
+  done
+  print "ANTAL ${navn//-/_}_forsoeg $n"
   faelder
   if (( rc )); then
     koder $ud.fejl.txt
     if tabt $rc $ud.fejl.txt; then
       stop TILLAEG_UDFALD_UKENDT "forbindelsen gik tabt under $navn. $UKENDT"
+    fi
+    if ved_commit $ud.txt; then
+      stop TILLAEG_UDFALD_UKENDT "$navn fejlede under eller efter COMMIT, så ændringen kan være gennemført. $UKENDT"
     fi
     stop TILLAEG_RULLET_TILBAGE "$navn er IKKE gennemført; hele transaktionen er rullet tilbage, og intet er ændret (udskrift $ud.fejl.txt)"
   fi
@@ -228,17 +257,16 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
   tal $ud.txt
   print "MAAL ${navn//-/_}_hele_turen $(printf '%.0f' $(( (EPOCHREALTIME - t) * 1000 ))) ms"
 }
-laeg_paa() {  # <navn>: før-kontrollen, blokken og verify-enheden i én transaktion
-  slut_tid blok
-  transaktion $1 -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql \
-    -c "SELECT 'MAAL blok_til_commit ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('tillaegddl.start')::timestamptz), 1) || ' ms'"
+laeg_paa() {  # <navn>: før-kontrollen, og så blokken og verify-enheden i samme transaktion
+  med_laase blok_til_commit $T/blok.sql $T/enhed.sql
+  transaktion $1 -f $T/foer.sql
   grep -qF "OK: $BLOK — " $UD/$1-$STEMPEL.fejl.txt || stop TILLAEG_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
 }
 rul_tilbage() {  # <navn>: tilbagerulningen, og at funktionerne er væk, i én transaktion
-  slut_tid fortryd
-  transaktion $1 "${START_TID[@]}" -f $T/fortryd.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" \
-    -c "SELECT 'OK vaek: de to funktioner er fjernet' WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('tillaeg_tilstand', 'red_tillaeg_status')
-         AND pronamespace IN ('public'::regnamespace, 'private'::regnamespace))"
+  print -r -- "SELECT 'OK vaek: de to funktioner er fjernet' WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('tillaeg_tilstand', 'red_tillaeg_status')
+    AND pronamespace IN ('public'::regnamespace, 'private'::regnamespace));" > $T/fortryd-vaek.sql
+  med_laase fortryd $T/fortryd.sql $T/fortryd-vaek.sql
+  transaktion $1
   grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop TILLAEG_OK_MANGLER "funktionerne er der stadig efter $1"
 }
 
@@ -300,7 +328,7 @@ case $TILSTAND in
     print "ANTAL fri_disk_mb $fri"
     (( fri >= FRI_MB )) || stop TILLAEG_GP_PLADS "generalprøven kræver mindst $FRI_MB MB fri disk; intet kørt"
 
-    navn=tillaeg_gp_$STEMPEL; (( ! TEST )) || navn=tillaeg_gptest_$STEMPEL
+    navn=tillaeg_gp_$STEMPEL; (( ! TEST )) || navn=${TESTBASE}_gp_$STEMPEL
     print "OK kopi_navn: $navn"
     GPDB=$navn
     createdb $navn 2> $UD/gp-createdb-$STEMPEL.fejl.txt || { GPDB=''; stop TILLAEG_GP_KOPI "kan ikke oprette $navn"; }
@@ -336,13 +364,11 @@ case $TILSTAND in
     enhed -gp2 || stop TILLAEG_GP "verify-enheden er ikke grøn efter blok, tilbagerulning og blok"
     gp=($UD/gp-(blok|fortryd|blok-igen)-$STEMPEL.txt)
     laase=$(cat $gp | awk -v v="$VENTEDE_LAASE" 'BEGIN{split(v,x," "); for(i in x) ok[x[i]]=1} $1=="ANTAL" && $2 ~ /^laas_/ && !($2 in ok) && !set[$2]++ {printf "%s  ", $2}')
-    blok=$(cat $gp | LC_ALL=C awk -v g=$GRAENSE_BLOK '$1=="MAAL" && $2=="blok" && $3+0 > g {printf "%s ms  ", $3}')
     laas=$(cat $gp | LC_ALL=C awk -v g=$GRAENSE_LAAS '$1=="MAAL" && ($2=="blok_til_commit" || $2=="fortryd") && $3+0 > g {printf "%s %s ms  ", $2, $3}')
     [[ -z $laase ]] || print -u2 "STOP TILLAEG_LAASE: uventede låse til COMMIT: $laase"
-    [[ -z $blok ]] || print -u2 "STOP TILLAEG_BLOK_LANGSOM: blokken tog over $GRAENSE_BLOK ms på kopien: $blok"
     [[ -z $laas ]] || print -u2 "STOP TILLAEG_LAAS_LANG: transaktionen var åben i over $GRAENSE_LAAS ms: $laas. Er maskinen belastet, så kør generalprøven igen, når den er i ro"
-    [[ -z $laase$blok$laas ]] || exit 1
+    [[ -z $laase$laas ]] || exit 1
     GP_OK=1
-    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms, holder låsene under $GRAENSE_LAAS ms og låser ingen tabeller"
+    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_LAAS ms om det hele og låser ingen tabeller"
     ;;
 esac

@@ -8,8 +8,13 @@ Blokken `tillaeg-status` i `db-migrations.sql` tilføjer to funktioner, der kun 
 - `private.tillaeg_tilstand`: en kontrolsum over alt det, et tillæg bygger på. Kan ikke kaldes udefra.
 - `public.red_tillaeg_status`: viser redaktøren summen, og hvor en import står.
 
-**Ingen data, tabeller eller andre funktioner ændres, og hjemmesiden og appen mærker intet.** Kræver projektejerens ja, og at §122
-(`slet-spaerring`) er den nyeste databaseændring i prod (ellers: afsnit 3).
+**Ingen data, tabeller eller andre funktioner ændres, og hjemmesiden og appen mærker intet.** Kræver projektejerens ja, og at blokken
+`vielse-tekst` (#958, den næste efter §125) er i prod og er den nyeste databaseændring dér (ellers: afsnit 3). Før-kontrollen stopper, hvis den mangler.
+Blokken er prøvet på det SQL, der står som `PROD_SQL` i `tests/sql/test-tillaeg-upgrade.sh`.
+
+**Låse:** ingen tabel låses, så ingen læser eller redaktør venter. Blokken, verify-enheden og COMMIT sendes som én besked til serveren. Hver sætning har
+højst 1 sekund, og en optaget lås venter scriptet højst 300 ms på; så rulles alt tilbage, og det prøves igen, højst 10 gange (`ANTAL udrulning_forsoeg`).
+Generalprøven udskriver tiden som `MAAL blok_til_commit` og stopper over 1 sekund. COMMIT selv er ikke målt og har ingen grænse.
 
 Scriptet viser kun tal, OK-linjer og koder. **Send aldrig filerne i `~/.private/tillaeg-kerne/` til nogen:** fejltekster og kopier kan rumme
 oplysninger om nulevende.
@@ -44,10 +49,11 @@ Bagefter:
 | Kode | Hvad er sket | Hvad gør du |
 |---|---|---|
 | `TILLAEG_INGEN_FRISK_KOPI` | Kopien mangler, er for gammel, eller der er gemt noget siden. Intet er ændret | Tag en ny kopi, og kør igen |
+| `TILLAEG_STATUS_FOER_FORGAENGER` | Blokken `vielse-tekst` er ikke i databasen. Intet er ændret | Læg den på først ([runbook](2026-12-26-vielse-tekst-ddl.md)) |
 | `TILLAEG_STATUS_FOER_FINDES` | Funktionerne ligger der allerede | Kør `--efter` |
 | `TILLAEG_STATUS_FOER_AFVIGER` | Databasen er ændret, siden blokken blev prøvet. Intet er ændret | Stop, og vis linjerne |
-| `TILLAEG_RULLET_TILBAGE` | Hele transaktionen er rullet tilbage; linjen `FEJL` ovenover siger hvorfor | Ved `SQLSTATE 55P03`: vent et minut, og kør igen. Ellers stop, og vis linjerne |
-| `TILLAEG_UDFALD_UKENDT` | Forbindelsen røg, så vi ved ikke, om ændringen nåede frem | Kør `--foer`. `OK foer`: intet er lagt på. `TILLAEG_STATUS_FOER_FINDES`: kør `--efter` |
+| `TILLAEG_RULLET_TILBAGE` | Hele transaktionen er rullet tilbage; linjen `FEJL` ovenover siger hvorfor | Ved `SQLSTATE 55P03` (låsen kom ikke efter 10 forsøg) eller `57014` (en sætning tog over sin grænse): intet er ændret; vent et minut, og kør igen. Ellers stop, og vis linjerne |
+| `TILLAEG_UDFALD_UKENDT` | Forbindelsen røg, eller fejlen kom under eller efter COMMIT, så ændringen kan være gennemført | Kør `--foer`. `OK foer`: intet er lagt på. `TILLAEG_STATUS_FOER_FINDES`: den er lagt på (ved en udrulning: kør `--efter`; ved en tilbagerulning: kør den igen) |
 | `TILLAEG_SHA`, `TILLAEG_UDTRAEK` | Filerne er ikke dem, der blev godkendt. Intet er kørt | Stop |
 | `TILLAEG_STATUS_FORTRYD_KERNE` | Kernen (opgave 5b) er lagt på og bruger funktionen. Intet er ændret | Rul blokken `tillaeg-kerne` tilbage først |
 
@@ -59,7 +65,11 @@ zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-status fortryd-ddl --jeg-mener
 
 ## 3. Når en anden databaseændring kommer først
 
-Flere blokke er i kø før denne. Flet main ind, og sørg for, at blokken og verify-enheden stadig står sidst. Skift `PROD_SQL` i
-`tests/sql/test-tillaeg-upgrade.sh` til det, der nu er i prod. Har ændringen rørt en af de tre funktioner i `foer.sql`, så ret md5 dér og `SHA_FOER` i
-`koer-blok.zsh`. Får en af de elleve tabeller en ny kolonne, er den med i summen af sig selv; ark fra før skal laves om. Kommer der en ny
-tabel, bliver `test-tillaeg-kerne.sql` rød, indtil det er besluttet, om den skal dækkes. Projektejeren skal sige ja til det nye commit.
+Når #958 er flettet, skiftes `PROD_SQL` i `tests/sql/test-tillaeg-upgrade.sh` til merge-commit'et. Indtil da er det spidsen af grenen `fix/883-vielse-tekst`;
+ændres den, skal den flettes ind igen, og `PROD_SQL` følge med.
+
+Kommer en anden databaseændring imellem: flet main ind, og sørg for, at blokken og verify-enheden stadig står sidst. Skift `PROD_SQL` til det, der nu er i
+prod, pensionér den andens opgraderingstest (`tests/ikke-i-ci.txt`), og lad trin 5 rulle den nye ændring tilbage først. Har ændringen rørt en af de tre
+funktioner i `foer.sql`, så ret md5 dér og `SHA_FOER` i `koer-blok.zsh`. Får en af de elleve tabeller en ny kolonne, er den med i summen af sig selv; ark fra
+før skal laves om. Kommer der en ny tabel, bliver `test-tillaeg-kerne.sql` rød, indtil det er besluttet, om den skal dækkes. Bruger en funktion dynamisk SQL,
+skal den også stå i `tests/sql/tillaeg-laase-inventar.py`. Projektejeren skal sige ja til det nye commit.

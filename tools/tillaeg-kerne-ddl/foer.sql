@@ -1,11 +1,15 @@
 -- LÆSENDE FØR-KONTROL før blokken tillaeg-status (db-migrations.sql, #883 opgave 5a). Køres af koer-blok.zsh: alene i en READ ONLY-transaktion (--foer) og
 -- lige før blokken i samme transaktion. Læser kun kataloget og to antal. Fejler med ERRCODE 55000 og en kode:
+--   TILLAEG_STATUS_FOER_FORGAENGER  blokken vielse-tekst er ikke i basen; blokken er kun prøvet efter den
 --   TILLAEG_STATUS_FOER_FINDES   en eller begge blokkens funktioner findes allerede (også i en anden form)
 --   TILLAEG_STATUS_FOER_AFVIGER  en funktion eller kolonne, blokken bruger, mangler eller er ikke repoets
 \set ON_ERROR_STOP on
 DO $tillaeg_status_foer$
 DECLARE v text;
 BEGIN
+  IF to_regprocedure('private.er_kun_dato(text)') IS NULL THEN
+    RAISE EXCEPTION 'TILLAEG_STATUS_FOER_FORGAENGER: blokken vielse-tekst skal lægges på først' USING ERRCODE = '55000';
+  END IF;
   SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text) INTO v FROM pg_proc p
    WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace) AND p.proname IN ('tillaeg_tilstand', 'red_tillaeg_status');
   IF v IS NOT NULL THEN RAISE EXCEPTION 'TILLAEG_STATUS_FOER_FINDES: %', v USING ERRCODE = '55000'; END IF;
