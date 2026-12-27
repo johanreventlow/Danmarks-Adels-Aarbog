@@ -3,7 +3,7 @@
 Databaseændringerne og værktøjerne til import af en ældre, klassisk opstillet stamtavle
 (spec: `docs/superpowers/specs/2026-12-24-ny-udgave-bardenfleth-design.md`, plan B samme dato).
 
-**Databaseændringen er ikke i prod.** Den står i `schema.sql` (afsnittene `klassisk-import-regler` og `klassisk-import-boern` samt 23 ændrede funktioner på
+**Databaseændringen er i prod siden 2026-12-27 (§128).** Den står i `schema.sql` (afsnittene `klassisk-import-regler` og `klassisk-import-boern` samt 23 ændrede funktioner på
 deres egne pladser) og som blokken `klassisk-import` sidst i `db-migrations.sql`. Blokken, dens kontroller og dens tilbagerulning dannes af schema.sql:
 
 ```bash

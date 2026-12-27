@@ -7,12 +7,19 @@ datoen, familien eller personen bagefter, holder forbindelsen op med at gælde. 
 den er færdig. Datoen klippes ordret ud af bogens tekst. Ingen synlig ændring, og kontrolarkene får ikke nye kort. Blok `tillaeg-binding`; **ikke i prod
 endnu**.
 
-## 2026-12-26 — Databasen kan tage imod de ældre årbøger (#901)
+## 2026-12-27 — Databasen kan tage imod de ældre årbøger (#965)
 
-Databaseændring, **ikke i prod endnu**. Reglerne for import af en ældre, klassisk opstillet stamtavle (fx Bardenfleth i DAA 1948) er flyttet fra et udkast til
-`schema.sql` og kan lægges i prod som én blok. De gælder kun, når en bogs profil vælger dem; andre importer og alt, læserne ser, er uændret.
+Databaseændring, i prod 27/12 ([§128](database-historik.md)). Reglerne for import af en ældre, klassisk opstillet stamtavle (fx Bardenfleth i DAA 1948) er flyttet fra et udkast til
+`schema.sql` og lagt i prod som én blok. De gælder kun, når en bogs profil vælger dem; andre importer og alt, læserne ser, er uændret.
 
 - Blok `klassisk-import`; [runbook](runbooks/2026-12-26-klassisk-import-ddl.md). Blokken ændrer ingen data og kan rulles tilbage, til en import har brugt den.
+
+## 2026-12-27 — Et godkendt ark bindes til databasens tilstand (7b, L2 og L3)
+
+- Nyt lokalt værktøj, `faktatillaeg_binding.py`: det prøver på en frisk kopi, om noget er ændret, siden projektejeren godkendte arket med godser, embeder og øvrige
+  oplysninger, og henter den kontrolsum, som udgivelsen skal holdes op mod (`red_tillaeg_status`, #883).
+- Er noget ændret, stopper det og skriver, hvilke linjer det gælder, så kun de skal ses igen.
+- Læserne mærker intet. Oplysningerne skrives først, når skriverne er bygget.
 
 ## 2026-12-26 — Kontrolsum over det, et tillæg bygger på (#883, opgave 5a)
 
