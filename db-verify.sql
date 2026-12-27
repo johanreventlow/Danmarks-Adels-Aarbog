@@ -17867,3 +17867,34 @@ BEGIN
 END
 $verify_klassisk_import$;
 -- END-VERIFY klassisk-import
+
+-- BEGIN-VERIFY tillaeg-binding
+-- ===== #883 opgave 2: udsnit af bogens tekst =====
+-- Læser kun. Funktionerne findes i præcis én form med den endelige krop, og ingen klient kan kalde dem. Adfærd: tests/sql/test-tillaeg-kerne.sql,
+-- gruppen udsnit.
+DO $verify_tillaeg_binding$
+DECLARE v_r record; v_oid oid;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES
+    ('private.tillaeg_deler_ord(text,integer)','ca7fd8816ac6966c577befd589e7f2ba','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_udsnit(text,integer,integer)','d3b24b528d331d052b3234c331f9ba73','i',false,'search_path=pg_catalog')
+  ) AS p(sig,body_md5,volatilitet,definer,config)
+  LOOP
+    v_oid := to_regprocedure(v_r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-binding — % mangler', v_r.sig; END IF;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid) <> 1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-binding — % findes i mere end én form', v_r.sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND md5(p.prosrc)=v_r.body_md5 AND p.provolatile=v_r.volatilitet::"char"
+          AND p.prosecdef=v_r.definer AND array_to_string(p.proconfig,', ')=v_r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-binding — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-binding — andre end ejeren kan kalde %', v_r.sig;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: tillaeg-binding — bogens tekst klippes ordret, og kun databasens egne funktioner kan gøre det';
+END
+$verify_tillaeg_binding$;
+-- END-VERIFY tillaeg-binding

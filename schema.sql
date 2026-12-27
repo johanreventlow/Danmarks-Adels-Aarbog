@@ -27368,6 +27368,57 @@ REVOKE ALL ON FUNCTION public.public_family_sources(bigint[]) FROM PUBLIC,anon,a
 GRANT EXECUTE ON FUNCTION public.public_family_sources(bigint[]) TO anon,authenticated;
 
 -- ===================================================================================
+-- #883: udsnit af bogens tekst til tillæg (blokken tillaeg-binding)
+-- Plan: docs/superpowers/plans/2026-12-26-tillaegskerne.md, opgave 2 og 3. Står her, fordi bindingerne nedenfor bruger dem.
+-- ===================================================================================
+-- Deler et snit efter p_sted tegn et ord eller et tal (#883, tillægskernens opgave 2)? Afgjort på tegnenes numre og ikke med regex-klasser eller
+-- store og små bogstaver: de afhænger af basens sortering, og prøvebaser og prod har ikke den samme.
+-- Ordtegn er tal, bogstaver og alt ukendt fra U+0080 og op; kun de kendte skilletegn og symboler skiller. █ (dækket bogtekst) er et ordtegn.
+-- Et kombinerende tegn hører til tegnet før. Cifre med . / - eller – direkte imellem er ét tal: »1670/71« må ikke klippes til »1670«.
+CREATE OR REPLACE FUNCTION private.tillaeg_deler_ord(p_tekst text, p_sted integer)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_deler_ord$
+DECLARE v_tegn integer; v_nr integer[]; v_ord boolean[]:='{}'; v_tal boolean[]:='{}'; v_led boolean[]:='{}';
+BEGIN
+  IF p_sted<=0 OR p_sted>=length(p_tekst) THEN RETURN false; END IF;
+  -- To tegn før snittet og to efter; et tegn uden for teksten er mellemrum.
+  v_nr:=ARRAY[ascii(CASE WHEN p_sted>=2 THEN substr(p_tekst,p_sted-1,1) ELSE ' ' END),ascii(substr(p_tekst,p_sted,1)),
+              ascii(substr(p_tekst,p_sted+1,1)),ascii(coalesce(nullif(substr(p_tekst,p_sted+2,1),''),' '))];
+  FOREACH v_tegn IN ARRAY v_nr LOOP
+    v_tal:=v_tal||(v_tegn BETWEEN 48 AND 57);
+    v_led:=v_led||(v_tegn IN (45,46,47,8211));
+    v_ord:=v_ord||(CASE
+      WHEN v_tegn<128 THEN v_tegn BETWEEN 48 AND 57 OR v_tegn BETWEEN 65 AND 90 OR v_tegn BETWEEN 97 AND 122
+      WHEN v_tegn<192 THEN v_tegn IN (170,173,181,186)                              -- ª, blød bindestreg, µ, º
+      WHEN v_tegn IN (215,247) THEN false                                           -- × ÷
+      WHEN v_tegn BETWEEN 8192 AND 8303 THEN v_tegn IN (8204,8205,8288)             -- tegnsætning og mellemrum; de tre usynlige binder
+      WHEN v_tegn BETWEEN 8592 AND 11263 THEN v_tegn BETWEEN 9600 AND 9631          -- pile og symboler (⚭); blokke (█) er ordtegn
+      ELSE true END);
+  END LOOP;
+  RETURN (v_ord[2] AND v_ord[3])
+      OR v_nr[3] BETWEEN 768 AND 879 OR v_nr[3] BETWEEN 6832 AND 6911 OR v_nr[3] BETWEEN 7616 AND 7679
+      OR v_nr[3] BETWEEN 8400 AND 8447 OR v_nr[3] BETWEEN 65024 AND 65039 OR v_nr[3] BETWEEN 65056 AND 65071
+      OR (v_tal[2] AND v_led[3] AND v_tal[4]) OR (v_tal[1] AND v_led[2] AND v_tal[3]);
+END $tillaeg_deler_ord$;
+REVOKE ALL ON FUNCTION private.tillaeg_deler_ord(text,integer) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Et stykke af bogens tekst, ordret: nulbaseret, og p_til er ikke med (som char_from/char_to ellers i databasen). Et udsnit uden for teksten, et
+-- tomt udsnit og et, der deler et ord eller et tal, afvises. Fejlen nævner kun positionerne, aldrig teksten.
+CREATE OR REPLACE FUNCTION private.tillaeg_udsnit(p_raw text, p_fra integer, p_til integer)
+RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_udsnit$
+DECLARE v_ud text;
+BEGIN
+  IF p_fra>=0 AND p_til>p_fra AND p_til<=length(p_raw) THEN
+    v_ud:=substr(p_raw,p_fra+1,p_til-p_fra);
+    IF btrim(v_ud,E' \t\r\n')<>'' AND NOT private.tillaeg_deler_ord(p_raw,p_fra) AND NOT private.tillaeg_deler_ord(p_raw,p_til) THEN
+      RETURN v_ud;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'TILLAEG_UDSNIT_UGYLDIG' USING DETAIL=format('fra %s til %s i en tekst på %s tegn',
+    coalesce(p_fra::text,'NULL'),coalesce(p_til::text,'NULL'),coalesce(length(p_raw)::text,'NULL'));
+END $tillaeg_udsnit$;
+REVOKE ALL ON FUNCTION private.tillaeg_udsnit(text,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
+
+-- ===================================================================================
 -- 5c-2/B11 (spec 2026-10-29-5c2-b11-laeserflade-design.md §4.1): fakta med kilde for læseren.
 -- assertion_binding_current genkontrollerer en assertion-bindings målinvarianter ved læsning (en assertion-binding
 -- har ingen tilstands-sha, og red_ret_ocr_felt retter værdien på samme assertion-id). Invarianterne er de samme som

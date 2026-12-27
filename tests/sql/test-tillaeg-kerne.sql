@@ -1,7 +1,7 @@
 -- Tillægskernen (#883, docs/superpowers/plans/2026-12-26-tillaegskerne.md). Kør fra repo-roden:
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillaeg-kerne.sql
--- Grupper: status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status) og sum (skriver kun fixturens samlede sum, så to baser
--- kan sammenlignes; kræver to baser, hvor intet andet er kørt). Alle data er opdigtede, og hver gruppe rulles tilbage.
+-- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status) og sum
+-- (skriver kun fixturens samlede sum, så to baser kan sammenlignes; kræver to baser, hvor intet andet er kørt). Alle data er opdigtede, og hver gruppe rulles tilbage.
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?gruppe}
@@ -9,7 +9,7 @@
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('status','sum') AS gruppe_kendt, :'gruppe'='status' AS g_status, :'gruppe'='sum' AS g_sum \gset
+SELECT :'gruppe' IN ('udsnit','status','sum') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='sum' AS g_sum \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -24,6 +24,86 @@ SET LOCAL session_replication_role=replica;
 ALTER TABLE public.family_member ADD COLUMN a text;
 UPDATE public.family_member SET a=CASE person_id WHEN -97011 THEN 'B' WHEN -97012 THEN 'a' WHEN -97013 THEN 'å' WHEN -97014 THEN 'A' END;
 SELECT 'SUM '||(private.tillaeg_tilstand(pg_temp.tl_maal(),NULL)->>'samlet');
+ROLLBACK;
+\endif
+
+-- ===== udsnit (opgave 2) =====
+\if :g_udsnit
+BEGIN;
+CREATE TEMP TABLE tu_svar(navn text) ON COMMIT DROP;
+-- Udsnittet eller fejlkoden. Fejlen må kun nævne positioner og længde, aldrig bogens ord.
+CREATE FUNCTION pg_temp.tu_klip(p_tekst text,p_fra integer,p_til integer) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_besked text; v_detail text; v_hint text;
+BEGIN
+  RETURN '»'||private.tillaeg_udsnit(p_tekst,p_fra,p_til)||'«';
+EXCEPTION WHEN raise_exception THEN
+  GET STACKED DIAGNOSTICS v_besked=MESSAGE_TEXT, v_detail=PG_EXCEPTION_DETAIL, v_hint=PG_EXCEPTION_HINT;
+  IF v_detail !~ '^fra (-?[0-9]+|NULL) til (-?[0-9]+|NULL) i en tekst på ([0-9]+|NULL) tegn$' OR v_hint<>'' THEN
+    RETURN 'fejlen fortæller for meget: '||v_detail||v_hint;
+  END IF;
+  RETURN v_besked;
+END $$;
+-- Det første sted, p_del står i p_tekst.
+CREATE FUNCTION pg_temp.tu_del(p_tekst text,p_del text) RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.tu_klip(p_tekst,strpos(p_tekst,p_del)-1,strpos(p_tekst,p_del)-1+length(p_del))
+$$;
+CREATE FUNCTION pg_temp.tu(p_navn text,p_fik text,p_vil text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_fik IS DISTINCT FROM p_vil THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: %',p_navn USING DETAIL=format('fik %s, forventede %s',p_fik,p_vil); END IF;
+  INSERT INTO tu_svar VALUES (p_navn);
+END $$;
+
+\o /dev/null
+-- Positionerne er nulbaserede, og slutningen er ikke med.
+SELECT pg_temp.tu('datoen',private.tillaeg_udsnit('g. 4. maj 1712 i Lilleby',3,14),'4. maj 1712');
+SELECT pg_temp.tu('hele teksten',pg_temp.tu_klip('1712',0,4),'»1712«');
+SELECT pg_temp.tu('stedet sidst',pg_temp.tu_del('g. 4. maj 1712 i Lilleby','Lilleby'),'»Lilleby«');
+SELECT pg_temp.tu('tegn og ikke byte',pg_temp.tu_klip('Ægtede på Fjeldø 1712',17,21),'»1712«');
+SELECT pg_temp.tu('tegn uden for 16 bit tæller som ét',pg_temp.tu_klip(U&'\+01F400 1712',2,6),'»1712«');
+
+-- Uden for teksten, tomt eller uden værdi.
+SELECT pg_temp.tu('ugyldig position '||x.nr,pg_temp.tu_klip(x.t,x.fra,x.til),'TILLAEG_UDSNIT_UGYLDIG')
+  FROM (VALUES (1,'g. 1712',-1,2),(2,'g. 1712',3,8),(3,'g. 1712',7,8),(4,'g. 1712',3,3),(5,'g. 1712',5,3),(6,'g. 1712',3,2147483647),
+               (7,'g. 1712',-2147483648,2147483647),(8,'',0,0),(9,NULL,0,1),(10,'g. 1712',NULL,7),(11,'g. 1712',3,NULL),(12,'g. 1712',2,3)) x(nr,t,fra,til);
+
+-- Deler et ord eller et tal. »1670/71«, »1670-75« og »4.5.1712« er ét tal: en halv dato er en forkert dato.
+SELECT pg_temp.tu('deler: '||x.t||' / '||x.del,pg_temp.tu_del(x.t,x.del),'TILLAEG_UDSNIT_UGYLDIG')
+  FROM (VALUES ('g. 4. maj 1712 i Lilleby','4. maj 171'),('g. 4. maj 1712 i Lilleby','aj 1712'),('g. 4. maj 1712 i Lilleby','. maj 1'),
+               ('Lilleby 1712','ille'),('Lilleby 1712','Lille'),('g. 1712ff','1712'),('g. 11712','1712'),
+               ('1670/71','1670'),('1670/71','71'),('1670/71','/71'),('1670-75','1670'),('1670–75','75'),('4.5.1712','1712'),('4.5.1712','4.5')) x(t,del);
+-- Skilletegn og mellemrum deler intet.
+SELECT pg_temp.tu('hel: '||x.t||' / '||x.del,pg_temp.tu_del(x.t,x.del),'»'||x.del||'«')
+  FROM (VALUES ('(1712)','1712'),('†1712','1712'),('»1712«','1712'),('1712, Lilleby','1712'),('Lilleby-Storeby','Storeby'),('g.1712','1712'),
+               ('4. maj','4'),('4. maj','4.'),('Lilleby.1712','1712'),('1712.','1712'),('1670 / 71','1670'),('1670 – 75','1670'),('1705,84 år','1705'),
+               (U&'1712\00A0i Lilleby','1712'),(U&'i\202F1712','1712'),('⚭1712','1712')) x(t,del);
+
+-- Hvert nabotegn: d hører til ordet og må ikke klippes fra, s skiller. Svaret må ikke afhænge af basens sortering, så gruppen køres i en base
+-- med C, en med libc og en med ICU; nabotegnet prøves på begge sider af et tal og af et ord.
+SELECT pg_temp.tu(format('nabo U+%s før %s',to_hex(ascii(n.c)),o.ord),pg_temp.tu_klip(n.c||o.ord,1,1+length(o.ord)),n.vil),
+       pg_temp.tu(format('nabo U+%s efter %s',to_hex(ascii(n.c)),o.ord),pg_temp.tu_klip(o.ord||n.c,0,length(o.ord)),n.vil)
+  FROM (VALUES ('1712'),('Lilleby'),('Ørsø')) o(ord) CROSS JOIN LATERAL (
+        SELECT 'TILLAEG_UDSNIT_UGYLDIG' AS vil,c FROM unnest(ARRAY['a','Z','0','9','æ','ø','å','Æ','Ø','Å','ä','ö','ü','ß','é','ð','þ','ſ','ł',
+                 'ª','º','µ','Ж','█',U&'\00AD',U&'\200C',U&'\200D',U&'\2060',U&'\FF11']) c
+        UNION ALL
+        SELECT '»'||o.ord||'«',c FROM unnest(ARRAY[' ','.',',',';',':','-','/','(',')','?','''','"','°','«','»','×','÷','–','—','’','“','…','†',
+                 '‡','⚭',U&'\00A0',U&'\2009',U&'\202F',U&'\2011',E'\n',E'\t']) c) n;
+
+-- Et kombinerende tegn hører til tegnet før: det må hverken klippes af eller stå først, heller ikke efter et mellemrum.
+SELECT pg_temp.tu(format('kombinerende U+%s klippes af',to_hex(ascii(k))),pg_temp.tu_klip('Ama'||k||' 1712',0,3),'TILLAEG_UDSNIT_UGYLDIG'),
+       pg_temp.tu(format('kombinerende U+%s først',to_hex(ascii(k))),pg_temp.tu_klip('Ama '||k||' 1712',4,5),'TILLAEG_UDSNIT_UGYLDIG'),
+       pg_temp.tu(format('kombinerende U+%s er med',to_hex(ascii(k))),pg_temp.tu_klip('Ama'||k||' 1712',0,4),'»Ama'||k||'«'),
+       pg_temp.tu(format('kombinerende U+%s midt i ordet',to_hex(ascii(k))),pg_temp.tu_klip('Ama'||k||'n 1712',0,4),'TILLAEG_UDSNIT_UGYLDIG')
+  FROM unnest(ARRAY[U&'\0301',U&'\030A',U&'\0308',U&'\036F',U&'\1AB0',U&'\1DC4',U&'\20DD',U&'\FE20',U&'\FE0F']) k;
+-- å som ét tegn og som to: teksten klippes, som den står, og ændres aldrig.
+SELECT pg_temp.tu('å som to tegn',private.tillaeg_udsnit(U&'i A\030Alse 1712',2,7),U&'A\030Alse');
+SELECT pg_temp.tu('å som ét tegn',private.tillaeg_udsnit(U&'i \00C5lse 1712',2,6),U&'\00C5lse');
+
+SELECT pg_temp.tu('ingen klient må kalde '||f,(SELECT string_agg(r,',') FROM unnest(ARRAY['anon','authenticated','service_role']) r
+  WHERE has_function_privilege(r,f,'EXECUTE')),NULL) FROM unnest(ARRAY['private.tillaeg_udsnit(text,integer,integer)','private.tillaeg_deler_ord(text,integer)']) f;
+\o
+\pset format unaligned
+\pset tuples_only on
+SELECT 'OK tillaeg-kerne: udsnit ('||count(*)||')' FROM tu_svar;
 ROLLBACK;
 \endif
 
