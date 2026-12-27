@@ -456,6 +456,7 @@ mærket kilde). Kun afvigelser nævnes herefter.
   låse stå i `DYNAMISK` for `red_apply_reimport_tillaeg`.
 - **Manifestet** har elementet `{trin, noegle}`; nøglen må aldrig bære navne eller tekst, for den gemmes i autorisationen og hændelsen og kan ikke dækkes.
   Formen er den samme i SQL (`private.tillaeg_element_led`, også i autorisationen), Python og R: 1-200 tegn af `a-z A-Z 0-9 . _ : # -`, først et bogstav eller tal,
+  skråstreg kun i præsenslisternes nøgler for ægtefælle og forælder (`liste#012/v1`, `/f1`),
   og aldrig et stort bogstav fulgt af to små. De tre læser de samme eksempler (`tests/sql/import-kontrol/tillaeg-noegler.json`). Et enkelt ord med små
   bogstaver kan formen ikke afvise: **hvert trin skal slå sin nøgle op i databasen**, og et tillægs `import_key` og `persona_key` skal passe til formen.
 - **Når bogtekst slettes,** finder `bogtekst_element_noegler` nøglen efter trinnet, så payloaden i autorisationen dækkes. Et trin, hvis payload bærer bogens ord,

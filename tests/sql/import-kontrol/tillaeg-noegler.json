@@ -15,7 +15,11 @@
   "daa:1939",
   "ny_import-1",
   "IIIa-7",
-  "1939:R-4#rel"
+  "1939:R-4#rel",
+  "liste4#012/v1",
+  "liste4:liste4#012/f2",
+  "BF-A.3.0-1a",
+  "slaegt-tekst:testslaegt"
  ],
  "ugyldige": [
   "",
@@ -28,6 +32,10 @@
   "ZIMbelord",
   "zimbelord,kvastebro",
   "4/5-1712",
+  "a/b",
+  "a/v",
+  "a/x1",
+  "/v1",
   "zimbelørd",
   "Ærenpris",
   "a\n",

@@ -1986,7 +1986,7 @@ TILLAEG_KLASSER = ("tillaeg",)
 TILLAEG_TRIN_RE = re.compile(r"[a-z_]+")
 #: Nøglens form er serverens (private.tillaeg_element_led): den gemmes i databasen og må ikke rumme et navn eller en dato i ord. Fælles eksempler:
 #: tests/sql/import-kontrol/tillaeg-noegler.json.
-TILLAEG_NOEGLE_RE = re.compile(r"(?!.*[A-Z][a-z]{2})[A-Za-z0-9][A-Za-z0-9._:#-]{0,199}")
+TILLAEG_NOEGLE_RE = re.compile(r"(?!.*[A-Z][a-z]{2})[A-Za-z0-9](?:[A-Za-z0-9._:#-]|/[vf][0-9]){0,199}")
 #: R1 (B22, Å4): `skelet` skrives igen uændret i en senere kørsel (L1a, S3 og relationspersonaer; et L1a-manifest bærer
 #: ingen R1-nøgler), `slettes` slettes af fortrydelsen og bærer kørselsnummeret `koersel` i sin sha. Alt i L1b er `slettes`,
 #: også de tre klasser, der først får byggere i Task 20c; `relation_persona` er skelet og bygges ikke her.

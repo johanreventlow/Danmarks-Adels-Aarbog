@@ -215,7 +215,7 @@ reimport_tillaeg_element_ok <- function(operation) {
   if (!identical(operation$dependency_class, "tillaeg")) return(TRUE)
   id <- operation$element_id
   is.character(id) && length(id) == 1L && !is.na(id) &&
-    grepl("^tillaeg:[a-z_]+:[A-Za-z0-9][A-Za-z0-9._:#-]{0,199}\\z", id, perl = TRUE) &&
+    grepl("^tillaeg:[a-z_]+:[A-Za-z0-9](?:[A-Za-z0-9._:#-]|/[vf][0-9]){0,199}\\z", id, perl = TRUE) &&
     !grepl("[A-Z][a-z]{2}", id, perl = TRUE)
 }
 

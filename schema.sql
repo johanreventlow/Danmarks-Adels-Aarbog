@@ -4911,12 +4911,13 @@ REVOKE ALL ON FUNCTION private.tillaeg_praedikater() FROM PUBLIC,anon,authentica
 
 -- Elementet tillaeg:<trin>:<nøgle> delt i {trin, nøgle}, eller NULL. Den ene form, som autorisationen, skriveren og sletningen af bogtekst bruger; Python og R har
 -- den samme (tests/sql/import-kontrol/tillaeg-noegler.json). Elementets navn gemmes i databasen og kan ikke dækkes bagefter, så det må ikke rumme
--- et navn eller en dato i ord: kun a-z, A-Z, 0-9 og . _ : # -, højst 200 tegn, og aldrig et stort bogstav fulgt af to små. Et enkelt ord med små
+-- et navn eller en dato i ord: kun a-z, A-Z, 0-9 og . _ : # -, højst 200 tegn, og aldrig et stort bogstav fulgt af to små. En skråstreg går kun i
+-- præsenslisternes nøgler for en ægtefælle og en forælder (/v1, /f1), der hver tæller som ét tegn. Et enkelt ord med små
 -- bogstaver kan formen ikke skelne fra en nøgle; derfor slår hvert trin sin nøgle op i databasen, før det bruger den.
 CREATE OR REPLACE FUNCTION private.tillaeg_element_led(p_element_id text)
 RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_element_led$
   SELECT CASE WHEN l[2] !~ '[A-Z][a-z]{2}' THEN l END
-    FROM regexp_match(p_element_id,'^tillaeg:([a-z_]+):([A-Za-z0-9][A-Za-z0-9._:#-]{0,199})$') l
+    FROM regexp_match(p_element_id,'^tillaeg:([a-z_]+):([A-Za-z0-9](?:[A-Za-z0-9._:#-]|/[vf][0-9]){0,199})$') l
 $tillaeg_element_led$;
 REVOKE ALL ON FUNCTION private.tillaeg_element_led(text) FROM PUBLIC,anon,authenticated,service_role;
 
