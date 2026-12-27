@@ -207,6 +207,20 @@ def intet_kald(_model, _rec):
     return run
 
 
+#: Ord foran navnet, som to forskellige hustruer kan have fælles.
+_IKKE_FORNAVN = frozenset("af de den der til v van von zu fru frk frøken jomfru komtesse comtesse grevinde baronesse friherreinde prinsesse enke".split())
+
+
+def efternavn(navn: "str | None") -> str:
+    return "".join(c for c in navn.split()[-1].casefold() if c.isalpha()) if navn and navn.split() else ""
+
+
+def samme_navn(a: "str | None", b: "str | None") -> bool:
+    """Samme efternavn, og det ene navns fornavne findes alle i det andet.  Uden fornavn er svaret nej: to af slægten kan have samme efternavn."""
+    x, y = ({o for o in re.findall(r"[^\W\d_]+", " ".join((n or "").split()[:-1]).casefold()) if o not in _IKKE_FORNAVN} for n in (a, b))
+    return bool(efternavn(a)) and efternavn(a) == efternavn(b) and bool(x and y) and (x <= y or y <= x)
+
+
 class Bogimport(ims.Importstart):
     leverandoerfil = model_tilladelse.LEVERANDOERFIL
     profil_arg = None   #: 7b's faste profilliste; bogens profiler dannes af bogfilen
@@ -613,7 +627,8 @@ class Bogimport(ims.Importstart):
         rk = {a: f"{n['linje']}-{n['nr_label']}" for a, n in flok_s1.noegler([p["adresse"] for p in poster], slaegtskode=self.bog["slaegtskode"]).items()}
         ventet = {rk[p["adresse"]]: rk[p["foraelder"]] for p in poster if p["foraelder"]} | {b: f for b, f, *_ in self.o.get("par") or []}
         afvist, kun = {b for b, *_ in self.o.get("ikke_par") or []}, set(self.o.get("kun_henvisning") or [])
-        krav(kun <= afvist, "PROEVE_KUN_HENVISNING", f"kun_henvisning nævner børn, der ikke står i ikke_par: {', '.join(sorted(kun - afvist)[:20])}")
+        ukendt = sorted(kun - (afvist & ventet.keys()))
+        krav(not ukendt, "PROEVE_KUN_HENVISNING", f"kun_henvisning nævner børn, der ikke står i ikke_par eller ikke har en forælder i bogens opstilling: {', '.join(ukendt[:20])}")
         for b in afvist - kun:
             ventet.pop(b, None)   # og barnet må da ikke stå i nogen familie
         overskrift = {rk[p["adresse"]]: p["aegteskab"] for p in poster}
@@ -635,15 +650,13 @@ class Bogimport(ims.Importstart):
         delt |= {b for g in familier.values() if len(g) > 1 for x in g for b in x}
         krav(not delt, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet, men {len(delt)} børn følger ikke bogens ægteskabsoverskrifter: {', '.join(sorted(delt)[:20])}")
         # Overskriften nævner moderen (»af første Ægteskab med Else Fiktiv«).  Efternavnet skal passe; fornavne staves forskelligt.
-        sidste = lambda navn: "".join(c for c in navn.split()[-1].casefold() if c.isalpha()) if navn and navn.split() else ""  # noqa: E731
-        med = {b: re.search(r"(?:med|m\.) (.+)", o) for b, o in overskrift.items() if o}
+        # Et afvist barn står ikke i nogen familie (kontrolleret ovenfor) og har derfor ingen at sammenligne med.
+        med = {b: re.search(r"(?:med|m\.) (.+)", o) for b, o in overskrift.items() if o and b in fundet}
         krav(all(med.values()), "PROEVE_OVERSKRIFT_UKENDT", f"{sum(m is None for m in med.values())} ægteskabsoverskrifter nævner ingen ægtefælle")
         # Er den anden forælder også af slægten, har den sin egen post, og navnet står dér.  To hustruer kan da have samme efternavn, så et fornavn skal også passe.
-        ord_ = lambda navn: set(re.findall(r"[^\W\d_]+", (navn or "").casefold()))  # noqa: E731
-
         def passer(b: str, navn: str) -> bool:
             poster_ = (n for rk_, n in fundet[b][0]["postnavne"].items() if rk_ != ventet[b])
-            return sidste(navn) in {sidste(n) for n in fundet[b][0]["aegtefaeller"]} or any(sidste(navn) == sidste(n) and (ord_(navn) & ord_(n)) - {sidste(n)} for n in poster_)
+            return efternavn(navn) in {efternavn(n) for n in fundet[b][0]["aegtefaeller"]} or any(samme_navn(navn, n) for n in poster_)
 
         anden = sorted(b for b, m in med.items() if b not in ene and not passer(b, m[1]))
         krav(not anden, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet, men {len(anden)} børn står hos en anden end den, overskriften nævner: {', '.join(anden[:20])}")

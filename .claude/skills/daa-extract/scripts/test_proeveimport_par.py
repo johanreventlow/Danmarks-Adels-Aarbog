@@ -205,16 +205,31 @@ def test_en_forkert_trykt_henvisning_fjerner_ikke_barnets_foraelder(tmp_path, mo
         with pytest.raises(pi.Stop) as fejl:
             _forbindelser(tmp_path / str(nr), monkeypatch, raekker, kun_henvisning=["x-B"])
         assert fejl.value.kode == "PROEVE_FORAELDRE_AFVIGER" and "x-B" in str(fejl.value)
-    with pytest.raises(pi.Stop) as fejl:   # et barn, der ikke er svaret på, må ikke stå her
-        _forbindelser(tmp_path / "ukendt", monkeypatch, [("C", ["x-A"])], kun_henvisning=["x-C"])
-    assert fejl.value.kode == "PROEVE_KUN_HENVISNING" and "x-C" in str(fejl.value)
+    for barn, svar in (("x-C", ["x-B"]), ("x-A", ["x-A", "x-B"])):   # ikke svaret på; ingen forælder i opstillingen
+        with pytest.raises(pi.Stop) as fejl:
+            _forbindelser(tmp_path / barn, monkeypatch, [("C", ["x-A"])], ikke_par=[[b, "x"] for b in svar], kun_henvisning=[barn])
+        assert fejl.value.kode == "PROEVE_KUN_HENVISNING" and barn in str(fejl.value)
+
+
+def test_et_afvist_barn_under_en_overskrift_giver_ingen_fejl(tmp_path, monkeypatch):
+    _forbindelser(tmp_path, monkeypatch, [("B", ["x-A"])], overskrift="af første Ægteskab med Else Fiktiv", ikke_par=[["x-C", "x"]])
+
+
+@pytest.mark.parametrize("bog, post, ens", [
+    ("Else Fiktiv", "Else Fiktiv", True), ("Else Fiktiv:", "Else Karen Fiktiv", True), ("Else v. Fiktiv", "Else von Fiktiv", True),
+    ("Else von Fiktiv", "Karen von Fiktiv", False), ("Else v. Fiktiv", "Karen v. Fiktiv", False), ("Else Prøve-Fiktiv", "Karen Prøve-Fiktiv", False),
+    ("Else Prøve Fiktiv", "Karen Prøve Fiktiv", False), ("Komtesse Else Fiktiv", "Komtesse Karen Fiktiv", False), ("Komtesse Fiktiv", "Komtesse Karen Fiktiv", False),
+    ("Anna Else Fiktiv", "Anna Karen Fiktiv", False), ("Fiktiv", "Karen Fiktiv", False), ("Else Fiktiv", None, False), ("", "", False)])
+def test_to_hustruer_med_samme_efternavn_skilles_paa_fornavnet(bog, post, ens):
+    assert pi.bi.samme_navn(bog, post) is ens and pi.bi.samme_navn(post, bog) is ens
 
 
 def test_overskriftens_aegtefaelle_maa_have_sin_egen_post(tmp_path, monkeypatch):
     """Er begge forældre af slægten, står moderen med sit eget navn; faderens navn tæller ikke som hendes."""
     raekker, o = [("C", ["x-A", "x-D"])], "af første Ægteskab med Else Fiktiv"
     _forbindelser(tmp_path / "ok", monkeypatch, raekker, overskrift=o, postnavne={"x-A": "Hans Prøve", "x-D": "Else Fiktiv"})
-    for nr, navne in enumerate(({"x-A": "Hans Fiktiv", "x-D": "Karen Prøve"}, {"x-A": "Hans Fiktiv"}, {"x-A": "Hans Fiktiv", "x-D": "Karen Fiktiv"})):
+    for nr, navne in enumerate(({"x-A": "Hans Fiktiv", "x-D": "Karen Prøve"}, {"x-A": "Hans Fiktiv"}, {"x-A": "Hans Fiktiv", "x-D": "Karen Fiktiv"},
+                                {"x-A": "Else Fiktiv", "x-D": "Karen Prøve"})):   # den sidste: kun udelukkelsen af faderens post skiller dem
         with pytest.raises(pi.Stop) as fejl:
             _forbindelser(tmp_path / str(nr), monkeypatch, raekker, overskrift=o, postnavne=navne)
         assert fejl.value.kode == "PROEVE_FORAELDRE_AFVIGER" and "x-C" in str(fejl.value)
