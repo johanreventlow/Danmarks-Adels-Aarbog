@@ -236,16 +236,21 @@ class Bogimport(ims.Importstart):
     def kaede(self, navn: str, kaede: Path, *arg: Any) -> dict:
         """Som 7b's.  Det, kæden melder, at et trin ikke skriver, gemmes: tal og faste grunde fra den seneste gang, trinnet blev bygget."""
         res, sti = super().kaede(navn, kaede, *arg), self.rod / "sprunget.json"
-        if res.get("stoppet_ved") == "identitetsregel" and (self.rod / "relationspersona.json").exists():
+        if res.get("stoppet_ved") == "identitetsregel" and self.personer_skrevet():
             # De to identitetstrin har samme udvælger.  Begynder kæden forfra efter tillægget, tager det første ægtefællerne; de hører til næste gruppe og har deres egne tal.
-            m = next(sorted(self.k2.glob("rygrad/k[0-9]*"))[-1].glob("[0-9][0-9]-identitetsregel.json"))
+            m = next(self.nyeste_koersel().glob("[0-9][0-9]-identitetsregel.json"))
             res["stoppet_ved"] = res["trin"][-1]["navn"] = "identitetsregel-aegtefaelle"
-            skriv(m.with_name(f"{m.stem}-aegtefaelle.json"), m.read_bytes())
+            for mappe in self.k2.glob("rygrad/k[0-9]*"):   # også prøvemappen k<n>-proeve: 7b's rygrad henter manifestet dér
+                skriv(mappe / f"{m.stem}-aegtefaelle.json", m.read_bytes())
         gemt = self.sprunget()
         for t in res.get("trin") or []:   # et trin, der er skrevet, melder ikke længere det hele; kun det, kæden venter ved, er bygget nu
             gemt[t["navn"]] = {**(gemt.get(t["navn"], {}) if t["navn"] != res.get("stoppet_ved") else {}), **{k: t[k] for k in ("udeladt", "sprunget_over") if t.get(k)}}
         skriv_json(sti, {k: v for k, v in gemt.items() if v})
         return res
+
+    def nyeste_koersel(self) -> Path:
+        """Mappen med de frosne manifester fra den nyeste kørsel: k10 kommer efter k9, og prøvemapperne (k<n>-proeve) tæller ikke med."""
+        return max((d for d in self.k2.glob("rygrad/k*") if re.fullmatch(r"k\d+", d.name)), key=lambda d: int(d.name[1:]))
 
     def sprunget(self) -> dict:
         sti = self.rod / "sprunget.json"

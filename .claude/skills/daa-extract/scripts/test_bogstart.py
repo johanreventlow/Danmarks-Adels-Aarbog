@@ -592,16 +592,30 @@ def test_vejledningen_findes_hvor_meddelelserne_siger():
     assert "**Når skjul bliver afvist.**" in (REPO / bi.RUNBOOK).read_text(encoding="utf-8")
 
 
-def test_identitetstrinnet_faar_aegtefaellens_navn_naar_det_kommer_igen(verden, monkeypatch):
-    """Efter tillægget tager kædens første identitetstrin ægtefællerne.  Under samme navn ville deres tal i facit erstatte hovedposternes, og trinnet hørte til en forkert gruppe."""
-    b = verden.start("lokal:x")
-    nr = b.k2 / "rygrad/k1"
-    nr.mkdir(parents=True)
-    (nr / "05-identitetsregel.json").write_text('{"operations": []}')
-    monkeypatch.setattr(ims.Importstart, "kaede", lambda *_a: {"status": "venter_paa_autorisation", "stoppet_ved": "identitetsregel", "trin": [{"navn": "identitetsregel"}]})
-    foer = b.kaede("l1b", b.k2)["stoppet_ved"]
+@pytest.mark.parametrize("klasse", ["bogstart", "proeve"])
+def test_identitetstrinnet_faar_aegtefaellens_navn_naar_det_kommer_igen(verden, monkeypatch, tmp_path, klasse):
+    """Efter tillægget tager kædens første identitetstrin ægtefællerne.  Under samme navn ville deres tal i facit erstatte hovedposternes, og trinnet hørte til en forkert gruppe.
+    Filen relationspersona.json er intet tegn: den dannes, før gruppen `personer` er noteret som færdig."""
+    if klasse == "bogstart":
+        b = verden.start("lokal:x")
+        faerdig = lambda *g: ims.skriv_json(b.rod / "faerdige-trin.json", list(g))  # noqa: E731
+        foerst, bagefter = ("opret", "kandidater"), ("opret", "kandidater", "personer")
+    else:
+        ims.skriv_json(tmp_path / "opsaetning.json", {"bog": str(verden.bogfil)})
+        b = bs.Proeve("x", tmp_path / "opsaetning.json")
+        faerdig = lambda *g: ims.skriv_json(b.rod / "maaling.json", dict.fromkeys(g, {}))  # noqa: E731
+        foerst, bagefter = ("godkendelse", "accept", "s5", "identitetsregel"), ("godkendelse", "accept", "s5", "identitetsregel", "relationspersona")
+    for n, x in {"k9": "gammel", "k10": "ny", "k10-proeve": "ny"}.items():
+        (b.k2 / "rygrad" / n).mkdir(parents=True)
+        (b.k2 / "rygrad" / n / "05-identitetsregel.json").write_text(x)
     (b.rod / "relationspersona.json").write_text("{}")
-    res = b.kaede("l1b", b.k2)
+    monkeypatch.setattr(ims.Importstart, "kaede", lambda *_a: {"status": "venter_paa_autorisation", "stoppet_ved": "identitetsregel", "trin": [{"navn": "identitetsregel"}]})
+    monkeypatch.setattr(b, "tjek_foer_skrivning", lambda: None, raising=False)
+    monkeypatch.setattr(b, "par_arg", lambda: [])
+    faerdig(*foerst)
+    foer = b.kaede("l1a", b.k2)["stoppet_ved"]
+    faerdig(*bagefter)
+    res = b.kaede("l1a", b.k2)
     assert (foer, res["stoppet_ved"], res["trin"][-1]["navn"]) == ("identitetsregel", *["identitetsregel-aegtefaelle"] * 2)
     assert (bi.gruppe(foer), bi.gruppe(res["stoppet_ved"])) == ("personer", "aegtefaeller")
-    assert (nr / "05-identitetsregel-aegtefaelle.json").read_bytes() == (nr / "05-identitetsregel.json").read_bytes()
+    assert b.nyeste_koersel().name == "k10" and {(b.k2 / "rygrad" / n / "05-identitetsregel-aegtefaelle.json").read_text() for n in ("k10", "k10-proeve")} == {"ny"}

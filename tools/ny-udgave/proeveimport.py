@@ -120,6 +120,10 @@ class Proeve(Bogimport):
         sti = self.rod / "maaling.json"
         return laes(sti) if sti.exists() else {}
 
+    def personer_skrevet(self) -> bool:
+        """Kæden er nået til ægtefællernes trin, så alle hovedposternes trin er skrevet."""
+        return any(bi.gruppe(n) in ("aegtefaeller", "familier") for n in self.maalinger())
+
     def maal_trin(self, trin: str, maalt: dict) -> None:
         skriv(self.rod / "maaling.json", json.dumps({**self.maalinger(), trin: maalt}, ensure_ascii=False, indent=1))   # i trinnenes rækkefølge
 
@@ -186,8 +190,7 @@ class Proeve(Bogimport):
             if not self.runder() and (st == "venter_paa_autorisation" and ved == "godkendelse") and self.erklaeringer():
                 self.nyt_ark(0, ved)   # ingen kort, men erklæringerne skal vises og med i pakken, før godkendelsen skrives
             elif st == "venter_paa_autorisation":
-                nr = sorted(self.k2.glob("rygrad/k[0-9]*"))[-1]
-                m = next(nr.glob(f"[0-9][0-9]-{ved}.json"))
+                m = next(self.nyeste_koersel().glob(f"[0-9][0-9]-{ved}.json"))
                 krav(sha(m) == res["trin"][-1]["manifest_sha256"], "PROEVE_KAEDEN_STOPPET", f"{ved}: manifestet er ikke det, kæden lige har prøvet")
                 if ved == "godkendelse":
                     skriv(self.rod / "godkendt.txt", "")   # herefter kan erklæringerne ikke ændres

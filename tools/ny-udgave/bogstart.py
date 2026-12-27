@@ -156,6 +156,9 @@ class Bogstart(Bogimport):
         self.tjek_foer_skrivning()
         return super().kaede(navn, kaede, *arg, *([*self.par_arg(), "--udelukkede", self.fil("positivliste")] if navn == "l1b" else []))
 
+    def personer_skrevet(self) -> bool:
+        return "personer" in self.faerdige()
+
     def udsted(self, trin: str, manifest: Path, preview: str) -> dict:
         """Det sidste før hver skrivning."""
         if trin in ims.TILBAGE:
