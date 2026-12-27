@@ -158,5 +158,5 @@
 # Accept indsætter i interpretation_observation. Triggerens narrative-lås ligger alene i haendelse-grenen.
 2	private.tillaeg_trin_accept	private.bogtekst_vaern_indsaet (trigger)	narrative	KEY SHARE	n.id=NEW.narrative_id
 
-# Læses kun i identitetskernen ved oprindelsen person_create; persontrinnet bruger konstanten import_regel.
+# Oprettelseskvitteringen slettes kun ved oprindelsen person_create. Både nye tillægsbindinger og almindelige regler bruger import_regel.
 2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.person_create_receipt	UPDATE	person_id=p_canonical_person_id AND xact_id=pg_current_xact_id()

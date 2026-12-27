@@ -53,11 +53,12 @@ spec.loader.exec_module(s)
 blok = s.funktioner(Path(sys.argv[2]).read_text(encoding="utf-8"))
 skema = s.funktioner((rod / "schema.sql").read_text(encoding="utf-8"))
 # En fælles funktion findes også på basis. En blok, der udelader den, kan godt bestå sammenligningen af de øvrige funktioner.
-faelles = {"private.check_import_regel", "private.creation_import_capture", "private.decide_source_persona_identity",
-           "public.red_reimport_batch_result"}
+faelles = {"private.check_import_regel", "private.decide_source_persona_identity", "public.red_reimport_batch_result"}
 mangler = {navn for navn in faelles if not any(f.signatur.startswith(navn + "(") for f in blok.values())}
 if mangler:
     sys.exit(f"fælles funktioner uden erstatning i blokken: {sorted(mangler)}")
+if any(f.signatur == "private.creation_import_capture()" for f in blok.values()):
+    sys.exit("creation_import_capture skal komme fra basis")
 skaeve = [f.signatur for k, f in blok.items() if k not in skema or (skema[k].krop, skema[k].indstillinger, skema[k].definer) != (f.krop, f.indstillinger, f.definer)]
 if skaeve or not blok:
     sys.exit(f"{len(blok)} funktioner i blokken; afvigende: {skaeve}")

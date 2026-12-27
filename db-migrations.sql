@@ -92163,15 +92163,6 @@ BEGIN
 END $tillaeg_kvittering_ok$;
 REVOKE ALL ON FUNCTION private.tillaeg_kvittering_ok(jsonb,text[]) FROM PUBLIC,anon,authenticated,service_role;
 
--- Personaelementets autorisationsnøgle bruges kun ved opslag i autorisationen og i trinnet.
--- Skrivelisten, replay og hændelsen bruger samme afledte nøgle, uden personaens tekstnøgle.
-CREATE OR REPLACE FUNCTION private.tillaeg_event_element(p_element_id text)
-RETURNS text LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $tillaeg_event_element$
-  SELECT CASE WHEN p_element_id LIKE 'tillaeg:person:%'
-    THEN 'tillaeg:person:'||encode(sha256(convert_to(p_element_id,'UTF8')),'hex') ELSE p_element_id END
-$tillaeg_event_element$;
-REVOKE ALL ON FUNCTION private.tillaeg_event_element(text) FROM PUBLIC,anon,authenticated,service_role;
-
 -- Skriveren for operationen tillaeg: de fælles kontroller, og derefter trinnets egen funktion. Hændelsen bærer trinnet, payloadens sum og kvitteringen,
 -- aldrig payloaden, for den har bogens ord. Tager ingen låse selv: importen, samme_som-låsen og batchen er låst, siden batchen blev åbnet i samme
 -- transaktion. En fejl fra trinnet kan bære bogens ord i besked, detalje og kontekst; derfor rejses kun trinnets egen kode eller en fast. Er en lås
@@ -92179,7 +92170,7 @@ REVOKE ALL ON FUNCTION private.tillaeg_event_element(text) FROM PUBLIC,anon,auth
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_tillaeg(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $red_apply_reimport_tillaeg$
 DECLARE v_import private.creation_import%ROWTYPE; v_batch private.reimport_batch%ROWTYPE; v_led text[]; v_gemt jsonb; v_funktion text; v_kvittering jsonb;
-  v_tilstand text; v_kode text; v_regel text; v_event_element text; v_detail text;
+  v_tilstand text; v_kode text; v_regel text; v_detail text;
 BEGIN
   PERFORM private.require_reimport_writer_editor();
   SELECT i.* INTO v_import FROM private.creation_import_batch c JOIN private.creation_import i ON i.id=c.import_id
@@ -92195,16 +92186,15 @@ BEGIN
   END IF;
   -- Et åbent ændringssæt ville tage tillæggets rækker med, når det fortrydes.
   IF coalesce(current_setting('app.change_set_id',true),'')<>'' THEN RAISE EXCEPTION 'TILLAEG_FREMMED_CHANGE_SET'; END IF;
-  v_event_element:=private.tillaeg_event_element(p_element_id);
   v_detail:=CASE WHEN v_led[1]='person' THEN 'trin=person' ELSE 'element='||p_element_id END;
   -- Genafspilning i samme batch: elementet er bundet til autorisationens payload, så den gemte kvittering gælder.
-  SELECT e.payload->'result_receipt' INTO v_gemt FROM private.reimport_event e WHERE e.batch_id=p_batch_id AND e.element_id=v_event_element;
+  SELECT e.payload->'result_receipt' INTO v_gemt FROM private.reimport_event e WHERE e.batch_id=p_batch_id AND e.element_id=p_element_id;
   IF FOUND THEN RETURN v_gemt; END IF;
   SELECT format('%I.%I',n.nspname,p.proname) INTO v_funktion FROM private.tillaeg_trin() t JOIN pg_proc p ON p.oid=t.funktion
     JOIN pg_namespace n ON n.oid=p.pronamespace WHERE t.trin=v_led[1];
   IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_TRIN_UKENDT' USING DETAIL=v_led[1]; END IF;
   -- Elementet mærkes, så skrivelisten bærer det.
-  PERFORM set_config('app.creation_import_element',v_event_element,true);
+  PERFORM set_config('app.creation_import_element',p_element_id,true);
   BEGIN
     EXECUTE format('SELECT %s($1,$2,$3,$4)',v_funktion) INTO v_kvittering USING v_import,v_batch,v_led[2],p_payload;
   EXCEPTION WHEN query_canceled OR assert_failure OR OTHERS THEN
@@ -92224,7 +92214,7 @@ BEGIN
   END;
   -- Trinnet må ikke have flyttet fangsten: ellers ville det næste blive skrevet uden om skrivelisten eller på et andet element.
   IF current_setting('app.creation_import_batch',true) IS DISTINCT FROM p_batch_id::text
-     OR current_setting('app.creation_import_element',true) IS DISTINCT FROM v_event_element THEN
+     OR current_setting('app.creation_import_element',true) IS DISTINCT FROM p_element_id THEN
     RAISE EXCEPTION 'TILLAEG_TRIN_INDSTILLING' USING DETAIL=v_detail;
   END IF;
   PERFORM set_config('app.creation_import_element','',true);
@@ -92234,7 +92224,7 @@ BEGIN
     RAISE EXCEPTION 'TILLAEG_KVITTERING_UGYLDIG' USING DETAIL=v_detail;
   END IF;
   INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
-  VALUES (p_batch_id,v_event_element,'tillaeg',jsonb_build_object('trin',v_led[1],'authorized_payload_sha256',private.reimport_canonical_json_sha256(p_payload),
+  VALUES (p_batch_id,p_element_id,'tillaeg',jsonb_build_object('trin',v_led[1],'authorized_payload_sha256',private.reimport_canonical_json_sha256(p_payload),
     'result_receipt',v_kvittering),private.reimport_canonical_json_sha256(v_kvittering));
   RETURN v_kvittering;
 END $red_apply_reimport_tillaeg$;
@@ -92626,10 +92616,10 @@ OR (v_batch.expected_counts ? 'person_from_persona' AND (jsonb_typeof(v_batch.ex
                 WHERE jsonb_typeof(item.value)<>'object'
                    OR (item.key !~ '^person-create:' AND item.key !~ '^source-evidence:' AND item.key !~ '^legacy-migration:' AND item.key !~ '^clause-evidence:' AND item.key !~ '^interpretation-proposal:' AND item.key !~ '^clause-revision:' AND item.key !~ '^relation-persona:' AND item.key !~ '^relation-person-create:' AND item.key !~ '^relation-disposition:' AND item.key !~ '^source-text-revision:' AND item.key !~ '^publication-persona:' AND item.key !~ '^publication-identity:' AND item.key !~ '^record-persona:' AND item.key !~ '^structure-create:' AND item.key !~ '^record-persona-create:' AND item.key !~ '^header-evidence:' AND item.key !~ '^record-placement:' AND item.key !~ '^import-godkendelse:' AND item.key !~ '^interpretation-accept:' AND item.key !~ '^person-from-persona:' AND item.key !~ '^identity-rule:' AND item.key !~ '^fact-create:' AND item.key !~ '^koen-rule:' AND item.key !~ '^spouse-name:' AND item.key !~ '^spouse-create:' AND item.key !~ '^family_create:' AND item.key !~ '^family_marriage:' AND item.key !~ '^membership-create:' AND item.key !~ '^import-activate:' AND item.key !~ '^import-hide:' AND item.key !~ '^import-reverse:' AND item.key !~ '^samme-som:' AND item.key !~ '^tillaeg:'))
      OR EXISTS(SELECT 1 FROM jsonb_object_keys(v_authorization.authorized_elements) key
-                LEFT JOIN private.reimport_event event ON event.batch_id=v_batch.id AND event.element_id=private.tillaeg_event_element(key)
+                LEFT JOIN private.reimport_event event ON event.batch_id=v_batch.id AND event.element_id=key
                 WHERE event.id IS NULL)
      OR EXISTS(SELECT 1 FROM private.reimport_event event
-                LEFT JOIN jsonb_object_keys(v_authorization.authorized_elements) key ON private.tillaeg_event_element(key)=event.element_id
+                LEFT JOIN jsonb_object_keys(v_authorization.authorized_elements) key ON key=event.element_id
                 WHERE event.batch_id=v_batch.id AND event.operation IN ('person_create','source_evidence','legacy_migration','clause_evidence','interpretation_proposal','clause_revision','relation_persona','relation_person_create','relation_disposition','source_text_revision','publication_persona','publication_identity','record_persona','structure_create','record_persona_create','header_evidence','record_placement','import_godkendelse','interpretation_accept','person_from_persona','identity_rule','fact_create','koen_rule','spouse_name','spouse_create','family_create','family_marriage','membership_create','import_activate','import_hide','import_reverse','samme_som','tillaeg') AND key IS NULL) THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_BATCH_RESULT_INVALID';
   END IF;
@@ -94687,10 +94677,11 @@ BEGIN
     IF v_kanonisk IS DISTINCT FROM p_person_id THEN RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER'; END IF;
   END IF;
 
-  -- En anden persona fra samme import kan allerede have målet fra en tidligere kørsel.
+  -- Målet er gruppens kanoniske række (tjekket ovenfor). Medtag også ældre bindinger til dens aliaser.
   IF EXISTS (SELECT 1 FROM private.source_persona_identity s JOIN private.creation_import_write w
       ON w.pk=jsonb_build_object('id',s.source_persona_id)
-    WHERE s.canonical_person_id=p_person_id AND s.decision_status='accepted' AND s.source_persona_id IS DISTINCT FROM p_persona_id
+    WHERE s.canonical_person_id IN (SELECT pid FROM public._samme_som_gruppe(p_person_id))
+      AND s.decision_status='accepted' AND s.source_persona_id IS DISTINCT FROM p_persona_id
       AND w.import_id=p_import.id AND w.tabel='private.source_persona' AND w.op='INSERT') THEN
     RAISE EXCEPTION 'TILLAEG_PERSON_DOBBELT';
   END IF;
@@ -94720,7 +94711,7 @@ BEGIN
     RAISE EXCEPTION 'IMPORT_REGEL_ORIGIN_INVALID';
   END IF;
   IF current_setting('app.creation_import_element',true) IS DISTINCT FROM (
-    SELECT private.tillaeg_event_element('tillaeg:person:'||s.persona_key) FROM private.source_persona s WHERE s.id=p_source_persona_id
+    SELECT 'tillaeg:person:'||s.persona_key FROM private.source_persona s WHERE s.id=p_source_persona_id
   ) THEN RAISE EXCEPTION 'IMPORT_REGEL_ORIGIN_INVALID'; END IF;
 END $check_tillaeg_regel$;
 
@@ -95173,59 +95164,6 @@ BEGIN
     decided_at=excluded.decided_at,
     updated_at=excluded.updated_at;
   RETURN v_new_version;
-END $$;
-
-CREATE OR REPLACE FUNCTION private.creation_import_capture()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
-DECLARE v_guc text:=current_setting('app.creation_import_batch',true); v_batch uuid; v_tabel text; v_klasse text;
-  v_old jsonb; v_new jsonb; v_pk jsonb; v_kolonner text[]; v_foer jsonb; v_efter jsonb; v_vaerdier text[];
-BEGIN
-  IF v_guc IS NULL OR v_guc='' THEN RETURN NULL; END IF;
-  IF v_guc !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-    RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
-  END IF;
-  v_batch:=v_guc::uuid;
-  IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
-                  WHERE c.batch_id=v_batch AND b.status='open' AND c.begin_xid=pg_current_xact_id()) THEN
-    RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
-  END IF;
-  v_tabel:=CASE WHEN TG_TABLE_SCHEMA='public' THEN TG_TABLE_NAME::text ELSE TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME END;
-  SELECT k.klasse INTO v_klasse FROM private.creation_import_tabelklasse() k WHERE k.tabel=v_tabel;
-  IF v_klasse IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_UKLASSIFICERET' USING DETAIL=v_tabel; END IF;
-  IF v_tabel='private.identity_mutation_generation' AND TG_OP='UPDATE' AND current_setting('app.import_samme_som',true)=v_batch::text THEN
-    RETURN NULL;
-  END IF;
-  IF v_klasse='aldrig' THEN RAISE EXCEPTION 'IMPORT_TABEL_FORBUDT' USING DETAIL=v_tabel; END IF;
-  IF TG_OP='INSERT' THEN
-    v_new:=to_jsonb(NEW);
-    -- Den allerede kendte person er ikke importens. Tillæggets kildeidentitet og dens første hændelse
-    -- er skelet, ligesom personaen; en almindelig imports identitetsstrøm beholder sin tabelklasse.
-    IF v_tabel IN ('private.source_persona_identity','private.source_persona_identity_event')
-       AND v_new#>>'{evidence,rule}'='tillaeg-kendt-person-v1'
-       AND v_new#>>'{evidence,batch_id}'=v_guc
-       AND current_setting('app.creation_import_element',true) ~ '^tillaeg:person:[0-9a-f]{64}$' THEN
-      v_klasse:='skelet';
-    END IF;
-  ELSIF TG_OP='DELETE' THEN
-    v_old:=to_jsonb(OLD);
-  ELSE
-    v_old:=to_jsonb(OLD); v_new:=to_jsonb(NEW);
-    IF v_klasse='skelet' THEN
-      SELECT array_agg(p.kolonne) INTO v_vaerdier FROM private.creation_import_projektion() p
-       WHERE p.tabel=v_tabel AND p.art='egen';
-    END IF;
-    SELECT array_agg(n.key ORDER BY n.key COLLATE "C"),
-           jsonb_object_agg(n.key,v_old->n.key) FILTER (WHERE n.key=ANY(v_vaerdier)),
-           jsonb_object_agg(n.key,n.value) FILTER (WHERE n.key=ANY(v_vaerdier))
-      INTO v_kolonner, v_foer, v_efter
-      FROM jsonb_each(v_new) n WHERE n.value IS DISTINCT FROM v_old->n.key;
-    IF v_kolonner IS NULL THEN RETURN NULL; END IF;
-  END IF;
-  v_pk:=private.creation_import_pk(v_tabel,coalesce(v_new,v_old));
-  IF v_pk IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_PK_MANGLER' USING DETAIL=v_tabel; END IF;
-  PERFORM private.creation_import_log(v_batch,v_tabel,v_pk,TG_OP,
-    CASE WHEN TG_OP='UPDATE' THEN 'projektion' ELSE v_klasse END,v_kolonner,v_foer,v_efter);
-  RETURN NULL;
 END $$;
 
 CREATE OR REPLACE FUNCTION private.tillaeg_trin()
