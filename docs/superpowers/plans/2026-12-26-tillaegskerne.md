@@ -955,6 +955,8 @@ Den bygges ikke nu; vielser vises alligevel uden link til bogposten.
   sletter personsletningen allerede familiens fakta, selv om familien bevares (`private.person_purge_familieindhold`), men bindingen til vielsen spærrede
   så stadig med S39b, indtil hele tillægget var fortrudt. Præsenslisterne handler netop om levende forældre, så »Slet helt« ville være lukket for de
   mennesker, der har størst krav på den. Kravet om familien er derfor væk begge steder. Er personen offentlig, bliver vielsen stående hos den anden som før.
+  Personsletningens regel gælder også et barn, der ikke er offentligt: slettes barnet helt, forsvinder forældrenes vielse, også den fra tillægget, og
+  forældrene og familien bliver stående. Det er projektejerens regel fra 2026-11-20; før spærrede bindingen for den.
 - Rettelse af kildeteksten kræver tabet opgjort, og afstemning ændrer alene revisionssporet. Verify kontrollerer de lagrede påstande også efter forældelse.
   B1's fuldt maskerede dato er tilladt i verify, og den er ikke en gældende datobinding.
 - P9 og MAAL dækker de samme evidenstabeller og fremmednøgler som faktum. P12 dækker familien og dens medlemmer, P11 personerne og MAAL stedet. De nye
