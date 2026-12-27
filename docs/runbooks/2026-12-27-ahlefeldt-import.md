@@ -64,13 +64,13 @@ Før-kontrollen læser kun. Den skal være grøn, før de tre vagter åbnes loka
 python3 tools/ny-udgave/bogstart.py prod --foer --bog .claude/skills/daa-extract/references/udgaver/daa-1929-ahlefeldt.json
 ```
 
-Derefter hele importen. Programmet spørger én gang og kører så de otte trin i træk. Hver skrivning kontrolleres mod prøven, og enhver afvigelse stopper.
+Derefter hele importen. Programmet spørger én gang og kører så de otte trin i træk. Hver skrivning kontrolleres mod prøven, og enhver afvigelse i importens egne tal, kode eller kilder stopper.
 
 ```bash
 caffeinate -i python3 tools/ny-udgave/bogstart.py prod importer --bog .claude/skills/daa-extract/references/udgaver/daa-1929-ahlefeldt.json --jeg-mener-det
 ```
 
-`caffeinate -i` holder Mac'en vågen imens; låget skal være åbent, og strømmen sat til. Trinnene kan også køres enkeltvis (`opret`, `kilder`, `laesning`, `placering`,
+`caffeinate -i` holder Mac'en vågen imens; låget skal være åbent, strømmen sat til, og terminalvinduet må ikke lukkes. Standses importen, sker det med Ctrl-C. Trinnene kan også køres enkeltvis (`opret`, `kilder`, `laesning`, `placering`,
 `kandidater`, `personer`, `aegtefaeller` og `familier`), og så spørger programmet før hver skrivning.
 
 - Bliver importen afbrudt, køres den samme kommando igen. Programmet spørger igen og fortsætter, hvor det slap. Det, der er skrevet, skrives ikke to gange.

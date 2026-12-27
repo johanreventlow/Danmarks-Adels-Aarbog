@@ -172,7 +172,7 @@ def den_rigtige(db, h, privat, kopi):
         else:
             start(0, "importer" if g == "familier" else g, f"OK {g} er færdigt")
         start(0, g, "er allerede færdigt; intet er kørt")
-    start(0, "importer", "OK alle trin er færdige; intet er kørt")
+    start(0, "importer", "OK alle trin er noteret som færdige; intet er kørt")
     T.ok("hvert trin kan afbrydes før og efter skrivningen og fortsætte, og et færdigt trin køres ikke igen")
     return start, rod, afbrudt
 

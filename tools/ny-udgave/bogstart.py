@@ -220,18 +220,18 @@ class Bogstart(Bogimport):
         """De trin, der mangler, i rækkefølge efter ét ja.  Et stop afslutter det hele, og næste kørsel spørger igen.  udgiv er ikke med."""
         mangler = [g for g in bi.GRUPPER if g not in self.faerdige()]
         if not mangler:
-            print("OK alle trin er færdige; intet er kørt")
+            print("OK alle trin er noteret som færdige; intet er kørt. Importens tilstand vises med --status")
             return
         self.tjek_filer()
-        self.spoerg(f"PROD: kør {', '.join(mangler)} for {self.bog['noegle']} uden flere spørgsmål?\nHver skrivning kontrolleres stadig mod prøven, og enhver afvigelse stopper."
-                    + ("\nEfter kandidater kan databaseændringen klassisk-import IKKE rulles tilbage." if "kandidater" in mangler else "")
-                    + "\nImporten er skjult for læserne og kan fortrydes. Udgivelsen spørger for sig.")
+        self.spoerg(f"PROD: kør {', '.join(mangler)} for {self.bog['noegle']} uden flere spørgsmål?\nHver skrivning kontrolleres stadig mod prøven, og enhver afvigelse i importens egne tal, kode eller kilder stopper.  Ctrl-C stopper også."
+                    + ("\nFra kandidater begynder, kan databaseændringen klassisk-import IKKE rulles tilbage." if "kandidater" in mangler else "")
+                    + "\nImporten er skjult for læserne og kan fortrydes, så længe ingen har rettet i dens personer; kilden og profilerne bliver stående. Udgivelsen spørger for sig.")
         self.samlet_ja = True
         try:
             for g in mangler:
                 self.udfoer(g)
         finally:
-            self.samlet_ja = False
+            self.samlet_ja, self.ja = False, None
 
     # --- trinnene ----------------------------------------------------------------------------------------------------------------------------
     def foer(self) -> dict:

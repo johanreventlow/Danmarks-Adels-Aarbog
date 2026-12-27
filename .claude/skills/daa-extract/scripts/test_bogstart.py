@@ -662,7 +662,7 @@ def samlet(aaben, monkeypatch):
 def test_et_samlet_ja_daekker_alle_trin_men_ikke_udgivelsen(samlet, capsys):
     assert samlet.koer("importer", "--jeg-mener-det") == 0, capsys.readouterr().err
     assert samlet.udfoert == list(bi.GRUPPER) and len(samlet.spurgt) == 1 and "udgiv" not in samlet.udfoert
-    for x in (*bi.GRUPPER, BOG["noegle"], "IKKE rulles tilbage", "enhver afvigelse stopper", "Udgivelsen spørger for sig"):
+    for x in (*bi.GRUPPER, BOG["noegle"], "IKKE rulles tilbage", "enhver afvigelse i importens egne tal", "Ctrl-C", "Udgivelsen spørger for sig"):
         assert x in samlet.spurgt[0], x
     assert samlet.navne().count("apply_reimport.R") == 1 and "dækket af det samlede ja" in capsys.readouterr().out
     # er alt færdigt, spørges der ikke, og intet køres
@@ -672,6 +672,30 @@ def test_et_samlet_ja_daekker_alle_trin_men_ikke_udgivelsen(samlet, capsys):
     b.forbind()
     b.skriv_trin("s7a", samlet.manifest, "p")
     assert samlet.spurgt[1:] == ["PROD: skriv s7a (person_create 1)?"]
+
+
+@pytest.mark.parametrize("samlet_ja", [False, True])
+def test_kandidater_og_opret_spoerger_kun_uden_det_samlede_ja(aaben, monkeypatch, samlet_ja):
+    """De ægte trin: et spørgsmål, der ikke kender det samlede ja, ville lade en uovervåget import stå og vente."""
+    b = aaben.start()
+    b.forbind()
+    b.samlet_ja = samlet_ja
+    for n in ("tom_pakke", "godkendelse_input", "foer", "tjek_foer_skrivning", "registrer"):
+        monkeypatch.setattr(b, n, lambda: None)
+    monkeypatch.setattr(b, "rygrad", lambda _g: None)
+    monkeypatch.setattr(b, "importid", lambda: IMP)
+    monkeypatch.setattr(bs, "laes", lambda _f: {"afgoerelser": [1]})
+    b.kandidater()
+    aaben.t = tilstand(**{"import": {"id": IMP, "status": "forberedt", "koersel": 1}})
+    b.opret()
+    assert len(aaben.spurgt) == (0 if samlet_ja else 2)
+
+
+def test_efter_et_stop_er_svaret_glemt_paa_samme_instans(samlet):
+    b = samlet.start()
+    samlet.t = tilstand(skriv={"INSERT person": 4})
+    stop("IMPSTART_ANTAL_AFVIGER", b.importer)
+    assert b.samlet_ja is False and b.ja is None
 
 
 def test_uden_et_ja_koeres_intet_trin(samlet, monkeypatch, capsys):
@@ -696,7 +720,9 @@ def test_et_stop_afslutter_det_samlede_ja_og_resten_kraever_et_nyt(samlet, capsy
     (lambda v, b: v.svar.update({"doedsliste.sql": "[]"}), "BOG_DOEDSLISTE"), (lambda v, b: v.manifest.write_text('{"operations": []}'), "IMPSTART_ANTAL_AFVIGER"),
     (lambda v, b: ims.skriv_json(b.rod / "sprunget.json", {"s5": {"sprunget_over": {"x": {"y": 1}}}}), "BOG_POST_SPRUNGET"),
     (lambda v, b: (v.kilder / "verificeret").write_text("Ændret."), "IMPSTART_KILDER"), (lambda v, b: b.f.update(kode_sha256="x"), "IMPSTART_KODE"),
-    (lambda v, b: setattr(b, "checkout", lambda: "en fil er ændret"), "IMPSTART_FOER")])
+    (lambda v, b: setattr(b, "checkout", lambda: "en fil er ændret"), "IMPSTART_FOER"),
+    (lambda v, b: b.f["trin"]["s5"].update(sekunder=900), "BOG_LANGT_TRIN"),
+    (lambda v, b: setattr(b, "tjek_antal", lambda _t: {**v.t, "import": {"id": IMP, "status": "skrevet", "koersel": 1}}), "IMPSTART_STATUS")])
 def test_hver_kontrol_stopper_ogsaa_under_et_samlet_ja(samlet, aendring, kode):
     b = samlet.start()
     b.forbind()
