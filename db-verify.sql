@@ -16196,7 +16196,7 @@ BEGIN
     -- import_fortryd_personer erstattes i blokken import-l1b-rester (kopier af fortolkninger med familiekobling får familiens medlemmer) og pinnes i den enhed.
     ('private.import_fortryd_raekkefoelge()','d831c9895a0a34b1d3f12e40e04a74f8','search_path=pg_catalog',NULL),
     ('private.import_fortryd_slet_tabel(text)','74458b6079fa5be92c4ad74ab6e5f46f','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_plan_fra_historik(bigint,jsonb)','0da1de9fb7588ce78fa4ec6ea021787c','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)') IS NULL THEN '0da1de9fb7588ce78fa4ec6ea021787c' ELSE 'cb8e9a5c946e930a1ab087fb6a4e30db' END,'search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 1 (B63, B52b, I1): personsletningens gate og preview, personsletningens krop og fortrydelsen af et change_set pinnes (B52 krævede det).
     -- person_purge_preview_fra_plan erstattes i blokken import-l1b-rester (gældende kandidatkørsel via hjælperen) og pinnes i den enhed.
     ('private.person_purge_historik(bigint)','e3697e3f09915541a2674c564674047a','search_path=pg_catalog, public, private',NULL),
@@ -17984,10 +17984,12 @@ BEGIN
     ('private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)','0fb596e2155a2364f2f160ce82a2abb6','v',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_fakta_flere()','0751c2e8536dfd84e101d26b2290cefd','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)','ca12594e8c904b3958bf7e85be98533f','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
+    ('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)','cdbbede2d557634539d963b081c47797','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
+    ('public.regen_person_floruit(bigint)','2f28b750981e14181775e10a98919f61','v',false,'search_path=public',''),
     ('private.assertion_binding_current(uuid)','bf451b9bc4b862ee15afaf82ea775e0f','s',false,'search_path=pg_catalog',''),
     ('private.tillaeg_daekning(uuid)','50ab0eda2f55025d8dbe2c2cca1afa07','s',true,'search_path=pg_catalog, private',''),
     ('private.import_daekning(uuid)','d997860c36ba509c1e6b296b57875950','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.tillaeg_trin()','73167164519dd6010f552dda1e770757','s',false,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_trin()','4b802c33f0bb4fc8e2ce27b64c2cfc7f','s',false,'search_path=pg_catalog, private',''),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','31120acbb661252df762c67e48cc78b7','v',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_element_noegler(text,jsonb)','6002b5600597bde1a8a95af2055b9ac6','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_faste_ord()','b0634ec962613e7a00b4e7e0acae73a2','s',true,'search_path=pg_catalog, public, private',''),
@@ -18073,4 +18075,18 @@ BEGIN
   RAISE NOTICE 'OK: tillaeg-kerne — % funktioner, stillingtagen til % operationer og % trin', v_antal, cardinality(v_ops), (SELECT count(*) FROM private.tillaeg_trin());
 END
 $verify_tillaeg_kerne$;
+-- Opgave 9: reviderede fortolkninger kan have tabt deres binding. Kontroller de lagrede påstande
+-- uafhængigt af bindingens status. B1's fulde dækning af råfeltet er også en tilladt tilstand.
+DO $verify_tillaeg_vielse_data$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM private.interpretation_promotion p
+    JOIN private.interpretation_promotion_rule r ON (r.rule_key,r.rule_version)=(p.rule_key,p.rule_version)
+    JOIN public.assertion a ON p.target_type='assertion' AND a.id=p.target_id
+    WHERE p.evidence->>'operation'='tillaeg' AND r.rule_mode='family_event'
+      AND (a.vaerdi_tekst IS NOT NULL OR a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL OR a.calendar IS NOT NULL
+           OR (a.date_raw IS NOT NULL AND a.date_raw !~ '^█+$' AND private.er_kun_dato(a.date_raw) IS NOT TRUE))
+  ) THEN RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-kerne — vielsespåstanden har andet end en ren dato'; END IF;
+END
+$verify_tillaeg_vielse_data$;
 -- END-VERIFY tillaeg-kerne

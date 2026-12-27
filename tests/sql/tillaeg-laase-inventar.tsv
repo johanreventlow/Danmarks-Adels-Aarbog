@@ -290,6 +290,25 @@
 2	private.tillaeg_trin_person	private.lock_family_rows	family_member	UPDATE	family_id IN (SELECT family_id FROM public.family_member WHERE person_id=ANY(p_person_ids))
 2	private.tillaeg_trin_person	private.lock_family_rows	person	UPDATE	id=ANY(p_person_ids)
 2	private.tillaeg_trin_person	private.validate_source_persona_identity_event (trigger)	private.source_persona	UPDATE	id=NEW.source_persona_id
+2	private.tillaeg_trin_vielse	enforce_relation_evidence_target (trigger)	fact	KEY SHARE	id=NEW.target_id
+2	private.tillaeg_trin_vielse	enforce_relation_evidence_target (trigger)	relation	KEY SHARE	id=NEW.target_id
+2	private.tillaeg_trin_vielse	log_change (trigger)	change_set	KEY SHARE	change_event.change_set_id
+2	private.tillaeg_trin_vielse	private.tillaeg_trin_vielse	assertion	KEY SHARE	citation.assertion_id
+2	private.tillaeg_trin_vielse	private.tillaeg_trin_vielse	assertion	KEY SHARE	conclusion.valgt_assertion_id
+2	private.tillaeg_trin_vielse	private.tillaeg_trin_vielse	place	KEY SHARE	fact.sted_id
+2	private.tillaeg_trin_vielse	private.tillaeg_trin_vielse	private.interpretation	KEY SHARE	private.interpretation_promotion.interpretation_id
+2	private.tillaeg_trin_vielse	private.tillaeg_trin_vielse	private.interpretation_promotion_rule	KEY SHARE	private.interpretation_promotion.rule_key,rule_version
+2	private.tillaeg_trin_vielse	private.tillaeg_trin_vielse	source	KEY SHARE	citation.source_id
+2	private.tillaeg_trin_vielse	private.validate_estate_kobling (trigger)	estate	SHARE	e.id = v_id
+2	private.tillaeg_trin_vielse	private.validate_polymorf_subjekt_findes (trigger)	fact	KEY SHARE	id=r.id
+2	private.tillaeg_trin_vielse	private.validate_polymorf_subjekt_findes (trigger)	family	KEY SHARE	id=r.id
+2	private.tillaeg_trin_vielse	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+2	private.tillaeg_trin_vielse	private.validate_polymorf_subjekt_findes (trigger)	person	KEY SHARE	id=r.id
+2	private.tillaeg_trin_vielse	regen_person_floruit (trigger)	person	NO KEY UPDATE	p.id = pid AND p.visning_floruit IS DISTINCT FROM final.floruit
+2	private.tillaeg_trin_vielse	regen_person_visning (trigger)	person	KEY SHARE	slaegtsnavn_karantaene.person_id
+2	private.tillaeg_trin_vielse	regen_person_visning (trigger)	person	NO KEY UPDATE	p.id = pid AND (p.visning_navn, p.visning_foedt, p.visning_doed, p.visning_titel, p.visning_efternavn, p.visning_fuldt_navn) IS DISTINCT FROM (final.navn, final.foedt, final.doed, final.titel, final.efternavn, final.fuldt)
+2	private.tillaeg_trin_vielse	regen_person_visning (trigger)	slaegtsnavn_karantaene	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	private.tillaeg_trin_vielse	regen_person_visning (trigger)	slaegtsnavn_karantaene	UPDATE	person_id = pid
 2	private.validate_interpretation_promotion_items	private.validate_interpretation_promotion_items	assertion	NO KEY UPDATE	assertion.id=ANY(ARRAY( SELECT (element.item->>'target_id')::bigint FROM jsonb_array_elements(p_items) AS element(item) ))
 2	private.validate_interpretation_promotion_items	private.validate_interpretation_promotion_items	fact	SHARE	fact.id=ANY(ARRAY( SELECT assertion.target_id FROM public.assertion assertion WHERE assertion.id=ANY(ARRAY( SELECT (element.item->>'target_id')::bigint FROM jsonb_array_elements(p_items) AS element(item) )) AND assertion.target_type='fact' ))
 2	private.validate_interpretation_promotion_items	private.validate_interpretation_promotion_items	private.interpretation	UPDATE	interpretation.id=ANY(ARRAY( SELECT current_interpretation.id FROM private.interpretation requested CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation WHERE requested.id=ANY(ARRAY( SELECT (element.item->>'interpretation_id')::uuid FROM jsonb_array_elements(p_items) AS element(item) )) ))

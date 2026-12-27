@@ -163,3 +163,6 @@
 
 # Faktatrinnet skriver kun fact.subjekt_type='person' og påstande med NULL objekt. Triggerens mediegren er utilgængelig.
 2	private.tillaeg_trin_faktum	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+
+# Vielsetrinnets faktum har en familie som subjekt, og påstanden har NULL som objekt. Mediegrenen nås aldrig.
+2	private.tillaeg_trin_vielse	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id

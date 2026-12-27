@@ -4,7 +4,7 @@
 # 1) To baser med samme data, men hver sin sortering (serverens egen og ICU på dansk), skal give samme kontrolsum: et ark laves på en kopi
 #    og efterprøves i prod. 2) Gruppen udsnit i begge og i en tredje base med C: ordgrænserne må ikke afhænge af sorteringen. 3) De øvrige grupper i
 #    test-tillaeg-kerne.sql på den første base. Udgivelse bruger en fjerde base, så to forbindelser kan se fixturen.
-# Baserne bevares til inspektion: <præfiks>_libc · <præfiks>_icu · <præfiks>_c · <præfiks>_u · <præfiks>_g · <præfiks>_p · <præfiks>_f.
+# Baserne bevares til inspektion: <præfiks>_libc · <præfiks>_icu · <præfiks>_c · <præfiks>_u · <præfiks>_g · <præfiks>_p · <præfiks>_f · <præfiks>_v.
 set -euo pipefail
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_KERNE_FAIL: $1" >&2; exit 1; }
@@ -63,4 +63,9 @@ opret "$f"; byg "$f"
 q "$f" -v gruppe=faktum -f tests/sql/test-tillaeg-kerne.sql > "$tmp/faktum.log" 2>&1 || { tail -12 "$tmp/faktum.log" >&2; fail "gruppen faktum er rød i $f"; }
 grep -E '^OK tillaeg-kerne: faktum \(10\)$' "$tmp/faktum.log" || fail "gruppen faktum nåede ikke til enden"
 grep -E '^VARIGHED faktum: [0-9.]+ s$' "$tmp/faktum.log" || fail "gruppen faktum målte ingen varighed"
+v="${name}_v"
+opret "$v"; byg "$v"
+gruppe_ok "$v" vielse
+grep -E '^OK tillaeg-kerne: vielse \(9\)$' "$tmp/gruppe.log" || fail "gruppen vielse nåede ikke til enden"
+grep -E '^VARIGHED vielse: [0-9.]+ s$' "$tmp/gruppe.log" || fail "gruppen vielse målte ingen varighed"
 echo "OK test-tillaeg-kerne"

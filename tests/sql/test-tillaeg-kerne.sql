@@ -1,7 +1,7 @@
 -- Tillægskernen (#883, docs/superpowers/plans/2026-12-26-tillaegskerne.md). Kør fra repo-roden:
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillaeg-kerne.sql
 -- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
--- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7) og faktum (opgave 8).
+-- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7), faktum (opgave 8) og vielse (opgave 9).
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -10,10 +10,11 @@
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person','faktum') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum,
-  :'gruppe' IN ('godkendelse','person','faktum') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
-  :'gruppe' IN ('art','udgivelse','godkendelse','person','faktum') AS g_art_faelles \gset
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person','faktum','vielse') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse,
+  :'gruppe' IN ('faktum','vielse') AS g_fakta_faelles,
+  :'gruppe' IN ('godkendelse','person','faktum','vielse') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
+  :'gruppe' IN ('art','udgivelse','godkendelse','person','faktum','vielse') AS g_art_faelles \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -2917,7 +2918,7 @@ ROLLBACK;
 \endif
 
 -- ===== faktum (opgave 8) =====
-\if :g_faktum
+\if :g_fakta_faelles
 CREATE TEMP TABLE tf_poster(nr integer PRIMARY KEY, person_id bigint NOT NULL, post jsonb NOT NULL);
 CREATE TEMP TABLE tf_forslag(navn text PRIMARY KEY, noegle uuid NOT NULL, person_id bigint NOT NULL,
   praedikat text NOT NULL, value jsonb NOT NULL);
@@ -2941,7 +2942,8 @@ BEGIN
   SELECT (post->'clauses'->>0)::uuid INTO STRICT v_klausul FROM tf_poster WHERE nr=coalesce(p_belaeg,p_nr);
   INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,
     schema_version,derivation_kind,confidence,status,method,extraction_run_id)
-  VALUES (v_id,v_key,1,-990061,(v_post->>'principal')::uuid,'property',p_praedikat,p_value,
+  VALUES (v_id,v_key,1,-990061,(v_post->>'principal')::uuid,
+    CASE WHEN p_praedikat LIKE 'event.%' THEN 'event' ELSE 'property' END,p_praedikat,p_value,
     'fixture','model_inference',0.9,'proposed','fixture',(v_post->>'run')::uuid);
   INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
   VALUES (v_id,v_klausul,'supporting',1);
@@ -2988,7 +2990,7 @@ BEGIN
   b:=pg_temp.tg_aabn(p_import,jsonb_build_object(v_el,p_payload),'tf-'||gen_random_uuid());
   q:=public.red_apply_reimport_tillaeg(b,v_el,p_payload);
   IF p_replay THEN
-    PERFORM pg_temp.ts_tjek('faktum_flere replay',q IS NOT DISTINCT FROM public.red_apply_reimport_tillaeg(b,v_el,p_payload)
+    PERFORM pg_temp.ts_tjek('samme batch afspiller kvitteringen',q IS NOT DISTINCT FROM public.red_apply_reimport_tillaeg(b,v_el,p_payload)
       AND (SELECT count(*)=1 FROM private.reimport_event WHERE batch_id=b));
   END IF;
   PERFORM public.red_finalize_import_batch(b);
@@ -3014,6 +3016,9 @@ CREATE FUNCTION pg_temp.tf_faktum(p_import uuid,p_navn text,p_payload jsonb,p_re
   SELECT pg_temp.tf_beslut(p_import,'faktum',noegle::text,p_payload,p_replay) FROM tf_forslag WHERE navn=p_navn
 $$;
 
+\endif
+
+\if :g_faktum
 INSERT INTO public.person(id,levende,privat,staged) VALUES
   (-97190,true,true,false),(-97191,true,true,false),(-97192,NULL,true,false),(-97193,true,true,false);
 SELECT pg_temp.tf_post(9710,-97190),pg_temp.tf_post(9711,-97191),pg_temp.tf_post(9712,-97192),
@@ -3395,4 +3400,526 @@ SELECT extract(epoch FROM clock_timestamp()-startet)::numeric(10,3) AS sekunder 
 \echo VARIGHED faktum: :sekunder s
 SELECT pg_temp.ts_tjek('faktum_varighed under 20 sekunder',:sekunder < 20) \g /dev/null
 \echo 'OK tillaeg-kerne: faktum (10)'
+\endif
+
+-- ===== vielse (opgave 9) =====
+\if :g_vielse
+\ir fixtures/source-text-revision.sql
+CREATE TEMP TABLE tv_sag(navn text PRIMARY KEY, nr integer NOT NULL, anden integer NOT NULL, familie bigint NOT NULL, sted bigint);
+CREATE TEMP TABLE tv_kvittering(navn text PRIMARY KEY, svar jsonb NOT NULL);
+CREATE FUNCTION pg_temp.tv_post(p_nr integer,p_person bigint) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_temp.tf_post(p_nr,p_person);
+  INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
+  SELECT source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at
+  FROM private.source_persona_identity WHERE source_persona_id=pg_temp.tf_persona(p_nr);
+END $$;
+
+INSERT INTO public.person(id,levende,privat,staged) VALUES
+  (-97601,false,false,false),(-97602,false,false,false),(-97603,true,false,false),(-97604,false,false,false),
+  (-97605,false,false,false),(-97606,false,false,false),(-97607,false,false,false);
+INSERT INTO public.family(id,type) VALUES (-97611,'vielse'),(-97612,'vielse'),(-97613,'vielse'),(-97614,'vielse');
+INSERT INTO public.family_member(family_id,person_id,rolle,konfidens) VALUES
+  (-97611,-97601,'partner','sikker'),(-97611,-97602,'partner','sikker'),
+  (-97612,-97604,'partner','sikker'),(-97612,-97603,'partner','sikker'),
+  (-97613,-97605,'partner','sikker'),(-97613,-97606,'partner','sikker'),(-97614,-97607,'partner','sikker');
+INSERT INTO public.place(id,navn,type) VALUES (-97621,'Prøvelund','by'),(-97622,'Skyggeslette','by');
+SELECT pg_temp.tv_post(97600+n,-97600-n) FROM generate_series(1,7) n \g /dev/null
+SELECT pg_temp.ar_profil(k,-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['event.marriage','event.divorce'])))
+FROM unnest(ARRAY['tv-ny','tv-mangde']) k \g /dev/null
+SELECT pg_temp.ar_import('tv-ny','tv-ny'),pg_temp.ar_import('tv-mangde','tv-mangde') \g /dev/null
+INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (-990061,'opdigtet kilde til vielsesprøven');
+INSERT INTO tv_sag VALUES ('vielse_ny',97601,97602,-97611,-97621),('vielse_dublet',97601,97602,-97611,-97621),
+  ('vielse_skilsmisse',97601,97602,-97611,NULL),('vielse_levende',97604,97603,-97612,-97621),
+  ('vielse_kun_sted',97605,97606,-97613,-97621),('vielse_fremmed_post',97601,97602,-97611,-97621),
+  ('vielse_fremmed_batch',97601,97602,-97611,-97621);
+SELECT pg_temp.tf_s3(pg_temp.tf_id('tv-ny'),$q$
+  SELECT pg_temp.tf_forslag(x.navn,x.nr,CASE WHEN x.navn='vielse_skilsmisse' THEN 'event.divorce' ELSE 'event.marriage' END,
+    jsonb_build_object('raw',CASE x.navn WHEN 'vielse_skilsmisse' THEN 'skilt 1763' WHEN 'vielse_kun_sted' THEN 'i Prøvelund' ELSE 'g. 4. maj 1712 i Prøvelund' END),
+    CASE WHEN x.navn='vielse_fremmed_post' THEN 97607 ELSE NULL END)
+  FROM tv_sag x WHERE x.navn IS DISTINCT FROM 'vielse_fremmed_batch'
+$q$) \g /dev/null
+SELECT pg_temp.tf_forslag('vielse_fremmed_batch',97601,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}') \g /dev/null
+COMMIT;
+SET request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
+
+CREATE FUNCTION pg_temp.tv_payload(p_navn text) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_object('family_id',familie,'bevis',jsonb_build_object('art','persona','persona_id',pg_temp.tf_persona(anden)),
+    'sted_id',sted,'dato',CASE WHEN p_navn IS DISTINCT FROM 'vielse_kun_sted' THEN jsonb_build_object(
+      'char_from',CASE WHEN p_navn='vielse_skilsmisse' THEN 6 ELSE 3 END,
+      'char_to',CASE WHEN p_navn='vielse_skilsmisse' THEN 10 ELSE 14 END,
+      'date_min',CASE WHEN p_navn='vielse_skilsmisse' THEN '1763-01-01' ELSE '1712-05-04' END,
+      'date_max',CASE WHEN p_navn='vielse_skilsmisse' THEN '1763-12-31' ELSE '1712-05-04' END,
+      'date_qualifier',NULL,'date_certainty',NULL,'date_regel','datolaesning-v1') ELSE NULL END)
+  FROM tv_sag WHERE navn=p_navn
+$$;
+CREATE FUNCTION pg_temp.tv_maal() RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT pg_temp.tf_maal()||jsonb_build_object('familier',ARRAY(SELECT DISTINCT familie FROM tv_sag ORDER BY familie),
+    'steder',ARRAY(SELECT DISTINCT sted FROM tv_sag WHERE sted IS NOT NULL ORDER BY sted))
+$$;
+CREATE FUNCTION pg_temp.tv_skriv(p_import uuid,p_navn text,p_payload jsonb,p_replay boolean DEFAULT false) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT pg_temp.tf_beslut(p_import,'vielse',noegle::text,p_payload,p_replay) FROM tf_forslag WHERE navn=p_navn
+$$;
+CREATE FUNCTION pg_temp.tv_ark(p_import uuid,p_med text[],p_disp jsonb DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT pg_temp.tf_ark(p_import,p_med,p_disp,false)||jsonb_build_object('vielser_i_kilden',
+    (SELECT count(*) FROM tf_forslag WHERE navn=ANY(p_med) AND praedikat='event.marriage'))
+$$;
+-- Hele rækker, også rækker uden for mål og familie. Audit- og skeletrækker kontrolleres særskilt.
+CREATE FUNCTION pg_temp.tv_grundraekker() RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_array(
+    (SELECT jsonb_agg(p ORDER BY id) FROM public.person p),
+    (SELECT jsonb_agg(f ORDER BY id) FROM public.family f),
+    (SELECT jsonb_agg(m ORDER BY family_id,person_id,rolle COLLATE "C") FROM public.family_member m),
+    (SELECT jsonb_agg(r ORDER BY id) FROM public.relation r),
+    (SELECT jsonb_agg(s ORDER BY id) FROM public.place s))
+$$;
+CREATE FUNCTION pg_temp.tv_faktraekker() RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_array(
+    (SELECT jsonb_agg(f ORDER BY id) FROM public.fact f),
+    (SELECT jsonb_agg(a ORDER BY id) FROM public.assertion a),
+    (SELECT jsonb_agg(c ORDER BY id) FROM public.citation c),
+    (SELECT jsonb_agg(c ORDER BY id) FROM public.conclusion c),
+    (SELECT jsonb_agg(p ORDER BY id) FROM private.interpretation_promotion p))
+$$;
+CREATE TEMP TABLE tv_foer AS SELECT pg_temp.tv_grundraekker() AS grund,pg_temp.tv_faktraekker() AS fakta;
+
+CREATE FUNCTION pg_temp.tv_fejl(p_navn text,p_payload jsonb,p_kode text,p_sql text DEFAULT NULL,
+  p_accept boolean DEFAULT true,p_grund text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id('tv-ny'); v_disp jsonb; v_detail text; v_foer jsonb;
+BEGIN
+  IF p_grund IS NOT NULL THEN
+    SELECT jsonb_build_array(pg_temp.tg_disp(jsonb_build_object('id',c.id),f.praedikat,p_grund)) INTO v_disp
+    FROM tf_forslag f JOIN private.interpretation_current c ON c.interpretation_key=f.noegle WHERE f.navn=p_navn;
+  END IF;
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tv-ny',pg_temp.tv_ark(i,ARRAY[p_navn],v_disp));
+  IF p_accept THEN PERFORM pg_temp.tf_accept(i,p_navn); END IF;
+  IF p_sql IS NOT NULL THEN EXECUTE p_sql; END IF;
+  v_foer:=pg_temp.tv_faktraekker();
+  v_detail:=pg_temp.ts_fejl(p_navn,CASE WHEN jsonb_typeof(p_payload)='object' THEN
+    format('SELECT pg_temp.tv_skriv(%L,%L,%L)',i,p_navn,p_payload)
+    ELSE format('SELECT private.tillaeg_trin_vielse((SELECT x FROM private.creation_import x WHERE x.id=%L),NULL,
+      (SELECT noegle::text FROM tf_forslag WHERE navn=%L),%L)',i,p_navn,p_payload) END,p_kode);
+  PERFORM pg_temp.ts_tjek('fast fejl uden bogens ord, indsendt værdi eller udsnit',coalesce(v_detail,'') ~ '^($|element=tillaeg:vielse:[0-9a-f-]{36}$)');
+  PERFORM pg_temp.ts_tjek('afvisning skrev ingen fakta eller evidens',pg_temp.tv_faktraekker() IS NOT DISTINCT FROM v_foer);
+  RAISE EXCEPTION USING ERRCODE='P3210';
+EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+END $$;
+
+SELECT pg_temp.ts_fejl('vielse kræver låsebevis',$q$SELECT private.tillaeg_trin_vielse(
+  (SELECT i FROM private.creation_import i WHERE i.id=pg_temp.tf_id('tv-ny')),NULL,
+  (SELECT noegle::text FROM tf_forslag WHERE navn='vielse_ny'),pg_temp.tv_payload('vielse_ny'))$q$,'TILLAEG_UDEN_LAAS') \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-ny'),'udgiv',pg_temp.tv_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.ts_fejl('ukendt nøgle',format('SELECT pg_temp.tf_beslut(%L,%L,%L,%L)',pg_temp.tf_id('tv-ny'),'vielse',
+  gen_random_uuid(),pg_temp.tv_payload('vielse_ny')),'TILLAEG_NOEGLE_UKENDT') \g /dev/null
+SELECT pg_temp.ts_fejl('godkendelsen skal komme først',format('SELECT pg_temp.tv_skriv(%L,%L,%L)',
+  pg_temp.tf_id('tv-ny'),'vielse_ny',pg_temp.tv_payload('vielse_ny')),'TILLAEG_GODKENDELSE_FOERST') \g /dev/null
+CREATE FUNCTION pg_temp.tv_aendr_person() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_batch text:=current_setting('app.creation_import_batch',true);
+BEGIN
+  IF NEW.target_type='fact' AND EXISTS (SELECT 1 FROM public.fact WHERE id=NEW.target_id AND subjekt_type='family') THEN
+    PERFORM set_config('app.creation_import_batch','',true);
+    UPDATE public.person SET status='Prøvespire' WHERE id=-97601;
+    PERFORM set_config('app.creation_import_batch',v_batch,true);
+  END IF;
+  RETURN NULL;
+END $$;
+DO $$
+DECLARE v jsonb:=pg_temp.tv_payload('vielse_ny'); r record;
+BEGIN
+  PERFORM pg_temp.tv_fejl('vielse_ny',v,'TILLAEG_FORSLAG_IKKE_ACCEPTERET',p_accept=>false);
+  PERFORM pg_temp.tv_fejl('vielse_ny',v,'TILLAEG_FORSLAG_AFVIST',p_accept=>false,p_grund=>'afvist');
+  PERFORM pg_temp.tv_fejl('vielse_ny',v,'TILLAEG_FORSLAG_DAEKKET',p_accept=>false,p_grund=>'findes_i_forvejen');
+  PERFORM pg_temp.tv_fejl('vielse_fremmed_batch',v,'TILLAEG_FORSLAG_FREMMED',p_accept=>false);
+  PERFORM pg_temp.tv_fejl('vielse_fremmed_post',v,'TILLAEG_FORSLAG_FREMMED');
+  FOR r IN SELECT * FROM (VALUES
+    ('TILLAEG_UDEN_FOR_MAAL',$q$UPDATE private.tillaeg_udgivelse SET maal=maal-'fortolkninger'$q$),
+    ('TILLAEG_UDEN_FOR_MAAL',$q$UPDATE private.tillaeg_udgivelse SET maal=maal-'familier'$q$),
+    ('TILLAEG_UDEN_FOR_MAAL',$q$UPDATE private.tillaeg_udgivelse SET maal=jsonb_set(maal,'{personer}','[-97601]')$q$),
+    ('TILLAEG_VIELSE_FAMILIE',$q$SET LOCAL session_replication_role=replica;
+      DELETE FROM public.family WHERE id=-97611; SET LOCAL session_replication_role=origin$q$),
+    ('TILLAEG_VIELSE_FAMILIE',$q$SET LOCAL session_replication_role=replica;
+      INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97611,-97607,'partner');
+      SET LOCAL session_replication_role=origin$q$),
+    ('TILLAEG_STED_UKENDT',$q$UPDATE private.tillaeg_udgivelse SET maal=maal-'steder'$q$),
+    ('TILLAEG_STED_UKENDT',$q$DELETE FROM public.place WHERE id=-97621$q$),
+    ('TILLAEG_VIELSE_REGEL',$q$SET LOCAL session_replication_role=replica;
+      UPDATE private.interpretation_promotion_rule SET status='retired' WHERE rule_key='event-marriage-v1';
+      SET LOCAL session_replication_role=origin$q$),
+    ('TILLAEG_PERSON_AFVIGER',$q$SET LOCAL session_replication_role=replica;
+      DELETE FROM private.source_persona_identity WHERE source_persona_id=pg_temp.tf_persona(97601);
+      SET LOCAL session_replication_role=origin$q$),
+    ('TILLAEG_VIELSE_FAMILIE',$q$SET LOCAL session_replication_role=replica;
+      DELETE FROM private.source_persona_identity WHERE source_persona_id=pg_temp.tf_persona(97602);
+      SET LOCAL session_replication_role=origin$q$),
+    ('TILLAEG_FORSLAG_AFVIST',$q$SET LOCAL session_replication_role=replica;
+      UPDATE private.interpretation SET status='rejected' WHERE status='accepted' AND source_id=-990061;
+      SET LOCAL session_replication_role=origin$q$),
+    ('TILLAEG_FORSLAG_IKKE_ACCEPTERET',$q$SET LOCAL session_replication_role=replica;
+      UPDATE private.reimport_event SET payload=jsonb_set(payload,'{result_receipt,interpretation_id}',to_jsonb(gen_random_uuid()))
+      WHERE operation='tillaeg' AND payload->>'trin'='accept';
+      SET LOCAL session_replication_role=origin$q$),
+    ('TILLAEG_PERSON_AENDRET',$q$CREATE TRIGGER z_tv_person AFTER INSERT ON public.conclusion
+      FOR EACH ROW EXECUTE FUNCTION pg_temp.tv_aendr_person()$q$),
+    ('TILLAEG_BINDING',$q$CREATE OR REPLACE FUNCTION private.family_event_binding_ok(p_promotion_id uuid)
+      RETURNS boolean LANGUAGE sql STABLE AS $stop$ SELECT false $stop$$q$),
+    ('TILLAEG_CITAT_TEKST',$q$SET LOCAL session_replication_role=replica;
+      DELETE FROM private.interpretation_observation o USING private.interpretation i,tf_forslag f
+      WHERE i.id=o.interpretation_id AND f.noegle=i.interpretation_key AND f.navn='vielse_ny' AND i.status='accepted';
+      SET LOCAL session_replication_role=origin$q$),
+    ('TILLAEG_VIELSE_VAERDI',$q$SET LOCAL session_replication_role=replica;
+      UPDATE private.interpretation SET value=jsonb_build_object('raw','g. 4. maj 1712 '||repeat('x',513))
+      WHERE status='accepted' AND source_id=-990061;
+      SET LOCAL session_replication_role=origin$q$),
+    ('TILLAEG_VIELSE_FAMILIE',$q$DELETE FROM public.family_member WHERE family_id=-97611 AND person_id=-97602$q$),
+    ('TILLAEG_VIELSE_FAMILIE',$q$DELETE FROM public.family_member WHERE family_id=-97614;
+      INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97614,-97601,'partner'),(-97614,-97602,'partner')$q$),
+    ('TILLAEG_VIELSE_FAMILIE',$q$UPDATE public.family_member SET person_id=-97607 WHERE family_id=-97611 AND person_id=-97602$q$),
+    ('TILLAEG_PERSON_ALIAS',$q$INSERT INTO public.relation(subjekt_type,subjekt_id,rolle,objekt_type,objekt_id)
+      VALUES ('person',-97602,'samme_som','person',-97607)$q$),
+    ('TILLAEG_FAKTUM_FINDES',$q$WITH f AS (INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype)
+      VALUES ('family',-97611,'vielse') RETURNING id)
+      INSERT INTO public.conclusion(target_type,target_id,status) SELECT 'fact',id,'tilbagetrukket' FROM f$q$),
+    ('TILLAEG_FORSLAG_DAEKKET',$q$SET LOCAL session_replication_role=replica;
+      UPDATE private.interpretation SET value='{"raw":"g. 4. maj 1712 i ████"}' WHERE status='accepted' AND source_id=-990061;
+      SET LOCAL session_replication_role=origin$q$)
+  ) x(kode,sql) LOOP
+    PERFORM pg_temp.tv_fejl('vielse_ny',v,r.kode,r.sql);
+  END LOOP;
+  PERFORM pg_temp.tv_fejl('vielse_ny',v||jsonb_build_object('bevis',jsonb_build_object('art','persona','persona_id',pg_temp.tf_persona(97601))),
+    'TILLAEG_VIELSE_FAMILIE',$q$DELETE FROM public.family_member WHERE family_id=-97611 AND person_id=-97602$q$);
+  PERFORM pg_temp.tv_fejl('vielse_ny',v||jsonb_build_object('bevis',jsonb_build_object('art','persona','persona_id',gen_random_uuid())),
+    'TILLAEG_VIELSE_FAMILIE');
+  PERFORM pg_temp.tv_fejl('vielse_ny',v||'{"dato":null,"sted_id":null}','TILLAEG_VIELSE_TOM');
+  FOR r IN SELECT k FROM unnest(ARRAY['vaerdi_tekst','objekt_id','tekst','sted']) k LOOP
+    PERFORM pg_temp.tv_fejl('vielse_ny',v||jsonb_build_object(r.k,'Prøvespire'),'TILLAEG_VIELSE_PAYLOAD_UGYLDIG');
+  END LOOP;
+  FOR r IN SELECT k FROM jsonb_object_keys(v) k LOOP
+    PERFORM pg_temp.tv_fejl('vielse_ny',v-r.k,'TILLAEG_VIELSE_PAYLOAD_UGYLDIG');
+  END LOOP;
+  FOR r IN SELECT k FROM jsonb_object_keys(v->'dato') k LOOP
+    PERFORM pg_temp.tv_fejl('vielse_ny',jsonb_set(v,'{dato}',(v->'dato')-r.k),'TILLAEG_VIELSE_PAYLOAD_UGYLDIG');
+  END LOOP;
+  FOR r IN SELECT p FROM (VALUES ('null'::jsonb),('[]'),('"Prøvespire"'),
+    (v||'{"family_id":"-97611"}'),(v||'{"family_id":1.5}'),(v||'{"family_id":9223372036854775808}'),
+    (v||'{"sted_id":[]}'),(v||'{"bevis":null}'),(v||'{"bevis":{"art":"persona","persona_id":"Prøvespire"}}'),
+    (v||'{"bevis":{"art":"person"}}'),(v||'{"dato":[]}'),
+    (jsonb_set(v,'{bevis,tekst}','"Prøvespire"')),(jsonb_set(v,'{dato,tekst}','"Prøvespire"'))) x(p) LOOP
+    PERFORM pg_temp.tv_fejl('vielse_ny',r.p,'TILLAEG_VIELSE_PAYLOAD_UGYLDIG');
+  END LOOP;
+  FOR r IN SELECT d FROM (VALUES ('{"char_from":null}'::jsonb),('{"char_to":2147483648}'),('{"char_from":4.5}'),
+    ('{"char_from":4}'),('{"char_to":13}'),('{"date_min":"1712-02-31"}'),('{"date_min":"1713-01-01"}'),
+    ('{"date_min":null,"date_max":null}'),('{"date_qualifier":"ukendt"}'),('{"date_certainty":[]}'),('{"date_regel":"Prøvespire"}')) x(d) LOOP
+    PERFORM pg_temp.tv_fejl('vielse_ny',jsonb_set(v,'{dato}',(v->'dato')||r.d),'TILLAEG_VIELSE_DATO_UGYLDIG');
+  END LOOP;
+END $$;
+\set tv_datoer `cat tests/fixtures/kun-dato.json`
+SELECT pg_temp.tv_fejl('vielse_ny',jsonb_set(pg_temp.tv_payload('vielse_ny'),'{dato}',
+  (pg_temp.tv_payload('vielse_ny')->'dato')||jsonb_build_object('char_from',0,'char_to',length(x))),
+  'TILLAEG_VIELSE_DATO_UGYLDIG',format($q$SET LOCAL session_replication_role=replica;
+    UPDATE private.interpretation SET value=jsonb_build_object('raw',%L) WHERE status='accepted' AND source_id=-990061;
+    SET LOCAL session_replication_role=origin$q$,x))
+FROM jsonb_array_elements_text(:'tv_datoer'::jsonb->'afvist') x WHERE x IS NOT NULL AND x IS DISTINCT FROM '' \g /dev/null
+ROLLBACK;
+
+CREATE FUNCTION pg_temp.tv_rundtur(p_koersel integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id('tv-ny'); v jsonb:=pg_temp.tv_payload('vielse_ny'); a jsonb; q jsonb; r record; d jsonb;
+BEGIN
+  IF p_koersel=2 THEN
+    PERFORM pg_temp.ts_fejl('kørsel 1 godkender ikke kørsel 2',format('SELECT pg_temp.tv_skriv(%L,%L,%L)',i,'vielse_ny',v),'TILLAEG_GODKENDELSE_FOERST');
+  END IF;
+  SELECT jsonb_agg(pg_temp.tg_disp(jsonb_build_object('id',c.id),f.praedikat)) INTO d
+  FROM tf_forslag f JOIN private.interpretation_current c ON c.interpretation_key=f.noegle WHERE f.navn='vielse_fremmed_post';
+  -- Dubletten afprøves med sin egen accept. Den endelige udgivelse bruger et ark med disposition for dubletten.
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tv-ny',pg_temp.tv_ark(i,ARRAY(SELECT navn FROM tf_forslag WHERE navn IS DISTINCT FROM 'vielse_fremmed_batch'),d));
+  IF p_koersel=2 THEN
+    PERFORM pg_temp.ts_fejl('kørsel 2 kræver sin egen accept',format('SELECT pg_temp.tv_skriv(%L,%L,%L)',i,'vielse_ny',v),'TILLAEG_FORSLAG_IKKE_ACCEPTERET');
+  END IF;
+  FOR r IN SELECT * FROM tv_sag WHERE navn IN ('vielse_ny','vielse_skilsmisse','vielse_kun_sted','vielse_levende') LOOP
+    a:=pg_temp.tf_accept(i,r.navn);
+    PERFORM pg_temp.ts_tjek('accept fra den aktuelle kørsel',a->>'status'=CASE WHEN p_koersel=1 THEN 'accepteret' ELSE 'genbrugt' END);
+    q:=pg_temp.tv_skriv(i,r.navn,pg_temp.tv_payload(r.navn),true);
+    INSERT INTO tv_kvittering VALUES (r.navn,q);
+    PERFORM pg_temp.ts_tjek('kvittering har præcis de aftalte felter',q->>'status'='skrevet' AND q->'family_id'=to_jsonb(r.familie)
+      AND q->'sted_id'=coalesce(to_jsonb(r.sted),'null') AND
+      (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(q) k)=
+      ARRAY['assertion_id','citation_id','conclusion_id','fact_id','family_id','promotion_id','status','sted_id']);
+    PERFORM pg_temp.ts_tjek('faktum, ren dato, lukkede felter, citation og gældende binding',EXISTS (
+      SELECT 1 FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
+      JOIN public.citation c ON c.assertion_id=a.id JOIN public.conclusion l ON l.target_type='fact' AND l.target_id=f.id
+      JOIN private.interpretation_promotion p ON p.target_type='assertion' AND p.target_id=a.id
+      JOIN private.interpretation z ON z.id=p.interpretation_id JOIN tf_forslag s ON s.noegle=z.interpretation_key AND s.navn=r.navn
+      JOIN private.reimport_event e ON e.element_id='tillaeg:vielse:'||s.noegle AND e.payload->'result_receipt'=q
+      WHERE f.id=(q->>'fact_id')::bigint AND f.subjekt_type='family' AND f.subjekt_id=r.familie AND f.sted_id IS NOT DISTINCT FROM r.sted
+        AND f.faktatype=CASE WHEN r.navn='vielse_skilsmisse' THEN 'skilsmisse' ELSE 'vielse' END
+        AND a.id=(q->>'assertion_id')::bigint AND a.uforanderlig AND a.vaerdi_tekst IS NULL AND a.objekt_type IS NULL AND a.objekt_id IS NULL
+        AND a.calendar IS NULL AND a.date_qualifier IS NULL AND a.date_certainty IS NULL
+        AND (a.date_raw,a.date_min,a.date_max) IS NOT DISTINCT FROM
+          (CASE r.navn WHEN 'vielse_kun_sted' THEN NULL WHEN 'vielse_skilsmisse' THEN '1763' ELSE '4. maj 1712' END,
+           CASE r.navn WHEN 'vielse_kun_sted' THEN NULL WHEN 'vielse_skilsmisse' THEN DATE '1763-01-01' ELSE DATE '1712-05-04' END,
+           CASE r.navn WHEN 'vielse_kun_sted' THEN NULL WHEN 'vielse_skilsmisse' THEN DATE '1763-12-31' ELSE DATE '1712-05-04' END)
+        AND c.id=(q->>'citation_id')::bigint AND c.source_id=-990061 AND c.side='10' AND c.citat_dato IS NULL AND c.kvalitet IS NULL
+        AND c.citat_tekst=(SELECT replace(writer_config->>'citation_label_template','{page_from}','10')
+          FROM private.reimport_writer_profile WHERE source_id=-990061 AND profile_id='tv-ny')
+        AND l.id=(q->>'conclusion_id')::bigint AND l.valgt_assertion_id=a.id AND l.status='afklaret'
+        AND l.blaastemplet_af IS NULL AND l.blaastemplet_naar IS NULL
+        AND p.id=(q->>'promotion_id')::uuid AND p.rule_version=1 AND p.rule_key=replace(s.praedikat,'.','-')||'-v1'
+        AND p.promoted_by=auth.uid() AND p.promoted_by_name=auth.uid()::text AND p.batch_id IS NULL
+        AND p.evidence=jsonb_build_object('operation','tillaeg','batch_id',e.batch_id)
+        AND private.family_event_binding_ok(p.id) AND private.assertion_binding_current(p.id)
+        AND e.source_record_key IS NULL AND e.canonical_person_id IS NULL
+        AND e.payload=jsonb_build_object('trin','vielse','result_receipt',q,
+          'authorized_payload_sha256',private.reimport_canonical_json_sha256(pg_temp.tv_payload(r.navn)))));
+  END LOOP;
+  PERFORM pg_temp.ts_fejl('samme forslag kan ikke skrives i en anden batch',format('SELECT pg_temp.tv_skriv(%L,%L,%L)',i,'vielse_ny',v),'TILLAEG_FORSLAG_DAEKKET');
+  BEGIN
+    PERFORM pg_temp.tf_accept(i,'vielse_dublet');
+    PERFORM pg_temp.ts_fejl('to accepterede forslag om samme familie og type',format('SELECT pg_temp.tv_skriv(%L,%L,%L)',
+      i,'vielse_dublet',pg_temp.tv_payload('vielse_dublet')),'TILLAEG_FAKTUM_FINDES');
+    RAISE EXCEPTION USING ERRCODE='P3210';
+  EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+  END;
+  PERFORM pg_temp.ts_tjek('trinnet har ikke ændret en eneste person-, familie-, medlems-, relations- eller stedrække',
+    pg_temp.tv_grundraekker() IS NOT DISTINCT FROM (SELECT grund FROM tv_foer));
+END $$;
+
+CREATE FUNCTION pg_temp.tv_udgiv(p_koersel integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id('tv-ny'); r record; d jsonb;
+BEGIN
+  SELECT jsonb_agg(pg_temp.tg_disp(jsonb_build_object('id',c.id),f.praedikat)) INTO d
+  FROM tf_forslag f JOIN private.interpretation_current c ON c.interpretation_key=f.noegle
+  WHERE f.navn IN ('vielse_fremmed_post','vielse_dublet');
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tv-ny',pg_temp.tv_ark(i,ARRAY(SELECT navn FROM tf_forslag WHERE navn IS DISTINCT FROM 'vielse_fremmed_batch'),d));
+  FOR r IN SELECT navn FROM tv_sag WHERE navn IN ('vielse_ny','vielse_skilsmisse','vielse_kun_sted','vielse_levende') LOOP
+    PERFORM pg_temp.ts_tjek('accept eller genbrug',pg_temp.tf_accept(i,r.navn)->>'status'=
+      CASE WHEN p_koersel=1 THEN 'accepteret' ELSE 'genbrugt' END);
+    INSERT INTO tv_kvittering VALUES (r.navn,pg_temp.tv_skriv(i,r.navn,pg_temp.tv_payload(r.navn)));
+  END LOOP;
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+  PERFORM pg_temp.ts_tjek('præcis fire nye fakta',public.red_tillaeg_afslut(i)#>'{antal,fact}'='4'::jsonb);
+END $$;
+
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-ny'),'udgiv',pg_temp.tv_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tv_rundtur(1) \g /dev/null
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-ny'),'udgiv',pg_temp.tv_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tv_udgiv(1) \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('grundrækker uændrede efter COMMIT',pg_temp.tv_grundraekker() IS NOT DISTINCT FROM (SELECT grund FROM tv_foer)) \g /dev/null
+
+-- De rå tabeller og læsekald prøves med både anon og almindelige medlemmer, samt en positiv redaktørkontrol.
+SELECT pg_temp.km_forvent(k.navn||' · '||r.tabel,format('SELECT 1 FROM public.%I WHERE id=%L',r.tabel,k.svar->>r.noegle),
+  (k.navn IS DISTINCT FROM 'vielse_levende')::integer,1)
+FROM tv_kvittering k CROSS JOIN (VALUES ('fact','fact_id'),('assertion','assertion_id'),('conclusion','conclusion_id'),('citation','citation_id')) r(tabel,noegle) \g /dev/null
+SELECT pg_temp.km_forvent('familiekreds viser den afdødes vielse',format(
+  $q$SELECT DISTINCT x FROM jsonb_path_query(public.public_person_kreds(-97601),'$.**.id') x WHERE x=%L::jsonb$q$,svar->>'fact_id'),1,1)
+FROM tv_kvittering WHERE navn='vielse_ny' \g /dev/null
+SELECT pg_temp.km_forvent('familiekreds skjuler den levende parts vielse',format(
+  $q$SELECT DISTINCT x FROM jsonb_path_query(public.public_person_kreds(-97604),'$.**.id') x WHERE x=%L::jsonb$q$,svar->>'fact_id'),0,1)
+FROM tv_kvittering WHERE navn='vielse_levende' \g /dev/null
+
+-- OCR og begge ægtefællers faktiske sletning prøves i deltransaktioner med den udgivne binding.
+CREATE TEMP TABLE tv_for_ocr AS SELECT pg_temp.tv_faktraekker() AS fakta;
+SELECT pg_temp.ts_fejl('vielse_ocr_rettelse',format('SELECT public.red_ret_ocr_paastand(%L,%L,%L)',
+  svar->>'assertion_id','{}','{}'),'PAASTAND_DRIFT') FROM tv_kvittering WHERE navn='vielse_ny' \g /dev/null
+SELECT pg_temp.ts_tjek('afvist OCR lod alle faktarækker stå',pg_temp.tv_faktraekker() IS NOT DISTINCT FROM (SELECT fakta FROM tv_for_ocr)) \g /dev/null
+BEGIN;
+ALTER TABLE public.assertion DISABLE TRIGGER USER;
+UPDATE public.assertion SET date_raw='Prøvespire' WHERE id=(SELECT (svar->>'assertion_id')::bigint FROM tv_kvittering WHERE navn='vielse_ny');
+\set tv_verify `sed -n '/^DO .verify_tillaeg_vielse_data.$/,/^.[v]erify_tillaeg_vielse_data.;$/p' db-verify.sql`
+SELECT pg_temp.ts_fejl('verify fanger uren OCR-dato',:'tv_verify',
+  'VERIFY_FAILED: tillaeg-kerne — vielsespåstanden har andet end en ren dato') \g /dev/null
+SELECT pg_temp.ts_tjek('uren OCR-dato bryder bindingen',private.assertion_binding_current((svar->>'promotion_id')::uuid) IS FALSE)
+FROM tv_kvittering WHERE navn='vielse_ny' \g /dev/null
+ROLLBACK;
+-- B1's egen udførelse dækker datoen og lader faktummet bestå. Prøven rulles tilbage før fortrydelsesturen.
+BEGIN;
+DO $$
+DECLARE q jsonb:=(SELECT svar FROM tv_kvittering WHERE navn='vielse_ny'); v_plan jsonb; a bigint:=(q->>'assertion_id')::bigint;
+BEGIN
+  v_plan:=jsonb_build_array(jsonb_build_object('tabel','public.assertion','pk',jsonb_build_object('id',a),'kolonne','date_raw','regel','hel'));
+  PERFORM private.bogtekst_laas_raekker(v_plan);
+  PERFORM private.bogtekst_udfoer(v_plan);
+  PERFORM pg_temp.ts_tjek('B1 dækker datoen og bryder bindingen',
+    (SELECT date_raw=repeat('█',11) FROM public.assertion WHERE id=a)
+    AND private.assertion_binding_current((q->>'promotion_id')::uuid) IS FALSE);
+  PERFORM pg_temp.km_forvent('B1 bevarer den synlige vielse',format('SELECT 1 FROM public.fact WHERE id=%L',q->>'fact_id'),1,1);
+END $$;
+:tv_verify
+ROLLBACK;
+DO $$
+DECLARE p bigint; j jsonb;
+BEGIN
+  FOREACH p IN ARRAY ARRAY[-97601::bigint,-97602] LOOP
+    BEGIN
+      j:=public.red_slet_person_helt_preview(p);
+      PERFORM pg_temp.ts_tjek('hver ægtefælle kan slettes',j->'blokeringer'='[]'::jsonb);
+      PERFORM public.red_slet_person_helt(p,j->>'sha256');
+      PERFORM pg_temp.ts_tjek('ægtefællen er slettet',NOT EXISTS(SELECT 1 FROM public.person WHERE id=p));
+      RAISE EXCEPTION USING ERRCODE='P3210';
+    EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+    END;
+  END LOOP;
+END $$;
+
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-ny'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tv-ny'),'hide') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tv-ny'),'reverse') \g /dev/null
+SELECT public.red_tillaeg_afslut(pg_temp.tf_id('tv-ny')) \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('fortryd genskaber alle grund- og faktarækker',
+  pg_temp.tv_grundraekker() IS NOT DISTINCT FROM (SELECT grund FROM tv_foer)
+  AND pg_temp.tv_faktraekker() IS NOT DISTINCT FROM (SELECT fakta FROM tv_foer)) \g /dev/null
+TRUNCATE tv_kvittering;
+SELECT public.red_genaabn_import(pg_temp.tf_id('tv-ny')) \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-ny'),'udgiv',pg_temp.tv_maal()) \g /dev/null
+SELECT pg_temp.tv_rundtur(2) \g /dev/null
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-ny'),'udgiv',pg_temp.tv_maal()) \g /dev/null
+SELECT pg_temp.tv_udgiv(2) \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('kørsel to er udgivet med alle grundrækker uændrede',
+  (SELECT koersel=2 AND status='publiceret' FROM private.creation_import WHERE id=pg_temp.tf_id('tv-ny'))
+  AND pg_temp.tv_grundraekker() IS NOT DISTINCT FROM (SELECT grund FROM tv_foer)) \g /dev/null
+
+BEGIN;
+DO $$
+DECLARE fx jsonb; v jsonb; q jsonb; r jsonb; v_foer jsonb:=pg_temp.tv_faktraekker(); v_item jsonb;
+  v_ny text:='Spire Malurthøj. Rettet i prøven.';
+BEGIN
+  SELECT post||jsonb_build_object('record_key',post->>'key','source',-990061,'actor',auth.uid(),
+    'profile',pg_temp.t5_profile(-990061)) INTO fx FROM tf_poster WHERE nr=97601;
+  v:=pg_temp.t5_payload(fx,v_ny,ARRAY['Spire Malurthøj.','Rettet i prøven.']);
+  q:=(SELECT svar FROM tv_kvittering WHERE navn='vielse_ny');
+  PERFORM pg_temp.ts_tjek('revisionens forventning indeholder vielsens binding',
+    v->'expected_binding_loss' @> jsonb_build_array(jsonb_build_object('promotion_id',q->'promotion_id','target_type','assertion')));
+  BEGIN
+    PERFORM pg_temp.t5_apply(fx,jsonb_set(v,'{expected_binding_loss}',
+      (SELECT coalesce(jsonb_agg(b ORDER BY b->>'promotion_id'),'[]') FROM jsonb_array_elements(v->'expected_binding_loss') b
+       WHERE b->'promotion_id' IS DISTINCT FROM q->'promotion_id')),'tv-uden-binding');
+    RAISE EXCEPTION 'TV_MANGLENDE_BINDING_BLEV_ACCEPTERET';
+  EXCEPTION WHEN raise_exception THEN
+    PERFORM pg_temp.ts_tjek('revision uden vielsens binding',SQLERRM LIKE 'TEXT_REVISION_BINDING_SET_DRIFT:%');
+  END;
+  r:=pg_temp.t5_apply(fx,v,'tv-revision');
+  SELECT jsonb_agg(jsonb_build_object('old_interpretation_key',k,'outcome',
+    CASE WHEN b IS NULL THEN 'ikke_genfundet' ELSE 'tilbagetrukket' END)
+    ||CASE WHEN b IS NULL THEN '{}' ELSE jsonb_build_object('old_promotion_id',b->'promotion_id','svar','T','ref','kort:1') END)
+  INTO v_item FROM jsonb_array_elements(r->'superseded_keys') k
+  LEFT JOIN LATERAL (SELECT b FROM jsonb_array_elements(r->'binding_loss') b WHERE b->'interpretation_key'=k) x ON true;
+  PERFORM private.write_text_revision_reconciliation((r->>'batch_id')::uuid,v_item,jsonb_build_object('svar_sha256',repeat('a',64)));
+  PERFORM pg_temp.ts_tjek('afstemningen kvitterer, og kun bindingen er ophørt',
+    EXISTS(SELECT 1 FROM private.text_revision_reconciliation WHERE old_promotion_id=(q->>'promotion_id')::uuid AND outcome='tilbagetrukket')
+    AND private.assertion_binding_current((q->>'promotion_id')::uuid) IS FALSE
+    AND pg_temp.tv_faktraekker() IS NOT DISTINCT FROM v_foer);
+  PERFORM pg_temp.km_forvent('revideret vielse kan stadig læses',format('SELECT 1 FROM public.fact WHERE id=%L',q->>'fact_id'),1,1);
+END $$;
+ROLLBACK;
+
+-- Grundlaget er fixturens almindelige, udgivne import. Dens strukturelle binding er skrevet af family_marriage.
+BEGIN;
+CREATE TEMP TABLE tv_grund AS
+SELECT base.id,base.import_key,g.s3_batch_ids[1] AS batch,p.id AS promotion_id
+FROM private.creation_import base JOIN private.creation_import_godkendelse g ON g.import_id=base.id AND g.koersel=base.koersel
+JOIN private.interpretation_promotion p ON p.target_type='family' AND p.target_id=pg_temp.tl('tl-fam') AND p.rule_key='relation-marriage-v1'
+JOIN private.creation_import_write w ON w.import_id=base.id AND w.tabel='private.interpretation_promotion'
+ AND w.pk=jsonb_build_object('id',p.id) AND w.op='INSERT'
+WHERE base.id=(:'tl_s'::jsonb->>'import')::uuid;
+SELECT pg_temp.ts_tjek('grundlaget har en strukturel vielsesbinding',(SELECT count(*)=1 FROM tv_grund)) \g /dev/null
+SELECT pg_temp.tv_post(97701,pg_temp.tl('tl-fm-a')),pg_temp.tv_post(97702,pg_temp.tl('tl-hustru')) \g /dev/null
+INSERT INTO tv_sag VALUES ('grund-skilsmisse',97701,97702,pg_temp.tl('tl-fam'),-97621);
+SELECT pg_temp.tf_forslag('grund-skilsmisse',97701,'event.divorce','{"raw":"g. 4. maj 1712 i Prøvelund"}') \g /dev/null
+INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+SELECT g.id,g.batch,980009,'private.interpretation',jsonb_build_object('id',i.id),'INSERT','skelet',true
+FROM tv_grund g CROSS JOIN tf_forslag f JOIN private.interpretation i ON i.interpretation_key=f.noegle WHERE f.navn='grund-skilsmisse';
+SELECT pg_temp.ar_profil('tv-grund',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(import_key,'ingen',ARRAY['event.divorce']))) FROM tv_grund \g /dev/null
+SELECT pg_temp.ar_import('tv-grund','tv-grund') \g /dev/null
+CREATE TEMP TABLE tv_grund_maal AS SELECT jsonb_build_object('personer',jsonb_build_array(pg_temp.tl('tl-fm-a'),pg_temp.tl('tl-hustru')),
+  'familier',jsonb_build_array(pg_temp.tl('tl-fam')),'godser','[]'::jsonb,'organisationer','[]'::jsonb,
+  'steder',jsonb_build_array(-97621),'fortolkninger',jsonb_build_array(f.noegle)) AS maal
+FROM tf_forslag f WHERE f.navn='grund-skilsmisse';
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-grund'),'udgiv',maal) FROM tv_grund_maal \g /dev/null
+SET LOCAL lock_timeout='1ms';
+DO $$
+DECLARE i uuid:=pg_temp.tf_id('tv-grund'); v jsonb:=pg_temp.tv_payload('grund-skilsmisse'); p uuid; q jsonb;
+BEGIN
+  SELECT promotion_id INTO STRICT p FROM tv_grund;
+  v:=jsonb_set(v,'{bevis}',jsonb_build_object('art','familiebinding','promotion_id',p));
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tv-grund',pg_temp.tv_ark(i,ARRAY['grund-skilsmisse']));
+  PERFORM pg_temp.tf_accept(i,'grund-skilsmisse');
+  PERFORM pg_temp.ts_fejl('ukendt familiebinding',format('SELECT pg_temp.tv_skriv(%L,%L,%L)',i,'grund-skilsmisse',
+    jsonb_set(v,'{bevis,promotion_id}',to_jsonb(gen_random_uuid()))),'TILLAEG_VIELSE_FAMILIE');
+  PERFORM pg_temp.ts_fejl('gældende familiebinding uden grundlagets skrivelinje',format(
+    'DELETE FROM private.creation_import_write WHERE import_id=%L AND tabel=%L AND pk=%L; SELECT pg_temp.tv_skriv(%L,%L,%L)',
+    (SELECT id FROM tv_grund),'private.interpretation_promotion',jsonb_build_object('id',p),i,'grund-skilsmisse',v),'TILLAEG_VIELSE_FAMILIE');
+  PERFORM pg_temp.ts_fejl('grundlagets familiebinding med forældet bevis',format(
+    'SET LOCAL session_replication_role=replica; UPDATE private.interpretation_promotion SET evidence=jsonb_set(evidence,%L,%L) WHERE id=%L;
+      SET LOCAL session_replication_role=origin; SELECT pg_temp.tv_skriv(%L,%L,%L)',
+    '{state_sha256}',to_jsonb(repeat('0',64)),p,i,'grund-skilsmisse',v),'TILLAEG_VIELSE_FAMILIE');
+  PERFORM pg_temp.ts_fejl('levende ægtefælle med grundlag',format(
+    'UPDATE public.person SET levende=true WHERE id=%L; SELECT pg_temp.tv_skriv(%L,%L,%L)',
+    pg_temp.tl('tl-hustru'),i,'grund-skilsmisse',v),'TILLAEG_PERSON_IKKE_AFDOED');
+  q:=pg_temp.tv_skriv(i,'grund-skilsmisse',v);
+  PERFORM pg_temp.ts_tjek('grundlagets gældende familiebinding finder den anden part',
+    q->>'status'='skrevet' AND private.family_event_binding_ok((q->>'promotion_id')::uuid));
+END $$;
+ROLLBACK;
+
+-- 200 par og 200 forslag. Uret måler fra låsekald til gemt udgivelse, inklusive begge batches og kontrolsummer.
+BEGIN;
+TRUNCATE tv_sag,tf_forslag,tf_poster;
+INSERT INTO public.person(id,levende,privat,staged) SELECT -979500-n,false,false,false FROM generate_series(1,400) n;
+INSERT INTO public.family(id,type) SELECT -979000-n,'vielse' FROM generate_series(1,200) n;
+INSERT INTO public.family_member(family_id,person_id,rolle,konfidens)
+SELECT -979000-n,-979500-p,'partner','sikker' FROM generate_series(1,200) n CROSS JOIN LATERAL (VALUES (2*n-1),(2*n)) x(p);
+SELECT pg_temp.tv_post(98000+n,-979500-n) FROM generate_series(1,400) n \g /dev/null
+INSERT INTO tv_sag SELECT n::text,98000+2*n-1,98000+2*n,-979000-n,-97621 FROM generate_series(1,200) n;
+SELECT pg_temp.tf_s3(pg_temp.tf_id('tv-mangde'),$q$
+  SELECT pg_temp.tf_forslag(navn,nr,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}') FROM tv_sag
+$q$) \g /dev/null
+COMMIT;
+CREATE TEMP TABLE tv_ur AS SELECT clock_timestamp() AS startet;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-mangde'),'udgiv',pg_temp.tv_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+DO $$
+DECLARE i uuid:=pg_temp.tf_id('tv-mangde'); e jsonb; b uuid; r record; n integer;
+BEGIN
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tv-mangde',pg_temp.tv_ark(i,ARRAY(SELECT navn FROM tv_sag)));
+  FOR n IN 0..1 LOOP
+    SELECT jsonb_object_agg('tillaeg:accept:'||f.noegle,pg_temp.tg_accept(f.noegle)) INTO e
+    FROM tf_forslag f WHERE f.navn::int BETWEEN 100*n+1 AND 100*n+100;
+    b:=pg_temp.tg_aabn(i,e,'tv-mangde-accept-'||n);
+    FOR r IN SELECT key,value FROM jsonb_each(e) LOOP
+      PERFORM public.red_apply_reimport_tillaeg(b,r.key,r.value);
+    END LOOP;
+    PERFORM public.red_finalize_import_batch(b);
+    SELECT jsonb_object_agg('tillaeg:vielse:'||f.noegle,pg_temp.tv_payload(f.navn)) INTO e
+    FROM tf_forslag f WHERE f.navn::int BETWEEN 100*n+1 AND 100*n+100;
+    b:=pg_temp.tg_aabn(i,e,'tv-mangde-vielse-'||n);
+    FOR r IN SELECT key,value FROM jsonb_each(e) LOOP
+      PERFORM public.red_apply_reimport_tillaeg(b,r.key,r.value);
+    END LOOP;
+    PERFORM public.red_finalize_import_batch(b);
+  END LOOP;
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+  PERFORM pg_temp.ts_tjek('alle 200 vielser blev skrevet',public.red_tillaeg_afslut(i)#>'{antal,fact}'='200'::jsonb);
+END $$;
+COMMIT;
+SELECT extract(epoch FROM clock_timestamp()-startet)::numeric(10,3) AS sekunder FROM tv_ur \gset
+\echo VARIGHED vielse: :sekunder s
+SELECT pg_temp.ts_tjek('vielse_varighed under 5 sekunder',:sekunder < 5) \g /dev/null
+\echo 'OK tillaeg-kerne: vielse (9)'
 \endif

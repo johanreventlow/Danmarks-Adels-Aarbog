@@ -927,6 +927,45 @@ Den bygges ikke nu; vielser vises alligevel uden link til bogposten.
       faktum, påstand, citation og konklusion byte for byte de samme, en gæst ser vielsen som før, og kun bindingen er ophørt.
 - [ ] Kør `-v gruppe=vielse`. Efter: `OK tillaeg-kerne: vielse (9)`.
 
+**Præciseret i bygningen:**
+
+- Vielsen har samme krav som faktum om S3-oprindelse, disposition og acceptkvittering for den gældende version i denne udgivelsestransaktion. Vielsen
+  slår selv den første fortolkningsversion og dens skrivelinje op. Faktum har fortsat sin hidtidige kontrol. Primære omtaler skal udpege én post, og alle
+  støtteobservationer skal være forankret til den. Sidetallet kommer fra første støtteobservation.
+- En anden persona skal have en accepteret identitet i samme kilde. En familiebinding skal være grundlagets egen strukturelle vielsesbinding, fortsat gælde
+  og pege på samme familie med bogpostens kanoniske person som en af parterne. Begge kanoniske personer, familien, forslaget og et eventuelt sted skal stå udtrykkeligt i låsemålet.
+  Der søges efter dubletfamilier også uden for målet. Samme batch afspiller den lagrede kvittering. En ny batch med samme forslag eller med et andet forslag
+  på samme familie og type får henholdsvis `TILLAEG_FORSLAG_DAEKKET` og `TILLAEG_FAKTUM_FINDES`.
+- Datoudsnittet klippes med den fælles ordgrænsefunktion, og fejl på klip eller dato bruger samme faste kode. Fortolkningens `raw` må højst have 512 tegn
+  af hensyn til bindingstjekket. En eventuel dato bærer godkendte ISO-grænser og `datolaesning-v1`, som i faktum. Kun de eksisterende regler
+  `event-marriage-v1` og `event-divorce-v1` bruges. En promotion bærer operationsordet `tillaeg` og batchens id.
+- Forbuddet mod at ændre `person` har forrang for 5b's mulighed for at flytte `visning_floruit`. Den fælles genberegning springer en valgt vielses- eller
+  skilsmissepåstand med tillæggets promotion over. Trinnet indsætter promotionen før konklusionen, og efterkontrollen sammenligner begge hele personrækker.
+- Personsletningens fælles plan anvender sin eksisterende gren for importens egen promotion, når den allerede sletter familiefaktummet. Ellers ville
+  ægtefællens sletning blive blokeret af den andens tillægspromotion. Begge fælles erstatninger ligger i tillægsblokken og prøves under opgraderingen.
+- Rettelse af kildeteksten kræver tabet opgjort, og afstemning ændrer alene revisionssporet. Verify kontrollerer de lagrede påstande også efter forældelse.
+  B1's fuldt maskerede dato er tilladt i verify, og den er ikke en gældende datobinding.
+- P9 og MAAL dækker de samme evidenstabeller og fremmednøgler som faktum. P12 dækker familien og dens medlemmer, P11 personerne og MAAL stedet. De nye
+  faktum- og påstandsrækker tilhører transaktionen. Mediegrenen i den generiske polymorftrigger er utilgængelig med en familie som subjekt og NULL som objekt.
+
+Prøver, der bliver røde ved fjernelse af en kontrol:
+
+| Kontrol | Isoleret prøve |
+|---|---|
+| Låsebevis, kendt nøgle og godkendelse | Direkte kald uden bevis, ukendt UUID og ellers gyldigt element før godkendelse. |
+| Lukket payload, typer, obligatoriske felter og heltalsgrænser | Manglende nøgler, fri tekst i hvert af de fire forbudte felter, ekstra felter i underobjekterne, scalars og array, UUID-format, decimal og overløb. |
+| S3-oprindelse, post, mål og accepteret version | En anden batch, en støtteobservation fra en anden post, forslag og familie fjernet enkeltvis fra beviset, proposed forslag og en accept med anden versions id. Kørsel 2 prøves både før godkendelse og før genbrugt accept. |
+| Afvist, dækket og dublet | Afvisningsdisposition, afvist status, anden disposition, delvist maskeret råværdi, samme forslag i en ny batch og et andet accepteret forslag på samme familie og type. Samme batch forventer samme kvittering og én hændelse. |
+| Kanoniske identiteter og entydigt par | Hovedperson eller anden identitet fjernet, ukendt persona, samme persona i familie med kun én partner, alias som partner, en anden partner og en dubletfamilie uden for målet. |
+| Grundlagets gældende familiebinding | En rigtig binding fra `family_marriage`, ukendt promotion, manglende skrivelinje, ændret tilstandshash og en levende ægtefælle. |
+| Tilladt faktatype og aktiv regel | Eksakt facttype og regel for både vielse og skilsmisse, og afvisning når vielsesreglen er trukket tilbage. Et tilbagetrukket faktum spærrer også. |
+| Findes dato eller sted, og er de lovlige? | Kun dato, kun sted, begge, ingen, sted fjernet fra mål og sted fjernet fra databasen, alle afviste datoer i dato-fixturen, ugyldigt datospænd og råværdi over loftet. |
+| Privat tekst, revisionsfelter og binding | Eksakt påstand, citation, promotion, konklusion, kvittering og hændelse, manglende støtteside og bindingstjek der afviser. Datoeksemplerne kontrollerer også fejlens DETAIL. |
+| Person og øvrige grundrækker | Hele snapshots før og efter trinnet, efter COMMIT og efter fortrydelse, samt en indsat trigger der forsøger at ændre en persons status. |
+| Synlighed og personsletning | Gæst, medlem med og uden profil og redaktør læser den udgivne vielse med begge døde og den med en levende part. Begge ægtefæller slettes hver for sig i rullede prøver. |
+| OCR, dækning og tekstrettelse | Afvist OCR med ens rækker, uren dato giver brudt binding og rød verify, fuld maske tillades. Tekstrettelse afviser manglende bindingstab og bevarer rækker og gæsteadgang efter afstemning. |
+| Rundtur, låse, rettigheder og varighed | To udgivelser med fortrydelse og sammenligning imellem. Låseinventaret gennemgår trinnet, verify kontrollerer krop og EXECUTE, opgraderingsprøven kører blokken to gange, og 200 vielser måles fra lås til COMMIT. |
+
 ### Opgave 10: Fortrydelse
 
 Både prøvekørslen og den endelige fortrydelse begynder i hver sin friske READ COMMITTED-transaktion med låsekaldet

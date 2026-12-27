@@ -580,6 +580,8 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # bindeparameter. creation_import_tabelklasse og person_purge_undtagelser defineres igen i blokken tillaeg-kerne; tallet står i begrundelser
   # (»invariant 1, … pkt. 3«) og kommentarer — intet af det er et source_id.
   # generic_invariant: private.tillaeg_trin_godkendelse, private.tillaeg_trin_accept og private.tillaeg_trin_faktum (#883): formen af en uuid; private.tillaeg_trin: dispatchtabellens nummer.
+  # generic_invariant: private.tillaeg_trin_vielse bruger {3} i uuid-formen. Personsletningens fælles plan erstattes
+  # i tillægsblokken og beholder sine tre faseangivelser.
   # generic_invariant: private.check_tillaeg_regel (#883) skriver intet; {3} er formen af en uuid.
   # Tillægsblokken erstatter også nogle fælles funktioner. Tallet i red_finalize_import_batch er et trin i en kommentar,
   # og i decide_source_persona_identity er begge tal afsnitsnumre i kommentarer. De øvrige forekomster er klassificeret ovenfor.
@@ -633,6 +635,8 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      "l1a-schema/private.check_tillaeg_regel#1/integer_3/001",
                      "l1a-schema/private.tillaeg_trin_accept#1/integer_3/001",
                      "l1a-schema/private.tillaeg_trin_faktum#1/integer_3/001",
+                     sprintf("l1a-schema/private.person_purge_plan_fra_historik#1/integer_3/%03d", 1:3),
+                     "l1a-schema/private.tillaeg_trin_vielse#1/integer_3/001",
                      "l1a-schema/private.tillaeg_trin#1/integer_3/001"),
     "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
@@ -653,6 +657,9 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
       "private.tillaeg_trin_accept#1/integer_3/001",
       "private.decide_source_persona_identity#1/integer_3/001",
       "private.decide_source_persona_identity#1/integer_3/002",
+      "private.tillaeg_trin_faktum#1/integer_3/001",
+      sprintf("private.person_purge_plan_fra_historik#1/integer_3/%03d", 1:3),
+      "private.tillaeg_trin_vielse#1/integer_3/001",
       "private.tillaeg_trin#1/integer_3/001")))
   for (kilde in list(list(navn = "l1a-schema", d = l1a_schema_lines()), list(navn = "l1a-migration", d = l1a_migration_lines()))) {
     obs <- writer_literal_occurrences(kilde$d$lines, kilde$navn, kilde$d$first)
