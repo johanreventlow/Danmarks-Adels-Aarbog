@@ -225,6 +225,11 @@ class Bogimport(ims.Importstart):
     def kaede(self, navn: str, kaede: Path, *arg: Any) -> dict:
         """Som 7b's.  Det, kæden melder, at et trin ikke skriver, gemmes: tal og faste grunde fra den seneste gang, trinnet blev bygget."""
         res, sti = super().kaede(navn, kaede, *arg), self.rod / "sprunget.json"
+        if res.get("stoppet_ved") == "identitetsregel" and (self.rod / "relationspersona.json").exists():
+            # De to identitetstrin har samme udvælger.  Begynder kæden forfra efter tillægget, tager det første ægtefællerne; de hører til næste gruppe og har deres egne tal.
+            m = next(sorted(self.k2.glob("rygrad/k[0-9]*"))[-1].glob("[0-9][0-9]-identitetsregel.json"))
+            res["stoppet_ved"] = res["trin"][-1]["navn"] = "identitetsregel-aegtefaelle"
+            skriv(m.with_name(f"{m.stem}-aegtefaelle.json"), m.read_bytes())
         gemt = self.sprunget()
         for t in res.get("trin") or []:   # et trin, der er skrevet, melder ikke længere det hele; kun det, kæden venter ved, er bygget nu
             gemt[t["navn"]] = {**(gemt.get(t["navn"], {}) if t["navn"] != res.get("stoppet_ved") else {}), **{k: t[k] for k in ("udeladt", "sprunget_over") if t.get(k)}}

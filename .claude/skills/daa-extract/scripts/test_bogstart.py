@@ -485,3 +485,18 @@ def test_vejen_tilbage_kraever_hverken_facit_kilder_eller_backup(aaben, monkeypa
     aaben.t = tilstand(skriv={}, levende_poster=[], **{"import": {"id": IMP, "status": status, "koersel": 1}})
     assert aaben.koer(navn, "--jeg-mener-det") == 0, capsys.readouterr().err
     assert "er allerede sket" in capsys.readouterr().out and "sikkerhedskopi.zsh" not in aaben.navne()
+
+
+def test_identitetstrinnet_faar_aegtefaellens_navn_naar_det_kommer_igen(verden, monkeypatch):
+    """Efter tillægget tager kædens første identitetstrin ægtefællerne.  Under samme navn ville deres tal i facit erstatte hovedposternes, og trinnet hørte til en forkert gruppe."""
+    b = verden.start("lokal:x")
+    nr = b.k2 / "rygrad/k1"
+    nr.mkdir(parents=True)
+    (nr / "05-identitetsregel.json").write_text('{"operations": []}')
+    monkeypatch.setattr(ims.Importstart, "kaede", lambda *_a: {"status": "venter_paa_autorisation", "stoppet_ved": "identitetsregel", "trin": [{"navn": "identitetsregel"}]})
+    foer = b.kaede("l1b", b.k2)["stoppet_ved"]
+    (b.rod / "relationspersona.json").write_text("{}")
+    res = b.kaede("l1b", b.k2)
+    assert (foer, res["stoppet_ved"], res["trin"][-1]["navn"]) == ("identitetsregel", *["identitetsregel-aegtefaelle"] * 2)
+    assert (bi.gruppe(foer), bi.gruppe(res["stoppet_ved"])) == ("personer", "aegtefaeller")
+    assert (nr / "05-identitetsregel-aegtefaelle.json").read_bytes() == (nr / "05-identitetsregel.json").read_bytes()
