@@ -4917,8 +4917,9 @@ REVOKE ALL ON FUNCTION private.tillaeg_praedikater() FROM PUBLIC,anon,authentica
 -- autorisationen udstedes, og hvert trin slår sin nøgle op igen.
 CREATE OR REPLACE FUNCTION private.tillaeg_element_led(p_element_id text)
 RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_element_led$
-  SELECT CASE WHEN l[2] !~ '[A-Z][a-z]{2}' THEN l END
-    FROM regexp_match(p_element_id,'^tillaeg:([a-z_]+):([A-Za-z0-9](?:[A-Za-z0-9._:#-]|/[vf][0-9]){0,199})$') l
+  -- Et loft på 200 led i mønsteret ({0,199}) koster ca. 1 ms pr. kald. »/v1« er tre tegn, men ét led, og det eneste sted, der står en skråstreg.
+  SELECT CASE WHEN l[2] !~ '[A-Z][a-z]{2}' AND length(l[2])-2*(length(l[2])-length(replace(l[2],'/','')))<=200 THEN l END
+    FROM regexp_match(p_element_id,'^tillaeg:([a-z_]+):([A-Za-z0-9](?:[A-Za-z0-9._:#-]|/[vf][0-9])*)$') l
 $tillaeg_element_led$;
 REVOKE ALL ON FUNCTION private.tillaeg_element_led(text) FROM PUBLIC,anon,authenticated,service_role;
 
