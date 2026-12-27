@@ -311,42 +311,50 @@ efter spec 11.3. Reglerne og skriveren for `event.marriage` og `event.divorce` e
 RETURNS boolean` og dens fixtur er i main. Den tager kun datoordene fra `fact_create_har_sted` og afviser NULL og mærker som »født« og »falden«. Kernen ændrer
 den ikke.
 
-**Rammer i prod:** én ny, privat funktion uden kaldere. **Tilbage:** `DROP FUNCTION` i fortryd-filen. **Filer:** ret `schema.sql`, `db-migrations.sql` (ny
+**Rammer i prod:** to nye, private funktioner; ingen klient kan kalde dem. **Tilbage:** `DROP FUNCTION` i fortryd-filen. **Filer:** ret `schema.sql`, `db-migrations.sql` (ny
 blok `tillaeg-binding`), `tests/sql/test-tillaeg-kerne.sql` (opret, hvis 5a ikke har gjort det); opret `.claude/skills/daa-extract/scripts/tillaeg_dato.py`,
 `test_tillaeg_dato.py`.
 
 **Interfaces:**
 - `private.tillaeg_udsnit(p_raw text, p_fra integer, p_til integer) RETURNS text IMMUTABLE`: nulbaseret, `p_til` ikke med, som `char_from`/`char_to` ellers i
-  importen; `TILLAEG_UDSNIT_UGYLDIG` uden for teksten, ved tomt udsnit og når udsnittet deler et ord eller tal.
+  importen; `TILLAEG_UDSNIT_UGYLDIG` uden for teksten, ved tomt udsnit og når udsnittet deler et ord eller tal. Grænsen afgøres af
+  `private.tillaeg_deler_ord(p_tekst text, p_sted integer)` på tegnenes numre, så svaret er det samme i alle sorteringer. Cifre med `.`, `/` eller en
+  streg imellem er ét tal: »1670« kan ikke klippes ud af »1670/71«. Et »ca.« foran datoen kan udelades, uden at udsnittet fejler; det skal arket vise.
 - `tillaeg_dato.er_kun_dato(tekst: str | None) -> bool`, samme svar som SQL, så arket og databasen aldrig er uenige.
 
-- [ ] Skriv `udsnit`: »g. 4. maj 1712 i Lilleby« med datoens positioner giver »4. maj 1712«; et udsnit, der stopper midt i »1712«, afvises.
-- [ ] Skriv `test_samme_svar_som_sql_fixturet` (Python mod den fixtur, SQL-prøven bruger) og føj disse til fixturen, hvis de mangler: NULL, tom, »f. 4. maj
+- [x] Skriv `udsnit`: »g. 4. maj 1712 i Lilleby« med datoens positioner giver »4. maj 1712«; et udsnit, der stopper midt i »1712«, afvises.
+- [x] Skriv `test_samme_svar_som_sql_fixturet` (Python mod den fixtur, SQL-prøven bruger) og føj disse til fixturen, hvis de mangler: NULL, tom, »f. 4. maj
       1712«, »4. maj 1712 Lilleby«, »4. maj 1712, se note«, linjeskift, hårdt mellemrum. Alle afvises.
-- [ ] Kør `psql -d <lokal> -v ON_ERROR_STOP=1 -v gruppe=udsnit -f tests/sql/test-tillaeg-kerne.sql`. Før koden: `function private.tillaeg_udsnit(text,
+- [x] Kør `psql -d <lokal> -v ON_ERROR_STOP=1 -v gruppe=udsnit -f tests/sql/test-tillaeg-kerne.sql`. Før koden: `function private.tillaeg_udsnit(text,
       integer, integer) does not exist`. Efter: `OK tillaeg-kerne: udsnit`.
 
 ### Opgave 3: Bindinger, der kan blive gældende
 
 En binding er forbindelsen fra bogens ord til påstanden. I dag kan kun navn, tilnavn, titel, fødsel og død bindes.
 
-**Rammer i prod:** blokken `tillaeg-binding`. Rører læsernes `public_person_facts` gennem `binding_value_matches`, derfor egen blok og måling. **Tilbage:** de
-gamle funktionskroppe og den gamle CHECK, så længe ingen række bruger de nye former. **Filer:** ret `schema.sql`, `db-migrations.sql`, `db-verify.sql`; opret
+**Rammer i prod:** blokken `tillaeg-binding`. Rører læsernes `public_person_facts` gennem `binding_value_matches`, derfor egen blok og måling. **Tilbage:**
+`docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql`: de gamle funktionskroppe og den gamle CHECK, så længe ingen binding bruger de nye former. **Filer:** ret `schema.sql`, `db-migrations.sql`, `db-verify.sql`; opret
 `tests/sql/test-tillaeg-binding.sql`.
 
 **Interfaces:**
 - `interpretation_promotion_rule_mode_check`: faktatypen `erhverv` tilføjes `text_assertion`; ny `rule_mode='family_event'` (`interpretation_kind='event'`,
   `target_type='assertion'`, faktatype `vielse` eller `skilsmisse`, `value_kind='date_span'`).
 - Kontrollen af, at reglens `value_kind` er prædikatets (`validate_interpretation_promotion_rule_predicate` og `add_interpretation_promotion_rule_version`),
-  får præcis én undtagelse: prædikat `event` med regel `date_span`.
+  får præcis én undtagelse: prædikat `event` med regel `date_span` i `family_event`.
 - `private.binding_value_matches(...)`: ny gren `date_span`: `vaerdi_tekst` er NULL, og `date_raw` er enten NULL eller både en ren dato (`er_kun_dato`) og
-  står som hele ord i værdiens `raw`. Samme signatur.
+  står som hele ord i værdiens `raw`. Samme signatur. Reglen står i `private.date_span_matches(p_interpretation_value jsonb, p_vaerdi_tekst text,
+  p_date_raw text) RETURNS boolean IMMUTABLE`, så tekst og dato ikke bliver langsommere. Datoen må være et kortere, helt stykke (»1712« af »4. maj 1712«).
 - `private.family_event_binding_ok(p_promotion_id uuid) RETURNS boolean STABLE`: accepteret, gældende version; faktum på en familie; rigtig faktatype;
-  bogpostens person (gruppen) er partner i familien; `vaerdi_tekst` og `objekt_id` er NULL; `date_raw` er NULL eller en ren dato.
-- `private.assertion_binding_current(uuid)`: én krog, `OR private.family_event_binding_ok(p_promotion_id)`.
-- `private.validate_interpretation_promotion_items(jsonb,boolean)`: `date_span` på en familie afvises med `EVIDENCE_PROMOTION_FAMILY_EVENT_WRITER`, så kun
-  kernens skriver laver den.
+  bogpostens person (gruppen) er partner i familien; `vaerdi_tekst`, `objekt_type` og `objekt_id` er NULL; `date_raw` er NULL eller en ren dato.
+- `private.assertion_binding_current(uuid)`: én krog, `OR private.family_event_binding_ok(p_promotion_id)`. Hovedgrenen gælder kun `text_assertion`; ellers
+  kunne en vielse skrevet på en person blive gældende uden partnertjekket. **En krog skal være plpgsql og begynde med et billigt opslag af reglen:** som
+  SQL-funktion blev den planlagt ved hvert kald, og et bindingstjek tog 2 ms i stedet for 0,06 ms. Prøven `binding_uaendret` holder øje med det.
+- `private.validate_interpretation_promotion_items(jsonb,boolean)`: `date_span` afvises med `EVIDENCE_PROMOTION_FAMILY_EVENT_WRITER`, før personen, faktaet
+  og værdien ses på, uanset om målet er en familie eller en person, så kun kernens skriver laver den.
 - Regelrækker: `person.occupation` → `erhverv` (tekst), `event.marriage` → `vielse`, `event.divorce` → `skilsmisse`.
+- **Følger af den første række:** `person.occupation` står nu i `private.interpretation_predicate_promotable`, så redaktionens »ret påstand« og »ret
+  OCR« også tager et erhverv, og et bundet erhverv får link til bogposten hos læseren, som en titel.
+- Blokken »Trin 5b del 2a« i `db-migrations.sql` genskaber ikke længere den gamle CHECK, når den udvidede findes; ellers kunne filen ikke køres to gange.
 
 `public_person_facts` har sin egen kopi af bindingstjekket, men læser kun fakta på personer; vielser vises derfor med kildens udgave og side, uden link til
 bogposten. 7b føjer regelrækker til og bygger grenen for en dato med sted (PR 2), men ændrer ikke `date_span` og `family_event_binding_ok`.
@@ -354,16 +362,17 @@ bogposten. 7b føjer regelrækker til og bygger grenen for en dato med sted (PR 
 **Plads til 7b's læste værdier** (fx året bag »s.å.«): 7b bygger selv en regeltype, hvor værdien er læst i sammenhængen. `binding_value_matches` skrives
 derfor som én gren pr. `value_kind`, og `assertion_binding_current` som en liste af kroge, så en gren og en krog kan føjes til uden at røre de andre.
 
-- [ ] Skriv `binding_familie`: ny vielse er gældende; den ophører, når fortolkningen får en ny version, `date_raw` ændres eller ikke er en ren dato,
+- [x] Skriv `binding_familie`: ny vielse er gældende; den ophører, når fortolkningen får en ny version, `date_raw` ændres eller ikke er en ren dato,
       `vaerdi_tekst` sættes, faktaets type skifter, eller partneren fjernes. Ét tilfælde ad gangen.
-- [ ] Skriv `binding_erhverv` og `binding_uaendret`: alle bindinger i fixturen fra `tests/sql/test-binding-gaeldende.sql` har samme svar som før.
-- [ ] Skriv `laesere_uaendret`: `public_person_facts` mod `tests/sql/fixtures/public_person_facts_reference.sql`, som gæst og medlem;
+- [x] Skriv `binding_erhverv` og `binding_uaendret`: alle bindinger i fixturen fra `tests/sql/test-binding-gaeldende.sql` har samme svar som før.
+- [x] Skriv `laesere_uaendret`: `public_person_facts` mod `tests/sql/fixtures/public_person_facts_reference.sql`, som gæst og medlem;
       `text_revision_binding_set` og B1's `bogtekst_gyldige_udgivelser` giver samme svar og afviser ikke de nye former.
-- [ ] Skriv `vaerktoejer_uaendret`: `interpretation_control_classification.sql` og `interpretation_promotion_targets.sql` tager **alle** aktive regler med mål
-      i påstande. De tre nye må ikke give nye kort i gamle kilder; udelad dem dér, eller vis, at udskriften er ens.
-- [ ] Skriv `binding_kun_skriver`: `red_promote_interpretations_batch` med en vielse giver `EVIDENCE_PROMOTION_FAMILY_EVENT_WRITER`.
-- [ ] Kør `psql … -f tests/sql/test-tillaeg-binding.sql`. Før: brud på `interpretation_promotion_rule_mode_check`. Efter: `OK tillaeg-binding (6)`.
-- [ ] Mål `public_person_facts` for 200 personer på kopien før og efter. Mere end 10 % langsommere: stop.
+- [x] Skriv `vaerktoejer_uaendret`: `interpretation_control_classification.sql` og `interpretation_promotion_targets.sql` tager **alle** aktive regler med mål
+      i påstande. De tre nye må ikke give nye kort i gamle kilder; udelad dem dér, eller vis, at udskriften er ens. (De er udeladt dér og i
+      `interpretation_control_rows.sql`, `tekstrevision_afstemning.sql` og `maal_trin6c2.sql`. Et værktøj, der skal vise dem, skal selv tage dem med.)
+- [x] Skriv `binding_kun_skriver`: `red_promote_interpretations_batch` med en vielse giver `EVIDENCE_PROMOTION_FAMILY_EVENT_WRITER`.
+- [x] Kør `psql … -f tests/sql/test-tillaeg-binding.sql`. Før: brud på `interpretation_promotion_rule_mode_check`. Efter: `OK tillaeg-binding (6)`.
+- [x] Mål `public_person_facts` for 200 personer på kopien før og efter. Mere end 10 % langsommere: stop.
 
 ### Opgave 4: Importarten og operationen `tillaeg`
 
