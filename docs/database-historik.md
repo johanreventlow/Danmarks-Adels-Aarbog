@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§126 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§127 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 127. Kontrolsum over det, et tillæg bygger på (#883): blokken `tillaeg-status` — LIVE i prod (2026-12-27)
+
+PR #957 (merge `43957adb`). Et tillæg føjer oplysninger fra en ny liste til personer, siden kender. Kontrolsummen viser, om nogen har rettet det, tillægget bygger på, siden
+arket blev godkendt. Ingen data er ændret, og intet bruger summen endnu.
+
+- **Nyt:** `private.tillaeg_tilstand(jsonb, uuid)`, som ingen klient kan kalde, og `public.red_tillaeg_status(uuid, jsonb)`, EXECUTE kun til `authenticated`, og kun redaktøren
+  slipper igennem. Begge læser kun.
+- **Kørt af Claude efter projektejerens ja** fra commit `84eeac923` ([runbook](runbooks/2026-12-26-tillaegskerne-ddl.md)): frisk sikkerhedskopi (`daa-kopi-20261227T064246Z`),
+  generalprøve på en lokal kopi (blok, tilbagerulning, blok), blok og verify-enhed, i første forsøg. Blokkens sha256 er `c7fa57cdc6cf…`. 7.181 ændringssæt og 33.083
+  ændringshændelser før blokken.
+- **Tid:** blokken tog 299 ms (20 ms i generalprøven), hele turen 1,2 s. Den låser ingen tabel. Summen over 400 personer tog 0,9 s (0,28 s i generalprøven); kravet er under 2 s.
+- **Kontrol bagefter:** verify-enheden er grøn i en ny forbindelse, og hjemmesiden svarer. Advisors (security): ingen fejl og ét nyt punkt, det ventede om, at indloggede kan kalde
+  `red_tillaeg_status`.
+- **Tilbagerulning:** `zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-status fortryd-ddl --jeg-mener-det`.
 
 ## 126. Fri tekst på en vielse følger hele familien (#883): blokken `vielse-tekst` — LIVE i prod (2026-12-27)
 

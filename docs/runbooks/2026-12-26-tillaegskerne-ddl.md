@@ -1,5 +1,7 @@
 # Tillægskernen: udrulning i prod (#883)
 
+> **`tillaeg-status` er kørt i prod 2026-12-27:** se [§127](../database-historik.md).
+
 Runbooken dækker indtil videre én blok, `tillaeg-status` (opgave 5a i [planen](../superpowers/plans/2026-12-26-tillaegskerne.md)). Blokkene fra opgave
 5b og frem føjes til her og i `tools/tillaeg-kerne-ddl/`.
 
