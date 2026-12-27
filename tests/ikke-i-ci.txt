@@ -106,6 +106,7 @@ tests/sql/test-slaegtsmedlem-uden-linje-upgrade.sh | engangstest før deploy af 
 
 # Prøveimporten af en ældre udgave.
 tests/sql/test-ny-udgave-proeveimport.py | kræver en lokal socket, npm og R; køres af tools/ny-udgave/proev_udkast.py --fuld
+tests/sql/test-ny-udgave-bogstart.py | kræver en lokal socket, npm og R; køres af tools/ny-udgave/proev_udkast.py --fuld
 
 # Gendannelse fra en sikkerhedskopi: kræver programmer, CI's python-job ikke har.
 tests/integration/test_gendannelse.py | starter sin egen Postgres 17 fra Homebrew (/opt/homebrew/opt/postgresql@17/bin) og kører vejledningens kommandoer i zsh. CI's python-job har kun Postgres 17 som tjeneste i en container; ikke prøvet på GitHub. Upload uden database prøves i CI i tools/sikkerhedskopi/test_laeg_op.py. Kør filen lokalt, før docs/runbooks/gendan-fra-sikkerhedskopi.md, tools/sikkerhedskopi/*.sql eller db-rls.sql ændres
