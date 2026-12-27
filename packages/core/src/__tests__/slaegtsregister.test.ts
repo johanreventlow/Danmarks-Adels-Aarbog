@@ -1,6 +1,7 @@
 // Flere slægter i samme register. Opdigtede slægter og personer.
 import { describe, expect, it } from 'vitest';
 import {
+  besiddelsensSlaegter, ikkeUdgivne, medMedlemmerUdenLinje, personSlaegter, standardSlaegtId, traeSlug, vaabenLinjeIder,
   buildModel, buildLineage, buildSources, byggAboutSections, byggLinjeRaekker, bogensNummer, foedtISlaegten, ingenForbindelseTekst, kunModellensPersoner, linjerPrSlaegt,
   linjernesStamfaedre, medSynligeSlaegter, modelForSlaegt, personensSlaegter, slaegtensPersoner, slaegtensStamfader, slaegtsnavnePrSlaegt,
   slaegtsnavnFor, stamtavleSkemaOpslag, byggStatuslinje, synligeLinjer, synligeSlaegter, vaabenOversigt, visesUnder, soeg, STANDARD_FILTRE, erKunSlaegten, type AppPerson, type Db, type Model, type RawExtId, type RawLineageContext,
@@ -113,6 +114,84 @@ describe('personerne på en slægts sider', () => {
     const x = byg({ a1: 'I', r1: 'S9' });
     expect(slaegtensStamfader(modelForSlaegt(x, '1'))).toBe('a1');
     expect(slaegtensStamfader(modelForSlaegt(x, '10'))).toBe('r1');
+  });
+});
+
+// Personer, som en udgave regner til slægten uden at sætte dem i en linje. u ⚭ uk er i Birk; v er i Birk med sin mor uv; a1 har linje i Ask.
+describe('medlemmer uden linje', () => {
+  const uden = byg({ a1: 'I', a2: 'II', b1: 'VIII' }, [['u', 'uk'], ['a1', 'v'], ['a2', 'a2k']], [['v', 'uv']], ['fri', 'x']);
+  const raekker = [{ person_id: 'u', slaegt_id: 2 }, { person_id: 'v', slaegt_id: 2 }, { person_id: 'x', slaegt_id: 10 }, { person_id: 'a2', slaegt_id: 2 }];
+  const med = (r = raekker, canon: Record<string, string> = {}): Model => ({ ...uden, lineage: medMedlemmerUdenLinje(uden.lineage!, r, canon) });
+  const m = med();
+
+  it('står i et felt for sig: linjerne, tallene og byPerson er urørt', () => {
+    expect(m.lineage!.udenLinje).toEqual({ u: ['2'], v: ['2'], x: ['10'], a2: ['2'] });
+    const { udenLinje: _u, ...resten } = m.lineage!;
+    expect(resten).toEqual(uden.lineage);
+    expect(foedtISlaegten(m, 'u')).toBe(false);
+    expect(vaabenLinjeIder(m, 'u')).toBeNull(); // forsidens kort følger fortsat linjen
+  });
+  it('hører til slægten, og familien følges herfra', () => {
+    expect(personensSlaegter(m, 'u')).toEqual(['2']);
+    expect(personensSlaegter(m, 'uk')).toEqual([]);
+    expect([...slaegtensPersoner(m, '2')].sort()).toEqual(['a1', 'a2', 'a2k', 'b1', 'u', 'uk', 'uv', 'v']);
+    expect(modelForSlaegt(m, '2').persons.map((p) => p.id).sort()).toEqual(['a2', 'a2k', 'b1', 'u', 'uk', 'uv', 'v']); // a1, vs mand, har sin egen slægt
+    expect(modelForSlaegt(m, '2').lineage!.list).toEqual(modelForSlaegt(uden, '2').lineage!.list);
+    expect(visesUnder(m, 'u')).toEqual(['2']);
+    expect(visesUnder(m, 'uk')).toEqual(['2']);
+    expect(visesUnder(m, 'fri')).toEqual([]);
+    expect([...slaegtensPersoner(uden, '2')]).toEqual(['b1']); // uden feltet: som før
+  });
+  it('en anden slægts side følger ikke længere familien gennem en person, der nu har sin egen slægt', () => {
+    // a1 (Ask) ⚭ v, og uv er vs mor: uden feltet har v ingen slægt, og hendes mor tæller med hos Ask; med feltet standser det ved v.
+    expect([...slaegtensPersoner(uden, '1')].sort()).toEqual(['a1', 'a2', 'a2k', 'uv', 'v']);
+    expect([...slaegtensPersoner(m, '1')].sort()).toEqual(['a1', 'a2', 'a2k', 'v']);
+    expect([visesUnder(uden, 'uv'), visesUnder(m, 'uv')]).toEqual([['1'], ['2']]);
+    // Listen og tallet: v er nu selv fra en anden slægt og står kun i stamtræet hos Ask.
+    expect([uden, m].map((x) => modelForSlaegt(x, '1').persons.map((p) => p.id).sort())).toEqual([['a1', 'a2', 'a2k', 'uv', 'v'], ['a1', 'a2', 'a2k']]);
+    expect(modelForSlaegt(m, '1').byId.v).toBeDefined();
+  });
+  it('slægtsnavnet er deres egen slægts, og ægtefællens er familiens; med en linje er det fortsat linjens', () => {
+    expect([slaegtsnavnFor(uden, 'u'), slaegtsnavnFor(uden, 'uk')]).toEqual(['Ask', 'Ask']); // fejlen: registrets første navn
+    expect([slaegtsnavnFor(m, 'u'), slaegtsnavnFor(m, 'uk'), slaegtsnavnFor(m, 'x')]).toEqual(['Birk', 'Birk', 'Revn']);
+    expect(personensSlaegter(m, 'a2')).toEqual(['1', '2']);
+    expect([slaegtsnavnFor(m, 'a2'), slaegtsnavnFor(m, 'a2k')]).toEqual(['Ask', 'Ask']);
+    expect(slaegtsnavnFor(m, 'fri')).toBe('Ask');
+  });
+  it('statuslinjen er den samme som uden feltet: ægtemanden er ikke født ind i en linje', () => {
+    const titler = (x: Model): Model => ({ ...x, skilsmisser: {}, foedenavne: { u: 'Birk' }, byId: { ...x.byId, uk: { ...x.byId.uk, koen: 'kvinde' }, u: { ...x.byId.u, koen: 'mand', title: 'Greve' } } });
+    for (const id of ['u', 'uk']) expect(byggStatuslinje(titler(m), id, null)).toBe(byggStatuslinje(titler(uden), id, null));
+  });
+  it('slægtslistens navne: personen får slægten i etiketten, stamtræet og mærket »Ikke udgivet«', () => {
+    const slaegter = [{ id: '1', slug: 'ask', navn: 'Ask' }, { id: '2', slug: 'birk', navn: 'Birk', ikkeUdgivet: true }];
+    expect(personSlaegter(m, 'u', slaegter).map((s) => s.navn)).toEqual(['Birk']);
+    expect(personSlaegter(m, 'uk', slaegter)).toEqual([]);
+    expect(personSlaegter(m, 'x', slaegter)).toEqual([]); // slægten er ikke på brugerens liste
+    expect([traeSlug(m, 'u', slaegter), traeSlug(m, 'uk', slaegter)]).toEqual(['birk', 'birk']);
+    expect([ikkeUdgivne(m, 'u', slaegter), ikkeUdgivne(m, 'uk', slaegter)]).toEqual([['Birk'], ['Birk']]);
+    expect(standardSlaegtId(m)).toBe(standardSlaegtId(uden));
+    const ejet = (x: Model, id: string) => besiddelsensSlaegter({ ejerIds: [id] }, x, slaegter).map((e) => e.navn);
+    expect([ejet(uden, 'v'), ejet(m, 'v'), ejet(m, 'uk')]).toEqual([['Ask'], ['Birk'], ['Birk']]); // hendes godser står hos hendes egen slægt, ikke mandens
+  });
+  it('»Er vi i familie?« uden forbindelse nævner slægten', () =>
+    expect(ingenForbindelseTekst(m, 'a1', 'u').tekst).toContain('Person u til slægten Birk'));
+  it('id foldes til den kanoniske post, og et medlemskab, personen har en linje i, er ikke uden linje', () => {
+    const f = med([{ person_id: 'alias', slaegt_id: 2 }, { person_id: 'u', slaegt_id: 2 }, { person_id: 'b1b', slaegt_id: 2 }], { alias: 'u', b1b: 'b1' });
+    expect(f.lineage!.udenLinje).toEqual({ u: ['2'] });
+    expect(personensSlaegter(f, 'b1')).toEqual(['2']);
+  });
+  it('en skjult slægt er væk af feltet, også når den ikke har en eneste linje', () => {
+    const v = medSynligeSlaegter(m, new Set(['1', '2']));
+    expect(v.lineage!.udenLinje).toEqual({ u: ['2'], v: ['2'], a2: ['2'] });
+    expect(slaegtsnavnFor(medSynligeSlaegter(m, new Set(['1'])), 'u')).toBe('Ask');
+    const kunFeltet: Model = { ...uden, lineage: { ...uden.lineage!, raekker: [], byPerson: { a1: uden.lineage!.byPerson.a1 }, udenLinje: { x: ['10'] } } };
+    const skjult = medSynligeSlaegter(kunFeltet, new Set(['1']));
+    expect(personensSlaegter(skjult, 'x')).toEqual([]);
+    expect(skjult.lineage!.udenLinje).toBeUndefined();
+    expect(medSynligeSlaegter(m, null).lineage!.udenLinje).toEqual(m.lineage!.udenLinje);
+  });
+  it('feltet mangler (ældre database, gammel kopi på telefonen) eller er tomt: samme linjelag', () => {
+    for (const r of [undefined, []]) expect(medMedlemmerUdenLinje(uden.lineage!, r)).toBe(uden.lineage);
   });
 });
 

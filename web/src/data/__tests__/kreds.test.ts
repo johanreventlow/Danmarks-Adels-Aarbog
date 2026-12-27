@@ -91,7 +91,23 @@ describe('kredsen mod hele slægtens model', () => {
     expect(stiftere(kreds)).toEqual(stiftere(fuld));
     for (const p of Object.keys(kreds.byId)) {
       expect(kreds.lineage!.byPerson[p], p).toEqual(fuld.lineage!.byPerson[p]);
+      expect(kreds.lineage!.udenLinje?.[p], p).toEqual(fuld.lineage!.udenLinje?.[p]);
       expect(personensAdelsnavn(p, kreds.lineage!, kreds.adelsnavne!), p).toBe(personensAdelsnavn(p, fuld.lineage!, fuld.adelsnavne!));
+    }
+  });
+
+  it('medlemmer uden linje: en kopi foldes ind, og har den kanoniske person en linje i slægten, tæller han ikke med', () => {
+    expect(facit.fuld.slaegter_uden_linje!.map((r) => String(r.person_id))).toEqual(['2', '15', '25', '62', '72']);
+    expect(fuld.lineage!.udenLinje).toEqual({ 10: ['2'], 25: ['2'], 62: ['1'], 72: ['2'] }); // 2 er 1, der har linjen; 15 er 10
+  });
+
+  it('ugifte forældre og medlemmer uden linje i samme svar: begge felter bruges, i kredsen som i den fulde model', async () => {
+    const svar = facit.kredse['1']!; // 1 har et barn med 13 uden at være gift med hende; hustruen 10 (posten 15) er medlem uden linje
+    expect([svar.ugifte_familier, svar.slaegter_uden_linje!.map((r) => r.person_id)]).toEqual([[4, 5], [2, 15]]);
+    for (const m of [await kredsAf(facit, '1'), fuld]) {
+      expect(m.indexes.medforaeldreBy['1']).toEqual(['13']);
+      expect(m.indexes.spousesBy['1'].map((x) => x.id)).not.toContain('13');
+      expect(m.lineage!.udenLinje!['10']).toEqual(['2']);
     }
   });
 

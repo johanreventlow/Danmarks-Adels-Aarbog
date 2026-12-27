@@ -89,6 +89,15 @@ describe('byggKopi', () => {
     expect(harPraesens(model, slaegter[0])).toBe(false);
   });
 
+  it('medlemmer uden linje er med for dem, der er i kopien; en kopi fra før feltet kan stadig læses', () => {
+    const r = res();
+    r.udgaveLag = { ...r.udgaveLag, lineage: { ...r.udgaveLag.lineage, udenLinje: { p1: ['2'], p3: ['2'] } } }; // p3 er ikke i kopien
+    expect(byggKopi(r, bios, null, NU)!.data.udgaveLag.lineage.udenLinje).toEqual({ p1: ['2'] });
+    const gammel = JSON.parse(JSON.stringify(byggKopi(res(), bios, null, NU))) as LokalKopi;
+    expect('udenLinje' in gammel.data.udgaveLag.lineage).toBe(false);
+    expect(gyldigKopi(gammel, NU)).toBeTruthy();
+  });
+
   it('bygger en gyldig kopi uden closures og fail-closed-felter', () => {
     const k = byggKopi(res(), bios, null, NU)!;
     expect(k).not.toBeNull();

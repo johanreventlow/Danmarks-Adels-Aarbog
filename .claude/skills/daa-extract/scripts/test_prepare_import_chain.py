@@ -1344,8 +1344,16 @@ def test_standard_psql_argv(monkeypatch, tmp_path):
     assert ric.standard_psql(fil, {"b": "2", "a": "1"}) == (3, "ud", "fejl")
     assert set_["argv"] == ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose",
                             "-v", "a=1", "-v", "b=2",
-                            "-f", str(fil)]
+                            "-c", "SET statement_timeout = '15min'", "-f", str(fil)]
     assert set_["kw"] == {"capture_output": True, "text": True, "encoding": "utf-8"}
+
+
+@pytest.mark.parametrize("lokal", [None, {"PGHOST": "/tmp/x"}])
+def test_standard_runner_faar_samme_tidsgraense(monkeypatch, lokal):
+    set_ = {}
+    monkeypatch.setattr(ric.subprocess, "run", lambda argv, **kw: set_.update(argv=argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    ric.standard_runner(["--manifest", "m.json", "--dry-run"], lokal=lokal)
+    assert set_["argv"][-5:] == ["--manifest", "m.json", "--dry-run", "--tidsgraense-min", "15"]
 
 
 @pytest.mark.parametrize("fejl", [FileNotFoundError("psql"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "x")])

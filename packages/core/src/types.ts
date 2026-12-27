@@ -103,6 +103,7 @@ export type Union = {
   p2: string | null;
   p2_name: string | null;
   year: number | null;
+  ugift?: true; // forældre, der ikke var gift (family.type 'ugift union')
 };
 // Udgaverne er uenige om en forælder (sat af collapseSameAs): to udgavers poster for barnet deler mindst én forælder,
 // men nævner hver en anden forælder ved siden af (fx samme far, to forskellige mødre). Kun kanterne til de forældre,
@@ -185,6 +186,8 @@ export type ModelPerson = AppPerson & {
 // i Zustand SKAL de gemmes eksplicit som state (advisor 2026-06-23).
 export type ModelIndexes = {
   spousesBy: Record<string, { id: string | null; name: string }[]>;
+  // Medforælder, som personen ikke var gift med i nogen familie; aldrig i spousesBy.
+  medforaeldreBy: Record<string, string[]>;
   childIdx: Record<string, Set<string>>;
   parentsByChild: Record<string, string[]>;
   childrenByUnion: Record<string, Record<string, string[]>>;
@@ -341,6 +344,9 @@ export type Lineage = {
   kanonisk?: Record<string, string>;
   // Registrets linjerækker (rækker med kode) og deres navne; afgør, om en linje kun er slægten selv (slaegtsregister.ts).
   raekker?: { id: string; slaegtId: string; navne: string[] }[];
+  // person_id → de slægter, en udgave regner personen til uden at sætte ham i en linje (fx en post uden nummer). Står kun her og aldrig som
+  // nøgler i byPerson: linjelister, linjetal og »født i slægten« følger linjerne. Mangler, når ingen har det, eller databasen ikke siger det.
+  udenLinje?: Record<string, string[]>;
 };
 
 // Delte reference-typer (bruges af Model.sourcesBy/Lineage — og af appernes Aux).

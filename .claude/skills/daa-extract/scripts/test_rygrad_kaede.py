@@ -286,14 +286,18 @@ def _udtaget_navnepar(m, navn, foraelder="a/1"):
 
 def forventet_forloeb(til=None, *, tillaeg=True, skrevet=True):
     """Det forventede psql- og runnerforløb i RYGRAD_TRIN's orden (apply, én gang pr. trin)."""
-    ud = [("psql", "rygrad_tilstand.sql")]
+    ud, gammel = [("psql", "rygrad_tilstand.sql")], True
     for nr, t in enumerate(rc.RYGRAD_TRIN):
         if t.get("tillaeg") and not tillaeg:
             break
+        if gammel and (t["art"] in ("gate", "daekning") or "udvaelger" in t):   # frisk statistik før en tung læsning, når der er skrevet siden sidst
+            ud.append(("psql", "rygrad_analyse.sql"))
+            gammel = False
+        gammel = gammel or t["art"] == "runner"
         if t["art"] == "gate":
             ud += [("psql", GATE_FIL), ("psql", "write-candidates.sql")]
         elif t["art"] == "daekning":
-            ud += [("psql", "rygrad_analyse.sql"), ("psql", "rygrad_daekning.sql")]   # frisk statistik lige før dækningen
+            ud.append(("psql", "rygrad_daekning.sql"))
         elif t["art"] == "skrevet":
             if skrevet:
                 ud.append(("psql", "rygrad_skrevet.sql"))
@@ -1046,8 +1050,8 @@ def test_fund9_tom_gatepopulation_giver_trin_tomt_uden_gatekald_og_registrering(
     assert [e[1]["led"] for e in log if e[0] == GATE_FIL] == ["A", "B"]      # aktualitetsprøven (gate A er frosset) og gate B
 
 
-def test_uden_statistik_maales_daekningen_ikke(tmp_path, monkeypatch):
-    """Kan statistikken ikke skrives (rollen ejer ikke tabellerne), stopper kæden før dækningen, som ellers kan ramme tidsgrænsen."""
+def test_uden_statistik_skrives_intet(tmp_path, monkeypatch):
+    """Kan statistikken ikke skrives (rollen ejer ikke tabellerne), stopper kæden før den første tunge læsning, og før noget er skrevet."""
     monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
     m = Miljoe(tmp_path)
     m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
@@ -1057,11 +1061,12 @@ def test_uden_statistik_maales_daekningen_ikke(tmp_path, monkeypatch):
             r = super().__call__(fil, variabler)
             return (3, "", "ERROR:  ANALYSE_RETTIGHED_MANGLER: rollen x") if fil.name == "rygrad_analyse.sql" else r
 
-    psql = Uden(IMPORT_ID)
-    res = m.koer("apply", Runner(), psql)
-    assert res["status"] == "stoppet" and res["stoppet_ved"] == "daekning", res
+    psql, runner = Uden(IMPORT_ID), Runner()
+    res = m.koer("apply", runner, psql)
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == rc.RYGRAD_TRIN[0]["navn"], res
     assert "KAEDE_ANALYSE_FEJL" in res["fejl"] and "ANALYSE_RETTIGHED_MANGLER" in res["fejl"]
-    assert "rygrad_daekning.sql" not in [k[0] for k in psql.kald]
+    assert GATE_FIL not in [k[0] for k in psql.kald] and "rygrad_daekning.sql" not in [k[0] for k in psql.kald]
+    assert not runner.kald   # intet er prøvet eller skrevet
 
 
 def test_laesende_sql_er_laese_kun():

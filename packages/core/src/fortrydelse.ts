@@ -76,6 +76,7 @@ export const HANDLINGER_MED_FORTRYD: ReadonlySet<string> = new Set([
   'red_sammenlaeg_estate',
   'red_set_familie_konfidens',
   'red_set_familie_ordinal',
+  'red_set_familie_type',
   'red_set_feed_pin',
   'red_set_haendelse_status',
   'red_set_koen',

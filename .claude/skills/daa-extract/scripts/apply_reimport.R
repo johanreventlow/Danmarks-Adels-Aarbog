@@ -27,7 +27,8 @@ if (!proev) {
 authorization <- if (identical(mode, "apply")) jsonlite::fromJSON(value("--authorization"), simplifyVector = FALSE) else NULL
 # --lokal-kopi (run_import_chain.py): hver ny forbindelse skal selv svare, at den er en lokal kopi, før den bruges til noget.
 lokal_vagt <- if ("--lokal-kopi" %in% flags) paste(readLines(file.path(script_dir, "lokal_kopi_vagt.sql"), encoding = "UTF-8"), collapse = "\n") else NULL
-# --tidsgraense-min (importstart.py, kun skjul og fortryd): vejen tilbage må ikke spærres af basens almindelige grænse på 2 minutter, når serveren har travlt.
+# --tidsgraense-min (importstart.py ved skjul og fortryd; run_import_chain.py altid): et kald må ikke spærres af basens almindelige grænse på 2 minutter,
+# når serveren har travlt, eller slægten er stor.
 tidsgraense <- if ("--tidsgraense-min" %in% flags) value("--tidsgraense-min") else NULL
 if (!is.null(tidsgraense) && !grepl("^([1-9]|[12][0-9]|30)$", tidsgraense)) stop("REIMPORT_CLI_INVALID", call. = FALSE)
 # --forventet-maal (run_import_chain.py): den database, driverens psql svarede fra. ~/.Renviron kan have peget denne proces et andet sted hen, så hver ny

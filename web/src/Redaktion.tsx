@@ -23,7 +23,7 @@ import {
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { STANDARDSLAEGT, filterlinjerUnderSlaegt, linjerTilTekst, linjevalg, medSynligeSlaegter, slaegtIdAfNoegle, type LaeserSlaegt, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { FAMILIE_ARTER, STANDARDSLAEGT, filterlinjerUnderSlaegt, linjerTilTekst, linjevalg, medSynligeSlaegter, slaegtIdAfNoegle, type LaeserSlaegt, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
 import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, FELT_FAKTATYPE, TEKST_DATO_FELT, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
@@ -60,7 +60,7 @@ import {
 import { executeMediaMerge, fetchMediaMergeRelationEvidence, findMediaMergeCandidates, mediaMentionFingerprint, sortMediaForQueue } from './data/mediaMerge';
 import { executeUdrens } from './data/mediaUdrens';
 import { GemtUdenSvarFejl, LoggetUdFejl, UafklaretFejl, hentMinHandling, nyHandling, skriveFejlTitel, taalTabtSvar } from './data/handling';
-import { executePurgeOprydning, executeRensNavnILog, executeSletHelt, purgeStorage } from './data/personPurge';
+import { executeDaekKildetekst, executePurgeOprydning, executeRensNavnILog, executeSletHelt, purgeStorage } from './data/personPurge';
 import { SletPersonDialog } from './components/SletPersonDialog';
 import { SkiftStedDialog } from './components/SkiftStedDialog';
 import { SlettedePersoner } from './components/SlettedePersoner';
@@ -2409,6 +2409,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
         executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache); }}
         rensHelt={(opts) => { begyndSkrivning(); return executeRensNavnILog({ ...opts, role }, (c, o) => submitChange(c, { ...o, erAktuel: () => erAktuelRef.current() })); }}
+        kildeNavn={(id) => { const s = sources.find((x) => String(x.id) === String(id)); return s?.udgave || s?.titel || `Kilde ${id}`; }}
+        // #883: en dækning ændrer også andres tekster, så intet hentet må blive stående og kunne gemmes igen. Også ved fejl (tabt svar).
+        daekHelt={(opts) => { begyndSkrivning(); return executeDaekKildetekst({ ...opts, role }, (c, o) => submitChange(c, { ...o, erAktuel: () => erAktuelRef.current() }))
+          .finally(() => { if (!opts.dryRun) { setRecCache({}); fetchedRef.current.clear(); rydSammenlignCache(); } }); }}
         oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }); }}
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
           fjernPerson(sletPerson.id);
@@ -3864,7 +3868,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 <div key={u.familyId} style={{ marginBottom: 13 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
                     <span style={{ fontSize: 13, fontWeight: 600, color: T.inkMuted }}>
-                      {u.type || 'partnerskab'} ·{' '}
+                      <select aria-label="Forholdets art" value={u.type ?? ''} onChange={(e) => void run({ art: 'setFamilieType', subjektType: 'person', subjektId: pid, familyId: u.familyId, payload: { type: e.target.value } }, 'Forholdets art')}
+                        style={{ font: 'inherit', color: 'inherit', padding: '2px 4px', borderRadius: 6, border: `1px solid ${T.line}`, background: T.surfaceRaised }}>
+                        {!FAMILIE_ARTER.some((a) => a.type === u.type) && <option value={u.type ?? ''} disabled>ikke angivet</option>}
+                        {FAMILIE_ARTER.map((a) => <option key={a.type} value={a.type}>{a.tekst}</option>)}
+                      </select>{' '}
                       {u.partnere.length ? u.partnere.map((p, idx) => (
                         <span key={p.personId}>
                           <Link href={redaktionPath('person', p.personId)} onNavigate={() => openRecord('person', p.personId)} title="Åbn person" style={{ color: T.bordeaux }}>{p.navn}</Link>

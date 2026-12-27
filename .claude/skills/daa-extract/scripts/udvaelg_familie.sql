@@ -16,10 +16,21 @@
 \else
   \set navnepar '[]'
 \endif
+-- Med profilvalget mor_af_overskrift får hvert barn bogens overskrift med ({observation_id, nummer, navn} eller null), og hver vielse bogens nummer og
+-- ægtefællens navn; byggeren finder barnets familie af dem. Funktionerne kommer med databaseændringen til ældre udgaver og kan mangle.
+SELECT to_regprocedure('private.barn_overskrift(bigint,text)') IS NOT NULL AS har_overskrifter \gset
+\if :har_overskrifter
+  \set overskrift '|| CASE WHEN (SELECT pr.mor FROM pr) THEN jsonb_build_object(''overskrift'', private.barn_overskrift((SELECT source_id FROM i), b.record_key)) ELSE ''{}''::jsonb END'
+  \set vielser 'CASE WHEN (SELECT pr.mor FROM pr) THEN private.foraelder_vielser((SELECT id FROM i), (SELECT x.persona_id FROM f x WHERE x.persona_key = fam.foraelder)) END,'
+\else
+  \set overskrift ''
+  \set vielser ''
+\endif
 BEGIN READ ONLY;
 SELECT set_config('request.jwt.claim.sub', :'actor', true) IS NOT NULL AS ok \g /dev/null
 WITH i AS (SELECT * FROM private.creation_import WHERE id = :'import_id'::uuid),
-pr AS (SELECT w.writer_config->>'persona_key_prefix' AS praefiks, (w.writer_config->>'doedsgraense')::integer AS graense
+pr AS (SELECT w.writer_config->>'persona_key_prefix' AS praefiks, (w.writer_config->>'doedsgraense')::integer AS graense,
+             w.writer_config ? 'mor_af_overskrift' AS mor
          FROM i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) e
          JOIN private.reimport_writer_profile w ON w.source_id = i.source_id AND w.profile_id = e->>'profile_id'
           AND w.profile_sha256 = e->>'profile_sha256'
@@ -89,7 +100,7 @@ b AS (SELECT f.persona_key AS foraelder, cr.record_key, cp.persona_key,
 bs AS (SELECT b.foraelder,
               jsonb_agg(jsonb_build_object('record_key', b.record_key, 'persona_key', b.persona_key, 'bundet', coalesce(b.bundet, false), 'egen', b.egen,
                                            'par_godkendt', NOT b.kun_navnepar, 'kun_navnepar', b.kun_navnepar, 'fra_egen_post', b.fra_egen_post,
-                                           'par_klausuler', b.klausuler)
+                                           'par_klausuler', b.klausuler) :overskrift
                         ORDER BY b.record_key COLLATE "C") AS born,
               (array_agg((b.klausuler->0) - 'ref' ORDER BY b.record_key COLLATE "C") FILTER (WHERE NOT b.kun_navnepar))[1] AS boerneklausul
          FROM b GROUP BY b.foraelder),
@@ -107,7 +118,7 @@ e AS (SELECT fam.record_key, fam.ordinal, 'family_create' AS klasse, fam.vielse_
                  'aegtefaelle_fremmed', fam.spouse_fremmed,
                  'vielse_aegtefaelle', CASE WHEN fam.spouse_key IS NOT NULL THEN jsonb_build_object('persona_key', fam.spouse_key, 'bundet', coalesce(fam.spouse_bundet, false)) END,
                  'vielse_noegle', fam.vielse_noegle, 'har_familie_valg', fam.har_valg,
-                 'aegteskaber', coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal', x.ordinal, 'valg', x.valg) ORDER BY x.ordinal) FROM vs x WHERE x.foraelder = fam.foraelder), '[]'::jsonb),
+                 'aegteskaber', coalesce(:vielser (SELECT jsonb_agg(jsonb_build_object('ordinal', x.ordinal, 'valg', x.valg) ORDER BY x.ordinal) FROM vs x WHERE x.foraelder = fam.foraelder), '[]'::jsonb),
                  'born', coalesce((SELECT bs.born FROM bs WHERE bs.foraelder = fam.foraelder), '[]'::jsonb),
                  'boerneklausul', (SELECT bs.boerneklausul FROM bs WHERE bs.foraelder = fam.foraelder))) AS el
         FROM fam

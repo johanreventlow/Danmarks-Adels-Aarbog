@@ -9,6 +9,7 @@
 // - Samme ægtefælle i flere familier (fx én pr. udgave) er ét ægteskab.
 // - »Mor/Far ikke registreret« kun med præcis én forælder af kendt køn.
 // - Usikre slægtskaber (formodet/omstridt) bærer ordet; komponenten tegner kanten stiplet.
+// - Forældre, der ikke var gift, er ikke et ægteskab: de står kun som overskrift over deres fælles børn.
 // - Børn grupperes pr. ægteskab, når data knytter dem til ét af personens ægteskaber; ellers samlet med note.
 // - Er udgaverne uenige om barnets anden forælder (udgaveUenig.ts), står barnet under HVERT ægteskab, en udgave
 //   knytter det til, med uenigheden som mærke; ellers kun under det første.
@@ -27,7 +28,7 @@ import { udgaveUenighed, type UdgaveUenighed } from './udgaveUenig';
 export type FokusRelation = { person: ModelPerson; konf: string; udgaveUenig?: UdgaveUenighed };
 export type FokusForaelder = FokusRelation & { rolle: 'Far' | 'Mor' | 'Forælder' };
 export type FokusSoeskende = FokusRelation & { halv: boolean; iFokus: boolean };
-export type FokusAegteskab = { unionId: string | null; aegtefaelleId: string | null; navn: string; skilt: boolean };
+export type FokusAegteskab = { unionId: string | null; aegtefaelleId: string | null; navn: string; skilt: boolean; ugift?: true }; // ugift: aegtefaelleId er altid sat
 export type FokusBoerneGruppe = { aegteskab: FokusAegteskab | null; boern: FokusRelation[] };
 export type FokusRaekker = {
   foraeldre: FokusForaelder[];
@@ -66,6 +67,13 @@ export function erHalvSoeskende(model: FamilieModel, a: string, b: string, forae
   const egen = andenForaelder(model, a, foraelder);
   const deres = andenForaelder(model, b, foraelder);
   return egen != null && deres != null && egen !== deres;
+}
+
+/** Overskriften over en børneflok, eller null, når flokken ikke skal deles op (højst ét ægteskab og ingen børn uden for ægteskab). */
+export function boerneGruppeTitel(r: Pick<FokusRaekker, 'aegteskaber' | 'boerneGrupper'>, g: FokusBoerneGruppe): string | null {
+  if (r.aegteskaber.length < 2 && !r.boerneGrupper.some((x) => x.aegteskab?.ugift)) return null;
+  if (!g.aegteskab) return 'Ægteskab ikke registreret';
+  return `Med ${g.aegteskab.navn}${g.aegteskab.ugift ? ' (uden for ægteskab)' : ''}`;
 }
 
 export function byggFokusRaekker(model: FamilieModel, focusId: string): FokusRaekker | null {
@@ -109,6 +117,7 @@ export function byggFokusRaekker(model: FamilieModel, focusId: string): FokusRae
 
   // Ægteskaber: fra unionerne (med id), ellers spousesBy; samme ægtefælle er ét ægteskab.
   const aegteskaber: FokusAegteskab[] = [];
+  const ugifte: FokusAegteskab[] = [];
   const erSkilt = (aegtefaelleId: string | null) => aegtefaelleId != null && !!parSkilsmisse(model, focusId, aegtefaelleId);
   const findAegteskab = (aegtefaelleId: string | null, navn: string) =>
     aegteskaber.find((a) => (aegtefaelleId ? a.aegtefaelleId === aegtefaelleId : !a.aegtefaelleId && a.navn === navn));
@@ -120,7 +129,9 @@ export function byggFokusRaekker(model: FamilieModel, focusId: string): FokusRae
     if (!anden && !u.p2_name) continue;
     const navn = (anden && model.byId[anden]?.name) || u.p2_name || 'Ægtefælle uden navn';
     const id = anden && model.byId[anden] ? anden : null;
-    if (!findAegteskab(id, navn)) aegteskaber.push({ unionId: u.id, aegtefaelleId: id, navn, skilt: erSkilt(id) });
+    if (id && model.indexes.medforaeldreBy[focusId]?.includes(id)) {
+      if (!ugifte.some((a) => a.aegtefaelleId === id)) ugifte.push({ unionId: u.id, aegtefaelleId: id, navn, skilt: false, ugift: true });
+    } else if (!findAegteskab(id, navn)) aegteskaber.push({ unionId: u.id, aegtefaelleId: id, navn, skilt: erSkilt(id) });
   }
   if (aegteskaber.length === 0) {
     for (const s of model.indexes.spousesBy[focusId] ?? []) {
@@ -139,10 +150,10 @@ export function byggFokusRaekker(model: FamilieModel, focusId: string): FokusRae
   };
   let boerneGrupper: FokusBoerneGruppe[] = [];
   let boerneNote: string | null = null;
-  if (aegteskaber.length >= 2 && boernP.length > 0) {
+  if ((aegteskaber.length >= 2 || ugifte.length > 0) && boernP.length > 0) {
     const cbu = model.indexes.childrenByUnion[focusId] ?? {};
     const tildelt = new Set<string>();
-    for (const a of aegteskaber) {
+    for (const a of [...aegteskaber, ...ugifte]) {
       // Samme ægtefælle i flere unioner: børnene fra alle dem samles under ægteskabet.
       const keys = unioner.filter((u) => {
         const andenRaa = canon(u.p1) === focusId ? u.p2 : u.p1;

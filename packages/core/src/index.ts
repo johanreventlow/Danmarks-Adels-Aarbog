@@ -29,6 +29,7 @@ export type { OploesValg } from './relativeDates';
 export { visDato } from './visDato';
 export * from './sammeSomPreflight';
 export * from './buildFamilyGraph';
+export * from './familieArter'; // egen fil: kun redaktionen bruger den, så den ikke fylder i læserens startpakke
 export * from './familier';
 export * from './buildGeo';
 export * from './tomGeo';

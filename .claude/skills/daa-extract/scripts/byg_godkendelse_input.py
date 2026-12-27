@@ -78,17 +78,17 @@ def byg_input(kaede_sti: Path, *, fase1_sha: str, fase2_sha: "str | None", kryds
         elementer = bim._valider_preview(preview)
     except bim.ManifestFejl:
         raise ric.KaedeFejl(ric.GRUNDLAG_AFVIGER) from None
-    eksport, _ = ric._frisk_eksport(psql, kaede)
-    ric._tjek_eksport(eksport, kaede, elementer)
+    flok = ric._flokform(basis, kaede)
+    eksport, _ = ric._frisk_eksport(psql, kaede, flok)
+    ric._tjek_eksport(eksport, kaede, elementer, flok)
     for i, r in enumerate(eksport["records"]):
         _krav(isinstance(r.get("occurrence_key"), str) and r["occurrence_key"], "BYG_INPUT_EKSPORT_UDEN_OCCURRENCE_KEY",
               f"records[{i}]: foraeldre_par_eksport.sql giver ikke occurrence_key")
     # MINDRE 3: krydstjekkets afgørelsesfil skal være den, kæden brugte ved porten før S4 (en anden fil giver andre `par`)
     _krav(ric.laes_krydstjek_bundet(basis) == (krydstjek_afgoerelser_sha if krydstjek_afgoerelser is not None else None),
           "BYG_INPUT_KRYDSTJEK_AFVIGER", "krydstjekkets afgørelsesfil er ikke den, kæden brugte ved S4 (eller kæden brugte ingen)")
-    krydstjek_pakke = ric._laes_afgoerelser(krydstjek_afgoerelser, krydstjek_afgoerelser_sha, pakke, lokal_kopi)
+    data, krydstjek_pakke = ric._krydstjek_data(eksport, ric._laes_afgoerelser(krydstjek_afgoerelser, krydstjek_afgoerelser_sha, pakke, flok, lokal_kopi))
     placeringer, oevrige = ric._placeringer_i_s4(placeringstrin, elementer)
-    data = {"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}
     port = krydstjek_port(data, placeringer, krydstjek_pakke, oevrige)
     _krav(not port["afviger"], "BYG_INPUT_KRYDSTJEK_AABEN",
           f"{len(port['afviger'])} åbne afvigelser: afgør dem i krydstjekkets afgørelsesfil først")

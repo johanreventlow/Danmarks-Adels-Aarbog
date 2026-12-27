@@ -1595,7 +1595,8 @@ def _l1b_elementer(klasse):
     e = {"import_godkendelse": t_g._godkendelse_element, "interpretation_accept": t_g._accept,
          "identity_rule": t_g._regel, "person_from_persona": t_p._element, "fact_create": t_f._element, "koen_rule": t_k._element,
          "spouse_name": t_s._name, "spouse_create": t_s._create, "family_create": t_fc._element,
-         "family_marriage": t_fm._element, "membership_create": t_m._element}[klasse]()
+         "family_marriage": t_fm._element, "membership_create": t_m._element,
+         "samme_som": lambda: {"dependency_class": "samme_som", "noegle": {"record_key": "testpost-0001"}, "grundlag": {"record_key": "testpost-0001"}}}[klasse]()
     if klasse == "fact_create":  # id'et afledes af interpretation_key; én post kan have flere fakta
         e["noegle"] = {"interpretation_key": e["grundlag"]["interpretation_key"], "record_key": e["grundlag"]["record_key"]}
     return [e]
@@ -1705,7 +1706,7 @@ def test_l1b_element_id_og_element_key_har_serverens_form(klasse):
     g = e["grundlag"]
     forventet = {"person_from_persona": g.get("record_key"), "fact_create": g.get("interpretation_key"),
                  "koen_rule": g.get("persona_key"), "spouse_name": g.get("persona_key"), "spouse_create": g.get("persona_key"),
-                 "membership_create": g.get("persona_key")}
+                 "membership_create": g.get("persona_key"), "samme_som": g.get("record_key")}
     if klasse in forventet:
         assert o["element_id"] == praefiks + forventet[klasse]
     else:  # familien: sha256 af '<record_key>:<ordinal>', samme hex for element 1 og 3

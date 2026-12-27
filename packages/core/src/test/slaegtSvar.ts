@@ -24,12 +24,15 @@ export function slaegtSvar(tabeller: Record<string, readonly object[] | undefine
     };
   };
   const uden = ({ valgte: _v, ...e }: ReturnType<typeof evidens>) => e;
+  // En testbase med tabellen medlem_uden_linje svarer som en database med feltet; uden den som en ældre database.
+  const uden_linje = tabeller.medlem_uden_linje ? { slaegter_uden_linje: alle('medlem_uden_linje').map((r) => kun(r, ['person_id', 'slaegt_id'])) } : {};
   const ukendt = evidens('person', 'forældre_ukendt', ['id', 'vaerdi_tekst']);
   return {
-    public_slaegt_personer: { version: 1, personer: alle('person').map((p) => kun(p, PERSON)) } as PersonerSvar,
+    public_slaegt_personer: { version: 1, personer: alle('person').map((p) => kun(p, PERSON)), ...uden_linje } as PersonerSvar,
     public_slaegt_familier: {
       version: 1,
       familiemedlemmer: alle('family_member').map((m) => kun(m, ['family_id', 'person_id', 'rolle', 'ordinal', 'konfidens'])),
+      ugifte_familier: alle('family').filter((f) => f.type === 'ugift union').map((f) => f.id),
       samme_som: mellemPersoner.filter((r) => r.rolle === 'samme_som' && afklaredeRelationer.has(String(r.id))).map((r) => ({ alias: r.subjekt_id, canonical: r.objekt_id })),
       postmarkeringer: mellemPersoner.filter((r) => r.rolle === 'henviser_til' || r.rolle === 'fejlpost_af').map((r) => kun(r, ['subjekt_id', 'objekt_id', 'rolle'])),
       skilsmisser: uden(evidens('family', 'skilsmisse', ['id', 'date_min', 'date_max'], ['target_id', 'valgt_assertion_id', 'status'])),

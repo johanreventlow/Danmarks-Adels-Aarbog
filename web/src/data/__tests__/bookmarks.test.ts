@@ -46,7 +46,7 @@ function makeModel(persons: ModelPerson[], lineageByPerson: Record<string, strin
   const byId = Object.fromEntries(persons.map((p) => [p.id, p]));
   return {
     persons, byId,
-    indexes: { spousesBy: {}, childIdx: {}, parentsByChild: {}, childrenByUnion: {}, unionById: {}, konfByEdge: {} },
+    indexes: { spousesBy: {}, medforaeldreBy: {}, childIdx: {}, parentsByChild: {}, childrenByUnion: {}, unionById: {}, konfByEdge: {} },
     lineage: { byPerson: lineageByPerson, list: [], navn: lineageNavn },
   };
 }

@@ -311,6 +311,16 @@ describe('spørg først — øvrige krav', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  test('forholdets art: en eksisterende familie kan sættes til uden for ægteskab', async () => {
+    mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE);
+    render(<Redaktion />);
+    const valg = await screen.findByLabelText('Forholdets art') as HTMLSelectElement;
+    expect(valg.selectedOptions[0].textContent).toBe('gift');
+    fireEvent.change(valg, { target: { value: 'ugift union' } });
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setFamilieType', familyId: '-10', payload: { type: 'ugift union' } });
+  });
+
   test('sikkerhed på et barn spørger ikke', async () => {
     mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE);
     render(<Redaktion />);

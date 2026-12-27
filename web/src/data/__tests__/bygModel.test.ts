@@ -31,6 +31,7 @@ const TABELLER: Record<string, Raekke[]> = {
     person(4, 'Clara', 'kvinde', null, '† ung', { visning_floruit: '1840' }), person(5, 'David', null, '1830', null), person(6, null, null, '1841', null),
     person(7, 'Eva', 'kvinde', '1700', null), person(8, 'Evald', 'mand', '1700', null, { privat: true }), person(9, 'Frida', 'kvinde', '1775', null, { levende: true }),
   ],
+  family: [],
   family_member: [
     medlem(9, 1, 'partner', 1), medlem(9, 3, 'partner', 1), medlem(9, 5, 'barn', 1, 'sikker'), medlem(9, 6, 'adopteret_barn', 2),
     medlem(10, 9, 'partner', 1), medlem(10, 1, 'barn', 1, 'formodet'), medlem(12, 1, 'partner', 2), medlem(12, 4, 'partner', 1), medlem(12, 6, 'barn', 1),
@@ -106,5 +107,28 @@ describe('loadModel giver præcis samme model som før delingen (#622)', () => {
     const { samlet, tabeller } = await beggeVeje(undefined, { source: { code: '57014', message: 'tidsudløb' } });
     expect([samlet.model.ufuldstaendig, tabeller.model.ufuldstaendig]).toEqual([true, true]);
     expect(ordret(samlet.model)).toMatchSnapshot();
+  });
+});
+
+describe('slægtens medlemmer uden linje', () => {
+  const model = async (medlem_uden_linje?: Raekke[]) => {
+    const svar = slaegtSvar(medlem_uden_linje ? { ...TABELLER, medlem_uden_linje } : TABELLER);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    base.nu = attrapBase(TABELLER, { ...VEJE.samlet, public_slaegt_personer: () => ({ data: svar.public_slaegt_personer, error: null }) });
+    return loadModel();
+  };
+
+  it('står i deres eget felt; linjerne, linjetallene og resten af modellen er uændret', async () => {
+    const { lineage, ...rest } = await model([{ person_id: 2, slaegt_id: 1 }, { person_id: 4, slaegt_id: 1 }]);
+    const { lineage: foer, ...restFoer } = await model();
+    expect(lineage).toEqual({ ...foer, udenLinje: { 4: ['1'] } }); // 2 er en post for 1, der har linjen
+    expect(lineage!.byPerson['4']).toBeUndefined();
+    expect(ordret(rest)).toBe(ordret(restFoer));
+  });
+
+  it('mangler feltet, eller er det tomt, er modellen som før', async () => {
+    const foer = await model();
+    expect('udenLinje' in foer.lineage!).toBe(false);
+    expect(ordret(await model([]))).toBe(ordret(foer));
   });
 });
