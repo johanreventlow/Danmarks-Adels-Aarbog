@@ -1984,7 +1984,8 @@ L1B_GODKENDELSE = ("import_godkendelse", "interpretation_accept", "identity_rule
 #: kræver hver klasse i hver kædefil. Elementet er ``tillaeg:<trin>:<nøgle>``, og trinnene står i serverens private.tillaeg_trin().
 TILLAEG_KLASSER = ("tillaeg",)
 TILLAEG_TRIN_RE = re.compile(r"[a-z_]+")
-#: Nøglens form er serverens (private.tillaeg_element_led): den gemmes i databasen og må ikke rumme et navn eller en dato i ord. Fælles eksempler:
+#: Nøglens form er serverens (private.tillaeg_element_led): den gemmes i databasen og må ikke rumme et navn eller en dato. Formen
+#: kan ikke se dem alle; resten afviser serveren, når autorisationen udstedes (TILLAEG_NOEGLE_UKENDT). Fælles eksempler:
 #: tests/sql/import-kontrol/tillaeg-noegler.json.
 TILLAEG_NOEGLE_RE = re.compile(r"(?!.*[A-Z][a-z]{2})[A-Za-z0-9](?:[A-Za-z0-9._:#-]|/[vf][0-9]){0,199}")
 #: R1 (B22, Å4): `skelet` skrives igen uændret i en senere kørsel (L1a, S3 og relationspersonaer; et L1a-manifest bærer

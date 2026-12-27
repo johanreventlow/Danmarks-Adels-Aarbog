@@ -210,7 +210,7 @@ reimport_relation_persona_key <- function(interpretation_key) {
 }
 
 # #883: elementet i et tillæg er tillaeg:<trin>:<nøgle> med serverens form (private.tillaeg_element_led). Navnet gemmes i databasen og må ikke rumme et
-# navn eller en dato i ord. Fælles eksempler med SQL og Python: tests/sql/import-kontrol/tillaeg-noegler.json.
+# navn eller en dato. Formen kan ikke se dem alle; resten afviser serveren ved autorisationen (TILLAEG_NOEGLE_UKENDT). Fælles eksempler med SQL og Python: tests/sql/import-kontrol/tillaeg-noegler.json.
 reimport_tillaeg_element_ok <- function(operation) {
   if (!identical(operation$dependency_class, "tillaeg")) return(TRUE)
   id <- operation$element_id

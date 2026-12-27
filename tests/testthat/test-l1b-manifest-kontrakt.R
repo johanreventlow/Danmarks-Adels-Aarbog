@@ -130,7 +130,8 @@ test_that("nøglen i et tillægs element har serverens form (listerne deles med 
     m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
     m
   }
-  for (k in c(unlist(noegler$gyldige), strrep("a", 200L))) expect_no_error(validate_reimport_manifest(med(k)))
+  # »kun_serveren« er navne og datoer med nøglens form: dem kan kun databasen afvise, når autorisationen udstedes.
+  for (k in c(unlist(noegler$gyldige), unlist(noegler$kun_serveren), strrep("a", 200L))) expect_no_error(validate_reimport_manifest(med(k)))
   expect_true(any(grepl("Kvastebro", unlist(noegler$ugyldige))))
   for (k in c(unlist(noegler$ugyldige), strrep("a", 201L)))
     expect_error(validate_reimport_manifest(med(k)), "REIMPORT_MANIFEST_ELEMENT_ID_INVALID", info = k)

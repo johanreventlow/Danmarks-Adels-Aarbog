@@ -1626,7 +1626,8 @@ def test_tillaeg_elementet_har_serverens_form():
 def test_tillaeg_noeglen_har_serverens_form():
     """Listerne deles med SQL (test-tillaeg-kerne.sql, art_noegle) og R (test-apply-reimport.R)."""
     n = json.loads((HER.parents[3] / "tests/sql/import-kontrol/tillaeg-noegler.json").read_text(encoding="utf-8"))
-    for k in n["gyldige"] + ["a" * 200]:
+    # »kun_serveren« er navne og datoer med nøglens form: dem kan kun databasen afvise, når autorisationen udstedes.
+    for k in n["gyldige"] + n["kun_serveren"] + ["a" * 200]:
         (o,) = _alle_klasser_byg_med("tillaeg", [_tillaeg_element(noegle=k)])["operations"]
         assert o["element_id"] == f"tillaeg:proeve:{k}"
     assert any("Kvastebro" in k for k in n["ugyldige"])

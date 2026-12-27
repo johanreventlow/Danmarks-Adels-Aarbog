@@ -1,5 +1,5 @@
 {
- "_om": "Nøglen i elementet tillaeg:<trin>:<nøgle>. Listerne deles af SQL (private.tillaeg_element_led), Python og R. Et enkelt ord med små bogstaver kan ingen form skelne fra en nøgle.",
+ "_om": "Nøglen i elementet tillaeg:<trin>:<nøgle>. Listerne deles af SQL (private.tillaeg_element_led), Python og R. kun_serveren har formen, men er navne og datoer: dem afviser databasen (private.tillaeg_kraev_noegler), når autorisationen udstedes, fordi ingen post, persona eller import har dem som nøgle.",
  "gyldige": [
   "a",
   "abababababababababababababababababababababababababababababababab",
@@ -20,6 +20,13 @@
   "liste4:liste4#012/f2",
   "BF-A.3.0-1a",
   "slaegt-tekst:testslaegt"
+ ],
+ "kun_serveren": [
+  "KVASTEBRO",
+  "kvastebro",
+  "kvastebro-f-4-maj-1712",
+  "K.von.KVASTEBRO.1712-05-04",
+  "1712-05-04"
  ],
  "ugyldige": [
   "",
