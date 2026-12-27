@@ -325,7 +325,10 @@ blok `tillaeg-binding`), `tests/sql/test-tillaeg-kerne.sql` (opret, hvis 5a ikke
   U+2212, U+2044) er ét tal, også med mellemrum eller linjeskift om stregen: »1670« kan ikke klippes ud af »1670 - 71«. En dagsperiode som »4.-5. maj« er ét
   stykke. Nulbredde-mellemrum og retningsmærker tænkes væk; blød bindestreg og sammenbindere binder ved selve snittet og tænkes væk, når der ledes efter en
   periode, og der ses højst 40 tegn til hver side. Følger: »1712« kan heller ikke klippes ud af »1712 - 1780«, og en dato umiddelbart før » - 5 børn«
-  afvises; hellere et nej for meget end et halvt årstal. Kendt rest: står der et bogstav før stregen (»28. april-3. maj 1712«), kan slutdatoen klippes ud.
+  afvises; hellere et nej for meget end et halvt årstal. Kendte rester: står der et bogstav før stregen (»28. april-3. maj 1712«), kan slutdatoen klippes ud,
+  og »1670« kan klippes ud ved dobbelt eller bred streg, »~«, »…«, parentes eller »c.« efter stregen (»1670 --71«, »1670-(71)«). Arket viser bogens ord.
+  To nummererede vielser med en streg imellem (»g. 1° 1712 – 2° 1715«) giver nej for den første dato; med komma eller semikolon går det. **Før skriveren af
+  vielser bygges (opgave 9): tæl, hvor tit den form står i listerne og i 7b's poster.** Er den hyppig, undtages en streg fulgt af et ordenstal.
 - `tillaeg_dato.er_kun_dato(tekst: str | None) -> bool`, samme svar som SQL, så arket og databasen aldrig er uenige.
 
 - [x] Skriv `udsnit`: »g. 4. maj 1712 i Lilleby« med datoens positioner giver »4. maj 1712«; et udsnit, der stopper midt i »1712«, afvises.
