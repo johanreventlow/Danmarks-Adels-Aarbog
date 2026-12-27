@@ -419,6 +419,15 @@ def test_et_langt_trin_kraever_en_aftalt_tid(verden, aftalt, ok):
     b.tjek_antal("s7a") if ok else stop("BOG_LANGT_TRIN", b.tjek_antal, "s7a")
 
 
+@pytest.mark.parametrize("mangler", ["s5", "s6"])
+def test_et_facit_uden_en_af_doedslistens_summer_stopper(verden, mangler):
+    summer = ims.laes(bi.facit_sti(verden.bogfil))["doedsliste"]
+    for d in ({k: v for k, v in summer.items() if k != mangler}, {}):
+        b = verden.start("lokal:x", doedsliste=d)
+        assert "dødslistens" in stop("BOG_FACIT", b.tjek_filer) and "dødslistens" in stop("BOG_FACIT", b.skriv_trin, mangler, verden.manifest, "p")
+    assert not {"autoriser.R", "apply_reimport.R"} & set(verden.navne())
+
+
 @pytest.mark.parametrize("trin", ["s5", "s6"])
 def test_en_aendret_doedsliste_stopper_lige_foer_trinnet(verden, trin):
     b = verden.start("lokal:x")

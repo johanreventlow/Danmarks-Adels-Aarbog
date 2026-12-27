@@ -101,6 +101,7 @@ class Bogstart(Bogimport):
     def tjek_filer(self) -> None:
         krav(self.kilder.is_dir(), "IMPSTART_IKKE_KLARGJORT", "kør først trinnet klargoer")
         krav(self.f.get("skema") == bi.FACIT_SKEMA and self.f["noegle"] == self.bog["noegle"], "BOG_FACIT", "facit hører til en anden bog eller en anden udgave af programmet")
+        krav(self.f.get("doedsliste", {}).keys() == {"s5", "s6"}, "BOG_FACIT", "facit har ikke dødslistens sum for både s5 og s6")
         krav(bi.kode_sha(self.bogfil) == self.f["kode_sha256"], "IMPSTART_KODE", "koden er ikke den, prøven kørte med; kør prøven igen, eller find det rigtige commit")
         self.tjek_kilder()
 
@@ -165,7 +166,7 @@ class Bogstart(Bogimport):
             return super().udsted(trin, manifest, preview)
         self.tjek_foer_skrivning()
         krav(self.sprunget().get(trin) == self.f["sprunget"].get(trin), "BOG_POST_SPRUNGET", f"{trin} springer noget andet over end i prøven; intet er skrevet i trinnet")
-        if trin in self.f["doedsliste"]:
+        if trin in ("s5", "s6"):
             krav(bi.linjesum(self.salt, self.doedsliste(trin)) == self.f["doedsliste"][trin], "BOG_DOEDSLISTE",
                  f"dem, {trin} vil regne for døde uden en sikker dødsdato, er ikke dem, projektejeren har godkendt; intet er skrevet i trinnet")
         return super().udsted(trin, manifest, preview)
