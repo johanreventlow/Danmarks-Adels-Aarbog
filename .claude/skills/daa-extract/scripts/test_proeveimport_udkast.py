@@ -83,6 +83,12 @@ def test_en_senere_blok_i_prod_har_erstattet_en_af_funktionerne(tmp_path):
     assert _kode(Attrap(tmp_path, EFTER)) == "PROEVE_ANDEN_BLOK"   # kopien er ældre end den senere blok
 
 
+@pytest.mark.parametrize("fra, til", [("CREATE OR REPLACE FUNCTION private.gammel", "create or replace function private.gammel"), ("CREATE OR REPLACE FUNCTION private.gammel", "  CREATE OR REPLACE FUNCTION private.gammel")])
+def test_en_senere_funktion_i_en_form_der_ikke_kan_laeses_stopper(tmp_path, fra, til):
+    (tmp_path / "migrationer.sql").write_text(_blok() + SENERE.replace(fra, til))
+    assert _kode(Attrap(tmp_path, EFTER)) == "PROEVE_BLOK_ULAESELIG"
+
+
 def test_blokken_programmet_selv_lagde_i_maales_mod_sine_egne_kroppe(tmp_path):
     (tmp_path / "migrationer.sql").write_text(_blok() + SENERE)
     p = Attrap(tmp_path, FOER)

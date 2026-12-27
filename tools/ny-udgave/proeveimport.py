@@ -74,7 +74,8 @@ class Proeve(Bogimport):
         """Blokkens funktioner, som de er, når hele filen er kørt: en senere blok kan have erstattet nogle af kroppene, og så er det dem, prod har."""
         senere = sql.split(f"-- END {BLOK}\n", 1)[1]
         fundne = re.findall(r"^CREATE (?:OR REPLACE )?FUNCTION ((?:public|private)\.\w+)\(.*?\bAS (\$\w*\$)(.*?)\2", senere, re.M | re.S)
-        krav(len(fundne) == len(re.findall(r"^CREATE (?:OR REPLACE )?FUNCTION ", senere, re.M)), "PROEVE_BLOK_ULAESELIG", f"funktionerne efter blokken {BLOK} kan ikke læses entydigt")
+        # Tællingen tager også små bogstaver og indrykning med, så en form, der ikke kan læses, stopper i stedet for at blive overset.
+        krav(len(fundne) == len(re.findall(r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s", senere, re.M | re.I)), "PROEVE_BLOK_ULAESELIG", f"funktionerne efter blokken {BLOK} kan ikke læses entydigt")
         return kroppe | {navn: hashlib.md5(krop.encode("utf-8")).hexdigest() for navn, _, krop in fundne if navn in kroppe}
 
     def databaseaendring(self) -> None:
@@ -138,7 +139,7 @@ class Proeve(Bogimport):
     # --- kilden, profilerne og importen ----------------------------------------------------------------------------------------
     def opret(self) -> None:
         oprettet = (self.rod / "import-id.txt").exists()
-        self.uaendret("opdeling", self.rod / "rettelser.json", self.o.get("opdeling") or {}, oprettet, "bogens opstilling")
+        self.uaendret("opdeling", self.rod / "rettelser.json", self.grunddata("opdeling"), oprettet, "bogens opstilling")
         if oprettet:
             return
         self.registrer()
@@ -237,6 +238,9 @@ class Proeve(Bogimport):
         krav(maalt and not halve, "PROEVE_MAALING_MANGLER", f"antal og tid mangler for {', '.join(halve) or 'alle trin'}; kør prøven igen på en ny kopi")
         andre = sorted(n for n, x in maalt.items() if x["grundlag"] != self.grundlag())
         krav(not andre, "PROEVE_GRUNDLAG_AENDRET", f"koden eller kilderne er ændret, siden {', '.join(andre[:5])} blev skrevet; kør prøven igen på en ny kopi")
+        # En færdig import springer trinnene over, så en rettet opsætning ses kun her.  Uden den bandt facit noget, prøven ikke har kørt.
+        rettet = self.aendret_siden()
+        krav(not rettet, "PROEVE_OPSAETNING_AENDRET", f"{', '.join(rettet)} i opsætningen er ændret, siden importen blev skrevet; kør prøven igen på en ny kopi")
         krav(None not in t["levende_poster"] and not t["levende_ikke_lukket"], "BOG_LEVENDE_AFVIGER", "en, der kan leve, har ingen egen post eller er ikke privat")
         doede = "".join(f.read_text(encoding="utf-8") for f in sorted(self.rod.glob("doedsliste-s[56].txt")))
         krav((self.hjem / bi.DOEDSLISTE).is_file() and (self.hjem / bi.DOEDSLISTE).read_text(encoding="utf-8") == doede, "PROEVE_DOEDSLISTE_VENTER",
