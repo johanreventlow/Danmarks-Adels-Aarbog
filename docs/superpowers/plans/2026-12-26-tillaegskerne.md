@@ -1219,6 +1219,13 @@ kræver lokal socket og ryddede `PG*`.
 - [ ] Skriv `ende_til_ende` med to opdigtede tillæg i samme base: ét uden ny bogtekst oven på en grundlagsimport (som 7b) og ét med ny bogtekst, mærket kilde
       og nulevende (som en liste). Forbered, ark, udgiv, læs som gæst og medlem, slet en omtalt persons bogtekst (B1), fortryd det andet. Hele rækketællingen
       før og efter er lig pakken.
+- [ ] Vis i arket ved hver vielse og skilsmisse **begge ægtefæller, som databasen kender dem, ved siden af bogens ord**: navn, titel, leveår og
+      forældre for hver, og familiens øvrige oplysninger (en vielse, skilsmisse eller børn, der findes i forvejen). Har en af de to mere end ét ægteskab i
+      databasen, talt med hele `samme_som`-gruppen, skal kortet sige det tydeligt øverst (»gift 2 gange i databasen«) og vise de andre ægtefæller med deres
+      vielser, og så er kortet altid et valg for et menneske, aldrig en linje, der godkendes samlet. Grunden: trinnet kræver, at de to er partnere i netop
+      én familie, men databasen kan **ikke** opdage, at vielsen skrives på den forkerte af to ægtefæller; begge familier er gyldige. Det kan kun et menneske
+      se, og kun når bogens ord og databasens to personer står ved siden af hinanden. Prøv det med en opdigtet person, der er gift to gange, og med en, hvis
+      andet ægteskab står på en dublet.
 - [ ] Udvid `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
       er lig det friske `schema.sql`. Prøv også, at `tillaeg-kerne` uden en af de to andre stopper med en forståelig fejl.
 - [ ] Skriv verify-enheden: triggere, klasser, rettigheder (kun `authenticated` på de fire `red_`-funktioner, intet til `anon`), art-listen, nul rækker i
@@ -1257,7 +1264,8 @@ kræver lokal socket og ryddede `PG*`.
    dåbssogn, som specen vil have som tekst i påstanden, gør; indtil da viser arket stedet som »skrives ikke«.
 4. Vielser som objekt med `raw`, hvor dato og sted gerne står i ét stykke, og positioner i netop den tekst. Et sted, der skal med, er slået op på forhånd
    (`sted_id`, også i `p_maal.steder`).
-5. En persona for ægtefællen, hvis vielsen skal med; ellers dispositionen `ingen_familie_med_begge`.
+5. En persona for ægtefællen, hvis vielsen skal med; ellers dispositionen `ingen_familie_med_begge`. Har en af de to flere ægteskaber i databasen, skal et
+   menneske have valgt familien på kortet (opgave 12): databasen kan ikke se, at det er den forkerte.
 6. Antal pr. prædikat og antal vielser talt af eksporten selv, ikke af forslagene. `aegteskab_markoerer` overser i dag 19 af 187 vielser i den sammenligning,
    Del B nævner.
 7. Ingen bopæl, ingen `relation.parent` og ingen udeladt person, heller ikke i den støttende klausul.
