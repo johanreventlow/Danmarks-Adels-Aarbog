@@ -93104,13 +93104,14 @@ BEGIN
   RETURN private.begin_reimport_kerne(p_authorization_id,p_manifest_sha256,p_preview_sha256);
 END $$;
 
--- Som før, og i et tillæg er nøglen det efter trinnet.
+-- Som før, og i et tillæg er nøglen det efter trinnet. En vielse fra et tillæg hører også til den anden part, som dens bevis nævner.
 CREATE OR REPLACE FUNCTION private.bogtekst_element_noegler(p_element_id text, p_v jsonb)
 RETURNS text[] LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_element_noegler$
   SELECT coalesce(array_agg(DISTINCT x) FILTER (WHERE x<>''),'{}') FROM (
     SELECT coalesce((private.tillaeg_element_led(p_element_id))[2],substr(p_element_id,strpos(p_element_id,':')+1))
     UNION ALL SELECT p_v->>k FROM unnest(ARRAY['noegle','source_record_key','record_key','persona_key','source_persona_id','interpretation_key','observation_id','clause_observation_id',
         'principal_persona_key','foraelder_persona_key','aegtefaelle_persona_key']) k
+    UNION ALL SELECT p_v#>>'{bevis,persona_id}'
     UNION ALL SELECT b.value->>k FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_v->'born')='array' THEN p_v->'born' END) b CROSS JOIN unnest(ARRAY['record_key','persona_key']) k) n(x)
 $bogtekst_element_noegler$;
 
@@ -96534,8 +96535,9 @@ BEGIN
        CASE v_parbevis->>'art'
          WHEN 'persona' THEN v_parbevis-ARRAY['art','persona_id'] IS DISTINCT FROM '{}'
            OR (jsonb_typeof(v_parbevis->'persona_id')='string' AND v_parbevis->>'persona_id' ~ v_uuid) IS NOT TRUE
-         WHEN 'familiebinding' THEN v_parbevis-ARRAY['art','promotion_id'] IS DISTINCT FROM '{}'
+         WHEN 'familiebinding' THEN v_parbevis-ARRAY['art','promotion_id','persona_id'] IS DISTINCT FROM '{}'
            OR (jsonb_typeof(v_parbevis->'promotion_id')='string' AND v_parbevis->>'promotion_id' ~ v_uuid) IS NOT TRUE
+           OR (jsonb_typeof(v_parbevis->'persona_id')='string' AND v_parbevis->>'persona_id' ~ v_uuid) IS NOT TRUE
          ELSE true END
        ELSE true END)
      OR (CASE jsonb_typeof(v_dato)
@@ -96636,9 +96638,10 @@ BEGIN
         SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_grundlag
           AND w.tabel='private.interpretation_promotion' AND w.pk=jsonb_build_object('id',p.id) AND w.op='INSERT'
       );
+    -- Pakken nævner altid den anden parts persona: kun gennem den dækkes datoen i den gemte godkendelse, når den part slettes (bogtekst_element_noegler).
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_familietilstand->'parties') x WHERE x->'canonical_person_id'=to_jsonb(v_person)) THEN
       SELECT (x->>'canonical_person_id')::bigint INTO v_aegtefaelle FROM jsonb_array_elements(v_familietilstand->'parties') x
-      WHERE x->'canonical_person_id' IS DISTINCT FROM to_jsonb(v_person);
+      WHERE x->'canonical_person_id' IS DISTINCT FROM to_jsonb(v_person) AND x->'source_persona_id'=v_parbevis->'persona_id';
     END IF;
   END IF;
   IF v_aegtefaelle IS NULL OR v_aegtefaelle IS NOT DISTINCT FROM v_person THEN RAISE EXCEPTION 'TILLAEG_VIELSE_FAMILIE'; END IF;

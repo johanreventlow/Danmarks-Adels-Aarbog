@@ -880,6 +880,9 @@ BEGIN
 
   -- Når bogtekst slettes, findes elementet på nøglen efter trinnet, så dets payload i autorisationen dækkes.
   PERFORM pg_temp.ts_tjek('bogteksten finder nøglen efter trinnet',private.bogtekst_element_noegler('tillaeg:faktum:rygrad:p-1','{"record_key":"x"}')=ARRAY['rygrad:p-1','x']);
+  PERFORM pg_temp.ts_tjek('en vielse hører også til den anden part',
+    private.bogtekst_element_noegler('tillaeg:vielse:v-1','{"bevis":{"art":"persona","persona_id":"p-2"}}')=ARRAY['p-2','v-1']
+    AND private.bogtekst_element_noegler('tillaeg:vielse:v-1','{"bevis":{"art":"familiebinding","promotion_id":"b-3","persona_id":"p-2"}}')=ARRAY['p-2','v-1']);
   PERFORM pg_temp.ts_tjek('andre elementer som før',private.bogtekst_element_noegler('fact-create:rygrad:p-1','{}')=ARRAY['rygrad:p-1']
     AND private.bogtekst_element_noegler('tillaeg:uden trin','{}')=ARRAY['uden trin'] AND private.bogtekst_element_noegler(NULL,'{}')='{}');
   BEGIN
@@ -3903,8 +3906,11 @@ BEGIN
   FOR r IN SELECT p FROM (VALUES ('null'::jsonb),('[]'),('"Prøvespire"'),
     (v||'{"family_id":"-97611"}'),(v||'{"family_id":1.5}'),(v||'{"family_id":9223372036854775808}'),
     (v||'{"sted_id":[]}'),(v||'{"bevis":null}'),(v||'{"bevis":{"art":"persona","persona_id":"Prøvespire"}}'),
-    (v||'{"bevis":{"art":"person"}}'),(v||'{"bevis":{"art":"familiebinding","promotion_id":"Prøvespire"}}'),
-    (v||jsonb_build_object('bevis',jsonb_build_object('art','familiebinding','promotion_id',gen_random_uuid(),'tekst','Prøvespire'))),(v||'{"dato":[]}'),
+    (v||'{"bevis":{"art":"person"}}'),(v||jsonb_build_object('bevis',jsonb_build_object('art','familiebinding','promotion_id','Prøvespire','persona_id',gen_random_uuid()))),
+    (v||jsonb_build_object('bevis',jsonb_build_object('art','familiebinding','promotion_id',gen_random_uuid(),'persona_id','Prøvespire'))),
+    (v||jsonb_build_object('bevis',jsonb_build_object('art','familiebinding','promotion_id',gen_random_uuid()))),
+    (v||jsonb_build_object('bevis',jsonb_build_object('art','familiebinding','persona_id',gen_random_uuid()))),
+    (v||jsonb_build_object('bevis',jsonb_build_object('art','familiebinding','promotion_id',gen_random_uuid(),'persona_id',gen_random_uuid(),'tekst','Prøvespire'))),(v||'{"dato":[]}'),
     (jsonb_set(v,'{bevis,tekst}','"Prøvespire"')),(jsonb_set(v,'{dato,tekst}','"Prøvespire"'))) x(p) LOOP
     PERFORM pg_temp.tv_fejl('vielse_ny',r.p,'TILLAEG_VIELSE_PAYLOAD_UGYLDIG');
   END LOOP;
@@ -4102,10 +4108,58 @@ CREATE FUNCTION pg_temp.tv_familier(p_familier bigint[],p_uden bigint) RETURNS j
 $$;
 -- Udfald: egen/importens = familien slettes, og bindingen er personens egen eller den andens · indhold_egen/indhold = familien bevares på grund af børn,
 -- men dens fakta slettes · bevaret = familien og vielsen bliver stående · spaerret = S39b · personfaktum = se kaldet.
+-- Parrets vielsespakker i de gemte godkendelser, hvor mange af dem der stadig har en læselig dato, og hvor mange der nævner en af de givne personaer.
+CREATE FUNCTION pg_temp.tv_pakker(p_person bigint,p_personaer uuid[]) RETURNS bigint[] LANGUAGE sql AS $$
+  SELECT ARRAY[count(*),count(*) FILTER (WHERE e.value->>'dato' ~ '[0-9]{4}-[0-9]{2}-[0-9]{2}'),count(*) FILTER (WHERE EXISTS (
+    SELECT 1 FROM unnest(p_personaer) u WHERE strpos(e.value::text,u::text)>0))]
+  FROM private.reimport_authorization a CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(a.authorized_elements)='object' THEN a.authorized_elements END) e
+  WHERE e.key IN (SELECT 'tillaeg:vielse:'||f.noegle FROM tf_forslag f JOIN tv_sag s USING(navn) WHERE p_person IN (-s.nr,-s.anden))
+$$;
+-- Hvilke tabeller i hele basen har stadig en række, hvis indhold passer på udtrykket?
+CREATE FUNCTION pg_temp.tv_findes(p_udtryk text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_tabel regclass; n bigint; v jsonb:='{}';
+BEGIN
+  FOR v_tabel IN SELECT c.oid::regclass FROM pg_class c WHERE c.relkind IN ('r','p') AND c.relnamespace IN ('public'::regnamespace,'private'::regnamespace) ORDER BY 1 LOOP
+    EXECUTE format('SELECT count(*) FROM %s t WHERE to_jsonb(t)::text ~ $1',v_tabel) INTO n USING p_udtryk;
+    IF n>0 THEN v:=v||jsonb_build_object(v_tabel::text,n); END IF;
+  END LOOP;
+  RETURN v;
+END $$;
+-- De to parter slettes hver for sig og efter hinanden, begge veje. Udtrykket finder parrets dato, som ingen andre har. Tilbage må den kun stå i bogens egne
+-- ord om den, der ikke er slettet, og på faktummet, når familien bevares (p_bliver); aldrig i en gemt godkendelse, hændelse, liste eller kopi.
+CREATE FUNCTION pg_temp.tv_slet_rester(p_navn text,p_bogens bigint,p_anden bigint,p_udtryk text,p_bliver integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE r record; p bigint; v_foer jsonb:=pg_temp.tv_findes(p_udtryk); v_ventet jsonb;
+BEGIN
+  PERFORM pg_temp.ts_tjek('datoen står i bogens ord, på faktummet og i den gemte godkendelse: '||p_navn,
+    v_foer ?& ARRAY['private.interpretation','assertion','private.reimport_authorization'],v_foer::text);
+  FOR r IN SELECT * FROM (VALUES (ARRAY[p_bogens]),(ARRAY[p_anden]),(ARRAY[p_bogens,p_anden]),(ARRAY[p_anden,p_bogens])) x(ider) LOOP
+    BEGIN
+      FOREACH p IN ARRAY r.ider LOOP
+        PERFORM public.red_slet_person_helt(p,public.red_slet_person_helt_preview(p)->>'sha256');
+      END LOOP;
+      SET CONSTRAINTS ALL IMMEDIATE;
+      v_ventet:=CASE WHEN p_bogens=ANY(r.ider) THEN '{}' ELSE jsonb_build_object('private.interpretation',v_foer->'private.interpretation') END
+        ||CASE WHEN p_bliver>0 THEN jsonb_build_object('assertion',p_bliver) ELSE '{}' END
+        ||CASE WHEN p_bliver>0 AND cardinality(r.ider)=1 THEN '{"person":1}'::jsonb ELSE '{}' END;
+      PERFORM pg_temp.ts_tjek('datoen er væk fra alle gemte pakker efter sletning af '||r.ider::text||': '||p_navn,pg_temp.tv_findes(p_udtryk)=v_ventet,
+        pg_temp.tv_findes(p_udtryk)::text);
+      -- Numrene står kun tilbage i importens skriveliste, som er en log over rækkenøgler og intet indhold har.
+      IF p_bliver=0 THEN
+        PERFORM pg_temp.ts_tjek('ingen pakke nævner den slettede efter sletning af '||r.ider::text||': '||p_navn,
+          pg_temp.tv_findes('[ \[]('||array_to_string(r.ider,'|')||')[],}]') - 'private.creation_import_write'='{}',
+          pg_temp.tv_findes('[ \[]('||array_to_string(r.ider,'|')||')[],}]')::text);
+        PERFORM pg_temp.ts_tjek('skrivelistens linjer om den slettede har hverken før- eller efterbillede: '||p_navn,NOT EXISTS (
+          SELECT 1 FROM private.creation_import_write w WHERE w.tabel='person' AND (w.pk->>'id')::bigint=ANY(r.ider) AND (w.foer IS NOT NULL OR w.efter IS NOT NULL)));
+      END IF;
+      RAISE EXCEPTION USING ERRCODE='P3210';
+    EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+    END;
+  END LOOP;
+END $$;
 CREATE FUNCTION pg_temp.tv_slet(p_navn text,p_person bigint,p_udfald text,p_sql text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE j jsonb; v_familie bigint; v_anden bigint; v_prom uuid[]; v_fakta bigint[]; v_alt jsonb; v text;
   v_haengende jsonb; v_rest jsonb; v_bliver bigint[]; v_floruit text;
-  v_familie_bliver boolean:=p_udfald IN ('bevaret','indhold','indhold_egen'); v_vielse_bliver boolean:=p_udfald='bevaret';
+  v_personaer uuid[]; v_pakker bigint[]; v_familie_bliver boolean:=p_udfald IN ('bevaret','indhold','indhold_egen'); v_vielse_bliver boolean:=p_udfald='bevaret';
 BEGIN
   SELECT s.familie,CASE WHEN p_person=-s.nr THEN -s.anden ELSE -s.nr END,
     array_agg((k.svar->>'promotion_id')::uuid ORDER BY k.svar->>'promotion_id'),array_agg((k.svar->>'fact_id')::bigint)
@@ -4130,6 +4184,10 @@ BEGIN
     v_alt:=pg_temp.tv_person_alt(v_anden);
     SELECT visning_floruit INTO v_floruit FROM public.person WHERE id=v_anden;
     v_haengende:=pg_temp.tv_haengende();
+    v_personaer:=ARRAY(SELECT source_persona_id FROM private.source_persona_identity WHERE canonical_person_id=p_person);
+    v_pakker:=pg_temp.tv_pakker(p_person,v_personaer);
+    PERFORM pg_temp.ts_tjek('datoerne står i de gemte godkendelser før sletningen: '||p_navn,v_pakker[1]>=cardinality(v_prom) AND v_pakker[1]=v_pakker[2]
+      AND cardinality(v_personaer)>0 AND v_pakker[3]=(CASE WHEN EXISTS (SELECT 1 FROM tv_sag s WHERE p_person=-s.anden) THEN v_pakker[1] ELSE 0 END),v_pakker::text);
     -- Kun familier, planen selv sletter, må forsvinde; alle andre og deres øvrige medlemmer sammenlignes helt.
     SELECT array_agg(f.id) INTO v_bliver FROM public.family f WHERE NOT EXISTS (SELECT 1 FROM private.person_purge_plan(p_person) x
       WHERE x.tabel='family' AND x.handling='slet' AND x.pk=jsonb_build_object('id',f.id));
@@ -4149,6 +4207,8 @@ BEGIN
     PERFORM pg_temp.ts_tjek('den anden ægtefælles floruit følger de oplysninger, der er tilbage: '||p_navn,
       (SELECT visning_floruit IS NOT DISTINCT FROM CASE WHEN v_vielse_bliver THEN v_floruit END FROM public.person WHERE id=v_anden),
       (SELECT visning_floruit FROM public.person WHERE id=v_anden));
+    PERFORM pg_temp.ts_tjek('ingen gemt godkendelse har datoen eller den slettedes persona, uanset hvem af de to der slettes: '||p_navn,pg_temp.tv_pakker(p_person,v_personaer)=ARRAY[v_pakker[1],0,0],
+      pg_temp.tv_pakker(p_person,v_personaer)::text);
     PERFORM pg_temp.ts_tjek('intet hænger efter sletningen: '||p_navn,pg_temp.tv_haengende() IS NOT DISTINCT FROM v_haengende,pg_temp.tv_haengende()::text);
     PERFORM pg_temp.ts_tjek('de bevarede familier og børnenes medlemskab er uændrede: '||p_navn,(v_familie=ANY(v_bliver))=v_familie_bliver
       AND pg_temp.tv_familier(v_bliver,p_person) IS NOT DISTINCT FROM v_rest);
@@ -4414,7 +4474,7 @@ WHERE base.id=(:'tl_s'::jsonb->>'import')::uuid;
 SELECT pg_temp.ts_tjek('grundlaget har en strukturel vielsesbinding',(SELECT count(*)=1 FROM tv_grund)) \g /dev/null
 SELECT pg_temp.tv_post(97701,pg_temp.tl('tl-fm-a')),pg_temp.tv_post(97702,pg_temp.tl('tl-hustru')) \g /dev/null
 INSERT INTO tv_sag VALUES ('grund-skilsmisse',97701,97702,pg_temp.tl('tl-fam'),-97621);
-SELECT pg_temp.tf_forslag('grund-skilsmisse',97701,'event.divorce','{"raw":"skilt 1763 i Prøvelund"}') \g /dev/null
+SELECT pg_temp.tf_forslag('grund-skilsmisse',97701,'event.divorce','{"raw":"skilt 1766 i Prøvelund"}') \g /dev/null
 INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
 SELECT g.id,g.batch,980009,'private.interpretation',jsonb_build_object('id',i.id),'INSERT','skelet',true
 FROM tv_grund g CROSS JOIN tf_forslag f JOIN private.interpretation i ON i.interpretation_key=f.noegle WHERE f.navn='grund-skilsmisse';
@@ -4440,14 +4500,26 @@ BEGIN
   PERFORM pg_temp.tv_skriv(pg_temp.tf_id('tv-grund'),'grund-skilsmisse',p_payload);
 END $$;
 DO $$
-DECLARE i uuid:=pg_temp.tf_id('tv-grund'); v jsonb:=pg_temp.tv_payload('grund-skilsmisse'); p uuid; q jsonb; r record;
+DECLARE i uuid:=pg_temp.tf_id('tv-grund'); v jsonb:=pg_temp.tv_payload('grund-skilsmisse'); p uuid; q jsonb; r record; v_anden text;
 BEGIN
   SELECT promotion_id INTO STRICT p FROM tv_grund;
-  v:=jsonb_set(v,'{bevis}',jsonb_build_object('art','familiebinding','promotion_id',p));
+  -- Den anden parts persona er den, som grundlagets binding selv nævner. Årstallet bruges ikke af andre, så resten efter en sletning kan søges frem.
+  SELECT x->>'source_persona_id' INTO STRICT v_anden FROM private.interpretation_promotion b
+    CROSS JOIN LATERAL jsonb_array_elements(private.relation_binding_state(b.interpretation_id)->'parties') x
+    WHERE b.id=p AND x->'canonical_person_id'=to_jsonb(pg_temp.tl('tl-hustru'));
+  v:=v||jsonb_build_object('bevis',jsonb_build_object('art','familiebinding','promotion_id',p,'persona_id',v_anden),
+    'dato',(v->'dato')||'{"date_min":"1766-01-01","date_max":"1766-12-31"}');
   PERFORM pg_temp.tf_beslut(i,'godkendelse','tv-grund',pg_temp.tv_ark(i,ARRAY['grund-skilsmisse']));
   PERFORM pg_temp.tf_accept(i,'grund-skilsmisse');
   PERFORM pg_temp.ts_fejl('ukendt familiebinding',format('SELECT pg_temp.tv_skriv(%L,%L,%L)',i,'grund-skilsmisse',
     jsonb_set(v,'{bevis,promotion_id}',to_jsonb(gen_random_uuid()))),'TILLAEG_VIELSE_FAMILIE');
+  FOR r IN SELECT * FROM (VALUES ('en ukendt persona',gen_random_uuid()),('bogpostens egen persona',pg_temp.tf_persona(97701)),
+    ('hovedpersonens persona i bindingen',(SELECT (x->>'source_persona_id')::uuid FROM private.interpretation_promotion b
+      CROSS JOIN LATERAL jsonb_array_elements(private.relation_binding_state(b.interpretation_id)->'parties') x
+      WHERE b.id=p AND x->'canonical_person_id'=to_jsonb(pg_temp.tl('tl-fm-a'))))) x(navn,id) LOOP
+    PERFORM pg_temp.ts_fejl('familiebinding med '||r.navn,format('SELECT pg_temp.tv_skriv(%L,%L,%L)',i,'grund-skilsmisse',
+      jsonb_set(v,'{bevis,persona_id}',to_jsonb(r.id))),'TILLAEG_VIELSE_FAMILIE');
+  END LOOP;
   PERFORM pg_temp.ts_fejl('gældende familiebinding uden grundlagets skrivelinje',format(
     'DELETE FROM private.creation_import_write WHERE import_id=%L AND tabel=%L AND pk=%L; SELECT pg_temp.tv_skriv(%L,%L,%L)',
     (SELECT id FROM tv_grund),'private.interpretation_promotion',jsonb_build_object('id',p),i,'grund-skilsmisse',v),'TILLAEG_VIELSE_FAMILIE');
@@ -4482,7 +4554,15 @@ BEGIN
   q:=pg_temp.tv_skriv(i,'grund-skilsmisse',v);
   PERFORM pg_temp.ts_tjek('grundlagets gældende familiebinding finder den anden part',
     q->>'status'='skrevet' AND private.family_event_binding_ok((q->>'promotion_id')::uuid));
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+  PERFORM public.red_tillaeg_afslut(i);
+  INSERT INTO tv_kvittering VALUES ('grund-skilsmisse',q);
 END $$;
+SET LOCAL session_replication_role=replica;
+UPDATE private.creation_import SET status='fortrudt' WHERE private.bogtekst_import_aaben(id);
+SET LOCAL session_replication_role=origin;
+SELECT pg_temp.tv_slet_rester('familiebinding',pg_temp.tl('tl-fm-a'),pg_temp.tl('tl-hustru'),'1766-01-01|"1766"|skilt 1766',1) \g /dev/null
 ROLLBACK;
 
 -- En dublet, som redaktionen selv har forbundet, og som har vielsen på sin egen familie. Tillægget nævner kun parrets familie; dublettens skal
@@ -4493,7 +4573,7 @@ INSERT INTO public.family(id,type) VALUES (-97661,'vielse'),(-97662,'vielse'),(-
 INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97661,-97651,'partner'),(-97661,-97652,'partner'),
   (-97662,-97653,'partner'),(-97662,-97652,'partner'),(-97663,-97654,'partner');
 INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) SELECT -97670-n,'family',-97660-n,'vielse' FROM generate_series(2,3) n;
-INSERT INTO public.assertion(id,target_type,target_id,date_raw,date_min,date_max) SELECT id,'fact',id,'9. juni 1731','1731-06-09','1731-06-09' FROM public.fact WHERE id IN (-97672,-97673);
+INSERT INTO public.assertion(id,target_type,target_id,date_raw,date_min,date_max) SELECT id,'fact',id,'9. juni 1735','1735-06-09','1735-06-09' FROM public.fact WHERE id IN (-97672,-97673);
 INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) SELECT 'fact',id,id,'afklaret' FROM public.fact WHERE id IN (-97672,-97673);
 SELECT pg_temp.tv_post(97651,-97651),pg_temp.tv_post(97652,-97652) \g /dev/null
 INSERT INTO tv_sag VALUES ('dublet-vielse',97651,97652,-97661,NULL);
@@ -4538,7 +4618,7 @@ INSERT INTO tv_laaseproever VALUES
   ('dublettens familie','SELECT id::text FROM public.family WHERE id=-97662 FOR UPDATE NOWAIT',true),
   ('dublettens medlemskab','SELECT person_id::text FROM public.family_member WHERE family_id=-97662 AND person_id=-97653 FOR UPDATE NOWAIT',true),
   ('dublettens vielse','SELECT id::text FROM public.fact WHERE id=-97672 FOR UPDATE NOWAIT',true),
-  ('en redaktørs nye påstand på dublettens vielse','SELECT public.red_tilfoej_oplysning(-97672,NULL,''1731-06-09'',''1731-06-09'',NULL,''9. juni 1731'')::text',true),
+  ('en redaktørs nye påstand på dublettens vielse','SELECT public.red_tilfoej_oplysning(-97672,NULL,''1735-06-09'',''1735-06-09'',NULL,''9. juni 1735'')::text',true),
   ('en ny dublet','SELECT public.red_samme_som(-97654,-97652)::text',true),
   ('en fremmed familie','SELECT id::text FROM public.family WHERE id=-97663 FOR UPDATE NOWAIT',false),
   ('en fremmed families vielse','SELECT id::text FROM public.fact WHERE id=-97673 FOR UPDATE NOWAIT',false);

@@ -425,7 +425,8 @@ mærket kilde). Kun afvigelser nævnes herefter.
 - **De fælles funktioner er elleve:** `validate_reimport_writer_config`, `validate_reimport_authorization_payload`, `red_authorize_import_reimport`, `red_authorize_reimport`,
   `red_begin_reimport`, `begin_import_kerne`, `red_finalize_reimport`, `red_reimport_batch_result`, `red_finalize_import_batch`, `bogtekst_faste_ord` og
   `bogtekst_element_noegler`. De ti første har kun fået linjer. I `bogtekst_element_noegler` er et udtryk pakket ind: `substr(…)` er blevet
-  `coalesce((private.tillaeg_element_led(…))[2],substr(…))`, som giver det samme for alle andre elementer end tillæggets. Blokkens udgangspunkt er
+  `coalesce((private.tillaeg_element_led(…))[2],substr(…))`, som giver det samme for alle andre elementer end tillæggets.
+  Siden er den også begyndt at læse `bevis.persona_id`, som kun vielsens pakke har (opgave 9). Blokkens udgangspunkt er
   `bdf2e260a` (bindingerne er i prod, §129).
 - **Spærringen ligger også i `begin_import_kerne`.** En autorisation fra `red_authorize_reimport` kender ingen import, men kan åbne en batch i en. Kontrollen i
   `red_authorize_import_reimport` alene kunne altså gås uden om. Begge kalder `private.tillaeg_kraev_operationer(import, antal)`, som også kalder
@@ -913,10 +914,11 @@ Kun dato og sted. Det afviger fra 7b-specens afsnit 6.3: bindingen sammenligner 
 **Tilbage:** fjern linjen i `tillaeg_trin()`.
 
 **Interfaces:**
-- `tillaeg:vielse:<interpretation_key>`, payload `{family_id, bevis: {"art":"persona","persona_id":uuid} | {"art":"familiebinding", "promotion_id":uuid},
+- `tillaeg:vielse:<interpretation_key>`, payload `{family_id, bevis: {"art":"persona","persona_id":uuid} | {"art":"familiebinding", "promotion_id":uuid, "persona_id":uuid},
   dato: {char_from, char_to, date_min, date_max, date_qualifier, date_certainty, date_regel}|null, sted_id: bigint|null}`. Faktatypen følger prædikatet
   (`event.marriage`, `event.divorce`). Ingen anden nøgle er tilladt. Serveren klipper med `tillaeg_udsnit`.
 - Serveren finder selv parterne: bogpostens person gennem dens identitet og ægtefællen gennem den anden persona eller grundlagets gældende familiebinding.
+  I begge slags bevis er `persona_id` den anden parts persona; ved en familiebinding er det den, som bindingen selv nævner (`TILLAEG_VIELSE_FAMILIE`).
   Begge består `tillaeg_person_ok`; netop én familie har dem som partnere, og det er `family_id` (`TILLAEG_VIELSE_FAMILIE`).
 - Findes der et faktum af typen på familien i nogen tilstand, afvises det (`TILLAEG_FAKTUM_FINDES`); en ny påstand på en eksisterende vielse er altid et kort
   i arket. Kontrollen gælder også en familie mellem de to parters dubletter (hele `samme_som`-gruppen for begge, som i `faktum`).
@@ -978,6 +980,14 @@ Den bygges ikke nu; vielser vises alligevel uden link til bogposten.
   mennesker, der har størst krav på den. Kravet om familien er derfor væk begge steder. Er personen offentlig, bliver vielsen stående hos den anden som før.
   Personsletningens regel gælder også et barn, der ikke er offentligt: slettes barnet helt, forsvinder forældrenes vielse, også den fra tillægget, og
   forældrene og familien bliver stående. Det er projektejerens regel fra 2026-11-20; før spærrede bindingen for den.
+- **Datoen i den gemte godkendelse, når den anden part slettes.** Pakken i `reimport_authorization.authorized_elements` bærer vielsens dato. »Slet helt«
+  dækkede den kun, når bogpostens egen person blev slettet: elementets nøgle er fortolkningens, og den hører til bogpostens person. Blev den anden part
+  slettet, blev datoen stående, og ved bevisarten `persona` også en henvisning til hans eller hendes persona. Den fælles funktion
+  `bogtekst_element_noegler` læser derfor nu også `bevis.persona_id`, så elementet hører til begge, som de andre elementer om en familie. En familiebinding
+  havde ingen persona i pakken og samme hul. Valget: pakken skal altid nævne den anden parts persona, også ved en familiebinding, og trinnet kræver, at det
+  er den, bindingen nævner. Fravalgt: at dækningen selv finder parterne gennem bindingen eller familien. Begge kan være slettet, før datoen skal dækkes, og
+  opslaget skulle ske for hvert element i alle kildens godkendelser. Prøvet: hver part for sig og begge efter hinanden, begge veje, med en søgning i alle
+  tabeller efter datoen. Tilbage står den kun i bogens egne ord om den, der ikke er slettet, og på vielsen selv, når familien bevares.
 - Rettelse af kildeteksten kræver tabet opgjort, og afstemning ændrer alene revisionssporet. Verify kontrollerer de lagrede påstande også efter forældelse.
   B1's fuldt maskerede dato er tilladt i verify, og den er ikke en gældende datobinding.
 - P9 og MAAL dækker de samme evidenstabeller og fremmednøgler som faktum. P12 dækker familien og dens medlemmer, P11 personerne og MAAL stedet. De nye
@@ -993,12 +1003,13 @@ Prøver, der bliver røde ved fjernelse af en kontrol:
 | Afvist, dækket og dublet | Afvisningsdisposition, afvist status, anden disposition, delvist maskeret råværdi, samme forslag i en ny batch og et andet accepteret forslag på samme familie og type. Samme batch forventer samme kvittering og én hændelse. |
 | Hændelsen findes på en dublets familie | Vielse og skilsmisse hver for sig, med dublet hos personen (to led), hos ægtefællen og hos begge. Skrives alligevel: dubletten har kun den anden hændelse, er gift med en anden eller er barn i familien, og hver part har et andet ægteskab med vielse. En dublet forbundet med `red_samme_som`: dens familie er i målet, et nyt faktum ændrer kontrolsummen, og en anden forbindelse får 55P03 på familien, medlemskabet, vielsen, en ny påstand og en ny dublet, men ikke på en fremmed familie. |
 | Kanoniske identiteter og entydigt par | Hovedperson eller anden identitet fjernet, ukendt persona, samme persona i familie med kun én partner, alias som partner, en anden partner og en dubletfamilie uden for målet. |
-| Grundlagets gældende familiebinding | En rigtig binding fra `family_marriage`, ukendt promotion, manglende skrivelinje, ændret tilstandshash og en levende ægtefælle. |
+| Grundlagets gældende familiebinding | En rigtig binding fra `family_marriage`, ukendt promotion, manglende skrivelinje, ændret tilstandshash og en levende ægtefælle. Persona mangler, er ukendt, er bogpostens egen eller hovedpersonens. |
 | Tilladt faktatype og aktiv regel | Eksakt facttype og regel for både vielse og skilsmisse, og afvisning når vielsesreglen er trukket tilbage. Et tilbagetrukket faktum spærrer også. |
 | Findes dato eller sted, og er de lovlige? | Kun dato, kun sted, begge, ingen, sted fjernet fra mål og sted fjernet fra databasen, alle afviste datoer i dato-fixturen, ugyldigt datospænd og råværdi over loftet. |
 | Privat tekst, revisionsfelter og binding | Eksakt påstand, citation, promotion, konklusion, kvittering og hændelse, manglende støtteside og bindingstjek der afviser. Datoeksemplerne kontrollerer også fejlens DETAIL. |
 | Person og øvrige grundrækker | Hele snapshots uden `visning_floruit` før og efter trinnet, efter COMMIT og efter fortrydelse, samt en indsat trigger, der ændrer status på hver af parterne eller den viste titel. Floruit prøves for sig: et afdødt par får den og står i `visning_aendret`, et par med en levende part gør ikke, og fortrydelsen fører den tilbage. |
 | Synlighed og personsletning | Gæst, medlem med og uden profil og redaktør læser den udgivne vielse med begge døde og den med en levende part. Hver ægtefælle slettes for sig i rullede prøver, afdød med afdød og levende med afdød; med børn også levende med levende og begge veje, og en person med to familier, hvor kun den ene har tillæggets vielse. Plan og udførelse er enige, intet hænger, den andens oplysninger, de bevarede familier og børnenes medlemskab er uændrede, og verify er grøn. Uændret spærring for almindelig import, et menneske, `tillaeg` uden for skrivelisten, en import uden tillæg og en anden faktatype, også når familien bevares. Vagten afviser direkte sletning og kræver netop det faktum på sletningens liste. |
+| Datoen i gemte pakker efter »Slet helt« | Hver sletning ovenfor kræver, at pakkens dato og den slettedes persona er dækket. For begge bevisarter slettes parterne hver for sig og efter hinanden, og hele basen søges igennem efter datoen og den slettedes nummer. |
 | OCR, dækning og tekstrettelse | Afvist OCR med ens rækker, uren dato giver brudt binding og rød verify, fuld maske tillades. Tekstrettelse afviser manglende bindingstab og bevarer rækker og gæsteadgang efter afstemning. |
 | Rundtur, låse, rettigheder og varighed | To udgivelser med fortrydelse og sammenligning imellem. Låseinventaret gennemgår trinnet, verify kontrollerer krop og EXECUTE, opgraderingsprøven kører blokken to gange, og 200 vielser måles fra lås til COMMIT i en base med 5.000 andre fakta. |
 
