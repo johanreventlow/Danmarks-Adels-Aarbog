@@ -40,6 +40,16 @@ def test_ugyldig_profil_afvises(tmp_path, over, kode):
         cp.load_profile(ID, fil(tmp_path, **over))
 
 
+def test_klausulregler_foelger_profilen(tmp_path):
+    assert cp.klausulregler(cp.load_profile(ID))["version"] == "clause-rules-klassisk-v1"
+    assert cp.klausulregler(cp.load_profile("daa-1929-klassisk-v1"))["version"] == "clause-rules-klassisk-1929-v1"
+    for navn in ("findes-ikke.json", "../references/klausulregler-klassisk.json"):
+        with pytest.raises(cp.ClaudeProfilFejl, match="^CLAUDE_PROFIL_KLAUSULREGLER$"):
+            cp.klausulregler(cp.load_profile(ID, fil(tmp_path, klausulregler=navn)))
+    with pytest.raises(evidence_extract.ExtractionError):
+        cp.klausulregler(cp.load_profile(ID, fil(tmp_path, klausulregler="interpretation-predicates.json")))
+
+
 def test_ukendt_profil_afvises():
     with pytest.raises(cp.ClaudeProfilFejl, match="^CLAUDE_PROFIL_UKENDT$"):
         cp.load_profile("daa-1939-v1")

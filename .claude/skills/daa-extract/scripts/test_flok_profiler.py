@@ -9,6 +9,7 @@ import pytest
 import flok_profiler as fp
 import prepare_import_chain as pic
 from test_flok_s4 import AELDRE, LED
+from test_segment_flok import RETTELSER_FORTL, TEKST_FORTL
 
 BOGFIL = {"noegle": "px:1900", "navn": "px", "version": "px-v1", "profilversion": "v1", "udgave": "1900", "titel": "Prøvebogen", "aar": 1900, "citat": "Prøvebogen side {page_from}",
           "slaegtskode": "PX", "personpraefiks": "1900:", "relationsprofil": "relation-persona-px-v3", "klausulprofil": "daa-1948-klassisk-v1",
@@ -56,6 +57,25 @@ def test_uden_poster_i_haanden_er_der_ingen_haandprofil():
 def test_en_forkert_datafil_stopper_uden_output(tmp_path, capsys, over, kode):
     assert fp.main(filer(tmp_path, bog(**over))) == 1
     assert capsys.readouterr().err.strip() == kode and not (tmp_path / "ud").exists()
+
+
+def test_en_bog_med_fortloebende_linjer_gaar_gennem_forberedelsen(tmp_path, capsys):
+    """1929's form: opstilling og rettelser står i hver profil og i argumenterne, og klausulreglerne er bogens egne."""
+    tmp_path = tmp_path.resolve()
+    koder = sorted({p["linjekode"] for p in fp.flok_s1.s1_poster(TEKST_FORTL, [], slaegtskode="PX", behold_bindestreg=[], form="fortloebende", rettelser=RETTELSER_FORTL)["poster"]})
+    data = bog(linjer=[[k, f"Linje {k}"] for k in koder], klausulprofil="daa-1929-klassisk-v1", poster_i_haanden=False)
+    arg = filer(tmp_path, data)
+    (tmp_path / "tekst").write_text(TEKST_FORTL, encoding="utf-8")
+    del arg[arg.index("--indledning"):arg.index("--indledning") + 2]
+    (tmp_path / "rettelser").write_text(json.dumps(RETTELSER_FORTL), encoding="utf-8")
+    assert fp.main([*arg, "--flok-rettelser", str(tmp_path / "rettelser")]) == 1
+    assert capsys.readouterr().err.strip() == "FLOK_PROFIL_RETTELSER"
+    assert fp.main([*arg, "--flok-form", "fortloebende", "--flok-rettelser", str(tmp_path / "rettelser")]) == 0, capsys.readouterr().err
+    ud = tmp_path / "ud"
+    kaldt = json.loads((ud / "argumenter.json").read_text(encoding="utf-8"))
+    assert pic.main([*kaldt, "--import-id", "00000000-0000-4000-8000-000000000001", "--ud-mappe", str(tmp_path / "fase1")]) == 0, capsys.readouterr().err
+    klausul = json.loads((ud / "px-klausul-person_post.json").read_text(encoding="utf-8"))
+    assert klausul["clause_rules_version"] == fp.claude_profil.klausulregler(fp.claude_profil.load_profile("daa-1929-klassisk-v1"))["version"]
 
 
 def test_en_mappe_der_findes_overskrives_ikke(tmp_path, capsys):

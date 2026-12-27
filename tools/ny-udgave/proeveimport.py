@@ -81,7 +81,6 @@ class Proeve(ims.Importstart):
         super().__init__(f"lokal:{base}", None, self.hjem / "kaede")
         krav(not self.prod and self.lokalflag == ["--lokal-kopi"], "PROEVE_KUN_LOKALT", "målet skal være en lokal kopi")
         self.profiler = self.rod / "profiler"
-        krav(not self.o.get("opdeling"), "PROEVE_OPDELING", "bogens opstilling kan endnu ikke gives videre til kædens egne trin; det kommer med værktøjet til den fortløbende form")
 
     def uaendret(self, navn: str, afledt: Path, data: Any, laast: bool, hvad: str) -> bool:
         """Er grundlaget for den afledte fil det samme som sidst?  En rettelse må ikke blive overset: før trinnet er skrevet, bygges filen igen, og bagefter stopper det."""
@@ -160,10 +159,12 @@ class Proeve(ims.Importstart):
 
     # --- kilden, profilerne og importen ----------------------------------------------------------------------------------------
     def opret(self) -> None:
-        if (self.rod / "import-id.txt").exists():
+        oprettet = (self.rod / "import-id.txt").exists()
+        self.uaendret("opdeling", self.rod / "rettelser.json", self.o.get("opdeling") or {}, oprettet, "bogens opstilling")
+        if oprettet:
             return
         b, kilder = self.bog, ["--verificeret", self.fil("verificeret"), *(["--indledning", self.fil("indledning")] if self.o.get("indledning") else []),
-                               "--saml-orddeling", self.fil("saml_orddeling")]
+                               "--saml-orddeling", self.fil("saml_orddeling"), *self.formarg()]
         self.py("sidekort", "flok_profiler.py", "--bog", self.bogfil, "--kilde", 1, *kilder, "--ud-mappe", self.ny_mappe(self.rod / "sidekort"))
         kilde = self.psql("kilde", HER / "opret-kilde.sql", import_key=b["noegle"], titel=b["titel"], udgave=b["udgave"], aar=str(b["aar"]),
                           sidekort_fil=str(self.rod / "sidekort/sidekort.json")).split()[-1]
@@ -181,6 +182,16 @@ class Proeve(ims.Importstart):
         skriv(self.rod / "kilde-id.txt", kilde)
         skriv(self.rod / "import-id.txt", imp + "\n")
         print(f"OK kilden, relationsprofilen, {len(filer)} profiler og importen er oprettet")
+
+    def formarg(self) -> list:
+        """Bogens opstilling til profilbyggeren, som skriver den videre i forberedelsens argumenter.  Rettelserne skal være en fil, for profilerne bærer dens sum."""
+        o = self.o.get("opdeling") or {}
+        if not o:
+            return []
+        krav(set(o) <= {"form", "rettelser"} and o.get("form"), "PROEVE_OPDELING", "opdeling skal have form og eventuelt rettelser")
+        if o.get("rettelser"):
+            skriv_json(self.rod / "rettelser.json", o["rettelser"])
+        return ["--flok-form", o["form"], *(["--flok-rettelser", self.rod / "rettelser.json"] if o.get("rettelser") else [])]
 
     @property
     def kilde(self) -> int:

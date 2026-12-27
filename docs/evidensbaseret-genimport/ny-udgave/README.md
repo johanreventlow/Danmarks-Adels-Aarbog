@@ -36,4 +36,5 @@ af prods base prøves af `tests/sql/test-klassisk-import-upgrade.sh`.
 - `tests/sql/test-ny-udgave-proeveimport.py`: samme bog gennem `proeveimport.py`, med stop og genoptagelse. Køres med `--fuld`, i en base med og en uden blokken.
 - `tests/sql/test-ny-udgave-kaede.py`: en opdigtet bog fra korrekturlæst tekst til skrevet import gennem den rigtige driver, derefter
   aktivering, skjul og fortrydelse. Køres med `--fuld`.
+- `tests/sql/test-ny-udgave-kaede-1929.py`: samme kæde med en bog i 1929-årbogens form (fortløbende romertal, alle poster må læses, en vielse uden læsbart navn).
 - `tests/sql/test-ny-udgave-klassisk.sql`: egne tests med opdigtede data. Uden de nye profilvalg skal alt være uændret. Køres også i CI.

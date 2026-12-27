@@ -93,9 +93,34 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   Fravalgt: én forespørgsel med »listen er NULL eller …«; den læser hele tabellen, også når listen er kort.
 - **Reservevejen side for side** (`slaegtTabeller.ts`) har ikke feltet: den bruges kun, når databasen mangler de samlede kald, og viser personerne som før.
 
-## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
+## KRAV FØR NÆSTE ÆLDRE BOG: fire huller fra reviewet af importværktøjerne (2026-12-26)
 
-**Ikke merget.** Ligger i `livskrydstjek.py`, som ældre udgaver er fælles om. Ingen databaseændring.
+Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen vej fra de lokale værktøjer til prod. Ingen af fundene rammer Ahlefeldt; alle er målt på hele bogen.
+
+- **Rettet:** i en bog med fortløbende linjer kunne nummererede personer lige under en ny linje forsvinde uden fejl, og en slugt slægtledsoverskrift kunne give børn en forkert
+  forælder. Nu stopper begge dele. Bogen giver de samme 1.380 poster som før.
+- **Skal ses igennem i hver ny bog:** (1) poster uden eget fødselsår, hvor en anden er nævnt ved navn før dødskorset (»arvede Testgaard fra Per Fiktiv † 1901«). I Ahlefeldt er det
+  78 poster; alle kors er personens egne, og det seneste er fra 1871. (2) Ægtefællenavne, der begynder med en stilling (»Gartner Hans Prøve«). I Ahlefeldt er der ingen blandt 809.
+- **Hvorfor ikke en regel nu:** begge kræver en ny regel, der rammer mange rigtige poster. De løses, når en bog har dem.
+
+## KENDT GRÆNSE: importen af ældre udgaver skriver ikke ægtefællens dødsår (2026-12-26)
+
+- **Hvad:** En ægtefælle uden egen post får navn og fødselsår, men dødsåret (»† 1812«) står kun i hovedpersonens tekst. Det gælder al import ad relationsvejen, og
+  årstalskontrollen i kædeprøverne låser nu opførslen, så en ændring ses.
+- **Omfang i Ahlefeldt:** 524 af 827 vielser har et dødstegn i ægtefællens led (optalt med en enkel tekstregel, så tallet er omtrentligt). Læseren ser året i biografien,
+  men ikke som dato på ægtefællen.
+- **Retning:** Datoerne tilføjes efter importen ad den fælles tillægsvej (#883), når den findes. At lægge det i databaseudkastet nu ville kræve ny kode, nyt review og nye fulde
+  prøver af den del, Bardenfleth står for at skulle bruge. Et forkert læst dødsår er desuden dyrt: det kan gøre en levende synlig.
+- **Post med henvisning:** Er en stamfader også trykt som henvisning (»Efterslægt, **II,** S. 4.«), bekræftes henvisningens dødsår ikke. Stamfaderens egen post har året.
+
+## BESLUTTET: ni ægtefæller i Ahlefeldt (DAA 1929), gift 1920-27 uden kendt fødselsår, regnes for døde (2026-12-26)
+
+- **Beslutning (projektejeren):** Bogen nævner hverken deres fødselsår eller død. Var de 18 år ved vielsen, er de mindst 117 år i dag. De oprettes som afdøde.
+- **Afgrænsning:** Gælder kun de ni på den private liste, bundet til filens sha256. Det er ikke en regel for andre bøger. Slægtens egne mulige nulevende er fortsat skjult.
+
+## BESLUTTET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
+
+**Merget 26/12 med #901.** Ligger i `livskrydstjek.py`, som ældre udgaver er fælles om. Ingen databaseændring.
 
 - **Problemet:** Modellens fødsels- og dødsår skrives kun som oplysning, når opdelingen læser det samme år. Dens læsning er stram for at beskytte dem, der kan leve, og siger
   »ved ikke« ved ethvert ukendt ord efter årstallet. I Ahlefeldt-bogen stod 150 fødsler og 280 dødsfald derfor kun i teksten, uden at noget var forkert.
@@ -109,6 +134,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   højst 1906 og står før navnet, ses der bort fra navne tidligere i karrieren: da er personen død under alle omstændigheder. Har modellen udeladt året, bruges det sikre år ved
   korset, og findes det ikke, bliver det et kort. Prisen er ni kort mere i DAA 1948. Tilsvarende beviser en
   vielse intet om ægtefællens død, når et årstal i hovedpersonens vielser ligger efter dødsåret, eller hovedpersonen ikke var fyldt 14.
+- **Virkning i Ahlefeldt (DAA 1929), målt 26/12:** 186 dødsår, 67 begravelser og 17 fødsler mere er uafklarede, og 120 poster får et dødskort, som er besvaret efter gennemsyn af bogen.
+  De fleste skyldes steder, regimenter og fyrster nævnt før dødskorset. Fravalgt: en håndbekræftet liste pr. bog, som kunne redde ca. 150 datoer. Den kræver ny fælles kode og et nyt
+  hash-bundet grundlag, og datoerne kan tilføjes ad tillægsvejen (#883) sammen med ægtefællernes dødsår.
 - **Måling:** 206 datoer mere før skærpelsen (89 fødsler og 117 dødsfald). Nyere poster læses som før; de datoer, der mangler, sættes i Redaktionen.
 
 ## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
@@ -143,6 +171,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   rummer navnet »til«, »og«, »af«, en fyrstetitel eller en stillingsbetegnelse, parkeres ægtefællen som hidtil. Den gælder kun kilder med den klassiske vielsesform; andre udgaver er uændrede.
 - **Bogens ord bevares:** omtalen i kildelaget er stadig ordret. Navnets bevis bærer en egen regel (`relationspersona-navn-v2`) og det udeladte ord.
 - **Virkningen** på hele Ahlefeldt: 71 navne bliver brugbare, set igennem enkeltvis, og 31 ægtefæller er tilbage til Redaktionen.
+- **Krav for hver ny bog:** de navne, reglen ændrer, ses igennem enkeltvis før godkendelsen. Reglen kender ikke et titelord, der er et slægtsnavn (»Peter Greve Hansen«), en
+  stilling foran titlen (»Hofdame Komtesse Else Prøve«) eller titler uden for listen (»Fyrstinde«, »Gräfin«, »Freifrau«, »Enkegrevinde«). Ingen af de sidste findes i Ahlefeldts vielser.
 - **Ændrer** Bardenfleths kendte grænse fra samme dato (importen opretter ingen med en titel i navnet), hvis de henter ændringen ind.
 - **Fravalgt:** et script, der opretter ægtefællerne gennem Redaktionens funktioner bagefter. Det ville gå uden om importens kontrol af dubletter, levende og kilde.
 
@@ -333,8 +363,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   en kørsel, hvor alle ægtefæller manglede på grund af en fejl i et hjælpeprogram. Kun et facit lavet i hånden viste det. Begge er fundet før import.
 - **Hvorfor genkendelse på tværs:** slægterne giftede sig ind i hinanden. Problemet vokser med hver slægt og afgør, om »er vi i familie?« svarer rigtigt. Det er
   ikke målt endnu, hvor mange der bliver oprettet to gange.
-- **Andre kendte flaskehalse:** nye skrivemåder kan kræve en databaseændring; 90 af Ahlefeldts 827 vielser mangler et navn, importen kan bruge (66 på grund af en
-  titel i navnet), og ægtefællen skal oprettes i Redaktionen; ændringer i prod sker én ad gangen; nyere årbøger har flere nulevende.
+- **Andre kendte flaskehalse:** nye skrivemåder kan kræve en databaseændring; 102 af Ahlefeldts 827 vielser mangler et navn, importen kan bruge (76 på grund af en
+  titel i navnet), og med forslaget om titler midt i navnet (samme dato) er der 31 tilbage, som oprettes i Redaktionen; ændringer i prod sker én ad gangen; nyere årbøger har flere nulevende.
 - **Fravalgt:** at begynde på flere slægter nu og rette modellen undervejs. Så skal samme fejl findes og rettes i flere bøger på én gang.
 - **Uændret:** 7b er det aktive mål, og tillægget til præsenslisterne (#883) er næste mål efter 7b's første import.
 
