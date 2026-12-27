@@ -154,15 +154,16 @@ def test_en_opstilling_der_aendres_efter_oprettelsen_stopper(tmp_path):
         assert fejl.value.kode == "PROEVE_OPSAETNING_AENDRET"
 
 
-def _forbindelser(tmp_path, monkeypatch, raekker):
+def _forbindelser(tmp_path, monkeypatch, raekker, par=()):
     p = Attrap(tmp_path, [], ikke_par=[["B", "x"]])
+    p.o["par"] = [list(x) for x in par]
     p.bog["slaegtskode"], p.o["verificeret"], p.hjem = "x", "s1.json", tmp_path
     poster = [{"adresse": a, "foraelder": f, "aegteskab": None} for a, f in (("A", None), ("B", "A"), ("C", "A"))]
     monkeypatch.setattr(pi.segment_flok, "segmenter", lambda *_a, **_k: {"poster": poster})
     monkeypatch.setattr(pi.flok_s1, "noegler", lambda adresser, **_k: {a: {"linje": "x", "nr_label": a} for a in adresser})
     p.o["ikke_par"] = [["x-B", "x"]]
     p.psql = lambda *_a, **_k: json.dumps([{"barn": f"x-{b}", "familie": n, "foraeldre": f, "aegtefaeller": []} for n, (b, f) in enumerate(raekker)])
-    p.forbindelser()
+    return p.forbindelser()
 
 
 def test_et_afvist_barn_maa_ikke_staa_i_en_familie(tmp_path, monkeypatch):
@@ -171,3 +172,10 @@ def test_et_afvist_barn_maa_ikke_staa_i_en_familie(tmp_path, monkeypatch):
         with pytest.raises(pi.Stop) as fejl:
             _forbindelser(tmp_path / str(nr), monkeypatch, [("C", ["x-A"]), ("B", foraeldre)])
         assert fejl.value.kode == "PROEVE_FORAELDRE_AFVIGER" and "x-B" in str(fejl.value)
+
+
+def test_boern_fra_indledningen_taeller_med(tmp_path, monkeypatch):
+    """Indledningens poster står ikke i segmenteringen; derfor tælles børnene i familierne og ikke posterne uden forælder."""
+    boern = [("C", ["x-A"]), *((f"I{n}", ["x-A"]) for n in range(4))]
+    tal = _forbindelser(tmp_path, monkeypatch, boern, par=[(f"x-I{n}", "x-A", 1.0, "opdigtet") for n in range(4)])
+    assert tal == {"boern_med_en_foraelder": 5, "boern_med_foraelder": 5}
