@@ -1003,9 +1003,11 @@ Både prøvekørslen og den endelige fortrydelse begynder i hver sin friske READ
 før autorisation, skjul og skrivning. Programmet prøver igen på `55P03` efter fuld rollback. Fortrydelse med
 relationer kræver, at relationen er omfattet af grundlagssummen. Senere relationstrin udvider deres egen gren.
 
-**Rammer i prod:** ingen ny tabel og ingen ændring af rækkefølgen i `import_fortryd_raekkefoelge()`. Blokken `tillaeg-kerne` erstatter to fælles funktioner,
-`import_fortryd_beregn` og `import_fortryd_slet_tabel`, og får én ny hjælper, `private.tillaeg_kort_fortrudt` (se »Præciseret i bygningen«).
-**Tilbage:** de to funktioner som før blokken.
+**Rammer i prod:** ingen ny tabel og ingen ændring af rækkefølgen i `import_fortryd_raekkefoelge()`. Blokken `tillaeg-kerne` erstatter ni fælles funktioner:
+fortrydelsens `import_fortryd_beregn` og `import_fortryd_slet_tabel`, importens `red_create_import` og `red_genaabn_import` og sletningens
+`bogtekst_kontrol`, `bogtekst_laasemaengde`, `person_purge_preview_fra_plan`, `person_purge_laasemaengder` og `red_slet_person_helt_preview`. Den får to nye
+hjælpere, `private.tillaeg_kort_fortrudt` og `private.bogtekst_personaer` (se »Præciseret i bygningen«).
+**Tilbage:** de ni funktioner som før blokken, derefter hjælperne væk (rækkefølgen står i opgave 12).
 
 **Interfaces:** ingen nye til programmet. Et udgivet tillæg fortrydes i én transaktion: `red_tillaeg_laas(id,'fortryd',profiler,NULL,NULL,NULL)` → overgang `import_hide` →
 finalize → overgang `import_reverse` → finalize → optælling → `red_tillaeg_afslut`, som kræver `fortrudt`; skjul alene kan derfor ikke gemmes. **Et tillæg,
@@ -1066,6 +1068,34 @@ de accepterede forslag i `interpretation` og `interpretation_observation`. Anden
 | Den slettede var tillæggets eneste person | Låsekaldet afviser med `TILLAEG_FORTRYD_MAAL_MANGLER` |
 
 Efter »Slet helt« kan tillægget altså ikke længere fortrydes. Er der kort på andre af grundlagets personer i det, kan grundlaget heller ikke.
+
+**»Slet helt« efter et fortrudt tillæg.** Fortrydelsen sletter identiteten, men bogens ord bliver stående. `private.bogtekst_personaer(person)` finder derfor
+personens personaer både gennem den godkendte identitet og gennem tillæggets identitetskort. Forhåndsvisning, låsemængde og udførelse bruger den ens,
+og kontrollisten læser dens anden halvdel.
+
+- Kortet tæller uanset kørsel og uanset om tillægget er forberedt, udgivet, skjult eller fortrudt. Kun mærkede kilder. En import uden nøglen `tillaeg` tæller aldrig.
+- Er grundlaget også fortrudt, er kortets person nulstillet. Så bruges fortrydelsens egen kopi af identiteten (`creation_import_fortrydelse_raekke`), som husker
+  personen. Sletningen fjerner derefter kopien som før.
+- Den nyeste afgørelse gælder. Er personaen siden godkendt på en anden, afvist af et menneske eller koblet til en anden på et senere kort, dækkes teksten ikke.
+  Posten står i stedet på kontrollisten som `rettet_uden_binding`, også hvis navnet ikke længere står i den. Et forslag uden afgørelse ændrer intet.
+- Ved `samme_som` følger kortet den person, det nævner, ligesom en identitet gør. Den anden profil skal slettes for sig.
+- Et genåbnet tillæg er en åben import, så »Slet helt« venter (`bogtekst_import_aaben`), til det er skrevet eller fortrudt igen.
+- Personaen bliver ikke afgjort `rejected` ved sletningen, for der er ingen identitet at afvise. Teksten er dækket og kan ikke læses ind igen.
+- En person uden tillægskort får nøjagtigt samme plan, låsemængde og sum som før.
+- **Kendt rest:** en fortrudt *almindelig* import har det samme hul. Den er ikke ændret her, for reglen er, at en almindelig imports kort intet må ændre.
+
+**Genåbning.** `red_genaabn_import` prøver `private.tillaeg_forudsaetning` for et tillæg, før status skiftes. Er grundlaget skjult eller fortrudt, eller er dets
+frist ikke registreret som lukket, afvises genåbningen med samme kode som en udgivelse, og tillægget forbliver fortrudt. Grundlaget læses uden lås, for den
+næste udgivelse prøver det igen under lås. En almindelig import genåbnes som før.
+
+**`TILLAEG_VISNING_AENDRET`** har `person_id=<id> felt=<feltnavn>` i DETAIL, aldrig indholdet. I afslutningen er det det første felt, i trinnet `faktum` alle de
+felter, trinnet ikke måtte ændre. Skriveren `red_apply_reimport_tillaeg` fjerner al anden detalje fra et trin og lader kun netop denne form passere.
+
+**Kort på andres personer.** `import_fortryd_beregn` og `import_fortryd_slet_tabel` finder først kortene på importens egne personer og spørger kun til dem.
+Med 20.000 kort på andre personer tager beregningen 0,12 s; uden afgrænsningen tog den 1,11 s, og før blokken 0,11 s.
+
+**Blandede profiler** afvises allerede i `red_create_import` med `TILLAEG_PROFIL_BLANDET`: enten er alle profiler et og samme tillæg, eller ingen er. En almindelig
+import har ingen profil med nøglen og er uændret. `import_tillaeg_config` beholder sin kontrol, for en række kan være ældre end reglen.
 
 **Varighed.** `fortryd_varighed` fortryder et tillæg med 137 personer og 800 oplysninger efter ANALYZE, prøvekørsel og endelig kørsel lagt sammen; kravet er 30 s.
 Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gange i hver kørsel i prøven (forventningen og skriveren).
@@ -1204,6 +1234,14 @@ kræver lokal socket og ryddede `PG*`.
       før og efter er lig pakken.
 - [ ] Udvid `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
       er lig det friske `schema.sql`. Prøv også, at `tillaeg-kerne` uden en af de to andre stopper med en forståelig fejl.
+- [ ] Skriv fortryd-filen, så opgave 10's fælles funktioner får deres kroppe fra lige før blokken tilbage, **før** hjælperne fjernes:
+      `private.import_fortryd_beregn(uuid)`, `private.import_fortryd_slet_tabel(text)`, `public.red_create_import(text,bigint,jsonb)`,
+      `public.red_genaabn_import(uuid)`, `private.bogtekst_kontrol(bigint,uuid[],jsonb)`, `private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)`,
+      `private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)`, `private.person_purge_laasemaengder(bigint)` og
+      `public.red_slet_person_helt_preview(bigint)`. Derefter `DROP FUNCTION private.tillaeg_kort_fortrudt(uuid,integer)` og
+      `private.bogtekst_personaer(bigint)`: verify læser de gamle summer, når de to er væk. De øvrige fælles funktioner står i
+      `tests/sql/test-tillaeg-kerne-upgrade.sh` (listen `faelles`). Er et tillæg skrevet, må sletningens fem funktioner ikke rulles tilbage: så findes bogens
+      tekst om en nulevende ikke længere efter en fortrydelse.
 - [ ] Skriv verify-enheden: triggere, klasser, rettigheder (kun `authenticated` på de fire `red_`-funktioner, intet til `anon`), art-listen, nul rækker i
       `tillaeg_udgivelse`, og for hvert udgivet tillæg: alle egne vielser og skilsmisser har `vaerdi_tekst` og `objekt_id` NULL og en `date_raw`, der er NULL
       eller en ren dato. En opdigtet overtrædelse gør enheden rød.
