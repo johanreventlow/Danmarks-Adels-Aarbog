@@ -2309,7 +2309,8 @@ BEGIN
       FROM PUBLIC,anon,authenticated,service_role;
   END IF;
   IF to_regprocedure('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)') IS NOT NULL THEN
-    REVOKE ALL ON FUNCTION private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)
+    REVOKE ALL ON FUNCTION private.tillaeg_vielse_promotion(uuid),
+      private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)
       FROM PUBLIC, anon, authenticated, service_role;
   END IF;
 END $rls_tillaeg_faktum$;

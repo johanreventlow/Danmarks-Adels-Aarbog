@@ -16196,13 +16196,13 @@ BEGIN
     -- import_fortryd_personer erstattes i blokken import-l1b-rester (kopier af fortolkninger med familiekobling får familiens medlemmer) og pinnes i den enhed.
     ('private.import_fortryd_raekkefoelge()','d831c9895a0a34b1d3f12e40e04a74f8','search_path=pg_catalog',NULL),
     ('private.import_fortryd_slet_tabel(text)','74458b6079fa5be92c4ad74ab6e5f46f','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_plan_fra_historik(bigint,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)') IS NULL THEN '0da1de9fb7588ce78fa4ec6ea021787c' ELSE 'cb8e9a5c946e930a1ab087fb6a4e30db' END,'search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_vielse_promotion(uuid)') IS NULL THEN '0da1de9fb7588ce78fa4ec6ea021787c' ELSE '46c337cdae89f9ca78cfe6610fdf54d4' END,'search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 1 (B63, B52b, I1): personsletningens gate og preview, personsletningens krop og fortrydelsen af et change_set pinnes (B52 krævede det).
     -- person_purge_preview_fra_plan erstattes i blokken import-l1b-rester (gældende kandidatkørsel via hjælperen) og pinnes i den enhed.
     ('private.person_purge_historik(bigint)','e3697e3f09915541a2674c564674047a','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_spoegelsesfamilier(bigint)','302ecee8caf6aca2eef621cd6f46ceed','search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 4 (N3): manifestvagten undtager DELETE på uforanderlige evidenstabeller og ændres i prod (B55a, B55b); pinnes som de øvrige.
-    ('private.person_purge_tilladt(text,jsonb)','d841a95a6117faadad29d571553ad8aa','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_tilladt(text,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_vielse_promotion(uuid)') IS NULL THEN 'd841a95a6117faadad29d571553ad8aa' ELSE 'd62b086d9eec11b216ee8b73106191f0' END,'search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_findes(bigint)','6ab751a2c3c42acd6d1664dd033e8133','search_path=pg_catalog, public, private',NULL),
     ('public.red_slet_person_helt_preview(bigint)','4e53759e79693a3f5c836ab8a6bc97fd','search_path=pg_catalog, public, private, jit=off','authenticated'),
     ('public.red_slet_person_helt(bigint,text)','54efeba970750185f9485114957ba5e0','search_path=pg_catalog, public, private, jit=off','authenticated'),
@@ -17984,8 +17984,8 @@ BEGIN
     ('private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)','0fb596e2155a2364f2f160ce82a2abb6','v',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_fakta_flere()','0751c2e8536dfd84e101d26b2290cefd','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)','ca12594e8c904b3958bf7e85be98533f','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
-    ('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)','cdbbede2d557634539d963b081c47797','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
-    ('public.regen_person_floruit(bigint)','2f28b750981e14181775e10a98919f61','v',false,'search_path=public',''),
+    ('private.tillaeg_vielse_promotion(uuid)','d345289f02cea9e5dd063dee308055c9','s',false,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)','3ac8c65e20a1b767abea425ddbc7bafa','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
     ('private.assertion_binding_current(uuid)','bf451b9bc4b862ee15afaf82ea775e0f','s',false,'search_path=pg_catalog',''),
     ('private.tillaeg_daekning(uuid)','50ab0eda2f55025d8dbe2c2cca1afa07','s',true,'search_path=pg_catalog, private',''),
     ('private.import_daekning(uuid)','d997860c36ba509c1e6b296b57875950','s',true,'search_path=pg_catalog, public, private',''),

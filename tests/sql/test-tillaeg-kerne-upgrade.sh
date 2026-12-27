@@ -54,7 +54,7 @@ blok = s.funktioner(Path(sys.argv[2]).read_text(encoding="utf-8"))
 skema = s.funktioner((rod / "schema.sql").read_text(encoding="utf-8"))
 # En fælles funktion findes også på basis. En blok, der udelader den, kan godt bestå sammenligningen af de øvrige funktioner.
 faelles = {"private.check_import_regel", "private.decide_source_persona_identity", "public.red_reimport_batch_result",
-           "private.assertion_binding_current", "public.regen_person_floruit", "private.person_purge_plan_fra_historik"}
+           "private.assertion_binding_current", "private.person_purge_plan_fra_historik", "private.person_purge_tilladt"}
 mangler = {navn for navn in faelles if not any(f.signatur.startswith(navn + "(") for f in blok.values())}
 if mangler:
     sys.exit(f"fælles funktioner uden erstatning i blokken: {sorted(mangler)}")
