@@ -1,6 +1,6 @@
 """Python-tvillinger af databasens regler for stamtavler i de ældre årbøgers form.
 
-SQL-siden er `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql`; `tests/fixtures/klassiske-regler.json` og
+SQL-siden er afsnittene klassisk-import-regler og klassisk-import-boern i `schema.sql`; `tests/fixtures/klassiske-regler.json` og
 `tests/fixtures/doedsregel-v2.json` læses af begge sider, så de ikke kan glide fra hinanden.  Reglerne vælges i profilen;
 de almindelige regler i `build_import_manifest.py` er uændrede.
 """

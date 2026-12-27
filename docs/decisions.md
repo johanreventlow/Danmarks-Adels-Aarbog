@@ -113,7 +113,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 ## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
 
-**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (`private.foraelder_vielser`).
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i blokken `klassisk-import` i `db-migrations.sql` (`private.foraelder_vielser`).
 
 - **Fejlen:** Var en forælder gift to gange, og kunne importen kun navngive den ene ægtefælle, blev hun mor til alle børnene, også når bogen ikke siger, hvilket ægteskab de er af. Vielsen uden brugbart navn har ingen parter og blev derfor ikke talt.
 - **Reglen:** Alle ikke-afviste vielser i forælderens post tælles. Er der mere end én, og siger bogen ikke hvilken, får barnet kun den kendte forælder, og moderen kan vælges i Redaktionen.
@@ -123,7 +123,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 ## FORESLÅET: importen leder kun efter en ægtefælle at genbruge, når kilden har en tekstrevision (2026-12-25)
 
-**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (»Hastighed«).
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i blokken `klassisk-import` i `db-migrations.sql` (»Hastighed«).
 
 - **Problemet:** `private.write_relation_persona` ledte ved hvert ægteskab efter en ægtefælle, der kunne genbruges efter en tekstrevision, og læste alle påstande
   igen for hver ægtefælle, der allerede var skrevet. Tiden voksede med kvadratet på antallet. I prøven med Ahlefeldts 1.380 poster tog hvert ægteskab
@@ -135,7 +135,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 ## FORESLÅET: en titel midt i ægtefællens navn tages ud, når en ældre udgave importeres (2026-12-25)
 
-**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger som D10 i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql`.
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i blokken `klassisk-import` i `db-migrations.sql` (D10).
 
 - **Problemet:** de ældre årbøger skriver »Else Baronesse von Prøve«. Importen opretter ingen med en titel som navn, så ægtefællen skulle oprettes i hånden, og
   børnene manglede så længe den ene forælder. Det gælder 76 af 827 vielser i Ahlefeldt og syv i Bardenfleth.

@@ -1874,7 +1874,7 @@ BEGIN
     FROM unnest(ARRAY['activation','canonical_delta','clause_evidence','clause_revision','fact_create','family_create','family_marriage','header_evidence','identity_rule','import_activate','import_godkendelse','import_hide','import_reverse',
                       'interpretation_accept','interpretation_proposal','koen_rule','legacy_migration','membership_create','person_create','publication_identity',
                       'person_from_persona','publication_persona','record_persona','record_persona_create','record_placement',
-                      'relation_disposition','relation_person_create','relation_persona','reversal','source_evidence',
+                      'relation_disposition','relation_person_create','relation_persona','reversal','samme_som','source_evidence',
                       'source_text_revision','spouse_create','spouse_name','structure_create']) x
    WHERE x <> v_drop;
   FOR r IN SELECT * FROM (VALUES
