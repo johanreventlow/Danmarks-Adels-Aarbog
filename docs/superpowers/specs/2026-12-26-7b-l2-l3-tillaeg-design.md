@@ -189,6 +189,10 @@ De lokale værktøjer lægger Claudes svar (`udsnit.json`) oven på faste regler
 5. `plan.json` siger i `grundlag`, hvilken import, hvilket udtræk og hvilke svar den bygger på (`import_key` og to sha256). En skriver skal tage et nyt udtræk og stoppe, hvis det afviger; forslagenes `version` står i udtrækket.
 6. Et floruit eller en dato med `laest` skrives med den læste værdi alene. Forslagets egen tekst kan handle om en anden person og må ikke gemmes som datoens tekst.
 
+7. **Bindingen laves til sidst, og én gang pr. leverance.** `faktatillaeg_binding.py` kræver et nyt udtræk og en ny plan på en frisk kopi, stopper ved enhver forskel fra det godkendte ark og skriver `p_maal` og hele tilstanden.
+   Tag den efter den seneste databaseændring, for en ny kolonne giver en ny sum. Begge leverancer bindes, før L2 skrives. Når L2 er udgivet, fornyes L3's binding med `--efter-import`: summen uden L2's egne rækker skal være den samme som før.
+   Rører en databaseændring imellem dem en af de elleve tabellers kolonner, kan L3 ikke fornyes, og det skal løses, før L2 udgives.
+
 ## 6. Ingen dubletter mod redaktøren
 
 ### 6.1 Reglen
@@ -382,7 +386,7 @@ og rette på få døde personer, og ikke på Ahlefeldts omkring 2.000. Og roadma
 | PR | Indhold | Database | Kan begynde |
 |---|---|---|---|
 | 1 | [Lokale værktøjer](../plans/2026-12-26-7b-l2-l3-lokale-vaerktoejer.md): læsende udtræk, sortering af L2 og L3 samlet, opdeling i udsnit, opslag, sammenligning og lokal dækningsliste, med opdigtede prøver. Giver antallet af kort | Nej | **Nu** |
-| 1b | Arket med kort, listen over nye godser og godkendelsen | Nej | Når PR 1's antal er kendt, og #883's plan har fastlagt, hvad en godkendelse bindes til |
+| 1b | Bindingen af godkendelsen (`faktatillaeg_binding.py`): er arket stadig det samme på en frisk kopi, hvad rører det, og hvad er kontrolsummen. Arket selv er lavet lokalt og godkendt 26/12 (192 oplysninger, ingen kort) og ligger uden for repoet | Nej | Bygget 27/12 |
 | 2 | L2-skriver: titel, tilnavn, floruit, dåb, begravelse, dekoration, vielse, dato med sted | DDL | Når kernen er i main |
 | 3 | L2 i kæden og kopibevis. Derefter prod-kørsel med eget ja | Nej | Efter 2 |
 | 4 | L3: opslag, nye godser og organisationer, relationsskriver | DDL | Efter 3 |

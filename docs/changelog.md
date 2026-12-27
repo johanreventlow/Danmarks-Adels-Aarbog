@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-27 — Et godkendt ark bindes til databasens tilstand (7b, L2 og L3)
+
+- Nyt lokalt værktøj, `faktatillaeg_binding.py`: det prøver på en frisk kopi, om noget er ændret, siden projektejeren godkendte arket med godser, embeder og øvrige
+  oplysninger, og henter den kontrolsum, som udgivelsen skal holdes op mod (`red_tillaeg_status`, #883).
+- Er noget ændret, stopper det og skriver, hvilke linjer det gælder, så kun de skal ses igen.
+- Læserne mærker intet. Oplysningerne skrives først, når skriverne er bygget.
+
 ## 2026-12-26 — Kontrolsum over det, et tillæg bygger på (#883, opgave 5a)
 
 Første del af kernen til »tillæg«, hvor en ny liste skal kunne føje oplysninger til personer, siden allerede kender. Databasen kan nu regne en kontrolsum
