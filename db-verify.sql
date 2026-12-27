@@ -17942,8 +17942,8 @@ DO $verify_tillaeg_kerne$
 DECLARE v_r record; v_oid oid; v_antal integer:=0; v_ops text[]; v_fejl text;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','eb1aed4d1396cd58f0ae38f6048917b4','v',true,'search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_tillaeg_afslut(uuid)','ce78b0dd6dd8603f86a691d5c54e20ab','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','88522841b7dc4161c5bcfdaf0480f602','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_tillaeg_afslut(uuid)','77c37194cff4278efc7b0ae7a19176ed','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_tillaeg_status(uuid,jsonb)','89bc869a183c740e11bd3273540e3c04','s',true,'search_path=pg_catalog, public, private, TimeZone=UTC, jit=off','authenticated'),
     ('private.lock_reimport_writer(bigint,text)','36f2b18f21e27c6238be3bc2f1206a2f','v',true,'search_path=pg_catalog',''),
     ('private.tillaeg_udgivelse_vagt()','0d618ee1899ca0e6273a7a608d09ce77','v',true,'search_path=pg_catalog, public, private',''),

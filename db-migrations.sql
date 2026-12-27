@@ -93346,7 +93346,7 @@ BEGIN
   IF current_setting('transaction_isolation')<>'read committed' OR coalesce(current_setting('app.creation_import_batch',true),'')<>''
      OR coalesce(current_setting('app.change_set_id',true),'')<>'' OR pg_current_xact_id_if_assigned() IS NOT NULL
      OR EXISTS (SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
-       WHERE l.pid=pg_backend_pid() AND l.granted AND l.locktype='relation' AND l.mode<>'AccessShareLock'
+       WHERE l.pid=pg_backend_pid() AND l.granted AND l.locktype='relation'
          AND c.relnamespace='public'::regnamespace AND c.relname='change_set') THEN
     RAISE EXCEPTION 'TILLAEG_ARGUMENT_UVENTET';
   END IF;
@@ -93661,6 +93661,8 @@ BEGIN
         AND f.id=private.person_visnings_fakt(f.subjekt_id,'titel')
     ) INTO v_fejl,v_antal,v_titelkort;
     IF v_fejl IS NOT NULL THEN RAISE EXCEPTION '%',v_fejl; END IF;
+    -- En udgivelse skal altid kunne fortrydes: målet for fortrydelsen skal dække alt, importen har skrevet.
+    PERFORM private.tillaeg_fortryd_maal(p_import_id);
     v_floruit:=private.tillaeg_floruit_personer(p_import_id);
   ELSE
     v_floruit:=ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(v_bevis.visning->'floruit') e);

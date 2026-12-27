@@ -661,8 +661,8 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
 
 **Genkontrol af 5b**
 
-- `red_tillaeg_laas` er første skrivende kald i en ny READ COMMITTED-transaktion. En tildelt xid eller en stærkere
-  lås end AccessShare på `change_set` giver `TILLAEG_ARGUMENT_UVENTET`. Forberedelse og udstedelse af eventuelle
+- `red_tillaeg_laas` er første kald i en ny READ COMMITTED-transaktion. En tildelt xid eller enhver lås på `change_set`,
+  også fra en ren læsning, giver `TILLAEG_ARGUMENT_UVENTET`. Forberedelse og udstedelse af eventuelle
   forhåndsautorisationer afsluttes i egne transaktioner. Ved udgivelse giver eksisterende egne `slettes`-rækker i den
   aktuelle kørsel `TILLAEG_ALLEREDE_SKREVET`. Dispatch kræver samme transaktions udgivelsesbevis, også ved replay.
 - Optaget lås giver `TILLAEG_LAAS_OPTAGET` med SQLSTATE `55P03` og et fast låsetrin. Programmet ruller hele
@@ -676,7 +676,8 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
   værdier er fortsat spærret for tillæg. Gæstereglen accepterer også `gregoriansk` og `juliansk`. Tillæggets
   vielses- og skilsmissepåstande kræver NULL i `calendar`.
 - Fortrydelsens mål medtager egne familier og rækkerne bag egne påstande, også relationsendepunkter, når relationen
-  omfattes af kontrolsummen. Manglende dækning giver `TILLAEG_FORTRYD_MAAL_MANGLER`. Ren forberedelse uden et
+  omfattes af kontrolsummen. Manglende dækning giver `TILLAEG_FORTRYD_MAAL_MANGLER`,
+  også ved udgivelsen, så et tillæg, der ikke kan fortrydes, aldrig udgives. Ren forberedelse uden et
   offentligt mål kan stadig fortrydes. Relationstrin skal udvide afslutningens mål-, påstands- og citationskontrol.
 - Statusvagten ser på både den gamle og den nye profil ved en ændring og på den nye ved INSERT. `forberedt` kan
   fortsat oprettes. Rettighedsfilen kan køre inden 5b, så opgraderingen prøver den også på den tidligere base.
