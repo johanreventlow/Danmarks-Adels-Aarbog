@@ -927,8 +927,9 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
     if erklaeringer or "erklaeringer" in aktuelt:
         # Erklæringerne er ikke svar: den, der svarede, skal have set dem i mindst ét af arkene.
         _krav(erklaeringer and _sha(erklaeringer) == aktuelt.get("erklaeringer", {}).get("sha256"), "ARK_ERKLAERINGER_AFVIGER", "erklæringerne er ikke det aktuelle arks")
-        vist_som = lambda ark: {x: v for x, v in (ark.get("erklaeringer") or {}).items() if x != "sha256"}  # noqa: E731
-        _krav(any(vist_som(ark) == vist_som(aktuelt) for ark, _ in runder), "ARK_ERKLAERINGER_IKKE_VIST", "intet af de besvarede ark viser disse erklæringer")
+        ens = lambda ark, sum_: sum_ in aktuelt["erklaeringer"] and all((ark.get("erklaeringer") or {}).get(x) == aktuelt["erklaeringer"][x] for x in ("linjer", sum_))  # noqa: E731
+        # Samme base, også med et ark fra før summen på tværs fandtes, eller samme erklæringer i en anden base.
+        _krav(any(ens(ark, "sha256") or ens(ark, "paa_tvaers_sha256") for ark, _ in runder), "ARK_ERKLAERINGER_IKKE_VIST", "intet af de besvarede ark viser disse erklæringer")
         for e in erklaeringer:
             tilfoej({"record_key": e["record_key"], "praedikat": e["praedikat"], "klasse": "disposition"}, e["valg"],
                     input_sha256(kg.KORT_ART, {"art": e["praedikat"], "noegle": e["record_key"]}), e["begrundelse"])

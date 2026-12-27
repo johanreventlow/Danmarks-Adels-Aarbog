@@ -526,6 +526,10 @@ def test_en_erklaeret_vielse_er_set_ogsaa_i_en_anden_base():
     def brug(fra, til, **valg):
         return ka.pakke_af_svar([(fra[0], tk.svarfil(fra[0], tk.alle(fra[0]), tk.GRP(fra[0])))], aktuelt=til[0], erklaeringer=til[1], **valg)[0]
     proeve, rigtig = base("proeve"), base("rigtig")
+    gammelt = {**proeve[0], "erklaeringer": {k: v for k, v in proeve[0]["erklaeringer"].items() if k != "paa_tvaers_sha256"}}   # besvaret, før summen fandtes
+    assert brug((gammelt, None), proeve)
+    with pytest.raises(ka.ArkFejl, match="ARK_ERKLAERINGER_IKKE_VIST"):
+        brug((gammelt, None), rigtig)
     assert proeve[0]["erklaeringer"]["sha256"] != rigtig[0]["erklaeringer"]["sha256"]
     assert [a["noegle"]["record_key"] for a in brug(proeve, rigtig)["afgoerelser"] if a["valg"] == "uden_navn"] == ["rigtig#" + "a" * 64]
     # andre ord, eller to ens vielser hos samme person: arket siger det samme, men det er ikke set
