@@ -143,9 +143,11 @@ Sætter de seks gamle funktioner og den gamle regel tilbage og fjerner de fem ny
 zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding fortryd-ddl --jeg-mener-det
 ```
 
-Den låser begge regeltabeller helt og **venter op til 2 sekunder på låsen** (udrulningen venter 300 ms), så læsere kan komme til at vente så længe.
+Den låser begge regeltabeller helt og venter højst 300 ms på låsen ad gangen, som udrulningen; er den optaget, prøver scriptet igen (`ANTAL fortryd_ddl_forsoeg`).
+Køres SQL-filen uden scriptet, skal det ske i én transaktion (`psql -1 -f …`).
 Den nægter, og intet er ændret, med:
 
+- `TB_FORTRYD_TRANSAKTION`: filen blev kørt uden `-1`; intet er ændret.
 - `TB_FORTRYD_KERNE`: blokken `tillaeg-kerne` findes; rul den tilbage først.
 - `TB_FORTRYD_BRUGT`: en binding bruger en af de tre nye regler. Vejen frem er en rettelse.
 - `TB_FORTRYD_DRIFT`: en senere ændring har rørt en funktion eller en regel.

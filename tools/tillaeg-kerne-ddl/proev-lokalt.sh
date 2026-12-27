@@ -115,10 +115,12 @@ vis '^MAAL'
 # Efterkontrollen for tillaeg-status går samme vej gennem scriptet som før.
 koer 0 'OK efter: ' tillaeg-status --efter
 vis '^MAAL tilstand'
-koer 0 'OK fortryd-ddl: ' tillaeg-binding fortryd-ddl --jeg-mener-det
+q "$base" -c 'BEGIN' -c 'SELECT count(*) FROM private.interpretation_promotion_rule' -c 'SELECT pg_sleep(3)' -c 'COMMIT' > "$mappe/laeser2.txt" & sleep 0.5
+koer 0 'OK fortryd-ddl: ' tillaeg-binding fortryd-ddl --jeg-mener-det; wait
 vis '^(MAAL|ANTAL (fortryd|laas))'
+! grep -qx 'ANTAL fortryd_ddl_forsoeg 1' "$mappe/ud-$n.txt" && grep -qx 'ANTAL fortryd_ddl_forsoeg [2-9]' "$mappe/ud-$n.txt" || fail "tilbagerulningen prøvede ikke igen, mens en læser holdt låsen"
 ens "$mappe/kat-foer" "tilbagerulningen"
 koer 0 'OK foer: ' tillaeg-binding --foer
-echo "OK 3 udrulning mens en læser holder låsen, genkørsel, efterkontrol og tilbagerulning"
+echo "OK 3 udrulning og tilbagerulning mens en læser holder låsen, genkørsel og efterkontrol"
 echo "Baserne bevares: $base og ${base}_gp_*"
 echo "OK proev-lokalt"

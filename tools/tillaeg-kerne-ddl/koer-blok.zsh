@@ -42,7 +42,7 @@ SHA_MAAL=7039805cc60aed3d80210f25f0a3e33485a522d97e8f33e9f3f13570587264ed
 # Blokken tillaeg-binding.
 SHA_BINDING_BLOK=8b3b9d611425c23caa1cd076ca8194623400fa0ced3c32031853fe16f84be607
 SHA_BINDING_FOER=c79008cd2da68fce44e3471db5e3ea1eff19517bdc7204a74968cb66f7895336
-SHA_BINDING_FORTRYD=8b8df0ed813d6e1b218cda053ba527c961a172c5518099657878f08165207fcd
+SHA_BINDING_FORTRYD=da1c8764a50bae094d29517e9975d25f0f582d257179c6476ddbad691e5cc2ae
 SHA_BINDING_ENHED=c32d755746a4d9c45eeaaeeddabd57e1ced0b01d5eb63012db4656692f0b76c3
 SHA_BINDING_MAAL=6f55a5f380f354f0a51783ed12d8731c2eb2bab385176ad9468bf559a4ec3261
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
@@ -137,6 +137,8 @@ cp $REPO/$F_MAAL $T/maal.sql
 for par in blok:$SHA_BLOK foer:$SHA_FOER fortryd:$SHA_FORTRYD enhed:$SHA_ENHED maal:$SHA_MAAL; do
   [[ "$(sha $T/${par%%:*}.sql)" == ${par#*:} ]] || stop TILLAEG_SHA "${par%%:*} har sha256 $(sha $T/${par%%:*}.sql), godkendt ${par#*:}; intet kørt"
 done
+# Tilbagerulningen lægges ind i én -c-besked, og der virker psql's egne \-kommandoer ikke; transaktionen og stop ved fejl står scriptet selv for.
+grep -v '^\\set ' $T/fortryd.sql > $T/fortryd-ind.sql
 print "OK sha: blok ${SHA_BLOK[1,12]}, foer ${SHA_FOER[1,12]}, fortryd ${SHA_FORTRYD[1,12]}, enhed ${SHA_ENHED[1,12]}, maal ${SHA_MAAL[1,12]}; checkout $(cd $REPO && git rev-parse HEAD 2> /dev/null || print ukendt)"
 
 if [[ $TILSTAND == toerloeb ]]; then
@@ -295,7 +297,7 @@ rul_tilbage() {  # <navn>: tilbagerulningen, og at blokken er væk, i én transa
   AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key IN ('person-occupation-v1', 'event-marriage-v1', 'event-divorce-v1'))
   AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'private.interpretation_promotion_rule'::regclass AND strpos(pg_get_constraintdef(oid), 'family_event') > 0);" > $T/fortryd-vaek.sql
   fi
-  med_laase fortryd $T/fortryd.sql $T/fortryd-vaek.sql
+  med_laase fortryd $T/fortryd-ind.sql $T/fortryd-vaek.sql
   transaktion $1
   grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop TILLAEG_OK_MANGLER "blokken er der stadig efter $1"
 }

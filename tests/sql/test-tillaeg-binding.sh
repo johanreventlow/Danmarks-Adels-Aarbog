@@ -3,7 +3,8 @@
 #   bash tests/sql/test-tillaeg-binding.sh <databasenavn>
 # 1) Prøven er grøn på en frisk base af schema.sql. 2) Tilbagerulningen (docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql) fjerner alt, kan
 #    køres igen, og så er prøven og verify-enheden røde. 3) Blokken fra db-migrations.sql giver den friske bases katalog og regler tilbage; anden kørsel
-#    låser intet. 4) Tilbagerulningen nægter, når en binding bruger en af reglerne, og når en senere blok har ændret noget.
+#    låser intet. 4) Tilbagerulningen nægter, når en binding bruger en af reglerne, og når en senere blok har ændret noget. 5) Uden transaktion
+#    ændrer den intet.
 # Prøven bygger ikke prods skema; det gør udrulningens egen opgraderingstest. Basen bevares til inspektion.
 set -euo pipefail
 name=${1:?databasenavn}
@@ -77,4 +78,32 @@ roed "tilbagerulning med en binding" TB_FORTRYD_BRUGT -c BEGIN -c "SET LOCAL ses
       VALUES (gen_random_uuid(),'event-marriage-v1',1,'assertion',-1,'{\"proeve\":1}',gen_random_uuid(),'proeve')" -f "$fortryd"
 katalog slut; ens blok slut "en afvist tilbagerulning ændrede noget"
 echo "OK 4 tilbagerulningen nægter, når blokken er i brug eller ændret"
+
+# 5) Filen køres, som en operatør kunne skrive kommandoen: uden -1 og uden ON_ERROR_STOP. Intet må ændres, hverken funktionskroppe eller andet.
+aftryk() {
+  katalog_i="$1"
+  { psql -X -q -At -v ON_ERROR_STOP=1 -d "$katalog_i" -c "SELECT p.oid::regprocedure||' '||md5(p.prosrc) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+       WHERE n.nspname IN ('public','private') ORDER BY 1" -c "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='private.interpretation_promotion_rule'::regclass ORDER BY 1" \
+      -c "SELECT to_jsonb(r)::text FROM private.interpretation_promotion_rule r ORDER BY rule_key,rule_version" \
+      -c "SELECT tgrelid::regclass||' '||tgname||' '||tgenabled::text FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1"; } | shasum -a 256
+}
+urort() {  # <base> <kode> <hvad> <psql-argumenter>
+  local foer efter out
+  foer=$(aftryk "$1")
+  out=$(psql -X -d "$1" "${@:4}" -f "$fortryd" 2>&1) || true
+  efter=$(aftryk "$1")
+  [ "$foer" = "$efter" ] || fail "$3 ændrede databasen"
+  grep -qF "$2" <<<"$out" || { tail -5 <<<"$out" >&2; fail "$3 gav ikke $2"; }
+}
+urort "$name" TB_FORTRYD_TRANSAKTION "en ubrugt blok, filen uden transaktion"
+urort "$name" TB_FORTRYD_TRANSAKTION "en ubrugt blok, ON_ERROR_STOP uden transaktion" -v ON_ERROR_STOP=1
+brugt="${name}_brugt"
+createdb -T "$name" "$brugt"
+psql -X -q -v ON_ERROR_STOP=1 -d "$brugt" -c "SET session_replication_role = replica" \
+  -c "INSERT INTO private.interpretation_promotion(interpretation_id,rule_key,rule_version,target_type,target_id,evidence,promoted_by,promoted_by_name)
+      VALUES (gen_random_uuid(),'event-marriage-v1',1,'assertion',-1,'{\"proeve\":1}',gen_random_uuid(),'proeve')"
+urort "$brugt" TB_FORTRYD_TRANSAKTION "en brugt regel, psql -f alene"
+urort "$brugt" TB_FORTRYD_TRANSAKTION "en brugt regel, ON_ERROR_STOP uden -1" -v ON_ERROR_STOP=1
+urort "$brugt" TB_FORTRYD_BRUGT "en brugt regel, psql -1 -f" -1
+echo "OK 5 tilbagerulningen ændrer intet uden transaktion eller med en regel i brug, uanset hvordan filen køres"
 echo "OK test-tillaeg-binding"
