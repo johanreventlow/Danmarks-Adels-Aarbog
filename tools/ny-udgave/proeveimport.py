@@ -232,18 +232,19 @@ class Proeve(Bogimport):
         if not (self.hjem / bi.SALT).exists():
             skriv(self.hjem / bi.SALT, secrets.token_hex(32))
         salt = (self.hjem / bi.SALT).read_text()
-        skriv_json(self.hjem / bi.KAN_LEVE, bi.kan_leve_fil(salt, t["levende_poster"]))
-        trin = {n: {k: v for k, v in x.items() if k != "grundlag"} for n, x in maalt.items()}
+        kan_leve = bi.kan_leve_fil(salt, t["levende_poster"])
+        skriv_json(self.hjem / bi.KAN_LEVE, kan_leve)
+        trin = {n: {**{k: v for k, v in x.items() if k != "grundlag"}, "levende": bool(x["levende"])} for n, x in maalt.items()}
         for i, g in enumerate(bi.GRUPPER, 1):   # tallene efter en gruppe er dem før det første trin i en af de næste
-            trin[f"efter {g}"] = {k: next(x[k] for n, x in maalt.items() if n == "udgiv" or bi.gruppe(n) in list(bi.GRUPPER)[i:]) for k in ("foer", "levende")}
+            trin[f"efter {g}"] = {k: next(x[k] for n, x in trin.items() if n == "udgiv" or bi.gruppe(n) in list(bi.GRUPPER)[i:]) for k in ("foer", "levende")}
         facit = {"skema": bi.FACIT_SKEMA, "noegle": self.bog["noegle"], "kode_sha256": bi.kode_sha(self.bogfil), "filer": bi.fil_summer(salt, self.kildestier()),
-                 "funktioner_sha256": funktioner, "trin": trin, "aftalt_tid": {n: int(x) for n, x in (self.o.get("aftalt_tid") or {}).items() if n in maalt}, "sprunget": self.sprunget(), "kan_leve": t["importens_levende"],
+                 "funktioner_sha256": funktioner, "trin": trin, "aftalt_tid": {n: int(x) for n, x in (self.o.get("aftalt_tid") or {}).items() if n in maalt}, "sprunget": self.sprunget(), "kan_leve": kan_leve["sum"],
                  "doedsliste": {n: bi.linjesum(salt, [x for x in doede.splitlines() if x.startswith(n)]) for n in ("s5", "s6")},
                  "navnetraef": bi.traefsummer(salt, fund), "kontrol": kontrol, "uden_navn": bi.listesum(salt, self.uden_navn()),
                  "ikke_par": bi.listesum(salt, laes(self.rod / "ikke-par.json") if (self.rod / "ikke-par.json").exists() else [])}
         sti = bi.facit_sti(self.bogfil)
         skriv_json(sti, facit)
-        print(f"OK facit: {len(maalt)} skrivetrin, {len(facit['filer'])} private filer, {len(doede.splitlines())} på dødslisten, {len(fund)} navnetræf, {t['importens_levende']} kan leve; {sti.name}")
+        print(f"OK facit: {len(maalt)} skrivetrin, {len(facit['filer'])} private filer, {len(doede.splitlines())} på dødslisten, {len(fund)} navnetræf; {sti.name}")
         return sti
 
     def koer_alt(self, facit: bool = False) -> dict:
@@ -265,7 +266,7 @@ class Proeve(Bogimport):
         krav(t["import"]["status"] in ("skrevet", "publiceret"), "PROEVE_IKKE_SKREVET", f"importens status er {t['import']['status']}")
         tal = self.optaelling()
         print(json.dumps({"status": t["import"]["status"], **tal, "skrevet": {k.removeprefix("INSERT "): v for k, v in sorted(t["skriv"].items()) if k.startswith("INSERT ") and not k.startswith("INSERT private.")},
-                          "kan_leve": t["importens_levende"], "synlige": t["importens_synlige"]}, ensure_ascii=False))
+                          "kan_leve": t["importens_levende"] > 0, "synlige": t["importens_synlige"]}, ensure_ascii=False))
         self.tjek_optaelling(tal)
         tal |= self.forbindelser()
         if facit:

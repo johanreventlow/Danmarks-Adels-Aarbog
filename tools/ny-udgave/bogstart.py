@@ -64,9 +64,9 @@ class Bogstart(Bogimport):
         return (self.kilder / bi.SALT).read_text()
 
     def kan_leve(self) -> list:
-        """Listen over dem, der kan leve, som prøven fandt dem.  Den er bundet med sin egen sum og med antallet i facit."""
+        """Listen over dem, der kan leve, som prøven fandt dem.  Den er bundet med sin sum i facit."""
         x = laes(self.kilder / bi.KAN_LEVE)
-        krav(x == bi.kan_leve_fil(self.salt, x["poster"]) and len(x["poster"]) == self.f["kan_leve"], "IMPSTART_KILDER", "listen over dem, der kan leve, er ikke prøvens")
+        krav(x == bi.kan_leve_fil(self.salt, x["poster"]) and x["sum"] == self.f["kan_leve"], "IMPSTART_KILDER", "listen over dem, der kan leve, er ikke prøvens")
         return x["poster"]
 
     def kildestier(self) -> dict:

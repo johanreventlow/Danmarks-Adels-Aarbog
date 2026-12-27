@@ -48,7 +48,7 @@ af prods base prøves af `tests/sql/test-klassisk-import-upgrade.sh`.
 
 Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen og kræver `--jeg-mener-det`; i prod spørger programmet også ved terminalen.
 
-1. Kør `proeveimport.py … --facit` på en frisk kopi. Facit skal reviewes og committes ved bogfilen. Filen siger ikke, hvem der kan leve;
+1. Kør `proeveimport.py … --facit` på en frisk kopi. Facit skal reviewes og committes ved bogfilen. Filen siger hverken, hvem der kan leve, eller hvor mange;
    listerne med postnøgler ligger i prøvens private kædemappe, og facit har kun deres antal og sum.
 2. `bogstart.py prod klargoer --bog <bogfil> --opsaetning <opsætning> --kopi <kopiens navn>` kopierer kilder og svar til bogens private mappe.
 3. `bogstart.py prod --foer --bog <bogfil>`: kode, kilder, databasens funktioner, sikkerhedskopi, forbindelse og retten til at se basen som gæst og medlem. Læser kun.

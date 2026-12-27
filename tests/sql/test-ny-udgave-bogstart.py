@@ -118,8 +118,9 @@ def proeven(db, h):
     print(proeve(0, "OK facit"))
     tekst = facit.read_text(encoding="utf-8")
     f = json.loads(tekst)
-    krav(f["kontrol"]["kendt_person"] == 1 and f["kontrol"]["uden_navn"] == 1 and f["uden_navn"]["antal"] == f["ikke_par"]["antal"] == 1 and f["kan_leve"] == 1,
+    krav(f["kontrol"]["kendt_person"] == 1 and f["kontrol"]["uden_navn"] == 1 and f["uden_navn"]["antal"] == f["ikke_par"]["antal"] == 1,
          f"bogens særlige tilfælde er ikke med i facit: {f['kontrol']} {f['ikke_par']}")
+    krav(f["kan_leve"] == K.laes(h / bi.KAN_LEVE)["sum"] and {x["levende"] for x in f["trin"].values()} == {True, False}, "facit binder ikke listen over dem, der kan leve, eller har et antal")
     krav(K.JENS not in tekst and "Jens" not in tekst and str(h) not in tekst and db not in tekst, "facit nævner den, der kan leve, stien eller basen")
     private = [x for x in h.rglob("*") if x.is_file() and "log" not in x.parts and x not in (facit, h / "bog.json")]
     lagre = [x for x in private if any(d.startswith("lager-") for d in x.relative_to(h).parts)]

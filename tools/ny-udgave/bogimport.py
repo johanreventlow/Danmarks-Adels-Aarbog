@@ -154,7 +154,7 @@ def listesum(salt: str, raekker: list) -> dict:
 
 
 def kan_leve_fil(salt: str, poster: list) -> dict:
-    """Listen over dem, der kan leve, og dens sum; begge dele bliver i den private mappe."""
+    """Listen over dem, der kan leve, og dens sum.  Listen bliver i den private mappe; facit har kun summen, for også antallet siger noget."""
     return {"poster": sorted(poster), "sum": salt_sha(salt, "\n".join(sorted(poster)).encode())}
 
 
@@ -167,7 +167,7 @@ def traefsummer(salt: str, fund: list) -> list:
     return sorted(salt_sha(salt, json.dumps(x, sort_keys=True).encode()) for x in fund)
 
 
-FACIT_SKEMA = "bog-facit-1"
+FACIT_SKEMA = "bog-facit-2"
 
 
 def facit_sti(bogfil: Path) -> Path:

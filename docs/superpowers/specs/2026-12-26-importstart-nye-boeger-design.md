@@ -86,13 +86,13 @@ Den gentagne prøveimport skriver en facitfil med:
 - summen af koden, bogfilen, opsætningen, kilderne, alle svar og positivlisten
 - summen af alle funktioner i `public` og `private`, som kopien har efter alle bogens databaseændringer
 - antal pr. trin, og hvor længe hvert skrivetrin tog
-- antallet af dem, der kan leve, dødslistens sum og summen af hvert godkendt navnetræf
+- summen med salt af listen over dem, der kan leve (ikke antallet), dødslistens sum og summen af hvert godkendt navnetræf
 - antallet af samme-person-forbindelser og af børn med én og ingen forælder
 - barn, forælder og sum for hver afvigelse, `ikke_par` har svaret på, og postnøgle og grund for hver erklæret vielse uden navn; selve vielsens nøgle er bundet til importens id og dannes igen i prod
 - ægtefæller, der svares som en kendt person eller ikke oprettes: antal og grund. De forklarer forskellen mellem vielser og oprettede ægtefæller, som ellers gør kontrollen rød
 
 Filen rummer ingen navne og ligger i repoet ved bogfilen, så den bliver reviewet. Repoet er offentligt, og en sum over få af bogens postnøgler kan gættes. Listen over dem, der kan leve, ligger derfor kun i
-den private mappe, bundet med en sum med salt, som også kun ligger dér.
+den private mappe; saltet til summen ligger også kun dér.
 
 Er en post sprunget over, eller er en kontrol rød, laves der intet facit. En afvigelse i prod kan ikke godkendes ved terminalen.
 
