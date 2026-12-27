@@ -2051,7 +2051,7 @@ CREATE FUNCTION pg_temp.celler(p_plan jsonb,p_tabel text,p_id text,p_rod text DE
   SELECT string_agg(k,', ' ORDER BY k COLLATE "C") FROM (SELECT (x->>'kolonne')||' '||(x->>'regel') AS k FROM jsonb_array_elements(p_plan) x WHERE x->>'tabel'=p_tabel AND x#>>'{pk,id}'=p_id AND (p_rod IS NULL OR split_part(x->>'kolonne','#',1)=p_rod)) q $$;
 BEGIN;
 DO $t$
-DECLARE v jsonb; v_a bigint; v_f public.narrative%ROWTYPE; v_fra int; v_h bigint; v_saet bigint; v_gl bigint; v_del bigint; v_nabo bigint; v_w bigint; v_m uuid; v_fam bigint; v_krav bigint; v_paa bigint[]; v_i uuid; v_fjern bigint; v_kvit bigint; v_s3 uuid; v_sag uuid;
+DECLARE v jsonb; v_a bigint; v_f public.narrative%ROWTYPE; v_fra int; v_h bigint; v_saet bigint; v_gl bigint; v_del bigint; v_nabo bigint; v_w bigint; v_m uuid; v_fam bigint; v_krav bigint; v_paa bigint[]; v_i uuid; v_fjern bigint; v_kvit bigint; v_s3 uuid; v_sag uuid; v_tillaeg boolean;
   v_sti constant text[]:='{import-godkendelse:bogtekst-liste1,s3_manifester,0,manifest_text}'; v_led constant text:='authorized_elements#'||v_sti::text||' hel';
 BEGIN
   PERFORM set_config('session_replication_role','replica',true);
@@ -2091,7 +2091,9 @@ BEGIN
     SELECT bogtekst_test.id('liste1'),'c3','apply',repeat('1',64),repeat('2',64),repeat('3',64),repeat('4',64),repeat('5',64),repeat('6',64),'x','1','{}',authorized_elements,principal_id,gen_random_uuid(),expires_at FROM private.reimport_authorization WHERE id=v_s3 RETURNING id INTO v_sag;
   -- Af A's to påstande har den ene nu også stamtavlen som kilde.
   SELECT array_agg(DISTINCT p.target_id ORDER BY p.target_id) INTO v_paa FROM private.interpretation_promotion p JOIN private.interpretation i ON i.id=p.interpretation_id WHERE p.target_type='assertion' AND i.source_persona_id IN (bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A'));
-  PERFORM pg_temp.skal('kopierne påstande',cardinality(v_paa)::text,'2');
+  -- Den tredje er tillæggets, når basen har tillægskernen (trin 6 i fixturen). Den er skrevet sidst.
+  v_tillaeg:=EXISTS (SELECT 1 FROM bogtekst_test.ids WHERE navn='binding_faktum');
+  PERFORM pg_temp.skal('kopierne påstande',cardinality(v_paa)::text,CASE WHEN v_tillaeg THEN '3' ELSE '2' END);
   INSERT INTO public.citation(assertion_id,source_id) VALUES (v_paa[1],bogtekst_test.id('stamtavle'));
   PERFORM set_config('session_replication_role','origin',true);
 
@@ -2112,6 +2114,7 @@ BEGIN
   PERFORM pg_temp.skal('kopierne påstand i en urørt post',pg_temp.celler(v,'private.reimport_event',v_fjern::text),'payload#{claims,1} json_hel');
   PERFORM pg_temp.skal('kopierne påstand med umærket kilde',pg_temp.celler(v,'public.assertion',v_paa[1]::text),NULL);
   PERFORM pg_temp.skal('kopierne påstand',pg_temp.celler(v,'public.assertion',v_paa[2]::text),'date_raw hel, vaerdi_tekst hel');
+  IF v_tillaeg THEN PERFORM pg_temp.skal('kopierne tillæggets påstand',pg_temp.celler(v,'public.assertion',v_paa[3]::text),'date_raw hel, vaerdi_tekst hel'); END IF;
   -- Planen kan også udføres på dem med værnene slået til, og ordet er væk i hver af rækkerne.
   PERFORM set_config('request.jwt.claim.sub',bogtekst_test.tekst('redaktoer'),true);
   PERFORM private.bogtekst_laas_raekker(v); PERFORM private.bogtekst_udfoer(v);
@@ -2633,9 +2636,13 @@ END $t$;
 
 -- vindue: de udgivne lister kan ikke længere fortrydes, og grunden står; den fortrudte er som før. Låsene er importprogrammets.
 DO $t$
+DECLARE v_tillaeg boolean;
 BEGIN
   PERFORM pg_temp.skal('vindue',(SELECT (vindue_lukket_at IS NOT NULL)||' '||vindue_lukket_grund FROM private.creation_import WHERE id=bogtekst_test.uid('import_udgivet')),'true bogtekst_daekket');
-  PERFORM pg_temp.skal('vindue svar',(SELECT (res->'bogtekst')-'raekker' FROM svar)::text,'{"importer_lukket": 2}');
+  -- Tillægget (trin 6 i fixturen) er også udgivet, når basen har tillægskernen, og lukkes på samme måde.
+  v_tillaeg:=EXISTS (SELECT 1 FROM bogtekst_test.ids WHERE navn='binding_faktum');
+  PERFORM pg_temp.skal('vindue svar',(SELECT (res->'bogtekst')-'raekker' FROM svar)::text,CASE WHEN v_tillaeg THEN '{"importer_lukket": 3}' ELSE '{"importer_lukket": 2}' END);
+  IF v_tillaeg THEN PERFORM pg_temp.skal('vindue tillægget',(SELECT (vindue_lukket_at IS NOT NULL)||' '||vindue_lukket_grund FROM private.creation_import WHERE id=bogtekst_test.uid('import_faktum')),'true bogtekst_daekket'); END IF;
   PERFORM pg_temp.skal('vindue låse',(SELECT laase FROM svar),'true,true');
   IF EXISTS (SELECT 1 FROM private.bogtekst_tilladelse) OR EXISTS (SELECT 1 FROM private.person_purge_manifest) THEN RAISE EXCEPTION 'TEST_FAILED vindue: tilladelser eller manifest'; END IF;
 END $t$;
