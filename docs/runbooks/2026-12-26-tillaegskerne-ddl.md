@@ -54,6 +54,7 @@ Bagefter:
 | `TILLAEG_STATUS_FOER_AFVIGER` | Databasen er ændret, siden blokken blev prøvet. Intet er ændret | Stop, og vis linjerne |
 | `TILLAEG_RULLET_TILBAGE` | Hele transaktionen er rullet tilbage; linjen `FEJL` ovenover siger hvorfor | Ved `SQLSTATE 55P03` (låsen kom ikke efter 10 forsøg) eller `57014` (en sætning tog over sin grænse): intet er ændret; vent et minut, og kør igen. Ellers stop, og vis linjerne |
 | `TILLAEG_UDFALD_UKENDT` | Forbindelsen røg, eller fejlen kom under eller efter COMMIT, så ændringen kan være gennemført | Kør `--foer`. `OK foer`: intet er lagt på. `TILLAEG_STATUS_FOER_FINDES`: den er lagt på (ved en udrulning: kør `--efter`; ved en tilbagerulning: kør den igen) |
+| `TILLAEG_GP_ROLLER` | Den lokale PostgreSQL mangler en af rollerne `anon`, `authenticated`, `service_role` og `postgres`. Prod er ikke rørt | Opret den, der mangler, med `createuser --no-login <navn>`, og kør generalprøven igen |
 | `TILLAEG_SHA`, `TILLAEG_UDTRAEK` | Filerne er ikke dem, der blev godkendt. Intet er kørt | Stop |
 | `TILLAEG_STATUS_FORTRYD_KERNE` | Kernen (opgave 5b) er lagt på og bruger funktionen. Intet er ændret | Rul blokken `tillaeg-kerne` tilbage først |
 

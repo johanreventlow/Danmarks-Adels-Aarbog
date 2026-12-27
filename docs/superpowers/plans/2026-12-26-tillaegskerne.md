@@ -800,6 +800,8 @@ kræver lokal socket og ryddede `PG*`.
    kun børnenes medlemsrækker, ikke deres navne. Har en redaktør imens navngivet et navnløst barn, ville det samme barn ellers blive oprettet to gange.
 10. **Nye personer:** dubletsøgningen gentages af trinnet, når personen skrives. For en person uden familiebånd kan summen ikke se, at nogen har oprettet den
     samme imens. Medlemskab af linje og slægt vurderes også igen dér; de er ikke med i summen.
+11. **Den, en person er genkendt på:** ægtefællen, forælderen, barnet, godset, organisationen eller stedet skal selv stå i `p_maal`. Kontrolsummen ser ellers kun
+    rækken imellem dem, ikke en rettelse af den andens navn.
 
 ## Afgjort af projektejeren
 

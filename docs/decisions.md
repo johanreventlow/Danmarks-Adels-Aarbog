@@ -12,6 +12,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   slægts- og linjemedlemskaber og stedernes andre navne. Heller ikke billeder og et steds koordinater (med kilde, sikkerhed og QID, som skrives i samme
   ombæring): et tillæg bruger dem ikke, og et nyt foto skal ikke stoppe en udgivelse. Prøverne `tilstand_tabeller` og `tilstand_kolonner` har grundene; den
   første bliver rød, når der kommer en ny tabel, og en ny kolonne tæller med af sig selv.
+- **En nærtstående, der ikke selv er i målet,** er kun med som række i familien. En rettelse af ægtefællens, forældrenes eller børnenes eget navn eller
+  `levende` ændrer ikke summen; det gør navnet på et gods, en organisation eller et sted, som personens rækker peger på, heller ikke. Nævner målet familien,
+  er ægtefællerne med. Et ark, der genkender en person på en anden, skal derfor nævne den anden i målet (krav 11 til B4 i byggeplanen).
 - **Forhold mellem to organisationer eller to steder** er heller ikke med. Alle faste roller har andre parter (godser, personer, våben, billeder), og ingen
   funktion eller skærm laver dem. Databasen forbyder dem ikke: en fri rolle skrevet direkte med `red_relation` ses altså ikke i summen.
 - **Fravalgt:** `private.reimport_canonical_json_sha256`. Den sorterer nøgler efter basens egen sortering, og arket laves på en kopi, der kan sortere anderledes end prod.
