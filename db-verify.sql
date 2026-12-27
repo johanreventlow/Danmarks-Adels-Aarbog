@@ -16069,7 +16069,7 @@ BEGIN
     ('public.red_apply_reimport_koen_rule(uuid,text,jsonb)','6297dc21adb7e456bf8b2c0363108612','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('public.red_set_koen(bigint,text)','580ef2582b4ff78394130236dd20e24d','search_path=public','authenticated'),
     ('private.aegteskab_markoerer(text)','6b500b650a8d0692fcf5735efce6e20f','search_path=pg_catalog',NULL),
-    ('private.import_daekning(uuid)','a03ab134916a74c563f5525078868bb0','search_path=pg_catalog, public, private',NULL),
+    ('private.import_daekning(uuid)',CASE WHEN to_regprocedure('private.tillaeg_daekning(uuid)') IS NULL THEN 'a03ab134916a74c563f5525078868bb0' ELSE 'd997860c36ba509c1e6b296b57875950' END,'search_path=pg_catalog, public, private',NULL),
     ('public.red_import_daekning(uuid)','ca6688ebcee6614e3bbddb9c3b149a14','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)','7e5bdac9be550bcbb3d2af779c4ce1f3','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- red_apply_reimport_spouse_create pinnes i enheden import-l1b-rester, der har overskrevet kroppen (vagten mod disponerede vielser).
@@ -17787,7 +17787,7 @@ BEGIN
     ('private.foraelder_vielser(uuid,uuid,text)','cb47560d443c83da32043b2bdfd9deff','search_path=pg_catalog, private',true,false),
     ('private.foraeldre_par_vaerdi_ok(jsonb)','afea33e620ebe2e1e82b7e97a0a13786','search_path=pg_catalog',true,false),
     ('private.i_aaben_parentes(text)','09f4a988f1b5e6a3dea1da5d9bdeb1b1','search_path=pg_catalog',false,false),
-    ('private.import_daekning(uuid)','a03ab134916a74c563f5525078868bb0','search_path=pg_catalog, public, private',true,false),
+    ('private.import_daekning(uuid)',CASE WHEN to_regprocedure('private.tillaeg_daekning(uuid)') IS NULL THEN 'a03ab134916a74c563f5525078868bb0' ELSE 'd997860c36ba509c1e6b296b57875950' END,'search_path=pg_catalog, public, private',true,false),
     ('private.import_doedskort_ok(uuid,jsonb,boolean)','5463a59e4d29f633a37f068d88b611de','search_path=pg_catalog, private',true,false),
     ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','aaf728dc7277a16a10853b8b5018ae68','search_path=pg_catalog, public, private',true,false),
     ('private.import_har_profilvalg(uuid,text[])','6fc8a928b0c4b4daf1ff90888e3e9fff','search_path=pg_catalog, private',true,false),
@@ -17852,7 +17852,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('private.relation_persona_profile','relation_persona_profile_vielsesform',$def$CHECK ((vielsesform = ANY (ARRAY['moderne'::text, 'klassisk'::text])))$def$),
     -- SYNK klassisk regler
-    ('private.creation_import_disposition','creation_import_disposition_art_check',$def$CHECK ((art = ANY (ARRAY['slaegt'::text, 'identitet'::text, 'hovedpost'::text, 'aegteskab'::text, 'prod_person'::text, 'uden_familie'::text, 'foraeldre_par'::text, 'doedsgrundlag'::text, 'vielse_konfidens'::text, 'samme_person'::text])))$def$),
+    ('private.creation_import_disposition','creation_import_disposition_art_check',CASE WHEN to_regprocedure('private.tillaeg_daekning(uuid)') IS NULL THEN $def$CHECK ((art = ANY (ARRAY['slaegt'::text, 'identitet'::text, 'hovedpost'::text, 'aegteskab'::text, 'prod_person'::text, 'uden_familie'::text, 'foraeldre_par'::text, 'doedsgrundlag'::text, 'vielse_konfidens'::text, 'samme_person'::text])))$def$ ELSE $def$CHECK ((art = ANY (ARRAY['slaegt'::text, 'identitet'::text, 'hovedpost'::text, 'aegteskab'::text, 'prod_person'::text, 'uden_familie'::text, 'foraeldre_par'::text, 'doedsgrundlag'::text, 'vielse_konfidens'::text, 'samme_person'::text, 'forslag'::text])))$def$ END),
     ('private.creation_import_disposition','creation_import_disposition_check',$def$CHECK (((person_id IS NULL) OR (art = ANY (ARRAY['identitet'::text, 'prod_person'::text, 'samme_person'::text]))))$def$),
     ('private.reimport_event','reimport_event_operation_check',$def$CHECK ((operation = ANY ('{activation,canonical_delta,clause_evidence,clause_revision,fact_create,family_create,family_marriage,header_evidence,identity_rule,import_activate,import_godkendelse,import_hide,import_reverse,interpretation_accept,interpretation_proposal,koen_rule,legacy_migration,membership_create,person_create,person_from_persona,publication_identity,publication_persona,record_persona,record_persona_create,record_placement,relation_disposition,relation_person_create,relation_persona,reversal,samme_som,source_evidence,source_text_revision,spouse_create,spouse_name,structure_create,tillaeg}'::text[])))$def$)
     -- SYNK SLUT klassisk regler
@@ -17935,7 +17935,7 @@ $verify_tillaeg_binding$;
 -- END-VERIFY tillaeg-binding
 
 -- BEGIN-VERIFY tillaeg-kerne
--- ===== #883 opgave 4 og 5b: importart, lås, bevis og afslutning =====
+-- ===== #883: importart, lås, bevis, afslutning og tillægstrin =====
 -- Læser kun. De nye og de ændrede funktioner findes i præcis én form med den endelige krop og kan kun kaldes af rollen i sidste kolonne; hver
 -- operation i reimport_event har en stillingtagen, og hver linje i dispatchtabellen har den rigtige form. Adfærd: tests/sql/test-tillaeg-kerne.sql (art).
 DO $verify_tillaeg_kerne$
@@ -17961,7 +17961,7 @@ BEGIN
     ('private.person_purge_undtagelser()','0f82ac258fdbf55e4663df7861cf4bd5','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_steder()','cc361edb79565b6735abe8c175376881','i',true,'search_path=pg_catalog, public, private',''),
     ('private.import_tillaeg_config(uuid)','87b5ea2121a3f0d00d8853d9f17732d7','s',true,'search_path=pg_catalog, private',''),
-    ('public.red_apply_reimport_tillaeg(uuid,text,jsonb)','214c42aa65d036972471f4e1e523bf0f','v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_apply_reimport_tillaeg(uuid,text,jsonb)','1c3d3362f2965b95281bfe9567d4c007','v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('private.tillaeg_config_ok(jsonb)','8c8c7cd0200d86e11ae6b15e93f33514','i',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_forudsaetning(uuid)','5c2b65168029684bdb2aefa878b63897','v',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_element_led(text)','56700de91c597f0e187d9f1224546c78','i',false,'search_path=pg_catalog',''),
@@ -17972,7 +17972,13 @@ BEGIN
     ('private.tillaeg_kraev_operationer(uuid,jsonb)','813a543e06a14951d07d29cd41ded68f','v',true,'search_path=pg_catalog, private',''),
     ('private.tillaeg_operationer()','71e64e99035b384d09a1988ea792b49f','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_praedikater()','e1693865910696c6d8146d2bb8d563da','i',false,'search_path=pg_catalog',''),
-    ('private.tillaeg_trin()','c86887b060d80a1d2d08ce5868332c5e','s',false,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_grunde()','f75fdb9202722d0008c87bfbea492af6','i',false,'search_path=pg_catalog',''),
+    ('private.tillaeg_forslag(bigint,uuid[],uuid)','cb94c94153fd2ba3dbb8fa6b248c68ed','s',true,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)','49a67bd343f8dfdad3735d95314332ce','v',false,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)','54fbee54dbb8716f8c3d2d02d5fbb780','v',false,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_daekning(uuid)','50ab0eda2f55025d8dbe2c2cca1afa07','s',true,'search_path=pg_catalog, private',''),
+    ('private.import_daekning(uuid)','d997860c36ba509c1e6b296b57875950','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_trin()','008a611ec730fb5182c25ad4783a1487','s',false,'search_path=pg_catalog, private',''),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','31120acbb661252df762c67e48cc78b7','v',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_element_noegler(text,jsonb)','6002b5600597bde1a8a95af2055b9ac6','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_faste_ord()','369242990aacdc6b09376babd8f0da36','s',true,'search_path=pg_catalog, public, private',''),
@@ -18027,6 +18033,11 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-kerne — en godkendelsessum afviger';
     END IF;
   END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.creation_import_disposition'::regclass
+    AND conname='creation_import_disposition_art_check' AND convalidated
+    AND pg_get_constraintdef(oid) LIKE ALL (ARRAY['%forslag%','%vielse_konfidens%','%samme_person%'])) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-kerne — dispositionsarterne afviger';
+  END IF;
   -- En ny operation skal have en linje i private.tillaeg_operationer: må den bruges i et tillæg?
   SELECT string_to_array(substring(pg_get_constraintdef(c.oid) FROM '\{([a-z_,]+)\}'),',') INTO v_ops FROM pg_constraint c
    WHERE c.conrelid='private.reimport_event'::regclass AND c.conname='reimport_event_operation_check' AND c.convalidated;

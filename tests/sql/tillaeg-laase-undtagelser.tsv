@@ -149,3 +149,6 @@
 2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	story	NO KEY UPDATE	følger haendelse (ON DELETE SET NULL)
 2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	story	NO KEY UPDATE	følger relation (ON DELETE SET NULL)
 2	red_apply_reimport_import_reverse	red_apply_reimport_import_reverse	slaegt	NO KEY UPDATE	id=r.id AND status IS DISTINCT FROM v_status
+
+# Accept indsætter i interpretation_observation. Triggerens narrative-lås ligger alene i haendelse-grenen.
+2	private.tillaeg_trin_accept	private.bogtekst_vaern_indsaet (trigger)	narrative	KEY SHARE	n.id=NEW.narrative_id

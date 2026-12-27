@@ -4,7 +4,7 @@
 # 1) To baser med samme data, men hver sin sortering (serverens egen og ICU på dansk), skal give samme kontrolsum: et ark laves på en kopi
 #    og efterprøves i prod. 2) Gruppen udsnit i begge og i en tredje base med C: ordgrænserne må ikke afhænge af sorteringen. 3) De øvrige grupper i
 #    test-tillaeg-kerne.sql på den første base. Udgivelse bruger en fjerde base, så to forbindelser kan se fixturen.
-# Baserne bevares til inspektion: <præfiks>_libc · <præfiks>_icu · <præfiks>_c · <præfiks>_u.
+# Baserne bevares til inspektion: <præfiks>_libc · <præfiks>_icu · <præfiks>_c · <præfiks>_u · <præfiks>_g.
 set -euo pipefail
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_KERNE_FAIL: $1" >&2; exit 1; }
@@ -47,4 +47,7 @@ for gruppe in status art; do gruppe_ok "$a" "$gruppe"; done
 u="${name}_u"
 byg "$u"
 gruppe_ok "$u" udgivelse
+g="${name}_g"
+byg "$g"
+gruppe_ok "$g" godkendelse
 echo "OK test-tillaeg-kerne"

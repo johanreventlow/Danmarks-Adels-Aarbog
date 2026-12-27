@@ -536,8 +536,8 @@ DYNAMISK = {
     'private.creation_import_raekke': [], 'private.import_fortryd_beregn': [], 'private.import_vindue_vurder': [],
     # Kontrolsummen over et tillægs grundlag (opgave 5a): SELECT over elleve faste tabelnavne og et opslag, om målets id'er findes, i fem:
     'private.tillaeg_tilstand': [], 'public.red_tillaeg_status': [], 'public.red_tillaeg_laas': [],
-    # Kalder ét trins funktion fra private.tillaeg_trin(), og selve kaldet låser intet. Tabellen er tom (opgave 4). Får den et trin, skal trinnets egne
-    # låse stå her, for metoden kan ikke følge kaldet. Kaldet står i en delransaktion, men en fejl i den rejses altid igen, så en lås slippes ikke:
+    # Kalder ét trins funktion fra private.tillaeg_trin(), og selve kaldet låser intet. Trinnene står som rødder i KALDERE,
+    # for metoden kan ikke følge dispatchens dynamiske kald. Kaldet står i en delransaktion, men en fejl i den rejses altid igen, så en lås slippes ikke:
     'public.red_apply_reimport_tillaeg': [],
     # Kun DDL i engangsovergange, som ingen redaktør og intet trin kalder:
     'private.ensure_reimport_operations': [], 'private.apply_narrative_record_cutover': [],
@@ -1210,7 +1210,8 @@ def omvendte(a, orden):
 
 
 KALDERE = ['private.require_reimport_open_batch', 'private.decide_interpretation_core', 'private.decide_source_persona_identity',
-           'private.lock_identity_people', 'private.validate_interpretation_promotion_items', 'private.import_overgang_laas'] + [
+           'private.lock_identity_people', 'private.validate_interpretation_promotion_items', 'private.import_overgang_laas',
+           'private.tillaeg_trin_godkendelse', 'private.tillaeg_trin_accept'] + [
     'public.red_' + x for x in ('begin_import_batch', 'begin_import_overgang', 'finalize_import_batch', 'import_skrevet')] + [
     'public.red_apply_reimport_' + x for x in ('import_godkendelse', 'interpretation_accept', 'person_from_persona', 'identity_rule',
                                                'fact_create', 'family_marriage', 'import_activate', 'import_hide', 'import_reverse')]

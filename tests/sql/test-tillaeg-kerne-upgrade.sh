@@ -134,6 +134,7 @@ echo "OK 2 enheden er rød på prods base ($PROD_SQL)"
 
 # 3) Blokken låser kun det ventede; blokken to gange; katalog og regler som en frisk base; testene og hele db-verify.
 ventet='private.creation_import ShareRowExclusiveLock
+private.creation_import_disposition AccessExclusiveLock
 private.creation_import_godkendelse AccessExclusiveLock
 private.reimport_event AccessExclusiveLock'
 out=$(laase "$dbp" "$tmp/deploy.sql") && [ "$out" = "$ventet" ] \

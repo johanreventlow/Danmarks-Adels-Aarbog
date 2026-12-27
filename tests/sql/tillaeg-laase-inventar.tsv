@@ -243,6 +243,18 @@
 2	private.require_reimport_open_batch	private.lock_reimport_writer	P4	eksklusiv	-
 2	private.require_reimport_open_batch	private.require_reimport_open_batch	P3	delt	-
 2	private.require_reimport_open_batch	private.require_reimport_open_batch	private.reimport_batch	UPDATE	id=batch_id
+2	private.tillaeg_trin_accept	private.bogtekst_vaern_indsaet (trigger)	narrative	KEY SHARE	n.id=NEW.narrative_id
+2	private.tillaeg_trin_accept	private.decide_interpretation_core	private.extraction_run	KEY SHARE	private.interpretation.extraction_run_id,source_id
+2	private.tillaeg_trin_accept	private.decide_interpretation_core	private.interpretation	KEY SHARE	private.interpretation.supersedes_id
+2	private.tillaeg_trin_accept	private.decide_interpretation_core	private.interpretation	KEY SHARE	private.interpretation_observation.interpretation_id
+2	private.tillaeg_trin_accept	private.decide_interpretation_core	private.interpretation	UPDATE	id=p_interpretation_id
+2	private.tillaeg_trin_accept	private.decide_interpretation_core	private.interpretation_predicate	KEY SHARE	private.interpretation.predicate,interpretation_kind
+2	private.tillaeg_trin_accept	private.decide_interpretation_core	private.source_observation	KEY SHARE	private.interpretation_observation.observation_id
+2	private.tillaeg_trin_accept	private.decide_interpretation_core	private.source_persona	KEY SHARE	private.interpretation.source_persona_id
+2	private.tillaeg_trin_accept	private.decide_interpretation_core	source	KEY SHARE	private.interpretation.source_id
+2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	person	KEY SHARE	private.creation_import_disposition.person_id
+2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	private.creation_import	KEY SHARE	private.creation_import_godkendelse.import_id
+2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	private.creation_import_godkendelse	KEY SHARE	private.creation_import_disposition.import_id,koersel
 2	private.validate_interpretation_promotion_items	private.validate_interpretation_promotion_items	assertion	NO KEY UPDATE	assertion.id=ANY(ARRAY( SELECT (element.item->>'target_id')::bigint FROM jsonb_array_elements(p_items) AS element(item) ))
 2	private.validate_interpretation_promotion_items	private.validate_interpretation_promotion_items	fact	SHARE	fact.id=ANY(ARRAY( SELECT assertion.target_id FROM public.assertion assertion WHERE assertion.id=ANY(ARRAY( SELECT (element.item->>'target_id')::bigint FROM jsonb_array_elements(p_items) AS element(item) )) AND assertion.target_type='fact' ))
 2	private.validate_interpretation_promotion_items	private.validate_interpretation_promotion_items	private.interpretation	UPDATE	interpretation.id=ANY(ARRAY( SELECT current_interpretation.id FROM private.interpretation requested CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation WHERE requested.id=ANY(ARRAY( SELECT (element.item->>'interpretation_id')::uuid FROM jsonb_array_elements(p_items) AS element(item) )) ))

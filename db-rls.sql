@@ -2277,3 +2277,14 @@ BEGIN
     REVOKE ALL ON TABLE private.tillaeg_udgivelse FROM PUBLIC,anon,authenticated,service_role;
   END IF;
 END $rls_tillaeg_udgivelse$;
+
+-- #883: tillægstrin kan kun nås gennem den autoriserede dispatch.
+DO $rls_tillaeg_godkendelse$
+BEGIN
+  IF to_regprocedure('private.tillaeg_daekning(uuid)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_grunde(),private.tillaeg_forslag(bigint,uuid[],uuid),
+      private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb),
+      private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_tillaeg_godkendelse$;

@@ -41575,14 +41575,7 @@ END $tillaeg_kontroller$;
 REVOKE ALL ON FUNCTION private.tillaeg_kontroller(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Dispatchtabellen: trin er navnet i elementet tillaeg:<trin>:<nøgle>, nr er rækkefølgen i et tillæg, og tabeller er de tabeller af klassen slettes, trinnet
--- må indsætte i. Hver funktion er (creation_import, reimport_batch, nøgle, payload) → kvittering (private.tillaeg_kvittering_ok).
--- Tom, til de første trin kommer; db-verify kontrollerer formen på hver linje.
-CREATE OR REPLACE FUNCTION private.tillaeg_trin()
-RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_trin$
-  SELECT NULL::text,NULL::integer,NULL::regprocedure,NULL::text[] WHERE false
-$tillaeg_trin$;
-REVOKE ALL ON FUNCTION private.tillaeg_trin() FROM PUBLIC,anon,authenticated,service_role;
-
+-- må skrive i (slettes og skelet). Hver funktion er (creation_import, reimport_batch, nøgle, payload) → kvittering (private.tillaeg_kvittering_ok).
 -- De ord, et trins kvittering må bruge, som navn på et felt eller som svar: en lukket liste, for kvitteringen gemmes i hændelsen og vises til redaktøren.
 -- Dertil tabellerne, prædikaterne og visningens kolonner. Et nyt trin føjer sine ord til her.
 CREATE OR REPLACE FUNCTION private.tillaeg_kvittering_ord()
@@ -41662,6 +41655,7 @@ BEGIN
           ||CASE WHEN v_regel ~ '^[a-z_][a-z0-9_]{0,62}$' THEN ' regel='||v_regel ELSE '' END;
       END IF;
     END IF;
+    IF v_kode='TILLAEG_NOEGLE_UKENDT' THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
     RAISE EXCEPTION '%',v_kode USING ERRCODE=v_tilstand,DETAIL='element='||p_element_id;
   END;
   -- Trinnet må ikke have flyttet fangsten: ellers ville det næste blive skrevet uden om skrivelisten eller på et andet element.
@@ -43169,6 +43163,347 @@ BEGIN
   );
 END $$;
 
+-- #883 opgave 6: godkendelse, accept og dækning.
+CREATE OR REPLACE FUNCTION private.tillaeg_grunde()
+RETURNS TABLE(grund text) LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_grunde$
+  VALUES ('findes_i_forvejen'),('samme_som_andet_forslag'),('bliver_i_biografien'),
+    ('person_findes_i_forvejen'),('person_ukendt'),('ingen_familie_med_begge'),('ingen_dato_eller_sted'),
+    ('om_en_anden'),('indtastet_i_redaktionen'),('ikke_et_gods'),('intet_embede'),('afvist')
+$tillaeg_grunde$;
+
+-- Godkendelsen dækker oprindelsen. Accept og senere versioner flytter ikke et forslag til en anden pakke.
+CREATE OR REPLACE FUNCTION private.tillaeg_forslag(p_kilde bigint,p_batches uuid[],p_noegle uuid DEFAULT NULL)
+RETURNS TABLE(id uuid,interpretation_key uuid,predicate text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_forslag$
+  WITH noegler AS (
+    SELECT DISTINCT i.interpretation_key
+    FROM private.creation_import_write w
+    JOIN private.interpretation i ON i.id=CASE WHEN w.tabel='private.interpretation' THEN (w.pk->>'id')::uuid ELSE NULL END
+    WHERE w.batch_id=ANY(p_batches) AND w.op='INSERT' AND i.source_id=p_kilde AND i.version=1 AND i.status IN ('proposed','unresolved')
+      AND (p_noegle IS NULL OR i.interpretation_key=p_noegle)
+  )
+  SELECT i.id,i.interpretation_key,i.predicate FROM noegler k
+  CROSS JOIN LATERAL (
+    SELECT v.id,v.interpretation_key,v.predicate FROM private.interpretation v
+    WHERE v.interpretation_key=k.interpretation_key ORDER BY v.version DESC LIMIT 1
+  ) i
+$tillaeg_forslag$;
+
+CREATE OR REPLACE FUNCTION private.tillaeg_trin_godkendelse(
+  p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $tillaeg_trin_godkendelse$
+DECLARE
+  v_bevis private.tillaeg_udgivelse:=private.tillaeg_bevis(p_import.id,'udgiv');
+  v_config jsonb:=private.import_tillaeg_config(p_import.id);
+  v_praedikater text[]:=ARRAY(SELECT jsonb_array_elements_text(v_config->'praedikater'));
+  v_batches uuid[];
+  v_pakke text;
+BEGIN
+  IF p_noegle IS DISTINCT FROM p_import.import_key THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_godkendelse g WHERE g.import_id=p_import.id AND g.koersel=p_import.koersel)
+     OR EXISTS (
+       SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id
+       WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND e.operation='tillaeg'
+     ) THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+
+  IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object'
+     OR p_payload-ARRAY['ark_sha256','tilstand_sha256','afgoerelse_sha256','antal','vielser_i_kilden','personer','dispositioner'] IS DISTINCT FROM '{}'
+     OR jsonb_typeof(p_payload->'antal') IS DISTINCT FROM 'object'
+     OR jsonb_typeof(p_payload->'personer') IS DISTINCT FROM 'array'
+     OR jsonb_typeof(p_payload->'dispositioner') IS DISTINCT FROM 'array'
+     OR (jsonb_typeof(p_payload->'vielser_i_kilden') IS DISTINCT FROM 'null'
+         AND (jsonb_typeof(p_payload->'vielser_i_kilden') IS DISTINCT FROM 'number'
+           OR (p_payload->>'vielser_i_kilden' ~ '^[0-9]+$' AND pg_input_is_valid(p_payload->>'vielser_i_kilden','integer')) IS NOT TRUE))
+     OR EXISTS (
+       SELECT 1 FROM unnest(ARRAY['ark_sha256','tilstand_sha256','afgoerelse_sha256']) k
+       WHERE jsonb_typeof(p_payload->k) IS DISTINCT FROM 'string' OR (p_payload->>k ~ '^[0-9a-f]{64}$') IS NOT TRUE
+     ) THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_PAYLOAD_UGYLDIG'; END IF;
+  IF NOT (p_payload->'antal' ?& v_praedikater)
+     OR EXISTS (
+       SELECT 1 FROM jsonb_each(p_payload->'antal') e
+       WHERE (e.key=ANY(v_praedikater)) IS NOT TRUE OR jsonb_typeof(e.value) IS DISTINCT FROM 'number'
+          OR (e.value::text ~ '^[0-9]+$' AND pg_input_is_valid(e.value::text,'integer')) IS NOT TRUE
+     )
+     OR EXISTS (
+       SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+       WHERE jsonb_typeof(p) IS DISTINCT FROM 'object'
+         OR CASE WHEN jsonb_typeof(p)='object' THEN p-ARRAY['persona_key','person_id'] IS DISTINCT FROM '{}' ELSE true END
+         OR jsonb_typeof(p->'persona_key') IS DISTINCT FROM 'string' OR btrim(p->>'persona_key')=''
+         OR jsonb_typeof(p->'person_id') IS DISTINCT FROM 'number'
+         OR (p->>'person_id' ~ '^-?[0-9]+$' AND pg_input_is_valid(p->>'person_id','bigint')) IS NOT TRUE
+     ) THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_PAYLOAD_UGYLDIG'; END IF;
+  IF p_payload->>'ark_sha256' IS DISTINCT FROM v_bevis.ark_sha256
+     OR p_payload->>'tilstand_sha256' IS DISTINCT FROM v_bevis.tilstand->>'samlet' THEN
+    RAISE EXCEPTION 'TILLAEG_GODKENDELSE_AFVIGER';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+    WHERE NOT EXISTS (SELECT 1 FROM private.source_persona s WHERE s.source_id=p_import.source_id AND s.persona_key=p->>'persona_key')
+  ) THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+      GROUP BY GROUPING SETS ((p->>'persona_key'),((p->>'person_id')::bigint)) HAVING count(*)>1) THEN
+    RAISE EXCEPTION 'TILLAEG_PERSON_DOBBELT';
+  END IF;
+  -- Dispositionens fremmednøgle må kun nå personer, som låsekaldet allerede har låst.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+     WHERE (v_bevis.maal->'personer' @> jsonb_build_array(p->'person_id')) IS NOT TRUE) THEN
+    RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL';
+  END IF;
+
+  IF v_config->>'bogtekst'='ny' THEN
+    SELECT array_agg(b.id ORDER BY b.id),private.reimport_canonical_json_sha256(jsonb_agg(b.manifest_sha256 ORDER BY b.manifest_sha256 COLLATE "C"))
+      INTO v_batches,v_pakke
+    FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+    WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.import_finaliseret
+      AND c.begin_xid IS DISTINCT FROM v_bevis.xid AND b.source_id=p_import.source_id AND b.status='finalized'
+      AND b.expected_counts ? 'interpretation_proposals';
+  ELSE
+    SELECT g.s3_batch_ids,g.s3_pakke_sha256 INTO v_batches,v_pakke
+    FROM private.creation_import i JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+    WHERE i.import_key=v_config->>'grundlag' AND i.source_id=p_import.source_id;
+  END IF;
+  IF coalesce(cardinality(v_batches),0)=0 THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_S3_BATCHSAET'; END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_payload->'dispositioner') d
+    WHERE jsonb_typeof(d) IS DISTINCT FROM 'object'
+       OR CASE WHEN jsonb_typeof(d)='object' THEN d-ARRAY['noegle','praedikat','grund'] IS DISTINCT FROM '{}' ELSE true END
+       OR jsonb_typeof(d->'noegle') IS DISTINCT FROM 'string'
+       OR (d->>'noegle' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}#[0-9a-f]{64}$') IS NOT TRUE
+       OR (d->>'praedikat'=ANY(v_praedikater)) IS NOT TRUE
+       OR NOT EXISTS (SELECT 1 FROM private.tillaeg_grunde() g WHERE g.grund=d->>'grund')
+  ) OR EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_payload->'dispositioner') d GROUP BY d->>'noegle' HAVING count(*)>1
+  ) THEN RAISE EXCEPTION 'TILLAEG_DISPOSITION_UGYLDIG'; END IF;
+  IF EXISTS (
+    WITH forslag AS MATERIALIZED (
+      SELECT f.interpretation_key,f.predicate,private.import_vielse_noegle(f.id) AS noegle
+      FROM private.tillaeg_forslag(p_import.source_id,v_batches) f WHERE f.predicate=ANY(v_praedikater)
+    )
+    SELECT 1 FROM jsonb_array_elements(p_payload->'dispositioner') d
+    WHERE NOT EXISTS (SELECT 1 FROM forslag f WHERE f.interpretation_key=split_part(d->>'noegle','#',1)::uuid
+        AND f.predicate=d->>'praedikat' AND f.noegle=d->>'noegle')
+  ) THEN RAISE EXCEPTION 'TILLAEG_DISPOSITION_UGYLDIG'; END IF;
+
+  INSERT INTO private.creation_import_godkendelse(
+    import_id,koersel,s3_pakke_sha256,afgoerelse_sha256,s3_batch_ids,payload_sha256,ark_sha256,tilstand_sha256)
+  VALUES (p_import.id,p_import.koersel,v_pakke,p_payload->>'afgoerelse_sha256',v_batches,
+    private.reimport_canonical_json_sha256(p_payload),v_bevis.ark_sha256,v_bevis.tilstand->>'samlet');
+  INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+  SELECT p_import.id,p_import.koersel,'identitet',p->>'persona_key','{"grundlag":"kendt_person"}',(p->>'person_id')::bigint,v_pakke,auth.uid()
+  FROM jsonb_array_elements(p_payload->'personer') p
+  UNION ALL
+  SELECT p_import.id,p_import.koersel,'forslag',d->>'noegle',jsonb_build_object('praedikat',d->>'praedikat','grund',d->>'grund'),NULL,v_pakke,auth.uid()
+  FROM jsonb_array_elements(p_payload->'dispositioner') d;
+  RETURN jsonb_build_object('status','skrevet','personer',jsonb_array_length(p_payload->'personer'),
+    'dispositioner',jsonb_array_length(p_payload->'dispositioner'),'afgoerelse_sha256',p_payload->>'afgoerelse_sha256');
+END $tillaeg_trin_godkendelse$;
+
+CREATE OR REPLACE FUNCTION private.tillaeg_trin_accept(
+  p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,private AS $tillaeg_trin_accept$
+DECLARE
+  v_bevis private.tillaeg_udgivelse:=private.tillaeg_bevis(p_import.id,'udgiv');
+  v_config jsonb:=private.import_tillaeg_config(p_import.id);
+  v_forslag private.interpretation%ROWTYPE;
+  v_batches uuid[];
+  v_sha text;
+  v_id uuid;
+BEGIN
+  IF (p_noegle ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  SELECT * INTO v_forslag FROM private.interpretation_current WHERE interpretation_key=p_noegle::uuid;
+  IF NOT FOUND OR v_forslag.source_id IS DISTINCT FROM p_import.source_id THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object' OR p_payload-ARRAY['version','value_sha256'] IS DISTINCT FROM '{}'
+     OR jsonb_typeof(p_payload->'version') IS DISTINCT FROM 'number'
+     OR (p_payload->>'version' ~ '^[1-9][0-9]*$' AND pg_input_is_valid(p_payload->>'version','integer')) IS NOT TRUE
+     OR jsonb_typeof(p_payload->'value_sha256') IS DISTINCT FROM 'string'
+     OR (p_payload->>'value_sha256' ~ '^[0-9a-f]{64}$') IS NOT TRUE THEN
+    RAISE EXCEPTION 'TILLAEG_ACCEPT_PAYLOAD_UGYLDIG';
+  END IF;
+  SELECT g.s3_batch_ids INTO v_batches FROM private.creation_import_godkendelse g
+  WHERE g.import_id=p_import.id AND g.koersel=p_import.koersel;
+  IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+  IF (v_config->'praedikater' ? v_forslag.predicate) IS NOT TRUE
+     OR NOT EXISTS (SELECT 1 FROM private.tillaeg_forslag(p_import.source_id,v_batches,v_forslag.interpretation_key) f WHERE f.id=v_forslag.id) THEN
+    RAISE EXCEPTION 'TILLAEG_FORSLAG_FREMMED';
+  END IF;
+  v_sha:=private.reimport_canonical_json_sha256(v_forslag.value);
+  IF v_forslag.version IS DISTINCT FROM (p_payload->>'version')::integer OR v_sha IS DISTINCT FROM p_payload->>'value_sha256' THEN
+    RAISE EXCEPTION 'TILLAEG_FORSLAG_AENDRET';
+  END IF;
+  CASE v_forslag.status
+    WHEN 'accepted' THEN
+      RETURN jsonb_build_object('status','genbrugt','interpretation_id',v_forslag.id,'version',v_forslag.version,'value_sha256',v_sha);
+    WHEN 'proposed' THEN
+      IF (v_bevis.maal->'fortolkninger' ? p_noegle) IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL'; END IF;
+      v_id:=private.decide_interpretation_core(v_forslag.id,v_forslag.version,'accepted',
+        jsonb_build_object('rule','tillaeg-accept-v1','batch_id',p_batch.id,'value_sha256',v_sha),auth.uid(),auth.uid()::text);
+      RETURN jsonb_build_object('status','accepteret','interpretation_id',v_id,'version',v_forslag.version+1,'value_sha256',v_sha);
+    ELSE RAISE EXCEPTION 'TILLAEG_FORSLAG_AFGJORT';
+  END CASE;
+END $tillaeg_trin_accept$;
+
+CREATE OR REPLACE FUNCTION private.tillaeg_daekning(p_import_id uuid)
+RETURNS TABLE(record_key text,art text,antal integer,daekket integer,hul integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_daekning$
+  WITH imp AS MATERIALIZED (
+    SELECT i.id,i.import_key,i.koersel,i.source_id,c.config
+    FROM private.creation_import i CROSS JOIN LATERAL (SELECT private.import_tillaeg_config(i.id) AS config OFFSET 0) c
+    WHERE i.id=p_import_id AND c.config IS NOT NULL
+  ), godkendt AS MATERIALIZED (
+    SELECT g.*,i.import_key,i.source_id,i.config,
+           a.authorized_elements->e.element_id AS ark
+    FROM imp i JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+    JOIN private.creation_import_batch c ON c.import_id=i.id AND c.koersel=i.koersel
+    JOIN private.reimport_event e ON e.batch_id=c.batch_id AND e.operation='tillaeg'
+      AND e.element_id='tillaeg:godkendelse:'||i.import_key AND e.payload->>'trin'='godkendelse'
+    JOIN private.reimport_batch b ON b.id=e.batch_id
+    JOIN private.reimport_authorization a ON a.id=b.authorization_id
+    WHERE g.payload_sha256=e.payload->>'authorized_payload_sha256'
+      AND g.payload_sha256=private.reimport_canonical_json_sha256(a.authorized_elements->e.element_id)
+  ), ark AS MATERIALIZED (
+    SELECT g.* FROM godkendt g WHERE (SELECT count(*) FROM godkendt)=1
+  ), forslag AS MATERIALIZED (
+    SELECT f.*,private.import_vielse_noegle(f.id) AS noegle
+    FROM ark a CROSS JOIN LATERAL private.tillaeg_forslag(a.source_id,a.s3_batch_ids) f
+    WHERE a.config->'praedikater' ? f.predicate
+  ), binding AS MATERIALIZED (
+    SELECT DISTINCT p.interpretation_id
+    FROM private.tillaeg_egne(p_import_id) w
+    JOIN private.interpretation_promotion p ON p.id=CASE WHEN w.tabel='private.interpretation_promotion' THEN (w.pk->>'id')::uuid ELSE NULL END
+    JOIN forslag f ON f.id=p.interpretation_id
+    WHERE private.assertion_binding_current(p.id)
+  ), status AS (
+    SELECT f.predicate,
+      EXISTS (SELECT 1 FROM binding b WHERE b.interpretation_id=f.id) AS bundet,
+      EXISTS (
+        SELECT 1 FROM ark a JOIN private.creation_import_disposition d ON d.import_id=a.import_id AND d.koersel=a.koersel
+        WHERE d.art='forslag' AND d.noegle=f.noegle AND d.pakke_sha256=a.s3_pakke_sha256
+          AND d.vaerdi->>'praedikat'=f.predicate AND EXISTS (SELECT 1 FROM private.tillaeg_grunde() g WHERE g.grund=d.vaerdi->>'grund')
+      ) AS disponeret
+    FROM forslag f
+  ), optalt AS (
+    SELECT predicate,count(*)::integer AS n,count(*) FILTER (WHERE bundet IS DISTINCT FROM disponeret)::integer AS dak
+    FROM status GROUP BY predicate
+  )
+  SELECT a.import_key,p.predicate,coalesce(o.n,0),coalesce(o.dak,0),
+         greatest(coalesce(o.n-o.dak,0),abs(coalesce(o.n,0)-(a.ark->'antal'->>p.predicate)::integer))
+  FROM ark a CROSS JOIN LATERAL jsonb_array_elements_text(a.config->'praedikater') p(predicate)
+  LEFT JOIN optalt o USING (predicate)
+  UNION ALL
+  SELECT a.import_key,'vielser_i_kilden',coalesce(o.n,0),coalesce(o.dak,0),
+         abs(coalesce(o.n,0)-(a.ark->>'vielser_i_kilden')::integer)
+  FROM ark a LEFT JOIN optalt o ON o.predicate='event.marriage' WHERE a.ark->>'vielser_i_kilden' IS NOT NULL
+  UNION ALL
+  SELECT i.import_key,'forslag',0,0,1 FROM imp i WHERE NOT EXISTS (SELECT 1 FROM forslag)
+$tillaeg_daekning$;
+
+REVOKE ALL ON FUNCTION private.tillaeg_grunde(),private.tillaeg_forslag(bigint,uuid[],uuid),
+  private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb),
+  private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid)
+  FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.tillaeg_trin()
+RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_trin$
+  VALUES
+    ('godkendelse',1,'private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['private.creation_import_godkendelse','private.creation_import_disposition']),
+    ('accept',3,'private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['private.interpretation','private.interpretation_observation'])
+$tillaeg_trin$;
+REVOKE ALL ON FUNCTION private.tillaeg_trin() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.import_daekning(p_import_id uuid)
+RETURNS TABLE(record_key text, art text, antal integer, daekket integer, hul integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+  WITH imp AS (SELECT i.id,i.koersel,i.source_id,private.kildens_vielsesform(i.source_id) AS vielsesform FROM private.creation_import i WHERE i.id=p_import_id AND private.import_tillaeg_config(i.id) IS NULL),
+  recs AS (
+    SELECT sr.id AS record_id,sr.record_key,imp.id AS import_id,imp.koersel
+      FROM imp JOIN private.source_record sr ON sr.source_id=imp.source_id
+     WHERE EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=imp.id AND w.tabel='private.source_record'
+                    AND w.op='INSERT' AND w.pk=jsonb_build_object('id',sr.id))),
+  anker AS (
+    SELECT DISTINCT r.record_id,ac.occurrence_id,occ.occurrence_key
+      FROM recs r JOIN private.source_record_anchor_current ac ON ac.source_record_id=r.record_id AND ac.decision_status='accepted'
+      JOIN private.source_record_occurrence occ ON occ.id=ac.occurrence_id),
+  hoved AS (
+    SELECT r.record_id,r.record_key,
+           (EXISTS (SELECT 1 FROM private.creation_import_disposition d
+                     WHERE d.import_id=r.import_id AND d.koersel=r.koersel AND d.art='hovedpost' AND d.noegle=r.record_key)) AS disp,
+           (EXISTS (SELECT 1 FROM private.creation_import_disposition d
+                     WHERE d.import_id=r.import_id AND d.koersel=r.koersel AND d.art='hovedpost' AND d.noegle=r.record_key
+                       AND d.vaerdi->>'grund'='ikke_oprettet')) AS disp_oprettet,
+           (EXISTS (SELECT 1 FROM anker ak
+                      JOIN private.source_observation o ON o.occurrence_id=ak.occurrence_id
+                       AND (o.observation_kind<>'clause' OR o.id IN (SELECT cc.id FROM private.clause_observation_current cc))
+                      JOIN private.source_mention m ON m.observation_id=o.id
+                      JOIN private.source_persona_mention pm ON pm.mention_id=m.id AND pm.mention_role='primary'
+                      JOIN private.source_persona_identity si ON si.source_persona_id=pm.persona_id AND si.decision_status='accepted'
+                                                             AND si.canonical_person_id IS NOT NULL
+                     WHERE ak.record_id=r.record_id)) AS person
+      FROM recs r),
+  klausul AS (
+    SELECT ak.record_id,ak.occurrence_key,co.id AS klausul_id,CASE WHEN (SELECT imp.vielsesform FROM imp)='klassisk' THEN private.aegteskab_markoerer_klassisk(co.verbatim_text)
+                                                          ELSE private.aegteskab_markoerer(co.verbatim_text) END AS m
+      FROM anker ak JOIN private.clause_observation_current co ON co.occurrence_id=ak.occurrence_id AND co.clause_classification='record_text'),
+  klausul_m AS (SELECT * FROM klausul WHERE m>0),
+  forslag AS (
+    SELECT k.klausul_id,ic.interpretation_key,ic.id AS interpretation_id,i.id AS import_id,i.koersel
+      FROM klausul_m k CROSS JOIN (SELECT id,koersel FROM imp) i
+      JOIN private.interpretation_observation io ON io.observation_id=k.klausul_id AND io.evidence_role='supporting' AND io.ordinal=1
+      JOIN private.interpretation_current ic ON ic.id=io.interpretation_id AND ic.predicate='relation.marriage' AND ic.status<>'rejected'),
+  forslag_dak AS (
+    SELECT f.klausul_id,
+           (EXISTS (SELECT 1 FROM private.interpretation_party_current sp
+                      JOIN private.source_persona_identity si ON si.source_persona_id=sp.source_persona_id
+                                                             AND si.decision_status='accepted' AND si.canonical_person_id IS NOT NULL
+                     WHERE sp.interpretation_key=f.interpretation_key AND sp.party_role='spouse')
+            OR EXISTS (SELECT 1 FROM private.creation_import_udskudt u JOIN private.interpretation iu ON iu.id=u.interpretation_id
+                        WHERE u.import_id=f.import_id AND u.status<>'fjernet' AND iu.interpretation_key=f.interpretation_key)
+            OR EXISTS (SELECT 1 FROM private.creation_import_disposition d
+                        WHERE d.import_id=f.import_id AND d.koersel=f.koersel AND d.art='aegteskab' AND d.vaerdi->>'valg'='disposition'
+                          AND d.noegle=private.import_vielse_noegle(f.interpretation_id))) AS dak
+      FROM forslag f),
+  klausul_dak AS (
+    SELECT km.record_id,km.occurrence_key,km.m,
+           least(km.m,count(*) FILTER (WHERE fd.dak))::integer AS dak,
+           greatest(0,km.m-count(fd.klausul_id))::integer AS frie
+      FROM klausul_m km LEFT JOIN forslag_dak fd ON fd.klausul_id=km.klausul_id
+     GROUP BY km.record_id,km.occurrence_key,km.klausul_id,km.m),
+  post AS (SELECT kd.record_id,sum(kd.m)::integer AS antal,sum(kd.dak)::integer AS base FROM klausul_dak kd GROUP BY kd.record_id),
+  forekomst AS (SELECT kd.record_id,kd.occurrence_key,sum(kd.frie)::integer AS loft FROM klausul_dak kd GROUP BY kd.record_id,kd.occurrence_key),
+  kdisp AS (
+    SELECT fo.record_id,
+           sum(least(CASE WHEN jsonb_typeof(d.vaerdi->'daekker')='number' AND (d.vaerdi->>'daekker') ~ '^[0-9]{1,6}$'
+                          THEN (d.vaerdi->>'daekker')::integer ELSE 0 END,fo.loft))::integer AS daekker
+      FROM forekomst fo JOIN recs r ON r.record_id=fo.record_id
+      JOIN private.creation_import_disposition d ON d.import_id=r.import_id AND d.koersel=r.koersel AND d.art='aegteskab'
+                                                AND d.noegle='klausul:'||fo.occurrence_key AND d.vaerdi->>'valg'='klausul'
+     GROUP BY fo.record_id)
+  SELECT h.record_key,'hovedpost'::text,1,(h.person OR h.disp)::integer,1-(h.person OR h.disp)::integer FROM hoved h
+  UNION ALL
+  SELECT h.record_key,'aegteskab'::text,p.antal,
+         CASE WHEN h.disp_oprettet THEN p.antal ELSE least(p.antal,p.base+coalesce(kd.daekker,0)) END,
+         p.antal-CASE WHEN h.disp_oprettet THEN p.antal ELSE least(p.antal,p.base+coalesce(kd.daekker,0)) END
+    FROM post p JOIN hoved h ON h.record_id=p.record_id LEFT JOIN kdisp kd ON kd.record_id=p.record_id
+  UNION ALL
+  -- C-I6: en ankret post uden nogen gældende record_text-klausul (S1 sprunget eller tom) har ingen ægteskabsrække at tælle; helpostens
+  -- ægteskaber kan derfor ikke dækkes. Fail-closed: ét hul, indtil klausulerne findes. (En post uden ankring står kun som hul på hovedposten.)
+  -- En hovedpostdisposition ikke_oprettet lukker hullet (som ægteskabsrækken): redaktøren har bevidst valgt ikke at oprette posten (N2).
+  SELECT r.record_key,'klausuler'::text,1,h.disp_oprettet::integer,1-h.disp_oprettet::integer FROM recs r JOIN hoved h ON h.record_id=r.record_id
+   WHERE EXISTS (SELECT 1 FROM anker ak WHERE ak.record_id=r.record_id)
+     AND NOT EXISTS (SELECT 1 FROM klausul k WHERE k.record_id=r.record_id)
+  UNION ALL
+  SELECT d.noegle,'samme_person'::text,1,q.n,1-q.n FROM imp JOIN private.creation_import_disposition d ON d.import_id=imp.id AND d.koersel=imp.koersel AND d.art='samme_person'
+    CROSS JOIN LATERAL (SELECT (EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id
+                                   JOIN public.relation r ON r.id=(e.payload#>>'{result_receipt,relation_id}')::bigint AND r.rolle='samme_som'
+                                  WHERE c.import_id=imp.id AND c.koersel=imp.koersel AND e.operation='samme_som' AND e.element_id='samme-som:'||d.noegle))::integer AS n) q
+  UNION ALL
+  SELECT d.* FROM private.tillaeg_daekning(p_import_id) d
+  ORDER BY 1,2
+$$;
+REVOKE ALL ON FUNCTION private.import_daekning(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 -- De eksisterende tabeller låses sidst og kun første gang.
 DO $tillaeg_udgivelse_ddl$
 BEGIN
@@ -43205,3 +43540,17 @@ BEGIN
 END
 $tillaeg_udgivelse_ddl$;
 -- tillaeg-kerne: slut udgivelse
+
+-- CHECK'en udvides først efter funktionskroppene. Anden kørsel springer tabelændringen over.
+DO $tillaeg_disposition_ddl$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conrelid='private.creation_import_disposition'::regclass
+      AND conname='creation_import_disposition_art_check' AND convalidated
+      AND pg_get_constraintdef(oid) LIKE ALL (ARRAY['%forslag%','%vielse_konfidens%','%samme_person%'])
+  ) THEN
+    ALTER TABLE private.creation_import_disposition DROP CONSTRAINT creation_import_disposition_art_check,
+      ADD CONSTRAINT creation_import_disposition_art_check CHECK (art IN ('slaegt','identitet','hovedpost','aegteskab','prod_person',
+        'uden_familie','foraeldre_par','doedsgrundlag','vielse_konfidens','samme_person','forslag'));
+  END IF;
+END $tillaeg_disposition_ddl$;
