@@ -10,6 +10,7 @@ SQL = ROD / ".claude" / "skills" / "daa-extract" / "scripts" / "faktatillaeg_udt
 
 sys.path.insert(0, str(SQL.parent))
 
+from faktatillaeg_binding import ARTER, SQL as TILSTAND_SQL, laes_tilstand  # noqa: E402
 from faktatillaeg_sorter import PRAEDIKATER, UDEN_FOR_PLANEN  # noqa: E402
 
 #: »I planen«: prædikaterne fra sorteringens tabel, som ikke er uden for planen (fødsel og død er med).
@@ -228,6 +229,26 @@ def main() -> int:
     steder = {s["id"]: s["former"] for s in u["steder"]}
     tjek("stedets former", steder.get(-990302) == ["Prøvekøbing", "Prøvekøbing By"], steder.get(-990302))
     tjek("relativ henvisning er ikke et sted", -990303 not in steder)
+
+    # PR 1b: kontrolsummen gennem databasens egen funktion. Et id, der ikke findes, afvises, og en import, der ikke er udgivet, kan ikke holdes ude.
+    # At summen ser hver ændring, prøves i test-tillaeg-kerne.sql.
+    def tilstand(uden: str = "", **lister) -> subprocess.CompletedProcess:
+        return psql("-v", f"uden_import={uden}", "-v", "maal=" + json.dumps({a: lister.get(a, []) for a in ARTER}), fil=TILSTAND_SQL)
+
+    en, to = tilstand(personer=[pid["ft-a"]]), tilstand(personer=[pid["ft-a"]], godser=[-990401])
+    tjek("kontrolsummen kan hentes", en.returncode == 0 and to.returncode == 0, (en.stderr + to.stderr).decode()[-300:])
+    if not en.returncode and not to.returncode:
+        a, b = laes_tilstand(en.stdout.decode()), laes_tilstand(to.stdout.decode())
+        tjek("godset er med i summen", a["samlet"] != b["samlet"] and a["dele"]["estate"] != b["dele"]["estate"]
+             and a["dele"]["person"] == b["dele"]["person"])
+    status = psql(sql=f"SELECT status FROM private.creation_import WHERE import_key='{noegler['hoved']}'").stdout.decode().strip()
+    uden = tilstand(uden=noegler["hoved"], personer=[pid["ft-a"]])
+    tjek("kun en udgivet import kan holdes ude", (uden.returncode == 0) == (status == "publiceret")
+         and (uden.returncode == 0 or b"FAKTATILLAEG_IMPORT_IKKE_UDGIVET" in uden.stderr), status)
+    ingen = tilstand(uden=noegler["ukendt"], personer=[pid["ft-a"]])
+    tjek("ukendt import kan ikke holdes ude", ingen.returncode != 0 and b"FAKTATILLAEG_IMPORT_IKKE_UDGIVET" in ingen.stderr)
+    ukendt = tilstand(personer=[-1])
+    tjek("ukendt id i målet afvises", ukendt.returncode != 0 and b"TILLAEG_MAAL_UGYLDIG" in ukendt.stderr and not ukendt.stdout.strip())
 
     for f in fejl:
         print("FEJL", f, file=sys.stderr)
