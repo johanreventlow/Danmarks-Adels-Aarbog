@@ -614,4 +614,4 @@ class Bogimport(ims.Importstart):
         krav(not anden, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet, men {len(anden)} børn står hos en anden end den, overskriften nævner: {', '.join(anden[:20])}")
         print(f"OK ægteskabsoverskrifter: {len(med.keys() - set(ene))} af {len(med)} børn står hos den, overskriften nævner")
         print(f"OK forbindelser: {len(ventet)} børn har bogens forælder, og {len(ventet) - len(ene)} har også den anden; uden den anden: {', '.join(ene) or 'ingen'}")
-        return {"boern_med_en_foraelder": len(ene), "poster_uden_foraelder": len(poster) - len(fundet)}
+        return {"boern_med_en_foraelder": len(ene), "boern_med_foraelder": len(fundet)}
