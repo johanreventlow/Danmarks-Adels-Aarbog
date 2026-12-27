@@ -1003,9 +1003,9 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst og tillaeg-status er pensioneret
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst, tillaeg-status og klassisk-import er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. Upgrade-testen af den nyeste blok, klassisk-import, kører i jobbet bogtekst-db på prods SQL.
+      # upgrade-test. Upgrade-testen af den nyeste blok, tillaeg-binding, kører i jobbet bogtekst-db på prods SQL.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -1173,28 +1173,30 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Hent prods SQL (kun det ene commit; hele historikken hentes kun i writer-jobbet)
-        run: git fetch -q --depth=1 origin "$(sed -nE 's/.*PROD_SQL=([0-9a-f]{40}).*/\1/p' tests/sql/test-klassisk-import-upgrade.sh | head -1)"
+        run: git fetch -q --depth=1 origin "$(sed -nE 's/.*PROD_SQL=([0-9a-f]{40}).*/\1/p' tests/sql/test-tillaeg-binding-upgrade.sh | head -1)"
       - name: Hurtig engangsbase (ingen JIT, ingen ventetid på disken)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Sletningens fem indgange har selv `SET jit = off`; prøverne kalder også de indre funktioner direkte.
         run: |
           psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET jit = off" -c "ALTER SYSTEM SET fsync = off" \
             -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
-      - name: Import af ældre årbøger · opgradering fra prods skema, tilbagerulning og fuld verify; fri tekst på vielser, medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer
+      - name: zsh til tørløbet af udrulningens kørescript
+        run: sudo apt-get update -qq && sudo apt-get install -y zsh
+      - name: Tillægskernens bindinger · opgradering fra prods skema, tilbagerulning og fuld verify; importen af ældre årbøger, fri tekst på vielser, medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har. Første trin er
-        # tools/klassisk-import-ddl/synk.py --tjek: blokken skal være schema.sql byte for byte. Testen kører også importens regler for ældre
-        # årbøger (tests/sql/test-ny-udgave-klassisk.sql) på den opgraderede base.
+        # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har. Første trin kræver, at blokkens funktioner
+        # er ens med schema.sql, og at tools/tillaeg-kerne-ddl/koer-blok.zsh er bundet til sine filer. Testen kører også tests/sql/test-tillaeg-binding.sql
+        # og importens regler for ældre årbøger (tests/sql/test-ny-udgave-klassisk.sql) på den opgraderede base.
         # Læsereglerne, forholdets art, spærringen for personsletning og de seneste ændringer prøves på testens friske base (_f); deres egne upgrade-tests er pensioneret.
         run: |
-          bash tests/sql/test-klassisk-import-upgrade.sh ci_klopg
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-slaegtsmedlem-uden-linje.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-fakta-laeseregel.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-redaktion-seneste.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-vielse-synlighed.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-vielse-tekst.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-slet-spaerring.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_klopg_f -f tests/sql/test-ugift-union.sql
+          bash tests/sql/test-tillaeg-binding-upgrade.sh ci_tbopg
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_tbopg_f -f tests/sql/test-slaegtsmedlem-uden-linje.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_tbopg_f -f tests/sql/test-fakta-laeseregel.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_tbopg_f -f tests/sql/test-redaktion-seneste.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_tbopg_f -f tests/sql/test-vielse-synlighed.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_tbopg_f -f tests/sql/test-vielse-tekst.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_tbopg_f -f tests/sql/test-slet-spaerring.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_tbopg_f -f tests/sql/test-ugift-union.sql
       - name: Sletning af bogens tekst · register, dækning, værn, plan, sletning og læsere (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
         run: bash tests/sql/test-bogtekst.sh ci_btreg

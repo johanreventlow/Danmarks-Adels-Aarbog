@@ -1,14 +1,26 @@
+\set ON_ERROR_STOP on
 -- Tilbagerulning af blokken tillaeg-binding (db-migrations.sql, #883 opgave 2 og 3): de seks ældre kroppe og reglernes gamle CHECK kommer tilbage, og de
--- fire nye funktioner og tre regelrækker fjernes. Skal køres i ÉN transaktion (psql -1) af funktionernes ejer. Kan køres igen.
+-- fem nye funktioner og tre regelrækker fjernes. Skal køres i ÉN transaktion (psql -1) af funktionernes ejer. Kan køres igen.
 --
 -- NÆGTER med ERRCODE 55000 og en af disse koder, og så er intet ændret:
+--   TB_FORTRYD_TRANSAKTION  filen køres uden for en transaktion; så ville hver sætning gælde for sig
 --   TB_FORTRYD_KERNE   blokken tillaeg-kerne findes; rul den tilbage først (dens funktioner kalder udsnittet og bindingerne, og det ser PostgreSQL ikke)
 --   TB_FORTRYD_BRUGT   en binding bruger en af de tre regler; vejen frem er en rettelse, for uden reglen ville bindingen stå uden forklaring
 --   TB_FORTRYD_DRIFT   en funktion er hverken blokkens eller den gamle, eller en af reglerne har fået en ny version; en senere blok har ændret den
 --
 -- Regelrækker kan ellers ikke slettes (trg_…_append_only). De to triggere slås fra for netop de seks rækker, i en transaktion, der har låst tabellerne
 -- helt, og til igen; intet slettes, som ikke er blokkens egne rækker.
-SET LOCAL lock_timeout = '2s';
+-- Vagten står før alt andet: uden for en transaktion husker sessionen ikke indstillingen, og så stopper filen her.
+SET LOCAL tillaeg_binding.fortryd = 'i_transaktion';
+DO $fortryd_transaktion$
+BEGIN
+  IF current_setting('tillaeg_binding.fortryd', true) IS DISTINCT FROM 'i_transaktion' THEN
+    RAISE EXCEPTION 'TB_FORTRYD_TRANSAKTION: filen skal køres i én transaktion (psql -1); intet er ændret' USING ERRCODE = '55000';
+  END IF;
+END
+$fortryd_transaktion$;
+-- Kort ventetid: mens filen venter på låsen, står læsere i kø bag den. koer-blok.zsh prøver igen; kør ellers filen igen.
+SET LOCAL lock_timeout = '300ms';
 SET LOCAL statement_timeout = '30s';
 LOCK TABLE private.interpretation_promotion_rule_line, private.interpretation_promotion_rule IN ACCESS EXCLUSIVE MODE;
 DO $tillaeg_binding_fortryd$
@@ -31,9 +43,10 @@ BEGIN
     ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','f39ce5a4db3f2deae2fb783c25aa7fce','b171bd615c43ba246186186510c84f70'),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)','44c51a0aa8a14fad3cca27252e0e1b36','40f19d5cd7ae0ad051c53119bd17e51b'),
     ('public.public_person_facts(bigint[])','f152395521088a0d7c1f8cf775568e31','80168d6400ef5c65adf0664fa8fcae7b'),
-    ('private.tillaeg_deler_ord(text,integer)','ca7fd8816ac6966c577befd589e7f2ba',NULL),
-    ('private.tillaeg_udsnit(text,integer,integer)','d3b24b528d331d052b3234c331f9ba73',NULL),
-    ('private.date_span_matches(jsonb,text,text)','85094dde684938c1af58539b260914d6',NULL),
+    ('private.tillaeg_har_ordtegn(text)','04f1ce079553bd458d7400796f914ad9',NULL),
+    ('private.tillaeg_deler_ord(text,integer)','bac596ccf1d8a088ef37328bda08a232',NULL),
+    ('private.tillaeg_udsnit(text,integer,integer)','b0850dc86efc2a18177b938609067e9a',NULL),
+    ('private.date_span_matches(jsonb,text,text)','f87567a48db9bfe4848a582fa2873fd6',NULL),
     ('private.family_event_binding_ok(uuid)','95d651133bcef236971d21227680751f',NULL)
   ) x(sig,ny,gammel) LOOP
     SELECT md5(p.prosrc) INTO v_sum FROM pg_proc p WHERE p.oid=to_regprocedure(r.sig);
@@ -515,6 +528,7 @@ DROP FUNCTION IF EXISTS private.family_event_binding_ok(uuid);
 DROP FUNCTION IF EXISTS private.date_span_matches(jsonb,text,text);
 DROP FUNCTION IF EXISTS private.tillaeg_udsnit(text,integer,integer);
 DROP FUNCTION IF EXISTS private.tillaeg_deler_ord(text,integer);
+DROP FUNCTION IF EXISTS private.tillaeg_har_ordtegn(text);
 
 ALTER TABLE private.interpretation_promotion_rule DISABLE TRIGGER trg_interpretation_promotion_rule_append_only;
 ALTER TABLE private.interpretation_promotion_rule_line DISABLE TRIGGER trg_interpretation_promotion_rule_line_append_only;
