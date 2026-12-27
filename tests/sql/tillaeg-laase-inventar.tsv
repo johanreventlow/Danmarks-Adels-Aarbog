@@ -567,7 +567,7 @@
 2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	person_slaegt_membership	UPDATE	dynamisk SQL
 2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	place	UPDATE	dynamisk SQL
 2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	place_navneform	UPDATE	dynamisk SQL
-2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.creation_import_disposition	NO KEY UPDATE	s.tabel='person' AND s.raekke IS NOT NULL AND d.person_id=(s.pk->>'id')::bigint AND private.tillaeg_kort_fortrudt(d.import_id,d.koersel)
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.creation_import_disposition	NO KEY UPDATE	d.id=kort.id AND private.tillaeg_kort_fortrudt(kort.import_id,kort.koersel)
 2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.creation_import_slettetilladelse	UPDATE	s.xid=pg_current_xact_id() AND s.backend_pid=pg_backend_pid() AND s.batch_id=v_guc::uuid AND s.tabel=p_tabel AND s.pk=ANY(v_givet)
 2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.creation_import_udskudt	UPDATE	dynamisk SQL
 2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.interpretation	UPDATE	dynamisk SQL

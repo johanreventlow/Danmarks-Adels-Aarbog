@@ -690,7 +690,7 @@ END $art_config$;
 -- ---------- art_grundlag ----------
 DO $art_grundlag$
 DECLARE v_g uuid:=current_setting('tl.import')::uuid; v_noegle text:=(SELECT import_key FROM private.creation_import WHERE id=current_setting('tl.import')::uuid);
-  v uuid; v_status text; r record;
+  v uuid; v_blandet uuid; v_status text; r record;
 BEGIN
   -- Importens profiler: ingen med nøglen er en almindelig import; er de ikke enige, afvises den.
   PERFORM pg_temp.ts_tjek('grundlaget er en almindelig import',private.import_tillaeg_config(v_g) IS NULL);
@@ -709,16 +709,27 @@ BEGIN
     EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AR_RULLET_TILBAGE' THEN RAISE; END IF;
     END;
   END LOOP;
+  PERFORM pg_temp.ar_profil('ar-uden3',-990061,pg_temp.ar_opsaetning()||'{"extractor_version":"fixture-v3"}');
   PERFORM pg_temp.ar_profil('ar-l',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(v_noegle,'ingen')));
   PERFORM pg_temp.ar_profil('ar-l2',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(v_noegle,'ingen'))||'{"extractor_version":"fixture-v2"}');
   PERFORM pg_temp.ar_profil('ar-anden',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(v_noegle,'ingen',ARRAY['person.title'])));
   v:=pg_temp.ar_import('ar-tillaeg','ar-l','ar-l2');
   PERFORM pg_temp.ts_tjek('to profiler med samme nøgle',private.import_tillaeg_config(v)=pg_temp.ar_tillaeg(v_noegle,'ingen'));
   FOR r IN SELECT * FROM (VALUES ('én uden nøglen','ar-uden'),('to forskellige','ar-anden')) x(navn,profil) LOOP
-    PERFORM pg_temp.ts_fejl('blandet: '||r.navn,format('SELECT private.import_tillaeg_config(%L)',pg_temp.ar_import('ar-blandet-'||r.profil,'ar-l',r.profil)),'TILLAEG_PROFIL_BLANDET');
-    PERFORM pg_temp.ts_tjek('en blandet import får ingen batch: '||r.navn,pg_temp.ar_kan(pg_temp.ar_import('ar-blandet-'||r.profil,'ar-l',r.profil),'{"tillaeg":1}','tillaeg:proeve:a',u)='TILLAEG_PROFIL_BLANDET')
+    PERFORM pg_temp.ts_fejl('oprettes ikke: '||r.navn||b,format('SELECT pg_temp.ar_import(%L,%L,%L)','ar-blandet-'||r.profil,b,r.profil),'TILLAEG_PROFIL_BLANDET')
+      FROM unnest(ARRAY['ar-l','ar-l2']) b;
+    PERFORM pg_temp.ts_tjek('og intet er skrevet',NOT EXISTS (SELECT 1 FROM private.creation_import WHERE import_key='ar-blandet-'||r.profil));
+    -- En række, der er lavet uden om oprettelsen, stoppes stadig af kernen.
+    INSERT INTO private.creation_import(import_key,source_id,profiles,profiles_sha256,principal_id)
+      SELECT 'ar-blandet-'||r.profil,i.source_id,x.n,private.reimport_canonical_json_sha256(x.n),i.principal_id FROM private.creation_import i
+        CROSS JOIN LATERAL (SELECT private.creation_import_profiler_norm(jsonb_agg(jsonb_build_object('profile_id',w.profile_id,'profile_sha256',w.profile_sha256))) AS n
+          FROM private.reimport_writer_profile w WHERE w.profile_id IN ('ar-l',r.profil)) x WHERE i.id=v RETURNING id INTO v_blandet;
+    PERFORM pg_temp.ts_fejl('blandet: '||r.navn,format('SELECT private.import_tillaeg_config(%L)',v_blandet),'TILLAEG_PROFIL_BLANDET');
+    PERFORM pg_temp.ts_tjek('en blandet import får ingen batch: '||r.navn,pg_temp.ar_kan(v_blandet,'{"tillaeg":1}','tillaeg:proeve:a',u)='TILLAEG_PROFIL_BLANDET')
       FROM unnest(ARRAY[false,true]) u;
   END LOOP;
+  PERFORM pg_temp.ts_tjek('to almindelige profiler oprettes som før',private.import_tillaeg_config(pg_temp.ar_import('ar-to-almindelige','ar-uden','ar-uden3')) IS NULL);
+  PERFORM pg_temp.ts_tjek('en gentagen oprettelse af et tillæg giver samme import',pg_temp.ar_import('ar-tillaeg','ar-l','ar-l2')=v);
   PERFORM private.tillaeg_forudsaetning(v);
   PERFORM pg_temp.ts_fejl('en almindelig import har ingen forudsætning',format('SELECT private.tillaeg_forudsaetning(%L)',v_g),'TILLAEG_IKKE_TILLAEG');
 
@@ -5167,6 +5178,26 @@ SELECT pg_temp.ts_tjek('et kort på en person med familiens id spærrer ikke',pg
   pg_temp.tr_grund_afvigelser()::text) \g /dev/null
 ROLLBACK;
 SELECT pg_temp.ts_tjek('kun det tillæg, der ikke er fortrudt, spærrer',pg_temp.tr_foerst(:'tr_afv')=ARRAY['tr-g1:2'] AND pg_temp.tr_kortfri(:'tr_afv'),:'tr_afv') \g /dev/null
+-- Kort på andre end importens egne personer ses der slet ikke efter: ellers læses profilerne bag hvert eneste kort i tabellen. Her hører de fremmede
+-- kort til en import med blandede profiler, og den fejler, så snart nogen spørger, hvad den er.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+INSERT INTO private.creation_import SELECT (jsonb_populate_record(i,jsonb_build_object('id','97800000-0000-0000-0000-0000000000b1','import_key','tr-blandet','profiles',n.p,'profiles_sha256',private.reimport_canonical_json_sha256(n.p)))).*
+  FROM private.creation_import i,private.creation_import g,LATERAL (SELECT private.creation_import_profiler_norm(i.profiles||g.profiles) AS p) n
+  WHERE i.id=pg_temp.tf_id('tr-u') AND g.id=(SELECT id FROM tr_grund);
+INSERT INTO private.creation_import_godkendelse SELECT (jsonb_populate_record(g,'{"import_id":"97800000-0000-0000-0000-0000000000b1"}')).* FROM private.creation_import_godkendelse g WHERE import_id=pg_temp.tf_id('tr-g1');
+INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+  SELECT '97800000-0000-0000-0000-0000000000b1',1,'identitet','fremmed-'||n,'{}',-97801,repeat('a',64),'11000000-0000-0000-0000-00000000ca03' FROM generate_series(1,50) n;
+SET LOCAL session_replication_role=origin;
+SELECT pg_temp.ts_fejl('den fremmede import kan ikke læses',$$SELECT private.import_tillaeg_config('97800000-0000-0000-0000-0000000000b1')$$,'TILLAEG_PROFIL_BLANDET') \g /dev/null
+SELECT pg_temp.ts_tjek('fremmede personers kort ændrer intet',pg_temp.tr_grund_afvigelser()=:'tr_afv'::jsonb,pg_temp.tr_grund_afvigelser()::text) \g /dev/null
+SELECT private.import_fortryd_beregn(id) FROM tr_grund \g /dev/null
+SET LOCAL session_replication_role=replica;
+-- Uden opslag person for person: planen må ikke afgøre, om de fremmede kort bliver læst.
+SET LOCAL enable_nestloop=off;
+SELECT private.import_fortryd_slet_tabel('person') \g /dev/null
+SELECT pg_temp.ts_tjek('og de bliver stående, når personerne slettes',(SELECT count(*)=50 FROM private.creation_import_disposition WHERE noegle LIKE 'fremmed-%' AND person_id=-97801)) \g /dev/null
+ROLLBACK;
 -- Sletningen ser selv efter, hvis kort det er. Fremmednøglerne er slået fra, for ellers stopper de den, før resultatet kan ses.
 BEGIN;
 SELECT private.import_fortryd_beregn(id) FROM tr_grund \g /dev/null

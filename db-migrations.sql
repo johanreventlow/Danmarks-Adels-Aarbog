@@ -92049,7 +92049,7 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_cata
   SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $$
 DECLARE v_import private.creation_import%ROWTYPE; v_afv jsonb:='[]'::jsonb; v_rows jsonb; v_saet jsonb; v_sha text; v_hits jsonb;
   r record; c record; v_kol text[]; v_typ text[]; v_ref text[]; v_vaerdier jsonb; v_sql text; v_i integer; v_rel text; v_sel text; v_ids jsonb;
-  v_vindue jsonb;
+  v_vindue jsonb; v_tillaeg uuid[];
 BEGIN
   SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_FORTRYD_IMPORT_UKENDT'; END IF;
@@ -92073,6 +92073,10 @@ BEGIN
       v_afv:=v_afv||jsonb_build_array(jsonb_build_object('art','INDHOLD_AENDRET','tabel',r.tabel,'pk',r.pk));
     END IF;
   END LOOP;
+  -- #883: de tillæg, der har kort på importens egne personer. Personerne først: ellers læses profilerne for hvert kort i hele tabellen.
+  WITH imp AS MATERIALIZED (SELECT DISTINCT d.import_id FROM private.creation_import_disposition d
+     WHERE d.person_id IN (SELECT (s.pk->>'id')::bigint FROM pg_temp.ik_saet s WHERE s.tabel='person' AND s.raekke IS NOT NULL))
+  SELECT coalesce(array_agg(imp.import_id),'{}') INTO v_tillaeg FROM imp WHERE private.import_tillaeg_config(imp.import_id) IS NOT NULL;
   -- B53: indgående fremmednøgler fra rækker uden for sættet.
   FOR c IN
     SELECT con.conname,con.conrelid,con.confrelid,con.conkey,con.confkey,nr.nspname AS fra_skema,cr.relname AS fra_rel,
@@ -92106,17 +92110,18 @@ BEGIN
       (SELECT string_agg(format('r.%I',x),',' ORDER BY ord) FROM unnest(v_kol) WITH ORDINALITY u(x,ord)),
       (SELECT string_agg(format('(j.v->>%s)::%s',ord-1,t),',' ORDER BY ord) FROM unnest(v_typ) WITH ORDINALITY u(t,ord)),
       -- #883: et tillægs kort har sin egen regel nedenfor og tager ikke plads blandt de 20.
-      CASE WHEN c.fra='private.creation_import_disposition' AND c.til='person' THEN ' AND private.tillaeg_kort_fortrudt(r.import_id,r.koersel) IS NULL' ELSE '' END);
-    EXECUTE v_sql INTO v_hits USING v_vaerdier,c.fra,c.til,c.conname;
+      CASE WHEN c.fra='private.creation_import_disposition' AND c.til='person' THEN ' AND r.import_id<>ALL($5)' ELSE '' END);
+    EXECUTE v_sql INTO v_hits USING v_vaerdier,c.fra,c.til,c.conname,v_tillaeg;
     v_afv:=v_afv||v_hits;
   END LOOP;
   -- #883: kort i et tillæg, der ikke er fortrudt, peger på en af importens personer: tillægget skal fortrydes først. Kort fra en fortrudt kørsel
   -- spærrer ikke; import_fortryd_slet_tabel fjerner deres henvisning, lige før personen slettes.
+  WITH kort AS MATERIALIZED (SELECT d.import_id,d.koersel FROM private.creation_import_disposition d
+     WHERE d.person_id IN (SELECT (s.pk->>'id')::bigint FROM pg_temp.ik_saet s WHERE s.tabel='person' AND s.raekke IS NOT NULL) AND d.import_id=ANY(v_tillaeg))
   SELECT coalesce(jsonb_agg(q.h),'[]'::jsonb) INTO v_hits FROM (
     SELECT jsonb_build_object('art','TILLAEG_FORTRYD_FOERST','import_id',i.id,'import_key',i.import_key,'kort',count(*)) AS h
-      FROM private.creation_import_disposition d JOIN private.creation_import i ON i.id=d.import_id
-     WHERE d.person_id IN (SELECT (s.pk->>'id')::bigint FROM pg_temp.ik_saet s WHERE s.tabel='person' AND s.raekke IS NOT NULL)
-       AND NOT private.tillaeg_kort_fortrudt(d.import_id,d.koersel)
+      FROM kort k JOIN private.creation_import i ON i.id=k.import_id
+     WHERE NOT private.tillaeg_kort_fortrudt(k.import_id,k.koersel)
      GROUP BY i.id,i.import_key ORDER BY i.import_key COLLATE "C" LIMIT 20) q;
   v_afv:=v_afv||v_hits;
   -- B53: indgående polymorfe referencer (type + id) fra rækker uden for sættet. Revisionsklassen (change_set) afviser ikke.
@@ -92178,8 +92183,10 @@ BEGIN
   -- for netop den sætning: kortet er et andet tillægs række, og importens egne kontroller tillader ingen rettelse af det.
   IF p_tabel='person' THEN
     PERFORM set_config('app.creation_import_batch','',true);
-    UPDATE private.creation_import_disposition d SET person_id=NULL FROM pg_temp.ik_saet s
-     WHERE s.tabel='person' AND s.raekke IS NOT NULL AND d.person_id=(s.pk->>'id')::bigint AND private.tillaeg_kort_fortrudt(d.import_id,d.koersel);
+    WITH kort AS MATERIALIZED (SELECT k.id,k.import_id,k.koersel FROM private.creation_import_disposition k
+       WHERE k.person_id IN (SELECT (s.pk->>'id')::bigint FROM pg_temp.ik_saet s WHERE s.tabel='person' AND s.raekke IS NOT NULL))
+    UPDATE private.creation_import_disposition d SET person_id=NULL FROM kort
+     WHERE d.id=kort.id AND private.tillaeg_kort_fortrudt(kort.import_id,kort.koersel);
     PERFORM set_config('app.creation_import_batch',v_guc,true);
   END IF;
   IF EXISTS (SELECT 1 FROM private.creation_import_slettetilladte_tabeller() t WHERE t.tabel=p_tabel) THEN
@@ -92727,6 +92734,38 @@ BEGIN
     'poster',to_jsonb(v_poster),'personaer',to_jsonb(v_personaer)));
 END
 $bogtekst_laasemaengde$;
+
+CREATE OR REPLACE FUNCTION public.red_create_import(p_import_key text,p_source_id bigint,p_profiles jsonb)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_actor uuid; v_norm jsonb; v_sha text; v_row private.creation_import%ROWTYPE; v_id uuid;
+BEGIN
+  v_actor:=private.require_reimport_writer_editor();
+  IF nullif(btrim(p_import_key),'') IS NULL THEN RAISE EXCEPTION 'IMPORT_NOEGLE_UGYLDIG'; END IF;
+  v_norm:=private.creation_import_profiler_norm(p_profiles);
+  IF v_norm IS NULL OR p_source_id IS NULL THEN RAISE EXCEPTION 'IMPORT_PROFIL_UGYLDIG'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_norm) e
+              WHERE NOT EXISTS (SELECT 1 FROM private.reimport_writer_profile w
+                                 WHERE w.source_id=p_source_id AND w.profile_id=e.value->>'profile_id'
+                                   AND w.profile_sha256=e.value->>'profile_sha256')) THEN
+    RAISE EXCEPTION 'IMPORT_PROFIL_UGYLDIG';
+  END IF;
+  -- #883: enten er alle profiler et og samme tillæg, eller ingen er. Samme regel som private.import_tillaeg_config, men før importen findes.
+  IF (SELECT count(w.writer_config->'tillaeg') NOT IN (0,count(*)) OR count(DISTINCT w.writer_config->'tillaeg')>1
+        FROM jsonb_array_elements(v_norm) e JOIN private.reimport_writer_profile w ON w.source_id=p_source_id
+         AND w.profile_id=e.value->>'profile_id' AND w.profile_sha256=e.value->>'profile_sha256') THEN
+    RAISE EXCEPTION 'TILLAEG_PROFIL_BLANDET';
+  END IF;
+  v_sha:=private.reimport_canonical_json_sha256(v_norm);
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-creation-import:'||p_import_key,0));
+  SELECT * INTO v_row FROM private.creation_import WHERE import_key=p_import_key;
+  IF FOUND THEN
+    IF v_row.source_id=p_source_id AND v_row.profiles_sha256=v_sha THEN RETURN v_row.id; END IF;
+    RAISE EXCEPTION 'IMPORT_NOEGLE_KONFLIKT';
+  END IF;
+  INSERT INTO private.creation_import(import_key,source_id,profiles,profiles_sha256,principal_id)
+  VALUES(p_import_key,p_source_id,v_norm,v_sha,v_actor) RETURNING id INTO v_id;
+  RETURN v_id;
+END $$;
 
 CREATE OR REPLACE FUNCTION public.red_genaabn_import(p_import_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
