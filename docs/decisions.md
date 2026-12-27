@@ -93,7 +93,6 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   Fravalgt: én forespørgsel med »listen er NULL eller …«; den læser hele tabellen, også når listen er kort.
 - **Reservevejen side for side** (`slaegtTabeller.ts`) har ikke feltet: den bruges kun, når databasen mangler de samlede kald, og viser personerne som før.
 
-## FORESLÅET: i poster, hvor alle årstal er senest 1850, er en enklere læsning nok til at bekræfte fødsel og død (2026-12-26)
 ## KRAV FØR NÆSTE ÆLDRE BOG: fire huller fra reviewet af importværktøjerne (2026-12-26)
 
 Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen vej fra de lokale værktøjer til prod. Ingen af fundene rammer Ahlefeldt; alle er målt på hele bogen.

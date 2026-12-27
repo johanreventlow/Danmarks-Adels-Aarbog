@@ -107,11 +107,11 @@ Hele bogen er kørt gennem importkæden på en lokal engangsbase, fra kildetekst
 - **Gæst i den aktiverede kopi:** 0 fakta, familierækker, relationer og tekster om de 59.
 - **Datoer:** 74 fødsler og 269 dødsfald står kun i teksten: 224 er uafklarede, 107 er ikke en ren dato (fx med sted), og 12 har kun dag og måned.
   De står med bogens ord på en privat liste til Redaktionen. Reglen for poster, hvor alle årstal er senest 1850, giver 206 af datoerne
-  (beslutningsudkast i `docs/decisions.md`).
-- **Det langsomme trin er forklaret og rettet i udkastet (26/12).** Skrivningen af de 2.950 navne og datoer tog 54 minutter i én transaktion. Målt på kopier af basen
+  (`docs/decisions.md`).
+- **Det langsomme trin er forklaret og rettet (26/12; i prod med §128).** Skrivningen af de 2.950 navne og datoer tog 54 minutter i én transaktion. Målt på kopier af basen
   lige før trinnet, på en travl maskine, var der to årsager:
   - `private.validate_interpretation_promotion_items` fandt den nyeste version af alle fortolkninger, hver gang den skulle bruge én. Prisen vokser med hele
-    basen og rammer derfor også prod. Rettet i udkastet: 0 forskelle i 1.965 svar mod den gamle udgave. Alene uden prøven først: 814 sekunder før rettelsen.
+    basen og rammer derfor også prod. Rettet: 0 forskelle i 1.965 svar mod den gamle udgave. Alene uden prøven først: 814 sekunder før rettelsen.
   - Prøven ruller sine rækker tilbage, og autovacuum noterer så 0 rækker i `fact`, `assertion` og `conclusion`. Databasen læser dem derefter helt igennem ved
     hvert faktum. Det sker kun, når tabellerne er tomme i forvejen, som i den syntetiske base; det skal bekræftes på en kopi af prod.
   - Med rettelsen og uden den forkerte statistik: 323 sekunder for hele trinnet efter en prøve, heraf ca. 50-90 sekunder til afslutningen.
