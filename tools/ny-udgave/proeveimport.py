@@ -239,8 +239,8 @@ class Proeve(Bogimport):
         facit = {"skema": bi.FACIT_SKEMA, "noegle": self.bog["noegle"], "kode_sha256": bi.kode_sha(self.bogfil), "filer": bi.fil_summer(salt, self.kildestier()),
                  "funktioner_sha256": funktioner, "trin": trin, "aftalt_tid": {n: int(x) for n, x in (self.o.get("aftalt_tid") or {}).items() if n in maalt}, "sprunget": self.sprunget(), "kan_leve": t["importens_levende"],
                  "doedsliste": {n: bi.linjesum(salt, [x for x in doede.splitlines() if x.startswith(n)]) for n in ("s5", "s6")},
-                 "navnetraef": bi.traefsummer(salt, fund), "kontrol": kontrol, "uden_navn": bi.offentlig_liste(salt, self.uden_navn(), t["levende_poster"]),
-                 "ikke_par": bi.ikke_par_liste(salt, laes(self.rod / "ikke-par.json") if (self.rod / "ikke-par.json").exists() else [], t["levende_poster"])}
+                 "navnetraef": bi.traefsummer(salt, fund), "kontrol": kontrol, "uden_navn": bi.listesum(salt, self.uden_navn()),
+                 "ikke_par": bi.listesum(salt, laes(self.rod / "ikke-par.json") if (self.rod / "ikke-par.json").exists() else [])}
         sti = bi.facit_sti(self.bogfil)
         skriv_json(sti, facit)
         print(f"OK facit: {len(maalt)} skrivetrin, {len(facit['filer'])} private filer, {len(doede.splitlines())} på dødslisten, {len(fund)} navnetræf, {t['importens_levende']} kan leve; {sti.name}")

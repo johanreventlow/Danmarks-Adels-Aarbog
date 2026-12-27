@@ -75,7 +75,7 @@ def verden(tmp_path, monkeypatch):
     trin = {"foer": {"INSERT person": 3}, "levende": 1}
     facit = {"skema": bi.FACIT_SKEMA, "noegle": BOG["noegle"], "kode_sha256": "k" * 64, "funktioner_sha256": bi.sha(json.dumps(FUNKTIONER, sort_keys=True).encode()), "kan_leve": 1,
              "filer": bi.fil_summer("salt", {f.relative_to(v.kilder).as_posix(): f for f in v.kilder.rglob("*") if f.is_file() and f.name not in (bi.SALT, bi.KAN_LEVE)}),
-             "aftalt_tid": {}, "sprunget": {}, "ikke_par": bi.ikke_par_liste("salt", [["B", "A", "x", "b" * 64]], [LEVER]), "kontrol": {}, "navnetraef": [], "uden_navn": bi.offentlig_liste("salt", [], [LEVER]),
+             "aftalt_tid": {}, "sprunget": {}, "ikke_par": bi.listesum("salt", [["B", "A", "x", "b" * 64]]), "kontrol": {}, "navnetraef": [], "uden_navn": bi.listesum("salt", []),
              "doedsliste": {n: bi.linjesum("salt", [f"{n}\tpx:A\t{'d' * 64}"]) for n in ("s5", "s6")},
              "trin": {n: {**trin, "operationer": {"person_create": 1}, "sekunder": 10} for n in ("s5", "s6", "s7a", "udgiv")} | {"efter familier": trin, "efter opret": {"foer": {}, "levende": 0}}}
     v.facit = lambda **over: ims.skriv_json(bi.facit_sti(v.bogfil), {**facit, **over})
@@ -249,14 +249,14 @@ def test_facit_roeber_ingen_private_filer_og_ikke_hvem_der_kan_leve(verden, monk
     tekst = p.lav_facit({"poster": 3}).read_text(encoding="utf-8")
     f = json.loads(tekst)
     private = [x for x in h.rglob("*") if x.is_file()]
-    forbudt = [LEVER, str(h), IMP, *navne, *(d * 64 for d in "6789"), *(bi.sha(x) for x in private)]
+    forbudt = [LEVER, "PX-1", "PX-2", "PX-3", str(h), IMP, *navne, *(d * 64 for d in "6789"), *(bi.sha(x) for x in private)]
     assert len(private) > 10 and [x for x in forbudt if x in tekst] == []
     assert sorted(n for n in f["filer"] if "lager" in n) == ["model/person_post/lager"]
-    assert [x[0] for x in f["ikke_par"]["liste"]] == ["PX-2"] and [x[0] for x in f["uden_navn"]["liste"]] == ["PX-3"] and f["aftalt_tid"] == {"s7a": 400}
-    # det, der ikke nævnes, er stadig bundet
+    assert f["ikke_par"]["antal"] == f["uden_navn"]["antal"] == 2 and f["aftalt_tid"] == {"s7a": 400}
+    # listerne er stadig bundet
     aendret = [[LEVER, "PX-1", "x", "5" * 64], ikke[1]]
     salt = (h / bi.SALT).read_text()
-    assert bi.ikke_par_liste(salt, ikke, [LEVER]) == f["ikke_par"] != bi.ikke_par_liste(salt, aendret, [LEVER])
+    assert bi.listesum(salt, ikke) == f["ikke_par"] != bi.listesum(salt, aendret)
 
 
 @pytest.mark.parametrize("ny", [bi.kan_leve_fil("salt", []), bi.kan_leve_fil("salt", ["PX-X"]) | {"poster": ["PX-Y"]}])

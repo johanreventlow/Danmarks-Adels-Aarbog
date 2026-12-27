@@ -147,14 +147,10 @@ def fil_summer(salt: str, stier: dict) -> dict:
     return ud | {n: linjesum(salt, sorted(x)) for n, x in lagre.items()}
 
 
-def offentlig_liste(salt: str, raekker: list, kan_leve: list) -> dict:
-    """En liste med postnøgler til facit.  En række om en post, der kan leve, står kun i den private mappe og nævnes ikke; summen dækker dem alle."""
-    return {"liste": [x for x in raekker if not set(kan_leve) & {y for y in x if isinstance(y, str)}], "sum": linjesum(salt, [json.dumps(x) for x in raekker])}
-
-
-def ikke_par_liste(salt: str, svar: list, kan_leve: list) -> dict:
-    """Krydstjekkets egen sum er over posternes tekst og skal have salt."""
-    return offentlig_liste(salt, [[*x, salt_sha(salt, summen.encode())] for *x, summen in svar], kan_leve)
+def listesum(salt: str, raekker: list) -> dict:
+    """En liste med postnøgler i facit: kun antal og sum.  Bogen og reglerne er offentlige, så både en post i listen og én, der mangler, kunne pege på en, der kan leve.
+    Listerne selv ligger i prøvens kædemappe (ikke-par.json og erklaeringer.json)."""
+    return {"antal": len(raekker), "sum": linjesum(salt, [json.dumps(x) for x in raekker])}
 
 
 def kan_leve_fil(salt: str, poster: list) -> dict:

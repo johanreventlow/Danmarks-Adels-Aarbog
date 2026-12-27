@@ -205,7 +205,7 @@ class Bogstart(Bogimport):
         krav(self.tilstand()["import"] == {"id": self.importid(), "status": "forberedt", "koersel": 1}, "IMPSTART_OPRET", "importen er ikke i sin første, tomme tilstand")
 
     def ikke_par(self, svar: list) -> None:
-        krav(bi.ikke_par_liste(self.salt, svar, self.kan_leve()) == self.f["ikke_par"], "BOG_IKKE_PAR", "krydstjekkets afvigelser er ikke dem, prøven svarede på; intet er skrevet i trinnet")
+        krav(bi.listesum(self.salt, svar) == self.f["ikke_par"], "BOG_IKKE_PAR", "krydstjekkets afvigelser er ikke dem, prøven svarede på; intet er skrevet i trinnet")
 
     def kandidater(self) -> None:
         self.tom_pakke()
@@ -220,7 +220,7 @@ class Bogstart(Bogimport):
     def indlaes_svar(self) -> bool:
         """Byg arket for denne base, og bind prøvens svar.  False, når de ikke ændrede noget: så har et spørgsmål intet gyldigt svar, og arket venter på projektejeren."""
         e, gamle, ny = self.erklaeringer(), sorted((self.kilder / "kort").glob("*")), self.rod / "svarpakke.ny.json"
-        krav(bi.offentlig_liste(self.salt, self.uden_navn(), self.kan_leve()) == self.f["uden_navn"], "BOG_UDEN_NAVN", "vielserne uden brugbart navn er ikke prøvens; intet er skrevet med svarene")
+        krav(bi.listesum(self.salt, self.uden_navn()) == self.f["uden_navn"], "BOG_UDEN_NAVN", "vielserne uden brugbart navn er ikke prøvens; intet er skrevet med svarene")
         ud = self.rod / f"ark-{len(list(self.rod.glob('ark-[0-9][0-9]'))) + 1:02d}"
         self.analyser()
         b = json.loads(self.py("ark-byg", "kort_ark.py", "byg", "--kaede", self.k2 / "kaede-koersel.json", "--godkendelse-input", self.rod / "godkendelse-input.json", "--ud", ud,

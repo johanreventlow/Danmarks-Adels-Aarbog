@@ -47,7 +47,8 @@ af prods base prøves af `tests/sql/test-klassisk-import-upgrade.sh`.
 
 Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen og kræver `--jeg-mener-det`; i prod spørger programmet også ved terminalen.
 
-1. Kør `proeveimport.py … --facit` på en frisk kopi. Facit skal reviewes og committes ved bogfilen. Filen siger ikke, hvem der kan leve.
+1. Kør `proeveimport.py … --facit` på en frisk kopi. Facit skal reviewes og committes ved bogfilen. Filen siger ikke, hvem der kan leve;
+   listerne med postnøgler ligger i prøvens private kædemappe, og facit har kun deres antal og sum.
 2. `bogstart.py prod klargoer --bog <bogfil> --opsaetning <opsætning> --kopi <kopiens navn>` kopierer kilder og svar til bogens private mappe.
 3. `bogstart.py prod --foer --bog <bogfil>`: kode, kilder, databasens funktioner, sikkerhedskopi og forbindelse. Læser kun.
 4. `opret`, `kilder`, `laesning`, `placering`, `kandidater`, `personer`, `aegtefaeller`, `familier`, ét kald ad gangen. Bliver et trin afbrudt, køres samme kommando igen;
@@ -56,6 +57,7 @@ Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen o
 
 Afviger noget fra facit, stopper programmet, og der findes intet svar, der får det videre: vis linjerne, find årsagen, og gentag prøveimporten. `skjul` og derefter
 `fortryd` er vejen tilbage i 14 dage fra udgivelsen. De kræver hverken facit, kilder eller svar, kun den rigtige base, den rigtige import og et ja.
+Konstanten `PROD_SKRIVNING_TILLADT` spærrer også `skjul` og `fortryd`, så den skal blive åben, til fristen er gået.
 Ret intet på importens personer før gennemsynet er slut: en redaktionel ændring lukker for fortrydelsen.
 
 **Når skjul bliver afvist.** Databasen afviser at skjule en biografi, som en redaktør har udgivet på ny (`IMPORT_SKJUL_NARRATIV_AENDRET`), eller en person, der er ændret, mens
