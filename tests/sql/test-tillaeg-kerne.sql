@@ -3362,6 +3362,8 @@ SELECT pg_temp.tf_s3(pg_temp.tf_id('tf-mangde'),$q$
   SELECT pg_temp.tf_forslag(n::text,9801+(n-1)%137,'person.occupation',to_jsonb('Kvastbinder '||n)) FROM generate_series(1,1400) n
 $q$) \g /dev/null
 COMMIT;
+-- Den rigtige database har statistik over sine tabeller; uden den gennemgås hele tabeller for hvert forslag.
+ANALYZE;
 CREATE TEMP TABLE tf_ur AS SELECT clock_timestamp() AS startet;
 BEGIN;
 SELECT pg_temp.ar_laas(pg_temp.tf_id('tf-mangde'),'udgiv',pg_temp.tf_maal()) \g /dev/null
