@@ -27418,45 +27418,91 @@ GRANT EXECUTE ON FUNCTION public.public_family_sources(bigint[]) TO anon,authent
 -- #883: udsnit af bogens tekst til tillæg (blokken tillaeg-binding)
 -- Plan: docs/superpowers/plans/2026-12-26-tillaegskerne.md, opgave 2 og 3. Står her, fordi bindingerne nedenfor bruger dem.
 -- ===================================================================================
--- Deler et snit efter p_sted tegn et ord eller et tal (#883, tillægskernens opgave 2)? Afgjort på tegnenes numre og ikke med regex-klasser eller
--- store og små bogstaver: de afhænger af basens sortering, og prøvebaser og prod har ikke den samme.
--- Ordtegn er tal, bogstaver og alt ukendt fra U+0080 og op; kun de kendte skilletegn og symboler skiller. █ (dækket bogtekst) er et ordtegn.
--- Et kombinerende tegn hører til tegnet før. Cifre med . / - eller – direkte imellem er ét tal: »1670/71« må ikke klippes til »1670«.
+-- Har teksten mindst ét ordtegn? Det eneste sted, et ordtegn er defineret. Afgjort på tegnenes numre og ikke med regex-klasser eller store og små
+-- bogstaver: de afhænger af basens sortering, og prøvebaser og prod har ikke den samme.
+-- Ordtegn er tal, bogstaver og alt ukendt fra U+0080 og op; kendte skilletegn, blanktegn, symboler, usynlige tegn og løse accenter er det ikke.
+-- █ (dækket bogtekst) er et.
+CREATE OR REPLACE FUNCTION private.tillaeg_har_ordtegn(p_tekst text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_har_ordtegn$
+DECLARE v_c text; v_tegn integer;
+BEGIN
+  FOREACH v_c IN ARRAY coalesce(string_to_array(p_tekst,NULL),'{}') LOOP
+    v_tegn:=ascii(v_c);
+    IF (CASE
+      WHEN v_tegn<128 THEN v_tegn BETWEEN 48 AND 57 OR v_tegn BETWEEN 65 AND 90 OR v_tegn BETWEEN 97 AND 122
+      WHEN v_tegn<192 THEN v_tegn IN (170,181,186)                                  -- ª, µ, º
+      WHEN v_tegn IN (215,247,5760,12288,65279) THEN false                          -- × ÷, to brede mellemrum og nulbredde-mellemrummet U+FEFF
+      WHEN v_tegn BETWEEN 8192 AND 8303 THEN false                                  -- tegnsætning, mellemrum og usynlige tegn
+      WHEN v_tegn BETWEEN 768 AND 879 OR v_tegn BETWEEN 6832 AND 6911 OR v_tegn BETWEEN 7616 AND 7679
+        OR v_tegn BETWEEN 8400 AND 8447 OR v_tegn BETWEEN 65024 AND 65039 OR v_tegn BETWEEN 65056 AND 65071 THEN false   -- kombinerende
+      WHEN v_tegn BETWEEN 8592 AND 11263 THEN v_tegn BETWEEN 9600 AND 9631          -- pile og symboler (⚭); blokke (█) er ordtegn
+      ELSE true END) THEN
+      RETURN true;
+    END IF;
+  END LOOP;
+  RETURN false;
+END $tillaeg_har_ordtegn$;
+REVOKE ALL ON FUNCTION private.tillaeg_har_ordtegn(text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Deler et snit efter p_sted tegn et ord eller et tal (#883, tillægskernens opgave 2)? Hellere et nej for meget end et halvt ord eller årstal.
+--   * Et ord deles, når der står et ordtegn lige før og lige efter snittet, eller et kombinerende tegn lige efter (det hører til tegnet før).
+--   * En periode er ét tal: ciffer, streg eller skråstreg, ciffer, også med mellemrum og linjeskift omkring stregen (»1670 - 71«), og en dagsperiode
+--     med punktum (»4.-5.«). Et punktum uden streg binder kun to cifre direkte (»4.5.1712«).
+-- Nulbredde-mellemrum og retningsmærker tænkes væk. Blød bindestreg, sammenbindere og accenter binder ved selve snittet, men tænkes væk, når der ledes
+-- efter en periode. Der ses højst 40 tegn til hver side, så prisen ikke vokser med teksten.
 CREATE OR REPLACE FUNCTION private.tillaeg_deler_ord(p_tekst text, p_sted integer)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_deler_ord$
-DECLARE v_tegn integer; v_nr integer[]; v_ord boolean[]:='{}'; v_tal boolean[]:='{}'; v_led boolean[]:='{}';
+DECLARE
+  c_usynlig constant text:=chr(8203)||chr(8206)||chr(8207)||chr(65279);
+  c_binder constant text:=chr(173)||chr(8204)||chr(8205)||chr(8288);
+  c_blank constant text:=chr(9)||chr(10)||chr(11)||chr(12)||chr(13)||chr(32)||chr(133)||chr(160)||chr(5760)||chr(8192)||chr(8193)||chr(8194)
+    ||chr(8195)||chr(8196)||chr(8197)||chr(8198)||chr(8199)||chr(8200)||chr(8201)||chr(8202)||chr(8232)||chr(8233)||chr(8239)||chr(8287)||chr(12288);
+  -- - / ‐ ‑ ‒ – — ― − ⁄
+  c_streg constant text:='-/'||chr(8208)||chr(8209)||chr(8210)||chr(8211)||chr(8212)||chr(8213)||chr(8722)||chr(8260);
+  v_foer text; v_efter text; v_rest text; a text; b text; k integer;
+  -- De tre nærmeste tegn, der ikke er blanktegn: l1 l2 l3 baglæns fra snittet, r1 r2 r3 forlæns. d: ciffer, s: streg.
+  l1 text; l2 text; l3 text; r1 text; r2 text; r3 text;
+  dl1 boolean; dl2 boolean; dl3 boolean; dr1 boolean; dr2 boolean; dr3 boolean;
+  sl1 boolean; sr1 boolean; sr2 boolean;
 BEGIN
   IF p_sted<=0 OR p_sted>=length(p_tekst) THEN RETURN false; END IF;
-  -- To tegn før snittet og to efter; et tegn uden for teksten er mellemrum.
-  v_nr:=ARRAY[ascii(CASE WHEN p_sted>=2 THEN substr(p_tekst,p_sted-1,1) ELSE ' ' END),ascii(substr(p_tekst,p_sted,1)),
-              ascii(substr(p_tekst,p_sted+1,1)),ascii(coalesce(nullif(substr(p_tekst,p_sted+2,1),''),' '))];
-  FOREACH v_tegn IN ARRAY v_nr LOOP
-    v_tal:=v_tal||(v_tegn BETWEEN 48 AND 57);
-    v_led:=v_led||(v_tegn IN (45,46,47,8211));
-    v_ord:=v_ord||(CASE
-      WHEN v_tegn<128 THEN v_tegn BETWEEN 48 AND 57 OR v_tegn BETWEEN 65 AND 90 OR v_tegn BETWEEN 97 AND 122
-      WHEN v_tegn<192 THEN v_tegn IN (170,173,181,186)                              -- ª, blød bindestreg, µ, º
-      WHEN v_tegn IN (215,247) THEN false                                           -- × ÷
-      WHEN v_tegn BETWEEN 8192 AND 8303 THEN v_tegn IN (8204,8205,8288)             -- tegnsætning og mellemrum; de tre usynlige binder
-      WHEN v_tegn BETWEEN 8592 AND 11263 THEN v_tegn BETWEEN 9600 AND 9631          -- pile og symboler (⚭); blokke (█) er ordtegn
-      ELSE true END);
-  END LOOP;
-  RETURN (v_ord[2] AND v_ord[3])
-      OR v_nr[3] BETWEEN 768 AND 879 OR v_nr[3] BETWEEN 6832 AND 6911 OR v_nr[3] BETWEEN 7616 AND 7679
-      OR v_nr[3] BETWEEN 8400 AND 8447 OR v_nr[3] BETWEEN 65024 AND 65039 OR v_nr[3] BETWEEN 65056 AND 65071
-      OR (v_tal[2] AND v_led[3] AND v_tal[4]) OR (v_tal[1] AND v_led[2] AND v_tal[3]);
+  v_foer:=translate(substr(p_tekst,greatest(p_sted-39,1),least(p_sted,40)),c_usynlig,'');
+  v_efter:=translate(substr(p_tekst,p_sted+1,40),c_usynlig,'');
+  a:=right(v_foer,1); b:=left(v_efter,1); k:=ascii(b);
+  IF k BETWEEN 768 AND 879 OR k BETWEEN 6832 AND 6911 OR k BETWEEN 7616 AND 7679
+     OR k BETWEEN 8400 AND 8447 OR k BETWEEN 65024 AND 65039 OR k BETWEEN 65056 AND 65071 THEN RETURN true; END IF;
+  -- Et binde- eller accenttegn tæller ved snittet som en del af ordet, også yderst i teksten.
+  IF (private.tillaeg_har_ordtegn(a) OR (a<>'' AND strpos(c_binder,a)>0) OR ascii(a) BETWEEN 768 AND 879 OR ascii(a) BETWEEN 6832 AND 6911
+        OR ascii(a) BETWEEN 7616 AND 7679 OR ascii(a) BETWEEN 8400 AND 8447 OR ascii(a) BETWEEN 65024 AND 65039 OR ascii(a) BETWEEN 65056 AND 65071)
+     AND (private.tillaeg_har_ordtegn(b) OR (b<>'' AND strpos(c_binder,b)>0)) THEN RETURN true; END IF;
+  v_foer:=translate(v_foer,c_binder,''); v_efter:=translate(v_efter,c_binder,''); a:=right(v_foer,1); b:=left(v_efter,1);
+  -- »4.5«: et punktum mellem to cifre uden mellemrum.
+  IF (ascii(a) BETWEEN 48 AND 57 AND b='.' AND ascii(substr(v_efter,2,1)) BETWEEN 48 AND 57)
+     OR (a='.' AND ascii(b) BETWEEN 48 AND 57 AND ascii(right(left(v_foer,-1),1)) BETWEEN 48 AND 57) THEN RETURN true; END IF;
+  v_rest:=rtrim(v_foer,c_blank); l1:=right(v_rest,1);
+  v_rest:=rtrim(left(v_rest,-1),c_blank); l2:=right(v_rest,1);
+  l3:=right(rtrim(left(v_rest,-1),c_blank),1);
+  v_rest:=ltrim(v_efter,c_blank); r1:=left(v_rest,1);
+  v_rest:=ltrim(substr(v_rest,2),c_blank); r2:=left(v_rest,1);
+  r3:=left(ltrim(substr(v_rest,2),c_blank),1);
+  dl1:=ascii(l1) BETWEEN 48 AND 57; dl2:=ascii(l2) BETWEEN 48 AND 57; dl3:=ascii(l3) BETWEEN 48 AND 57;
+  dr1:=ascii(r1) BETWEEN 48 AND 57; dr2:=ascii(r2) BETWEEN 48 AND 57; dr3:=ascii(r3) BETWEEN 48 AND 57;
+  -- strpos finder også en tom tekst, så et manglende tegn udelukkes.
+  sl1:=l1<>'' AND strpos(c_streg,l1)>0; sr1:=r1<>'' AND strpos(c_streg,r1)>0; sr2:=r2<>'' AND strpos(c_streg,r2)>0;
+  RETURN (dl1 AND sr1 AND dr2) OR (sl1 AND dl2 AND dr1)                                                  -- tal | streg tal, tal streg | tal
+      OR (dl1 AND r1='.' AND sr2 AND dr3) OR (l1='.' AND dl2 AND sr1 AND dr2) OR (sl1 AND l2='.' AND dl3 AND dr1);   -- »4.-5.«, tre snit
 END $tillaeg_deler_ord$;
 REVOKE ALL ON FUNCTION private.tillaeg_deler_ord(text,integer) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Et stykke af bogens tekst, ordret: nulbaseret, og p_til er ikke med (som char_from/char_to ellers i databasen). Et udsnit uden for teksten, et
--- tomt udsnit og et, der deler et ord eller et tal, afvises. Fejlen nævner kun positionerne, aldrig teksten.
+-- udsnit uden et eneste ordtegn og et, der deler et ord eller et tal, afvises. Fejlen nævner kun positionerne, aldrig teksten.
 CREATE OR REPLACE FUNCTION private.tillaeg_udsnit(p_raw text, p_fra integer, p_til integer)
 RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tillaeg_udsnit$
 DECLARE v_ud text;
 BEGIN
   IF p_fra>=0 AND p_til>p_fra AND p_til<=length(p_raw) THEN
     v_ud:=substr(p_raw,p_fra+1,p_til-p_fra);
-    IF btrim(v_ud,E' \t\r\n')<>'' AND NOT private.tillaeg_deler_ord(p_raw,p_fra) AND NOT private.tillaeg_deler_ord(p_raw,p_til) THEN
+    IF private.tillaeg_har_ordtegn(v_ud) AND NOT private.tillaeg_deler_ord(p_raw,p_fra) AND NOT private.tillaeg_deler_ord(p_raw,p_til) THEN
       RETURN v_ud;
     END IF;
   END IF;
@@ -27466,14 +27512,15 @@ END $tillaeg_udsnit$;
 REVOKE ALL ON FUNCTION private.tillaeg_udsnit(text,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Passer påstanden om en vielse eller skilsmisse til bogens ord (fortolkningens raw)? Datoen skal stå der ordret, som hele ord med samme grænser som
--- udsnittet ovenfor, og være en dato og intet andet; den må mangle, når bogen kun nævner stedet. Fri tekst har påstanden aldrig. Svarer aldrig NULL.
+-- udsnittet ovenfor, og være en dato og intet andet; den må mangle, når bogen kun nævner stedet, men bogens ord må ikke være tomme (mindst ét ordtegn).
+-- Fri tekst har påstanden aldrig. Svarer aldrig NULL.
 -- En funktion for sig, fordi binding_value_matches planlægges ved hvert bindingstjek: regnestykket herinde koster kun noget for en date_span.
 CREATE OR REPLACE FUNCTION private.date_span_matches(p_interpretation_value jsonb, p_vaerdi_tekst text, p_date_raw text)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $date_span_matches$
 DECLARE v_raw text:=p_interpretation_value->>'raw'; v_sted integer:=0; v_naeste integer;
 BEGIN
   IF jsonb_typeof(p_interpretation_value->'raw') IS DISTINCT FROM 'string' OR p_vaerdi_tekst IS NOT NULL THEN RETURN false; END IF;
-  IF p_date_raw IS NULL THEN RETURN true; END IF;
+  IF p_date_raw IS NULL THEN RETURN private.tillaeg_har_ordtegn(v_raw); END IF;
   IF p_date_raw='' OR private.er_kun_dato(p_date_raw) IS NOT TRUE THEN RETURN false; END IF;
   LOOP
     v_naeste:=strpos(substr(v_raw,v_sted+1) COLLATE "C",p_date_raw COLLATE "C");

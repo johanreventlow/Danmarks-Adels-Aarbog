@@ -37,7 +37,7 @@ SHA_BLOK=9486688e0a4134fe9f5cb85ab01982296361289dcdb31b04adc325c206722ec2
 SHA_FOER=fe6c14fcb63ebcfe2f4aea45e62537216d5620b5035ea8a8947376cf5a368fec
 SHA_FORTRYD=98bf6f0de3e5db290f5def1b383541ab2614c65f4241d3db33b5a4ebb987efe1
 SHA_ENHED=7d26ac76ee3689242d71fff39875c60270ffc4ef750f229e55f7c55b8c0d9ca8
-SHA_BEVIS=1ea480df53a679db8a7791b86fc3c0a30bcadb324e7c4f5729e53fe7b8a9ef1e
+SHA_BEVIS=d4b135e7479a7e4d714c6b01dc8896eaf6fa2d435a0dd9bbd694e39ac5362798
 GRAENSE_BLOK=2000    # ms, selve blokken i generalprøven: den skifter kun funktioner og skal være øjeblikkelig
 FRI_MB=2048          # mindste fri plads til generalprøven
 

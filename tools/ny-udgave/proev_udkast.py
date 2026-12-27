@@ -6,7 +6,8 @@
   proev_udkast.py --fuld                desuden: CI's databasetests for importen, db-verify, udvælgerne, begge kæder gennem driveren og
                                         prøveimporten, både i en base med blokken og i prods base uden den
 
-Selve opgraderingen af prods base prøves af tests/sql/test-klassisk-import-upgrade.sh.
+Selve opgraderingen af prods base blev prøvet af tests/sql/test-klassisk-import-upgrade.sh, der er pensioneret (blokken er i prod, §128). PROD_SQL
+læses stadig derfra: det er SQL'en fra før blokken.
 """
 from __future__ import annotations
 

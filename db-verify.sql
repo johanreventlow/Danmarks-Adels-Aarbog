@@ -17879,9 +17879,10 @@ DO $verify_tillaeg_binding$
 DECLARE v_r record; v_oid oid; v_regler text; v_check text;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('private.tillaeg_deler_ord(text,integer)','ca7fd8816ac6966c577befd589e7f2ba','i',false,'search_path=pg_catalog'),
-    ('private.tillaeg_udsnit(text,integer,integer)','d3b24b528d331d052b3234c331f9ba73','i',false,'search_path=pg_catalog'),
-    ('private.date_span_matches(jsonb,text,text)','85094dde684938c1af58539b260914d6','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_har_ordtegn(text)','04f1ce079553bd458d7400796f914ad9','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_deler_ord(text,integer)','bac596ccf1d8a088ef37328bda08a232','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_udsnit(text,integer,integer)','b0850dc86efc2a18177b938609067e9a','i',false,'search_path=pg_catalog'),
+    ('private.date_span_matches(jsonb,text,text)','f87567a48db9bfe4848a582fa2873fd6','i',false,'search_path=pg_catalog'),
     ('private.binding_value_matches(text,jsonb,text,text)','d0ac7030fb8aed2e21948b30a1ca4a92','i',false,'search_path=pg_catalog'),
     ('private.family_event_binding_ok(uuid)','95d651133bcef236971d21227680751f','s',false,'search_path=pg_catalog'),
     ('private.assertion_binding_current(uuid)','c185d2b0e17e0ed549603c8c86dfc2ba','s',false,'search_path=pg_catalog'),

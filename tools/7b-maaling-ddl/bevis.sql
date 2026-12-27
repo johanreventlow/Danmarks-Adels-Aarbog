@@ -3,7 +3,8 @@
 --   1. Alle børnehenvisninger i bogens poster, fundet med importens eget mønster (foraeldre_par_eksport.sql, ordret; holdes ens af
 --      tests/sql/test-import-maaling-upgrade.sh): parrets form godkender dem, også når kønnet er ukendt.
 --   2. For henvisninger i poster med klausuler: hvor mange klausuler omslutter spændet, og hvor mange fandt det gamle, eksakte opslag.
---   3. Alle promotions: private.assertion_binding_current svarer som den samme betingelse regnet samlet.
+--   3. Bindingerne af tekst og datoer på personer (rule_mode = text_assertion): private.assertion_binding_current svarer som den samme betingelse regnet
+--      samlet. Vielser og skilsmisser (family_event_binding_ok, #883) tæller ikke med i nogen af de to tal.
 -- Grøn: sidste linje er IMPORT_MAALING_BEVIS_OK. Rød (ERRCODE 55000): IMPORT_MAALING_BEVIS_TOM (der var intet at prøve på) eller
 -- IMPORT_MAALING_BEVIS_AFVIGER.
 \set ON_ERROR_STOP on
@@ -41,7 +42,8 @@ SELECT (SELECT count(*) FROM h) AS henvisninger, (SELECT count(*) FROM h WHERE r
        (SELECT count(*) FROM k WHERE n > 1) AS flere, (SELECT count(*) FROM k WHERE n = 1 AND samme IS NOT TRUE) AS anden_tekst,
        (SELECT count(*) FROM k WHERE gammel) AS gammelt_opslag
 \gset
--- Betingelsen ordret som i maal_dato_bindinger.sql (CTE'en m_b), der er låst til funktionens krop af test_maal_dato_bindinger.py.
+-- Betingelsen ordret som i maal_dato_bindinger.sql (CTE'en m_b), der er låst til funktionens krop af test_maal_dato_bindinger.py, med samme
+-- afgrænsning til text_assertion i begge tal.
 WITH m_b AS MATERIALIZED (
 SELECT p.id AS promotion_id
   FROM private.interpretation_promotion p
@@ -53,7 +55,7 @@ SELECT p.id AS promotion_id
   JOIN public.fact f ON f.id=a.target_id
   LEFT JOIN private.source_persona_identity i
     ON i.source_persona_id=cur.source_persona_id AND i.decision_status='accepted'
- WHERE p.target_type='assertion'
+ WHERE p.target_type='assertion' AND r.rule_mode='text_assertion'
    AND f.faktatype=r.expected_fact_type
    AND (NOT r.requires_persona_identity
         OR (i.canonical_person_id IS NOT NULL AND f.subjekt_type='person' AND f.subjekt_id=i.canonical_person_id))
@@ -61,8 +63,9 @@ SELECT p.id AS promotion_id
 )
 SELECT (SELECT count(*) FROM m_b) AS samlet \gset
 SELECT clock_timestamp() AS start \gset
-SELECT count(*) AS promotions, count(*) FILTER (WHERE private.assertion_binding_current(p.id)) AS gaeldende
-  FROM private.interpretation_promotion p \gset
+SELECT count(*) AS promotions, count(*) FILTER (WHERE r.rule_mode='text_assertion' AND private.assertion_binding_current(p.id)) AS gaeldende
+  FROM private.interpretation_promotion p
+  LEFT JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version \gset
 SELECT round(extract(epoch FROM clock_timestamp() - :'start'::timestamptz)::numeric * 1000, 1) AS ms \gset
 SELECT unnest(ARRAY[
   'ANTAL bevis_boernehenvisninger ' || :henvisninger, 'ANTAL bevis_henvisning_ikke_laest ' || :uden_ref,
