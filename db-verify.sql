@@ -17509,8 +17509,9 @@ BEGIN
     END IF;
   END LOOP;
   -- Ingen bogtekst-funktion uden for listen, og klienterne kan kun kalde sletningens tre indgange og personsletningens to.
+  -- bogtekst_personaer kom med blokken tillaeg-kerne (#883) og pinnes i den enhed.
   SELECT string_agg(p.oid::regprocedure::text,', ') INTO v_ud FROM pg_proc p
-   WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace) AND p.proname ~ '^(bogtekst_|red_slet_kildetekst)' AND NOT p.oid::regprocedure::text=ANY(v_sig);
+   WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace) AND p.proname ~ '^(bogtekst_|red_slet_kildetekst)' AND p.proname<>'bogtekst_personaer' AND NOT p.oid::regprocedure::text=ANY(v_sig);
   IF v_ud IS NOT NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — ukendte funktioner: %',v_ud; END IF;
   -- Beviset skrives kun af selve dækningen, og mærket på en kilde sættes aldrig af en funktion.
   IF (SELECT string_agg(DISTINCT p.proname,',') FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace)
@@ -17969,7 +17970,7 @@ BEGIN
     ('private.person_purge_laasemaengder(bigint)','6989bc3144f6b60ac3e9dd589eac97b2','s',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_kontrol(bigint,uuid[],jsonb)','51891a795471008697a63c734db5df51','s',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)','bafbe4c9123e8a932c64b522f8a12bf6','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.bogtekst_personaer(bigint)','c414391c276ebdecff5bbbe643d3dfaa','s',true,'search_path=pg_catalog, private',''),
+    ('private.bogtekst_personaer(bigint)','c414391c276ebdecff5bbbe643d3dfaa','s',true,'search_path=pg_catalog, public, private',''),
     ('private.import_fortryd_beregn(uuid)','9c17cb07d5ef7929c3bab25e581fedea','v',true,'search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',''),
     ('private.import_fortryd_slet_tabel(text)','e1810b119545f84213be62bddb9b3a16','v',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_config_ok(jsonb)','8c8c7cd0200d86e11ae6b15e93f33514','i',false,'search_path=pg_catalog, private',''),

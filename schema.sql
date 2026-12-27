@@ -41500,7 +41500,7 @@ REVOKE ALL ON FUNCTION private.tillaeg_kort_fortrudt(uuid,integer) FROM PUBLIC,a
 -- ikke, men posten kommer på kontrollisten. Kun mærkede kilder, og en almindelig import tæller aldrig. En eneste profil med nøglen tillaeg er nok: her
 -- må en skæv opsætning hverken skjule teksten eller stoppe en sletning.
 CREATE OR REPLACE FUNCTION private.bogtekst_personaer(p_person_id bigint)
-RETURNS TABLE(art text,id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $bogtekst_personaer$
+RETURNS TABLE(art text,id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $bogtekst_personaer$
   WITH godkendt AS (SELECT i.source_persona_id AS id FROM private.source_persona_identity i WHERE i.canonical_person_id=p_person_id AND i.decision_status='accepted'),
   -- Personens egne kort og kopier først; kun kilderne bag dem ses efter.
   spor AS MATERIALIZED (SELECT d.import_id FROM private.creation_import_disposition d WHERE d.person_id=p_person_id AND d.art='identitet'
