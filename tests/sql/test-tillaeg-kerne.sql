@@ -2013,6 +2013,7 @@ BEGIN
   END;
   -- Afslutningen kender kun påstande på fakta. Et relationstrin skal have sin egen gren, før det kan bruges, også når målet dækker relationen.
   BEGIN
+    INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-97197,'person',-97002,'uddannelse');
     EXECUTE $q$CREATE OR REPLACE FUNCTION private.tillaeg_trin()
       RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS
       $t$SELECT 'proeve',1,'private.tillaeg_trin_proeve(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
@@ -2020,6 +2021,14 @@ BEGIN
     PERFORM pg_temp.ts_fejl('relationstrin: egen relation med påstand',format('SELECT pg_temp.ud_afslut(%L)',v_relation||$q$,
       a AS (INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,uforanderlig) SELECT 'relation',id,'1740-1750',true FROM r RETURNING id) SELECT 1 FROM a$q$),
       'TILLAEG_SKRIVNING_UVENTET');
+    -- Relationen har samme id som et faktum hos en anden person. Påstanden på relationen må ikke trække den anden person ind i målet.
+    PERFORM pg_temp.ts_tjek('relationstrin: faktummet tilhører en anden',(SELECT subjekt_type='person' AND subjekt_id=-97002 FROM public.fact WHERE id=-97197)
+      AND NOT EXISTS (SELECT 1 FROM public.relation WHERE id=-97197));
+    PERFORM pg_temp.ts_fejl('relationstrin: relation og faktum med samme id',format('SELECT pg_temp.ud_afslut(%L,%L)',$q$
+      INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (-97197,'person',-97011,'estate',-97031,'ejer');
+      INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,uforanderlig) VALUES ('relation',-97197,'1740-1750',true)$q$,
+      $q$SELECT pg_temp.ts_tjek('relationstrin: målet er relationens to ender',private.tillaeg_fortryd_maal($1) @> '{"personer":[-97011],"godser":[-97031]}'
+        AND private.tillaeg_fortryd_maal($1)->'personer'='[-97011]',private.tillaeg_fortryd_maal($1)::text)$q$),'TILLAEG_SKRIVNING_UVENTET');
     PERFORM pg_temp.ts_fejl('relationstrin: egen relation uden påstand',format('SELECT pg_temp.ud_afslut(%L)',v_relation||' SELECT 1 FROM r'),'TILLAEG_SKRIVNING_UVENTET');
     RAISE EXCEPTION USING ERRCODE='P3210';
   EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
@@ -4599,6 +4608,10 @@ COMMIT;
 SELECT pg_temp.ts_tjek('tillægget udfylder dødsåret og ægteskabets årsspænd og giver titlen',
   (SELECT visning_titel='baron' AND visning_doed='1764' FROM public.person WHERE id=-97801)
   AND (SELECT visning_floruit='1712' FROM public.person WHERE id=-97802)) \g /dev/null
+-- Ægtefællen står ikke i målet; hun følger med familien, når det foldes ud (private.tillaeg_maalraekker).
+SELECT pg_temp.ts_tjek('fortrydelsens mål er udgivelsens, også ægteskabets sted',
+  private.tillaeg_fortryd_maal(pg_temp.tf_id('tr-a'))=jsonb_set(pg_temp.tr_maal('tr-a'),'{personer}','[-97801]'),
+  private.tillaeg_fortryd_maal(pg_temp.tf_id('tr-a'))::text) \g /dev/null
 SELECT pg_temp.tr_fotografer('udgivet'),pg_temp.tr_gaest(-97801) AS tr_set \gset
 SELECT pg_temp.ts_tjek('gæsten ser tillæggets oplysninger',:'tr_set'::jsonb->>'rolle'='anon'
   AND :'tr_set'::jsonb->'paastande' @> '["Kvastbinder","Penselpasser","Kvastkløver","baron"]' AND :'tr_set'::jsonb#>>'{person,visning_doed}'='1764') \g /dev/null
@@ -4688,11 +4701,21 @@ SELECT pg_temp.ts_tjek('fortrudt uden at røre bogens lag eller de offentlige ta
 \echo 'OK fortryd_kun_forberedt'
 
 -- ----- fortryd_skjul_alene -----
+-- En forældet visning, som tillægget ikke rører: ægtefællen får kun nyt årsspænd. Afslutningens genberegning må ikke rette den i forbifarten.
+CREATE FUNCTION pg_temp.tr_foraeldet(p_person bigint,p_vaerdi text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('session_replication_role','replica',true);
+  UPDATE public.person SET visning_efternavn=p_vaerdi WHERE id=p_person;
+  PERFORM set_config('session_replication_role','origin',true);
+END $$;
+SELECT pg_temp.tr_foraeldet(-97802,'Forældet') \g /dev/null
 SELECT public.red_genaabn_import(pg_temp.tf_id('tr-a')) \g /dev/null
 BEGIN;
 SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'udgiv',pg_temp.tr_maal('tr-a')) \g /dev/null
 SELECT pg_temp.tr_udgiv('tr-a','genbrugt') \g /dev/null
 COMMIT;
+SELECT pg_temp.ts_tjek('afslutningens genberegning er rullet tilbage',(SELECT visning_efternavn='Forældet' AND visning_floruit='1712' FROM public.person WHERE id=-97802)) \g /dev/null
+SELECT pg_temp.tr_foraeldet(-97802,NULL) \g /dev/null
 SELECT pg_temp.tr_fotografer('foer'),pg_temp.tr_gaest(-97801) AS tr_set \gset
 CREATE FUNCTION pg_temp.tr_uroert(p_navn text,p_import text,p_status text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
@@ -4746,6 +4769,28 @@ COMMIT;
 SELECT pg_temp.ts_tjek('en forkert sum afvises',:'tr_fejl'='IMPORT_FORTRYD_PREVIEW_AENDRET',:'tr_fejl'),pg_temp.tr_uroert('fejl efter skjul','tr-a','publiceret') \g /dev/null
 SELECT pg_temp.ts_tjek('tillægget er stadig læsbart for gæsten',pg_temp.tr_gaest(-97801)=:'tr_set'::jsonb) \g /dev/null
 \echo 'OK fortryd_afbrudt'
+
+-- ----- fortryd_kontroller -----
+-- Fortrydelsen må kun fjerne tillæggets eget. Ændres grundlaget i samme transaktion, stopper afslutningen.
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'hide') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'reverse') \g /dev/null
+INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',-97801,'erhverv');
+SELECT pg_temp.ts_fejl('noget andet end tillægget er ændret',format('SELECT public.red_tillaeg_afslut(%L)',pg_temp.tf_id('tr-a')),'TILLAEG_GRUNDLAG_ROERT') \g /dev/null
+ROLLBACK;
+-- Et vist felt, tillægget ikke selv leverer, må ikke skifte. Her er cachen forældet, og sletningen af tillæggets konklusioner regner den om.
+SELECT pg_temp.tr_foraeldet(-97801,'Forældet') \g /dev/null
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-a'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'hide') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-a'),'reverse') \g /dev/null
+SELECT pg_temp.ts_tjek('sletningen regnede cachen om',(SELECT visning_efternavn IS NULL FROM public.person WHERE id=-97801)),
+  pg_temp.ts_fejl('en andens visning er ændret',format('SELECT public.red_tillaeg_afslut(%L)',pg_temp.tf_id('tr-a')),'TILLAEG_VISNING_AENDRET') \g /dev/null
+ROLLBACK;
+SELECT pg_temp.tr_foraeldet(-97801,NULL) \g /dev/null
+SELECT pg_temp.tr_uroert('kontrollerne','tr-a','publiceret') \g /dev/null
+\echo 'OK fortryd_kontroller'
 
 -- ----- fortryd_redaktoer_valgte -----
 BEGIN;
@@ -4909,6 +4954,16 @@ SELECT pg_temp.tr_fortryd('tr-g2') \g /dev/null
 COMMIT;
 SELECT pg_temp.tr_grund_afvigelser() AS tr_afv \gset
 SELECT pg_temp.ts_tjek('kun det tillæg, der ikke er fortrudt, spærrer',pg_temp.tr_foerst(:'tr_afv')=ARRAY['tr-g1:2'] AND pg_temp.tr_kortfri(:'tr_afv'),:'tr_afv') \g /dev/null
+-- Sletningen ser selv efter, hvis kort det er. Fremmednøglerne er slået fra, for ellers stopper de den, før resultatet kan ses.
+BEGIN;
+SELECT private.import_fortryd_beregn(id) FROM tr_grund \g /dev/null
+SET LOCAL session_replication_role=replica;
+SELECT private.import_fortryd_slet_tabel('person') \g /dev/null
+SELECT pg_temp.ts_tjek('kun det fortrudte tillægs kort har sluppet personen',(SELECT jsonb_object_agg(d.noegle,d.person_id) FROM private.creation_import_disposition d
+    WHERE d.import_id IN (pg_temp.tf_id('tr-g1'),pg_temp.tf_id('tr-g2')))
+  =(SELECT jsonb_build_object('tr-kobling-9811',person,'tr-kobling-9812',anden,'tr-kobling-9813',NULL) FROM tr_grund)
+  AND NOT EXISTS (SELECT 1 FROM public.person JOIN tr_grund ON person.id IN (person,anden))) \g /dev/null
+ROLLBACK;
 BEGIN;
 SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-g1'),'fortryd') \g /dev/null
 SELECT pg_temp.tr_fortryd('tr-g1') \g /dev/null
@@ -5065,7 +5120,7 @@ SELECT pg_temp.ts_tjek('alt er fortrudt med de samme summer',:'tr_1'::jsonb=:'tr
   AND NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id BETWEEN -986137 AND -986001 AND faktatype='erhverv')) \g /dev/null
 SELECT pg_temp.ts_tjek('hele forløbet under 30 sekunder',:sek_1+:sek_2 < 30) \g /dev/null
 \echo 'OK fortryd_varighed'
-\echo 'OK tillaeg-kerne: fortryd (15)'
+\echo 'OK tillaeg-kerne: fortryd (16)'
 \endif
 -- ===== slut fortryd =====
 

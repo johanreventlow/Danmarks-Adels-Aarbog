@@ -1013,7 +1013,7 @@ aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede
 - [x] Skriv `grundlag_skjul_genudgiv`: grundlaget kan skjules og udgives igen med tillægget oven på; tillæggets oplysninger følger med.
 - [x] Skriv `fortryd_grundlag`: efter fortrydelse af tillægget kan importen, der oprettede personerne, også fortrydes. Kortets `creation_import_disposition.person_id`
       fra det fortrudte tillæg spærrer ikke og nulstilles, lige før personen slettes. Et tillæg, der ikke er fortrudt, spærrer med `TILLAEG_FORTRYD_FOERST`.
-- [x] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (15)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
+- [x] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (16)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
 
 #### Præciseret i bygningen
 
@@ -1050,11 +1050,14 @@ de accepterede forslag i `interpretation` og `interpretation_observation`. Anden
 | En redaktør vælger en anden konklusion på tillæggets faktum | `VINDUE_LUKKET` (`fremmed_aendring`) og `INDHOLD_AENDRET` |
 | En redaktør ændrer en af tillæggets koblinger | `INDHOLD_AENDRET` |
 | »Slet helt« af en person i tillægget | `VINDUE_LUKKET` (`bogtekst_daekket`), `RAEKKE_VAEK` og `INDHOLD_AENDRET` |
+| Grundlaget ændres i samme transaktion som fortrydelsen | Afslutningen afviser med `TILLAEG_GRUNDLAG_ROERT` |
+| Et vist felt, tillægget ikke leverer, skifter ved fortrydelsen (cachen var forældet) | Afslutningen afviser med `TILLAEG_VISNING_AENDRET`; cachen regnes om, og fortrydelsen prøves igen |
 | Den slettede var tillæggets eneste person | Låsekaldet afviser med `TILLAEG_FORTRYD_MAAL_MANGLER` |
 
 Efter »Slet helt« kan tillægget altså ikke længere fortrydes. Er der kort på andre af grundlagets personer i det, kan grundlaget heller ikke.
 
 **Varighed.** `fortryd_varighed` fortryder et tillæg med 137 personer og 800 oplysninger efter ANALYZE, prøvekørsel og endelig kørsel lagt sammen; kravet er 30 s.
+Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gange i hver kørsel i prøven (forventningen og skriveren).
 
 ### Opgave 11a: Programmet
 
