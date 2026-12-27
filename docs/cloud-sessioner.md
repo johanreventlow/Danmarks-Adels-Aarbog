@@ -11,8 +11,8 @@ Kilde: [Claude Code's dokumentation](https://code.claude.com/docs/en/cloud-envir
 | Design, planer, dokumentation, review | Alt, der ændrer eller måler på den rigtige database |
 | Kode i `web/`, `mobile/`, `packages/`, R, Python og SQL-filer | Sikkerhedskopier, prøver på en kopi af prod, private filer |
 | Tests: `tools/ci-lokalt/i-skyen.sh`, enkelttests, typetjek | Telefonbyg og prøver på en rigtig telefon |
-| Playwright med attrapper (se nedenfor) | Codex-review |
-| Draft-PR'er | Prøver med rigtige data som redaktør |
+| Playwright med attrapper (se nedenfor) | Prøver med rigtige data som redaktør |
+| Draft-PR'er med Codex-review på GitHub | Grundigt Codex-review af database og adgang |
 
 Præsenslister: følg `/daa-presens`; bøger og udtræk ligger i et privat repo, aldrig her.
 
@@ -45,6 +45,8 @@ Præsenslister: følg `/daa-presens`; bøger og udtræk ligger i et privat repo,
   netadgangen, så skriv »e2e mangler« i PR'en; så køres den på Mac'en før merge.
 - **GitHub:** kun `gh api` virker; `gh pr`, `gh issue` og `gh run` er spærret. Opskrifterne, også til en draft-PR, står i
   [`/ship-issue`](../.claude/skills/ship-issue/SKILL.md) under »I skyen«. Den skill er vejen for et enkelt issue.
+- **Codex-review:** skriv `@codex review` på draft-PR'en, når koden er færdig og testet. Gælder kode og databaseændringer, ikke ren
+  dokumentation, også uden for `/ship-issue`. Fremgangsmåden står i skill'en under »Codex på PR'en«.
 - **Prøveudgave med rigtige data:** push grenen som `preview/<navn>` (én gang pr. behov). Projektejeren ser den selv.
 - **Slut sessionen** med, at alt er pushet, og en PR-tekst, der siger, hvad der er færdigt, hvad der mangler, og hvad Mac'en skal gøre.
   Det, der ikke er pushet, er ikke overdraget.
