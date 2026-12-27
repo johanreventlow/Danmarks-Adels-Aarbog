@@ -154,15 +154,16 @@ def test_en_opstilling_der_aendres_efter_oprettelsen_stopper(tmp_path):
         assert fejl.value.kode == "PROEVE_OPSAETNING_AENDRET"
 
 
-def _forbindelser(tmp_path, monkeypatch, raekker, par=()):
+def _forbindelser(tmp_path, monkeypatch, raekker, par=(), overskrift=None, postnavne=None, c_foraelder="A", **opsaetning):
     p = Attrap(tmp_path, [], ikke_par=[["B", "x"]])
     p.o["par"] = [list(x) for x in par]
     p.bog["slaegtskode"], p.o["verificeret"], p.hjem = "x", "s1.json", tmp_path
-    poster = [{"adresse": a, "foraelder": f, "aegteskab": None} for a, f in (("A", None), ("B", "A"), ("C", "A"))]
+    poster = [{"adresse": a, "foraelder": f, "aegteskab": overskrift if a == "C" else None} for a, f in (("A", None), ("B", "A"), ("C", c_foraelder))]
     monkeypatch.setattr(pi.segment_flok, "segmenter", lambda *_a, **_k: {"poster": poster})
     monkeypatch.setattr(pi.flok_s1, "noegler", lambda adresser, **_k: {a: {"linje": "x", "nr_label": a} for a in adresser})
     p.o["ikke_par"] = [["x-B", "x"]]
-    p.psql = lambda *_a, **_k: json.dumps([{"barn": f"x-{b}", "familie": n, "foraeldre": f, "aegtefaeller": []} for n, (b, f) in enumerate(raekker)])
+    p.o.update(opsaetning)
+    p.psql = lambda *_a, **_k: json.dumps([{"barn": f"x-{b}", "familie": n, "foraeldre": f, "aegtefaeller": [], "postnavne": postnavne or {}} for n, (b, f) in enumerate(raekker)])
     return p.forbindelser()
 
 
@@ -179,3 +180,61 @@ def test_boern_fra_indledningen_taeller_med(tmp_path, monkeypatch):
     boern = [("C", ["x-A"]), *((f"I{n}", ["x-A"]) for n in range(4))]
     tal = _forbindelser(tmp_path, monkeypatch, boern, par=[(f"x-I{n}", "x-A", 1.0, "opdigtet") for n in range(4)])
     assert tal == {"boern_med_en_foraelder": 5, "boern_med_foraelder": 5}
+
+
+@pytest.mark.parametrize("skjuler", [True, False])
+def test_erklaeringerne_i_arket_findes_ogsaa_naar_ingen_poster_er_skjult(tmp_path, skjuler):
+    """Skjuler arket poster, ligger dets kilder i en mappe for sig; ellers ligger de i arkets egen mappe."""
+    p, ark = Attrap(tmp_path, []), tmp_path / "ark-01"
+    egne = [{"praedikat": "samme_person", "record_key": "A", "valg": "post:B", "begrundelse": "Opdigtet."}]
+    for m in (ark, pi.kort_ark.kilde_mappe(ark, True)):
+        m.mkdir()   # programmet laver begge mapper, også når kun den ene bliver brugt
+    (tmp_path / "ark-01.json").write_text("{}")
+    (tmp_path / "erklaeringer.json").write_text(json.dumps(egne))
+    (pi.kort_ark.kilde_mappe(ark, skjuler) / "ark-kilder.json").write_text(json.dumps({"erklaeringer": egne}))
+    p.erklaeringer = lambda: tmp_path / "erklaeringer.json"
+    assert not p.ark_uden_erklaeringerne()
+    (tmp_path / "erklaeringer.json").write_text(json.dumps([]))
+    assert p.ark_uden_erklaeringerne()
+
+
+def test_en_forkert_trykt_henvisning_fjerner_ikke_barnets_foraelder(tmp_path, monkeypatch):
+    """Er kun henvisningen trykt forkert, har barnet stadig den forælder, bogens opstilling giver, og ingen anden."""
+    _forbindelser(tmp_path / "ok", monkeypatch, [("C", ["x-A"]), ("B", ["x-A"])], kun_henvisning=["x-B"])
+    for nr, raekker in enumerate(([("C", ["x-A"])], [("C", ["x-A"]), ("B", ["x-C"])])):
+        with pytest.raises(pi.Stop) as fejl:
+            _forbindelser(tmp_path / str(nr), monkeypatch, raekker, kun_henvisning=["x-B"])
+        assert fejl.value.kode == "PROEVE_FORAELDRE_AFVIGER" and "x-B" in str(fejl.value)
+    for barn, svar in (("x-C", ["x-B"]), ("x-A", ["x-A", "x-B"])):   # ikke svaret på; ingen forælder i opstillingen
+        with pytest.raises(pi.Stop) as fejl:
+            _forbindelser(tmp_path / barn, monkeypatch, [("C", ["x-A"])], ikke_par=[[b, "x"] for b in svar], kun_henvisning=[barn])
+        assert fejl.value.kode == "PROEVE_KUN_HENVISNING" and barn in str(fejl.value)
+
+
+def test_et_afvist_barn_under_en_overskrift_giver_ingen_fejl(tmp_path, monkeypatch):
+    """Kun det afviste barn må mangle; mangler et andet barn, også uden forælder i opstillingen, siges det."""
+    o = "af første Ægteskab med Else Fiktiv"
+    _forbindelser(tmp_path / "ok", monkeypatch, [("B", ["x-A"])], overskrift=o, ikke_par=[["x-C", "x"]])
+    with pytest.raises(pi.Stop) as fejl:
+        _forbindelser(tmp_path / "mangler", monkeypatch, [("B", ["x-A"])], overskrift=o, c_foraelder=None, ikke_par=[])
+    assert fejl.value.kode == "PROEVE_FORAELDRE_AFVIGER" and "x-C" in str(fejl.value)
+
+
+@pytest.mark.parametrize("bog, post, ens", [
+    ("Else Fiktiv", "Else Fiktiv", True), ("Else Fiktiv:", "Else Karen Fiktiv", True), ("Else v. Fiktiv", "Else von Fiktiv", True),
+    ("Else von Fiktiv", "Karen von Fiktiv", False), ("Else v. Fiktiv", "Karen v. Fiktiv", False), ("Else Prøve-Fiktiv", "Karen Prøve-Fiktiv", False),
+    ("Else Prøve Fiktiv", "Karen Prøve Fiktiv", False), ("Komtesse Else Fiktiv", "Komtesse Karen Fiktiv", False), ("Komtesse Fiktiv", "Komtesse Karen Fiktiv", False),
+    ("Anna Else Fiktiv", "Anna Karen Fiktiv", False), ("Fiktiv", "Karen Fiktiv", False), ("Else Fiktiv", None, False), ("", "", False)])
+def test_to_hustruer_med_samme_efternavn_skilles_paa_fornavnet(bog, post, ens):
+    assert pi.bi.samme_navn(bog, post) is ens and pi.bi.samme_navn(post, bog) is ens
+
+
+def test_overskriftens_aegtefaelle_maa_have_sin_egen_post(tmp_path, monkeypatch):
+    """Er begge forældre af slægten, står moderen med sit eget navn; faderens navn tæller ikke som hendes."""
+    raekker, o = [("C", ["x-A", "x-D"])], "af første Ægteskab med Else Fiktiv"
+    _forbindelser(tmp_path / "ok", monkeypatch, raekker, overskrift=o, postnavne={"x-A": "Hans Prøve", "x-D": "Else Fiktiv"})
+    for nr, navne in enumerate(({"x-A": "Hans Fiktiv", "x-D": "Karen Prøve"}, {"x-A": "Hans Fiktiv"}, {"x-A": "Hans Fiktiv", "x-D": "Karen Fiktiv"},
+                                {"x-A": "Else Fiktiv", "x-D": "Karen Prøve"})):   # den sidste: kun udelukkelsen af faderens post skiller dem
+        with pytest.raises(pi.Stop) as fejl:
+            _forbindelser(tmp_path / str(nr), monkeypatch, raekker, overskrift=o, postnavne=navne)
+        assert fejl.value.kode == "PROEVE_FORAELDRE_AFVIGER" and "x-C" in str(fejl.value)
