@@ -55,6 +55,7 @@ import time
 from pathlib import Path
 
 WORKFLOW = ".github/workflows/ci.yml"
+STYREJOBS = ("changes", "samlet")  # vælger jobs og samler resultatet på GitHub; køres ikke lokalt
 FORBUDT_PORT = 5432
 FOERSTE_PORT = 55431
 ARVET_ENV = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TERM",
@@ -114,8 +115,11 @@ def tjek_understoettet(wf):
     fejl = []
     if wf.get("defaults"):
         fejl.append("workflow-niveau `defaults`")
+    glemt = set(wf["jobs"]) - {"samlet"} - set(wf["jobs"].get("samlet", {}).get("needs", []))
+    if glemt:
+        fejl.append(f"samlet: mangler {', '.join(sorted(glemt))} i `needs`")
     for navn, job in wf["jobs"].items():
-        if navn == "changes":
+        if navn in STYREJOBS:
             continue
         for noegle in ("strategy", "container", "defaults"):
             if job.get(noegle):
@@ -173,8 +177,8 @@ def aendrede_filer(rod, sha, base):
 
 def changes_afgoerelse(wf, filer):
     """Genberegner `changes`-jobbet (det kalder GitHub-API'et i CI) ud fra den lokale diff mod origin/main."""
-    pr = udloesere(wf).get("pull_request") or {}
-    ignorer = [glob_re(p) for p in pr.get("paths-ignore", [])]
+    push = udloesere(wf).get("push") or {}  # samme liste som neutral_re, der styrer PR'er
+    ignorer = [glob_re(p) for p in push.get("paths-ignore", [])]
     ci_koerer = any(not any(r.match(f) for r in ignorer) for f in filer)
     tekst = "\n".join(st.get("run", "") for st in wf["jobs"].get("changes", {}).get("steps", []))
     app = re.search(r"app_re='([^']+)'", tekst)
@@ -193,6 +197,8 @@ def job_betingelse(job, db):
         return True
     if re.fullmatch(r"needs\.changes\.outputs\.db\s*==\s*'true'", c):
         return db
+    if re.fullmatch(r"needs\.changes\.outputs\.kode\s*==\s*'true'", c):
+        return True  # rene docs-ændringer er sorteret fra før (ci_koerer)
     raise Opsaetningsfejl(f"ukendt job-if {c!r} — udvid job_betingelse")
 
 
@@ -548,7 +554,7 @@ def vis_liste(wf, valgte, afg, fuld):
     print(f"CI-jobs i {WORKFLOW} — på denne gren: {'CI kører' if ci_koerer else 'CI KØRER IKKE (kun docs/.md)'}; {grund}")
     print("  changes · hvilke jobs        lokalt: genberegnes af git diff origin/main...grenen (kalder GitHub-API i CI)")
     for navn, job in wf["jobs"].items():
-        if navn == "changes":
+        if navn in STYREJOBS:
             continue
         mark = "kører" if navn in valgte else "springes over"
         tj = " · services: " + ", ".join(f"{k} ({(v or {}).get('image', '?')})" for k, v in
@@ -737,7 +743,7 @@ def main():
         tjek_understoettet(wf)
         afg = changes_afgoerelse(wf, aendrede_filer(rod, sha, a.base))
         ci_koerer, db, grund = afg
-        alle = [n for n in wf["jobs"] if n != "changes"]
+        alle = [n for n in wf["jobs"] if n not in STYREJOBS]
         if a.jobs == "alle":
             valgte = alle
         elif a.jobs == "auto":
