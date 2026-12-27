@@ -1,0 +1,487 @@
+"""Værnene i importprogrammet til nye bøger (tools/ny-udgave/bogstart.py).  Uden database: psql, R og kæden er attrapper, og prods forbindelse er
+opdigtet.  Hele forløbet på en rigtig base er tests/sql/test-ny-udgave-bogstart.py.  Hvert værn har en prøve, der viser, at det stopper."""
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(REPO / "tools/ny-udgave"))
+import bogimport as bi
+import bogstart as bs
+
+ims = bi.ims
+IMP, AKT = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+MAAL = {"base": "postgres", "base_oid": "1", "system_identifier": "7"}
+BOG = {"noegle": "daa:1900:proeve", "navn": "daa-1900-proeve", "personpraefiks": "px:"}
+LEVER = "PX-B.3.0-U"
+FUNKTIONER = {"private.f()": "a"}
+RENVIRON = f"SUPABASE_HOST=aws.pooler.supabase.com\nSUPABASE_USER=postgres.{ims.PROD_ID}\nSUPABASE_PASSWORD=opdigtet\nSUPABASE_SSLMODE=require\n"
+KOPI_OK = "OK kopi_frisk: /x/kopi.age\nOK kopi_sha256: " + "a" * 64 + "\n"
+
+
+def tilstand(**over):
+    return {"import": {"id": IMP, "status": "delvist skrevet", "koersel": 1}, "andre_aabne_importer": 0, "aabne_batches": 0, "kandidatkoersler": 0, "skriv": {"INSERT person": 3},
+            "importens_levende": 1, "levende_poster": [LEVER], "levende_ikke_lukket": 0, "levendes_biografier": 1, "importens_synlige": 0, "importens_udgivne_biografier": 0,
+            "importens_aktive_slaegter": 0, "overgang_nr": 0, "rygrad_profil": {"id": 7, "profile_id": "rygrad", "profile_sha256": "c" * 64}, "importens_fremmede_medlemskaber": 0,
+            "basen": {"person": 100, "change_set": 5, "change_event": 9}, "redaktoerer": [AKT], "mangler_rettighed": 0, **over}
+
+
+class Verden:
+    """Alle underprogrammer: noterer kald og miljø og svarer som en rask base, medmindre prøven siger andet."""
+
+    def __init__(self):
+        self.kald, self.t, self.svar, self.kode = [], tilstand(), {}, {}
+
+    def run(self, argv, env=None, **_kw):
+        navn = next((Path(a).name for a in reversed(argv) if re.search(r"\.(sql|R|py|zsh)$", a) and Path(a).name != "lokal_kopi_vagt.sql"), argv[-1] if argv[0] != "git" else argv[2])
+        self.kald.append((navn, argv, dict(env or {})))
+        ud = {"maal.sql": json.dumps(MAAL), "tilstand.sql": json.dumps(self.t), "funktioner.sql": json.dumps(FUNKTIONER), "doedsliste.sql": json.dumps([{"persona_key": "px:A", "sha256": "d" * 64}]),
+              "sikkerhedskopi.zsh": KOPI_OK, "apply_reimport.R": '{"status": "finalized"}', **self.svar}.get(navn, "")
+        if "--proev-forbindelse" in argv:
+            ud = json.dumps({"status": "forbindelse_ok", "tidsgraense": "15min", "maa_skrive": True})
+        if "--ud" in argv:
+            Path(argv[argv.index("--ud") + 1]).write_text(json.dumps({"id": IMP}))
+        return ims.subprocess.CompletedProcess(argv, self.kode.get(navn, 0), ud, "")
+
+    def navne(self):
+        return [n for n, *_ in self.kald]
+
+
+@pytest.fixture
+def verden(tmp_path, monkeypatch):
+    """Et tomt hjem med en opdigtet ~/.Renviron, en bog med facit og en klargjort privat mappe til prod."""
+    v = Verden()
+    (tmp_path / ".Renviron").write_text(RENVIRON)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("BOGSTART_PRIVAT_ROD", raising=False)
+    monkeypatch.setattr(ims.subprocess, "run", v.run)
+    monkeypatch.setattr(bi.flok_profiler, "tjek_bog", lambda b: b)
+    monkeypatch.setattr(bi.tempfile, "tempdir", None)
+    for n in ("NOEGLE", "GRUPPER", "RUNBOOK"):
+        monkeypatch.setattr(ims, n, getattr(ims, n))
+    kode = bi.kode_sha
+    monkeypatch.setattr(bi, "kode_sha", lambda _f: "k" * 64)   # den rigtige sum er dyr; den har sine egne prøver
+    v.kode_sha = kode
+    v.bogfil = tmp_path / "bog.json"
+    v.bogfil.write_text(json.dumps(BOG))
+    v.kilder = tmp_path / ".private/bogstart" / BOG["navn"] / "prod/kilder"
+    for n, x in {"opsaetning.json": json.dumps({"bog": "x", "medlem": AKT, "ikke_par": []}), "verificeret": "Opdigtet tekst.", "positivliste": "[]", "model/person_post/lager/a.json": "{}",
+                 "kort/ark-01/ark.json": "{}", "kort/ark-01/svar.json": "{}", bi.SALT: "salt", bi.KAN_LEVE: json.dumps(bi.kan_leve_fil("salt", [LEVER]))}.items():
+        (v.kilder / n).parent.mkdir(parents=True, exist_ok=True)
+        (v.kilder / n).write_text(x)
+    trin = {"foer": {"INSERT person": 3}, "levende": 1}
+    facit = {"skema": bi.FACIT_SKEMA, "noegle": BOG["noegle"], "kode_sha256": "k" * 64, "funktioner_sha256": bi.sha(json.dumps(FUNKTIONER, sort_keys=True).encode()), "kan_leve": 1,
+             "filer": bi.fil_summer("salt", {f.relative_to(v.kilder).as_posix(): f for f in v.kilder.rglob("*") if f.is_file() and f.name not in (bi.SALT, bi.KAN_LEVE)}),
+             "aftalt_tid": {}, "sprunget": {}, "ikke_par": bi.ikke_par_liste("salt", [["B", "A", "x", "b" * 64]], [LEVER]), "kontrol": {}, "navnetraef": [], "uden_navn": bi.offentlig_liste("salt", [], [LEVER]),
+             "doedsliste": {n: bi.linjesum("salt", [f"{n}\tpx:A\t{'d' * 64}"]) for n in ("s5", "s6")},
+             "trin": {n: {**trin, "operationer": {"person_create": 1}, "sekunder": 10} for n in ("s5", "s6", "s7a", "udgiv")} | {"efter familier": trin, "efter opret": {"foer": {}, "levende": 0}}}
+    v.facit = lambda **over: ims.skriv_json(bi.facit_sti(v.bogfil), {**facit, **over})
+    v.facit()
+    v.start = lambda maal="prod", **over: _start(v, tmp_path, maal, over)
+    v.manifest = tmp_path / "m.json"
+    v.manifest.write_text(json.dumps({"operations": [{"dependency_class": "person_create"}]}))
+    v.koer = lambda trin, *a: bs.main(["prod", trin, "--bog", str(v.bogfil), *a])
+    return v
+
+
+def _start(v, tmp, maal, over):
+    b = bs.Bogstart(maal, v.bogfil, {**ims.laes(bi.facit_sti(v.bogfil)), **over}, tmp / ".private/bogstart" / BOG["navn"])
+    b.kilder = v.kilder
+    b.log.mkdir(parents=True, exist_ok=True)
+    b.env, b.maal = {"PATH": "/usr/bin"}, MAAL
+    return b
+
+
+@pytest.fixture
+def aaben(verden, monkeypatch):
+    """Som efter projektejerens ja til prod, og med et menneske, der svarer ja."""
+    monkeypatch.setattr(bs, "PROD_SKRIVNING_TILLADT", True)
+    for x in ims.VAGTER:
+        monkeypatch.setattr(ims.ric, x, True)
+    verden.spurgt = []
+    monkeypatch.setattr(ims, "tjek_terminal", lambda: None)
+    monkeypatch.setattr(ims, "spoerg_ja", verden.spurgt.append)
+    return verden
+
+
+def stop(kode, f, *a):
+    with pytest.raises(bs.Stop) as e:
+        f(*a)
+    assert e.value.kode == kode, str(e.value)
+    return str(e.value)
+
+
+# --- prod er lukket ------------------------------------------------------------------------------------------------------------------
+def test_prod_vagten_er_lukket_i_repoet():
+    linjer = re.findall(rf"(?m)^{bi.PROD_VAGT}\b.*$", (REPO / "tools/ny-udgave/bogstart.py").read_text(encoding="utf-8"))
+    assert linjer == [f"{bi.PROD_VAGT} = False"] and bs.PROD_SKRIVNING_TILLADT is False
+
+
+@pytest.mark.parametrize("trin", bs.SKRIVER)
+def test_hvert_skrivetrin_i_prod_er_spaerret(verden, monkeypatch, capsys, trin):
+    for x in ims.VAGTER:
+        monkeypatch.setattr(ims.ric, x, True)
+    monkeypatch.setattr(ims, "tjek_terminal", lambda: None)
+    assert verden.koer(trin, "--jeg-mener-det") == 1 and verden.koer(trin) == 2
+    assert "BOG_PROD_LUKKET" in capsys.readouterr().err and verden.kald == []
+
+
+def test_spaerringen_gaelder_ogsaa_uden_om_main(verden, capsys):
+    b = verden.start()
+    for f, *a in ((b.udsted, "s5", verden.manifest, "p"), (b.udsted, "skjul", verden.manifest, "p"), (b.udsted, "fortryd", verden.manifest, "p"), (b.kaede, "l1b", verden.manifest), (b.tjek_foer_skrivning,)):
+        stop("BOG_PROD_LUKKET", f, *a)
+    assert verden.kald == []
+
+
+def test_skriver_er_alle_trin_undtagen_dem_der_kun_laeser():
+    assert set(bs.SKRIVER) == {"opret", "kilder", "laesning", "placering", "kandidater", "personer", "aegtefaeller", "familier", "udgiv", "skjul", "fortryd"}
+
+
+@pytest.mark.parametrize("trin", bs.SKRIVER)
+def test_uden_en_terminal_kan_intet_skrives_i_prod(verden, monkeypatch, capsys, trin):
+    """Selv når alt andet er åbnet."""
+    monkeypatch.setattr(bs, "PROD_SKRIVNING_TILLADT", True)
+    for x in ims.VAGTER:
+        monkeypatch.setattr(ims.ric, x, True)
+    if trin in bi.GRUPPER:
+        ims.skriv_json(verden.kilder.parent / "faerdige-trin.json", list(bi.GRUPPER)[:list(bi.GRUPPER).index(trin)])
+    assert verden.koer(trin, "--jeg-mener-det") == 1
+    assert "IMPSTART_INGEN_TERMINAL" in capsys.readouterr().err and verden.kald == []
+
+
+def test_testindstillingen_gaelder_ikke_prod(verden, monkeypatch, tmp_path):
+    monkeypatch.setenv("BOGSTART_PRIVAT_ROD", str(tmp_path))
+    assert bs.main(["prod", "--foer", "--bog", str(verden.bogfil)]) == 2 and verden.kald == []
+
+
+# --- forbindelsen -----------------------------------------------------------------------------------------------------------------------
+def test_alle_kald_i_prod_kontrollerer_certifikatet(aaben):
+    """SUPABASE_SSLMODE er `require` i attrappen; hverken psql, R eller Python må nøjes med det."""
+    assert bs.main(["prod", "--foer", "--bog", str(aaben.bogfil)]) == 1   # arbejdsmappen er ikke et checkout i attrappen
+    b = aaben.start()
+    b.forbind()
+    b.skriv_trin("s7a", aaben.manifest, "p")
+    assert {"maal.sql", "tilstand.sql", "funktioner.sql", "autoriser.R", "apply_reimport.R"} <= set(aaben.navne())
+    for navn, _, env in aaben.kald:
+        assert (env.get("PGSSLMODE"), env.get("PGSSLROOTCERT")) == ("verify-full", str(REPO / "tools/sikkerhedskopi/supabase-ca.crt")), navn
+        assert env["R_ENVIRON_USER"] == "/dev/null" or navn == "maal.sql"
+    assert bi.CA.is_file() and aaben.spurgt == ["PROD: skriv s7a (person_create 1)?"]
+
+
+def test_hver_skrivning_har_15_minutter(aaben, monkeypatch):
+    b = aaben.start()
+    monkeypatch.setattr(b, "checkout", lambda: "")
+    b.skriv_trin("s7a", aaben.manifest, "p")
+    aaben.t = tilstand(**{"import": {"id": IMP, "status": "publiceret", "koersel": 1}})
+    b.udsted("skjul", aaben.manifest, "p")
+    r = [a for n, a, _ in aaben.kald if n == "apply_reimport.R"]
+    assert r and all(a[a.index("--tidsgraense-min") + 1] == "15" for a in r)
+    assert all("SET statement_timeout = '15min'" in a for n, a, _ in aaben.kald if a[0] == "psql")
+    egne = [a for n, a, _ in aaben.kald if n == "autoriser.R"]
+    assert egne and all(str(bi.HER / "autoriser.R") in a for a in egne)
+    syvb = (REPO / "tools/7b-importstart/autoriser.R").read_text(encoding="utf-8")
+    assert syvb.count("DBI::dbGetQuery(con, maal_sql") == 1   # dér sætter bogens autoriser.R grænsen ind
+
+
+def test_daekningen_kaldes_kun_uden_nestloop():
+    kaldere = [t for m in (bi.HER, ims.HER, bi.S) for f in m.glob("*.sql") if re.search(r"\bred_import_(daekning|skrevet)\(", t := re.sub(r"--.*", "", f.read_text(encoding="utf-8")))]
+    assert len(kaldere) == 2 and all(0 <= t.find("SET LOCAL enable_nestloop = off") < t.find("red_import_") for t in kaldere)
+
+
+# --- kode, filer og funktioner -----------------------------------------------------------------------------------------------------------
+def test_forkert_kode_stopper(verden):
+    stop("IMPSTART_KODE", verden.start("lokal:x", kode_sha256="x").tjek_foer_skrivning)
+
+
+@pytest.mark.parametrize("fil", ["verificeret", "opsaetning.json", "positivliste", "kort/ark-01/svar.json", "model/person_post/lager/a.json", "en-ny-fil"])
+def test_en_aendret_kilde_eller_et_aendret_svar_stopper(verden, fil):
+    b = verden.start("lokal:x")
+    b.tjek_foer_skrivning()
+    (verden.kilder / fil).write_text('{"x": 1}')
+    assert fil.removesuffix("/a.json") in stop("IMPSTART_KILDER", b.tjek_foer_skrivning)
+
+
+def test_et_manglende_og_et_ekstra_modelsvar_stopper_uden_at_navnet_vises(verden):
+    b, lager = verden.start("lokal:x"), verden.kilder / "model/person_post/lager"
+    (lager / "b.json").write_text("{}")
+    ekstra = stop("IMPSTART_KILDER", b.tjek_foer_skrivning)
+    (lager / "b.json").unlink()
+    b.tjek_foer_skrivning()
+    (lager / "a.json").rename(lager / "c.json")
+    stop("IMPSTART_KILDER", b.tjek_foer_skrivning)
+    (lager / "c.json").unlink()
+    stop("IMPSTART_KILDER", b.tjek_foer_skrivning)
+    assert "b.json" not in ekstra
+
+
+# --- hvad facit må sige -------------------------------------------------------------------------------------------------------------------
+def test_facit_roeber_ingen_private_filer_og_ikke_hvem_der_kan_leve(verden, monkeypatch, tmp_path):
+    """Programmets egen lav_facit på en opdigtet bog, hvor den, der kan leve, også står i de to lister med postnøgler."""
+    h = tmp_path / "udtraek"
+    lager = h / "lager"
+    lager.mkdir(parents=True)
+    navne = [bi.sha(x.encode()) for x in ("en opdigtet post", "en anden")]
+    for n in navne:
+        (lager / f"{n}.json").write_text(json.dumps({"svar": n}))
+    o = {"bog": str(verden.bogfil), "verificeret": "bog.txt", "saml_orddeling": "s.json", "positivliste": "p.json", "medlem": AKT, "aftalt_tid": {"s7a": 400, LEVER: 1},
+         "model": {"person_post": {"input": "i.json", "manifest": "m.json", "lager": "lager"}}}
+    for n in ("bog.txt", "s.json", "p.json", "i.json", "m.json"):
+        (h / n).write_text(f"opdigtet {n}")
+    ims.skriv_json(h / "opsaetning.json", o)
+    p = bs.Proeve("x", h / "opsaetning.json")
+    p.rod.mkdir(parents=True)
+    trin = [("01-source_evidence", 0), ("s3-0", 0), ("09-header_evidence", 0), ("s5", 0), ("s7a", 1), ("s6", 1), ("s8-familie", 1), ("udgiv", 1)]
+    ims.skriv(p.rod / "maaling.json", json.dumps({n: {"grundlag": p.grundlag(), "foer": {}, "levende": x, "operationer": {"x": 1}, "sekunder": 1} for n, x in trin}))
+    fund, ikke = [{"post": LEVER, "art": "n", "tekst_sha256": "9" * 64}], [[LEVER, "PX-1", "x", "8" * 64], ["PX-2", "PX-1", "x", "7" * 64]]
+    ims.skriv_json(h / bi.NAVNETRAEF, fund)
+    ims.skriv_json(p.rod / "ikke-par.json", ikke)
+    for n in ("s5", "s6"):
+        (p.rod / f"doedsliste-{n}.txt").write_text(f"{n}\tpx:PX-1\t{'6' * 64}\n")
+    (h / bi.DOEDSLISTE).write_text("".join((p.rod / f"doedsliste-{n}.txt").read_text() for n in ("s5", "s6")))
+    monkeypatch.setattr(p, "tilstand", lambda: tilstand(**{"import": {"id": IMP, "status": "publiceret", "koersel": 1}}))
+    monkeypatch.setattr(p, "navnetraef", lambda _n: fund)
+    monkeypatch.setattr(p, "synlighed", lambda _n: None)
+    monkeypatch.setattr(p, "funktioner_sha", lambda: "f" * 64)
+    monkeypatch.setattr(p, "uden_navn", lambda: [[LEVER, "uden_navn"], ["PX-3", "uden_navn"]])
+    tekst = p.lav_facit({"poster": 3}).read_text(encoding="utf-8")
+    f = json.loads(tekst)
+    private = [x for x in h.rglob("*") if x.is_file()]
+    forbudt = [LEVER, str(h), IMP, *navne, *(d * 64 for d in "6789"), *(bi.sha(x) for x in private)]
+    assert len(private) > 10 and [x for x in forbudt if x in tekst] == []
+    assert sorted(n for n in f["filer"] if "lager" in n) == ["model/person_post/lager"]
+    assert [x[0] for x in f["ikke_par"]["liste"]] == ["PX-2"] and [x[0] for x in f["uden_navn"]["liste"]] == ["PX-3"] and f["aftalt_tid"] == {"s7a": 400}
+    # det, der ikke nævnes, er stadig bundet
+    aendret = [[LEVER, "PX-1", "x", "5" * 64], ikke[1]]
+    salt = (h / bi.SALT).read_text()
+    assert bi.ikke_par_liste(salt, ikke, [LEVER]) == f["ikke_par"] != bi.ikke_par_liste(salt, aendret, [LEVER])
+
+
+@pytest.mark.parametrize("ny", [bi.kan_leve_fil("salt", []), bi.kan_leve_fil("salt", ["PX-X"]) | {"poster": ["PX-Y"]}])
+def test_en_aendret_liste_over_dem_der_kan_leve_stopper(verden, ny):
+    ims.skriv_json(verden.kilder / bi.KAN_LEVE, ny)
+    stop("IMPSTART_KILDER", verden.start("lokal:x").tjek_foer_skrivning)
+
+
+def test_en_aendret_databasefunktion_stopper_foer_hvert_trin(verden):
+    b = verden.start("lokal:x")
+    verden.svar["funktioner.sql"] = json.dumps({**FUNKTIONER, "private.f()": "b"})
+    for f, *a in ((b.udsted, "s7a", verden.manifest, "p"), (b.udsted, "udgiv", verden.manifest, "p"), (b.kaede, "l1a", verden.manifest), (b.foer,), (b.opret,)):
+        stop("BOG_FUNKTIONER", f, *a)
+    assert not {"autoriser.R", "run_import_chain.py", "opret-kilde.sql"} & set(verden.navne())
+
+
+def test_facit_til_en_anden_bog_stopper(verden):
+    stop("BOG_FACIT", verden.start("lokal:x", noegle="daa:1901:en-anden").tjek_filer)
+
+
+@pytest.mark.parametrize("status, aaben_vagt, ok", [("", False, True), (" M README.md\n", False, False), (" M tools/ny-udgave/bogstart.py\n", True, True), (" M tools/ny-udgave/bogstart.py\n", False, False)])
+def test_arbejdsmappen_skal_vaere_ren_bortset_fra_vagterne(verden, status, aaben_vagt, ok, monkeypatch):
+    nu = (bi.HER / "bogstart.py").read_text(encoding="utf-8")
+    # HEAD er filen med en lukket vagt; med en åben vagt i arbejdsmappen må netop den linje være forskellen
+    b = verden.start("prod")
+    verden.svar.update({"--untracked-files=no": status})
+    monkeypatch.setattr(b, "koer", lambda navn, argv: ims.subprocess.CompletedProcess(argv, 0, status if navn == "git-status" else nu if aaben_vagt else nu + "#", ""))
+    monkeypatch.setattr(bs, "HER", _mappe(verden, nu.replace(f"{bi.PROD_VAGT} = False", f"{bi.PROD_VAGT} = True") if aaben_vagt else nu))
+    monkeypatch.setattr(bs, "REPO", verden.bogfil.parent)
+    monkeypatch.setattr(bs, "S", verden.bogfil.parent / "scripts")
+    assert (b.checkout() == "") is ok
+
+
+def _mappe(v, tekst):
+    m = v.bogfil.parent / "tools/ny-udgave"
+    m.mkdir(parents=True)
+    (m / "bogstart.py").write_text(tekst, encoding="utf-8")
+    return m
+
+
+def test_kodesummen_rummer_begge_mapper_og_taaler_kun_vagterne(verden, monkeypatch):
+    bogfil = next(f for f in (bi.S.parent / "references/udgaver").glob("*.json") if not f.name.endswith("-facit.json"))
+    filer = {f.relative_to(REPO).as_posix() for f in bi.kodefiler(bogfil)}
+    assert {bogfil.relative_to(REPO).as_posix(), *(f"tools/ny-udgave/{n}" for n in ("bogstart.py", "bogimport.py", "proeveimport.py", "tilstand.sql", "autoriser.R", "udelukkede-navne.sql")),
+            "tools/7b-importstart/importstart.py", "tools/7b-importstart/autoriser.R", "tools/7b-importstart/fortryd_preview.sql", "tools/afgoerelsespakke/afgoerelsespakke.py",
+            ".claude/skills/daa-extract/scripts/run_import_chain.py", ".claude/skills/daa-extract/scripts/apply_reimport.R"} <= filer
+    assert not any(f.endswith(("-facit.json", "model-leverandoerer.json")) for f in filer)
+    foer, laes, ramt = verden.kode_sha(bogfil), Path.read_bytes, {}
+    monkeypatch.setattr(Path, "read_bytes", lambda f: ramt.get(f.name, lambda x: x)(laes(f)))
+    ramt["bogstart.py"] = lambda x: x.replace(f"\n{bi.PROD_VAGT} = False".encode(), f"\n{bi.PROD_VAGT} = True".encode())
+    ramt["run_import_chain.py"] = lambda x: re.sub(rb"(?m)^(\w+_UNDERSTOETTET) = False$", rb"\1 = True", x)
+    assert verden.kode_sha(bogfil) == foer
+    for navn in ("bogstart.py", "tilstand.sql", bogfil.name, "foer.sql"):
+        ramt.clear()
+        ramt[navn] = lambda x: x + b"\n"
+        assert verden.kode_sha(bogfil) != foer, navn
+
+
+# --- sikkerhedskopien --------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("kode, svar", [(1, KOPI_OK), (0, ""), (0, "OK kopi_frisk: /x\n"), (0, KOPI_OK.replace("a" * 64, "a"))])
+def test_en_gammel_sikkerhedskopi_stopper_foer_opret_og_udgiv(aaben, monkeypatch, kode, svar):
+    b = aaben.start()
+    monkeypatch.setattr(b, "checkout", lambda: "")
+    assert b.backup({}) == ""
+    aaben.svar["sikkerhedskopi.zsh"], aaben.kode["sikkerhedskopi.zsh"] = svar, kode
+    assert b.backup({}) != ""
+    b.env["R_ENVIRON_USER"] = "/dev/null"
+    stop("IMPSTART_FOER", b.opret)
+    ims.skriv_json(b.rod / "faerdige-trin.json", list(bi.GRUPPER))
+    aaben.t = tilstand(**{"import": {"id": IMP, "status": "skrevet", "koersel": 1}})
+    monkeypatch.setattr(b, "kontrol", lambda: None)
+    stop("IMPSTART_FOER", b.overgang, "udgiv")
+    assert not {"opret-kilde.sql", "apply_reimport.R", "autoriser.R"} & {n for n, a, _ in aaben.kald if "--proev-forbindelse" not in a} and aaben.spurgt == []
+
+
+# --- antal, tid og dem, der kan leve ------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("over, kode", [
+    ({"skriv": {"INSERT person": 4}}, "IMPSTART_ANTAL_AFVIGER"), ({"skriv": {}}, "IMPSTART_ANTAL_AFVIGER"), ({"skriv": {"INSERT person": 3, "INSERT fact": 1}}, "IMPSTART_ANTAL_AFVIGER"),
+    ({"levende_poster": [LEVER, "PX-X"]}, "BOG_LEVENDE_AFVIGER"), ({"levende_poster": []}, "BOG_LEVENDE_AFVIGER"), ({"levende_poster": ["PX-X"]}, "BOG_LEVENDE_AFVIGER"),
+    ({"levende_poster": [LEVER, None]}, "BOG_LEVENDE_AFVIGER"), ({"levende_ikke_lukket": 1}, "BOG_LEVENDE_AFVIGER"), ({"aabne_batches": 1}, "IMPSTART_AABEN_SKRIVNING"),
+    *(({f: 1}, "IMPSTART_IMPORTEN_BRYDER_REGEL") for f in ("importens_synlige", "importens_udgivne_biografier", "importens_aktive_slaegter", "importens_fremmede_medlemskaber"))])
+def test_en_afvigelse_stopper_foer_trinnet(verden, capsys, over, kode):
+    b = verden.start("lokal:x")
+    b.tjek_antal("s7a")
+    verden.t = tilstand(**over)
+    besked = stop(kode, b.skriv_trin, "s7a", verden.manifest, "p")
+    assert "autoriser.R" not in verden.navne() and LEVER not in besked + capsys.readouterr().err
+
+
+def test_foer_personerne_er_skrevet_maa_ingen_vaere_levende(verden):
+    b = verden.start("lokal:x")
+    verden.t = tilstand(skriv={})
+    stop("BOG_LEVENDE_AFVIGER", b.tjek_antal, "efter opret")
+    verden.t = tilstand(skriv={}, levende_poster=[])
+    b.tjek_antal("efter opret")
+
+
+def test_andre_operationer_end_i_proeven_stopper(verden):
+    verden.manifest.write_text(json.dumps({"operations": [{"dependency_class": "person_create"}] * 2}))
+    stop("IMPSTART_ANTAL_AFVIGER", verden.start("lokal:x").skriv_trin, "s7a", verden.manifest, "p")
+    assert "autoriser.R" not in verden.navne()
+
+
+@pytest.mark.parametrize("aftalt, ok", [({}, False), ({"s5": 900}, False), ({"s7a": 899}, False), ({"s7a": 900}, True)])
+def test_et_langt_trin_kraever_en_aftalt_tid(verden, aftalt, ok):
+    f = ims.laes(bi.facit_sti(verden.bogfil))["trin"]
+    b = verden.start("lokal:x", trin={**f, "s7a": {**f["s7a"], "sekunder": 900}}, aftalt_tid=aftalt)
+    b.tjek_antal("s7a") if ok else stop("BOG_LANGT_TRIN", b.tjek_antal, "s7a")
+
+
+@pytest.mark.parametrize("trin", ["s5", "s6"])
+def test_en_aendret_doedsliste_stopper_lige_foer_trinnet(verden, trin):
+    b = verden.start("lokal:x")
+    assert b.skriv_trin(trin, verden.manifest, "p")
+    assert verden.navne().index("doedsliste.sql") < verden.navne().index("autoriser.R")
+    verden.kald.clear()
+    for svar in ([], [{"persona_key": "px:A", "sha256": "e" * 64}], [{"persona_key": n, "sha256": "d" * 64} for n in ("px:A", "px:B")]):
+        verden.svar["doedsliste.sql"] = json.dumps(svar)
+        stop("BOG_DOEDSLISTE", b.skriv_trin, trin, verden.manifest, "p")
+    assert not {"autoriser.R", "apply_reimport.R"} & set(verden.navne())
+
+
+def test_en_sprunget_post_stopper(verden):
+    b = verden.start("lokal:x")
+    ims.skriv_json(b.rod / "sprunget.json", {"s7a": {"sprunget_over": {"x": {"y": 1}}}})
+    stop("BOG_POST_SPRUNGET", b.skriv_trin, "s7a", verden.manifest, "p")
+    assert "autoriser.R" not in verden.navne()
+
+
+def test_andre_afvigelser_i_krydstjekket_stopper(verden):
+    b = verden.start("lokal:x")
+    b.ikke_par([["B", "A", "x", "b" * 64]])
+    for svar in ([], [["B", "A", "x", "c" * 64]], [["B", "C", "x", "b" * 64]]):
+        stop("BOG_IKKE_PAR", b.ikke_par, svar)
+
+
+# --- kortsvar og udgivelsen -----------------------------------------------------------------------------------------------------------------
+def test_et_svar_der_peger_paa_en_fortrydelig_import_stopper(verden, monkeypatch):
+    b = verden.start("lokal:x")
+    ny = b.rod / "svarpakke.ny.json"
+    ims.skriv_json(b.pakke, {"afgoerelser": []})
+    ims.skriv_json(ny, {"afgoerelser": [{"valg": "kort_samme:12"}, {"valg": "samme_person:7"}, {"valg": "person:12"}, {"valg": "post:PX-1.2"}, {"valg": "ny_person"}, {"valg": {"x": 1}}]})
+    monkeypatch.setattr(b, "erklaeringer", lambda: None)
+    monkeypatch.setattr(b, "uden_navn", lambda: [])
+    monkeypatch.setattr(b, "godkendelse_input", lambda: None)
+    monkeypatch.setattr(bs.kort_ark, "ark_sha256", lambda _a: "x")
+    monkeypatch.setattr(ims.ric, "tjek_svarpakke", lambda p, lokal: None if lokal is False else pytest.fail("svarene skal prøves som i prod"))
+    svar = json.dumps({"spoergsmaal": {}, "besvarede": 6, "ubesvarede": 0, "stilles_igen": {}})
+    monkeypatch.setattr(b, "py", lambda *a, **k: ims.subprocess.CompletedProcess([], 0, svar, ""))
+    verden.svar["fremmede-svar.sql"] = "1\n"
+    stop("BOG_SVAR_FORTRYDELIG", b.indlaes_svar)
+    assert ims.laes(b.pakke) == {"afgoerelser": []} and any('ider=["12", "7"]' in x for x in verden.kald[-1][1])
+    verden.svar["fremmede-svar.sql"] = "0\n"
+    assert b.indlaes_svar() is True
+
+
+def test_vielser_uden_navn_skal_vaere_proevens(verden, monkeypatch):
+    b = verden.start("lokal:x")
+    monkeypatch.setattr(b, "erklaeringer", lambda: None)
+    monkeypatch.setattr(b, "uden_navn", lambda: [["PX-1", "uden_navn"]])
+    stop("BOG_UDEN_NAVN", b.indlaes_svar)
+
+
+@pytest.fixture
+def kontrol(verden, monkeypatch):
+    verden.t = tilstand(**{"import": {"id": IMP, "status": "skrevet", "koersel": 1}})
+    tal = {"poster": 1, "vielser": 0}
+    b = verden.start("lokal:x", kontrol={**tal, "boern": 1}, navnetraef=bi.traefsummer("salt", [{"post": "PX-1", "art": "n", "tekst_sha256": "a"}]))
+    verden.fund = [{"post": "PX-1", "art": "n", "tekst_sha256": "a"}]
+    monkeypatch.setattr(b, "optaelling", lambda: dict(tal))
+    monkeypatch.setattr(b, "tjek_optaelling", lambda _t: None)
+    monkeypatch.setattr(b, "forbindelser", lambda: {"boern": 1})
+    verden.svar["udelukkede-navne.sql"] = json.dumps({"fund": verden.fund})
+    b.kontrol()
+    return verden, b, tal
+
+
+@pytest.mark.parametrize("nyt", [[], [{"post": "PX-2", "art": "n", "tekst_sha256": "a"}], [{"post": "PX-1", "art": "n", "tekst_sha256": "b"}],
+                                 [{"post": "PX-1", "art": "n", "tekst_sha256": "a"}, {"post": "PX-2", "art": "f", "tekst_sha256": "c"}]])
+def test_et_andet_navnetraef_stopper_udgivelsen(kontrol, nyt):
+    v, b, _ = kontrol
+    v.svar["udelukkede-navne.sql"] = json.dumps({"fund": nyt})
+    stop("BOG_NAVNETRAEF", b.overgang, "udgiv")
+    assert "autoriser.R" not in v.navne()
+
+
+def test_en_roed_kontrol_stopper_udgivelsen(kontrol):
+    v, b, tal = kontrol
+    tal["vielser"] = 1
+    assert "vielser" in stop("BOG_KONTROL", b.overgang, "udgiv")
+    tal["vielser"] = 0
+    v.t = tilstand(**{"import": {"id": IMP, "status": "publiceret", "koersel": 1}})
+    stop("IMPSTART_STATUS", b.kontrol)
+    assert "autoriser.R" not in v.navne()
+
+
+def test_udgivelsen_venter_ikke_de_levendes_biografier_og_siger_skjul_ved_et_hul(kontrol, monkeypatch):
+    v, b, _ = kontrol
+    ims.skriv_json(b.rod / "faerdige-trin.json", list(bi.GRUPPER))
+    skriv = {"INSERT person": 3, "INSERT narrative": 3}
+    b.f["trin"]["efter familier"]["foer"] = skriv
+    v.t = tilstand(skriv=skriv, **{"import": {"id": IMP, "status": "skrevet", "koersel": 1}})
+    r = b.r
+
+    def udgivet(navn, *a, **k):
+        if navn == "udgiv-skriv":
+            v.t = tilstand(skriv=skriv, importens_synlige=3, importens_udgivne_biografier=2, **{"import": {"id": IMP, "status": "publiceret", "koersel": 1}})
+        return r(navn, *a, **k)
+
+    monkeypatch.setattr(b, "r", udgivet)
+    b.overgang("udgiv")
+    v.kode["udelukkede-synlighed.sql"] = 3
+    assert "Kør skjul" in stop("BOG_SYNLIGHED", b.overgang, "udgiv")
+    v.t["levende_poster"] = []
+    stop("BOG_LEVENDE_AFVIGER", b.overgang, "udgiv")
+
+
+@pytest.mark.parametrize("navn", ["skjul", "fortryd"])
+def test_vejen_tilbage_kraever_hverken_facit_kilder_eller_backup(aaben, monkeypatch, capsys, navn):
+    bi.facit_sti(aaben.bogfil).unlink()
+    for f in sorted(aaben.kilder.rglob("*"), reverse=True):
+        f.unlink() if f.is_file() else f.rmdir()
+    for x in ims.VAGTER:
+        monkeypatch.setattr(ims.ric, x, False)
+    status = {"skjul": "skjult igen", "fortryd": "fortrudt"}[navn]
+    aaben.t = tilstand(skriv={}, levende_poster=[], **{"import": {"id": IMP, "status": status, "koersel": 1}})
+    assert aaben.koer(navn, "--jeg-mener-det") == 0, capsys.readouterr().err
+    assert "er allerede sket" in capsys.readouterr().out and "sikkerhedskopi.zsh" not in aaben.navne()

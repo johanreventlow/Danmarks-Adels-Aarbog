@@ -2,11 +2,17 @@
 endnu; en metode, der stadig bruger 7b's nøgle, trin, kilde eller regler, ville skrive i eller tage den forkerte import tilbage.
 
 Prøven læser de metoder, klassen faktisk har (MRO), også dem, der nås med super(), og de hjælpefunktioner, de kalder."""
+import ast
 import importlib.util
 import inspect
+import json
 import re
+import sys
+import textwrap
 import types
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[4]
 SYVB = REPO / "tools/7b-importstart"
@@ -15,7 +21,7 @@ BUNDNE = ("NOEGLE", "GRUPPER", "ARTER", "SIDER", "UDEN_PERSON", "PROFIL_ARG", "R
 #: 7b's konstanter, som gælder enhver import.  En ny konstant skal stå i den ene eller den anden liste.
 FAELLES = {"HER", "REPO", "S", "PROFILER", "PROD_ID", "VAGTER", "OVERGANGE", "TILBAGE", "TIDSGRAENSE_MIN", "SVARTID_SEK", "KODER"}
 #: Filer, der har 7b's værdier skrevet i sig: kilde 1, 7b's rygradsprofil og en tælling af alle importers kandidatkørsler.
-BUNDET_FIL = re.compile(r"red_create_import\(:'noegle', 1,|daa-2018-20-|LIKE 'import-gate-%'\)")
+BUNDET_FIL = re.compile(r"red_create_import\(:'noegle', 1,|daa-2018-20-|candidate_run WHERE generator_version LIKE 'import-gate-%'")
 
 
 def _hent(navn):
@@ -54,14 +60,25 @@ def _her(f):
     return "/tools/" in f.__code__.co_filename
 
 
+def _syvb(f):
+    return f.__code__.co_filename.startswith(str(SYVB))
+
+
+def _super(f):
+    """De metoder, funktionen kalder med super()."""
+    trae = ast.parse(textwrap.dedent(inspect.getsource(f)))
+    return {x.attr for x in ast.walk(trae) if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Call) and isinstance(x.value.func, ast.Name) and x.value.func.id == "super"}
+
+
 def _tegn(f):
     """Det 7b-bundne, funktionen selv bruger."""
     ud, glob = set(), f.__globals__
     for kode in _koder(f.__code__):
         konst = list(_flad(kode.co_consts))
         for n in set(kode.co_names) & set(BUNDNE):
-            for vaerdi in [glob.get(n), *(getattr(glob[m], n, None) for m in kode.co_names if isinstance(glob.get(m), types.ModuleType))]:
-                if vaerdi is not None and (type(vaerdi) is not type(getattr(syvb, n)) or vaerdi == getattr(syvb, n)):   # 7b's værdi eller en fælde
+            egen = [glob[n]] if n in glob and (_syvb(f) or type(glob[n]).__name__ == "Bundet") else []   # et moduls egen ARTER er ikke 7b's
+            for vaerdi in egen + [getattr(glob[m], n) for m in kode.co_names if isinstance(glob.get(m), types.ModuleType) and hasattr(glob[m], n) and m != "bi"]:
+                if type(vaerdi) is not type(getattr(syvb, n)) or vaerdi == getattr(syvb, n):   # 7b's værdi eller en fælde
                     ud.add(n)
         if ("--source-id" in konst and 1 in konst) or ("1" in konst and {"source_id", "source"} & {x for x in konst if isinstance(x, str)}):
             ud.add("kilde 1")
@@ -73,7 +90,7 @@ def _tegn(f):
             if isinstance(x, str) and x.endswith(".sql") and isinstance(glob.get("HER"), Path) and (glob["HER"] / x).is_file() \
                     and BUNDET_FIL.search((glob["HER"] / x).read_text(encoding="utf-8")):
                 ud.add(x)
-    return ud | ({f.__name__} if f.__name__ == "kode_sha" and f.__code__.co_filename.startswith(str(SYVB)) else set())
+    return ud | ({f.__name__} if f.__name__ == "kode_sha" and _syvb(f) else set())
 
 
 def _kaldte(f):
@@ -88,35 +105,23 @@ def _kaldte(f):
 
 def bundet(klasse, *ekstra):
     """{metode: det 7b-bundne, den kan nå}."""
-    start = {}
-    for n in dir(klasse):
-        if f := _funktion(inspect.getattr_static(klasse, n)):
-            start[n] = [f]
-            # super() når forældrenes udgave af de metoder, den nævner
-            for i, k in enumerate(klasse.__mro__):
-                if (g := _funktion(k.__dict__.get(n))) and (g is f or g in start[n]):
-                    navne = {x for kode in _koder(g.__code__) for x in kode.co_names}
-                    if "super" in navne:
-                        start[n] += [h for m in navne for p in klasse.__mro__[i + 1:]
-                                     if (h := _funktion(p.__dict__.get(m))) and _foerste(klasse, i + 1, m) is h]
-    start.update({f.__name__: [f] for f in ekstra})
+    def arvet(navn, fra):
+        i = next((i for i, k in enumerate(klasse.__mro__) if i >= fra and navn in k.__dict__), None)
+        return (f, i) if i is not None and (f := _funktion(klasse.__mro__[i].__dict__[navn])) else None
+
     ud = {}
-    for n, koe in start.items():
+    for navn, koe in {**{n: [x] for n in dir(klasse) if (x := arvet(n, 0))}, **{f.__name__: [(f, 0)] for f in ekstra}}.items():
         set_, fund = set(), set()
         while koe:
-            f = koe.pop()
+            f, i = koe.pop()
             if f in set_:
                 continue
             set_.add(f)
             fund |= _tegn(f)
-            koe += _kaldte(f)
+            koe += [(x, 0) for x in _kaldte(f)] + [x for m in _super(f) if (x := arvet(m, i + 1))]
         if fund:
-            ud[n] = fund
+            ud[navn] = fund
     return ud
-
-
-def _foerste(klasse, fra, navn):
-    return next((f for k in klasse.__mro__[fra:] if (f := _funktion(k.__dict__.get(navn)))), None)
 
 
 def test_hver_konstant_i_7bs_program_er_enten_bundet_eller_faelles():
@@ -142,3 +147,72 @@ def test_super_og_hjaelpefunktioner_bliver_fulgt():
             pass
     f = bundet(Naeste)
     assert "NOEGLE" in f["opret"] and "fortryd" not in f
+
+
+# --- Bogstart ---------------------------------------------------------------------------------------------------------------------
+sys.path.insert(0, str(REPO / "tools/ny-udgave"))
+import bogimport as bi  # noqa: E402
+import bogstart as bs  # noqa: E402
+
+BOG = {"noegle": "daa:1900:proeve", "navn": "daa-1900-proeve"}
+
+
+@pytest.fixture
+def bog(tmp_path, monkeypatch):
+    """En opdigtet bog; processens konstanter sættes tilbage bagefter."""
+    for n in ("NOEGLE", "GRUPPER", "RUNBOOK"):
+        monkeypatch.setattr(bi.ims, n, getattr(bi.ims, n))
+    monkeypatch.setattr(bi.flok_profiler, "tjek_bog", lambda b: b)
+    (tmp_path / "bog.json").write_text(json.dumps(BOG))
+    return lambda **x: bs.Bogstart("lokal:x", _skriv(tmp_path / "bog.json", {**BOG, **x}), None, tmp_path)
+
+
+def _skriv(sti, data):
+    sti.write_text(json.dumps(data))
+    return sti
+
+
+def test_bogstart_naar_ingen_af_7bs_vaerdier(bog):
+    bog()
+    assert bundet(bs.Bogstart, bs.main) == {}
+
+
+def test_uden_erstatningerne_er_proeven_roed(bog, monkeypatch):
+    """Fjernes én erstatning ad gangen, bliver netop den metode fundet."""
+    bog()
+    # nøglen, grupperne og runbooken er sat for bogen, så de metoder, der kun bruger dem, må gerne arves
+    egne = [n for n, x in bundet(type("Bar", (syvb.Importstart,), {})).items() if x - {"NOEGLE", "GRUPPER", "RUNBOOK"} and n not in ("overgang", "udfoer", "efterkontrol", "foer", "fortryd")]
+    assert {"klargoer", "tjek_filer", "tjek_antal", "afvigelser", "backup", "opret", "tilstand", "kildetrin", "laesning", "relationspersona", "s3_arg", "profil_arg"} <= set(egne)
+    for n in egne:
+        with monkeypatch.context() as m:
+            for k in (bs.Bogstart, bi.Bogimport):
+                if n in vars(k):
+                    m.delattr(k, n)
+            assert n in bundet(bs.Bogstart), n
+
+
+def test_er_bogens_vaerdier_ikke_sat_bliver_det_fundet():
+    f = bundet(bs.Bogstart, bs.main)
+    assert {"overgangsmanifest", "fortryd", "roerte_biografier"} <= {n for n, x in f.items() if "NOEGLE" in x} and {"udfoer", "rygrad", "status", "overgang"} <= {n for n, x in f.items() if "GRUPPER" in x}
+
+
+def test_en_vaerdi_der_ikke_er_sat_stopper(bog):
+    b = bog()
+    with pytest.raises(bs.Stop, match="BOG_7B_VAERDI"):
+        syvb_metode = bi.ims.Importstart.profil_arg
+        syvb_metode(b)
+    with pytest.raises(bs.Stop, match="BOG_7B_VAERDI"):
+        f"{bi.ims.SIDER}"
+    with pytest.raises(bs.Stop, match="BOG_FLERE_BOEGER"):
+        bog(noegle="daa:1901:en-anden")
+
+
+def test_7bs_eget_program_ser_intet_til_bogens_vaerdier(bog):
+    bog()
+    igen = _hent("importstart")
+    assert all(getattr(igen, n) == getattr(syvb, n) for n in BUNDNE) and igen.supabase_miljoe is not bi.ims.supabase_miljoe
+    assert tuple(sorted(bi.BUNDNE)) == tuple(sorted(BUNDNE))
+
+
+def test_skriv_trin_er_7bs_og_ikke_proevens():
+    assert bs.Bogstart.skriv_trin is bi.ims.Importstart.skriv_trin and bs.Proeve.skriv_trin is not bi.ims.Importstart.skriv_trin
