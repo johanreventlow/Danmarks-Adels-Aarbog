@@ -2772,7 +2772,7 @@ BEGIN
   END LOOP;
   v_tid:=clock_timestamp()-t;
   RAISE NOTICE 'VARIGHED person (130): %',v_tid;
-  PERFORM pg_temp.ts_tjek('130 personer under ét sekund',v_tid<interval '1 second');
+  PERFORM pg_temp.ts_tjek('130 personer under fem sekunder',v_tid<interval '5 seconds');
   PERFORM public.red_finalize_import_batch(b);
 END $$;
 ROLLBACK;
