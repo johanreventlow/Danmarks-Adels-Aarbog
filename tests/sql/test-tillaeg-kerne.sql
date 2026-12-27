@@ -3185,6 +3185,7 @@ DECLARE r record; v_sql text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('value','{"raw":"Prøvespire"}','TILLAEG_FAKTUM_VAERDI'),
+      ('value','""','TILLAEG_FAKTUM_VAERDI'),('value','"   "','TILLAEG_FAKTUM_VAERDI'),
       ('status','rejected','TILLAEG_FORSLAG_AFVIST')
     ) x(felt,vaerdi,kode) LOOP
     v_sql:=format($q$SET LOCAL session_replication_role=replica;
@@ -3210,6 +3211,82 @@ BEGIN
   PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_BINDING',
     p_sql=>$q$CREATE OR REPLACE FUNCTION private.assertion_binding_current(p_promotion_id uuid) RETURNS boolean
       LANGUAGE sql STABLE AS $x$ SELECT false $x$ $q$);
+END $$;
+
+-- Hver kontrol for sig: kun den ene ting er forkert, og uden kontrollen ville trinnet skrive. p_sql køres uden triggere.
+CREATE FUNCTION pg_temp.tf_uden_vagt(p_sql text) RETURNS text LANGUAGE sql AS $$
+  SELECT 'SET LOCAL session_replication_role=replica; '||p_sql||'; SET LOCAL session_replication_role=origin'
+$$;
+DO $$
+DECLARE r record; v_kort text; v_id constant text:=$q$(SELECT c.id FROM private.interpretation_current c JOIN tf_forslag f ON f.noegle=c.interpretation_key WHERE f.navn='erhverv-nyt')$q$;
+BEGIN
+  -- Målets konklusion skal være afklaret og vælge en af målets egne påstande.
+  FOR r IN SELECT * FROM unnest(ARRAY[$q$status='omstridt'$q$,$q$status='tilbagetrukket'$q$,
+      $q$valgt_assertion_id=(SELECT valgt_assertion_id FROM public.conclusion WHERE target_type='fact' AND target_id=-97904)$q$]) x(saet) LOOP
+    PERFORM pg_temp.tf_fejl('erhverv-paastand',pg_temp.tf_payload('erhverv-paastand',-97202),'TILLAEG_FAKTUM_MAAL',
+      p_sql=>pg_temp.tf_uden_vagt('UPDATE public.conclusion SET '||r.saet||$q$ WHERE target_type='fact' AND target_id=-97202$q$));
+  END LOOP;
+  -- Titelkortet skal være denne kørsels og pakkes kort på netop denne persona og person.
+  v_kort:=format($q$ WHERE import_id=%L AND art='identitet' AND person_id=-97190$q$,pg_temp.tf_id());
+  FOR r IN SELECT * FROM unnest(ARRAY[
+      $q$noegle=(SELECT persona_key FROM private.source_persona WHERE id=pg_temp.tf_persona(9711))$q$,
+      'person_id=-97191','koersel=koersel+1',$q$pakke_sha256=repeat('d',64)$q$,$q$vaerdi='{"grundlag":"kort_samme"}'$q$]) x(saet) LOOP
+    PERFORM pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel',NULL,true),'TILLAEG_TITEL_KORT',
+      p_sql=>pg_temp.tf_uden_vagt('UPDATE private.creation_import_disposition SET '||r.saet||v_kort));
+  END LOOP;
+  -- Bopæl er sikret to gange: trinnet afviser reglen, og tabellen kan slet ikke have en tekstregel for bopæl. Åbnes tabellen for den, bliver denne
+  -- linje rød, og trinnets egen afvisning (TILLAEG_FAKTUM_REGEL) skal have sin prøve her.
+  BEGIN
+    PERFORM set_config('session_replication_role','replica',true);
+    UPDATE private.interpretation_promotion_rule SET expected_fact_type='bopæl' WHERE rule_key='person-occupation-v1';
+    RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: der kan nu findes en tekstregel for bopæl';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  -- Kvitteringen er for den forrige version; den nye er også accepteret, men ikke i denne udgivelse.
+  PERFORM pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_FORSLAG_IKKE_ACCEPTERET',
+    p_sql=>pg_temp.tf_uden_vagt(format($q$WITH ny AS (INSERT INTO private.interpretation SELECT (jsonb_populate_record(x,to_jsonb(x)
+        ||jsonb_build_object('id',gen_random_uuid(),'version',x.version+1,'supersedes_id',x.id))).* FROM private.interpretation x WHERE x.id=%1$s RETURNING id,supersedes_id)
+      INSERT INTO private.interpretation_observation SELECT (jsonb_populate_record(o,to_jsonb(o)||jsonb_build_object('interpretation_id',ny.id))).*
+        FROM ny JOIN private.interpretation_observation o ON o.interpretation_id=ny.supersedes_id$q$,v_id)));
+  -- En fødsel eller død må kun ændre visningen, når det er det nye faktum, der vises. I dag stopper TILLAEG_FAKTUM_FINDES før; prøven gælder den dag,
+  -- typen må have flere (tillaeg_fakta_flere). Personens gamle dato er aldrig regnet med i visningen.
+  FOR r IN SELECT * FROM (VALUES ('foedsel','fødsel','1699'),('doed','død','1763')) x(navn,faktatype,gammel) LOOP
+    PERFORM pg_temp.tf_fejl(r.navn,pg_temp.tf_payload(r.navn,NULL,true),'TILLAEG_VISNING_AENDRET',p_sql=>pg_temp.tf_uden_vagt(format(
+      $q$CREATE OR REPLACE FUNCTION private.tillaeg_fakta_flere() RETURNS TABLE(faktatype text) LANGUAGE sql IMMUTABLE AS $x$ VALUES (%1$L) $x$;
+         INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-97905,'person',-97192,%1$L);
+         SELECT pg_temp.tl_evidens('fact',-97905,NULL,%2$L)$q$,r.faktatype,r.gammel)));
+  END LOOP;
+  -- Fødslen stod der i forvejen som tekst, så kun den aktive periode ville forsvinde.
+  PERFORM pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true),'TILLAEG_VISNING_AENDRET',
+    p_sql=>pg_temp.tf_uden_vagt($q$UPDATE public.person SET visning_foedt='1700',visning_floruit='1755' WHERE id=-97192$q$));
+END $$;
+-- Visningsflaget gælder kun et nyt faktum. En påstand udløser ingen visning i gældende schema, så et triggerindgreb simulerer det.
+CREATE FUNCTION pg_temp.tf_aendr_titel() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE public.person SET visning_titel='baron' WHERE id=-97190;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER z_tf_titel AFTER INSERT ON public.assertion FOR EACH ROW EXECUTE FUNCTION pg_temp.tf_aendr_titel();
+SELECT pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel',-97901,true),'TILLAEG_VISNING_AENDRET') \g /dev/null
+DROP TRIGGER z_tf_titel ON public.assertion;
+-- Citatets side er den første støttes, efter ordinal og ikke efter rækkernes orden.
+DO $$
+DECLARE i uuid:=pg_temp.tf_id(); n uuid; q jsonb;
+BEGIN
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tf-ny',pg_temp.tf_ark(i,ARRAY['erhverv-nyt']));
+  PERFORM pg_temp.tf_accept(i,'erhverv-nyt');
+  PERFORM set_config('session_replication_role','replica',true);
+  UPDATE private.source_observation SET page_from=11,page_to=11 WHERE id=(SELECT (post->'clauses'->>1)::uuid FROM tf_poster WHERE nr=9711);
+  SELECT c.id INTO n FROM private.interpretation_current c JOIN tf_forslag f ON f.noegle=c.interpretation_key WHERE f.navn='erhverv-nyt';
+  UPDATE private.interpretation_observation SET ordinal=2 WHERE interpretation_id=n;
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+    SELECT n,(p.post->'clauses'->>1)::uuid,'supporting',1 FROM tf_poster p WHERE p.nr=9711;
+  PERFORM set_config('session_replication_role','origin',true);
+  q:=pg_temp.tf_faktum(i,'erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'));
+  PERFORM pg_temp.ts_tjek('citatets side følger den første støtte',(SELECT side='11' AND citat_tekst LIKE '%11%' FROM public.citation WHERE id=(q->>'citation_id')::bigint));
+  RAISE EXCEPTION 'TF_RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM IS DISTINCT FROM 'TF_RUL_TILBAGE' THEN RAISE; END IF;
 END $$;
 
 -- Død ændrer ikke levende, privat eller staged i gældende schema. Prøv den uafhængige efterkontrol med et simuleret triggerindgreb.
@@ -3263,8 +3340,8 @@ BEGIN
       JOIN public.citation c ON c.assertion_id=a.id JOIN tf_forslag f ON f.navn=v_navn
       WHERE p.id=(q->>'promotion_id')::uuid AND a.id=(q->>'assertion_id')::bigint AND c.id=(q->>'citation_id')::bigint
         AND a.target_type='fact' AND a.target_id=(q->>'fact_id')::bigint AND a.uforanderlig AND a.objekt_id IS NULL AND a.objekt_type IS NULL
-        AND (CASE WHEN v_navn IN ('foedsel','doed') THEN a.date_raw=f.value#>>'{}' AND a.vaerdi_tekst IS NULL
-                   ELSE a.vaerdi_tekst=f.value#>>'{}' AND a.date_raw IS NULL AND a.date_min IS NULL AND a.date_max IS NULL END)
+        AND (CASE WHEN v_navn IN ('foedsel','doed') THEN a.date_raw=f.value#>>'{}' AND a.vaerdi_tekst IS NULL AND a.calendar='gregoriansk'
+                   ELSE a.vaerdi_tekst=f.value#>>'{}' AND a.date_raw IS NULL AND a.date_min IS NULL AND a.date_max IS NULL AND a.calendar IS NULL END)
         AND c.side='10' AND c.source_id=-990061 AND c.citat_dato IS NULL AND c.kvalitet IS NULL
         AND c.citat_tekst=(SELECT replace(writer_config->>'citation_label_template','{page_from}','10')
           FROM private.reimport_writer_profile WHERE source_id=-990061 AND profile_id='tf-ny')

@@ -893,6 +893,11 @@ Prøver, der bliver røde ved fjernelse af en kontrol:
 | Citation og gældende promotion | En kontekstobservation uden støtte giver ingen side. Validatoren og bindingens efterkontrol byttes hver for sig ud i rullede prøver med et afslag. Den positive tur kontrollerer kilden, siden, etiketten, de tomme revisionsfelter, påstandens ord og den præcise hændelse. |
 | Personrække, titel og livsdato | Særskilte forsøg med triggerændring af hvert flag og et andet personfelt, regenereret karantæne, titel uden flag eller personkort, uautoriseret fødselsvisning og autoriseret fødsel, der også ville nulstille en forældet navnevisning. Rundturen sammenligner rækker og visning efter fortrydelse. |
 | Dækning og genudgivelse | B1's `ingen_steder`, `kun_planen` og `de_andre` med den rigtige faktaskriver. En særskilt prøve dækker de to værdier ens og kræver en ikke-gældende binding. |
+| Målets konklusion | `omstridt`, `tilbagetrukket` og en valgt påstand, der hører til et andet faktum. |
+| Titelkortet | Kortet ændret i én egenskab ad gangen: persona, person, kørsel, pakkesum og grundlag. Person er også sikret af godkendelsen, som afviser et kort, der modsiger personaens kobling. |
+| Kvitteringens version, tom værdi, side og kalender | En nyere accepteret version uden egen kvittering, tom tekst og tekst af mellemrum, siden fra den første støtte efter ordinal, og `calendar` NULL på tekst. |
+| Forældet visning | Fødsel, død og aktiv periode hver for sig og visningsflaget ved en påstand. Fødsel og død stopper i dag allerede ved `TILLAEG_FAKTUM_FINDES`; prøven åbner listen over typer med flere værdier. |
+| Tekstregel for bopæl | Ingen isoleret prøve: `interpretation_promotion_rule_mode_check` tillader ikke en sådan regel. Prøven bliver rød, hvis tabellen åbnes for den. |
 | Lås, rettigheder og varighed | `laas_optaget` tager de nye tabellåse én ad gangen fra en anden forbindelse. Verify kontrollerer de private funktioner og dispatchtabellen. Faktumgruppen prøver begge ture med 1 ms låsetid og måler 200 og 800 nye fakta på 137 personer fra låsekald til gemt udgivelse. |
 | Bindingstjekkets og katalogernes svar | Gruppen `binding`: den gamle krop ordret som facit, 125 afvigelser med én ændret betingelse ad gangen på fire slags bindinger, alle bindinger i basen, og katalogernes liste kørt som sql række for række. |
 
