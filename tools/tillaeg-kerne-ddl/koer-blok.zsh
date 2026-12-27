@@ -248,7 +248,12 @@ laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-tra
 enhed() { laes verify$1 $T/enhed.sql "OK: $BLOK — " && print "OK verify: enheden $BLOK er grøn"; }
 svartid() {  # tillaeg-status: kontrolsummen på basens egne data, over grænsen er en bemærkning. tillaeg-binding: læserens svartid, kun tallet
   laes maal$1 $T/maal.sql 'OK maal: ' || return 1
-  [[ $BLOK == tillaeg-status ]] || return 0
+  if [[ $BLOK == tillaeg-binding ]]; then
+    # Uden rækker er tiden målt på ingenting og må ikke tælle som grøn.
+    grep -qE '^ANTAL svartid_raekker [1-9]' $UD/maal$1-$STEMPEL.txt \
+      || { print -u2 "FEJL TILLAEG_MAAL_TOM: læserens funktion gav ingen rækker, så svartiden er ikke målt på noget"; return 1; }
+    return 0
+  fi
   LC_ALL=C awk -v g=$GRAENSE_TILSTAND '$1=="MAAL" && $2=="tilstand" && $3+0 > g {f=1} END{exit f}' $UD/maal$1-$STEMPEL.txt \
     || print "BEMÆRK TILLAEG_LANGSOM: kontrolsummen tog over $GRAENSE_TILSTAND ms. Funktionerne må blive; kør --efter igen, og sig det til den, der bygger opgave 5b"
 }
@@ -320,7 +325,7 @@ case $TILSTAND in
 
   efter)
     enhed '' || stop TILLAEG_EFTER "verify-enheden er ikke grøn i $MILJOE (udskrift $UD/verify-$STEMPEL.fejl.txt)"
-    svartid '' || stop TILLAEG_MAAL "målingen svarede ikke (udskrift $UD/maal-$STEMPEL.fejl.txt)"
+    svartid '' || stop TILLAEG_MAAL "målingen svarede ikke, eller den var tom (udskrift $UD/maal-$STEMPEL.fejl.txt)"
     print "OK efter: blokken er på plads i $MILJOE"
     ;;
 
@@ -388,11 +393,11 @@ case $TILSTAND in
 
     laes gp-foer $T/foer.sql 'OK foer: ' || stop TILLAEG_FOER "kopien står ikke, som blokken forventer (udskrift $UD/gp-foer-$STEMPEL.fejl.txt)"
     if [[ $BLOK == tillaeg-binding ]]; then
-      svartid -gp-foer || stop TILLAEG_GP "målingen svarede ikke på kopien før blokken (udskrift $UD/maal-gp-foer-$STEMPEL.fejl.txt)"
+      svartid -gp-foer || stop TILLAEG_GP "målingen svarede ikke på kopien før blokken, eller den var tom (udskrift $UD/maal-gp-foer-$STEMPEL.fejl.txt)"
     fi
     laeg_paa gp-blok
     enhed -gp1 || stop TILLAEG_GP "verify-enheden er ikke grøn på kopien"
-    svartid -gp || stop TILLAEG_GP "målingen svarede ikke på kopien (udskrift $UD/maal-gp-$STEMPEL.fejl.txt)"
+    svartid -gp || stop TILLAEG_GP "målingen svarede ikke på kopien, eller den var tom (udskrift $UD/maal-gp-$STEMPEL.fejl.txt)"
     langsom=''
     if [[ $BLOK == tillaeg-binding ]]; then
       t_foer=$(svartid_tal -gp-foer); t_efter=$(svartid_tal -gp)

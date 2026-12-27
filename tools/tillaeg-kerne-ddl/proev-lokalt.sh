@@ -102,7 +102,8 @@ ens "$mappe/kat-foer" "trin 2"
 echo "OK 2 før-kontrol, backup, generalprøve og stop ved for langsom læsning"
 
 # ---------- 3. Udrulningen, mens en læser holder reglernes tabel, efterkontrol og tilbagerulning ----------
-q "$base" -c 'BEGIN' -c 'SELECT count(*) FROM private.interpretation_promotion_rule' -c 'SELECT pg_sleep(3)' -c 'COMMIT' > "$mappe/laeser.txt" & sleep 0.5
+# Læseren holder i 7 s: længere, end scriptet er om at nå låsen på en belastet maskine, og kortere end dets ti forsøg (ca. 13 s).
+q "$base" -c 'BEGIN' -c 'SELECT count(*) FROM private.interpretation_promotion_rule' -c 'SELECT pg_sleep(7)' -c 'COMMIT' > "$mappe/laeser.txt" & sleep 0.5
 koer 0 'OK udrulning: ' tillaeg-binding --jeg-mener-det; wait
 ! grep -qx 'ANTAL udrulning_forsoeg 1' "$mappe/ud-$n.txt" || fail "udrulningen ventede ikke på læseren"
 vis '^(MAAL|ANTAL (udrulning|laas))'
@@ -112,10 +113,15 @@ koer 1 'FEJL TB_FOER_FINDES' tillaeg-binding --jeg-mener-det
 ens "$mappe/kat-head" "anden udrulning"
 koer 0 'OK efter: ' tillaeg-binding --efter
 vis '^MAAL'
+# Er der ingen synlige personer, er svartiden ikke målt på noget, og så må svaret ikke være OK.
+personer() { q "$base" -c 'BEGIN' -c 'SET LOCAL session_replication_role = replica' -c "$1" -c 'COMMIT' > /dev/null; }
+personer 'CREATE TABLE public.proeve_staged AS SELECT id, staged FROM public.person' ; personer 'UPDATE public.person SET staged = true'
+koer 1 'FEJL TILLAEG_MAAL_TOM' tillaeg-binding --efter
+personer 'UPDATE public.person p SET staged = s.staged FROM public.proeve_staged s WHERE s.id = p.id'; personer 'DROP TABLE public.proeve_staged'
 # Efterkontrollen for tillaeg-status går samme vej gennem scriptet som før.
 koer 0 'OK efter: ' tillaeg-status --efter
 vis '^MAAL tilstand'
-q "$base" -c 'BEGIN' -c 'SELECT count(*) FROM private.interpretation_promotion_rule' -c 'SELECT pg_sleep(3)' -c 'COMMIT' > "$mappe/laeser2.txt" & sleep 0.5
+q "$base" -c 'BEGIN' -c 'SELECT count(*) FROM private.interpretation_promotion_rule' -c 'SELECT pg_sleep(7)' -c 'COMMIT' > "$mappe/laeser2.txt" & sleep 0.5
 koer 0 'OK fortryd-ddl: ' tillaeg-binding fortryd-ddl --jeg-mener-det; wait
 vis '^(MAAL|ANTAL (fortryd|laas))'
 ! grep -qx 'ANTAL fortryd_ddl_forsoeg 1' "$mappe/ud-$n.txt" && grep -qx 'ANTAL fortryd_ddl_forsoeg [2-9]' "$mappe/ud-$n.txt" || fail "tilbagerulningen prøvede ikke igen, mens en læser holdt låsen"

@@ -118,7 +118,8 @@ Bagefter som i afsnit 1: sikkerhedstjek (vi venter ingen nye linjer, men det er 
 ### Hvad man ser
 
 - Generalprøven måler læserens svartid for 200 personer før og efter blokken: `MAAL person_facts_foer` og `MAAL person_facts_efter` (den hurtigste af
-  mindst 5 og højst 40 kørsler, `ANTAL svartid_koersler`; efter cirka 10 sekunder stopper målingen). Er den efter over 10 % langsommere, stopper den med `TILLAEG_SVARTID`. `ANTAL svartid_raekker` skal være over 0, ellers er intet målt.
+  mindst 5 og højst 40 kørsler, `ANTAL svartid_koersler`; efter cirka 10 sekunder stopper målingen). Er den efter over 10 % langsommere, stopper den med `TILLAEG_SVARTID`. Er
+  `ANTAL svartid_raekker` 0, er intet målt, og både generalprøven og `--efter` stopper med `TILLAEG_MAAL_TOM`.
   `--efter` viser kun `MAAL person_facts`; hold den op mod tallet fra generalprøvens kopi med forbehold for, at prod er en anden maskine.
 - `ANTAL laas_AccessExclusiveLock_interpretation_promotion_rule 1` i udrulningen er ventet. Generalprøven stopper ved andre låse.
 - `MAAL blok_til_commit` er tiden med blokken i gang.
