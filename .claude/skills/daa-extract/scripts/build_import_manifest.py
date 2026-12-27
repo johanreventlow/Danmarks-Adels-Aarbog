@@ -1984,6 +1984,9 @@ L1B_GODKENDELSE = ("import_godkendelse", "interpretation_accept", "identity_rule
 #: kræver hver klasse i hver kædefil. Elementet er ``tillaeg:<trin>:<nøgle>``, og trinnene står i serverens private.tillaeg_trin().
 TILLAEG_KLASSER = ("tillaeg",)
 TILLAEG_TRIN_RE = re.compile(r"[a-z_]+")
+#: Nøglens form er serverens (private.tillaeg_element_led): den gemmes i databasen og må ikke rumme et navn eller en dato i ord. Fælles eksempler:
+#: tests/sql/import-kontrol/tillaeg-noegler.json.
+TILLAEG_NOEGLE_RE = re.compile(r"(?!.*[A-Z][a-z]{2})[A-Za-z0-9][A-Za-z0-9._:#-]{0,199}")
 #: R1 (B22, Å4): `skelet` skrives igen uændret i en senere kørsel (L1a, S3 og relationspersonaer; et L1a-manifest bærer
 #: ingen R1-nøgler), `slettes` slettes af fortrydelsen og bærer kørselsnummeret `koersel` i sin sha. Alt i L1b er `slettes`,
 #: også de tre klasser, der først får byggere i Task 20c; `relation_persona` er skelet og bygges ikke her.
@@ -2174,7 +2177,7 @@ def _valider_deterministisk_noegle(klasse: str, noegle: Any, hvor: str) -> None:
     if ok and klasse in L1B_KLASSER + L1B_GODKENDELSE:
         ok = all(_tal(v) if f == "ordinal" else _tekst(v) for f, v in noegle.items())
     if ok and klasse == "tillaeg":
-        ok = _tekst(noegle["noegle"]) and _tekst(noegle["trin"]) and TILLAEG_TRIN_RE.fullmatch(noegle["trin"]) is not None
+        ok = all(_tekst(noegle[f]) and m.fullmatch(noegle[f]) is not None for f, m in (("trin", TILLAEG_TRIN_RE), ("noegle", TILLAEG_NOEGLE_RE)))
     if not ok:
         raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: {klasse} har en ugyldig deterministisk nøgle")
 

@@ -121,3 +121,19 @@ test_that("et L1b-manifest med forkert tællingsnavn eller manglende canonical_d
   ental$manifest_content_sha256 <- reimport_manifest_content_sha256(ental)
   expect_error(validate_reimport_manifest(ental), "REIMPORT_MANIFEST_COUNTS_INVALID")
 })
+
+test_that("nøglen i et tillægs element har serverens form (listerne deles med SQL og Python)", {
+  noegler <- jsonlite::fromJSON(file.path(root, "tests/sql/import-kontrol/tillaeg-noegler.json"), simplifyVector = FALSE)
+  med <- function(noegle) {
+    m <- l1b_fixtur("tillaeg")
+    m$operations[[1L]]$element_id <- paste0("tillaeg:proeve:", noegle)
+    m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+    m
+  }
+  for (k in c(unlist(noegler$gyldige), strrep("a", 200L))) expect_no_error(validate_reimport_manifest(med(k)))
+  expect_true(any(grepl("Kvastebro", unlist(noegler$ugyldige))))
+  for (k in c(unlist(noegler$ugyldige), strrep("a", 201L)))
+    expect_error(validate_reimport_manifest(med(k)), "REIMPORT_MANIFEST_ELEMENT_ID_INVALID", info = k)
+  # Kun tillæg: andre klassers element er uændret.
+  expect_true(reimport_tillaeg_element_ok(list(dependency_class = "fact_create", element_id = "fact-create:Zimbelord Kvastebro")))
+})

@@ -1623,6 +1623,18 @@ def test_tillaeg_elementet_har_serverens_form():
     assert _kode(lambda: _alle_klasser_byg_med("tillaeg", [tomt])).kode == "MANIFEST_GRUNDLAG_UGYLDIG"
 
 
+def test_tillaeg_noeglen_har_serverens_form():
+    """Listerne deles med SQL (test-tillaeg-kerne.sql, art_noegle) og R (test-apply-reimport.R)."""
+    n = json.loads((HER.parents[3] / "tests/sql/import-kontrol/tillaeg-noegler.json").read_text(encoding="utf-8"))
+    for k in n["gyldige"] + ["a" * 200]:
+        (o,) = _alle_klasser_byg_med("tillaeg", [_tillaeg_element(noegle=k)])["operations"]
+        assert o["element_id"] == f"tillaeg:proeve:{k}"
+    assert any("Kvastebro" in k for k in n["ugyldige"])
+    for k in n["ugyldige"] + ["a" * 201, 7, None]:
+        f = _kode(lambda: _alle_klasser_byg_med("tillaeg", [_tillaeg_element(noegle=k)]))
+        assert f.kode == "MANIFEST_NOEGLE_UGYLDIG" and "Kvastebro" not in str(f), k
+
+
 def test_tillaeg_staar_alene_og_uden_for_grundimportens_kaede():
     import run_import_chain as ric
     assert "tillaeg" not in bim.L1B_KLASSER and "tillaeg" not in ric.KAEDE_KLASSER and bim.OPERATIONSKLASSE["tillaeg"] == "slettes"

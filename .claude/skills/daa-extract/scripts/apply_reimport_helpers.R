@@ -209,6 +209,16 @@ reimport_relation_persona_key <- function(interpretation_key) {
     list(interpretation_key = interpretation_key)))), algo = "sha256", serialize = FALSE))
 }
 
+# #883: elementet i et tillæg er tillaeg:<trin>:<nøgle> med serverens form (private.tillaeg_element_led). Navnet gemmes i databasen og må ikke rumme et
+# navn eller en dato i ord. Fælles eksempler med SQL og Python: tests/sql/import-kontrol/tillaeg-noegler.json.
+reimport_tillaeg_element_ok <- function(operation) {
+  if (!identical(operation$dependency_class, "tillaeg")) return(TRUE)
+  id <- operation$element_id
+  is.character(id) && length(id) == 1L && !is.na(id) &&
+    grepl("^tillaeg:[a-z_]+:[A-Za-z0-9][A-Za-z0-9._:#-]{0,199}\\z", id, perl = TRUE) &&
+    !grepl("[A-Z][a-z]{2}", id, perl = TRUE)
+}
+
 reimport_relation_persona_key_ok <- function(operation) {
   if (!identical(operation[["dependency_class"]], "relation_persona")) return(TRUE)
   ik <- operation[["interpretation_key"]]
@@ -462,6 +472,8 @@ validate_reimport_manifest <- function(manifest) {
     if (!identical(reimport_manifest_content_sha256(manifest), manifest$manifest_content_sha256))
       stop_reimport("REIMPORT_MANIFEST_SHA_AFVIGER")
   }
+  if (!all(vapply(manifest$operations, reimport_tillaeg_element_ok, logical(1))))
+    stop_reimport("REIMPORT_MANIFEST_ELEMENT_ID_INVALID")
   for (operation in manifest$operations) {
     if (identical(operation$dependency_class, "interpretation_proposal") &&
         (!is.list(operation$claims) || !all(vapply(operation$claims, reimport_proposal_claim_valid, logical(1)))))
@@ -778,7 +790,7 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
             !receipt$status %in% c("oprettet", "genbrugt", "findes"))
           stop_reimport("REIMPORT_WRITER_SAMME_SOM_RECEIPT_INVALID")
       } else if (identical(operation$dependency_class, "tillaeg")) {
-        # #883: ét trin i et tillæg. Hvert trin har sine egne statusser; serveren kræver, at der er én.
+        # #883: ét trin i et tillæg. Hvert trin har sine egne statusser; serveren kræver, at der er én, og kender de ord, der må stå.
         receipt <- call("tillaeg", batch_id, operation$element_id, payload)
         if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
           stop_reimport("REIMPORT_WRITER_TILLAEG_RECEIPT_INVALID")
