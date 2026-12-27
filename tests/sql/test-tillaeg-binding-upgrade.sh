@@ -101,9 +101,10 @@ groen() { local out; out=$(enhed "$1") && grep -qF "OK: $blok — " <<<"$out" ||
 roed() { local out; if out=$(enhed "$1"); then fail "verify-enheden er grøn på $1 uden blokken"; fi
   grep -qF "VERIFY_FAILED: $blok — " <<<"$out" || { echo "$out" >&2; fail "forkert fejl på $1"; }; }
 deploy() { q "$1" -1 -f "$tmp/deploy.sql" > "$tmp/deploy.log" 2>&1 || { cat "$tmp/deploy.log" >&2; fail "blokken fejlede på $1"; }; }
-# De låse på eksisterende tabeller ud over almindelig læsning og skrivning, som en fil tager; filen rulles tilbage.
+# De låse på eksisterende tabeller ud over almindelig læsning og skrivning, som en fil tager; filen rulles tilbage. COLLATE "C": GitHubs base
+# sorterer mellemrum og _ anderledes end en lokal.
 laase() {
-  q "$1" -At -c BEGIN -f "$2" -c "SELECT DISTINCT c.oid::regclass || ' ' || l.mode FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+  q "$1" -At -c BEGIN -f "$2" -c "SELECT DISTINCT (c.oid::regclass || ' ' || l.mode) COLLATE \"C\" FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
      WHERE l.pid = pg_backend_pid() AND l.granted AND c.relkind IN ('r', 'p', 'v', 'm') AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock')
        AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) ORDER BY 1" -c ROLLBACK 2>&1
 }
@@ -177,10 +178,11 @@ done
 echo "OK 3 blokken to gange med kun de ventede låse, katalog og regler som en frisk base, test-tillaeg-binding, hele db-verify og $antal klassiske testgrupper"
 
 # 4) Tilbagerulningen giver basens katalog og regler, kan køres to gange, og blokken kan lægges på igen.
-[ "$(laase "$dbp" "$fortryd")" = "private.interpretation_promotion_rule AccessExclusiveLock
+out=$(laase "$dbp" "$fortryd") || true
+[ "$out" = "private.interpretation_promotion_rule AccessExclusiveLock
 private.interpretation_promotion_rule ShareRowExclusiveLock
 private.interpretation_promotion_rule_line AccessExclusiveLock
-private.interpretation_promotion_rule_line ShareRowExclusiveLock" ] || fail "tilbagerulningen tager andre låse end ventet"
+private.interpretation_promotion_rule_line ShareRowExclusiveLock" ] || { echo "$out" >&2; fail "tilbagerulningen tager andre låse end ventet"; }
 q "$dbp" -1 -f "$fortryd" > /dev/null; paritet "$tmp/base.kat" "$dbp" "tilbagerulningen giver ikke basens katalog og regler"; roed "$dbp"
 q "$dbp" -1 -f "$fortryd" > /dev/null; paritet "$tmp/base.kat" "$dbp" "anden tilbagerulning ændrer noget"
 foer "$dbp" | grep -q "OK foer: " || fail "før-kontrollen er ikke grøn efter tilbagerulningen"
