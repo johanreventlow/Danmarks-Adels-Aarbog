@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-27 — Erhverv, vielser og skilsmisser kan bindes til bogens ord (#883, opgave 2 og 3)
+
+Anden del af kernen til »tillæg«. En oplysning kan nu knyttes til bogens egne ord, også når den er et erhverv eller en vielse på en familie. Rettes ordene,
+datoen, familien eller personen bagefter, holder forbindelsen op med at gælde. Redaktionens almindelige vej afviser vielser; de skrives kun af kernen, når
+den er færdig. Datoen klippes ordret ud af bogens tekst. Ingen synlig ændring, og kontrolarkene får ikke nye kort. Blok `tillaeg-binding`; **ikke i prod
+endnu**.
+
 ## 2026-12-26 — Kontrolsum over det, et tillæg bygger på (#883, opgave 5a)
 
 Første del af kernen til »tillæg«, hvor en ny liste skal kunne føje oplysninger til personer, siden allerede kender. Databasen kan nu regne en kontrolsum

@@ -21474,15 +21474,21 @@ ALTER TABLE private.interpretation_promotion_rule
   DROP CONSTRAINT IF EXISTS interpretation_promotion_rule_interpretation_kind_check,
   DROP CONSTRAINT IF EXISTS interpretation_promotion_rule_target_type_check,
   DROP CONSTRAINT IF EXISTS interpretation_promotion_rule_expected_fact_type_check,
-  DROP CONSTRAINT IF EXISTS interpretation_promotion_rule_value_kind_check,
-  DROP CONSTRAINT IF EXISTS interpretation_promotion_rule_mode_check;
+  DROP CONSTRAINT IF EXISTS interpretation_promotion_rule_value_kind_check;
 -- Én CHECK pr. regeltype. text_assertion kræver faktatypen eksplicit: NULL i en CHECK godtages.
-ALTER TABLE private.interpretation_promotion_rule ADD CONSTRAINT interpretation_promotion_rule_mode_check CHECK (
+-- #883: blokken tillaeg-binding (sidst i filen) har udvidet den, og dens regelrækker ville bryde denne; så bliver den udvidede stående.
+DO $rule_mode_check$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.interpretation_promotion_rule'::regclass
+                  AND conname='interpretation_promotion_rule_mode_check' AND strpos(pg_get_constraintdef(oid),'''family_event''')>0) THEN
+    ALTER TABLE private.interpretation_promotion_rule DROP CONSTRAINT IF EXISTS interpretation_promotion_rule_mode_check,
+      ADD CONSTRAINT interpretation_promotion_rule_mode_check CHECK (
   (rule_mode='text_assertion' AND interpretation_kind='property' AND target_type='assertion'
      AND expected_fact_type IS NOT NULL
      AND expected_fact_type IN ('navn','tilnavn','titel','fødsel','død') AND value_kind IN ('text','date_raw'))
   OR (rule_mode='structural_family' AND interpretation_kind='relation' AND target_type='family'
      AND expected_fact_type IS NULL AND value_kind='relation'));
+  END IF;
+END $rule_mode_check$;
 CREATE OR REPLACE VIEW private.interpretation_promotion_rule_current
 WITH (security_invoker=true) AS
 SELECT DISTINCT ON(rule_key) * FROM private.interpretation_promotion_rule
@@ -91252,8 +91258,12 @@ NOTIFY pgrst, 'reload schema';
 -- END klassisk-import
 
 -- BEGIN tillaeg-binding
--- #883 opgave 2: et ordret udsnit af bogens tekst til tillæg, som i schema.sql. To nye funktioner; ingen data, tabeller eller andre funktioner
--- ændres. Kan køres igen. Prod kører blokken alene i én transaktion, efter blokkene tillaeg-status og klassisk-import.
+-- #883 opgave 2 og 3, som i schema.sql: et ordret udsnit af bogens tekst, og bindinger for erhverv, vielse og skilsmisse. Kroppene er de endelige; de
+-- afløser fem ældre. Ingen data ændres ud over tre nye regelrækker. Kan køres igen. Prod kører blokken alene i én transaktion, efter blokkene
+-- tillaeg-status og klassisk-import.
+-- Låse, første gang: private.interpretation_promotion_rule låses helt, fra CHECK'en skiftes til COMMIT, og læserens public_person_facts læser den. Derfor
+-- står skiftet sidst med kort ventetid. NOT VALID og VALIDATE ville ikke hjælpe: ADD ... NOT VALID tager den samme lås, den holdes til COMMIT, og
+-- tabellen har en håndfuld rækker. Køres blokken igen, låses intet.
 SET LOCAL lock_timeout = '300ms';
 SET LOCAL statement_timeout = '1s';
 
@@ -91303,6 +91313,447 @@ BEGIN
     coalesce(p_fra::text,'NULL'),coalesce(p_til::text,'NULL'),coalesce(length(p_raw)::text,'NULL'));
 END $tillaeg_udsnit$;
 REVOKE ALL ON FUNCTION private.tillaeg_udsnit(text,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Passer påstanden om en vielse eller skilsmisse til bogens ord (fortolkningens raw)? Datoen skal stå der ordret, som hele ord med samme grænser som
+-- udsnittet ovenfor, og være en dato og intet andet; den må mangle, når bogen kun nævner stedet. Fri tekst har påstanden aldrig. Svarer aldrig NULL.
+-- En funktion for sig, fordi binding_value_matches planlægges ved hvert bindingstjek: regnestykket herinde koster kun noget for en date_span.
+CREATE OR REPLACE FUNCTION private.date_span_matches(p_interpretation_value jsonb, p_vaerdi_tekst text, p_date_raw text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $date_span_matches$
+DECLARE v_raw text:=p_interpretation_value->>'raw'; v_sted integer:=0; v_naeste integer;
+BEGIN
+  IF jsonb_typeof(p_interpretation_value->'raw') IS DISTINCT FROM 'string' OR p_vaerdi_tekst IS NOT NULL THEN RETURN false; END IF;
+  IF p_date_raw IS NULL THEN RETURN true; END IF;
+  IF p_date_raw='' OR private.er_kun_dato(p_date_raw) IS NOT TRUE THEN RETURN false; END IF;
+  LOOP
+    v_naeste:=strpos(substr(v_raw,v_sted+1) COLLATE "C",p_date_raw COLLATE "C");
+    IF coalesce(v_naeste,0)=0 THEN RETURN false; END IF;
+    v_sted:=v_sted+v_naeste;
+    IF NOT private.tillaeg_deler_ord(v_raw,v_sted-1) AND NOT private.tillaeg_deler_ord(v_raw,v_sted-1+length(p_date_raw)) THEN RETURN true; END IF;
+  END LOOP;
+END $date_span_matches$;
+REVOKE ALL ON FUNCTION private.date_span_matches(jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.binding_value_matches(p_value_kind text, p_interpretation_value jsonb,
+  p_vaerdi_tekst text, p_date_raw text)
+RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+  SELECT CASE p_value_kind
+           WHEN 'text' THEN lower(btrim(normalize(p_interpretation_value #>> '{}',NFC)))
+                            IS NOT DISTINCT FROM lower(btrim(normalize(p_vaerdi_tekst,NFC)))
+           WHEN 'date_raw' THEN lower(btrim(normalize(p_interpretation_value #>> '{}',NFC)))
+                            IS NOT DISTINCT FROM lower(btrim(normalize(p_date_raw,NFC)))
+           WHEN 'date_span' THEN private.date_span_matches(p_interpretation_value,p_vaerdi_tekst,p_date_raw)
+           ELSE false
+         END
+$$;
+REVOKE ALL ON FUNCTION private.binding_value_matches(text,jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- #883: gælder bindingen fra bogens ord til en vielse eller skilsmisse på en familie? En familie har ingen identitet i bogen, så kravet er, at
+-- bogpostens person (eller en i samme samme_som-gruppe) er partner i familien. Påstanden har hverken fri tekst eller objekt, og datoen måles af
+-- binding_value_matches. Bruges kun som krog i assertion_binding_current, der også spørger om alle de andre bindinger: derfor først ét billigt opslag
+-- af reglen, og plpgsql, som husker sin plan (som SQL kostede krogen omkring 2 ms pr. binding alene i planlægning).
+CREATE OR REPLACE FUNCTION private.family_event_binding_ok(p_promotion_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $family_event_binding_ok$
+DECLARE v_faktatype text; v_vaerdi text; v_noegle uuid;
+BEGIN
+  SELECT r.expected_fact_type,r.value_kind,q.interpretation_key INTO v_faktatype,v_vaerdi,v_noegle
+    FROM private.interpretation_promotion p
+    JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version AND r.rule_mode='family_event'
+    JOIN private.interpretation q ON q.id=p.interpretation_id
+   WHERE p.id=p_promotion_id AND p.target_type='assertion';
+  IF NOT FOUND THEN RETURN false; END IF;
+  RETURN EXISTS (
+    SELECT 1
+      FROM private.interpretation_promotion p
+      JOIN private.interpretation_current cur ON cur.interpretation_key=v_noegle AND cur.id=p.interpretation_id AND cur.status='accepted'
+      JOIN public.assertion a ON a.id=p.target_id AND a.target_type='fact'
+      JOIN public.fact f ON f.id=a.target_id AND f.subjekt_type='family' AND f.faktatype=v_faktatype
+      JOIN private.source_persona_identity i
+        ON i.source_persona_id=cur.source_persona_id AND i.decision_status='accepted' AND i.canonical_person_id IS NOT NULL
+     WHERE p.id=p_promotion_id
+       AND a.objekt_type IS NULL AND a.objekt_id IS NULL
+       AND private.binding_value_matches(v_vaerdi,cur.value,a.vaerdi_tekst,a.date_raw)
+       AND EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=f.subjekt_id AND m.rolle='partner'
+                      AND m.person_id IN (SELECT g.pid FROM public._samme_som_gruppe(i.canonical_person_id) g))
+  );
+END $family_event_binding_ok$;
+REVOKE ALL ON FUNCTION private.family_event_binding_ok(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.assertion_binding_current(p_promotion_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM private.interpretation_promotion p
+      JOIN private.interpretation q ON q.id=p.interpretation_id
+      JOIN private.interpretation_current cur
+        ON cur.interpretation_key=q.interpretation_key AND cur.id=p.interpretation_id AND cur.status='accepted'
+      JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version
+      JOIN public.assertion a ON a.id=p.target_id AND a.target_type='fact'
+      JOIN public.fact f ON f.id=a.target_id
+      LEFT JOIN private.source_persona_identity i
+        ON i.source_persona_id=cur.source_persona_id AND i.decision_status='accepted'
+     WHERE p.id=p_promotion_id AND p.target_type='assertion' AND r.rule_mode='text_assertion'
+       AND f.faktatype=r.expected_fact_type
+       AND (NOT r.requires_persona_identity
+            OR (i.canonical_person_id IS NOT NULL AND f.subjekt_type='person' AND f.subjekt_id=i.canonical_person_id))
+       AND private.binding_value_matches(r.value_kind,cur.value,a.vaerdi_tekst,a.date_raw)
+       -- import-maaling: samme betingelse som på cur ovenfor, men kendt på forhånd, så interpretation_current kun slår én nøgle op og ikke hele tabellen.
+       AND cur.interpretation_key=(SELECT q1.interpretation_key FROM private.interpretation_promotion p1
+                                     JOIN private.interpretation q1 ON q1.id=p1.interpretation_id WHERE p1.id=p_promotion_id)
+  )
+  OR private.family_event_binding_ok(p_promotion_id)
+$$;
+REVOKE ALL ON FUNCTION private.assertion_binding_current(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.validate_interpretation_promotion_rule_predicate()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr WHERE pr.predicate=NEW.predicate AND pr.status='active') THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN';
+  END IF;
+  -- Trin 5b 2a: tekst/dato kun for text_assertion; relation kun for structural_family.
+  -- #883: reglens value_kind er prædikatets, med præcis én undtagelse: en hændelse (event) på en familie måles på sin dato (date_span).
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr
+                  WHERE pr.predicate=NEW.predicate
+                    AND ((pr.value_kind=NEW.value_kind
+                          AND ((NEW.rule_mode='text_assertion' AND pr.value_kind IN ('text','date_raw'))
+                            OR (NEW.rule_mode='structural_family' AND pr.value_kind='relation'
+                                AND pr.interpretation_kind='relation')))
+                      OR (NEW.rule_mode='family_event' AND NEW.value_kind='date_span' AND pr.value_kind='event'
+                          AND pr.interpretation_kind='event'))) THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH';
+  END IF;
+  IF (NEW.rule_key LIKE 'verify-%') <> EXISTS (SELECT 1 FROM private.interpretation_predicate pr
+                                                WHERE pr.predicate=NEW.predicate AND pr.introduced_in='db-verify-fixture') THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_FIXTURE_SCOPE_INVALID';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.add_interpretation_promotion_rule_version(
+  p_rule_key text,p_predicate text,p_interpretation_kind text,p_target_type text,
+  p_expected_fact_type text,p_value_kind text,p_requires_persona_identity boolean,
+  p_requires_principal_placement boolean,p_bulk_eligible boolean,p_status text,
+  p_rule_mode text DEFAULT 'text_assertion'
+) RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $$
+DECLARE v_predicate text; v_version integer;
+BEGIN
+  SELECT predicate INTO v_predicate
+    FROM private.interpretation_promotion_rule_line
+   WHERE rule_key=p_rule_key FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_LINE_NOT_FOUND'; END IF;
+  IF v_predicate<>p_predicate THEN RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_MISMATCH'; END IF;
+  -- #147 4.2 (revision 3, R3'): Eksistens og value_kind-lighed håndhæves for ALLE regler; det eneste 'verify-%' må, er at pege på et
+  -- fixture-prædikat — og almindelige regler må kun pege på ikke-fixtures. #883: én undtagelse fra ligheden, event med date_span i
+  -- family_event, som i triggeren validate_interpretation_promotion_rule_predicate.
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr WHERE pr.predicate=p_predicate AND pr.status='active') THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr
+                  WHERE pr.predicate=p_predicate
+                    AND ((pr.value_kind=p_value_kind
+                          AND ((p_rule_mode='text_assertion' AND pr.value_kind IN ('text','date_raw'))
+                            OR (p_rule_mode='structural_family' AND pr.value_kind='relation'
+                                AND pr.interpretation_kind='relation')))
+                      OR (p_rule_mode='family_event' AND p_value_kind='date_span' AND pr.value_kind='event'
+                          AND pr.interpretation_kind='event'))) THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH';
+  END IF;
+  IF (p_rule_key LIKE 'verify-%') <> EXISTS (SELECT 1 FROM private.interpretation_predicate pr
+                                              WHERE pr.predicate=p_predicate AND pr.introduced_in='db-verify-fixture') THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_FIXTURE_SCOPE_INVALID';
+  END IF;
+  SELECT coalesce(max(rule_version),0)+1 INTO v_version
+    FROM private.interpretation_promotion_rule WHERE rule_key=p_rule_key;
+  INSERT INTO private.interpretation_promotion_rule(
+    rule_key,rule_version,predicate,interpretation_kind,target_type,expected_fact_type,
+    value_kind,requires_persona_identity,requires_principal_placement,bulk_eligible,status,rule_mode
+  ) VALUES (p_rule_key,v_version,p_predicate,p_interpretation_kind,p_target_type,
+    p_expected_fact_type,p_value_kind,p_requires_persona_identity,
+    p_requires_principal_placement,p_bulk_eligible,p_status,p_rule_mode);
+  RETURN v_version;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.validate_interpretation_promotion_items(
+  p_items jsonb,p_lock boolean DEFAULT false
+) RETURNS TABLE(
+  item_ordinal integer,interpretation_id uuid,target_type text,target_id bigint,
+  eligible boolean,rule_key text,rule_version integer,reason_code text
+)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  IF jsonb_typeof(p_items)<>'array' OR jsonb_array_length(p_items)=0 THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_ITEMS_INVALID';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+      FROM jsonb_array_elements(p_items) AS element(item)
+     WHERE jsonb_typeof(element.item)<>'object'
+        OR (SELECT array_agg(key ORDER BY key)
+              FROM jsonb_object_keys(element.item) AS key)
+             IS DISTINCT FROM ARRAY['interpretation_id','target_id','target_type']
+        OR jsonb_typeof(element.item->'interpretation_id')<>'string'
+        OR coalesce(element.item->>'interpretation_id','') !~*
+             '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        OR jsonb_typeof(element.item->'target_type')<>'string'
+        OR element.item->>'target_type'<>'assertion'
+        OR jsonb_typeof(element.item->'target_id')<>'number'
+        OR coalesce(element.item->>'target_id','') !~ '^-?[0-9]+$'
+        OR length(element.item->>'target_id')>19
+  ) THEN
+    RAISE EXCEPTION 'EVIDENCE_PROMOTION_ITEMS_INVALID';
+  END IF;
+
+  -- Låseordenen følger de eksisterende writers: current fortolkning først
+  -- (red_decide_interpretation låser kun denne), derefter source_persona og
+  -- identity-state (red_decide_source_persona_identitys rækkefølge), så
+  -- append-only placement og til sidst kanonisk assertion/fact. De gennemsete
+  -- kanoniske writers tager ingen af de private låse, så der findes ingen
+  -- modsat cyklus i den relevante writerflade. Ukendte UUID'er bevares som
+  -- fail-closed output.
+  -- Trin 6c-2b: mål-assertionen låses FOR NO KEY UPDATE (ikke FOR SHARE). To batches med hver sin nøgle mod samme
+  -- assertion skal serialiseres, ellers kan begge passere ALREADY_BOUND_OTHER og skrive hver sin binding; den anden
+  -- venter her, og RETURN QUERY nedenfor ser under READ COMMITTED (nyt snapshot pr. sætning) den førstes promotion.
+  -- I dag maskeres kapløbet af rule_line-låsen (FOR UPDATE), fordi hver faktatype har netop ét prædikat; det er
+  -- latent, så snart to prædikater deler expected_fact_type. NO KEY UPDATE blokerer ikke FK-indsættelser (KEY SHARE).
+  -- Kendt følge: tekstrevisions-writeren (write_source_text_revision) låser assertion FOR SHARE og derefter persona,
+  -- identitet og rivalnøgler; mod validatorens omvendte orden kan det i et teoretisk tilfælde give deadlock. Postgres
+  -- afbryder da den ene side med 40P01; intet skrives halvt.
+  -- Isolationsniveau: låsen lukker kapløbet under READ COMMITTED (redaktør-/PostgREST-vejen). Under REPEATABLE READ
+  -- (overførselspakkens trin 08, transfer_pack.py bind_sql, én skriver i en ceremoni) læser RETURN QUERY transaktionens
+  -- gamle snapshot og kan overse en samtidig batchs binding. Det hul dækkes af læserens n_bind=1-værn
+  -- (public_person_facts viser ingen binding ved flere) og af ceremoniens efterkontrol: ingen assertion må have mere
+  -- end én gældende binding. Under SERIALIZABLE afbryder Postgres i stedet den ene med 40001.
+  IF p_lock THEN
+    PERFORM 1
+      FROM private.interpretation interpretation
+     WHERE interpretation.id=ANY(ARRAY(
+       SELECT current_interpretation.id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+        WHERE requested.id=ANY(ARRAY(
+          SELECT (element.item->>'interpretation_id')::uuid
+            FROM jsonb_array_elements(p_items) AS element(item)
+        ))
+     ))
+     ORDER BY interpretation.id FOR UPDATE;
+    PERFORM 1
+      FROM private.interpretation_promotion_rule_line rule_line
+     WHERE rule_line.predicate=ANY(ARRAY(
+       SELECT current_interpretation.predicate
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+        WHERE requested.id=ANY(ARRAY(
+          SELECT (element.item->>'interpretation_id')::uuid
+            FROM jsonb_array_elements(p_items) AS element(item)
+        ))
+     ))
+     ORDER BY rule_line.rule_key FOR UPDATE;
+    PERFORM 1
+      FROM private.source_persona persona
+     WHERE persona.id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+        WHERE requested.id=ANY(ARRAY(
+          SELECT (element.item->>'interpretation_id')::uuid
+            FROM jsonb_array_elements(p_items) AS element(item)
+        ))
+     ))
+     ORDER BY persona.id FOR UPDATE;
+    PERFORM 1
+      FROM private.source_persona_identity identity_state
+     WHERE identity_state.source_persona_id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+        WHERE requested.id=ANY(ARRAY(
+          SELECT (element.item->>'interpretation_id')::uuid
+            FROM jsonb_array_elements(p_items) AS element(item)
+        ))
+     ))
+     ORDER BY identity_state.source_persona_id FOR UPDATE;
+    PERFORM 1
+      FROM private.source_persona_placement placement
+     WHERE placement.source_persona_id=ANY(ARRAY(
+       SELECT current_interpretation.source_persona_id
+         FROM private.interpretation requested
+         CROSS JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+             ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation
+        WHERE requested.id=ANY(ARRAY(
+          SELECT (element.item->>'interpretation_id')::uuid
+            FROM jsonb_array_elements(p_items) AS element(item)
+        ))
+     ))
+     ORDER BY placement.source_persona_id,placement.record_placement_id,placement.placement_role
+       FOR SHARE;
+    PERFORM 1
+      FROM public.assertion assertion
+     WHERE assertion.id=ANY(ARRAY(
+       SELECT (element.item->>'target_id')::bigint
+         FROM jsonb_array_elements(p_items) AS element(item)
+     ))
+     ORDER BY assertion.id FOR NO KEY UPDATE;
+    PERFORM 1
+      FROM public.fact fact
+     WHERE fact.id=ANY(ARRAY(
+       SELECT assertion.target_id
+         FROM public.assertion assertion
+        WHERE assertion.id=ANY(ARRAY(
+          SELECT (element.item->>'target_id')::bigint
+            FROM jsonb_array_elements(p_items) AS element(item)
+        )) AND assertion.target_type='fact'
+     ))
+     ORDER BY fact.id FOR SHARE;
+  END IF;
+
+  RETURN QUERY
+  WITH parsed AS (
+    SELECT ordinal::integer AS item_ordinal,
+           (element.item->>'interpretation_id')::uuid AS interpretation_id,
+           element.item->>'target_type' AS target_type,
+           (element.item->>'target_id')::bigint AS target_id,
+           count(*) OVER (
+             PARTITION BY (element.item->>'interpretation_id')::uuid,
+                          element.item->>'target_type',(element.item->>'target_id')::bigint
+           ) AS duplicate_count
+      FROM jsonb_array_elements(p_items) WITH ORDINALITY AS element(item,ordinal)
+  ), checked AS (
+    SELECT parsed.*,requested.id AS requested_id,current_interpretation.id AS current_id,
+           current_interpretation.status,current_interpretation.predicate,
+           current_interpretation.interpretation_kind,current_interpretation.value,
+           rule.rule_key,rule.rule_version,rule.expected_fact_type,rule.value_kind,
+           rule.requires_persona_identity,rule.requires_principal_placement,rule.bulk_eligible,
+           identity_state.canonical_person_id,
+           assertion.id AS assertion_id,assertion.vaerdi_tekst,assertion.date_raw,
+           fact.id AS fact_id,fact.subjekt_type,fact.subjekt_id,fact.faktatype,
+           EXISTS (
+             SELECT 1 FROM private.interpretation_observation observation
+              WHERE observation.interpretation_id=current_interpretation.id
+           ) AS has_observation,
+           EXISTS (
+             SELECT 1 FROM private.source_persona_placement_current placement
+              WHERE placement.source_persona_id=current_interpretation.source_persona_id
+                AND placement.decision_status='accepted'
+                AND placement.placement_role IN ('principal_member','co_principal')
+           ) AS has_principal_placement,
+           EXISTS (
+             SELECT 1 FROM private.interpretation_promotion promotion
+              WHERE promotion.interpretation_id=current_interpretation.id
+                AND promotion.target_type=parsed.target_type
+                AND promotion.target_id=parsed.target_id
+           ) AS already_promoted,
+           -- Trin 6c-2b: højst én gældende binding pr. påstand (læseren kræver præcis én, på tværs af kilder). En anden
+           -- fortolkning er en anden interpretation_key; versioner af samme nøgle er ikke »anden«. Kilde og persona
+           -- indgår ikke: en binding fra enhver kilde spærrer, og to nøgler i samme batch mod samme påstand afvises begge.
+           EXISTS (
+             SELECT 1 FROM private.interpretation_promotion other_promotion
+               JOIN private.interpretation other_interpretation
+                 ON other_interpretation.id=other_promotion.interpretation_id
+              WHERE other_promotion.target_type=parsed.target_type
+                AND other_promotion.target_id=parsed.target_id
+                AND other_interpretation.interpretation_key<>requested.interpretation_key
+                AND private.assertion_binding_current(other_promotion.id)
+           ) OR EXISTS (
+             -- Rivalen behøver ikke selv være gyldig: ethvert kendt element med en anden nøgle mod samme assertion
+             -- spærrer. Batchen er atomisk, så det påvirker kun previewets diagnose, ikke hvad der skrives.
+             SELECT 1 FROM parsed other_item
+               JOIN private.interpretation other_requested ON other_requested.id=other_item.interpretation_id
+              WHERE other_item.target_type=parsed.target_type
+                AND other_item.target_id=parsed.target_id
+                AND other_requested.interpretation_key<>requested.interpretation_key
+           ) AS already_bound_other
+      FROM parsed
+      LEFT JOIN private.interpretation requested ON requested.id=parsed.interpretation_id
+      LEFT JOIN LATERAL (SELECT * FROM private.interpretation gaeldende WHERE gaeldende.interpretation_key=requested.interpretation_key
+         ORDER BY gaeldende.version DESC,gaeldende.created_at DESC,gaeldende.id DESC LIMIT 1) current_interpretation ON true
+      LEFT JOIN private.interpretation_promotion_rule_current rule
+        ON rule.predicate=current_interpretation.predicate
+       AND rule.interpretation_kind=current_interpretation.interpretation_kind
+       AND rule.target_type=parsed.target_type
+       AND rule.status='active'
+      LEFT JOIN private.source_persona_identity identity_state
+        ON identity_state.source_persona_id=current_interpretation.source_persona_id
+       AND identity_state.decision_status='accepted'
+      LEFT JOIN public.assertion assertion
+        ON assertion.id=parsed.target_id AND assertion.target_type='fact'
+      LEFT JOIN public.fact fact ON fact.id=assertion.target_id
+  )
+  SELECT validated.item_ordinal,validated.interpretation_id,validated.target_type,validated.target_id,
+         validated.reason_code IS NULL AS eligible,validated.rule_key,validated.rule_version,
+         validated.reason_code
+    FROM (
+      SELECT checked.*,
+        CASE
+          WHEN checked.requested_id IS NULL THEN 'EVIDENCE_INTERPRETATION_NOT_FOUND'
+          WHEN checked.current_id IS NULL OR checked.current_id<>checked.interpretation_id
+            THEN 'EVIDENCE_INTERPRETATION_NOT_CURRENT'
+          WHEN checked.status<>'accepted' THEN 'EVIDENCE_INTERPRETATION_NOT_ACCEPTED'
+          WHEN checked.rule_key IS NULL THEN 'EVIDENCE_PROMOTION_RULE_NOT_ACTIVE'
+          -- #883: vielser og skilsmisser bindes kun af tillægskernens skriver. Står før identiteten og faktaet, så svaret er det samme, uanset hvad
+          -- der peges på: værdien af en date_span kontrolleres ikke her.
+          WHEN checked.value_kind='date_span' THEN 'EVIDENCE_PROMOTION_FAMILY_EVENT_WRITER'
+          WHEN NOT checked.has_observation THEN 'EVIDENCE_INTERPRETATION_OBSERVATION_REQUIRED'
+          WHEN checked.requires_persona_identity AND checked.canonical_person_id IS NULL
+            THEN 'EVIDENCE_PROMOTION_IDENTITY_REQUIRED'
+          WHEN checked.requires_principal_placement AND NOT checked.has_principal_placement
+            THEN 'EVIDENCE_PROMOTION_PRINCIPAL_PLACEMENT_REQUIRED'
+          WHEN checked.assertion_id IS NULL OR checked.fact_id IS NULL THEN 'EVIDENCE_PROMOTION_TARGET_NOT_FOUND'
+          WHEN checked.requires_persona_identity
+             AND (checked.subjekt_type<>'person' OR checked.subjekt_id<>checked.canonical_person_id)
+            THEN 'EVIDENCE_PROMOTION_IDENTITY_MISMATCH'
+          WHEN checked.faktatype<>checked.expected_fact_type THEN 'EVIDENCE_PROMOTION_FACT_TYPE_MISMATCH'
+          WHEN checked.value_kind='text' AND lower(btrim(normalize(checked.value #>> '{}',NFC)))
+               IS DISTINCT FROM lower(btrim(normalize(checked.vaerdi_tekst,NFC)))
+            THEN 'EVIDENCE_PROMOTION_VALUE_MISMATCH'
+          WHEN checked.value_kind='date_raw' AND lower(btrim(normalize(checked.value #>> '{}',NFC)))
+               IS DISTINCT FROM lower(btrim(normalize(checked.date_raw,NFC)))
+            THEN 'EVIDENCE_PROMOTION_VALUE_MISMATCH'
+          WHEN jsonb_array_length(p_items)>1 AND NOT checked.bulk_eligible
+            THEN 'EVIDENCE_PROMOTION_BULK_NOT_ELIGIBLE'
+          WHEN checked.duplicate_count>1 THEN 'EVIDENCE_PROMOTION_DUPLICATE_ITEM'
+          WHEN checked.already_promoted THEN 'EVIDENCE_PROMOTION_ALREADY_PROMOTED'
+          WHEN checked.already_bound_other THEN 'ALREADY_BOUND_OTHER'
+          ELSE NULL
+        END AS reason_code
+      FROM checked
+    ) validated
+   ORDER BY validated.item_ordinal;
+END $$;
+
+-- Herfra låses der.
+DO $tillaeg_binding_check$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.interpretation_promotion_rule'::regclass
+                  AND conname='interpretation_promotion_rule_mode_check' AND strpos(pg_get_constraintdef(oid),'''family_event''')>0) THEN
+    ALTER TABLE private.interpretation_promotion_rule DROP CONSTRAINT IF EXISTS interpretation_promotion_rule_mode_check,
+      ADD CONSTRAINT interpretation_promotion_rule_mode_check CHECK (
+    (rule_mode='text_assertion' AND interpretation_kind='property' AND target_type='assertion'
+       AND expected_fact_type IS NOT NULL
+       AND expected_fact_type IN ('navn','tilnavn','titel','fødsel','død','erhverv') AND value_kind IN ('text','date_raw'))
+    OR (rule_mode='structural_family' AND interpretation_kind='relation' AND target_type='family'
+       AND expected_fact_type IS NULL AND value_kind='relation')
+    -- #883: en vielse eller skilsmisse på en familie; skrives kun af tillægskernen.
+    OR (rule_mode='family_event' AND interpretation_kind='event' AND target_type='assertion'
+       AND expected_fact_type IS NOT NULL
+       AND expected_fact_type IN ('vielse','skilsmisse') AND value_kind='date_span'));
+  END IF;
+END $tillaeg_binding_check$;
+INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES
+  ('person-occupation-v1','person.occupation'),
+  ('event-marriage-v1','event.marriage'),
+  ('event-divorce-v1','event.divorce')
+ON CONFLICT DO NOTHING;
+INSERT INTO private.interpretation_promotion_rule(
+  rule_key,rule_version,predicate,interpretation_kind,target_type,expected_fact_type,
+  value_kind,requires_persona_identity,requires_principal_placement,bulk_eligible,status,rule_mode
+) VALUES
+  ('person-occupation-v1',1,'person.occupation','property','assertion','erhverv','text',true,false,true,'active','text_assertion'),
+  ('event-marriage-v1',1,'event.marriage','event','assertion','vielse','date_span',true,false,false,'active','family_event'),
+  ('event-divorce-v1',1,'event.divorce','event','assertion','skilsmisse','date_span',true,false,false,'active','family_event')
+ON CONFLICT DO NOTHING;
 
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;

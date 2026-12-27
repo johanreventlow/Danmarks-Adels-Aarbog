@@ -1018,6 +1018,10 @@ jobs:
       - name: Tillægskernen · kontrolsum og status på friske baser med hver sin sortering (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-tillaeg-kerne.sh ci_tillaeg_kerne
+      - name: Tillægskernens bindinger · erhverv, vielse og skilsmisse, blokken to gange og tilbagerulning (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Kører også tests/sql/test-tillaeg-binding.sql: psql -f tests/sql/test-tillaeg-binding.sql på basen.
+        run: bash tests/sql/test-tillaeg-binding.sh ci_tillaeg_binding
       - name: Tillægskernen, fri tekst på vielser, slægtens medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning, forholdets art og redaktionens Overblik · opgradering fra prods skema, tilbagerulning og fuld verify
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har.

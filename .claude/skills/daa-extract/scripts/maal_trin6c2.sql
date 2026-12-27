@@ -104,7 +104,8 @@ SELECT count(*) FILTER (WHERE ic.status='accepted') AS accepteret,
  WHERE ic.source_id=:source_id
    AND EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r
                 WHERE r.predicate=ic.predicate AND r.interpretation_kind=ic.interpretation_kind
-                  AND r.target_type='assertion' AND r.status='active') \gset m_
+                  AND r.target_type='assertion' AND r.status='active'
+                  AND r.expected_fact_type IN ('navn','tilnavn','titel','fødsel','død')) \gset m_
 
 SELECT count(*) AS unresolved
   FROM private.source_persona sp

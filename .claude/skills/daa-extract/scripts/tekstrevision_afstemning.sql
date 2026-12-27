@@ -150,6 +150,8 @@ WITH prm AS (
         JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
        WHERE pr.predicate=ic.predicate AND pr.interpretation_kind=ic.interpretation_kind
          AND pr.target_type='assertion' AND pr.status='active'
+         -- Som i interpretation_control_rows.sql (#883).
+         AND pr.expected_fact_type IN ('navn','tilnavn','titel','fødsel','død')
          AND ARRAY(SELECT DISTINCT c.source_id FROM public.citation c WHERE c.assertion_id=a.id ORDER BY 1)
              =ARRAY[ic.source_id]
          AND a.uforanderlig IS NOT FALSE) rm ON true

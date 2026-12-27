@@ -57,7 +57,7 @@ SELECT coalesce(sum(c.n) FILTER (WHERE c.class IN ('MATCH','MATCH_SINGLETON')),0
          WHERE pr.key IN ('person.birth','person.death')) c \gset m_
 
 -- Gyldige assertion-bindinger (alle kilder): assertion_binding_current for alle promotions på én gang. Hashen beregnes bagefter
--- over den samme liste, så der kun er én kopi af reglen.
+-- over den samme liste, så der kun er én kopi af reglen. Kun tekst og datoer på personer; vielser og skilsmisser (family_event_binding_ok, #883) er ikke med.
 WITH m_b AS (
 SELECT p.id AS promotion_id, p.target_id AS assertion_id, q.interpretation_key, q.source_id, cur.method
   FROM private.interpretation_promotion p
@@ -69,7 +69,7 @@ SELECT p.id AS promotion_id, p.target_id AS assertion_id, q.interpretation_key, 
   JOIN public.fact f ON f.id=a.target_id
   LEFT JOIN private.source_persona_identity i
     ON i.source_persona_id=cur.source_persona_id AND i.decision_status='accepted'
- WHERE p.target_type='assertion'
+ WHERE p.target_type='assertion' AND r.rule_mode='text_assertion'
    AND f.faktatype=r.expected_fact_type
    AND (NOT r.requires_persona_identity
         OR (i.canonical_person_id IS NOT NULL AND f.subjekt_type='person' AND f.subjekt_id=i.canonical_person_id))

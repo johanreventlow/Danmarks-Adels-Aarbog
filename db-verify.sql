@@ -3041,7 +3041,9 @@ BEGIN
      WHERE r.status='active' AND r.rule_key NOT LIKE 'verify-%'
        AND NOT EXISTS (SELECT 1 FROM private.interpretation_predicate p
                         WHERE p.predicate=r.predicate AND p.interpretation_kind=r.interpretation_kind
-                          AND p.value_kind=r.value_kind AND p.status='active')
+                          -- #883: en hændelse på en familie måles på sin dato.
+                          AND (p.value_kind=r.value_kind OR (r.rule_mode='family_event' AND p.value_kind='event' AND r.value_kind='date_span'))
+                          AND p.status='active')
   ) THEN
     RAISE EXCEPTION 'PREDICATE_RULE_BINDING_DRIFT';
   END IF;
@@ -4760,8 +4762,8 @@ BEGIN
   IF (
     SELECT count(*) FROM private.interpretation_promotion_rule
      WHERE rule_version=1 AND status='active' AND rule_mode='text_assertion'   -- 5b 2a: strukturregler tjekkes for sig
-  )<>5 THEN
-    RAISE EXCEPTION 'FEJL: promotionregel-laget har ikke præcis fem aktive v1-regler';
+  )<>6 THEN   -- #883: også erhverv; vielse og skilsmisse (family_event) tjekkes i enheden tillaeg-binding
+    RAISE EXCEPTION 'FEJL: promotionregel-laget har ikke præcis seks aktive v1-regler';
   END IF;
   IF EXISTS (
     SELECT 1 FROM private.interpretation_promotion_rule
@@ -17061,7 +17063,7 @@ DECLARE r record; v_proc oid; v_acl text[]; v_ref jsonb:=private.relation_child_
   v_par jsonb;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('private.assertion_binding_current(uuid)','460d531c390b9279ec1a227ca00a1858','search_path=pg_catalog',false,ARRAY[]::text[]),
+    ('private.assertion_binding_current(uuid)','c185d2b0e17e0ed549603c8c86dfc2ba','search_path=pg_catalog',false,ARRAY[]::text[]),
     ('private.foraeldre_par_vaerdi_ok(jsonb)','afea33e620ebe2e1e82b7e97a0a13786','search_path=pg_catalog',true,ARRAY[]::text[]),
     ('private.boerneklausul_observation(uuid,integer,integer)','d112a2630780ace9f36b249e648799fb','search_path=pg_catalog',false,ARRAY[]::text[]),
     ('public.red_apply_reimport_family_create(uuid,text,jsonb)','681c707992709741b1b29c62d7dea54b','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
@@ -17800,7 +17802,7 @@ BEGIN
     ('private.sikkert_aar(text)','952334917d5d2ee1286d022770c89d63','search_path=pg_catalog, private',false,false),
     ('private.tvivl_i_parentes(text)','7ca00ec1af5c9d2d6d915b2096d71e10','search_path=pg_catalog',false,false),
     ('private.uden_klammer(text)','cb115b77c7700c7a28d65f79b1af77d9','search_path=pg_catalog',false,false),
-    ('private.validate_interpretation_promotion_items(jsonb,boolean)','40f19d5cd7ae0ad051c53119bd17e51b','search_path=pg_catalog, public, private',true,false),
+    ('private.validate_interpretation_promotion_items(jsonb,boolean)','44c51a0aa8a14fad3cca27252e0e1b36','search_path=pg_catalog, public, private',true,false),
     ('private.validate_reimport_authorization_payload(jsonb,jsonb)','7f6196d2408bed8154775d874f8e1e3d','search_path=pg_catalog',true,false),
     ('private.validate_reimport_writer_config(jsonb)','122b5b62576067716f6458488722f115','search_path=pg_catalog',true,false),
     ('private.vielse_aar_klassisk(text)','4ffbadf2f4f4e9cdd05e5fe8b2fdac92','search_path=pg_catalog, private',false,false),
@@ -17869,15 +17871,22 @@ $verify_klassisk_import$;
 -- END-VERIFY klassisk-import
 
 -- BEGIN-VERIFY tillaeg-binding
--- ===== #883 opgave 2: udsnit af bogens tekst =====
--- Læser kun. Funktionerne findes i præcis én form med den endelige krop, og ingen klient kan kalde dem. Adfærd: tests/sql/test-tillaeg-kerne.sql,
--- gruppen udsnit.
+-- ===== #883 opgave 2 og 3: udsnit af bogens tekst, og bindinger for erhverv, vielse og skilsmisse =====
+-- Læser kun. Funktionerne findes i præcis én form med den endelige krop, og kun ejeren kan kalde dem; CHECK'en kender den nye regelform, og de tre
+-- regelrækker er de rigtige. Adfærd: tests/sql/test-tillaeg-kerne.sql (udsnit) og tests/sql/test-tillaeg-binding.sql.
 DO $verify_tillaeg_binding$
-DECLARE v_r record; v_oid oid;
+DECLARE v_r record; v_oid oid; v_regler text; v_check text;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
     ('private.tillaeg_deler_ord(text,integer)','ca7fd8816ac6966c577befd589e7f2ba','i',false,'search_path=pg_catalog'),
-    ('private.tillaeg_udsnit(text,integer,integer)','d3b24b528d331d052b3234c331f9ba73','i',false,'search_path=pg_catalog')
+    ('private.tillaeg_udsnit(text,integer,integer)','d3b24b528d331d052b3234c331f9ba73','i',false,'search_path=pg_catalog'),
+    ('private.date_span_matches(jsonb,text,text)','85094dde684938c1af58539b260914d6','i',false,'search_path=pg_catalog'),
+    ('private.binding_value_matches(text,jsonb,text,text)','d0ac7030fb8aed2e21948b30a1ca4a92','i',false,'search_path=pg_catalog'),
+    ('private.family_event_binding_ok(uuid)','95d651133bcef236971d21227680751f','s',false,'search_path=pg_catalog'),
+    ('private.assertion_binding_current(uuid)','c185d2b0e17e0ed549603c8c86dfc2ba','s',false,'search_path=pg_catalog'),
+    ('private.validate_interpretation_promotion_rule_predicate()','55be3e4e4fb1d8dad1db559a0f3ee869','v',true,'search_path=pg_catalog, private'),
+    ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','f39ce5a4db3f2deae2fb783c25aa7fce','v',false,'search_path=pg_catalog, public, private'),
+    ('private.validate_interpretation_promotion_items(jsonb,boolean)','44c51a0aa8a14fad3cca27252e0e1b36','v',true,'search_path=pg_catalog, public, private')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);
@@ -17894,7 +17903,23 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-binding — andre end ejeren kan kalde %', v_r.sig;
     END IF;
   END LOOP;
-  RAISE NOTICE 'OK: tillaeg-binding — bogens tekst klippes ordret, og kun databasens egne funktioner kan gøre det';
+  SELECT pg_get_constraintdef(c.oid) INTO v_check FROM pg_constraint c
+   WHERE c.conrelid='private.interpretation_promotion_rule'::regclass AND c.conname='interpretation_promotion_rule_mode_check' AND c.convalidated;
+  IF v_check IS NULL OR strpos(v_check,'''family_event''')=0 OR strpos(v_check,'''date_span''')=0 OR strpos(v_check,'''erhverv''')=0
+     OR strpos(v_check,'''structural_family''')=0 OR strpos(v_check,'''text_assertion''')=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-binding — reglernes CHECK mangler eller er ikke efterprøvet';
+  END IF;
+  SELECT string_agg(concat_ws('|',r.rule_key,r.rule_version,r.predicate,r.interpretation_kind,r.target_type,r.expected_fact_type,r.value_kind,
+           r.requires_persona_identity,r.requires_principal_placement,r.bulk_eligible,r.status,r.rule_mode),E'\n' ORDER BY r.rule_key COLLATE "C") INTO v_regler
+    FROM private.interpretation_promotion_rule_current r
+   WHERE r.rule_mode='family_event' OR r.expected_fact_type IN ('erhverv','vielse','skilsmisse');
+  IF v_regler IS DISTINCT FROM
+     E'event-divorce-v1|1|event.divorce|event|assertion|skilsmisse|date_span|t|f|f|active|family_event\n'
+     'event-marriage-v1|1|event.marriage|event|assertion|vielse|date_span|t|f|f|active|family_event\n'
+     'person-occupation-v1|1|person.occupation|property|assertion|erhverv|text|t|f|t|active|text_assertion' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-binding — reglerne for erhverv, vielse og skilsmisse mangler eller er andre';
+  END IF;
+  RAISE NOTICE 'OK: tillaeg-binding — bogens tekst klippes ordret, og erhverv, vielser og skilsmisser har hver sin regel';
 END
 $verify_tillaeg_binding$;
 -- END-VERIFY tillaeg-binding

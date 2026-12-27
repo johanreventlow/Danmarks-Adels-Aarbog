@@ -270,7 +270,8 @@ def _function_from_where(sql: str, last: bool) -> str:
     start_pat = "CREATE OR REPLACE FUNCTION private.assertion_binding_current("
     i = sql.rindex(start_pat) if last else sql.index(start_pat)
     j = sql.index("REVOKE ALL ON FUNCTION private.assertion_binding_current", i)
-    m = re.search(r"SELECT 1\s+(FROM .*?)\s*\)\s*\$\$", sql[i:j], re.S)
+    # #883: efter EXISTS(…) må der kun stå kroge, én funktion pr. form; de er ikke med i den mængdebaserede udgave.
+    m = re.search(r"SELECT 1\s+(FROM .*?)\s*\)\s*OR private\.family_event_binding_ok\(p_promotion_id\)\s*\$\$", sql[i:j], re.S)
     assert m, "assertion_binding_current har aendret form"
     krop = _norm(re.sub(r"--[^\n]*", "", m.group(1)))
     assert krop.endswith(GENVEJ), "assertion_binding_current mangler genvejen, eller den staar ikke sidst"

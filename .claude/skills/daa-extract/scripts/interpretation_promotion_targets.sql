@@ -36,6 +36,8 @@ WITH acc AS (
     JOIN private.interpretation_promotion_rule_current r
       ON r.predicate = ic.predicate AND r.interpretation_kind = ic.interpretation_kind
      AND r.target_type = 'assertion' AND r.status = 'active'
+     -- #883: erhverv, vielse og skilsmisse hører til tillægskernen; en gammel kilde får ikke nye kort af dem.
+     AND r.expected_fact_type IN ('navn','tilnavn','titel','fødsel','død')
     LEFT JOIN private.source_persona_identity spi
       ON spi.source_persona_id = ic.source_persona_id AND spi.decision_status = 'accepted'
    WHERE ic.status = 'accepted'
