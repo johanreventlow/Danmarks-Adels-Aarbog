@@ -4399,6 +4399,7 @@ SELECT pg_temp.ts_tjek('vielse_varighed under 5 sekunder',:sekunder < 5) \g /dev
 
 -- ===== fortryd (opgave 10): skjul, fortrydelse, genåbning og grundlagets egen fortrydelse =====
 \if :g_fortryd
+CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
 -- Hver import har sin egen profil, sine egne poster og sin egen S3-batch. Alle navne, datoer og steder er opdigtede.
 CREATE TEMP TABLE tr_kort(imp text NOT NULL, nr integer PRIMARY KEY, person_id bigint NOT NULL);
 CREATE TEMP TABLE tr_plan(imp text NOT NULL, navn text PRIMARY KEY, fact_id bigint, familie bigint, sted bigint, nr serial);
