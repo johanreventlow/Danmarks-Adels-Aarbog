@@ -43668,6 +43668,45 @@ BEGIN
 END $assertion_binding_current$;
 REVOKE ALL ON FUNCTION private.assertion_binding_current(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
+CREATE OR REPLACE FUNCTION private.family_event_binding_ok(p_promotion_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $family_event_binding_ok$
+-- Ét opslag pr. række på dens egen nøgle; resten prøves her og ikke i forespørgslen. Står betingelserne samlet i én forespørgsel, kan en plan fra en
+-- base med lidt data gå gennem alle vielser, før den når den rigtige. Svaret er det samme som før (gruppen binding i tests/sql/test-tillaeg-kerne.sql).
+DECLARE
+  v_faktatype text; v_vaerdi text; v_noegle uuid; v_fortolkning uuid; v_target bigint;
+  v_cur private.interpretation_current%ROWTYPE;
+  v_maaltype text; v_fact bigint; v_tekst text; v_dato text; v_objekt boolean;
+  v_subjekttype text; v_familie bigint; v_type text;
+  v_person bigint;
+BEGIN
+  SELECT r.expected_fact_type,r.value_kind,q.interpretation_key,p.interpretation_id,p.target_id
+    INTO v_faktatype,v_vaerdi,v_noegle,v_fortolkning,v_target
+    FROM private.interpretation_promotion p
+    JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version AND r.rule_mode='family_event'
+    JOIN private.interpretation q ON q.id=p.interpretation_id
+   WHERE p.id=p_promotion_id AND p.target_type='assertion';
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  SELECT c.* INTO v_cur FROM private.interpretation_current c WHERE c.interpretation_key=v_noegle;
+  IF (v_cur.id=v_fortolkning AND v_cur.status='accepted') IS NOT TRUE THEN RETURN false; END IF;
+
+  SELECT a.target_type,a.target_id,a.vaerdi_tekst,a.date_raw,a.objekt_type IS NOT NULL OR a.objekt_id IS NOT NULL
+    INTO v_maaltype,v_fact,v_tekst,v_dato,v_objekt FROM public.assertion a WHERE a.id=v_target;
+  IF (v_maaltype='fact' AND NOT v_objekt) IS NOT TRUE THEN RETURN false; END IF;
+
+  SELECT f.subjekt_type,f.subjekt_id,f.faktatype INTO v_subjekttype,v_familie,v_type FROM public.fact f WHERE f.id=v_fact;
+  IF (v_subjekttype='family' AND v_type=v_faktatype) IS NOT TRUE THEN RETURN false; END IF;
+
+  IF private.binding_value_matches(v_vaerdi,v_cur.value,v_tekst,v_dato) IS NOT TRUE THEN RETURN false; END IF;
+
+  SELECT i.canonical_person_id INTO v_person FROM private.source_persona_identity i
+   WHERE i.source_persona_id=v_cur.source_persona_id AND i.decision_status='accepted';
+  IF v_person IS NULL THEN RETURN false; END IF;
+  RETURN EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=v_familie AND m.rolle='partner'
+                    AND m.person_id IN (SELECT g.pid FROM public._samme_som_gruppe(v_person) g));
+END $family_event_binding_ok$;
+REVOKE ALL ON FUNCTION private.family_event_binding_ok(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Opgave 8: ét låst, accepteret forslag til et faktum på en kendt person.
 CREATE OR REPLACE FUNCTION private.tillaeg_fakta_flere()
 RETURNS TABLE(faktatype text) LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_fakta_flere$

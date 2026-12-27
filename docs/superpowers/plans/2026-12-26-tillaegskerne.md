@@ -856,6 +856,9 @@ skal være fra `faktum` med `maa_aendre_visning=true`. Skriv NULL i citationens 
   flere end 800 (opgave 11a). Grænsen på 20 s er den samme. Prøven på 200 viser, at tiden følger antallet og ikke vokser hurtigere.
 - Tre fælles funktioner er skrevet om fra sql til plpgsql i tillægsblokken: `assertion_binding_current`, `creation_import_tabelklasse` og
   `creation_import_projektion`. De svarer det samme. Som sql blev de planlagt forfra ved hvert element, fordi hvert trin er en deltransaktion.
+- Krogen `family_event_binding_ok` får også en ny krop i blokken, med samme svar: hver række slås op på sin egen nøgle, og betingelserne prøves bagefter. I én
+  samlet forespørgsel kunne planen fra en base med lidt data gå gennem alle vielser for hver binding (målt: 7.810 sammenligninger for 20 bindinger ved 400
+  vielser, nu 20). Det hjalp ikke at låse påstanden og fortolkningen fast som konstanter, for planen kan stadig begynde med alle vielser. En ny krog skal bygges ens.
 - Trinnet kræver en acceptkvittering for den gældende version fra samme kørsel og udgivelsestransaktion. I kørsel 2 bruges accepttrinnets `genbrugt`.
   Samme element i samme batch afspilles fra den gemte kvittering. En anden batch med en allerede gældende binding får `TILLAEG_FORSLAG_DAEKKET`.
 - En afvisning giver `TILLAEG_FORSLAG_AFVIST`. En anden disposition, en dækket værdi eller en gældende binding giver `TILLAEG_FORSLAG_DAEKKET`.
@@ -899,7 +902,7 @@ Prøver, der bliver røde ved fjernelse af en kontrol:
 | Forældet visning | Fødsel, død og aktiv periode hver for sig og visningsflaget ved en påstand. Fødsel og død stopper i dag allerede ved `TILLAEG_FAKTUM_FINDES`; prøven åbner listen over typer med flere værdier. |
 | Tekstregel for bopæl | Ingen isoleret prøve: `interpretation_promotion_rule_mode_check` tillader ikke en sådan regel. Prøven bliver rød, hvis tabellen åbnes for den. |
 | Lås, rettigheder og varighed | `laas_optaget` tager de nye tabellåse én ad gangen fra en anden forbindelse. Verify kontrollerer de private funktioner og dispatchtabellen. Faktumgruppen prøver begge ture med 1 ms låsetid og måler 200 og 800 nye fakta på 137 personer fra låsekald til gemt udgivelse. |
-| Bindingstjekkets og katalogernes svar | Gruppen `binding`: den gamle krop ordret som facit, 125 afvigelser med én ændret betingelse ad gangen på fire slags bindinger, alle bindinger i basen, og katalogernes liste kørt som sql række for række, med faste antal (118 og 41) og en sum af rækkerne i rækkefølge. |
+| Bindingstjekkets og katalogernes svar | Gruppen `binding`: de to gamle kroppe ordret som facit, 135 afvigelser med én ændret betingelse ad gangen på fire slags bindinger, alle bindinger i basen, antallet af sammenligninger i en base med mange vielser, og katalogernes liste kørt som sql række for række, med faste antal (118 og 41) og en sum af rækkerne i rækkefølge. |
 
 ### Opgave 9: Trinnet `vielse`
 

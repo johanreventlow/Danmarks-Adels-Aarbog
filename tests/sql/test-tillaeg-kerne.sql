@@ -3512,6 +3512,32 @@ SELECT pg_temp.ts_tjek('faktum_varighed: tiden pr. oplysning vokser ikke med ant
 
 -- ===== binding (opgave 8): plpgsql-udgaverne svarer som de gamle sql-udgaver =====
 \if :g_binding
+-- Kroppen af private.family_event_binding_ok fra før skiftet, ordret.
+CREATE FUNCTION pg_temp.bs_gammel_familie(p_promotion_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $bs$
+DECLARE v_faktatype text; v_vaerdi text; v_noegle uuid;
+BEGIN
+  SELECT r.expected_fact_type,r.value_kind,q.interpretation_key INTO v_faktatype,v_vaerdi,v_noegle
+    FROM private.interpretation_promotion p
+    JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version AND r.rule_mode='family_event'
+    JOIN private.interpretation q ON q.id=p.interpretation_id
+   WHERE p.id=p_promotion_id AND p.target_type='assertion';
+  IF NOT FOUND THEN RETURN false; END IF;
+  RETURN EXISTS (
+    SELECT 1
+      FROM private.interpretation_promotion p
+      JOIN private.interpretation_current cur ON cur.interpretation_key=v_noegle AND cur.id=p.interpretation_id AND cur.status='accepted'
+      JOIN public.assertion a ON a.id=p.target_id AND a.target_type='fact'
+      JOIN public.fact f ON f.id=a.target_id AND f.subjekt_type='family' AND f.faktatype=v_faktatype
+      JOIN private.source_persona_identity i
+        ON i.source_persona_id=cur.source_persona_id AND i.decision_status='accepted' AND i.canonical_person_id IS NOT NULL
+     WHERE p.id=p_promotion_id
+       AND a.objekt_type IS NULL AND a.objekt_id IS NULL
+       AND private.binding_value_matches(v_vaerdi,cur.value,a.vaerdi_tekst,a.date_raw)
+       AND EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=f.subjekt_id AND m.rolle='partner'
+                      AND m.person_id IN (SELECT g.pid FROM public._samme_som_gruppe(i.canonical_person_id) g))
+  );
+END $bs$;
 BEGIN;
 SET LOCAL client_min_messages=warning;
 \o /dev/null
@@ -3546,6 +3572,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog 
 $$;
 CREATE TEMP TABLE bs_svar(navn text PRIMARY KEY, svar boolean NOT NULL);
 SELECT pg_temp.bg_tjek('den gamle krop er ordret',md5(prosrc)='bf451b9bc4b862ee15afaf82ea775e0f') FROM pg_proc WHERE oid='pg_temp.bs_gammel(uuid)'::regprocedure \g /dev/null
+SELECT pg_temp.bg_tjek('den gamle krop for familier er ordret',md5(prosrc)='95d651133bcef236971d21227680751f') FROM pg_proc WHERE oid='pg_temp.bs_gammel_familie(uuid)'::regprocedure \g /dev/null
 
 -- Fire gyldige bindinger, der hver kan ødelægges: et almindeligt dato-faktum, det samme fra et tillæg, et erhverv fra et tillæg og en vielse.
 SET LOCAL session_replication_role=replica;
@@ -3567,7 +3594,7 @@ SET LOCAL session_replication_role=origin;
 
 -- p_sql køres uden triggere i en deltransaktion, der rulles tilbage; begge udgaver skal give det forventede svar.
 CREATE FUNCTION pg_temp.bs_proev(p_navn text,p_n integer,p_sql text,p_vil boolean) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE v_ny boolean; v_gl boolean; v_raekker bigint; v_id uuid:=pg_temp.bg_u(11,p_n);
+DECLARE v_ny boolean; v_gl boolean; v_fny boolean; v_fgl boolean; v_raekker bigint; v_id uuid:=pg_temp.bg_u(11,p_n);
   v_sql text:=replace(replace(replace(replace(replace(p_sql,'@b',quote_literal(v_id)),'@i',quote_literal(pg_temp.bg_u(3,p_n))),
     '@p',quote_literal(pg_temp.bg_u(2,p_n))),'@fremmed',(-7980000-p_n)::text),'@f',(-7480000-p_n)::text);
 BEGIN
@@ -3580,12 +3607,17 @@ BEGIN
     GET DIAGNOSTICS v_raekker=ROW_COUNT;
     IF v_raekker=0 THEN RAISE EXCEPTION 'BINDING_TEST_FAILED: % ramte ingen rækker',p_navn; END IF;
     v_ny:=private.assertion_binding_current(v_id); v_gl:=pg_temp.bs_gammel(v_id);
+    v_fny:=private.family_event_binding_ok(v_id); v_fgl:=pg_temp.bs_gammel_familie(v_id);
     RAISE EXCEPTION 'BS_RULLET_TILBAGE';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM<>'BS_RULLET_TILBAGE' THEN RAISE; END IF;
   END;
   IF v_ny IS DISTINCT FROM p_vil OR v_gl IS DISTINCT FROM p_vil THEN
     RAISE EXCEPTION 'BINDING_TEST_FAILED: % (%): ny %, gammel %, forventet %',p_navn,p_n,v_ny,v_gl,p_vil;
+  END IF;
+  -- Krogen for familier svarer selv: ja kan kun vielsen få.
+  IF v_fny IS DISTINCT FROM (p_vil AND p_n=204) OR v_fgl IS DISTINCT FROM (p_vil AND p_n=204) THEN
+    RAISE EXCEPTION 'BINDING_TEST_FAILED: % (%), familie: ny %, gammel %',p_navn,p_n,v_fny,v_fgl;
   END IF;
   INSERT INTO bs_svar VALUES (p_navn||' '||p_n,p_vil);
 END $$;
@@ -3596,6 +3628,8 @@ BEGIN
   PERFORM pg_temp.bg_tjek('ukendt id',private.assertion_binding_current('00000000-0000-0000-0000-00000000dead') IS NOT DISTINCT FROM false
     AND pg_temp.bs_gammel('00000000-0000-0000-0000-00000000dead') IS NOT DISTINCT FROM false);
   PERFORM pg_temp.bg_tjek('NULL',private.assertion_binding_current(NULL) IS NOT DISTINCT FROM false AND pg_temp.bs_gammel(NULL) IS NOT DISTINCT FROM false);
+  PERFORM pg_temp.bg_tjek('familie: ukendt id og NULL',private.family_event_binding_ok('00000000-0000-0000-0000-00000000dead') IS NOT DISTINCT FROM false
+    AND private.family_event_binding_ok(NULL) IS NOT DISTINCT FROM false AND pg_temp.bs_gammel_familie(NULL) IS NOT DISTINCT FROM false);
   -- n: hvilke af de fire bindinger; vil: svaret for hver af dem.
   FOR r IN SELECT * FROM (VALUES
     ('uændret',ARRAY[201,202,203,204],'UPDATE private.interpretation_promotion SET promoted_by_name=''anden'' WHERE id=@b',ARRAY[true,true,true,true]),
@@ -3647,15 +3681,29 @@ BEGIN
     ('bindingen peger på en anden påstand',ARRAY[201,202,203,204],'UPDATE private.interpretation_promotion SET target_id=-7480001 WHERE id=@b',ARRAY[false,false,false,false]),
     -- familien
     ('ikke længere partner',ARRAY[204],'DELETE FROM public.family_member WHERE family_id=@f AND person_id=@f',ARRAY[false]),
-    ('den anden partner væk',ARRAY[204],'DELETE FROM public.family_member WHERE family_id=@f AND person_id=@fremmed',ARRAY[true])) x(navn,baser,sql,vil) LOOP
+    ('den anden partner væk',ARRAY[204],'DELETE FROM public.family_member WHERE family_id=@f AND person_id=@fremmed',ARRAY[true]),
+    ('i familien, men ikke som partner',ARRAY[204],'UPDATE public.family_member SET rolle=''barn'' WHERE family_id=@f AND person_id=@f',ARRAY[false]),
+    ('partneren er en anden række for samme person',ARRAY[204],'WITH r AS (INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (''person'',-7480203,''person'',@f,''samme_som''))
+        UPDATE private.source_persona_identity SET canonical_person_id=-7480203 WHERE source_persona_id=@p',ARRAY[true]),
+    ('en tekstregel på en familie',ARRAY[204],'WITH a AS (UPDATE public.fact SET faktatype=''fødsel'' WHERE id=@f), b AS (UPDATE private.interpretation SET value=''"4. maj 1712"'' WHERE id=@i)
+        UPDATE private.interpretation_promotion SET rule_key=''person-birth-v1'' WHERE id=@b',ARRAY[false]),
+    ('vielsen er en skilsmisse',ARRAY[204],'UPDATE public.fact SET faktatype=''skilsmisse'' WHERE id=@f',ARRAY[false]),
+    ('påstanden har fri tekst',ARRAY[204],'UPDATE public.assertion SET vaerdi_tekst=''4. maj 1712'' WHERE id=@f',ARRAY[false]),
+    ('påstanden har et objekt',ARRAY[204],'UPDATE public.assertion SET objekt_type=''person'',objekt_id=@fremmed WHERE id=@f',ARRAY[false]),
+    ('kun objektets slags',ARRAY[204],'UPDATE public.assertion SET objekt_type=''person'' WHERE id=@f',ARRAY[false]),
+    ('kun objektets nummer',ARRAY[204],'UPDATE public.assertion SET objekt_id=@fremmed WHERE id=@f',ARRAY[false]),
+    ('uden dato',ARRAY[204],'UPDATE public.assertion SET date_raw=NULL WHERE id=@f',ARRAY[true]),
+    ('kun en del af datoen',ARRAY[204],'UPDATE public.assertion SET date_raw=''1712'' WHERE id=@f',ARRAY[true])) x(navn,baser,sql,vil) LOOP
     FOR n IN 1..cardinality(r.baser) LOOP PERFORM pg_temp.bs_proev(r.navn,r.baser[n],r.sql,r.vil[n]); END LOOP;
   END LOOP;
   SELECT count(*),count(*) FILTER (WHERE svar) INTO n,v_ja FROM bs_svar;
-  PERFORM pg_temp.bg_tjek(format('afvigelserne: %s, heraf %s gældende',n,v_ja),n=125 AND v_ja=20);
+  PERFORM pg_temp.bg_tjek(format('afvigelserne: %s, heraf %s gældende',n,v_ja),n=135 AND v_ja=23);
   -- Alle bindinger i basen, også de 8.000 i fyldet.
   SELECT count(*),count(*) FILTER (WHERE ny),count(*) FILTER (WHERE ny IS DISTINCT FROM gl) INTO n,v_ja,v_uens
     FROM (SELECT private.assertion_binding_current(p.id) AS ny,pg_temp.bs_gammel(p.id) AS gl FROM private.interpretation_promotion p) x;
   PERFORM pg_temp.bg_tjek(format('alle bindinger: %s, %s gældende, %s uens',n,v_ja,v_uens),n>=8020 AND v_ja>=3435 AND v_ja<n AND v_uens=0);
+  SELECT count(*) FILTER (WHERE private.family_event_binding_ok(p.id) IS DISTINCT FROM pg_temp.bs_gammel_familie(p.id)) INTO v_uens FROM private.interpretation_promotion p;
+  PERFORM pg_temp.bg_tjek('familie: alle bindinger svarer ens',v_uens=0);
   SELECT count(*) INTO v_uens FROM bg_sag s WHERE private.assertion_binding_current(pg_temp.bg_u(10+s.version,s.n)) IS DISTINCT FROM s.forventet;
   PERFORM pg_temp.bg_tjek('fixturens forventede svar',v_uens=0);
 END $binding$;
@@ -3678,6 +3726,47 @@ BEGIN
     PERFORM pg_temp.bg_tjek(format('%s: summen er %s',r.proname,v_sum),v_sum=r.sum);
   END LOOP;
 END $kataloger$;
+ROLLBACK;
+
+-- En base med mange vielser og lidt andet, hvor tabellerne er talt op, før vielserne kom: ét tjek må sammenligne én dato, uanset hvor mange vielser
+-- der er. Den gamle krop sammenlignede med alle dem før den rigtige; kan målingen ikke længere se det, er prøven uden værdi og bliver rød.
+\set bg_uden_fyld 1
+BEGIN;
+SET LOCAL client_min_messages=warning;
+\o /dev/null
+\ir fixtures/binding-gaeldende.sql
+\o
+\unset bg_uden_fyld
+ANALYZE;
+SET LOCAL session_replication_role=replica;
+DO $vielser$
+BEGIN
+  PERFORM pg_temp.bg_gren(n,'{}') FROM generate_series(204,603) n;
+  INSERT INTO public.family(id) SELECT -7480000-n FROM generate_series(204,603) n;
+  INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -7480000-n,-7480000-n,'partner' FROM generate_series(204,603) n;
+  UPDATE private.interpretation SET interpretation_kind='event',predicate='event.marriage',value='{"raw":"g. 4. maj 1712"}' WHERE id IN (SELECT pg_temp.bg_u(3,n) FROM generate_series(204,603) n);
+  UPDATE private.interpretation_promotion SET rule_key='event-marriage-v1' WHERE id IN (SELECT pg_temp.bg_u(11,n) FROM generate_series(204,603) n);
+  UPDATE public.fact SET subjekt_type='family',faktatype='vielse' WHERE id BETWEEN -7480603 AND -7480204;
+  UPDATE public.assertion SET date_raw='4. maj 1712' WHERE id BETWEEN -7480603 AND -7480204;
+END $vielser$;
+SET LOCAL session_replication_role=origin;
+SET LOCAL track_functions='all';
+CREATE FUNCTION pg_temp.bs_kald(p_fn regproc) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE v_foer bigint:=coalesce(pg_stat_get_xact_function_calls('private.er_kun_dato(text)'::regprocedure),0); v_ja bigint;
+BEGIN
+  EXECUTE format('SELECT count(*) FILTER (WHERE %s(pg_temp.bg_u(11,n))) FROM generate_series(204,223) n',p_fn) INTO v_ja;
+  PERFORM pg_temp.bg_tjek(p_fn||': alle 20 vielser gælder',v_ja=20);
+  RETURN pg_stat_get_xact_function_calls('private.er_kun_dato(text)'::regprocedure)-v_foer;
+END $$;
+DO $kald$
+DECLARE m text; v_ny bigint; v_gl bigint;
+BEGIN
+  FOREACH m IN ARRAY ARRAY['force_custom_plan','force_generic_plan'] LOOP
+    PERFORM set_config('plan_cache_mode',m,true);
+    v_ny:=pg_temp.bs_kald('private.family_event_binding_ok'); v_gl:=pg_temp.bs_kald('pg_temp.bs_gammel_familie');
+    PERFORM pg_temp.bg_tjek(format('%s: 20 tjek sammenligner 20 datoer, ikke %s (gammel: %s)',m,v_ny,v_gl),v_ny=20 AND v_gl>1000);
+  END LOOP;
+END $kald$;
 ROLLBACK;
 \echo 'OK tillaeg-kerne: binding (3)'
 \endif
