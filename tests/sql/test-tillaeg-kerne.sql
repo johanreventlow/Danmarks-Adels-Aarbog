@@ -3923,6 +3923,9 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM tv_plan t JOIN public.fact q ON t.tabel='fact' AND t.pk=jsonb_build_object('id',q.id)));
     PERFORM pg_temp.ts_tjek('den anden ægtefælles oplysninger er uændrede: '||p_navn,pg_temp.tv_person_alt(v_anden) IS NOT DISTINCT FROM v_alt,
       (SELECT string_agg(k,',') FROM jsonb_object_keys(v_alt) k WHERE pg_temp.tv_person_alt(v_anden)->k IS DISTINCT FROM v_alt->k));
+    PERFORM pg_temp.ts_tjek('den anden ægtefælles floruit følger de oplysninger, der er tilbage: '||p_navn,
+      (SELECT visning_floruit IS NOT DISTINCT FROM CASE WHEN p_udfald='bevaret' THEN '1712–1763' END FROM public.person WHERE id=v_anden),
+      (SELECT visning_floruit FROM public.person WHERE id=v_anden));
     FOR v IN SELECT koden FROM tv_verify LOOP EXECUTE v; END LOOP;
     PERFORM pg_temp.ts_tjek('kun den ene person er væk, og familiens vielse følger familien: '||p_navn,
       NOT EXISTS (SELECT 1 FROM public.person WHERE id=p_person) AND EXISTS (SELECT 1 FROM public.person WHERE id=v_anden)
@@ -3999,6 +4002,9 @@ SELECT pg_temp.tv_slet('bogpostens egen person',-97601,'egen'),
   pg_temp.tv_slet('bogpostens egen person, gift med en levende',-97604,'egen'),
   pg_temp.tv_slet('den anden, døde part',-97602,'importens'),
   pg_temp.tv_slet('den anden, levende part',-97603,'importens'),
+  pg_temp.tv_slet('en anden import mangler sin profil',-97602,'importens',
+    'DELETE FROM private.reimport_writer_profile w USING private.creation_import i WHERE i.import_key=''tv-mangde'' AND cardinality($1)>0
+      AND w.source_id=i.source_id AND w.profile_id=i.profiles#>>''{0,profile_id}'''),
   pg_temp.tv_slet('almindelig import uden operationsord',-97602,'spaerret',
     'UPDATE private.interpretation_promotion SET evidence=evidence-''operation'' WHERE id=ANY($1)'),
   pg_temp.tv_slet('almindelig import med eget operationsord',-97602,'spaerret',
@@ -4147,6 +4153,12 @@ BEGIN
     ('en nyere version','INSERT INTO private.interpretation SELECT (jsonb_populate_record(q,jsonb_build_object(''id'',gen_random_uuid(),
       ''version'',q.version+1,''supersedes_id'',q.id))).* FROM private.interpretation q JOIN private.interpretation_promotion p ON q.id=p.interpretation_id WHERE p.id=$1'),
     ('ikke længere accepteret','UPDATE private.interpretation q SET status=''rejected'' FROM private.interpretation_promotion p WHERE p.id=$1 AND q.id=p.interpretation_id'),
+    -- Personen er både barn og partner i familien, så kun prædikatet skiller en forældrebinding fra en vielsesbinding.
+    ('en forældrebinding','WITH q AS (UPDATE private.interpretation q SET predicate=''relation.parent'' FROM private.interpretation_promotion p
+        WHERE p.id=$1 AND q.id=p.interpretation_id RETURNING q.interpretation_key),
+      r AS (UPDATE private.interpretation_party x SET party_role=''parent'',marriage_ordinal=NULL FROM q WHERE x.interpretation_key=q.interpretation_key AND x.party_role=''spouse'')
+      INSERT INTO public.family_member(family_id,person_id,rolle) SELECT pg_temp.tl(''tl-fam''),x,''barn''
+      FROM unnest(ARRAY[pg_temp.tl(''tl-fm-a''),pg_temp.tl(''tl-hustru'')]) x'),
     ('en anden slags regel','UPDATE private.interpretation_promotion SET (rule_key,rule_version)=(SELECT rule_key,rule_version
       FROM private.interpretation_promotion_rule WHERE rule_mode=''family_event'' LIMIT 1) WHERE id=$1'),
     ('en anden imports skrivelinje','UPDATE private.creation_import_write SET import_id=pg_temp.tf_id(''tv-mangde'')
