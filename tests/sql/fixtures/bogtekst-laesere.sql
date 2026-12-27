@@ -75,6 +75,7 @@ INSERT INTO laeser VALUES
   ('private.spouse_exception_projection','kald',0,''),
   ('private.supersede_for_text_revision','redaktion',0,''),
   ('private.tillaeg_daekning','andet',0,'læser arkets autoriserede antal og forslagets bindinger. Fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
+  ('private.tillaeg_fortryd_maal','andet',0,'målet for et tillægs fortrydelse; læser kun id''er og fortolkningernes nøgler, aldrig værdien, og fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_trin_accept','andet',0,'prøver summen og kopierer kun den gældende værdi ind i dens egen afgørelsesstrøm. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_trin_godkendelse','andet',0,'prøver arkets lukkede payload og opslagsnøgler. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_kontroller','andet',0,'kontrollen af et tillægs åbne batch; læser kun elementernes navne i autorisationen, aldrig deres indhold, og fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
