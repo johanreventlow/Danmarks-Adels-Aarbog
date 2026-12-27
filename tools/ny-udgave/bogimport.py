@@ -370,6 +370,23 @@ class Bogimport(ims.Importstart):
         ud |= {f"kort/{a.name}/{n}": a / n for a in self.runder() if (a / "svar.json").is_file() for n in ("ark.json", "svar.json")}
         return ud | {n: self.hjem / n for n in (DOEDSLISTE, NAVNETRAEF)}
 
+    def grunddata(self, navn: str) -> Any:
+        """Det i opsætningen og de private filer, et trin bygger på, og som `uaendret` holder øje med."""
+        if navn == "opdeling":
+            return self.o.get("opdeling") or {}
+        if navn == "par":
+            par, ikke = self.o.get("par") or [], self.o.get("ikke_par") or []
+            return {"par": par, "ikke_par": ikke} if ikke else par
+        if navn == "erklaeringer":
+            return laes(self.fil("erklaeringer")) if self.o.get("erklaeringer") else []
+        filer = [self.fil("positivliste"), *([self.fil("haand_svar")] if self.bog["poster_i_haanden"] else []), *(self.modelfil(a, n) for a in self.o["model"] for n in ("input", "manifest"))]
+        return {str(f): sha(f) if f.is_file() else None for f in filer}
+
+    def aendret_siden(self) -> list:
+        """De grundlag, der ikke længere er dem, trinnene blev skrevet med."""
+        nu = {n: sha(json.dumps(self.grunddata(n), ensure_ascii=False, sort_keys=True).encode("utf-8")) for n in ("opdeling", "s3", "par", "erklaeringer")}
+        return [n for n, s in nu.items() if not (f := self.rod / f"grundlag-{n}.txt").exists() or f.read_text() != s]
+
     def uaendret(self, navn: str, afledt: Path, data: Any, laast: bool, hvad: str) -> bool:
         """Er grundlaget for den afledte fil det samme som sidst?  En rettelse må ikke blive overset: før trinnet er skrevet, bygges filen igen, og bagefter stopper det."""
         sti, nu = self.rod / f"grundlag-{navn}.txt", sha(json.dumps(data, ensure_ascii=False, sort_keys=True).encode("utf-8"))
@@ -463,8 +480,7 @@ class Bogimport(ims.Importstart):
     def forslag(self) -> None:
         """S3: modellens gemte svar og de poster, et menneske har tastet."""
         dele = self.rod / "s3-dele.json"
-        filer = [self.fil("positivliste"), *([self.fil("haand_svar")] if self.bog["poster_i_haanden"] else []), *(self.modelfil(a, n) for a in self.o["model"] for n in ("input", "manifest"))]
-        self.uaendret("s3", dele, {str(f): sha(f) if f.is_file() else None for f in filer}, (self.rod / "s3-frosset.json").exists(), "håndarkets svar eller modellens")
+        self.uaendret("s3", dele, self.grunddata("s3"), (self.rod / "s3-frosset.json").exists(), "håndarkets svar eller modellens")
         if not dele.exists():
             svar = [*([self.haandsvar()] if self.bog["poster_i_haanden"] else []), *map(self.modelsvar, ARTER)]   # hånden først: mangler den, er intet andet spildt
             skriv_json(dele, [{k: str(v) for k, v in s.items()} for s in svar])
@@ -499,7 +515,7 @@ class Bogimport(ims.Importstart):
         par, ikke, sti = self.o.get("par") or [], self.o.get("ikke_par") or [], self.rod / "krydstjek.json"
         boern = [b for b, *_ in [*par, *ikke]]
         krav(len(boern) == len(set(boern)), "PROEVE_PAR_DOBBELT", "et barn står to gange i opsætningens par og ikke_par")
-        self.uaendret("par", sti, {"par": par, "ikke_par": ikke} if ikke else par, (self.k2 / ric.KRYDSTJEK_BUNDET).exists(), "forældreparrene i opsætningen")
+        self.uaendret("par", sti, self.grunddata("par"), (self.k2 / ric.KRYDSTJEK_BUNDET).exists(), "forældreparrene i opsætningen")
         if sti.exists() or not boern:
             return
         tekst = {o["source_record_key"]: o["verbatim_text"] for (k, _), f in self.manifester().items() if k == "source_evidence" for o in laes(f)["operations"]}
@@ -575,7 +591,7 @@ class Bogimport(ims.Importstart):
     def erklaeringer(self) -> "Path | None":
         """Samme person i to poster og andre svar fra opsætningen, og de vielser, hvis ægtefælle importen ikke kan navngive.  Skal med, før godkendelsen fryses."""
         sti, egne = self.rod / "erklaeringer.json", self.fil("erklaeringer") if self.o.get("erklaeringer") else None
-        self.uaendret("erklaeringer", sti, laes(egne) if egne else [], (self.rod / "godkendt.txt").exists(), "erklæringerne")
+        self.uaendret("erklaeringer", sti, self.grunddata("erklaeringer"), (self.rod / "godkendt.txt").exists(), "erklæringerne")
         if not sti.exists():
             _, v3 = self.rel_filer("foer")
             skriv(self.rod / "vielser.json", self.psql("vielser", S / "vielsesnoegler.sql", import_id=self.importid()))

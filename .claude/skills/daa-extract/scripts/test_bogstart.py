@@ -260,6 +260,16 @@ def test_facit_roeber_ingen_private_filer_og_ikke_hvem_der_kan_leve(verden, monk
     monkeypatch.setattr(p, "synlighed", lambda _n: None)
     monkeypatch.setattr(p, "funktioner_sha", lambda: "f" * 64)
     monkeypatch.setattr(p, "uden_navn", lambda: [[LEVER, "uden_navn"], ["PX-3", "uden_navn"]])
+    p.bog = {**p.bog, "poster_i_haanden": []}
+    for n in ("opdeling", "s3", "par", "erklaeringer"):
+        p.uaendret(n, p.rod / "findes-ikke", p.grunddata(n), False, n)
+    # Opsætningen er rettet, efter at importen blev skrevet: trinnene køres ikke igen, så det skal ses her.
+    for n, v in (("opdeling", {"form": "fortloebende"}), ("par", [["PX-2", "PX-1", 1.0, "opdigtet"]]), ("ikke_par", [["PX-2", "x"]]), ("erklaeringer", "s2.json")):
+        ims.skriv_json(h / "s2.json", [1])
+        p.o[n] = v
+        assert ("par" if n == "ikke_par" else n) in stop("PROEVE_OPSAETNING_AENDRET", p.lav_facit, {"poster": 3})
+        del p.o[n]
+    (h / "s2.json").unlink()
     tekst = p.lav_facit({"poster": 3}).read_text(encoding="utf-8")
     f = json.loads(tekst)
     private = [x for x in h.rglob("*") if x.is_file()]
