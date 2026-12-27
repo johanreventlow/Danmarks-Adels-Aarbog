@@ -100,7 +100,7 @@ deploy() { q "$1" -1 -f "$tmp/deploy.sql" > "$tmp/deploy.log" 2>&1 || { cat "$tm
 # De låse på eksisterende tabeller ud over almindelig læsning og skrivning, som en fil tager; filen rulles tilbage. COLLATE "C": GitHubs base
 # sorterer mellemrum og _ anderledes end en lokal.
 laase() {
-  q "$1" -At -c BEGIN -f "$2" -c "SELECT DISTINCT (c.oid::regclass || ' ' || l.mode) COLLATE \"C\" FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+  q "$1" -At -c BEGIN -c "CREATE TEMP TABLE eksisterende AS SELECT oid FROM pg_class" -f "$2" -c "SELECT DISTINCT (c.oid::regclass || ' ' || l.mode) COLLATE \"C\" FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN eksisterende e ON e.oid=c.oid
      WHERE l.pid = pg_backend_pid() AND l.granted AND c.relkind IN ('r', 'p', 'v', 'm') AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock')
        AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) ORDER BY 1" -c ROLLBACK 2>&1
 }
@@ -127,7 +127,10 @@ createdb -T "$dbp" "$dbi"
 echo "OK 2 enheden er rød på prods base ($PROD_SQL)"
 
 # 3) Blokken låser kun det ventede; blokken to gange; katalog og regler som en frisk base; testene og hele db-verify.
-out=$(laase "$dbp" "$tmp/deploy.sql") && [ "$out" = "private.reimport_event AccessExclusiveLock" ] \
+ventet='private.creation_import ShareRowExclusiveLock
+private.creation_import_godkendelse AccessExclusiveLock
+private.reimport_event AccessExclusiveLock'
+out=$(laase "$dbp" "$tmp/deploy.sql") && [ "$out" = "$ventet" ] \
   || { echo "$out" >&2; fail "blokken tager andre låse end ventet"; }
 paritet "$tmp/base.kat" "$dbp" "låseprøven ændrede kataloget"
 deploy "$dbp"; groen "$dbp"; paritet "$tmp/frisk.kat" "$dbp" "kataloget eller reglerne afviger fra en frisk base af HEAD"

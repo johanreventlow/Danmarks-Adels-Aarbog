@@ -626,6 +626,39 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
       `art`, der sætter `creation_import.status` på et tillæg.
 - [ ] Kør `-v gruppe=udgivelse`. Før: `red_tillaeg_laas … does not exist`. Efter: `OK tillaeg-kerne: udgivelse (8)`.
 
+**Præciseret i bygningen**
+
+- Beviset følger `bogtekst_tilladelse` i katalogerne og har både importfangst og TRUNCATE-vagt. Verify-enheden `creation-import-l0` kræver begge,
+  også for `midlertidig`. De tre interfacefunktioner har private hjælpere til triggerne, måludvidelsen og bevisets opslag. Lås og kontrolsum bruger samme
+  måludvidelse. Fortrydelse binder til den offentlige tilstand uden egne rækker og kan begynde med tomt offentligt mål for en ren forberedelse.
+- Profilargumentet har ingen personanøgler. P6 låser derfor kildens poster samt importens narrativposter, og P9 låser kildens personas, relevante
+  identiteter, placeringer, målets fortolkninger og profilens regellinjer. En ny familieoplysning kræver, at familien står i arkets egen liste,
+  så begge partnere er med i låsen og visningsbeviset. Et nyt faktums sted skal stå på stedlisten.
+- Låseliste 2 følger også klassiske operationer, der er spærret for tillæg, generiske triggere på billeder og formidling, narrative grene,
+  nyskrevne batch-/auditrækker og koordinatgenopbygningens udskudte cache. `laase_daekket` binder de gennemgåede undtagelser til listens ordlyd.
+  Koordinatgenopbygningen prøver selv sin advisory-lås ved COMMIT og kan falde tilbage på den beregnede visning. En ny linje uden en dækkende
+  forlåsning bliver rød, også hvis nogen regenererer facit.
+- Et nyt synligt titelfaktum kræver `maa_aendre_visning=true` i det konkrete `faktum`-elements autoriserede payload, også når titelfeltet var tomt.
+  Ved fortrydelse gemmes id'et på det eget faktum, der faktisk leverede feltet. Bopæl giver `TILLAEG_SKRIVNING_UVENTET`. En vielse med kun sted
+  må have NULL som `date_raw`. Citationskontrollen gælder også et tillæg, der selv har indlæst bogtekst.
+- Opgraderingsprøvens trin 3 måler låse på tabeller, der fandtes før blokken. Første kørsel har desuden `ShareRowExclusiveLock` på
+  `private.creation_import` og `AccessExclusiveLock` på `private.creation_import_godkendelse`. De tidligere verify-enheder genkender både den
+  historiske og den nye krop, afhængigt af om 5b er lagt på. Den bundne sum for statusenheden er opdateret.
+
+| Kontrol | Prøve, der bliver rød, hvis kontrollen fjernes |
+|---|---|
+| P0-sortering, første lås, genlæsning af begge importrækker og argumentfejl før ventetid | `laas_profiler`, som observerer P0 i `pg_locks`, ændrer hver profilliste under ventetiden og prøver ugyldige argumenter med en optaget P0 |
+| Låsestyrke, NOWAIT, advisory-nøgler og låserækkefølge | `laase_daekket`, `laase_inventar_fanger`, `laas_optaget` og `laas_genindtraeden` |
+| Udvidelse til alias, andre familier, deres medlemmer og fakta | `laas_udledt` i `laas_optaget` |
+| Sammenhæng i arket, ændret grundlag og fremmed åben import | `tilstand_aendret_stopper` |
+| Bevisets xid, formål, profilbinding før P4, rolle, statusguard, slutstatus og udskudt kontrol | `bevis_kraeves`, herunder COMMIT fra en anden forbindelse, og `art_fremmede` |
+| Rettigheder, triggerdefinitioner, tabelklasse, hash-kolonner og funktionskroppe | Verify-enhederne `tillaeg-kerne` og `creation-import-l0`, samt `register_daekker_katalog` i bogtekstprøven |
+| Uændret grundlag, konklusionen på eget faktum, egne mærkede tabeller, mål og bopæl | `afslut_fanger` |
+| Cacheudfyldning, titel uden kort, floruit uden eget faktum og begge ægtefællers floruit | `afslut_fanger` og `afledt_er_ikke_aendring` |
+| Vielses- og skilsmissetekst, citationens binding, skabelon og biografi | `afslut_fanger` og `citat_ok` |
+| Optælling, slettet bevis, arksum i status og succesfuld fortrydelse | `afledt_er_ikke_aendring`, `laas_genindtraeden` og `art_fremmede` |
+
+
 ### Opgave 6: Trinnene `godkendelse` og `accept`, og dækning
 
 **Rammer i prod:** ordet `forslag` i CHECK på `creation_import_disposition.art` og én krog i `import_daekning`. **Tilbage:** begge dele, så længe ingen række
