@@ -71,6 +71,32 @@ def test_noget_andet_i_kopien_stopper_foer_noget_er_aendret(tmp_path, basen, kod
     assert _kode(p) == kode and p.lagt == 0
 
 
+SENERE = "-- BEGIN senere\nCREATE OR REPLACE FUNCTION private.gammel(p uuid) RETURNS integer LANGUAGE sql AS $$ SELECT 3 $$;\n-- END senere\n"
+NYERE = {**EFTER, "private.gammel(uuid)": hashlib.md5(b" SELECT 3 ").hexdigest()}
+
+
+def test_en_senere_blok_i_prod_har_erstattet_en_af_funktionerne(tmp_path):
+    (tmp_path / "migrationer.sql").write_text(_blok() + SENERE)
+    p = Attrap(tmp_path, NYERE)
+    p.databaseaendring()
+    assert p.lagt == 0
+    assert _kode(Attrap(tmp_path, EFTER)) == "PROEVE_ANDEN_BLOK"   # kopien er ældre end den senere blok
+
+
+@pytest.mark.parametrize("fra, til", [("CREATE OR REPLACE FUNCTION private.gammel", "create or replace function private.gammel"), ("CREATE OR REPLACE FUNCTION private.gammel", "  CREATE OR REPLACE FUNCTION private.gammel")])
+def test_en_senere_funktion_i_en_form_der_ikke_kan_laeses_stopper(tmp_path, fra, til):
+    (tmp_path / "migrationer.sql").write_text(_blok() + SENERE.replace(fra, til))
+    assert _kode(Attrap(tmp_path, EFTER)) == "PROEVE_BLOK_ULAESELIG"
+
+
+def test_blokken_programmet_selv_lagde_i_maales_mod_sine_egne_kroppe(tmp_path):
+    (tmp_path / "migrationer.sql").write_text(_blok() + SENERE)
+    p = Attrap(tmp_path, FOER)
+    p.databaseaendring()
+    p.databaseaendring()
+    assert p.lagt == 1 and p.basen == EFTER
+
+
 def test_en_anden_blok_end_den_programmet_selv_lagde_i_stopper(tmp_path):
     p = Attrap(tmp_path, EFTER)
     (tmp_path / "blok-sha.txt").write_text("x")
@@ -117,6 +143,8 @@ def test_en_blok_der_ikke_virkede_som_ventet_stopper(tmp_path):
 
 def test_repoets_blok_kan_laeses_entydigt(monkeypatch):
     monkeypatch.undo()
-    _, ventet, gamle = pi.Proeve.blokken(pi.BLOKFIL.read_text(encoding="utf-8"), pi.FOER.read_text(encoding="utf-8"))
+    sql = pi.BLOKFIL.read_text(encoding="utf-8")
+    _, ventet, gamle = pi.Proeve.blokken(sql, pi.FOER.read_text(encoding="utf-8"))
     assert (len(ventet), len(gamle)) == (56, 23)
     assert "private.doedsgrundlag_for_persona" in ventet and "public.red_apply_reimport_samme_som" in ventet
+    assert pi.Proeve.nyeste(sql, ventet).keys() == ventet.keys()

@@ -117,9 +117,11 @@ binding_test() {  # <kopi> <skabelon>
 }
 
 # 1) Frisk base af HEAD i begge rækkefølger og prods base, samtidig (uafhængige).
-byg_f() { bootstrap "$dbf"; for fil in schema.sql db-rls.sql db-migrations.sql db-rls.sql; do laes_ind "$dbf" "$fil"; done; }
-byg_m() { bootstrap "$dbm"; for fil in schema.sql db-migrations.sql db-rls.sql; do laes_ind "$dbm" "$fil"; done; }
-byg_p() { bootstrap "$dbp"; for fil in schema.sql db-migrations.sql db-rls.sql; do laes_ind "$dbp" "$tmp/base-$fil"; done; }
+byg_f() { for fil in schema.sql db-rls.sql db-migrations.sql db-rls.sql; do laes_ind "$dbf" "$fil"; done; }
+byg_m() { for fil in schema.sql db-migrations.sql db-rls.sql; do laes_ind "$dbm" "$fil"; done; }
+byg_p() { for fil in schema.sql db-migrations.sql db-rls.sql; do laes_ind "$dbp" "$tmp/base-$fil"; done; }
+# Rollerne er fælles for hele serveren: opret dem én base ad gangen, før baserne bygges samtidig.
+for base in "$dbf" "$dbm" "$dbp"; do bootstrap "$base"; done
 byg_f & pid_f=$!; byg_m & pid_m=$!; byg_p
 wait "$pid_f" || fail "den friske base kunne ikke bygges"; wait "$pid_m" || fail "den friske base kunne ikke bygges i den anden rækkefølge"
 groen "$dbf"; katalog "$dbf" "$tmp/frisk.kat"
