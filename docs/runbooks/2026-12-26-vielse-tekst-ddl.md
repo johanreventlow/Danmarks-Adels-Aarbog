@@ -1,5 +1,7 @@
 # Fri tekst på vielser: udrulning i prod
 
+> **Kørt i prod 2026-12-27:** se [§126](../database-historik.md).
+
 Blokken `vielse-tekst` i `db-migrations.sql` (#883): fri tekst på vielser og skilsmisser følger hele familien, ligesom kilde og note. Dato og sted ses fortsat, når
 begge ægtefæller må ses. Ingen data ændres. Kræver projektejerens ja, §121 i prod, og at ingen import er åben.
 Bygget og prøvet på prods SQL efter §125 (`00253ce7f`).
