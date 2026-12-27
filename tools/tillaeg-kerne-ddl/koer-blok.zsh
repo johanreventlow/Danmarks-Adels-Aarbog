@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
-# Tillægskernen (#883): prod-scriptet for blokkene i docs/superpowers/plans/2026-12-26-tillaegskerne.md. Indtil videre kun blokken tillaeg-status
-# (opgave 5a). Køres efter projektejerens ja, fra et rent checkout af det godkendte commit. Runbook: docs/runbooks/2026-12-26-tillaegskerne-ddl.md.
+# Tillægskernen (#883): prod-scriptet for blokkene i docs/superpowers/plans/2026-12-26-tillaegskerne.md: tillaeg-status (opgave 5a) og tillaeg-binding
+# (opgave 2 og 3). Køres efter projektejerens ja, fra et rent checkout af det godkendte commit. Runbook: docs/runbooks/2026-12-26-tillaegskerne-ddl.md.
 # Bygget efter tools/slet-spaerring-ddl/koer-blok.zsh; transaktionen efter tools/vielse-tekst-ddl/koer-blok.zsh.
 #
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok>                                TØRLØB: udtræk + SHA-256-kontrol; ingen forbindelse
@@ -9,6 +9,7 @@
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> --foer                         læsende før-kontrol mod prod (READ ONLY-transaktion)
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> --jeg-mener-det                blokken i prod
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> --efter                        læsende efterkontrol mod prod: verify-enhed og svartid
+# --generalproeve af tillaeg-binding måler desuden læserens public_person_facts før og efter blokken og stopper, hvis den er over 10 % langsommere.
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> fortryd-ddl                    TØRLØB for tilbagerulningen
 #   zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> fortryd-ddl --jeg-mener-det    tilbagerulning i prod
 #
@@ -18,7 +19,7 @@
 # Stopper en af dem før COMMIT, er intet ændret. Kommer fejlen under eller efter COMMIT, siger scriptet, at udfaldet er ukendt. Er en lås optaget i
 # over 300 ms, rulles alt tilbage og prøves igen, højst 10 gange. fortryd-ddl kræver også en frisk kopi og kører tilbagerulningen på samme måde.
 #
-# Før enhver forbindelse: blokken og verify-enheden udtrækkes fra checkoutet (præcis ét par hver), og de fem SHA-256 nedenfor
+# Før enhver forbindelse: blokken og verify-enheden udtrækkes fra checkoutet (præcis ét par hver), og blokkens fem SHA-256 nedenfor
 # skal passe. Ukendte eller ekstra argumenter afvises med exit 2.
 #
 # Udskrift: kun OK-linjer, MAAL- og ANTAL-tal og koder. Alt andet, psql siger, skrives til filer i ~/.private/tillaeg-kerne/
@@ -38,14 +39,34 @@ SHA_FOER=a8a249a24b911d4b25af98738876a1a23e415e77d5409800d90c770b1902ce15
 SHA_FORTRYD=9e004b9ac67a15bf350039dc1931826cfded5a2a2c68bcf487258fd2c6ce1c2b
 SHA_ENHED=08e846626852b4806a72940f77120ab7a3b9d5b8ef812658c985094044d3d603
 SHA_MAAL=7039805cc60aed3d80210f25f0a3e33485a522d97e8f33e9f3f13570587264ed
+# Blokken tillaeg-binding.
+SHA_BINDING_BLOK=0653c02f6fda019bc6a9496a6001aa22a07a1da0ce0f99e9381c6a16cc2afcc7
+SHA_BINDING_FOER=3bdeaf411aadf0c26d0f99f9706b0880672156c178f0457b533ec45892f37cd3
+SHA_BINDING_FORTRYD=cc6db019b6887189abb21516aa3413369720ebd4f49772d99df87938fb30e3c8
+SHA_BINDING_ENHED=cb049863e4a8b6d164e9726d75f9b2cfac4b2ab989be7c9fb3818ac8bb145493
+SHA_BINDING_MAAL=d19d37ea9c96fcb6e8163bd3863a59c16192b242fdf56dfcd14b3ca9858f4e3e
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
 GRAENSE_TILSTAND=2000 # ms, kontrolsummen over 400 personer (projektplanens krav)
-VENTEDE_LAASE=''     # hverken blokken eller tilbagerulningen låser tabeller
+GRAENSE_SVARTID=10   # procent, public_person_facts må højst blive så meget langsommere af tillaeg-binding
 FORSOEG=10           # så mange gange prøves en transaktion, der ikke fik sine låse
 FRI_MB=2048          # mindste fri plads til generalprøven
 
 BLOK=${1:-}
-[[ $BLOK == tillaeg-status ]] || { print -u2 "Brug: zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> …; kendte blokke: tillaeg-status"; exit 2; }
+# Pr. blok: før-kontrol, mål og tilbagerulning (filer), og de ventede låse (tom = ingen; ellers som generalprøvens ANTAL-linjer).
+case $BLOK in
+  tillaeg-status)
+    F_FOER=tools/tillaeg-kerne-ddl/foer.sql; F_MAAL=tools/tillaeg-kerne-ddl/maal.sql
+    F_FORTRYD=docs/runbooks/2026-12-26-tillaegskerne-ddl-fortryd.sql
+    VENTEDE_LAASE=''     # hverken blokken eller tilbagerulningen låser tabeller
+    LAASER='og låser ingen tabeller'; FJERNET='de to funktioner' ;;
+  tillaeg-binding)
+    F_FOER=tools/tillaeg-kerne-ddl/foer-tillaeg-binding.sql; F_MAAL=tools/tillaeg-kerne-ddl/maal-tillaeg-binding.sql
+    F_FORTRYD=docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql
+    SHA_BLOK=$SHA_BINDING_BLOK; SHA_FOER=$SHA_BINDING_FOER; SHA_FORTRYD=$SHA_BINDING_FORTRYD; SHA_ENHED=$SHA_BINDING_ENHED; SHA_MAAL=$SHA_BINDING_MAAL
+    VENTEDE_LAASE='laas_AccessExclusiveLock_interpretation_promotion_rule laas_AccessExclusiveLock_interpretation_promotion_rule_line laas_ShareRowExclusiveLock_interpretation_promotion_rule laas_ShareRowExclusiveLock_interpretation_promotion_rule_line'
+    LAASER='og låser kun reglernes tabeller'; FJERNET='de fire funktioner, de tre regler og den nye regelform' ;;
+  *) print -u2 "Brug: zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> …; kendte blokke: tillaeg-status, tillaeg-binding"; exit 2 ;;
+esac
 shift
 KALD="zsh tools/tillaeg-kerne-ddl/koer-blok.zsh $BLOK"
 GPDB=''; GP_OK=0; HALV=''; RYDDET=0
@@ -110,9 +131,9 @@ udtraek() {
 }
 udtraek $REPO/db-migrations.sql "-- BEGIN $BLOK" "-- END $BLOK" $T/blok.sql
 udtraek $REPO/db-verify.sql "-- BEGIN-VERIFY $BLOK" "-- END-VERIFY $BLOK" $T/enhed.sql
-cp $REPO/tools/tillaeg-kerne-ddl/foer.sql $T/foer.sql
-cp $REPO/docs/runbooks/2026-12-26-tillaegskerne-ddl-fortryd.sql $T/fortryd.sql
-cp $REPO/tools/tillaeg-kerne-ddl/maal.sql $T/maal.sql
+cp $REPO/$F_FOER $T/foer.sql
+cp $REPO/$F_FORTRYD $T/fortryd.sql
+cp $REPO/$F_MAAL $T/maal.sql
 for par in blok:$SHA_BLOK foer:$SHA_FOER fortryd:$SHA_FORTRYD enhed:$SHA_ENHED maal:$SHA_MAAL; do
   [[ "$(sha $T/${par%%:*}.sql)" == ${par#*:} ]] || stop TILLAEG_SHA "${par%%:*} har sha256 $(sha $T/${par%%:*}.sql), godkendt ${par#*:}; intet kørt"
 done
@@ -122,7 +143,7 @@ if [[ $TILSTAND == toerloeb ]]; then
   print "OK toerloeb: ingen forbindelse oprettet. --jeg-mener-det kræver en frisk sikkerhedskopi og kører i ÉN transaktion før-kontrollen, blokken ($(wc -l < $T/blok.sql | tr -d ' ') linjer) og verify-enheden"
   exit 0
 elif [[ $TILSTAND == fortryd-toerloeb ]]; then
-  print "OK toerloeb fortryd-ddl: ingen forbindelse oprettet. fortryd-ddl --jeg-mener-det fjerner de to funktioner"
+  print "OK toerloeb fortryd-ddl: ingen forbindelse oprettet. fortryd-ddl --jeg-mener-det fjerner $FJERNET"
   exit 0
 fi
 
@@ -179,7 +200,7 @@ fi
 # Kun kendte linjeformer når terminalen: tal, OK-linjer, egne koder og SQLSTATE.
 tal() { grep -E '^((MAAL|ANTAL) [A-Za-z0-9_.]+ -?[0-9]+([.][0-9]+)?( ms)?|OK .*)$' "$1" || true; }
 koder() {
-  grep -oE '(TILLAEG_STATUS_(FOER|FORTRYD)_[A-Z0-9_]+|VERIFY_FAILED: tillaeg-status)' "$1" | sort -u | sed 's/^/FEJL /' >&2 \
+  grep -oE '(TILLAEG_STATUS_(FOER|FORTRYD)_[A-Z0-9_]+|TB_(FOER|FORTRYD)_[A-Z0-9_]+|VERIFY_FAILED: tillaeg-(status|binding))' "$1" | sort -u | sed 's/^/FEJL /' >&2 \
     || sed -nE 's/^.*(ERROR|FATAL|PANIC): +([0-9A-Z]{5})(:.*)?$/FEJL SQLSTATE \2/p' "$1" | sort -u >&2
 }
 tabt() { (( $1 == 2 || $1 > 128 )) || grep -qE 'FATAL|connection to server|server closed the connection|could not receive data|SSL SYSCALL|SSL connection' "$2"; }
@@ -197,7 +218,7 @@ print "OK forbindelse: $MILJOE, rolle ${srv##*|}, PostgreSQL $SRV_MAJOR"
 # --- 3. byggestenene -----------------------------------------------------------------------------------------------------
 GRAENSER=(-c "SET LOCAL lock_timeout = '300ms'" -c "SET LOCAL statement_timeout = '30s'")
 # Alt fra blokkens første sætning til og med COMMIT sendes som én besked, for i prod koster hver besked en tur over nettet, mens låsene holdes. Blokken
-# tillaeg-status låser ingen tabeller; de næste blokke gør, og de skal bruge samme vej.
+# tillaeg-status låser ingen tabeller; tillaeg-binding gør, og bruger samme vej.
 med_laase() {  # <navn> <filer…>: MED_LAASE = tidtagning, filerne, tid og låse, COMMIT. Filerne må kun rumme SQL
   local navn=$1 f
   shift
@@ -223,11 +244,13 @@ laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-tra
   tal $ud.txt
 }
 enhed() { laes verify$1 $T/enhed.sql "OK: $BLOK — " && print "OK verify: enheden $BLOK er grøn"; }
-svartid() {  # kontrolsummen på basens egne data; over grænsen er en bemærkning, ikke et stop
+svartid() {  # tillaeg-status: kontrolsummen på basens egne data, over grænsen er en bemærkning. tillaeg-binding: læserens svartid, kun tallet
   laes maal$1 $T/maal.sql 'OK maal: ' || return 1
+  [[ $BLOK == tillaeg-status ]] || return 0
   LC_ALL=C awk -v g=$GRAENSE_TILSTAND '$1=="MAAL" && $2=="tilstand" && $3+0 > g {f=1} END{exit f}' $UD/maal$1-$STEMPEL.txt \
     || print "BEMÆRK TILLAEG_LANGSOM: kontrolsummen tog over $GRAENSE_TILSTAND ms. Funktionerne må blive; kør --efter igen, og sig det til den, der bygger opgave 5b"
 }
+svartid_tal() { LC_ALL=C awk '$1=="MAAL" && $2=="person_facts" {print $3}' $UD/maal$1-$STEMPEL.txt; }
 # Linjen med tiden er det sidste før COMMIT. Står den der, kan COMMIT være gennemført, selv om psql melder en fejl.
 ved_commit() { grep -qE '^MAAL (blok_til_commit|fortryd) ' $1; }
 transaktion() {  # <navn> <psql-argumenter…>: alt eller intet. Argumenterne køres først; til sidst MED_LAASE, som selv slutter med COMMIT
@@ -262,12 +285,19 @@ laeg_paa() {  # <navn>: før-kontrollen, og så blokken og verify-enheden i samm
   transaktion $1 -f $T/foer.sql
   grep -qF "OK: $BLOK — " $UD/$1-$STEMPEL.fejl.txt || stop TILLAEG_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
 }
-rul_tilbage() {  # <navn>: tilbagerulningen, og at funktionerne er væk, i én transaktion
-  print -r -- "SELECT 'OK vaek: de to funktioner er fjernet' WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('tillaeg_tilstand', 'red_tillaeg_status')
+rul_tilbage() {  # <navn>: tilbagerulningen, og at blokken er væk, i én transaktion
+  if [[ $BLOK == tillaeg-status ]]; then
+    print -r -- "SELECT 'OK vaek: de to funktioner er fjernet' WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('tillaeg_tilstand', 'red_tillaeg_status')
     AND pronamespace IN ('public'::regnamespace, 'private'::regnamespace));" > $T/fortryd-vaek.sql
+  else
+    print -r -- "SELECT 'OK vaek: blokken er fjernet' WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('tillaeg_deler_ord', 'tillaeg_udsnit', 'date_span_matches', 'family_event_binding_ok')
+    AND pronamespace IN ('public'::regnamespace, 'private'::regnamespace))
+  AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key IN ('person-occupation-v1', 'event-marriage-v1', 'event-divorce-v1'))
+  AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'private.interpretation_promotion_rule'::regclass AND strpos(pg_get_constraintdef(oid), 'family_event') > 0);" > $T/fortryd-vaek.sql
+  fi
   med_laase fortryd $T/fortryd.sql $T/fortryd-vaek.sql
   transaktion $1
-  grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop TILLAEG_OK_MANGLER "funktionerne er der stadig efter $1"
+  grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop TILLAEG_OK_MANGLER "blokken er der stadig efter $1"
 }
 
 # --- 4. tilstandene ------------------------------------------------------------------------------------------------------
@@ -288,13 +318,13 @@ case $TILSTAND in
 
   efter)
     enhed '' || stop TILLAEG_EFTER "verify-enheden er ikke grøn i $MILJOE (udskrift $UD/verify-$STEMPEL.fejl.txt)"
-    svartid '' || stop TILLAEG_MAAL "kontrolsummen svarede ikke (udskrift $UD/maal-$STEMPEL.fejl.txt)"
+    svartid '' || stop TILLAEG_MAAL "målingen svarede ikke (udskrift $UD/maal-$STEMPEL.fejl.txt)"
     print "OK efter: blokken er på plads i $MILJOE"
     ;;
 
   fortryd)
     rul_tilbage fortryd-ddl
-    print "OK fortryd-ddl: de to funktioner er fjernet i $MILJOE"
+    print "OK fortryd-ddl: $FJERNET er fjernet i $MILJOE"
     ;;
 
   backup)
@@ -355,9 +385,20 @@ case $TILSTAND in
     print "OK kopi: $navn er indlæst, og Postgres-loggen er slået fra på den"
 
     laes gp-foer $T/foer.sql 'OK foer: ' || stop TILLAEG_FOER "kopien står ikke, som blokken forventer (udskrift $UD/gp-foer-$STEMPEL.fejl.txt)"
+    if [[ $BLOK == tillaeg-binding ]]; then
+      svartid -gp-foer || stop TILLAEG_GP "målingen svarede ikke på kopien før blokken (udskrift $UD/maal-gp-foer-$STEMPEL.fejl.txt)"
+    fi
     laeg_paa gp-blok
     enhed -gp1 || stop TILLAEG_GP "verify-enheden er ikke grøn på kopien"
-    svartid -gp || stop TILLAEG_GP "kontrolsummen svarede ikke på kopien (udskrift $UD/maal-gp-$STEMPEL.fejl.txt)"
+    svartid -gp || stop TILLAEG_GP "målingen svarede ikke på kopien (udskrift $UD/maal-gp-$STEMPEL.fejl.txt)"
+    langsom=''
+    if [[ $BLOK == tillaeg-binding ]]; then
+      t_foer=$(svartid_tal -gp-foer); t_efter=$(svartid_tal -gp)
+      [[ -n $t_foer && -n $t_efter ]] || stop TILLAEG_GP "svartiden mangler i målingen"
+      print "MAAL person_facts_foer $t_foer ms"
+      print "MAAL person_facts_efter $t_efter ms"
+      LC_ALL=C awk -v a=$t_foer -v b=$t_efter -v g=$GRAENSE_SVARTID 'BEGIN{exit !(b+0 > a*(1+g/100))}' && langsom="$t_foer ms før, $t_efter ms efter"
+    fi
     rul_tilbage gp-fortryd
     print "OK tilbagerulning: kopien er som før blokken"
     laeg_paa gp-blok-igen
@@ -367,8 +408,9 @@ case $TILSTAND in
     laas=$(cat $gp | LC_ALL=C awk -v g=$GRAENSE_LAAS '$1=="MAAL" && ($2=="blok_til_commit" || $2=="fortryd") && $3+0 > g {printf "%s %s ms  ", $2, $3}')
     [[ -z $laase ]] || print -u2 "STOP TILLAEG_LAASE: uventede låse til COMMIT: $laase"
     [[ -z $laas ]] || print -u2 "STOP TILLAEG_LAAS_LANG: transaktionen var åben i over $GRAENSE_LAAS ms: $laas. Er maskinen belastet, så kør generalprøven igen, når den er i ro"
-    [[ -z $laase$laas ]] || exit 1
+    [[ -z $langsom ]] || print -u2 "STOP TILLAEG_SVARTID: public_person_facts er over $GRAENSE_SVARTID % langsommere: $langsom. Er maskinen belastet, så kør generalprøven igen, når den er i ro"
+    [[ -z $laase$laas$langsom ]] || exit 1
     GP_OK=1
-    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_LAAS ms om det hele og låser ingen tabeller"
+    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_LAAS ms om det hele $LAASER"
     ;;
 esac
