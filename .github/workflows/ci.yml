@@ -22,15 +22,14 @@ name: CI
 # på main og kan springe main's kørsel over uden varsel.
 
 on:
+  # Ingen paths-ignore her: »CI samlet« skal melde sig på alle PR'er, ellers kan det ikke kræves før merge.
+  # Rene docs-PR'er springes over i jobbet `changes`.
   pull_request:
-    # Kun docs/ og rod-niveau-.md (`*` matcher ikke `/`). IKKE `**/*.md`: CI-
-    # testene læser hash-bundne prompt-filer under .claude/skills/*/references/.
-    paths-ignore:
-      - 'docs/**'
-      - '*.md'
   push:
     branches: [main]
-    # Samme liste som for pull_request.
+    # Kun docs/ og rod-niveau-.md (`*` matcher ikke `/`). IKKE `**/*.md`: CI-
+    # testene læser hash-bundne prompt-filer under .claude/skills/*/references/.
+    # Samme liste som neutral_re i jobbet `changes`.
     paths-ignore:
       - 'docs/**'
       - '*.md'
@@ -63,6 +62,7 @@ jobs:
       pull-requests: read
     outputs:
       db: ${{ steps.f.outputs.db }}
+      kode: ${{ steps.f.outputs.kode }}
     steps:
       - id: f
         env:
@@ -72,22 +72,27 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" != pull_request ]; then echo db=true >>"$GITHUB_OUTPUT"; exit 0; fi
+          alt() { printf 'db=true\nkode=true\n' >>"$GITHUB_OUTPUT"; exit 0; }
+          if [ "$EVENT" != pull_request ]; then alt; fi
           # Også det gamle navn ved omdøbning. API'et lister højst 3000 filer; ved loftet køres alt.
           gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > filer.txt
           antal=$(wc -l < filer.txt)
           echo "ændrede filer: $antal"
-          if [ "$antal" -ge 3000 ]; then echo db=true >>"$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$antal" -ge 3000 ]; then alt; fi
           app_re='^(web/|mobile/|packages/(core|feed|map-style|theme)/|package\.json$|package-lock\.json$)'
           neutral_re='^(docs/|[^/]+\.md$)'
           # Uden `grep -q` i en pipe: med pipefail kan et tidligt -q-exit give SIGPIPE og et falsk »nej«.
+          ikke_docs=$(grep -Ev "$neutral_re" filer.txt || true)
+          if [ -n "$ikke_docs" ]; then kode=true; else kode=false; fi
           andre=$(grep -Ev "$app_re" filer.txt | grep -Ev "$neutral_re" || true)
           if [ -n "$andre" ]; then db=true; else db=false; fi
-          echo "db=$db"
-          echo "db=$db" >>"$GITHUB_OUTPUT"
+          echo "db=$db kode=$kode"
+          printf 'db=%s\nkode=%s\n' "$db" "$kode" >>"$GITHUB_OUTPUT"
 
   node:
     name: node · core + feed + web + mobil
+    needs: changes
+    if: needs.changes.outputs.kode == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -177,6 +182,8 @@ jobs:
 
   r:
     name: r · testthat
+    needs: changes
+    if: needs.changes.outputs.kode == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -200,6 +207,8 @@ jobs:
 
   python:
     name: python · pipeline unittest + evidence contract pytest
+    needs: changes
+    if: needs.changes.outputs.kode == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Trin 6b's manifest-test kører SQL mod en frisk base (opretter og dropper sin egen t6b_11_*).
@@ -1422,3 +1431,19 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f db-rls.sql
       - name: Virkelig multi-session DBI-race
         run: Rscript tests/integration/test-narrative-record-concurrency.R
+
+  # Det eneste tjek, GitHub skal kræve før merge til main. Et nyt job skal på listen i `needs`
+  # (ci_lokalt.py stopper, hvis det mangler). Et job, `changes` har sprunget over, tæller som i orden.
+  samlet:
+    name: CI samlet
+    needs: [changes, node, r, python, evidence-promotion-db, interpretation-proposal-db, writer-1939-v50-db, bogtekst-db, bogtekst-samtidig-db, narrative-record-contract-db]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULTATER: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTATER" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTATER" | jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")' >/dev/null

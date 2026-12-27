@@ -201,7 +201,7 @@ i PR'en. Tabellen skal mindst rumme:
      `mobil:`. Skriv `Closes #N` kun, når PR'en løser hele issuet, og det ikke er et samle-issue. Ellers »Del af #N«.
      Ingen Claude-attribution eller session-link.
 3. Følg CI: `gh pr checks <nr> --watch --interval 60` med `run_in_background`.
-   - **Ingen checks** efter et par minutter betyder konflikt eller en ren docs-PR. Tjek
+   - **Ingen checks** efter et par minutter betyder konflikt (en ren docs-PR får kun `hvilke jobs` og `CI samlet`). Tjek
      `gh pr view <nr> --json mergeable`.
    - **Alle jobs røde på 2–3 s uden trin** betyder, at GitHub ikke startede dem (fx en grænse på kontoen). Læs
      fejlbeskeden, stop, og meld det.
