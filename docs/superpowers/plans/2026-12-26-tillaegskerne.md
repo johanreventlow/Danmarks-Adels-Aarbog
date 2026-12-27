@@ -999,6 +999,12 @@ aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede
   uuid'er var andre, og løbenumrene kom i samme orden), samme rækker i basen og samme tid uden netværk. Med en forkert person i element 100 gav begge samme
   fejlkode og samme DETAIL med elementets navn. Forskellen er, at et samlet kald, der fejler, ikke giver kvitteringer for de første 99; det koster intet, for
   hele transaktionen rulles tilbage. `statement_timeout` gælder nu hele batchen og ikke ét element.
+- Datoer: serveren prøver kun datogrænsernes form, ikke om de er regnet rigtigt ud af teksten. `build_import_manifest.py` henter derfor hvert forslags værdi og
+  regner grænser, kvalifikator og sikkerhed ud igen med eksportens regel, `validate.derive_date_info` (`datolaesning-v1`). Afviger noget fra arket, stopper den med
+  `TILLAEG_DATO_AFVIGER` og forslagets nøgle. Den afviser også `between` med kun én grænse og en kvalifikator, der ikke passer til faktatypen: `floruit` på
+  fødsel, død, vielse og skilsmisse (`TILLAEG_DATO_KVALIFIKATOR`). Alt sker, før pakken får sin sum, og dermed før nogen lås.
+- Hovedomtaler: samme program kontrollerer, at ingen kildeperson med et forslag i pakken har hovedomtaler (`mention_role='primary'`) i to poster. Ellers
+  opdages det først på serveren, hvor faktumtrinnet stopper hele udgivelsen med `TILLAEG_FORSLAG_FREMMED`. Programmet melder samme kode, nu med persona-nøglen.
 - Afbrudt forbindelse: læs `red_tillaeg_status` på en ny. `publiceret` (eller `fortrudt`) med samme `ark_sha256` er udført; ellers er intet skrevet, og samme
   pakke kan køres igen. Svarer basen ikke: stop uden nyt forsøg.
 
@@ -1017,6 +1023,9 @@ aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede
       af elementer, og 800 oplysninger er udgivet inden for 20 s målt fra låsekaldet til COMMIT. En fejl i et element midt i listen melder elementets navn, og
       intet er skrevet.
 - [ ] Skriv `test_tillaeg_manifest` i Python: element- og trinrækkefølge, ingen bogtekst uden for forslagene, samme bytes ved to kørsler.
+- [ ] Skriv `test_tillaeg_datoer` og `test_tillaeg_hovedomtaler` i Python. En dag, et år, `before`, `after`, `between`, `about` og en usikker læsning går igennem
+      med eksportens egne grænser. Hver for sig stopper: en ændret grænse, kvalifikator og sikkerhed, `between` uden den ene grænse og `floruit` på en fødsel, også
+      når arket og genberegningen er enige. En person med hovedomtaler i to poster stopper; én hovedomtale og en biomtale i en anden post går igennem.
 - [ ] Kør `Rscript run-tests.R` og Python-suiten. Før: ukendt flag `--tillaeg`. Efter: grøn, og de nye prøver ovenfor findes i udskriften.
 
 ### Opgave 11b: Prøven med to forbindelser
@@ -1056,12 +1065,24 @@ med en, der holdes over 5 s:
 - [ ] Skriv `to_forbindelser` med de 21 celler (7 × først, 7 × i vinduet, hvoraf »Tre parter« har tre forbindelser, og 7 × under). Kravet for rækker i målet:
       0 × 40P01 i alle sessioner, ventetiden er målt i `pg_stat_activity`, redaktørens værdi står i basen bagefter, og udgivelsen er enten hel eller helt væk.
       En redaktør uden for målet standser den ikke.
+- [ ] Skriv `tabellaase`. `red_tillaeg_laas` tager 13 tabeller med tabellås ud over `creation_import` og `change_set`: `source_persona_mention`, `source_mention`
+      og `source_record_anchor_event` (læselås), `interpretation_promotion`, `source_persona_identity`, `source_persona_identity_event`, `koordinat_foraeldet`,
+      `person`, `fact`, `assertion`, `conclusion`, `citation` og `slaegtsnavn_karantaene` (skrivelås). For hver tabel og for både udgivelse og fortrydelse holder en
+      anden forbindelse **kun** den tabel: `ACCESS EXCLUSIVE` mod læselåsene, `SHARE` mod skrivelåsene. `SHARE` støder ikke mod rækkelåsenes `ROW SHARE`, så
+      det er tabellåsen selv, der prøves. Kravet er `TILLAEG_LAAS_OPTAGET` under 1 s og intet skrevet. Listen læses af funktionens krop, så en ny tabellås uden
+      sin egen celle også gør prøven rød. **Vis det:** med hver tabel taget ud af `LOCK TABLE` i en testkopi, én ad gangen, skal prøven blive rød.
+- [ ] Kør de 7 »under«-celler også mod en **fortrydelse**, der holdes åben efter `red_tillaeg_laas`: redaktøren venter eller får 55P03 som i tabellen, 0 × 40P01, og
+      fortrydelsen er enten hel eller helt væk.
+- [ ] Kør hele turen som rollen `authenticated` (`SET ROLE` og redaktørens claims), i begge formål og på begge sider: låsekald, godkendelse, accept, person, faktum,
+      afslutning, `red_tillaeg_status` og fortrydelse. Superbrugeren bygger kun basen og standsepunkterne. Første kontrol i hver session er, at `current_user` er
+      `authenticated`, og at rollen ikke er superbruger; ellers skjuler prøven en manglende rettighed eller en forbigået læseregel.
 - [ ] Skriv `glemt_laas`: en testkopi af et trin rører en række uden for målet, som en redaktør, der har ventet 0,8 s, holder. Kravet er kun, at udgivelsen er
       helt væk, og at redaktøren enten lykkes eller får en fejl, hun kan se. 40P01 er tilladt her og skal stå i udskriften.
 - [ ] **Én gang, ikke i CI:** kør vinduescellerne med P1a delt og uden `NOWAIT` på P6, P7 og rækkerne, »Sletning i
       vinduet« med P4 før P1a og »Tre parter« med ventetid på P1a og P2 (testkopi). De skal give 40P01. Notér resultatet i
       scriptets hoved. (For `red_flyt_barn`, biografien, sletningen og de tre parter er det set i opgave 1's engangsforsøg.)
-- [ ] Kør `bash tests/sql/test-tillaeg-to-sessioner.sh lokal_tillaeg`. Forventet: `OK to_forbindelser: 21/21, 0 x 40P01 i målet`.
+- [ ] Kør `bash tests/sql/test-tillaeg-to-sessioner.sh lokal_tillaeg`. Forventet: `OK to_forbindelser: 21/21, 0 x 40P01 i målet`,
+      `OK tabellaase: 26/26` (13 tabeller, to formål) og `OK fortrydelse: 7/7`.
 
 ### Opgave 12: Hele vejen, opgradering og prod-værktøj
 
