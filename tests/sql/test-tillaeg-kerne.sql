@@ -2101,6 +2101,13 @@ BEGIN
     (god,ark||jsonb_build_object('dispositioner',jsonb_build_array(pg_temp.tg_disp(r.vielse,'person.title'))),'TILLAEG_DISPOSITION_UGYLDIG'),
     (god,ark||jsonb_build_object('dispositioner',jsonb_build_array(pg_temp.tg_disp(r.fremmed,'person.title'))),'TILLAEG_DISPOSITION_UGYLDIG'),
     (god,ark||jsonb_build_object('dispositioner',jsonb_build_array(pg_temp.tg_disp(r.vielse,'event.marriage'),pg_temp.tg_disp(r.vielse,'event.marriage'))),'TILLAEG_DISPOSITION_UGYLDIG'),
+    (god,ark||jsonb_build_object('dispositioner',jsonb_build_array(pg_temp.tg_disp(r.vielse,'event.marriage')
+      ||jsonb_build_object('noegle',(r.vielse->>'key')||'#'||repeat('f',64)))),'TILLAEG_DISPOSITION_UGYLDIG'),
+    (god,ark||jsonb_build_object('personer',jsonb_build_array(jsonb_build_object('persona_key','findes ikke','person_id',pg_temp.tl('tl-fm-a')))),'TILLAEG_NOEGLE_UKENDT'),
+    (god,ark||jsonb_build_object('personer',jsonb_build_array(jsonb_build_object('persona_key','a','person_id',pg_temp.tl('tl-fm-a')),
+      jsonb_build_object('persona_key','a','person_id',-97002))),'TILLAEG_PERSON_DOBBELT'),
+    (god,ark||jsonb_build_object('personer',jsonb_build_array(jsonb_build_object('persona_key','a','person_id',pg_temp.tl('tl-fm-a')),
+      jsonb_build_object('persona_key','b','person_id',pg_temp.tl('tl-fm-a')))),'TILLAEG_PERSON_DOBBELT'),
     ('tillaeg:godkendelse:tg-uden',ark,'TILLAEG_NOEGLE_UKENDT'),
     ('tillaeg:godkendelse:a',ark,'TILLAEG_NOEGLE_UKENDT'),
     (a,p,'TILLAEG_GODKENDELSE_FOERST')
@@ -2258,5 +2265,126 @@ BEGIN
     AND conname='creation_import_disposition_art_check' AND convalidated
     AND pg_get_constraintdef(oid) LIKE ALL (ARRAY['%forslag%','%vielse_konfidens%','%samme_person%'])));
 END $$;
-\echo 'OK tillaeg-kerne: godkendelse (13)'
+-- Listerne er skrevet af her, så et ord eller en tabel ikke kan forsvinde uset. Begge er i nummerorden.
+DO $$
+BEGIN
+  PERFORM pg_temp.ts_tjek('grundene er de aftalte',(SELECT array_agg(grund ORDER BY grund COLLATE "C") FROM private.tillaeg_grunde())=ARRAY['afvist','bliver_i_biografien',
+    'findes_i_forvejen','ikke_et_gods','indtastet_i_redaktionen','ingen_dato_eller_sted','ingen_familie_med_begge','intet_embede','om_en_anden',
+    'person_findes_i_forvejen','person_ukendt','samme_som_andet_forslag']);
+  PERFORM pg_temp.ts_tjek('trinnenes tabeller',(SELECT tabeller FROM private.tillaeg_trin() WHERE trin='godkendelse')
+      @> ARRAY['private.creation_import_godkendelse','private.creation_import_disposition']
+    AND (SELECT tabeller FROM private.tillaeg_trin() WHERE trin='accept') @> ARRAY['private.interpretation','private.interpretation_observation']);
+  PERFORM pg_temp.ts_tjek('reglens navn er et fast ord',private.bogtekst_beholdes('rule','"tillaeg-accept-v1"'));
+END $$;
+
+-- Et forslag, mennesket har afvist, kan ikke accepteres i samme udgivelse, og et forslag uden for målet afvises.
+BEGIN;
+SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-grund'),'udgiv',pg_temp.tg_maal()||jsonb_build_object('fortolkninger',
+  (SELECT jsonb_agg(x) FROM jsonb_array_elements(pg_temp.tg_maal()->'fortolkninger') x WHERE x<>(SELECT titel->'key' FROM tg)))) \g /dev/null
+DO $$
+DECLARE i uuid:=(SELECT id FROM private.creation_import WHERE import_key='tg-grund'); r tg%ROWTYPE; b uuid; ark jsonb; k text;
+  god constant text:='tillaeg:godkendelse:tg-grund'; p jsonb; v jsonb;
+BEGIN
+  SELECT * INTO STRICT r FROM tg;
+  k:='tillaeg:accept:'||(r.vielse->>'key'); v:=pg_temp.tg_accept((r.vielse->>'key')::uuid); p:=pg_temp.tg_accept((r.titel->>'key')::uuid);
+  ark:=pg_temp.tg_ark(i)||jsonb_build_object('tilstand_sha256',(SELECT tilstand->>'samlet' FROM private.tillaeg_udgivelse WHERE import_id=i),
+    'dispositioner',jsonb_build_array(pg_temp.tg_disp(r.vielse,'event.marriage','om_en_anden')));
+  b:=pg_temp.tg_aabn(i,jsonb_build_object(god,ark,k,v,'tillaeg:accept:'||(r.titel->>'key'),p),'tg-afvist');
+  PERFORM public.red_apply_reimport_tillaeg(b,god,ark);
+  PERFORM pg_temp.tg_feel(b,k,v,'TILLAEG_FORSLAG_AFGJORT');
+  PERFORM pg_temp.tg_feel(b,'tillaeg:accept:'||(r.titel->>'key'),p,'TILLAEG_UDEN_FOR_MAAL');
+END $$;
+ROLLBACK;
+
+-- Et forslag tæller stadig med, når det er uafklaret fra starten eller senere er afvist; det kan bare ikke accepteres.
+BEGIN;
+SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-grund'),'udgiv',pg_temp.tg_maal()) \g /dev/null
+DO $$
+DECLARE i uuid:=(SELECT id FROM private.creation_import WHERE import_key='tg-grund'); r tg%ROWTYPE; b uuid; ark jsonb; k text; p jsonb;
+  god constant text:='tillaeg:godkendelse:tg-grund'; v_foer bigint;
+BEGIN
+  SELECT * INTO STRICT r FROM tg;
+  SELECT count(*) INTO v_foer FROM private.tillaeg_forslag(-990061,r.batches);
+  PERFORM private.decide_interpretation_core((r.titel->>'id')::uuid,1,'rejected','{"rule":"proeve"}',auth.uid(),auth.uid()::text);
+  PERFORM pg_temp.ts_tjek('et afvist forslag tæller stadig',(SELECT count(*) FROM private.tillaeg_forslag(-990061,r.batches))=v_foer);
+  k:='tillaeg:accept:'||(r.titel->>'key'); p:=pg_temp.tg_accept((r.titel->>'key')::uuid);
+  ark:=pg_temp.tg_ark(i)||jsonb_build_object('tilstand_sha256',(SELECT tilstand->>'samlet' FROM private.tillaeg_udgivelse WHERE import_id=i));
+  b:=pg_temp.tg_aabn(i,jsonb_build_object(god,ark,k,p),'tg-rejected');
+  PERFORM public.red_apply_reimport_tillaeg(b,god,ark);
+  PERFORM pg_temp.tg_feel(b,k,p,'TILLAEG_FORSLAG_AFGJORT');
+  PERFORM set_config('session_replication_role','replica',true);
+  UPDATE private.interpretation SET status='unresolved',decided_by=auth.uid(),decided_by_name=auth.uid()::text,decided_at=now(),decision_evidence='{"rule":"proeve"}' WHERE id=(r.vielse->>'id')::uuid;
+  PERFORM set_config('session_replication_role','origin',true);
+  PERFORM pg_temp.ts_tjek('et uafklaret forslag tæller stadig',(SELECT count(*) FROM private.tillaeg_forslag(-990061,r.batches))=v_foer);
+END $$;
+ROLLBACK;
+
+-- En hel tur med ny bogtekst: udgiv, fortryd, genåbn og udgiv igen. Forslagene fra den første kørsel er også grundlaget i den næste.
+CREATE FUNCTION pg_temp.tg_overgang(p_import uuid,p_op text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_batch uuid; v_el text:='import-'||p_op||':'||(SELECT import_key FROM private.creation_import WHERE id=p_import);
+  v jsonb:=pg_temp.ft_overgang_vaerdi(p_import); v_tryk text:=p_op||':'||gen_random_uuid();
+  v_p text:=CASE WHEN p_op='reverse' THEN public.red_fortryd_import_preview(p_import)->>'preview_sha256' ELSE pg_temp.ft_p(v_tryk) END;
+BEGIN
+  v_batch:=public.red_begin_import_overgang(p_import,pg_temp.ar_autoriser(p_import,jsonb_build_object('import_'||p_op,1),jsonb_build_object(v_el,v),
+    v_tryk,false,v_p),pg_temp.ft_m(v_tryk),v_p);
+  EXECUTE format('SELECT public.red_apply_reimport_import_%s($1,$2,$3)',p_op) USING v_batch,v_el,v;
+  PERFORM public.red_finalize_import_batch(v_batch);
+END $$;
+CREATE FUNCTION pg_temp.tg_afvis_alt(p_batches uuid[]) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT pg_temp.tg_ark(i.id)||jsonb_build_object('antal',jsonb_build_object('person.title',count(f.id),'event.marriage',0),'vielser_i_kilden',0,
+    'dispositioner',jsonb_agg(jsonb_build_object('noegle',private.import_vielse_noegle(f.id),'praedikat',f.predicate,'grund','afvist')))
+  FROM private.creation_import i CROSS JOIN private.tillaeg_forslag(-990061,p_batches) f WHERE i.import_key='tg-ny' GROUP BY i.id
+$$;
+CREATE FUNCTION pg_temp.tg_udgiv(p_ark jsonb) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE b uuid; i uuid:=(SELECT id FROM private.creation_import WHERE import_key='tg-ny'); g constant text:='tillaeg:godkendelse:tg-ny';
+BEGIN
+  b:=pg_temp.tg_aabn(i,jsonb_build_object(g,p_ark),'tg-tur-'||gen_random_uuid());
+  PERFORM public.red_apply_reimport_tillaeg(b,g,p_ark);
+  PERFORM public.red_finalize_import_batch(b);
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+  PERFORM public.red_tillaeg_afslut(i);
+END $$;
+BEGIN;
+SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-ny'),'udgiv',pg_temp.tg_maal()) \g /dev/null
+DO $$
+DECLARE a jsonb:=pg_temp.tg_afvis_alt(ARRAY(SELECT id FROM tg_nye_batches));
+BEGIN
+  PERFORM pg_temp.ts_fejl('alle er dækket, men antallet er et for højt',format('SELECT pg_temp.tg_udgiv(%L)',
+    a||jsonb_build_object('antal',jsonb_build_object('person.title',(a#>>'{antal,person.title}')::integer+1,'event.marriage',0))),'IMPORT_SKREVET_DAEKNING_MANGLER');
+  PERFORM pg_temp.tg_udgiv(a);
+END $$;
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-ny'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(id,'hide'),pg_temp.tg_overgang(id,'reverse') FROM private.creation_import WHERE import_key='tg-ny' \g /dev/null
+SELECT public.red_tillaeg_afslut(id) FROM private.creation_import WHERE import_key='tg-ny' \g /dev/null
+COMMIT;
+SELECT public.red_genaabn_import(id) FROM private.creation_import WHERE import_key='tg-ny' \g /dev/null
+DO $$
+DECLARE i uuid:=(SELECT id FROM private.creation_import WHERE import_key='tg-ny'); b uuid;
+BEGIN
+  PERFORM pg_temp.ts_tjek('den gamle godkendelse gælder ikke i en ny kørsel',(SELECT koersel=2 FROM private.creation_import WHERE id=i)
+    AND EXISTS (SELECT 1 FROM private.tillaeg_daekning(i) WHERE hul>0));
+  b:=pg_temp.tg_aabn(i,'{}','tg-s3-koersel2','source_evidence');
+  PERFORM pg_temp.accept_forslag((SELECT post FROM tg),'person.title','property','{"raw":"Ny Prøvespire"}');
+  PERFORM public.red_finalize_import_batch(b);
+  PERFORM set_config('session_replication_role','replica',true);
+  UPDATE private.reimport_batch SET expected_counts=expected_counts||'{"interpretation_proposals":0}' WHERE id=b;
+  PERFORM set_config('session_replication_role','origin',true);
+  INSERT INTO tg_nye_batches VALUES (b,pg_temp.ft_m('tg-s3-koersel2'));
+END $$;
+BEGIN;
+SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-ny'),'udgiv',pg_temp.tg_maal()) \g /dev/null
+DO $$
+DECLARE i uuid:=(SELECT id FROM private.creation_import WHERE import_key='tg-ny');
+BEGIN
+  PERFORM pg_temp.ts_fejl('forslagene fra første kørsel må ikke forsvinde ud af tællingen',format('SELECT pg_temp.tg_udgiv(%L)',
+    pg_temp.tg_afvis_alt(ARRAY(SELECT id FROM tg_nye_batches WHERE manifest=pg_temp.ft_m('tg-s3-koersel2')))),'IMPORT_SKREVET_DAEKNING_MANGLER');
+  PERFORM pg_temp.tg_udgiv(pg_temp.tg_afvis_alt(ARRAY(SELECT id FROM tg_nye_batches)));
+  PERFORM pg_temp.ts_tjek('anden kørsel er udgivet med alle batches',(SELECT status='publiceret' FROM private.creation_import WHERE id=i)
+    AND EXISTS (SELECT 1 FROM private.creation_import_godkendelse WHERE import_id=i AND koersel=2 AND s3_batch_ids=(SELECT array_agg(id ORDER BY id) FROM tg_nye_batches)));
+END $$;
+COMMIT;
+\echo 'OK tillaeg-kerne: godkendelse (17)'
 \endif

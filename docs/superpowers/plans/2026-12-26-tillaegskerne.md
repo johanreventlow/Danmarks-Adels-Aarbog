@@ -732,13 +732,18 @@ har `art='forslag'`.
       `TILLAEG_NOEGLE_UKENDT`; fejlen nævner ikke nøglen, og intet er skrevet. Den anden import skal have samme kilde, ellers stopper den ved autorisationen.
 - [ ] Skriv `art_liste_samlet`: CHECK'en har `forslag`, `vielse_konfidens` og `samme_person`. Samme påstand ind i verify-enheden, så den, der kommer sidst,
       opdager et tab.
-- [ ] Kør `-v gruppe=godkendelse`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: godkendelse (13)`.
+- [ ] Kør `-v gruppe=godkendelse`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: godkendelse (17)`.
 
 **Præciseret i bygningen:**
 - `private.tillaeg_forslag(p_kilde, p_batches, p_noegle)` er det ene sted, der finder et forslags gældende version og dets batch; accept og dækning bruger
   den begge. En fortolkning tæller kun, når dens første version er skrevet i en af godkendelsens batches.
 - En binding dækker kun, når `assertion_binding_current` godtager den; det kræver bl.a., at fortolkningens persona har en accepteret identitet
   (trinnet `person`, opgave 7).
+- Ved ny bogtekst er godkendelsens batches **alle** importens afsluttede forslagsbatches, uanset kørsel, ligesom i den almindelige godkendelse. Forslagene
+  overlever en fortrydelse og kan ikke skrives igen; med et kørselsfilter kunne tillægget ikke udgives igen, eller gamle forslag forsvandt uset.
+- Accept af et forslag, som samme godkendelse har afvist, giver `TILLAEG_FORSLAG_AFGJORT`.
+- Reglens navn `tillaeg-accept-v1` står i `private.bogtekst_faste_ord()`, så en senere sletning af bogens tekst ikke dækker det.
+- **Til opgave 7:** godkendelsen kan koble en persona til en anden person end den, dens accepterede identitet peger på. Trinnet `person` skal sammenligne dem.
 - `import_daekning` kan nu give `IMPORT_SKREVET_DAEKNING_MANGLER` før låsekontrollen i `red_import_skrevet`. Prøvegruppen `udgivelse` har ingen forslag og slår
   derfor dækningen fra i sin egen base; den rigtige dækning prøves i `godkendelse`.
 - Verify-enheden sammenligner trinfunktionernes argumenttyper som oid. Teksten fra `pg_get_function_identity_arguments` skifter med søgestien, og fejlen

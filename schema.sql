@@ -31688,7 +31688,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, priva
   UNION ALL
   SELECT v.noegle,o.ord FROM (VALUES
     ('rule', ARRAY['familie-accept-v1','boerneklausul-v1','relationspersona-accept-v1','pakke-accept-v1','relationspersona-navn-v1',
-      'import-klynge-v1','koen-v1','identity-per-actor-v1']),
+      'import-klynge-v1','koen-v1','identity-per-actor-v1','tillaeg-accept-v1']),
     ('reason', ARRAY['new_person_needed','publication_binding_disputed','unknown']),
     ('basis', ARRAY['web_detail','human_sheet','family_corroboration','source_text_revision']),
     ('action', ARRAY['same','different','unresolved','new_person_needed']),
@@ -43181,8 +43181,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $till
     SELECT DISTINCT i.interpretation_key
     FROM private.creation_import_write w
     JOIN private.interpretation i ON i.id=CASE WHEN w.tabel='private.interpretation' THEN (w.pk->>'id')::uuid ELSE NULL END
-    WHERE w.batch_id=ANY(p_batches) AND w.op='INSERT' AND i.source_id=p_kilde AND i.version=1 AND i.status IN ('proposed','unresolved')
-      AND (p_noegle IS NULL OR i.interpretation_key=p_noegle)
+    WHERE p_noegle IS NULL AND w.batch_id=ANY(p_batches) AND w.op='INSERT' AND i.source_id=p_kilde AND i.version=1 AND i.status IN ('proposed','unresolved')
+    UNION ALL
+    -- Ét forslag: slå forslagets egen skrivelinje op (import_id,tabel,pk) i stedet for at læse hele skrivelisten.
+    SELECT i.interpretation_key FROM private.interpretation i
+    WHERE i.interpretation_key=p_noegle AND i.source_id=p_kilde AND i.version=1 AND i.status IN ('proposed','unresolved')
+      AND EXISTS (SELECT 1 FROM private.creation_import_batch b JOIN private.creation_import_write w ON w.import_id=b.import_id AND w.tabel='private.interpretation'
+        AND w.pk=jsonb_build_object('id',i.id) AND w.batch_id=b.batch_id WHERE b.batch_id=ANY(p_batches) AND w.op='INSERT')
   )
   SELECT i.id,i.interpretation_key,i.predicate FROM noegler k
   CROSS JOIN LATERAL (
@@ -43256,7 +43261,8 @@ BEGIN
     SELECT array_agg(b.id ORDER BY b.id),private.reimport_canonical_json_sha256(jsonb_agg(b.manifest_sha256 ORDER BY b.manifest_sha256 COLLATE "C"))
       INTO v_batches,v_pakke
     FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
-    WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.import_finaliseret
+    -- Intet kørselsfilter: forslagene overlever en fortrydelse og er også grundlaget i en ny kørsel (som den almindelige godkendelse).
+    WHERE c.import_id=p_import.id AND c.import_finaliseret
       AND c.begin_xid IS DISTINCT FROM v_bevis.xid AND b.source_id=p_import.source_id AND b.status='finalized'
       AND b.expected_counts ? 'interpretation_proposals';
   ELSE
@@ -43338,6 +43344,9 @@ BEGIN
       RETURN jsonb_build_object('status','genbrugt','interpretation_id',v_forslag.id,'version',v_forslag.version,'value_sha256',v_sha);
     WHEN 'proposed' THEN
       IF (v_bevis.maal->'fortolkninger' ? p_noegle) IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL'; END IF;
+      -- Et forslag, som godkendelsen har afvist, må ikke accepteres bagefter.
+      IF EXISTS (SELECT 1 FROM private.creation_import_disposition d WHERE d.import_id=p_import.id AND d.koersel=p_import.koersel
+          AND d.art='forslag' AND d.noegle=private.import_vielse_noegle(v_forslag.id)) THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_AFGJORT'; END IF;
       v_id:=private.decide_interpretation_core(v_forslag.id,v_forslag.version,'accepted',
         jsonb_build_object('rule','tillaeg-accept-v1','batch_id',p_batch.id,'value_sha256',v_sha),auth.uid(),auth.uid()::text);
       RETURN jsonb_build_object('status','accepteret','interpretation_id',v_id,'version',v_forslag.version+1,'value_sha256',v_sha);

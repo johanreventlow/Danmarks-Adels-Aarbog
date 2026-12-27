@@ -53,6 +53,6 @@ u="${name}_u"
 opret "$u"; byg "$u"
 gruppe_ok "$u" udgivelse
 g="${name}_g"
-byg "$g"
+opret "$g"; byg "$g"
 gruppe_ok "$g" godkendelse
 echo "OK test-tillaeg-kerne"
