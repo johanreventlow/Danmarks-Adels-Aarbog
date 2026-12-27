@@ -63,4 +63,5 @@ opret "$f"; byg "$f"
 q "$f" -v gruppe=faktum -f tests/sql/test-tillaeg-kerne.sql > "$tmp/faktum.log" 2>&1 || { tail -12 "$tmp/faktum.log" >&2; fail "gruppen faktum er rød i $f"; }
 grep -E '^OK tillaeg-kerne: faktum \(10\)$' "$tmp/faktum.log" || fail "gruppen faktum nåede ikke til enden"
 grep -E '^VARIGHED faktum: [0-9.]+ s$' "$tmp/faktum.log" || fail "gruppen faktum målte ingen varighed"
+grep -E '^VARIGHED faktum, 200 oplysninger: [0-9.]+ s$' "$tmp/faktum.log" || fail "gruppen faktum målte ikke den lille mængde"
 echo "OK test-tillaeg-kerne"

@@ -3030,9 +3030,10 @@ SELECT pg_temp.tl_evidens('fact',-97202,'Kvastbinder',NULL),
 UPDATE public.conclusion SET status='tilbagetrukket' WHERE target_type='fact' AND target_id=-97902;
 SELECT pg_temp.ar_profil('tf-ny',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',
   ARRAY['person.title','person.occupation','person.birth','person.death','person.byname','person.name']))),
-  pg_temp.ar_profil('tf-mangde',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['person.occupation']))) \g /dev/null
+  pg_temp.ar_profil('tf-faa',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['person.occupation']))),
+  pg_temp.ar_profil('tf-mange',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['person.occupation']))) \g /dev/null
 INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (-990061,'opdigtet kilde til faktumprøven');
-SELECT pg_temp.ar_import('tf-ny','tf-ny'),pg_temp.ar_import('tf-mangde','tf-mangde') \g /dev/null
+SELECT pg_temp.ar_import('tf-ny','tf-ny'),pg_temp.ar_import('tf-faa','tf-faa'),pg_temp.ar_import('tf-mange','tf-mange') \g /dev/null
 
 SELECT pg_temp.tf_s3(pg_temp.tf_id(),$fixtur$
   SELECT pg_temp.tf_forslag('titel',9710,'person.title','"baron"'),
@@ -3351,39 +3352,33 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- 137 selvstændige personas og 1.400 accepterede, nye erhvervsfakta. Klargør før uret.
-BEGIN;
-TRUNCATE tf_forslag,tf_poster;
-INSERT INTO public.person(id,levende,privat,staged) SELECT -979000-n,true,true,false FROM generate_series(1,137) n;
-SELECT pg_temp.tf_post(9800+n,-979000-n) FROM generate_series(1,137) n \g /dev/null
-INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
-SELECT s.source_persona_id,s.canonical_person_id,s.decision_status,s.version,s.evidence,s.decided_by,s.decided_by_name,s.decided_at
-FROM private.source_persona_identity s JOIN tf_poster p ON s.source_persona_id=(p.post->>'principal')::uuid;
-SELECT pg_temp.tf_s3(pg_temp.tf_id('tf-mangde'),$q$
-  SELECT pg_temp.tf_forslag(n::text,9801+(n-1)%137,'person.occupation',to_jsonb('Kvastbinder '||n)) FROM generate_series(1,1400) n
-$q$) \g /dev/null
-COMMIT;
--- Den rigtige database har statistik over sine tabeller; uden den gennemgås hele tabeller for hvert forslag.
-ANALYZE;
-CREATE TEMP TABLE tf_ur AS SELECT clock_timestamp() AS startet;
-BEGIN;
-SELECT pg_temp.ar_laas(pg_temp.tf_id('tf-mangde'),'udgiv',pg_temp.tf_maal()) \g /dev/null
-SET LOCAL lock_timeout='1ms';
-DO $$
-DECLARE i uuid:=pg_temp.tf_id('tf-mangde'); e jsonb; b uuid; r record; n integer;
+-- Varighed: 200 og 800 nye erhvervsfakta, hver på 137 personer og i sin egen import, fra låsekaldet til og med COMMIT. Redaktionen er spærret så længe.
+-- Den største rigtige liste har 416 oplysninger på 91 personer; importprogrammet afviser flere end 800 i ét tillæg (planens opgave 8 og 11a).
+CREATE FUNCTION pg_temp.tf_klargoer(p_navn text,p_antal integer,p_person bigint,p_nr integer) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM pg_temp.tf_beslut(i,'godkendelse','tf-mangde',pg_temp.tf_ark(i,ARRAY(SELECT navn FROM tf_forslag)));
-  FOR n IN 0..13 LOOP
+  INSERT INTO public.person(id,levende,privat,staged) SELECT p_person-n,true,true,false FROM generate_series(1,137) n;
+  PERFORM pg_temp.tf_post(p_nr+n,p_person-n) FROM generate_series(1,137) n;
+  INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
+  SELECT s.source_persona_id,s.canonical_person_id,s.decision_status,s.version,s.evidence,s.decided_by,s.decided_by_name,s.decided_at
+  FROM private.source_persona_identity s JOIN tf_poster p ON s.source_persona_id=(p.post->>'principal')::uuid;
+  PERFORM pg_temp.tf_s3(pg_temp.tf_id(p_navn),format(
+    $q$SELECT pg_temp.tf_forslag(n::text,%s+(n-1)%%137,'person.occupation',to_jsonb('Kvastbinder '||n)) FROM generate_series(1,%s) n$q$,p_nr+1,p_antal));
+END $$;
+CREATE FUNCTION pg_temp.tf_udgiv_alle(p_navn text,p_antal integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=pg_temp.tf_id(p_navn); e jsonb; b uuid; r record; n integer;
+BEGIN
+  PERFORM pg_temp.tf_beslut(i,'godkendelse',p_navn,pg_temp.tf_ark(i,ARRAY(SELECT navn FROM tf_forslag)));
+  FOR n IN 0..p_antal/100-1 LOOP
     SELECT jsonb_object_agg('tillaeg:accept:'||f.noegle,pg_temp.tg_accept(f.noegle)) INTO e
     FROM tf_forslag f WHERE f.navn::int BETWEEN 100*n+1 AND 100*n+100;
-    b:=pg_temp.tg_aabn(i,e,'tf-mangde-accept-'||n);
+    b:=pg_temp.tg_aabn(i,e,p_navn||'-accept-'||n);
     FOR r IN SELECT key,value FROM jsonb_each(e) LOOP
       PERFORM public.red_apply_reimport_tillaeg(b,r.key,r.value);
     END LOOP;
     PERFORM public.red_finalize_import_batch(b);
     SELECT jsonb_object_agg('tillaeg:faktum:'||f.noegle,pg_temp.tf_payload(f.navn)) INTO e
     FROM tf_forslag f WHERE f.navn::int BETWEEN 100*n+1 AND 100*n+100;
-    b:=pg_temp.tg_aabn(i,e,'tf-mangde-faktum-'||n);
+    b:=pg_temp.tg_aabn(i,e,p_navn||'-faktum-'||n);
     FOR r IN SELECT key,value FROM jsonb_each(e) LOOP
       PERFORM public.red_apply_reimport_tillaeg(b,r.key,r.value);
     END LOOP;
@@ -3391,12 +3386,37 @@ BEGIN
   END LOOP;
   PERFORM public.red_import_skrevet(i);
   PERFORM pg_temp.tg_overgang(i,'activate');
-  PERFORM pg_temp.ts_tjek('alle 1400 fakta er skrevet',public.red_tillaeg_afslut(i)#>'{antal,fact}'='1400'::jsonb);
+  PERFORM pg_temp.ts_tjek(format('alle %s fakta er skrevet',p_antal),public.red_tillaeg_afslut(i)#>'{antal,fact}'=to_jsonb(p_antal));
 END $$;
+-- ANALYZE: den rigtige database har statistik over sine tabeller.
+BEGIN;
+TRUNCATE tf_forslag,tf_poster;
+SELECT pg_temp.tf_klargoer('tf-faa',200,-978000,10000) \g /dev/null
 COMMIT;
-SELECT extract(epoch FROM clock_timestamp()-startet)::numeric(10,3) AS sekunder FROM tf_ur \gset
+ANALYZE;
+SELECT clock_timestamp() AS startet \gset
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tf-faa'),'udgiv',pg_temp.tf_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tf_udgiv_alle('tf-faa',200) \g /dev/null
+COMMIT;
+SELECT extract(epoch FROM clock_timestamp()-:'startet'::timestamptz)::numeric(10,3) AS sek_faa \gset
+BEGIN;
+TRUNCATE tf_forslag,tf_poster;
+SELECT pg_temp.tf_klargoer('tf-mange',800,-979000,9800) \g /dev/null
+COMMIT;
+ANALYZE;
+SELECT clock_timestamp() AS startet \gset
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tf-mange'),'udgiv',pg_temp.tf_maal()) \g /dev/null
+SET LOCAL lock_timeout='1ms';
+SELECT pg_temp.tf_udgiv_alle('tf-mange',800) \g /dev/null
+COMMIT;
+SELECT extract(epoch FROM clock_timestamp()-:'startet'::timestamptz)::numeric(10,3) AS sekunder \gset
 \echo VARIGHED faktum: :sekunder s
-SELECT pg_temp.ts_tjek('faktum_varighed under 20 sekunder',:sekunder < 20) \g /dev/null
+\echo VARIGHED faktum, 200 oplysninger: :sek_faa s
+SELECT pg_temp.ts_tjek('faktum_varighed: 800 oplysninger under 20 sekunder',:sekunder < 20) \g /dev/null
+SELECT pg_temp.ts_tjek('faktum_varighed: tiden pr. oplysning vokser ikke med antallet',:sekunder/800.0 <= 1.5*:sek_faa/200.0) \g /dev/null
 \echo 'OK tillaeg-kerne: faktum (10)'
 \endif
 
