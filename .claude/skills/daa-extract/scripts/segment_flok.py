@@ -55,7 +55,7 @@ _HENVISNING = re.compile(
 #: Herfra kan oplysningerne være en andens: vielse (også »g.m.«, »gift«, »viet«) eller en forældreparentes.
 _ANDRE = re.compile(r"(?<!\w)(?:[Gg]ift\b|[Vv]iet\b|[Gg]\.(?=\s|m\.|\d))|\((?:F\.|Forældre)\s*:")
 #: Et sikkert årstal: »4 Maj 1840 i Prøveby«.  Kun kendte former tæller; et ukendt ord ved årstallet gør det usikkert, for året kan bevise, at
-#: nogen er død.  Mønstrene i MOENSTRE står ordret i databasens udkast, og `test_klassisk_udkast.py` holder dem ens.
+#: nogen er død.  Mønstrene i MOENSTRE står ordret i schema.sql, og `test_klassisk_udkast.py` holder dem ens.
 _STORT = r"[A-ZÆØÅÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.'’-]*"
 _STEDET = rf"(?:i|paa|på|ved)(?: (?:{_STORT}|i|paa|på|ved|og|af|v[.]|pr[.]|du|de|la|der|am|an))* {_STORT}"
 _MD = (r"(?:[Jj]an(?:uar)?|[Ff]eb(?:r|ruar)?|[Mm]ar(?:ts)?|[Aa]pr(?:il)?|[Mm]a[ji]|[Jj]uni?|[Jj]uli?|[Aa]ug(?:ust)?|[Ss]ep(?:t|tbr|tember)?|[Oo][kc]t(?:br|ober)?"

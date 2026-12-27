@@ -1,4 +1,4 @@
--- Opdigtet profil og hjælpere til testene af databaseudkastet for ældre udgaver (test-ny-udgave-klassisk.sql).
+-- Opdigtet profil og hjælpere til testene af databasens regler for ældre udgaver (test-ny-udgave-klassisk.sql).
 -- Kræver rygrad-fixture.sql først. Alle navne er opdigtede.
 
 -- Fixturens grundprofil med de nye valg oveni. Slås op ved navn, så et tidligere kl_brug_profil ikke smitter af.

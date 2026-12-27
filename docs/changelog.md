@@ -7,6 +7,13 @@ over netop de personer, familier, godser og oplysninger, et godkendt ark rører.
 To funktioner, der kun læser, og kun for redaktionen. Ingen synlig ændring. Blok `tillaeg-status`; **ikke i prod endnu**
 ([runbook](runbooks/2026-12-26-tillaegskerne-ddl.md)).
 
+## 2026-12-26 — Databasen kan tage imod de ældre årbøger (#901)
+
+Databaseændring, **ikke i prod endnu**. Reglerne for import af en ældre, klassisk opstillet stamtavle (fx Bardenfleth i DAA 1948) er flyttet fra et udkast til
+`schema.sql` og kan lægges i prod som én blok. De gælder kun, når en bogs profil vælger dem; andre importer og alt, læserne ser, er uændret.
+
+- Blok `klassisk-import`; [runbook](runbooks/2026-12-26-klassisk-import-ddl.md). Blokken ændrer ingen data og kan rulles tilbage, til en import har brugt den.
+
 ## 2026-12-26 — Fri tekst på en vielse følger hele familien (#883)
 
 Er et barn skjult, ser gæster og medlemmer forældrenes vielse og skilsmisse med dato og sted. Al anden tekst på vielsen, fx en bemærkning ved datoen eller en gade

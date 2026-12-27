@@ -1,5 +1,5 @@
 -- Relationsprofilen til en ny udgave (spec 2026-12-24, D5 og D7): hvilke forhold importen læser, og kildens tekst- og sprogform.
--- Kræver udkastets kolonne vielsesform. Kan køres igen: findes profilen med samme indhold, ændres intet.
+-- Kræver kolonnen vielsesform (blokken klassisk-import). Kan køres igen: findes profilen med samme indhold, ændres intet.
 --   psql … -v import_key=… -v profil=… -v tekstform=raw -v vielsesform=klassisk -f tools/ny-udgave/opret-relationsprofil.sql
 -- I prod kun af projektejeren og først efter et særskilt ja.
 \set ON_ERROR_STOP on
