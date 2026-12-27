@@ -10,10 +10,10 @@
 # Baserne bevares til inspektion; scriptet sletter ingen baser:
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
 #   · <præfiks>_v hele db-verify oven på blokken · <præfiks>_k hele filkæden oven på blokken
-#   · <præfiks>_i prods base, hvor de ti forrige blokke er rullet tilbage
+#   · <præfiks>_i prods base, hvor de elleve forrige blokke er rullet tilbage
 #   · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql på den opgraderede base.
 set -euo pipefail
-PROD_SQL=6a83dd2f50c5b4a75d26af34bf176216a0072b2b     # det commit, hvis SQL er i prod (hele id'et; efter 27/12 §126, PR #958, vielse-tekst)
+PROD_SQL=43957adb5ee6072bd2a9f1e7717194d9e3832c63     # det commit, hvis SQL er i prod (hele id'et; efter 27/12 §127, PR #957, tillaeg-status)
 
 name=${1:?database-praefiks}
 fail() { echo "KLASSISK_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -221,6 +221,7 @@ rul() {  # <navn> <tilbagerulning> <før-kontrol> <dens OK-linje>
   out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f "$2" -f "$3" 2>&1) || { tail -5 <<<"$out" >&2; fail "tilbagerulningen af $1 fejlede på prods base"; }
   grep -q "$4" <<<"$out" || fail "før-kontrollen af $1 er ikke grøn efter tilbagerulningen"
 }
+rul tillaeg-status docs/runbooks/2026-12-26-tillaegskerne-ddl-fortryd.sql tools/tillaeg-kerne-ddl/foer.sql '^OK foer: '
 rul vielse-tekst docs/runbooks/2026-12-26-vielse-tekst-ddl-fortryd.sql tools/vielse-tekst-ddl/foer.sql '^OK foer: '
 rul slaegtsmedlem-uden-linje tools/slaegtsmedlem-uden-linje-ddl/fortryd.sql tools/slaegtsmedlem-uden-linje-ddl/foer.sql '^OK foer: '
 rul bogtekst-sletning docs/runbooks/2026-12-26-bogtekst-sletning-ddl-fortryd.sql tools/bogtekst-sletning-ddl/foer.sql '^OK foer: '
@@ -231,7 +232,7 @@ rul import-dato-omkring docs/runbooks/2026-12-25-import-dato-omkring-ddl-fortryd
 rul redaktion-etape3 docs/runbooks/2026-12-26-redaktion-etape3-ddl-fortryd.sql tools/redaktion-etape3-ddl/foer.sql '^OK foer: '
 rul fakta-laeseregel docs/runbooks/2026-12-25-fakta-laeseregel-ddl-fortryd.sql tools/fakta-laeseregel-ddl/foer.sql '^OK foer: '
 rul import-maaling docs/runbooks/2026-12-23-7b-maaling-ddl-fortryd.sql docs/runbooks/2026-12-23-7b-maaling-foer.sql '^IMPORT_MAALING_FOER_OK$'
-echo "OK 8 tilbagerulningerne af de ti forrige blokke virker på prods base"
+echo "OK 8 tilbagerulningerne af de elleve forrige blokke virker på prods base"
 
 echo "Baserne bevares: $dbf, $dbm, $dbp, $dbv, $dbk, $dbi og ${name}_g_*"
 echo "OK test-klassisk-import-upgrade"

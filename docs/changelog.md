@@ -7,19 +7,19 @@ datoen, familien eller personen bagefter, holder forbindelsen op med at gælde. 
 den er færdig. Datoen klippes ordret ud af bogens tekst. Ingen synlig ændring, og kontrolarkene får ikke nye kort. Blok `tillaeg-binding`; **ikke i prod
 endnu**.
 
-## 2026-12-26 — Kontrolsum over det, et tillæg bygger på (#883, opgave 5a)
-
-Første del af kernen til »tillæg«, hvor en ny liste skal kunne føje oplysninger til personer, siden allerede kender. Databasen kan nu regne en kontrolsum
-over netop de personer, familier, godser og oplysninger, et godkendt ark rører. Har nogen rettet noget imellem godkendelse og udgivelse, er summen en anden.
-To funktioner, der kun læser, og kun for redaktionen. Ingen synlig ændring. Blok `tillaeg-status`; **ikke i prod endnu**
-([runbook](runbooks/2026-12-26-tillaegskerne-ddl.md)).
-
 ## 2026-12-26 — Databasen kan tage imod de ældre årbøger (#901)
 
 Databaseændring, **ikke i prod endnu**. Reglerne for import af en ældre, klassisk opstillet stamtavle (fx Bardenfleth i DAA 1948) er flyttet fra et udkast til
 `schema.sql` og kan lægges i prod som én blok. De gælder kun, når en bogs profil vælger dem; andre importer og alt, læserne ser, er uændret.
 
 - Blok `klassisk-import`; [runbook](runbooks/2026-12-26-klassisk-import-ddl.md). Blokken ændrer ingen data og kan rulles tilbage, til en import har brugt den.
+
+## 2026-12-26 — Kontrolsum over det, et tillæg bygger på (#883, opgave 5a)
+
+Første del af kernen til »tillæg«, hvor en ny liste skal kunne føje oplysninger til personer, siden allerede kender. Databasen kan nu regne en kontrolsum
+over netop de personer, familier, godser og oplysninger, et godkendt ark rører. Har nogen rettet noget imellem godkendelse og udgivelse, er summen en anden.
+To funktioner, der kun læser, og kun for redaktionen. Ingen synlig ændring. Blok `tillaeg-status`; i prod 2026-12-27 ([§127](database-historik.md),
+[runbook](runbooks/2026-12-26-tillaegskerne-ddl.md)).
 
 ## 2026-12-26 — Fri tekst på en vielse følger hele familien (#883)
 

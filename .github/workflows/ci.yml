@@ -1003,10 +1003,9 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje og vielse-tekst er pensioneret
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst og tillaeg-status er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. De to nyeste forgængeres upgrade-tests, tillaeg-status (nedenfor) og klassisk-import (jobbet bogtekst-db), kræver hver, at deres
-      # blok står sidst.
+      # upgrade-test. Upgrade-testen af den nyeste blok, klassisk-import, kører i jobbet bogtekst-db på prods SQL.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -1022,18 +1021,6 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Kører også tests/sql/test-tillaeg-binding.sql: psql -f tests/sql/test-tillaeg-binding.sql på basen.
         run: bash tests/sql/test-tillaeg-binding.sh ci_tillaeg_binding
-      - name: Tillægskernen, fri tekst på vielser, slægtens medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning, forholdets art og redaktionens Overblik · opgradering fra prods skema, tilbagerulning og fuld verify
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har.
-        run: |
-          bash tests/sql/test-tillaeg-upgrade.sh ci_tillaeg_opgradering
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_tillaeg_opgradering_f -f tests/sql/test-slaegtsmedlem-uden-linje.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_tillaeg_opgradering_f -f tests/sql/test-fakta-laeseregel.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_tillaeg_opgradering_f -f tests/sql/test-redaktion-seneste.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_tillaeg_opgradering_f -f tests/sql/test-vielse-synlighed.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_tillaeg_opgradering_f -f tests/sql/test-vielse-tekst.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_tillaeg_opgradering_f -f tests/sql/test-slet-spaerring.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_tillaeg_opgradering_f -f tests/sql/test-ugift-union.sql
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds

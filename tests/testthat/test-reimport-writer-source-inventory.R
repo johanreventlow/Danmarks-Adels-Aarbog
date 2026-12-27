@@ -570,10 +570,10 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # (EXECUTE … USING) — en parameterplads, ikke et source_id. generic_invariant: private.koordinat_version (#622) nummererer de
   # funktioner, versionen regnes af — en rækkefølge, ikke et source_id. generic_invariant: public.public_person_kreds (#622) samler
   # kredsen i fire trin og skriver intet; tallet er trin 3, ikke et source_id.
-  # generic_invariant: private.tillaeg_tilstand (#883) skriver intet; {3} er formen af en uuid, og $3 er en bindeparameter i dynamisk SQL.
   # generic_invariant: læsningen af bogens tekst i importen af ældre årbøger (klassisk-import): tallet er en gentagelse eller en fanget
   # gruppe i et regulært udtryk (relation_child_ref_flok, tvivl_i_parentes, sikkert_aar, foedt_efter, vielse_senest), mindste ordlængde
   # (barn_ordinal_af_overskrift) eller »3. Gang« i en kommentar (top_level) — intet af det er et source_id.
+  # generic_invariant: private.tillaeg_tilstand (#883) skriver intet; {3} er formen af en uuid, og $3 er en bindeparameter i dynamisk SQL.
   forventet <- list(
     "l1a-schema" = c("l1a-schema/private.record_placement_plan#1/integer_3/001",
                      "l1a-schema/private.sted_kerneord#1/integer_3/001",
