@@ -87,6 +87,7 @@ dump=$(sed -n 's/^OK backup: //p' "$mappe/ud-$n.txt")
 koer 0 'OK backup_passer' tillaeg-binding --foer
 koer 0 'OK generalproeve: ' tillaeg-binding --generalproeve "$dump"
 vis '^(MAAL|ANTAL svartid)'
+grep -qx 'ANTAL svartid_koersler 40' "$mappe/ud-$n.txt" || fail "målingen nåede ikke sine 40 kørsler på den lille base"
 grep -q '^ANTAL svartid_raekker [1-9]' "$mappe/ud-$n.txt" || fail "målingen fik ingen rækker tilbage; den måler ingenting"
 # Grænsen for svartiden stopper generalprøven: en kopi af scriptet, hvor intet er hurtigt nok.
 co=$mappe/checkout
@@ -111,6 +112,9 @@ koer 1 'FEJL TB_FOER_FINDES' tillaeg-binding --jeg-mener-det
 ens "$mappe/kat-head" "anden udrulning"
 koer 0 'OK efter: ' tillaeg-binding --efter
 vis '^MAAL'
+# Efterkontrollen for tillaeg-status går samme vej gennem scriptet som før.
+koer 0 'OK efter: ' tillaeg-status --efter
+vis '^MAAL tilstand'
 koer 0 'OK fortryd-ddl: ' tillaeg-binding fortryd-ddl --jeg-mener-det
 vis '^(MAAL|ANTAL (fortryd|laas))'
 ens "$mappe/kat-foer" "tilbagerulningen"

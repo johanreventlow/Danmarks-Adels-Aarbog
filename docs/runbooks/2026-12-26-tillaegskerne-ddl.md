@@ -92,7 +92,8 @@ funktioner, seks ændrede (deriblandt læserens `public_person_facts`), tre nye 
 
 Reglernes tabel låses helt fra det sted, hvor reglen skiftes, til COMMIT, og **læserens `public_person_facts` læser den tabel**. Mens låsen holdes,
 venter læsere. Skiftet står derfor sidst i blokken, men verify-enheden kører også inden COMMIT. En optaget lås venter scriptet højst 300 ms på; så rulles
-alt tilbage og prøves igen, højst 10 gange. Køres blokken igen, låses intet.
+alt tilbage og prøves igen, højst 10 gange. Nye læsere stiller sig også i kø bag en ventende lås, så hvert forgæves forsøg kan give en pause på op til 300 ms.
+Køres blokken igen, låses intet.
 
 **Regn aldrig låsetiden ud fra kopien:** ved §128 var låsene holdt i 6,9 sekunder i prod mod 60-70 ms i generalprøven, altså omkring 100 gange længere.
 For denne blok er den målt til 13-14 ms lokalt (tilbagerulningen 17 ms) på en lille, opdigtet base. Vælg et tidspunkt med få besøgende.
@@ -111,13 +112,13 @@ zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding --jeg-mener-det      #
 zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding --efter
 ```
 
-Bagefter som i afsnit 1: sikkerhedstjek (ingen nye linjer ventes), slet generalprøvens kopi og dumpet, og skriv afsnittet i
+Bagefter som i afsnit 1: sikkerhedstjek (vi venter ingen nye linjer, men det er ikke prøvet), slet generalprøvens kopi og dumpet, og skriv afsnittet i
 `docs/database-historik.md`, før PR'en merges.
 
 ### Hvad man ser
 
 - Generalprøven måler læserens svartid for 200 personer før og efter blokken: `MAAL person_facts_foer` og `MAAL person_facts_efter` (den hurtigste af
-  40 kørsler). Er den efter over 10 % langsommere, stopper den med `TILLAEG_SVARTID`. `ANTAL svartid_raekker` skal være over 0, ellers er intet målt.
+  mindst 5 og højst 40 kørsler, `ANTAL svartid_koersler`; efter cirka 10 sekunder stopper målingen). Er den efter over 10 % langsommere, stopper den med `TILLAEG_SVARTID`. `ANTAL svartid_raekker` skal være over 0, ellers er intet målt.
   `--efter` viser kun `MAAL person_facts`; hold den op mod tallet fra generalprøvens kopi med forbehold for, at prod er en anden maskine.
 - `ANTAL laas_AccessExclusiveLock_interpretation_promotion_rule 1` i udrulningen er ventet. Generalprøven stopper ved andre låse.
 - `MAAL blok_til_commit` er tiden med blokken i gang.
