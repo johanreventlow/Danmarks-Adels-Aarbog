@@ -77,7 +77,7 @@ skal den også stå i `tests/sql/tillaeg-laase-inventar.py`. Projektejeren skal 
 
 ## 4. Blokken tillaeg-binding
 
-**Hvad den gør:** bogens ord om erhverv, vielse og skilsmisse kan bindes til oplysningerne, og der kan tages et ordret udsnit af bogens tekst. Fire nye
+**Hvad den gør:** bogens ord om erhverv, vielse og skilsmisse kan bindes til oplysningerne, og der kan tages et ordret udsnit af bogens tekst. Fem nye
 funktioner, seks ændrede (deriblandt læserens `public_person_facts`), tre nye regelrækker og en udvidet regel på tabellen
 `private.interpretation_promotion_rule`. Ingen andre data ændres, og læserne skal ikke kunne se forskel.
 
@@ -137,7 +137,7 @@ Koderne i afsnit 2 om kopi, forbindelse, SHA og udfald gælder også her. Desude
 
 ### Tilbagerulning
 
-Sætter de seks gamle funktioner og den gamle regel tilbage og fjerner de fire nye funktioner og tre regelrækker. Kræver en frisk kopi:
+Sætter de seks gamle funktioner og den gamle regel tilbage og fjerner de fem nye funktioner og tre regelrækker. Kræver en frisk kopi:
 
 ```bash
 zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-binding fortryd-ddl --jeg-mener-det

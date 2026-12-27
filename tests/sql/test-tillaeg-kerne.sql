@@ -74,8 +74,33 @@ SELECT pg_temp.tu('deler: '||x.t||' / '||x.del,pg_temp.tu_del(x.t,x.del),'TILLAE
 -- Skilletegn og mellemrum deler intet.
 SELECT pg_temp.tu('hel: '||x.t||' / '||x.del,pg_temp.tu_del(x.t,x.del),'»'||x.del||'«')
   FROM (VALUES ('(1712)','1712'),('†1712','1712'),('»1712«','1712'),('1712, Lilleby','1712'),('Lilleby-Storeby','Storeby'),('g.1712','1712'),
-               ('4. maj','4'),('4. maj','4.'),('Lilleby.1712','1712'),('1712.','1712'),('1670 / 71','1670'),('1670 – 75','1670'),('1705,84 år','1705'),
-               (U&'1712\00A0i Lilleby','1712'),(U&'i\202F1712','1712'),('⚭1712','1712')) x(t,del);
+               ('4. maj','4'),('4. maj','4.'),('Lilleby.1712','1712'),('1712.','1712'),('1705,84 år','1705'),
+               (U&'1712\00A0i Lilleby','1712'),(U&'i\202F1712','1712'),('⚭1712','1712'),
+               ('1712, 71','1712'),('1712 71','1712'),('f. 1712 - d. 1780','1712'),('g. - 1712','1712'),('1670 - - 71','1670'),
+               ('4.-5. maj 1712','4.-5. maj 1712'),('g. 4.-5. maj 1712 i Lilleby','maj 1712')) x(t,del);
+
+-- En periode er ét tal, også med mellemrum eller linjeskift ved stregen og med alle slags streger: et halvt årstal er et forkert årstal.
+SELECT pg_temp.tu(format('periode med streg U+%s: %s',to_hex(ascii(s)),x.del),pg_temp.tu_del(format(x.form,s),x.del),'TILLAEG_UDSNIT_UGYLDIG')
+  FROM unnest(ARRAY['-','/',U&'\2010',U&'\2011',U&'\2012',U&'\2013',U&'\2014',U&'\2015',U&'\2212',U&'\2044']) s
+ CROSS JOIN (VALUES ('1670%s71','1670'),('1670%s71','71'),('1670 %s 71','1670'),('1670 %s 71','71'),(E'1670%s\n71','1670'),(E'1670\r\n%s 71','71')) x(form,del);
+SELECT pg_temp.tu('periode: '||x.t||' / '||x.del,pg_temp.tu_del(x.t,x.del),'TILLAEG_UDSNIT_UGYLDIG')
+  FROM (VALUES ('1670 - 71','- 71'),('1670 - 71','1670 -'),('1670    -    71','1670'),('1670    -    71','71'),(U&'1670 -\00A071','1670'),
+               (U&'1670\200B-71','1670'),(U&'1670-\200B 71','71'),(U&'Lil\200Bleby 1712','Lil'),(U&'Lil\200Bleby 1712','leby'),(U&'i 17\200B12','17'),
+               (U&'i 17\200B12','12'),('4.-5. maj 1712','5. maj 1712'),('4. - 5. maj 1712','5. maj 1712'),('4.–5. maj 1712','5. maj 1712'),
+               (E'4.-\n5. maj 1712','5. maj 1712'),('4.-5. maj 1712','4.'),('4. - 5. maj 1712','4'),('4.-5. maj 1712','-5. maj 1712')) x(t,del);
+
+-- Usynlige tegn tænkes væk: de fylder ikke et tomt udsnit ud og deler ikke et ord eller et tal. En løs accent er heller ikke et ordtegn.
+SELECT pg_temp.tu('usynligt tegn alene: U+'||to_hex(ascii(c)),pg_temp.tu_klip('x '||c||' y',2,3),'TILLAEG_UDSNIT_UGYLDIG')
+  FROM unnest(ARRAY[U&'\00AD',U&'\200C',U&'\200D',U&'\200E',U&'\200F',U&'\2060',U&'\0301']) c;
+SELECT pg_temp.tu('usynligt tegn i tal: U+'||to_hex(ascii(c)),pg_temp.tu_del('i 17'||c||'12','12'),'TILLAEG_UDSNIT_UGYLDIG')
+  FROM unnest(ARRAY[U&'\00AD',U&'\200C',U&'\200D',U&'\200E',U&'\200F',U&'\2060']) c;
+SELECT pg_temp.tu('snit efter en løs accent',pg_temp.tu_del(U&'Andre\0301sen 1712',U&'Andre\0301'),'TILLAEG_UDSNIT_UGYLDIG');
+-- Kendt rest: står der et bogstav før stregen, ses der ikke en periode, så slutdatoen kan klippes ud.
+SELECT pg_temp.tu('periode over måneder',pg_temp.tu_del('28. april-3. maj 1712','3. maj 1712'),'»3. maj 1712«');
+
+-- Et udsnit uden et eneste ordtegn er tomt, uanset hvilke blanktegn og tegn det består af.
+SELECT pg_temp.tu('uden ordtegn: U+'||to_hex(ascii(c)),pg_temp.tu_klip('x '||c||' y',2,3),'TILLAEG_UDSNIT_UGYLDIG')
+  FROM unnest(ARRAY[U&'\00A0',U&'\200B',U&'\000B',U&'\000C',U&'\0085',U&'\1680',U&'\2009',U&'\3000',U&'\FEFF','.','†','⚭','-']) c;
 
 -- Hvert nabotegn: d hører til ordet og må ikke klippes fra, s skiller. Svaret må ikke afhænge af basens sortering, så gruppen køres i en base
 -- med C, en med libc og en med ICU; nabotegnet prøves på begge sider af et tal og af et ord.
@@ -99,7 +124,7 @@ SELECT pg_temp.tu('å som to tegn',private.tillaeg_udsnit(U&'i A\030Alse 1712',2
 SELECT pg_temp.tu('å som ét tegn',private.tillaeg_udsnit(U&'i \00C5lse 1712',2,6),U&'\00C5lse');
 
 SELECT pg_temp.tu('ingen klient må kalde '||f,(SELECT string_agg(r,',') FROM unnest(ARRAY['anon','authenticated','service_role']) r
-  WHERE has_function_privilege(r,f,'EXECUTE')),NULL) FROM unnest(ARRAY['private.tillaeg_udsnit(text,integer,integer)','private.tillaeg_deler_ord(text,integer)']) f;
+  WHERE has_function_privilege(r,f,'EXECUTE')),NULL) FROM unnest(ARRAY['private.tillaeg_udsnit(text,integer,integer)','private.tillaeg_deler_ord(text,integer)','private.tillaeg_har_ordtegn(text)']) f;
 \o
 \pset format unaligned
 \pset tuples_only on

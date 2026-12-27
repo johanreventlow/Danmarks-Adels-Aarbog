@@ -11,7 +11,7 @@ BEGIN
     RAISE EXCEPTION 'TB_FOER_FORGAENGER: blokkene tillaeg-status og klassisk-import skal lægges på først' USING ERRCODE = '55000';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace IN ('public'::regnamespace, 'private'::regnamespace)
-               AND proname IN ('tillaeg_deler_ord', 'tillaeg_udsnit', 'date_span_matches', 'family_event_binding_ok'))
+               AND proname IN ('tillaeg_har_ordtegn', 'tillaeg_deler_ord', 'tillaeg_udsnit', 'date_span_matches', 'family_event_binding_ok'))
      OR EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key IN ('person-occupation-v1', 'event-marriage-v1', 'event-divorce-v1'))
      OR EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'private.interpretation_promotion_rule'::regclass
                   AND conname = 'interpretation_promotion_rule_mode_check' AND strpos(pg_get_constraintdef(oid), 'family_event') > 0) THEN

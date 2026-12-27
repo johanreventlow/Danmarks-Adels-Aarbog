@@ -56,8 +56,8 @@ spec.loader.exec_module(s)
 blok = s.funktioner(Path(sys.argv[2]).read_text(encoding="utf-8"))
 skema = s.funktioner((rod / "schema.sql").read_text(encoding="utf-8"))
 skaeve = [f.signatur for k, f in blok.items() if k not in skema or (skema[k].krop, skema[k].indstillinger, skema[k].definer) != (f.krop, f.indstillinger, f.definer)]
-if skaeve or len(blok) != 10:
-    sys.exit(f"{len(blok)} funktioner i blokken (ventet 10); afvigende: {skaeve}")
+if skaeve or len(blok) != 11:
+    sys.exit(f"{len(blok)} funktioner i blokken (ventet 11); afvigende: {skaeve}")
 PY
 [ "$(grep -c '^-- Herfra låses der\.$' "$tmp/deploy.sql")" = 1 ] || fail "mærket »Herfra låses der« skal stå præcis én gang i blokken"
 awk '/^-- Herfra låses der\.$/ {exit} {print}' "$tmp/deploy.sql" > "$tmp/uden-laas.sql"

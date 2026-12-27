@@ -225,6 +225,19 @@ BEGIN
     PERFORM pg_temp.tb_tjek('vielsen: '||r.navn,v=r.vil::text,format('fik %s, forventede %s',v,r.vil));
   END LOOP;
   PERFORM pg_temp.tb_tjek('prøverne ændrede intet',private.assertion_binding_current((d->>'promotion')::uuid));
+  -- Datoen mod bogens ord, direkte: en periode klippes ikke, og tom bogtekst binder intet.
+  FOR r IN SELECT * FROM (VALUES
+    ('en dagsperiode bliver ikke til én dag','g. 4.-5. maj 1712','5. maj 1712',false),
+    ('heller ikke med mellemrum','g. 4. - 5. maj 1712','5. maj 1712',false),
+    ('hele perioden','g. 4.-5. maj 1712','4.-5. maj 1712',true),
+    ('et halvt årstal med mellemrum','g. 1670 - 71','1670',false),
+    ('et halvt årstal med linjeskift',E'g. 1670-\n71','1670',false),
+    ('tom bogtekst uden dato','',NULL,false),
+    ('kun mellemrum uden dato',E'  \t\n ',NULL,false),
+    ('kun hårdt mellemrum, nulbredde og VT uden dato',U&'\00A0\200B\000B',NULL,false),
+    ('ord uden dato','g. i Lilleby',NULL,true)) x(navn,ord,dato,vil) LOOP
+    PERFORM pg_temp.tb_tjek('datoen: '||r.navn,private.date_span_matches(jsonb_build_object('raw',r.ord),NULL,r.dato) IS NOT DISTINCT FROM r.vil);
+  END LOOP;
   INSERT INTO tb_ok VALUES ('binding_familie');
 END $familie$;
 \echo 'OK binding_familie'
@@ -331,6 +344,9 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub','',true);
   RETURN v;
 END $$;
+\set bevis_samlet `sed -n '/^WITH m_b AS MATERIALIZED (/,/AS samlet \\gset/p' tools/7b-maaling-ddl/bevis.sql | sed 's/ \\gset$//'`
+\set bevis_gaeldende `sed -n '/^SELECT count(\*) AS promotions/,/\\gset$/p' tools/7b-maaling-ddl/bevis.sql | sed 's/ \\gset$//'`
+INSERT INTO tb_data VALUES ('bevis',jsonb_build_object('samlet',:'bevis_samlet','gaeldende',:'bevis_gaeldende'));
 DO $laesere$
 DECLARE g jsonb:=(SELECT x.j FROM tb_data x WHERE x.navn='faelles'); d jsonb:=(SELECT x.j FROM tb_data x WHERE x.navn='vielse'); s jsonb:=(SELECT x.j FROM tb_data x WHERE x.navn='skilsmisse');
   e jsonb:=(SELECT x.j FROM tb_data x WHERE x.navn='erhverv'); m jsonb:=(SELECT x.j FROM tb_data x WHERE x.navn='doed');
@@ -361,7 +377,7 @@ BEGIN
     AND v_nu=E'(død,t)\n(erhverv,t)\n(vielse,f)',v_nu);
   -- Ingen klient kan nå reglerne, bindingerne eller deres funktioner.
   SELECT string_agg(r||' '||f,', ') INTO v_nu FROM unnest(ARRAY['anon','authenticated','service_role']) r CROSS JOIN unnest(ARRAY['private.date_span_matches(jsonb,text,text)',
-      'private.family_event_binding_ok(uuid)','private.assertion_binding_current(uuid)','private.binding_value_matches(text,jsonb,text,text)',
+      'private.family_event_binding_ok(uuid)','private.tillaeg_har_ordtegn(text)','private.assertion_binding_current(uuid)','private.binding_value_matches(text,jsonb,text,text)',
       'private.validate_interpretation_promotion_items(jsonb,boolean)']) f WHERE has_function_privilege(r,f,'EXECUTE');
   PERFORM pg_temp.tb_tjek('ingen klient kan kalde funktionerne',v_nu IS NULL,v_nu);
   SELECT string_agg(r||' '||t,', ') INTO v_nu FROM unnest(ARRAY['anon','authenticated','service_role']) r
@@ -381,6 +397,10 @@ BEGIN
   v_uden:=pg_temp.tb_efter(format('DELETE FROM private.interpretation_promotion WHERE id IN (%L,%L,%L)',d->>'promotion',s->>'promotion',e->>'promotion'),
             format('SELECT private.bogtekst_gyldige_udgivelser(%L)::text',v_plan),true);
   PERFORM pg_temp.tb_tjek('bogtekst_gyldige_udgivelser',v_nu=v_uden AND cardinality(v_nu::uuid[])=1,v_nu||' / '||v_uden);
+  -- Målingens bevis (tools/7b-maaling-ddl/bevis.sql): de to tal er ens, også når et erhverv og en vielse er bundet. Forespørgslerne læses fra filen.
+  EXECUTE format('SELECT samlet::text FROM (%s) x',(SELECT j->>'samlet' FROM tb_data WHERE navn='bevis')) INTO v_nu;
+  EXECUTE format('SELECT gaeldende::text FROM (%s) x',(SELECT j->>'gaeldende' FROM tb_data WHERE navn='bevis')) INTO v_uden;
+  PERFORM pg_temp.tb_tjek('bevis.sql: de to tal er ens',v_nu=v_uden AND v_nu::integer>0,v_nu||' / '||v_uden);
   INSERT INTO tb_ok VALUES ('laesere_uaendret');
 END $laesere$;
 \echo 'OK laesere_uaendret'
@@ -428,6 +448,11 @@ END $nye$;
 SELECT pg_temp.tb_nye('proposed');
 SELECT set_config('daa.control_src','-88340',true);
 INSERT INTO tb_vaerktoej SELECT 2,'kort',NULL,NULL,(:kortsql);
+-- faktaforslag_maal.sql (rettelsesmål for navngivne forslag): samme forespørgsel, læst fra filen uden dens egen transaktion.
+\set faktasql `sed -n '/^WITH ids AS (/,/^  FROM rows;/p' .claude/skills/daa-extract/scripts/faktaforslag_maal.sql | sed '$ s/;$//'`
+SELECT set_config('daa.faktaforslag_ids',(SELECT jsonb_agg(id)::text FROM private.interpretation WHERE source_id=-88340),true);
+\set src -88340
+INSERT INTO tb_vaerktoej SELECT 2,'fakta',NULL,NULL,(:faktasql)->'forslag';
 SELECT pg_temp.tb_nye('accepted');
 SELECT set_config('daa.control_src','-88340',true);
 \ir ../../.claude/skills/daa-extract/scripts/interpretation_control_classification.sql
@@ -452,6 +477,8 @@ BEGIN
   -- Kortrækkerne viser alle forslag, også dem uden regel, men et rettelsesmål må kun de gamle få.
   SELECT count(*),string_agg(DISTINCT x->>'predicate',',') FILTER (WHERE x->>'rettelse_maal' IS NOT NULL) INTO n,v FROM tb_vaerktoej t,jsonb_array_elements(t.kort) x WHERE omfang='kort';
   PERFORM pg_temp.tb_tjek('kun de gamle forslag har et rettelsesmål',n=6 AND v='person.birth',n||' '||coalesce(v,'ingen'));
+  SELECT string_agg(DISTINCT x->>'predicate',',') FILTER (WHERE x->>'rettelse_maal' IS NOT NULL),count(*) INTO v,n FROM tb_vaerktoej t,jsonb_array_elements(t.kort) x WHERE omfang='fakta';
+  PERFORM pg_temp.tb_tjek('faktaforslag_maal: kun de gamle forslag har et mål',n>=5 AND v='person.birth,person.death',n||' '||coalesce(v,'ingen'));
   INSERT INTO tb_ok VALUES ('vaerktoejer_uaendret');
 END $vaerktoej$;
 \echo 'OK vaerktoejer_uaendret'

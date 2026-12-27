@@ -1,5 +1,5 @@
 -- Tilbagerulning af blokken tillaeg-binding (db-migrations.sql, #883 opgave 2 og 3): de seks ældre kroppe og reglernes gamle CHECK kommer tilbage, og de
--- fire nye funktioner og tre regelrækker fjernes. Skal køres i ÉN transaktion (psql -1) af funktionernes ejer. Kan køres igen.
+-- fem nye funktioner og tre regelrækker fjernes. Skal køres i ÉN transaktion (psql -1) af funktionernes ejer. Kan køres igen.
 --
 -- NÆGTER med ERRCODE 55000 og en af disse koder, og så er intet ændret:
 --   TB_FORTRYD_KERNE   blokken tillaeg-kerne findes; rul den tilbage først (dens funktioner kalder udsnittet og bindingerne, og det ser PostgreSQL ikke)
@@ -31,9 +31,10 @@ BEGIN
     ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','f39ce5a4db3f2deae2fb783c25aa7fce','b171bd615c43ba246186186510c84f70'),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)','44c51a0aa8a14fad3cca27252e0e1b36','40f19d5cd7ae0ad051c53119bd17e51b'),
     ('public.public_person_facts(bigint[])','f152395521088a0d7c1f8cf775568e31','80168d6400ef5c65adf0664fa8fcae7b'),
-    ('private.tillaeg_deler_ord(text,integer)','ca7fd8816ac6966c577befd589e7f2ba',NULL),
-    ('private.tillaeg_udsnit(text,integer,integer)','d3b24b528d331d052b3234c331f9ba73',NULL),
-    ('private.date_span_matches(jsonb,text,text)','85094dde684938c1af58539b260914d6',NULL),
+    ('private.tillaeg_har_ordtegn(text)','04f1ce079553bd458d7400796f914ad9',NULL),
+    ('private.tillaeg_deler_ord(text,integer)','4a3eb245fde50acad3c856f47f3bcc54',NULL),
+    ('private.tillaeg_udsnit(text,integer,integer)','b0850dc86efc2a18177b938609067e9a',NULL),
+    ('private.date_span_matches(jsonb,text,text)','f87567a48db9bfe4848a582fa2873fd6',NULL),
     ('private.family_event_binding_ok(uuid)','95d651133bcef236971d21227680751f',NULL)
   ) x(sig,ny,gammel) LOOP
     SELECT md5(p.prosrc) INTO v_sum FROM pg_proc p WHERE p.oid=to_regprocedure(r.sig);
@@ -515,6 +516,7 @@ DROP FUNCTION IF EXISTS private.family_event_binding_ok(uuid);
 DROP FUNCTION IF EXISTS private.date_span_matches(jsonb,text,text);
 DROP FUNCTION IF EXISTS private.tillaeg_udsnit(text,integer,integer);
 DROP FUNCTION IF EXISTS private.tillaeg_deler_ord(text,integer);
+DROP FUNCTION IF EXISTS private.tillaeg_har_ordtegn(text);
 
 ALTER TABLE private.interpretation_promotion_rule DISABLE TRIGGER trg_interpretation_promotion_rule_append_only;
 ALTER TABLE private.interpretation_promotion_rule_line DISABLE TRIGGER trg_interpretation_promotion_rule_line_append_only;

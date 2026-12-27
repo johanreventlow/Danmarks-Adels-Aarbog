@@ -40,10 +40,10 @@ SHA_FORTRYD=9e004b9ac67a15bf350039dc1931826cfded5a2a2c68bcf487258fd2c6ce1c2b
 SHA_ENHED=08e846626852b4806a72940f77120ab7a3b9d5b8ef812658c985094044d3d603
 SHA_MAAL=7039805cc60aed3d80210f25f0a3e33485a522d97e8f33e9f3f13570587264ed
 # Blokken tillaeg-binding.
-SHA_BINDING_BLOK=0653c02f6fda019bc6a9496a6001aa22a07a1da0ce0f99e9381c6a16cc2afcc7
-SHA_BINDING_FOER=3bdeaf411aadf0c26d0f99f9706b0880672156c178f0457b533ec45892f37cd3
-SHA_BINDING_FORTRYD=cc6db019b6887189abb21516aa3413369720ebd4f49772d99df87938fb30e3c8
-SHA_BINDING_ENHED=cb049863e4a8b6d164e9726d75f9b2cfac4b2ab989be7c9fb3818ac8bb145493
+SHA_BINDING_BLOK=8b3b9d611425c23caa1cd076ca8194623400fa0ced3c32031853fe16f84be607
+SHA_BINDING_FOER=c79008cd2da68fce44e3471db5e3ea1eff19517bdc7204a74968cb66f7895336
+SHA_BINDING_FORTRYD=8b8df0ed813d6e1b218cda053ba527c961a172c5518099657878f08165207fcd
+SHA_BINDING_ENHED=c32d755746a4d9c45eeaaeeddabd57e1ced0b01d5eb63012db4656692f0b76c3
 SHA_BINDING_MAAL=6f55a5f380f354f0a51783ed12d8731c2eb2bab385176ad9468bf559a4ec3261
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
 GRAENSE_TILSTAND=2000 # ms, kontrolsummen over 400 personer (projektplanens krav)
@@ -64,7 +64,7 @@ case $BLOK in
     F_FORTRYD=docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql
     SHA_BLOK=$SHA_BINDING_BLOK; SHA_FOER=$SHA_BINDING_FOER; SHA_FORTRYD=$SHA_BINDING_FORTRYD; SHA_ENHED=$SHA_BINDING_ENHED; SHA_MAAL=$SHA_BINDING_MAAL
     VENTEDE_LAASE='laas_AccessExclusiveLock_interpretation_promotion_rule laas_AccessExclusiveLock_interpretation_promotion_rule_line laas_ShareRowExclusiveLock_interpretation_promotion_rule laas_ShareRowExclusiveLock_interpretation_promotion_rule_line'
-    LAASER='og låser kun reglernes tabeller'; FJERNET='de fire funktioner, de tre regler og den nye regelform' ;;
+    LAASER='og låser kun reglernes tabeller'; FJERNET='de fem funktioner, de tre regler og den nye regelform' ;;
   *) print -u2 "Brug: zsh tools/tillaeg-kerne-ddl/koer-blok.zsh <blok> …; kendte blokke: tillaeg-status, tillaeg-binding"; exit 2 ;;
 esac
 shift
@@ -290,7 +290,7 @@ rul_tilbage() {  # <navn>: tilbagerulningen, og at blokken er væk, i én transa
     print -r -- "SELECT 'OK vaek: de to funktioner er fjernet' WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('tillaeg_tilstand', 'red_tillaeg_status')
     AND pronamespace IN ('public'::regnamespace, 'private'::regnamespace));" > $T/fortryd-vaek.sql
   else
-    print -r -- "SELECT 'OK vaek: blokken er fjernet' WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('tillaeg_deler_ord', 'tillaeg_udsnit', 'date_span_matches', 'family_event_binding_ok')
+    print -r -- "SELECT 'OK vaek: blokken er fjernet' WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('tillaeg_har_ordtegn', 'tillaeg_deler_ord', 'tillaeg_udsnit', 'date_span_matches', 'family_event_binding_ok')
     AND pronamespace IN ('public'::regnamespace, 'private'::regnamespace))
   AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key IN ('person-occupation-v1', 'event-marriage-v1', 'event-divorce-v1'))
   AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'private.interpretation_promotion_rule'::regclass AND strpos(pg_get_constraintdef(oid), 'family_event') > 0);" > $T/fortryd-vaek.sql
