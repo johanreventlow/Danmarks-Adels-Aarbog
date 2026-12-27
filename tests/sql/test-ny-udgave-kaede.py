@@ -582,7 +582,7 @@ END $h$;"""
 VEJE = ("person=", "family_member=", "fact=", "assertion=", "conclusion=", "citation=", "narrative=", "public_slaegt_personer()=", "public_slaegt_familier()=",
         "public_person_kreds(levende)=", "public_person_kreds(afdoede)=")
 #: Funktionen om slægtens medlemmer uden linje spørger ikke tabellernes læseregler, kun `entitet_offentlig`.  Den levende er medlem af importens slægt og mister her sin linje;
-#: først skal han stadig være skjult, og derefter åbnes reglen.
+#: først skal han stadig være skjult, og derefter åbnes reglen.  `public_person_kreds` filtrerer selv med `person_offentlig` først, så dens felt åbnes ikke her.
 UDEN_LINJE = "DELETE FROM public.person_lineage_membership WHERE person_id=:jens;"
 HUL_UDEN_LINJE = UDEN_LINJE + """
 CREATE OR REPLACE FUNCTION public.entitet_offentlig(p_type text, p_id bigint) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT CASE WHEN coalesce(current_setting('request.jwt.claim.sub',true),'')='' THEN 'anon' ELSE 'authenticated' END=':rolle'$$;"""
