@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§130 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§131 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,18 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 131. Våbenposter til Bardenfleth og Revenfeld — data i prod (2026-12-28)
+
+Kun data, ingen DDL. De to slægter har fået hver sin tomme våbenpost, så våbnet kan lægges op i Redaktionen, som ikke selv kan oprette posten.
+
+- **Kørt 2026-12-28** af projektejeren med `tools/vaabenpost/koer.zsh <slug> --jeg-mener-det` (PR #986, commit `f1e674147`), hver efter en prøve, der blev rullet tilbage.
+- **Skrevet:** våben 5 til Bardenfleth og våben 7 til Revenfeld (uden blasonering og note) og koblingen fra slægten til hvert. Som i §90 er der intet
+  ændringssæt. Nummer 4 og 6 blev brugt af prøverne.
+- **Sikkerhedskopier lige før:** `daa-kopi-20261228T074417Z` (sha256 `de267042a8827ae137c897e1fc5ec24f2f36c4d24ff99b308a3734109852c096`) og
+  `daa-kopi-20261228T091735Z` (sha256 `00aaf89515bb0b6637d7951c95ffee9460b7185f6a7dd66788f286f05b10650b`).
+- **Vejen tilbage:** fjern hakket ved slægten under »Våben for« i Redaktionen. Den tomme post bliver stående.
+- **Billederne** er lagt op af projektejeren i Redaktionen, og våbnene er set på slægternes sider (28/12): Bardenfleths fra `vaabenskjolde_daa/bardenfleth.png` i kilderepoet, Revenfelds fra projektejerens egen tegning.
 
 ## 130. Importen af Bardenfleth (DAA 1948) er udgivet — data i prod (2026-12-28)
 

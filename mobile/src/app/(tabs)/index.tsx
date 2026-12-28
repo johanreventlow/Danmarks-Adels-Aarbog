@@ -12,6 +12,7 @@ import { IkkeUdgivet } from '../../components/IkkeUdgivet';
 import { LoadGate } from '../../components/LoadGate';
 import { Rise } from '../../components/Rise';
 import { useAabnSlaegtArk } from '../../components/SlaegtArk';
+import { slaegtEtiket, SlaegtsNavn } from '../../components/SlaegtsNavn';
 import { TabTopBar } from '../../components/TabTopBar';
 import { FeedCardView } from '../../components/feed/FeedCardView';
 import { BtnLabel, Kicker, Serif } from '../../components/Typography';
@@ -382,10 +383,10 @@ function DineSlaegter() {
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.familyRow}>
         {slaegter.map((slaegt) => (
-          <Pressable key={slaegt.slug} accessibilityRole="link" accessibilityLabel={slaegt.navn}
+          <Pressable key={slaegt.slug} accessibilityRole="link" accessibilityLabel={slaegtEtiket(slaegt)}
             onPress={() => router.push(`/slaegt/${slaegt.slug}`)} style={styles.familyCard}>
             <SlaegtsMaerke slaegt={slaegt} />
-            <Serif size={HomeSize.familyName} style={styles.familyName}>{slaegt.navn}</Serif>
+            <SlaegtsNavn slaegt={slaegt} size={HomeSize.familyName} style={styles.familyName} />
             {slaegt.ikkeUdgivet && <IkkeUdgivet />}
           </Pressable>
         ))}
