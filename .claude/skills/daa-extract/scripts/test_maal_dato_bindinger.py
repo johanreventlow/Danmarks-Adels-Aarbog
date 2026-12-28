@@ -106,10 +106,10 @@ def _interp(iid: str, key: str, version: int, source: int, persona: str, predica
             f"1,'{status}','{method}','{run}',{sup},{audit});\n")
 
 
-def _promo(pid: str, iid: str, rule: str, target_id: int) -> str:
+def _promo(pid: str, iid: str, rule: str, target_id: int, evidence: str = '{"fixture":"t3"}') -> str:
     return (f"INSERT INTO private.interpretation_promotion(id,interpretation_id,rule_key,rule_version,target_type,"
             f"target_id,evidence,promoted_by,promoted_by_name) VALUES ('{pid}','{iid}','{rule}',1,'assertion',{target_id},"
-            f"'{{\"fixture\":\"t3\"}}','{ACTOR}','fixture');\n")
+            f"'{evidence}','{ACTOR}','fixture');\n")
 
 
 _SETUP = (
@@ -254,6 +254,25 @@ def test_post_taeller_kun_raekker_med_record_label(db):
     assert "r1" not in out and "marts" not in out
 
 
+def test_en_daekket_vaerdi_fra_et_tillaeg_taeller_ikke(db):
+    """Tre ens par: et tillæg med en dækket værdi, et tillæg uden og en bog med. Kun den første er ingen binding, og funktionen siger det samme."""
+    foer = _maal(db)
+    par = [(12, "█████", "tillaeg", False), (13, "5. juni 1760", "tillaeg", True), (14, "█████", "bog", True)]
+    for n, raa, operation, _ in par:
+        person, aid, noegle = -7390 - n, -79100 - n, _u(79700 + n)
+        _sql(db, f"INSERT INTO public.person(id,levende,privat,status) VALUES ({person},false,false,'t3');\n"
+             + _persona(_u(79720 + n), OTHER, RUN_O, f"t3:t{n}", person) + _fact(person, aid, "fødsel", raa, OTHER)
+             + _interp(_u(79740 + n), noegle, 1, OTHER, _u(79720 + n), "person.birth", raa, RUN_O, status="accepted")
+             + _promo(_u(79760 + n), _u(79740 + n), "person-birth-v1", aid, f'{{"operation":"{operation}"}}'))
+        svar = _must(_psql("-c", f"SELECT private.assertion_binding_current('{_u(79760 + n)}')", db=db), "fn").strip()
+        assert svar == ("t" if par[n - 12][3] else "f"), (n, svar)
+    assert int(_maal(db)[10]) == int(foer[10]) + 2
+    liste = _must(_psql("-v", f"source_id={SRC}", "-v", "liste=1", "-f", str(MAAL), db=db), "maal").split("\n")
+    assert [any(x.startswith(f"{-79100 - n}:") for x in liste) for n, *_ in par] == [False, True, True]
+    alle = _must(_psql("-c", "SELECT count(*) FROM private.interpretation_promotion p WHERE p.target_type='assertion' AND private.assertion_binding_current(p.id)", db=db), "fn")
+    assert alle.strip() == _maal(db)[10]
+
+
 # ---- låsning mod drift fra private.assertion_binding_current ----
 
 def _norm(t: str) -> str:
@@ -266,7 +285,7 @@ GENVEJ = ("AND cur.interpretation_key=(SELECT q1.interpretation_key FROM private
           "JOIN private.interpretation q1 ON q1.id=p1.interpretation_id WHERE p1.id=p_promotion_id)")
 
 
-# #883: kun bindinger fra et tillæg har denne betingelse. Måleprogrammet er fra før tillæggene og har den ikke.
+# #883: kun bindinger fra et tillæg har denne betingelse.
 TILLAEG = "AND (p.evidence->>'operation' IS DISTINCT FROM 'tillaeg' OR strpos(cur.value #>> '{}','█')=0)"
 
 
@@ -289,7 +308,10 @@ def _funktion(sql: str, sidste: bool) -> str:
 def test_gyldighedsreglen_er_ordret_funktionens_from_where(fil, last):
     # Den sidste udgave i tillægsblokken er plpgsql og prøves nedenfor.
     sql = (ROOT / fil).read_text(encoding="utf-8").split("-- BEGIN tillaeg-kerne")[0]
-    assert _from_where(_funktion(sql, last)) in _norm(MAAL.read_text(encoding="utf-8")), fil
+    maal = _norm(re.sub(r"--[^\n]*", "", MAAL.read_text(encoding="utf-8")))
+    assert maal.count(TILLAEG) == 1
+    # Udgaven fra før tillæggene er den samme regel uden betingelsen for tillæg.
+    assert _from_where(_funktion(sql, last)) in maal.replace(TILLAEG + " ", ""), fil
 
 
 @pytest.mark.parametrize("fil", ["schema.sql", "db-migrations.sql"])
@@ -300,7 +322,7 @@ def test_gyldighedsreglen_foelger_tillaeggets_udgave(fil):
     i = proeve.index("CREATE FUNCTION pg_temp.bs_gammel(p_promotion_id uuid)")
     facit = _from_where(proeve[i:proeve.index("CREATE TEMP TABLE bs_svar", i)])
     assert facit.count(TILLAEG) == 1
-    assert _norm(facit.replace(TILLAEG, "")) in _norm(MAAL.read_text(encoding="utf-8"))
+    assert facit in _norm(re.sub(r"--[^\n]*", "", MAAL.read_text(encoding="utf-8")))
     gaeldende = _funktion((ROOT / fil).read_text(encoding="utf-8"), True)
     md5 = hashlib.md5(gaeldende.split("$assertion_binding_current$")[1].encode()).hexdigest()
     assert md5 == "435a721710786cf13c4535976fbf7289", "ny krop: kør gruppen `binding`, og ret facit og måleprogrammet, hvis reglen er ændret"

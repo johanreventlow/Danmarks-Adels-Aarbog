@@ -1397,9 +1397,10 @@ kræver lokal socket og ryddede `PG*`.
       én familie, men databasen kan **ikke** opdage, at vielsen skrives på den forkerte af to ægtefæller; begge familier er gyldige. Det kan kun et menneske
       se, og kun når bogens ord og databasens to personer står ved siden af hinanden. Prøv det med en opdigtet person, der er gift to gange, og med en, hvis
       andet ægteskab står på en dublet.
-- [ ] Udvid `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
+- [x] (Del a; i `test-tillaeg-kerne-upgrade.sh`, som har afløst den. Udgangspunktet står kun i `tools/tillaeg-kerne-ddl/udgangspunkt.sh`.) Udvid `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
       er lig det friske `schema.sql`. Prøv også, at `tillaeg-kerne` uden en af de to andre stopper med en forståelig fejl.
-- [ ] Skriv fortryd-filen, så opgave 10's fælles funktioner får deres kroppe fra lige før blokken tilbage, **før** hjælperne fjernes:
+- [x] (Del a: `docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql`. Kroppe, summer og lister skrives af `synk.py` ud fra prods SQL; alle 36 erstattede
+      funktioner er med, ikke kun dem nedenfor.) Skriv fortryd-filen, så opgave 10's fælles funktioner får deres kroppe fra lige før blokken tilbage, **før** hjælperne fjernes:
       `private.import_fortryd_beregn(uuid)`, `private.import_fortryd_slet_tabel(text)`, `public.red_create_import(text,bigint,jsonb)`,
       `public.red_genaabn_import(uuid)`, `private.bogtekst_import_aaben(uuid)`, `private.bogtekst_kontrol(bigint,uuid[],jsonb)`, `private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)`,
       `private.bogtekst_valg_proev(bigint,uuid[],uuid[],jsonb,uuid[])`, `private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)`, `private.person_purge_laasemaengder(bigint)` og
@@ -1411,26 +1412,26 @@ kræver lokal socket og ryddede `PG*`.
 - [ ] Skriv verify-enheden: triggere, klasser, rettigheder (kun `authenticated` på de fire `red_`-funktioner, intet til `anon`), art-listen, nul rækker i
       `tillaeg_udgivelse`, og for hvert udgivet tillæg: alle egne vielser og skilsmisser har `vaerdi_tekst` og `objekt_id` NULL og en `date_raw`, der er NULL
       eller en ren dato. En opdigtet overtrædelse gør enheden rød.
-- [ ] Prøv i `test-tillaeg-upgrade.sh`, at ingen af de tre blokke indeholder `DROP TRIGGER` på en tabel, der findes i forvejen, og at de sætninger, der låser
+- [x] (Del a, for `tillaeg-kerne`: alt før mærket for den låsende del tager ingen lås på en tabel, der findes, og kun de fire ventede låse kommer derefter.) Prøv i `test-tillaeg-upgrade.sh`, at ingen af de tre blokke indeholder `DROP TRIGGER` på en tabel, der findes i forvejen, og at de sætninger, der låser
       eksisterende tabeller (`CREATE TRIGGER` på `creation_import`, `ALTER TABLE` på `creation_import_godkendelse` og CHECK-listen på
       `creation_import_disposition`), står efter alle funktioner og nye tabeller.
 - [ ] Mål på en kopi, som projektejeren giver adgang til: blokkenes låsetid (højst 1 s for læsere, regnet fra den første sætning, der låser en eksisterende
       tabel, til COMMIT; den lokale tid siger intet om prod, se Global Constraints) og udgivelsens varighed (højst 30 s) med målingen fra
       opgave 8.
-- [ ] Skriv i runbooken, **hvornår** en udgivelse må køre: når ingen redigerer, og aldrig samtidig med en anden prod-ændring. En redaktør, der gemmer imens,
+- [x] Skriv i runbooken, **hvornår** en udgivelse må køre: når ingen redigerer, og aldrig samtidig med en anden prod-ændring. En redaktør, der gemmer imens,
       venter og kan efter ca. 8 s få en fejl; så gemmer hun igen. `TILLAEG_LAAS_OPTAGET` (efter programmets egne nye forsøg):
       DETAIL siger hvilken lås. Er det `P7`, gemmer eller læser nogen ændringsloggen, en sikkerhedskopi kører, eller databasen rydder selv op i tabellen
       (autovacuum). Luk Redaktionen, vent, til kopien eller oprydningen er færdig (se `pg_stat_activity`), og kør samme pakke igen. `TILLAEG_GRUNDLAG_AENDRET`: nyt ark.
-- [ ] Skriv i runbooken, at udgivelsen kræver **frisk statistik**: kør `ANALYZE` på `private.interpretation`, `private.interpretation_promotion`,
+- [x] Skriv i runbooken, at udgivelsen kræver **frisk statistik**: kør `ANALYZE` på `private.interpretation`, `private.interpretation_promotion`,
       `private.source_persona_identity`, `private.creation_import_write`, `private.creation_import_batch`, `public.fact`, `public.assertion`,
       `public.conclusion`, `public.citation`, `public.family` og `public.family_member` efter forslagskørslen og før udgivelsen, uden for udgivelsens
       transaktion. Uden den vælger databasen at læse alle vielser igennem ved hvert bindingstjek (ca. 25 ms pr. kald): 200 vielser tog 17 s mod under 8 s
       med statistik, målt før nøglelæsningen blev hurtigere, og tiden vokser med antallet i anden potens. Udgivelsen kan så ramme tidsgrænsen, mens den
       holder redaktørerne ude.
-- [ ] Skriv i runbooken, hvad man gør ved en **fejlkobling**: fortryd tillægget først, og kør igen med et nyt ark. Retter en redaktør koblingen i Redaktion,
+- [x] Skriv i runbooken, hvad man gør ved en **fejlkobling**: fortryd tillægget først, og kør igen med et nyt ark. Retter en redaktør koblingen i Redaktion,
       har identiteten fået en ny version, og hele tillægget kan ikke længere fortrydes (`INDHOLD_AENDRET`), heller ikke når koblingen sættes tilbage.
 - [ ] Tag stilling til de tre kendte rester i opgave 10 (tabellen under »Slet helt« efter et fortrudt tillæg), **før** den første kilde mærkes som sletbar.
-- [ ] Skriv i runbooken, hvad man gør, når en person i et fortrudt eller genåbnet tillæg er **slettet helt**. Det gamle ark kan ikke bruges:
+- [x] Skriv i runbooken, hvad man gør, når en person i et fortrudt eller genåbnet tillæg er **slettet helt**. Det gamle ark kan ikke bruges:
       `TILLAEG_MAAL_UGYLDIG` med `personer` i DETAIL, eller `IMPORT_SKREVET_DAEKNING_MANGLER`, hvis den slettede kun er taget ud af målet. Intet er skrevet.
       Vejen til et nyt ark: 1) er tillægget fortrudt, så genåbn det (`red_genaabn_import`); er det allerede genåbnet, så gå videre. 2) Lav arket forfra med
       `red_tillaeg_status`, uden den slettede i målets `personer` og i arkets `personer`. 3) Behold hendes forslag i målets `fortolkninger` og i arkets `antal`, og
