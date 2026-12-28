@@ -5736,7 +5736,7 @@ SELECT pg_temp.ts_tjek('en andens persona kan ikke vælges',pg_temp.tr_vaelg(-97
 -- Linjen har posten, men hverken den andens persona, id eller navn.
 SELECT pg_temp.ts_tjek('linjen siger ikke, hvem posten hører til',count(*)=1 AND bool_and(k-'{grund,source_id,side,source_record_id,tabel,pk,kolonne,steder,kan_daekkes}'::text[]='{}'
     AND strpos(k::text,pg_temp.tf_persona(9814)::text)=0 AND strpos(k::text,'-97807')=0 AND NOT EXISTS (SELECT 1 FROM private.bogtekst_personanavne(ARRAY[pg_temp.tf_persona(9814)]) n WHERE strpos(k::text,n.navn)>0)
-    AND (k->>'kan_daekkes')::boolean AND jsonb_array_length(k->'steder')>0),jsonb_agg(k)::text)
+    AND k->>'kolonne'='verbatim_text' AND (k->>'kan_daekkes')::boolean AND jsonb_array_length(k->'steder')>0),jsonb_agg(k)::text)
   FROM jsonb_array_elements(public.red_slet_person_helt_preview(-97809)#>'{bogtekst,kontrol}') k WHERE (k->>'source_record_id')::uuid=pg_temp.tr_post(9814) \g /dev/null
 -- Også uden en profil at slette fra (kun kildetekst) og sammen med et lovligt valg er svaret nej.
 SELECT pg_temp.ts_tjek('uden person',pg_temp.tr_vaelg(NULL,9814)='BOGTEKST_BUNDET',pg_temp.tr_vaelg(NULL,9814)) \g /dev/null
@@ -5753,6 +5753,25 @@ UPDATE private.source_persona_mention SET mention_role='child' WHERE persona_id=
 SELECT pg_temp.ts_tjek('kun nævnt: linjen er kun oplysning',pg_temp.tr_vaelg(-97809,9814)='BOGTEKST_BUNDET' AND count(*)=1
     AND bool_and(k-'{grund,source_id,side,source_record_id,kan_daekkes}'::text[]='{}' AND k->'kan_daekkes'='false'),jsonb_agg(k)::text)
   FROM jsonb_array_elements(public.red_slet_person_helt_preview(-97809)#>'{bogtekst,kontrol}') k WHERE k->>'grund'='anden_profil' AND (k->>'source_record_id')::uuid=pg_temp.tr_post(9814) \g /dev/null
+-- Hendes navn står kun i en fortolkning. Kopien af navnet er ikke en linje for sig, når personaen har sin.
+UPDATE public.person SET visning_navn='Fjerbold Kattehale' WHERE id=-97809;
+UPDATE private.interpretation SET predicate='person.name',value='"Fjerbold Kattehale"' WHERE id=(SELECT min(id::text)::uuid FROM private.interpretation WHERE source_persona_id=pg_temp.tf_persona(9814));
+SELECT pg_temp.ts_tjek('navnet kun i en fortolkning: én linje',string_agg(k->>'grund',',')='anden_profil',jsonb_agg(k)::text)
+  FROM jsonb_array_elements(public.red_slet_person_helt_preview(-97809)#>'{bogtekst,kontrol}') k WHERE k->>'grund'<>'navn_ikke_soegt' \g /dev/null
+ROLLBACK TO naevnt;
+-- Spørges listen uden personens egne personaer, er hendes egen post ubundet og ikke en andens.
+UPDATE public.person SET visning_navn=(SELECT visning_navn FROM public.person WHERE id=-97809) WHERE id=-97807;
+SELECT pg_temp.ts_tjek('hendes egen er ikke en andens',string_agg(k->>'grund',',')='ubundet_person',string_agg(k->>'grund',','))
+  FROM jsonb_array_elements(private.bogtekst_kontrol(-97807,'{}','[]')) k WHERE (k->>'source_record_id')::uuid=pg_temp.tr_post(9814) \g /dev/null
+-- Er navnet for almindeligt, tæller hver post for sig, hvad enten den er ubundet eller en andens.
+UPDATE public.person SET visning_navn=split_part(visning_navn,' ',1)||' Kattehale' WHERE id=-97809;
+SELECT k->'antal' AS tr_1 FROM jsonb_array_elements(public.red_slet_person_helt_preview(-97809)#>'{bogtekst,kontrol}') k WHERE k->>'grund'='navn_for_almindeligt' AND k->>'source_id'='-990061' \gset
+SELECT cardinality(private.tillaeg_andres_personaer(-97809,ARRAY(SELECT id FROM private.source_persona WHERE source_id=-990061))) AS tr_2 \gset
+UPDATE private.creation_import_disposition SET person_id=NULL WHERE art='identitet';
+DELETE FROM private.creation_import_fortrydelse_raekke WHERE tabel='private.source_persona_identity';
+SELECT pg_temp.ts_tjek('antallet er det samme',:tr_2>1 AND private.tillaeg_andres_personaer(-97809,ARRAY(SELECT id FROM private.source_persona WHERE source_id=-990061))='{}'
+  AND count(*)=1 AND bool_and(k->'antal'=:'tr_1'::jsonb),concat_ws(' ',:'tr_1',:tr_2,jsonb_agg(k))) FROM jsonb_array_elements(public.red_slet_person_helt_preview(-97809)#>'{bogtekst,kontrol}') k
+  WHERE k->>'grund'='navn_for_almindeligt' AND k->>'source_id'='-990061' \g /dev/null
 ROLLBACK TO naevnt;
 -- Findes den første ikke længere, er der ingen profil at slette teksten gennem, og personaen er ubundet som før.
 DELETE FROM public.person WHERE id=-97807;
