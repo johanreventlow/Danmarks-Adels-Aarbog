@@ -365,8 +365,11 @@ test_that("udskriften bærer kun kode, element og SQLSTATE; teksten står kun i 
 })
 
 test_that("R's egne advarsler, beskeder og fejl i fejlhåndteringen lækker intet, og kan filen ikke skrives, står det dér", {
-  ud <- capture.output(type = "message", ud2 <- capture.output(p <- tt_program(function() { warning(tt_navn); message(tt_navn); as.integer(tt_navn); list(status = "prøvet") })))
-  expect_identical(p$kode, 0L); expect_no_match(paste(c(ud, ud2, p$ud), collapse = " "), "Ottilia")
+  # testthat fanger selv advarsler og beskeder, så de samles her: intet må nå ud af programmet. RPostgres sender også serverens NOTICE og WARNING den vej.
+  sluppet <- character()
+  gem <- function(b) { sluppet <<- c(sluppet, conditionMessage(b)); tryInvokeRestart("muffleWarning"); tryInvokeRestart("muffleMessage") }
+  p <- withCallingHandlers(tt_program(function() { warning(tt_navn); message(tt_navn); as.integer(tt_navn); list(status = "prøvet") }), warning = gem, message = gem)
+  expect_identical(p$kode, 0L); expect_identical(sluppet, character()); expect_no_match(p$ud, "Ottilia")
   p <- tt_program(function() stop(tt_navn), mappe = file.path(tempdir(), "findes-ikke"))
   expect_match(p$ud, "^STOP TILLAEG_UKENDT_FEJL: SQLSTATE ukendt: fejlens tekst kunne ikke gemmes$")
   # Svaret selv: en tekst eller en nøgle fra basen, der ikke er et tabelnavn, id eller en sum, vises ikke.

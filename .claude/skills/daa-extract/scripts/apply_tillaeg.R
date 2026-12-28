@@ -318,7 +318,7 @@ tillaeg_forbindelse <- function(script_dir, forventet_maal, lokal_kopi, miljoe =
   function() {
     con <- DBI::dbConnect(RPostgres::Postgres(), dbname = miljoe("PGDATABASE"), host = miljoe("PGHOST"), port = miljoe("PGPORT"), user = miljoe("PGUSER"), password = miljoe("PGPASSWORD"))
     tryCatch({
-      # Serverens beskeder går uden om R direkte til terminalen og kan citere rækker. Oversættelse (jit) af tællingens forespørgsel koster mere, end den giver.
+      # Serverens beskeder kan citere rækker. tillaeg_hovedprogram dæmper dem også; her bliver de slet ikke sendt. Oversættelse (jit) af tællingens forespørgsel koster mere, end den giver.
       DBI::dbExecute(con, "SET client_min_messages=error; SET jit=off", immediate = TRUE)
       if (lokal_kopi) DBI::dbExecute(con, vagt, immediate = TRUE)
       svar <- jsonlite::fromJSON(DBI::dbGetQuery(con, maal_sql, immediate = TRUE)[[1L]], simplifyVector = FALSE)

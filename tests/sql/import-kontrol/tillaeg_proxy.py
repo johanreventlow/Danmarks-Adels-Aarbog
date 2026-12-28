@@ -13,6 +13,7 @@ Regler (JSON-liste): {"naar": <regex mod sætningen>, "nr": <hvilken forekomst, 
   sov           sætningen venter `sek` sekunder
   sql           `sql` køres i en anden forbindelse, før sætningen sendes; {pid} er programmets forbindelse. Svaret står i `svar`, fejl i `fejl`
   ret           `fra` skiftes ud med `til` i en enkel sætning (fx en kortere tidsgrænse, end programmet beder om)
+  sent          klienten mister forbindelsen med det samme, men serveren får først sætningen efter `sek` sekunder og udfører den så
   luk_doeren    som tab_svar, og nye forbindelser afvises derefter
 """
 from __future__ import annotations
@@ -153,6 +154,12 @@ class Forbindelse:
                 hoved = b"Q" + struct.pack("!I", len(krop) + 4)
             elif handling == "draeb_foer":
                 self.p.psql(f"SELECT pg_terminate_backend({self.pid},5000)")
+            elif handling == "sent":
+                tab = handling
+                self.klient.shutdown(socket.SHUT_RDWR)
+                time.sleep(regel["sek"])
+                # Klienten forbereder også COMMIT først; resten af dens beskeder kommer aldrig, så sætningen sendes her som en enkel.
+                hoved, krop = b"Q" + struct.pack("!I", len(sql) + 5), sql + b"\0"
             elif handling in ("tab_svar", "luk_doeren"):
                 tab = handling
             # Et forberedt kald udføres først ved Execute, og svaret kommer efter Sync; en enkel sætning er sin egen Execute og Sync.

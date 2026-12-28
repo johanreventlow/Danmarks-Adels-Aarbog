@@ -179,12 +179,14 @@ def proeve_som_authenticated():
 
 
 def proeve_forbindelse_afbrudt():
-    """Serverens proces dræbes før U1, mellem U1 og U2 og før COMMIT; efter COMMIT forsvinder svaret. Status læses rigtigt i alle fire."""
+    """Serverens proces dræbes før U1, mellem U1 og U2 og før COMMIT; efter COMMIT forsvinder svaret. Status læses rigtigt i alle tilfælde,
+    også når serveren først får COMMIT, efter at programmet har mistet forbindelsen: så skal opslaget vente på den gamle transaktion."""
     for sted, regel, udfald in (
             ("før U1", {"naar": "red_apply_reimport_tillaeg", "handling": "draeb_foer"}, "intet"),
             ("mellem U1 og U2", {"naar": "red_import_skrevet", "handling": "draeb_foer"}, "intet"),
             ("før COMMIT", {"naar": "^COMMIT$", "handling": "draeb_foer"}, "intet"),
             ("efter COMMIT", {"naar": "^COMMIT$", "handling": "tab_svar"}, "udført"),
+            ("COMMIT når sent frem", {"naar": "^COMMIT$", "handling": "sent", "sek": 6}, "udført"),
             ("i låsekaldet", {"naar": "red_tillaeg_laas", "handling": "tab_svar"}, "intet")):
         p = Proeve()
         klar, foer = p.autoriser(p.pakke()), aftryk()
