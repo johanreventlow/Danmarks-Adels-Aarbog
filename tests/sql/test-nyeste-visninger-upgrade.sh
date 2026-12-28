@@ -122,8 +122,10 @@ SELECT md5('i'||k||'/'||v)::uuid,md5('n'||k)::uuid,v,-987655995,md5('p'||(k%500)
 INSERT INTO private.interpretation_party(interpretation_key,party_role,version,source_persona_id,origin,origin_ref)
 SELECT md5('n'||k)::uuid,r,v,md5('p'||(k%500))::uuid,'relation_persona',md5('r')::uuid
   FROM generate_series(1,6000) k CROSS JOIN LATERAL generate_series(1,1+k%2) v CROSS JOIN (VALUES ('principal'),('child')) x(r);
+INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+SELECT md5('i'||k||'/1')::uuid,md5('o'||(k%2000))::uuid,'supporting',1 FROM generate_series(1,6000) k;
 SET LOCAL session_replication_role=origin;
-ANALYZE private.interpretation; ANALYZE private.interpretation_party;
+ANALYZE private.interpretation; ANALYZE private.interpretation_party; ANALYZE private.interpretation_observation;
 DO $t$
 DECLARE v_n bigint; v_l text; v_plan text:='';
 BEGIN
@@ -133,14 +135,15 @@ BEGIN
   IF v_n<>0 OR (SELECT count(*) FROM private.interpretation_party_current WHERE origin_ref=md5('r')::uuid)<>12000 THEN RAISE EXCEPTION 'VERSIONER_PARTER: %',v_n; END IF;
   FOR v_l IN EXECUTE $q$EXPLAIN SELECT * FROM private.interpretation_current WHERE source_persona_id=md5('p7')::uuid$q$ LOOP v_plan:=v_plan||v_l||E'\n'; END LOOP;
   FOR v_l IN EXECUTE $q$EXPLAIN SELECT * FROM private.interpretation_party_current WHERE source_persona_id=md5('p7')::uuid$q$ LOOP v_plan:=v_plan||v_l||E'\n'; END LOOP;
-  IF v_plan !~ 'ix_interpretation_source_persona' OR v_plan !~ 'ix_interpretation_party_source_persona' THEN RAISE EXCEPTION E'VERSIONER_INDEKS:\n%',v_plan; END IF;
+  FOR v_l IN EXECUTE $q$EXPLAIN SELECT * FROM private.interpretation_observation WHERE observation_id=md5('o7')::uuid$q$ LOOP v_plan:=v_plan||v_l||E'\n'; END LOOP;
+  IF v_plan !~ 'ix_interpretation_observation_observation' OR v_plan !~ 'ix_interpretation_source_persona' OR v_plan !~ 'ix_interpretation_party_source_persona' THEN RAISE EXCEPTION E'VERSIONER_INDEKS:\n%',v_plan; END IF;
 END $t$;
 \i :enhed
 ROLLBACK;
 SELECT 'VERSIONER_OK';
 SQL
 p "$dbp" -At -v enhed="$tmp/v-unit.sql" -f "$tmp/versioner.sql" 2>&1 | grep -qx VERSIONER_OK || { p "$dbp" -At -v enhed="$tmp/v-unit.sql" -f "$tmp/versioner.sql" 2>&1 | tail -8 >&2; fail "rækkerne eller indekset passer ikke på de opdigtede versioner"; }
-echo "OK 4b samme rækker på 6.000 opdigtede oplysninger i op til tre versioner, og opslag på én persona bruger indekset"
+echo "OK 4b samme rækker på 6.000 opdigtede oplysninger i op til tre versioner, og opslag på én persona eller ét tekststykke bruger indekserne"
 
 # 5) Tilbagerulningen: kræver én transaktion, giver prods katalog tilbage, kan ikke køres to gange, og blokken kan lægges på igen.
 afvis NYESTE_FORTRYD_TRANSAKTION p "$dbp" -f "$FORTRYD"

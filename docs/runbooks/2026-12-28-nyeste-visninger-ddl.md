@@ -13,9 +13,9 @@ ny bog. Opslaget, der finder familierne, var stadig langsomt med de nye visninge
 former, hver gang den kører. De to funktioners kroppe er uændrede, og familieopslaget
 gav byte for byte det samme svar før og efter. Ingen data, rettigheder eller politikker ændres.
 
-**Låse:** de tre tabeller kan ikke skrives, og de to visninger ikke læses, fra blokkens start til den er gemt (33-36 ms på en kopi; prod kan være langt
+**Låse:** de tre tabeller kan ikke skrives, og de to visninger ikke læses, fra blokkens start til den er gemt (33-36 ms på en kopi, før det tredje indeks kom til; generalprøven måler den endelige tid; prod kan være langt
 langsommere). Personsider læser den ene visning og venter imens. Opnås låsen ikke på 2 sekunder, stopper scriptet, og intet er ændret. Ingen må
-gemme i Redaktionen, mens blokken kører: blokken og en samtidig handling kan låse hinanden fast, og så afbryder databasen den ene af dem.
+gemme i Redaktionen eller fortryde en import, mens blokken kører: blokken og en samtidig handling kan låse hinanden fast, og så afbryder databasen den ene af dem.
 
 Kræver projektejerens ja, og at ingen import er forberedt eller delvist skrevet.
 

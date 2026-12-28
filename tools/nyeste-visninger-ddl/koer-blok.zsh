@@ -32,7 +32,7 @@ zmodload zsh/datetime
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_BLOK=886e17c131d544e2b653b40e9a3a015d652ed7f05227e36f3c424ab3f4a6cc94
 SHA_FOER=0af1d6adc4af3d450593dbd378c8824c1191ad92da5ccc9fc1d72bb85327a450
-SHA_FORTRYD=394d0df272022d86663c240500d30e48e8366c7cb027779c8d7d1b583e5c82af
+SHA_FORTRYD=2fcf3c4b6ae36cedb3b0893d69e4b7c4c9b337ad73173069a35a5077f23110ad
 SHA_ENHED=4eed9f07554cbf6df319bb5750449642ce397726dfa47a24bcfcdd4495e50491
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
@@ -227,7 +227,7 @@ laeg_paa() {  # <navn>: før-kontrollen, blokken og verify-enheden i én transak
 rul_tilbage() {  # <navn>: tilbagerulningen, og at de gamle visninger er på plads, i én transaktion
   slut_tid fortryd
   transaktion $1 "${START_TID[@]}" -f $T/fortryd.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" \
-    -c "SELECT 'OK vaek: visningerne fra før er på plads' WHERE (SELECT count(*) FROM pg_class c WHERE c.oid IN (to_regclass('private.interpretation_current'),to_regclass('private.interpretation_party_current')) AND c.reloptions=ARRAY['security_invoker=true'] AND pg_get_viewdef(c.oid) ~ 'SELECT DISTINCT ON') = 2"
+    -c "SELECT 'OK vaek: visningerne fra før er på plads' WHERE (SELECT count(*) FROM pg_class c WHERE c.oid IN (to_regclass('private.interpretation_current'),to_regclass('private.interpretation_party_current')) AND c.reloptions=ARRAY['security_invoker=true'] AND pg_get_viewdef(c.oid) ~ 'SELECT DISTINCT ON') = 2 AND (SELECT p.prorows FROM pg_proc p WHERE p.oid = to_regprocedure('private.relation_marriage_ordinals(uuid)')) = 1000 AND (SELECT p.proconfig FROM pg_proc p WHERE p.oid = to_regprocedure('private.foraelder_vielser(uuid,uuid,text)')) = ARRAY['search_path=pg_catalog, private']"
   grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop NYESTE_OK_MANGLER "visningerne fra før er ikke på plads efter $1"
 }
 

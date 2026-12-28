@@ -1,5 +1,6 @@
 -- FORTRYD DDL-blokken `nyeste-visninger` (db-migrations.sql): de to visninger får formen fra før, de tre indekser fjernes, og de to funktioners planlægningshint nulstilles. Rører ingen data.
--- Kørsel: ÉN transaktion (psql -X -1), kun efter projektejerens ja. Bagefter er verify-enheden `nyeste-visninger` RØD.
+-- Kørsel: ÉN transaktion (psql -X -1), kun efter projektejerens ja. Bagefter er verify-enhederne `nyeste-visninger` og `klassisk-import`
+-- (den låser den ene funktions indstillinger) RØDE.
 -- Afprøvet af tests/sql/test-nyeste-visninger-upgrade.sh.
 -- Fail-closed (ERRCODE 55000, intet ændret): NYESTE_FORTRYD_TRANSAKTION (ikke én transaktion) · NYESTE_FORTRYD_TILSTAND (blokken er ikke i basen).
 SET LOCAL nyeste.ddl_fortryd = 'i_transaktion';
@@ -11,7 +12,10 @@ BEGIN
   IF (SELECT count(*) FROM pg_class c WHERE c.oid IN (to_regclass('private.interpretation_current'),to_regclass('private.interpretation_party_current')) AND c.relkind='v'
         AND c.reloptions=ARRAY['security_invoker=true'] AND pg_get_viewdef(c.oid) !~ 'SELECT DISTINCT ON') <> 2
      OR (SELECT count(*) FROM pg_class WHERE oid IN (to_regclass('private.ix_interpretation_source_persona'),to_regclass('private.ix_interpretation_party_source_persona'),
-           to_regclass('private.ix_interpretation_observation_observation'))) <> 3 THEN
+           to_regclass('private.ix_interpretation_observation_observation'))) <> 3
+     OR (SELECT p.prorows FROM pg_proc p WHERE p.oid=to_regprocedure('private.relation_marriage_ordinals(uuid)')) IS DISTINCT FROM 2::real
+     OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid=to_regprocedure('private.foraelder_vielser(uuid,uuid,text)'))
+        IS DISTINCT FROM ARRAY['search_path=pg_catalog, private','join_collapse_limit=20','from_collapse_limit=20'] THEN
     RAISE EXCEPTION 'NYESTE_FORTRYD_TILSTAND: blokken nyeste-visninger er ikke i basen (eller er allerede fortrudt) — intet ændret' USING ERRCODE = '55000';
   END IF;
 END
