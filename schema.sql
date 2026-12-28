@@ -32265,13 +32265,14 @@ RETURNS TABLE(art text, source_id bigint, id uuid) LANGUAGE sql STABLE SECURITY 
 $bogtekst_omfang$;
 
 -- Nøglerne på et element i en import: det efter kolon i element_id (i et tillæg efter trinnet) og de poster, personaer, fortolkninger og observationer, det handler
--- om. Et element om en familie hører til begge ægtefæller og til de børn, det nævner.
+-- om. Et element om en familie hører til begge ægtefæller og til de børn, det nævner; en vielse fra et tillæg nævner den anden part i sit bevis.
 CREATE OR REPLACE FUNCTION private.bogtekst_element_noegler(p_element_id text, p_v jsonb)
 RETURNS text[] LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_element_noegler$
   SELECT coalesce(array_agg(DISTINCT x) FILTER (WHERE x<>''),'{}') FROM (
     SELECT coalesce((private.tillaeg_element_led(p_element_id))[2],substr(p_element_id,strpos(p_element_id,':')+1))
     UNION ALL SELECT p_v->>k FROM unnest(ARRAY['noegle','source_record_key','record_key','persona_key','source_persona_id','interpretation_key','observation_id','clause_observation_id',
         'principal_persona_key','foraelder_persona_key','aegtefaelle_persona_key']) k
+    UNION ALL SELECT p_v#>>'{bevis,persona_id}'
     UNION ALL SELECT b.value->>k FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_v->'born')='array' THEN p_v->'born' END) b CROSS JOIN unnest(ARRAY['record_key','persona_key']) k) n(x)
 $bogtekst_element_noegler$;
 
@@ -44812,6 +44813,8 @@ DECLARE
   v_aegtefaelle bigint;
   v_familietilstand jsonb;
   v_familier bigint[];
+  v_persongruppe bigint[];
+  v_aegtefaellegruppe bigint[];
   v_post uuid[];
   v_disposition text;
   v_raw text;
@@ -44848,8 +44851,9 @@ BEGIN
        CASE v_parbevis->>'art'
          WHEN 'persona' THEN v_parbevis-ARRAY['art','persona_id'] IS DISTINCT FROM '{}'
            OR (jsonb_typeof(v_parbevis->'persona_id')='string' AND v_parbevis->>'persona_id' ~ v_uuid) IS NOT TRUE
-         WHEN 'familiebinding' THEN v_parbevis-ARRAY['art','promotion_id'] IS DISTINCT FROM '{}'
+         WHEN 'familiebinding' THEN v_parbevis-ARRAY['art','promotion_id','persona_id'] IS DISTINCT FROM '{}'
            OR (jsonb_typeof(v_parbevis->'promotion_id')='string' AND v_parbevis->>'promotion_id' ~ v_uuid) IS NOT TRUE
+           OR (jsonb_typeof(v_parbevis->'persona_id')='string' AND v_parbevis->>'persona_id' ~ v_uuid) IS NOT TRUE
          ELSE true END
        ELSE true END)
      OR (CASE jsonb_typeof(v_dato)
@@ -44950,9 +44954,10 @@ BEGIN
         SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_grundlag
           AND w.tabel='private.interpretation_promotion' AND w.pk=jsonb_build_object('id',p.id) AND w.op='INSERT'
       );
+    -- Pakken nævner altid den anden parts persona: kun gennem den dækkes datoen i den gemte godkendelse, når den part slettes (bogtekst_element_noegler).
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_familietilstand->'parties') x WHERE x->'canonical_person_id'=to_jsonb(v_person)) THEN
       SELECT (x->>'canonical_person_id')::bigint INTO v_aegtefaelle FROM jsonb_array_elements(v_familietilstand->'parties') x
-      WHERE x->'canonical_person_id' IS DISTINCT FROM to_jsonb(v_person);
+      WHERE x->'canonical_person_id' IS DISTINCT FROM to_jsonb(v_person) AND x->'source_persona_id'=v_parbevis->'persona_id';
     END IF;
   END IF;
   IF v_aegtefaelle IS NULL OR v_aegtefaelle IS NOT DISTINCT FROM v_person THEN RAISE EXCEPTION 'TILLAEG_VIELSE_FAMILIE'; END IF;
@@ -44978,7 +44983,15 @@ BEGIN
     AND r.status='active' AND r.rule_mode='family_event' AND r.target_type='assertion'
     AND r.value_kind='date_span' AND r.expected_fact_type=v_faktatype;
   IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_VIELSE_REGEL'; END IF;
-  IF EXISTS (SELECT 1 FROM public.fact f WHERE f.subjekt_type='family' AND f.subjekt_id=v_familie AND f.faktatype=v_faktatype) THEN
+  -- En dublet (samme_som) er den samme person: står hændelsen på en familie mellem de to parters grupper, er den skrevet i forvejen.
+  v_persongruppe:=ARRAY(SELECT g.pid FROM public._samme_som_gruppe(v_person) g);
+  v_aegtefaellegruppe:=ARRAY(SELECT g.pid FROM public._samme_som_gruppe(v_aegtefaelle) g);
+  IF EXISTS (
+    SELECT 1 FROM public.family_member a
+    JOIN public.family_member b ON b.family_id=a.family_id AND b.rolle='partner' AND b.person_id=ANY(v_aegtefaellegruppe)
+    JOIN public.fact f ON f.subjekt_type='family' AND f.subjekt_id=a.family_id AND f.faktatype=v_faktatype
+    WHERE a.rolle='partner' AND a.person_id=ANY(v_persongruppe)
+  ) THEN
     RAISE EXCEPTION 'TILLAEG_FAKTUM_FINDES';
   END IF;
   IF v_dato='null' AND v_sted IS NULL THEN RAISE EXCEPTION 'TILLAEG_VIELSE_TOM'; END IF;
