@@ -45,5 +45,5 @@ createdb -T "${name}_to" "${name}_ingen"
 q "${name}_ingen" -c "$luk'pp-lille'" -c "DELETE FROM public.program_proeve WHERE navn<>'to-ingen'"
 q "${name}_to" -c "DELETE FROM public.program_proeve WHERE navn<>'pp-lille'"
 python3 tests/sql/import-kontrol/tillaeg_to_sessioner.py "$name" "$tmp" "${@:2}" || fail "en prøve er rød; de røde cellers baser ${name}_c_* er bevaret"
-for b in to_udgivet ingen_udgivet ingen to; do dropdb --if-exists "${name}_$b"; done
+for b in to_udgiv to_fortryd ingen_udgiv ingen_fortryd ingen to; do dropdb --if-exists "${name}_$b"; done
 echo "OK test-tillaeg-to-sessioner"

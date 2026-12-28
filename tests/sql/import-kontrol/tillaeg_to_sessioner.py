@@ -12,12 +12,14 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import traceback
+from collections import Counter
 from pathlib import Path
 
 ROD = Path(__file__).resolve().parents[3]
@@ -179,13 +181,20 @@ class Proxy(tillaeg_proxy.Proxy):
 ROLLEPROEVE = ("SET jit=off; DO $r$ BEGIN IF current_user<>'authenticated' OR (SELECT rolsuper FROM pg_roles WHERE rolname=current_user) THEN "
                "RAISE EXCEPTION 'PROEVE_FORKERT_ROLLE'; END IF; END $r$")
 BYG = threading.Lock()
+KLAR = {}   # (skabelon, formål): mappen med den pakke, der er autoriseret i skabelonen <skabelon>_<formål>
 
 
 class Celle:
-    """En base, et tillæg, programmet bag en proxy, redaktøren og styringen."""
+    """En base, et tillæg, programmet bag en proxy, redaktøren og styringen.
 
-    def __init__(self, navn, skabelon, laas=None):
-        self.navn, self.base, self.note = navn, f"{PRAEFIKS}_c_{navn}", []
+    Med `formaal` er basen en kopi af skabelonen, hvor pakken er bygget, autoriseret og for en fortrydelse også prøvekørt én gang for alle. En autorisation
+    gælder én base ved navn og i 10 minutter fra udstedelsen. Kopien får derfor sit eget navn skrevet ind og en ny frist på en time, så en langsom maskine
+    aldrig prøver en udløbet. Resten af autorisationen er, som den blev udstedt. Uden `formaal` skal cellen selv kalde klargoer()."""
+
+    def __init__(self, navn, skabelon, laas=None, formaal=None):
+        self.navn, self.base, self.note, noegle = navn, f"{PRAEFIKS}_c_{navn}", [], (skabelon, formaal)
+        if formaal:
+            skabelon += "_" + formaal
         with BYG:
             subprocess.run(["createdb", "-T", f"{PRAEFIKS}_{skabelon}", self.base], env=E, check=True, capture_output=True)
         self.mappe = Path(tempfile.mkdtemp(prefix="c", dir=TMP))
@@ -194,10 +203,15 @@ class Celle:
         (self.mappe / "ark.json").write_text(ark)
         self.kald = {l.split("|", 1)[0]: json.loads(l.split("|", 1)[1]) for l in psql(self.base, "SELECT celle||'|'||to_jsonb(k) FROM public.to_sessioner_kald k").splitlines()}
         (self.mappe / "maal.json").write_text(subprocess.run(["psql", "-X", "-At", "-d", self.base, "-f", str(S / "maal.sql")], env=E, capture_output=True, text=True, check=True).stdout)
-        # Den udgivne skabelon er en kopi af en base, der allerede har den bevidste fejl.
-        for fra, til in ([] if skabelon.endswith("_udgivet") else MUTATION) + (laas or []):
+        # De klargjorte skabeloner er kopier af en base, der allerede har den bevidste fejl.
+        for fra, til in ([] if formaal else MUTATION) + (laas or []):
             self.ret_laas(fra, til)
         self.styring, self.sessioner, self.prog, self.proxy, self.ud, self.nr = Styring(self.base), [], None, None, [], 0
+        if formaal:
+            self.formaal = formaal
+            self.klar = Path(shutil.copytree(KLAR[noegle], self.mappe / "klar")) / "klar.json"
+            psql(self.base, "UPDATE private.reimport_authorization SET expires_at=clock_timestamp()+interval '1 hour',database_identity="
+                 "(database_identity::jsonb||jsonb_build_object('database_name',current_database()))::text WHERE status='issued'")
 
     def ret_laas(self, fra, til):
         if fra == ALLE:
@@ -205,16 +219,16 @@ class Celle:
             return
         psql(self.base, f"SELECT daa_teststop.ret('public.red_tillaeg_laas',$fra${fra}$fra$,$til${til}$til$)")
 
-    def redaktoer(self, celle, stop="", navn="redaktoer"):
-        """Redaktørens forbindelse, efter at hun har hentet den sum, kaldet kræver, i sin egen forbindelse."""
+    def redaktoer(self, celle, stop="", navn="redaktoer", kold=False):
+        """Redaktørens forbindelse, efter at hun har hentet den sum, kaldet kræver, i sin egen forbindelse. `kold`: kaldet bliver forbindelsens første."""
         s = Session(self.base, navn, stop)
         self.sessioner.append(s)
         if self.kald.get(celle, {}).get("foer"):
             kode, _, tekst = s.koer(self.kald[celle]["foer"] + " \\gset")
             kraev(kode == "00000", f"{navn}: {tekst}")
-        if celle == "K4":
-            # En ny forbindelse åbner change_set, allerede når funktionens variabel af den type oprettes, og ville vente på P7 før P1a. API'ets forbindelser
-            # genbruges, så funktionen er kaldt før; et kald med et ukendt sæt gør forbindelsen til en af dem.
+        if celle == "K4" and not kold:
+            # En ny forbindelse åbner change_set, allerede når funktionens variabel af den type oprettes, og venter på P7 før P1a (cellen k4_kold_under).
+            # API'ets forbindelser genbruges, så funktionen er som regel kaldt før; et kald med et ukendt sæt gør forbindelsen til en af dem.
             kode, _, tekst = s.koer("BEGIN; SELECT public.red_fortryd_change_set(-1);")
             kraev("findes ikke" in tekst and s.koer("ROLLBACK;")[0] == "00000", tekst)
         return s
@@ -249,7 +263,7 @@ class Celle:
                                 env=E | {"PGDATABASE": self.base, "PGHOST": vaert or VAERT, "DAA_REIMPORT_ACTOR_ID": AKTOER, "PGAPPNAME": "program"} | (miljoe or {}))
 
     def klargoer(self, formaal="udgiv"):
-        """Den endelige pakke. Kun basens ejer kan udstede autorisationer; fortrydelsens sum kommer fra dens egen prøvekørsel."""
+        """Den endelige pakke, bygget i cellens egen base. Kun basens ejer kan udstede autorisationer; fortrydelsens sum kommer fra dens egen prøvekørsel."""
         self.formaal, preview = formaal, None
         if formaal == "fortryd":
             p = self._start(self.pakke("fortryd"), "--dry-run", "--fortryd")
@@ -341,7 +355,7 @@ class Celle:
 
 # --- cellerne ---------------------------------------------------------------------------------------------------------
 # Låsekaldets værn på 300 ms ville skjule en glemt NOWAIT: programmet ville vente kort og alligevel svare OPTAGET. I cellerne, hvor redaktøren er først,
-# er værnet derfor hævet i testkopien, så enhver ventetid efter P0 ses. I »under«-cellerne, tabellaase og fortrydelse er låsekaldet uændret.
+# er værnet derfor hævet i testkopien, så enhver ventetid efter P0 ses. I »under«-cellerne og fortrydelserne er låsekaldet uændret.
 UDEN_VAERN = [("PERFORM set_config('lock_timeout','300ms',true);", "PERFORM set_config('lock_timeout','20s',true);")]
 PORT2 = {"naar": "red_tillaeg_laas", "nr": 2, "handling": "sql", "sql": "SELECT daa_teststop.port('port_forsoeg2')"}
 EFTER = {"efter_laas": True, "naar": "^$", "handling": "sql", "sql": "SELECT daa_teststop.port('port_laas')"}
@@ -367,7 +381,7 @@ FOERST = {
 # navn: (kald, låsen hun venter på, hendes egne tilladte udfald, når programmet slipper)
 UNDER = {
     "k1_under": ("K1", "P7", {""}), "k2_under": ("K2", "P1a", {""}), "k3_under": ("K3", "række", {"", "PAASTAND_DRIFT"}),
-    "k4_under": ("K4", "P1a", {""}), "k5_under": ("K5", "P2", {""}),
+    "k4_under": ("K4", "P1a", {""}), "k4_kold_under": ("K4", "P7", {""}), "k5_under": ("K5", "P2", {""}),
     "slet_under": ("slet", "P1a", {"PURGE_LOCKSET_DRIFT", "PURGE_PREVIEW_AENDRET"}),
     "kildetekst_under": ("kildetekst", "P0", {"BOGTEKST_PREVIEW_AENDRET"}),
 }
@@ -410,11 +424,11 @@ def naeste(c, ventet, foer):
 
 def celle_foerst(navn, laas=UDEN_VAERN):
     kald, stop, trin, slutning = FOERST[navn]
-    c = Celle(navn, "to", laas)
+    c = Celle(navn, "to", laas, None if navn == "slet_foerst" else "udgiv")
     yield c
-    if navn == "slet_foerst":
+    if navn == "slet_foerst":   # cellen ændrer selv grundlaget og skal have sin egen pakke
         psql(c.base, "SET session_replication_role=replica; DELETE FROM public.person_external_id WHERE person_id=-98001")
-    c.klargoer()
+        c.klargoer()
     c.styring.luk_port("port_forsoeg2", *([stop] if stop else []))
     r = c.redaktoer(kald, stop)
     foer = c.aftryk()
@@ -450,9 +464,8 @@ def celle_foerst(navn, laas=UDEN_VAERN):
 
 def celle_k3_ventet():
     """Hun holder rækken og har ventet 0,8 s på P7, som udgivelsen lige har fået, når udgivelsen når til rækken."""
-    c = Celle("k3_ventet", "to", UDEN_VAERN)
+    c = Celle("k3_ventet", "to", UDEN_VAERN, "udgiv")
     yield c
-    c.klargoer()
     c.styring.luk_port("port_forsoeg2", "ret_raekker", "laas_p7")
     r = c.redaktoer("K3", "ret_raekker")
     foer = c.aftryk()
@@ -474,9 +487,8 @@ def celle_k3_ventet():
 
 
 def celle_tre_parter():
-    c = Celle("tre_parter", "to", UDEN_VAERN)
+    c = Celle("tre_parter", "to", UDEN_VAERN, "udgiv")
     yield c
-    c.klargoer()
     c.styring.luk_port("port_forsoeg2", "change_set_efter", "tre_parter")
     r, i = c.redaktoer("flyt", "change_set_efter"), c.redaktoer("", "tre_parter", "anden import")
     foer = c.aftryk()
@@ -507,9 +519,8 @@ def celle_tre_parter():
 def celle_kildetekst_foerst():
     """Udgivelsen venter på P0, til sletningen er gemt, og går så videre på det, der står i basen. Sletningen har dækket både forslaget og summen af det i
     den udstedte autorisation, så udgivelsen stopper ved autorisationen, før accept prøver værdiens sum."""
-    c = Celle("kildetekst_foerst", "ingen", UDEN_VAERN)
+    c = Celle("kildetekst_foerst", "ingen", UDEN_VAERN, "udgiv")
     yield c
-    c.klargoer()
     r = c.redaktoer("kildetekst")
     kode, _, tekst = r.koer(f"BEGIN; {c.kald['kildetekst']['sql']};")
     kraev(kode == "00000", f"redaktøren: {tekst}")
@@ -526,6 +537,41 @@ def celle_kildetekst_foerst():
     c.note.append(f"udgivelsen ventede {sek:.2f} s på P0; {stopkode(ud)}")
 
 
+def celle_grundlag_raekke():
+    """En anden forbindelse er ved at ændre den import, tillægget bygger på. Udgivelsen svarer straks OPTAGET P1 og går igennem, når den er færdig."""
+    c = Celle("grundlag_raekke", "ingen", UDEN_VAERN, "udgiv")
+    yield c
+    c.styring.luk_port("port_forsoeg2")
+    h = Session(c.base, "holder", redaktoer=False)
+    c.sessioner.append(h)
+    foer = c.aftryk()
+    kode, linjer, tekst = h.koer("BEGIN; SELECT import_key FROM private.creation_import g WHERE g.import_key=(SELECT private.import_tillaeg_config(import_id)->>'grundlag' "
+                                 "FROM public.program_proeve) FOR NO KEY UPDATE;")
+    kraev(kode == "00000" and linjer == ["person-970"], f"grundlagets række: {kode} {linjer} {tekst}")
+    c.start([PORT2])
+    optaget(c, lambda: h.send("COMMIT;"), "P1", foer)
+    h.koer("COMMIT;")
+    naeste(c, "publiceret", foer)
+
+
+def celle_grundlag_p0():
+    """En anden import arbejder med grundlagets profil. Udgivelsen venter på P0 og går igennem i samme forsøg, når låsen slippes."""
+    c = Celle("grundlag_p0", "ingen", UDEN_VAERN, "udgiv")
+    yield c
+    h = Session(c.base, "holder", redaktoer=False)
+    c.sessioner.append(h)
+    kode, linjer, tekst = h.koer(f"BEGIN; SELECT p->>'profile_id'||pg_advisory_xact_lock(hashtextextended('daa-reimport:{KILDE}:'||(p->>'profile_id'),0)) "
+                                 "FROM private.creation_import, jsonb_array_elements(profiles) p WHERE import_key='person-970';")
+    kraev(kode == "00000" and linjer and linjer[0] not in json.dumps(json.loads(c.klar.read_text())), f"grundlagets profil er også pakkens: {kode} {linjer} {tekst}")
+    c.start()
+    sek = c.styring.se("program", "P0", "holder", VENT, lambda: c.prog.poll() is not None)
+    h.koer("COMMIT;")
+    kode, ud = c.slut()
+    kraev(kode == 0 and "FORSØG 2" not in ud, ud[-500:])
+    c.hel()
+    c.note.append(f"udgivelsen ventede {sek:.2f} s på P0 for {linjer[0]} og blev gemt i første forsøg")
+
+
 def celle_under(navn, formaal="udgiv", lang=False):
     """Udgivelsen eller fortrydelsen holdes lige efter låsekaldet. Redaktøren venter målt på dens lås; så gør programmet sit arbejde færdigt, mens hun
     venter. En sletning får enten låsen inden sine 5 s, eller (`lang`) holdes programmet før COMMIT, til hendes egen grænse stopper hende."""
@@ -533,10 +579,9 @@ def celle_under(navn, formaal="udgiv", lang=False):
     skab = "ingen" if kald == "kildetekst" else "to"
     if formaal == "fortryd" and kald == "slet":
         laas = "P0"  # efter udgivelsen er målpersonen koblet til en kildeperson i den mærkede kilde
-    c = Celle(navn + ("_f" if formaal == "fortryd" else "") + ("_lang" if lang else ""), skab + ("_udgivet" if formaal == "fortryd" else ""))
+    c = Celle(navn + ("_f" if formaal == "fortryd" else "") + ("_lang" if lang else ""), skab, formaal=formaal)
     yield c
-    c.klargoer(formaal)
-    r = c.redaktoer(kald)
+    r = c.redaktoer(kald, kold="kold" in navn)
     slet = kald in ("slet", "kildetekst")
     kort = slet and not lang
     c.styring.luk_port("port_commit" if kort else "port_laas", *(["port_commit"] if lang else []))
@@ -571,9 +616,8 @@ def celle_under(navn, formaal="udgiv", lang=False):
 
 def celle_ude():
     """En redaktør uden for målet, midt i sin rettelse og med låste rækker, standser ikke udgivelsen."""
-    c = Celle("uden_for_maalet", "to", UDEN_VAERN)
+    c = Celle("uden_for_maalet", "to", UDEN_VAERN, "udgiv")
     yield c
-    c.klargoer()
     c.styring.luk_port("ret_raekker")
     r = c.redaktoer("ude", "ret_raekker")
     nr = r.send(f"BEGIN; {c.kald['ude']['sql']};")
@@ -593,10 +637,9 @@ def celle_glemt_laas():
     """En testkopi af accept-trinnet skriver i en række uden for målet, som ingen har låst for den. Redaktøren holder rækken og har ventet 0,8 s på P7.
     Kravet er, at programmet siger, at et trin blev afbrudt, og at samme pakke kan køres igen, at udgivelsen er helt væk, og at hun lykkes eller får en fejl,
     hun kan se. 40P01 er tilladt og skrives ud."""
-    c = Celle("glemt_laas", "to")
+    c = Celle("glemt_laas", "to", formaal="udgiv")
     yield c
     psql(c.base, "SELECT daa_teststop.ret('private.tillaeg_trin_accept',$a$\nBEGIN\n$a$,$b$\nBEGIN\n  UPDATE public.assertion SET vaerdi_tekst='Glemt' WHERE id=-98053;\n$b$)")
-    c.klargoer()
     c.styring.luk_port("ret_raekker", "port_laas")
     r = c.redaktoer("ude", "ret_raekker")
     foer = c.aftryk()
@@ -622,7 +665,10 @@ def celle_glemt_laas():
     c.note.append(f"hun havde ventet {sek:.2f} s; programmet: {stopkode(ud)}; redaktøren: {'lykkedes' if rk == '00000' else rk + ' ' + rt[:60]}")
 
 
-# --- tabellåsene ------------------------------------------------------------------------------------------------------
+# --- låsekaldet, lås for lås ------------------------------------------------------------------------------------------
+# Redaktørernes kald når kun nogle af låsene i red_tillaeg_laas. Her kaldes funktionen direkte, mens en anden forbindelse holder én lås ad gangen: hver
+# tabel, hver række, hver advisory-lås og til sidst ordenen. Listerne nedenfor skal svare til de låse, der står i funktionens krop. En ny lås uden en linje
+# her gør prøven rød, og en linje uden en række at holde gør den også rød, for så lykkes kaldet.
 LAESE, SKRIVE = "ACCESS EXCLUSIVE", "SHARE"
 TABELLER = {
     "private.source_persona_mention": (LAESE, "P9"), "private.source_mention": (LAESE, "P9"), "private.source_record_anchor_event": (LAESE, "P9"),
@@ -631,6 +677,34 @@ TABELLER = {
     "public.conclusion": (SKRIVE, "MAAL"), "public.citation": (SKRIVE, "MAAL"), "public.slaegtsnavn_karantaene": (SKRIVE, "MAAL")}
 LAASESAETNING = re.compile(r"LOCK TABLE\s+([\w.,\s]+?)\s+IN\s+([\w ]+?)\s+MODE(\s+NOWAIT)?;")
 
+# Rækkelåsene pr. trin og styrke. Grundlagets række og dets profil findes kun i skabelonen `ingen`; `to` har intet grundlag.
+RAEKKER = {
+    ("P6", "UPDATE"): "private.source_record",
+    ("P9", "UPDATE"): "private.source_persona private.source_persona_identity private.source_persona_identity_event private.source_record_placement "
+                      "private.source_record_placement_decision private.source_persona_placement private.source_persona_placement_decision private.interpretation "
+                      "private.interpretation_observation private.interpretation_party private.interpretation_promotion private.interpretation_promotion_rule_line "
+                      "private.interpretation_promotion_rule",
+    ("P9", "KEY SHARE"): "private.interpretation_predicate",
+    ("P11", "UPDATE"): "public.person", ("P12", "UPDATE"): "public.family public.family_member", ("P13", "UPDATE"): "private.creation_import_udskudt",
+    ("MAAL", "UPDATE"): "public.fact public.assertion public.conclusion public.citation public.relation public.estate public.organisation public.place public.source "
+                        "public.slaegtsnavn_karantaene public.person_external_id public.person_lineage_membership public.person_slaegt_membership public.fact_stedform "
+                        "public.place_navneform private.reimport_authorization private.reimport_batch",
+    ("MAAL", "KEY SHARE"): "private.source_observation private.source_record_occurrence private.extraction_run private.creation_import_godkendelse "
+                           "private.reimport_writer_profile"}
+RAEKKER = [(trin, t, styrke, "true") for (trin, styrke), tabeller in RAEKKER.items() for t in tabeller.split()]
+EGEN, GRUNDLAG = ("P1", "private.creation_import", "UPDATE", "id='{imp}'"), ("P1", "private.creation_import", "SHARE", "import_key='person-970'")
+# Kun fortrydelsen låser hændelserne, og før den første udgivelse har tillægget ingen godkendelse; der er det grundlagets, der låses.
+KUN_FORTRYD = {"private.source_persona_identity_event", "private.creation_import_godkendelse"}
+RAEKKELAAS = re.compile(r"(?:PERFORM 1|SELECT \* INTO \w+) FROM ([\w.]+)\s[^;]*?(\sFOR (NO KEY UPDATE|UPDATE|KEY SHARE|SHARE)( NOWAIT)?);")
+# Den svageste lås, der stadig strider mod funktionens: er funktionens lås blevet svagere, går kaldet forbi.
+SVAGEST = {"UPDATE": "KEY SHARE", "SHARE": "NO KEY UPDATE", "KEY SHARE": "UPDATE"}
+
+ADVISORY = {  # trin: [(funktionen i kroppen, nøglens begyndelse)]
+    "P0": [("pg_advisory_xact_lock", "daa-reimport:")], "P1a": [("pg_try_advisory_xact_lock", "daa-fortryd-slet")],
+    "P1b": [("pg_try_advisory_xact_lock", "daa-steder-struktur")], "P2": [("pg_try_advisory_xact_lock", "samme_som_mutation")],
+    "P3": [("pg_try_advisory_xact_lock_shared", "daa-narrative-record-contract")], "P4": [("pg_try_advisory_xact_lock", "daa-reimport-writer:")],
+    "P8": [("pg_try_advisory_xact_lock", "daa-identity-candidates:"), ("pg_try_advisory_xact_lock_shared", "daa-identity-candidates:")]}
+VAERN = "  END LOOP;\n  PERFORM set_config('lock_timeout','300ms',true);\n\n  v_trin:='P1';"
 
 # Én lås af hver slags i låseformens orden; felterne fyldes ud fra tillægget.
 ORDEN = {
@@ -646,100 +720,232 @@ ORDEN = {
     "P9": "PERFORM 1 FROM private.source_persona_identity i WHERE i.source_persona_id IN (SELECT id FROM private.source_persona WHERE source_id={kilde}) FOR SHARE",
     "P11": "PERFORM 1 FROM public.person WHERE id IN ({person}) FOR SHARE",
     "P12": "PERFORM 1 FROM public.family WHERE id IN ({familie}) FOR SHARE",
+    "P13": "PERFORM 1 FROM private.creation_import_udskudt WHERE import_id='{imp}' FOR SHARE",
     "MAAL": "PERFORM 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id IN ({person}) FOR SHARE"}
 
 
-def laaseorden(c, formaal, h, svar_af):
-    """Den anden forbindelse tager låsene bagfra, én mere ad gangen. Låsekaldet skal hver gang stoppe på den nyeste, altså den første i ordenen: en lås,
-    der mangler eller er flyttet bag en senere, giver et andet trin. Værnet er hævet, så en glemt NOWAIT viser sig som ventetid."""
-    if not any("300ms" in til or "20s" in til for _, til in MUTATION):
-        c.ret_laas("set_config('lock_timeout','300ms',true)", "set_config('lock_timeout','5s',true)")
-    maal = f"$j${json.dumps(c.ark['maal'])}$j$::jsonb" if formaal == "udgiv" else f"private.tillaeg_fortryd_maal('{c.imp}')"
-    person, familie = psql(c.base, f"SELECT array_to_string(personer,',')||' '||array_to_string(familier,',') FROM private.tillaeg_maalraekker({maal},'{{}}')").split(" ")
-    # Persontrinnet har både en tabellås og rækker; den ene prøves i udgivelsen, den anden i fortrydelsen. Kroppen er den samme.
-    laase = ORDEN | ({"P11": "LOCK TABLE public.person IN SHARE MODE"} if formaal == "udgiv" else {})
-    ud = []
-    h.koer("BEGIN;")
-    for trin in reversed(ORDEN):
-        sql = laase[trin].format(imp=c.imp, kilde=KILDE, person=person, familie=familie)
-        kode, _, tekst = h.koer(f"DO $x$ BEGIN {sql}; {'IF NOT FOUND THEN RAISE no_data_found; END IF;' if 'FROM' in sql else ''} END $x$;")
-        kraev(kode == "00000", f"{trin}: {tekst}")
-        svar, sek = svar_af()
+def laase_i_kroppen(krop):
+    """Funktionens egne låse: (tabellåse, rækkelåse, advisory-låse), hver med sit trin. Et låseord, som ingen af de tre genkender, er en fejl."""
+    krop = re.sub(r"--[^\n]*", "", krop)
+    trin = [(m.start(), m[1]) for m in re.finditer(r"v_trin:='(\w+)'", krop)]
+
+    def i(m):
+        return [t for sted, t in trin if sted < m.start()][-1]
+    tabeller = [(i(m), t.strip(), m[2], bool(m[3])) for m in LAASESAETNING.finditer(krop) for t in m[1].split(",")]
+    raekker = [(i(m), m[1], m[3], bool(m[4])) for m in RAEKKELAAS.finditer(krop)]
+    advisory = [(i(m), m[1], m[2]) for m in re.finditer(r"(pg_\w*advisory\w*)\(\s*hash\w+\('([^']+)'", krop)]
+    for ord_, fundet in ((r"\bLOCK TABLE\b", len(LAASESAETNING.findall(krop))), (r"\bFOR (?:NO KEY UPDATE|UPDATE|KEY SHARE|SHARE)\b", len(raekker)),
+                         (r"\bpg_\w*advisory\w*\(", len(advisory))):
+        kraev(len(re.findall(ord_, krop)) == fundet, f"red_tillaeg_laas har en lås, prøven ikke kan læse ({ord_})")
+    return tabeller, raekker, advisory
+
+
+def forskel(hvad, fundet, ventet):
+    f, v = Counter(fundet), Counter(ventet)
+    return [f"{hvad} uden egen prøve: {x}" for x in (f - v).elements()] + [f"{hvad} mangler i red_tillaeg_laas: {x}" for x in (v - f).elements()]
+
+
+class Laasekald:
+    """red_tillaeg_laas kaldt direkte som authenticated, mens `holder` har den ene lås, der prøves."""
+
+    def __init__(self, formaal, skabelon):
+        self.formaal, self.hvor = formaal, f"{formaal}{'' if skabelon == 'to' else ', tillæg med grundlag'}"
+        self.c = c = Celle(f"laase_{skabelon}_{formaal}", skabelon, formaal=formaal)
+        self.fejl, self.taelling = [], Counter()
+        if skabelon == "to":
+            r = subprocess.run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", f"imp={c.imp}", "-v", f"formaal={formaal}", "-d", c.base, "-f",
+                                str(ROD / "tests/sql/import-kontrol/tillaeg-to-sessioner-laase.sql")], env=E, capture_output=True, text=True)
+            kraev(r.returncode == 0, f"låseprøvens rækker: {r.stderr[-400:]}")
+            c.ark = json.loads(psql(c.base, "SELECT ark FROM public.program_proeve"))
+        self.krop = psql(c.base, "SELECT pg_get_functiondef('public.red_tillaeg_laas'::regproc)")
+        self.profiler = psql(c.base, f"SELECT p->>'profile_id' FROM private.creation_import, jsonb_array_elements(profiles) p WHERE id='{c.imp}' ORDER BY 1").splitlines()
+        arg = [f"'{c.imp}'", f"'{formaal}'", f"$j${json.dumps([{'source_id': KILDE, 'profile_id': p} for p in self.profiler])}$j$"]
+        arg += [f"$j${json.dumps(c.ark['maal'])}$j$", f"'{'a' * 64}'", f"$j${json.dumps(c.ark['tilstand'])}$j$"] if formaal == "udgiv" else ["NULL"] * 3
+        self.r, self.h = c.redaktoer("", navn="program"), Session(c.base, "holder", redaktoer=False)
+        c.sessioner.append(self.h)
+        self.kald = f"\\set VERBOSITY verbose\nBEGIN; SELECT public.red_tillaeg_laas({','.join(arg)}) \\g /dev/null\nROLLBACK;"
+
+    def svar(self, mens=None):
+        """(låsekaldets fejltekst, sekunder). `mens` køres, mens kaldet er i gang."""
+        self.r.fejl.seek(0, 2)
+        sted, t = self.r.fejl.tell(), time.monotonic()
+        nr = self.r.send(self.kald)
+        if mens:
+            mens(nr)
+        self.r.svar(nr)
+        sek = time.monotonic() - t
+        self.r.fejl.seek(sted)
+        return self.r.fejl.read(), sek
+
+    def hold(self, sql):
+        kode, _, tekst = self.h.koer(f"BEGIN; DO $x$ BEGIN {sql}; {'IF NOT FOUND THEN RAISE no_data_found; END IF;' if ' FROM ' in sql else ''} END $x$;")
+        if kode != "00000":
+            self.h.koer("ROLLBACK;")
+        kraev(kode == "00000", f"{sql[:90]}: ingen række at holde: {kode} {tekst}" if kode == "P0002" else f"{sql[:90]}: {tekst}")
+
+    def optaget(self, sql, trin):
+        """None, når kaldet straks svarer OPTAGET <trin>, mens den anden forbindelse holder låsen; ellers grunden."""
+        self.hold(sql)
+        svar, sek = self.svar()
+        self.h.koer("ROLLBACK;")
+        if not re.search(r"55P03: TILLAEG_LAAS_OPTAGET", svar):
+            return "låsekaldet lykkedes" if not svar.strip() else svar.strip().splitlines()[0][:150]
         d = re.search(r"DETAIL:\s+(\w+)", svar)
-        ud.append((trin, None if "TILLAEG_LAAS_OPTAGET" in svar and d and d[1] == trin and sek < STRAKS else f"stoppede på {d and d[1]} efter {sek:.2f} s {'' if d else svar[:100]}"))
-    h.koer("ROLLBACK;")
-    return ud
+        return None if d and d[1] == trin and sek < STRAKS else f"DETAIL {d and d[1]} efter {sek:.2f} s"
+
+    def forbi(self, sql):
+        """None, når kaldet lykkes, mens den anden forbindelse holder en lås, det kan leve sammen med."""
+        self.hold(sql)
+        svar, sek = self.svar()
+        self.h.koer("ROLLBACK;")
+        return None if not svar.strip() and sek < STRAKS else f"skulle være gået forbi: {' '.join(svar.split())[:150]} efter {sek:.2f} s"
+
+    def venter(self, sql, trin):
+        """None, når kaldet venter på låsen og lykkes, så snart den slippes."""
+        grund = []
+
+        def mens(nr):
+            try:
+                self.c.styring.se("program", trin, "holder", stop=lambda: self.r.faerdig(nr))
+            except Roed as e:
+                grund.append(str(e))
+            self.h.koer("ROLLBACK;")
+        self.hold(sql)
+        svar, _ = self.svar(mens)
+        return grund[0] if grund else " ".join(svar.split())[:150] or None
+
+    def noter(self, slags, hvad, grund):
+        self.taelling[slags, grund is None] += 1
+        if grund:
+            self.fejl.append(f"{self.hvor}, {slags} {hvad}: {grund}")
+
+    # --- de fire prøver ---
+    def lister(self):
+        tabeller, raekker, advisory = laase_i_kroppen(self.krop)
+        ventet = [(trin, t, "ACCESS SHARE" if art == LAESE else "ROW EXCLUSIVE", True) for t, (art, trin) in TABELLER.items()]
+        self.fejl += forskel("tabellås", tabeller, [*ventet, ("P1", "private.creation_import", "ROW SHARE", True), ("P7", "public.change_set", "ACCESS EXCLUSIVE", True)])
+        self.fejl += forskel("rækkelås", raekker, [(trin, t, styrke, True) for trin, t, styrke, _ in [*RAEKKER, EGEN, GRUNDLAG]])
+        self.fejl += forskel("advisory-lås", advisory, [(trin, *x) for trin, l in ADVISORY.items() for x in l])
+        if self.krop.count(VAERN) != 1:
+            self.fejl.append("værnet på 300 ms står ikke lige efter P0")
+
+    def uden(self, slags, hvad, saetning, ny, proev):
+        """Uden låsen skal den samme prøve blive rød; ellers er det en anden lås, der svarer."""
+        psql(self.c.base, self.krop.replace(saetning, ny))
+        grund = proev()
+        self.noter(slags + " taget ud", hvad, None if grund else "prøven blev ikke rød")
+        if os.environ.get("TILLAEG_VIS"):
+            print(f"  uden låsen på {hvad} ({self.hvor}): {grund}", flush=True)
+        psql(self.c.base, self.krop)
+
+    def tabeller(self):
+        for tabel, (art, trin) in TABELLER.items():
+            def proev():
+                return self.optaget(f"LOCK TABLE {tabel} IN {art} MODE", trin)
+            self.noter("tabellaase", tabel, proev())
+            s = next((m for m in LAASESAETNING.finditer(self.krop) if tabel in [x.strip() for x in m[1].split(",")]), None)
+            if s:
+                rest = [x.strip() for x in s[1].split(",") if x.strip() != tabel]
+                self.uden("tabellaase", tabel, s[0], f"LOCK TABLE {', '.join(rest)} IN {s[2]} MODE NOWAIT;" if rest else "NULL;", proev)
+
+    def raekker(self, liste):
+        for trin, tabel, styrke, hvilke in liste:
+            def proev():
+                try:
+                    return self.optaget(f"PERFORM 1 FROM {tabel} WHERE {hvilke.format(imp=self.c.imp)} FOR {SVAGEST[styrke]}", trin)
+                except Roed as e:
+                    return str(e)
+            self.noter("raekkelaase", tabel, proev())
+            s = next((m for m in RAEKKELAAS.finditer(self.krop) if m[1] == tabel and m[3] == styrke), None)
+            if s:
+                self.uden("raekkelaase", tabel, s[0], s[0].replace(s[2], ""), proev)
+
+    def advisory(self):
+        """Funktionens eksklusive låse prøves mod en delt, den delte mod en eksklusiv, og hvor to delte skal kunne leve sammen, prøves det også."""
+        def tag(noegle, delt=True):
+            return f"PERFORM pg_advisory_xact_lock{'_shared' if delt else ''}({noegle if 'hash' in noegle else f'hashtextextended({noegle!r},0)'})"
+        for trin, noegle in (("P1a", "daa-fortryd-slet"), ("P1b", "daa-steder-struktur"), ("P2", "hashtext('samme_som_mutation')")):
+            self.noter("advisory", trin, self.optaget(tag(noegle), trin))
+        self.noter("advisory", "P3", self.optaget(tag("daa-narrative-record-contract", False), "P3"))
+        self.noter("advisory", "P3 delt", self.forbi(tag("daa-narrative-record-contract")))
+        kandidater = f"daa-identity-candidates:{KILDE}"
+        if self.formaal == "fortryd":
+            self.noter("advisory", "P8 mod en delt", self.optaget(tag(kandidater), "P8"))
+        else:
+            self.noter("advisory", "P8 mod en eksklusiv", self.optaget(tag(kandidater, False), "P8"))
+            self.noter("advisory", "P8 delt", self.forbi(tag(kandidater)))
+        self.profillaase()
+
+    def profillaase(self):
+        """Alle kildens profiler: P0 ventes der på for tillæggets og grundlagets, P4 tages kun for tillæggets, og andres rører kaldet ikke."""
+        c = self.c
+        grundlag = psql(c.base, "SELECT p->>'profile_id' FROM private.creation_import g, jsonb_array_elements(g.profiles) p "
+                        f"WHERE g.import_key=private.import_tillaeg_config('{c.imp}')->>'grundlag'").splitlines()
+        alle = psql(c.base, f"SELECT DISTINCT profile_id FROM private.reimport_writer_profile WHERE source_id={KILDE} ORDER BY 1").splitlines()
+        kraev(set(self.profiler) | set(grundlag) < set(alle), "kilden har ingen profil uden for tillægget og dets grundlag")
+        for p in alle:
+            p0, p4 = (f"PERFORM pg_advisory_xact_lock_shared(hashtextextended('{x}:{KILDE}:{p}',0))" for x in ("daa-reimport", "daa-reimport-writer"))
+            self.noter("advisory", f"P0 {p}", self.venter(p0, "P0") if p in self.profiler or p in grundlag else self.forbi(p0))
+            self.noter("advisory", f"P4 {p}", self.optaget(p4, "P4") if p in self.profiler else self.forbi(p4))
+
+    def orden(self):
+        """Den anden forbindelse tager låsene bagfra, én mere ad gangen. Låsekaldet skal hver gang stoppe på den nyeste, altså den første i ordenen: en lås,
+        der mangler eller er flyttet bag en senere, giver et andet trin."""
+        c = self.c
+        maal = f"$j${json.dumps(c.ark['maal'])}$j$::jsonb" if self.formaal == "udgiv" else f"private.tillaeg_fortryd_maal('{c.imp}')"
+        person, familie = psql(c.base, f"SELECT array_to_string(personer,',')||' '||array_to_string(familier,',') FROM private.tillaeg_maalraekker({maal},'{{}}')").split(" ")
+        # Persontrinnet har både en tabellås og rækker; den ene prøves i udgivelsen, den anden i fortrydelsen. Kroppen er den samme.
+        laase = {**ORDEN, **({"P11": "LOCK TABLE public.person IN SHARE MODE"} if self.formaal == "udgiv" else {})}
+        self.h.koer("BEGIN;")
+        for trin in reversed(ORDEN):
+            sql = laase[trin].format(imp=c.imp, kilde=KILDE, person=person, familie=familie)
+            kode, _, tekst = self.h.koer(f"DO $x$ BEGIN {sql}; {'IF NOT FOUND THEN RAISE no_data_found; END IF;' if 'FROM' in sql else ''} END $x$;")
+            kraev(kode == "00000", f"{trin}: {tekst}")
+            svar, sek = self.svar()
+            d = re.search(r"DETAIL:\s+(\w+)", svar)
+            self.noter("laaseorden", trin, None if "TILLAEG_LAAS_OPTAGET" in svar and d and d[1] == trin and sek < STRAKS
+                       else f"stoppede på {d and d[1]} efter {sek:.2f} s {'' if d else svar[:100]}")
+        self.h.koer("ROLLBACK;")
 
 
-def tabellaase():
-    """Hver tabellås i red_tillaeg_laas mod en forbindelse, der KUN holder den tabel, i begge formål. Listen læses af funktionens krop. Bagefter fjernes
-    tabellerne én ad gangen af en testkopi: så skal cellen blive rød, ellers prøver den ikke tabellåsen."""
-    ok, orden, mangler, fejl = 0, 0, [], []
-    for formaal, skabelon in (("udgiv", "to"), ("fortryd", "to_udgivet")):
-        c = Celle(f"tabeller_{formaal}", skabelon)
-        try:
-            krop = psql(c.base, "SELECT pg_get_functiondef('public.red_tillaeg_laas'::regproc)")
-            fundet = {t.strip(): (m[2], bool(m[3])) for m in LAASESAETNING.finditer(krop) for t in m[1].split(",")}
-            kraev(all(nowait for _, nowait in fundet.values()), f"en tabellås mangler NOWAIT: {fundet}")
-            fundet = {t: v for t, (v, _) in fundet.items() if t not in ("private.creation_import", "public.change_set")}
-            kraev(set(fundet) == set(TABELLER), f"tabellåse uden egen celle eller celle uden lås: {sorted(set(fundet) ^ set(TABELLER))}")
-            kraev(all((v == "ACCESS SHARE") == (TABELLER[t][0] == LAESE) for t, v in fundet.items()), f"en lås har skiftet art: {fundet}")
-            arg = [f"'{c.imp}'", f"'{formaal}'", f"(SELECT jsonb_agg(jsonb_build_object('source_id',{KILDE},'profile_id',x)) FROM unnest(ARRAY['pp-lille-a','pp-lille-b']) x)"]
-            arg += [f"$j${json.dumps(c.ark['maal'])}$j$", f"'{'a' * 64}'", f"$j${json.dumps(c.ark['tilstand'])}$j$"] if formaal == "udgiv" else ["NULL"] * 3
-            r, h = c.redaktoer("", navn="program"), Session(c.base, "holder", redaktoer=False)
-            c.sessioner.append(h)
-            foer = c.aftryk()
-            kald = f"\\set VERBOSITY verbose\nBEGIN; SELECT public.red_tillaeg_laas({','.join(arg)}) \\g /dev/null\nROLLBACK;"
-
-            def svar_af(sql):
-                r.fejl.seek(0, 2)
-                sted, t = r.fejl.tell(), time.monotonic()
-                r.koer(sql)
-                sek = time.monotonic() - t
-                r.fejl.seek(sted)
-                return r.fejl.read(), sek
-
-            def proev(tabel):
-                """None, når cellen er grøn; ellers grunden."""
-                art, trin = TABELLER[tabel]
-                kraev(h.koer(f"BEGIN; LOCK TABLE {tabel} IN {art} MODE;")[0] == "00000", tabel)
-                kraev({x for x in c.styring.holder("holder") if x.startswith("tabel ")} == {"tabel " + re.sub(r"^public\.", "", tabel)}, "holderen holder mere end sin tabel")
-                svar, sek = svar_af(kald)
-                h.koer("ROLLBACK;")
-                if not re.search(r"55P03: TILLAEG_LAAS_OPTAGET", svar):
-                    return "låsekaldet lykkedes" if not svar.strip() else svar.strip().splitlines()[0][:150]
-                d = re.search(r"DETAIL:\s+(\w+)", svar)[1]
-                return None if d == trin and sek < STRAKS else f"DETAIL {d} efter {sek:.2f} s"
-
-            kraev("ERROR" not in (r.koer(kald) and (r.fejl.seek(0) or r.fejl.read())), "låsekaldet lykkes ikke uden en anden forbindelse")
-            for t in TABELLER:
-                grund = proev(t)
-                ok += grund is None
-                if grund:
-                    fejl.append(f"{formaal} {t}: {grund}")
-            for t in TABELLER:
-                saetning = next(m for m in LAASESAETNING.finditer(krop) if t in [x.strip() for x in m[1].split(",")])
-                rest = [x.strip() for x in saetning[1].split(",") if x.strip() != t]
-                ny = f"LOCK TABLE {', '.join(rest)} IN {saetning[2]} MODE NOWAIT;" if rest else "NULL;"
-                psql(c.base, krop.replace(saetning[0], ny))
-                grund = proev(t)
-                if grund is None:
-                    mangler.append(f"{formaal} {t}")
-                elif os.environ.get("TILLAEG_VIS"):
-                    print(f"  uden tabellåsen på {t} ({formaal}): {grund}", flush=True)
-            psql(c.base, krop)
-            trin = laaseorden(c, formaal, h, lambda: svar_af(kald))
-            orden += sum(g is None for _, g in trin)
-            fejl += [f"{formaal} låseorden {t}: {g}" for t, g in trin if g]
-            c.uroert(foer, formaal)
-            kraev(c.laasninger() == 0, "40P01")
-        finally:
-            c.luk()
+def laaseproeve(formaal, skabelon):
+    k = Laasekald(formaal, skabelon)
+    c = k.c
+    try:
+        k.lister()
+        foer = c.aftryk()
+        kraev(not (svar := k.svar()[0].strip()), f"låsekaldet lykkes ikke uden en anden forbindelse: {svar[:300]}")
+        # Værnet på 300 ms ville skjule en glemt NOWAIT. Det er hævet i resten, så enhver ventetid ses.
+        hoej = k.krop.replace("set_config('lock_timeout','300ms',true)", "set_config('lock_timeout','5s',true)")
+        psql(c.base, hoej)
+        k.krop = hoej
+        if skabelon == "to":
+            k.tabeller()
+            k.raekker([x for x in [EGEN, *RAEKKER] if formaal == "fortryd" or x[1] not in KUN_FORTRYD])
+            k.advisory()
+            k.orden()
+        else:
+            k.raekker([GRUNDLAG, *(x for x in RAEKKER if x[1] == "private.creation_import_godkendelse")])
+            k.profillaase()
+        c.uroert(foer, formaal)
+        kraev(c.laasninger() == 0, "40P01")
+    except Exception as e:  # noqa: BLE001
+        k.fejl.append(f"{k.hvor}: {e if isinstance(e, Roed) else traceback.format_exc()[-1200:]}")
+    finally:
+        c.luk()
+    if not k.fejl:
         c.drop()
-    print(f"tabellaase uden hver sin tabel: {26 - len(mangler)}/26 blev røde{'; IKKE røde: ' + ', '.join(mangler) if mangler else ''}")
-    kraev(not fejl and not mangler, "; ".join(fejl + mangler))
-    print(f"OK tabellaase: {ok}/26")
-    print(f"OK laaseorden: {orden}/{2 * len(ORDEN)}")
+    return k
+
+
+def laaseproever():
+    with concurrent.futures.ThreadPoolExecutor(4) as p:
+        svar = list(p.map(lambda x: laaseproeve(*x), [(f, s) for f in ("udgiv", "fortryd") for s in ("to", "ingen")]))
+    sum_, fejl = sum((k.taelling for k in svar), Counter()), [f for k in svar for f in k.fejl]
+    for slags in dict.fromkeys(s for s, _ in sum_):
+        g, r = sum_[slags, True], sum_[slags, False]
+        print(f"{'RØD' if r else 'OK'} {slags}: {g}/{g + r}")
+    kraev(not fejl, "\n  ".join(dict.fromkeys(fejl)))
 
 
 # --- bevidste fejl ----------------------------------------------------------------------------------------------------
@@ -795,7 +1001,8 @@ MUTATIONER = {
 
 # --- kørslen ----------------------------------------------------------------------------------------------------------
 CELLER = {n: (lambda n=n: celle_foerst(n)) for n in FOERST}
-CELLER |= {"kildetekst_foerst": celle_kildetekst_foerst, "k3_ventet": celle_k3_ventet, "tre_parter": celle_tre_parter}
+CELLER |= {"kildetekst_foerst": celle_kildetekst_foerst, "k3_ventet": celle_k3_ventet, "tre_parter": celle_tre_parter,
+           "grundlag_raekke": celle_grundlag_raekke, "grundlag_p0": celle_grundlag_p0}
 CELLER |= {n: (lambda n=n: celle_under(n)) for n in UNDER}
 LANGE = {n + "_lang": (lambda n=n: celle_under(n, lang=True)) for n in ("slet_under", "kildetekst_under")}
 FORTRYD = {n + "_f": (lambda n=n: celle_under(n, "fortryd")) for n in UNDER} | {n + "_f_lang": (lambda n=n: celle_under(n, "fortryd", True)) for n in ("slet_under", "kildetekst_under")}
@@ -860,13 +1067,18 @@ def taelleren_virker():
 
 
 def reference():
-    """En uforstyrret udgivelse og fortrydelse i hver skabelon: hvor mange rækker de skriver. Den udgivne base er skabelon for fortrydelserne."""
+    """En uforstyrret udgivelse og fortrydelse i hver skabelon: hvor mange rækker de skriver. Undervejs gemmes basen, hver gang en pakke er autoriseret, som
+    skabelon for cellerne. Intet i en pakke afhænger af basens navn, så hver celle kan bruge sin kopi af den samme."""
     def en(skab):
         c = Celle(f"ref_{skab}", skab)
         try:
             for f in ("udgiv", "fortryd"):
                 c.klargoer(f)
-                c.ud = []
+                KLAR[skab, f] = c.klar.parent
+                c.styring.luk()
+                with BYG:
+                    subprocess.run(["createdb", "-T", c.base, f"{PRAEFIKS}_{skab}_{f}"], env=E, check=True, capture_output=True)
+                c.styring, c.ud = Styring(c.base), []
                 c.start()
                 kode, ud = c.slut()
                 kraev(kode == 0 and "FORSØG 2" not in ud, f"{skab} {f}: {ud[-500:]}")
@@ -876,11 +1088,6 @@ def reference():
                 kode, linjer, tekst = s.koer(f"SELECT public.red_tillaeg_status('{c.imp}')->>'status';")
                 s.luk()
                 kraev(kode == "00000" and linjer == [c.status()], f"red_tillaeg_status som authenticated: {kode} {linjer} {tekst}")
-                if f == "udgiv":
-                    c.styring.luk()
-                    with BYG:
-                        subprocess.run(["createdb", "-T", c.base, f"{PRAEFIKS}_{skab}_udgivet"], env=E, check=True, capture_output=True)
-                    c.styring = Styring(c.base)
             kraev(c.status() == "fortrudt", c.status())
         finally:
             c.luk()
@@ -893,7 +1100,7 @@ def main():
     valgt = sys.argv[3:]
     antal = int(os.environ.get("TILLAEG_SAMTIDIGE", "4"))
     alle = CELLER | LANGE | FORTRYD | EKSTRA
-    kraev(set(valgt) <= set(alle) | {"tabellaase"}, f"ukendte celler: {sorted(set(valgt) - set(alle))}")
+    kraev(set(valgt) <= set(alle) | {"laaseproeven"}, f"ukendte celler: {sorted(set(valgt) - set(alle) - {'laaseproeven'})}")
     t = time.monotonic()
     if MUTATION:
         print(f"BEVIDST FEJL: {os.environ['TILLAEG_MUTATION']}")
@@ -906,12 +1113,12 @@ def main():
             svar[opgaver[o]] = o.result()
             print(o.result()[2], flush=True)
     tabel_ok = True
-    if not valgt or "tabellaase" in valgt:
+    if not valgt or "laaseproeven" in valgt:
         try:
-            tabellaase()
+            laaseproever()
         except Exception as e:  # noqa: BLE001
             tabel_ok = False
-            print(f"RØD tabellaase: {e if isinstance(e, Roed) else traceback.format_exc()}")
+            print(f"RØD laaseproeven:\n  {e if isinstance(e, Roed) else traceback.format_exc()}")
 
     def linje(navn, gruppe, tekst, lange=()):
         """En celle tæller kun som grøn, når også dens lange udgave er grøn."""
