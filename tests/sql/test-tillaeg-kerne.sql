@@ -2012,6 +2012,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('tomt fødselsfelt','UPDATE public.person SET visning_foedt=''1713'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
     ('tomt dødsfelt','UPDATE public.person SET visning_doed=''1778'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
+    ('to tomme felter, det første nævnes','UPDATE public.person SET visning_doed=''1778'',visning_foedt=''1713'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
     ('tomt fornavnefelt','UPDATE public.person SET visning_efternavn=''Andenprøve'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
     ('eget faktum med en anden dato',v_foedt||'; UPDATE public.person SET visning_foedt=''1714'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
     ('egen konklusion, floruit skrevet om',replace(v_foedt,'''fødsel''','''erhverv''')||'; UPDATE public.person SET visning_floruit=''1714'' WHERE id=-97011','TILLAEG_VISNING_AENDRET'),
