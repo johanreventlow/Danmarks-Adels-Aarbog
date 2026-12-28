@@ -1455,8 +1455,8 @@ kræver lokal socket og ryddede `PG*`.
 - *Spørgsmål* stilles kun om en titel, der bliver den øverste, en dato, der strider mod vores, og en vielse, hvor en af de to har flere ægteskaber. Resten
   godkendes med ét ja; et nej stopper alt. Begge ægtefæller vises også ved en vielse uden spørgsmål.
 - *Beviset for en vielse* er i en liste ægtefællens egen persona (`art: persona`), for hun har sin egen post. `familiebinding` prøves i grundlagstillægget.
-- *Krav 9 og 10 (nyt barn, nye personer) er ikke bygget.* En post kan kun få forslag én gang, så de skal skrives i samme import som resten af listen. Dermed
-  bør den første rigtige liste vente på dem.
+- *Krav 9 og 10 (nyt barn, nye personer) er ikke bygget.* En post kan kun få forslag én gang, så nye personer skal skrives i samme import som resten af listen.
+  En liste med nye personer må derfor vente på dem. Det rammer ikke Reventlows seks lister: alle 114 personer findes i forvejen (forundersøgelsen, mangel 3).
 - *Kendt hul, kræver en beslutning:* slettes en ægtefælle helt, bliver hendes fødselsdag og stilling stående i mandens post i den private kildetekst.
   Sletningens liste nævner kun hendes navn, og andre stykker afvises (`BOGTEKST_FUND_UKENDT`). Eneste vej i dag er at dække hele mandens post.
 

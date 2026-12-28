@@ -80,7 +80,7 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
 
 7. Tillægget til databasen (tillægskernen, #883). Kræver, at kernen er lagt i databasen, og at projektejeren har sagt ja til netop denne import. Vejen
    skriver kun om personer, vi allerede har; **nye personer og nye børn kan den ikke endnu**, og en post kan kun få forslag én gang, så vent med en
-   rigtig liste, til de kan komme med. Hele rækkefølgen, med de kald til databasen, der mangler her, køres i `tests/sql/import-kontrol/tillaeg_ende_til_ende.py`:
+   liste, der har nye personer, til de kan komme med (Reventlows seks lister har ingen). Hele rækkefølgen, med de kald til databasen, der mangler her, køres i `tests/sql/import-kontrol/tillaeg_ende_til_ende.py`:
 
    ```bash
    python3 $S/presens_forslag.py plan <liste>/importklar.json --poster <liste>/poster.json --ud <liste>/plan.json   # med udeladte: --foer <eksport uden --udelad>

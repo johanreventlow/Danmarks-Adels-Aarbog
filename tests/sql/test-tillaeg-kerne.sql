@@ -2299,7 +2299,7 @@ BEGIN
       WHERE v.id=(q->>'interpretation_id')::uuid AND f.id=(r.titel->>'id')::uuid AND v.status='accepted' AND v.value::text=f.value::text
         AND v.decision_evidence->>'rule'='tillaeg-accept-v1' AND v.decided_by_name=v.decided_by::text));
   PERFORM pg_temp.ts_tjek('accept_grundlag: hændelser uden ord',NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE batch_id=b
-    AND (payload::text ~* 'prøvespire|prydvogter|1713' OR payload-ARRAY['trin','authorized_payload_sha256','result_receipt'] IS DISTINCT FROM '{}')));
+    AND (regexp_replace(payload::text,'[0-9a-f]{64}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}','','g') ~* 'prøvespire|prydvogter|1713' OR payload-ARRAY['trin','authorized_payload_sha256','result_receipt'] IS DISTINCT FROM '{}')));
   PERFORM public.red_finalize_import_batch(b);
   PERFORM pg_temp.ts_tjek('daekning_glemt_forslag',EXISTS(SELECT 1 FROM private.import_daekning(i) WHERE art='person.title' AND antal=1 AND daekket=0 AND hul=1));
   PERFORM pg_temp.ts_fejl('daekning_glemt_forslag',format('SELECT public.red_import_skrevet(%L)',i),'IMPORT_SKREVET_DAEKNING_MANGLER');
