@@ -20,10 +20,14 @@ Bopæl, forældreforhold og udeladte personer bliver aldrig et forslag, heller i
 from __future__ import annotations
 
 import argparse
+import calendar
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -40,8 +44,9 @@ from afgoerelsespakke import afgoerelse_noegle_tekst, deterministisk_noegle_teks
 from tillaeg_dato import er_kun_dato  # noqa: E402
 from validate import derive_date_info  # noqa: E402
 
-FORMAT = "daa-presens-forslag/1"
+FORMAT = "daa-presens-forslag/2"      # 2: planen siger, hvilke poster et menneske har afgjort ikke er en bopæl
 PROFILER = "daa-presens-forslagsprofiler/1"
+IKKE_BOPAEL, SVAR_IKKE_BOPAEL = "daa-presens-ikke-bopael/1", "ikke bopæl"
 REGLER = "praesensliste-klausuler@1"
 MELLEMRUM = [" ", "\n"]
 #: Listens oplysninger, der har en skriveregel i basen.  Alt andet bliver i teksten.
@@ -69,9 +74,28 @@ def krav(ok, kode: str) -> None:
 
 # ---------------------------------------------------------------- teksten
 
+#: En parentes om andre end posten: forældrenoten, et tidligere ægteskab, og hvad der ellers har dato- eller ægteskabstegn i sig.
+_NOTE_ORD = re.compile(r"\(\s*(?:F\.|forældre|(?:\w*søn|\w*datter|\w*barn|dtr\.?|[sd]\.)\s+af\b)", re.I)
+_NOTE_TEGN = re.compile(r"[*†~⚭]|(?<!\w)[gm]\.(?=\s|\d|[A-ZÆØÅ])")
+
+
+def noter(tekst: str) -> list[tuple[int, int]]:
+    """De yderste parenteser, der handler om andre end postens person.  Intet i dem er bevis for noget om hende eller ham."""
+    d, ud = _dybde(tekst), []
+    for a in (i for i, c in enumerate(tekst) if c == "(" and d[i] == 1):
+        b = next((j for j in range(a, len(tekst)) if tekst[j] == ")" and d[j] == 1), len(tekst) - 1) + 1
+        if _NOTE_ORD.match(tekst, a) or _NOTE_TEGN.search(tekst, a, b):
+            ud.append((a, b))
+    return ud
+
+
 def klausuler(tekst: str) -> list[tuple[int, int]]:
-    """Teksten delt ved komma og semikolon uden for parenteser.  En klamme (bopæl eller noget udeladt) står altid for sig."""
+    """Teksten delt ved komma og semikolon uden for parenteser.  En klamme (bopæl eller noget udeladt) og en note om andre står altid for sig."""
     snit, dybde = {0, len(tekst)}, 0
+    for a, b in noter(tekst):
+        while b < len(tekst) and tekst[b] in ".,;":
+            b += 1
+        snit |= {a, b}
     for i, c in enumerate(tekst):
         if c == "[" and dybde == 0:
             snit.add(i)
@@ -89,12 +113,34 @@ def klausuler(tekst: str) -> list[tuple[int, int]]:
     return ud
 
 
-def _find(tekst: str, raa: str, fra: int, til: int, tegn: str | None = None) -> tuple[int, int] | None:
-    """Første sted, `raa` står som hele ord mellem de to positioner; luft og ° tæller ikke, som i eksporten."""
-    if tegn:
-        fra = tekst.find(tegn, fra, til) + 1 or til
-    m = re.compile(r"(?<!\w)" + r"[\s°]*".join(map(re.escape, _glat(raa))) + r"(?!\w)").search(tekst, fra, til)
-    return m.span() if m else None
+def _steder(tekst: str, raa: str, fra: int, til: int) -> list[tuple[int, int]]:
+    """Hvert sted, `raa` står som hele ord mellem de to positioner og uden for parenteser; luft og ° tæller ikke, som i eksporten."""
+    moenster, d = re.compile(r"(?<!\w)" + r"[\s°]*".join(map(re.escape, _glat(raa))) + r"(?!\w)"), _dybde(tekst)
+    return [m.span() for m in moenster.finditer(tekst, fra, til) if d[m.start()] == 0]
+
+
+def _find(tekst: str, raa: str, fra: int, til: int) -> tuple[int, int] | None:
+    return next(iter(_steder(tekst, raa, fra, til)), None)
+
+
+def _find_dato(tekst: str, raa: str, fra: int, til: int, tegn: str) -> tuple[int, int] | None:
+    """Datoen lige efter sit eget tegn: tegnet står uden for parenteser, og intet komma eller nyt tegn står imellem."""
+    d = _dybde(tekst)
+    for a in (i for i in range(fra, til) if tekst[i] == tegn and d[i] == 0):
+        slut = next((i for i in range(a + 1, til) if d[i] == 0 and tekst[i] in ",;*†["), til)
+        if (s := _find(tekst, raa, a + 1, slut)):
+            return s
+    return None
+
+
+def _find_ord(tekst: str, raa: str, fra: int, til: int, brugt: set) -> tuple[int, int] | None:
+    """Ordets eget sted: »lektor« i »fhv. lektor, lektor« er det sidste.  Et helt led går forud for et stykke af et led, og et sted bruges kun én gang."""
+    def helt(s: tuple[int, int]) -> bool:
+        return bool(re.search(r"(?:^|[,;)\]])\s*$", tekst[fra:s[0]]) and re.match(r"\.?\s*(?:[,;(\[]|$)", tekst[s[1]:til]))
+    ledige = [s for s in _steder(tekst, raa, fra, til) if s not in brugt]
+    s = next((s for s in ledige if helt(s)), ledige[0] if ledige else None)
+    brugt.add(s)
+    return s
 
 
 def _vielser(tekst: str) -> dict[int, dict]:
@@ -125,7 +171,105 @@ def _vielser(tekst: str) -> dict[int, dict]:
     return ud
 
 
+#: Et ægteskab begynder med »g.«, »gift«, »⚭« eller et nummer (»2°«, »2)«); står flere af dem sammen, er de ét tegn.
+_AEGTESKAB = re.compile(r"(?:(?<![\d.])\d\s?[°)]\s*)?(?:(?<![\wæøåÆØÅ.])g\.(?=\s|\d|m\.)|(?<!\w)gift(?!\w)|⚭)(?:\s*\d\s?[°)])?|(?<![\d.])\d\s?[°)]", re.I)
+_MED_TEGN = re.compile(r"(?<!\S)m\.(?=\s|[A-ZÆØÅ])")
+
+
+def antal_vielser(tekst: str) -> tuple[int, int]:
+    """(ægteskabstegn, »m.«) uden for parenteser.  Talt i teksten selv, uden om parseren, så et tabt ægteskab kan ses."""
+    d = _dybde(tekst)
+    return tuple(sum(d[m.start()] == 0 for m in r.finditer(tekst)) for r in (_AEGTESKAB, _MED_TEGN))
+
+
+_TVIVL = ((re.compile(r"[*†~°⚭]"), "der står et tegn for en dato eller et ægteskab i den"), (re.compile(r"(?<!\w)[mg]\.(?=\s|\d|[A-ZÆØÅ]|$)|(?<!\w)gift(?!\w)", re.I), "der står et ægteskab i den"),
+          (re.compile(r"\d"), "der står et tal i den"), (re.compile(r"(?<!\w)(?:\w*søn|\w*datter|dtr\.?|enke|enkemand|født|f\.)(?!\w)", re.I), "den handler måske om en slægtning"))
+
+
+def tvivl(vaerdi: str, navne: list[str]) -> list[str]:
+    """Hvorfor en titel eller stilling måske er en læsefejl.  Tom, når der ikke er noget at spørge om."""
+    ud = [grund for m, grund in _TVIVL if m.search(vaerdi)]
+    egne = {x.casefold() for n in navne for x in re.findall(r"[^\W\d_]{2,}", n or "")} - {"af", "von", "van", "de", "og", "til"}
+    return ud + (["personens eget navn står i den"] if egne & {x.casefold() for x in re.findall(r"[^\W\d_]{2,}", vaerdi)} else [])
+
+
+# ---------------------------------------------------------------- ligner teksten en adresse?
+
+#: Kun hele ord: »3. mar« er en dato, »3 Maribo« er en adresse.
+_HELT = r"(?![^\W_])"
+_MAANED = (r"(?:jan(?:uar)?|febr?(?:uar)?|mar(?:ts)?|apr(?:il)?|maj|juni?|juli?|aug(?:ust)?|sept?(?:br|ember)?|okt(?:br|ober)?|nov(?:br|ember)?|dec(?:br|ember)?)" + _HELT)
+_ENHED = r"(?:kl(?:asse)?|gr(?:ad)?|gang|reg(?:t|iment)?|bat(?:aljon)?|komp(?:agni)?|esk(?:adron)?|div(?:ision)?|afd(?:eling)?)" + _HELT
+#: Tallet er en dag i en dato (3. maj, 3.-5. maj, 3.5.1950, 3/5 1950) eller nummeret på et ægteskab.
+_ER_DATO = rf"\s?°|\.?\s*(?:[-–/]\s*\d{{1,2}}\.?\s*)?(?i:{_MAANED})|\s?[./]\s?\d{{1,2}}\s?[./\s-]\s?(?:1\d|20)\d\d(?!\d)"
+_HUSNR = rf"\d{{1,3}}\s?[A-Za-z]?(?!\w)(?!{_ER_DATO})"
+_VEJ = (r"(?:vej|gade|gd|all[eé]|stræde|plads|pl|torv|vænge|boulevard|park|have|bakke|kaj|sti|vang|toft|krog|gård|mark|høj|strand|skov|bro|dal|lund|ager|str|stra(?:ß|ss)e|platz|gata|väg"
+        r"|street|road|avenue|lane|drive|square)(?:e?n|e?t|s)?")
+_ADRESSE = [re.compile(m, f) for m, f in (
+    (rf"{_VEJ}\.?,?\s+(?:nr\.?\s*)?{_HUSNR}", re.I),                                         # hemmelig allé 3
+    (rf"(?<!\w)[A-ZÆØÅÄÖÜ][\w'’-]{{2,}}\.?,?\s+(?:[Nn]r\.?\s*)?{_HUSNR}(?!\.\s*{_ENHED}|\s*(?:års|år){_HELT})", 0),                 # Skovhuset 3
+    (rf"{_VEJ}\.?\s+(?!(?:1\d|20)\d\d(?!\d))\d{{4,5}}(?!\w)", re.I),                          # Main Street 9876
+    (r"(?<!\w)\d{1,5}[A-Z]?,?\s+(?:rue|via|(?:[A-Z][\w.'’-]+\s+){1,3}(?:Street|Road|Rd|Avenue|Ave|Lane|Drive|Square|Boulevard|Blvd|Court|Terrace|Place|Crescent))(?!\w)", 0),
+    (r"(?<![\w-])[A-Z]{1,2}-\s?\d{4,5}(?!\d)", 0),                                             # DK-1234
+    (r"(?<![\d.])(?!(?:1\d|20)\d\d(?!\d))\d{4,5}(?![\d.])|(?<!\d)\d{3} \d{2}\s+[A-ZÆØÅÄÖÜ]", 0),   # et tal, der ikke kan være et årstal
+    (r"(?<!\w)[A-Z]{1,2}\d{1,2}[A-Z]? \d[A-Z]{2}(?!\w)", 0),
+    (r"(?<!\w)(?:bor|bopæl\w*|bosat|bosiddende|boende|ophold(?:er|ssted)\w*|adr|adresse\w*|c/o|post ?bo(?:ks|x)|wohnhaft)(?!\w)", re.I),
+    (r"(?<!\w)\d{1,2}\.?\s*(?:sal|th|tv|mf)(?!\w)|(?<!\w)st\.?\s*(?:th|tv|mf)(?!\w)", re.I),
+    (r"(?<!\w)(?:tlf|tel|telefon(?:nr|nummer)?|mobil(?:nr|tlf|telefon)?|fax)(?!\w)|\+\d{2}\s?\d", re.I),
+    (r"(?<![\d.])(?!\d{2}\.\d{2}\.\d{4})\d{2}[ .]?\d{2}[ .]?\d{2}[ .]?\d{2}(?![\d.]\d|\d)", 0),    # 12 34 56 78
+    (r"@|(?<!\w)(?:e-?)?mail(?!\w)|www\.|https?:|\w\.(?:dk|com|org|net|test)(?!\w)", re.I),
+    (r"[\[\]]", 0))]
+#: Et årstal foran et ord med stort er kun en dato, når der står noget tidsligt foran det; ellers er det et postnummer (»1950 Frederiksberg«).
+_AARSTAL_ORD = re.compile(r"(?<![\d.])(?:1\d|20)\d\d\s+[A-ZÆØÅÄÖÜ][^\W\d_]{2,}")
+_TID_FORAN = re.compile(rf"(?:[*†~°⚭]|[-–/]|(?<!\w)(?:{_MAANED}|ca|o|omkr|omkring|før|efter|siden|fra|til|indtil|i|og|el|eller|år|g|gift|viet|skilt|enke|enkemand)\.?)\s*$", re.I)
+_FREMMEDE_KLAMMER = re.compile("[［］【】〔〕｛｝{}⟦⟧〈〉《》]")
+
+
+def ligner_bopael(tekst: str) -> bool:
+    """Ligner noget i teksten en adresse, et telefonnummer eller en mail, der ikke står i en klamme?  Hellere et falsk stop end en adresse i basen."""
+    if _FREMMEDE_KLAMMER.search(tekst):
+        return True
+    t = re.sub("[\u00ad\u200b-\u200d\u2060\ufeff]", "", tekst.replace(UDELADT, " ; ").replace(UDELADT_TEKST, " ; "))
+    t = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", t))
+    t = re.sub(r"(?<=[a-zæøåäöüé])- (?=[a-zæøåäöüé])", "", t)        # delt over to linjer
+    return any(m.search(t) for m in _ADRESSE) or any(not _TID_FORAN.search(t[:m.start()]) for m in _AARSTAL_ORD.finditer(t))
+
+
+def bopael_gennemsyn(eksport: dict) -> dict:
+    """De poster, der ligner en bopæl, til et menneske: læs teksten, og skriv »ikke bopæl« og hvem, du er, for hver enkelt.  Filen er selv svaret."""
+    return {"format": IKKE_BOPAEL, "udgave": eksport["udgave"],
+            "poster": [{"record_key": p["record_key"], "tekst_sha256": sha(p["tekst"]), "tekst": p["tekst"], "svar": None, "hvem": None} for p in eksport["poster"] if ligner_bopael(p["tekst"])]}
+
+
+def _kontrol_adresser(eksport: dict, afgjort: dict | None) -> dict[str, str]:
+    """Hele den tekst, der går i basen, post for post.  Et falsk stop kan kun afgøres for netop den post med netop den tekst.  Svaret er de afgjorte
+    og deres teksters summer; de følger med i planen, så den kan prøves igen, hver gang den læses."""
+    svar = {}
+    if afgjort is not None:
+        krav(isinstance(afgjort, dict) and afgjort.get("format") == IKKE_BOPAEL and afgjort.get("udgave") == eksport["udgave"] and isinstance(afgjort.get("poster"), list), "FORSLAG_IKKE_BOPAEL_FORMAT")
+        for x in afgjort["poster"]:
+            krav(isinstance(x, dict) and {"record_key", "tekst_sha256", "svar", "hvem"} <= set(x) and x["record_key"] not in svar and x["svar"] in (None, SVAR_IKKE_BOPAEL), "FORSLAG_IKKE_BOPAEL_FORMAT")
+            krav(x["svar"] is None or isinstance(x["hvem"], str) and x["hvem"].strip(), f"FORSLAG_IKKE_BOPAEL_UDEN_HVEM:{x['record_key']}")
+            svar[x["record_key"]] = x["tekst_sha256"] if x["svar"] else None
+    ligner = {p["record_key"]: sha(p["tekst"]) for p in eksport["poster"] if ligner_bopael(p["tekst"])}
+    aabne = [n for n, s in ligner.items() if svar.get(n) != s]
+    krav(not aabne, f"FORSLAG_LIGNER_BOPAEL:{','.join(aabne)}")
+    krav(set(svar) <= set(ligner), f"FORSLAG_IKKE_BOPAEL_RAMMER_IKKE:{','.join(sorted(set(svar) - set(ligner)))}")
+    return dict(sorted(ligner.items()))
+
+
 # ---------------------------------------------------------------- planen
+
+_MDR = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"), 1)}
+_DAGE = re.compile(rf"(?<!\d)(\d{{1,2}})\.?\s*({_MAANED})\.?(?:\s*(\d{{4}}))?", re.I)
+_TAL = re.compile(r"(?<!\d)(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{4})(?!\d)")
+
+
+def umulig(raa: str | None) -> bool:
+    """Er der en dag i datoen, som kalenderen ikke har (31. april, 32. maj, 29. febr. 1951)?  Eksportens regel ville sætte den som grænse."""
+    raa = raa or ""
+    dage = [(int(d), _MDR[m[:3].lower()], int(a or 2000)) for d, m, a in _DAGE.findall(raa)] + [(int(d), int(m), int(a)) for d, m, a in _TAL.findall(raa)]
+    return any(a < 1 or not 1 <= m <= 12 or not 1 <= d <= calendar.monthrange(a, m)[1] for d, m, a in dage)
+
 
 def _dato(raa: str, paa: dict) -> dict | None:
     """Datoens grænser efter eksportens regel, hvis teksten kun er en dato.  Parserens egne grænser må ikke sige noget andet."""
@@ -166,6 +310,7 @@ class _Post:
 
 
 def _oplysninger(post: _Post, q: dict, fra: int, til: int, tavse: list) -> None:
+    brugt: set = set()
     for u in q["paastande"]:
         def tavs(grund: str) -> None:
             tavse.append({"noegle": q["noegle"], "type": u["type"], "trykt": u["trykt"], "grund": grund})
@@ -175,7 +320,10 @@ def _oplysninger(post: _Post, q: dict, fra: int, til: int, tavse: list) -> None:
         if u["grundlag"] != "ordret" or not u["trykt"]:
             tavs("står ikke ordret")
             continue
-        spaend = _find(post.tekst, u["trykt"], fra, til, _TEGN.get(u["type"])) or (None if u["type"] in _TEGN else _find(post.tekst, u["trykt"], 0, len(post.tekst)))
+        if u["type"] in _TEGN:
+            spaend = _find_dato(post.tekst, u["trykt"], fra, til, _TEGN[u["type"]])
+        else:
+            spaend = _find_ord(post.tekst, u["trykt"], fra, til, brugt)
         if spaend is None:
             tavs("ikke fundet i sit eget stykke")
             continue
@@ -197,17 +345,25 @@ def _udeladte(eksport: dict) -> set[str]:
     return {*u.get("poster", []), *u.get("personer", [])}
 
 
-def lav_plan(eksport: dict, res: dict) -> dict:
+def lav_plan(eksport: dict, res: dict, ikke_bopael: dict | None = None) -> dict:
     krav(eksport.get("format") == EKSPORT_FORMAT and eksport.get("bopael") == "udeladt", "EKSPORT_FORMAT")
     krav([res[k] for k in ("udgave", "tekst_sha256")] == [eksport[k] for k in ("udgave", "tekst_sha256")], "LISTE_OG_EKSPORT_PASSER_IKKE")
+    afgjort = _kontrol_adresser(eksport, ikke_bopael)
     udeladte = _udeladte(eksport)
     vielser_af: dict[str, list[dict]] = {}
     for r in eksport["relationer"]:
         if r["type"] == "ægteskab":
             vielser_af.setdefault(r["fra"], []).append(r)
     dele, poster, vielser, tavse, pos = [], [], [], [], 0
+    med_her = {p["record_key"] for p in eksport["poster"]}
+    for p in res["poster"]:
+        # Talt i listen selv, før nogen blev udeladt.  »m.« kan mangle, men der kan aldrig være flere af dem end ægteskaber.
+        tegn, med = antal_vielser(p["tekst"])
+        krav(p["id"] not in med_her or tegn == len(p["aegteskaber"]) >= med, f"FORSLAG_ANTAL_AEGTESKABER:{p['id']}")
     for p in eksport["poster"]:
         tekst, personer = p["tekst"], {q["noegle"]: q for q in p["personer"]}
+        krav(not any(umulig(u["trykt"]) for n, q in personer.items() if n == p["record_key"] or "/v" in n for u in q["paastande"] if u["type"] in _TEGN)
+             and not any(umulig(r[k]) for r in vielser_af.get(p["record_key"], []) for k in ("trykt", "skilt_trykt")), f"FORSLAG_UMULIG_DATO:{p['record_key']}")
         dele.append(tekst)
         hoved = _Post(p["record_key"], p["record_key"], pos, tekst, p["pdfside"])
         poster.append(hoved)
@@ -217,6 +373,11 @@ def lav_plan(eksport: dict, res: dict) -> dict:
         _oplysninger(hoved, q, *snit[0]["raa"], tavse)
         for r in vielser_af.pop(p["record_key"], []):
             s = snit.get(r["nr"])
+            # En ægtefælle, bogen ikke navngiver, kan ikke genkendes: hun får ingen post, og vielsen bliver valgt fra i arket.
+            navnloes = r["til"] is None or bool(personer.get(r["til"], {}).get("uden_navn"))
+            if navnloes and r["til"]:
+                tavse += [{"noegle": p["record_key"], "type": f"ægtefællens {u['type']}", "trykt": u["trykt"], "grund": "ægtefællen er uden navn"} for u in personer.pop(r["til"])["paastande"]]
+            til = None if navnloes else r["til"]
             krav(s, f"FORSLAG_VIELSE_IKKE_FUNDET:{p['record_key']}")
             a, b = s["raa"]
             raa, dato = tekst[a:b], None
@@ -225,9 +386,9 @@ def lav_plan(eksport: dict, res: dict) -> dict:
                 krav(d, f"FORSLAG_VIELSE_IKKE_FUNDET:{p['record_key']}")
                 if (g := _dato(raa[d[0]:d[1]], r)):
                     dato = {"char_from": d[0], "char_to": d[1]} | g
-            krav(len(raa) <= 512 and hoved.foresla(VIELSE, {"raw": raa}, (a, b), dato=dato, nr=r["nr"], partner=r["til"]), f"FORSLAG_VIELSE_ROERER_UDELADT:{p['record_key']}")
-            vielser.append({"noegle": p["record_key"], "partner": r["til"], "nr": r["nr"], "sted": r["sted"], "sogn": r["sogn"], "skilt": r["skilt"], "skilt_trykt": r["skilt_trykt"]})
-            if r["til"] and (q := personer.pop(r["til"], None)):
+            krav(len(raa) <= 512 and hoved.foresla(VIELSE, {"raw": raa}, (a, b), dato=dato, nr=r["nr"], partner=til), f"FORSLAG_VIELSE_ROERER_UDELADT:{p['record_key']}")
+            vielser.append({"noegle": p["record_key"], "partner": til, "navnloes": navnloes, "nr": r["nr"], "sted": r["sted"], "sogn": r["sogn"], "skilt": r["skilt"], "skilt_trykt": r["skilt_trykt"]})
+            if til and (q := personer.pop(til, None)):
                 krav(s["partner"] and s["partner"][1] > s["partner"][0], f"FORSLAG_AEGTEFAELLE_IKKE_FUNDET:{r['til']}")
                 x, y = s["partner"]
                 egen = _Post(r["til"], r["til"], pos + x, tekst[x:y], p["pdfside"])
@@ -239,7 +400,7 @@ def lav_plan(eksport: dict, res: dict) -> dict:
     krav(not vielser_af, "FORSLAG_VIELSE_UDEN_POST")
     ud = {"format": FORMAT, "udgave": eksport["udgave"], "tekst_sha256": eksport["tekst_sha256"], "eksport_sha256": kontrolsum(eksport), "kildetekst": "\n".join(dele),
           "poster": [x.data() for x in poster if x.dele], "vielser": vielser, "vielser_i_kilden": sum(r["type"] == "ægteskab" for r in eksport["relationer"]),
-          "ikke_foreslaaet": tavse, "udeladt": len(udeladte)}      # kun antallet: nøglen er også et spor
+          "ikke_foreslaaet": tavse, "ikke_bopael": afgjort, "udeladt": len(udeladte)}      # kun antallet: nøglen er også et spor
     ud["antal"] = dict(sorted(Counter(f["praedikat"] for p in ud["poster"] for f in p["forslag"]).items()))
     kontrol(ud, eksport, res)
     return ud | {"plan_sha256": kontrolsum(ud)}
@@ -247,22 +408,29 @@ def lav_plan(eksport: dict, res: dict) -> dict:
 
 def kontrol(plan: dict, eksport: dict, res: dict) -> None:
     """Sidste værn, på det færdige: bopæl, udeladte personer, forældreforhold, antal og positioner."""
-    krav(plan["antal"].get(VIELSE, 0) == plan["vielser_i_kilden"], "FORSLAG_ANTAL_VIELSER")
+    # Talt i eksporten her igen: planens eget tal kan have samme fejl som planen.
+    krav(plan["antal"].get(VIELSE, 0) == plan["vielser_i_kilden"] == sum(r["type"] == "ægteskab" for r in eksport["relationer"]), "FORSLAG_ANTAL_VIELSER")
     noegler = [p["record_key"] for p in plan["poster"]]
     krav(len(noegler) == len(set(noegler)), "FORSLAG_POST_DOBBELT")
     roert, ude = [], _udeladte(eksport)
     for p in plan["poster"]:
+        if "/" not in p["record_key"] and UDELADT_TEKST not in p["tekst"] and DAEK not in p["tekst"]:
+            krav(antal_vielser(p["tekst"])[0] == sum(f["praedikat"] == VIELSE for f in p["forslag"]), f"FORSLAG_ANTAL_AEGTESKABER:{p['record_key']}")
         krav(plan["kildetekst"][p["char_from"]:p["char_to"]] == p["tekst"], "FORSLAG_POSITION")
         for f in p["forslag"]:
             krav(f["praedikat"] in (*KAN_FORESLAAS, STED), "FORSLAG_PRAEDIKAT")
             krav(f["klausuler"], "FORSLAG_UDEN_KLAUSUL")
             citeret = [p["tekst"][a:b] for a, b in (p["klausuler"][i - 1] for i in f["klausuler"])]
             krav(not any(m in t for t in citeret for m in (UDELADT, UDELADT_TEKST, DAEK)), "FORSLAG_KLAUSUL_UDELADT")
+            krav(not any(a < d and c < b for a, b in (p["klausuler"][i - 1] for i in f["klausuler"]) for c, d in noter(p["tekst"])), f"FORSLAG_ROERER_NOTE_OM_ANDRE:{p['record_key']}")
             vaerdi = f["value"] if isinstance(f["value"], str) else f["value"]["raw"]
             krav(_glat(vaerdi) in _glat("".join(citeret)), "FORSLAG_IKKE_I_KLAUSULEN")
             roert += [{"noegle": f["noegle"], "trykt": t} for t in [vaerdi, *citeret]]
     krav(not ude & ({p["noegle"] for p in plan["poster"]} | {v["partner"] for v in plan["vielser"]} | {t["noegle"] for t in plan["ikke_foreslaaet"]}), "FORSLAG_UDELADT_PERSON")
     kontrol_bopael(res, eksport, {"paastande": roert}, [])
+    # Kildeteksten er netop de poster, der er prøvet for adresser: ikke ét tegn mere.
+    krav(plan["kildetekst"] == "\n".join(p["tekst"] for p in eksport["poster"]), "FORSLAG_KILDETEKST_ER_EN_ANDEN")
+    _planens_adresser(plan)
     # Hele kildeteksten går i basen, ikke kun det, forslagene rører.  Et ord, der i listen selv kun står i klammer, må ikke være med; her regnes
     # der ud fra listen, så en eksport, hvor en adresse er sluppet ud af klammen, også bliver fanget.
     aabne = _ord(" ".join(re.sub(r"\[[^\[\]]*\]", " ", p["tekst"]) for p in res["poster"]))
@@ -270,8 +438,26 @@ def kontrol(plan: dict, eksport: dict, res: dict) -> None:
     krav(not lukkede & _ord(plan["kildetekst"].replace(UDELADT, " ").replace(UDELADT_TEKST, " ")), "BOPAEL_I_TILLAEG")
 
 
+def _planens_adresser(plan: dict) -> None:
+    """Al tekst, planen sender til basen, er i en post, og ingen post ligner en bopæl uden at være afgjort for netop den tekst."""
+    uden_for, pos = [], 0
+    for p in (egne := [p for p in plan["poster"] if "/" not in p["record_key"]]):
+        krav(p["char_from"] >= pos and plan["kildetekst"][p["char_from"]:p["char_to"]] == p["tekst"], "FORSLAG_KILDETEKST_ER_EN_ANDEN")
+        uden_for.append(plan["kildetekst"][pos:p["char_from"]])
+        pos = p["char_to"]
+    krav(not "".join([*uden_for, plan["kildetekst"][pos:]]).strip(), "FORSLAG_KILDETEKST_ER_EN_ANDEN")
+    # En ægtefælles stykke er taget ud af hovedpostens tekst; er det ikke, skal det prøves for sig.
+    tekster = {p["record_key"]: p["tekst"] for p in egne}
+    loese = [p for p in plan["poster"] if "/" in p["record_key"] and p["tekst"] not in tekster.get(p["record_key"].split("/")[0], "")]
+    ramte = [n for n, t in [*tekster.items(), *((p["record_key"], p["tekst"]) for p in loese)] if ligner_bopael(t) and plan["ikke_bopael"].get(n) != sha(t)]
+    krav(not ramte, f"FORSLAG_LIGNER_BOPAEL:{','.join(ramte)}")
+
+
 def laes_plan(plan: dict) -> dict:
-    krav(isinstance(plan, dict) and plan.get("format") == FORMAT and plan.get("plan_sha256") == kontrolsum({k: v for k, v in plan.items() if k != "plan_sha256"}), "FORSLAGSPLAN_AENDRET")
+    """Planen fra filen.  Den prøves for adresser igen: reglen kan være blevet strengere, siden planen blev lavet."""
+    krav(isinstance(plan, dict) and plan.get("format") == FORMAT and isinstance(plan.get("ikke_bopael"), dict), "FORSLAGSPLAN_FORMAT")
+    krav(plan.get("plan_sha256") == kontrolsum({k: v for k, v in plan.items() if k != "plan_sha256"}), "FORSLAGSPLAN_AENDRET")
+    _planens_adresser(plan)
     return plan
 
 
@@ -356,8 +542,48 @@ def _genprov(trin: str, x: dict) -> dict:
 
 # ---------------------------------------------------------------- kommandolinjen
 
-def _laes(sti: Path):
-    return json.loads(sti.read_text(encoding="utf-8"))
+def privat_mappe(sti: Path) -> Path:
+    """Filen må kun ligge uden for git eller et sted, git ignorerer.  Kan git ikke svare, er svaret nej."""
+    mappe = sti.resolve().parent
+    krav(mappe.is_dir(), "ARK_MAPPE_FINDES_IKKE")
+    if not any((m / ".git").exists() for m in (mappe, *mappe.parents)):
+        return sti
+    miljoe = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        r = subprocess.run(["git", "-C", str(mappe), "check-ignore", "-q", str(mappe / sti.name)], env=miljoe, capture_output=True)
+    except OSError:
+        raise TillaegFejl("ARK_MAPPE_I_GIT") from None
+    krav(r.returncode == 0, "ARK_MAPPE_I_GIT")
+    return sti
+
+
+def json_af(raa: bytes | str, navn: str):
+    """Filens indhold.  To ens nøgler i samme fil er en fejl: ellers vandt den sidste i stilhed.  Fejlen nævner filen, aldrig indholdet."""
+    def par(x: list[tuple]) -> dict:
+        krav(len({k for k, _ in x}) == len(x), f"FIL_DOBBELT_NOEGLE:{navn}")
+        return dict(x)
+    try:
+        return json.loads(raa, object_pairs_hook=par)
+    except TillaegFejl:
+        raise
+    except (ValueError, RecursionError):
+        raise TillaegFejl(f"FIL_UGYLDIG:{navn}") from None
+
+
+def laes_fil(sti: Path):
+    try:
+        raa = sti.read_bytes()
+    except OSError:
+        raise TillaegFejl(f"FIL_KAN_IKKE_LAESES:{sti.name}") from None
+    return json_af(raa, sti.name)
+
+
+#: Det, et forkert filindhold giver længere inde: en fejl, der kan forstås, uden at vise indholdet.
+FORKERT_INDHOLD = (KeyError, TypeError, AttributeError, IndexError, ValueError)
+
+
+def forkert_indhold(v: argparse.Namespace) -> str:
+    return "FIL_HAR_FORKERT_INDHOLD:" + ",".join(x.name for k, x in vars(v).items() if isinstance(x, Path) and k != "ud")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -370,6 +596,9 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--set-efter", action="append", default=[])
     a.add_argument("--navnebror", action="append", default=[])
     a.add_argument("--slaegtsnavn", action="append", default=[])
+    a.add_argument("--ikke-bopael", type=Path, help="filen fra `bopael`, hvor et menneske har afgjort hver post for sig")
+    d = under.add_parser("bopael", help="de poster, der ligner en bopæl uden for klammerne, til et menneske")
+    d.add_argument("eksport", type=Path)
     b = under.add_parser("profiler")
     b.add_argument("plan", type=Path)
     b.add_argument("--navn", required=True)
@@ -382,16 +611,17 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--source-id", type=int, required=True)
     c.add_argument("--import-id", required=True)
     c.add_argument("--omtaler", type=Path)
-    for x in (a, b, c):
+    for x in (a, b, c, d):
         x.add_argument("--ud", type=Path, required=True)
     v = ap.parse_args(argv)
     try:
+        privat_mappe(v.ud)
         if v.hvad == "plan":
-            eksport = _laes(v.eksport)
-            ud = lav_plan(eksport, _laes(v.poster))
+            eksport = laes_fil(v.eksport)
+            ud = lav_plan(eksport, laes_fil(v.poster), laes_fil(v.ikke_bopael) if v.ikke_bopael else None)
             if eksport.get("udeladt"):
                 krav(v.foer, "FORSLAG_UDELAD_IKKE_EFTERPROEVET")
-                foer = _laes(v.foer)
+                foer = laes_fil(v.foer)
                 krav(kontrolsum(foer) == eksport["udeladt"]["foer_sha256"], "FORSLAG_UDELAD_IKKE_EFTERPROEVET")
                 skriv(v.ud, ud)
                 try:
@@ -399,17 +629,22 @@ def main(argv: list[str] | None = None) -> int:
                 except BaseException:
                     v.ud.unlink()       # en plan med et spor af en udeladt må ikke blive liggende
                     raise
+        elif v.hvad == "bopael":
+            ud = bopael_gennemsyn(laes_fil(v.eksport))
         elif v.hvad == "profiler":
-            ud = lav_profiler(laes_plan(_laes(v.plan)), v.navn, v.citat, v.praedikater.split(","))
+            ud = lav_profiler(laes_plan(laes_fil(v.plan)), v.navn, v.citat, v.praedikater.split(","))
         else:
-            ud = lav_manifest(_laes(v.plan), v.trin, _laes(v.profiler), source_id=v.source_id, import_id=v.import_id, omtaler=_laes(v.omtaler) if v.omtaler else None)
+            ud = lav_manifest(laes_fil(v.plan), v.trin, laes_fil(v.profiler), source_id=v.source_id, import_id=v.import_id, omtaler=laes_fil(v.omtaler) if v.omtaler else None)
         skriv(v.ud, ud)
     except (TillaegFejl, presens_udelad.EksportFejl, bim.ManifestFejl) as e:
         print(f"FEJL {getattr(e, 'kode', None) or e}", file=sys.stderr)
         return 2
+    except FORKERT_INDHOLD:
+        print(f"FEJL {forkert_indhold(v)}", file=sys.stderr)
+        return 2
     print(json.dumps({"plan": lambda: {"poster": len(ud["poster"]), "vielser_i_kilden": ud["vielser_i_kilden"], "forslag": ud["antal"],
                                        "ikke_foreslaaet": dict(Counter(t["grund"] for t in ud["ikke_foreslaaet"]))},
-                      "profiler": lambda: {"profiler": len(ud["profiler"])}, "manifest": lambda: ud["expected_counts"]}[v.hvad](), ensure_ascii=False))
+                      "bopael": lambda: {"skal_ses": len(ud["poster"])}, "profiler": lambda: {"profiler": len(ud["profiler"])}, "manifest": lambda: ud["expected_counts"]}[v.hvad](), ensure_ascii=False))
     return 0
 
 

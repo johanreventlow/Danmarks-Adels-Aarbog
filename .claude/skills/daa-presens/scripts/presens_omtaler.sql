@@ -1,5 +1,5 @@
 -- KUN LÆSNING (#883 opgave 12b). Omtalen i hver post, importen har skrevet: {record_key: omtalens id}. presens_forslag.py manifest --trin persona skal bruge dem.
---   psql -X -At -v ON_ERROR_STOP=1 -v import_id=<uuid> -f presens_omtaler.sql > omtaler.json
+--   psql -X -At -v ON_ERROR_STOP=1 -v import_id=<uuid> -f presens_omtaler.sql | python3 presens_kernark.py gem --ud omtaler.json
 SELECT coalesce(jsonb_object_agg(r.record_key,m.id),'{}')::text
 FROM private.creation_import_write w
 JOIN private.source_record r ON r.id=(w.pk->>'id')::uuid

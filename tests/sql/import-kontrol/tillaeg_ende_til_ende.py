@@ -19,6 +19,8 @@ import tillaeg_program as tp
 from tillaeg_program import AKTOER, BASE, E, PRAEFIKS, ROD, S, TMP, aftryk, forskel, json_svar, kraev, psql
 
 L = ROD / ".claude/skills/daa-presens/scripts"
+sys.path.insert(0, str(L))
+import presens_kernark as pk  # noqa: E402
 KILDE, STAMTAVLE, LISTE = 990071, 990061, "ee-liste"
 PRAEDIKATER = "person.name,person.title,person.occupation,person.birth,person.death,event.marriage"
 TEKST = """#pdfside 10
@@ -32,7 +34,7 @@ dec. 1978, skilt 2010; 2° 9. jan. 2012 i Eksempelby (b.v.) m. {sp:Lise} Vang, *
 b. {k:Komtesse }{spk:Nina}{k:, * 13. maj 1980, † 2. juni 1999.}
 c. {sp:Søren} Bo, * 3. marts 1983, tømrer.
 **2. GREN**
-{k:Greve }{spk:Otto}{k: Testslægt, * 3. marts 1940, † 4. april 2001, g. 5. maj 1965 i Prøveby K. m. Eva Berg, * 6. juni 1942, † 7. juli 2003.} Børn:
+{k:Greve }{spk:Otto}{k: Testslægt, * 3. marts 1940, † 4. april 2001, g. 5. maj 1965 i Prøveby K. m. }Eva Berg. Børn:
 a. {spk:Frede}{k:, * 8. aug. 1966, † 9. sept. 2011.}
 b. {spk:Gerda}{k:, * 1. april 1968, † 2. maj 2005.}
 c. {sp:Vera} Ophelia, * 11. nov. 1971, vævermester.
@@ -40,9 +42,9 @@ c. {sp:Vera} Ophelia, * 11. nov. 1971, vævermester.
 """
 #: Listens poster → stamtavlens poster (tillaeg-ende-til-ende-opsaet.sql). Søren (#004) er ikke genfundet, og Vera (#008) er holdt helt ude.
 NODER = {1: 98301, 2: 98302, 3: 98303, 5: 98305, 6: 98306, 7: 98307}
-HANS, KAREN, EMIL, IDA, LISE, NINA, OTTO, EVA, FREDE, GERDA = (-98201, -98202, -98203, -98204, -98205, -98207, -98208, -98209, -98211, -98212)
+HANS, KAREN, EMIL, IDA, LISE, NINA, OTTO, EVA, ROSA, FREDE, GERDA = (-98201, -98202, -98203, -98204, -98205, -98207, -98208, -98209, -98210, -98211, -98212)
 #: Ord, der aldrig må stå i en udskrift: navne fra listen og basen, bopælen og den udeladte.
-NAVNE = re.compile("testslægt|hans peter|karen|holm|emil|ida lund|lise|vang|nina|søren|otto|berg|frede|gerda|vera|ophelia|hemmelig|skovrider|vævermester|kapret", re.I)
+NAVNE = re.compile("testslægt|hans peter|karen|holm|emil|ida lund|lise|vang|nina|søren|otto|berg|frede|gerda|vera|ophelia|hemmelig|skovrider|vævermester|syerske|hofjæger|baron|tvilling|kapret", re.I)
 
 
 def fil(navn: str) -> Path:
@@ -64,13 +66,23 @@ def py(navn: str, *args, **valg) -> str:
     return koer(sys.executable, L / navn, *args, **valg)
 
 
-def spoerg(sti: Path, ud: str, **valg) -> dict:
-    """Et læsende opslag → en privat fil."""
-    r = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", *(x for k, v in valg.items() for x in ("-v", f"{k}={v}")), "-d", BASE, "-f", str(sti)],
-                       env=E, capture_output=True, text=True)
+def spoerg(sti: Path, ud: str, foer: tuple = (), **valg) -> dict:
+    """Et læsende opslag → en privat fil gennem `presens_kernark.py gem`, som vejledningen siger.  `foer`: ændringer, opslaget skal se, men basen ikke beholde."""
+    r = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", *(x for k, v in valg.items() for x in ("-v", f"{k}={v}")), "-d", BASE,
+                        *(x for s in (("BEGIN", *foer) if foer else ()) for x in ("-c", s)), "-f", str(sti), *(("-c", "ROLLBACK") if foer else ())], env=E, capture_output=True, text=True)
     kraev(r.returncode == 0, f"{sti.name}: {r.stderr[-600:]}")
-    fil(ud).write_text(r.stdout)
-    return json.loads(r.stdout)
+    g = subprocess.run([sys.executable, L / "presens_kernark.py", "gem", "--ud", fil(ud)], input=r.stdout, env=E, capture_output=True, text=True)
+    kraev(g.returncode == 0 and g.stdout == "" and fil(ud).stat().st_mode & 0o777 == 0o600, f"{sti.name}: svaret blev ikke gemt privat: {g.stderr[-300:]}")
+    return json.loads(fil(ud).read_text())
+
+
+def proev_opslag() -> None:
+    """Stamtavlens post genkender kun nogen, når den har netop én hovedperson, og både post og kobling er accepteret."""
+    r = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-v", f"kendte={L}/presens_kendte.sql", "-d", BASE, "-f", str(ROD / "tests/sql/import-kontrol/tillaeg-opslag.sql")],
+                       env=E, capture_output=True, text=True)
+    kraev(r.returncode == 0, f"tillaeg-opslag: {r.stderr[-600:]}")
+    svar = json.loads(r.stdout)
+    kraev({k: v["person_id"] for k, v in svar["kendte"].items()} == {"a": -98391, "e": -98394} and svar["ikke_fundet"] == ["b", "c", "d", "f"], f"stamtavlens poster: {svar}")
 
 
 def antal() -> dict:
@@ -223,7 +235,7 @@ def forbered_liste() -> str:
 
 
 def byg_ark(imp: str) -> tuple:
-    """Personerne, det, siden viser nu, og arket. Svaret er (forslag, visning, arkets radioknapper)."""
+    """Personerne, det, siden viser nu, og arket. Svaret er (forslag, den tomme svarfil)."""
     py("presens_kernark.py", "noder", fil("plan.json"), "--eksport", fil("importklar.json"), "--ud", fil("noder.json"))
     spoerg(L / "presens_kendte.sql", "kendte.json", stamtavle=STAMTAVLE, noder=fil("noder.json").read_text())
     print("  personer:", py("presens_kernark.py", "personer", fil("plan.json"), "--eksport", fil("importklar.json"), "--kendte", fil("kendte.json"), "--ud", fil("personer.json")).strip())
@@ -233,11 +245,40 @@ def byg_ark(imp: str) -> tuple:
     forslag = spoerg(S / "tillaeg_forslag.sql", "forslag-ark.json", import_id=imp, maal=json.dumps(visning["maal"]))
     print("  ark:", py("presens_kernark.py", "byg", *arkfiler(), "--ud", fil("ark.html")).strip())
     kraev(fil("ark.html").stat().st_mode & 0o777 == 0o600, "arket kan læses af andre")
-    return forslag, visning, sorted(set(re.findall(r'type="radio" name="([^"]+)"', fil("ark.html").read_text())))
+    # Ægtefællerne er med i målet, også den, listen ikke nævner; ellers ser kernen ikke, at en af dem er rettet.
+    partnere = {p["id"] for f in visning["familier"] for p in f["partnere"]}
+    kraev(ROSA in partnere and partnere <= set(visning["maal"]["personer"]), f"målet mangler ægtefæller: {partnere - set(visning['maal']['personer'])}")
+    fakta = {(p["id"], f["faktatype"]): f["afklaret"] for p in visning["personer"] for f in p["fakta"]}
+    kraev(fakta[FREDE, "titel"] is False and fakta[NINA, "titel"] is True, "en uafklaret titel er vist som afklaret")
+    # Samme spørgsmål uden browser: listen og den tomme svarfil.
+    py("presens_kernark.py", "spoergsmaal", *arkfiler(), "--ud", fil("spoergsmaal.txt"), "--skabelon", fil("skabelon.json"))
+    skabelon, tekst = json.loads(fil("skabelon.json").read_text()), fil("spoergsmaal.txt").read_text()
+    kraev(set(skabelon["svar"]) == set(re.findall(r'type="radio" name="([^"]+)"', fil("ark.html").read_text())), "siden og svarfilen spørger ikke om det samme")
+    # Kun Frede er død i listen uden at være det hos os.
+    kraev("DØDSFALD (1)" in tekst and "Hemmelig" not in tekst, "dødsfaldene i arket")
+    return forslag, skabelon
 
 
 def arkfiler() -> list:
     return [fil("plan.json"), "--profiler", fil("profiler.json"), "--forslag", fil("forslag-ark.json"), "--visning", fil("visning.json"), "--personer", fil("personer.json")]
+
+
+def vist() -> dict:
+    """Det, siden viser øverst om alle i basen, med arkets egne navne på felterne."""
+    felter = {"Navn": "coalesce(nullif(visning_fuldt_navn,''),visning_navn)", "Titel": "visning_titel", "Født": "visning_foedt", "Død": "visning_doed", pk.FLORUIT: "visning_floruit"}
+    raa = json.loads(psql("SELECT jsonb_object_agg(id,jsonb_build_array(" + ",".join(felter.values()) + ")) FROM public.person"))
+    return {(int(i), felt): v for i, vaerdier in raa.items() for felt, v in zip(felter, vaerdier)}
+
+
+def proev_flyttet() -> None:
+    """Lige før udgivelsen: samme personer som i arket går igennem; er stamtavlens post siden koblet til en anden, stopper det."""
+    noder = fil("noder.json").read_text()
+    arg = ["efterse", fil("plan.json"), "--eksport", fil("importklar.json"), "--kendte", fil("kendte-nu.json"), "--personer", fil("personer.json"), "--ark", fil("ark.json")]
+    spoerg(L / "presens_kendte.sql", "kendte-nu.json", foer=("SET LOCAL session_replication_role=replica", f"UPDATE private.source_persona_identity SET canonical_person_id={ROSA} "
+           f"WHERE source_persona_id=(SELECT id FROM private.source_persona WHERE source_id={STAMTAVLE} AND persona_key='ACC-98306')"), stamtavle=STAMTAVLE, noder=noder)
+    py("presens_kernark.py", *arg, fejl="KOBLING_FLYTTET:daa:test#006")
+    spoerg(L / "presens_kendte.sql", "kendte-nu.json", stamtavle=STAMTAVLE, noder=noder)
+    print("  lige før udgivelsen:", py("presens_kernark.py", *arg).strip())
 
 
 def proev_fejl(imp: str) -> None:
@@ -285,32 +326,41 @@ def proev_liste(foer: dict) -> Tillaeg:
     v = vaekst(foer, antal())
     kraev({k: n for k, n in v.items() if k.startswith("public.")} == {"public.source": 1}, f"forslagskørslerne har skrevet uden for bevislaget: {v}")
     kraev(nye_raekker(offentligt, laes_alle()) == {k: {t: [] for t in o} for k, o in offentligt.items()}, "forslagene kan ses, før tillægget er udgivet")
-    forslag, visning, knapper = byg_ark(imp)
+    forslag, skabelon = byg_ark(imp)
     noegle = {f["noegle"]: f for f in forslag["forslag"]}
-    kort = {k: (k.split(":")[0], noegle[k.split(":")[1]]) for k in knapper if ":" in k}
-    # Tre slags tvivl og ikke andet: Emils og Ottos nye titel, de to vielser hos personer med flere ægteskaber og Gerdas fødselsdag.
-    kraev(Counter(s for s, _ in kort.values()) == {"titel": 2, "vielse": 2, "dato": 1}, f"kortene er {Counter(s for s, _ in kort.values())}")
-    summen = re.search(r'const sum="([0-9a-f]{64})"', fil("ark.html").read_text())[1]
+    kort = {k: k.split(":")[0] for k in skabelon["svar"] if not k.startswith("gruppe:")}
+    # Fire slags tvivl og ikke andet: Emils og Ottos nye titel, de to vielser hos personer med flere ægteskaber, Gerda, hvis fødselsår er et andet (er det hende, og skal datoen
+    # gemmes?), og Frede, som vi intet navn har på.
+    kraev(Counter(kort.values()) == {"titel": 2, "vielse": 2, "dato": 1, "person": 2} and {"person:daa:test#006", "person:daa:test#007"} <= set(kort), f"kortene er {Counter(kort.values())}")
     # Emil bliver greve; Ottos titel får nej og må ikke komme på siden.
-    svar = {k: "nej" if s == "titel" and f["persona_key"].endswith("#005") else "ja" for k, (s, f) in kort.items()} | {"resten": "ja"}
-    ark = [*arkfiler(), "--svar", fil("kernesvar.json"), "--ud", fil("ark.json")]
-    def gem(valg, plan=summen):
-        fil("kernesvar.json").write_text(json.dumps({"plan_sha256": plan, "svar": valg}))
-    for hvad, valg, plan, kode in (("et manglende svar", {k: v for k, v in svar.items() if not k.startswith("titel")}, summen, "KORT_UBESVARET"),
-                                   ("svar på en anden version", svar, "0" * 64, "SVAR_ANDEN_VERSION"), ("resten ikke godkendt", svar | {"resten": "nej"}, summen, "ARK_IKKE_GODKENDT")):
-        gem(valg, plan)
+    otto = next(k for k, s in kort.items() if s == "titel" and noegle[k.split(":")[1]]["persona_key"].endswith("#005"))
+    svar = {k: "nej" if k == otto else "ja" for k in skabelon["svar"]}
+    ark = [*arkfiler(), "--svar", fil("kernesvar.json"), "--ud", fil("ark.json"), "--begrundelser", fil("afgoerelser.txt")]
+    def gem(valg, **andet):
+        fil("kernesvar.json").write_text(json.dumps(skabelon | {"svar": valg, "hvem": "CL", "begrundelser": {otto: "Han har allerede en titel."}} | andet))
+    for hvad, valg, andet, kode in (("et manglende svar", {k: v for k, v in svar.items() if not k.startswith("titel")}, {}, "KORT_UBESVARET"), ("svar på en anden version", svar, {"plan_sha256": "0" * 64}, "SVAR_ANDEN_VERSION"),
+                                    ("en gruppe ikke godkendt", svar | {"gruppe:nye": "nej"}, {}, "ARK_IKKE_GODKENDT"), ("ingen har skrevet under", svar, {"hvem": ""}, "SVAR_UDEN_HVEM")):
+        gem(valg, **andet)
         py("presens_kernark.py", "ark", *ark, fejl=kode)
-        kraev(not fil("ark.json").exists(), f"{hvad}: der blev alligevel et ark")
+        kraev(not fil("ark.json").exists() and not fil("afgoerelser.txt").exists(), f"{hvad}: der blev alligevel et ark")
     gem(svar)
     print("  arket til kernen:", py("presens_kernark.py", "ark", *ark).strip())
+    afgjort = fil("afgoerelser.txt").read_text()
+    kraev("Svaret af: CL" in afgjort and "Begrundelse: Han har allerede en titel." in afgjort and fil("afgoerelser.txt").stat().st_mode & 0o777 == 0o600, "listen over afgørelser")
+    sag = pk.Sag(*(json.loads(Path(x).read_text()) for x in arkfiler() if not str(x).startswith("--")))
+    lovet = sag.efter(sag.besvar(json.loads(fil("kernesvar.json").read_text())))
+    # En vielse alene flytter Evas årstal, og det står i arket.
+    kraev(lovet.get((EVA, pk.FLORUIT)) == ("1960", "1960–1965") and "1960–1965" in fil("ark.html").read_text(), "arket siger ikke, at vielsen ændrer årstallene")
+    # Adelstitlen går foran den, vi har, og linjens slægtsnavn sættes efter et nyt navn; begge regler er serverens, og bagefter holdes svaret op mod den.
+    kraev(lovet.get((EMIL, "Titel")) == ("Hofjægermester", "Greve") and lovet.get((FREDE, "Navn")) == (None, "Frede Testslægt"), "arket kender ikke reglen for titel eller navn")
     t = Tillaeg(imp, fil("ark.json"))
     kraev(t.ark["afgoerelse_sha256"] == hashlib.sha256(fil("kernesvar.json").read_bytes()).hexdigest(), "arket er ikke bundet til svarene")
+    proev_flyttet()
     kraev({p for f in t.ark["fakta"] for p in [f["person_id"]]} <= {HANS, KAREN, EMIL, IDA, LISE, NINA, OTTO, EVA, FREDE, GERDA}, "arket nævner en fremmed person")
     kraev({v["family_id"] for v in t.ark["vielser"]} == {-98221, -98222, -98224}, f"vielserne: {t.ark['vielser']}")
     kraev(Counter(d["grund"] for d in t.ark["dispositioner"])["person_ukendt"] == 3, "Sørens tre oplysninger skal vælges fra")
     proev_fejl(imp)
     foer_laest = laes_alle()
-    vist = lambda: dict(l.split("|", 1) for l in psql("SELECT id,visning_titel,visning_foedt,visning_doed,levende FROM public.person WHERE id BETWEEN -98212 AND -98201 ORDER BY 1").splitlines())
     foer_vist = vist()
     t.udgiv("listen")
     nye = nye_raekker(foer_laest, laes_alle())
@@ -325,9 +375,12 @@ def proev_liste(foer: dict) -> Tillaeg:
         kraev(tabeller["person"] == [] and tabeller["narrative"] == [], f"{kalder} ser en ny person eller tekst")
         kraev(not re.search("Hans|Karen|Emil|Ida|Lise|Frede", json.dumps(tabeller, ensure_ascii=False)), f"{kalder}: en nulevendes ord")
     efter_vist = vist()
-    print("  vist:", {k: (foer_vist[k], efter_vist[k]) for k in efter_vist if foer_vist[k] != efter_vist[k]})
-    kraev(efter_vist[str(EMIL)].startswith("Greve|") and efter_vist[str(OTTO)].startswith("Kammerjunker|"), "titlerne følger ikke svarene")
-    kraev(efter_vist[str(FREDE)].endswith("|t"), "tillægget må ikke selv registrere nogen som død")
+    # Arket lovede netop det, siden nu viser anderledes, for alle i basen: hverken mere eller mindre.
+    sket = {k: (foer_vist[k], efter_vist[k]) for k in efter_vist if foer_vist[k] != efter_vist[k]}
+    kraev(sket == lovet, f"arket og siden er uenige: kun i arket {lovet.items() - sket.items()}, kun på siden {sket.items() - lovet.items()}")
+    print("  ændret på siden, som arket sagde:", dict(sorted(Counter(felt for _, felt in sket).items())))
+    kraev(efter_vist[EMIL, "Titel"] == "Greve" and efter_vist[OTTO, "Titel"] == "Kammerjunker", "titlerne følger ikke svarene")
+    kraev(psql(f"SELECT levende FROM public.person WHERE id={FREDE}") == "t", "tillægget må ikke selv registrere nogen som død")
     return t
 
 
@@ -357,6 +410,7 @@ def slet_omtalt(liste: Tillaeg) -> None:
 def main() -> int:
     tp.BASE = BASE
     subprocess.run(["createdb", "-T", f"{PRAEFIKS}_grund", BASE], env=E, check=True)
+    proev_opslag()
     # 1: uden ny bogtekst, oven på en almindelig import
     (TMP / "grund").mkdir(mode=0o700)
     imp, ark = psql("SELECT import_id||' '||ark::text FROM public.program_proeve").split(" ", 1)

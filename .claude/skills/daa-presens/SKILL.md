@@ -83,18 +83,46 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
    liste, der har nye personer, til de kan komme med (Reventlows seks lister har ingen). Hele rækkefølgen, med de kald til databasen, der mangler her, køres i `tests/sql/import-kontrol/tillaeg_ende_til_ende.py`:
 
    ```bash
+   K() { python3 $S/presens_kernark.py "$@"; }
    python3 $S/presens_forslag.py plan <liste>/importklar.json --poster <liste>/poster.json --ud <liste>/plan.json   # med udeladte: --foer <eksport uden --udelad>
+   # stopper planen med FORSLAG_LIGNER_BOPAEL:<poster>, så se nedenfor; et falsk stop afgøres i filen herfra, som gives til planen med --ikke-bopael
+   python3 $S/presens_forslag.py bopael <liste>/importklar.json --ud <liste>/ikke-bopael.json
    python3 $S/presens_forslag.py profiler <liste>/plan.json --navn <navn> --citat 'DAA …, s. {page_from}' --praedikater … --ud <liste>/profiler.json
    python3 $S/presens_forslag.py manifest <liste>/plan.json --trin kilde|klausul|persona|forslag --profiler … --source-id … --import-id … --ud …
-   python3 $S/presens_kernark.py noder <liste>/plan.json --eksport <liste>/importklar.json --ud <liste>/noder.json       # til presens_kendte.sql
-   python3 $S/presens_kernark.py personer <liste>/plan.json --eksport <liste>/importklar.json --kendte <liste>/kendte.json --ud <liste>/personer.json
-   python3 $S/presens_kernark.py byg <liste>/plan.json --profiler … --forslag … --visning … --personer … --ud <liste>/kernark.html
-   python3 $S/presens_kernark.py ark <liste>/plan.json --profiler … --forslag … --visning … --personer … --svar <liste>/kernesvar.json --ud <liste>/kerneark.json
+   psql … -v import_id=… -f $S/presens_omtaler.sql | K gem --ud <liste>/omtaler.json                 # før trin persona, som får --omtaler
+   K noder <liste>/plan.json --eksport <liste>/importklar.json --ud <liste>/noder.json
+   psql … -v stamtavle=… -v noder="$(cat <liste>/noder.json)" -f $S/presens_kendte.sql | K gem --ud <liste>/kendte.json
+   K personer <liste>/plan.json --eksport <liste>/importklar.json --kendte <liste>/kendte.json --ud <liste>/personer.json
+   psql … -v import_id=… -v personer="$(jq -c '[.personer[].person_id]|unique' <liste>/personer.json)" \
+     -v steder="$(jq -c '[.vielser[].sted|values]|unique' <liste>/plan.json)" -f $S/presens_visning.sql | K gem --ud <liste>/visning.json
+   psql … -v import_id=… -v maal="$(jq -c .maal <liste>/visning.json)" -f .claude/skills/daa-extract/scripts/tillaeg_forslag.sql | K gem --ud <liste>/forslag.json
+   ARK=(<liste>/plan.json --profiler <liste>/profiler.json --forslag <liste>/forslag.json --visning <liste>/visning.json --personer <liste>/personer.json)
+   K byg "${ARK[@]}" --ud <liste>/kernark.html                                                               # til en browser
+   K spoergsmaal "${ARK[@]}" --ud <liste>/spoergsmaal.txt --skabelon <liste>/kernesvar.json                  # det samme uden browser
+   K ark "${ARK[@]}" --svar <liste>/kernesvar.json --ud <liste>/kerneark.json --begrundelser <liste>/afgoerelser.txt
+   # lige før udgivelsen, med et nyt svar fra presens_kendte.sql:
+   K efterse <liste>/plan.json --eksport <liste>/importklar.json --kendte <liste>/kendte-nu.json --personer <liste>/personer.json --ark <liste>/kerneark.json
    ```
 
-   Derefter bygges pakken (`build_import_manifest.py --tillaeg`), prøves (`apply_reimport.R --dry-run`) og skrives (`--apply`). Arket åbnes i en browser og
-   henter intet udefra; »Hent svarene« gemmer `kernesvar.json`. Svarene gælder kun den udgave af arket, de er givet på (`SVAR_ANDEN_VERSION`), og et
-   ubesvaret kort stopper (`KORT_UBESVARET`). Mappen må ikke være en, git følger (`ARK_MAPPE_I_GIT`).
+   Derefter bygges pakken (`build_import_manifest.py --tillaeg`), prøves (`apply_reimport.R --dry-run`) og skrives (`--apply`).
+
+   - **Gem aldrig basens svar med `>`:** filen ville kunne læses af andre. `gem` skriver den privat (0600), afviser et tomt eller afbrudt svar og en mappe,
+     git følger (`ARK_MAPPE_I_GIT`).
+   - **`FORSLAG_LIGNER_BOPAEL:<poster>`:** noget i posten ligner en adresse, et telefonnummer eller en mail uden for klammerne. Er det en bopæl, så sæt den i
+     klamme i `rettelser.json`, og lav eksporten igen. Er det ikke, så læs posten i `ikke-bopael.json`, og skriv `"svar": "ikke bopæl"` og `"hvem"` for netop den.
+     Svaret gælder kun den post med den tekst; der er med vilje ingen måde at godkende alle på.
+   - **`FORSLAG_ANTAL_AEGTESKABER` og `FORSLAG_UMULIG_DATO`:** parseren har tabt et ægteskab, eller bogen har en dag, kalenderen ikke har. Se efter på siden, og ret i
+     `rettelser.json`.
+   - **Svarfilen** er `{plan_sha256, svar, hvem, begrundelser}`. `hvem` er en rolle eller initialer og skal være udfyldt. Svarene gælder kun den udgave af arket, de er
+     givet på (`SVAR_ANDEN_VERSION`); et ubesvaret kort eller en gruppe uden svar stopper (`KORT_UBESVARET`), og et nej til en gruppe betyder »lav arket om«
+     (`ARK_IKKE_GODKENDT`). Et nej til »Er det samme person?« holder personen ude, og de andre spørgsmål om personen falder væk. Uden browser gælder netop de samme
+     regler. `afgoerelser.txt` siger, hvad der blev spurgt, svaret og begrundelsen; den rummer data om nulevende og må aldrig i git.
+   - **Er en person forkert koblet**, så ret `person_id` under `personer` i `personer.json` (lad `fundet` stå), og lav `visning.json`, `forslag.json` og arket igen.
+   - **`KOBLING_FLYTTET:<post>`** fra `efterse`: stamtavlens post er koblet til en anden person, siden arket blev lavet. Lav `kendte.json` og alt efter den igen.
+   - **En liste kan ikke rettes og køres igen.** Er listens kilde først skrevet i databasen, stopper en ny læsning af SAMME kilde med `RECORD_HELPOST_AMBIGUOUS`:
+     posten har allerede en tekst, og basen vil ikke vælge mellem to. Gør derfor teksten helt færdig (trin 1-5, `bopael` og en plan uden stop) før det første manifest.
+     Fejl, der findes bagefter, rettes i Redaktion.
+   - **Fortryd den nyeste liste først.** Ligger liste 3 oven på liste 2, kan liste 2 ikke fortrydes, før liste 3 er det. Vent derfor med næste liste, til den forrige er set efter.
 
 ### Holde en slettet person ude af en liste (#883)
 
