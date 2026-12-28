@@ -1380,6 +1380,7 @@ CREATE TABLE private.interpretation_observation (
   PRIMARY KEY (interpretation_id,observation_id),
   UNIQUE (interpretation_id,ordinal)
 );
+CREATE INDEX ix_interpretation_observation_observation ON private.interpretation_observation(observation_id);
 
 -- Trin 5b (#151): relationens to ender. interpretation.source_persona_id kan kun bære
 -- én persona; parterne nøgles på interpretation_key, så de følger fortolkningen
@@ -1401,11 +1402,13 @@ CREATE TABLE private.interpretation_party (
     OR (party_role<>'spouse' AND marriage_ordinal IS NULL))
 );
 
+CREATE INDEX ix_interpretation_party_source_persona ON private.interpretation_party(source_persona_id);
+-- Nyeste version som »ingen nyere findes«, ikke DISTINCT ON: så kan et opslag på én persona bruge et indeks i stedet for at sortere hele tabellen.
 CREATE VIEW private.interpretation_party_current
 WITH (security_invoker=true) AS
-SELECT DISTINCT ON (interpretation_key,party_role) *
-  FROM private.interpretation_party
- ORDER BY interpretation_key,party_role,version DESC;
+ SELECT p.interpretation_key,p.party_role,p.version,p.source_persona_id,p.marriage_ordinal,p.post_offset,p.origin,p.origin_ref,p.created_at
+   FROM private.interpretation_party p
+  WHERE NOT EXISTS (SELECT 1 FROM private.interpretation_party n WHERE n.interpretation_key=p.interpretation_key AND n.party_role=p.party_role AND n.version>p.version);
 
 CREATE FUNCTION private.validate_interpretation_party()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
@@ -1834,11 +1837,14 @@ RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pub
    ORDER BY r.run_seq DESC LIMIT 1 $$;
 REVOKE ALL ON FUNCTION private.gaeldende_kandidatkoersel(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
+CREATE INDEX ix_interpretation_source_persona ON private.interpretation(source_persona_id);
+-- Nyeste version som »ingen nyere findes«, ikke DISTINCT ON: så kan et opslag på én persona bruge et indeks i stedet for at sortere hele tabellen.
 CREATE VIEW private.interpretation_current
 WITH (security_invoker=true) AS
-SELECT DISTINCT ON (interpretation_key) *
-  FROM private.interpretation
- ORDER BY interpretation_key,version DESC,created_at DESC,id DESC;
+ SELECT i.id,i.interpretation_key,i.version,i.source_id,i.source_persona_id,i.interpretation_kind,i.predicate,i.value,i.schema_version,i.derivation_kind,i.confidence,
+        i.status,i.method,i.model_version,i.prompt_version,i.extraction_run_id,i.supersedes_id,i.decision_evidence,i.decided_by,i.decided_by_name,i.decided_at,i.created_at
+   FROM private.interpretation i
+  WHERE NOT EXISTS (SELECT 1 FROM private.interpretation n WHERE n.interpretation_key=i.interpretation_key AND n.version>i.version);
 
 CREATE FUNCTION private.validate_interpretation_scope()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $$
@@ -24013,7 +24019,7 @@ REVOKE ALL ON FUNCTION private.relation_name_compare_text(bigint,text) FROM PUBL
 -- tidligt ægteskab på en raw-kilde ikke sender det sidst; positionen er originalens.
 CREATE OR REPLACE FUNCTION private.relation_marriage_ordinals(p_occurrence uuid)
 RETURNS TABLE(interpretation_key uuid, marriage_ordinal integer, post_offset integer)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 2 SET search_path=pg_catalog,private AS $$
   WITH m AS (
     SELECT ic.interpretation_key, ic.value->>'raw' AS raw,
            co.post_char_from+(SELECT CASE WHEN count(*)=1 THEN min(w.w_from) END
@@ -38684,8 +38690,9 @@ $$;
 -- Forælderens ikke-afviste ægteskaber: {ordinal, valg} som family_barn_ordinal bruger dem, plus bogens nummer, ægtefællens navn i bogen og `overset`: har
 -- posten flere vielser i teksten, end der er læst?
 -- p_ja er en vielse, der skal regnes som et »ja«, før rækken er skrevet (tillægget).
+-- Planlægningsgrænserne: visningerne foldes ud til flere end otte tabeller, og ellers læses en hel tabel ved hvert kald.
 CREATE FUNCTION private.foraelder_vielser(p_import_id uuid,p_persona uuid,p_ja text DEFAULT NULL) RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private SET join_collapse_limit=20 SET from_collapse_limit=20 AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',mo.marriage_ordinal,'valg',CASE WHEN n.noegle=p_ja THEN 'familie' ELSE d.vaerdi->>'valg' END,
            'bogens_nummer',CASE WHEN private.kildens_vielsesform(ic.source_id)='klassisk'
                                 THEN private.vielse_nummer_klassisk(left(oc.verbatim_text,mo.post_offset-oc.post_char_from),ic.value->>'raw')

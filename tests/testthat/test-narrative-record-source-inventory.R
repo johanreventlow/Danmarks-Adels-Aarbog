@@ -108,6 +108,7 @@ direct_narrative_sql_writers <- function(path) {
   # the effective final DDL: keep only the latest definition of each exact
   # signature, and exclude it if a matching DROP follows with no later CREATE.
   latest <- definitions[!duplicated(definitions$signature, fromLast = TRUE), ]
+  latest <- latest[latest$writes_narrative, ]  # kun dem returneres; DROP-søgningen nedenfor læser resten af filen pr. række
   active <- vapply(seq_len(nrow(latest)), function(index) {
     row <- latest[index, ]
     if (row$line >= length(lines)) return(TRUE)
@@ -124,7 +125,7 @@ direct_narrative_sql_writers <- function(path) {
         grepl(normalized_signature, normalized_statements, fixed = TRUE)
     )
   }, logical(1))
-  sort(latest$signature[latest$writes_narrative & active])
+  sort(latest$signature[active])
 }
 
 direct_narrative_r_writers <- function() {

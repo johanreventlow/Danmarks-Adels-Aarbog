@@ -11,7 +11,7 @@
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
 #   · <præfiks>_v hele db-verify med blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql
 set -euo pipefail
-PROD_SQL=a9cdd90e5c5cc914c8db82b2ab369caf91840e22     # det commit, hvis SQL er i prod (efter 28/12 §131)
+PROD_SQL=0444a1f8e08a7b0e5215ff8b6943bc9a87dd8ee7     # main 28/12 med nyeste-visninger (#993), som er i prod
 
 name=${1:?database-praefiks}
 fail() { echo "NAVNEFORMER_UPGRADE_FAIL: $1" >&2; exit 1; }

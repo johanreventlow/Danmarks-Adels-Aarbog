@@ -147,7 +147,7 @@ writer_validate_ci_history_contract <- function(workflow) {
     stop("full-history checkout must belong to writer-1939-v50-db", call. = FALSE)
   }
 
-  migration_steps <- workflow$jobs[["writer-1939-v50-db"]]$steps %||% list()
+  migration_steps <- workflow$jobs[["reimport-migration-db"]]$steps %||% list()
   matching_steps <- which(vapply(
     migration_steps,
     function(step) identical(step$name %||% "", "Reimport writer migration from pre-153 ledger"),
@@ -263,14 +263,14 @@ testthat::test_that("CI history contract is bound to exactly the migration job a
   testthat::expect_error(writer_validate_ci_history_contract(extra_history), "exactly one full-history checkout")
 
   reordered <- workflow
-  migration_steps <- reordered$jobs[["writer-1939-v50-db"]]$steps
+  migration_steps <- reordered$jobs[["reimport-migration-db"]]$steps
   migration_index <- which(vapply(migration_steps, function(step) identical(step$name %||% "", "Reimport writer migration from pre-153 ledger"), logical(1)))
   migration_steps[[migration_index]]$run <- sub(
     "git cat-file -e 2d6aabf\\^\\{commit\\}\\n",
     "",
     migration_steps[[migration_index]]$run
   )
-  reordered$jobs[["writer-1939-v50-db"]]$steps <- migration_steps
+  reordered$jobs[["reimport-migration-db"]]$steps <- migration_steps
   testthat::expect_error(writer_validate_ci_history_contract(reordered), "precede the first historical git show")
 })
 
