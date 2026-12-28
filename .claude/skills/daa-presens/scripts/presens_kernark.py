@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Godkendelsesarket til tillægskernen og det ark, `build_import_manifest.py --tillaeg` tager (#883, opgave 12b).  Ingen database, ingen eksterne filer.
 
+  presens_kernark.py noder    forslagsplan.json --eksport importklar.json --ud noder.json
   presens_kernark.py personer forslagsplan.json --eksport importklar.json --kendte kendte.json --ud personer.json
   presens_kernark.py byg      forslagsplan.json --profiler … --forslag … --visning … --personer … --ud ark.html
   presens_kernark.py ark      forslagsplan.json --profiler … --forslag … --visning … --personer … --svar kernesvar.json --ud ark.json
@@ -55,11 +56,17 @@ def _fold(t) -> str:
 
 # ---------------------------------------------------------------- hvem er hvem
 
-def kobl(plan: dict, eksport: dict, kendte: dict) -> dict:
+def noder(plan: dict, eksport: dict) -> dict[str, str]:
+    """Dem med egen post, som `presens_sammenlign.py` har genfundet i stamtavlen → stamtavlens post.  Spørgsmålet til `presens_kendte.sql`."""
+    egne = {p["record_key"] for p in plan["poster"]}
+    return {q["noegle"]: q["foreslaaet_samme_som"] for p in eksport["poster"] for q in p["personer"] if q["noegle"] == p["record_key"] and q["noegle"] in egne and q["foreslaaet_samme_som"]}
+
+
+def kobl(plan: dict, eksport: dict, svar: dict) -> dict:
     """Listens personer → rækker i basen.  Den, der har sin egen post, er fundet gennem stamtavlens post (`presens_sammenlign.py`).  En ægtefælle er
     kun fundet, når netop én af personens ægtefæller i basen har samme navn eller samme fødselsdag; ellers står hun som ukendt."""
     poster = {p["record_key"]: p for p in eksport["poster"]}
-    ud, usikre = {}, []
+    kendte, ud, usikre = svar["kendte"], {}, list(svar["ikke_fundet"])
     for noegle, k in sorted(kendte.items()):
         krav(noegle in poster, "KENDT_UDEN_POST")
         ud[noegle] = {"person_id": k["person_id"], "genkendt_paa": []}
@@ -188,6 +195,8 @@ class Sag:
                 return self._skriv(n, udfald="nyt", fact_id=None, visning=True, note="vi har intet navn i forvejen")
             if (kortere := [x for x in har if x["tekst"] and set(_fold(x["tekst"]).split()) <= set(ny.split())]):
                 return self._paa(n, o, kortere, "bogens navn er mere fuldstændigt; siden viser det samme som før")
+            if any(set(ny.split()) <= set(_fold(x["tekst"]).split()) for x in har if x["tekst"]):
+                return self._udelad(n, "findes_i_forvejen", "vi har navnet mere fuldstændigt")
             return self._udelad(n, "bliver_i_biografien", "vi har navnet i en anden form")
         if o["f"]["praedikat"] == "person.title" and self._bliver_oeverst(o, har):
             return self._spoerg(n, "titel", {"udfald": "nyt", "fact_id": None, "visning": True}, {"grund": "afvist"})
@@ -459,8 +468,9 @@ def _laes(sti: Path):
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     under = ap.add_subparsers(dest="hvad", required=True)
-    p, b, a = (under.add_parser(x) for x in ("personer", "byg", "ark"))
-    for x in (p, b, a):
+    n, p, b, a = (under.add_parser(x) for x in ("noder", "personer", "byg", "ark"))
+    n.add_argument("--eksport", type=Path, required=True)
+    for x in (n, p, b, a):
         x.add_argument("plan", type=Path)
         x.add_argument("--ud", type=Path, required=True)
     for navn in ("--eksport", "--kendte"):
@@ -473,6 +483,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         privat_mappe(v.ud)
         plan = _laes(v.plan)
+        if v.hvad in ("noder", "personer"):
+            krav(kontrolsum(_laes(v.eksport)) == plan["eksport_sha256"], "EKSPORTEN_ER_EN_ANDEN")
+        if v.hvad == "noder":
+            ud = noder(laes_plan(plan), _laes(v.eksport))
+            write_private_replace(v.ud, json.dumps(ud, ensure_ascii=False, indent=1) + "\n")
+            print(json.dumps({"noder": len(ud)}))
+            return 0
         if v.hvad == "personer":
             ud = kobl(laes_plan(plan), _laes(v.eksport), _laes(v.kendte))
             write_private_replace(v.ud, json.dumps(ud, ensure_ascii=False, indent=1) + "\n")

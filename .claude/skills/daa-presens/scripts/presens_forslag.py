@@ -192,10 +192,15 @@ def _oplysninger(post: _Post, q: dict, fra: int, til: int, tavse: list) -> None:
             post.foresla(STED, {"raw": u["sted_trykt"]}, s, om=PRAEDIKAT[u["type"]], sogn=u.get("sogn"))
 
 
+def _udeladte(eksport: dict) -> set[str]:
+    u = eksport.get("udeladt") or {}
+    return {*u.get("poster", []), *u.get("personer", [])}
+
+
 def lav_plan(eksport: dict, res: dict) -> dict:
     krav(eksport.get("format") == EKSPORT_FORMAT and eksport.get("bopael") == "udeladt", "EKSPORT_FORMAT")
     krav([res[k] for k in ("udgave", "tekst_sha256")] == [eksport[k] for k in ("udgave", "tekst_sha256")], "LISTE_OG_EKSPORT_PASSER_IKKE")
-    udeladte = set((eksport.get("udeladt") or {}).get("personer", []))
+    udeladte = _udeladte(eksport)
     vielser_af: dict[str, list[dict]] = {}
     for r in eksport["relationer"]:
         if r["type"] == "ægteskab":
@@ -234,7 +239,7 @@ def lav_plan(eksport: dict, res: dict) -> dict:
     krav(not vielser_af, "FORSLAG_VIELSE_UDEN_POST")
     ud = {"format": FORMAT, "udgave": eksport["udgave"], "tekst_sha256": eksport["tekst_sha256"], "eksport_sha256": kontrolsum(eksport), "kildetekst": "\n".join(dele),
           "poster": [x.data() for x in poster if x.dele], "vielser": vielser, "vielser_i_kilden": sum(r["type"] == "ægteskab" for r in eksport["relationer"]),
-          "ikke_foreslaaet": tavse, "udeladt": sorted(udeladte)}
+          "ikke_foreslaaet": tavse, "udeladt": len(udeladte)}      # kun antallet: nøglen er også et spor
     ud["antal"] = dict(sorted(Counter(f["praedikat"] for p in ud["poster"] for f in p["forslag"]).items()))
     kontrol(ud, eksport, res)
     return ud | {"plan_sha256": kontrolsum(ud)}
@@ -245,7 +250,7 @@ def kontrol(plan: dict, eksport: dict, res: dict) -> None:
     krav(plan["antal"].get(VIELSE, 0) == plan["vielser_i_kilden"], "FORSLAG_ANTAL_VIELSER")
     noegler = [p["record_key"] for p in plan["poster"]]
     krav(len(noegler) == len(set(noegler)), "FORSLAG_POST_DOBBELT")
-    roert, ude = [], set(plan["udeladt"])
+    roert, ude = [], _udeladte(eksport)
     for p in plan["poster"]:
         krav(plan["kildetekst"][p["char_from"]:p["char_to"]] == p["tekst"], "FORSLAG_POSITION")
         for f in p["forslag"]:
