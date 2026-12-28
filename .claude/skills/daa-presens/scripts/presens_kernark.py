@@ -241,6 +241,11 @@ class Sag:
 
     # ---- vielser
 
+    @staticmethod
+    def _smallere(d: dict, h: dict) -> bool:
+        """Fylder bogens dato mindre end vores?  Har vi slet ingen, gør den også."""
+        return None not in (d["date_min"], d["date_max"]) and (not h["date_min"] or not h["date_max"] or h["date_min"] < d["date_min"] or d["date_max"] < h["date_max"])
+
     def antal_aegteskaber(self, person: int) -> int:
         return len(self.person[person]["aegteskaber"])
 
@@ -265,7 +270,8 @@ class Sag:
             if gammel:
                 d = o["c"]["dato"]
                 strid = d and gammel[0]["date_min"] and gammel[0]["date_max"] and (d["date_max"] < gammel[0]["date_min"] or d["date_min"] > gammel[0]["date_max"])
-                self._udelad(n, "findes_i_forvejen", "bogens dato er en anden end vores; ret den i Redaktion, hvis bogen har ret" if strid else None)
+                self._udelad(n, "findes_i_forvejen", "bogens dato er en anden end vores; ret den i Redaktion, hvis bogen har ret" if strid
+                             else "bogens dato er mere præcis end vores; ret den i Redaktion" if d and not strid and self._smallere(d, gammel[0]) else None)
             elif len(direkte) != 1 or len(direkte[0]["partnere"]) != 2:
                 self._udelad(n, "ingen_familie_med_begge", "ægteskabet står på en dublet; saml det i Redaktion først" if fælles and not direkte
                              else "vi har de to som par mere end én gang" if len(direkte) > 1 else None)

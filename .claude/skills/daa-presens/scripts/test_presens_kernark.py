@@ -16,6 +16,7 @@ import presens_forslag as pf
 import presens_kernark as pk
 import presens_parser as pp
 from presens_basis import TillaegFejl
+from presens_tillaeg import kontrolsum
 
 import build_import_manifest as bim  # noqa: E402  (stien sættes af presens_eksport)
 import tillaeg_pakke  # noqa: E402
@@ -175,6 +176,13 @@ def test_en_vielse_vi_har_skrives_ikke_igen_og_en_strid_siges(v):
     assert u["grund"] == "findes_i_forvejen" and "en anden end vores" in u["note"]
 
 
+@pytest.mark.parametrize("mn, mx, ventet", [("1975-01-01", "1975-12-31", True), (None, None, True), ("1975-08-04", "1975-08-04", False)])
+def test_en_mere_praecis_vielsesdato_siges(v, mn, mx, ventet):
+    v.familier[21] = (*v.familier[21][:2], [{"fact_id": 41, "faktatype": "vielse", "tekst": None, "date_raw": "x", "date_min": mn, "date_max": mx, "sted": None}])
+    (_, u), = udfald(v.sag(), "#001", "event.marriage")
+    assert u["grund"] == "findes_i_forvejen" and ("mere præcis" in (u["note"] or "")) is ventet
+
+
 def test_en_vielse_mellem_to_med_ét_aegteskab_hver_kraever_intet_spoergsmaal(v):
     (_, u), = udfald(v.sag(), "#001", "event.marriage")
     assert u["skrives"] and u["family_id"] == 21
@@ -234,6 +242,37 @@ def test_samme_person_som_egen_post_og_som_aegtefaelle_kobles_kun_én_gang(v):
     assert u["grund"] == "bliver_i_biografien"
 
 
+def test_en_dato_mere_i_samme_post_skrives_ikke(v):
+    p = next(p for p in v.plan["poster"] if p["record_key"] == "daa:test#003")
+    f = next(f for f in p["forslag"] if f["praedikat"] == "person.birth")
+    p["forslag"].append(copy.deepcopy(f) | {"claim_id": "en-mere"})
+    v.plan["antal"]["person.birth"] += 1
+    v.plan["plan_sha256"] = kontrolsum({k: x for k, x in v.plan.items() if k != "plan_sha256"})
+    v.profiler = pf.lav_profiler(v.plan, "proeve", "Prøve, s. {page_from}", ALLE)
+    ud = [u for _, u in udfald(v.sag(), "#003", "person.birth")]
+    assert Counter(u.get("grund", u.get("udfald")) for u in ud) == {"nyt": 1, "samme_som_andet_forslag": 1}
+
+
+def test_et_sted_med_flere_af_samme_navn_kommer_ikke_med(v):
+    v.steder["Prøveby"] = [31, 32]
+    s = v.sag()
+    r, = [r for r in s.ark(raa(svar(s)))["vielser"] if r["family_id"] == 21]
+    assert r["sted_id"] is None and r["dato"]
+
+
+def test_en_vielse_uden_dato_og_sted_skrives_ikke():
+    v = Verden(LISTE.replace("2° 9. jan. 2012 m.", "2° m."))
+    v.familier[23] = ([EMIL, LISE], [], [])
+    assert "ingen_dato_eller_sted" in [u["grund"] for _, u in udfald(v.sag(), "#002", "event.marriage") if u]
+
+
+def test_to_vielser_mellem_de_samme_to_giver_kun_én(v):
+    v.id["#002/v2"] = IDA
+    s = v.sag()
+    assert len([r for r in s.ark(raa(svar(s)))["vielser"] if r["family_id"] == 22]) == 1
+    assert "samme_som_andet_forslag" in [u["grund"] for _, u in udfald(s, "#002", "event.marriage") if u]
+
+
 # ---- arket til kernen
 
 def test_arket_bliver_en_pakke_som_byggeren_tager(v):
@@ -258,6 +297,16 @@ def test_et_nej_bliver_afvist_og_et_ja_til_titlen_maa_aendre_visningen(v):
     nej = s.ark(raa(fil))
     assert titel["noegle"] not in {f["noegle"] for f in nej["fakta"]}
     assert [d["grund"] for d in nej["dispositioner"] if d["noegle"].startswith(titel["noegle"])] == ["afvist"]
+
+
+def test_et_nej_til_aegteskabet_bliver_afvist(v):
+    s = v.sag()
+    k, = kort_af(s, "vielse")
+    fil = svar(s)
+    fil["svar"][k["id"]] = "nej"
+    ark = s.ark(raa(fil))
+    assert k["noegle"] not in {r["noegle"] for r in ark["vielser"]}
+    assert [d["grund"] for d in ark["dispositioner"] if d["noegle"].startswith(k["noegle"])] == ["afvist"]
 
 
 def test_vielsens_bevis_er_den_anden_parts_persona(v):
@@ -337,6 +386,23 @@ def test_den_listen_er_genkendt_paa_skal_staa_i_maalet(v):
     pk.Sag(v.plan, v.profiler, v.forslag(), vis, pers)
     vis["maal"]["personer"].remove(HANS)
     assert kode(pk.Sag, v.plan, v.profiler, v.forslag(), vis, pers) == "MAALET_MANGLER_EN"
+
+
+@pytest.mark.parametrize("ret, ventet", [
+    (lambda vis, pers: pers.update(plan_sha256="0" * 64), "PERSONER_PASSER_IKKE"),
+    (lambda vis, pers: vis["personer"].pop(), "VISNING_PASSER_IKKE"),
+])
+def test_personer_og_visning_af_en_anden_kørsel_stopper(v, ret, ventet):
+    vis, pers = v.visning(), v.personer()
+    ret(vis, pers)
+    assert kode(pk.Sag, v.plan, v.profiler, v.forslag(), vis, pers) == ventet
+
+
+def test_en_import_uden_kendte_personer_og_en_ukendt_grund_stopper(v):
+    vis = v.visning() | {"tilstand": None}
+    s = pk.Sag(v.plan, v.profiler, v.forslag(), vis, v.personer())
+    assert kode(s.ark, raa(svar(s))) == "INGEN_KENDTE_PERSONER"
+    assert kode(s._udelad, next(iter(s.oplysning)), "fordi") == "ARK_GRUND"
 
 
 def test_en_oplysning_uden_udfald_stopper(v, monkeypatch):
@@ -433,6 +499,7 @@ def test_en_aegtefaelle_kendes_paa_navn_eller_foedselsdag_men_aldrig_naar_flere_
     d = pk.kobl(v.plan, v.eksport, {"kendte": kendte, "ikke_fundet": ["daa:test#003"]})
     assert d["personer"]["daa:test#001/v1"] == {"person_id": KAREN, "genkendt_paa": [HANS]} and d["personer"]["daa:test#002/v1"]["person_id"] == IDA
     assert "daa:test#002/v2" not in d["personer"] and d["ikke_fundet"] == ["daa:test#002/v2", "daa:test#003"]
+    assert kode(pk.kobl, v.plan, v.eksport, {"kendte": kendte | {"daa:test#099": kendte["daa:test#001"]}, "ikke_fundet": []}) == "KENDT_UDEN_POST"
     kendte["daa:test#002"]["aegtefaeller"].append(m(9, "Ida Lund"))
     assert "daa:test#002/v1" not in pk.kobl(v.plan, v.eksport, {"kendte": kendte, "ikke_fundet": []})["personer"]
 

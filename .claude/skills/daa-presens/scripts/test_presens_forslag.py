@@ -133,6 +133,9 @@ def test_planen_naevner_kun_antallet_af_udeladte(filer):
     (lambda r, e: next(x for x in e["relationer"] if x["type"] == "ægteskab").update(nr=3), "FORSLAG_VIELSE_IKKE_FUNDET"),
     (lambda r, e: next(x for x in e["relationer"] if x["type"] == "ægteskab").update(trykt="4. aug. 1976"), "FORSLAG_VIELSE_IKKE_FUNDET"),
     (lambda r, e: next(x for x in e["relationer"] if x["type"] == "ægteskab").update(fra="daa:test#099"), "FORSLAG_VIELSE_UDEN_POST"),
+    (lambda r, e: e["poster"][0]["personer"][0].update(noegle="daa:test#098"), "FORSLAG_POST_UDEN_PERSON"),
+    (lambda r, e: e["poster"][0].update(tekst=e["poster"][0]["tekst"].replace(" m. ", " og ")), "FORSLAG_AEGTEFAELLE_IKKE_FUNDET"),
+    (lambda r, e: e["poster"][1].update(tekst=e["poster"][1]["tekst"].replace("2° m.", "1° m.")), "FORSLAG_VIELSE_TVETYDIG"),
 ])
 def test_en_eksport_der_ikke_passer_stopper(filer, ret, ventet):
     res, eksport = copy.deepcopy(filer)
@@ -150,7 +153,14 @@ def test_en_rettet_plan_afvises(filer, ret, ventet):
     assert kode(pf.laes_plan, plan) == ventet
 
 
+def _daek(p):
+    """Den sidste posts stilling dækket, efter at forslaget blev lavet."""
+    for d, k in ((p, "kildetekst"), (p["poster"][-1], "tekst")):
+        d[k] = d[k].replace("vævermester", "█" * 11)
+
+
 @pytest.mark.parametrize("ret, ventet", [
+    (_daek, "FORSLAG_KLAUSUL_UDELADT"),
     (lambda p: p["antal"].update({"event.marriage": 2}), "FORSLAG_ANTAL_VIELSER"),
     (lambda p: p["poster"][0]["forslag"][0].update(praedikat="relation.parent"), "FORSLAG_PRAEDIKAT"),
     (lambda p: p["poster"][0]["forslag"][0].update(klausuler=[]), "FORSLAG_UDEN_KLAUSUL"),
