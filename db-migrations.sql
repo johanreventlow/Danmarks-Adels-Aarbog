@@ -91989,13 +91989,13 @@ REVOKE ALL ON FUNCTION private.person_grundregel(bigint) FROM PUBLIC, anon, auth
 DO $ti_aar_person_offentlig$
 BEGIN
   IF to_regprocedure('public.person_offentlig(bigint)') IS NOT NULL THEN
-create or replace function public.person_offentlig(pid bigint)
+CREATE OR REPLACE FUNCTION public.person_offentlig(pid bigint)
 returns boolean
 language plpgsql
 stable
 security definer
 set search_path = public
-as $$
+AS $$
 begin
   -- Grundreglen (levende, privat, kladde og de andre poster om samme person) og ti-års-prøven (#909) står i schema.sql. Ét ændringspunkt for
   -- hele PII-fladen: fakta, relationer, familier, fortællinger og medier følger med via entitet_offentlig, family_offentlig og media_afbilder_skjult.
@@ -92008,7 +92008,7 @@ END
 $ti_aar_person_offentlig$;
 
 -- visning_floruit følger familiens synlighed, også når en livsdato ændres.
-CREATE OR REPLACE FUNCTION regen_person_floruit(pid BIGINT)
+CREATE OR REPLACE FUNCTION public.regen_person_floruit(pid BIGINT)
 RETURNS void LANGUAGE plpgsql SET search_path=public AS $$
 BEGIN
   WITH floruit_kilder AS (
@@ -92049,7 +92049,7 @@ BEGIN
   FROM final
   WHERE p.id = pid AND p.visning_floruit IS DISTINCT FROM final.floruit;
 END $$;
-CREATE OR REPLACE FUNCTION regen_gruppens_familier(p_person_id BIGINT)
+CREATE OR REPLACE FUNCTION public.regen_gruppens_familier(p_person_id BIGINT)
 RETURNS void LANGUAGE plpgsql SET search_path=public AS $$
 DECLARE v_fid BIGINT;
 BEGIN
@@ -92060,7 +92060,7 @@ BEGIN
   END LOOP;
 END $$;
 REVOKE ALL ON FUNCTION public.regen_gruppens_familier(bigint) FROM PUBLIC, anon, authenticated, service_role;
-CREATE OR REPLACE FUNCTION trg_regen_from_conclusion()
+CREATE OR REPLACE FUNCTION public.trg_regen_from_conclusion()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
 DECLARE v_subjekt_id BIGINT; v_type TEXT; v_faktatype TEXT;
 BEGIN
@@ -92076,7 +92076,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END $$;
-CREATE OR REPLACE FUNCTION trg_regen_from_assertion()
+CREATE OR REPLACE FUNCTION public.trg_regen_from_assertion()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
 DECLARE v_subjekt_id BIGINT; v_type TEXT; v_faktatype TEXT;
 BEGIN
@@ -92091,7 +92091,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END $$;
-CREATE OR REPLACE FUNCTION trg_regen_from_person_offentlighed()
+CREATE OR REPLACE FUNCTION public.trg_regen_from_person_offentlighed()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
 BEGIN
   PERFORM regen_gruppens_familier(NEW.id);

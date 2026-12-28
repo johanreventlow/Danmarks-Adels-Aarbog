@@ -1,5 +1,5 @@
 -- Databasens regler for ældre udgaver (blokken klassisk-import; docs/evidensbaseret-genimport/ny-udgave/README.md). CI kører grupperne i
--- tests/sql/test-tillaeg-binding-upgrade.sh. Kør dem ellers med
+-- tests/sql/test-ti-aar-efter-doeden-upgrade.sh. Kør dem ellers med
 --   python3 tools/ny-udgave/proev_udkast.py [--gruppe <navn>]
 -- Alle data er opdigtede. Hver gruppe kører i sin egen transaktion, som rulles tilbage, eller i sin egen kopi af basen.
 \set ON_ERROR_STOP on
