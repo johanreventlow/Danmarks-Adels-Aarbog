@@ -4661,6 +4661,37 @@ SET LOCAL session_replication_role=origin;
 SELECT pg_temp.tv_slet_rester('familiebinding',pg_temp.tl('tl-fm-a'),pg_temp.tl('tl-hustru'),'1766-01-01|"1766"|skilt 1766',1) \g /dev/null
 ROLLBACK;
 
+-- Et tillæg med både grundlag og ny bogtekst (bogtekst=ny): forslagene er tillæggets egne, og kun familiebindingen er grundlagets. Trinnet må hverken lede
+-- efter tillæggets forslag i grundlaget eller tage et af grundlagets.
+BEGIN;
+SELECT pg_temp.tv_post(97703,pg_temp.tl('tl-fm-a')) \g /dev/null
+INSERT INTO tv_sag VALUES ('grund-ny',97703,97702,pg_temp.tl('tl-fam'),-97621);
+SELECT pg_temp.ar_profil('tv-grund-ny',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(import_key,'ny',ARRAY['event.marriage','event.divorce']))) FROM tv_grund \g /dev/null
+SELECT pg_temp.ar_import('tv-grund-ny','tv-grund-ny') \g /dev/null
+SELECT pg_temp.tf_s3(pg_temp.tf_id('tv-grund-ny'),$q$SELECT pg_temp.tf_forslag('grund-ny',97703,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}')$q$) \g /dev/null
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-grund-ny'),'udgiv',maal||jsonb_build_object('fortolkninger',
+  ARRAY(SELECT noegle FROM tf_forslag WHERE navn IN ('grund-ny','grund-skilsmisse') ORDER BY noegle))) FROM tv_grund_maal \g /dev/null
+SET LOCAL lock_timeout='1ms';
+DO $$
+DECLARE i uuid:=pg_temp.tf_id('tv-grund-ny'); p uuid; v_bevis jsonb; q jsonb;
+BEGIN
+  SELECT promotion_id INTO STRICT p FROM tv_grund;
+  SELECT jsonb_build_object('bevis',jsonb_build_object('art','familiebinding','promotion_id',p,'persona_id',x->'source_persona_id')) INTO STRICT v_bevis
+    FROM private.interpretation_promotion b CROSS JOIN LATERAL jsonb_array_elements(private.relation_binding_state(b.interpretation_id)->'parties') x
+    WHERE b.id=p AND x->'canonical_person_id'=to_jsonb(pg_temp.tl('tl-hustru'));
+  PERFORM pg_temp.tf_beslut(i,'godkendelse','tv-grund-ny',pg_temp.tv_ark(i,ARRAY['grund-ny']));
+  PERFORM pg_temp.tf_accept(i,'grund-ny');
+  PERFORM pg_temp.ts_fejl('grundlagets forslag er fremmed i et tillæg med ny bogtekst',format('SELECT pg_temp.tv_skriv(%L,%L,%L)',i,'grund-skilsmisse',
+    pg_temp.tv_payload('grund-skilsmisse')||v_bevis),'TILLAEG_FORSLAG_FREMMED');
+  q:=pg_temp.tv_skriv(i,'grund-ny',pg_temp.tv_payload('grund-ny')||v_bevis);
+  PERFORM pg_temp.ts_tjek('grundlag og ny bogtekst: tillæggets egen vielse skrives på grundlagets familie',
+    q->>'status'='skrevet' AND private.family_event_binding_ok((q->>'promotion_id')::uuid)
+    AND (SELECT subjekt_type='family' AND subjekt_id=pg_temp.tl('tl-fam') AND faktatype='vielse' FROM public.fact WHERE id=(q->>'fact_id')::bigint));
+END $$;
+ROLLBACK;
+
 -- En dublet, som redaktionen selv har forbundet, og som har vielsen på sin egen familie. Tillægget nævner kun parrets familie; dublettens skal
 -- alligevel være med i kontrolsummen og låst, ellers kunne en redaktør skrive vielsen der, lige efter trinnet havde set efter.
 BEGIN;
@@ -4880,7 +4911,7 @@ COMMIT;
 SELECT extract(epoch FROM clock_timestamp()-startet)::numeric(10,3) AS sekunder FROM tv_ur \gset
 \echo VARIGHED vielse: :sekunder s
 SELECT pg_temp.ts_tjek('vielse_varighed under 5 sekunder',:sekunder < 5*:tid_faktor) \g /dev/null
-\echo 'OK tillaeg-kerne: vielse (9)'
+\echo 'OK tillaeg-kerne: vielse (10)'
 \endif
 
 -- ===== fortryd (opgave 10): skjul, fortrydelse, genåbning og grundlagets egen fortrydelse =====

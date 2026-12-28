@@ -67,7 +67,7 @@ grep -E '^VARIGHED faktum, 200 oplysninger: [0-9.]+ s$' "$tmp/faktum.log" || fai
 v="${name}_v"
 opret "$v"; byg "$v"
 gruppe_ok "$v" vielse
-grep -E '^OK tillaeg-kerne: vielse \(9\)$' "$tmp/gruppe.log" || fail "gruppen vielse nåede ikke til enden"
+grep -E '^OK tillaeg-kerne: vielse \(10\)$' "$tmp/gruppe.log" || fail "gruppen vielse nåede ikke til enden"
 grep -E '^VARIGHED vielse: [0-9.]+ s$' "$tmp/gruppe.log" || fail "gruppen vielse målte ingen varighed"
 r="${name}_r"
 opret "$r"; byg "$r"
