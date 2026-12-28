@@ -1109,7 +1109,8 @@ og kontrollisten læser dens anden halvdel.
 - Personaen bliver ikke afgjort `rejected` ved sletningen, for der er ingen identitet at afvise. Teksten er dækket og kan ikke læses ind igen.
 - En person uden tillægskort får nøjagtigt samme plan, låsemængde og sum som før.
 - **Kendte rester.** I tre tilfælde ved databasen ikke længere, hvem posten er om. Så dækker »Slet helt« intet af posten af sig selv, og antallet i
-  forhåndsvisningen tæller den ikke med. Ligner navnet i posten personens, står den på kontrollisten som `ubundet_person` (»En person i listen, som ikke er
+  forhåndsvisningen tæller den ikke med. Ligner navnet i posten personens (navnet på profilen eller i
+  hendes andre poster), står den på kontrollisten som `ubundet_person` (»En person i listen, som ikke er
   koblet til en profil, ligner personen«), og redaktøren skal selv vælge »Dæk teksten om den ubundne person«. Lader hun den stå, bliver bogens ord stående i
   posten, i forslagene og i fortrydelsens kopier. **Ligner navnet ikke,** fx fordi personen står med et andet efternavn i listen, er der ingen linje, og intet
   siger, at posten findes.

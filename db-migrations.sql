@@ -92756,7 +92756,7 @@ $bogtekst_laasemaengde$;
 
 -- Er importen begyndt, men hverken udgivet eller fortrudt? En forberedt import tæller først, når den har en batch. Et tillæg er enten helt udgivet eller helt
 -- fortrudt, så efter en genåbning tæller kun batches i den nye kørsel (#883); en almindelig import kan gemmes halv og tæller med alle sine batches. En eneste
--- profil med nøglen tillaeg er nok, som i private.bogtekst_personaer. Sletningen spørger, når den har låst importens række, så ingen ny batch kan komme til imens.
+-- profil med nøglen tillaeg er nok, som i private.tillaeg_kortkobling. Sletningen spørger, når den har låst importens række, så ingen ny batch kan komme til imens.
 CREATE OR REPLACE FUNCTION private.bogtekst_import_aaben(p_import_id uuid)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_import_aaben$
 BEGIN
