@@ -270,6 +270,45 @@ test_that("tastaturets afbrydelse: én linje med en kode, uanset hvor den rammer
   p <- tt_program(tt_afbryd); expect_match(p$ud, "^STOP TILLAEG_AFBRUDT: .*læs red_tillaeg_status først$"); expect_identical(p$kode, 1L)
 })
 
+# Udskriften, der ikke kan komme ud: modtageren er væk (R's ord, når `| head -1` har lukket), eller nogen trykker Ctrl-C.
+tt_lukket <- function(...) stop("ignoring SIGPIPE signal")
+test_that("kunne svaret ikke skrives ud, siges det, om basen har gemt, og exitkoden er hverken 0 eller 1", {
+  svar <- function(koer, skriv, skriv_fejl = function(...) ud <<- c(ud, paste0(...))) { ud <<- character(); tillaeg_hovedprogram(koer, tempdir(), skriv, skriv_fejl) }
+  ud <- character()
+  for (stop_her in list(tt_lukket, tt_afbryd)) for (formaal in c("udgiv", "fortryd")) {
+    pakke <- if (formaal == "udgiv") tt_faelles else tt_pakke(formaal = "fortryd")
+    base <- tt_base(); kode <- svar(function() koer_tillaeg(pakke, "apply", base$ny, tt_sql, base$skriv, base$sov), stop_her)
+    expect_identical(kode, 3L); expect_length(ud, 1L); expect_match(ud, "^STOP TILLAEG_GEMT_UDEN_SVAR: .*basen har gemt alt"); expect_true("commit" %in% base$kald())
+    base <- tt_base(); kode <- svar(function() koer_tillaeg(pakke, "dry-run", base$ny, tt_sql, base$skriv, base$sov), stop_her)
+    expect_identical(kode, 4L); expect_length(ud, 1L); expect_match(ud, "^STOP TILLAEG_PROEVET_UDEN_SVAR: .*intet er gemt"); expect_false("commit" %in% base$kald())
+  }
+  # Heller ikke stderr kan skrives: exitkoden er den samme.
+  for (stop_her in list(tt_lukket, tt_afbryd)) {
+    expect_identical(svar(function() list(status = "publiceret"), stop_her, stop_her), 3L); expect_identical(svar(function() list(status = "prøvet"), stop_her, stop_her), 4L)
+    expect_identical(svar(function() stop_tillaeg("TILLAEG_PAKKE_SUM"), identity, stop_her), 1L); expect_identical(svar(tt_afbryd, identity, stop_her), 1L)
+  }
+  # Et svar, der ikke kan gøres til tekst, er også først til efter COMMIT.
+  expect_identical(svar(function() list(status = "publiceret", antal = new.env()), function(...) NULL), 3L); expect_match(ud, "^STOP TILLAEG_GEMT_UDEN_SVAR: ")
+  # R siger kun ved den første linje, at modtageren er væk; de næste taber den i stilhed.
+  nr <- 0L; skriv <- tillaeg_udskrift(function(...) { nr <<- nr + 1L; if (nr == 1L) tt_lukket() }); base <- tt_base()
+  expect_identical(svar(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, skriv, base$sov), skriv), 3L)
+})
+
+tt_begge("linjerne undervejs kan ikke ændre udfaldet, heller ikke når de ikke kan skrives eller afbrydes fra tastaturet", {
+  brud <- list(list(kald = "commit", tekst = tt_fatal)); optaget <- list(list(kald = "tillaeg_laas", forbindelse = 1L, tekst = tt_optaget))
+  koer <- function(base, skriv, mode = "apply") tryCatch(koer_tillaeg(tt_faelles, mode, base$ny, tt_sql, skriv, base$sov), error = identity)
+  expect_identical(koer(tt_base(), tt_lukket)$status, "publiceret"); expect_identical(koer(tt_base(), tt_lukket, "dry-run")$status, "prøvet")
+  base <- tt_base(optaget); expect_identical(koer(base, tt_lukket)$status, "publiceret"); expect_identical(base$forbindelser(), 2L)
+  expect_identical(koer(tt_base(brud), tt_lukket)$status, "publiceret")
+  ved <- function(ord) function(...) if (startsWith(paste0(...), ord)) tt_afbryd()
+  # Basen har svaret, at alt er gemt, så det er svaret.
+  expect_identical(koer(tt_base(brud), ved("AFBRUDT"))$status, "publiceret")
+  for (t in list(list(tt_base(), "FORSØG"), list(tt_base(optaget), "OPTAGET"))) {
+    svar <- koer(t[[1L]], ved(t[[2L]])); expect_identical(tt_kode(svar), "TILLAEG_AFBRUDT"); expect_identical(svar$detalje, "intet er skrevet")
+    expect_false("commit" %in% t[[1L]]$kald())
+  }
+})
+
 tt_begge("en gemt fortrydelse, hvis svar gik tabt, meldes som gemt, uanset hvilket ark pakken er lavet af", {
   brud <- list(list(kald = "commit", tekst = "Failed to fetch row : FATAL:  terminating connection due to administrator command"))
   for (ark in c(tt_ark, tt_hex("0"))) expect_identical(tt_koer(tt_base(brud, status = list(status = "fortrudt", ark_sha256 = ark)), tt_pakke(formaal = "fortryd"))$status, "fortrudt")

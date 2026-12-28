@@ -99,10 +99,10 @@ class Proeve:
         klar.write_text(bim.artifact_tekst(tillaeg_pakke.med_autorisationer(pakke, json.loads(r.stdout), preview)))
         return klar
 
-    def start(self, sti, *flag, vaert=None, miljoe=None, lokal=SOCKET, maal=None):
+    def start(self, sti, *flag, vaert=None, miljoe=None, lokal=SOCKET, maal=None, stderr=subprocess.STDOUT):
         sha = hashlib.sha256(sti.read_bytes()).hexdigest()
         return subprocess.Popen(["Rscript", "--no-environ", str(S / "apply_reimport.R"), "--tillaeg", str(sti), "--pakke-sha256", sha, "--forventet-maal", str(maal or self.mappe / "maal.json"),
-                                 *(["--lokal-kopi"] if lokal else []), *flag], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 *(["--lokal-kopi"] if lokal else []), *flag], stdout=subprocess.PIPE, stderr=stderr, text=True,
                                 env=E | {"PGDATABASE": BASE, "PGHOST": vaert or VAERT, "DAA_REIMPORT_ACTOR_ID": AKTOER} | (miljoe or {}))
 
     def koer(self, sti, *flag, **valg):
@@ -490,6 +490,24 @@ def proeve_udskrift():
         else:
             # Inde i et trin har serveren selv fjernet teksten: elementet og SQLSTATE er alt, programmet får, så der er intet at gemme i en fil.
             kraev(re.search(r"element=tillaeg:faktum:\S+.*SQLSTATE 22012", ud) and not filer, f"{ud} {[f.read_text() for f in filer]}")
+
+
+def proeve_svar_tabt():
+    """Lukker modtageren udskriften (`| head -1`), siger programmet alligevel, om basen har gemt, på stderr og med sin exitkode."""
+    for navn, flag, linjer, stderr, ventet in (
+            ("lukket efter første linje", "--apply", 1, subprocess.PIPE, (3, "publiceret", "TILLAEG_GEMT_UDEN_SVAR")),
+            ("lukket fra start", "--apply", 0, subprocess.PIPE, (3, "publiceret", "TILLAEG_GEMT_UDEN_SVAR")),
+            ("både stdout og stderr lukket", "--apply", 1, subprocess.STDOUT, (3, "publiceret", None)),
+            ("prøvekørsel", "--dry-run", 1, subprocess.PIPE, (4, "delvist skrevet", "TILLAEG_PROEVET_UDEN_SVAR"))):
+        p = Proeve()
+        r = p.start(p.autoriser(p.pakke()), flag, stderr=stderr)
+        for _ in range(linjer):
+            r.stdout.readline()
+        r.stdout.close()
+        fejl = r.stderr.read() if r.stderr else ""
+        kode = r.wait(timeout=400)
+        kraev((kode, p.status()["status"]) == ventet[:2] and (ventet[2] is None or re.fullmatch(f"STOP {ventet[2]}: .*\n", fejl)), f"{navn}: {kode} {p.status()} {fejl}")
+        print(f"  {navn}: exitkode {kode}")
 
 
 def proeve_maalet():
