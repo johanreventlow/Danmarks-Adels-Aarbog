@@ -53,7 +53,7 @@ koer() {
 groen() {  # <ventet tekst> <dump>
   local rc=0
   n=$((n + 1))
-  env PGDATABASE="$base" HOME="$mappe/hjem" TILLAEG_DDL_TEST=1 TILLAEG_DDL_PRIVAT_ROD="$mappe/privat" TILLAEG_DDL_KRAEV="$mappe/kraev.sh" \
+  env PGPASSWORD=falsk-adgangskode-4711 PGDATABASE="$base" HOME="$mappe/hjem" TILLAEG_DDL_TEST=1 TILLAEG_DDL_PRIVAT_ROD="$mappe/privat" TILLAEG_DDL_KRAEV="$mappe/kraev.sh" \
     zsh "$script" tillaeg-kerne --generalproeve "$2" > "$mappe/ud-$n.txt" 2>&1 || rc=$?
   [ "$rc" = 0 ] || svartid_godtaget "$mappe/ud-$n.txt" || { cat "$mappe/ud-$n.txt" >&2; fail "generalprøven blev ikke grøn"; }
   udskrift_ok generalproeve
@@ -92,7 +92,7 @@ for a in '' --backup --foer --jeg-mener-det --efter 'fortryd-ddl --jeg-mener-det
   # shellcheck disable=SC2086
   koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne $a
 done
-miljoe=(-u TILLAEG_DDL_TEST -u TILLAEG_DDL_KRAEV -u TILLAEG_DDL_PRIVAT_ROD TILLAEG_TID_FAKTOR=3); koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne --jeg-mener-det
+miljoe=(-u TILLAEG_DDL_TEST -u TILLAEG_DDL_KRAEV TILLAEG_TID_FAKTOR=3); koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne --jeg-mener-det
 miljoe=(TILLAEG_DDL_TEST=0); koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne --foer
 miljoe=(TILLAEG_DDL_TEST=); koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne --jeg-mener-det
 miljoe=(TILLAEG_DDL_KRAEV=); koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne --jeg-mener-det
@@ -166,6 +166,15 @@ q "$base" -c 'ALTER FUNCTION private.tillaeg_grunde() COST 100'
 profil() { ret "UPDATE private.creation_import SET (profiles, profiles_sha256) = (SELECT p, private.reimport_canonical_json_sha256(p) FROM (SELECT $1) x(p))"; }
 profil "jsonb_set(profiles, '{0,profile_id}', '\"findes-ikke\"')"
 koer 1 'FEJL TK_EFTER_PROFIL' tillaeg-kerne --efter
+# En import, der er et tillæg: opsætningen kan læses, men så er blokken ikke lige lagt på.
+ret "INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+  SELECT i.source_id, 'px-tillaeg', '1', private.reimport_canonical_json_sha256(c), c FROM private.creation_import i, LATERAL (SELECT jsonb_build_object('citation_label_template','{page_from}',
+    'extractor_version','1','observation_extraction_method','x','rendition_key','x','rendition_kind','x','rendition_metadata','{}'::jsonb,'run_key_prefix','x','schema_version','1','tillaeg',
+    jsonb_build_object('grundlag',NULL,'bogtekst','ingen','praedikater',(SELECT jsonb_build_array(min(praedikat)) FROM private.tillaeg_praedikater())))) x(c)"
+profil "(SELECT jsonb_build_array(jsonb_build_object('profile_id',profile_id,'profile_sha256',profile_sha256)) FROM private.reimport_writer_profile WHERE profile_id = 'px-tillaeg')"
+koer 1 'FEJL TK_EFTER_TILLAEG' tillaeg-kerne --efter
+koer 1 'FEJL TK_FORTRYD_BRUGT' tillaeg-kerne fortryd-ddl --jeg-mener-det
+ret "DELETE FROM private.reimport_writer_profile WHERE profile_id = 'px-tillaeg'"
 profil "$(q "$skabelon" -c "SELECT quote_literal(profiles::text) FROM private.creation_import")::jsonb"
 koer 0 'OK efter: ' tillaeg-kerne --efter
 ens "$mappe/kat-efter" "efterkontrollens prøver"
@@ -173,6 +182,8 @@ echo "OK 4 udrulning mens en læser holder låsen, genkørsel og efterkontrol"
 
 # ---------- 5. Tilbagerulningen: aldrig når et tillæg er begyndt; ellers præcis som før ----------
 ret "INSERT INTO private.tillaeg_udgivelse(import_id, xid, formaal, profiler, maal, tilstand, visning) VALUES (gen_random_uuid(), pg_current_xact_id(), 'udgiv', '{}', '{}', '{}', '{}')"
+# Beviset er midlertidigt og altid slettet igen, når en udgivelse er gemt; en række udefra er en fejl, som allerede verify-enheden siger nej til.
+koer 1 'FEJL VERIFY_FAILED: tillaeg-kerne' tillaeg-kerne --efter
 koer 1 'FEJL TK_FORTRYD_BRUGT' tillaeg-kerne fortryd-ddl --jeg-mener-det
 ens "$mappe/kat-efter" "den afviste tilbagerulning"
 ret "DELETE FROM private.tillaeg_udgivelse"

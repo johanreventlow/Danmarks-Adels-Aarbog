@@ -94,7 +94,7 @@ koer 0 'OK backup: ' tillaeg-binding --backup
 dump=$(sed -n 's/^OK backup: //p' "$mappe/ud-$n.txt")
 koer 0 'OK backup_passer' tillaeg-binding --foer
 n=$((n + 1)); rc=0
-env PGDATABASE="$base" TILLAEG_DDL_TEST=1 TILLAEG_DDL_PRIVAT_ROD="$mappe/privat" TILLAEG_DDL_KRAEV="$mappe/kraev.sh" zsh "$script" tillaeg-binding --generalproeve "$dump" \
+env PGPASSWORD=falsk-adgangskode-4711 PGDATABASE="$base" TILLAEG_DDL_TEST=1 TILLAEG_DDL_PRIVAT_ROD="$mappe/privat" TILLAEG_DDL_KRAEV="$mappe/kraev.sh" zsh "$script" tillaeg-binding --generalproeve "$dump" \
   > "$mappe/ud-$n.txt" 2>&1 || rc=$?
 [ "$rc" = 0 ] || svartid_godtaget "$mappe/ud-$n.txt" || { cat "$mappe/ud-$n.txt" >&2; fail "generalprøven blev ikke grøn"; }
 udskrift_ok generalproeve

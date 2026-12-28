@@ -254,7 +254,8 @@ Koderne i afsnit 2 om kopi, forbindelse, SHA og udfald gælder også her. Desude
 | `TK_FOER_PROFIL` | En import peger på en opsætning, der ikke findes. Blokken ville gøre den import umulig at skjule og fortryde. Intet er ændret | Stop, og vis linjen |
 | `TILLAEG_GP_VISNING` (`TK_GP_VISNING: <antal>`) | Så mange personer har et gemt navn eller leveår, der ikke er det, databasen selv regner ud. Et tillæg, der rører en af dem, ville blive afvist med `TILLAEG_VISNING_AENDRET`. Prod er ikke rørt | Find personerne på kopien, og find årsagen. Rettelsen er `public.regen_person_visning(<id>)` for netop dem i prod; det er en ændring af data og kræver projektejerens særskilte ja. Tag så en ny kopi, og begynd forfra |
 | `TILLAEG_EFTER` med `TK_EFTER_PROFIL` | En imports opsætning kan ikke læses efter blokken | Stop, og vis linjen. I prod: rul blokken tilbage |
-| `TILLAEG_EFTER` med `TK_EFTER_TILLAEG` | Der står en række i `private.tillaeg_udgivelse`, eller et tillæg er begyndt | Er et tillæg rigtigt udgivet siden, er det ventet. Ellers stop |
+| `TILLAEG_EFTER` med `TK_EFTER_TILLAEG` | En af importerne er et tillæg | Er et tillæg lagt ind siden, er det ventet. Ellers stop |
+| `TILLAEG_EFTER` med `VERIFY_FAILED: tillaeg-kerne` | Blokken ligger der ikke, som den skal; teksten i udskriftens fil siger hvad. Også en række i `private.tillaeg_udgivelse` giver den: tabellen er altid tom, når ingen udgivelse er i gang | I prod: stop, og vis linjen |
 | `TILLAEG_GAEST` med `TK_GAEST_ADGANG` | Gæst eller medlem kan kalde eller læse noget nyt | Rul blokken tilbage med det samme |
 | `TILLAEG_GAEST` med `TK_GAEST_TOM` | Gæsten ser slet ingen personer. Kopien er tom eller ikke hel | Tag en ny backup. I prod: stop, og se efter, om hjemmesiden virker |
 | `TILLAEG_GP_KATALOG`, `TILLAEG_KATALOG` | Kataloget er ikke, som det skal være efter blokken | Udrul ikke. I prod: stop, og vis linjerne; noget andet kan være ændret imens |
