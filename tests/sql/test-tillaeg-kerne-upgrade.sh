@@ -139,13 +139,21 @@ binding_test() {  # <kopi> <skabelon>
 }
 
 # 1) Frisk base af HEAD i begge rækkefølger og prods base, samtidig (uafhængige).
-byg_f() { for fil in schema.sql db-rls.sql db-migrations.sql db-rls.sql; do laes_ind "$dbf" "$fil"; done; }
+# Kataloget efter kun schema.sql og db-rls.sql er facit. Det tages, før db-migrations.sql kører: blokken ligger også dér og ville ellers overskrive det, den
+# skal sammenlignes med.
+byg_f() {
+  for fil in schema.sql db-rls.sql; do laes_ind "$dbf" "$fil"; done
+  katalog "$dbf" "$tmp/skema.kat"
+  for fil in db-migrations.sql db-rls.sql; do laes_ind "$dbf" "$fil"; done
+}
 byg_m() { for fil in schema.sql db-migrations.sql db-rls.sql; do laes_ind "$dbm" "$fil"; done; }
 byg_p() { for fil in schema.sql db-migrations.sql db-rls.sql; do laes_ind "$dbp" "$tmp/base-$fil"; done; }
 # Rollerne er fælles for hele serveren: opret dem én base ad gangen, før baserne bygges samtidig.
 for base in "$dbf" "$dbm" "$dbp"; do bootstrap "$base"; done
 byg_f & pid_f=$!; byg_m & pid_m=$!; byg_p
 wait "$pid_f" || fail "den friske base kunne ikke bygges"; wait "$pid_m" || fail "den friske base kunne ikke bygges i den anden rækkefølge"
+[ -s "$tmp/skema.kat" ] && [ -s "$tmp/skema.kat.raekker" ] || fail "kataloget efter schema.sql og db-rls.sql mangler"
+paritet "$tmp/skema.kat" "$dbf" "migrationerne giver et andet katalog end schema.sql og db-rls.sql"
 groen "$dbf"; katalog "$dbf" "$tmp/frisk.kat"
 groen "$dbm"; paritet "$tmp/frisk.kat" "$dbm" "rækkefølgen schema → migrations → rls giver et andet katalog"
 echo "OK 1 frisk base af HEAD i begge rækkefølger"
