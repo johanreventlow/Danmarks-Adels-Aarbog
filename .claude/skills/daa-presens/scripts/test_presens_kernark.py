@@ -178,6 +178,8 @@ def test_en_vielse_vi_har_skrives_ikke_igen_og_en_strid_siges(v):
 def test_en_vielse_mellem_to_med_ét_aegteskab_hver_kraever_intet_spoergsmaal(v):
     (_, u), = udfald(v.sag(), "#001", "event.marriage")
     assert u["skrives"] and u["family_id"] == 21
+    html = pk._Html(v.sag()).side()
+    assert "Vielsen kommer på dette ægteskab" in html and "Gift med Hans Peter Testslægt" in html
 
 
 def test_gift_to_gange_giver_et_kort_med_begge_aegteskaber(v):

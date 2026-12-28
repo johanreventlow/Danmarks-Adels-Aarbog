@@ -409,7 +409,7 @@ class _Html:
         return (f"<tr><td>{_ORD[o['f']['praedikat']]}</td><td>{escape(self._vaerdi(o))}</td><td>{escape('; '.join(x for x in note if x))}{'. ' if extra else ''}{extra}</td>"
                 f"<td>s. {o['post']['side']}</td></tr>")
 
-    def person(self, liste: str, raekker: list[str]) -> str:
+    def person(self, liste: str, raekker: list[str], par: str = "") -> str:
         """Det, siden viser nu, ved siden af bogens ord, og hvad der sker."""
         post = next(p for p in self.s.plan["poster"] if p["record_key"] == liste)
         pid = self.s.id_af.get(liste)
@@ -423,14 +423,17 @@ class _Html:
         tavse = [t for t in self.s.plan["ikke_foreslaaet"] if t["noegle"] == liste]
         note = "<p><small>Bliver kun i bogens tekst: " + escape("; ".join(f"{t['type']} »{t['trykt']}«" for t in tavse)) + "</small></p>" if tavse else ""
         return (f"<details><summary>{overskrift}: {len(raekker)}</summary><div class=\"par\"><div><h4>Siden viser nu</h4>{nu}</div><div><h4>Bogen</h4><blockquote>{escape(post['tekst'])}<br>"
-                f"<small>Bogen, side {post['side']}</small></blockquote></div></div><table><tr><th>Hvad</th><th>Bogens ord</th><th>Hvad der sker</th><th>Side</th></tr>{''.join(raekker)}</table>{note}</details>")
+                f"<small>Bogen, side {post['side']}</small></blockquote></div></div><table><tr><th>Hvad</th><th>Bogens ord</th><th>Hvad der sker</th><th>Side</th></tr>{''.join(raekker)}</table>{par}{note}</details>")
 
     def del_(self, overskrift: str, forklaring: str, valgt: list[tuple[str, dict]]) -> str:
-        pr = defaultdict(list)
+        pr, par = defaultdict(list), defaultdict(str)
         for n, u in valgt:
-            pr[self.s.oplysning[n]["liste"]].append(self.linje(n, u))
+            liste = self.s.oplysning[n]["liste"]
+            pr[liste].append(self.linje(n, u))
+            if "a" in u:        # en vielse uden spørgsmål viser også begge ægtefæller
+                par[liste] += f'<h4>Vielsen kommer på dette ægteskab</h4><div class="par">{self.part(u["a"], u["family_id"])}{self.part(u["b"], u["family_id"])}</div>'
         orden = [p["record_key"] for p in self.s.plan["poster"]]
-        return f"<h2>{overskrift} ({len(valgt)})</h2><p>{forklaring}</p>" + "".join(self.person(k, pr[k]) for k in sorted(pr, key=orden.index)) if valgt else ""
+        return f"<h2>{overskrift} ({len(valgt)})</h2><p>{forklaring}</p>" + "".join(self.person(k, pr[k], par[k]) for k in sorted(pr, key=orden.index)) if valgt else ""
 
     def side(self) -> str:
         u = sorted(self.s.udfald.items())
