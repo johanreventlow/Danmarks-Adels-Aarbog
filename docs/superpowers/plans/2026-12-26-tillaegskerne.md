@@ -944,7 +944,7 @@ Den bygges ikke nu; vielser vises alligevel uden link til bogposten.
       `date_raw` til andet end en ren dato direkte i testbasen, er bindingen ikke gældende, og verify-enheden er rød.
 - [ ] Skriv `tekstrettelse_med_vielse`: uden bindingen i `expected_binding_loss` afvises rettelsen; med den lykkes både rettelse og afstemning. Bagefter er
       faktum, påstand, citation og konklusion byte for byte de samme, en gæst ser vielsen som før, og kun bindingen er ophørt.
-- [ ] Kør `-v gruppe=vielse`. Efter: `OK tillaeg-kerne: vielse (9)`.
+- [ ] Kør `-v gruppe=vielse`. Efter: `OK tillaeg-kerne: vielse (10)`.
 
 **Præciseret i bygningen:**
 

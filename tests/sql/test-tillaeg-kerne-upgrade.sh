@@ -166,7 +166,7 @@ out=$(q "${name}_tf" -v gruppe=faktum -f tests/sql/test-tillaeg-kerne.sql 2>&1) 
   grep -qx 'OK tillaeg-kerne: faktum (10)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "faktumgruppen er rød på den opgraderede base"; }
 createdb -T "$dbp" "${name}_tv"
 out=$(q "${name}_tv" -v gruppe=vielse -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
-  grep -qx 'OK tillaeg-kerne: vielse (9)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "vielsesgruppen er rød på den opgraderede base"; }
+  grep -qx 'OK tillaeg-kerne: vielse (10)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "vielsesgruppen er rød på den opgraderede base"; }
 createdb -T "$dbp" "${name}_tr"
 out=$(q "${name}_tr" -v gruppe=fortryd -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
   grep -qx 'OK tillaeg-kerne: fortryd (18)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "fortrydelsesgruppen er rød på den opgraderede base"; }
