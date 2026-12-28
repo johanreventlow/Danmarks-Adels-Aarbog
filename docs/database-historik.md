@@ -552,7 +552,7 @@ Kun data, ingen DDL. De to slægter har fået hver sin tomme våbenpost, så vå
 - **Sikkerhedskopier lige før:** `daa-kopi-20261228T074417Z` (sha256 `de267042a8827ae137c897e1fc5ec24f2f36c4d24ff99b308a3734109852c096`) og
   `daa-kopi-20261228T091735Z` (sha256 `00aaf89515bb0b6637d7951c95ffee9460b7185f6a7dd66788f286f05b10650b`).
 - **Vejen tilbage:** fjern hakket ved slægten under »Våben for« i Redaktionen. Den tomme post bliver stående.
-- **Billederne** lægges op af projektejeren i Redaktionen: Bardenfleths fra `vaabenskjolde_daa/bardenfleth.png` i kilderepoet, Revenfelds fra projektejerens egen tegning.
+- **Billederne** er lagt op af projektejeren i Redaktionen, og våbnene er set på slægternes sider (28/12): Bardenfleths fra `vaabenskjolde_daa/bardenfleth.png` i kilderepoet, Revenfelds fra projektejerens egen tegning.
 
 ## 130. Importen af Bardenfleth (DAA 1948) er udgivet — data i prod (2026-12-28)
 
