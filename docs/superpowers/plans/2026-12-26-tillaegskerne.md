@@ -1108,7 +1108,20 @@ og kontrollisten læser dens anden halvdel.
 - Efter sletningen kan det gamle ark ikke bruges. Vejen til et nyt ark står under opgave 12's runbook-punkter.
 - Personaen bliver ikke afgjort `rejected` ved sletningen, for der er ingen identitet at afvise. Teksten er dækket og kan ikke læses ind igen.
 - En person uden tillægskort får nøjagtigt samme plan, låsemængde og sum som før.
-- **Kendt rest:** en fortrudt *almindelig* import har det samme hul. Den er ikke ændret her, for reglen er, at en almindelig imports kort intet må ændre.
+- **Kendte rester.** I tre tilfælde ved databasen ikke længere, hvem posten er om. Så dækker »Slet helt« intet af posten af sig selv, og antallet i
+  forhåndsvisningen tæller den ikke med. Ligner navnet i posten personens, står den på kontrollisten som `ubundet_person` (»En person i listen, som ikke er
+  koblet til en profil, ligner personen«), og redaktøren skal selv vælge »Dæk teksten om den ubundne person«. Lader hun den stå, bliver bogens ord stående i
+  posten, i forslagene og i fortrydelsens kopier. **Ligner navnet ikke,** fx fordi personen står med et andet efternavn i listen, er der ingen linje, og intet
+  siger, at posten findes.
+
+  | Tilfælde | Hvorfor | Hvad redaktøren ser |
+  |---|---|---|
+  | Personen er fjernet, fordi grundlaget også blev fortrudt, og **oprettet igen med et nyt id** | Kort og kopi peger på det gamle id | `ubundet_person`, når navnet ligner; ellers intet. Det gamle id kan stadig slettes helt, så længe fortrydelsens kopi findes, men kun af en, der kender id'et |
+  | En **almindelig import** er fortrudt, og posten var koblet til en person, der findes endnu | En almindelig imports kort tæller aldrig, for almindelige importer må ikke ændre sig med tillægget | Det samme: `ubundet_person`, når navnet ligner; ellers intet |
+  | Et tillæg er **fortrudt, før identiteterne blev godkendt** (forslagene er skrevet, arket er aldrig udgivet) | Kortene skrives først med godkendelsen i udgivelsen, så der er intet kort | Det samme. Forslagenes tekst står i databasen, selv om ingen profil nogensinde har haft den |
+
+  De tre skal **vurderes, før den første kilde mærkes som sletbar** (en række i `private.bogtekst_sletbar`; opgave 12): enten accepteres de med en linje i
+  runbooken om at søge på navnet i listen, eller også får kontrollisten en regel mere. Mærket kan ikke fjernes igen.
 
 **Genåbning.** `red_genaabn_import` prøver `private.tillaeg_forudsaetning` for et tillæg, før status skiftes. Er grundlaget skjult eller fortrudt, eller er dets
 frist ikke registreret som lukket, afvises genåbningen med samme kode som en udgivelse, og tillægget forbliver fortrudt. Grundlaget læses uden lås, for den
@@ -1297,6 +1310,7 @@ kræver lokal socket og ryddede `PG*`.
       holder redaktørerne ude.
 - [ ] Skriv i runbooken, hvad man gør ved en **fejlkobling**: fortryd tillægget først, og kør igen med et nyt ark. Retter en redaktør koblingen i Redaktion,
       har identiteten fået en ny version, og hele tillægget kan ikke længere fortrydes (`INDHOLD_AENDRET`), heller ikke når koblingen sættes tilbage.
+- [ ] Tag stilling til de tre kendte rester i opgave 10 (tabellen under »Slet helt« efter et fortrudt tillæg), **før** den første kilde mærkes som sletbar.
 - [ ] Skriv i runbooken, hvad man gør, når en person i et fortrudt eller genåbnet tillæg er **slettet helt**. Det gamle ark kan ikke bruges:
       `TILLAEG_MAAL_UGYLDIG` med `personer` i DETAIL, eller `IMPORT_SKREVET_DAEKNING_MANGLER`, hvis den slettede kun er taget ud af målet. Intet er skrevet.
       Vejen til et nyt ark: 1) er tillægget fortrudt, så genåbn det (`red_genaabn_import`); er det allerede genåbnet, så gå videre. 2) Lav arket forfra med
