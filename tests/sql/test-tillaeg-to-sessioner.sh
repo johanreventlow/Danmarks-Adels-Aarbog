@@ -14,7 +14,8 @@
 #   ring_tre_parter   P1a og P2 venter                  tre_parter                           1 x 40P01
 # Én fælles udgave kan ikke vise det hele: med P1a delt går red_flyt_barn fri, og tages P6 før P7, venter biografien kun.
 # Bevidste fejl samme dag: låsen udeladt, ventende og flyttet for P0, P1a, P2, P4, P6, P7, kildepersonens identitet, personens række og personens tabellås:
-# 27 af 27 gjorde prøven rød. P4, personens række og personens tabellås fanges kun af laaseorden og tabellaase; ingen redaktørcelle når dertil.
+# 27 af 27 gjorde prøven rød. P4 ventende og flyttet, P6 flyttet, personens række og personens tabellås fanges kun af laaseorden og tabellaase; ingen
+# redaktørcelle når dertil.
 set -euo pipefail
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_TO_SESSIONER_FAIL: $1" >&2; exit 1; }
