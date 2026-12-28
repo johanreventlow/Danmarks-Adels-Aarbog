@@ -223,7 +223,7 @@ def proeve_tidsgraense():
             kraev(time.monotonic() < frist and prog.poll() is None, "programmet nåede aldrig til trin »skrevet«")
             time.sleep(0.05)
         # Programmet sover nu. Serveren skal selv slippe alt.
-        while psql("SELECT count(*) FROM pg_locks WHERE locktype='advisory'") != "0":
+        while psql("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())") != "0":
             kraev(time.monotonic() < x.log[-1]["tid"] + 8, "låsene er der stadig efter grænsen")
             time.sleep(0.1)
         kraev(prog.poll() is None, "programmet var færdigt, før låsene var væk")
