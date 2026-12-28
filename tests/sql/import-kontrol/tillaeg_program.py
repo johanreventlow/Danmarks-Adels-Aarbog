@@ -442,6 +442,61 @@ def proeve_binding_ugyldig():
         print("  omstridt før udgivelsen: afvist af pakkebyggeren og af basen")
 
 
+def proeve_vaekst_familie():
+    """Læserne ser en vielse og en skilsmisse, når parret ELLER hele familien må ses. Familien ændres før udgivelsen eller mellem den og fortrydelsen
+    (uændret: se `familiebinding`). Programmet stopper selv, hvis læserne ser flere eller færre rækker end ventet, eller noget om nulevende."""
+    lever, privat = ("UPDATE public.person SET " + s + "=true WHERE id=" for s in ("levende", "privat"))
+    slags = ("fakta", "paastande", "konklusioner", "citationer", "kreds", "slaegt_familier")
+
+    def fjern(f, *parter):
+        for x in parter:
+            redaktoer(f"public.red_slet_familie_link({f},{x},'partner')")
+
+    # Parret, hele familien, og hvor mange rækker læserne ser om vielsen og skilsmissen tilsammen. Uden parter fører ingen af målets personer til familien.
+    barn = ("et barn lever", lambda f, p, b: psql(lever + b[0]), True, False, (2, 2, 2, 0, 3, 3))
+    en = ("den ene part er fjernet", lambda f, p, b: fjern(f, p[1]), False, True, (2, 2, 2, 2, 3, 3))
+    ingen = (0, 0, 0, 0, 0, 0)
+    for foer, (navn, aendr, par, hele, tal) in (
+            (True, barn), (True, ("en part er privat", lambda f, p, b: psql(privat + p[1]), False, False, ingen)), (True, en),
+            (False, barn), (False, ("en part lever", lambda f, p, b: psql(lever + p[1]), False, False, ingen)), (False, en),
+            (False, ("begge parter er fjernet", lambda f, p, b: fjern(f, *p), False, True, (2, 2, 2, 2, 0, 3)))):
+        # Uden en familiebinding som bevis når pakken helt til serveren.
+        afvises = foer and hele and not par
+        p = Proeve("lille" if afvises else "grund")
+        familie = -98021 if afvises else p.ark["vielser"][0]["family_id"]
+        parter, boern = (psql(f"SELECT person_id FROM public.family_member WHERE family_id={familie} AND rolle='{r}' ORDER BY 1").splitlines() for r in ("partner", "barn"))
+        navn += " før udgivelsen" if foer else " efter udgivelsen"
+        if not foer:
+            kode, ud = p.koer(p.autoriser(p.pakke()), "--apply")
+            kraev(kode == 0, f"{navn}: {ud}")
+        aendr(familie, parter, boern)
+        if foer:   # arket laves af basen, som den er nu
+            p.ark["tilstand"] = json.loads(psql(f"SELECT private.tillaeg_tilstand('{json.dumps(p.ark['maal'])}',NULL)"))
+            (p.mappe / "ark.json").write_text(json.dumps(p.ark))
+        kraev(psql(f"SELECT ARRAY[private.family_par_offentligt({familie}),public.entitet_offentlig('family',{familie})]") == f"{{{'ft'[par]},{'ft'[hele]}}}", navn)
+        if afvises:   # serveren kræver begge parter i familien, så en udgivelse når aldrig hertil
+            kode, ud = p.koer(p.pakke(), "--dry-run")
+            kraev(kode == 1 and "STOP TILLAEG_VIELSE_FAMILIE" in ud, f"{navn}: {ud}")
+            print(f"  {navn}: afvist af serveren")
+            continue
+        for formaal in ("udgiv", "fortryd") if foer else ("fortryd",):
+            sti = p.pakke(formaal)
+            egne = dict.fromkeys(slags, 0)
+            for f in p.ark["fakta"]:
+                if psql(f"SELECT public.person_offentlig({f['person_id']})") == "t":
+                    for k in slags[:4] if f["udfald"] == "nyt" else ("paastande", "citationer"):
+                        egne[k] += 1
+            for laeser, v in json.loads(sti.read_text())["forventet_vaekst"].items():
+                venter = {k: (1 if formaal == "udgiv" else -1) * (n + egne[k]) for k, n in zip(slags, tal)}
+                kraev({k: v["andre"][k] for k in slags} == venter and not any(v["nulevende"].values()), f"{navn}, {formaal}, {laeser}: {v}, ventet {venter}")
+            if formaal == "fortryd":
+                fortryd(p)
+            else:
+                kode, ud = p.koer(p.autoriser(sti), "--apply")
+                kraev(kode == 0, f"{navn}: {ud}")
+        print(f"  {navn}: {'udgivet og ' if foer else ''}fortrudt")
+
+
 def proeve_tastatur():
     """En afbrydelse fra tastaturet giver altid én linje med en kode. Er basens svar ukendt, må programmet ikke sige, at intet er skrevet."""
     def afbryd(prog, klar_til):

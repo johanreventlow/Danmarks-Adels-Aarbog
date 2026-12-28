@@ -140,7 +140,7 @@ def _laes_ark(ark: object, data: object, formaal: str) -> None:
         for navn, form in former.items():
             if not fortryd or navn in FORTRYD_FELTER:
                 krav(_raekker(raekker[navn], form, FORTRYD_FELTER[navn] if fortryd else None), kode, f"{navn}: en række har forkerte felter eller værdier")
-    krav(isinstance(data["synlige"], dict) and set(data["synlige"]) == {"personer", "par", "familier"} and all(_liste(v, _id) for v in data["synlige"].values()),
+    krav(isinstance(data["synlige"], dict) and set(data["synlige"]) == {"personer", "par", "familier", "kredse"} and all(_liste(v, _id) for v in data["synlige"].values()),
          "TILLAEG_FORSLAG_UGYLDIGE", "synlige: forkerte felter eller værdier")
     krav((ark["import_id"], ark["import_key"]) == (data["import"]["id"], data["import"]["import_key"]), "TILLAEG_IMPORT_AFVIGER", "arket og forslagene hører til hver sin import")
     maal = ark["maal"]
@@ -324,11 +324,13 @@ def forventet_vaekst(ark: dict, data: dict, fortegn: int = 1) -> dict:
         if r["person_id"] in syn["personer"]:
             v.update(["paastande", "citationer", "person_fakta"] + (["fakta", "konklusioner"] if r["udfald"] == "nyt" else []))
     for r in ark["vielser"]:
-        if r["family_id"] in syn["par"]:
-            # Parrets dato må ses, når begge er døde; henvisningen til bogen kræver hele familien. Skilsmisser står også i de to samlede læseres svar.
-            v.update(["fakta", "paastande", "konklusioner"] + (["citationer"] if r["family_id"] in syn["familier"] else []))
+        hele = r["family_id"] in syn["familier"]
+        if hele or r["family_id"] in syn["par"]:
+            # Som læsereglen: datoen må ses, når parret eller hele familien må; henvisningen til bogen kræver hele familien. Er en part fjernet, må parret
+            # ikke ses, men familien kan. Skilsmisser står også i de to samlede læseres svar: faktum, konklusion og påstand.
+            v.update(["fakta", "paastande", "konklusioner"] + (["citationer"] if hele else []))
             if praedikat[r["noegle"]] == "event.divorce":
-                v.update({"kreds": 3, "slaegt_familier": 3})
+                v.update({"slaegt_familier": 3, "kreds": 3 if r["family_id"] in syn["kredse"] else 0})
     return {laeser: {"nulevende": dict.fromkeys(TAELLINGER, 0), "andre": {k: fortegn * v[k] for k in TAELLINGER}} for laeser in ("anon", "medlem")}
 
 

@@ -64,7 +64,7 @@ def _saet() -> tuple:
                        for p, slags in (("person.birth", "fødsel"), ("person.death", "død"), ("person.occupation", "erhverv"), ("person.title", "titel"))},
             "grunde": ["afvist", "findes_i_forvejen"],
             "personaer": [{"persona_key": k, "persona_id": _n(i), "person_id": p} for k, i, p in (("p-1", 801, None), ("p-2", 802, -2), ("p-3", 803, None), ("p-9", 900, -4))],
-            "forslag": forslag, "bindinger": [], "synlige": {"personer": [-2, -1], "par": [-12, -11], "familier": [-11]}}
+            "forslag": forslag, "bindinger": [], "synlige": {"personer": [-2, -1], "par": [-12, -11], "familier": [-11], "kredse": [-13, -12, -11]}}
     return ark, data
 
 
@@ -247,6 +247,24 @@ def test_tillaeg_manifest_stopper_foer_pakken(aendr, kode):
     aendr(ark, data)
     f = _kode(ark, data)
     assert f.kode == kode and not re.search("greve|baron|vogter|binder|Prøvelund", str(f))
+
+
+@pytest.mark.parametrize("fortegn", [1, -1], ids=["udgiv", "fortryd"])
+@pytest.mark.parametrize("par,hele,kreds,tal", [
+    (True, True, True, (1, 1, 3, 3)), (True, False, True, (1, 0, 3, 3)), (False, True, True, (1, 1, 3, 3)), (False, True, False, (1, 1, 0, 3)), (False, False, True, (0, 0, 0, 0)),
+])
+def test_tillaeg_manifest_en_vielse_taelles_naar_parret_eller_hele_familien_maa_ses(par, hele, kreds, tal, fortegn):
+    # Hver vielse og skilsmisse for sig: kun én af arkets familier må ses ad gangen.
+    ark, data = _saet()
+    praedikat = {f["noegle"]: f["praedikat"] for f in data["forslag"]}
+    for r in ark["vielser"]:
+        ene = {**ark, "fakta": [], "vielser": [r]}
+        data["synlige"] = {"personer": [], **{k: [r["family_id"]] if ja else [] for k, ja in (("par", par), ("familier", hele), ("kredse", kreds))}}
+        for v in tp.forventet_vaekst(ene, data, fortegn).values():
+            skilt = praedikat[r["noegle"]] == "event.divorce"
+            assert not any(v["nulevende"].values())
+            assert {k: fortegn * n for k, n in v["andre"].items() if n} == {k: n for k, n in zip(("fakta", "paastande", "konklusioner", "citationer", "kreds", "slaegt_familier"),
+                (tal[0],) * 3 + (tal[1],) + (tal[2:] if skilt else (0, 0))) if n}
 
 
 def _giv(o, sti, v):

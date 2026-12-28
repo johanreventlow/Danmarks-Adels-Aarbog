@@ -45,5 +45,8 @@ SELECT jsonb_build_object('schema_version','tillaeg-forslag-v1',
   'bindinger',(SELECT coalesce(jsonb_agg(jsonb_build_object('promotion_id',id,'family_id',target_id,'parter',parter) ORDER BY id),'[]') FROM bindinger),
   'synlige',jsonb_build_object('personer',ARRAY(SELECT id FROM personer WHERE public.person_offentlig(id) ORDER BY 1),
     'par',ARRAY(SELECT id FROM familier WHERE private.family_par_offentligt(id) ORDER BY 1),
-    'familier',ARRAY(SELECT id FROM familier WHERE public.entitet_offentlig('family',id) ORDER BY 1)))::text AS svar
+    'familier',ARRAY(SELECT id FROM familier WHERE public.entitet_offentlig('family',id) ORDER BY 1),
+    -- Familier, som tællingens kald af public_person_kreds når: en part, eller et barn i målet, må ses. Tællingen tager altid en nævnt families parter med.
+    'kredse',ARRAY(SELECT id FROM familier f WHERE EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=f.id AND public.person_offentlig(m.person_id)
+      AND (m.rolle='partner' OR (m.rolle='barn' AND m.person_id IN (SELECT id FROM personer)))) ORDER BY 1)))::text AS svar
 FROM i
