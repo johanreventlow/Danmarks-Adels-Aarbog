@@ -111,6 +111,17 @@ def test_en_udeladt_person_naevnt_i_en_klausul_bliver_ikke_forslag(filer):
     assert {"noegle": "daa:test#003", "type": "stilling", "trykt": "vævermester", "grund": "rører noget udeladt"} in plan["ikke_foreslaaet"]
 
 
+def test_en_udeladt_lige_ved_siden_af_kommer_ikke_med_i_beviset(filer):
+    """Klammen er sit eget stykke.  Oplysningen før den foreslås stadig, men dens bevis er kun »vævermester efter«."""
+    res, eksport = copy.deepcopy(filer)
+    p = eksport["poster"][2]
+    p["tekst"] = p["tekst"].replace("vævermester", "vævermester efter [udeladt]")
+    plan = pf.lav_plan(eksport, res)
+    f, = forslag(plan, "daa:test#003", "person.occupation")
+    post = next(p for p in plan["poster"] if p["record_key"] == "daa:test#003")
+    assert [post["tekst"][slice(*post["klausuler"][i - 1])] for i in f["klausuler"]] == ["vævermester efter"]
+
+
 def test_en_vielse_der_roerer_noget_udeladt_stopper(filer):
     res, eksport = copy.deepcopy(filer)
     p = eksport["poster"][0]
