@@ -1,0 +1,251 @@
+"""Bygger pakken til `apply_reimport.R --tillaeg` af det godkendte ark (#883 opgave 11a). Et tillæg skriver på personer og familier fra en udgivet import.
+
+  python3 build_import_manifest.py --tillaeg <ark.json> --forslag <forslag.json> --ud-mappe <ny mappe> [--fortryd]
+
+`forslag.json` er svaret fra tillaeg_forslag.sql på den base, arket er lavet af. Mappen får ét manifest pr. batch og `pakke.json`, der binder dem:
+{import_id, formaal, maal, ark_sha256, tilstand, manifester:[{sti, sha256, preview_sha256, autorisation}], forventet_vaekst}. Autorisationerne er tomme,
+til de er udstedt (`med_autorisationer`). `ark_sha256` er summen af arkets bytes, så arket skal være præcis den fil, der er godkendt.
+
+Bogens ord står kun i forslagene i basen: manifester og pakke bærer nøgler, id'er, datogrænser og summer. Fejl er koder, nøgler og antal.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+import build_import_manifest as bim
+from afgoerelsespakke import SCHEMA_VERSION as PAKKE_VERSION
+from decision_sheet_core import SheetError
+from private_io import write_private_new
+from validate import derive_date_info
+
+ARK_VERSION, FORSLAG_VERSION = "tillaeg-ark-v1", "tillaeg-forslag-v1"
+ARK_NOEGLER = {"schema_version", "import_id", "import_key", "maal", "afgoerelse_sha256", "vielser_i_kilden", "personer", "dispositioner", "fakta", "vielser", "tilstand"}
+FAKTUM_NOEGLER = {"noegle", "person_id", "udfald", "fact_id", "maa_aendre_visning", "dato"}
+VIELSE_NOEGLER = {"noegle", "family_id", "sted_id", "bevis", "dato"}
+DATO_NOEGLER = {"date_min", "date_max", "date_qualifier", "date_certainty"}
+UDSNIT_NOEGLER = DATO_NOEGLER | {"char_from", "char_to"}
+DATOREGEL = "datolaesning-v1"
+MAAL_ARTER = ("personer", "familier", "godser", "organisationer", "steder", "fortolkninger")
+#: Så mange elementer står der højst i et manifest. Serveren læser hele manifestets liste for hvert element, og hvert manifest koster nogle kald til basen.
+#: Målt med 800 oplysninger (planens opgave 11a): 400 er hurtigst eller lige så hurtigt som alt i ét, også med 30 ms pr. kald.
+ELEMENTER_PR_MANIFEST = 400
+#: Serveren tager kun godkendte forslag, så godkendelserne står i et manifest før det, der bruger dem.
+FOERSTE_TRIN = ("godkendelse", "person", "accept")
+#: Det, en gæst og et medlem kan se, som tillaeg_taelling.sql tæller det.
+TAELLINGER = ("personer", "fakta", "paastande", "konklusioner", "citationer", "familier", "medlemsraekker", "billeder", "person_fakta", "familie_kilder", "kreds",
+              "slaegt_familier")
+#: Overgangene ved en fortrydelse, efter importens status. En import, der ikke er udgivet, skal ikke skjules først.
+FORTRYD_FRA = {"publiceret": (("import_hide", "publiceret"), ("import_reverse", "skjult igen")), "skjult igen": (("import_reverse", "skjult igen"),),
+               "skrevet": (("import_reverse", "skrevet"),), "delvist skrevet": (("import_reverse", "delvist skrevet"),)}
+
+
+def krav(ok: bool, kode: str, besked: str) -> None:
+    if not ok:
+        raise bim.ManifestFejl(kode, besked)
+
+
+def _entydig(raekker: list, felt: str, hvad: str) -> dict:
+    ud = {r[felt]: r for r in raekker}
+    krav(len(ud) == len(raekker), "TILLAEG_ARK_UGYLDIGT", f"{hvad}: samme {felt} står to gange")
+    return ud
+
+
+def _laes_ark(ark: object, data: object) -> None:
+    krav(isinstance(ark, dict) and ark.get("schema_version") == ARK_VERSION and set(ark) - {"profiler"} == ARK_NOEGLER, "TILLAEG_ARK_UGYLDIGT", "arkets felter er forkerte")
+    krav(isinstance(data, dict) and data.get("schema_version") == FORSLAG_VERSION and set(data) == {"schema_version", "import", "regler", "forslag", "synlige"},
+         "TILLAEG_FORSLAG_UGYLDIGE", "forslagsfilens felter er forkerte")
+    krav((ark["import_id"], ark["import_key"]) == (data["import"]["id"], data["import"]["import_key"]), "TILLAEG_IMPORT_AFVIGER", "arket og forslagene hører til hver sin import")
+    krav(set(ark["maal"]) == set(MAAL_ARTER), "TILLAEG_ARK_UGYLDIGT", "målets lister er forkerte")
+    for navn, felter in (("fakta", FAKTUM_NOEGLER), ("vielser", VIELSE_NOEGLER), ("personer", {"persona_key", "person_id"}), ("dispositioner", {"noegle", "praedikat", "grund"})):
+        krav(isinstance(ark[navn], list) and all(isinstance(r, dict) and set(r) == felter for r in ark[navn]), "TILLAEG_ARK_UGYLDIGT", f"{navn}: forkerte felter")
+
+
+def _dato(noegle: str, tekst: str, dato: dict) -> dict:
+    """Arkets datogrænser, regnet igen med eksportens egen regel. Serveren prøver kun deres form."""
+    l = derive_date_info(tekst)
+    genberegnet = {"date_min": l["date_min"], "date_max": l["date_max"], "date_qualifier": l["qualifier"], "date_certainty": l["certainty"]}
+    vist = {k: dato[k] for k in genberegnet}
+    krav(vist == genberegnet, "TILLAEG_DATO_AFVIGER", f"{noegle}: {', '.join(k for k in genberegnet if vist[k] != genberegnet[k])}")
+    krav(vist["date_qualifier"] != "floruit", "TILLAEG_DATO_KVALIFIKATOR", f"{noegle}: floruit hører ikke til en fødsel, død, vielse eller skilsmisse")
+    krav(vist["date_qualifier"] != "between" or None not in (vist["date_min"], vist["date_max"]), "TILLAEG_DATO_KVALIFIKATOR", f"{noegle}: between kræver begge grænser")
+    krav((vist["date_min"], vist["date_max"]) != (None, None), "TILLAEG_DATO_UGYLDIG", f"{noegle}: ingen læsbar dato")
+    return {**vist, "date_regel": DATOREGEL}
+
+
+def _faktum(r: dict, f: dict, regler: dict) -> dict:
+    n = r["noegle"]
+    regel = regler.get(f["praedikat"])
+    krav(regel is not None, "TILLAEG_PRAEDIKAT_UKENDT", f"{n}: ingen gældende regel for et faktum af den slags")
+    krav((r["dato"] is not None) == regel["dato"] and (r["dato"] is None or set(r["dato"]) == DATO_NOEGLER), "TILLAEG_DATO_UGYLDIG", f"{n}: datoens felter er forkerte")
+    dato = _dato(n, f["value"], r["dato"]) if regel["dato"] else dict.fromkeys(sorted(DATO_NOEGLER | {"date_regel"}))
+    return {"person_id": r["person_id"], "rule": regel["regel"], "udfald": r["udfald"], "fact_id": r["fact_id"], "maa_aendre_visning": r["maa_aendre_visning"], **dato}
+
+
+def _vielse(r: dict, f: dict) -> dict:
+    n, d = r["noegle"], r["dato"]
+    if d is not None:
+        raa = f["value"]["raw"]
+        krav(set(d) == UDSNIT_NOEGLER and all(type(d[k]) is int for k in ("char_from", "char_to")) and 0 <= d["char_from"] < d["char_to"] <= len(raa),
+             "TILLAEG_DATO_UGYLDIG", f"{n}: datoens udsnit er forkert")
+        d = {"char_from": d["char_from"], "char_to": d["char_to"], **_dato(n, raa[d["char_from"]:d["char_to"]], d)}
+    return {"family_id": r["family_id"], "bevis": r["bevis"], "dato": d, "sted_id": r["sted_id"]}
+
+
+def _trin(ark: dict, data: dict, ark_sha: str) -> list:
+    """[(trin, nøgle, payload)] for alt, der skrives. Hvert forslag i importen skal være skrevet eller have en grund."""
+    forslag = _entydig(data["forslag"], "noegle", "forslag")
+    fakta, vielser = _entydig(ark["fakta"], "noegle", "fakta"), _entydig(ark["vielser"], "noegle", "vielser")
+    krav(not set(fakta) & set(vielser), "TILLAEG_ARK_UGYLDIGT", "samme forslag står som både faktum og vielse")
+    skrives = {**fakta, **vielser}
+    ukendte = sorted(set(skrives) - set(forslag))
+    krav(not ukendte, "TILLAEG_FORSLAG_FREMMED", f"{', '.join(ukendte[:5])}: ikke et forslag i importen")
+    fulde = {f"{n}#{f['value_sha256']}": f for n, f in forslag.items()}
+    udeladt = _entydig(ark["dispositioner"], "noegle", "dispositioner")
+    krav(all(n in fulde and fulde[n]["praedikat"] == d["praedikat"] for n, d in udeladt.items()), "TILLAEG_FORSLAG_FREMMED", "en udeladelse passer ikke til et forslag i importen")
+    mangler = sorted(n for k, f in fulde.items() for n in [f["noegle"]] if (k in udeladt) == (n in skrives))
+    krav(not mangler, "TILLAEG_DAEKNING", f"{len(mangler)} forslag er hverken skrevet eller udeladt, eller begge dele: {', '.join(mangler[:5])}")
+    personer = {p["persona_key"]: p["person_id"] for p in ark["personer"]}
+    krav(len(personer) == len(set(personer.values())) == len(ark["personer"]), "TILLAEG_ARK_UGYLDIGT", "samme person eller persona står to gange")
+    for n in sorted(skrives):
+        f = forslag[n]
+        krav(bim._sha(f["value"]) == f["value_sha256"], "TILLAEG_FORSLAG_AENDRET", f"{n}: værdien passer ikke til sin sum")
+        krav(f["hovedposter"] == 1, "TILLAEG_FORSLAG_FREMMED", f"{f['persona_key']}: hovedomtaler i {f['hovedposter']} poster")
+        krav(f["praedikat"].startswith("event.") == (n in vielser), "TILLAEG_PRAEDIKAT_UKENDT", f"{n}: står på den forkerte liste i arket")
+        krav(n in vielser or personer.get(f["persona_key"], fakta[n]["person_id"]) == fakta[n]["person_id"], "TILLAEG_PERSON_AFVIGER", f"{n}: arkets to lister nævner hver sin person")
+    antal = Counter(f["praedikat"] for f in forslag.values())
+    krav(set(antal) <= set(data["import"]["praedikater"]), "TILLAEG_PRAEDIKAT_UKENDT", "et forslag er uden for importens slags")
+    godkendelse = {"ark_sha256": ark_sha, "tilstand_sha256": ark["tilstand"]["samlet"], "afgoerelse_sha256": ark["afgoerelse_sha256"],
+                   "antal": {p: antal[p] for p in data["import"]["praedikater"]}, "vielser_i_kilden": ark["vielser_i_kilden"],
+                   "personer": sorted(ark["personer"], key=lambda p: p["persona_key"]), "dispositioner": sorted(ark["dispositioner"], key=lambda d: d["noegle"])}
+    return [("godkendelse", data["import"]["import_key"], godkendelse), *(("person", k, {"person_id": p}) for k, p in personer.items()),
+            *(("accept", n, {"version": forslag[n]["version"], "value_sha256": forslag[n]["value_sha256"]}) for n in skrives),
+            *(("faktum", n, _faktum(r, forslag[n], data["regler"])) for n, r in fakta.items()), *(("vielse", n, _vielse(r, forslag[n])) for n, r in vielser.items())]
+
+
+def _profil(data: dict, valg: dict, trin: str) -> dict:
+    navn = valg.get(trin, valg.get("standard", data["import"]["profiler"][0]["profile_id"]))
+    p = next((p for p in data["import"]["profiler"] if p["profile_id"] == navn), None)
+    krav(p is not None, "TILLAEG_PROFIL_FREMMED", f"{trin}: profilen hører ikke til importen")
+    return {"source_id": data["import"]["source_id"], **p}
+
+
+def _manifester(elementer: list, data: dict, valg: dict) -> list:
+    krav(set(valg) <= {"standard", *bim.TILLAEG_TRIN_RAEKKEFOELGE}, "TILLAEG_ARK_UGYLDIGT", "profiler: ukendt trin")
+    bundter: list = []
+    for trin, noegle, payload in sorted(elementer, key=lambda e: (bim.TILLAEG_TRIN_RAEKKEFOELGE.index(e[0]), e[1])):
+        slags = (_profil(data, valg, trin)["profile_id"], trin in FOERSTE_TRIN)
+        if not bundter or bundter[-1][0] != slags or len(bundter[-1][1]) >= ELEMENTER_PR_MANIFEST:
+            bundter.append((slags, [], _profil(data, valg, trin)))
+        bundter[-1][1].append({"noegle": {"trin": trin, "noegle": noegle}, "dependency_class": "tillaeg", "grundlag": payload})
+    ud = []
+    for _, e, profil in bundter:
+        pakke = {"schema_version": PAKKE_VERSION, "import_key": data["import"]["import_key"], "runner_output": [], "afgoerelser": [],
+                 "profiles": [{k: profil[k] for k in ("profile_id", "profile_sha256")}]}
+        ud.append(bim.build_manifest(pakke, {**profil, "klasser": ["tillaeg"]}, {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": e},
+                                     import_id=data["import"]["id"], koersel=data["import"]["koersel"]))
+    return ud
+
+
+def overgangsmanifest(imp: dict, profil: dict, klasse: str, status_foer: str, nr: int) -> dict:
+    """Én overgang i importens status. En overgang har ingen afgørelsespakke; elementets sum står i stedet."""
+    el = f"{klasse.replace('_', '-')}:{imp['import_key']}"
+    sha = hashlib.sha256(el.encode()).hexdigest()
+    m = {"source": {"id": profil["source_id"], "profile_id": profil["profile_id"], "profile_sha256": profil["profile_sha256"]},
+         "expected_counts": {"person_creates": 0, "source_evidence": 0, "canonical_delta": 0, klasse: 1},
+         "operations": [{"element_id": el, "dependency_class": klasse, "element_key": f"{klasse}:{sha}", "status_foer": status_foer, "overgang_nr": nr}],
+         "import": {"id": imp["id"], "package_sha256": sha}, "operationsklasse": "skelet"}
+    m["manifest_content_sha256"] = bim._sha(m)
+    return m
+
+
+def forventet_vaekst(ark: dict, data: dict, fortegn: int = 1) -> dict:
+    """Hvad en gæst og et medlem får at se, regnet af arket og målenes synlighed og ikke af målingen. Om nulevende er det altid nul."""
+    syn = {k: set(v) for k, v in data["synlige"].items()}
+    praedikat = {f["noegle"]: f["praedikat"] for f in data["forslag"]}
+    v = Counter({k: 0 for k in TAELLINGER})
+    for r in ark["fakta"]:
+        if r["person_id"] in syn["personer"]:
+            v.update(["paastande", "citationer", "person_fakta"] + (["fakta", "konklusioner"] if r["udfald"] == "nyt" else []))
+    for r in ark["vielser"]:
+        if r["family_id"] in syn["par"]:
+            # Parrets dato må ses, når begge er døde; henvisningen til bogen kræver hele familien. Skilsmisser står også i de to samlede læseres svar.
+            v.update(["fakta", "paastande", "konklusioner"] + (["citationer"] if r["family_id"] in syn["familier"] else []))
+            if praedikat[r["noegle"]] == "event.divorce":
+                v.update({"kreds": 3, "slaegt_familier": 3})
+    return {laeser: {"nulevende": dict.fromkeys(TAELLINGER, 0), "andre": {k: fortegn * v[k] for k in TAELLINGER}} for laeser in ("anon", "medlem")}
+
+
+def byg(ark_bytes: bytes, data: dict, formaal: str = "udgiv") -> tuple:
+    """(manifester, pakke). Samme ark og forslag giver samme bytes, uanset rækkefølgen i dem."""
+    ark = json.loads(ark_bytes)
+    _laes_ark(ark, data)
+    imp, ark_sha, valg = data["import"], hashlib.sha256(ark_bytes).hexdigest(), ark.get("profiler", {})
+    if formaal == "udgiv":
+        krav(imp["status"] in ("forberedt", "delvist skrevet"), "TILLAEG_STATUS", "importen er allerede skrevet")
+        manifester = _manifester(_trin(ark, data, ark_sha), data, valg)
+        overgange = (("import_activate", "skrevet"),)
+    else:
+        krav(imp["status"] in FORTRYD_FRA, "TILLAEG_STATUS", "importen har intet at fortryde")
+        manifester, overgange = [], FORTRYD_FRA[imp["status"]]
+    manifester += [overgangsmanifest(imp, _profil(data, valg, "standard"), k, s, imp["overgange"] + i) for i, (k, s) in enumerate(overgange)]
+    raekker = []
+    for nr, m in enumerate(manifester, 1):
+        klasse = m["operations"][0]["dependency_class"]
+        # En fortrydelses sum regner basen selv, når importen er skjult; prøvekørslen skriver den ud.
+        preview = None if klasse == "import_reverse" else m["provenance"]["database_preview_sha256"] if klasse == "tillaeg" else bim._sha(m["operations"])
+        raekker.append({"sti": f"{nr:02d}-{klasse.replace('_', '-')}.json", "sha256": hashlib.sha256(bim.artifact_tekst(m).encode()).hexdigest(), "preview_sha256": preview,
+                        "autorisation": None})
+    # Fakta på kendte personer ses, når de er skrevet, også når importen er skjult igen. Kun en import, der ikke er skrevet, har intet at tage væk.
+    vaekst = forventet_vaekst(ark, data, 1 if formaal == "udgiv" else 0 if imp["status"] == "delvist skrevet" else -1)
+    return manifester, {"import_id": imp["id"], "formaal": formaal, "maal": ark["maal"], "ark_sha256": ark_sha, "tilstand": ark["tilstand"] if formaal == "udgiv" else None,
+                        "manifester": raekker, "forventet_vaekst": vaekst}
+
+
+def med_autorisationer(pakke: dict, ider: list, preview_sha256: "str | None" = None) -> dict:
+    """Den pakke, der kan skrives: hvert manifests autorisation, i rækkefølge, og fortrydelsens sum fra prøvekørslen."""
+    krav(len(ider) == len(pakke["manifester"]) and all(bim._uuid(i) for i in ider), "TILLAEG_AUTORISATION_MANGLER", "der skal være én autorisation pr. manifest")
+    return {**pakke, "manifester": [{**m, "autorisation": {"id": i}, "preview_sha256": m["preview_sha256"] or preview_sha256} for m, i in zip(pakke["manifester"], ider)]}
+
+
+def _json(sti: str) -> tuple:
+    try:
+        raa = Path(sti).read_bytes()
+        return raa, json.loads(raa)
+    except (OSError, ValueError) as fejl:   # aldrig fejlens tekst: den kan citere filen
+        raise bim.ManifestFejl("TILLAEG_FIL_UGYLDIG", f"{Path(sti).name}: {type(fejl).__name__}") from None
+
+
+def cli(argv: list) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    for navn in ("--tillaeg", "--forslag", "--ud-mappe"):
+        ap.add_argument(navn, required=True)
+    ap.add_argument("--fortryd", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        ark, _ = _json(a.tillaeg)
+        manifester, pakke = byg(ark, _json(a.forslag)[1], "fortryd" if a.fortryd else "udgiv")
+        mappe = Path(a.ud_mappe)
+        krav(not mappe.exists(), "MANIFEST_UD_FINDES", "mappen findes i forvejen")
+        mappe.mkdir(mode=0o700, parents=True)
+        for m, r in zip(manifester, pakke["manifester"]):
+            write_private_new(mappe / r["sti"], bim.artifact_tekst(m))
+        tekst = bim.artifact_tekst(pakke)
+        write_private_new(mappe / "pakke.json", tekst)
+    except (bim.ManifestFejl, bim.PakkeFejl) as fejl:
+        print(json.dumps({"fejl": fejl.kode, "besked": str(fejl)}, ensure_ascii=False), file=sys.stderr)
+        return 2
+    except SheetError as fejl:
+        print(json.dumps({"fejl": "TILLAEG_FIL_UGYLDIG", "besked": re.sub(r"[^A-Z_]", "", str(fejl).split(":")[0])}, ensure_ascii=False), file=sys.stderr)
+        return 2
+    except (KeyError, TypeError, AttributeError) as fejl:   # et felt mangler eller har forkert type; teksten kan citere det
+        print(json.dumps({"fejl": "TILLAEG_ARK_UGYLDIGT", "besked": f"et felt har forkert form ({type(fejl).__name__})"}, ensure_ascii=False), file=sys.stderr)
+        return 2
+    print(json.dumps({"pakke_sha256": hashlib.sha256(tekst.encode()).hexdigest(), "manifester": [{"sti": r["sti"], "elementer": len(m["operations"])}
+                                                                                               for r, m in zip(pakke["manifester"], manifester)]}, ensure_ascii=False, indent=2))
+    return 0
