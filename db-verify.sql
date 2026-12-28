@@ -17781,7 +17781,7 @@ BEGIN
     ('private.er_titelord(text)','e8b481aa07ec2a434c5ed9e64cb72a70','search_path=pg_catalog, private',false,false),
     ('private.family_create_payload_ok(text,jsonb,bigint)','0812dc87783290361ecbfe6fcbfcaebe','search_path=pg_catalog',true,false),
     ('private.foedt_efter(text,integer)','98d0947a37b0faad8644f42aa9350440','search_path=pg_catalog, private',false,false),
-    ('private.foraelder_vielser(uuid,uuid,text)','cb47560d443c83da32043b2bdfd9deff','search_path=pg_catalog, private',true,false),
+    ('private.foraelder_vielser(uuid,uuid,text)','cb47560d443c83da32043b2bdfd9deff','search_path=pg_catalog, private, join_collapse_limit=20, from_collapse_limit=20',true,false),
     ('private.foraeldre_par_vaerdi_ok(jsonb)','afea33e620ebe2e1e82b7e97a0a13786','search_path=pg_catalog',true,false),
     ('private.i_aaben_parentes(text)','09f4a988f1b5e6a3dea1da5d9bdeb1b1','search_path=pg_catalog',false,false),
     ('private.import_daekning(uuid)','a03ab134916a74c563f5525078868bb0','search_path=pg_catalog, public, private',true,false),
@@ -17930,3 +17930,41 @@ BEGIN
 END
 $verify_tillaeg_binding$;
 -- END-VERIFY tillaeg-binding
+
+-- BEGIN-VERIFY nyeste-visninger
+-- ===== De to visninger af nyeste version: ny form, samme rækker =====
+-- Læser kun.
+DO $verify_nyeste_visninger$
+DECLARE v_n bigint; v_r record;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES ('interpretation_current','ix_interpretation_source_persona','interpretation'),
+                                   ('interpretation_party_current','ix_interpretation_party_source_persona','interpretation_party')) x(visning,indeks,tabel) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid=to_regclass('private.'||v_r.visning) AND c.relkind='v' AND c.reloptions=ARRAY['security_invoker=true']
+                     AND pg_get_viewdef(c.oid) ~ 'NOT \(?EXISTS' AND pg_get_viewdef(c.oid) !~* 'distinct') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — private.% har ikke den ventede form', v_r.visning; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_index x WHERE x.indexrelid=to_regclass('private.'||v_r.indeks) AND x.indrelid=to_regclass('private.'||v_r.tabel) AND x.indisvalid
+                     AND x.indpred IS NULL AND x.indnkeyatts=1 AND pg_get_indexdef(x.indexrelid,1,true)='source_persona_id') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — indekset % mangler eller er et andet', v_r.indeks; END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_index x WHERE x.indexrelid=to_regclass('private.ix_interpretation_observation_observation') AND x.indrelid='private.interpretation_observation'::regclass
+                   AND x.indisvalid AND x.indpred IS NULL AND x.indnkeyatts=1 AND pg_get_indexdef(x.indexrelid,1,true)='observation_id') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — indekset ix_interpretation_observation_observation mangler eller er et andet'; END IF;
+  IF (SELECT p.prorows FROM pg_proc p WHERE p.oid=to_regprocedure('private.relation_marriage_ordinals(uuid)')) IS DISTINCT FROM 2::real
+     OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid=to_regprocedure('private.foraelder_vielser(uuid,uuid,text)'))
+        IS DISTINCT FROM ARRAY['search_path=pg_catalog, private','join_collapse_limit=20','from_collapse_limit=20'] THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — rækkegættet eller planlægningsgrænserne afviger'; END IF;
+  -- Betydningen hviler på, at versionen er entydig.
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.interpretation'::regclass AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (interpretation_key, version)')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.interpretation_party'::regclass AND contype='p' AND pg_get_constraintdef(oid)='PRIMARY KEY (interpretation_key, party_role, version)') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — versionen er ikke længere entydig'; END IF;
+  SELECT count(*) INTO v_n FROM (SELECT DISTINCT ON (interpretation_key) interpretation_key,id,1 AS g FROM private.interpretation
+      ORDER BY interpretation_key,version DESC,created_at DESC,id DESC) g FULL JOIN (SELECT interpretation_key,id,1 AS c FROM private.interpretation_current) c USING (interpretation_key,id) WHERE g.g IS NULL OR c.c IS NULL;
+  IF v_n<>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — interpretation_current afviger i % rækker', v_n; END IF;
+  SELECT count(*) INTO v_n FROM (SELECT DISTINCT ON (interpretation_key,party_role) interpretation_key,party_role,version,1 AS g FROM private.interpretation_party
+      ORDER BY interpretation_key,party_role,version DESC) g FULL JOIN (SELECT interpretation_key,party_role,version,1 AS c FROM private.interpretation_party_current) c
+      USING (interpretation_key,party_role,version) WHERE g.g IS NULL OR c.c IS NULL;
+  IF v_n<>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — interpretation_party_current afviger i % rækker', v_n; END IF;
+  RAISE NOTICE 'OK: nyeste-visninger — begge visninger giver de samme rækker som før og kan slå op på én persona';
+END
+$verify_nyeste_visninger$;
+-- END-VERIFY nyeste-visninger

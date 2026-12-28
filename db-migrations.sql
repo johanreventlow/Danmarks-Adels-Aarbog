@@ -91927,3 +91927,29 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 NOTIFY pgrst, 'reload schema';
 -- END tillaeg-binding
+
+-- BEGIN nyeste-visninger
+-- ===== De to visninger af nyeste version uden DISTINCT ON =====
+-- Med DISTINCT ON blev hele tabellen sorteret ved hvert opslag på én persona, og importen slår op tusindvis af gange. Betydningen er uændret:
+-- versionen er entydig (UNIQUE (interpretation_key,version) og primærnøglen på interpretation_party), så »ingen nyere« er præcis én række.
+-- Ingen data ændres. Tilbagerulning: docs/runbooks/2026-12-28-nyeste-visninger-ddl-fortryd.sql.
+CREATE INDEX IF NOT EXISTS ix_interpretation_source_persona ON private.interpretation(source_persona_id);
+CREATE INDEX IF NOT EXISTS ix_interpretation_party_source_persona ON private.interpretation_party(source_persona_id);
+-- Opslag fra et tekststykke til de oplysninger, der bygger på det. Rækkegættet (standard er 1000) og planlægningsgrænserne (standard er 8) gør, at
+-- indekset bliver brugt i stedet for at læse hele tabellen ved hvert kald. Kroppene er uændrede.
+CREATE INDEX IF NOT EXISTS ix_interpretation_observation_observation ON private.interpretation_observation(observation_id);
+ALTER FUNCTION private.relation_marriage_ordinals(uuid) ROWS 2;
+ALTER FUNCTION private.foraelder_vielser(uuid,uuid,text) SET join_collapse_limit=20;
+ALTER FUNCTION private.foraelder_vielser(uuid,uuid,text) SET from_collapse_limit=20;
+CREATE OR REPLACE VIEW private.interpretation_current
+WITH (security_invoker=true) AS
+ SELECT i.id,i.interpretation_key,i.version,i.source_id,i.source_persona_id,i.interpretation_kind,i.predicate,i.value,i.schema_version,i.derivation_kind,i.confidence,
+        i.status,i.method,i.model_version,i.prompt_version,i.extraction_run_id,i.supersedes_id,i.decision_evidence,i.decided_by,i.decided_by_name,i.decided_at,i.created_at
+   FROM private.interpretation i
+  WHERE NOT EXISTS (SELECT 1 FROM private.interpretation n WHERE n.interpretation_key=i.interpretation_key AND n.version>i.version);
+CREATE OR REPLACE VIEW private.interpretation_party_current
+WITH (security_invoker=true) AS
+ SELECT p.interpretation_key,p.party_role,p.version,p.source_persona_id,p.marriage_ordinal,p.post_offset,p.origin,p.origin_ref,p.created_at
+   FROM private.interpretation_party p
+  WHERE NOT EXISTS (SELECT 1 FROM private.interpretation_party n WHERE n.interpretation_key=p.interpretation_key AND n.party_role=p.party_role AND n.version>p.version);
+-- END nyeste-visninger
