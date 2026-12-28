@@ -178,7 +178,7 @@ foer_nej 'TK_FOER_AFVIGER: private.import_daekning(uuid)' 'ALTER FUNCTION privat
 foer_nej 'TK_FOER_AFVIGER: private.person_purge_tilladt(text,jsonb)' 'GRANT EXECUTE ON FUNCTION private.person_purge_tilladt(text,jsonb) TO service_role'
 foer_nej 'TK_FOER_AFVIGER: public.red_genaabn_import(uuid)' 'REVOKE EXECUTE ON FUNCTION public.red_genaabn_import(uuid) FROM authenticated'
 foer_nej 'TK_FOER_AFVIGER: private.assertion_binding_current(uuid)' 'ALTER FUNCTION private.assertion_binding_current(uuid) VOLATILE'
-foer_nej 'TK_FOER_AFVIGER: private.import_fortryd_beregn(uuid)' "ALTER FUNCTION private.import_fortryd_beregn(uuid) SET timezone='CET'"
+foer_nej 'TK_FOER_AFVIGER: private.import_fortryd_beregn(uuid)' "ALTER FUNCTION private.import_fortryd_beregn(uuid) SET timezone='UTC'"
 foer_nej 'TK_FOER_AFVIGER: private.bogtekst_faste_ord()' 'CREATE FUNCTION private.bogtekst_faste_ord(integer) RETURNS integer LANGUAGE sql AS $$SELECT 1$$'
 foer_nej 'TK_FOER_REGEL: private.reimport_event reimport_event_operation_check' 'ALTER TABLE private.reimport_event DROP CONSTRAINT reimport_event_operation_check'
 foer_nej 'TK_FOER_FINDES' 'CREATE FUNCTION private.tillaeg_trin() RETURNS integer LANGUAGE sql AS $$SELECT 1$$'
