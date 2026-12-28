@@ -49,10 +49,10 @@ SHA_BINDING_ENHED=adb9249db7c8242afaa234205681247acb8ecdfafa0333bc7c425869e58904
 SHA_BINDING_MAAL=6f55a5f380f354f0a51783ed12d8731c2eb2bab385176ad9468bf559a4ec3261
 # Blokken tillaeg-kerne: skrives af tools/tillaeg-kerne-ddl/synk.py. Målingen er tillaeg-bindings.
 SHA_KERNE_BLOK=513bcecd4532ee8f9d130a563a944a7e14806bd48eefc43f7143b290b7fc4323
-SHA_KERNE_FOER=88551fccd13dd83c0ea09b0239883b54ff14ee1c2a5b9339b2a0d93812fe3a13
+SHA_KERNE_FOER=9a58a8dee36fb06fc1dcfae7ebbc20a2f16073536810869e17788b244d939d1d
 SHA_KERNE_FORTRYD=1771f986b0be42c8ca877b1d06292ed22065e74bfbfca51a0241aac97aba6d09
 SHA_KERNE_ENHED=82040bcbc2c0b7bf5be8ea015809f6d580ae81a33ab1549c42ace439c45ee0c0
-SHA_KERNE_HJAELP=def1749b4c78a49597388382ec9c5668237756b9e623a6240fd1c81c66d975b6
+SHA_KERNE_HJAELP=f3608f0078d1765269061e0512b21c7bfa17a419f4eedb6c450670cf96815683
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
 GRAENSE_TILSTAND=2000 # ms, kontrolsummen over 400 personer (projektplanens krav)
 GRAENSE_SVARTID=10   # procent, public_person_facts må højst blive så meget langsommere af tillaeg-binding
@@ -132,7 +132,8 @@ REPO=${0:A:h:h:h}
 [[ -f $REPO/db-migrations.sql && -f $REPO/db-verify.sql && -f $REPO/tools/tillaeg-kerne-ddl/koer-blok.zsh ]] \
   || stop TILLAEG_CHECKOUT "scriptet ligger ikke i et checkout af repoet"
 T=$(mktemp -d)
-ryd_op() {
+ryd_op() {  # [<exitkoden>]
+  local rc=${1:-$?}
   (( ! RYDDET )) || return 0
   RYDDET=1
   trap '' INT TERM HUP
@@ -141,23 +142,23 @@ ryd_op() {
     mv -f "$HALV" "$HALV.ufuldstaendig"
     print -- "HUSK: backuppen blev ikke færdig. Den halve fil hedder nu $HALV.ufuldstaendig og kan rumme oplysninger om nulevende. Brug den ikke"
   fi
-  if [[ $TILSTAND == generalproeve ]]; then
-    # Fejltekster fra kopien kan citere rækker om nulevende. Efter en grøn prøve er der intet at bruge dem til.
-    local f; f=()
-    [[ -z ${STEMPEL:-} ]] || f=($UD/*-$STEMPEL.fejl.txt(N))
-    if (( GP_OK )); then (( ! $#f )) || rm -f -- $f
-    else
-      print -u2 -- "STOP generalproeve: prod er ikke rørt. Udrul IKKE. Vis linjerne${GPDB:+, og slet kopien}"
-      f=(${^f}(NL+0))
-      (( ! $#f )) || print -- "HUSK: disse fejlfiler kan rumme oplysninger om nulevende. Slet dem sammen med kopien og dumpet, når årsagen er fundet: $f"
-    fi
+  # En fejltekst fra databasen kan citere rækker om nulevende, i alle tilstande. Efter en grøn kørsel er der intet at bruge filerne til.
+  local f med=''; f=()
+  [[ -z ${STEMPEL:-} ]] || f=($UD/*-$STEMPEL.fejl.txt(N))
+  if [[ $TILSTAND == generalproeve ]]; then rc=$(( ! GP_OK )); med=' sammen med kopien og dumpet'; fi
+  if (( rc == 0 )); then (( ! $#f )) || rm -f -- $f
+  else
+    [[ $TILSTAND != generalproeve ]] || print -u2 -- "STOP generalproeve: prod er ikke rørt. Udrul IKKE. Vis linjerne${GPDB:+, og slet kopien}"
+    f=(${^f}(NL+0))
+    (( ! $#f )) || print -- "HUSK: disse fejlfiler kan rumme oplysninger om nulevende. Slet dem$med, når årsagen er fundet: $f"
   fi
+  (( ! GP_OK )) || print -- "HUSK: dumpet $DUMP rummer oplysninger om nulevende. --foer bruger det endnu; slet det og $DUMP.antal, når blokken er lagt på, eller når du tager et nyt"
   [[ -z $GPDB ]] || print -- "HUSK: kopien $GPDB ligger stadig på maskinen og rummer oplysninger om nulevende. Slet den nu:
 dropdb $GPDB"
   [[ -z $GPFRISK ]] || print -- "HUSK: hjælpebasen $GPFRISK (kun tomme tabeller) ligger der måske også. Slet den:
 dropdb $GPFRISK"
 }
-afbrudt() { ryd_op; trap - EXIT; exit $1; }
+afbrudt() { ryd_op $1; trap - EXIT; exit $1; }
 faelder() { trap 'afbrudt 130' INT; trap 'afbrudt 143' TERM; trap 'afbrudt 129' HUP; }
 trap ryd_op EXIT
 faelder
@@ -404,6 +405,15 @@ katalog() {  # <sql-fil> <udfil> [<base>]
   LC_ALL=C "${P[@]}" -d ${3:-$PGDATABASE} -1 -c 'SET TRANSACTION READ ONLY' -f $1 2> $UD/katalog-$STEMPEL.fejl.txt | LC_ALL=C sort > $2 || return 1
   (( $(grep -c '^fn|' $2 || true) >= 100 )) || { print -u2 "FEJL TILLAEG_KATALOG_TOM: kataloget kunne ikke læses"; return 1; }
 }
+# Kopien indlæses med --no-owner, så alt dér har samme ejer. Ejerne i basen står i dumpets indholdsfortegnelse. Hver ting i public og private med en anden ejer
+# end skemaet private bliver en linje i udskriften; en frisk base har ingen, så linjen er en afvigelse.
+med_ejere() {  # <udskrift af kataloget>
+  awk 'FNR == NR {if ($4 == "SCHEMA" && $5 == "-" && $6 == "private") std = $NF; next}
+    std == "" {exit 1}
+    match($0, /^[0-9]+; [0-9]+ [0-9]+ (TABLE|VIEW|MATERIALIZED VIEW|FOREIGN TABLE|SEQUENCE|FUNCTION|PROCEDURE|AGGREGATE|TYPE|DOMAIN) (public|private) /) && $NF != std {
+      ejer = $NF; sub(/^[0-9]+; [0-9]+ [0-9]+ /, ""); sub(/ [^ ]+$/, ""); sub(/ public /, " public."); sub(/ private /, " private."); print "ejer|" $0 "|" ejer}' $T/poster $T/poster >> $1 \
+    && LC_ALL=C sort -o $1 $1
+}
 ens() {  # <a> <b>: to udskrifter skal være ens; siger kun hvor mange linjer der ikke er
   cmp -s $1 $2 && return 0
   print "ANTAL linjer_der_afviger $(LC_ALL=C diff $1 $2 | grep -c '^[<>]' || true)"
@@ -413,6 +423,7 @@ PARITET=$REPO/tests/sql/inspect-catalog-parity.sql
 KATALOG_AENDRET=$UD/katalog-aendret-$BLOK-${SHA_BLOK[1,12]}.txt   # det, blokken ændrede på kopien, og som --efter kontrollerer i prod; kun fra en grøn generalprøve
 GP_AENDRET=$UD/gp-katalog-aendret-$STEMPEL.txt                    # det samme, mens generalprøven kører
 FORSLAG=$UD/gp-afvigelser-$STEMPEL.txt
+KUN_PROD='prod: '; (( ! TEST )) || KUN_PROD=''   # begrundelsens begyndelse i en linje, der kun gælder prod; den opdigtede prøvebase har den ikke
 # Afvigelser mellem basen og schema.sql skal stå med en begrundelse i kendte-afvigelser.txt. En ny skrives som et forslag: navn, to summer og, for kataloget,
 # den tekniske beskrivelse; aldrig data. Et menneske skriver begrundelsen, og linjen bliver committet.
 afvigelse_foer() {  # generalprøven: før-kontrollen fandt en funktion eller tabel, der er anderledes
@@ -421,7 +432,7 @@ afvigelse_foer() {  # generalprøven: før-kontrollen fandt en funktion eller ta
     [[ $x =~ $form ]] || continue
     sum=$(awk -v n="'$match[1]'," 'index($0, n) && /^    \(.(erstattet|kaldt|tabel)., / {s=$NF; gsub(/[^0-9a-f]/, "", s); print s; exit}' $T/foer.sql)
     print -r -- "# anderledes: $match[3]
-foer|$match[1]|$match[2]|${sum:--}|"
+foer|$match[1]|$match[2]|${sum:--}|$KUN_PROD"
   done < <(sed -nE 's/^.*ERROR: +55000: TK_FOER_TILSTAND: //p' $UD/gp-foer-$STEMPEL.fejl.txt | awk '{gsub(/\), /, ")\n"); print}') > $FORSLAG
   [[ -s $FORSLAG ]] || { rm -f $FORSLAG; return 0; }
   stop TILLAEG_GP_AFVIGELSE "$(grep -c '^foer|' $FORSLAG) ting, blokken bruger, er anderledes end i schema.sql og står ikke i tools/tillaeg-kerne-ddl/kendte-afvigelser.txt. Forslag til linjer: $FORSLAG (runbookens afsnit 5)"
@@ -437,12 +448,12 @@ afvigelse_katalog() {  # generalprøven, efter blokken: resten af kataloget
   { grep '^katalog|' $T/kendte-afvigelser.txt || true; } | cut -d'|' -f1-4 | LC_ALL=C sort > $T/afv-kendt
   LC_ALL=C comm -23 $T/afv-nu $T/afv-kendt > $T/afv-nye
   l=$(LC_ALL=C comm -13 $T/afv-nu $T/afv-kendt | wc -l | tr -d ' ')
-  (( l == 0 )) || print "BEMÆRK TILLAEG_AFVIGELSE_VAEK: $l af linjerne i kendte-afvigelser.txt passer ikke længere på basen; fjern dem ved lejlighed"
+  (( l == 0 )) || print "BEMÆRK TILLAEG_AFVIGELSE_VAEK: $l af linjerne i kendte-afvigelser.txt passer ikke på denne base (runbookens afsnit 5)"
   if [[ -s $T/afv-nye ]]; then
     while IFS= read -r l; do
       noegle=${${l#katalog|}%%|*}
       awk -F'|' -v k="$noegle" '$1==k {print "# " ($2==1 ? "i basen:      " : "i schema.sql: ") $4}' $T/afv-alle
-      print -r -- "$l|"
+      print -r -- "$l|$KUN_PROD"
     done < $T/afv-nye > $FORSLAG
     stop TILLAEG_GP_AFVIGELSE "$(wc -l < $T/afv-nye | tr -d ' ') ting i kataloget er anderledes end i schema.sql og står ikke i tools/tillaeg-kerne-ddl/kendte-afvigelser.txt. Forslag til linjer: $FORSLAG (runbookens afsnit 5)"
   fi
@@ -451,13 +462,13 @@ afvigelse_katalog() {  # generalprøven, efter blokken: resten af kataloget
 kopi_foer() {  # generalprøven, før blokken
   paa_kopien gp-visning $T/kopi-visning.sql 'OK visning: ' \
     || stop TILLAEG_GP_VISNING "visningscachen er ikke det, basen selv regner ud, så et tillæg kan blive afvist på noget, det ikke har del i. Ret den, før blokken lægges på (runbookens afsnit 5)"
-  katalog $T/katalog.sql $T/k-foer && katalog $PARITET $T/p-foer || stop TILLAEG_GP "kataloget kunne ikke læses"
+  katalog $T/katalog.sql $T/k-foer && katalog $PARITET $T/p-foer && med_ejere $T/p-foer || stop TILLAEG_GP "kataloget kunne ikke læses"
   laes gp-gaest-foer $T/gaest-tillaeg-kerne.sql 'OK gaest: ' || stop TILLAEG_GAEST "gæstens kontrol er ikke grøn på kopien før blokken"
   paa_kopien gp-fortryd-import-foer $T/kopi-fortryd.sql 'OK fortryd_import: ' || stop TILLAEG_GP_FORTRYD_IMPORT "fortrydelserne kunne ikke beregnes før blokken"
 }
 kopi_efter() {  # generalprøven, lige efter blokken
   local frisk=${GPDB}_frisk f a b
-  katalog $T/katalog.sql $T/k-efter && katalog $PARITET $T/p-efter || stop TILLAEG_GP "kataloget kunne ikke læses"
+  katalog $T/katalog.sql $T/k-efter && katalog $PARITET $T/p-efter && med_ejere $T/p-efter || stop TILLAEG_GP "kataloget kunne ikke læses"
   laes gp-efter $T/efter-tillaeg-kerne.sql 'OK efter_kerne: ' || stop TILLAEG_EFTER "opsætningen kan ikke læses for alle importer på kopien"
   # Kataloget, som det skal være: en frisk base af dette checkouts schema.sql og db-rls.sql.
   GPFRISK=$frisk
@@ -594,10 +605,11 @@ case $TILSTAND in
       || stop TILLAEG_GP_ROLLER "rollerne anon, authenticated, service_role og postgres skal findes lokalt (runbookens afsnit »Hvis noget går galt«)"
     # Tallene fra --backup er det eneste, der kan vise, at alle rækker kom med.
     [[ -s $DUMP.antal ]] && grep -q '^ANTAL raekker_' $DUMP.antal || stop TILLAEG_GP_ANTAL "ved siden af dumpet mangler $DUMP.antal med antallet af rækker i hver tabel; tag et nyt dump med --backup"
-    rm -f $KATALOG_AENDRET
     fri=$(df -m "$("${P[@]}" -c 'SHOW data_directory')" | awk 'NR==2 {print $4}')
     print "ANTAL fri_disk_mb $fri"
     (( fri >= FRI_MB )) || stop TILLAEG_GP_PLADS "generalprøven kræver mindst $FRI_MB MB fri disk; intet kørt"
+    # Først nu begynder en ny prøve. Bliver den rød, må --efter ikke sammenligne med den forrige.
+    rm -f $KATALOG_AENDRET
 
     navn=tillaeg_gp_$STEMPEL; (( ! TEST )) || navn=${TESTBASE}_gp_$STEMPEL
     print "OK kopi_navn: $navn"

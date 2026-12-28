@@ -28,6 +28,10 @@ linjer(art, noegle, detalje) AS (
   UNION ALL
   SELECT 'trg', c.oid::regclass || '.' || t.tgname, concat_ws('|', t.tgenabled, t.tgtype, pg_get_triggerdef(t.oid)) FROM pg_trigger t JOIN rel c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal
   UNION ALL
+  SELECT 'regel', c.oid::regclass || '.' || r.rulename, concat_ws('|', r.ev_enabled, pg_get_ruledef(r.oid)) FROM pg_rewrite r JOIN rel c ON c.oid = r.ev_class WHERE r.rulename <> '_RETURN'
+  UNION ALL
+  SELECT 'evt', e.evtname, concat_ws('|', e.evtevent, e.evtenabled, e.evtowner::regrole, array_to_string(e.evttags, ','), e.evtfoid::regprocedure) FROM pg_event_trigger e
+  UNION ALL
   SELECT 'pol', p.polrelid::regclass || '.' || p.polname, concat_ws('|', p.polcmd, p.polpermissive, (SELECT string_agg(r::regrole::text, ',' ORDER BY r::regrole::text COLLATE "C") FROM unnest(p.polroles) r),
            pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid)) FROM pg_policy p JOIN rel c ON c.oid = p.polrelid
   UNION ALL

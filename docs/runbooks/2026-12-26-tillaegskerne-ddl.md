@@ -227,8 +227,10 @@ Kun nr. 6 ændrer noget i prod. Uden et flag skrives der aldrig. Er der gemt nog
 forfra ved nr. 2.
 
 **Fejlfiler og kopier.** Alt, scriptet skriver, ligger i `~/.private/tillaeg-kerne/`, som kun du kan læse. En fejltekst fra databasen kan citere en række om en
-nulevende. Efter en grøn generalprøve sletter scriptet selv sine fejlfiler. Efter en rød nævner det dem i en `HUSK`-linje: slet dem sammen med kopien og dumpet,
-når årsagen er fundet. Blev den afbrudt, kan hjælpebasen `<kopi>_frisk` også ligge der; så står den i en `HUSK`-linje for sig.
+nulevende. Efter en grøn kørsel sletter scriptet selv sine fejlfiler. Efter en rød nævner det dem i en `HUSK`-linje, uanset om det var `--backup`, generalprøven,
+`--foer`, udrulningen, `--efter` eller tilbagerulningen: slet dem, når årsagen er fundet, og efter en rød generalprøve også kopien og dumpet. Efter en grøn
+generalprøve nævner `HUSK`-linjerne kopien, som skal slettes med det samme, og dumpet, som `--foer` bruger endnu; slet det, når blokken er lagt på. Blev
+generalprøven afbrudt, kan hjælpebasen `<kopi>_frisk` også ligge der; så står den i en `HUSK`-linje for sig.
 
 **`MAAL reimport_event_tjek` og `MAAL creation_import_disposition_tjek`** i `--foer` er tiden, det tager at læse de to tabeller med de nye regler. Så længe er de helt
 låst, når blokken lægges på, og grænsen er 1 sekund. Over 500 ms skriver scriptet `BEMÆRK TILLAEG_LANG_LAESNING`: læg så ikke blokken på, før du har talt med den,
@@ -238,13 +240,16 @@ der byggede den, for den bliver sandsynligvis afbrudt (57014).
 
 Prod er ikke tegn for tegn som `schema.sql`. De forskelle, der er set på og er i orden, står med en begrundelse i
 `tools/tillaeg-kerne-ddl/kendte-afvigelser.txt`; i dag kun de 22, prøvebasen har. En ny stopper med `TILLAEG_GP_AFVIGELSE`. **Regn med, at den første
-generalprøve på en rigtig kopi stopper her**, måske to gange: først på det, blokken bruger (linjer med `foer`), så på resten af kataloget (`katalog`). Gør sådan:
+generalprøve på en rigtig kopi stopper her**, måske to gange: først på det, blokken bruger (linjer med `foer`), så på resten af kataloget (`katalog`).
+En linje med `ejer` er en funktion eller tabel, der i dumpet har en anden ejer end resten; kopien selv har kun én ejer. Gør sådan:
 
 1. Åbn forslaget (filnavnet står i `STOP`-linjen). Det rummer navne på funktioner og tabeller, summer og tekniske beskrivelser, ingen data.
 2. Find ud af for hver linje, hvorfor prod er anderledes, og om blokken stadig virker med det. En linje med `foer` er alvorligst: godkendes den, siger både `--foer` og
-   udrulningen ja til den. Skriv begrundelsen efter den sidste `|`. Kan du ikke begrunde den, så stop.
+   udrulningen ja til den. Skriv begrundelsen til sidst på linjen, efter `prod: `, som siger, at den lokale prøve
+   ikke skal vente afvigelsen på sin opdigtede base. Kan du ikke begrunde den, så stop.
 3. Læg linjerne ind i `kendte-afvigelser.txt`, kør `python3 tools/tillaeg-kerne-ddl/synk.py`, commit, og få projektejerens ja til det **nye** commit.
-4. Tag generalprøven forfra. Siger den `BEMÆRK TILLAEG_AFVIGELSE_VAEK`, passer en gammel linje ikke længere; den kan fjernes ved lejlighed.
+4. Tag generalprøven forfra. Siger den `BEMÆRK TILLAEG_AFVIGELSE_VAEK`, passer en linje ikke på kopien. Er det en med `prod: `, er den forældet og kan fjernes ved
+   lejlighed. De øvrige gælder prøvebasen og skal blive stående.
 
 ### Hvad generalprøven viser
 
@@ -255,7 +260,7 @@ Den tager længere tid end ved de to første blokke, for den fortryder hver udgi
 | `ANTAL visning_afviger 0` | De gemte navne og leveår er dem, databasen selv regner ud |
 | `OK efter_kerne` | Opsætningen (`private.import_tillaeg_config`) kan læses for alle importer |
 | `OK katalog` | Alt, blokken lagde på, er som i en ny base af `schema.sql` og `db-rls.sql` |
-| `ANTAL katalog_oevrige_forskelle_fra_schema` | Forskelle fra `schema.sql`, der var i forvejen; ikke blokkens. På prøvebasen er tallet 44: 20 gamle skrivefunktioner, som er lukket i prod, og to triggere, der skrives med andre parenteser efter en genindlæsning (hver tæller to linjer). Hver af dem skal stå i `kendte-afvigelser.txt` |
+| `ANTAL katalog_oevrige_forskelle_fra_schema` | Forskelle fra `schema.sql`, der var i forvejen; ikke blokkens. På prøvebasen er tallet 44: 20 gamle skrivefunktioner, hvis rettigheder er anderledes end i `schema.sql` (prod bruger kontraktversion 2 for livsbeskrivelserne: 14 er åbne for `authenticated` eller `service_role`, og 6 er lukkede), og to triggere, der skrives med andre parenteser efter en genindlæsning (hver tæller to linjer). Hver af dem skal stå i `kendte-afvigelser.txt` |
 | `OK raekketal` | Hver tabel har lige så mange rækker på kopien som i dumpet |
 | `OK afvigelser` | Alle forskelle mellem basen og `schema.sql` er kendte og begrundede |
 | `OK gaest` | Gæst og medlem ser det samme som før og kan ikke kalde noget nyt |
@@ -275,7 +280,7 @@ Låsetiden i prod kan heller ikke kopien vise; den ses først ved udrulningen.
 ### Bagefter
 
 1. Kør Supabases sikkerhedstjek. Nye linjer må kun være `authenticated_security_definer_function_executable` for blokkens nye `red_`-funktioner. Alt om `anon` er en fejl.
-2. Slet generalprøvens kopi (scriptet skriver kommandoen) og dumpet. Begge rummer oplysninger om nulevende.
+2. Slet generalprøvens kopi (scriptet skriver kommandoen), dumpet med dets `.antal`-fil og de fejlfiler, en rød kørsel har nævnt. De kan alle rumme oplysninger om nulevende.
 3. Skriv et afsnit i `docs/database-historik.md`, og opdatér `docs/database-current-state.md` og `docs/changelog.md`. Først derefter merges PR'en.
 4. Skift udgangspunktet som i [afsnit 6](#6-når-udgangspunktet-skifter), næste gang der kommer en databaseændring.
 
@@ -289,7 +294,7 @@ Koderne i afsnit 2 om kopi, forbindelse, SHA og udfald gælder også her. Desude
 | `TK_FOER_FINDES` | Blokken, eller en del af den, ligger der allerede | Kør `--efter` |
 | `TK_FOER_AFVIGER` | En funktion, blokken erstatter, er ikke den, blokken er bygget på; linjen siger hvilken. Intet er ændret | En anden ændring er kommet i prod. Stop, og følg [afsnit 6](#6-når-udgangspunktet-skifter) |
 | `TK_FOER_REGEL` | En af de to tabelregler, blokken udvider, er ændret. Intet er ændret | Som ovenfor |
-| `TK_FOER_TILSTAND` | En funktion eller tabel, blokken bruger, er ikke, som `PROD_SQL` giver den. I parentes står hvad: krop, egenskaber, adgang, kommentar/samme_navn, kolonner, regler eller triggere (også slået fra). Intet er ændret | I generalprøven: se `TILLAEG_GP_AFVIGELSE`. Kun i prod, og ikke på kopien: noget er ændret siden dumpet. Stop, og find ud af hvad |
+| `TK_FOER_TILSTAND` | En funktion eller tabel, blokken bruger, er ikke, som `PROD_SQL` giver den. I parentes står hvad: krop (tegn for tegn), egenskaber, adgang (ejer og rettigheder), kommentar/samme_navn, kolonner, regler (også indekser) eller triggere (også slået fra, og RULE). `event trigger <navn>` med `(ny)` er en event trigger, der ikke er en af Supabases egne; den kører, når blokken lægges på. Intet er ændret | I generalprøven: se `TILLAEG_GP_AFVIGELSE`. Kun i prod, og ikke på kopien: noget er ændret siden dumpet, eller det er en ejer eller en event trigger, som ikke kommer med over på kopien. Stop, og find ud af hvad. Er det i orden, så skriv selv linjen i `kendte-afvigelser.txt`: `foer`, navnet, summen efter `=`, `-` og begrundelsen |
 | `TILLAEG_GP_AFVIGELSE` | Basen er anderledes end `schema.sql` på en måde, ingen har set på | Se »Første generalprøve på en rigtig kopi« ovenfor |
 | `TK_FOER_RAEKKER` | En række i en af importens tabeller overholder ikke den nye tabelregel. Intet er ændret | Stop, og vis linjen |
 | `TK_FOER_SKJULT` | En udgivet bog er skjult. Intet er ændret | Se »En skjult bog« nedenfor |
@@ -352,17 +357,36 @@ skrives om. Gør det på PR'ens gren, i denne rækkefølge:
    **øverst** i `TIDLIGERE` for hver ny blok (glemmes den, stopper `synk.py` og opgraderingstestens trin 0), og `BOG_COMMIT`, hvis bøgerne er ført ind med et nyere commit. Ret kun `FORGAENGERE`, hvis denne blok bruger noget fra den nye.
 4. **Kør `python3 tools/tillaeg-kerne-ddl/synk.py`.** Den henter de gamle funktioner fra `PROD_SQL`, skriver dem i før-kontrollen og tilbagerulningen og retter summerne i
    `koer-blok.zsh`. Kør den også, hver gang blokken, verify-enheden eller en af hjælpefilerne ændres. `synk.py --tjek` ændrer intet og siger, om noget mangler.
-   Den kan stoppe tre steder, og hvert stop skal et menneske tage stilling til:
+   Stopper den, er intet skrevet, undtagen ved »summer i db-verify.sql«, hvor resten er skrevet. Tre af stoppene skal et menneske tage stilling til:
    - **»blokken erstatter funktioner, som en anden ændring har rørt i prod«.** Prods udgave er en anden end den, blokken er skrevet ud fra
      (`tools/tillaeg-kerne-ddl/byggegrundlag.txt`), så den andens regel kan være faldet ud i punkt 2, **selv om `schema.sql` og blokken er enige**. Læs forskellen, og se især på de
-     nye linjer, der ikke står i blokken. Mangler noget, så ret blokken og `schema.sql`. Bekræft derefter hver funktion for sig:
+     nye linjer, der ikke står i blokken, og på de linjer, prod har **fjernet**, og som blokken stadig har: dem ville blokken sætte ind igen. Er noget galt, så ret blokken og `schema.sql`. Bekræft derefter hver funktion for sig:
      `python3 tools/tillaeg-kerne-ddl/synk.py --bekraeft 'private.check_import_regel'`. Der er med vilje ingen vej til at bekræfte flere på én gang.
-   - **»tilstanden … passer ikke til blokken«.** Før-kontrollens liste over de funktioner og tabeller, blokken bruger, er læst af det gamle `PROD_SQL`. Læs den igen på en
+   - **»tilstanden … passer ikke til blokken«.** Før-kontrollens liste over de funktioner og tabeller, blokken bruger, er læst af det gamle `PROD_SQL`. Beskeden viser også de
+     funktioner, blokken kun **kalder**, og som er ændret siden. Dem skal ingen bekræfte, så læs dem nu: virker blokken stadig med dem? Læs så listen igen på en
      lokal PostgreSQL: `python3 tools/tillaeg-kerne-ddl/synk.py --udgangspunkt <navn på en ny base>`. Den bygger basen, læser den og fjerner den igen.
    - **»summer i db-verify.sql, der skal rettes i hånden«.** Ældre verify-enheder kontrollerer også de funktioner, blokken erstatter; linjenumrene og de rigtige summer står i
      beskeden. Der er to former. Står der én sum, er det **blokkens** nye. Står der `CASE WHEN <blokken er der ikke> THEN '<sum>' ELSE '<sum>' END`, er den efter `THEN`
      **prods** (den, der gælder uden blokken) og den efter `ELSE` **blokkens**. Når en anden blok har ændret funktionen, skal begge altså som regel skiftes. Blokkens egen enhed
      (`tillaeg-kerne`) tjekkes ikke her; er den forældet, bliver `test-tillaeg-kerne-upgrade.sh` rød i trin 1.
+
+   De øvrige stop siger, at noget mangler eller er skrevet forkert:
+
+   | Beskeden begynder med eller rummer | Hvad gør du |
+   |---|---|
+   | »PROD_SQL skal være hele commit-id'et«, »… findes ikke ved …«, »… skal stå præcis én gang i …/udgangspunkt.sh« | Ret `udgangspunkt.sh`; kør `git fetch`, hvis commit'et ikke er hentet |
+   | »TIDLIGERE … mangler en linje for«, »den nyeste blok i prod er«, »TIDLIGERE_FRA=… er ikke en blok« | Skriv den nye blok øverst i `TIDLIGERE` (punkt 3) |
+   | »blokken erstatter funktioner, der er ens med prods« | En anden blok har allerede lavet samme ændring. Tag funktionen ud af blokken |
+   | »funktioner i schema.sql er hverken prods eller i blokken« | En funktion er rettet i `schema.sql`, men ikke i blokken, eller mains udgave kom ikke med i fletningen |
+   | »funktioner findes i mere end én form« | En funktion har fået nye argumenter, og den gamle er der stadig. Fjern den ene i `schema.sql` |
+   | »tilbagerulningen nævner funktioner, blokken ikke tilføjer« | Ret `FOERST` og `MED_TABELLEN` øverst i `synk.py` |
+   | »prods SQL har allerede arten forslag eller operationen tillaeg«, »… skal stå præcis én gang i prods schema.sql« | En anden blok har rørt de to tabelregler. Stop, og tal med den, der byggede blokken |
+   | »kendte-afvigelser.txt linje …«, »byggegrundlag.txt: linjen …« | Ret linjen; en afvigelse skal have en skrevet begrundelse |
+   | »… skal stå præcis én gang i koer-blok.zsh«, et mærke, der mangler, eller en funktion, der ikke kan læses (»argumentet«, »har intet sprog«, »har ingen krop«, »forventede netop ét SET«) | Filen er rettet i hånden, hvor den ikke må, eller en funktion er skrevet på en ny måde. Se efter i `git diff` |
+   | »ikke ens med blokken og prods SQL« (kun `--tjek`) | Kør `synk.py` uden `--tjek` |
+   | »kun en lokal PostgreSQL er tilladt«, »er ikke et nyt navn til en base«, »kunne ikke bygges«, »har ikke:«, »tilstanden kunne ikke læses«, »psql mod …« (kun med en base) | Basens navn eller miljøet er forkert. En halvt bygget base bliver liggende: slet den, og prøv igen |
+   | »er ikke præcis én af de funktioner, blokken erstatter«, »der er intet at bekræfte« (kun `--bekraeft`) | Skriv funktionen, som `synk.py` viste den; kun én, der venter, kan bekræftes |
+   | »tilstanden … er ikke den, … har« (kun `--tjek-base`) | Kør `--udgangspunkt` igen, hvis basen er en ren base af `PROD_SQL` |
 
    Se til sidst ændringen igennem med `git diff`: står der en funktion, du ikke ventede, så find ud af hvorfor.
 5. **Pensionér de andre blokkes opgraderingstests:** `tests/sql/test-tillaeg-kerne-upgrade.sh` afløser dem. Tag dem ud af `ci.yml`, og giv dem en linje i

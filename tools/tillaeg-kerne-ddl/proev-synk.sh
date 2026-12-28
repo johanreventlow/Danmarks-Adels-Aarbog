@@ -22,23 +22,32 @@ synk() { python3 $r/$ddl/synk.py "$@" > $t/ud 2>&1; }
 nej() {  # <ventet tekst> <argumenter…>
   local tekst=$1
   shift
-  if synk "$@"; then fail "synk.py $* sagde ja; ventede »$tekst«"; fi
-  grep -qF -- "$tekst" $t/ud || { tail -20 $t/ud >&2; fail "synk.py $* nævner ikke »$tekst«"; }
+  if synk "$@"; then fail "synk.py $* sagde ja; ventede »${tekst}«"; fi
+  grep -qF -- "$tekst" $t/ud || { tail -20 $t/ud >&2; fail "synk.py $* nævner ikke »${tekst}«"; }
 }
 ja() { synk "$@" || { tail -20 $t/ud >&2; fail "synk.py $* sagde nej"; }; }
 # Et nyt PROD_SQL: prods filer med en rettelse, som en anden blok kunne have lavet den.
-prod() {  # <fil> <python-udtryk, der ændrer teksten t>
-  python3 -I - "$r" "$1" "$2" <<'PY'
+prod() {  # <fil> <python-udtryk, der ændrer teksten t> [flettet: ret også checkoutets fil]
+  python3 -I - "$r" "$1" "$2" "${3:-}" <<'PY'
 import sys
 from pathlib import Path
 def ind(t, navn, linje):   # linjen lige efter funktionens BEGIN
     i = t.index("\nBEGIN\n", t.index(f"CREATE OR REPLACE FUNCTION {navn}(")) + 7
     return t[:i] + f"  {linje}\n" + t[i:]
+def ud(t, navn, linje):   # den første linje i funktionen, der kun rummer dette
+    i = t.index(linje, t.index(f"CREATE OR REPLACE FUNCTION {navn}("))
+    a, b = t.rindex("\n", 0, i), t.index("\n", i)
+    assert t[a:b].strip() == linje, t[a:b]
+    return t[:a] + t[b:]
 p = Path(sys.argv[1]) / "prod" / sys.argv[2]
 t = p.read_text(encoding="utf-8")
-ny = eval(sys.argv[3])
+ny = eval(sys.argv[3])   # kun de faste udtryk, denne prøve selv giver nedenfor
 assert ny != t, "rettelsen ramte ikke"
 p.write_text(ny, encoding="utf-8")
+if sys.argv[4]:   # main er flettet ind, så checkoutet har ændringen med
+    p = Path(sys.argv[1]) / sys.argv[2]
+    t = p.read_text(encoding="utf-8")
+    p.write_text(eval(sys.argv[3]), encoding="utf-8")
 PY
   g --work-tree="$r/prod" add -A; g --work-tree="$r/prod" commit -qm "$1"
   sed -i.bak "s/^PROD_SQL=.*/PROD_SQL=$(g rev-parse HEAD)/" $r/$ddl/udgangspunkt.sh
@@ -51,9 +60,12 @@ prod schema.sql "ind(t, 'private.check_import_regel', \"PERFORM 'en anden bloks 
 nej "private.check_import_regel(uuid,bigint,integer,text,jsonb): prods udgave er ændret" --tjek
 grep -qF "1 af prods nye linjer står IKKE i blokkens udgave" $t/ud && [ "$(grep -cF "PERFORM 'en anden bloks nye regel';" $t/ud)" = 2 ] || fail "synk.py viser ikke den nye regel"
 nej "prods udgave er ændret"
+! grep -qF 'prod har FJERNET' $t/ud || fail "synk.py nævner en fjernet linje, der ikke er nogen af"
 # 2. To på én gang bekræftes hver for sig, og kun dem, der venter på det.
-prod schema.sql "ind(t, 'public.red_genaabn_import', \"PERFORM 'endnu en regel';\")"
+# Den anden rettelse fjerner også en linje, som blokkens udgave har endnu.
+prod schema.sql "ud(ind(t, 'public.red_genaabn_import', \"PERFORM 'endnu en regel';\"), 'public.red_genaabn_import', \"IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_GENAABN_IMPORT_UKENDT'; END IF;\")"
 nej "public.red_genaabn_import(uuid): prods udgave er ændret" --tjek
+grep -qF '1 af de linjer, prod har FJERNET, står stadig i blokkens udgave:' $t/ud || fail "synk.py viser ikke den linje, prod har fjernet"
 cp $r/$ddl/byggegrundlag.txt $t/grundlag
 for a in '' alle 'private.%' '*'; do nej '' --bekraeft "$a"; done
 nej 'Brug: ' --bekraeft
@@ -69,6 +81,11 @@ nej "public.red_genaabn_import(uuid): prods udgave er ændret" --tjek
 ja --bekraeft 'public.red_genaabn_import(uuid)'
 # 3. Så er det tilstanden, der er læst af det gamle PROD_SQL.
 nej 'den er læst af et andet PROD_SQL' --tjek
+grep -qF 'Ingen af de funktioner, blokken kun kalder, er ændret' $t/ud || fail "synk.py nævner en kaldt funktion, der ikke er ændret"
+# En funktion, blokken kun kalder, er ændret, en anden har fået en navnefælle: begge nævnes.
+prod schema.sql "t.replace(\"RAISE EXCEPTION 'REIMPORT_WRITER_ROLE_FORBIDDEN'\", \"RAISE EXCEPTION 'PROEVE_ANDEN_KODE'\", 1) + 'CREATE OR REPLACE FUNCTION private.require_reimport_writer_editor(x integer) RETURNS uuid LANGUAGE sql AS \$\$ SELECT NULL::uuid \$\$;'" flettet
+nej 'private.require_reimport_writer_editor(): er ændret i prod' --tjek
+grep -qF 'private.require_reimport_writer_editor(x integer): er ny i prod' $t/ud && grep -qE '^    [+].*PROEVE_ANDEN_KODE' $t/ud || fail "synk.py viser ikke, hvad der er ændret i de kaldte funktioner"
 # 4. En ny blok i prod uden sin linje i TIDLIGERE, og en, der ikke står øverst.
 prod db-migrations.sql 't + "-- BEGIN proeve-blok\n-- END proeve-blok\n"'
 nej 'TIDLIGERE i udgangspunkt.sh mangler en linje for: proeve-blok' --tjek
@@ -81,7 +98,7 @@ p.write_text(t[:-1] + "\nproeve-blok|x|y|z'\n", encoding="utf-8")
 PY
 nej 'den nyeste blok i prod er proeve-blok' --tjek
 # 5. En erstattet funktion uden linje i byggegrundlaget, en glemt sum i db-verify.sql og en godkendt afvigelse uden begrundelse.
-cp $ddl/udgangspunkt.sh $ddl/byggegrundlag.txt $r/$ddl/
+cp $ddl/udgangspunkt.sh $ddl/byggegrundlag.txt $r/$ddl/; cp schema.sql $r/
 ja --tjek
 grep -v '^private.import_daekning(' $ddl/byggegrundlag.txt > $r/$ddl/byggegrundlag.txt
 nej 'private.import_daekning(uuid): står ikke i' --tjek
@@ -90,6 +107,8 @@ sed -i.bak "s/'$(python3 -c "import re;t=open('$ddl/foer-tillaeg-kerne.sql').rea
 nej 'summer i db-verify.sql, der skal rettes i hånden' --tjek
 grep -qF 'private.begin_import_kerne(uuid,uuid,text,text,boolean) har 00000000000000000000000000000000' $t/ud || fail "synk.py viser ikke den forældede sum"
 cp db-verify.sql $r/
-echo 'foer|private.creation_import|0123456789abcdef|-|' >> $r/$ddl/kendte-afvigelser.txt
-nej 'begrundelsen skal være skrevet' --tjek
+for b in '' 'prod: ' 'prod: for kort'; do
+  cp $ddl/kendte-afvigelser.txt $r/$ddl/; echo "foer|private.creation_import|0123456789abcdef|-|$b" >> $r/$ddl/kendte-afvigelser.txt
+  nej 'begrundelsen skal være skrevet' --tjek
+done
 echo "OK proev-synk: en ny regel i prod, en glemt blok, en forældet sum og en ubegrundet afvigelse stopper synk.py, og funktioner bekræftes én ad gangen"

@@ -33,7 +33,8 @@ udskrift_ok() {  # <kaldet>: kun de tilladte former, og hverken bogens ord eller
   if grep -vE '^((MAAL|ANTAL) [A-Za-z0-9_.]+ -?[0-9.]+( ms)?|(OK|FEJL|STOP|BEMÆRK|Brug|HUSK)[ :].*|Næste:|zsh tools/tillaeg-kerne-ddl/koer-blok\.zsh tillaeg-.*|dropdb [a-z0-9_]+)$' "$mappe/ud-$n.txt" > "$mappe/uventet"; then
     cat "$mappe/uventet" >&2; fail "»$1« skrev en linje uden for de tilladte former"
   fi
-  ! grep -qiE 'falsk-adgangskode|Karen|Testgaard|Fiktiv|Opdigtet|Eksempel|17[0-9][0-9]-|18[0-9][0-9]-' "$mappe/ud-$n.txt" || fail "»$1« skrev data fra basen eller miljøet"
+  # Filnavnenes tidsstempel tages ud først: »…211850-foer« ligner et årstal.
+  ! sed -E 's/[0-9]{14}//g' "$mappe/ud-$n.txt" | grep -iE 'falsk-adgangskode|Karen|Testgaard|Fiktiv|Opdigtet|Eksempel|17[0-9][0-9]-|18[0-9][0-9]-' > "$mappe/uventet" || fail "»$1« skrev data fra basen eller miljøet"
 }
 # koer <ventet exit> <ventet tekst> <argumenter…>. Hver linje skal have en af de tilladte former; bogens ord og en falsk adgangskode må aldrig komme ud.
 # Svigter en af scriptets vagter, må prøven stadig ikke kunne nå prod: hjemmemappen er tom (ingen ~/.Renviron, ingen ~/.private), og værtsnavnene findes ikke.
@@ -63,6 +64,7 @@ groen() {  # <ventet tekst> <dump>
   udskrift_ok generalproeve
   skrev "$1"
 }
+nulevende() { skrev 'HUSK: disse fejlfiler kan rumme oplysninger om nulevende'; skrev "$privat/$1-"; }   # en rød kørsel nævner sin fejlfil
 skrev() { grep -qF -- "$1" "$mappe/ud-$n.txt" || { cat "$mappe/ud-$n.txt" >&2; fail "udskriften mangler »$1«"; }; }
 vis() { grep -E "$1" "$mappe/ud-$n.txt" | sed 's/^/    /'; }
 katalog() { q "$base" -f $ddl/katalog.sql > "$1"; [ "$(wc -l < "$1")" -gt 3000 ] || fail "kataloget er tomt"; }
@@ -72,7 +74,7 @@ dump() { koer 0 'OK backup: ' tillaeg-kerne --backup; local d; d=$(sed -n 's/^OK
 
 # Falske programmer foran i PATH: de kører det rigtige og ændrer én ting, så hver vagt i koer-blok.zsh prøves på det, den er der for. FALSK vælger hvad.
 mkdir "$mappe/falsk"
-for f in psql pg_restore grep; do
+for f in psql pg_restore grep df; do
   { echo '#!/usr/bin/env bash'; echo "rigtig=$(command -v $f)"; echo "tael=$mappe/falsk/tael"; } > "$mappe/falsk/$f"; chmod +x "$mappe/falsk/$f"
 done
 cat >> "$mappe/falsk/psql" <<'SH'
@@ -97,7 +99,7 @@ esac
 exec "$rigtig" "$@"
 SH
 cat >> "$mappe/falsk/pg_restore" <<'SH'
-[[ $FALSK != ulaeselig ]] || exit 1
+[[ $FALSK != ulaeselig ]] || { echo opdigtet >&2; exit 1; }
 [[ $FALSK == post:* && " $* " == *' -d '* ]] || exec "$rigtig" "$@"
 "$rigtig" "$@" || exit
 post=$("$rigtig" -l "${@: -1}" | grep -E -- "^[0-9]+; [0-9]+ [0-9]+ ${FALSK#post:}( |\$)" | head -1)
@@ -110,11 +112,26 @@ cat >> "$mappe/falsk/grep" <<'SH'
 [[ $FALSK != gemt || "$*" != *'(MAAL|ANTAL)'*/@(udrulning|fortryd-ddl)-* ]] || kill -TERM $PPID
 exec "$rigtig" "$@"
 SH
+cat >> "$mappe/falsk/df" <<'SH'
+[[ $FALSK != plads ]] || { printf 'x\nx 1 1 1\n'; exit; }
+exec "$rigtig" "$@"
+SH
 sed -i.bak '2i\
 shopt -s extglob
 ' "$mappe/falsk/grep"
 falsk() { rm -f "$mappe"/falsk/tael-*; miljoe=(PATH="$mappe/falsk:$PATH" FALSK="$1" "${@:2}"); }
 privat=$mappe/privat/tillaeg-kerne
+# Efter en grøn generalprøve: hver linje i listen passer på prøvens base, undtagen dem, der kun gælder prod (begrundelsen begynder med »prod: «), og der er ikke
+# andre forskelle. En linje, der findes på begge sider, er to forskelle i tallet.
+afvigelser_ok() {  # <listen>
+  local egne prod linjer
+  read -r egne prod linjer < <(awk -F'|' '$1=="katalog" && $5 ~ /^prod: / {p++; next} $1=="katalog" {e++; l += ($3 != "-") + ($4 != "-")} END{print e+0, p+0, l+0}' "$1")
+  [ "$egne" -gt 0 ] || fail "$1 har ingen linjer for prøvens base"
+  skrev "OK afvigelser: alle $egne "
+  grep -qx "ANTAL katalog_oevrige_forskelle_fra_schema $linjer" "$mappe/ud-$n.txt" || fail "basen afviger på en ny måde fra schema.sql efter blokken"
+  if [ "$prod" = 0 ]; then ! grep -q 'BEMÆRK TILLAEG_AFVIGELSE_VAEK' "$mappe/ud-$n.txt" || fail "en linje i $1 passer ikke på basen"
+  else skrev "BEMÆRK TILLAEG_AFVIGELSE_VAEK: $prod af "; fi
+}
 
 createdb -T "$skabelon" "$base"
 # Bogprøvens »kendte person« er skrevet ind med navn og år uden oplysninger bag; generalprøven ville med rette stoppe ved den (prøves i trin 3).
@@ -160,26 +177,30 @@ echo "OK 1 argumenter, tørløb, kun lokal socket i alle seks tilstande, og krav
 # ---------- 2. Før-kontrol, backup og generalprøve ----------
 koer 0 'OK foer: ' tillaeg-kerne --foer
 skrev 'BEMÆRK TILLAEG_INGEN_BACKUP'
+[ -z "$(ls "$privat" | grep '[.]fejl[.]txt$')" ] || fail "en grøn kørsel efterlod en fejlfil"
 koer 1 'FEJL TB_FOER_FINDES' tillaeg-binding --foer
-koer 1 'FEJL VERIFY_FAILED: tillaeg-kerne' tillaeg-kerne --efter
+koer 1 'FEJL VERIFY_FAILED: tillaeg-kerne' tillaeg-kerne --efter; nulevende verify
 koer 0 'OK backup: ' tillaeg-kerne --backup
 dump=$(sed -n 's/^OK backup: //p' "$mappe/ud-$n.txt")
 koer 0 'OK backup_passer' tillaeg-kerne --foer
 groen 'OK fortryd_ens: ' "$dump"
 for t in 'OK visning: ' 'OK efter_kerne: ' 'OK katalog: ' 'OK gaest: ' 'OK fortryd_ens: ' 'OK rundtur_foer: ' 'OK rundtur_efter: ' 'ANTAL importer_fortrudt_helt 1' 'ANTAL visning_afviger 0'; do skrev "$t"; done
-# De øvrige forskelle er ikke blokkens: kontraktversion 2 lukker 20 gamle skrivefunktioner, og to triggere får andre parenteser, når et dump læses ind.
-grep -qE '^ANTAL katalog_oevrige_forskelle_fra_schema 44$' "$mappe/ud-$n.txt" || fail "basen afviger på en ny måde fra schema.sql efter blokken"
-skrev 'OK afvigelser: alle 22 '; skrev 'OK raekketal: alle '
-! grep -q 'BEMÆRK TILLAEG_AFVIGELSE_VAEK' "$mappe/ud-$n.txt" || fail "en linje i kendte-afvigelser.txt passer ikke på basen"
+# De øvrige forskelle er ikke blokkens: kontraktversion 2 giver 20 gamle skrivefunktioner andre rettigheder end schema.sql (14 er åbne for authenticated eller
+# service_role, 6 er lukkede), og to triggere får andre parenteser, når et dump læses ind.
+afvigelser_ok $ddl/kendte-afvigelser.txt; skrev 'OK raekketal: alle '
 kopi=$(sed -n 's/^dropdb //p' "$mappe/ud-$n.txt")
 [ -n "$kopi" ] || fail "generalprøven nævner ikke kopien"
 # Det, kontrollerne skrev på kopien, er rullet tilbage: hver person ligger, hvor dumpet lagde den. Og kopien har fået sin statistik.
 [ "$(q "$kopi" -c 'SELECT max((ctid::text::point)[1]) = count(*) AND max((ctid::text::point)[0]) = 0 FROM public.person')" = t ] || fail "en af generalprøvens kontroller er gemt på kopien"
 [ "$(q "$kopi" -c 'SELECT count(*) > 80 FROM pg_stat_user_tables WHERE last_analyze IS NOT NULL')" = t ] || fail "kopien har ingen statistik"
 # Fejlfilerne er væk efter en grøn prøve, og alt andet kan kun ejeren læse.
-if grep -q '^OK generalproeve: ' "$mappe/ud-$n.txt"; then [ -z "$(ls "$privat" | grep -E '(^|-)gp.*[.]fejl[.]txt$')" ] || fail "generalprøvens fejlfiler er ikke slettet"; fi
+if grep -q '^OK generalproeve: ' "$mappe/ud-$n.txt"; then [ -z "$(ls "$privat" | grep -E '(^|-)gp.*[.]fejl[.]txt$')" ] || fail "generalprøvens fejlfiler er ikke slettet"
+  skrev "HUSK: dumpet $dump rummer oplysninger om nulevende"; skrev "HUSK: kopien $kopi "; fi
 [ -z "$(find "$privat" -type f ! -perm 600)$(find "$privat" -type d ! -perm 700)" ] || fail "en fil eller mappe kan læses af andre"
 vis '^(MAAL|ANTAL (laas|katalog|visning|anon|authenticated|importer|gp))'
+# En generalprøve, der ikke kan begynde, rører ikke det katalog, den sidste grønne gemte til --efter.
+falsk plads; koer 1 'STOP TILLAEG_GP_PLADS' tillaeg-kerne --generalproeve "$dump"; miljoe=()
+[ -n "$(ls "$privat" | grep '^katalog-aendret-')" ] || fail "en prøve, der ikke begyndte, slettede kataloget fra den sidste grønne"
 ens "$mappe/kat-foer" "trin 2"
 echo "OK 2 før-kontrol, backup og generalprøve med bogens fortrydelse før og efter blokken"
 
@@ -190,14 +211,14 @@ koer 1 'STOP TILLAEG_GP_VISNING' tillaeg-kerne --generalproeve "$mappe/visning.d
 q "$base" -c "SELECT public.regen_person_visning($person)" > /dev/null
 ret "UPDATE private.creation_import SET status = 'skjult igen'"; dump "$mappe/skjult.dump"
 koer 1 'FEJL TK_FOER_SKJULT' tillaeg-kerne --generalproeve "$mappe/skjult.dump"
-koer 1 'FEJL TK_FOER_SKJULT' tillaeg-kerne --foer
-koer 1 'STOP TILLAEG_RULLET_TILBAGE' tillaeg-kerne --jeg-mener-det; skrev 'FEJL TK_FOER_SKJULT'
+koer 1 'FEJL TK_FOER_SKJULT' tillaeg-kerne --foer; nulevende foer
+koer 1 'STOP TILLAEG_RULLET_TILBAGE' tillaeg-kerne --jeg-mener-det; skrev 'FEJL TK_FOER_SKJULT'; nulevende udrulning
 ret "UPDATE private.creation_import SET status = 'publiceret'"
 koer 1 'STOP TILLAEG_GP_DUMP' tillaeg-kerne --generalproeve "$mappe/findes-ikke.dump"
 # Kopien er ikke hel: en tabels rækker mangler, en regel i public kom ikke med, tallene passer ikke eller findes ikke.
 q "$base" -c "ALTER TABLE public.change_event ADD CONSTRAINT proeve CHECK (current_database() !~ '_gp_')"; dump "$mappe/copy.dump"
 koer 1 'STOP TILLAEG_GP_RESTORE' tillaeg-kerne --generalproeve "$mappe/copy.dump"; skrev 'FEJL TILLAEG_GP_COPY: en tabels rækker kom ikke med: change_event'
-skrev 'HUSK: disse fejlfiler kan rumme oplysninger om nulevende'; skrev "$privat/gp-restore-"
+nulevende gp-restore
 q "$base" -c 'ALTER TABLE public.change_event DROP CONSTRAINT proeve'
 ret "INSERT INTO public.family_member(family_id, person_id, rolle) SELECT min(family_id), -4711, 'barn' FROM public.family_member"; dump "$mappe/regel.dump"
 koer 1 'STOP TILLAEG_GP_RESTORE' tillaeg-kerne --generalproeve "$mappe/regel.dump"; skrev 'FEJL TILLAEG_GP_RESTORE_POST: FK CONSTRAINT public family_member'
@@ -220,7 +241,7 @@ falsk katalog; koer 1 'STOP TILLAEG_GP_KATALOG' tillaeg-kerne --generalproeve "$
 # Afbrudt, mens den friske base bygges: begge baser nævnes.
 falsk frisk; koer 143 'HUSK: hjælpebasen ' tillaeg-kerne --generalproeve "$dump"
 frisk=$(sed -n 's/^dropdb \(.*_frisk\)$/\1/p' "$mappe/ud-$n.txt"); [ -n "$frisk" ] && dropdb "$frisk" || fail "hjælpebasen nævnes ikke til sletning"
-falsk ulaeselig; koer 1 'STOP TILLAEG_BACKUP: dumpet kan ikke læses igen' tillaeg-kerne --backup; skrev 'HUSK: backuppen blev ikke færdig'
+falsk ulaeselig; koer 1 'STOP TILLAEG_BACKUP: dumpet kan ikke læses igen' tillaeg-kerne --backup; skrev 'HUSK: backuppen blev ikke færdig'; nulevende backup
 falsk gammel; koer 1 'STOP TILLAEG_FORBINDELSE: psql er version 14' tillaeg-kerne --foer
 miljoe=()
 # En rød generalprøve efterlader intet katalog, som --efter kunne sammenligne med.
@@ -231,22 +252,30 @@ koer 1 'STOP TILLAEG_GP_AFVIGELSE' tillaeg-kerne --generalproeve "$mappe/afvig1.
 forslag=$(sed -n 's/.*Forslag til linjer: \([^ ]*\) .*/\1/p' "$mappe/ud-$n.txt")
 [ "$(grep -cE '^foer[|]private.import_daekning.uuid.[|][0-9a-f]{32}[|][0-9a-f]{32}[|]$' "$forslag")" = 1 ] && [ "$(grep -vc '^#' "$forslag")" = 1 ] || { cat "$forslag" >&2; fail "forslaget er ikke den ene linje"; }
 koer 1 'FEJL TK_FOER_TILSTAND: private.import_daekning(uuid)=' tillaeg-kerne --foer
-co=$mappe/co; mkdir -p "$co/$ddl" "$co/tools/bogtekst-sletning-ddl" "$co/docs/runbooks"
+co=$mappe/co; mkdir -p "$co/$ddl" "$co/tools/bogtekst-sletning-ddl" "$co/docs/runbooks" "$co/tests/sql"
+cp tests/sql/evidence-promotion-bootstrap.sql tests/sql/inspect-catalog-parity.sql "$co/tests/sql/"
 cp $ddl/*.* "$co/$ddl/"; cp tools/bogtekst-sletning-ddl/synk.py "$co/tools/bogtekst-sletning-ddl/"; cp docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql "$co/docs/runbooks/"
 cp schema.sql db-migrations.sql db-rls.sql db-verify.sql "$co/"
 git init -q "$co"; echo "$(cd "$(git rev-parse --git-common-dir)" && pwd)/objects" > "$co/.git/objects/info/alternates"
+# Prods egne afvigelser føjes til listen senere; sådan en linje må ikke gøre prøven rød, og en ny afvigelse skal stadig stoppe.
+echo 'katalog|fn kun_i_prod()|0123456789abcdef0123456789abcdef|-|prod: en opdigtet funktion, som kun prod har' >> "$co/$ddl/kendte-afvigelser.txt"
 grep '^foer' "$forslag" >> "$co/$ddl/kendte-afvigelser.txt"
 ! python3 "$co/$ddl/synk.py" > /dev/null 2>&1 || fail "synk.py godtog en afvigelse uden begrundelse"
 sed -i.bak '$s/$/en opdigtet begrundelse, som er lang nok/' "$co/$ddl/kendte-afvigelser.txt"
 python3 "$co/$ddl/synk.py" > "$mappe/synk.txt" 2>&1 || { cat "$mappe/synk.txt" >&2; fail "synk.py nægtede en begrundet afvigelse"; }
-script=$co/$ddl/koer-blok.zsh; koer 0 'OK foer: ' tillaeg-kerne --foer; script=$PWD/$ddl/koer-blok.zsh
-q "$base" -c 'COMMENT ON FUNCTION private.import_daekning(uuid) IS NULL' -c 'CREATE FUNCTION public.proeve_udenfor() RETURNS integer LANGUAGE sql AS $$SELECT 1$$'; dump "$mappe/afvig2.dump"
-koer 1 'STOP TILLAEG_GP_AFVIGELSE: 1 ting i kataloget' tillaeg-kerne --generalproeve "$mappe/afvig2.dump"
-grep -qE '^katalog[|]fn proeve_udenfor..[|][0-9a-f]{32}[|]-[|]$' "$(sed -n 's/.*Forslag til linjer: \([^ ]*\) .*/\1/p' "$mappe/ud-$n.txt")" || fail "forslaget nævner ikke den nye funktion"
-q "$base" -c 'DROP FUNCTION public.proeve_udenfor()'
+script=$co/$ddl/koer-blok.zsh; koer 0 'OK foer: ' tillaeg-kerne --foer
+q "$base" -c 'COMMENT ON FUNCTION private.import_daekning(uuid) IS NULL' -c 'CREATE FUNCTION public.proeve_udenfor() RETURNS integer LANGUAGE sql AS $$SELECT 1$$' \
+  -c 'ALTER FUNCTION public.proeve_udenfor() OWNER TO service_role' -c 'CREATE RULE proeve_regel AS ON INSERT TO public.fact_steddetalje DO INSTEAD NOTHING'; dump "$mappe/afvig2.dump"
+koer 1 'STOP TILLAEG_GP_AFVIGELSE: 3 ting i kataloget' tillaeg-kerne --generalproeve "$mappe/afvig2.dump"; skrev 'BEMÆRK TILLAEG_AFVIGELSE_VAEK: 1 af '
+forslag=$(sed -n 's/.*Forslag til linjer: \([^ ]*\) .*/\1/p' "$mappe/ud-$n.txt")
+for x in 'fn proeve_udenfor[(][)]' 'ejer FUNCTION public.proeve_udenfor[(][)]' 'regel fact_steddetalje.proeve_regel'; do
+  grep -qE "^katalog[|]$x[|][0-9a-f]{32}[|]-[|]\$" "$forslag" || { cat "$forslag" >&2; fail "forslaget nævner ikke $x"; }
+done
+q "$base" -c 'DROP FUNCTION public.proeve_udenfor()' -c 'DROP RULE proeve_regel ON public.fact_steddetalje'
 # Er fristen for at fortryde lukket (en rettelse i en af bogens personer, eller 14 dage), siger den det; det er hverken rødt eller tavst grønt.
 ret "UPDATE private.creation_import SET vindue_lukket_at = now(), vindue_lukket_grund = 'proeve'"; dump "$mappe/lukket.dump"
-groen 'BEMÆRK TILLAEG_INGEN_FORTRYDELIG' "$mappe/lukket.dump"
+groen 'BEMÆRK TILLAEG_INGEN_FORTRYDELIG' "$mappe/lukket.dump"; afvigelser_ok "$co/$ddl/kendte-afvigelser.txt"; skrev 'BEMÆRK TILLAEG_AFVIGELSE_VAEK: 1 af '
+script=$PWD/$ddl/koer-blok.zsh
 ret "UPDATE private.creation_import SET vindue_lukket_at = NULL, vindue_lukket_grund = NULL"
 ens "$mappe/kat-foer" "trin 3"
 echo "OK 3 generalprøven stopper ved en gammel visning, en skjult bog, en kopi, der ikke er hel, og enhver ny afvigelse; en lukket fortrydelse nævnes"
@@ -263,9 +292,10 @@ fil 'CREATE POLICY proeve ON public.person FOR SELECT TO authenticated USING (tr
   || fail "gaest-tillaeg-kerne.sql læser ikke som to forskellige kaldere"
 fil 'SELECT 1' katalog.sql > "$mappe/kat1"
 for s in 'GRANT EXECUTE ON FUNCTION private.import_daekning(uuid) TO service_role' "COMMENT ON FUNCTION private.import_daekning(uuid) IS 'proeve'" 'ALTER FUNCTION private.import_daekning(uuid) OWNER TO service_role' \
-         'ALTER TABLE public.person DISABLE TRIGGER trg_person_offentlighed_regen'; do
+         'ALTER TABLE public.person DISABLE TRIGGER trg_person_offentlighed_regen' 'CREATE RULE proeve AS ON INSERT TO private.creation_import DO INSTEAD NOTHING' \
+         "CREATE FUNCTION extensions.proeve_et() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN END'; CREATE EVENT TRIGGER proeve ON ddl_command_end EXECUTE FUNCTION extensions.proeve_et()"; do
   fil "GRANT CREATE ON SCHEMA private TO service_role; $s" katalog.sql > "$mappe/kat2"
-  [ "$(diff "$mappe/kat1" "$mappe/kat2" | grep -cE '^> (fn|trg)[|]')" = 1 ] || fail "katalog.sql ser ikke: $s"
+  [ "$(diff "$mappe/kat1" "$mappe/kat2" | grep -cE '^> (fn|trg|regel|evt)[|]')" = 1 ] || fail "katalog.sql ser ikke: $s"
 done
 dropdb "$gp"
 echo "OK 3b kontrolfilerne ser hver sin fejl"
@@ -341,7 +371,7 @@ echo "OK 4 udrulning mens en læser holder låsen, genkørsel og efterkontrol"
 ret "INSERT INTO private.tillaeg_udgivelse(import_id, xid, formaal, profiler, maal, tilstand, visning) VALUES (gen_random_uuid(), pg_current_xact_id(), 'udgiv', '{}', '{}', '{}', '{}')"
 # Beviset er midlertidigt og altid slettet igen, når en udgivelse er gemt; en række udefra er en fejl, som allerede verify-enheden siger nej til.
 koer 1 'FEJL VERIFY_FAILED: tillaeg-kerne' tillaeg-kerne --efter
-koer 1 'FEJL TK_FORTRYD_BRUGT' tillaeg-kerne fortryd-ddl --jeg-mener-det
+koer 1 'FEJL TK_FORTRYD_BRUGT' tillaeg-kerne fortryd-ddl --jeg-mener-det; nulevende fortryd-ddl
 ens "$mappe/kat-efter" "den afviste tilbagerulning"
 ret "DELETE FROM private.tillaeg_udgivelse"
 # En anden begynder på et tillæg, mens tilbagerulningen kører, og gemmer først, når den venter på låsen: så ser den det alligevel.

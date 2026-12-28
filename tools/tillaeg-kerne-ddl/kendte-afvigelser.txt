@@ -2,6 +2,8 @@
 # slags|objekt|sum i basen|sum i schema.sql|begrundelse
 #   foer     en funktion eller tabel, blokken bruger (før-kontrollens TK_FOER_TILSTAND). Er her en linje, siger --foer og udrulningen også ja til den
 #   katalog  et hvilket som helst andet objekt i kataloget, når blokken er lagt på (generalprøvens TILLAEG_GP_AFVIGELSE)
+# Begynder begrundelsen med »prod: «, gælder linjen kun prod, og den lokale prøve (proev-lokalt-kerne.sh) venter den ikke på sin opdigtede base. En linje uden skal
+# passe på prøvens base; fjern den ikke, fordi den ikke passer på prod.
 # Generalprøven skriver forslag til nye linjer i en fil i den private mappe. Skriv begrundelsen, kør python3 tools/tillaeg-kerne-ddl/synk.py, og commit.
 katalog|fn red_apply_1939_v50_name_completion(uuid,text,jsonb)|8ca9535b013e7e9568bcca9388f7a6d6|51cb1446c78487a1b1600b6e1f5c2fb7|kontraktversion 2 for livsbeskrivelserne, som prod har haft siden 6. september 2026, åbner den; schema.sql viser version 1
 katalog|fn red_apply_reimport_cases(uuid,text,text)|ac202a672165eb113a8c8ee4b5e7d695|78dcbea872991aa10a8d02b4b5b9be57|kontraktversion 2 for livsbeskrivelserne, som prod har haft siden 6. september 2026, lukker den; schema.sql viser version 1

@@ -15,9 +15,9 @@ læser blokken og prods schema.sql og db-rls.sql (PROD_SQL) og skriver:
   tools/tillaeg-kerne-ddl/koer-blok.zsh            SHA-256 på filerne, der køres i prod (SHA_KERNE_*)
 Blokken selv, verify-enhederne og kendte-afvigelser.txt skrives i hånden og røres ikke. Den stopper, når
   - en funktion, blokken erstatter, er en anden i PROD_SQL end den, blokken er bygget på (byggegrundlag.txt): så kan en anden bloks regel være faldet ud i
-    fletningen, selv om schema.sql og blokken er enige. Forskellen skrives, og funktionerne bekræftes én ad gangen
+    fletningen, selv om schema.sql og blokken er enige. Forskellen skrives, også de linjer, prod har fjernet, og blokken stadig har; funktionerne bekræftes én ad gangen
   - en tidligere blok mangler i TIDLIGERE, eller en sum i db-verify.sql ikke er fulgt med
-  - tilstanden er læst af et andet PROD_SQL, eller blokken bruger noget, den ikke dækker
+  - tilstanden er læst af et andet PROD_SQL, eller blokken bruger noget, den ikke dækker. De funktioner, blokken kun kalder, og som er ændret siden, nævnes
 At summerne er dem, databasen har, viser tests/sql/test-tillaeg-kerne-upgrade.sh på en base af PROD_SQL. Kræver python3 og git, og til de to sidste former psql og
 en LOKAL PostgreSQL; de tre første forbinder aldrig til en database.
 """
@@ -127,7 +127,7 @@ def laes_grundlag():
 
 
 def forskel(f, ny, kendt):
-    """Hvad er der sket med prods udgave af funktionen, siden blokkens udgave blev skrevet, og hvilke af prods nye linjer står ikke i blokken?"""
+    """Hvad er der sket med prods udgave af funktionen, siden blokkens blev skrevet? Hvilke af prods nye linjer mangler i blokken, og hvilke fjernede har den endnu?"""
     if kendt is None:
         return [f"  {f.signatur}: står ikke i {GRUNDLAG}, så ingen har sagt god for, at blokkens udgave bygger på prods"]
     gammel = next((g for g in faelles.funktioner(ved(kendt[1], "schema.sql") or "").values() if g.navn == f.navn and g.signatur == f.signatur and hel_md5(g) == kendt[0]), None)
@@ -136,8 +136,11 @@ def forskel(f, ny, kendt):
     diff = [x for x in difflib.unified_diff(gammel.tekst.splitlines(), f.tekst.splitlines(), f"blokken er bygget på ({kendt[1][:9]})", "prod nu", lineterm="", n=1)]
     i_blok = {x.strip() for x in ny.tekst.splitlines()}
     savnes = [x[1:].strip() for x in diff if x.startswith("+") and not x.startswith("+++") and x[1:].strip() and x[1:].strip() not in i_blok]
+    i_prod = {x.strip() for x in f.tekst.splitlines()}   # en linje, der kun er flyttet, er ikke fjernet
+    fjernet = [x[1:].strip() for x in diff if x.startswith("-") and not x.startswith("---") and x[1:].strip() in i_blok - i_prod - {""}]
     return [f"  {f.signatur}: prods udgave er ændret, siden blokkens blev skrevet", *("    " + x for x in diff),
-            f"    {len(savnes)} af prods nye linjer står IKKE i blokkens udgave" + (":" if savnes else "; se efter, at de også står det rigtige sted"), *("      " + x for x in savnes)]
+            f"    {len(savnes)} af prods nye linjer står IKKE i blokkens udgave" + (":" if savnes else "; se efter, at de også står det rigtige sted"), *("      " + x for x in savnes),
+            *([f"    {len(fjernet)} af de linjer, prod har FJERNET, står stadig i blokkens udgave:", *("      " + x for x in fjernet)] if fjernet else [])]
 
 
 def tjek_grundlag(erstattet, i_blok):
@@ -296,6 +299,24 @@ def tilstandstekst(prod, raekker):
     return f"    -- læst af en base af PROD_SQL {prod}\n" + ",\n".join(f"    ({q(a)}, {q(n)}, {q(s)})" for a, n, s in raekker) + "\n"
 
 
+def kaldte_aendret(foer, prod, kaldt):
+    """Er tilstanden læst af et ældre PROD_SQL: de funktioner, blokken kun kalder, som prod har ændret, fået eller fjernet siden, med forskellen."""
+    gammelt = re.findall(r"^    -- læst af en base af PROD_SQL ([0-9a-f]{40})$", foer, re.M)
+    if gammelt == [prod]:
+        return []
+    if len(gammelt) != 1 or (skema := ved(gammelt[0], "schema.sql")) is None:
+        return ["  det gamle PROD_SQL kan ikke hentes frem, så det kan ikke vises, hvad der er ændret i de funktioner, blokken kalder; kør git fetch"]
+    # Med argumentnavne: ikke alle kaldte funktioner har kun navngivne IN-argumenter, som f.signatur kræver.
+    a, b = ({f"{navn}({args})": f for (navn, args), f in faelles.funktioner(s).items() if navn in kaldt} for s in (skema, ved(prod, "schema.sql")))
+    ud = []
+    for s in sorted(a.keys() | b.keys()):
+        if s not in a or s not in b:
+            ud.append(f"  {s}: {'er ny i prod' if s in b else 'er fjernet i prod'}")
+        elif hel_md5(a[s]) != hel_md5(b[s]):
+            ud += [f"  {s}: er ændret i prod", *("    " + x for x in difflib.unified_diff(a[s].tekst.splitlines(), b[s].tekst.splitlines(), f"før ({gammelt[0][:9]})", "prod nu", lineterm="", n=1))]
+    return ["  Blokken kalder disse funktioner, som er ændret siden; se efter, om den stadig virker med dem:", *ud] if ud else ["  Ingen af de funktioner, blokken kun kalder, er ændret i schema.sql siden."]
+
+
 def tjek_tilstand(foer, prod, navne):
     """Uden database: er tilstanden læst af det PROD_SQL, der gælder nu, og dækker den alt, blokken bruger?"""
     tekst = foer[foer.index("    -- SYNK tilstand\n"):foer.index("    -- SYNK SLUT tilstand")]
@@ -306,7 +327,8 @@ def tjek_tilstand(foer, prod, navne):
         if skal != har[art]:
             ud.append(f"{art}: mangler {', '.join(sorted(skal - har[art])) or 'intet'}; for meget {', '.join(sorted(har[art] - skal)) or 'intet'}")
     if ud:
-        fejl(f"tilstanden i {FOER} passer ikke til blokken: {'; '.join(ud)}. Læs den igen (lokal PostgreSQL): python3 {MAPPE}/synk.py --udgangspunkt <navn på en ny base>")
+        fejl(f"tilstanden i {FOER} passer ikke til blokken: {'; '.join(ud)}. Læs den igen (lokal PostgreSQL): python3 {MAPPE}/synk.py --udgangspunkt <navn på en ny base>"
+             + "".join("\n" + x for x in kaldte_aendret(foer, prod, navne[1])))
 
 
 def afvigelser():
@@ -315,7 +337,7 @@ def afvigelser():
     for nr, linje in enumerate(laes(AFVIGELSER).splitlines(), 1):
         if linje and not linje.startswith("#"):
             x = linje.split("|")
-            if len(x) != 5 or x[0] not in ("foer", "katalog") or not all(re.fullmatch(r"-|[0-9a-f]{16,32}", s) for s in x[2:4]) or len(x[4].strip()) < 15:
+            if len(x) != 5 or x[0] not in ("foer", "katalog") or not all(re.fullmatch(r"-|[0-9a-f]{16,32}", s) for s in x[2:4]) or len(x[4].strip().removeprefix("prod:").strip()) < 15:
                 fejl(f"{AFVIGELSER} linje {nr}: formen er slags|objekt|sum i basen|sum i schema.sql|begrundelse, og begrundelsen skal være skrevet")
             ud.append(x)
     return ud
@@ -372,6 +394,8 @@ def main():
     ny_foer = laes(FOER)
     if valg[:1] == ["--udgangspunkt"]:
         kun_lokalt()
+        for x in kaldte_aendret(ny_foer, prod, navne[1]):   # listen bliver ny om lidt; dette er sidste gang, forskellen kan ses
+            print(x)
         byg_base(navn, prod)
         ny_foer = imellem(ny_foer, "    -- SYNK tilstand", "    -- SYNK SLUT tilstand", tilstandstekst(prod, tilstand_af(navn, navne)), FOER)
         subprocess.run(["dropdb", navn], check=True)

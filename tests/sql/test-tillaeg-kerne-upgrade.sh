@@ -211,6 +211,22 @@ tilstand_nej 'public.red_begin_reimport(uuid,text,text)' adgang 'GRANT EXECUTE O
 tilstand_nej 'private.require_reimport_writer_editor()' 'krop.*' "CREATE OR REPLACE FUNCTION private.require_reimport_writer_editor() RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS 'BEGIN RETURN NULL; END'"
 tilstand_nej 'private.require_reimport_writer_editor()' 'kommentar/samme_navn' "CREATE FUNCTION private.require_reimport_writer_editor(integer) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'"
 tilstand_nej 'private.creation_import_capture()' 'krop.*' "CREATE OR REPLACE FUNCTION private.creation_import_capture() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'"
+# En funktion, blokken kun kalder: et blanktegn i en streng, hvem der må kalde den, og ejeren.
+tilstand_nej 'private.relation_fold_raw_text(text)' krop "DO \$\$ DECLARE d text := pg_get_functiondef('private.relation_fold_raw_text(text)'::regprocedure); BEGIN
+  IF strpos(d, ''' ''') = 0 THEN RAISE EXCEPTION 'funktionen har ingen streng med et blanktegn'; END IF; EXECUTE replace(d, ''' ''', ''''''); END \$\$"
+f_ip='private.import_personer(uuid)'
+tilstand_nej "$f_ip" krop "DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('$f_ip'::regprocedure), 'SELECT', 'SELECT '); END \$\$"
+tilstand_nej "$f_ip" adgang "GRANT EXECUTE ON FUNCTION $f_ip TO anon"
+tilstand_nej "$f_ip" adgang "ALTER FUNCTION $f_ip OWNER TO service_role"
+tilstand_nej private.reimport_event regler "DO \$\$ BEGIN EXECUTE (SELECT 'DROP INDEX ' || indexrelid::regclass FROM pg_index WHERE indrelid = 'private.reimport_event'::regclass AND NOT indisunique LIMIT 1); END \$\$"
+tilstand_nej private.creation_import triggere 'CREATE RULE proeve AS ON INSERT TO private.creation_import DO INSTEAD NOTHING'
+event_trigger='RETURNS event_trigger LANGUAGE plpgsql AS '"'BEGIN END'"
+tilstand_nej 'event trigger proeve' ny "CREATE FUNCTION public.proeve_et() $event_trigger; CREATE EVENT TRIGGER proeve ON ddl_command_end EXECUTE FUNCTION public.proeve_et()"
+tilstand_nej 'event trigger pgrst_ddl_watch' ny "CREATE FUNCTION public.proeve_et() $event_trigger; CREATE EVENT TRIGGER pgrst_ddl_watch ON ddl_command_end EXECUTE FUNCTION public.proeve_et()"
+# Supabases egne er i orden og nævnes.
+out=$(psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbp" -c BEGIN -c "CREATE FUNCTION extensions.pgrst_ddl_watch() $event_trigger; CREATE EVENT TRIGGER pgrst_ddl_watch ON ddl_command_end EXECUTE FUNCTION extensions.pgrst_ddl_watch()" \
+  -f "$ddl/foer-$blok.sql" -c ROLLBACK 2>&1) && grep -qx 'ANTAL event_triggere 1' <<<"$out" && grep -q '^OK event_triggere: .*pgrst_ddl_watch$' <<<"$out" && grep -q '^OK foer: ' <<<"$out" \
+  || { tail -5 <<<"$out" >&2; fail "før-kontrollen siger nej til en af Supabases egne event triggere eller nævner den ikke"; }
 tilstand_nej private.creation_import regler 'ALTER TABLE private.creation_import ADD CONSTRAINT proeve CHECK (status IS NOT NULL)'
 tilstand_nej private.creation_import regler "DO \$\$ DECLARE r record; BEGIN FOR r IN SELECT conname FROM pg_constraint WHERE conrelid='private.creation_import'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%skjult igen%' LOOP EXECUTE format('ALTER TABLE private.creation_import DROP CONSTRAINT %I',r.conname); END LOOP; END \$\$"
 tilstand_nej private.creation_import_godkendelse triggere 'ALTER TABLE private.creation_import_godkendelse DISABLE TRIGGER USER'
