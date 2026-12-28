@@ -84,9 +84,9 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
 
    ```bash
    K() { python3 $S/presens_kernark.py "$@"; }
-   python3 $S/presens_forslag.py plan <liste>/importklar.json --poster <liste>/poster.json --ud <liste>/plan.json   # med udeladte: --foer <eksport uden --udelad>
-   # stopper planen med FORSLAG_LIGNER_BOPAEL:<poster>, så se nedenfor; et falsk stop afgøres i filen herfra, som gives til planen med --ikke-bopael
-   python3 $S/presens_forslag.py bopael <liste>/importklar.json --ud <liste>/ikke-bopael.json
+   # først bopælen: et menneske læser alle poster i filen og svarer i den (se nedenfor); uden den er der ingen plan og intet manifest
+   python3 $S/presens_forslag.py bopael <liste>/importklar.json --poster <liste>/poster.json --ud <liste>/bopael.json
+   python3 $S/presens_forslag.py plan <liste>/importklar.json --poster <liste>/poster.json --bopael <liste>/bopael.json --ud <liste>/plan.json   # med udeladte: --foer <eksport uden --udelad>
    python3 $S/presens_forslag.py profiler <liste>/plan.json --navn <navn> --citat 'DAA …, s. {page_from}' --praedikater … --ud <liste>/profiler.json
    python3 $S/presens_forslag.py manifest <liste>/plan.json --trin kilde|klausul|persona|forslag --profiler … --source-id … --import-id … --ud …
    psql … -v import_id=… -f $S/presens_omtaler.sql | K gem --ud <liste>/omtaler.json                 # før trin persona, som får --omtaler
@@ -108,19 +108,29 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
 
    - **Gem aldrig basens svar med `>`:** filen ville kunne læses af andre. `gem` skriver den privat (0600), afviser et tomt eller afbrudt svar og en mappe,
      git følger (`ARK_MAPPE_I_GIT`).
-   - **`FORSLAG_LIGNER_BOPAEL:<poster>`:** noget i posten ligner en adresse, et telefonnummer eller en mail uden for klammerne. Er det en bopæl, så sæt den i
-     klamme i `rettelser.json`, og lav eksporten igen. Er det ikke, så læs posten i `ikke-bopael.json`, og skriv `"svar": "ikke bopæl"` og `"hvem"` for netop den.
-     Svaret gælder kun den post med den tekst; der er med vilje ingen måde at godkende alle på.
-   - **`FORSLAG_ANTAL_AEGTESKABER` og `FORSLAG_UMULIG_DATO`:** parseren har tabt et ægteskab, eller bogen har en dag, kalenderen ikke har. Se efter på siden, og ret i
-     `rettelser.json`.
-   - **Svarfilen** er `{plan_sha256, svar, hvem, begrundelser}`. `hvem` er en rolle eller initialer og skal være udfyldt. Svarene gælder kun den udgave af arket, de er
-     givet på (`SVAR_ANDEN_VERSION`); et ubesvaret kort eller en gruppe uden svar stopper (`KORT_UBESVARET`), og et nej til en gruppe betyder »lav arket om«
+   - **Bopæl afgøres i `bopael.json`, før det første manifest.** Hele bogteksten går i basen med `--trin kilde`, så et spørgsmål i arket ville komme for sent. Filen
+     rummer alle listens poster med nummer, side og netop den tekst, der sendes. At posten har en klamme, beviser ikke, at bopælen står i den: læs dem alle.
+     - Under `traef` står hvert mistænkeligt sted for sig: noget, der ligner en adresse, et telefonnummer eller en mail, og hvert ord i en titel eller stilling, der også
+       står i en klamme et sted i listen. Hvert skal have `"svar": "ikke bopæl"` og `"hvem"` (`FORSLAG_LIGNER_BOPAEL:<poster>`, `FORSLAG_BOPAEL_UDEN_HVEM:<poster>`).
+     - Når alle poster er læst, skrives øverst `"svar": "læst, ingen bopæl uden for klammerne"` og `"hvem"` (`FORSLAG_BOPAEL_IKKE_LAEST`).
+     - Er noget en bopæl, så skriv `"svar": "bopæl"` ved posten eller træffet. Planen stopper med `BOPAEL_UDEN_KLAMME:<poster>`: sæt den i klamme i `rettelser.json`, lav
+       eksporten igen, og begynd forfra med `bopael`.
+     - Svaret gælder netop den tekst; ændres én post, skal listen læses igen (`FORSLAG_BOPAEL_GENNEMSYN_GAMMELT`). Planen bærer svarene, og hvert manifest prøver dem igen.
+   - **`FORSLAG_ANTAL_AEGTESKABER`, `FORSLAG_M_UDEN_PUNKTUM:<post>` og `FORSLAG_UMULIG_DATO`:** parseren har tabt et ægteskab eller en ægtefælle (»m« uden punktum), eller bogen har
+     en dag, kalenderen ikke har. Se efter på siden, og ret i `rettelser.json`.
+   - **Svarfilen** er `{plan_sha256, svar, spoergsmaal, hvem, begrundelser}`. `spoergsmaal` er teksten ved hvert id fra skabelonen; ret den ikke, for et svar ved et andet
+     spørgsmål stopper (`SVAR_ANDET_SPOERGSMAAL:<id>`). `hvem` er en rolle eller initialer og skal være udfyldt. Svarene gælder kun den udgave af arket, de er
+     givet på (`SVAR_ANDEN_VERSION`); et ubesvaret kort eller en gruppe uden svar stopper (`KORT_UBESVARET:<id>`), og et nej til en gruppe betyder »lav arket om«
      (`ARK_IKKE_GODKENDT`). Et nej til »Er det samme person?« holder personen ude, og de andre spørgsmål om personen falder væk. Uden browser gælder netop de samme
-     regler. `afgoerelser.txt` siger, hvad der blev spurgt, svaret og begrundelsen; den rummer data om nulevende og må aldrig i git.
+     regler. `afgoerelser.txt` siger, hvad der blev spurgt, svaret og begrundelsen, og det, der så bliver skrevet og ændret; den rummer data om nulevende og må aldrig i git.
+   - **Arket spørger »Er det samme person?«**, når navn eller fødsel ikke er bekræftet begge steder, når årene strider, når antallet af ægteskaber er forskelligt, og når kun
+     navnet peger på en ægtefælle. Hellere et spørgsmål for meget end en oplysning på en forkert person.
+   - **`KORT_LOVEDE_ANDET:<id>`:** svarene giver tilsammen noget på siden, som kortet ikke har vist. Det er arket, der ikke har regnet alle kombinationer ud, ikke svarene; meld det.
+   - **`GENKENDT_PAA_EN_ANDEN:<post>`:** en ægtefælle er genkendt på en anden hovedperson end den, posten nu er koblet til. Ret også ægtefællens `person_id` og `genkendt_paa` i `personer.json`, eller tag hende ud.
    - **Er en person forkert koblet**, så ret `person_id` under `personer` i `personer.json` (lad `fundet` stå), og lav `visning.json`, `forslag.json` og arket igen.
    - **`KOBLING_FLYTTET:<post>`** fra `efterse`: stamtavlens post er koblet til en anden person, siden arket blev lavet. Lav `kendte.json` og alt efter den igen.
    - **En liste kan ikke rettes og køres igen.** Er listens kilde først skrevet i databasen, stopper en ny læsning af SAMME kilde med `RECORD_HELPOST_AMBIGUOUS`:
-     posten har allerede en tekst, og basen vil ikke vælge mellem to. Gør derfor teksten helt færdig (trin 1-5, `bopael` og en plan uden stop) før det første manifest.
+     posten har allerede en tekst, og basen vil ikke vælge mellem to. Gør derfor teksten helt færdig (trin 1-5, `bopael.json` besvaret og en plan uden stop) før det første manifest.
      Fejl, der findes bagefter, rettes i Redaktion.
    - **Fortryd den nyeste liste først.** Ligger liste 3 oven på liste 2, kan liste 2 ikke fortrydes, før liste 3 er det. Vent derfor med næste liste, til den forrige er set efter.
 

@@ -20,6 +20,7 @@ from tillaeg_program import AKTOER, BASE, E, PRAEFIKS, ROD, S, TMP, aftryk, fors
 
 L = ROD / ".claude/skills/daa-presens/scripts"
 sys.path.insert(0, str(L))
+import presens_forslag as pf  # noqa: E402
 import presens_kernark as pk  # noqa: E402
 KILDE, STAMTAVLE, LISTE = 990071, 990061, "ee-liste"
 PRAEDIKATER = "person.name,person.title,person.occupation,person.birth,person.death,event.marriage"
@@ -201,10 +202,23 @@ def liste_til_plan() -> None:
     fil("udelad.json").write_text(json.dumps({"format": "daa-presens-udelad/1", "udgave": foer["udgave"], "tekst_sha256": foer["tekst_sha256"], "poster": ["daa:test#008"], "personer": [],
                                               "stykker": {}, "daekkede": {}}))
     py("presens_eksport.py", *e, "--udelad", fil("udelad.json"), "--slaegtsnavn", "Testslægt", "--ud", fil("importklar.json"))
+    # Bopælen afgøres her: hele teksten går i basen med det første manifest, længe før der er et ark.  Uden et svar for hele listen er der ingen plan.
+    plan = ["plan", fil("importklar.json"), "--poster", fil("poster.json"), "--ud", fil("plan.json")]
+    py("presens_forslag.py", *plan, fejl="FORSLAG_BOPAEL_IKKE_GENNEMSET")
+    print("  gennemsyn:", py("presens_forslag.py", "bopael", fil("importklar.json"), "--poster", fil("poster.json"), "--ud", fil("bopael.json")).strip())
+    kraev(fil("bopael.json").stat().st_mode & 0o777 == 0o600, "gennemsynet kan læses af andre")
+    plan += ["--bopael", fil("bopael.json")]
+    py("presens_forslag.py", *plan, fejl="FORSLAG_BOPAEL_IKKE_LAEST")
+    syn = json.loads(fil("bopael.json").read_text())
+    kraev([p["nr"] for p in syn["poster"]] == list("1234567") and "Hemmelig" not in json.dumps(syn) and "Vera" not in json.dumps(syn), "gennemsynet er ikke hele listen, som den sendes til basen")
+    syn |= {"svar": pf.LAEST, "hvem": "CL"}
+    fil("bopael.json").write_text(json.dumps(syn | {"poster": [p | {"svar": pf.ER_BOPAEL if p["nr"] == "4" else None} for p in syn["poster"]]}))
+    py("presens_forslag.py", *plan, fejl="BOPAEL_UDEN_KLAMME:daa:test#004")
+    fil("bopael.json").write_text(json.dumps(syn))
     # En eksport med en udeladt skal prøves mod den uden; ellers stopper planen, og intet bliver liggende.
-    py("presens_forslag.py", "plan", fil("importklar.json"), "--poster", fil("poster.json"), "--ud", fil("plan.json"), fejl="FORSLAG_UDELAD_IKKE_EFTERPROEVET")
-    kraev(not fil("plan.json").exists(), "en plan uden efterprøvning blev liggende")
-    print("  plan:", py("presens_forslag.py", "plan", fil("importklar.json"), "--poster", fil("poster.json"), "--foer", fil("foer.json"), "--slaegtsnavn", "Testslægt", "--ud", fil("plan.json")).strip())
+    py("presens_forslag.py", *plan, fejl="FORSLAG_UDELAD_IKKE_EFTERPROEVET")
+    kraev(not fil("plan.json").exists(), "en plan uden gennemsyn eller efterprøvning blev liggende")
+    print("  plan:", py("presens_forslag.py", *plan, "--foer", fil("foer.json"), "--slaegtsnavn", "Testslægt").strip())
     kraev("Vera" not in fil("plan.json").read_text() and "Hemmelig" not in fil("plan.json").read_text(), "planen rummer den udeladte eller en bopæl")
     py("presens_forslag.py", "profiler", fil("plan.json"), "--navn", LISTE, "--citat", "DAA prøve, s. {page_from}", "--praedikater", PRAEDIKATER, "--ud", fil("profiler.json"))
 
@@ -242,6 +256,11 @@ def byg_ark(imp: str) -> tuple:
     personer = json.loads(fil("personer.json").read_text())["personer"]
     steder = sorted({v["sted"] for v in json.loads(fil("plan.json").read_text())["vielser"] if v["sted"]})
     visning = spoerg(L / "presens_visning.sql", "visning.json", import_id=imp, personer=json.dumps(sorted({p["person_id"] for p in personer.values()})), steder=json.dumps(steder))
+    # Hvem der lever, er basens eget svar for hver person; arket bruger det til dødsfaldene.
+    lever = json.loads(psql("SELECT jsonb_object_agg(id,levende) FROM public.person"))
+    visning_lever = {p["id"]: p["levende"] for p in visning["personer"]}
+    kraev(all(lever[str(i)] is v for i, v in visning_lever.items()) and visning_lever[FREDE] is True and visning_lever[HANS] is True and visning_lever[NINA] is False and visning_lever[OTTO] is False,
+          f"visningens »levende« er ikke basens: {visning_lever}")
     forslag = spoerg(S / "tillaeg_forslag.sql", "forslag-ark.json", import_id=imp, maal=json.dumps(visning["maal"]))
     print("  ark:", py("presens_kernark.py", "byg", *arkfiler(), "--ud", fil("ark.html")).strip())
     kraev(fil("ark.html").stat().st_mode & 0o777 == 0o600, "arket kan læses af andre")
@@ -329,9 +348,11 @@ def proev_liste(foer: dict) -> Tillaeg:
     forslag, skabelon = byg_ark(imp)
     noegle = {f["noegle"]: f for f in forslag["forslag"]}
     kort = {k: k.split(":")[0] for k in skabelon["svar"] if not k.startswith("gruppe:")}
-    # Fire slags tvivl og ikke andet: Emils og Ottos nye titel, de to vielser hos personer med flere ægteskaber, Gerda, hvis fødselsår er et andet (er det hende, og skal datoen
-    # gemmes?), og Frede, som vi intet navn har på.
-    kraev(Counter(kort.values()) == {"titel": 2, "vielse": 2, "dato": 1, "person": 2} and {"person:daa:test#006", "person:daa:test#007"} <= set(kort), f"kortene er {Counter(kort.values())}")
+    # Er det dem?  Emil og Frede har ingen fødsel hos os, og Fredes navn heller ikke; Gerdas fødselsår er et andet (skal datoen også gemmes?); og kun navnet peger på Ida, Lise og Eva.
+    # Desuden Emils og Ottos nye titel og de to vielser hos personer med flere ægteskaber.
+    kraev(Counter(kort.values()) == {"titel": 2, "vielse": 2, "dato": 1, "person": 6}, f"kortene er {Counter(kort.values())}")
+    kraev({k for k, s in kort.items() if s == "person"} == {f"person:daa:test#{x}" for x in ("002", "002/v1", "002/v2", "005/v1", "006", "007")}, f"personkortene er {sorted(kort)}")
+    kraev(set(skabelon["spoergsmaal"]) == set(skabelon["svar"]), "svarfilen har ikke spørgsmålet ved hvert id")
     # Emil bliver greve; Ottos titel får nej og må ikke komme på siden.
     otto = next(k for k, s in kort.items() if s == "titel" and noegle[k.split(":")[1]]["persona_key"].endswith("#005"))
     svar = {k: "nej" if k == otto else "ja" for k in skabelon["svar"]}
@@ -339,6 +360,7 @@ def proev_liste(foer: dict) -> Tillaeg:
     def gem(valg, **andet):
         fil("kernesvar.json").write_text(json.dumps(skabelon | {"svar": valg, "hvem": "CL", "begrundelser": {otto: "Han har allerede en titel."}} | andet))
     for hvad, valg, andet, kode in (("et manglende svar", {k: v for k, v in svar.items() if not k.startswith("titel")}, {}, "KORT_UBESVARET"), ("svar på en anden version", svar, {"plan_sha256": "0" * 64}, "SVAR_ANDEN_VERSION"),
+                                    ("et svar på et andet spørgsmål", svar, {"spoergsmaal": skabelon["spoergsmaal"] | {otto: "Skal han hedde noget andet?"}}, "SVAR_ANDET_SPOERGSMAAL"),
                                     ("en gruppe ikke godkendt", svar | {"gruppe:nye": "nej"}, {}, "ARK_IKKE_GODKENDT"), ("ingen har skrevet under", svar, {"hvem": ""}, "SVAR_UDEN_HVEM")):
         gem(valg, **andet)
         py("presens_kernark.py", "ark", *ark, fejl=kode)
@@ -347,6 +369,7 @@ def proev_liste(foer: dict) -> Tillaeg:
     print("  arket til kernen:", py("presens_kernark.py", "ark", *ark).strip())
     afgjort = fil("afgoerelser.txt").read_text()
     kraev("Svaret af: CL" in afgjort and "Begrundelse: Han har allerede en titel." in afgjort and fil("afgoerelser.txt").stat().st_mode & 0o777 == 0o600, "listen over afgørelser")
+    kraev("hvis du svarer" not in afgjort and "Svarer du" not in afgjort, "listen over afgørelser er stadig betinget, efter at der er svaret")
     sag = pk.Sag(*(json.loads(Path(x).read_text()) for x in arkfiler() if not str(x).startswith("--")))
     lovet = sag.efter(sag.besvar(json.loads(fil("kernesvar.json").read_text())))
     # En vielse alene flytter Evas årstal, og det står i arket.

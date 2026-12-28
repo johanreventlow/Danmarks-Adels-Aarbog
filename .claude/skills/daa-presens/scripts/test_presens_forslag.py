@@ -32,8 +32,20 @@ def filer():
     return laes()
 
 
+def gennemset(eksport, res, traef=True):
+    """Gennemsynet for bopæl, som et menneske har udfyldt det; med `traef=False` er de mistænkelige steder ikke besvaret."""
+    d = pf.bopael_gennemsyn(eksport, res) | {"svar": pf.LAEST, "hvem": "PR"}
+    for x in (x for p in d["poster"] for x in p["traef"] if traef):
+        x |= {"svar": pf.IKKE_BOPAEL, "hvem": "PR"}
+    return d
+
+
+def planen(eksport, res):
+    return pf.lav_plan(eksport, res, gennemset(eksport, res))
+
+
 def plan_af(filer):
-    return pf.lav_plan(filer[1], filer[0])
+    return planen(filer[1], filer[0])
 
 
 def forslag(plan, noegle, praedikat):
@@ -117,6 +129,50 @@ def test_foraeldrenoten_hos_en_aegtefaelle_er_heller_ikke_bevis():
     assert bevis(plan, n, "person.occupation") == [("læge", "læge.")] and bevis(plan, n, "person.birth") == [("1952", "* 1952,")] and bevis(plan, n, "person.name") == [("Karen Holm", "Karen Holm")]
 
 
+@pytest.mark.parametrize("tegn", ["*", "†", "~", "⚭"])
+@pytest.mark.parametrize("efter", [")", " )", ", kl. 1)", "; kl. 1)"])
+def test_en_forkortelse_med_et_datotegn_er_ikke_en_note(tegn, efter):
+    tekst = f"Hans Testslægt, major (PQ{tegn}{efter}, * 3. maj 1950"
+    assert pf.noter(tekst) == [] and pf.antal_vielser(tekst) == (0, 0)
+    assert tekst[slice(*pf._find_dato(tekst, "3. maj 1950", 0, len(tekst), "*"))] == "3. maj 1950"
+
+
+@pytest.mark.parametrize("note", ["(PQ*, * 1920)", "(Ole Testslægt, * i Prøveby 3. marts 1922)", "(Ole Testslægt, *1922)", "(Ole Testslægt, * ca. 1922)", "(Ole Testslægt, * o. 1922)", "(Ole Testslægt, † 1990)",
+                                  "(F. af Ole Testslægt, * 1920)", "(F.: Ole Testslægt, PQ*)", "(Ole Testslægt ⚭ 1950 Eva Lund)", "(Ole Testslægt, ~ 3. maj 1922)"])
+def test_en_rigtig_foraeldrenote_er_stadig_en_note(note):
+    assert pf.noter(f"Hans Testslægt {note}, * 1950, smed") == [(15, 15 + len(note))]
+
+
+def test_et_aegteskabstegn_uden_noget_efter_taelles_ikke_som_aegteskab():
+    assert pf.antal_vielser("Hans Testslægt, major PQ⚭, * 1950") == (0, 0) and pf.antal_vielser("Hans Testslægt, ⚭ Karen Holm") == (1, 0)
+
+
+@pytest.mark.parametrize("stilling", ["major (PQ*)", "major (PQ†)"])
+def test_listen_gaar_igennem_med_en_forkortelse_med_stjerne(stilling):
+    plan = en(f"{{sp:Hans}} Peter Testslægt (søn af Ole Testslægt, * 1920), {stilling}, * 3. maj 1950, skovrider.")
+    n = "daa:test#001"
+    assert bevis(plan, n, "person.birth") == [("3. maj 1950", "* 3. maj 1950,")]
+    assert (stilling, f"{stilling},") in bevis(plan, n, "person.occupation")
+    assert not [1 for p in plan["poster"] for f in p["forslag"] if "1920" in json.dumps(f, ensure_ascii=False)]
+
+
+def test_de_aeldste_lister_skriver_f_i_stedet_for_en_stjerne():
+    """Alle fødsler med, også ægtefællens, og med de samme grænser som med en stjerne."""
+    med, uden = plan_af(laes()), plan_af(laes(LISTE.replace("* ", "f. ")))
+    for n in ("daa:test#001", "daa:test#001/v1", "daa:test#002", "daa:test#002/v2", "daa:test#003"):
+        assert [(f["value"], f["dato"]) for f in forslag(uden, n, "person.birth")] == [(f["value"], f["dato"]) for f in forslag(med, n, "person.birth")] != []
+    assert uden["antal"] == med["antal"]
+
+
+@pytest.mark.parametrize("tekst", ["Hans (søster til Ib, f. 3. maj 1950), skovrider.", "Hans, forf. 3. maj 1950.", "Hans (F. 3. maj 1950).", "Hans, f. i Prøveby, konsul 3. maj 1950."])
+def test_et_f_om_en_anden_eller_i_et_ord_er_ikke_en_foedsel(tekst):
+    assert pf._find_dato(tekst, "3. maj 1950", 0, len(tekst), "*") is None
+
+
+def test_en_note_med_f_er_en_note_om_en_anden():
+    assert pf.noter("Hans (søster til Ib, f. 1920), smed.") and not pf.noter("Hans (prof. 1920), smed.")
+
+
 def test_en_doed_der_kun_staar_i_noten_bliver_ikke_barnets():
     plan = en("{sp:Hans} Testslægt (søn af Ole Testslægt, † 1990), * 1950, smed.")
     assert "person.death" not in plan["antal"]
@@ -151,7 +207,7 @@ def lav(tekst, **valg):
     """Som `en`, men også når parseren selv er i tvivl: adressen står, hvor den ikke skal."""
     res, eksport = laes(HOVED + "{sp:Hans} Testslægt, * 1950.\n#side 12\n")
     eksport["poster"][0]["tekst"] = re.sub(r"\{\w+:([^{}]*)\}", r"\1", tekst.split("\nBørn")[0])
-    return pf.lav_plan(eksport, res, **valg)
+    return pf.lav_plan(eksport, res, gennemset(eksport, res, traef=False), **valg)
 
 
 @pytest.mark.parametrize("tekst", [
@@ -193,8 +249,7 @@ def omsum(plan):
 def test_en_plan_fra_foer_adressekontrollen_afvises(filer):
     plan = plan_af(filer)
     assert pf.laes_plan(plan) is plan
-    assert kode(pf.laes_plan, omsum(plan | {"format": "daa-presens-forslag/1"})) == "FORSLAGSPLAN_FORMAT"
-    assert kode(pf.laes_plan, omsum({k: v for k, v in plan.items() if k != "ikke_bopael"})) == "FORSLAGSPLAN_FORMAT"
+    assert all(kode(pf.laes_plan, omsum(plan | {"format": f"daa-presens-forslag/{n}"})) == "FORSLAGSPLAN_FORMAT" for n in (1, 2, 3))
 
 
 def med_adresse(plan):
@@ -212,11 +267,18 @@ def test_planen_proeves_for_adresser_igen_naar_den_laeses(filer):
     for f in (lambda: pf.laes_plan(omsum(plan)), lambda: pf.lav_manifest(omsum(plan), "kilde", {}, source_id=1, import_id="x")):
         with pytest.raises(TillaegFejl) as e:
             f()
-        assert str(e.value) == "FORSLAG_LIGNER_BOPAEL:daa:test#003"
+        assert str(e.value) == "FORSLAG_BOPAEL_GENNEMSYN_GAMMELT"      # teksten er ikke den, der blev læst
     p = plan["poster"][-1]
-    ok = omsum(plan | {"ikke_bopael": {"daa:test#003": pf.sha(p["tekst"])}})
+    x, = pf.bopaelstraef(p["tekst"])
+    syn = plan["bopael"] | {"tekst_sha256": pf.samlet_sum([(q["record_key"], q["tekst"]) for q in plan["poster"] if "/" not in q["record_key"]])}
+    def med(*traef):
+        return omsum(plan | {"bopael": syn | {"poster": [*syn["poster"][:-1], syn["poster"][-1] | {"traef": [{"sted": s, "svar": sv, "hvem": "PR"} for s, sv in traef]}]}})
+    ok = med((x["sted"], pf.IKKE_BOPAEL))
     assert pf.laes_plan(ok) is ok
-    assert kode(pf.laes_plan, omsum(plan | {"ikke_bopael": {"daa:test#003": pf.sha("en anden tekst")}})) == "FORSLAG_LIGNER_BOPAEL"
+    for traef in ([], [("adresse:1-2", pf.IKKE_BOPAEL)], [(x["sted"], None)]):      # en strengere regel giver et træf, ingen har set
+        with pytest.raises(TillaegFejl) as e:
+            pf.laes_plan(med(*traef))
+        assert str(e.value) == "FORSLAG_LIGNER_BOPAEL:daa:test#003"
     plan["kildetekst"] = plan_af(filer)["kildetekst"] + "\nLønvej 2"      # tekst uden for posterne ville også gå i basen
     plan["poster"] = plan_af(filer)["poster"]
     assert kode(pf.laes_plan, omsum(plan)) == "FORSLAG_KILDETEKST_ER_EN_ANDEN"
@@ -225,37 +287,140 @@ def test_planen_proeves_for_adresser_igen_naar_den_laeses(filer):
 def test_en_adresse_ogsaa_naar_naboen_har_klamme():
     res, eksport = laes()
     eksport["poster"][1]["tekst"] += " Lønvej 2."
-    assert kode(pf.lav_plan, eksport, res) == "FORSLAG_LIGNER_BOPAEL"
+    assert kode(pf.lav_plan, eksport, res, gennemset(eksport, res, traef=False)) == "FORSLAG_LIGNER_BOPAEL"
 
 
-def test_et_falsk_stop_afgoeres_for_netop_den_post_og_den_tekst(tmp_path, capsys):
-    res, eksport = laes(LISTE.replace("vævermester", "vævermester, Dragonregiment 3").replace("skovrider,", "skovrider, Livjægerkorps 2,"))
+# ---- gennemsynet for bopæl: hele listen, før det første manifest
+
+NABO = HOVED + """{sp:Hans} Testslægt, * 1. maj 1950, smed, Prøvegård, g. 4. aug. 1975 m. {sp:Karen} Holm, * 5. sept. 1952, lærer, Fjernby. [Hemmelig Allé 3, Prøvegård, Fjernby]. Børn:
+a. {sp:Emil} Hans, * 6. okt. 1977, tømrer, Prøvegård, tømrer, Prøvegård.
+b. {sp:Vera} Ophelia, * 11. nov. 1971 i Fjernby, vævermester.
+#side 12
+"""
+
+
+def gem(tmp_path, res, eksport):
     for navn, d in (("poster", res), ("e", eksport)):
         (tmp_path / f"{navn}.json").write_text(json.dumps(d))
-    fil, ud = tmp_path / "ikke.json", tmp_path / "plan.json"
-    arg = ["plan", str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--ud", str(ud)]
-    assert pf.main(arg) == 2 and "FORSLAG_LIGNER_BOPAEL:daa:test#001,daa:test#003" in (fejl := capsys.readouterr().err) and "Dragon" not in fejl
-    assert pf.main(["bopael", str(tmp_path / "e.json"), "--ud", str(fil)]) == 0 and fil.stat().st_mode & 0o777 == 0o600
-    d = json.loads(fil.read_text())
-    assert [x["record_key"] for x in d["poster"]] == ["daa:test#001", "daa:test#003"] and pf.main([*arg, "--ikke-bopael", str(fil)]) == 2      # intet er svaret på forhånd
-    d["poster"][0] |= {"svar": "ikke bopæl", "hvem": "PR"}
-    fil.write_text(json.dumps(d))
-    assert pf.main([*arg, "--ikke-bopael", str(fil)]) == 2 and "FORSLAG_LIGNER_BOPAEL:daa:test#003" in capsys.readouterr().err
-    d["poster"][1] |= {"svar": "ikke bopæl", "hvem": "PR"}
-    fil.write_text(json.dumps(d))
-    assert pf.main([*arg, "--ikke-bopael", str(fil)]) == 0 and list(json.loads(ud.read_text())["ikke_bopael"]) == ["daa:test#001", "daa:test#003"]
-    eksport["poster"][2]["tekst"] += " Lønvej 2."
+    return [str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--ud"]
+
+
+def test_gennemsynet_viser_hver_post_med_den_tekst_der_sendes_til_basen(tmp_path):
+    res, eksport = laes(NABO)
+    assert pf.main(["bopael", *gem(tmp_path, res, eksport), str(tmp_path / "b.json")]) == 0 and (tmp_path / "b.json").stat().st_mode & 0o777 == 0o600
+    d = json.loads((tmp_path / "b.json").read_text())
+    assert [(p["nr"], p["side"], p["tekst"]) for p in d["poster"]] == [(str(i), p["pdfside"], p["tekst"]) for i, p in enumerate(eksport["poster"], 1)] and len(d["poster"]) == 3
+    assert "Hemmelig" not in json.dumps(d) and "alle 3 poster" in d["spoergsmaal"]
+    assert d["svar"] is d["hvem"] is None and all(x["svar"] is x["hvem"] is None for p in d["poster"] for x in p["traef"]) and all(p["svar"] is None for p in d["poster"])
+    # Ordet står også i en klamme.  Det gælder hovedpersonen, en ægtefælle og én, vi ikke kender; en dobbelt oplysning er ét træf.
+    assert [[x["sted"] for x in p["traef"]] for p in d["poster"]] == [["daa:test#001:stilling:prøvegård", "daa:test#001/v1:stilling:fjernby"], ["daa:test#002:stilling:prøvegård"], []]
+    assert d["poster"][0]["traef"][1]["ord"] == "stilling »Fjernby«: »fjernby« står også i en klamme et sted i listen"
+
+
+@pytest.mark.parametrize("nr, sted", [(0, "daa:test#001:stilling:prøvegård"), (0, "daa:test#001/v1:stilling:fjernby"), (1, "daa:test#002:stilling:prøvegård")])
+def test_en_bopael_uden_klamme_stopper_foer_noget_manifest(tmp_path, capsys, nr, sted):
+    """I en post, der også har en klamme; i en ægtefælles stykke; og i en post om en, vi ikke kender, to gange."""
+    res, eksport = laes(NABO)
+    arg = ["plan", *gem(tmp_path, res, eksport), str(tmp_path / "plan.json"), "--bopael", str(tmp_path / "b.json")]
+    d = gennemset(eksport, res)
+    x = next(x for x in d["poster"][nr]["traef"] if x["sted"] == sted)
+    for svar, ventet in ((None, "FORSLAG_LIGNER_BOPAEL"), (pf.ER_BOPAEL, "BOPAEL_UDEN_KLAMME")):
+        x["svar"] = svar
+        (tmp_path / "b.json").write_text(json.dumps(d))
+        assert pf.main(arg) == 2 and not (tmp_path / "plan.json").exists()
+        assert capsys.readouterr().err == f"FEJL {ventet}:daa:test#00{nr + 1}\n"
+
+
+def test_en_post_uden_traef_kan_ogsaa_faa_svaret_bopael():
+    res, eksport = laes(NABO)
+    d = gennemset(eksport, res)
+    d["poster"][2] |= {"svar": pf.ER_BOPAEL}
+    with pytest.raises(TillaegFejl) as e:
+        pf.lav_plan(eksport, res, d)
+    assert str(e.value) == "BOPAEL_UDEN_KLAMME:daa:test#003"
+
+
+def test_uden_gennemsyn_ingen_plan(tmp_path, capsys):
+    res, eksport = laes()
+    arg = gem(tmp_path, res, eksport)
+    assert kode(pf.lav_plan, eksport, res) == "FORSLAG_BOPAEL_IKKE_GENNEMSET"
+    assert pf.main(["plan", *arg, str(tmp_path / "plan.json")]) == 2 and "FORSLAG_BOPAEL_IKKE_GENNEMSET" in capsys.readouterr().err
+    # Filen, som den kommer fra `bopael`, er intet svar.
+    assert pf.main(["bopael", *arg, str(tmp_path / "b.json")]) == 0
+    assert pf.main(["plan", *arg, str(tmp_path / "plan.json"), "--bopael", str(tmp_path / "b.json")]) == 2 and "FORSLAG_BOPAEL_IKKE_LAEST" in capsys.readouterr().err
+    assert not (tmp_path / "plan.json").exists()
+
+
+def test_én_aendret_post_goer_gennemsynet_ugyldigt():
+    res, eksport = laes()
+    d = gennemset(eksport, res)
+    eksport["poster"][2]["tekst"] += " Ny"
+    assert kode(pf.lav_plan, eksport, res, d) == "FORSLAG_BOPAEL_GENNEMSYN_GAMMELT"
+
+
+@pytest.mark.parametrize("trin", list(pf.TRIN))
+@pytest.mark.parametrize("ret, ventet", [
+    (lambda p: p.pop("bopael"), "FORSLAG_BOPAEL_IKKE_GENNEMSET"), (lambda p: p["bopael"].update(tekst_sha256="0" * 64), "FORSLAG_BOPAEL_GENNEMSYN_GAMMELT"),
+    (lambda p: p["bopael"].update(format="daa-presens-ikke-bopael/2"), "FORSLAG_BOPAEL_GENNEMSYN_FORMAT"), (lambda p: p["bopael"].update(svar=None), "FORSLAG_BOPAEL_IKKE_LAEST"),
+    (lambda p: p["bopael"].update(hvem=" "), "FORSLAG_BOPAEL_IKKE_LAEST"), (lambda p: p["bopael"]["poster"].pop(), "FORSLAG_BOPAEL_GENNEMSYN_GAMMELT"),
+    (lambda p: p["bopael"]["poster"][0]["traef"][0].update(svar=None), "FORSLAG_LIGNER_BOPAEL"), (lambda p: p["bopael"]["poster"][0]["traef"][0].update(svar="bopæl"), "BOPAEL_UDEN_KLAMME"),
+    (lambda p: p.update(kildetekst=p["kildetekst"].replace("vævermester", "vævemester"), poster=[q | {"tekst": q["tekst"].replace("vævermester", "vævemester")} for q in p["poster"]]), "FORSLAG_BOPAEL_GENNEMSYN_GAMMELT")])
+def test_intet_manifest_uden_et_gyldigt_gennemsyn(tmp_path, trin, ret, ventet):
+    """Planen er rettet og dens sum regnet om: hvert trin prøver gennemsynet igen, før noget skrives."""
+    res, eksport = laes(NABO)
+    plan = plan_af((res, eksport))
+    prof = profiler_af(plan)
+    ret(plan)
+    (tmp_path / "plan.json").write_text(json.dumps(plan := omsum(plan)))
+    (tmp_path / "prof.json").write_text(json.dumps(prof | {"plan_sha256": plan["plan_sha256"]}))
+    assert kode(pf.lav_manifest, plan, trin, prof, source_id=7, import_id="x") == ventet
+    assert pf.main(["manifest", str(tmp_path / "plan.json"), "--trin", trin, "--profiler", str(tmp_path / "prof.json"), "--source-id", "7", "--import-id", "0" * 8 + "-0000-4000-8000-" + "0" * 12,
+                    "--ud", str(tmp_path / "m.json")]) == 2 and not (tmp_path / "m.json").exists()
+
+
+def test_et_forslag_med_ord_der_ikke_er_laest_kommer_ikke_i_manifestet(filer):
+    plan = plan_af(filer)
+    forslag(plan, "daa:test#003", "person.occupation")[0]["value"] = "Lønvej"
+    plan = omsum(plan)
+    assert kode(pf.lav_manifest, plan, "forslag", profiler_af(plan), source_id=7, import_id="0" * 8 + "-0000-4000-8000-" + "0" * 12) == "FORSLAG_IKKE_I_KLAUSULEN"
+
+
+def test_planen_baerer_svarene_men_ikke_ordene():
+    res, eksport = laes(NABO)
+    plan = plan_af((res, eksport))
+    assert set(plan["bopael"]) == {"format", "tekst_sha256", "svar", "hvem", "poster"} and [len(p["traef"]) for p in plan["bopael"]["poster"]] == [2, 1, 0]
+    assert all(set(x) == {"sted", "svar", "hvem"} for p in plan["bopael"]["poster"] for x in p["traef"]) and pf.laes_plan(plan) is plan
+
+
+def test_hvert_traef_i_samme_post_skal_have_sit_eget_svar():
+    """Et falsk stop (Eskadrille 725) må ikke frikende adressen i samme post."""
+    res, eksport = laes(LISTE.replace("vævermester", "vævermester, chef for Eskadrille 725. Lønvej 3, 1234 Fjernby"))
+    d = gennemset(eksport, res, traef=False)
+    p = d["poster"][2]
+    assert [x["ord"] for x in p["traef"]] == ["… * 11. nov. 1971, vævermester, chef for »Eskadrille 725«. Lønvej 3, 1234 Fjernby.", "… vævermester, chef for Eskadrille 725. »Lønvej 3«, 1234 Fjernby.",
+                                              "… chef for Eskadrille 725. Lønvej 3, »1234 Fjernby«."]
+    p["traef"][0] |= {"svar": pf.IKKE_BOPAEL, "hvem": "PR"}
     assert kode(pf.lav_plan, eksport, res, d) == "FORSLAG_LIGNER_BOPAEL"
+    p["traef"] = p["traef"][:1]      # fjernet fra filen er heller ikke et svar
+    assert kode(pf.lav_plan, eksport, res, d) == "FORSLAG_LIGNER_BOPAEL"
+    assert pf.laes_plan(plan_af((res, eksport)))
+
+
+def test_et_ord_sluppet_ud_af_sin_egen_klamme_stopper_ogsaa_naar_det_staar_aabent_hos_en_anden():
+    res, eksport = laes(LISTE.replace("1971, væver", "1971 i Hemmelig, væver"))
+    eksport["poster"][0]["tekst"] = eksport["poster"][0]["tekst"].replace("skovrider,", "skovrider paa Hemmelig,")
+    assert kode(planen, eksport, res) == "BOPAEL_I_TILLAEG"
 
 
 @pytest.mark.parametrize("ret, ventet", [
-    (lambda d: d["poster"].append(d["poster"][0]), "FORSLAG_IKKE_BOPAEL_FORMAT"), (lambda d: d["poster"][0].update(svar="ja"), "FORSLAG_IKKE_BOPAEL_FORMAT"),
-    (lambda d: d["poster"][0].update(hvem=" "), "FORSLAG_IKKE_BOPAEL_UDEN_HVEM"), (lambda d: d.update(udgave="x"), "FORSLAG_IKKE_BOPAEL_FORMAT"),
-    (lambda d: d["poster"].append(d["poster"][0] | {"record_key": "daa:test#002"}), "FORSLAG_IKKE_BOPAEL_RAMMER_IKKE")])
-def test_en_forkert_afgoerelse_om_bopael_afvises(ret, ventet):
+    (lambda d: d["poster"].append(d["poster"][0]), "FORSLAG_BOPAEL_GENNEMSYN_FORMAT"), (lambda d: d["poster"][2]["traef"][0].update(svar="ja"), "FORSLAG_BOPAEL_GENNEMSYN_FORMAT"),
+    (lambda d: d["poster"][2]["traef"].append(d["poster"][2]["traef"][0]), "FORSLAG_BOPAEL_GENNEMSYN_FORMAT"), (lambda d: d.update(format="daa-presens-ikke-bopael/1"), "FORSLAG_BOPAEL_GENNEMSYN_FORMAT"),
+    (lambda d: d["poster"][2]["traef"].append({"sted": "adresse:1-2", "svar": pf.IKKE_BOPAEL, "hvem": "PR"}), "FORSLAG_BOPAEL_GENNEMSYN_GAMMELT"), (lambda d: d["poster"][0].update(svar="ja"), "FORSLAG_BOPAEL_GENNEMSYN_FORMAT"),
+    (lambda d: d["poster"][2]["traef"][0].update(hvem=" "), "FORSLAG_BOPAEL_UDEN_HVEM"), (lambda d: d.update(svar="ja"), "FORSLAG_BOPAEL_IKKE_LAEST"), (lambda d: d.pop("hvem"), "FORSLAG_BOPAEL_IKKE_LAEST"),
+    (lambda d: d["poster"].reverse(), "FORSLAG_BOPAEL_GENNEMSYN_GAMMELT"), (lambda d: d["poster"].pop(0), "FORSLAG_BOPAEL_GENNEMSYN_GAMMELT")])
+def test_et_forkert_gennemsyn_afvises(ret, ventet):
     res, eksport = laes(LISTE.replace("vævermester", "vævermester, Dragonregiment 3"))
-    d = pf.bopael_gennemsyn(eksport)
-    d["poster"][0] |= {"svar": "ikke bopæl", "hvem": "PR"}
+    d = gennemset(eksport, res)
     ret(d)
     assert kode(pf.lav_plan, eksport, res, d) == ventet
 
@@ -280,9 +445,29 @@ def test_aegteskabstegn_taelles_i_teksten(tekst, antal):
 
 @pytest.mark.parametrize("vaerdi, ja", [
     ("smed", False), ("cand.mag.", False), ("fhv. lektor", False), ("kaptajn 1975", True), ("smed * i Prøveby", True), ("g. m. Karen", True), ("smed m. Holm", True), ("Hans", True), ("gods Testslægt", True), ("søn af smeden", True),
-    ("enke", True), ("generalmajor", False)])
+    ("enke", True), ("generalmajor", False), ("major (PQ*)", True), ("(PQ*)", True), ("major PQ†", True)])
 def test_en_stilling_der_ligner_en_laesefejl(vaerdi, ja):
     assert bool(pf.tvivl(vaerdi, ["Hans Peter Testslægt"])) is ja
+
+
+@pytest.mark.parametrize("vaerdi, ja", [("smed m Eva Berg", True), ("m Eva Berg", True), ("smed g Eva Berg", True), ("cand.m", False), ("smed og møller", False)])
+def test_et_m_uden_punktum_er_et_spoergsmaal(vaerdi, ja):
+    assert bool(pf.tvivl(vaerdi, [])) is ja
+
+
+@pytest.mark.parametrize("navn, ja", [
+    ("Hans Peter Testslægt", False), ("Hans M. Testslægt", False), ("Hans Petersen", False), ("Karen Sørensdatter", False), ("Enke Holm", True), ("Hans, søn af Peter", True), ("Hans m Peter", True), ("Hans m. Eva", True),
+    ("Hans g Eva", True), ("Greve Hans Peter", True), ("Kammerherre Hans", True), ("Hofjægermester Hans", True), ("Dr. Hans Holm", True), ("Hans 5", True), ("Hans * 1950", True), ("Grevelund Holm", False)])
+def test_et_navn_der_ligner_en_laesefejl(navn, ja):
+    # Navnet er personens eget; at det ligner sig selv, er ingen tvivl.
+    assert bool(pf.tvivl(navn, ["Hans Peter Testslægt"], navn=True)) is ja
+
+
+@pytest.mark.parametrize("tekst", ["g. 1975 i Prøveby m Karen Holm, * 1952", "g. 1975 m {sp:Karen} Holm"])
+def test_en_aegtefaelle_efter_et_m_uden_punktum_tabes_ikke_i_stilhed(tekst):
+    with pytest.raises(TillaegFejl) as e:
+        en("{sp:Hans} Testslægt, * 1950, smed, " + tekst + ".")
+    assert str(e.value) == "FORSLAG_M_UDEN_PUNKTUM:daa:test#001"
 
 
 @pytest.mark.parametrize("tekst", ["* 31. april 1950", "* 32. maj 1950", "* 29. febr. 1951", "* 1950, g. 31. juni 1975 m. {sp:Karen} Holm",
@@ -316,9 +501,9 @@ def test_en_aegtefaelle_uden_navn_spaerrer_ikke_listen(tekst, tavst):
 
 def test_alle_filer_er_private_og_aldrig_i_git(tmp_path, capsys):
     res, eksport = laes()
-    for navn, d in (("poster", res), ("e", eksport)):
+    for navn, d in (("poster", res), ("e", eksport), ("b", gennemset(eksport, res))):
         (tmp_path / f"{navn}.json").write_text(json.dumps(d))
-    arg = ["plan", str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--ud"]
+    arg = ["plan", str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--bopael", str(tmp_path / "b.json"), "--ud"]
     assert pf.main([*arg, str(tmp_path / "plan.json")]) == 0 and (tmp_path / "plan.json").stat().st_mode & 0o777 == 0o600
     (tmp_path / "repo" / ".git").mkdir(parents=True)
     assert pf.main([*arg, str(tmp_path / "repo" / "plan.json")]) == 2 and "ARK_MAPPE_I_GIT" in capsys.readouterr().err and not (tmp_path / "repo" / "plan.json").exists()
@@ -339,20 +524,20 @@ def test_bopael_i_den_stoettende_klausul_stopper(filer):
     res, eksport = copy.deepcopy(filer)
     p = eksport["poster"][0]
     p["tekst"] = p["tekst"].replace("skovrider,", "skovrider paa Hemmelig,")
-    assert kode(pf.lav_plan, eksport, res) == "BOPAEL_I_TILLAEG"
+    assert kode(planen, eksport, res) == "BOPAEL_I_TILLAEG"
 
 
 def test_en_udeladt_person_i_planen_stopper(filer):
     res, eksport = copy.deepcopy(filer)
     eksport["udeladt"] = {"poster": ["daa:test#003"], "personer": ["daa:test#003"], "foer_sha256": "0" * 64}
-    assert kode(pf.lav_plan, eksport, res) == "FORSLAG_UDELADT_PERSON"
+    assert kode(planen, eksport, res) == "FORSLAG_UDELADT_PERSON"
 
 
 def test_en_udeladt_person_naevnt_i_en_klausul_bliver_ikke_forslag(filer):
     res, eksport = copy.deepcopy(filer)
     p = eksport["poster"][2]
     p["tekst"] = p["tekst"].replace("vævermester", "vævermester (efter [udeladt])")
-    plan = pf.lav_plan(eksport, res)
+    plan = planen(eksport, res)
     assert forslag(plan, "daa:test#003", "person.occupation") == []
     assert {"noegle": "daa:test#003", "type": "stilling", "trykt": "vævermester", "grund": "rører noget udeladt"} in plan["ikke_foreslaaet"]
 
@@ -362,7 +547,7 @@ def test_en_udeladt_lige_ved_siden_af_kommer_ikke_med_i_beviset(filer):
     res, eksport = copy.deepcopy(filer)
     p = eksport["poster"][2]
     p["tekst"] = p["tekst"].replace("vævermester", "vævermester efter [udeladt]")
-    plan = pf.lav_plan(eksport, res)
+    plan = planen(eksport, res)
     f, = forslag(plan, "daa:test#003", "person.occupation")
     post = next(p for p in plan["poster"] if p["record_key"] == "daa:test#003")
     assert [post["tekst"][slice(*post["klausuler"][i - 1])] for i in f["klausuler"]] == ["vævermester efter"]
@@ -372,7 +557,7 @@ def test_en_vielse_der_roerer_noget_udeladt_stopper(filer):
     res, eksport = copy.deepcopy(filer)
     p = eksport["poster"][0]
     p["tekst"] = p["tekst"].replace("i Prøveby m.", "i [udeladt] m.")
-    assert kode(pf.lav_plan, eksport, res).startswith("FORSLAG_VIELSE")
+    assert kode(planen, eksport, res).startswith("FORSLAG_VIELSE")
 
 
 def test_planen_naevner_kun_antallet_af_udeladte(filer):
@@ -380,7 +565,7 @@ def test_planen_naevner_kun_antallet_af_udeladte(filer):
     eksport["poster"].pop()
     eksport["relationer"] = [r for r in eksport["relationer"] if r["fra"] != "daa:test#003"]
     eksport["udeladt"] = {"poster": ["daa:test#003"], "personer": ["daa:test#003"], "foer_sha256": "0" * 64}
-    plan = pf.lav_plan(eksport, res)
+    plan = planen(eksport, res)
     assert plan["udeladt"] == 1 and "#003" not in json.dumps(plan)
 
 
@@ -397,7 +582,7 @@ def test_planen_naevner_kun_antallet_af_udeladte(filer):
 def test_en_eksport_der_ikke_passer_stopper(filer, ret, ventet):
     res, eksport = copy.deepcopy(filer)
     ret(res, eksport)
-    assert kode(pf.lav_plan, eksport, res) == ventet
+    assert kode(planen, eksport, res) == ventet
 
 
 @pytest.mark.parametrize("ret, ventet", [
@@ -510,8 +695,9 @@ def test_manifestet_afviser_en_fremmed_profil_import_og_omtale(filer):
 def test_kommandolinjen_skriver_privat_og_kun_antal(filer, tmp_path, capsys):
     (tmp_path / "poster.json").write_text(json.dumps(filer[0]))
     (tmp_path / "e.json").write_text(json.dumps(filer[1]))
+    (tmp_path / "b.json").write_text(json.dumps(gennemset(filer[1], filer[0])))
     ud = tmp_path / "plan.json"
-    assert pf.main(["plan", str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--ud", str(ud)]) == 0
+    assert pf.main(["plan", str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--bopael", str(tmp_path / "b.json"), "--ud", str(ud)]) == 0
     assert ud.stat().st_mode & 0o777 == 0o600
     vist = capsys.readouterr().out
     assert '"vielser_i_kilden": 3' in vist and not any(x in vist for x in ("Hans", "Karen", "1950"))
@@ -523,10 +709,10 @@ def test_en_eksport_med_udeladte_kraever_den_uden(filer, tmp_path, capsys):
     eksport["poster"].pop()
     eksport["relationer"] = [r for r in eksport["relationer"] if r["fra"] != "daa:test#003"]
     eksport["udeladt"] = {"poster": ["daa:test#003"], "personer": ["daa:test#003"], "valgte": ["daa:test#003"], "foer_sha256": kontrolsum(foer)}
-    for navn, d in (("poster", filer[0]), ("e", eksport), ("foer", foer), ("andre", foer | {"udgave": "x"})):
+    for navn, d in (("poster", filer[0]), ("e", eksport), ("foer", foer), ("andre", foer | {"udgave": "x"}), ("b", gennemset(eksport, filer[0]))):
         (tmp_path / f"{navn}.json").write_text(json.dumps(d))
     ud = tmp_path / "plan.json"
-    args = ["plan", str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--ud", str(ud), "--slaegtsnavn", "Testslægt"]
+    args = ["plan", str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--bopael", str(tmp_path / "b.json"), "--ud", str(ud), "--slaegtsnavn", "Testslægt"]
     for ekstra in ([], ["--foer", str(tmp_path / "andre.json")]):
         assert pf.main([*args, *ekstra]) == 2 and not ud.exists()
         assert "FORSLAG_UDELAD_IKKE_EFTERPROEVET" in capsys.readouterr().err
@@ -541,8 +727,8 @@ def test_en_plan_med_et_spor_af_den_udeladte_bliver_ikke_liggende(filer, tmp_pat
     eksport["udeladt"] = {"poster": ["daa:test#003"], "personer": ["daa:test#003"], "valgte": ["daa:test#003"], "foer_sha256": kontrolsum(foer)}
     ægte = pf.lav_plan
     monkeypatch.setattr(pf, "lav_plan", lambda *a: ægte(*a) | {"note": "Vera Ophelia"})
-    for navn, d in (("poster", filer[0]), ("e", eksport), ("foer", foer)):
+    for navn, d in (("poster", filer[0]), ("e", eksport), ("foer", foer), ("b", gennemset(eksport, filer[0]))):
         (tmp_path / f"{navn}.json").write_text(json.dumps(d))
     ud = tmp_path / "plan.json"
-    assert pf.main(["plan", str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--ud", str(ud), "--foer", str(tmp_path / "foer.json"), "--slaegtsnavn", "Testslægt"]) == 2
+    assert pf.main(["plan", str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--bopael", str(tmp_path / "b.json"), "--ud", str(ud), "--foer", str(tmp_path / "foer.json"), "--slaegtsnavn", "Testslægt"]) == 2
     assert not ud.exists() and "UDELADT_STAAR_STADIG" in capsys.readouterr().err

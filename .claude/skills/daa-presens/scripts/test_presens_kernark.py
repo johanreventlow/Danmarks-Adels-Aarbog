@@ -18,6 +18,7 @@ import presens_kernark as pk
 import presens_parser as pp
 from presens_basis import TillaegFejl
 from presens_tillaeg import kontrolsum
+from test_presens_forslag import planen
 
 import build_import_manifest as bim  # noqa: E402  (stien sættes af presens_eksport)
 import tillaeg_pakke  # noqa: E402
@@ -53,14 +54,17 @@ class Verden:
     def __init__(self, tekst=LISTE):
         self.res = pp.parse(tekst, "daa:test", ("TESTSLÆGT",))
         self.eksport = pe.eksport(self.res)
-        self.plan = pf.lav_plan(self.eksport, self.res)
+        self.plan = planen(self.eksport, self.res)
         self.profiler = pf.lav_profiler(self.plan, "proeve", "Prøve, s. {page_from}", ALLE)
         self.id = {"#001": HANS, "#001/v1": KAREN, "#002": EMIL, "#002/v1": IDA, "#002/v2": LISE, "#003": FREDE}
         self.navn = {HANS: "Hans Peter Testslægt", KAREN: ONDT, EMIL: "Emil Hans Testslægt", IDA: "Ida Lund", LISE: "Lise Vang", FREDE: "Frede Testslægt", ROSA: "Rosa Krat", DUBLET: "Emil Testslægt"}
         self.titel, self.dublet_af, self.kladde, self.levende = {}, {}, set(), dict.fromkeys(range(1, 7), True)
         self.gruppe = {i: [i] for i in range(1, 9)} | {EMIL: [EMIL, DUBLET], DUBLET: [EMIL, DUBLET]}
         self.fakta = [faktum(11, HANS, "navn", "Hans Peter Testslægt"), faktum(12, HANS, "fødsel", raw="1950", mn="1950-01-01", mx="1950-12-31"), faktum(13, HANS, "erhverv", "Skovrider"),
-                      faktum(14, KAREN, "fødsel", raw="5. sept. 1952", mn="1952-09-05"), faktum(15, EMIL, "navn", "Emil Hans Testslægt")]
+                      faktum(14, KAREN, "fødsel", raw="5. sept. 1952", mn="1952-09-05"), faktum(15, EMIL, "navn", "Emil Hans Testslægt"),
+                      # Alles fødsel er bekræftet på begge sider; ellers spørger arket, om det er dem.
+                      faktum(16, EMIL, "fødsel", raw="6. okt. 1977", mn="1977-10-06"), faktum(17, IDA, "fødsel", raw="8. dec. 1978", mn="1978-12-08"),
+                      faktum(18, LISE, "fødsel", raw="10. febr. 1980", mn="1980-02-10"), faktum(19, FREDE, "fødsel", raw="8. aug. 1966", mn="1966-08-08")]
         # Emils andet ægteskab står på en dublet af ham.
         self.familier = {21: ([HANS, KAREN], [EMIL], []), 22: ([EMIL, IDA], [], []), 23: ([DUBLET, LISE], [], [])}
         self.steder = {"Prøveby": [31]}
@@ -106,11 +110,17 @@ class Verden:
                                              "fakta": [x for x in self.fakta if x["person_id"] in self.gruppe[i]]} for i in bedt]}
 
     def personer(self):
-        p = {"daa:test" + k: {"person_id": i, "genkendt_paa": []} for k, i in self.id.items()}
+        # Som `kobl`: en ægtefælle er genkendt på den, hvis post hun står i.
+        p = {"daa:test" + k: {"person_id": i, "genkendt_paa": [self.id[k.split("/")[0]]] if "/" in k and k.split("/")[0] in self.id else []} for k, i in self.id.items()}
         return {"format": pk.PERSONER, "plan_sha256": self.plan["plan_sha256"], "personer": p, "fundet": copy.deepcopy(p), "ikke_fundet": []}
 
     def sag(self):
         return pk.Sag(self.plan, self.profiler, self.forslag(), self.visning(), self.personer())
+
+
+def uden(v, *hvad):
+    """Verden uden de fakta: (person, slags), …"""
+    v.fakta = [f for f in v.fakta if (f["person_id"], f["faktatype"]) not in hvad]
 
 
 @pytest.fixture
@@ -119,7 +129,8 @@ def v():
 
 
 def svar(sag, **andre):
-    return {"plan_sha256": sag.sum, "hvem": "PR", "svar": {i: next(iter(k["valg"])) for i, k in sag.kort.items()} | {f"gruppe:{g}": "ja" for g in sag.grupper}} | andre
+    return {"plan_sha256": sag.sum, "hvem": "PR", "svar": {i: next(iter(k["valg"])) for i, k in sag.kort.items()} | {f"gruppe:{g}": "ja" for g in sag.grupper},
+            "spoergsmaal": pk.Ord(sag).spoergsmaal()} | andre
 
 
 def raa(fil):
@@ -162,6 +173,7 @@ def test_en_bekraeftelse_bliver_en_ekstra_kilde_og_aendrer_ikke_visningen(v):
 
 
 def test_en_ny_dato_skrives_og_et_doedsfald_faar_sit_eget_afsnit(v):
+    uden(v, (FREDE, "fødsel"))
     s = v.sag()
     (_, foedt), = udfald(s, "#003", "person.birth")
     (_, doed), = udfald(s, "#003", "person.death")
@@ -255,6 +267,7 @@ def test_samme_person_som_egen_post_og_som_aegtefaelle_kobles_kun_én_gang(v):
 
 
 def test_en_dato_mere_i_samme_post_skrives_ikke(v):
+    uden(v, (FREDE, "fødsel"))
     p = next(p for p in v.plan["poster"] if p["record_key"] == "daa:test#003")
     f = next(f for f in p["forslag"] if f["praedikat"] == "person.birth")
     p["forslag"].append(copy.deepcopy(f) | {"claim_id": "en-mere"})
@@ -343,16 +356,14 @@ def test_en_tvilling_giver_et_spoergsmaal_foer_personens_andre(v):
 def test_et_nej_til_personen_skriver_intet_om_hende_og_dem_hun_blev_fundet_gennem(v):
     tvilling(v)
     v.familier[23] = ([EMIL, LISE], [], [])
-    s, pers = v.sag(), v.personer()
-    pers["personer"]["daa:test#002/v1"]["genkendt_paa"] = [EMIL]
-    s = pk.Sag(v.plan, v.profiler, v.forslag(), v.visning(), pers)
+    s = v.sag()
     ja = pakke(s, v, svar(s))
     assert {EMIL, IDA} <= {p["person_id"] for p in ja["personer"]} and {22, 23} <= {r["family_id"] for r in ja["vielser"]}
     fil = svar(s)
     fil["svar"] = {f"gruppe:{g}": "ja" for g in s.grupper} | {k: "nej" for k in s.kort if k.startswith("person:")}      # de andre spørgsmål om Emil er faldet væk
     nej = pakke(s, v, fil)
-    assert not {EMIL, IDA} & ({p["person_id"] for p in nej["personer"]} | {f["person_id"] for f in nej["fakta"]}) and {r["family_id"] for r in nej["vielser"]} == {21}
-    assert {LISE, HANS} <= {p["person_id"] for p in nej["personer"]}
+    assert not {EMIL, IDA, LISE} & ({p["person_id"] for p in nej["personer"]} | {f["person_id"] for f in nej["fakta"]}) and {r["family_id"] for r in nej["vielser"]} == {21}
+    assert {HANS, KAREN, FREDE} <= {p["person_id"] for p in nej["personer"]}
 
 
 def test_uden_svar_om_personen_bliver_der_intet_ark(v):
@@ -364,12 +375,107 @@ def test_uden_svar_om_personen_bliver_der_intet_ark(v):
 
 
 @pytest.mark.parametrize("raw, mn, mx, spoerg", [
-    ("1951", "1951-01-01", "1951-12-31", True), ("1950", "1950-01-01", "1950-12-31", False), ("2. maj 1950", "1950-05-02", "1950-05-02", True), ("1. maj 1950", "1950-05-01", "1950-05-01", False),
-    ("før 1949", None, "1948-12-31", True), ("efter 1940", "1941-01-01", None, False), ("ung", None, None, False)])
+    ("1951", "1951-01-01", "1951-12-31", "foedsel"), ("1950", "1950-01-01", "1950-12-31", None), ("2. maj 1950", "1950-05-02", "1950-05-02", "foedsel"), ("1. maj 1950", "1950-05-01", "1950-05-01", None),
+    ("før 1949", None, "1948-12-31", "foedsel"), ("efter 1940", "1941-01-01", None, "ubekraeftet"), ("1890-1970", "1890-01-01", "1970-12-31", "ubekraeftet"), ("ung", None, None, "ubekraeftet")])
 def test_en_foedsel_der_strider_giver_et_spoergsmaal(v, raw, mn, mx, spoerg):
     v.fakta[1] = faktum(12, HANS, "fødsel", raw=raw) | {"date_min": mn, "date_max": mx}
     ks = kort_af(v.sag(), "person")
-    assert [k["grunde"] for k in ks] == ([["foedsel"]] if spoerg else [])
+    assert [k["grunde"] for k in ks] == ([[spoerg]] if spoerg else [])
+
+
+def grunde(v, liste="#001"):
+    return next((k["grunde"] for k in kort_af(v.sag(), "person") if k["liste"] == "daa:test" + liste), [])
+
+
+def med_foedsel(trykt):
+    """Hans med en anden fødsel i bogen (eller ingen).  Parseren melder selv, at den mangler eller er ulæselig; her er det godkendt af et menneske."""
+    rigtig = pp.parse
+    def parse(*a, **k):
+        return rigtig(*a, **k) | {"afvigelser": [], "ulaeste_linjer": []}
+    pp.parse = parse
+    try:
+        return Verden(LISTE.replace("* 1. maj 1950 i Prøveby, ", f"* {trykt} i Prøveby, " if trykt else ""))
+    finally:
+        pp.parse = rigtig
+
+
+@pytest.mark.parametrize("bogen, vores, ventet", [
+    (None, "1950", ["ubekraeftet"]), (None, None, ["ubekraeftet"]), ("1. maj 1950", None, ["ubekraeftet"]), ("1. maj 1950", "1950", []), ("1950", "1950", []),
+    # Bogens fødsel kan ikke læses, men årstallene i den kan.
+    ("3. rnaj 1970", "1950", ["foedsel"]), ("3. maj 1970 el. 1971", "1950", ["foedsel"]), ("maj 197O", "1950", ["foedsel"]), ("3. rnaj 1950", "1950", ["ubekraeftet"]), ("ulæselig", "1950", ["ubekraeftet"])])
+def test_en_foedsel_der_ikke_er_bekraeftet_paa_begge_sider_giver_et_spoergsmaal(bogen, vores, ventet):
+    v = med_foedsel(bogen)
+    v.fakta[1] = faktum(12, HANS, "fødsel", raw=vores, mn=f"{vores}-01-01", mx=f"{vores}-12-31") if vores else faktum(12, HANS, "erhverv", "Skovrider")
+    assert grunde(v) == ventet
+    if ventet:
+        html = pk._Html(v.sag()).side()
+        assert ("Fødslen strider" if ventet == ["foedsel"] else "Fødslen er ikke bekræftet") in html
+
+
+@pytest.mark.parametrize("raw, mn, mx, ventet", [("4. juni 1940", "1940-06-04", "1940-06-04", ["doed"]), ("1974", "1974-01-01", "1974-12-31", ["doed"]), ("1976", "1976-01-01", "1976-12-31", []), ("efter 1940", "1941-01-01", None, [])])
+def test_vores_doed_foer_bogens_foedsel_eller_vielse_giver_et_spoergsmaal(v, raw, mn, mx, ventet):
+    v.fakta.append(faktum(72, HANS, "død", raw=raw) | {"date_min": mn, "date_max": mx})
+    v.levende[HANS] = False
+    assert grunde(v) == ventet and (not ventet or f"Hos os er personen død {raw}" in pk._Html(v.sag()).side())
+
+
+@pytest.mark.parametrize("udgave, doed, bogens_doed, ventet", [("daa:2012-14", "2005", False, ["doed"]), ("daa:1984", "2005", False, []), ("daa:2012-14", "2005", True, []), ("daa:test", "2005", False, [])])
+def test_vores_doed_foer_udgaven_giver_kun_et_spoergsmaal_naar_bogen_foerer_personen_som_nulevende(v, udgave, doed, bogens_doed, ventet):
+    v.plan["udgave"] = udgave
+    omregn(v)
+    n, person = ("#003", FREDE) if bogens_doed else ("#001", HANS)      # bogen skriver selv, at Frede er død
+    v.fakta.append(faktum(72, person, "død", raw=doed, mn=f"{doed}-01-01", mx=f"{doed}-12-31"))
+    assert grunde(v, n) == ventet
+
+
+def test_aegtefaellens_vielse_efter_hendes_doed_hos_os_giver_et_spoergsmaal(v):
+    v.fakta.append(faktum(72, LISE, "død", raw="2011", mn="2011-01-01", mx="2011-12-31"))
+    assert grunde(v, "#002/v2") == ["doed"] and grunde(v, "#002/v1") == []
+
+
+@pytest.mark.parametrize("foedt, viet, ventet", [(True, None, []), (False, "2004", []), (False, None, ["kun_navn"]), (False, "1999", ["kun_navn"])])
+def test_en_aegtefaelle_skal_bekraeftes_af_mere_end_navnet(v, foedt, viet, ventet):
+    if not foedt:
+        uden(v, (IDA, "fødsel"))
+    if viet:
+        v.familier[22] = ([EMIL, IDA], [], [{"fact_id": 41, "faktatype": "vielse", "tekst": None, "date_raw": viet, "date_min": f"{viet}-01-01", "date_max": f"{viet}-12-31", "sted": None}])
+    assert grunde(v, "#002/v1") == ventet and (not ventet or "Kun navnet" in pk._Html(v.sag()).side())
+
+
+def test_et_andet_antal_aegteskaber_giver_et_spoergsmaal_om_aegtefaellen(v):
+    v.familier[24] = ([HANS, ROSA], [], [])
+    assert grunde(v, "#001/v1") == ["aegteskaber"] and grunde(v) == []
+    assert "Bogen nævner 1 ægteskab, og vi har 2" in pk._Html(v.sag()).side()
+
+
+def test_kone_nummer_to_paa_nummer_et_er_et_spoergsmaal():
+    """Hele vejen gennem koblingen: bogens Lise Marie Vang er gift 2012, og vi har kun Lise Vang fra 2004."""
+    v = Verden(LISTE.replace("{sp:Lise} Vang, * 10. febr. 1980", "{sp:Lise} Marie Vang"))
+    aegte = {"person_id": LISE, "navn": "Lise Vang", "navne": ["Lise Vang"], "foedenavne": [], "date_min": None, "date_max": None, "date_qualifier": None}
+    pers = pk.kobl(v.plan, v.eksport, {"kendte": {"daa:test#002": {"person_id": EMIL, "aegtefaeller": [aegte]}}, "ikke_fundet": []})
+    assert pers["personer"]["daa:test#002/v2"] == {"person_id": LISE, "genkendt_paa": [EMIL]}
+    v.id, v.familier = {"#002": EMIL, "#002/v2": LISE}, {23: ([EMIL, LISE], [], [])}
+    uden(v, (LISE, "fødsel"))
+    s = pk.Sag(v.plan, v.profiler, v.forslag(), v.visning(), pers)
+    k = s.kort["person:daa:test#002/v2"]
+    assert k["grunde"] == ["aegteskaber", "kun_navn"]
+    fil = svar(s)
+    fil["svar"] |= {k["id"]: "nej"}
+    ark = pakke(s, v, fil)
+    assert ark["vielser"] == [] and LISE not in {p["person_id"] for p in ark["personer"]} and EMIL in {p["person_id"] for p in ark["personer"]}
+
+
+def test_en_aegtefaelle_genkendt_paa_en_anden_end_hovedpersonen_stopper(v):
+    """Et menneske har rettet, hvem hovedpersonen er; ellers ville et nej til ham ikke holde hans ægtefælle ude."""
+    for ret in (lambda p: p["daa:test#001"].update(person_id=ROSA), lambda p: p["daa:test#001/v1"].update(genkendt_paa=[]), lambda p: p["daa:test#001/v1"].update(genkendt_paa=[HANS, ROSA]),
+                lambda p: p.pop("daa:test#001")):
+        pers = v.personer()
+        ret(pers["personer"])
+        v2 = copy.deepcopy(v.id)
+        v.id = {n.replace("daa:test", ""): p["person_id"] for n, p in pers["personer"].items()}
+        with pytest.raises(TillaegFejl, match="GENKENDT_PAA_EN_ANDEN:daa:test#001/v1"):
+            pk.Sag(v.plan, v.profiler, v.forslag(), v.visning(), pers)
+        v.id = v2
 
 
 def test_en_af_vores_foedsler_der_passer_er_nok(v):
@@ -386,6 +492,12 @@ def test_en_af_vores_foedsler_der_passer_er_nok(v):
     # I sin egen post står slægtsnavnet i overskriften.
     ("Emil Hans", ["Emil Hans Testslægt"], [], {"egen_post": True}, True), ("Emil", ["Emil Testslægt"], [], {"egen_post": True}, True), ("Emil Krat", ["Emil Testslægt"], [], {"egen_post": True}, False),
     ("Emil Krat", ["Emil Testslægt"], [], {"egen_post": True, "samme_dag": True}, True), ("Emil Hans", ["Anders Testslægt"], [], {"egen_post": True, "samme_dag": True}, False),
+    # Brødre og navnebrødre: samme slægtsnavn og et fælles navn mere, men ikke samme fornavne.
+    ("Carl Frederik Testslægt", ["Carl Otto Testslægt"], [], {"egen_post": True}, False), ("Carl Frederik", ["Carl Otto Testslægt"], [], {"egen_post": True}, False), ("Carl", ["Carl Otto Testslægt"], [], {"egen_post": True}, True),
+    ("Carl Testslægt", ["Carl Otto Testslægt"], [], {"egen_post": True}, True), ("Carl Otto Frederik", ["Carl Otto Testslægt"], [], {"egen_post": True}, False),
+    ("Hans Frederik Otto", ["Carl Frederik Otto Testslægt"], [], {"egen_post": True}, False), ("Hans Frederik Otto", ["Carl Frederik Otto Testslægt"], [], {"egen_post": True, "samme_dag": True}, False),
+    ("Anna Marie", ["Else Marie Testslægt"], [], {"egen_post": True, "samme_dag": True}, False), ("Eva Marie Berg", ["Eva Sofie Berg"], [], {}, False), ("Eva Marie Berg", ["Eva Berg"], [], {}, True),
+    ("Eva Marie Berg", ["Eva Testslægt Berg"], [], {"gift_med": True}, True),
     # Kun et mellemnavn til fælles: to brødre.
     ("Otto Christian", ["Ludvig Christian Testslægt"], [], {"egen_post": True}, False), ("A. Holm", ["A. Holm"], [], {}, False), (None, ["Karen Holm"], [], {}, False), ("Karen Holm", [], [], {}, False)])
 def test_et_faelles_fornavn_og_et_faelles_efternavn(bog, vores, pige, valg, ventet):
@@ -400,6 +512,12 @@ def test_kaldenavnet_og_bogens_pigenavn_taeller():
     assert pk.navnet_passer(b, ["Søren Bo"], [], egen_post=False, samme_dag=False) and not pk.navnet_passer(b | {"kaldenavn": None}, ["Søren Bo"], [], egen_post=False, samme_dag=False)
     b = {"navn": "Karen Testslægt", "kaldenavn": None, "foedenavn": "Holm"}
     assert pk.navnet_passer(b, ["Karen Holm"], [], egen_post=False, samme_dag=False) and pk.navnet_passer(b, ["Karen Krat"], ["Holm"], egen_post=False, samme_dag=False)
+
+
+def test_en_navnebror_giver_et_spoergsmaal_om_personen(v):
+    v.navn[EMIL] = "Emil Otto Testslægt"
+    v.fakta[4] = faktum(15, EMIL, "navn", "Emil Otto Testslægt")
+    assert grunde(v, "#002") == ["navn"]
 
 
 def test_to_poster_paa_samme_person_stopper(v):
@@ -440,6 +558,18 @@ def test_en_stilling_der_ligner_en_laesefejl_er_et_spoergsmaal(v, ord_, spoerg):
         assert "læsefejl" in pk._Html(s).kort(ks[0])
 
 
+def test_en_forkortelse_med_stjerne_bliver_et_spoergsmaal_hele_vejen_fra_listen():
+    s = Verden(LISTE.replace("skovrider, g. 4.", "major (PQ*), g. 4.")).sag()
+    k, = kort_af(s, "tekst")
+    assert s.oplysning[k["noegler"][0]]["f"]["value"] == "major (PQ*)" and k["tvivl"] == ["der står et tegn for en dato eller et ægteskab i den"]
+
+
+def test_arket_spoerger_ikke_om_bopael():
+    """Bopælen er afgjort, før bogens tekst blev skrevet i basen; arket kommer for sent til at holde den ude."""
+    s = Verden(LISTE.replace("* 6. okt. 1977, g.", "* 6. okt. 1977, smed, Hemmelig, g.")).sag()
+    assert kort_af(s, "tekst") == [] and set(s.grupper) <= set(pk.GRUPPER) and "bopæl uden" not in pk._Html(s).side()
+
+
 def test_en_titel_der_ligner_en_laesefejl_faar_en_advarsel(v):
     med_vaerdi(v, "#002", "person.title", "Greve Emil")
     k, = kort_af(v.sag(), "titel")
@@ -460,6 +590,7 @@ def test_en_stilling_er_kun_den_samme_naar_hele_ordet_er_det(v, vores, samme):
     # Det samme ét sted og noget andet et andet sted er ikke det samme.
     ([("6. okt. 1977", "1977-10-06", "1977-10-06", None), ("1978", "1978-01-01", "1978-12-31", None)], "kort"), ([("6. okt. 1977", "1977-10-06", "1977-10-06", None), ("1977", "1977-01-01", "1977-12-31", None)], "passer")])
 def test_det_samme_kraever_samme_graenser_og_samme_ord_foran(v, fakta, ventet):
+    uden(v, (EMIL, "fødsel"))
     v.fakta += [faktum(80 + i, EMIL, "fødsel", raw=raw, mn=mn, mx=mx, ord_foran=q) for i, (raw, mn, mx, q) in enumerate(fakta)]
     s = v.sag()
     (_, u), = udfald(s, "#002", "person.birth")
@@ -474,6 +605,7 @@ def test_to_datoer_der_blot_overlapper_strider():
     f = next(f for p in v.plan["poster"] if p["record_key"] == "daa:test#002" for f in p["forslag"] if f["praedikat"] == "person.birth")
     f["dato"] = f["dato"] | {"date_min": "1977-01-01", "date_max": "1979-12-31"}
     omregn(v)
+    uden(v, (EMIL, "fødsel"))
     v.fakta.append(faktum(80, EMIL, "fødsel", raw="1978-80", mn="1978-01-01", mx="1980-12-31"))
     assert kort_af(v.sag(), "dato")
 
@@ -601,6 +733,7 @@ def test_en_aendring_der_falder_vaek_ved_et_nej_til_personen_siger_det(v):
 
 
 def test_aegtefaellens_personkort_staar_foer_kortet_om_vielsen(v):
+    uden(v, (IDA, "fødsel"))
     v.fakta.append(faktum(95, IDA, "fødsel", raw="1955", mn="1955-01-01", mx="1955-12-31"))
     s = v.sag()
     kort = pk.Ord(s).kort_i_orden()
@@ -659,6 +792,162 @@ def test_spoergsmaal_og_skabelon_giver_samme_ark_som_siden(v, tmp_path, capsys):
     assert "Svaret af: CL" in b and "Svar: Nej, det er en anden\n   Begrundelse: Tvillingebroren." in b and "faldt væk, fordi personen er en anden" in b
     vist = capsys.readouterr()
     assert "Testslægt" not in vist.out + vist.err
+
+
+def afsnit(tekst, navn):
+    """Linjerne under en overskrift i listen, til den næste tomme linje."""
+    linjer = tekst.splitlines()
+    i = next((i for i, l in enumerate(linjer) if l.startswith(navn)), None)
+    return [] if i is None else linjer[i + 1:linjer.index("", i)]
+
+
+SKREVNE = ("NYE OPLYSNINGER", "SAMME SOM FØR", "DØDSFALD")
+
+
+def test_afgoerelserne_viser_det_der_faktisk_skrives(v):
+    """Efter et nej til Emil må intet om ham stå som skrevet, og ændringerne på siden er dem, svarene giver."""
+    uden(v, (EMIL, "fødsel"), (IDA, "fødsel"))
+    s = v.sag()
+    ja, nej = svar(s), svar(s)
+    nej["svar"]["person:daa:test#002"] = "nej"
+    b_ja, b_nej = (pk.Ord(s).liste(fil=f) for f in (ja, nej))
+    assert any("Emil" in l and "| Født |" in l for l in afsnit(b_ja, "NYE OPLYSNINGER")) and any("| Titel | Greve |" in l and "efter dit svar" in l for l in afsnit(b_ja, "NYE OPLYSNINGER"))
+    assert any("| Titel | ingenting | Greve |" in l for l in afsnit(b_ja, "DET, SIDEN ÆNDRER"))
+    for navn in (*SKREVNE, "DET, SIDEN ÆNDRER"):
+        assert not any("Emil" in l or "Ida" in l for l in afsnit(b_nej, navn)), navn
+    assert sum("Emil" in l and "du har sagt nej" in l for l in afsnit(b_nej, "SKRIVES IKKE")) >= 3
+    for fil, b in ((ja, b_ja), (nej, b_nej)):       # svarene er givet, så intet er betinget, og antallene er dem, kernen får
+        assert "hvis du svarer" not in b and "Svarer du" not in b
+        ark = s.ark(raa(fil))
+        def antal(navn):
+            return sum(l.startswith("   - ") for l in afsnit(b, navn))
+        assert sum(map(antal, SKREVNE)) == len(ark["fakta"]) + len(ark["vielser"]) and antal("SKRIVES IKKE") == len(ark["dispositioner"])
+
+
+@pytest.fixture
+def to_vielser():
+    """Emil med to ægteskaber og hverken fødsel eller død: hans årstal kommer kun fra vielserne."""
+    v = Verden()
+    p = next(p for p in v.plan["poster"] if p["record_key"] == "daa:test#002")
+    p["forslag"] = [f for f in p["forslag"] if f["praedikat"] != "person.birth"]
+    omregn(v)
+    uden(v, (EMIL, "fødsel"))
+    v.familier[23] = ([EMIL, LISE], [], [])
+    return v
+
+
+def test_to_vielser_sammen_viser_paa_forhaand_det_aarstal_de_giver(to_vielser):
+    s = to_vielser.sag()
+    _, to = sorted(kort_af(s, "vielse"), key=lambda k: s.oplysning[k["noegler"][0]]["c"]["nr"])
+    for tekst in (pk.Ord(s).liste(), pk._Html(s).side()):
+        assert "»2004«" in tekst and "»2012«" in tekst and tekst.count("kan det også blive »2004–2012«") == 2
+    # Titlen har intet med årstallet at gøre, og omvendt.
+    o, titel = pk.Ord(s), kort_af(s, "titel")[0]
+    assert not any(pk.FLORUIT in x for x in o.virkning(titel)) and not any("Greve" in x for x in o.virkning(to))
+    fil = svar(s)
+    s.ark(raa(fil))
+    assert any(f"| {pk.FLORUIT} | ingenting | 2004–2012 |" in l for l in afsnit(pk.Ord(s).liste(fil=fil), "DET, SIDEN ÆNDRER"))
+    fil["svar"][to["id"]] = "nej"
+    s.ark(raa(fil))
+    assert any(f"| {pk.FLORUIT} | ingenting | 2004 |" in l for l in afsnit(pk.Ord(s).liste(fil=fil), "DET, SIDEN ÆNDRER"))
+
+
+def test_et_udfald_intet_kort_har_vist_stopper(to_vielser, monkeypatch):
+    s = to_vielser.sag()
+    fil = svar(s)
+    s.ark(raa(fil))
+    k = kort_af(s, "vielse")[0]["id"]
+    fil["svar"][k] = "nej"
+    monkeypatch.setattr(s, "mulige", {i: {felt: ["1700"] for felt in x} for i, x in s.mulige.items()})
+    with pytest.raises(TillaegFejl, match="KORT_LOVEDE_ANDET:(titel|vielse):"):
+        s.ark(raa(fil))
+
+
+def test_flere_kombinationer_end_loftet_stopper_hellere_end_at_love_forkert(to_vielser, monkeypatch):
+    monkeypatch.setattr(pk, "MAKS_KOMBINATIONER", 1)      # kun »ja« til alt er regnet ud
+    s = to_vielser.sag()
+    fil = svar(s)
+    s.ark(raa(fil))
+    fil["svar"][kort_af(s, "vielse")[0]["id"]] = "nej"      # nu bliver årstallet et, intet kort har vist
+    assert kode(s.ark, raa(fil)) == "KORT_LOVEDE_ANDET"
+
+
+def test_to_nye_titler_viser_begge_udfald(v):
+    p = next(p for p in v.plan["poster"] if p["record_key"] == "daa:test#002")
+    f = next(f for f in p["forslag"] if f["praedikat"] == "person.title")
+    p["forslag"].append(f | {"claim_id": f["claim_id"][:-1] + "9", "value": "Baron"})
+    omregn(v)
+    s = v.sag()
+    assert len(kort_af(s, "titel")) == 2 and "kan det også blive" in pk.Ord(s).liste()
+    s.ark(raa(svar(s)))
+
+
+def test_svarfilen_har_spoergsmaalets_tekst_ved_hvert_id(v, tmp_path):
+    uden(v, (EMIL, "fødsel"))
+    v.fakta.append(faktum(95, EMIL, "fødsel", raw="7. okt. 1977", mn="1977-10-07"))
+    arg = skriv_filer(v, tmp_path)
+    assert pk.main(["spoergsmaal", *arg, "--ud", str(tmp_path / "s.txt"), "--skabelon", str(tmp_path / "svar.json")]) == 0
+    fil, s = json.loads((tmp_path / "svar.json").read_text()), v.sag()
+    assert set(fil["spoergsmaal"]) == set(fil["svar"]) and all(fil["spoergsmaal"][i] in (tmp_path / "s.txt").read_text() for i in s.kort)
+    dato, = kort_af(s, "dato")
+    assert fil["spoergsmaal"][dato["id"]].startswith("Bogen har en anden dato for fødslen: »6. okt. 1977«. Skal den gemmes?")
+    html = pk._Html(s).side()
+    assert all(f'data-kort="{pk.escape(i)}"' in html and f'data-sp="{pk.escape(t)}"' in html for i, t in fil["spoergsmaal"].items()) and "spoergsmaal:" in html
+
+
+def test_to_ombyttede_spoergsmaal_stopper(v):
+    s = v.sag()
+    a, b = list(s.kort)[:2]
+    fil = svar(s)
+    fil["spoergsmaal"][a], fil["spoergsmaal"][b] = fil["spoergsmaal"][b], fil["spoergsmaal"][a]
+    with pytest.raises(TillaegFejl) as e:
+        s.ark(raa(fil))
+    assert str(e.value) == f"SVAR_ANDET_SPOERGSMAAL:{','.join(sorted((a, b)))}"
+
+
+def test_et_manglende_svar_naevner_kortets_id_og_intet_navn(v):
+    s = v.sag()
+    fil, to = svar(s), sorted(s.kort)[:2]
+    for i in to:
+        fil["svar"][i] = ""
+    with pytest.raises(TillaegFejl) as e:
+        s.ark(raa(fil))
+    assert str(e.value) == f"KORT_UBESVARET:{','.join(to)}"
+
+
+def test_et_nej_til_aegtefaellen_lader_ikke_vielsen_staa(v):
+    uden(v, (KAREN, "fødsel"))
+    s = v.sag()
+    fil = svar(s)
+    assert 21 in {r["family_id"] for r in s.ark(raa(fil))["vielser"]}
+    fil["svar"]["person:daa:test#001/v1"] = "nej"
+    ark = s.ark(raa(fil))
+    personer = {p["person_id"] for p in ark["personer"]}
+    assert 21 not in {r["family_id"] for r in ark["vielser"]} and KAREN not in personer | {f["person_id"] for f in ark["fakta"]} and HANS in personer
+
+
+def test_skilsmissen_naevnes_under_det_der_kun_bliver_i_teksten(v):
+    s = v.sag()
+    for tekst in (pk._Html(s).side(), pk.Ord(s).liste()):
+        assert re.search(r"Bliver kun i bogens tekst: [^\n<]*skilsmisse »[^«]*2010«", tekst)
+
+
+@pytest.mark.parametrize("navn, spoerg", [
+    ("Kammerherre Hans Peter Testslægt", True), ("Hans Peter Testslægt m Karen", True), ("Hans Peter Testslægt 5", True), ("Hans Peter Sørensen Testslægt", False), ("Hans Peter Testslægt", False)])
+def test_et_navn_der_ligner_en_laesefejl_er_et_spoergsmaal(v, navn, spoerg):
+    med_navn = next(f for p in v.plan["poster"] if p["record_key"] == "daa:test#001" for f in p["forslag"] if f["praedikat"] == "person.name")
+    med_navn["value"] = navn
+    omregn(v)
+    s = v.sag()
+    ks = [k for k in kort_af(s, "tekst") if s.oplysning[k["noegler"][0]]["f"]["praedikat"] == "person.name"]
+    assert bool(ks) is spoerg
+    if spoerg:
+        x, n = pk.Ord(s).kort(ks[0]), ks[0]["noegler"][0]
+        assert x["spoergsmaal"].startswith(f"Er »{navn}« et rigtigt navn?") and "læsefejl" in x["advarsler"][0]
+        fil = svar(s)
+        assert n in {f["noegle"] for f in s.ark(raa(fil))["fakta"]}
+        fil["svar"][ks[0]["id"]] = "nej"
+        assert n not in {f["noegle"] for f in s.ark(raa(fil))["fakta"]}
 
 
 def test_begrundelserne_kommer_ikke_i_git(v, tmp_path, capsys):
@@ -764,6 +1053,8 @@ def test_vielsens_bevis_er_den_anden_parts_persona(v):
     (lambda f, s: f["svar"].update({"titel:findes-ikke": "ja"}), "SVAR_RAMMER_IKKE"),
     (lambda f, s: f["svar"].update({next(iter(s.kort)): "måske"}), "SVAR_UGYLDIGT"),
     (lambda f, s: f.update(note="x"), "SVAR_FORMAT"),
+    (lambda f, s: f.pop("spoergsmaal"), "SVAR_FORMAT"), (lambda f, s: f.update(spoergsmaal=[]), "SVAR_FORMAT"), (lambda f, s: f["spoergsmaal"].update(x="y"), "SVAR_RAMMER_IKKE"),
+    (lambda f, s: f["spoergsmaal"].pop(next(iter(s.kort))), "SVAR_ANDET_SPOERGSMAAL"), (lambda f, s: f["spoergsmaal"].update({"gruppe:nye": "Noget andet"}), "SVAR_ANDET_SPOERGSMAAL"),
     (lambda f, s: f.update(svar=[]), "SVAR_FORMAT"),
 ])
 def test_et_forkert_svar_giver_intet_ark(v, ret, ventet):
