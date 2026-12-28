@@ -1,6 +1,13 @@
 #!/usr/bin/env Rscript
 args <- commandArgs(trailingOnly = TRUE)
 flags <- args[grepl("^--", args)]
+# --tillaeg (#883): et tillæg til en udgivet import har sin egen pakke og sine egne flag, og intet fra den må ende som R's egen fejludskrift.
+if ("--tillaeg" %in% flags) {
+  script_dir <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1L])))
+  source(file.path(script_dir, "apply_reimport_helpers.R"))
+  source(file.path(script_dir, "apply_tillaeg.R"))
+  quit(status = tillaeg_cli(args, script_dir))
+}
 allowed <- c("--manifest", "--manifest-sha256", "--preview-sha256", "--dry-run", "--apply", "--authorization", "--lokal-kopi", "--forventet-maal", "--tidsgraense-min", "--proev-forbindelse")
 if (any(!flags %in% allowed) || anyDuplicated(flags)) stop("REIMPORT_CLI_INVALID", call. = FALSE)
 value <- function(flag) {

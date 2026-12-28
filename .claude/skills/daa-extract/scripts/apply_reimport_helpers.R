@@ -858,6 +858,16 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
   })
 }
 
+# Sætter korte parametre ind i teksten som citerede værdier; basen giver dem samme type som en parameter. Alle pladsholdere skiftes i ét gennemløb: en
+# værdi, der selv rummer »$1«, bliver aldrig læst som en pladsholder.
+reimport_indsat <- function(sql, params, citer) {
+  ved <- gregexpr("\\$[0-9]+", sql)
+  nr <- as.integer(substring(regmatches(sql, ved)[[1L]], 2L))
+  stopifnot(identical(sort(unique(nr)), seq_along(params)))
+  regmatches(sql, ved)[[1L]] <- vapply(params, function(v) if (is.na(v)) "NULL" else citer(as.character(v)), "")[nr]
+  sql
+}
+
 new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, transaction_setup = NULL) {
   if (!is.null(transaction_setup) && !is.function(transaction_setup))
     stop_reimport("REIMPORT_TRANSACTION_SETUP_INVALID")
@@ -870,12 +880,16 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
     DBI::dbGetQuery(con, sql, immediate = TRUE)
   }
   tekst <- function(vaerdi) as.character(DBI::dbQuoteLiteral(con, vaerdi))
+  # Et tillægs kald sendes uden parametre, så hvert kun koster én tur.
+  tillaeg <- FALSE
   query <- function(sql, params = list()) {
     if (is.function(sql_observer)) sql_observer(sql)
+    if (tillaeg) return(DBI::dbGetQuery(con, reimport_indsat(sql, params, tekst), immediate = TRUE))
     if (length(params)) DBI::dbGetQuery(con, sql, params = params) else DBI::dbGetQuery(con, sql)
   }
   execute <- function(sql, params = list()) {
     if (is.function(sql_observer)) sql_observer(sql)
+    if (tillaeg) return(DBI::dbExecute(con, reimport_indsat(sql, params, tekst), immediate = TRUE))
     if (length(params)) DBI::dbExecute(con, sql, params = params) else DBI::dbExecute(con, sql)
   }
   list(call = function(name, ...) {
@@ -1022,11 +1036,13 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       # Et tillægs egne kald (#883, apply_tillaeg.R). Elementerne i ét manifest sendes samlet og i manifestets rækkefølge.
       tillaeg_samlet = {
         liste <- lapply(args[[2L]], function(operation) list(element = operation$element_id, payload = reimport_operation_payload(operation)))
-        svar <- query(paste("SELECT x.nr,x.e->>'element' AS element,public.red_apply_reimport_tillaeg($1,x.e->>'element',x.e->'payload') AS kvittering",
-          "FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY x(e,nr) ORDER BY x.nr"), list(args[[1L]], jsonlite::toJSON(liste, auto_unbox = TRUE, null = "null")))
-        svar
+        sql <- paste("SELECT x.nr,x.e->>'element' AS element,public.red_apply_reimport_tillaeg($1,x.e->>'element',x.e->'payload') AS kvittering",
+          "FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY x(e,nr) ORDER BY x.nr")
+        if (is.function(sql_observer)) sql_observer(sql)
+        DBI::dbGetQuery(con, sql, params = list(args[[1L]], jsonlite::toJSON(liste, auto_unbox = TRUE, null = "null")))
       },
       tillaeg_aktoer = {
+        tillaeg <<- TRUE
         aktoer <<- Sys.getenv("DAA_REIMPORT_ACTOR_ID")
         if (!nzchar(aktoer)) aktoer <<- resolve_import_actor(straks)
         if (!reimport_uuid(aktoer)) stop_reimport("REIMPORT_ACTOR_REQUIRED")
