@@ -9552,6 +9552,63 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.person_gruppe_skjult(bigint) FROM PUBLIC, anon, authenticated, service_role;
 
+-- #909: er personen død inden for de seneste ti år (dansk dato), eller er dødsåret ukendt og fødslen under 110 år tilbage? Begravelse og dåb tæller
+-- som død og fødsel, og alle poster om samme person (samme_som) regnes sammen. Kun årstal: datoen er årets sidste dag. »Efter 2020« regnes som 2020.
+-- Kun en afklaret eller omstridt død med øvre grænse gør dødsåret kendt; en dato, gæster kan se med en anden status, kan skjule, men ikke vise.
+-- Gruppen hentes for sig, og planen er fast: i én forespørgsel var opslaget ca. 100 gange langsommere, og ellers planlægges der forfra ved hvert kald.
+-- Dansk dato og ikke current_date, fordi en gæst selv kan vælge tidszone i kaldet. Bruges af person_offentlig (db-rls.sql) og regen_person_floruit.
+CREATE OR REPLACE FUNCTION private.person_nyligt_doed(p_pid bigint)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET plan_cache_mode = force_generic_plan AS $$
+DECLARE
+  v_idag date := (now() AT TIME ZONE 'Europe/Copenhagen')::date;
+  v_doed date; v_doed_senest date; v_foedt date; v_gruppe bigint[];
+BEGIN
+  v_gruppe := ARRAY(
+    WITH RECURSIVE grp(pid) AS (
+      SELECT p_pid
+      UNION
+      SELECT n.pid FROM grp g CROSS JOIN LATERAL (
+        SELECT r.objekt_id FROM public.relation r
+         WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=g.pid
+        UNION ALL
+        SELECT r.subjekt_id FROM public.relation r
+         WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.objekt_id=g.pid
+      ) n(pid))
+    SELECT grp.pid FROM grp);
+  SELECT max(a.date_max) FILTER (WHERE f.faktatype IN ('død','begravelse') AND c.status IN ('afklaret','omstridt')),
+         max(greatest(a.date_min,a.date_max)) FILTER (WHERE f.faktatype IN ('død','begravelse')),
+         max(greatest(a.date_min,a.date_max)) FILTER (WHERE f.faktatype IN ('fødsel','dåb'))
+    INTO v_doed, v_doed_senest, v_foedt
+    FROM public.fact f
+    JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id AND c.status IS DISTINCT FROM 'tilbagetrukket'
+    JOIN public.assertion a ON a.id=c.valgt_assertion_id
+   WHERE f.subjekt_type='person' AND f.subjekt_id=ANY(v_gruppe) AND f.faktatype IN ('død','begravelse','fødsel','dåb');
+  RETURN coalesce(v_doed_senest >= v_idag - interval '10 years', false)
+      OR (v_doed IS NULL AND coalesce(v_foedt >= v_idag - interval '110 years', false));
+END $$;
+REVOKE ALL ON FUNCTION private.person_nyligt_doed(bigint) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Grundreglen: død, ikke privat, ikke kladde, og ingen anden post om samme person er levende eller privat. person_offentlig (db-rls.sql) er
+-- grundreglen og ti-års-prøven. Importen og »Slet helt« bruger grundreglen alene, så en nyligt død behandles dér som enhver anden afdød (#909).
+CREATE OR REPLACE FUNCTION private.person_grundregel(p_pid bigint)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  -- FAIL-CLOSED på levende: 'levende = false' udelukker også NULL (NULL = false → NULL → ej true),
+  -- så en person hvor levende aldrig blev sat ikke lækker. privat: NULL behandles som ikke-privat.
+  -- staged (K2-kuratering): en ny udgaves poster skjules indtil redaktør har matchet dem; NULL =
+  -- ikke-staget = synlig (kun loaderen sætter TRUE, så NULL-default er sikkert her). Cascader til
+  -- fact/relation/narrative via entitet_offentlig (F-02c) — ét ændringspunkt for hele PII-fladen.
+  -- #415: rækken er desuden skjult, hvis et andet medlem af dens samme_som-gruppe er levende/privat
+  -- (person_gruppe_skjult) — en ældre udgaves alias må ikke vise en nulevende. staged smitter ikke.
+  RETURN EXISTS (
+    SELECT 1 FROM public.person p
+     WHERE p.id = p_pid AND p.levende = false
+       AND coalesce(p.privat, false) = false
+       AND coalesce(p.staged, false) = false
+  ) AND NOT public.person_gruppe_skjult(p_pid);
+END $$;
+REVOKE ALL ON FUNCTION private.person_grundregel(bigint) FROM PUBLIC, anon, authenticated, service_role;
+
 -- ---------- CACHE-REGENERERING & TRIGGERS ----------
 -- visning_floruit (visning-floruit-design §5, 2026-11-19): årsspændet over daterede, afklarede og valgte påstande på
 -- personens fakta undtagen fødsel/død og på fakta for offentlige familier, hvor personen er partner uden konfidens
@@ -9579,7 +9636,7 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM family_member m JOIN person q ON q.id=m.person_id
                       WHERE m.family_id=fm.family_id
                         AND (q.levende IS NOT FALSE OR coalesce(q.privat,false) OR coalesce(q.staged,false)
-                             OR public.person_gruppe_skjult(q.id)))
+                             OR public.person_gruppe_skjult(q.id) OR private.person_nyligt_doed(q.id)))
   ),
   floruit AS (
     -- least/greatest normaliserer pr. række (en omvendt påstand date_min>date_max må ikke give '1400–1300');
@@ -9724,17 +9781,32 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Partnerne i alle familier, som personen eller en anden post om samme person (samme_som) er med i: deres synlighed følger gruppen.
+CREATE OR REPLACE FUNCTION regen_gruppens_familier(p_person_id BIGINT)
+RETURNS void LANGUAGE plpgsql SET search_path=public AS $$
+DECLARE v_fid BIGINT;
+BEGIN
+  FOR v_fid IN SELECT DISTINCT fm.family_id FROM family_member fm
+                WHERE fm.person_id IN (SELECT g.pid FROM _samme_som_gruppe(p_person_id) g)
+                ORDER BY fm.family_id LOOP
+    PERFORM regen_familie_partnere(v_fid);
+  END LOOP;
+END $$;
+
 -- Trigger-wrapper: udled berørt person fra conclusion-rækkens fact-target. Et familie-faktum
 -- (visning-floruit) regenererer familiens partneres visning_floruit.
 CREATE OR REPLACE FUNCTION trg_regen_from_conclusion()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
-DECLARE v_subjekt_id BIGINT; v_type TEXT;
+DECLARE v_subjekt_id BIGINT; v_type TEXT; v_faktatype TEXT;
 BEGIN
-  SELECT f.subjekt_id, f.subjekt_type INTO v_subjekt_id, v_type FROM fact f
+  SELECT f.subjekt_id, f.subjekt_type, f.faktatype INTO v_subjekt_id, v_type, v_faktatype FROM fact f
     WHERE f.id = coalesce(NEW.target_id, OLD.target_id)
       AND coalesce(NEW.target_type, OLD.target_type)='fact'
       AND f.subjekt_type IN ('person','family');
-  IF v_type = 'person' THEN PERFORM regen_person_visning(v_subjekt_id);
+  IF v_type = 'person' THEN
+    PERFORM regen_person_visning(v_subjekt_id);
+    -- #909: en livsdato kan skjule eller vise personen og dermed familiens fakta.
+    IF v_faktatype IN ('død','begravelse','fødsel','dåb') THEN PERFORM regen_gruppens_familier(v_subjekt_id); END IF;
   ELSIF v_type = 'family' THEN PERFORM regen_familie_partnere(v_subjekt_id);
   END IF;
   RETURN NULL;
@@ -9748,12 +9820,15 @@ CREATE TRIGGER trg_conclusion_regen
 -- Edits af den VALGTE assertion ændrer cache-værdien uden at conclusion-rækken røres.
 CREATE OR REPLACE FUNCTION trg_regen_from_assertion()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
-DECLARE v_subjekt_id BIGINT; v_type TEXT;
+DECLARE v_subjekt_id BIGINT; v_type TEXT; v_faktatype TEXT;
 BEGIN
-  SELECT f.subjekt_id, f.subjekt_type INTO v_subjekt_id, v_type FROM fact f
+  SELECT f.subjekt_id, f.subjekt_type, f.faktatype INTO v_subjekt_id, v_type, v_faktatype FROM fact f
     JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id
     WHERE c.valgt_assertion_id = NEW.id AND f.subjekt_type IN ('person','family');
-  IF v_type = 'person' THEN PERFORM regen_person_visning(v_subjekt_id);
+  IF v_type = 'person' THEN
+    PERFORM regen_person_visning(v_subjekt_id);
+    -- #909: en livsdato kan skjule eller vise personen og dermed familiens fakta.
+    IF v_faktatype IN ('død','begravelse','fødsel','dåb') THEN PERFORM regen_gruppens_familier(v_subjekt_id); END IF;
   ELSIF v_type = 'family' THEN PERFORM regen_familie_partnere(v_subjekt_id);
   END IF;
   RETURN NULL;
@@ -9795,13 +9870,8 @@ CREATE TRIGGER trg_family_member_regen
 -- regenereres, ikke kun personens egne.
 CREATE OR REPLACE FUNCTION trg_regen_from_person_offentlighed()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
-DECLARE v_fid BIGINT;
 BEGIN
-  FOR v_fid IN SELECT DISTINCT fm.family_id FROM family_member fm
-                WHERE fm.person_id IN (SELECT g.pid FROM _samme_som_gruppe(NEW.id) g)
-                ORDER BY fm.family_id LOOP
-    PERFORM regen_familie_partnere(v_fid);
-  END LOOP;
+  PERFORM regen_gruppens_familier(NEW.id);
   RETURN NULL;
 END $$;
 
@@ -9846,7 +9916,7 @@ CREATE OR REPLACE TRIGGER trg_samme_som_regen_del
 -- kun funktioner oprettet EFTER den EXECUTE). Triggerfunktioner kontrolleres ikke for EXECUTE ved affyring, og
 -- regen_familie_partnere/regen_person_floruit kaldes kun fra triggere og regen, der affyres af ejerens SECURITY
 -- DEFINER-skrivere.
-REVOKE EXECUTE ON FUNCTION regen_person_floruit(bigint), regen_familie_partnere(bigint), trg_regen_from_family_member(),
+REVOKE EXECUTE ON FUNCTION regen_person_floruit(bigint), regen_familie_partnere(bigint), regen_gruppens_familier(bigint), trg_regen_from_family_member(),
   trg_regen_from_person_offentlighed(), trg_regen_from_samme_som() FROM PUBLIC, anon, authenticated, service_role;
 
 -- Udledt-slægtsnavn-invalidation (spec §4.7): linje-medlemskab (person_external_id) og
@@ -10599,7 +10669,7 @@ END $$;
 -- Review 37 P11 (projektejeren 2026-11-22: én sletteknap, systemet vælger): hvorfor en person IKKE kan slettes, så det
 -- kan fortrydes. NULL = personen er offentlig (public.person_offentlig: afdød, ikke privat, ikke staged, ikke skjult af
 -- sin samme_som-gruppe), og den simple sletning (red_slet_person) er tilladt. Ellers årsagen i fast prioritet:
--- 'levende' (også NULL = ukendt) → 'privat' → 'staged' → 'samme_som_skjult'; 'findes_ikke' for et ukendt id og
+-- 'levende' (også NULL = ukendt) → 'privat' → 'staged' → 'samme_som_skjult' → 'nyligt_doed' (#909); 'findes_ikke' for et ukendt id og
 -- 'ukendt', hvis person_offentlig en dag får en regel, som listen her ikke kender (fail-closed: stadig afvist).
 -- Fælles for red_slet_person (afvisningen) og red_slet_person_preview (klientens valg af vej), så de ikke kan skilles.
 -- plpgsql, fordi person_offentlig først defineres i db-rls.sql. Kun ejeren kan kalde den.
@@ -10614,6 +10684,7 @@ BEGIN
   IF coalesce(v_privat, false) THEN RETURN 'privat'; END IF;
   IF coalesce(v_staged, false) THEN RETURN 'staged'; END IF;
   IF public.person_gruppe_skjult(p_person_id) THEN RETURN 'samme_som_skjult'; END IF;
+  IF private.person_nyligt_doed(p_person_id) THEN RETURN 'nyligt_doed'; END IF;
   RETURN 'ukendt';
 END $$;
 REVOKE ALL ON FUNCTION private.person_slet_aarsag(bigint) FROM PUBLIC, anon, authenticated, service_role;
@@ -28670,11 +28741,11 @@ REVOKE ALL ON FUNCTION private.person_purge_inventar(), private.person_purge_und
 -- (projektejeren 2026-11-20): en relation direkte mellem et medie og en bevaret familie består med sin historik, og
 -- mediet låses (NY-E), så redaktionen kan finde og genfrigive det. Er P offentlig, er
 -- adfærden uændret. plpgsql (sen binding), fordi public.person_offentlig først oprettes i db-rls.sql; reglen findes
--- dermed ét sted. En person, der ikke (længere) findes, er ikke »ikke-offentlig« her: EFTER-planen udvider sig aldrig.
+-- dermed ét sted. En nyligt død (#909) regnes her som offentlig: grundreglen, ikke person_offentlig. En person, der ikke (længere) findes, er ikke »ikke-offentlig« her: EFTER-planen udvider sig aldrig.
 CREATE OR REPLACE FUNCTION private.person_purge_ikke_offentlig(p_person_id bigint)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $purge_ikke_offentlig$
 BEGIN
-  RETURN EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id) AND NOT public.person_offentlig(p_person_id);
+  RETURN EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id) AND NOT private.person_grundregel(p_person_id);
 END
 $purge_ikke_offentlig$;
 -- Familierne, hvis indhold slettes ud over Fam_del's (Fam_ind). Fra levende medlemskaber; plan, historiklukning,
@@ -35676,7 +35747,7 @@ BEGIN
           v_person_id:=(v_d->>'person_id')::bigint;
           -- Stabilisér den offentlige person mod samtidig purge; importens egen person er ikke en kort_samme-person (som i identity_rule).
           PERFORM 1 FROM public.person WHERE id=v_person_id FOR SHARE;
-          IF NOT FOUND OR NOT public.person_offentlig(v_person_id)
+          IF NOT FOUND OR NOT private.person_grundregel(v_person_id)
              OR EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='person' AND w.op='INSERT'
                          AND w.pk=jsonb_build_object('id',v_person_id)) THEN
             RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
@@ -35901,7 +35972,7 @@ BEGIN
       IF v_person_id IS NOT NULL THEN
         -- Læs den offentlige person og stabilisér referencen mod samtidig purge.
         PERFORM 1 FROM public.person WHERE id=v_person_id FOR SHARE;
-        IF NOT FOUND OR NOT public.person_offentlig(v_person_id) THEN
+        IF NOT FOUND OR NOT private.person_grundregel(v_person_id) THEN
           RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
         END IF;
       END IF;
@@ -36039,7 +36110,7 @@ BEGIN
   IF v_int.decision_evidence->>'family_id' IS DISTINCT FROM p_family_id::text THEN
     RAISE EXCEPTION 'UDSKUDT_FORTOLKNING_FORKERT_FAMILIE';
   END IF;
-  IF NOT public.person_offentlig(p_person_id) THEN
+  IF NOT private.person_grundregel(p_person_id) THEN
     -- Skjult i forvejen: kalderen skriver rækken selv, men kun for en person, importen selv har oprettet.
     PERFORM private.kraev_egen_person(v_import,p_person_id);
     RETURN false;
@@ -36104,7 +36175,7 @@ BEGIN
   FOR r IN SELECT u.* FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status='forberedt'
             ORDER BY u.family_id,u.person_id,u.id LOOP
     IF private.creation_import_after_sha('person',jsonb_build_object('id',r.person_id)) IS DISTINCT FROM r.person_sha256
-       OR NOT public.person_offentlig(r.person_id)
+       OR NOT private.person_grundregel(r.person_id)
        OR NOT EXISTS (SELECT 1 FROM public.family WHERE id=r.family_id)
        OR EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=r.family_id AND m.person_id=r.person_id)
        OR NOT EXISTS (SELECT 1 FROM private.interpretation_current c
@@ -36784,7 +36855,7 @@ BEGIN
   ELSE
     -- kort_samme: en offentlig person, ikke importens egen, og den, afgørelsen udpeger.
     IF v_disp.person_id IS DISTINCT FROM p_canonical_person_id OR p_evidence->>'noegle' IS DISTINCT FROM v_persona.persona_key
-       OR NOT public.person_offentlig(p_canonical_person_id)
+       OR NOT private.person_grundregel(p_canonical_person_id)
        OR EXISTS (SELECT 1 FROM private.creation_import_write w
                    WHERE w.import_id=v_import.id AND w.tabel='person' AND w.op='INSERT'
                      AND w.pk=jsonb_build_object('id',p_canonical_person_id)) THEN
@@ -38753,7 +38824,7 @@ BEGIN
       IF EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import.id AND w.tabel='person' AND w.op='INSERT'
                     AND w.pk=jsonb_build_object('id',v_aeg_person)) THEN
         v_aeg_egen:=true; v_alle:=v_alle||v_aeg_person;
-      ELSIF NOT public.person_offentlig(v_aeg_person) THEN
+      ELSIF NOT private.person_grundregel(v_aeg_person) THEN
         PERFORM private.kraev_egen_person(v_import.id,v_aeg_person);   -- skjult prod-person: IMPORT_PERSON_FREMMED
       END IF;
     END IF;
@@ -39056,7 +39127,7 @@ BEGIN
   IF NOT v_har_aeg AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_aeg_person) THEN
     RAISE EXCEPTION 'FAMILY_MARRIAGE_AFVIGER';
   END IF;
-  IF NOT v_har_aeg AND NOT public.person_offentlig(v_aeg_person) THEN
+  IF NOT v_har_aeg AND NOT private.person_grundregel(v_aeg_person) THEN
     PERFORM private.kraev_egen_person(v_import.id,v_aeg_person);       -- skjult prod-person: IMPORT_PERSON_FREMMED
   END IF;
 
