@@ -468,6 +468,17 @@ def test_kommandoen_et_forkert_felt_giver_en_kode_og_ingen_tekst(tmp_path):
     assert r.returncode == 2 and json.loads(r.stderr)["fejl"] == "TILLAEG_ARK_UGYLDIGT" and "Zimbel" not in r.stderr
 
 
+@pytest.mark.parametrize("fejl", [KeyError, TypeError, AttributeError, IndexError, ValueError, OverflowError, RecursionError])
+def test_kommandoen_sidste_udvej_viser_kun_fejlens_art(tmp_path, capsys, monkeypatch, fejl):
+    def byg(*_):
+        raise fejl(HEMMELIGT)
+    monkeypatch.setattr(tp, "byg", byg)
+    (tmp_path / "a").write_text("{}")
+    assert tp.cli(["--tillaeg", str(tmp_path / "a"), "--forslag", str(tmp_path / "a"), "--ud-mappe", str(tmp_path / "ud")]) == 2
+    ud = capsys.readouterr()
+    assert json.loads(ud.err) == {"fejl": "TILLAEG_ARK_UGYLDIGT", "besked": f"et felt har forkert form ({fejl.__name__})"} and not ud.out
+
+
 def test_sql_filens_navne_er_programmets():
     sql = (HER / "tillaeg_forslag.sql").read_text(encoding="utf-8")
     assert f"'{tp.FORSLAG_VERSION}'" in sql
