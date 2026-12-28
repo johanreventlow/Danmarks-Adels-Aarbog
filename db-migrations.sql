@@ -92735,6 +92735,19 @@ BEGIN
 END
 $bogtekst_laasemaengde$;
 
+-- Er importen begyndt, men hverken udgivet eller fortrudt? En forberedt import tæller først, når den har en batch. Et tillæg er enten helt udgivet eller helt
+-- fortrudt, så efter en genåbning tæller kun batches i den nye kørsel (#883); en almindelig import kan gemmes halv og tæller med alle sine batches. En eneste
+-- profil med nøglen tillaeg er nok, som i private.bogtekst_personaer. Sletningen spørger, når den har låst importens række, så ingen ny batch kan komme til imens.
+CREATE OR REPLACE FUNCTION private.bogtekst_import_aaben(p_import_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_import_aaben$
+BEGIN
+  RETURN EXISTS (SELECT 1 FROM private.creation_import i WHERE i.id=p_import_id AND (i.status IN ('delvist skrevet','skrevet','skjult igen')
+    OR i.status='forberedt' AND EXISTS (SELECT 1 FROM private.creation_import_batch b WHERE b.import_id=i.id AND (b.koersel=i.koersel
+      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(i.profiles) p JOIN private.reimport_writer_profile w ON w.source_id=i.source_id
+        AND w.profile_id=p->>'profile_id' AND w.profile_sha256=p->>'profile_sha256' WHERE w.writer_config ? 'tillaeg')))));
+END
+$bogtekst_import_aaben$;
+
 CREATE OR REPLACE FUNCTION public.red_create_import(p_import_key text,p_source_id bigint,p_profiles jsonb)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE v_actor uuid; v_norm jsonb; v_sha text; v_row private.creation_import%ROWTYPE; v_id uuid;

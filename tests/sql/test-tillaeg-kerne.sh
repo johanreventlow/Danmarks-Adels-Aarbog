@@ -72,7 +72,7 @@ grep -E '^VARIGHED vielse: [0-9.]+ s$' "$tmp/gruppe.log" || fail "gruppen vielse
 r="${name}_r"
 opret "$r"; byg "$r"
 gruppe_ok "$r" fortryd
-grep -E '^OK tillaeg-kerne: fortryd \(17\)$' "$tmp/gruppe.log" || fail "gruppen fortryd nåede ikke til enden"
+grep -E '^OK tillaeg-kerne: fortryd \(18\)$' "$tmp/gruppe.log" || fail "gruppen fortryd nåede ikke til enden"
 [ "$(grep -cE '^VARIGHED fortryd, (prøvekørsel|endelig): [0-9.]+ s$' "$tmp/gruppe.log")" = 2 ] || fail "gruppen fortryd målte ikke begge kørsler"
 grep -E '^VARIGHED fortryd' "$tmp/gruppe.log"
 echo "OK test-tillaeg-kerne"

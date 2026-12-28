@@ -57,7 +57,7 @@ faelles = {"private.check_import_regel", "private.decide_source_persona_identity
            "private.assertion_binding_current", "private.person_purge_plan_fra_historik", "private.person_purge_tilladt", "private.bogtekst_element_noegler", "private.creation_import_tabelklasse",
            "private.creation_import_projektion", "private.family_event_binding_ok",
            "private.import_fortryd_beregn", "private.import_fortryd_slet_tabel",
-           "private.person_purge_preview_fra_plan", "public.red_slet_person_helt_preview", "private.person_purge_laasemaengder", "private.bogtekst_kontrol", "private.bogtekst_laasemaengde",
+           "private.person_purge_preview_fra_plan", "public.red_slet_person_helt_preview", "private.person_purge_laasemaengder", "private.bogtekst_kontrol", "private.bogtekst_laasemaengde", "private.bogtekst_import_aaben",
            "public.red_create_import", "public.red_genaabn_import"}
 mangler = {navn for navn in faelles if not any(f.signatur.startswith(navn + "(") for f in blok.values())}
 if mangler:
@@ -169,7 +169,7 @@ out=$(q "${name}_tv" -v gruppe=vielse -f tests/sql/test-tillaeg-kerne.sql 2>&1) 
   grep -qx 'OK tillaeg-kerne: vielse (9)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "vielsesgruppen er rød på den opgraderede base"; }
 createdb -T "$dbp" "${name}_tr"
 out=$(q "${name}_tr" -v gruppe=fortryd -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
-  grep -qx 'OK tillaeg-kerne: fortryd (17)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "fortrydelsesgruppen er rød på den opgraderede base"; }
+  grep -qx 'OK tillaeg-kerne: fortryd (18)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "fortrydelsesgruppen er rød på den opgraderede base"; }
 createdb -T "$dbp" "$dbk"
 for fil in db-migrations.sql db-rls.sql; do laes_ind "$dbk" "$fil"; done
 paritet "$tmp/frisk.kat" "$dbk" "hele migrationen oven på blokken afviger fra en frisk base"

@@ -1020,11 +1020,11 @@ Både prøvekørslen og den endelige fortrydelse begynder i hver sin friske READ
 før autorisation, skjul og skrivning. Programmet prøver igen på `55P03` efter fuld rollback. Fortrydelse med
 relationer kræver, at relationen er omfattet af grundlagssummen. Senere relationstrin udvider deres egen gren.
 
-**Rammer i prod:** ingen ny tabel og ingen ændring af rækkefølgen i `import_fortryd_raekkefoelge()`. Blokken `tillaeg-kerne` erstatter ni fælles funktioner:
+**Rammer i prod:** ingen ny tabel og ingen ændring af rækkefølgen i `import_fortryd_raekkefoelge()`. Blokken `tillaeg-kerne` erstatter ti fælles funktioner:
 fortrydelsens `import_fortryd_beregn` og `import_fortryd_slet_tabel`, importens `red_create_import` og `red_genaabn_import` og sletningens
-`bogtekst_kontrol`, `bogtekst_laasemaengde`, `person_purge_preview_fra_plan`, `person_purge_laasemaengder` og `red_slet_person_helt_preview`. Den får to nye
+`bogtekst_import_aaben`, `bogtekst_kontrol`, `bogtekst_laasemaengde`, `person_purge_preview_fra_plan`, `person_purge_laasemaengder` og `red_slet_person_helt_preview`. Den får to nye
 hjælpere, `private.tillaeg_kort_fortrudt` og `private.bogtekst_personaer` (se »Præciseret i bygningen«).
-**Tilbage:** de ni funktioner som før blokken, derefter hjælperne væk (rækkefølgen står i opgave 12).
+**Tilbage:** de ti funktioner som før blokken, derefter hjælperne væk (rækkefølgen står i opgave 12).
 
 **Interfaces:** ingen nye til programmet. Et udgivet tillæg fortrydes i én transaktion: `red_tillaeg_laas(id,'fortryd',profiler,NULL,NULL,NULL)` → overgang `import_hide` →
 finalize → overgang `import_reverse` → finalize → optælling → `red_tillaeg_afslut`, som kræver `fortrudt`; skjul alene kan derfor ikke gemmes. **Et tillæg,
@@ -1043,7 +1043,7 @@ aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede
 - [x] Skriv `grundlag_skjul_genudgiv`: grundlaget kan skjules og udgives igen med tillægget oven på; tillæggets oplysninger følger med.
 - [x] Skriv `fortryd_grundlag`: efter fortrydelse af tillægget kan importen, der oprettede personerne, også fortrydes. Kortets `creation_import_disposition.person_id`
       fra det fortrudte tillæg spærrer ikke og nulstilles, lige før personen slettes. Et tillæg, der ikke er fortrudt, spærrer med `TILLAEG_FORTRYD_FOERST`.
-- [x] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (17)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
+- [x] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (18)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
 
 #### Præciseret i bygningen
 
@@ -1096,7 +1096,11 @@ og kontrollisten læser dens anden halvdel.
 - Den nyeste afgørelse gælder. Er personaen siden godkendt på en anden, afvist af et menneske eller koblet til en anden på et senere kort, dækkes teksten ikke.
   Posten står i stedet på kontrollisten som `rettet_uden_binding`, også hvis navnet ikke længere står i den. Et forslag uden afgørelse ændrer intet.
 - Ved `samme_som` følger kortet den person, det nævner, ligesom en identitet gør. Den anden profil skal slettes for sig.
-- Et genåbnet tillæg er en åben import, så »Slet helt« venter (`bogtekst_import_aaben`), til det er skrevet eller fortrudt igen.
+- Et genåbnet tillæg spærrer ikke for »Slet helt«, før den nye kørsel har fået en batch: et tillæg er enten helt udgivet eller helt fortrudt, så der er intet
+  halvt at vente på. Fra den første batch er importen åben (`bogtekst_import_aaben`), til den er udgivet eller fortrudt igen. En almindelig import kan gemmes
+  halv og er åben, så snart den er genåbnet og har kørt før. Sletning og udgivelse tager den samme ydre importlås først, så den ene venter på den anden:
+  kommer udgivelsen først, afvises sletningen med `PURGE_PREVIEW_AENDRET`; kommer sletningen først, afvises det gamle ark med `TILLAEG_MAAL_UGYLDIG`.
+- Efter sletningen kan det gamle ark ikke bruges. Vejen til et nyt ark står under opgave 12's runbook-punkter.
 - Personaen bliver ikke afgjort `rejected` ved sletningen, for der er ingen identitet at afvise. Teksten er dækket og kan ikke læses ind igen.
 - En person uden tillægskort får nøjagtigt samme plan, låsemængde og sum som før.
 - **Kendt rest:** en fortrudt *almindelig* import har det samme hul. Den er ikke ændret her, for reglen er, at en almindelig imports kort intet må ændre.
@@ -1260,11 +1264,11 @@ kræver lokal socket og ryddede `PG*`.
       er lig det friske `schema.sql`. Prøv også, at `tillaeg-kerne` uden en af de to andre stopper med en forståelig fejl.
 - [ ] Skriv fortryd-filen, så opgave 10's fælles funktioner får deres kroppe fra lige før blokken tilbage, **før** hjælperne fjernes:
       `private.import_fortryd_beregn(uuid)`, `private.import_fortryd_slet_tabel(text)`, `public.red_create_import(text,bigint,jsonb)`,
-      `public.red_genaabn_import(uuid)`, `private.bogtekst_kontrol(bigint,uuid[],jsonb)`, `private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)`,
+      `public.red_genaabn_import(uuid)`, `private.bogtekst_import_aaben(uuid)`, `private.bogtekst_kontrol(bigint,uuid[],jsonb)`, `private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)`,
       `private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)`, `private.person_purge_laasemaengder(bigint)` og
       `public.red_slet_person_helt_preview(bigint)`. Derefter `DROP FUNCTION private.tillaeg_kort_fortrudt(uuid,integer)` og
       `private.bogtekst_personaer(bigint)`: verify læser de gamle summer, når de to er væk. De øvrige fælles funktioner står i
-      `tests/sql/test-tillaeg-kerne-upgrade.sh` (listen `faelles`). Er et tillæg skrevet, må sletningens fem funktioner ikke rulles tilbage: så findes bogens
+      `tests/sql/test-tillaeg-kerne-upgrade.sh` (listen `faelles`). Er et tillæg skrevet, må sletningens funktioner ikke rulles tilbage: så findes bogens
       tekst om en nulevende ikke længere efter en fortrydelse.
 - [ ] Skriv verify-enheden: triggere, klasser, rettigheder (kun `authenticated` på de fire `red_`-funktioner, intet til `anon`), art-listen, nul rækker i
       `tillaeg_udgivelse`, og for hvert udgivet tillæg: alle egne vielser og skilsmisser har `vaerdi_tekst` og `objekt_id` NULL og en `date_raw`, der er NULL
@@ -1287,6 +1291,14 @@ kræver lokal socket og ryddede `PG*`.
       holder redaktørerne ude.
 - [ ] Skriv i runbooken, hvad man gør ved en **fejlkobling**: fortryd tillægget først, og kør igen med et nyt ark. Retter en redaktør koblingen i Redaktion,
       har identiteten fået en ny version, og hele tillægget kan ikke længere fortrydes (`INDHOLD_AENDRET`), heller ikke når koblingen sættes tilbage.
+- [ ] Skriv i runbooken, hvad man gør, når en person i et fortrudt eller genåbnet tillæg er **slettet helt**. Det gamle ark kan ikke bruges:
+      `TILLAEG_MAAL_UGYLDIG` med `personer` i DETAIL, eller `IMPORT_SKREVET_DAEKNING_MANGLER`, hvis den slettede kun er taget ud af målet. Intet er skrevet.
+      Vejen til et nyt ark: 1) er tillægget fortrudt, så genåbn det (`red_genaabn_import`); er det allerede genåbnet, så gå videre. 2) Lav arket forfra med
+      `red_tillaeg_status`, uden den slettede i målets `personer` og i arkets `personer`. 3) Behold hendes forslag i målets `fortolkninger` og i arkets `antal`, og
+      giv hvert af dem en disposition med grunden `afvist`; bogens ord i dem er dækket (`█`). 4) Lad arket godkende igen, for dets sum er en anden, og udgiv det.
+      Er **alle** tillæggets personer slettet, er der intet at udgive. Det genåbnede tillæg kan blive stående og spærrer ikke for andre sletninger; vil man lukke
+      det, kan et ark, der kun har afvisninger, udgives. Et helt tomt mål afvises med `TILLAEG_MAAL_UGYLDIG`. Er den slettede med i et **udgivet** tillæg, kan
+      tillægget ikke længere fortrydes (se tabellen i opgave 10), og der skal intet nyt ark til.
 - [ ] Kør alle CI-jobs lokalt: `python3 tools/ci-lokalt/ci_lokalt.py`. Forventet: alle grønne, og de nye skridt findes i loggen, ikke »springer over«.
 - [ ] Commit: `test(import): tillægskernen ende til ende` og `chore(db): prod-værktøj til tillægskernen`. Åbn PR som draft med **[MERGE IKKE – prod-DDL
       først]** og »mobil: ikke relevant, fordi kernen ikke ændrer visningen«.
