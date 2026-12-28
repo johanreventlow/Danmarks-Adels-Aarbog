@@ -59,7 +59,7 @@ def _entydig(raekker: list, felt: str, hvad: str) -> dict:
 
 def _laes_ark(ark: object, data: object) -> None:
     krav(isinstance(ark, dict) and ark.get("schema_version") == ARK_VERSION and set(ark) - {"profiler"} == ARK_NOEGLER, "TILLAEG_ARK_UGYLDIGT", "arkets felter er forkerte")
-    krav(isinstance(data, dict) and data.get("schema_version") == FORSLAG_VERSION and set(data) == {"schema_version", "import", "regler", "forslag", "bindinger", "synlige"},
+    krav(isinstance(data, dict) and data.get("schema_version") == FORSLAG_VERSION and set(data) == {"schema_version", "import", "regler", "forslag", "koblede", "bindinger", "synlige"},
          "TILLAEG_FORSLAG_UGYLDIGE", "forslagsfilens felter er forkerte")
     krav((ark["import_id"], ark["import_key"]) == (data["import"]["id"], data["import"]["import_key"]), "TILLAEG_IMPORT_AFVIGER", "arket og forslagene hører til hver sin import")
     krav(set(ark["maal"]) == set(MAAL_ARTER), "TILLAEG_ARK_UGYLDIGT", "målets lister er forkerte")
@@ -132,6 +132,9 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
     krav(not mangler, "TILLAEG_DAEKNING", f"{len(mangler)} forslag er hverken skrevet eller udeladt, eller begge dele: {', '.join(mangler[:5])}")
     personer = {p["persona_key"]: p["person_id"] for p in ark["personer"]}
     krav(len(personer) == len(set(personer.values())) == len(ark["personer"]), "TILLAEG_ARK_UGYLDIGT", "samme person eller persona står to gange")
+    # En koblet persona, fx den anden part i grundlagets familiebinding, står i godkendelsen, men får intet persontrin: basen tager kun importens egne.
+    koblede = {k["persona_key"]: k["person_id"] for k in data["koblede"]}
+    krav(all(koblede.get(k, p) == p for k, p in personer.items()), "TILLAEG_PERSON_AFVIGER", "en persona på arkets liste er allerede koblet til en anden person")
     for n in sorted(skrives):
         f = forslag[n]
         krav(bim._sha(f["value"]) == f["value_sha256"], "TILLAEG_FORSLAG_AENDRET", f"{n}: værdien passer ikke til sin sum")
@@ -144,7 +147,7 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
     godkendelse = {"ark_sha256": ark_sha, "tilstand_sha256": ark["tilstand"]["samlet"], "afgoerelse_sha256": ark["afgoerelse_sha256"],
                    "antal": {p: antal[p] for p in data["import"]["praedikater"]}, "vielser_i_kilden": ark["vielser_i_kilden"],
                    "personer": sorted(ark["personer"], key=lambda p: p["persona_key"]), "dispositioner": sorted(ark["dispositioner"], key=lambda d: d["noegle"])}
-    return [("godkendelse", data["import"]["import_key"], godkendelse), *(("person", k, {"person_id": p}) for k, p in personer.items()),
+    return [("godkendelse", data["import"]["import_key"], godkendelse), *(("person", k, {"person_id": p}) for k, p in personer.items() if k not in koblede),
             *(("accept", n, {"version": forslag[n]["version"], "value_sha256": forslag[n]["value_sha256"]}) for n in skrives),
             *(("faktum", n, _faktum(r, forslag[n], data["regler"])) for n, r in fakta.items()), *(("vielse", n, _vielse(r, forslag[n], bindinger, personer)) for n, r in vielser.items())]
 

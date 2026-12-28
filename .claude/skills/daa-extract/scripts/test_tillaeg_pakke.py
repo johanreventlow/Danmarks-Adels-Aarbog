@@ -61,7 +61,7 @@ def _saet() -> tuple:
                        "profiler": [{"profile_id": "a", "profile_sha256": "a" * 64}, {"profile_id": "b", "profile_sha256": "e" * 64}],
                        "praedikater": ["event.divorce", "event.marriage", "person.birth", "person.byname", "person.occupation", "person.title"]},
             "regler": {p: {"regel": p.replace(".", "-") + "-v1", "dato": p in ("person.birth", "person.death")} for p in ("person.birth", "person.death", "person.occupation", "person.title")},
-            "forslag": forslag, "bindinger": [], "synlige": {"personer": [-2, -1], "par": [-12, -11], "familier": [-11]}}
+            "forslag": forslag, "koblede": [], "bindinger": [], "synlige": {"personer": [-2, -1], "par": [-12, -11], "familier": [-11]}}
     return ark, data
 
 
@@ -225,6 +225,7 @@ def _binding(ark, data):
     ark["personer"].append({"persona_key": "p-2", "person_id": -2})
     data["bindinger"] = [{"promotion_id": _n(700), "family_id": -11, "parter": [{"persona_id": _n(801), "persona_key": "p-1", "person_id": -1},
                                                                                 {"persona_id": _n(802), "persona_key": "p-2", "person_id": -2}]}]
+    data["koblede"] = [{"persona_key": "p-2", "person_id": -2}]
 
 
 def test_tillaeg_vielser_familiebindingen_naevner_den_anden_part():
@@ -232,10 +233,20 @@ def test_tillaeg_vielser_familiebindingen_naevner_den_anden_part():
     _binding(ark, data)
     manifester, _ = _byg(ark, data)
     assert _payload(manifester, f"tillaeg:vielse:{_n(6)}")["bevis"] == {"art": "familiebinding", "promotion_id": _n(700), "persona_id": _n(802)}
+    # Den anden part er grundlagets og allerede koblet: hun står i godkendelsen, men får intet persontrin, som basen ville afvise.
+    trin = [o["element_id"] for m in manifester for o in m["operations"]]
+    assert {"persona_key": "p-2", "person_id": -2} in _payload(manifester, next(t for t in trin if t.startswith("tillaeg:godkendelse:")))["personer"]
+    assert "tillaeg:person:p-1" in trin and "tillaeg:person:p-2" not in trin
     # Er bogpostens persona koblet af grundlaget, står hun ikke på arkets liste; så gælder basens egen kobling.
     ark["personer"] = [p for p in ark["personer"] if p["persona_key"] != "p-1"]
     data["forslag"][5]["person_id"] = -1
     _byg(ark, data)
+
+
+def test_tillaeg_vielser_en_persona_koblet_til_en_anden_person_stopper():
+    ark, data = _saet()
+    data["koblede"] = [{"persona_key": "p-1", "person_id": -9}]
+    assert _kode(ark, data).kode == "TILLAEG_PERSON_AFVIGER"
 
 
 @pytest.mark.parametrize("aendr,kode", [
@@ -255,7 +266,7 @@ def test_tillaeg_vielser_familiebindingen_naevner_den_anden_part():
     (lambda a, d: d["bindinger"][0]["parter"].append({"persona_id": _n(804), "persona_key": "p-4", "person_id": -1}) or a["vielser"][0]["bevis"].update(persona_id=_n(804)), "TILLAEG_VIELSE_FAMILIE"),
     (lambda a, d: d["bindinger"][0]["parter"][0].update(person_id=-9), "TILLAEG_VIELSE_FAMILIE"),
     (lambda a, d: a["personer"].pop(), "TILLAEG_VIELSE_FAMILIE"),
-    (lambda a, d: a["personer"][-1].update(person_id=-7), "TILLAEG_VIELSE_FAMILIE"),
+    (lambda a, d: a["personer"][-1].update(person_id=-7), "TILLAEG_PERSON_AFVIGER"),
 ])
 def test_tillaeg_vielser_et_manglende_eller_forkert_bevis_stopper_foer_pakken(aendr, kode):
     ark, data = _saet()

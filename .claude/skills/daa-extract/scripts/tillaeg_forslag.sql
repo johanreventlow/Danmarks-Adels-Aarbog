@@ -33,6 +33,10 @@ SELECT jsonb_build_object('schema_version','tillaeg-forslag-v1',
         JOIN private.source_observation o ON o.id=m.observation_id JOIN private.source_record_anchor_current a ON a.occurrence_id=o.occurrence_id AND a.decision_status='accepted'
         JOIN private.source_record r ON r.id=a.source_record_id AND r.source_id=i.source_id WHERE pm.persona_id=s.id AND pm.mention_role='primary'))
       ORDER BY v.interpretation_key),'[]') FROM forslag f JOIN private.interpretation v ON v.id=f.id JOIN private.source_persona s ON s.id=v.source_persona_id),
+  -- Kildens personaer, der allerede er koblet til en af arkets personer. De skal ikke kobles igen, og persontrinnet tager kun importens egne.
+  'koblede',(SELECT coalesce(jsonb_agg(jsonb_build_object('persona_key',s.persona_key,'person_id',n.canonical_person_id) ORDER BY s.persona_key COLLATE "C"),'[]')
+    FROM private.source_persona s JOIN private.source_persona_identity n ON n.source_persona_id=s.id AND n.decision_status='accepted'
+    WHERE s.source_id=i.source_id AND n.canonical_person_id IN (SELECT id FROM personer)),
   'bindinger',(SELECT coalesce(jsonb_agg(jsonb_build_object('promotion_id',id,'family_id',target_id,'parter',parter) ORDER BY id),'[]') FROM bindinger),
   'synlige',jsonb_build_object('personer',ARRAY(SELECT id FROM personer WHERE public.person_offentlig(id) ORDER BY 1),
     'par',ARRAY(SELECT id FROM familier WHERE private.family_par_offentligt(id) ORDER BY 1),

@@ -1169,6 +1169,9 @@ Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gan
   pakke bærer den.
 - **Vielsens bevis.** Begge slags bevis nævner den anden parts persona. Ved `familiebinding` skal bindingen være grundlagets egen på familien, personaen skal være den anden
   part i den, og hun eller han skal stå på arkets liste over personer. Ellers stopper `build_import_manifest.py` med `TILLAEG_VIELSE_FAMILIE`.
+- **En persona, der allerede er koblet, får intet persontrin**, men står stadig i godkendelsen. Den anden part i en familiebinding er grundlagets persona, og
+  persontrinnet tager kun importens egne (`TILLAEG_PERSONA_FREMMED`). Er hun koblet til en anden person end den på arket, stopper pakken med
+  `TILLAEG_PERSON_AFVIGER`. Hele turen med en familiebinding er kørt mod den samlede kerne (del 9's nye form); den er ikke en fast prøve endnu.
 - En hovedpersona uden nogen post stopper også (`hovedposter` ≠ 1), som på serveren.
 - **En prøvekørsel efterlader** kun brugte løbenumre (skrivelisten, `reimport_event`, faktum, påstand, konklusion og citation). Ingen rækker, heller ikke i `change_set` eller
   blandt autorisationerne.
