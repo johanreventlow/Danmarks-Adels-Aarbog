@@ -10,7 +10,7 @@ En tur er det, klienten sender, efter at serveren sidst har svaret: det er vente
 Regler (JSON-liste): {"naar": <regex mod sætningen>, "nr": <hvilken forekomst, standard 1>, "handling": ..., "sek": ..., "sql": ...}
   draeb_foer    serverens proces afbrydes, før sætningen sendes
   tab_svar      sætningen udføres, men svaret når aldrig klienten: begge forbindelser lukkes
-  sov           sætningen venter `sek` sekunder
+  sov           sætningen venter `sek` sekunder, og klienten hører heller intet fra serveren imens
   sql           `sql` køres i en anden forbindelse, før sætningen sendes; {pid} er programmets forbindelse. Svaret står i `svar`, fejl i `fejl`
   ret           `fra` skiftes ud med `til` i en enkel sætning (fx en kortere tidsgrænse, end programmet beder om)
   sent          klienten mister forbindelsen med det samme, men serveren får først sætningen efter `sek` sekunder og udfører den så
@@ -93,10 +93,11 @@ class Forbindelse:
     def __init__(self, proxy: Proxy, klient: socket.socket, server: socket.socket, nr: int):
         self.p, self.klient, self.server, self.nr = proxy, klient, server, nr
         self.pid, self.svaret, self.hold, self.klar, self.sidste = None, True, False, threading.Event(), None
+        self.vaagen, self.traad = threading.Lock(), None
 
     def koer(self):
-        t = threading.Thread(target=self._fra_server, daemon=True)
-        t.start()
+        self.traad = threading.Thread(target=self._fra_server, daemon=True)
+        self.traad.start()
         try:
             self._fra_klient()
         except OSError:
@@ -143,7 +144,12 @@ class Forbindelse:
                 regel = self.p.find_regel(tekst)
             handling = regel and regel["handling"]
             if handling == "sov":
-                time.sleep(regel["sek"])
+                # Klienten sover: heller ikke serverens farvel når frem imens. Har serveren lukket, får klienten beskeden bagefter, og kaldet sendes ikke.
+                with self.vaagen:
+                    time.sleep(regel["sek"])
+                self.traad.join(1)
+                if not self.traad.is_alive():
+                    return
             elif handling == "sql":
                 r = self.p.psql(regel["sql"].replace("{pid}", str(self.pid)))
                 (self.p.fejl if r.returncode else self.p.svar).append(r.stderr if r.returncode else r.stdout.strip())
@@ -189,10 +195,12 @@ class Forbindelse:
                     if hoved[:1] == b"Z":
                         self.klar.set()
                     continue
-                self.klient.sendall(hoved + krop)
+                with self.vaagen:
+                    self.klient.sendall(hoved + krop)
         except OSError:
             self.klar.set()
-            self._luk()
+            with self.vaagen:
+                self._luk()
 
 
 if __name__ == "__main__":
