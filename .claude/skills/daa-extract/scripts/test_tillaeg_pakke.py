@@ -465,6 +465,18 @@ def test_tillaeg_vielser_familiebindingen_naevner_den_anden_part():
     _byg(ark, data)
 
 
+def test_tillaeg_vielser_en_part_kan_ikke_vaere_sin_egen_aegtefaelle_gennem_en_anden_persona():
+    ark, data = _saet()
+    _binding(ark, data)
+    data["bindinger"][0]["parter"][1]["person_id"] = -1
+    # p-1 er koblet i forvejen og står derfor ikke på listen; dér ville samme person to gange blive afvist.
+    ark["personer"] = [p for p in ark["personer"] if p["persona_key"] == "p-3"] + [{"persona_key": "p-2", "person_id": -1}]
+    for f in data["forslag"]:
+        f["person_id"] = -1 if f["persona_key"] in ("p-1", "p-2") else f["person_id"]
+    data["personaer"][0]["person_id"] = data["personaer"][1]["person_id"] = -1
+    assert _kode(ark, data).kode == "TILLAEG_VIELSE_FAMILIE"
+
+
 def test_tillaeg_vielser_en_binding_der_ikke_gaelder_stopper_kun_de_vielser_der_bruger_den():
     ark, data = _saet()
     _binding(ark, data)
