@@ -26,8 +26,14 @@ SELECT jsonb_build_object('schema_version','tillaeg-forslag-v1',
     'praedikater',(SELECT jsonb_agg(p ORDER BY p COLLATE "C") FROM jsonb_array_elements_text(i.config->'praedikater') p),
     'overgange',(SELECT count(*) FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id JOIN private.reimport_authorization a ON a.id=b.authorization_id
       WHERE c.import_id=i.id AND a.expected_counts ?| ARRAY['import_activate','import_hide','import_reverse'])),
-  'regler',(SELECT coalesce(jsonb_object_agg(r.predicate,jsonb_build_object('regel',r.rule_key,'dato',r.value_kind='date_raw')),'{}') FROM private.interpretation_promotion_rule_current r
+  'regler',(SELECT coalesce(jsonb_object_agg(r.predicate,jsonb_build_object('regel',r.rule_key,'dato',r.value_kind='date_raw','faktatype',r.expected_fact_type,
+      -- Kun af disse slags må en person få flere fakta.
+      'flere',EXISTS (SELECT 1 FROM private.tillaeg_fakta_flere() x WHERE x.faktatype=r.expected_fact_type))),'{}') FROM private.interpretation_promotion_rule_current r
     WHERE r.status='active' AND r.rule_mode='text_assertion' AND r.target_type='assertion'),
+  'grunde',(SELECT jsonb_agg(g.grund ORDER BY g.grund COLLATE "C") FROM private.tillaeg_grunde() g),
+  -- Alle kildens personaer og den person, hver af dem er koblet til; null, når ingen er godkendt. En koblet persona skal ikke kobles igen.
+  'personaer',(SELECT coalesce(jsonb_agg(jsonb_build_object('persona_key',s.persona_key,'persona_id',s.id,'person_id',n.canonical_person_id) ORDER BY s.persona_key COLLATE "C"),'[]')
+    FROM private.source_persona s LEFT JOIN private.source_persona_identity n ON n.source_persona_id=s.id AND n.decision_status='accepted' WHERE s.source_id=i.source_id),
   'forslag',(SELECT coalesce(jsonb_agg(jsonb_build_object('noegle',v.interpretation_key,'version',v.version,'praedikat',v.predicate,'value',v.value,
       'value_sha256',private.reimport_canonical_json_sha256(v.value),'persona_key',s.persona_key,'persona_id',s.id,
       'person_id',(SELECT n.canonical_person_id FROM private.source_persona_identity n WHERE n.source_persona_id=s.id AND n.decision_status='accepted'),
@@ -36,10 +42,6 @@ SELECT jsonb_build_object('schema_version','tillaeg-forslag-v1',
         JOIN private.source_observation o ON o.id=m.observation_id JOIN private.source_record_anchor_current a ON a.occurrence_id=o.occurrence_id AND a.decision_status='accepted'
         JOIN private.source_record r ON r.id=a.source_record_id AND r.source_id=i.source_id WHERE pm.persona_id=s.id AND pm.mention_role='primary'))
       ORDER BY v.interpretation_key),'[]') FROM forslag f JOIN private.interpretation v ON v.id=f.id JOIN private.source_persona s ON s.id=v.source_persona_id),
-  -- Kildens personaer, der allerede er koblet til en af arkets personer. De skal ikke kobles igen, og persontrinnet tager kun importens egne.
-  'koblede',(SELECT coalesce(jsonb_agg(jsonb_build_object('persona_key',s.persona_key,'person_id',n.canonical_person_id) ORDER BY s.persona_key COLLATE "C"),'[]')
-    FROM private.source_persona s JOIN private.source_persona_identity n ON n.source_persona_id=s.id AND n.decision_status='accepted'
-    WHERE s.source_id=i.source_id AND n.canonical_person_id IN (SELECT id FROM personer)),
   'bindinger',(SELECT coalesce(jsonb_agg(jsonb_build_object('promotion_id',id,'family_id',target_id,'parter',parter) ORDER BY id),'[]') FROM bindinger),
   'synlige',jsonb_build_object('personer',ARRAY(SELECT id FROM personer WHERE public.person_offentlig(id) ORDER BY 1),
     'par',ARRAY(SELECT id FROM familier WHERE private.family_par_offentligt(id) ORDER BY 1),

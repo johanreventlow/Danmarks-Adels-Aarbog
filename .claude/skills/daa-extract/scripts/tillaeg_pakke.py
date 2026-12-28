@@ -33,6 +33,8 @@ UDSNIT_NOEGLER = DATO_NOEGLER | {"char_from", "char_to"}
 UUID = re.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SHA = re.compile("[0-9a-f]{64}")
 DATOREGEL = "datolaesning-v1"
+INT4 = 2**31 - 1
+MAAL_MAKS = 5000
 MAAL_ARTER = ("personer", "familier", "godser", "organisationer", "steder", "fortolkninger")
 #: Så mange elementer står der højst i et manifest. Serveren læser hele manifestets liste for hvert element, og hvert manifest koster nogle kald til basen.
 #: Målt med 800 oplysninger (planens opgave 11a): 100, 200 og 400 tager lige lang tid i basen, og 800 tager længere; 400 giver færrest kald af dem.
@@ -89,13 +91,14 @@ ARK_FORM = {
 FORSLAG_FORM = {
     "forslag": {"noegle": _uuid, "version": _id, "praedikat": _tekst, "value": lambda v: isinstance(v, (str, dict)), "value_sha256": _sum, "persona_key": _tekst, "persona_id": _uuid,
                 "person_id": _maaske(_id), "hovedposter": lambda v: _id(v) and v >= 0},
-    "koblede": {"persona_key": _tekst, "person_id": _id},
+    "personaer": {"persona_key": _tekst, "persona_id": _uuid, "person_id": _maaske(_id)},
     "bindinger": {"promotion_id": _uuid, "family_id": _id, "parter": lambda v: _raekker(v, {"persona_id": _uuid, "persona_key": _tekst, "person_id": _id})},
 }
 IMPORT_FORM = {"id": _uuid, "import_key": _tekst, "status": _tekst, "koersel": _id, "source_id": _id, "overgange": _id, "ark_sha256": _maaske(_sum),
                "profiler": lambda v: _liste(v, lambda p: isinstance(p, dict) and _tekst(p.get("profile_id")) and _sum(p.get("profile_sha256"))) and len(v) > 0,
                "praedikater": lambda v: _liste(v, _tekst)}
-FORSLAG_NOEGLER = {"schema_version", "import", "regler", "forslag", "koblede", "bindinger", "synlige"}
+REGEL_FORM = {"regel": _tekst, "dato": lambda v: isinstance(v, bool), "faktatype": _tekst, "flere": lambda v: isinstance(v, bool)}
+FORSLAG_NOEGLER = {"schema_version", "import", "regler", "grunde", "personaer", "forslag", "bindinger", "synlige"}
 #: Det, en fortrydelse bruger: overgangene af importen og den ventede ændring af arkets linjer og målenes synlighed.
 FORTRYD_ARK = {"schema_version", "import_id", "import_key", "maal", "fakta", "vielser"}
 FORTRYD_DATA = {"schema_version", "import", "forslag", "synlige"}
@@ -150,11 +153,14 @@ def _laes_ark(ark: object, data: object, formaal: str) -> None:
          "TILLAEG_ARK_UGYLDIGT", "profiler: ukendt trin eller forkert navn")
     if fortryd:
         return
-    krav(isinstance(data["regler"], dict) and all(isinstance(r, dict) and set(r) == {"regel", "dato"} and _tekst(r["regel"]) and isinstance(r["dato"], bool) for r in data["regler"].values()),
-         "TILLAEG_FORSLAG_UGYLDIGE", "regler: forkerte felter eller værdier")
+    krav(isinstance(data["regler"], dict) and all(_har_form(r, REGEL_FORM) for r in data["regler"].values()) and _liste(data["grunde"], _tekst),
+         "TILLAEG_FORSLAG_UGYLDIGE", "regler eller grunde: forkerte felter eller værdier")
+    for art, liste in maal.items():
+        krav(len(liste) <= MAAL_MAKS and all(a < b for a, b in zip(liste, liste[1:])), "TILLAEG_MAAL_UGYLDIG", f"{art}: højst {MAAL_MAKS}, sorteret og uden gentagelser")
     tilstand = ark["tilstand"]
     krav(isinstance(tilstand, dict) and set(tilstand) == {"samlet", "dele"} and _sum(tilstand["samlet"]) and isinstance(tilstand["dele"], dict)
-         and all(_sum(v) for v in tilstand["dele"].values()) and _sum(ark["afgoerelse_sha256"]) and _maaske(_id)(ark["vielser_i_kilden"]),
+         and all(_sum(v) for v in tilstand["dele"].values()) and _sum(ark["afgoerelse_sha256"])
+         and _maaske(lambda v: type(v) is int and 0 <= v <= INT4)(ark["vielser_i_kilden"]),
          "TILLAEG_ARK_UGYLDIGT", "tilstand, afgoerelse_sha256 eller vielser_i_kilden har en forkert form")
 
 
@@ -177,37 +183,45 @@ def _faktum(r: dict, f: dict, regler: dict) -> dict:
     krav((r["dato"] is not None) == regel["dato"] and (r["dato"] is None or set(r["dato"]) == DATO_NOEGLER), "TILLAEG_DATO_UGYLDIG", f"{n}: datoens felter er forkerte")
     krav(isinstance(f["value"], str), "TILLAEG_FORSLAG_UGYLDIGE", f"{n}: værdien er ikke tekst")
     dato = _dato(n, f["value"], r["dato"]) if regel["dato"] else dict.fromkeys(sorted(DATO_NOEGLER | {"date_regel"}))
+    krav((r["fact_id"] is None) == (r["udfald"] == "nyt"), "TILLAEG_FAKTUM_PAYLOAD_UGYLDIG", f"{n}: et nyt faktum har intet fact_id, og en påstand skal have et")
     return {"person_id": r["person_id"], "rule": regel["regel"], "udfald": r["udfald"], "fact_id": r["fact_id"], "maa_aendre_visning": r["maa_aendre_visning"], **dato}
 
 
-def _bevis(r: dict, f: dict, bindinger: dict, personer: dict) -> dict:
+def _bevis(r: dict, f: dict, bindinger: dict, personer: dict, kobling: dict, maal: dict) -> dict:
     """Beviset for den anden part. Uden hans eller hendes persona i pakken bliver vielsens dato liggende, når den part slettes helt."""
     n, b = r["noegle"], r["bevis"]
     felter = {"persona": {"art", "persona_id"}, "familiebinding": {"art", "promotion_id", "persona_id"}}.get(b.get("art") if isinstance(b, dict) else None)
     krav(felter is not None and set(b) == felter and all(isinstance(b[k], str) and UUID.fullmatch(b[k]) for k in felter - {"art"}),
          "TILLAEG_ARK_UGYLDIGT", f"{n}: vielsens bevis har forkerte felter")
     krav(b["persona_id"] != f["persona_id"], "TILLAEG_VIELSE_FAMILIE", f"{n}: beviset nævner bogpostens egen persona og ikke den anden part")
+    egen = personer.get(f["persona_key"], f["person_id"])
     if b["art"] == "familiebinding":
         binding = bindinger.get(b["promotion_id"])
         krav(binding is not None and binding["family_id"] == r["family_id"], "TILLAEG_VIELSE_FAMILIE", f"{n}: bindingen er ikke grundlagets egen på familien")
-        egen = personer.get(f["persona_key"], f["person_id"])
         parter = {p["persona_id"]: p for p in binding["parter"]}
         anden = parter.get(b["persona_id"])
         krav(egen in [p["person_id"] for p in parter.values()] and anden is not None and anden["person_id"] != egen,
              "TILLAEG_VIELSE_FAMILIE", f"{n}: beviset nævner ikke den anden part i bindingen")
         krav(personer.get(anden["persona_key"]) == anden["person_id"], "TILLAEG_VIELSE_FAMILIE", f"{n}: den anden parts persona står ikke på godkendelsens liste over personer")
+        part = anden["person_id"]
+    else:
+        part = kobling.get(b["persona_id"])
+        krav(part not in (None, egen), "TILLAEG_VIELSE_FAMILIE", f"{n}: beviset nævner ingen kendt persona, der er koblet til den anden part")
+    krav(part in maal["personer"], "TILLAEG_UDEN_FOR_MAAL", f"{n}: den anden part står ikke i målet")
     return b
 
 
-def _vielse(r: dict, f: dict, bindinger: dict, personer: dict) -> dict:
+def _vielse(r: dict, f: dict, bindinger: dict, personer: dict, kobling: dict, maal: dict) -> dict:
     n, d = r["noegle"], r["dato"]
+    krav((d, r["sted_id"]) != (None, None), "TILLAEG_VIELSE_TOM", f"{n}: hverken dato eller sted")
+    krav(r["sted_id"] is None or r["sted_id"] in maal["steder"], "TILLAEG_STED_UKENDT", f"{n}: stedet står ikke i målet")
     if d is not None:
         raa = f["value"].get("raw") if isinstance(f["value"], dict) else None
         krav(isinstance(raa, str), "TILLAEG_FORSLAG_UGYLDIGE", f"{n}: vielsens eller skilsmissens værdi har ingen tekst")
         krav(set(d) == UDSNIT_NOEGLER and all(type(d[k]) is int for k in ("char_from", "char_to")) and 0 <= d["char_from"] < d["char_to"] <= len(raa),
              "TILLAEG_DATO_UGYLDIG", f"{n}: datoens udsnit er forkert")
         d = {"char_from": d["char_from"], "char_to": d["char_to"], **_dato(n, raa[d["char_from"]:d["char_to"]], d)}
-    return {"family_id": r["family_id"], "bevis": _bevis(r, f, bindinger, personer), "dato": d, "sted_id": r["sted_id"]}
+    return {"family_id": r["family_id"], "bevis": _bevis(r, f, bindinger, personer, kobling, maal), "dato": d, "sted_id": r["sted_id"]}
 
 
 def _trin(ark: dict, data: dict, ark_sha: str) -> list:
@@ -221,17 +235,34 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
     krav(all(n in fulde and fulde[n]["praedikat"] == d["praedikat"] for n, d in udeladt.items()), "TILLAEG_FORSLAG_FREMMED", "en udeladelse passer ikke til et forslag i importen")
     mangler = sorted(n for k, f in fulde.items() for n in [f["noegle"]] if (k in udeladt) == (n in skrives))
     krav(not mangler, "TILLAEG_DAEKNING", f"{len(mangler)} forslag er hverken skrevet eller udeladt, eller begge dele: {', '.join(mangler[:5])}")
+    grund = next((n for n, d in udeladt.items() if d["grund"] not in data["grunde"]), None)
+    krav(grund is None, "TILLAEG_DISPOSITION_UGYLDIG", f"{grund}: grunden er ikke en af serverens")
     personer = {p["persona_key"]: p["person_id"] for p in ark["personer"]}
     krav(len(personer) == len(set(personer.values())) == len(ark["personer"]), "TILLAEG_ARK_UGYLDIGT", "samme person eller persona står to gange")
     # En koblet persona, fx den anden part i grundlagets familiebinding, står i godkendelsen, men får intet persontrin: basen tager kun importens egne.
-    koblede = {k["persona_key"]: k["person_id"] for k in data["koblede"]}
+    koblede = {k["persona_key"]: k["person_id"] for k in data["personaer"] if k["person_id"] is not None}
+    krav(set(personer) <= {k["persona_key"] for k in data["personaer"]}, "TILLAEG_NOEGLE_UKENDT", "en persona på arkets liste findes ikke i kilden")
     krav(all(koblede.get(k, p) == p for k, p in personer.items()), "TILLAEG_PERSON_AFVIGER", "en persona på arkets liste er allerede koblet til en anden person")
+    # Hvem hver persona er, når persontrinnene er gået: den, der er koblet i forvejen, eller den, arket nævner.
+    kobling = {k["persona_id"]: personer.get(k["persona_key"], k["person_id"]) for k in data["personaer"]}
+    maal = {art: set(liste) for art, liste in ark["maal"].items()}
+    krav(set(personer.values()) <= maal["personer"], "TILLAEG_UDEN_FOR_MAAL", "en person på arkets liste står ikke i målet")
+    nye: dict = {}
     for n in sorted(skrives):
         f = forslag[n]
+        egen = personer.get(f["persona_key"], f["person_id"])
         krav(bim._sha(f["value"]) == f["value_sha256"], "TILLAEG_FORSLAG_AENDRET", f"{n}: værdien passer ikke til sin sum")
         krav(f["hovedposter"] == 1, "TILLAEG_FORSLAG_FREMMED", f"{n}: bogpostens person har hovedomtaler i {f['hovedposter']} poster")
         krav(f["praedikat"].startswith("event.") == (n in vielser), "TILLAEG_PRAEDIKAT_UKENDT", f"{n}: står på den forkerte liste i arket")
-        krav(n in vielser or personer.get(f["persona_key"], fakta[n]["person_id"]) == fakta[n]["person_id"], "TILLAEG_PERSON_AFVIGER", f"{n}: arkets to lister nævner hver sin person")
+        krav(egen is not None, "TILLAEG_PERSON_AFVIGER", f"{n}: bogpostens persona står ikke på arkets liste og er ikke koblet i forvejen")
+        krav(n in vielser or egen == fakta[n]["person_id"], "TILLAEG_PERSON_AFVIGER", f"{n}: arkets to lister nævner hver sin person")
+        krav(n in maal["fortolkninger"] and egen in maal["personer"] and (n in fakta or vielser[n]["family_id"] in maal["familier"]), "TILLAEG_UDEN_FOR_MAAL",
+             f"{n}: forslaget, personen eller familien står ikke i målet")
+        regel = data["regler"].get(f["praedikat"])
+        if n in fakta and fakta[n]["udfald"] == "nyt" and regel and not regel["flere"]:
+            nye.setdefault((egen, regel["faktatype"]), []).append(n)
+    dobbelt = next((ns for ns in nye.values() if len(ns) > 1), [])
+    krav(not dobbelt, "TILLAEG_FAKTUM_FINDES", f"{', '.join(dobbelt[:5])}: flere nye fakta af en slags, som en person kun har ét af")
     # En familie kan have én vielse og én skilsmisse. Er samme par gift igen, skal den ene udelades i arket; serveren ville stoppe midt i skrivningen.
     haendelser: dict = {}
     for n in sorted(vielser):
@@ -246,7 +277,7 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
                    "personer": sorted(ark["personer"], key=lambda p: p["persona_key"]), "dispositioner": sorted(ark["dispositioner"], key=lambda d: d["noegle"])}
     return [("godkendelse", data["import"]["import_key"], godkendelse), *(("person", k, {"person_id": p}) for k, p in personer.items() if k not in koblede),
             *(("accept", n, {"version": forslag[n]["version"], "value_sha256": forslag[n]["value_sha256"]}) for n in skrives),
-            *(("faktum", n, _faktum(r, forslag[n], data["regler"])) for n, r in fakta.items()), *(("vielse", n, _vielse(r, forslag[n], bindinger, personer)) for n, r in vielser.items())]
+            *(("faktum", n, _faktum(r, forslag[n], data["regler"])) for n, r in fakta.items()), *(("vielse", n, _vielse(r, forslag[n], bindinger, personer, kobling, maal)) for n, r in vielser.items())]
 
 
 def _profil(data: dict, valg: dict, trin: str) -> dict:

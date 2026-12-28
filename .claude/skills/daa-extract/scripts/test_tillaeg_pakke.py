@@ -44,12 +44,12 @@ def _vielse(i, familie, dato=None, sted=None):
 
 
 def _saet() -> tuple:
-    """Et ark med alle trin: P1 og P2 er synlige, P3 er nulevende. F1 kan ses helt, F2 kun som par (et barn er nulevende), F3 slet ikke."""
+    """Et ark med alle trin: P1 og P2 er synlige, P3 er nulevende. P4 er den anden part i vielserne og koblet i forvejen, ligesom P2. F1 kan ses helt, F2 kun som par (et barn er nulevende), F3 slet ikke."""
     forslag = [_f(1, "person.title", "zimbelgreve"), _f(2, "person.occupation", "kvastbinder"), _f(3, "person.occupation", "penselpasser"), _f(4, "person.birth", "1712"),
                _f(5, "person.occupation", "mosevogter", "p-3"), _f(6, "event.marriage", {"raw": "g. 4. maj 1712 i Prøvelund"}), _f(7, "event.divorce", {"raw": "skilt 1763"}),
-               _f(8, "event.marriage", {"raw": "g. 1713"}, "p-2"), _f(9, "event.marriage", {"raw": "g. 1714"}, "p-3"), _f(10, "person.title", "klokkebaron")]
+               _f(8, "event.marriage", {"raw": "g. 1713"}, "p-2", person_id=-2), _f(9, "event.marriage", {"raw": "g. 1714"}, "p-3"), _f(10, "person.title", "klokkebaron")]
     ark = {"schema_version": "tillaeg-ark-v1", "import_id": IMPORT, "import_key": "proeve-1",
-           "maal": {"personer": [-3, -2, -1], "familier": [-13, -12, -11], "godser": [], "organisationer": [], "steder": [-21], "fortolkninger": [_n(i) for i in range(1, 10)]},
+           "maal": {"personer": [-4, -3, -2, -1], "familier": [-13, -12, -11], "godser": [], "organisationer": [], "steder": [-21], "fortolkninger": [_n(i) for i in range(1, 10)]},
            "afgoerelse_sha256": "b" * 64, "vielser_i_kilden": 3, "personer": [{"persona_key": "p-3", "person_id": -3}, {"persona_key": "p-1", "person_id": -1}],
            "dispositioner": [{"noegle": f"{_n(10)}#{forslag[9]['value_sha256']}", "praedikat": "person.title", "grund": "afvist"}],
            "fakta": [_faktum(1, -1, visning=True), _faktum(2, -1), _faktum(3, -1, udfald="paastand", fact_id=-31), _faktum(4, -1, _d("1712-01-01", "1712-12-31")), _faktum(5, -3)],
@@ -60,8 +60,11 @@ def _saet() -> tuple:
             "import": {"id": IMPORT, "import_key": "proeve-1", "status": "delvist skrevet", "koersel": 1, "source_id": 7, "overgange": 0, "ark_sha256": None,
                        "profiler": [{"profile_id": "a", "profile_sha256": "a" * 64}, {"profile_id": "b", "profile_sha256": "e" * 64}],
                        "praedikater": ["event.divorce", "event.marriage", "person.birth", "person.byname", "person.occupation", "person.title"]},
-            "regler": {p: {"regel": p.replace(".", "-") + "-v1", "dato": p in ("person.birth", "person.death")} for p in ("person.birth", "person.death", "person.occupation", "person.title")},
-            "forslag": forslag, "koblede": [], "bindinger": [], "synlige": {"personer": [-2, -1], "par": [-12, -11], "familier": [-11]}}
+            "regler": {p: {"regel": p.replace(".", "-") + "-v1", "dato": p in ("person.birth", "person.death"), "faktatype": slags, "flere": slags in ("titel", "erhverv")}
+                       for p, slags in (("person.birth", "fødsel"), ("person.death", "død"), ("person.occupation", "erhverv"), ("person.title", "titel"))},
+            "grunde": ["afvist", "findes_i_forvejen"],
+            "personaer": [{"persona_key": k, "persona_id": _n(i), "person_id": p} for k, i, p in (("p-1", 801, None), ("p-2", 802, -2), ("p-3", 803, None), ("p-9", 900, -4))],
+            "forslag": forslag, "bindinger": [], "synlige": {"personer": [-2, -1], "par": [-12, -11], "familier": [-11]}}
     return ark, data
 
 
@@ -246,6 +249,70 @@ def test_tillaeg_manifest_stopper_foer_pakken(aendr, kode):
     assert f.kode == kode and not re.search("greve|baron|vogter|binder|Prøvelund", str(f))
 
 
+def _giv(o, sti, v):
+    for k in sti[:-1]:
+        o = o[k]
+    o[sti[-1]] = v
+
+
+# Serverens egne regler, prøvet før pakken bygges. Koden er den, serveren selv ville svare med.
+@pytest.mark.parametrize("aendr,kode", [
+    (lambda a, d: a["dispositioner"][0].update(grund="Ottilia"), "TILLAEG_DISPOSITION_UGYLDIG"),
+    (lambda a, d: d.update(grunde=["findes_i_forvejen"]), "TILLAEG_DISPOSITION_UGYLDIG"),
+    (lambda a, d: a.update(vielser_i_kilden=-1), "TILLAEG_ARK_UGYLDIGT"),
+    (lambda a, d: a.update(vielser_i_kilden=2**31), "TILLAEG_ARK_UGYLDIGT"),
+    (lambda a, d: a["fakta"][0].update(fact_id=-31), "TILLAEG_FAKTUM_PAYLOAD_UGYLDIG"),
+    (lambda a, d: a["fakta"][2].update(fact_id=None), "TILLAEG_FAKTUM_PAYLOAD_UGYLDIG"),
+    (lambda a, d: a["vielser"][3].update(sted_id=None), "TILLAEG_VIELSE_TOM"),
+    (lambda a, d: a["maal"].update(personer=[-1, -2, -3, -4]), "TILLAEG_MAAL_UGYLDIG"),
+    (lambda a, d: a["maal"].update(personer=[-4, -3, -2, -1, -1]), "TILLAEG_MAAL_UGYLDIG"),
+    (lambda a, d: a["maal"]["fortolkninger"].reverse(), "TILLAEG_MAAL_UGYLDIG"),
+    (lambda a, d: a["maal"].update(godser=list(range(5001))), "TILLAEG_MAAL_UGYLDIG"),
+    (lambda a, d: a["maal"]["fortolkninger"].remove(_n(1)), "TILLAEG_UDEN_FOR_MAAL"),
+    (lambda a, d: a["maal"]["fortolkninger"].remove(_n(9)), "TILLAEG_UDEN_FOR_MAAL"),
+    (lambda a, d: a["maal"]["personer"].remove(-3), "TILLAEG_UDEN_FOR_MAAL"),
+    (lambda a, d: a["maal"]["personer"].remove(-2), "TILLAEG_UDEN_FOR_MAAL"),      # bogpostens person i en vielse, koblet i forvejen
+    (lambda a, d: a["maal"]["personer"].remove(-4), "TILLAEG_UDEN_FOR_MAAL"),      # den anden part
+    (lambda a, d: a["personer"].append({"persona_key": "p-8", "person_id": -8}) or d["personaer"].append({"persona_key": "p-8", "persona_id": _n(808), "person_id": None}), "TILLAEG_UDEN_FOR_MAAL"),
+    (lambda a, d: a["maal"]["familier"].remove(-12), "TILLAEG_UDEN_FOR_MAAL"),
+    (lambda a, d: a["maal"]["steder"].remove(-21), "TILLAEG_STED_UKENDT"),
+    (lambda a, d: a["personer"].append({"persona_key": "p-7", "person_id": -2}), "TILLAEG_NOEGLE_UKENDT"),
+    (lambda a, d: a["vielser"][1]["bevis"].update(persona_id=_n(907)), "TILLAEG_VIELSE_FAMILIE"),
+    (lambda a, d: d["personaer"][3].update(person_id=None), "TILLAEG_VIELSE_FAMILIE"),
+    (lambda a, d: d["personaer"][3].update(person_id=-1), "TILLAEG_VIELSE_FAMILIE"),   # hovedpersonens egen anden persona
+    (lambda a, d: d["forslag"][7].update(person_id=None), "TILLAEG_PERSON_AFVIGER"),
+    (lambda a, d: a["personer"].pop(), "TILLAEG_PERSON_AFVIGER"),
+    (lambda a, d: d["personaer"][0].update(person_id=-8), "TILLAEG_PERSON_AFVIGER"),   # koblet til en person uden for målet
+    (lambda a, d: _giv(d, ("forslag", 1), _f(2, "person.birth", "1713")) or _giv(a, ("fakta", 1), _faktum(2, -1, _d("1713-01-01", "1713-12-31"))), "TILLAEG_FAKTUM_FINDES"),
+    (lambda a, d: d["regler"]["person.occupation"].update(faktatype="fødsel", flere=False), "TILLAEG_FAKTUM_FINDES"),
+])
+def test_tillaeg_manifest_det_serveren_vil_afvise_stopper_foer_pakken(aendr, kode):
+    ark, data = _saet()
+    _byg(ark, data)
+    aendr(ark, data)
+    f = _kode(ark, data)
+    assert f.kode == kode and not re.search("Ottilia|greve|p-[0-9]", str(f))
+
+
+@pytest.mark.parametrize("aendr", [
+    lambda a, d: a.update(vielser_i_kilden=None), lambda a, d: a.update(vielser_i_kilden=0), lambda a, d: a.update(vielser_i_kilden=2**31 - 1),
+    lambda a, d: a["maal"].update(godser=list(range(5000))), lambda a, d: a["maal"].update(personer=[-100, -20, -4, -3, -2, -1, 3, 10]),   # tal i talorden, ikke som tekst
+    lambda a, d: a["fakta"][0].update(udfald="paastand", fact_id=-30),
+    lambda a, d: a["vielser"][0].update(dato=None), lambda a, d: a["vielser"][0].update(sted_id=None),
+    lambda a, d: a["vielser"][0]["bevis"].update(persona_id=_n(802)),                           # en part, der ikke står på listen, men er koblet
+    lambda a, d: a["vielser"][0]["bevis"].update(persona_id=_n(803)),                           # en part, som pakken selv kobler
+    lambda a, d: a["personer"].append({"persona_key": "p-2", "person_id": -2}),
+    lambda a, d: a["dispositioner"].clear() or a["fakta"].append(_faktum(10, -1)) or a["maal"]["fortolkninger"].append(_n(10)),   # to titler på en person
+    # Et nyt faktum og en påstand af samme slags, og to nye af samme slags på hver sin person.
+    lambda a, d: _giv(d, ("forslag", 2), _f(3, "person.birth", "1713")) or _giv(a, ("fakta", 2), _faktum(3, -1, _d("1713-01-01", "1713-12-31"), "paastand", -31)),
+    lambda a, d: _giv(d, ("forslag", 4), _f(5, "person.birth", "1713", "p-3")) or _giv(a, ("fakta", 4), _faktum(5, -3, _d("1713-01-01", "1713-12-31"))),
+])
+def test_tillaeg_manifest_er_ikke_strengere_end_serveren(aendr):
+    ark, data = _saet()
+    aendr(ark, data)
+    assert _byg(ark, data)[0]
+
+
 def _alle_steder(o, sti=()):
     """Hvert sted i en fil, der kan gå galt; af en liste kun den første række."""
     for k in o if isinstance(o, dict) else range(min(len(o), 1)) if isinstance(o, list) else ():
@@ -295,7 +362,7 @@ def test_tillaeg_manifest_en_fortrydelse_kraever_kun_det_den_bruger():
     _binding(ark, data)
     _sat(ark, data, "publiceret", overgange=1)
     ventet = _byg(ark, data, "fortryd")
-    for aendr in (lambda d: d["bindinger"][0].update(parter=None), lambda d: d.update(bindinger=None), lambda d: d.update(regler=None), lambda d: d.pop("koblede"),
+    for aendr in (lambda d: d["bindinger"][0].update(parter=None), lambda d: d.update(bindinger=None), lambda d: d.update(regler=None), lambda d: d.pop("personaer"), lambda d: d.update(grunde=None),
                   lambda d: d["import"].update(praedikater=None), lambda d: d["forslag"][0].update(persona_id=None, value=None)):
         andet = copy.deepcopy(data)
         aendr(andet)
@@ -324,7 +391,6 @@ def _binding(ark, data):
     ark["personer"].append({"persona_key": "p-2", "person_id": -2})
     data["bindinger"] = [{"promotion_id": _n(700), "family_id": -11, "parter": [{"persona_id": _n(801), "persona_key": "p-1", "person_id": -1},
                                                                                 {"persona_id": _n(802), "persona_key": "p-2", "person_id": -2}]}]
-    data["koblede"] = [{"persona_key": "p-2", "person_id": -2}]
 
 
 def test_tillaeg_vielser_familiebindingen_naevner_den_anden_part():
@@ -338,7 +404,8 @@ def test_tillaeg_vielser_familiebindingen_naevner_den_anden_part():
     assert "tillaeg:person:p-1" in trin and "tillaeg:person:p-2" not in trin
     # Er bogpostens persona koblet af grundlaget, står hun ikke på arkets liste; så gælder basens egen kobling.
     ark["personer"] = [p for p in ark["personer"] if p["persona_key"] != "p-1"]
-    data["forslag"][5]["person_id"] = -1
+    for f in data["forslag"]:
+        f["person_id"] = -1 if f["persona_key"] == "p-1" else f["person_id"]
     _byg(ark, data)
 
 
@@ -371,7 +438,7 @@ def test_tillaeg_vielser_samme_par_gift_igen_stopper_foer_pakken():
 
 def test_tillaeg_vielser_en_persona_koblet_til_en_anden_person_stopper():
     ark, data = _saet()
-    data["koblede"] = [{"persona_key": "p-1", "person_id": -9}]
+    data["personaer"][0]["person_id"] = -9
     assert _kode(ark, data).kode == "TILLAEG_PERSON_AFVIGER"
 
 
