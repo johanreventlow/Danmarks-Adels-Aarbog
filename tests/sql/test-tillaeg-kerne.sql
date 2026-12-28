@@ -5179,6 +5179,22 @@ SELECT pg_temp.ts_tjek('et kort på en person med familiens id spærrer ikke',pg
   pg_temp.tr_grund_afvigelser()::text) \g /dev/null
 ROLLBACK;
 SELECT pg_temp.ts_tjek('kun det tillæg, der ikke er fortrudt, spærrer',pg_temp.tr_foerst(:'tr_afv')=ARRAY['tr-g1:2'] AND pg_temp.tr_kortfri(:'tr_afv'),:'tr_afv') \g /dev/null
+-- Kun et fortrudt tillæg slipper personen. Enhver anden status spærrer, også dem, der ikke kan gemmes for sig.
+DO $x$
+DECLARE v_status text; v_afv jsonb;
+BEGIN
+  FOREACH v_status IN ARRAY ARRAY['forberedt','delvist skrevet','skrevet','publiceret','skjult igen','fortrudt'] LOOP
+    BEGIN
+      PERFORM set_config('session_replication_role','replica',true);
+      UPDATE private.creation_import SET status=v_status WHERE id=pg_temp.tf_id('tr-g1');
+      PERFORM set_config('session_replication_role','origin',true);
+      v_afv:=pg_temp.tr_grund_afvigelser();
+      PERFORM pg_temp.ts_tjek('tillægget er '||v_status,pg_temp.tr_foerst(v_afv)=CASE WHEN v_status='fortrudt' THEN '{}' ELSE ARRAY['tr-g1:2'] END AND pg_temp.tr_kortfri(v_afv),v_afv::text);
+      RAISE EXCEPTION USING ERRCODE='P3210';
+    EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+    END;
+  END LOOP;
+END $x$;
 -- Kort på andre end importens egne personer ses der slet ikke efter: ellers læses profilerne bag hvert eneste kort i tabellen. Her hører de fremmede
 -- kort til en import med blandede profiler, og den fejler, så snart nogen spørger, hvad den er.
 BEGIN;
@@ -5207,6 +5223,8 @@ SET LOCAL session_replication_role=replica;
 INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
   SELECT i.id,1,'samme_person','tr-almindelig','{}',g.person,repeat('a',64),'11000000-0000-0000-0000-00000000ca03' FROM tr_grund g,private.creation_import i
   JOIN private.creation_import_godkendelse k ON k.import_id=i.id AND k.koersel=1 WHERE private.import_tillaeg_config(i.id) IS NULL AND i.id<>g.id ORDER BY i.import_key LIMIT 1;
+-- Også når den almindelige import er fortrudt: reglen om et fortrudt tillæg gælder ikke for den.
+UPDATE private.creation_import SET status='fortrudt' WHERE id=(SELECT import_id FROM private.creation_import_disposition WHERE noegle='tr-almindelig');
 INSERT INTO pg_temp.ik_saet VALUES ('family','{"id":-97801}','{"id":-97801}','skriveliste');
 SELECT private.import_fortryd_slet_tabel('person') \g /dev/null
 SELECT pg_temp.ts_tjek('kun det fortrudte tillægs kort har sluppet personen',(SELECT jsonb_object_agg(d.noegle,d.person_id) FROM private.creation_import_disposition d
