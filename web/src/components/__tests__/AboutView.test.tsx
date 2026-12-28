@@ -53,6 +53,16 @@ describe('AboutView (slægtens forside)', () => {
     await screen.findByTestId('feed');
   });
 
+  it('sætter et dødskors ved navnet på en uddød slægt, og kun dér', async () => {
+    const { unmount } = vis({ slaegt: { slug: 'revenfeld', navn: 'Revenfeld' } });
+    expect(screen.getByRole('heading', { level: 1, name: 'Revenfeld uddød slægt' }).textContent).toBe('Revenfeld †');
+    await screen.findByTestId('feed');
+    unmount();
+    vis();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Skovstjerne');
+    await screen.findByTestId('feed');
+  });
+
   it('viser en våbennote, når slægten har en', async () => {
     brugSlaegtsVaaben.mockReturnValue(slaegtensVaaben('Tegnet i blæk'));
     vis();

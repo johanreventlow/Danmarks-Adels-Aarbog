@@ -1,3 +1,4 @@
+import { erUddoed } from '@daa/core';
 import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -92,7 +93,10 @@ export default function SlaegtensSide() {
           <Kicker color={Colors.goldInk} style={styles.kicker}>
             SLÆGT{slug === STANDARD_SLAEGT ? ' · DAA 2018-20' : ''}
           </Kicker>
-          <Serif accessibilityRole="header" size={Type.displayXl.fontSize}>{slaegt.navn}</Serif>
+          <View style={styles.navn}>
+            <Serif accessibilityRole="header" accessibilityLabel={erUddoed(slug) ? `${slaegt.navn}, uddød slægt` : undefined} size={Type.displayXl.fontSize}>{slaegt.navn}</Serif>
+            {erUddoed(slug) && <Serif aria-hidden size={Type.displayXl.fontSize * 1.15} color={Colors.inkMuted} style={styles.kors}>†</Serif>}
+          </View>
           {slaegt.ikkeUdgivet && <IkkeUdgivet />}
           {model && <Mono>{personer} {personer === 1 ? 'person' : 'personer'}{linjer > 0 || slaegter.length === 1 ? ` · ${linjer} ${linjer === 1 ? 'linje' : 'linjer'}` : ''}</Mono>}
         </View>
@@ -126,6 +130,8 @@ const styles = StyleSheet.create({
   content: { padding: Space[5], gap: Space[5] },
   hero: { alignItems: 'center' },
   kicker: { marginTop: Space[3] },
+  navn: { flexDirection: 'row', alignItems: 'baseline', gap: Space[2] },
+  kors: { transform: [{ translateY: Type.displayXl.fontSize * 0.23 }] }, // tegnet svæver i skriften; ned på linjen, så det ikke ligner et notetegn
   grid: { gap: NavigationSize.cardGap },
   row: { flexDirection: 'row', gap: NavigationSize.cardGap },
   placeholder: { flex: 1 },
