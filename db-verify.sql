@@ -17930,3 +17930,34 @@ BEGIN
 END
 $verify_tillaeg_binding$;
 -- END-VERIFY tillaeg-binding
+
+-- BEGIN-VERIFY nyeste-visninger
+-- ===== De to visninger af nyeste version: ny form, samme rækker =====
+-- Læser kun.
+DO $verify_nyeste_visninger$
+DECLARE v_n bigint; v_r record;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES ('interpretation_current','ix_interpretation_source_persona','interpretation'),
+                                   ('interpretation_party_current','ix_interpretation_party_source_persona','interpretation_party')) x(visning,indeks,tabel) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid=to_regclass('private.'||v_r.visning) AND c.relkind='v' AND c.reloptions=ARRAY['security_invoker=true']
+                     AND pg_get_viewdef(c.oid) ~ 'NOT \(?EXISTS' AND pg_get_viewdef(c.oid) !~* 'distinct') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — private.% har ikke den ventede form', v_r.visning; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_index x WHERE x.indexrelid=to_regclass('private.'||v_r.indeks) AND x.indrelid=to_regclass('private.'||v_r.tabel) AND x.indisvalid
+                     AND x.indpred IS NULL AND x.indnkeyatts=1 AND pg_get_indexdef(x.indexrelid,1,true)='source_persona_id') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — indekset % mangler eller er et andet', v_r.indeks; END IF;
+  END LOOP;
+  -- Betydningen hviler på, at versionen er entydig.
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.interpretation'::regclass AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (interpretation_key, version)')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.interpretation_party'::regclass AND contype='p' AND pg_get_constraintdef(oid)='PRIMARY KEY (interpretation_key, party_role, version)') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — versionen er ikke længere entydig'; END IF;
+  SELECT count(*) INTO v_n FROM (SELECT DISTINCT ON (interpretation_key) interpretation_key,id,1 AS g FROM private.interpretation
+      ORDER BY interpretation_key,version DESC,created_at DESC,id DESC) g FULL JOIN (SELECT interpretation_key,id,1 AS c FROM private.interpretation_current) c USING (interpretation_key,id) WHERE g.g IS NULL OR c.c IS NULL;
+  IF v_n<>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — interpretation_current afviger i % rækker', v_n; END IF;
+  SELECT count(*) INTO v_n FROM (SELECT DISTINCT ON (interpretation_key,party_role) interpretation_key,party_role,version,1 AS g FROM private.interpretation_party
+      ORDER BY interpretation_key,party_role,version DESC) g FULL JOIN (SELECT interpretation_key,party_role,version,1 AS c FROM private.interpretation_party_current) c
+      USING (interpretation_key,party_role,version) WHERE g.g IS NULL OR c.c IS NULL;
+  IF v_n<>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: nyeste-visninger — interpretation_party_current afviger i % rækker', v_n; END IF;
+  RAISE NOTICE 'OK: nyeste-visninger — begge visninger giver de samme rækker som før og kan slå op på én persona';
+END
+$verify_nyeste_visninger$;
+-- END-VERIFY nyeste-visninger
