@@ -29,7 +29,7 @@ jest.mock('../Lightbox', () => ({ Lightbox: () => null }));
 jest.mock('../BogmaerkeKnap', () => ({ BogmaerkeKnap: () => null }));
 
 import { buildModel, byggFokusRaekker, collapseSameAs, type AppPerson, type Db } from '@daa/core';
-import { render, screen, within } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import PersonSkaerm from '../../app/person/[id]';
 import type { Model } from '../../data/types';
 import { useStore } from '../../store/useStore';
@@ -121,6 +121,20 @@ describe('udgaverne er uenige om moderen', () => {
     expect(screen.getByText('ifølge DAA 1939')).toBeTruthy();
     expect(screen.getByText('ifølge DAA 2018-20')).toBeTruthy();
     expect(screen.getByLabelText(`Udgaverne er uenige om moderen. ${LINJE}`)).toBeTruthy();
+  });
+
+  it('»Ingen post i DAA 1939« ved barnet, som den valgte udgave ikke har en post om', async () => {
+    const kilde = (sourceId: string, udgave: string) => ({ ref: 'V, nr. 1', work: udgave, udgave, sourceId });
+    const nr = (sourceId: string) => ({ sourceId, linje: 'V', nr: 1, nrLabel: null });
+    useStore.setState({ model: {
+      ...model, sourcesBy: { '20': [kilde('1', 'DAA 2018-20'), kilde('3', 'DAA 1939')] }, bogNrBy: { '20': [nr('1'), nr('3')] },
+      udgaveForPersonRaekke: { '12': '3', '22': '1', '23': '1' },
+    } as unknown as Model });
+    await render(<PersonSkaerm />);
+    expect(screen.queryByText('Ingen post i DAA 1939')).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: 'DAA 1939' }));
+    expect(screen.getAllByText('Ingen post i DAA 1939')).toHaveLength(1);
+    expect(within(screen.getByRole('link', { name: /Karen Opdigt/ })).getByText('Ingen post i DAA 1939')).toBeTruthy();
   });
 
   it('en sikker forælder får intet forbehold', async () => {

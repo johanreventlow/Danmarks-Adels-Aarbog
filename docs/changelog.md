@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-28 — Familien siger, når den valgte udgave ikke har en post om et barn
+
+Vælger man en udgave på en persons side, står der nu »Ingen post i DAA 1939« ved de børn, udgaven ikke har en post om. Familien vises stadig samlet fra alle
+udgaver. Gælder web og app; appen får det ved næste telefonbyg. Ingen databaseændring.
+
 ## 2026-12-28 — Slægten Bardenfleth er på siden (DAA 1948)
 
 Bardenfleth er den femte slægt på siden og den første fra en ældre, klassisk opstillet årbog. Den har 150 personer i 60 familier, tre linjer og 89 biografier.
