@@ -51,6 +51,10 @@ DDL=tools/nyeste-visninger-ddl/koer-blok.zsh
 sha() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 bundet() { grep -qx "SHA_$1=$(sha "$2")" "$DDL" || fail "SHA_$1 i $DDL er ikke $(sha "$2")"; }
 bundet BLOK "$tmp/deploy.sql"; bundet ENHED "$tmp/v-unit.sql"; bundet FOER "$FOER"; bundet FORTRYD "$FORTRYD"
+# Tørløbet opretter ingen forbindelse; det fanger fejl i selve kørescriptet.
+command -v zsh > /dev/null || fail "zsh mangler; tørløbet af koer-blok.zsh kan ikke køres"
+zsh "$DDL" > "$tmp/toerloeb.txt" 2>&1 || { cat "$tmp/toerloeb.txt" >&2; fail "tørløbet af koer-blok.zsh fejlede"; }
+grep -q '^OK toerloeb: ' "$tmp/toerloeb.txt" || fail "tørløbet nåede ikke sin OK-linje"
 echo "OK 0 blokken står sidst, er den eneste nye og svarer ordret til schema.sql, og koer-blok.zsh er bundet til filerne"
 
 . tests/sql/import-kontrol/lokal-forbindelse.sh

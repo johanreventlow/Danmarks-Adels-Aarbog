@@ -11,7 +11,8 @@ ny bog.
 former, hver gang den kører. Ingen data, rettigheder eller politikker ændres.
 
 **Låse:** de to tabeller kan ikke skrives, og de to visninger ikke læses, fra blokkens start til den er gemt (33-36 ms på en kopi; prod kan være langt
-langsommere). Opnås låsen ikke på 2 sekunder, stopper scriptet, og intet er ændret.
+langsommere). Personsider læser den ene visning og venter imens. Opnås låsen ikke på 2 sekunder, stopper scriptet, og intet er ændret. Ingen må
+gemme i Redaktionen, mens blokken kører: blokken og en samtidig handling kan låse hinanden fast, og så afbryder databasen den ene af dem.
 
 Kræver projektejerens ja, og at ingen import er forberedt eller delvist skrevet.
 
@@ -42,5 +43,10 @@ Kommer en anden databaseændring i prod først, skal `PROD_SQL` i `tests/sql/tes
 - `STOP NYESTE_RULLET_TILBAGE`: hele transaktionen er rullet tilbage. Koden over linjen siger hvorfor: `NYESTE_FOER_FORM` (blokken er allerede lagt på,
   eller visningerne er ændret), `NYESTE_FOER_NOEGLE` (versionen er ikke entydig) eller `NYESTE_FOER_IMPORT` (en import er i gang). Udskriften ligger i
   `~/.private/nyeste-visninger/`.
-- `STOP NYESTE_UDFALD_UKENDT`: kør `--foer`. Grøn betyder, at intet blev lagt på; `NYESTE_FOER_FORM` betyder, at det blev det: kør `--efter`.
+- `FEJL SQLSTATE 40P01` (fastlåsning med en samtidig handling) eller `55P03` (låsen kom ikke inden for 2 sekunder): alt er rullet tilbage; kør igen.
+- `STOP NYESTE_UDFALD_UKENDT`: kør `--foer`, og læs svaret efter, hvad der blev afbrudt:
+  - **udrulningen:** grøn betyder, at intet blev lagt på, og at den kan køres igen; `NYESTE_FOER_FORM` betyder, at blokken er på plads: kør `--efter`.
+  - **tilbagerulningen:** grøn betyder, at den lykkedes; `NYESTE_FOER_FORM` betyder, at blokken stadig er der: kør `fortryd-ddl` igen.
+- `STOP NYESTE_GP_ROLLER`: den lokale server mangler Supabases roller. Kør `tests/sql/evidence-promotion-bootstrap.sql` i en tom lokal testbase; den
+  opretter rollerne for hele serveren. Prod er ikke rørt.
 - **Tilbagerulning:** `zsh tools/nyeste-visninger-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`. Visningerne fra før gælder igen, og indekserne fjernes.
