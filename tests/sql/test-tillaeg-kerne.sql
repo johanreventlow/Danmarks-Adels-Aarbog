@@ -5421,6 +5421,18 @@ SELECT pg_temp.tr_enige('kun foreslået',-97807,ARRAY[9814],'{}') \g /dev/null
 UPDATE private.source_persona_identity SET decision_status='rejected',evidence='{"reason":"prøve"}',decided_by='11000000-0000-0000-0000-00000000ca03',decided_by_name='prøve',decided_at=now()
   WHERE source_persona_id=pg_temp.tf_persona(9814);
 SELECT pg_temp.tr_enige('afvist',-97807,'{}',ARRAY[9814]) \g /dev/null
+-- Afvisningens egen note nævner kun efternavnet. Den er skrevet om personens kort og skal derfor ses igennem.
+UPDATE public.person SET visning_navn='Kvasthilde Moseris',visning_efternavn='Moseris' WHERE id=-97807;
+UPDATE private.source_persona_identity SET evidence='{"reason":"en anden Moseris"}' WHERE source_persona_id=pg_temp.tf_persona(9814);
+SELECT pg_temp.ts_tjek('noten om den afviste kobling står på kontrollisten',k @> jsonb_build_array(jsonb_build_object('grund','andens_note','tabel','private.source_persona_identity',
+  'pk',jsonb_build_object('source_persona_id',pg_temp.tf_persona(9814)))),k::text) FROM (SELECT public.red_slet_person_helt_preview(-97807)#>'{bogtekst,kontrol}' AS k) x \g /dev/null
+ROLLBACK;
+-- Kun identitetskortet knytter en persona til en person. Et nyere kort af en anden art med samme nøgle ændrer intet.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+INSERT INTO private.creation_import_disposition SELECT (jsonb_populate_record(d,jsonb_build_object('id',gen_random_uuid(),'art','prod_person','person_id',-97809,'afgjort_at',clock_timestamp()+interval '1 day'))).*
+  FROM private.creation_import_disposition d WHERE import_id=pg_temp.tf_id('tr-h') AND person_id=-97807 AND art='identitet';
+SELECT pg_temp.tr_enige('et kort af en anden art',-97807,ARRAY[9814],'{}'),pg_temp.tr_enige('den, det nævner',-97809,'{}','{}') \g /dev/null
 ROLLBACK;
 -- Genåbnet: kortet hører til en ældre kørsel, men bogens ord er stadig personens. Sletningen venter, til importen er lukket igen.
 BEGIN;
