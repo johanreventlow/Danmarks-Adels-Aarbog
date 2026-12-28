@@ -25,6 +25,7 @@ tillaeg_forklaring <- c(
   TILLAEG_ALLEREDE_SKREVET = "tillægget er skrevet i forvejen",
   TILLAEG_TIDSGRAENSE = "serveren stoppede ved tidsgrænsen; samme pakke kan køres igen",
   TILLAEG_FORBINDELSE_AFBRUDT = "forbindelsen blev afbrudt; samme pakke kan køres igen",
+  TILLAEG_FORBINDELSE_SKIFTET = "forbindelsen til basen blev skiftet ud undervejs, så transaktionen gik tabt; samme pakke kan køres igen",
   TILLAEG_STATUS_UKENDT = "kørslen blev afbrudt, og det vides ikke, om basen har gemt; læs red_tillaeg_status, før pakken køres igen",
   TILLAEG_AFBRUDT = "programmet blev afbrudt fra tastaturet; samme pakke kan køres igen",
   TILLAEG_GEMT_UDEN_SVAR = "kørslen lykkedes, og basen har gemt alt; kun svaret kunne ikke skrives ud. Kør ikke pakken igen",

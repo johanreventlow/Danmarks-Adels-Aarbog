@@ -612,7 +612,7 @@ test_that("koderne: listen er præcis koderne i schema.sql og programmet, og hve
   # Koder, der kun findes i en variabel i schema.sql, er med; et navn, der ligner en kode, er ikke.
   expect_true(all(c("TILLAEG_LAAS_OPTAGET", "TILLAEG_TRIN_AFBRUDT", "TILLAEG_KONKLUSION_FREMMED", "KAEDE_LOKAL_KOPI_AFVIST", "REIMPORT_ACTOR_TVETYDIG") %in% tillaeg_koder))
   expect_null(tillaeg_kode("TILLAEG_OTTILIA_OPDIGTSEN")); expect_null(tillaeg_kode("TILLAEG_LAAS_OPTAGET_X")); expect_null(tillaeg_kode("TILLAEG_LAAS_OPTAGETx"))
-  for (kode in c("TILLAEG_VAEKST", "IMPORT_FORTRYD_AFVIGELSE", "TILLAEG_FORTRYD_MAAL_MANGLER", "TILLAEG_AFBRUDT", "TILLAEG_STATUS_UKENDT")) expect_true(nzchar(tillaeg_forklaring[[kode]]))
+  for (kode in c("TILLAEG_VAEKST", "IMPORT_FORTRYD_AFVIGELSE", "TILLAEG_FORTRYD_MAAL_MANGLER", "TILLAEG_AFBRUDT", "TILLAEG_STATUS_UKENDT", "TILLAEG_FORBINDELSE_SKIFTET")) expect_true(nzchar(tillaeg_forklaring[[kode]]))
   expect_match(tillaeg_forklaring[["TILLAEG_VAEKST"]], "arket eller forslagene kan være forældede.*lav et nyt ark")
 })
 
