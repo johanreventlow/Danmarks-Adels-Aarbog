@@ -155,6 +155,9 @@ INSERT INTO pg_plan(navn,imp,fact_id,familie,sted,partner,visning) VALUES ('tite
   ('vielse-ukendt-barn','pp-lille',NULL,-98024,-98031,98019,false);
 SELECT pg_temp.pp_ark('pp-lille') \g /dev/null
 \endif
+\if :{?ende_til_ende}
+\ir tillaeg-ende-til-ende-opsaet.sql
+\endif
 -- Fixturhjælperne indsætter en identitet uden hændelse; modstykket skal findes før COMMIT.
 INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
 SELECT s.source_persona_id,s.canonical_person_id,s.decision_status,s.version,s.evidence,s.decided_by,s.decided_by_name,s.decided_at

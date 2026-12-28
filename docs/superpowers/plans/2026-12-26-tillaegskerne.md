@@ -1387,10 +1387,10 @@ ledige §.
 **Interfaces:** `koer-blok.zsh <blok> [--backup | --generalproeve <dump> | --foer | --jeg-mener-det | --efter | fortryd-ddl [--jeg-mener-det]]`. Generalprøven
 kræver lokal socket og ryddede `PG*`.
 
-- [ ] Skriv `ende_til_ende` med to opdigtede tillæg i samme base: ét uden ny bogtekst oven på en grundlagsimport (som 7b) og ét med ny bogtekst, mærket kilde
+- [x] (Del b; se »Præciseret i bygningen af del b«.) Skriv `ende_til_ende` med to opdigtede tillæg i samme base: ét uden ny bogtekst oven på en grundlagsimport (som 7b) og ét med ny bogtekst, mærket kilde
       og nulevende (som en liste). Forbered, ark, udgiv, læs som gæst og medlem, slet en omtalt persons bogtekst (B1), fortryd det andet. Hele rækketællingen
       før og efter er lig pakken.
-- [ ] Vis i arket ved hver vielse og skilsmisse **begge ægtefæller, som databasen kender dem, ved siden af bogens ord**: navn, titel, leveår og
+- [x] (Del b, for vielser. Skilsmisser foreslås ikke fra listen endnu.) Vis i arket ved hver vielse og skilsmisse **begge ægtefæller, som databasen kender dem, ved siden af bogens ord**: navn, titel, leveår og
       forældre for hver, og familiens øvrige oplysninger (en vielse, skilsmisse eller børn, der findes i forvejen). Har en af de to mere end ét ægteskab i
       databasen, talt med hele `samme_som`-gruppen, skal kortet sige det tydeligt øverst (»gift 2 gange i databasen«) og vise de andre ægtefæller med deres
       vielser, og så er kortet altid et valg for et menneske, aldrig en linje, der godkendes samlet. Grunden: trinnet kræver, at de to er partnere i netop
@@ -1443,6 +1443,22 @@ kræver lokal socket og ryddede `PG*`.
 - [ ] Commit: `test(import): tillægskernen ende til ende` og `chore(db): prod-værktøj til tillægskernen`. Åbn PR som draft med **[MERGE IKKE – prod-DDL
       først]** og »mobil: ikke relevant, fordi kernen ikke ændrer visningen«.
 - [ ] I prod, kun efter ja, blok for blok: `--foer`, `--jeg-mener-det`, `--efter`, `get_advisors` (ingen nye fund), så merge.
+
+**Præciseret i bygningen af del b (28/12):**
+
+- *Filer:* prøven bygger baserne; driveren er `import-kontrol/tillaeg_ende_til_ende.py`, opsætningen `tillaeg-ende-til-ende-opsaet.sql`. Grundlagstillægget er
+  det, programprøven allerede laver; listen går hele vejen gennem de rigtige programmer fra opdigtet tekst.
+- *Kæden:* `presens_forslag.py` (plan, profiler og de fire manifester), `presens_omtaler.sql`, `presens_kendte.sql` (hvem er hvem), `presens_visning.sql`
+  (det, siden viser, målet og summen) og `presens_kernark.py` (arket, svarene og `tillaeg-ark-v1`). Kommandoerne står i `/daa-presens` trin 7.
+- *Rækketællingen:* alle tabeller i `public` og `private` tælles. Væksten i `public` holdes op mod arket, og hver tabels vækst mod importens egen bogføring.
+  En import skriver ikke i `change_event`.
+- *Spørgsmål* stilles kun om en titel, der bliver den øverste, en dato, der strider mod vores, og en vielse, hvor en af de to har flere ægteskaber. Resten
+  godkendes med ét ja; et nej stopper alt. Begge ægtefæller vises også ved en vielse uden spørgsmål.
+- *Beviset for en vielse* er i en liste ægtefællens egen persona (`art: persona`), for hun har sin egen post. `familiebinding` prøves i grundlagstillægget.
+- *Krav 9 og 10 (nyt barn, nye personer) er ikke bygget.* En post kan kun få forslag én gang, så de skal skrives i samme import som resten af listen. Dermed
+  bør den første rigtige liste vente på dem.
+- *Kendt hul, kræver en beslutning:* slettes en ægtefælle helt, bliver hendes fødselsdag og stilling stående i mandens post i den private kildetekst.
+  Sletningens liste nævner kun hendes navn, og andre stykker afvises (`BOGTEKST_FUND_UKENDT`). Eneste vej i dag er at dække hele mandens post.
 
 ## Hvad kernen kræver af B4 (forslag fra listen)
 

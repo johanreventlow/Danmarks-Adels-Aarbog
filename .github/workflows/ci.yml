@@ -777,6 +777,11 @@ jobs:
         # Hver celle måler i pg_locks, hvem der venter på hvad, og er rød, hvis den ikke rammer sit vindue. Standsepunkterne findes kun i testbaserne.
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
         run: bash tests/sql/test-tillaeg-to-sessioner.sh ci_tillaeg_to
+      - name: Tillæg ende til ende · en opdigtet præsensliste fra tekst til base oven på et andet tillæg, alle rækker talt (#883)
+        # De rigtige programmer hele vejen: parser, eksport, forslag, godkendelsesark, svar, pakke, prøvekørsel og skrivning. Læses som gæst og medlem;
+        # derefter slettes en omtalt person helt, og det første tillæg fortrydes.
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-tillaeg-ende-til-ende.sh ci_tillaeg_ee
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
