@@ -9,7 +9,7 @@ description: >-
   Pipeline: én Claude-læsning af sider på allowlisten i `ocr_forbered.py`
   (listen handler om nulevende, invariant 8), deterministisk parser, kobling og
   sammenligning med stamtavlen og eksport uden bopæl. Import til databasen
-  kræver en ændret importvej og er ikke mulig endnu.
+  går gennem tillægskernen og dækker kun personer, vi allerede har.
 ---
 
 # DAA-præsensliste → datamodel
@@ -78,8 +78,23 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
    også alle svar om en person, hvis kobling er rettet. Planen må ikke rettes i hånden (`PLAN_AENDRET`). `KOBLET_MED_SIN_EGEN_FAMILIE:<post>`
    betyder, at en person er koblet sammen med sin egen forælder eller ægtefælle eller med overhovedets søskende: ret `kobling.json` (`samme` eller `forskellige`).
 
-   **Her slutter vejen i dag:** en godkendt plan kan ikke skrives i databasen; importvejen kan hverken skrive om nulevende eller om
-   personer, vi allerede har.
+7. Tillægget til databasen (tillægskernen, #883). Kræver, at kernen er lagt i databasen, og at projektejeren har sagt ja til netop denne import. Vejen
+   skriver kun om personer, vi allerede har; **nye personer og nye børn kan den ikke endnu**, og en post kan kun få forslag én gang, så vent med en
+   rigtig liste, til de kan komme med. Hele rækkefølgen, med de kald til databasen, der mangler her, køres i `tests/sql/import-kontrol/tillaeg_ende_til_ende.py`:
+
+   ```bash
+   python3 $S/presens_forslag.py plan <liste>/importklar.json --poster <liste>/poster.json --ud <liste>/plan.json   # med udeladte: --foer <eksport uden --udelad>
+   python3 $S/presens_forslag.py profiler <liste>/plan.json --navn <navn> --citat 'DAA …, s. {page_from}' --praedikater … --ud <liste>/profiler.json
+   python3 $S/presens_forslag.py manifest <liste>/plan.json --trin kilde|klausul|persona|forslag --profiler … --source-id … --import-id … --ud …
+   python3 $S/presens_kernark.py noder <liste>/plan.json --eksport <liste>/importklar.json --ud <liste>/noder.json       # til presens_kendte.sql
+   python3 $S/presens_kernark.py personer <liste>/plan.json --eksport <liste>/importklar.json --kendte <liste>/kendte.json --ud <liste>/personer.json
+   python3 $S/presens_kernark.py byg <liste>/plan.json --profiler … --forslag … --visning … --personer … --ud <liste>/kernark.html
+   python3 $S/presens_kernark.py ark <liste>/plan.json --profiler … --forslag … --visning … --personer … --svar <liste>/kernesvar.json --ud <liste>/kerneark.json
+   ```
+
+   Derefter bygges pakken (`build_import_manifest.py --tillaeg`), prøves (`apply_reimport.R --dry-run`) og skrives (`--apply`). Arket åbnes i en browser og
+   henter intet udefra; »Hent svarene« gemmer `kernesvar.json`. Svarene gælder kun den udgave af arket, de er givet på (`SVAR_ANDEN_VERSION`), og et
+   ubesvaret kort stopper (`KORT_UBESVARET`). Mappen må ikke være en, git følger (`ARK_MAPPE_I_GIT`).
 
 ### Holde en slettet person ude af en liste (#883)
 
