@@ -1,6 +1,6 @@
 # Navneformer: samme navn, flere skrivemåder — design
 
-Dato: 2026-12-28. Udkast; venter på projektejerens ja. Ingen kode og ingen databaseændring endnu.
+Dato: 2026-12-28. Godkendt af projektejeren samme dag. Databasedelen (A-D) er bygget i PR #990; klienterne (E) følger.
 Bogens navne står ikke her. Eksemplerne er opdigtede, og personerne nævnes ved nummer.
 Reviews: afsnit 9.
 
@@ -83,7 +83,8 @@ De nye funktioner i `private` får `REVOKE ALL … FROM PUBLIC, anon, authentica
 
 `trg_regen_from_conclusion` og `trg_regen_from_assertion` udvides med `navneform` på en linje. De finder linjens og dens undergrenes medlemmer og
 genberegner kun dem, hvor reglens svar ikke passer med det gemte navn, samlet og i id-orden. Det kræver ikke den gamle form, så det virker også
-efter en sletning eller en fortrydelse. Opslaget af skrivemåder sker kun, når navnet ikke allerede ender på linjens eget navn. Kommentaren ved
+efter en sletning eller en fortrydelse. Målt med 1.300 opdigtede medlemmer:
+en ny skrivemåde tager 0,2 sekunder. Kommentaren ved
 `lineage.slaegtsnavn`, som fravalgte opslag af hensyn til farten, rettes med målingen.
 
 ### E. Søgningen skal følge med

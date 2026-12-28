@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: andre skrivemåder af et navn er kildebelagte oplysninger (projektejeren, 2026-12-28)
+
+- **En anden skrivemåde af et navn, som en bog bruger, gemmes som faktummet `navneform`** på det, navnet hører til, med bog og side. For et slægtsnavn er det den
+  linje, der bærer navnet. Steder har fortsat `place_navneform`. Bogens ord ændres aldrig.
+- **Slægtsnavnet sættes ikke på et navn, der allerede ender på det** i en af de kendte skrivemåder. Klammer, parenteser til sidst og »til (gods)« tæller ikke med.
+- **Systemet gætter ikke:** tilnærmet lighed bruges kun til søgning og match, aldrig til at vise eller gemme et navn.
+- **Åbent, før Ahlefeldt udgives:** om slægtens korte navn er nok i en gren med dobbeltnavn. I dag sættes dobbeltnavnet på.
+- Design og fravalg: `docs/superpowers/specs/2026-12-28-navneformer-design.md`.
+
 ## BESLUTTET: dødskors ved uddøde slægters navn (projektejeren, 2026-12-28)
 
 - **Revenfeld, Walstorp og Muggele får et dødskors efter navnet** på slægtens forside og i slægtsoversigterne: menuen og registret på web, slægtslisten og Hjem i appen.

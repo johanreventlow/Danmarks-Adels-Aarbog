@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-28 — Slægtsnavnet står ikke længere dobbelt (#990)
+
+Et slægtsnavn, der står i klammer, før en parentes eller før »til (gods)« i bogens navn, bliver ikke sat på en gang til. Databasen kan også gemme en slægts andre skrivemåder
+med bog og side, så de bliver genkendt. Søgning på skrivemåderne og et felt til dem i Redaktionen følger i næste PR.
+
 ## 2026-12-28 — Slægten Bardenfleth er på siden (DAA 1948)
 
 Bardenfleth er den femte slægt på siden og den første fra en ældre, klassisk opstillet årbog. Den har 150 personer i 60 familier, tre linjer og 89 biografier.

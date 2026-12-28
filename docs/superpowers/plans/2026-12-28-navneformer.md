@@ -3,6 +3,15 @@
 Design: `docs/superpowers/specs/2026-12-28-navneformer-design.md`, afsnit 3A-3D. Godkendt af projektejeren 2026-12-28 (»Ja, byg det«).
 Eksemplerne er opdigtede. Klienterne (3E) er PR 2 og er ikke med her.
 
+## Ændret efter reviewet (Fable, 2026-12-28: godkendt med rettelser)
+
+- `navn_i_log_navne` sammenligner bogstaveligt som i dag, ikke efter reglen i 3C; ellers mistede de 16 søgeord. Kontrollen måler `fulde` og `korte` samlet.
+- `foer.sql` kræver, at alle gemte navne følger den gamle regel, så antallet kun måler denne ændring.
+- Færre funktioner: `person_slaegtsnavn` giver selv alle former, så `slaegtsnavn_former` og `person_har_slaegtsnavn` udgik. Skriveren har ikke `p_bogens_ord` og
+  `p_kilde_fritekst`: en skrivemåde er altid bogens ord.
+- Også registreret i `vocab`, `tests/sql/test-tillid-historik.sql` og den gamle liste over `red_*`-funktioner i `db-migrations.sql`.
+- Beholdt trods reviewet: `regen_navneform` rammer kun dem, hvor navnet skifter. Uden det tog en ny skrivemåde 2 sekunder i stedet for 0,2.
+
 ## Rækkefølge
 
 1. `schema.sql`: funktionerne nedenfor. 2. Blokken `navneformer`, sidst i `db-migrations.sql`, ordret de samme kroppe; ingen `DROP`, ingen skrivning i `person`.
