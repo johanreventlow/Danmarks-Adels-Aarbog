@@ -87,7 +87,8 @@ tt_base <- function(fejl = list(), svar = list(), status = list(status = "public
        sov = function(s) sover <<- c(sover, s), skriv = function(...) ud <<- c(ud, paste0(...)))
 }
 tt_sql <- tillaeg_laes_taelling(tt_mappe)
-tt_koer <- function(base, pakke = tt_pakke(mode = mode), mode = "apply") tryCatch(koer_tillaeg(pakke, mode, base$ny, tt_sql, base$skriv, base$sov), error = identity)
+tt_faelles <- tt_pakke()
+tt_koer <- function(base, pakke = tt_faelles, mode = "apply") tryCatch(koer_tillaeg(pakke, mode, base$ny, tt_sql, base$skriv, base$sov), error = identity)
 tt_kode <- function(svar) if (inherits(svar, "condition")) tillaeg_laes_fejl(svar)$kode else svar$status
 
 # Hele programmet omkring et forløb: udskrift, exitkode og de filer, der blev gemt.
@@ -163,7 +164,7 @@ test_that("laas_nye_forsoeg: optaget to gange og så fri giver tre hele forsøg 
 
 test_that("laas_nye_forsoeg: optaget hele vejen stopper efter tre forsøg med koden, låsen og ingen skrivning", {
   base <- tt_base(list(list(kald = "tillaeg_laas", forbindelse = 1:9, tekst = tt_optaget)))
-  p <- tt_program(function() koer_tillaeg(tt_pakke(), "apply", base$ny, tt_sql, base$skriv, base$sov))
+  p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
   expect_identical(p$kode, 1L); expect_match(p$ud, "^STOP TILLAEG_LAAS_OPTAGET: P7: SQLSTATE 55P03: ")
   expect_identical(base$forbindelser(), 3L); expect_identical(base$sover(), c(5, 5))
   expect_false(any(c("tillaeg_samlet", "commit", "tillaeg_status") %in% base$kald()))
@@ -193,7 +194,7 @@ test_that("forbindelse_afbrudt: status læses på en ny forbindelse, og den gaml
     expect_identical(base$kald(2L), c("connect", "tillaeg_aktoer", "tillaeg_status", "luk"))
     for (s in list(list(status = "skrevet", ark_sha256 = tt_ark), list(status = "publiceret", ark_sha256 = tt_hex("0")), list(status = "delvist skrevet"))) {
       base <- tt_base(fejl, status = s)
-      p <- tt_program(function() koer_tillaeg(tt_pakke(), "apply", base$ny, tt_sql, base$skriv, base$sov))
+      p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
       expect_match(p$ud, "^STOP TILLAEG_FORBINDELSE_AFBRUDT: intet er skrevet: SQLSTATE 57P01: ")
       expect_identical(base$forbindelser(), 2L)
     }
@@ -202,7 +203,7 @@ test_that("forbindelse_afbrudt: status læses på en ny forbindelse, og den gaml
 
 test_that("forbindelse_afbrudt: svarer basen ikke, stopper programmet uden nyt forsøg og siger, at udfaldet er ukendt", {
   base <- tt_base(list(list(kald = "commit", tekst = tt_fatal), list(kald = "connect", forbindelse = 2L, tekst = "could not connect to server: No such file or directory")))
-  p <- tt_program(function() koer_tillaeg(tt_pakke(), "apply", base$ny, tt_sql, base$skriv, base$sov))
+  p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
   expect_identical(p$kode, 1L); expect_match(p$ud, "^STOP TILLAEG_STATUS_UKENDT: SQLSTATE 57P01: "); expect_no_match(p$ud, "intet er skrevet")
   expect_identical(base$forbindelser(), 2L)
   # Kunne der slet ikke forbindes, er der intet begyndt og intet at slå op.
@@ -219,7 +220,7 @@ test_that("en prøvekørsel kan aldrig have gemt noget og slår ingen status op"
 test_that("tidsgraense: serverens afbrydelse får sin egen kode, og grænsen sættes i hvert forsøg", {
   base <- tt_base(list(list(kald = "tillaeg_laas", tekst = tt_optaget), list(kald = "tillaeg_tael", nr = 3L, forbindelse = 2L,
     tekst = "Failed to fetch row : FATAL:  terminating connection due to transaction timeout")), status = list(status = "skrevet"))
-  p <- tt_program(function() koer_tillaeg(tt_pakke(), "apply", base$ny, tt_sql, base$skriv, base$sov))
+  p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
   expect_match(p$ud, "^STOP TILLAEG_TIDSGRAENSE: intet er skrevet: SQLSTATE 25P04: ")
   start <- Filter(function(l) l$kald == "tillaeg_start", base$log())
   expect_identical(lapply(start, function(l) l$args), list(list(60000L), list(60000L)))

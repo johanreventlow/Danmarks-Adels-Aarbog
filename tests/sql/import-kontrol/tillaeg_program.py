@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""Prøverne til tests/sql/test-tillaeg-program.sh (#883 opgave 11a). Hver prøve får en frisk kopi af en base med et opdigtet tillæg og kører det rigtige
+program, som projektejeren gør det: tillaeg_forslag.sql → build_import_manifest.py --tillaeg → apply_reimport.R --tillaeg. Kun lokale, disponible baser."""
+from __future__ import annotations
+
+import collections
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+ROD = Path(__file__).resolve().parents[3]
+S = ROD / ".claude/skills/daa-extract/scripts"
+sys.path[:0] = [str(S), str(Path(__file__).resolve().parent)]
+import build_import_manifest as bim  # noqa: E402
+import tillaeg_pakke  # noqa: E402
+from tillaeg_proxy import Proxy  # noqa: E402
+
+PRAEFIKS, TMP = sys.argv[1], Path(sys.argv[2])
+VAERT, PORT = os.environ.get("PGHOST", ""), os.environ.get("PGPORT", "") or "5432"
+if not VAERT:
+    VAERT = subprocess.run(["psql", "-X", "-At", "-d", "postgres", "-c", "SELECT split_part(current_setting('unix_socket_directories'),',',1)"], capture_output=True, text=True, check=True).stdout.strip()
+SOCKET = VAERT.startswith("/")
+AKTOER = "11000000-0000-0000-0000-00000000ca03"
+NAVN = "Ottilia Opdigtsen"
+BASE = f"{PRAEFIKS}_p"
+E = os.environ | {"PGHOST": VAERT, "PGPORT": PORT}
+
+
+def kraev(ok, tekst):
+    if not ok:
+        raise AssertionError(tekst)
+
+
+def psql(sql, base=BASE, **valg):
+    r = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", base, "-c", sql], env=E, capture_output=True, text=True, **valg)
+    kraev(r.returncode == 0, f"psql: {r.stderr[-400:]}")
+    return r.stdout.strip()
+
+
+class Proeve:
+    """Én base med ét tillæg og de filer, programmet får."""
+
+    def __init__(self, slags="lille"):
+        subprocess.run(["dropdb", "--if-exists", BASE], env=E, check=True, capture_output=True)
+        subprocess.run(["createdb", "-T", f"{PRAEFIKS}_{slags}", BASE], env=E, check=True)
+        self.mappe = Path(tempfile.mkdtemp(prefix="p", dir=TMP))
+        self.imp, ark = psql("SELECT import_id||' '||ark::text FROM public.program_proeve").split(" ", 1)
+        self.ark = json.loads(ark)
+        (self.mappe / "ark.json").write_text(ark)
+        (self.mappe / "maal.json").write_text(subprocess.run(["psql", "-X", "-At", "-d", BASE, "-f", str(S / "maal.sql")], env=E, capture_output=True, text=True, check=True).stdout)
+        self.nr = 0
+
+    def pakke(self, formaal="udgiv", ret=None):
+        """Pakkens sti. `ret` ændrer pakken og dens manifester, før de får deres summer igen."""
+        self.nr += 1
+        forslag = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-v", f"import_id={self.imp}", "-v", "maal=" + json.dumps(self.ark["maal"]),
+                                  "-d", BASE, "-f", str(S / "tillaeg_forslag.sql")], env=E, capture_output=True, text=True, check=True).stdout
+        (self.mappe / f"forslag-{self.nr}.json").write_text(forslag)
+        ud = self.mappe / f"pakke-{self.nr}"
+        r = subprocess.run([sys.executable, str(S / "build_import_manifest.py"), "--tillaeg", str(self.mappe / "ark.json"), "--forslag", str(self.mappe / f"forslag-{self.nr}.json"),
+                            "--ud-mappe", str(ud), *(["--fortryd"] if formaal == "fortryd" else [])], capture_output=True, text=True)
+        kraev(r.returncode == 0, f"build_import_manifest.py: {r.stdout}{r.stderr}")
+        sti = ud / "pakke.json"
+        if ret:
+            pakke = json.loads(sti.read_text())
+            manifester = [json.loads((ud / m["sti"]).read_text()) for m in pakke["manifester"]]
+            ret(pakke, manifester)
+            for m, r in zip(manifester, pakke["manifester"]):
+                m.pop("manifest_content_sha256")
+                m["manifest_content_sha256"] = bim._sha(m)
+                (ud / r["sti"]).write_text(bim.artifact_tekst(m))
+                r["sha256"] = hashlib.sha256((ud / r["sti"]).read_bytes()).hexdigest()
+            sti.write_text(json.dumps(pakke))
+        return sti
+
+    def autoriser(self, sti, preview=None, miljoe=None):
+        """Den endelige pakke: hver autorisation udstedes i sin egen transaktion, før tillægget begynder."""
+        pakke = json.loads(sti.read_text())
+        args = [x for m in pakke["manifester"] for x in (str(sti.parent / m["sti"]), m["preview_sha256"] or preview)]
+        r = subprocess.run(["Rscript", "--no-environ", str(ROD / "tests/sql/import-kontrol/tillaeg_autoriser.R"), *args], capture_output=True, text=True,
+                           env=E | {"PGDATABASE": BASE, "DAA_REIMPORT_ACTOR_ID": AKTOER} | (miljoe or {}))
+        kraev(r.returncode == 0, f"tillaeg_autoriser.R: {r.stderr[-400:]}")
+        klar = sti.with_name("klar.json")
+        klar.write_text(bim.artifact_tekst(tillaeg_pakke.med_autorisationer(pakke, json.loads(r.stdout), preview)))
+        return klar
+
+    def start(self, sti, *flag, vaert=None, miljoe=None, lokal=SOCKET, maal=None):
+        sha = hashlib.sha256(sti.read_bytes()).hexdigest()
+        return subprocess.Popen(["Rscript", "--no-environ", str(S / "apply_reimport.R"), "--tillaeg", str(sti), "--pakke-sha256", sha, "--forventet-maal", str(maal or self.mappe / "maal.json"),
+                                 *(["--lokal-kopi"] if lokal else []), *flag], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                env=E | {"PGDATABASE": BASE, "PGHOST": vaert or VAERT, "DAA_REIMPORT_ACTOR_ID": AKTOER} | (miljoe or {}))
+
+    def koer(self, sti, *flag, **valg):
+        p = self.start(sti, *flag, **valg)
+        ud = p.communicate(timeout=400)[0]
+        kraev(NAVN.split()[0] not in ud and "Opdigtsen" not in ud and "Penselpasser" not in ud and "1712" not in ud, f"udskriften rummer navne eller bogens ord: {ud}")
+        kraev(not re.search(r"^(Error|Fejl|Warning|WARNING|NOTICE|Execution halted|Calls:)", ud, re.M), f"R eller serveren skriver selv: {ud}")
+        return p.returncode, ud
+
+    def proxy(self, regler=(), forsinkelse=0.0):
+        mappe = tempfile.mkdtemp(prefix="s", dir=os.environ.get("TILLAEG_SOCKET_MAPPE", "/tmp"))
+        return Proxy(Path(mappe), VAERT, PORT, BASE, forsinkelse=forsinkelse, regler=list(regler))
+
+    def status(self):
+        return json.loads(psql(f"SELECT set_config('request.jwt.claim.sub','{AKTOER}',false) \\g /dev/null\nSELECT public.red_tillaeg_status('{self.imp}')".replace("\\g /dev/null\n", ";")).splitlines()[-1])
+
+
+def aftryk() -> dict:
+    """Alle rækker i alle tabeller som ét tal pr. tabel. Autorisationerne holdes for sig: de udstedes i deres egne transaktioner."""
+    tabeller = psql("SELECT n.nspname||'.'||quote_ident(c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','private') AND c.relkind='r' ORDER BY 1").splitlines()
+    svar = psql(" UNION ALL ".join(f"SELECT '{t}|'||count(*)||'|'||coalesce(sum(hashtextextended(x::text,0)),0) FROM {t} x" for t in tabeller if "reimport_authorization" not in t))
+    return dict(l.split("|", 1) for l in svar.splitlines())
+
+
+def taellere() -> dict:
+    return dict(l.split("|") for l in psql("SELECT schemaname||'.'||sequencename||'|'||coalesce(last_value,0) FROM pg_sequences").splitlines())
+
+
+def forskel(a, b):
+    return sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+
+
+def json_svar(ud):
+    return json.loads(ud[ud.index("{"):])
+
+
+# --- prøverne ---------------------------------------------------------------------------------------------------------
+
+def proeve_hele_turen():
+    """Prøvekørsel (intet gemt), udgivelse, samme pakke igen, fortrydelsens prøvekørsel og fortrydelse; til sidst er alle læsernes rækker som før."""
+    p = Proeve()
+    foer, tael, udstedt = aftryk(), taellere(), psql("SELECT count(*) FROM private.reimport_authorization")
+    kode, ud = p.koer(p.pakke(), "--dry-run")
+    kraev(kode == 0 and json_svar(ud)["status"] == "prøvet", ud)
+    kraev(forskel(foer, aftryk()) == [], f"prøvekørslen har skrevet: {forskel(foer, aftryk())}")
+    kraev(psql("SELECT count(*) FROM private.reimport_authorization") == udstedt, "prøvekørslen har efterladt en autorisation")
+    print("  prøvekørslen har kun brugt løbenumre i:", ", ".join(forskel(tael, taellere())))
+    klar = p.autoriser(p.pakke())
+    kode, ud = p.koer(klar, "--apply")
+    svar = json_svar(ud)
+    kraev(kode == 0 and svar["status"] == "publiceret" and svar["taelling"]["anon"]["nulevende"] == {} and svar["taelling"]["medlem"]["andre"]["fakta"] == 6, ud)
+    s = p.status()
+    kraev(s["status"] == "publiceret" and s["ark_sha256"] == json.loads(klar.read_text())["ark_sha256"], s)
+    kode, ud = p.koer(klar, "--apply")
+    kraev(kode == 1 and "STOP TILLAEG_ALLEREDE_SKREVET" in ud and "FORSØG 2" not in ud, ud)
+    midt = aftryk()
+    kode, ud = p.koer(p.pakke("fortryd"), "--dry-run", "--fortryd")
+    kraev(kode == 0 and forskel(midt, aftryk()) == [], ud)
+    klar = p.autoriser(p.pakke("fortryd"), json_svar(ud)["fortryd_preview_sha256"])
+    kode, ud = p.koer(klar, "--apply", "--fortryd")
+    kraev(kode == 0 and json_svar(ud)["status"] == "fortrudt", ud)
+    kraev(p.status()["status"] == "fortrudt", p.status())
+    rest = [t for t in forskel(foer, aftryk()) if t.startswith("public.") and t not in ("public.change_set", "public.change_event")]
+    kraev(rest == [], f"fortrydelsen efterlader ændringer i {rest}")
+
+
+def proeve_som_authenticated():
+    """Hele turen som rollen authenticated, der ikke er superbruger og er underlagt læsereglerne; programmets rolle kommer tilbage efter hver tælling.
+    Autorisationer kan kun basens ejer udstede, så de og fortrydelsens prøvekørsel, der udsteder sine egne, kører som før."""
+    p, m = Proeve(), {"PGOPTIONS": "-c role=authenticated"}
+    klar = p.autoriser(p.pakke())
+    with p.proxy() as x:
+        kode, ud = p.koer(klar, "--apply", vaert=str(x.mappe), miljoe=m, lokal=False)
+        kraev(kode == 0 and json_svar(ud)["status"] == "publiceret", ud)
+        tilbage = [s for s in x.saetninger() if re.match(r"SELECT set_config\('role'", s)]
+        kraev([re.match(r"SELECT set_config\('role','(\w+)'", s).group(1) for s in tilbage] == ["anon", "authenticated", "authenticated", "authenticated"] * 2, tilbage)
+    kode, ud = p.koer(p.pakke("fortryd"), "--dry-run", "--fortryd")
+    kraev(kode == 0, ud)
+    klar = p.autoriser(p.pakke("fortryd"), json_svar(ud)["fortryd_preview_sha256"])
+    kode, ud = p.koer(klar, "--apply", "--fortryd", miljoe=m, lokal=False)
+    kraev(kode == 0 and p.status()["status"] == "fortrudt", ud)
+
+
+def proeve_forbindelse_afbrudt():
+    """Serverens proces dræbes før U1, mellem U1 og U2 og før COMMIT; efter COMMIT forsvinder svaret. Status læses rigtigt i alle fire."""
+    for sted, regel, udfald in (
+            ("før U1", {"naar": "red_apply_reimport_tillaeg", "handling": "draeb_foer"}, "intet"),
+            ("mellem U1 og U2", {"naar": "red_import_skrevet", "handling": "draeb_foer"}, "intet"),
+            ("før COMMIT", {"naar": "^COMMIT$", "handling": "draeb_foer"}, "intet"),
+            ("efter COMMIT", {"naar": "^COMMIT$", "handling": "tab_svar"}, "udført"),
+            ("i låsekaldet", {"naar": "red_tillaeg_laas", "handling": "tab_svar"}, "intet")):
+        p = Proeve()
+        klar, foer = p.autoriser(p.pakke()), aftryk()
+        with p.proxy([regel]) as x:
+            kode, ud = p.koer(klar, "--apply", vaert=str(x.mappe))
+            kraev(x.forbindelser == 2 and "red_tillaeg_status" in x.saetninger()[-1], f"{sted}: {x.saetninger()[-3:]}")
+            sidste = max(l["forbindelse"] for l in x.log if "red_tillaeg_laas" in l["sql"])
+            kraev(sidste == 1, f"{sted}: nyt forsøg efter et brud")
+        if udfald == "udført":
+            kraev(kode == 0 and "AFBRUDT: forbindelsen røg, men basen har gemt alt" in ud and json_svar(ud)["status"] == "publiceret" and p.status()["status"] == "publiceret", f"{sted}: {ud}")
+        else:
+            kraev(kode == 1 and "STOP TILLAEG_FORBINDELSE_AFBRUDT: intet er skrevet" in ud, f"{sted}: {ud}")
+            kraev(forskel(foer, aftryk()) == [], f"{sted}: {forskel(foer, aftryk())}")
+            kode, ud = p.koer(klar, "--apply")
+            kraev(kode == 0 and p.status()["status"] == "publiceret", f"{sted}, samme pakke igen: {ud}")
+        print(f"  {sted}: {udfald}")
+    p = Proeve()
+    klar = p.autoriser(p.pakke())
+    with p.proxy([{"naar": "^COMMIT$", "handling": "luk_doeren"}]) as x:
+        kode, ud = p.koer(klar, "--apply", vaert=str(x.mappe))
+    kraev(kode == 1 and "STOP TILLAEG_STATUS_UKENDT" in ud and "intet er skrevet" not in ud, ud)
+
+
+def proeve_tidsgraense():
+    """Programmet sover mellem to kald ud over en kort grænse: serveren afbryder, låsene er væk, mens programmet stadig sover, og intet er skrevet."""
+    p = Proeve()
+    klar, foer = p.autoriser(p.pakke()), aftryk()
+    regler = [{"naar": "transaction_timeout", "handling": "ret", "fra": "transaction_timeout=60000", "til": "transaction_timeout=3000"},
+              {"naar": "red_import_skrevet", "handling": "sov", "sek": 12}]
+    with p.proxy(regler) as x:
+        prog = p.start(klar, "--apply", vaert=str(x.mappe))
+        frist = time.monotonic() + 60
+        while not any("red_import_skrevet" in s for s in x.saetninger()):
+            kraev(time.monotonic() < frist and prog.poll() is None, "programmet nåede aldrig til trin »skrevet«")
+            time.sleep(0.05)
+        # Programmet sover nu. Serveren skal selv slippe alt.
+        while psql("SELECT count(*) FROM pg_locks WHERE locktype='advisory'") != "0":
+            kraev(time.monotonic() < x.log[-1]["tid"] + 8, "låsene er der stadig efter grænsen")
+            time.sleep(0.1)
+        kraev(prog.poll() is None, "programmet var færdigt, før låsene var væk")
+        ud = prog.communicate(timeout=120)[0]
+    kraev(prog.returncode == 1 and "STOP TILLAEG_TIDSGRAENSE: intet er skrevet: SQLSTATE 25P04" in ud, ud)
+    kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+
+
+class Holder:
+    """En anden forbindelse, der holder en lås, til den slippes."""
+
+    def __init__(self, sql):
+        self.p = subprocess.Popen(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", BASE], env=E, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.p.stdin.write(f"BEGIN;\n{sql};\nSELECT 'holder';\n")
+        self.p.stdin.flush()
+        while self.p.stdout.readline().strip() != "holder":
+            kraev(self.p.poll() is None, "holderen fik ikke sin lås")
+
+    def slip(self):
+        if self.p.poll() is None:
+            self.p.communicate("ROLLBACK;\n", timeout=20)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.slip()
+
+
+def proeve_laas_nye_forsoeg():
+    """change_set holdes i to forsøg, og det tredje lykkes med præcis ét tillæg. Holdes den hele vejen, stopper programmet uden at have skrevet."""
+    p = Proeve()
+    klar, foer = p.autoriser(p.pakke()), aftryk()
+    with p.proxy() as x, Holder("LOCK TABLE public.change_set IN ROW EXCLUSIVE MODE") as h:
+        kode, ud = p.koer(klar, "--apply", vaert=str(x.mappe))
+        kraev(kode == 1 and "STOP TILLAEG_LAAS_OPTAGET: P7" in ud and ud.count("OPTAGET P7: intet er skrevet") == 3 and "FORSØG 4" not in ud, ud)
+        laas = [l for l in x.log if "red_tillaeg_laas" in l["sql"]]
+        kraev(len(laas) == 3 and all(a["svar"] - a["tid"] < 1 for a in laas) and all(5 <= b["tid"] - a["tid"] < 9 for a, b in zip(laas, laas[1:])), laas)
+        kraev(sum("transaction_timeout=60000" in s for s in x.saetninger()) == 3, "tidsgrænsen sættes ikke i hvert forsøg")
+        kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+        with p.proxy() as y:
+            prog = p.start(klar, "--apply", vaert=str(y.mappe))
+            while sum("red_tillaeg_laas" in l["sql"] and bool(l["svar"]) for l in y.log) < 2:
+                kraev(prog.poll() is None, "programmet stoppede før andet forsøg")
+                time.sleep(0.02)
+            h.slip()
+            ud = prog.communicate(timeout=120)[0]
+    kraev(prog.returncode == 0 and "FORSØG 3 af 3" in ud and json_svar(ud)["forsoeg"] == 3, ud)
+    kraev(p.status()["status"] == "publiceret" and psql(f"SELECT count(*) FROM private.creation_import_godkendelse WHERE import_id='{p.imp}'") == "1", p.status())
+
+
+def proeve_grundlag_aendret():
+    """Ændres et faktum i målet, siden arket blev lavet, stopper låsekaldet med navnet på delen, og der prøves ikke igen."""
+    p = Proeve()
+    klar = p.autoriser(p.pakke())
+    psql("SET session_replication_role=replica; UPDATE public.assertion SET vaerdi_tekst='Kvastfletter' WHERE target_type='fact' AND target_id=-98011")
+    kode, ud = p.koer(klar, "--apply")
+    kraev(kode == 1 and re.search(r"STOP TILLAEG_GRUNDLAG_AENDRET: assertion", ud) and "FORSØG 2" not in ud and "OPTAGET" not in ud, ud)
+
+
+def proeve_profiler_foerst():
+    """To manifester med hver sin profil. Holder en anden den andens importlås (P0) eller skrivelås (P4), stopper programmet straks. Før låsekaldet tager
+    det ingen lås: hverken i sin egen log eller i serverens."""
+    p = Proeve()
+    # Trinene faktum og vielse kører på importens anden profil.
+    p.ark["profiler"] = {"standard": "pp-lille-a", "faktum": "pp-lille-b", "vielse": "pp-lille-b"}
+    (p.mappe / "ark.json").write_text(json.dumps(p.ark))
+    klar = p.autoriser(p.pakke())
+    kraev(sorted({json.loads((klar.parent / m["sti"]).read_text())["source"]["profile_id"] for m in json.loads(klar.read_text())["manifester"]}) == ["pp-lille-a", "pp-lille-b"], "pakken har kun én profil")
+    foer = aftryk()
+    for noegle, detalje in (("daa-reimport", "P0"), ("daa-reimport-writer", "P4")):
+        regel = {"naar": "red_tillaeg_laas", "handling": "sql", "sql": "SELECT coalesce(string_agg(DISTINCT locktype||':'||mode,','),'') FROM pg_locks WHERE pid={pid} AND locktype<>'virtualxid'"}
+        with p.proxy([regel]) as x, Holder(f"SELECT pg_advisory_xact_lock(hashtextextended('{noegle}:990061:pp-lille-b',0))"):
+            prog = p.start(klar, "--apply", vaert=str(x.mappe))
+            while not any("red_tillaeg_laas" in l["sql"] and l["svar"] for l in x.log):
+                kraev(prog.poll() is None, prog.stdout.read() if prog.poll() is not None else "")
+                time.sleep(0.02)
+            l = next(l for l in x.log if "red_tillaeg_laas" in l["sql"])
+            # P0 må vente kort på en anden import; fra P1 og frem stopper låsekaldet med det samme.
+            kraev(l["svar"] - l["tid"] < (8 if detalje == "P0" else 1), f"{detalje}: låsekaldet ventede {l['svar'] - l['tid']:.1f} s")
+            kraev(x.svar == [""], f"{detalje}: programmet holdt låse før låsekaldet: {x.svar} {x.fejl}")
+            prog.terminate()
+            prog.wait()
+            time.sleep(0.3)
+            foerste = [s for l in x.log for s in [l["sql"]] if l["forbindelse"] == 1]
+            foerste = foerste[:next(i for i, s in enumerate(foerste) if "red_tillaeg_laas" in s)]
+            kraev(not any(re.search(r"red_|advisory|LOCK|FOR (UPDATE|SHARE)|INSERT|UPDATE", s) for s in foerste), foerste)
+        with Holder(f"SELECT pg_advisory_xact_lock(hashtextextended('{noegle}:990061:pp-lille-b',0))"):
+            kode, ud = p.koer(klar, "--apply")
+            kraev(kode == 1 and f"STOP TILLAEG_LAAS_OPTAGET: {detalje}: SQLSTATE 55P03" in ud, ud)
+    kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+    kode, ud = p.koer(klar, "--apply")
+    kraev(kode == 0 and p.status()["status"] == "publiceret", ud)
+
+
+def proeve_vaekst_nulevende():
+    """En læseregel, der ved en fejl viser alle fakta til gæsten eller medlemmet: programmet stopper, før det gemmer."""
+    for rolle, tekst in (("anon", "anon"), ("authenticated", "medlem")):
+        p = Proeve()
+        klar, foer = p.autoriser(p.pakke()), aftryk()
+        psql(f"CREATE POLICY proeve_laek ON public.fact FOR SELECT TO {rolle} USING (true)")
+        kode, ud = p.koer(klar, "--apply")
+        kraev(kode == 1 and re.search(rf"STOP TILLAEG_VAEKST: .*{tekst} nulevende fakta: 2, ventet 0", ud), ud)
+        kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+
+
+def proeve_samlede_kald():
+    """Kaldene følger antallet af manifester og ikke elementerne; 800 oplysninger på 137 personer, uden og med 30 ms pr. tur. En fejl midt i listen melder
+    elementets navn, og intet er skrevet."""
+    ture = {}
+    for slags in ("lille", "stor"):
+        p = Proeve(slags)
+        sti = p.pakke()
+        pakke = json.loads(sti.read_text())
+        u1 = len(pakke["manifester"]) - 1
+        elementer = sum(len(json.loads((sti.parent / m["sti"]).read_text())["operations"]) for m in pakke["manifester"][:-1])
+        for ms in (0, 30) if slags == "stor" else (0,):
+            klar = p.autoriser(sti)
+            with p.proxy(forsinkelse=ms / 1000) as x:
+                kode, ud = p.koer(klar, "--apply" if ms or slags == "lille" else "--dry-run", vaert=str(x.mappe))
+            kraev(kode == 0, ud)
+            i = next(i for i, l in enumerate(x.log) if "red_tillaeg_laas" in l["sql"])
+            sek = x.log[-1]["svar"] - x.log[i]["tid"]
+            samlet = sum("red_apply_reimport_tillaeg" in s for s in x.saetninger())
+            kraev(samlet == u1, f"{samlet} skrivekald til {u1} manifester")
+            ture[slags] = (x.ture, u1)
+            pr = collections.Counter()
+            for l in x.log[i:]:
+                navn = re.search(r"red_\w+", l["sql"])
+                pr["tælling" if l["sql"].startswith("WITH") else navn.group(0) if navn else "andet"] += l["svar"] - l["tid"]
+            print(f"  VARIGHED {slags}: {elementer} elementer i {u1} + 1 manifester, {ms} ms pr. tur: {sek:.1f} s fra låsekald til {'COMMIT' if ms or slags == 'lille' else 'ROLLBACK'}, "
+                  f"{len(x.log)} sætninger, {x.ture} ture; belastning {os.getloadavg()[0]:.1f}")
+            print("   ", ", ".join(f"{k} {v:.1f}" for k, v in pr.most_common(5)))
+            if ms and os.environ.get("TILLAEG_KRAEV_TID"):
+                kraev(sek <= 20, f"{sek:.1f} s er over 20 s")
+    # Hvert manifest mere koster det samme, uanset hvor mange elementer det har.
+    (a, m), (b, n) = ture["lille"], ture["stor"]
+    kraev(n > m and (b - a) % (n - m) == 0 and (b - a) // (n - m) <= 12, f"{ture}")
+    kraev(p.status()["status"] == "publiceret", p.status())
+    p = Proeve("stor")
+    foer = aftryk()
+
+    def ret(pakke, manifester):
+        fakta = next(m for m in manifester if m["operations"][0]["element_id"].startswith("tillaeg:faktum:"))["operations"]
+        ret.element = fakta[len(fakta) // 2]["element_id"]
+        fakta[len(fakta) // 2]["person_id"] = -981150
+    kode, ud = p.koer(p.pakke(ret=ret), "--dry-run")
+    kraev(kode == 1 and re.search(rf"STOP TILLAEG_\w+: element={re.escape(ret.element)}\b", ud), f"{ret.element}: {ud}")
+    kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+
+
+def proeve_udskrift():
+    """En fejl og en advarsel fra basen, hvis tekst og CONTEXT rummer et opdigtet navn, når aldrig udskriften. Teksten står kun i en 0600-fil."""
+    p = Proeve()
+    psql(f"""CREATE FUNCTION public.proeve_laek() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+           RAISE WARNING 'advarsel om {NAVN}';
+           IF TG_ARGV[0]='fejl' THEN EXECUTE format('SELECT 1/0 AS %I','{NAVN}'); END IF; RETURN NEW; END $$""")
+    psql("CREATE TRIGGER proeve_laek BEFORE INSERT ON private.reimport_batch FOR EACH ROW EXECUTE FUNCTION public.proeve_laek('advarsel')")
+    kode, ud = p.koer(p.pakke(), "--dry-run")
+    kraev(kode == 0, ud)
+    for tabel in ("private.reimport_batch", "public.fact"):
+        psql("DROP TRIGGER IF EXISTS proeve_laek ON private.reimport_batch")
+        psql(f"CREATE TRIGGER proeve_laek BEFORE INSERT ON {tabel} FOR EACH ROW EXECUTE FUNCTION public.proeve_laek('fejl')")
+        sti = p.pakke()
+        kode, ud = p.koer(sti, "--dry-run")
+        filer = list(sti.parent.glob("tillaeg-fejl-*"))
+        kraev(kode == 1 and re.search(r"^STOP \w+: ", ud, re.M) and len(filer) == 1 and str(filer[0]) in ud and "SQLSTATE" in ud, ud)
+        kraev((filer[0].stat().st_mode & 0o777) == 0o600, oct(filer[0].stat().st_mode))
+        if tabel == "private.reimport_batch":
+            kraev(NAVN in filer[0].read_text() and "CONTEXT" in filer[0].read_text(), filer[0].read_text())
+        else:
+            kraev(re.search(r"element=tillaeg:faktum:\S+.*SQLSTATE 22012", ud), ud)
+
+
+def proeve_maalet():
+    """Programmet skriver kun i den base, der er nævnt, og --lokal-kopi kræver en socket og en kopi, ikke basen postgres."""
+    p = Proeve()
+    sti, foer = p.pakke(), aftryk()
+    andet = p.mappe / "andet.json"
+    andet.write_text(json.dumps(json.loads((p.mappe / "maal.json").read_text()) | {"base": "en_anden"}))
+    kode, ud = p.koer(sti, "--dry-run", maal=andet, lokal=False)
+    kraev(kode == 1 and "STOP KAEDE_MAAL_AFVIGER: base: " in ud, ud)
+    kode, ud = p.koer(sti, "--dry-run", lokal=False)
+    kraev(kode == 0, ud)
+    for vaert in ("localhost", "db.eksempel.invalid", ""):
+        kode, ud = p.koer(sti, "--dry-run", miljoe={"PGHOST": vaert}, lokal=True)
+        kraev(kode == 1 and "STOP TILLAEG_LOKAL_KOPI_KRAEVER_SOCKET" in ud and "FORSØG" not in ud, ud)
+    if SOCKET:
+        kode, ud = p.koer(sti, "--dry-run", miljoe={"PGDATABASE": "postgres"}, lokal=True)
+        kraev(kode == 1 and "STOP KAEDE_LOKAL_KOPI_AFVIST" in ud, ud)
+    else:
+        # En socket, der er en tunnel til en server over TCP, ligner en lokal kopi, men serveren svarer selv.
+        with p.proxy() as x:
+            kode, ud = p.koer(sti, "--dry-run", vaert=str(x.mappe), lokal=True)
+        kraev(kode == 1 and "STOP KAEDE_LOKAL_KOPI_AFVIST" in ud, ud)
+        print("  SPRUNGET: --lokal-kopi over en rigtig socket (serveren svarer over TCP)")
+    kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+
+
+def main():
+    valgt = sys.argv[3:]
+    proever = {n[7:]: f for n, f in globals().items() if n.startswith("proeve_") and callable(f)}
+    kraev(set(valgt) <= set(proever), f"ukendt prøve; vælg en af {', '.join(proever)}")
+    roede = []
+    for navn, f in proever.items():
+        if not valgt or navn in valgt:
+            start = time.monotonic()
+            try:
+                f()
+                print(f"OK {navn} ({time.monotonic() - start:.0f} s)", flush=True)
+            except Exception as e:
+                roede.append(navn)
+                print(f"RØD {navn}: {type(e).__name__}: {str(e)[:3000]}", flush=True)
+    print(f"PROGRAMPRØVER: {len(valgt) or len(proever)} kørt, {len(roede)} røde")
+    return bool(roede)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

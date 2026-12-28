@@ -34,7 +34,7 @@ UUID = re.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 DATOREGEL = "datolaesning-v1"
 MAAL_ARTER = ("personer", "familier", "godser", "organisationer", "steder", "fortolkninger")
 #: Så mange elementer står der højst i et manifest. Serveren læser hele manifestets liste for hvert element, og hvert manifest koster nogle kald til basen.
-#: Målt med 800 oplysninger (planens opgave 11a): 400 er hurtigst eller lige så hurtigt som alt i ét, også med 30 ms pr. kald.
+#: Målt med 800 oplysninger (planens opgave 11a): 100, 200 og 400 tager lige lang tid i basen, og 800 tager længere; 400 giver færrest kald af dem.
 ELEMENTER_PR_MANIFEST = 400
 #: Serveren tager kun godkendte forslag, så godkendelserne står i et manifest før det, der bruger dem.
 FOERSTE_TRIN = ("godkendelse", "person", "accept")

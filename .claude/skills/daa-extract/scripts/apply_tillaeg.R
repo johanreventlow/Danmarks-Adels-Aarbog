@@ -282,7 +282,7 @@ koer_tillaeg <- function(pakke, mode, ny_gateway, sql, skriv = function(...) cat
 # Kun tal, id'er, summer og ord fra programmet kommer med i svaret. Alt andet fra basen er skjult, også hvis serveren en dag lægger mere i sit svar.
 tillaeg_ren <- function(v) {
   ren <- function(tekst) ifelse(grepl("^([a-zæøå_.]{1,63}|[0-9a-f-]{36}|[0-9a-f]{64})?$", tekst), tekst, "(skjult)")
-  if (!is.null(names(v))) names(v) <- ren(names(v))
+  if (!is.null(names(v))) names(v) <- ifelse(grepl("^[a-zæøå][a-zæøå0-9_.]{0,62}$", names(v)), names(v), "(skjult)")
   if (is.list(v)) lapply(v, tillaeg_ren) else if (is.character(v)) ren(v) else v
 }
 

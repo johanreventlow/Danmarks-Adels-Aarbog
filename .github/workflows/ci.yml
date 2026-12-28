@@ -1045,6 +1045,9 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Kører også tests/sql/test-tillaeg-binding.sql: psql -f tests/sql/test-tillaeg-binding.sql på basen.
         run: bash tests/sql/test-tillaeg-binding.sh ci_tillaeg_binding
+      - name: Tillæggets importprogram · hele turen, afbrudt forbindelse, optagne låse, tidsgrænse og 800 oplysninger (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-tillaeg-program.sh ci_tillaeg_program
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
