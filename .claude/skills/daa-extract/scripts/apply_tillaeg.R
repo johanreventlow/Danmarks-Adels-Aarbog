@@ -15,6 +15,8 @@ tillaeg_laasetrin <- c("P0", "P1", "P1a", "P1b", "P2", "P3", "P4", "P6", "P7", "
 tillaeg_taellinger <- c("personer", "fakta", "paastande", "konklusioner", "citationer", "familier", "medlemsraekker", "billeder", "person_fakta",
                         "familie_kilder", "kreds", "slaegt_familier")
 tillaeg_maks_oplysninger <- 800L
+# Serveren tager kun imod et tillægs batche, når importen har en af disse (private.begin_import_kerne).
+tillaeg_startstatus <- c("forberedt", "delvist skrevet")
 tillaeg_slutstatus <- c(udgiv = "publiceret", fortryd = "fortrudt")
 
 tillaeg_forklaring <- c(
@@ -23,8 +25,11 @@ tillaeg_forklaring <- c(
   TILLAEG_ALLEREDE_SKREVET = "tillægget er skrevet i forvejen",
   TILLAEG_TIDSGRAENSE = "serveren stoppede ved tidsgrænsen; samme pakke kan køres igen",
   TILLAEG_FORBINDELSE_AFBRUDT = "forbindelsen blev afbrudt; samme pakke kan køres igen",
+  TILLAEG_FORBINDELSE_SKIFTET = "forbindelsen til basen blev skiftet ud undervejs, så transaktionen gik tabt; samme pakke kan køres igen",
   TILLAEG_STATUS_UKENDT = "kørslen blev afbrudt, og det vides ikke, om basen har gemt; læs red_tillaeg_status, før pakken køres igen",
   TILLAEG_AFBRUDT = "programmet blev afbrudt fra tastaturet; samme pakke kan køres igen",
+  TILLAEG_GEMT_UDEN_SVAR = "kørslen lykkedes, og basen har gemt alt; kun svaret kunne ikke skrives ud. Kør ikke pakken igen",
+  TILLAEG_PROEVET_UDEN_SVAR = "prøvekørslen lykkedes, og intet er gemt; kun svaret kunne ikke skrives ud. Kør den igen for at se svaret",
   TILLAEG_TRIN_AFBRUDT = "et trin ventede på en optaget lås eller blev stoppet af serveren; samme pakke kan køres igen",
   IMPORT_FORTRYD_AFVIGELSE = "noget er ændret eller bygget ovenpå, siden tillægget blev skrevet, og fortrydelsen må ikke tage det med; listen står i filen. Ret eller fjern det først, og lav en ny pakke",
   TILLAEG_FORTRYD_MAAL_MANGLER = "tillæggets rækker kan ikke føres tilbage til en person, familie eller et gods, for eksempel fordi personen siden er slettet; tillægget kan ikke fortrydes med programmet",
@@ -63,8 +68,10 @@ tillaeg_kodelinje <- "^PL/pgSQL function [A-Za-z0-9_.]+(\\([A-Za-z0-9_ ,.\\[\\]\
 # giver serverens fejl som én tekst med »ERROR:« og »DETAIL:«. Fra 1.5.0 er den en betingelse med felter, og teksten har ingen af ordene.
 # `art` er »server« (basen sagde nej, og forbindelsen er åben), »tabt«, »afbrudt« (fra tastaturet) eller »andet«: en fejl i R selv, hvor ingen ved det.
 tillaeg_led <- function(betingelse) {
-  raa <- gsub("\033\\[[0-9;]*m", "", paste(conditionMessage(betingelse), collapse = "\n"))
-  felt <- function(navn) { v <- betingelse[[navn]]; if (is.character(v) && length(v) && !anyNA(v)) paste(v, collapse = "\n") }
+  # En tekst, der er klippet midt i et tegn, kan R ikke søge i. De ødelagte bytes vises som <f8>.
+  ren <- function(v) iconv(paste(v, collapse = "\n"), "UTF-8", "UTF-8", sub = "byte")
+  raa <- gsub("\033\\[[0-9;]*m", "", ren(conditionMessage(betingelse)))
+  felt <- function(navn) { v <- betingelse[[navn]]; if (is.character(v) && length(v) && !anyNA(v)) ren(v) }
   uden_trin <- sub("^[^:\n]{1,80} : ", "", raa, perl = TRUE)
   linjer <- strsplit(uden_trin, "\n", fixed = TRUE)[[1L]]
   linjer <- if (length(linjer)) linjer else ""
@@ -101,7 +108,8 @@ tillaeg_led <- function(betingelse) {
 }
 
 # Det, resten af programmet får at vide om en fejl: {art, kode, detalje, sqlstate, skjult}. `skjult` er hele teksten, når noget i den ikke må vises; ellers NULL.
-tillaeg_laes_fejl <- function(betingelse) {
+# Kan fejlen ikke læses, ved ingen, hvad der skete, så forbindelsen tæller som tabt; så slår programmet status op.
+tillaeg_laes_fejl <- function(betingelse) tryCatch({
   if (inherits(betingelse, "tillaeg_stop"))
     return(list(art = if (inherits(betingelse, "tillaeg_afbrudt")) "afbrudt" else "program", kode = conditionMessage(betingelse), detalje = betingelse$detalje,
                 sqlstate = betingelse$sqlstate, skjult = betingelse$skjult))
@@ -114,7 +122,7 @@ tillaeg_laes_fejl <- function(betingelse) {
   skjult <- led$besked != kode || detalje$rest || length(led$rest) || !all(grepl(tillaeg_kodelinje, led$context, perl = TRUE))
   # En kode fra apply_reimport_helpers.R er programmets egen og siger intet om, at forbindelsen er tabt.
   list(art = if (led$art == "andet") "program" else led$art, kode = kode, detalje = detalje$tekst, sqlstate = if (length(sqlstate)) sqlstate[[1L]], skjult = if (skjult) led$raa)
-}
+}, error = function(e) list(art = "tabt", kode = "TILLAEG_UKENDT_FEJL", detalje = "", skjult = "fejlen kunne ikke læses"))
 
 # De dele af serverens DETAIL, der må vises. `rest` er sand, når noget blev udeladt.
 tillaeg_ren_detalje <- function(kode, detalje, elementer = NULL) {
@@ -303,21 +311,29 @@ tillaeg_efter_brud <- function(pakke, gateway, ventetid) tryCatch({
   svar <- jsonlite::fromJSON(gateway$call("tillaeg_status", pakke$import_id, pakke$profiler, ventetid), simplifyVector = FALSE)
   gateway$call("luk")
   # En udgivelse skal være dette arks. En fortrydelse gælder importen, uanset hvilket ark pakken er lavet af, så dér afgør status alene.
-  if (identical(svar$status, tillaeg_slutstatus[[pakke$formaal]]) && (pakke$formaal == "fortryd" || identical(svar$ark_sha256, pakke$ark_sha256))) "udført" else "intet"
+  if (identical(svar$status, tillaeg_slutstatus[[pakke$formaal]]) && (pakke$formaal == "fortryd" || identical(svar$ark_sha256, pakke$ark_sha256))) return("udført")
+  # Kun den status, importen skal have før kørslen, viser, at intet blev skrevet. En udgivelse gælder én kørsel af importen; er den genåbnet siden, siger status intet.
+  # En fortrydelses første manifest bærer selv sin status før, og serveren kræver, at den passer.
+  foerste <- pakke$manifester[[1L]]
+  foer <- if (pakke$formaal == "udgiv") tillaeg_startstatus else foerste$operations[[1L]]$status_foer
+  if (isTRUE(svar$status %in% foer) && (pakke$formaal == "fortryd" || identical(as.integer(svar$koersel), as.integer(foerste$koersel)))) "intet" else "ukendt"
 }, error = function(e) "ukendt")
 
 koer_tillaeg <- function(pakke, mode, ny_gateway, sql, skriv = function(...) cat(..., "\n", sep = ""), sov = Sys.sleep, forsoeg = 3L, pause = 5, tidsgraense_ms = 60000L) {
   # Sand, fra en skrivende kørsel begynder, til det vides, at den intet gemte. Afgør, hvad en afbrydelse fra tastaturet må sige.
   maaske_gemt <- FALSE
+  # Kørslens svar, fra det er kendt. Så er det svaret, også når en linje undervejs ikke kan skrives eller bliver afbrudt.
+  faerdig <- NULL
+  linje <- function(...) tryCatch(skriv(...), error = function(e) NULL)
   tryCatch({
     for (nr in seq_len(forsoeg)) {
-      skriv("FORSØG ", nr, " af ", forsoeg)
+      linje("FORSØG ", nr, " af ", forsoeg)
       maaske_gemt <- identical(mode, "apply")
       svar <- tryCatch(execute_tillaeg(pakke, mode, ny_gateway(), sql, tidsgraense_ms), error = identity)
-      if (!inherits(svar, "condition")) return(c(svar, list(forsoeg = nr)))
+      if (!inherits(svar, "condition")) return(faerdig <- c(svar, list(forsoeg = nr)))
       if (!isTRUE(svar$tabt) || !isTRUE(svar$begyndt)) maaske_gemt <- FALSE
       if (!inherits(svar, "tillaeg_laas_optaget") || isTRUE(svar$tabt)) break
-      skriv("OPTAGET ", svar$detalje, ": intet er skrevet", if (nr < forsoeg) paste0("; prøver igen om ", pause, " sekunder"))
+      linje("OPTAGET ", svar$detalje, ": intet er skrevet", if (nr < forsoeg) paste0("; prøver igen om ", pause, " sekunder"))
       if (nr < forsoeg) sov(pause)
     }
     if (!isTRUE(svar$tabt)) stop(svar)
@@ -326,13 +342,14 @@ koer_tillaeg <- function(pakke, mode, ny_gateway, sql, skriv = function(...) cat
     if (maaske_gemt) {
       udfald <- tillaeg_efter_brud(pakke, ny_gateway(), paste0(tidsgraense_ms + 5000L, "ms"))
       if (udfald == "udført") {
-        skriv("AFBRUDT: forbindelsen røg, men basen har gemt alt")
-        return(list(status = tillaeg_slutstatus[[pakke$formaal]], forsoeg = nr))
+        faerdig <- list(status = tillaeg_slutstatus[[pakke$formaal]], forsoeg = nr)
+        linje("AFBRUDT: forbindelsen røg, men basen har gemt alt")
+        return(faerdig)
       }
       if (udfald == "ukendt") kode <- "TILLAEG_STATUS_UKENDT"
     }
     stop(tillaeg_maerk(tillaeg_betingelse(kode, if (kode == "TILLAEG_STATUS_UKENDT") "" else "intet er skrevet", sqlstate = fejl$sqlstate), skjult = fejl$skjult))
-  }, interrupt = function(i) stop(if (maaske_gemt) tillaeg_betingelse("TILLAEG_STATUS_UKENDT") else tillaeg_betingelse("TILLAEG_AFBRUDT", "intet er skrevet")))
+  }, interrupt = function(i) if (!is.null(faerdig)) faerdig else stop(if (maaske_gemt) tillaeg_betingelse("TILLAEG_STATUS_UKENDT") else tillaeg_betingelse("TILLAEG_AFBRUDT", "intet er skrevet")))
 }
 
 # Kun tal, id'er, summer og ord fra programmet kommer med i svaret. Alt andet fra basen er skjult, også hvis serveren en dag lægger mere i sit svar.
@@ -342,24 +359,55 @@ tillaeg_ren <- function(v) {
   if (is.list(v)) lapply(v, tillaeg_ren) else if (is.character(v)) ren(v) else v
 }
 
-# Alt, der kan gå galt efter dette punkt, også i R selv, ender som én linje med en kode. Returnerer programmets exitkode.
+# Udskriften til skærmen. Er modtageren først væk, siger R det kun ved den første linje og taber de næste i stilhed; derfor huskes det her.
+tillaeg_udskrift <- function(ud = function(...) cat(..., "\n", sep = "")) {
+  lukket <- FALSE
+  function(...) {
+    if (lukket) stop("udskriften er lukket")
+    lukket <<- TRUE
+    ud(...)
+    lukket <<- FALSE
+  }
+}
+
+# Svaret, som det skrives ud. Væksten er lig den ventede; kun det, der voksede, er med.
+tillaeg_vis <- function(svar) {
+  if (!is.null(svar$taelling)) svar$taelling <- lapply(svar$taelling, function(laeser) lapply(laeser, function(t) Filter(function(n) n != 0, t)))
+  foerst <- intersect(c("status", "formaal", "import_id"), names(svar))
+  jsonlite::toJSON(tillaeg_ren(svar[c(foerst, setdiff(names(svar), foerst))]), auto_unbox = TRUE, pretty = TRUE, null = "null")
+}
+
+# Alt, der kan gå galt efter dette punkt, også i R selv, ender som én linje med en kode. Returnerer programmets exitkode: 0, når svaret er skrevet ud; 1, når
+# kørslen stoppede; 3 (gemt) og 4 (prøvet), når den lykkedes, men svaret ikke kom ud. Koden er rigtig, også når stderr heller ikke kan skrives.
 tillaeg_hovedprogram <- function(koer, mappe, skriv = function(...) cat(..., "\n", sep = ""), skriv_fejl = function(...) cat(..., "\n", sep = "", file = stderr())) {
+  svar <- NULL
+  stop_linje <- function(...) tryCatch(skriv_fejl("STOP ", ...), error = function(e) NULL, interrupt = function(i) NULL)
+  uden_svar <- function() {
+    # Kun en prøvekørsel svarer »prøvet«.
+    kode <- if (identical(svar$status, "prøvet")) "TILLAEG_PROEVET_UDEN_SVAR" else "TILLAEG_GEMT_UDEN_SVAR"
+    stop_linje(kode, ": ", tillaeg_forklaring[[kode]])
+    if (kode == "TILLAEG_GEMT_UDEN_SVAR") 3L else 4L
+  }
   tryCatch(withCallingHandlers({
-    skriv(jsonlite::toJSON(tillaeg_ren(koer()), auto_unbox = TRUE, pretty = TRUE, null = "null"))
+    svar <- koer()
+    tekst <- tillaeg_vis(svar)
+    skriv(tekst)
     0L
   }, warning = function(w) invokeRestart("muffleWarning"), message = function(m) invokeRestart("muffleMessage")), error = function(e) {
-    fejl <- tryCatch(tillaeg_laes_fejl(e), error = function(e2) list(kode = "TILLAEG_UKENDT_FEJL", detalje = "", skjult = "fejlen kunne ikke læses"))
+    if (!is.null(svar)) return(uden_svar())
+    fejl <- tillaeg_laes_fejl(e)
     forklaring <- if (fejl$kode %in% names(tillaeg_forklaring)) tillaeg_forklaring[[fejl$kode]] else ""
     dele <- c(fejl$detalje, if (!is.null(fejl$sqlstate)) paste("SQLSTATE", fejl$sqlstate) else if (fejl$kode == "TILLAEG_UKENDT_FEJL") "SQLSTATE ukendt", forklaring)
     if (!is.null(fejl$skjult)) {
       sti <- tillaeg_gem_fejl(fejl$skjult, mappe)
       dele <- c(dele, if (is.null(sti)) "fejlens tekst kunne ikke gemmes" else paste0("fejlens tekst kan rumme navne og står kun i ", sti))
     }
-    skriv_fejl(paste(c(paste("STOP", fejl$kode), dele[nzchar(dele)]), collapse = ": "))
+    stop_linje(paste(c(fejl$kode, dele[nzchar(dele)]), collapse = ": "))
     1L
   }, interrupt = function(i) {
-    # koer_tillaeg svarer selv på en afbrydelse. Her er programmet ved at læse pakken eller ved at skrive svaret ud.
-    skriv_fejl("STOP TILLAEG_AFBRUDT: ", tillaeg_forklaring[["TILLAEG_AFBRUDT"]], "; var kørslen begyndt, så læs red_tillaeg_status først")
+    if (!is.null(svar)) return(uden_svar())
+    # koer_tillaeg svarer selv på en afbrydelse. Her er programmet ved at læse pakken.
+    stop_linje("TILLAEG_AFBRUDT: ", tillaeg_forklaring[["TILLAEG_AFBRUDT"]], "; var kørslen begyndt, så læs red_tillaeg_status først")
     1L
   })
 }
@@ -396,7 +444,8 @@ tillaeg_cli <- function(args, script_dir) {
   uden_vaerdi <- c("--dry-run", "--apply", "--fortryd", "--lokal-kopi")
   vaerdi <- function(flag) args[match(flag, args) + 1L]
   pakkefil <- vaerdi("--tillaeg")
-  tillaeg_hovedprogram(mappe = if (is.na(pakkefil)) "" else dirname(pakkefil), koer = function() {
+  skriv <- tillaeg_udskrift()
+  tillaeg_hovedprogram(mappe = if (is.na(pakkefil)) "" else dirname(pakkefil), skriv = skriv, koer = function() {
     ved <- match(med_vaerdi, args)
     ok <- !anyNA(ved) && !anyDuplicated(args[grepl("^--", args)]) && all(args[-c(ved, ved + 1L)] %in% uden_vaerdi) &&
       !anyNA(args[ved + 1L]) && !any(grepl("^--", args[ved + 1L])) && sum(c("--dry-run", "--apply") %in% args) == 1L
@@ -409,9 +458,7 @@ tillaeg_cli <- function(args, script_dir) {
     tillaeg_krav(reimport_named(maal, maal_felter) && all(vapply(maal, is.character, TRUE)), "REIMPORT_CLI_INVALID", "--forventet-maal har forkerte felter")
     pakke <- tillaeg_laes_pakke(pakkefil, vaerdi("--pakke-sha256"), mode, if ("--fortryd" %in% args) "fortryd" else "udgiv")
     forbind <- tillaeg_forbindelse(script_dir, maal[maal_felter], "--lokal-kopi" %in% args)
-    svar <- koer_tillaeg(pakke, mode, function() new_reimport_dbi_gateway(forbind), tillaeg_laes_taelling(script_dir))
-    # Væksten er lig den ventede; kun det, der voksede, skrives ud.
-    svar$taelling <- lapply(svar$taelling, function(laeser) lapply(laeser, function(t) Filter(function(n) n != 0, t)))
-    c(list(status = svar$status, formaal = pakke$formaal, import_id = pakke$import_id), svar[setdiff(names(svar), "status")])
+    # Intet arbejde efter kørslen: en fejl dér ville skjule, at basen har gemt.
+    c(pakke[c("formaal", "import_id")], koer_tillaeg(pakke, mode, function() new_reimport_dbi_gateway(forbind), tillaeg_laes_taelling(script_dir), skriv))
   })
 }

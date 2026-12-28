@@ -99,10 +99,10 @@ class Proeve:
         klar.write_text(bim.artifact_tekst(tillaeg_pakke.med_autorisationer(pakke, json.loads(r.stdout), preview)))
         return klar
 
-    def start(self, sti, *flag, vaert=None, miljoe=None, lokal=SOCKET, maal=None):
+    def start(self, sti, *flag, vaert=None, miljoe=None, lokal=SOCKET, maal=None, stderr=subprocess.STDOUT):
         sha = hashlib.sha256(sti.read_bytes()).hexdigest()
         return subprocess.Popen(["Rscript", "--no-environ", str(S / "apply_reimport.R"), "--tillaeg", str(sti), "--pakke-sha256", sha, "--forventet-maal", str(maal or self.mappe / "maal.json"),
-                                 *(["--lokal-kopi"] if lokal else []), *flag], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 *(["--lokal-kopi"] if lokal else []), *flag], stdout=subprocess.PIPE, stderr=stderr, text=True,
                                 env=E | {"PGDATABASE": BASE, "PGHOST": vaert or VAERT, "DAA_REIMPORT_ACTOR_ID": AKTOER} | (miljoe or {}))
 
     def koer(self, sti, *flag, **valg):
@@ -118,6 +118,19 @@ class Proeve:
 
     def status(self):
         return json.loads(psql(f"SELECT set_config('request.jwt.claim.sub','{AKTOER}',false) \\g /dev/null\nSELECT public.red_tillaeg_status('{self.imp}')".replace("\\g /dev/null\n", ";")).splitlines()[-1])
+
+
+def redaktoer(kald):
+    """Ét kald som redaktøren, ad den vej, som siden selv bruger."""
+    return psql(f"SELECT set_config('request.jwt.claim.sub','{AKTOER}',false);SET ROLE authenticated;SELECT {kald}").splitlines()[-1]
+
+
+def fortryd(p):
+    """Hele fortrydelsen: prøvekørsel, sum, udstedte autorisationer og skrivning."""
+    kode, ud = p.koer(p.pakke("fortryd"), "--dry-run", "--fortryd")
+    kraev(kode == 0, ud)
+    kode, ud = p.koer(p.autoriser(p.pakke("fortryd"), json_svar(ud)["fortryd_preview_sha256"]), "--apply", "--fortryd")
+    kraev(kode == 0 and p.status()["status"] == "fortrudt", ud)
 
 
 def aftryk() -> dict:
@@ -216,6 +229,19 @@ def proeve_forbindelse_afbrudt():
     with p.proxy([{"naar": "^COMMIT$", "handling": "luk_doeren"}]) as x:
         kode, ud = p.koer(klar, "--apply", vaert=str(x.mappe))
     kraev(kode == 1 and "STOP TILLAEG_STATUS_UKENDT" in ud and "intet er skrevet" not in ud, ud)
+    # Fortrydelsen: brydes den før COMMIT, er importen stadig udgivet, og det beviser, at intet blev skrevet. Forsvinder kun svaret, er den fortrudt.
+    p = Proeve()
+    kode, ud = p.koer(p.autoriser(p.pakke()), "--apply")
+    kraev(kode == 0, ud)
+    kode, ud = p.koer(p.pakke("fortryd"), "--dry-run", "--fortryd")
+    klar, foer = p.autoriser(p.pakke("fortryd"), json_svar(ud)["fortryd_preview_sha256"]), aftryk()
+    for handling, svar in (("draeb_foer", (1, "publiceret")), ("tab_svar", (0, "fortrudt"))):
+        with p.proxy([{"naar": "^COMMIT$", "handling": handling}]) as x:
+            kode, ud = p.koer(klar, "--apply", "--fortryd", vaert=str(x.mappe))
+        kraev((kode, p.status()["status"]) == svar, f"{handling}: {ud}")
+        if kode:
+            kraev("STOP TILLAEG_FORBINDELSE_AFBRUDT: intet er skrevet" in ud and forskel(foer, aftryk()) == [], ud)
+        print(f"  fortrydelse, {handling}: {svar[1]}")
 
 
 def proeve_tidsgraense():
@@ -387,6 +413,90 @@ def proeve_familiebinding():
         print(f"  {slags}: prøvet, udgivet og fortrudt")
 
 
+def proeve_binding_ugyldig():
+    """Redaktøren sætter ægteskabet til omstridt, så grundlagets binding ikke længere gælder. En udgivelse, der bruger bindingen, afvises; en fortrydelse går igennem."""
+    for efter in (False, True):
+        p = Proeve("grund")
+        familie, person = p.ark["vielser"][0]["family_id"], p.ark["personer"][0]["person_id"]
+        foer, status = aftryk(), p.status()["status"]
+        if efter:
+            kode, ud = p.koer(p.autoriser(p.pakke()), "--apply")
+            kraev(kode == 0, ud)
+        gammel = None if efter else p.autoriser(p.pakke())
+        redaktoer(f"public.red_set_familie_konfidens({familie},{person},'partner','omstridt')")
+        if efter:
+            fortryd(p)
+            rest = [t for t in forskel(foer, aftryk()) if t.startswith("public.") and t not in ("public.change_set", "public.change_event")]
+            kraev(rest == ["public.family_member"], f"fortrydelsen efterlader ændringer i {rest}")
+            print("  omstridt efter udgivelsen: fortrudt")
+            continue
+        try:
+            p.pakke()
+        except AssertionError as fejl:
+            kraev("TILLAEG_VIELSE_FAMILIE" in str(fejl), fejl)
+        else:
+            raise AssertionError("en vielse med en ugyldig binding blev til en pakke")
+        # Basen siger selv nej, også til en pakke, der blev bygget, mens bindingen gjaldt.
+        kode, ud = p.koer(gammel, "--apply")
+        kraev(kode == 1 and "STOP TILLAEG_GRUNDLAG_AENDRET" in ud and p.status()["status"] == status, ud)
+        print("  omstridt før udgivelsen: afvist af pakkebyggeren og af basen")
+
+
+def proeve_vaekst_familie():
+    """Læserne ser en vielse og en skilsmisse, når parret ELLER hele familien må ses. Familien ændres før udgivelsen eller mellem den og fortrydelsen
+    (uændret: se `familiebinding`). Programmet stopper selv, hvis læserne ser flere eller færre rækker end ventet, eller noget om nulevende."""
+    lever, privat = ("UPDATE public.person SET " + s + "=true WHERE id=" for s in ("levende", "privat"))
+    slags = ("fakta", "paastande", "konklusioner", "citationer", "kreds", "slaegt_familier")
+
+    def fjern(f, *parter):
+        for x in parter:
+            redaktoer(f"public.red_slet_familie_link({f},{x},'partner')")
+
+    # Parret, hele familien, og hvor mange rækker læserne ser om vielsen og skilsmissen tilsammen. Uden parter fører ingen af målets personer til familien.
+    barn = ("et barn lever", lambda f, p, b: psql(lever + b[0]), True, False, (2, 2, 2, 0, 3, 3))
+    en = ("den ene part er fjernet", lambda f, p, b: fjern(f, p[1]), False, True, (2, 2, 2, 2, 3, 3))
+    ingen = (0, 0, 0, 0, 0, 0)
+    for foer, (navn, aendr, par, hele, tal) in (
+            (True, barn), (True, ("en part er privat", lambda f, p, b: psql(privat + p[1]), False, False, ingen)), (True, en),
+            (False, barn), (False, ("en part lever", lambda f, p, b: psql(lever + p[1]), False, False, ingen)), (False, en),
+            (False, ("begge parter er fjernet", lambda f, p, b: fjern(f, *p), False, True, (2, 2, 2, 2, 0, 3)))):
+        # Uden en familiebinding som bevis når pakken helt til serveren.
+        afvises = foer and hele and not par
+        p = Proeve("lille" if afvises else "grund")
+        familie = -98021 if afvises else p.ark["vielser"][0]["family_id"]
+        parter, boern = (psql(f"SELECT person_id FROM public.family_member WHERE family_id={familie} AND rolle='{r}' ORDER BY 1").splitlines() for r in ("partner", "barn"))
+        navn += " før udgivelsen" if foer else " efter udgivelsen"
+        if not foer:
+            kode, ud = p.koer(p.autoriser(p.pakke()), "--apply")
+            kraev(kode == 0, f"{navn}: {ud}")
+        aendr(familie, parter, boern)
+        if foer:   # arket laves af basen, som den er nu
+            p.ark["tilstand"] = json.loads(psql(f"SELECT private.tillaeg_tilstand('{json.dumps(p.ark['maal'])}',NULL)"))
+            (p.mappe / "ark.json").write_text(json.dumps(p.ark))
+        kraev(psql(f"SELECT ARRAY[private.family_par_offentligt({familie}),public.entitet_offentlig('family',{familie})]") == f"{{{'ft'[par]},{'ft'[hele]}}}", navn)
+        if afvises:   # serveren kræver begge parter i familien, så en udgivelse når aldrig hertil
+            kode, ud = p.koer(p.pakke(), "--dry-run")
+            kraev(kode == 1 and "STOP TILLAEG_VIELSE_FAMILIE" in ud, f"{navn}: {ud}")
+            print(f"  {navn}: afvist af serveren")
+            continue
+        for formaal in ("udgiv", "fortryd") if foer else ("fortryd",):
+            sti = p.pakke(formaal)
+            egne = dict.fromkeys(slags, 0)
+            for f in p.ark["fakta"]:
+                if psql(f"SELECT public.person_offentlig({f['person_id']})") == "t":
+                    for k in slags[:4] if f["udfald"] == "nyt" else ("paastande", "citationer"):
+                        egne[k] += 1
+            for laeser, v in json.loads(sti.read_text())["forventet_vaekst"].items():
+                venter = {k: (1 if formaal == "udgiv" else -1) * (n + egne[k]) for k, n in zip(slags, tal)}
+                kraev({k: v["andre"][k] for k in slags} == venter and not any(v["nulevende"].values()), f"{navn}, {formaal}, {laeser}: {v}, ventet {venter}")
+            if formaal == "fortryd":
+                fortryd(p)
+            else:
+                kode, ud = p.koer(p.autoriser(sti), "--apply")
+                kraev(kode == 0, f"{navn}: {ud}")
+        print(f"  {navn}: {'udgivet og ' if foer else ''}fortrudt")
+
+
 def proeve_tastatur():
     """En afbrydelse fra tastaturet giver altid én linje med en kode. Er basens svar ukendt, må programmet ikke sige, at intet er skrevet."""
     def afbryd(prog, klar_til):
@@ -490,6 +600,24 @@ def proeve_udskrift():
         else:
             # Inde i et trin har serveren selv fjernet teksten: elementet og SQLSTATE er alt, programmet får, så der er intet at gemme i en fil.
             kraev(re.search(r"element=tillaeg:faktum:\S+.*SQLSTATE 22012", ud) and not filer, f"{ud} {[f.read_text() for f in filer]}")
+
+
+def proeve_svar_tabt():
+    """Lukker modtageren udskriften (`| head -1`), siger programmet alligevel, om basen har gemt, på stderr og med sin exitkode."""
+    for navn, flag, linjer, stderr, ventet in (
+            ("lukket efter første linje", "--apply", 1, subprocess.PIPE, (3, "publiceret", "TILLAEG_GEMT_UDEN_SVAR")),
+            ("lukket fra start", "--apply", 0, subprocess.PIPE, (3, "publiceret", "TILLAEG_GEMT_UDEN_SVAR")),
+            ("både stdout og stderr lukket", "--apply", 1, subprocess.STDOUT, (3, "publiceret", None)),
+            ("prøvekørsel", "--dry-run", 1, subprocess.PIPE, (4, "delvist skrevet", "TILLAEG_PROEVET_UDEN_SVAR"))):
+        p = Proeve()
+        r = p.start(p.autoriser(p.pakke()), flag, stderr=stderr)
+        for _ in range(linjer):
+            r.stdout.readline()
+        r.stdout.close()
+        fejl = r.stderr.read() if r.stderr else ""
+        kode = r.wait(timeout=400)
+        kraev((kode, p.status()["status"]) == ventet[:2] and (ventet[2] is None or re.fullmatch(f"STOP {ventet[2]}: .*\n", fejl)), f"{navn}: {kode} {p.status()} {fejl}")
+        print(f"  {navn}: exitkode {kode}")
 
 
 def proeve_maalet():
