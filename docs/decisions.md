@@ -2,6 +2,14 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: ét samlet ja til en bogs import i prod (projektejeren, 2026-12-27)
+
+- `bogstart.py prod importer` kører de otte trin til og med `familier` efter ét ja ved terminalen, også `kandidater`, hvorefter databaseændringen `klassisk-import` ikke kan
+  rulles tilbage. Det gælder fra Ahlefeldt (DAA 1929). `udgiv`, `skjul` og `fortryd` kræver hver deres eget ja.
+- **Hvorfor:** projektejeren skulle ellers passe terminalen i timevis og svare ja ved hver skrivning. Det er sammenligningen med facit, der fanger fejl: antal, kode, kilder,
+  databasens funktioner, dødslisten og listen over dem, der kan leve, kontrolleres uændret før hver skrivning, og en afvigelse stopper importen og kræver et nyt ja.
+- **Prisen:** der er ingen naturlig pause mellem skrivningerne. Importen standses med Ctrl-C, og andres ændringer i basen imens vises kun som en bemærkning.
+
 ## BESLUTTET: Ahlefeldts 15 linjenavne må ligge i repoet (projektejeren, 2026-12-27)
 
 - Bogfilen `references/udgaver/daa-1929-ahlefeldt.json` har bogens navne på de 15 linjer (DAA 1929), også hvor de nævner historiske personer. Importprogrammet
