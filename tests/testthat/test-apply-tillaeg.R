@@ -443,6 +443,7 @@ test_that("RPostgres 1.5.0: ingen af felterne, farverne eller punkttegnene når 
       for (f in c(felter, "advarsel")) expect_match(p$gemt, f, fixed = TRUE)
       # Hvert felt for sig er nok til, at noget er skjult.
       for (f in names(felter)) expect_length(tt_program(function() rp150_fejl("ERROR:  TILLAEG_FAKTUM_MAAL", stats::setNames(list(tt_navn), f)))$filer, 1L)
+      expect_length(tt_program(function() rp150_fejl("ERROR:  TILLAEG_FAKTUM_MAAL", warnings = tt_navn))$filer, 1L)
     }
     options(gammel)
   }
@@ -458,6 +459,9 @@ tt_begge("serverens nej er aldrig en tabt forbindelse, og en tabt forbindelse er
     list("ERROR:  KAEDE_LOKAL_KOPI_AFVIST: basen er noget andet", "server", "KAEDE_LOKAL_KOPI_AFVIST", n, n),
     list("Failed to fetch row : ERROR:  division by zero", "server", "TILLAEG_UKENDT_FEJL", "22012", "22012"),
     list("Failed to fetch row : ERROR:  canceling statement due to lock timeout", "server", "TILLAEG_UKENDT_FEJL", "55P03", "55P03"),
+    # 57014 er også en 57-kode, men kun kaldet er stoppet; forbindelsen er åben.
+    list("Failed to fetch row : ERROR:  canceling statement due to statement timeout", "server", "TILLAEG_UKENDT_FEJL", "57014", "57014", list(sqlstate = "57014")),
+    list("Failed to fetch row : ERROR:  canceling statement due to user request", "server", "TILLAEG_UKENDT_FEJL", "57014", "57014", list(sqlstate = "57014")),
     list("Failed to fetch row : ERROR:  deadlock detected", "server", "TILLAEG_UKENDT_FEJL", "40P01", "40P01"),
     # En servers fejl må gerne nævne en forbindelse, en FATAL eller en af lukningens koder.
     list("Failed to fetch row : ERROR:  could not connect to server\nDETAIL:  FATAL:  terminating connection due to administrator command", "server", "TILLAEG_UKENDT_FEJL", n, "XX000"),
@@ -492,6 +496,8 @@ test_that("de fejl, der ser ens ud i alle udgaver: forbindelsen, programmets egn
     list("REIMPORT_BATCH_RESULT_INVALID", "program", "REIMPORT_BATCH_RESULT_INVALID"), list("REIMPORT_BATCH_RESULT_INVALID: kvitteringen", "program", "REIMPORT_BATCH_RESULT_INVALID"),
     list("Interrupted.", "afbrudt", "TILLAEG_AFBRUDT"), list("subscript out of bounds", "andet", "TILLAEG_UKENDT_FEJL"), list("", "andet", "TILLAEG_UKENDT_FEJL"))
   for (t in tilfaelde) expect_identical(tillaeg_laes_fejl(simpleError(t[[1L]]))[c("art", "kode")], list(art = t[[2L]], kode = t[[3L]]), info = t[[1L]])
+  # Klassen er nok: fra 1.5.0 er enhver RPostgres_error uden SQLSTATE libpq's egen, også med ord, ingen har set før.
+  expect_identical(tillaeg_laes_fejl(tryCatch(rp150_signal("x", "helt nye ord fra libpq"), error = identity))$art, "tabt")
   afbrudt <- tryCatch(rp150_signal("Interrupted.", "Interrupted."), error = identity); expect_identical(tillaeg_laes_fejl(afbrudt)$art, "afbrudt")
 })
 
