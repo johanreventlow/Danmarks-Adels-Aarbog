@@ -947,7 +947,7 @@ BEGIN
   ] LOOP
     IF to_regprocedure(v_signature) IS NULL THEN
       CONTINUE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL AND v_signature IN
-        ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','public.red_tillaeg_afslut(uuid)');
+        ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','public.red_tillaeg_afslut(uuid)','public.red_slet_poster_uden_profil(bigint,text,integer)');
       RAISE EXCEPTION 'RLS_REDACTION_RPC_ALLOW_LIST_SIGNATURE_MISSING: %',v_signature;
     END IF;
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated',v_signature);
