@@ -98,3 +98,19 @@ Prøvekopi af prod, dubletter mod databasen, DDL og importstart. De venter på 7
 - **Skrivningen af navne og datoer** (`s7a`) er én transaktion. Hastighedsrettelsen er i prod (§128); trinnet skal tidsmåles på en kopi af prod før importen.
 - **7b's fil rettes ikke, før 7b er udgivet.** Udgivelsen er bundet til kodens sum, og `run_import_chain.py` er med i den.
 - **Bagefter i Redaktionen:** ægtefæller uden brugbart navn, forældre til 10 børn (overskriften nævner begge, faderens post gør ikke), mødre fra fede titler og forbindelser mellem dubletter.
+
+## Rækkefølge i prod og to ekstra kontroller (projektejeren, 2026-12-27)
+
+Køreplanen med kommandoerne står i [runbooken](../../runbooks/2026-12-27-ahlefeldt-import.md).
+
+Bardenfleth importeres først, så Ahlefeldt, og derefter tillæggets databaseændring (PR 976). Ahlefeldts sidste prøve køres på en kopi af prod, der er lavet,
+efter at Bardenfleth er importeret. Fra den prøve, til Ahlefeldt er importeret, ændres databasens funktioner og importværktøjerne ikke.
+
+- [ ] **Hastighed, før Ahlefeldt udgives.** Søgning, stamtræ og slægtskab måles på kopien før og efter aktiveringen, både som gæst og som medlem. Gæstens kald
+  afbrydes i prod efter 3 sekunder. Tager et kald mere end 1,5 sekund på kopien, eller er tiden mere end fordoblet og over 0,1 sekund, lægges tallene frem for projektejeren
+  før udgivelsen. Værktøjet er `tools/maal-import-hastighed/maal.py`; det måler både databasens kald og regnetiden i appens egen kode. En hurtig måling tæller kun, når kaldet også har givet et rigtigt svar. Importen er skjult for læserne imens.
+- [ ] **Fortrydelse, før tillæggets databaseændring lægges i prod.** På en lokal kopi vises det, at en bog, der er udgivet med de nuværende funktioner, stadig kan
+  skjules og fortrydes helt, når tillæggets blok er lagt ovenpå, og at kun bogens egne rækker er væk. Er det ikke vist, venter ændringen, til de 14 dage, hvor
+  Bardenfleth og Ahlefeldt kan fortrydes, er gået. Prøven hører til PR 976 og bruger det commit, bøgerne er importeret med. Den dækker også en bog, der er skjult, når blokken lægges på.
+- [ ] **Ingen af de to bøger må være skjult, når tillæggets databaseændring lægges i prod.** `udgiv` kræver de funktioner, facit er målt med, så en bog, der
+  skjules bagefter, kan ikke udgives igen uden et nyt facit (`BOG_FUNKTIONER`). `skjul` og `fortryd` har ikke det krav.

@@ -13,6 +13,7 @@ import { navigate } from '../router';
 import { modelForSlaegt } from '@daa/core';
 import { slaegtPath, soegPath, type Slaegt } from '../data/nav';
 import { useSlaegter } from '../data/useSlaegter';
+import { Doedskors } from './Doedskors';
 import { IkkeUdgivet } from './IkkeUdgivet';
 import { FeedStreamView } from './feed/FeedStreamView';
 import { SlaegtsMaerke } from './SlaegtsMaerke';
@@ -109,7 +110,7 @@ export function HomeView({
                   <span aria-hidden="true" style={{ flex: 'none', width: 48, height: 48, borderRadius: '50%', border: `1px solid ${T.lineStrong}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 24, color: T.bordeaux }}>{s.navn.slice(0, 1)}</span>
                 } />
                 <span style={{ minWidth: 0 }}>
-                  <span style={{ display: 'block', fontFamily: T.serif, fontSize: 22, fontWeight: 600, lineHeight: 1.1 }}>{s.navn}</span>
+                  <span style={{ display: 'block', fontFamily: T.serif, fontSize: 22, fontWeight: 600, lineHeight: 1.1 }}>{s.navn}<Doedskors slug={s.slug} /></span>
                   {s.ikkeUdgivet && <span style={{ display: 'inline-block', marginTop: 6 }}><IkkeUdgivet /></span>}
                   <span style={{ display: 'block', fontFamily: T.sans, fontSize: 13, color: T.inkMuted, marginTop: 4 }}>
                     {/* Tallene først, når modellen er hentet — aldrig »0 personer« under indlæsning. */}

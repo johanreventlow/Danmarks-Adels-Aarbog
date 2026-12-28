@@ -12,6 +12,7 @@ import { Link } from '../Link';
 import { slaegtPath, type Slaegt } from '../data/nav';
 import { useSlaegter } from '../data/useSlaegter';
 import { T } from '../theme';
+import { Doedskors } from './Doedskors';
 import { IkkeUdgivet } from './IkkeUdgivet';
 import { KortFejl } from './KortFejl';
 import { shadow } from '@daa/theme';
@@ -59,7 +60,7 @@ export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVae
     <Link href={slaegtPath(s.slug)} onNavigate={() => onVaelg(s.slug)} aria-current={s.slug === aktiv ? 'page' : undefined}
       style={{ display: 'flex', alignItems: 'center', gap: 10, padding: stor ? '8px' : '9px 0', margin: stor ? '0 -8px' : 0, borderRadius: stor ? 11 : 0,
         borderBottom: stor ? 'none' : `1px solid ${T.line}`, textDecoration: 'none', color: T.ink, background: s.slug === aktiv && stor ? T.bordeauxTint : 'transparent' }}>
-      <span style={{ fontFamily: T.serif, fontSize: stor ? 22 : 19, fontWeight: 600, lineHeight: 1.1 }}>{s.navn}</span>
+      <span style={{ fontFamily: T.serif, fontSize: stor ? 22 : 19, fontWeight: 600, lineHeight: 1.1 }}>{s.navn}<Doedskors slug={s.slug} /></span>
       {s.ikkeUdgivet && <IkkeUdgivet />}
     </Link>
   );

@@ -12,6 +12,12 @@ export type LaeserSlaegt = { id?: string; slug: string; navn: string; ikkeUdgive
 /** Den slægt, der vises, før slægtslisten er hentet, eller når den ikke kan hentes. */
 export const STANDARDSLAEGT: LaeserSlaegt = { slug: 'reventlow', navn: 'Reventlow' };
 
+// Slægter, projektejeren har udpeget som uddøde. Kan ikke afledes af status: »historical« betyder ikke uddød (decisions.md 2026-12-28).
+const UDDOEDE_SLAEGTER: ReadonlySet<string> = new Set(['revenfeld', 'walstorp', 'muggele']);
+export function erUddoed(slug: string): boolean {
+  return UDDOEDE_SLAEGTER.has(slug);
+}
+
 export type PersonSlaegt = { navn: string; slaegt: LaeserSlaegt };
 
 /** Standardslægtens id, før slægtslisten er hentet: rodens navn; siger ingen rod et navn, den eneste slægt, modellen rummer. */

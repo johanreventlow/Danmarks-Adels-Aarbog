@@ -28,6 +28,7 @@ import { useKlarEllerVent } from '../useKlarEllerVent';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { Link } from '../Link';
 import { NarrativRenderer } from './NarrativRenderer';
+import { Doedskors } from './Doedskors';
 import { IkkeUdgivet } from './IkkeUdgivet';
 import { Avatar } from './primitives';
 import { FeedStreamView } from './feed/FeedStreamView';
@@ -103,7 +104,7 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
         )}
         <div style={{ flex: '1 1 480px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p style={etiket}>Slægt i Danmarks Adels Aarbog</p>
-          <h1 id="slaegt-titel" style={{ margin: 0, fontFamily: T.serif, fontSize: 'clamp(40px, 7vw, 64px)', lineHeight: 1, fontWeight: 500, color: T.ink }}>{slaegt.navn}</h1>
+          <h1 id="slaegt-titel" style={{ margin: 0, fontFamily: T.serif, fontSize: 'clamp(40px, 7vw, 64px)', lineHeight: 1, fontWeight: 500, color: T.ink }}>{slaegt.navn}<Doedskors slug={slaegt.slug} stor /></h1>
           {slaegt.ikkeUdgivet && <span><IkkeUdgivet /></span>}
           <span aria-hidden="true" style={{ display: 'block', width: 44, height: 1.5, background: T.gold }} />
           {/* Linjen har sin plads, før tallene kendes. */}

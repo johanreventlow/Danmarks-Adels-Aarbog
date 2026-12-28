@@ -5,6 +5,7 @@ import { SignedImage } from '@/components/SignedImage';
 import { CrestRing } from '@/components/CrestRing';
 import { useAabnSlaegtArk } from '@/components/SlaegtArk';
 import { HentFejl } from '@/components/HentFejl';
+import { SlaegtsNavn } from '@/components/SlaegtsNavn';
 import { TabTopBar } from '@/components/TabTopBar';
 import { UfuldstaendigBesked } from '@/components/UfuldstaendigBesked';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
@@ -92,7 +93,7 @@ export default function SlaegtensSide() {
           <Kicker color={Colors.goldInk} style={styles.kicker}>
             SLÆGT{slug === STANDARD_SLAEGT ? ' · DAA 2018-20' : ''}
           </Kicker>
-          <Serif accessibilityRole="header" size={Type.displayXl.fontSize}>{slaegt.navn}</Serif>
+          <SlaegtsNavn accessibilityRole="header" slaegt={slaegt} size={Type.displayXl.fontSize} />
           {slaegt.ikkeUdgivet && <IkkeUdgivet />}
           {model && <Mono>{personer} {personer === 1 ? 'person' : 'personer'}{linjer > 0 || slaegter.length === 1 ? ` · ${linjer} ${linjer === 1 ? 'linje' : 'linjer'}` : ''}</Mono>}
         </View>

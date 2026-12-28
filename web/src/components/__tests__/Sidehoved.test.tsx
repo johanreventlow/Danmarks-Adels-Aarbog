@@ -11,15 +11,15 @@ const smal = vi.hoisted(() => ({ v: false }));
 vi.mock('../../useSmalSkaerm', () => ({ useSmalSkaerm: () => smal.v }));
 
 type OpsatProps = { aktiv?: HovedpunktAktiv; visRedaktion?: boolean; onVaelg?: (s: string) => void; sti?: string;
-  onPersoner?: () => void; onSlaegtskab?: () => void; onMinSide?: () => void; spion?: (a: boolean, retur?: boolean, aabner?: HTMLElement | null) => void; ekstra?: ReactNode };
-function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/', onPersoner = vi.fn(), onSlaegtskab = vi.fn(), onMinSide = vi.fn(), spion, ekstra }: OpsatProps) {
+  onPersoner?: () => void; onSlaegtskab?: () => void; onMinSide?: () => void; spion?: (a: boolean, retur?: boolean, aabner?: HTMLElement | null) => void; ekstra?: ReactNode; slaegter?: typeof SLAEGTER };
+function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/', onPersoner = vi.fn(), onSlaegtskab = vi.fn(), onMinSide = vi.fn(), spion, ekstra, slaegter = SLAEGTER }: OpsatProps) {
   const [aaben, setAaben] = useState(false);
   const knap = useRef<HTMLButtonElement>(null);
   return (
     <>
       <Sidehoved aktiv={aktiv} menuAaben={aaben} menuKnap={knap} sti={sti} ekstra={ekstra}
         setMenuAaben={(a, retur, aabner) => { spion?.(a, retur, aabner); setAaben(a); if (!a && retur) knap.current?.focus(); }}
-        slaegter={SLAEGTER} senestSlaegt={null} aktivSlaegt={null} onVaelgSlaegt={onVaelg}
+        slaegter={slaegter} senestSlaegt={null} aktivSlaegt={null} onVaelgSlaegt={onVaelg}
         onPersoner={onPersoner} onSlaegtskab={onSlaegtskab} onMinSide={onMinSide} onForside={vi.fn()}
         loggetInd={false} onLogin={vi.fn()} onLogout={vi.fn()} visRedaktion={visRedaktion} />
       <p>Udenfor</p>
@@ -35,6 +35,13 @@ describe('Sidehoved', () => {
     expect(screen.getByRole('link', { name: 'Slægtskab' }).getAttribute('href')).toBe('/slaegtskab');
     expect(screen.queryByText(/Historie/)).toBeNull();
     expect(screen.queryByText(/kommer/i)).toBeNull();
+  });
+
+  it('slægtsvælgeren sætter et dødskors ved en uddød slægt, og kun dér', () => {
+    render(<Opsat slaegter={[...SLAEGTER, { slug: 'walstorp', navn: 'Walstorp' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: /Slægter/ }));
+    expect(screen.getByRole('link', { name: 'Walstorp uddød slægt' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Reventlow' })).toBeTruthy();
   });
 
   it('»Min side« er et link for alle (også ikke-loggede) og markeres aktivt', () => {

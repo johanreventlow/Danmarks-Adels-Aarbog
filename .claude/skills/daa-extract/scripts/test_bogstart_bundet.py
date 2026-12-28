@@ -239,5 +239,13 @@ def test_7bs_eget_program_ser_intet_til_bogens_vaerdier(bog):
     assert tuple(sorted(bi.BUNDNE)) == tuple(sorted(BUNDNE))
 
 
-def test_skriv_trin_er_7bs_og_ikke_proevens():
-    assert bs.Bogstart.skriv_trin is bi.ims.Importstart.skriv_trin and bs.Proeve.skriv_trin is not bi.ims.Importstart.skriv_trin
+@pytest.mark.parametrize("samlet", [False, True])
+def test_skriv_trin_er_7bs_og_ikke_proevens(bog, monkeypatch, samlet):
+    """Prøvens skrivning kender intet facit.  Bogstarts egen lægger kun svaret til rette; skrivningen og kontrollerne er altid 7b's."""
+    kald = []
+    monkeypatch.setattr(bi.ims.Importstart, "skriv_trin", lambda self, *a: kald.append(a) or "7b")
+    monkeypatch.setattr(bs, "sha", lambda _f: "a" * 64)
+    b = bog()
+    b.f, b.samlet_ja = {"trin": {"s7a": {}}}, samlet
+    assert b.skriv_trin("s7a", "m", "p") == "7b" and kald == [("s7a", "m", "p")]
+    assert bs.Proeve.skriv_trin not in (bs.Bogstart.skriv_trin, bi.ims.Importstart.skriv_trin) and not issubclass(bs.Bogstart, bs.Proeve)

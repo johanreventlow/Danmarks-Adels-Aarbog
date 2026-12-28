@@ -2,6 +2,39 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: »Ingen post i …« under Familie, når den valgte udgave ikke har barnet (projektejeren, 2026-12-28)
+
+- **Familien vises fortsat samlet fra alle udgaver**, men vælger læseren en udgave, der ikke har en post om et barn, står der »Ingen post i DAA 1939« ved barnet, eller én
+  gang over børneflokken, når det gælder dem alle. Ens på web og i appen (`ingenPostI` i `packages/core`).
+- **I tvivl siges intet:** forælderen skal selv stå i udgavens stamtavle, og barnets udgaver skal være kendt. Nulevende og børn født i eller efter udgivelsesåret får ingen
+  note, og »Kun i …« gentages ikke. Ægtefæller har sjældent egen post og får derfor ingen.
+- **»Ingen post i« og ikke »Står ikke i«:** udgaven kan nævne barnet i forælderens biografi, uden at siden ved det.
+- **Fravalgt:** at skjule familien uden for den valgte udgave. Så ser det ud, som om børnene ikke findes.
+- Målt 28/12 på de offentlige data: 25 børn får noten, alle ved DAA 1939, og blandt dem er der ikke fundet et barn, som mangler at blive koblet til sin 1939-post.
+
+## BESLUTTET: dødskors ved uddøde slægters navn (projektejeren, 2026-12-28)
+
+- **Revenfeld, Walstorp og Muggele får et dødskors efter navnet** på slægtens forside og i slægtsoversigterne: menuen og registret på web, slægtslisten og Hjem i appen.
+  Ikke i stamtræ eller ved personer. (Oversigterne kom til samme dag; først var det kun forsiden.)
+- **Korset er tegnet selv** (`Doedskors.tsx` på web, `SlaegtsNavn.tsx` i appen), fordi skriftens † er for pyntet (projektejeren): tynd streg ved det store navn på
+  forsiden, lidt kraftigere i oversigterne, hvor den tynde bliver utydelig.
+- **De tre står på en liste i koden** (`erUddoed` i `packages/core`). Reglen fra 25/12 gælder stadig: `historical` betyder ikke uddød, og korset sættes aldrig ud fra status.
+- **Fravalgt nu:** en oplysning i databasen med kilde. Den er rigtigere på sigt, men kræver en databaseændring for tre slægter. Tages op, når flere uddøde slægter kommer til.
+
+## BESLUTTET: ét samlet ja til en bogs import i prod (projektejeren, 2026-12-27)
+
+- `bogstart.py prod importer` kører de otte trin til og med `familier` efter ét ja ved terminalen, også `kandidater`, hvorefter databaseændringen `klassisk-import` ikke kan
+  rulles tilbage. Det gælder fra Ahlefeldt (DAA 1929). `udgiv`, `skjul` og `fortryd` kræver hver deres eget ja.
+- **Hvorfor:** projektejeren skulle ellers passe terminalen i timevis og svare ja ved hver skrivning. Det er sammenligningen med facit, der fanger fejl: antal, kode, kilder,
+  databasens funktioner, dødslisten og listen over dem, der kan leve, kontrolleres uændret før hver skrivning, og en afvigelse stopper importen og kræver et nyt ja.
+- **Prisen:** der er ingen naturlig pause mellem skrivningerne. Importen standses med Ctrl-C, og andres ændringer i basen imens vises kun som en bemærkning.
+
+## BESLUTTET: Ahlefeldts 15 linjenavne må ligge i repoet (projektejeren, 2026-12-27)
+
+- Bogfilen `references/udgaver/daa-1929-ahlefeldt.json` har bogens navne på de 15 linjer (DAA 1929), også hvor de nævner historiske personer. Importprogrammet
+  binder facit til bogfilen og dens placering, så den skal ligge her, før den sidste prøve køres.
+- **Undtagelsen gælder kun de 15 navne.** Ingen nulevende er nævnt i dem. Al anden bogtekst og alle personnavne fra bogen holdes stadig ude af git, PR'er og issues.
+
 ## BESLUTTET: hvad kontrolsummen over et tillægs grundlag dækker (blokken `tillaeg-status`, #883, 2026-12-26)
 
 - **Serveren udvider selv arkets mål** med samme person i andre udgaver, ægtefællerne i de nævnte familier, personernes øvrige familier og alt, der ligger
@@ -281,7 +314,7 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 > Projektejeren: »Slægterne ser ud til at blive oprettet som linjer under slægten reventlow i stedet for egne slægter.«
 
 - **Synlig for alle:** status `active` eller `historical`. **Kun for redaktører, mærket »Ikke udgivet«:** `inactive`. Enhver anden status vises for ingen.
-  Bardenfleth og Ahlefeldt kræver derfor ikke ny kode for at få egne sider. `historical` betyder ikke, at slægten er uddød, og siden siger det aldrig.
+  Bardenfleth og Ahlefeldt kræver derfor ikke ny kode for at få egne sider. `historical` betyder ikke, at slægten er uddød, og siden siger det aldrig. (Ændret 28/12: tre navngivne slægter får et dødskors, men ikke ud fra status.)
 - **Reventlow står stadig i koden**, så siden kan tegnes, før listen er hentet. En tom liste eller en liste uden Reventlow er en fejl: så vises kun Reventlow, med »Prøv igen«.
 - **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
 - **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
