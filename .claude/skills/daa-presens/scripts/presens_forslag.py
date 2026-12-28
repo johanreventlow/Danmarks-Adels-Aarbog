@@ -30,7 +30,7 @@ from pathlib import Path
 import presens_udelad
 from presens_basis import TillaegFejl, skriv
 from presens_eksport import FORMAT as EKSPORT_FORMAT
-from presens_eksport import UDELADT, _glat
+from presens_eksport import UDELADT, _bopaelsord, _glat, _ord
 from presens_parser import _MED, _del, _dybde
 from presens_tillaeg import kontrol_bopael, kontrolsum
 from presens_udelad import DAEK, UDELADT_TEKST
@@ -263,6 +263,11 @@ def kontrol(plan: dict, eksport: dict, res: dict) -> None:
             roert += [{"noegle": f["noegle"], "trykt": t} for t in [vaerdi, *citeret]]
     krav(not ude & ({p["noegle"] for p in plan["poster"]} | {v["partner"] for v in plan["vielser"]} | {t["noegle"] for t in plan["ikke_foreslaaet"]}), "FORSLAG_UDELADT_PERSON")
     kontrol_bopael(res, eksport, {"paastande": roert}, [])
+    # Hele kildeteksten går i basen, ikke kun det, forslagene rører.  Et ord, der i listen selv kun står i klammer, må ikke være med; her regnes
+    # der ud fra listen, så en eksport, hvor en adresse er sluppet ud af klammen, også bliver fanget.
+    aabne = _ord(" ".join(re.sub(r"\[[^\[\]]*\]", " ", p["tekst"]) for p in res["poster"]))
+    lukkede = {x for p in res["poster"] for x in _bopaelsord(p)} - aabne
+    krav(not lukkede & _ord(plan["kildetekst"].replace(UDELADT, " ").replace(UDELADT_TEKST, " ")), "BOPAEL_I_TILLAEG")
 
 
 def laes_plan(plan: dict) -> dict:
