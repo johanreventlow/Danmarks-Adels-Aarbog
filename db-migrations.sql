@@ -91941,7 +91941,9 @@ INSERT INTO vocab (scheme, code, label) VALUES
 ON CONFLICT (scheme, code) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION private.person_slaegtsnavn(p_person_id bigint, OUT antal int, OUT navn text, OUT former text[])
-LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$   -- plpgsql: planen genbruges, når mange personer genberegnes
+#variable_conflict use_column
+BEGIN
   WITH baerer AS (
     SELECT DISTINCT b.id, b.slaegtsnavn
       FROM (SELECT l.id FROM person_external_id pei JOIN lineage l ON l.source_id = pei.source_id AND l.kode = pei.linje WHERE pei.person_id = p_person_id
@@ -91956,8 +91958,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
              JOIN conclusion c ON c.target_type = 'fact' AND c.target_id = f.id AND c.status = 'afklaret'
              JOIN assertion a ON a.id = c.valgt_assertion_id
             WHERE f.subjekt_type = 'lineage' AND f.faktatype = 'navneform' AND f.subjekt_id IN (SELECT id FROM baerer))) END
-    FROM n;
-$$;
+    INTO antal, navn, former FROM n;
+END $$;
 
 CREATE OR REPLACE FUNCTION private.slaegtsnavn_i_navn(p_navn text, p_former text[])
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$

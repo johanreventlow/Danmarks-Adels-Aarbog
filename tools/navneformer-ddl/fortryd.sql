@@ -1,15 +1,33 @@
 -- Navneformer: tilbagerulning af blokken. Køres af koer-blok.zsh fortryd-ddl i én transaktion: de ændrede funktioner får deres kroppe fra før blokken,
 -- de viste navne genberegnes efter den gamle regel, og de nye funktioner fjernes. Skrivemåder, der er oprettet, og faktatypen bliver stående. Kan køres igen.
 --   NF_FORTRYD_IMPORT  en import er åben; vent, til den er afsluttet
+--   NF_FORTRYD_KROP    en funktion er ændret efter blokken; tilbagerulningen ville fjerne den nyere ændring
 \set ON_ERROR_STOP on
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
 SET LOCAL search_path TO public;
-DO $nf_import$ BEGIN
+DO $nf_vagt$
+DECLARE v_n int;
+BEGIN
   IF EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id = c.batch_id WHERE b.status = 'open') THEN
     RAISE EXCEPTION 'NF_FORTRYD_IMPORT: en import er åben' USING ERRCODE = '55000';
   END IF;
-END $nf_import$;
+  -- Hver funktion skal have kroppen fra før blokken eller fra blokken.
+  SELECT count(*) INTO v_n FROM (VALUES
+      ('public.regen_person_visning(bigint)', '2e28089e83d387a9f3cdf6e77c51959d', '44d0d329d7b2ea559ca6b539854b7600'),
+      ('public.trg_regen_from_conclusion()', 'fe689c9ef34b98872d3aa6f067a24f2b', '02af16c616559a4ffaafaa89b1cbc258'),
+      ('public.trg_regen_from_assertion()', 'baf3032ace06a70e6bb8b77a61db78b9', 'c69b0e8f828e3b035716f01ad3e4311c'),
+      ('public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)', 'f0adffcbb03db9d81c50e02f06b865b5', 'f0f9682c0a849941283529d3658a2506'),
+      ('public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text,bigint,text,boolean)', 'f7b4687631c11d4c4bb8564d08d6644c', '46845a11bab67b72824679d99b0f11fd'),
+      ('public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)', '40d48c9bc62e21f45e1d62d0f6546dbf', '18c47b802cf2896c0d14506f88a46396'),
+      ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)', 'b288d5946b1a0c1142f3d4302dc28907', 'c1524cce6b457df8f0bcd5b09a0059a2'),
+      ('private.historik_linjer_for(bigint[],text,bigint)', 'cd2880b6068f408c771e648326332b4d', '72109123332437457b722211b607e29d'),
+      ('private.historik_handling_regel()', '7d2292e20bc49399e558f4380ed32c4c', 'acc6d65cdec57dff8683c0cb6ea9a40b'),
+      ('private.navn_i_log_navne(bigint)', 'b4b7d2a56c5e429f9bfcf67f33430836', 'de4e01d6eadf0674a6199c51009335a4'),
+      ('private.bogtekst_soegenavne(bigint,uuid[])', '4be479b016a3e7730fa4e6ed7c4d68f0', '972010a597a677c349d961b45ba1f888')) v(sig, foer, blok)
+    LEFT JOIN pg_proc p ON p.oid = to_regprocedure(v.sig) WHERE md5(p.prosrc) IS DISTINCT FROM v.foer AND md5(p.prosrc) IS DISTINCT FROM v.blok;
+  IF v_n > 0 THEN RAISE EXCEPTION 'NF_FORTRYD_KROP: % funktioner er ændret efter blokken', v_n USING ERRCODE = '55000'; END IF;
+END $nf_vagt$;
 
 CREATE OR REPLACE FUNCTION regen_person_visning(pid BIGINT)
 RETURNS void LANGUAGE plpgsql SET search_path=public AS $$

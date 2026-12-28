@@ -154,6 +154,9 @@ grep -q 'OK test-navneformer' <<<"$out" || fail "testen nåede ikke sin OK-linje
 echo "OK 4 testen er grøn på den opgraderede base"
 
 # 5) Tilbagerulningen giver basens katalog, og blokken kan lægges på igen.
+if out=$(q "$dbp" -1 -c "CREATE OR REPLACE FUNCTION private.historik_handling_regel() RETURNS TABLE(prioritet int, handling text, operation text, tabeller text[], kraever text, hovedtabel text, maks int) LANGUAGE sql AS 'SELECT NULL::int,NULL,NULL,NULL::text[],NULL,NULL,NULL::int'" -f "$fortryd" 2>&1); then
+  fail "tilbagerulningen overskrev en nyere funktion"; fi
+grep -qF NF_FORTRYD_KROP <<<"$out" || { echo "$out" >&2; fail "tilbagerulningen fejlede uden NF_FORTRYD_KROP"; }
 q "$dbp" -1 -f "$fortryd" > /dev/null
 ens "$(navne "$dbp")" "$foer_navne" "navnene efter tilbagerulningen"
 q "$dbp" -1 -f "$fortryd" > /dev/null
