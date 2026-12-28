@@ -1060,11 +1060,12 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       },
       tillaeg_grundlag = straks(sub(":'maal'", tekst(args[[2L]]), args[[1L]], fixed = TRUE))$svar[[1L]],
       # Tællingen som gæst eller medlem. Et medlem er en, der er logget ind uden at være redaktør. Programmets egen rolle kommer tilbage bagefter.
+      # Fælles planer: uden dem planlægger læserne forfra med den enkelte persons id, og tællingen tager halvanden gang så lang tid (målt).
       tillaeg_tael = {
-        felter <- c("role", "request.jwt.claim.sub", "request.jwt.claims", "request.method")
+        felter <- c("role", "request.jwt.claim.sub", "request.jwt.claims", "request.method", "plan_cache_mode")
         saet <- function(vaerdier) paste0("set_config('", felter, "',", vapply(vaerdier, tekst, ""), ",true)", collapse = ",")
         foer <- straks(paste0("SELECT ", paste0("coalesce(current_setting('", felter, "',true),'') AS f", seq_along(felter), collapse = ",")))
-        straks(paste0("SELECT ", saet(c(args[[3L]], if (identical(args[[3L]], "anon")) "" else "00000000-0000-4000-8000-0000000000aa", "", ""))))
+        straks(paste0("SELECT ", saet(c(args[[3L]], if (identical(args[[3L]], "anon")) "" else "00000000-0000-4000-8000-0000000000aa", "", "", "force_generic_plan"))))
         svar <- straks(sub(":'grundlag'", tekst(args[[2L]]), args[[1L]], fixed = TRUE))$svar[[1L]]
         straks(paste0("SELECT ", saet(unlist(foer[1L, ], use.names = FALSE))))
         svar
