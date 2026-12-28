@@ -120,6 +120,19 @@ class Proeve:
         return json.loads(psql(f"SELECT set_config('request.jwt.claim.sub','{AKTOER}',false) \\g /dev/null\nSELECT public.red_tillaeg_status('{self.imp}')".replace("\\g /dev/null\n", ";")).splitlines()[-1])
 
 
+def redaktoer(kald):
+    """Ét kald som redaktøren, ad den vej, som siden selv bruger."""
+    return psql(f"SELECT set_config('request.jwt.claim.sub','{AKTOER}',false);SET ROLE authenticated;SELECT {kald}").splitlines()[-1]
+
+
+def fortryd(p):
+    """Hele fortrydelsen: prøvekørsel, sum, udstedte autorisationer og skrivning."""
+    kode, ud = p.koer(p.pakke("fortryd"), "--dry-run", "--fortryd")
+    kraev(kode == 0, ud)
+    kode, ud = p.koer(p.autoriser(p.pakke("fortryd"), json_svar(ud)["fortryd_preview_sha256"]), "--apply", "--fortryd")
+    kraev(kode == 0 and p.status()["status"] == "fortrudt", ud)
+
+
 def aftryk() -> dict:
     """Alle rækker i alle tabeller som ét tal pr. tabel. Autorisationerne holdes for sig: de udstedes i deres egne transaktioner."""
     tabeller = psql("SELECT n.nspname||'.'||quote_ident(c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','private') AND c.relkind='r' ORDER BY 1").splitlines()
@@ -385,6 +398,35 @@ def proeve_familiebinding():
         rest = [t for t in forskel(foer, aftryk()) if t.startswith("public.") and t not in ("public.change_set", "public.change_event")]
         kraev(rest == [], f"{slags}: fortrydelsen efterlader ændringer i {rest}")
         print(f"  {slags}: prøvet, udgivet og fortrudt")
+
+
+def proeve_binding_ugyldig():
+    """Redaktøren sætter ægteskabet til omstridt, så grundlagets binding ikke længere gælder. En udgivelse, der bruger bindingen, afvises; en fortrydelse går igennem."""
+    for efter in (False, True):
+        p = Proeve("grund")
+        familie, person = p.ark["vielser"][0]["family_id"], p.ark["personer"][0]["person_id"]
+        foer, status = aftryk(), p.status()["status"]
+        if efter:
+            kode, ud = p.koer(p.autoriser(p.pakke()), "--apply")
+            kraev(kode == 0, ud)
+        gammel = None if efter else p.autoriser(p.pakke())
+        redaktoer(f"public.red_set_familie_konfidens({familie},{person},'partner','omstridt')")
+        if efter:
+            fortryd(p)
+            rest = [t for t in forskel(foer, aftryk()) if t.startswith("public.") and t not in ("public.change_set", "public.change_event")]
+            kraev(rest == ["public.family_member"], f"fortrydelsen efterlader ændringer i {rest}")
+            print("  omstridt efter udgivelsen: fortrudt")
+            continue
+        try:
+            p.pakke()
+        except AssertionError as fejl:
+            kraev("TILLAEG_VIELSE_FAMILIE" in str(fejl), fejl)
+        else:
+            raise AssertionError("en vielse med en ugyldig binding blev til en pakke")
+        # Basen siger selv nej, også til en pakke, der blev bygget, mens bindingen gjaldt.
+        kode, ud = p.koer(gammel, "--apply")
+        kraev(kode == 1 and "STOP TILLAEG_GRUNDLAG_AENDRET" in ud and p.status()["status"] == status, ud)
+        print("  omstridt før udgivelsen: afvist af pakkebyggeren og af basen")
 
 
 def proeve_tastatur():

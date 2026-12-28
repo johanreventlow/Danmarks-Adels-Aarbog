@@ -286,8 +286,27 @@ def test_tillaeg_manifest_en_forkert_form_giver_en_kode_og_aldrig_filens_ord(tmp
                 continue
             fejl = json.loads(ud.err)
             assert kode == 2 and re.fullmatch("[A-Z_]+", fejl["fejl"]) and "har forkert form (" not in fejl["besked"], (sti, forkert, fejl)   # sidste udvej er ikke nået
-    # Fri tekst (grund, nøglernes navne) og tomme lister er lovlige; langt det meste er ikke.
-    assert antal > 700 and godtaget < antal / 5, (antal, godtaget)
+    # En udgivelse: fri tekst (grund, nøglernes navne) og tomme lister er lovlige; langt det meste er ikke. En fortrydelse læser kun det, den bruger.
+    assert antal > 700 and godtaget < antal * (0.2 if formaal == "udgiv" else 0.8), (antal, godtaget)
+
+
+def test_tillaeg_manifest_en_fortrydelse_kraever_kun_det_den_bruger():
+    ark, data = _saet()
+    _binding(ark, data)
+    _sat(ark, data, "publiceret", overgange=1)
+    ventet = _byg(ark, data, "fortryd")
+    for aendr in (lambda d: d["bindinger"][0].update(parter=None), lambda d: d.update(bindinger=None), lambda d: d.update(regler=None), lambda d: d.pop("koblede"),
+                  lambda d: d["import"].update(praedikater=None), lambda d: d["forslag"][0].update(persona_id=None, value=None)):
+        andet = copy.deepcopy(data)
+        aendr(andet)
+        assert _byg(ark, andet, "fortryd") == ventet
+        # Samme fil kan stadig ikke blive til en udgivelse.
+        andet["import"] |= {"status": "delvist skrevet"}
+        assert _kode(ark, andet).kode == "TILLAEG_FORSLAG_UGYLDIGE"
+    for felt, vaerdi in (("import", None), ("forslag", None), ("synlige", None), ("synlige", {"personer": [], "par": []})):
+        assert _kode(ark, {**data, felt: vaerdi}, "fortryd").kode == "TILLAEG_FORSLAG_UGYLDIGE"
+    # Fortrydelsen kan ikke regne en vielse med, som den ikke kender slagsen på.
+    assert _kode(ark, {**data, "forslag": data["forslag"][:5]}, "fortryd").kode == "TILLAEG_FORSLAG_FREMMED"
 
 
 def test_tillaeg_manifest_en_import_uden_profiler_stopper(tmp_path, capsys):
@@ -321,6 +340,25 @@ def test_tillaeg_vielser_familiebindingen_naevner_den_anden_part():
     ark["personer"] = [p for p in ark["personer"] if p["persona_key"] != "p-1"]
     data["forslag"][5]["person_id"] = -1
     _byg(ark, data)
+
+
+def test_tillaeg_vielser_en_binding_der_ikke_gaelder_stopper_kun_de_vielser_der_bruger_den():
+    ark, data = _saet()
+    _binding(ark, data)
+    data["bindinger"][0]["parter"] = []
+    assert _kode(ark, data).kode == "TILLAEG_VIELSE_FAMILIE"
+    # De andre vielser har deres eget bevis.
+    ark["vielser"][0]["bevis"] = {"art": "persona", "persona_id": _n(802)}
+    assert _byg(ark, data)[0]
+
+
+def test_tillaeg_forslag_uden_gaeldende_regler_stopper_kun_fakta():
+    ark, data = _saet()
+    data["regler"] = {}
+    assert _kode(ark, data).kode == "TILLAEG_PRAEDIKAT_UKENDT"
+    data["forslag"] = [f for f in data["forslag"] if f["praedikat"].startswith("event.")]
+    ark |= {"fakta": [], "dispositioner": []}
+    assert _byg(ark, data)[0]
 
 
 def test_tillaeg_vielser_samme_par_gift_igen_stopper_foer_pakken():

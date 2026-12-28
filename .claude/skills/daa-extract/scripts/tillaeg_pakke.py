@@ -95,18 +95,25 @@ FORSLAG_FORM = {
 IMPORT_FORM = {"id": _uuid, "import_key": _tekst, "status": _tekst, "koersel": _id, "source_id": _id, "overgange": _id, "ark_sha256": _maaske(_sum),
                "profiler": lambda v: _liste(v, lambda p: isinstance(p, dict) and _tekst(p.get("profile_id")) and _sum(p.get("profile_sha256"))) and len(v) > 0,
                "praedikater": lambda v: _liste(v, _tekst)}
+FORSLAG_NOEGLER = {"schema_version", "import", "regler", "forslag", "koblede", "bindinger", "synlige"}
+#: Det, en fortrydelse bruger: overgangene af importen og den ventede ændring af arkets linjer og målenes synlighed.
+FORTRYD_ARK = {"schema_version", "import_id", "import_key", "maal", "fakta", "vielser"}
+FORTRYD_DATA = {"schema_version", "import", "forslag", "synlige"}
+FORTRYD_FELTER = {"import": {"id", "import_key", "status", "source_id", "overgange", "ark_sha256", "profiler"}, "forslag": {"noegle", "praedikat"},
+                  "fakta": {"person_id", "udfald"}, "vielser": {"noegle", "family_id"}}
 
 
 def _liste(v: object, proeve) -> bool:
     return isinstance(v, list) and all(proeve(x) for x in v)
 
 
-def _har_form(v: object, form: dict) -> bool:
-    return isinstance(v, dict) and set(v) == set(form) and all(proeve(v[felt]) for felt, proeve in form.items())
+def _har_form(v: object, form: dict, brugt: "set | None" = None) -> bool:
+    """Præcis formens felter. Med `brugt` skal kun de felter være der og have den rigtige form; resten læses ikke."""
+    return isinstance(v, dict) and (set(v) == set(form) if brugt is None else brugt <= set(v)) and all(proeve(v[felt]) for felt, proeve in form.items() if brugt is None or felt in brugt)
 
 
-def _raekker(v: object, form: dict) -> bool:
-    return _liste(v, lambda r: _har_form(r, form))
+def _raekker(v: object, form: dict, brugt: "set | None" = None) -> bool:
+    return _liste(v, lambda r: _har_form(r, form, brugt))
 
 
 def _entydig(raekker: list, felt: str, hvad: str) -> dict:
@@ -115,33 +122,40 @@ def _entydig(raekker: list, felt: str, hvad: str) -> dict:
     return ud
 
 
-def _laes_ark(ark: object, data: object) -> None:
-    krav(isinstance(ark, dict) and ark.get("schema_version") == ARK_VERSION and set(ark) - {"profiler"} == ARK_NOEGLER, "TILLAEG_ARK_UGYLDIGT", "arkets felter er forkerte")
-    krav(isinstance(data, dict) and data.get("schema_version") == FORSLAG_VERSION and set(data) == {"schema_version", "import", "regler", "forslag", "koblede", "bindinger", "synlige"},
+def _laes_ark(ark: object, data: object, formaal: str) -> None:
+    """En udgivelse skal have alle felter i den rigtige form. En fortrydelse tager det tilbage, basen selv har noteret, så den kræver kun det, den bruger; ellers
+    kunne en senere rettelse i basen, som den intet har med at gøre, spærre for den."""
+    fortryd = formaal == "fortryd"
+    krav(isinstance(ark, dict) and ark.get("schema_version") == ARK_VERSION and (FORTRYD_ARK <= set(ark) if fortryd else set(ark) - {"profiler"} == ARK_NOEGLER),
+         "TILLAEG_ARK_UGYLDIGT", "arkets felter er forkerte")
+    krav(isinstance(data, dict) and data.get("schema_version") == FORSLAG_VERSION and (FORTRYD_DATA <= set(data) if fortryd else set(data) == FORSLAG_NOEGLER),
          "TILLAEG_FORSLAG_UGYLDIGE", "forslagsfilens felter er forkerte")
     # Importen først: en import uden profiler kan ikke skrives, og så er resten ligegyldigt.
-    krav(_har_form(data["import"], IMPORT_FORM), "TILLAEG_FORSLAG_UGYLDIGE", "import: et felt mangler eller har en forkert form, eller importen har ingen profiler")
-    for navn, form in FORSLAG_FORM.items():
-        krav(_raekker(data[navn], form), "TILLAEG_FORSLAG_UGYLDIGE", f"{navn}: en række har forkerte felter eller værdier")
-    krav(isinstance(data["regler"], dict) and all(isinstance(r, dict) and set(r) == {"regel", "dato"} and _tekst(r["regel"]) and isinstance(r["dato"], bool) for r in data["regler"].values()),
-         "TILLAEG_FORSLAG_UGYLDIGE", "regler: forkerte felter eller værdier")
+    krav(_har_form(data["import"], IMPORT_FORM, FORTRYD_FELTER["import"] if fortryd else None), "TILLAEG_FORSLAG_UGYLDIGE",
+         "import: et felt mangler eller har en forkert form, eller importen har ingen profiler")
+    for raekker, former, kode in ((data, FORSLAG_FORM, "TILLAEG_FORSLAG_UGYLDIGE"), (ark, ARK_FORM, "TILLAEG_ARK_UGYLDIGT")):
+        for navn, form in former.items():
+            if not fortryd or navn in FORTRYD_FELTER:
+                krav(_raekker(raekker[navn], form, FORTRYD_FELTER[navn] if fortryd else None), kode, f"{navn}: en række har forkerte felter eller værdier")
     krav(isinstance(data["synlige"], dict) and set(data["synlige"]) == {"personer", "par", "familier"} and all(_liste(v, _id) for v in data["synlige"].values()),
          "TILLAEG_FORSLAG_UGYLDIGE", "synlige: forkerte felter eller værdier")
     krav((ark["import_id"], ark["import_key"]) == (data["import"]["id"], data["import"]["import_key"]), "TILLAEG_IMPORT_AFVIGER", "arket og forslagene hører til hver sin import")
     maal = ark["maal"]
     krav(isinstance(maal, dict) and set(maal) == set(MAAL_ARTER) and all(_liste(maal[a], _uuid if a == "fortolkninger" else _id) for a in MAAL_ARTER),
          "TILLAEG_ARK_UGYLDIGT", "målets lister er forkerte")
-    for navn, form in ARK_FORM.items():
-        krav(_raekker(ark[navn], form), "TILLAEG_ARK_UGYLDIGT", f"{navn}: en række har forkerte felter eller værdier")
-    ukendte = sorted({r["noegle"] for r in ark["fakta"] + ark["vielser"]} - {f["noegle"] for f in data["forslag"]})
+    ukendte = sorted({r["noegle"] for r in ([] if fortryd else ark["fakta"]) + ark["vielser"]} - {f["noegle"] for f in data["forslag"]})
     krav(not ukendte, "TILLAEG_FORSLAG_FREMMED", f"{', '.join(ukendte[:5])}: ikke et forslag i importen")
+    valg = ark.get("profiler", {})
+    krav(isinstance(valg, dict) and set(valg) <= {"standard", *bim.TILLAEG_TRIN_RAEKKEFOELGE} and all(_tekst(v) for v in valg.values()),
+         "TILLAEG_ARK_UGYLDIGT", "profiler: ukendt trin eller forkert navn")
+    if fortryd:
+        return
+    krav(isinstance(data["regler"], dict) and all(isinstance(r, dict) and set(r) == {"regel", "dato"} and _tekst(r["regel"]) and isinstance(r["dato"], bool) for r in data["regler"].values()),
+         "TILLAEG_FORSLAG_UGYLDIGE", "regler: forkerte felter eller værdier")
     tilstand = ark["tilstand"]
     krav(isinstance(tilstand, dict) and set(tilstand) == {"samlet", "dele"} and _sum(tilstand["samlet"]) and isinstance(tilstand["dele"], dict)
          and all(_sum(v) for v in tilstand["dele"].values()) and _sum(ark["afgoerelse_sha256"]) and _maaske(_id)(ark["vielser_i_kilden"]),
          "TILLAEG_ARK_UGYLDIGT", "tilstand, afgoerelse_sha256 eller vielser_i_kilden har en forkert form")
-    valg = ark.get("profiler", {})
-    krav(isinstance(valg, dict) and set(valg) <= {"standard", *bim.TILLAEG_TRIN_RAEKKEFOELGE} and all(_tekst(v) for v in valg.values()),
-         "TILLAEG_ARK_UGYLDIGT", "profiler: ukendt trin eller forkert navn")
 
 
 def _dato(noegle: str, tekst: str, dato: dict) -> dict:
@@ -290,7 +304,7 @@ def forventet_vaekst(ark: dict, data: dict, fortegn: int = 1) -> dict:
 def byg(ark_bytes: bytes, data: dict, formaal: str = "udgiv") -> tuple:
     """(manifester, pakke). Samme ark og forslag giver samme bytes, uanset rækkefølgen i dem."""
     ark = json.loads(ark_bytes)
-    _laes_ark(ark, data)
+    _laes_ark(ark, data, formaal)
     imp, ark_sha, valg = data["import"], hashlib.sha256(ark_bytes).hexdigest(), ark.get("profiler", {})
     if formaal == "udgiv":
         krav(imp["status"] in ("forberedt", "delvist skrevet"), "TILLAEG_STATUS", "importen er allerede skrevet")
