@@ -513,6 +513,8 @@ def celle_kildetekst_foerst():
     kode, ud = c.slut()
     kraev(kode == 1 and "OPTAGET" not in ud and "STOP REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED:" in ud, ud[-500:])
     c.uroert(efter, "efter den stoppede udgivelse")
+    kraev(c.status() != "publiceret" and psql(c.base, "SELECT count(*) FROM private.reimport_authorization a, jsonb_each(a.authorized_elements) e "
+          "WHERE a.status='issued' AND e.key LIKE 'tillaeg:accept:%' AND e.value->>'value_sha256' ~ '^█+$'") == "1", "summen i den udstedte autorisation er ikke dækket")
     c.note.append(f"udgivelsen ventede {sek:.2f} s på P0; {re.search(r'STOP (\w+)', ud)[1]}")
 
 
