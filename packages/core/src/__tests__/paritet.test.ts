@@ -63,6 +63,7 @@ const RPCER: Record<string, Post> = {
   red_person_navn_i_log: web(IKKE_SLET_HELT),
   red_slet_kildetekst_preview: web(IKKE_SLET_HELT),
   red_slet_kildetekst_uddrag: web(IKKE_SLET_HELT),
+  red_slet_poster_uden_profil: web(IKKE_SLET_HELT),
   red_slettede_personer: web(IKKE_SLET_HELT),
   red_source_persona_detail: web(IKKE_PERSONA),
   red_source_persona_history: web(IKKE_PERSONA),

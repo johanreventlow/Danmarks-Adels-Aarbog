@@ -920,6 +920,7 @@ BEGIN
     'public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)',
     'public.red_slet_kildetekst_preview(bigint,uuid[],uuid[],jsonb)',
     'public.red_slet_kildetekst_uddrag(jsonb)',
+    'public.red_slet_poster_uden_profil(bigint,text,integer)',
     'public.red_person_navn_i_log(bigint)',
     'public.red_rens_navn_i_log(bigint,text[])',
     'public.red_slettede_personer(integer)',

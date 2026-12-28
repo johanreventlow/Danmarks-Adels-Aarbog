@@ -5706,13 +5706,14 @@ CREATE FUNCTION pg_temp.tr_post(p_nr integer) RETURNS uuid LANGUAGE sql STABLE A
     JOIN private.source_record_anchor_event a ON a.occurrence_id=b.occurrence_id AND a.decision_status='accepted' WHERE x.persona_id=pg_temp.tf_persona(p_nr)
 $$;
 -- Forhåndsvisningen, låsemængderne og kontrollisten regner med de samme personaer: p_egne dækkes, og posterne bag p_andre står på kontrollisten.
-CREATE FUNCTION pg_temp.tr_enige(p_navn text,p_person bigint,p_egne integer[],p_andre integer[]) RETURNS void LANGUAGE plpgsql AS $$
+-- p_spor er nøglerne på de personaer, basen kun har et spor af (opgave 12d); de dækkes ikke af sig selv.
+CREATE FUNCTION pg_temp.tr_enige(p_navn text,p_person bigint,p_egne integer[],p_andre integer[],p_spor text[] DEFAULT '{}') RETURNS void LANGUAGE plpgsql AS $$
 DECLARE v_preview jsonb:=public.red_slet_person_helt_preview(p_person); v_laas jsonb:=private.person_purge_laasemaengder(p_person);
   v_bog jsonb:=private.bogtekst_laasemaengde(p_person,'{}','{}','[]'); v_egne uuid[]:=ARRAY(SELECT pg_temp.tf_persona(n) FROM unnest(p_egne) n ORDER BY 1);
   v_poster uuid[]:=ARRAY(SELECT pg_temp.tr_post(n) FROM unnest(p_egne) n); v_andre uuid[]:=ARRAY(SELECT pg_temp.tr_post(n) FROM unnest(p_andre) n);
 BEGIN
-  PERFORM pg_temp.ts_tjek(p_navn||': personaerne',pg_temp.tr_personaer(p_person)=(SELECT coalesce(jsonb_object_agg(pg_temp.tr_noegle(n),art),'{}')
-    FROM (SELECT unnest(p_egne) AS n,'egen' AS art UNION ALL SELECT unnest(p_andre),'anden') x),pg_temp.tr_personaer(p_person)::text);
+  PERFORM pg_temp.ts_tjek(p_navn||': personaerne',pg_temp.tr_personaer(p_person)=(SELECT coalesce(jsonb_object_agg(noegle,art),'{}')
+    FROM (SELECT pg_temp.tr_noegle(n) AS noegle,'egen' AS art FROM unnest(p_egne) n UNION ALL SELECT pg_temp.tr_noegle(n),'anden' FROM unnest(p_andre) n UNION ALL SELECT unnest(p_spor),'spor') x),pg_temp.tr_personaer(p_person)::text);
   PERFORM pg_temp.ts_tjek(p_navn||': forhåndsvisningen tæller posterne',coalesce((SELECT sum((x->>'egne_poster')::integer) FROM jsonb_array_elements(v_preview#>'{bogtekst,lister}') x),0)=cardinality(p_egne),
     (v_preview#>'{bogtekst,lister}')::text);
   PERFORM pg_temp.ts_tjek(p_navn||': låsemængden bag dækningen',v_bog->'personaer'=to_jsonb(v_egne) AND v_bog->'poster' @> to_jsonb(v_poster),v_bog::text);
@@ -5723,15 +5724,16 @@ BEGIN
 END $$;
 
 -- Grundene på de linjer om posten p_nr, sletningen af p_person viser, og svaret, når p_person vælger postens persona: databasens kode, eller OK.
+-- Alt, dækningen kræver et svar på, lades stå; kravet selv prøves i test-bogtekst.sql.
 CREATE FUNCTION pg_temp.tr_grunde(p_person bigint,p_nr integer) RETURNS text LANGUAGE sql AS $$
   SELECT coalesce(string_agg(k->>'grund',',' ORDER BY k->>'grund'),'') FROM jsonb_array_elements(public.red_slet_person_helt_preview(p_person)#>'{bogtekst,kontrol}') k
     WHERE (k->>'source_record_id')::uuid=pg_temp.tr_post(p_nr) OR (k->>'persona_id')::uuid=pg_temp.tf_persona(p_nr)
 $$;
 CREATE FUNCTION pg_temp.tr_vaelg(p_person bigint,p_nr integer) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v text:='OK'; w text; v_valg uuid[]:=ARRAY[pg_temp.tf_persona(p_nr)]; v_sum text;
+DECLARE v text:='OK'; w text; v_valg uuid[]:=ARRAY[pg_temp.tf_persona(p_nr)]; v_vis jsonb;
 BEGIN
-  BEGIN v_sum:=public.red_slet_kildetekst_preview(p_person,v_valg,'{}','[]')->>'sha256'; EXCEPTION WHEN raise_exception THEN v:=SQLERRM; END;
-  BEGIN PERFORM public.red_slet_kildetekst(p_person,v_valg,'{}','[]',coalesce(v_sum,'x')); w:='OK'; RAISE EXCEPTION 'TR_RUL_TILBAGE';
+  BEGIN v_vis:=public.red_slet_kildetekst_preview(p_person,v_valg,'{}','[]'); EXCEPTION WHEN raise_exception THEN v:=SQLERRM; END;
+  BEGIN PERFORM public.red_slet_kildetekst(p_person,v_valg,'{}',(SELECT coalesce(jsonb_agg(jsonb_build_object('staar',l->'noegle')),'[]') FROM jsonb_array_elements(v_vis->'skal_besvares') l),coalesce(v_vis->>'sha256','x')); w:='OK'; RAISE EXCEPTION 'TR_RUL_TILBAGE';
   EXCEPTION WHEN raise_exception THEN w:=CASE SQLERRM WHEN 'TR_RUL_TILBAGE' THEN 'OK' ELSE SQLERRM END; END;
   RETURN CASE WHEN v=w THEN v ELSE v||' / '||w END;
 END $$;
@@ -5746,6 +5748,18 @@ BEGIN;
 SELECT pg_temp.tr_slet_helt(-97801) \g /dev/null
 SELECT pg_temp.tr_fotografer('bog') \g /dev/null
 SELECT pg_temp.ts_tjek('intet af ordene er tilbage i nogen tabel',pg_temp.tr_ord('bog',a)='{}',pg_temp.tr_ord('bog',a)::text) FROM tr_ordene \g /dev/null
+ROLLBACK;
+
+-- Fortrudt, før identiteten blev godkendt: kortet er det eneste, der siger, hvem posten er om, og det er nok.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+UPDATE private.creation_import SET status='fortrudt' WHERE id=pg_temp.tf_id('tr-h');
+SET LOCAL session_replication_role=origin;
+SELECT pg_temp.ts_tjek('ingen identitet er godkendt endnu',NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=pg_temp.tf_persona(9814))),
+  pg_temp.tr_enige('fortrudt før godkendelsen',-97807,ARRAY[9814],'{}') \g /dev/null
+SELECT pg_temp.tr_slet_helt(-97807) \g /dev/null
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.ts_tjek('fortrudt før godkendelsen: personens ord er væk, den andens er der',pg_temp.tr_ord('bog',h)='{}' AND pg_temp.tr_ord('bog',ARRAY['Klokkelapper'])<>'{}',pg_temp.tr_ord('bog',h)::text) FROM tr_ordene \g /dev/null
 ROLLBACK;
 
 -- Det samme tillæg som udgivet, skjult, fortrudt og genåbnet. Resultatet af sletningen er det samme, når tillægget er udgivet, og når det er fortrudt.
@@ -5929,18 +5943,23 @@ SELECT pg_temp.tr_slet_helt(-97809) \g /dev/null
 SELECT pg_temp.tr_fotografer('bog') \g /dev/null
 SELECT pg_temp.ts_tjek('fra den ældre kørsel er intet tilbage',pg_temp.tr_ord('bog',h)='{}',pg_temp.tr_ord('bog',h)::text) FROM tr_ordene \g /dev/null
 ROLLBACK;
--- Uden et tillægskort på personen er alt som før: personaerne er de godkendte, og en almindelig imports identitetskort ændrer hverken plan, liste eller låse.
+-- Uden et kort på personen er alt som før: personaerne er de godkendte.
 SELECT pg_temp.ts_tjek('uden kort: kun de godkendte identiteter',count(*)>20 AND bool_and(ARRAY(SELECT art||b.id FROM private.bogtekst_personaer(p.id) b ORDER BY 1)
   =ARRAY(SELECT 'egen'||source_persona_id FROM private.source_persona_identity WHERE canonical_person_id=p.id AND decision_status='accepted' ORDER BY 1)))
-  FROM public.person p WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_disposition d WHERE d.person_id=p.id AND private.import_tillaeg_config(d.import_id) IS NOT NULL) \g /dev/null
+  FROM public.person p WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_disposition d WHERE d.person_id=p.id AND d.art='identitet') \g /dev/null
+-- En almindelig imports identitetskort dækker intet: planen, tallene og låsene bag dækningen er de samme. Posten, ingen anden har, står på kontrollisten
+-- og kan vælges (opgave 12d). Den, et tillægs kort giver en anden, gør ikke.
 BEGIN;
 SELECT public.red_slet_person_helt_preview(-97802)->'bogtekst' AS tr_1,private.person_purge_laasemaengder(-97802) AS tr_2,private.bogtekst_laasemaengde(-97802,'{}','{}','[]') AS tr_3 \gset
 INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
   SELECT i.id,1,'identitet',pg_temp.tr_noegle(n),'{}',-97802,repeat('a',64),'11000000-0000-0000-0000-00000000ca03' FROM unnest(ARRAY[9805,9814]) n,(SELECT i.id FROM private.creation_import i
   JOIN private.creation_import_godkendelse k ON k.import_id=i.id AND k.koersel=1 WHERE private.import_tillaeg_config(i.id) IS NULL AND i.source_id=-990061 ORDER BY i.import_key LIMIT 1) i;
-SELECT pg_temp.ts_tjek('en almindelig imports identitetskort ændrer intet',(SELECT count(*)=2 FROM private.creation_import_disposition WHERE person_id=-97802)
-  AND public.red_slet_person_helt_preview(-97802)->'bogtekst'=:'tr_1'::jsonb AND private.person_purge_laasemaengder(-97802)=:'tr_2'::jsonb
-  AND private.bogtekst_laasemaengde(-97802,'{}','{}','[]')=:'tr_3'::jsonb) \g /dev/null
+SELECT pg_temp.ts_tjek('en almindelig imports identitetskort dækker intet',(SELECT count(*)=2 FROM private.creation_import_disposition WHERE person_id=-97802)
+  AND (x-'kontrol')=:'tr_1'::jsonb-'kontrol' AND private.person_purge_laasemaengder(-97802)-'personas'=:'tr_2'::jsonb-'personas'
+  AND private.bogtekst_laasemaengde(-97802,'{}','{}','[]')=:'tr_3'::jsonb,x::text),
+  pg_temp.ts_tjek('den frie post kan vælges, den andens kan ikke',pg_temp.tr_personaer(-97802)=jsonb_build_object('ACC-9802','egen',pg_temp.tr_noegle(9805),'spor') AND pg_temp.tr_grunde(-97802,9805)='tidligere_koblet'
+  AND pg_temp.tr_grunde(-97802,9814)='anden_profil' AND pg_temp.tr_vaelg(-97802,9814)='BOGTEKST_BUNDET' AND pg_temp.tr_vaelg(-97802,9805)='OK',concat_ws(' ',pg_temp.tr_personaer(-97802),pg_temp.tr_grunde(-97802,9805),pg_temp.tr_grunde(-97802,9814),pg_temp.tr_vaelg(-97802,9805)))
+  FROM (SELECT public.red_slet_person_helt_preview(-97802)->'bogtekst' AS x) q \g /dev/null
 ROLLBACK;
 -- En almindelig imports kort binder heller ikke posten til en anden. Personen på postens tillægskort er fortrudt og findes ikke.
 BEGIN;
@@ -5958,10 +5977,11 @@ DELETE FROM private.bogtekst_sletbar WHERE source_id=-990061;
 SELECT pg_temp.ts_tjek('kun mærkede kilder',pg_temp.tr_personaer(-97809)='{}') \g /dev/null
 ROLLBACK;
 -- Grundlaget er fortrudt efter tillægget: personens række er væk, og kortet er nulstillet, men fortrydelsens kopi af identiteten husker hende.
+-- Den post, grundlaget selv oprettede hende af, står på kontrollisten (opgave 12d).
 SELECT person AS tr_p,anden AS tr_q FROM tr_grund \gset
 SELECT pg_temp.ts_tjek('kortene er nulstillet, og personerne er væk',(SELECT count(*)=3 AND bool_and(person_id IS NULL) FROM private.creation_import_disposition
   WHERE noegle IN ('tr-kobling-9811','tr-kobling-9812','tr-kobling-9813')) AND NOT EXISTS (SELECT 1 FROM public.person WHERE id IN (:tr_p,:tr_q))),
-  pg_temp.tr_enige('grundlaget er fortrudt',:tr_p,ARRAY[9811,9813],'{}'),pg_temp.tr_enige('grundlagets anden person',:tr_q,ARRAY[9812],'{}') \g /dev/null
+  pg_temp.tr_enige('grundlaget er fortrudt',:tr_p,ARRAY[9811,9813],'{}',ARRAY['rygrad:fk-a/971']),pg_temp.tr_enige('grundlagets anden person',:tr_q,ARRAY[9812],'{}',ARRAY['rygrad:fm-a/971']) \g /dev/null
 BEGIN;
 SELECT pg_temp.tr_slet_helt(:tr_p) \g /dev/null
 SELECT pg_temp.tr_fotografer('bog') \g /dev/null

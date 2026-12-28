@@ -385,22 +385,23 @@ def proev_liste(foer: dict) -> Tillaeg:
 
 
 def slet_omtalt(liste: Tillaeg) -> None:
-    """Hans' hustru har bedt om at blive slettet. Hun har sin egen post i listen og er desuden nævnt i mandens. Først dækkes hendes navn i hans post ud fra
-    kontrollisten, som redaktøren gør det; derefter slettes hun helt."""
+    """Hans' hustru har bedt om at blive slettet. Hun har sin egen post i listen, og det samme stykke står i mandens. Hun slettes helt; stykket i hans post
+    dækkes af sig selv, og resten af hans post står (opgave 12d)."""
     navn, resten = "Karen|Holm", "sept[.] 1952|1952-09-05|smed"
     kraev({"private.source_observation", "private.interpretation", "public.assertion"} <= set(spor(navn)), "navnet står ikke, hvor prøven tror")
-    foer = laes_alle()
-    kontrol = json.loads(tp.redaktoer(f"public.red_slet_person_helt_preview({KAREN})::text"))["bogtekst"]["kontrol"]
-    fund = [{"tabel": k["tabel"], "pk": k["pk"], "kolonne": k["kolonne"], **s} for k in kontrol if k["kan_daekkes"] and k.get("source_id") == KILDE for s in k["steder"]]
-    kraev([k["grund"] for k in kontrol if k.get("source_id") == KILDE] == ["navn_staar_stadig"] and fund, f"mandens post står ikke på kontrollisten: {kontrol}")
-    raa = json.dumps(fund)
-    sha = json.loads(tp.redaktoer(f"public.red_slet_kildetekst_preview({KAREN},'{{}}','{{}}','{raa}')::text"))["sha256"]
-    tp.redaktoer(f"public.red_slet_kildetekst({KAREN},'{{}}','{{}}','{raa}','{sha}')::text")
+    kraev({"private.source_observation", "private.source_mention", "private.source_record_occurrence"} <= set(spor(resten)), "oplysningerne står ikke, hvor prøven tror")
+    hans = lambda: psql("SELECT string_agg(b.verbatim_text,'|' ORDER BY b.id) FROM private.source_observation b JOIN private.source_record_anchor_event a "  # noqa: E731
+                        "ON a.occurrence_id=b.occurrence_id JOIN private.source_record r ON r.id=a.source_record_id "
+                        f"WHERE r.source_id={KILDE} AND r.record_key='daa:test#001' AND b.parent_observation_id IS NULL")
+    foer, post = laes_alle(), hans()
     j = json.loads(tp.redaktoer(f"public.red_slet_person_helt_preview({KAREN})::text"))
     kraev(j["blokeringer"] == [], j["blokeringer"])
+    kraev([k for k in j["bogtekst"]["kontrol"] if k.get("source_id") == KILDE] == [], f"noget skal vælges i hånden: {j['bogtekst']['kontrol']}")
+    kraev([x for x in j["bogtekst"]["lister"] if x["source_id"] == KILDE] == [{"source_id": KILDE, "egne_poster": 1, "andres_poster": 1}], j["bogtekst"]["lister"])
     tp.redaktoer(f"public.red_slet_person_helt({KAREN},'{j['sha256']}')")
-    kraev(spor(navn) == {}, f"navnet står stadig: {spor(navn)}")
-    print("  hendes fødselsdag og stilling efter sletningen:", spor(resten))
+    kraev(spor(navn) == {} and spor(resten) == {}, f"hendes ord står stadig: {spor(navn)} {spor(resten)}")
+    nu = hans()
+    kraev(len(nu) == len(post) and nu != post and all(y in (x, "█") for x, y in zip(post, nu)) and "█" not in nu[:20], "mandens post har mistet andet end hendes stykke")
     kraev(laes_alle() == foer, "sletningen af en nulevende ændrede noget, en læser kan se")
     kraev(psql(f"SELECT count(*) FROM public.person WHERE id={KAREN}") == "0", "personen er der stadig")
     # Resten af listen står: kun hendes fakta og familien med Hans er væk.

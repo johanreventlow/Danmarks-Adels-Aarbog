@@ -25,7 +25,14 @@ export type PurgePreview = {
   levende_bruger: boolean;
   // #883: bogens tekst om personen. Mangler, når ingen bog er mærket til dækning (og i en database uden funktionen).
   bogtekst?: Bogtekst;
+  // #883: poster i de mærkede bøger, som ingen profil er koblet til. Mangler, når der ingen er. Antal og sum er med i sha256, så en ny post
+  // giver en ny forhåndsvisning; selve posterne hentes med fetchPosterUdenProfil.
+  poster_uden_profil?: UdenProfil;
 };
+/** Uden persona_id er posten uden nogen person. naevnt: personen er kun nævnt i en post, der handler om en anden. */
+export type PostUdenProfil = { source_id: number | string; source_record_id: string; persona_id?: string; side?: string; naevnt?: boolean; tabel: string; pk: Record<string, unknown> };
+/** sum er databasens sum af posternes id'er. */
+export type UdenProfil = { antal: number; lister: { source_id: number | string; antal: number }[]; sum: string };
 // #883: formen fra private.bogtekst_preview_fra_plan og private.bogtekst_kontrol i schema.sql. Kontrollinjerne går gennem
 // jsonb_strip_nulls: et felt uden værdi mangler helt (fx source_id på redaktionens egne rækker).
 export type BogSted = { fra: number; til: number };
@@ -43,7 +50,10 @@ export type Bogtekst = {
 /** Et sted i databasen. Uden fra og til gælder det hele feltet. */
 export type BogFund = { tabel: string; pk: Record<string, unknown>; kolonne: string; fra?: number; til?: number };
 export type BogValg = { personaer: string[]; helePoster: string[]; fund: BogFund[] };
-export type KildetekstPreview = Bogtekst & { sha256: string };
+/** »Lad den stå« til en linje i skal_besvares. Sendes sammen med stederne. */
+export type BogSvar = { staar: string };
+/** skal_besvares: de linjer, databasen kræver et svar på, før den dækker. Mangler i en database uden kravet. */
+export type KildetekstPreview = Bogtekst & { sha256: string; skal_besvares?: (BogKontrol & { noegle: string })[] };
 export type BogUddrag = BogFund & { foer: string; sted: string | null; efter: string; afkortet: boolean };
 // #783 trin 1: personens navn i ændringsloggens tekster om andre. Hentes for sig, så en langsom eller fejlet søgning aldrig
 // spærrer for sletningen. soegt=false betyder, at profilen ikke har både et fornavn og et slægtsnavn, ikke »ingen fund«.
@@ -77,6 +87,13 @@ export async function fetchKildetekstPreview(personId: string, valg: BogValg): P
   const p = data as KildetekstPreview | null;
   if (!p || !Array.isArray(p.lister) || !/^[a-f0-9]{64}$/.test(p.sha256)) throw new Error('Uventet svar fra forhåndsvisningen af dækningen');
   return p;
+}
+/** Højst 2.000 poster uden profil fra pladsen `fra`. Er listen ændret siden forhåndsvisningen, svarer databasen BOGTEKST_PREVIEW_AENDRET. */
+export async function fetchPosterUdenProfil(personId: string, sum: string, fra: number): Promise<PostUdenProfil[]> {
+  const { data, error } = await supabase.rpc('red_slet_poster_uden_profil', { p_person_id: personId, p_sum: sum, p_fra: fra });
+  if (error) throw error;
+  if (!Array.isArray(data) || data.length === 0) throw new Error('Uventet svar fra opslaget af poster uden profil');
+  return data as PostUdenProfil[];
 }
 /** Teksten om højst 50 steder, i den givne orden. */
 export async function fetchKildetekstUddrag(fund: BogFund[]): Promise<BogUddrag[]> {
@@ -122,6 +139,7 @@ const BOGTEKST_FEJL: Record<string, { kind: 'retry' | 'blocked' | 'raw'; tekst: 
   BOGTEKST_FUND_UKENDT: { kind: 'retry', tekst: 'Stedet står ikke længere på listen. Det kan allerede være dækket. Se listen igen.' },
   BOGTEKST_IKKE_SLETBAR: { kind: 'blocked', tekst: 'Teksten kan ikke dækkes, fordi den ikke hører til en bog, der er mærket til det. Intet er ændret.' },
   BOGTEKST_IMPORT_AABEN: { kind: 'blocked', tekst: 'Fortryd eller udgiv importen først. Intet er ændret.' },
+  BOGTEKST_MANGLER_SVAR: { kind: 'retry', tekst: 'Et sted i bogens tekst mangler et svar, så intet er ændret. Se, hvad der dækkes, og svar på hvert sted.' },
   BOGTEKST_PREVIEW_AENDRET: { kind: 'retry', tekst: 'Noget ændrede sig undervejs, så intet er ændret. Prøv igen.' },
   BOGTEKST_REST: { kind: 'retry', tekst: 'Teksten kunne ikke dækkes helt, så intet er ændret. Prøv igen.' },
 };
@@ -227,7 +245,7 @@ export function rensFejl(e: unknown): string {
   return raw;
 }
 
-export type DaekOpts = BogValg & { personId: string; previewSha256: string; dryRun: boolean };
+export type DaekOpts = Omit<BogValg, 'fund'> & { fund: (BogFund | BogSvar)[]; personId: string; previewSha256: string; dryRun: boolean };
 export async function executeDaekKildetekst(opts: DaekOpts & { role?: string }, submit: SubmitFn): Promise<{ dryRun: boolean }> {
   if (opts.role !== 'redaktion') throw new Error('Kun redaktion');
   const res = await submit({ art: 'daekKildetekst', subjektType: 'person', subjektId: opts.personId,

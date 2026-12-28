@@ -58,7 +58,8 @@ faelles = {"private.check_import_regel", "private.decide_source_persona_identity
            "private.assertion_binding_current", "private.person_purge_plan_fra_historik", "private.person_purge_tilladt", "private.bogtekst_element_noegler", "private.creation_import_tabelklasse",
            "private.creation_import_projektion", "private.family_event_binding_ok",
            "private.import_fortryd_beregn", "private.import_fortryd_slet_tabel",
-           "private.person_purge_preview_fra_plan", "public.red_slet_person_helt_preview", "private.person_purge_laasemaengder", "private.bogtekst_kontrol", "private.bogtekst_laasemaengde", "private.bogtekst_import_aaben", "private.bogtekst_valg_proev",
+           "private.person_purge_preview_fra_plan", "public.red_slet_person_helt_preview", "private.person_purge_laasemaengder", "private.bogtekst_kontrol", "private.bogtekst_omfang", "private.bogtekst_plan", "private.bogtekst_laasemaengde", "private.bogtekst_import_aaben", "private.bogtekst_valg_proev",
+           "private.bogtekst_fundliste", "private.bogtekst_ukendte_fund", "private.bogtekst_kildetekst_svar", "public.red_slet_kildetekst",
            "public.red_create_import", "public.red_genaabn_import"}
 mangler = {navn for navn in faelles if not any(f.signatur.startswith(navn + "(") for f in blok.values())}
 if mangler:

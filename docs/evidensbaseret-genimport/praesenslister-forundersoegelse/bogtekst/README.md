@@ -10,7 +10,7 @@ beskriver commit `87a46ca8b`, før byggeriet. Alt er bygget lokalt (PostgreSQL 1
 |---|---|
 | `triggere.tsv` | 441 rækker: alle triggere på de 111 tabeller med tekst- eller JSON-kolonner. `i_afsnit3` markerer designets steder |
 | `kolonner.tsv` | 454 kolonner i `public` og `private` med tekst, JSON, `bytea` og arrays af dem |
-| `laesere.tsv` | 179 funktioner, der nævner ordene, heraf 15 af sletningens egne. 70 er mærket `sammenligner`, en grov mekanisk markering (`=`, `!=` og kontrolsummer fanges ikke). Hvor hver af de 164 andre prøves på en dækket base, står i `tests/sql/fixtures/bogtekst-laesere.sql` |
+| `laesere.tsv` | 181 funktioner, der nævner ordene, heraf 17 af sletningens egne. 70 er mærket `sammenligner`, en grov mekanisk markering (`=`, `!=` og kontrolsummer fanges ikke). Hvor hver af de 164 andre prøves på en dækket base, står i `tests/sql/fixtures/bogtekst-laesere.sql` |
 | `kolonnevalg.sql` | Kolonneforespørgslen. Testen `register_daekker_katalog` skal bruge samme fil |
 | `kortlaeg.sql` | Danner de tre `.tsv` og udskriver signaturer og afvigelser |
 | `tidsproeve-fixtur.sql`, `tidsproeve-maal.sql` | Den opdigtede liste og målingen. Brugen står øverst i hver fil |

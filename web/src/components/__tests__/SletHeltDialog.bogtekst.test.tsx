@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SletHeltDialog } from '../SletHeltDialog';
-import type { BogFund, BogKontrol, BogUddrag, Bogtekst, KildetekstPreview, PurgePreview } from '../../data/personPurge';
+import type { BogFund, BogKontrol, BogUddrag, Bogtekst, KildetekstPreview, PostUdenProfil, PurgePreview, UdenProfil } from '../../data/personPurge';
 import { GemtUdenSvarFejl, UafklaretFejl } from '../../data/handling';
 vi.mock('../../supabase', () => ({ supabase: { rpc: vi.fn() } }));
 afterEach(cleanup);
@@ -27,7 +27,7 @@ function setup(forhaand: PurgePreview | PurgePreview[] = preview(bog()), ekstra:
   const props = { personId: '1791', navn: 'Zaxaria', dryRun: false, loadPreview,
     loadNavnILog: vi.fn().mockResolvedValue({ soegt: true, navne: ['Zaxaria'], antal: 0, fund: [] }),
     execute: vi.fn().mockResolvedValue({ kind: 'completed' }), daek: vi.fn().mockResolvedValue({ dryRun: false }),
-    loadKildetekstPreview: vi.fn().mockResolvedValue(daekPreview()), loadUddrag: vi.fn(uddrag),
+    loadKildetekstPreview: vi.fn().mockResolvedValue(daekPreview()), loadUddrag: vi.fn(uddrag), loadUdenProfil: vi.fn().mockResolvedValue([]),
     kildeNavn: (id: number | string) => (String(id) === '5' ? 'DAA 1901' : `Kilde ${id}`), onDeleted: vi.fn(), onClose: vi.fn(), ...ekstra };
   render(<SletHeltDialog {...props} />);
   return props;
@@ -85,6 +85,12 @@ it.each([
   ['rettet_uden_binding', { steder: undefined }, ['Lad den stå', 'Dæk hele posten']],
   ['ligner_ikke_bundet', { tabel: 'private.source_record_occurrence', source_record_id: undefined }, ['Lad den stå', 'Dæk stedet']],
   ['ubundet_person', { persona_id: 'pers-1' }, ['Lad den stå', 'Dæk teksten om den ubundne person']],
+  ['tidligere_koblet', { persona_id: 'pers-1' }, ['Lad den stå', 'Dæk teksten om personen']],
+  // Personens stykke i en andens post: også et stykke, redaktøren selv markerer, eller hele posten, selv om databasen ikke kender et sted.
+  ['stykke_i_andens_post', {}, ['Lad den stå', 'Dæk stedet', 'Dæk det stykke, jeg markerer', 'Dæk hele posten, også det om andre']],
+  ['stykke_i_andens_post', { steder: undefined }, ['Lad den stå', 'Dæk det stykke, jeg markerer', 'Dæk hele posten, også det om andre']],
+  ['anden_laesning', { steder: undefined }, ['Lad den stå', 'Dæk det stykke, jeg markerer', 'Dæk hele posten, også det om andre']],
+  ['bygger_paa_stykket', { tabel: 'private.interpretation', kolonne: 'value', source_record_id: undefined, steder: [] }, ['Lad den stå', 'Dæk hele feltet']],
   // En andens persona kan ikke vælges, og hendes post kan ikke dækkes hel herfra; det enkelte sted med personens navn kan.
   ['anden_profil', {}, ['Lad den stå', 'Dæk stedet']],
   ['anden_profil', { steder: undefined }, ['Lad den stå']],
@@ -393,4 +399,246 @@ it('mens forhåndsvisningen hentes efter en dækning, bliver den viste stående,
   expect(screen.getByRole('heading', { name: 'Bogens tekst' })).toBeTruthy();
   expect((radio('Lad den stå').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true);
   expect(sletKnap().disabled).toBe(true);
+});
+
+it.each([
+  ['tidligere_koblet', /Personen har før været koblet til denne post/],
+  ['stykke_i_andens_post', /Personens eget stykke står også i en andens post/],
+  ['bygger_paa_stykket', /bygger kun på det stykke af teksten, der dækkes/],
+  ['anden_laesning', /Siden i bogen er læst to gange.*den anden er ikke sammenlignet/],
+])('%s har sin egen sætning og vises ikke som en kode', async (grund, tekst) => {
+  setup(preview(bog({ kontrol: [linje({ grund })] })));
+  expect(await screen.findByText(tekst)).toBeTruthy();
+  expect(screen.queryByText(/Siden kender ikke grunden/)).toBeNull();
+  expect(document.body.textContent).not.toContain(grund);
+});
+it('den tidligere koblede dækkes med sit kildeperson-id', async () => {
+  const p = setup(preview(bog({ kontrol: [linje({ grund: 'tidligere_koblet', persona_id: 'pers-7' })] })));
+  await vis(); fireEvent.click(radio('Dæk teksten om personen')); seDaekning(); await bekraeft();
+  expect(p.loadKildetekstPreview).toHaveBeenCalledWith('1791', { personaer: ['pers-7'], helePoster: [], fund: [] });
+});
+
+// Opgave 12u: en andens post læses hel, og redaktøren kan selv markere det, der handler om personen.
+const TEKST = 'Søn 𝒵 Zaxaria, kusk.\nGift med Xylo.';
+const heltFelt = async (fund: BogFund[]): Promise<BogUddrag[]> => fund.map((f) => ({ ...f, foer: '', sted: TEKST, efter: '', afkortet: false }));
+const DAEK_MARKERET = 'Dæk det stykke, jeg markerer';
+const marker = (fra: number, til: number) => {
+  const felt = screen.getByRole('textbox', { name: /^Markér det, der handler om personen/ }) as HTMLTextAreaElement;
+  felt.setSelectionRange(fra, til); fireEvent.select(felt);
+};
+it('hele teksten i en andens post vises med stederne fremhævet, og et markeret stykke sendes i databasens tegnpladser', async () => {
+  const p = setup(preview(bog({ kontrol: [linje({ grund: 'stykke_i_andens_post', steder: [{ fra: 6, til: 13 }] })] })), { loadUddrag: vi.fn(heltFelt) });
+  await vis();
+  expect(p.loadUddrag).toHaveBeenCalledWith([{ tabel: 'private.source_observation', pk: { id: 'obs-1' }, kolonne: 'verbatim_text', fra: 0, til: 99_999_999 }]);
+  expect(screen.getByText('Zaxaria').tagName).toBe('MARK');
+  expect(document.querySelector('blockquote')!.textContent).toBe(TEKST);
+  expect(radio('Dæk stedet: »Zaxaria«')).toBeTruthy();
+  fireEvent.click(radio(DAEK_MARKERET));
+  // Uden en markering er der intet at se en forhåndsvisning af.
+  expect((screen.getByRole('button', { name: 'Se hvad der dækkes i linje 1' }) as HTMLButtonElement).disabled).toBe(true);
+  // Tegnet foran navnet fylder to pladser i browseren og én i databasen.
+  const fra = TEKST.indexOf('Zaxaria'); marker(fra, fra + 'Zaxaria, kusk.'.length);
+  expect(screen.getByText('Dette dækkes: »Zaxaria, kusk.«')).toBeTruthy();
+  seDaekning(); await bekraeft();
+  expect(p.loadKildetekstPreview).toHaveBeenCalledWith('1791', { personaer: [], helePoster: [], fund: [{ tabel: 'private.source_observation', pk: { id: 'obs-1' }, kolonne: 'verbatim_text', fra: 6, til: 20 }] });
+});
+it('en andens post uden et kendt sted kan dækkes hel', async () => {
+  const p = setup(preview(bog({ kontrol: [linje({ grund: 'anden_laesning', steder: undefined })] })), { loadUddrag: vi.fn(heltFelt) });
+  await vis(); fireEvent.click(radio('Dæk hele posten, også det om andre')); seDaekning(); await bekraeft();
+  expect(p.loadKildetekstPreview).toHaveBeenCalledWith('1791', { personaer: [], helePoster: ['post-1'], fund: [] });
+});
+it('rummer teksten vognretur, kan der ikke markeres, for pladserne ville være forkerte', async () => {
+  setup(preview(bog({ kontrol: [linje({ grund: 'stykke_i_andens_post', steder: undefined })] })),
+    { loadUddrag: vi.fn(async (fund: BogFund[]) => fund.map((f) => ({ ...f, foer: '', sted: 'a\r\nb', efter: '', afkortet: false }))) });
+  await vis();
+  expect(radioer()).toEqual(['Lad den stå', 'Dæk hele posten, også det om andre']);
+});
+
+// Opgave 12u: det, databasen kræver et svar på, før den dækker.
+const kraev = (tegn: string, o: Partial<BogKontrol> = {}) => ({ ...linje({ grund: 'stykke_i_andens_post', source_record_id: `post-${tegn}`, pk: { id: `obs-${tegn}` }, ...o }), noegle: tegn.repeat(64) });
+const iDaekningen = async () => { const { gruppe, knap } = await bekraeft(); return { gruppe, knap, d: within(gruppe) }; };
+it('bekræftelsen viser det, der bliver stående, og kræver et svar på hver linje, som sendes med', async () => {
+  const p = setup(preview(bog({ kontrol: [linje()] })), { loadUddrag: vi.fn(heltFelt),
+    loadKildetekstPreview: vi.fn().mockResolvedValue(daekPreview({ skal_besvares: [kraev('1'), kraev('2', { grund: 'bygger_paa_stykket', tabel: 'private.interpretation', kolonne: 'value', steder: undefined })] })) });
+  await vis(); fireEvent.click(radio('Dæk stedet')); seDaekning();
+  const { knap, d } = await iDaekningen();
+  expect(d.getByText('2 steder dækkes ikke og skal have et svar nu.')).toBeTruthy();
+  expect(d.getByText(/Personens eget stykke står også i en andens post/)).toBeTruthy();
+  expect(d.getByText(/bygger kun på det stykke af teksten, der dækkes/)).toBeTruthy();
+  expect(knap.disabled).toBe(true);
+  // Uset kan der ikke svares.
+  expect((d.getAllByRole('radio', { name: 'Lad den stå' })[0]!.closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true);
+  fireEvent.click(d.getByRole('button', { name: 'Vis teksten i de næste 2 linjer' }));
+  await waitFor(() => expect((d.getAllByRole('radio', { name: 'Lad den stå' })[0]!.closest('fieldset') as HTMLFieldSetElement).disabled).toBe(false));
+  fireEvent.click(d.getAllByRole('radio', { name: 'Lad den stå' })[0]!);
+  expect(d.getByText('1 sted mangler et svar, før teksten kan dækkes.')).toBeTruthy(); expect(knap.disabled).toBe(true);
+  fireEvent.click(d.getAllByRole('radio', { name: 'Lad den stå' })[1]!); expect(knap.disabled).toBe(false);
+  // Vælges en dækning i stedet, er linjen ikke besvaret, før den er lagt til.
+  fireEvent.click(d.getByRole('radio', { name: 'Dæk hele feltet' })); expect(knap.disabled).toBe(true);
+  fireEvent.click(d.getAllByRole('radio', { name: 'Lad den stå' })[1]!);
+  fireEvent.click(knap);
+  await screen.findByText('Teksten er dækket. Profilen er ikke slettet endnu.');
+  expect(p.daek).toHaveBeenCalledWith({ personId: '1791', personaer: [], helePoster: [], previewSha256: 'd'.repeat(64), dryRun: false,
+    fund: [{ tabel: 'private.source_observation', pk: { id: 'obs-1' }, kolonne: 'verbatim_text', fra: 4, til: 12 }, { staar: '1'.repeat(64) }, { staar: '2'.repeat(64) }] });
+});
+it('»Dæk også det« lægges til det samme valg med en ny forhåndsvisning, og de andre svar huskes', async () => {
+  const foerste = daekPreview({ skal_besvares: [kraev('1'), kraev('2')] });
+  const p = setup(preview(bog({ kontrol: [linje({ grund: 'ubundet_person', persona_id: 'pers-1' })] })), { loadUddrag: vi.fn(heltFelt),
+    loadKildetekstPreview: vi.fn().mockResolvedValueOnce(foerste).mockResolvedValue(daekPreview({ sha256: 'e'.repeat(64), skal_besvares: [kraev('2')] })) });
+  await vis(); fireEvent.click(radio('Dæk teksten om den ubundne person')); seDaekning();
+  const { d } = await iDaekningen();
+  fireEvent.click(d.getByRole('button', { name: 'Vis teksten i de næste 2 linjer' }));
+  await waitFor(() => expect((d.getAllByRole('radio', { name: 'Lad den stå' })[0]!.closest('fieldset') as HTMLFieldSetElement).disabled).toBe(false));
+  fireEvent.click(d.getAllByRole('radio', { name: 'Lad den stå' })[1]!);
+  fireEvent.click(d.getAllByRole('radio', { name: 'Dæk hele posten, også det om andre' })[0]!);
+  fireEvent.click(d.getByRole('button', { name: 'Dæk også det i dækningens linje 1' }));
+  expect(p.loadKildetekstPreview).toHaveBeenLastCalledWith('1791', { personaer: ['pers-1'], helePoster: ['post-1'], fund: [] });
+  await waitFor(() => expect(d.getAllByRole('radio', { name: 'Lad den stå' })).toHaveLength(1));
+  expect((d.getByRole('radio', { name: 'Lad den stå' }) as HTMLInputElement).checked).toBe(true);
+  expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Bekræft dækningen' }));
+  fireEvent.click(d.getByRole('button', { name: 'Ja, dæk teksten' }));
+  await waitFor(() => expect(p.daek).toHaveBeenCalledWith({ personId: '1791', personaer: ['pers-1'], helePoster: ['post-1'], fund: [{ staar: '2'.repeat(64) }], previewSha256: 'e'.repeat(64), dryRun: false }));
+});
+it.each([
+  ['en biografi uden kilde', kraev('3', { grund: 'biografi_uden_binding', tabel: 'public.narrative', source_id: undefined, kan_daekkes: false }), 'Jeg har set, at teksten bliver stående i dækningens linje 1'],
+  ['en ren oplysning', { grund: 'navn_for_almindeligt', source_id: 5, antal: 4, noegle: '4'.repeat(64) }, 'Jeg har set det i dækningens linje 1'],
+])('%s, databasen kræver svar på, har et kryds, også hvor kontrollisten ikke har det', async (_navn, l, kryds) => {
+  setup(preview(bog({ kontrol: [linje()] })), { loadKildetekstPreview: vi.fn().mockResolvedValue(daekPreview({ skal_besvares: [l] })) });
+  await vis(); fireEvent.click(radio('Dæk stedet')); seDaekning();
+  const { knap, d } = await iDaekningen(); expect(knap.disabled).toBe(true);
+  const visKnap = d.queryByRole('button', { name: 'Vis teksten i dækningens linje 1' });
+  if (visKnap) fireEvent.click(visKnap);
+  await waitFor(() => expect((d.getByRole('checkbox', { name: kryds }) as HTMLInputElement).disabled).toBe(false));
+  fireEvent.click(d.getByRole('checkbox', { name: kryds })); expect(knap.disabled).toBe(false);
+});
+it('et svar i dækningen gælder også linjen, hvis den står uændret på kontrollisten bagefter', async () => {
+  const { noegle: _noegle, ...ny } = kraev('1');
+  setup([preview(bog({ kontrol: [linje()] })), preview(bog({ kontrol: [ny] }), { sha256: 'b'.repeat(64) })], { loadUddrag: vi.fn(heltFelt),
+    loadKildetekstPreview: vi.fn().mockResolvedValue(daekPreview({ skal_besvares: [kraev('1')] })) });
+  await vis(); fireEvent.click(radio('Dæk stedet')); seDaekning();
+  const { knap, d } = await iDaekningen();
+  fireEvent.click(d.getByRole('button', { name: 'Vis teksten i dækningens linje 1' }));
+  await waitFor(() => expect((d.getByRole('radio', { name: 'Lad den stå' }).closest('fieldset') as HTMLFieldSetElement).disabled).toBe(false));
+  fireEvent.click(d.getByRole('radio', { name: 'Lad den stå' })); fireEvent.click(knap);
+  await screen.findByRole('radio', { name: DAEK_MARKERET });
+  expect(screen.queryByText(/mangler et svar/)).toBeNull();
+});
+it('svarer databasen, at et svar mangler, hentes listen igen', async () => {
+  const p = setup(preview(bog({ kontrol: [linje()] })), { daek: vi.fn().mockRejectedValue({ code: 'P0001', message: 'BOGTEKST_MANGLER_SVAR' }) });
+  await vis(); fireEvent.click(radio('Dæk stedet')); seDaekning(); fireEvent.click((await bekraeft()).knap);
+  await screen.findByText(/Et sted i bogens tekst mangler et svar, så intet er ændret/);
+  await waitFor(() => expect(p.loadPreview).toHaveBeenCalledTimes(2));
+});
+
+// Opgave 12d og 12u: poster i de mærkede bøger, som ingen profil er koblet til. Antallet er med i forhåndsvisningen; posterne hentes for sig.
+const fri = (nr: number, o: Partial<PostUdenProfil> = {}): PostUdenProfil => ({ source_id: 5, source_record_id: `post-${nr}`, persona_id: `pers-${nr}`, side: String(nr),
+  tabel: 'private.source_observation', pk: { id: `obs-${nr}` }, ...o });
+const mange = (n: number, fra = 1) => Array.from({ length: n }, (_, i) => fri(i + fra));
+const frie = (antal: number, sum = '5'.repeat(64)): UdenProfil => ({ antal, lister: [{ source_id: 5, antal }], sum });
+const friTekst = async (fund: BogFund[]): Promise<BogUddrag[]> => fund.map((f) => ({ ...f, foer: '', sted: `Opdigtet tekst om ${String(f.pk.id)}.`, efter: '', afkortet: false }));
+const stilling = () => screen.getByRole('checkbox', { name: 'Jeg har taget stilling til posterne uden profil' }) as HTMLInputElement;
+const klik = async (n: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name: n }));
+const aabn = async () => { await klik('Åbn posterne uden profil'); await screen.findByRole('searchbox'); };
+const setupFrie = (poster: PostUdenProfil[], ekstra: Record<string, unknown> = {}) =>
+  setup(preview(bog(), { poster_uden_profil: frie(poster.length) }), { loadUddrag: vi.fn(friTekst), loadUdenProfil: vi.fn().mockResolvedValue(poster), ...ekstra });
+
+it('antal og bog står i dialogen, og krydset, der kræves før sletningen, kan først sættes, når listen er åbnet', async () => {
+  const p = setupFrie(mange(2));
+  expect(await screen.findByRole('heading', { name: 'Poster uden profil (2)' })).toBeTruthy();
+  expect(screen.getByText('DAA 1901: 2 poster')).toBeTruthy();
+  expect(p.loadUdenProfil).not.toHaveBeenCalled();
+  await skrivId(); expect(sletKnap().disabled).toBe(true);
+  expect(screen.getByText('Tag stilling til posterne uden profil, før du kan slette.')).toBeTruthy();
+  expect(stilling().disabled).toBe(true); expect(screen.getByText('Åbn listen, før du sætter krydset.')).toBeTruthy();
+  await aabn();
+  expect(p.loadUdenProfil).toHaveBeenCalledWith('1791', '5'.repeat(64), 0);
+  await waitFor(() => expect(stilling().disabled).toBe(false));
+  fireEvent.click(stilling()); expect(sletKnap().disabled).toBe(false);
+  fireEvent.click(stilling()); expect(sletKnap().disabled).toBe(true);
+});
+it('er der ingen poster uden profil, er dialogen som før', async () => {
+  setup(preview(bog())); await skrivId();
+  expect(screen.queryByText(/uden profil/)).toBeNull(); expect(sletKnap().disabled).toBe(false);
+});
+it('teksterne hentes hele og 50 ad gangen, og der kan søges i dem', async () => {
+  const p = setupFrie(mange(60));
+  await aabn(); expect(screen.getByText('Du har set teksten i 50 af 60 poster.')).toBeTruthy();
+  await klik('Vis teksten i de næste 10 poster');
+  await screen.findByRole('searchbox', { name: 'Søg i de 60 viste tekster' });
+  expect(p.loadUddrag.mock.calls.map((c) => (c[0] as BogFund[]).length)).toEqual([50, 10]);
+  expect(p.loadUddrag.mock.calls[0]![0][0]).toEqual({ tabel: 'private.source_observation', pk: { id: 'obs-1' }, kolonne: 'verbatim_text', fra: 0, til: 99_999_999 });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'OM OBS-57' } });
+  expect(screen.getByText('Opdigtet tekst om obs-57.')).toBeTruthy(); expect(screen.queryByText('Opdigtet tekst om obs-5.')).toBeNull();
+  // Den fundne post beholder sit nummer og vælger sig selv. Søgningen er låst, så posten ikke kan forsvinde, mens bekræftelsen er åben.
+  await klik('Post 57 handler om personen: se hvad der dækkes');
+  expect((screen.getByRole('searchbox') as HTMLInputElement).disabled).toBe(true);
+  await bekraeft();
+  expect(p.loadKildetekstPreview).toHaveBeenCalledWith('1791', { personaer: ['pers-57'], helePoster: [], fund: [] });
+  fireEvent.click(screen.getByRole('button', { name: 'Annullér' }));
+  expect((screen.getByRole('searchbox') as HTMLInputElement).disabled).toBe(false);
+});
+it('en lang liste siger øverst, at den hentes i portioner, og resten kan hentes', async () => {
+  const p = setup(preview(bog(), { poster_uden_profil: frie(2003) }), { loadUddrag: vi.fn(friTekst),
+    loadUdenProfil: vi.fn().mockResolvedValueOnce(mange(3)).mockResolvedValueOnce(mange(60, 4)) });
+  await screen.findByText('Listen er lang og hentes 2.000 poster ad gangen.');
+  await aabn(); expect(screen.getByText(/3 af 2\.003 er hentet\./)).toBeTruthy();
+  await klik('Hent de næste 2.000 poster');
+  await screen.findByText('Opdigtet tekst om obs-53.');
+  expect(p.loadUdenProfil.mock.calls.map((c) => c[2])).toEqual([0, 3]);
+  expect(screen.getByText('Du har set teksten i 53 af 2.003 poster.')).toBeTruthy();
+});
+it('en post helt uden person vælges som post; en, der kun er nævnt, siger det', async () => {
+  const p = setupFrie([fri(1, { persona_id: undefined }), fri(2, { naevnt: true })]);
+  await aabn(); await screen.findByText('Opdigtet tekst om obs-1.');
+  expect(within(screen.getByRole('listitem', { name: 'Post 1 uden profil' })).queryByText(/kun nævnt i posten/)).toBeNull();
+  expect(within(screen.getByRole('listitem', { name: 'Post 2 uden profil' })).getByText(/kun nævnt i posten/)).toBeTruthy();
+  await klik('Post 1 handler om personen: se hvad der dækkes'); await bekraeft();
+  expect(p.loadKildetekstPreview).toHaveBeenCalledWith('1791', { personaer: [], helePoster: ['post-1'], fund: [] });
+  fireEvent.click(screen.getByRole('button', { name: 'Annullér' }));
+  expect(p.daek).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Post 1 handler om personen: se hvad der dækkes' }));
+});
+it('en post uden profil: det, der bliver stående hos en anden, skal besvares i den samme dækning', async () => {
+  const p = setupFrie(mange(1), { loadKildetekstPreview: vi.fn().mockResolvedValue(daekPreview({ skal_besvares: [kraev('1')] })) });
+  await aabn(); await klik('Post 1 handler om personen: se hvad der dækkes');
+  const { knap, d } = await iDaekningen(); expect(knap.disabled).toBe(true);
+  fireEvent.click(d.getByRole('button', { name: 'Vis teksten i dækningens linje 1' }));
+  await waitFor(() => expect((d.getByRole('radio', { name: 'Lad den stå' }).closest('fieldset') as HTMLFieldSetElement).disabled).toBe(false));
+  fireEvent.click(d.getByRole('radio', { name: 'Lad den stå' })); fireEvent.click(knap);
+  await waitFor(() => expect(p.daek).toHaveBeenCalledWith(expect.objectContaining({ personaer: ['pers-1'], fund: [{ staar: '1'.repeat(64) }] })));
+});
+it('er databasens sum en anden efter en dækning, skal der åbnes og tages stilling igen', async () => {
+  setup([preview(bog(), { poster_uden_profil: frie(2) }), preview(bog(), { sha256: 'b'.repeat(64), poster_uden_profil: frie(1, '6'.repeat(64)) })],
+    { loadUddrag: vi.fn(friTekst), loadUdenProfil: vi.fn().mockResolvedValue(mange(2)) });
+  await aabn(); await waitFor(() => expect(stilling().disabled).toBe(false)); fireEvent.click(stilling());
+  await klik('Post 1 handler om personen: se hvad der dækkes');
+  fireEvent.click((await bekraeft()).knap);
+  await screen.findByRole('heading', { name: 'Poster uden profil (1)' });
+  expect(stilling().checked).toBe(false); expect(stilling().disabled).toBe(true);
+  await skrivId(); expect(sletKnap().disabled).toBe(true);
+});
+it('er listen ændret siden forhåndsvisningen, hentes forhåndsvisningen igen', async () => {
+  const p = setupFrie(mange(1), { loadUdenProfil: vi.fn().mockRejectedValue({ code: 'P0001', message: 'BOGTEKST_PREVIEW_AENDRET' }) });
+  await klik('Åbn posterne uden profil');
+  await screen.findByText('Noget ændrede sig undervejs, så intet er ændret. Prøv igen.');
+  await waitFor(() => expect(p.loadPreview).toHaveBeenCalledTimes(2));
+});
+it('kan listen eller teksterne ikke hentes, siges det, krydset er låst, og der kan prøves igen', async () => {
+  setupFrie(mange(1), { loadUdenProfil: vi.fn().mockRejectedValueOnce(new Error('net')).mockResolvedValue(mange(1)), loadUddrag: vi.fn(friTekst).mockRejectedValueOnce(new Error('net')) });
+  await klik('Åbn posterne uden profil'); await screen.findByText('Teksten kunne ikke hentes. Prøv igen.');
+  await klik('Åbn posterne uden profil'); await screen.findByRole('button', { name: 'Vis teksten i den næste post' });
+  await screen.findByText('Teksten kunne ikke hentes. Prøv igen.'); expect(stilling().disabled).toBe(true);
+  await klik('Vis teksten i den næste post'); await screen.findByText('Opdigtet tekst om obs-1.');
+  expect(screen.queryByText('Teksten kunne ikke hentes. Prøv igen.')).toBeNull(); expect(stilling().disabled).toBe(false);
+});
+it('»Vis alle« henter resten i portioner, og det hentede bliver stående ved en fejl', async () => {
+  const loadUddrag = vi.fn(friTekst).mockImplementationOnce(friTekst).mockImplementationOnce(friTekst).mockRejectedValueOnce(new Error('net'));
+  setupFrie(mange(170), { loadUddrag });
+  await aabn(); await klik('Vis alle 120');
+  await screen.findByText('Teksten kunne ikke hentes. Prøv igen.');
+  expect(screen.getByText('Opdigtet tekst om obs-100.')).toBeTruthy(); expect(screen.queryByText('Opdigtet tekst om obs-101.')).toBeNull();
+  await klik('Vis alle 70');
+  await screen.findByText('Opdigtet tekst om obs-170.');
+  expect(loadUddrag.mock.calls.map((c) => c[0].length)).toEqual([50, 50, 50, 50, 20]);
+  expect(screen.queryByRole('button', { name: /^Vis alle|^Vis teksten i de næste/ })).toBeNull();
 });

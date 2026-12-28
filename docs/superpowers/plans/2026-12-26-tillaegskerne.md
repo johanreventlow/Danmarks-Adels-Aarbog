@@ -1108,21 +1108,9 @@ og kontrollisten læser dens anden halvdel.
 - Efter sletningen kan det gamle ark ikke bruges. Vejen til et nyt ark står under opgave 12's runbook-punkter.
 - Personaen bliver ikke afgjort `rejected` ved sletningen, for der er ingen identitet at afvise. Teksten er dækket og kan ikke læses ind igen.
 - En person uden tillægskort får nøjagtigt samme plan, låsemængde og sum som før.
-- **Kendte rester.** I tre tilfælde ved databasen ikke længere, hvem posten er om. Så dækker »Slet helt« intet af posten af sig selv, og antallet i
-  forhåndsvisningen tæller den ikke med. Ligner navnet i posten personens (navnet på profilen eller i
-  hendes andre poster), står den på kontrollisten som `ubundet_person` (»En person i listen, som ikke er
-  koblet til en profil, ligner personen«), og redaktøren skal selv vælge »Dæk teksten om den ubundne person«. Lader hun den stå, bliver bogens ord stående i
-  posten, i forslagene og i fortrydelsens kopier. **Ligner navnet ikke,** fx fordi personen står med et andet efternavn i listen, er der ingen linje, og intet
-  siger, at posten findes.
-
-  | Tilfælde | Hvorfor | Hvad redaktøren ser |
-  |---|---|---|
-  | Personen er fjernet, fordi grundlaget også blev fortrudt, og **oprettet igen med et nyt id** | Kort og kopi peger på det gamle id | `ubundet_person`, når navnet ligner; ellers intet. Det gamle id kan stadig slettes helt, så længe fortrydelsens kopi findes, men kun af en, der kender id'et |
-  | En **almindelig import** er fortrudt, og posten var koblet til en person, der findes endnu | En almindelig imports kort tæller aldrig, for almindelige importer må ikke ændre sig med tillægget | Det samme: `ubundet_person`, når navnet ligner; ellers intet |
-  | Et tillæg er **fortrudt, før identiteterne blev godkendt** (forslagene er skrevet, arket er aldrig udgivet) | Kortene skrives først med godkendelsen i udgivelsen, så der er intet kort | Det samme. Forslagenes tekst står i databasen, selv om ingen profil nogensinde har haft den |
-
-  De tre skal **vurderes, før den første kilde mærkes som sletbar** (en række i `private.bogtekst_sletbar`; opgave 12): enten accepteres de med en linje i
-  runbooken om at søge på navnet i listen, eller også får kontrollisten en regel mere. Mærket kan ikke fjernes igen.
+- **De tre rester er lukket i opgave 12d.** Er personen oprettet igen med et nyt id, er en almindelig import fortrudt, eller er et tillæg fortrudt, før
+  identiteterne blev godkendt, ved databasen ikke længere sikkert, hvem posten er om. »Slet helt« dækker stadig intet af den af sig selv, men posten er aldrig
+  tavs: findes der et spor, er den en linje på kontrollisten (`tidligere_koblet`), og ellers står den under »Poster uden profil«.
 
 **Genåbning.** `red_genaabn_import` prøver `private.tillaeg_forudsaetning` for et tillæg, før status skiftes. Er grundlaget skjult eller fortrudt, eller er dets
 frist ikke registreret som lukket, afvises genåbningen med samme kode som en udgivelse, og tillægget forbliver fortrudt. Grundlaget læses uden lås, for den
@@ -1399,14 +1387,14 @@ kræver lokal socket og ryddede `PG*`.
       andet ægteskab står på en dublet.
 - [x] (Del a; i `test-tillaeg-kerne-upgrade.sh`, som har afløst den. Udgangspunktet står kun i `tools/tillaeg-kerne-ddl/udgangspunkt.sh`.) Udvid `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
       er lig det friske `schema.sql`. Prøv også, at `tillaeg-kerne` uden en af de to andre stopper med en forståelig fejl.
-- [x] (Del a: `docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql`. Kroppe, summer og lister skrives af `synk.py` ud fra prods SQL; alle 36 erstattede
+- [x] (Del a: `docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql`. Kroppe, summer og lister skrives af `synk.py` ud fra prods SQL; alle 42 erstattede
       funktioner er med, ikke kun dem nedenfor.) Skriv fortryd-filen, så opgave 10's fælles funktioner får deres kroppe fra lige før blokken tilbage, **før** hjælperne fjernes:
       `private.import_fortryd_beregn(uuid)`, `private.import_fortryd_slet_tabel(text)`, `public.red_create_import(text,bigint,jsonb)`,
-      `public.red_genaabn_import(uuid)`, `private.bogtekst_import_aaben(uuid)`, `private.bogtekst_kontrol(bigint,uuid[],jsonb)`, `private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)`,
+      `public.red_genaabn_import(uuid)`, `private.bogtekst_import_aaben(uuid)`, `private.bogtekst_kontrol(bigint,uuid[],jsonb)`, `private.bogtekst_omfang(uuid[],uuid[],boolean)`, `private.bogtekst_plan(uuid[],uuid[],jsonb)`,
+      `private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)`,
       `private.bogtekst_valg_proev(bigint,uuid[],uuid[],jsonb,uuid[])`, `private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)`, `private.person_purge_laasemaengder(bigint)` og
-      `public.red_slet_person_helt_preview(bigint)`. Derefter `DROP FUNCTION private.tillaeg_kort_fortrudt(uuid,integer)`,
-      `private.bogtekst_personaer(bigint)`, `private.tillaeg_andres_personaer(bigint,uuid[])` og `private.tillaeg_kortkobling(uuid[])`, i den rækkefølge: verify læser
-      de gamle summer, når de er væk. De øvrige fælles funktioner står i
+      `public.red_slet_person_helt_preview(bigint)`. Derefter `DROP FUNCTION` på hjælperne og på `public.red_slet_poster_uden_profil(bigint,text,integer)`; listen skrives af `synk.py` i
+      runbookens fil. Verify læser de gamle summer, når de er væk. De øvrige fælles funktioner står i
       `tests/sql/test-tillaeg-kerne-upgrade.sh` (listen `faelles`). Er et tillæg skrevet, må sletningens funktioner ikke rulles tilbage: så findes bogens
       tekst om en nulevende ikke længere efter en fortrydelse.
 - [ ] Skriv verify-enheden: triggere, klasser, rettigheder (kun `authenticated` på de fire `red_`-funktioner, intet til `anon`), art-listen, nul rækker i
@@ -1430,7 +1418,7 @@ kræver lokal socket og ryddede `PG*`.
       holder redaktørerne ude.
 - [x] Skriv i runbooken, hvad man gør ved en **fejlkobling**: fortryd tillægget først, og kør igen med et nyt ark. Retter en redaktør koblingen i Redaktion,
       har identiteten fået en ny version, og hele tillægget kan ikke længere fortrydes (`INDHOLD_AENDRET`), heller ikke når koblingen sættes tilbage.
-- [ ] Tag stilling til de tre kendte rester i opgave 10 (tabellen under »Slet helt« efter et fortrudt tillæg), **før** den første kilde mærkes som sletbar.
+- [x] (Opgave 12d.) Tag stilling til de tre kendte rester i opgave 10, **før** den første kilde mærkes som sletbar.
 - [x] Skriv i runbooken, hvad man gør, når en person i et fortrudt eller genåbnet tillæg er **slettet helt**. Det gamle ark kan ikke bruges:
       `TILLAEG_MAAL_UGYLDIG` med `personer` i DETAIL, eller `IMPORT_SKREVET_DAEKNING_MANGLER`, hvis den slettede kun er taget ud af målet. Intet er skrevet.
       Vejen til et nyt ark: 1) er tillægget fortrudt, så genåbn det (`red_genaabn_import`); er det allerede genåbnet, så gå videre. 2) Lav arket forfra med
@@ -1457,8 +1445,54 @@ kræver lokal socket og ryddede `PG*`.
 - *Beviset for en vielse* er i en liste ægtefællens egen persona (`art: persona`), for hun har sin egen post. `familiebinding` prøves i grundlagstillægget.
 - *Krav 9 og 10 (nyt barn, nye personer) er ikke bygget.* En post kan kun få forslag én gang, så nye personer skal skrives i samme import som resten af listen.
   En liste med nye personer må derfor vente på dem. Det rammer ikke Reventlows seks lister: alle 114 personer findes i forvejen (forundersøgelsen, mangel 3).
-- *Kendt hul, kræver en beslutning:* slettes en ægtefælle helt, bliver hendes fødselsdag og stilling stående i mandens post i den private kildetekst.
-  Sletningens liste nævner kun hendes navn, og andre stykker afvises (`BOGTEKST_FUND_UKENDT`). Eneste vej i dag er at dække hele mandens post.
+- *Hullet med ægtefællens fødselsdag og stilling i mandens post* er lukket i opgave 12d; ende-til-ende-prøven sletter hende helt og finder intet igen.
+
+### Opgave 12d: »Slet helt« finder al bogens tekst om personen
+
+**Hullerne.** (1) En liste giver ægtefællen sin egen post med netop hendes stykke, men det samme stykke står i mandens post og blev stående dér. (2) Personen
+er oprettet igen med et nyt id. (3) En almindelig import er fortrudt. (4) Et tillæg er fortrudt før godkendelsen. I 2-4 sagde intet, at posten fandtes, når
+navnet ikke lignede.
+
+**Stykket i en andens post (`private.bogtekst_stykker`).** Dækkes af sig selv, når alt dette holder: samme læsning af siden, personens egen post ligger inde i en
+større, den større er ikke rettet, og ordene er tegn for tegn ens. Kun de tegn dækkes, i posten og dens kopier, efter de regler en klausul allerede følger. Det
+sker af sig selv og ikke med et forvalgt punkt, for pladsen er givet af bogen og ikke gættet, og efter sletningen husker intet, hvor stykket stod.
+Alt andet er en linje: overlapper posterne kun delvist, er de lige store, er posten rettet, eller afviger ordene, hedder grunden `stykke_i_andens_post`. Den
+anden vej gælder reglen ikke: slettes manden, dækkes hele hans post, men hendes egen står. En fortolkning om en anden, hvis hele bevis ligger i stykket, dækkes
+ikke, men er en linje (`bygger_paa_stykket`).
+
+**Et spor af personen (arten `spor` i `private.bogtekst_personaer`).** Sporene er en almindelig imports identitetskort, fortrydelsens kopi af identiteten, og et
+gammelt id, som en af personens nuværende poster før har været koblet til. Et spor dækker intet; posten er en linje (`tidligere_koblet`), også når navnet ikke
+ligner, og vælges som en ubundet person. Har posten fået en profil, eller giver et tillægs kort den til en anden, er den ikke et spor.
+
+**Uden spor: »Poster uden profil«.** Forhåndsvisningen får feltet `poster_uden_profil` med antal pr. bog og en sum af id'erne og de gældende udgaver
+(`private.bogtekst_uden_profil`), aldrig navn eller tekst. Feltet er med i det, redaktøren bekræfter: kommer en post til, eller rettes en, skal hun se efter
+igen. Posterne hentes for sig, 2.000 ad gangen, når hun åbner afsnittet (`public.red_slet_poster_uden_profil`, kun redaktion), og kun mod den sum, hun har set.
+Dialogen henter teksterne 50 ad gangen eller alle, hele, lader hende søge i dem og vælge posten gennem den samme bekræftelse som ellers. Krydset »Jeg har taget
+stilling til posterne uden profil« kan først sættes, når listen er åbnet, og kræves, før profilen kan slettes. Det er kun skærmens; det gemmes ikke, og databasen
+kræver det ikke. En post falder først ud, når dens gældende tekst er dækket; at omtalen er det, er ikke nok. En regel, der gættede på navne, er fravalgt: den
+ville tie, netop når navnet ikke ligner.
+
+**Uændret.** En person uden bogtekst i mærkede kilder har samme plan og låsemængde. Dækningsreglerne og låserækkefølgen er de samme. Er ingen kilde mærket, er
+svaret det samme som før. **Summen er ikke uændret,** når der findes poster uden profil i en mærket kilde: de er med i den for alle personer (opgave 12u). En import
+af andre kan derfor gøre en åben forhåndsvisning forældet; så hentes den igen.
+
+### Opgave 12u: ingen ord om personen må stå uset
+
+Den uafhængige kontrol af 12d viste, at tekst kunne blive stående, uden at redaktøren fik den at se. Reglen er nu: efter »Slet helt« må ingen ord om personen
+stå, uden at redaktøren har set stedet og selv valgt at lade det stå, og intet om en anden slettes uden valg.
+
+- **En rettet post** hos den anden bliver på listen, til hele posten er dækket; at navnet eller en klausul er dækket, er ikke nok. Redaktøren læser hele teksten
+  og kan dække et sted, et stykke, hun selv markerer, eller hele posten.
+- **Dækningen kræver svar** (`skal_besvares`, `private.bogtekst_skal_besvares`). Vælges en kildeperson, en post eller et sted, giver forhåndsvisningen de linjer,
+  der ikke allerede står på personens egen kontrolliste uden valget, hver med en nøgle. Bagefter husker intet dem. Svaret »lad den stå« sendes i `p_fund` som
+  `{"staar":<nøgle>}`, dækker intet, og mangler ét, afviser databasen med `BOGTEKST_MANGLER_SVAR`. Et stykke i en andens post, det, der bygger på det, og en anden
+  læsning kræver altid svar, når en kildeperson uden profil eller en hel post er valgt. Reglen fejler lukket: kan det ikke afgøres, om en linje kommer igen,
+  kræves svaret. Den første udgave regnede »bagefter« med den fulde plan, og så kunne en ubundet person og en hændelse uden plads forsvinde uset.
+- **To læsninger af samme side,** hvor stykket kun står i den ene: den anden er en linje (`anden_laesning`), også uden navn.
+- **Låsene:** skriverlåsen tages også for de kilder, der kun har et spor af personen (`spor`) eller en kobling, der siden er afgjort anderledes (`anden`).
+
+**Kendte rester.** (a) En læsefejl, der kun findes i den ene af de to poster, giver en linje og ikke en dækning. (b) »Lad den stå« gemmes ikke; svaret gælder den ene
+dækning og den åbne dialog.
 
 ## Hvad kernen kræver af B4 (forslag fra listen)
 

@@ -649,6 +649,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
     "tillaeg-migration" = paste0("tillaeg-migration/", c(
       sprintf("private.import_fortryd_beregn#1/integer_3/%03d", 1:3),
       "private.person_purge_preview_fra_plan#1/integer_3/001",
+      sprintf("private.bogtekst_plan#1/integer_3/%03d", 1:8),
       sprintf("private.bogtekst_kontrol#1/integer_3/%03d", 1:2),
       "private.tillaeg_kraev_noegler#1/integer_3/001",
       "private.tillaeg_kvittering_ok#1/integer_3/001",

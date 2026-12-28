@@ -94,10 +94,12 @@ INSERT INTO public.to_sessioner_kald VALUES
      'SELECT navn=''Penselgaard'' FROM public.estate WHERE id=-98042'),
   ('K5','SELECT public.red_samme_som(-98060,-98004)','SELECT count(*)=1 FROM public.relation WHERE rolle=''samme_som'' AND -98060 IN (subjekt_id,objekt_id)'),
   ('slet','SELECT public.red_slet_person_helt(-98001,:''sum'')','SELECT count(*)=0 FROM public.person WHERE id=-98001'),
-  ('kildetekst',(SELECT format('SELECT public.red_slet_kildetekst(-98060,''{}'',%L,''[]'',:''sum'')',ARRAY[post->>'record']::uuid[]) FROM tf_poster WHERE nr=98030),
+  ('kildetekst',(SELECT format('SELECT public.red_slet_kildetekst(-98060,''{}'',%L,:''svar'',:''sum'')',ARRAY[post->>'record']::uuid[]) FROM tf_poster WHERE nr=98030),
      (SELECT format('SELECT value::text LIKE ''%%█%%'' FROM private.interpretation_current WHERE interpretation_key=%L',noegle) FROM tf_forslag WHERE navn='to-ingen'));
 UPDATE public.to_sessioner_kald SET foer=CASE celle
   WHEN 'biografi' THEN 'SELECT state_sha256 AS sum FROM public.red_person_narrative_records('||substring(sql from '\((\d+),')||')'
   WHEN 'slet' THEN 'SELECT public.red_slet_person_helt_preview(-98001)->>''sha256'' AS sum'
-  WHEN 'kildetekst' THEN 'SELECT '||replace(replace(sql,'SELECT public.red_slet_kildetekst(','public.red_slet_kildetekst_preview('),',:''sum'')',')')||'->>''sha256'' AS sum' END;
+  -- Alt, dækningen kræver et svar på, lades stå.
+  WHEN 'kildetekst' THEN 'SELECT v->>''sha256'' AS sum,(SELECT coalesce(jsonb_agg(jsonb_build_object(''staar'',l->''noegle'')),''[]'') FROM jsonb_array_elements(v->''skal_besvares'') l) AS svar FROM '
+    ||replace(replace(sql,'SELECT public.red_slet_kildetekst(','public.red_slet_kildetekst_preview('),':''svar'',:''sum'')','''[]'')')||' v' END;
 \echo 'OK tillaeg-to-sessioner: opsætning'

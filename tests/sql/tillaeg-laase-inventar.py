@@ -567,7 +567,7 @@ def dynamisk_sum(f):
 
 DYNAMISK_SUM = {
     'private.apply_narrative_record_contract_acl': '805898654a17', 'private.apply_narrative_record_cutover': '940e0584dc61',
-    'private.bogtekst_laas_raekker': '450229aa168c', 'private.bogtekst_noter': 'd6eb1662617d', 'private.bogtekst_plan': '50a9a561e59c',
+    'private.bogtekst_laas_raekker': '450229aa168c', 'private.bogtekst_noter': 'd6eb1662617d', 'private.bogtekst_plan': '98b1f14e3e0c',
     'private.bogtekst_raekke': '98d56c1777db', 'private.bogtekst_udfoer': 'e05e129bd626',
     'private.creation_import_after_sha': 'd64f6e71a09f', 'private.creation_import_raekke': 'd64f6e71a09f',
     'private.ensure_reimport_operations': '25527e7acf4e', 'private.import_fortryd_beregn': 'a73d10d27238',

@@ -18,6 +18,8 @@ private.bogtekst_post_daekket(uuid)	sql	nej	nej	ja	nej	nej	nej
 private.bogtekst_post_tager_imod(uuid,text)	sql	nej	nej	ja	nej	nej	nej	tekst
 private.bogtekst_soegenavne(bigint,uuid[])	sql	nej	nej	nej	nej	ja	nej	
 private.bogtekst_steder()	sql	ja	ja	ja	ja	ja	nej	
+private.bogtekst_stykker(uuid[])	sql	nej	nej	ja	nej	nej	nej	
+private.bogtekst_uden_profil_raekker(bigint)	sql	nej	nej	ja	nej	nej	nej	
 private.bogtekst_vaern_godkendelse()	plpgsql	nej	ja	nej	nej	nej	nej	manifest
 private.bogtekst_vaern_indsaet()	plpgsql	nej	ja	ja	nej	ja	nej	
 private.check_family_corroboration(uuid,bigint,integer,text,jsonb)	plpgsql	ja	nej	nej	nej	nej	nej	manifest
