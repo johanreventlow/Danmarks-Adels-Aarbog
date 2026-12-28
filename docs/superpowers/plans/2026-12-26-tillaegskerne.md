@@ -1272,8 +1272,9 @@ Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gan
   Skrivekaldene og afslutningerne er kernens. De 20 s fra opgave 8 var for faktumtrinnet alene.
 - Tællingen er gjort billigere med fælles planer (`plan_cache_mode`, ca. 1,75 s til 1,17 s pr. rolle). Bundter på 100, 200 og 400 elementer tager lige lang tid, 800 længere.
 - Prøven kræver kun de 20 s med `TILLAEG_KRAEV_TID=1`; ellers skriver den tiden ud. Antallet af kald prøves altid.
-- **Tællingen vokser med basen.** Én tælling for én læser, målt med belastning 6-8: 1,4-1,9 s med 2.700 personer, 9.100 fakta og 2 slægtslinjer; 2,2-2,5 s når alle
-  personer også er fordelt på 300 linjer; 4,3-5,9 s med 7.600 personer og 29.000 fakta og næsten det samme med 300 linjer oveni. Der tælles fire gange. Prisen er læsereglerne selv:
+- **Tællingen vokser med basen.** Én tælling for én læser, målt i to omgange ved belastning 6-8: 1,4-2,0 s med 2.700 personer, 9.100 fakta og 2 slægtslinjer; 2,2-3,7 s når alle
+  personer også er fordelt på 300 linjer; 3,9-6,1 s med 7.600 personer og 29.000 fakta; 4,4-6,6 s med 300 linjer oveni
+  (6,4-10,4 s i en omgang ved belastning 9). Der tælles fire gange. Prisen er læsereglerne selv:
   reglen for fakta (`entitet_offentlig`, ca. 16 mikrosekunder pr. faktum) regnes fem gange for hvert faktum, én for fakta, én for påstande, én for konklusioner og to for
   citationer, og én gang mere i `public_slaegt_familier` for de fakta, den læser. `public_person_kreds` koster ca. 5 ms pr. målperson. Det ligger i `schema.sql` og er netop
   det, tællingen skal prøve, så den er ikke gjort mindre. Ved 30.000 fakta bruger de fire tællinger alene omkring 20 s af tidsgrænsen på 60 s på denne maskine; mål igen, før et
