@@ -97,37 +97,37 @@ Fart for en gæst, 2.000 personer, i ms:
 
 **Filer:** ny `tests/sql/test-ti-aar-efter-doeden.sql`, efter mønstret i `test-vielse-synlighed.sql` og med de fire kaldere fra `fixtures/kalder-matrix.sql`.
 
-- [ ] Hver linje i designets tabel i afsnit 3 og de 22 sager ovenfor, som gæst og medlem. Redaktøren ser alle.
-- [ ] Levende, privat og kladde med en gammel dødsdato er stadig skjult. Et kald med anden tidszone giver samme svar. En død med forældet eller tom status inden for ti år skjuler. Datoer regnes ud fra i dag, så testen ikke skifter svar med årene; på en skuddag er personen skjult én dag længere.
-- [ ] En skjult person kan ikke hentes gennem `person`, `fact`, `assertion`, `relation`, `family_member`, `narrative`, `haendelse`, `story`, `external_id`, `media`, `text_mention` eller de `public_*`-kald, der tager personer. **Hver kontrol skal give mindst én række, før personen skjules.** Det gælder også `public_person_facts`.
-- [ ] Et nyligt dødt barn skjuler ikke forældrenes vielse (regel A), men barnet, kilden og noten er skjult.
-- [ ] `red_slet_person` afviser en nyligt død med `nyligt_doed`, og `red_slet_person_preview` giver samme årsag. »Slet helt« følger afgørelsen ovenfor.
-- [ ] Kør testen på uændret main, og se den fejle. Commit: `test(db): en nyligt død er skjult i ti år (#909)`
+- [x] Hver linje i designets tabel i afsnit 3 og de 22 sager ovenfor, som gæst og medlem. Redaktøren ser alle.
+- [x] Levende, privat og kladde med en gammel dødsdato er stadig skjult. Et kald med anden tidszone giver samme svar. En død med forældet eller tom status inden for ti år skjuler. Datoer regnes ud fra i dag, så testen ikke skifter svar med årene; på en skuddag er personen skjult én dag længere.
+- [x] En skjult person kan ikke hentes gennem `person`, `fact`, `assertion`, `relation`, `family_member`, `narrative`, `haendelse`, `story`, `external_id`, `media`, `text_mention` eller de `public_*`-kald, der tager personer. **Hver kontrol skal give mindst én række, før personen skjules.** Det gælder også `public_person_facts`.
+- [x] Et nyligt dødt barn skjuler ikke forældrenes vielse (regel A), men barnet, kilden og noten er skjult.
+- [x] `red_slet_person` afviser en nyligt død med `nyligt_doed`, og `red_slet_person_preview` giver samme årsag. »Slet helt« følger afgørelsen ovenfor.
+- [x] Kør testen på uændret main, og se den fejle. Commit: `test(db): en nyligt død er skjult i ti år (#909)`
 
 ## Opgave 2: Reglen
 
 **Filer:** `schema.sql`, `db-rls.sql`, `db-migrations.sql`, `db-verify.sql`, `.github/workflows/ci.yml`
 
-- [ ] De to funktioner og den nye `person_offentlig`, som ovenfor.
-- [ ] `regen_person_floruit`: dens kopi af familiereglen får `OR private.person_nyligt_doed(q.id)`.
-- [ ] `trg_regen_from_conclusion` og `trg_regen_from_assertion`: ændres død, begravelse, fødsel eller dåb, regnes `visning_floruit` om i familierne til alle poster om personen. Løkken findes i `trg_regen_from_person_offentlighed`; flyt den til den tredje nye funktion, `regen_gruppens_familier(pid)`, og brug den begge steder.
-- [ ] `private.person_slet_aarsag`: ny årsag `nyligt_doed` lige før `ukendt`.
-- [ ] Blokken `ti-aar-efter-doeden` sidst i `db-migrations.sql`, der kan køres igen. Den regner til sidst `visning_floruit` om for ægtefæller i familier med en nyligt skjult person.
-- [ ] `db-verify.sql`: ny enhed `ti-aar-efter-doeden` (egenskaber, rettigheder, fast plan, dansk dato, og at `person_offentlig` er de to regler tilsammen). #415's tekstkontrol peger på `person_grundregel`. P11 får den nye årsag, og floruit-låsen den nye betingelse.
-- [ ] `private.person_purge_ikke_offentlig` følger afgørelsen ovenfor.
-- [ ] Kør hele SQL- og R-suiten. Ret de opdigtede personer, der nu skjules, fx født 1950 uden dødsår, og de tests, der låser den gamle regel (`adgangsregel-622-facit.sql`, `test-person-purge.sql`, `test-person-offentlig-gruppe.sql`).
-- [ ] Commit: `feat(db): en nyligt død er skjult for gæster i ti år (#909)`
+- [x] De to funktioner og den nye `person_offentlig`, som ovenfor.
+- [x] `regen_person_floruit`: dens kopi af familiereglen får `OR private.person_nyligt_doed(q.id)`.
+- [x] `trg_regen_from_conclusion` og `trg_regen_from_assertion`: ændres død, begravelse, fødsel eller dåb, regnes `visning_floruit` om i familierne til alle poster om personen. Løkken findes i `trg_regen_from_person_offentlighed`; flyt den til den tredje nye funktion, `regen_gruppens_familier(pid)`, og brug den begge steder.
+- [x] `private.person_slet_aarsag`: ny årsag `nyligt_doed` lige før `ukendt`.
+- [x] Blokken `ti-aar-efter-doeden` sidst i `db-migrations.sql`, der kan køres igen. Den regner til sidst `visning_floruit` om for ægtefæller i familier med en nyligt skjult person.
+- [x] `db-verify.sql`: ny enhed `ti-aar-efter-doeden` (egenskaber, rettigheder, fast plan, dansk dato, og at `person_offentlig` er de to regler tilsammen). #415's tekstkontrol peger på `person_grundregel`. P11 får den nye årsag, og floruit-låsen den nye betingelse.
+- [x] `private.person_purge_ikke_offentlig` følger afgørelsen ovenfor.
+- [x] Kør hele SQL- og R-suiten. Ret de opdigtede personer, der nu skjules, fx født 1950 uden dødsår, og de tests, der låser den gamle regel (`adgangsregel-622-facit.sql`, `test-person-purge.sql`, `test-person-offentlig-gruppe.sql`).
+- [x] Commit: `feat(db): en nyligt død er skjult for gæster i ti år (#909)`
 
 ## Opgave 3: Importen bruger grundreglen
 
 Importen må fortsat knytte en post til en afdød, som gæster ikke ser endnu.
 
-- [ ] `person_offentlig` → `private.person_grundregel` i `import_godkendelse_tillaeg`, `red_apply_reimport_import_godkendelse`, `udskyd_partner`, `udskudte_skriv`, `check_import_regel`, `red_apply_reimport_family_create` og `red_apply_reimport_family_marriage`.
-- [ ] Samme ændring i de scripts, der forudsiger serverens svar: `maalperson_kontrol.sql`, `kort_ark_visning.sql` og `udvaelg_familie.sql`, samt teksten i `run_import_chain.py` og de tests, der låser navnet.
-- [ ] `kort_ark.py` lover, at en godkendt død »bliver synlig for læserne«. Ret teksten og `test_kort_ark.py`: først ti år efter dødsfaldet.
-- [ ] Uændret: `export_narratives.R` og måle- og ceremoniscripts. De skal følge det, gæster ser.
-- [ ] Test: en import binder til en person, der døde for tre år siden, og personen er stadig skjult for gæsten. Levende, privat og kladde afvises som før.
-- [ ] Commit: `fix(import): en nyligt død kan stadig knyttes til en post (#909)`
+- [x] `person_offentlig` → `private.person_grundregel` i `import_godkendelse_tillaeg`, `red_apply_reimport_import_godkendelse`, `udskyd_partner`, `udskudte_skriv`, `check_import_regel`, `red_apply_reimport_family_create` og `red_apply_reimport_family_marriage`.
+- [x] Samme ændring i de scripts, der forudsiger serverens svar: `maalperson_kontrol.sql`, `kort_ark_visning.sql` og `udvaelg_familie.sql`, samt teksten i `run_import_chain.py` og de tests, der låser navnet.
+- [x] `kort_ark.py` lover, at en godkendt død »bliver synlig for læserne«. Ret teksten og `test_kort_ark.py`: først ti år efter dødsfaldet.
+- [x] Uændret: `export_narratives.R` og måle- og ceremoniscripts. De skal følge det, gæster ser.
+- [x] Test: en import binder til en person, der døde for tre år siden, og personen er stadig skjult for gæsten. Levende, privat og kladde afvises som før.
+- [x] Commit: `fix(import): en nyligt død kan stadig knyttes til en post (#909)`
 
 De steder, der fryser en fortællings udgivelsestilstand (`narrative_publication_state` m.fl.), har egne kopier af »afdød, ikke privat«. De ændres ikke: læsningen går gennem `person_daa_narrative_publication_allowed`, som først spørger `entitet_offentlig`. Det er læst i koden; opgave 1 skal bevise det.
 
@@ -135,24 +135,24 @@ De steder, der fryser en fortællings udgivelsestilstand (`narrative_publication
 
 Redaktionen spørger databasen (`rpc('person_offentlig', { pid })`, som redaktøren allerede må kalde) i stedet for at gentage reglen.
 
-- [ ] `fetchPersonEvidence` på web og mobil: `kanSes` kommer fra kaldet. `laesereKanSe` slettes, når ingen bruger den.
-- [ ] `hentPersonStatus` og `synligeRaekker` i den samlede personside: hver post får svaret fra databasen. Er alle poster skjult, uden at en er levende, privat eller kladde, står der: »Skjult for gæster, fordi personen er død inden for ti år eller kan være det«.
-- [ ] `web/src/data/public.ts`: kladdebiografier hentes og mærkes `kunRedaktion` også for en nyligt død.
-- [ ] `packages/core/src/sletVej.ts`: årsagen `nyligt_doed` med tekst. En nyligt død kan kun slettes med »Slet helt«.
-- [ ] Fejler kaldet, vises det som ukendt, aldrig som synligt.
-- [ ] Test i core, web og mobil, og hele e2e lokalt. Commit: `feat(redaktion): vis, at en nyligt død er skjult for gæster (#909)`
+- [x] `fetchPersonEvidence` på web og mobil: `kanSes` kommer fra kaldet. `laesereKanSe` slettes, når ingen bruger den.
+- [x] `hentPersonStatus` og `synligeRaekker` i den samlede personside: hver post får svaret fra databasen. Er alle poster skjult, uden at en er levende, privat eller kladde, står der: »Skjult for gæster, fordi personen er død inden for ti år eller kan være det«.
+- [x] `web/src/data/public.ts`: kladdebiografier hentes og mærkes `kunRedaktion` også for en nyligt død.
+- [x] `packages/core/src/sletVej.ts`: årsagen `nyligt_doed` med tekst. En nyligt død kan kun slettes med »Slet helt«.
+- [x] Fejler kaldet, vises det som ukendt, aldrig som synligt.
+- [x] Test i core, web og mobil, og hele e2e lokalt. Commit: `feat(redaktion): vis, at en nyligt død er skjult for gæster (#909)`
 
 ## Opgave 5: Opgraderingen
 
-- [ ] `tests/sql/test-ti-aar-efter-doeden-upgrade.sh` efter mønstret i `test-vielse-synlighed-upgrade.sh`: blokken to gange på prods SQL giver samme katalog som en frisk base, og tilbagerulningen giver prods katalog igen.
-- [ ] Id'er pr. tabel før og efter for gæst og medlem: de eneste forskelle er de skjulte personer og det, der hører til dem.
-- [ ] Commit: `test(db): opgradering og tilbagerulning af ti-års-reglen (#909)`
+- [x] `tests/sql/test-ti-aar-efter-doeden-upgrade.sh` efter mønstret i `test-vielse-synlighed-upgrade.sh`: blokken to gange på prods SQL giver samme katalog som en frisk base, og tilbagerulningen giver prods katalog igen.
+- [x] Id'er pr. tabel før og efter for gæst og medlem: de eneste forskelle er de skjulte personer og det, der hører til dem.
+- [x] Commit: `test(db): opgradering og tilbagerulning af ti-års-reglen (#909)`
 
 ## Opgave 6: Prod-script og runbook
 
-- [ ] Kopiér formen fra `tools/vielse-synlighed-ddl/`. `--foer` viser kun antal fra designets afsnit 7 og stopper, hvis en import er i gang. Ventet i dag: 4 personer skjules, og 2 familiers vielse.
-- [ ] `--generalproeve` måler farten på en kopi. Personlisten må højst tage et halvt sekund længere end før.
-- [ ] Tilbagerulningen lægger de gamle funktioner ind og regner `visning_floruit` om. Commit: `feat(db): prod-script til ti-års-reglen (#909)`
+- [x] Kopiér formen fra `tools/vielse-synlighed-ddl/`. `--foer` viser kun antal fra designets afsnit 7 og stopper, hvis en import er i gang. Ventet i dag: 4 personer skjules, og 2 familiers vielse.
+- [x] `--generalproeve` måler farten på en kopi. Personlisten må højst tage et halvt sekund længere end før.
+- [x] Tilbagerulningen lægger de gamle funktioner ind og regner `visning_floruit` om. Commit: `feat(db): prod-script til ti-års-reglen (#909)`
 
 Derefter uafhængigt review af SQL, rettigheder og persondata, grøn CI og kladde-PR.
 
