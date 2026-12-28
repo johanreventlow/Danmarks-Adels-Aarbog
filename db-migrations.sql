@@ -91935,6 +91935,12 @@ NOTIFY pgrst, 'reload schema';
 -- Ingen data ændres. Tilbagerulning: docs/runbooks/2026-12-28-nyeste-visninger-ddl-fortryd.sql.
 CREATE INDEX IF NOT EXISTS ix_interpretation_source_persona ON private.interpretation(source_persona_id);
 CREATE INDEX IF NOT EXISTS ix_interpretation_party_source_persona ON private.interpretation_party(source_persona_id);
+-- Opslag fra et tekststykke til de oplysninger, der bygger på det. Rækkegættet (standard er 1000) og planlægningsgrænserne (standard er 8) gør, at
+-- indekset bliver brugt i stedet for at læse hele tabellen ved hvert kald. Kroppene er uændrede.
+CREATE INDEX IF NOT EXISTS ix_interpretation_observation_observation ON private.interpretation_observation(observation_id);
+ALTER FUNCTION private.relation_marriage_ordinals(uuid) ROWS 2;
+ALTER FUNCTION private.foraelder_vielser(uuid,uuid,text) SET join_collapse_limit=20;
+ALTER FUNCTION private.foraelder_vielser(uuid,uuid,text) SET from_collapse_limit=20;
 CREATE OR REPLACE VIEW private.interpretation_current
 WITH (security_invoker=true) AS
  SELECT i.id,i.interpretation_key,i.version,i.source_id,i.source_persona_id,i.interpretation_kind,i.predicate,i.value,i.schema_version,i.derivation_kind,i.confidence,

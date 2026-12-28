@@ -1,4 +1,4 @@
--- FORTRYD DDL-blokken `nyeste-visninger` (db-migrations.sql): de to visninger får formen fra før, og de to indekser fjernes. Rører ingen data.
+-- FORTRYD DDL-blokken `nyeste-visninger` (db-migrations.sql): de to visninger får formen fra før, de tre indekser fjernes, og de to funktioners planlægningshint nulstilles. Rører ingen data.
 -- Kørsel: ÉN transaktion (psql -X -1), kun efter projektejerens ja. Bagefter er verify-enheden `nyeste-visninger` RØD.
 -- Afprøvet af tests/sql/test-nyeste-visninger-upgrade.sh.
 -- Fail-closed (ERRCODE 55000, intet ændret): NYESTE_FORTRYD_TRANSAKTION (ikke én transaktion) · NYESTE_FORTRYD_TILSTAND (blokken er ikke i basen).
@@ -10,7 +10,8 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM pg_class c WHERE c.oid IN (to_regclass('private.interpretation_current'),to_regclass('private.interpretation_party_current')) AND c.relkind='v'
         AND c.reloptions=ARRAY['security_invoker=true'] AND pg_get_viewdef(c.oid) !~ 'SELECT DISTINCT ON') <> 2
-     OR (SELECT count(*) FROM pg_class WHERE oid IN (to_regclass('private.ix_interpretation_source_persona'),to_regclass('private.ix_interpretation_party_source_persona'))) <> 2 THEN
+     OR (SELECT count(*) FROM pg_class WHERE oid IN (to_regclass('private.ix_interpretation_source_persona'),to_regclass('private.ix_interpretation_party_source_persona'),
+           to_regclass('private.ix_interpretation_observation_observation'))) <> 3 THEN
     RAISE EXCEPTION 'NYESTE_FORTRYD_TILSTAND: blokken nyeste-visninger er ikke i basen (eller er allerede fortrudt) — intet ændret' USING ERRCODE = '55000';
   END IF;
 END
@@ -29,3 +30,7 @@ SELECT DISTINCT ON (interpretation_key,party_role) *
  ORDER BY interpretation_key,party_role,version DESC;
 DROP INDEX private.ix_interpretation_source_persona;
 DROP INDEX private.ix_interpretation_party_source_persona;
+DROP INDEX private.ix_interpretation_observation_observation;
+ALTER FUNCTION private.relation_marriage_ordinals(uuid) ROWS 1000;
+ALTER FUNCTION private.foraelder_vielser(uuid,uuid,text) RESET join_collapse_limit;
+ALTER FUNCTION private.foraelder_vielser(uuid,uuid,text) RESET from_collapse_limit;

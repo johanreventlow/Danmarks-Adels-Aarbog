@@ -1380,6 +1380,7 @@ CREATE TABLE private.interpretation_observation (
   PRIMARY KEY (interpretation_id,observation_id),
   UNIQUE (interpretation_id,ordinal)
 );
+CREATE INDEX ix_interpretation_observation_observation ON private.interpretation_observation(observation_id);
 
 -- Trin 5b (#151): relationens to ender. interpretation.source_persona_id kan kun bære
 -- én persona; parterne nøgles på interpretation_key, så de følger fortolkningen
@@ -23910,7 +23911,7 @@ REVOKE ALL ON FUNCTION private.relation_name_compare_text(bigint,text) FROM PUBL
 -- tidligt ægteskab på en raw-kilde ikke sender det sidst; positionen er originalens.
 CREATE OR REPLACE FUNCTION private.relation_marriage_ordinals(p_occurrence uuid)
 RETURNS TABLE(interpretation_key uuid, marriage_ordinal integer, post_offset integer)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 2 SET search_path=pg_catalog,private AS $$
   WITH m AS (
     SELECT ic.interpretation_key, ic.value->>'raw' AS raw,
            co.post_char_from+(SELECT CASE WHEN count(*)=1 THEN min(w.w_from) END
@@ -38575,8 +38576,9 @@ $$;
 -- Forælderens ikke-afviste ægteskaber: {ordinal, valg} som family_barn_ordinal bruger dem, plus bogens nummer, ægtefællens navn i bogen og `overset`: har
 -- posten flere vielser i teksten, end der er læst?
 -- p_ja er en vielse, der skal regnes som et »ja«, før rækken er skrevet (tillægget).
+-- Planlægningsgrænserne: visningerne foldes ud til flere end otte tabeller, og ellers læses en hel tabel ved hvert kald.
 CREATE FUNCTION private.foraelder_vielser(p_import_id uuid,p_persona uuid,p_ja text DEFAULT NULL) RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private SET join_collapse_limit=20 SET from_collapse_limit=20 AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',mo.marriage_ordinal,'valg',CASE WHEN n.noegle=p_ja THEN 'familie' ELSE d.vaerdi->>'valg' END,
            'bogens_nummer',CASE WHEN private.kildens_vielsesform(ic.source_id)='klassisk'
                                 THEN private.vielse_nummer_klassisk(left(oc.verbatim_text,mo.post_offset-oc.post_char_from),ic.value->>'raw')

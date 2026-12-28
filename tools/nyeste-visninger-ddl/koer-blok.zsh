@@ -30,13 +30,13 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=f4e154324d75045b2a8dba49bb4c84abbf4d113bd25db64a308c1cce65e23c15
-SHA_FOER=fcdf27f2ab9050cb4d532266684dda8db84cb48d58a97d20facf02272bd1bcc6
-SHA_FORTRYD=3a8e12798bb151a75f2373c24f43b3b8b21edca59e71445415a3a2d2339394b8
-SHA_ENHED=75a349130bfad17afb90891eccf9b7d23240e9eaf2ae74b6f0cddf628fea0faa
+SHA_BLOK=886e17c131d544e2b653b40e9a3a015d652ed7f05227e36f3c424ab3f4a6cc94
+SHA_FOER=0af1d6adc4af3d450593dbd378c8824c1191ad92da5ccc9fc1d72bb85327a450
+SHA_FORTRYD=394d0df272022d86663c240500d30e48e8366c7cb027779c8d7d1b583e5c82af
+SHA_ENHED=4eed9f07554cbf6df319bb5750449642ce397726dfa47a24bcfcdd4495e50491
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
-VENTEDE_LAASE='laas_ShareLock_interpretation laas_ShareLock_interpretation_party laas_AccessExclusiveLock_interpretation_current laas_AccessExclusiveLock_interpretation_party_current laas_AccessExclusiveLock_interpretation laas_AccessExclusiveLock_interpretation_party'   # de to sidste kun i tilbagerulningen (DROP INDEX)
+VENTEDE_LAASE='laas_ShareLock_interpretation laas_ShareLock_interpretation_party laas_ShareLock_interpretation_observation laas_AccessExclusiveLock_interpretation_current laas_AccessExclusiveLock_interpretation_party_current laas_AccessExclusiveLock_interpretation laas_AccessExclusiveLock_interpretation_party laas_AccessExclusiveLock_interpretation_observation'   # de tre sidste kun i tilbagerulningen (DROP INDEX)
 FRI_MB=2048          # mindste fri plads til generalprøven
 
 KALD="zsh tools/nyeste-visninger-ddl/koer-blok.zsh"
@@ -330,6 +330,6 @@ case $TILSTAND in
     [[ -z $laas ]] || print -u2 "STOP NYESTE_LAAS_LANG: transaktionen var åben i over $GRAENSE_LAAS ms: $laas. Er maskinen belastet, så kør generalprøven igen, når den er i ro"
     [[ -z $laase$blok$laas ]] || exit 1
     GP_OK=1
-    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms, holder låsene under $GRAENSE_LAAS ms og tager kun de ventede låse på de to tabeller og de to visninger"
+    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms, holder låsene under $GRAENSE_LAAS ms og tager kun de ventede låse på de tre tabeller og de to visninger"
     ;;
 esac

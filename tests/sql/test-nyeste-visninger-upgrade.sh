@@ -42,7 +42,7 @@ def dele(t):
     return {(m[1], m[2]): " ".join(m[3].split()) for m in re.finditer(r"^CREATE (?:OR REPLACE )?(VIEW|INDEX) (?:IF NOT EXISTS )?((?:private\.)?\w+)([^;]*);", t, re.M)}
 blok, skema = dele((tmp / "deploy.sql").read_text()), dele((rod / "schema.sql").read_text())
 base, gl = dele((tmp / "base-schema.sql").read_text()), dele((rod / fortryd).read_text())
-ok = len(blok) == 4 and all(skema.get(k) == v for k, v in blok.items()) and len(gl) == 2 and all(base.get(k) == v for k, v in gl.items())
+ok = len(blok) == 5 and all(skema.get(k) == v for k, v in blok.items()) and len(gl) == 2 and all(base.get(k) == v for k, v in gl.items())
 sys.exit(0 if ok else f"blok {sorted(blok)} fortryd {sorted(gl)}")
 PY
 skaer db-verify.sql "-- BEGIN-VERIFY $BLOK" "-- END-VERIFY $BLOK" > "$tmp/v-unit.sql"
