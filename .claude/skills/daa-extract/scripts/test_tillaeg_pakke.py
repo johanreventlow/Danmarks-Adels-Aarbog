@@ -27,7 +27,8 @@ def _n(i: int) -> str:
 
 
 def _f(i, praedikat, value, persona="p-1", **felter):
-    return {"noegle": _n(i), "version": 1, "praedikat": praedikat, "value": value, "value_sha256": bim._sha(value), "persona_key": persona, "hovedposter": 1, **felter}
+    return {"noegle": _n(i), "version": 1, "praedikat": praedikat, "value": value, "value_sha256": bim._sha(value), "persona_key": persona,
+            "persona_id": _n(800 + int(persona[-1])), "person_id": None, "hovedposter": 1, **felter}
 
 
 def _d(fra, til, kval=None, sikker=None, **felter):
@@ -60,7 +61,7 @@ def _saet() -> tuple:
                        "profiler": [{"profile_id": "a", "profile_sha256": "a" * 64}, {"profile_id": "b", "profile_sha256": "e" * 64}],
                        "praedikater": ["event.divorce", "event.marriage", "person.birth", "person.byname", "person.occupation", "person.title"]},
             "regler": {p: {"regel": p.replace(".", "-") + "-v1", "dato": p in ("person.birth", "person.death")} for p in ("person.birth", "person.death", "person.occupation", "person.title")},
-            "forslag": forslag, "synlige": {"personer": [-2, -1], "par": [-12, -11], "familier": [-11]}}
+            "forslag": forslag, "bindinger": [], "synlige": {"personer": [-2, -1], "par": [-12, -11], "familier": [-11]}}
     return ark, data
 
 
@@ -214,6 +215,54 @@ def test_tillaeg_manifest_stopper_foer_pakken(aendr, kode):
     aendr(ark, data)
     f = _kode(ark, data)
     assert f.kode == kode and not re.search("greve|baron|vogter|binder|Prøvelund", str(f))
+
+
+# --- test_tillaeg_vielser: beviset for den anden part --------------------------------------------------------------
+
+def _binding(ark, data):
+    """Vielse 6 på familie -11 bevises af grundlagets binding mellem p-1 (person -1) og p-2 (person -2)."""
+    ark["vielser"][0]["bevis"] = {"art": "familiebinding", "promotion_id": _n(700), "persona_id": _n(802)}
+    ark["personer"].append({"persona_key": "p-2", "person_id": -2})
+    data["bindinger"] = [{"promotion_id": _n(700), "family_id": -11, "parter": [{"persona_id": _n(801), "persona_key": "p-1", "person_id": -1},
+                                                                                {"persona_id": _n(802), "persona_key": "p-2", "person_id": -2}]}]
+
+
+def test_tillaeg_vielser_familiebindingen_naevner_den_anden_part():
+    ark, data = _saet()
+    _binding(ark, data)
+    manifester, _ = _byg(ark, data)
+    assert _payload(manifester, f"tillaeg:vielse:{_n(6)}")["bevis"] == {"art": "familiebinding", "promotion_id": _n(700), "persona_id": _n(802)}
+    # Er bogpostens persona koblet af grundlaget, står hun ikke på arkets liste; så gælder basens egen kobling.
+    ark["personer"] = [p for p in ark["personer"] if p["persona_key"] != "p-1"]
+    data["forslag"][5]["person_id"] = -1
+    _byg(ark, data)
+
+
+@pytest.mark.parametrize("aendr,kode", [
+    (lambda a, d: a["vielser"][0]["bevis"].pop("persona_id"), "TILLAEG_ARK_UGYLDIGT"),
+    (lambda a, d: a["vielser"][0]["bevis"].update(persona_id=None), "TILLAEG_ARK_UGYLDIGT"),
+    (lambda a, d: a["vielser"][0]["bevis"].update(persona_id="Ottilia"), "TILLAEG_ARK_UGYLDIGT"),
+    (lambda a, d: a["vielser"][0]["bevis"].update(tekst="Ottilia"), "TILLAEG_ARK_UGYLDIGT"),
+    (lambda a, d: a["vielser"][0].update(bevis=None), "TILLAEG_ARK_UGYLDIGT"),
+    (lambda a, d: a["vielser"][0].update(bevis={"art": "person", "persona_id": _n(802)}), "TILLAEG_ARK_UGYLDIGT"),
+    (lambda a, d: a["vielser"][1]["bevis"].update(promotion_id=_n(700)), "TILLAEG_ARK_UGYLDIGT"),
+    (lambda a, d: a["vielser"][1]["bevis"].update(persona_id=_n(801)), "TILLAEG_VIELSE_FAMILIE"),
+    (lambda a, d: a["vielser"][0]["bevis"].update(persona_id=_n(801)), "TILLAEG_VIELSE_FAMILIE"),
+    (lambda a, d: a["vielser"][0]["bevis"].update(persona_id=_n(803)), "TILLAEG_VIELSE_FAMILIE"),
+    (lambda a, d: a["vielser"][0]["bevis"].update(promotion_id=_n(701)), "TILLAEG_VIELSE_FAMILIE"),
+    (lambda a, d: d["bindinger"][0].update(family_id=-12), "TILLAEG_VIELSE_FAMILIE"),
+    # Hovedpersonens anden persona i samme binding, og en binding, der slet ikke handler om bogpostens person.
+    (lambda a, d: d["bindinger"][0]["parter"].append({"persona_id": _n(804), "persona_key": "p-4", "person_id": -1}) or a["vielser"][0]["bevis"].update(persona_id=_n(804)), "TILLAEG_VIELSE_FAMILIE"),
+    (lambda a, d: d["bindinger"][0]["parter"][0].update(person_id=-9), "TILLAEG_VIELSE_FAMILIE"),
+    (lambda a, d: a["personer"].pop(), "TILLAEG_VIELSE_FAMILIE"),
+    (lambda a, d: a["personer"][-1].update(person_id=-7), "TILLAEG_VIELSE_FAMILIE"),
+])
+def test_tillaeg_vielser_et_manglende_eller_forkert_bevis_stopper_foer_pakken(aendr, kode):
+    ark, data = _saet()
+    _binding(ark, data)
+    aendr(ark, data)
+    f = _kode(ark, data)
+    assert f.kode == kode and "Ottilia" not in str(f)
 
 
 # --- test_tillaeg_datoer: eksportens egen regel ------------------------------------------------------------------

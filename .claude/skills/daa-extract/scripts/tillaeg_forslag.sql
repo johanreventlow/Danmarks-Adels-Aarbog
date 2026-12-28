@@ -10,7 +10,14 @@ batches AS (SELECT CASE WHEN i.config->>'bogtekst'='ny' THEN ARRAY(SELECT b.id F
       WHERE x.import_key=i.config->>'grundlag' AND x.source_id=i.source_id) END AS ider FROM i),
 forslag AS MATERIALIZED (SELECT f.id,f.interpretation_key,f.predicate FROM i,batches,LATERAL private.tillaeg_forslag(i.source_id,batches.ider) f WHERE i.config->'praedikater' ? f.predicate),
 personer AS (SELECT e::bigint AS id FROM maal,jsonb_array_elements_text(m->'personer') e),
-familier AS (SELECT e::bigint AS id FROM maal,jsonb_array_elements_text(m->'familier') e)
+familier AS (SELECT e::bigint AS id FROM maal,jsonb_array_elements_text(m->'familier') e),
+-- Grundlagets egne vielsesbindinger på arkets familier med de to parter, som bindingen selv nævner dem: beviset »familiebinding« skal pege på den anden part.
+bindinger AS (SELECT p.id,p.target_id,(SELECT jsonb_agg(jsonb_build_object('persona_id',s.id,'persona_key',s.persona_key,'person_id',x->'canonical_person_id') ORDER BY s.persona_key COLLATE "C")
+    FROM jsonb_array_elements(private.relation_binding_state(q.id)->'parties') x JOIN private.source_persona s ON s.id=(x->>'source_persona_id')::uuid) AS parter
+  FROM i JOIN private.creation_import g ON g.import_key=i.config->>'grundlag' AND g.source_id=i.source_id
+    JOIN private.creation_import_write w ON w.import_id=g.id AND w.tabel='private.interpretation_promotion' AND w.op='INSERT'
+    JOIN private.interpretation_promotion p ON p.id=(w.pk->>'id')::uuid AND p.target_type='family' AND p.target_id IN (SELECT id FROM familier)
+    JOIN private.interpretation q ON q.id=p.interpretation_id AND q.predicate='relation.marriage')
 SELECT jsonb_build_object('schema_version','tillaeg-forslag-v1',
   'import',jsonb_build_object('id',i.id,'import_key',i.import_key,'status',i.status,'koersel',i.koersel,'source_id',i.source_id,'profiler',i.profiles,
     'praedikater',(SELECT jsonb_agg(p ORDER BY p COLLATE "C") FROM jsonb_array_elements_text(i.config->'praedikater') p),
@@ -19,13 +26,15 @@ SELECT jsonb_build_object('schema_version','tillaeg-forslag-v1',
   'regler',(SELECT jsonb_object_agg(r.predicate,jsonb_build_object('regel',r.rule_key,'dato',r.value_kind='date_raw')) FROM private.interpretation_promotion_rule_current r
     WHERE r.status='active' AND r.rule_mode='text_assertion' AND r.target_type='assertion'),
   'forslag',(SELECT coalesce(jsonb_agg(jsonb_build_object('noegle',v.interpretation_key,'version',v.version,'praedikat',v.predicate,'value',v.value,
-      'value_sha256',private.reimport_canonical_json_sha256(v.value),'persona_key',s.persona_key,
+      'value_sha256',private.reimport_canonical_json_sha256(v.value),'persona_key',s.persona_key,'persona_id',s.id,
+      'person_id',(SELECT n.canonical_person_id FROM private.source_persona_identity n WHERE n.source_persona_id=s.id AND n.decision_status='accepted'),
       -- Som faktum- og vielsestrinnet: hvor mange poster personens hovedomtaler står i.
       'hovedposter',(SELECT count(DISTINCT r.id) FROM private.source_persona_mention pm JOIN private.source_mention m ON m.id=pm.mention_id
         JOIN private.source_observation o ON o.id=m.observation_id JOIN private.source_record_anchor_current a ON a.occurrence_id=o.occurrence_id AND a.decision_status='accepted'
         JOIN private.source_record r ON r.id=a.source_record_id AND r.source_id=i.source_id WHERE pm.persona_id=s.id AND pm.mention_role='primary'))
       ORDER BY v.interpretation_key),'[]') FROM forslag f JOIN private.interpretation v ON v.id=f.id JOIN private.source_persona s ON s.id=v.source_persona_id),
+  'bindinger',(SELECT coalesce(jsonb_agg(jsonb_build_object('promotion_id',id,'family_id',target_id,'parter',parter) ORDER BY id),'[]') FROM bindinger),
   'synlige',jsonb_build_object('personer',ARRAY(SELECT id FROM personer WHERE public.person_offentlig(id) ORDER BY 1),
     'par',ARRAY(SELECT id FROM familier WHERE private.family_par_offentligt(id) ORDER BY 1),
-    'familier',ARRAY(SELECT id FROM familier WHERE public.entitet_offentlig('family',id) ORDER BY 1)))::text
+    'familier',ARRAY(SELECT id FROM familier WHERE public.entitet_offentlig('family',id) ORDER BY 1)))::text AS svar
 FROM i

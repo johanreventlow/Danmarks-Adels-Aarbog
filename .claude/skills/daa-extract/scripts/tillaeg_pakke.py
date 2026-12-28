@@ -30,6 +30,7 @@ FAKTUM_NOEGLER = {"noegle", "person_id", "udfald", "fact_id", "maa_aendre_visnin
 VIELSE_NOEGLER = {"noegle", "family_id", "sted_id", "bevis", "dato"}
 DATO_NOEGLER = {"date_min", "date_max", "date_qualifier", "date_certainty"}
 UDSNIT_NOEGLER = DATO_NOEGLER | {"char_from", "char_to"}
+UUID = re.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 DATOREGEL = "datolaesning-v1"
 MAAL_ARTER = ("personer", "familier", "godser", "organisationer", "steder", "fortolkninger")
 #: Så mange elementer står der højst i et manifest. Serveren læser hele manifestets liste for hvert element, og hvert manifest koster nogle kald til basen.
@@ -58,7 +59,7 @@ def _entydig(raekker: list, felt: str, hvad: str) -> dict:
 
 def _laes_ark(ark: object, data: object) -> None:
     krav(isinstance(ark, dict) and ark.get("schema_version") == ARK_VERSION and set(ark) - {"profiler"} == ARK_NOEGLER, "TILLAEG_ARK_UGYLDIGT", "arkets felter er forkerte")
-    krav(isinstance(data, dict) and data.get("schema_version") == FORSLAG_VERSION and set(data) == {"schema_version", "import", "regler", "forslag", "synlige"},
+    krav(isinstance(data, dict) and data.get("schema_version") == FORSLAG_VERSION and set(data) == {"schema_version", "import", "regler", "forslag", "bindinger", "synlige"},
          "TILLAEG_FORSLAG_UGYLDIGE", "forslagsfilens felter er forkerte")
     krav((ark["import_id"], ark["import_key"]) == (data["import"]["id"], data["import"]["import_key"]), "TILLAEG_IMPORT_AFVIGER", "arket og forslagene hører til hver sin import")
     krav(set(ark["maal"]) == set(MAAL_ARTER), "TILLAEG_ARK_UGYLDIGT", "målets lister er forkerte")
@@ -87,14 +88,33 @@ def _faktum(r: dict, f: dict, regler: dict) -> dict:
     return {"person_id": r["person_id"], "rule": regel["regel"], "udfald": r["udfald"], "fact_id": r["fact_id"], "maa_aendre_visning": r["maa_aendre_visning"], **dato}
 
 
-def _vielse(r: dict, f: dict) -> dict:
+def _bevis(r: dict, f: dict, bindinger: dict, personer: dict) -> dict:
+    """Beviset for den anden part. Uden hans eller hendes persona i pakken bliver vielsens dato liggende, når den part slettes helt."""
+    n, b = r["noegle"], r["bevis"]
+    felter = {"persona": {"art", "persona_id"}, "familiebinding": {"art", "promotion_id", "persona_id"}}.get(b.get("art") if isinstance(b, dict) else None)
+    krav(felter is not None and set(b) == felter and all(isinstance(b[k], str) and UUID.fullmatch(b[k]) for k in felter - {"art"}),
+         "TILLAEG_ARK_UGYLDIGT", f"{n}: vielsens bevis har forkerte felter")
+    krav(b["persona_id"] != f["persona_id"], "TILLAEG_VIELSE_FAMILIE", f"{n}: beviset nævner bogpostens egen persona og ikke den anden part")
+    if b["art"] == "familiebinding":
+        binding = bindinger.get(b["promotion_id"])
+        krav(binding is not None and binding["family_id"] == r["family_id"], "TILLAEG_VIELSE_FAMILIE", f"{n}: bindingen er ikke grundlagets egen på familien")
+        egen = personer.get(f["persona_key"], f["person_id"])
+        parter = {p["persona_id"]: p for p in binding["parter"]}
+        anden = parter.get(b["persona_id"])
+        krav(egen in [p["person_id"] for p in parter.values()] and anden is not None and anden["person_id"] != egen,
+             "TILLAEG_VIELSE_FAMILIE", f"{n}: beviset nævner ikke den anden part i bindingen")
+        krav(personer.get(anden["persona_key"]) == anden["person_id"], "TILLAEG_VIELSE_FAMILIE", f"{n}: den anden parts persona står ikke på godkendelsens liste over personer")
+    return b
+
+
+def _vielse(r: dict, f: dict, bindinger: dict, personer: dict) -> dict:
     n, d = r["noegle"], r["dato"]
     if d is not None:
         raa = f["value"]["raw"]
         krav(set(d) == UDSNIT_NOEGLER and all(type(d[k]) is int for k in ("char_from", "char_to")) and 0 <= d["char_from"] < d["char_to"] <= len(raa),
              "TILLAEG_DATO_UGYLDIG", f"{n}: datoens udsnit er forkert")
         d = {"char_from": d["char_from"], "char_to": d["char_to"], **_dato(n, raa[d["char_from"]:d["char_to"]], d)}
-    return {"family_id": r["family_id"], "bevis": r["bevis"], "dato": d, "sted_id": r["sted_id"]}
+    return {"family_id": r["family_id"], "bevis": _bevis(r, f, bindinger, personer), "dato": d, "sted_id": r["sted_id"]}
 
 
 def _trin(ark: dict, data: dict, ark_sha: str) -> list:
@@ -118,6 +138,7 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
         krav(f["hovedposter"] == 1, "TILLAEG_FORSLAG_FREMMED", f"{f['persona_key']}: hovedomtaler i {f['hovedposter']} poster")
         krav(f["praedikat"].startswith("event.") == (n in vielser), "TILLAEG_PRAEDIKAT_UKENDT", f"{n}: står på den forkerte liste i arket")
         krav(n in vielser or personer.get(f["persona_key"], fakta[n]["person_id"]) == fakta[n]["person_id"], "TILLAEG_PERSON_AFVIGER", f"{n}: arkets to lister nævner hver sin person")
+    bindinger = _entydig(data["bindinger"], "promotion_id", "bindinger")
     antal = Counter(f["praedikat"] for f in forslag.values())
     krav(set(antal) <= set(data["import"]["praedikater"]), "TILLAEG_PRAEDIKAT_UKENDT", "et forslag er uden for importens slags")
     godkendelse = {"ark_sha256": ark_sha, "tilstand_sha256": ark["tilstand"]["samlet"], "afgoerelse_sha256": ark["afgoerelse_sha256"],
@@ -125,7 +146,7 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
                    "personer": sorted(ark["personer"], key=lambda p: p["persona_key"]), "dispositioner": sorted(ark["dispositioner"], key=lambda d: d["noegle"])}
     return [("godkendelse", data["import"]["import_key"], godkendelse), *(("person", k, {"person_id": p}) for k, p in personer.items()),
             *(("accept", n, {"version": forslag[n]["version"], "value_sha256": forslag[n]["value_sha256"]}) for n in skrives),
-            *(("faktum", n, _faktum(r, forslag[n], data["regler"])) for n, r in fakta.items()), *(("vielse", n, _vielse(r, forslag[n])) for n, r in vielser.items())]
+            *(("faktum", n, _faktum(r, forslag[n], data["regler"])) for n, r in fakta.items()), *(("vielse", n, _vielse(r, forslag[n], bindinger, personer)) for n, r in vielser.items())]
 
 
 def _profil(data: dict, valg: dict, trin: str) -> dict:
