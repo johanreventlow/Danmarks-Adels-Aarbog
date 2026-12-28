@@ -6301,8 +6301,9 @@ UPDATE private.interpretation SET interpretation_kind='event',predicate='event.m
 UPDATE private.interpretation_promotion SET rule_key='event-marriage-v1' WHERE id=pg_temp.bg_u(11,204);
 UPDATE public.fact SET subjekt_type='family',faktatype='vielse' WHERE id=-7480204;
 UPDATE public.assertion SET date_raw='4. maj 1712' WHERE id=-7480204;
--- To rækker med samme nøgle og version kan ikke findes; begge udgaver skal alligevel vælge ens, så den entydige nøgle fjernes her.
-ALTER TABLE private.interpretation DROP CONSTRAINT interpretation_interpretation_key_version_key;
+-- To rækker med samme nøgle og version kan ikke findes. Det bygger både visningen private.interpretation_current og bindingstjekket på.
+SELECT pg_temp.bg_tjek('nøgle og version er entydige',count(*)=1) FROM pg_constraint
+ WHERE conrelid='private.interpretation'::regclass AND contype='u' AND convalidated AND pg_get_constraintdef(oid)='UNIQUE (interpretation_key, version)' \g /dev/null
 SET LOCAL session_replication_role=origin;
 
 -- p_sql køres uden triggere i en deltransaktion, der rulles tilbage; begge udgaver skal give det forventede svar.
@@ -6349,13 +6350,8 @@ BEGIN
     -- ikke-gældende version
     ('nyere forslag',ARRAY[201,202,203,204],'@ny(''id'',gen_random_uuid(),''version'',2,''supersedes_id'',x.id,''status'',''proposed'',''decided_by'',null,''decided_by_name'',null,''decided_at'',null,''decision_evidence'',''{}''::jsonb)',ARRAY[false,false,false,false]),
     ('nyere godkendt',ARRAY[201,202,203,204],'@ny(''id'',gen_random_uuid(),''version'',2,''supersedes_id'',x.id)',ARRAY[false,false,false,false]),
-    ('ældre version ved siden af',ARRAY[201,202,203,204],'WITH a AS (UPDATE private.interpretation SET version=5,supersedes_id=gen_random_uuid() WHERE id=@i RETURNING 1)
-        INSERT INTO private.interpretation SELECT (jsonb_populate_record(x,to_jsonb(x)||jsonb_build_object(''id'',gen_random_uuid(),''version'',1))).* FROM private.interpretation x WHERE x.id=@i',ARRAY[true,true,true,true]),
-    -- samme version: først created_at, så id
-    ('samme version og tid, højere id',ARRAY[201,204],'@ny(''id'',''ffffffff-ffff-ffff-ffff-ffffffffffff'')',ARRAY[false,false]),
-    ('samme version og tid, lavere id',ARRAY[201,204],'@ny(''id'',''00000000-0000-0000-0000-000000000001'')',ARRAY[true,true]),
-    ('samme version, senere tid, lavere id',ARRAY[201,204],'@ny(''id'',''00000000-0000-0000-0000-000000000001'',''created_at'',x.created_at+interval ''1 second'')',ARRAY[false,false]),
-    ('samme version, tidligere tid, højere id',ARRAY[201,204],'@ny(''id'',''ffffffff-ffff-ffff-ffff-ffffffffffff'',''created_at'',x.created_at-interval ''1 second'')',ARRAY[true,true]),
+    ('ældre version ved siden af',ARRAY[201,202,203,204],'UPDATE private.interpretation SET version=5,supersedes_id=gen_random_uuid() WHERE id=@i;
+        INSERT INTO private.interpretation SELECT (jsonb_populate_record(x,to_jsonb(x)||jsonb_build_object(''id'',gen_random_uuid(),''version'',1,''supersedes_id'',null))).* FROM private.interpretation x WHERE x.id=@i',ARRAY[true,true,true,true]),
     -- ikke accepteret
     ('foreslået',ARRAY[201,202,203,204],'UPDATE private.interpretation SET status=''proposed'',decided_by=NULL,decided_by_name=NULL,decided_at=NULL,decision_evidence=''{}'' WHERE id=@i',ARRAY[false,false,false,false]),
     ('afvist',ARRAY[201,202,203,204],'UPDATE private.interpretation SET status=''rejected'' WHERE id=@i',ARRAY[false,false,false,false]),
@@ -6410,7 +6406,7 @@ BEGIN
     FOR n IN 1..cardinality(r.baser) LOOP PERFORM pg_temp.bs_proev(r.navn,r.baser[n],r.sql,r.vil[n]); END LOOP;
   END LOOP;
   SELECT count(*),count(*) FILTER (WHERE svar) INTO n,v_ja FROM bs_svar;
-  PERFORM pg_temp.bg_tjek(format('afvigelserne: %s, heraf %s gældende',n,v_ja),n=135 AND v_ja=23);
+  PERFORM pg_temp.bg_tjek(format('afvigelserne: %s, heraf %s gældende',n,v_ja),n=127 AND v_ja=19);
   -- Alle bindinger i basen, også de 8.000 i fyldet.
   SELECT count(*),count(*) FILTER (WHERE ny),count(*) FILTER (WHERE ny IS DISTINCT FROM gl) INTO n,v_ja,v_uens
     FROM (SELECT private.assertion_binding_current(p.id) AS ny,pg_temp.bs_gammel(p.id) AS gl FROM private.interpretation_promotion p) x;

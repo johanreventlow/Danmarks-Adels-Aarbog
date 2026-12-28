@@ -903,7 +903,7 @@ Prøver, der bliver røde ved fjernelse af en kontrol:
 | Forældet visning | Fødsel, død og aktiv periode hver for sig og visningsflaget ved en påstand. Fødsel og død stopper i dag allerede ved `TILLAEG_FAKTUM_FINDES`; prøven åbner listen over typer med flere værdier. |
 | Tekstregel for bopæl | Ingen isoleret prøve: `interpretation_promotion_rule_mode_check` tillader ikke en sådan regel. Prøven bliver rød, hvis tabellen åbnes for den. |
 | Lås, rettigheder og varighed | `laas_optaget` tager de nye tabellåse én ad gangen fra en anden forbindelse. Verify kontrollerer de private funktioner og dispatchtabellen. Faktumgruppen prøver begge ture med 1 ms låsetid og måler 200 og 800 nye fakta på 137 personer fra låsekald til gemt udgivelse. |
-| Bindingstjekkets og katalogernes svar | Gruppen `binding`: de to gamle kroppe ordret som facit, 135 afvigelser med én ændret betingelse ad gangen på fire slags bindinger, alle bindinger i basen, antallet af sammenligninger i en base med mange vielser, og katalogernes liste kørt som sql række for række, med faste antal (118 og 41) og en sum af rækkerne i rækkefølge. |
+| Bindingstjekkets og katalogernes svar | Gruppen `binding`: de to gamle kroppe ordret som facit, 127 afvigelser med én ændret betingelse ad gangen på fire slags bindinger, alle bindinger i basen, antallet af sammenligninger i en base med mange vielser, og katalogernes liste kørt som sql række for række, med faste antal (118 og 41) og en sum af rækkerne i rækkefølge. |
 
 ### Opgave 9: Trinnet `vielse`
 
