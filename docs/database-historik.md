@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§131 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§132 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,23 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 132. Hurtige opslag på nyeste fortolkning (`nyeste-visninger`) — DDL i prod (2026-12-28)
+
+Importens opslag på én person sorterede en hel tabel hver gang. For Ahlefeldt tog enkelte opslag op til 9 minutter på en lokal kopi, og et opslag stoppes
+efter 15. Ingen data, rettigheder eller politikker er ændret.
+
+- **Lagt på 2026-12-28** efter projektejerens ja med `tools/nyeste-visninger-ddl/koer-blok.zsh` fra commit `aa66dd554` (PR #993, merget som `0444a1f8e`).
+  Blokkens SHA-256 begynder med `886e17c131d5`.
+- **Ændret:** `private.interpretation_current` og `private.interpretation_party_current` finder nyeste version uden `DISTINCT ON`. Nye indekser:
+  `ix_interpretation_source_persona`, `ix_interpretation_party_source_persona` og `ix_interpretation_observation_observation`.
+  `private.relation_marriage_ordinals` har rækkegættet 2, og `private.foraelder_vielser` har `join_collapse_limit` og `from_collapse_limit` 20; kroppene er uændrede.
+- **Tid i prod:** blokken 1,3 sekund, 1,7 sekund fra start til den var gemt. På generalprøvens kopi tog det 0,1 sekund.
+- **Kontrol:** generalprøve med udrulning, tilbagerulning og udrulning igen på en kopi af prod, og verify-enheden `nyeste-visninger` grøn i prod. Den
+  sammenligner de nye visningers rækker med de gamles.
+- **Virkning, målt på kopier:** hele importen af Ahlefeldt gav de samme tal før og efter. Det længste opslag faldt fra knap 9 minutter til under ét.
+- **Sikkerhedskopi lige før:** `daa-kopi-20261228T182830Z` (sha256 `2e96f282d79e5aa058320a220a03c206b5d8e1122686eb6a4d83cd2926f98d38`).
+- **Vejen tilbage:** `koer-blok.zsh fortryd-ddl --jeg-mener-det` ([vejledning](runbooks/2026-12-28-nyeste-visninger-ddl.md)).
 
 ## 131. Våbenposter til Bardenfleth og Revenfeld — data i prod (2026-12-28)
 
