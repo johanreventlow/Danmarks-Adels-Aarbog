@@ -436,7 +436,7 @@ class _Bygger:
         ude = ("Personen oprettes ikke. Bogens tekst bliver liggende som kilde, men forbindelser gennem personen (børn, forældre og ægtefæller) udelades." if hovedpost else
                "Personen oprettes ikke ud fra dette sted, og ægteskabet laves ikke. Bogens tekst bliver liggende som kilde.")
         return _spm("doedsgrundlag", noegle, bim.doedskort_sha(grundlag, tekster), "Er personen død?",
-                    [_valg("afdoed", "Ja, personen er død", "Personen regnes for afdød. Opretter importen en side om personen, bliver den synlig for læserne, når importen er udgivet, i dag også uden login."),
+                    [_valg("afdoed", "Ja, personen er død", "Personen regnes for afdød. Opretter importen en side om personen, bliver den synlig for læserne, når importen er udgivet, i dag også uden login. Er personen død inden for de seneste ti år, er den skjult for gæster, til de ti år er gået."),
                      *([_valg(bim.KAN_LEVE, "Personen kan leve i dag", "Personen oprettes som levende og er skjult for læserne. Kan kun vælges, når personen oprettes som en ny person.")]
                        if hovedpost and self.valg.get("kan_leve") is True else []),
                      _valg("nej", "Nej, personen kan være i live" if not (hovedpost and self.valg.get("kan_leve") is True) else "Opret ikke personen", ude),

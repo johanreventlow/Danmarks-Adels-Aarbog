@@ -272,15 +272,21 @@ def main() -> None:
     assert led_b() == fuld
     print(f"OK led B's prædikat (udeladt i forvejen: {fuld[2]})")
     # maalperson_kontrol.sql: levende, uafklarede og ukendte personer afvises, før en godkendelse med kort_samme fryses.
-    # `skjulte` (private eller staged afdøde) afvises i begge led. Rigtige rækker, for person_offentlig læser public.person.
+    # `skjulte` (private eller staged afdøde) afvises i begge led. Rigtige rækker, for reglen læser public.person.
+    # En nyligt død (990957) er skjult for gæster, men må stadig knyttes (#909).
     replica = "SET session_replication_role=replica; "
     psql(replica + "INSERT INTO public.person(id,staged,levende,privat) VALUES (990951,false,false,false),(990952,false,true,false),(990953,false,NULL,false),"
-         "(990955,false,false,true),(990956,true,false,false)")
+         "(990955,false,false,true),(990956,true,false,false),(990957,false,false,false)")
+    psql(replica + "INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (990957,'person',990957,'død'); INSERT INTO public.assertion(id,target_type,target_id,"
+         "date_min,date_max) VALUES (990957,'fact',990957,current_date,current_date); INSERT INTO public.conclusion(id,target_type,target_id,valgt_assertion_id,status) "
+         "VALUES (990957,'fact',990957,990957,'afklaret')")
     try:
-        maal = json.loads(psql(str(SCRIPTS / "maalperson_kontrol.sql"), "-v", "personer=[990951,990952,990953,990954,990955,990956,990951]"))
+        assert psql("SELECT public.person_offentlig(990957)").strip() == "f"
+        maal = json.loads(psql(str(SCRIPTS / "maalperson_kontrol.sql"), "-v", "personer=[990951,990952,990953,990954,990955,990956,990957,990951]"))
         assert maal == {"ikke_afdoede": [990952, 990953, 990954], "skjulte": [990955, 990956]}, maal
     finally:
-        psql(replica + "DELETE FROM public.person WHERE id BETWEEN 990951 AND 990956")
+        psql(replica + "DELETE FROM public.conclusion WHERE id=990957; DELETE FROM public.assertion WHERE id=990957; DELETE FROM public.fact WHERE id=990957; "
+             "DELETE FROM public.person WHERE id BETWEEN 990951 AND 990957")
     assert json.loads(psql(str(SCRIPTS / "maalperson_kontrol.sql"), "-v", "personer=[]")) == {"ikke_afdoede": [], "skjulte": []}
     print("OK maalperson_kontrol")
     # Statistikken før dækningen: listen er præcis basistabellerne bag private.import_daekning, og en rolle uden ejerskab stopper.
