@@ -3,7 +3,20 @@
 library(testthat)
 tt_mappe <- file.path(normalizePath(file.path(getwd(), "../.."), mustWork = TRUE), ".claude/skills/daa-extract/scripts")
 source(file.path(tt_mappe, "apply_reimport_helpers.R"), local = TRUE)
+source(file.path(tt_mappe, "tillaeg_koder.R"), local = TRUE)
 source(file.path(tt_mappe, "apply_tillaeg.R"), local = TRUE)
+source(file.path(tt_mappe, "../../../../tests/sql/import-kontrol/rpostgres-150.R"), local = TRUE)
+source(file.path(tt_mappe, "byg_tillaeg_koder.R"), local = TRUE)
+
+# Serverens fejl har to former: én tekst (RPostgres indtil 1.4) og en betingelse med felter (fra 1.5.0, dannet efter dens kildekode i rpostgres-150.R).
+# Prøverne skriver teksten, tt_kast giver den i den form, der er slået til, og tt_begge kører en hel prøve i dem begge.
+tt_form <- "1.4"
+tt_kast <- function(tekst, felter = list(), warnings = NULL) if (tt_form == "1.4") stop(tekst, call. = FALSE) else rp150_fejl(tekst, felter, warnings)
+tt_begge <- function(navn, kode) {
+  kode <- substitute(kode); miljoe <- parent.frame()
+  for (form in c("1.4", "1.5.0")) { tt_form <<- form; eval(bquote(test_that(.(paste0(navn, " [RPostgres ", form, "]")), .(kode))), miljoe) }
+  tt_form <<- "1.4"
+}
 
 tt_hex <- function(tegn) paste(rep(tegn, 64L), collapse = "")
 tt_import <- "5555aaaa-5555-4555-8555-55555555aaaa"
@@ -61,7 +74,7 @@ tt_base <- function(fejl = list(), svar = list(), status = list(status = "public
       antal[[name]] <<- if (name %in% names(antal)) antal[[name]] + 1L else 1L
       log[[length(log) + 1L]] <<- list(forbindelse = min, kald = name, args = args)
       for (f in fejl) if (identical(f$kald, name) && antal[[name]] == (if (is.null(f$nr)) 1L else f$nr) && min %in% (if (is.null(f$forbindelse)) 1L else f$forbindelse))
-        stop(f$tekst, call. = FALSE)
+        tt_kast(f$tekst)
       if (!is.null(svar[[name]])) return(svar[[name]](args, antal[[name]]))
       switch(name,
         preflight = { aabent <<- args[[1L]]; list(database_identity = "proeve:1", actor_id = "11111111-1111-4111-8111-111111111111", transaction_read_only = "off",
@@ -98,6 +111,9 @@ tt_program <- function(koer, mappe = { m <- tempfile("fejl-"); dir.create(m); m 
   filer <- list.files(mappe, "^tillaeg-fejl-", full.names = TRUE)
   list(kode = kode, ud = paste(ud, collapse = "\n"), filer = filer, gemt = paste(unlist(lapply(filer, readLines)), collapse = "\n"))
 }
+
+# Udskriften uden filens navn, som er tilfældigt og kan rumme hvad som helst.
+tt_uden_sti <- function(ud) gsub("/[^ ]*tillaeg-fejl-[A-Za-z0-9]+[.]txt", "<fil>", ud)
 
 tt_efter_start <- c("begin", "tillaeg_start", "tillaeg_laas", "tillaeg_grundlag", "tillaeg_tael", "tillaeg_tael")
 
@@ -151,7 +167,7 @@ test_that("fortrydelsen skjuler først og regner summen, når importen er skjult
 
 tt_optaget <- "Failed to fetch row : ERROR:  TILLAEG_LAAS_OPTAGET\nDETAIL:  P7\nCONTEXT:  PL/pgSQL function red_tillaeg_laas"
 
-test_that("laas_nye_forsoeg: optaget to gange og så fri giver tre hele forsøg med hver sin forbindelse og 5 sekunder imellem", {
+tt_begge("laas_nye_forsoeg: optaget to gange og så fri giver tre hele forsøg med hver sin forbindelse og 5 sekunder imellem", {
   base <- tt_base(list(list(kald = "tillaeg_laas", forbindelse = 1:2, tekst = tt_optaget)))
   svar <- tt_koer(base)
   expect_identical(svar$status, "publiceret"); expect_identical(svar$forsoeg, 3L)
@@ -162,7 +178,7 @@ test_that("laas_nye_forsoeg: optaget to gange og så fri giver tre hele forsøg 
   expect_length(grep("^OPTAGET P7: intet er skrevet; prøver igen om 5 sekunder$", base$ud()), 2L)
 })
 
-test_that("laas_nye_forsoeg: optaget hele vejen stopper efter tre forsøg med koden, låsen og ingen skrivning", {
+tt_begge("laas_nye_forsoeg: optaget hele vejen stopper efter tre forsøg med koden, låsen og ingen skrivning", {
   base <- tt_base(list(list(kald = "tillaeg_laas", forbindelse = 1:9, tekst = tt_optaget)))
   p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
   expect_identical(p$kode, 1L); expect_match(p$ud, "^STOP TILLAEG_LAAS_OPTAGET: P7: SQLSTATE 55P03: ")
@@ -170,7 +186,7 @@ test_that("laas_nye_forsoeg: optaget hele vejen stopper efter tre forsøg med ko
   expect_false(any(c("tillaeg_samlet", "commit", "tillaeg_status") %in% base$kald()))
 })
 
-test_that("laas_nye_forsoeg: ændret grundlag og en optaget lås i et senere trin giver intet nyt forsøg", {
+tt_begge("laas_nye_forsoeg: ændret grundlag og en optaget lås i et senere trin giver intet nyt forsøg", {
   tilfaelde <- list(list("tillaeg_laas", "ERROR:  TILLAEG_GRUNDLAG_AENDRET\nDETAIL:  fact, conclusion", "TILLAEG_GRUNDLAG_AENDRET"),
     list("tillaeg_samlet", "ERROR:  TILLAEG_LAAS_OPTAGET\nDETAIL:  P7", "TILLAEG_LAAS_OPTAGET"),
     list("finalize_import_batch", "REIMPORT_BATCH_RESULT_INVALID: kvitteringen", "REIMPORT_BATCH_RESULT_INVALID"),
@@ -186,7 +202,7 @@ test_that("laas_nye_forsoeg: ændret grundlag og en optaget lås i et senere tri
 
 tt_fatal <- "Failed to fetch row : FATAL:  terminating connection due to administrator command\nserver closed the connection unexpectedly"
 
-test_that("forbindelse_afbrudt: status læses på en ny forbindelse, og den gamle bruges aldrig igen", {
+tt_begge("forbindelse_afbrudt: status læses på en ny forbindelse, og den gamle bruges aldrig igen", {
   for (sted in list(list("tillaeg_laas", 1L), list("tillaeg_samlet", 1L), list("tillaeg_skrevet", 1L), list("tillaeg_afslut", 1L), list("commit", 1L))) {
     fejl <- list(list(kald = sted[[1L]], nr = sted[[2L]], tekst = tt_fatal))
     base <- tt_base(fejl); svar <- tt_koer(base)
@@ -202,7 +218,7 @@ test_that("forbindelse_afbrudt: status læses på en ny forbindelse, og den gaml
   }
 })
 
-test_that("forbindelse_afbrudt: svarer basen ikke, stopper programmet uden nyt forsøg og siger, at udfaldet er ukendt", {
+tt_begge("forbindelse_afbrudt: svarer basen ikke, stopper programmet uden nyt forsøg og siger, at udfaldet er ukendt", {
   base <- tt_base(list(list(kald = "commit", tekst = tt_fatal), list(kald = "connect", forbindelse = 2L, tekst = "could not connect to server: No such file or directory")))
   p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
   expect_identical(p$kode, 1L); expect_match(p$ud, "^STOP TILLAEG_STATUS_UKENDT: SQLSTATE 57P01: "); expect_no_match(p$ud, "intet er skrevet")
@@ -212,13 +228,13 @@ test_that("forbindelse_afbrudt: svarer basen ikke, stopper programmet uden nyt f
   expect_identical(tt_kode(tt_koer(base)), "TILLAEG_FORBINDELSE_AFBRUDT"); expect_identical(base$kald(), c("connect", "luk"))
 })
 
-test_that("en prøvekørsel kan aldrig have gemt noget og slår ingen status op", {
+tt_begge("en prøvekørsel kan aldrig have gemt noget og slår ingen status op", {
   base <- tt_base(list(list(kald = "tillaeg_samlet", tekst = tt_fatal)))
   expect_identical(tt_kode(tt_koer(base, mode = "dry-run")), "TILLAEG_FORBINDELSE_AFBRUDT")
   expect_identical(base$forbindelser(), 1L)
 })
 
-test_that("tidsgraense: serverens afbrydelse får sin egen kode, og grænsen sættes i hvert forsøg", {
+tt_begge("tidsgraense: serverens afbrydelse får sin egen kode, og grænsen sættes i hvert forsøg", {
   base <- tt_base(list(list(kald = "tillaeg_laas", tekst = tt_optaget), list(kald = "tillaeg_tael", nr = 3L, forbindelse = 2L,
     tekst = "Failed to fetch row : FATAL:  terminating connection due to transaction timeout")), status = list(status = "skrevet"))
   p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
@@ -229,10 +245,40 @@ test_that("tidsgraense: serverens afbrydelse får sin egen kode, og grænsen sæ
   expect_identical(Filter(function(l) l$kald == "tillaeg_status", base$log())[[1L]]$args[[3L]], "65000ms")
 })
 
-test_that("tastaturets afbrydelse lukker forbindelsen og læser status", {
-  base <- tt_base(svar = list(tillaeg_afslut = function(...) stop(structure(class = c("interrupt", "condition"), list(message = "", call = NULL)))), status = list(status = "skrevet"))
-  expect_identical(tt_kode(tt_koer(base)), "TILLAEG_UKENDT_FEJL")
+tt_afbryd <- function(...) stop(structure(class = c("interrupt", "condition"), list(message = "", call = NULL)))
+tt_linje <- function(base, mode = "apply", pakke = tt_faelles) tt_program(function() koer_tillaeg(pakke, mode, base$ny, tt_sql, base$skriv, base$sov))
+test_that("tastaturets afbrydelse: én linje med en kode, uanset hvor den rammer, og aldrig »intet er skrevet«, når det ikke vides", {
+  # Midt i transaktionen: forbindelsen lukkes, og status læses.
+  base <- tt_base(svar = list(tillaeg_afslut = tt_afbryd), status = list(status = "skrevet")); p <- tt_linje(base)
+  expect_match(p$ud, "^STOP TILLAEG_AFBRUDT: intet er skrevet: programmet blev afbrudt"); expect_length(p$filer, 0L); expect_identical(p$kode, 1L)
   expect_identical(utils::tail(base$kald(1L), 1L), "luk"); expect_true("tillaeg_status" %in% base$kald(2L))
+  # Var COMMIT nået frem, er tillægget udgivet.
+  base <- tt_base(svar = list(commit = tt_afbryd)); expect_identical(tt_koer(base)$status, "publiceret")
+  # Under opslaget efter et brud, også mens der forbindes igen.
+  for (sted in c("tillaeg_status", "luk", "connect")) {
+    brud <- list(list(kald = "commit", tekst = "Failed to fetch row : FATAL:  terminating connection due to administrator command"))
+    base <- tt_base(brud, svar = stats::setNames(list(function(args, antal) if ("commit" %in% base$kald()) tt_afbryd()), sted))
+    if (sted == "tillaeg_status") base <- tt_base(brud, svar = list(tillaeg_status = tt_afbryd))
+    p <- tt_linje(base); expect_identical(p$kode, 1L)
+    expect_match(p$ud, "^STOP TILLAEG_STATUS_UKENDT: .*læs red_tillaeg_status", info = sted); expect_no_match(p$ud, "intet er skrevet")
+  }
+  # I pausen mellem to forsøg er intet skrevet, og der er intet at slå op.
+  base <- tt_base(list(list(kald = "tillaeg_laas", forbindelse = 1:3, tekst = tt_optaget))); base$sov <- tt_afbryd; p <- tt_linje(base)
+  expect_match(p$ud, "^STOP TILLAEG_AFBRUDT: intet er skrevet: "); expect_identical(base$forbindelser(), 1L)
+  # En prøvekørsel kan ikke have gemt noget. Uden for selve kørslen svarer hovedprogrammet.
+  base <- tt_base(svar = list(tillaeg_samlet = tt_afbryd)); p <- tt_linje(base, "dry-run"); expect_match(p$ud, "^STOP TILLAEG_AFBRUDT: intet er skrevet: "); expect_identical(base$forbindelser(), 1L)
+  p <- tt_program(tt_afbryd); expect_match(p$ud, "^STOP TILLAEG_AFBRUDT: .*læs red_tillaeg_status først$"); expect_identical(p$kode, 1L)
+})
+
+tt_begge("en gemt fortrydelse, hvis svar gik tabt, meldes som gemt, uanset hvilket ark pakken er lavet af", {
+  brud <- list(list(kald = "commit", tekst = "Failed to fetch row : FATAL:  terminating connection due to administrator command"))
+  for (ark in c(tt_ark, tt_hex("0"))) expect_identical(tt_koer(tt_base(brud, status = list(status = "fortrudt", ark_sha256 = ark)), tt_pakke(formaal = "fortryd"))$status, "fortrudt")
+  # Uden et ark (importen blev aldrig godkendt) afgør status også.
+  expect_identical(tt_koer(tt_base(brud, status = list(status = "fortrudt")), tt_pakke(formaal = "fortryd"))$status, "fortrudt")
+  for (status in c("publiceret", "skjult igen")) {
+    svar <- tt_koer(tt_base(brud, status = list(status = status, ark_sha256 = tt_ark)), tt_pakke(formaal = "fortryd"))
+    expect_identical(tt_kode(svar), "TILLAEG_FORBINDELSE_AFBRUDT"); expect_identical(svar$detalje, "intet er skrevet")
+  }
 })
 
 # En tælling, hvor `efter` lægges til det, der ses efter skrivningen.
@@ -339,29 +385,160 @@ test_that("pakken prøves, før programmet forbinder", {
   expect_length(tt_pakke(mode = "dry-run", autoriseret = FALSE)$manifester, 3L)
 })
 
-test_that("udskriften bærer kun kode, element og SQLSTATE; teksten står kun i en fil, som kun ejeren kan læse", {
-  e <- "tillaeg:faktum:613c6e99-4339-4081-9e4b-0da194e02b3a"
+tt_e <- "tillaeg:faktum:613c6e99-4339-4081-9e4b-0da194e02b3a"
+tt_raise <- "\nCONTEXT:  PL/pgSQL function red_apply_reimport_tillaeg(uuid,text,jsonb) line 40 at RAISE"
+# Hvert tilfælde er {serverens tekst, udskriftens begyndelse med »stat« for SQLSTATE i de to former, om der skal ligge en fil}.
+tt_begge("udskriften bærer kun kode, element og SQLSTATE; teksten står kun i en fil, som kun ejeren kan læse", {
   tilfaelde <- list(
-    list(paste0("Failed to fetch row : ERROR:  TILLAEG_FORSLAG_UGYLDIG\nDETAIL:  element=", e, " sqlstate=23514 regel=fact_ck tabel=public.fact\nHINT:  ", tt_navn, "\nCONTEXT:  ", tt_navn),
-         paste0("STOP TILLAEG_FORSLAG_UGYLDIG: element=", e, " regel=fact_ck tabel=public.fact: SQLSTATE 23514")),
-    list(paste0("ERROR:  duplicate key value violates unique constraint \"person_navn\"\nDETAIL:  Key (navn)=(", tt_navn, ") already exists."), "STOP TILLAEG_UKENDT_FEJL: SQLSTATE 23505"),
-    list(paste0("ERROR:  noget helt andet om ", tt_navn, ", f. 4. maj 1712"), "STOP TILLAEG_UKENDT_FEJL: SQLSTATE ukendt"),
-    list(paste0("ERROR:  IMPORT_FEJL_X: ", tt_navn), "STOP IMPORT_FEJL_X: SQLSTATE ukendt"),
-    list(paste0("ERROR:  ", toupper(gsub(" ", "_", tt_navn)), "\nDETAIL:  P7"), "STOP TILLAEG_UKENDT_FEJL: SQLSTATE ukendt"),
-    list(paste0("ERROR:  TILLAEG_GRUNDLAG_AENDRET\nDETAIL:  fact, ", tt_navn), "STOP TILLAEG_GRUNDLAG_AENDRET: SQLSTATE ukendt: basen er ændret"),
-    list("ERROR:  TILLAEG_GRUNDLAG_AENDRET\nDETAIL:  fact, family_member", "STOP TILLAEG_GRUNDLAG_AENDRET: fact, family_member: SQLSTATE ukendt: basen er ændret"),
-    list(paste0("ERROR:  TILLAEG_MAAL_UGYLDIG\nDETAIL:  personer: ", tt_navn), "STOP TILLAEG_MAAL_UGYLDIG: personer: SQLSTATE ukendt"),
-    list(paste0("ERROR:  TILLAEG_TRIN\nDETAIL:  element=tillaeg:faktum:Ottilia sqlstate=", tt_navn), "STOP TILLAEG_TRIN: SQLSTATE ukendt"),
-    list(paste0("lexical error: invalid char in json text. ", tt_navn), "STOP TILLAEG_UKENDT_FEJL: SQLSTATE ukendt"))
+    list(paste0("ERROR:  TILLAEG_TRIN_FEJL\nDETAIL:  element=", tt_e, " sqlstate=23514 regel=fact_ck tabel=public.fact\nHINT:  ", tt_navn, "\nCONTEXT:  ", tt_navn),
+         paste0("STOP TILLAEG_TRIN_FEJL: element=", tt_e, " regel=fact_ck tabel=public.fact: SQLSTATE 23514"), TRUE),
+    list(paste0("ERROR:  duplicate key value violates unique constraint \"person_navn\"\nDETAIL:  Key (navn)=(", tt_navn, ") already exists."), "STOP TILLAEG_UKENDT_FEJL: SQLSTATE 23505", TRUE),
+    list(paste0("ERROR:  noget helt andet om ", tt_navn, ", f. 4. maj 1712"), c("STOP TILLAEG_UKENDT_FEJL: SQLSTATE ukendt", "STOP TILLAEG_UKENDT_FEJL: SQLSTATE XX000"), TRUE),
+    list(paste0("ERROR:  TILLAEG_FAKTUM_MAAL: ", tt_navn), "STOP TILLAEG_FAKTUM_MAAL", TRUE),
+    # Et navn, der ligner en kode, står ikke på listen.
+    list("ERROR:  TILLAEG_OTTILIA_OPDIGTSEN", c("STOP TILLAEG_UKENDT_FEJL: SQLSTATE ukendt", "STOP TILLAEG_UKENDT_FEJL: SQLSTATE P0001"), TRUE),
+    list("ERROR:  OTTILIA_OPDIGTSEN\nDETAIL:  P7", c("STOP TILLAEG_UKENDT_FEJL: SQLSTATE ukendt", "STOP TILLAEG_UKENDT_FEJL: SQLSTATE P0001"), TRUE),
+    list(paste0("ERROR:  TILLAEG_GRUNDLAG_AENDRET\nDETAIL:  fact, ", tt_navn), "STOP TILLAEG_GRUNDLAG_AENDRET: basen er ændret", TRUE),
+    list(paste0("ERROR:  TILLAEG_MAAL_UGYLDIG\nDETAIL:  personer: ", tt_navn), "STOP TILLAEG_MAAL_UGYLDIG: personer", TRUE),
+    # En nøgle vises kun i de former, programmet selv danner: et forslag er et uuid, og importens nøgle skal stå i pakken.
+    list("ERROR:  TILLAEG_FAKTUM_MAAL\nDETAIL:  element=tillaeg:faktum:ottilia-opdigtsen-1712", "STOP TILLAEG_FAKTUM_MAAL", TRUE),
+    list("ERROR:  TILLAEG_FAKTUM_MAAL\nDETAIL:  element=tillaeg:godkendelse:ottilia-opdigtsen", "STOP TILLAEG_FAKTUM_MAAL", TRUE),
+    list("ERROR:  TILLAEG_FAKTUM_MAAL\nDETAIL:  element=tillaeg:person:ottilia-opdigtsen-1712", "STOP TILLAEG_FAKTUM_MAAL", TRUE),
+    list(paste0("ERROR:  TILLAEG_FAKTUM_MAAL\nDETAIL:  trin=faktum ", tt_navn), "STOP TILLAEG_FAKTUM_MAAL: trin=faktum", TRUE),
+    # Kendt kode, og alt, hvad serveren sagde, står allerede på skærmen: hverken »ukendt« eller en fil.
+    list("ERROR:  TILLAEG_GRUNDLAG_AENDRET\nDETAIL:  fact, family_member", "STOP TILLAEG_GRUNDLAG_AENDRET: fact, family_member: basen er ændret", FALSE),
+    list(paste0("ERROR:  TILLAEG_GRUNDLAG_AENDRET\nDETAIL:  assertion", tt_raise), "STOP TILLAEG_GRUNDLAG_AENDRET: assertion: basen er ændret", FALSE),
+    list(paste0("ERROR:  TILLAEG_FAKTUM_MAAL\nDETAIL:  element=", tt_e, tt_raise), paste0("STOP TILLAEG_FAKTUM_MAAL: element=", tt_e), FALSE),
+    list(paste0("ERROR:  TILLAEG_TRIN_FEJL\nDETAIL:  element=", tt_e, " sqlstate=22012", tt_raise), paste0("STOP TILLAEG_TRIN_FEJL: element=", tt_e, ": SQLSTATE 22012"), FALSE),
+    # Dele af CONTEXT, der citerer en sætning, er skjult, også når resten er kendt.
+    list(paste0("ERROR:  TILLAEG_FAKTUM_MAAL", tt_raise, "\nSQL statement \"SELECT '", tt_navn, "'\""), "STOP TILLAEG_FAKTUM_MAAL", TRUE),
+    # Flere linjer i selve beskeden: kun den første læses.
+    list(paste0("ERROR:  a\nDETAIL: element=", tt_e, " ", tt_navn, "\nERROR: TILLAEG_FAKTUM_MAAL"), c("STOP TILLAEG_UKENDT_FEJL: SQLSTATE ukendt", "STOP TILLAEG_UKENDT_FEJL: SQLSTATE XX000"), TRUE))
   for (t in tilfaelde) {
-    p <- tt_program(function() stop(t[[1L]]))
-    expect_identical(p$kode, 1L); expect_true(startsWith(p$ud, t[[2L]]), info = p$ud)
-    expect_no_match(p$ud, "Ottilia|Opdigtsen|OTTILIA|1712")
-    expect_length(p$filer, 1L); expect_identical(as.character(file.info(p$filer)$mode), "600"); expect_identical(p$gemt, t[[1L]])
-    expect_match(p$ud, p$filer, fixed = TRUE)
+    p <- tt_program(function() tt_kast(t[[1L]]))
+    ventet <- t[[2L]][[if (length(t[[2L]]) == 1L || tt_form == "1.4") 1L else 2L]]
+    expect_identical(p$kode, 1L); expect_true(startsWith(p$ud, ventet), info = p$ud)
+    skaerm <- tt_uden_sti(p$ud)
+    expect_no_match(skaerm, "Ottilia|Opdigtsen|OTTILIA|ottilia|1712|ERROR|DETAIL|Detail|Context")
+    # Enten er der en fil med hele teksten, eller også er der intet skjult.
+    if (!t[[3L]]) { expect_length(p$filer, 0L); expect_no_match(p$ud, "ukendt|fejlens tekst"); next }
+    expect_length(p$filer, 1L); expect_identical(as.character(file.info(p$filer)$mode), "600"); expect_match(p$ud, p$filer, fixed = TRUE)
+    for (linje in strsplit(sub("^ERROR:  ", "", t[[1L]]), "\n")[[1L]]) expect_match(p$gemt, sub("^(DETAIL|HINT|CONTEXT): *", "", linje), fixed = TRUE)
   }
-  # En fejl fra programmet selv har ingen skjult tekst og ingen fil.
+  # En fejl fra programmet selv har ingen skjult tekst og ingen fil. En fejl i R har altid begge dele.
   p <- tt_program(function() stop_tillaeg("TILLAEG_PAKKE_SUM")); expect_identical(p$ud, "STOP TILLAEG_PAKKE_SUM"); expect_length(p$filer, 0L)
+  p <- tt_program(function() stop_reimport("REIMPORT_ACTOR_REQUIRED")); expect_identical(p$ud, "STOP REIMPORT_ACTOR_REQUIRED"); expect_length(p$filer, 0L)
+  p <- tt_program(function() stop(paste0("lexical error: invalid char in json text. ", tt_navn)))
+  expect_match(p$ud, "^STOP TILLAEG_UKENDT_FEJL: SQLSTATE ukendt: "); expect_no_match(tt_uden_sti(p$ud), "Ottilia"); expect_match(p$gemt, tt_navn, fixed = TRUE)
+})
+
+test_that("RPostgres 1.5.0: ingen af felterne, farverne eller punkttegnene når skærmen, og de står alle i filen", {
+  for (valg in list(list(cli.num_colors = 256L, cli.unicode = TRUE), list(cli.num_colors = 1L, cli.unicode = FALSE), list(cli.num_colors = 1L, cli.unicode = TRUE))) {
+    gammel <- options(valg)
+    felter <- stats::setNames(paste0(tt_navn, " ", seq_along(rp150_felter[-1L])), names(rp150_felter)[-1L])
+    for (tekst in c("ERROR:  TILLAEG_FAKTUM_MAAL", "ERROR:  TILLAEG_UKENDT")) {
+      p <- tt_program(function() rp150_fejl(tekst, c(as.list(felter)), warnings = paste(tt_navn, "advarsel")))
+      expect_match(p$ud, if (grepl("MAAL", tekst)) "^STOP TILLAEG_FAKTUM_MAAL: fejlens tekst kan rumme navne" else "^STOP TILLAEG_UKENDT_FEJL: SQLSTATE P0001: fejlens")
+      expect_no_match(tt_uden_sti(p$ud), "Ottilia|[\u001b\u2139]"); expect_no_match(p$gemt, "\u001b")
+      for (f in c(felter, "advarsel")) expect_match(p$gemt, f, fixed = TRUE)
+      # Hvert felt for sig er nok til, at noget er skjult.
+      for (f in names(felter)) expect_length(tt_program(function() rp150_fejl("ERROR:  TILLAEG_FAKTUM_MAAL", stats::setNames(list(tt_navn), f)))$filer, 1L)
+    }
+    options(gammel)
+  }
+})
+
+# Hvad er forbindelsen værd efter fejlen? {tekst eller betingelse, art, kode, SQLSTATE i de to former}.
+tt_begge("serverens nej er aldrig en tabt forbindelse, og en tabt forbindelse er aldrig serverens nej", {
+  lukket <- "\nserver closed the connection unexpectedly\n\tThis probably means the server terminated abnormally\n\tbefore or while processing the request."
+  n <- NULL
+  tilfaelde <- list(
+    list("Failed to fetch row : ERROR:  TILLAEG_LAAS_OPTAGET\nDETAIL:  P7", "server", "TILLAEG_LAAS_OPTAGET", "55P03", "55P03"),
+    list("Failed to fetch row : ERROR:  TILLAEG_GRUNDLAG_AENDRET\nDETAIL:  fact", "server", "TILLAEG_GRUNDLAG_AENDRET", n, n),
+    list("ERROR:  KAEDE_LOKAL_KOPI_AFVIST: basen er noget andet", "server", "KAEDE_LOKAL_KOPI_AFVIST", n, n),
+    list("Failed to fetch row : ERROR:  division by zero", "server", "TILLAEG_UKENDT_FEJL", "22012", "22012"),
+    list("Failed to fetch row : ERROR:  canceling statement due to lock timeout", "server", "TILLAEG_UKENDT_FEJL", "55P03", "55P03"),
+    list("Failed to fetch row : ERROR:  deadlock detected", "server", "TILLAEG_UKENDT_FEJL", "40P01", "40P01"),
+    # En servers fejl må gerne nævne en forbindelse, en FATAL eller en af lukningens koder.
+    list("Failed to fetch row : ERROR:  could not connect to server\nDETAIL:  FATAL:  terminating connection due to administrator command", "server", "TILLAEG_UKENDT_FEJL", n, "XX000"),
+    list("Failed to fetch row : ERROR:  connect\nCONTEXT:  PL/pgSQL function f() line 1 at RAISE", "server", "TILLAEG_UKENDT_FEJL", n, "57P01", list(sqlstate = "57P01")),
+    list("Failed to fetch row : ERROR:  TILLAEG_TRIN_AFBRUDT", "server", "TILLAEG_TRIN_AFBRUDT", n, "57P01", list(sqlstate = "57P01")),
+    list("Failed to fetch row : ERROR:  terminating connection due to administrator command\nCONTEXT:  parallel worker", "server", "TILLAEG_UKENDT_FEJL", "57P01", "57P01"),
+    list(paste0("Failed to fetch row : FATAL:  terminating connection due to administrator command", lukket), "tabt", "TILLAEG_UKENDT_FEJL", "57P01", "57P01"),
+    list("Failed to fetch row : FATAL:  terminating connection due to administrator command\nCONTEXT:  SQL statement \"SELECT 1\"\nPL/pgSQL function f() line 1 at PERFORM", "tabt",
+         "TILLAEG_UKENDT_FEJL", "57P01", "57P01"),
+    list("Failed to fetch row : FATAL:  terminating connection due to transaction timeout", "tabt", "TILLAEG_UKENDT_FEJL", "25P04", "25P04"),
+    list("Failed to fetch row : FATAL:  terminating connection due to idle-in-transaction timeout", "tabt", "TILLAEG_UKENDT_FEJL", "25P03", "25P03", list(sqlstate = "25P03")),
+    list(paste0("Failed to fetch row : FATAL:  the database system is shutting down", lukket), "tabt", "TILLAEG_UKENDT_FEJL", n, "57P03", list(sqlstate = "57P03")),
+    list("Failed to fetch row : FATAL:  crash shutdown", "tabt", "TILLAEG_UKENDT_FEJL", n, "57P02", list(sqlstate = "57P02")),
+    # libpq's egne fejl: uden SQLSTATE i begge udgaver, og også når serverens sidste ord står inde i teksten.
+    list(sub("^\n", "Failed to fetch row : ", lukket), "tabt", "TILLAEG_UKENDT_FEJL", n, n),
+    list("Failed to send query : no connection to the server\n", "tabt", "TILLAEG_UKENDT_FEJL", n, n),
+    list("Failed to fetch row : SSL SYSCALL error: EOF detected", "tabt", "TILLAEG_UKENDT_FEJL", n, n),
+    list("Failed to fetch row : could not receive data from server: Operation timed out", "tabt", "TILLAEG_UKENDT_FEJL", n, n),
+    list("Failed to send query : server closed\nFATAL:  terminating connection due to transaction timeout", "tabt", "TILLAEG_UKENDT_FEJL", "25P04", "25P04"),
+    list("Lost connection to database", "tabt", "TILLAEG_UKENDT_FEJL", n, n))
+  for (t in tilfaelde) {
+    fejl <- tillaeg_laes_fejl(tryCatch(tt_kast(t[[1L]], if (length(t) > 5L) t[[6L]] else list()), error = identity))
+    expect_identical(fejl[c("art", "kode")], list(art = t[[2L]], kode = t[[3L]]), info = t[[1L]])
+    expect_identical(fejl$sqlstate, t[[if (tt_form == "1.4") 4L else 5L]], info = t[[1L]])
+  }
+})
+
+test_that("de fejl, der ser ens ud i alle udgaver: forbindelsen, programmets egne stop, tastaturet og R", {
+  tilfaelde <- list(
+    list("connection to server on socket \"/x/.s.PGSQL.5432\" failed: FATAL:  database \"x\" does not exist", "tabt", "TILLAEG_UKENDT_FEJL"),
+    list("connection to server at \"db.eksempel.dk\" failed: Connection refused", "tabt", "TILLAEG_UKENDT_FEJL"), list("could not connect to server: No such file or directory", "tabt", "TILLAEG_UKENDT_FEJL"),
+    list("REIMPORT_BATCH_RESULT_INVALID", "program", "REIMPORT_BATCH_RESULT_INVALID"), list("REIMPORT_BATCH_RESULT_INVALID: kvitteringen", "program", "REIMPORT_BATCH_RESULT_INVALID"),
+    list("Interrupted.", "afbrudt", "TILLAEG_AFBRUDT"), list("subscript out of bounds", "andet", "TILLAEG_UKENDT_FEJL"), list("", "andet", "TILLAEG_UKENDT_FEJL"))
+  for (t in tilfaelde) expect_identical(tillaeg_laes_fejl(simpleError(t[[1L]]))[c("art", "kode")], list(art = t[[2L]], kode = t[[3L]]), info = t[[1L]])
+  afbrudt <- tryCatch(rp150_signal("Interrupted.", "Interrupted."), error = identity); expect_identical(tillaeg_laes_fejl(afbrudt)$art, "afbrudt")
+})
+
+test_that("kun ét sted læser en fejls tekst", {
+  # tillaeg_laes_fejl må kende programmets egen betingelse, hvis besked er koden.
+  linjer <- readLines(file.path(tt_mappe, "apply_tillaeg.R"), encoding = "UTF-8")
+  linjer <- linjer[!grepl("^\\s*#", linjer)]
+  expect_length(grep("conditionMessage(", linjer, fixed = TRUE), 2L)
+  led <- paste(deparse(tillaeg_led), collapse = "\n"); laes <- paste(deparse(tillaeg_laes_fejl), collapse = "\n")
+  expect_match(led, "conditionMessage(betingelse)", fixed = TRUE); expect_match(laes, "conditionMessage(betingelse)", fixed = TRUE)
+  expect_length(grep("geterrmessage|\\$message", linjer), 0L)
+})
+
+test_that("koderne: listen er præcis koderne i schema.sql og programmet, og hver forklaring står på den", {
+  rod <- normalizePath(file.path(tt_mappe, "../../../.."))
+  expect_identical(tillaeg_koder, tillaeg_dan_koder(rod), info = "kør: Rscript .claude/skills/daa-extract/scripts/byg_tillaeg_koder.R")
+  expect_identical(setdiff(names(tillaeg_forklaring), tillaeg_koder), character())
+  # Koder, der kun findes i en variabel i schema.sql, er med; et navn, der ligner en kode, er ikke.
+  expect_true(all(c("TILLAEG_LAAS_OPTAGET", "TILLAEG_TRIN_AFBRUDT", "TILLAEG_KONKLUSION_FREMMED", "KAEDE_LOKAL_KOPI_AFVIST", "REIMPORT_ACTOR_TVETYDIG") %in% tillaeg_koder))
+  expect_null(tillaeg_kode("TILLAEG_OTTILIA_OPDIGTSEN")); expect_null(tillaeg_kode("TILLAEG_LAAS_OPTAGET_X")); expect_null(tillaeg_kode("TILLAEG_LAAS_OPTAGETx"))
+  for (kode in c("TILLAEG_VAEKST", "IMPORT_FORTRYD_AFVIGELSE", "TILLAEG_FORTRYD_MAAL_MANGLER", "TILLAEG_AFBRUDT", "TILLAEG_STATUS_UKENDT")) expect_true(nzchar(tillaeg_forklaring[[kode]]))
+  expect_match(tillaeg_forklaring[["TILLAEG_VAEKST"]], "arket eller forslagene kan være forældede.*lav et nyt ark")
+})
+
+tt_begge("rammer ROLLBACK ikke den gamle forbindelse, var den tabt: status slås op, og serverens egen kode bliver stående", {
+  fejl <- list(list(kald = "commit", tekst = "Failed to fetch row : ERROR:  TILLAEG_FAKTUM_MAAL"), list(kald = "rollback", tekst = "TILLAEG_FORBINDELSE_SKIFTET"))
+  base <- tt_base(fejl, status = list(status = "skrevet")); svar <- tt_koer(base)
+  expect_identical(tt_kode(svar), "TILLAEG_FAKTUM_MAAL"); expect_identical(svar$detalje, "intet er skrevet")
+  expect_identical(utils::tail(base$kald(1L), 3L), c("commit", "rollback", "luk")); expect_identical(base$kald(2L), c("connect", "tillaeg_aktoer", "tillaeg_status", "luk"))
+  expect_identical(tt_koer(tt_base(fejl))$status, "publiceret")
+  # Virker ROLLBACK, er svaret serverens, og der er intet at slå op.
+  base <- tt_base(fejl[1L]); expect_identical(tt_kode(tt_koer(base)), "TILLAEG_FAKTUM_MAAL"); expect_identical(base$forbindelser(), 1L)
+})
+
+test_that("gatewayen: et tillægs COMMIT og ROLLBACK rammer kun den serverproces, transaktionen begyndte i", {
+  proces <- 1L; kaldt <- character()
+  noter <- function(navn, svar = TRUE) function(...) { kaldt <<- c(kaldt, navn); svar }
+  testthat::local_mocked_bindings(dbBegin = noter("BEGIN"), dbCommit = noter("COMMIT"), dbRollback = noter("ROLLBACK"), dbDisconnect = noter("luk"),
+    dbGetInfo = function(...) list(pid = proces), dbGetQuery = noter("spørg", data.frame(svar = "11111111-1111-4111-8111-111111111111", id = "11111111-1111-4111-8111-111111111111")), .package = "DBI")
+  ny <- function(tillaeg) { g <- new_reimport_dbi_gateway(function() "forbindelse"); g$call("connect"); if (tillaeg) g$call("tillaeg_aktoer"); g$call("begin"); g }
+  for (slut in c("commit", "rollback")) {
+    proces <- 1L; kaldt <- character(); g <- ny(TRUE); g$call(slut); expect_identical(utils::tail(kaldt, 2L), c(toupper(slut), "luk"))
+    proces <- 1L; kaldt <- character(); g <- ny(TRUE); proces <- 2L
+    expect_error(g$call(slut), "TILLAEG_FORBINDELSE_SKIFTET"); expect_false(toupper(slut) %in% kaldt)
+    # Den almindelige importvej er uændret.
+    proces <- 1L; kaldt <- character(); g <- ny(FALSE); proces <- 2L; g$call(slut); expect_true(toupper(slut) %in% kaldt)
+  }
 })
 
 test_that("R's egne advarsler, beskeder og fejl i fejlhåndteringen lækker intet, og kan filen ikke skrives, står det dér", {

@@ -31,6 +31,8 @@ AKTOER = "11000000-0000-0000-0000-00000000ca03"
 NAVN = "Ottilia Opdigtsen"
 BASE = f"{PRAEFIKS}_p"
 E = os.environ | {"PGHOST": VAERT, "PGPORT": PORT}
+if E.get("TILLAEG_FEJLFORM"):   # serverens fejl i RPostgres 1.5.0's form, se filen
+    E["R_PROFILE_USER"] = str(ROD / "tests/sql/import-kontrol/rpostgres-150.R")
 
 
 def kraev(ok, tekst):
@@ -42,6 +44,11 @@ def psql(sql, base=BASE, **valg):
     r = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", base, "-c", sql], env=E, capture_output=True, text=True, **valg)
     kraev(r.returncode == 0, f"psql: {r.stderr[-400:]}")
     return r.stdout.strip()
+
+
+def uden_id(ud):
+    """Udskriften uden de tilfældige navne: prøvens egen mappe, uuid'er og summer. De kan rumme hvilke cifre som helst, også dem, der ledes efter."""
+    return re.sub(rf"{re.escape(str(TMP))}/\S*|[0-9a-f]{{8}}(-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}}|[0-9a-f]{{64}}", "<id>", ud)
 
 
 class Proeve:
@@ -100,7 +107,7 @@ class Proeve:
     def koer(self, sti, *flag, **valg):
         p = self.start(sti, *flag, **valg)
         ud = p.communicate(timeout=400)[0]
-        kraev(NAVN.split()[0] not in ud and "Opdigtsen" not in ud and "Penselpasser" not in ud and "1712" not in ud, f"udskriften rummer navne eller bogens ord: {ud}")
+        kraev(not re.search("ottilia|opdigtsen|penselpasser|1712", uden_id(ud), re.I), f"udskriften rummer navne eller bogens ord: {ud}")
         kraev(not re.search(r"^(Error|Fejl|Warning|WARNING|NOTICE|Execution halted|Calls:)", ud, re.M), f"R eller serveren skriver selv: {ud}")
         return p.returncode, ud
 
@@ -390,12 +397,14 @@ def proeve_udskrift():
         sti = p.pakke()
         kode, ud = p.koer(sti, "--dry-run")
         filer = list(sti.parent.glob("tillaeg-fejl-*"))
-        kraev(kode == 1 and re.search(r"^STOP \w+: ", ud, re.M) and len(filer) == 1 and str(filer[0]) in ud and "SQLSTATE" in ud, ud)
-        kraev((filer[0].stat().st_mode & 0o777) == 0o600, oct(filer[0].stat().st_mode))
+        kraev(kode == 1 and re.search(r"^STOP \w+: .*SQLSTATE 22012", ud, re.M), ud)
         if tabel == "private.reimport_batch":
-            kraev(NAVN in filer[0].read_text() and "CONTEXT" in filer[0].read_text(), filer[0].read_text())
+            kraev(len(filer) == 1 and str(filer[0]) in ud and (filer[0].stat().st_mode & 0o777) == 0o600, ud)
+            # RPostgres skriver »CONTEXT:« til og med 1.4 og »Context:« fra 1.5.0.
+            kraev(NAVN in filer[0].read_text() and re.search(r"context: .*SELECT 1/0", filer[0].read_text(), re.I), filer[0].read_text())
         else:
-            kraev(re.search(r"element=tillaeg:faktum:\S+.*SQLSTATE 22012", ud), ud)
+            # Inde i et trin har serveren selv fjernet teksten: elementet og SQLSTATE er alt, programmet får, så der er intet at gemme i en fil.
+            kraev(re.search(r"element=tillaeg:faktum:\S+.*SQLSTATE 22012", ud) and not filer, f"{ud} {[f.read_text() for f in filer]}")
 
 
 def proeve_maalet():
