@@ -139,6 +139,7 @@ const BOGTEKST_FEJL: Record<string, { kind: 'retry' | 'blocked' | 'raw'; tekst: 
   BOGTEKST_FUND_UKENDT: { kind: 'retry', tekst: 'Stedet står ikke længere på listen. Det kan allerede være dækket. Se listen igen.' },
   BOGTEKST_IKKE_SLETBAR: { kind: 'blocked', tekst: 'Teksten kan ikke dækkes, fordi den ikke hører til en bog, der er mærket til det. Intet er ændret.' },
   BOGTEKST_IMPORT_AABEN: { kind: 'blocked', tekst: 'Fortryd eller udgiv importen først. Intet er ændret.' },
+  BOGTEKST_LINJE_TABT: { kind: 'retry', tekst: 'Et sted på kontrollisten ville være forsvundet uden et svar, så intet er ændret. Prøv igen, eller dæk mindre ad gangen.' },
   BOGTEKST_MANGLER_SVAR: { kind: 'retry', tekst: 'Et sted i bogens tekst mangler et svar, så intet er ændret. Se, hvad der dækkes, og svar på hvert sted.' },
   BOGTEKST_PREVIEW_AENDRET: { kind: 'retry', tekst: 'Noget ændrede sig undervejs, så intet er ændret. Prøv igen.' },
   BOGTEKST_REST: { kind: 'retry', tekst: 'Teksten kunne ikke dækkes helt, så intet er ændret. Prøv igen.' },

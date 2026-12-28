@@ -1488,6 +1488,9 @@ stå, uden at redaktøren har set stedet og selv valgt at lade det stå, og inte
   `{"staar":<nøgle>}`, dækker intet, og mangler ét, afviser databasen med `BOGTEKST_MANGLER_SVAR`. Et stykke i en andens post, det, der bygger på det, og en anden
   læsning kræver altid svar, når en kildeperson uden profil eller en hel post er valgt. Reglen fejler lukket: kan det ikke afgøres, om en linje kommer igen,
   kræves svaret. Den første udgave regnede »bagefter« med den fulde plan, og så kunne en ubundet person og en hændelse uden plads forsvinde uset.
+- **Opgave 12y: reglen gælder alle veje.** Dækkes et navn, søgningen bygger på, kan en linje i en helt anden post forsvinde. Kravet om svar omfatter nu også linjer, der stod på listen i
+  forvejen, og et net (`private.bogtekst_net_foer`, `private.bogtekst_net_brudt`) regner listen igen efter dækningen og ruller alt tilbage med `BOGTEKST_LINJE_TABT`, hvis en linje er
+  væk uden dækning og uden svar. Prøverne `r_reglen_*` i `test-bogtekst.sql` kører hvert valg for sig og efterprøver reglen med deres egen beregning.
 - **To læsninger af samme side,** hvor stykket kun står i den ene: den anden er en linje (`anden_laesning`), også uden navn.
 - **Låsene:** skriverlåsen tages også for de kilder, der kun har et spor af personen (`spor`) eller en kobling, der siden er afgjort anderledes (`anden`).
 

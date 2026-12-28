@@ -17444,8 +17444,8 @@ BEGIN
     ('private.bogtekst_import_aaben(uuid)',CASE WHEN to_regprocedure('private.bogtekst_personaer(bigint)') IS NULL THEN 'c62ad88535405e658298889c8145d7c4' ELSE '9f782dcc69be3bb1f64ec1c12c618274' END,'search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_kan_daekkes(text,jsonb)','7f2769bd6710a2dc52779f1bdab31b1f','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_kilde(text,jsonb)','1a8949085b623cfb3a173808b8ec540a','search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_kildetekst_svar(bigint,uuid[],jsonb,uuid[],jsonb)',CASE WHEN to_regprocedure('private.bogtekst_personaer(bigint)') IS NULL THEN 'c3cf6601a3e0d825eb9668513b588c05' ELSE 'ffb6258582a34b31bf17f2327b2d3f9f' END,'search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)',CASE WHEN to_regprocedure('private.bogtekst_personaer(bigint)') IS NULL THEN '3db30232ec8b4f8dd70e066186b0ea69' ELSE 'e0b22568b423657a62928ab9a6e21c2f' END,'search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_kildetekst_svar(bigint,uuid[],jsonb,uuid[],jsonb)',CASE WHEN to_regprocedure('private.bogtekst_personaer(bigint)') IS NULL THEN 'c3cf6601a3e0d825eb9668513b588c05' ELSE '9f7121014049b0b8af89ef104805cc0e' END,'search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)',CASE WHEN to_regprocedure('private.bogtekst_personaer(bigint)') IS NULL THEN '3db30232ec8b4f8dd70e066186b0ea69' ELSE 'de1203e39721c0772d69e74b7813212b' END,'search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_laas_importer(jsonb,text)','e201b4ce5ff51d0ad71041218810693c','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_laas_raekker(jsonb)','ed064e1c743c133f6f66b0e43d460a40','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)',CASE WHEN to_regprocedure('private.bogtekst_personaer(bigint)') IS NULL THEN '642a2db629bc2573222c3d4ac4e83884' ELSE 'aad04e301c0fc1a2bbb78aa42b2995a6' END,'search_path=pg_catalog, public, private',true,false),
@@ -17486,7 +17486,7 @@ BEGIN
     ('private.reject_reimport_case_event_mutation()','e9bade0c2ddb5270efe7c350ec596cdc','search_path=pg_catalog, public, private',true,false),
     ('private.reject_reimport_writer_mutation()','13b3d84f5be96f4d539147bde6a8b2f3','search_path=pg_catalog, public, private',true,false),
     ('private.validate_narrative_legacy_publication()','48b2cda37ea3f47177906e89fdf9d9f0','search_path=pg_catalog',false,false),
-    ('public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)',CASE WHEN to_regprocedure('private.bogtekst_personaer(bigint)') IS NULL THEN '9d6cd3534103b030cb347cd3f5f916f5' ELSE '8cbd2b857e2ce4caf6c12823c94c7a27' END,'search_path=pg_catalog, public, private, jit=off',true,true),
+    ('public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)',CASE WHEN to_regprocedure('private.bogtekst_personaer(bigint)') IS NULL THEN '9d6cd3534103b030cb347cd3f5f916f5' ELSE '8049ef5be372a4583b4741c29e85c6c4' END,'search_path=pg_catalog, public, private, jit=off',true,true),
     ('public.red_slet_kildetekst_preview(bigint,uuid[],uuid[],jsonb)','f61471647b658139dc1b47ea8c451492','search_path=pg_catalog, public, private, jit=off',true,true),
     ('public.red_slet_kildetekst_uddrag(jsonb)','0388fba0a93c89aa5f63d09fe869b7a4','search_path=pg_catalog, public, private, jit=off',true,true),
     ('public.red_slet_person_helt(bigint,text)','54efeba970750185f9485114957ba5e0','search_path=pg_catalog, public, private, jit=off',true,true),
@@ -17510,9 +17510,9 @@ BEGIN
     END IF;
   END LOOP;
   -- Ingen bogtekst-funktion uden for listen, og klienterne kan kun kalde sletningens tre indgange og personsletningens to.
-  -- bogtekst_personaer, bogtekst_stykker, bogtekst_uden_profil(_raekker), bogtekst_fundsvar og bogtekst_skal_besvares kom med blokken tillaeg-kerne (#883) og pinnes i den enhed.
+  -- bogtekst_personaer, bogtekst_stykker, bogtekst_uden_profil(_raekker), bogtekst_fundsvar, bogtekst_skal_besvares, bogtekst_linje*, bogtekst_net_*, bogtekst_egen_liste og bogtekst_kildetekst_visning kom med blokken tillaeg-kerne (#883) og pinnes i den enhed.
   SELECT string_agg(p.oid::regprocedure::text,', ') INTO v_ud FROM pg_proc p
-   WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace) AND p.proname ~ '^(bogtekst_|red_slet_kildetekst)' AND p.proname<>ALL('{bogtekst_personaer,bogtekst_stykker,bogtekst_uden_profil,bogtekst_uden_profil_raekker,bogtekst_fundsvar,bogtekst_skal_besvares}'::name[]) AND NOT p.oid::regprocedure::text=ANY(v_sig);
+   WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace) AND p.proname ~ '^(bogtekst_|red_slet_kildetekst)' AND p.proname<>ALL('{bogtekst_personaer,bogtekst_stykker,bogtekst_uden_profil,bogtekst_uden_profil_raekker,bogtekst_fundsvar,bogtekst_skal_besvares,bogtekst_linjetekst,bogtekst_linjenoegle,bogtekst_linje_paa,bogtekst_net_foer,bogtekst_net_brudt,bogtekst_egen_liste,bogtekst_kildetekst_visning}'::name[]) AND NOT p.oid::regprocedure::text=ANY(v_sig);
   IF v_ud IS NOT NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: bogtekst-sletning — ukendte funktioner: %',v_ud; END IF;
   -- Beviset skrives kun af selve dækningen, og mærket på en kilde sættes aldrig af en funktion.
   IF (SELECT string_agg(DISTINCT p.proname,',') FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace)
@@ -18007,7 +18007,7 @@ BEGIN
     ('private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)','fbf3ecabcf18912bc2276caac1e198ce','s',true,'search_path=pg_catalog, public, private',''),
     ('public.red_slet_person_helt_preview(bigint)','d958b75a86ab3760fb975b419dc6e277','s',true,'search_path=pg_catalog, public, private, jit=off','authenticated'),
     ('private.person_purge_laasemaengder(bigint)','6989bc3144f6b60ac3e9dd589eac97b2','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)','e0b22568b423657a62928ab9a6e21c2f','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)','de1203e39721c0772d69e74b7813212b','s',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)','aad04e301c0fc1a2bbb78aa42b2995a6','s',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_import_aaben(uuid)','9f782dcc69be3bb1f64ec1c12c618274','s',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_stykker(uuid[])','3c8493f64f9c68db666e3945af6809fd','s',true,'search_path=pg_catalog, public, private',''),
@@ -18017,11 +18017,18 @@ BEGIN
     ('private.bogtekst_fundsvar(jsonb)','ea0f722a86ae78f2cb50b6ecde1dbb53','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_fundliste(jsonb)','0804017554523ce115989a1d3e348921','i',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_ukendte_fund(jsonb,jsonb)','403b48fa7a75f6a622a855959564db81','i',true,'search_path=pg_catalog, public, private',''),
-    ('private.bogtekst_skal_besvares(bigint,uuid[],uuid[],jsonb)','e3bf79e914be2c572c4a03ad23db896c','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.bogtekst_kildetekst_svar(bigint,uuid[],jsonb,uuid[],jsonb)','ffb6258582a34b31bf17f2327b2d3f9f','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.bogtekst_uden_profil_raekker(bigint)','2702508cfc80c2c3d0616419699b38d9','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_egen_liste(bigint)','6afc8c1f84cbd75bb9869bb56e39cbdd','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_kildetekst_visning(bigint,uuid[],jsonb,uuid[],jsonb,jsonb)','8f6fa09e0ba284a9671be9fedefcd959','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_linjetekst(jsonb)','91365e1da2bfdfdde4a48eb6b436b83c','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_linjenoegle(jsonb)','19bb1a7468d96269766c0949207fa030','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_linje_paa(jsonb,jsonb)','66aefd16de087b3aa4322a8740ef4cdf','i',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_net_foer(bigint,uuid[],jsonb,jsonb,text[])','2649442262344b7e366d5dd3e192148c','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_net_brudt(bigint,jsonb)','71ab30b9f588e1ce318f0f9d81013364','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_skal_besvares(bigint,uuid[],uuid[],jsonb,jsonb,jsonb,jsonb)','f9bf77fe28fe019cca3a4a67b39dac9a','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_kildetekst_svar(bigint,uuid[],jsonb,uuid[],jsonb)','9f7121014049b0b8af89ef104805cc0e','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.bogtekst_uden_profil_raekker(bigint)','00b48ef555f5e8eef824ab632b04b1f5','s',true,'search_path=pg_catalog, public, private',''),
     ('public.red_slet_poster_uden_profil(bigint,text,integer)','ef274d56b81600d0b9194a8a4aa3185b','s',true,'search_path=pg_catalog, public, private, jit=off','authenticated'),
-    ('public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)','8cbd2b857e2ce4caf6c12823c94c7a27','v',true,'search_path=pg_catalog, public, private, jit=off','authenticated'),
+    ('public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)','8049ef5be372a4583b4741c29e85c6c4','v',true,'search_path=pg_catalog, public, private, jit=off','authenticated'),
     ('private.bogtekst_personaer(bigint)','5dca3270f1750b66ca0f14de0a32a194','s',true,'search_path=pg_catalog, public, private',''),
     ('private.bogtekst_valg_proev(bigint,uuid[],uuid[],jsonb,uuid[])','b004c9a2072989601e6a0360286bfb6a','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_andres_personaer(bigint,uuid[])','c3a257965b2e84ff69a19b19299031ff','s',true,'search_path=pg_catalog, public, private',''),

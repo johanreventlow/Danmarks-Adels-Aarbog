@@ -232,16 +232,17 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
     setBogBesked({ fejl: true, tekst: kildetekstFejl(e, skriver) });
     genhent();
   };
-  const udfoerDaek = async (valg: BogValg, staar: BogSvar[], previewSha256: string) => {
-    if (!daek || writing.current) return;
+  const udfoerDaek = async (valg: BogValg, staar: BogSvar[], previewSha256: string): Promise<boolean> => {
+    if (!daek || writing.current) return false;
     writing.current = true; setBusy(true); setBogBesked(null);
     try {
       const res = await daek({ personId, ...valg, fund: [...valg.fund, ...staar], previewSha256, dryRun });
-      if (res.dryRun) { setBogBesked({ fejl: false, tekst: 'Øvetilstand: ingen tekst er dækket.' }); return; }
+      if (res.dryRun) { setBogBesked({ fejl: false, tekst: 'Øvetilstand: ingen tekst er dækket.' }); return false; }
       setBogBesked({ fejl: false, tekst: 'Teksten er dækket. Profilen er ikke slettet endnu.' });
       setDaekket((n) => n + 1);
       genhent();
-    } catch (e) { bogFejl(e, true); }
+      return true;
+    } catch (e) { bogFejl(e, true); return false; }
     finally { writing.current = false; setBusy(false); }
   };
   const done = result?.kind === 'completed';

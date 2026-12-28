@@ -29,7 +29,14 @@ BEGIN
                -- Også i det andet skema: public.x() ville blive kaldt i stedet for private.x(), hvor skemaet ikke er skrevet.
                AND proname = ANY (SELECT split_part(x, '.', 2) FROM unnest(ARRAY[
     -- SYNK nye navne
+    'private.bogtekst_egen_liste',
     'private.bogtekst_fundsvar',
+    'private.bogtekst_kildetekst_visning',
+    'private.bogtekst_linje_paa',
+    'private.bogtekst_linjenoegle',
+    'private.bogtekst_linjetekst',
+    'private.bogtekst_net_brudt',
+    'private.bogtekst_net_foer',
     'private.bogtekst_personaer',
     'private.bogtekst_skal_besvares',
     'private.bogtekst_stykker',

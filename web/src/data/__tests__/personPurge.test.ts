@@ -208,7 +208,7 @@ describe('bogens tekst', () => {
     expect(purgeFejl({ code: 'P0001', message: 'BOGTEKST_FUND_UKENDT' }).tekst)
       .toBe('Stedet står ikke længere på listen. Det kan allerede være dækket. Se listen igen.');
   });
-  it.each(['BUNDET', 'DAEKKET', 'IKKE_SLETBAR', 'IMPORT_AABEN', 'MANGLER_SVAR', 'PREVIEW_AENDRET', 'REST'])('BOGTEKST_%s har en tekst', (k) => {
+  it.each(['BUNDET', 'DAEKKET', 'IKKE_SLETBAR', 'IMPORT_AABEN', 'LINJE_TABT', 'MANGLER_SVAR', 'PREVIEW_AENDRET', 'REST'])('BOGTEKST_%s har en tekst', (k) => {
     const t = purgeFejl({ code: 'P0001', message: `BOGTEKST_${k}: public.narrative` }).tekst;
     expect(t).not.toMatch(/BOGTEKST/); expect(t).toMatch(/[Ii]ntet er ændret/);
   });

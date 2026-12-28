@@ -5750,12 +5750,48 @@ SELECT pg_temp.tr_fotografer('bog') \g /dev/null
 SELECT pg_temp.ts_tjek('intet af ordene er tilbage i nogen tabel',pg_temp.tr_ord('bog',a)='{}',pg_temp.tr_ord('bog',a)::text) FROM tr_ordene \g /dev/null
 ROLLBACK;
 
--- Fortrudt, før identiteten blev godkendt: kortet er det eneste, der siger, hvem posten er om, og det er nok.
+-- Fortrudt, mens tillægget kun var forberedt. Kortet skrives først i trinnet godkendelse, så basen har kun kildeteksten og forslagene og ved ikke, hvem
+-- posten er om. Så dækkes intet af sig selv; posten står under »Poster uden profil«, og passer navnet, også på kontrollisten, hvor den kan vælges.
 BEGIN;
 SET LOCAL session_replication_role=replica;
 UPDATE private.creation_import SET status='fortrudt' WHERE id=pg_temp.tf_id('tr-h');
 SET LOCAL session_replication_role=origin;
-SELECT pg_temp.ts_tjek('ingen identitet er godkendt endnu',NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=pg_temp.tf_persona(9814))),
+SELECT pg_temp.ts_tjek('kun forberedt: hverken kort eller identitet',NOT EXISTS (SELECT 1 FROM private.creation_import_disposition WHERE import_id=pg_temp.tf_id('tr-h'))
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=pg_temp.tf_persona(9814))),
+  pg_temp.tr_enige('kun forberedt',-97807,'{}','{}') \g /dev/null
+CREATE FUNCTION pg_temp.tr_uden_profil(p_person bigint,p_nr integer) RETURNS bigint LANGUAGE sql AS $$
+  SELECT count(*) FROM jsonb_array_elements(public.red_slet_poster_uden_profil(p_person,public.red_slet_person_helt_preview(p_person)#>>'{poster_uden_profil,sum}',0)) x
+    WHERE (x->>'persona_id')::uuid=pg_temp.tf_persona(p_nr) AND (x->>'source_record_id')::uuid=pg_temp.tr_post(p_nr) AND NOT x ? 'naevnt'
+$$;
+SELECT pg_temp.ts_tjek('kun forberedt: posten står under dem uden profil',pg_temp.tr_uden_profil(-97807,9814)=1,pg_temp.tr_uden_profil(-97807,9814)::text),
+  pg_temp.ts_tjek('kun forberedt: uden et navn, der passer, er den ikke på kontrollisten',pg_temp.tr_grunde(-97807,9814)='',pg_temp.tr_grunde(-97807,9814)) \g /dev/null
+SAVEPOINT navn;
+SET LOCAL session_replication_role=replica;
+UPDATE public.person p SET visning_navn=x.navn FROM (SELECT min(navn) AS navn FROM private.bogtekst_personanavne(ARRAY[pg_temp.tf_persona(9814)])) x WHERE p.id=-97807;
+SET LOCAL session_replication_role=origin;
+SELECT pg_temp.ts_tjek('kun forberedt: passer navnet, er den på kontrollisten og kan vælges',pg_temp.tr_grunde(-97807,9814)='ubundet_person' AND pg_temp.tr_vaelg(-97807,9814)='OK',
+  concat_ws(' ',pg_temp.tr_grunde(-97807,9814),pg_temp.tr_vaelg(-97807,9814))) \g /dev/null
+ROLLBACK TO navn;
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.tr_ord('bog',h) AS tr_foer FROM tr_ordene \gset
+SELECT pg_temp.tr_slet_helt(-97807) \g /dev/null
+SELECT pg_temp.tr_fotografer('bog') \g /dev/null
+SELECT pg_temp.ts_tjek('kun forberedt: intet er dækket af sig selv',:'tr_foer'<>'{}' AND pg_temp.tr_ord('bog',h)=:'tr_foer'::jsonb AND NOT private.bogtekst_post_daekket(pg_temp.tr_post(9814)),
+  pg_temp.tr_ord('bog',h)::text) FROM tr_ordene \g /dev/null
+ROLLBACK;
+-- Kortet er skrevet, men fortrudt, før identiteten blev godkendt. Tilstanden laves her, for tillæggets skriver godkender begge dele i samme ombæring. Kortet er
+-- det eneste, der siger, hvem posten er om, og det er nok.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+INSERT INTO private.creation_import_godkendelse(import_id,koersel,s3_pakke_sha256,afgoerelse_sha256,s3_batch_ids,payload_sha256)
+  SELECT id,koersel,repeat('a',64),repeat('a',64),ARRAY[gen_random_uuid()],repeat('a',64) FROM private.creation_import WHERE id=pg_temp.tf_id('tr-h');
+INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+  SELECT i.id,i.koersel,'identitet',pg_temp.tr_noegle(k.nr),'{"grundlag":"kendt_person"}',k.person_id,repeat('a',64),'11000000-0000-0000-0000-00000000ca03'
+    FROM private.creation_import i JOIN tr_kort k ON k.imp='tr-h' WHERE i.id=pg_temp.tf_id('tr-h');
+UPDATE private.creation_import SET status='fortrudt' WHERE id=pg_temp.tf_id('tr-h');
+SET LOCAL session_replication_role=origin;
+SELECT pg_temp.ts_tjek('kortet er der, og ingen identitet er godkendt endnu',(SELECT count(*)=2 FROM private.creation_import_disposition WHERE import_id=pg_temp.tf_id('tr-h'))
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=pg_temp.tf_persona(9814))),
   pg_temp.tr_enige('fortrudt før godkendelsen',-97807,ARRAY[9814],'{}') \g /dev/null
 SELECT pg_temp.tr_slet_helt(-97807) \g /dev/null
 SELECT pg_temp.tr_fotografer('bog') \g /dev/null
@@ -5957,6 +5993,10 @@ INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vae
 SELECT pg_temp.ts_tjek('en almindelig imports identitetskort dækker intet',(SELECT count(*)=2 FROM private.creation_import_disposition WHERE person_id=-97802)
   AND (x-'kontrol')=:'tr_1'::jsonb-'kontrol' AND private.person_purge_laasemaengder(-97802)-'personas'=:'tr_2'::jsonb-'personas'
   AND private.bogtekst_laasemaengde(-97802,'{}','{}','[]')=:'tr_3'::jsonb,x::text),
+  -- Sletningen låser også den kildeperson, der ses efter, og præcis den: ikke den, et tillægs kort giver en anden.
+  pg_temp.ts_tjek('låsesættet har den frie kildeperson og ingen anden ny',NOT :'tr_2'::jsonb->'personas' @> to_jsonb(pg_temp.tf_persona(9805))
+    AND ARRAY(SELECT jsonb_array_elements_text(private.person_purge_laasemaengder(-97802)->'personas') ORDER BY 1)
+      =ARRAY(SELECT jsonb_array_elements_text(:'tr_2'::jsonb->'personas') UNION SELECT pg_temp.tf_persona(9805)::text ORDER BY 1),(private.person_purge_laasemaengder(-97802)->'personas')::text),
   pg_temp.ts_tjek('den frie post kan vælges, den andens kan ikke',pg_temp.tr_personaer(-97802)=jsonb_build_object('ACC-9802','egen',pg_temp.tr_noegle(9805),'spor') AND pg_temp.tr_grunde(-97802,9805)='tidligere_koblet'
   AND pg_temp.tr_grunde(-97802,9814)='anden_profil' AND pg_temp.tr_vaelg(-97802,9814)='BOGTEKST_BUNDET' AND pg_temp.tr_vaelg(-97802,9805)='OK',concat_ws(' ',pg_temp.tr_personaer(-97802),pg_temp.tr_grunde(-97802,9805),pg_temp.tr_grunde(-97802,9814),pg_temp.tr_vaelg(-97802,9805)))
   FROM (SELECT public.red_slet_person_helt_preview(-97802)->'bogtekst' AS x) q \g /dev/null

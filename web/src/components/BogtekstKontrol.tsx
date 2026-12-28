@@ -25,7 +25,7 @@ const FORKLARING: Record<string, string> = {
   tidligere_koblet: 'Personen har før været koblet til denne post, men koblingen er væk, fx fordi en import er fortrudt eller profilen er oprettet igen. Se, om teksten handler om personen.',
   stykke_i_andens_post: 'Personens eget stykke står også i en andens post, men posten er rettet eller ikke helt ens, så alt om personen dækkes ikke af sig selv her. Læs hele posten, og dæk det, der handler om personen.',
   anden_laesning: 'Siden i bogen er læst to gange. Personens stykke er kun fundet i den ene læsning, og den anden er ikke sammenlignet med den. Læs teksten her, og dæk det, der handler om personen.',
-  bygger_paa_stykket: 'En oplysning om en anden bygger kun på det stykke af teksten, der dækkes. Se, om den siger noget om personen.',
+  bygger_paa_stykket: 'En oplysning om en anden bygger helt eller delvis på det stykke af teksten, der dækkes. Se, om den siger noget om personen.',
   anden_profil: 'En person i listen ligner personen, men hører til en anden profil. Teksten om den person slettes gennem den profil.',
   overskrift: 'En overskrift nævner navnet. Det er ofte en stamfader eller en navnefælle.',
   overskrift_kopi: 'Et linjenavn, kuld eller en etiket har samme ordlyd som en overskrift, der dækkes.',
@@ -97,7 +97,7 @@ function daekValg(l: BogKontrol): Valg[] {
       ud.push({ id: 'felt', tekst: 'Dæk hele feltet', valg: { ...tom, fund: [{ tabel, pk, kolonne }] } });
     }
   }
-  if ((post || fri) && l.source_record_id) ud.push({ id: 'post', tekst: fri ? 'Dæk hele posten, også det om andre' : 'Dæk hele posten', valg: { ...tom, helePoster: [l.source_record_id] } });
+  if ((post || fri) && l.source_record_id) ud.push({ id: 'post', tekst: 'Dæk hele posten, også det om andre', valg: { ...tom, helePoster: [l.source_record_id] } });
   return ud;
 }
 
@@ -196,7 +196,7 @@ type Props = {
   hentPreview: (personId: string, valg: BogValg) => Promise<KildetekstPreview>;
   hentUddrag: (fund: BogFund[]) => Promise<BogUddrag[]>;
   hentUdenProfil: (personId: string, sum: string, fra: number) => Promise<PostUdenProfil[]>;
-  udfoer: ((valg: BogValg, staar: BogSvar[], previewSha256: string) => Promise<void>) | null;
+  udfoer: ((valg: BogValg, staar: BogSvar[], previewSha256: string) => Promise<boolean>) | null; // sand, når teksten er dækket
   onFejl: (e: unknown) => void;
   laast: boolean; fokus: number; // tæller dækninger: flytter fokus til listen, når en er gennemført
   ladStaa: ReadonlySet<string>; svar: (noegle: string, ladStaa: boolean) => void;
@@ -234,9 +234,9 @@ export function BogtekstAfsnit({ personId, bog, udenProfil, kildeNavn, hentPrevi
     annuller={() => setBekraeft(null)} daekOgsaa={(valg) => void seForhaandsvisning(bekraeft.noegle, laegTil(bekraeft.valg, valg))}
     udfoer={(besvarede) => {
       if (!bekraeft.preview || !udfoer) return;
-      // Står linjen uændret på kontrollisten bagefter, er den allerede set og besvaret.
-      for (const x of besvarede) svar(stabil(x.l), true);
-      void udfoer(bekraeft.valg, besvarede.map((x) => ({ staar: x.noegle })), bekraeft.preview.sha256);
+      // Står linjen uændret på kontrollisten bagefter, er den allerede set og besvaret. Er intet dækket, er heller intet besvaret.
+      void udfoer(bekraeft.valg, besvarede.map((x) => ({ staar: x.noegle })), bekraeft.preview.sha256)
+        .then((daekket) => { if (daekket) for (const x of besvarede) svar(stabil(x.l), true); });
     }} />;
 
   return <section aria-labelledby="bogtekst-titel">
@@ -347,9 +347,9 @@ function UdenProfilAfsnit({ personId, u, kildeNavn, hentUddrag, hentPoster, onFe
         {aaben === noegle && bekraeft}
       </li>;
     })}</ol>
-    {liste.length === 0 && !set && <p>Åbn listen, før du sætter krydset.</p>}
-    {liste.length > 0 && tekster.length < u.antal && <p>Du har set teksten i {tusinder(tekster.length)} af {tusinder(u.antal)} poster.</p>}
-    <label style={{ display: 'block' }}><input type="checkbox" checked={set} disabled={laast || (!set && tekster.length === 0)} onChange={(e) => saet(e.target.checked)} /> Jeg har taget stilling til posterne uden profil</label>
+    {liste.length === 0 && !set && <p>Åbn listen, og vis teksten i alle posterne, før du sætter krydset.</p>}
+    {liste.length > 0 && tekster.length < u.antal && <p>Du har set teksten i {tusinder(tekster.length)} af {tusinder(u.antal)} poster.{!set && ' Krydset kan sættes, når du har set dem alle.'}</p>}
+    <label style={{ display: 'block' }}><input type="checkbox" checked={set} disabled={laast || (!set && tekster.length < u.antal)} onChange={(e) => saet(e.target.checked)} /> Jeg har taget stilling til posterne uden profil</label>
   </section>;
 }
 
