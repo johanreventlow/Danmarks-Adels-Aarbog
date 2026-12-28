@@ -479,6 +479,22 @@ test_that("pakken prøves, før programmet forbinder", {
   expect_length(tt_pakke(mode = "dry-run", autoriseret = FALSE)$manifester, 3L)
 })
 
+tt_begge("målets fejl: kun navnet på en af de seks lister vises, aldrig serverens ord efter det eller i stedet for det", {
+  for (t in list(list("personer: findes ikke: Ottilia", "STOP TILLAEG_MAAL_UGYLDIG: personer: fejlens tekst"), list("Ottilia: findes ikke: 1712", "STOP TILLAEG_MAAL_UGYLDIG: fejlens tekst"),
+                 list("Ottilia Opdigtsen", "STOP TILLAEG_MAAL_UGYLDIG: fejlens tekst"))) {
+    p <- tt_program(function() tt_kast(paste0("ERROR:  TILLAEG_MAAL_UGYLDIG\nDETAIL:  ", t[[1L]])))
+    expect_true(startsWith(p$ud, t[[2L]]), info = p$ud); expect_no_match(tt_uden_sti(p$ud), "Ottilia|1712|findes"); expect_match(p$gemt, t[[1L]], fixed = TRUE)
+  }
+})
+
+test_that("fejlfilen skrives kun, når ingen andre kan læse den", {
+  # På et drev uden rettigheder bliver filen ikke 600, uanset hvad der bedes om. Så må teksten ikke skrives.
+  mappe <- tempfile("fejl-"); dir.create(mappe)
+  program <- tillaeg_gem_fejl; environment(program) <- list2env(list(file.create = function(sti) { ok <- base::file.create(sti); Sys.chmod(sti, "644", use_umask = FALSE); ok }), parent = environment(tillaeg_gem_fejl))
+  expect_null(program(tt_navn, mappe)); expect_length(unlist(lapply(list.files(mappe, full.names = TRUE), readLines)), 0L)
+  sti <- tillaeg_gem_fejl(tt_navn, mappe); expect_identical(as.character(file.info(sti)$mode), "600"); expect_identical(readLines(sti), tt_navn)
+})
+
 tt_e <- "tillaeg:faktum:613c6e99-4339-4081-9e4b-0da194e02b3a"
 tt_raise <- "\nCONTEXT:  PL/pgSQL function red_apply_reimport_tillaeg(uuid,text,jsonb) line 40 at RAISE"
 # Hvert tilfælde er {serverens tekst, udskriftens begyndelse med »stat« for SQLSTATE i de to former, om der skal ligge en fil}.

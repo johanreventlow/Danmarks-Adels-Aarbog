@@ -376,6 +376,44 @@ def test_tillaeg_manifest_en_fortrydelse_kraever_kun_det_den_bruger():
     assert _kode(ark, {**data, "forslag": data["forslag"][:5]}, "fortryd").kode == "TILLAEG_FORSLAG_FREMMED"
 
 
+@pytest.mark.parametrize("fil,sti,vaerdi,kode", [
+    (0, ("dispositioner", 0, "noegle"), f"{_n(10)}#Ottilia", "TILLAEG_ARK_UGYLDIGT"),         # summen efter #
+    (0, ("dispositioner", 0, "noegle"), f"{_n(10)}#" + "A" * 64, "TILLAEG_ARK_UGYLDIGT"),
+    (0, ("fakta", 0, "person_id"), True, "TILLAEG_ARK_UGYLDIGT"),                             # sandt og falsk er tal i Python, men ikke i basen
+    (0, ("vielser", 0, "sted_id"), False, "TILLAEG_ARK_UGYLDIGT"),
+    (0, ("fakta", 0, "person_id"), 2**63, "TILLAEG_ARK_UGYLDIGT"),                            # uden for en bigint
+    (0, ("fakta", 0, "person_id"), -2**63 - 1, "TILLAEG_ARK_UGYLDIGT"),
+    (1, ("forslag", 0, "persona_id"), "Ottilia", "TILLAEG_FORSLAG_UGYLDIGE"),
+    (1, ("forslag", 0, "person_id"), "Ottilia", "TILLAEG_FORSLAG_UGYLDIGE"),
+    (1, ("forslag", 0, "person_id"), True, "TILLAEG_FORSLAG_UGYLDIGE"),
+])
+def test_tillaeg_manifest_formen_paa_hvert_felt_for_sig(fil, sti, vaerdi, kode):
+    saet = _saet()
+    _giv(saet[fil], sti, vaerdi)
+    f = _kode(*saet)
+    assert f.kode == kode and "Ottilia" not in str(f)
+
+
+def test_tillaeg_manifest_et_id_maa_vaere_bigints_yderste():
+    ark, data = _saet()
+    for i in (2**63 - 1, -2**63):
+        ark["maal"]["godser"] = [i]
+        assert _byg(ark, data)[1]["maal"]["godser"] == [i]
+    ark["maal"]["godser"] = [2**63]
+    assert _kode(ark, data).kode == "TILLAEG_ARK_UGYLDIGT"
+
+
+def test_tillaeg_manifest_hoejst_400_elementer_i_hvert():
+    # Tallet er målt (se programmet); med 801 erhverv på én person skal de deles i tre.
+    ark, data = _saet()
+    nye = [_f(i, "person.occupation", "kvastbinder") for i in range(1001, 1802)]
+    data["forslag"] += nye
+    ark["fakta"] += [_faktum(i, -1) for i in range(1001, 1802)]
+    ark["maal"]["fortolkninger"] += [f["noegle"] for f in nye]
+    antal = [len(m["operations"]) for m in _byg(ark, data)[0]]
+    assert max(antal) == 400 and antal == [400, 400, 13, 400, 400, 10, 1]
+
+
 def test_tillaeg_manifest_en_import_uden_profiler_stopper(tmp_path, capsys):
     for formaal in ("udgiv", "fortryd"):
         ark, data = _saet()
