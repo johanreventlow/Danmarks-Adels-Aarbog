@@ -83,7 +83,7 @@ tillaeg_ren_detalje <- function(kode, detalje) {
 # Kan forbindelsen bruges igen? Ja efter serverens egen ERROR og programmets egne stop: den er åben, og et ROLLBACK virker. Alt andet regnes for tabt, for
 # RPostgres åbner tavst en ny forbindelse uden transaktion ved næste kald.
 tillaeg_tabt <- function(betingelse) !inherits(betingelse, "tillaeg_stop") && !grepl("(^|: *)ERROR: ", conditionMessage(betingelse)[[1L]]) &&
-  !grepl(paste0(tillaeg_kode_re, "$"), conditionMessage(betingelse)[[1L]])
+  !grepl(paste0(tillaeg_kode_re, "(?=$|:|\\s)"), conditionMessage(betingelse)[[1L]], perl = TRUE)
 
 # Teksten gemmes i en ny fil, som kun ejeren kan læse fra første byte. Returnerer stien eller NULL.
 tillaeg_gem_fejl <- function(tekst, mappe) tryCatch({

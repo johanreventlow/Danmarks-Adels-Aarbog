@@ -173,6 +173,7 @@ test_that("laas_nye_forsoeg: optaget hele vejen stopper efter tre forsøg med ko
 test_that("laas_nye_forsoeg: ændret grundlag og en optaget lås i et senere trin giver intet nyt forsøg", {
   tilfaelde <- list(list("tillaeg_laas", "ERROR:  TILLAEG_GRUNDLAG_AENDRET\nDETAIL:  fact, conclusion", "TILLAEG_GRUNDLAG_AENDRET"),
     list("tillaeg_samlet", "ERROR:  TILLAEG_LAAS_OPTAGET\nDETAIL:  P7", "TILLAEG_LAAS_OPTAGET"),
+    list("finalize_import_batch", "REIMPORT_BATCH_RESULT_INVALID: kvitteringen", "REIMPORT_BATCH_RESULT_INVALID"),
     list("import_activate", "ERROR:  canceling statement due to lock timeout", "TILLAEG_UKENDT_FEJL"),
     list("tillaeg_laas", "ERROR:  canceling statement due to lock timeout", "TILLAEG_UKENDT_FEJL"))
   for (t in tilfaelde) {
