@@ -25,12 +25,15 @@ tt_navn <- "Ottilia Opdigtsen"
 tt_batch <- "33333333-3333-4333-8333-333333333333"
 tt_auth <- "22222222-2222-4222-8222-222222222222"
 
-tt_manifest <- function(klasse, elementer, profil = "proeve-a") {
+# En overgang bærer den status, importen skal have før den.
+tt_foer <- list(import_activate = "skrevet", import_hide = "publiceret", import_reverse = "skjult igen")
+tt_manifest <- function(klasse, elementer, profil = "proeve-a", status_foer = tt_foer[[klasse]]) {
   m <- list(source = list(id = 17L, profile_id = profil, profile_sha256 = tt_hex("b")),
     expected_counts = c(list(source_evidence = 0L, person_creates = 0L, canonical_delta = 0L), stats::setNames(list(length(elementer)), klasse)),
     operations = lapply(elementer, function(e) {
       o <- list(element_id = e, dependency_class = klasse, element_key = paste0(klasse, ":", digest::digest(e, algo = "sha256", serialize = FALSE)))
       if (startsWith(e, "tillaeg:godkendelse:")) o <- c(o, list(ark_sha256 = tt_ark, tilstand_sha256 = tt_hex("f")))
+      if (!is.null(status_foer)) o$status_foer <- status_foer
       o
     }), import = list(id = tt_import, package_sha256 = tt_hex("9")))
   m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
@@ -209,7 +212,7 @@ tt_begge("forbindelse_afbrudt: status læses på en ny forbindelse, og den gamle
     expect_identical(svar$status, "publiceret", info = sted[[1L]])
     foerste <- base$kald(1L); expect_identical(foerste[(match(sted[[1L]], foerste) + 1L):length(foerste)], "luk", info = sted[[1L]])
     expect_identical(base$kald(2L), c("connect", "tillaeg_aktoer", "tillaeg_status", "luk"))
-    for (s in list(list(status = "skrevet", ark_sha256 = tt_ark), list(status = "publiceret", ark_sha256 = tt_hex("0")), list(status = "delvist skrevet"))) {
+    for (s in list(list(status = "forberedt"), list(status = "delvist skrevet", ark_sha256 = tt_ark))) {
       base <- tt_base(fejl, status = s)
       p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
       expect_match(p$ud, "^STOP TILLAEG_FORBINDELSE_AFBRUDT: intet er skrevet: SQLSTATE 57P01: ")
@@ -236,7 +239,7 @@ tt_begge("en prøvekørsel kan aldrig have gemt noget og slår ingen status op",
 
 tt_begge("tidsgraense: serverens afbrydelse får sin egen kode, og grænsen sættes i hvert forsøg", {
   base <- tt_base(list(list(kald = "tillaeg_laas", tekst = tt_optaget), list(kald = "tillaeg_tael", nr = 3L, forbindelse = 2L,
-    tekst = "Failed to fetch row : FATAL:  terminating connection due to transaction timeout")), status = list(status = "skrevet"))
+    tekst = "Failed to fetch row : FATAL:  terminating connection due to transaction timeout")), status = list(status = "delvist skrevet"))
   p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
   expect_match(p$ud, "^STOP TILLAEG_TIDSGRAENSE: intet er skrevet: SQLSTATE 25P04: ")
   start <- Filter(function(l) l$kald == "tillaeg_start", base$log())
@@ -249,7 +252,7 @@ tt_afbryd <- function(...) stop(structure(class = c("interrupt", "condition"), l
 tt_linje <- function(base, mode = "apply", pakke = tt_faelles) tt_program(function() koer_tillaeg(pakke, mode, base$ny, tt_sql, base$skriv, base$sov))
 test_that("tastaturets afbrydelse: én linje med en kode, uanset hvor den rammer, og aldrig »intet er skrevet«, når det ikke vides", {
   # Midt i transaktionen: forbindelsen lukkes, og status læses.
-  base <- tt_base(svar = list(tillaeg_afslut = tt_afbryd), status = list(status = "skrevet")); p <- tt_linje(base)
+  base <- tt_base(svar = list(tillaeg_afslut = tt_afbryd), status = list(status = "delvist skrevet")); p <- tt_linje(base)
   expect_match(p$ud, "^STOP TILLAEG_AFBRUDT: intet er skrevet: programmet blev afbrudt"); expect_length(p$filer, 0L); expect_identical(p$kode, 1L)
   expect_identical(utils::tail(base$kald(1L), 1L), "luk"); expect_true("tillaeg_status" %in% base$kald(2L))
   # Var COMMIT nået frem, er tillægget udgivet.
@@ -340,10 +343,36 @@ tt_begge("en gemt fortrydelse, hvis svar gik tabt, meldes som gemt, uanset hvilk
   for (ark in c(tt_ark, tt_hex("0"))) expect_identical(tt_koer(tt_base(brud, status = list(status = "fortrudt", ark_sha256 = ark)), tt_pakke(formaal = "fortryd"))$status, "fortrudt")
   # Uden et ark (importen blev aldrig godkendt) afgør status også.
   expect_identical(tt_koer(tt_base(brud, status = list(status = "fortrudt")), tt_pakke(formaal = "fortryd"))$status, "fortrudt")
-  for (status in c("publiceret", "skjult igen")) {
-    svar <- tt_koer(tt_base(brud, status = list(status = status, ark_sha256 = tt_ark)), tt_pakke(formaal = "fortryd"))
-    expect_identical(tt_kode(svar), "TILLAEG_FORBINDELSE_AFBRUDT"); expect_identical(svar$detalje, "intet er skrevet")
+  svar <- tt_koer(tt_base(brud, status = list(status = "publiceret", ark_sha256 = tt_ark)), tt_pakke(formaal = "fortryd"))
+  expect_identical(tt_kode(svar), "TILLAEG_FORBINDELSE_AFBRUDT"); expect_identical(svar$detalje, "intet er skrevet")
+})
+
+# Statusserne i schema.sql (creation_import_status_check).
+tt_statusser <- c("forberedt", "delvist skrevet", "skrevet", "publiceret", "skjult igen", "fortrudt")
+tt_begge("»intet er skrevet« siges kun, når importen stadig har den status, den skal have før kørslen", {
+  brud <- list(list(kald = "commit", tekst = tt_fatal))
+  kun_tilbage <- function(foer) tt_pakke(formaal = "fortryd", manifester = list(tt_manifest("import_reverse", "import-reverse:proeve", status_foer = foer)))
+  tilfaelde <- c(list(list(tt_faelles, "publiceret", c("forberedt", "delvist skrevet")), list(tt_pakke(formaal = "fortryd"), "fortrudt", "publiceret")),
+    lapply(c("delvist skrevet", "skrevet", "skjult igen"), function(foer) list(kun_tilbage(foer), "fortrudt", foer)))
+  for (t in tilfaelde) for (status in c(tt_statusser, "helt ny")) {
+    svar <- tt_koer(tt_base(brud, status = list(status = status, ark_sha256 = tt_ark)), t[[1L]])
+    ventet <- if (status == t[[2L]]) t[[2L]] else if (status %in% t[[3L]]) "TILLAEG_FORBINDELSE_AFBRUDT" else "TILLAEG_STATUS_UKENDT"
+    expect_identical(tt_kode(svar), ventet, info = paste(t[[1L]]$formaal, status))
+    if (inherits(svar, "condition")) expect_identical(svar$detalje == "intet er skrevet", status %in% t[[3L]])
   }
+  # Udgivet med et andet ark, genåbnet til en ny kørsel, eller et svar uden status: ingen af dem siger, hvad der blev af denne kørsel.
+  for (s in list(list(status = "publiceret", ark_sha256 = tt_hex("0")), list(status = "publiceret"), list(status = "forberedt", koersel = 2L), list(ark_sha256 = tt_ark)))
+    expect_identical(tt_kode(tt_koer(tt_base(brud, status = s))), "TILLAEG_STATUS_UKENDT", info = s$status)
+  # Den samme kørsel, som pakken er bygget til.
+  koersel <- function(nr) { p <- tt_faelles; p$manifester[[1L]]$koersel <- nr; p }
+  expect_identical(tt_kode(tt_koer(tt_base(brud, status = list(status = "forberedt", koersel = 2L)), koersel(2L))), "TILLAEG_FORBINDELSE_AFBRUDT")
+  expect_identical(tt_kode(tt_koer(tt_base(brud, status = list(status = "forberedt", koersel = 3L)), koersel(2L))), "TILLAEG_STATUS_UKENDT")
+})
+
+test_that("statusserne er dem, schema.sql tillader", {
+  sql <- paste(readLines(file.path(tt_mappe, "../../../../schema.sql"), encoding = "UTF-8"), collapse = "\n")
+  liste <- regmatches(sql, regexpr("creation_import_status_check\\s+CHECK \\(status IN \\([^)]*\\)", sql))
+  expect_setequal(gsub("'", "", regmatches(liste, gregexpr("'[^']+'", liste))[[1L]]), tt_statusser)
 })
 
 # En tælling, hvor `efter` lægges til det, der ses efter skrivningen.
@@ -589,7 +618,7 @@ test_that("koderne: listen er præcis koderne i schema.sql og programmet, og hve
 
 tt_begge("rammer ROLLBACK ikke den gamle forbindelse, var den tabt: status slås op, og serverens egen kode bliver stående", {
   fejl <- list(list(kald = "commit", tekst = "Failed to fetch row : ERROR:  TILLAEG_FAKTUM_MAAL"), list(kald = "rollback", tekst = "TILLAEG_FORBINDELSE_SKIFTET"))
-  base <- tt_base(fejl, status = list(status = "skrevet")); svar <- tt_koer(base)
+  base <- tt_base(fejl, status = list(status = "delvist skrevet")); svar <- tt_koer(base)
   expect_identical(tt_kode(svar), "TILLAEG_FAKTUM_MAAL"); expect_identical(svar$detalje, "intet er skrevet")
   expect_identical(utils::tail(base$kald(1L), 3L), c("commit", "rollback", "luk")); expect_identical(base$kald(2L), c("connect", "tillaeg_aktoer", "tillaeg_status", "luk"))
   expect_identical(tt_koer(tt_base(fejl))$status, "publiceret")

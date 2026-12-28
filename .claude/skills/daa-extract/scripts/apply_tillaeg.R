@@ -15,6 +15,8 @@ tillaeg_laasetrin <- c("P0", "P1", "P1a", "P1b", "P2", "P3", "P4", "P6", "P7", "
 tillaeg_taellinger <- c("personer", "fakta", "paastande", "konklusioner", "citationer", "familier", "medlemsraekker", "billeder", "person_fakta",
                         "familie_kilder", "kreds", "slaegt_familier")
 tillaeg_maks_oplysninger <- 800L
+# Serveren tager kun imod et tillægs batche, når importen har en af disse (private.begin_import_kerne).
+tillaeg_startstatus <- c("forberedt", "delvist skrevet")
 tillaeg_slutstatus <- c(udgiv = "publiceret", fortryd = "fortrudt")
 
 tillaeg_forklaring <- c(
@@ -308,7 +310,12 @@ tillaeg_efter_brud <- function(pakke, gateway, ventetid) tryCatch({
   svar <- jsonlite::fromJSON(gateway$call("tillaeg_status", pakke$import_id, pakke$profiler, ventetid), simplifyVector = FALSE)
   gateway$call("luk")
   # En udgivelse skal være dette arks. En fortrydelse gælder importen, uanset hvilket ark pakken er lavet af, så dér afgør status alene.
-  if (identical(svar$status, tillaeg_slutstatus[[pakke$formaal]]) && (pakke$formaal == "fortryd" || identical(svar$ark_sha256, pakke$ark_sha256))) "udført" else "intet"
+  if (identical(svar$status, tillaeg_slutstatus[[pakke$formaal]]) && (pakke$formaal == "fortryd" || identical(svar$ark_sha256, pakke$ark_sha256))) return("udført")
+  # Kun den status, importen skal have før kørslen, viser, at intet blev skrevet. En udgivelse gælder én kørsel af importen; er den genåbnet siden, siger status intet.
+  # En fortrydelses første manifest bærer selv sin status før, og serveren kræver, at den passer.
+  foerste <- pakke$manifester[[1L]]
+  foer <- if (pakke$formaal == "udgiv") tillaeg_startstatus else foerste$operations[[1L]]$status_foer
+  if (isTRUE(svar$status %in% foer) && (pakke$formaal == "fortryd" || identical(as.integer(svar$koersel), as.integer(foerste$koersel)))) "intet" else "ukendt"
 }, error = function(e) "ukendt")
 
 koer_tillaeg <- function(pakke, mode, ny_gateway, sql, skriv = function(...) cat(..., "\n", sep = ""), sov = Sys.sleep, forsoeg = 3L, pause = 5, tidsgraense_ms = 60000L) {

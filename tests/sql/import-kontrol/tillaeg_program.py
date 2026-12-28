@@ -229,6 +229,19 @@ def proeve_forbindelse_afbrudt():
     with p.proxy([{"naar": "^COMMIT$", "handling": "luk_doeren"}]) as x:
         kode, ud = p.koer(klar, "--apply", vaert=str(x.mappe))
     kraev(kode == 1 and "STOP TILLAEG_STATUS_UKENDT" in ud and "intet er skrevet" not in ud, ud)
+    # Fortrydelsen: brydes den før COMMIT, er importen stadig udgivet, og det beviser, at intet blev skrevet. Forsvinder kun svaret, er den fortrudt.
+    p = Proeve()
+    kode, ud = p.koer(p.autoriser(p.pakke()), "--apply")
+    kraev(kode == 0, ud)
+    kode, ud = p.koer(p.pakke("fortryd"), "--dry-run", "--fortryd")
+    klar, foer = p.autoriser(p.pakke("fortryd"), json_svar(ud)["fortryd_preview_sha256"]), aftryk()
+    for handling, svar in (("draeb_foer", (1, "publiceret")), ("tab_svar", (0, "fortrudt"))):
+        with p.proxy([{"naar": "^COMMIT$", "handling": handling}]) as x:
+            kode, ud = p.koer(klar, "--apply", "--fortryd", vaert=str(x.mappe))
+        kraev((kode, p.status()["status"]) == svar, f"{handling}: {ud}")
+        if kode:
+            kraev("STOP TILLAEG_FORBINDELSE_AFBRUDT: intet er skrevet" in ud and forskel(foer, aftryk()) == [], ud)
+        print(f"  fortrydelse, {handling}: {svar[1]}")
 
 
 def proeve_tidsgraense():
