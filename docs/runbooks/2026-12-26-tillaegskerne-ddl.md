@@ -52,6 +52,7 @@ Bagefter:
 
 | Kode | Hvad er sket | Hvad gør du |
 |---|---|---|
+| `TILLAEG_TESTFLAG` | En variabel, der kun hører til de lokale prøver, er sat i din terminal; linjen siger hvilken. Intet er kørt | Skriv `unset <variablen>`, og kør igen |
 | `TILLAEG_INGEN_FRISK_KOPI` | Kopien mangler, er for gammel, eller der er gemt noget siden. Intet er ændret | Tag en ny kopi, og kør igen |
 | `TILLAEG_STATUS_FOER_FORGAENGER` | Blokken `vielse-tekst` er ikke i databasen. Intet er ændret | Læg den på først ([runbook](2026-12-26-vielse-tekst-ddl.md)) |
 | `TILLAEG_STATUS_FOER_FINDES` | Funktionerne ligger der allerede | Kør `--efter` |
@@ -313,6 +314,9 @@ skrives om. Gør det på PR'ens gren, i denne rækkefølge:
    (`docs/evidensbaseret-genimport/praesenslister-forundersoegelse/bogtekst/README.md`), hvis en ændring læser bogens tekst.
 7. **Kør importprogrammet på en base, der er opgraderet fra prods SQL,** og ikke kun på en frisk. CI gør det ikke. Opgraderingstesten gemmer basen `<præfiks>_p`:
    `TILLAEG_PROGRAM_SKABELON=<præfiks>_p bash tests/sql/test-tillaeg-program.sh <nyt præfiks>`.
+   **Tidskravene:** er maskinen optaget af andet, kan prøverne køres med `TILLAEG_TID_FAKTOR=3`, som ganger kravene. Så er alt andet end farten vist. De rigtige krav
+   skal være vist mindst én gang uden faktoren på en maskine i ro. `koer-blok.zsh` nægter at køre med den (`TILLAEG_TESTFLAG`), så generalprøven og udrulningen
+   altid har de rigtige grænser.
 8. Commit, og få projektejerens ja til det **nye** commit.
 
 **Særligt for 991**, som ændrer, hvem en gæst må se: en person, der er død for nylig, er ikke nulevende, men er skjult. Tillæggets regnskab over, hvad gæsten skal kunne se
