@@ -2,6 +2,12 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## FORESLÅET: dødskors ved uddøde slægters navn (projektejerens ønske, 2026-12-28)
+
+- **Revenfeld, Walstorp og Muggele får et dødskors (†) efter navnet i overskriften på slægtens forside,** på web og mobil. Ikke i menuer, stamtræ eller ved personer.
+- **De tre står på en liste i koden** (`erUddoed` i `packages/core`). Reglen fra 25/12 gælder stadig: `historical` betyder ikke uddød, og korset sættes aldrig ud fra status.
+- **Fravalgt nu:** en oplysning i databasen med kilde. Den er rigtigere på sigt, men kræver en databaseændring for tre slægter. Tages op, når flere uddøde slægter kommer til.
+
 ## BESLUTTET: ét samlet ja til en bogs import i prod (projektejeren, 2026-12-27)
 
 - `bogstart.py prod importer` kører de otte trin til og med `familier` efter ét ja ved terminalen, også `kandidater`, hvorefter databaseændringen `klassisk-import` ikke kan
@@ -295,7 +301,7 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 > Projektejeren: »Slægterne ser ud til at blive oprettet som linjer under slægten reventlow i stedet for egne slægter.«
 
 - **Synlig for alle:** status `active` eller `historical`. **Kun for redaktører, mærket »Ikke udgivet«:** `inactive`. Enhver anden status vises for ingen.
-  Bardenfleth og Ahlefeldt kræver derfor ikke ny kode for at få egne sider. `historical` betyder ikke, at slægten er uddød, og siden siger det aldrig.
+  Bardenfleth og Ahlefeldt kræver derfor ikke ny kode for at få egne sider. `historical` betyder ikke, at slægten er uddød, og siden siger det aldrig. (Ændret 28/12: tre navngivne slægter får et dødskors, men ikke ud fra status.)
 - **Reventlow står stadig i koden**, så siden kan tegnes, før listen er hentet. En tom liste eller en liste uden Reventlow er en fejl: så vises kun Reventlow, med »Prøv igen«.
 - **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
 - **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden

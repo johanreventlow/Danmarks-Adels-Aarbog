@@ -12,7 +12,7 @@
 //   uden dem er der intet forslag, og stamfædrene står allerede under linjerne.
 // - Feedet viser slægtens egne personer, når der er flere slægter (feedModel: kunModellensPersoner).
 import { useEffect, useId, useMemo, useState, type ComponentProps } from 'react';
-import { groupBlocks, indledningKilde, parseNarrativ } from '@daa/core';
+import { erUddoed, groupBlocks, indledningKilde, parseNarrativ } from '@daa/core';
 import { T } from '../theme';
 import type { FeedPinInput } from '@daa/feed';
 import type { AboutSection } from '../data/public';
@@ -103,7 +103,10 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
         )}
         <div style={{ flex: '1 1 480px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p style={etiket}>Slægt i Danmarks Adels Aarbog</p>
-          <h1 id="slaegt-titel" style={{ margin: 0, fontFamily: T.serif, fontSize: 'clamp(40px, 7vw, 64px)', lineHeight: 1, fontWeight: 500, color: T.ink }}>{slaegt.navn}</h1>
+          <h1 id="slaegt-titel" style={{ margin: 0, fontFamily: T.serif, fontSize: 'clamp(40px, 7vw, 64px)', lineHeight: 1, fontWeight: 500, color: T.ink }}>
+            {slaegt.navn}
+            {erUddoed(slaegt.slug) && <> <span role="img" aria-label="uddød slægt" title="Uddød slægt" style={{ fontSize: '.6em', color: T.inkMuted, verticalAlign: '.25em' }}>†</span></>}
+          </h1>
           {slaegt.ikkeUdgivet && <span><IkkeUdgivet /></span>}
           <span aria-hidden="true" style={{ display: 'block', width: 44, height: 1.5, background: T.gold }} />
           {/* Linjen har sin plads, før tallene kendes. */}

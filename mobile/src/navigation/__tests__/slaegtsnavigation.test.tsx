@@ -2767,6 +2767,15 @@ describe('flere slægter (opdigtede)', () => {
     expect(view.getByText('1 person')).toBeOnTheScreen(); // ingen linjer tælles
   }, 30_000);
 
+  test('en uddød slægt får et dødskors ved navnet på sin egen side, og kun den', async () => {
+    saet('historical', 'medlem');
+    useStore.setState({ slaegter: useStore.getState().slaegter.map((s) => (s.slug === 'ask' ? { ...s, slug: 'revenfeld', navn: 'Revenfeld' } : s)) });
+    const view = await vis('/slaegt/revenfeld');
+    expect(view.getByRole('header', { name: 'Revenfeld, uddød slægt' })).toHaveTextContent('Revenfeld †');
+    await act(async () => router.push('/slaegt/reventlow'));
+    expect(view.getByRole('header', { name: 'Reventlow' })).toHaveTextContent('Reventlow');
+  }, 30_000);
+
   test('udgivet: Aarbogen starter hos slægtens egen stamfader og skifter med slægten', async () => {
     saet('historical', 'medlem');
     const view = await vis('/slaegt/ask/stamtrae');

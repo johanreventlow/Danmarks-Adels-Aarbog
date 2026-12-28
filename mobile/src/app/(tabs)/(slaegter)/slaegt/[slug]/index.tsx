@@ -1,3 +1,4 @@
+import { erUddoed } from '@daa/core';
 import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -92,7 +93,9 @@ export default function SlaegtensSide() {
           <Kicker color={Colors.goldInk} style={styles.kicker}>
             SLÆGT{slug === STANDARD_SLAEGT ? ' · DAA 2018-20' : ''}
           </Kicker>
-          <Serif accessibilityRole="header" size={Type.displayXl.fontSize}>{slaegt.navn}</Serif>
+          <Serif accessibilityRole="header" accessibilityLabel={erUddoed(slug) ? `${slaegt.navn}, uddød slægt` : undefined} size={Type.displayXl.fontSize}>
+            {slaegt.navn}{erUddoed(slug) && <Serif size={Type.displayXl.fontSize * 0.6} color={Colors.inkMuted}> †</Serif>}
+          </Serif>
           {slaegt.ikkeUdgivet && <IkkeUdgivet />}
           {model && <Mono>{personer} {personer === 1 ? 'person' : 'personer'}{linjer > 0 || slaegter.length === 1 ? ` · ${linjer} ${linjer === 1 ? 'linje' : 'linjer'}` : ''}</Mono>}
         </View>
