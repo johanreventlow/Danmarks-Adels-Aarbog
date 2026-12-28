@@ -159,10 +159,18 @@ class Sag:
                 self._udelad(n, "person_ukendt")
             elif self.hoved[o["person"]] != o["liste"]:
                 self._anden_omtale(n, o)
+            elif self._dobbelt(n, o):
+                self._udelad(n, "samme_som_andet_forslag")
             elif o["c"].get("dato"):
                 self._dato(n, o)
             else:
                 self._tekst(n, o)
+
+    def _dobbelt(self, n: str, o: dict) -> bool:
+        """Samme oplysning én gang til i personens egen post, eller et navn eller en dato mere: af dem kan en person kun få ét nyt faktum."""
+        flere = self.visning["faktatyper"][o["f"]["praedikat"]] in self.visning["flere_fakta"]
+        return any(x["liste"] == o["liste"] and x["f"]["praedikat"] == o["f"]["praedikat"] and (not flere or _fold(x["f"]["value"]) == _fold(o["f"]["value"]))
+                   for m, x in self.oplysning.items() if m < n)
 
     def _anden_omtale(self, n: str, o: dict) -> None:
         """Personen har også sin egen post.  Basen kobler kun én omtale pr. person, så det, der kun står her, bliver i bogens tekst."""
@@ -259,7 +267,8 @@ class Sag:
                 strid = d and gammel[0]["date_min"] and gammel[0]["date_max"] and (d["date_max"] < gammel[0]["date_min"] or d["date_min"] > gammel[0]["date_max"])
                 self._udelad(n, "findes_i_forvejen", "bogens dato er en anden end vores; ret den i Redaktion, hvis bogen har ret" if strid else None)
             elif len(direkte) != 1 or len(direkte[0]["partnere"]) != 2:
-                self._udelad(n, "ingen_familie_med_begge", "ægteskabet står på en dublet; saml det i Redaktion først" if fælles and not direkte else None)
+                self._udelad(n, "ingen_familie_med_begge", "ægteskabet står på en dublet; saml det i Redaktion først" if fælles and not direkte
+                             else "vi har de to som par mere end én gang" if len(direkte) > 1 else None)
             elif o["c"]["dato"] is None and o["sted_id"] is None:
                 self._udelad(n, "ingen_dato_eller_sted")
             elif direkte[0]["family_id"] in taget:
@@ -366,8 +375,10 @@ class _Html:
         p = self.s.person[o["person"]]
         if k["slags"] == "titel":
             nu = f"Siden viser nu titlen »{escape(p['titel'])}«." if p["titel"] else "Siden viser ingen titel nu."
+            flere = sum(x["slags"] == "titel" and self.s.oplysning[x["noegle"]]["person"] == o["person"] for x in self.s.kort.values()) > 1
             krop = (f"<h3>Skal »{escape(vaerdi)}« stå som titel for {_hvem(p)}?</h3><p>{nu}</p>{hele}"
-                    f"<p>Siger du ja, bliver »{escape(vaerdi)}« den titel, læserne ser øverst. De titler, vi har, bliver stående under.</p>"
+                    f"<p>Siger du ja, bliver »{escape(vaerdi)}« den titel, læserne ser øverst. De titler, vi har, bliver stående under."
+                    + (" Bogen giver flere titler; siger du ja til flere, viser siden kun én af dem øverst." if flere else "") + "</p>"
                     + self.valg(k, f"Ja, vis »{vaerdi}« øverst", "Nej, skriv ikke titlen"))
         elif k["slags"] == "dato":
             hvad = _EN[o["f"]["praedikat"]]
@@ -382,7 +393,7 @@ class _Html:
         return f'<section class="kort" data-kort="{escape(k["id"])}">{krop}</section>'
 
     def sted(self, o: dict) -> str:
-        if not o.get("sted"):
+        if not o.get("sted") or o["sted"] == "sst.":
             return ""
         return f"Stedet »{escape(o['sted'])}« kommer med." if o["sted_id"] is not None else f"Stedet »{escape(o['sted'])}« skrives ikke, for vi har det ikke som netop ét sted."
 

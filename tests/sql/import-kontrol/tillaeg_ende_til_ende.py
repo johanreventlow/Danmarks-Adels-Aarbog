@@ -240,6 +240,44 @@ def arkfiler() -> list:
     return [fil("plan.json"), "--profiler", fil("profiler.json"), "--forslag", fil("forslag-ark.json"), "--visning", fil("visning.json"), "--personer", fil("personer.json")]
 
 
+def proev_fejl(imp: str) -> None:
+    """Et ark, der er rettet, efter at mennesket svarede, eller en base, der er ændret siden: programmet skal stoppe, og intet må være skrevet."""
+    ark = json.loads(fil("ark.json").read_text())
+    noegle = {f["noegle"]: f for f in json.loads(fil("forslag-ark.json").read_text())["forslag"]}
+    titel = next(f for f in ark["fakta"] if noegle[f["noegle"]]["praedikat"] == "person.title" and f["person_id"] == EMIL)
+    vielse = next(v for v in ark["vielser"] if v["family_id"] == -98224)
+    vaek = next(d for d in ark["dispositioner"] if d["grund"] == "afvist")
+    navn = "UPDATE public.assertion SET vaerdi_tekst='%s' WHERE target_type='fact' AND target_id=(SELECT id FROM public.fact WHERE subjekt_type='person' AND subjekt_id=-98204 AND faktatype='navn')"
+    foer = aftryk()
+    for nr, (hvad, ret, sql, kode) in enumerate((
+            ("vielsen på Ottos andet ægteskab", lambda: vielse.update(family_id=-98225), None, "TILLAEG_VIELSE_FAMILIE"),
+            ("Emils nye titel uden ja", lambda: titel.update(maa_aendre_visning=False), None, "TILLAEG_TITEL_KORT"),
+            ("Emil taget af listen over koblede personer", lambda: ark["personer"].remove(next(p for p in ark["personer"] if p["person_id"] == EMIL)), None, "TILLAEG_PERSON_AFVIGER"),
+            ("en oplysning, der er faldet ud", lambda: ark["dispositioner"].remove(vaek), None, "TILLAEG_DAEKNING"),
+            ("Idas navn rettet i Redaktion, siden arket blev lavet", None, navn, "TILLAEG_GRUNDLAG_AENDRET")), 1):
+        gemt = json.dumps(ark)
+        if ret:
+            ret()
+        mappe = fil(f"fejl-{nr}")
+        mappe.mkdir(mode=0o700)
+        (mappe / "ark.json").write_text(json.dumps(ark))
+        if sql:
+            psql("SET session_replication_role=replica; " + sql % "Ida Grund")
+        try:
+            t = Tillaeg(imp, mappe / "ark.json")
+            udgang, ud = t.koer(t.pakke(), "--dry-run")
+        except AssertionError as e:      # pakkebyggeren stopper allerede
+            udgang, ud = 1, str(e)
+        if sql:
+            psql("SET session_replication_role=replica; " + sql % "Ida Lund")
+        kraev(udgang == 1 and kode in ud, f"{hvad}: ventede {kode}: {ud[-800:]}")
+        kraev(forskel(foer, aftryk()) == [], f"{hvad}: noget er skrevet: {forskel(foer, aftryk())}")
+        ark.clear()
+        ark.update(json.loads(gemt))
+        titel, vielse, vaek = (next(r for r in ark[k] if r["noegle"] == x["noegle"]) for k, x in (("fakta", titel), ("vielser", vielse), ("dispositioner", vaek)))
+        print(f"  fanget: {hvad} ({kode})")
+
+
 def proev_liste(foer: dict) -> Tillaeg:
     liste_til_plan()
     offentligt = laes_alle()
@@ -270,6 +308,7 @@ def proev_liste(foer: dict) -> Tillaeg:
     kraev({p for f in t.ark["fakta"] for p in [f["person_id"]]} <= {HANS, KAREN, EMIL, IDA, LISE, NINA, OTTO, EVA, FREDE, GERDA}, "arket nævner en fremmed person")
     kraev({v["family_id"] for v in t.ark["vielser"]} == {-98221, -98222, -98224}, f"vielserne: {t.ark['vielser']}")
     kraev(Counter(d["grund"] for d in t.ark["dispositioner"])["person_ukendt"] == 3, "Sørens tre oplysninger skal vælges fra")
+    proev_fejl(imp)
     foer_laest = laes_alle()
     vist = lambda: dict(l.split("|", 1) for l in psql("SELECT id,visning_titel,visning_foedt,visning_doed,levende FROM public.person WHERE id BETWEEN -98212 AND -98201 ORDER BY 1").splitlines())
     foer_vist = vist()
