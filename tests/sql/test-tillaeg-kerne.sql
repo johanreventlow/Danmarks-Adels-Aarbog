@@ -3,9 +3,14 @@
 -- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
 -- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7), faktum (opgave 8), vielse (opgave 9),
 -- fortryd (opgave 10), program (opgave 11a: kun opsætning, se test-tillaeg-program.sh) og binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver).
+-- Tidskravene (800 oplysninger 20 s, 130 personer og 200 vielser 5 s, hele fortrydelsen 30 s) gælder som de står. TILLAEG_TID_FAKTOR ganger dem på en maskine,
+-- hvis fart vi ikke styrer: CI bruger 3, for GitHubs maskiner er målt op til 2,2 gange langsommere fra kørsel til kørsel med samme kode.
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
 \set ON_ERROR_STOP on
 \set QUIET on
+\set tid_faktor 1
+\getenv tid_faktor TILLAEG_TID_FAKTOR
+SELECT set_config('daa.tid_faktor',(:'tid_faktor'::numeric)::text,false) AS tid_faktor \gset
 \if :{?gruppe}
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
@@ -3038,7 +3043,7 @@ BEGIN
   END LOOP;
   v_tid:=clock_timestamp()-t;
   RAISE NOTICE 'VARIGHED person (130): %',v_tid;
-  PERFORM pg_temp.ts_tjek('130 personer under fem sekunder',v_tid<interval '5 seconds');
+  PERFORM pg_temp.ts_tjek('130 personer under fem sekunder',v_tid<interval '5 seconds'*current_setting('daa.tid_faktor')::numeric::float8);
   PERFORM public.red_finalize_import_batch(b);
 END $$;
 ROLLBACK;
@@ -3631,7 +3636,7 @@ COMMIT;
 SELECT extract(epoch FROM clock_timestamp()-:'startet'::timestamptz)::numeric(10,3) AS sekunder \gset
 \echo VARIGHED faktum: :sekunder s
 \echo VARIGHED faktum, 200 oplysninger: :sek_faa s
-SELECT pg_temp.ts_tjek('faktum_varighed: 800 oplysninger under 20 sekunder',:sekunder < 20) \g /dev/null
+SELECT pg_temp.ts_tjek('faktum_varighed: 800 oplysninger under 20 sekunder',:sekunder < 20*:tid_faktor) \g /dev/null
 SELECT pg_temp.ts_tjek('faktum_varighed: tiden pr. oplysning vokser ikke med antallet',:sekunder/800.0 <= 1.5*:sek_faa/200.0) \g /dev/null
 \echo 'OK tillaeg-kerne: faktum (10)'
 \endif
@@ -4874,7 +4879,7 @@ END $$;
 COMMIT;
 SELECT extract(epoch FROM clock_timestamp()-startet)::numeric(10,3) AS sekunder FROM tv_ur \gset
 \echo VARIGHED vielse: :sekunder s
-SELECT pg_temp.ts_tjek('vielse_varighed under 5 sekunder',:sekunder < 5) \g /dev/null
+SELECT pg_temp.ts_tjek('vielse_varighed under 5 sekunder',:sekunder < 5*:tid_faktor) \g /dev/null
 \echo 'OK tillaeg-kerne: vielse (9)'
 \endif
 
@@ -6181,7 +6186,7 @@ SELECT extract(epoch FROM clock_timestamp()-:'startet'::timestamptz)::numeric(10
 \echo VARIGHED fortryd, endelig: :sek_2 s
 SELECT pg_temp.ts_tjek('alt er fortrudt med de samme summer',:'tr_1'::jsonb=:'tr_2'::jsonb AND :'tr_2'::jsonb#>'{kvittering,antal}' @> '{"fact":800,"private.source_persona_identity":137}'
   AND NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id BETWEEN -986137 AND -986001 AND faktatype='erhverv')) \g /dev/null
-SELECT pg_temp.ts_tjek('hele forløbet under 30 sekunder',:sek_1+:sek_2 < 30) \g /dev/null
+SELECT pg_temp.ts_tjek('hele forløbet under 30 sekunder',:sek_1+:sek_2 < 30*:tid_faktor) \g /dev/null
 \echo 'OK fortryd_varighed'
 \echo 'OK tillaeg-kerne: fortryd (18)'
 \endif

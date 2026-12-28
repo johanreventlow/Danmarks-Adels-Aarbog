@@ -1137,7 +1137,8 @@ Med 20.000 kort på andre personer tager beregningen 0,12 s; uden afgrænsningen
 **Blandede profiler** afvises allerede i `red_create_import` med `TILLAEG_PROFIL_BLANDET`: enten er alle profiler et og samme tillæg, eller ingen er. En almindelig
 import har ingen profil med nøglen og er uændret. `import_tillaeg_config` beholder sin kontrol, for en række kan være ældre end reglen.
 
-**Varighed.** `fortryd_varighed` fortryder et tillæg med 137 personer og 800 oplysninger efter ANALYZE, prøvekørsel og endelig kørsel lagt sammen; kravet er 30 s.
+**Varighed.** `fortryd_varighed` fortryder et tillæg med 137 personer og 800 oplysninger efter ANALYZE, prøvekørsel og endelig kørsel lagt sammen; kravet er 30 s. På GitHub ganges alle kernens tidskrav
+med 3 (`TILLAEG_TID_FAKTOR`): samme kode tog 11,7 s og 30,5 s i to kørsler dér, men 18,5-19,2 s i seks kørsler lokalt (28/12). De rigtige krav gælder lokalt og ved generalprøven.
 Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gange i hver kørsel i prøven (forventningen og skriveren).
 
 ### Opgave 11a: Programmet
