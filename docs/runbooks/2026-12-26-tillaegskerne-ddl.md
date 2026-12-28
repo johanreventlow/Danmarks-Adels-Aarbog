@@ -223,6 +223,15 @@ Den tager længere tid end ved de to første blokke, for den fortryder hver udgi
 | `BEMÆRK TILLAEG_INGEN_FORTRYDELIG` | Ingen bog kunne fortrydes på kopien, heller ikke **før** blokken, fordi de 14 dage er gået, eller nogen har rettet i bogens personer. Så er kun beregningen sammenlignet. Sig det til projektejeren |
 | `OK rundtur_foer`, `OK rundtur_efter` | Tilbagerulningen gav præcis det gamle katalog, og blokken kunne lægges på igen |
 
+**Alt dette er indtil nu kun prøvet på opdigtede data** (én lille bog, 16 synlige personer). Generalprøven på kopien af prod er den første prøve af:
+
+- om de rigtige bøger (7b, Bardenfleth og Ahlefeldt) fortrydes ens før og efter blokken, og hvor lang tid det tager
+- om nogen rigtig person har en gemt visning, der afviger, og om alle importers opsætning kan læses
+- om databasens funktioner i prod er præcis dem i `PROD_SQL`, og hvor mange øvrige forskelle der er fra `schema.sql` (44 på prøvebasen)
+- svartiden for personsiderne med prods mængde af data
+
+Låsetiden i prod kan heller ikke kopien vise; den ses først ved udrulningen.
+
 ### Bagefter
 
 1. Kør Supabases sikkerhedstjek. Nye linjer må kun være `authenticated_security_definer_function_executable` for blokkens nye `red_`-funktioner. Alt om `anon` er en fejl.
