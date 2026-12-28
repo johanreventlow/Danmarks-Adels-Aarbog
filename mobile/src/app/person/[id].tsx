@@ -24,7 +24,7 @@ import { TopBar } from '../../components/TopBar';
 import { UfuldstaendigBesked } from '../../components/UfuldstaendigBesked';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  boerneGruppeTitel, byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle, udgaveUenighed, uenigOmForaelder,
+  boerneGruppeTitel, byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, ingenPostI, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle, udgaveUenighed, uenigOmForaelder,
   ikkeUdgivne, personSlaegter,
 } from '@daa/core';
 import type { BioSourceVersion, ParKilder, VielsesSted } from '@daa/core';
@@ -391,7 +391,9 @@ export default function PersonScreen() {
         ) : null}
         {spouses.length || fam?.antalBoern ? (
           <Section title="Børn">
-            {fam?.antalBoern ? fam.boerneGrupper.map((g, gi) => (
+            {fam?.antalBoern ? fam.boerneGrupper.map((g, gi) => {
+              const ingenPost = ingenPostI(model, person.id, g.boern.map((b) => b.person), v.valgtUdgave);
+              return (
               <View key={g.aegteskab?.unionId ?? g.aegteskab?.navn ?? `uden-${gi}`} style={{ marginTop: gi > 0 ? 12 : 0 }}>
                 {boerneGruppeTitel(fam, g) ? (
                   <Serif size={16} italic color={Colors.inkSecondary} style={{ fontFamily: Fonts.serifItalic, marginBottom: 2 }}
@@ -402,16 +404,18 @@ export default function PersonScreen() {
                 {!g.aegteskab && fam.boerneNote ? (
                   <Body size={12.5} color={Colors.inkMuted} style={{ marginBottom: 4 }}>{fam.boerneNote}</Body>
                 ) : null}
+                {ingenPost?.alle ? <Body size={12.5} color={Colors.inkMuted} style={{ marginBottom: 4 }}>{ingenPost.tekst}</Body> : null}
                 {g.boern.map(({ person: c, udgaveUenig }) => {
                   const barnKunI = kunIAeldreTekst(model, c.id);
                   const aktiv = barnErAktivt(barnKunI, v.aktivChip, v.vaelger.chips);
                   return (
                     <PersonRaekke key={c.id} navn={c.name} aar={c.years} konf={uenigOmForaelder(udgaveUenig, person.id) ? undefined : konfTekst(model.indexes.konfByEdge?.[`${c.id}|${person.id}`])}
-                      uenig={udgaveUenig} kunI={barnKunI?.maerke} kunIFejl={barnKunI?.fejl} onPress={aktiv ? () => router.push(`/person/${c.id}`) : undefined} />
+                      uenig={udgaveUenig} kunI={barnKunI?.maerke} kunIFejl={barnKunI?.fejl} ingenPost={ingenPost && !ingenPost.alle && ingenPost.ider.has(c.id) ? ingenPost.tekst : undefined} onPress={aktiv ? () => router.push(`/person/${c.id}`) : undefined} />
                   );
                 })}
               </View>
-            )) : (
+              );
+            }) : (
               <Body size={12.5} color={Colors.inkMuted}>Ingen børn registreret endnu.</Body>
             )}
           </Section>
@@ -538,8 +542,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // Én person i familieblokken (som web's PersonLink): navnet som link (grå tekst uden link, når barnet kun står i en
 // anden udgave end den valgte), så år og ⚭-dato adskilt med komma — så vielsen ikke læses som ægtefællens livsdato —
 // og usikkert slægtskab med ordet (invariant 7) og »Kun i …«-mærket.
-function PersonRaekke({ navn, aar, vielse, noter, skilt, konf, uenig, kunI, kunIFejl, onPress }: {
-  navn: string; aar?: string; vielse?: string; noter?: string[]; skilt?: string; konf?: string; uenig?: { kortMaerke: string; linje: string }; kunI?: string; kunIFejl?: boolean; onPress?: () => void;
+function PersonRaekke({ navn, aar, vielse, noter, skilt, konf, uenig, kunI, kunIFejl, ingenPost, onPress }: {
+  navn: string; aar?: string; vielse?: string; noter?: string[]; skilt?: string; konf?: string; uenig?: { kortMaerke: string; linje: string }; kunI?: string; kunIFejl?: boolean; ingenPost?: string; onPress?: () => void;
 }) {
   const detaljer = [aar, vielse, skilt].filter(Boolean).join(', ');
   return (
@@ -548,6 +552,7 @@ function PersonRaekke({ navn, aar, vielse, noter, skilt, konf, uenig, kunI, kunI
       {detaljer ? <Mono size={10.5} color={Colors.inkMuted}>{detaljer}</Mono> : null}
       {konf ? <Mono size={9.5} color={Colors.danger} style={styles.maerke}>{konf}</Mono> : null}
       {kunI ? <Mono size={9.5} color={kunIFejl ? Colors.danger : Colors.goldInk} style={styles.maerke}>{kunI}</Mono> : null}
+      {ingenPost ? <Body size={12} color={Colors.inkMuted}>{ingenPost}</Body> : null}
       {/* Udgaverne knytter barnet til hvert sit ægteskab: det står under begge, med hvad hver udgave siger (som web). */}
       {uenig ? <Mono size={9.5} color={Colors.goldInk} style={styles.maerke}>{uenig.kortMaerke}</Mono> : null}
       {uenig ? <View style={{ width: '100%' }}><Body size={12} color={Colors.inkMuted}>{uenig.linje}</Body></View> : null}

@@ -11,6 +11,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Åbent, før Ahlefeldt udgives:** om slægtens korte navn er nok i en gren med dobbeltnavn. I dag sættes dobbeltnavnet på.
 - Design og fravalg: `docs/superpowers/specs/2026-12-28-navneformer-design.md`.
 
+## BESLUTTET: »Ingen post i …« under Familie, når den valgte udgave ikke har barnet (projektejeren, 2026-12-28)
+
+- **Familien vises fortsat samlet fra alle udgaver**, men vælger læseren en udgave, der ikke har en post om et barn, står der »Ingen post i DAA 1939« ved barnet, eller én
+  gang over børneflokken, når det gælder dem alle. Ens på web og i appen (`ingenPostI` i `packages/core`).
+- **I tvivl siges intet:** forælderen skal selv stå i udgavens stamtavle, og barnets udgaver skal være kendt. Nulevende og børn født i eller efter udgivelsesåret får ingen
+  note, og »Kun i …« gentages ikke. Ægtefæller har sjældent egen post og får derfor ingen.
+- **»Ingen post i« og ikke »Står ikke i«:** udgaven kan nævne barnet i forælderens biografi, uden at siden ved det.
+- **Fravalgt:** at skjule familien uden for den valgte udgave. Så ser det ud, som om børnene ikke findes.
+- Målt 28/12 på de offentlige data: 25 børn får noten, alle ved DAA 1939, og blandt dem er der ikke fundet et barn, som mangler at blive koblet til sin 1939-post.
+
 ## BESLUTTET: dødskors ved uddøde slægters navn (projektejeren, 2026-12-28)
 
 - **Revenfeld, Walstorp og Muggele får et dødskors efter navnet** på slægtens forside og i slægtsoversigterne: menuen og registret på web, slægtslisten og Hjem i appen.

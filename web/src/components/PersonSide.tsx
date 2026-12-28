@@ -22,7 +22,7 @@ import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
 import type { PersonOffice, SideDetalje } from '../data/public';
 import type { FamilieModel, Model } from '../data/types';
-import { EMPTY_GEO, erLivsrejseFaktum, fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, skilsmisseNoterPrAegtefaelle, udgaveUenighed, uenigOmForaelder, vielseVisningPrAegtefaelle, type ParKilder, type UdgaveChip, type VielsesSted } from '@daa/core';
+import { EMPTY_GEO, erLivsrejseFaktum, fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, ingenPostI, lifeJourney, parSkilsmisse, skilsmisseNoterPrAegtefaelle, udgaveUenighed, uenigOmForaelder, vielseVisningPrAegtefaelle, type ParKilder, type UdgaveChip, type VielsesSted } from '@daa/core';
 import { hentParKilder, hentVielsesDatoer, hentVielsesSteder } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
 import { FaktaPladsholder, PersonFakta } from './PersonFakta';
@@ -384,7 +384,9 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
               <dd style={{ margin: 0 }}>
                 {v.children.length ? (
                   <>
-                    {(fam?.boerneGrupper ?? []).map((g, gi) => (
+                    {(fam?.boerneGrupper ?? []).map((g, gi) => {
+                      const ingenPost = ingenPostI(model, focusId, g.boern.map((b) => b.person), v.valgtUdgave);
+                      return (
                       <div key={g.aegteskab?.unionId ?? g.aegteskab?.navn ?? `uden-${gi}`} style={{ marginTop: gi > 0 ? 10 : 0 }}>
                         {fam && boerneGruppeTitel(fam, g) && (
                           <p style={{ margin: '0 0 2px', fontFamily: T.serif, fontStyle: 'italic', fontSize: 16, color: T.inkSecondary }}>
@@ -394,6 +396,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                           </p>
                         )}
                         {!g.aegteskab && fam?.boerneNote && <Mangel>{fam.boerneNote}</Mangel>}
+                        {ingenPost?.alle && <p style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>{ingenPost.tekst}</p>}
                         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                           {g.boern.map(({ person: c, udgaveUenig }) => {
                             const barnKunI = kunIAeldreTekst(model, c.id);
@@ -401,6 +404,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                               <li key={c.id}>
                                 {/* På en udgave-uenig mors egen side er kanten omstridt; mærket nedenfor siger hvorfor, så ordet udelades. */}
                                 <PersonLink id={c.id} navn={c.name} aar={c.years} konf={uenigOmForaelder(udgaveUenig, focusId) ? undefined : konfOrd(c.id, focusId)} kunI={barnKunI} aktiv={barnErAktivt(barnKunI)} onVis={onVisPerson} />
+                                {ingenPost && !ingenPost.alle && ingenPost.ider.has(c.id) && <span style={{ marginLeft: 10, fontSize: 13, color: T.inkMuted }}>{ingenPost.tekst}</span>}
                                 {/* Udgaverne knytter barnet til hvert sit ægteskab: det står under begge, med hvad hver udgave siger. */}
                                 {udgaveUenig && (
                                   <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 10px', marginLeft: 10 }}>
@@ -413,7 +417,8 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                           })}
                         </ul>
                       </div>
-                    ))}
+                      );
+                    })}
                   </>
                 ) : <Mangel>Ingen børn registreret endnu.</Mangel>}
               </dd>
