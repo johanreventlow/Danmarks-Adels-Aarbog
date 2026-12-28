@@ -558,14 +558,14 @@ Kun data, ingen DDL. Importen har nøglen `daa:1948:bardenfleth`. Det er den fø
 - **Optællingen efter en import** (`tools/vielse-tekst-ddl/koer-blok.zsh --optael`) er grøn.
 - **Tal i prod bagefter:** 2.513 personer, 927 familier, 3.189 familiemedlemskaber, 1.478 narrativer, 9.603 fakta, 12.851 påstande, 11.993 konklusioner,
   11.823 kildehenvisninger, 2.839 relationer, 6 kilder, 7.367 ændringssæt og 33.180 ændringshændelser.
-- **Vejen tilbage:** `bogstart.py prod skjul`, og derefter `fortryd` i 14 dage fra udgivelsen, til 2027-01-11, så længe ingen har rettet i importens personer. Blokken
+- **Vejen tilbage:** `bogstart.py prod skjul`, og derefter `fortryd` i 14 dage fra udgivelsen, så længe ingen har rettet i importens personer. Blokken
   `klassisk-import` kan ikke længere rulles tilbage, fordi importen har brugt den.
 
 **Kendte rester:**
 
 - Embeder, militær, ordener, vielsesdatoer, uddannelse, godser, dåb og begravelse er trukket ud (972 forslag, kun lokalt), men ikke lagt ind. De står i
   biografierne og kræver et tillæg som 7b's L2 og L3.
-- Person 442 er den samme som en af de nye ægtefæller. De forbindes i Redaktionen, når fortrydelsesfristen er udløbet, for en rettelse lukker for fortrydelsen.
+- Person 442 er den samme som en af de nye ægtefæller. De skal forbindes i Redaktionen.
 - Slægten har ingen indledning på sin side.
 - Visningen skriver »* f. 1667«, hvor bogens »f.« står efter fødselstegnet, og udgaven som »1948« i slægtsregistret, hvor de andre har »DAA« foran.
 
