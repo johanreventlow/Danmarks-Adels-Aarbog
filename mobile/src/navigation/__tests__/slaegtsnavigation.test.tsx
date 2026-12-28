@@ -2767,16 +2767,21 @@ describe('flere slægter (opdigtede)', () => {
     expect(view.getByText('1 person')).toBeOnTheScreen(); // ingen linjer tælles
   }, 30_000);
 
-  test('en uddød slægt får et dødskors ved navnet på sin egen side, og kun den', async () => {
+  test('en uddød slægt får et dødskors på sin egen side, i slægtslisten og på Hjem, og kun den', async () => {
     saet('historical', 'medlem');
     useStore.setState({ slaegter: useStore.getState().slaegter.map((s) => (s.slug === 'ask' ? { ...s, slug: 'revenfeld', navn: 'Revenfeld' } : s)) });
-    const kors = { includeHiddenElements: true }; // tegnet er skjult for skærmlæsere; overskriften siger det
+    const kors = () => view.queryAllByTestId('doedskors', { includeHiddenElements: true }).length; // skjult for skærmlæsere; navnet siger det
     const view = await vis('/slaegt/reventlow'); // først: den forrige side bliver liggende bagved
     expect(view.getByRole('header', { name: 'Reventlow' })).toBeOnTheScreen();
-    expect(view.queryByText('†', kors)).toBeNull();
+    const foer = kors(); // slægtsvælgeren og Hjem ligger bagved og har allerede korset
     await act(async () => router.push('/slaegt/revenfeld'));
     expect(view.getByRole('header', { name: 'Revenfeld, uddød slægt' })).toBeOnTheScreen();
-    expect(view.getByText('†', kors)).toBeOnTheScreen();
+    expect(kors()).toBe(foer + 1);
+    await act(async () => router.push('/slaegter'));
+    expect(view.getByRole('button', { name: 'Revenfeld, uddød slægt' })).toBeOnTheScreen();
+    expect(view.getByRole('button', { name: 'Reventlow' })).toBeOnTheScreen();
+    await act(async () => router.push('/'));
+    expect(view.getByRole('link', { name: 'Revenfeld, uddød slægt' })).toBeOnTheScreen();
   }, 30_000);
 
   test('udgivet: Aarbogen starter hos slægtens egen stamfader og skifter med slægten', async () => {

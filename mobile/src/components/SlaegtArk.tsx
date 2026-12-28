@@ -7,6 +7,7 @@ import { IkkeUdgivet } from './IkkeUdgivet';
 import { useStore } from '../store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Space, Type, monoSpacing } from '../theme/tokens';
 import { CrestRing } from './CrestRing';
+import { slaegtEtiket, SlaegtsNavn } from './SlaegtsNavn';
 import { TastaturRamme } from './TastaturRamme';
 import { Body, BtnLabel, Mono, Serif } from './Typography';
 
@@ -75,7 +76,7 @@ export function SlaegtListe({ onVaelg }: { onVaelg?: () => void }) {
           <Pressable
             key={slug}
             accessibilityRole="button"
-            accessibilityLabel={ikkeUdgivet ? `${navn}, ikke udgivet` : navn}
+            accessibilityLabel={`${slaegtEtiket({ slug, navn })}${ikkeUdgivet ? ', ikke udgivet' : ''}`}
             onPress={() => {
               onVaelg?.();
               router.navigate({ pathname: '/slaegt/[slug]', params: { slug } });
@@ -83,7 +84,7 @@ export function SlaegtListe({ onVaelg }: { onVaelg?: () => void }) {
             style={styles.row}>
             <CrestRing letter={navn[0]} size={NavigationSize.listCrest} />
             <View style={styles.rowText}>
-              <Serif size={NavigationSize.cardTitle}>{navn}</Serif>
+              <SlaegtsNavn slaegt={{ slug, navn }} size={NavigationSize.cardTitle} />
               <Mono numberOfLines={1}>{[antal(slug), slug === STANDARD_SLAEGT && 'DAA 2018-20'].filter(Boolean).join(' · ')}</Mono>
               {ikkeUdgivet && <IkkeUdgivet />}
             </View>

@@ -4,7 +4,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 ## BESLUTTET: dødskors ved uddøde slægters navn (projektejeren, 2026-12-28)
 
-- **Revenfeld, Walstorp og Muggele får et dødskors (†) efter navnet i overskriften på slægtens forside,** på web og mobil. Ikke i menuer, stamtræ eller ved personer.
+- **Revenfeld, Walstorp og Muggele får et dødskors efter navnet** på slægtens forside og i slægtsoversigterne: menuen og registret på web, slægtslisten og Hjem i appen.
+  Ikke i stamtræ eller ved personer. (Oversigterne kom til samme dag; først var det kun forsiden.)
+- **Korset er tegnet selv** (`Doedskors.tsx` på web, `SlaegtsNavn.tsx` i appen), fordi skriftens † er for pyntet (projektejeren): tynd streg ved det store navn på
+  forsiden, lidt kraftigere i oversigterne, hvor den tynde bliver utydelig.
 - **De tre står på en liste i koden** (`erUddoed` i `packages/core`). Reglen fra 25/12 gælder stadig: `historical` betyder ikke uddød, og korset sættes aldrig ud fra status.
 - **Fravalgt nu:** en oplysning i databasen med kilde. Den er rigtigere på sigt, men kræver en databaseændring for tre slægter. Tages op, når flere uddøde slægter kommer til.
 
