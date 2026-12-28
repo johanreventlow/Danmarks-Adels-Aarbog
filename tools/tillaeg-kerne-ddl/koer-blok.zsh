@@ -109,6 +109,9 @@ elif (( $# == 2 )); then
   else brug; fi
 else brug; fi
 
+# Prøvernes faktor på tidskravene må aldrig komme med her, heller ikke i testtilstand: grænserne i generalprøven og udrulningen gælder, som de står.
+[[ -z ${TILLAEG_TID_FAKTOR+x} ]] || { print -u2 "STOP TILLAEG_TESTFLAG: TILLAEG_TID_FAKTOR er sat; den gælder kun prøverne. Kør: unset TILLAEG_TID_FAKTOR. Intet kørt"; exit 2; }
+
 # Testflaget skal være præcis 1 eller helt usat; alt andet er en fejl, aldrig et fald til prod.
 TEST=0
 if [[ -n ${TILLAEG_DDL_TEST+x} ]]; then

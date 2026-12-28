@@ -14,6 +14,8 @@ D=tests/sql/import-kontrol
 [ -f "$D/lokal-forbindelse.sh" ] || fail "kør fra repo-roden"
 # shellcheck source=../../tests/sql/import-kontrol/lokal-forbindelse.sh
 . "$D/lokal-forbindelse.sh"
+# shellcheck source=proev-tid.sh
+. tools/tillaeg-kerne-ddl/proev-tid.sh
 lokal_miljoe socket
 export PSQLRC=/dev/null
 lokal_server postgres
@@ -47,22 +49,13 @@ koer() {
   skrev "$tekst"
   udskrift_ok "$*"
 }
-# En generalprøve, der skal blive grøn. Kravet til svartiden (10 %) gælder; er det det eneste røde på en travl maskine, noteres belastningen, og hele
-# generalprøven køres igen, i højst 15 minutter.
+# En generalprøve, der skal blive grøn. Svartiden kan godtages med TILLAEG_TID_FAKTOR (proev-tid.sh); alt andet skal være grønt.
 groen() {  # <ventet tekst> <dump>
-  local slut=$((SECONDS + 900)) forsoeg=0
-  while :; do
-    forsoeg=$((forsoeg + 1))
-    env PGDATABASE="$base" HOME="$mappe/hjem" TILLAEG_DDL_TEST=1 TILLAEG_DDL_PRIVAT_ROD="$mappe/privat" TILLAEG_DDL_KRAEV="$mappe/kraev.sh" \
-      zsh "$script" tillaeg-kerne --generalproeve "$2" > "$mappe/groen-$forsoeg.txt" 2>&1 && break
-    grep -q '^STOP TILLAEG_SVARTID' "$mappe/groen-$forsoeg.txt" && ! grep -E '^(FEJL|STOP)' "$mappe/groen-$forsoeg.txt" | grep -qvE '^STOP (TILLAEG_SVARTID|generalproeve)' || break
-    [ "$SECONDS" -lt "$slut" ] || break
-    echo "    svartiden var for høj i forsøg $forsoeg ($(grep -o '[0-9.]* ms før, [0-9.]* ms efter' "$mappe/groen-$forsoeg.txt")); $(uptime | sed 's/.*load/load/')"
-    dropdb "$(sed -n 's/^OK kopi_navn: //p' "$mappe/groen-$forsoeg.txt")"
-    sleep 60
-  done
-  n=$((n + 1)); cp "$mappe/groen-$forsoeg.txt" "$mappe/ud-$n.txt"
-  grep -q '^OK generalproeve: ' "$mappe/ud-$n.txt" || { cat "$mappe/ud-$n.txt" >&2; fail "generalprøven blev ikke grøn"; }
+  local rc=0
+  n=$((n + 1))
+  env PGDATABASE="$base" HOME="$mappe/hjem" TILLAEG_DDL_TEST=1 TILLAEG_DDL_PRIVAT_ROD="$mappe/privat" TILLAEG_DDL_KRAEV="$mappe/kraev.sh" \
+    zsh "$script" tillaeg-kerne --generalproeve "$2" > "$mappe/ud-$n.txt" 2>&1 || rc=$?
+  [ "$rc" = 0 ] || svartid_godtaget "$mappe/ud-$n.txt" || { cat "$mappe/ud-$n.txt" >&2; fail "generalprøven blev ikke grøn"; }
   udskrift_ok generalproeve
   skrev "$1"
 }
@@ -93,6 +86,13 @@ for m in PGHOST=localhost PGHOST=127.0.0.1 PGHOST=db.xjnvdhajfyrcytatnzos.eksemp
     koer 1 'STOP TILLAEG_IKKE_LOKAL' tillaeg-kerne $a
   done
 done
+# Prøvernes faktor på tidskravene kan ikke komme med, hverken i generalprøven eller i den rigtige kørsel.
+miljoe=(TILLAEG_TID_FAKTOR=3)
+for a in '' --backup --foer --jeg-mener-det --efter 'fortryd-ddl --jeg-mener-det' '--generalproeve /dev/null'; do
+  # shellcheck disable=SC2086
+  koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne $a
+done
+miljoe=(-u TILLAEG_DDL_TEST -u TILLAEG_DDL_KRAEV -u TILLAEG_DDL_PRIVAT_ROD TILLAEG_TID_FAKTOR=3); koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne --jeg-mener-det
 miljoe=(TILLAEG_DDL_TEST=0); koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne --foer
 miljoe=(TILLAEG_DDL_TEST=); koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne --jeg-mener-det
 miljoe=(TILLAEG_DDL_KRAEV=); koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-kerne --jeg-mener-det

@@ -85,7 +85,7 @@ bundet BLOK "$tmp/status.sql"; bundet ENHED "$tmp/status-enhed.sql"; bundet FOER
 bundet FORTRYD docs/runbooks/2026-12-26-tillaegskerne-ddl-fortryd.sql
 if command -v zsh > /dev/null; then
   for b in tillaeg-kerne tillaeg-binding tillaeg-status; do
-    zsh "$ddl/koer-blok.zsh" "$b" > "$tmp/toerloeb.txt" 2>&1 && grep -q '^OK toerloeb: ' "$tmp/toerloeb.txt" || { cat "$tmp/toerloeb.txt" >&2; fail "tørløbet for $b fejlede"; }
+    env -u TILLAEG_TID_FAKTOR zsh "$ddl/koer-blok.zsh" "$b" > "$tmp/toerloeb.txt" 2>&1 && grep -q '^OK toerloeb: ' "$tmp/toerloeb.txt" || { cat "$tmp/toerloeb.txt" >&2; fail "tørløbet for $b fejlede"; }
   done
 else
   echo "BEMÆRK: zsh findes ikke; tørløbet af koer-blok.zsh er sprunget over (SHA-summerne er kontrolleret)"
@@ -222,12 +222,15 @@ out=$(q "$dbt" -v gruppe=binding -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
 createdb -T "$dbp" "${name}_tf"
 out=$(q "${name}_tf" -v gruppe=faktum -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
   grep -qx 'OK tillaeg-kerne: faktum (10)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "faktumgruppen er rød på den opgraderede base"; }
+grep '^VARIGHED' <<<"$out" || fail "gruppen faktum målte ingen varighed"
 createdb -T "$dbp" "${name}_tv"
 out=$(q "${name}_tv" -v gruppe=vielse -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
   grep -qx 'OK tillaeg-kerne: vielse (9)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "vielsesgruppen er rød på den opgraderede base"; }
+grep '^VARIGHED' <<<"$out" || fail "gruppen vielse målte ingen varighed"
 createdb -T "$dbp" "${name}_tr"
 out=$(q "${name}_tr" -v gruppe=fortryd -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
   grep -qx 'OK tillaeg-kerne: fortryd (18)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "fortrydelsesgruppen er rød på den opgraderede base"; }
+grep '^VARIGHED' <<<"$out" || fail "gruppen fortryd målte ingen varighed"
 createdb -T "$dbp" "$dbk"
 for fil in db-migrations.sql db-rls.sql; do laes_ind "$dbk" "$fil"; done
 paritet "$tmp/frisk.kat" "$dbk" "hele migrationen oven på blokken afviger fra en frisk base"
