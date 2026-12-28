@@ -744,6 +744,8 @@ FAR_MOR = "{sp:Hans} Testslægt, * 1950, g. 1975 m. {sp:Karen} Holm, datter af l
     (FAR_MOR.replace("* 1920", "f. maj 1920"), "FORSLAG_FLERE_FOEDSLER"), (FAR_MOR.replace("* 1920", "f. ca. 1920"), "FORSLAG_FLERE_FOEDSLER"),
     (FAR_MOR.replace("* 5. sept. 1952", "f. i Prøveby 1952"), "FORSLAG_FLERE_FOEDSLER"),
     ("{sp:Hans} Testslægt, adoptivsøn af Ib Holm, * 1920, * 3. maj 1950, smed.", "FORSLAG_FLERE_FOEDSLER"),
+    ("{sp:Hans} Testslægt, * 1950, g. 1975 m. {sp:Karen} Holm, datter af læge Ib Holm, * 1920, og Eva Lund, lærer.", "FORSLAG_FORAELDRE_UDEN_PARENTES"),
+    ("{sp:Hans} Testslægt, adoptivsøn af Ib Holm, f. 1920, smed.", "FORSLAG_FORAELDRE_UDEN_PARENTES"),
     ("{sp:Hans} Testslægt, * 1950, g. 1° 1975 m. {sp:Karen} Holm, * 1952; 2° 1980 m. {sp:Ida} Lund, søster til Bo Lund, * 1949, * 1951.", "FORSLAG_FLERE_FOEDSLER"),
     ("{sp:Hans} Testslægt, smed, samlever Karen Holm, * 5. sept. 1952.", "FORSLAG_SAMLEVER"), ("{sp:Hans} Testslægt, * 1950, Samleverske: Karen Holm.", "FORSLAG_SAMLEVER"),
     ("{sp:Hans} Testslægt, * 1950, g. 1975 m. {sp:Karen} Holm, * 1952, skilt. [Hemmelig Allé 3]. Samlever Ida Lund, * 1960.", "FORSLAG_SAMLEVER"),

@@ -242,6 +242,7 @@ _ENHED = r"(?:kl(?:asse)?|gr(?:ad)?|gang|reg(?:t|iment)?|bat(?:aljon)?|komp(?:ag
 _ER_DATO = rf"\s?°|\.?\s*(?:[-–/]\s*\d{{1,2}}\.?\s*)?(?i:{_MAANED})|\s?[./]\s?\d{{1,2}}\s?[./\s-]\s?(?:1\d|20)\d\d(?!\d)"
 _FOEDSEL = re.compile(rf"\*{_INTET_EFTER}|(?<![\w.])f\.\s*(?:(?:ca|o|omkr|før|efter)\.?\s*)?(?:\d|\.\.\.|{_MAANED}|i\s+[A-ZÆØÅ])")
 _SAMLEVER = re.compile(r"(?<!\w)samlev", re.I)
+_BARN_AF = re.compile(r"(?<!\w)(?:\w*søn|\w*datter|\w*barn|dtr\.?|[sd]\.)\s+af(?!\w)", re.I)
 _HUSNR = rf"\d{{1,3}}\s?[A-Za-z]?(?!\w)(?!{_ER_DATO})"
 _VEJ = (r"(?:vej|gade|gd|all[eé]|stræde|plads|pl|torv|vænge|boulevard|park|have|bakke|kaj|sti|vang|toft|krog|gård|mark|høj|strand|skov|bro|dal|lund|ager|str|stra(?:ß|ss)e|platz|gata|väg"
         r"|street|road|avenue|lane|drive|square)(?:e?n|e?t|s)?")
@@ -468,6 +469,8 @@ def lav_plan(eksport: dict, res: dict, gennemsyn: dict | None = None) -> dict:
         d = _dybde(p["tekst"])
         krav(p["id"] not in med_her or not any(d[m.start()] == 0 for m in _SAMLEVER.finditer(p["tekst"])), f"FORSLAG_SAMLEVER:{p['id']}")
         krav(p["id"] not in med_her or all(antal_foedsler(t) <= 1 for t in _stykker(p["tekst"])), f"FORSLAG_FLERE_FOEDSLER:{p['id']}")
+        # Med kun ét tegn kan det være faderens: »Karen Holm, datter af Ib Holm, * 1920, og Eva Lund, lærer«.
+        krav(p["id"] not in med_her or not any(d[m.start()] == 0 for m in _BARN_AF.finditer(p["tekst"])), f"FORSLAG_FORAELDRE_UDEN_PARENTES:{p['id']}")
     for p in eksport["poster"]:
         tekst, personer = p["tekst"], {q["noegle"]: q for q in p["personer"]}
         krav(not any(umulig(u["trykt"]) for n, q in personer.items() if n == p["record_key"] or "/v" in n for u in q["paastande"] if u["type"] in _TEGN)

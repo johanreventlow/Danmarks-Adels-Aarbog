@@ -797,7 +797,7 @@ class Ord:
         """Bogens forældre ved siden af vores, også når en af siderne ikke kender dem."""
         bogens = [f"{self.s.bog[n]['navn'] or 'uden navn'} ({f'koblet til vores {_hvem(self.s.person[self.s.id_af[n]])}' if n in self.s.id_af else 'ikke koblet til nogen hos os'})"
                   for n in self.s.plan["foraeldre"].get(liste, [])]
-        return (f"Forældre i bogen: {' og '.join(bogens) or ('kun dem, der måtte stå i posten ovenfor' if '/' in liste else 'nævnes ikke')}. "
+        return (f"Forældre i bogen: {' og '.join(bogens) or ('kun dem, der måtte stå i bogens post' if '/' in liste else 'nævnes ikke')}. "
                 f"Forældre hos os: {' og '.join(_hvem(x) for x in self.s.person[self.s.id_af[liste]]['foraeldre']) or 'kendes ikke'}.")
 
     def bogens_vielse(self, liste: str) -> tuple[str, str | None]:
@@ -998,6 +998,7 @@ class Ord:
             r += [f"PERSONERNE OG BOGENS TEKST ({len(s.plan['poster'])})", ""]
             for p in s.plan["poster"]:
                 r += [f"   {self.hvem(p['record_key'])}", f"   Siden viser nu: {'; '.join(self.vores_fakta(p['record_key'])) or 'intet'}", f"   Bogen, side {p['side']}: {p['tekst']}",
+                      *([f"   {self.foraeldre(p['record_key'])}"] if p["record_key"] in s.id_af else []),
                       *([f"   Bliver kun i bogens tekst: {x}"] if (x := self.kun_i_teksten(p["record_key"])) else []), ""]
         return "\n".join(r) + "\n"
 
@@ -1078,7 +1079,7 @@ class _Html:
         else:
             p = s.person[pid]
             fakta = "".join(f"<li>{escape(x)}</li>" for x in self.o.vores_fakta(liste))
-            nu = f"<p><strong>{escape(_hvem(p))}</strong></p><ul>{fakta}</ul><p>Gæster kan {'' if p['gaest_ser'] else 'ikke '}se personen.</p>"
+            nu = f"<p><strong>{escape(_hvem(p))}</strong></p><ul>{fakta}</ul><p>{escape(self.o.foraeldre(liste))}</p><p>Gæster kan {'' if p['gaest_ser'] else 'ikke '}se personen.</p>"
         par = "".join(f'<h4>Vielsen kommer på dette ægteskab</h4><div class="par">{self.part(self.o.part(liste, u["family_id"]))}{self.part(self.o.part(s.oplysning[n]["c"]["partner"], u["family_id"]))}</div>'
                       for n, u in s.udfald.items() if "a" in u and s.oplysning[n]["liste"] == liste)
         note = f"<p><small>Bliver kun i bogens tekst: {escape(tavse)}</small></p>" if (tavse := self.o.kun_i_teksten(liste)) else ""

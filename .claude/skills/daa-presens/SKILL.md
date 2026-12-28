@@ -119,6 +119,8 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
        både adresser og ord fra en klamme.
    - **`FORSLAG_ANTAL_AEGTESKABER`, `FORSLAG_M_UDEN_PUNKTUM:<post>` og `FORSLAG_UMULIG_DATO`:** parseren har tabt et ægteskab eller en ægtefælle (»m« uden punktum), eller bogen har
      en dag, kalenderen ikke har. Se efter på siden, og ret i `rettelser.json`.
+   - **`FORSLAG_FORAELDRE_UDEN_PARENTES:<post>`:** »søn af« eller »datter af« står uden for en parentes, så faderens fødsel kan være læst som personens. Se efter på siden, og sæt
+     noten i parentes i `rettelser.json`. `FORSLAG_ORDTRAEF` er en intern kontrol; ses den, så meld det.
    - **`FORSLAG_FLERE_FOEDSLER:<post>` og `FORSLAG_SAMLEVER:<post>`:** der står mere end ét fødselstegn uden for parenteser i en persons eget stykke, eller ordet
      »samlever« står i posten. Så kan parseren have givet personen en andens fødselsdag. Se efter på siden; er den ene fødsel forælderens, så sæt forældrene i parentes i `rettelser.json`.
      En samlever kan vejen ikke skrive endnu: meld posten.

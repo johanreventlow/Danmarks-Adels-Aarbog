@@ -927,6 +927,7 @@ def test_listen_uden_browser_viser_ogsaa_bogens_tekst_for_hver_person(v):
     s = v.sag()
     tekst, html = pk.Ord(s).liste(), pk._Html(s).side()
     assert "PERSONERNE OG BOGENS TEKST" in tekst and all(p["tekst"] in tekst for p in s.plan["poster"])
+    assert tekst.split("PERSONERNE OG BOGENS TEKST")[1].count("Forældre hos os: ") == len(s.id_af)      # også når der ikke er et spørgsmål
     assert "Bliver kun i bogens tekst: kaldenavn »Hans«" in tekst and "Bliver kun i bogens tekst: kaldenavn »Hans«" in html
 
 
