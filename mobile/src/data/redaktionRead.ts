@@ -2,7 +2,7 @@
 // fact via target_type/target_id UDEN rigtig FK), så vi henter N flade queries og joiner i
 // klienten. citation→source HAR FK og nestes (spec §3). Ren joinEvidence er testbar uden net.
 import { supabase } from '../lib/supabase';
-import { laesereKanSe, GODS_ROLLER, parseYear, fmtYears, getAll, buildFamilyGraph, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview, sletSpaerringFraPreview } from '@daa/core';
+import { GODS_ROLLER, parseYear, fmtYears, getAll, buildFamilyGraph, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview, sletSpaerringFraPreview } from '@daa/core';
 import type { ParentChild, RawFamilyMember, SletAarsag, SletSpaerring, Union } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
@@ -862,6 +862,12 @@ export async function hentFaktaDetalje(factId: string): Promise<string | null> {
   return ((rows ?? []) as { detalje: string | null }[])[0]?.detalje ?? null;
 }
 
+/** Kan gæster se personen? Databasen svarer (også om ti år efter døden, #909); undefined = det vides ikke. */
+async function hentKanSes(pid: number): Promise<boolean | undefined> {
+  const { data, error } = await supabase!.rpc('person_offentlig', { pid });
+  return error || typeof data !== 'boolean' ? undefined : data;
+}
+
 export async function fetchPersonEvidence(personId: string): Promise<PersonEvidence> {
   const empty: PersonEvidence = { felter: {}, koen: null };
   if (!supabase) return empty;
@@ -870,15 +876,16 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
     .from('fact').select('id,faktatype,sted_id,place:sted_id(navn)').eq('subjekt_type', 'person').eq('subjekt_id', pid), 'fetchPersonEvidence/fact');
   const factIds = (facts ?? []).map((f: { id: number }) => f.id);
   if (!factIds.length) {
-    const p0 = orThrow(await supabase.from('person').select('koen,levende,privat,staged').eq('id', pid).maybeSingle(), 'fetchPersonEvidence/person');
-    return { felter: {}, koen: p0?.koen ?? null, kanSes: laesereKanSe(p0) };
+    const [p0Res, kanSes] = await Promise.all([supabase.from('person').select('koen').eq('id', pid).maybeSingle(), hentKanSes(pid)]);
+    return { felter: {}, koen: orThrow(p0Res, 'fetchPersonEvidence/person')?.koen ?? null, kanSes };
   }
-  const [assertionsRes, conclusionsRes, personRes] = await Promise.all([
+  const [assertionsRes, conclusionsRes, personRes, kanSes] = await Promise.all([
     supabase.from('assertion').select('id,target_id,vaerdi_tekst,date_min,date_max,date_qualifier,date_raw')
       .eq('target_type', 'fact').in('target_id', factIds),
     supabase.from('conclusion').select('target_id,valgt_assertion_id,status')
       .eq('target_type', 'fact').in('target_id', factIds),
-    supabase.from('person').select('koen,levende,privat,staged').eq('id', pid).maybeSingle(),
+    supabase.from('person').select('koen').eq('id', pid).maybeSingle(),
+    hentKanSes(pid),
   ]);
   const assertions = orThrow(assertionsRes, 'fetchPersonEvidence/assertion');
   const conclusions = orThrow(conclusionsRes, 'fetchPersonEvidence/conclusion');
@@ -895,7 +902,7 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
     conclusions: (conclusions ?? []) as RawConc[],
     citations: (citations ?? []) as RawCit[],
     koen: person?.koen ?? null,
-  }), kanSes: laesereKanSe(person) };
+  }), kanSes };
 }
 
 // ---------- Historik (versionering — DB-lag T2/T3/T11) ----------
