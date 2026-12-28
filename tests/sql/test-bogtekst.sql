@@ -2191,7 +2191,7 @@ DECLARE v jsonb:=(SELECT vis FROM pl);
 BEGIN
   IF v::text ~* (SELECT string_agg(ord,'|') FROM bogtekst_test.ord) OR v::text ~* 'malurth' THEN RAISE EXCEPTION 'TEST_FAILED intet_navn_i_svaret: navn'; END IF;
   PERFORM pg_temp.skal('intet_navn_i_svaret felter',(SELECT string_agg(k,',' ORDER BY k) FROM jsonb_object_keys(v) k),'aabne_importer,aabne_koersler,bliver,kontrol,lister,plan_sha256');
-  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'kontrol') k WHERE k->>'grund' NOT IN ('navn_staar_stadig','omtale_uden_klausul','rettet_uden_binding','ligner_ikke_bundet','ubundet_person','overskrift','overskrift_kopi','biografi_aendret','biografi_uden_binding',
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'kontrol') k WHERE k->>'grund' NOT IN ('navn_staar_stadig','omtale_uden_klausul','rettet_uden_binding','ligner_ikke_bundet','ubundet_person','anden_profil','overskrift','overskrift_kopi','biografi_aendret','biografi_uden_binding',
     'haendelse_uden_position','aeldre_udgave','andens_note','anden_oplysning','fri_tekst','navn_for_almindeligt','intet_navn','navn_ikke_soegt') OR k-'{grund,source_id,side,source_record_id,persona_id,tabel,pk,kolonne,steder,antal,kan_daekkes}'::text[]<>'{}' OR jsonb_typeof(k->'kan_daekkes') IS DISTINCT FROM 'boolean') THEN RAISE EXCEPTION 'TEST_FAILED intet_navn_i_svaret: ukendt grund'; END IF;
 END $t$;
 \echo OK intet_navn_i_svaret

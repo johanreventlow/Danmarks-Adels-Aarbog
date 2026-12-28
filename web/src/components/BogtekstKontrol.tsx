@@ -8,6 +8,8 @@ import { T } from '../theme';
 /** Poster, hvor hele posten kan vælges. */
 const POST_GRUNDE = new Set(['navn_staar_stadig', 'omtale_uden_klausul', 'rettet_uden_binding', 'ligner_ikke_bundet']);
 const FELT_GRUNDE = new Set(['biografi_aendret', 'biografi_uden_binding', 'haendelse_uden_position', 'aeldre_udgave', 'andens_note', 'anden_oplysning']);
+/** En andens post: kun det enkelte sted kan dækkes herfra, aldrig hele posten. */
+const STED_GRUNDE = new Set(['anden_profil']);
 const KUN_OPLYSNING = new Set(['fri_tekst', 'navn_for_almindeligt', 'intet_navn', 'navn_ikke_soegt']);
 
 const FORKLARING: Record<string, string> = {
@@ -16,6 +18,7 @@ const FORKLARING: Record<string, string> = {
   rettet_uden_binding: 'Posten er rettet, eller forbindelsen til personen er ændret eller afvist, så teksten her dækkes ikke af sig selv.',
   ligner_ikke_bundet: 'Et navn her ligner personens, men teksten er ikke knyttet til personen. Det kan være en anden.',
   ubundet_person: 'En person i listen, som ikke er koblet til en profil, ligner personen.',
+  anden_profil: 'En person i listen ligner personen, men hører til en anden profil. Teksten om den person slettes gennem den profil.',
   overskrift: 'En overskrift nævner navnet. Det er ofte en stamfader eller en navnefælle.',
   overskrift_kopi: 'Et linjenavn, kuld eller en etiket har samme ordlyd som en overskrift, der dækkes.',
   biografi_aendret: 'Biografien er ikke længere ens med bogens tekst, så den dækkes ikke af sig selv.',
@@ -27,6 +30,8 @@ const FORKLARING: Record<string, string> = {
   fri_tekst: 'Redaktionens eller en brugers egne ord. De dækkes ikke her, men rettes, hvor de er skrevet.',
   intet_navn: 'Der er intet navn at søge efter, så kontrollisten kan mangle steder.',
 };
+// En ny grund i databasen må ikke vises som en kode.
+const UKENDT_GRUND = 'Siden kender ikke grunden til, at stedet er på listen. Se teksten igennem.';
 
 // Databasen afgør med kan_daekkes, hvad der kan dækkes. Grunde, der kun er oplysning, har hverken valg eller kryds.
 const harValg = (l: BogKontrol) => !KUN_OPLYSNING.has(l.grund) && l.kan_daekkes === true;
@@ -68,7 +73,7 @@ function daekValg(l: BogKontrol): Valg[] {
   const ud: Valg[] = [];
   if (tabel && pk && kolonne) {
     // Stedet sendes, som databasen gav det. Overskrifter kan kun dækkes hele.
-    if (post || FELT_GRUNDE.has(l.grund)) {
+    if (post || FELT_GRUNDE.has(l.grund) || STED_GRUNDE.has(l.grund)) {
       const n = l.steder?.length ?? 0;
       l.steder?.forEach((s: BogSted, i) => ud.push({ id: `sted-${i}`, tekst: n === 1 ? 'Dæk stedet' : `Dæk sted ${i + 1} af ${n}`,
         valg: { ...tom, fund: [{ tabel, pk, kolonne, fra: s.fra, til: s.til }] } }));
@@ -212,7 +217,7 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
     : l.grund === 'navn_for_almindeligt'
     ? `Navnet står ${l.antal} steder, hvor det kun er ét fornavn. De er ikke set efter.`
     : l.grund === 'navn_ikke_soegt' ? `Der er ikke søgt på forbogstaver og romertal i navnet (${l.antal}).`
-      : FORKLARING[l.grund] ?? l.grund;
+      : FORKLARING[l.grund] ?? UKENDT_GRUND;
   // Et valg kræver, at stedet er set (eller ikke kan vises).
   const uset = !!vis && !uddrag && fejlet !== 'kan_ikke';
   const lukket = laast || (uset && fejlet !== 'afvist');
@@ -225,7 +230,7 @@ function Linje({ nr, l, kildeNavn, uddrag, fejlet, henter, laast, vis, valg, val
   return <li style={boks} aria-labelledby={titelId}>
     <p id={titelId} style={{ margin: 0 }}><b>{nr}. {sted}</b></p>
     <p style={{ margin: '4px 0' }}>{forklaring}</p>
-    {ikkeDaekbar(l) && !udenKilde(l) && <p style={{ margin: '4px 0' }}>Teksten er ikke fra en bog, der er godkendt til sletning, og kan ikke dækkes her.</p>}
+    {ikkeDaekbar(l) && !udenKilde(l) && l.grund !== 'anden_profil' && <p style={{ margin: '4px 0' }}>Teksten er ikke fra en bog, der er godkendt til sletning, og kan ikke dækkes her.</p>}
     {nuvaerendeUdenKilde(l) && l.pk?.id != null && <p style={{ margin: '4px 0' }}>
       <a href={`/redaktion/narrative/${encodeURIComponent(String(l.pk.id))}`} target="_blank" rel="noreferrer">Åbn biografien</a></p>}
     {vis && !uddrag && <button type="button" disabled={henter} onClick={vis} aria-label={`Vis teksten i linje ${nr}`}>Vis teksten</button>}

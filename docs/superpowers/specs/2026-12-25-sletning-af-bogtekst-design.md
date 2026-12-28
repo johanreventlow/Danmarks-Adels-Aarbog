@@ -100,6 +100,7 @@ Grundene er en lukket liste, og hver har sine valg ud over at lade stedet stå:
 |---|---|
 | `navn_staar_stadig`, `omtale_uden_klausul`, `rettet_uden_binding`, `ligner_ikke_bundet` | dæk stedet · dæk hele posten |
 | `ubundet_person` (en kildepersona, der ligner; med dens id) | dæk teksten om den |
+| `anden_profil` (en kildepersona, der ligner, men som et tillægs identitetskort binder til en anden profil, der findes; uden den andens id og navn) | dæk stedet |
 | `overskrift`, `overskrift_kopi` (linjenavn, kuld eller etiket med samme ordlyd som en dækket overskrift) | dæk hele feltet |
 | `biografi_aendret`, `biografi_uden_binding`, `haendelse_uden_position`, `aeldre_udgave`, `andens_note`, `anden_oplysning` | dæk stedet · dæk hele feltet |
 | `fri_tekst`, `navn_for_almindeligt`, `intet_navn`, `navn_ikke_soegt` | kun oplysning |

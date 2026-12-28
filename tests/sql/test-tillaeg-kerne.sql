@@ -5668,6 +5668,20 @@ BEGIN
     =ARRAY(SELECT x FROM unnest(v_andre) x ORDER BY 1),v_preview#>>'{bogtekst,kontrol}');
 END $$;
 
+-- Grundene på de linjer om posten p_nr, sletningen af p_person viser, og svaret, når p_person vælger postens persona: databasens kode, eller OK.
+CREATE FUNCTION pg_temp.tr_grunde(p_person bigint,p_nr integer) RETURNS text LANGUAGE sql AS $$
+  SELECT coalesce(string_agg(k->>'grund',',' ORDER BY k->>'grund'),'') FROM jsonb_array_elements(public.red_slet_person_helt_preview(p_person)#>'{bogtekst,kontrol}') k
+    WHERE (k->>'source_record_id')::uuid=pg_temp.tr_post(p_nr) OR (k->>'persona_id')::uuid=pg_temp.tf_persona(p_nr)
+$$;
+CREATE FUNCTION pg_temp.tr_vaelg(p_person bigint,p_nr integer) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text:='OK'; w text; v_valg uuid[]:=ARRAY[pg_temp.tf_persona(p_nr)]; v_sum text;
+BEGIN
+  BEGIN v_sum:=public.red_slet_kildetekst_preview(p_person,v_valg,'{}','[]')->>'sha256'; EXCEPTION WHEN raise_exception THEN v:=SQLERRM; END;
+  BEGIN PERFORM public.red_slet_kildetekst(p_person,v_valg,'{}','[]',coalesce(v_sum,'x')); w:='OK'; RAISE EXCEPTION 'TR_RUL_TILBAGE';
+  EXCEPTION WHEN raise_exception THEN w:=CASE SQLERRM WHEN 'TR_RUL_TILBAGE' THEN 'OK' ELSE SQLERRM END; END;
+  RETURN CASE WHEN v=w THEN v ELSE v||' / '||w END;
+END $$;
+
 -- Den største: tr-a med titel, to erhverv, dødsår og vielse, fortrudt tre gange, og tre andre tillæg på den samme person, det ene stadig udgivet.
 SELECT pg_temp.tr_enige('fortrudt og udgivet',-97801,ARRAY[9801,9803,9804,9809],'{}') \g /dev/null
 CREATE TEMP TABLE tr_ordene AS SELECT ARRAY['Penselpasser','Kvastkløver','"baron\\*"','"1764["\\-]','4\. maj 1712','"1712-05-04','Penselmester','Mosevogter','Tangsamler'] AS a,
@@ -5691,6 +5705,7 @@ SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-h'),'udgiv',pg_temp.tr_maal('tr-h')) \g
 SELECT pg_temp.tr_udgiv('tr-h') \g /dev/null
 COMMIT;
 SELECT pg_temp.tr_enige('udgivet',-97807,ARRAY[9814],'{}') \g /dev/null
+SELECT pg_temp.ts_tjek('udgivet: den godkendte persona kan ikke vælges',pg_temp.tr_vaelg(-97809,9814)='BOGTEKST_BUNDET' AND pg_temp.tr_grunde(-97809,9814)='',pg_temp.tr_grunde(-97809,9814)) \g /dev/null
 BEGIN;
 SELECT pg_temp.tr_slet_helt(-97807) \g /dev/null
 SELECT pg_temp.tr_fotografer('bog') \g /dev/null
@@ -5710,6 +5725,38 @@ SELECT pg_temp.tr_slet_helt(-97807) \g /dev/null
 SELECT pg_temp.tr_fotografer('bog') \g /dev/null
 SELECT pg_temp.ts_tjek('fortrudt: personens ord er væk, den andens er der',pg_temp.tr_ord('bog',h)='{}' AND pg_temp.tr_ord('bog',ARRAY['Klokkelapper'])<>'{}',pg_temp.tr_ord('bog',h)::text) FROM tr_ordene \g /dev/null
 SELECT pg_temp.ts_tjek('kortet peger ikke længere på nogen',(SELECT person_id IS NULL FROM private.creation_import_disposition WHERE import_id=pg_temp.tf_id('tr-h') AND noegle='tr-kobling-9814')) \g /dev/null
+ROLLBACK;
+-- Posten er den førstes, også uden en godkendt identitet. En anden, der hedder det samme, kan ikke vælge den, og hendes liste siger hvorfor uden at sige hvem.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+UPDATE public.person p SET visning_navn=x.navn FROM (SELECT min(navn) AS navn FROM private.bogtekst_personanavne(ARRAY[pg_temp.tf_persona(9814)])) x WHERE p.id=-97809;
+SELECT pg_temp.ts_tjek('en andens persona kan ikke vælges',pg_temp.tr_vaelg(-97809,9814)='BOGTEKST_BUNDET',pg_temp.tr_vaelg(-97809,9814)),
+  pg_temp.ts_tjek('en andens persona har sin egen grund',pg_temp.tr_grunde(-97809,9814)='anden_profil',pg_temp.tr_grunde(-97809,9814)),
+  pg_temp.ts_tjek('hendes egen er stadig hendes',pg_temp.tr_vaelg(-97807,9814)='OK',pg_temp.tr_vaelg(-97807,9814)) \g /dev/null
+-- Linjen har posten, men hverken den andens persona, id eller navn.
+SELECT pg_temp.ts_tjek('linjen siger ikke, hvem posten hører til',count(*)=1 AND bool_and(k-'{grund,source_id,side,source_record_id,tabel,pk,kolonne,steder,kan_daekkes}'::text[]='{}'
+    AND strpos(k::text,pg_temp.tf_persona(9814)::text)=0 AND strpos(k::text,'-97807')=0 AND NOT EXISTS (SELECT 1 FROM private.bogtekst_personanavne(ARRAY[pg_temp.tf_persona(9814)]) n WHERE strpos(k::text,n.navn)>0)
+    AND (k->>'kan_daekkes')::boolean AND jsonb_array_length(k->'steder')>0),jsonb_agg(k)::text)
+  FROM jsonb_array_elements(public.red_slet_person_helt_preview(-97809)#>'{bogtekst,kontrol}') k WHERE (k->>'source_record_id')::uuid=pg_temp.tr_post(9814) \g /dev/null
+-- Også uden en profil at slette fra (kun kildetekst) og sammen med et lovligt valg er svaret nej.
+SELECT pg_temp.ts_tjek('uden person',pg_temp.tr_vaelg(NULL,9814)='BOGTEKST_BUNDET',pg_temp.tr_vaelg(NULL,9814)) \g /dev/null
+-- Et forslag afgør intet. Har et menneske afvist koblingen, er posten ikke længere den førstes, og personaen er ubundet.
+INSERT INTO private.source_persona_identity(source_persona_id,decision_status,version,evidence) VALUES (pg_temp.tf_persona(9814),'proposed',1,'{}');
+SELECT pg_temp.ts_tjek('kun foreslået: stadig en andens',pg_temp.tr_vaelg(-97809,9814)||pg_temp.tr_grunde(-97809,9814)='BOGTEKST_BUNDETanden_profil') \g /dev/null
+UPDATE private.source_persona_identity SET decision_status='rejected',evidence='{"reason":"prøve"}',decided_by='11000000-0000-0000-0000-00000000ca03',decided_by_name='prøve',decided_at=now()
+  WHERE source_persona_id=pg_temp.tf_persona(9814);
+SELECT pg_temp.ts_tjek('afvist: ubundet',pg_temp.tr_vaelg(-97809,9814)||pg_temp.tr_grunde(-97809,9814)='OKubundet_person',pg_temp.tr_vaelg(-97809,9814)||pg_temp.tr_grunde(-97809,9814)) \g /dev/null
+DELETE FROM private.source_persona_identity WHERE source_persona_id=pg_temp.tf_persona(9814);
+-- Er personen kun nævnt i posten, er der intet sted på linjen, og den kan hverken vælges eller dækkes.
+SAVEPOINT naevnt;
+UPDATE private.source_persona_mention SET mention_role='child' WHERE persona_id=pg_temp.tf_persona(9814);
+SELECT pg_temp.ts_tjek('kun nævnt: linjen er kun oplysning',pg_temp.tr_vaelg(-97809,9814)='BOGTEKST_BUNDET' AND count(*)=1
+    AND bool_and(k-'{grund,source_id,side,source_record_id,kan_daekkes}'::text[]='{}' AND k->'kan_daekkes'='false'),jsonb_agg(k)::text)
+  FROM jsonb_array_elements(public.red_slet_person_helt_preview(-97809)#>'{bogtekst,kontrol}') k WHERE k->>'grund'='anden_profil' AND (k->>'source_record_id')::uuid=pg_temp.tr_post(9814) \g /dev/null
+ROLLBACK TO naevnt;
+-- Findes den første ikke længere, er der ingen profil at slette teksten gennem, og personaen er ubundet som før.
+DELETE FROM public.person WHERE id=-97807;
+SELECT pg_temp.ts_tjek('den første findes ikke: ubundet',pg_temp.tr_vaelg(-97809,9814)||pg_temp.tr_grunde(-97809,9814)='OKubundet_person',pg_temp.tr_vaelg(-97809,9814)||pg_temp.tr_grunde(-97809,9814)) \g /dev/null
 ROLLBACK;
 -- Sammenlagt: kortet følger den person, det nævner, som en identitet gør. Den anden profils sletning rører ikke teksten.
 BEGIN;
@@ -5762,6 +5809,12 @@ SET LOCAL session_replication_role=replica;
 INSERT INTO private.source_persona SELECT (jsonb_populate_record(s,jsonb_build_object('id','97800000-0000-0000-0000-0000000000c1','source_id',-990062))).* FROM private.source_persona s WHERE s.id=pg_temp.tf_persona(9814);
 SELECT pg_temp.ts_tjek('kun postens egen kilde',ARRAY(SELECT id FROM private.bogtekst_personaer(-97807))=ARRAY[pg_temp.tf_persona(9814)],
   ARRAY(SELECT id FROM private.bogtekst_personaer(-97807))::text) \g /dev/null
+-- Heller ikke, når begge spørges på én gang, og begge kilder er mærkede.
+INSERT INTO private.bogtekst_sletbar SELECT (jsonb_populate_record(b,'{"source_id":-990062}')).* FROM private.bogtekst_sletbar b WHERE b.source_id=-990061
+  AND NOT EXISTS (SELECT 1 FROM private.bogtekst_sletbar WHERE source_id=-990062);
+SELECT pg_temp.ts_tjek('kun den ene er en andens',(SELECT count(*)=2 FROM private.bogtekst_sletbar WHERE source_id IN (-990061,-990062))
+  AND private.tillaeg_andres_personaer(-97809,ARRAY['97800000-0000-0000-0000-0000000000c1',pg_temp.tf_persona(9814)]::uuid[])=ARRAY[pg_temp.tf_persona(9814)],
+  private.tillaeg_andres_personaer(-97809,ARRAY['97800000-0000-0000-0000-0000000000c1',pg_temp.tf_persona(9814)]::uuid[])::text) \g /dev/null
 ROLLBACK;
 -- Genåbnet: kortet hører til en ældre kørsel, men bogens ord er stadig personens. Den nye kørsel er ikke begyndt, så sletningen venter ikke på den.
 SELECT public.red_genaabn_import(pg_temp.tf_id('tr-h')) \g /dev/null
@@ -5795,6 +5848,9 @@ SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-h'),'fortryd') \g /dev/null
 SELECT pg_temp.tr_fortryd('tr-h') \g /dev/null
 COMMIT;
 SELECT pg_temp.tr_enige('et nyere kort peger på en anden',-97807,'{}',ARRAY[9814]),pg_temp.tr_enige('det nyeste kort',-97809,ARRAY[9814],'{}') \g /dev/null
+-- Den første har et ældre kort på posten, men det nyeste er en andens. Omvendt må den, det nyeste nævner, stadig vælge den.
+SELECT pg_temp.ts_tjek('det nyeste kort afgør også valget',pg_temp.tr_vaelg(-97807,9814)='BOGTEKST_BUNDET' AND pg_temp.tr_vaelg(-97809,9814)='OK' AND pg_temp.tr_vaelg(-97808,9814)='BOGTEKST_BUNDET',
+  concat_ws(' ',pg_temp.tr_vaelg(-97807,9814),pg_temp.tr_vaelg(-97809,9814),pg_temp.tr_vaelg(-97808,9814))) \g /dev/null
 BEGIN;
 SELECT pg_temp.tr_slet_helt(-97809) \g /dev/null
 SELECT pg_temp.tr_fotografer('bog') \g /dev/null
@@ -5812,6 +5868,15 @@ INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vae
 SELECT pg_temp.ts_tjek('en almindelig imports identitetskort ændrer intet',(SELECT count(*)=2 FROM private.creation_import_disposition WHERE person_id=-97802)
   AND public.red_slet_person_helt_preview(-97802)->'bogtekst'=:'tr_1'::jsonb AND private.person_purge_laasemaengder(-97802)=:'tr_2'::jsonb
   AND private.bogtekst_laasemaengde(-97802,'{}','{}','[]')=:'tr_3'::jsonb) \g /dev/null
+ROLLBACK;
+-- En almindelig imports kort binder heller ikke posten til en anden. Personen på postens tillægskort er fortrudt og findes ikke.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+  SELECT i.id,1,'identitet',s.persona_key,'{}',-97802,repeat('a',64),'11000000-0000-0000-0000-00000000ca03' FROM private.source_persona s,(SELECT i.id FROM private.creation_import i
+  JOIN private.creation_import_godkendelse k ON k.import_id=i.id AND k.koersel=1 WHERE private.import_tillaeg_config(i.id) IS NULL AND i.source_id=-990061 ORDER BY i.import_key LIMIT 1) i WHERE s.id=pg_temp.tf_persona(9811);
+SELECT pg_temp.ts_tjek('en almindelig imports kort binder ikke',(SELECT count(*)=1 FROM private.creation_import_disposition WHERE person_id=-97802 AND noegle=pg_temp.tr_noegle(9811))
+  AND pg_temp.tr_vaelg(-97809,9811)='OK',pg_temp.tr_vaelg(-97809,9811)) \g /dev/null
 ROLLBACK;
 -- Er kilden ikke mærket, er der intet at dække: kortet tæller ikke. Mærket kan ikke fjernes, så triggerne er slået fra her.
 BEGIN;

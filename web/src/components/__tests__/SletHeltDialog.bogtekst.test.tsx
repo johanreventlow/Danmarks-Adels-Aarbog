@@ -47,6 +47,21 @@ const bekraeft = async () => {
   await waitFor(() => expect(within(gruppe).queryByText(/Henter forhåndsvisning/)).toBeNull());
   return { gruppe, knap };
 };
+it('en post, der hører til en anden profil, siger det, også uden et sted at dække', async () => {
+  setup(preview(bog({ kontrol: [linje({ grund: 'anden_profil', tabel: undefined, pk: undefined, kolonne: undefined, steder: undefined, kan_daekkes: false })] })));
+  expect(await screen.findByText(/hører til en anden profil/)).toBeTruthy();
+  // Bogen er godkendt til sletning; det er profilen, der er en anden.
+  expect(screen.queryByText(/Teksten er ikke fra en bog, der er godkendt til sletning/)).toBeNull();
+  expect(radioer()).toEqual([]);
+  await skrivId(); expect(sletKnap().disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Jeg har set, at teksten bliver stående i linje 1' }));
+  expect(sletKnap().disabled).toBe(false);
+});
+it('en grund, siden ikke kender, vises som en sætning og ikke som en kode', async () => {
+  setup(preview(bog({ kontrol: [linje({ grund: 'helt_ny_grund' })] })));
+  expect(await screen.findByText(/Siden kender ikke grunden/)).toBeTruthy();
+  expect(document.body.textContent).not.toContain('helt_ny_grund');
+});
 const IKKE_FUNDET = 'Søgningen finder ikke stavefejl, kælenavne, navne skrevet sammen med et andet ord og navne delt på andre måder end med bindestreg eller linjeskift. Den søger kun i bøger, der er godkendt til sletning af tekst, så andre bøger, også citater fra dem, kan stadig nævne personen.';
 
 it('uden feltet bogtekst er der intet om bogens tekst, og sletningen kræver kun id', async () => {
@@ -70,6 +85,9 @@ it.each([
   ['rettet_uden_binding', { steder: undefined }, ['Lad den stå', 'Dæk hele posten']],
   ['ligner_ikke_bundet', { tabel: 'private.source_record_occurrence', source_record_id: undefined }, ['Lad den stå', 'Dæk stedet']],
   ['ubundet_person', { persona_id: 'pers-1' }, ['Lad den stå', 'Dæk teksten om den ubundne person']],
+  // En andens persona kan ikke vælges, og hendes post kan ikke dækkes hel herfra; det enkelte sted med personens navn kan.
+  ['anden_profil', {}, ['Lad den stå', 'Dæk stedet']],
+  ['anden_profil', { steder: undefined }, ['Lad den stå']],
   ['overskrift', {}, ['Lad den stå', 'Dæk hele feltet']],
   ['overskrift_kopi', { tabel: 'public.lineage', steder: undefined }, ['Lad den stå', 'Dæk hele feltet']],
   ['biografi_aendret', { tabel: 'public.narrative' }, ['Lad den stå', 'Dæk stedet', 'Dæk hele feltet']],

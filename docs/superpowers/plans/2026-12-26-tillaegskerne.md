@@ -1020,11 +1020,12 @@ Både prøvekørslen og den endelige fortrydelse begynder i hver sin friske READ
 før autorisation, skjul og skrivning. Programmet prøver igen på `55P03` efter fuld rollback. Fortrydelse med
 relationer kræver, at relationen er omfattet af grundlagssummen. Senere relationstrin udvider deres egen gren.
 
-**Rammer i prod:** ingen ny tabel og ingen ændring af rækkefølgen i `import_fortryd_raekkefoelge()`. Blokken `tillaeg-kerne` erstatter ti fælles funktioner:
+**Rammer i prod:** ingen ny tabel og ingen ændring af rækkefølgen i `import_fortryd_raekkefoelge()`. Blokken `tillaeg-kerne` erstatter elleve fælles funktioner:
 fortrydelsens `import_fortryd_beregn` og `import_fortryd_slet_tabel`, importens `red_create_import` og `red_genaabn_import` og sletningens
-`bogtekst_import_aaben`, `bogtekst_kontrol`, `bogtekst_laasemaengde`, `person_purge_preview_fra_plan`, `person_purge_laasemaengder` og `red_slet_person_helt_preview`. Den får to nye
-hjælpere, `private.tillaeg_kort_fortrudt` og `private.bogtekst_personaer` (se »Præciseret i bygningen«).
-**Tilbage:** de ti funktioner som før blokken, derefter hjælperne væk (rækkefølgen står i opgave 12).
+`bogtekst_import_aaben`, `bogtekst_kontrol`, `bogtekst_laasemaengde`, `bogtekst_valg_proev`, `person_purge_preview_fra_plan`, `person_purge_laasemaengder` og
+`red_slet_person_helt_preview`. Den får fire nye hjælpere: `private.tillaeg_kort_fortrudt`, `private.tillaeg_kortkobling`, `private.tillaeg_andres_personaer` og
+`private.bogtekst_personaer` (se »Præciseret i bygningen«).
+**Tilbage:** de elleve funktioner som før blokken, derefter hjælperne væk (rækkefølgen står i opgave 12).
 
 **Interfaces:** ingen nye til programmet. Et udgivet tillæg fortrydes i én transaktion: `red_tillaeg_laas(id,'fortryd',profiler,NULL,NULL,NULL)` → overgang `import_hide` →
 finalize → overgang `import_reverse` → finalize → optælling → `red_tillaeg_afslut`, som kræver `fortrudt`; skjul alene kan derfor ikke gemmes. **Et tillæg,
@@ -1095,6 +1096,10 @@ og kontrollisten læser dens anden halvdel.
   personen. Sletningen fjerner derefter kopien som før.
 - Den nyeste afgørelse gælder. Er personaen siden godkendt på en anden, afvist af et menneske eller koblet til en anden på et senere kort, dækkes teksten ikke.
   Posten står i stedet på kontrollisten som `rettet_uden_binding`, også hvis navnet ikke længere står i den. Et forslag uden afgørelse ændrer intet.
+- **En andens persona er ikke ubundet.** Peger den nyeste kobling på en anden person, der findes, kan personaen ikke vælges i »Slet helt« (`BOGTEKST_BUNDET`),
+  heller ikke når tillægget er fortrudt og identiteten væk. Ligner den personen, siger linjen på kontrollisten `anden_profil`: posten hører til en anden profil,
+  uden hendes navn, id eller persona. Det enkelte sted i posten kan stadig dækkes; personaen kan ikke. Findes personen ikke længere, eller har et menneske afvist
+  koblingen, er personaen ubundet (`ubundet_person`). Reglen om den nyeste kobling står ét sted, `private.tillaeg_kortkobling`, og deles af sletningen, valget og listen.
 - Ved `samme_som` følger kortet den person, det nævner, ligesom en identitet gør. Den anden profil skal slettes for sig.
 - Et genåbnet tillæg spærrer ikke for »Slet helt«, før den nye kørsel har fået en batch: et tillæg er enten helt udgivet eller helt fortrudt, så der er intet
   halvt at vente på. Fra den første batch er importen åben (`bogtekst_import_aaben`), til den er udgivet eller fortrudt igen. En almindelig import kan gemmes
@@ -1265,9 +1270,10 @@ kræver lokal socket og ryddede `PG*`.
 - [ ] Skriv fortryd-filen, så opgave 10's fælles funktioner får deres kroppe fra lige før blokken tilbage, **før** hjælperne fjernes:
       `private.import_fortryd_beregn(uuid)`, `private.import_fortryd_slet_tabel(text)`, `public.red_create_import(text,bigint,jsonb)`,
       `public.red_genaabn_import(uuid)`, `private.bogtekst_import_aaben(uuid)`, `private.bogtekst_kontrol(bigint,uuid[],jsonb)`, `private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)`,
-      `private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)`, `private.person_purge_laasemaengder(bigint)` og
-      `public.red_slet_person_helt_preview(bigint)`. Derefter `DROP FUNCTION private.tillaeg_kort_fortrudt(uuid,integer)` og
-      `private.bogtekst_personaer(bigint)`: verify læser de gamle summer, når de to er væk. De øvrige fælles funktioner står i
+      `private.bogtekst_valg_proev(bigint,uuid[],uuid[],jsonb,uuid[])`, `private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)`, `private.person_purge_laasemaengder(bigint)` og
+      `public.red_slet_person_helt_preview(bigint)`. Derefter `DROP FUNCTION private.tillaeg_kort_fortrudt(uuid,integer)`,
+      `private.bogtekst_personaer(bigint)`, `private.tillaeg_andres_personaer(bigint,uuid[])` og `private.tillaeg_kortkobling(uuid[])`, i den rækkefølge: verify læser
+      de gamle summer, når de er væk. De øvrige fælles funktioner står i
       `tests/sql/test-tillaeg-kerne-upgrade.sh` (listen `faelles`). Er et tillæg skrevet, må sletningens funktioner ikke rulles tilbage: så findes bogens
       tekst om en nulevende ikke længere efter en fortrydelse.
 - [ ] Skriv verify-enheden: triggere, klasser, rettigheder (kun `authenticated` på de fire `red_`-funktioner, intet til `anon`), art-listen, nul rækker i
