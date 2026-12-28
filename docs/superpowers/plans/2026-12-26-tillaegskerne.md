@@ -1290,34 +1290,57 @@ med en, der holdes over 5 s:
 | Sletning, mærket kilde | `red_slet_kildetekst` på en post bag tillægget, hvis kilde er mærket | udgivelsen venter på P0 og går så videre på det, der nu står i basen; et dækket forslag stopper den (`accept` prøver værdiens sum) | venter på P0. Slipper udgivelsen inden 5 s: går videre og prøver selv sin forhåndsvisnings sum. Ellers: 55P03 hos redaktøren, og intet er skrevet |
 | Tre parter | en import på en anden profil holder P2 og beder om P7; `red_flyt_barn` på et barn i målet holder P7 og beder om P1a | optaget (P2); **begge de andre lykkes**, og næste forsøg giver `TILLAEG_GRUNDLAG_AENDRET` | (samme som K1) |
 
-- [ ] Byg først de fire standsepunkter; uden dem rammer prøven aldrig vinduerne, som normalt varer under et millisekund. Kun i testbasen: (a) `begin_change_set`
+- [x] Byg først de fire standsepunkter; uden dem rammer prøven aldrig vinduerne, som normalt varer under et millisekund. Kun i testbasen: (a) `begin_change_set`
       får en indpakning, der venter på en test-advisory-lås, før eller efter den rigtige funktion, som
       sessionen har valgt med `app.test_stop_change_set`; (b) en testkopi af `red_tillaeg_laas` sover 0,8 s efter P7; (c) `private.narrative_record_state`
       venter mellem `source_record FOR UPDATE` og sin egen `LOCK TABLE change_set` (standses biografien først ved `begin_change_set`, holder den allerede P7);
       (d) `red_slet_person_helt` venter lige efter P1a. »Tre parter« bruger en testfunktion, der tager importens låse (P0, P3, P4, P2) og efter
       et stop beder om P7.
       Prøven kræver, at redaktøren faktisk venter dér.
-- [ ] Skriv `to_forbindelser` med de 21 celler (7 × først, 7 × i vinduet, hvoraf »Tre parter« har tre forbindelser, og 7 × under). Kravet for rækker i målet:
+- [x] Skriv `to_forbindelser` med de 21 celler (7 × først, 7 × i vinduet, hvoraf »Tre parter« har tre forbindelser, og 7 × under). Kravet for rækker i målet:
       0 × 40P01 i alle sessioner, ventetiden er målt i `pg_stat_activity`, redaktørens værdi står i basen bagefter, og udgivelsen er enten hel eller helt væk.
       En redaktør uden for målet standser den ikke.
-- [ ] Skriv `tabellaase`. `red_tillaeg_laas` tager 13 tabeller med tabellås ud over `creation_import` og `change_set`: `source_persona_mention`, `source_mention`
+- [x] Skriv `tabellaase`. `red_tillaeg_laas` tager 13 tabeller med tabellås ud over `creation_import` og `change_set`: `source_persona_mention`, `source_mention`
       og `source_record_anchor_event` (læselås), `interpretation_promotion`, `source_persona_identity`, `source_persona_identity_event`, `koordinat_foraeldet`,
       `person`, `fact`, `assertion`, `conclusion`, `citation` og `slaegtsnavn_karantaene` (skrivelås). For hver tabel og for både udgivelse og fortrydelse holder en
       anden forbindelse **kun** den tabel: `ACCESS EXCLUSIVE` mod læselåsene, `SHARE` mod skrivelåsene. `SHARE` støder ikke mod rækkelåsenes `ROW SHARE`, så
       det er tabellåsen selv, der prøves. Kravet er `TILLAEG_LAAS_OPTAGET` under 1 s og intet skrevet. Listen læses af funktionens krop, så en ny tabellås uden
       sin egen celle også gør prøven rød. **Vis det:** med hver tabel taget ud af `LOCK TABLE` i en testkopi, én ad gangen, skal prøven blive rød.
-- [ ] Kør de 7 »under«-celler også mod en **fortrydelse**, der holdes åben efter `red_tillaeg_laas`: redaktøren venter eller får 55P03 som i tabellen, 0 × 40P01, og
+- [x] Kør de 7 »under«-celler også mod en **fortrydelse**, der holdes åben efter `red_tillaeg_laas`: redaktøren venter eller får 55P03 som i tabellen, 0 × 40P01, og
       fortrydelsen er enten hel eller helt væk.
-- [ ] Kør hele turen som rollen `authenticated` (`SET ROLE` og redaktørens claims), i begge formål og på begge sider: låsekald, godkendelse, accept, person, faktum,
+- [x] Kør hele turen som rollen `authenticated` (`SET ROLE` og redaktørens claims), i begge formål og på begge sider: låsekald, godkendelse, accept, person, faktum,
       afslutning, `red_tillaeg_status` og fortrydelse. Superbrugeren bygger kun basen og standsepunkterne. Første kontrol i hver session er, at `current_user` er
       `authenticated`, og at rollen ikke er superbruger; ellers skjuler prøven en manglende rettighed eller en forbigået læseregel.
-- [ ] Skriv `glemt_laas`: en testkopi af et trin rører en række uden for målet, som en redaktør, der har ventet 0,8 s, holder. Kravet er kun, at udgivelsen er
+- [x] Skriv `glemt_laas`: en testkopi af et trin rører en række uden for målet, som en redaktør, der har ventet 0,8 s, holder. Kravet er kun, at udgivelsen er
       helt væk, og at redaktøren enten lykkes eller får en fejl, hun kan se. 40P01 er tilladt her og skal stå i udskriften.
-- [ ] **Én gang, ikke i CI:** kør vinduescellerne med P1a delt og uden `NOWAIT` på P6, P7 og rækkerne, »Sletning i
+- [x] **Én gang, ikke i CI:** kør vinduescellerne med P1a delt og uden `NOWAIT` på P6, P7 og rækkerne, »Sletning i
       vinduet« med P4 før P1a og »Tre parter« med ventetid på P1a og P2 (testkopi). De skal give 40P01. Notér resultatet i
       scriptets hoved. (For `red_flyt_barn`, biografien, sletningen og de tre parter er det set i opgave 1's engangsforsøg.)
-- [ ] Kør `bash tests/sql/test-tillaeg-to-sessioner.sh lokal_tillaeg`. Forventet: `OK to_forbindelser: 21/21, 0 x 40P01 i målet`,
+- [x] Kør `bash tests/sql/test-tillaeg-to-sessioner.sh lokal_tillaeg`. Forventet: `OK to_forbindelser: 21/21, 0 x 40P01 i målet`,
       `OK tabellaase: 26/26` (13 tabeller, to formål) og `OK fortrydelse: 7/7`.
+
+**Præciseret i bygningen (28/12):**
+
+- *Filer:* scriptet bygger baserne; driveren er `import-kontrol/tillaeg_to_sessioner.py`, opsætningen `tillaeg-to-sessioner-opsaet.sql` og standsepunkterne
+  `tillaeg-to-sessioner-stop.sql`. Hver celle får sin egen base, og fire kører ad gangen (`TILLAEG_SAMTIDIGE`). Standsepunkterne retter funktionernes egen tekst i
+  testbasen og fejler, når teksten ikke findes præcis én gang; de sover ikke, men venter på en lås, som prøvens tredje forbindelse holder, til den har målt.
+- *K3 i vinduet:* et femte standsepunkt lige efter rækkelåsene i `red_ret_paastand`. Funktionen læser `change_set` (er rettelsen fortrudt?), før den opretter sit
+  ændringssæt, og holder så P7 delt til COMMIT. Udgivelsen stopper på **P9** og ikke på MAAL, fordi rettelsen også låser påstandens fortolkning og kildepersonens
+  identitet, og dem tager låsekaldet før personens rækker. Under udgivelsen venter hun af samme grund på rækken og ikke på P7.
+- *Sletning, redaktøren først:* gælder en målperson, der endnu ikke er knyttet til kilden. Er personen knyttet til den, afviser sletningen selv
+  (`PURGE_BLOKERET: aaben_batch`), så længe der er en udstedt autorisation på kilden. Derfor ender *Sletning i vinduet* anderledes end i tabellen: udgivelsen
+  stopper på P1a, sletningen går videre, ser autorisationen og stopper uden at skrive, og næste forsøg går igennem.
+- *Sletning under udgivelsen:* stopper med `PURGE_LOCKSET_DRIFT`, fordi udgivelsen har knyttet personen til en ny kilde. Under en fortrydelse venter den på P0, ikke P1a.
+- *Sletning, mærket kilde:* udgivelsen stopper ved autorisationen (`REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED`), et skridt før `accept` prøver værdiens sum:
+  sletningen dækker også summerne i den udstedte autorisation. Cellen bruger et tillæg uden egen bogtekst; et åbent tillæg med egen tekst spærrer selv for
+  sletningen (`BOGTEKST_IMPORT_AABEN`).
+- *Uden for målet:* en redaktør, der har åbnet et ændringssæt, holder P7 og standser udgivelsen, også når hendes rettelse ligger uden for målet. Det, der prøves,
+  er, at hendes låste rækker ikke gør det.
+- *Værnet på 300 ms* skjuler en glemt `NOWAIT`: programmet ville vente kort og alligevel svare optaget. I cellerne med redaktøren først og i `laaseorden` er det
+  derfor hævet i testkopien. `laaseorden` (ny) holder låsene bagfra, én mere ad gangen, og kræver, at låsekaldet stopper på den nyeste: 13 trin i to formål.
+- *0 × 40P01* tælles af serveren (`pg_stat_database.deadlocks`), for låsekaldet oversætter 40P01 til `TILLAEG_LAAS_OPTAGET`. Hver kørsel laver først én ring med
+  vilje og kræver, at tælleren ser den.
+- *Engangsforsøget* krævede flere udgaver end den ene, der står ovenfor; de og resultatet står i scriptets hoved.
 
 ### Opgave 12: Hele vejen, opgradering og prod-værktøj
 

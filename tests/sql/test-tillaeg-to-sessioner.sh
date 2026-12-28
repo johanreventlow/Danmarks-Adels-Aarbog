@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 # Et tillæg og en redaktør på samme tid (#883 opgave 11b). Brug fra repo-roden på en lokal, disponibel PostgreSQL-server (Rscript og python3 på stien):
 #   bash tests/sql/test-tillaeg-to-sessioner.sh <database-præfiks> [cellernes navne]
+# Forventet: OK to_forbindelser: 21/21, 0 x 40P01 i målet · OK tabellaase: 26/26 · OK laaseorden: 26/26 · OK fortrydelse: 7/7
+#   TILLAEG_SAMTIDIGE=<n>      hvor mange celler der kører ad gangen (4)
+#   TILLAEG_TID_FAKTOR=<n>     kun til GitHubs maskiner: ganger tidskravene
+#   TILLAEG_MUTATION=<navn>    lægger en bevidst fejl i red_tillaeg_laas i testbaserne; prøven skal blive rød. Navnene står i tillaeg_to_sessioner.py.
+#
+# Vinduerne er farlige: engangsforsøg 28/12, ikke i CI. Hver udgave gav 40P01 i serverens egen tæller:
+#   ring_raekker      P1a delt og ingen NOWAIT          k2_vindue, k3_vindue og k3_ventet     1 x 40P01 i hver
+#   ring_sen_p1a      P7 uden NOWAIT                    sen_p1a                              1 x 40P01
+#   ring_biografi     P6 efter P7 og uden NOWAIT        biografi                             1 x 40P01
+#   ring_sletning     P4 før P1a, og P1a venter         slet_vindue                          1 x 40P01
+#   ring_tre_parter   P1a og P2 venter                  tre_parter                           1 x 40P01
+# Én fælles udgave kan ikke vise det hele: med P1a delt går red_flyt_barn fri, og tages P6 før P7, venter biografien kun.
+# Bevidste fejl samme dag: låsen udeladt, ventende og flyttet for P0, P1a, P2, P4, P6, P7, kildepersonens identitet, personens række og personens tabellås:
+# 27 af 27 gjorde prøven rød. P4, personens række og personens tabellås fanges kun af laaseorden og tabellaase; ingen redaktørcelle når dertil.
 set -euo pipefail
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_TO_SESSIONER_FAIL: $1" >&2; exit 1; }

@@ -186,9 +186,16 @@ class Celle:
         (self.mappe / "ark.json").write_text(ark)
         self.kald = {l.split("|", 1)[0]: json.loads(l.split("|", 1)[1]) for l in psql(self.base, "SELECT celle||'|'||to_jsonb(k) FROM public.to_sessioner_kald k").splitlines()}
         (self.mappe / "maal.json").write_text(subprocess.run(["psql", "-X", "-At", "-d", self.base, "-f", str(S / "maal.sql")], env=E, capture_output=True, text=True, check=True).stdout)
-        for fra, til in (laas or []) + MUTATION:
-            psql(self.base, f"SELECT daa_teststop.ret('public.red_tillaeg_laas',$fra${fra}$fra$,$til${til}$til$)")
+        # Den udgivne skabelon er en kopi af en base, der allerede har den bevidste fejl.
+        for fra, til in ([] if skabelon.endswith("_udgivet") else MUTATION) + (laas or []):
+            self.ret_laas(fra, til)
         self.styring, self.sessioner, self.prog, self.proxy, self.ud, self.nr = Styring(self.base), [], None, None, [], 0
+
+    def ret_laas(self, fra, til):
+        if fra == ALLE:
+            psql(self.base, f"DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('public.red_tillaeg_laas'::regproc),'{ALLE}','{til}'); END $x$")
+            return
+        psql(self.base, f"SELECT daa_teststop.ret('public.red_tillaeg_laas',$fra${fra}$fra$,$til${til}$til$)")
 
     def redaktoer(self, celle, stop="", navn="redaktoer"):
         """Redaktørens forbindelse, efter at hun har hentet den sum, kaldet kræver, i sin egen forbindelse."""
@@ -365,10 +372,11 @@ def optaget(c, slip, trin, foer, aabnet=None, uden=()):
         v = c.styring.venter("program")
         if v and v[0] not in ("laas_p7",) and v[1] > 0.4:
             slip()
-            c.slut_mutation = f"programmet venter på {v[0]} hos {v[2]} i stedet for at svare optaget"
-            c.prog.wait(FRIST)
-            raise Roed(c.slut_mutation)
-        kraev(c.prog.poll() is None, f"programmet stoppede uden OPTAGET: {c.tekst()[-500:]}")
+            # Er det en ring, bryder serveren den efter deadlock_timeout, og så ses den i tælleren.
+            while c.styring.venter("program") and time.monotonic() < frist:
+                time.sleep(0.1)
+            raise Roed(f"programmet venter på {v[0]} hos {v[2]} i stedet for at svare optaget")
+        kraev(c.prog.poll() is None, "programmet blev færdigt uden OPTAGET: " + (re.findall(r"STOP .*", c.tekst()) or ["udgivelsen blev gemt"])[0][:200])
         kraev(time.monotonic() < frist, "intet svar fra låsekaldet")
         time.sleep(0.01)
     l = c.laasekald()
@@ -424,7 +432,7 @@ def celle_foerst(navn, laas=UDEN_VAERN):
     kode, _, tekst = r.svar(nr)
     if navn == "slet_vindue":
         kraev(tekst.startswith("PURGE_BLOKERET: aaben_batch"), f"redaktøren: {kode} {tekst}")
-        c.note.append("hun fik P4 og derefter PURGE_BLOKERET")
+        c.note.append("hun gik videre, så autorisationen og fik PURGE_BLOKERET")
     else:
         kraev(kode == "00000", f"redaktøren: {kode} {tekst}")
     kraev(r.svar(aaben[1])[0] == "00000", "COMMIT svigtede")
@@ -525,7 +533,8 @@ def celle_under(navn, formaal="udgiv", lang=False):
     c.start([COMMIT, *([] if kort else [EFTER])])
     port = "port_commit" if kort else "port_laas"
     c.styring.se("psql", port, "styring", stop=lambda: c.prog.poll() is not None)
-    kraev({"P0", "P1a", "P2", "P7"} <= c.styring.holder("program"), "programmet holder ikke sine låse")
+    mangler = {"P0", "P1a", "P1b", "P2", "P3", "P4", "P7", "P8"} - c.styring.holder("program")
+    kraev(not mangler, f"programmet holder ikke {sorted(mangler)}")
     nr = r.send(f"BEGIN; {c.kald[kald]['sql']};")
     slut = r.send("COMMIT;")
     sek = c.styring.se("redaktoer", laas, "program", VENT, lambda: r.faerdig(nr))
@@ -567,6 +576,7 @@ def celle_ude():
     for n in (nr, r.send("COMMIT;")):
         kraev(r.svar(n)[0] == "00000", r.svar(n)[2])
     c.gemt("ude")
+    c.note.append("hun holdt sine rækker, mens udgivelsen blev gemt i første forsøg")
 
 
 def celle_glemt_laas():
@@ -611,10 +621,49 @@ TABELLER = {
 LAASESAETNING = re.compile(r"LOCK TABLE\s+([\w.,\s]+?)\s+IN\s+([\w ]+?)\s+MODE(\s+NOWAIT)?;")
 
 
+# Én lås af hver slags i låseformens orden; felterne fyldes ud fra tillægget.
+ORDEN = {
+    "P1": "PERFORM 1 FROM private.creation_import WHERE id='{imp}' FOR SHARE",
+    "P1a": "PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0))",
+    "P1b": "PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-steder-struktur',0))",
+    "P2": "PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'))",
+    "P3": "PERFORM pg_advisory_xact_lock(hashtextextended('daa-narrative-record-contract',0))",
+    "P4": "PERFORM pg_advisory_xact_lock(hashtextextended('daa-reimport-writer:{kilde}:pp-lille-b',0))",
+    "P6": "PERFORM 1 FROM private.source_record WHERE source_id={kilde} ORDER BY id DESC LIMIT 1 FOR UPDATE",
+    "P7": "LOCK TABLE public.change_set IN ACCESS SHARE MODE",
+    "P8": "PERFORM pg_advisory_xact_lock(hashtextextended('daa-identity-candidates:{kilde}',0))",
+    "P9": "PERFORM 1 FROM private.source_persona_identity i WHERE i.source_persona_id IN (SELECT id FROM private.source_persona WHERE source_id={kilde}) FOR SHARE",
+    "P11": "PERFORM 1 FROM public.person WHERE id IN ({person}) FOR SHARE",
+    "P12": "PERFORM 1 FROM public.family WHERE id IN ({familie}) FOR SHARE",
+    "MAAL": "PERFORM 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id IN ({person}) FOR SHARE"}
+
+
+def laaseorden(c, formaal, h, svar_af):
+    """Den anden forbindelse tager låsene bagfra, én mere ad gangen. Låsekaldet skal hver gang stoppe på den nyeste, altså den første i ordenen: en lås,
+    der mangler eller er flyttet bag en senere, giver et andet trin. Værnet er hævet, så en glemt NOWAIT viser sig som ventetid."""
+    if not any("300ms" in til or "20s" in til for _, til in MUTATION):
+        c.ret_laas("set_config('lock_timeout','300ms',true)", "set_config('lock_timeout','5s',true)")
+    maal = f"$j${json.dumps(c.ark['maal'])}$j$::jsonb" if formaal == "udgiv" else f"private.tillaeg_fortryd_maal('{c.imp}')"
+    person, familie = psql(c.base, f"SELECT array_to_string(personer,',')||' '||array_to_string(familier,',') FROM private.tillaeg_maalraekker({maal},'{{}}')").split(" ")
+    # Persontrinnet har både en tabellås og rækker; den ene prøves i udgivelsen, den anden i fortrydelsen. Kroppen er den samme.
+    laase = ORDEN | ({"P11": "LOCK TABLE public.person IN SHARE MODE"} if formaal == "udgiv" else {})
+    ud = []
+    h.koer("BEGIN;")
+    for trin in reversed(ORDEN):
+        sql = laase[trin].format(imp=c.imp, kilde=KILDE, person=person, familie=familie)
+        kode, _, tekst = h.koer(f"DO $x$ BEGIN {sql}; {'IF NOT FOUND THEN RAISE no_data_found; END IF;' if 'FROM' in sql else ''} END $x$;")
+        kraev(kode == "00000", f"{trin}: {tekst}")
+        svar, sek = svar_af()
+        d = re.search(r"DETAIL:\s+(\w+)", svar)
+        ud.append((trin, None if "TILLAEG_LAAS_OPTAGET" in svar and d and d[1] == trin and sek < STRAKS else f"stoppede på {d and d[1]} efter {sek:.2f} s {'' if d else svar[:100]}"))
+    h.koer("ROLLBACK;")
+    return ud
+
+
 def tabellaase():
     """Hver tabellås i red_tillaeg_laas mod en forbindelse, der KUN holder den tabel, i begge formål. Listen læses af funktionens krop. Bagefter fjernes
     tabellerne én ad gangen af en testkopi: så skal cellen blive rød, ellers prøver den ikke tabellåsen."""
-    ok, mangler, fejl = 0, [], []
+    ok, orden, mangler, fejl = 0, 0, [], []
     for formaal, skabelon in (("udgiv", "to"), ("fortryd", "to_udgivet")):
         c = Celle(f"tabeller_{formaal}", skabelon)
         try:
@@ -631,17 +680,20 @@ def tabellaase():
             foer = c.aftryk()
             kald = f"\\set VERBOSITY verbose\nBEGIN; SELECT public.red_tillaeg_laas({','.join(arg)}) \\g /dev/null\nROLLBACK;"
 
+            def svar_af(sql):
+                r.fejl.seek(0, 2)
+                sted, t = r.fejl.tell(), time.monotonic()
+                r.koer(sql)
+                sek = time.monotonic() - t
+                r.fejl.seek(sted)
+                return r.fejl.read(), sek
+
             def proev(tabel):
                 """None, når cellen er grøn; ellers grunden."""
                 art, trin = TABELLER[tabel]
                 kraev(h.koer(f"BEGIN; LOCK TABLE {tabel} IN {art} MODE;")[0] == "00000", tabel)
                 kraev({x for x in c.styring.holder("holder") if x.startswith("tabel ")} == {"tabel " + re.sub(r"^public\.", "", tabel)}, "holderen holder mere end sin tabel")
-                r.fejl.seek(0, 2)
-                sted, t = r.fejl.tell(), time.monotonic()
-                r.koer(kald)
-                sek = time.monotonic() - t
-                r.fejl.seek(sted)
-                svar = r.fejl.read()
+                svar, sek = svar_af(kald)
                 h.koer("ROLLBACK;")
                 if not re.search(r"55P03: TILLAEG_LAAS_OPTAGET", svar):
                     return "låsekaldet lykkedes" if not svar.strip() else svar.strip().splitlines()[0][:150]
@@ -665,6 +717,9 @@ def tabellaase():
                 elif os.environ.get("TILLAEG_VIS"):
                     print(f"  uden tabellåsen på {t} ({formaal}): {grund}", flush=True)
             psql(c.base, krop)
+            trin = laaseorden(c, formaal, h, lambda: svar_af(kald))
+            orden += sum(g is None for _, g in trin)
+            fejl += [f"{formaal} låseorden {t}: {g}" for t, g in trin if g]
             c.uroert(foer, formaal)
             kraev(c.laasninger() == 0, "40P01")
         finally:
@@ -673,6 +728,58 @@ def tabellaase():
     print(f"tabellaase uden hver sin tabel: {26 - len(mangler)}/26 blev røde{'; IKKE røde: ' + ', '.join(mangler) if mangler else ''}")
     kraev(not fejl and not mangler, "; ".join(fejl + mangler))
     print(f"OK tabellaase: {ok}/26")
+    print(f"OK laaseorden: {orden}/{2 * len(ORDEN)}")
+
+
+# --- bevidste fejl ----------------------------------------------------------------------------------------------------
+# TILLAEG_MUTATION=<navn> lægger en fejl i red_tillaeg_laas i alle prøvens baser. Prøven skal blive rød. Tre pr. klasse af lås: låsen udeladt, ventende i
+# stedet for straks, og flyttet i ordenen.
+P0 = "    PERFORM pg_advisory_xact_lock(hashtextextended('daa-reimport:'||r.source_id||':'||r.profile_id,0));"
+P1A = "  IF NOT pg_try_advisory_xact_lock(hashtextextended('daa-fortryd-slet',0)) THEN RAISE lock_not_available; END IF;"
+P2 = "  IF NOT pg_try_advisory_xact_lock(hashtext('samme_som_mutation')) THEN RAISE lock_not_available; END IF;"
+P4 = """    IF NOT pg_try_advisory_xact_lock(hashtextextended('daa-reimport-writer:'||r.source_id||':'||r.profile_id,0)) THEN
+      RAISE lock_not_available;
+    END IF;"""
+P6 = """  PERFORM 1 FROM private.source_record s WHERE s.source_id=v_import.source_id
+     OR s.id IN (SELECT record_id FROM private.import_narrativer(p_import_id,false)) ORDER BY s.id FOR UPDATE NOWAIT;"""
+P7 = "  LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE NOWAIT;"
+IDENTITET = "  PERFORM 1 FROM private.source_persona_identity i WHERE i.source_persona_id=ANY(v_personaer) ORDER BY i.source_persona_id FOR UPDATE NOWAIT;"
+PERSON = "  PERFORM 1 FROM public.person p WHERE p.id=ANY(v_maalraekker.personer) ORDER BY p.id FOR UPDATE NOWAIT;"
+TABEL = "  LOCK TABLE public.person IN ROW EXCLUSIVE MODE NOWAIT;"
+
+
+def _vent(t):
+    return t.replace(" NOWAIT", "").replace("IF NOT pg_try_advisory", "PERFORM pg_advisory").replace(" THEN RAISE lock_not_available; END IF", "").replace(" THEN\n      RAISE lock_not_available;\n    END IF", "")
+
+
+def _loekke(t, profiler):
+    return (f"  FOR r IN SELECT * FROM jsonb_to_recordset({profiler}) p(source_id bigint,profile_id text) ORDER BY source_id, profile_id COLLATE \"C\" LOOP\n{t}\n  END LOOP;\n")
+
+
+def _flyt(t, trin, foran, ny=None):
+    """Låsen væk fra sit sted og ind foran trinnet `foran`, stadig med sit eget navn i DETAIL."""
+    return [(t, "    NULL;"), (f"  v_trin:='{foran}';", f"  v_trin:='{trin}';\n{ny or t}\n  v_trin:='{foran}';")]
+
+
+ALLE = " NOWAIT;"
+MUTATIONER = {
+    "p0_udeladt": [(P0, "    NULL;")], "p0_straks": [(P0, "    IF NOT pg_try_advisory_xact_lock(hashtextextended('daa-reimport:'||r.source_id||':'||r.profile_id,0)) THEN RAISE lock_not_available; END IF;")],
+    "p0_flyttet": _flyt(P0, "P0", "P2", _loekke(P0, "v_alle_profiler")),
+    "p1a_udeladt": [(P1A, "")], "p1a_vent": [(P1A, _vent(P1A))], "p1a_flyttet": _flyt(P1A, "P1a", "P8"),
+    "p2_udeladt": [(P2, "")], "p2_vent": [(P2, _vent(P2))], "p2_flyttet": _flyt(P2, "P2", "P8"),
+    "p4_udeladt": [(P4, "    NULL;")], "p4_vent": [(P4, _vent(P4))], "p4_flyttet": _flyt(P4, "P4", "P1a", _loekke(P4, "v_profiler")),
+    "p6_udeladt": [(P6, "")], "p6_vent": [(P6, _vent(P6))], "p6_flyttet": _flyt(P6, "P6", "P8"),
+    "p7_udeladt": [(P7, "")], "p7_vent": [(P7, _vent(P7))], "p7_flyttet": _flyt(P7, "P7", "P11"),
+    "identitet_udeladt": [(IDENTITET, "")], "identitet_vent": [(IDENTITET, _vent(IDENTITET))], "identitet_flyttet": _flyt(IDENTITET, "P9", "P12"),
+    "person_udeladt": [(PERSON, "")], "person_vent": [(PERSON, _vent(PERSON))], "person_flyttet": _flyt(PERSON, "P11", "MAAL"),
+    "tabel_udeladt": [(TABEL, "")], "tabel_vent": [(TABEL, _vent(TABEL))], "tabel_flyttet": _flyt(TABEL, "P11", "MAAL"),
+    # Engangsforsøgene, der viser, at vinduerne er farlige: de skal give 40P01. Se hovedet i test-tillaeg-to-sessioner.sh.
+    "ring_raekker": [(P1A, P1A.replace("pg_try_advisory_xact_lock(", "pg_try_advisory_xact_lock_shared(")), (ALLE, ";")],
+    "ring_sen_p1a": [(P7, _vent(P7))],
+    "ring_biografi": _flyt(P6, "P6", "P8", _vent(P6)),
+    "ring_sletning": [(P4, "    NULL;"), ("  v_trin:='P1a';", "  v_trin:='P4';\n" + _loekke(P4, "v_profiler") + "  v_trin:='P1a';"), (P1A, _vent(P1A))],
+    "ring_tre_parter": [(P1A, _vent(P1A)), (P2, _vent(P2))],
+}
 
 
 # --- kørslen ----------------------------------------------------------------------------------------------------------
@@ -754,6 +861,10 @@ def reference():
                 kraev(kode == 0 and "FORSØG 2" not in ud, f"{skab} {f}: {ud[-500:]}")
                 c.proxy.__exit__()
                 HEL[skab, f] = c.skrevet()
+                s = Session(c.base, "redaktoer")
+                kode, linjer, tekst = s.koer(f"SELECT public.red_tillaeg_status('{c.imp}')->>'status';")
+                s.luk()
+                kraev(kode == "00000" and linjer == [c.status()], f"red_tillaeg_status som authenticated: {kode} {linjer} {tekst}")
                 if f == "udgiv":
                     c.styring.luk()
                     with BYG:
@@ -773,6 +884,8 @@ def main():
     alle = CELLER | LANGE | FORTRYD | EKSTRA
     kraev(set(valgt) <= set(alle) | {"tabellaase"}, f"ukendte celler: {sorted(set(valgt) - set(alle))}")
     t = time.monotonic()
+    if MUTATION:
+        print(f"BEVIDST FEJL: {os.environ['TILLAEG_MUTATION']}")
     taelleren_virker()
     reference()
     svar = {}
@@ -809,5 +922,5 @@ if __name__ == "__main__":
     if not VAERT:
         VAERT = subprocess.run(["psql", "-X", "-At", "-d", "postgres", "-c", "SELECT split_part(current_setting('unix_socket_directories'),',',1)"], capture_output=True, text=True, check=True).stdout.strip()
     E |= {"PGHOST": VAERT, "PGPORT": PORT}
-    MUTATION, HEL = [], {}
+    MUTATION, HEL = MUTATIONER[os.environ["TILLAEG_MUTATION"]] if os.environ.get("TILLAEG_MUTATION") else [], {}
     main()

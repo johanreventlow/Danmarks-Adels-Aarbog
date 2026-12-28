@@ -1049,6 +1049,10 @@ jobs:
       - name: Tillæggets importprogram · hele turen, afbrudt forbindelse, optagne låse, tidsgrænse og 800 oplysninger (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-tillaeg-program.sh ci_tillaeg_program
+      - name: Tillæg og redaktør på samme tid · 21 celler med to forbindelser, tabellåse, låseorden og fortrydelse (#883)
+        # Hver celle måler i pg_locks, hvem der venter på hvad, og er rød, hvis den ikke rammer sit vindue. Standsepunkterne findes kun i testbaserne.
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
+        run: bash tests/sql/test-tillaeg-to-sessioner.sh ci_tillaeg_to
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
