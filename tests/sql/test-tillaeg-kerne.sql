@@ -4416,6 +4416,8 @@ SELECT pg_temp.ts_tjek('programmet ser grundlagets binding og dens to parter',:'
       FROM jsonb_array_elements(private.relation_binding_state(b.interpretation_id)->'parties') x JOIN private.source_persona s ON s.id=(x->>'source_persona_id')::uuid)))
   FROM private.interpretation_promotion b JOIN tv_grund g ON g.promotion_id=b.id)
   AND jsonb_path_query_array(:'program_svar'::jsonb,'$.bindinger[*].parter[*].person_id') @> jsonb_build_array(pg_temp.tl('tl-fm-a'),pg_temp.tl('tl-hustru'))) \g /dev/null
+SELECT pg_temp.ts_tjek('programmet ser, at bindingens parter allerede er koblet',NOT EXISTS (SELECT 1 FROM jsonb_path_query(:'program_svar'::jsonb,'$.bindinger[*].parter[*]') x
+  WHERE NOT :'program_svar'::jsonb->'koblede' @> jsonb_build_array(x-'persona_id'))) \g /dev/null
 CREATE FUNCTION pg_temp.tv_grund_brud(p uuid,p_sql text,p_payload jsonb) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE v_ny text;
 BEGIN
