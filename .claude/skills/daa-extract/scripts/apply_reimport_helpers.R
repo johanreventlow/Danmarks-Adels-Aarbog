@@ -620,6 +620,204 @@ validate_reimport_batch_result <- function(result, batch_id) {
   invisible(result)
 }
 
+# Ét manifest i en åben transaktion: lås, efterprøvning, autorisation, batch, skrivninger og finalize. Kalderen ejer transaktionen (begin, commit og
+# rollback) og alle udskrifter. execute_reimport kører den én gang; et tillæg (apply_tillaeg.R) én gang pr. manifest i samme transaktion og med
+# `samlet`: et manifests trin sendes da i ét kald. Svaret: {status, batch_id, person_id_map, authorization, skriveliste}; »already_applied«, når
+# batchen var skrevet i forvejen.
+reimport_manifest_kerne <- function(call, manifest, preview_sha256, mode, authorization, authorization_policy = "auto_dry_run",
+                                    transaction_entry = NULL, samlet = FALSE) {
+  call("advisory_lock", manifest$source)
+  if (!is.null(transaction_entry)) transaction_entry()
+  server_preflight <- call("preflight", manifest)
+  validate_reimport_preflight(server_preflight, manifest)
+  resolved_authorization <- if (identical(authorization_policy, "external")) authorization else
+    call("authorize", manifest, preview_sha256, mode, authorization)
+  validate_reimport_authorization(resolved_authorization)
+  validate_reimport_authorization_binding(
+    call("preflight_authorization", resolved_authorization, manifest, preview_sha256),
+    resolved_authorization, manifest, preview_sha256, server_preflight$database_identity)
+  # Importstien (manifest$import): red_begin_import_batch kobler batchen til importen og tænder fangsten; et replay
+  # (finaliseret batch) logges der som audit (element_id 'replay'). Uden import: præcis dagens kald.
+  import_path <- reimport_has_import(manifest)
+  # 7b L1b Task 15a (K3): et manifest med en overgang (aktivér, skjul, fortryd) begynder med red_begin_import_overgang.
+  overgang <- any(vapply(manifest$operations, function(operation)
+    operation$dependency_class %in% c("import_activate", "import_hide", "import_reverse"), logical(1)))
+  batch_id <- call(if (overgang) "begin_import_overgang" else if (import_path) "begin_import_batch" else "begin_batch",
+    resolved_authorization, manifest, preview_sha256)
+  if (!reimport_uuid(batch_id)) stop_reimport("REIMPORT_BATCH_RESULT_INVALID")
+  batch_result <- call("batch_result", resolved_authorization, batch_id)
+  validate_reimport_batch_result(batch_result, batch_id)
+  if (identical(batch_result$status, "finalized"))
+    return(list(status = "already_applied", batch_id = batch_id, person_id_map = batch_result$person_id_map, authorization = resolved_authorization))
+  person_id_map <- list()
+  if (samlet && all(vapply(manifest$operations, `[[`, "", "dependency_class") == "tillaeg"))
+    validate_tillaeg_kvitteringer(call("tillaeg_samlet", batch_id, manifest$operations), manifest$operations)
+  else for (operation in manifest$operations) {
+    payload <- reimport_operation_payload(operation)
+    # Elementmærket (pakkenøglen, M4) før writerkaldet: fangsten skriver det i creation_import_write.element_id.
+    if (import_path) call("set_element", operation$element_key)
+    if (identical(operation$dependency_class, "source_evidence")) {
+      call("source_evidence", batch_id, operation$element_id, payload)
+    } else if (identical(operation$dependency_class, "legacy_migration")) {
+      call("legacy_migration", batch_id, operation$element_id, payload)
+    } else if (identical(operation$dependency_class, "clause_evidence")) {
+      call("clause_evidence", batch_id, operation$element_id, payload)
+    } else if (identical(operation$dependency_class, "clause_revision")) {
+      call("clause_revision", batch_id, operation$element_id, payload)
+    } else if (identical(operation$dependency_class, "source_text_revision")) {
+      # Kvitteringen skal svare til payloaden: alle klausuler skrevet og præcis de forventede nøgler
+      # forældet (writeren afviser drift; dette fanger en gateway, der taber noget undervejs).
+      receipt <- call("source_text_revision", batch_id, operation$element_id, payload)
+      if (!identical(as.integer(receipt$clauses_written), length(operation$clauses)) ||
+          !identical(as.character(unlist(receipt$superseded_keys)),
+                     as.character(unlist(operation$expected_superseded_keys))))
+        stop_reimport("REIMPORT_WRITER_SOURCE_TEXT_REVISION_RECEIPT_MISMATCH")
+    } else if (identical(operation$dependency_class, "interpretation_proposal")) {
+      # Writeren returnerer interpretations_written pr. element. Batchens
+      # expected_counts tæller kun ELEMENTER, så et tabt claim ville slippe
+      # igennem serverens finalize. Denne kontrol er den eneste, der er på
+      # claim-niveau.
+      written <- call("interpretation_proposal", batch_id, operation$element_id, payload)
+      if (!identical(as.integer(written$interpretations_written), length(operation$claims)))
+        stop_reimport("REIMPORT_WRITER_INTERPRETATION_COUNT_MISMATCH")
+    } else if (identical(operation$dependency_class, "structure_create")) {
+      # 7b L1a Task 5: kvitteringen siger oprettet eller genbrugt; alt andet er en gateway, der har tabt svaret.
+      receipt <- call("structure_create", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("oprettet", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_STRUCTURE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "record_persona_create")) {
+      # 7b L1a Task 6: en persona uden identitet på helpostens mention; kvitteringen siger oprettet eller genbrugt.
+      receipt <- call("record_persona_create", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("oprettet", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_RECORD_PERSONA_CREATE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "header_evidence")) {
+      # 7b L1a Task 7 (S4): én strukturel overskrift; kvitteringen siger oprettet eller genbrugt.
+      receipt <- call("header_evidence", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("oprettet", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_HEADER_EVIDENCE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "record_placement")) {
+      # 7b L1a Task 7 (S4): importens record placeret i stamtavlen; kvitteringen siger oprettet eller genbrugt.
+      receipt <- call("record_placement", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("oprettet", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_RECORD_PLACEMENT_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "import_godkendelse")) {
+      call("import_godkendelse", batch_id, operation$element_id, payload)
+    } else if (identical(operation$dependency_class, "interpretation_accept")) {
+      # 7b L1b Task 6 (B27): importens accept af et kerneforslag; kvitteringen siger accepteret eller genbrugt.
+      receipt <- call("interpretation_accept", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("accepteret", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_INTERPRETATION_ACCEPT_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "identity_rule")) {
+      # 7b L1b Task 8: regelafgørelse for identitet (import_regel); writeren returnerer en kvittering (bundet/genbrugt).
+      receipt <- call("identity_rule", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("bundet", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_IDENTITY_RULE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "fact_create")) {
+      # 7b L1b Task 9: navn, fødsel eller død for en importeret person (S7a); writeren returnerer en kvittering (skrevet/genbrugt).
+      receipt <- call("fact_create", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("skrevet", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_FACT_CREATE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "koen_rule")) {
+      # 7b L1b Task 10: køn for en importeret person (B35); writeren returnerer en kvittering (sat/uaendret).
+      receipt <- call("koen_rule", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("sat", "uaendret"))
+        stop_reimport("REIMPORT_WRITER_KOEN_RULE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "spouse_name")) {
+      # 7b L1b Task 11 (B36c): ægtefællens navneforslag; kvittering accepteret/genbrugt.
+      receipt <- call("spouse_name", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("accepteret", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_SPOUSE_NAME_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "spouse_create")) {
+      # 7b L1b Task 11 (B36b): ægtefællens person; kvittering oprettet.
+      receipt <- call("spouse_create", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !identical(receipt$status, "oprettet"))
+        stop_reimport("REIMPORT_WRITER_SPOUSE_CREATE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "family_create")) {
+      # 7b L1b Task 12a (B37): familien med forælder, ægtefælle og børn; kvittering oprettet/genbrugt.
+      receipt <- call("family_create", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("oprettet", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_FAMILY_CREATE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "family_marriage")) {
+      # 7b L1b Task 12b (B37h): ægteskabets promotion og ægtefællens række; kvittering oprettet/genbrugt.
+      receipt <- call("family_marriage", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("oprettet", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_FAMILY_MARRIAGE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "membership_create")) {
+      # 7b L1b Task 13 (B38): slægts- og linjemedlemskab for en importeret person; kvittering oprettet/genbrugt.
+      receipt <- call("membership_create", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("oprettet", "genbrugt"))
+        stop_reimport("REIMPORT_WRITER_MEMBERSHIP_CREATE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "samme_som")) {
+      # Forbindelsen mellem to personrækker for samme person; »findes« er redaktionens egen, der allerede står der.
+      receipt <- call("samme_som", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+          !receipt$status %in% c("oprettet", "genbrugt", "findes"))
+        stop_reimport("REIMPORT_WRITER_SAMME_SOM_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "tillaeg")) {
+      # #883: ét trin i et tillæg. Hvert trin har sine egne statusser; serveren kræver, at der er én, og kender de ord, der må stå.
+      receipt <- call("tillaeg", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
+        stop_reimport("REIMPORT_WRITER_TILLAEG_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "relation_persona")) {
+      # 7b L1b Task 20g: relationspersona (skelet); kvitteringen bærer result_receipt_sha256 (writeren har ingen status).
+      receipt <- call("relation_persona", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !reimport_hash(receipt$result_receipt_sha256))
+        stop_reimport("REIMPORT_WRITER_RELATION_PERSONA_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "import_activate")) {
+      # 7b L1b Task 15a (K1): aktivér importen; kvitteringen bærer status (writeren er en stub, til 15b udfylder den).
+      receipt <- call("import_activate", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
+        stop_reimport("REIMPORT_WRITER_IMPORT_ACTIVATE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "import_hide")) {
+      # 7b L1b Task 15a (K1): skjul importen igen; kvitteringen bærer status.
+      receipt <- call("import_hide", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
+        stop_reimport("REIMPORT_WRITER_IMPORT_HIDE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "import_reverse")) {
+      # 7b L1b Task 15a (K1): fortryd hele importen; kvitteringen bærer status.
+      receipt <- call("import_reverse", batch_id, operation$element_id, payload)
+      if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
+        stop_reimport("REIMPORT_WRITER_IMPORT_REVERSE_RECEIPT_INVALID")
+    } else if (identical(operation$dependency_class, "person_from_persona")) {
+      # 7b L1b Task 7: personen fra en eksisterende persona (S5); writeren returnerer personens id. L1b-payloaden bærer `record_key`.
+      person_id_map[[operation$record_key]] <- call("person_from_persona", batch_id, operation$element_id, payload)
+    } else if (identical(operation$dependency_class, "person_create")) {
+      person_id_map[[operation$source_record_key]] <- call("person_create", batch_id, operation$element_id, payload)
+    } else {
+      # En ukendt operation må aldrig falde igennem til person_create (operationsregistret, Codex H3).
+      stop_reimport("REIMPORT_MANIFEST_OPERATIONS_INVALID")
+    }
+  }
+  # Importstien finaliserer med red_finalize_import_batch (kontrol, after_sha256, markøren). Intet SET CONSTRAINTS
+  # før den (Ruling 18(c)): den udskudte vagt trg_creation_import_batch_finaliseret skal affyres ved COMMIT.
+  final <- call(if (import_path) "finalize_import_batch" else "finalize", batch_id)
+  list(status = final$status, batch_id = batch_id, person_id_map = person_id_map, authorization = resolved_authorization, skriveliste = final$skriveliste)
+}
+
+# Ét samlet kald skal give én kvittering pr. element i samme rækkefølge; ellers er noget tabt undervejs.
+validate_tillaeg_kvitteringer <- function(svar, operations) {
+  ok <- is.data.frame(svar) && identical(as.character(svar$element), vapply(operations, `[[`, "", "element_id")) &&
+    all(vapply(as.character(svar$kvittering), function(kvittering) {
+      r <- tryCatch(jsonlite::fromJSON(kvittering, simplifyVector = FALSE), error = function(e) NULL)
+      is.list(r) && is.character(r$status) && length(r$status) == 1L
+    }, logical(1)))
+  if (!ok) stop_reimport("REIMPORT_WRITER_TILLAEG_RECEIPT_INVALID")
+  invisible(TRUE)
+}
+
 execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "apply"), gateway,
                              authorization = NULL,
                              authorization_policy = c("auto_dry_run", "external"),
@@ -646,191 +844,14 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
     call("connect")
     connected <- TRUE
     call("begin")
-    call("advisory_lock", manifest$source)
-    if (!is.null(transaction_entry)) transaction_entry()
-    server_preflight <- call("preflight", manifest)
-    validate_reimport_preflight(server_preflight, manifest)
-    resolved_authorization <- if (identical(authorization_policy, "external")) authorization else
-      call("authorize", manifest, preview_sha256, mode, authorization)
-    validate_reimport_authorization(resolved_authorization)
-    validate_reimport_authorization_binding(
-      call("preflight_authorization", resolved_authorization, manifest, preview_sha256),
-      resolved_authorization, manifest, preview_sha256, server_preflight$database_identity)
-    # Importstien (manifest$import): red_begin_import_batch kobler batchen til importen og tænder fangsten; et replay
-    # (finaliseret batch) logges der som audit (element_id 'replay'). Uden import: præcis dagens kald.
-    import_path <- reimport_has_import(manifest)
-    import_result <- function(result) if (import_path) c(result, list(batch_id = batch_id)) else result
-    # 7b L1b Task 15a (K3): et manifest med en overgang (aktivér, skjul, fortryd) begynder med red_begin_import_overgang.
-    overgang <- any(vapply(manifest$operations, function(operation)
-      operation$dependency_class %in% c("import_activate", "import_hide", "import_reverse"), logical(1)))
-    batch_id <- call(if (overgang) "begin_import_overgang" else if (import_path) "begin_import_batch" else "begin_batch",
-      resolved_authorization, manifest, preview_sha256)
-    if (!reimport_uuid(batch_id)) stop_reimport("REIMPORT_BATCH_RESULT_INVALID")
-    batch_result <- call("batch_result", resolved_authorization, batch_id)
-    validate_reimport_batch_result(batch_result, batch_id)
-    if (identical(batch_result$status, "finalized")) {
-      person_id_map <- batch_result$person_id_map
-      if (identical(mode, "dry-run")) rollback_once() else call("commit")
-      return(import_result(list(mode = mode, status = "already_applied", person_id_map = person_id_map,
-        authorization = resolved_authorization, committed = identical(mode, "apply"))))
-    }
-    person_id_map <- list()
-    for (operation in manifest$operations) {
-      payload <- reimport_operation_payload(operation)
-      # Elementmærket (pakkenøglen, M4) før writerkaldet: fangsten skriver det i creation_import_write.element_id.
-      if (import_path) call("set_element", operation$element_key)
-      if (identical(operation$dependency_class, "source_evidence")) {
-        call("source_evidence", batch_id, operation$element_id, payload)
-      } else if (identical(operation$dependency_class, "legacy_migration")) {
-        call("legacy_migration", batch_id, operation$element_id, payload)
-      } else if (identical(operation$dependency_class, "clause_evidence")) {
-        call("clause_evidence", batch_id, operation$element_id, payload)
-      } else if (identical(operation$dependency_class, "clause_revision")) {
-        call("clause_revision", batch_id, operation$element_id, payload)
-      } else if (identical(operation$dependency_class, "source_text_revision")) {
-        # Kvitteringen skal svare til payloaden: alle klausuler skrevet og præcis de forventede nøgler
-        # forældet (writeren afviser drift; dette fanger en gateway, der taber noget undervejs).
-        receipt <- call("source_text_revision", batch_id, operation$element_id, payload)
-        if (!identical(as.integer(receipt$clauses_written), length(operation$clauses)) ||
-            !identical(as.character(unlist(receipt$superseded_keys)),
-                       as.character(unlist(operation$expected_superseded_keys))))
-          stop_reimport("REIMPORT_WRITER_SOURCE_TEXT_REVISION_RECEIPT_MISMATCH")
-      } else if (identical(operation$dependency_class, "interpretation_proposal")) {
-        # Writeren returnerer interpretations_written pr. element. Batchens
-        # expected_counts tæller kun ELEMENTER, så et tabt claim ville slippe
-        # igennem serverens finalize. Denne kontrol er den eneste, der er på
-        # claim-niveau.
-        written <- call("interpretation_proposal", batch_id, operation$element_id, payload)
-        if (!identical(as.integer(written$interpretations_written), length(operation$claims)))
-          stop_reimport("REIMPORT_WRITER_INTERPRETATION_COUNT_MISMATCH")
-      } else if (identical(operation$dependency_class, "structure_create")) {
-        # 7b L1a Task 5: kvitteringen siger oprettet eller genbrugt; alt andet er en gateway, der har tabt svaret.
-        receipt <- call("structure_create", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("oprettet", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_STRUCTURE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "record_persona_create")) {
-        # 7b L1a Task 6: en persona uden identitet på helpostens mention; kvitteringen siger oprettet eller genbrugt.
-        receipt <- call("record_persona_create", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("oprettet", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_RECORD_PERSONA_CREATE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "header_evidence")) {
-        # 7b L1a Task 7 (S4): én strukturel overskrift; kvitteringen siger oprettet eller genbrugt.
-        receipt <- call("header_evidence", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("oprettet", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_HEADER_EVIDENCE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "record_placement")) {
-        # 7b L1a Task 7 (S4): importens record placeret i stamtavlen; kvitteringen siger oprettet eller genbrugt.
-        receipt <- call("record_placement", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("oprettet", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_RECORD_PLACEMENT_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "import_godkendelse")) {
-        call("import_godkendelse", batch_id, operation$element_id, payload)
-      } else if (identical(operation$dependency_class, "interpretation_accept")) {
-        # 7b L1b Task 6 (B27): importens accept af et kerneforslag; kvitteringen siger accepteret eller genbrugt.
-        receipt <- call("interpretation_accept", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("accepteret", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_INTERPRETATION_ACCEPT_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "identity_rule")) {
-        # 7b L1b Task 8: regelafgørelse for identitet (import_regel); writeren returnerer en kvittering (bundet/genbrugt).
-        receipt <- call("identity_rule", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("bundet", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_IDENTITY_RULE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "fact_create")) {
-        # 7b L1b Task 9: navn, fødsel eller død for en importeret person (S7a); writeren returnerer en kvittering (skrevet/genbrugt).
-        receipt <- call("fact_create", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("skrevet", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_FACT_CREATE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "koen_rule")) {
-        # 7b L1b Task 10: køn for en importeret person (B35); writeren returnerer en kvittering (sat/uaendret).
-        receipt <- call("koen_rule", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("sat", "uaendret"))
-          stop_reimport("REIMPORT_WRITER_KOEN_RULE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "spouse_name")) {
-        # 7b L1b Task 11 (B36c): ægtefællens navneforslag; kvittering accepteret/genbrugt.
-        receipt <- call("spouse_name", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("accepteret", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_SPOUSE_NAME_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "spouse_create")) {
-        # 7b L1b Task 11 (B36b): ægtefællens person; kvittering oprettet.
-        receipt <- call("spouse_create", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !identical(receipt$status, "oprettet"))
-          stop_reimport("REIMPORT_WRITER_SPOUSE_CREATE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "family_create")) {
-        # 7b L1b Task 12a (B37): familien med forælder, ægtefælle og børn; kvittering oprettet/genbrugt.
-        receipt <- call("family_create", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("oprettet", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_FAMILY_CREATE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "family_marriage")) {
-        # 7b L1b Task 12b (B37h): ægteskabets promotion og ægtefællens række; kvittering oprettet/genbrugt.
-        receipt <- call("family_marriage", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("oprettet", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_FAMILY_MARRIAGE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "membership_create")) {
-        # 7b L1b Task 13 (B38): slægts- og linjemedlemskab for en importeret person; kvittering oprettet/genbrugt.
-        receipt <- call("membership_create", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("oprettet", "genbrugt"))
-          stop_reimport("REIMPORT_WRITER_MEMBERSHIP_CREATE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "samme_som")) {
-        # Forbindelsen mellem to personrækker for samme person; »findes« er redaktionens egen, der allerede står der.
-        receipt <- call("samme_som", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
-            !receipt$status %in% c("oprettet", "genbrugt", "findes"))
-          stop_reimport("REIMPORT_WRITER_SAMME_SOM_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "tillaeg")) {
-        # #883: ét trin i et tillæg. Hvert trin har sine egne statusser; serveren kræver, at der er én, og kender de ord, der må stå.
-        receipt <- call("tillaeg", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
-          stop_reimport("REIMPORT_WRITER_TILLAEG_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "relation_persona")) {
-        # 7b L1b Task 20g: relationspersona (skelet); kvitteringen bærer result_receipt_sha256 (writeren har ingen status).
-        receipt <- call("relation_persona", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !reimport_hash(receipt$result_receipt_sha256))
-          stop_reimport("REIMPORT_WRITER_RELATION_PERSONA_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "import_activate")) {
-        # 7b L1b Task 15a (K1): aktivér importen; kvitteringen bærer status (writeren er en stub, til 15b udfylder den).
-        receipt <- call("import_activate", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
-          stop_reimport("REIMPORT_WRITER_IMPORT_ACTIVATE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "import_hide")) {
-        # 7b L1b Task 15a (K1): skjul importen igen; kvitteringen bærer status.
-        receipt <- call("import_hide", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
-          stop_reimport("REIMPORT_WRITER_IMPORT_HIDE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "import_reverse")) {
-        # 7b L1b Task 15a (K1): fortryd hele importen; kvitteringen bærer status.
-        receipt <- call("import_reverse", batch_id, operation$element_id, payload)
-        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
-          stop_reimport("REIMPORT_WRITER_IMPORT_REVERSE_RECEIPT_INVALID")
-      } else if (identical(operation$dependency_class, "person_from_persona")) {
-        # 7b L1b Task 7: personen fra en eksisterende persona (S5); writeren returnerer personens id. L1b-payloaden bærer `record_key`.
-        person_id_map[[operation$record_key]] <- call("person_from_persona", batch_id, operation$element_id, payload)
-      } else if (identical(operation$dependency_class, "person_create")) {
-        person_id_map[[operation$source_record_key]] <- call("person_create", batch_id, operation$element_id, payload)
-      } else {
-        # En ukendt operation må aldrig falde igennem til person_create (operationsregistret, Codex H3).
-        stop_reimport("REIMPORT_MANIFEST_OPERATIONS_INVALID")
-      }
-    }
-    # Importstien finaliserer med red_finalize_import_batch (kontrol, after_sha256, markøren). Intet SET CONSTRAINTS
-    # før den (Ruling 18(c)): den udskudte vagt trg_creation_import_batch_finaliseret skal affyres ved COMMIT.
-    final <- call(if (import_path) "finalize_import_batch" else "finalize", batch_id)
+    svar <- reimport_manifest_kerne(call, manifest, preview_sha256, mode, authorization, authorization_policy, transaction_entry)
     if (identical(mode, "dry-run")) rollback_once() else call("commit")
-    result <- list(mode = mode, status = final$status, person_id_map = person_id_map,
-      authorization = resolved_authorization, committed = identical(mode, "apply"))
-    if (import_path) c(result, list(batch_id = batch_id, skriveliste = final$skriveliste)) else result
+    import_path <- reimport_has_import(manifest)
+    result <- list(mode = mode, status = svar$status, person_id_map = svar$person_id_map,
+      authorization = svar$authorization, committed = identical(mode, "apply"))
+    if (!import_path) result
+    else if (identical(svar$status, "already_applied")) c(result, list(batch_id = svar$batch_id))
+    else c(result, list(batch_id = svar$batch_id, skriveliste = svar$skriveliste))
   }, error = function(error) {
     rollback_once()
     stop(conditionMessage(error), call. = FALSE)
@@ -842,6 +863,13 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
     stop_reimport("REIMPORT_TRANSACTION_SETUP_INVALID")
   con <- NULL
   server_identity <- NULL
+  aktoer <- NULL
+  # Uden parametre kan hele teksten sendes i ét kald over netværket; med parametre koster hvert kald tre.
+  straks <- function(sql) {
+    if (is.function(sql_observer)) sql_observer(sql)
+    DBI::dbGetQuery(con, sql, immediate = TRUE)
+  }
+  tekst <- function(vaerdi) as.character(DBI::dbQuoteLiteral(con, vaerdi))
   query <- function(sql, params = list()) {
     if (is.function(sql_observer)) sql_observer(sql)
     if (length(params)) DBI::dbGetQuery(con, sql, params = params) else DBI::dbGetQuery(con, sql)
@@ -869,8 +897,8 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       preflight = {
         manifest <- args[[1L]]
         actor <- Sys.getenv("DAA_REIMPORT_ACTOR_ID")
-        # Importstien slår den ene redaktør op, når env ikke er sat; uden import er env påkrævet som før.
-        if (!nzchar(actor) && reimport_has_import(manifest)) actor <- resolve_import_actor(query)
+        # Importstien slår den ene redaktør op, når env ikke er sat; uden import er env påkrævet som før. Et tillæg har slået hende op, før det låste.
+        if (!nzchar(actor) && reimport_has_import(manifest)) actor <- if (is.null(aktoer)) resolve_import_actor(query) else aktoer
         if (!reimport_uuid(actor)) stop_reimport("REIMPORT_ACTOR_REQUIRED")
         query("SELECT set_config('request.jwt.claim.sub',$1,true)", list(actor))
         state <- query("SELECT jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text AS database_identity, current_setting('request.jwt.claim.sub',true) AS actor_id, current_setting('transaction_read_only') AS transaction_read_only")
@@ -991,6 +1019,51 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
         query("SELECT set_config('app.change_set_id','',true)")
         jsonlite::fromJSON(result, simplifyVector = FALSE)
       },
+      # Et tillægs egne kald (#883, apply_tillaeg.R). Elementerne i ét manifest sendes samlet og i manifestets rækkefølge.
+      tillaeg_samlet = {
+        liste <- lapply(args[[2L]], function(operation) list(element = operation$element_id, payload = reimport_operation_payload(operation)))
+        svar <- query(paste("SELECT x.nr,x.e->>'element' AS element,public.red_apply_reimport_tillaeg($1,x.e->>'element',x.e->'payload') AS kvittering",
+          "FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY x(e,nr) ORDER BY x.nr"), list(args[[1L]], jsonlite::toJSON(liste, auto_unbox = TRUE, null = "null")))
+        svar
+      },
+      tillaeg_aktoer = {
+        aktoer <<- Sys.getenv("DAA_REIMPORT_ACTOR_ID")
+        if (!nzchar(aktoer)) aktoer <<- resolve_import_actor(straks)
+        if (!reimport_uuid(aktoer)) stop_reimport("REIMPORT_ACTOR_REQUIRED")
+        invisible(aktoer)
+      },
+      # Tidsgrænsen er serverens: den slipper også låsene, når programmet dør mellem to kald. Ingen af linjerne tager en lås.
+      tillaeg_start = {
+        straks(paste0("SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET LOCAL transaction_timeout=", as.integer(args[[1L]]),
+          "; SELECT set_config('request.jwt.claim.sub',", tekst(aktoer), ",true)"))
+        invisible(NULL)
+      },
+      tillaeg_laas = {
+        led <- vapply(args, function(v) if (is.null(v)) "NULL" else tekst(v), "")
+        straks(paste0("SELECT public.red_tillaeg_laas(", paste0(led, c("::uuid", "", "::jsonb", "::jsonb", "", "::jsonb"), collapse = ","), ")::text AS svar"))$svar[[1L]]
+      },
+      tillaeg_grundlag = straks(sub(":'maal'", tekst(args[[2L]]), args[[1L]], fixed = TRUE))$svar[[1L]],
+      # Tællingen som gæst eller medlem. Et medlem er en, der er logget ind uden at være redaktør. Programmets egen rolle kommer tilbage bagefter.
+      tillaeg_tael = {
+        felter <- c("role", "request.jwt.claim.sub", "request.jwt.claims", "request.method")
+        saet <- function(vaerdier) paste0("set_config('", felter, "',", vapply(vaerdier, tekst, ""), ",true)", collapse = ",")
+        foer <- straks(paste0("SELECT ", paste0("coalesce(current_setting('", felter, "',true),'') AS f", seq_along(felter), collapse = ",")))
+        straks(paste0("SELECT ", saet(c(args[[3L]], if (identical(args[[3L]], "anon")) "" else "00000000-0000-4000-8000-0000000000aa", "", ""))))
+        svar <- straks(sub(":'grundlag'", tekst(args[[2L]]), args[[1L]], fixed = TRUE))$svar[[1L]]
+        straks(paste0("SELECT ", saet(unlist(foer[1L, ], use.names = FALSE))))
+        svar
+      },
+      tillaeg_skrevet = { straks(paste0("SELECT public.red_import_skrevet(", tekst(args[[1L]]), "::uuid)::text AS svar")); invisible(NULL) },
+      tillaeg_fortryd_sum = straks(paste0("SELECT public.red_fortryd_import_preview(", tekst(args[[1L]]), "::uuid)->>'preview_sha256' AS svar"))$svar[[1L]],
+      tillaeg_afslut = straks(paste0("SELECT public.red_tillaeg_afslut(", tekst(args[[1L]]), "::uuid)::text AS svar"))$svar[[1L]],
+      # Efter et brud: vent, til den gamle transaktion er færdig (den holder importens første lås), og læs så. Kræver sin egen forbindelse uden BEGIN.
+      tillaeg_status = {
+        straks(paste0("SELECT set_config('request.jwt.claim.sub',", tekst(aktoer), ",false),set_config('lock_timeout',", tekst(args[[3L]]), ",false)"))
+        for (profil in args[[2L]]) straks(paste0("SELECT pg_advisory_xact_lock_shared(hashtextextended(",
+          tekst(paste("daa-reimport", profil$source_id, profil$profile_id, sep = ":")), ",0))::text AS svar"))
+        straks(paste0("SELECT public.red_tillaeg_status(", tekst(args[[1L]]), "::uuid)::text AS svar"))$svar[[1L]]
+      },
+      luk = { DBI::dbDisconnect(con); con <<- NULL; invisible(NULL) },
       relation_persona = {
         result <- query("SELECT public.red_apply_reimport_relation_persona($1,$2,$3::jsonb)::text AS value", list(
           args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
