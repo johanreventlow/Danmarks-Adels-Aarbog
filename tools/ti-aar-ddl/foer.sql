@@ -3,6 +3,7 @@
 --   TA_FOER_FINDES   blokken er allerede lagt på, helt eller delvist
 --   TA_FOER_AFVIGER  en funktion, blokken erstatter, mangler eller er ikke den i prods SQL (md5 af prosrc), så tilbagerulningen ville sætte noget andet tilbage
 --   TA_FOER_IMPORT   en import er i gang; vent, til den er skrevet færdig
+--   TA_FOER_UVALGT   en synlig person har en død inden for ti år eller en fødsel inden for 110 år uden valgt påstand, og reglen ser den ikke
 \set ON_ERROR_STOP on
 DO $ta_foer$
 DECLARE v text;
@@ -31,16 +32,27 @@ BEGIN
   IF EXISTS (SELECT 1 FROM private.reimport_batch b WHERE b.status = 'open') OR EXISTS (SELECT 1 FROM private.creation_import i WHERE i.status = 'delvist skrevet') THEN
     RAISE EXCEPTION 'TA_FOER_IMPORT: en import er i gang' USING ERRCODE = '55000';
   END IF;
+  -- Gæsten kan læse datoen, men reglen regner kun med valgte påstande.
+  SELECT count(DISTINCT f.subjekt_id)::text INTO v FROM public.fact f JOIN public.assertion a ON a.target_type = 'fact' AND a.target_id = f.id
+   WHERE f.subjekt_type = 'person' AND public.person_offentlig(f.subjekt_id)
+     AND greatest(a.date_min, a.date_max) >= (now() AT TIME ZONE 'Europe/Copenhagen')::date
+           - CASE WHEN f.faktatype IN ('død','begravelse') THEN interval '10 years' WHEN f.faktatype IN ('fødsel','dåb') THEN interval '110 years' END
+     AND NOT EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type = 'fact' AND c.target_id = f.id AND (c.valgt_assertion_id IS NOT NULL OR c.status = 'tilbagetrukket'));
+  IF v <> '0' THEN RAISE EXCEPTION 'TA_FOER_UVALGT: % personer har en nyere livsdato uden valgt påstand', v USING ERRCODE = '55000'; END IF;
 END
 $ta_foer$;
 SELECT 'ANTAL change_set ' || count(*) FROM public.change_set;
 SELECT 'ANTAL change_event ' || count(*) FROM public.change_event;
 -- Samme regel som private.person_nyligt_doed, skrevet for sig, så blokkens funktion har noget at blive holdt op imod. Poster om samme person tæller som én.
 WITH synlig AS MATERIALIZED (
-  SELECT p.id, ARRAY(SELECT g.pid FROM public._samme_som_gruppe(p.id) g) AS gruppe FROM public.person p WHERE public.person_offentlig(p.id)
+  SELECT p.id, ARRAY(SELECT g.pid FROM public._samme_som_gruppe(p.id) g) AS gruppe,
+         ARRAY(WITH RECURSIVE s(pid) AS (SELECT p.id UNION SELECT CASE WHEN r.subjekt_id = s.pid THEN r.objekt_id ELSE r.subjekt_id END FROM s
+           JOIN public.relation r ON s.pid IN (r.subjekt_id, r.objekt_id) AND r.rolle = 'samme_som' AND r.subjekt_type = 'person' AND r.objekt_type = 'person'
+           JOIN public.conclusion c ON c.target_type = 'relation' AND c.target_id = r.id AND c.status = 'afklaret') SELECT pid FROM s) AS sikre
+    FROM public.person p WHERE public.person_offentlig(p.id)
 ), dato AS (
   SELECT s.id, (SELECT min(x) FROM unnest(s.gruppe) x) AS person,
-         max(a.date_max) FILTER (WHERE f.faktatype IN ('død','begravelse') AND c.status IN ('afklaret','omstridt')) AS doed,
+         max(a.date_max) FILTER (WHERE f.faktatype IN ('død','begravelse') AND c.status IN ('afklaret','omstridt') AND f.subjekt_id = ANY (s.sikre)) AS doed,
          max(greatest(a.date_min, a.date_max)) FILTER (WHERE f.faktatype IN ('død','begravelse')) AS doed_senest,
          max(greatest(a.date_min, a.date_max)) FILTER (WHERE f.faktatype IN ('fødsel','dåb')) AS foedt
     FROM synlig s LEFT JOIN (public.fact f JOIN public.conclusion c ON c.target_type = 'fact' AND c.target_id = f.id AND c.status IS DISTINCT FROM 'tilbagetrukket'

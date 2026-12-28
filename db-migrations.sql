@@ -91941,21 +91941,21 @@ CREATE OR REPLACE FUNCTION private.person_nyligt_doed(p_pid bigint)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET plan_cache_mode = force_generic_plan AS $$
 DECLARE
   v_idag date := (now() AT TIME ZONE 'Europe/Copenhagen')::date;
-  v_doed date; v_doed_senest date; v_foedt date; v_gruppe bigint[];
+  v_doed date; v_doed_senest date; v_foedt date; v_gruppe bigint[]; v_sikre bigint[];
 BEGIN
-  v_gruppe := ARRAY(
-    WITH RECURSIVE grp(pid) AS (
-      SELECT p_pid
-      UNION
-      SELECT n.pid FROM grp g CROSS JOIN LATERAL (
-        SELECT r.objekt_id FROM public.relation r
-         WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=g.pid
-        UNION ALL
-        SELECT r.subjekt_id FROM public.relation r
-         WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.objekt_id=g.pid
-      ) n(pid))
-    SELECT grp.pid FROM grp);
-  SELECT max(a.date_max) FILTER (WHERE f.faktatype IN ('død','begravelse') AND c.status IN ('afklaret','omstridt')),
+  WITH RECURSIVE grp(pid,sikker) AS (
+    SELECT p_pid,true
+    UNION
+    SELECT n.pid,g.sikker AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=n.rid AND c.status='afklaret')
+      FROM grp g CROSS JOIN LATERAL (
+      SELECT r.objekt_id,r.id FROM public.relation r
+       WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=g.pid
+      UNION ALL
+      SELECT r.subjekt_id,r.id FROM public.relation r
+       WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.objekt_id=g.pid
+    ) n(pid,rid))
+  SELECT array_agg(grp.pid),array_agg(grp.pid) FILTER (WHERE grp.sikker) INTO v_gruppe,v_sikre FROM grp;
+  SELECT max(a.date_max) FILTER (WHERE f.faktatype IN ('død','begravelse') AND c.status IN ('afklaret','omstridt') AND f.subjekt_id=ANY(v_sikre)),
          max(greatest(a.date_min,a.date_max)) FILTER (WHERE f.faktatype IN ('død','begravelse')),
          max(greatest(a.date_min,a.date_max)) FILTER (WHERE f.faktatype IN ('fødsel','dåb'))
     INTO v_doed, v_doed_senest, v_foedt
@@ -92068,7 +92068,11 @@ BEGIN
     WHERE f.id = coalesce(NEW.target_id, OLD.target_id)
       AND coalesce(NEW.target_type, OLD.target_type)='fact'
       AND f.subjekt_type IN ('person','family');
-  IF v_type = 'person' THEN
+  IF coalesce(NEW.target_type, OLD.target_type)='relation' THEN
+    -- #909: kun en afklaret samme_som kan gøre et dødsår kendt for den anden post.
+    PERFORM regen_gruppens_familier(r.subjekt_id) FROM relation r WHERE r.id = coalesce(NEW.target_id, OLD.target_id)
+       AND r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person';
+  ELSIF v_type = 'person' THEN
     PERFORM regen_person_visning(v_subjekt_id);
     -- #909: en livsdato kan skjule eller vise personen og dermed familiens fakta.
     IF v_faktatype IN ('død','begravelse','fødsel','dåb') THEN PERFORM regen_gruppens_familier(v_subjekt_id); END IF;

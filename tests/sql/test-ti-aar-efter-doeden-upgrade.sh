@@ -168,6 +168,8 @@ afvises TA_FOER_FINDES "CREATE FUNCTION private.person_grundregel(bigint) RETURN
 aaben="SET LOCAL session_replication_role = replica; INSERT INTO private.reimport_batch(authorization_id,manifest_sha256,preview_sha256,principal_id,status,expected_counts,source_id,profile_id,profile_sha256)
   VALUES (gen_random_uuid(),repeat('a',64),repeat('a',64),gen_random_uuid(),'open','{}',1,'px',repeat('a',64))"
 afvises TA_FOER_IMPORT "$aaben"
+afvises TA_FOER_UVALGT "INSERT INTO public.person(id,levende) VALUES (-93099,false); INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-93099,'person',-93099,'død');
+  INSERT INTO public.assertion(id,target_type,target_id,date_min,date_max) VALUES (-93099,'fact',-93099,current_date - 1000,current_date - 1000)"
 paritet "$tmp/base.kat" "$dbp" "prøverne ændrede kataloget"
 echo "OK 2 enheden og testen er røde, og før-kontrollen grøn og vågen, på prods base ($PROD_SQL)"
 

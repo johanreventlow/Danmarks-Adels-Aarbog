@@ -34,6 +34,9 @@ INSERT INTO sag(nr,navn,ses,gruppe) VALUES
   (22,'ældre post uden dødsår; den anden er død for længst',true,1),(23,'den anden post, død for længst',true,1),
   (24,'post uden datoer; den anden er nyligt død',false,2),(25,'den anden post, nyligt død',false,2),
   (26,'uenige poster: den seneste død gælder',false,3),(27,'uenige poster: den seneste død gælder',false,3);
+INSERT INTO sag(nr,navn,ses,gruppe) VALUES
+  (32,'uden dødsår; samme_som til en død for længst er trukket tilbage',false,4),(33,'den anden post, død for længst',true,4),
+  (34,'uden datoer; samme_som til en nyligt død er trukket tilbage',false,5),(35,'den anden post, nyligt død (tilbagetrukket)',false,5);
 INSERT INTO sag(nr,navn,ses,levende,privat,staged) VALUES
   (28,'levende med en gammel dødsdato',false,true,false,false),(29,'privat, død for længst',false,false,true,false),(30,'kladde, død for længst',false,false,false,true),
   (31,'uoplyst om i live',false,NULL,false,false);
@@ -41,16 +44,18 @@ INSERT INTO dato
   SELECT nr,'død',d,d FROM (VALUES (1,(pg_temp.idag()-interval '10 years')::date+1),(2,(pg_temp.idag()-interval '10 years')::date),(3,(pg_temp.idag()-interval '10 years')::date-1)) x(nr,d)
   UNION ALL SELECT nr,t,make_date(pg_temp.aar(a),1,1),make_date(pg_temp.aar(a),12,31) FROM (VALUES
     (4,'død',10),(5,'død',11),(7,'fødsel',150),(8,'fødsel',90),(9,'fødsel',90),(10,'fødsel',90),(11,'fødsel',150),(14,'begravelse',3),(15,'dåb',90),
-    (16,'begravelse',40),(16,'fødsel',90),(21,'fødsel',90),(22,'fødsel',90),(23,'død',40),(25,'død',3),(26,'død',40),(27,'død',3),
+    (16,'begravelse',40),(16,'fødsel',90),(21,'fødsel',90),(22,'fødsel',90),(32,'fødsel',90),(23,'død',40),(25,'død',3),(26,'død',40),(27,'død',3),
     (28,'død',40),(29,'død',40),(30,'død',40),(31,'død',40)) x(nr,t,a)
   UNION ALL SELECT nr,t,make_date(pg_temp.aar(a),1,1),NULL FROM (VALUES (6,'død',5),(7,'død',40),(8,'død',40),(12,'fødsel',80)) x(nr,t,a)
   UNION ALL SELECT 9,'død',NULL,make_date(pg_temp.aar(40),1,1);
 INSERT INTO dato SELECT nr,'død',make_date(pg_temp.aar(a),1,1),make_date(pg_temp.aar(a),12,31),s
-  FROM (VALUES (17,3,'omstridt'),(18,3,'forældet'),(19,3,NULL),(20,3,'tilbagetrukket'),(21,40,'forældet')) x(nr,a,s);
+  FROM (VALUES (17,3,'omstridt'),(18,3,'forældet'),(19,3,NULL),(20,3,'tilbagetrukket'),(21,40,'forældet'),(33,40,'afklaret'),(35,3,'afklaret')) x(nr,a,s);
 INSERT INTO person(id,levende,privat,staged) SELECT -90900-nr,levende,privat,staged FROM sag;
 SELECT pg_temp.faktum(-90900000-row_number() OVER (),'person',-90900-nr,faktatype,fra,til,status) FROM dato;
-INSERT INTO relation(subjekt_type,subjekt_id,rolle,objekt_type,objekt_id)
-  SELECT 'person',-90900-min(nr),'samme_som','person',-90900-max(nr) FROM sag WHERE gruppe IS NOT NULL GROUP BY gruppe;
+INSERT INTO relation(id,subjekt_type,subjekt_id,rolle,objekt_type,objekt_id)
+  SELECT -90900-gruppe,'person',-90900-min(nr),'samme_som','person',-90900-max(nr) FROM sag WHERE gruppe IS NOT NULL GROUP BY gruppe;
+INSERT INTO conclusion(id,target_type,target_id,status)
+  SELECT DISTINCT -90900-gruppe,'relation',-90900-gruppe,CASE WHEN gruppe IN (4,5) THEN 'tilbagetrukket' ELSE 'afklaret' END FROM sag WHERE gruppe IS NOT NULL;
 SELECT pg_temp.km_forvent(navn,'SELECT 1 FROM person WHERE id='||(-90900-nr),ses::int,1) FROM sag;
 -- En gæst kan vælge tidszone i kaldet; det flytter ikke dagen.
 SET LOCAL timezone='Pacific/Kiritimati';
@@ -163,6 +168,13 @@ INSERT INTO relation(subjekt_type,subjekt_id,rolle,objekt_type,objekt_id) VALUES
 SELECT pg_temp.floruit(NULL,'den anden post er nyligt begravet');
 UPDATE assertion SET date_min='1960-01-01',date_max='1960-12-31' WHERE id=-91107;
 SELECT pg_temp.floruit('1950–1955','den anden post er rettet');
+-- Født for under 110 år siden: kun en afklaret samme_som gør den anden posts dødsår kendt.
+SELECT pg_temp.faktum(-91108,'person',-91001,'dåb',make_date(pg_temp.aar(90),1,1),make_date(pg_temp.aar(90),12,31));
+SELECT pg_temp.floruit(NULL,'samme_som uden konklusion');
+INSERT INTO conclusion(id,target_type,target_id,status) SELECT -91109,'relation',id,'afklaret' FROM relation WHERE rolle='samme_som' AND subjekt_id=-91001;
+SELECT pg_temp.floruit('1950–1955','samme_som afklaret');
+UPDATE conclusion SET status='tilbagetrukket' WHERE id=-91109;
+SELECT pg_temp.floruit(NULL,'samme_som trukket tilbage');
 ROLLBACK TO floruit;
 
 -- 4) Sletning: den fortrydelige afvises med årsagen, og »Slet helt« lader som i dag forældrenes vielse stå.

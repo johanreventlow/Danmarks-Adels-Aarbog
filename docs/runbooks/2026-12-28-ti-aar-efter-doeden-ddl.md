@@ -40,13 +40,16 @@ Hvad man ser:
   **Er tallet meget større, så stop, og find ud af hvorfor, før blokken lægges på.**
 - `ANTAL familier_hvis_vielse_skjules`: vielser, gæster mister (26/12: 2).
 - `MAAL personliste` og `MAAL person_facts`: svartiden for en gæst. Reglen gør begge langsommere. Generalprøven stopper, hvis en af dem bliver over 500 ms langsommere.
-- Efter udrulningen skal `ANTAL skjulte_af_ti_aars_reglen` svare til summen af de to første tal.
+- Efter udrulningen skal `ANTAL skjulte_af_ti_aars_reglen` være det samme som `ANTAL skjules_raekker` før. Det tæller poster, så det kan være større end antallet af personer.
 
 Bagefter:
 
 1. Kør Supabases sikkerhedstjek. Der skal ikke være nye linjer.
 2. Slet generalprøvens kopi og dumpet; de rummer oplysninger om nulevende.
 3. Skriv et afsnit i `docs/database-historik.md`, og opdatér `docs/database-current-state.md` og `docs/changelog.md`. Først derefter merges PR'en.
+
+Flytning af ældre biografier (`red_apply_reimport_legacy_migration`) stopper med `LEGACY_MIGRATION_PUBLICATION_GATE_MISMATCH`, hvis personen er skjult af
+reglen. Intet bliver skrevet eller vist; sådan en biografi må vente eller få en særskilt løsning.
 
 Forsiden hos en gæst kan vise en skjult person i op til en time, og telefonens lokale kopi i op til 30 dage.
 
@@ -56,15 +59,18 @@ Forsiden hos en gæst kan vise en skjult person i op til en time, og telefonens 
 |---|---|---|
 | `TA_INGEN_FRISK_KOPI` | Kopien mangler, er for gammel, eller der er gemt noget siden. Intet er ændret | Tag en ny kopi, og kør igen |
 | `TA_FOER_IMPORT` | En import er i gang. Intet er ændret | Gør importen færdig først |
+| `TA_FOER_UVALGT` | En synlig person har en nyere døds- eller fødselsdato, som ingen konklusion har valgt, og reglen ville overse den. Intet er ændret | Stop, og vis tallet: datoen skal vælges i redaktionen først |
 | `TA_FOER_FINDES` | Blokken ligger der allerede | Kør `--efter` |
 | `TA_FOER_AFVIGER` | En af de fjorten funktioner er ikke den, blokken er prøvet på. Intet er ændret | Stop, og vis linjerne |
 | `TA_RULLET_TILBAGE` | Hele transaktionen er rullet tilbage; linjen `FEJL` ovenover siger hvorfor | Stop, og vis linjerne |
-| `TA_UDFALD_UKENDT` | Forbindelsen røg, eller fejlen kom under eller efter COMMIT, så ændringen kan være gennemført | Kør `--foer`. `OK foer`: intet er lagt på. `TA_FOER_FINDES`: den er lagt på |
+| `TA_UDFALD_UKENDT` | Forbindelsen røg, eller fejlen kom under eller efter COMMIT, så ændringen kan være gennemført | Kør `--foer`. `OK foer`: blokken er der ikke. `TA_FOER_FINDES`: den er der. Ved en udrulning skal den være der; ved en tilbagerulning skal den være væk |
 | `TA_SVARTID`, `TA_LANG` | Kopien blev for langsom. Prod er ikke rørt | Kør generalprøven igen, når maskinen er i ro. Gentager det sig, så udrul ikke |
 | `TA_LAASE` | Blokken låste noget uventet på kopien. Prod er ikke rørt | Stop, og vis linjerne |
 | `TA_GAEST_FORSKEL`, `TA_GAEST_LAEK` | Gæsten ser andre personer end ventet | Stop, og vis linjerne. Er det efter udrulningen: afsnit 4 |
 | `TA_GAEST_TOM`, `TA_MAAL_TOM` | Gæsten ser ingen personer eller ingen oplysninger, så intet er kontrolleret | Stop, og vis linjerne |
 | `TA_GP_ROLLER` | Den lokale PostgreSQL mangler en af rollerne `anon`, `authenticated`, `service_role` og `postgres`. Prod er ikke rørt | Opret den, der mangler, med `createuser --no-login <navn>`, og kør generalprøven igen |
+| `TA_EFTER`, `TA_MAAL`, `TA_OK_MANGLER` | En kontrol efter ændringen er ikke grøn, eller den nåede ikke til ende | Stop, og vis linjerne |
+| `TA_FORBINDELSE`, `TA_BACKUP` | Forbindelsen eller kopien mislykkedes. Prod er ikke ændret | Ret det, linjen siger, og kør igen |
 | `TA_SHA`, `TA_UDTRAEK` | Filerne er ikke dem, der blev godkendt. Intet er kørt | Stop |
 
 ## 4. Tilbagerulning

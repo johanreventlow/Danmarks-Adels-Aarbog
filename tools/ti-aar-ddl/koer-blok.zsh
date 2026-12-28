@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 # Ti år efter dødsfaldet (#909): prod-scriptet for blokken ti-aar-efter-doeden. Køres efter projektejerens ja, fra et rent checkout af det godkendte
-# commit, og aldrig mens en import er i gang. Runbook: docs/runbooks/2026-12-28-ti-aar-efter-doeden-ddl.md. Bygget efter tools/ti-aar-ddl/koer-blok.zsh.
+# commit, og aldrig mens en import er i gang. Runbook: docs/runbooks/2026-12-28-ti-aar-efter-doeden-ddl.md. Bygget efter tools/tillaeg-kerne-ddl/koer-blok.zsh.
 #
 #   zsh tools/ti-aar-ddl/koer-blok.zsh                                TØRLØB: udtræk + SHA-256-kontrol; ingen forbindelse
 #   zsh tools/ti-aar-ddl/koer-blok.zsh --backup                       pg_dump -Fc af prod til ~/.private/ti-aar/ (0600)
@@ -32,9 +32,9 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=f2880c0fac89c27365a064b82d52f299f0c5e92bf04388080816eee2854f3d3a
-SHA_FOER=547f72a31e7ef3b5752d7ca41cb8deba05f5869c9242762ef4246999138c08be
-SHA_FORTRYD=9f2dc93130cab2110af1b68298175952ba2408391da8de7d68d45695718e97d1
+SHA_BLOK=fe131b87ecff2c538a1a87dc7f81b2d5cb6a5ffa828577b293f092d4592be3b4
+SHA_FOER=ff414b259d98dbed751b6d7b1db6c038c767eb99969ab8599e35ee22ee7c95af
+SHA_FORTRYD=724f1f9d918b8c188ec4b504696968446024145809a5978995f3f617645ccced
 SHA_ENHED=7a0562dad059aeb62d896cd47af3e44580fc55fc9779ba2da8a87ce79e403833
 SHA_MAAL=e1abd02db167441bf8e82ff31676bfc4ededf94938ffe5270c2d299bbb319d65
 SHA_GAEST=cc4d7a1fcb1d66994d068cca49892c55d4703d2cac74ad3ba7f2a3dbdff39a67

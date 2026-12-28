@@ -75,6 +75,11 @@ De nye funktioner lukkes for `PUBLIC`, `anon`, `authenticated` og `service_role`
 
 - **Status:** gæster ser også et faktum, hvis konklusion er forældet eller uden status. Derfor kan en sådan dato skjule personen, men kun en afklaret eller omstridt død gør dødsåret kendt.
 
+**Rettet efter slutreviewet 2026-12-28 (koden i `schema.sql` gælder, ikke udsnittet ovenfor):**
+
+- Et gammelt dødsår fra en anden post om samme person tæller kun, når koblingen er afklaret. En uafklaret eller tilbagetrukket kobling kan stadig skjule.
+- En dato på et faktum uden valgt påstand tæller ikke i reglen. Før-kontrollen stopper udrulningen (`TA_FOER_UVALGT`), hvis en synlig person har en nyere livsdato af den slags.
+
 ### Prøvet 2026-12-26 på en engangsdatabase med opdigtede data
 
 Prøverne er kørt, før reviewet ændrede `c.status` og rækkefølgen i `person_offentlig`. De to ændringer er ikke kørt endnu; opgave 1 og 2 prøver dem.

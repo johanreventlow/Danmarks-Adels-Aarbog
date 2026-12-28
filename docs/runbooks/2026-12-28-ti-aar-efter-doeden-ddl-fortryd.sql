@@ -20,12 +20,12 @@ BEGIN
     RAISE EXCEPTION 'TA_FORTRYD_IMPORT: en import er i gang' USING ERRCODE = '55000';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-    ('private.person_nyligt_doed(bigint)','27f2d615c5c3b6dbcb6c8bbceabd0ae5',NULL),
+    ('private.person_nyligt_doed(bigint)','4a002e46b71c34ed69136a9ffc77fa81',NULL),
     ('private.person_grundregel(bigint)','02e97d1cebffcfb01a93cbd91823a3be',NULL),
     ('public.person_offentlig(bigint)','4233db1a819d2b14accd189102266e89','cc2eeeac252946b3c8396ffb49a1b65d'),
     ('public.regen_person_floruit(bigint)','354eee98254d8fc65479402c9cfcd85f','d4d31dc212dbbfcb0e145d8935f54945'),
     ('public.regen_gruppens_familier(bigint)','abaaab15ff58dca8ae82b8b49b60ba24',NULL),
-    ('public.trg_regen_from_conclusion()','57542f5194784154ed0cc3c42855d5d7','fe689c9ef34b98872d3aa6f067a24f2b'),
+    ('public.trg_regen_from_conclusion()','9c103ef37f866eb7e805741b385910af','fe689c9ef34b98872d3aa6f067a24f2b'),
     ('public.trg_regen_from_assertion()','3c66e1783b09d57a50554b4b0d5de667','baf3032ace06a70e6bb8b77a61db78b9'),
     ('public.trg_regen_from_person_offentlighed()','3e1b30cc3affe21a07d0c83aa16147e7','89329dd5184eefc83091c167b0b377a9'),
     ('private.person_slet_aarsag(bigint)','0be5ec15007f16cb4e8b227befec500c','3234309baf48a28a12886e3d95775cf6'),
