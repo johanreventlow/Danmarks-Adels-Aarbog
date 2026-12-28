@@ -44892,11 +44892,12 @@ BEGIN
   SELECT g.s3_batch_ids INTO v_batches FROM private.creation_import_godkendelse g
   WHERE g.import_id=p_import.id AND g.koersel=p_import.koersel;
   IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+  -- Som i godkendelsestrinnet: med ny bogtekst er forslagene tillæggets egne, ellers grundlagets.
   v_forslagsejer:=p_import.id;
   IF v_config->>'grundlag' IS NOT NULL THEN
     SELECT i.id INTO v_grundlag FROM private.creation_import i
     WHERE i.import_key=v_config->>'grundlag' AND i.source_id=p_import.source_id;
-    v_forslagsejer:=v_grundlag;
+    IF v_config->>'bogtekst' IS DISTINCT FROM 'ny' THEN v_forslagsejer:=v_grundlag; END IF;
   END IF;
   -- Første version udpeger forslagets skrivelinje også efter accept og genåbning.
   IF v_forslag.source_id IS DISTINCT FROM p_import.source_id
