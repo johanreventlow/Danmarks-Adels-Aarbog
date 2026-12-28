@@ -65,8 +65,10 @@ tillaeg_kodelinje <- "^PL/pgSQL function [A-Za-z0-9_.]+(\\([A-Za-z0-9_ ,.\\[\\]\
 # giver serverens fejl som én tekst med »ERROR:« og »DETAIL:«. Fra 1.5.0 er den en betingelse med felter, og teksten har ingen af ordene.
 # `art` er »server« (basen sagde nej, og forbindelsen er åben), »tabt«, »afbrudt« (fra tastaturet) eller »andet«: en fejl i R selv, hvor ingen ved det.
 tillaeg_led <- function(betingelse) {
-  raa <- gsub("\033\\[[0-9;]*m", "", paste(conditionMessage(betingelse), collapse = "\n"))
-  felt <- function(navn) { v <- betingelse[[navn]]; if (is.character(v) && length(v) && !anyNA(v)) paste(v, collapse = "\n") }
+  # En tekst, der er klippet midt i et tegn, kan R ikke søge i. De ødelagte bytes vises som <f8>.
+  ren <- function(v) iconv(paste(v, collapse = "\n"), "UTF-8", "UTF-8", sub = "byte")
+  raa <- gsub("\033\\[[0-9;]*m", "", ren(conditionMessage(betingelse)))
+  felt <- function(navn) { v <- betingelse[[navn]]; if (is.character(v) && length(v) && !anyNA(v)) ren(v) }
   uden_trin <- sub("^[^:\n]{1,80} : ", "", raa, perl = TRUE)
   linjer <- strsplit(uden_trin, "\n", fixed = TRUE)[[1L]]
   linjer <- if (length(linjer)) linjer else ""
@@ -103,7 +105,8 @@ tillaeg_led <- function(betingelse) {
 }
 
 # Det, resten af programmet får at vide om en fejl: {art, kode, detalje, sqlstate, skjult}. `skjult` er hele teksten, når noget i den ikke må vises; ellers NULL.
-tillaeg_laes_fejl <- function(betingelse) {
+# Kan fejlen ikke læses, ved ingen, hvad der skete, så forbindelsen tæller som tabt; så slår programmet status op.
+tillaeg_laes_fejl <- function(betingelse) tryCatch({
   if (inherits(betingelse, "tillaeg_stop"))
     return(list(art = if (inherits(betingelse, "tillaeg_afbrudt")) "afbrudt" else "program", kode = conditionMessage(betingelse), detalje = betingelse$detalje,
                 sqlstate = betingelse$sqlstate, skjult = betingelse$skjult))
@@ -116,7 +119,7 @@ tillaeg_laes_fejl <- function(betingelse) {
   skjult <- led$besked != kode || detalje$rest || length(led$rest) || !all(grepl(tillaeg_kodelinje, led$context, perl = TRUE))
   # En kode fra apply_reimport_helpers.R er programmets egen og siger intet om, at forbindelsen er tabt.
   list(art = if (led$art == "andet") "program" else led$art, kode = kode, detalje = detalje$tekst, sqlstate = if (length(sqlstate)) sqlstate[[1L]], skjult = if (skjult) led$raa)
-}
+}, error = function(e) list(art = "tabt", kode = "TILLAEG_UKENDT_FEJL", detalje = "", skjult = "fejlen kunne ikke læses"))
 
 # De dele af serverens DETAIL, der må vises. `rest` er sand, når noget blev udeladt.
 tillaeg_ren_detalje <- function(kode, detalje, elementer = NULL) {
@@ -361,7 +364,7 @@ tillaeg_udskrift <- function(ud = function(...) cat(..., "\n", sep = "")) {
 
 # Svaret, som det skrives ud. Væksten er lig den ventede; kun det, der voksede, er med.
 tillaeg_vis <- function(svar) {
-  svar$taelling <- lapply(svar$taelling, function(laeser) lapply(laeser, function(t) Filter(function(n) n != 0, t)))
+  if (!is.null(svar$taelling)) svar$taelling <- lapply(svar$taelling, function(laeser) lapply(laeser, function(t) Filter(function(n) n != 0, t)))
   foerst <- intersect(c("status", "formaal", "import_id"), names(svar))
   jsonlite::toJSON(tillaeg_ren(svar[c(foerst, setdiff(names(svar), foerst))]), auto_unbox = TRUE, pretty = TRUE, null = "null")
 }
@@ -384,7 +387,7 @@ tillaeg_hovedprogram <- function(koer, mappe, skriv = function(...) cat(..., "\n
     0L
   }, warning = function(w) invokeRestart("muffleWarning"), message = function(m) invokeRestart("muffleMessage")), error = function(e) {
     if (!is.null(svar)) return(uden_svar())
-    fejl <- tryCatch(tillaeg_laes_fejl(e), error = function(e2) list(kode = "TILLAEG_UKENDT_FEJL", detalje = "", skjult = "fejlen kunne ikke læses"))
+    fejl <- tillaeg_laes_fejl(e)
     forklaring <- if (fejl$kode %in% names(tillaeg_forklaring)) tillaeg_forklaring[[fejl$kode]] else ""
     dele <- c(fejl$detalje, if (!is.null(fejl$sqlstate)) paste("SQLSTATE", fejl$sqlstate) else if (fejl$kode == "TILLAEG_UKENDT_FEJL") "SQLSTATE ukendt", forklaring)
     if (!is.null(fejl$skjult)) {

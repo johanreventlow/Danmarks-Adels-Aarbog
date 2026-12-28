@@ -309,6 +309,32 @@ tt_begge("linjerne undervejs kan ikke ændre udfaldet, heller ikke når de ikke 
   }
 })
 
+tt_begge("en fejltekst med ugyldige tegn skjuler ikke, hvad der blev gemt", {
+  # Afbrudt midt i et tegn, i begge former: som libpq's egen fejl og som serverens med felter.
+  byte <- "Failed to fetch row : forbindelsen r\xf8g"
+  for (tekst in list(byte, enc2native(byte), `Encoding<-`(byte, "UTF-8"))) {
+    base <- tt_base(svar = list(commit = function(...) stop(simpleError(tekst)))); expect_identical(tt_koer(base)$status, "publiceret")
+    expect_identical(base$kald(2L), c("connect", "tillaeg_aktoer", "tillaeg_status", "luk"))
+    base <- tt_base(svar = list(commit = function(...) stop(simpleError(tekst))), status = list(status = "delvist skrevet")); p <- tt_linje(base)
+    expect_match(p$ud, "^STOP TILLAEG_FORBINDELSE_AFBRUDT: intet er skrevet: "); expect_length(p$filer, 1L); expect_match(p$gemt, "forbindelsen r<f8>g", fixed = TRUE)
+  }
+  # Serverens nej med et ugyldigt tegn i detaljen er stadig serverens nej.
+  base <- tt_base(list(list(kald = "tillaeg_samlet", tekst = "Failed to fetch row : ERROR:  TILLAEG_FAKTUM_MAAL\nDETAIL:  r\xf8g"))); p <- tt_linje(base)
+  expect_match(p$ud, "^STOP TILLAEG_FAKTUM_MAAL: "); expect_identical(utils::tail(base$kald(), 1L), "rollback"); expect_length(p$filer, 1L)
+})
+
+test_that("kan fejlen slet ikke læses, tæller forbindelsen som tabt, og status slås op", {
+  # En fejl, der selv fejler, når programmet læser den. stop() læser også beskeden, så dér går det godt.
+  ulaeselig <- function(...) stop(structure(class = c("ulaeselig", "error", "condition"), list(message = NULL, call = NULL)))
+  registerS3method("conditionMessage", "ulaeselig", function(c) if (any(vapply(sys.calls(), function(k) identical(k[[1L]], quote(tillaeg_led)), TRUE))) stop(tt_navn) else "x", envir = asNamespace("base"))
+  base <- tt_base(svar = list(commit = ulaeselig)); expect_identical(tt_koer(base)$status, "publiceret"); expect_identical(utils::tail(base$kald(1L), 1L), "luk")
+  base <- tt_base(svar = list(commit = ulaeselig), status = list(status = "forberedt")); p <- tt_linje(base)
+  expect_match(p$ud, "^STOP TILLAEG_FORBINDELSE_AFBRUDT: intet er skrevet: "); expect_match(p$gemt, "fejlen kunne ikke læses"); expect_no_match(paste(p$ud, p$gemt), tt_navn)
+  # Også i låsekaldet, hvor fejlen læses for at finde »optaget«.
+  base <- tt_base(svar = list(tillaeg_laas = ulaeselig), status = list(status = "forberedt")); expect_identical(tt_kode(tt_koer(base)), "TILLAEG_FORBINDELSE_AFBRUDT")
+  expect_identical(base$kald(1L)[5:6], c("tillaeg_laas", "luk"))
+})
+
 tt_begge("en gemt fortrydelse, hvis svar gik tabt, meldes som gemt, uanset hvilket ark pakken er lavet af", {
   brud <- list(list(kald = "commit", tekst = "Failed to fetch row : FATAL:  terminating connection due to administrator command"))
   for (ark in c(tt_ark, tt_hex("0"))) expect_identical(tt_koer(tt_base(brud, status = list(status = "fortrudt", ark_sha256 = ark)), tt_pakke(formaal = "fortryd"))$status, "fortrudt")
