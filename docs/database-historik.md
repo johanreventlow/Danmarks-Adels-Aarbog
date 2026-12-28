@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§129 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§130 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,33 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 130. Importen af Bardenfleth (DAA 1948) er udgivet — data i prod (2026-12-28)
+
+Kun data, ingen DDL. Importen har nøglen `daa:1948:bardenfleth`. Det er den første bog gennem det generelle importprogram `tools/ny-udgave/bogstart.py`
+([README](evidensbaseret-genimport/ny-udgave/README.md)) og den første brug af blokken `klassisk-import` (§128).
+
+- **Skrevet skjult 2026-12-27** på projektejerens ja i otte trin fra commit `1f0d82db8`: 95 poster, 150 personer (95 fra bogen og 55 ægtefæller), 60 familier,
+  208 familiemedlemskaber, 95 biografier, 310 fakta, 2 `samme_som` og slægten med 3 linjer. Hvert trin blev holdt op mod facit fra prøveimporten.
+- **Kontrol før udgivelsen:** 95 poster og 57 vielser som i prøven. 93 af 93 børn står hos bogens forælder, 88 også hos den anden, og 21 af 21 børn hos det
+  ægteskab, bogens overskrift nævner.
+- **Udgivet 2026-12-28** efter projektejerens gennemsyn og en ny sikkerhedskopi: 150 personer, 89 biografier og 1 slægt (status `historical`).
+- **Seks personer, der kan leve i dag,** er markeret som levende. Efter udgivelsen er det prøvet, at hverken en gæst eller et medlem kan se noget om dem.
+- **Gæstekontrol mod hjemmesidens egen adgang:** 2.008 personer (1.864 før), 0 levende, 1.282 biografier og 5 slægter. Slægtens side og en personside er åbnet.
+  De tre kald, appen laver ved opstart, svarede på 0,6-1,0 sekund.
+- **Optællingen efter en import** (`tools/vielse-tekst-ddl/koer-blok.zsh --optael`) er grøn.
+- **Tal i prod bagefter:** 2.513 personer, 927 familier, 3.189 familiemedlemskaber, 1.478 narrativer, 9.603 fakta, 12.851 påstande, 11.993 konklusioner,
+  11.823 kildehenvisninger, 2.839 relationer, 6 kilder, 7.367 ændringssæt og 33.180 ændringshændelser.
+- **Vejen tilbage:** `bogstart.py prod skjul`, og derefter `fortryd` i 14 dage fra udgivelsen, til 2027-01-11, så længe ingen har rettet i importens personer. Blokken
+  `klassisk-import` kan ikke længere rulles tilbage, fordi importen har brugt den.
+
+**Kendte rester:**
+
+- Embeder, militær, ordener, vielsesdatoer, uddannelse, godser, dåb og begravelse er trukket ud (972 forslag, kun lokalt), men ikke lagt ind. De står i
+  biografierne og kræver et tillæg som 7b's L2 og L3.
+- Person 442 er den samme som en af de nye ægtefæller. De forbindes i Redaktionen, når fortrydelsesfristen er udløbet, for en rettelse lukker for fortrydelsen.
+- Slægten har ingen indledning på sin side.
+- Visningen skriver »* f. 1667«, hvor bogens »f.« står efter fødselstegnet, og udgaven som »1948« i slægtsregistret, hvor de andre har »DAA« foran.
 
 ## 129. Erhverv, vielser og skilsmisser kan bindes til bogens ord (#883): blokken `tillaeg-binding` — LIVE i prod (2026-12-27)
 

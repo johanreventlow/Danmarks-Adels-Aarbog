@@ -1,5 +1,7 @@
 # Bardenfleth (DAA 1948): forundersøgelse før næste import
 
+> **Slægten er importeret og udgivet 2026-12-28** ([historik §130](../../database-historik.md)). Resten af siden er forundersøgelsen, som den så ud før importen.
+
 Målt 2026-12-22 mod `origin/main` a71f5b4a. Ingen databaseændring. Beslutning: `docs/decisions.md` 2026-12-22.
 Bogtekst, navne og personlisten ligger kun lokalt i `work_1948_bardenfleth/`.
 
