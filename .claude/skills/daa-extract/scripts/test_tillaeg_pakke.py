@@ -57,7 +57,7 @@ def _saet() -> tuple:
                        _vielse(8, -12, _d("1713-01-01", "1713-12-31", char_from=3, char_to=7)), _vielse(9, -13, None, -21)],
            "tilstand": {"samlet": "c" * 64, "dele": {"person": "d" * 64}}}
     data = {"schema_version": "tillaeg-forslag-v1",
-            "import": {"id": IMPORT, "import_key": "proeve-1", "status": "delvist skrevet", "koersel": 1, "source_id": 7, "overgange": 0,
+            "import": {"id": IMPORT, "import_key": "proeve-1", "status": "delvist skrevet", "koersel": 1, "source_id": 7, "overgange": 0, "ark_sha256": None,
                        "profiler": [{"profile_id": "a", "profile_sha256": "a" * 64}, {"profile_id": "b", "profile_sha256": "e" * 64}],
                        "praedikater": ["event.divorce", "event.marriage", "person.birth", "person.byname", "person.occupation", "person.title"]},
             "regler": {p: {"regel": p.replace(".", "-") + "-v1", "dato": p in ("person.birth", "person.death")} for p in ("person.birth", "person.death", "person.occupation", "person.title")},
@@ -65,8 +65,17 @@ def _saet() -> tuple:
     return ark, data
 
 
+def _bytes(ark) -> bytes:
+    return json.dumps(ark, ensure_ascii=False).encode()
+
+
 def _byg(ark, data, formaal="udgiv"):
-    return tp.byg(json.dumps(ark, ensure_ascii=False).encode(), data, formaal)
+    return tp.byg(_bytes(ark), data, formaal)
+
+
+def _sat(ark, data, status, **felter):
+    """Importen er nået til `status` med netop dette ark."""
+    data["import"] |= {"status": status, "ark_sha256": hashlib.sha256(_bytes(ark)).hexdigest(), **felter}
 
 
 def _kode(ark, data, formaal="udgiv"):
@@ -164,22 +173,42 @@ def test_tillaeg_manifest_deles_og_kan_bruge_flere_profiler(monkeypatch):
 
 def test_tillaeg_manifest_fortrydelsen_foelger_importens_status():
     ark, data = _saet()
-    data["import"] |= {"status": "publiceret", "overgange": 1}
+    _sat(ark, data, "publiceret", overgange=1)
     manifester, pakke = _byg(ark, data, "fortryd")
     assert _elementer(manifester) == ["import-hide:proeve-1", "import-reverse:proeve-1"]
     assert [(m["operations"][0]["status_foer"], m["operations"][0]["overgang_nr"]) for m in manifester] == [("publiceret", 1), ("skjult igen", 2)]
     # Fortrydelsens sum kan først regnes, når importen er skjult; prøvekørslen skriver den ud.
     assert pakke["manifester"][0]["preview_sha256"] and pakke["manifester"][1]["preview_sha256"] is None and pakke["tilstand"] is None and pakke["formaal"] == "fortryd"
     assert tp.med_autorisationer(pakke, [_n(1), _n(2)], "f" * 64)["manifester"][1]["preview_sha256"] == "f" * 64
-    data["import"] |= {"status": "delvist skrevet"}
+    _sat(ark, data, "delvist skrevet")
     manifester, pakke = _byg(ark, data, "fortryd")
     assert _elementer(manifester) == ["import-reverse:proeve-1"] and not any(pakke["forventet_vaekst"]["anon"]["andre"].values())
-    data["import"] |= {"status": "skjult igen"}
+    _sat(ark, data, "skjult igen")
     assert _byg(ark, data, "fortryd")[1]["forventet_vaekst"]["anon"]["andre"]["fakta"] == -6
     data["import"] |= {"status": "fortrudt"}
     assert _kode(ark, data, "fortryd").kode == "TILLAEG_STATUS"
     data["import"] |= {"status": "publiceret"}
     assert _kode(ark, data).kode == "TILLAEG_STATUS"
+
+
+def test_tillaeg_manifest_fortrydelsen_kraever_det_ark_importen_er_udgivet_med():
+    # Fortrydelsen tager altid alt det tilbage, basen har skrevet. Med et andet ark ville pakkens forventning være en anden.
+    ark, data = _saet()
+    for status in ("publiceret", "skjult igen", "skrevet", "delvist skrevet"):
+        _sat(ark, data, status)
+        assert _byg(ark, data, "fortryd")[1]["ark_sha256"] == data["import"]["ark_sha256"]
+        for andet in (_bytes(ark) + b"\n", _bytes({**ark, "vielser_i_kilden": 4})):   # også samme indhold med andre bytes
+            with pytest.raises(bim.ManifestFejl) as f:
+                tp.byg(andet, data, "fortryd")
+            assert f.value.kode == "TILLAEG_ARK_FREMMED"
+    # Uden en godkendelse er der intet ark at sammenligne med; det kan kun ske, før importen er skrevet færdig.
+    data["import"] |= {"status": "delvist skrevet", "ark_sha256": None}
+    assert _byg(ark, data, "fortryd")[0]
+    data["import"] |= {"status": "publiceret"}
+    assert _kode(ark, data, "fortryd").kode == "TILLAEG_ARK_FREMMED"
+    # En udgivelse har endnu ingen godkendelse, eller en fra et tidligere forsøg; den prøver basen selv.
+    data["import"] |= {"status": "delvist skrevet", "ark_sha256": "f" * 64}
+    assert _byg(ark, data)[0]
 
 
 def test_tillaeg_manifest_vaeksten_foelger_synligheden():
@@ -190,7 +219,7 @@ def test_tillaeg_manifest_vaeksten_foelger_synligheden():
     assert v["anon"]["andre"] == {"personer": 0, "fakta": 6, "paastande": 7, "konklusioner": 6, "citationer": 6, "familier": 0, "medlemsraekker": 0, "billeder": 0,
                                   "person_fakta": 4, "familie_kilder": 0, "kreds": 3, "slaegt_familier": 3}
     assert v["medlem"] == v["anon"] and not any(v["anon"]["nulevende"].values())
-    data["import"]["status"] = "publiceret"
+    _sat(ark, data, "publiceret")
     assert _byg(ark, data, "fortryd")[1]["forventet_vaekst"]["anon"]["andre"] == {k: -x for k, x in v["anon"]["andre"].items()}
 
 
@@ -217,6 +246,57 @@ def test_tillaeg_manifest_stopper_foer_pakken(aendr, kode):
     assert f.kode == kode and not re.search("greve|baron|vogter|binder|Prøvelund", str(f))
 
 
+def _alle_steder(o, sti=()):
+    """Hvert sted i en fil, der kan gå galt; af en liste kun den første række."""
+    for k in o if isinstance(o, dict) else range(min(len(o), 1)) if isinstance(o, list) else ():
+        yield (*sti, k)
+        yield from _alle_steder(o[k], (*sti, k))
+
+
+HEMMELIGT = "Ottilia Opdigtsen 4. maj 1712"
+FORKERTE = (HEMMELIGT, [HEMMELIGT], {HEMMELIGT: HEMMELIGT}, None, True, -1, 1.5, 10**30, "", [], {}, [None], [{}], ...)   # ... = feltet mangler
+
+
+@pytest.mark.parametrize("formaal", ["udgiv", "fortryd"])
+@pytest.mark.parametrize("hvem", [0, 1])
+def test_tillaeg_manifest_en_forkert_form_giver_en_kode_og_aldrig_filens_ord(tmp_path, capsys, hvem, formaal):
+    grund = _saet()
+    _binding(*grund)
+    if formaal == "fortryd":
+        _sat(*grund, "publiceret")
+    antal = godtaget = 0
+    for sti in _alle_steder(grund[hvem]):
+        for forkert in FORKERTE:
+            saet = copy.deepcopy(grund)
+            o = saet[hvem]
+            for k in sti[:-1]:
+                o = o[k]
+            if forkert is ...:
+                del o[sti[-1]]
+            else:
+                o[sti[-1]] = copy.deepcopy(forkert)
+            antal += 1
+            (tmp_path / "a").write_bytes(_bytes(saet[0]))
+            (tmp_path / "f").write_bytes(_bytes(saet[1]))
+            kode = tp.cli(["--tillaeg", str(tmp_path / "a"), "--forslag", str(tmp_path / "f"), "--ud-mappe", str(tmp_path / f"ud{antal}"), *(["--fortryd"] if formaal == "fortryd" else [])])
+            ud = capsys.readouterr()
+            assert "Ottilia" not in ud.err + ud.out, (sti, forkert)
+            if kode == 0:
+                godtaget += 1
+                continue
+            fejl = json.loads(ud.err)
+            assert kode == 2 and re.fullmatch("[A-Z_]+", fejl["fejl"]) and "har forkert form (" not in fejl["besked"], (sti, forkert, fejl)   # sidste udvej er ikke nået
+    # Fri tekst (grund, nøglernes navne) og tomme lister er lovlige; langt det meste er ikke.
+    assert antal > 700 and godtaget < antal / 5, (antal, godtaget)
+
+
+def test_tillaeg_manifest_en_import_uden_profiler_stopper(tmp_path, capsys):
+    for formaal in ("udgiv", "fortryd"):
+        ark, data = _saet()
+        _sat(ark, data, "delvist skrevet", profiler=[])
+        assert _kode(ark, data, formaal).kode == "TILLAEG_FORSLAG_UGYLDIGE"
+
+
 # --- test_tillaeg_vielser: beviset for den anden part --------------------------------------------------------------
 
 def _binding(ark, data):
@@ -241,6 +321,14 @@ def test_tillaeg_vielser_familiebindingen_naevner_den_anden_part():
     ark["personer"] = [p for p in ark["personer"] if p["persona_key"] != "p-1"]
     data["forslag"][5]["person_id"] = -1
     _byg(ark, data)
+
+
+def test_tillaeg_vielser_samme_par_gift_igen_stopper_foer_pakken():
+    # Vielse 6 og skilsmisse 7 står på samme familie; to af samme slags kan ikke.
+    ark, data = _saet()
+    ark["vielser"][2]["family_id"] = -11
+    f = _kode(ark, data)
+    assert f.kode == "TILLAEG_FAKTUM_FINDES" and _n(6) in str(f) and _n(8) in str(f) and _n(7) not in str(f)
 
 
 def test_tillaeg_vielser_en_persona_koblet_til_en_anden_person_stopper():
@@ -332,7 +420,7 @@ def test_tillaeg_hovedomtaler_i_to_poster_stopper():
     ark, data = _saet()
     data["forslag"][4]["hovedposter"] = 2
     f = _kode(ark, data)
-    assert f.kode == "TILLAEG_FORSLAG_FREMMED" and "p-3" in str(f)
+    assert f.kode == "TILLAEG_FORSLAG_FREMMED" and _n(5) in str(f) and "p-3" not in str(f)   # personens nøgle kan være bogens ord
     data["forslag"][4]["hovedposter"] = 0
     assert _kode(ark, data).kode == "TILLAEG_FORSLAG_FREMMED"
 
