@@ -51,13 +51,13 @@ cmp -s "$tmp/blokke.head" "$tmp/blokke.base" || { diff "$tmp/blokke.base" "$tmp/
   fail "HEAD og PROD_SQL har ikke de samme blokke før $blok; skift PROD_SQL til prods nuværende SQL"; }
 [ "$(tail -1 db-verify.sql)" = "-- END-VERIFY $blok" ] || fail "verify-enheden $blok skal stå sidst i db-verify.sql"
 skaer db-verify.sql "-- BEGIN-VERIFY $blok" "-- END-VERIFY $blok" > "$tmp/enhed.sql"
-# Funktionerne i blokken er ordret schema.sql's, og dem i tilbagerulningen er ordret prods.
+# Funktionerne i blokken er ordret schema.sql's (bortset fra »public.« foran navnet), og dem i tilbagerulningen er ordret prods.
 python3 -I - "$PWD" "$tmp" "$fortryd" <<'PY' || fail "en funktion i blokken eller tilbagerulningen afviger"
 import re, sys
 from pathlib import Path
 rod, tmp = Path(sys.argv[1]), Path(sys.argv[2])
 MOENSTER = re.compile(r"^CREATE OR REPLACE FUNCTION (?:public\.)?([\w.]+)\(.*?\bAS (\$\w*\$).*?\2[^;]*;", re.M | re.S)
-laes = lambda f: {m[1]: m[0] for m in MOENSTER.finditer(Path(f).read_text(encoding="utf-8"))}
+laes = lambda f: {m[1]: m[0].replace("FUNCTION public.", "FUNCTION ", 1) for m in MOENSTER.finditer(Path(f).read_text(encoding="utf-8"))}
 for navn, del_, hel, antal in (("blokken", tmp / "deploy.sql", rod / "schema.sql", 15), ("tilbagerulningen", rod / sys.argv[3], tmp / "base-schema.sql", 11)):
     a, b = laes(del_), laes(hel)
     skaeve = [k for k, f in a.items() if b.get(k) != f]

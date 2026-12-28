@@ -9640,7 +9640,7 @@ REVOKE ALL ON FUNCTION private.person_visnings_fakt(bigint,text) FROM PUBLIC, an
 -- på den linje, der bærer det). Linjerne kommer fra både linjekoden (person_external_id.linje) og linjemedlemskabet (person_lineage_membership,
 -- role 'member'), som evidenskædens personer kun har (review 37 D1). Går op til første linje med et navn som lineage_effective_slaegtsnavn.
 CREATE OR REPLACE FUNCTION private.person_slaegtsnavn(p_person_id bigint, OUT antal int, OUT navn text, OUT former text[])
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$   -- plpgsql: planen genbruges, når mange personer genberegnes
+RETURNS record LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$   -- plpgsql: planen genbruges, når mange personer genberegnes
 #variable_conflict use_column
 BEGIN
   WITH baerer AS (
@@ -10360,7 +10360,8 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_form text := btrim(regexp_replace(p_form, '\s+', ' ', 'g')); v_navn text; v_k record; v_fact bigint; v_assert bigint; v_cit bigint;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
-  -- Låsen gør, at to samtidige kald ikke laver to fakta for samme form.
+  PERFORM begin_change_set('red_tilfoej_navneform', format('Tilføjede skrivemåde på linje %s', p_lineage_id), 'lineage', p_lineage_id);
+  -- Låsen gør, at to samtidige kald ikke laver to fakta for samme form. Den tages efter ændringssættet (tests/sql/tillaeg-laase-inventar.py).
   SELECT slaegtsnavn INTO v_navn FROM lineage WHERE id = p_lineage_id FOR NO KEY UPDATE;
   IF v_navn IS NULL THEN
     RAISE EXCEPTION 'NAVNEFORM_LINJE: linje % findes ikke eller bærer ikke selv et slægtsnavn', p_lineage_id USING ERRCODE = '22023';
@@ -10375,7 +10376,6 @@ BEGIN
     RAISE EXCEPTION 'NAVNEFORM_KILDE_MANGLER: vælg den bog, der bruger skrivemåden' USING ERRCODE = '22023';
   END IF;
   SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, true, NULL);
-  PERFORM begin_change_set('red_tilfoej_navneform', format('Tilføjede skrivemåde på linje %s', p_lineage_id), 'lineage', p_lineage_id);
   SELECT f.id INTO v_fact FROM fact f JOIN assertion a ON a.target_type = 'fact' AND a.target_id = f.id
    WHERE f.subjekt_type = 'lineage' AND f.subjekt_id = p_lineage_id AND f.faktatype = 'navneform'
      AND slaegtsnavn_normaliser(a.vaerdi_tekst) = slaegtsnavn_normaliser(v_form) ORDER BY f.id LIMIT 1;

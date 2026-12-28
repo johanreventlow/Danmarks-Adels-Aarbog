@@ -91930,7 +91930,7 @@ NOTIFY pgrst, 'reload schema';
 -- END tillaeg-binding
 
 -- BEGIN navneformer
--- Skrivemåder af et slægtsnavn (docs/superpowers/specs/2026-12-28-navneformer-design.md, 3A-3D). Funktionerne er ordret som i schema.sql. Blokken
+-- Skrivemåder af et slægtsnavn (docs/superpowers/specs/2026-12-28-navneformer-design.md, 3A-3D). Funktionerne er som i schema.sql, med skemanavn. Blokken
 -- skriver ikke i person: de viste navne genberegnes af tools/navneformer-ddl/genberegn.sql i samme transaktion. Kan køres igen.
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
@@ -91941,7 +91941,7 @@ INSERT INTO vocab (scheme, code, label) VALUES
 ON CONFLICT (scheme, code) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION private.person_slaegtsnavn(p_person_id bigint, OUT antal int, OUT navn text, OUT former text[])
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$   -- plpgsql: planen genbruges, når mange personer genberegnes
+RETURNS record LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$   -- plpgsql: planen genbruges, når mange personer genberegnes
 #variable_conflict use_column
 BEGIN
   WITH baerer AS (
@@ -91970,7 +91970,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $
      WHERE slaegtsnavn_suffiks_match(n.navn, f.form));
 $$;
 
-CREATE OR REPLACE FUNCTION regen_person_visning(pid BIGINT)
+CREATE OR REPLACE FUNCTION public.regen_person_visning(pid BIGINT)
 RETURNS void LANGUAGE plpgsql SET search_path=public AS $$
 DECLARE v_n_distinct INT; v_slaegtsnavn TEXT; v_former TEXT[];
 BEGIN
@@ -92044,7 +92044,7 @@ BEGIN
   END LOOP;
 END $$;
 
-CREATE OR REPLACE FUNCTION trg_regen_from_conclusion()
+CREATE OR REPLACE FUNCTION public.trg_regen_from_conclusion()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
 DECLARE v_subjekt_id BIGINT; v_type TEXT;
 BEGIN
@@ -92059,7 +92059,7 @@ BEGIN
   RETURN NULL;
 END $$;
 
-CREATE OR REPLACE FUNCTION trg_regen_from_assertion()
+CREATE OR REPLACE FUNCTION public.trg_regen_from_assertion()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
 DECLARE v_subjekt_id BIGINT; v_type TEXT;
 BEGIN
@@ -92074,7 +92074,7 @@ BEGIN
   RETURN NULL;
 END $$;
 
-CREATE OR REPLACE FUNCTION red_upsert_fakta(
+CREATE OR REPLACE FUNCTION public.red_upsert_fakta(
   p_subjekt_type text, p_subjekt_id bigint, p_faktatype text, p_vaerdi text,
   p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL,
   p_date_qualifier text DEFAULT NULL, p_date_raw text DEFAULT NULL,
@@ -92129,7 +92129,7 @@ BEGIN
   RETURN jsonb_build_object('fact_id',v_fact,'assertion_id',v_assert,'citation_id',v_cit,'conclusion_id',v_concl);
 END $$;
 
-CREATE OR REPLACE FUNCTION red_tilfoej_oplysning(
+CREATE OR REPLACE FUNCTION public.red_tilfoej_oplysning(
   p_fact_id bigint, p_vaerdi text,
   p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL,
   p_date_qualifier text DEFAULT NULL, p_date_raw text DEFAULT NULL,
@@ -92165,7 +92165,7 @@ BEGIN
   RETURN jsonb_build_object('assertion_id', v_assert, 'citation_id', v_cit);
 END $$;
 
-CREATE OR REPLACE FUNCTION red_opret_fakta(
+CREATE OR REPLACE FUNCTION public.red_opret_fakta(
   p_subjekt_type text, p_subjekt_id bigint, p_faktatype text, p_vaerdi text,
   p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL,
   p_date_qualifier text DEFAULT NULL, p_date_raw text DEFAULT NULL,
@@ -92204,7 +92204,7 @@ BEGIN
   RETURN jsonb_build_object('fact_id', v_fact, 'assertion_id', v_assert, 'citation_id', v_cit);
 END $$;
 
-CREATE OR REPLACE FUNCTION red_edit_oplysning(
+CREATE OR REPLACE FUNCTION public.red_edit_oplysning(
   p_assertion_id bigint, p_vaerdi text, p_date_raw text DEFAULT NULL, p_kilde_fritekst text DEFAULT NULL,
   p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL,
   p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL, p_date_qualifier text DEFAULT NULL,
@@ -92294,7 +92294,8 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_form text := btrim(regexp_replace(p_form, '\s+', ' ', 'g')); v_navn text; v_k record; v_fact bigint; v_assert bigint; v_cit bigint;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
-  -- Låsen gør, at to samtidige kald ikke laver to fakta for samme form.
+  PERFORM begin_change_set('red_tilfoej_navneform', format('Tilføjede skrivemåde på linje %s', p_lineage_id), 'lineage', p_lineage_id);
+  -- Låsen gør, at to samtidige kald ikke laver to fakta for samme form. Den tages efter ændringssættet (tests/sql/tillaeg-laase-inventar.py).
   SELECT slaegtsnavn INTO v_navn FROM lineage WHERE id = p_lineage_id FOR NO KEY UPDATE;
   IF v_navn IS NULL THEN
     RAISE EXCEPTION 'NAVNEFORM_LINJE: linje % findes ikke eller bærer ikke selv et slægtsnavn', p_lineage_id USING ERRCODE = '22023';
@@ -92309,7 +92310,6 @@ BEGIN
     RAISE EXCEPTION 'NAVNEFORM_KILDE_MANGLER: vælg den bog, der bruger skrivemåden' USING ERRCODE = '22023';
   END IF;
   SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, true, NULL);
-  PERFORM begin_change_set('red_tilfoej_navneform', format('Tilføjede skrivemåde på linje %s', p_lineage_id), 'lineage', p_lineage_id);
   SELECT f.id INTO v_fact FROM fact f JOIN assertion a ON a.target_type = 'fact' AND a.target_id = f.id
    WHERE f.subjekt_type = 'lineage' AND f.subjekt_id = p_lineage_id AND f.faktatype = 'navneform'
      AND slaegtsnavn_normaliser(a.vaerdi_tekst) = slaegtsnavn_normaliser(v_form) ORDER BY f.id LIMIT 1;
