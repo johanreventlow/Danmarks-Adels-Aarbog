@@ -131,6 +131,18 @@ describe('PersonSide — udgaver', () => {
     expect(screen.queryByRole('link', { name: 'Clausholm' })).toBeNull();
   });
 
+  it('»Ingen post i DAA 1939« under Familie, kun når 1939 er valgt: ved barnet, eller én gang for hele flokken', () => {
+    const nr = (sourceId: string) => ({ sourceId, linje: 'V', nr: 1, nrLabel: null });
+    const med = (udgaver: Record<string, string>) => ({ ...model, udgaveForPersonRaekke: { ...model.udgaveForPersonRaekke, ...udgaver }, bogNrBy: { '392': [nr('1'), nr('3')] } }) as Model;
+    const visModel = (m: Model) => <PersonSide {...panel(detalje()).props} model={m} />;
+    const { rerender } = render(visModel(med({ '500': '1', '501': '3' })));
+    expect(screen.queryByText('Ingen post i DAA 1939')).toBeNull();
+    fireEvent.click(chip('DAA 1939'));
+    expect(screen.getByText('Ingen post i DAA 1939').closest('li')?.textContent).toContain('Ulrica Reventlow');
+    rerender(visModel(med({ '500': '1', '501': '1' })));
+    expect(screen.getByText('Ingen post i DAA 1939').closest('li')).toBeNull();
+  });
+
   it('udgave-chip uden biografi viser Ingen biografi fra denne udgave', () => {
     vis(detalje({ bioVersions: [BIO_V1] }));
     expect(screen.queryByText('Ingen biografi fra denne udgave.')).toBeNull();
