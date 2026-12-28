@@ -5507,10 +5507,13 @@ INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vae
 -- Også når den almindelige import er fortrudt: reglen om et fortrudt tillæg gælder ikke for den.
 UPDATE private.creation_import SET status='fortrudt' WHERE id=(SELECT import_id FROM private.creation_import_disposition WHERE noegle='tr-almindelig');
 INSERT INTO pg_temp.ik_saet VALUES ('family','{"id":-97801}','{"id":-97801}','skriveliste');
+-- Det fortrudte tillæg har også et kort på en, grundlaget ikke har oprettet. Hun bliver ikke slettet, så kortet skal blive ved med at nævne hende.
+INSERT INTO private.creation_import_disposition SELECT (jsonb_populate_record(d,jsonb_build_object('id',gen_random_uuid(),'noegle','tr-uden-for','person_id',-97801))).*
+  FROM private.creation_import_disposition d WHERE import_id=pg_temp.tf_id('tr-g2');
 SELECT private.import_fortryd_slet_tabel('person') \g /dev/null
 SELECT pg_temp.ts_tjek('kun det fortrudte tillægs kort har sluppet personen',(SELECT jsonb_object_agg(d.noegle,d.person_id) FROM private.creation_import_disposition d
     WHERE d.import_id IN (pg_temp.tf_id('tr-g1'),pg_temp.tf_id('tr-g2')))
-  =(SELECT jsonb_build_object('tr-kobling-9811',person,'tr-kobling-9812',anden,'tr-kobling-9813',NULL) FROM tr_grund)
+  =(SELECT jsonb_build_object('tr-kobling-9811',person,'tr-kobling-9812',anden,'tr-kobling-9813',NULL,'tr-uden-for',-97801) FROM tr_grund)
   AND (SELECT person_id=(SELECT person FROM tr_grund) FROM private.creation_import_disposition WHERE noegle='tr-almindelig')
   AND (SELECT count(*)=3 AND bool_and(person_id=-97801) FROM private.creation_import_disposition WHERE import_id=pg_temp.tf_id('tr-a') AND art='identitet')
   AND NOT EXISTS (SELECT 1 FROM public.person JOIN tr_grund ON person.id IN (person,anden))) \g /dev/null
@@ -5733,6 +5736,27 @@ SET LOCAL session_replication_role=replica;
 INSERT INTO private.creation_import_disposition SELECT (jsonb_populate_record(d,jsonb_build_object('id',gen_random_uuid(),'art','prod_person','person_id',-97809,'afgjort_at',clock_timestamp()+interval '1 day'))).*
   FROM private.creation_import_disposition d WHERE import_id=pg_temp.tf_id('tr-h') AND person_id=-97807 AND art='identitet';
 SELECT pg_temp.tr_enige('et kort af en anden art',-97807,ARRAY[9814],'{}'),pg_temp.tr_enige('den, det nævner',-97809,'{}','{}') \g /dev/null
+ROLLBACK;
+-- Redaktionen har selv godkendt posten på en anden. Der er intet nyere kort, så det er godkendelsen, der afgør, hvem teksten er om.
+BEGIN;
+SELECT public.red_afgoer_source_persona(pg_temp.tf_persona(9814),0,'same',-97809,'Samme person som i den nye udgave','{"basis":"web_detail"}') \g /dev/null
+SELECT pg_temp.tr_enige('godkendt på en anden uden et nyere kort',-97807,'{}',ARRAY[9814]),pg_temp.tr_enige('den godkendte',-97809,ARRAY[9814],'{}') \g /dev/null
+ROLLBACK;
+-- Et andet tillæg i samme kilde, som den første person ikke er med i, har siden koblet posten til en anden. Det tæller også, når det er fortrudt.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+UPDATE private.creation_import SET status='fortrudt' WHERE id=pg_temp.tf_id('tr-kort');
+INSERT INTO private.creation_import_disposition SELECT (jsonb_populate_record(d,jsonb_build_object('id',gen_random_uuid(),'import_id',pg_temp.tf_id('tr-kort'),'person_id',-97809,'afgjort_at',clock_timestamp()))).*
+  FROM private.creation_import_disposition d WHERE import_id=pg_temp.tf_id('tr-h') AND person_id=-97807 AND art='identitet';
+SELECT pg_temp.ts_tjek('den første person er ikke med i det andet tillæg',NOT EXISTS (SELECT 1 FROM private.creation_import_disposition WHERE import_id=pg_temp.tf_id('tr-kort') AND person_id=-97807)),
+  pg_temp.tr_enige('et andet tillægs nyere kort',-97807,'{}',ARRAY[9814]),pg_temp.tr_enige('den, det nævner',-97809,ARRAY[9814],'{}') \g /dev/null
+ROLLBACK;
+-- Postens nøgle er kun entydig i sin egen kilde. En persona med samme nøgle i en anden kilde er en anden persona.
+BEGIN;
+SET LOCAL session_replication_role=replica;
+INSERT INTO private.source_persona SELECT (jsonb_populate_record(s,jsonb_build_object('id','97800000-0000-0000-0000-0000000000c1','source_id',-990062))).* FROM private.source_persona s WHERE s.id=pg_temp.tf_persona(9814);
+SELECT pg_temp.ts_tjek('kun postens egen kilde',ARRAY(SELECT id FROM private.bogtekst_personaer(-97807))=ARRAY[pg_temp.tf_persona(9814)],
+  ARRAY(SELECT id FROM private.bogtekst_personaer(-97807))::text) \g /dev/null
 ROLLBACK;
 -- Genåbnet: kortet hører til en ældre kørsel, men bogens ord er stadig personens. Sletningen venter, til importen er lukket igen.
 BEGIN;
