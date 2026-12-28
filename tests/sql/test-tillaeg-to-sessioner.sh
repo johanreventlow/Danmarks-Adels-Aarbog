@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Et tillæg og en redaktør på samme tid (#883 opgave 11b). Brug fra repo-roden på en lokal, disponibel PostgreSQL-server (Rscript og python3 på stien):
 #   bash tests/sql/test-tillaeg-to-sessioner.sh <database-præfiks> [cellernes navne]
-# Forventet: OK to_forbindelser: 21/21, 0 x 40P01 i målet · OK tabellaase: 26/26 · OK laaseorden: 26/26 · OK fortrydelse: 7/7
+# Forventet: OK tabellaase: 26/26 · OK raekkelaase: 86/86 · OK advisory: 53/53 · OK laaseorden: 28/28 · OK to_forbindelser: 24/24, 0 x 40P01 i målet ·
+# OK fortrydelse: 8/8. Cellen `laaseproeven` er de fire første.
 #   TILLAEG_SAMTIDIGE=<n>      hvor mange celler der kører ad gangen (4)
 #   TILLAEG_TID_FAKTOR=<n>     kun til GitHubs maskiner: ganger tidskravene
+#   TILLAEG_FEJLFORM=1.5.0     serverens fejl i den form, RPostgres 1.5.0 giver dem (import-kontrol/rpostgres-150.R)
 #   TILLAEG_MUTATION=<navn>    lægger en bevidst fejl i red_tillaeg_laas i testbaserne; prøven skal blive rød. Navnene står i tillaeg_to_sessioner.py.
 #
 # Vinduerne er farlige: engangsforsøg 28/12, ikke i CI. Hver udgave gav 40P01 i serverens egen tæller:
@@ -13,9 +15,19 @@
 #   ring_sletning     P4 før P1a, og P1a venter         slet_vindue                          1 x 40P01
 #   ring_tre_parter   P1a og P2 venter                  tre_parter                           1 x 40P01
 # Én fælles udgave kan ikke vise det hele: med P1a delt går red_flyt_barn fri, og tages P6 før P7, venter biografien kun.
-# Bevidste fejl samme dag: låsen udeladt, ventende og flyttet for P0, P1a, P2, P4, P6, P7, kildepersonens identitet, personens række og personens tabellås:
-# 27 af 27 gjorde prøven rød. P4 ventende og flyttet, P6 flyttet, personens række og personens tabellås fanges kun af laaseorden og tabellaase; ingen
-# redaktørcelle når dertil.
+#
+# Bevidste fejl i red_tillaeg_laas samme dag, én ad gangen (engangsforsøg, ikke i CI):
+#   * Den uafhængige kontrols 57: 55 gør prøven rød, alle i låseprøven. Før den fik hver lås for sig, var det 24. Kontrollen har også to fejl uden for de 57;
+#     begge fanges, og kun glemt_laas ser, at et trins 55P03 ikke længere bliver til TILLAEG_TRIN_AFBRUDT.
+#   * De 27 i driveren (ni låse udeladt, ventende eller flyttet): 27 gør låseprøven rød.
+# Tre fejl er ufarlige:
+#   * Tabellåsen på creation_import. Den strider kun mod EXCLUSIVE og ACCESS EXCLUSIVE, og dem tager ingen funktion på tabellen, kun DDL. Rækkelåsen lige
+#     efter tager selv den samme tabellås. Kun listen over låsene fanger, at den mangler; ingen prøve holder tabellen.
+#   * Den egne grænse på 5 s for P0. Fanges ikke. Uden den venter programmet, til dets egen transaction_timeout på 60 s stopper det (TILLAEG_TIDSGRAENSE).
+#     Det har intet skrevet, og det holder ingen andre låse end P0.
+#   * Oversættelsen af 40P01 i låsekaldet. Fanges ikke. Efter P0 venter kaldet ikke på noget, så serveren kan ikke vælge det som offer i en ring, og P0 tages
+#     i samme orden af alle. Oversættelsen er et værn mod en lås, nogen senere glemmer NOWAIT på.
+# Det, prøven ikke kan se: en rækkelås, hvis betingelse er blevet for snæver. Den kræver, at mindst én række i tabellen er låst, ikke at det er alle de rigtige.
 set -euo pipefail
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_TO_SESSIONER_FAIL: $1" >&2; exit 1; }

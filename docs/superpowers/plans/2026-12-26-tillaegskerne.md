@@ -200,7 +200,7 @@ i opgave 4, for operationen `tillaeg`. Senere trin (også 7b's) registreres kun 
 
 | Krav (7b-specen, afsnit 10) | Hvor | Prøve |
 |---|---|---|
-| 1 Alle låse før sammenligningen | Opgave 1, 5b, 11b | `laase_inventar`, `laase_daekket`; `to_forbindelser` (21 celler) |
+| 1 Alle låse før sammenligningen | Opgave 1, 5b, 11b | `laase_inventar`, `laase_daekket`; `to_forbindelser` (24 celler) |
 | 2 Kontrolsum efter låsene, også familier, godser og organisationer | Opgave 5a, 5b | `tilstand_alle_arter`, `tilstand_aendret_stopper` |
 | 3 Grundlaget er navngivet, udgivet og dets frist registreret lukket | Opgave 4 | `art_grundlag` |
 | 4 Forslag fra grundlaget kan accepteres; accepterede genbruges | Opgave 6 | `accept_grundlag`, `accept_genbrug` |
@@ -1318,7 +1318,7 @@ med en, der holdes over 5 s:
       (d) `red_slet_person_helt` venter lige efter P1a. »Tre parter« bruger en testfunktion, der tager importens låse (P0, P3, P4, P2) og efter
       et stop beder om P7.
       Prøven kræver, at redaktøren faktisk venter dér.
-- [x] Skriv `to_forbindelser` med de 21 celler (7 × først, 7 × i vinduet, hvoraf »Tre parter« har tre forbindelser, og 7 × under). Kravet for rækker i målet:
+- [x] Skriv `to_forbindelser` med de 21 celler (24 efter kontrollen, se nedenfor; 7 × først, 7 × i vinduet, hvoraf »Tre parter« har tre forbindelser, og 7 × under). Kravet for rækker i målet:
       0 × 40P01 i alle sessioner, ventetiden er målt i `pg_stat_activity`, redaktørens værdi står i basen bagefter, og udgivelsen er enten hel eller helt væk.
       En redaktør uden for målet standser den ikke.
 - [x] Skriv `tabellaase`. `red_tillaeg_laas` tager 13 tabeller med tabellås ud over `creation_import` og `change_set`: `source_persona_mention`, `source_mention`
@@ -1337,8 +1337,8 @@ med en, der holdes over 5 s:
 - [x] **Én gang, ikke i CI:** kør vinduescellerne med P1a delt og uden `NOWAIT` på P6, P7 og rækkerne, »Sletning i
       vinduet« med P4 før P1a og »Tre parter« med ventetid på P1a og P2 (testkopi). De skal give 40P01. Notér resultatet i
       scriptets hoved. (For `red_flyt_barn`, biografien, sletningen og de tre parter er det set i opgave 1's engangsforsøg.)
-- [x] Kør `bash tests/sql/test-tillaeg-to-sessioner.sh lokal_tillaeg`. Forventet: `OK to_forbindelser: 21/21, 0 x 40P01 i målet`,
-      `OK tabellaase: 26/26` (13 tabeller, to formål) og `OK fortrydelse: 7/7`.
+- [x] Kør `bash tests/sql/test-tillaeg-to-sessioner.sh lokal_tillaeg`. Forventet: `OK to_forbindelser: 24/24, 0 x 40P01 i målet`,
+      `OK tabellaase: 26/26` (13 tabeller, to formål), `OK raekkelaase: 86/86`, `OK advisory: 53/53`, `OK laaseorden: 28/28` og `OK fortrydelse: 8/8`.
 
 **Præciseret i bygningen (28/12):**
 
@@ -1357,8 +1357,19 @@ med en, der holdes over 5 s:
   sletningen (`BOGTEKST_IMPORT_AABEN`).
 - *Uden for målet:* en redaktør, der har åbnet et ændringssæt, holder P7 og standser udgivelsen, også når hendes rettelse ligger uden for målet. Det, der prøves,
   er, at hendes låste rækker ikke gør det.
-- *Værnet på 300 ms* skjuler en glemt `NOWAIT`: programmet ville vente kort og alligevel svare optaget. I cellerne med redaktøren først og i `laaseorden` er det
-  derfor hævet i testkopien. `laaseorden` (ny) holder låsene bagfra, én mere ad gangen, og kræver, at låsekaldet stopper på den nyeste: 13 trin i to formål.
+- *Værnet på 300 ms* skjuler en glemt `NOWAIT`: programmet ville vente kort og alligevel svare optaget. I cellerne med redaktøren først og i låseprøven er det
+  derfor hævet i testkopien; at det står lige efter P0, prøves for sig. `laaseorden` (ny) holder låsene bagfra, én mere ad gangen, og kræver, at låsekaldet
+  stopper på den nyeste: 14 trin i to formål.
+- *Hver lås for sig* (efter den uafhængige kontrol, der viste, at 33 af 57 bevidste fejl i `red_tillaeg_laas` ikke blev fanget): `tabellaase` har fået selskab af
+  `raekkelaase` (hver rækkelås) og `advisory` (P0-P4 og P8). Listerne skal svare til funktionens krop, og hver lås holdes af en anden forbindelse med den svageste
+  lås, der strider mod den. En ny lås uden linje i listen, en lås uden en række at holde og en lås, der er blevet svagere, gør prøven rød. P3 og udgivelsens P8 er
+  delte, og det prøves, at to delte kan leve sammen. P0 prøves for alle kildens profiler. Rækkerne til de tabeller, tillægget ikke selv rammer, står i
+  `tillaeg-to-sessioner-laase.sql` og lægges kun i låseprøvens egne kopier.
+- *Tre celler mere:* grundlagets række holdt (optaget P1, og næste forsøg går igennem), grundlagets profil holdt (udgivelsen venter på P0 og går igennem i samme
+  forsøg) og K4 som det første kald i en ny forbindelse, hvor redaktøren venter på P7 og ikke P1a. Nu 24 celler og 8 fortrydelser.
+- *Autorisationen* udstedes én gang i skabelonen. Den gælder én base ved navn og i 10 minutter; hver kopi får sit eget navn og en frist på en time skrevet ind.
+- *Personopdateringer i skrivelisten:* en fortrydelse skriver kun en person, hvis visning den ændrer. Har redaktøren i mellemtiden gjort ægteskabet usikkert eller
+  fjernet ægtefællen fra familien, er årstallene fra vielsen allerede væk hos hende, og fortrydelsen har én person mindre at skrive. Det er rigtigt.
 - *0 × 40P01* tælles af serveren (`pg_stat_database.deadlocks`), for låsekaldet oversætter 40P01 til `TILLAEG_LAAS_OPTAGET`. Hver kørsel laver først én ring med
   vilje og kræver, at tælleren ser den.
 - *Engangsforsøget* krævede flere udgaver end den ene, der står ovenfor; de og resultatet står i scriptets hoved.

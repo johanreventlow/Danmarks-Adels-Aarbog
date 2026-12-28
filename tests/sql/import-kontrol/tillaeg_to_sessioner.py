@@ -321,7 +321,9 @@ class Celle:
         return psql(self.base, f"SELECT string_agg(tabel||op||n,' ' ORDER BY tabel,op) FROM (SELECT tabel,op,count(*) n FROM private.creation_import_write WHERE import_id='{self.imp}' GROUP BY 1,2) x")
 
     def hel(self):
-        """Den gemte udgivelse eller fortrydelse er hel: status, og de samme rækker som en uforstyrret."""
+        """Den gemte udgivelse eller fortrydelse er hel: status, og de samme rækker som en uforstyrret. En fortrydelse skriver kun en person, hvis visning den
+        ændrer. Har et redaktørkald selv fjernet vielsens årstal hos en ægtefælle, er der derfor én personopdatering færre, og det er rigtigt; ingen celle
+        bruger et sådant kald (red_set_familie_konfidens og red_slet_familie_link gør det)."""
         kraev(self.status() == ("publiceret" if self.formaal == "udgiv" else "fortrudt"), f"status er {self.status()}")
         kraev(self.skrevet() == HEL[self.skabelon_navn(), self.formaal], f"udgivelsen er ikke hel: {self.skrevet()}")
 
@@ -801,12 +803,15 @@ class Laasekald:
         return None if not svar.strip() and sek < STRAKS else f"skulle være gået forbi: {' '.join(svar.split())[:150]} efter {sek:.2f} s"
 
     def venter(self, sql, trin):
-        """None, når kaldet venter på låsen og lykkes, så snart den slippes."""
+        """None, når kaldet venter på låsen uden at holde andet, som en anden kan stå og vente på, og lykkes, så snart den slippes."""
         grund = []
 
         def mens(nr):
             try:
                 self.c.styring.se("program", trin, "holder", stop=lambda: self.r.faerdig(nr))
+                andre = self.c.styring.sql(f"SELECT DISTINCT laas||' '||mode FROM daa_teststop.holder WHERE hvem='program' AND laas NOT IN ('{trin}','virtualxid') "
+                                           "AND mode<>'AccessShareLock'")
+                kraev(not andre, f"kaldet venter på {trin} og holder imens {andre}")
             except Roed as e:
                 grund.append(str(e))
             self.h.koer("ROLLBACK;")
