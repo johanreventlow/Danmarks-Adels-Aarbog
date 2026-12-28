@@ -9,7 +9,7 @@ GRANT SELECT ON public.to_sessioner_kald TO authenticated;
 BEGIN;
 -- K2 og K4: to godser i målet. K5: en person uden for målet, som er den samme som en målperson.
 INSERT INTO public.estate(id,navn,slags) VALUES (-98041,'Kvastegaard','gård'),(-98042,'Penselgaard','gård');
-INSERT INTO public.person(id,levende,privat,staged) VALUES (-98008,false,false,false);
+INSERT INTO public.person(id,levende,privat,staged) VALUES (-98060,false,false,false);
 -- Sletning: målpersonen står også i kildens register. Så tager sletningen kildens skrivelåse (P4), men ikke importens egen lås (P0): personens kort er
 -- endnu ikke koblet, og P0 tages kun for personer med en kildeperson i en mærket kilde.
 INSERT INTO public.person_external_id(person_id,source_id,record_key) VALUES (-98001,-990061,'to-sessioner-98001');
@@ -92,9 +92,9 @@ INSERT INTO public.to_sessioner_kald VALUES
      WHERE b.status='published' AND r.source_id=-990061 ORDER BY n.id DESC LIMIT 1),'SELECT count(*)=1 FROM public.narrative WHERE tekst=''Rettet tekst, opdigtet.'''),
   ('K4',(SELECT format('SELECT public.red_fortryd_change_set(%s)',max(id)) FROM public.change_set WHERE operation='red_saet_estate' AND subjekt_id=-98042),
      'SELECT navn=''Penselgaard'' FROM public.estate WHERE id=-98042'),
-  ('K5','SELECT public.red_samme_som(-98008,-98004)','SELECT count(*)=1 FROM public.relation WHERE rolle=''samme_som'' AND -98008 IN (subjekt_id,objekt_id)'),
+  ('K5','SELECT public.red_samme_som(-98060,-98004)','SELECT count(*)=1 FROM public.relation WHERE rolle=''samme_som'' AND -98060 IN (subjekt_id,objekt_id)'),
   ('slet','SELECT public.red_slet_person_helt(-98001,:''sum'')','SELECT count(*)=0 FROM public.person WHERE id=-98001'),
-  ('kildetekst',(SELECT format('SELECT public.red_slet_kildetekst(-98008,''{}'',%L,''[]'',:''sum'')',ARRAY[post->>'record']::uuid[]) FROM tf_poster WHERE nr=98030),
+  ('kildetekst',(SELECT format('SELECT public.red_slet_kildetekst(-98060,''{}'',%L,''[]'',:''sum'')',ARRAY[post->>'record']::uuid[]) FROM tf_poster WHERE nr=98030),
      (SELECT format('SELECT value::text LIKE ''%%█%%'' FROM private.interpretation_current WHERE interpretation_key=%L',noegle) FROM tf_forslag WHERE navn='to-ingen'));
 UPDATE public.to_sessioner_kald SET foer=CASE celle
   WHEN 'biografi' THEN 'SELECT state_sha256 AS sum FROM public.red_person_narrative_records('||substring(sql from '\((\d+),')||')'

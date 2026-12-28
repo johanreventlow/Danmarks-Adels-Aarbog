@@ -34,6 +34,8 @@ STRAKS = 1.0 * FAKTOR  # »optaget« skal komme inden for et sekund
 VENT = 1.2            # en målt ventetid; over deadlock_timeout (1 s), så serveren har ledt efter en ring
 KILDE = 990061
 E = dict(os.environ)
+if E.get("TILLAEG_FEJLFORM"):   # serverens fejl i RPostgres 1.5.0's form, se filen
+    E["R_PROFILE_USER"] = str(ROD / "tests/sql/import-kontrol/rpostgres-150.R")
 
 
 class Roed(AssertionError):
@@ -43,6 +45,12 @@ class Roed(AssertionError):
 def kraev(ok, tekst):
     if not ok:
         raise Roed(tekst)
+
+
+def stopkode(ud):
+    """Den kode, programmet selv stoppede med. Hvad der står bagefter, må ingen prøve hænge på: det er programmets forklaring og skifter med R-pakken."""
+    m = re.search(r"^STOP (\w+)", ud, re.M)
+    return m[1] if m else None
 
 
 def psql(base, sql, **valg):
@@ -395,7 +403,7 @@ def naeste(c, ventet, foer):
         kraev(kode == 0 and "FORSØG 2 af 3" in ud, ud[-500:])
         c.hel()
     else:
-        kraev(kode == 1 and re.search(rf"STOP {ventet}\b", ud) and "FORSØG 2 af 3" in ud and "FORSØG 3" not in ud, f"ventede {ventet}: {ud[-500:]}")
+        kraev(kode == 1 and stopkode(ud) == ventet and "FORSØG 2 af 3" in ud and "FORSØG 3" not in ud, f"ventede {ventet}: {ud[-500:]}")
         c.uroert(foer, "efter andet forsøg")
     c.note.append(f"næste forsøg: {ventet}")
 
@@ -511,11 +519,11 @@ def celle_kildetekst_foerst():
     c.gemt("kildetekst")
     efter = c.aftryk()
     kode, ud = c.slut()
-    kraev(kode == 1 and "OPTAGET" not in ud and "STOP REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED:" in ud, ud[-500:])
+    kraev(kode == 1 and "OPTAGET" not in ud and stopkode(ud) == "REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED", ud[-500:])
     c.uroert(efter, "efter den stoppede udgivelse")
     kraev(c.status() != "publiceret" and psql(c.base, "SELECT count(*) FROM private.reimport_authorization a, jsonb_each(a.authorized_elements) e "
           "WHERE a.status='issued' AND e.key LIKE 'tillaeg:accept:%' AND e.value->>'value_sha256' ~ '^█+$'") == "1", "summen i den udstedte autorisation er ikke dækket")
-    c.note.append(f"udgivelsen ventede {sek:.2f} s på P0; {re.search(r'STOP (\w+)', ud)[1]}")
+    c.note.append(f"udgivelsen ventede {sek:.2f} s på P0; {stopkode(ud)}")
 
 
 def celle_under(navn, formaal="udgiv", lang=False):
@@ -583,7 +591,8 @@ def celle_ude():
 
 def celle_glemt_laas():
     """En testkopi af accept-trinnet skriver i en række uden for målet, som ingen har låst for den. Redaktøren holder rækken og har ventet 0,8 s på P7.
-    Kravet er kun, at udgivelsen er helt væk, og at hun lykkes eller får en fejl, hun kan se. 40P01 er tilladt og skrives ud."""
+    Kravet er, at programmet siger, at et trin blev afbrudt, og at samme pakke kan køres igen, at udgivelsen er helt væk, og at hun lykkes eller får en fejl,
+    hun kan se. 40P01 er tilladt og skrives ud."""
     c = Celle("glemt_laas", "to")
     yield c
     psql(c.base, "SELECT daa_teststop.ret('private.tillaeg_trin_accept',$a$\nBEGIN\n$a$,$b$\nBEGIN\n  UPDATE public.assertion SET vaerdi_tekst='Glemt' WHERE id=-98053;\n$b$)")
@@ -600,7 +609,7 @@ def celle_glemt_laas():
     sek = c.styring.se("redaktoer", "P7", "program", 0.8)
     c.styring.aabn("port_laas")
     kode, ud = c.slut()
-    kraev(kode == 1 and (m := re.search(r"STOP (.*)", ud)), f"udgivelsen blev gemt: {ud[-300:]}")
+    kraev(kode == 1 and stopkode(ud) == "TILLAEG_TRIN_AFBRUDT", f"programmet svarede {kode} {stopkode(ud)}: {ud[-300:]}")
     rk, _, rt = r.svar(nr)
     r.svar(slut)
     kraev(rk == "00000" or rt, "redaktøren fik en tom fejl")
@@ -610,7 +619,7 @@ def celle_glemt_laas():
     else:
         c.uroert(foer, "udgivelsen er ikke helt væk")
     c.tilladt_40p01 = True
-    c.note.append(f"hun havde ventet {sek:.2f} s; programmet: {m[1][:90]}; redaktøren: {'lykkedes' if rk == '00000' else rk + ' ' + rt[:60]}")
+    c.note.append(f"hun havde ventet {sek:.2f} s; programmet: {stopkode(ud)}; redaktøren: {'lykkedes' if rk == '00000' else rk + ' ' + rt[:60]}")
 
 
 # --- tabellåsene ------------------------------------------------------------------------------------------------------
