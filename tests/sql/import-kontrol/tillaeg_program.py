@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,8 @@ AKTOER = "11000000-0000-0000-0000-00000000ca03"
 NAVN = "Ottilia Opdigtsen"
 BASE = f"{PRAEFIKS}_p"
 E = os.environ | {"PGHOST": VAERT, "PGPORT": PORT}
+if E.get("TILLAEG_FEJLFORM"):   # serverens fejl i RPostgres 1.5.0's form, se filen
+    E["R_PROFILE_USER"] = str(ROD / "tests/sql/import-kontrol/rpostgres-150.R")
 
 
 def kraev(ok, tekst):
@@ -42,6 +45,11 @@ def psql(sql, base=BASE, **valg):
     r = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", base, "-c", sql], env=E, capture_output=True, text=True, **valg)
     kraev(r.returncode == 0, f"psql: {r.stderr[-400:]}")
     return r.stdout.strip()
+
+
+def uden_id(ud):
+    """Udskriften uden de tilfældige navne: prøvens egen mappe, uuid'er og summer. De kan rumme hvilke cifre som helst, også dem, der ledes efter."""
+    return re.sub(rf"{re.escape(str(TMP))}/\S*|[0-9a-f]{{8}}(-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}}|[0-9a-f]{{64}}", "<id>", ud)
 
 
 class Proeve:
@@ -100,7 +108,7 @@ class Proeve:
     def koer(self, sti, *flag, **valg):
         p = self.start(sti, *flag, **valg)
         ud = p.communicate(timeout=400)[0]
-        kraev(NAVN.split()[0] not in ud and "Opdigtsen" not in ud and "Penselpasser" not in ud and "1712" not in ud, f"udskriften rummer navne eller bogens ord: {ud}")
+        kraev(not re.search("ottilia|opdigtsen|penselpasser|1712", uden_id(ud), re.I), f"udskriften rummer navne eller bogens ord: {ud}")
         kraev(not re.search(r"^(Error|Fejl|Warning|WARNING|NOTICE|Execution halted|Calls:)", ud, re.M), f"R eller serveren skriver selv: {ud}")
         return p.returncode, ud
 
@@ -145,7 +153,7 @@ def proeve_hele_turen():
     klar = p.autoriser(p.pakke())
     kode, ud = p.koer(klar, "--apply")
     svar = json_svar(ud)
-    kraev(kode == 0 and svar["status"] == "publiceret" and svar["taelling"]["anon"]["nulevende"] == {} and svar["taelling"]["medlem"]["andre"]["fakta"] == 6, ud)
+    kraev(kode == 0 and svar["status"] == "publiceret" and svar["taelling"]["anon"]["nulevende"] == {} and svar["taelling"]["medlem"]["andre"]["fakta"] == 7, ud)
     s = p.status()
     kraev(s["status"] == "publiceret" and s["ark_sha256"] == json.loads(klar.read_text())["ark_sha256"], s)
     kode, ud = p.koer(klar, "--apply")
@@ -320,14 +328,89 @@ def proeve_profiler_foerst():
 
 
 def proeve_vaekst_nulevende():
-    """En læseregel, der ved en fejl viser alle fakta til gæsten eller medlemmet: programmet stopper, før det gemmer."""
-    for rolle, tekst in (("anon", "anon"), ("authenticated", "medlem")):
+    """En læseregel eller en læser, der ved en fejl viser noget om nulevende til gæsten eller medlemmet: programmet stopper, før det gemmer. Af tillæggets nye
+    rækker handler to fakta om nulevende, men fire henvisninger: en henvisning kræver hele familien, og et barn, ingen ved, om lever, tæller som nulevende."""
+    laes = "CREATE POLICY proeve_laek ON public.{} FOR SELECT TO {} USING (true)"
+    # Læseren giver en række pr. vielse, også for familier, den burde tie om: de to, hvor et barn lever eller måske gør, og den, hvor en partner lever.
+    kilder = """CREATE OR REPLACE FUNCTION public.public_family_sources(p_family_ids bigint[]) RETURNS TABLE(family_id bigint,slags text,counterpart_person_id bigint,
+        source_record_ref uuid,source_label text,record_label text,citation_label text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+        SELECT f.subjekt_id,'aegteskab',NULL::bigint,NULL::uuid,'','','' FROM public.fact f WHERE f.subjekt_type='family' AND f.faktatype='vielse' AND f.subjekt_id=ANY(p_family_ids) $$"""
+    for laeser, sql, fund in (("anon", laes.format("fact", "anon"), "fakta: 2"), ("medlem", laes.format("fact", "authenticated"), "fakta: 2"),
+                              ("anon", laes.format("citation", "anon"), "citationer: 4"), ("anon", kilder, "familie_kilder: 3")):
         p = Proeve()
         klar, foer = p.autoriser(p.pakke()), aftryk()
-        psql(f"CREATE POLICY proeve_laek ON public.fact FOR SELECT TO {rolle} USING (true)")
+        psql(sql)
         kode, ud = p.koer(klar, "--apply")
-        kraev(kode == 1 and re.search(rf"STOP TILLAEG_VAEKST: .*{tekst} nulevende fakta: 2, ventet 0", ud), ud)
+        kraev(kode == 1 and re.search(rf"STOP TILLAEG_VAEKST: .*{laeser} nulevende {fund}, ventet 0", ud), ud)
+        kraev("arket" in ud and "forslag" in ud, f"udskriften siger ikke, hvad man gør: {ud}")
         kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+
+
+def proeve_familiebinding():
+    """Vielse og skilsmisse på en familie, grundlaget selv har skrevet, med grundlagets egen binding som bevis: prøvekørsel, udgivelse og fortrydelse. Forslagene er
+    grundlagets (`grund`) eller tillæggets egne af en ny bogtekst (`grundny`)."""
+    for slags, fakta in (("grund", 3), ("grundny", 2)):
+        p = Proeve(slags)
+        bevis = [v["bevis"] for v in p.ark["vielser"]]
+        kraev(len(bevis) == 2 and all(set(b) == {"art", "promotion_id", "persona_id"} and b["art"] == "familiebinding" for b in bevis), bevis)
+        foer = aftryk()
+        kode, ud = p.koer(p.pakke(), "--dry-run")
+        kraev(kode == 0 and forskel(foer, aftryk()) == [], f"{slags}: {ud}")
+        # Den anden part er grundlagets og koblet i forvejen: hun er med i godkendelsen og får intet persontrin.
+        sti = p.pakke()
+        trin = [o["element_id"].split(":")[1] for m in json.loads(sti.read_text())["manifester"] for o in json.loads((sti.parent / m["sti"]).read_text())["operations"]
+                if o["element_id"].startswith("tillaeg:")]
+        kraev(trin.count("vielse") == 2 and "person" not in trin and len(p.ark["personer"]) == 1, trin)
+        klar = p.autoriser(sti)
+        kode, ud = p.koer(klar, "--apply")
+        kraev(kode == 0 and json_svar(ud)["taelling"]["anon"]["andre"]["fakta"] == fakta and p.status()["status"] == "publiceret", f"{slags}: {ud}")
+        familie = p.ark["vielser"][0]["family_id"]
+        nye = psql(f"SELECT string_agg(faktatype,',' ORDER BY faktatype) FROM public.fact WHERE subjekt_type='family' AND subjekt_id={familie}")
+        kraev(nye == "skilsmisse,vielse", nye)
+        # Fortrydelsen skal bygges af det ark, importen er udgivet med, byte for byte.
+        ark = p.mappe / "ark.json"
+        rigtigt = ark.read_text()
+        ark.write_text(rigtigt + "\n")
+        try:
+            p.pakke("fortryd")
+        except AssertionError as fejl:
+            kraev("TILLAEG_ARK_FREMMED" in str(fejl), fejl)
+        else:
+            raise AssertionError("en fortrydelse af et andet ark blev til en pakke")
+        ark.write_text(rigtigt)
+        kode, ud = p.koer(p.pakke("fortryd"), "--dry-run", "--fortryd")
+        kraev(kode == 0, f"{slags}: {ud}")
+        kode, ud = p.koer(p.autoriser(p.pakke("fortryd"), json_svar(ud)["fortryd_preview_sha256"]), "--apply", "--fortryd")
+        kraev(kode == 0 and p.status()["status"] == "fortrudt", f"{slags}: {ud}")
+        rest = [t for t in forskel(foer, aftryk()) if t.startswith("public.") and t not in ("public.change_set", "public.change_event")]
+        kraev(rest == [], f"{slags}: fortrydelsen efterlader ændringer i {rest}")
+        print(f"  {slags}: prøvet, udgivet og fortrudt")
+
+
+def proeve_tastatur():
+    """En afbrydelse fra tastaturet giver altid én linje med en kode. Er basens svar ukendt, må programmet ikke sige, at intet er skrevet."""
+    def afbryd(prog, klar_til):
+        frist = time.monotonic() + 60
+        while not klar_til():
+            kraev(time.monotonic() < frist and prog.poll() is None, "programmet nåede aldrig dertil")
+            time.sleep(0.05)
+        time.sleep(0.5)
+        prog.send_signal(signal.SIGINT)
+        ud = prog.communicate(timeout=60)[0]
+        kraev(prog.returncode == 1 and len(re.findall("^STOP ", ud, re.M)) == 1 and not re.search("Execution halted|^Error|traceback", ud, re.M | re.I), ud)
+        return ud
+    # Under opslaget efter et brud: COMMIT er gået igennem, men programmet nåede ikke at få det at vide.
+    p = Proeve()
+    klar = p.autoriser(p.pakke())
+    with p.proxy([{"naar": "^COMMIT$", "handling": "tab_svar"}, {"naar": "red_tillaeg_status", "handling": "sov", "sek": 4}]) as x:
+        ud = afbryd(p.start(klar, "--apply", vaert=str(x.mappe)), lambda: any("red_tillaeg_status" in s for s in x.saetninger()))
+    kraev("STOP TILLAEG_STATUS_UKENDT" in ud and "red_tillaeg_status" in ud and "intet er skrevet" not in ud and p.status()["status"] == "publiceret", ud)
+    # I pausen mellem to forsøg er alt rullet tilbage.
+    p = Proeve()
+    klar, foer = p.autoriser(p.pakke()), aftryk()
+    with p.proxy() as x, Holder("LOCK TABLE public.change_set IN ROW EXCLUSIVE MODE"):
+        ud = afbryd(p.start(klar, "--apply", vaert=str(x.mappe)), lambda: any("red_tillaeg_laas" in l["sql"] and l["svar"] for l in x.log))
+    kraev("STOP TILLAEG_AFBRUDT" in ud and "intet er skrevet" in ud and forskel(foer, aftryk()) == [], ud)
 
 
 def proeve_samlede_kald():
@@ -363,6 +446,15 @@ def proeve_samlede_kald():
     (a, m), (b, n) = ture["lille"], ture["stor"]
     kraev(n > m and (b - a) % (n - m) == 0 and (b - a) // (n - m) <= 12, f"{ture}")
     kraev(p.status()["status"] == "publiceret", p.status())
+    # Serveren skal få elementerne i manifestets orden: godkendelsen før personerne og dem før forslagene. PostgreSQL giver tilfældigvis listen i orden, også
+    # uden ORDER BY, så ordet prøves for sig, og en omvendt liste skal standse.
+    kraev(all(s.rstrip().endswith("ORDER BY x.nr") for s in x.saetninger() if "red_apply_reimport_tillaeg" in s), "skrivekaldet beder ikke om manifestets orden")
+    kraev(u1 == 5, f"1738 elementer står i {u1} manifester og ikke i 5; et manifest må højst have 400")
+    p = Proeve()
+    klar, foer = p.autoriser(p.pakke()), aftryk()
+    with p.proxy([{"naar": "red_apply_reimport_tillaeg", "handling": "ret", "fra": "ORDER BY x.nr", "til": "ORDER BY x.nr DESC"}]) as x:
+        kode, ud = p.koer(klar, "--apply", vaert=str(x.mappe))
+    kraev(kode == 1 and "STOP " in ud and forskel(foer, aftryk()) == [], ud)
     p = Proeve("stor")
     foer = aftryk()
 
@@ -390,12 +482,14 @@ def proeve_udskrift():
         sti = p.pakke()
         kode, ud = p.koer(sti, "--dry-run")
         filer = list(sti.parent.glob("tillaeg-fejl-*"))
-        kraev(kode == 1 and re.search(r"^STOP \w+: ", ud, re.M) and len(filer) == 1 and str(filer[0]) in ud and "SQLSTATE" in ud, ud)
-        kraev((filer[0].stat().st_mode & 0o777) == 0o600, oct(filer[0].stat().st_mode))
+        kraev(kode == 1 and re.search(r"^STOP \w+: .*SQLSTATE 22012", ud, re.M), ud)
         if tabel == "private.reimport_batch":
-            kraev(NAVN in filer[0].read_text() and "CONTEXT" in filer[0].read_text(), filer[0].read_text())
+            kraev(len(filer) == 1 and str(filer[0]) in ud and (filer[0].stat().st_mode & 0o777) == 0o600, ud)
+            # RPostgres skriver »CONTEXT:« til og med 1.4 og »Context:« fra 1.5.0.
+            kraev(NAVN in filer[0].read_text() and re.search(r"context: .*SELECT 1/0", filer[0].read_text(), re.I), filer[0].read_text())
         else:
-            kraev(re.search(r"element=tillaeg:faktum:\S+.*SQLSTATE 22012", ud), ud)
+            # Inde i et trin har serveren selv fjernet teksten: elementet og SQLSTATE er alt, programmet får, så der er intet at gemme i en fil.
+            kraev(re.search(r"element=tillaeg:faktum:\S+.*SQLSTATE 22012", ud) and not filer, f"{ud} {[f.read_text() for f in filer]}")
 
 
 def proeve_maalet():

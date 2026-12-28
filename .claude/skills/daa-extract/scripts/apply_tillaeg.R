@@ -23,9 +23,13 @@ tillaeg_forklaring <- c(
   TILLAEG_ALLEREDE_SKREVET = "tillægget er skrevet i forvejen",
   TILLAEG_TIDSGRAENSE = "serveren stoppede ved tidsgrænsen; samme pakke kan køres igen",
   TILLAEG_FORBINDELSE_AFBRUDT = "forbindelsen blev afbrudt; samme pakke kan køres igen",
-  TILLAEG_STATUS_UKENDT = "forbindelsen blev afbrudt, og basen svarer ikke; læs red_tillaeg_status, før pakken køres igen",
+  TILLAEG_STATUS_UKENDT = "kørslen blev afbrudt, og det vides ikke, om basen har gemt; læs red_tillaeg_status, før pakken køres igen",
+  TILLAEG_AFBRUDT = "programmet blev afbrudt fra tastaturet; samme pakke kan køres igen",
+  TILLAEG_TRIN_AFBRUDT = "et trin ventede på en optaget lås eller blev stoppet af serveren; samme pakke kan køres igen",
+  IMPORT_FORTRYD_AFVIGELSE = "noget er ændret eller bygget ovenpå, siden tillægget blev skrevet, og fortrydelsen må ikke tage det med; listen står i filen. Ret eller fjern det først, og lav en ny pakke",
+  TILLAEG_FORTRYD_MAAL_MANGLER = "tillæggets rækker kan ikke føres tilbage til en person, familie eller et gods, for eksempel fordi personen siden er slettet; tillægget kan ikke fortrydes med programmet",
   TILLAEG_FOR_MANGE_OPLYSNINGER = "del listen i flere tillæg med hver sit ark; højst 800 oplysninger i hvert",
-  TILLAEG_VAEKST = "det, en gæst eller et medlem kan se, vokser ikke præcis som ventet",
+  TILLAEG_VAEKST = "det, en gæst eller et medlem kan se, vokser ikke præcis som ventet; arket eller forslagene kan være forældede: hent forslagene igen, lav et nyt ark og prøvekør det, og sig til, hvis tallene stadig afviger",
   TILLAEG_AUTORISATION_MANGLER = "hvert manifest skal have en autorisation; de udstedes efter prøvekørslen",
   REIMPORT_WRITER_AUTHORIZATION_INVALID = "autorisationen er udløbet (10 minutter), brugt eller udstedt til et andet manifest; udsted en ny",
   KAEDE_MAAL_AFVIGER = "programmet rammer en anden base end den, der er nævnt i --forventet-maal; se ~/.Renviron",
@@ -40,50 +44,94 @@ tillaeg_betingelse <- function(kode, detalje = "", klasse = NULL, sqlstate = NUL
 stop_tillaeg <- function(kode, detalje = "") stop(tillaeg_betingelse(kode, detalje))
 tillaeg_krav <- function(ok, kode, detalje = "") if (!isTRUE(ok)) stop_tillaeg(kode, detalje)
 
-# Kun disse kendte begyndelser regnes for en kode: et navn med store bogstaver i en fejltekst må ikke ligne en.
-tillaeg_kode_re <- "^(TILLAEG|REIMPORT|IMPORT|KAEDE|INTERPRETATION|EVIDENCE|IDENTITY|PERSON|FAMILY|FACT|PAASTAND|RELATION|PLACE|PUBLICATION|NARRATIVE|BOGTEKST|FORTRYD|REDAKTION)(_[A-Z0-9]+)+"
+# Kun en kode fra den faste liste (tillaeg_koder.R) vises: et navn med store bogstaver og understreger må ikke ligne en.
+tillaeg_kode <- function(besked) {
+  kode <- sub("^([A-Z][A-Z0-9]*(_[A-Z0-9]+)+)(:.*|[[:space:]].*)?$", "\\1", besked)
+  if (kode %in% tillaeg_koder) kode else NULL
+}
 tillaeg_pg_tilstande <- c(
   "due to transaction timeout" = "25P04", "due to lock timeout" = "55P03", "could not obtain lock" = "55P03", "due to statement timeout" = "57014", "due to user request" = "57014",
   "deadlock detected" = "40P01", "could not serialize access" = "40001", "due to administrator command" = "57P01", "due to idle-in-transaction timeout" = "25P03",
   "current transaction is aborted" = "25P02", "duplicate key value violates" = "23505", "violates foreign key constraint" = "23503", "violates check constraint" = "23514",
-  "null value in column" = "23502", "permission denied" = "42501", "violates row-level security" = "42501", "invalid input syntax" = "22P02")
+  "null value in column" = "23502", "permission denied" = "42501", "violates row-level security" = "42501", "invalid input syntax" = "22P02", "division by zero" = "22012")
+# Med disse koder lukker serveren forbindelsen: den blev bedt om det, den går ned, eller en tidsgrænse for hele transaktionen eller sessionen er nået.
+tillaeg_lukker <- "^(08...|57P0[1235]|25P0[34])$"
+# Den linje i CONTEXT, der kun siger, hvor i en funktion fejlen kom. Alle andre linjer kan citere en sætning med værdier i.
+tillaeg_kodelinje <- "^PL/pgSQL function [A-Za-z0-9_.]+(\\([A-Za-z0-9_ ,.\\[\\]\"]*\\))? line [0-9]+ at [A-Za-z ]+$"
 
-# Koden i en fejltekst og de dele af DETAIL, der står på programmets egen liste. Alt andet er `skjult` og vises aldrig.
+# En fejl i sine led, uanset hvordan den er dannet: {art, besked, sqlstate, detail, context, rest, raa}. Kun her læses en fejls tekst. RPostgres indtil 1.4
+# giver serverens fejl som én tekst med »ERROR:« og »DETAIL:«. Fra 1.5.0 er den en betingelse med felter, og teksten har ingen af ordene.
+# `art` er »server« (basen sagde nej, og forbindelsen er åben), »tabt«, »afbrudt« (fra tastaturet) eller »andet«: en fejl i R selv, hvor ingen ved det.
+tillaeg_led <- function(betingelse) {
+  raa <- gsub("\033\\[[0-9;]*m", "", paste(conditionMessage(betingelse), collapse = "\n"))
+  felt <- function(navn) { v <- betingelse[[navn]]; if (is.character(v) && length(v) && !anyNA(v)) paste(v, collapse = "\n") }
+  uden_trin <- sub("^[^:\n]{1,80} : ", "", raa, perl = TRUE)
+  linjer <- strsplit(uden_trin, "\n", fixed = TRUE)[[1L]]
+  linjer <- if (length(linjer)) linjer else ""
+  sqlstate <- if (inherits(betingelse, "RPostgres_error")) felt("sqlstate")
+  if (!is.null(sqlstate)) {
+    # Efter serverens egne ord følger felterne som punkter, det første altid SQLSTATE.
+    foerste_punkt <- grep("^[^ ]{1,8} SQLSTATE: ", linjer)
+    besked <- if (length(foerste_punkt)) linjer[seq_len(max(foerste_punkt[[1L]] - 1L, 1L))] else linjer
+    context <- strsplit(paste0(felt("context"), ""), "\n", fixed = TRUE)
+    context <- if (length(context)) context[[1L]] else character()
+    # En RAISE i en funktion kan selv vælge en af de koder, og en hjælpeproces' FATAL sendes videre som en almindelig fejl. Så er forbindelsen åben.
+    lukker <- grepl(tillaeg_lukker, sqlstate) && is.null(tillaeg_kode(besked[[1L]])) && !any(grepl("(RAISE|parallel worker)$", context[seq_len(min(1L, length(context)))]))
+    return(list(art = if (lukker) "tabt" else "server", besked = besked[[1L]], sqlstate = sqlstate, detail = felt("detail"), context = context, raa = raa,
+      rest = c(besked[-1L], unlist(lapply(c("hint", "position", "internal_query", "internal_position", "schema", "table", "column", "datatype", "constraint", "warnings"), felt)))))
+  }
+  if (grepl("^(ERROR|FATAL|PANIC):", uden_trin)) {
+    besked <- sub("^[A-Z]+:\\s*", "", linjer[[1L]])
+    led <- "rest"; dele <- list(rest = character(), DETAIL = character(), CONTEXT = character())
+    for (l in linjer[-1L]) {
+      navn <- regmatches(l, regexpr("^(DETAIL|CONTEXT|HINT|QUERY|LOCATION|LINE [0-9]+)(?=:)", l, perl = TRUE))
+      if (length(navn)) led <- if (navn %in% names(dele)) navn else "rest"
+      dele[[led]] <- c(dele[[led]], if (led == "rest") l else sub(paste0("^", led, ":\\s*"), "", l))
+    }
+    kendt <- names(tillaeg_pg_tilstande)[vapply(names(tillaeg_pg_tilstande), grepl, TRUE, x = besked, fixed = TRUE)]
+    return(list(art = if (startsWith(uden_trin, "ERROR:")) "server" else "tabt", besked = besked, sqlstate = if (length(kendt)) tillaeg_pg_tilstande[[kendt[[1L]]]],
+      detail = if (length(dele$DETAIL)) paste(dele$DETAIL, collapse = "\n"), context = dele$CONTEXT[nzchar(dele$CONTEXT)], rest = dele$rest[nzchar(trimws(dele$rest))], raa = raa))
+  }
+  # libpq's egne fejl har intet SQLSTATE: forbindelsen røg, eller den kom aldrig i stand. Et »FATAL:« længere inde i teksten kan være serverens sidste ord.
+  libpq <- inherits(betingelse, "RPostgres_error") ||
+    grepl("^(Failed to|Lost connection|COPY returned error|Connection error|select\\(\\)|connection to server|could not (connect|translate|receive|send)|server closed|SSL )", raa, ignore.case = TRUE)
+  kendt <- names(tillaeg_pg_tilstande)[vapply(names(tillaeg_pg_tilstande), grepl, TRUE, x = raa, fixed = TRUE)]
+  list(art = if (grepl("^Interrupted\\.", raa)) "afbrudt" else if (libpq) "tabt" else "andet", besked = linjer[[1L]], rest = linjer[-1L], raa = raa,
+    sqlstate = if (libpq && grepl("FATAL: ", raa, fixed = TRUE) && length(kendt)) tillaeg_pg_tilstande[[kendt[[1L]]]])
+}
+
+# Det, resten af programmet får at vide om en fejl: {art, kode, detalje, sqlstate, skjult}. `skjult` er hele teksten, når noget i den ikke må vises; ellers NULL.
 tillaeg_laes_fejl <- function(betingelse) {
   if (inherits(betingelse, "tillaeg_stop"))
-    return(list(kode = conditionMessage(betingelse), detalje = betingelse$detalje, sqlstate = betingelse$sqlstate, skjult = NULL))
-  raa <- paste(conditionMessage(betingelse), collapse = "\n")
-  linjer <- strsplit(raa, "\n", fixed = TRUE)[[1L]]
-  linjer <- if (length(linjer)) linjer else ""
-  besked <- sub("^.*?(ERROR|FATAL|PANIC):\\s+", "", linjer[[1L]], perl = TRUE)
-  kode <- regmatches(besked, regexpr(paste0(tillaeg_kode_re, "(?=$|:|\\s)"), besked, perl = TRUE))
-  native <- names(tillaeg_pg_tilstande)[vapply(names(tillaeg_pg_tilstande), grepl, TRUE, x = besked, fixed = TRUE)]
-  sqlstate <- if (length(native) && !length(kode)) tillaeg_pg_tilstande[[native[[1L]]]] else NULL
-  detalje <- sub("^DETAIL:\\s+", "", grep("^DETAIL:", linjer, value = TRUE))
-  detalje <- if (length(kode) && length(detalje)) tillaeg_ren_detalje(kode, detalje[[1L]]) else list(tekst = "", sqlstate = NULL)
-  if (identical(kode, "TILLAEG_LAAS_OPTAGET")) detalje$sqlstate <- "55P03"
-  list(kode = if (length(kode)) kode else "TILLAEG_UKENDT_FEJL", detalje = detalje$tekst, sqlstate = if (is.null(detalje$sqlstate)) sqlstate else detalje$sqlstate,
-       skjult = if (length(kode) && identical(raa, as.character(kode))) NULL else raa)
+    return(list(art = if (inherits(betingelse, "tillaeg_afbrudt")) "afbrudt" else "program", kode = conditionMessage(betingelse), detalje = betingelse$detalje,
+                sqlstate = betingelse$sqlstate, skjult = betingelse$skjult))
+  led <- tillaeg_led(betingelse)
+  kode <- tillaeg_kode(led$besked)
+  if (is.null(kode)) return(list(art = led$art, kode = if (led$art == "afbrudt") "TILLAEG_AFBRUDT" else "TILLAEG_UKENDT_FEJL", detalje = "", sqlstate = led$sqlstate, skjult = led$raa))
+  detalje <- if (is.null(led$detail)) list(tekst = "", sqlstate = NULL, rest = FALSE) else tillaeg_ren_detalje(kode, led$detail, betingelse$elementer)
+  # P0001 er enhver RAISE uden sin egen SQLSTATE og siger intet, når koden er der.
+  sqlstate <- c(detalje$sqlstate, setdiff(led$sqlstate, "P0001"), if (kode == "TILLAEG_LAAS_OPTAGET") "55P03")
+  skjult <- led$besked != kode || detalje$rest || length(led$rest) || !all(grepl(tillaeg_kodelinje, led$context, perl = TRUE))
+  # En kode fra apply_reimport_helpers.R er programmets egen og siger intet om, at forbindelsen er tabt.
+  list(art = if (led$art == "andet") "program" else led$art, kode = kode, detalje = detalje$tekst, sqlstate = if (length(sqlstate)) sqlstate[[1L]], skjult = if (skjult) led$raa)
 }
 
-tillaeg_ren_detalje <- function(kode, detalje) {
+# De dele af serverens DETAIL, der må vises. `rest` er sand, når noget blev udeladt.
+tillaeg_ren_detalje <- function(kode, detalje, elementer = NULL) {
+  svar <- function(tekst, sqlstate = NULL, rest = !identical(tekst, detalje)) list(tekst = tekst, sqlstate = sqlstate, rest = rest)
   liste <- strsplit(detalje, ", ", fixed = TRUE)[[1L]]
   hoved <- sub(":.*$", "", detalje)
-  if (kode == "TILLAEG_LAAS_OPTAGET") return(list(tekst = if (detalje %in% tillaeg_laasetrin) detalje else "", sqlstate = NULL))
-  if (kode == "TILLAEG_GRUNDLAG_AENDRET") return(list(tekst = if (all(liste %in% tillaeg_dele)) detalje else "", sqlstate = NULL))
-  if (kode == "TILLAEG_MAAL_UGYLDIG") return(list(tekst = if (hoved %in% tillaeg_maal_arter) hoved else "", sqlstate = NULL))
-  ord <- strsplit(detalje, " ", fixed = TRUE)[[1L]]
-  form <- c("^element=(tillaeg:[a-z_]+:(?!.*[A-Z][a-z]{2})[A-Za-z0-9]([A-Za-z0-9._:#-]|/[vf][0-9]){0,199}|import-(activate|hide|reverse):[A-Za-z0-9._-]{1,200})$",
-            "^trin=[a-z_]{1,40}$", "^sqlstate=[0-9A-Z]{5}$", "^regel=[a-z0-9_]{1,63}$", "^tabel=[a-z_]{1,40}(\\.[a-z_]{1,63})?$")
-  ord <- ord[vapply(ord, function(o) any(vapply(form, grepl, TRUE, x = o, perl = TRUE)), TRUE)]
+  if (kode == "TILLAEG_LAAS_OPTAGET") return(svar(if (detalje %in% tillaeg_laasetrin) detalje else ""))
+  if (kode == "TILLAEG_GRUNDLAG_AENDRET") return(svar(if (all(liste %in% tillaeg_dele)) detalje else ""))
+  if (kode == "TILLAEG_MAAL_UGYLDIG") return(svar(if (hoved %in% tillaeg_maal_arter) hoved else ""))
+  alle <- strsplit(detalje, " ", fixed = TRUE)[[1L]]
+  form <- c("^trin=[a-z_]{1,40}$", "^sqlstate=[0-9A-Z]{5}$", "^regel=[a-z0-9_]{1,63}$", "^tabel=[a-z_]{1,40}(\\.[a-z_]{1,63})?$",
+            # Et forslag hedder altid sit uuid. Importens egen nøgle vises kun, når den står i pakken.
+            "^element=tillaeg:(accept|faktum|vielse):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+  ord <- alle[vapply(alle, function(o) any(vapply(form, grepl, TRUE, x = o)) || (grepl("^element=(tillaeg:godkendelse|import-(activate|hide|reverse)):", o) && sub("^element=", "", o) %in% elementer), TRUE)]
   tilstand <- sub("^sqlstate=", "", grep("^sqlstate=", ord, value = TRUE))
-  list(tekst = paste(grep("^sqlstate=", ord, value = TRUE, invert = TRUE), collapse = " "), sqlstate = if (length(tilstand)) tilstand[[1L]] else NULL)
+  svar(paste(grep("^sqlstate=", ord, value = TRUE, invert = TRUE), collapse = " "), if (length(tilstand)) tilstand[[1L]], length(ord) < length(alle))
 }
-
-# Kan forbindelsen bruges igen? Ja efter serverens egen ERROR og programmets egne stop: den er åben, og et ROLLBACK virker. Alt andet regnes for tabt, for
-# RPostgres åbner tavst en ny forbindelse uden transaktion ved næste kald.
-tillaeg_tabt <- function(betingelse) !inherits(betingelse, "tillaeg_stop") && !grepl("(^|: *)ERROR: ", conditionMessage(betingelse)[[1L]]) &&
-  !grepl(paste0(tillaeg_kode_re, "(?=$|:|\\s)"), conditionMessage(betingelse)[[1L]], perl = TRUE)
 
 # Teksten gemmes i en ny fil, som kun ejeren kan læse fra første byte. Returnerer stien eller NULL.
 tillaeg_gem_fejl <- function(tekst, mappe) tryCatch({
@@ -232,15 +280,19 @@ execute_tillaeg <- function(pakke, mode, gateway, sql, tidsgraense_ms = 60000L) 
     list(status = if (identical(mode, "dry-run")) "prøvet" else tillaeg_slutstatus[[pakke$formaal]], taelling = vaekst, afslutning = afslutning,
          fortryd_preview_sha256 = sum, sekunder = round(proc.time()[["elapsed"]] - start, 1))
   }, error = function(e) {
-    # En tabt forbindelse lukkes kun: et ROLLBACK ville tavst åbne en ny.
-    if (!begyndt || tillaeg_tabt(e) || inherits(try(call("rollback"), silent = TRUE), "try-error")) try(call("luk"), silent = TRUE)
-    e$begyndt <- begyndt
-    stop(e)
+    # Før transaktionen er der intet at rulle tilbage. Derefter virker et ROLLBACK efter serverens og programmets eget nej, for da er forbindelsen åben. Ellers lukkes
+    # den kun: RPostgres åbner tavst en ny forbindelse uden transaktion ved næste kald. Rammer ROLLBACK ikke den gamle forbindelse, var den også tabt.
+    aaben <- tillaeg_laes_fejl(e)$art %in% c("program", "server")
+    if (begyndt && aaben) aaben <- !inherits(try(call("rollback"), silent = TRUE), "try-error")
+    if (!begyndt || !aaben) try(call("luk"), silent = TRUE)
+    stop(tillaeg_maerk(e, begyndt = begyndt, tabt = !aaben, elementer = unlist(lapply(pakke$manifester, function(m) lapply(m$operations, `[[`, "element_id")))))
   }, interrupt = function(i) {
     try(call("luk"), silent = TRUE)
-    stop(structure(class = c("error", "condition"), list(message = "afbrudt fra tastaturet", call = NULL, begyndt = begyndt)))
+    stop(tillaeg_maerk(tillaeg_betingelse("TILLAEG_AFBRUDT", klasse = "tillaeg_afbrudt"), begyndt = begyndt, tabt = TRUE))
   })
 }
+
+tillaeg_maerk <- function(betingelse, ...) { maerker <- list(...); betingelse[names(maerker)] <- maerker; betingelse }
 
 # --- hele kørslen ---------------------------------------------------------------------------------------------------
 
@@ -250,33 +302,37 @@ tillaeg_efter_brud <- function(pakke, gateway, ventetid) tryCatch({
   gateway$call("tillaeg_aktoer")
   svar <- jsonlite::fromJSON(gateway$call("tillaeg_status", pakke$import_id, pakke$profiler, ventetid), simplifyVector = FALSE)
   gateway$call("luk")
-  if (identical(svar$status, tillaeg_slutstatus[[pakke$formaal]]) && identical(svar$ark_sha256, pakke$ark_sha256)) "udført" else "intet"
+  # En udgivelse skal være dette arks. En fortrydelse gælder importen, uanset hvilket ark pakken er lavet af, så dér afgør status alene.
+  if (identical(svar$status, tillaeg_slutstatus[[pakke$formaal]]) && (pakke$formaal == "fortryd" || identical(svar$ark_sha256, pakke$ark_sha256))) "udført" else "intet"
 }, error = function(e) "ukendt")
 
 koer_tillaeg <- function(pakke, mode, ny_gateway, sql, skriv = function(...) cat(..., "\n", sep = ""), sov = Sys.sleep, forsoeg = 3L, pause = 5, tidsgraense_ms = 60000L) {
-  for (nr in seq_len(forsoeg)) {
-    skriv("FORSØG ", nr, " af ", forsoeg)
-    svar <- tryCatch(execute_tillaeg(pakke, mode, ny_gateway(), sql, tidsgraense_ms), error = identity)
-    if (!inherits(svar, "condition")) return(c(svar, list(forsoeg = nr)))
-    if (!inherits(svar, "tillaeg_laas_optaget")) break
-    skriv("OPTAGET ", svar$detalje, ": intet er skrevet", if (nr < forsoeg) paste0("; prøver igen om ", pause, " sekunder"))
-    if (nr < forsoeg) sov(pause)
-  }
-  if (!tillaeg_tabt(svar)) stop(svar)
-  tekst <- conditionMessage(svar)[[1L]]
-  kode <- if (grepl("due to transaction timeout", tekst, fixed = TRUE)) "TILLAEG_TIDSGRAENSE"
-    else if (grepl("FATAL|PANIC|connect", tekst)) "TILLAEG_FORBINDELSE_AFBRUDT" else "TILLAEG_UKENDT_FEJL"
-  if (identical(mode, "apply") && isTRUE(svar$begyndt)) {
-    udfald <- tillaeg_efter_brud(pakke, ny_gateway(), paste0(tidsgraense_ms + 5000L, "ms"))
-    if (udfald == "udført") {
-      skriv("AFBRUDT: forbindelsen røg, men basen har gemt alt")
-      return(list(status = tillaeg_slutstatus[[pakke$formaal]], forsoeg = nr))
+  # Sand, fra en skrivende kørsel begynder, til det vides, at den intet gemte. Afgør, hvad en afbrydelse fra tastaturet må sige.
+  maaske_gemt <- FALSE
+  tryCatch({
+    for (nr in seq_len(forsoeg)) {
+      skriv("FORSØG ", nr, " af ", forsoeg)
+      maaske_gemt <- identical(mode, "apply")
+      svar <- tryCatch(execute_tillaeg(pakke, mode, ny_gateway(), sql, tidsgraense_ms), error = identity)
+      if (!inherits(svar, "condition")) return(c(svar, list(forsoeg = nr)))
+      if (!isTRUE(svar$tabt) || !isTRUE(svar$begyndt)) maaske_gemt <- FALSE
+      if (!inherits(svar, "tillaeg_laas_optaget") || isTRUE(svar$tabt)) break
+      skriv("OPTAGET ", svar$detalje, ": intet er skrevet", if (nr < forsoeg) paste0("; prøver igen om ", pause, " sekunder"))
+      if (nr < forsoeg) sov(pause)
     }
-    if (udfald == "ukendt") kode <- "TILLAEG_STATUS_UKENDT"
-  }
-  fejl <- tillaeg_betingelse(kode, if (kode == "TILLAEG_STATUS_UKENDT") "" else "intet er skrevet", sqlstate = tillaeg_laes_fejl(svar)$sqlstate)
-  fejl$skjult <- tekst
-  stop(fejl)
+    if (!isTRUE(svar$tabt)) stop(svar)
+    fejl <- tillaeg_laes_fejl(svar)
+    kode <- if (identical(fejl$sqlstate, "25P04")) "TILLAEG_TIDSGRAENSE" else if (fejl$art == "tabt") "TILLAEG_FORBINDELSE_AFBRUDT" else fejl$kode
+    if (maaske_gemt) {
+      udfald <- tillaeg_efter_brud(pakke, ny_gateway(), paste0(tidsgraense_ms + 5000L, "ms"))
+      if (udfald == "udført") {
+        skriv("AFBRUDT: forbindelsen røg, men basen har gemt alt")
+        return(list(status = tillaeg_slutstatus[[pakke$formaal]], forsoeg = nr))
+      }
+      if (udfald == "ukendt") kode <- "TILLAEG_STATUS_UKENDT"
+    }
+    stop(tillaeg_maerk(tillaeg_betingelse(kode, if (kode == "TILLAEG_STATUS_UKENDT") "" else "intet er skrevet", sqlstate = fejl$sqlstate), skjult = fejl$skjult))
+  }, interrupt = function(i) stop(if (maaske_gemt) tillaeg_betingelse("TILLAEG_STATUS_UKENDT") else tillaeg_betingelse("TILLAEG_AFBRUDT", "intet er skrevet")))
 }
 
 # Kun tal, id'er, summer og ord fra programmet kommer med i svaret. Alt andet fra basen er skjult, også hvis serveren en dag lægger mere i sit svar.
@@ -292,15 +348,18 @@ tillaeg_hovedprogram <- function(koer, mappe, skriv = function(...) cat(..., "\n
     skriv(jsonlite::toJSON(tillaeg_ren(koer()), auto_unbox = TRUE, pretty = TRUE, null = "null"))
     0L
   }, warning = function(w) invokeRestart("muffleWarning"), message = function(m) invokeRestart("muffleMessage")), error = function(e) {
-    fejl <- tryCatch(tillaeg_laes_fejl(e), error = function(e2) list(kode = "TILLAEG_UKENDT_FEJL", detalje = "", skjult = ""))
-    raa <- if (is.null(e$skjult)) fejl$skjult else e$skjult
+    fejl <- tryCatch(tillaeg_laes_fejl(e), error = function(e2) list(kode = "TILLAEG_UKENDT_FEJL", detalje = "", skjult = "fejlen kunne ikke læses"))
     forklaring <- if (fejl$kode %in% names(tillaeg_forklaring)) tillaeg_forklaring[[fejl$kode]] else ""
-    dele <- c(fejl$detalje, if (!is.null(fejl$sqlstate)) paste("SQLSTATE", fejl$sqlstate) else if (!is.null(raa)) "SQLSTATE ukendt", forklaring)
-    if (!is.null(raa)) {
-      sti <- tillaeg_gem_fejl(raa, mappe)
+    dele <- c(fejl$detalje, if (!is.null(fejl$sqlstate)) paste("SQLSTATE", fejl$sqlstate) else if (fejl$kode == "TILLAEG_UKENDT_FEJL") "SQLSTATE ukendt", forklaring)
+    if (!is.null(fejl$skjult)) {
+      sti <- tillaeg_gem_fejl(fejl$skjult, mappe)
       dele <- c(dele, if (is.null(sti)) "fejlens tekst kunne ikke gemmes" else paste0("fejlens tekst kan rumme navne og står kun i ", sti))
     }
     skriv_fejl(paste(c(paste("STOP", fejl$kode), dele[nzchar(dele)]), collapse = ": "))
+    1L
+  }, interrupt = function(i) {
+    # koer_tillaeg svarer selv på en afbrydelse. Her er programmet ved at læse pakken eller ved at skrive svaret ud.
+    skriv_fejl("STOP TILLAEG_AFBRUDT: ", tillaeg_forklaring[["TILLAEG_AFBRUDT"]], "; var kørslen begyndt, så læs red_tillaeg_status først")
     1L
   })
 }
