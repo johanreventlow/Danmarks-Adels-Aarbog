@@ -2,7 +2,7 @@
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillaeg-kerne.sql
 -- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
 -- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7), faktum (opgave 8), vielse (opgave 9),
--- fortryd (opgave 10) og binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver).
+-- fortryd (opgave 10), program (opgave 11a: kun opsætning, se test-tillaeg-program.sh) og binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver).
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -11,11 +11,11 @@
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person','faktum','vielse','fortryd','binding') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe'='binding' AS g_binding,
-  :'gruppe' IN ('faktum','vielse','fortryd') AS g_fakta_faelles,
-  :'gruppe' IN ('godkendelse','person','faktum','vielse','fortryd') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
-  :'gruppe' IN ('art','udgivelse','godkendelse','person','faktum','vielse','fortryd') AS g_art_faelles \gset
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person','faktum','vielse','fortryd','binding','program') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program,
+  :'gruppe' IN ('faktum','vielse','fortryd','program') AS g_fakta_faelles,
+  :'gruppe' IN ('godkendelse','person','faktum','vielse','fortryd','program') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
+  :'gruppe' IN ('art','udgivelse','godkendelse','person','faktum','vielse','fortryd','program') AS g_art_faelles \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -4561,6 +4561,24 @@ COMMIT;
 BEGIN;
 SELECT pg_temp.ar_laas(pg_temp.tf_id('tv-grund'),'udgiv',maal) FROM tv_grund_maal \g /dev/null
 SET LOCAL lock_timeout='1ms';
+-- Programmets opslag (opgave 11a) finder den samme binding og de samme to parter, som trinnet selv læser.
+SELECT pg_temp.tf_id('tv-grund') AS import_id,maal FROM tv_grund_maal \gset
+\set fil `mktemp`
+\o :fil
+\pset format unaligned
+\pset tuples_only on
+\ir ../../.claude/skills/daa-extract/scripts/tillaeg_forslag.sql
+\o
+\pset tuples_only off
+\pset format aligned
+\set program_svar `cat :'fil' && rm :'fil'`
+SELECT pg_temp.ts_tjek('programmet ser grundlagets binding og dens to parter',:'program_svar'::jsonb->'bindinger'=(SELECT jsonb_build_array(jsonb_build_object('promotion_id',b.id,
+    'family_id',b.target_id,'parter',(SELECT jsonb_agg(jsonb_build_object('persona_id',s.id,'persona_key',s.persona_key,'person_id',x->'canonical_person_id') ORDER BY s.persona_key COLLATE "C")
+      FROM jsonb_array_elements(private.relation_binding_state(b.interpretation_id)->'parties') x JOIN private.source_persona s ON s.id=(x->>'source_persona_id')::uuid)))
+  FROM private.interpretation_promotion b JOIN tv_grund g ON g.promotion_id=b.id)
+  AND jsonb_path_query_array(:'program_svar'::jsonb,'$.bindinger[*].parter[*].person_id') @> jsonb_build_array(pg_temp.tl('tl-fm-a'),pg_temp.tl('tl-hustru'))) \g /dev/null
+SELECT pg_temp.ts_tjek('programmet ser, at bindingens parter allerede er koblet',NOT EXISTS (SELECT 1 FROM jsonb_path_query(:'program_svar'::jsonb,'$.bindinger[*].parter[*]') x
+  WHERE NOT :'program_svar'::jsonb->'koblede' @> jsonb_build_array(x-'persona_id'))) \g /dev/null
 CREATE FUNCTION pg_temp.tv_grund_brud(p uuid,p_sql text,p_payload jsonb) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE v_ny text;
 BEGIN
@@ -6430,4 +6448,9 @@ BEGIN
 END $kald$;
 ROLLBACK;
 \echo 'OK tillaeg-kerne: binding (3)'
+\endif
+
+-- ===== program (opgave 11a): opdigtede tillæg til importprogrammets egne prøver; COMMITter =====
+\if :g_program
+\ir import-kontrol/tillaeg-program-opsaet.sql
 \endif

@@ -1984,6 +1984,8 @@ L1B_GODKENDELSE = ("import_godkendelse", "interpretation_accept", "identity_rule
 #: kræver hver klasse i hver kædefil. Elementet er ``tillaeg:<trin>:<nøgle>``, og trinnene står i serverens private.tillaeg_trin().
 TILLAEG_KLASSER = ("tillaeg",)
 TILLAEG_TRIN_RE = re.compile(r"[a-z_]+")
+#: Serverens rækkefølge i et tillæg: godkendelsen først, personen før hans fakta, og et forslag er godkendt, før det skrives. Ukendte trin kommer sidst.
+TILLAEG_TRIN_RAEKKEFOELGE = ("godkendelse", "person", "accept", "faktum", "vielse")
 #: Nøglens form er serverens (private.tillaeg_element_led): den gemmes i databasen og må ikke rumme et navn eller en dato. Formen
 #: kan ikke se dem alle; resten afviser serveren, når autorisationen udstedes (TILLAEG_NOEGLE_UKENDT). Fælles eksempler:
 #: tests/sql/import-kontrol/tillaeg-noegler.json.
@@ -2277,6 +2279,14 @@ def _operationsmetadata(klasser: set, koersel: Any) -> dict:
     return {"operationsklasse": SLETTES, "koersel": koersel}
 
 
+def _trin_nummer(operation: dict) -> int:
+    """Trinnets plads i et tillæg; 0 for alle andre klasser, hvis rækkefølge er uændret."""
+    if operation["dependency_class"] not in TILLAEG_KLASSER:
+        return 0
+    trin = operation["element_id"].split(":", 2)[1]
+    return TILLAEG_TRIN_RAEKKEFOELGE.index(trin) if trin in TILLAEG_TRIN_RAEKKEFOELGE else len(TILLAEG_TRIN_RAEKKEFOELGE)
+
+
 def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id: str,
                    kun_elementer: bool = False, koersel: int | None = None, inputfiler: dict | None = None,
                    sprunget_ud: dict | None = None) -> dict:
@@ -2366,7 +2376,7 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
             **payload,
         })
 
-    operationer.sort(key=lambda o: (KLASSE_RAEKKEFOELGE.index(o["dependency_class"]), o["element_key"]))
+    operationer.sort(key=lambda o: (KLASSE_RAEKKEFOELGE.index(o["dependency_class"]), _trin_nummer(o), o["element_key"]))
     ids = [o["element_id"] for o in operationer]
     if len(ids) != len(set(ids)):
         raise ManifestFejl("MANIFEST_ELEMENT_DUBLET", "to operationer har samme element_id")
@@ -2642,6 +2652,9 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _cli() -> int:
+    if "--tillaeg" in sys.argv[1:]:   # et tillæg til en udgivet import (#883) har sit eget ark og sin egen pakke
+        import tillaeg_pakke
+        return tillaeg_pakke.cli(sys.argv[1:])
     try:
         main()
     except ManifestFejl as fejl:
