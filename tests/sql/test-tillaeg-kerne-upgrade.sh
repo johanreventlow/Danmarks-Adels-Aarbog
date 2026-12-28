@@ -123,7 +123,7 @@ SELECT format('SELECT %L||count(*)||'' ''||coalesce(md5(string_agg(md5(t::text),
 SQL
   [ "$(grep -c '^data|' "$2")" -gt 80 ] && [ "$(grep -c '^fn|' "$2")" -gt 500 ] || fail "udtrækket fra $1 er ikke helt"
 }
-ens() { praecis "$2" "$tmp/nu.praecis"; cmp -s "$1" "$tmp/nu.praecis" || { diff "$1" "$tmp/nu.praecis" | cut -c1-220 | head -20 >&2; fail "$3"; }; }
+ens() { praecis "$2" "$tmp/nu.praecis"; cmp -s "$1" "$tmp/nu.praecis" || { diff "$1" "$tmp/nu.praecis" | cut -c1-220 | head -20 >&2 || true; fail "$3"; }; }
 # De låse på eksisterende tabeller ud over almindelig læsning og skrivning, som en fil tager; filen rulles tilbage. COLLATE "C": GitHubs base
 # sorterer mellemrum og _ anderledes end en lokal.
 laase() {
@@ -163,7 +163,7 @@ nej=0
 foer_nej() {  # <kode og det, den skal nævne> <sql>
   local out
   if out=$(psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbp" -c BEGIN -c "$2" -f "$ddl/foer-$blok.sql" -c ROLLBACK 2>&1); then fail "før-kontrollen sagde ja ($1)"; fi
-  grep -qF "$1" <<<"$out" || { tail -5 <<<"$out" >&2; fail "før-kontrollen fejlede uden $1"; }
+  grep -qF "ERROR:  $1" <<<"$out" || { tail -5 <<<"$out" >&2; fail "før-kontrollen fejlede uden $1"; }
   nej=$((nej + 1))
 }
 foer_nej 'TK_FOER_AFVIGER: private.import_daekning(uuid)' 'ALTER FUNCTION private.import_daekning(uuid) SECURITY INVOKER'
@@ -178,7 +178,8 @@ foer_nej 'TK_FOER_FINDES' 'ALTER TABLE private.creation_import_godkendelse ADD a
 # En opdigtet import; dens profil findes kun, når den også skrives.
 opdigtet() { echo "SET LOCAL session_replication_role=replica; INSERT INTO private.creation_import(import_key,source_id,profiles,profiles_sha256,status,principal_id)
   SELECT 'px', 1, p, private.reimport_canonical_json_sha256(p), '$1', gen_random_uuid() FROM (SELECT jsonb_build_array(jsonb_build_object('profile_id','px','profile_sha256',repeat('0',64))) AS p) x"; }
-foer_nej 'TK_FOER_SKJULT: ' "$(opdigtet 'skjult igen')"
+# Den skjulte bog har en profil, der findes, så kun skjulningen kan stoppe den.
+foer_nej 'TK_FOER_SKJULT: ' "$(opdigtet 'skjult igen'); ALTER TABLE private.reimport_writer_profile DROP CONSTRAINT reimport_writer_profile_check, DROP CONSTRAINT reimport_writer_profile_config_valid; INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config) VALUES (1,'px','1',repeat('0',64),'{}')"
 foer_nej 'TK_FOER_PROFIL: ' "$(opdigtet publiceret)"
 ens "$tmp/base.praecis" "$dbp" "før-kontrollens prøver ændrede noget"
 echo "OK 2 enheden er rød og før-kontrollen grøn på prods base ($PROD_SQL), og før-kontrollen siger nej til $nej afvigelser"
@@ -241,7 +242,7 @@ dbr="${name}_r"; createdb -T "$dbp" "$dbr"
 fortryd_nej() {  # <kode> <sql før tilbagerulningen, i samme transaktion>
   local out
   if out=$(q "$dbr" -1 -c "SET LOCAL session_replication_role=replica" -c "$2" -f "$rulning" 2>&1); then fail "tilbagerulningen nægtede ikke ($1)"; fi
-  grep -qF "$1" <<<"$out" || { tail -5 <<<"$out" >&2; fail "tilbagerulningen fejlede uden $1"; }
+  grep -qF "ERROR:  $1" <<<"$out" || { tail -5 <<<"$out" >&2; fail "tilbagerulningen fejlede uden $1"; }
 }
 raekke() {  # <tabel> <jsonb med de felter, der tæller>: en opdigtet række uden de øvrige regler
   echo "DO \$x\$ DECLARE r record; BEGIN FOR r IN SELECT conname FROM pg_constraint WHERE conrelid='$1'::regclass AND contype='c' LOOP EXECUTE format('ALTER TABLE $1 DROP CONSTRAINT %I', r.conname); END LOOP; END \$x\$;
@@ -296,7 +297,7 @@ rul() {  # <navn> <tilbagerulning> <før-kontrol> <dens OK-linje>
   local b m='' ; for b in $(cut -d'|' -f1 <<<"$FORGAENGERE"); do case "$rullet " in *" $b "*) m="$m${m:+, }$b" ;; esac; done
   [ -n "$m" ] || return 0
   if out=$(q "$dbi" -1 -f "$ddl/foer-$blok.sql" -f "$tmp/deploy.sql" 2>&1); then fail "blokken kunne lægges på uden $m"; fi
-  grep -qE "TK_FOER_FORGAENGER: $m\$" <<<"$out" || { tail -5 <<<"$out" >&2; fail "før-kontrollen siger ikke, at $m mangler"; }
+  grep -qE "ERROR:  TK_FOER_FORGAENGER: $m\$" <<<"$out" || { tail -5 <<<"$out" >&2; fail "før-kontrollen siger ikke, at $m mangler"; }
 }
 rul_til() {  # <navn eller tomt>: rul listen tilbage, til og med blokken <navn>; tomt = resten
   while [ -n "$rest" ]; do

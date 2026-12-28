@@ -69,7 +69,7 @@ groen() {  # <ventet tekst> <dump>
 skrev() { grep -qF -- "$1" "$mappe/ud-$n.txt" || { cat "$mappe/ud-$n.txt" >&2; fail "udskriften mangler »$1«"; }; }
 vis() { grep -E "$1" "$mappe/ud-$n.txt" | sed 's/^/    /'; }
 katalog() { q "$base" -f $ddl/katalog.sql > "$1"; [ "$(wc -l < "$1")" -gt 3000 ] || fail "kataloget er tomt"; }
-ens() { katalog "$mappe/nu"; cmp -s "$1" "$mappe/nu" || { diff "$1" "$mappe/nu" | cut -c1-200 | head -10 >&2; fail "$2: kataloget er ændret"; }; }
+ens() { katalog "$mappe/nu"; cmp -s "$1" "$mappe/nu" || { diff "$1" "$mappe/nu" | cut -c1-200 | head -10 >&2 || true; fail "$2: kataloget er ændret"; }; }
 ret() { q "$base" -c BEGIN -c 'SET LOCAL session_replication_role = replica' -c "$1" -c COMMIT > /dev/null; }   # en rettelse i prøvens egen base
 dump() { pg_dump -Fc -f "$1" "$base"; }
 
