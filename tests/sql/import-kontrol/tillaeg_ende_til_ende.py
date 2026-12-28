@@ -253,7 +253,9 @@ def byg_ark(imp: str) -> tuple:
     py("presens_kernark.py", "noder", fil("plan.json"), "--eksport", fil("importklar.json"), "--ud", fil("noder.json"))
     spoerg(L / "presens_kendte.sql", "kendte.json", stamtavle=STAMTAVLE, noder=fil("noder.json").read_text())
     print("  personer:", py("presens_kernark.py", "personer", fil("plan.json"), "--eksport", fil("importklar.json"), "--kendte", fil("kendte.json"), "--ud", fil("personer.json")).strip())
-    personer = json.loads(fil("personer.json").read_text())["personer"]
+    personer = json.loads(fil("personer.json").read_text())
+    kraev(personer["ikke_koblet"] == ["daa:test#004"], f"ikke koblet: {personer['ikke_koblet']}")
+    personer = personer["personer"]
     steder = sorted({v["sted"] for v in json.loads(fil("plan.json").read_text())["vielser"] if v["sted"]})
     visning = spoerg(L / "presens_visning.sql", "visning.json", import_id=imp, personer=json.dumps(sorted({p["person_id"] for p in personer.values()})), steder=json.dumps(steder))
     # Hvem der lever, er basens eget svar for hver person; arket bruger det til dødsfaldene.
@@ -273,6 +275,8 @@ def byg_ark(imp: str) -> tuple:
     py("presens_kernark.py", "spoergsmaal", *arkfiler(), "--ud", fil("spoergsmaal.txt"), "--skabelon", fil("skabelon.json"))
     skabelon, tekst = json.loads(fil("skabelon.json").read_text()), fil("spoergsmaal.txt").read_text()
     kraev(set(skabelon["svar"]) == set(re.findall(r'type="radio" name="([^"]+)"', fil("ark.html").read_text())), "siden og svarfilen spørger ikke om det samme")
+    # Søren er ikke fundet hos os, og det skal arket sige; bogens forældre står ved siden af vores.
+    kraev("IKKE KOBLET (1 af 11)" in tekst and "Forældre i bogen: " in tekst and "Forældre hos os: " in tekst, "arket mangler de ikke koblede eller forældrene")
     # Kun Frede er død i listen uden at være det hos os.
     kraev("DØDSFALD (1)" in tekst and "Hemmelig" not in tekst, "dødsfaldene i arket")
     return forslag, skabelon

@@ -115,16 +115,26 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
      - Når alle poster er læst, skrives øverst `"svar": "læst, ingen bopæl uden for klammerne"` og `"hvem"` (`FORSLAG_BOPAEL_IKKE_LAEST`).
      - Er noget en bopæl, så skriv `"svar": "bopæl"` ved posten eller træffet. Planen stopper med `BOPAEL_UDEN_KLAMME:<poster>`: sæt den i klamme i `rettelser.json`, lav
        eksporten igen, og begynd forfra med `bopael`.
-     - Svaret gælder netop den tekst; ændres én post, skal listen læses igen (`FORSLAG_BOPAEL_GENNEMSYN_GAMMELT`). Planen bærer svarene, og hvert manifest prøver dem igen.
+     - Svaret gælder netop den tekst; ændres én post, skal listen læses igen (`FORSLAG_BOPAEL_GENNEMSYN_GAMMELT`). Planen bærer svarene, og hvert manifest prøver dem igen,
+       både adresser og ord fra en klamme.
    - **`FORSLAG_ANTAL_AEGTESKABER`, `FORSLAG_M_UDEN_PUNKTUM:<post>` og `FORSLAG_UMULIG_DATO`:** parseren har tabt et ægteskab eller en ægtefælle (»m« uden punktum), eller bogen har
      en dag, kalenderen ikke har. Se efter på siden, og ret i `rettelser.json`.
+   - **`FORSLAG_FLERE_FOEDSLER:<post>` og `FORSLAG_SAMLEVER:<post>`:** der står mere end ét fødselstegn uden for parenteser i en persons eget stykke, eller ordet
+     »samlever« står i posten. Så kan parseren have givet personen en andens fødselsdag. Se efter på siden; er den ene fødsel forælderens, så sæt forældrene i parentes i `rettelser.json`.
+     En samlever kan vejen ikke skrive endnu: meld posten.
    - **Svarfilen** er `{plan_sha256, svar, spoergsmaal, hvem, begrundelser}`. `spoergsmaal` er teksten ved hvert id fra skabelonen; ret den ikke, for et svar ved et andet
      spørgsmål stopper (`SVAR_ANDET_SPOERGSMAAL:<id>`). `hvem` er en rolle eller initialer og skal være udfyldt. Svarene gælder kun den udgave af arket, de er
      givet på (`SVAR_ANDEN_VERSION`); et ubesvaret kort eller en gruppe uden svar stopper (`KORT_UBESVARET:<id>`), og et nej til en gruppe betyder »lav arket om«
      (`ARK_IKKE_GODKENDT`). Et nej til »Er det samme person?« holder personen ude, og de andre spørgsmål om personen falder væk. Uden browser gælder netop de samme
      regler. `afgoerelser.txt` siger, hvad der blev spurgt, svaret og begrundelsen, og det, der så bliver skrevet og ændret; den rummer data om nulevende og må aldrig i git.
-   - **Arket spørger »Er det samme person?«**, når navn eller fødsel ikke er bekræftet begge steder, når årene strider, når antallet af ægteskaber er forskelligt, og når kun
-     navnet peger på en ægtefælle. Hellere et spørgsmål for meget end en oplysning på en forkert person.
+   - **Arket spørger »Er det samme person?«**, når navn eller fødsel ikke er bekræftet begge steder, når årene strider, når bogens forælder er koblet til en anden end vores
+     forælder, når antallet af ægteskaber er forskelligt, og når kun navnet peger på en ægtefælle. Hellere et spørgsmål for meget end en oplysning på en forkert person.
+     - En fødsel eller vielse bekræfter kun, når årstallet er smalt på begge sider (højst ét år mellem mindste og største). »1950-90« bekræfter ingenting.
+     - Et andet antal ægteskaber giver intet spørgsmål, når hele fødselsdagen eller hele vielsesdagen er ens.
+     - Kortet viser altid bogens forældre ved siden af vores. Kender vi ikke vores, eller er bogens ikke koblet, står det der, men det giver ikke et spørgsmål alene.
+     - Er der mindst fire ægtefæller, hvor kun navnet passer, står de i `spoergsmaal.txt` i én tabel med bogen og os side om side. Hver har stadig sit eget svar.
+   - **»Ikke koblet« i arket** og `ikke_koblet` i `personer.json` er de poster i listen, der ikke er fundet hos os; intet skrives om dem. Se listen igennem, før der svares. Skulle
+     en af dem være fundet (fx »Frederik« og »Friederich«), så se efter i `sammenligning.json`, ret `kobling.json` (`samme`), og kør trin 4, 5 og resten igen.
    - **`KORT_LOVEDE_ANDET:<id>`:** svarene giver tilsammen noget på siden, som kortet ikke har vist. Det er arket, der ikke har regnet alle kombinationer ud, ikke svarene; meld det.
    - **`GENKENDT_PAA_EN_ANDEN:<post>`:** en ægtefælle er genkendt på en anden hovedperson end den, posten nu er koblet til. Ret også ægtefællens `person_id` og `genkendt_paa` i `personer.json`, eller tag hende ud.
    - **Er en person forkert koblet**, så ret `person_id` under `personer` i `personer.json` (lad `fundet` stå), og lav `visning.json`, `forslag.json` og arket igen.

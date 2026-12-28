@@ -249,7 +249,7 @@ def omsum(plan):
 def test_en_plan_fra_foer_adressekontrollen_afvises(filer):
     plan = plan_af(filer)
     assert pf.laes_plan(plan) is plan
-    assert all(kode(pf.laes_plan, omsum(plan | {"format": f"daa-presens-forslag/{n}"})) == "FORSLAGSPLAN_FORMAT" for n in (1, 2, 3))
+    assert all(kode(pf.laes_plan, omsum(plan | {"format": f"daa-presens-forslag/{n}"})) == "FORSLAGSPLAN_FORMAT" for n in (1, 2, 3, 4))
 
 
 def med_adresse(plan):
@@ -732,3 +732,75 @@ def test_en_plan_med_et_spor_af_den_udeladte_bliver_ikke_liggende(filer, tmp_pat
     ud = tmp_path / "plan.json"
     assert pf.main(["plan", str(tmp_path / "e.json"), "--poster", str(tmp_path / "poster.json"), "--bopael", str(tmp_path / "b.json"), "--ud", str(ud), "--foer", str(tmp_path / "foer.json"), "--slaegtsnavn", "Testslægt"]) == 2
     assert not ud.exists() and "UDELADT_STAAR_STADIG" in capsys.readouterr().err
+
+
+# ---- flere fødsler eller en samlever i samme stykke
+
+FAR_MOR = "{sp:Hans} Testslægt, * 1950, g. 1975 m. {sp:Karen} Holm, datter af læge Ib Holm, * 1920, og Eva Lund, * 5. sept. 1952, læge."
+
+
+@pytest.mark.parametrize("tekst, ventet", [
+    (FAR_MOR, "FORSLAG_FLERE_FOEDSLER"), (FAR_MOR.replace("* ", "f. "), "FORSLAG_FLERE_FOEDSLER"),
+    (FAR_MOR.replace("* 1920", "f. maj 1920"), "FORSLAG_FLERE_FOEDSLER"), (FAR_MOR.replace("* 1920", "f. ca. 1920"), "FORSLAG_FLERE_FOEDSLER"),
+    (FAR_MOR.replace("* 5. sept. 1952", "f. i Prøveby 1952"), "FORSLAG_FLERE_FOEDSLER"),
+    ("{sp:Hans} Testslægt, adoptivsøn af Ib Holm, * 1920, * 3. maj 1950, smed.", "FORSLAG_FLERE_FOEDSLER"),
+    ("{sp:Hans} Testslægt, * 1950, g. 1° 1975 m. {sp:Karen} Holm, * 1952; 2° 1980 m. {sp:Ida} Lund, søster til Bo Lund, * 1949, * 1951.", "FORSLAG_FLERE_FOEDSLER"),
+    ("{sp:Hans} Testslægt, smed, samlever Karen Holm, * 5. sept. 1952.", "FORSLAG_SAMLEVER"), ("{sp:Hans} Testslægt, * 1950, Samleverske: Karen Holm.", "FORSLAG_SAMLEVER"),
+    ("{sp:Hans} Testslægt, * 1950, g. 1975 m. {sp:Karen} Holm, * 1952, skilt. [Hemmelig Allé 3]. Samlever Ida Lund, * 1960.", "FORSLAG_SAMLEVER"),
+    # Tegnet alene i en parentes, som del af en forkortelse, et pigenavn eller hos hver sin ægtefælle er ingen ekstra fødsel.
+    ("{sp:Hans} Testslægt (søn af greve Ole Testslægt, * 1920, og Eva Lund, * 1922), * 1950, smed.", None), ("{sp:Hans} Testslægt (PQ*), * 1950, smed.", None),
+    ("{sp:Hans} Testslægt, * 1950, g. 1975 m. {sp:Karen} Holm f. Lund, f. 5. sept. 1952, læge.", None),
+    ("{sp:Hans} Testslægt, * 1950, g. 1° 1975 m. {sp:Karen} Holm, * 1952; 2° 1980 m. {sp:Ida} Lund, * 1951.", None)])
+def test_to_foedsler_eller_en_samlever_i_samme_stykke_stopper_med_postens_nummer(monkeypatch, tekst, ventet):
+    """Den ene fødsel er en andens; parseren kan have givet personen den forkerte.  Parserens egne advarsler er her godkendt."""
+    rigtig = pp.parse
+    monkeypatch.setattr(pp, "parse", lambda *a, **k: rigtig(*a, **k) | {"afvigelser": [], "ulaeste_linjer": []})
+    res, eksport = laes(HOVED + tekst + "\n#side 12\n")
+    if not ventet:
+        assert planen(eksport, res)["poster"]
+        return
+    with pytest.raises(TillaegFejl, match=f"^{ventet}:daa:test#001$"):
+        planen(eksport, res)
+
+
+# ---- bogens forældre
+
+def test_planen_baerer_bogens_foraeldre():
+    assert plan_af(laes())["foraeldre"] == {"daa:test#002": ["daa:test#001"], "daa:test#003": ["daa:test#001"]}
+    plan = en("{sp:Hans} Peter Testslægt (søn af greve Ole Testslægt, * 1920, † 1990, og Eva Lund, * 3. marts 1922), * 1950 i Prøveby, skovrider.")
+    assert plan["foraeldre"] == {"daa:test#001": ["daa:test#001/f1", "daa:test#001/f2"]}
+
+
+@pytest.mark.parametrize("ret", [lambda f, n: f.update({n: ["daa:test#001"]}), lambda f, n: f.update({"daa:test#001": [n]})])
+def test_en_udeladt_som_barn_eller_foraelder_i_planen_stopper(filer, ret):
+    res, eksport = filer
+    plan = plan_af(filer)
+    plan.pop("plan_sha256")
+    ret(plan["foraeldre"], "daa:test#009")
+    assert kode(pf.kontrol, plan, eksport | {"udeladt": {"poster": ["daa:test#009"], "personer": []}}, res) == "FORSLAG_UDELADT_PERSON"
+
+
+# ---- et ord fra en klamme, der også står i en titel eller stilling
+
+ORDTRAEF = HOVED + "{sp:Hans} Testslægt, * 1. maj 1950, smed ved Prøvegård, g. 4. aug. 1975 m. {sp:Karen} Holm, * 5. sept. 1952, lærer, Prøvegård. [Hemmelig Allé 3, Prøvegård].\n#side 12\n"
+
+
+@pytest.mark.parametrize("sted", ["daa:test#001:stilling:prøvegård", "daa:test#001/v1:stilling:prøvegård"])
+@pytest.mark.parametrize("trin", list(pf.TRIN))
+def test_et_ordtraef_fjernet_i_haanden_stopper_ogsaa_manifestet(sted, trin):
+    plan = plan_af(laes(ORDTRAEF))
+    assert "Hemmelig" not in json.dumps(plan, ensure_ascii=False) and "hemmelig" not in json.dumps(plan, ensure_ascii=False)
+    pf.laes_plan(plan)
+    traef = plan["bopael"]["poster"][0]["traef"]
+    assert sted in [x["sted"] for x in traef]
+    traef[:] = [x for x in traef if x["sted"] != sted]
+    plan = omsum(plan)
+    prof = pf.lav_profiler(plan, "proeve", "Prøve, s. {page_from}", ALLE)
+    with pytest.raises(TillaegFejl, match="^FORSLAG_LIGNER_BOPAEL:daa:test#001$"):
+        pf.lav_manifest(plan, trin, prof, source_id=7, import_id="00000000-0000-4000-8000-000000000001", omtaler={})
+
+
+@pytest.mark.parametrize("a, b", ["［］", "【】", "〔〕", "｛｝", "{}", "⟦⟧", "〈〉", "《》", "⁅⁆", "❲❳", "[]"])
+def test_en_klamme_af_en_anden_slags_er_et_traef(a, b):
+    """»［Prøvegård, Fjernby]« bliver ikke taget ud som bopæl; et menneske skal se den."""
+    assert pf.ligner_bopael(f"Hans Testslægt, * 1. maj 1950, smed. {a}Prøvegård, Fjernby{b}.") and pf.ligner_bopael(f"smed. {a}Prøvegård") and pf.ligner_bopael(f"Fjernby{b}")

@@ -13,6 +13,7 @@
   `presens_kendte.sql`.  `personer.json` siger, hvem i basen listens personer er; er en forkert, så ret den under `personer`, og lav arket igen.
 * Hver oplysning bliver skrevet, valgt fra med en grund eller stillet som et spørgsmål.  Der spørges kun ved reel tvivl: om det er samme person, en ny øverste
   titel, en stilling, der ligner en læsefejl, en vielse, hvor en af de to har flere ægteskaber, og en dato, der strider mod vores.  Resten godkendes gruppe for gruppe.
+* Listens poster, der ikke er koblet til nogen, står i `personer.json` (`ikke_koblet`) og i arket, så ingen falder ud i stilhed.
 * Arket kan besvares i en browser (`byg`) eller i en fil (`spoergsmaal` med `--skabelon`); reglerne og afvisningerne er de samme.  Svarfilen er
   {plan_sha256, svar, spoergsmaal, hvem, begrundelser}: `spoergsmaal` er teksten ved hvert id, så et svar ikke kan havne på et andet spørgsmål, `hvem` er
   en rolle eller initialer og skal være udfyldt, begrundelserne er frivillige.
@@ -49,6 +50,8 @@ JA, NEJ = "ja", "nej"
 FLORUIT = "Årstal, når fødsel og død mangler"
 #: Så mange kombinationer af svar om én person regnes ud på forhånd.  Er der flere, og ender det med noget, intet kort har vist, stopper arket.
 MAKS_KOMBINATIONER = 1024
+#: Fra så mange ægtefæller, hvor kun navnet passer, står de i listen uden browser i én tabel med bogen og os side om side.
+MANGE_KUN_NAVN = 4
 #: Det, der ikke er et spørgsmål, godkendt gruppe for gruppe: navn, forklaring, og om tabellen står åben.
 GRUPPER = {"doedsfald": ("Dødsfald", "Bogen siger, at personen er død, og det ved vi ikke. Datoen kommer med. En redaktør skal selv registrere personen som død.", True),
            "nye": ("Nye oplysninger", "Skrives, når du godkender gruppen. Se efter, om personen er den rigtige, og om bogens ord er en rigtig oplysning.", True),
@@ -180,15 +183,23 @@ def foedsel_strider(bog: dict | None, vores: list[dict]) -> bool:
     return all(strider(x) for x in vores)
 
 
+def _smal(d: dict | None) -> bool:
+    """Siger datoen, hvilket år det var?  Højst ét år mellem mindste og største.  En åben (»efter 1940«) eller bredere dato (»1950-90«) bekræfter ingenting."""
+    return bool(d and d["date_min"] and d["date_max"]) and not d.get("ulaeselig") and int(d["date_max"][:4]) - int(d["date_min"][:4]) <= 1
+
+
 def foedsel_bekraefter(bog: dict | None, vores: list[dict]) -> bool:
-    """Har begge sider en fødsel, der kan læses, og siger de det samme år?  En åben (»efter 1940«) eller meget bred dato bekræfter ingenting."""
-    def smal(x: dict | None) -> bool:
-        return bool(x and x["date_min"] and x["date_max"]) and not x.get("ulaeselig") and int(x["date_max"][:4]) - int(x["date_min"][:4]) <= 10
-    return smal(bog) and any(smal(x) and not foedsel_strider(bog, [x]) for x in vores)
+    """Har begge sider en fødsel, der kan læses og er smal nok, og siger de det samme år?"""
+    return _smal(bog) and any(_smal(x) and not foedsel_strider(bog, [x]) for x in vores)
+
+
+def _moedes(a: dict, b: dict) -> bool:
+    """Kan de to datoer være det samme år?  En åben grænse mødes med alt på sin side."""
+    return max((a["date_min"] or "0001")[:4], (b["date_min"] or "0001")[:4]) <= min((a["date_max"] or "9999")[:4], (b["date_max"] or "9999")[:4])
 
 
 def _samme_aar(a: dict, b: dict) -> bool:
-    return None not in (a["date_min"], a["date_max"], b["date_min"], b["date_max"]) and max(a["date_min"][:4], b["date_min"][:4]) <= min(a["date_max"][:4], b["date_max"][:4])
+    return _smal(a) and _smal(b) and _moedes(a, b)
 
 
 def kobl(plan: dict, eksport: dict, svar: dict) -> dict:
@@ -219,7 +230,9 @@ def kobl(plan: dict, eksport: dict, svar: dict) -> dict:
         elif hoved["aegtefaeller"]:
             usikre.append(q)
     # `fundet` er det samme én gang til: `personer` må et menneske rette, og `efterse` skal kunne se, om basen siden har fået et andet svar.
-    return {"format": PERSONER, "plan_sha256": plan["plan_sha256"], "personer": ud, "fundet": json.loads(json.dumps(ud)), "ikke_fundet": sorted(usikre)}
+    # `ikke_koblet` er alle, der ikke kom med, også dem, `presens_sammenlign.py` aldrig fandt i stamtavlen: intet bliver skrevet om dem.
+    return {"format": PERSONER, "plan_sha256": plan["plan_sha256"], "personer": ud, "fundet": json.loads(json.dumps(ud)), "ikke_fundet": sorted(usikre),
+            "ikke_koblet": [p["record_key"] for p in plan["poster"] if p["record_key"] not in ud]}
 
 
 # ---------------------------------------------------------------- hvad sker der med hver oplysning
@@ -243,6 +256,8 @@ class Sag:
         poster = {p["record_key"]: p for p in plan["poster"]}
         self.orden = list(poster)
         krav(set(self.id_af) <= set(poster), "PERSONER_UDEN_POST")
+        self.ikke_koblet = [n for n in self.orden if n not in self.id_af]      # regnet her igen: `personer` må rettes i hånden
+        self.taget_ud, self.tvetydig = set(personer["fundet"]) - set(self.id_af), set(personer["ikke_fundet"])
         krav(set(self.id_af.values()) == set(self.person), "VISNING_PASSER_IKKE")
         egne_poster = Counter(i for n, i in self.id_af.items() if "/" not in n)
         dobbelt = sorted(n for n, i in self.id_af.items() if "/" not in n and egne_poster[i] > 1)
@@ -330,7 +345,8 @@ class Sag:
         """Hvorfor det skal spørges, om bogens person er vores.  Tom, når navnet passer, og noget mere end navnet bekræfter det.
 
         navn: fornavnene eller efternavnet passer ikke · foedsel: fødslerne strider · doed: hos os er personen død, før bogen lader hende leve ·
-        ubekraeftet: fødslen kendes ikke på begge sider (egen post) · aegteskaber: vi har et andet antal end bogen · kun_navn: hverken fødsel eller vielse
+        foraeldre: bogens forælder er koblet til en anden end en af vores forældre · ubekraeftet: fødslen er ikke bekræftet på begge sider (egen post) ·
+        aegteskaber: vi har et andet antal end bogen, og hverken hele fødselsdagen eller hele vielsesdagen er ens · kun_navn: hverken fødsel eller vielse
         bekræfter ægtefællen."""
         person, bog = self.id_af[liste], self.bog[liste]
         fakta = self.person[person]["fakta"]
@@ -343,22 +359,34 @@ class Sag:
                                samme_dag=dag is not None and dag in map(_hel_dag, foedt), gift_med=gift_med)
         strider, bekraeftet = foedsel_strider(bog["foedt"], foedt), foedsel_bekraefter(bog["foedt"], foedt)
         antal = self.antal_vielser(liste)
-        return [g for g, ja in (("navn", not passer), ("foedsel", strider), ("doed", self.doed_foer(liste)), ("ubekraeftet", egen_post and not strider and not bekraeftet),
-                                ("aegteskaber", antal[0] != antal[1]), ("kun_navn", not egen_post and not strider and not bekraeftet and not self._vielsen_bekraefter(liste))) if ja]
+        # Er en hel dag ens, er det hende; så har vi blot et ægteskab mere eller mindre end bogen, og det er der tit.
+        vores_dage = {_hel_dag(h) for h in self.vores_vielser(liste)} | {None}
+        samme_dag = dag is not None and dag in map(_hel_dag, foedt) or any(_hel_dag(d) not in {None} and _hel_dag(d) in vores_dage for d in bog["viet"])
+        return [g for g, ja in (("navn", not passer), ("foedsel", strider), ("doed", self.doed_foer(liste)), ("foraeldre", self.anden_foraelder(liste)), ("ubekraeftet", egen_post and not strider and not bekraeftet),
+                                ("aegteskaber", antal[0] != antal[1] and not samme_dag), ("kun_navn", not egen_post and not strider and not bekraeftet and not self._vielsen_bekraefter(liste))) if ja]
 
     def antal_vielser(self, liste: str) -> tuple[int, int]:
         """(bogens, vores) antal ægteskaber for den, hvis post ægtefællen står i.  For en egen post spørges der ikke, og de to er ens."""
         hoved = self.id_af.get(liste.split("/")[0])
         return (0, 0) if "/" not in liste or hoved is None else (sum(v["noegle"] == liste.split("/")[0] for v in self.plan["vielser"]), self.antal_aegteskaber(hoved))
 
+    def vores_vielser(self, liste: str) -> list[dict]:
+        """Vores vielser mellem ægtefællen og den, hvis post hun står i, også når den ene står på en dublet."""
+        hoved = self.id_af.get(liste.split("/")[0])
+        if "/" not in liste or hoved is None:
+            return []
+        ga, gb = set(self.person[hoved]["gruppe"]), set(self.person[self.id_af[liste]]["gruppe"])
+        return [h for f in self.familie.values() if any(p["id"] in ga for p in f["partnere"]) and any(p["id"] in gb for p in f["partnere"]) for h in f["haendelser"] if h["faktatype"] == "vielse"]
+
     def _vielsen_bekraefter(self, liste: str) -> bool:
         """Er de to gift samme år i bogen og hos os?"""
-        hoved = self.id_af.get(liste.split("/")[0])
-        if hoved is None:
-            return False
-        ga, gb = set(self.person[hoved]["gruppe"]), set(self.person[self.id_af[liste]]["gruppe"])
-        vores = [h for f in self.familie.values() if any(p["id"] in ga for p in f["partnere"]) and any(p["id"] in gb for p in f["partnere"]) for h in f["haendelser"] if h["faktatype"] == "vielse"]
-        return any(_samme_aar(d, h) for d in self.bog[liste]["viet"] for h in vores)
+        return any(_samme_aar(d, h) for d in self.bog[liste]["viet"] for h in self.vores_vielser(liste))
+
+    def anden_foraelder(self, liste: str) -> list[str]:
+        """Bogens forældre, der er koblet til en person hos os, som ikke er en af vores forældre til barnet.  Dubletter tæller som den samme.  Kender vi
+        ingen forældre, eller er bogens ikke koblet, er der intet at holde op mod hinanden."""
+        vores = {x["id"] for x in self.person[self.id_af[liste]]["foraeldre"]}
+        return [n for n in self.plan["foraeldre"].get(liste, []) if vores and n in self.id_af and not vores & set(self.person[self.id_af[n]]["gruppe"])]
 
     def doed_foer(self, liste: str) -> tuple[str, str] | None:
         """(vores dødsdato, det i bogen, der er senere): bogens fødsel, en vielse eller udgavens år.  Året tæller kun, når bogen ikke selv skriver, at
@@ -762,8 +790,52 @@ class Ord:
     def part(self, liste: str, family_id: int | None) -> dict:
         person = self.s.id_af[liste]
         p, n = self.s.person[person], self.s.antal_aegteskaber(person)
-        return {"hvem": self.hvem(liste), "advarsel": f"Gift {n} gange i databasen" if n > 1 else None, "foraeldre": " og ".join(_hvem(x) for x in p["foraeldre"]) or "kendes ikke hos os",
+        return {"hvem": self.hvem(liste), "advarsel": f"Gift {n} gange i databasen" if n > 1 else None, "foraeldre": self.foraeldre(liste),
                 "aegteskaber": [(f == family_id, self.aegteskab(self.s.familie[f], person)) for f in p["aegteskaber"]]}
+
+    def foraeldre(self, liste: str) -> str:
+        """Bogens forældre ved siden af vores, også når en af siderne ikke kender dem."""
+        bogens = [f"{self.s.bog[n]['navn'] or 'uden navn'} ({f'koblet til vores {_hvem(self.s.person[self.s.id_af[n]])}' if n in self.s.id_af else 'ikke koblet til nogen hos os'})"
+                  for n in self.s.plan["foraeldre"].get(liste, [])]
+        return (f"Forældre i bogen: {' og '.join(bogens) or ('kun dem, der måtte stå i posten ovenfor' if '/' in liste else 'nævnes ikke')}. "
+                f"Forældre hos os: {' og '.join(_hvem(x) for x in self.s.person[self.s.id_af[liste]]['foraeldre']) or 'kendes ikke'}.")
+
+    def bogens_vielse(self, liste: str) -> tuple[str, str | None]:
+        """(bogens ord om vielsen, dens dato), fra den post, ægtefællen står i."""
+        f = next(f for p in self.s.plan["poster"] if p["record_key"] == liste.split("/")[0] for f in p["forslag"] if f["praedikat"] == VIELSE and f["partner"] == liste)
+        raa, d = f["value"]["raw"], f["dato"]
+        return raa, raa[d["char_from"]:d["char_to"]] if d else None
+
+    def sider(self, liste: str) -> dict[str, tuple[str | None, str | None]]:
+        """{fødsel, vielse: (bogens, vores)} om en ægtefælle; None, når siden ikke har noget."""
+        s = self.s
+        def ord_(xs: list[dict]) -> str | None:
+            return "; ".join(x["date_raw"] or x["date_min"] or x["date_max"] for x in xs if x["date_raw"] or x["date_min"] or x["date_max"]) or None
+        return {"fødsel": ((s.bog[liste]["foedt"] or {}).get("trykt") or None, ord_([x for x in s.person[s.id_af[liste]]["fakta"] if x["faktatype"] == "fødsel"])),
+                "vielse": (self.bogens_vielse(liste)[1], ord_(s.vores_vielser(liste)))}
+
+    def kun_navnet(self, liste: str) -> str:
+        """Hvorfor fødsel og vielse ikke bekræfter ægtefællen: hvad der mangler på hver side, og kun »ikke den samme«, når begge har noget."""
+        s, sider, navne = self.s, self.sider(liste), {"fødsel": "ingen fødsel", "vielse": "ingen vielsesdato"}
+        ud = [f"{hvem} har {' og '.join(mangler)}" for i, hvem in ((1, "vi"), (0, "bogen")) if (mangler := [navne[x] for x, y in sider.items() if y[i] is None])]
+        for x, (bogens, vores) in sider.items():
+            if bogens and vores:
+                par = [(a, b) for a in ([s.bog[liste]["foedt"]] if x == "fødsel" else s.bog[liste]["viet"])
+                       for b in ([y for y in s.person[s.id_af[liste]]["fakta"] if y["faktatype"] == "fødsel"] if x == "fødsel" else s.vores_vielser(liste))]
+                ud.append(f"{'fødslen' if x == 'fødsel' else 'vielsen'} er {'ikke nok til at bekræfte det' if any(_moedes(a, b) for a, b in par) else 'ikke den samme'}: bogen skriver {_citat(bogens)}, og vi har {_citat(vores)}")
+        return "; ".join(ud)
+
+    def ikke_koblet(self) -> list[list[str]]:
+        """Listens poster, der ikke er koblet til nogen hos os: [nummer, bogens navn, fødsel, side, hvorfor]."""
+        s = self.s
+        def hvorfor(n: str) -> str:
+            if n in s.taget_ud:
+                return "taget ud i hånden i personer.json"
+            if "/" not in n:
+                return "genfundet i stamtavlen, men basen kender ikke posten som netop én person" if n in s.tvetydig else "ikke genfundet i stamtavlen; det kan være en anden stavemåde"
+            return s._ikke_genkendt(n) or f"den, posten handler om ({s.bog[n.split('/')[0]]['navn'] or 'uden navn'}), er ikke koblet"
+        return [["#" + n.split("#")[-1], s.bog[n]["navn"] or "uden navn", (s.bog[n]["foedt"] or {}).get("trykt") or "", f"s. {next(p['side'] for p in s.plan['poster'] if p['record_key'] == n)}", hvorfor(n)]
+                for n in s.ikke_koblet]
 
     def sted(self, o: dict) -> str:
         if not o.get("sted") or o["sted"] == "sst.":
@@ -803,10 +875,14 @@ class Ord:
                        "foedsel": f"Fødslen strider: bogen skriver {foedt}, og vi har »{self.vores_datoer(pid, 'fødsel')}«.",
                        "doed": f"Hos os er personen død {doed[0]}, men bogen har {doed[1]}." if doed else "",
                        "ubekraeftet": f"Fødslen er ikke bekræftet: bogen skriver {foedt}, og vi har: {self.vores_datoer(pid, 'fødsel')}. Det kan være en far, en søn eller en bror med samme navn.",
+                       "foraeldre": f"Forældrene passer ikke: {self.foraeldre(k['liste'])} Det kan være en fætter eller en anden med samme navn.",
                        "aegteskaber": f"Bogen nævner {antal[0]} ægteskab{'er' if antal[0] != 1 else ''}, og vi har {antal[1]}. Det kan være en anden ægtefælle.",
-                       "kun_navn": "Kun navnet peger på denne ægtefælle: hverken fødslen eller vielsen er den samme begge steder."}
+                       "kun_navn": f"Kun navnet peger på denne ægtefælle: {self.kun_navnet(k['liste'])}." if "kun_navn" in k["grunde"] else ""}
+            if "/" in k["liste"]:
+                raa, dato = self.bogens_vielse(k["liste"])
+                ud["tekst"] = [f"Ægtefællen står i posten om {self.hvem(k['liste'].split('/')[0])}. Bogen om vielsen: »{raa}«; " + (f"vielsesdatoen er »{dato}«." if dato else "bogen har ingen vielsesdato, der kan læses.")]
             return ud | {"spoergsmaal": f"Er det samme person? {self.hvem(k['liste'])}", "advarsler": [hvorfor[g] for g in k["grunde"]], "parter": [self.part(k["liste"], None)],
-                         "tekst": ["Siger du nej, bliver intet fra listen skrevet om personen, og de andre spørgsmål om personen falder væk. Det gælder også dem, der kun er genkendt gennem personen."],
+                         "tekst": [*ud["tekst"], "Siger du nej, bliver intet fra listen skrevet om personen, og de andre spørgsmål om personen falder væk. Det gælder også dem, der kun er genkendt gennem personen."],
                          "valg": {JA: "Ja, det er samme person", NEJ: "Nej, det er en anden"}}
         o = ud["stykker"][0]
         vaerdi, pid = self.vaerdi(o), o["person"]
@@ -894,13 +970,27 @@ class Ord:
         def tabel(raekker: list[list[str]]) -> list[str]:
             return ["   - " + " | ".join(x or "-" for x in raekke) for raekke in raekker] or ["   ingen"]
         fast = [{"person": p, "felt": felt, "foer": a, "efter": b, "kort": None, "nej": []} for (p, felt), (a, b) in s.efter(ud).items()] if fil else [a for a in self.alle_aendringer if not a["kort"]]
-        r += [f"DET, SIDEN ÆNDRER, NÅR ARKET GODKENDES ({len(fast)})", *tabel([self.aendring(a) for a in fast]), "", f"SPØRGSMÅL ({len(s.kort)})", ""]
-        for nr, k in enumerate(self.kort_i_orden(), 1):
+        r += [f"DET, SIDEN ÆNDRER, NÅR ARKET GODKENDES ({len(fast)})", *tabel([self.aendring(a) for a in fast]), "",
+              f"IKKE KOBLET ({len(s.ikke_koblet)} af {len(s.orden)})", "   Dem har vi ikke fundet hos os. Bogens tekst gemmes, men intet skrives om dem.", *tabel(self.ikke_koblet()), "", f"SPØRGSMÅL ({len(s.kort)})", ""]
+        samlet = self.kun_navn_kort()
+        if samlet:
+            r += [f"KUN NAVNET PEGER PÅ ÆGTEFÆLLEN ({len(samlet)})", "   Er det samme person? Hver linje er sit eget spørgsmål og har sit eget svar nedenfor.",
+                  "   - " + " | ".join(("Nr.", "Bogens ægtefælle", "født i bogen", "gift i bogen med", "vielse i bogen", "Hos os", "født hos os", "vielse hos os", "forældre", "bemærk"))]
+            for nr, k in enumerate(samlet, 1):
+                n, sider, part = k["liste"], self.sider(k["liste"]), self.part(k["liste"], None)
+                r += tabel([[str(nr), s.bog[n]["navn"] or "uden navn", sider["fødsel"][0] or "ingen fødsel", self.hvem(n.split("/")[0]), sider["vielse"][0] or "ingen vielsesdato",
+                             s.person[s.id_af[n]]["navn"] or "uden navn", sider["fødsel"][1] or "ingen fødsel", sider["vielse"][1] or "ingen vielsesdato", part["foraeldre"], part["advarsel"] or ""]])
+            r += [f"   Bogen, side {side}: {tekst}" for tekst, side in dict.fromkeys(x for k in samlet for x in self.bogens_tekst(k))]
+            for nr, k in enumerate(samlet, 1):
+                r += [f"   {nr}. {self.kort(k)['spoergsmaal']}", *(f"     {t}" for _, t in self.part(k["liste"], None)["aegteskaber"]), *([] if fil else [f"   {x}" for x in self.virkning(k)]),
+                      *([f"   Falder væk ved et nej på: {', '.join(k['bort'])}"] if k["bort"] and not fil else []), *svaret(k["id"], self.kort(k)["valg"])]
+            r += ["   " + self.kort(samlet[0])["tekst"][-1], ""]
+        for nr, k in enumerate((k for k in self.kort_i_orden() if k not in samlet), len(samlet) + 1):
             x = self.kort(k)
             r += [f"{nr}. {x['spoergsmaal']}", *(f"   OBS: {t}" for t in x["advarsler"])]
             r += [f"   Bogen, side {side}: {tekst}" for tekst, side in self.bogens_tekst(k)]
             for p in x["parter"]:
-                r += [f"   Hos os: {p['hvem']}. Forældre: {p['foraeldre']}.{' ' + p['advarsel'] + '.' if p['advarsel'] else ''}", *(f"     {'Dette ægteskab: ' if dette else ''}{t}" for dette, t in p["aegteskaber"])]
+                r += [f"   Hos os: {p['hvem']}. {p['foraeldre']}{' ' + p['advarsel'] + '.' if p['advarsel'] else ''}", *(f"     {'Dette ægteskab: ' if dette else ''}{t}" for dette, t in p["aegteskaber"])]
             r += [f"   {t}" for t in [*x["tekst"], *([] if fil else self.virkning(k))]] + ([f"   Falder væk ved et nej på: {', '.join(k['bort'])}"] if k["bort"] and not fil else []) + svaret(k["id"], x["valg"]) + [""]
         for g, noegler in grupper.items():
             r += [f"{GRUPPER[g][0].upper()} ({len(noegler)})", f"   {GRUPPER[g][1]}", *tabel([raekke(n) for n in noegler]), *(svaret(f"gruppe:{g}", _GRUPPEVALG) if g in s.grupper else []), ""]
@@ -922,8 +1012,14 @@ class Ord:
         """Efter post.  Spørgsmålet, om det er den rigtige person, står før alle kort, der rører personen; derfor tæller den sidste af kortets personer."""
         return sorted(self.s.kort.values(), key=lambda k: (max(self.s.orden.index(x) for x in self.s.beroert(k)), k["slags"] != "person", k["id"]))
 
+    def kun_navn_kort(self) -> list[dict]:
+        """De kort, hvor det eneste spørgsmål er, at kun navnet passer.  Er der mange, er de lettere at svare på ved siden af hinanden."""
+        ens = [k for k in self.kort_i_orden() if k.get("grunde") == ["kun_navn"]]
+        return ens if len(ens) >= MANGE_KUN_NAVN else []
+
     def bogens_tekst(self, k: dict) -> list[tuple[str, int]]:
-        poster = [next(p for p in self.s.plan["poster"] if p["record_key"] == k["liste"])] if k["slags"] == "person" else [self.s.oplysning[n]["post"] for n in k["noegler"]]
+        # En ægtefælle vises i hele den post, hun står i: stykket om hende alene siger ikke, hvem hun er gift med eller hvornår.
+        poster = [next(p for p in self.s.plan["poster"] if p["record_key"] == k["liste"].split("/")[0])] if k["slags"] == "person" else [self.s.oplysning[n]["post"] for n in k["noegler"]]
         return list(dict.fromkeys((p["tekst"], p["side"]) for p in poster))
 
 
@@ -943,7 +1039,7 @@ class _Html:
 
     @staticmethod
     def part(p: dict) -> str:
-        return (f"<div><h4>{escape(p['hvem'])}</h4>" + (f'<p class="advarsel">{escape(p["advarsel"])}</p>' if p["advarsel"] else "") + f"<p>Forældre: {escape(p['foraeldre'])}</p><ul>"
+        return (f"<div><h4>{escape(p['hvem'])}</h4>" + (f'<p class="advarsel">{escape(p["advarsel"])}</p>' if p["advarsel"] else "") + f"<p>{escape(p['foraeldre'])}</p><ul>"
                 + "".join(f"<li>{'<strong>Dette ægteskab:</strong>' if dette else 'Ægteskab:'} {escape(t)}</li>" for dette, t in p["aegteskaber"]) + "</ul></div>")
 
     @staticmethod
@@ -996,6 +1092,8 @@ class _Html:
                 f"{sum(not u['skrives'] for u in s.udfald.values())} skrives ikke. Et navn med gul streg er et, bogen skriver anderledes end vi.</p>"]
         krop.append(f"<h2>Det, siden ændrer ({len(aendr)})</h2>" + (self.tabel(["Person", "Felt", "Før", "Efter", "Hvornår"], [(self.o.aendring(a), "") for a in aendr]) if aendr
                     else "<p>Siden viser det samme øverst på hver person som før.</p>"))
+        krop.append(f"<h2>Ikke koblet ({len(s.ikke_koblet)} af {len(s.orden)})</h2><p>Dem har vi ikke fundet hos os. Bogens tekst gemmes, men intet skrives om dem.</p>"
+                    + (self.tabel(["Nr.", "Bogens navn", "Født", "Side", "Hvorfor"], [(r, "") for r in self.o.ikke_koblet()]) if s.ikke_koblet else ""))
         if s.kort:
             krop += [f"<h2>Spørgsmål ({len(s.kort)})</h2>", *(self.kort(k) for k in self.o.kort_i_orden())]
         krop += [self.gruppe(g, ns) for g, ns in s.grupper.items()]
@@ -1091,7 +1189,7 @@ def main(argv: list[str] | None = None) -> int:
         elif v.hvad == "personer":
             ud = kobl(plan, eksport, laes_fil(v.kendte))
             write_private_replace(v.ud, _json(ud))
-            print(json.dumps({"koblet": len(ud["personer"]), "ikke_fundet": len(ud["ikke_fundet"])}))
+            print(json.dumps({"koblet": len(ud["personer"]), "ikke_fundet": len(ud["ikke_fundet"]), "ikke_koblet": len(ud["ikke_koblet"])}))
         elif v.hvad == "efterse":
             print(json.dumps({"personer_som_foer": efterse(plan, eksport, laes_fil(v.kendte), laes_fil(v.personer), laes_fil(v.ark))}))
         else:

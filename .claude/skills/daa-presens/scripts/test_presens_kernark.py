@@ -229,7 +229,7 @@ def test_gift_to_gange_tælles_med_hele_gruppen(v):
     html = pk._Html(s).kort(k)
     assert s.antal_aegteskaber(EMIL) == 2 and "Gift 2 gange i databasen" in html and "Ægteskabet står på en dublet af personen." in html
     # Begge ægtefæller med forældre og bogens ord med sidetal.
-    assert "Forældre: " in html and "Hans Peter Testslægt" in html and "Ida Lund" in html and "Bogen, side 10" in html and "<mark>" in html
+    assert "Forældre i bogen: " in html and "Forældre hos os: " in html and "Hans Peter Testslægt" in html and "Ida Lund" in html and "Bogen, side 10" in html and "<mark>" in html
 
 
 def test_en_dato_der_strider_giver_et_kort_og_en_paastand(v):
@@ -442,10 +442,175 @@ def test_en_aegtefaelle_skal_bekraeftes_af_mere_end_navnet(v, foedt, viet, vente
     assert grunde(v, "#002/v1") == ventet and (not ventet or "Kun navnet" in pk._Html(v.sag()).side())
 
 
-def test_et_andet_antal_aegteskaber_giver_et_spoergsmaal_om_aegtefaellen(v):
+def vielse(raw, mn, mx=None, ord_foran=None):
+    return {"fact_id": 41, "faktatype": "vielse", "tekst": None, "date_raw": raw, "date_min": mn, "date_max": mx or mn, "date_qualifier": ord_foran, "sted": None}
+
+
+@pytest.mark.parametrize("foedt, viet, spoerg", [
+    (("1952", "1952-01-01", "1952-12-31"), None, True), (("5. sept. 1952", "1952-09-05"), None, False), (("ca. 5. sept. 1952", "1952-09-05", None, True, "about"), None, True),
+    # Samme hele vielsesdag er lige så godt; et årstal eller »ca.« er ikke.
+    (("1952", "1952-01-01", "1952-12-31"), ("4. aug. 1975", "1975-08-04"), False), (("1952", "1952-01-01", "1952-12-31"), ("1975", "1975-01-01", "1975-12-31"), True),
+    (("1952", "1952-01-01", "1952-12-31"), ("ca. 4. aug. 1975", "1975-08-04", None, "about"), True)])
+def test_et_andet_antal_aegteskaber_spoerger_kun_naar_ingen_hel_dag_er_ens(v, foedt, viet, spoerg):
+    v.fakta[3] = faktum(14, KAREN, "fødsel", None, *foedt)
+    v.familier[21] = ([HANS, KAREN], [EMIL], [vielse(*viet)] if viet else [])
     v.familier[24] = ([HANS, ROSA], [], [])
-    assert grunde(v, "#001/v1") == ["aegteskaber"] and grunde(v) == []
-    assert "Bogen nævner 1 ægteskab, og vi har 2" in pk._Html(v.sag()).side()
+    assert grunde(v, "#001/v1") == (["aegteskaber"] if spoerg else []) and grunde(v) == []
+    assert ("Bogen nævner 1 ægteskab, og vi har 2" in pk._Html(v.sag()).side()) is spoerg
+
+
+@pytest.mark.parametrize("raw, mn, mx, ventet", [
+    # Bogen siger 1978 og 2004: et bredt årstal hos os rummer dem, men bekræfter ingen af dem.
+    ("1975-80", "1975-01-01", "1980-12-31", []), ("1977-79", "1977-01-01", "1979-12-31", []), ("1978-79", "1978-01-01", "1979-12-31", ["foedsel", "vielse"]),
+    ("1978", "1978-01-01", "1978-12-31", ["foedsel", "vielse"])])
+def test_kun_et_smalt_aarstal_bekraefter(v, raw, mn, mx, ventet):
+    """Højst ét år mellem mindste og største, både ved fødsel og vielse og på begge sider."""
+    x = {"date_min": mn, "date_max": mx, "date_qualifier": None}
+    smal = {"date_min": "1978-12-08", "date_max": "1978-12-08", "date_qualifier": None}
+    assert pk.foedsel_bekraefter(smal, [x]) is pk.foedsel_bekraefter(x, [smal]) is ("foedsel" in ventet)
+    assert pk._samme_aar(smal, x) is pk._samme_aar(x, smal) is ("vielse" in ventet)
+    assert not pk.foedsel_strider(smal, [x])        # den strider heller ikke, for årene mødes
+
+
+@pytest.mark.parametrize("raw, mn, mx, ventet", [("1950-90", "1950-01-01", "1990-12-31", ["kun_navn"]), ("2003-04", "2003-01-01", "2004-12-31", []), ("2004", "2004-01-01", "2004-12-31", [])])
+def test_en_bred_vielse_hos_os_goer_ikke_kone_nummer_to_til_nummer_et(v, raw, mn, mx, ventet):
+    uden(v, (IDA, "fødsel"))
+    v.familier[22] = ([EMIL, IDA], [], [vielse(raw, mn, "2010-12-31" if ventet else mx)])
+    assert grunde(v, "#002/v1") == ventet
+
+
+# ---- bogens forældre ved siden af vores
+
+def test_en_anden_foraelder_end_bogens_er_et_spoergsmaal(v):
+    """Emil er i bogen søn af Hans.  Hos os er han søn af Rosa: samme navn og fødselsdag, men en anden."""
+    v.familier[21] = ([HANS, KAREN], [], [])
+    v.familier[25] = ([ROSA], [EMIL], [])
+    assert grunde(v, "#002") == ["foraeldre"]
+    for tekst in (pk._Html(v.sag()).side(), pk.Ord(v.sag()).liste()):
+        assert "Forældrene passer ikke" in tekst and "Rosa Krat" in tekst
+
+
+def test_en_dublet_af_foraelderen_er_den_samme(v):
+    v.gruppe |= {HANS: [HANS, ROSA], ROSA: [HANS, ROSA]}
+    v.familier[21] = ([HANS, KAREN], [], [])
+    v.familier[25] = ([ROSA], [EMIL], [])
+    assert grunde(v, "#002") == []
+
+
+def test_kendes_en_foraelder_ikke_paa_begge_sider_spoerges_der_ikke_men_det_staar_der(v):
+    v.familier[21] = ([HANS, KAREN], [], [])                    # vi kender ikke Emils forældre
+    v.navn[EMIL] = "Emil Otto Testslægt"                        # et kort af en anden grund, så teksten kan ses
+    v.fakta[4] = faktum(15, EMIL, "navn", "Emil Otto Testslægt")
+    assert grunde(v, "#002") == ["navn"]
+    t = pk.Ord(v.sag()).liste()
+    assert "Forældre i bogen: Hans Peter Testslægt (koblet til vores Hans Peter Testslægt" in t and "Forældre hos os: kendes ikke" in t
+    # Bogens far er ikke koblet, og vi har en anden: det siges, men er ikke i sig selv et spørgsmål.
+    for n in ("#001", "#001/v1"):
+        v.id.pop(n)
+    v.familier[25] = ([ROSA], [EMIL], [])
+    assert grunde(v, "#002") == ["navn"]
+    for t in (pk.Ord(v.sag()).liste(), pk._Html(v.sag()).side()):
+        assert "Forældre i bogen: Hans Peter Testslægt (ikke koblet til nogen hos os)" in t and "Forældre hos os: Rosa Krat" in t
+
+
+# ---- kortet om en ægtefælle
+
+def test_aegtefaellens_kort_viser_hele_posten_hovedpersonen_og_vielsen(v):
+    uden(v, (IDA, "fødsel"), (LISE, "fødsel"))
+    s = v.sag()
+    k = pk.Ord(s).kort(s.kort["person:daa:test#002/v1"])
+    assert "Emil Hans" in k["tekst"][0] and "»7. nov. 2004«" in k["tekst"][0]
+    hele = next(p["tekst"] for p in v.plan["poster"] if p["record_key"] == "daa:test#002")
+    assert pk.Ord(s).bogens_tekst(s.kort["person:daa:test#002/v1"]) == [(hele, 10)] and "Lise" in hele
+    assert hele in pk.Ord(s).liste().split("GRUPPE")[0]
+
+
+def test_uden_vielsesdato_i_bogen_siger_kortet_det():
+    v = Verden(LISTE.replace("2° 9. jan. 2012 m.", "2° m."))
+    uden(v, (LISE, "fødsel"))
+    s = v.sag()
+    assert "bogen har ingen vielsesdato" in pk.Ord(s).kort(s.kort["person:daa:test#002/v2"])["tekst"][0]
+
+
+@pytest.mark.parametrize("bogens, vores, viet, ventet, ikke", [
+    ("8. dec. 1978", None, None, "vi har ingen fødsel og ingen vielsesdato", "ikke den samme"), ("8. dec. 1978", None, ("1999", "1999-01-01", "1999-12-31"), "vi har ingen fødsel; vielsen er ikke den samme: bogen skriver »7. nov. 2004«, og vi har »1999«", "ingen vielsesdato"),
+    ("8. dec. 1978", ("1950-90", "1950-01-01", "1990-12-31"), None, "vi har ingen vielsesdato; fødslen er ikke nok til at bekræfte det: bogen skriver »8. dec. 1978«, og vi har »1950-90«", "ikke den samme"),
+    (None, ("1978", "1978-01-01", "1978-12-31"), None, "vi har ingen vielsesdato; bogen har ingen fødsel", "ikke den samme")])
+def test_kortet_siger_hvad_der_mangler_og_hvad_der_er_forskelligt(bogens, vores, viet, ventet, ikke):
+    v = Verden(LISTE if bogens else LISTE.replace("Ida Lund, * 8. dec. 1978", "Ida Lund"))
+    uden(v, (IDA, "fødsel"))
+    if vores:
+        v.fakta.append(faktum(17, IDA, "fødsel", None, *vores))
+    v.familier[22] = ([EMIL, IDA], [], [vielse(*viet)] if viet else [])
+    assert grunde(v, "#002/v1") == ["kun_navn"]
+    s = v.sag()
+    tekst, = pk.Ord(s).kort(s.kort["person:daa:test#002/v1"])["advarsler"]
+    assert tekst == f"Kun navnet peger på denne ægtefælle: {ventet}." and ikke not in tekst
+
+
+def mange_koner(antal):
+    """Én mand med `antal` koner, hvor kun navnet passer."""
+    navne = ["Eva Berg", "Ida Holm", "Bodil Vang", "Karen Krat", "Lise Lund"][:antal]
+    v = Verden(LISTE.split("{sp:Hans}")[0] + "{sp:Carl} Otto Testslægt, * 3. maj 1940, g. " + "; ".join(f"{i}° 5. juni {1960 + 5 * i} m. {{sp:{n.split()[0]}}} {n.split()[1]}, * {1940 + i}" for i, n in enumerate(navne, 1)) + ".\n#side 12\n")
+    v.id = {"#001": 1} | {f"#001/v{i}": i + 1 for i in range(1, antal + 1)}
+    v.navn = {1: "Carl Otto Testslægt"} | {i + 1: n for i, n in enumerate(navne, 1)}
+    v.levende, v.gruppe = dict.fromkeys(v.navn, True), {i: [i] for i in v.navn}
+    v.fakta = [faktum(100 + i, i, "navn", n) for i, n in v.navn.items()] + [faktum(99, 1, "fødsel", raw="3. maj 1940", mn="1940-05-03")]
+    v.familier = {20 + i: ([1, i + 1], [], []) for i in range(1, antal + 1)}
+    return v
+
+
+@pytest.mark.parametrize("antal, tabel", [(2, False), (4, True), (5, True)])
+def test_mange_spoergsmaal_kun_paa_navnet_staar_i_en_tabel_med_hver_sit_svar(antal, tabel):
+    v = mange_koner(antal)
+    s = v.sag()
+    kort = [k for k in kort_af(s, "person") if k["grunde"] == ["kun_navn"]]
+    assert len(kort) == antal
+    t = pk.Ord(s).liste()
+    assert (f"KUN NAVNET PEGER PÅ ÆGTEFÆLLEN ({antal})" in t) is tabel
+    for nr, k in enumerate(kort, 1):
+        assert t.count(f"Svar på {k['id']}:") == 1
+    if tabel:
+        r, = [x for x in t.splitlines() if "Eva Berg" in x and x.count(" | ") > 5]
+        assert all(x in r for x in ("1941", "Carl Otto Testslægt", "5. juni 1965", "ingen fødsel", "ingen vielsesdato"))
+        assert t[t.index("KUN NAVNET"):t.index("\n\n", t.index("KUN NAVNET"))].count("Bogen, side 10: Carl Otto Testslægt") == 1        # posten står én gang, ikke ved hver linje
+    # Svarene er de samme som før: hvert kort har sit eget, og et nej holder kun den ene ude.
+    fil = svar(s)
+    fil["svar"][kort[0]["id"]] = "nej"
+    ark = s.ark(raa(fil))
+    assert 2 not in {p["person_id"] for p in ark["personer"]} and len(ark["personer"]) == antal
+    efter = pk.Ord(s).liste(fil)
+    assert efter.count("Svar: Nej, det er en anden") == 1 and efter.count("Svar: Ja, det er samme person") == antal - 1
+
+
+# ---- dem, listen ikke er koblet til
+
+def test_de_poster_der_ikke_er_koblet_staar_i_filen_paa_skaermen_og_i_arket(v, tmp_path, capsys):
+    kendte = {"kendte": {"daa:test#001": {"person_id": HANS, "aegtefaeller": []}}, "ikke_fundet": ["daa:test#002"]}
+    pers = pk.kobl(v.plan, v.eksport, kendte)
+    assert pers["ikke_koblet"] == ["daa:test#001/v1", "daa:test#002", "daa:test#002/v1", "daa:test#002/v2", "daa:test#003", "daa:test#004"] and pers["ikke_fundet"] == ["daa:test#002"]
+    filer = {n: tmp_path / f"{n}.json" for n in ("plan", "eksport", "kendte")}
+    for n, d in (("plan", v.plan), ("eksport", v.eksport), ("kendte", kendte)):
+        filer[n].write_text(json.dumps(d))
+    assert pk.main(["personer", str(filer["plan"]), "--eksport", str(filer["eksport"]), "--kendte", str(filer["kendte"]), "--ud", str(tmp_path / "personer.json")]) == 0
+    assert json.loads(capsys.readouterr().out) == {"koblet": 1, "ikke_fundet": 1, "ikke_koblet": 6}
+    # Arket regner selv: Søren er aldrig genfundet, og Frede er taget ud i hånden.
+    foer = v.personer()["fundet"]
+    v.id.pop("#003")
+    rettet = v.personer() | {"fundet": foer}
+    s = pk.Sag(v.plan, v.profiler, v.forslag(), v.visning(), rettet)
+    assert s.ikke_koblet == ["daa:test#003", "daa:test#004"]
+    t = pk.Ord(s).liste()
+    afsnittet = t[t.index("IKKE KOBLET (2 af 7)"):].split("\n\n")[0]
+    assert "taget ud i hånden" in afsnittet and "ikke genfundet i stamtavlen" in afsnittet
+    assert "#003" in afsnittet and "Frede" in afsnittet and "#004" in afsnittet and "Søren Bo" in afsnittet and "3. marts 1983" in afsnittet and "Emil" not in afsnittet
+    assert "Ikke koblet (2 af 7)" in pk._Html(s).side() and "IKKE KOBLET (2 af 7)" in pk.Ord(s).liste(svar(s))
+
+
+def test_er_alle_koblet_siger_arket_det(v):
+    v.id["#004"] = ROSA
+    v.navn[ROSA] = "Søren Bo Testslægt"
+    assert "IKKE KOBLET (0 af 7)" in pk.Ord(v.sag()).liste()
 
 
 def test_kone_nummer_to_paa_nummer_et_er_et_spoergsmaal():
