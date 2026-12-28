@@ -477,7 +477,7 @@ def test_andre_afvigelser_i_krydstjekket_stopper(verden):
 
 
 def test_en_afvigelse_fra_et_tekststykke_er_ens_i_proeven_og_i_prod():
-    """occurrence_id er tilfældigt i hver base; alt andet om afvigelsen er bundet."""
+    """occurrence_id er tilfældigt i hver base; forælder, forskel, tegn og henvisning er bundet."""
     stykke = {"occurrence_id": "1" * 8, "char_from": 3, "char_to": 9, "ref": {"nr": 2}}
     a = {"record_key": "B", "foraelder": "A", "forskel": "x", "par_kilde": "klausul", "klausul": [stykke], "input_sha256": "a" * 64}
     ens = bi.afvigelse_paa_tvaers({**a, "klausul": [{**stykke, "occurrence_id": "2" * 8}], "input_sha256": "b" * 64})

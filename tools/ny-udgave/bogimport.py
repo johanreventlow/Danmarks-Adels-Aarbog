@@ -170,7 +170,8 @@ def listesum(salt: str, raekker: list) -> dict:
 
 def afvigelse_paa_tvaers(a: dict) -> list:
     """[barn, forælder, forskel, sum] for en afvigelse i krydstjekket, ens i prøven og i prod.  Et tekststykkes occurrence_id er nyt i hver base, så det
-    indgår ikke; stykket er stadig bundet til forælderens post, tegnene og henvisningen."""
+    indgår ikke; stykket er bundet til den (første) forælders post, tegnene og henvisningen.  Barnets placering og en eventuel anden forælder er ikke med her:
+    de følger af kilderne og koden, som facit binder for sig."""
     s = a["input_sha256"]
     if a.get("klausul") is not None:
         s = sha(json.dumps([a["par_kilde"], [{k: v for k, v in x.items() if k != "occurrence_id"} for x in a["klausul"]]], sort_keys=True, ensure_ascii=False).encode())
