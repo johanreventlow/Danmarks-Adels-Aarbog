@@ -296,7 +296,7 @@ profil til et tillæg, før I er sikre på, at blokken skal blive.** Den nægter
 
 ## 6. Når udgangspunktet skifter
 
-Blokken er bygget mod det SQL, der var i prod, da den blev skrevet. Hver gang en anden databaseændring kommer i prod først (993, 990 og 991 er på vej), skal
+Blokken er bygget mod det SQL, der var i prod, da den blev skrevet. Hver gang en anden databaseændring kommer i prod først (993 er i prod og taget med; 990 og 991 er på vej), skal
 udgangspunktet flyttes. Ellers stopper `--foer` med `TK_FOER_AFVIGER`, eller tilbagerulningen ville sætte forældede funktioner ind. Prøver og scripts skal ikke
 skrives om. Gør det på PR'ens gren, i denne rækkefølge:
 

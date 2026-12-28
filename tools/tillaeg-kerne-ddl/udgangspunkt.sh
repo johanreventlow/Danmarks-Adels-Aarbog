@@ -4,7 +4,7 @@
 # docs/runbooks/2026-12-26-tillaegskerne-ddl.md, afsnittet »Når udgangspunktet skifter«.
 
 # Commit'et med den SQL, der er i prod. Hele id'et på én linje (CI henter commit'et).
-PROD_SQL=bdf2e260a71126fb5d58a90a9d74b1ccc6a523f3
+PROD_SQL=0444a1f8e08a7b0e5215ff8b6943bc9a87dd8ee7
 # Commit'et med de programmer, bøgerne er ført ind med (tools/ny-udgave, .claude/skills/daa-extract, packages). Prøven tests/sql/test-tillaeg-bog.sh fortryder en
 # bog med dem, efter blokken er lagt på.
 BOG_COMMIT=d6c1b260062462f79a60e9f5fe6dce3de368949f
@@ -15,7 +15,8 @@ tillaeg-binding|private.family_event_binding_ok(uuid)'
 
 # Alle tidligere blokke, der stadig kan rulles tilbage på PROD_SQL, NYESTE FØRST: navn|tilbagerulning|før-kontrol|det, en grøn før-kontrol skriver.
 # En ny blok i prod får sin linje øverst.
-TIDLIGERE='tillaeg-binding|docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql|tools/tillaeg-kerne-ddl/foer-tillaeg-binding.sql|^OK foer: 
+TIDLIGERE='nyeste-visninger|docs/runbooks/2026-12-28-nyeste-visninger-ddl-fortryd.sql|docs/runbooks/2026-12-28-nyeste-visninger-foer.sql|^OK foer: 
+tillaeg-binding|docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql|tools/tillaeg-kerne-ddl/foer-tillaeg-binding.sql|^OK foer: 
 klassisk-import|docs/runbooks/2026-12-26-klassisk-import-ddl-fortryd.sql|tools/klassisk-import-ddl/foer.sql|^OK foer: 
 tillaeg-status|docs/runbooks/2026-12-26-tillaegskerne-ddl-fortryd.sql|tools/tillaeg-kerne-ddl/foer.sql|^OK foer: 
 vielse-tekst|docs/runbooks/2026-12-26-vielse-tekst-ddl-fortryd.sql|tools/vielse-tekst-ddl/foer.sql|^OK foer: 
