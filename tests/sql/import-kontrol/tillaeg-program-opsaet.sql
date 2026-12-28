@@ -1,5 +1,5 @@
 -- Opdigtede tillæg til importprogrammets prøver (#883 opgave 11a). Køres som gruppen `program` i test-tillaeg-kerne.sql, der har fixturhjælperne, og
--- COMMITter: programmet kører i sine egne forbindelser. tests/sql/tillaeg_program_test.py kører filen i en kopi, hvor kilden -990061 har et positivt id,
+-- COMMITter: programmet kører i sine egne forbindelser. tests/sql/test-tillaeg-program.sh kører filen i en kopi, hvor kilden -990061 har et positivt id,
 -- som programmet kræver. Alle navne, datoer og steder er opdigtede.
 -- `lille`: alle trin og alle slags mål. P1 og P2 er gift og kan ses. P3 (gift med P4) er nulevende. P5 og P6 er gift og kan ses, men deres barn er
 -- nulevende. `stor`: 137 personer med 750 erhverv og 50 vielser i en base med lige så mange rækker som den rigtige.
