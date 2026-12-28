@@ -12,7 +12,7 @@ Regler (JSON-liste): {"naar": <regex mod sætningen>, "nr": <hvilken forekomst, 
   tab_svar      sætningen udføres, men svaret når aldrig klienten: begge forbindelser lukkes
   sov           sætningen venter `sek` sekunder, og klienten hører heller intet fra serveren imens
   sql           `sql` køres i en anden forbindelse, før sætningen sendes; {pid} er programmets forbindelse. Svaret står i `svar`, fejl i `fejl`
-  ret           `fra` skiftes ud med `til` i en enkel sætning (fx en kortere tidsgrænse, end programmet beder om)
+  ret           `fra` skiftes ud med `til` i sætningen (fx en kortere tidsgrænse, end programmet beder om)
   sent          klienten mister forbindelsen med det samme, men serveren får først sætningen efter `sek` sekunder og udfører den så
   luk_doeren    som tab_svar, og nye forbindelser afvises derefter
 """
@@ -154,10 +154,11 @@ class Forbindelse:
                 r = self.p.psql(regel["sql"].replace("{pid}", str(self.pid)))
                 (self.p.fejl if r.returncode else self.p.svar).append(r.stderr if r.returncode else r.stdout.strip())
             elif handling == "ret":
-                if hoved[:1] != b"Q" or regel["fra"] not in tekst:
-                    raise RuntimeError("ret kræver en enkel sætning med teksten")
-                krop = tekst.replace(regel["fra"], regel["til"]).encode() + b"\0"
-                hoved = b"Q" + struct.pack("!I", len(krop) + 4)
+                if regel["fra"] not in tekst:
+                    raise RuntimeError("ret kræver en sætning med teksten")
+                # En enkel sætning er hele beskeden; en forberedt står mellem sit navn og parametrenes typer.
+                krop = krop.replace(regel["fra"].encode(), regel["til"].encode(), 1)
+                hoved = hoved[:1] + struct.pack("!I", len(krop) + 4)
             elif handling == "draeb_foer":
                 self.p.psql(f"SELECT pg_terminate_backend({self.pid},5000)")
             elif handling == "sent":

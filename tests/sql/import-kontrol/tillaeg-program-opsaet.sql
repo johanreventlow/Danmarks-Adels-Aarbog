@@ -2,12 +2,15 @@
 -- COMMITter: programmet kører i sine egne forbindelser. tests/sql/test-tillaeg-program.sh kører filen i en kopi, hvor kilden -990061 har et positivt id,
 -- som programmet kræver. Alle navne, datoer og steder er opdigtede.
 -- `lille`: alle trin og alle slags mål. P1 og P2 er gift og kan ses. P3 (gift med P4) er nulevende. P5 og P6 er gift og kan ses, men deres barn er
--- nulevende. `stor`: 137 personer med 750 erhverv og 50 vielser i en base med lige så mange rækker som den rigtige.
--- Hvert tillæg bruger to profiler, og public.program_proeve(navn, import_id, ark) har arket uden de felter, der først kendes bagefter.
+-- nulevende. P8 og P9 er som P5 og P6, men ingen ved, om deres barn lever. `stor`: 137 personer med 750 erhverv og 50 vielser i en base med lige så mange rækker som den rigtige.
+-- `grund` og `grundny`: en vielse og en skilsmisse på den familie, grundlaget selv har skrevet, med grundlagets egen binding som bevis; `grund` tager
+-- forslagene fra grundlaget, `grundny` har ny bogtekst og egne forslag.
+-- `lille` og `stor` bruger hver to profiler, og public.program_proeve(navn, import_id, ark) har arket uden de felter, der først kendes bagefter.
 CREATE TABLE public.program_proeve(navn text PRIMARY KEY, import_id uuid NOT NULL, ark jsonb NOT NULL);
 REVOKE ALL ON public.program_proeve FROM PUBLIC,anon,authenticated;
 CREATE TEMP TABLE pg_kort(imp text NOT NULL, nr integer PRIMARY KEY, person_id bigint NOT NULL);
-CREATE TEMP TABLE pg_plan(navn text PRIMARY KEY, imp text NOT NULL, fact_id bigint, familie bigint, sted bigint, partner integer, visning boolean NOT NULL DEFAULT false);
+CREATE TEMP TABLE pg_plan(navn text PRIMARY KEY, imp text NOT NULL, fact_id bigint, familie bigint, sted bigint, partner integer, visning boolean NOT NULL DEFAULT false,
+  bevis text NOT NULL DEFAULT 'persona' CHECK (bevis IN ('persona','familiebinding')));
 
 CREATE FUNCTION pg_temp.pp_import(p_import text,p_praedikater text[]) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE v jsonb:=pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',p_praedikater));
@@ -34,6 +37,12 @@ BEGIN
   END LOOP;
   PERFORM public.red_finalize_import_batch(b);
 END $$;
+-- Den anden part i den vielsesbinding, grundlaget har på forslagets familie: det, beviset »familiebinding« skal pege på.
+CREATE FUNCTION pg_temp.pp_binding(p_familie bigint,p_person bigint) RETURNS TABLE(promotion_id uuid,persona_id uuid,persona_key text,person_id bigint) LANGUAGE sql STABLE AS $$
+  SELECT b.id,s.id,s.persona_key,(x->>'canonical_person_id')::bigint FROM private.interpretation_promotion b
+    CROSS JOIN LATERAL jsonb_array_elements(private.relation_binding_state(b.interpretation_id)->'parties') x JOIN private.source_persona s ON s.id=(x->>'source_persona_id')::uuid
+  WHERE b.target_type='family' AND b.target_id=p_familie AND b.rule_key='relation-marriage-v1' AND x->'canonical_person_id'<>to_jsonb(p_person)
+$$;
 -- Arket: alt undtagen summerne over tilstanden, som regnes, når fixturen er gemt.
 CREATE FUNCTION pg_temp.pp_ark(p_import text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE i private.creation_import%ROWTYPE; v_maal jsonb;
@@ -47,16 +56,19 @@ BEGIN
     'fortolkninger',ARRAY(SELECT f.noegle FROM pg_plan p JOIN tf_forslag f USING(navn) WHERE p.imp=p_import ORDER BY 1));
   INSERT INTO public.program_proeve VALUES (p_import,i.id,jsonb_build_object('schema_version','tillaeg-ark-v1','import_id',i.id,'import_key',p_import,
     'maal',v_maal,'afgoerelse_sha256',repeat('b',64),
-    'vielser_i_kilden',(SELECT CASE WHEN private.import_tillaeg_config(i.id)->'praedikater' ? 'event.marriage' THEN count(*) FILTER (WHERE f.praedikat='event.marriage') END
+    'vielser_i_kilden',(SELECT CASE WHEN private.import_tillaeg_config(i.id)->'praedikater' ? 'event.marriage' AND private.import_tillaeg_config(i.id)->>'bogtekst'='ny' THEN count(*) FILTER (WHERE f.praedikat='event.marriage') END
       FROM pg_plan p JOIN tf_forslag f USING(navn) WHERE p.imp=p_import),
-    'personer',(SELECT jsonb_agg(jsonb_build_object('persona_key','pp-kort-'||nr,'person_id',person_id) ORDER BY nr) FROM pg_kort WHERE imp=p_import),
+    'personer',(SELECT coalesce(jsonb_agg(jsonb_build_object('persona_key','pp-kort-'||nr,'person_id',person_id) ORDER BY nr),'[]') FROM pg_kort WHERE imp=p_import)
+      ||(SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_object('persona_key',b.persona_key,'person_id',b.person_id)),'[]') FROM pg_plan p JOIN tf_forslag f USING(navn)
+        CROSS JOIN LATERAL pg_temp.pp_binding(p.familie,f.person_id) b WHERE p.imp=p_import AND p.bevis='familiebinding'),
     'dispositioner','[]'::jsonb,
     'fakta',(SELECT coalesce(jsonb_agg(jsonb_build_object('noegle',f.noegle,'person_id',f.person_id,'udfald',CASE WHEN p.fact_id IS NULL THEN 'nyt' ELSE 'paastand' END,
         'fact_id',p.fact_id,'maa_aendre_visning',p.visning,'dato',CASE WHEN f.praedikat IN ('person.birth','person.death') THEN
           '{"date_min":"1764-01-01","date_max":"1764-12-31","date_qualifier":null,"date_certainty":null}'::jsonb END) ORDER BY f.noegle),'[]')
       FROM pg_plan p JOIN tf_forslag f USING(navn) WHERE p.imp=p_import AND p.familie IS NULL),
     'vielser',(SELECT coalesce(jsonb_agg(jsonb_build_object('noegle',f.noegle,'family_id',p.familie,'sted_id',p.sted,
-        'bevis',jsonb_build_object('art','persona','persona_id',pg_temp.tf_persona(p.partner)),
+        'bevis',CASE p.bevis WHEN 'persona' THEN jsonb_build_object('art','persona','persona_id',pg_temp.tf_persona(p.partner))
+          ELSE (SELECT jsonb_build_object('art','familiebinding','promotion_id',b.promotion_id,'persona_id',b.persona_id) FROM pg_temp.pp_binding(p.familie,f.person_id) b) END,
         'dato',CASE f.praedikat WHEN 'event.divorce' THEN '{"char_from":6,"char_to":10,"date_min":"1763-01-01","date_max":"1763-12-31","date_qualifier":null,"date_certainty":null}'::jsonb
           ELSE '{"char_from":3,"char_to":14,"date_min":"1712-05-04","date_max":"1712-05-04","date_qualifier":null,"date_certainty":null}'::jsonb END) ORDER BY f.noegle),'[]')
       FROM pg_plan p JOIN tf_forslag f USING(navn) WHERE p.imp=p_import AND p.familie IS NOT NULL)));
@@ -65,13 +77,14 @@ END $$;
 INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (-990061,'opdigtet kilde til programmets prøver');
 INSERT INTO public.place(id,navn,type) VALUES (-98031,'Prøvelund','by');
 INSERT INTO public.person(id,levende,privat,staged) VALUES (-98001,false,false,false),(-98002,false,false,false),(-98003,true,false,false),
-  (-98004,false,false,false),(-98005,false,false,false),(-98006,false,false,false),(-98007,true,false,false);
-INSERT INTO public.family(id,type) VALUES (-98021,'vielse'),(-98022,'vielse'),(-98023,'vielse');
+  (-98004,false,false,false),(-98005,false,false,false),(-98006,false,false,false),(-98007,true,false,false),(-98008,false,false,false),(-98009,false,false,false),(-98010,NULL,false,false);
+INSERT INTO public.family(id,type) VALUES (-98021,'vielse'),(-98022,'vielse'),(-98023,'vielse'),(-98024,'vielse');
 INSERT INTO public.family_member(family_id,person_id,rolle,konfidens) VALUES (-98021,-98001,'partner','sikker'),(-98021,-98002,'partner','sikker'),
-  (-98022,-98004,'partner','sikker'),(-98022,-98003,'partner','sikker'),(-98023,-98005,'partner','sikker'),(-98023,-98006,'partner','sikker'),(-98023,-98007,'barn','sikker');
+  (-98022,-98004,'partner','sikker'),(-98022,-98003,'partner','sikker'),(-98023,-98005,'partner','sikker'),(-98023,-98006,'partner','sikker'),(-98023,-98007,'barn','sikker'),
+  (-98024,-98008,'partner','sikker'),(-98024,-98009,'partner','sikker'),(-98024,-98010,'barn','sikker');
 INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-98011,'person',-98001,'erhverv');
 SELECT pg_temp.tl_evidens('fact',-98011,'Kvastbinder',NULL) \g /dev/null
-SELECT pg_temp.tf_post(98002,-98002),pg_temp.tf_post(98013,-98003),pg_temp.tf_post(98016,-98006) \g /dev/null
+SELECT pg_temp.tf_post(98002,-98002),pg_temp.tf_post(98013,-98003),pg_temp.tf_post(98016,-98006),pg_temp.tf_post(98019,-98009) \g /dev/null
 
 \if :{?program_stor}
 INSERT INTO public.person(id,levende,privat,staged) SELECT -981000-n,false,false,false FROM generate_series(1,187) n;
@@ -96,9 +109,36 @@ SELECT pg_temp.tf_s3(pg_temp.tf_id('pp-stor'),$q$
 INSERT INTO pg_plan(navn,imp) SELECT 'stor-e-'||n,'pp-stor' FROM generate_series(1,750) n;
 INSERT INTO pg_plan(navn,imp,familie,sted,partner) SELECT 'stor-v-'||n,'pp-stor',-982000-n,-98031,981137+n FROM generate_series(1,50) n;
 SELECT pg_temp.pp_ark('pp-stor') \g /dev/null
+\elif :{?program_grundlag}
+-- Grundlaget er fixturens almindelige, udgivne import; det har selv skrevet familien og dens vielsesbinding. Parrets to bogposter er koblet i forvejen.
+CREATE TEMP TABLE pg_grund AS SELECT i.id,i.import_key,g.s3_batch_ids[1] AS batch FROM private.creation_import i JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+  WHERE i.id=current_setting('tl.import')::uuid;
+SELECT set_config('tl.praedikater',CASE :'program_grundlag' WHEN 'ny' THEN 'event.marriage,event.divorce' ELSE 'person.occupation,event.marriage,event.divorce' END,true) \g /dev/null
+SELECT pg_temp.tf_post(98101,pg_temp.tl('tl-fm-a')) \g /dev/null
+SELECT pg_temp.ar_profil('pp-grund-a',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(import_key,:'program_grundlag',string_to_array(current_setting('tl.praedikater'),',')))) FROM pg_grund \g /dev/null
+CREATE FUNCTION pg_temp.pp_grundforslag() RETURNS void LANGUAGE sql AS $$
+  SELECT pg_temp.tf_forslag('grund-vielse',98101,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}'),pg_temp.tf_forslag('grund-skilsmisse',98101,'event.divorce','{"raw":"skilt 1763"}') $$;
+INSERT INTO pg_plan(navn,imp,familie,sted,bevis) VALUES ('grund-vielse','pp-grund',pg_temp.tl('tl-fam'),-98031,'familiebinding'),('grund-skilsmisse','pp-grund',pg_temp.tl('tl-fam'),NULL,'familiebinding');
+SELECT :'program_grundlag'='ny' AS egne_forslag \gset
+\if :egne_forslag
+SELECT pg_temp.ar_import('pp-grund','pp-grund-a') \g /dev/null
+SELECT pg_temp.tf_s3(pg_temp.tf_id('pp-grund'),'SELECT pg_temp.pp_grundforslag()') \g /dev/null
+\else
+-- Forslag, som grundlaget har fra sin egen bogtekst, men ikke selv har brugt.
+SELECT pg_temp.pp_grundforslag(),pg_temp.tf_forslag('grund-erhverv',98101,'person.occupation','"Mosevogter"') \g /dev/null
+INSERT INTO pg_plan(navn,imp) VALUES ('grund-erhverv','pp-grund');
+INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+  SELECT g.id,g.batch,980100+row_number() OVER (),'private.interpretation',jsonb_build_object('id',i.id),'INSERT','skelet',true
+  FROM pg_grund g CROSS JOIN tf_forslag f JOIN private.interpretation i ON i.interpretation_key=f.noegle;
+SELECT pg_temp.ar_import('pp-grund','pp-grund-a') \g /dev/null
+\endif
+SELECT pg_temp.pp_ark('pp-grund') \g /dev/null
 \else
 SELECT pg_temp.pp_import('pp-lille',ARRAY['person.title','person.occupation','person.death','event.marriage','event.divorce']) \g /dev/null
-SELECT pg_temp.pp_kort('pp-lille',98001,ARRAY[-98001]),pg_temp.pp_kort('pp-lille',98003,ARRAY[-98003,-98004,-98005]) \g /dev/null
+SELECT pg_temp.pp_kort('pp-lille',98001,ARRAY[-98001]),pg_temp.pp_kort('pp-lille',98003,ARRAY[-98003,-98004,-98005]),pg_temp.pp_kort('pp-lille',98008,ARRAY[-98008]) \g /dev/null
+-- P1 er også nævnt som ægtefælle i P2's bogpost. Det er ingen hovedomtale og må ikke standse tillægget.
+INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+  SELECT pg_temp.tf_persona(98001),m.mention_id,'spouse',2 FROM private.source_persona_mention m WHERE m.persona_id=pg_temp.tf_persona(98002) AND m.mention_role='primary';
 SELECT pg_temp.tf_s3(pg_temp.tf_id('pp-lille'),$q$
   SELECT pg_temp.tf_forslag('titel',98001,'person.title','"baron"'),pg_temp.tf_forslag('erhverv',98001,'person.occupation','"Penselpasser"'),
     pg_temp.tf_forslag('erhverv-findes',98001,'person.occupation','"Kvastkløver"'),pg_temp.tf_forslag('doed',98001,'person.death','"1764"'),
@@ -106,11 +146,13 @@ SELECT pg_temp.tf_s3(pg_temp.tf_id('pp-lille'),$q$
     pg_temp.tf_forslag('vielse',98001,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}'),
     pg_temp.tf_forslag('skilsmisse',98001,'event.divorce','{"raw":"skilt 1763"}'),
     pg_temp.tf_forslag('nulevendes-vielse',98004,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}'),
-    pg_temp.tf_forslag('vielse-nulevende-barn',98005,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}')$q$) \g /dev/null
+    pg_temp.tf_forslag('vielse-nulevende-barn',98005,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}'),
+    pg_temp.tf_forslag('vielse-ukendt-barn',98008,'event.marriage','{"raw":"g. 4. maj 1712 i Prøvelund"}')$q$) \g /dev/null
 INSERT INTO pg_plan(navn,imp,fact_id,familie,sted,partner,visning) VALUES ('titel','pp-lille',NULL,NULL,NULL,NULL,true),('erhverv','pp-lille',NULL,NULL,NULL,NULL,false),
   ('erhverv-findes','pp-lille',-98011,NULL,NULL,NULL,false),('doed','pp-lille',NULL,NULL,NULL,NULL,true),('nulevendes-erhverv','pp-lille',NULL,NULL,NULL,NULL,false),
   ('vielse','pp-lille',NULL,-98021,-98031,98002,false),('skilsmisse','pp-lille',NULL,-98021,NULL,98002,false),
-  ('nulevendes-vielse','pp-lille',NULL,-98022,-98031,98013,false),('vielse-nulevende-barn','pp-lille',NULL,-98023,-98031,98016,false);
+  ('nulevendes-vielse','pp-lille',NULL,-98022,-98031,98013,false),('vielse-nulevende-barn','pp-lille',NULL,-98023,-98031,98016,false),
+  ('vielse-ukendt-barn','pp-lille',NULL,-98024,-98031,98019,false);
 SELECT pg_temp.pp_ark('pp-lille') \g /dev/null
 \endif
 -- Fixturhjælperne indsætter en identitet uden hændelse; modstykket skal findes før COMMIT.
