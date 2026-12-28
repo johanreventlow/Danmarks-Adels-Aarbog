@@ -31,6 +31,7 @@ VIELSE_NOEGLER = {"noegle", "family_id", "sted_id", "bevis", "dato"}
 DATO_NOEGLER = {"date_min", "date_max", "date_qualifier", "date_certainty"}
 UDSNIT_NOEGLER = DATO_NOEGLER | {"char_from", "char_to"}
 UUID = re.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+SHA = re.compile("[0-9a-f]{64}")
 DATOREGEL = "datolaesning-v1"
 MAAL_ARTER = ("personer", "familier", "godser", "organisationer", "steder", "fortolkninger")
 #: Så mange elementer står der højst i et manifest. Serveren læser hele manifestets liste for hvert element, og hvert manifest koster nogle kald til basen.
@@ -51,6 +52,63 @@ def krav(ok: bool, kode: str, besked: str) -> None:
         raise bim.ManifestFejl(kode, besked)
 
 
+def _uuid(v: object) -> bool:
+    return isinstance(v, str) and UUID.fullmatch(v) is not None
+
+
+def _sum(v: object) -> bool:
+    return isinstance(v, str) and SHA.fullmatch(v) is not None
+
+
+def _tekst(v: object) -> bool:
+    return isinstance(v, str) and v.strip() != ""
+
+
+def _id(v: object) -> bool:
+    """Et id i basen: et helt tal, der kan stå i en bigint. Sandt og falsk er også tal i Python."""
+    return type(v) is int and -2**63 <= v < 2**63
+
+
+def _maaske(proeve):
+    return lambda v: v is None or proeve(v)
+
+
+def _udeladt_noegle(v: object) -> bool:
+    return isinstance(v, str) and v.count("#") == 1 and _uuid(v.split("#")[0]) and _sum(v.split("#")[1])
+
+
+#: Formen på hvert felt i de to filer. Nøgler og antal står i fejlbeskederne, så de prøves, før noget andet bruger dem; ellers kunne en forbyttet
+#: værdi vise bogens ord på skærmen.
+ARK_FORM = {
+    "personer": {"persona_key": _tekst, "person_id": _id},
+    "dispositioner": {"noegle": _udeladt_noegle, "praedikat": _tekst, "grund": _tekst},
+    "fakta": {"noegle": _uuid, "person_id": _id, "udfald": lambda v: v in ("nyt", "paastand"), "fact_id": _maaske(_id), "maa_aendre_visning": lambda v: isinstance(v, bool),
+              "dato": _maaske(lambda v: isinstance(v, dict))},
+    "vielser": {"noegle": _uuid, "family_id": _id, "sted_id": _maaske(_id), "bevis": lambda v: isinstance(v, dict) and _tekst(v.get("art")), "dato": _maaske(lambda v: isinstance(v, dict))},
+}
+FORSLAG_FORM = {
+    "forslag": {"noegle": _uuid, "version": _id, "praedikat": _tekst, "value": lambda v: isinstance(v, (str, dict)), "value_sha256": _sum, "persona_key": _tekst, "persona_id": _uuid,
+                "person_id": _maaske(_id), "hovedposter": lambda v: _id(v) and v >= 0},
+    "koblede": {"persona_key": _tekst, "person_id": _id},
+    "bindinger": {"promotion_id": _uuid, "family_id": _id, "parter": lambda v: _raekker(v, {"persona_id": _uuid, "persona_key": _tekst, "person_id": _id})},
+}
+IMPORT_FORM = {"id": _uuid, "import_key": _tekst, "status": _tekst, "koersel": _id, "source_id": _id, "overgange": _id, "ark_sha256": _maaske(_sum),
+               "profiler": lambda v: _liste(v, lambda p: isinstance(p, dict) and _tekst(p.get("profile_id")) and _sum(p.get("profile_sha256"))) and len(v) > 0,
+               "praedikater": lambda v: _liste(v, _tekst)}
+
+
+def _liste(v: object, proeve) -> bool:
+    return isinstance(v, list) and all(proeve(x) for x in v)
+
+
+def _har_form(v: object, form: dict) -> bool:
+    return isinstance(v, dict) and set(v) == set(form) and all(proeve(v[felt]) for felt, proeve in form.items())
+
+
+def _raekker(v: object, form: dict) -> bool:
+    return _liste(v, lambda r: _har_form(r, form))
+
+
 def _entydig(raekker: list, felt: str, hvad: str) -> dict:
     ud = {r[felt]: r for r in raekker}
     krav(len(ud) == len(raekker), "TILLAEG_ARK_UGYLDIGT", f"{hvad}: samme {felt} står to gange")
@@ -61,10 +119,29 @@ def _laes_ark(ark: object, data: object) -> None:
     krav(isinstance(ark, dict) and ark.get("schema_version") == ARK_VERSION and set(ark) - {"profiler"} == ARK_NOEGLER, "TILLAEG_ARK_UGYLDIGT", "arkets felter er forkerte")
     krav(isinstance(data, dict) and data.get("schema_version") == FORSLAG_VERSION and set(data) == {"schema_version", "import", "regler", "forslag", "koblede", "bindinger", "synlige"},
          "TILLAEG_FORSLAG_UGYLDIGE", "forslagsfilens felter er forkerte")
+    # Importen først: en import uden profiler kan ikke skrives, og så er resten ligegyldigt.
+    krav(_har_form(data["import"], IMPORT_FORM), "TILLAEG_FORSLAG_UGYLDIGE", "import: et felt mangler eller har en forkert form, eller importen har ingen profiler")
+    for navn, form in FORSLAG_FORM.items():
+        krav(_raekker(data[navn], form), "TILLAEG_FORSLAG_UGYLDIGE", f"{navn}: en række har forkerte felter eller værdier")
+    krav(isinstance(data["regler"], dict) and all(isinstance(r, dict) and set(r) == {"regel", "dato"} and _tekst(r["regel"]) and isinstance(r["dato"], bool) for r in data["regler"].values()),
+         "TILLAEG_FORSLAG_UGYLDIGE", "regler: forkerte felter eller værdier")
+    krav(isinstance(data["synlige"], dict) and set(data["synlige"]) == {"personer", "par", "familier"} and all(_liste(v, _id) for v in data["synlige"].values()),
+         "TILLAEG_FORSLAG_UGYLDIGE", "synlige: forkerte felter eller værdier")
     krav((ark["import_id"], ark["import_key"]) == (data["import"]["id"], data["import"]["import_key"]), "TILLAEG_IMPORT_AFVIGER", "arket og forslagene hører til hver sin import")
-    krav(set(ark["maal"]) == set(MAAL_ARTER), "TILLAEG_ARK_UGYLDIGT", "målets lister er forkerte")
-    for navn, felter in (("fakta", FAKTUM_NOEGLER), ("vielser", VIELSE_NOEGLER), ("personer", {"persona_key", "person_id"}), ("dispositioner", {"noegle", "praedikat", "grund"})):
-        krav(isinstance(ark[navn], list) and all(isinstance(r, dict) and set(r) == felter for r in ark[navn]), "TILLAEG_ARK_UGYLDIGT", f"{navn}: forkerte felter")
+    maal = ark["maal"]
+    krav(isinstance(maal, dict) and set(maal) == set(MAAL_ARTER) and all(_liste(maal[a], _uuid if a == "fortolkninger" else _id) for a in MAAL_ARTER),
+         "TILLAEG_ARK_UGYLDIGT", "målets lister er forkerte")
+    for navn, form in ARK_FORM.items():
+        krav(_raekker(ark[navn], form), "TILLAEG_ARK_UGYLDIGT", f"{navn}: en række har forkerte felter eller værdier")
+    ukendte = sorted({r["noegle"] for r in ark["fakta"] + ark["vielser"]} - {f["noegle"] for f in data["forslag"]})
+    krav(not ukendte, "TILLAEG_FORSLAG_FREMMED", f"{', '.join(ukendte[:5])}: ikke et forslag i importen")
+    tilstand = ark["tilstand"]
+    krav(isinstance(tilstand, dict) and set(tilstand) == {"samlet", "dele"} and _sum(tilstand["samlet"]) and isinstance(tilstand["dele"], dict)
+         and all(_sum(v) for v in tilstand["dele"].values()) and _sum(ark["afgoerelse_sha256"]) and _maaske(_id)(ark["vielser_i_kilden"]),
+         "TILLAEG_ARK_UGYLDIGT", "tilstand, afgoerelse_sha256 eller vielser_i_kilden har en forkert form")
+    valg = ark.get("profiler", {})
+    krav(isinstance(valg, dict) and set(valg) <= {"standard", *bim.TILLAEG_TRIN_RAEKKEFOELGE} and all(_tekst(v) for v in valg.values()),
+         "TILLAEG_ARK_UGYLDIGT", "profiler: ukendt trin eller forkert navn")
 
 
 def _dato(noegle: str, tekst: str, dato: dict) -> dict:
@@ -84,6 +161,7 @@ def _faktum(r: dict, f: dict, regler: dict) -> dict:
     regel = regler.get(f["praedikat"])
     krav(regel is not None, "TILLAEG_PRAEDIKAT_UKENDT", f"{n}: ingen gældende regel for et faktum af den slags")
     krav((r["dato"] is not None) == regel["dato"] and (r["dato"] is None or set(r["dato"]) == DATO_NOEGLER), "TILLAEG_DATO_UGYLDIG", f"{n}: datoens felter er forkerte")
+    krav(isinstance(f["value"], str), "TILLAEG_FORSLAG_UGYLDIGE", f"{n}: værdien er ikke tekst")
     dato = _dato(n, f["value"], r["dato"]) if regel["dato"] else dict.fromkeys(sorted(DATO_NOEGLER | {"date_regel"}))
     return {"person_id": r["person_id"], "rule": regel["regel"], "udfald": r["udfald"], "fact_id": r["fact_id"], "maa_aendre_visning": r["maa_aendre_visning"], **dato}
 
@@ -110,7 +188,8 @@ def _bevis(r: dict, f: dict, bindinger: dict, personer: dict) -> dict:
 def _vielse(r: dict, f: dict, bindinger: dict, personer: dict) -> dict:
     n, d = r["noegle"], r["dato"]
     if d is not None:
-        raa = f["value"]["raw"]
+        raa = f["value"].get("raw") if isinstance(f["value"], dict) else None
+        krav(isinstance(raa, str), "TILLAEG_FORSLAG_UGYLDIGE", f"{n}: vielsens eller skilsmissens værdi har ingen tekst")
         krav(set(d) == UDSNIT_NOEGLER and all(type(d[k]) is int for k in ("char_from", "char_to")) and 0 <= d["char_from"] < d["char_to"] <= len(raa),
              "TILLAEG_DATO_UGYLDIG", f"{n}: datoens udsnit er forkert")
         d = {"char_from": d["char_from"], "char_to": d["char_to"], **_dato(n, raa[d["char_from"]:d["char_to"]], d)}
@@ -123,8 +202,6 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
     fakta, vielser = _entydig(ark["fakta"], "noegle", "fakta"), _entydig(ark["vielser"], "noegle", "vielser")
     krav(not set(fakta) & set(vielser), "TILLAEG_ARK_UGYLDIGT", "samme forslag står som både faktum og vielse")
     skrives = {**fakta, **vielser}
-    ukendte = sorted(set(skrives) - set(forslag))
-    krav(not ukendte, "TILLAEG_FORSLAG_FREMMED", f"{', '.join(ukendte[:5])}: ikke et forslag i importen")
     fulde = {f"{n}#{f['value_sha256']}": f for n, f in forslag.items()}
     udeladt = _entydig(ark["dispositioner"], "noegle", "dispositioner")
     krav(all(n in fulde and fulde[n]["praedikat"] == d["praedikat"] for n, d in udeladt.items()), "TILLAEG_FORSLAG_FREMMED", "en udeladelse passer ikke til et forslag i importen")
@@ -138,9 +215,15 @@ def _trin(ark: dict, data: dict, ark_sha: str) -> list:
     for n in sorted(skrives):
         f = forslag[n]
         krav(bim._sha(f["value"]) == f["value_sha256"], "TILLAEG_FORSLAG_AENDRET", f"{n}: værdien passer ikke til sin sum")
-        krav(f["hovedposter"] == 1, "TILLAEG_FORSLAG_FREMMED", f"{f['persona_key']}: hovedomtaler i {f['hovedposter']} poster")
+        krav(f["hovedposter"] == 1, "TILLAEG_FORSLAG_FREMMED", f"{n}: bogpostens person har hovedomtaler i {f['hovedposter']} poster")
         krav(f["praedikat"].startswith("event.") == (n in vielser), "TILLAEG_PRAEDIKAT_UKENDT", f"{n}: står på den forkerte liste i arket")
         krav(n in vielser or personer.get(f["persona_key"], fakta[n]["person_id"]) == fakta[n]["person_id"], "TILLAEG_PERSON_AFVIGER", f"{n}: arkets to lister nævner hver sin person")
+    # En familie kan have én vielse og én skilsmisse. Er samme par gift igen, skal den ene udelades i arket; serveren ville stoppe midt i skrivningen.
+    haendelser: dict = {}
+    for n in sorted(vielser):
+        haendelser.setdefault((vielser[n]["family_id"], forslag[n]["praedikat"]), []).append(n)
+    dobbelt = next((ns for ns in haendelser.values() if len(ns) > 1), [])
+    krav(not dobbelt, "TILLAEG_FAKTUM_FINDES", f"{', '.join(dobbelt[:5])}: flere vielser eller flere skilsmisser på samme familie; kun én af hver slags kan skrives")
     bindinger = _entydig(data["bindinger"], "promotion_id", "bindinger")
     antal = Counter(f["praedikat"] for f in forslag.values())
     krav(set(antal) <= set(data["import"]["praedikater"]), "TILLAEG_PRAEDIKAT_UKENDT", "et forslag er uden for importens slags")
@@ -160,7 +243,6 @@ def _profil(data: dict, valg: dict, trin: str) -> dict:
 
 
 def _manifester(elementer: list, data: dict, valg: dict) -> list:
-    krav(set(valg) <= {"standard", *bim.TILLAEG_TRIN_RAEKKEFOELGE}, "TILLAEG_ARK_UGYLDIGT", "profiler: ukendt trin")
     bundter: list = []
     for trin, noegle, payload in sorted(elementer, key=lambda e: (bim.TILLAEG_TRIN_RAEKKEFOELGE.index(e[0]), e[1])):
         slags = (_profil(data, valg, trin)["profile_id"], trin in FOERSTE_TRIN)
@@ -216,6 +298,10 @@ def byg(ark_bytes: bytes, data: dict, formaal: str = "udgiv") -> tuple:
         overgange = (("import_activate", "skrevet"),)
     else:
         krav(imp["status"] in FORTRYD_FRA, "TILLAEG_STATUS", "importen har intet at fortryde")
+        # Fortrydelsen tager det tilbage, som basens godkendte ark skrev, uanset hvilket ark pakken bygges af. Er det et andet, passer pakkens forventning ikke til
+        # det, der sker. Kun en import, der ikke er skrevet færdig, kan mangle en godkendelse.
+        krav(imp["ark_sha256"] == ark_sha or (imp["ark_sha256"] is None and imp["status"] == "delvist skrevet"), "TILLAEG_ARK_FREMMED",
+             "arket er ikke det, importen er udgivet med; brug det godkendte ark, byte for byte")
         manifester, overgange = [], FORTRYD_FRA[imp["status"]]
     manifester += [overgangsmanifest(imp, _profil(data, valg, "standard"), k, s, imp["overgange"] + i) for i, (k, s) in enumerate(overgange)]
     raekker = []
@@ -267,7 +353,7 @@ def cli(argv: list) -> int:
     except SheetError as fejl:
         print(json.dumps({"fejl": "TILLAEG_FIL_UGYLDIG", "besked": re.sub(r"[^A-Z_]", "", str(fejl).split(":")[0])}, ensure_ascii=False), file=sys.stderr)
         return 2
-    except (KeyError, TypeError, AttributeError) as fejl:   # et felt mangler eller har forkert type; teksten kan citere det
+    except (LookupError, TypeError, AttributeError, ValueError, ArithmeticError, RecursionError) as fejl:   # et felt har en form, ingen prøve ovenfor fanger; teksten kan citere det
         print(json.dumps({"fejl": "TILLAEG_ARK_UGYLDIGT", "besked": f"et felt har forkert form ({type(fejl).__name__})"}, ensure_ascii=False), file=sys.stderr)
         return 2
     print(json.dumps({"pakke_sha256": hashlib.sha256(tekst.encode()).hexdigest(), "manifester": [{"sti": r["sti"], "elementer": len(m["operations"])}

@@ -1179,7 +1179,7 @@ Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gan
   `TILLAEG_DATO_AFVIGER` og forslagets nøgle. Den afviser også `between` med kun én grænse og en kvalifikator, der ikke passer til faktatypen: `floruit` på
   fødsel, død, vielse og skilsmisse (`TILLAEG_DATO_KVALIFIKATOR`). Alt sker, før pakken får sin sum, og dermed før nogen lås.
 - Hovedomtaler: samme program kontrollerer, at ingen kildeperson med et forslag i pakken har hovedomtaler (`mention_role='primary'`) i to poster. Ellers
-  opdages det først på serveren, hvor faktumtrinnet stopper hele udgivelsen med `TILLAEG_FORSLAG_FREMMED`. Programmet melder samme kode, nu med persona-nøglen.
+  opdages det først på serveren, hvor faktumtrinnet stopper hele udgivelsen med `TILLAEG_FORSLAG_FREMMED`. Programmet melder samme kode med forslagets nøgle.
 - Afbrudt forbindelse: læs `red_tillaeg_status` på en ny. `publiceret` (eller `fortrudt`) med samme `ark_sha256` er udført; ellers er intet skrevet, og samme
   pakke kan køres igen. Svarer basen ikke: stop uden nyt forsøg.
 
@@ -1224,9 +1224,15 @@ Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gan
 - `--forventet-maal` er **altid** påkrævet ved `--tillaeg`, også ved prøvekørsel, og er her en fil med svaret fra `maal.sql`. Det er det udtrykkelige valg af base.
   Hver ny forbindelse, også efter et brud, skal svare det samme. `--lokal-kopi` afviser desuden, før programmet forbinder, når `PGHOST` ikke er én mappe,
   eller når `PGHOSTADDR`, `PGSERVICE` eller `PGSERVICEFILE` er sat.
-- **RPostgres giver ikke SQLSTATE.** Programmet viser den, når den kan udledes: fra serverens DETAIL (`sqlstate=`), fra de faste ord i PostgreSQL's egne
-  meddelelser og for den optagne lås. Ellers står der »SQLSTATE ukendt«. Kun koder med en kendt begyndelse, de navngivne dele af DETAIL og programmets egne ord vises;
-  resten står i en fil med rettigheden 600 ved siden af pakken.
+- **Serverens fejl læses ét sted** (`tillaeg_led` i `apply_tillaeg.R`). Til og med RPostgres 1.4 er en fejl kun tekst (`ERROR:  …`, `DETAIL:  …`), og SQLSTATE kan kun
+  udledes af DETAIL (`sqlstate=`) og PostgreSQL's faste ord. Fra 1.5 har fejlen klassen `RPostgres_error` med felterne `sqlstate`, `detail`, `hint` og `context`, og
+  beskeden har punkttegn og måske farver. Begge former giver det samme svar: en kode, en detalje og en art (serverens, programmets, tabt forbindelse eller
+  tastaturet). GitHub henter altid den nyeste RPostgres. `tests/sql/import-kontrol/rpostgres-150.R` danner den nye form, så programprøverne kan køre i den
+  med `TILLAEG_FEJLFORM=1.5.0`, også hvor den gamle udgave ligger.
+- **Kun kendte koder vises.** `tillaeg_koder.R` er listen over de koder, `schema.sql` og programmet selv kan melde. Den dannes af
+  `Rscript .claude/skills/daa-extract/scripts/byg_tillaeg_koder.R` fra repo-roden, og en R-prøve er rød, til den er kørt efter en ny kode. En ukendt kode bliver
+  `TILLAEG_UKENDT_FEJL`. Af serverens DETAIL vises kun de former, programmet selv danner. Resten står i en fil med rettigheden 600 ved siden af pakken; er
+  intet skjult, lægges der ingen fil.
 - **RPostgres åbner tavst en ny forbindelse, når den gamle er tabt**, og et COMMIT på den »lykkes« så uden at gemme noget. Efter en fejl, der ikke er serverens
   egen `ERROR`, bliver forbindelsen derfor kun lukket. Opslaget efter bruddet sker på en ny og venter først på importens P0, så den gamle transaktion er
   helt færdig, før status læses (højst tidsgrænsen plus 5 s). Svarer basen ikke, er koden `TILLAEG_STATUS_UKENDT`.
@@ -1242,7 +1248,15 @@ Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gan
   part i den, og hun eller han skal stå på arkets liste over personer. Ellers stopper `build_import_manifest.py` med `TILLAEG_VIELSE_FAMILIE`.
 - **En persona, der allerede er koblet, får intet persontrin**, men står stadig i godkendelsen. Den anden part i en familiebinding er grundlagets persona, og
   persontrinnet tager kun importens egne (`TILLAEG_PERSONA_FREMMED`). Er hun koblet til en anden person end den på arket, stopper pakken med
-  `TILLAEG_PERSON_AFVIGER`. Hele turen med en familiebinding er kørt mod den samlede kerne (del 9's nye form); den er ikke en fast prøve endnu.
+  `TILLAEG_PERSON_AFVIGER`. Programprøven `familiebinding` kører prøvekørsel, udgivelse og fortrydelse med forslag fra grundlaget og med ny bogtekst.
+- **Samme par gift igen.** En familie kan få én vielse og én skilsmisse af et tillæg. Står der to af samme slags på samme familie i arket, stopper
+  `build_import_manifest.py` med `TILLAEG_FAKTUM_FINDES` og begge nøgler; den ene skal udelades. Har basen allerede vielsen, også på en dublets
+  familie, ved pakken det ikke, og serveren stopper med samme kode i trinnet; så er intet skrevet.
+- **En fortrydelse bygges af det ark, importen er udgivet med**, byte for byte: `forslag.json` bærer den godkendte sum (`import.ark_sha256`), og et andet ark stopper med
+  `TILLAEG_ARK_FREMMED`. Efter et brud under en fortrydelse afgør importens status alene, om den er gemt.
+- **Afbrydelse fra tastaturet** giver altid én linje med en kode: `TILLAEG_AFBRUDT` (intet er skrevet) eller, når basens svar på COMMIT mangler, `TILLAEG_STATUS_UKENDT`
+  (læs `red_tillaeg_status`).
+- **Begge filer til pakkebyggeren prøves felt for felt**, før noget bruges. En forkert form giver en kode og navnet på listen, aldrig filens egne ord.
 - En hovedpersona uden nogen post stopper også (`hovedposter` ≠ 1), som på serveren.
 - **En prøvekørsel efterlader** kun brugte løbenumre (skrivelisten, `reimport_event`, faktum, påstand, konklusion og citation). Ingen rækker, heller ikke i `change_set` eller
   blandt autorisationerne.
@@ -1258,6 +1272,13 @@ Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gan
   Skrivekaldene og afslutningerne er kernens. De 20 s fra opgave 8 var for faktumtrinnet alene.
 - Tællingen er gjort billigere med fælles planer (`plan_cache_mode`, ca. 1,75 s til 1,17 s pr. rolle). Bundter på 100, 200 og 400 elementer tager lige lang tid, 800 længere.
 - Prøven kræver kun de 20 s med `TILLAEG_KRAEV_TID=1`; ellers skriver den tiden ud. Antallet af kald prøves altid.
+- **Tællingen vokser med basen.** Én tælling for én læser, målt i to omgange ved belastning 6-8: 1,4-2,0 s med 2.700 personer, 9.100 fakta og 2 slægtslinjer; 2,2-3,7 s når alle
+  personer også er fordelt på 300 linjer; 3,9-6,1 s med 7.600 personer og 29.000 fakta; 4,4-6,6 s med 300 linjer oveni
+  (6,4-10,4 s i en omgang ved belastning 9). Der tælles fire gange. Prisen er læsereglerne selv:
+  reglen for fakta (`entitet_offentlig`, ca. 16 mikrosekunder pr. faktum) regnes fem gange for hvert faktum, én for fakta, én for påstande, én for konklusioner og to for
+  citationer, og én gang mere i `public_slaegt_familier` for de fakta, den læser. `public_person_kreds` koster ca. 5 ms pr. målperson. Det ligger i `schema.sql` og er netop
+  det, tællingen skal prøve, så den er ikke gjort mindre. Ved 30.000 fakta bruger de fire tællinger alene omkring 20 s af tidsgrænsen på 60 s på denne maskine; mål igen, før et
+  tillæg skrives i en base af den størrelse.
 - Vil man have luft under de 20 s, er mulighederne at sænke loftet (tiden følger antallet; den største rigtige liste har 416 oplysninger), at lægge den første tælling før
   låsekaldet eller at hæve kravet. Det er ikke afgjort her.
 

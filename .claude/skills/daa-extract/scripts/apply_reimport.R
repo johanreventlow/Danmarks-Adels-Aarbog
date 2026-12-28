@@ -5,6 +5,7 @@ flags <- args[grepl("^--", args)]
 if ("--tillaeg" %in% flags) {
   script_dir <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1L])))
   source(file.path(script_dir, "apply_reimport_helpers.R"))
+  source(file.path(script_dir, "tillaeg_koder.R"))
   source(file.path(script_dir, "apply_tillaeg.R"))
   quit(status = tillaeg_cli(args, script_dir))
 }

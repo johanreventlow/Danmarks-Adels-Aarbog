@@ -882,6 +882,9 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
   tekst <- function(vaerdi) as.character(DBI::dbQuoteLiteral(con, vaerdi))
   # Et tillægs kald sendes uden parametre, så hvert kun koster én tur.
   tillaeg <- FALSE
+  # RPostgres åbner tavst en ny forbindelse, når den gamle er tabt. Et tillægs COMMIT og ROLLBACK må kun ramme den serverproces, transaktionen begyndte i.
+  proces <- NULL
+  samme_proces <- function() if (tillaeg && !identical(DBI::dbGetInfo(con)$pid, proces)) stop_reimport("TILLAEG_FORBINDELSE_SKIFTET")
   query <- function(sql, params = list()) {
     if (is.function(sql_observer)) sql_observer(sql)
     if (tillaeg) return(DBI::dbGetQuery(con, reimport_indsat(sql, params, tekst), immediate = TRUE))
@@ -898,6 +901,7 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       connect = { con <<- connection_factory(); invisible(NULL) },
       begin = {
         DBI::dbBegin(con)
+        if (tillaeg) proces <<- DBI::dbGetInfo(con)$pid
         # Transaktionslokal opsætning (fx SET LOCAL ROLE + lokale claims); ses af sql_observer.
         if (!is.null(transaction_setup)) transaction_setup(list(query = query, execute = execute))
         invisible(NULL)
@@ -1172,8 +1176,8 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
         jsonlite::fromJSON(result, simplifyVector = FALSE)
       },
       finalize = jsonlite::fromJSON(query("SELECT public.red_finalize_reimport($1)::text AS value", list(args[[1L]]))$value[[1L]], simplifyVector = FALSE),
-      rollback = { DBI::dbRollback(con); DBI::dbDisconnect(con); con <<- NULL; invisible(NULL) },
-      commit = { DBI::dbCommit(con); DBI::dbDisconnect(con); con <<- NULL; invisible(NULL) },
+      rollback = { samme_proces(); DBI::dbRollback(con); DBI::dbDisconnect(con); con <<- NULL; invisible(NULL) },
+      commit = { samme_proces(); DBI::dbCommit(con); DBI::dbDisconnect(con); con <<- NULL; invisible(NULL) },
       stop_reimport("REIMPORT_GATEWAY_OPERATION_INVALID")
     )
   })

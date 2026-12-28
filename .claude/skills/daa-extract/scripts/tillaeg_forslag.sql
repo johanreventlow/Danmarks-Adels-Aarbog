@@ -20,6 +20,8 @@ bindinger AS (SELECT p.id,p.target_id,(SELECT jsonb_agg(jsonb_build_object('pers
     JOIN private.interpretation q ON q.id=p.interpretation_id AND q.predicate='relation.marriage')
 SELECT jsonb_build_object('schema_version','tillaeg-forslag-v1',
   'import',jsonb_build_object('id',i.id,'import_key',i.import_key,'status',i.status,'koersel',i.koersel,'source_id',i.source_id,'profiler',i.profiles,
+    -- Arket, importen er godkendt med: en fortrydelse skal bygges af det samme. Null, når intet er godkendt endnu.
+    'ark_sha256',(SELECT g.ark_sha256 FROM private.creation_import_godkendelse g WHERE g.import_id=i.id AND g.koersel=i.koersel),
     'praedikater',(SELECT jsonb_agg(p ORDER BY p COLLATE "C") FROM jsonb_array_elements_text(i.config->'praedikater') p),
     'overgange',(SELECT count(*) FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id JOIN private.reimport_authorization a ON a.id=b.authorization_id
       WHERE c.import_id=i.id AND a.expected_counts ?| ARRAY['import_activate','import_hide','import_reverse'])),
