@@ -82,3 +82,22 @@ def test_navn_i_parentes_kraever_et_svar_i_haanden():
     assert vun.erklaeringer(parkeret, VIELSER, [svar]) == []
     with pytest.raises(ValueError, match="parentes"):
         vun.erklaeringer(parkeret, VIELSER, [{**svar, "praedikat": "vielse_konfidens"}])
+
+
+def test_et_svar_paa_posten_gaelder_i_enhver_base(tmp_path, capsys):
+    """Vielsens nøgle er en ny i hver import; det samme svar skal kunne bruges i prøven og i prod."""
+    v = raekker(("Gift 1° 1860 m. Else Prøve (gift 2° 1870 m. Per Digt)", "Per Digt"))
+    v["rows"][0]["marriage_ordinal"] = 2
+    skriv = lambda n, x: (tmp_path / n).write_text(json.dumps(x), encoding="utf-8") and str(tmp_path / n)  # noqa: E731
+    svar = [{"praedikat": "aegteskab", "record_key": "I-1", "valg": "uden_navn", "begrundelse": "Læst i bogen."}]
+    for noegle in ("1" * 8, "2" * 8):
+        vielse = f"{noegle}-0000-4000-8000-000000000000{SHA}"
+        argv = ["--v3-input", skriv("v3.json", v), "--vielser", skriv("vielser.json", {"k1": vielse}), "--erklaeringer", skriv("svar.json", svar), "--ud", str(tmp_path / "ud.json")]
+        assert vun.main(argv) == 0
+        assert json.loads((tmp_path / "ud.json").read_text(encoding="utf-8")) == [{**svar[0], "record_key": vielse}]
+
+
+@pytest.mark.parametrize("parkeret", [[], [("k1", "I-1", "navn_uklart")], [("k1", "I-1", "navn_i_parentes"), ("k2", "I-1", "navn_i_parentes")]])
+def test_et_svar_paa_posten_kraever_netop_en_vielse(parkeret):
+    with pytest.raises(ValueError, match="netop én"):
+        vun.med_vielsesnoegle([{"praedikat": "aegteskab", "record_key": "I-1", "valg": "uden_navn", "begrundelse": "x"}], parkeret, VIELSER)

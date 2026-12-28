@@ -168,6 +168,16 @@ def listesum(salt: str, raekker: list) -> dict:
     return {"antal": len(raekker), "sum": linjesum(salt, [json.dumps(x) for x in raekker])}
 
 
+def afvigelse_paa_tvaers(a: dict) -> list:
+    """[barn, forælder, forskel, sum] for en afvigelse i krydstjekket, ens i prøven og i prod.  Et tekststykkes occurrence_id er nyt i hver base, så det
+    indgår ikke; stykket er bundet til den (første) forælders post, tegnene og henvisningen.  Barnets placering og en eventuel anden forælder er ikke med her:
+    de følger af kilderne og koden, som facit binder for sig."""
+    s = a["input_sha256"]
+    if a.get("klausul") is not None:
+        s = sha(json.dumps([a["par_kilde"], [{k: v for k, v in x.items() if k != "occurrence_id"} for x in a["klausul"]]], sort_keys=True, ensure_ascii=False).encode())
+    return [a["record_key"], a.get("foraelder"), a.get("forskel"), s]
+
+
 def kan_leve_fil(salt: str, poster: list) -> dict:
     """Listen over dem, der kan leve, og dens sum.  Listen bliver i den private mappe; facit har kun summen, for også antallet siger noget."""
     return {"poster": sorted(poster), "sum": salt_sha(salt, "\n".join(sorted(poster)).encode())}
@@ -557,7 +567,7 @@ class Bogimport(ims.Importstart):
         fundet = {b: [a["input_sha256"] for a in afviger if a["record_key"] == b] for b in mangler}
         skaeve = [b for b in mangler if len(fundet[b]) != 1]
         krav(not skaeve, "PROEVE_IKKE_PAR", f"krydstjekket har ikke netop én afvigelse for {', '.join(skaeve[:20])}; ret ikke_par i opsætningen")
-        svar = sorted(([b, a.get("foraelder"), a.get("forskel"), a["input_sha256"]] for b in mangler for a in afviger if a["record_key"] == b), key=str)
+        svar = sorted((afvigelse_paa_tvaers(a) for a in afviger if a["record_key"] in mangler), key=str)
         self.ikke_par(svar)
         skriv_json(self.rod / "ikke-par.json", svar)
         self.krydstjek_svar([*({n: v for n, v in a.items() if n not in ("art", "profile_id")} for a in gemte),

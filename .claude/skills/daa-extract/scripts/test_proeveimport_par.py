@@ -75,6 +75,18 @@ def test_et_forkert_par_bliver_svaret_paa_netop_den_afvigelse(tmp_path):
     assert p.skrevet == 1 and (tmp_path / "krydstjek.json").read_bytes() == foer
 
 
+def test_facits_sum_af_et_forkert_par_er_ens_i_to_baser(tmp_path):
+    """Kæden får basens egen sum; det, bogstart sammenligner med facit, må ikke bære tekststykkets id fra basen."""
+    def koer(navn, tegn):
+        (tmp_path / navn).mkdir()
+        stykke = {"occurrence_id": tegn * 8, "char_from": 3, "char_to": 9, "ref": {"nr": 2}}
+        p = Attrap(tmp_path / navn, [{**_a("B", tegn), "foraelder": "A", "forskel": "x", "par_kilde": "klausul", "klausul": [stykke]}], ikke_par=[["B", "x"]])
+        p.placering()
+        return json.loads((tmp_path / navn / "ikke-par.json").read_text()), p.svar()[0]["input_sha256"]
+    (proeve, sum1), (prod, sum2) = koer("proeve", "b"), koer("prod", "c")
+    assert proeve == prod and (sum1, sum2) == ("b" * 64, "c" * 64)
+
+
 @pytest.mark.parametrize("afviger", [[], [_a("C")], [_a("B"), _a("B", "c")]])
 def test_uden_netop_en_afvigelse_stopper_det_og_kan_rettes(tmp_path, afviger):
     p = Attrap(tmp_path, afviger, ikke_par=[["B", "x"]])

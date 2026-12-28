@@ -63,6 +63,24 @@ def erklaeringer(parkeret: list, vielser: dict, andre: "list | tuple" = ()) -> l
     return [{"praedikat": "aegteskab", "record_key": vielser[ik], "valg": "uden_navn", "begrundelse": BEGRUNDELSER[grund]} for ik, _, grund in aabne]
 
 
+def med_vielsesnoegle(andre: list, parkeret: list, vielser: dict) -> list:
+    """Et svar i hånden må pege på posten.  Vielsens egen nøgle bærer importens id og er en ny i hver base, så den findes her: postens ene vielse
+    med navnet i en parentes.  Har posten ikke netop én, stopper det."""
+    steder: dict = {}
+    for ik, rk, grund in parkeret:
+        if grund in I_HAANDEN:
+            steder.setdefault(rk, []).append(vielser.get(ik))
+    ud = []
+    for e in andre:
+        if e["praedikat"] == "aegteskab" and "#" not in e["record_key"]:
+            fundet = steder.get(e["record_key"], [])
+            if len(fundet) != 1 or fundet[0] is None:
+                raise ValueError(f"{e['record_key']} har {len(fundet)} vielser med navnet i en parentes; et svar på posten kræver netop én")
+            e = {**e, "record_key": fundet[0]}
+        ud.append(e)
+    return ud
+
+
 def main(argv: "list[str] | None" = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--v3-input", required=True, type=Path)
@@ -74,7 +92,9 @@ def main(argv: "list[str] | None" = None) -> int:
     laes = lambda sti: json.loads(sti.read_text(encoding="utf-8"))  # noqa: E731
     try:
         parkeret, andre = parkerede(laes(a.v3_input)), laes(a.erklaeringer) if a.erklaeringer else []
-        nye = erklaeringer(parkeret, laes(a.vielser), andre)
+        vielser = laes(a.vielser)
+        andre = med_vielsesnoegle(andre, parkeret, vielser)
+        nye = erklaeringer(parkeret, vielser, andre)
         write_private_replace(a.ud, (json.dumps([*andre, *nye], ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
     except (OSError, ValueError, KeyError) as fejl:
         print(f"VIELSER_UDEN_NAVN_FEJL {fejl}", file=sys.stderr)

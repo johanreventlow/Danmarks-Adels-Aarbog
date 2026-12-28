@@ -476,6 +476,18 @@ def test_andre_afvigelser_i_krydstjekket_stopper(verden):
         stop("BOG_IKKE_PAR", b.ikke_par, svar)
 
 
+def test_en_afvigelse_fra_et_tekststykke_er_ens_i_proeven_og_i_prod():
+    """occurrence_id er tilfældigt i hver base; forælder, forskel, tegn og henvisning er bundet."""
+    stykke = {"occurrence_id": "1" * 8, "char_from": 3, "char_to": 9, "ref": {"nr": 2}}
+    a = {"record_key": "B", "foraelder": "A", "forskel": "x", "par_kilde": "klausul", "klausul": [stykke], "input_sha256": "a" * 64}
+    ens = bi.afvigelse_paa_tvaers({**a, "klausul": [{**stykke, "occurrence_id": "2" * 8}], "input_sha256": "b" * 64})
+    assert bi.afvigelse_paa_tvaers(a) == ens and ens[:3] == ["B", "A", "x"]
+    for andet in ({"klausul": [{**stykke, "char_to": 10}]}, {"klausul": [{**stykke, "ref": {"nr": 3}}]}, {"foraelder": "C"}, {"forskel": "y"}, {"par_kilde": "navn"}):
+        assert bi.afvigelse_paa_tvaers({**a, **andet}) != ens
+    navnepar = {**a, "klausul": None}
+    assert bi.afvigelse_paa_tvaers(navnepar)[3] == "a" * 64
+
+
 # --- kortsvar og udgivelsen -----------------------------------------------------------------------------------------------------------------
 def test_et_svar_der_peger_paa_en_fortrydelig_import_stopper(verden, monkeypatch):
     b = verden.start("lokal:x")
