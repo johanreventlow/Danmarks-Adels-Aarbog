@@ -49,15 +49,18 @@ SHA_BINDING_ENHED=adb9249db7c8242afaa234205681247acb8ecdfafa0333bc7c425869e58904
 SHA_BINDING_MAAL=6f55a5f380f354f0a51783ed12d8731c2eb2bab385176ad9468bf559a4ec3261
 # Blokken tillaeg-kerne: skrives af tools/tillaeg-kerne-ddl/synk.py. Målingen er tillaeg-bindings.
 SHA_KERNE_BLOK=513bcecd4532ee8f9d130a563a944a7e14806bd48eefc43f7143b290b7fc4323
-SHA_KERNE_FOER=3cfc599f1c1613479a25fabadf544806ce06e1e3fb1b3c319c38cedbbb04a2cc
+SHA_KERNE_FOER=88551fccd13dd83c0ea09b0239883b54ff14ee1c2a5b9339b2a0d93812fe3a13
 SHA_KERNE_FORTRYD=1771f986b0be42c8ca877b1d06292ed22065e74bfbfca51a0241aac97aba6d09
 SHA_KERNE_ENHED=82040bcbc2c0b7bf5be8ea015809f6d580ae81a33ab1549c42ace439c45ee0c0
-SHA_KERNE_HJAELP=1f9bde4f1f8962572ae10aee4a0b028538ce2afe96865c60a8cef9cb0478f021
+SHA_KERNE_HJAELP=def1749b4c78a49597388382ec9c5668237756b9e623a6240fd1c81c66d975b6
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
 GRAENSE_TILSTAND=2000 # ms, kontrolsummen over 400 personer (projektplanens krav)
 GRAENSE_SVARTID=10   # procent, public_person_facts må højst blive så meget langsommere af tillaeg-binding
 FORSOEG=10           # så mange gange prøves en transaktion, der ikke fik sine låse
 FRI_MB=2048          # mindste fri plads til generalprøven
+GRAENSE_TJEK=500     # ms, så længe må en af de to nye regler højst være om at læse sin tabel, før det nævnes; ved 1000 ms afbrydes blokken
+# De skemaer, Supabase selv ejer. Kun dem må pg_restore melde fejl i på en lokal kopi.
+SUPABASE_SKEMAER='auth storage realtime _realtime _analytics extensions graphql graphql_public vault pgsodium pgsodium_masks pgbouncer supabase_functions supabase_migrations net cron pgmq etl'
 
 BLOK=${1:-}
 HJAELP=()            # tillaeg-kernes egne kontroller; SHA_KERNE_HJAELP er summen af dem i denne rækkefølge
@@ -79,7 +82,7 @@ case $BLOK in
     F_FOER=tools/tillaeg-kerne-ddl/foer-tillaeg-kerne.sql; F_MAAL=tools/tillaeg-kerne-ddl/maal-tillaeg-binding.sql
     F_FORTRYD=docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql
     SHA_BLOK=$SHA_KERNE_BLOK; SHA_FOER=$SHA_KERNE_FOER; SHA_FORTRYD=$SHA_KERNE_FORTRYD; SHA_ENHED=$SHA_KERNE_ENHED; SHA_MAAL=$SHA_BINDING_MAAL
-    HJAELP=(efter-tillaeg-kerne.sql gaest-tillaeg-kerne.sql kopi-visning.sql kopi-fortryd.sql katalog.sql)
+    HJAELP=(efter-tillaeg-kerne.sql gaest-tillaeg-kerne.sql kopi-visning.sql kopi-fortryd.sql katalog.sql kendte-afvigelser.txt)
     DELT_BLOK='-- De eksisterende tabeller låses sidst og kun første gang.'
     DELT_FORTRYD='-- Tabellerne låses herfra og til COMMIT. Kontrollen af, om et tillæg er begyndt, står efter låsen, så ingen kan nå at begynde på et imellem.'
     # laas_…_tillaeg_udgivelse: den nye tabel, som ingen andre kan se, før der gemmes. De seks sidste tager kun tilbagerulningen: ingen må nå at begynde på
@@ -90,7 +93,7 @@ case $BLOK in
 esac
 shift
 KALD="zsh tools/tillaeg-kerne-ddl/koer-blok.zsh $BLOK"
-GPDB=''; GP_OK=0; HALV=''; RYDDET=0
+GPDB=''; GPFRISK=''; GP_OK=0; HALV=''; RYDDET=0
 stop() { print -u2 -- "STOP $1: $2"; exit 1; }
 brug() { print -u2 "Brug: $KALD [--backup | --generalproeve <dumpfil> | --foer | --jeg-mener-det | --efter | fortryd-ddl [--jeg-mener-det]]"; exit 2; }
 
@@ -138,9 +141,21 @@ ryd_op() {
     mv -f "$HALV" "$HALV.ufuldstaendig"
     print -- "HUSK: backuppen blev ikke færdig. Den halve fil hedder nu $HALV.ufuldstaendig og kan rumme oplysninger om nulevende. Brug den ikke"
   fi
-  [[ $TILSTAND != generalproeve ]] || (( GP_OK )) || print -u2 -- "STOP generalproeve: prod er ikke rørt. Udrul IKKE. Vis linjerne${GPDB:+, og slet kopien}"
+  if [[ $TILSTAND == generalproeve ]]; then
+    # Fejltekster fra kopien kan citere rækker om nulevende. Efter en grøn prøve er der intet at bruge dem til.
+    local f; f=()
+    [[ -z ${STEMPEL:-} ]] || f=($UD/*-$STEMPEL.fejl.txt(N))
+    if (( GP_OK )); then (( ! $#f )) || rm -f -- $f
+    else
+      print -u2 -- "STOP generalproeve: prod er ikke rørt. Udrul IKKE. Vis linjerne${GPDB:+, og slet kopien}"
+      f=(${^f}(NL+0))
+      (( ! $#f )) || print -- "HUSK: disse fejlfiler kan rumme oplysninger om nulevende. Slet dem sammen med kopien og dumpet, når årsagen er fundet: $f"
+    fi
+  fi
   [[ -z $GPDB ]] || print -- "HUSK: kopien $GPDB ligger stadig på maskinen og rummer oplysninger om nulevende. Slet den nu:
 dropdb $GPDB"
+  [[ -z $GPFRISK ]] || print -- "HUSK: hjælpebasen $GPFRISK (kun tomme tabeller) ligger der måske også. Slet den:
+dropdb $GPFRISK"
 }
 afbrudt() { ryd_op; trap - EXIT; exit $1; }
 faelder() { trap 'afbrudt 130' INT; trap 'afbrudt 143' TERM; trap 'afbrudt 129' HUP; }
@@ -175,7 +190,7 @@ fi
 [[ -z $DELT_FORTRYD ]] || { del fortryd "$DELT_FORTRYD"; cp $T/fortryd-2.sql $T/fortryd.sql; }
 # Tilbagerulningen lægges ind i én -c-besked, og der virker psql's egne \-kommandoer ikke; transaktionen og stop ved fejl står scriptet selv for.
 grep -v '^\\set ' $T/fortryd.sql > $T/fortryd-ind.sql
-print "OK sha: blok ${SHA_BLOK[1,12]}, foer ${SHA_FOER[1,12]}, fortryd ${SHA_FORTRYD[1,12]}, enhed ${SHA_ENHED[1,12]}, maal ${SHA_MAAL[1,12]}; checkout $(cd $REPO && git rev-parse HEAD 2> /dev/null || print ukendt)"
+print "OK sha: blok ${SHA_BLOK[1,12]}, foer ${SHA_FOER[1,12]}, fortryd ${SHA_FORTRYD[1,12]}, enhed ${SHA_ENHED[1,12]}, maal ${SHA_MAAL[1,12]}; checkout $(cd $REPO && git rev-parse --verify -q HEAD 2> /dev/null || print ukendt)"
 
 if [[ $TILSTAND == toerloeb ]]; then
   print "OK toerloeb: ingen forbindelse oprettet. --jeg-mener-det kræver en frisk sikkerhedskopi og kører i ÉN transaktion før-kontrollen, blokken ($(wc -l < $T/blok.sql | tr -d ' ') linjer) og verify-enheden"
@@ -233,13 +248,14 @@ if [[ $TILSTAND == generalproeve ]]; then UKENDT='Det gælder kun kopien'; SE_EF
 else
   UKENDT='UDFALD UKENDT — kør --foer, før noget køres igen (runbookens afsnit »Hvis noget går galt«; en udrulning og en tilbagerulning læses forskelligt)'
   SE_EFTER='Blokken ER lagt på; kør den ikke igen, kør --efter'
+  [[ $TILSTAND != fortryd ]] || SE_EFTER='Blokken ER fjernet; kør --foer'
 fi
 
 # Kun kendte linjeformer når terminalen: tal, OK-linjer, egne koder og SQLSTATE.
 tal() { grep -E '^((MAAL|ANTAL) [A-Za-z0-9_.]+ -?[0-9]+([.][0-9]+)?( ms)?|OK .*)$' "$1" || true; }
 koder() {
   # Efter en TK_-kode må det stå, som filerne selv skriver: navne på blokke, funktioner, regler og tabeller, id'er og antal.
-  grep -oE '(TILLAEG_STATUS_(FOER|FORTRYD)_[A-Z0-9_]+|TB_(FOER|FORTRYD)_[A-Z0-9_]+|TK_(FOER|FORTRYD|EFTER|GAEST|GP)_[A-Z0-9_]+(: [A-Za-z0-9_.,()=/ -]+(\[\])?[A-Za-z0-9_.,()=/ -]*)?|VERIFY_FAILED: tillaeg-(status|binding|kerne))' "$1" | sort -u | sed 's/^/FEJL /' >&2 \
+  grep -oE '(TILLAEG_STATUS_(FOER|FORTRYD)_[A-Z0-9_]+|TB_(FOER|FORTRYD)_[A-Z0-9_]+|TK_(FOER|FORTRYD|EFTER|GAEST|GP)_[A-Z0-9_]+(: ([A-Za-z0-9_.,()=/ -]|\[\])+)?|VERIFY_FAILED: tillaeg-(status|binding|kerne))' "$1" | sort -u | sed 's/^/FEJL /' >&2 \
     || sed -nE 's/^.*(ERROR|FATAL|PANIC): +([0-9A-Z]{5})(:.*)?$/FEJL SQLSTATE \2/p' "$1" | sort -u >&2
 }
 tabt() { (( $1 == 2 || $1 > 128 )) || grep -qE 'FATAL|connection to server|server closed the connection|could not receive data|SSL SYSCALL|SSL connection' "$2"; }
@@ -254,7 +270,23 @@ KLIENT=$(psql --version | awk '{split($3, v, "."); print v[1]}')
 if [[ $MILJOE != prod ]]; then [[ -z "${srv%%|*}" ]] || stop TILLAEG_IKKE_LOKAL "serveren svarer over TCP, ikke en lokal socket"; fi
 print "OK forbindelse: $MILJOE, rolle ${srv##*|}, PostgreSQL $SRV_MAJOR"
 
+# Efter en tabt forbindelse kan databasen stadig være i gang med det sidste kald, eller med COMMIT. Så længe er basens tilstand ikke afgjort: --foer ville sige
+# OK om en blok, der er lagt på et øjeblik senere. Kun denne base, og ikke forbindelser, der bare står åbne (pooleren gemmer dem).
+ingen_anden() {
+  local n i
+  for i in {1..6}; do
+    n=$("${P[@]}" -c "SELECT count(*) FROM pg_stat_activity WHERE application_name = '$PGAPPNAME' AND datname = current_database() AND pid <> pg_backend_pid() AND state IS DISTINCT FROM 'idle'" 2> /dev/null) \
+      || stop TILLAEG_FORBINDELSE "kan ikke se, om en tidligere kørsel stadig er i gang; intet er ændret"
+    [[ $n != 0 ]] || return 0
+    sleep 1
+  done
+  stop TILLAEG_STADIG_I_GANG "$n anden forbindelse med dette scripts navn arbejder stadig i basen, så udfaldet af den er ikke afgjort. Vent et par minutter, og kør --foer igen. Intet er ændret"
+}
+[[ $TILSTAND != (foer|deploy|fortryd) ]] || ingen_anden
+
 # --- 3. byggestenene -----------------------------------------------------------------------------------------------------
+# Navnet sættes også i transaktionen, for pooleren giver det ikke altid videre. Falder nettet mellem to beskeder, slipper databasen låsene efter ét minut.
+NAVN=(-c "SET LOCAL application_name = '$PGAPPNAME'" -c "SET LOCAL idle_in_transaction_session_timeout = '60s'")
 GRAENSER=(-c "SET LOCAL lock_timeout = '300ms'" -c "SET LOCAL statement_timeout = '30s'")
 # Alt fra blokkens første sætning til og med COMMIT sendes som én besked, for i prod koster hver besked en tur over nettet, mens låsene holdes. Blokken
 # tillaeg-status låser ingen tabeller; tillaeg-binding gør, og bruger samme vej.
@@ -282,6 +314,10 @@ laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-tra
   grep -qhF -- "$3" $ud.txt $ud.fejl.txt || { print -u2 "FEJL TILLAEG_OK_MANGLER: $1 nåede ikke sin OK-linje"; return 1; }
   tal $ud.txt
 }
+laesetid() {  # <navn>: så længe læser de to nye regler deres tabel, mens den er helt låst
+  LC_ALL=C awk -v g=$GRAENSE_TJEK '$1=="MAAL" && $2 ~ /_tjek$/ && $3+0 > g {f=1} END{exit f}' $UD/$1-$STEMPEL.txt \
+    || print "BEMÆRK TILLAEG_LANG_LAESNING: en af de to nye regler er over $GRAENSE_TJEK ms om at læse sin tabel. Ved 1000 ms bliver blokken afbrudt (SQLSTATE 57014) og rullet tilbage; så hjælper det ikke at prøve igen"
+}
 enhed() { laes verify$1 $T/enhed.sql "OK: $BLOK — " && print "OK verify: enheden $BLOK er grøn"; }
 svartid() {  # tillaeg-status: kontrolsummen på basens egne data, over grænsen er en bemærkning. De to andre: læserens svartid, kun tallet
   laes maal$1 $T/maal.sql 'OK maal: ' || return 1
@@ -303,13 +339,12 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet. Argumenterne k�
   trap "print -u2 'STOP TILLAEG_UDFALD_UKENDT: afbrudt under $navn. $UKENDT'; afbrudt 1" INT TERM HUP
   for (( n = 1; ; n++ )); do
     rc=0; t=$EPOCHREALTIME
-    "${P[@]}" -c 'BEGIN ISOLATION LEVEL READ COMMITTED' "${GRAENSER[@]}" "$@" -c "$MED_LAASE" > $ud.txt 2> $ud.fejl.txt || rc=$?
+    "${P[@]}" -c 'BEGIN ISOLATION LEVEL READ COMMITTED' "${NAVN[@]}" "${GRAENSER[@]}" "$@" -c "$MED_LAASE" > $ud.txt 2> $ud.fejl.txt || rc=$?
     # 55P03: låsen kom ikke i tide; 40P01: databasen afbrød os. Begge dele er rullet helt tilbage, når COMMIT ikke var nået.
     (( (rc == 1 || rc == 3) && n < FORSOEG )) && ! ved_commit $ud.txt && grep -qE 'ERROR: +(55P03|40P01):' $ud.fejl.txt || break
     sleep 1
   done
   print "ANTAL ${navn//-/_}_forsoeg $n"
-  faelder
   if (( rc )); then
     koder $ud.fejl.txt
     if tabt $rc $ud.fejl.txt; then
@@ -321,6 +356,8 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet. Argumenterne k�
     stop TILLAEG_RULLET_TILBAGE "$navn er IKKE gennemført; hele transaktionen er rullet tilbage, og intet er ændret (udskrift $ud.fejl.txt)"
   fi
   grep -qx 'tillaeg sidste linje' $ud.txt || stop TILLAEG_UDFALD_UKENDT "$navn nåede ikke sin sidste linje. $UKENDT"
+  # Herfra er ændringen gemt. En afbrydelse skal sige det, indtil tilstanden selv har sagt det (faelder i afsnit 4).
+  trap "print -u2 'STOP TILLAEG_AFBRUDT_EFTER: afbrudt, efter at $navn var gemt. $SE_EFTER'; afbrudt 1" INT TERM HUP
   tal $ud.txt
   print "MAAL ${navn//-/_}_hele_turen $(printf '%.0f' $(( (EPOCHREALTIME - t) * 1000 ))) ms"
 }
@@ -333,6 +370,7 @@ laeg_paa() {  # <navn>: før-kontrollen, og så blokken og verify-enheden i samm
     transaktion $1 -f $T/foer.sql
   fi
   grep -qF "OK: $BLOK — " $UD/$1-$STEMPEL.fejl.txt || stop TILLAEG_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
+  [[ $TILSTAND != generalproeve ]] || faelder
 }
 rul_tilbage() {  # <navn>: tilbagerulningen, og at blokken er væk, i én transaktion
   if [[ $BLOK == tillaeg-status ]]; then
@@ -351,6 +389,7 @@ rul_tilbage() {  # <navn>: tilbagerulningen, og at blokken er væk, i én transa
   med_laase fortryd $T/fortryd-ind.sql $T/fortryd-vaek.sql
   if [[ -n $DELT_FORTRYD ]]; then transaktion $1 -f $T/fortryd-1.sql; else transaktion $1; fi
   grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop TILLAEG_OK_MANGLER "blokken er der stadig efter $1"
+  [[ $TILSTAND != generalproeve ]] || faelder
 }
 
 # --- 3b. kun tillaeg-kerne --------------------------------------------------------------------------------------------------
@@ -371,7 +410,44 @@ ens() {  # <a> <b>: to udskrifter skal være ens; siger kun hvor mange linjer de
   return 1
 }
 PARITET=$REPO/tests/sql/inspect-catalog-parity.sql
-KATALOG_AENDRET=$UD/katalog-aendret-$BLOK-${SHA_BLOK[1,12]}.txt   # det, blokken ændrede på kopien, og som --efter kontrollerer i prod
+KATALOG_AENDRET=$UD/katalog-aendret-$BLOK-${SHA_BLOK[1,12]}.txt   # det, blokken ændrede på kopien, og som --efter kontrollerer i prod; kun fra en grøn generalprøve
+GP_AENDRET=$UD/gp-katalog-aendret-$STEMPEL.txt                    # det samme, mens generalprøven kører
+FORSLAG=$UD/gp-afvigelser-$STEMPEL.txt
+# Afvigelser mellem basen og schema.sql skal stå med en begrundelse i kendte-afvigelser.txt. En ny skrives som et forslag: navn, to summer og, for kataloget,
+# den tekniske beskrivelse; aldrig data. Et menneske skriver begrundelsen, og linjen bliver committet.
+afvigelse_foer() {  # generalprøven: før-kontrollen fandt en funktion eller tabel, der er anderledes
+  local x sum form='^(.+)=(-|[0-9a-f]{32}) \((.*)\)$'
+  while IFS= read -r x; do
+    [[ $x =~ $form ]] || continue
+    sum=$(awk -v n="'$match[1]'," 'index($0, n) && /^    \(.(erstattet|kaldt|tabel)., / {s=$NF; gsub(/[^0-9a-f]/, "", s); print s; exit}' $T/foer.sql)
+    print -r -- "# anderledes: $match[3]
+foer|$match[1]|$match[2]|${sum:--}|"
+  done < <(sed -nE 's/^.*ERROR: +55000: TK_FOER_TILSTAND: //p' $UD/gp-foer-$STEMPEL.fejl.txt | awk '{gsub(/\), /, ")\n"); print}') > $FORSLAG
+  [[ -s $FORSLAG ]] || { rm -f $FORSLAG; return 0; }
+  stop TILLAEG_GP_AFVIGELSE "$(grep -c '^foer|' $FORSLAG) ting, blokken bruger, er anderledes end i schema.sql og står ikke i tools/tillaeg-kerne-ddl/kendte-afvigelser.txt. Forslag til linjer: $FORSLAG (runbookens afsnit 5)"
+}
+afvigelse_katalog() {  # generalprøven, efter blokken: resten af kataloget
+  local l side art noegle
+  while IFS= read -r l; do
+    side=${l%%|*}; l=${l#*|}; art=${l%%|*}; l=${l#*|}; noegle=${l%%|*}; l=${l#*|}
+    print -rn -- "$l" > $T/afv
+    print -r -- "$art $noegle|$side|$(sha $T/afv | cut -c1-32)|${${l[1,400]}//|/ }"
+  done < <(LC_ALL=C comm -23 $T/p-efter $T/p-frisk | sed 's/^/1|/'; LC_ALL=C comm -13 $T/p-efter $T/p-frisk | sed 's/^/2|/') > $T/afv-alle
+  LC_ALL=C awk -F'|' '{k[$1]; s[$1, $2]=$3} END{for (x in k) print "katalog|" x "|" ((x, 1) in s ? s[x, 1] : "-") "|" ((x, 2) in s ? s[x, 2] : "-")}' $T/afv-alle | LC_ALL=C sort > $T/afv-nu
+  { grep '^katalog|' $T/kendte-afvigelser.txt || true; } | cut -d'|' -f1-4 | LC_ALL=C sort > $T/afv-kendt
+  LC_ALL=C comm -23 $T/afv-nu $T/afv-kendt > $T/afv-nye
+  l=$(LC_ALL=C comm -13 $T/afv-nu $T/afv-kendt | wc -l | tr -d ' ')
+  (( l == 0 )) || print "BEMÆRK TILLAEG_AFVIGELSE_VAEK: $l af linjerne i kendte-afvigelser.txt passer ikke længere på basen; fjern dem ved lejlighed"
+  if [[ -s $T/afv-nye ]]; then
+    while IFS= read -r l; do
+      noegle=${${l#katalog|}%%|*}
+      awk -F'|' -v k="$noegle" '$1==k {print "# " ($2==1 ? "i basen:      " : "i schema.sql: ") $4}' $T/afv-alle
+      print -r -- "$l|"
+    done < $T/afv-nye > $FORSLAG
+    stop TILLAEG_GP_AFVIGELSE "$(wc -l < $T/afv-nye | tr -d ' ') ting i kataloget er anderledes end i schema.sql og står ikke i tools/tillaeg-kerne-ddl/kendte-afvigelser.txt. Forslag til linjer: $FORSLAG (runbookens afsnit 5)"
+  fi
+  print "OK afvigelser: alle $(wc -l < $T/afv-nu | tr -d ' ') forskelle mellem basen og schema.sql er kendte og begrundede"
+}
 kopi_foer() {  # generalprøven, før blokken
   paa_kopien gp-visning $T/kopi-visning.sql 'OK visning: ' \
     || stop TILLAEG_GP_VISNING "visningscachen er ikke det, basen selv regner ud, så et tillæg kan blive afvist på noget, det ikke har del i. Ret den, før blokken lægges på (runbookens afsnit 5)"
@@ -384,19 +460,21 @@ kopi_efter() {  # generalprøven, lige efter blokken
   katalog $T/katalog.sql $T/k-efter && katalog $PARITET $T/p-efter || stop TILLAEG_GP "kataloget kunne ikke læses"
   laes gp-efter $T/efter-tillaeg-kerne.sql 'OK efter_kerne: ' || stop TILLAEG_EFTER "opsætningen kan ikke læses for alle importer på kopien"
   # Kataloget, som det skal være: en frisk base af dette checkouts schema.sql og db-rls.sql.
+  GPFRISK=$frisk
   createdb $frisk 2> $UD/gp-frisk-$STEMPEL.fejl.txt || stop TILLAEG_GP_FRISK "kan ikke oprette en frisk base"
   for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do
     "${P[@]}" -d $frisk -f $REPO/$f > /dev/null 2>> $UD/gp-frisk-$STEMPEL.fejl.txt || { dropdb $frisk; stop TILLAEG_GP_FRISK "den friske base kunne ikke bygges (udskrift $UD/gp-frisk-$STEMPEL.fejl.txt)"; }
   done
   katalog $PARITET $T/p-frisk $frisk || { dropdb $frisk; stop TILLAEG_GP_FRISK "den friske base har intet katalog"; }
-  dropdb $frisk
-  { LC_ALL=C comm -13 $T/p-foer $T/p-efter | sed 's/^/+/'; LC_ALL=C comm -23 $T/p-foer $T/p-efter | sed 's/^/-/'; } > $KATALOG_AENDRET
-  a=$(sed -n 's/^+//p' $KATALOG_AENDRET | LC_ALL=C sort | LC_ALL=C comm -23 - $T/p-frisk | wc -l | tr -d ' ')
-  b=$(sed -n 's/^-//p' $KATALOG_AENDRET | LC_ALL=C sort | LC_ALL=C comm -12 - $T/p-frisk | wc -l | tr -d ' ')
-  print "ANTAL katalog_aendret $(wc -l < $KATALOG_AENDRET | tr -d ' ')"
+  dropdb $frisk && GPFRISK=''
+  { LC_ALL=C comm -13 $T/p-foer $T/p-efter | sed 's/^/+/'; LC_ALL=C comm -23 $T/p-foer $T/p-efter | sed 's/^/-/'; } > $GP_AENDRET
+  a=$(sed -n 's/^+//p' $GP_AENDRET | LC_ALL=C sort | LC_ALL=C comm -23 - $T/p-frisk | wc -l | tr -d ' ')
+  b=$(sed -n 's/^-//p' $GP_AENDRET | LC_ALL=C sort | LC_ALL=C comm -12 - $T/p-frisk | wc -l | tr -d ' ')
+  print "ANTAL katalog_aendret $(wc -l < $GP_AENDRET | tr -d ' ')"
   print "ANTAL katalog_oevrige_forskelle_fra_schema $(LC_ALL=C comm -3 $T/p-efter $T/p-frisk | wc -l | tr -d ' ')"
   (( a == 0 && b == 0 )) || stop TILLAEG_GP_KATALOG "det, blokken lagde på, er ikke det, schema.sql og db-rls.sql siger ($a linjer for meget, $b, der skulle være væk)"
   print "OK katalog: alt, blokken ændrede, er som i en frisk base af schema.sql og db-rls.sql"
+  afvigelse_katalog
   laes gp-gaest-efter $T/gaest-tillaeg-kerne.sql 'OK gaest: ' || stop TILLAEG_GAEST "gæst eller medlem kan mere, end de må, på kopien"
   ens $UD/gp-gaest-foer-$STEMPEL.txt $UD/gp-gaest-efter-$STEMPEL.txt || stop TILLAEG_GAEST "gæst eller medlem ser noget andet efter blokken end før den"
   paa_kopien gp-fortryd-import-efter $T/kopi-fortryd.sql 'OK fortryd_import: ' || stop TILLAEG_GP_FORTRYD_IMPORT "fortrydelserne kunne ikke beregnes efter blokken"
@@ -424,19 +502,52 @@ efter_kerne() {  # --efter
   print "OK katalog: det, blokken ændrede på kopien, er også ændret i $MILJOE"
 }
 
+# Antal rækker i hver tabel i public og private. De to første linjer er dem, --foer sammenligner med.
+raekketal() {
+  "${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -c "SELECT 'ANTAL change_set ' || count(*) FROM public.change_set" -c "SELECT 'ANTAL change_event ' || count(*) FROM public.change_event" \
+    -c "SELECT 'ANTAL raekker_' || n.nspname || '.' || c.relname || ' ' || (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('public', 'private') AND c.relkind = 'r' ORDER BY n.nspname COLLATE \"C\", c.relname COLLATE \"C\""
+}
+# pg_restore nævner kun postens nummer; skemaet står i dumpets indholdsfortegnelse. En fejl er kun i orden, når posten hører til Supabases egne skemaer.
+restore_hel() {  # <dump> <fejltekst>
+  local uden
+  ! grep -q 'COPY failed' $2 || { print -u2 "FEJL TILLAEG_GP_COPY: en tabels rækker kom ikke med: $(sed -nE 's/^.*COPY failed for table "([A-Za-z0-9_]+)".*$/\1/p' $2 | sort -u | paste -sd' ' -)"; return 1; }
+  uden=$(awk '/^pg_restore: from TOC entry / {exit} /^pg_restore: error:/ {n++} END{print n+0}' $2)
+  (( uden == 0 )) || { print -u2 "FEJL TILLAEG_GP_RESTORE_POST: $uden fejl uden for dumpets poster"; return 1; }
+  pg_restore -l $1 > $T/poster || return 1
+  awk -v ok="$SUPABASE_SKEMAER" 'BEGIN {split(ok, s, " "); for (i in s) mit[s[i]] = 1}
+    function del(  i) {  # nummer; oid oid TYPE [ORD …] skema navn … ejer
+      type = ""; for (i = 4; i <= NF && $i ~ /^[A-Z]+$/; i++) type = type (type == "" ? "" : " ") $i
+      skema = $i; navn = $(i + 1); if (navn ~ /^[A-Z]+$/ && i + 2 <= NF) navn = navn " " $(i + 2); ejer = $NF }
+    FNR == NR {if ($1 ~ /^[0-9]+;$/) post[$1] = $0; next}
+    /^pg_restore: from TOC entry [0-9]+;/ {
+      nr = $5; if (nr in set) next; set[nr] = 1
+      if (!(nr in post)) {print "ukendt post " nr; next}
+      $0 = post[nr]; del()
+      if (skema in mit) next
+      if (skema == "-" && type ~ /^(EXTENSION|EVENT TRIGGER|PUBLICATION)$/) next
+      if (skema == "-" && type == "SCHEMA" && navn in mit) next
+      if (skema == "-" && type ~ /^(COMMENT|ACL)$/) {split(navn, d, " "); if (d[1] == "EXTENSION" || d[1] == "EVENT" || (d[1] == "SCHEMA" && d[2] in mit)) next}
+      if (type == "DEFAULT ACL" && ejer == "supabase_admin") next
+      print type " " skema " " navn }' $T/poster $2 > $T/poster-fejl
+  [[ ! -s $T/poster-fejl ]] || { sed 's/[^A-Za-z0-9_., ()-]/?/g; s/^/FEJL TILLAEG_GP_RESTORE_POST: /' $T/poster-fejl | head -20 >&2; return 1; }
+}
+
 # --- 4. tilstandene ------------------------------------------------------------------------------------------------------
 case $TILSTAND in
   foer)
     laes foer $T/foer.sql 'OK foer: ' || stop TILLAEG_FOER "før-kontrollen er ikke grøn; intet er ændret (udskrift $UD/foer-$STEMPEL.fejl.txt)"
+    laesetid foer
     a=($UD/$PRAEFIKS-*-foer-$BLOK.dump.antal(NOn))
     if (( ! $#a )) || [[ ! -f ${a[1]%.antal} ]]; then print "BEMÆRK TILLAEG_INGEN_BACKUP: der er ingen backup fra --backup; tag en, før blokken lægges på"
-    elif cmp -s $a[1] <(grep '^ANTAL change_' $UD/foer-$STEMPEL.txt); then print "OK backup_passer: der er ikke gemt noget siden ${${a[1]:t}%.antal}"
+    elif cmp -s <(grep '^ANTAL change_' $a[1]) <(grep '^ANTAL change_' $UD/foer-$STEMPEL.txt); then print "OK backup_passer: der er ikke gemt noget siden ${${a[1]:t}%.antal}"
     else print "BEMÆRK TILLAEG_NYE_DATA: der er gemt noget siden ${${a[1]:t}%.antal}; tag en ny backup, før blokken lægges på"; fi
     ;;
 
   deploy)
     laeg_paa udrulning
     print "OK udrulning: blokken $BLOK er i $MILJOE, og verify-enheden er grøn. Næste:"
+    faelder
     print -r -- "$KALD --efter"
     ;;
 
@@ -450,6 +561,7 @@ case $TILSTAND in
   fortryd)
     rul_tilbage fortryd-ddl
     print "OK fortryd-ddl: $FJERNET er fjernet i $MILJOE"
+    faelder
     ;;
 
   backup)
@@ -457,11 +569,12 @@ case $TILSTAND in
     dump_major=$(pg_dump --version | awk '{split($3, v, "."); print v[1]}')
     (( dump_major >= SRV_MAJOR )) || stop TILLAEG_BACKUP "pg_dump er version $dump_major, serveren $SRV_MAJOR — installér PostgreSQL $SRV_MAJOR's klient"
     [[ $MILJOE != prod || "${PGPORT:-5432}" == 5432 ]] || stop TILLAEG_BACKUP "backup kræver Supabases session pooler (port 5432)"
-    antal=$("${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -c "SELECT 'ANTAL change_set ' || count(*) FROM public.change_set" \
-      -c "SELECT 'ANTAL change_event ' || count(*) FROM public.change_event" 2> $UD/backup-$STEMPEL.fejl.txt) || stop TILLAEG_BACKUP "kan ikke tælle ændringssæt; der er ingen backup (udskrift $UD/backup-$STEMPEL.fejl.txt)"
+    antal=$(raekketal 2> $UD/backup-$STEMPEL.fejl.txt) || stop TILLAEG_BACKUP "kan ikke tælle rækkerne; der er ingen backup (udskrift $UD/backup-$STEMPEL.fejl.txt)"
     HALV=$f
     pg_dump -Fc -f "$f" 2>> $UD/backup-$STEMPEL.fejl.txt || stop TILLAEG_BACKUP "pg_dump fejlede; der er ingen backup (udskrift $UD/backup-$STEMPEL.fejl.txt)"
     pg_restore -l "$f" > /dev/null 2>> $UD/backup-$STEMPEL.fejl.txt || stop TILLAEG_BACKUP "dumpet kan ikke læses igen; brug det ikke"
+    # Tallene skal være dumpets: er der gemt noget imens, passer de måske ikke, og så ville generalprøven stoppe på det.
+    [[ "$(raekketal 2>> $UD/backup-$STEMPEL.fejl.txt)" == "$antal" ]] || stop TILLAEG_BACKUP "der blev gemt noget i basen, mens dumpet blev taget; tag et nyt"
     HALV=''
     chmod 600 "$f"
     print -r -- "$antal" > $f.antal
@@ -479,6 +592,9 @@ case $TILSTAND in
     pg_restore -l "$DUMP" > /dev/null 2> $UD/gp-dump-$STEMPEL.fejl.txt || stop TILLAEG_GP_DUMP "filen kan ikke læses som et dump (pg_dump -Fc)"
     [[ "$("${P[@]}" -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'postgres')")" == 4 ]] \
       || stop TILLAEG_GP_ROLLER "rollerne anon, authenticated, service_role og postgres skal findes lokalt (runbookens afsnit »Hvis noget går galt«)"
+    # Tallene fra --backup er det eneste, der kan vise, at alle rækker kom med.
+    [[ -s $DUMP.antal ]] && grep -q '^ANTAL raekker_' $DUMP.antal || stop TILLAEG_GP_ANTAL "ved siden af dumpet mangler $DUMP.antal med antallet af rækker i hver tabel; tag et nyt dump med --backup"
+    rm -f $KATALOG_AENDRET
     fri=$(df -m "$("${P[@]}" -c 'SHOW data_directory')" | awk 'NR==2 {print $4}')
     print "ANTAL fri_disk_mb $fri"
     (( fri >= FRI_MB )) || stop TILLAEG_GP_PLADS "generalprøven kræver mindst $FRI_MB MB fri disk; intet kørt"
@@ -496,20 +612,28 @@ case $TILSTAND in
     [[ "$("${P[@]}" -c "SELECT current_setting('log_min_messages') || current_setting('log_min_error_statement') || current_setting('log_statement')")" == panicpanicnone ]] \
       || stop TILLAEG_GP_LOG "logningen kunne ikke slås fra på kopien"
 
-    # Et Supabase-dump giver fejl i Supabases egne skemaer, og pg_restore slutter da med en fejlkode. Det er kun en fejl, når
-    # den rører public eller private.
+    # Et Supabase-dump giver fejl i Supabases egne skemaer, og pg_restore slutter da med en fejlkode. Alt andet end dem er en fejl, og hver tabel i public og
+    # private skal have lige så mange rækker som i basen, dumpet er taget af.
     f=$UD/gp-restore-$STEMPEL.fejl.txt
     rc=0
-    LC_ALL=C pg_restore --no-owner -d $navn "$DUMP" > /dev/null 2> $f || rc=$?
+    # Kun med --verbose nævner pg_restore den post, en fejl hører til.
+    LC_ALL=C pg_restore --verbose --no-owner -d $navn "$DUMP" > /dev/null 2> $f || rc=$?
     (( rc == 0 )) || { (( rc == 1 )) && grep -q '^pg_restore: warning: errors ignored on restore: ' $f; } \
       || stop TILLAEG_GP_RESTORE "kopien er ikke hel: pg_restore nåede ikke til ende, exit $rc (udskrift $f)"
     print "ANTAL restore_fejl $(grep -c '^pg_restore: error:' $f || true)"
-    ! grep -qE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' $f || stop TILLAEG_GP_RESTORE "kopien er ikke hel: en fejl rører public eller private (udskrift $f)"
+    restore_hel $DUMP $f || stop TILLAEG_GP_RESTORE "kopien er ikke hel (udskrift $f)"
+    raekketal > $T/antal 2>> $f || stop TILLAEG_GP_ANTAL "rækkerne på kopien kunne ikke tælles"
+    if ! cmp -s $T/antal $DUMP.antal; then
+      { LC_ALL=C diff $DUMP.antal $T/antal || true; } | sed -nE 's/^< ANTAL ([A-Za-z0-9_.]+ [0-9]+)$/FEJL TILLAEG_GP_ANTAL: i dumpet \1/p; s/^> ANTAL ([A-Za-z0-9_.]+ [0-9]+)$/FEJL TILLAEG_GP_ANTAL: på kopien \1/p' | head -40 >&2
+      stop TILLAEG_GP_ANTAL "kopien har ikke lige så mange rækker som dumpet, så den er ikke hel"
+    fi
+    print "OK raekketal: alle $(grep -c '^ANTAL raekker_' $T/antal) tabeller har lige så mange rækker på kopien som i dumpet"
     # Uden statistik kan planerne på en frisk kopi blive langt langsommere end i prod.
     "${P[@]}" -c 'ANALYZE' > /dev/null 2> $UD/gp-analyze-$STEMPEL.fejl.txt || stop TILLAEG_GP_RESTORE "ANALYZE på kopien fejlede (udskrift $UD/gp-analyze-$STEMPEL.fejl.txt)"
     print "OK kopi: $navn er indlæst, og Postgres-loggen er slået fra på den"
 
-    laes gp-foer $T/foer.sql 'OK foer: ' || stop TILLAEG_FOER "kopien står ikke, som blokken forventer (udskrift $UD/gp-foer-$STEMPEL.fejl.txt)"
+    laes gp-foer $T/foer.sql 'OK foer: ' || { afvigelse_foer; false; } || stop TILLAEG_FOER "kopien står ikke, som blokken forventer (udskrift $UD/gp-foer-$STEMPEL.fejl.txt)"
+    laesetid gp-foer
     [[ $BLOK != tillaeg-kerne ]] || kopi_foer
     if [[ $BLOK != tillaeg-status ]]; then
       svartid -gp-foer || stop TILLAEG_GP "målingen svarede ikke på kopien før blokken, eller den var tom (udskrift $UD/maal-gp-foer-$STEMPEL.fejl.txt)"
@@ -540,6 +664,7 @@ case $TILSTAND in
     [[ -z $langsom ]] || print -u2 "STOP TILLAEG_SVARTID: public_person_facts er over $GRAENSE_SVARTID % langsommere: $langsom. Er maskinen belastet, så kør generalprøven igen, når den er i ro"
     [[ -z $laase$laas$langsom ]] || exit 1
     GP_OK=1
+    [[ $BLOK != tillaeg-kerne ]] || mv -f $GP_AENDRET $KATALOG_AENDRET
     print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_LAAS ms om $([[ -n $DELT_BLOK ]] && print 'den låsende del' || print 'det hele') $LAASER"
     ;;
 esac

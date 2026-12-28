@@ -16763,7 +16763,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
     ('private.import_fortryd_personer(text,jsonb)','6b9b1c4d6934e74a7f4b3c4732cbd9d3','search_path=pg_catalog, public, private',false),
-    ('private.begin_import_kerne(uuid,uuid,text,text,boolean)',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '738fc12d7ed682d8bbb4180b344f207c' ELSE '31120acbb661252df762c67e48cc78b7' END,'search_path=pg_catalog, public, private',false),
+    ('private.begin_import_kerne(uuid,uuid,text,text,boolean)',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5d0986960f51d34c9e0e5877220b99a5' ELSE '31120acbb661252df762c67e48cc78b7' END,'search_path=pg_catalog, public, private',false),
     ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','aaf728dc7277a16a10853b8b5018ae68','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','3f98a9580fe40e98b880c85bf96f835b','search_path=pg_catalog, private',true),
     ('private.import_vielser_er_familie(uuid,uuid)','1a8816bc249cfda3efede2c9b19ee458','search_path=pg_catalog, private',false),

@@ -57,8 +57,25 @@ Bagefter:
 | `TILLAEG_STATUS_FOER_FORGAENGER` | Blokken `vielse-tekst` er ikke i databasen. Intet er ændret | Læg den på først ([runbook](2026-12-26-vielse-tekst-ddl.md)) |
 | `TILLAEG_STATUS_FOER_FINDES` | Funktionerne ligger der allerede | Kør `--efter` |
 | `TILLAEG_STATUS_FOER_AFVIGER` | Databasen er ændret, siden blokken blev prøvet. Intet er ændret | Stop, og vis linjerne |
-| `TILLAEG_RULLET_TILBAGE` | Hele transaktionen er rullet tilbage; linjen `FEJL` ovenover siger hvorfor | Ved `SQLSTATE 55P03` (låsen kom ikke efter 10 forsøg) eller `57014` (en sætning tog over sin grænse): intet er ændret; vent et minut, og kør igen. Ellers stop, og vis linjerne |
+| `TILLAEG_RULLET_TILBAGE` | Hele transaktionen er rullet tilbage; linjen `FEJL` ovenover siger hvorfor | Ved `SQLSTATE 55P03` (låsen kom ikke efter 10 forsøg): vent et minut, og kør igen. Ved `57014` (en sætning tog over sin grænse på 1 sekund): vent, til basen er i ro, og prøv **én** gang til. **Kommer 57014 igen, så stop:** det er mængden af data, der er for stor til grænsen, og hvert nyt forsøg låser tabellerne et sekund for ingenting. Vis linjerne. Ellers stop, og vis linjerne |
 | `TILLAEG_UDFALD_UKENDT` | Forbindelsen røg, eller fejlen kom under eller efter COMMIT, så ændringen kan være gennemført | Kør `--foer`. `OK foer`: intet er lagt på. `TILLAEG_STATUS_FOER_FINDES`: den er lagt på (ved en udrulning: kør `--efter`; ved en tilbagerulning: kør den igen) |
+| `TILLAEG_AFBRUDT_EFTER` | Scriptet blev afbrudt, **efter** at ændringen var gemt; linjen siger, om blokken er lagt på eller fjernet | Kør den ikke igen. Efter en udrulning: kør `--efter`. Efter en tilbagerulning: kør `--foer` |
+| `TILLAEG_STADIG_I_GANG` | En tidligere kørsel af scriptet arbejder stadig i databasen, selv om din egen forbindelse er væk. Så længe kan `--foer` ikke sige, om blokken er lagt på. Intet er ændret | Vent et par minutter, og kør `--foer`. Bliver det ved i over 10 minutter, så stop, og vis linjen; afbryd ikke noget i databasen selv |
+| `TILLAEG_FOER` | Før-kontrollen er ikke grøn; linjen `FEJL` ovenover siger hvorfor. Intet er ændret | Slå koden i `FEJL`-linjen op |
+| `TILLAEG_EFTER`, `TILLAEG_MAAL`, `TILLAEG_MAAL_TOM` | Efterkontrollen er ikke grøn, eller målingen af personsiderne svarede ikke eller målte på ingen rækker | Stop, og vis linjerne. Rul ikke tilbage uden at spørge |
+| `TILLAEG_OK_MANGLER` | Kørslen gik igennem, men den linje, der skal bevise det, mangler | Kør den ikke igen. Kør `--efter`, og vis linjerne |
+| `TILLAEG_FORBINDELSE` | Scriptet kan ikke forbinde, `psql` er for gammel, eller `~/.Renviron` peger ikke på prod. Intet er ændret | Se efter netforbindelsen, og om `psql --version` er mindst 15. Kør igen |
+| `TILLAEG_IKKE_LOKAL` | Generalprøven må kun køre mod en lokal PostgreSQL, og noget i terminalen peger et andet sted hen. Intet er kørt | Åbn en ny terminal, og kør igen |
+| `TILLAEG_IKKE_READ_ONLY` | En kontrol, der kun må læse, kørte ikke skrivebeskyttet | Stop, og vis linjen |
+| `TILLAEG_CHECKOUT` | Scriptet er flyttet ud af repoet. Intet er kørt | Kør det fra roden af et helt checkout |
+| `TILLAEG_BACKUP` | Der er ingen brugbar backup; linjen siger hvorfor. Blev der gemt noget imens, er dumpet kasseret | Kør `--backup` igen, når ingen redigerer. En fil, der ender på `.ufuldstaendig`, skal slettes |
+| `TILLAEG_INGEN_BACKUP`, `TILLAEG_NYE_DATA` (kun en bemærkning) | Der er ingen backup, eller der er gemt noget siden den | Begynd forfra ved backuppen |
+| `TILLAEG_LANGSOM` (kun en bemærkning) | Kontrolsummen over 400 personer tog over 2 sekunder | Blokken må blive. Sig det til den, der bygger videre |
+| `TILLAEG_GP_DUMP`, `TILLAEG_GP_PLADS`, `TILLAEG_GP_KOPI`, `TILLAEG_GP_LOG` | Generalprøven kom ikke i gang: dumpet kan ikke læses eller ligger i repoet, disken er for fuld, eller kopien kunne ikke oprettes. Prod er ikke rørt | Ret det, linjen nævner, slet kopien, og kør generalprøven igen |
+| `TILLAEG_GP_COPY`, `TILLAEG_GP_RESTORE_POST`, `TILLAEG_GP_RESTORE` | Kopien er ikke hel: rækkerne i en tabel, eller noget uden for Supabases egne skemaer, kom ikke med. Så kan resten af prøven være grøn uden at have set det, den skal. Prod er ikke rørt | Udrul ikke. Fejlfilen står i linjen (den kan rumme oplysninger om nulevende: del den ikke). Tag et nyt dump. Sker det igen, så stop, og find årsagen |
+| `TILLAEG_GP_ANTAL` | Kopien har et andet antal rækker end basen, dumpet er taget af; linjerne siger i hvilke tabeller. Eller filen `<dump>.antal` mangler | Som ovenfor. Mangler filen, så tag et nyt dump med `--backup` |
+| `TILLAEG_GP` | Et trin på kopien svarede ikke; linjen siger hvilket. Prod er ikke rørt | Udrul ikke. Kør én gang til på et nyt dump; sker det igen, så stop |
+| `TILLAEG_SVARTID` | Personsiderne blev over 10 % langsommere på kopien | Er maskinen belastet, så kør generalprøven igen, når den er i ro. Ellers udrul ikke |
 | `TILLAEG_GP_ROLLER` | Den lokale PostgreSQL mangler en af rollerne `anon`, `authenticated`, `service_role` og `postgres`. Prod er ikke rørt | Opret den, der mangler, med `createuser --no-login <navn>`, og kør generalprøven igen |
 | `TILLAEG_SHA`, `TILLAEG_UDTRAEK` | Filerne er ikke dem, der blev godkendt. Intet er kørt | Stop |
 | `TILLAEG_STATUS_FORTRYD_KERNE` | Kernen (opgave 5b) er lagt på og bruger funktionen. Intet er ændret | Rul blokken `tillaeg-kerne` tilbage først |
@@ -209,6 +226,26 @@ zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-kerne --efter              # 7
 Kun nr. 6 ændrer noget i prod. Uden et flag skrives der aldrig. Er der gemt noget siden backuppen, siger nr. 5 `BEMÆRK TILLAEG_NYE_DATA`: begynd
 forfra ved nr. 2.
 
+**Fejlfiler og kopier.** Alt, scriptet skriver, ligger i `~/.private/tillaeg-kerne/`, som kun du kan læse. En fejltekst fra databasen kan citere en række om en
+nulevende. Efter en grøn generalprøve sletter scriptet selv sine fejlfiler. Efter en rød nævner det dem i en `HUSK`-linje: slet dem sammen med kopien og dumpet,
+når årsagen er fundet. Blev den afbrudt, kan hjælpebasen `<kopi>_frisk` også ligge der; så står den i en `HUSK`-linje for sig.
+
+**`MAAL reimport_event_tjek` og `MAAL creation_import_disposition_tjek`** i `--foer` er tiden, det tager at læse de to tabeller med de nye regler. Så længe er de helt
+låst, når blokken lægges på, og grænsen er 1 sekund. Over 500 ms skriver scriptet `BEMÆRK TILLAEG_LANG_LAESNING`: læg så ikke blokken på, før du har talt med den,
+der byggede den, for den bliver sandsynligvis afbrudt (57014).
+
+### Første generalprøve på en rigtig kopi: de øvrige afvigelser
+
+Prod er ikke tegn for tegn som `schema.sql`. De forskelle, der er set på og er i orden, står med en begrundelse i
+`tools/tillaeg-kerne-ddl/kendte-afvigelser.txt`; i dag kun de 22, prøvebasen har. En ny stopper med `TILLAEG_GP_AFVIGELSE`. **Regn med, at den første
+generalprøve på en rigtig kopi stopper her**, måske to gange: først på det, blokken bruger (linjer med `foer`), så på resten af kataloget (`katalog`). Gør sådan:
+
+1. Åbn forslaget (filnavnet står i `STOP`-linjen). Det rummer navne på funktioner og tabeller, summer og tekniske beskrivelser, ingen data.
+2. Find ud af for hver linje, hvorfor prod er anderledes, og om blokken stadig virker med det. En linje med `foer` er alvorligst: godkendes den, siger både `--foer` og
+   udrulningen ja til den. Skriv begrundelsen efter den sidste `|`. Kan du ikke begrunde den, så stop.
+3. Læg linjerne ind i `kendte-afvigelser.txt`, kør `python3 tools/tillaeg-kerne-ddl/synk.py`, commit, og få projektejerens ja til det **nye** commit.
+4. Tag generalprøven forfra. Siger den `BEMÆRK TILLAEG_AFVIGELSE_VAEK`, passer en gammel linje ikke længere; den kan fjernes ved lejlighed.
+
 ### Hvad generalprøven viser
 
 Den tager længere tid end ved de to første blokke, for den fortryder hver udgivet bog helt på kopien, både før og efter blokken. Se efter disse linjer:
@@ -218,7 +255,9 @@ Den tager længere tid end ved de to første blokke, for den fortryder hver udgi
 | `ANTAL visning_afviger 0` | De gemte navne og leveår er dem, databasen selv regner ud |
 | `OK efter_kerne` | Opsætningen (`private.import_tillaeg_config`) kan læses for alle importer |
 | `OK katalog` | Alt, blokken lagde på, er som i en ny base af `schema.sql` og `db-rls.sql` |
-| `ANTAL katalog_oevrige_forskelle_fra_schema` | Forskelle fra `schema.sql`, der var i forvejen; ikke blokkens. På prøvebasen er tallet 44: 20 gamle skrivefunktioner, som er lukket i prod, og to triggere, der skrives med andre parenteser efter en genindlæsning (hver tæller to linjer). Er det meget større, så spørg hvorfor |
+| `ANTAL katalog_oevrige_forskelle_fra_schema` | Forskelle fra `schema.sql`, der var i forvejen; ikke blokkens. På prøvebasen er tallet 44: 20 gamle skrivefunktioner, som er lukket i prod, og to triggere, der skrives med andre parenteser efter en genindlæsning (hver tæller to linjer). Hver af dem skal stå i `kendte-afvigelser.txt` |
+| `OK raekketal` | Hver tabel har lige så mange rækker på kopien som i dumpet |
+| `OK afvigelser` | Alle forskelle mellem basen og `schema.sql` er kendte og begrundede |
 | `OK gaest` | Gæst og medlem ser det samme som før og kan ikke kalde noget nyt |
 | `OK fortryd_ens` | Hver udgivet bog kan skjules og fortrydes med præcis samme resultat som før blokken |
 | `BEMÆRK TILLAEG_INGEN_FORTRYDELIG` | Ingen bog kunne fortrydes på kopien, heller ikke **før** blokken, fordi de 14 dage er gået, eller nogen har rettet i bogens personer. Så er kun beregningen sammenlignet. Sig det til projektejeren |
@@ -250,6 +289,9 @@ Koderne i afsnit 2 om kopi, forbindelse, SHA og udfald gælder også her. Desude
 | `TK_FOER_FINDES` | Blokken, eller en del af den, ligger der allerede | Kør `--efter` |
 | `TK_FOER_AFVIGER` | En funktion, blokken erstatter, er ikke den, blokken er bygget på; linjen siger hvilken. Intet er ændret | En anden ændring er kommet i prod. Stop, og følg [afsnit 6](#6-når-udgangspunktet-skifter) |
 | `TK_FOER_REGEL` | En af de to tabelregler, blokken udvider, er ændret. Intet er ændret | Som ovenfor |
+| `TK_FOER_TILSTAND` | En funktion eller tabel, blokken bruger, er ikke, som `PROD_SQL` giver den. I parentes står hvad: krop, egenskaber, adgang, kommentar/samme_navn, kolonner, regler eller triggere (også slået fra). Intet er ændret | I generalprøven: se `TILLAEG_GP_AFVIGELSE`. Kun i prod, og ikke på kopien: noget er ændret siden dumpet. Stop, og find ud af hvad |
+| `TILLAEG_GP_AFVIGELSE` | Basen er anderledes end `schema.sql` på en måde, ingen har set på | Se »Første generalprøve på en rigtig kopi« ovenfor |
+| `TK_FOER_RAEKKER` | En række i en af importens tabeller overholder ikke den nye tabelregel. Intet er ændret | Stop, og vis linjen |
 | `TK_FOER_SKJULT` | En udgivet bog er skjult. Intet er ændret | Se »En skjult bog« nedenfor |
 | `TK_FOER_PROFIL` | En import peger på en opsætning, der ikke findes. Blokken ville gøre den import umulig at skjule og fortryde. Intet er ændret | Stop, og vis linjen |
 | `TILLAEG_GP_VISNING` (`TK_GP_VISNING: <antal>`) | Så mange personer har et gemt navn eller leveår, der ikke er det, databasen selv regner ud. Et tillæg, der rører en af dem, ville blive afvist med `TILLAEG_VISNING_AENDRET`. Prod er ikke rørt | Find personerne på kopien, og find årsagen. Rettelsen er `public.regen_person_visning(<id>)` for netop dem i prod; det er en ændring af data og kræver projektejerens særskilte ja. Tag så en ny kopi, og begynd forfra |
@@ -259,10 +301,13 @@ Koderne i afsnit 2 om kopi, forbindelse, SHA og udfald gælder også her. Desude
 | `TILLAEG_GAEST` med `TK_GAEST_ADGANG` | Gæst eller medlem kan kalde eller læse noget nyt | Rul blokken tilbage med det samme |
 | `TILLAEG_GAEST` med `TK_GAEST_TOM` | Gæsten ser slet ingen personer. Kopien er tom eller ikke hel | Tag en ny backup. I prod: stop, og se efter, om hjemmesiden virker |
 | `TILLAEG_GP_KATALOG`, `TILLAEG_KATALOG` | Kataloget er ikke, som det skal være efter blokken | Udrul ikke. I prod: stop, og vis linjerne; noget andet kan være ændret imens |
+| `TILLAEG_KATALOG_TOM`, `TILLAEG_GP_FRISK` | Kataloget kunne ikke læses, eller den friske base af `schema.sql` kunne ikke bygges, så der er intet at sammenligne med. Prod er ikke rørt | Er checkoutet helt? Slet kopien og `<kopi>_frisk`, og kør generalprøven igen |
+| `TILLAEG_INTET_KATALOG` (kun en bemærkning) | Der er ingen **grøn** generalprøve af præcis denne blok på maskinen, så `--efter` kunne ikke sammenligne kataloget | Var generalprøven grøn på en anden maskine, er det ventet. Ellers sig det til projektejeren |
+| `TK_GP_IKKE_KOPI`, `TK_GP_REDAKTOER` | En kontrolfil er kørt mod andet end generalprøvens kopi, eller kopien har ingen redaktør at fortryde som | Kør kun filerne gennem `--generalproeve`. Mangler redaktøren, er kopien ikke hel: tag et nyt dump |
 | `TILLAEG_GP_FORTRYD_IMPORT` | En udgivet bog kan ikke fortrydes på samme måde efter blokken som før, eller beregningen fejlede | Udrul ikke. Udskriftens navn står i linjen; den rummer kun id'er, tabelnavne og antal. Find årsagen, og læg den frem for projektejeren |
 | `TILLAEG_GP_RUNDTUR` | Tilbagerulningen gav ikke det gamle katalog | Udrul ikke: så er der ingen vej tilbage |
 | `TILLAEG_LAASE`, `TILLAEG_LAAS_LANG` | Blokken låste en tabel, den ikke må, eller holdt låsene over 1 sekund | Er maskinen belastet, så kør generalprøven igen, når den er i ro. Ellers udrul ikke |
-| `TILLAEG_UDFALD_UKENDT` | Se afsnit 2 | Kør `--foer`: `OK foer` betyder, at intet er lagt på; `TK_FOER_FINDES`, at den er |
+| `TILLAEG_UDFALD_UKENDT` | Se afsnit 2 | Kør `--foer`: `OK foer` betyder, at intet er lagt på; `TK_FOER_FINDES`, at den er. `TILLAEG_STADIG_I_GANG`: vent; udfaldet er ikke afgjort endnu |
 
 ### En skjult bog
 
@@ -297,21 +342,33 @@ profil til et tillæg, før I er sikre på, at blokken skal blive.** Den nægter
 ## 6. Når udgangspunktet skifter
 
 Blokken er bygget mod det SQL, der var i prod, da den blev skrevet. Hver gang en anden databaseændring kommer i prod først (993 er i prod og taget med; 990 og 991 er på vej), skal
-udgangspunktet flyttes. Ellers stopper `--foer` med `TK_FOER_AFVIGER`, eller tilbagerulningen ville sætte forældede funktioner ind. Prøver og scripts skal ikke
+udgangspunktet flyttes. Ellers stopper `--foer` med `TK_FOER_AFVIGER` eller `TK_FOER_TILSTAND`, eller tilbagerulningen ville sætte forældede funktioner ind. Prøver og scripts skal ikke
 skrives om. Gør det på PR'ens gren, i denne rækkefølge:
 
 1. **Flet main ind** (`git merge origin/main`). Blokken `tillaeg-kerne` og dens verify-enhed skal stadig stå **sidst** i `db-migrations.sql` og `db-verify.sql`.
 2. **Løs funktioner, begge har ændret, i hånden**, både i `schema.sql` og i blokken; de to skal være ens. Kendt: `private.check_import_regel` ændres af både 991 og denne
    blok. Tag begge regler med, og prøv dem begge. Funktioner, som en anden blok har ændret, og som denne også erstatter, skal bygge på den **nye** krop.
 3. **Ret `tools/tillaeg-kerne-ddl/udgangspunkt.sh`:** `PROD_SQL` til main-commit'et med det SQL, der nu er i prod (hele id'et på én linje; CI henter det), en ny linje
-   **øverst** i `TIDLIGERE` for hver ny blok, og `BOG_COMMIT`, hvis bøgerne er ført ind med et nyere commit. Ret kun `FORGAENGERE`, hvis denne blok bruger noget fra den nye.
+   **øverst** i `TIDLIGERE` for hver ny blok (glemmes den, stopper `synk.py` og opgraderingstestens trin 0), og `BOG_COMMIT`, hvis bøgerne er ført ind med et nyere commit. Ret kun `FORGAENGERE`, hvis denne blok bruger noget fra den nye.
 4. **Kør `python3 tools/tillaeg-kerne-ddl/synk.py`.** Den henter de gamle funktioner fra `PROD_SQL`, skriver dem i før-kontrollen og tilbagerulningen og retter summerne i
    `koer-blok.zsh`. Kør den også, hver gang blokken, verify-enheden eller en af hjælpefilerne ændres. `synk.py --tjek` ændrer intet og siger, om noget mangler.
-   Se ændringen igennem med `git diff`: står der en funktion, du ikke ventede, så find ud af hvorfor.
+   Den kan stoppe tre steder, og hvert stop skal et menneske tage stilling til:
+   - **»blokken erstatter funktioner, som en anden ændring har rørt i prod«.** Prods udgave er en anden end den, blokken er skrevet ud fra
+     (`tools/tillaeg-kerne-ddl/byggegrundlag.txt`), så den andens regel kan være faldet ud i punkt 2, **selv om `schema.sql` og blokken er enige**. Læs forskellen, og se især på de
+     nye linjer, der ikke står i blokken. Mangler noget, så ret blokken og `schema.sql`. Bekræft derefter hver funktion for sig:
+     `python3 tools/tillaeg-kerne-ddl/synk.py --bekraeft 'private.check_import_regel'`. Der er med vilje ingen vej til at bekræfte flere på én gang.
+   - **»tilstanden … passer ikke til blokken«.** Før-kontrollens liste over de funktioner og tabeller, blokken bruger, er læst af det gamle `PROD_SQL`. Læs den igen på en
+     lokal PostgreSQL: `python3 tools/tillaeg-kerne-ddl/synk.py --udgangspunkt <navn på en ny base>`. Den bygger basen, læser den og fjerner den igen.
+   - **»summer i db-verify.sql, der skal rettes i hånden«.** Ældre verify-enheder kontrollerer også de funktioner, blokken erstatter; linjenumrene og de rigtige summer står i
+     beskeden. Der er to former. Står der én sum, er det **blokkens** nye. Står der `CASE WHEN <blokken er der ikke> THEN '<sum>' ELSE '<sum>' END`, er den efter `THEN`
+     **prods** (den, der gælder uden blokken) og den efter `ELSE` **blokkens**. Når en anden blok har ændret funktionen, skal begge altså som regel skiftes. Blokkens egen enhed
+     (`tillaeg-kerne`) tjekkes ikke her; er den forældet, bliver `test-tillaeg-kerne-upgrade.sh` rød i trin 1.
+
+   Se til sidst ændringen igennem med `git diff`: står der en funktion, du ikke ventede, så find ud af hvorfor.
 5. **Pensionér de andre blokkes opgraderingstests:** `tests/sql/test-tillaeg-kerne-upgrade.sh` afløser dem. Tag dem ud af `ci.yml`, og giv dem en linje i
    `tests/ikke-i-ci.txt`. `TIDLIGERE` sørger for, at deres tilbagerulning stadig prøves.
 6. **Kør igen:** `test-tillaeg-kerne-upgrade.sh`, `test-tillaeg-kerne.sh`, `test-tillaeg-binding.sh`, `test-tillaeg-program.sh`, `test-bogtekst.sh`, bogprøven
-   `test-tillaeg-bog.sh`, `tools/tillaeg-kerne-ddl/proev-lokalt-kerne.sh`, `python3 tests/sql/tillaeg-laase-inventar.py`, R-suiten og Python-suiten. Dan `laesere.tsv` igen
+   `test-tillaeg-bog.sh`, `tools/tillaeg-kerne-ddl/proev-lokalt-kerne.sh` og `proev-lokalt.sh`, `python3 tests/sql/tillaeg-laase-inventar.py`, R-suiten og Python-suiten. Dan `laesere.tsv` igen
    (`docs/evidensbaseret-genimport/praesenslister-forundersoegelse/bogtekst/README.md`), hvis en ændring læser bogens tekst.
 7. **Kør importprogrammet på en base, der er opgraderet fra prods SQL,** og ikke kun på en frisk. CI gør det ikke. Opgraderingstesten gemmer basen `<præfiks>_p`:
    `TILLAEG_PROGRAM_SKABELON=<præfiks>_p bash tests/sql/test-tillaeg-program.sh <nyt præfiks>`.

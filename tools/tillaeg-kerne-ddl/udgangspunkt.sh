@@ -14,7 +14,8 @@ FORGAENGERE='tillaeg-status|private.tillaeg_tilstand(jsonb,uuid)
 tillaeg-binding|private.family_event_binding_ok(uuid)'
 
 # Alle tidligere blokke, der stadig kan rulles tilbage på PROD_SQL, NYESTE FØRST: navn|tilbagerulning|før-kontrol|det, en grøn før-kontrol skriver.
-# En ny blok i prod får sin linje øverst.
+# En ny blok i prod får sin linje øverst. synk.py og trin 0 stopper, hvis en blok i prod fra og med TIDLIGERE_FRA ikke står her, eller den nyeste ikke står øverst.
+TIDLIGERE_FRA=fakta-laeseregel
 TIDLIGERE='nyeste-visninger|docs/runbooks/2026-12-28-nyeste-visninger-ddl-fortryd.sql|docs/runbooks/2026-12-28-nyeste-visninger-foer.sql|^OK foer: 
 tillaeg-binding|docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql|tools/tillaeg-kerne-ddl/foer-tillaeg-binding.sql|^OK foer: 
 klassisk-import|docs/runbooks/2026-12-26-klassisk-import-ddl-fortryd.sql|tools/klassisk-import-ddl/foer.sql|^OK foer: 

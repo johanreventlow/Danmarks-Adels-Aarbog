@@ -73,6 +73,7 @@ sha() { if command -v shasum > /dev/null; then shasum -a 256 "$1" | cut -d' ' -f
 bundet() { grep -qx "SHA_$1=$(sha "$2")" "$ddl/koer-blok.zsh" || fail "SHA_$1 i $ddl/koer-blok.zsh er ikke $(sha "$2")"; }
 # Blokkens egne: synk.py er sammenligningen med blokken og prods SQL og med de fem summer i kørescriptet.
 python3 "$ddl/synk.py" --tjek || fail "før-kontrollen, tilbagerulningen og kørescriptet passer ikke til blokken; kør python3 $ddl/synk.py"
+bash "$ddl/proev-synk.sh" || fail "synk.py ser ikke alt, den skal"
 # Blokkene tillaeg-binding og tillaeg-status kan stadig køres med samme script (deres egne upgrade-tests er pensioneret).
 bf=docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql
 skaer db-migrations.sql "-- BEGIN tillaeg-binding" "-- END tillaeg-binding" > "$tmp/binding.sql"
@@ -83,6 +84,13 @@ skaer db-migrations.sql "-- BEGIN tillaeg-status" "-- END tillaeg-status" > "$tm
 skaer db-verify.sql "-- BEGIN-VERIFY tillaeg-status" "-- END-VERIFY tillaeg-status" > "$tmp/status-enhed.sql"
 bundet BLOK "$tmp/status.sql"; bundet ENHED "$tmp/status-enhed.sql"; bundet FOER "$ddl/foer.sql"; bundet MAAL "$ddl/maal.sql"
 bundet FORTRYD docs/runbooks/2026-12-26-tillaegskerne-ddl-fortryd.sql
+# Hver kode, scriptet og filerne kan stoppe med, skal stå i runbooken med det, man så gør.
+grep -ohE "(stop|STOP|FEJL|BEMÆRK) TILLAEG_[A-Z_]+|RAISE EXCEPTION 'TK_[A-Z_]+" "$ddl/koer-blok.zsh" "$ddl/foer-$blok.sql" "$ddl/efter-$blok.sql" "$ddl/gaest-$blok.sql" "$ddl"/kopi-*.sql \
+  docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql | grep -oE '(TK|TILLAEG)_[A-Z_]+$' | grep -vx TK_RULLES_TILBAGE | sort -u > "$tmp/koder"   # den ene er kopi-fortryd.sql's egen og når aldrig ud
+[ "$(wc -l < "$tmp/koder")" -ge 50 ] || fail "koderne kunne ikke findes i scriptet"
+while read -r kode; do
+  grep -qE "\`(BEMÆRK )?${kode}[\`: ]" docs/runbooks/2026-12-26-tillaegskerne-ddl.md || fail "koden $kode står ikke i runbooken"
+done < "$tmp/koder"
 if command -v zsh > /dev/null; then
   for b in tillaeg-kerne tillaeg-binding tillaeg-status; do
     env -u TILLAEG_TID_FAKTOR zsh "$ddl/koer-blok.zsh" "$b" > "$tmp/toerloeb.txt" 2>&1 && grep -q '^OK toerloeb: ' "$tmp/toerloeb.txt" || { cat "$tmp/toerloeb.txt" >&2; fail "tørløbet for $b fejlede"; }
@@ -161,6 +169,7 @@ echo "OK 1 frisk base af HEAD i begge rækkefølger"
 # 2) Prods base er rød: verify-enheden findes først med blokken.
 roed "$dbp"; katalog "$dbp" "$tmp/base.kat"
 createdb -T "$dbp" "$dbi"
+python3 "$ddl/synk.py" --tjek-base "$dbi" || fail "tilstanden i før-kontrollen er ikke den, prods base har"
 # Rettighedsfilen må også kunne køres før det nye bevis og dets RPC'er findes.
 laes_ind "$dbp" db-rls.sql
 katalog "$dbp" "$tmp/base.kat"; praecis "$dbp" "$tmp/base.praecis"
@@ -172,7 +181,7 @@ foer_nej() {  # <kode og det, den skal nævne> <sql>
   local out
   if out=$(psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbp" -c BEGIN -c "$2" -f "$ddl/foer-$blok.sql" -c ROLLBACK 2>&1); then fail "før-kontrollen sagde ja ($1)"; fi
   grep -qF "ERROR:  $1" <<<"$out" || { tail -5 <<<"$out" >&2; fail "før-kontrollen fejlede uden $1"; }
-  nej=$((nej + 1))
+  nej=$((nej + 1)); foer_ud=$out
 }
 foer_nej 'TK_FOER_AFVIGER: private.import_daekning(uuid)' 'ALTER FUNCTION private.import_daekning(uuid) SECURITY INVOKER'
 foer_nej 'TK_FOER_AFVIGER: private.person_purge_tilladt(text,jsonb)' 'GRANT EXECUTE ON FUNCTION private.person_purge_tilladt(text,jsonb) TO service_role'
@@ -183,11 +192,49 @@ foer_nej 'TK_FOER_AFVIGER: private.bogtekst_faste_ord()' 'CREATE FUNCTION privat
 foer_nej 'TK_FOER_REGEL: private.reimport_event reimport_event_operation_check' 'ALTER TABLE private.reimport_event DROP CONSTRAINT reimport_event_operation_check'
 foer_nej 'TK_FOER_FINDES' 'CREATE FUNCTION private.tillaeg_trin() RETURNS integer LANGUAGE sql AS $$SELECT 1$$'
 foer_nej 'TK_FOER_FINDES' 'ALTER TABLE private.creation_import_godkendelse ADD ark_sha256 text'
+foer_nej 'TK_FOER_FINDES' 'CREATE TABLE private.tillaeg_udgivelse()'
+foer_nej 'TK_FOER_FINDES' 'CREATE TRIGGER trg_tillaeg_status BEFORE UPDATE ON private.creation_import FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()'
+foer_nej 'TK_FOER_FINDES' 'CREATE FUNCTION public.tillaeg_trin() RETURNS integer LANGUAGE sql AS $$SELECT 1$$'
+foer_nej 'TK_FOER_FINDES' "CREATE FUNCTION public.import_tillaeg_config(uuid) RETURNS jsonb LANGUAGE sql AS 'SELECT NULL::jsonb'"
+# Det, summerne ovenfor ikke ser. Koden siger, hvilken del der er anderledes.
+f_dk='private.import_daekning(uuid)'; f_regel='private.check_import_regel(uuid,bigint,integer,text,jsonb)'
+tilstand_nej() {  # <objekt> <del> <sql>
+  foer_nej "TK_FOER_TILSTAND: $1=" "$3"
+  grep -qE "TK_FOER_TILSTAND: .*=(-|[0-9a-f]{32}) \($2\)" <<<"$foer_ud" || { echo "$foer_ud" >&2; fail "før-kontrollen siger ikke, at det er $2"; }
+}
+tilstand_nej "$f_dk" egenskaber "ALTER FUNCTION $f_dk COST 7"
+tilstand_nej "$f_dk" egenskaber "ALTER FUNCTION $f_dk PARALLEL SAFE"
+tilstand_nej "$f_regel" egenskaber "ALTER FUNCTION $f_regel STRICT"
+tilstand_nej "$f_dk" 'kommentar/samme_navn' "COMMENT ON FUNCTION $f_dk IS 'proeve'"
+tilstand_nej "$f_dk" 'kommentar/samme_navn' "CREATE FUNCTION public.import_daekning(uuid) RETURNS jsonb LANGUAGE sql AS 'SELECT NULL::jsonb'"
+tilstand_nej 'public.red_begin_reimport(uuid,text,text)' adgang 'GRANT EXECUTE ON FUNCTION public.red_begin_reimport(uuid,text,text) TO authenticated WITH GRANT OPTION'
+tilstand_nej 'private.require_reimport_writer_editor()' 'krop.*' "CREATE OR REPLACE FUNCTION private.require_reimport_writer_editor() RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS 'BEGIN RETURN NULL; END'"
+tilstand_nej 'private.require_reimport_writer_editor()' 'kommentar/samme_navn' "CREATE FUNCTION private.require_reimport_writer_editor(integer) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'"
+tilstand_nej 'private.creation_import_capture()' 'krop.*' "CREATE OR REPLACE FUNCTION private.creation_import_capture() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'"
+tilstand_nej private.creation_import regler 'ALTER TABLE private.creation_import ADD CONSTRAINT proeve CHECK (status IS NOT NULL)'
+tilstand_nej private.creation_import regler "DO \$\$ DECLARE r record; BEGIN FOR r IN SELECT conname FROM pg_constraint WHERE conrelid='private.creation_import'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%skjult igen%' LOOP EXECUTE format('ALTER TABLE private.creation_import DROP CONSTRAINT %I',r.conname); END LOOP; END \$\$"
+tilstand_nej private.creation_import_godkendelse triggere 'ALTER TABLE private.creation_import_godkendelse DISABLE TRIGGER USER'
+tilstand_nej private.creation_import_godkendelse triggere 'ALTER TABLE private.creation_import_godkendelse DISABLE TRIGGER ALL'
+tilstand_nej private.reimport_writer_profile triggere 'DROP TRIGGER trg_reimport_writer_profile_append_only ON private.reimport_writer_profile'
+tilstand_nej private.creation_import_godkendelse kolonner 'ALTER TABLE private.creation_import_godkendelse ADD COLUMN proeve text'
+tilstand_nej private.creation_import adgang 'ALTER TABLE private.creation_import DISABLE ROW LEVEL SECURITY'
+tilstand_nej private.creation_import adgang 'GRANT SELECT ON private.creation_import TO authenticated'
+tilstand_nej private.creation_import kolonner 'GRANT SELECT (id) ON private.creation_import TO authenticated'
+tilstand_nej public.person adgang 'CREATE POLICY proeve ON public.person FOR SELECT TO anon USING (true)'
+tilstand_nej private.interpretation_current adgang 'GRANT SELECT ON private.interpretation_current TO authenticated'
+# F01, F02, F05: ejer, sprog og en tabelregel, der ikke er prøvet på rækkerne.
+foer_nej "TK_FOER_AFVIGER: $f_dk" "CREATE ROLE ${name}_ejer NOLOGIN; GRANT CREATE, USAGE ON SCHEMA private TO ${name}_ejer; ALTER FUNCTION $f_dk OWNER TO ${name}_ejer"
+foer_nej 'TK_FOER_AFVIGER: private.bogtekst_faste_ord()' "UPDATE pg_proc SET prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql') WHERE oid='private.bogtekst_faste_ord()'::regprocedure"
 # En opdigtet import; dens profil findes kun, når den også skrives.
 opdigtet() { echo "SET LOCAL session_replication_role=replica; INSERT INTO private.creation_import(import_key,source_id,profiles,profiles_sha256,status,principal_id)
   SELECT 'px', 1, p, private.reimport_canonical_json_sha256(p), '$1', gen_random_uuid() FROM (SELECT jsonb_build_array(jsonb_build_object('profile_id','px','profile_sha256',repeat('0',64))) AS p) x"; }
 # Den skjulte bog har en profil, der findes, så kun skjulningen kan stoppe den.
-foer_nej 'TK_FOER_SKJULT: ' "$(opdigtet 'skjult igen'); ALTER TABLE private.reimport_writer_profile DROP CONSTRAINT reimport_writer_profile_check, DROP CONSTRAINT reimport_writer_profile_config_valid; INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config) VALUES (1,'px','1',repeat('0',64),'{}')"
+med_profil() {  # <importens status> <profilens sum> <dens opsætning>
+  echo "$(opdigtet "$1"); ALTER TABLE private.reimport_writer_profile DROP CONSTRAINT reimport_writer_profile_check, DROP CONSTRAINT reimport_writer_profile_config_valid; INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config) VALUES (1,'px','1',$2,'$3')"
+}
+foer_nej 'TK_FOER_SKJULT: ' "$(med_profil 'skjult igen' "repeat('0',64)" '{}')"
+foer_nej 'TK_FOER_PROFIL: ' "$(med_profil publiceret "repeat('0',64)" '{"tillaeg":{}}')"   # et tillægs profil
+foer_nej 'TK_FOER_PROFIL: ' "$(med_profil publiceret "repeat('1',64)" '{}')"               # samme navn, en anden sum
 foer_nej 'TK_FOER_PROFIL: ' "$(opdigtet publiceret)"
 ens "$tmp/base.praecis" "$dbp" "før-kontrollens prøver ændrede noget"
 echo "OK 2 enheden er rød og før-kontrollen grøn på prods base ($PROD_SQL), og før-kontrollen siger nej til $nej afvigelser"

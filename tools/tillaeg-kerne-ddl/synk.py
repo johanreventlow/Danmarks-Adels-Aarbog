@@ -1,18 +1,29 @@
 #!/usr/bin/env python3
 """Hold før-kontrollen, tilbagerulningen og kørescriptet for blokken tillaeg-kerne ens med blokken og med prods SQL (#883).
 
-    python3 tools/tillaeg-kerne-ddl/synk.py           skriv alt nedenfor om
-    python3 tools/tillaeg-kerne-ddl/synk.py --tjek    skriv intet; exit 1, hvis noget ikke er ens byte for byte
+    python3 tools/tillaeg-kerne-ddl/synk.py                        skriv alt nedenfor om
+    python3 tools/tillaeg-kerne-ddl/synk.py --tjek                 skriv intet; exit 1, hvis noget ikke er ens byte for byte
+    python3 tools/tillaeg-kerne-ddl/synk.py --bekraeft <funktion>  »jeg har set, at blokkens udgave af netop den funktion har prods nye regler med«
+    python3 tools/tillaeg-kerne-ddl/synk.py --udgangspunkt <base>  byg en ny lokal base af PROD_SQL, og læs den tilstand af den, før-kontrollen kræver
+    python3 tools/tillaeg-kerne-ddl/synk.py --tjek-base <base>     er tilstanden i før-kontrollen den, som denne base af PROD_SQL har? (opgraderingsprøven)
 
-Er blokken i db-migrations.sql rettet, eller er udgangspunktet skiftet i tools/tillaeg-kerne-ddl/udgangspunkt.sh, er det den ene kommando, der skal køres. Den
+Er blokken i db-migrations.sql rettet, eller er udgangspunktet skiftet i tools/tillaeg-kerne-ddl/udgangspunkt.sh, er det den første kommando, der skal køres. Den
 læser blokken og prods schema.sql og db-rls.sql (PROD_SQL) og skriver:
-  tools/tillaeg-kerne-ddl/foer-tillaeg-kerne.sql   de tidligere blokke, summer og egenskaber på de kroppe, blokken erstatter, de nye navne og de gamle regler
+  tools/tillaeg-kerne-ddl/foer-tillaeg-kerne.sql   de tidligere blokke, summer og egenskaber på de kroppe, blokken erstatter, de nye navne, reglerne, de godkendte
+                                                   afvigelser og (kun med --udgangspunkt) tilstanden af de funktioner og tabeller, blokken bruger
   docs/runbooks/2026-12-28-…-fortryd.sql           summerne, prods gamle kroppe og regler og listen over nye funktioner
   tools/tillaeg-kerne-ddl/koer-blok.zsh            SHA-256 på filerne, der køres i prod (SHA_KERNE_*)
-Blokken selv og verify-enheden skrives i hånden og røres ikke. At summerne er dem, databasen har, viser tests/sql/test-tillaeg-kerne-upgrade.sh på en base af
-PROD_SQL. Kræver kun python3 og git; forbinder aldrig til en database.
+Blokken selv, verify-enhederne og kendte-afvigelser.txt skrives i hånden og røres ikke. Den stopper, når
+  - en funktion, blokken erstatter, er en anden i PROD_SQL end den, blokken er bygget på (byggegrundlag.txt): så kan en anden bloks regel være faldet ud i
+    fletningen, selv om schema.sql og blokken er enige. Forskellen skrives, og funktionerne bekræftes én ad gangen
+  - en tidligere blok mangler i TIDLIGERE, eller en sum i db-verify.sql ikke er fulgt med
+  - tilstanden er læst af et andet PROD_SQL, eller blokken bruger noget, den ikke dækker
+At summerne er dem, databasen har, viser tests/sql/test-tillaeg-kerne-upgrade.sh på en base af PROD_SQL. Kræver python3 og git, og til de to sidste former psql og
+en LOKAL PostgreSQL; de tre første forbinder aldrig til en database.
 """
+import difflib
 import importlib.util
+import os
 import re
 import subprocess
 import sys
@@ -28,7 +39,10 @@ FOERST = ("private.tillaeg_kort_fortrudt(uuid,integer)", "private.bogtekst_perso
 #: Har blokkens egen tabel som type og fjernes derfor for sig, lige før tabellen.
 MED_TABELLEN = "private.tillaeg_bevis(uuid,text)"
 #: Som HJAELP i koer-blok.zsh, i samme rækkefølge.
-HJAELP = ("efter-tillaeg-kerne.sql", "gaest-tillaeg-kerne.sql", "kopi-visning.sql", "kopi-fortryd.sql", "katalog.sql")
+HJAELP = ("efter-tillaeg-kerne.sql", "gaest-tillaeg-kerne.sql", "kopi-visning.sql", "kopi-fortryd.sql", "katalog.sql", "kendte-afvigelser.txt")
+#: Én linje pr. erstattet funktion: signatur|md5 af hele prods definition, da blokkens udgave blev skrevet|det PROD_SQL, den stod i.
+GRUNDLAG = f"{MAPPE}/byggegrundlag.txt"
+AFVIGELSER = f"{MAPPE}/kendte-afvigelser.txt"
 
 sys.dont_write_bytecode = True
 _spec = importlib.util.spec_from_file_location("bogtekst_synk", ROD / "tools/bogtekst-sletning-ddl/synk.py")
@@ -89,19 +103,237 @@ def regler(sql):
             "reimport_event_operation_check": ("private.reimport_event", op(ops), op(ops | {"tillaeg"}))}
 
 
+def ved(commit, fil):
+    """Filen, som den står ved et commit; None, hvis den ikke kan hentes frem."""
+    git = subprocess.run(["git", "-C", str(ROD), "show", f"{commit}:{fil}"], capture_output=True)
+    return None if git.returncode else git.stdout.decode()
+
+
+# --- er blokken bygget på prods nuværende kroppe? ------------------------------------------------------------------------------
+def hel_md5(f):
+    """Summen af hele definitionen: også hovedet (indstillinger, volatilitet) kan være ændret af en anden blok."""
+    return faelles.hashlib.md5(f.erstat.encode()).hexdigest()
+
+
+def laes_grundlag():
+    ud = {}
+    for linje in laes(GRUNDLAG).splitlines():
+        if linje and not linje.startswith("#"):
+            felter = linje.split("|")
+            if len(felter) != 3 or not re.fullmatch(r"[0-9a-f]{32}", felter[1]) or not re.fullmatch(r"[0-9a-f]{40}", felter[2]) or felter[0] in ud:
+                fejl(f"{GRUNDLAG}: linjen »{linje}« kan ikke læses")
+            ud[felter[0]] = (felter[1], felter[2])
+    return ud
+
+
+def forskel(f, ny, kendt):
+    """Hvad er der sket med prods udgave af funktionen, siden blokkens udgave blev skrevet, og hvilke af prods nye linjer står ikke i blokken?"""
+    if kendt is None:
+        return [f"  {f.signatur}: står ikke i {GRUNDLAG}, så ingen har sagt god for, at blokkens udgave bygger på prods"]
+    gammel = next((g for g in faelles.funktioner(ved(kendt[1], "schema.sql") or "").values() if g.navn == f.navn and g.signatur == f.signatur and hel_md5(g) == kendt[0]), None)
+    if gammel is None:
+        return [f"  {f.signatur}: prods udgave er en anden end den, blokken bygger på, og den gamle kan ikke hentes frem ({kendt[1][:9]}); kør git fetch, eller sammenlign i hånden"]
+    diff = [x for x in difflib.unified_diff(gammel.tekst.splitlines(), f.tekst.splitlines(), f"blokken er bygget på ({kendt[1][:9]})", "prod nu", lineterm="", n=1)]
+    i_blok = {x.strip() for x in ny.tekst.splitlines()}
+    savnes = [x[1:].strip() for x in diff if x.startswith("+") and not x.startswith("+++") and x[1:].strip() and x[1:].strip() not in i_blok]
+    return [f"  {f.signatur}: prods udgave er ændret, siden blokkens blev skrevet", *("    " + x for x in diff),
+            f"    {len(savnes)} af prods nye linjer står IKKE i blokkens udgave" + (":" if savnes else "; se efter, at de også står det rigtige sted"), *("      " + x for x in savnes)]
+
+
+def tjek_grundlag(erstattet, i_blok):
+    grundlag, ud = laes_grundlag(), []
+    for f, ny in sorted(((f, i_blok[k]) for k, f in erstattet.items()), key=lambda x: x[0].signatur):
+        if grundlag.get(f.signatur, ("",))[0] != hel_md5(f):
+            ud += forskel(f, ny, grundlag.get(f.signatur))
+    if ud:
+        fejl("blokken erstatter funktioner, som en anden ændring har rørt i prod. Kom den andens regel med i fletningen?\n" + "\n".join(ud) + "\n  Ret blokken og schema.sql, "
+             f"hvis noget mangler. Bekræft så hver funktion for sig: python3 {MAPPE}/synk.py --bekraeft '<funktion med argumenter>'")
+    signaturer = {f.signatur for f in erstattet.values()}
+    return "".join(x for x in laes(GRUNDLAG).splitlines(keepends=True) if x.startswith("#") or x.split("|")[0] in signaturer)
+
+
+def bekraeft(navn, erstattet, i_blok, prod):
+    """Kun én funktion pr. kald, og kun en, der venter på det: en bekræftelse for flere på én gang er ikke en gennemgang."""
+    fundne = [(f, i_blok[k]) for k, f in erstattet.items() if navn in (f.signatur, f.navn)]
+    if len(fundne) != 1:
+        fejl(f"»{navn}« er ikke præcis én af de funktioner, blokken erstatter; skriv den med argumenter, som synk.py viser den")
+    f, ny = fundne[0]
+    grundlag = laes_grundlag()
+    if grundlag.get(f.signatur, ("",))[0] == hel_md5(f):
+        fejl(f"{f.signatur} er uændret i prod; der er intet at bekræfte")
+    print("\n".join(forskel(f, ny, grundlag.get(f.signatur))))
+    hoved = [x for x in laes(GRUNDLAG).splitlines() if x.startswith("#")]
+    grundlag[f.signatur] = (hel_md5(f), prod)
+    (ROD / GRUNDLAG).write_text("\n".join([*hoved, *("|".join((s, *v)) for s, v in sorted(grundlag.items()))]) + "\n", encoding="utf-8")
+    print(f"SYNK: bekræftet, at blokkens udgave af {f.signatur} har prods nuværende regler med. Kør nu python3 {MAPPE}/synk.py")
+
+
+def tjek_tidligere(prod_migrationer):
+    """Hver blok i prod fra og med TIDLIGERE_FRA skal have sin tilbagerulning på listen, den nyeste øverst."""
+    blokke = re.findall(r"^-- BEGIN ([a-z0-9-]+)$", prod_migrationer, re.M)
+    fra, navne = tildeling("TIDLIGERE_FRA"), [x.split("|")[0] for x in tildeling("TIDLIGERE").splitlines()]
+    if fra not in blokke:
+        fejl(f"TIDLIGERE_FRA={fra} er ikke en blok i prods db-migrations.sql")
+    if mangler := [b for b in blokke[blokke.index(fra):] if b not in navne]:
+        fejl(f"TIDLIGERE i udgangspunkt.sh mangler en linje for: {', '.join(mangler)}. Skriv den øverst, så dens tilbagerulning stadig prøves")
+    if navne[0] != blokke[-1]:
+        fejl(f"den nyeste blok i prod er {blokke[-1]}, men {navne[0]} står øverst i TIDLIGERE")
+
+
+def verify_summer(erstattet, i_blok):
+    """Linjerne i db-verify.sql uden for blokkens egen enhed, der nævner en sum for en erstattet funktion: hver sum skal være prods eller blokkens nuværende."""
+    ud, egen = [], False
+    linjer = laes("db-verify.sql").splitlines()
+    for nr, linje in enumerate(linjer, 1):
+        egen = (egen or linje == f"-- BEGIN-VERIFY {NAVN}") and linje != f"-- END-VERIFY {NAVN}"
+        for k, f in erstattet.items():
+            if egen or f"('{f.signatur}'" not in linje:
+                continue
+            tekst = linje if re.search(r"'[0-9a-f]{32}'", linje) else linje + (linjer[nr] if nr < len(linjer) else "")
+            summer = re.findall(r"'([0-9a-f]{32})'", tekst)
+            forkerte = [s for s in summer if s not in (f.md5, i_blok[k].md5)]
+            if forkerte or (summer and i_blok[k].md5 not in summer):
+                ud.append(f"  linje {nr}: {f.signatur} har {', '.join(summer)}; prods er {f.md5} (før blokken), blokkens {i_blok[k].md5} (efter)")
+    return ud
+
+
+# --- det, blokken bruger -------------------------------------------------------------------------------------------------------
+def uden_kommentarer(sql):
+    return re.sub(r"--[^\n]*", "", sql)
+
+
+def bruger(blok, prod, i_blok):
+    """({funktioner, blokken erstatter}, {funktioner, den kalder}, {tabeller og visninger, den bruger}): navne med skema, udledt af teksten.
+
+    Kaldte funktioner følges hele vejen ned gennem prods egne kroppe, og de funktioner, prods triggere kører, er med. Et navn uden skema søges i public og så private,
+    som i funktionernes search_path. Hellere et navn for meget end et for lidt: det koster kun en linje i før-kontrollen.
+    """
+    kroppe = {}
+    for f in prod.values():
+        kroppe.setdefault(f.navn, []).append(f.krop)
+    skema = uden_kommentarer(ved(tildeling("PROD_SQL"), "schema.sql"))
+    hel = lambda n: n if "." in n else "public." + n  # noqa: E731
+    fjernet = {hel(n) for n in re.findall(r"^\s*DROP (?:TABLE|VIEW) (?:IF EXISTS )?([a-z_.0-9]+)", skema, re.M | re.I)}
+    tabeller = {hel(n) for n in re.findall(r"^\s*CREATE (?:OR REPLACE )?(?:TABLE|VIEW|MATERIALIZED VIEW)\s+(?:IF NOT EXISTS\s+)?([a-z_.0-9]+)", skema, re.M | re.I)}
+    tabeller = {t for t in tabeller if t.split(".")[0] in ("public", "private")}
+
+    def find(navn, skemanavn, blandt):
+        return next((f"{s}.{navn}" for s in ([skemanavn] if skemanavn else ["public", "private"]) if f"{s}.{navn}" in blandt), None)
+
+    def kald(sql):
+        sql = uden_kommentarer(sql)
+        ud = {find(m[2], m[1], kroppe) for m in re.finditer(r"(?<![\w.])(?:(public|private)\.)?([a-z_][a-z0-9_]*)\s*\(", sql)}
+        for m in re.finditer(r"\b((?:public|private)\.[a-z_]+)%[sI]", sql):   # et navn, der først sættes sammen, når funktionen kører
+            ud |= {n for n in kroppe if n.startswith(m[1])}
+        return ud - {None}
+
+    def tabelnavne(sql):
+        sql = uden_kommentarer(sql)
+        ud = {find(m[2], m[1], tabeller) for m in re.finditer(r"(?<![\w.])(public|private)\.([a-z_][a-z0-9_]*)", sql)}
+        return (ud | {find(m[1], None, tabeller) for m in re.finditer(r"\b(?:FROM|JOIN|INTO|UPDATE|TABLE|ONLY|USING)\s+([a-z_][a-z0-9_]*)\b(?!\.)", sql)}) - {None}
+
+    erstattet = {f.navn for k, f in i_blok.items() if k in prod}
+    koe = list(kald(blok) | {n for n in map(hel, re.findall(r"EXECUTE (?:FUNCTION|PROCEDURE)\s+([a-z_.0-9]+)", skema, re.I)) if n in kroppe})
+    kaldt, brugte = set(), tabelnavne(blok)
+    while koe:
+        navn = koe.pop()
+        if navn in kaldt or navn in erstattet:
+            continue
+        kaldt.add(navn)
+        for krop in kroppe[navn]:
+            brugte |= tabelnavne(krop)
+            koe += kald(krop)
+    return erstattet, kaldt, brugte - fjernet
+
+
+def q(s):
+    return "'" + s.replace("'", "''") + "'"
+
+
+def psql(base, *argumenter):
+    r = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", base, *argumenter], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else fejl(f"psql mod {base}: {r.stderr.strip()[-400:]}")
+
+
+def kun_lokalt():
+    vaert = os.environ.get("PGHOST", "")
+    if any(os.environ.get(v) for v in ("PGSERVICE", "PGSERVICEFILE", "PGHOSTADDR")) or "," in vaert or not (vaert in ("", "localhost", "127.0.0.1") or vaert.startswith("/")):
+        fejl("kun en lokal PostgreSQL er tilladt (PGHOST tom, en socket-mappe eller localhost; ikke PGSERVICE eller PGHOSTADDR)")
+    os.environ.pop("PGOPTIONS", None)
+    os.environ["PSQLRC"] = "/dev/null"
+
+
+def byg_base(base, prod):
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,50}", base) or psql("postgres", "-c", f"SELECT 1 FROM pg_database WHERE datname = '{base}'").strip():
+        fejl(f"»{base}« er ikke et nyt navn til en base")
+    subprocess.run(["createdb", base], check=True)
+    for fil in ("tests/sql/evidence-promotion-bootstrap.sql", "schema.sql", "db-migrations.sql", "db-rls.sql"):
+        tekst = laes(fil) if "/" in fil else ved(prod, fil)
+        r = subprocess.run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", base, "-f", "-"], input=tekst, capture_output=True, text=True)
+        if r.returncode:
+            fejl(f"basen {base} kunne ikke bygges af {fil}: {r.stderr.strip()[-400:]}")
+
+
+def tilstand_af(base, navne):
+    """Tilstanden af de nævnte funktioner og tabeller, regnet ud med præcis den forespørgsel, før-kontrollen selv bruger."""
+    foer = laes(FOER)
+    spoerg = foer[foer.index("    -- TILSTAND: spørg"):foer.index("    -- TILSTAND: slut")]
+    erstattet, kaldt, tabeller = navne
+    facit = ",".join(f"({q(a)},{q(n)},'')" for a, ns in (("erstattet", erstattet), ("kaldt", kaldt), ("tabel", tabeller)) for n in sorted(ns))
+    indstil = foer[foer.index("  -- TILSTAND: indstil"):foer.index("  -- TILSTAND: indstillet")]
+    ud = psql(base, "-c", "BEGIN", "-c", "SET TRANSACTION READ ONLY", "-c", f"DO $x$ BEGIN\n{indstil}\nEND $x$",
+              "-c", f"WITH facit(art, noegle, sum) AS (VALUES {facit}),\n{spoerg}\n SELECT art || '|' || noegle || '|' || sum FROM nu ORDER BY art COLLATE \"C\", noegle COLLATE \"C\"", "-c", "ROLLBACK")
+    raekker = [x.split("|") for x in ud.splitlines()]
+    if any(len(r) != 3 or not re.fullmatch(r"[0-9a-f]{32}", r[2]) for r in raekker):
+        fejl("tilstanden kunne ikke læses")
+    fundet = {n.split("(")[0] for a, n, _ in raekker if a in ("erstattet", "kaldt")} | {n for a, n, _ in raekker if a == "tabel"}
+    if mangler := sorted((erstattet | kaldt | tabeller) - fundet):
+        fejl(f"basen {base} har ikke: {', '.join(mangler)}")
+    return raekker
+
+
+def tilstandstekst(prod, raekker):
+    return f"    -- læst af en base af PROD_SQL {prod}\n" + ",\n".join(f"    ({q(a)}, {q(n)}, {q(s)})" for a, n, s in raekker) + "\n"
+
+
+def tjek_tilstand(foer, prod, navne):
+    """Uden database: er tilstanden læst af det PROD_SQL, der gælder nu, og dækker den alt, blokken bruger?"""
+    tekst = foer[foer.index("    -- SYNK tilstand\n"):foer.index("    -- SYNK SLUT tilstand")]
+    raekker = re.findall(r"^    \('([a-z]+)', '([^']+)', '[0-9a-f]{32}'\),?$", tekst, re.M)
+    har = {a: {n.split("(")[0] for b, n in raekker if b == a} for a in ("erstattet", "kaldt", "tabel")}
+    ud = [] if f"-- læst af en base af PROD_SQL {prod}\n" in tekst else ["den er læst af et andet PROD_SQL"]
+    for art, skal in zip(("erstattet", "kaldt", "tabel"), navne):
+        if skal != har[art]:
+            ud.append(f"{art}: mangler {', '.join(sorted(skal - har[art])) or 'intet'}; for meget {', '.join(sorted(har[art] - skal)) or 'intet'}")
+    if ud:
+        fejl(f"tilstanden i {FOER} passer ikke til blokken: {'; '.join(ud)}. Læs den igen (lokal PostgreSQL): python3 {MAPPE}/synk.py --udgangspunkt <navn på en ny base>")
+
+
+def afvigelser():
+    """Linjerne i kendte-afvigelser.txt: slags|objekt|i basen|i schema.sql|begrundelse. En uden begrundelse er ikke godkendt."""
+    ud = []
+    for nr, linje in enumerate(laes(AFVIGELSER).splitlines(), 1):
+        if linje and not linje.startswith("#"):
+            x = linje.split("|")
+            if len(x) != 5 or x[0] not in ("foer", "katalog") or not all(re.fullmatch(r"-|[0-9a-f]{16,32}", s) for s in x[2:4]) or len(x[4].strip()) < 15:
+                fejl(f"{AFVIGELSER} linje {nr}: formen er slags|objekt|sum i basen|sum i schema.sql|begrundelse, og begrundelsen skal være skrevet")
+            ud.append(x)
+    return ud
+
+
 def main():
-    tjek = sys.argv[1:] == ["--tjek"]
-    if sys.argv[1:] and not tjek:
-        sys.exit("Brug: synk.py [--tjek]")
+    valg = sys.argv[1:]
+    tjek, navn = valg == ["--tjek"], None
+    if len(valg) == 2 and valg[0] in ("--bekraeft", "--udgangspunkt", "--tjek-base") and not valg[1].startswith("-"):
+        navn = valg[1]
+    elif valg and not tjek:
+        sys.exit("Brug: synk.py [--tjek | --bekraeft <én funktion> | --udgangspunkt <navn på en ny lokal base> | --tjek-base <base>]")
     prod = tildeling("PROD_SQL")
     if not re.fullmatch(r"[0-9a-f]{40}", prod):
         fejl("PROD_SQL skal være hele commit-id'et")
     filer = {}
-    for fil in ("schema.sql", "db-rls.sql"):
-        git = subprocess.run(["git", "-C", str(ROD), "show", f"{prod}:{fil}"], capture_output=True)
-        if git.returncode:
-            fejl(f"{fil} findes ikke ved {prod}")
-        filer[fil] = git.stdout.decode()
+    for fil in ("schema.sql", "db-rls.sql", "db-migrations.sql"):
+        filer[fil] = ved(prod, fil) or fejl(f"{fil} findes ikke ved {prod}")
     gammelt = filer["schema.sql"]
     blok = udtraek(laes("db-migrations.sql"), f"-- BEGIN {NAVN}", f"-- END {NAVN}", "db-migrations.sql")
     enhed = udtraek(laes("db-verify.sql"), f"-- BEGIN-VERIFY {NAVN}", f"-- END-VERIFY {NAVN}", "db-verify.sql")
@@ -111,6 +343,11 @@ def main():
     erstattet = [foer[k] for k in i_blok if k in foer]
     if ens := [f.signatur for k, f in i_blok.items() if k in foer and foer[k].tekst == f.tekst]:
         fejl(f"blokken erstatter funktioner, der er ens med prods: {', '.join(ens)}; tag dem ud af blokken")
+    brugt = {k: foer[k] for k in i_blok if k in foer}
+    if valg[:1] == ["--bekraeft"]:
+        return bekraeft(navn, brugt, i_blok, prod)
+    ny_grund = tjek_grundlag(brugt, i_blok)
+    tjek_tidligere(filer["db-migrations.sql"])
     if glemt := [f.navn for k, f in skema.items() if k not in i_blok and (k not in foer or foer[k].erstat != f.erstat)]:
         fejl(f"funktioner i schema.sql er hverken prods eller i blokken: {', '.join(glemt)}")
     navne = [f.navn for f in skema.values()]
@@ -122,18 +359,37 @@ def main():
 
     forgaengere = [linje.split("|") for linje in tildeling("FORGAENGERE").splitlines()]
     liste = lambda rk: ",\n".join(f"    ({', '.join(x)})" for x in rk) + "\n"  # noqa: E731
-    q = lambda s: "'" + s.replace("'", "''") + "'"  # noqa: E731
     efter_sig = lambda fs: sorted(fs, key=lambda f: f.signatur)  # noqa: E731
     faste = regler(gammelt)
     begge = gammelt + filer["db-rls.sql"]
 
+    navne = bruger(blok, foer, i_blok)
+    tidsmaal = "".join(f"""      SELECT count(*), count(*) FILTER (WHERE NOT ({re.fullmatch(r"CHECK [(](.*)[)]", ny)[1]})) INTO v_n, v_nej FROM {t};
+      v_tid := v_tid || format(E'ANTAL {t.split(".")[1]}_raekker %s\\nMAAL {t.split(".")[1]}_tjek %s ms\\n', v_n, round(1000 * extract(epoch FROM clock_timestamp() - v_t)::numeric, 1));
+      IF v_nej > 0 THEN RAISE EXCEPTION 'TK_FOER_RAEKKER: {t} %', v_nej USING ERRCODE = '55000'; END IF;
+      v_t := clock_timestamp();
+""" for t, _, ny in (faste[n] for n in sorted(faste)))
     ny_foer = laes(FOER)
+    if valg[:1] == ["--udgangspunkt"]:
+        kun_lokalt()
+        byg_base(navn, prod)
+        ny_foer = imellem(ny_foer, "    -- SYNK tilstand", "    -- SYNK SLUT tilstand", tilstandstekst(prod, tilstand_af(navn, navne)), FOER)
+        subprocess.run(["dropdb", navn], check=True)
+    tjek_tilstand(ny_foer, prod, navne)
+    if valg[:1] == ["--tjek-base"]:
+        kun_lokalt()
+        if imellem(ny_foer, "    -- SYNK tilstand", "    -- SYNK SLUT tilstand", tilstandstekst(prod, tilstand_af(navn, navne)), FOER) != ny_foer:
+            fejl(f"tilstanden i {FOER} er ikke den, {navn} har; er den en ren base af PROD_SQL, så kør python3 {MAPPE}/synk.py --udgangspunkt <navn på en ny base>")
+        return print(f"SYNK OK: tilstanden i før-kontrollen er den, {navn} har")
+    kendte = [x for x in afvigelser() if x[0] == "foer"]
     for maerke, nyt in (
             ("forgængere", liste((str(n), q(b), q(s)) for n, (b, s) in enumerate(forgaengere, 1))),
             ("nye navne", ",\n".join(f"    '{n}'" for n in sorted(f.navn for f in nye)) + "\n"),
             ("summer", liste((q(f.signatur), q(f.md5), q(sprog(f)), q(volatilitet(f)), "true" if f.definer else "false", q(indstillinger(f)), q(kalder(f, begge))) for f in efter_sig(erstattet))),
-            ("regler", liste((q(t), q(n), f"$def${g}$def$") for n, (t, g, _) in faste.items()))):
+            ("regler", liste((q(t), q(n), f"$def${g}$def$") for n, (t, g, _) in faste.items())),
+            ("godkendte afvigelser", liste((q(x[1]), q(x[2])) for x in kendte) if kendte else "    (NULL::text, NULL::text)\n")):
         ny_foer = imellem(ny_foer, f"    -- SYNK {maerke}", f"    -- SYNK SLUT {maerke}", nyt, FOER)
+    ny_foer = imellem(ny_foer, "      -- SYNK tidsmål", "      -- SYNK SLUT tidsmål", tidsmaal, FOER)
 
     gamle = {f.signatur: f.md5 for f in erstattet}
     rest = sorted(nye_sig - {*FOERST, MED_TABELLEN})
@@ -163,7 +419,7 @@ $tk_regel$;
             fejl(f"SHA_KERNE_{navn} skal stå præcis én gang i koer-blok.zsh")
 
     uens = []
-    for sti, nyt in ((FOER, ny_foer), (FORTRYD, ny_fort), (KOER, ny_koer)):
+    for sti, nyt in ((GRUNDLAG, ny_grund), (FOER, ny_foer), (FORTRYD, ny_fort), (KOER, ny_koer)):
         if laes(sti) != nyt:
             uens.append(sti)
             if not tjek:
@@ -171,6 +427,8 @@ $tk_regel$;
     print(f"SYNK: {len(nye)} nye og {len(erstattet)} erstattede funktioner, udgangspunkt {prod[:9]}")
     if tjek and uens:
         fejl("ikke ens med blokken og prods SQL: " + ", ".join(uens) + f". Kør python3 {MAPPE}/synk.py")
+    if summer := verify_summer(brugt, i_blok):
+        fejl("summer i db-verify.sql, der skal rettes i hånden:\n" + "\n".join(summer) + f"\n  Kør derefter python3 {MAPPE}/synk.py igen")
     print("SYNK OK: alt er ens med blokken og prods SQL" if tjek or not uens else "SYNK: skrev " + ", ".join(uens))
 
 
