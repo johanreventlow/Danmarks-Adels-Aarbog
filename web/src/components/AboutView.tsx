@@ -105,7 +105,7 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
           <p style={etiket}>Slægt i Danmarks Adels Aarbog</p>
           <h1 id="slaegt-titel" style={{ margin: 0, fontFamily: T.serif, fontSize: 'clamp(40px, 7vw, 64px)', lineHeight: 1, fontWeight: 500, color: T.ink }}>
             {slaegt.navn}
-            {erUddoed(slaegt.slug) && <> <span role="img" aria-label="uddød slægt" title="Uddød slægt" style={{ fontSize: '.6em', color: T.inkMuted, verticalAlign: '.25em' }}>†</span></>}
+            {erUddoed(slaegt.slug) && <> <span role="img" aria-label="uddød slægt" title="Uddød slægt" style={{ fontSize: '1.15em', lineHeight: 0, color: T.inkMuted, verticalAlign: '-.18em' }}>†</span></>}
           </h1>
           {slaegt.ikkeUdgivet && <span><IkkeUdgivet /></span>}
           <span aria-hidden="true" style={{ display: 'block', width: 44, height: 1.5, background: T.gold }} />

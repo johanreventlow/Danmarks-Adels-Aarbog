@@ -2,7 +2,7 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
-## FORESLÅET: dødskors ved uddøde slægters navn (projektejerens ønske, 2026-12-28)
+## BESLUTTET: dødskors ved uddøde slægters navn (projektejeren, 2026-12-28)
 
 - **Revenfeld, Walstorp og Muggele får et dødskors (†) efter navnet i overskriften på slægtens forside,** på web og mobil. Ikke i menuer, stamtræ eller ved personer.
 - **De tre står på en liste i koden** (`erUddoed` i `packages/core`). Reglen fra 25/12 gælder stadig: `historical` betyder ikke uddød, og korset sættes aldrig ud fra status.

@@ -2770,10 +2770,13 @@ describe('flere slægter (opdigtede)', () => {
   test('en uddød slægt får et dødskors ved navnet på sin egen side, og kun den', async () => {
     saet('historical', 'medlem');
     useStore.setState({ slaegter: useStore.getState().slaegter.map((s) => (s.slug === 'ask' ? { ...s, slug: 'revenfeld', navn: 'Revenfeld' } : s)) });
-    const view = await vis('/slaegt/revenfeld');
-    expect(view.getByRole('header', { name: 'Revenfeld, uddød slægt' })).toHaveTextContent('Revenfeld †');
-    await act(async () => router.push('/slaegt/reventlow'));
-    expect(view.getByRole('header', { name: 'Reventlow' })).toHaveTextContent('Reventlow');
+    const kors = { includeHiddenElements: true }; // tegnet er skjult for skærmlæsere; overskriften siger det
+    const view = await vis('/slaegt/reventlow'); // først: den forrige side bliver liggende bagved
+    expect(view.getByRole('header', { name: 'Reventlow' })).toBeOnTheScreen();
+    expect(view.queryByText('†', kors)).toBeNull();
+    await act(async () => router.push('/slaegt/revenfeld'));
+    expect(view.getByRole('header', { name: 'Revenfeld, uddød slægt' })).toBeOnTheScreen();
+    expect(view.getByText('†', kors)).toBeOnTheScreen();
   }, 30_000);
 
   test('udgivet: Aarbogen starter hos slægtens egen stamfader og skifter med slægten', async () => {
