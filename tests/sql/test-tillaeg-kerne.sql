@@ -4130,12 +4130,13 @@ END $$;
 -- De to parter slettes hver for sig og efter hinanden, begge veje. Udtrykket finder parrets dato, som ingen andre har. Tilbage må den kun stå i bogens egne
 -- ord om den, der ikke er slettet, og på faktummet, når familien bevares (p_bliver); aldrig i en gemt godkendelse, hændelse, liste eller kopi.
 CREATE FUNCTION pg_temp.tv_slet_rester(p_navn text,p_bogens bigint,p_anden bigint,p_udtryk text,p_bliver integer) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE r record; p bigint; v_foer jsonb:=pg_temp.tv_findes(p_udtryk); v_ventet jsonb;
+DECLARE r record; p bigint; v_foer jsonb:=pg_temp.tv_findes(p_udtryk); v_ventet jsonb; v_personaer text;
 BEGIN
   PERFORM pg_temp.ts_tjek('datoen står i bogens ord, på faktummet og i den gemte godkendelse: '||p_navn,
     v_foer ?& ARRAY['private.interpretation','assertion','private.reimport_authorization'],v_foer::text);
   FOR r IN SELECT * FROM (VALUES (ARRAY[p_bogens]),(ARRAY[p_anden]),(ARRAY[p_bogens,p_anden]),(ARRAY[p_anden,p_bogens])) x(ider) LOOP
     BEGIN
+      SELECT string_agg(source_persona_id::text,'|') INTO STRICT v_personaer FROM private.source_persona_identity WHERE canonical_person_id=ANY(r.ider);
       FOREACH p IN ARRAY r.ider LOOP
         PERFORM public.red_slet_person_helt(p,public.red_slet_person_helt_preview(p)->>'sha256');
       END LOOP;
@@ -4145,6 +4146,12 @@ BEGIN
         ||CASE WHEN p_bliver>0 AND cardinality(r.ider)=1 THEN '{"person":1}'::jsonb ELSE '{}' END;
       PERFORM pg_temp.ts_tjek('datoen er væk fra alle gemte pakker efter sletning af '||r.ider::text||': '||p_navn,pg_temp.tv_findes(p_udtryk)=v_ventet,
         pg_temp.tv_findes(p_udtryk)::text);
+      -- Personaens nummer bliver i bogens egen evidens og i grundlagsimportens elementer (bogtekst_behold_noegler), men i ingen af tillæggets pakker.
+      PERFORM pg_temp.ts_tjek('ingen af tillæggets pakker nævner den slettedes persona efter sletning af '||r.ider::text||': '||p_navn,v_personaer<>'' AND NOT EXISTS (
+          SELECT 1 FROM private.reimport_authorization a, jsonb_each(a.authorized_elements) e WHERE e.key LIKE 'tillaeg:%' AND e.key||e.value::text ~ v_personaer)
+        AND pg_temp.tv_findes(v_personaer) - ARRAY['private.source_persona','private.source_persona_mention','private.source_persona_identity',
+          'private.source_persona_identity_event','private.source_persona_placement','private.interpretation','private.interpretation_party',
+          'private.creation_import_write','private.reimport_authorization']='{}',pg_temp.tv_findes(v_personaer)::text);
       -- Numrene står kun tilbage i importens skriveliste, som er en log over rækkenøgler og intet indhold har.
       IF p_bliver=0 THEN
         PERFORM pg_temp.ts_tjek('ingen pakke nævner den slettede efter sletning af '||r.ider::text||': '||p_navn,
