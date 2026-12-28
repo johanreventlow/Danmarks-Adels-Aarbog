@@ -8,7 +8,8 @@ Den opdigtede bog fra test-ny-udgave-bogstart.py føres ind og udgives med de pr
   udgivet   blokken, skjul, fortryd
   skjult    skjul, blokken, fortryd
 Alle rækker i alle tabeller i public og private sammenlignes: de to veje med blokken skal slette, ændre og tilføje præcist det samme som kontrollen; hver
-række fra før bogen skal være urørt; og af bogens egne må kun sporet være tilbage.  Udskriften har kun antal, koder og tabelnavne.
+række fra før bogen skal være urørt; og af bogens egne må kun sporet være tilbage.  Den ene undtagelse er identitetsvagtens tæller (TAELLER), som hver
+sammenkobling af to personer tæller op, også uden blokken; den skal stå på det samme som i kontrollen.  Udskriften har kun antal, koder og tabelnavne.
 """
 from __future__ import annotations
 
@@ -29,13 +30,20 @@ sys.modules["bogstartproeve"] = S
 _s.loader.exec_module(S)
 K, T, krav = S.K, S.T, S.krav
 
+#: Én række med en generation. Forbindelsens nummer og transaktionen i den siger intet om bogen og er ikke med i summen.
+TAELLER = "private.identity_mutation_generation"
+
+#: Importens eget register: hvilke rækker den skrev, og i hvilke kørsler. Det er sporet selv og har derfor ingen klasse i creation_import_tabelklasse().
+REGISTER = {"private.creation_import", "private.creation_import_batch", "private.creation_import_write"}
+
 #: Hver række som en sum uden tomme felter: blokken giver private.creation_import_godkendelse to kolonner, der er tomme for en bog.
 RAEKKER = """SET timezone='UTC'; SET client_min_messages=warning;
 CREATE TEMP TABLE ud(tabel text, sum text);
 DO $$ DECLARE r record; BEGIN
   FOR r IN SELECT c.oid::regclass::text AS rel, n.nspname||'.'||c.relname AS navn FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p') AND NOT c.relispartition LOOP
-    EXECUTE format('INSERT INTO ud SELECT %L,md5(jsonb_strip_nulls(to_jsonb(t))::text) FROM %s t',r.navn,r.rel);
+    EXECUTE format('INSERT INTO ud SELECT %L,md5((jsonb_strip_nulls(to_jsonb(t))%s)::text) FROM %s t',r.navn,
+      CASE WHEN r.navn='private.identity_mutation_generation' THEN $x$-'guard_backend_pid'-'guard_transaction_id'$x$ ELSE '' END,r.rel);
   END LOOP; END $$;
 SELECT tabel||' '||sum FROM ud"""
 
@@ -121,16 +129,29 @@ def main():
             start(1, "udgiv", "BOG_FUNKTIONER")
             efter_skjult = fortryd()
 
+            afvigelser = []   # alle på én gang: en kørsel tager over en halv time
+
+            def tjek(ok, tekst):
+                if not ok:
+                    afvigelser.append(tekst)
+
+            def taeller(x):
+                return Counter({k: n for k, n in x.items() if k.split(" ")[0] == TAELLER})
+
+            krav(not REGISTER & set(klasser), f"importens register har fået en klasse: {REGISTER & set(klasser)}")
+            krav(sum(taeller(foer).values()) == 1, f"{TAELLER} har ikke præcis én række; undtagelsen for den gælder ikke mere")
             for navn, x in (("kontrol", kontrol), ("udgivet", efter_udgivet), ("skjult", efter_skjult)):
-                krav(not (v := foer - x), f"{navn}: rækker fra før bogen er væk eller ændret: {pr_tabel(v)}")
-                krav(not (v := slettes & x), f"{navn}: rækker, bogen selv skrev, er tilbage: {pr_tabel(v)}")
+                tjek(taeller(x) == taeller(kontrol), f"{navn}: identitetsvagtens tæller står ikke som i kontrollen")
+                tjek(not (v := foer - x - taeller(foer)), f"{navn}: rækker fra før bogen er væk eller ændret: {pr_tabel(v)}")
+                tjek(not (v := slettes & x), f"{navn}: rækker, bogen selv skrev, er tilbage: {pr_tabel(v)}")
                 spor = pr_tabel(x - foer)
-                fremmed = {n: v for n, v in spor.items() if klasser.get(n) in ("slettes", None)}
-                krav(not fremmed, f"{navn}: rækker uden for sporet er kommet til: {fremmed}")
-                krav((x & udgivet, pr_tabel(x - udgivet)) == (kontrol & udgivet, pr_tabel(kontrol - udgivet)),
+                fremmed = {n: v for n, v in spor.items() if klasser.get(n) in ("slettes", None) and n not in REGISTER}
+                tjek(not fremmed, f"{navn}: rækker uden for sporet er kommet til: {fremmed}")
+                tjek((x & udgivet, pr_tabel(x - udgivet)) == (kontrol & udgivet, pr_tabel(kontrol - udgivet)),
                      f"{navn}: afviger fra kontrollen: mangler {pr_tabel((kontrol & udgivet) - x)}, for meget {pr_tabel((x & udgivet) - kontrol)}, nye {pr_tabel(x - udgivet)} mod {pr_tabel(kontrol - udgivet)}")
+            krav(not afvigelser, "\n".join(afvigelser))
             print(f"ANTAL raekker_foer_bogen {sum(foer.values())}\nANTAL bogens_raekker {sum(bogens.values())}\nANTAL bogens_raekker_der_skal_slettes {sum(slettes.values())}")
-            print("Sporet, der er tilbage (som uden blokken): " + ", ".join(f"{n} ({klasser[n]}) {v}" for n, v in pr_tabel(kontrol - foer).items()))
+            print("Sporet, der er tilbage (som uden blokken): " + ", ".join(f"{n} ({klasser.get(n, 'register')}) {v}" for n, v in pr_tabel(kontrol - foer).items()))
             T.ok("bogen kan skjules og fortrydes efter blokken, også når den var skjult før, og fortrydelsen gør præcis det samme som uden blokken")
         finally:
             baser.ryd()
