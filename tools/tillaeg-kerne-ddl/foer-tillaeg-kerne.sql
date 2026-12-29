@@ -40,6 +40,7 @@ BEGIN
     'private.bogtekst_personaer',
     'private.bogtekst_skal_besvares',
     'private.bogtekst_stykker',
+    'private.bogtekst_tilbage',
     'private.bogtekst_uden_profil',
     'private.bogtekst_uden_profil_raekker',
     'private.check_tillaeg_regel',

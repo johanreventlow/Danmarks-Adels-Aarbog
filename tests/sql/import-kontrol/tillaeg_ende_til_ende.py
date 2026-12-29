@@ -413,7 +413,8 @@ def proev_liste(foer: dict) -> Tillaeg:
 
 def slet_omtalt(liste: Tillaeg) -> None:
     """Hans' hustru har bedt om at blive slettet. Hun har sin egen post i listen, og det samme stykke står i mandens. Hun slettes helt; stykket i hans post
-    dækkes af sig selv, og resten af hans post står (opgave 12d)."""
+    dækkes af sig selv, og resten af hans post står (opgave 12d). Kontrollisten har én linje: hans vielse er læst af klausulen »g. 4. aug. 1975 i Prøveby K.
+    m. Karen Holm,«, der rækker ind i hendes stykke. Den er også om hende, så redaktøren skal se den (opgave 12y); den spærrer ikke."""
     navn, resten = "Karen|Holm", "sept[.] 1952|1952-09-05|smed"
     kraev({"private.source_observation", "private.interpretation", "public.assertion"} <= set(spor(navn)), "navnet står ikke, hvor prøven tror")
     kraev({"private.source_observation", "private.source_mention", "private.source_record_occurrence"} <= set(spor(resten)), "oplysningerne står ikke, hvor prøven tror")
@@ -423,7 +424,12 @@ def slet_omtalt(liste: Tillaeg) -> None:
     foer, post = laes_alle(), hans()
     j = json.loads(tp.redaktoer(f"public.red_slet_person_helt_preview({KAREN})::text"))
     kraev(j["blokeringer"] == [], j["blokeringer"])
-    kraev([k for k in j["bogtekst"]["kontrol"] if k.get("source_id") == KILDE] == [], f"noget skal vælges i hånden: {j['bogtekst']['kontrol']}")
+    vielse, vaerdi = psql("SELECT i.id||'|'||(i.value->>'raw') FROM private.interpretation_current i JOIN private.source_persona s ON s.id=i.source_persona_id "
+                          f"WHERE s.source_id={KILDE} AND s.persona_key='ee-liste:daa:test#001' AND i.predicate='event.marriage' AND i.status='accepted'").split("|")
+    kraev(vaerdi == "g. 4. aug. 1975 i Prøveby K.", f"hans vielse: {vaerdi}")
+    kraev([k for k in j["bogtekst"]["kontrol"] if k.get("source_id") == KILDE] == [
+        {"grund": "bygger_paa_stykket", "tabel": "private.interpretation", "pk": {"id": vielse}, "kolonne": "value", "source_id": KILDE, "kan_daekkes": True}],
+        f"listen er ikke kun hans vielse: {j['bogtekst']['kontrol']}")
     kraev([x for x in j["bogtekst"]["lister"] if x["source_id"] == KILDE] == [{"source_id": KILDE, "egne_poster": 1, "andres_poster": 1}], j["bogtekst"]["lister"])
     tp.redaktoer(f"public.red_slet_person_helt({KAREN},'{j['sha256']}')")
     kraev(spor(navn) == {} and spor(resten) == {}, f"hendes ord står stadig: {spor(navn)} {spor(resten)}")

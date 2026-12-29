@@ -2697,13 +2697,18 @@ BEGIN
   PERFORM set_config('session_replication_role','origin',true);
   RETURN v;
 END $$;
+-- Importen lægger altid et bevis på navnet: den klausul, det står i, ellers posten. Kun når der ikke er et i forvejen.
+CREATE FUNCTION pg_temp.navnebevis(p_persona uuid,p_observation uuid) RETURNS void LANGUAGE sql AS $$
+  SELECT pg_temp.uden_triggere(format('INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal) VALUES (%L,%L,''supporting'',1)',i.id,
+      coalesce((SELECT k.id FROM private.clause_observation_current k WHERE k.parent_observation_id=p_observation ORDER BY strpos(k.verbatim_text,split_part(i.value#>>'{}',' ',1))>0 DESC,k.clause_ordinal LIMIT 1),p_observation)))
+    FROM private.interpretation_current i WHERE i.source_persona_id=p_persona AND i.predicate='person.name' AND i.status<>'rejected' AND NOT EXISTS (SELECT 1 FROM private.interpretation_observation x WHERE x.interpretation_id=i.id) $$;
 CREATE FUNCTION pg_temp.omtal(p_observation uuid,p_persona uuid,p_rolle text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE v uuid;
 BEGIN
   PERFORM set_config('session_replication_role','replica',true);
   INSERT INTO private.source_mention(observation_id,mention_kind,char_from,char_to,verbatim_text,created_run_id) SELECT id,'person',0,char_length(verbatim_text),verbatim_text,extraction_run_id FROM private.source_observation WHERE id=p_observation RETURNING id INTO STRICT v;
   INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal) SELECT p_persona,v,p_rolle,100+count(*) FROM private.source_persona_mention WHERE persona_id=p_persona;
-  PERFORM set_config('session_replication_role','origin',true);
+  PERFORM set_config('session_replication_role','origin',true); PERFORM pg_temp.navnebevis(p_persona,p_observation);
 END $$;
 CREATE FUNCTION pg_temp.ny_bio(p_post uuid,p_tekst text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE v bigint; v_person bigint;
@@ -2798,6 +2803,8 @@ BEGIN
     CONTINUE WHEN NOT l ? 'tabel' AND NOT l ? 'persona_id' AND v_soegt=p_foer->'soegt';
     v_t:=pg_temp.regel_tekst(l); IF s<>'{}' THEN v_t:=substr(v_t,(s->>'fra')::int+1,(s->>'til')::int-(s->>'fra')::int); END IF;
     CONTINUE WHEN (l ? 'tabel' OR l ? 'persona_id') AND v_t IS DISTINCT FROM v->>'tekst' AND (s<>'{}' OR NOT (v->>'visning')::boolean);
+    -- Forhåndsvisningens egen linje om et helt felt eller en kildeperson: teksten før dækningen siger intet, så der må ikke stå et ord tilbage.
+    CONTINUE WHEN s='{}' AND (l ? 'tabel' OR l ? 'persona_id') AND regexp_replace(coalesce(v_t,''),'"[a-z_]+": *','','g') !~ '[[:alnum:]]';
     v_ud:=v_ud||concat_ws(' ','REGLEN:',l->>'grund',l->>'tabel',l->>'kolonne',nullif(s::text,'{}'),'er væk uden svar; ');
   END LOOP;
   RETURN v_ud;
@@ -4138,7 +4145,7 @@ END $$;
 CREATE FUNCTION pg_temp.r_uden_kildeperson() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_p uuid; v_q uuid; v_n uuid; v jsonb;
 BEGIN
-  PERFORM pg_temp.st_fremmed(); v_p:=pg_temp.ny_post('S#9','Ottilie Mos, væver.'); v_n:=pg_temp.ny_persona('liste1:N','Nanna Mos'); PERFORM pg_temp.ny_omtale(bogtekst_test.uid('st_post_U'),'Ege',v_n,'child');
+  PERFORM pg_temp.st_fremmed(); v_p:=pg_temp.ny_post('S#9','Ottilie Mos, væver.'); v_n:=pg_temp.ny_persona('liste1:N','Nanna Mos'); PERFORM pg_temp.ny_omtale(bogtekst_test.uid('st_post_U'),'Ege',v_n,'child'),pg_temp.navnebevis(v_n,pg_temp.helpost(bogtekst_test.uid('st_post_U')));
   v:=pg_temp.st_uden('B')->'poster';
   RETURN nullif(concat_ws('; ',pg_temp.st_er('posten',(SELECT string_agg((x ? 'persona_id')||' '||(x ? 'naevnt'),',') FROM jsonb_array_elements(v) x WHERE x->>'source_record_id'=v_p::text),'false false'),
     pg_temp.st_er('den nævnte',(SELECT string_agg(concat_ws(' ',(x->>'source_record_id'=bogtekst_test.tekst('st_post_U'))::text,x->>'naevnt'),',') FROM jsonb_array_elements(v) x WHERE x->>'persona_id'=v_n::text),'true true'),
@@ -4256,7 +4263,7 @@ END $$;
 CREATE FUNCTION pg_temp.r_valgt_kun_naevnt() RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_x uuid:=pg_temp.ny_post('T#1','Xaverius Rhodo, sejlmager. Hustru Yrsaline, bogtrykker i Vesterby.'); v_y uuid;
 BEGIN
-  PERFORM pg_temp.st_person('X',v_x,'Xaverius Rhodo'),pg_temp.st_person('Y',pg_temp.ny_post('T#2','Ylva Klint, møller.'),'Ylva Klint'); v_y:=pg_temp.ny_persona('liste1:YY','Yrsaline Tulipan'); PERFORM pg_temp.ny_omtale(v_x,'Yrsaline',v_y,'spouse');
+  PERFORM pg_temp.st_person('X',v_x,'Xaverius Rhodo'),pg_temp.st_person('Y',pg_temp.ny_post('T#2','Ylva Klint, møller.'),'Ylva Klint'); v_y:=pg_temp.ny_persona('liste1:YY','Yrsaline Tulipan'); PERFORM pg_temp.ny_omtale(v_x,'Yrsaline',v_y,'spouse'),pg_temp.navnebevis(v_y,pg_temp.helpost(v_x));
   RETURN nullif(concat_ws('; ',pg_temp.st_er('linjen',(SELECT string_agg(l->>'grund',',') FROM pg_temp.st_kraev('Y',ARRAY[v_y]) l WHERE l->>'source_record_id'=v_x::text),'omtale_uden_klausul'),pg_temp.st_er('uden svar',pg_temp.st_daek('Y',ARRAY[v_y]),'dækningen giver BOGTEKST_MANGLER_SVAR')),'');
 END $$;
 -- Et svar har en fast form, og der er et loft.
@@ -4381,7 +4388,7 @@ BEGIN
   PERFORM pg_temp.st_person('X',v_x,'Xaverius Rhodo'),pg_temp.st_person('Z',v_z,'Zita Holm');
   PERFORM pg_temp.uden_triggere('INSERT INTO public.person(id,levende,privat,staged,visning_navn) VALUES (-970089,false,false,false,''Vibeke Lærk'')'),bogtekst_test.gem('Y','-970089');
   v_y:=pg_temp.ny_persona('liste1:Y','Yrsaline Tulipan'); PERFORM pg_temp.st_bind(v_y,-970089),pg_temp.ny_omtale(v_x,'Yrsaline Tulipan',v_y,'spouse');
-  IF p_fortolkning THEN PERFORM pg_temp.uden_triggere(format('INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal) SELECT id,%L,''supporting'',1 FROM private.interpretation WHERE source_persona_id=%L',pg_temp.helpost(v_x),v_y));
+  IF p_fortolkning THEN PERFORM pg_temp.navnebevis(v_y,pg_temp.helpost(v_x));
   ELSE PERFORM pg_temp.uden_triggere(format('DELETE FROM private.interpretation WHERE source_persona_id=%L',v_y)); END IF;
 END $$;
 CREATE FUNCTION pg_temp.st_zitas(p_k jsonb) RETURNS text LANGUAGE sql AS $$ SELECT coalesce(string_agg(k->>'grund',','),'ingen') FROM jsonb_array_elements(p_k) k WHERE k->>'source_record_id'=bogtekst_test.tekst('st_post_Z') $$;
@@ -4463,6 +4470,144 @@ BEGIN
   END LOOP;
   RETURN v_ud||CASE WHEN n<p_mindst THEN 'kun '||n||' valg' ELSE '' END;
 END $$;
+-- ----- Opgave 13a: rettede poster, to læsninger og falske afvisninger -----
+-- En klausul i X's gældende, rettede udgave. Importen laver den ikke selv; det gør en tekstrettelse.
+CREATE FUNCTION pg_temp.st_ny_klausul(p_ord text,p_gem text DEFAULT 'st_ny') RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v uuid:=gen_random_uuid(); v_k uuid:=bogtekst_test.uid('st_k4'); v_t record; v_a int;
+BEGIN
+  SELECT * INTO STRICT v_t FROM private.helpost_text_current(pg_temp.helpost(bogtekst_test.uid('st_post_X'))); v_a:=strpos(v_t.verbatim_text,p_ord)-1;
+  PERFORM set_config('session_replication_role','replica',true);
+  INSERT INTO private.source_observation SELECT (jsonb_populate_record(b,jsonb_build_object('id',v,'parent_text_id',v_t.text_id,'clause_set_seq',2,'clause_ordinal',v_a+1,'post_char_from',v_a,'post_char_to',v_a+char_length(p_ord),'verbatim_text',p_ord))).* FROM private.source_observation b WHERE id=v_k;
+  PERFORM set_config('session_replication_role','origin',true); PERFORM bogtekst_test.gem(p_gem,v::text);
+END $$;
+CREATE FUNCTION pg_temp.st_paa_listen(p_person text,p_id uuid) RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.st_er('fortolkningen',(SELECT string_agg(k->>'grund',',') FROM pg_temp.kontrol(p_person) k WHERE k->>'tabel'='private.interpretation' AND k#>>'{pk,id}'=p_id::text),'bygger_paa_stykket') $$;
+-- Rettet inde i hendes stykke: pladsen er ukendt, så alt det gældende om ham, der bygger på posten, er på listen, også fra den gamle udgave.
+CREATE FUNCTION pg_temp.r_rettet_fortolkning() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v uuid; v_g uuid; v_a uuid;
+BEGIN
+  PERFORM pg_temp.st_par(); PERFORM pg_temp.ny_udgave(bogtekst_test.uid('st_post_X'),pg_temp.st_xret()),pg_temp.st_ny_klausul('bogtrykker i Sønderborg.');
+  v:=pg_temp.st_fortolkning('Trykkermester','accepted','st_ny'); v_g:=pg_temp.st_fortolkning('Bogtrykkersvend','accepted','st_k4'); v_a:=pg_temp.st_fortolkning('Afvist','rejected','st_ny');
+  RETURN nullif(concat_ws('; ',pg_temp.st_paa_listen('Y',v),pg_temp.st_paa_listen('Y',v_g),CASE WHEN pg_temp.st_paa_listen('Y',v_a) !~ 'intet' THEN 'en afvist er på listen' END,CASE WHEN EXISTS (SELECT 1 FROM pg_temp.kontrol('X') k WHERE k->>'grund'='bygger_paa_stykket') THEN 'linje, når han slettes' END),'');
+END $$;
+-- Rettet uden for stykket: den nye klausuls plads kan sammenlignes, den gamles kan ikke, og en ny klausul uden for stykket er ikke med.
+CREATE FUNCTION pg_temp.r_rettet_foran_fortolkning() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v uuid; v_g uuid; v_u uuid;
+BEGIN
+  PERFORM pg_temp.st_par(); PERFORM pg_temp.ny_udgave(bogtekst_test.uid('st_post_X'),'Rettet efter bogens egen rettelsesliste. '||pg_temp.st_x()),pg_temp.st_ny_klausul('bogtrykker i Sønderby.');
+  v:=pg_temp.st_fortolkning('Trykkermester','accepted','st_ny'); v_g:=pg_temp.st_fortolkning('Bogtrykkersvend','accepted','st_k4'); PERFORM pg_temp.st_ny_klausul('Bor i Nordby.','st_uden'); v_u:=pg_temp.st_fortolkning('Nordbo','accepted','st_uden');
+  RETURN nullif(concat_ws('; ',pg_temp.st_paa_listen('Y',v),pg_temp.st_paa_listen('Y',v_g),CASE WHEN pg_temp.st_paa_listen('Y',v_u) !~ 'intet' THEN 'hans eget sted er på listen' END),'');
+END $$;
+-- Hendes stykke er kun fundet i den ene læsning af hans post; fortolkningen bygger på den anden.
+CREATE FUNCTION pg_temp.st_laest_to_gange() RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_b uuid; v uuid:=gen_random_uuid(); v_k uuid;
+BEGIN
+  PERFORM pg_temp.st_par(); v_b:=pg_temp.st_anden_laesning(); v_k:=bogtekst_test.uid('st_k4'); PERFORM set_config('session_replication_role','replica',true);
+  INSERT INTO private.source_observation SELECT (jsonb_populate_record(k,jsonb_build_object('id',v,'parent_observation_id',v_b,'occurrence_id',(SELECT occurrence_id FROM private.source_observation WHERE id=v_b)))).* FROM private.source_observation k WHERE k.id=v_k;
+  PERFORM set_config('session_replication_role','origin',true); PERFORM bogtekst_test.gem('st_ny',v::text); RETURN pg_temp.st_fortolkning('Trykkermester','accepted','st_ny');
+END $$;
+CREATE FUNCTION pg_temp.r_to_laesninger_fortolkning() RETURNS text LANGUAGE plpgsql AS $$ DECLARE v uuid:=pg_temp.st_laest_to_gange(); BEGIN RETURN pg_temp.st_paa_listen('Y',v); END $$;
+-- Stykket i en rettet post findes på sine ord. Dækkes kun hendes navn, har resten ingen plads bagefter: kravet kommer på forhånd. Hele stykket kræver intet.
+CREATE FUNCTION pg_temp.st_rettet_foran() RETURNS void LANGUAGE plpgsql AS $$ BEGIN
+  PERFORM pg_temp.st_par(); PERFORM pg_temp.ny_udgave(bogtekst_test.uid('st_post_X'),'Rettet efter bogens egen rettelsesliste. '||pg_temp.st_x()),pg_temp.st_ny_klausul('bogtrykker i Sønderby.'); PERFORM pg_temp.st_fortolkning('Trykkermester','accepted','st_ny'); END $$;
+CREATE FUNCTION pg_temp.r_rettet_kun_navnet() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM pg_temp.st_rettet_foran();
+  v:=concat_ws('; ',pg_temp.st_er('krav ved navnet',(SELECT string_agg(l->>'grund',',') FROM pg_temp.st_kraev('Y','{}','{}',pg_temp.st_mark('Yrsaline')) l),'stykke_i_andens_post'),pg_temp.st_er('uden svar',pg_temp.st_daek('Y','{}','{}',pg_temp.st_mark('Yrsaline')),'dækningen giver BOGTEKST_MANGLER_SVAR'),
+    pg_temp.st_er('krav ved hele stykket',(SELECT string_agg(l->>'grund',',') FROM pg_temp.st_kraev('Y','{}','{}',pg_temp.st_mark(pg_temp.st_y())) l),NULL));
+  RETURN nullif(concat_ws('; ',nullif(v,''),pg_temp.st_daek_svar('Y','{}','{}',pg_temp.st_mark('Yrsaline')),pg_temp.st_er('linjen bagefter',(pg_temp.st_linjer('Y','X') ~ 'stykke_i_andens_post')::text,'true')),'');
+END $$;
+-- Hun er koblet i sin egen post; i hans er hun en ægtefælle uden profil. »Dæk hele posten« dækker også alt om den kildeperson.
+CREATE FUNCTION pg_temp.st_ukoblet_hustru() RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_x uuid:=pg_temp.ny_post('G#2','Xaverius Rhodo, sejlmager. Gift med Yrsaline Tulipan, bogtrykker.'); v_k uuid[]:=pg_temp.del_post(v_x,ARRAY['Xaverius Rhodo, sejlmager.','Gift med Yrsaline Tulipan, bogtrykker.']); v uuid:=pg_temp.ny_persona('liste1:G#2/ægtefælle','Yrsaline Tulipan');
+BEGIN
+  PERFORM pg_temp.st_person('Y',pg_temp.ny_post('G#1','Yrsaline Tulipan, bogtrykker.'),'Yrsaline Tulipan'),pg_temp.st_person('X',v_x,'Xaverius Rhodo'),pg_temp.omtal(v_k[2],v,'spouse'); RETURN v;
+END $$;
+CREATE FUNCTION pg_temp.r_hele_posten_ukoblet_hustru() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM pg_temp.st_ukoblet_hustru(); v:=pg_temp.st_er('før',(SELECT string_agg(k->>'grund',',' ORDER BY k->>'grund') FROM pg_temp.kontrol('Y') k),'ligner_ikke_bundet,ubundet_person');
+  RETURN nullif(concat_ws('; ',v,pg_temp.st_daek_svar('Y','{}',ARRAY[bogtekst_test.uid('st_post_X')],'[]'),pg_temp.st_er('hans post',translate(pg_temp.st_t('X'),'█',''),''),pg_temp.st_er('bagefter',(SELECT string_agg(k->>'grund',',') FROM pg_temp.kontrol('Y') k),NULL)),'');
+END $$;
+-- Nettet er ikke blevet svagere. Efternavnet Gran kendes kun fra den valgte kildeperson, så stedet i Zitas post er kun på forhåndsvisningens liste, og det er væk
+-- bagefter uden at være dækket: med en bevidst fejl i kravet om svar skal nettet afvise. En kildeperson, der kun er halvt dækket, er heller ikke nok.
+CREATE FUNCTION pg_temp.r_nettet_nyt_punkt() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text; v_s uuid:=pg_temp.ny_persona('liste1:G#4','Yrsaline Gran'); v_z uuid:=pg_temp.ny_post('G#3','Zita Holm. Plejedatter af Yrsaline Gran i Vesterby.'); v_net jsonb;
+BEGIN
+  PERFORM pg_temp.st_person('Y',pg_temp.ny_post('G#1','Yrsaline Tulipan, bogtrykker.'),'Yrsaline Tulipan'),pg_temp.st_person('Z',v_z,'Zita Holm'),pg_temp.omtal(pg_temp.helpost(pg_temp.ny_post('G#4','Yrsaline Gran, enke.')),v_s,'primary');
+  v:=pg_temp.st_er('uden svar',pg_temp.st_daek('Y',ARRAY[v_s]),'dækningen giver BOGTEKST_MANGLER_SVAR');
+  BEGIN
+    CREATE OR REPLACE FUNCTION private.bogtekst_skal_besvares(p_person_id bigint, p_alle uuid[], p_hele_poster uuid[], p_kontrol jsonb, p_plan jsonb, p_kontrolplan jsonb, p_foer jsonb) RETURNS jsonb LANGUAGE sql AS 'SELECT ''[]''::jsonb';
+    v:=concat_ws('; ',v,pg_temp.st_er('uden kravet',pg_temp.st_daek('Y',ARRAY[v_s]),'dækningen giver BOGTEKST_LINJE_TABT'));
+    RAISE EXCEPTION USING ERRCODE='P0099',MESSAGE='TILBAGE';
+  EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL; END;
+  v_net:=jsonb_build_object('punkter',jsonb_build_array(jsonb_build_object('persona',v_s,'ny',true,'sum','')));
+  PERFORM pg_temp.uden_triggere(format('UPDATE private.source_mention SET verbatim_text=''████████ ████, ████.'' WHERE id IN (SELECT mention_id FROM private.source_persona_mention WHERE persona_id=%L)',v_s));
+  PERFORM pg_temp.uden_triggere(format('UPDATE private.interpretation SET predicate=''person.occupation'',value=''"████ Gran"'' WHERE source_persona_id=%L',v_s));
+  v:=concat_ws('; ',nullif(v,''),pg_temp.st_er('halvt dækket er brudt',private.bogtekst_net_brudt(bogtekst_test.id('Y'),v_net)::text,'true'));
+  PERFORM pg_temp.uden_triggere(format('UPDATE private.interpretation SET value=''"████ ████"'' WHERE source_persona_id=%L',v_s));
+  RETURN nullif(concat_ws('; ',nullif(v,''),pg_temp.st_er('helt dækket er brudt',private.bogtekst_net_brudt(bogtekst_test.id('Y'),v_net)::text,'false')),'');
+END $$;
+-- Nettet læser det felt, punktet nævner: er kun værdien dækket, står grundlaget endnu. Det gælder også et felt med en sti.
+CREATE FUNCTION pg_temp.st_net(p_punkt jsonb) RETURNS text LANGUAGE sql AS $$
+  SELECT private.bogtekst_net_brudt(bogtekst_test.id('Y'),jsonb_build_object('punkter',jsonb_build_array(p_punkt||'{"ny":true,"sum":""}')))::text $$;
+CREATE FUNCTION pg_temp.st_ret_fortolkning(p_id uuid,p_vaerdi text,p_grundlag text) RETURNS void LANGUAGE sql AS $$
+  SELECT pg_temp.uden_triggere(format('UPDATE private.interpretation SET value=%L,decision_evidence=%L WHERE id=%L',p_vaerdi,p_grundlag,p_id)) $$;
+CREATE FUNCTION pg_temp.r_nettet_laeser_feltet() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text; v_i uuid; v_f jsonb;
+BEGIN
+  PERFORM pg_temp.st_par(); v_i:=pg_temp.st_fortolkning('Trykkermester','accepted','st_k1'); v_f:=jsonb_build_object('tabel','private.interpretation','pk',jsonb_build_object('id',v_i));
+  PERFORM pg_temp.st_ret_fortolkning(v_i,'"█████"','{"note":"Læst som Ottilie Mos."}');
+  v:=concat_ws('; ',pg_temp.st_er('værdien',pg_temp.st_net(jsonb_build_object('felt',v_f||'{"kolonne":"value"}')),'false'),pg_temp.st_er('grundlaget',pg_temp.st_net(jsonb_build_object('felt',v_f||'{"kolonne":"decision_evidence"}')),'true'),
+    pg_temp.st_er('grundlagets note',pg_temp.st_net(jsonb_build_object('felt',v_f||'{"kolonne":"decision_evidence#{note}"}')),'true'));
+  PERFORM pg_temp.st_ret_fortolkning(v_i,'"Ottilie Mos"','{"note":"█████ ██ ███████ ███."}');
+  RETURN nullif(concat_ws('; ',nullif(v,''),pg_temp.st_er('kun grundlaget dækket: værdien',pg_temp.st_net(jsonb_build_object('felt',v_f||'{"kolonne":"value"}')),'true'),pg_temp.st_er('grundlaget',pg_temp.st_net(jsonb_build_object('felt',v_f||'{"kolonne":"decision_evidence"}')),'false'),
+    pg_temp.st_er('noten',pg_temp.st_net(jsonb_build_object('felt',v_f||'{"kolonne":"decision_evidence#{note}"}')),'false')),'');
+END $$;
+-- Et nyt punkt for en kildeperson holder kun, når intet er tilbage i nogen af hendes rækker: heller ikke en afvist, en ældre version eller et grundlag.
+CREATE FUNCTION pg_temp.r_nettet_alle_raekker() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text:=''; v_s uuid; v_n uuid; v_p jsonb; k private.interpretation%ROWTYPE; r record;
+BEGIN
+  v_s:=pg_temp.st_ukoblet_hustru(); v_p:=jsonb_build_object('persona',v_s); v_n:=(SELECT id FROM private.interpretation WHERE source_persona_id=v_s);
+  PERFORM pg_temp.uden_triggere(format('UPDATE private.source_mention SET verbatim_text=''████ ███ ████'' WHERE id IN (SELECT mention_id FROM private.source_persona_mention WHERE persona_id=%L)',v_s)),pg_temp.st_ret_fortolkning(v_n,'"████ ████"','{}');
+  v:=pg_temp.st_er('alt dækket',pg_temp.st_net(v_p),'false');
+  FOR r IN SELECT * FROM (VALUES ('en afvist','rejected','"Mos"','{"note":"██"}'),('en ældre version','proposed','"███"','{}'),('et grundlag','proposed','"███"','{"note":"Se Mos."}')) x(hvad,status,vaerdi,grundlag) LOOP
+    SELECT * INTO STRICT k FROM private.interpretation WHERE id=v_n; k.id:=gen_random_uuid(); k.predicate:='person.occupation'; k.status:=r.status; k.value:=r.vaerdi::jsonb; k.decision_evidence:=r.grundlag::jsonb;
+    IF r.status='rejected' THEN k.decided_by:=bogtekst_test.uid('redaktoer'); k.decided_by_name:='fixtur'; k.decided_at:=now(); END IF;
+    -- Den ældre version er den, der har ordet; den nye er dækket.
+    IF r.hvad='en ældre version' THEN k.version:=2; k.supersedes_id:=v_n; ELSE k.interpretation_key:=gen_random_uuid(); END IF;
+    BEGIN
+      IF r.hvad='en ældre version' THEN PERFORM pg_temp.uden_triggere(format('UPDATE private.interpretation SET predicate=''person.occupation'',value=''"Mos"'' WHERE id=%L',v_n)); END IF;
+      PERFORM set_config('session_replication_role','replica',true); INSERT INTO private.interpretation SELECT k.*; PERFORM set_config('session_replication_role','origin',true);
+      v:=concat_ws('; ',nullif(v,''),pg_temp.st_er(r.hvad,pg_temp.st_net(v_p),'true')); RAISE EXCEPTION USING ERRCODE='P0099',MESSAGE='TILBAGE';
+    EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL; END;
+  END LOOP;
+  RETURN nullif(v,'');
+END $$;
+-- Dækkes hele mandens post, men er der en afvist læsning af hende, som ikke hører til posten, er linjen væk og ordene ikke: kravet kommer på forhånd.
+CREATE FUNCTION pg_temp.r_hele_posten_afvist_staar() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text; v_s uuid; k private.interpretation%ROWTYPE; v_p uuid[];
+BEGIN
+  v_s:=pg_temp.st_ukoblet_hustru(); v_p:=ARRAY[bogtekst_test.uid('st_post_X')]; SELECT * INTO STRICT k FROM private.interpretation WHERE source_persona_id=v_s; k.id:=gen_random_uuid(); k.interpretation_key:=gen_random_uuid(); k.status:='rejected'; k.predicate:='person.occupation'; k.value:='"Trykkermester"';
+  k.decision_evidence:='{"grundlag":"fixtur"}'; k.decided_by:=bogtekst_test.uid('redaktoer'); k.decided_by_name:='fixtur'; k.decided_at:=now();
+  PERFORM set_config('session_replication_role','replica',true); INSERT INTO private.interpretation SELECT k.*; PERFORM set_config('session_replication_role','origin',true);
+  v:=concat_ws('; ',pg_temp.st_er('krav',(SELECT string_agg(l->>'grund',',') FROM pg_temp.st_kraev('Y','{}',v_p) l),'ubundet_person'),pg_temp.st_er('uden svar',pg_temp.st_daek('Y','{}',v_p),'dækningen giver BOGTEKST_MANGLER_SVAR'));
+  RETURN nullif(concat_ws('; ',nullif(v,''),pg_temp.st_daek_svar('Y','{}',v_p,'[]')),'');
+END $$;
+-- Hendes navn i grundlaget for en fortolkning om ham er sit eget sted, også når værdien er på listen, fordi den bygger på stykket.
+CREATE FUNCTION pg_temp.st_grundlag(p_id uuid) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+  PERFORM pg_temp.st_ret_fortolkning(p_id,'"Trykkermester"','{"note":"Se hustruen Yrsaline Tulipan."}');
+  RETURN pg_temp.st_er('felterne',(SELECT string_agg(concat_ws(' ',k->>'grund',k->>'kolonne'),',' ORDER BY k->>'kolonne') FROM pg_temp.kontrol('Y') k WHERE k->>'tabel'='private.interpretation' AND k#>>'{pk,id}'=p_id::text),'anden_oplysning decision_evidence,bygger_paa_stykket value'); END $$;
+CREATE FUNCTION pg_temp.r_grundlag_i_rettet_post() RETURNS text LANGUAGE plpgsql AS $$ DECLARE v uuid; BEGIN PERFORM pg_temp.st_par(); PERFORM pg_temp.ny_udgave(bogtekst_test.uid('st_post_X'),pg_temp.st_xret()),pg_temp.st_ny_klausul('bogtrykker i Sønderborg.'); v:=pg_temp.st_fortolkning('Trykkermester','accepted','st_ny'); RETURN pg_temp.st_grundlag(v); END $$;
+CREATE FUNCTION pg_temp.r_grundlag_to_laesninger() RETURNS text LANGUAGE plpgsql AS $$ DECLARE v uuid:=pg_temp.st_laest_to_gange(); BEGIN RETURN pg_temp.st_grundlag(v); END $$;
+CREATE FUNCTION pg_temp.r_reglen_grundlag() RETURNS text LANGUAGE plpgsql AS $$ DECLARE v uuid:=pg_temp.st_laest_to_gange(); v_t text:=pg_temp.st_grundlag(v); BEGIN RETURN pg_temp.st_alle_valg('Y',6); END $$;
+-- Er beviset hele posten og ikke en klausul, kan pladsen heller ikke sammenlignes.
+CREATE FUNCTION pg_temp.r_bygger_hele_posten() RETURNS text LANGUAGE plpgsql AS $$ DECLARE v uuid; BEGIN
+  PERFORM pg_temp.st_par(); PERFORM bogtekst_test.gem('st_h',pg_temp.helpost(bogtekst_test.uid('st_post_X'))::text); v:=pg_temp.st_fortolkning('Trykkermester','accepted','st_h'); RETURN pg_temp.st_paa_listen('Y',v); END $$;
+CREATE FUNCTION pg_temp.r_reglen_rettet_post() RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_temp.st_rettet_foran(); RETURN pg_temp.st_alle_valg('Y',5); END $$;
+CREATE FUNCTION pg_temp.r_reglen_to_laesninger() RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_temp.st_laest_to_gange(); RETURN pg_temp.st_alle_valg('Y',5); END $$;
+CREATE FUNCTION pg_temp.r_reglen_ukoblet_hustru() RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_temp.st_ukoblet_hustru(); RETURN pg_temp.st_alle_valg('Y',5); END $$;
 CREATE FUNCTION pg_temp.r_reglen_navnet() RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_temp.st_navnet(true); RETURN pg_temp.st_alle_valg('Y',5); END $$;
 CREATE FUNCTION pg_temp.r_reglen_omtalen() RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_temp.st_navnet(false); RETURN pg_temp.st_alle_valg('Y',5); END $$;
 CREATE FUNCTION pg_temp.r_reglen_hustruen() RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_temp.st_par(); PERFORM pg_temp.st_fortolkning('Gift mand','accepted','st_k2'),pg_temp.ny_udgave(bogtekst_test.uid('st_post_X'),pg_temp.st_xret()); RETURN pg_temp.st_alle_valg('Y',5); END $$;
@@ -4490,7 +4635,7 @@ CREATE TEMP TABLE sager AS SELECT substr(p.proname,3) AS navn,pg_temp.sag(p.pron
 \pset tuples_only on
 \pset format unaligned
 SELECT CASE WHEN coalesce(v,'')='' THEN 'OK '||navn ELSE 'RØD '||navn||': '||v END FROM sager;
-SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 99 WHEN 'stykker' THEN 59 ELSE 14 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
+SELECT count(*) FILTER (WHERE v<>'') AS roede,count(*) AS sager,count(*)<>CASE :'gruppe' WHEN 'review' THEN 99 WHEN 'stykker' THEN 75 ELSE 14 END AS sager_mangler,count(*) FILTER (WHERE v<>'')>0 AS er_roed FROM sager \gset
 \if :sager_mangler
   SELECT 1/0 AS sager_mangler;
 \endif

@@ -104,7 +104,7 @@ Grundene er en lukket liste, og hver har sine valg ud over at lade stedet stå:
 | `tidligere_koblet` (en kildepersona uden profil, som personen før har været koblet til; med dens id, også når navnet ikke ligner) | dæk teksten om den |
 | `stykke_i_andens_post` (personens stykke i en andens post, men ikke helt ens, eller posten er rettet) | dæk stedet, når det er kendt · dæk et stykke, redaktøren markerer · dæk hele posten |
 | `anden_laesning` (posten i en anden læsning af siden, hvor personens stykke ikke er fundet) | som `stykke_i_andens_post` |
-| `bygger_paa_stykket` (en fortolkning om en anden, som bygger på en klausul, der rører det dækkede stykke, også når klausulen begynder før det: »Gift med …«) | dæk hele feltet |
+| `bygger_paa_stykket` (en fortolkning om en anden, som bygger på en klausul, der rører det dækkede stykke, også når klausulen begynder før det: »Gift med …«. Kan pladserne ikke sammenlignes, fordi posten er rettet eller læst to gange, er alt det, der bygger på posten, med. Et navn i fortolkningens grundlag er sin egen linje, `anden_oplysning`) | dæk hele feltet |
 | `anden_profil` (en kildepersona, der ligner, men som et tillægs identitetskort binder til en anden profil, der findes; uden den andens id og navn) | dæk stedet |
 | `overskrift`, `overskrift_kopi` (linjenavn, kuld eller etiket med samme ordlyd som en dækket overskrift) | dæk hele feltet |
 | `biografi_aendret`, `biografi_uden_binding`, `haendelse_uden_position`, `aeldre_udgave`, `andens_note`, `anden_oplysning` | dæk stedet · dæk hele feltet |
@@ -115,9 +115,10 @@ den står på listen endnu, dens tekst er dækket eller ændret, eller redaktør
 der viste en helt anden linje. Reglen holdes derfor to steder, som kun deler den liste, redaktøren ser:
 
 - **På forhånd.** Forhåndsvisningen giver i `skal_besvares` de linjer, der kan forsvinde, hver med en nøgle, og `red_slet_kildetekst` afviser med `BOGTEKST_MANGLER_SVAR`, til hver er dækket med eller besvaret. Rører dækningen noget,
-  søgningen bygger på, kræver alle linjer svar. Kan det ikke afgøres, kræves svaret.
+  søgningen bygger på, kræver alle linjer svar. Dækkes kun noget af et stykke i en rettet post, kræver stykket svar, for resten af det har ingen plads bagefter. Det samme gælder en kildeperson, dækningen kun rører noget af. Kan det ikke afgøres, kræves svaret.
 - **Bagefter.** I samme transaktion regnes listen igen, som den er nu, og hvert sted fra før prøves mod reglen. Er den brudt, rulles alt tilbage med `BOGTEKST_LINJE_TABT`. Nettet ser kun på listen, teksten på stedet og svarene, ikke på, hvorfor en linje
-  skulle forsvinde. Det bruger kun id'er og summer, og kun til kaldet er færdigt.
+  skulle forsvinde. Det bruger kun id'er og summer, og kun til kaldet er færdigt. Et sted, der kun er på forhåndsvisningens liste, holder, når der intet er tilbage at dække i netop det felt, og en
+  kildeperson, når der intet er tilbage i nogen af hendes rækker, også afviste, ældre versioner og grundlag. Er nettet i tvivl, afviser det.
 
 Nøglen til et svar er en sum af linjen og af den tekst, stedet har nu, så et svar gælder ikke en tekst, der er ændret siden. Svaret gemmes ikke. En rettet post hos en anden bliver på listen, til hele posten er dækket; at navnet er dækket, er ikke nok.
 `red_slet_person_helt` har intet valg, der kan fjerne en linje mellem visning og sletning: listen er regnet med søgeordene fra før dækningen, den er med i summen, og summen prøves, før noget skrives.

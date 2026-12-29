@@ -37,19 +37,20 @@ BEGIN
     ('private.bogtekst_import_aaben(uuid)', '9f782dcc69be3bb1f64ec1c12c618274', 'c62ad88535405e658298889c8145d7c4'),
     ('private.bogtekst_kildetekst_svar(bigint,uuid[],jsonb,uuid[],jsonb)', '9f7121014049b0b8af89ef104805cc0e', 'c3cf6601a3e0d825eb9668513b588c05'),
     ('private.bogtekst_kildetekst_visning(bigint,uuid[],jsonb,uuid[],jsonb,jsonb)', '8f6fa09e0ba284a9671be9fedefcd959', NULL),
-    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)', 'de1203e39721c0772d69e74b7813212b', '3db30232ec8b4f8dd70e066186b0ea69'),
+    ('private.bogtekst_kontrol(bigint,uuid[],jsonb)', 'f1ff4d3fe2e5bf8d1babe6ce5df8f79d', '3db30232ec8b4f8dd70e066186b0ea69'),
     ('private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)', 'aad04e301c0fc1a2bbb78aa42b2995a6', '642a2db629bc2573222c3d4ac4e83884'),
     ('private.bogtekst_linje_paa(jsonb,jsonb)', '66aefd16de087b3aa4322a8740ef4cdf', NULL),
     ('private.bogtekst_linjenoegle(jsonb)', '19bb1a7468d96269766c0949207fa030', NULL),
     ('private.bogtekst_linjetekst(jsonb)', '91365e1da2bfdfdde4a48eb6b436b83c', NULL),
-    ('private.bogtekst_net_brudt(bigint,jsonb)', '71ab30b9f588e1ce318f0f9d81013364', NULL),
+    ('private.bogtekst_net_brudt(bigint,jsonb)', '5421f8815d03bb8ecae3ba462cfbf6c3', NULL),
     ('private.bogtekst_net_foer(bigint,uuid[],jsonb,jsonb,text[])', '2649442262344b7e366d5dd3e192148c', NULL),
     ('private.bogtekst_omfang(uuid[],uuid[],boolean)', '48e644aa16ab23b8299886731af6c9aa', '09391fdf85b039eb71da6ddb13f0eb14'),
     ('private.bogtekst_personaer(bigint)', '5dca3270f1750b66ca0f14de0a32a194', NULL),
     ('private.bogtekst_plan(uuid[],uuid[],jsonb)', 'a5d46b8a56e269c63f21dc8ec9b483c6', '1a4128f5a88220720af896c6f88666c1'),
-    ('private.bogtekst_skal_besvares(bigint,uuid[],uuid[],jsonb,jsonb,jsonb,jsonb)', 'f9bf77fe28fe019cca3a4a67b39dac9a', NULL),
+    ('private.bogtekst_skal_besvares(bigint,uuid[],uuid[],jsonb,jsonb,jsonb,jsonb)', 'c191cc1ffdeb02a396baf503d7a5b72b', NULL),
     ('private.bogtekst_steder()', 'cc361edb79565b6735abe8c175376881', '0446c4fbc4ac507e66aafe153128e4cf'),
     ('private.bogtekst_stykker(uuid[])', '3c8493f64f9c68db666e3945af6809fd', NULL),
+    ('private.bogtekst_tilbage(jsonb)', 'b51f1aa40f8ba29ca8a8c661574cfcb3', NULL),
     ('private.bogtekst_uden_profil(bigint)', '3b493de61417deca6fee22b57cf0b8f0', NULL),
     ('private.bogtekst_uden_profil_raekker(bigint)', '00b48ef555f5e8eef824ab632b04b1f5', NULL),
     ('private.bogtekst_ukendte_fund(jsonb,jsonb)', '403b48fa7a75f6a622a855959564db81', '847c91b59a1e456e5df3391adf0638c5'),
@@ -4062,6 +4063,7 @@ DROP FUNCTION IF EXISTS private.bogtekst_net_brudt(bigint,jsonb);
 DROP FUNCTION IF EXISTS private.bogtekst_net_foer(bigint,uuid[],jsonb,jsonb,text[]);
 DROP FUNCTION IF EXISTS private.bogtekst_skal_besvares(bigint,uuid[],uuid[],jsonb,jsonb,jsonb,jsonb);
 DROP FUNCTION IF EXISTS private.bogtekst_stykker(uuid[]);
+DROP FUNCTION IF EXISTS private.bogtekst_tilbage(jsonb);
 DROP FUNCTION IF EXISTS private.bogtekst_uden_profil(bigint);
 DROP FUNCTION IF EXISTS private.bogtekst_uden_profil_raekker(bigint);
 DROP FUNCTION IF EXISTS private.check_tillaeg_regel(uuid,bigint,integer,jsonb);

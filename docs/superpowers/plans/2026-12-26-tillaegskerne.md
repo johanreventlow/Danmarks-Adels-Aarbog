@@ -1491,6 +1491,8 @@ stå, uden at redaktøren har set stedet og selv valgt at lade det stå, og inte
 - **Opgave 12y: reglen gælder alle veje.** Dækkes et navn, søgningen bygger på, kan en linje i en helt anden post forsvinde. Kravet om svar omfatter nu også linjer, der stod på listen i
   forvejen, og et net (`private.bogtekst_net_foer`, `private.bogtekst_net_brudt`) regner listen igen efter dækningen og ruller alt tilbage med `BOGTEKST_LINJE_TABT`, hvis en linje er
   væk uden dækning og uden svar. Prøverne `r_reglen_*` i `test-bogtekst.sql` kører hvert valg for sig og efterprøver reglen med deres egen beregning.
+- **Opgave 13a: rettede poster og falske afvisninger.** Er et stykkes plads ukendt, er alle gældende fortolkninger om andre, der bygger på posten, på listen (`bygger_paa_stykket`), også fra den anden læsning.
+  »Dæk hele posten« afvises ikke mere, når en ukoblet kildeperson i den er dækket helt. `r_reglen_*` måler også falske afvisninger: med alle krævede svar må en dækning aldrig ende i `BOGTEKST_LINJE_TABT`.
 - **To læsninger af samme side,** hvor stykket kun står i den ene: den anden er en linje (`anden_laesning`), også uden navn.
 - **Låsene:** skriverlåsen tages også for de kilder, der kun har et spor af personen (`spor`) eller en kobling, der siden er afgjort anderledes (`anden`).
 
