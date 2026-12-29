@@ -45879,4 +45879,50 @@ $tillaeg_daekning$;
 REVOKE ALL ON FUNCTION private.tillaeg_henvisning_ok(jsonb),private.tillaeg_nye_ok(jsonb),private.tillaeg_ny(uuid,text),private.tillaeg_oploes(uuid,jsonb),
   private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid)
   FROM PUBLIC,anon,authenticated,service_role;
+
+-- ---------- Dubletsøgningen (planens opgave 2, B5): den findes i denne ene udgave ----------
+-- Navnets led, med samme regler som fold, navneled og lydnoegle i presens_sammenlign.py: tests/fixtures/navneled-cases.json læses af begge prøver. Sorteringen
+-- er skrevet på, så små bogstaver og »ordtegn« er de samme i en base med C, libc og ICU.
+CREATE OR REPLACE FUNCTION private.tillaeg_navneled(p_navn text)
+RETURNS text[] LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_navneled$
+BEGIN
+  RETURN ARRAY(
+    SELECT regexp_replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(t.led,
+             'ph','f'),'th','t'),'ch','k'),'ck','k'),'c','k'),'w','v'),'z','s'),'y','i'),'j','i'),'ua','va'),'(.)\1','\1','g')
+    FROM unnest(string_to_array(regexp_replace(
+           translate(replace(lower(normalize(p_navn,NFC) COLLATE "und-x-icu"),'aa','å'),'éèêëáàâíìîïóòôúùûÿýç','eeeeaaaiiiiooouuuyyc'),
+           '[^\wæøåäöü]+',' ','g'),' ')) WITH ORDINALITY t(led,nr)
+    WHERE t.led<>'' AND t.led<>ALL(ARRAY['de','von','af','til','van','der','dem','zu','greve','grevinde','komtesse','rigsgrevinde','baron',
+      'baronesse','friherre','friherreinde','prins','prinsesse','graf','prinz'])
+    ORDER BY t.nr);
+END $tillaeg_navneled$;
+
+-- Grænserne i den dato, listen har for en ny (forslaget har kun bogens ord). Læseren er bevidst snæver: en hel dag, ellers årene. Grænserne for et udtryk
+-- med »før«, »efter« eller »ca.« er årstallene selv; søgningen giver to år til hver side. Holdt op mod derive_date_info af navneled-cases.json.
+-- Giver {første dag, sidste dag}; uden årstal er begge NULL.
+CREATE OR REPLACE FUNCTION private.tillaeg_dato(p_raa text)
+RETURNS date[] LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_dato$
+DECLARE
+  v text:=regexp_replace(translate(lower(btrim(p_raa)),chr(160),' '),' ?([?]|[(][?][)])$','');
+  m text[]; v_dag text; v_graenser date[];
+BEGIN
+  m:=regexp_match(v,'^(?:den )?([0-9]{1,2})[.]? ?(jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)[a-z]*[.]? ?(1[0-9]{3}|20[0-9]{2})$');
+  IF m IS NOT NULL THEN
+    v_dag:=m[3]||'-'||array_position(ARRAY['jan','feb','mar','apr','maj','jun','jul','aug','sep','okt','nov','dec'],m[2])||'-'||m[1];
+  ELSIF v ~ '^(1[0-9]{3}|20[0-9]{2})-[0-9]{2}-[0-9]{2}$' THEN
+    v_dag:=v;
+  ELSE
+    m:=regexp_match(v,'^(?:den )?([0-9]{1,2})[./-] ?([0-9]{1,2})[./ -] ?(1[0-9]{3}|20[0-9]{2})$');
+    v_dag:=m[3]||'-'||m[2]||'-'||m[1];   -- NULL uden træf
+  END IF;
+  IF v_dag IS NOT NULL AND pg_input_is_valid(v_dag,'date') THEN
+    RETURN ARRAY[v_dag::date,v_dag::date];
+  END IF;
+  SELECT ARRAY[make_date(min(a[1]::integer),1,1),make_date(max(a[1]::integer),12,31)] INTO v_graenser
+  FROM regexp_matches(v,'(?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])','g') a;
+  RETURN v_graenser;
+END $tillaeg_dato$;
+
+REVOKE ALL ON FUNCTION private.tillaeg_navneled(text),private.tillaeg_dato(text)
+  FROM PUBLIC,anon,authenticated,service_role;
 -- END tillaeg-nye-personer

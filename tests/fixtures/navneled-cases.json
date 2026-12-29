@@ -1,0 +1,33 @@
+{
+  "navne": [
+    {"navn": "Anna Marie Prøve", "led": ["ana", "marie", "prøve"]},
+    {"navn": "Aase Åse AAGAARD", "led": ["åse", "åse", "ågård"]},
+    {"navn": "Ærø Øster Ånd", "led": ["ærø", "øster", "ånd"]},
+    {"navn": "René André Zoë Jürgen", "led": ["rene", "andre", "soe", "iürgen"]},
+    {"navn": "Jens-Peter Prøve-Spire", "led": ["iens", "peter", "prøve", "spire"]},
+    {"navn": "Carl von Prøve de la Spire af Lund", "led": ["karl", "prøve", "la", "spire", "lund"]},
+    {"navn": "Komtesse Clara Baronesse Grevinde Spire", "led": ["klara", "spire"]},
+    {"navn": "C. F. H. Prøve", "led": ["k", "f", "h", "prøve"]},
+    {"navn": "Christoph Philip Wilhelm Thyge Joachim Quaade", "led": ["kristof", "filip", "vilhelm", "tige", "ioakim", "quåde"]},
+    {"navn": "Mette Anna Guarda Bruckner", "led": ["mete", "ana", "gvarda", "brukner"]},
+    {"navn": "  Eva    Marie  (Mie)  Prøve. ", "led": ["eva", "marie", "mie", "prøve"]},
+    {"navn": "O'Neill 2den, »Lille«", "led": ["o", "neil", "2den", "lile"]},
+    {"navn": "de von af", "led": []},
+    {"navn": "Komtesse", "led": []},
+    {"navn": "", "led": []},
+    {"navn": "   ", "led": []}
+  ],
+  "datoer": [
+    {"raa": "12. maj 1990", "min": "1990-05-12", "max": "1990-05-12"},
+    {"raa": "3 Februar 1875", "min": "1875-02-03", "max": "1875-02-03"},
+    {"raa": "den 4. sept. 1951", "min": "1951-09-04", "max": "1951-09-04"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "7/11 1963", "min": "1963-11-07", "max": "1963-11-07"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "7.11.1963", "min": "1963-11-07", "max": "1963-11-07"},
+    {"raa": "1963-11-07", "min": "1963-11-07", "max": "1963-11-07"},
+    {"raa": "1990", "min": "1990-01-01", "max": "1990-12-31"},
+    {"raa": "ca. 1885", "min": "1885-01-01", "max": "1885-12-31"},
+    {"raa": "1880-1890", "min": "1880-01-01", "max": "1890-12-31"},
+    {"raa": "mellem 1880 og 1890", "min": "1880-01-01", "max": "1890-12-31"},
+    {"raa": "ukendt", "min": null, "max": null}
+  ]
+}

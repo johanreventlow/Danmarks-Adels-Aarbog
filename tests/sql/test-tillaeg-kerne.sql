@@ -2,7 +2,7 @@
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillaeg-kerne.sql
 -- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
 -- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7), faktum (opgave 8), vielse (opgave 9),
--- nye_godkendelse (blokken tillaeg-nye-personer, opgave 1), fortryd (opgave 10), program (opgave 11a: kun opsætning, se test-tillaeg-program.sh) og binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver).
+-- nye_godkendelse (blokken tillaeg-nye-personer, opgave 1), nye_navneled (samme blok, opgave 2), fortryd (opgave 10), program (opgave 11a: kun opsætning, se test-tillaeg-program.sh) og binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver).
 -- Tidskravene (800 oplysninger 20 s, 130 personer og 200 vielser 5 s, hele fortrydelsen 30 s) gælder som de står. TILLAEG_TID_FAKTOR ganger dem på en maskine,
 -- hvis fart vi ikke styrer: CI bruger 3, for GitHubs maskiner er målt op til 2,2 gange langsommere fra kørsel til kørsel med samme kode.
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
@@ -16,8 +16,8 @@ SELECT set_config('daa.tid_faktor',(:'tid_faktor'::numeric)::text,false) AS tid_
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','nye_godkendelse','person','faktum','vielse','fortryd','binding','program') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='nye_godkendelse' AS g_nye_godkendelse, :'gruppe' IN ('godkendelse','nye_godkendelse') AS g_godkendelse_faelles, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program,
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','nye_godkendelse','nye_navneled','person','faktum','vielse','fortryd','binding','program') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='nye_godkendelse' AS g_nye_godkendelse, :'gruppe' IN ('godkendelse','nye_godkendelse') AS g_godkendelse_faelles, :'gruppe'='nye_navneled' AS g_nye_navneled, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program,
   :'gruppe' IN ('faktum','vielse','fortryd','program') AS g_fakta_faelles,
   :'gruppe' IN ('godkendelse','nye_godkendelse','person','faktum','vielse','fortryd','program') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
   :'gruppe' IN ('art','udgivelse','godkendelse','nye_godkendelse','person','faktum','vielse','fortryd','program') AS g_art_faelles \gset
@@ -2788,6 +2788,45 @@ BEGIN
 END $nye_kan_ikke_udgives$;
 ROLLBACK;
 \echo 'OK tillaeg-kerne: nye_godkendelse (7)'
+\endif
+
+-- ===== nye_navneled (opgave 2): SQL-udgaven af navnereglerne mod den fælles fil, uanset basens sortering =====
+\if :g_nye_navneled
+BEGIN;
+\set navne_cases `cat tests/fixtures/navneled-cases.json`
+CREATE TEMP TABLE nv AS SELECT :'navne_cases'::jsonb AS c;
+CREATE TEMP TABLE nv_svar(navn text) ON COMMIT DROP;
+DO $navneled_ens_med_python$
+DECLARE r record; v text[]; d date[];
+BEGIN
+  FOR r IN SELECT x->>'navn' AS navn,ARRAY(SELECT jsonb_array_elements_text(x->'led')) AS led FROM nv,jsonb_array_elements(c->'navne') x LOOP
+    v:=private.tillaeg_navneled(r.navn);
+    IF v IS DISTINCT FROM r.led THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: navneled »%«',r.navn USING DETAIL=format('fik %s, forventede %s',v,r.led); END IF;
+    INSERT INTO nv_svar VALUES ('navn');
+  END LOOP;
+  IF private.tillaeg_navneled(NULL) IS DISTINCT FROM '{}'::text[] THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: navneled NULL'; END IF;
+  IF private.tillaeg_navneled(U&'Zoe\0308 A\030Ase') IS DISTINCT FROM ARRAY['soe','åse'] THEN
+    RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: navneled med løse accenter' USING DETAIL=private.tillaeg_navneled(U&'Zoe\0308 A\030Ase')::text;
+  END IF;
+  FOR r IN SELECT x->>'raa' AS raa,(x->>'min')::date AS fra,(x->>'max')::date AS til FROM nv,jsonb_array_elements(c->'datoer') x LOOP
+    d:=private.tillaeg_dato(r.raa);
+    IF d[1] IS DISTINCT FROM r.fra OR d[2] IS DISTINCT FROM r.til THEN
+      RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: dato »%«',r.raa USING DETAIL=format('fik %s',d);
+    END IF;
+    INSERT INTO nv_svar VALUES ('dato');
+  END LOOP;
+  -- En dag, kalenderen ikke har, er ikke en hel dag.
+  IF private.tillaeg_dato('31. april 1990') IS DISTINCT FROM ARRAY[date '1990-01-01',date '1990-12-31'] THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: umulig dato'; END IF;
+  IF EXISTS (SELECT 1 FROM unnest(ARRAY['private.tillaeg_navneled(text)','private.tillaeg_dato(text)']) f CROSS JOIN unnest(ARRAY['anon','authenticated','service_role']) rl WHERE has_function_privilege(rl,f,'EXECUTE')) THEN
+    RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: en klient må kalde søgningen';
+  END IF;
+END $navneled_ens_med_python$;
+\pset format unaligned
+\pset tuples_only on
+SELECT 'OK tillaeg-kerne: nye_navneled ('||count(*)||')' FROM nv_svar;
+\pset tuples_only off
+\pset format aligned
+ROLLBACK;
 \endif
 
 -- ===== person (opgave 7) =====

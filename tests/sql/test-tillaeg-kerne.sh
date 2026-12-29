@@ -48,6 +48,7 @@ gruppe_ok() {  # <base> <gruppe>
 }
 for base in "$a" "$b" "$c"; do gruppe_ok "$base" udsnit; done
 echo "OK 2 samme udsnit i tre baser med hver sin sortering"
+for base in "$a" "$b" "$c"; do gruppe_ok "$base" nye_navneled; done
 for gruppe in status art binding; do gruppe_ok "$a" "$gruppe"; done
 u="${name}_u"
 opret "$u"; byg "$u"
