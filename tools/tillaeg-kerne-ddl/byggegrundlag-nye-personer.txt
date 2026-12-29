@@ -3,3 +3,4 @@
 private.tillaeg_daekning(uuid)|6d994cf54c437d0661f0f95c778b10c0
 private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)|a5fbd8c792edec369a2909d4f8e52fbf
 private.tillaeg_trin()|6ec0010bccc0846ba754138a12e2b3d0
+private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)|96742b3e035ed1c62ece98f051f0d3d3

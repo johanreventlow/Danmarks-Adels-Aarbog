@@ -2998,7 +2998,11 @@ BEGIN
     PERFORM pg_temp.ts_tjek('kvittering_uden_navn: '||n,q=jsonb_build_object('status','skrevet','person_id',v_person,'identitet','oprettet'),q::text);
     PERFORM pg_temp.ts_tjek(n||': rækken',(SELECT staged AND levende AND privat AND koen=(SELECT x->>'koen' FROM jsonb_array_elements(ark->'nye') x WHERE x->>'persona_key'=n)
       AND coalesce(visning_navn,'')='' FROM public.person WHERE id=v_person));
-    PERFORM pg_temp.ts_tjek(n||': koblingen',(SELECT decision_status='accepted' AND version=1 AND evidence=jsonb_build_object('batch_id',b) FROM private.source_persona_identity WHERE canonical_person_id=v_person));
+    PERFORM pg_temp.ts_tjek(n||': koblingen',(SELECT decision_status='accepted' AND version=1 AND evidence=jsonb_build_object('batch_id',b,'rule','tillaeg-ny-person-v1') FROM private.source_persona_identity WHERE canonical_person_id=v_person));
+    -- Som kernens persontrin: hverken redaktørens navn eller e-mail gemmes ved koblingen, kun hendes uuid.
+    PERFORM pg_temp.ts_tjek(n||': koblingen bærer redaktørens uuid',(SELECT count(*)=2 AND bool_and(x.navn=x.af::text) FROM (
+      SELECT decided_by_name AS navn,decided_by AS af FROM private.source_persona_identity WHERE canonical_person_id=v_person
+      UNION ALL SELECT decided_by_name,decided_by FROM private.source_persona_identity_event WHERE canonical_person_id=v_person) x));
     PERFORM pg_temp.ts_tjek(n||': hverken nummer, fakta eller bånd',NOT EXISTS (SELECT 1 FROM public.person_external_id WHERE person_id=v_person)
       AND NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_person) AND NOT EXISTS (SELECT 1 FROM public.family_member WHERE person_id=v_person)
       AND NOT EXISTS (SELECT 1 FROM private.person_create_receipt WHERE person_id=v_person));

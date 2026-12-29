@@ -16062,7 +16062,7 @@ BEGIN
     -- person_from_persona_grundlag og persona_aar_og_faktum pinnes i enheden import-l1b-rester (uafklarede årstal beviser intet).
     ('private.person_from_persona_graense(jsonb)','19c829db05a7fdedace2b39f933b2263','search_path=pg_catalog',NULL),
     ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','7fc1367df089a75633cfd10484f590f2','search_path=pg_catalog, public, private, extensions','authenticated'),
-    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','46bedef73ac7aff0f765a2f061edcb18','search_path=pg_catalog, public, private',NULL),
+    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '46bedef73ac7aff0f765a2f061edcb18' ELSE '39d9c1e1328fb0dd9f777f9f65a6579b' END,'search_path=pg_catalog, public, private',NULL),
     -- check_import_regel og red_apply_reimport_identity_rule (K2) pinnes i enheden import-l1b-rester.
     -- fact_create_har_sted pinnes i enheden import-dato-omkring, der har overskrevet kroppen (»o. 1550« og »falden 1500«).
     ('public.red_apply_reimport_fact_create(uuid,text,jsonb)','50a2d2cf4371f70efa5a1ed843b33b4e','search_path=pg_catalog, public, private, extensions','authenticated'),
@@ -18056,7 +18056,7 @@ BEGIN
     ('private.check_tillaeg_regel(uuid,bigint,integer,jsonb)','e1712711ce441263420c22db512c536b','s',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_trin_person(private.creation_import,private.reimport_batch,text,jsonb)','dfd8dd83c3196fb5f514f0143b092a4c','v',false,'search_path=pg_catalog, private',''),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','37388ffa22c9df7303e9591f558c3796','v',true,'search_path=pg_catalog, public, private',''),
-    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','46bedef73ac7aff0f765a2f061edcb18','v',true,'search_path=pg_catalog, public, private',''),
+    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '46bedef73ac7aff0f765a2f061edcb18' ELSE '39d9c1e1328fb0dd9f777f9f65a6579b' END,'v',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)','0fb596e2155a2364f2f160ce82a2abb6','v',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_fakta_flere()','0751c2e8536dfd84e101d26b2290cefd','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)','cbb9ac256bbbec48de7d507b01b86d4f','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
@@ -18187,13 +18187,14 @@ BEGIN
     ('private.tillaeg_oploes(uuid,jsonb)','3020671b02ae1e9bb64d7a117d550848','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)','b42834947c39c5c399d86faa92562503','v',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_daekning(uuid)','52f19f776f846611c363adc944f0480e','s',true,'search_path=pg_catalog, private'),
-    ('private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb)','16e5cd6843ca14690f72f64f700fdcc0','v',false,'search_path=pg_catalog, private'),
+    ('private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb)','573073aff129fa794b811cbe51e4dcdf','v',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin()','ed84dc753649eb27a36dcd6a3b67da37','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_ny_kort(private.creation_import,text,jsonb)','4198f0dfbab581e222306defb9f9da99','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_er_dublet(bigint)','f5f6ac3fe4ae6ea073579b3c88a518c2','s',false,'search_path=pg_catalog'),
     ('private.tillaeg_familie(uuid,text)','2fcc0d3252998bcac1fa8f568dff1522','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)','4ac734e506748138e9e1db37c1b5a2e3','v',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)','8217d6005e53bf158bfb229bb36c43db','v',false,'search_path=pg_catalog, public, private'),
+    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','39d9c1e1328fb0dd9f777f9f65a6579b','v',true,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_har_navn(text)','406f64c8e5e046bce8cc8fb68e169f82','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_navneled(text)','4e07b06476cea0e91f5299ef4fee79a1','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_dato(text)','2013798876e7e46da114532c001dde23','i',false,'search_path=pg_catalog'),
