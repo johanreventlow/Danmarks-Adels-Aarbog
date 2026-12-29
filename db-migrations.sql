@@ -98927,6 +98927,42 @@ BEGIN
   RETURN v_familie;
 END $tillaeg_familie$;
 
+-- Personen, som slægtskabet prøves på: en kendt nævnes ved gruppens mindste id, så en dublet er den samme person. En ny har kun sit persona_key.
+CREATE OR REPLACE FUNCTION private.tillaeg_hoved(p_henvisning jsonb)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $tillaeg_hoved$
+  SELECT CASE WHEN p_henvisning ? 'person_id'
+    THEN jsonb_build_object('person_id',(SELECT min(g.pid) FROM public._samme_som_gruppe((p_henvisning->>'person_id')::bigint) g))
+    ELSE p_henvisning END
+$tillaeg_hoved$;
+
+-- Forældrene til en person. En ny: dem, hendes kort nævner (båndene er ikke skrevet endnu). En kendt: partnerne i de familier, hvor nogen i hendes gruppe er barn.
+CREATE OR REPLACE FUNCTION private.tillaeg_foraeldre(p_import_id uuid,p_henvisning jsonb)
+RETURNS SETOF jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_foraeldre$
+  SELECT private.tillaeg_hoved(x.h) FROM (
+    SELECT h FROM jsonb_array_elements(private.tillaeg_ny(p_import_id,p_henvisning->>'persona_key')#>'{foraeldre,personer}') h
+    UNION ALL
+    SELECT jsonb_build_object('person_id',m.person_id) FROM public._samme_som_gruppe((p_henvisning->>'person_id')::bigint) g
+      JOIN public.family_member c ON c.person_id=g.pid AND c.rolle='barn'
+      JOIN public.family_member m ON m.family_id=c.family_id AND m.rolle='partner'
+     WHERE p_henvisning ? 'person_id'
+  ) x
+$tillaeg_foraeldre$;
+
+-- Er de to søskende (hel eller halv), eller er den ene den andens forfader? UNION fjerner gentagelser, så en ring i dataene ikke løber for evigt.
+CREATE OR REPLACE FUNCTION private.tillaeg_beslaegtet(p_import_id uuid,p_en jsonb,p_anden jsonb)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_beslaegtet$
+  WITH RECURSIVE par(nr,selv) AS (
+    VALUES (1,private.tillaeg_hoved(p_en)),(2,private.tillaeg_hoved(p_anden))
+  ), forfaedre(nr,h) AS (
+    SELECT par.nr,f FROM par CROSS JOIN LATERAL private.tillaeg_foraeldre(p_import_id,par.selv) f
+    UNION
+    SELECT a.nr,f FROM forfaedre a CROSS JOIN LATERAL private.tillaeg_foraeldre(p_import_id,a.h) f
+  )
+  SELECT EXISTS (SELECT 1 FROM forfaedre a JOIN par ON par.nr<>a.nr AND par.selv=a.h)
+      OR EXISTS (SELECT private.tillaeg_foraeldre(p_import_id,private.tillaeg_hoved(p_en))
+                 INTERSECT SELECT private.tillaeg_foraeldre(p_import_id,private.tillaeg_hoved(p_anden)))
+$tillaeg_beslaegtet$;
+
 -- Ægteskabet på en nys kort: én familie og to partnerrækker med bogens nummer. Kendte rækker røres ikke.
 CREATE OR REPLACE FUNCTION private.tillaeg_trin_ny_familie(
   p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
@@ -98952,10 +98988,8 @@ BEGIN
   v_med_kort:=private.tillaeg_ny(p_import.id,v_med_ref->>'persona_key');
   v_ny_gruppe:=ARRAY(SELECT pid FROM public._samme_som_gruppe(v_ny));
   v_med_gruppe:=ARRAY(SELECT pid FROM public._samme_som_gruppe(v_med));
-  -- Gift med sin egen forælder (også gennem en dublet), den nye forælder gift med sit barn, eller det samme ægteskab på begge parters kort.
-  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_kort#>'{foraeldre,personer}') h
-        WHERE h=v_med_ref OR (h->>'person_id')::bigint=ANY(v_med_gruppe))
-     OR coalesce(v_med_kort#>'{foraeldre,personer}' @> jsonb_build_array(v_selv),false)
+  -- Søskende og forfædre i alle led (også gennem en dublet, og også når båndene kun står på de nyes kort), og det samme ægteskab på begge parters kort.
+  IF private.tillaeg_beslaegtet(p_import.id,v_selv,v_med_ref)
      OR coalesce(v_med_kort#>'{familie,med}'=v_selv,false) THEN
     RAISE EXCEPTION 'TILLAEG_NY_BAAND_UMULIGT';
   END IF;
@@ -99925,6 +99959,7 @@ REVOKE ALL ON FUNCTION private.tillaeg_henvisning_ok(jsonb),private.tillaeg_nye_
   private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid),
   private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin(),
   private.tillaeg_ny_kort(private.creation_import,text,jsonb),private.tillaeg_er_dublet(bigint),private.tillaeg_familie(uuid,text),
+  private.tillaeg_hoved(jsonb),private.tillaeg_foraeldre(uuid,jsonb),private.tillaeg_beslaegtet(uuid,jsonb,jsonb),
   private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb),
   private.tillaeg_nye_raekker(uuid),private.tillaeg_ny_person_ok(uuid,uuid,bigint),private.tillaeg_nye_kontrol(uuid),
   private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)

@@ -10676,15 +10676,21 @@ END $$;
 -- Gated: kun meningsfuld på en base hvor forældre-backfillen ER kørt (≥1 slot). På en ikke-backfyldt
 -- base (fx frisk daa_test2) springes den over. Bemærk: dette verificerer STRUKTUR (slot+valgt+projektion);
 -- citation-KILDE-korrekthed garanteres ved konstruktion af den rene single-edition-bed (§5), ikke her.
+-- Et barn, en import selv har oprettet (en INSERT af personen på dens skriveliste), har intet slot: importerne af hele stamtavler laver det ikke
+-- (#883). De tælles og nævnes; alle andre børn skal stadig have et. Uden skrivelisten gælder kravet alle.
 DO $$
-DECLARE v_uden int; v_p1 int; v_multi int;
+DECLARE v_uden int; v_p1 int; v_multi int; v_importeret int:=0; v_fra_import bigint[]:='{}';
 BEGIN
   IF NOT EXISTS(SELECT 1 FROM fact WHERE subjekt_type='person' AND faktatype='forældrefamilie') THEN
     RAISE NOTICE 'SPRINGER OVER forældre-backfill-komplethed: ingen forældrefamilie-slots (backfill ikke kørt på denne base)';
     RETURN;
   END IF;
   -- (1) hver 'barn'-række har et slot med afklaret ELLER omstridt conclusion
-  SELECT count(*) INTO v_uden FROM family_member fm WHERE fm.rolle='barn'
+  IF to_regclass('private.creation_import_write') IS NOT NULL THEN
+    SELECT coalesce(array_agg((w.pk->>'id')::bigint),'{}') INTO v_fra_import FROM private.creation_import_write w WHERE w.tabel='person' AND w.op='INSERT';
+  END IF;
+  SELECT count(*) FILTER (WHERE fm.person_id<>ALL(v_fra_import)), count(*) FILTER (WHERE fm.person_id=ANY(v_fra_import))
+    INTO v_uden,v_importeret FROM family_member fm WHERE fm.rolle='barn'
     AND NOT EXISTS(SELECT 1 FROM fact f JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id
                    WHERE f.subjekt_type='person' AND f.subjekt_id=fm.person_id AND f.faktatype='forældrefamilie'
                      AND c.status IN ('afklaret','omstridt'));
@@ -10702,7 +10708,7 @@ BEGIN
               OR NOT EXISTS(SELECT 1 FROM family fa WHERE fa.id=a.objekt_id)))
   THEN RAISE EXCEPTION 'backfill: slot-assertion m. ugyldig/manglende familie-reference'; END IF;
   SELECT count(*) INTO v_multi FROM red_foraeldre_konflikt;
-  RAISE NOTICE 'OK: forældre-backfill-komplethed + P1-drift (alle barn-rækker slot-dækket, projektion konsistent; % åbne konflikter i red_foraeldre_konflikt)', v_multi;
+  RAISE NOTICE 'OK: forældre-backfill-komplethed + P1-drift (barn-rækkerne er slot-dækket, bortset fra % oprettet af en import; projektion konsistent; % åbne konflikter i red_foraeldre_konflikt)', v_importeret, v_multi;
 END $$;
 SELECT set_config('request.jwt.claim.sub','', false);
 
@@ -18193,7 +18199,7 @@ BEGIN
     ('private.tillaeg_ny_kort(private.creation_import,text,jsonb)','4198f0dfbab581e222306defb9f9da99','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_er_dublet(bigint)','f5f6ac3fe4ae6ea073579b3c88a518c2','s',false,'search_path=pg_catalog'),
     ('private.tillaeg_familie(uuid,text)','2fcc0d3252998bcac1fa8f568dff1522','s',false,'search_path=pg_catalog, private'),
-    ('private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)','4ac734e506748138e9e1db37c1b5a2e3','v',false,'search_path=pg_catalog, public, private'),
+    ('private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)','51679fa82d9077ae3479f0750ab49933','v',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)','8217d6005e53bf158bfb229bb36c43db','v',false,'search_path=pg_catalog, public, private'),
     ('public.red_tillaeg_afslut(uuid)','f3bfea118354c39c523411d52884d6a8','v',true,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_ny_person_ok(uuid,uuid,bigint)','85cc6fc1c2cf4b2e34425d91a99e57ee','s',false,'search_path=pg_catalog, private'),
@@ -18203,6 +18209,9 @@ BEGIN
     ('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)','65c576fd09f37c3ffd03b43a705806ba','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD'),
     ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','39d9c1e1328fb0dd9f777f9f65a6579b','v',true,'search_path=pg_catalog, public, private'),
     ('private.bogtekst_faste_ord()','01e69ae3a16840ca91684dfe54e0652c','s',true,'search_path=pg_catalog, public, private'),
+    ('private.tillaeg_hoved(jsonb)','fb71f448345946bebe63222fa324f080','s',false,'search_path=pg_catalog, public'),
+    ('private.tillaeg_foraeldre(uuid,jsonb)','a108939ecb4bc4429501efd342c7723a','s',false,'search_path=pg_catalog, private'),
+    ('private.tillaeg_beslaegtet(uuid,jsonb,jsonb)','89ee6d19418944740b8b060920230f40','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_har_navn(text)','45487f55d85c5125f14d0040b6473312','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_navneled(text)','4e07b06476cea0e91f5299ef4fee79a1','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_dato(text)','1d5d3b97aa5d3b4d939b36c63cb21679','i',false,'search_path=pg_catalog'),

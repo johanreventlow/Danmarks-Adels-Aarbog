@@ -2310,6 +2310,10 @@ BEGIN
     REVOKE ALL ON FUNCTION private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)
       FROM PUBLIC,anon,authenticated,service_role;
   END IF;
+  IF to_regprocedure('private.tillaeg_beslaegtet(uuid,jsonb,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_hoved(jsonb),private.tillaeg_foraeldre(uuid,jsonb),private.tillaeg_beslaegtet(uuid,jsonb,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
 END $rls_tillaeg_nye$;
 
 -- #883 opgave 7: den gamle base har allerede opgave 6's funktioner, men kan mangle persontrinnet.

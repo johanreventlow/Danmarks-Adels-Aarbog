@@ -2826,6 +2826,10 @@ BEGIN
       'sql:UPDATE public.family_member SET rolle=''plejebarn'' WHERE person_id=(SELECT si.canonical_person_id FROM private.source_persona_identity si JOIN private.source_persona s ON s.id=si.source_persona_id WHERE s.persona_key=''ng-barn'')'],1),
     ('ægtefællen er flyttet til en anden familie, efter trinnet skrev hende',jsonb_build_array(v_hustru),ARRAY['ng-hustru'],ARRAY['ny_familie:ng-hustru',
       'sql:UPDATE public.family_member SET family_id=pg_temp.tl(''tl-fam'') WHERE person_id=(SELECT si.canonical_person_id FROM private.source_persona_identity si JOIN private.source_persona s ON s.id=si.source_persona_id WHERE s.persona_key=''ng-hustru'')'],1),
+    -- En ny kan stå uden både forældre og ægtefælle på sit eget kort, når et andet kort nævner hende. Uden et bånd er hun stadig et hul.
+    ('nævnt som forælder, men uden et eneste bånd',jsonb_build_array(v_hustru||jsonb_build_object('familie',NULL),pg_temp.ng_barn('ng-barn',pg_temp.ng_ny('ng-hustru'),pg_temp.ng_kendt('tl-eva'),NULL)),
+      ARRAY['ng-hustru','ng-barn'],ARRAY[]::text[],2),
+
     ('alle bånd er der',jsonb_build_array(v_hustru,v_barn),ARRAY['ng-hustru','ng-barn'],ARRAY['ny_familie:ng-hustru','nyt_barn:ng-barn'],0)
   ) y(navn,nye,skrevet,baand,hul) LOOP
     BEGIN
@@ -3362,7 +3366,50 @@ BEGIN
   CALL pg_temp.nf('tillaeg_familie fra en tidligere transaktion',gift,ARRAY['ny_familie:nf-a','sql:UPDATE private.creation_import_batch SET begin_xid=''1'' WHERE koersel=1'],
     p_efter=>'pg_temp.ts_fejl(''gammel familie'',''SELECT pg_temp.nf_familie(''''nf-a'''')'',''TILLAEG_NY_IKKE_OPRETTET'') IS NOT DISTINCT FROM ''''');
 END $nye_familie$;
-\echo 'OK tillaeg-kerne: nye_familie (10)'
+-- Umulige ægteskaber: søskende og forfædre, i databasen, på de nyes kort og i en blanding (#883). nf-b er barn af faderen og moren og gift med den, sætningen nævner.
+CREATE FUNCTION pg_temp.nf_egift(p_med jsonb) RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_array(pg_temp.nf_barn('nf-b',pg_temp.nf_far(),pg_temp.nf_mor(),pg_temp.nf_fam())||jsonb_build_object('familie',pg_temp.nf_gift('nf-b',p_med)->'familie'))
+$$;
+CALL pg_temp.nf('ny_gift_med_kendt_soeskende',pg_temp.nf_egift(pg_temp.ng_kendt('tl-c1')),ARRAY['ny_familie:nf-b'],'TILLAEG_NY_BAAND_UMULIGT');
+CALL pg_temp.nf('ny_gift_med_soeskende_gennem_dublet',pg_temp.nf_egift(pg_temp.ng_kendt('tl-fk')),ARRAY['ny_familie:nf-b'],'TILLAEG_NY_BAAND_UMULIGT',
+  p_forbered=>format('INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (%s,%s,''barn'')',pg_temp.nf_fam(),pg_temp.tl('tl-alias')));
+CALL pg_temp.nf('to_nye_soeskende_gift',jsonb_build_array(pg_temp.nf_barn('nf-a',pg_temp.nf_far(),pg_temp.nf_mor(),pg_temp.nf_fam()),
+    pg_temp.nf_barn('nf-b',pg_temp.nf_far(),pg_temp.nf_mor(),pg_temp.nf_fam())||jsonb_build_object('familie',pg_temp.nf_gift('nf-b',pg_temp.ng_ny('nf-a'))->'familie')),
+  ARRAY['ny_familie:nf-b'],'TILLAEG_NY_BAAND_UMULIGT');
+CALL pg_temp.nf('ny_gift_med_halvsoeskende',pg_temp.nf_egift(pg_temp.nf_id_ref(-97903)),ARRAY['ny_familie:nf-b'],'TILLAEG_NY_BAAND_UMULIGT',
+  p_forbered=>format('INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97981,%s,''partner''),(-97981,-97902,''partner''),(-97981,-97903,''barn'')',pg_temp.tl('tl-fm-a')),
+  p_maal=>pg_temp.nf_maal(ARRAY[-97903]));
+CALL pg_temp.nf('ny_gift_med_bedsteforaelder',pg_temp.nf_egift(pg_temp.nf_id_ref(-97901)),ARRAY['ny_familie:nf-b'],'TILLAEG_NY_BAAND_UMULIGT',
+  p_forbered=>format('INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97981,-97901,''partner''),(-97981,-97902,''partner''),(-97981,%s,''barn'')',pg_temp.tl('tl-fm-a')),
+  p_maal=>pg_temp.nf_maal(ARRAY[-97901]));
+-- Bedsteforælderen nås kun gennem et andet nyt barns kort: nf-b er barn af den nye nf-a og gift med nf-a's far.
+CALL pg_temp.nf('ny_gift_med_bedsteforaelder: gennem de nyes kort',jsonb_build_array(pg_temp.nf_barn('nf-a',pg_temp.nf_far(),pg_temp.nf_mor(),pg_temp.nf_fam()),
+    pg_temp.nf_barn('nf-b',pg_temp.ng_ny('nf-a'),pg_temp.ng_kendt('tl-eva'),NULL)||jsonb_build_object('familie',pg_temp.nf_gift('nf-b',pg_temp.nf_far())->'familie')),
+  ARRAY['ny_familie:nf-b'],'TILLAEG_NY_BAAND_UMULIGT');
+-- Og den anden vej, hvor kun den anden parts kort siger det: nf-b er barnebarn af nf-c, der gifter sig med hende.
+CALL pg_temp.nf('ny_gift_med_barnebarn: på den andens kort',jsonb_build_array(pg_temp.nf_gift('nf-c',pg_temp.ng_ny('nf-b')),
+    pg_temp.nf_barn('nf-a',pg_temp.ng_ny('nf-c'),pg_temp.nf_mor(),NULL),pg_temp.nf_barn('nf-b',pg_temp.ng_ny('nf-a'),pg_temp.ng_kendt('tl-eva'),NULL)),
+  ARRAY['ny_familie:nf-c'],'TILLAEG_NY_BAAND_UMULIGT');
+-- Onkel/niece og fætter/kusine er tilladt. -97901 er faderens søskende, og -97903 er søskendens barn.
+CREATE FUNCTION pg_temp.nf_slaegtninge() RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT format('INSERT INTO public.family(id,type) VALUES (-97982,''vielse''); INSERT INTO public.family_member(family_id,person_id,rolle) VALUES
+    (-97981,-97902,''partner''),(-97981,%s,''partner''),(-97981,%s,''barn''),(-97981,-97901,''barn''),(-97982,-97901,''partner''),(-97982,%s,''partner''),(-97982,-97903,''barn'')',
+    pg_temp.tl('tl-eva'),pg_temp.tl('tl-fm-a'),pg_temp.tl('tl-fk'))
+$$;
+CALL pg_temp.nf('ny_gift_med_faetter',pg_temp.nf_egift(pg_temp.nf_id_ref(-97903)),ARRAY['ny_familie:nf-b'],p_forbered=>pg_temp.nf_slaegtninge(),p_maal=>pg_temp.nf_maal(ARRAY[-97903]));
+CALL pg_temp.nf('ny_gift_med_onkel',pg_temp.nf_egift(pg_temp.nf_id_ref(-97901)),ARRAY['ny_familie:nf-b'],p_forbered=>pg_temp.nf_slaegtninge()||'; DELETE FROM public.family_member WHERE family_id=-97982',
+  p_maal=>pg_temp.nf_maal(ARRAY[-97901]));
+-- En ring i de gamle data: faderen og -97901 er hinandens børn. Søgningen skal slutte.
+SET statement_timeout='20s';
+CALL pg_temp.nf('en ring i de gamle data',pg_temp.nf_egift(pg_temp.nf_id_ref(-97903)),ARRAY['ny_familie:nf-b'],
+  p_forbered=>format('INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97981,-97901,''partner''),(-97981,%s,''barn''),(%s,-97901,''barn'')',
+    pg_temp.tl('tl-fm-a'),pg_temp.nf_fam()),p_maal=>pg_temp.nf_maal(ARRAY[-97903]));
+RESET statement_timeout;
+-- Gift med sin egen forælder, hvor kortet nævner dubletten.
+CALL pg_temp.nf('ny_gift_med_egen_foraelder: gennem dublet',jsonb_build_array(pg_temp.nf_gift('nf-a',pg_temp.ng_kendt('tl-eva')),pg_temp.nf_barn('nf-b',pg_temp.ng_kendt('tl-alias'),pg_temp.ng_ny('nf-a'),NULL)
+    ||jsonb_build_object('familie',pg_temp.nf_gift('nf-b',pg_temp.ng_kendt('tl-fk'))->'familie')),
+  ARRAY['ny_familie:nf-b'],'TILLAEG_NY_BAAND_UMULIGT',p_maal=>pg_temp.nf_maal(ARRAY[-97001]));
+\echo 'OK tillaeg-kerne: nye_familie (16)'
 \endif
 
 \if :g_nye_barn
@@ -3406,6 +3453,8 @@ BEGIN
     CALL pg_temp.nf('forkert_aegteskab: '||r.navn,jsonb_build_array(pg_temp.nf_barn('nf-a',far,r.m,r.f)),ARRAY['nyt_barn:nf-a'],r.kode,p_forbered=>v_to,
       p_maal=>pg_temp.nf_maal(ARRAY[-97902],ARRAY[e]),p_efter=>CASE WHEN r.kode IS NULL THEN format(v_medlem,'nf-a',r.f) END);
   END LOOP;
+  CALL pg_temp.nf('en ekstra partner i familien',barn,ARRAY['nyt_barn:nf-a'],'TILLAEG_BARN_FAMILIE',
+    p_forbered=>format('INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (%s,-97902,''partner'')',fam));
   CALL pg_temp.nf('en familie med én forælder',jsonb_build_array(pg_temp.nf_barn('nf-a',far,mor,e)),ARRAY['nyt_barn:nf-a'],'TILLAEG_BARN_FAMILIE',
     p_forbered=>format('INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97981,%s,''partner'')',k_far),
     p_maal=>pg_temp.nf_maal(p_familier=>ARRAY[e]));
@@ -3445,6 +3494,9 @@ BEGIN
     CALL pg_temp.nf('faderen er ikke agnatisk: '||r.kind,barn,ARRAY['nyt_barn:nf-a'],p_forbered=>format(v_to,r.kind,'member'),
       p_efter=>format(v_slaegt,'nf-a','{}')||' AND '||format(v_linje,'nf-a','{}'));
   END LOOP;
+  CALL pg_temp.nf('en linje i en anden slægt gives ikke videre',jsonb_build_array(pg_temp.nf_barn('nf-a',far,mor,fam,sl)),ARRAY['nyt_barn:nf-a'],
+    p_forbered=>format(v_to,'agnatic','member')||'; UPDATE public.lineage SET slaegt_id=NULL WHERE id=-97082',
+    p_efter=>format(v_slaegt,'nf-a','{"-97081 agnatic"}')||' AND '||format(v_linje,'nf-a','{}'));
   CALL pg_temp.nf('faderen gør krav på linjen',jsonb_build_array(pg_temp.nf_barn('nf-a',far,mor,fam,sl)),ARRAY['nyt_barn:nf-a'],p_forbered=>format(v_to,'agnatic','claimant'),
     p_efter=>format(v_slaegt,'nf-a','{"-97081 agnatic"}')||' AND '||format(v_linje,'nf-a','{}'));
   v_to:=format('INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind) VALUES (%s,%s,''agnatic''); INSERT INTO public.person_lineage_membership(person_id,lineage_id,role) VALUES (%s,%s,''member''),(%s,-97083,''member'')',k_far,sl,k_far,li,k_far);
@@ -3490,7 +3542,7 @@ BEGIN
   RAISE EXCEPTION USING ERRCODE='P3210';
 EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
 END $nye_barn_krav$;
-\echo 'OK tillaeg-kerne: nye_barn (12)'
+\echo 'OK tillaeg-kerne: nye_barn (14)'
 \endif
 
 -- ===== nye_navneled (opgave 2): SQL-udgaven af navnereglerne mod den fælles fil, uanset basens sortering =====

@@ -177,13 +177,15 @@ giver én person); `kvittering_uden_navn`.
 `tillaeg_kvittering_ord`; ingen nye ord. `private.tillaeg_familie(p_import_id uuid, p_persona_key text) RETURNS bigint` læser det i kvitteringen fra samme kørsel.
 
 **Afviser:** `TILLAEG_FAMILIE_FINDES` (de er et par i forvejen, også gennem en dublet), `TILLAEG_FAMILIE_ENLIG` (den kendte har en familie med børn og uden partner, som ikke står i `enlige`),
-`TILLAEG_FAMILIE_NUMMER` (B6), `TILLAEG_NY_BAAND_UMULIGT` (en ny gift med sin egen forælder, eller det samme ægteskab står på begge parters kort), `TILLAEG_NY_BAAND_DUBLET`
+`TILLAEG_FAMILIE_NUMMER` (B6), `TILLAEG_NY_BAAND_UMULIGT` (de to har en fælles forælder, altså hel- eller halvsøskende, eller den ene er den andens forfader i et hvilket som helst led; eller det samme ægteskab står på begge parters kort), `TILLAEG_NY_BAAND_DUBLET`
 (den kendte peger selv på en anden med `samme_som`, B10; gælder også forældre i `nyt_barn`). `_tjek_partner_loft` gælder uændret.
 
 Som bygget: `enlige` skal være **præcis** den kendtes (og dens dubletters) familier med mindst ét barn og uden anden partner, hverken færre eller flere; en ny har ingen.
 Nummeret må ikke stå på en partnerrække hos nogen af de to, heller ikke hos en ny, der gifter sig to gange.
 
-**Prøver** (`nye_familie`): `kendt_og_ny`, `begge_nye`, `par_findes`, `par_gennem_dublet`, `enlig_familie`, `nummer_taget`, `kendte_raekker_uroert`, `ny_gift_med_egen_foraelder`, `samme_aegteskab_paa_begge_kort`.
+Slægtskabet prøves af `private.tillaeg_beslaegtet`: en ny har de forældre, hendes kort nævner, en kendt dem, databasen har, og en dublet er samme person. Regnestykket slutter også, når de gamle data går i ring. Fætter/kusine og onkel/niece er tilladt. Sted- og plejeforhold tæller ikke (kun rollen `barn`).
+
+**Prøver** (`nye_familie`): `kendt_og_ny`, `begge_nye`, `par_findes`, `par_gennem_dublet`, `enlig_familie`, `nummer_taget`, `kendte_raekker_uroert`, `ny_gift_med_egen_foraelder`, `samme_aegteskab_paa_begge_kort`, `ny_gift_med_kendt_soeskende`, `ny_gift_med_soeskende_gennem_dublet`, `to_nye_soeskende_gift`, `ny_gift_med_halvsoeskende`, `ny_gift_med_bedsteforaelder`, `ny_gift_med_faetter` (går igennem).
 
 ### 5. Trinnet `nyt_barn` (mellem)
 
@@ -243,7 +245,7 @@ nulevende, forsvinder **kilden** på parrets vielse for gæster og medlemmer (B0
 `forventet_vaekst` skal derfor regne med flere rækker i `familier` og `medlemsraekker` og færre i `citationer`, alle under `andre`.
 
 **Prøver** (`nye_udgivelse`): `hele_vejen` (kendt far, ny mor, to nye børn, vielse, dødsdato på den ene, alt i én import); ét navngivet tilfælde pr. undtagelse, hvor samme skrivning på en **fremmed** person
-stadig afvises; `synlig_stopper` (en opdigtet fejl sætter `privat=false` før afslutningen: alt rulles tilbage); `fakta_paa_rette_person`; `null_for_kendt`; `ufaerdig`; `floruit_kendt_far`;
+stadig afvises; `synlig_stopper` (en opdigtet fejl sætter `privat=false` før afslutningen: alt rulles tilbage); `fakta_paa_rette_person`; `null_for_kendt`; `ufaerdig`; `floruit_kendt_far` (kontrollens tilfælde: en dateret vielse, forældre uden fødsel og død, og et nyt barn gør deres viste virkeår tomt);
 `gaest_og_medlem` (0 rækker om de nye i tællingens 12 slags **og** i de tre læsere, tællingen ikke kalder: `public_slaegt_personer` med `slaegter_uden_linje`,
 `public_person_koordinater_for` kaldt med de nye id'er, og `public_haendelse_feed`).
 
@@ -304,9 +306,12 @@ og tillægget kan fortrydes, hvis sletningen ikke selv har lukket fortrydelsen);
 - `presens_tillaeg.py` får svarene i B4 og B8 og familienøgler efter den nye person (i dag `…/f`, som `tillaeg_element_led` afviser).
 - `presens_kernark.py` skriver kortet fra opgave 1 med bogens ord ved siden af databasens personer. Arket har egne lister over: nye personer; kandidater med svar; `kun_dato`; ikke oprettede (B8);
   døde (N7 og B1); familier, der lukkes for gæster, og kilder, der falder væk (N6).
+- Arket viser valget, når de to forældre har mere end ét ægteskab med hinanden; serveren tager den familie, kortet nævner.
+- Arket siger, når et barn oprettes uden slægt, og hvorfor: det går gennem moren, en forælders køn er ukendt, faderen står i flere slægter, eller slægten står kun på en dublet af ham.
+- Det er arket alene, der holder adoptiv-, pleje- og stedbørn ude (serveren kan ikke se det), så det har sine egne prøver.
 
 **Prøver:** `test_kendt_fra_tidligere_liste`, `test_ny_til_ark`, `test_kandidat_uden_svar_er_kort`, `test_kun_dato_vises`, `test_kun_oplysning_mellem_kendte`, `test_familienoegle_har_gyldig_form`,
-`test_note_foraelder_oprettes_ikke`, `test_adoptivbarn_oprettes_ikke`, `test_doed_kommer_paa_listen`, `test_ark_uden_svar_kan_ikke_godkendes`.
+`test_note_foraelder_oprettes_ikke`, `test_adoptivbarn_oprettes_ikke`, `test_doed_kommer_paa_listen`, `test_ark_uden_svar_kan_ikke_godkendes`, `test_to_aegteskaber_mellem_samme_par_er_et_valg`, `test_barn_uden_slaegt_siger_hvorfor`, `test_plejebarn_og_stedbarn_oprettes_ikke`.
 
 ### 11. Pakken og tællingen (mellem)
 
@@ -346,7 +351,7 @@ har oprettet en person. Derefter runbook, `status.md`, `teknisk-maalarkitektur.m
 | En ny får tabellens standard (`levende` og `privat` falsk), eller en senere sætning nulstiller den, så en nulevende kan ses | `foedt_levende_privat`, `synlig_stopper`, `gaest_og_medlem`; i drift `TILLAEG_NY_SYNLIG` og den faste 0 |
 | Et `null`-id slås forkert op, og en nulevendes fødselsdag lander på en synlig død | `fakta_paa_rette_person`, `null_for_kendt`; den regnede vækst, som ikke måles |
 | Personen findes i forvejen: under et andet navn, uden navn, som skjult eller fra forrige liste | `nye_dublet`, `soeskende_faar_navn_imens`, `test_kendt_fra_tidligere_liste`; ved `kun_dato` kun et menneske |
-| Barnet lægges i faderens forkerte ægteskab | `forkert_aegteskab`, `enlig_familie`; ellers kun et menneske, så kortet viser begge ægteskaber |
+| Barnet lægges i faderens forkerte ægteskab | `forkert_aegteskab`, `enlig_familie`; ellers kun et menneske, så kortet viser begge ægteskaber. Et umuligt ægteskab (søskende, forfader) afvises af serveren: `ny_gift_med_kendt_soeskende`, `to_nye_soeskende_gift`, `ny_gift_med_bedsteforaelder` |
 | En undtagelse i afslutningen rammer mere end egne rækker | prøven pr. undtagelse i opgave 6 og `kendte_uaendret` |
 
 ## Ikke efterprøvet
