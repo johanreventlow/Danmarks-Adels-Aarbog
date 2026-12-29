@@ -6226,6 +6226,7 @@ END $$;
 
 -- ---------- samtidig: en redaktør sletter en kendt forælder (-97303), mens tillægget skriver kortet, der nævner hende ----------
 -- Hun har ingen post i listen, så intet andet end låsen og forhåndsvisningens sum står imellem. Kaldene kommer fra en anden forbindelse.
+CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
 SELECT extensions.dblink_connect('ns_red',format('dbname=%s port=%s host=%s user=%s',current_database(),current_setting('port'),split_part(current_setting('unix_socket_directories'),',',1),session_user)) \g /dev/null
 SELECT extensions.dblink_exec('ns_red','SET request.jwt.claim.sub=''11000000-0000-0000-0000-00000000ca03'''),extensions.dblink_exec('ns_red','SET lock_timeout=''500ms''') \g /dev/null
 CREATE FUNCTION pg_temp.ns_anden(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
