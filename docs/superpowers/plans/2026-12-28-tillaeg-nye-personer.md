@@ -251,7 +251,8 @@ stadig afvises; `synlig_stopper` (en opdigtet fejl sætter `privat=false` før a
 
 ### 7. Fortrydelse og frist (mellem)
 
-**Bygger:** `tillaeg_fortryd_maal` tager familier med, hvor importen kun ejer en medlemsrække. Ved `fortryd` gemmer låsekaldet ikke visningen for egne personer; de er væk bagefter.
+**Bygger:** `tillaeg_fortryd_maal` tager familier med, hvor importen kun ejer en medlemsrække. Afslutningen springer ved `fortryd` visningen over for
+de personer, som skrivelisten viser, at fortrydelsen selv har slettet; låsekaldet er uændret.
 `import_vindue_vurder` ser, **kun for et tillæg**, på egne personer og egne rækker og ikke på resten af en kendt familie.
 **Målt i opgave 3** (engangsbase, hvor afslutningens `TILLAEG_SKRIVNING_UVENTET` var slået fra): fortrydelsen stopper i `red_tillaeg_afslut` med `TILLAEG_VISNING_AENDRET`, også om en **kendt** ægtefælle.
 Hun er kun i målet gennem den nye familie, og når den er slettet, mangler hun i billedet bagefter. Hun skal derfor stå i målets `personer`. Med begge steder slået fra slettede fortrydelsen personer,
@@ -260,6 +261,17 @@ koblinger, familie og medlemsrækker, og en genåbnet import gav igen én person
 **Prøver** (`nye_fortryd`): `rundtur` (alle offentlige tabeller og visningsfelter er som før); `kilde_tilbage` (stamtavlens `relation-child-v1` er ugyldig efter udgivelsen og gælder igen efter
 fortrydelsen); `frist_foraeldres_vielse` (rettelse af den gamle vielse lukker **ikke** fristen); `frist_nyt_barn` (rettelse af barnet gør); `bygget_paa` (har nogen givet den nye et barn eller en kilde,
 stopper fortrydelsen og siger hvad); `genaabnet` (fortryd og udgiv igen giver én person).
+
+**Rettet under bygningen:**
+- Kun `tillaeg_fortryd_maal` og `import_vindue_vurder` er nye udgaver af kernens; resten står i `red_tillaeg_afslut`, som blokken i forvejen har. Fristen hører til en ældre blok end kernen
+  (`import-l1b-rester`), så dens sum i den enhed har også to værdier.
+- Kendte forældre, hvis årsspænd kommer igen, er tilladt: kun partnerne i en familie, hvor fortrydelsen slettede en medlemsrække, og kun til det, basen selv regner ud.
+- Fristen har sit eget opslag for et tillæg. Det begynder i importens egne personer og egne familier. En ny påstand på et faktum, tillægget har skrevet hos en **kendt**, lukker ikke; ændres tillæggets
+  egne rækker dér, lukker den. For almindelige importer er opslaget ord for ord det gamle.
+- Kernen fandt i forvejen alt i `bygget_paa` (barn, ægtefælle, kilde, oplysning, note, billede, bogmærke, brugerens egen person, dublet, historie, forslag, feedkort, en anden persona). Der er kun
+  kommet prøver til. Et bogmærke, en historie, et forslag og et feedkort stopper fortrydelsen uden at lukke fristen: fjernes de, kan den gennemføres.
+- `rundtur` sammenligner hver række i alle tabeller i `public` og `private`. Kun revisionen og importens egne kontroltabeller må være ændret. Bindingernes gyldighed er et svar og ikke en række, så den
+  sammenlignes for sig.
 
 ### 8. En redaktør lukker fristen for én import (lille)
 
@@ -358,6 +370,7 @@ har oprettet en person. Derefter runbook, `status.md`, `teknisk-maalarkitektur.m
 
 - Da planen blev skrevet, var intet kørt; alt om koden var læst.
 - Opgave 6 har vist, at vielsens binding gælder på en familie, importen selv har lavet, at kernens kontrolsum tåler en ny medlemsrække i en kendt familie, og at aktiveringen tager personer uden
-  biografi, placering og `person_external_id`. At en genåbnet import kan koble samme persona igen, er kun set i en engangsbase; det skal opgave 7 vise.
+  biografi, placering og `person_external_id`. Opgave 7 har vist, at en genåbnet import kobler samme persona igen, og at intet af første udgivelses id'er er tilbage
+  uden for revisionen.
 - Om grænsen på ét fremmed træf for hver fem personer holder. Tallet er valgt, ikke målt; målingen i opgave 2 afgør det.
 - Hvor mange af de 41 børn i specens afsnit 8, der har en forælder kun i en note og derfor ikke oprettes (B8). Tælles, når opgave 10 begynder.
