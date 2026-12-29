@@ -765,6 +765,7 @@ jobs:
       - name: Tillægskernen · kontrolsum og status på friske baser med hver sin sortering (#883)
         # GitHubs maskiner svinger over det dobbelte i fart. Kravene ganges derfor med 3 her; de rigtige prøves lokalt og før udrulningen.
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
+        # Kører også gruppen nye_godkendelse: nye børn og ægtefæller i godkendelsen (blokken tillaeg-nye-personer).
         run: bash tests/sql/test-tillaeg-kerne.sh ci_tillaeg_kerne
       - name: Tillægskernens bindinger · erhverv, vielse og skilsmisse, blokken to gange og tilbagerulning (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
@@ -1254,7 +1255,7 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
         # Prods SQL (PROD_SQL) står i tools/tillaeg-kerne-ddl/udgangspunkt.sh; testen stopper, når HEAD har en blok, som prods SQL ikke har. Første trin kræver, at blokkens funktioner
         # er ens med schema.sql, og at tools/tillaeg-kerne-ddl/koer-blok.zsh er bundet til alle tre blokkes filer. Testen kører også tests/sql/test-tillaeg-binding.sql
-        # og importens regler for ældre årbøger (tests/sql/test-ny-udgave-klassisk.sql) på den opgraderede base.
+        # og importens regler for ældre årbøger (tests/sql/test-ny-udgave-klassisk.sql) på den opgraderede base. Trin 3c lægger blokken tillaeg-nye-personer på efter kernen.
         # Læsereglerne, forholdets art, spærringen for personsletning og de seneste ændringer prøves på testens friske base (_f); deres egne upgrade-tests er pensioneret.
         run: |
           bash tests/sql/test-tillaeg-kerne-upgrade.sh ci_tkopg

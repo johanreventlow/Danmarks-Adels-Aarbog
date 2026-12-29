@@ -62,6 +62,10 @@ Fælles for opgave 1-9: blokken `tillaeg-nye-personer` i `schema.sql` og `db-mig
 (opgave 8). Ingen tabel, kolonne, CHECK, trigger eller indeks. Hver opgave retter også listerne i `db-rls.sql`/`db-verify.sql`, `tillaeg_koder.R` (genereres),
 `tests/sql/tillaeg-laase-inventar.tsv` og, når et trin kommer til, `tests/sql/fixtures/bogtekst.sql`. Prøverne er nye grupper i `tests/sql/test-tillaeg-kerne.sql` med hver en linje i `ci.yml`.
 
+**Kernen lægges i prod først og alene.** Dens blok og kontrolsummerne på den ændres derfor ikke. En funktion, begge blokke har, står to gange i `schema.sql`; den i sektionen
+`tillaeg-nye-personer` er sidst og gælder. Kernens enhed i `db-verify.sql` kender begge summer (`CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)')`). Kernen sammenlignes med `schema.sql`
+uden sektionen, og `tools/tillaeg-kerne-ddl/synk.py` stopper, når kernens udgave af en funktion er ændret, siden denne blok blev skrevet (`byggegrundlag-nye-personer.txt`).
+
 ## Opgaver
 
 ### 1. Godkendelsen kender nye personer (mellem)
@@ -72,13 +76,16 @@ Fælles for opgave 1-9: blokken `tillaeg-nye-personer` i `schema.sql` og `db-mig
 |---|---|
 | `persona_key` | tekst; en persona i importens egen kilde, højst én gang i `nye` og `personer` tilsammen |
 | `koen` | `mand`, `kvinde` eller `ukendt` |
-| `foraeldre` | `null` eller `{personer, family_id, slaegt_id, lineage_id}`: præcis to forskellige henvisninger; heltal eller `null` for de tre id'er. `family_id` er kun `null`, når mindst én af de to er i `nye`; så er det familien, denne import opretter |
+| `foraeldre` | `null` eller `{personer, family_id, slaegt_id, lineage_id}`: præcis to forskellige henvisninger; heltal eller `null` for de tre id'er. `family_id` er kun `null`, når mindst én af de to er i `nye`; så er det familien, denne import opretter. Er en af de to ny, **skal** den være `null`: en ny står ikke i en familie, vi har |
 | `familie` | `null` eller `{med, ordinal, enlige}`: én henvisning; heltal fra 1 eller `null`; liste af familie-id'er, evt. tom (B4) |
 | `kandidater_sha256` | 64 tegn hex; også den tomme liste har en sum, så »ingen kandidater« er et svar |
 
 En henvisning er præcis én af `{"person_id":heltal}` og `{"persona_key":tekst}`, den sidste kun til en anden i `nye`. Kortet gemmes som `{"grundlag":"ny_person",…}`.
 `private.tillaeg_ny(p_import_id uuid, p_persona_key text) RETURNS jsonb` læser det. `private.tillaeg_oploes(p_import_id uuid, p_henvisning jsonb) RETURNS bigint` giver id'et; en
-ny kan kun findes gennem den accepterede identitet, som **denne** import har skrevet i **denne** transaktion.
+ny kan kun findes gennem den accepterede identitet, som **denne** import har skrevet i **denne** transaktion; ellers `TILLAEG_NY_IKKE_OPRETTET`.
+
+**Indtil opgave 3 er bygget,** kan et tillæg med nye ikke udgives: `tillaeg_daekning` tæller hver ny som et hul (`ny_person`), til importen selv har skrevet både personen og koblingen til hende,
+og `red_import_skrevet` afviser med `IMPORT_SKREVET_DAEKNING_MANGLER`. Kvitteringen fra godkendelsen er uændret og tæller ikke de nye.
 
 **Afviser:** `TILLAEG_NY_PAYLOAD_UGYLDIG`; `TILLAEG_NY_BOGTEKST` (importen læser ikke selv bogtekst ind); `TILLAEG_NY_BAAND_KENDTE` (to kendte forældre uden `family_id`: et bånd mellem kendte er redaktørens, B4); `TILLAEG_NY_LOES` (intet bånd fører til en i målet, heller ikke gennem andre
 nye); `TILLAEG_UDEN_FOR_MAAL` (en kendt i `foraeldre` eller `familie` mangler i målet, kernens krav 11); `TILLAEG_PERSON_DOBBELT`.

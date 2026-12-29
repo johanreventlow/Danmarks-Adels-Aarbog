@@ -2,7 +2,7 @@
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillaeg-kerne.sql
 -- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
 -- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7), faktum (opgave 8), vielse (opgave 9),
--- fortryd (opgave 10), program (opgave 11a: kun opsætning, se test-tillaeg-program.sh) og binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver).
+-- nye_godkendelse (blokken tillaeg-nye-personer, opgave 1), fortryd (opgave 10), program (opgave 11a: kun opsætning, se test-tillaeg-program.sh) og binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver).
 -- Tidskravene (800 oplysninger 20 s, 130 personer og 200 vielser 5 s, hele fortrydelsen 30 s) gælder som de står. TILLAEG_TID_FAKTOR ganger dem på en maskine,
 -- hvis fart vi ikke styrer: CI bruger 3, for GitHubs maskiner er målt op til 2,2 gange langsommere fra kørsel til kørsel med samme kode.
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
@@ -16,11 +16,11 @@ SELECT set_config('daa.tid_faktor',(:'tid_faktor'::numeric)::text,false) AS tid_
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person','faktum','vielse','fortryd','binding','program') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program,
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','nye_godkendelse','person','faktum','vielse','fortryd','binding','program') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='nye_godkendelse' AS g_nye_godkendelse, :'gruppe' IN ('godkendelse','nye_godkendelse') AS g_godkendelse_faelles, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program,
   :'gruppe' IN ('faktum','vielse','fortryd','program') AS g_fakta_faelles,
-  :'gruppe' IN ('godkendelse','person','faktum','vielse','fortryd','program') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
-  :'gruppe' IN ('art','udgivelse','godkendelse','person','faktum','vielse','fortryd','program') AS g_art_faelles \gset
+  :'gruppe' IN ('godkendelse','nye_godkendelse','person','faktum','vielse','fortryd','program') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
+  :'gruppe' IN ('art','udgivelse','godkendelse','nye_godkendelse','person','faktum','vielse','fortryd','program') AS g_art_faelles \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -2163,7 +2163,7 @@ BEGIN
 END $$;
 \endif
 
-\if :g_godkendelse
+\if :g_godkendelse_faelles
 -- Fixturen bruger rigtige importer og batches. Kun S3's skrivninger simuleres som i accept-fixturen.
 CREATE TEMP TABLE tg AS
 SELECT i.id AS grundlag,i.import_key,g.s3_batch_ids AS batches,g.s3_pakke_sha256 AS pakke,
@@ -2226,7 +2226,24 @@ BEGIN
 END $$;
 COMMIT;
 SET request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
+CREATE FUNCTION pg_temp.tg_afvis_alt(p_batches uuid[]) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT pg_temp.tg_ark(i.id)||jsonb_build_object('antal',jsonb_build_object('person.title',count(f.id),'event.marriage',0),'vielser_i_kilden',0,
+    'dispositioner',jsonb_agg(jsonb_build_object('noegle',private.import_vielse_noegle(f.id),'praedikat',f.predicate,'grund','afvist')))
+  FROM private.creation_import i CROSS JOIN private.tillaeg_forslag(-990061,p_batches) f WHERE i.import_key='tg-ny' GROUP BY i.id
+$$;
+CREATE FUNCTION pg_temp.tg_udgiv(p_ark jsonb) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE b uuid; i uuid:=(SELECT id FROM private.creation_import WHERE import_key='tg-ny'); g constant text:='tillaeg:godkendelse:tg-ny';
+BEGIN
+  b:=pg_temp.tg_aabn(i,jsonb_build_object(g,p_ark),'tg-tur-'||gen_random_uuid());
+  PERFORM public.red_apply_reimport_tillaeg(b,g,p_ark);
+  PERFORM public.red_finalize_import_batch(b);
+  PERFORM public.red_import_skrevet(i);
+  PERFORM pg_temp.tg_overgang(i,'activate');
+  PERFORM public.red_tillaeg_afslut(i);
+END $$;
+\endif
 
+\if :g_godkendelse
 BEGIN;
 SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-grund'),'udgiv',pg_temp.tg_maal()) \g /dev/null
 SET LOCAL lock_timeout='1ms';
@@ -2478,21 +2495,6 @@ END $$;
 ROLLBACK;
 
 -- En hel tur med ny bogtekst: udgiv, fortryd, genåbn og udgiv igen. Forslagene fra den første kørsel er også grundlaget i den næste.
-CREATE FUNCTION pg_temp.tg_afvis_alt(p_batches uuid[]) RETURNS jsonb LANGUAGE sql AS $$
-  SELECT pg_temp.tg_ark(i.id)||jsonb_build_object('antal',jsonb_build_object('person.title',count(f.id),'event.marriage',0),'vielser_i_kilden',0,
-    'dispositioner',jsonb_agg(jsonb_build_object('noegle',private.import_vielse_noegle(f.id),'praedikat',f.predicate,'grund','afvist')))
-  FROM private.creation_import i CROSS JOIN private.tillaeg_forslag(-990061,p_batches) f WHERE i.import_key='tg-ny' GROUP BY i.id
-$$;
-CREATE FUNCTION pg_temp.tg_udgiv(p_ark jsonb) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE b uuid; i uuid:=(SELECT id FROM private.creation_import WHERE import_key='tg-ny'); g constant text:='tillaeg:godkendelse:tg-ny';
-BEGIN
-  b:=pg_temp.tg_aabn(i,jsonb_build_object(g,p_ark),'tg-tur-'||gen_random_uuid());
-  PERFORM public.red_apply_reimport_tillaeg(b,g,p_ark);
-  PERFORM public.red_finalize_import_batch(b);
-  PERFORM public.red_import_skrevet(i);
-  PERFORM pg_temp.tg_overgang(i,'activate');
-  PERFORM public.red_tillaeg_afslut(i);
-END $$;
 BEGIN;
 SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-ny'),'udgiv',pg_temp.tg_maal()) \g /dev/null
 DO $$
@@ -2535,6 +2537,257 @@ BEGIN
 END $$;
 COMMIT;
 \echo 'OK tillaeg-kerne: godkendelse (17)'
+\endif
+
+-- ===== nye_godkendelse (docs/superpowers/plans/2026-12-28-tillaeg-nye-personer.md, opgave 1): godkendelsen kender nye personer =====
+\if :g_nye_godkendelse
+-- To gyldige kort: »b« er ny ægtefælle til tl-fm-a, og »en-anden« er nyt barn i tl-fam.
+CREATE FUNCTION pg_temp.ng_kendt(p_navn text) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('person_id',pg_temp.tl(p_navn)) $$;
+CREATE FUNCTION pg_temp.ng_ny(p_noegle text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$ SELECT jsonb_build_object('persona_key',p_noegle) $$;
+CREATE FUNCTION pg_temp.ng_familie(p_noegle text,p_med jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object('persona_key',p_noegle,'koen','kvinde','foraeldre',NULL,'familie',jsonb_build_object('med',p_med,'ordinal',NULL,'enlige','[]'::jsonb),
+    'kandidater_sha256',repeat('c',64))
+$$;
+CREATE FUNCTION pg_temp.ng_barn(p_noegle text,p_far jsonb,p_mor jsonb,p_familie bigint) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object('persona_key',p_noegle,'koen','ukendt','foraeldre',jsonb_build_object('personer',jsonb_build_array(p_far,p_mor),'family_id',p_familie,
+    'slaegt_id',NULL,'lineage_id',NULL),'familie',NULL,'kandidater_sha256',repeat('d',64))
+$$;
+CREATE FUNCTION pg_temp.ng_to() RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_array(pg_temp.ng_familie('b',pg_temp.ng_kendt('tl-fm-a')),
+    pg_temp.ng_barn('en-anden',pg_temp.ng_kendt('tl-fm-a'),pg_temp.ng_kendt('tl-hustru'),pg_temp.tl('tl-fam')))
+$$;
+CREATE FUNCTION pg_temp.ng_ark(p_nye jsonb,p_personer jsonb DEFAULT '[]') RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT pg_temp.tg_ark(i.id)||'{"antal":{"person.title":1,"event.marriage":0},"vielser_i_kilden":0}'::jsonb||jsonb_build_object('nye',p_nye,'personer',p_personer)
+  FROM private.creation_import i WHERE i.import_key='tg-ny'
+$$;
+-- Godkendelsen med de nye skal give p_kode (NULL: den går igennem); alt rulles tilbage. En fejl bærer koden og elementet, aldrig payloadens ord.
+CREATE FUNCTION pg_temp.ng_proev(p_navn text,p_nye jsonb,p_kode text,p_personer jsonb DEFAULT '[]',p_import text DEFAULT 'tg-ny') RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i uuid:=(SELECT id FROM private.creation_import WHERE import_key=p_import); g text:='tillaeg:godkendelse:'||p_import; ark jsonb:=pg_temp.ng_ark(p_nye,p_personer);
+  b uuid; q jsonb; v_detail text;
+BEGIN
+  IF p_import<>'tg-ny' THEN
+    ark:=ark||jsonb_build_object('tilstand_sha256',(SELECT tilstand->>'samlet' FROM private.tillaeg_udgivelse WHERE import_id=i));
+  END IF;
+  b:=pg_temp.tg_aabn(i,jsonb_build_object(g,ark),'ng-'||gen_random_uuid());
+  IF p_kode IS NULL THEN
+    q:=public.red_apply_reimport_tillaeg(b,g,ark);
+    PERFORM pg_temp.ts_tjek(p_navn||': kvitteringen har kernens form',q=jsonb_build_object('status','skrevet','personer',jsonb_array_length(p_personer),
+      'dispositioner',0,'afgoerelse_sha256',repeat('b',64)),q::text);
+    PERFORM pg_temp.ts_tjek(p_navn||': kortene er listen uden nøglen',(SELECT count(*)=jsonb_array_length(p_nye) FROM jsonb_array_elements(p_nye) n
+        JOIN private.creation_import_disposition d ON d.import_id=i AND d.koersel=1 AND d.art='identitet' AND d.noegle=n->>'persona_key' AND d.person_id IS NULL
+          AND d.vaerdi=n-'persona_key'||'{"grundlag":"ny_person"}' AND private.tillaeg_ny(i,d.noegle)=d.vaerdi)
+      AND (SELECT count(*)=jsonb_array_length(p_nye)+jsonb_array_length(p_personer) FROM private.creation_import_disposition d WHERE d.import_id=i));
+  ELSE
+    v_detail:=pg_temp.ts_fejl(p_navn,format('SELECT public.red_apply_reimport_tillaeg(%L,%L,%L)',b,g,ark),p_kode);
+    PERFORM pg_temp.ts_tjek(p_navn||': kun elementet i detaljen',coalesce(v_detail,'')=CASE WHEN p_kode='TILLAEG_NOEGLE_UKENDT' THEN '' ELSE 'element='||g END,v_detail);
+    PERFORM pg_temp.ts_tjek(p_navn||': ingen delskrivning',NOT EXISTS (SELECT 1 FROM private.creation_import_godkendelse WHERE import_id=i)
+      AND NOT EXISTS (SELECT 1 FROM private.creation_import_disposition WHERE import_id=i) AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE batch_id=b));
+  END IF;
+  RAISE EXCEPTION USING ERRCODE='P3210';
+EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+END $$;
+
+BEGIN;
+SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-ny'),'udgiv',pg_temp.tg_maal()) \g /dev/null
+
+-- ---------- nye_form: hvert felt, forkert og manglende ----------
+DO $nye_form$
+DECLARE v_ok jsonb:=pg_temp.ng_to(); r record; v_sti text; v_ord constant jsonb:='"Prydvogter Prøvespire"'; v_n integer:=0;
+BEGIN
+  PERFORM pg_temp.ng_proev('nye_form: de to gyldige',v_ok,NULL);
+  FOR r IN SELECT * FROM (VALUES
+    ('{0,koen}','"mand"'),('{0,koen}','"ukendt"'),('{0,familie,ordinal}','1'),('{0,familie,ordinal}','2147483647'),
+    ('{0,familie,enlige}',jsonb_build_array(pg_temp.tl('tl-fam'))::text),('{1,foraeldre,slaegt_id}','-97081'),('{1,foraeldre,lineage_id}','-97082')) x(sti,vaerdi) LOOP
+    PERFORM pg_temp.ng_proev('nye_form: gyldig '||r.sti||'='||r.vaerdi,jsonb_set(v_ok,r.sti::text[],r.vaerdi::jsonb),NULL);
+  END LOOP;
+  -- Mangler.
+  FOREACH v_sti IN ARRAY ARRAY['{0,persona_key}','{0,koen}','{0,foraeldre}','{0,familie}','{0,kandidater_sha256}','{0,familie,med}','{0,familie,ordinal}','{0,familie,enlige}',
+    '{0,familie,med,person_id}','{1,foraeldre,personer}','{1,foraeldre,personer,1}','{1,foraeldre,personer,1,person_id}','{1,foraeldre,family_id}','{1,foraeldre,slaegt_id}',
+    '{1,foraeldre,lineage_id}'] LOOP
+    PERFORM pg_temp.ts_tjek('stien findes: '||v_sti,v_ok #> v_sti::text[] IS NOT NULL);
+    PERFORM pg_temp.ng_proev('nye_form: mangler '||v_sti,v_ok #- v_sti::text[],'TILLAEG_NY_PAYLOAD_UGYLDIG');
+    v_n:=v_n+1;
+  END LOOP;
+  -- Et felt for meget på hvert niveau.
+  FOREACH v_sti IN ARRAY ARRAY['{0,navn}','{0,familie,navn}','{0,familie,med,navn}','{0,familie,med,persona_key}','{1,foraeldre,navn}','{1,foraeldre,personer,0,navn}'] LOOP
+    PERFORM pg_temp.ng_proev('nye_form: for meget '||v_sti,jsonb_set(v_ok,v_sti::text[],v_ord),'TILLAEG_NY_PAYLOAD_UGYLDIG');
+  END LOOP;
+  -- Forkerte værdier: hver plads får et ord og de former, der ligner den rigtige.
+  FOR r IN SELECT s.sti,v.vaerdi FROM (VALUES
+      ('{0}',ARRAY['null','1','[]','{}']),
+      ('{0,persona_key}',ARRAY['null','1','""','" "','["b"]']),
+      ('{0,koen}',ARRAY['null','""','"m"','"Mand"','["mand"]','true']),
+      ('{0,foraeldre}',ARRAY['[]','{}','false','0']),
+      ('{0,familie}',ARRAY['[]','{}','false','0']),
+      ('{0,kandidater_sha256}',ARRAY['null','""','1',to_jsonb(repeat('C',64))::text,to_jsonb(repeat('c',63))::text,to_jsonb(repeat('c',65))::text]),
+      ('{0,familie,med}',ARRAY['null','-97011','[]','{}','{"person_id":null}','{"person_id":"-97011"}','{"person_id":1.5}','{"person_id":9223372036854775808}','{"persona_key":null}','{"persona_key":""}',
+        '{"persona_key":"b"}','{"persona_key":"findes ikke"}','{"persona_key":"a"}']),
+      ('{0,familie,ordinal}',ARRAY['0','-1','1.5','"1"','2147483648','[]']),
+      ('{0,familie,enlige}',ARRAY['null','1','{}','["1"]','[null]','[1.5]','[9223372036854775808]','[[1]]']),
+      ('{1,foraeldre,personer}',ARRAY['null','{}','[]','1']),
+      ('{1,foraeldre,personer,0}',ARRAY['null','1','{}','{"persona_key":"en-anden"}','{"persona_key":"findes ikke"}']),
+      ('{1,foraeldre,family_id}',ARRAY['1.5','"1"','[]','9223372036854775808']),
+      ('{1,foraeldre,slaegt_id}',ARRAY['1.5','"1"','[]','9223372036854775808']),
+      ('{1,foraeldre,lineage_id}',ARRAY['1.5','"1"','[]','9223372036854775808'])
+    ) s(sti,vaerdier) CROSS JOIN LATERAL unnest(s.vaerdier||v_ord::text) v(vaerdi)
+    WHERE NOT (s.sti='{0,persona_key}' AND v.vaerdi=v_ord::text) LOOP
+    PERFORM pg_temp.ng_proev('nye_form: '||r.sti||'='||r.vaerdi,jsonb_set(v_ok,r.sti::text[],r.vaerdi::jsonb),'TILLAEG_NY_PAYLOAD_UGYLDIG');
+    v_n:=v_n+1;
+  END LOOP;
+  PERFORM pg_temp.ts_tjek('nye_form: alle forkerte er prøvet',v_n>=90,v_n::text);
+  -- Tre forældre, den samme to gange, og en ny forælder i en familie, vi har.
+  PERFORM pg_temp.ng_proev('nye_form: tre forældre',jsonb_set(v_ok,'{1,foraeldre,personer}',v_ok#>'{1,foraeldre,personer}'||jsonb_build_array(pg_temp.ng_kendt('tl-eva'))),'TILLAEG_NY_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.ng_proev('nye_form: samme forælder to gange',jsonb_set(v_ok,'{1,foraeldre,personer,1}',pg_temp.ng_kendt('tl-fm-a')),'TILLAEG_NY_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.ng_proev('nye_form: ny forælder i en kendt familie',jsonb_set(v_ok,'{1,foraeldre,personer,1}',pg_temp.ng_ny('b')),'TILLAEG_NY_PAYLOAD_UGYLDIG');
+  -- Selve listen.
+  FOREACH v_sti IN ARRAY ARRAY['null','{}','1','"Prydvogter Prøvespire"'] LOOP PERFORM pg_temp.ng_proev('nye_form: listen='||v_sti,v_sti::jsonb,'TILLAEG_NY_PAYLOAD_UGYLDIG'); END LOOP;
+  PERFORM pg_temp.ng_proev('nye_form: en persona, kilden ikke har',jsonb_set(v_ok,'{0,persona_key}',v_ord),'TILLAEG_NOEGLE_UKENDT');
+  -- Den samme persona to gange i listen, og både som kendt og som ny.
+  PERFORM pg_temp.ng_proev('nye_form: dobbelt i nye',v_ok||jsonb_build_array(v_ok->0),'TILLAEG_PERSON_DOBBELT');
+  PERFORM pg_temp.ng_proev('nye_form: både kendt og ny',v_ok,'TILLAEG_PERSON_DOBBELT',jsonb_build_array(pg_temp.ng_ny('b')||pg_temp.ng_kendt('tl-eva')));
+  PERFORM pg_temp.ng_proev('nye_form: kendte og nye sammen',v_ok,NULL,jsonb_build_array(pg_temp.ng_ny('a')||pg_temp.ng_kendt('tl-fm-a')));
+END $nye_form$;
+
+-- ---------- nye_loes: et bånd skal føre til en i målet, også gennem andre nye og i begge retninger ----------
+DO $nye_loes$
+DECLARE v_loes jsonb:=pg_temp.ng_ny('b')||jsonb_build_object('koen','mand','foraeldre',NULL,'familie',NULL,'kandidater_sha256',repeat('c',64));
+  v_barn jsonb:=pg_temp.ng_barn('en-anden',pg_temp.ng_kendt('tl-fm-a'),pg_temp.ng_kendt('tl-hustru'),pg_temp.tl('tl-fam'));
+  k constant text[]:=ARRAY['source_mention','source_observation','source_persona'];
+BEGIN
+  PERFORM pg_temp.ng_proev('nye_loes: helt uden bånd',jsonb_build_array(v_loes),'TILLAEG_NY_LOES');
+  PERFORM pg_temp.ng_proev('nye_loes: uden bånd ved siden af en med',jsonb_build_array(v_loes,v_barn),'TILLAEG_NY_LOES');
+  PERFORM pg_temp.ng_proev('nye_loes: to nye, der kun har hinanden',jsonb_build_array(v_loes,pg_temp.ng_familie(k[1],pg_temp.ng_ny('b'))),'TILLAEG_NY_LOES');
+  PERFORM pg_temp.ng_proev('nye_loes: en ring af nye',jsonb_build_array(pg_temp.ng_familie('b',pg_temp.ng_ny(k[1])),pg_temp.ng_familie(k[1],pg_temp.ng_ny(k[2])),
+    pg_temp.ng_familie(k[2],pg_temp.ng_ny('b')),v_barn),'TILLAEG_NY_LOES');
+  -- Barnets kort bærer ægteskabet: ægtefællen har intet bånd på sit eget kort, men er ikke løs.
+  PERFORM pg_temp.ng_proev('nye_loes: båndet står på den andens kort',jsonb_build_array(v_loes,v_barn||jsonb_build_object('familie',
+    jsonb_build_object('med',pg_temp.ng_ny('b'),'ordinal',1,'enlige','[]'::jsonb))),NULL);
+  -- Barnebarnet når målet gennem to nye led.
+  PERFORM pg_temp.ng_proev('nye_loes: gennem flere nye',jsonb_build_array(pg_temp.ng_barn(k[2],pg_temp.ng_ny('en-anden'),pg_temp.ng_ny(k[1]),NULL),
+    pg_temp.ng_familie(k[1],pg_temp.ng_ny('en-anden')),v_barn),NULL);
+END $nye_loes$;
+
+-- ---------- nye_kendte_foraeldre_uden_familie ----------
+SELECT pg_temp.ng_proev('nye_kendte_foraeldre_uden_familie',jsonb_build_array(pg_temp.ng_barn('b',pg_temp.ng_kendt('tl-fm-a'),pg_temp.ng_kendt('tl-eva'),NULL)),'TILLAEG_NY_BAAND_KENDTE'),
+  pg_temp.ng_proev('en kendt og en ny uden familie',jsonb_build_array(pg_temp.ng_familie('b',pg_temp.ng_kendt('tl-fm-a')),
+    pg_temp.ng_barn('en-anden',pg_temp.ng_kendt('tl-fm-a'),pg_temp.ng_ny('b'),NULL)),NULL) \g /dev/null
+
+-- ---------- nye_krav11: enhver kendt person og familie i kortet skal selv stå i målet ----------
+DO $nye_krav11$
+DECLARE v_ok jsonb:=pg_temp.ng_to(); v_ude jsonb:=pg_temp.ng_kendt('tl-ude'); v_familie jsonb:=to_jsonb(pg_temp.tl('tl-fam-ude'));
+BEGIN
+  PERFORM pg_temp.ng_proev('nye_krav11: far',jsonb_set(v_ok,'{1,foraeldre,personer,0}',v_ude),'TILLAEG_UDEN_FOR_MAAL');
+  PERFORM pg_temp.ng_proev('nye_krav11: mor',jsonb_set(v_ok,'{1,foraeldre,personer,1}',v_ude),'TILLAEG_UDEN_FOR_MAAL');
+  PERFORM pg_temp.ng_proev('nye_krav11: ægtefælle',jsonb_set(v_ok,'{0,familie,med}',v_ude),'TILLAEG_UDEN_FOR_MAAL');
+  PERFORM pg_temp.ng_proev('nye_krav11: familien',jsonb_set(v_ok,'{1,foraeldre,family_id}',v_familie),'TILLAEG_UDEN_FOR_MAAL');
+  PERFORM pg_temp.ng_proev('nye_krav11: en enlig familie',jsonb_set(v_ok,'{0,familie,enlige}',jsonb_build_array(v_familie)),'TILLAEG_UDEN_FOR_MAAL');
+  PERFORM pg_temp.ng_proev('nye_krav11: en, der ikke findes',jsonb_set(v_ok,'{0,familie,med,person_id}','-1'),'TILLAEG_UDEN_FOR_MAAL');
+END $nye_krav11$;
+ROLLBACK;
+
+-- Et tillæg, der ikke selv læser bogtekst ind, kan ikke have nye.
+BEGIN;
+SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-grund'),'udgiv',pg_temp.tg_maal()) \g /dev/null
+SELECT pg_temp.ng_proev('nye uden egen bogtekst',pg_temp.ng_to(),'TILLAEG_NY_BOGTEKST',p_import=>'tg-grund') \g /dev/null
+ROLLBACK;
+
+-- ---------- nye_oploes_fremmed: kun den, DENNE import har skrevet i DENNE transaktion, er ny ----------
+-- Trinnet, der skriver personen, kommer først i opgave 3. Her skriver prøven hende med de samme to funktioner under importens åbne batch, så rækkerne i
+-- skrivelisten er rigtige; de forkerte tilfælde er den samme skrivning med ét led ændret.
+INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+SELECT p.id,(SELECT m.mention_id FROM private.source_persona_mention m JOIN private.source_persona s ON s.id=m.persona_id WHERE s.source_id=-990061 LIMIT 1),'primary',1
+FROM private.source_persona p WHERE p.source_id=-990061 AND p.persona_key='b';
+BEGIN;
+SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-ny'),'udgiv',pg_temp.tg_maal()) \g /dev/null
+DO $nye_oploes_fremmed$
+DECLARE i uuid:=(SELECT id FROM private.creation_import WHERE import_key='tg-ny'); j uuid:=(SELECT id FROM private.creation_import WHERE import_key='tg-uden');
+  g constant text:='tillaeg:godkendelse:tg-ny'; ark jsonb; b uuid; v_persona uuid; v_person bigint; r record; v jsonb;
+BEGIN
+  -- »a« er koblet i forvejen, men ikke af denne import. »en-anden« har et kort, men er ikke skrevet. »source_mention« har intet kort.
+  ark:=pg_temp.ng_ark(jsonb_build_array(pg_temp.ng_familie('a',pg_temp.ng_kendt('tl-eva')))||pg_temp.ng_to());
+  b:=pg_temp.tg_aabn(i,jsonb_build_object(g,ark),'ng-oploes');
+  PERFORM public.red_apply_reimport_tillaeg(b,g,ark);
+  PERFORM pg_temp.ts_tjek('en kendt giver sit eget id',private.tillaeg_oploes(i,pg_temp.ng_kendt('tl-eva'))=pg_temp.tl('tl-eva'));
+  PERFORM pg_temp.ts_tjek('tillaeg_ny: kun et kort på en ny',private.tillaeg_ny(i,'source_mention') IS NULL AND private.tillaeg_ny(j,'b') IS NULL AND private.tillaeg_ny(i,'b')->>'koen'='kvinde');
+  FOREACH v IN ARRAY ARRAY[pg_temp.ng_ny('a'),pg_temp.ng_ny('b'),pg_temp.ng_ny('en-anden'),pg_temp.ng_ny('source_mention'),pg_temp.ng_ny('findes ikke')] LOOP
+    PERFORM pg_temp.ts_fejl('nye_oploes_fremmed: '||v::text,format('SELECT private.tillaeg_oploes(%L,%L)',i,v),'TILLAEG_NY_IKKE_OPRETTET');
+  END LOOP;
+  FOREACH v IN ARRAY ARRAY['null','{}','{"person_id":"1"}','{"person_id":1,"persona_key":"b"}'::jsonb] LOOP
+    PERFORM pg_temp.ts_fejl('en henvisning uden form: '||v::text,format('SELECT private.tillaeg_oploes(%L,%L)',i,v),'TILLAEG_NY_PAYLOAD_UGYLDIG');
+  END LOOP;
+  PERFORM pg_temp.ts_tjek('ingen af de nye er dækket',EXISTS (SELECT 1 FROM private.import_daekning(i) WHERE art='ny_person' AND antal=3 AND daekket=0 AND hul=3));
+
+  SELECT id INTO STRICT v_persona FROM private.source_persona WHERE source_id=-990061 AND persona_key='b';
+  v_person:=private.insert_person_with_receipt(true,NULL);
+  PERFORM private.decide_source_persona_identity(v_persona,v_person,0,'accepted',jsonb_build_object('batch_id',b),'person_create');
+  PERFORM pg_temp.ts_tjek('den, importen lige har skrevet, findes',private.tillaeg_oploes(i,pg_temp.ng_ny('b'))=v_person);
+  PERFORM pg_temp.ts_tjek('hun er dækket, og kun hun',EXISTS (SELECT 1 FROM private.import_daekning(i) WHERE art='ny_person' AND antal=3 AND daekket=1 AND hul=2));
+  PERFORM pg_temp.ts_fejl('en anden import har hende ikke',format('SELECT private.tillaeg_oploes(%L,%L)',j,pg_temp.ng_ny('b')),'TILLAEG_NY_IKKE_OPRETTET');
+  FOR r IN SELECT * FROM (VALUES
+    ('skrevet af en anden import',format('UPDATE private.creation_import_write SET import_id=%L WHERE batch_id=%L',j,b)),
+    ('skrevet i en tidligere transaktion',format('UPDATE private.creation_import_batch SET begin_xid=''1'' WHERE batch_id=%L',b)),
+    ('skrevet i en tidligere kørsel',format('UPDATE private.creation_import_batch SET koersel=koersel+1 WHERE batch_id=%L',b)),
+    ('koblingen er ikke importens',format('DELETE FROM private.creation_import_write WHERE batch_id=%L AND tabel=''private.source_persona_identity''',b)),
+    ('personen er ikke importens',format('DELETE FROM private.creation_import_write WHERE batch_id=%L AND tabel=''person''',b)),
+    ('koblingen er ikke godkendt',format('UPDATE private.source_persona_identity SET decision_status=''superseded'',canonical_person_id=NULL WHERE source_persona_id=%L',v_persona)),
+    ('koblingen peger på en kendt',format('UPDATE private.source_persona_identity SET canonical_person_id=%s WHERE source_persona_id=%L',pg_temp.tl('tl-eva'),v_persona)),
+    ('kortet er et kendt korts',format('UPDATE private.creation_import_disposition SET vaerdi=''{"grundlag":"kendt_person"}'' WHERE import_id=%L AND noegle=''b''',i))
+  ) x(navn,sql) LOOP
+    BEGIN
+      PERFORM set_config('session_replication_role','replica',true);
+      EXECUTE r.sql;
+      PERFORM set_config('session_replication_role','origin',true);
+      PERFORM pg_temp.ts_fejl('nye_oploes_fremmed: '||r.navn,format('SELECT private.tillaeg_oploes(%L,%L)',i,pg_temp.ng_ny('b')),'TILLAEG_NY_IKKE_OPRETTET');
+      RAISE EXCEPTION USING ERRCODE='P3210';
+    EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+    END;
+  END LOOP;
+END $nye_oploes_fremmed$;
+ROLLBACK;
+
+-- ---------- nye_kan_ikke_udgives: trinnet ny_person findes ikke endnu ----------
+-- Den samme tur uden nye går helt igennem, så det er kun de nye, der stopper den.
+BEGIN;
+SELECT pg_temp.ar_laas((SELECT id FROM private.creation_import WHERE import_key='tg-ny'),'udgiv',pg_temp.tg_maal()) \g /dev/null
+DO $nye_kan_ikke_udgives$
+DECLARE a jsonb:=pg_temp.tg_afvis_alt(ARRAY(SELECT id FROM tg_nye_batches)); i uuid:=(SELECT id FROM private.creation_import WHERE import_key='tg-ny');
+  b uuid; g constant text:='tillaeg:godkendelse:tg-ny'; v_uden jsonb; q jsonb;
+BEGIN
+  PERFORM pg_temp.ts_tjek('trinnet findes ikke endnu',NOT EXISTS (SELECT 1 FROM private.tillaeg_trin() WHERE trin='ny_person'));
+  PERFORM pg_temp.ts_fejl('nye_kan_ikke_udgives',format('SELECT pg_temp.tg_udgiv(%L)',a||jsonb_build_object('nye',pg_temp.ng_to())),'IMPORT_SKREVET_DAEKNING_MANGLER');
+  -- Heller ikke én, og hullet er de nye alene.
+  BEGIN
+    a:=a||jsonb_build_object('nye',jsonb_build_array(pg_temp.ng_to()->0));
+    b:=pg_temp.tg_aabn(i,jsonb_build_object(g,a),'ng-hul');
+    PERFORM public.red_apply_reimport_tillaeg(b,g,a);
+    PERFORM public.red_finalize_import_batch(b);
+    SELECT jsonb_agg(to_jsonb(d)) INTO q FROM private.import_daekning(i) d WHERE d.hul>0;
+    PERFORM pg_temp.ts_tjek('kun de nye er et hul',q='[{"record_key":"tg-ny","art":"ny_person","antal":1,"daekket":0,"hul":1}]',q::text);
+    RAISE EXCEPTION USING ERRCODE='P3210';
+  EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+  END;
+
+  -- kendte_uaendret: uden nye er kvitteringen, summen og dækningen, som kernen giver dem. En tom liste er heller ingen nye.
+  a:=a-'nye';
+  FOREACH v_uden IN ARRAY ARRAY[a,a||'{"nye":[]}'] LOOP
+    BEGIN
+      b:=pg_temp.tg_aabn(i,jsonb_build_object(g,v_uden),'ng-uden-'||gen_random_uuid());
+      q:=public.red_apply_reimport_tillaeg(b,g,v_uden);
+      PERFORM pg_temp.ts_tjek('kendte_uaendret: kvitteringen',q=jsonb_build_object('status','skrevet','personer',0,'dispositioner',jsonb_array_length(a->'dispositioner'),
+        'afgoerelse_sha256',repeat('b',64)),q::text);
+      PERFORM pg_temp.ts_tjek('kendte_uaendret: summen',(SELECT payload_sha256 FROM private.creation_import_godkendelse WHERE import_id=i)=private.reimport_canonical_json_sha256(v_uden));
+      PERFORM public.red_finalize_import_batch(b);
+      PERFORM pg_temp.ts_tjek('kendte_uaendret: dækningen',(SELECT array_agg(art ORDER BY art COLLATE "C") FROM private.import_daekning(i))=ARRAY['event.marriage','person.title','vielser_i_kilden']
+        AND NOT EXISTS (SELECT 1 FROM private.import_daekning(i) WHERE hul>0));
+      RAISE EXCEPTION USING ERRCODE='P3210';
+    EXCEPTION WHEN SQLSTATE 'P3210' THEN NULL;
+    END;
+  END LOOP;
+  PERFORM pg_temp.tg_udgiv(a);
+  PERFORM pg_temp.ts_tjek('kendte_uaendret: udgivet',(SELECT status='publiceret' FROM private.creation_import WHERE id=i));
+END $nye_kan_ikke_udgives$;
+ROLLBACK;
+\echo 'OK tillaeg-kerne: nye_godkendelse (7)'
 \endif
 
 -- ===== person (opgave 7) =====
