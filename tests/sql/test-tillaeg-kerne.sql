@@ -2819,16 +2819,27 @@ BEGIN
     ('båndet har en anden rolle end kortets',jsonb_build_array(v_hustru,v_barn),ARRAY['ng-hustru','ng-barn'],ARRAY['ny_familie:ng-hustru','ng-barn/partner'],1),
     ('kortet har både forældre og ægtefælle, men kun det ene er skrevet',jsonb_build_array(v_hustru||jsonb_build_object('foraeldre',pg_temp.ng_barn('ng-hustru',pg_temp.ng_kendt('tl-eva'),pg_temp.ng_kendt('tl-finn'),pg_temp.tl('tl-fam'))->'foraeldre')),
       ARRAY['ng-hustru'],ARRAY['ny_familie:ng-hustru'],1),
+    ('en ægtefælle skrevet som barn',jsonb_build_array(v_hustru),ARRAY['ng-hustru'],ARRAY['ng-hustru/barn'],1),
+    ('barnet i en familie, der ikke er kortets forældres',jsonb_build_array(pg_temp.ng_barn('ng-barn',pg_temp.ng_kendt('tl-eva'),pg_temp.ng_kendt('tl-finn'),pg_temp.tl('tl-fam'))),
+      ARRAY['ng-barn'],ARRAY['ng-barn/barn'],1),
+    ('rollen er ændret, efter trinnet skrev den',jsonb_build_array(v_hustru,v_barn),ARRAY['ng-hustru','ng-barn'],ARRAY['ny_familie:ng-hustru','nyt_barn:ng-barn',
+      'sql:UPDATE public.family_member SET rolle=''plejebarn'' WHERE person_id=(SELECT si.canonical_person_id FROM private.source_persona_identity si JOIN private.source_persona s ON s.id=si.source_persona_id WHERE s.persona_key=''ng-barn'')'],1),
+    ('ægtefællen er flyttet til en anden familie, efter trinnet skrev hende',jsonb_build_array(v_hustru),ARRAY['ng-hustru'],ARRAY['ny_familie:ng-hustru',
+      'sql:UPDATE public.family_member SET family_id=pg_temp.tl(''tl-fam'') WHERE person_id=(SELECT si.canonical_person_id FROM private.source_persona_identity si JOIN private.source_persona s ON s.id=si.source_persona_id WHERE s.persona_key=''ng-hustru'')'],1),
     ('alle bånd er der',jsonb_build_array(v_hustru,v_barn),ARRAY['ng-hustru','ng-barn'],ARRAY['ny_familie:ng-hustru','nyt_barn:ng-barn'],0)
   ) y(navn,nye,skrevet,baand,hul) LOOP
     BEGIN
       v_ark:=a||jsonb_build_object('nye',pg_temp.ng_summer(r.nye));
       b:=pg_temp.tg_aabn(i,jsonb_build_object(g,v_ark)||coalesce((SELECT jsonb_object_agg('tillaeg:ny_person:'||n,'{}'::jsonb) FROM unnest(r.skrevet) n),'{}')
-        ||coalesce((SELECT jsonb_object_agg('tillaeg:'||n,'{}'::jsonb) FROM unnest(r.baand) n WHERE n LIKE '%:%'),'{}'),'ng-hul-'||gen_random_uuid());
+        ||coalesce((SELECT jsonb_object_agg('tillaeg:'||n,'{}'::jsonb) FROM unnest(r.baand) n WHERE n LIKE '%:%' AND n NOT LIKE 'sql:%'),'{}'),'ng-hul-'||gen_random_uuid());
       PERFORM public.red_apply_reimport_tillaeg(b,g,v_ark);
       FOREACH x IN ARRAY r.skrevet LOOP PERFORM public.red_apply_reimport_tillaeg(b,'tillaeg:ny_person:'||x,'{}'); END LOOP;
       FOREACH x IN ARRAY r.baand LOOP
-        IF x LIKE '%:%' THEN PERFORM public.red_apply_reimport_tillaeg(b,'tillaeg:'||x,'{}');
+        IF x LIKE 'sql:%' THEN
+          PERFORM set_config('session_replication_role','replica',true);
+          EXECUTE substr(x,5);
+          PERFORM set_config('session_replication_role','origin',true);
+        ELSIF x LIKE '%:%' THEN PERFORM public.red_apply_reimport_tillaeg(b,'tillaeg:'||x,'{}');
         ELSE PERFORM pg_temp.ng_baand(split_part(x,'/',1),split_part(x,'/',2)); END IF;
       END LOOP;
       PERFORM public.red_finalize_import_batch(b);

@@ -98589,16 +98589,32 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $till
          abs(coalesce(o.n,0)-(a.ark->>'vielser_i_kilden')::integer)
   FROM ark a LEFT JOIN optalt o ON o.predicate='event.marriage' WHERE a.ark->>'vielser_i_kilden' IS NOT NULL
   UNION ALL
-  -- En ny er først dækket, når importen selv har skrevet personen, koblingen til hende og de bånd, hendes kort har: »barn« for forældre, »partner« for en
-  -- ægtefælle, og mindst ét, når ægteskabet kun står på den andens kort. En person uden familie kan derfor ikke udgives. Uden nye er her ingen række.
+  -- En ny er først dækket, når importen selv har skrevet personen, koblingen til hende og de bånd, hendes kort har, og båndene STADIG findes, som kortet siger:
+  -- »barn« i en familie, hvor begge kortets forældre er partnere (og i kortets familie, når den er nævnt), »partner« i en familie med kortets ægtefælle, og mindst
+  -- ét bånd, når ægteskabet kun står på den andens kort. En person uden familie kan derfor ikke udgives. Uden nye er her ingen række.
   SELECT a.import_key,'ny_person',count(*)::integer,count(s.id)::integer,(count(*)-count(s.id))::integer
   FROM ark a CROSS JOIN LATERAL jsonb_array_elements(a.ark->'nye') n
   LEFT JOIN private.source_persona s ON s.source_id=a.source_id AND s.persona_key=n->>'persona_key' AND EXISTS (
-    SELECT 1 FROM private.source_persona_identity si WHERE si.source_persona_id=s.id AND si.decision_status='accepted'
+    SELECT 1 FROM private.source_persona_identity si
+    CROSS JOIN LATERAL (
+      SELECT array_agg(m.family_id) FILTER (WHERE m.rolle='barn'
+          AND (n#>>'{foraeldre,family_id}' IS NULL OR m.family_id=(n#>>'{foraeldre,family_id}')::bigint)
+          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(n#>'{foraeldre,personer}') h WHERE NOT EXISTS (
+            SELECT 1 FROM public.family_member p WHERE p.family_id=m.family_id AND p.rolle='partner' AND p.person_id=coalesce((h->>'person_id')::bigint,
+              (SELECT i2.canonical_person_id FROM private.source_persona s2 JOIN private.source_persona_identity i2 ON i2.source_persona_id=s2.id AND i2.decision_status='accepted'
+                WHERE s2.source_id=a.source_id AND s2.persona_key=h->>'persona_key'))))) AS som_barn,
+        array_agg(m.family_id) FILTER (WHERE m.rolle='partner' AND EXISTS (
+            SELECT 1 FROM public.family_member p WHERE p.family_id=m.family_id AND p.rolle='partner' AND p.person_id=coalesce((n#>>'{familie,med,person_id}')::bigint,
+              (SELECT i2.canonical_person_id FROM private.source_persona s2 JOIN private.source_persona_identity i2 ON i2.source_persona_id=s2.id AND i2.decision_status='accepted'
+                WHERE s2.source_id=a.source_id AND s2.persona_key=n#>>'{familie,med,persona_key}')))) AS som_partner,
+        count(*) AS baand
+      FROM egne w JOIN public.family_member m ON m.family_id=(w.pk->>'family_id')::bigint AND m.person_id=(w.pk->>'person_id')::bigint AND m.rolle=w.pk->>'rolle'
+      WHERE w.tabel='family_member' AND m.person_id=si.canonical_person_id
+    ) b
+    WHERE si.source_persona_id=s.id AND si.decision_status='accepted'
       AND EXISTS (SELECT 1 FROM egne w WHERE w.tabel='private.source_persona_identity' AND w.pk=jsonb_build_object('source_persona_id',s.id))
       AND EXISTS (SELECT 1 FROM egne w WHERE w.tabel='person' AND w.pk=jsonb_build_object('id',si.canonical_person_id))
-      AND (SELECT array_agg(w.pk->>'rolle') FROM egne w WHERE w.tabel='family_member' AND w.pk->'person_id'=to_jsonb(si.canonical_person_id))
-        @> (CASE WHEN n->'foraeldre'<>'null' THEN ARRAY['barn'] ELSE '{}' END||CASE WHEN n->'familie'<>'null' THEN ARRAY['partner'] ELSE '{}' END))
+      AND b.baand>0 AND (n->'foraeldre'='null' OR b.som_barn IS NOT NULL) AND (n->'familie'='null' OR b.som_partner IS NOT NULL))
   GROUP BY a.import_key
   UNION ALL
   SELECT i.import_key,'forslag',0,0,1 FROM imp i WHERE NOT EXISTS (SELECT 1 FROM forslag)
