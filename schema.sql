@@ -45962,6 +45962,16 @@ BEGIN
     ORDER BY t.nr);
 END $tillaeg_navneled$;
 
+-- Er teksten et navn? Samme regel som harRigtigtNavn i packages/feed/src/forside.ts: et rollenavn i parentes, »N. N.«/»NN« forrest og visningens
+-- pladsholdere er ikke navne. tests/fixtures/navn-pladsholdere.json læses af begge prøver.
+CREATE OR REPLACE FUNCTION private.tillaeg_har_navn(p_navn text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_har_navn$
+DECLARE v text:=regexp_replace(translate(coalesce(p_navn,''),chr(160),' '),'^\s+|\s+$','','g');
+BEGIN
+  RETURN v<>'' AND v NOT IN ('Unavngivet barn','(uden navn)')
+    AND lower(v COLLATE "und-x-icu") !~ '^(\(\s*(søn|datter|barn|dreng|pige)\s*\)|n\.?\s?n(\.|(?![[:alpha:]])))';
+END $tillaeg_har_navn$;
+
 -- Grænserne i den dato, listen har for en ny (forslaget har kun bogens ord). Læseren er bevidst snæver: en hel dag, ellers årene. Grænserne for et udtryk
 -- med »før«, »efter« eller »ca.« er årstallene selv; søgningen giver to år til hver side. Holdt op mod derive_date_info af navneled-cases.json.
 -- Giver {første dag, sidste dag}; uden årstal er begge NULL.
@@ -45971,9 +45981,12 @@ DECLARE
   v text:=regexp_replace(translate(lower(btrim(p_raa)),chr(160),' '),' ?([?]|[(][?][)])$','');
   m text[]; v_dag text; v_graenser date[];
 BEGIN
-  m:=regexp_match(v,'^(?:den )?([0-9]{1,2})[.]? ?(jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)[a-z]*[.]? ?(1[0-9]{3}|20[0-9]{2})$');
+  -- Månedsnavnet kendes på begyndelsen, med de samme former som derive_date_info (mai, Oct., Dez., März), og der må stå et komma før årstallet.
+  m:=regexp_match(v,'^(?:den )?([0-9]{1,2})[.]? ?([a-zäöü]+)[.]?,? ?(1[0-9]{3}|20[0-9]{2})$');
   IF m IS NOT NULL THEN
-    v_dag:=m[3]||'-'||array_position(ARRAY['jan','feb','mar','apr','maj','jun','jul','aug','sep','okt','nov','dec'],m[2])||'-'||m[1];
+    v_dag:=m[3]||'-'||array_position(ARRAY['jan','feb','mar','apr','maj','jun','jul','aug','sep','okt','nov','dec'],
+      CASE WHEN m[2] ~ '^(jän|jaen)' THEN 'jan' WHEN m[2] ~ '^(mär|maer)' THEN 'mar' WHEN m[2] ~ '^mai' THEN 'maj' WHEN m[2] ~ '^oct' THEN 'okt'
+           WHEN m[2] ~ '^dez' THEN 'dec' ELSE substring(m[2] FROM '^...') END)||'-'||m[1];   -- NULL for et ord, der ikke er en måned
   ELSIF v ~ '^(1[0-9]{3}|20[0-9]{2})-[0-9]{2}-[0-9]{2}$' THEN
     v_dag:=v;
   ELSE
@@ -45991,7 +46004,8 @@ END $tillaeg_dato$;
 -- Hvem i basen, eller blandt listens andre nye, ligner hver ny? p_nye er listen til godkendelsen UDEN kandidater_sha256, så arket kan spørge, før kortene
 -- findes; formen prøves af tillaeg_nye_ok med en fast sum sat på. Alle personer søges, også skjulte, kladder, andre slægter og andre importers, men ikke dem,
 -- denne import selv har oprettet. En person i basen gives som gruppens kanoniske person (samme_som), og alt, gruppens rækker siger, tæller med. Én række pr.
--- grund og kandidat; kun_dato gives kun, når ingen anden grund rammer kandidaten.
+-- grund og kandidat. navn_delvist og kun_dato stopper ikke: navn_delvist gives kun uden en stoppende grund for samme kandidat, kun_dato kun uden nogen anden.
+-- Påstande, importen selv har skrevet, er ikke med (målingen søger i en udgivet import). Pladsholdere er ikke navne (tillaeg_har_navn).
 CREATE OR REPLACE FUNCTION private.tillaeg_ligner(p_import_id uuid,p_nye jsonb)
 RETURNS TABLE(persona_key text,person_id bigint,ny_persona_key text,grund text,stopper boolean)
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,public,private AS $tillaeg_ligner$
@@ -46010,7 +46024,7 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_nye) n GROUP BY n->>'persona_key' HAVING count(*)>1) THEN RAISE EXCEPTION 'TILLAEG_PERSON_DOBBELT'; END IF;
 
-  SELECT coalesce(jsonb_agg(jsonb_build_object('k',s.persona_key,'led',private.tillaeg_navneled(f.value#>>'{}'))),'[]') INTO v_navne
+  SELECT coalesce(jsonb_agg(jsonb_build_object('k',s.persona_key,'led',CASE WHEN private.tillaeg_har_navn(f.value#>>'{}') THEN private.tillaeg_navneled(f.value#>>'{}') ELSE '{}'::text[] END)),'[]') INTO v_navne
   FROM jsonb_array_elements(p_nye) n
   JOIN private.source_persona s ON s.source_id=v_kilde AND s.persona_key=n->>'persona_key'
   JOIN private.interpretation_current f ON f.source_persona_id=s.id AND f.predicate IN ('person.name','person.birth_name')
@@ -46030,29 +46044,43 @@ BEGIN
     SELECT o.id,min(o.top) AS hoved FROM op o WHERE NOT EXISTS (SELECT 1 FROM kant k WHERE k.a=o.top) GROUP BY o.id
   ), egne AS MATERIALIZED (
     SELECT DISTINCT (w.pk->>'id')::bigint AS id FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='person' AND w.op='INSERT'
+  ), egne_paastande AS MATERIALIZED (
+    SELECT (w.pk->>'id')::bigint AS id FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='assertion' AND w.op='INSERT'
+  ), egne_navne AS MATERIALIZED (   -- visningens navn kan være skrevet af netop dem: visning_navn er påstandens tekst, det fulde har slægtsnavnet på
+    SELECT f.subjekt_id AS id,a.vaerdi_tekst AS navn FROM egne_paastande e
+    JOIN public.assertion a ON a.id=e.id AND a.target_type='fact' JOIN public.fact f ON f.id=a.target_id AND f.subjekt_type='person'
   ), pers AS MATERIALIZED (
-    SELECT p.id,coalesce(a.hoved,p.id) AS hoved,p.visning_fuldt_navn AS navn
+    SELECT p.id,coalesce(a.hoved,p.id) AS hoved,p.visning_fuldt_navn AS navn,p.visning_navn AS raa_navn
     FROM public.person p LEFT JOIN alias a ON a.id=p.id
     WHERE NOT EXISTS (SELECT 1 FROM egne e WHERE e.id=p.id)
   ), navne AS MATERIALIZED (
     SELECT p.hoved,a.vaerdi_tekst AS navn FROM pers p
     JOIN public.fact f ON f.subjekt_type='person' AND f.subjekt_id=p.id AND f.faktatype IN ('navn','fødenavn')
-    JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
+    JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id AND NOT EXISTS (SELECT 1 FROM egne_paastande e WHERE e.id=a.id)
     UNION
-    SELECT p.hoved,p.navn FROM pers p
-  ), ord AS MATERIALIZED (   -- hver skrivemåde foldes kun én gang
-    SELECT d.navn,private.tillaeg_navneled(d.navn) AS led FROM (SELECT DISTINCT n.navn FROM navne n WHERE n.navn IS NOT NULL) d
+    SELECT p.hoved,p.navn FROM pers p WHERE NOT EXISTS (SELECT 1 FROM egne_navne e WHERE e.id=p.id AND (e.navn=p.raa_navn OR e.navn=p.navn))
   ), slaegtsled AS MATERIALIZED (
     SELECT ARRAY(SELECT DISTINCT unnest(private.tillaeg_navneled(x.navn))
       FROM (SELECT s.navn FROM public.slaegt s UNION ALL SELECT l.slaegtsnavn FROM public.lineage l) x) AS led
+  ), ord AS MATERIALIZED (   -- hver skrivemåde foldes kun én gang
+    SELECT d.navn,CASE WHEN private.tillaeg_har_navn(d.navn) THEN private.tillaeg_navneled(d.navn) ELSE '{}'::text[] END AS led
+    FROM (SELECT DISTINCT n.navn FROM navne n WHERE n.navn IS NOT NULL) d
   ), ny AS MATERIALIZED (
     SELECT n->>'persona_key' AS noegle,n FROM jsonb_array_elements(p_nye) n
   ), ny_navne AS MATERIALIZED (
     SELECT x->>'k' AS noegle,ARRAY(SELECT jsonb_array_elements_text(x->'led')) AS led FROM jsonb_array_elements(v_navne) x WHERE x->'led'<>'[]'
-  ), dato AS MATERIALIZED (   -- alle påstande om fødslen, også fravalgte, og listens egne
-    SELECT p.hoved::text AS kid,a.date_min AS fra,a.date_max AS til FROM pers p
+  ), foedsel AS MATERIALIZED (
+    SELECT p.hoved::text AS kid,a.date_min AS fra,a.date_max AS til,a.date_raw AS raa FROM pers p
     JOIN public.fact f ON f.subjekt_type='person' AND f.subjekt_id=p.id AND f.faktatype='fødsel'
-    JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id AND (a.date_min IS NOT NULL OR a.date_max IS NOT NULL)
+    JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id AND NOT EXISTS (SELECT 1 FROM egne_paastande e WHERE e.id=a.id)
+  ), raa AS MATERIALIZED (   -- hver rå tekst læses kun én gang, og kun hvor grænserne ikke allerede er en hel dag
+    SELECT d.raa,private.tillaeg_dato(d.raa) AS g
+    FROM (SELECT DISTINCT f.raa FROM foedsel f WHERE f.raa IS NOT NULL AND (f.fra=f.til) IS NOT TRUE) d
+  ), dato AS MATERIALIZED (   -- alle påstande om fødslen, også fravalgte, og listens egne
+    SELECT f.kid,f.fra,f.til FROM foedsel f WHERE f.fra IS NOT NULL OR f.til IS NOT NULL
+    UNION ALL   -- dagen i den rå tekst; uden grænser tæller også dens årstal
+    SELECT f.kid,r.g[1],r.g[2] FROM foedsel f JOIN raa r ON r.raa=f.raa
+    WHERE (f.fra=f.til) IS NOT TRUE AND r.g[1] IS NOT NULL AND (r.g[1]=r.g[2] OR (f.fra IS NULL AND f.til IS NULL))
     UNION ALL
     SELECT 'n'||y.noegle,d.g[1],d.g[2] FROM ny y
     JOIN private.source_persona s ON s.source_id=v_kilde AND s.persona_key=y.noegle
@@ -46065,6 +46093,12 @@ BEGIN
     FROM dato d GROUP BY d.kid
   ), dag AS MATERIALIZED (
     SELECT DISTINCT d.kid,d.fra AS dag FROM dato d WHERE d.fra=d.til
+  ), doed AS MATERIALIZED (   -- seneste dødsår, kun når hver dateret dødspåstand har en øvre grænse
+    SELECT p.hoved::text AS kid,max(extract(year FROM a.date_max)::integer) AS aar FROM pers p
+    JOIN public.fact f ON f.subjekt_type='person' AND f.subjekt_id=p.id AND f.faktatype='død'
+    JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id AND (a.date_min IS NOT NULL OR a.date_max IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM egne_paastande e WHERE e.id=a.id)
+    GROUP BY p.hoved HAVING bool_and(a.date_max IS NOT NULL)
   ), baand AS MATERIALIZED (   -- barn af (art b) og partner med (art p); modpart er 'p<id>' for en i basen og 'n<nøgle>' for en ny
     SELECT DISTINCT c.hoved::text AS kid,'b' AS art,'p'||v.hoved AS modpart
     FROM public.family_member bm JOIN pers c ON c.id=bm.person_id
@@ -46092,13 +46126,18 @@ BEGIN
   ), navn_led AS (
     SELECT n.hoved::text AS kid,o.led FROM navne n JOIN ord o ON o.navn=n.navn WHERE o.led<>'{}'
     UNION ALL SELECT 'n'||y.noegle,y.led FROM ny_navne y
+  ), foerste AS MATERIALIZED (   -- første fornavn i hver skrivemåde
+    SELECT l.kid,array_agg(DISTINCT x.led) AS led FROM navn_led l CROSS JOIN slaegtsled s
+    CROSS JOIN LATERAL (SELECT u.led FROM unnest(l.led) WITH ORDINALITY u(led,nr) WHERE u.led<>ALL(s.led) ORDER BY u.nr LIMIT 1) x
+    GROUP BY l.kid
   ), fuldt AS MATERIALIZED (
     SELECT DISTINCT l.kid,array_to_string(l.led,' ') AS navn FROM navn_led l
   ), led AS MATERIALIZED (
     SELECT DISTINCT l.kid,x.led FROM navn_led l CROSS JOIN LATERAL unnest(l.led) x(led)
   ), samlet AS MATERIALIZED (   -- én række pr. person og ny: det, reglerne holder op mod hinanden
     SELECT k.kid,k.person_id,k.noegle,
-      coalesce(l.led,'{}') AS led,coalesce(l.fornavne,'{}') AS fornavne,coalesce(b.foraeldre,'{}') AS foraeldre,coalesce(s.slaegter,'{}') AS slaegter,a.aar,a.bred
+      coalesce(l.led,'{}') AS led,coalesce(l.fornavne,'{}') AS fornavne,coalesce(b.foraeldre,'{}') AS foraeldre,coalesce(s.slaegter,'{}') AS slaegter,a.aar,a.bred,
+      coalesce(o.led,'{}') AS foerste,d.dage,x.aar AS doed
     FROM (SELECT DISTINCT p.hoved::text AS kid,p.hoved AS person_id,NULL::text AS noegle FROM pers p
           UNION ALL SELECT 'n'||y.noegle,NULL,y.noegle FROM ny y) k
     LEFT JOIN (SELECT led.kid,array_agg(led.led) AS led,array_agg(led.led) FILTER (WHERE led.led<>ALL(f.led)) AS fornavne
@@ -46106,6 +46145,9 @@ BEGIN
     LEFT JOIN (SELECT baand.kid,array_agg(baand.modpart) AS foraeldre FROM baand WHERE baand.art='b' GROUP BY baand.kid) b ON b.kid=k.kid
     LEFT JOIN (SELECT slaegter.kid,array_agg(slaegter.slaegt_id) AS slaegter FROM slaegter GROUP BY slaegter.kid) s ON s.kid=k.kid
     LEFT JOIN aar a ON a.kid=k.kid
+    LEFT JOIN foerste o ON o.kid=k.kid
+    LEFT JOIN (SELECT dag.kid,array_agg(dag.dag) AS dage FROM dag GROUP BY dag.kid) d ON d.kid=k.kid
+    LEFT JOIN doed x ON x.kid=k.kid
   ), ramt AS MATERIALIZED (
     SELECT n.kid,k.kid AS anden,'dato_og_mere' AS grund
     FROM dag d JOIN dag e ON e.dag=d.dag AND e.kid<>d.kid
@@ -46115,25 +46157,45 @@ BEGIN
     SELECT n.kid,k.kid,'navn_og_aar'
     FROM fuldt d JOIN fuldt e ON e.navn=d.navn AND e.kid<>d.kid
     JOIN samlet n ON n.kid=d.kid AND n.noegle IS NOT NULL JOIN samlet k ON k.kid=e.kid
-    WHERE n.aar IS NULL OR k.aar IS NULL OR n.bred && k.aar
+    -- Uden fødselsår hos den, vi har: ikke, hvis hun var død, før den nye blev født.
+    WHERE n.aar IS NULL OR n.bred && k.aar OR (k.aar IS NULL AND coalesce(k.doed>=lower(n.aar),true))
     UNION
     SELECT n.kid,k.kid,'soeskende'
     FROM baand d JOIN baand e ON e.art='b' AND e.modpart=d.modpart AND e.kid<>d.kid
     JOIN samlet n ON n.kid=d.kid AND n.noegle IS NOT NULL JOIN samlet k ON k.kid=e.kid
-    WHERE d.art='b' AND (k.fornavne='{}' OR n.fornavne && k.fornavne)
+    -- Samme første fornavn stopper altid; er kun et senere navn fælles, må fødselsårene ikke være kendt og mere end to fra hinanden.
+    WHERE d.art='b' AND (k.fornavne='{}' OR n.foerste && k.foerste OR (n.fornavne && k.fornavne AND coalesce(n.bred && k.aar,true)))
+    UNION
+    SELECT n.kid,k.kid,'foraelder_og_aar'
+    FROM baand d JOIN baand e ON e.art='b' AND e.modpart=d.modpart AND e.kid<>d.kid
+    JOIN samlet n ON n.kid=d.kid AND n.noegle IS NOT NULL JOIN samlet k ON k.kid=e.kid
+    WHERE d.art='b' AND coalesce(n.bred && k.aar,true)
+      -- To kendte dage mere end 300 dage fra hinanden er søskende.
+      AND (n.dage IS NULL OR k.dage IS NULL OR EXISTS (SELECT 1 FROM unnest(n.dage) g(dag) CROSS JOIN unnest(k.dage) h(dag) WHERE abs(g.dag-h.dag)<=300))
     UNION
     SELECT n.kid,k.kid,'partner'
     FROM baand d JOIN baand e ON e.art='p' AND e.modpart=d.modpart AND e.kid<>d.kid
     JOIN samlet n ON n.kid=d.kid AND n.noegle IS NOT NULL JOIN samlet k ON k.kid=e.kid
     WHERE d.art='p' AND (k.led='{}' OR n.led && k.led)
+  ), delvist AS MATERIALIZED (   -- mindst to fælles led i vilkårlig orden, ikke kun slægtsnavne, og år kendt hos begge
+    SELECT d.kid,e.kid AS anden FROM led d
+    JOIN samlet n ON n.kid=d.kid AND n.noegle IS NOT NULL
+    JOIN led e ON e.led=d.led AND e.kid<>d.kid
+    JOIN samlet k ON k.kid=e.kid
+    CROSS JOIN slaegtsled s
+    WHERE n.bred && k.aar
+    GROUP BY d.kid,e.kid HAVING count(*)>1 AND bool_or(d.led<>ALL(s.led))
   ), alle AS (
     SELECT r.kid,r.anden,r.grund FROM ramt r
+    UNION ALL
+    SELECT v.kid,v.anden,'navn_delvist' FROM delvist v WHERE NOT EXISTS (SELECT 1 FROM ramt r WHERE r.kid=v.kid AND r.anden=v.anden)
     UNION ALL
     SELECT DISTINCT d.kid,e.kid,'kun_dato' FROM dag d JOIN dag e ON e.dag=d.dag AND e.kid<>d.kid
     JOIN samlet n ON n.kid=d.kid AND n.noegle IS NOT NULL
     WHERE NOT EXISTS (SELECT 1 FROM ramt r WHERE r.kid=d.kid AND r.anden=e.kid)
+      AND NOT EXISTS (SELECT 1 FROM delvist v WHERE v.kid=d.kid AND v.anden=e.kid)
   )
-  SELECT n.noegle,k.person_id,k.noegle,a.grund,a.grund<>'kun_dato'
+  SELECT n.noegle,k.person_id,k.noegle,a.grund,a.grund NOT IN ('kun_dato','navn_delvist')
   FROM alle a JOIN samlet n ON n.kid=a.kid JOIN samlet k ON k.kid=a.anden;
 END $tillaeg_ligner$;
 
@@ -46154,6 +46216,7 @@ BEGIN
   FROM jsonb_array_elements(p_nye) n;
 END $tillaeg_kandidat_summer$;
 
-REVOKE ALL ON FUNCTION private.tillaeg_navneled(text),private.tillaeg_dato(text),private.tillaeg_ligner(uuid,jsonb),private.tillaeg_kandidat_summer(uuid,jsonb)
+REVOKE ALL ON FUNCTION private.tillaeg_navneled(text),private.tillaeg_dato(text),private.tillaeg_ligner(uuid,jsonb),private.tillaeg_kandidat_summer(uuid,jsonb),
+  private.tillaeg_har_navn(text)
   FROM PUBLIC,anon,authenticated,service_role;
 -- END tillaeg-nye-personer

@@ -18189,9 +18189,10 @@ BEGIN
     ('private.tillaeg_daekning(uuid)','1c70c58d6e2218c4f73fc6f48da7dbe1','s',true,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb)','16e5cd6843ca14690f72f64f700fdcc0','v',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin()','d2c55fdff66c54744d9cd711e1462dc9','s',false,'search_path=pg_catalog, private'),
+    ('private.tillaeg_har_navn(text)','406f64c8e5e046bce8cc8fb68e169f82','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_navneled(text)','4e07b06476cea0e91f5299ef4fee79a1','i',false,'search_path=pg_catalog'),
-    ('private.tillaeg_dato(text)','79b6469642d84fa6d76f74a661c7a472','i',false,'search_path=pg_catalog'),
-    ('private.tillaeg_ligner(uuid,jsonb)','5441d770e42f29430fad20734a3dfe4b','s',false,'search_path=pg_catalog, public, private'),
+    ('private.tillaeg_dato(text)','2013798876e7e46da114532c001dde23','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_ligner(uuid,jsonb)','72739d5b9f3f0640dac1ec9e67817768','s',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_kandidat_summer(uuid,jsonb)','046a1ae6fccae1bae1c36d72a976ff3b','s',false,'search_path=pg_catalog, private')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP

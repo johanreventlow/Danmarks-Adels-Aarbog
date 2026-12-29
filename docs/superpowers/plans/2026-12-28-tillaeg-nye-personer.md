@@ -101,21 +101,32 @@ listen fra opgave 1 uden summerne, så arket kan spørge, før kortene findes. �
 | Grund | Træf | Stopper |
 |---|---|---|
 | `dato_og_mere` | samme hele fødselsdato **og** et fælles navneled, en fælles forælder eller samme slægt | ja |
-| `navn_og_aar` | samme fulde navn, og fødselsår højst to fra hinanden eller ukendt hos en af dem | ja |
-| `soeskende` | barn af en af forældrene med et fælles fornavn, **eller uden navn** | ja |
+| `navn_og_aar` | samme fulde navn, og fødselsår højst to fra hinanden eller ukendt hos en af dem. Er det ukendt hos den, vi har, og døde hun før den nyes fødselsår, er det ikke et træf | ja |
+| `soeskende` | barn af en af forældrene med samme første fornavn, **eller uden navn**, eller med et andet fælles fornavn, medmindre fødselsårene er kendt og mere end to fra hinanden | ja |
+| `foraelder_og_aar` | en fælles forælder, og fødselsår højst to fra hinanden eller ukendt hos en af dem, uanset navnet. To kendte hele dage mere end 300 dage fra hinanden er søskende | ja |
 | `partner` | anden partner til den kendte ægtefælle med et fælles navneled, **eller uden navn** | ja |
+| `navn_delvist` | mindst to fælles navneled i vilkårlig orden, hvoraf ét ikke er et slægtsnavn, og fødselsår kendt hos begge og højst to fra hinanden; kun uden en stoppende grund | nej; vises i arket som `kun_dato` |
 | `kun_dato` | samme hele fødselsdato og intet andet | nej; tælles og vises i arket |
 
 De samme grunde gælder mod listens andre nye (`ny_persona_key`). En dublet i basen gives som gruppens hovedperson. En ny uden navneforslag stopper (`TILLAEG_NY_NAVNLOES`).
+**Pladsholdere er ikke navne** (»(Datter)«, »(Søn)«, »N. N.«, »NN«, visningens pladsholdere): samme regel som `harRigtigtNavn` i `packages/feed/src/forside.ts`, her
+`private.tillaeg_har_navn`; `tests/fixtures/navn-pladsholdere.json` prøver begge. En ny med kun en pladsholder stopper som navnløs.
+Et samme kendt ægtefælle med et fælles navneled stopper allerede som `partner`, så `navn_delvist` har ingen regel for det.
 
 **Hvorfor `kun_dato` ikke stopper:** to fremmede med samme fødselsdag bliver flere, jo flere slægter der kommer til, og et ark fuld af tomme kort bliver ikke læst. Risikoen er en person, vi har under et
 **helt** andet navn. Er det et barn, fanger den fælles forælder det. Er det en, vi har som unavngiven hustru, fanger `partner` det. Tilbage er en ægtefælle, der findes et andet sted i basen uden ét
 fælles navneled og uden fælles slægt. Hun står på arkets liste over `kun_dato` med begge navne, og sker fejlen alligevel, kan redaktøren koble de to med `samme_som`, uden at noget går tabt.
 
+**Restrisiko efter kontrollen.** Uden et fælles bånd (forælder eller ægtefælle) og uden en fælles hel dag findes en person ikke, når navnet ikke er det samme i samme orden og
+fødselsåret mangler hos en af dem (også ved et led mere eller byttet rækkefølge), eller når højst ét led er fælles (kaldenavn, nyt efternavn, trykfejl). Kun fødslen læses, ikke dåben
+eller faktummet `tilnavn`, og »Fru N.N.« er et navn efter reglen i forside.ts. Kendt rest, som ikke rettes: et nyt slægtsnavn,
+der ligner et fornavn, kan ændre, hvad der tæller som fornavn, og dermed ændre træf og kontrolsum.
+
 **Navne.** Basen har ingen brugbar foldning: `relation_fold_raw_text` samler kun delte ord. Ny `private.tillaeg_navneled(p_navn text) RETURNS text[]` med samme regler som `fold`, `navneled` og
 `lydnoegle` i `presens_sammenlign.py`; de to udgaver holdes ens af én fælles fil med opdigtede eksempler, som begge prøver læser. **Hvor der læses:** navn i alle påstande på fakta `navn` og `fødenavn`, også
-fravalgte, samt `person.visning_fuldt_navn`; fødsel i `date_min`/`date_max` på alle påstande på fakta `fødsel`. For den nye: hendes personas egne forslag. Forslagene bærer ingen
-datogrænser (de rejser først med kortets faktum), så hendes dato læses af den rå tekst med den smalle læser `private.tillaeg_dato`: fuld dato, ellers årstallene. **Indeks:** intet nyt.
+fravalgte, samt `person.visning_fuldt_navn`; fødsel i `date_min`/`date_max` på alle påstande på fakta `fødsel`, og er grænserne ikke en hel dag, også dagen i `date_raw`. For den nye: hendes personas egne forslag. Forslagene bærer ingen
+datogrænser (de rejser først med kortets faktum), så hendes dato læses af den rå tekst med den smalle læser `private.tillaeg_dato`: fuld dato (også »12. mai«, »Oct.« og komma før årstallet), ellers årstallene. Påstande, importen
+selv har skrevet, holdes ude. **Indeks:** intet nyt.
 `ix_fact_type_subjekt` finder de tre slags fakta, `ix_assertion_target` deres påstande; navne og datoer læses igennem én gang pr. kald. **Tid**, mens `change_set` er låst: højst 2 s for
 200 nye mod en base af prods størrelse, og stadig kernens 30 s for hele udgivelsen. Holder det ikke, tages et indeks op som en egen beslutning.
 
@@ -123,15 +134,17 @@ datogrænser (de rejser først med kortets faktum), så hendes dato læses af de
 `kun_dato` gives kun, når ingen anden grund rammer samme kandidat; tvillinger stopper som `dato_og_mere`, og et menneske svarer »ikke samme«. Kontrolsummen regnes af
 `private.tillaeg_kandidat_summer(p_import_id, p_nye)` (én sum pr. ny over de stoppende kandidater, også den tomme liste), så arket og serveren regner den ens.
 
-**Målingen køres** på en lokal kopi fra repo-roden: `psql -X -v ON_ERROR_STOP=1 -d <kopi> -v importer='<mønster>' -f tools/tillaeg-kerne-ddl/maal-dubletter.sql`. Udskriften er kun antal og tid.
+**Målingen køres** på en lokal kopi fra repo-roden: `psql -X -v ON_ERROR_STOP=1 -d <kopi> -v importer='<mønster>' -v ventet=114 -f tools/tillaeg-kerne-ddl/maal-dubletter.sql`. Udskriften er kun antal og tid, og sidste linje er BESTÅET eller IKKE BESTÅET: passer antallet af
+søgte forskellige personer ikke, eller mangler en navneforslag, er den ikke bestået.
 En søgt person får kun sit forældrepar med, når familien har netop to partnere; med én kendt forælder prøves `soeskende` derfor ikke for ham.
 
-**Betingelse før opgave 10:** søgningen køres på en frisk lokal kopi. Reventlows seks lister har ingen nye, så hver af deres personer søges, *som om* han var ny; svaret er kendt. Krav:
+**Betingelse før opgave 10:** søgningen køres på en frisk lokal kopi. Reventlows seks lister har ingen nye, så hver af deres personer søges, *som om* han var ny; svaret er kendt. De 114 er dem, vi allerede har genkendt, så målingen siger intet om dem, vi ikke genkendte. Krav:
 **alle 114 finder sig selv med et stoppende træf**, og der er **højst ét stoppende træf på en anden for hver fem personer og højst 20 i én liste**. Antal pr. grund, `kun_dato` og tid skrives i
 `status.md` uden navne. Er kravet ikke opfyldt, rettes grundene, og der måles igen, før arket bygges.
 
 **Prøver** (`nye_dublet`): ét navngivet tilfælde pr. grund; `kun_dato_stopper_ikke`; `trykfejl_i_dato` (samme navn og forælder, forkert dag: træf); `skjult_og_kladde`; `alias_giver_hoved`;
-`tvillinger`; `ingen_traef`; `uden_navn_stopper`; `navneled_ens_med_python`; `tid`.
+`tvillinger`; `ingen_traef`; `uden_navn_stopper`; `navneled_ens_med_python`; `tid`; pladsholderne, den rå dato, `foraelder_og_aar`, `navn_delvist`, død før fødslen, mellemnavn i en
+søskendeflok og importens egne påstande.
 
 ### 3. Trinnet `ny_person` (mellem; det farligste)
 
@@ -237,12 +250,14 @@ Det passer ikke længere: slettes en kendt far helt, står hans id stadig på ba
 - Et tomt id må ikke stoppe noget: kortets id'er læses kun under selve udgivelsen. Fortrydelse, frist og genafspilning (opgave 3-7) bygger på skrivelisten og hændelserne, aldrig på kortet.
 - Almindelig sletning (`person_slet_spaerring`) skal også kende en forælder eller ægtefælle, der kun står inde i et nyt kort; den ser i dag kun kolonnen `person_id`.
 - En familie, der blev slettet, før dette blev bygget, kan have efterladt sit id i `family_id` og `enlige`. Opslaget skal tåle et id uden række og fjerne det sammen med de andre.
-- Et bart id i importhistorikken (`reimport_event.payload`, `creation_import_write.pk`) må blive stående, som registret i forvejen siger »kun id'er«; kortets egne id'er skal væk.
+- Et bart id i importhistorikken må blive stående; kortets egne id'er skal væk. For `creation_import_write.pk` siger registret i forvejen »kun id'er«; for `reimport_event.payload` er
+  det en afgørelse i denne plan.
 - Det godkendte ark i `reimport_authorization` har de samme id'er. Det bevares ordret som i kernen (`S44a`), fordi dækningen prøver dets sum. Skal det ændres, er det en egen beslutning.
 
 **Prøver** (`nye_slet`): `slet_ny_helt` (profil og bogtekst er væk, og fortrydelsen er lukket); `slet_kendt_med_ny_familie`; `slet_efter_fortrydelse` (teksten kan stadig findes og dækkes);
 `slet_kendt_foraelder_paa_kort` (den anden forælders id bliver); `slet_kendt_aegtefaelle_paa_kort`; `slet_familie_paa_kort` (både `family_id` og `enlige`); `slet_kendt_paa_fortrudt_kort`;
-`slet_kendt_efter_daekket_bogtekst`; `fortryd_grundlag_fjerner_id_paa_kort`; `tomt_id_stopper_intet` (efter hver af de tre `…_paa_kort`-sletninger: genafspilning giver samme svar, fristen er uændret,
+`slet_kendt_efter_daekket_bogtekst`; `fortryd_grundlag_fjerner_id_paa_kort`; `almindelig_sletning_ser_kortet` (`person_slet_spaerring` for en forælder eller ægtefælle, der kun står
+inde i et nyt kort); `gammelt_familie_id` (en familie slettet før tælles og fjernes uden fejl); `tomt_id_stopper_intet` (efter hver af de tre `…_paa_kort`-sletninger: genafspilning giver samme svar, fristen er uændret,
 og tillægget kan fortrydes, hvis sletningen ikke selv har lukket fortrydelsen); `intet_id_tilbage` (id'et findes ikke i noget korts `vaerdi`).
 
 ### 10. Fra listen til arket (stor; først når målingen i opgave 2 er bestået)

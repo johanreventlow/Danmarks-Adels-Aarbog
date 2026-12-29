@@ -3156,6 +3156,8 @@ BEGIN;
 \set navne_cases `cat tests/fixtures/navneled-cases.json`
 CREATE TEMP TABLE nv AS SELECT :'navne_cases'::jsonb AS c;
 CREATE TEMP TABLE nv_svar(navn text) ON COMMIT DROP;
+\set np `cat tests/fixtures/navn-pladsholdere.json`
+CREATE TEMP TABLE np AS SELECT :'np'::jsonb AS fil;
 DO $navneled_ens_med_python$
 DECLARE r record; v text[]; d date[];
 BEGIN
@@ -3175,10 +3177,17 @@ BEGIN
     END IF;
     INSERT INTO nv_svar VALUES ('dato');
   END LOOP;
+  -- Pladsholdere er ikke navne: samme regel som harRigtigtNavn i packages/feed/src/forside.ts, prøvet på samme fil.
+  FOR r IN SELECT x->>'navn' AS navn,(x->>'rigtigt')::boolean AS rigtigt FROM jsonb_array_elements((SELECT fil FROM pg_temp.np)->'navne') x LOOP
+    IF private.tillaeg_har_navn(r.navn) IS DISTINCT FROM r.rigtigt THEN
+      RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: pladsholder' USING DETAIL=format('»%s«: ventet %s',r.navn,r.rigtigt);
+    END IF;
+    INSERT INTO pg_temp.nv_svar VALUES ('navn '||r.navn);
+  END LOOP;
   -- En dag, kalenderen ikke har, er ikke en hel dag.
   IF private.tillaeg_dato('31. april 1990') IS DISTINCT FROM ARRAY[date '1990-01-01',date '1990-12-31'] THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: umulig dato'; END IF;
   IF EXISTS (SELECT 1 FROM unnest(ARRAY['private.tillaeg_navneled(text)','private.tillaeg_dato(text)','private.tillaeg_ligner(uuid,jsonb)',
-      'private.tillaeg_kandidat_summer(uuid,jsonb)']) f CROSS JOIN unnest(ARRAY['anon','authenticated','service_role']) rl WHERE has_function_privilege(rl,f,'EXECUTE')) THEN
+      'private.tillaeg_kandidat_summer(uuid,jsonb)','private.tillaeg_har_navn(text)']) f CROSS JOIN unnest(ARRAY['anon','authenticated','service_role']) rl WHERE has_function_privilege(rl,f,'EXECUTE')) THEN
     RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: en klient må kalde søgningen';
   END IF;
 END $navneled_ens_med_python$;
@@ -3252,7 +3261,7 @@ CREATE FUNCTION pg_temp.nd_import() RETURNS uuid LANGUAGE sql STABLE AS $$ SELEC
 -- Træffene som »ny>kandidat:grund«, i fast orden. En kandidat uden mærke vises ved sit id.
 CREATE FUNCTION pg_temp.nd_traef(p_nye jsonb) RETURNS text LANGUAGE sql STABLE AS $$
   SELECT coalesce(string_agg(x.s,' ' ORDER BY x.s COLLATE "C"),'') FROM (
-    SELECT l.persona_key||'>'||coalesce(n.navn,'ny:'||l.ny_persona_key,l.person_id::text)||':'||l.grund||CASE WHEN l.stopper=(l.grund='kun_dato') THEN '!' ELSE '' END AS s
+    SELECT l.persona_key||'>'||coalesce(n.navn,'ny:'||l.ny_persona_key,l.person_id::text)||':'||l.grund||CASE WHEN l.stopper=(l.grund IN ('kun_dato','navn_delvist')) THEN '!' ELSE '' END AS s
     FROM private.tillaeg_ligner(pg_temp.nd_import(),p_nye) l LEFT JOIN pg_temp.nd n ON n.id=l.person_id) x
 $$;
 CREATE FUNCTION pg_temp.nd_tjek(p_navn text,p_nye jsonb,p_vil text) RETURNS void LANGUAGE plpgsql AS $$
@@ -3275,7 +3284,7 @@ SELECT pg_temp.nd_tjek('dato_og_mere: navneled',jsonb_build_array(pg_temp.nd_kor
 SELECT pg_temp.nd_person('far',ARRAY['Asmund Lyngholt']),pg_temp.nd_person('mor',ARRAY['Tove Lyngholt']),pg_temp.nd_person('barn-dag',ARRAY['Gunver'],ARRAY['1991-02-03']),
   pg_temp.nd_ny('n-forael','Sigga','3. februar 1991') \g /dev/null
 SELECT pg_temp.nd_familie(ARRAY['far','mor'],ARRAY['barn-dag']) \g /dev/null
-SELECT pg_temp.nd_tjek('dato_og_mere: fælles forælder',jsonb_build_array(pg_temp.nd_kort('n-forael',ARRAY['far','mor'])),'n-forael>barn-dag:dato_og_mere');
+SELECT pg_temp.nd_tjek('dato_og_mere: fælles forælder',jsonb_build_array(pg_temp.nd_kort('n-forael',ARRAY['far','mor'])),'n-forael>barn-dag:dato_og_mere n-forael>barn-dag:foraelder_og_aar');
 
 SELECT pg_temp.nd_person('slaegtning',ARRAY['Ebbe'],ARRAY['1977-07-07']),pg_temp.nd_ny('n-slaegt','Jonna','7/7 1977') \g /dev/null
 INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind) VALUES (pg_temp.nd_id('slaegtning'),-97081,'agnatic');
@@ -3294,9 +3303,10 @@ SELECT pg_temp.nd_person('p-far',ARRAY['Holger Pilekvist']),pg_temp.nd_person('p
   pg_temp.nd_person('soes-navn',ARRAY['Ulrikke Pilekvist']),pg_temp.nd_person('soes-anden',ARRAY['Ditlev Pilekvist']),pg_temp.nd_person('soes-navnloes','{}'),
   pg_temp.nd_person('halv',ARRAY['Bodil Pilekvist']),pg_temp.nd_ny('n-soes','Ulrikke Bodil Pilekvist') \g /dev/null
 SELECT pg_temp.nd_familie(ARRAY['p-far','p-mor'],ARRAY['soes-navn','soes-anden','soes-navnloes']),pg_temp.nd_familie(ARRAY['p-far','p-mor2'],ARRAY['halv']) \g /dev/null
--- Efternavnet alene er ikke et fælles fornavn: Ditlev rammes ikke.
+-- Efternavnet alene er ikke et fælles fornavn: Ditlev rammes ikke af soeskende, kun af forælderen, fordi fødselsårene er ukendte.
 SELECT pg_temp.nd_tjek('soeskende: fornavn, navnløs og halvsøskende',jsonb_build_array(pg_temp.nd_kort('n-soes',ARRAY['p-far','p-mor'])),
-  'n-soes>halv:soeskende n-soes>soes-navn:soeskende n-soes>soes-navnloes:soeskende');
+  'n-soes>halv:soeskende n-soes>soes-navn:soeskende n-soes>soes-navnloes:soeskende '||
+  'n-soes>halv:foraelder_og_aar n-soes>soes-navn:foraelder_og_aar n-soes>soes-navnloes:foraelder_og_aar n-soes>soes-anden:foraelder_og_aar');
 
 SELECT pg_temp.nd_person('mand',ARRAY['Vagn Orelund']),pg_temp.nd_person('kone',ARRAY['Hanne Brunsgaard']),pg_temp.nd_person('kone-navnloes','{}'),
   pg_temp.nd_person('kone-fremmed',ARRAY['Sidse Damkær']),pg_temp.nd_person('anden-mand',ARRAY['Kjeld Tornby']),pg_temp.nd_person('anden-kone',ARRAY['Hanne Elling']),
@@ -3314,7 +3324,7 @@ SELECT pg_temp.nd_tjek('kun_dato gives ikke ved siden af en anden grund',jsonb_b
 -- ---------- trykfejl_i_dato: samme navn og forælder, forkert dag ----------
 SELECT pg_temp.nd_person('t-barn',ARRAY['Freja Oline'],ARRAY['1988-08-18']),pg_temp.nd_ny('n-tryk','Freja Oline','19. august 1988') \g /dev/null
 SELECT pg_temp.nd_familie(ARRAY['mand','kone'],ARRAY['t-barn']) \g /dev/null
-SELECT pg_temp.nd_tjek('trykfejl_i_dato',jsonb_build_array(pg_temp.nd_kort('n-tryk',ARRAY['mand','kone'])),'n-tryk>t-barn:navn_og_aar n-tryk>t-barn:soeskende');
+SELECT pg_temp.nd_tjek('trykfejl_i_dato',jsonb_build_array(pg_temp.nd_kort('n-tryk',ARRAY['mand','kone'])),'n-tryk>t-barn:navn_og_aar n-tryk>t-barn:soeskende n-tryk>t-barn:foraelder_og_aar');
 
 -- ---------- skjult_og_kladde ----------
 SELECT pg_temp.nd_person('skjult',ARRAY['Yrsa Brink'],ARRAY['2001-01-09']),pg_temp.nd_person('kladde',ARRAY['Yrsa Brink']),pg_temp.nd_ny('n-skjult','Yrsa Brink','2001') \g /dev/null
@@ -3358,7 +3368,7 @@ SELECT pg_temp.nd_tjek('kun årstal',jsonb_build_array(pg_temp.nd_kort('n-y1')),
 SELECT pg_temp.nd_ny('n-t1','Alfred','5. maj 2010'),pg_temp.nd_ny('n-t2','Bertha','5. maj 2010'),pg_temp.nd_ny('n-t3','Alfred Emil','9. juni 2012') \g /dev/null
 -- Tvillinger har dag og forældre til fælles og stopper: det er et menneske, der siger »ikke samme«.
 SELECT pg_temp.nd_tjek('tvillinger',jsonb_build_array(pg_temp.nd_kort('n-t1',ARRAY['far','mor']),pg_temp.nd_kort('n-t2',ARRAY['far','mor'])),
-  'n-t1>ny:n-t2:dato_og_mere n-t2>ny:n-t1:dato_og_mere');
+  'n-t1>ny:n-t2:dato_og_mere n-t2>ny:n-t1:dato_og_mere n-t1>ny:n-t2:foraelder_og_aar n-t2>ny:n-t1:foraelder_og_aar');
 SELECT pg_temp.nd_tjek('søskende blandt de nye med samme fornavn',jsonb_build_array(pg_temp.nd_kort('n-t1',ARRAY['far','mor']),pg_temp.nd_kort('n-t3',ARRAY['far','mor'])),
   'n-t1>ny:n-t3:soeskende n-t3>ny:n-t1:soeskende');
 SELECT pg_temp.nd_ny('n-m1','Petra Lund'),pg_temp.nd_ny('n-m2','Petra Holt'),pg_temp.nd_ny('n-m3','Petra Lund') \g /dev/null
@@ -3402,6 +3412,86 @@ INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,kla
 SELECT pg_temp.nd_tjek('importens egne',jsonb_build_array(pg_temp.nd_kort('n-egen')),'');
 UPDATE private.creation_import_write SET import_id=(SELECT id FROM private.creation_import WHERE import_key='tg-uden') WHERE seq=900001;
 SELECT pg_temp.nd_tjek('en anden imports',jsonb_build_array(pg_temp.nd_kort('n-egen')),'n-egen>egen:navn_og_aar');
+
+-- ---------- opgave 23: pladsholdere, den rå dato, foraelder_og_aar, navn_delvist, færre tomme kort og egne påstande ----------
+-- Egne forældre og ægtefæller pr. tilfælde, så træffene kun kommer fra det, der prøves.
+SELECT pg_temp.nd_person(x,ARRAY[x||'-unik']) FROM unnest(ARRAY['ph-far','ph-mor','ph-mand','fa-far','fa-mor','fl-far','fl-mor']) x \g /dev/null
+SELECT pg_temp.nd_person('ph-datter',ARRAY['(Datter)']),pg_temp.nd_person('ph-soen',ARRAY['(Søn) Pilekvist']),pg_temp.nd_person('ph-nn',ARRAY['N. N.']),
+  pg_temp.nd_person('ph-nn2',ARRAY['NN Pilekvist']),pg_temp.nd_person('ph-kone',ARRAY['N.N. von Pileby']),pg_temp.nd_ny('n-ph','Sofie Pilekvist') \g /dev/null
+SELECT pg_temp.nd_familie(ARRAY['ph-far','ph-mor'],ARRAY['ph-datter','ph-soen','ph-nn','ph-nn2']),pg_temp.nd_familie(ARRAY['ph-mand','ph-kone']) \g /dev/null
+SELECT pg_temp.nd_tjek('pladsholder i basen er uden navn',jsonb_build_array(pg_temp.nd_kort('n-ph',ARRAY['ph-far','ph-mor'])),
+  'n-ph>ph-datter:soeskende n-ph>ph-datter:foraelder_og_aar n-ph>ph-soen:soeskende n-ph>ph-soen:foraelder_og_aar n-ph>ph-nn:soeskende n-ph>ph-nn:foraelder_og_aar n-ph>ph-nn2:soeskende n-ph>ph-nn2:foraelder_og_aar');
+SELECT pg_temp.nd_tjek('pladsholder som ægtefælle',jsonb_build_array(pg_temp.nd_kort('n-ph',NULL,'ph-mand')),'n-ph>ph-kone:partner');
+SELECT pg_temp.nd_ny('n-ph-d','(Datter)'),pg_temp.nd_ny('n-ph-nn','NN') \g /dev/null
+SELECT pg_temp.ts_fejl('en ny med kun en pladsholder: '||x,format('SELECT private.tillaeg_ligner(%L,%L)',pg_temp.nd_import(),jsonb_build_array(pg_temp.nd_kort(x))),'TILLAEG_NY_NAVNLOES')
+  FROM unnest(ARRAY['n-ph-d','n-ph-nn']) x \g /dev/null
+
+-- den rå dato
+SELECT pg_temp.nd_person('raa-aar',ARRAY['Vera Mosevang'],ARRAY['1750-01-01/1750-12-31']),pg_temp.nd_person('raa-kun',ARRAY['Vera Kildevang']),
+  pg_temp.nd_ny('n-raa','Vera Engholt','7. november 1750'),pg_temp.nd_ny('n-raa-kun','Vera Strandholt','4. marts 1751') \g /dev/null
+UPDATE public.assertion a SET date_raw='7/11 1750' FROM public.fact f WHERE a.target_type='fact' AND a.target_id=f.id AND f.faktatype='fødsel' AND f.subjekt_id=pg_temp.nd_id('raa-aar');
+INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-98500,'person',pg_temp.nd_id('raa-kun'),'fødsel');
+INSERT INTO public.assertion(target_type,target_id,date_raw) VALUES ('fact',-98500,'4. mai, 1751');
+UPDATE private.interpretation SET value=to_jsonb('4. maj 1751'::text) WHERE predicate='person.birth'
+  AND source_persona_id=(SELECT id FROM private.source_persona WHERE source_id=-990061 AND persona_key='n-raa-kun');
+INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind) SELECT pg_temp.nd_id(x),-97081,'agnatic' FROM unnest(ARRAY['raa-aar','raa-kun']) x;
+SELECT pg_temp.nd_tjek('rå dato, hvor grænserne er et år',jsonb_build_array(pg_temp.nd_kort('n-raa',NULL,NULL,-97081)),'n-raa>raa-aar:dato_og_mere');
+SELECT pg_temp.nd_tjek('rå dato uden grænser',jsonb_build_array(pg_temp.nd_kort('n-raa-kun',NULL,NULL,-97081)),'n-raa-kun>raa-kun:dato_og_mere');
+
+-- foraelder_og_aar
+SELECT pg_temp.nd_person('fa-aar',ARRAY['Kirstine'],ARRAY['1760-01-01/1760-12-31']),pg_temp.nd_person('fa-naer',ARRAY['Ulla'],ARRAY['1761-01-10']),
+  pg_temp.nd_person('fa-fjern',ARRAY['Grete'],ARRAY['1761-12-24']),pg_temp.nd_person('fa-gammel',ARRAY['Mette'],ARRAY['1757-01-01/1757-12-31']),
+  pg_temp.nd_ny('n-fa','Kristine','1. juni 1760') \g /dev/null
+SELECT pg_temp.nd_familie(ARRAY['fa-far','fa-mor'],ARRAY['fa-aar','fa-naer','fa-fjern','fa-gammel']) \g /dev/null
+-- fa-naer: 223 dage fra den nye; fa-fjern: over 300 dage (søskende); fa-gammel: tre år.
+SELECT pg_temp.nd_tjek('foraelder_og_aar: år, nær dag, fjern dag og tre år',jsonb_build_array(pg_temp.nd_kort('n-fa',ARRAY['fa-far','fa-mor'])),
+  'n-fa>fa-aar:foraelder_og_aar n-fa>fa-naer:foraelder_og_aar');
+SELECT pg_temp.nd_ny('n-fa1','Kristine'),pg_temp.nd_ny('n-fa2','Bess','1. juni 1780'),pg_temp.nd_ny('n-fa3','Dorthe','1. august 1781') \g /dev/null
+SELECT pg_temp.nd_tjek('foraelder_og_aar: ukendt hos den nye, og én fælles forælder er nok',jsonb_build_array(pg_temp.nd_kort('n-fa1',ARRAY['fa-far','fl-mor'])),
+  'n-fa1>fa-aar:foraelder_og_aar n-fa1>fa-naer:foraelder_og_aar n-fa1>fa-fjern:foraelder_og_aar n-fa1>fa-gammel:foraelder_og_aar');
+SELECT pg_temp.nd_tjek('foraelder_og_aar: to nye mere end 300 dage fra hinanden',jsonb_build_array(pg_temp.nd_kort('n-fa2',ARRAY['fl-far','fl-mor']),pg_temp.nd_kort('n-fa3',ARRAY['fl-far','fl-mor'])),'');
+
+-- navn_delvist
+SELECT pg_temp.nd_person('nd-to',ARRAY['Hanne Marie Brunsvig'],ARRAY['1770-01-01/1770-12-31']),pg_temp.nd_person('nd-vendt',ARRAY['Brunsvig, Hanne'],ARRAY['1771-03-03']),
+  pg_temp.nd_person('nd-ukendt',ARRAY['Hanne Marie Vinge']),pg_temp.nd_person('nd-gammel',ARRAY['Hanne Marie Vinge'],ARRAY['1730-01-01']),
+  pg_temp.nd_person('nd-et',ARRAY['Hanne Kjær'],ARRAY['1770-01-01/1770-12-31']),pg_temp.nd_person('nd-slaegt',ARRAY['Ove Pilekvist Birkekvist'],ARRAY['1770-01-01/1770-12-31']),
+  pg_temp.nd_ny('n-nd','Hanne Marie Brunsvig Holm','1769'),pg_temp.nd_ny('n-nd-s','Sara Pilekvist Birkekvist','1770'),pg_temp.nd_ny('n-nd-u','Hanne Marie Brunsvig Holm') \g /dev/null
+SELECT pg_temp.nd_tjek('navn_delvist: to led, omvendt rækkefølge, ét led og ukendt år',jsonb_build_array(pg_temp.nd_kort('n-nd')),'n-nd>nd-to:navn_delvist n-nd>nd-vendt:navn_delvist');
+SELECT pg_temp.nd_tjek('navn_delvist: to slægtsnavne er ikke nok',jsonb_build_array(pg_temp.nd_kort('n-nd-s')),'');
+SELECT pg_temp.nd_tjek('navn_delvist: ukendt år hos den nye',jsonb_build_array(pg_temp.nd_kort('n-nd-u')),'');
+SELECT pg_temp.ts_tjek('navn_delvist er ikke med i summen',pg_temp.nd_sum(jsonb_build_array(pg_temp.nd_kort('n-nd')),'n-nd')=private.reimport_canonical_json_sha256('[]'));
+
+-- navn_og_aar: døden før den nyes fødsel
+SELECT pg_temp.nd_person(x,ARRAY['Anna Kvistholt']) FROM unnest(ARRAY['doed-foer','doed-samme','doed-aaben']) x \g /dev/null
+INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-98501,'person',pg_temp.nd_id('doed-foer'),'død'),(-98502,'person',pg_temp.nd_id('doed-samme'),'død'),(-98503,'person',pg_temp.nd_id('doed-aaben'),'død');
+INSERT INTO public.assertion(target_type,target_id,date_min,date_max) VALUES ('fact',-98501,'1590-01-01','1590-12-31'),('fact',-98502,'1788-02-02','1788-02-02'),('fact',-98503,'1590-01-01',NULL);
+SELECT pg_temp.nd_ny('n-doed','Anna Kvistholt','1788'),pg_temp.nd_ny('n-doed-u','Anna Kvistholt') \g /dev/null
+SELECT pg_temp.nd_tjek('navn_og_aar: død før fødslen er ikke et træf',jsonb_build_array(pg_temp.nd_kort('n-doed')),'n-doed>doed-samme:navn_og_aar n-doed>doed-aaben:navn_og_aar');
+SELECT pg_temp.nd_tjek('navn_og_aar: ukendt fødsel hos den nye',jsonb_build_array(pg_temp.nd_kort('n-doed-u')),
+  'n-doed-u>doed-foer:navn_og_aar n-doed-u>doed-samme:navn_og_aar n-doed-u>doed-aaben:navn_og_aar');
+
+-- soeskende: kun et mellemnavn fælles
+SELECT pg_temp.nd_person('fl-fjern',ARRAY['Conrad Ditlev'],ARRAY['1800-01-01']),pg_temp.nd_person('fl-naer',ARRAY['Ludvig Ditlev'],ARRAY['1810-01-01/1810-12-31']),
+  pg_temp.nd_person('fl-foerste',ARRAY['Frederik'],ARRAY['1795-01-01']),pg_temp.nd_person('fl-ukendt',ARRAY['Carl Ditlev']),
+  pg_temp.nd_ny('n-fl','Frederik Ditlev','1811') \g /dev/null
+SELECT pg_temp.nd_familie(ARRAY['fl-far','fl-mor'],ARRAY['fl-fjern','fl-naer','fl-foerste','fl-ukendt']) \g /dev/null
+SELECT pg_temp.nd_tjek('soeskende: mellemnavn og fjerne år; første fornavn stopper altid',jsonb_build_array(pg_temp.nd_kort('n-fl',ARRAY['fl-far','fl-mor'])),
+  'n-fl>fl-naer:soeskende n-fl>fl-naer:foraelder_og_aar n-fl>fl-foerste:soeskende n-fl>fl-ukendt:soeskende n-fl>fl-ukendt:foraelder_og_aar');
+
+-- den målte imports egne påstande er ikke med
+SELECT pg_temp.nd_person('egen-paa',ARRAY['Tyge Gammelnavn']),pg_temp.nd_ny('n-egen-paa','Tyge Nytnavn Pilekvist','3. maj 1721') \g /dev/null
+CREATE TEMP TABLE ep AS
+  WITH navn AS (INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) SELECT 'fact',f.id,'Tyge Nytnavn' FROM public.fact f WHERE f.subjekt_id=pg_temp.nd_id('egen-paa') AND f.faktatype='navn' RETURNING id),
+  f AS (INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-98504,'person',pg_temp.nd_id('egen-paa'),'fødsel') RETURNING id),
+  foedt AS (INSERT INTO public.assertion(target_type,target_id,date_min,date_max) SELECT 'fact',f.id,'1721-05-03','1721-05-03' FROM f RETURNING id)
+  SELECT id FROM navn UNION ALL SELECT id FROM foedt;
+-- Som visningen projiceres: navnet ordret i visning_navn, og slægtsnavnet hægtet på i det fulde.
+UPDATE public.person SET visning_navn='Tyge Nytnavn',visning_fuldt_navn='Tyge Nytnavn Pilekvist' WHERE id=pg_temp.nd_id('egen-paa');
+INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+  SELECT pg_temp.nd_import(),(SELECT id FROM tg_nye_batches ORDER BY id LIMIT 1),900100+row_number() OVER (),'assertion',jsonb_build_object('id',ep.id),'INSERT','slettes',true FROM ep;
+SELECT pg_temp.nd_tjek('importens egne påstande er ude',jsonb_build_array(pg_temp.nd_kort('n-egen-paa')),'');
+UPDATE private.creation_import_write SET import_id=(SELECT id FROM private.creation_import WHERE import_key='tg-uden') WHERE seq>900100;
+SELECT pg_temp.nd_tjek('en anden imports påstande tæller',jsonb_build_array(pg_temp.nd_kort('n-egen-paa')),'n-egen-paa>egen-paa:navn_og_aar n-egen-paa>egen-paa:dato_og_mere');
 
 -- ---------- kontrolsummen ----------
 DO $sum$

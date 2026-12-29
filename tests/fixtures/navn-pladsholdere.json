@@ -1,0 +1,30 @@
+{
+  "_om": "Opdigtede eksempler. Læses af packages/feed (harRigtigtNavn) og af gruppen nye_navneled i tests/sql/test-tillaeg-kerne.sql (private.tillaeg_har_navn).",
+  "navne": [
+    {"navn": "(Datter)", "rigtigt": false},
+    {"navn": "(Søn) Pilekvist", "rigtigt": false},
+    {"navn": "( datter ) Pilekvist", "rigtigt": false},
+    {"navn": "(SØN)", "rigtigt": false},
+    {"navn": "(Barn)", "rigtigt": false},
+    {"navn": "(Dreng)", "rigtigt": false},
+    {"navn": "(Pige) af Birkekvist", "rigtigt": false},
+    {"navn": "N. N.", "rigtigt": false},
+    {"navn": "N.N.", "rigtigt": false},
+    {"navn": "NN", "rigtigt": false},
+    {"navn": "N N", "rigtigt": false},
+    {"navn": "n.n.", "rigtigt": false},
+    {"navn": "NN Pilekvist", "rigtigt": false},
+    {"navn": "N. N. von Pileby", "rigtigt": false},
+    {"navn": "  N. N.  ", "rigtigt": false},
+    {"navn": "Unavngivet barn", "rigtigt": false},
+    {"navn": "(uden navn)", "rigtigt": false},
+    {"navn": "", "rigtigt": false},
+    {"navn": "   ", "rigtigt": false},
+    {"navn": "(Anna?) Pilekvist", "rigtigt": true},
+    {"navn": "Nanna Pilekvist", "rigtigt": true},
+    {"navn": "N. Nielsen", "rigtigt": true},
+    {"navn": "Nnenna Vig", "rigtigt": true},
+    {"navn": "Datter Holm", "rigtigt": true},
+    {"navn": "Anne (Datter)", "rigtigt": true}
+  ]
+}
