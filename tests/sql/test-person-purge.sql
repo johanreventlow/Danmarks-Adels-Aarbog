@@ -3097,6 +3097,7 @@ INSERT INTO vagt_beskyttelse VALUES
  ('S52','change_set','accepteret:L8 plus eksistensvagterne; generisk fortryd serialiseres via K5 og L6b'),
  ('S53','change_set','accepteret:L8 plus eksistensvagterne; summary hører til samme skriveoperation'),
  ('S55','change_set','accepteret:reverterer_id har FK; sættene låses af K5 og L6b'),
+ ('L1b-disposition','private.creation_import_disposition','accepteret:id''erne inde i vaerdi er uden FK; et kort skrives kun i godkendelsen, hvis låsekald holder fortryd/slet-låsen alene og kræver, at alle på kortet findes; personsletningen renser kortene i samme transaktion og prøver det med PURGE_REST'),
  ('L1b-fortrydelse','private.creation_import_fortrydelse_raekke','accepteret:person_ids er bevidst uden FK (en kopi skal kunne stå, mens andre personer slettes); kopien oprettes kun under fortryd/slet-låsen og slettes af personsletningen i samme transaktion');
 DO $t$
 DECLARE v_bad text;

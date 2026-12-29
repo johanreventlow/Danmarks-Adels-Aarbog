@@ -6167,8 +6167,42 @@ BEGIN
   PERFORM public.red_tillaeg_afslut(i);
 END $$;
 
-CALL pg_temp.nu('udgivelsen er gemt','ok',p_gem=>true);
+-- ---------- samtidig: en redaktør sletter en kendt forælder (-97303), mens tillægget skriver kortet, der nævner hende ----------
+-- Hun har ingen post i listen, så intet andet end låsen og forhåndsvisningens sum står imellem. Kaldene kommer fra en anden forbindelse.
+SELECT extensions.dblink_connect('ns_red',format('dbname=%s port=%s host=%s user=%s',current_database(),current_setting('port'),split_part(current_setting('unix_socket_directories'),',',1),session_user)) \g /dev/null
+SELECT extensions.dblink_exec('ns_red','SET request.jwt.claim.sub=''11000000-0000-0000-0000-00000000ca03'''),extensions.dblink_exec('ns_red','SET lock_timeout=''500ms''') \g /dev/null
+CREATE FUNCTION pg_temp.ns_anden(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  SELECT x INTO v FROM extensions.dblink('ns_red',p_sql) AS q(x text);
+  RETURN v;
+EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE||' '||SQLERRM;
+END $$;
+CREATE TEMP TABLE ns_samtidig(sum text);
+INSERT INTO ns_samtidig SELECT pg_temp.ns_anden('SELECT public.red_slet_person_helt_preview(-97303)->>''sha256''');
+CREATE FUNCTION pg_temp.ns_slet_imens() RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.ns_anden(format('SELECT public.red_slet_person_helt(-97303,%L)::text',(SELECT sum FROM ns_samtidig)))
+$$;
+CREATE FUNCTION pg_temp.ns_imens() RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE v text:=pg_temp.ns_slet_imens();
+BEGIN
+  PERFORM pg_temp.ts_tjek('samtidig: kortet nævner hende, og sletningen kommer ikke til',pg_temp.ns_kort_med(-97303)=1 AND v LIKE '55P03 %',v);
+  RETURN true;
+END $$;
+SELECT pg_temp.ts_tjek('samtidig: forhåndsvisningen er taget før tillægget',sum ~ '^[0-9a-f]{64}$',sum) FROM ns_samtidig \g /dev/null
+CALL pg_temp.nu('udgivelsen er gemt','ok',p_efter=>'pg_temp.ns_imens()',p_gem=>true);
 INSERT INTO ns_ider SELECT noegle,id FROM pg_temp.nu_nye();
+-- Bagefter gælder den gamle forhåndsvisning ikke: redaktøren skal se kortet, før det renses.
+SELECT pg_temp.ts_tjek('samtidig: den gamle forhåndsvisning kan ikke bruges',v LIKE '%PURGE_PREVIEW_AENDRET%' AND EXISTS (SELECT 1 FROM public.person WHERE id=-97303),v) FROM (SELECT pg_temp.ns_slet_imens() AS v) x \g /dev/null
+-- Den anden vej: mens sletningen er i gang, kan låsekaldet før en udgivelse ikke få sin lås.
+CREATE FUNCTION pg_temp.ns_laas_fri() RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.ns_anden('SELECT pg_try_advisory_xact_lock(hashtextextended(''daa-fortryd-slet'',0))::text') $$;
+BEGIN;
+SELECT pg_temp.ts_tjek('samtidig: målestok, låsen er fri',pg_temp.ns_laas_fri()='true') \g /dev/null
+SELECT pg_temp.ns_slet(-97303) \g /dev/null
+SELECT pg_temp.ts_tjek('samtidig: sletningen holder låsen, til den er gemt',pg_temp.ns_laas_fri()='false') \g /dev/null
+ROLLBACK;
+SELECT extensions.dblink_disconnect('ns_red') \g /dev/null
+\echo 'OK samtidig_med_udgivelse'
 BEGIN;
 SELECT pg_temp.ns_luk_andre() \g /dev/null
 COMMIT;
@@ -6523,7 +6557,7 @@ SELECT pg_temp.ts_tjek('slet_kendt_paa_fortrudt_kort: også de fortrudte kort ha
 ROLLBACK;
 \echo 'OK slet_kendt_paa_fortrudt_kort'
 
-\echo 'OK tillaeg-kerne: nye_slet (21)'
+\echo 'OK tillaeg-kerne: nye_slet (22)'
 \endif
 
 -- ===== vielse (opgave 9) =====

@@ -139,6 +139,7 @@ nye_nej 'er ikke ens med sin sektion i schema.sql' schema.sql "t[:t.index(m)] + 
 nye_nej 'er hverken prods eller i blokken: private.tillaeg_ny' schema.sql "t + 'CREATE OR REPLACE FUNCTION private.tillaeg_ny(p_import_id uuid,p_persona_key text)\nRETURNS jsonb LANGUAGE sql AS \$\$ SELECT NULL::jsonb \$\$;\n'"
 nye_nej 'må kun have funktioner og deres rettigheder' db-migrations.sql "t.replace(m, m + 'ALTER TABLE person ADD proeve text;\n')"
 nye_nej "skal have summen" db-verify.sql "t[:t.index('\n-- BEGIN-VERIFY tillaeg-nye-personer')] + t[t.index('\n-- BEGIN-VERIFY tillaeg-nye-personer'):].replace(\"('private.tillaeg_ny(uuid,text)','\", \"('private.tillaeg_ny(uuid,text)','0\")"
-nye_nej 'en ældre enhed har' db-verify.sql "t.replace(\"ELSE '\" + t.split(\"to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '\")[1].split(\"ELSE '\")[1][:32], \"ELSE '\" + '0' * 32, 1)"
+# Den første funktionslinje med to summer; inventarets egen sum står før den og er ikke en funktions.
+nye_nej 'en ældre enhed har' db-verify.sql "t.replace(\"ELSE '\" + t.split(\"',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '\")[1].split(\"ELSE '\")[1][:32], \"ELSE '\" + '0' * 32, 1)"
 ja --tjek
 echo "OK proev-synk: en ny regel i prod, en glemt blok, en forældet sum og en ubegrundet afvigelse stopper synk.py, og funktioner bekræftes én ad gangen"
