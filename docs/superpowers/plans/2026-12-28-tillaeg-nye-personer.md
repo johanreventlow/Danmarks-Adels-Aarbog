@@ -203,11 +203,28 @@ oprettede personer med teksten »Importen kan derefter aldrig fortrydes. Fejl sk
 
 **Prøver** (`frist_lukkes`): `forkert_noegle`; `ikke_publiceret`; `fortryd_bagefter` (`VINDUE_LUKKET`); `naeste_liste_slipper_ind`; `andre_importer_uroert`; `to_gange`; `kun_redaktoer`; `aldrig_automatisk` (ingen andre kald i koden).
 
-### 9. »Slet helt« finder de nye (mellem)
+### 9. »Slet helt« finder de nye, og id'erne på kendte i deres kort (stor)
 
 **Bygger:** sletningens opslag (`tillaeg_kortkobling`, `bogtekst_personaer`) finder en ny person gennem identiteten, for kortets `person_id` er tomt.
 
-**Prøver** (`nye_slet`): `slet_ny_helt` (profil og bogtekst er væk, og fortrydelsen er lukket); `slet_kendt_med_ny_familie`; `slet_efter_fortrydelse` (teksten kan stadig findes og dækkes).
+**Id'er på kendte inde i kortet.** Et kort med grundlaget `ny_person` har kendte personers og familiers id i `vaerdi`: `foraeldre.personer[].person_id`, `foraeldre.family_id`,
+`familie.med.person_id` og `familie.enlige[]`. Personsletningen ser i dag kun kolonnen `person_id`, og `person_purge_undtagelser` undtager `vaerdi` som »stabile kildenøgler og valg uden lokale id'er«.
+Det passer ikke længere: slettes en kendt far helt, står hans id stadig på barnets kort. Derfor:
+
+- »Slet helt« af en kendt person fjerner hans id fra alle kort, hvor han er forælder eller ægtefælle, i alle kørsler, også fortrudte. Slettes en familie med ham, fjernes dens id fra `family_id` og
+  `enlige`. Kortet selv og bogens nøgler bliver stående. Id'erne på andre personer på samme kort røres ikke.
+- Rækkerne står i sletningens plan og inventar som i dag (`L1b-disposition`, `nulstil`), så forhåndsvisningen tæller dem, og kontrollen efter sletningen finder et glemt id (`PURGE_REST`).
+- Undtagelsens begrundelse rettes: `vaerdi` er ikke længere undtaget for disse felter. `slaegt_id` og `lineage_id` bliver; de peger på en slægt og en linje, ikke på en person.
+- Et fjernet id skal kunne kendes fra et, der aldrig har været der: `family_id: null` betyder »importen opretter familien« (opgave 1). Kortet får derfor også et mærke, fx `"slettet": true`.
+- Opslaget må ikke hvile på `grundlag` alene: dækningen af bogens tekst kan have overskrevet det ord. Felterne `foraeldre` og `familie` kendetegner kortet.
+- Fortrydelsen af grundlagets import sletter også personer og nulstiller i dag kun kolonnen (`import_fortryd_slet_tabel`), og `TILLAEG_FORTRYD_FOERST` ser kun den. Begge skal kende de samme felter.
+- Et tomt id må ikke stoppe noget: kortets id'er læses kun under selve udgivelsen. Fortrydelse, frist og genafspilning (opgave 3-7) bygger på skrivelisten og hændelserne, aldrig på kortet.
+- Det godkendte ark i `reimport_authorization` har de samme id'er. Det bevares ordret som i kernen (`S44a`), fordi dækningen prøver dets sum. Skal det ændres, er det en egen beslutning.
+
+**Prøver** (`nye_slet`): `slet_ny_helt` (profil og bogtekst er væk, og fortrydelsen er lukket); `slet_kendt_med_ny_familie`; `slet_efter_fortrydelse` (teksten kan stadig findes og dækkes);
+`slet_kendt_foraelder_paa_kort` (den anden forælders id bliver); `slet_kendt_aegtefaelle_paa_kort`; `slet_familie_paa_kort` (både `family_id` og `enlige`); `slet_kendt_paa_fortrudt_kort`;
+`slet_kendt_efter_daekket_bogtekst`; `fortryd_grundlag_fjerner_id_paa_kort`; `tomt_id_stopper_intet` (efter hver af de tre `…_paa_kort`-sletninger: genafspilning giver samme svar, fristen er uændret,
+og tillægget kan fortrydes, hvis sletningen ikke selv har lukket fortrydelsen); `intet_id_tilbage` (id'et findes ikke i noget korts `vaerdi`).
 
 ### 10. Fra listen til arket (stor; først når målingen i opgave 2 er bestået)
 
