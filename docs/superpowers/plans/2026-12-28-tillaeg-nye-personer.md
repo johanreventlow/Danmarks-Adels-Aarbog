@@ -84,8 +84,8 @@ En henvisning er præcis én af `{"person_id":heltal}` og `{"persona_key":tekst}
 `private.tillaeg_ny(p_import_id uuid, p_persona_key text) RETURNS jsonb` læser det. `private.tillaeg_oploes(p_import_id uuid, p_henvisning jsonb) RETURNS bigint` giver id'et; en
 ny kan kun findes gennem den accepterede identitet, som **denne** import har skrevet i **denne** transaktion; ellers `TILLAEG_NY_IKKE_OPRETTET`.
 
-**Indtil opgave 3 er bygget,** kan et tillæg med nye ikke udgives: `tillaeg_daekning` tæller hver ny som et hul (`ny_person`), til importen selv har skrevet både personen og koblingen til hende,
-og `red_import_skrevet` afviser med `IMPORT_SKREVET_DAEKNING_MANGLER`. Kvitteringen fra godkendelsen er uændret og tæller ikke de nye.
+**Et tillæg med nye kan ikke udgives halvt:** `tillaeg_daekning` tæller hver ny som et hul (`ny_person`), til importen selv har skrevet personen, koblingen til hende og de medlemsrækker, hendes kort har
+(`barn` for `foraeldre`, `partner` for `familie`, og mindst én, når ægteskabet kun står på den andens kort), og `red_import_skrevet` afviser med `IMPORT_SKREVET_DAEKNING_MANGLER`. Kvitteringen fra godkendelsen er uændret og tæller ikke de nye.
 
 **Afviser:** `TILLAEG_NY_PAYLOAD_UGYLDIG`; `TILLAEG_NY_BOGTEKST` (importen læser ikke selv bogtekst ind); `TILLAEG_NY_BAAND_KENDTE` (to kendte forældre uden `family_id`: et bånd mellem kendte er redaktørens, B4); `TILLAEG_NY_LOES` (intet bånd fører til en i målet, heller ikke gennem andre
 nye); `TILLAEG_UDEN_FOR_MAAL` (en kendt i `foraeldre` eller `familie` mangler i målet, kernens krav 11); `TILLAEG_PERSON_DOBBELT`.
@@ -139,10 +139,13 @@ En søgt person får kun sit forældrepar med, når familien har netop to partne
 Derefter identiteten med oprindelsen `person_create`. Navnet kommer i `faktum`-trinnet. Der skrives ingen `person_external_id`: listens nummer er ikke en plads i stamtavlen.
 
 **Kernens krav 10** (søg igen, når personen skrives) opfyldes her: `godkendelse` kalder søgningen én gang for alle nye og sammenligner summerne, og `ny_person` afviser uden en sådan godkendelse i samme
-transaktion. Det sker efter kernens låse, så ingen redaktør kan nå at gemme en person imellem.
+transaktion. Det sker efter kernens låse, så ingen redaktør kan nå at gemme en person imellem: hver redaktørskrivning åbner et ændringssæt og venter på låsen på `change_set`. En import, der åbnes med
+`begin_import_kerne`, venter på fortryd-låsen. **Kendt rest:** to ældre skrivere, `red_apply_reimport_person_create` og `red_apply_reimport_relation_person_create`, tager ingen af de to låse, så kørt
+for en **anden** kilde i samme øjeblik kan de tilføje en person, søgningen ikke ser. Kør derfor ingen anden import, mens et tillæg udgives. De gamle skrivere er ikke ændret.
 
 **Afviser:** `TILLAEG_NY_DUBLET` (summen passer ikke), `TILLAEG_NY_FINDES` (personaen er koblet), `TILLAEG_PERSONA_FREMMED` (importen har ikke selv skrevet personaen; samme krav
-som kernens persontrin, og godkendelsen stiller det ikke for de nye).
+som kernens persontrin, og godkendelsen stiller det ikke for de nye), `TILLAEG_NY_SYNLIG` (trinnet læser selv rækken igen til sidst; opgave 6 gentager det ved afslutningen) og
+`TILLAEG_GODKENDELSE_FOERST`. `TILLAEG_NY_FINDES` gælder enhver afgørelse om personaen, også en afvist. Fejlen siger ikke, hvem der ligner; det viser arket med `tillaeg_ligner`.
 
 **Prøver** (`nye_person`): `foedt_levende_privat` (skjult for gæst og medlem efter **hver** sætning og efter aktivering); `doed_i_listen_er_levende`; `gammel_levende` (født for 105 år siden);
 `ny_persona_fremmed` (en persona, en anden import har skrevet, afvises); `dublet_efter_arket` (en person, der kom til efter arket, stopper); `kandidat_vaek` (en, der er forsvundet, stopper også); `kandidat_uden_for_maal` (godtages); `genafspilning` (samme element to gange
@@ -199,6 +202,9 @@ stadig afvises; `synlig_stopper` (en opdigtet fejl sætter `privat=false` før a
 
 **Bygger:** `tillaeg_fortryd_maal` tager familier med, hvor importen kun ejer en medlemsrække. Ved `fortryd` gemmer låsekaldet ikke visningen for egne personer; de er væk bagefter.
 `import_vindue_vurder` ser, **kun for et tillæg**, på egne personer og egne rækker og ikke på resten af en kendt familie.
+**Målt i opgave 3** (engangsbase, hvor afslutningens `TILLAEG_SKRIVNING_UVENTET` var slået fra): fortrydelsen stopper i `red_tillaeg_afslut` med `TILLAEG_VISNING_AENDRET`, også om en **kendt** ægtefælle.
+Hun er kun i målet gennem den nye familie, og når den er slettet, mangler hun i billedet bagefter. Hun skal derfor stå i målets `personer`. Med begge steder slået fra slettede fortrydelsen personer,
+koblinger, familie og medlemsrækker, og en genåbnet import gav igen én person pr. persona.
 
 **Prøver** (`nye_fortryd`): `rundtur` (alle offentlige tabeller og visningsfelter er som før); `kilde_tilbage` (stamtavlens `relation-child-v1` er ugyldig efter udgivelsen og gælder igen efter
 fortrydelsen); `frist_foraeldres_vielse` (rettelse af den gamle vielse lukker **ikke** fristen); `frist_nyt_barn` (rettelse af barnet gør); `bygget_paa` (har nogen givet den nye et barn eller en kilde,
@@ -294,8 +300,8 @@ har oprettet en person. Derefter runbook, `status.md`, `teknisk-maalarkitektur.m
 
 ## Ikke efterprøvet
 
-- Intet er kørt; ingen database er brugt. Alt om koden er læst.
-- Fire ting, som koden tyder på, og `hele_vejen` og `genaabnet` skal vise: vielsens binding gælder på en familie, importen selv har lavet; kernens kontrolsum tåler en ny medlemsrække i en kendt familie; aktiveringen tager personer uden biografi, placering og
-  `person_external_id`; en genåbnet import kan koble samme persona igen.
+- Da planen blev skrevet, var intet kørt; alt om koden var læst.
+- Én ting, som koden tyder på, og `hele_vejen` skal vise: vielsens binding gælder på en familie, importen selv har lavet. Opgave 3 har vist de tre andre: kernens kontrolsum tåler en ny
+  medlemsrække i en kendt familie; aktiveringen tager personer uden biografi, placering og `person_external_id`; en genåbnet import kan koble samme persona igen.
 - Om grænsen på ét fremmed træf for hver fem personer holder. Tallet er valgt, ikke målt; målingen i opgave 2 afgør det.
 - Hvor mange af de 41 børn i specens afsnit 8, der har en forælder kun i en note og derfor ikke oprettes (B8). Tælles, når opgave 10 begynder.
