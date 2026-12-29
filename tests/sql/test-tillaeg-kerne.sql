@@ -2964,7 +2964,7 @@ SELECT pg_temp.ts_tjek('rækkefølgen af trin',(SELECT array_agg(trin ORDER BY n
 -- ---------- foedt_levende_privat, doed_i_listen_er_levende, gammel_levende, genafspilning og kvittering_uden_navn ----------
 BEGIN;
 SELECT pg_temp.ar_laas(pg_temp.np_import(),'udgiv',pg_temp.tg_maal()) \g /dev/null
-SET LOCAL track_functions='pl';
+SET LOCAL track_functions='all';
 DO $foedt_levende_privat$
 DECLARE i uuid:=pg_temp.np_import(); g constant text:='tillaeg:godkendelse:tg-ny'; k constant text[]:=ARRAY['np-hustru','np-doed','np-gammel']; n text; e text; b uuid; q jsonb; v jsonb;
   ark jsonb:=pg_temp.tg_afvis_alt(ARRAY(SELECT id FROM tg_nye_batches))||jsonb_build_object('nye',pg_temp.np_nye(VARIADIC k)); v_person bigint; v_foer jsonb; v_kald bigint;
