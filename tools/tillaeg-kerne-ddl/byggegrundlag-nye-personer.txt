@@ -2,3 +2,4 @@
 # synk.py stopper, når den udgave er en anden nu, og viser den nye sum. Ret først blokken, så den har alle reglerne med, og ret så linjen her.
 private.tillaeg_daekning(uuid)|6d994cf54c437d0661f0f95c778b10c0
 private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)|a5fbd8c792edec369a2909d4f8e52fbf
+private.tillaeg_trin()|6ec0010bccc0846ba754138a12e2b3d0

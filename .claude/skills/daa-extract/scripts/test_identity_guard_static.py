@@ -46,6 +46,9 @@ ALLOWLIST = {
     # #883 opgave 7: tillæggets kobling til en kendt person. Kun med et godkendt kort og reglen tillaeg-kendt-person-v1.
     ("schema.sql", "tillaeg_trin_person", "import_regel"): 1,
     ("db-migrations.sql", "tillaeg_trin_person", "import_regel"): 1,
+    # #883 nye personer, opgave 3: listens persona kobles til den person, trinnet lige har oprettet; kun efter en godkendelse i samme transaktion.
+    ("schema.sql", "tillaeg_trin_ny_person", "person_create"): 1,
+    ("db-migrations.sql", "tillaeg_trin_ny_person", "person_create"): 1,
     ("db-migrations.sql", "migrate_legacy_narrative_record", "legacy_match"): 1,
     ("db-migrations.sql", "red_reverse_1939_v50_reimport", "reversal"): 3,
     ("db-migrations.sql", "red_reverse_reimport", "reversal"): 1,

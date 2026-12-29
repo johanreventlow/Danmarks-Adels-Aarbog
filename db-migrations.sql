@@ -98509,6 +98509,13 @@ BEGIN
     WHERE NOT EXISTS (SELECT 1 FROM forslag f WHERE f.interpretation_key=split_part(d->>'noegle','#',1)::uuid
         AND f.predicate=d->>'praedikat' AND f.noegle=d->>'noegle')
   ) THEN RAISE EXCEPTION 'TILLAEG_DISPOSITION_UGYLDIG'; END IF;
+  -- Kernens krav 10: søg igen, nu under låsen på change_set, som enhver redaktørs skrivning skal igennem. Ét kald for alle nye, for det læser alle navne. Er en
+  -- kandidat kommet til eller forsvundet siden arket, har et menneske ikke set det rigtige kort.
+  IF v_nye<>'[]' AND EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_nye) n
+    LEFT JOIN private.tillaeg_kandidat_summer(p_import.id,(SELECT jsonb_agg(x-'kandidater_sha256') FROM jsonb_array_elements(v_nye) x)) s ON s.persona_key=n->>'persona_key'
+    WHERE s.kandidater_sha256 IS DISTINCT FROM n->>'kandidater_sha256'
+  ) THEN RAISE EXCEPTION 'TILLAEG_NY_DUBLET'; END IF;
 
   INSERT INTO private.creation_import_godkendelse(
     import_id,koersel,s3_pakke_sha256,afgoerelse_sha256,s3_batch_ids,payload_sha256,ark_sha256,tilstand_sha256)
@@ -98582,20 +98589,78 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $till
          abs(coalesce(o.n,0)-(a.ark->>'vielser_i_kilden')::integer)
   FROM ark a LEFT JOIN optalt o ON o.predicate='event.marriage' WHERE a.ark->>'vielser_i_kilden' IS NOT NULL
   UNION ALL
-  -- En ny er først dækket, når importen selv har skrevet både personen og koblingen til hende. Uden nye er her ingen række.
+  -- En ny er først dækket, når importen selv har skrevet personen, koblingen til hende og de bånd, hendes kort har: »barn« for forældre, »partner« for en
+  -- ægtefælle, og mindst ét, når ægteskabet kun står på den andens kort. En person uden familie kan derfor ikke udgives. Uden nye er her ingen række.
   SELECT a.import_key,'ny_person',count(*)::integer,count(s.id)::integer,(count(*)-count(s.id))::integer
   FROM ark a CROSS JOIN LATERAL jsonb_array_elements(a.ark->'nye') n
   LEFT JOIN private.source_persona s ON s.source_id=a.source_id AND s.persona_key=n->>'persona_key' AND EXISTS (
     SELECT 1 FROM private.source_persona_identity si WHERE si.source_persona_id=s.id AND si.decision_status='accepted'
       AND EXISTS (SELECT 1 FROM egne w WHERE w.tabel='private.source_persona_identity' AND w.pk=jsonb_build_object('source_persona_id',s.id))
-      AND EXISTS (SELECT 1 FROM egne w WHERE w.tabel='person' AND w.pk=jsonb_build_object('id',si.canonical_person_id)))
+      AND EXISTS (SELECT 1 FROM egne w WHERE w.tabel='person' AND w.pk=jsonb_build_object('id',si.canonical_person_id))
+      AND (SELECT array_agg(w.pk->>'rolle') FROM egne w WHERE w.tabel='family_member' AND w.pk->'person_id'=to_jsonb(si.canonical_person_id))
+        @> (CASE WHEN n->'foraeldre'<>'null' THEN ARRAY['barn'] ELSE '{}' END||CASE WHEN n->'familie'<>'null' THEN ARRAY['partner'] ELSE '{}' END))
   GROUP BY a.import_key
   UNION ALL
   SELECT i.import_key,'forslag',0,0,1 FROM imp i WHERE NOT EXISTS (SELECT 1 FROM forslag)
 $tillaeg_daekning$;
 
+-- En ny person: kladde i første sætning, levende og privat i den næste, og til sidst koblingen fra listens persona. Payloaden er tom; alt står på kortet.
+-- Hun er altid levende og privat, også når listen siger, at hun er død: det er redaktørens at ændre. Navnet skrives af trinnet faktum, og listens nummer
+-- skrives ikke, for det er ikke en plads i stamtavlen.
+CREATE OR REPLACE FUNCTION private.tillaeg_trin_ny_person(
+  p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,private AS $tillaeg_trin_ny_person$
+DECLARE
+  v_persona uuid;
+  v_kort jsonb;
+  v_person bigint;
+BEGIN
+  IF p_payload IS DISTINCT FROM '{}'::jsonb THEN RAISE EXCEPTION 'TILLAEG_NY_PAYLOAD_UGYLDIG'; END IF;
+  SELECT s.id INTO v_persona FROM private.source_persona s WHERE s.source_id=p_import.source_id AND s.persona_key=p_noegle;
+  IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  -- Kun godkendelsen søger efter dubletter, og søgningen gælder kun, mens transaktionens låse holder redaktørerne ude.
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id
+      WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.begin_xid=pg_current_xact_id_if_assigned()
+        AND e.operation='tillaeg' AND e.payload->>'trin'='godkendelse') THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+  v_kort:=private.tillaeg_ny(p_import.id,p_noegle);
+  IF v_kort IS NULL THEN RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER'; END IF;
+  -- Samme krav som ved en kendt person (tillaeg_person_kobling): personaen er importens egen.
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+      WHERE w.import_id=p_import.id AND w.tabel='private.source_persona' AND w.pk=jsonb_build_object('id',v_persona) AND w.op='INSERT') THEN
+    RAISE EXCEPTION 'TILLAEG_PERSONA_FREMMED';
+  END IF;
+  -- Enhver afgørelse tæller, også en afvist: så har nogen taget stilling til personaen.
+  IF EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.source_persona_id=v_persona) THEN RAISE EXCEPTION 'TILLAEG_NY_FINDES'; END IF;
+
+  v_person:=private.insert_person_with_receipt(true,NULL);
+  UPDATE public.person SET levende=true,privat=true,koen=v_kort->>'koen' WHERE id=v_person;
+  PERFORM private.decide_source_persona_identity(v_persona,v_person,0,'accepted',jsonb_build_object('batch_id',p_batch.id),'person_create');
+  -- Tabellens standard er hverken levende eller privat: aktiveringen fjerner kladden, og så ville alle kunne se hende.
+  IF NOT EXISTS (SELECT 1 FROM public.person p WHERE p.id=v_person AND p.staged AND p.levende AND p.privat) THEN RAISE EXCEPTION 'TILLAEG_NY_SYNLIG'; END IF;
+  RETURN jsonb_build_object('status','skrevet','person_id',v_person,'identitet','oprettet');
+END $tillaeg_trin_ny_person$;
+
+-- Som i kernen, og med de nye personers trin. Rækkefølgen er den, pakken skal køre dem i.
+CREATE OR REPLACE FUNCTION private.tillaeg_trin()
+RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_trin$
+  VALUES
+    ('godkendelse',1,'private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['private.creation_import_godkendelse','private.creation_import_disposition']),
+    ('ny_person',2,'private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['person','private.source_persona_identity','private.source_persona_identity_event']),
+    ('person',3,'private.tillaeg_trin_person(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['private.source_persona_identity','private.source_persona_identity_event']),
+    ('accept',4,'private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['private.interpretation','private.interpretation_observation']),
+    ('faktum',5,'private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['fact','assertion','citation','conclusion','private.interpretation_promotion']),
+    ('vielse',6,'private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['fact','assertion','citation','conclusion','private.interpretation_promotion'])
+$tillaeg_trin$;
+
 REVOKE ALL ON FUNCTION private.tillaeg_henvisning_ok(jsonb),private.tillaeg_nye_ok(jsonb),private.tillaeg_ny(uuid,text),private.tillaeg_oploes(uuid,jsonb),
-  private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid)
+  private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid),
+  private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin()
   FROM PUBLIC,anon,authenticated,service_role;
 
 SET LOCAL lock_timeout TO DEFAULT;
