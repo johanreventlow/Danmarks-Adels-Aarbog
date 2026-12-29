@@ -221,13 +221,26 @@ for forældre før deres børn.**
 **Ingen** undtagelse: `tillaeg_person_kobling` (koblingen skrives kun af `ny_person`), tabellerne pr. trin (de står i `tillaeg_trin`; `tillaeg_daekning` kender også trinnene), og relationer og påstande på andet end fakta.
 
 `red_tillaeg_afslut` får desuden tre krav: hver egen person har `levende=true` og `privat=true` (`TILLAEG_NY_SYNLIG`); hver har et navn i visningen og mindst én egen medlemsrække (`TILLAEG_NY_UFAERDIG`);
-hver egen medlemsrække ligger i en familie med mindst én egen person, og antallet af egne personer, familier og bånd er kortenes (`TILLAEG_NY_DAEKNING`). Intet nyt låsetrin.
+personer, familier og bånd er præcis dem, kortene kræver (`TILLAEG_NY_DAEKNING`). Intet nyt låsetrin.
+
+**Rettet under bygningen:**
+- `tillaeg_person_ok` er **ikke** ændret, for persontrinnet kalder den også. Undtagelsen står i `tillaeg_ny_person_ok`, som kun `faktum` og `vielse` bruger. Har tillægget et `grundlag`, afvises en ny
+  (`TILLAEG_PERSON_FREMMED`): et grundlag er en liste over afdøde.
+- `null` gælder kun, når forslagets egen persona (for en vielse: mindst én af de to) har et kort. Ellers er svaret som før (`…_PAYLOAD_UGYLDIG`). Et tal for en ny afvises altid.
+- Ét sted, `tillaeg_nye_raekker`, regner de egne rækker ud af kortene. Alle undtagelser i afslutningen bruger det.
+- `TILLAEG_NY_DAEKNING` sammenligner rækkerne én for én, ikke antal, både på skrivelisten og i tabellerne, og tager forbindelser (`relation`) med. En byttet række giver samme antal.
+- `TILLAEG_NY_SYNLIG` gælder alle personer, importen nogensinde har indsat, for aktiveringen fjerner kladden på dem alle.
+- De nyes visning skal være den, konklusionerne giver; det prøves som for de kendte (`TILLAEG_VISNING_AENDRET`).
 
 **Tjekket af `levende` og `privat` (`TILLAEG_NY_SYNLIG`) SKAL komme i samme ændring som undtagelsen for egne personer i `TILLAEG_SKRIVNING_UVENTET`.**
 I dag er det alene den generelle afvisning, der opdager, at en ny er gjort synlig mellem trinnet og aktiveringen. Kommer undtagelsen først, står døren åben.
 
 Dækningen (`tillaeg_daekning`) kræver siden opgave 4/5, at kortets bånd stadig findes med den rolle og i den familie, kortet siger; den prøver ikke, om der er kommet
-bånd til, som intet kort har. Det er `TILLAEG_NY_DAEKNING`s antal, der skal fange det.
+bånd til, som intet kort har. Det fanger `TILLAEG_NY_DAEKNING`.
+
+**Til opgave 11 (målt i `gaest_og_medlem`):** en gæst kan se den nye families række (kun id og art) og den kendte ægtefælles egen medlemsrække, aldrig den nyes. Får et afdødt par et nyt barn, der er
+nulevende, forsvinder **kilden** på parrets vielse for gæster og medlemmer (B0: den følger hele familien), og familiens årstal tæller ikke længere med i forældrenes viste årsspænd. Pakkens
+`forventet_vaekst` skal derfor regne med flere rækker i `familier` og `medlemsraekker` og færre i `citationer`, alle under `andre`.
 
 **Prøver** (`nye_udgivelse`): `hele_vejen` (kendt far, ny mor, to nye børn, vielse, dødsdato på den ene, alt i én import); ét navngivet tilfælde pr. undtagelse, hvor samme skrivning på en **fremmed** person
 stadig afvises; `synlig_stopper` (en opdigtet fejl sætter `privat=false` før afslutningen: alt rulles tilbage); `fakta_paa_rette_person`; `null_for_kendt`; `ufaerdig`; `floruit_kendt_far`;
@@ -339,8 +352,7 @@ har oprettet en person. Derefter runbook, `status.md`, `teknisk-maalarkitektur.m
 ## Ikke efterprøvet
 
 - Da planen blev skrevet, var intet kørt; alt om koden var læst.
-- Én ting, som koden tyder på, og `hele_vejen` skal vise: vielsens binding gælder på en familie, importen selv har lavet. Opgave 3 har set de tre andre i en engangsbase, hvor to kontroller i
-  `red_tillaeg_afslut` var slået fra og båndene skrevet i hånden (opgave 6 og 7 skal vise dem med den rigtige kode): kernens kontrolsum tåler en ny
-  medlemsrække i en kendt familie; aktiveringen tager personer uden biografi, placering og `person_external_id`; en genåbnet import kan koble samme persona igen.
+- Opgave 6 har vist, at vielsens binding gælder på en familie, importen selv har lavet, at kernens kontrolsum tåler en ny medlemsrække i en kendt familie, og at aktiveringen tager personer uden
+  biografi, placering og `person_external_id`. At en genåbnet import kan koble samme persona igen, er kun set i en engangsbase; det skal opgave 7 vise.
 - Om grænsen på ét fremmed træf for hver fem personer holder. Tallet er valgt, ikke målt; målingen i opgave 2 afgør det.
 - Hvor mange af de 41 børn i specens afsnit 8, der har en forælder kun i en note og derfor ikke oprettes (B8). Tælles, når opgave 10 begynder.
