@@ -187,3 +187,7 @@
 
 # Kun grundlagets egen fortrydelse når sætningen: et tillæg opretter ingen personer, og uden personer i sættet kaldes funktionen ikke for tabellen person.
 2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.creation_import_disposition	NO KEY UPDATE	d.id=kort.id AND private.tillaeg_kort_fortrudt(kort.import_id,kort.koersel)
+
+# #883 opgave 9: id'erne inde i kortene på nye personer. Alle, der skriver et kort (»Slet helt«, sletning af kildetekst, et fortrudt ændringssæt og en fortrudt import),
+# holder P2 alene, før de skriver, så to af dem kan ikke vente på hinandens kort. Godkendelsen indsætter kun nye rækker.
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.creation_import_disposition	NO KEY UPDATE	d.id=kort.kort AND private.tillaeg_kort_fortrudt(kort.import_id,kort.koersel)

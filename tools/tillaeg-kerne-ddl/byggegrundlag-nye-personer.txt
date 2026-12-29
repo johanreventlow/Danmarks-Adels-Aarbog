@@ -10,3 +10,13 @@ private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,
 public.red_tillaeg_afslut(uuid)|f431d611f88861e22da08a0334e1910a
 private.import_vindue_vurder(uuid,boolean)|857ed4bc8e4ab266ebe0427bee0e0c14
 private.tillaeg_fortryd_maal(uuid)|eb48eab044653ab581251182625b2feb
+private.bogtekst_personaer(bigint)|91d3955cb59f1ddc446a262164dd966f
+private.import_fortryd_beregn(uuid)|9e296aefa82903a6e4bce3d2058f0060
+private.import_fortryd_slet_tabel(text)|2a65f9eb0a53ed79e17e3f930f8eb857
+private.person_purge_inventar()|4443a2362127a13f0ac0a41eb3088a4b
+private.person_purge_plan_fra_historik(bigint,jsonb)|c5f250c8661ab4db805efd7d29d40651
+private.person_purge_undtagelser()|d9c3ce26ffe8b654c049e242f4f8195e
+private.person_slet_spaerring(bigint)|93c9ae4e028f34072817539bfc0c4db5
+private.tillaeg_kortkobling(uuid[])|3ac5b4cb98f91548dc37d8c314836702
+public._version_delete_row(text,jsonb)|af9701262b009c696bff3ba46f8b30ef
+public.red_slet_person_helt(bigint,text)|04df5db8f6425fd140ee414790b75f67

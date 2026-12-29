@@ -78,6 +78,9 @@ gruppe_ok "$nu" nye_udgivelse
 nr="${name}_nr"
 opret "$nr"; byg "$nr"
 gruppe_ok "$nr" nye_fortryd
+ns="${name}_ns"
+opret "$ns"; byg "$ns"
+gruppe_ok "$ns" nye_slet
 p="${name}_p"
 opret "$p"; byg "$p"
 gruppe_ok "$p" person

@@ -570,7 +570,7 @@ DYNAMISK_SUM = {
     'private.bogtekst_laas_raekker': '450229aa168c', 'private.bogtekst_noter': 'd6eb1662617d', 'private.bogtekst_plan': '98b1f14e3e0c',
     'private.bogtekst_raekke': '98d56c1777db', 'private.bogtekst_udfoer': 'e05e129bd626',
     'private.creation_import_after_sha': 'd64f6e71a09f', 'private.creation_import_raekke': 'd64f6e71a09f',
-    'private.ensure_reimport_operations': '25527e7acf4e', 'private.import_fortryd_beregn': 'a73d10d27238',
+    'private.ensure_reimport_operations': '25527e7acf4e', 'private.import_fortryd_beregn': '150daa51da37',
     'private.import_fortryd_slet_tabel': 'a13c835eea8f', 'private.import_vindue_vurder': '1a38705a006a',
     'private.place_henvisninger': '54bc79c3b53d', 'private.tillaeg_tilstand': '38aabe201426', 'public.red_tillaeg_laas': '91d9bab2a2bd', 'private.validate_estate_kobling': '82fbd1fe2436',
     'public._version_current_row': 'd1346870e3cb', 'public._version_delete_row': 'e907b5ca6af6', 'public._version_lock_row': 'c4879fcd4fa4',
