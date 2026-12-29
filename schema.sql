@@ -46072,6 +46072,23 @@ BEGIN
   FROM alle a JOIN samlet n ON n.kid=a.kid JOIN samlet k ON k.kid=a.anden;
 END $tillaeg_ligner$;
 
-REVOKE ALL ON FUNCTION private.tillaeg_navneled(text),private.tillaeg_dato(text),private.tillaeg_ligner(uuid,jsonb)
+-- Kontrolsummen pr. ny af de kandidater, der stopper (B5): arket skriver den på kortet, og godkendelsen søger igen og kræver den samme. Rækkerne er
+-- [grund, person_id, ny_persona_key] i fast orden; den tomme liste har også en sum, og kun_dato er ikke med.
+CREATE OR REPLACE FUNCTION private.tillaeg_kandidat_summer(p_import_id uuid,p_nye jsonb)
+RETURNS TABLE(persona_key text,kandidater_sha256 text)
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,private AS $tillaeg_kandidat_summer$
+#variable_conflict use_column
+DECLARE v_traef jsonb;
+BEGIN
+  SELECT coalesce(jsonb_agg(to_jsonb(l)),'[]') INTO v_traef FROM private.tillaeg_ligner(p_import_id,p_nye) l WHERE l.stopper;
+  RETURN QUERY
+  SELECT n->>'persona_key',private.reimport_canonical_json_sha256(coalesce((
+      SELECT jsonb_agg(jsonb_build_array(t->'grund',t->'person_id',t->'ny_persona_key')
+        ORDER BY t->>'grund' COLLATE "C",(t->>'person_id')::bigint,t->>'ny_persona_key' COLLATE "C")
+      FROM jsonb_array_elements(v_traef) t WHERE t->>'persona_key'=n->>'persona_key'),'[]'))
+  FROM jsonb_array_elements(p_nye) n;
+END $tillaeg_kandidat_summer$;
+
+REVOKE ALL ON FUNCTION private.tillaeg_navneled(text),private.tillaeg_dato(text),private.tillaeg_ligner(uuid,jsonb),private.tillaeg_kandidat_summer(uuid,jsonb)
   FROM PUBLIC,anon,authenticated,service_role;
 -- END tillaeg-nye-personer

@@ -2817,7 +2817,8 @@ BEGIN
   END LOOP;
   -- En dag, kalenderen ikke har, er ikke en hel dag.
   IF private.tillaeg_dato('31. april 1990') IS DISTINCT FROM ARRAY[date '1990-01-01',date '1990-12-31'] THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: umulig dato'; END IF;
-  IF EXISTS (SELECT 1 FROM unnest(ARRAY['private.tillaeg_navneled(text)','private.tillaeg_dato(text)','private.tillaeg_ligner(uuid,jsonb)']) f CROSS JOIN unnest(ARRAY['anon','authenticated','service_role']) rl WHERE has_function_privilege(rl,f,'EXECUTE')) THEN
+  IF EXISTS (SELECT 1 FROM unnest(ARRAY['private.tillaeg_navneled(text)','private.tillaeg_dato(text)','private.tillaeg_ligner(uuid,jsonb)',
+      'private.tillaeg_kandidat_summer(uuid,jsonb)']) f CROSS JOIN unnest(ARRAY['anon','authenticated','service_role']) rl WHERE has_function_privilege(rl,f,'EXECUTE')) THEN
     RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: en klient må kalde søgningen';
   END IF;
 END $navneled_ens_med_python$;
@@ -2900,6 +2901,10 @@ BEGIN
   IF v IS DISTINCT FROM v_vil THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: %',p_navn USING DETAIL=format('fik »%s«, forventede »%s«',v,v_vil); END IF;
   INSERT INTO pg_temp.nd_svar VALUES (p_navn);
 END $$;
+CREATE FUNCTION pg_temp.nd_sum(p_nye jsonb,p_noegle text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT kandidater_sha256 FROM private.tillaeg_kandidat_summer(pg_temp.nd_import(),p_nye) WHERE persona_key=p_noegle
+$$;
+
 BEGIN;
 SET LOCAL session_replication_role=replica;
 
@@ -3016,7 +3021,7 @@ BEGIN
     PERFORM pg_temp.ts_tjek('uden_navn_stopper: kun nøglen',v_detail='persona_key='||r.noegle,v_detail);
     INSERT INTO pg_temp.nd_svar VALUES (r.noegle);
   END LOOP;
-  FOREACH f IN ARRAY ARRAY['tillaeg_ligner'] LOOP
+  FOREACH f IN ARRAY ARRAY['tillaeg_ligner','tillaeg_kandidat_summer'] LOOP
     FOR r IN SELECT * FROM (VALUES
       ('null'::jsonb,'TILLAEG_NY_PAYLOAD_UGYLDIG'),('{}','TILLAEG_NY_PAYLOAD_UGYLDIG'),('[1]','TILLAEG_NY_PAYLOAD_UGYLDIG'),('[[]]','TILLAEG_NY_PAYLOAD_UGYLDIG'),
       (jsonb_build_array(k||jsonb_build_object('kandidater_sha256',repeat('a',64))),'TILLAEG_NY_PAYLOAD_UGYLDIG'),
@@ -3038,6 +3043,28 @@ SELECT pg_temp.nd_tjek('importens egne',jsonb_build_array(pg_temp.nd_kort('n-ege
 UPDATE private.creation_import_write SET import_id=(SELECT id FROM private.creation_import WHERE import_key='tg-uden') WHERE seq=900001;
 SELECT pg_temp.nd_tjek('en anden imports',jsonb_build_array(pg_temp.nd_kort('n-egen')),'n-egen>egen:navn_og_aar');
 
+-- ---------- kontrolsummen ----------
+DO $sum$
+DECLARE k jsonb:=jsonb_build_array(pg_temp.nd_kort('n-kun'),pg_temp.nd_kort('n-ingen'),pg_temp.nd_kort('n-dato'));
+  v_tom text:=private.reimport_canonical_json_sha256('[]'); v text; v_kort jsonb; v_id bigint;
+BEGIN
+  PERFORM pg_temp.ts_tjek('én sum pr. ny',(SELECT count(*)=3 AND count(DISTINCT persona_key)=3 FROM private.tillaeg_kandidat_summer(pg_temp.nd_import(),k)));
+  -- kun_dato er ikke med, så den og ingen træf giver den tomme listes sum.
+  PERFORM pg_temp.ts_tjek('den tomme sum',pg_temp.nd_sum(k,'n-ingen')=v_tom AND pg_temp.nd_sum(k,'n-kun')=v_tom);
+  v:=pg_temp.nd_sum(k,'n-dato');
+  PERFORM pg_temp.ts_tjek('summen er id og grund',v=private.reimport_canonical_json_sha256(jsonb_build_array(jsonb_build_array('dato_og_mere',pg_temp.nd_id('dato-navn'),NULL))),v);
+  PERFORM pg_temp.nd_person('dato-navn-2',ARRAY['Ravnhild Solbakke']);
+  PERFORM pg_temp.ts_tjek('en ny kandidat giver en ny sum',pg_temp.nd_sum(k,'n-dato')<>v);
+  v_id:=pg_temp.nd_id('dato-navn-2');   -- planlæggeren kalder ellers opslaget med blokkens gamle øjebliksbillede
+  DELETE FROM public.assertion a USING public.fact f WHERE a.target_type='fact' AND a.target_id=f.id AND f.subjekt_type='person' AND f.subjekt_id=v_id;
+  UPDATE public.person SET visning_fuldt_navn=NULL WHERE id=v_id;
+  PERFORM pg_temp.ts_tjek('en forsvundet kandidat giver den gamle sum',pg_temp.nd_sum(k,'n-dato')=v);
+  -- Samme form som på kortet: summerne sat på består godkendelsens formprøve.
+  SELECT jsonb_agg(n||jsonb_build_object('kandidater_sha256',s.kandidater_sha256)) INTO v_kort
+  FROM jsonb_array_elements(k) n JOIN private.tillaeg_kandidat_summer(pg_temp.nd_import(),k) s ON s.persona_key=n->>'persona_key';
+  PERFORM pg_temp.ts_tjek('kortene med summer har godkendelsens form',private.tillaeg_nye_ok(v_kort) AND jsonb_array_length(v_kort)=3);
+  INSERT INTO pg_temp.nd_svar VALUES ('summen');
+END $sum$;
 SELECT count(DISTINCT navn) AS nd_antal FROM nd_svar \gset
 ROLLBACK;
 
@@ -3084,8 +3111,7 @@ ANALYZE private.interpretation;
 DO $tid$
 DECLARE v_start timestamptz:=clock_timestamp(); v_sek numeric; v_antal integer; v_faktor numeric:=current_setting('daa.tid_faktor')::numeric;
 BEGIN
-  PERFORM count(*) FROM private.tillaeg_ligner(pg_temp.nd_import(),(SELECT nye FROM nt_nye));
-  v_antal:=jsonb_array_length((SELECT nye FROM nt_nye));
+  SELECT count(*) INTO v_antal FROM private.tillaeg_kandidat_summer(pg_temp.nd_import(),(SELECT nye FROM nt_nye));
   v_sek:=round(extract(epoch FROM clock_timestamp()-v_start),2);
   PERFORM set_config('daa.nd_sek',v_sek::text,false);
   PERFORM pg_temp.ts_tjek('tid: alle 200',v_antal=200,v_antal::text);

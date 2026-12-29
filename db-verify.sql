@@ -18189,7 +18189,8 @@ BEGIN
     ('private.tillaeg_daekning(uuid)','8a190775622d27b42405101c84632c2a','s',true,'search_path=pg_catalog, private'),
     ('private.tillaeg_navneled(text)','4e07b06476cea0e91f5299ef4fee79a1','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_dato(text)','79b6469642d84fa6d76f74a661c7a472','i',false,'search_path=pg_catalog'),
-    ('private.tillaeg_ligner(uuid,jsonb)','5441d770e42f29430fad20734a3dfe4b','s',false,'search_path=pg_catalog, public, private')
+    ('private.tillaeg_ligner(uuid,jsonb)','5441d770e42f29430fad20734a3dfe4b','s',false,'search_path=pg_catalog, public, private'),
+    ('private.tillaeg_kandidat_summer(uuid,jsonb)','046a1ae6fccae1bae1c36d72a976ff3b','s',false,'search_path=pg_catalog, private')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);
