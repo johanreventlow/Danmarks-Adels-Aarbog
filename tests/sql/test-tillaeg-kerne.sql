@@ -3000,6 +3000,8 @@ BEGIN
       AND coalesce(visning_navn,'')='' FROM public.person WHERE id=v_person));
     PERFORM pg_temp.ts_tjek(n||': koblingen',(SELECT decision_status='accepted' AND version=1 AND evidence=jsonb_build_object('batch_id',b,'rule','tillaeg-ny-person-v1') FROM private.source_persona_identity WHERE canonical_person_id=v_person));
     -- Som kernens persontrin: hverken redaktørens navn eller e-mail gemmes ved koblingen, kun hendes uuid.
+    PERFORM pg_temp.ts_tjek(n||': regelnavnet er et fast ord, ikke bogens',private.bogtekst_beholdes('rule',to_jsonb('tillaeg-ny-person-v1'::text)));
+
     PERFORM pg_temp.ts_tjek(n||': koblingen bærer redaktørens uuid',(SELECT count(*)=2 AND bool_and(x.navn=x.af::text) FROM (
       SELECT decided_by_name AS navn,decided_by AS af FROM private.source_persona_identity WHERE canonical_person_id=v_person
       UNION ALL SELECT decided_by_name,decided_by FROM private.source_persona_identity_event WHERE canonical_person_id=v_person) x));

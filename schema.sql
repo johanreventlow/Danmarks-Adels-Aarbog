@@ -45816,6 +45816,36 @@ BEGIN
     'dispositioner',jsonb_array_length(p_payload->'dispositioner'),'afgoerelse_sha256',p_payload->>'afgoerelse_sha256');
 END $tillaeg_trin_godkendelse$;
 
+-- Som i kernen, og med de nye personers regelnavn: »Slet helt« må ikke tage det for bogens ord.
+CREATE OR REPLACE FUNCTION private.bogtekst_faste_ord()
+RETURNS TABLE(noegle text, ord text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_faste_ord$
+  SELECT 'predicate',p.predicate FROM private.interpretation_predicate p
+  UNION ALL
+  SELECT CASE w.scheme WHEN 'clause_classification' THEN 'classification' ELSE 'disposition' END,w.code FROM private.vocab w
+   WHERE w.scheme IN ('clause_classification','clause_disposition_machine','clause_disposition_human')
+  UNION ALL
+  SELECT v.noegle,o.ord FROM (VALUES
+    ('rule', ARRAY['familie-accept-v1','boerneklausul-v1','relationspersona-accept-v1','pakke-accept-v1','relationspersona-navn-v1',
+      'import-klynge-v1','koen-v1','identity-per-actor-v1','tillaeg-accept-v1','tillaeg-kendt-person-v1','tillaeg-ny-person-v1']),
+    ('reason', ARRAY['new_person_needed','publication_binding_disputed','unknown']),
+    ('basis', ARRAY['web_detail','human_sheet','family_corroboration','source_text_revision']),
+    ('action', ARRAY['same','different','unresolved','new_person_needed']),
+    ('duplicate_binding', ARRAY['rank','family']),
+    ('status', ARRAY['proposed','accepted','rejected','unresolved','superseded','draft','published','withdrawn']),
+    ('decision_status', ARRAY['proposed','accepted','rejected','unresolved','superseded']),
+    ('interpretation_kind', ARRAY['property','relation','event','mention']),
+    ('evidence_role', ARRAY['supporting','context','contradicting']),
+    ('party_role', ARRAY['principal','spouse','child','parent']),
+    ('placement_role', ARRAY['principal_member','co_principal','mentioned_spouse','child_reference']),
+    ('target_type', ARRAY['person','family','fact','assertion','relation','narrative','haendelse','lineage','source','coat_of_arms',
+      'historical_event']),
+    ('operation', ARRAY['reimport','reversal','cutover','name_completion','person_create','source_evidence','clause_evidence','clause_revision',
+      'source_text_revision','interpretation_proposal','relation_persona','relation_person_create','relation_disposition','tillaeg'])
+  ) v(noegle, ordliste)
+  CROSS JOIN LATERAL unnest(v.ordliste) o(ord)
+$bogtekst_faste_ord$;
+
 -- Som i kernen, og med de nye personers regel om redaktørens navn.
 CREATE OR REPLACE FUNCTION private.decide_source_persona_identity(
   p_source_persona_id uuid,
