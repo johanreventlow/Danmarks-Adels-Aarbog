@@ -5,3 +5,6 @@ private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,
 private.tillaeg_trin()|6ec0010bccc0846ba754138a12e2b3d0
 private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)|96742b3e035ed1c62ece98f051f0d3d3
 private.bogtekst_faste_ord()|e7cd7a6cf95026de6be14142a1c45ca5
+private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)|1c55329b9bbe6661e67b0d93a1db8a30
+private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)|9992c5df1cb4dcc0f533220478475859
+public.red_tillaeg_afslut(uuid)|f431d611f88861e22da08a0334e1910a

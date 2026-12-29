@@ -580,7 +580,8 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # bindeparameter. creation_import_tabelklasse og person_purge_undtagelser defineres igen i blokken tillaeg-kerne; tallet står i begrundelser
   # (»invariant 1, … pkt. 3«) og kommentarer — intet af det er et source_id.
   # generic_invariant: private.tillaeg_trin_godkendelse, private.tillaeg_trin_accept og private.tillaeg_trin_faktum (#883): formen af en uuid; private.tillaeg_trin: dispatchtabellens nummer.
-  # Blokken tillaeg-nye-personer har sin egen udgave af tillaeg_trin_godkendelse (#2 i schema.sql) med samme uuid-form og af tillaeg_trin med samme nummer.
+  # Blokken tillaeg-nye-personer har sin egen udgave af tillaeg_trin_godkendelse, tillaeg_trin_faktum og tillaeg_trin_vielse (#2 i schema.sql) med samme
+  # uuid-form og af tillaeg_trin med samme nummer.
   # Blokkens udgave af private.decide_source_persona_identity har kernens to tal uændret (samme_som-oprindelsens vagt).
   # generic_invariant: private.tillaeg_trin_vielse bruger {3} i uuid-formen. Personsletningens fælles plan erstattes
   # i tillægsblokken og beholder sine tre faseangivelser; vagten person_purge_tilladt erstattes også, og dens tal er i en kommentar.
@@ -648,6 +649,8 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      "l1a-schema/private.tillaeg_trin_godkendelse#2/integer_3/001",
                      "l1a-schema/private.decide_source_persona_identity#1/integer_3/001",
                      "l1a-schema/private.decide_source_persona_identity#1/integer_3/002",
+                     "l1a-schema/private.tillaeg_trin_faktum#2/integer_3/001",
+                     "l1a-schema/private.tillaeg_trin_vielse#2/integer_3/001",
                      "l1a-schema/private.tillaeg_trin#2/integer_3/001",
                      # tillaeg_dato (dubletsøgningen): træfgrupper og årstalsmønstre, ikke en kontraktversion
                      sprintf("l1a-schema/private.tillaeg_dato#1/integer_3/%03d", 1:7)),
@@ -682,6 +685,8 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
       "private.tillaeg_trin#1/integer_3/001")),
     "nye-personer-migration" = c("nye-personer-migration/private.tillaeg_trin_godkendelse#1/integer_3/001",
                                  sprintf("nye-personer-migration/private.decide_source_persona_identity#1/integer_3/%03d", 1:2),
+                                 "nye-personer-migration/private.tillaeg_trin_faktum#1/integer_3/001",
+                                 "nye-personer-migration/private.tillaeg_trin_vielse#1/integer_3/001",
                                  "nye-personer-migration/private.tillaeg_trin#1/integer_3/001",
                                  sprintf("nye-personer-migration/private.tillaeg_dato#1/integer_3/%03d", 1:7)))
   for (kilde in list(list(navn = "l1a-schema", d = l1a_schema_lines()), list(navn = "l1a-migration", d = l1a_migration_lines()))) {
