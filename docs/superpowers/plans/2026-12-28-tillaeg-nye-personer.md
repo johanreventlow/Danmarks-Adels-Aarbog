@@ -171,7 +171,11 @@ giver én person); `kvittering_uden_navn`.
 `tillaeg_kvittering_ord`; ingen nye ord. `private.tillaeg_familie(p_import_id uuid, p_persona_key text) RETURNS bigint` læser det i kvitteringen fra samme kørsel.
 
 **Afviser:** `TILLAEG_FAMILIE_FINDES` (de er et par i forvejen, også gennem en dublet), `TILLAEG_FAMILIE_ENLIG` (den kendte har en familie med børn og uden partner, som ikke står i `enlige`),
-`TILLAEG_FAMILIE_NUMMER` (B6), `TILLAEG_NY_BAAND_UMULIGT` (en ny gift med sin egen forælder, eller det samme ægteskab står på begge parters kort). `_tjek_partner_loft` gælder uændret.
+`TILLAEG_FAMILIE_NUMMER` (B6), `TILLAEG_NY_BAAND_UMULIGT` (en ny gift med sin egen forælder, eller det samme ægteskab står på begge parters kort), `TILLAEG_NY_BAAND_DUBLET`
+(den kendte peger selv på en anden med `samme_som`, B10; gælder også forældre i `nyt_barn`). `_tjek_partner_loft` gælder uændret.
+
+Som bygget: `enlige` skal være **præcis** den kendtes (og dens dubletters) familier med mindst ét barn og uden anden partner, hverken færre eller flere; en ny har ingen.
+Nummeret må ikke stå på en partnerrække hos nogen af de to, heller ikke hos en ny, der gifter sig to gange.
 
 **Prøver** (`nye_familie`): `kendt_og_ny`, `begge_nye`, `par_findes`, `par_gennem_dublet`, `enlig_familie`, `nummer_taget`, `kendte_raekker_uroert`, `ny_gift_med_egen_foraelder`, `samme_aegteskab_paa_begge_kort`.
 

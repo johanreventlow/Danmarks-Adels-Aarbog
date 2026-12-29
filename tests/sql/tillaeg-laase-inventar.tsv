@@ -273,6 +273,11 @@
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	person	KEY SHARE	private.creation_import_disposition.person_id
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	private.creation_import	KEY SHARE	private.creation_import_godkendelse.import_id
 2	private.tillaeg_trin_godkendelse	private.tillaeg_trin_godkendelse	private.creation_import_godkendelse	KEY SHARE	private.creation_import_disposition.import_id,koersel
+2	private.tillaeg_trin_ny_familie	_tjek_partner_loft (trigger)	family	UPDATE	id = NEW.family_id
+2	private.tillaeg_trin_ny_familie	log_change (trigger)	change_set	KEY SHARE	change_event.change_set_id
+2	private.tillaeg_trin_ny_familie	private.tillaeg_trin_ny_familie	family	KEY SHARE	family_member.family_id
+2	private.tillaeg_trin_ny_familie	private.tillaeg_trin_ny_familie	person	KEY SHARE	family_member.person_id
+2	private.tillaeg_trin_ny_familie	regen_person_floruit (trigger)	person	NO KEY UPDATE	p.id = pid AND p.visning_floruit IS DISTINCT FROM final.floruit
 2	private.tillaeg_trin_ny_person	log_change (trigger)	change_set	KEY SHARE	change_event.change_set_id
 2	private.tillaeg_trin_ny_person	private.decide_source_persona_identity	person	KEY SHARE	private.source_persona_identity.canonical_person_id
 2	private.tillaeg_trin_ny_person	private.decide_source_persona_identity	person	KEY SHARE	private.source_persona_identity_event.canonical_person_id

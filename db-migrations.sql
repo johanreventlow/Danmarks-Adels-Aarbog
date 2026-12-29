@@ -98640,6 +98640,100 @@ BEGIN
   RETURN jsonb_build_object('status','skrevet','person_id',v_person,'identitet','oprettet');
 END $tillaeg_trin_ny_person$;
 
+-- ---------- Ægteskabet og båndet til forældrene (planens opgave 4 og 5) ----------
+-- Fælles for de to trin: godkendelsen skal være givet i denne transaktion og denne kørsel (kun den søger efter dubletter, og kun mens låsene holder
+-- redaktørerne ude), payloaden er tom, og personen har et kort. Giver kortet.
+CREATE OR REPLACE FUNCTION private.tillaeg_ny_kort(p_import private.creation_import,p_noegle text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog,private AS $tillaeg_ny_kort$
+DECLARE v_kort jsonb;
+BEGIN
+  IF p_payload IS DISTINCT FROM '{}'::jsonb THEN RAISE EXCEPTION 'TILLAEG_NY_PAYLOAD_UGYLDIG'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id
+      WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.begin_xid=pg_current_xact_id_if_assigned()
+        AND e.operation='tillaeg' AND e.payload->>'trin'='godkendelse') THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+  v_kort:=private.tillaeg_ny(p_import.id,p_noegle);
+  IF v_kort IS NULL THEN RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER'; END IF;
+  RETURN v_kort;
+END $tillaeg_ny_kort$;
+
+-- Er personen en dublet, altså den, der peger på en anden med samme_som? Et ægteskab og en forælder hører på gruppens hovedperson (B10).
+CREATE OR REPLACE FUNCTION private.tillaeg_er_dublet(p_person_id bigint)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $tillaeg_er_dublet$
+  SELECT EXISTS (SELECT 1 FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=p_person_id)
+$tillaeg_er_dublet$;
+
+-- Familien, trinnet ny_familie har oprettet under p_persona_key i DENNE transaktion. Kvitteringen alene er ikke nok: familien skal stå på skrivelisten.
+CREATE OR REPLACE FUNCTION private.tillaeg_familie(p_import_id uuid,p_persona_key text)
+RETURNS bigint LANGUAGE plpgsql STABLE SET search_path=pg_catalog,private AS $tillaeg_familie$
+DECLARE v_familie bigint;
+BEGIN
+  SELECT (e.payload#>>'{result_receipt,family_id}')::bigint INTO v_familie
+  FROM private.creation_import i
+  JOIN private.creation_import_batch c ON c.import_id=i.id AND c.koersel=i.koersel AND c.begin_xid=pg_current_xact_id_if_assigned()
+  JOIN private.reimport_event e ON e.batch_id=c.batch_id AND e.operation='tillaeg' AND e.element_id='tillaeg:ny_familie:'||p_persona_key
+  WHERE i.id=p_import_id AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=i.id AND w.batch_id=c.batch_id
+    AND w.tabel='family' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',(e.payload#>>'{result_receipt,family_id}')::bigint));
+  IF v_familie IS NULL THEN RAISE EXCEPTION 'TILLAEG_NY_IKKE_OPRETTET'; END IF;
+  RETURN v_familie;
+END $tillaeg_familie$;
+
+-- Ægteskabet på en nys kort: én familie og to partnerrækker med bogens nummer. Kendte rækker røres ikke.
+CREATE OR REPLACE FUNCTION private.tillaeg_trin_ny_familie(
+  p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $tillaeg_trin_ny_familie$
+DECLARE
+  v_kort jsonb:=private.tillaeg_ny_kort(p_import,p_noegle,p_payload);
+  v_selv constant jsonb:=jsonb_build_object('persona_key',p_noegle);
+  v_med_ref jsonb;
+  v_med_kort jsonb;   -- kun når den anden også er ny
+  v_ordinal integer;
+  v_ny bigint;
+  v_med bigint;
+  v_ny_gruppe bigint[];
+  v_med_gruppe bigint[];
+  v_enlige bigint[]:='{}';
+  v_familie bigint;
+BEGIN
+  IF v_kort->'familie'='null' THEN RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER'; END IF;
+  v_med_ref:=v_kort#>'{familie,med}';
+  v_ordinal:=(v_kort#>>'{familie,ordinal}')::integer;
+  v_ny:=private.tillaeg_oploes(p_import.id,v_selv);
+  v_med:=private.tillaeg_oploes(p_import.id,v_med_ref);
+  v_med_kort:=private.tillaeg_ny(p_import.id,v_med_ref->>'persona_key');
+  v_ny_gruppe:=ARRAY(SELECT pid FROM public._samme_som_gruppe(v_ny));
+  v_med_gruppe:=ARRAY(SELECT pid FROM public._samme_som_gruppe(v_med));
+  -- Gift med sin egen forælder (også gennem en dublet), den nye forælder gift med sit barn, eller det samme ægteskab på begge parters kort.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_kort#>'{foraeldre,personer}') h
+        WHERE h=v_med_ref OR (h->>'person_id')::bigint=ANY(v_med_gruppe))
+     OR coalesce(v_med_kort#>'{foraeldre,personer}' @> jsonb_build_array(v_selv),false)
+     OR coalesce(v_med_kort#>'{familie,med}'=v_selv,false) THEN
+    RAISE EXCEPTION 'TILLAEG_NY_BAAND_UMULIGT';
+  END IF;
+  IF v_med_kort IS NULL AND private.tillaeg_er_dublet(v_med) THEN RAISE EXCEPTION 'TILLAEG_NY_BAAND_DUBLET'; END IF;
+  IF EXISTS (SELECT 1 FROM public.family_member a JOIN public.family_member b ON b.family_id=a.family_id AND b.rolle='partner' AND b.person_id<>a.person_id
+      WHERE a.rolle='partner' AND a.person_id=ANY(v_ny_gruppe) AND b.person_id=ANY(v_med_gruppe)) THEN
+    RAISE EXCEPTION 'TILLAEG_FAMILIE_FINDES';
+  END IF;
+  -- En kendts familie med børn og uden partner kunne være netop dette ægteskab. Kortet skal nævne præcis dem, så et menneske har set dem.
+  IF v_med_kort IS NULL THEN
+    SELECT coalesce(array_agg(DISTINCT a.family_id ORDER BY a.family_id),'{}') INTO v_enlige FROM public.family_member a
+     WHERE a.rolle='partner' AND a.person_id=ANY(v_med_gruppe)
+       AND NOT EXISTS (SELECT 1 FROM public.family_member p WHERE p.family_id=a.family_id AND p.rolle='partner' AND p.person_id<>ALL(v_med_gruppe))
+       AND EXISTS (SELECT 1 FROM public.family_member b WHERE b.family_id=a.family_id AND b.rolle<>'partner');
+  END IF;
+  IF v_enlige IS DISTINCT FROM ARRAY(SELECT DISTINCT x::bigint FROM jsonb_array_elements_text(v_kort#>'{familie,enlige}') x ORDER BY 1) THEN
+    RAISE EXCEPTION 'TILLAEG_FAMILIE_ENLIG';
+  END IF;
+  -- Bogens nummer må ikke være brugt hos nogen af de to (B6).
+  IF EXISTS (SELECT 1 FROM public.family_member m WHERE m.rolle='partner' AND m.ordinal=v_ordinal AND m.person_id=ANY(v_ny_gruppe||v_med_gruppe)) THEN
+    RAISE EXCEPTION 'TILLAEG_FAMILIE_NUMMER';
+  END IF;
+
+  INSERT INTO public.family(type) VALUES ('vielse') RETURNING id INTO v_familie;
+  INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (v_familie,v_med,'partner',v_ordinal),(v_familie,v_ny,'partner',v_ordinal);
+  RETURN jsonb_build_object('status','skrevet','family_id',v_familie);
+END $tillaeg_trin_ny_familie$;
+
 -- Som i kernen, og med de nye personers trin. Rækkefølgen er den, pakken skal køre dem i.
 CREATE OR REPLACE FUNCTION private.tillaeg_trin()
 RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_trin$
@@ -98652,15 +98746,19 @@ RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUA
      ARRAY['private.source_persona_identity','private.source_persona_identity_event']),
     ('accept',4,'private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
      ARRAY['private.interpretation','private.interpretation_observation']),
-    ('faktum',5,'private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+    ('ny_familie',5,'private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['family','family_member']),
+    ('faktum',6,'private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
      ARRAY['fact','assertion','citation','conclusion','private.interpretation_promotion']),
-    ('vielse',6,'private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+    ('vielse',7,'private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
      ARRAY['fact','assertion','citation','conclusion','private.interpretation_promotion'])
 $tillaeg_trin$;
 
 REVOKE ALL ON FUNCTION private.tillaeg_henvisning_ok(jsonb),private.tillaeg_nye_ok(jsonb),private.tillaeg_ny(uuid,text),private.tillaeg_oploes(uuid,jsonb),
   private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid),
-  private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin()
+  private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin(),
+  private.tillaeg_ny_kort(private.creation_import,text,jsonb),private.tillaeg_er_dublet(bigint),private.tillaeg_familie(uuid,text),
+  private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)
   FROM PUBLIC,anon,authenticated,service_role;
 
 SET LOCAL lock_timeout TO DEFAULT;

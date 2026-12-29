@@ -66,6 +66,9 @@ grep -E '^VARIGHED nye_dublet: [0-9.]+ s$' "$tmp/gruppe.log" || fail "gruppen ny
 np="${name}_np"
 opret "$np"; byg "$np"
 gruppe_ok "$np" nye_person
+nf="${name}_nf"
+opret "$nf"; byg "$nf"
+gruppe_ok "$nf" nye_familie
 p="${name}_p"
 opret "$p"; byg "$p"
 gruppe_ok "$p" person
