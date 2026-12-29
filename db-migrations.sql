@@ -99753,6 +99753,233 @@ BEGIN
     'citation_id',v_citation,'promotion_id',v_promotion,'conclusion_id',v_conclusion,'sted_id',v_sted);
 END $tillaeg_trin_vielse$;
 
+-- ---------- Fortrydelse og frist (planens opgave 7) ----------
+-- Som i kernen, og med de familier og personer, importen har knyttet sammen (#883).
+CREATE OR REPLACE FUNCTION private.tillaeg_fortryd_maal(p_import_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_maal jsonb; v_relationer bigint[]; v_fundet record; v_egne_offentlige boolean; v_ukendt boolean;
+BEGIN
+  WITH egne AS MATERIALIZED (SELECT * FROM private.tillaeg_egne(p_import_id)),
+  paastande AS MATERIALIZED (
+    SELECT a.target_type,a.target_id FROM egne w
+      JOIN public.assertion a ON a.id=CASE WHEN w.tabel='assertion' THEN (w.pk->>'id')::bigint END
+  ), fakta AS (
+    SELECT f.subjekt_type,f.subjekt_id,f.sted_id FROM egne w
+      JOIN public.fact f ON f.id=CASE WHEN w.tabel='fact' THEN (w.pk->>'id')::bigint END
+    UNION
+    SELECT f.subjekt_type,f.subjekt_id,f.sted_id FROM paastande a
+      JOIN public.fact f ON a.target_type='fact' AND a.target_id=f.id
+  ), relationer AS MATERIALIZED (
+    SELECT r.id,r.subjekt_type,r.subjekt_id,r.objekt_type,r.objekt_id FROM paastande a
+      JOIN public.relation r ON a.target_type='relation' AND a.target_id=r.id
+    UNION
+    SELECT r.id,r.subjekt_type,r.subjekt_id,r.objekt_type,r.objekt_id FROM egne w
+      JOIN public.relation r ON r.id=CASE WHEN w.tabel='relation' THEN (w.pk->>'id')::bigint END
+  ), maal(art,id) AS (
+    SELECT subjekt_type,subjekt_id FROM fakta
+    UNION SELECT 'place',sted_id FROM fakta WHERE sted_id IS NOT NULL
+    UNION SELECT subjekt_type,subjekt_id FROM relationer
+    UNION SELECT objekt_type,objekt_id FROM relationer
+    UNION SELECT 'family',f.id FROM egne w
+       JOIN public.family f ON f.id=CASE WHEN w.tabel='family' THEN (w.pk->>'id')::bigint END
+    -- Et bånd, importen har skrevet: familien og personen, også når de er kendte. Ellers mangler de i det gemte billede, når båndet er slettet.
+    UNION SELECT x.art,(w.pk->>x.felt)::bigint FROM egne w CROSS JOIN (VALUES ('family','family_id'),('person','person_id')) x(art,felt) WHERE w.tabel='family_member'
+    UNION SELECT 'person',d.person_id FROM private.creation_import_disposition d JOIN private.creation_import i
+       ON i.id=d.import_id AND i.koersel=d.koersel WHERE i.id=p_import_id AND d.art='identitet' AND d.person_id IS NOT NULL
+    UNION SELECT 'person',unnest(private.import_personer(p_import_id))
+    UNION SELECT 'person',u.person_id FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.person_id IS NOT NULL
+    UNION SELECT 'family',u.family_id FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.family_id IS NOT NULL
+    UNION SELECT 'person',m.person_id FROM private.creation_import_udskudt u JOIN public.family_member m ON m.family_id=u.family_id WHERE u.import_id=p_import_id
+  ), fortolkninger AS (
+    SELECT DISTINCT i.interpretation_key::text AS noegle FROM egne w
+    JOIN private.interpretation_promotion p ON p.id=CASE WHEN w.tabel='private.interpretation_promotion' THEN (w.pk->>'id')::uuid END
+    JOIN private.interpretation i ON i.id=p.interpretation_id
+  )
+  SELECT jsonb_build_object(
+    'personer',ARRAY(SELECT id FROM maal WHERE art='person' ORDER BY id),
+    'familier',ARRAY(SELECT id FROM maal WHERE art='family' ORDER BY id),
+    'godser',ARRAY(SELECT id FROM maal WHERE art='estate' ORDER BY id),
+    'organisationer',ARRAY(SELECT id FROM maal WHERE art='organisation' ORDER BY id),
+    'steder',ARRAY(SELECT id FROM maal WHERE art='place' ORDER BY id),
+    'fortolkninger',ARRAY(SELECT noegle FROM fortolkninger ORDER BY noegle COLLATE "C")),
+    ARRAY(SELECT id FROM relationer),
+    EXISTS (SELECT 1 FROM egne WHERE klasse='slettes'),
+    EXISTS (SELECT 1 FROM fakta WHERE subjekt_type NOT IN ('person','family','estate','organisation','place'))
+      OR EXISTS (SELECT 1 FROM paastande a WHERE
+          NOT ((a.target_type='fact' AND EXISTS (SELECT 1 FROM public.fact f WHERE f.id=a.target_id))
+            OR (a.target_type='relation' AND EXISTS (SELECT 1 FROM relationer r WHERE r.id=a.target_id))))
+  INTO v_maal,v_relationer,v_egne_offentlige,v_ukendt;
+  -- Visse relationsformer er med vilje uden for grundlagssummen (fx billeder).
+  SELECT * INTO v_fundet FROM private.tillaeg_maalraekker(v_maal,'{}');
+  IF v_ukendt OR NOT v_relationer <@ v_fundet.relationer
+     OR (v_egne_offentlige AND NOT EXISTS (SELECT 1 FROM jsonb_each(v_maal) e WHERE e.value<>'[]'::jsonb)) THEN
+    RAISE EXCEPTION 'TILLAEG_FORTRYD_MAAL_MANGLER';
+  END IF;
+  RETURN v_maal;
+END $$;
+
+-- Som i kernen for en almindelig import. Et tillæg har sit eget opslag (#883).
+CREATE OR REPLACE FUNCTION private.import_vindue_vurder(p_import_id uuid, p_fra_temp boolean DEFAULT false)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC' AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_t0 timestamptz; v_lav bigint; v_hoej bigint; v_noegler text[]; v_tabeller text[]; v_personer bigint[];
+  v_vaek boolean; v_hit record; v_hit2 record; v_frem_t timestamptz; v_frist timestamptz; v_detalje jsonb:='{}'::jsonb;
+BEGIN
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_FORTRYD_IMPORT_UKENDT'; END IF;
+  IF v_import.vindue_lukket_at IS NOT NULL THEN
+    RETURN jsonb_build_object('lukket',true,'grund',v_import.vindue_lukket_grund,'tidspunkt',v_import.vindue_lukket_at,'registreret',true);
+  END IF;
+  SELECT NULL::timestamptz AS t,NULL::bigint AS cs_id,NULL::text AS tabel INTO v_hit;
+  SELECT NULL::timestamptz AS t,NULL::bigint AS cs_id INTO v_hit2;
+  -- Sættets nøgler (offentlige tabeller, hvor change_event findes) og om en række i sættet er væk (en purge udefra: den skriver intet change_set).
+  EXECUTE format('SELECT coalesce(array_agg(s.tabel||%L||s.pk::text) FILTER (WHERE s.tabel NOT LIKE %L),%L::text[]),
+                         coalesce(array_agg(DISTINCT s.tabel) FILTER (WHERE s.tabel NOT LIKE %L),%L::text[]),
+                         coalesce(bool_or(s.raekke IS NULL AND s.tabel NOT IN (%L,%L)),false)
+                    FROM %s s','|','private.%','{}','private.%','{}','text_mention','slaegtsnavn_karantaene',
+                 CASE WHEN p_fra_temp THEN 'pg_temp.ik_saet' ELSE 'private.import_fortryd_saet($1)' END)
+    INTO v_noegler,v_tabeller,v_vaek USING p_import_id;
+  v_personer:=private.import_personer(p_import_id);
+  -- Fristen: 14 dage efter første publicering, også mens importen er skjult. Den beregnes FØR opslagene, fordi den begrænser dem opad: en
+  -- fremmed ændring efter fristen kan ikke ændre udfaldet (grunden er 14_dage, hvad den end finder), så change_event læses kun frem til fristen.
+  IF v_import.publiceret_at IS NOT NULL AND v_import.publiceret_at+interval '14 days'<=clock_timestamp() THEN
+    v_frist:=v_import.publiceret_at+interval '14 days';
+    SELECT max(cs.id) INTO v_hoej FROM public.change_set cs WHERE cs.created_at<v_frist;
+  END IF;
+  -- Nedre grænse for opslaget i change_set-id (B60). Ankeret er det LAVESTE change_set.id, hvis created_at ligger højst en time før importens
+  -- første skrivning i den NUVÆRENDE kørsel (en genåbnet import har sine egne skrivninger fra den nye kørsel; kørsel 1's rækker er slettet af
+  -- fortrydelsen). Planens »importens første egne change_set« er ikke et brugbart anker: begynder importen med batches, der ikke skriver
+  -- et change_set (poster uden narrativ), ligger en redaktørs rettelse før det første egne sæt og ville blive overset. change_set.created_at er
+  -- now() ved transaktionens begyndelse, skrivelistens created_at er clock_timestamp() på skrivetidspunktet, så sættet kan være ældre end
+  -- skrivningen med hele transaktionens levetid; en time dækker det rigeligt (PostgREST's statement_timeout på 2 minutter gør en åben
+  -- transaktion over en time umulig via API'et). change_set har ikke indeks på created_at, men tabellen er lille; change_event gennemsøges
+  -- kun fra grænsen via indekset (change_set_id, seq).
+  SELECT min(w.created_at) INTO v_t0 FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+   WHERE w.import_id=p_import_id AND b.koersel=v_import.koersel;
+  IF v_t0 IS NOT NULL THEN
+    SELECT min(cs.id) INTO v_lav FROM public.change_set cs WHERE cs.created_at>=v_t0-interval '1 hour';
+  END IF;
+  IF v_lav IS NOT NULL AND (v_frist IS NULL OR v_hoej IS NOT NULL) THEN
+    IF private.import_tillaeg_config(p_import_id) IS NULL THEN
+      -- En fremmed change_event på en række i sættet, eller på en række, der hører til en af importens personer (et faktum, en relation, et
+      -- medlemskab ...). Importens egne sæt (INSERT på change_set på skrivelisten, også skjulets reversaler) tæller ikke.
+      -- import-l1b-rester (b): kandidaterne findes først med indekset ix_change_event_vindue (en overmængde af de hændelser, betingelsen kan
+      -- ramme), og den UÆNDREDE betingelse kører derefter kun på dem. r er alt, der fører til en af importens personer (samme opslag som
+      -- private.import_fortryd_entitet/personer, uden dybdegrænse); k er kandidatnøglerne <type>|<id> (r, narrativer, der omtaler r, og sættets egne
+      -- rækker); kand er hændelserne, hvis billede peger på en af dem. MATERIALIZED er hegnet: uden det kan den dyre betingelse skubbes ned
+      -- til en gennemgang af hele change_event. Indeksudtrykket skal stå tegn for tegn ens i indekset og her.
+      WITH RECURSIVE r(t,i) AS (
+        SELECT 'person'::text,p FROM unnest(v_personer) p
+        UNION SELECT 'family',m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_personer)
+        UNION
+        SELECT x.t,x.i FROM r JOIN (
+          SELECT 'fact'::text AS t,f.id AS i,lower(f.subjekt_type) AS rt,f.subjekt_id AS ri FROM public.fact f
+          UNION ALL SELECT 'relation',q.id,lower(q.subjekt_type),q.subjekt_id FROM public.relation q
+          UNION ALL SELECT 'relation',q.id,lower(q.objekt_type),q.objekt_id FROM public.relation q
+          UNION ALL SELECT 'assertion',a.id,lower(a.target_type),a.target_id FROM public.assertion a
+          UNION ALL SELECT 'conclusion',c.id,lower(c.target_type),c.target_id FROM public.conclusion c
+          UNION ALL SELECT 'narrative',n.id,lower(n.subjekt_type),n.subjekt_id FROM public.narrative n
+          UNION ALL SELECT 'haendelse',h.id,lower(h.subjekt_type),h.subjekt_id FROM public.haendelse h
+          UNION ALL SELECT 'note',o.id,lower(o.target_type),o.target_id FROM public.note o) x ON x.rt=r.t AND x.ri=r.i),
+      k AS MATERIALIZED (
+        SELECT DISTINCT u.k FROM (
+          SELECT r.t||'|'||r.i AS k FROM r
+          UNION ALL SELECT 'narrative|'||tm.kilde_id FROM public.text_mention tm JOIN r ON r.t=lower(tm.maal_type) AND r.i=tm.maal_id
+                     WHERE tm.kilde_type='narrative'
+          UNION ALL SELECT coalesce(n.tab||'|'||(n.pk->>'id'),'person|'||(n.pk->>'person_id'),'fact|'||(n.pk->>'fact_id'),'t|'||n.tab)
+                      FROM (SELECT split_part(e,'|',1) AS tab,substr(e,strpos(e,'|')+1)::jsonb AS pk FROM unnest(v_noegler) e WHERE e IS NOT NULL) n) u
+         WHERE u.k IS NOT NULL),
+      kand AS MATERIALIZED (
+        SELECT DISTINCT ON (c.id) c.id,c.change_set_id,c.tabel,c.foer,c.efter
+          FROM k JOIN public.change_event c ON array_remove(ARRAY['t|'||c.tabel,c.tabel||'|'||(coalesce(c.efter,c.foer)->>'id'),
+               'person|'||(coalesce(c.efter,c.foer)->>'person_id'),'fact|'||(coalesce(c.efter,c.foer)->>'fact_id'),
+               'assertion|'||(coalesce(c.efter,c.foer)->>'assertion_id'),
+               lower(coalesce(c.efter,c.foer)->>'subjekt_type')||'|'||(coalesce(c.efter,c.foer)->>'subjekt_id'),
+               lower(coalesce(c.efter,c.foer)->>'objekt_type')||'|'||(coalesce(c.efter,c.foer)->>'objekt_id'),
+               lower(coalesce(c.efter,c.foer)->>'target_type')||'|'||(coalesce(c.efter,c.foer)->>'target_id'),
+               lower(coalesce(c.efter,c.foer)->>'kilde_type')||'|'||(coalesce(c.efter,c.foer)->>'kilde_id'),
+               lower(coalesce(c.efter,c.foer)->>'maal_type')||'|'||(coalesce(c.efter,c.foer)->>'maal_id')],NULL) @> ARRAY[k.k]
+         WHERE c.change_set_id>=v_lav AND (v_hoej IS NULL OR c.change_set_id<=v_hoej))
+      SELECT cs.created_at AS t,ce.change_set_id AS cs_id,ce.tabel AS tabel INTO v_hit
+        FROM kand ce JOIN public.change_set cs ON cs.id=ce.change_set_id
+       WHERE ce.change_set_id>=v_lav AND (v_hoej IS NULL OR ce.change_set_id<=v_hoej) AND (v_frist IS NULL OR cs.created_at<v_frist)
+         AND ce.tabel=ANY(v_tabeller||private.import_vindue_persontabeller())
+         AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='change_set' AND w.op='INSERT'
+                            AND w.pk=jsonb_build_object('id',ce.change_set_id))
+         AND ((ce.tabel||'|'||coalesce(private.creation_import_pk(ce.tabel,coalesce(ce.efter,ce.foer))::text,'')) = ANY(v_noegler)
+              OR (ce.tabel=ANY(private.import_vindue_persontabeller())
+                  AND v_personer && private.import_fortryd_personer(ce.tabel,coalesce(ce.efter,ce.foer))))
+       ORDER BY cs.created_at,ce.change_set_id LIMIT 1;
+    ELSE
+      -- #883: et tillæg lægger sine nye ind i kendte familier. Kun det, der hører til dets egne personer og egne familier, tæller; en rettelse hos de
+      -- kendte forældre eller deres øvrige børn gør ikke. eget er de nøgler, en hændelse skal pege på; sættets egne rækker kendes på nøglen som ovenfor.
+      WITH RECURSIVE r(t,i) AS (
+        SELECT 'person'::text,p FROM unnest(v_personer) p
+        UNION SELECT 'family',(substr(e,8)::jsonb->>'id')::bigint FROM unnest(v_noegler) e WHERE e LIKE 'family|%'
+        UNION
+        SELECT x.t,x.i FROM r JOIN (
+          SELECT 'fact'::text AS t,f.id AS i,lower(f.subjekt_type) AS rt,f.subjekt_id AS ri FROM public.fact f
+          UNION ALL SELECT 'relation',q.id,lower(q.subjekt_type),q.subjekt_id FROM public.relation q
+          UNION ALL SELECT 'relation',q.id,lower(q.objekt_type),q.objekt_id FROM public.relation q
+          UNION ALL SELECT 'assertion',a.id,lower(a.target_type),a.target_id FROM public.assertion a
+          UNION ALL SELECT 'conclusion',c.id,lower(c.target_type),c.target_id FROM public.conclusion c
+          UNION ALL SELECT 'narrative',n.id,lower(n.subjekt_type),n.subjekt_id FROM public.narrative n
+          UNION ALL SELECT 'haendelse',h.id,lower(h.subjekt_type),h.subjekt_id FROM public.haendelse h
+          UNION ALL SELECT 'note',o.id,lower(o.target_type),o.target_id FROM public.note o) x ON x.rt=r.t AND x.ri=r.i),
+      eget AS MATERIALIZED (
+        SELECT r.t||'|'||r.i AS k FROM r
+        UNION SELECT 'narrative|'||tm.kilde_id FROM public.text_mention tm JOIN r ON r.t=lower(tm.maal_type) AND r.i=tm.maal_id WHERE tm.kilde_type='narrative'),
+      k AS MATERIALIZED (
+        SELECT DISTINCT u.k FROM (
+          SELECT eget.k FROM eget
+          UNION ALL SELECT coalesce(n.tab||'|'||(n.pk->>'id'),'person|'||(n.pk->>'person_id'),'fact|'||(n.pk->>'fact_id'),'t|'||n.tab)
+                      FROM (SELECT split_part(e,'|',1) AS tab,substr(e,strpos(e,'|')+1)::jsonb AS pk FROM unnest(v_noegler) e WHERE e IS NOT NULL) n) u
+         WHERE u.k IS NOT NULL),
+      kand AS MATERIALIZED (
+        SELECT c.id,c.change_set_id,c.tabel,c.foer,c.efter,bool_or(k.k IN (SELECT eget.k FROM eget)) AS eget
+          FROM k JOIN public.change_event c ON array_remove(ARRAY['t|'||c.tabel,c.tabel||'|'||(coalesce(c.efter,c.foer)->>'id'),
+               'person|'||(coalesce(c.efter,c.foer)->>'person_id'),'fact|'||(coalesce(c.efter,c.foer)->>'fact_id'),
+               'assertion|'||(coalesce(c.efter,c.foer)->>'assertion_id'),
+               lower(coalesce(c.efter,c.foer)->>'subjekt_type')||'|'||(coalesce(c.efter,c.foer)->>'subjekt_id'),
+               lower(coalesce(c.efter,c.foer)->>'objekt_type')||'|'||(coalesce(c.efter,c.foer)->>'objekt_id'),
+               lower(coalesce(c.efter,c.foer)->>'target_type')||'|'||(coalesce(c.efter,c.foer)->>'target_id'),
+               lower(coalesce(c.efter,c.foer)->>'kilde_type')||'|'||(coalesce(c.efter,c.foer)->>'kilde_id'),
+               lower(coalesce(c.efter,c.foer)->>'maal_type')||'|'||(coalesce(c.efter,c.foer)->>'maal_id')],NULL) @> ARRAY[k.k]
+         WHERE c.change_set_id>=v_lav AND (v_hoej IS NULL OR c.change_set_id<=v_hoej)
+         GROUP BY c.id)
+      SELECT cs.created_at AS t,ce.change_set_id AS cs_id,ce.tabel AS tabel INTO v_hit
+        FROM kand ce JOIN public.change_set cs ON cs.id=ce.change_set_id
+       WHERE ce.change_set_id>=v_lav AND (v_hoej IS NULL OR ce.change_set_id<=v_hoej) AND (v_frist IS NULL OR cs.created_at<v_frist)
+         AND ce.tabel=ANY(v_tabeller||private.import_vindue_persontabeller())
+         AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='change_set' AND w.op='INSERT'
+                            AND w.pk=jsonb_build_object('id',ce.change_set_id))
+         AND ((ce.tabel||'|'||coalesce(private.creation_import_pk(ce.tabel,coalesce(ce.efter,ce.foer))::text,'')) = ANY(v_noegler)
+              OR (ce.eget AND ce.tabel=ANY(private.import_vindue_persontabeller())))
+       ORDER BY cs.created_at,ce.change_set_id LIMIT 1;
+    END IF;
+    -- En redaktørs narrativfortrydelse (eller anden publiceringshændelse) på en af importens narrativer under et sæt, importen ikke ejer.
+    SELECT cs.created_at AS t,e.change_set_id AS cs_id INTO v_hit2
+      FROM private.narrative_publication_event e JOIN public.change_set cs ON cs.id=e.change_set_id
+     WHERE e.change_set_id>=v_lav AND (v_hoej IS NULL OR e.change_set_id<=v_hoej) AND (v_frist IS NULL OR cs.created_at<v_frist)
+       AND e.narrative_id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w
+                               WHERE w.import_id=p_import_id AND w.tabel='narrative' AND w.op='INSERT')
+       AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='change_set' AND w.op='INSERT'
+                          AND w.pk=jsonb_build_object('id',e.change_set_id))
+     ORDER BY cs.created_at,e.change_set_id LIMIT 1;
+  END IF;
+  v_frem_t:=least(v_hit.t,v_hit2.t,CASE WHEN v_vaek THEN clock_timestamp() END);
+  IF v_hit.cs_id IS NOT NULL THEN v_detalje:=jsonb_build_object('change_set_id',v_hit.cs_id,'tabel',v_hit.tabel);
+  ELSIF v_hit2.cs_id IS NOT NULL THEN v_detalje:=jsonb_build_object('change_set_id',v_hit2.cs_id,'tabel','private.narrative_publication_event');
+  ELSIF v_vaek THEN v_detalje:=jsonb_build_object('raekke_vaek',true);
+  END IF;
+  IF v_frem_t IS NULL AND v_frist IS NULL THEN
+    RETURN jsonb_build_object('lukket',false,'registreret',false);
+  END IF;
+  IF v_frist IS NOT NULL AND (v_frem_t IS NULL OR v_frist<v_frem_t) THEN
+    RETURN jsonb_build_object('lukket',true,'grund','14_dage','tidspunkt',v_frist,'registreret',false,'detalje',jsonb_build_object('publiceret_at',v_import.publiceret_at));
+  END IF;
+  RETURN jsonb_build_object('lukket',true,'grund','fremmed_aendring','tidspunkt',v_frem_t,'registreret',false,'detalje',v_detalje);
+END $$;
+
 -- Som i kernen, og med de nye personer: undtagelserne gælder kun rækker fra tillaeg_nye_raekker, og tillaeg_nye_kontrol skal være grøn.
 CREATE OR REPLACE FUNCTION public.red_tillaeg_afslut(p_import_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
@@ -99760,6 +99987,7 @@ DECLARE
   v_bevis private.tillaeg_udgivelse%ROWTYPE; v_import private.creation_import%ROWTYPE;
   v_maal record; v_visning jsonb; v_afledt jsonb; v_aendret jsonb:='[]'; v_antal jsonb; v_floruit bigint[]; v_titelkort bigint[]; v_personer bigint[];
   v_nye jsonb; v_nye_personer bigint[]:='{}'; v_nye_familier bigint[]:='{}';   -- kun dem, denne import har skrevet nu, og som har et kort
+  v_slettede bigint[]:='{}';   -- kun ved en fortrydelse: dem, den selv har slettet
   v_fejl text; r record;
   v_tom constant text:=encode(sha256(convert_to('null','UTF8')),'hex');
   v_blank constant text:=encode(sha256(convert_to('""','UTF8')),'hex');
@@ -99888,14 +100116,20 @@ BEGIN
         WHERE n->>'tabel'='family_member');
     END IF;
   ELSE
-    v_floruit:=ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(v_bevis.visning->'floruit') e);
+    -- Skrivelistens sletninger i denne transaktion: importens egne personer er væk, og forældrene i en familie, der mistede en ny, får deres årsspænd igen.
+    WITH slettet AS MATERIALIZED (SELECT w.tabel,w.pk FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+      WHERE w.import_id=p_import_id AND b.begin_xid=v_bevis.xid AND w.op='DELETE' AND w.tabel IN ('person','family_member'))
+    SELECT ARRAY(SELECT (pk->>'id')::bigint FROM slettet WHERE tabel='person'),
+      ARRAY(SELECT e::bigint FROM jsonb_array_elements_text(v_bevis.visning->'floruit') e
+        UNION SELECT m.person_id FROM slettet s JOIN public.family_member m ON s.tabel='family_member' AND m.family_id=(s.pk->>'family_id')::bigint AND m.rolle='partner')
+      INTO v_slettede,v_floruit;
   END IF;
 
   v_visning:=private.tillaeg_visning(v_maal.personer||v_nye_personer);
   FOR r IN
     SELECT p.key::bigint AS person_id,f.key AS felt,f.value AS foer
     FROM jsonb_each(v_bevis.visning->'felter') p CROSS JOIN LATERAL jsonb_each_text(p.value) f
-    WHERE f.value IS DISTINCT FROM v_visning->'felter'->p.key->>f.key
+    WHERE f.value IS DISTINCT FROM v_visning->'felter'->p.key->>f.key AND p.key::bigint<>ALL(v_slettede)
     ORDER BY p.key::bigint,f.key COLLATE "C"
   LOOP
     IF NOT (CASE WHEN r.felt='visning_floruit' THEN r.person_id=ANY(v_floruit)
@@ -99962,6 +100196,7 @@ REVOKE ALL ON FUNCTION private.tillaeg_henvisning_ok(jsonb),private.tillaeg_nye_
   private.tillaeg_hoved(jsonb),private.tillaeg_foraeldre(uuid,jsonb),private.tillaeg_beslaegtet(uuid,jsonb,jsonb),
   private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb),
   private.tillaeg_nye_raekker(uuid),private.tillaeg_ny_person_ok(uuid,uuid,bigint),private.tillaeg_nye_kontrol(uuid),
+  private.tillaeg_fortryd_maal(uuid),private.import_vindue_vurder(uuid,boolean),
   private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)
   FROM PUBLIC,anon,authenticated,service_role;
 -- Afslutningen kaldes af redaktøren selv; funktionen kræver rollen.

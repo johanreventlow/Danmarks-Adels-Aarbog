@@ -16768,7 +16768,7 @@ BEGIN
   END IF;
   DROP TABLE pg_temp.verify_vindue_ref;
   FOR r IN SELECT * FROM (VALUES
-    ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
+    ('private.import_vindue_vurder(uuid,boolean)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '3fee692973ce92cd6bea1ebbd280289d' ELSE 'b2ecdab4430fdab0298645d049a2cdca' END,'search_path=pg_catalog, public, private, TimeZone=UTC',false),
     ('private.import_fortryd_personer(text,jsonb)','6b9b1c4d6934e74a7f4b3c4732cbd9d3','search_path=pg_catalog, public, private',false),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5d0986960f51d34c9e0e5877220b99a5' ELSE '31120acbb661252df762c67e48cc78b7' END,'search_path=pg_catalog, public, private',false),
     ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','aaf728dc7277a16a10853b8b5018ae68','search_path=pg_catalog, public, private',false),
@@ -17989,7 +17989,7 @@ DECLARE v_r record; v_oid oid; v_antal integer:=0; v_ops text[]; v_fejl text;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
     ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','ca9a575331f464f365ea9df3469928c9','v',true,'search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_tillaeg_afslut(uuid)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '6f17c4de97a58827955663ef679fea55' ELSE 'f3bfea118354c39c523411d52884d6a8' END,'v',true,'search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_tillaeg_afslut(uuid)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '6f17c4de97a58827955663ef679fea55' ELSE '00fe86be896a98691210335472e0ba17' END,'v',true,'search_path=pg_catalog, public, private','authenticated'),
     ('public.red_tillaeg_status(uuid,jsonb)','89bc869a183c740e11bd3273540e3c04','s',true,'search_path=pg_catalog, public, private, TimeZone=UTC, jit=off','authenticated'),
     ('private.lock_reimport_writer(bigint,text)','36f2b18f21e27c6238be3bc2f1206a2f','v',true,'search_path=pg_catalog',''),
     ('private.tillaeg_udgivelse_vagt()','0d618ee1899ca0e6273a7a608d09ce77','v',true,'search_path=pg_catalog, public, private',''),
@@ -17997,7 +17997,7 @@ BEGIN
     ('private.tillaeg_bevis(uuid,text)','78e290f40661713247a3d9171129eb33','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_batchprofil(uuid,text,bigint,text)','ccdd3e45a96b343cc80c672d44156129','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_egne(uuid)','e4758fe5803dcb90b21b1ba87036f3c2','s',true,'search_path=pg_catalog, public, private',''),
-    ('private.tillaeg_fortryd_maal(uuid)','8171f5f61a2b2168f015ffcc99303dff','s',true,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_fortryd_maal(uuid)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '8171f5f61a2b2168f015ffcc99303dff' ELSE '70befdd561436d3d229e36258b220bba' END,'s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_visning(bigint[],uuid)','89b65ae63755f902c600406839f8126d','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_floruit_personer(uuid)','3bfe7dd4bc12d84f8c7cf94e567c7c77','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_maalraekker(jsonb,jsonb)','548f38c4ee39ec945c1f99a41bc52b91','s',true,'search_path=pg_catalog, public, private',''),
@@ -18178,8 +18178,8 @@ $verify_tillaeg_vielse_data$;
 -- ===== #883: nye børn og ægtefæller i et tillæg =====
 -- Læser kun. Blokken lægges på efter tillaeg-kerne. Uden den er enheden grøn og siger, at blokken mangler; tests/sql/test-tillaeg-kerne-upgrade.sh kræver
 -- linjen med antallet, når blokken er lagt på. Funktionerne findes i præcis én form med den endelige krop, og kun afslutningen kan kaldes af en klient (den
--- kræver redaktionens rolle). Adfærd: grupperne nye_godkendelse, nye_navneled, nye_dublet, nye_person, nye_familie, nye_barn og nye_udgivelse i
--- tests/sql/test-tillaeg-kerne.sql.
+-- kræver redaktionens rolle). Adfærd: grupperne nye_godkendelse, nye_navneled, nye_dublet, nye_person, nye_familie, nye_barn, nye_udgivelse og
+-- nye_fortryd i tests/sql/test-tillaeg-kerne.sql.
 DO $verify_tillaeg_nye_personer$
 DECLARE v_r record; v_oid oid; v_antal integer:=0;
 BEGIN
@@ -18201,12 +18201,14 @@ BEGIN
     ('private.tillaeg_familie(uuid,text)','2fcc0d3252998bcac1fa8f568dff1522','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)','51679fa82d9077ae3479f0750ab49933','v',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)','8217d6005e53bf158bfb229bb36c43db','v',false,'search_path=pg_catalog, public, private'),
-    ('public.red_tillaeg_afslut(uuid)','f3bfea118354c39c523411d52884d6a8','v',true,'search_path=pg_catalog, public, private'),
+    ('public.red_tillaeg_afslut(uuid)','00fe86be896a98691210335472e0ba17','v',true,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_ny_person_ok(uuid,uuid,bigint)','85cc6fc1c2cf4b2e34425d91a99e57ee','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_nye_kontrol(uuid)','7dbe3a414c0b196928ea456d129e4060','s',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_nye_raekker(uuid)','14206073f8f35b3c5d7b0c536a5d3040','s',false,'search_path=pg_catalog, private'),
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)','7fca311ec1c63f033de27a26ff64983c','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD'),
     ('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)','65c576fd09f37c3ffd03b43a705806ba','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD'),
+    ('private.import_vindue_vurder(uuid,boolean)','b2ecdab4430fdab0298645d049a2cdca','v',true,'search_path=pg_catalog, public, private, timezone=UTC'),
+    ('private.tillaeg_fortryd_maal(uuid)','70befdd561436d3d229e36258b220bba','s',true,'search_path=pg_catalog, public, private'),
     ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','39d9c1e1328fb0dd9f777f9f65a6579b','v',true,'search_path=pg_catalog, public, private'),
     ('private.bogtekst_faste_ord()','01e69ae3a16840ca91684dfe54e0652c','s',true,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_hoved(jsonb)','fb71f448345946bebe63222fa324f080','s',false,'search_path=pg_catalog, public'),

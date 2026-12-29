@@ -75,6 +75,9 @@ gruppe_ok "$nb" nye_barn
 nu="${name}_nu"
 opret "$nu"; byg "$nu"
 gruppe_ok "$nu" nye_udgivelse
+nr="${name}_nr"
+opret "$nr"; byg "$nr"
+gruppe_ok "$nr" nye_fortryd
 p="${name}_p"
 opret "$p"; byg "$p"
 gruppe_ok "$p" person
