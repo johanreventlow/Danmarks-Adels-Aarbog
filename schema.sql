@@ -46016,6 +46016,96 @@ BEGIN
   RETURN jsonb_build_object('status','skrevet','family_id',v_familie);
 END $tillaeg_trin_ny_familie$;
 
+-- Båndet til en nys forældre: en medlemsrække med rollen barn (B3) og slægt og linje efter faderen (B7). Den nye får intet søskendenummer (B6).
+CREATE OR REPLACE FUNCTION private.tillaeg_trin_nyt_barn(
+  p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $tillaeg_trin_nyt_barn$
+DECLARE
+  v_kort jsonb:=private.tillaeg_ny_kort(p_import,p_noegle,p_payload);
+  v_maal constant jsonb:=(private.tillaeg_bevis(p_import.id,'udgiv')).maal;
+  v_foraeldre jsonb;
+  v_ref jsonb[];
+  v_person bigint[];
+  v_barn bigint;
+  v_familie bigint;
+  v_noegle text;
+  v_far bigint;
+  v_far_nr integer;
+  v_slaegt bigint;
+  v_linje bigint;
+  v_grundlag jsonb;
+BEGIN
+  v_foraeldre:=v_kort->'foraeldre';
+  IF v_foraeldre='null' THEN RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER'; END IF;
+  -- Ingen er sin egen forfader: følg de nyes kort opad.
+  IF EXISTS (
+    WITH RECURSIVE op(noegle) AS (
+      SELECT h->>'persona_key' FROM jsonb_array_elements(v_foraeldre->'personer') h WHERE h ? 'persona_key'
+      UNION
+      SELECT h->>'persona_key' FROM op CROSS JOIN LATERAL jsonb_array_elements(private.tillaeg_ny(p_import.id,op.noegle)#>'{foraeldre,personer}') h
+       WHERE h ? 'persona_key'
+    ) SELECT 1 FROM op WHERE op.noegle=p_noegle
+  ) THEN RAISE EXCEPTION 'TILLAEG_NY_BAAND_UMULIGT'; END IF;
+  v_ref:=ARRAY[v_foraeldre#>'{personer,0}',v_foraeldre#>'{personer,1}'];
+  v_barn:=private.tillaeg_oploes(p_import.id,jsonb_build_object('persona_key',p_noegle));
+  v_person:=ARRAY[private.tillaeg_oploes(p_import.id,v_ref[1]),private.tillaeg_oploes(p_import.id,v_ref[2])];
+  IF EXISTS (SELECT 1 FROM public._samme_som_gruppe(v_person[1]) g WHERE g.pid=v_person[2]) THEN RAISE EXCEPTION 'TILLAEG_NY_BAAND_UMULIGT'; END IF;
+  IF private.tillaeg_er_dublet(v_person[1]) OR private.tillaeg_er_dublet(v_person[2]) THEN RAISE EXCEPTION 'TILLAEG_NY_BAAND_DUBLET'; END IF;
+  IF EXISTS (SELECT 1 FROM public.family_member m WHERE m.person_id=v_barn AND m.rolle<>'partner') THEN RAISE EXCEPTION 'TILLAEG_BARN_FAMILIE'; END IF;
+
+  v_familie:=(v_foraeldre->>'family_id')::bigint;
+  IF v_familie IS NULL THEN
+    -- Familien er den, denne import har oprettet til netop de to: kortet på den ene nye peger på den anden.
+    SELECT x.selv->>'persona_key' INTO v_noegle FROM (VALUES (v_ref[1],v_ref[2]),(v_ref[2],v_ref[1])) x(selv,anden)
+     WHERE private.tillaeg_ny(p_import.id,x.selv->>'persona_key')#>'{familie,med}'=x.anden;
+    IF v_noegle IS NULL THEN RAISE EXCEPTION 'TILLAEG_BARN_FAMILIE'; END IF;
+    v_familie:=private.tillaeg_familie(p_import.id,v_noegle);
+  END IF;
+  -- Det forkerte ægteskab er den værste fejl: familiens partnere skal være præcis kortets to forældre, og de skal kunne være gift.
+  IF ARRAY(SELECT m.person_id FROM public.family_member m WHERE m.family_id=v_familie AND m.rolle='partner' ORDER BY 1)
+       IS DISTINCT FROM ARRAY(SELECT x FROM unnest(v_person) x ORDER BY 1)
+     OR EXISTS (SELECT 1 FROM public.family f WHERE f.id=v_familie AND f.type IN ('ugift union','partnerskab')) THEN
+    RAISE EXCEPTION 'TILLAEG_BARN_FAMILIE';
+  END IF;
+  -- Kernens krav 9: alle familiens øvrige børn er enten i målet, så summen har set dem, eller skrevet af denne import nu.
+  IF EXISTS (
+    SELECT 1 FROM public.family_member m WHERE m.family_id=v_familie AND m.rolle<>'partner' AND (v_maal->'personer' @> to_jsonb(m.person_id)) IS NOT TRUE
+      AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w JOIN private.creation_import_batch c ON c.batch_id=w.batch_id
+        WHERE w.import_id=p_import.id AND w.tabel='person' AND w.pk=jsonb_build_object('id',m.person_id) AND w.op='INSERT'
+          AND c.koersel=p_import.koersel AND c.begin_xid=pg_current_xact_id_if_assigned())
+  ) THEN RAISE EXCEPTION 'TILLAEG_BARN_SOESKENDE'; END IF;
+
+  -- B7: faderen er den ene af de to, der er mand. Hans agnatiske slægt, når han har præcis én, og hans linje i den, når han har præcis én; ellers ingen.
+  SELECT min(i) INTO v_far_nr FROM generate_series(1,2) i JOIN public.person p ON p.id=v_person[i] WHERE p.koen='mand' HAVING count(*)=1;
+  IF v_far_nr IS NOT NULL THEN
+    v_far:=v_person[v_far_nr];
+    -- Er faderen selv ny, skal hans bånd være skrevet først; ellers ville barnet lydløst blive uden slægt.
+    IF private.tillaeg_ny(p_import.id,v_ref[v_far_nr]->>'persona_key')->'foraeldre'<>'null'
+       AND NOT EXISTS (SELECT 1 FROM public.family_member m WHERE m.person_id=v_far AND m.rolle='barn') THEN
+      RAISE EXCEPTION 'TILLAEG_NY_IKKE_OPRETTET';
+    END IF;
+    SELECT min(m.slaegt_id) INTO v_slaegt FROM public.person_slaegt_membership m
+     WHERE m.person_id=v_far AND m.membership_kind='agnatic' HAVING count(*)=1;
+    SELECT min(m.lineage_id) INTO v_linje FROM public.person_lineage_membership m JOIN public.lineage l ON l.id=m.lineage_id
+     WHERE m.person_id=v_far HAVING count(*)=1 AND bool_and(m.role IN ('member','founder') AND l.slaegt_id IS NOT DISTINCT FROM v_slaegt);
+    IF v_slaegt IS NULL THEN v_linje:=NULL; END IF;
+  END IF;
+  IF v_foraeldre->'slaegt_id' IS DISTINCT FROM coalesce(to_jsonb(v_slaegt),'null')
+     OR v_foraeldre->'lineage_id' IS DISTINCT FROM coalesce(to_jsonb(v_linje),'null') THEN
+    RAISE EXCEPTION 'TILLAEG_BARN_SLAEGT';
+  END IF;
+
+  INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (v_familie,v_barn,'barn');
+  v_grundlag:=jsonb_build_object('source_id',p_import.source_id,'rule_version','tillaeg-nyt-barn-v1');
+  IF v_slaegt IS NOT NULL THEN
+    INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind,source_basis) VALUES (v_barn,v_slaegt,'agnatic',v_grundlag);
+  END IF;
+  IF v_linje IS NOT NULL THEN
+    INSERT INTO public.person_lineage_membership(person_id,lineage_id,role,source_basis) VALUES (v_barn,v_linje,'member',v_grundlag);
+  END IF;
+  RETURN jsonb_build_object('status','skrevet','family_id',v_familie,'person_id',v_barn);
+END $tillaeg_trin_nyt_barn$;
+
 -- Som i kernen, og med de nye personers trin. Rækkefølgen er den, pakken skal køre dem i.
 CREATE OR REPLACE FUNCTION private.tillaeg_trin()
 RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $tillaeg_trin$
@@ -46030,9 +46120,11 @@ RETURNS TABLE(trin text,nr integer,funktion regprocedure,tabeller text[]) LANGUA
      ARRAY['private.interpretation','private.interpretation_observation']),
     ('ny_familie',5,'private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
      ARRAY['family','family_member']),
-    ('faktum',6,'private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+    ('nyt_barn',6,'private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+     ARRAY['family_member','person_slaegt_membership','person_lineage_membership']),
+    ('faktum',7,'private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
      ARRAY['fact','assertion','citation','conclusion','private.interpretation_promotion']),
-    ('vielse',7,'private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
+    ('vielse',8,'private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)'::regprocedure,
      ARRAY['fact','assertion','citation','conclusion','private.interpretation_promotion'])
 $tillaeg_trin$;
 
@@ -46040,7 +46132,7 @@ REVOKE ALL ON FUNCTION private.tillaeg_henvisning_ok(jsonb),private.tillaeg_nye_
   private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid),
   private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin(),
   private.tillaeg_ny_kort(private.creation_import,text,jsonb),private.tillaeg_er_dublet(bigint),private.tillaeg_familie(uuid,text),
-  private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)
+  private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)
   FROM PUBLIC,anon,authenticated,service_role;
 
 -- ---------- Dubletsøgningen (planens opgave 2, B5): den findes i denne ene udgave ----------

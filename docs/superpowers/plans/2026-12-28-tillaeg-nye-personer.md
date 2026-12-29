@@ -184,7 +184,13 @@ Nummeret må ikke stå på en partnerrække hos nogen af de to, heller ikke hos 
 **Bygger:** `private.tillaeg_trin_nyt_barn` skriver medlemsrækken med rollen `barn` og, efter B7, slægt og linje. Serveren regner selv og sammenligner med kortet. **Kernens krav 9** opfyldes her: alle familiens
 øvrige børn skal stå i `p_maal.personer`, så et navnløst barn, som en redaktør imens har givet navn, ikke bliver oprettet igen.
 
-**Afviser:** `TILLAEG_BARN_FAMILIE` (andre forældre end kortets, eller en kendt familie er uden for målet), `TILLAEG_BARN_SOESKENDE` (krav 9), `TILLAEG_BARN_SLAEGT`, `TILLAEG_NY_BAAND_UMULIGT` (to nye som hinandens forældre, eller en længere kæde i ring).
+**Afviser:** `TILLAEG_BARN_FAMILIE` (andre forældre end kortets, eller en kendt familie er uden for målet), `TILLAEG_BARN_SOESKENDE` (krav 9), `TILLAEG_BARN_SLAEGT`, `TILLAEG_NY_BAAND_UMULIGT` (to nye som hinandens forældre, eller en længere kæde i ring),
+`TILLAEG_NY_BAAND_DUBLET` (B10), `TILLAEG_NY_IKKE_OPRETTET` (den nye far har forældre på kortet, men hans eget bånd er ikke skrevet endnu).
+
+Som bygget, strengeste valg: familiens partnere er præcis kortets to id'er; `ugift union` og `partnerskab` afvises (B8); et barn, der allerede er barn et sted, afvises; krav 9 gælder alle
+medlemmer, der ikke er partnere (også pleje-, sted- og adoptivbørn, skjulte og kladder). Far er den ene af de to med køn mand; er der to eller ingen, får barnet ingen slægt. Slægten er faderens
+agnatiske, når han har præcis én; linjen kun, når han har præcis én linjerække i alt, som `member` eller `founder`, og den hører til slægten. **Programmet (opgave 11) skal sende `nyt_barn`
+for forældre før deres børn.**
 
 **Prøver** (`nye_barn`): `kendt_familie`, `ny_familie`, `forkert_aegteskab` (faderen har to, kortet siger det andet), `soeskende_uden_for_maal`, `soeskende_faar_navn_imens`, `slaegt_gennem_far`,
 `gennem_mor_uden_slaegt`, `far_uden_slaegt`, `far_med_to_linjer`, `far_ny_i_samme_liste`, `nye_hinandens_foraeldre`, `nye_foraeldre_i_ring`.

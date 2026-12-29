@@ -81,6 +81,7 @@ INSERT INTO laeser VALUES
   ('private.tillaeg_ny_kort','andet',0,'kræver en tom payload og giver det godkendte kort, der kun bærer id''er, nøgler og køn. Prøves i test-tillaeg-kerne.sql, grupperne nye_familie og nye_barn'),
   ('private.tillaeg_familie','andet',0,'slår kun den oprettede families id op i kvitteringen. Prøves i test-tillaeg-kerne.sql, gruppen nye_familie'),
   ('private.tillaeg_trin_ny_familie','andet',0,'sender payload videre til tillaeg_ny_kort og skriver kun id''er, rolle og nummer. Prøves i test-tillaeg-kerne.sql, gruppen nye_familie'),
+  ('private.tillaeg_trin_nyt_barn','andet',0,'sender payload videre til tillaeg_ny_kort og skriver kun id''er, rolle og medlemskaber. Prøves i test-tillaeg-kerne.sql, gruppen nye_barn'),
   ('private.tillaeg_trin_accept','andet',0,'prøver summen og kopierer kun den gældende værdi ind i dens egen afgørelsesstrøm. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_trin_faktum','andet',0,'skriver hele forslagets værdi gennem et autoriseret trin med låsebevis. Den rigtige skriver køres i bogtekst.sql og prøves ved sletning'),
   ('private.tillaeg_trin_vielse','andet',0,'klipper datoen fra et låst forslag og afviser dækkede ord; gruppen vielse prøver skriveren'),

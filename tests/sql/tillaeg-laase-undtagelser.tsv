@@ -31,6 +31,16 @@
 2	private.tillaeg_trin_ny_person	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
 2	private.tillaeg_trin_ny_person	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
 2	private.tillaeg_trin_ny_person	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	private.tillaeg_trin_nyt_barn	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	private.tillaeg_trin_nyt_barn	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	private.tillaeg_trin_nyt_barn	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	private.tillaeg_trin_nyt_barn	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	private.tillaeg_trin_nyt_barn	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+
+# Trinnet nyt_barn peger på faderens slægt og linje. KEY SHARE rammes kun af sletning eller en ændring af selve nøglen i opslaget; så venter
+# trinnet højst lock_timeout og ruller alt tilbage.
+2	private.tillaeg_trin_nyt_barn	private.tillaeg_trin_nyt_barn	lineage	KEY SHARE	person_lineage_membership.lineage_id
+2	private.tillaeg_trin_nyt_barn	private.tillaeg_trin_nyt_barn	slaegt	KEY SHARE	person_slaegt_membership.slaegt_id
 2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
 2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
 2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)

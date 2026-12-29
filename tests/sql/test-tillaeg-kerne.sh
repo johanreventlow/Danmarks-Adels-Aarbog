@@ -69,6 +69,9 @@ gruppe_ok "$np" nye_person
 nf="${name}_nf"
 opret "$nf"; byg "$nf"
 gruppe_ok "$nf" nye_familie
+nb="${name}_nb"
+opret "$nb"; byg "$nb"
+gruppe_ok "$nb" nye_barn
 p="${name}_p"
 opret "$p"; byg "$p"
 gruppe_ok "$p" person

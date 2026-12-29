@@ -1213,7 +1213,8 @@ KALDERE = ['private.require_reimport_open_batch', 'private.decide_interpretation
            'private.lock_identity_people', 'private.validate_interpretation_promotion_items', 'private.import_overgang_laas',
            'private.tillaeg_trin_godkendelse', 'private.tillaeg_trin_accept', 'private.tillaeg_trin_person', 'private.tillaeg_trin_faktum',
            'private.tillaeg_trin_vielse', 'private.tillaeg_trin_ny_person',
-           'private.tillaeg_trin_ny_familie'] + [
+           'private.tillaeg_trin_ny_familie',
+           'private.tillaeg_trin_nyt_barn'] + [
     'public.red_' + x for x in ('begin_import_batch', 'begin_import_overgang', 'finalize_import_batch', 'import_skrevet')] + [
     'public.red_apply_reimport_' + x for x in ('import_godkendelse', 'interpretation_accept', 'person_from_persona', 'identity_rule',
                                                'fact_create', 'family_marriage', 'import_activate', 'import_hide', 'import_reverse')]
