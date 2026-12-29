@@ -114,9 +114,17 @@ fælles navneled og uden fælles slægt. Hun står på arkets liste over `kun_da
 
 **Navne.** Basen har ingen brugbar foldning: `relation_fold_raw_text` samler kun delte ord. Ny `private.tillaeg_navneled(p_navn text) RETURNS text[]` med samme regler som `fold`, `navneled` og
 `lydnoegle` i `presens_sammenlign.py`; de to udgaver holdes ens af én fælles fil med opdigtede eksempler, som begge prøver læser. **Hvor der læses:** navn i alle påstande på fakta `navn` og `fødenavn`, også
-fravalgte, samt `person.visning_fuldt_navn`; fødsel i `date_min`/`date_max` på alle påstande på fakta `fødsel`. For den nye: hendes personas egne forslag. **Indeks:** intet nyt.
+fravalgte, samt `person.visning_fuldt_navn`; fødsel i `date_min`/`date_max` på alle påstande på fakta `fødsel`. For den nye: hendes personas egne forslag. Forslagene bærer ingen
+datogrænser (de rejser først med kortets faktum), så hendes dato læses af den rå tekst med den smalle læser `private.tillaeg_dato`: fuld dato, ellers årstallene. **Indeks:** intet nyt.
 `ix_fact_type_subjekt` finder de tre slags fakta, `ix_assertion_target` deres påstande; navne og datoer læses igennem én gang pr. kald. **Tid**, mens `change_set` er låst: højst 2 s for
 200 nye mod en base af prods størrelse, og stadig kernens 30 s for hele udgivelsen. Holder det ikke, tages et indeks op som en egen beslutning.
+
+**Læsningen af tabellen:** et »fælles fornavn« er et fælles navneled, der ikke er et slægtsnavn (`slaegt.navn`, `lineage.slaegtsnavn`); »samme fulde navn« er de samme led i samme orden;
+`kun_dato` gives kun, når ingen anden grund rammer samme kandidat; tvillinger stopper som `dato_og_mere`, og et menneske svarer »ikke samme«. Kontrolsummen regnes af
+`private.tillaeg_kandidat_summer(p_import_id, p_nye)` (én sum pr. ny over de stoppende kandidater, også den tomme liste), så arket og serveren regner den ens.
+
+**Målingen køres** på en lokal kopi fra repo-roden: `psql -X -v ON_ERROR_STOP=1 -d <kopi> -v importer='<mønster>' -f tools/tillaeg-kerne-ddl/maal-dubletter.sql`. Udskriften er kun antal og tid.
+En søgt person får kun sit forældrepar med, når familien har netop to partnere; med én kendt forælder prøves `soeskende` derfor ikke for ham.
 
 **Betingelse før opgave 10:** søgningen køres på en frisk lokal kopi. Reventlows seks lister har ingen nye, så hver af deres personer søges, *som om* han var ny; svaret er kendt. Krav:
 **alle 114 finder sig selv med et stoppende træf**, og der er **højst ét stoppende træf på en anden for hver fem personer og højst 20 i én liste**. Antal pr. grund, `kun_dato` og tid skrives i

@@ -765,7 +765,7 @@ jobs:
       - name: Tillægskernen · kontrolsum og status på friske baser med hver sin sortering (#883)
         # GitHubs maskiner svinger over det dobbelte i fart. Kravene ganges derfor med 3 her; de rigtige prøves lokalt og før udrulningen.
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
-        # Kører også grupperne nye_godkendelse og nye_navneled: nye børn og ægtefæller i godkendelsen og dubletsøgningens navneregler (blokken tillaeg-nye-personer).
+        # Kører også grupperne nye_godkendelse, nye_navneled og nye_dublet: nye børn og ægtefæller i godkendelsen og dubletsøgningen (blokken tillaeg-nye-personer).
         run: bash tests/sql/test-tillaeg-kerne.sh ci_tillaeg_kerne
       - name: Tillægskernens bindinger · erhverv, vielse og skilsmisse, blokken to gange og tilbagerulning (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}

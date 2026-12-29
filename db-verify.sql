@@ -18172,7 +18172,7 @@ $verify_tillaeg_vielse_data$;
 -- ===== #883: nye børn og ægtefæller i et tillæg =====
 -- Læser kun. Blokken lægges på efter tillaeg-kerne. Uden den er enheden grøn og siger, at blokken mangler; tests/sql/test-tillaeg-kerne-upgrade.sh kræver
 -- linjen med antallet, når blokken er lagt på. Funktionerne findes i præcis én form med den endelige krop, og ingen klient kan kalde dem. Adfærd: gruppen
--- nye_godkendelse og nye_navneled i tests/sql/test-tillaeg-kerne.sql.
+-- nye_godkendelse, nye_navneled og nye_dublet i tests/sql/test-tillaeg-kerne.sql.
 DO $verify_tillaeg_nye_personer$
 DECLARE v_r record; v_oid oid; v_antal integer:=0;
 BEGIN
@@ -18188,7 +18188,8 @@ BEGIN
     ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)','8a2d738b430af44ed7091f58ed334096','v',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_daekning(uuid)','8a190775622d27b42405101c84632c2a','s',true,'search_path=pg_catalog, private'),
     ('private.tillaeg_navneled(text)','4e07b06476cea0e91f5299ef4fee79a1','i',false,'search_path=pg_catalog'),
-    ('private.tillaeg_dato(text)','79b6469642d84fa6d76f74a661c7a472','i',false,'search_path=pg_catalog')
+    ('private.tillaeg_dato(text)','79b6469642d84fa6d76f74a661c7a472','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_ligner(uuid,jsonb)','5441d770e42f29430fad20734a3dfe4b','s',false,'search_path=pg_catalog, public, private')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);
