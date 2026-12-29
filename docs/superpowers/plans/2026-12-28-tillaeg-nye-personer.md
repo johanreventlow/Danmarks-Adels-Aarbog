@@ -217,6 +217,12 @@ for forældre før deres børn.**
 `red_tillaeg_afslut` får desuden tre krav: hver egen person har `levende=true` og `privat=true` (`TILLAEG_NY_SYNLIG`); hver har et navn i visningen og mindst én egen medlemsrække (`TILLAEG_NY_UFAERDIG`);
 hver egen medlemsrække ligger i en familie med mindst én egen person, og antallet af egne personer, familier og bånd er kortenes (`TILLAEG_NY_DAEKNING`). Intet nyt låsetrin.
 
+**Tjekket af `levende` og `privat` (`TILLAEG_NY_SYNLIG`) SKAL komme i samme ændring som undtagelsen for egne personer i `TILLAEG_SKRIVNING_UVENTET`.**
+I dag er det alene den generelle afvisning, der opdager, at en ny er gjort synlig mellem trinnet og aktiveringen. Kommer undtagelsen først, står døren åben.
+
+Dækningen (`tillaeg_daekning`) kræver siden opgave 4/5, at kortets bånd stadig findes med den rolle og i den familie, kortet siger; den prøver ikke, om der er kommet
+bånd til, som intet kort har. Det er `TILLAEG_NY_DAEKNING`s antal, der skal fange det.
+
 **Prøver** (`nye_udgivelse`): `hele_vejen` (kendt far, ny mor, to nye børn, vielse, dødsdato på den ene, alt i én import); ét navngivet tilfælde pr. undtagelse, hvor samme skrivning på en **fremmed** person
 stadig afvises; `synlig_stopper` (en opdigtet fejl sætter `privat=false` før afslutningen: alt rulles tilbage); `fakta_paa_rette_person`; `null_for_kendt`; `ufaerdig`; `floruit_kendt_far`;
 `gaest_og_medlem` (0 rækker om de nye i tællingens 12 slags **og** i de tre læsere, tællingen ikke kalder: `public_slaegt_personer` med `slaegter_uden_linje`,
