@@ -111,4 +111,34 @@ for b in '' 'prod: ' 'prod: for kort'; do
   cp $ddl/kendte-afvigelser.txt $r/$ddl/; echo "foer|private.creation_import|0123456789abcdef|-|$b" >> $r/$ddl/kendte-afvigelser.txt
   nej 'begrundelsen skal være skrevet' --tjek
 done
+# 6. Blokken, der lægges på efter kernen: en ny regel i den udgave, den erstatter; en funktion, der ikke er ens; andet end funktioner; en sum, der ikke er fulgt med.
+cp $ddl/kendte-afvigelser.txt $r/$ddl/
+ja --tjek
+nye_nej() {  # <ventet tekst> <fil> <python-udtryk, der ændrer teksten t>; filen lægges tilbage
+  python3 -I - "$r/$2" "$3" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]); t = p.read_text(encoding="utf-8")
+m = "\n-- BEGIN tillaeg-nye-personer\n"
+ny = eval(sys.argv[2])   # kun de faste udtryk nedenfor
+assert ny != t, "rettelsen ramte ikke"
+p.write_text(ny, encoding="utf-8")
+PY
+  nej "$1" --tjek
+  cp $2 $r/$2
+}
+regel="t.replace(\"RAISE EXCEPTION 'TILLAEG_PERSON_DOBBELT'\", \"RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER'\", 1)"
+python3 -I - "$r/db-migrations.sql" "$regel" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]); p.write_text(eval(sys.argv[2], {"t": p.read_text(encoding="utf-8")}), encoding="utf-8")
+PY
+nye_nej 'tillaeg-nye-personer er ikke bygget på de nuværende udgaver' schema.sql "$regel"
+cp db-migrations.sql $r/
+nye_nej 'er ikke ens med sin sektion i schema.sql' schema.sql "t[:t.index(m)] + t[t.index(m):].replace('TILLAEG_NY_LOES', 'TILLAEG_NY_LØS')"
+nye_nej 'er hverken prods eller i blokken: private.tillaeg_ny' schema.sql "t + 'CREATE OR REPLACE FUNCTION private.tillaeg_ny(p_import_id uuid,p_persona_key text)\nRETURNS jsonb LANGUAGE sql AS \$\$ SELECT NULL::jsonb \$\$;\n'"
+nye_nej 'må kun have funktioner og deres rettigheder' db-migrations.sql "t.replace(m, m + 'ALTER TABLE person ADD proeve text;\n')"
+nye_nej "skal have summen" db-verify.sql "t[:t.index('\n-- BEGIN-VERIFY tillaeg-nye-personer')] + t[t.index('\n-- BEGIN-VERIFY tillaeg-nye-personer'):].replace(\"('private.tillaeg_ny(uuid,text)','\", \"('private.tillaeg_ny(uuid,text)','0\")"
+nye_nej 'en ældre enhed har' db-verify.sql "t.replace(\"ELSE '\" + t.split(\"to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '\")[1].split(\"ELSE '\")[1][:32], \"ELSE '\" + '0' * 32, 1)"
+ja --tjek
 echo "OK proev-synk: en ny regel i prod, en glemt blok, en forældet sum og en ubegrundet afvigelse stopper synk.py, og funktioner bekræftes én ad gangen"

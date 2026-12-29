@@ -580,6 +580,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # bindeparameter. creation_import_tabelklasse og person_purge_undtagelser defineres igen i blokken tillaeg-kerne; tallet står i begrundelser
   # (»invariant 1, … pkt. 3«) og kommentarer — intet af det er et source_id.
   # generic_invariant: private.tillaeg_trin_godkendelse, private.tillaeg_trin_accept og private.tillaeg_trin_faktum (#883): formen af en uuid; private.tillaeg_trin: dispatchtabellens nummer.
+  # Blokken tillaeg-nye-personer har sin egen udgave af tillaeg_trin_godkendelse (#2 i schema.sql) med samme uuid-form.
   # generic_invariant: private.tillaeg_trin_vielse bruger {3} i uuid-formen. Personsletningens fælles plan erstattes
   # i tillægsblokken og beholder sine tre faseangivelser; vagten person_purge_tilladt erstattes også, og dens tal er i en kommentar.
   # generic_invariant: private.check_tillaeg_regel (#883) skriver intet; {3} er formen af en uuid.
@@ -642,7 +643,8 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      sprintf("l1a-schema/private.person_purge_plan_fra_historik#1/integer_3/%03d", 1:3),
                      "l1a-schema/private.person_purge_tilladt#1/integer_3/001",
                      "l1a-schema/private.tillaeg_trin_vielse#1/integer_3/001",
-                     "l1a-schema/private.tillaeg_trin#1/integer_3/001"),
+                     "l1a-schema/private.tillaeg_trin#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_trin_godkendelse#2/integer_3/001"),
     "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
                         "l1a-migration/private.record_placement_plan#1/integer_3/001"),
@@ -671,13 +673,16 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
       sprintf("private.person_purge_plan_fra_historik#1/integer_3/%03d", 1:3),
       "private.person_purge_tilladt#1/integer_3/001",
       "private.tillaeg_trin_vielse#1/integer_3/001",
-      "private.tillaeg_trin#1/integer_3/001")))
+      "private.tillaeg_trin#1/integer_3/001")),
+    "nye-personer-migration" = "nye-personer-migration/private.tillaeg_trin_godkendelse#1/integer_3/001")
   for (kilde in list(list(navn = "l1a-schema", d = l1a_schema_lines()), list(navn = "l1a-migration", d = l1a_migration_lines()))) {
     obs <- writer_literal_occurrences(kilde$d$lines, kilde$navn, kilde$d$first)
     testthat::expect_identical(if (is.null(obs)) character() else obs$test_name, forventet[[kilde$navn]], info = kilde$navn)
   }
   tillaeg <- writer_semantic_section_occurrences("db-migrations.sql", "-- BEGIN tillaeg-kerne", "-- END tillaeg-kerne", "tillaeg-migration")
   testthat::expect_identical(tillaeg$test_name, forventet[["tillaeg-migration"]])
+  nye <- writer_semantic_section_occurrences("db-migrations.sql", "-- BEGIN tillaeg-nye-personer", "-- END tillaeg-nye-personer", "nye-personer-migration")
+  testthat::expect_identical(nye$test_name, forventet[["nye-personer-migration"]])
 })
 
 testthat::test_that("the four new wrappers and their private writers exist in schema and migration and check the contract before the writer lock", {

@@ -2290,6 +2290,15 @@ BEGIN
   END IF;
 END $rls_tillaeg_godkendelse$;
 
+-- #883 nye personer: blokken lægges på efter kernen, så funktionerne kan mangle.
+DO $rls_tillaeg_nye$
+BEGIN
+  IF to_regprocedure('private.tillaeg_ny(uuid,text)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_henvisning_ok(jsonb),private.tillaeg_nye_ok(jsonb),private.tillaeg_ny(uuid,text),private.tillaeg_oploes(uuid,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_tillaeg_nye$;
+
 -- #883 opgave 7: den gamle base har allerede opgave 6's funktioner, men kan mangle persontrinnet.
 DO $rls_tillaeg_person$
 BEGIN

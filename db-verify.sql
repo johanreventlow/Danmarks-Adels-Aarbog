@@ -18050,7 +18050,7 @@ BEGIN
     ('private.tillaeg_praedikater()','e1693865910696c6d8146d2bb8d563da','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_grunde()','f75fdb9202722d0008c87bfbea492af6','i',false,'search_path=pg_catalog',''),
     ('private.tillaeg_forslag(bigint,uuid[],uuid)','3265acf95640cb02d4cab0d21b9e7a99','s',true,'search_path=pg_catalog, private',''),
-    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)','8b52376fdd16676095e20dc46147474d','v',false,'search_path=pg_catalog, public, private',''),
+    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '8b52376fdd16676095e20dc46147474d' ELSE '8a2d738b430af44ed7091f58ed334096' END,'v',false,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_person_ok(uuid,bigint)','c1d14611aae27f65102127996be10a1b','s',false,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_person_kobling(private.creation_import,uuid,bigint)','a89d37d035f769211d7ce56555d556ec','s',false,'search_path=pg_catalog, public, private',''),
     ('private.check_tillaeg_regel(uuid,bigint,integer,jsonb)','e1712711ce441263420c22db512c536b','s',false,'search_path=pg_catalog, private',''),
@@ -18064,7 +18064,7 @@ BEGIN
     ('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)','97f2e04ebf07e296b6622a74bae12b6b','v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
     ('private.assertion_binding_current(uuid)','435a721710786cf13c4535976fbf7289','s',false,'search_path=pg_catalog',''),
     ('private.family_event_binding_ok(uuid)','f12bb49704849940f0ef7a29e930511b','s',false,'search_path=pg_catalog',''),
-    ('private.tillaeg_daekning(uuid)','50ab0eda2f55025d8dbe2c2cca1afa07','s',true,'search_path=pg_catalog, private',''),
+    ('private.tillaeg_daekning(uuid)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '50ab0eda2f55025d8dbe2c2cca1afa07' ELSE '8a190775622d27b42405101c84632c2a' END,'s',true,'search_path=pg_catalog, private',''),
     ('private.import_daekning(uuid)','d997860c36ba509c1e6b296b57875950','s',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_trin()','4b802c33f0bb4fc8e2ce27b64c2cfc7f','s',false,'search_path=pg_catalog, private',''),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','31120acbb661252df762c67e48cc78b7','v',true,'search_path=pg_catalog, public, private',''),
@@ -18167,3 +18167,44 @@ BEGIN
 END
 $verify_tillaeg_vielse_data$;
 -- END-VERIFY tillaeg-kerne
+
+-- BEGIN-VERIFY tillaeg-nye-personer
+-- ===== #883: nye børn og ægtefæller i et tillæg =====
+-- Læser kun. Blokken lægges på efter tillaeg-kerne. Uden den er enheden grøn og siger, at blokken mangler; tests/sql/test-tillaeg-kerne-upgrade.sh kræver
+-- linjen med antallet, når blokken er lagt på. Funktionerne findes i præcis én form med den endelige krop, og ingen klient kan kalde dem. Adfærd: gruppen
+-- nye_godkendelse i tests/sql/test-tillaeg-kerne.sql.
+DO $verify_tillaeg_nye_personer$
+DECLARE v_r record; v_oid oid; v_antal integer:=0;
+BEGIN
+  IF to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN
+    RAISE NOTICE 'OK: tillaeg-nye-personer — blokken er ikke lagt på';
+    RETURN;
+  END IF;
+  FOR v_r IN SELECT * FROM (VALUES
+    ('private.tillaeg_henvisning_ok(jsonb)','bc3c85187cc7288388a340bff4ab00da','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_nye_ok(jsonb)','0e319d5d0578fe450f5c3c08081ee1d3','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_ny(uuid,text)','eacbce706b9e81f0e62d27fbaa4b6c87','s',false,'search_path=pg_catalog, private'),
+    ('private.tillaeg_oploes(uuid,jsonb)','3020671b02ae1e9bb64d7a117d550848','s',false,'search_path=pg_catalog, private'),
+    ('private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)','8a2d738b430af44ed7091f58ed334096','v',false,'search_path=pg_catalog, public, private'),
+    ('private.tillaeg_daekning(uuid)','8a190775622d27b42405101c84632c2a','s',true,'search_path=pg_catalog, private')
+  ) AS p(sig,body_md5,volatilitet,definer,config)
+  LOOP
+    v_oid := to_regprocedure(v_r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % mangler', v_r.sig; END IF;
+    v_antal := v_antal+1;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid) <> 1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % findes i mere end én form', v_r.sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND md5(p.prosrc)=v_r.body_md5 AND p.provolatile=v_r.volatilitet::"char"
+          AND p.prosecdef=v_r.definer AND lower(array_to_string(p.proconfig,', '))=lower(v_r.config)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+         WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % kan kaldes af andre end ejeren', v_r.sig;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: tillaeg-nye-personer — % funktioner', v_antal;
+END
+$verify_tillaeg_nye_personer$;
+-- END-VERIFY tillaeg-nye-personer

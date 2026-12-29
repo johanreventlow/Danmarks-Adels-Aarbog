@@ -51,7 +51,7 @@ SHA_BINDING_MAAL=6f55a5f380f354f0a51783ed12d8731c2eb2bab385176ad9468bf559a4ec326
 SHA_KERNE_BLOK=b48551a0406e6c6ee133810f250553f773da925215f63ee3746962007e5757c8
 SHA_KERNE_FOER=65d9446a478a4f17ba217f18a367a407fea4b94d3e27579870256065d502299f
 SHA_KERNE_FORTRYD=7c384d5e30f48a4e7b61f425d02e709825684cebad0cd7f68ca5bcda1deee95e
-SHA_KERNE_ENHED=659e9cb7a046b46c16f977fabfae36a59960b854a4f7179817307257a54394ba
+SHA_KERNE_ENHED=64c50b75d84ada4720536d1a2b07f1023e84cc3306f634375b340ad17b798c58
 SHA_KERNE_HJAELP=f3608f0078d1765269061e0512b21c7bfa17a419f4eedb6c450670cf96815683
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
 GRAENSE_TILSTAND=2000 # ms, kontrolsummen over 400 personer (projektplanens krav)
@@ -470,11 +470,13 @@ kopi_efter() {  # generalprøven, lige efter blokken
   local frisk=${GPDB}_frisk f a b
   katalog $T/katalog.sql $T/k-efter && katalog $PARITET $T/p-efter && med_ejere $T/p-efter || stop TILLAEG_GP "kataloget kunne ikke læses"
   laes gp-efter $T/efter-tillaeg-kerne.sql 'OK efter_kerne: ' || stop TILLAEG_EFTER "opsætningen kan ikke læses for alle importer på kopien"
-  # Kataloget, som det skal være: en frisk base af dette checkouts schema.sql og db-rls.sql.
+  # Kataloget, som det skal være: en frisk base af dette checkouts schema.sql og db-rls.sql. Blokken tillaeg-nye-personer lægges først på bagefter, så dens
+  # sektion er skåret fra.
+  awk '$0=="-- BEGIN tillaeg-nye-personer"{p=1} !p{print} $0=="-- END tillaeg-nye-personer"{p=0}' $REPO/schema.sql > $T/schema.sql
   GPFRISK=$frisk
   createdb $frisk 2> $UD/gp-frisk-$STEMPEL.fejl.txt || stop TILLAEG_GP_FRISK "kan ikke oprette en frisk base"
-  for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do
-    "${P[@]}" -d $frisk -f $REPO/$f > /dev/null 2>> $UD/gp-frisk-$STEMPEL.fejl.txt || { dropdb $frisk; stop TILLAEG_GP_FRISK "den friske base kunne ikke bygges (udskrift $UD/gp-frisk-$STEMPEL.fejl.txt)"; }
+  for f in $REPO/tests/sql/evidence-promotion-bootstrap.sql $T/schema.sql $REPO/db-rls.sql; do
+    "${P[@]}" -d $frisk -f $f > /dev/null 2>> $UD/gp-frisk-$STEMPEL.fejl.txt || { dropdb $frisk; stop TILLAEG_GP_FRISK "den friske base kunne ikke bygges (udskrift $UD/gp-frisk-$STEMPEL.fejl.txt)"; }
   done
   katalog $PARITET $T/p-frisk $frisk || { dropdb $frisk; stop TILLAEG_GP_FRISK "den friske base har intet katalog"; }
   dropdb $frisk && GPFRISK=''

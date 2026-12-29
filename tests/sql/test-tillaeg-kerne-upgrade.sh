@@ -7,8 +7,10 @@
 # eller en tidligere blok mangler; tilbagerulningen giver præcis det katalog og de rækker, der var før, og nægter, når et tillæg er begyndt.
 # Kommer en anden databaseændring i prod før denne, skal udgangspunktet skiftes i tools/tillaeg-kerne-ddl/udgangspunkt.sh og intet andet sted; trin 0 stopper,
 # hvis HEAD har en blok, basen ikke har. Den nye ændrings egen upgrade-test pensioneres (tests/ikke-i-ci.txt).
+# Blokken tillaeg-nye-personer lægges på efter kernen (trin 3c): to gange, uden en lås, og så er kataloget en frisk base af HEAD. Kernen alene sammenlignes med
+# schema.sql uden den sektion. Hele db-verify er grøn både med kun kernen og med begge.
 # Baserne bevares til inspektion; scriptet sletter ingen baser: <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls
-#   · <præfiks>_p prods base med blokken · <præfiks>_i prods base til de tidligere tilbagerulninger · <præfiks>_k hele filkæden oven på blokken
+#   · <præfiks>_fk frisk HEAD uden tillaeg-nye-personer · <præfiks>_n og _nv begge blokke · <præfiks>_p prods base med blokken · <præfiks>_i prods base til de tidligere tilbagerulninger · <præfiks>_k hele filkæden oven på blokken
 #   · <præfiks>_r tilbagerulningen · <præfiks>_v hele db-verify · <præfiks>_t test-tillaeg-binding, person og binding · <præfiks>_tf faktum · <præfiks>_tv vielse · <præfiks>_tr fortryd · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
 set -euo pipefail
 name=${1:?database-praefiks}
@@ -24,26 +26,31 @@ lokal_miljoe
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 dbf="${name}_f"; dbm="${name}_m"; dbp="${name}_p"; dbi="${name}_i"; dbk="${name}_k"; dbv="${name}_v"; dbt="${name}_t"
 blok=tillaeg-kerne
+nye=tillaeg-nye-personer
 ddl=tools/tillaeg-kerne-ddl
 for fil in schema.sql db-migrations.sql db-rls.sql db-verify.sql; do
   git show "$PROD_SQL:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $PROD_SQL"
 done
 
-# 0) Blokvagt: blokken står præcis én gang og sidst, uden egen transaktion og uden DROP TRIGGER; HEAD har ingen anden blok, som basen mangler;
+# 0) Blokvagt: blokken står præcis én gang og sidst før tillaeg-nye-personer, uden egen transaktion og uden DROP TRIGGER; HEAD har ingen anden blok, som basen mangler;
 #    funktionskroppene er ordret som i schema.sql.
 skaer() { awk -v fra="$2" -v til="$3" '$0==fra {p=1} p {print} $0==til {p=0}' "$1"; }
 [ "$(grep -cxF -- "-- BEGIN $blok" db-migrations.sql)" = 1 ] && [ "$(grep -cxF -- "-- END $blok" db-migrations.sql)" = 1 ] \
-  && [ "$(tail -1 db-migrations.sql)" = "-- END $blok" ] || fail "blokken $blok skal stå præcis én gang, sidst i db-migrations.sql"
+  && [ "$(grep -E '^-- BEGIN [a-z0-9-]+$' db-migrations.sql | tail -2)" = "-- BEGIN $blok
+-- BEGIN $nye" ] && [ "$(tail -1 db-migrations.sql)" = "-- END $nye" ] || fail "blokkene $blok og $nye skal stå præcis én gang, sidst i db-migrations.sql"
 skaer db-migrations.sql "-- BEGIN $blok" "-- END $blok" > "$tmp/deploy.sql"
+skaer db-migrations.sql "-- BEGIN $nye" "-- END $nye" > "$tmp/nye.sql"
+awk -v fra="-- BEGIN $nye" -v til="-- END $nye" '$0==fra {p=1; n++} !p {print} $0==til {p=0; n++} END {if (n!=2) exit 1}' schema.sql > "$tmp/schema-kerne.sql" || fail "sektionen $nye skal stå præcis én gang i schema.sql"
 if grep -Eiq '^[[:space:]]*(BEGIN|COMMIT|ROLLBACK|START TRANSACTION)[[:space:]]*;' "$tmp/deploy.sql"; then fail "blokken må ikke have egen BEGIN/COMMIT"; fi
 if grep -v '^--' "$tmp/deploy.sql" | grep -Eiq 'drop[[:space:]]+trigger'; then fail "blokken må ikke fjerne triggere: det låser tabellen helt i prod"; fi
 blokke() { grep -E '^-- BEGIN [a-z0-9-]+$' "$1" || true; }
-blokke db-migrations.sql | grep -vxF -- "-- BEGIN $blok" > "$tmp/blokke.head"
+blokke db-migrations.sql | grep -vxF -e "-- BEGIN $blok" -e "-- BEGIN $nye" > "$tmp/blokke.head"
 blokke "$tmp/base-db-migrations.sql" > "$tmp/blokke.base"
 cmp "$tmp/blokke.head" "$tmp/blokke.base" >&2 || fail "HEAD og PROD_SQL har ikke de samme blokke før $blok; skift udgangspunktet i $ddl/udgangspunkt.sh"
-[ "$(tail -1 db-verify.sql)" = "-- END-VERIFY $blok" ] || fail "verify-enheden $blok skal stå sidst i db-verify.sql"
+[ "$(grep -E '^-- BEGIN-VERIFY [a-z0-9-]+$' db-verify.sql | tail -2)" = "-- BEGIN-VERIFY $blok
+-- BEGIN-VERIFY $nye" ] && [ "$(tail -1 db-verify.sql)" = "-- END-VERIFY $nye" ] || fail "verify-enhederne $blok og $nye skal stå sidst i db-verify.sql"
 skaer db-verify.sql "-- BEGIN-VERIFY $blok" "-- END-VERIFY $blok" > "$tmp/enhed.sql"
-python3 -I - "$PWD" "$tmp/deploy.sql" <<'PY' || fail "en funktion i blokken er ikke ens med schema.sql"
+python3 -I - "$PWD" "$tmp/deploy.sql" "$tmp/schema-kerne.sql" <<'PY' || fail "en funktion i blokken er ikke ens med schema.sql"
 import importlib.util, sys
 from pathlib import Path
 rod = Path(sys.argv[1])
@@ -52,7 +59,7 @@ spec = importlib.util.spec_from_file_location("s", rod / "tools/bogtekst-sletnin
 s = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(s)
 blok = s.funktioner(Path(sys.argv[2]).read_text(encoding="utf-8"))
-skema = s.funktioner((rod / "schema.sql").read_text(encoding="utf-8"))
+skema = s.funktioner(Path(sys.argv[3]).read_text(encoding="utf-8"))
 # En fælles funktion findes også på basis. En blok, der udelader den, kan godt bestå sammenligningen af de øvrige funktioner.
 faelles = {"private.check_import_regel", "private.decide_source_persona_identity", "public.red_reimport_batch_result",
            "private.assertion_binding_current", "private.person_purge_plan_fra_historik", "private.person_purge_tilladt", "private.bogtekst_element_noegler", "private.creation_import_tabelklasse",
@@ -156,11 +163,13 @@ byg_f() {
   for fil in db-migrations.sql db-rls.sql; do laes_ind "$dbf" "$fil"; done
 }
 byg_m() { for fil in schema.sql db-migrations.sql db-rls.sql; do laes_ind "$dbm" "$fil"; done; }
+byg_fk() { laes_ind "${name}_fk" "$tmp/schema-kerne.sql"; laes_ind "${name}_fk" db-rls.sql; }
 byg_p() { for fil in schema.sql db-migrations.sql db-rls.sql; do laes_ind "$dbp" "$tmp/base-$fil"; done; }
 # Rollerne er fælles for hele serveren: opret dem én base ad gangen, før baserne bygges samtidig.
-for base in "$dbf" "$dbm" "$dbp"; do bootstrap "$base"; done
+for base in "$dbf" "$dbm" "$dbp" "${name}_fk"; do bootstrap "$base"; done
 byg_f & pid_f=$!; byg_m & pid_m=$!; byg_p
 wait "$pid_f" || fail "den friske base kunne ikke bygges"; wait "$pid_m" || fail "den friske base kunne ikke bygges i den anden rækkefølge"
+byg_fk; groen "${name}_fk"; katalog "${name}_fk" "$tmp/kerne.kat"
 [ -s "$tmp/skema.kat" ] && [ -s "$tmp/skema.kat.raekker" ] || fail "kataloget efter schema.sql og db-rls.sql mangler"
 paritet "$tmp/skema.kat" "$dbf" "migrationerne giver et andet katalog end schema.sql og db-rls.sql"
 groen "$dbf"; katalog "$dbf" "$tmp/frisk.kat"
@@ -272,7 +281,7 @@ private.reimport_event AccessExclusiveLock'
 out=$(laase "$dbp" "$tmp/deploy.sql") && [ "$out" = "$ventet" ] \
   || { echo "$out" >&2; fail "blokken tager andre låse end ventet"; }
 paritet "$tmp/base.kat" "$dbp" "låseprøven ændrede kataloget"
-deploy "$dbp"; groen "$dbp"; paritet "$tmp/frisk.kat" "$dbp" "kataloget eller reglerne afviger fra en frisk base af HEAD"
+deploy "$dbp"; groen "$dbp"; paritet "$tmp/kerne.kat" "$dbp" "kataloget eller reglerne afviger fra en frisk base af HEAD uden $nye"
 katalog "$dbp" "$tmp/blok.kat"
 out=$(laase "$dbp" "$tmp/deploy.sql") && [ -z "$out" ] || { echo "$out" >&2; fail "anden kørsel af blokken låser en tabel"; }
 praecis "$dbp" "$tmp/blok.praecis"
@@ -310,6 +319,21 @@ for g in $grupper; do
 done
 [ "$antal" -ge 15 ] || fail "test-ny-udgave-klassisk.sql har kun $antal grupper"
 echo "OK 3 blokken to gange med kun de ventede låse, katalog og regler som en frisk base, test-tillaeg-binding, grupperne person, binding, faktum, vielse og fortryd, hele db-verify og $antal klassiske testgrupper"
+
+# 3c) Den næste blok oven på kernen: den låser ingen tabel, giver præcis en frisk base af HEAD, og to gange er som én.
+dbn="${name}_n"; createdb -T "$dbp" "$dbn"
+nye_paa() { q "$1" -1 -f "$tmp/nye.sql" > "$tmp/nye.log" 2>&1 || { cat "$tmp/nye.log" >&2; fail "blokken $nye fejlede på $1"; }; }
+out=$(laase "$dbn" "$tmp/nye.sql") && [ -z "$out" ] || { echo "$out" >&2; fail "blokken $nye låser en tabel"; }
+paritet "$tmp/kerne.kat" "$dbn" "låseprøven af $nye ændrede kataloget"
+nye_paa "$dbn"; paritet "$tmp/frisk.kat" "$dbn" "kataloget efter $nye afviger fra en frisk base af HEAD"
+praecis "$dbn" "$tmp/nye.praecis"; nye_paa "$dbn"; ens "$tmp/nye.praecis" "$dbn" "anden kørsel af $nye ændrer noget"
+groen "$dbn"; createdb -T "$dbn" "${dbn}v"
+out=$(q "${dbn}v" -f tests/sql/run-db-verify-disposable.sql 2>&1) || { tail -20 <<<"$out" >&2; fail "db-verify er rød med begge blokke"; }
+# Enheden er også grøn uden blokken; med den skal den have talt funktionerne.
+! grep 'VERIFY_FAILED' <<<"$out" >&2 && grep -qE "OK: $nye — [0-9]+ funktioner" <<<"$out" && grep -qF 'OK: full db-verify.sql completed' <<<"$out" || fail "db-verify nåede ikke til enden med begge blokke"
+out=$(q "$dbn" -v gruppe=nye_godkendelse -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
+  grep -qE '^OK tillaeg-kerne: nye_godkendelse ' <<<"$out" || { tail -20 <<<"$out" >&2; fail "gruppen nye_godkendelse er rød på den opgraderede base"; }
+echo "OK 3c blokken $nye to gange oven på kernen, uden låse og med katalog som en frisk base; hele db-verify er grøn med og uden den"
 
 # 3b) Tilbagerulningen: nægter, når et tillæg er begyndt, når en funktion er ændret siden, og uden for en transaktion; ellers er alt præcis som før.
 rulning=docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql

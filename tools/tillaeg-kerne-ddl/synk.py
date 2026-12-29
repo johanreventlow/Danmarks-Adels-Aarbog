@@ -18,6 +18,9 @@ Blokken selv, verify-enhederne og kendte-afvigelser.txt skrives i hånden og rø
     fletningen, selv om schema.sql og blokken er enige. Forskellen skrives, også de linjer, prod har fjernet, og blokken stadig har; funktionerne bekræftes én ad gangen
   - en tidligere blok mangler i TIDLIGERE, eller en sum i db-verify.sql ikke er fulgt med
   - tilstanden er læst af et andet PROD_SQL, eller blokken bruger noget, den ikke dækker. De funktioner, blokken kun kalder, og som er ændret siden, nævnes
+Blokken tillaeg-nye-personer lægges på EFTER kernen og erstatter nogle af dens funktioner. Kernen sammenlignes derfor med schema.sql uden den sektion, og den nye blok
+har sin egen kontrol her (tjek_nye), som intet skriver: den er ens med sektionen i schema.sql, har kun funktioner, er bygget på kernens nuværende udgaver
+(byggegrundlag-nye-personer.txt), og dens summer står i db-verify.sql.
 At summerne er dem, databasen har, viser tests/sql/test-tillaeg-kerne-upgrade.sh på en base af PROD_SQL. Kræver python3 og git, og til de to sidste former psql og
 en LOKAL PostgreSQL; de tre første forbinder aldrig til en database.
 """
@@ -43,6 +46,9 @@ HJAELP = ("efter-tillaeg-kerne.sql", "gaest-tillaeg-kerne.sql", "kopi-visning.sq
 #: Én linje pr. erstattet funktion: signatur|md5 af hele prods definition, da blokkens udgave blev skrevet|det PROD_SQL, den stod i.
 GRUNDLAG = f"{MAPPE}/byggegrundlag.txt"
 AFVIGELSER = f"{MAPPE}/kendte-afvigelser.txt"
+#: Blokken, der lægges på efter kernen, og de udgaver, dens erstatninger bygger på: signatur|md5 af hele definitionen (hel_md5).
+NYE = "tillaeg-nye-personer"
+NYE_GRUNDLAG = f"{MAPPE}/byggegrundlag-nye-personer.txt"
 
 sys.dont_write_bytecode = True
 _spec = importlib.util.spec_from_file_location("bogtekst_synk", ROD / "tools/bogtekst-sletning-ddl/synk.py")
@@ -183,21 +189,69 @@ def tjek_tidligere(prod_migrationer):
         fejl(f"den nyeste blok i prod er {blokke[-1]}, men {navne[0]} står øverst i TIDLIGERE")
 
 
-def verify_summer(erstattet, i_blok):
-    """Linjerne i db-verify.sql uden for blokkens egen enhed, der nævner en sum for en erstattet funktion: hver sum skal være prods eller blokkens nuværende."""
+def verify_summer(erstattet, i_blok, senere):
+    """Linjerne i db-verify.sql uden for blokkenes egne enheder, der nævner en sum for en erstattet funktion: hver sum skal være prods eller blokkens nuværende.
+
+    senere er {signatur: sum} for den blok, der lægges på efter kernen; erstatter den også funktionen, må dens sum stå der."""
     ud, egen = [], False
     linjer = laes("db-verify.sql").splitlines()
     for nr, linje in enumerate(linjer, 1):
-        egen = (egen or linje == f"-- BEGIN-VERIFY {NAVN}") and linje != f"-- END-VERIFY {NAVN}"
+        egen = (egen or linje in (f"-- BEGIN-VERIFY {NAVN}", f"-- BEGIN-VERIFY {NYE}")) and linje not in (f"-- END-VERIFY {NAVN}", f"-- END-VERIFY {NYE}")
         for k, f in erstattet.items():
             if egen or f"('{f.signatur}'" not in linje:
                 continue
             tekst = linje if re.search(r"'[0-9a-f]{32}'", linje) else linje + (linjer[nr] if nr < len(linjer) else "")
             summer = re.findall(r"'([0-9a-f]{32})'", tekst)
-            forkerte = [s for s in summer if s not in (f.md5, i_blok[k].md5)]
+            forkerte = [s for s in summer if s not in (f.md5, i_blok[k].md5, senere.get(f.signatur))]
             if forkerte or (summer and i_blok[k].md5 not in summer):
                 ud.append(f"  linje {nr}: {f.signatur} har {', '.join(summer)}; prods er {f.md5} (før blokken), blokkens {i_blok[k].md5} (efter)")
     return ud
+
+
+# --- blokken, der lægges på efter kernen ------------------------------------------------------------------------------------------
+def uden_nye(skema):
+    """schema.sql, som den er, når kun kernen er lagt på."""
+    return skema.replace(udtraek(skema, f"-- BEGIN {NYE}", f"-- END {NYE}", "schema.sql"), "")
+
+
+def tjek_nye(kernens):
+    """Stopper, hvis blokken ikke er, som den skal være; ellers {signatur: sum} for dens funktioner. kernens er schema.sql's funktioner uden sektionen."""
+    skema = laes("schema.sql")
+    sektion = faelles.funktioner(udtraek(skema, f"-- BEGIN {NYE}", f"-- END {NYE}", "schema.sql"))
+    blok = udtraek(laes("db-migrations.sql"), f"-- BEGIN {NYE}", f"-- END {NYE}", "db-migrations.sql")
+    i_blok, alle = faelles.funktioner(blok), faelles.funktioner(skema)
+    if skaeve := sorted({f.signatur for a, b in ((sektion, i_blok), (i_blok, sektion), (sektion, alle)) for k, f in a.items() if k not in b or b[k].tekst != f.tekst}):
+        fejl(f"blokken {NYE} er ikke ens med sin sektion i schema.sql, eller en senere definition gælder: {', '.join(skaeve)}")
+    navne = [f.navn for f in alle.values()]
+    if flere := sorted({f.navn for f in i_blok.values() if navne.count(f.navn) != 1}):
+        fejl(f"{NYE}: funktioner findes i mere end én form: {', '.join(flere)}")
+    rest = blok
+    for f in i_blok.values():
+        rest = rest.replace(f.tekst, "")
+    tilladt = r"SET LOCAL (lock_timeout|statement_timeout) (= '[^']+'|TO DEFAULT)|(REVOKE|GRANT) [A-Z]+ ON FUNCTION [^;]+|NOTIFY pgrst, 'reload schema'"
+    if andet := [s for x in uden_kommentarer(rest).split(";") if (s := " ".join(x.split())) and not re.fullmatch(tilladt, s)]:
+        fejl(f"blokken {NYE} må kun have funktioner og deres rettigheder: {andet[0][:120]}")
+    grundlag = dict(x.split("|") for x in laes(NYE_GRUNDLAG).splitlines() if x and not x.startswith("#"))
+    erstattet = {f.signatur: kernens[k] for k, f in i_blok.items() if k in kernens}
+    if ens := [s for s, f in erstattet.items() if f.tekst in blok]:
+        fejl(f"{NYE} erstatter funktioner, der er ens med dem før: {', '.join(ens)}; tag dem ud af blokken")
+    if ud := [f"  {s}|{hel_md5(f)}" for s, f in sorted(erstattet.items()) if grundlag.get(s) != hel_md5(f)]:
+        fejl(f"{NYE} er ikke bygget på de nuværende udgaver af disse funktioner. Se efter, at blokkens udgave har alle deres regler med, og skriv så linjen i {NYE_GRUNDLAG}:\n" + "\n".join(ud))
+    if for_meget := sorted(grundlag.keys() - erstattet.keys()):
+        fejl(f"{NYE_GRUNDLAG} har linjer for funktioner, blokken ikke erstatter: {', '.join(for_meget)}")
+    ud, verify = [], laes("db-verify.sql")
+    enhed = udtraek(verify, f"-- BEGIN-VERIFY {NYE}", f"-- END-VERIFY {NYE}", "db-verify.sql")
+    for f in sorted(i_blok.values(), key=lambda f: f.signatur):
+        if f"('{f.signatur}','{f.md5}','{volatilitet(f)}',{str(f.definer).lower()},'{indstillinger(f)}')" not in enhed:
+            ud.append(f"  enheden {NYE}: {f.signatur} skal have summen {f.md5}, volatiliteten {volatilitet(f)}, {str(f.definer).lower()} og {indstillinger(f)}")
+        # En ældre enhed, der også har funktionens sum, skal kende begge: før blokken og efter.
+        for linje in verify.replace(enhed, "").splitlines():
+            if f.signatur in erstattet and re.search(rf"(?<!to_regprocedure)\('{re.escape(f.signatur)}'", linje) and (summer := re.findall(r"'([0-9a-f]{32})'", linje)) and not {f.md5, erstattet[f.signatur].md5} <= set(summer):
+                ud.append(f"  en ældre enhed har {', '.join(summer)} for {f.signatur}; den er {erstattet[f.signatur].md5} før blokken og {f.md5} efter")
+    if ud:
+        fejl(f"db-verify.sql passer ikke til blokken {NYE}; ret i hånden:\n" + "\n".join(ud))
+    print(f"SYNK: {NYE} har {len(i_blok) - len(erstattet)} nye og {len(erstattet)} erstattede funktioner")
+    return {f.signatur: f.md5 for f in i_blok.values()}
 
 
 # --- det, blokken bruger -------------------------------------------------------------------------------------------------------
@@ -360,7 +414,7 @@ def main():
     blok = udtraek(laes("db-migrations.sql"), f"-- BEGIN {NAVN}", f"-- END {NAVN}", "db-migrations.sql")
     enhed = udtraek(laes("db-verify.sql"), f"-- BEGIN-VERIFY {NAVN}", f"-- END-VERIFY {NAVN}", "db-verify.sql")
 
-    i_blok, foer, skema = faelles.funktioner(blok), faelles.funktioner(gammelt), faelles.funktioner(laes("schema.sql"))
+    i_blok, foer, skema = faelles.funktioner(blok), faelles.funktioner(gammelt), faelles.funktioner(uden_nye(laes("schema.sql")))
     nye = [f for k, f in i_blok.items() if k not in foer]
     erstattet = [foer[k] for k in i_blok if k in foer]
     if ens := [f.signatur for k, f in i_blok.items() if k in foer and foer[k].tekst == f.tekst]:
@@ -375,6 +429,7 @@ def main():
     navne = [f.navn for f in skema.values()]
     if flere := sorted({f.navn for f in i_blok.values() if navne.count(f.navn) != 1}):
         fejl(f"funktioner findes i mere end én form: {', '.join(flere)}")
+    senere = tjek_nye(skema)
     nye_sig = {f.signatur for f in nye}
     if mangler := [s for s in (*FOERST, MED_TABELLEN) if s not in nye_sig]:
         fejl(f"tilbagerulningen nævner funktioner, blokken ikke tilføjer: {', '.join(mangler)}")
@@ -451,7 +506,7 @@ $tk_regel$;
     print(f"SYNK: {len(nye)} nye og {len(erstattet)} erstattede funktioner, udgangspunkt {prod[:9]}")
     if tjek and uens:
         fejl("ikke ens med blokken og prods SQL: " + ", ".join(uens) + f". Kør python3 {MAPPE}/synk.py")
-    if summer := verify_summer(brugt, i_blok):
+    if summer := verify_summer(brugt, i_blok, senere):
         fejl("summer i db-verify.sql, der skal rettes i hånden:\n" + "\n".join(summer) + f"\n  Kør derefter python3 {MAPPE}/synk.py igen")
     print("SYNK OK: alt er ens med blokken og prods SQL" if tjek or not uens else "SYNK: skrev " + ", ".join(uens))
 

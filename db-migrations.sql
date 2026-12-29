@@ -98275,3 +98275,330 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 NOTIFY pgrst, 'reload schema';
 -- END tillaeg-kerne
+
+-- BEGIN tillaeg-nye-personer
+-- #883, som i schema.sql: nye børn og ægtefæller i et tillæg. Kun funktioner, så blokken låser ingen tabel, og ingen data ændres. Kan køres igen. Den lægges på
+-- efter blokken tillaeg-kerne og erstatter to af kernens funktioner.
+SET LOCAL lock_timeout = '300ms';
+SET LOCAL statement_timeout = '5s';
+
+-- En henvisning i listen over nye er præcis én af {"person_id":heltal} og {"persona_key":tekst}.
+CREATE OR REPLACE FUNCTION private.tillaeg_henvisning_ok(p_henvisning jsonb)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_henvisning_ok$
+BEGIN
+  RETURN coalesce(CASE
+    WHEN jsonb_typeof(p_henvisning)<>'object' THEN false
+    WHEN p_henvisning ? 'person_id' THEN p_henvisning-'person_id'='{}' AND jsonb_typeof(p_henvisning->'person_id')='number'
+      AND p_henvisning->>'person_id' ~ '^-?[0-9]+$' AND pg_input_is_valid(p_henvisning->>'person_id','bigint')
+    ELSE p_henvisning-'persona_key'='{}' AND jsonb_typeof(p_henvisning->'persona_key')='string' AND btrim(p_henvisning->>'persona_key')<>'' END,false);
+END $tillaeg_henvisning_ok$;
+
+-- Har listen over nye præcis den form, godkendelsen kræver? Kun formen: om nøglerne og id'erne findes, prøver trinnet selv. Svarer altid sandt eller falsk.
+CREATE OR REPLACE FUNCTION private.tillaeg_nye_ok(p_nye jsonb)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_nye_ok$
+DECLARE
+  v_noegler jsonb; v_ny jsonb; v_foraeldre jsonb; v_familie jsonb;
+  v_henvisninger jsonb;   -- alle henvisninger på kortet
+  v_tal jsonb;            -- alt på kortet, der skal være et heltal
+BEGIN
+  IF jsonb_typeof(p_nye) IS DISTINCT FROM 'array' THEN RETURN false; END IF;
+  SELECT coalesce(jsonb_agg(n->'persona_key'),'[]') INTO v_noegler FROM jsonb_array_elements(p_nye) n;
+  FOR v_ny IN SELECT n FROM jsonb_array_elements(p_nye) n LOOP
+    IF jsonb_typeof(v_ny)<>'object' THEN RETURN false; END IF;
+    IF NOT v_ny ?& ARRAY['persona_key','koen','foraeldre','familie','kandidater_sha256']
+       OR v_ny-ARRAY['persona_key','koen','foraeldre','familie','kandidater_sha256']<>'{}'
+       OR jsonb_typeof(v_ny->'persona_key')<>'string' OR btrim(v_ny->>'persona_key')=''
+       OR v_ny->'koen' NOT IN ('"mand"','"kvinde"','"ukendt"')
+       OR jsonb_typeof(v_ny->'kandidater_sha256')<>'string' OR v_ny->>'kandidater_sha256' !~ '^[0-9a-f]{64}$' THEN RETURN false; END IF;
+    v_foraeldre:=v_ny->'foraeldre'; v_familie:=v_ny->'familie'; v_henvisninger:='[]'; v_tal:='[]';
+
+    IF jsonb_typeof(v_foraeldre)='object' THEN
+      IF NOT v_foraeldre ?& ARRAY['personer','family_id','slaegt_id','lineage_id']
+         OR v_foraeldre-ARRAY['personer','family_id','slaegt_id','lineage_id']<>'{}'
+         OR jsonb_typeof(v_foraeldre->'personer')<>'array' THEN RETURN false; END IF;
+      v_henvisninger:=v_foraeldre->'personer';
+      IF jsonb_array_length(v_henvisninger)<>2 OR v_henvisninger->0=v_henvisninger->1 THEN RETURN false; END IF;
+      -- En ny står ikke i en familie, vi har: er en af de to ny, opretter importen selv familien.
+      IF v_foraeldre->'family_id'<>'null' AND (v_henvisninger->0 ? 'persona_key' OR v_henvisninger->1 ? 'persona_key') THEN RETURN false; END IF;
+      SELECT coalesce(jsonb_agg(e.value),'[]') INTO v_tal FROM jsonb_each(v_foraeldre-'personer') e WHERE e.value<>'null';
+    ELSIF v_foraeldre<>'null' THEN RETURN false;
+    END IF;
+
+    IF jsonb_typeof(v_familie)='object' THEN
+      IF NOT v_familie ?& ARRAY['med','ordinal','enlige'] OR v_familie-ARRAY['med','ordinal','enlige']<>'{}'
+         OR jsonb_typeof(v_familie->'enlige')<>'array' THEN RETURN false; END IF;
+      v_henvisninger:=v_henvisninger||jsonb_build_array(v_familie->'med'); v_tal:=v_tal||(v_familie->'enlige');
+      IF v_familie->'ordinal'<>'null' AND (jsonb_typeof(v_familie->'ordinal')<>'number' OR v_familie->>'ordinal' !~ '^[1-9][0-9]*$'
+           OR NOT pg_input_is_valid(v_familie->>'ordinal','integer')) THEN RETURN false; END IF;
+    ELSIF v_familie<>'null' THEN RETURN false;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_tal) t
+        WHERE (jsonb_typeof(t)='number' AND t#>>'{}' ~ '^-?[0-9]+$' AND pg_input_is_valid(t#>>'{}','bigint')) IS NOT TRUE)
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_henvisninger) h WHERE NOT private.tillaeg_henvisning_ok(h)
+          OR (h ? 'persona_key' AND (h->'persona_key'=v_ny->'persona_key' OR NOT v_noegler @> jsonb_build_array(h->'persona_key')))) THEN RETURN false; END IF;
+  END LOOP;
+  RETURN true;
+END $tillaeg_nye_ok$;
+
+-- Kortet på en ny person i importens nuværende kørsel, eller NULL, når personaen ikke har et. Alt, de senere trin skal vide om hende, står her (B2).
+CREATE OR REPLACE FUNCTION private.tillaeg_ny(p_import_id uuid,p_persona_key text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog,private AS $tillaeg_ny$
+BEGIN
+  RETURN (SELECT d.vaerdi FROM private.creation_import i
+    JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+    JOIN private.creation_import_disposition d ON d.import_id=g.import_id AND d.koersel=g.koersel AND d.pakke_sha256=g.s3_pakke_sha256
+    WHERE i.id=p_import_id AND d.art='identitet' AND d.noegle=p_persona_key AND d.person_id IS NULL AND d.vaerdi->>'grundlag'='ny_person');
+END $tillaeg_ny$;
+
+-- Personens id bag en henvisning. En kendt giver sit eget id; om hun er i målet, har godkendelsen prøvet. En ny findes kun, når DENNE import i DENNE
+-- transaktion har skrevet både hende og koblingen fra personaen: en kobling fra en anden import, eller fra en tidligere kørsel, er ikke hende.
+CREATE OR REPLACE FUNCTION private.tillaeg_oploes(p_import_id uuid,p_henvisning jsonb)
+RETURNS bigint LANGUAGE plpgsql STABLE SET search_path=pg_catalog,private AS $tillaeg_oploes$
+DECLARE v_person bigint;
+BEGIN
+  IF NOT private.tillaeg_henvisning_ok(p_henvisning) THEN RAISE EXCEPTION 'TILLAEG_NY_PAYLOAD_UGYLDIG'; END IF;
+  IF p_henvisning ? 'person_id' THEN RETURN (p_henvisning->>'person_id')::bigint; END IF;
+  IF private.tillaeg_ny(p_import_id,p_henvisning->>'persona_key') IS NOT NULL THEN
+    SELECT si.canonical_person_id INTO v_person
+    FROM private.creation_import i JOIN private.source_persona s ON s.source_id=i.source_id AND s.persona_key=p_henvisning->>'persona_key'
+    JOIN private.source_persona_identity si ON si.source_persona_id=s.id AND si.decision_status='accepted'
+    WHERE i.id=p_import_id AND NOT EXISTS (
+      SELECT 1 FROM (VALUES ('private.source_persona_identity',jsonb_build_object('source_persona_id',s.id)),('person',jsonb_build_object('id',si.canonical_person_id))) v(tabel,pk)
+      WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+        WHERE w.import_id=i.id AND w.tabel=v.tabel AND w.pk=v.pk AND w.op='INSERT' AND b.koersel=i.koersel AND b.begin_xid=pg_current_xact_id_if_assigned()));
+  END IF;
+  IF v_person IS NULL THEN RAISE EXCEPTION 'TILLAEG_NY_IKKE_OPRETTET'; END IF;
+  RETURN v_person;
+END $tillaeg_oploes$;
+
+-- Som i kernen, og med den valgfrie liste nye.
+CREATE OR REPLACE FUNCTION private.tillaeg_trin_godkendelse(
+  p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private AS $tillaeg_trin_godkendelse$
+DECLARE
+  v_bevis private.tillaeg_udgivelse:=private.tillaeg_bevis(p_import.id,'udgiv');
+  v_config jsonb:=private.import_tillaeg_config(p_import.id);
+  v_praedikater text[]:=ARRAY(SELECT jsonb_array_elements_text(v_config->'praedikater'));
+  v_nye jsonb;
+  v_batches uuid[];
+  v_pakke text;
+BEGIN
+  IF p_noegle IS DISTINCT FROM p_import.import_key THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_godkendelse g WHERE g.import_id=p_import.id AND g.koersel=p_import.koersel)
+     OR EXISTS (
+       SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id
+       WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND e.operation='tillaeg'
+     ) THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+
+  IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object'
+     OR p_payload-ARRAY['ark_sha256','tilstand_sha256','afgoerelse_sha256','antal','vielser_i_kilden','personer','dispositioner','nye'] IS DISTINCT FROM '{}'
+     OR jsonb_typeof(p_payload->'antal') IS DISTINCT FROM 'object'
+     OR jsonb_typeof(p_payload->'personer') IS DISTINCT FROM 'array'
+     OR jsonb_typeof(p_payload->'dispositioner') IS DISTINCT FROM 'array'
+     OR (jsonb_typeof(p_payload->'vielser_i_kilden') IS DISTINCT FROM 'null'
+         AND (jsonb_typeof(p_payload->'vielser_i_kilden') IS DISTINCT FROM 'number'
+           OR (p_payload->>'vielser_i_kilden' ~ '^[0-9]+$' AND pg_input_is_valid(p_payload->>'vielser_i_kilden','integer')) IS NOT TRUE))
+     OR EXISTS (
+       SELECT 1 FROM unnest(ARRAY['ark_sha256','tilstand_sha256','afgoerelse_sha256']) k
+       WHERE jsonb_typeof(p_payload->k) IS DISTINCT FROM 'string' OR (p_payload->>k ~ '^[0-9a-f]{64}$') IS NOT TRUE
+     ) THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_PAYLOAD_UGYLDIG'; END IF;
+  IF NOT (p_payload->'antal' ?& v_praedikater)
+     OR EXISTS (
+       SELECT 1 FROM jsonb_each(p_payload->'antal') e
+       WHERE (e.key=ANY(v_praedikater)) IS NOT TRUE OR jsonb_typeof(e.value) IS DISTINCT FROM 'number'
+          OR (e.value::text ~ '^[0-9]+$' AND pg_input_is_valid(e.value::text,'integer')) IS NOT TRUE
+     )
+     OR EXISTS (
+       SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+       WHERE jsonb_typeof(p) IS DISTINCT FROM 'object'
+         OR CASE WHEN jsonb_typeof(p)='object' THEN p-ARRAY['persona_key','person_id'] IS DISTINCT FROM '{}' ELSE true END
+         OR jsonb_typeof(p->'persona_key') IS DISTINCT FROM 'string' OR btrim(p->>'persona_key')=''
+         OR jsonb_typeof(p->'person_id') IS DISTINCT FROM 'number'
+         OR (p->>'person_id' ~ '^-?[0-9]+$' AND pg_input_is_valid(p->>'person_id','bigint')) IS NOT TRUE
+     ) THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_PAYLOAD_UGYLDIG'; END IF;
+  -- Listen er valgfri. Uden den er alt nedenfor, som det var i kernen.
+  v_nye:=CASE WHEN p_payload ? 'nye' THEN p_payload->'nye' ELSE '[]' END;
+  IF NOT private.tillaeg_nye_ok(v_nye) THEN RAISE EXCEPTION 'TILLAEG_NY_PAYLOAD_UGYLDIG'; END IF;
+  IF p_payload->>'ark_sha256' IS DISTINCT FROM v_bevis.ark_sha256
+     OR p_payload->>'tilstand_sha256' IS DISTINCT FROM v_bevis.tilstand->>'samlet' THEN
+    RAISE EXCEPTION 'TILLAEG_GODKENDELSE_AFVIGER';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_payload->'personer'||v_nye) p
+    WHERE NOT EXISTS (SELECT 1 FROM private.source_persona s WHERE s.source_id=p_import.source_id AND s.persona_key=p->>'persona_key')
+  ) THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+      GROUP BY GROUPING SETS ((p->>'persona_key'),((p->>'person_id')::bigint)) HAVING count(*)>1)
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer'||v_nye) p GROUP BY p->>'persona_key' HAVING count(*)>1) THEN
+    RAISE EXCEPTION 'TILLAEG_PERSON_DOBBELT';
+  END IF;
+  -- Dispositionens fremmednøgle må kun nå personer, som låsekaldet allerede har låst.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+     WHERE (v_bevis.maal->'personer' @> jsonb_build_array(p->'person_id')) IS NOT TRUE) THEN
+    RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL';
+  END IF;
+  -- Kernens krav 11: den, en ny person er genkendt på, skal selv stå i målet, så summen ser, om hun er ændret siden arket. Det gælder også familierne.
+  IF EXISTS (
+    SELECT 1 FROM (SELECT 'personer' AS liste,jsonb_path_query(v_nye,'$[*].foraeldre.personer[*].person_id') AS id
+      UNION ALL SELECT 'personer',jsonb_path_query(v_nye,'$[*].familie.med.person_id')
+      UNION ALL SELECT 'familier',jsonb_path_query(v_nye,'$[*].foraeldre.family_id')
+      UNION ALL SELECT 'familier',jsonb_path_query(v_nye,'$[*].familie.enlige[*]')) k
+    WHERE k.id<>'null' AND (v_bevis.maal->k.liste @> jsonb_build_array(k.id)) IS NOT TRUE
+  ) THEN RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL'; END IF;
+  -- Kortet må ikke modsige en kobling, der allerede er godkendt. Persontrinnet prøver det også, men en bundet persona behøver ikke det trin.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'personer') p
+      JOIN private.source_persona s ON s.source_id=p_import.source_id AND s.persona_key=p->>'persona_key'
+      JOIN private.source_persona_identity i ON i.source_persona_id=s.id AND i.decision_status='accepted'
+     WHERE i.canonical_person_id IS DISTINCT FROM (p->>'person_id')::bigint) THEN
+    RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER';
+  END IF;
+
+  IF v_nye<>'[]' AND v_config->>'bogtekst' IS DISTINCT FROM 'ny' THEN RAISE EXCEPTION 'TILLAEG_NY_BOGTEKST'; END IF;
+  -- Et bånd mellem to, vi har, er redaktørens: uden deres familie ville barnets kort skabe det.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_nye) n WHERE n#>'{foraeldre,family_id}'='null'
+      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(n#>'{foraeldre,personer}') h WHERE h ? 'persona_key')) THEN
+    RAISE EXCEPTION 'TILLAEG_NY_BAAND_KENDTE';
+  END IF;
+  -- Et bånd går begge veje: er begge ægtefæller nye, står ægteskabet kun på det ene kort. b er NULL for en kendt, og en kendt står i målet (ovenfor).
+  IF EXISTS (
+    WITH RECURSIVE baand AS MATERIALIZED (
+      SELECT n->>'persona_key' AS a,h->>'persona_key' AS b
+      FROM jsonb_array_elements(v_nye) n CROSS JOIN LATERAL (
+        SELECT jsonb_path_query(n,'$.foraeldre.personer[*]') AS h UNION ALL SELECT jsonb_path_query(n,'$.familie.med')) x
+    ), naaet AS (
+      SELECT a AS noegle FROM baand WHERE b IS NULL
+      UNION
+      SELECT CASE WHEN k.a=i.noegle THEN k.b ELSE k.a END FROM naaet i JOIN baand k ON k.b IS NOT NULL AND i.noegle IN (k.a,k.b)
+    )
+    SELECT 1 FROM jsonb_array_elements(v_nye) n WHERE NOT EXISTS (SELECT 1 FROM naaet i WHERE i.noegle=n->>'persona_key')
+  ) THEN RAISE EXCEPTION 'TILLAEG_NY_LOES'; END IF;
+
+  IF v_config->>'bogtekst'='ny' THEN
+    SELECT array_agg(b.id ORDER BY b.id),private.reimport_canonical_json_sha256(jsonb_agg(b.manifest_sha256 ORDER BY b.manifest_sha256 COLLATE "C"))
+      INTO v_batches,v_pakke
+    FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+    -- Intet kørselsfilter: forslagene overlever en fortrydelse og er også grundlaget i en ny kørsel (som den almindelige godkendelse).
+    WHERE c.import_id=p_import.id AND c.import_finaliseret
+      AND c.begin_xid IS DISTINCT FROM v_bevis.xid AND b.source_id=p_import.source_id AND b.status='finalized'
+      AND b.expected_counts ? 'interpretation_proposals';
+  ELSE
+    SELECT g.s3_batch_ids,g.s3_pakke_sha256 INTO v_batches,v_pakke
+    FROM private.creation_import i JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+    WHERE i.import_key=v_config->>'grundlag' AND i.source_id=p_import.source_id;
+  END IF;
+  IF coalesce(cardinality(v_batches),0)=0 THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_S3_BATCHSAET'; END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_payload->'dispositioner') d
+    WHERE jsonb_typeof(d) IS DISTINCT FROM 'object'
+       OR CASE WHEN jsonb_typeof(d)='object' THEN d-ARRAY['noegle','praedikat','grund'] IS DISTINCT FROM '{}' ELSE true END
+       OR jsonb_typeof(d->'noegle') IS DISTINCT FROM 'string'
+       OR (d->>'noegle' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}#[0-9a-f]{64}$') IS NOT TRUE
+       OR (d->>'praedikat'=ANY(v_praedikater)) IS NOT TRUE
+       OR NOT EXISTS (SELECT 1 FROM private.tillaeg_grunde() g WHERE g.grund=d->>'grund')
+  ) OR EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_payload->'dispositioner') d GROUP BY d->>'noegle' HAVING count(*)>1
+  ) THEN RAISE EXCEPTION 'TILLAEG_DISPOSITION_UGYLDIG'; END IF;
+  IF EXISTS (
+    WITH forslag AS MATERIALIZED (
+      SELECT f.interpretation_key,f.predicate,private.import_vielse_noegle(f.id) AS noegle
+      FROM private.tillaeg_forslag(p_import.source_id,v_batches) f WHERE f.predicate=ANY(v_praedikater)
+    )
+    SELECT 1 FROM jsonb_array_elements(p_payload->'dispositioner') d
+    WHERE NOT EXISTS (SELECT 1 FROM forslag f WHERE f.interpretation_key=split_part(d->>'noegle','#',1)::uuid
+        AND f.predicate=d->>'praedikat' AND f.noegle=d->>'noegle')
+  ) THEN RAISE EXCEPTION 'TILLAEG_DISPOSITION_UGYLDIG'; END IF;
+
+  INSERT INTO private.creation_import_godkendelse(
+    import_id,koersel,s3_pakke_sha256,afgoerelse_sha256,s3_batch_ids,payload_sha256,ark_sha256,tilstand_sha256)
+  VALUES (p_import.id,p_import.koersel,v_pakke,p_payload->>'afgoerelse_sha256',v_batches,
+    private.reimport_canonical_json_sha256(p_payload),v_bevis.ark_sha256,v_bevis.tilstand->>'samlet');
+  INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+  SELECT p_import.id,p_import.koersel,'identitet',p->>'persona_key','{"grundlag":"kendt_person"}',(p->>'person_id')::bigint,v_pakke,auth.uid()
+  FROM jsonb_array_elements(p_payload->'personer') p
+  UNION ALL
+  SELECT p_import.id,p_import.koersel,'identitet',n->>'persona_key',n-'persona_key'||'{"grundlag":"ny_person"}',NULL,v_pakke,auth.uid()
+  FROM jsonb_array_elements(v_nye) n
+  UNION ALL
+  SELECT p_import.id,p_import.koersel,'forslag',d->>'noegle',jsonb_build_object('praedikat',d->>'praedikat','grund',d->>'grund'),NULL,v_pakke,auth.uid()
+  FROM jsonb_array_elements(p_payload->'dispositioner') d;
+  RETURN jsonb_build_object('status','skrevet','personer',jsonb_array_length(p_payload->'personer'),
+    'dispositioner',jsonb_array_length(p_payload->'dispositioner'),'afgoerelse_sha256',p_payload->>'afgoerelse_sha256');
+END $tillaeg_trin_godkendelse$;
+
+-- Som i kernen, og med de nye personer.
+CREATE OR REPLACE FUNCTION private.tillaeg_daekning(p_import_id uuid)
+RETURNS TABLE(record_key text,art text,antal integer,daekket integer,hul integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $tillaeg_daekning$
+  WITH imp AS MATERIALIZED (
+    SELECT i.id,i.import_key,i.koersel,i.source_id,c.config
+    FROM private.creation_import i CROSS JOIN LATERAL (SELECT private.import_tillaeg_config(i.id) AS config OFFSET 0) c
+    WHERE i.id=p_import_id AND c.config IS NOT NULL
+  ), godkendt AS MATERIALIZED (
+    SELECT g.*,i.import_key,i.source_id,i.config,
+           a.authorized_elements->e.element_id AS ark
+    FROM imp i JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+    JOIN private.creation_import_batch c ON c.import_id=i.id AND c.koersel=i.koersel
+    JOIN private.reimport_event e ON e.batch_id=c.batch_id AND e.operation='tillaeg'
+      AND e.element_id='tillaeg:godkendelse:'||i.import_key AND e.payload->>'trin'='godkendelse'
+    JOIN private.reimport_batch b ON b.id=e.batch_id
+    JOIN private.reimport_authorization a ON a.id=b.authorization_id
+    WHERE g.payload_sha256=e.payload->>'authorized_payload_sha256'
+      AND g.payload_sha256=private.reimport_canonical_json_sha256(a.authorized_elements->e.element_id)
+  ), ark AS MATERIALIZED (
+    SELECT g.* FROM godkendt g WHERE (SELECT count(*) FROM godkendt)=1
+  ), forslag AS MATERIALIZED (
+    SELECT f.*,private.import_vielse_noegle(f.id) AS noegle
+    FROM ark a CROSS JOIN LATERAL private.tillaeg_forslag(a.source_id,a.s3_batch_ids) f
+    WHERE a.config->'praedikater' ? f.predicate
+  ), egne AS MATERIALIZED (
+    SELECT w.tabel,w.pk FROM private.tillaeg_egne(p_import_id) w
+  ), binding AS MATERIALIZED (
+    SELECT DISTINCT p.interpretation_id
+    FROM egne w
+    JOIN private.interpretation_promotion p ON p.id=CASE WHEN w.tabel='private.interpretation_promotion' THEN (w.pk->>'id')::uuid ELSE NULL END
+    JOIN forslag f ON f.id=p.interpretation_id
+    WHERE private.assertion_binding_current(p.id)
+  ), status AS (
+    SELECT f.predicate,
+      EXISTS (SELECT 1 FROM binding b WHERE b.interpretation_id=f.id) AS bundet,
+      EXISTS (
+        SELECT 1 FROM ark a JOIN private.creation_import_disposition d ON d.import_id=a.import_id AND d.koersel=a.koersel
+        WHERE d.art='forslag' AND d.noegle=f.noegle AND d.pakke_sha256=a.s3_pakke_sha256
+          AND d.vaerdi->>'praedikat'=f.predicate AND EXISTS (SELECT 1 FROM private.tillaeg_grunde() g WHERE g.grund=d.vaerdi->>'grund')
+      ) AS disponeret
+    FROM forslag f
+  ), optalt AS (
+    SELECT predicate,count(*)::integer AS n,count(*) FILTER (WHERE bundet IS DISTINCT FROM disponeret)::integer AS dak
+    FROM status GROUP BY predicate
+  )
+  SELECT a.import_key,p.predicate,coalesce(o.n,0),coalesce(o.dak,0),
+         greatest(coalesce(o.n-o.dak,0),abs(coalesce(o.n,0)-(a.ark->'antal'->>p.predicate)::integer))
+  FROM ark a CROSS JOIN LATERAL jsonb_array_elements_text(a.config->'praedikater') p(predicate)
+  LEFT JOIN optalt o USING (predicate)
+  UNION ALL
+  SELECT a.import_key,'vielser_i_kilden',coalesce(o.n,0),coalesce(o.dak,0),
+         abs(coalesce(o.n,0)-(a.ark->>'vielser_i_kilden')::integer)
+  FROM ark a LEFT JOIN optalt o ON o.predicate='event.marriage' WHERE a.ark->>'vielser_i_kilden' IS NOT NULL
+  UNION ALL
+  -- En ny er først dækket, når importen selv har skrevet både personen og koblingen til hende. Uden nye er her ingen række.
+  SELECT a.import_key,'ny_person',count(*)::integer,count(s.id)::integer,(count(*)-count(s.id))::integer
+  FROM ark a CROSS JOIN LATERAL jsonb_array_elements(a.ark->'nye') n
+  LEFT JOIN private.source_persona s ON s.source_id=a.source_id AND s.persona_key=n->>'persona_key' AND EXISTS (
+    SELECT 1 FROM private.source_persona_identity si WHERE si.source_persona_id=s.id AND si.decision_status='accepted'
+      AND EXISTS (SELECT 1 FROM egne w WHERE w.tabel='private.source_persona_identity' AND w.pk=jsonb_build_object('source_persona_id',s.id))
+      AND EXISTS (SELECT 1 FROM egne w WHERE w.tabel='person' AND w.pk=jsonb_build_object('id',si.canonical_person_id)))
+  GROUP BY a.import_key
+  UNION ALL
+  SELECT i.import_key,'forslag',0,0,1 FROM imp i WHERE NOT EXISTS (SELECT 1 FROM forslag)
+$tillaeg_daekning$;
+
+REVOKE ALL ON FUNCTION private.tillaeg_henvisning_ok(jsonb),private.tillaeg_nye_ok(jsonb),private.tillaeg_ny(uuid,text),private.tillaeg_oploes(uuid,jsonb),
+  private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid)
+  FROM PUBLIC,anon,authenticated,service_role;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+NOTIFY pgrst, 'reload schema';
+-- END tillaeg-nye-personer
