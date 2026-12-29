@@ -141,10 +141,11 @@ Derefter identiteten med oprindelsen `person_create`. Navnet kommer i `faktum`-t
 **Kernens krav 10** (søg igen, når personen skrives) opfyldes her: `godkendelse` kalder søgningen én gang for alle nye og sammenligner summerne, og `ny_person` afviser uden en sådan godkendelse i samme
 transaktion. Det sker efter kernens låse, så ingen redaktør kan nå at gemme en person imellem.
 
-**Afviser:** `TILLAEG_NY_DUBLET` (summen passer ikke), `TILLAEG_NY_FINDES` (personaen er koblet).
+**Afviser:** `TILLAEG_NY_DUBLET` (summen passer ikke), `TILLAEG_NY_FINDES` (personaen er koblet), `TILLAEG_PERSONA_FREMMED` (importen har ikke selv skrevet personaen; samme krav
+som kernens persontrin, og godkendelsen stiller det ikke for de nye).
 
 **Prøver** (`nye_person`): `foedt_levende_privat` (skjult for gæst og medlem efter **hver** sætning og efter aktivering); `doed_i_listen_er_levende`; `gammel_levende` (født for 105 år siden);
-`dublet_efter_arket` (en person, der kom til efter arket, stopper); `kandidat_vaek` (en, der er forsvundet, stopper også); `kandidat_uden_for_maal` (godtages); `genafspilning` (samme element to gange
+`ny_persona_fremmed` (en persona, en anden import har skrevet, afvises); `dublet_efter_arket` (en person, der kom til efter arket, stopper); `kandidat_vaek` (en, der er forsvundet, stopper også); `kandidat_uden_for_maal` (godtages); `genafspilning` (samme element to gange
 giver én person); `kvittering_uden_navn`.
 
 ### 4. Trinnet `ny_familie` (mellem)
@@ -153,19 +154,19 @@ giver én person); `kvittering_uden_navn`.
 `tillaeg_kvittering_ord`; ingen nye ord. `private.tillaeg_familie(p_import_id uuid, p_persona_key text) RETURNS bigint` læser det i kvitteringen fra samme kørsel.
 
 **Afviser:** `TILLAEG_FAMILIE_FINDES` (de er et par i forvejen, også gennem en dublet), `TILLAEG_FAMILIE_ENLIG` (den kendte har en familie med børn og uden partner, som ikke står i `enlige`),
-`TILLAEG_FAMILIE_NUMMER` (B6). `_tjek_partner_loft` gælder uændret.
+`TILLAEG_FAMILIE_NUMMER` (B6), `TILLAEG_NY_BAAND_UMULIGT` (en ny gift med sin egen forælder, eller det samme ægteskab står på begge parters kort). `_tjek_partner_loft` gælder uændret.
 
-**Prøver** (`nye_familie`): `kendt_og_ny`, `begge_nye`, `par_findes`, `par_gennem_dublet`, `enlig_familie`, `nummer_taget`, `kendte_raekker_uroert`.
+**Prøver** (`nye_familie`): `kendt_og_ny`, `begge_nye`, `par_findes`, `par_gennem_dublet`, `enlig_familie`, `nummer_taget`, `kendte_raekker_uroert`, `ny_gift_med_egen_foraelder`, `samme_aegteskab_paa_begge_kort`.
 
 ### 5. Trinnet `nyt_barn` (mellem)
 
 **Bygger:** `private.tillaeg_trin_nyt_barn` skriver medlemsrækken med rollen `barn` og, efter B7, slægt og linje. Serveren regner selv og sammenligner med kortet. **Kernens krav 9** opfyldes her: alle familiens
 øvrige børn skal stå i `p_maal.personer`, så et navnløst barn, som en redaktør imens har givet navn, ikke bliver oprettet igen.
 
-**Afviser:** `TILLAEG_BARN_FAMILIE` (andre forældre end kortets, eller en kendt familie er uden for målet), `TILLAEG_BARN_SOESKENDE` (krav 9), `TILLAEG_BARN_SLAEGT`.
+**Afviser:** `TILLAEG_BARN_FAMILIE` (andre forældre end kortets, eller en kendt familie er uden for målet), `TILLAEG_BARN_SOESKENDE` (krav 9), `TILLAEG_BARN_SLAEGT`, `TILLAEG_NY_BAAND_UMULIGT` (to nye som hinandens forældre, eller en længere kæde i ring).
 
 **Prøver** (`nye_barn`): `kendt_familie`, `ny_familie`, `forkert_aegteskab` (faderen har to, kortet siger det andet), `soeskende_uden_for_maal`, `soeskende_faar_navn_imens`, `slaegt_gennem_far`,
-`gennem_mor_uden_slaegt`, `far_uden_slaegt`, `far_med_to_linjer`, `far_ny_i_samme_liste`.
+`gennem_mor_uden_slaegt`, `far_uden_slaegt`, `far_med_to_linjer`, `far_ny_i_samme_liste`, `nye_hinandens_foraeldre`, `nye_foraeldre_i_ring`.
 
 ### 6. Oplysninger på de nye, og afslutningen (stor)
 
@@ -227,6 +228,9 @@ Det passer ikke længere: slettes en kendt far helt, står hans id stadig på ba
 - Opslaget må ikke hvile på `grundlag` alene: dækningen af bogens tekst kan have overskrevet det ord. Felterne `foraeldre` og `familie` kendetegner kortet.
 - Fortrydelsen af grundlagets import sletter også personer og nulstiller i dag kun kolonnen (`import_fortryd_slet_tabel`), og `TILLAEG_FORTRYD_FOERST` ser kun den. Begge skal kende de samme felter.
 - Et tomt id må ikke stoppe noget: kortets id'er læses kun under selve udgivelsen. Fortrydelse, frist og genafspilning (opgave 3-7) bygger på skrivelisten og hændelserne, aldrig på kortet.
+- Almindelig sletning (`person_slet_spaerring`) skal også kende en forælder eller ægtefælle, der kun står inde i et nyt kort; den ser i dag kun kolonnen `person_id`.
+- En familie, der blev slettet, før dette blev bygget, kan have efterladt sit id i `family_id` og `enlige`. Opslaget skal tåle et id uden række og fjerne det sammen med de andre.
+- Et bart id i importhistorikken (`reimport_event.payload`, `creation_import_write.pk`) må blive stående, som registret i forvejen siger »kun id'er«; kortets egne id'er skal væk.
 - Det godkendte ark i `reimport_authorization` har de samme id'er. Det bevares ordret som i kernen (`S44a`), fordi dækningen prøver dets sum. Skal det ændres, er det en egen beslutning.
 
 **Prøver** (`nye_slet`): `slet_ny_helt` (profil og bogtekst er væk, og fortrydelsen er lukket); `slet_kendt_med_ny_familie`; `slet_efter_fortrydelse` (teksten kan stadig findes og dækkes);
