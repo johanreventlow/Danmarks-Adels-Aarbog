@@ -11,7 +11,7 @@
 # schema.sql uden den sektion. Hele db-verify er grøn både med kun kernen og med begge.
 # Baserne bevares til inspektion; scriptet sletter ingen baser: <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls
 #   · <præfiks>_fk frisk HEAD uden tillaeg-nye-personer · <præfiks>_n og _nv begge blokke · <præfiks>_p prods base med blokken · <præfiks>_i prods base til de tidligere tilbagerulninger · <præfiks>_k hele filkæden oven på blokken
-#   · <præfiks>_r tilbagerulningen · <præfiks>_v hele db-verify · <præfiks>_t test-tillaeg-binding, person og binding · <præfiks>_tf faktum · <præfiks>_tv vielse · <præfiks>_tr fortryd · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
+#   · <præfiks>_r tilbagerulningen · <præfiks>_v hele db-verify · <præfiks>_t test-tillaeg-binding, person og binding · <præfiks>_tf faktum · <præfiks>_tv vielse · <præfiks>_tr fortryd · <præfiks>_t_godkendelse og _t_udgivelse · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
 set -euo pipefail
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_KERNE_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -304,6 +304,12 @@ createdb -T "$dbp" "${name}_tr"
 out=$(q "${name}_tr" -v gruppe=fortryd -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
   grep -qx 'OK tillaeg-kerne: fortryd (18)' <<<"$out" || { tail -20 <<<"$out" >&2; fail "fortrydelsesgruppen er rød på den opgraderede base"; }
 grep '^VARIGHED' <<<"$out" || fail "gruppen fortryd målte ingen varighed"
+# De to grupper, der rammer tillaeg_trin_godkendelse og tillaeg_daekning, på kernens egne udgaver: den næste blok erstatter begge.
+for g in godkendelse:17 udgivelse:10; do
+  createdb -T "$dbp" "${name}_t_${g%:*}"
+  out=$(q "${name}_t_${g%:*}" -v gruppe="${g%:*}" -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
+    grep -qx "OK tillaeg-kerne: ${g%:*} (${g#*:})" <<<"$out" || { tail -20 <<<"$out" >&2; fail "gruppen ${g%:*} er rød på kernen alene"; }
+done
 createdb -T "$dbp" "$dbk"
 for fil in db-migrations.sql db-rls.sql; do laes_ind "$dbk" "$fil"; done
 paritet "$tmp/frisk.kat" "$dbk" "hele migrationen oven på blokken afviger fra en frisk base"
@@ -318,7 +324,7 @@ for g in $grupper; do
   antal=$((antal + 1))
 done
 [ "$antal" -ge 15 ] || fail "test-ny-udgave-klassisk.sql har kun $antal grupper"
-echo "OK 3 blokken to gange med kun de ventede låse, katalog og regler som en frisk base, test-tillaeg-binding, grupperne person, binding, faktum, vielse og fortryd, hele db-verify og $antal klassiske testgrupper"
+echo "OK 3 blokken to gange med kun de ventede låse, katalog og regler som en frisk base, test-tillaeg-binding, grupperne person, binding, faktum, vielse, fortryd, godkendelse og udgivelse, hele db-verify og $antal klassiske testgrupper"
 
 # 3c) Den næste blok oven på kernen: den låser ingen tabel, giver præcis en frisk base af HEAD, og to gange er som én.
 dbn="${name}_n"; createdb -T "$dbp" "$dbn"
