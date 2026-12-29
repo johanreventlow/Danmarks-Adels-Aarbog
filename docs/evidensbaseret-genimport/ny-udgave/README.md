@@ -52,6 +52,7 @@ Alt undtagen `--foer`, `--status`, `klargoer` og `kontrol` skriver i databasen o
 1. Kør `proeveimport.py … --facit` på en frisk kopi. Facit skal reviewes og committes ved bogfilen. Filen siger hverken, hvem der kan leve, eller hvor mange;
    listerne med postnøgler ligger i prøvens private kædemappe, og facit har kun deres antal og sum. Antallene pr. trin står kun som summer med salt; tallene selv er i prøvens `maaling.json`.
 2. `bogstart.py prod klargoer --bog <bogfil> --opsaetning <opsætning> --kopi <kopiens navn>` kopierer kilder og svar til bogens private mappe.
+   Er importen begyndt, og har en rettelse i koden krævet en ny prøve, kan `klargoer` køres igen, indtil trinnet `kandidater` begynder; da må kun svarene være nye.
 3. `bogstart.py prod --foer --bog <bogfil>`: kode, kilder, databasens funktioner, sikkerhedskopi, forbindelse og retten til at se basen som gæst og medlem. Læser kun.
    Den skal være kørt grønt, før `PROD_SKRIVNING_TILLADT` og de to vagter i `run_import_chain.py` åbnes.
    Kør først `npm ci` i den mappe, der importeres fra. Uden `node_modules` finder Node pakkerne i en mappe længere oppe, og så kommer kandidaterne fra en anden
