@@ -176,7 +176,7 @@ INSERT INTO laeser VALUES
   ('public.red_suggest','andet',0,'indsætter et forslag fra en bruger; læser ikke bogens tekst'),
   ('public.red_tillaeg_afslut','andet',0,'afslutning af et tillægs udgivelse; kræver udgivelsens eget bevis. Svaret har kun antal, id''er og feltnavne. Prøves i test-tillaeg-kerne.sql'),
   ('public.red_tillaeg_laas','andet',0,'låser rækkerne for et tillæg og læser kun fortolkningernes id''er og prædikater; fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
-  ('private.tillaeg_ligner','andet',0,'søger dubletter for de nye i et tillæg, før kortene skrives, og læser deres egne forslag om navn og fødsel; fixturen har intet tillæg. Er navnet dækket, stopper søgningen med TILLAEG_NY_NAVNLOES. Prøves i test-tillaeg-kerne.sql');
+  ('private.tillaeg_ligner','andet',0,'søger dubletter for de nye i et tillæg, før kortene skrives, og læser deres egne forslag om navn og fødsel; fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql');
 
 -- De funktioner, der læser teksten nu. Samme regel som laesere.tsv (kortlaeg.sql); sletningens egne funktioner prøves af de andre grupper.
 CREATE TEMP VIEW laeser_nu AS

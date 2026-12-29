@@ -35,7 +35,7 @@ WITH RECURSIVE kant AS (
       'foraeldre',(SELECT jsonb_build_object('personer',jsonb_agg(jsonb_build_object('person_id',v.person_id) ORDER BY v.person_id),'family_id',b.family_id,
             'slaegt_id',(SELECT min(m.slaegt_id) FROM public.person_slaegt_membership m WHERE m.person_id=k.person_id),'lineage_id',NULL)
           FROM public.family_member b JOIN public.family_member v ON v.family_id=b.family_id AND v.rolle='partner'
-          WHERE b.person_id=k.person_id AND b.rolle='barn' GROUP BY b.family_id HAVING count(*)=2),
+          WHERE b.person_id=k.person_id AND b.rolle='barn' GROUP BY b.family_id HAVING count(*)=2 ORDER BY b.family_id LIMIT 1),
       'familie',(SELECT jsonb_build_object('med',jsonb_build_object('person_id',v.person_id),'ordinal',NULL,'enlige','[]'::jsonb)
           FROM public.family_member e JOIN public.family_member v ON v.family_id=e.family_id AND v.rolle='partner' AND v.person_id<>e.person_id
           WHERE e.person_id=k.person_id AND e.rolle='partner' ORDER BY e.family_id,v.person_id LIMIT 1)) AS kort
