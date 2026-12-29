@@ -3128,6 +3128,7 @@ DECLARE
     'public.red_import_skrevet(uuid)'::regprocedure,
     'public.red_fortryd_import_preview(uuid)'::regprocedure,
     'public.red_luk_import_vindue(uuid)'::regprocedure,
+    to_regprocedure('public.red_luk_import_vindue_nu(uuid,text,integer)'),  -- tillaeg-nye-personer (#883)
     'public.red_genaabn_import(uuid)'::regprocedure,
     'public.red_decide_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_decide_relation_interpretations(bigint,text)'::regprocedure,
@@ -18178,9 +18179,9 @@ $verify_tillaeg_vielse_data$;
 -- BEGIN-VERIFY tillaeg-nye-personer
 -- ===== #883: nye børn og ægtefæller i et tillæg =====
 -- Læser kun. Blokken lægges på efter tillaeg-kerne. Uden den er enheden grøn og siger, at blokken mangler; tests/sql/test-tillaeg-kerne-upgrade.sh kræver
--- linjen med antallet, når blokken er lagt på. Funktionerne findes i præcis én form med den endelige krop, og kun afslutningen og »Slet helt« kan kaldes af en klient (de
--- kræver redaktionens rolle). Adfærd: grupperne nye_godkendelse, nye_navneled, nye_dublet, nye_person, nye_familie, nye_barn, nye_udgivelse,
--- nye_fortryd og nye_slet i tests/sql/test-tillaeg-kerne.sql.
+-- linjen med antallet, når blokken er lagt på. Funktionerne findes i præcis én form med den endelige krop, og kun afslutningen, »Slet helt« og
+-- red_luk_import_vindue_nu kan kaldes af en klient (de kræver redaktionens rolle). Adfærd: grupperne nye_godkendelse, nye_navneled, nye_dublet, nye_person, nye_familie, nye_barn, nye_udgivelse,
+-- nye_fortryd, nye_slet og frist_lukkes i tests/sql/test-tillaeg-kerne.sql.
 DO $verify_tillaeg_nye_personer$
 DECLARE v_r record; v_oid oid; v_antal integer:=0;
 BEGIN
@@ -18231,7 +18232,8 @@ BEGIN
     ('private.tillaeg_navneled(text)','4e07b06476cea0e91f5299ef4fee79a1','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_dato(text)','1d5d3b97aa5d3b4d939b36c63cb21679','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_ligner(uuid,jsonb)','72739d5b9f3f0640dac1ec9e67817768','s',false,'search_path=pg_catalog, public, private'),
-    ('private.tillaeg_kandidat_summer(uuid,jsonb)','046a1ae6fccae1bae1c36d72a976ff3b','s',false,'search_path=pg_catalog, private')
+    ('private.tillaeg_kandidat_summer(uuid,jsonb)','046a1ae6fccae1bae1c36d72a976ff3b','s',false,'search_path=pg_catalog, private'),
+    ('public.red_luk_import_vindue_nu(uuid,text,integer)','776d172b8c0346e400db263776ec0661','v',true,'search_path=pg_catalog, public, private')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);
@@ -18246,8 +18248,12 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
          WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner
-           AND NOT (v_r.sig IN ('public.red_tillaeg_afslut(uuid)','public.red_slet_person_helt(bigint,text)') AND a.grantee='authenticated'::regrole)) THEN
+           AND NOT (v_r.sig IN ('public.red_tillaeg_afslut(uuid)','public.red_slet_person_helt(bigint,text)','public.red_luk_import_vindue_nu(uuid,text,integer)') AND a.grantee='authenticated'::regrole)) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % kan kaldes af andre end ejeren', v_r.sig;
+    END IF;
+    -- Den ene offentlige: redaktionen kalder den gennem authenticated, og funktionen selv kræver rollen.
+    IF v_r.sig='public.red_luk_import_vindue_nu(uuid,text,integer)' AND NOT has_function_privilege('authenticated',v_oid,'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % mangler adgangen for authenticated', v_r.sig;
     END IF;
   END LOOP;
   RAISE NOTICE 'OK: tillaeg-nye-personer — % funktioner', v_antal;

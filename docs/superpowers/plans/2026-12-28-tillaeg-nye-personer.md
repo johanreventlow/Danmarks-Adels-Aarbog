@@ -269,17 +269,28 @@ stopper fortrydelsen og siger hvad); `genaabnet` (fortryd og udgiv igen giver é
 - Fristen har sit eget opslag for et tillæg. Det begynder i importens egne personer og egne familier. En ny påstand på et faktum, tillægget har skrevet hos en **kendt**, lukker ikke; ændres tillæggets
   egne rækker dér, lukker den. For almindelige importer er opslaget ord for ord det gamle.
 - Kernen fandt i forvejen alt i `bygget_paa` (barn, ægtefælle, kilde, oplysning, note, billede, bogmærke, brugerens egen person, dublet, historie, forslag, feedkort, en anden persona). Der er kun
-  kommet prøver til. Et bogmærke, en historie, et forslag og et feedkort stopper fortrydelsen uden at lukke fristen: fjernes de, kan den gennemføres.
+  kommet prøver til. Et bogmærke, en historie og et feedkort stopper fortrydelsen uden at lukke fristen: fjernes de, kan den gennemføres.
+- **Kendt begrænsning:** et forslag stopper også fortrydelsen uden at lukke fristen, og redaktionen har i dag ingen vej til at fjerne et forslag. Det løses i en særskilt opgave. En redaktør kan stadig
+  lukke fristen (opgave 8).
+- Afslutningen tæller kun sletninger fra samme transaktion. Uden det krav ville en sletning fra en tidligere kørsel give lov til, at en kendts årsspænd ændres nu, uden at fortrydelsen er årsagen.
+  Den nye værdi skal under alle omstændigheder være den, basen selv regner ud.
 - `rundtur` sammenligner hver række i alle tabeller i `public` og `private`. Kun revisionen og importens egne kontroltabeller må være ændret. Bindingernes gyldighed er et svar og ikke en række, så den
   sammenlignes for sig.
 
 ### 8. En redaktør lukker fristen for én import (lille)
 
-**Bygger:** `public.red_luk_import_vindue_nu(p_import_id uuid, p_import_key text) RETURNS jsonb` med samme låse i samme orden som `red_luk_import_vindue`, som forbliver uændret. Kun en **publiceret** import
+**Bygger:** `public.red_luk_import_vindue_nu(p_import_id uuid, p_import_key text, p_koersel integer) RETURNS jsonb` med samme låse i samme orden som `red_luk_import_vindue`, som forbliver uændret. Kun en **publiceret** import
 med åben frist; grunden gemmes som `redaktoer_valg`, og en lukket gives uændret tilbage. Kaldes fra terminalen: `apply_reimport.R --luk-frist <importnøgle>` viser importens navn, udgivelsesdag og antal
-oprettede personer med teksten »Importen kan derefter aldrig fortrydes. Fejl skal rettes person for person.« og kræver, at redaktøren skriver nøglen igen. Ingen anden kode kalder funktionen.
+oprettede personer med teksten »Importen kan derefter aldrig fortrydes. Fejl skal rettes person for person.« og kræver, at redaktøren skriver nøglen og en kode på fire cifre, der laves lige før spørgsmålet. Ingen anden kode kalder funktionen.
 
-**Prøver** (`frist_lukkes`): `forkert_noegle`; `ikke_publiceret`; `fortryd_bagefter` (`VINDUE_LUKKET`); `naeste_liste_slipper_ind`; `andre_importer_uroert`; `to_gange`; `kun_redaktoer`; `aldrig_automatisk` (ingen andre kald i koden).
+**Prøver** (`frist_lukkes`): `forkert_noegle`; `ikke_publiceret`; `fortryd_bagefter` (`VINDUE_LUKKET`); `naeste_liste_slipper_ind`; `andre_importer_uroert`; `forkert_koersel`; `to_gange`; `kun_redaktoer`; `aldrig_automatisk` (ingen andre kald i koden).
+
+**Som bygget:** Er fristen allerede udløbet, eller er der rettet i importens rækker, uden at lukningen er registreret, gemmer funktionen den grund (`14_dage`, `fremmed_aendring`) og ikke
+`redaktoer_valg`. »Importens navn« er kildens titel og udgave efterfulgt af importnøglen (importen har intet eget navn). Terminaldelen står i `luk_frist.R`. Verify-enheden
+`tillaeg-nye-personer` tillader `authenticated` på netop denne funktion. Den anden halvdel af `aldrig_automatisk` (resten af repoet) står i `tests/testthat/test-luk-frist.R`.
+Efter kontrollen: en anden kørsel end den viste (også ingen) afvises med `IMPORT_VINDUE_KOERSEL_AFVIGER`, også når fristen er lukket. `--luk-frist` kræver præcis ét af `--lokal-kopi` og
+`--forventet-maal` og viser basens navn og vært; koden har intet flag og ingen miljøvariabel. SQL'en i `luk_frist.R` og terminalen prøves mod en rigtig base i
+`tests/sql/test-luk-frist-terminal.sh`. Rækkelåsen og låsen på `change_set` prøves af låselistens negative prøve (`tillaeg-laase-inventar.py --fanger`).
 
 ### 9. »Slet helt« finder de nye, og id'erne på kendte i deres kort (stor)
 

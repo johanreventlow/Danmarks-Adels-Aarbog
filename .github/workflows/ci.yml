@@ -766,6 +766,7 @@ jobs:
         # GitHubs maskiner svinger over det dobbelte i fart. Kravene ganges derfor med 3 her; de rigtige prøves lokalt og før udrulningen.
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
         # Kører også grupperne nye_godkendelse, nye_navneled, nye_dublet, nye_person, nye_familie, nye_barn, nye_udgivelse, nye_fortryd og nye_slet: nye børn og ægtefæller i godkendelsen, dubletsøgningen, oprettelsen, ægteskabet, forældrene, afslutningen, fristen, fortrydelsen og »Slet helt« (blokken tillaeg-nye-personer).
+        # Gruppen frist_lukkes: en redaktør lukker fristen for én import (red_luk_import_vindue_nu).
         run: bash tests/sql/test-tillaeg-kerne.sh ci_tillaeg_kerne
       - name: Tillægskernens bindinger · erhverv, vielse og skilsmisse, blokken to gange og tilbagerulning (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
@@ -774,6 +775,9 @@ jobs:
       - name: Tillæggets importprogram · hele turen, afbrudt forbindelse, optagne låse, tidsgrænse og 800 oplysninger (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-tillaeg-program.sh ci_tillaeg_program
+      - name: Fortrydelsesfristen lukkes i en pseudoterminal · tomt, forkert, for tidligt og rigtigt svar mod en rigtig base (#883)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-luk-frist-terminal.sh ci_luk_frist
       - name: Tillæg og redaktør på samme tid · 24 celler med to forbindelser, hver lås for sig, låseorden og fortrydelse (#883)
         # Hver celle måler i pg_locks, hvem der venter på hvad, og er rød, hvis den ikke rammer sit vindue. Standsepunkterne findes kun i testbaserne.
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}

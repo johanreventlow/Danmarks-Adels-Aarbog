@@ -1496,6 +1496,19 @@ def fanger(sql, facit):
     fejl = proev(sql, facit)[0]
     fejl += ['gammel: ' + x for x in proev(rigtig, facit, ORDEN_GAMMEL)[0]]
     venter.append(('red_slet_person_helt mod planens første rækkefølge (P4 før P1a)', 'gammel: (f) red_slet_person_helt holder P1a og beder om P4'))
+    # #883: fristens luk (red_luk_import_vindue_nu) har sine låse som sit eneste værn mod et samtidigt fortryd. Hver for sig, for uden låsen på
+    # change_set står funktionen slet ikke på liste 1.
+    start = rigtig.index('CREATE OR REPLACE FUNCTION public.red_luk_import_vindue_nu(')
+    slut = rigtig.index('END $red_luk_import_vindue_nu$;', start)
+    for navn, gammel, erstatning, tekst in (
+            ('fristens luk uden rækkelås', 'WHERE id=p_import_id FOR UPDATE', 'WHERE id=p_import_id',
+             '(f) red_luk_import_vindue_nu holder P2 og beder om P1'),
+            ('fristens luk uden lås på change_set', 'LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;', '',
+             '(e) kun i facit: 1\tred_luk_import_vindue_nu')):
+        krop = rigtig[start:slut]
+        assert krop.count(gammel) == 1
+        fejl += [navn + ': ' + x for x in proev(rigtig[:start] + krop.replace(gammel, erstatning) + rigtig[slut:], facit)[0]]
+        venter.append((navn, navn + ': ' + tekst))
     mangler = [navn for navn, tekst in venter if not any(x.startswith(tekst) for x in fejl)]
     for navn in mangler:
         print('FEJL laase_inventar_fanger: »%s« blev ikke fanget' % navn)

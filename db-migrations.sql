@@ -18863,6 +18863,7 @@ DECLARE
     to_regprocedure('public.red_import_skrevet(uuid)'),  -- 7b L1b; oprettes i blokken import-fortryd-l1b sidst i filen
     to_regprocedure('public.red_fortryd_import_preview(uuid)'),  -- 7b L1b (16b); oprettes i blokken import-fortryd-l1b sidst i filen
     to_regprocedure('public.red_luk_import_vindue(uuid)'),  -- 7b L1b (Task 17); oprettes i blokken import-fortryd-l1b sidst i filen
+    to_regprocedure('public.red_luk_import_vindue_nu(uuid,text,integer)'),  -- #883; oprettes i blokken tillaeg-nye-personer sidst i filen
     to_regprocedure('public.red_genaabn_import(uuid)'),  -- 7b L1b (Task 17); oprettes i blokken import-fortryd-l1b sidst i filen
     to_regprocedure('public.red_apply_reimport_import_activate(uuid,text,jsonb)'),  -- 7b L1b; oprettes i blokken import-fortryd-l1b sidst i filen
     to_regprocedure('public.red_apply_reimport_import_hide(uuid,text,jsonb)'),  -- 7b L1b; oprettes i blokken import-fortryd-l1b sidst i filen
@@ -102106,6 +102107,37 @@ END $tillaeg_kandidat_summer$;
 REVOKE ALL ON FUNCTION private.tillaeg_navneled(text),private.tillaeg_dato(text),private.tillaeg_ligner(uuid,jsonb),private.tillaeg_kandidat_summer(uuid,jsonb),
   private.tillaeg_har_navn(text)
   FROM PUBLIC,anon,authenticated,service_role;
+-- En redaktør lukker fortrydelsesfristen for én udgivet import, før de 14 dage er gået (B9), så en senere liste kan skrive om de personer, importen oprettede.
+-- Kan ikke gøres om: bagefter kan importen aldrig fortrydes. Id og importnøgle skal passe sammen. Kun apply_reimport.R --luk-frist kalder den, når
+-- redaktøren har skrevet nøglen igen; ingen anden kode må gøre det. En allerede registreret lukning gives uændret tilbage. Er fristen udløbet, eller er der
+-- rettet i importens rækker, uden at det er registreret, gemmes den grund og ikke redaktørens. Låsene og deres orden er red_luk_import_vindue's.
+CREATE OR REPLACE FUNCTION public.red_luk_import_vindue_nu(p_import_id uuid,p_import_key text,p_koersel integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $red_luk_import_vindue_nu$
+DECLARE v_import private.creation_import%ROWTYPE; v_v jsonb; v_grund text:='redaktoer_valg'; v_tid timestamptz;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'IMPORT_VINDUE_ISOLATION'; END IF;
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_VINDUE_IMPORT_UKENDT'; END IF;
+  IF v_import.import_key IS DISTINCT FROM p_import_key THEN RAISE EXCEPTION 'IMPORT_VINDUE_NOEGLE_AFVIGER'; END IF;
+  IF v_import.koersel IS DISTINCT FROM p_koersel THEN RAISE EXCEPTION 'IMPORT_VINDUE_KOERSEL_AFVIGER'; END IF;
+  -- Låseordenen i import-fortryd-l1b: P1 (ovenfor), P1a, P1b, P2, P7.
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+  LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;
+  IF v_import.vindue_lukket_at IS NOT NULL THEN
+    RETURN jsonb_build_object('import_id',p_import_id,'lukket',true,'grund',v_import.vindue_lukket_grund,'tidspunkt',v_import.vindue_lukket_at,'registreret',true);
+  END IF;
+  IF v_import.status<>'publiceret' THEN RAISE EXCEPTION 'IMPORT_VINDUE_STATUS' USING DETAIL=v_import.status; END IF;
+  v_v:=private.import_vindue_vurder(p_import_id,false);
+  IF (v_v->>'lukket')::boolean THEN v_grund:=v_v->>'grund'; END IF;
+  v_tid:=least((v_v->>'tidspunkt')::timestamptz,clock_timestamp());
+  UPDATE private.creation_import SET vindue_lukket_at=v_tid,vindue_lukket_grund=v_grund,updated_at=clock_timestamp() WHERE id=p_import_id;
+  RETURN jsonb_build_object('import_id',p_import_id,'lukket',true,'grund',v_grund,'tidspunkt',v_tid,'registreret',true);
+END $red_luk_import_vindue_nu$;
+REVOKE ALL ON FUNCTION public.red_luk_import_vindue_nu(uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_luk_import_vindue_nu(uuid,text,integer) TO authenticated;
 
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;

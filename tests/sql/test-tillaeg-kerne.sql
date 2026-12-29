@@ -16,11 +16,11 @@ SELECT set_config('daa.tid_faktor',(:'tid_faktor'::numeric)::text,false) AS tid_
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','nye_godkendelse','nye_navneled','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','binding','program') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='nye_godkendelse' AS g_nye_godkendelse, :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet') AS g_godkendelse_faelles, :'gruppe' IN ('nye_godkendelse','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet') AS g_nye_kort, :'gruppe' IN ('nye_familie','nye_barn') AS g_nye_trin, :'gruppe'='nye_familie' AS g_nye_familie, :'gruppe'='nye_barn' AS g_nye_barn, :'gruppe'='nye_udgivelse' AS g_nye_udgivelse, :'gruppe'='nye_fortryd' AS g_nye_fortryd, :'gruppe' IN ('nye_udgivelse','nye_fortryd','nye_slet') AS g_nye_hel, :'gruppe'='nye_slet' AS g_nye_slet, :'gruppe' IN ('fortryd','nye_fortryd','nye_slet') AS g_foto, :'gruppe'='nye_person' AS g_nye_person, :'gruppe'='nye_navneled' AS g_nye_navneled, :'gruppe'='nye_dublet' AS g_nye_dublet, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program,
-  :'gruppe' IN ('faktum','vielse','fortryd','program','nye_udgivelse','nye_fortryd','nye_slet') AS g_fakta_faelles,
-  :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','program') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
-  :'gruppe' IN ('art','udgivelse','godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','program') AS g_art_faelles \gset
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','nye_godkendelse','nye_navneled','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','binding','program') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='nye_godkendelse' AS g_nye_godkendelse, :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet') AS g_godkendelse_faelles, :'gruppe' IN ('nye_godkendelse','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet') AS g_nye_kort, :'gruppe' IN ('nye_familie','nye_barn') AS g_nye_trin, :'gruppe'='nye_familie' AS g_nye_familie, :'gruppe'='nye_barn' AS g_nye_barn, :'gruppe'='nye_udgivelse' AS g_nye_udgivelse, :'gruppe'='nye_fortryd' AS g_nye_fortryd, :'gruppe' IN ('nye_udgivelse','nye_fortryd','nye_slet') AS g_nye_hel, :'gruppe'='nye_slet' AS g_nye_slet, :'gruppe' IN ('fortryd','frist_lukkes','frist_terminal','nye_fortryd','nye_slet') AS g_foto, :'gruppe'='nye_person' AS g_nye_person, :'gruppe'='nye_navneled' AS g_nye_navneled, :'gruppe'='nye_dublet' AS g_nye_dublet, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe' IN ('frist_lukkes','frist_terminal') AS g_frist, :'gruppe'='frist_terminal' AS g_terminal, :'gruppe' IN ('fortryd','frist_lukkes','frist_terminal') AS g_fortryd_faelles, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program,
+  :'gruppe' IN ('faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','nye_udgivelse','nye_fortryd','nye_slet') AS g_fakta_faelles,
+  :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','program') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
+  :'gruppe' IN ('art','udgivelse','godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','program') AS g_art_faelles \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -5362,9 +5362,10 @@ END $$;
 CREATE FUNCTION pg_temp.nu_vielse_hos_ny() RETURNS void LANGUAGE sql AS $$
   SELECT pg_temp.nu_raat('UPDATE private.interpretation SET source_persona_id=pg_temp.nu_persona(''nu-mor'') WHERE interpretation_key=(SELECT noegle FROM nu_f WHERE navn=''far-viet'')')
 $$;
--- Funktionen med hvert p_fra byttet til p_til: [[signatur, fra, til], …]. Teksten skal findes præcis én gang, ellers prøver mutanten ingenting.
+-- Funktionen med hvert p_fra byttet til p_til: [[signatur, fra, til], …]. Teksten skal findes præcis én gang, ellers prøver mutanten ingenting. Står den flere
+-- gange, siger to tal mere hvilken og hvor mange: [signatur, fra, til, 2, 3] er den anden af tre.
 CREATE FUNCTION pg_temp.nu_mutant(p_mutant jsonb) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE m jsonb; v text; f text;
+DECLARE m jsonb; v text; f text; d text[]; n integer;
 BEGIN
   FOR m IN SELECT e FROM jsonb_array_elements(p_mutant) e LOOP
     f:=CASE m->>0 WHEN 'afslut' THEN 'public.red_tillaeg_afslut(uuid)' WHEN 'kontrol' THEN 'private.tillaeg_nye_kontrol(uuid)' WHEN 'person_ok' THEN 'private.tillaeg_ny_person_ok(uuid,uuid,bigint)'
@@ -5372,8 +5373,9 @@ BEGIN
       WHEN 'maal' THEN 'private.tillaeg_fortryd_maal(uuid)' WHEN 'frist' THEN 'private.import_vindue_vurder(uuid,boolean)'
       WHEN 'slet' THEN 'public.red_slet_person_helt(bigint,text)' WHEN 'plan' THEN 'private.person_purge_plan_fra_historik(bigint,jsonb)' WHEN 'udfoer' THEN 'private.bogtekst_udfoer(jsonb)' ELSE 'private.tillaeg_trin_'||(m->>0)||'(private.creation_import,private.reimport_batch,text,jsonb)' END;
     v:=pg_get_functiondef(f::regprocedure);
-    PERFORM pg_temp.ts_tjek('mutanten rammer ét sted: '||(m->>1),length(v)-length(replace(v,m->>1,''))=length(m->>1),(length(v)-length(replace(v,m->>1,'')))::text);
-    EXECUTE replace(v,m->>1,m->>2);
+    d:=string_to_array(v,m->>1); n:=coalesce((m->>3)::integer,1);
+    PERFORM pg_temp.ts_tjek('mutanten rammer ét sted: '||(m->>1),cardinality(d)=coalesce((m->>4)::integer,1)+1,cardinality(d)::text);
+    EXECUTE array_to_string(d[1:n],m->>1)||(m->>2)||array_to_string(d[n+1:],m->>1);
   END LOOP;
 END $$;
 CREATE TEMP TABLE nu_kendte_foer AS SELECT id FROM public.person;
@@ -5926,6 +5928,9 @@ $$;
 CREATE FUNCTION pg_temp.nf_ret_vielse() RETURNS void LANGUAGE sql AS $$
   SELECT public.red_set_konklusion((public.red_tilfoej_oplysning(-97322,NULL,p_date_min=>'1906-01-01',p_date_max=>'1906-12-31',p_date_raw=>'1906',p_kilde_fritekst=>'opdigtet')->>'assertion_id')::bigint)
 $$;
+-- Et sæt, som en redaktør har begyndt: skrivningerne efter det kommer i historikken.
+CREATE FUNCTION pg_temp.nf_saet() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN PERFORM set_config('app.change_set_id','',true); PERFORM public.begin_change_set('proeve','proeve','person',-97310); END $$;
 DO $frist$
 DECLARE r record; v_far constant bigint:=(SELECT f.id FROM public.fact f WHERE f.subjekt_id=-97301 AND f.subjekt_type='person' AND f.faktatype='erhverv'); v_flok constant bigint:=(SELECT familie FROM nf_flok);
 BEGIN
@@ -5966,6 +5971,38 @@ BEGIN
   PERFORM pg_temp.nf_frist('uden egne personer overses en oplysning om et nyt barn',pg_temp.nf_nyt_faktum('person',pg_temp.nf_id('nu-b3'),'erhverv','Mågevogter'),false,
     '[["frist","(ce.eget AND ce.tabel=ANY","(false AND ce.tabel=ANY"]]');
 END $frist$;
+-- Hvert led i tillæggets opslag for sig. p_foer er skrevet uden historik og lukker ikke selv; ændringen bagefter kan kun ses gennem netop det ene led.
+DO $led$
+DECLARE r record; b constant bigint:=pg_temp.nf_id('nu-b1'); v_saet constant text:='SELECT pg_temp.nf_saet(); ';
+  v_paa_relation constant text:=v_saet||'INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES (''relation'',-97331,''opdigtet'')';
+  v_medie constant text:='INSERT INTO public.media(id,slags) VALUES (-97332,''portræt''); INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (-97331,';
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('en kilde på tillæggets påstand hos en ny','SELECT 1',
+      v_saet||format('INSERT INTO public.citation(assertion_id,source_id,side) SELECT id,-5701,''3'' FROM public.assertion WHERE target_type=''fact'' AND target_id=%s',pg_temp.nf_faktum('nu-b1','navn')),
+      '["frist","UNION ALL SELECT ''assertion'',a.id,lower(a.target_type),a.target_id FROM public.assertion a","",2,2]'::jsonb),
+    ('en påstand på en forbindelse fra en ny',v_medie||format('''person'',%s,''media'',-97332,''afbildet'')',b),v_paa_relation,
+      '["frist","UNION ALL SELECT ''relation'',q.id,lower(q.subjekt_type),q.subjekt_id FROM public.relation q","",2,2]'),
+    ('en påstand på en forbindelse til en ny',format('INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (-97331,''person'',-97310,''person'',%s,''ikke_samme_som'')',b),v_paa_relation,
+      '["frist","UNION ALL SELECT ''relation'',q.id,lower(q.objekt_type),q.objekt_id FROM public.relation q","",2,2]'),
+    ('en kendts biografi, der omtaler en ny',format('INSERT INTO public.narrative(id,subjekt_type,subjekt_id,tekst) VALUES (-97333,''person'',-97301,''[[person:%s|opdigtet]]'')',b),
+      v_saet||'UPDATE public.narrative SET subjekt_id=-97310 WHERE id=-97333',
+      '["frist","UNION SELECT ''narrative|''||tm.kilde_id FROM public.text_mention tm JOIN r ON r.t=lower(tm.maal_type) AND r.i=tm.maal_id WHERE tm.kilde_type=''narrative''",""]'),
+    -- »Slet helt« skriver ingen historik: kun den manglende række viser det.
+    ('en af tillæggets rækker, der er væk uden historik','SELECT 1',format('DELETE FROM public.family_member WHERE family_id=-97312 AND person_id=%s',pg_temp.nf_id('nu-b3')),
+      '["frist","v_vaek USING p_import_id;","v_vaek USING p_import_id; v_vaek:=false;"]')) x(navn,foer,sql,mutant) LOOP
+    PERFORM pg_temp.nf_frist(r.navn||': udgangspunktet lukker ikke',r.foer,false);
+    PERFORM pg_temp.nf_frist(r.navn||' lukker',r.foer||'; '||r.sql,true);
+    PERFORM pg_temp.nf_frist(r.navn||' overses uden leddet',r.foer||'; '||r.sql,false,jsonb_build_array(r.mutant));
+  END LOOP;
+  -- Det samme sæt, først som en redaktørs og så som importens eget (det står på skrivelisten).
+  r:=ROW(v_saet||format('INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (''person'',%s,''erhverv'')',b),
+    '; INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen) SELECT import_id,batch_id,''proeve'',seq+1,''change_set'',jsonb_build_object(''id'',current_setting(''app.change_set_id'')::bigint),''INSERT'',''audit'',true '
+    'FROM private.creation_import_write WHERE import_id=pg_temp.nu_import() ORDER BY batch_id,seq DESC LIMIT 1'::text);
+  PERFORM pg_temp.nf_frist('en redaktørs sæt lukker',r.f1,true);
+  PERFORM pg_temp.nf_frist('importens eget sæt lukker ikke',r.f1||r.f2,false);
+  PERFORM pg_temp.nf_frist('importens eget sæt lukker uden undtagelsen',r.f1||r.f2,true,'[["frist","w.tabel=''change_set'' AND w.op=''INSERT''","w.tabel=''change_set'' AND w.op=''ALDRIG''",2,3]]');
+END $led$;
 \echo 'OK frist_nyt_barn'
 
 -- ---------- bygget_paa: har nogen bygget videre på en ny, stopper fortrydelsen og siger hvad ----------
@@ -6063,6 +6100,26 @@ SELECT pg_temp.nf_afslut('intet andet er sket','ok','SELECT 1'),
   pg_temp.nf_afslut('titlen hos den nye ægtefælles kendte part','TILLAEG_VISNING_AENDRET',$q$SELECT pg_temp.nu_raat('UPDATE public.person SET visning_titel=''x'' WHERE id=-97309')$q$,'person_id=-97309 felt=visning_titel'),
   pg_temp.nf_afslut('forældrenes årsspænd er ikke det, basen selv regner ud','TILLAEG_VISNING_AENDRET',$q$SELECT pg_temp.nu_raat('UPDATE public.person SET visning_floruit=''1899'' WHERE id=-97302')$q$,'person_id=-97302 felt=visning_floruit') \g /dev/null
 ROLLBACK;
+-- Kun det, denne transaktion har slettet, giver lov til et nyt årsspænd. En kendt i målet har et forkert gemt årsspænd og et ældre ægteskab (-97334), hvor en
+-- tidligere kørsel engang slettede et barn. Rettes årsspændet midt i fortrydelsen, er det ikke fortrydelsens virkning, og den stopper, selv om det nye er rigtigt.
+BEGIN;
+SELECT pg_temp.nu_raat('INSERT INTO public.family(id,type) VALUES (-97334,''vielse''); INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97334,-97309,''partner'');
+  UPDATE public.person SET visning_floruit=''1899'' WHERE id=-97309') \g /dev/null
+COMMIT;
+CREATE FUNCTION pg_temp.nf_gammel_sletning() RETURNS void LANGUAGE sql AS $$
+  SELECT pg_temp.nu_raat(format('WITH b AS (INSERT INTO private.creation_import_batch(batch_id,import_id,begin_xid,import_finaliseret,koersel) VALUES (gen_random_uuid(),%1$L,''1'',true,99) RETURNING batch_id)
+    INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen) SELECT %1$L,batch_id,1,''family_member'',''{"family_id":-97334,"person_id":-97310,"rolle":"barn"}'',''DELETE'',''slettes'',true FROM b;
+    UPDATE public.person SET visning_floruit=NULL WHERE id=-97309',pg_temp.nu_import()))
+$$;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.nu_import(),'fortryd') \g /dev/null
+SELECT pg_temp.nf_afslut('en anden kørsels sletning giver ikke lov til et nyt årsspænd','TILLAEG_VISNING_AENDRET','SELECT pg_temp.nf_gammel_sletning()','person_id=-97309 felt=visning_floruit'),
+  pg_temp.nf_afslut('en anden kørsels sletning, uden kravet om samme transaktion','ok','SELECT pg_temp.nf_gammel_sletning()',
+    p_mutant=>'[["afslut","b.begin_xid=v_bevis.xid AND w.op=''DELETE'' AND w.tabel IN (''person'',''family_member'')","w.op=''DELETE'' AND w.tabel IN (''person'',''family_member'')"]]') \g /dev/null
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.nu_raat('DELETE FROM public.family_member WHERE family_id=-97334; DELETE FROM public.family WHERE id=-97334; UPDATE public.person SET visning_floruit=NULL WHERE id=-97309') \g /dev/null
+COMMIT;
 \echo 'OK skjul_og_fortryd'
 
 -- ---------- frist_foraeldres_vielse: rettelsen er gemt, og fortrydelsen går igennem uden at røre den ----------
@@ -7834,7 +7891,7 @@ SELECT pg_temp.ts_tjek('vielse_varighed under 5 sekunder',:sekunder < 5*:tid_fak
 \endif
 
 -- ===== fortryd (opgave 10): skjul, fortrydelse, genåbning og grundlagets egen fortrydelse =====
-\if :g_fortryd
+\if :g_fortryd_faelles
 CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
 -- Hver import har sin egen profil, sine egne poster og sin egen S3-batch. Alle navne, datoer og steder er opdigtede.
 CREATE TEMP TABLE tr_kort(imp text NOT NULL, nr integer PRIMARY KEY, person_id bigint NOT NULL);
@@ -8006,6 +8063,172 @@ CREATE FUNCTION pg_temp.tr_gaest(p_person bigint) RETURNS jsonb LANGUAGE sql AS 
     'opslag',(SELECT jsonb_agg(x) FROM public.public_person_facts(ARRAY[%1$s]::bigint[]) x),'kreds',public.public_person_kreds(%1$s),
     'familie',(SELECT jsonb_agg(m) FROM public.family_member m WHERE person_id=%1$s))$q$,p_person)) d(j jsonb)
 $$;
+\if :g_frist
+-- #883 (B9): en redaktør lukker fristen for én import (public.red_luk_import_vindue_nu). Grundlaget tr_grund er en almindelig, udgivet import, der selv
+-- har oprettet sine personer. Fixturen har lukket dets frist af tiden; her åbnes den igen, og en anden liste vil skrive om den samme person.
+UPDATE private.creation_import SET vindue_lukket_at=NULL,vindue_lukket_grund=NULL WHERE id=(SELECT id FROM tr_grund);
+\if :g_terminal
+-- Terminalprøven (test-luk-frist-terminal.sh) skal kun bruge dette: en udgivet import med åben frist.
+\echo 'OK tillaeg-kerne: frist_terminal'
+\else
+BEGIN;
+SELECT pg_temp.tr_import('tr-frist',NULL,ARRAY['person.occupation']) \g /dev/null
+SELECT pg_temp.tr_koblinger('tr-frist',9830,ARRAY[person]) FROM tr_grund \g /dev/null
+SELECT pg_temp.tr_s3('tr-frist',$q$SELECT pg_temp.tf_forslag('frist-en',9830,'person.occupation','"Kvasthenter"')$q$) \g /dev/null
+INSERT INTO tr_plan(imp,navn,fact_id,familie,sted) VALUES ('tr-frist','frist-en',NULL,NULL,NULL);
+INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
+SELECT s.source_persona_id,s.canonical_person_id,s.decision_status,s.version,s.evidence,s.decided_by,s.decided_by_name,s.decided_at
+FROM private.source_persona_identity s WHERE NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event e WHERE e.source_persona_id=s.source_persona_id);
+COMMIT;
+CREATE FUNCTION pg_temp.fl_nu(p_id uuid,p_noegle text,p_koersel integer) RETURNS text LANGUAGE sql AS $$
+  SELECT format('SELECT public.red_luk_import_vindue_nu(%L,%L,%L::integer)',p_id,p_noegle,p_koersel)
+$$;
+CREATE TEMP TABLE fl AS SELECT i.id,i.import_key,i.koersel FROM private.creation_import i WHERE i.id=(SELECT id FROM tr_grund);
+SELECT pg_temp.ts_tjek('grundlaget er udgivet, og fristen er åben',pg_temp.tr_status((SELECT import_key FROM fl))='publiceret'
+  AND NOT (private.import_vindue_vurder((SELECT id FROM fl),false)->>'lukket')::boolean) \g /dev/null
+BEGIN;
+SELECT pg_temp.ts_fejl('næste liste afvises, mens fristen er åben',format('SELECT pg_temp.ar_laas(%L,%L,%L)',pg_temp.tf_id('tr-frist'),'udgiv',pg_temp.tr_maal('tr-frist')),
+  'TILLAEG_PERSON_I_ANDEN_IMPORT') \g /dev/null
+ROLLBACK;
+SELECT pg_temp.tr_fotografer('foer') \g /dev/null
+
+-- ----- forkert_noegle: id og nøgle skal passe sammen -----
+SELECT pg_temp.ts_fejl('forkert nøgle',pg_temp.fl_nu(id,import_key||'x',koersel),'IMPORT_VINDUE_NOEGLE_AFVIGER'),
+  pg_temp.ts_fejl('tom nøgle',pg_temp.fl_nu(id,'',koersel),'IMPORT_VINDUE_NOEGLE_AFVIGER'),
+  pg_temp.ts_fejl('ingen nøgle',pg_temp.fl_nu(id,NULL,koersel),'IMPORT_VINDUE_NOEGLE_AFVIGER'),
+  pg_temp.ts_fejl('en anden imports nøgle',pg_temp.fl_nu(id,'tr-frist',koersel),'IMPORT_VINDUE_NOEGLE_AFVIGER'),
+  pg_temp.ts_fejl('en anden imports id',pg_temp.fl_nu(pg_temp.tf_id('tr-frist'),import_key,koersel),'IMPORT_VINDUE_NOEGLE_AFVIGER'),
+  pg_temp.ts_fejl('ukendt id',pg_temp.fl_nu(gen_random_uuid(),import_key,koersel),'IMPORT_VINDUE_IMPORT_UKENDT') FROM fl \g /dev/null
+\echo 'OK forkert_noegle'
+
+-- ----- forkert_koersel: svaret gælder den kørsel, der blev vist -----
+SELECT pg_temp.ts_fejl('en senere kørsel',pg_temp.fl_nu(id,import_key,koersel+1),'IMPORT_VINDUE_KOERSEL_AFVIGER'),
+  pg_temp.ts_fejl('en tidligere kørsel',pg_temp.fl_nu(id,import_key,koersel-1),'IMPORT_VINDUE_KOERSEL_AFVIGER'),
+  pg_temp.ts_fejl('ingen kørsel',pg_temp.fl_nu(id,import_key,NULL),'IMPORT_VINDUE_KOERSEL_AFVIGER') FROM fl \g /dev/null
+BEGIN;
+UPDATE private.creation_import SET koersel=koersel+1 WHERE id=(SELECT id FROM fl);
+SELECT pg_temp.ts_fejl('importen er kørt om, siden den blev vist',pg_temp.fl_nu(id,import_key,koersel),'IMPORT_VINDUE_KOERSEL_AFVIGER') FROM fl \g /dev/null
+ROLLBACK;
+SELECT pg_temp.ts_tjek('der er kun udgaven med tre argumenter',(SELECT array_agg(pg_get_function_identity_arguments(p.oid)) FROM pg_proc p
+  WHERE p.proname='red_luk_import_vindue_nu')=ARRAY['p_import_id uuid, p_import_key text, p_koersel integer']) \g /dev/null
+\echo 'OK forkert_koersel'
+
+-- ----- ikke_publiceret -----
+SELECT pg_temp.ts_fejl('en import, der ikke er udgivet',pg_temp.fl_nu(pg_temp.tf_id('tr-kun'),'tr-kun',1),'IMPORT_VINDUE_STATUS') \g /dev/null
+BEGIN;
+SELECT pg_temp.tg_overgang(id,'hide') FROM fl \g /dev/null
+SELECT pg_temp.ts_fejl('en skjult import',pg_temp.fl_nu(id,import_key,koersel),'IMPORT_VINDUE_STATUS') FROM fl \g /dev/null
+ROLLBACK;
+\echo 'OK ikke_publiceret'
+
+-- ----- kun_redaktoer: gæst, medlem og bruger uden profil afvises -----
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere() \g /dev/null
+CREATE FUNCTION pg_temp.fl_som(p_rolle text,p_uid text,p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_for text:=coalesce(current_setting('request.jwt.claim.sub',true),''); v_svar text; v_kode text;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub',p_uid,true);
+  EXECUTE format('SET LOCAL ROLE %I',p_rolle);
+  BEGIN
+    EXECUTE p_sql INTO v_svar;
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_kode=MESSAGE_TEXT; v_svar:=SQLSTATE||' '||v_kode;
+  END;
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub',v_for,true);
+  RETURN v_svar;
+END $$;
+SELECT pg_temp.ts_tjek('gæsten har ingen adgang til kaldet',pg_temp.fl_som('anon','',pg_temp.fl_nu(id,import_key,koersel)) LIKE '42501 permission denied for function%'),
+  pg_temp.ts_tjek('en bruger uden profil afvises',pg_temp.fl_som('authenticated','11000000-0000-0000-0000-00000000ca01',pg_temp.fl_nu(id,import_key,koersel))
+    LIKE '% REIMPORT_WRITER_ROLE_FORBIDDEN'),
+  pg_temp.ts_tjek('et medlem afvises',pg_temp.fl_som('authenticated','11000000-0000-0000-0000-00000000ca02',pg_temp.fl_nu(id,import_key,koersel))
+    LIKE '% REIMPORT_WRITER_ROLE_FORBIDDEN'),
+  pg_temp.ts_tjek('service_role har ingen adgang til kaldet',pg_temp.fl_som('service_role','11000000-0000-0000-0000-00000000ca03',pg_temp.fl_nu(id,import_key,koersel))
+    LIKE '42501 permission denied for function%') FROM fl \g /dev/null
+SELECT pg_temp.tr_fotografer('efter') \g /dev/null
+SELECT pg_temp.ts_tjek('intet afvist kald har ændret noget',pg_temp.tr_forskel('foer','efter')='{}',pg_temp.tr_forskel('foer','efter')::text) \g /dev/null
+\echo 'OK kun_redaktoer'
+
+-- En frist, der allerede er udløbet uden at være registreret, får sin rigtige grund og ikke redaktørens.
+BEGIN;
+UPDATE private.creation_import SET publiceret_at=publiceret_at-interval '20 days' WHERE id=(SELECT id FROM fl);
+SELECT public.red_luk_import_vindue_nu(id,import_key,koersel) AS fl_u FROM fl \gset
+SELECT pg_temp.ts_tjek('en udløbet frist registreres som 14_dage',:'fl_u'::jsonb->>'grund'='14_dage',:'fl_u') \g /dev/null
+SELECT pg_temp.ts_tjek('og får udløbets tidspunkt, 14 dage efter udgivelsen',(:'fl_u'::jsonb->>'tidspunkt')::timestamptz=i.publiceret_at+interval '14 days'
+  AND i.vindue_lukket_at=i.publiceret_at+interval '14 days',:'fl_u') FROM private.creation_import i WHERE i.id=(SELECT id FROM fl) \g /dev/null
+ROLLBACK;
+
+-- ----- andre_importer_uroert: redaktøren lukker, og kun den ene række ændres -----
+CREATE TEMP TABLE fl_970 AS SELECT id,vindue_lukket_at,vindue_lukket_grund FROM private.creation_import WHERE import_key='person-970';
+UPDATE private.creation_import SET vindue_lukket_at=NULL,vindue_lukket_grund=NULL WHERE id=(SELECT id FROM fl_970);
+SELECT pg_temp.ts_tjek('kilden har en anden udgivet import med åben frist',EXISTS (SELECT 1 FROM private.creation_import i JOIN private.creation_import f
+  ON f.source_id=i.source_id AND f.id<>i.id WHERE i.id=(SELECT id FROM fl) AND f.status='publiceret' AND f.vindue_lukket_at IS NULL)) \g /dev/null
+SELECT pg_temp.tr_fotografer('efter') \g /dev/null
+CREATE TEMP TABLE fl_imp AS SELECT i.id,to_jsonb(i) AS raekke FROM private.creation_import i;
+SELECT clock_timestamp() AS fl_t0 \gset
+SELECT pg_temp.fl_som('authenticated','11000000-0000-0000-0000-00000000ca03',pg_temp.fl_nu(id,import_key,koersel)) AS fl_1 FROM fl \gset
+SELECT pg_temp.ts_tjek('en åben frist får kaldets tidspunkt',(:'fl_1'::jsonb->>'tidspunkt')::timestamptz BETWEEN :'fl_t0'::timestamptz AND clock_timestamp()
+  AND i.vindue_lukket_at=(:'fl_1'::jsonb->>'tidspunkt')::timestamptz,:'fl_1') FROM private.creation_import i WHERE i.id=(SELECT id FROM fl) \g /dev/null
+SELECT pg_temp.ts_tjek('redaktøren har lukket fristen',:'fl_1'::jsonb @> '{"lukket":true,"grund":"redaktoer_valg","registreret":true}'
+  AND (:'fl_1'::jsonb->>'import_id')::uuid=(SELECT id FROM fl) AND (SELECT i.vindue_lukket_grund='redaktoer_valg' AND i.vindue_lukket_at IS NOT NULL AND i.status='publiceret'
+    FROM private.creation_import i WHERE i.id=(SELECT id FROM fl)),:'fl_1') \g /dev/null
+SELECT pg_temp.tr_fotografer('lukket') \g /dev/null
+SELECT pg_temp.ts_tjek('kun én række i hele basen er ændret',pg_temp.tr_forskel('efter','lukket')='{"private.creation_import":{"nye":1,"vaek":1}}',
+  pg_temp.tr_forskel('efter','lukket')::text),
+  pg_temp.ts_tjek('de andre importer er urørte, og den lukkede har kun fået fristen',NOT EXISTS (SELECT 1 FROM fl_imp f JOIN private.creation_import i USING(id)
+    WHERE CASE WHEN f.id=(SELECT id FROM fl) THEN f.raekke-'{vindue_lukket_at,vindue_lukket_grund,updated_at}'::text[]
+      IS DISTINCT FROM to_jsonb(i)-'{vindue_lukket_at,vindue_lukket_grund,updated_at}'::text[] ELSE f.raekke IS DISTINCT FROM to_jsonb(i) END)) \g /dev/null
+UPDATE private.creation_import i SET vindue_lukket_at=f.vindue_lukket_at,vindue_lukket_grund=f.vindue_lukket_grund FROM fl_970 f WHERE i.id=f.id;
+SELECT pg_temp.tr_fotografer('lukket') \g /dev/null
+\echo 'OK andre_importer_uroert'
+
+-- ----- to_gange: en lukket gives uændret tilbage, også når grunden var en anden -----
+SELECT public.red_luk_import_vindue_nu(id,import_key,koersel) AS fl_2 FROM fl \gset
+SELECT pg_temp.tr_fotografer('to') \g /dev/null
+SELECT pg_temp.ts_tjek('andet kald svarer det samme og skriver intet',:'fl_2'::jsonb=:'fl_1'::jsonb AND pg_temp.tr_forskel('lukket','to')='{}',:'fl_2') \g /dev/null
+BEGIN;
+UPDATE private.creation_import SET vindue_lukket_grund='14_dage' WHERE id=(SELECT id FROM fl);
+SELECT pg_temp.ts_tjek('en ældre grund overskrives ikke',public.red_luk_import_vindue_nu(id,import_key,koersel)->>'grund'='14_dage'
+  AND (SELECT vindue_lukket_grund FROM private.creation_import i WHERE i.id=fl.id)='14_dage') FROM fl \g /dev/null
+ROLLBACK;
+SELECT pg_temp.ts_fejl('også en lukket import kræver den rigtige kørsel',pg_temp.fl_nu(id,import_key,koersel+1),'IMPORT_VINDUE_KOERSEL_AFVIGER') FROM fl \g /dev/null
+\echo 'OK to_gange'
+
+-- ----- fortryd_bagefter -----
+BEGIN;
+SELECT pg_temp.tg_overgang(id,'hide') FROM fl \g /dev/null
+SELECT pg_temp.ts_tjek('fortrydelsen afviser med VINDUE_LUKKET',private.import_fortryd_beregn(id)->'afvigelser' @> '[{"art":"VINDUE_LUKKET","grund":"redaktoer_valg"}]',
+  private.import_fortryd_beregn(id)->>'afvigelser') FROM fl \g /dev/null
+SELECT pg_temp.ts_tjek('skriveren afviser fortrydelsen',pg_temp.ts_fejl('fortrydelsen afvises',format('SELECT pg_temp.tg_overgang(%L,%L)',id,'reverse'),
+  'IMPORT_FORTRYD_AFVIGELSE')::jsonb @> '[{"art":"VINDUE_LUKKET"}]') FROM fl \g /dev/null
+ROLLBACK;
+\echo 'OK fortryd_bagefter'
+
+-- ----- naeste_liste_slipper_ind -----
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-frist'),'udgiv',pg_temp.tr_maal('tr-frist')) \g /dev/null
+SELECT pg_temp.tr_udgiv('tr-frist') \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('den næste liste er udgivet',pg_temp.tr_status('tr-frist')='publiceret') \g /dev/null
+-- Planens to lister: også det udgivne tillægs egen frist kan lukkes, og så kan det ikke fortrydes.
+BEGIN;
+SELECT pg_temp.ts_tjek('redaktøren lukker tillæggets frist',public.red_luk_import_vindue_nu(pg_temp.tf_id('tr-frist'),'tr-frist',(SELECT koersel FROM private.creation_import WHERE import_key='tr-frist'))->>'grund'='redaktoer_valg') \g /dev/null
+COMMIT;
+BEGIN;
+SELECT pg_temp.ar_laas(pg_temp.tf_id('tr-frist'),'fortryd') \g /dev/null
+SELECT pg_temp.tg_overgang(pg_temp.tf_id('tr-frist'),'hide') \g /dev/null
+SELECT pg_temp.ts_tjek('tillægget kan ikke fortrydes bagefter',pg_temp.tr_sum('tr-frist')->'afvigelser' @> '[{"art":"VINDUE_LUKKET","grund":"redaktoer_valg"}]',
+  pg_temp.tr_sum('tr-frist')->>'afvigelser') \g /dev/null
+ROLLBACK;
+\echo 'OK naeste_liste_slipper_ind'
+
+-- ----- aldrig_automatisk: ingen funktion eller visning i basen kalder den. Resten af repoet prøves i tests/testthat/test-luk-frist.R. -----
+SELECT pg_temp.ts_tjek('ingen anden kode i basen kalder funktionen',
+  NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.prosrc ~ 'red_luk_import_vindue_nu' AND p.pronamespace<>pg_my_temp_schema())
+  AND NOT EXISTS (SELECT 1 FROM pg_views v WHERE v.schemaname IN ('public','private') AND v.definition ~ 'red_luk_import_vindue_nu')) \g /dev/null
+\echo 'OK aldrig_automatisk'
+\echo 'OK tillaeg-kerne: frist_lukkes (9)'
+\endif
+\else
 -- ----- fortryd_rundtur, fortryd_forventning og fortryd_laesere -----
 -- En ejerrelation med samme id som det faktum, tillægget lægger en påstand på. Dens evidens må fortrydelsen ikke røre.
 INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw) VALUES (-97811,'person',-97801,'estate',-97031,'ejer','1740-1750');
@@ -9160,6 +9383,7 @@ SELECT pg_temp.ts_tjek('alt er fortrudt med de samme summer',:'tr_1'::jsonb=:'tr
 SELECT pg_temp.ts_tjek('hele forløbet under 30 sekunder',:sek_1+:sek_2 < 30*:tid_faktor) \g /dev/null
 \echo 'OK fortryd_varighed'
 \echo 'OK tillaeg-kerne: fortryd (18)'
+\endif
 \endif
 -- ===== slut fortryd =====
 

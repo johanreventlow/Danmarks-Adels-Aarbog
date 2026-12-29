@@ -2181,7 +2181,10 @@ BEGIN
   -- Feltet er der, så længe en kilde er mærket, også når personen ikke er bundet i den; navnet fra stamtavlen søges.
   v:=private.bogtekst_preview_fra_plan(bogtekst_test.id('A'),ARRAY[bogtekst_test.uid('persona3_A')],'[]');
   PERFORM pg_temp.skal('umaerket lister',(v->'lister')::text,'[]');
-  PERFORM pg_temp.skal('umaerket A''s egen post',pg_temp.grunde(v,bogtekst_test.uid('record1_A')),'ligner_ikke_bundet');
+  -- Navnet i grundlaget for en fortolkning er sin egen linje; posten overtager kun fortolkningens værdi.
+  PERFORM pg_temp.skal('umaerket A''s egen post',pg_temp.grunde(v,bogtekst_test.uid('record1_A')),'anden_oplysning,ligner_ikke_bundet');
+  PERFORM pg_temp.skal('umaerket den anden linje er kun grundlag',(SELECT string_agg(DISTINCT concat_ws(' ',k->>'tabel',k->>'kolonne'),',') FROM jsonb_array_elements(v->'kontrol') k
+    WHERE k->>'source_record_id'=bogtekst_test.uid('record1_A')::text AND k->>'grund'='anden_oplysning'),'private.interpretation decision_evidence');
 END $t$;
 \echo OK umaerket_bliver
 
