@@ -1,0 +1,265 @@
+# Nye børn og ægtefæller i et tillæg: byggeplan
+
+**Mål:** Én import af en præsensliste opdaterer dem, vi har, og opretter de børn og ægtefæller, der er kommet til. Ingen gæst kan på noget tidspunkt se
+en person, som importen har oprettet.
+
+**Designet** er N1-N7 i [specen](../specs/2026-12-24-praesenslister-kendte-personer-design.md). Reglerne gentages ikke her; planen siger, hvor de er
+forældede, og hvad der bygges. **Grundlaget** er [tillægskernen](2026-12-26-tillaegskerne.md) (blokken `tillaeg-kerne`, PR #976), læst i koden ved
+`a07de0ae6`. Den er ikke i prod endnu, og denne plan kan ikke komme i prod før den.
+
+## Adgangskrav
+
+Roadmapmål: genimport, der bevarer det, redaktionen har. Led: promotion og udgivelse. Slags: generel evne; det særlige for en liste står i dens profil og ark. Værdi: redaktøren skal ikke
+oprette børn og ægtefæller i hånden; læseren ser ingen forskel, så længe personerne lever. Erstatter: netop det håndarbejde. Færdigbevis: en opdigtet slægt med to lister går hele vejen (opgave 12), og en rigtig liste går
+igennem på en frisk lokal kopi. Modenhed nu: *specificeret*; efter opgave 12: *integreret ende-til-ende*. Reviewbudget: én runde pr. opgave (opus), opgave 1-9 også én runde Codex `high`, hele grenen én runde (fable).
+
+## Holder designet?
+
+N3, N5, N6 og N7 holder. Resten er ændret eller mangler:
+
+| Punkt | Hvad er galt |
+|---|---|
+| N1 dublet | Samme dato alene er ikke længere et kort (opgave 2). Og halvdelen mangler: kun Python søger, og `presens_kendte.sql` finder kun personer gennem **stamtavlens** poster, så en, som en tidligere liste oprettede, ville blive »ny« igen |
+| N2 levende | Skærpes (B1). `insert_person_with_receipt` giver `levende=false, privat=false` og kan ikke stå alene |
+| N4 barn | Orden og slægt til adoptivbørn er forkerte (B6, B8), og 7b's skrivere er lukket for tillæg (`tillaeg_operationer`: »aldrig«) |
+| T6 frist | `import_vindue_vurder` tager **alle** familier, en ny person er medlem af. En rettelse af forældrenes gamle vielse ville lukke fortrydelsen |
+| T7 »forbered nye personer på forhånd« | Forældet: kernen kræver udgivelsens bevisrække for enhver skrivning, så alt sker i den ene transaktion |
+| T8 kildebundet bånd til forælder | Forældet: `relation.parent` er med vilje ikke i `tillaeg_praedikater` (B3) |
+
+## Beslutninger
+
+- **B1. Alle nye oprettes som levende og private, uden undtagelse.** Viser listen en død, skrives dødsdatoen som en oplysning, og personen kommer på arkets liste til redaktøren,
+  som N7 gør for kendte. Så kan hverken en fejllæst dato eller et forkert dødstegn gøre en nulevende synlig. Prisen: en død ny bliver skjult, til redaktøren har klikket to gange
+  (`red_set_levende`, `red_set_privat`), og klikket lukker tillæggets fortrydelse.
+- **B2. Alt om en ny person står ét sted:** i godkendelsens kort (`creation_import_disposition`, art `identitet`, `person_id` NULL). De tre nye trin får en tom payload og læser
+  kortet. Et id, der ikke findes, når arket laves, er `null` i pakken, og serveren slår det op.
+- **B3. Båndet til forældrene er en medlemsrække, ikke en kildebunden påstand**, så bogen vises ikke som kilde på båndet. Beviset er kortet, kvitteringen og personaens post med sidetal.
+  En påstand kan lægges oven på senere.
+- **B4. Kun bånd til en ny.** Et kort hører altid til en ny person, så et bånd mellem to, vi har, kan ikke skrives (specens »kun kontrol«). Del A's kort `IKKE_ET_PAR` og
+  `NYT_BAAND_TIL_KENDT` får kun svaret `kun_oplysning`. `FAMILIE_MED_EN_PARTNER` må svare `opret` **kun**, når listen ikke gør et af den enlige families kendte børn til barn af den nye.
+- **B5. Dubletsøgningen findes i én udgave, i SQL.** Mennesket svarer »ikke samme« i arket, og kortet bærer en **kontrolsum af de stoppende kandidaters id'er og grunde** (`kun_dato` er ikke med, opgave 2). Serveren søger igen og kræver samme sum,
+  så både en ny og en forsvunden kandidat stopper. Kandidaterne skal ikke i målet, for de røres ikke; kun familiens egne skal (forældre, partnere og søskende).
+- **B6. Orden.** Et nyt barn får ingen `ordinal`, som i Redaktionen (`red_tilfoej_barn`), og står efter dem, der har stamtavlens nummer. En ny ægtefælle får bogens ægteskabsnummer på
+  begge partnerrækker; er det taget hos den kendte, er det et kort. Kendte rækker omnummereres aldrig.
+- **B7. Slægt og linje regnes af serveren** af faderens egne rækker: hans agnatiske slægt, og hans linje, hvis han har præcis én. Ellers ingen. Går båndet gennem moren, er det et kort, og barnet
+  oprettes uden slægt (`docs/decisions.md`: børn af kvindelinjen er ikke omfattet).
+- **B8. Første udgave opretter kun »barn« og ægtefælle.** Disse er kort og oprettes ikke: adoptiv-, pleje- og stedbørn (de hører ikke til slægten, projektejeren 12/12); en forælder, der kun er
+  nævnt i en note, og barnet med, for et barn kræver begge forældre; forældre, der ikke var gift. De står på arkets liste over ikke oprettede, så redaktøren kan gøre det i hånden.
+- **B9. Ventetiden på 14 dage beholdes, og en redaktør kan lukke den for én navngiven import** (opgave 8). Er en person oprettet af en anden import med åben frist, afviser kernen ham som mål
+  (`TILLAEG_PERSON_I_ANDEN_IMPORT`). `red_luk_import_vindue` hjælper ikke: den registrerer kun en lukning, der allerede er sket. Lukningen sker aldrig af sig selv, og bagefter kan den import ikke fortrydes.
+- **B10. `samme_som` skrives aldrig.** Er træffet en dublet, peger arket på gruppens hovedperson. Findes forældreparret kun gennem en dublet, er det et kort.
+
+## Rækkefølge i en udgivelse
+
+`godkendelse` → **`ny_person`** → `person` → `accept` → **`ny_familie`** → **`nyt_barn`** → `faktum` → `vielse`, derefter kernens aktivering, tælling og
+afslutning uændret. De nye trin har kernens form. Nøglen er en personas nøgle: personens egen, for familien den nye ægtefælles, for båndet barnets. Fejl nævner kun koden og postnøglen.
+
+De må kun skrive i: `ny_person` i `person`, `source_persona_identity` og dens hændelse; `ny_familie` i `family` og `family_member`; `nyt_barn` i `family_member`, `person_slaegt_membership` og `person_lineage_membership`.
+
+Er begge ægtefæller nye, står ægteskabet på **ét** af de to kort. En ny med to ægteskaber i samme liste får det andet på den anden nye ægtefælles kort; er den anden kendt, er det et kort.
+
+Fælles for opgave 1-9: blokken `tillaeg-nye-personer` i `schema.sql` og `db-migrations.sql`. **Kun funktioner:** nye i `private`, nye kroppe til kernens og én offentlig `red_`-funktion
+(opgave 8). Ingen tabel, kolonne, CHECK, trigger eller indeks. Hver opgave retter også listerne i `db-rls.sql`/`db-verify.sql`, `tillaeg_koder.R` (genereres),
+`tests/sql/tillaeg-laase-inventar.tsv` og, når et trin kommer til, `tests/sql/fixtures/bogtekst.sql`. Prøverne er nye grupper i `tests/sql/test-tillaeg-kerne.sql` med hver en linje i `ci.yml`.
+
+## Opgaver
+
+### 1. Godkendelsen kender nye personer (mellem)
+
+**Bygger:** `tillaeg_trin_godkendelse` tager den valgfrie liste `nye`. Hvert element har præcis disse felter; et ukendt eller manglende felt afvises:
+
+| Felt | Type og tilladte værdier |
+|---|---|
+| `persona_key` | tekst; en persona i importens egen kilde, højst én gang i `nye` og `personer` tilsammen |
+| `koen` | `mand`, `kvinde` eller `ukendt` |
+| `foraeldre` | `null` eller `{personer, family_id, slaegt_id, lineage_id}`: præcis to forskellige henvisninger; heltal eller `null` for de tre id'er. `family_id` er kun `null`, når mindst én af de to er i `nye`; så er det familien, denne import opretter |
+| `familie` | `null` eller `{med, ordinal, enlige}`: én henvisning; heltal fra 1 eller `null`; liste af familie-id'er, evt. tom (B4) |
+| `kandidater_sha256` | 64 tegn hex; også den tomme liste har en sum, så »ingen kandidater« er et svar |
+
+En henvisning er præcis én af `{"person_id":heltal}` og `{"persona_key":tekst}`, den sidste kun til en anden i `nye`. Kortet gemmes som `{"grundlag":"ny_person",…}`.
+`private.tillaeg_ny(p_import_id uuid, p_persona_key text) RETURNS jsonb` læser det. `private.tillaeg_oploes(p_import_id uuid, p_henvisning jsonb) RETURNS bigint` giver id'et; en
+ny kan kun findes gennem den accepterede identitet, som **denne** import har skrevet i **denne** transaktion.
+
+**Afviser:** `TILLAEG_NY_PAYLOAD_UGYLDIG`; `TILLAEG_NY_BOGTEKST` (importen læser ikke selv bogtekst ind); `TILLAEG_NY_BAAND_KENDTE` (to kendte forældre uden `family_id`: et bånd mellem kendte er redaktørens, B4); `TILLAEG_NY_LOES` (intet bånd fører til en i målet, heller ikke gennem andre
+nye); `TILLAEG_UDEN_FOR_MAAL` (en kendt i `foraeldre` eller `familie` mangler i målet, kernens krav 11); `TILLAEG_PERSON_DOBBELT`.
+
+**Prøver** (`nye_godkendelse`): `nye_form` (hvert felt, forkert og manglende); `nye_loes`; `nye_kendte_foraeldre_uden_familie`; `nye_krav11`; `nye_oploes_fremmed` (en persona, en anden import har koblet, er ikke ny);
+`kendte_uaendret` (kernens egne grupper er grønne uden ændring).
+
+### 2. Dubletsøgningen (stor), og målingen, der skal være bestået før opgave 10
+
+**Bygger:** `private.tillaeg_ligner(p_import_id uuid, p_nye jsonb) RETURNS TABLE(persona_key text, person_id bigint, ny_persona_key text, grund text, stopper boolean)`. `p_nye` er
+listen fra opgave 1 uden summerne, så arket kan spørge, før kortene findes. Ét kald søger for alle nye i **alle** personer: skjulte, kladder, andre slægter og andre importers, men ikke importens egne.
+
+| Grund | Træf | Stopper |
+|---|---|---|
+| `dato_og_mere` | samme hele fødselsdato **og** et fælles navneled, en fælles forælder eller samme slægt | ja |
+| `navn_og_aar` | samme fulde navn, og fødselsår højst to fra hinanden eller ukendt hos en af dem | ja |
+| `soeskende` | barn af en af forældrene med et fælles fornavn, **eller uden navn** | ja |
+| `partner` | anden partner til den kendte ægtefælle med et fælles navneled, **eller uden navn** | ja |
+| `kun_dato` | samme hele fødselsdato og intet andet | nej; tælles og vises i arket |
+
+De samme grunde gælder mod listens andre nye (`ny_persona_key`). En dublet i basen gives som gruppens hovedperson. En ny uden navneforslag stopper (`TILLAEG_NY_NAVNLOES`).
+
+**Hvorfor `kun_dato` ikke stopper:** to fremmede med samme fødselsdag bliver flere, jo flere slægter der kommer til, og et ark fuld af tomme kort bliver ikke læst. Risikoen er en person, vi har under et
+**helt** andet navn. Er det et barn, fanger den fælles forælder det. Er det en, vi har som unavngiven hustru, fanger `partner` det. Tilbage er en ægtefælle, der findes et andet sted i basen uden ét
+fælles navneled og uden fælles slægt. Hun står på arkets liste over `kun_dato` med begge navne, og sker fejlen alligevel, kan redaktøren koble de to med `samme_som`, uden at noget går tabt.
+
+**Navne.** Basen har ingen brugbar foldning: `relation_fold_raw_text` samler kun delte ord. Ny `private.tillaeg_navneled(p_navn text) RETURNS text[]` med samme regler som `fold`, `navneled` og
+`lydnoegle` i `presens_sammenlign.py`; de to udgaver holdes ens af én fælles fil med opdigtede eksempler, som begge prøver læser. **Hvor der læses:** navn i alle påstande på fakta `navn` og `fødenavn`, også
+fravalgte, samt `person.visning_fuldt_navn`; fødsel i `date_min`/`date_max` på alle påstande på fakta `fødsel`. For den nye: hendes personas egne forslag. **Indeks:** intet nyt.
+`ix_fact_type_subjekt` finder de tre slags fakta, `ix_assertion_target` deres påstande; navne og datoer læses igennem én gang pr. kald. **Tid**, mens `change_set` er låst: højst 2 s for
+200 nye mod en base af prods størrelse, og stadig kernens 30 s for hele udgivelsen. Holder det ikke, tages et indeks op som en egen beslutning.
+
+**Betingelse før opgave 10:** søgningen køres på en frisk lokal kopi. Reventlows seks lister har ingen nye, så hver af deres personer søges, *som om* han var ny; svaret er kendt. Krav:
+**alle 114 finder sig selv med et stoppende træf**, og der er **højst ét stoppende træf på en anden for hver fem personer og højst 20 i én liste**. Antal pr. grund, `kun_dato` og tid skrives i
+`status.md` uden navne. Er kravet ikke opfyldt, rettes grundene, og der måles igen, før arket bygges.
+
+**Prøver** (`nye_dublet`): ét navngivet tilfælde pr. grund; `kun_dato_stopper_ikke`; `trykfejl_i_dato` (samme navn og forælder, forkert dag: træf); `skjult_og_kladde`; `alias_giver_hoved`;
+`tvillinger`; `ingen_traef`; `uden_navn_stopper`; `navneled_ens_med_python`; `tid`.
+
+### 3. Trinnet `ny_person` (mellem; det farligste)
+
+**Bygger:** `private.tillaeg_trin_ny_person` indsætter med `insert_person_with_receipt(true,NULL)` (som kladde) og sætter `levende=true`, `privat=true` og `koen` i den **næste** sætning.
+Derefter identiteten med oprindelsen `person_create`. Navnet kommer i `faktum`-trinnet. Der skrives ingen `person_external_id`: listens nummer er ikke en plads i stamtavlen.
+
+**Kernens krav 10** (søg igen, når personen skrives) opfyldes her: `godkendelse` kalder søgningen én gang for alle nye og sammenligner summerne, og `ny_person` afviser uden en sådan godkendelse i samme
+transaktion. Det sker efter kernens låse, så ingen redaktør kan nå at gemme en person imellem.
+
+**Afviser:** `TILLAEG_NY_DUBLET` (summen passer ikke), `TILLAEG_NY_FINDES` (personaen er koblet).
+
+**Prøver** (`nye_person`): `foedt_levende_privat` (skjult for gæst og medlem efter **hver** sætning og efter aktivering); `doed_i_listen_er_levende`; `gammel_levende` (født for 105 år siden);
+`dublet_efter_arket` (en person, der kom til efter arket, stopper); `kandidat_vaek` (en, der er forsvundet, stopper også); `kandidat_uden_for_maal` (godtages); `genafspilning` (samme element to gange
+giver én person); `kvittering_uden_navn`.
+
+### 4. Trinnet `ny_familie` (mellem)
+
+**Bygger:** `private.tillaeg_trin_ny_familie`: én familie (`type='vielse'`) og to partnerrækker efter kortet. Kvitteringen bærer familiens id i feltet **`family_id`**, som allerede står i
+`tillaeg_kvittering_ord`; ingen nye ord. `private.tillaeg_familie(p_import_id uuid, p_persona_key text) RETURNS bigint` læser det i kvitteringen fra samme kørsel.
+
+**Afviser:** `TILLAEG_FAMILIE_FINDES` (de er et par i forvejen, også gennem en dublet), `TILLAEG_FAMILIE_ENLIG` (den kendte har en familie med børn og uden partner, som ikke står i `enlige`),
+`TILLAEG_FAMILIE_NUMMER` (B6). `_tjek_partner_loft` gælder uændret.
+
+**Prøver** (`nye_familie`): `kendt_og_ny`, `begge_nye`, `par_findes`, `par_gennem_dublet`, `enlig_familie`, `nummer_taget`, `kendte_raekker_uroert`.
+
+### 5. Trinnet `nyt_barn` (mellem)
+
+**Bygger:** `private.tillaeg_trin_nyt_barn` skriver medlemsrækken med rollen `barn` og, efter B7, slægt og linje. Serveren regner selv og sammenligner med kortet. **Kernens krav 9** opfyldes her: alle familiens
+øvrige børn skal stå i `p_maal.personer`, så et navnløst barn, som en redaktør imens har givet navn, ikke bliver oprettet igen.
+
+**Afviser:** `TILLAEG_BARN_FAMILIE` (andre forældre end kortets, eller en kendt familie er uden for målet), `TILLAEG_BARN_SOESKENDE` (krav 9), `TILLAEG_BARN_SLAEGT`.
+
+**Prøver** (`nye_barn`): `kendt_familie`, `ny_familie`, `forkert_aegteskab` (faderen har to, kortet siger det andet), `soeskende_uden_for_maal`, `soeskende_faar_navn_imens`, `slaegt_gennem_far`,
+`gennem_mor_uden_slaegt`, `far_uden_slaegt`, `far_med_to_linjer`, `far_ny_i_samme_liste`.
+
+### 6. Oplysninger på de nye, og afslutningen (stor)
+
+**Bygger:** `faktum` og `vielse` tager `person_id: null` og `family_id: null`. Id'et slås op af forslagets **egen** persona, aldrig af payloaden, og `null` for en kendt afvises.
+»Egen« nedenfor er en person eller familie, som denne import har indsat i denne kørsel, og som har et kort. Kernen afviser den i dag disse steder; undtagelsen gælder kun egne rækker:
+
+| Sted i dag | Afviser fordi | Undtagelse |
+|---|---|---|
+| `tillaeg_person_ok`: `TILLAEG_PERSON_UKENDT` | personen er kladde | egen må være kladde |
+| `tillaeg_person_ok`: `TILLAEG_UDEN_FOR_MAAL` | id'et kan ikke stå i målet | egen kræves ikke i målet |
+| `faktum`: `TILLAEG_TITEL_KORT` | en ny øverste titel kræver et kort med `person_id` | egen: ingen titel at fortrænge |
+| `faktum`: `TILLAEG_VISNING_AENDRET` | navn, fødsel, død og titel udfylder den tomme visning | **ingen**; pakken sætter altid `maa_aendre_visning` på de fire for en ny |
+| `vielse`: familien i målet, og prøven af begge parter | id'et findes ikke, når målet laves | egen familie fra kvitteringen; begge parter prøves som ovenfor |
+| `red_tillaeg_afslut`: faktums subjekt uden for målet | id'et er nyt | egen person og egen familie; sted og bopæl som før |
+| `red_tillaeg_afslut`: `UPDATE` på `person` uden for målet | trin 3, aktiveringen (`staged`) og visningen retter rækken | egen person |
+| `red_tillaeg_afslut`: påstandens faktum er ikke i målets fakta | samme grund som subjektet | faktum på egen person eller egen familie |
+| `red_tillaeg_afslut`: visningen af kendte forældre | `tillaeg_floruit_personer` kender kun vielser | partnerne i en familie, der har fået en egen medlemsrække |
+
+**Ingen** undtagelse: `tillaeg_person_kobling` (koblingen skrives kun af `ny_person`), tabellerne pr. trin (de står i `tillaeg_trin`; `tillaeg_daekning` kender også trinnene), og relationer og påstande på andet end fakta.
+
+`red_tillaeg_afslut` får desuden tre krav: hver egen person har `levende=true` og `privat=true` (`TILLAEG_NY_SYNLIG`); hver har et navn i visningen og mindst én egen medlemsrække (`TILLAEG_NY_UFAERDIG`);
+hver egen medlemsrække ligger i en familie med mindst én egen person, og antallet af egne personer, familier og bånd er kortenes (`TILLAEG_NY_DAEKNING`). Intet nyt låsetrin.
+
+**Prøver** (`nye_udgivelse`): `hele_vejen` (kendt far, ny mor, to nye børn, vielse, dødsdato på den ene, alt i én import); ét navngivet tilfælde pr. undtagelse, hvor samme skrivning på en **fremmed** person
+stadig afvises; `synlig_stopper` (en opdigtet fejl sætter `privat=false` før afslutningen: alt rulles tilbage); `fakta_paa_rette_person`; `null_for_kendt`; `ufaerdig`; `floruit_kendt_far`;
+`gaest_og_medlem` (0 rækker om de nye i tællingens 12 slags **og** i de tre læsere, tællingen ikke kalder: `public_slaegt_personer` med `slaegter_uden_linje`,
+`public_person_koordinater_for` kaldt med de nye id'er, og `public_haendelse_feed`).
+
+### 7. Fortrydelse og frist (mellem)
+
+**Bygger:** `tillaeg_fortryd_maal` tager familier med, hvor importen kun ejer en medlemsrække. Ved `fortryd` gemmer låsekaldet ikke visningen for egne personer; de er væk bagefter.
+`import_vindue_vurder` ser, **kun for et tillæg**, på egne personer og egne rækker og ikke på resten af en kendt familie.
+
+**Prøver** (`nye_fortryd`): `rundtur` (alle offentlige tabeller og visningsfelter er som før); `kilde_tilbage` (stamtavlens `relation-child-v1` er ugyldig efter udgivelsen og gælder igen efter
+fortrydelsen); `frist_foraeldres_vielse` (rettelse af den gamle vielse lukker **ikke** fristen); `frist_nyt_barn` (rettelse af barnet gør); `bygget_paa` (har nogen givet den nye et barn eller en kilde,
+stopper fortrydelsen og siger hvad); `genaabnet` (fortryd og udgiv igen giver én person).
+
+### 8. En redaktør lukker fristen for én import (lille)
+
+**Bygger:** `public.red_luk_import_vindue_nu(p_import_id uuid, p_import_key text) RETURNS jsonb` med samme låse i samme orden som `red_luk_import_vindue`, som forbliver uændret. Kun en **publiceret** import
+med åben frist; grunden gemmes som `redaktoer_valg`, og en lukket gives uændret tilbage. Kaldes fra terminalen: `apply_reimport.R --luk-frist <importnøgle>` viser importens navn, udgivelsesdag og antal
+oprettede personer med teksten »Importen kan derefter aldrig fortrydes. Fejl skal rettes person for person.« og kræver, at redaktøren skriver nøglen igen. Ingen anden kode kalder funktionen.
+
+**Prøver** (`frist_lukkes`): `forkert_noegle`; `ikke_publiceret`; `fortryd_bagefter` (`VINDUE_LUKKET`); `naeste_liste_slipper_ind`; `andre_importer_uroert`; `to_gange`; `kun_redaktoer`; `aldrig_automatisk` (ingen andre kald i koden).
+
+### 9. »Slet helt« finder de nye (mellem)
+
+**Bygger:** sletningens opslag (`tillaeg_kortkobling`, `bogtekst_personaer`) finder en ny person gennem identiteten, for kortets `person_id` er tomt.
+
+**Prøver** (`nye_slet`): `slet_ny_helt` (profil og bogtekst er væk, og fortrydelsen er lukket); `slet_kendt_med_ny_familie`; `slet_efter_fortrydelse` (teksten kan stadig findes og dækkes).
+
+### 10. Fra listen til arket (stor; først når målingen i opgave 2 er bestået)
+
+**Filer:** `presens_kendte.sql`, `presens_forslag.py`, `presens_tillaeg.py`, `presens_kernark.py` og deres prøver.
+
+- `presens_kendte.sql` slår også op i tidligere præsenslisters poster og personaer; ellers bliver liste 1's nye barn »nyt« igen i liste 2.
+- Nye personer skal med i listens **første** forslagskørsel: en post får kun forslag én gang. En ægtefælle uden egen post har allerede en persona (`…/v1`).
+- `presens_tillaeg.py` får svarene i B4 og B8 og familienøgler efter den nye person (i dag `…/f`, som `tillaeg_element_led` afviser).
+- `presens_kernark.py` skriver kortet fra opgave 1 med bogens ord ved siden af databasens personer. Arket har egne lister over: nye personer; kandidater med svar; `kun_dato`; ikke oprettede (B8);
+  døde (N7 og B1); familier, der lukkes for gæster, og kilder, der falder væk (N6).
+
+**Prøver:** `test_kendt_fra_tidligere_liste`, `test_ny_til_ark`, `test_kandidat_uden_svar_er_kort`, `test_kun_dato_vises`, `test_kun_oplysning_mellem_kendte`, `test_familienoegle_har_gyldig_form`,
+`test_note_foraelder_oprettes_ikke`, `test_adoptivbarn_oprettes_ikke`, `test_doed_kommer_paa_listen`, `test_ark_uden_svar_kan_ikke_godkendes`.
+
+### 11. Pakken og tællingen (mellem)
+
+**Filer:** `build_import_manifest.py`, `tillaeg_pakke.py`, `apply_tillaeg.R`, `tillaeg_taelling.sql`, `import-kontrol/tillaeg-noegler.json`.
+
+- Arkets form tager `nye`, og `null` som id kun for en, der står i `nye`.
+- **To slags tal, holdt adskilt.** Væksten fra oplysninger og vielser **regnes** af arket som i dag. Virkningen af de nye bånd (en kendt familie lukkes med sine kilder og billeder; en synlig død får en medlemsrække
+  mere) **måles** i en prøvekørsel. Det er en undtagelse, kun for de nye bånd, fra kernens regel om, at `forventet_vaekst` aldrig regnes af målingen. Prøvekørslen (`--maal-virkning`, kun med `--lokal-kopi`) rulles altid tilbage. Arket bærer de målte tal, familie for familie; fortrydelsens måles på samme måde efter udgivelsen på kopien.
+- **Det er ikke en cirkel**, fordi målingen kun må indeholde det, kortene forklarer: et fald i en kendt familie, der får et nyt medlem, eller én medlemsrække i en ny familie med en synlig død. Alt andet stopper
+  (`TILLAEG_VIRKNING_UFORKLARET`). **De nyes egen vækst er fast 0** og hentes aldrig fra målingen; den prøves for sig med de nyes id'er før gemning. Et menneske ser tallene, før arket godkendes, de er med i
+  arkets sum, og kørslen i prod skal ramme dem præcist. De ændrer ikke, hvad der skrives; det færdige ark prøvekøres derfor én gang til.
+
+**Prøver** (`test_tillaeg_pakke.py`, `test-tillaeg-program.sh`): `test_null_kun_for_ny`, `test_raekkefoelge`, `test_virkning_familie_lukkes`, `test_virkning_uforklaret_stopper` (en ekstra synlig række fra en opdigtet fejl kan
+ikke måles ind), `test_ny_synlig_stopper_trods_maaling`, `test_fortryd_aabner_familien_igen`; i programmet: et ændret tal i arket ruller tilbage, og `--maal-virkning` uden `--lokal-kopi` afvises.
+
+### 12. Hele vejen, opgradering og prod (mellem)
+
+**Bygger:** `test-tillaeg-ende-til-ende.sh` får en opdigtet slægt med to lister: liste 1 opretter en ægtefælle og to børn; liste 2 opdaterer dem og opretter et til.
+`test-tillaeg-kerne-upgrade.sh` kører blokken to gange oven på prods SQL. Prod-værktøjet er `tools/tillaeg-kerne-ddl/koer-blok.zsh`; en fortryd-fil lægger kernens gamle kroppe tilbage og afviser, når et tillæg
+har oprettet en person. Derefter runbook, `status.md`, `teknisk-maalarkitektur.md`, og beslutningerne i `docs/decisions.md` mærkes som bygget.
+
+**Prøver:** `to_lister`, i denne orden: liste 2 afvises (`TILLAEG_PERSON_I_ANDEN_IMPORT`); en redaktør lukker fristen for liste 1; liste 2 udgives; liste 2 fortrydes; liste 1 afvises med `VINDUE_LUKKET`.
+`liste1_alene` (liste 1 kan fortrydes, så længe fristen er åben). `liste2_foer_liste1_udgivet` (stopper som dublet, når liste 1 er udgivet imellem). `upgrade_to_gange`, `fortryd_ddl`.
+`redaktoer_foerst` (har en redaktør gemt samme barn, stopper importen). Det modsatte lover vi ikke: kom importen først, kan redaktøren bagefter oprette barnet igen, for `red_opret_person` og
+`red_tilfoej_barn` søger ikke efter dubletter. Sådan er det for alle personer i dag.
+
+## Hvad rammer prod?
+
+- **DDL:** én blok, kun funktioner, efter `tillaeg-kerne`. Ingen data røres. Generalprøve på frisk kopi, sikkerhedskopi og »én ændring ad gangen« som ellers.
+- **Data:** intet før den første liste med nye personer, som kræver sit eget ja. Reventlows 114 personer findes alle, så deres seks lister kan importeres **før** denne plan er bygget.
+- **Apper:** ingen ændring. mobil: ikke relevant, fordi de nye personer kun ses af redaktionen.
+
+## De fem fejl, der mest sandsynligt sker
+
+| Fejl | Fanges af |
+|---|---|
+| En ny får tabellens standard (`levende` og `privat` falsk), eller en senere sætning nulstiller den, så en nulevende kan ses | `foedt_levende_privat`, `synlig_stopper`, `gaest_og_medlem`; i drift `TILLAEG_NY_SYNLIG` og den faste 0 |
+| Et `null`-id slås forkert op, og en nulevendes fødselsdag lander på en synlig død | `fakta_paa_rette_person`, `null_for_kendt`; den regnede vækst, som ikke måles |
+| Personen findes i forvejen: under et andet navn, uden navn, som skjult eller fra forrige liste | `nye_dublet`, `soeskende_faar_navn_imens`, `test_kendt_fra_tidligere_liste`; ved `kun_dato` kun et menneske |
+| Barnet lægges i faderens forkerte ægteskab | `forkert_aegteskab`, `enlig_familie`; ellers kun et menneske, så kortet viser begge ægteskaber |
+| En undtagelse i afslutningen rammer mere end egne rækker | prøven pr. undtagelse i opgave 6 og `kendte_uaendret` |
+
+## Ikke efterprøvet
+
+- Intet er kørt; ingen database er brugt. Alt om koden er læst.
+- Fire ting, som koden tyder på, og `hele_vejen` og `genaabnet` skal vise: vielsens binding gælder på en familie, importen selv har lavet; kernens kontrolsum tåler en ny medlemsrække i en kendt familie; aktiveringen tager personer uden biografi, placering og
+  `person_external_id`; en genåbnet import kan koble samme persona igen.
+- Om grænsen på ét fremmed træf for hver fem personer holder. Tallet er valgt, ikke målt; målingen i opgave 2 afgør det.
+- Hvor mange af de 41 børn i specens afsnit 8, der har en forælder kun i en note og derfor ikke oprettes (B8). Tælles, når opgave 10 begynder.

@@ -156,12 +156,11 @@ begge dele undervejs, ville gæster se halve resultater. Derfor deles skrivninge
 
 **N1. Er personen ny?** En dublet er den dyreste fejl. »Ny« kræver, at ingen passer, hverken i **hele** databasen, også skjulte personer, kladder og andre slægter, eller blandt listens
 andre nye personer (samme person kan have sin egen post og være nævnt som ægtefælle i en anden). Der prøves på fødselsdato, på navn hos samme forælder og på ægtefælle til samme
-person. Et træf bliver et kort, også når fødselsdatoerne er forskellige: en trykfejl på én dag må ikke give en dublet. Mangler fødselsdatoen, prøves også navnet alene. Prøven gentages ved skrivningen. En fejl nævner kun postnøglen.
+person. Samme fødselsdato alene, uden fælles navneled, forælder eller slægt, vises i arket, men er ikke et kort (rettet 2026-12-28). Ethvert andet træf bliver et kort, også når fødselsdatoerne er forskellige: en trykfejl på én dag må ikke give en dublet. Mangler fødselsdatoen, prøves også navnet alene. Prøven gentages ved skrivningen. En fejl nævner kun postnøglen.
 
-**N2. Levende er udgangspunktet.** En ny person oprettes som levende og privat, medmindre **listen selv viser en død** (dødstegn eller dødsdato). Det gælder børn, ægtefæller og
-forældre og kræver ikke et kort pr. person. Det er tillæggets egen regel. Bardenfleths dødsregel (D1) kan ikke bruges: den regner også en person født før en grænse for død, og så ville en
-105-årig, som listen fører som levende, blive synlig. `kan_leve` (D2) er et svar pr. person og gælder ikke ægtefæller. Skrivningen af levende og privat genbruges.
-Står personen i to poster, og kun den ene har et dødstegn, er det et kort. Ellers kunne én fejl i bogen gøre en nulevende synlig.
+**N2. Alle nye oprettes som levende og private**, også når listen viser en død (rettet 2026-12-28; før gjaldt det ikke de døde). Dødsdatoen skrives som en oplysning, og personen kommer på arkets
+liste til redaktøren, som i N7. Så kan én fejl i bogen eller læsningen ikke gøre en nulevende synlig, og ingen dødsregel er nødvendig: Bardenfleths D1 ville gøre en 105-årig, som listen fører som levende,
+synlig. Skrivningen af levende og privat genbruges.
 
 **N3. Ingen løse personer.** En ny person skal have et bånd til en, vi har, direkte eller gennem en anden ny person i samme liste. Ellers er det et kort: redaktøren peger på
 familien, eller posten sættes på listen over ikke oprettede.
@@ -178,7 +177,7 @@ familien, eller posten sættes på listen over ikke oprettede.
 
 - Barnet får listens slægt og farens linje, når barnet har sin egen post, og faren hører til slægten (`agnatic`). Går båndet gennem moren, er det et kort. Barnet får intet nummer i
   slægten, for listen har ingen numre, der svarer til stamtavlens.
-- Adoptivbørn, plejebørn og stedbørn får deres egen rolle, når bogen siger det, og aldrig rollen »barn«. Kun adoptivbørn kan få slægten, og da som `adopted`.
+- Adoptiv-, pleje- og stedbørn hører ikke til slægten (projektejeren 12/12) og får aldrig rollen »barn«. I første udgave er de kort og oprettes ikke (rettet 2026-12-28).
 
 **N5. Ny ægtefælle.** Personen oprettes, og én ny familie får begge parter og vielsens oplysninger. Ægtefællen får ingen slægt.
 
@@ -316,13 +315,14 @@ Listerne er lagt oven på 1939 én ad gangen, i det lokale værktøj og ikke i d
 - Tællingen som gæst og medlem passer med arket, og for nulevende er den 0.
 - Før udgivelsen er alt, gæster og medlemmer ser, uændret. Efter en fejl midt i udgivelsen er det også uændret.
 - En opdigtet slægt med en gammel stamtavle og tre lister prøver oprettelsen: barn af kendte, barn af en ny, ægtefælle til en kendt og til en ny, barn af en forælder med to
-  ægteskaber, et barn i et nyt ægteskab, en person uden bånd, en mulig dublet, et adoptivbarn og en person, der oprettes i liste 1, opdateres i liste 2 og dør i liste 3. Ingen person findes to gange.
+  ægteskaber, et barn i et nyt ægteskab, en person uden bånd, en mulig dublet, et adoptivbarn (kort, oprettes ikke) og en person, der oprettes i liste 1, opdateres i liste 2 og dør i liste 3. Ingen person findes to gange.
 - Tallene i tabellen i afsnit 8 er facit for planlæggeren, når den køres med 1939 som eneste stamtavle. Det sker lokalt og skriver ikke i databasen.
 - Hver familie, der lukkes for gæster eller mister sin kilde på børneflokken, og hver ny tom familie hos en afdød stod i arket.
 - En person født for mere end 105 år siden, som listen fører som levende, oprettes som levende og privat.
 - En redaktørs rettelse af forældrenes vielse lukker ikke fortrydelsen af et tillæg, der kun føjede et barn til familien.
 - Fortrydelse på kopien giver databasen tilbage: samme indholds-hash før og efter, bortset fra log og kildeposter.
-- To lister efter hinanden kan fortrydes i omvendt rækkefølge, og den forkerte rækkefølge afvises. En redaktørs valg stopper fortrydelsen med en forklaring.
+- Opdaterer liste 2 personer, som liste 1 oprettede, venter den, til fristen for liste 1 er lukket. Derefter kan liste 2 fortrydes, og liste 1 afvises med `VINDUE_LUKKET`. Så længe fristen er åben, kan
+  liste 1 fortrydes. En redaktørs valg stopper fortrydelsen med en forklaring.
 - En opdigtet nulevende kan slettes, og den ordrette tekst fra listen findes bagefter ingen steder i databasen.
 - En opdigtet liste med en levende, en privat, en afdød, en kladde og en `samme_som`-gruppe giver de rigtige afvisninger.
 - 7b's tests og testvektorer er uændrede.
@@ -358,4 +358,4 @@ Læst i `schema.sql`. Rækkerne om udgivelse og aktivering er også kørt i en e
 ## 11. Forslag til linje i `docs/decisions.md`, når punkterne i afsnit 10 er afgjort
 
 »Et tillæg skriver kun nye rækker, ændrer ingen konklusioner og rører aldrig »levende« på en person, vi har. Alt, der kan ses, udgives i én transaktion efter et godkendt ark.
-Nye personer oprettes som levende og private, medmindre bogen viser en død. (Dertil projektejerens valg mellem A, B og C om den ordrette post.)«
+Nye personer oprettes altid som levende og private. (Dertil projektejerens valg mellem A, B og C om den ordrette post.)«

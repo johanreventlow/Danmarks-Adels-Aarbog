@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: nye børn og ægtefæller i et tillæg (planen `2026-12-28-tillaeg-nye-personer.md`, #883; ikke bygget endnu, 2026-12-28)
+
+- **Alle nye oprettes som levende og private**, også når listen viser en død. Dødsdatoen skrives som en oplysning, og en redaktør gør personen synlig. Prisen er to klik pr. død; til gengæld kan et fejllæst
+  dødstegn ikke gøre en nulevende synlig.
+- **Båndet til forældrene er en medlemsrække, ikke en kildebunden påstand.** Bogen vises derfor ikke som kilde på båndet. En påstand kan lægges oven på senere.
+- **Adoptiv-, pleje- og stedbørn hører ikke til slægten** (projektejeren 12/12). Første udgave opretter dem ikke; de står på arkets liste til redaktøren.
+- **En redaktør kan lukke fortrydelsesfristen for én navngiven import**, så næste liste kan opdatere de personer, den oprettede. Den import kan derefter aldrig fortrydes. Det sker aldrig automatisk.
+  Fravalgt: at lade næste liste skrive, mens fristen er åben; så kunne den første ikke fortrydes uden at tage den næste med.
+
 ## BESLUTTET: »Ingen post i …« under Familie, når den valgte udgave ikke har barnet (projektejeren, 2026-12-28)
 
 - **Familien vises fortsat samlet fra alle udgaver**, men vælger læseren en udgave, der ikke har en post om et barn, står der »Ingen post i DAA 1939« ved barnet, eller én
