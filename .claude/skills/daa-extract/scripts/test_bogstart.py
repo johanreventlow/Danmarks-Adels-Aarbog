@@ -3,7 +3,9 @@ opdigtet.  Hele forløbet på en rigtig base er tests/sql/test-ny-udgave-bogstar
 import json
 import os
 import re
+import shutil
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -777,3 +779,26 @@ def test_identitetstrinnet_faar_aegtefaellens_navn_naar_det_kommer_igen(verden, 
     assert (foer, res["stoppet_ved"], res["trin"][-1]["navn"]) == ("identitetsregel", *["identitetsregel-aegtefaelle"] * 2)
     assert (bi.gruppe(foer), bi.gruppe(res["stoppet_ved"])) == ("personer", "aegtefaeller")
     assert b.nyeste_koersel().name == "k10" and {(b.k2 / "rygrad" / n / "05-identitetsregel-aegtefaelle.json").read_text() for n in ("k10", "k10-proeve")} == {"ny"}
+
+
+def test_en_begyndt_import_kan_faa_nye_svar_men_ikke_andre_kilder(verden, monkeypatch, tmp_path, capsys):
+    """En rettelse i koden kræver en ny prøve, og dens ark bærer den nye kopis navn.  Alt det, de skrevne trin har læst, skal være det samme."""
+    ny, opsaetning = tmp_path / "ny", tmp_path / "opsaetning.json"
+    shutil.copytree(verden.kilder, ny)
+    (ny / "kort/ark-01/ark.json").write_text('{"kilde": "en ny kopi"}')
+    opsaetning.write_text("{}")
+    stier = lambda: {f.relative_to(ny).as_posix(): f for f in ny.rglob("*") if f.is_file() and f.name not in (bi.SALT, bi.KAN_LEVE)}  # noqa: E731
+    monkeypatch.setattr(bs, "Proeve", lambda *_a: types.SimpleNamespace(bog=ims.laes(verden.bogfil), hjem=ny, kildestier=stier))
+    klargoer = lambda: verden.koer("klargoer", "--opsaetning", str(opsaetning), "--kopi", "x")  # noqa: E731
+    facit = lambda: verden.facit(filer=bi.fil_summer("salt", stier()))  # noqa: E731
+    rod, ark = verden.kilder.parent, verden.kilder / "kort/ark-01/ark.json"
+    ims.skriv_json(rod / "faerdige-trin.json", ["opret"])
+    facit()
+    assert klargoer() == 0 and "ny kopi" in ark.read_text()
+    (ny / "verificeret").write_text("En anden opdigtet tekst.")
+    facit()
+    assert klargoer() == 1 and "kun svarene" in capsys.readouterr().err and (verden.kilder / "verificeret").read_text() == "Opdigtet tekst."
+    (ny / "verificeret").write_text("Opdigtet tekst.")
+    facit()
+    ims.skriv_json(rod / "svarpakke.json", {})
+    assert klargoer() == 1 and "nået til kandidater" in capsys.readouterr().err
