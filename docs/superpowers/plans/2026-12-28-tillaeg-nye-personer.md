@@ -319,7 +319,8 @@ og tillægget kan fortrydes, hvis sletningen ikke selv har lukket fortrydelsen);
   sidste renser kortene; det første afviser en person på et kort (`PERSON_SLET_SPAERRET: import`). Der findes ingen almindelig sletning af en familie alene.
 - `PURGE_REST: L1b-disposition` er en egen kontrol i »Slet helt«. Den almindelige kontrol bagefter ser kun rækker, der skulle slettes, ikke dem, der skulle nulstilles.
 - To samtidige sletninger kan ikke vente på hinandens kort, og en godkendelse kan ikke skrive et id, mens personen slettes: låsekaldet før udgivelsen holder `daa-fortryd-slet` alene og kræver, at alle på
-  kortet findes.
+  kortet findes. `samtidig_med_udgivelse` prøver det med to forbindelser: sletningen kommer ikke til, mens kortet skrives, og bagefter gælder den gamle forhåndsvisning ikke
+  (`PURGE_PREVIEW_AENDRET`).
 
 **Hvad der bliver tilbage efter »Slet helt« af en ny** (prøven søger i hver tabel i `public` og `private`, også nye):
 
@@ -337,7 +338,7 @@ rettes eller slettes én for én. Var importen fortrudt i forvejen, findes perso
 **En senere liste med samme navn foreslår personen som ny igen**, for sletningen gemmer intet, der kan genkende vedkommende. Det er meningen; et menneske skal sige nej på arket (opgave 10).
 At en **kendt** fjernes fra et kort, ændrer hverken frist, fortrydelse eller genafspilning. Har den kendte selv tekst i listen, lukker dækningen af den fristen, som i kernen.
 
-**Tid** (kopi med 20.000 almindelige kort): uden nye kort er forhåndsvisning, svar og antal rækker bagefter ens for alle 31 personer i prøvebasen, og opslaget koster 2 ms. Med 1.000 nye kort koster det
+**Tid** (kopi med 20.000 almindelige kort): uden nye kort er forhåndsvisning, svar og antal rækker bagefter ens for alle 31 personer i prøvebasen, men opslaget læser alle kort og koster ca. 2 ms (blokken må kun have funktioner, så der er intet indeks). Med 1.000 nye kort koster det
 ca. 25 ms, og en person, der står på alle 1.000, vises på 0,2 s og slettes på 0,3 s.
 
 ### 10. Fra listen til arket (stor; først når målingen i opgave 2 er bestået)
