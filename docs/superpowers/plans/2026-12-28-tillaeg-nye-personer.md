@@ -309,6 +309,37 @@ Det passer ikke længere: slettes en kendt far helt, står hans id stadig på ba
 inde i et nyt kort); `gammelt_familie_id` (en familie slettet før tælles og fjernes uden fejl); `tomt_id_stopper_intet` (efter hver af de tre `…_paa_kort`-sletninger: genafspilning giver samme svar, fristen er uændret,
 og tillægget kan fortrydes, hvis sletningen ikke selv har lukket fortrydelsen); `intet_id_tilbage` (id'et findes ikke i noget korts `vaerdi`).
 
+**Rettet under bygningen:**
+- `vaerdi` er taget helt ud af `person_purge_undtagelser` og står i `person_purge_inventar` ved siden af `person_id` (en kolonne kan ikke stå begge steder). `slaegt_id` og `lineage_id` på kortet bliver
+  stående; de peger på en slægt og en linje. De andre slags kort har ingen lokale id'er i `vaerdi`.
+- En ny person bliver i forvejen fundet gennem sin identitet, så længe den gælder. Det nye i `tillaeg_kortkobling` og `bogtekst_personaer` er tilfældet, hvor identiteten siden er **afvist eller flyttet**:
+  importens egen hændelse siger, hvem kortet oprettede, og posten står på kontrollisten (`rettet_uden_binding`), som for en kendt.
+- Mærket `"slettet": true` står på forælderen, ægtefællen eller `foraeldre`, hvor id'et stod. I `enlige` bliver id'et `null`. Dækkes kortet bagefter, bliver mærket `null`; feltet kan stadig kendes.
+- En person eller familie kan kun slettes fire steder: `red_slet_person`, »Slet helt«, en imports fortrydelse og et fortrudt ændringssæt (`_version_delete_row`). Det sidste manglede her i planen. De tre
+  sidste renser kortene; det første afviser en person på et kort (`PERSON_SLET_SPAERRET: import`). Der findes ingen almindelig sletning af en familie alene.
+- `PURGE_REST: L1b-disposition` er en egen kontrol i »Slet helt«. Den almindelige kontrol bagefter ser kun rækker, der skulle slettes, ikke dem, der skulle nulstilles.
+- To samtidige sletninger kan ikke vente på hinandens kort, og en godkendelse kan ikke skrive et id, mens personen slettes: låsekaldet før udgivelsen holder `daa-fortryd-slet` alene og kræver, at alle på
+  kortet findes.
+
+**Hvad der bliver tilbage efter »Slet helt« af en ny** (prøven søger i hver tabel i `public` og `private`, også nye):
+
+| Hvad | Hvor | Hvorfor |
+|---|---|---|
+| navn, datoer, bogens ord | ingen steder | dækket eller slettet |
+| navnet i **en andens** post | kontrollisten i »Slet helt« | redaktøren vælger stedet eller svarer, at det bliver; linjen forsvinder kun ved en af delene |
+| det bare id | `creation_import_write.pk` | importens skriveliste, kun id'er; ingen klient kan læse den |
+| det bare id | `reimport_event.payload` | trinnets kvittering, kun id'er; en genafspilning svarer med den |
+
+For en kendt på et kort står id'et også i det godkendte ark (`reimport_authorization.authorized_elements`), som bevares ordret (se ovenfor).
+
+**Når en ny slettes helt, mens fristen er åben:** fristen lukker med det samme (`bogtekst_daekket`) og kan ikke åbnes igen, så **hele** importen kan ikke længere fortrydes. De andre nye mister intet; de
+rettes eller slettes én for én. Var importen fortrudt i forvejen, findes personen ikke: teksten findes under »poster uden profil« og dækkes dér, også i fortrydelsens kopi.
+**En senere liste med samme navn foreslår personen som ny igen**, for sletningen gemmer intet, der kan genkende vedkommende. Det er meningen; et menneske skal sige nej på arket (opgave 10).
+At en **kendt** fjernes fra et kort, ændrer hverken frist, fortrydelse eller genafspilning. Har den kendte selv tekst i listen, lukker dækningen af den fristen, som i kernen.
+
+**Tid** (kopi med 20.000 almindelige kort): uden nye kort er forhåndsvisning, svar og antal rækker bagefter ens for alle 31 personer i prøvebasen, og opslaget koster 2 ms. Med 1.000 nye kort koster det
+ca. 25 ms, og en person, der står på alle 1.000, vises på 0,2 s og slettes på 0,3 s.
+
 ### 10. Fra listen til arket (stor; først når målingen i opgave 2 er bestået)
 
 **Filer:** `presens_kendte.sql`, `presens_forslag.py`, `presens_tillaeg.py`, `presens_kernark.py` og deres prøver.
@@ -322,6 +353,7 @@ og tillægget kan fortrydes, hvis sletningen ikke selv har lukket fortrydelsen);
 - Arket siger, når et barn oprettes uden slægt, og hvorfor: det går gennem moren, en forælders køn er ukendt, faderen står i flere slægter, eller slægten står kun på en dublet af ham.
 - **Arket viser hver vielses dato og ægtefællens navn på samme linje.** Har en ny to ægteskaber, kan serveren ikke se, om beviserne er byttet om: datoerne lander så på den forkerte ægtefælle, uden at
   noget stopper (genskabt i kontrollen af opgave 6). Kun et menneske med begge dele foran sig kan se det.
+- Er en person slettet helt efter en tidligere liste, kommer vedkommende igen som ny. Basen kan ikke vide det, så arket skal sige det generelt, og redaktøren skal kunne svare »opret ikke« (B8).
 - Det er arket alene, der holder adoptiv-, pleje- og stedbørn ude (serveren kan ikke se det), så det har sine egne prøver.
 
 **Prøver:** `test_kendt_fra_tidligere_liste`, `test_ny_til_ark`, `test_kandidat_uden_svar_er_kort`, `test_kun_dato_vises`, `test_kun_oplysning_mellem_kendte`, `test_familienoegle_har_gyldig_form`,
@@ -347,7 +379,8 @@ blive rød, når de to beviser byttes.
 ### 12. Hele vejen, opgradering og prod (mellem)
 
 **Bygger:** `test-tillaeg-ende-til-ende.sh` får en opdigtet slægt med to lister: liste 1 opretter en ægtefælle og to børn; liste 2 opdaterer dem og opretter et til.
-`test-tillaeg-kerne-upgrade.sh` kører blokken to gange oven på prods SQL. Prod-værktøjet er `tools/tillaeg-kerne-ddl/koer-blok.zsh`; en fortryd-fil lægger kernens gamle kroppe tilbage og afviser, når et tillæg
+`test-tillaeg-kerne-upgrade.sh` kører blokken to gange oven på prods SQL. Prod-værktøjet er `tools/tillaeg-kerne-ddl/koer-blok.zsh`; en fortryd-fil lægger kernens gamle kroppe tilbage (også de ti
+sletningsfunktioner fra opgave 9, hvoraf `person_slet_spaerring`, `person_purge_inventar`, `_version_delete_row` og `red_slet_person_helt` er ældre end kernen) og afviser, når et tillæg
 har oprettet en person. Derefter runbook, `status.md`, `teknisk-maalarkitektur.md`, og beslutningerne i `docs/decisions.md` mærkes som bygget.
 
 **Prøver:** `to_lister`, i denne orden: liste 2 afvises (`TILLAEG_PERSON_I_ANDEN_IMPORT`); en redaktør lukker fristen for liste 1; liste 2 udgives; liste 2 fortrydes; liste 1 afvises med `VINDUE_LUKKET`.
