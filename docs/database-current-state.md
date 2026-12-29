@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118, og dem fra 2026-12-28 efter §130. Seneste ændring: [§132](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118, dem fra 2026-12-28 efter §130, og dem fra 2026-12-30 efter §133. Seneste ændring: [§133](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -12,20 +12,20 @@
 
 | Område | I prod |
 |---|---|
-| Personer | 2.513, heraf 137 fra importen af Walstorp, Muggele og Revenfeld (7b) og 150 fra Bardenfleth (målt 2026-12-28) |
-| En gæst ser | 2.008 personer, ingen levende (målt 2026-12-28). Resten er skjult for gæster |
-| Slægter og linjer | 5 slægter: Reventlow (`active`) og Walstorp, Muggele, Revenfeld og Bardenfleth (`historical`). Linjer med kode: Reventlow 6, Walstorp 2, Muggele 1, Revenfeld 1, Bardenfleth 3; hver slægt har desuden 1 rodrække (målt 2026-12-28) |
-| Kilder | 6: DAA 2018-20 (`source` 1), DAA 1939 (`source` 3), DAA 1948 (`source` 7) og tre uden bogposter (4-6). 1.383 bogposter i alt (målt 2026-12-28) |
-| Evidens | 9.603 fakta, 12.851 påstande, 11.993 konklusioner, 11.823 kildehenvisninger (målt 2026-12-28) |
-| Relationer | 2.839, heraf 820 `samme_som` (målt 2026-12-28) og 798 fra person til gods (målt 2026-12-24) |
-| Familier | 927 familier, 3.189 medlemskaber (målt 2026-12-28) |
-| Tekster | 1.478 narrativer (målt 2026-12-28), 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier (bindinger, hændelser og historier målt 2026-12-24) |
+| Personer | 4.645, heraf 137 fra importen af Walstorp, Muggele og Revenfeld (7b), 150 fra Bardenfleth og 2.132 fra Ahlefeldt (målt 2026-12-30) |
+| En gæst ser | 4.081 personer, ingen levende (målt 2026-12-30). Resten er skjult for gæster |
+| Slægter og linjer | 6 slægter: Reventlow (`active`) og Walstorp, Muggele, Revenfeld, Bardenfleth og Ahlefeldt (`historical`). Linjer med kode: Reventlow 6, Walstorp 2, Muggele 1, Revenfeld 1, Bardenfleth 3, Ahlefeldt 15; hver slægt har desuden 1 rodrække (målt 2026-12-30) |
+| Kilder | 7: DAA 2018-20 (`source` 1), DAA 1939 (`source` 3), DAA 1948 (`source` 7), DAA 1929 (`source` 8) og tre uden bogposter (4-6). 2.764 bogposter i alt (målt 2026-12-30) |
+| Evidens | 13.433 fakta, 16.695 påstande, 15.837 konklusioner, 15.667 kildehenvisninger (målt 2026-12-30) |
+| Relationer | 2.856, heraf 834 `samme_som` (målt 2026-12-30) og 798 fra person til gods (målt 2026-12-24) |
+| Familier | 1.722 familier, 6.100 medlemskaber (målt 2026-12-30) |
+| Tekster | 2.858 narrativer (målt 2026-12-30), 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier (bindinger, hændelser og historier målt 2026-12-24) |
 | Steder og godser | 924 steder, 450 godser |
 | Medier | 217, alle `klar`; bucketen `media` er privat |
-| Ændringslog | 7.367 ændringssæt, 33.180 ændringshændelser (målt 2026-12-28) |
-| Import af nye slægter | 2 importer: 7b, udgivet 2026-12-26 (§116), kan skjules, men ikke fortrydes. Bardenfleth, udgivet 2026-12-28 (§130), kan skjules og i 14 dage fortrydes, hvis ingen har rettet i personerne |
+| Ændringslog | 10.252 ændringssæt, 34.744 ændringshændelser (målt 2026-12-30) |
+| Import af nye slægter | 3 importer: 7b, udgivet 2026-12-26 (§116), kan skjules, men ikke fortrydes. Bardenfleth, udgivet 2026-12-28 (§130), og Ahlefeldt, udgivet 2026-12-30 (§133), kan skjules og i 14 dage fortrydes, hvis ingen har rettet i personerne |
 | Narrativkontrakt | version 2 |
-| Base | PostgreSQL 17.6, 152 MB, Supabase, EU |
+| Base | PostgreSQL 17.6, 415 MB (målt 2026-12-30; den gratis plans grænse er 500 MB), Supabase, EU |
 
 ## Adgang
 

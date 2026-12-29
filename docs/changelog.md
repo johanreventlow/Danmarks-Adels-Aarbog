@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-30 — Slægten Ahlefeldt er på siden (DAA 1929)
+
+Ahlefeldt er den sjette slægt på siden og den største hidtil: 2.132 personer, 796 familier, 15 linjer og 1.321 biografier. Personer, der kan leve i dag, er skjult.
+En del dødsdatoer, og alle embeder, ordener og godser, kan foreløbig kun læses i biografierne. Se [§133](database-historik.md).
+
 ## 2026-12-28 — Familien siger, når den valgte udgave ikke har en post om et barn
 
 Vælger man en udgave på en persons side, står der nu »Ingen post i DAA 1939« ved de børn, udgaven ikke har en post om. Familien vises stadig samlet fra alle
