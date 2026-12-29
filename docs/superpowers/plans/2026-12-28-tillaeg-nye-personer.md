@@ -379,9 +379,14 @@ ca. 25 ms, og en person, der står på alle 1.000, vises på 0,2 s og slettes p�
 - Arkets form tager `nye`, og `null` som id kun for en, der står i `nye`.
 - **To slags tal, holdt adskilt.** Væksten fra oplysninger og vielser **regnes** af arket som i dag. Virkningen af de nye bånd (en kendt familie lukkes med sine kilder og billeder; en synlig død får en medlemsrække
   mere) **måles** i en prøvekørsel. Det er en undtagelse, kun for de nye bånd, fra kernens regel om, at `forventet_vaekst` aldrig regnes af målingen. Prøvekørslen (`--maal-virkning`, kun med `--lokal-kopi`) rulles altid tilbage. Arket bærer de målte tal, familie for familie; fortrydelsens måles på samme måde efter udgivelsen på kopien.
-- **Det er ikke en cirkel**, fordi målingen kun må indeholde det, kortene forklarer: et fald i en kendt familie, der får et nyt medlem, eller én medlemsrække i en ny familie med en synlig død. Alt andet stopper
+- **Det er ikke en cirkel**, fordi målingen kun må indeholde det, kortene forklarer: et fald i en kendt familie, der får et nyt medlem, eller i en ny familie familien selv og den kendte partners række (medlemsrækken og de to samlede læseres
+  rækker om den). Alt andet stopper
   (`TILLAEG_VIRKNING_UFORKLARET`). **De nyes egen vækst er fast 0** og hentes aldrig fra målingen; den prøves for sig med de nyes id'er før gemning. Et menneske ser tallene, før arket godkendes, de er med i
   arkets sum, og kørslen i prod skal ramme dem præcist. De ændrer ikke, hvad der skrives; det færdige ark prøvekøres derfor én gang til.
+
+**Som bygget (opgave 11):** de nyes vækst prøves i `tillaeg_nye_synlige.sql`, før `red_tillaeg_afslut`. Fortrydelsens tal er udgivelsens spejlvendt, fordi fortrydelsen tæller uden de
+personer, importen selv har oprettet; ellers ville en død familie med et nyt barn tælle som nulevende. `--maal-virkning --fortryd` og `build_import_manifest.py --virkning <fil>` findes til tilfældet, hvor
+basen har ændret sig siden udgivelsen.
 
 **Prøver** (`test_tillaeg_pakke.py`, `test-tillaeg-program.sh`): `test_null_kun_for_ny`, `test_raekkefoelge`, `test_virkning_familie_lukkes`, `test_virkning_uforklaret_stopper` (en ekstra synlig række fra en opdigtet fejl kan
 ikke måles ind), `test_ny_synlig_stopper_trods_maaling`, `test_fortryd_aabner_familien_igen`; i programmet: et ændret tal i arket ruller tilbage, og `--maal-virkning` uden `--lokal-kopi` afvises;

@@ -31,6 +31,9 @@ SOCKET = VAERT.startswith("/")
 AKTOER = "11000000-0000-0000-0000-00000000ca03"
 NAVN = "Ottilia Opdigtsen"
 BASE = f"{PRAEFIKS}_p"
+# Navne og titler fra tillægget med nye personer.
+NYES_ORD = ("tjalfine|kvasthøj|snorrebald|pilfinger|vimmeline|grumbert|bjarkolf|mosegærde|tangmose|oldenvæld|skumringsfoged|fyrpasser|strandvang"
+            "|marts 1953|juli 1983|oktober 1986|februar 2019|august 1981|juni 2014|maj 2017|1953-03-17|1983-07-21|1986-10-09|2019-02-28|1981-08-23|2014-06-11|2017-05-05")
 E = os.environ | {"PGHOST": VAERT, "PGPORT": PORT}
 if E.get("TILLAEG_FEJLFORM"):   # serverens fejl i RPostgres 1.5.0's form, se filen
     E["R_PROFILE_USER"] = str(ROD / "tests/sql/import-kontrol/rpostgres-150.R")
@@ -65,7 +68,7 @@ class Proeve:
         (self.mappe / "maal.json").write_text(subprocess.run(["psql", "-X", "-At", "-d", BASE, "-f", str(S / "maal.sql")], env=E, capture_output=True, text=True, check=True).stdout)
         self.nr = 0
 
-    def pakke(self, formaal="udgiv", ret=None):
+    def pakke(self, formaal="udgiv", ret=None, virkning=None):
         """Pakkens sti. `ret` ændrer pakken og dens manifester, før de får deres summer igen."""
         self.nr += 1
         forslag = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-v", f"import_id={self.imp}", "-v", "maal=" + json.dumps(self.ark["maal"]),
@@ -73,7 +76,8 @@ class Proeve:
         (self.mappe / f"forslag-{self.nr}.json").write_text(forslag)
         ud = self.mappe / f"pakke-{self.nr}"
         r = subprocess.run([sys.executable, str(S / "build_import_manifest.py"), "--tillaeg", str(self.mappe / "ark.json"), "--forslag", str(self.mappe / f"forslag-{self.nr}.json"),
-                            "--ud-mappe", str(ud), *(["--fortryd"] if formaal == "fortryd" else [])], capture_output=True, text=True)
+                            "--ud-mappe", str(ud), *(["--fortryd"] if formaal == "fortryd" else []),
+                            *(["--virkning", str(virkning)] if virkning else [])], capture_output=True, text=True)
         kraev(r.returncode == 0, f"build_import_manifest.py: {r.stdout}{r.stderr}")
         sti = ud / "pakke.json"
         if ret:
@@ -108,7 +112,7 @@ class Proeve:
     def koer(self, sti, *flag, **valg):
         p = self.start(sti, *flag, **valg)
         ud = p.communicate(timeout=400)[0]
-        kraev(not re.search("ottilia|opdigtsen|penselpasser|1712", uden_id(ud), re.I), f"udskriften rummer navne eller bogens ord: {ud}")
+        kraev(not re.search("ottilia|opdigtsen|penselpasser|1712|" + NYES_ORD, uden_id(ud), re.I), f"udskriften rummer navne eller bogens ord: {ud}")
         kraev(not re.search(r"^(Error|Fejl|Warning|WARNING|NOTICE|Execution halted|Calls:)", ud, re.M), f"R eller serveren skriver selv: {ud}")
         return p.returncode, ud
 
@@ -643,6 +647,211 @@ def proeve_maalet():
         kraev(kode == 1 and "STOP KAEDE_LOKAL_KOPI_AFVIST" in ud, ud)
         print("  SPRUNGET: --lokal-kopi over en rigtig socket (serveren svarer over TCP)")
     kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+
+
+# --- nye personer (opgave 11) ------------------------------------------------------------------------------------------
+
+def _maal_virkning(p):
+    """Målingen, som projektejeren gør det: intet gemmes, og tallene skrives ind i arket."""
+    foer = aftryk()
+    kode, ud = p.koer(p.pakke(), "--maal-virkning")
+    svar = json_svar(ud)
+    kraev(kode == 0 and svar["status"] == "målt", ud)
+    kraev(forskel(foer, aftryk()) == [], f"målingen har skrevet: {forskel(foer, aftryk())}")
+    p.ark["virkning"] = svar["virkning"]
+    (p.mappe / "ark.json").write_text(json.dumps(p.ark))
+    return svar["virkning"]
+
+
+def nye_taelling(fandtes, rolle, sub):
+    """Programmets egen tælling af de nye efter udgivelsen, kørt som en bestemt læser: {vej: antal}."""
+    dele = re.split(r"^-- del: (\w+)\n", (S / "tillaeg_nye_synlige.sql").read_text(), flags=re.M)
+    dele = dict(zip(dele[1::2], dele[2::2]))
+
+    def sql(tekst, navn, vaerdi):
+        return tekst.replace(f":'{navn}'", "'" + vaerdi.replace("'", "''") + "'", 1)
+
+    def koer(tekst, foer=""):
+        r = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", BASE], input=foer + tekst + ";", env=E, capture_output=True, text=True)
+        kraev(r.returncode == 0, r.stderr[-600:])
+        return r.stdout.strip().splitlines()[-1]
+
+    ids = lambda s: json.loads(psql(f"SELECT coalesce(json_agg(id),'[]') FROM {s}"))
+    maal = {"personer": ids(f"public.person WHERE id NOT IN ({fandtes})"),
+            "familier": ids(f"public.family f WHERE EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=f.id AND m.person_id NOT IN ({fandtes})) "
+                            "AND NOT EXISTS (SELECT 1 FROM public.fact x WHERE x.id IN (-97322,-97323) AND x.subjekt_id=f.id)"),
+            "maalpersoner": [-97301, -97302, -97303, -97304, -97305], "maalfamilier": [-97313, -97312]}
+    grundlag = koer(sql(dele["grundlag"], "maal", json.dumps(maal)))
+    svar = koer(sql(dele["taelling"], "grundlag", grundlag), f"SELECT set_config('request.jwt.claim.sub','{sub}',false) \\g /dev/null\nSET ROLE {rolle};\n")
+    return json.loads(svar)["led"]
+
+
+# Vielsens dato slået op på den ægtefælle, hver familie har ved siden af den person, der har to ægteskaber.
+AEGTEFAELLER = """WITH navn AS (SELECT f.subjekt_id AS id,a.vaerdi_tekst AS navn FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
+    WHERE f.subjekt_type='person' AND f.faktatype='navn')
+SELECT m.navn||'|'||coalesce(a.date_min::text,a.vaerdi_tekst,'') FROM public.family_member x JOIN navn v ON v.id=x.person_id
+  JOIN public.family_member y ON y.family_id=x.family_id AND y.rolle='partner' AND y.person_id<>x.person_id JOIN navn m ON m.id=y.person_id
+  JOIN public.fact f ON f.subjekt_type='family' AND f.subjekt_id=x.family_id AND f.faktatype='vielse' JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
+WHERE v.navn='Vimmeline Pilfinger' AND x.rolle='partner' ORDER BY 1"""
+RETTE_DATOER = "Bjarkolf Tangmose|2014-06-11\nKvistbert Mosegærde|2017-05-05"
+
+
+def proeve_nye_hele_turen():
+    """Uden de målte tal stopper udgivelsen; de måles, skrives i arket, og så udgives og fortrydes tillægget med nye personer."""
+    if not SOCKET:
+        print("SPRUNGET nye_hele_turen: --lokal-kopi kræver en socket")
+        return
+    p = Proeve("nye")
+    foer = aftryk()
+    kode, ud = p.koer(p.pakke(), "--dry-run")
+    kraev(kode == 1 and "STOP TILLAEG_VAEKST" in ud, ud)
+    virkning = _maal_virkning(p)
+    print("  målt:", json.dumps(virkning))
+    kode, ud = p.koer(p.pakke(), "--dry-run")
+    kraev(kode == 0 and json_svar(ud)["status"] == "prøvet", ud)
+    fandtes = psql("SELECT string_agg(id::text,',') FROM public.person")
+    kode, ud = p.koer(p.autoriser(p.pakke()), "--apply")
+    kraev(kode == 0 and json_svar(ud)["status"] == "publiceret" and p.status()["status"] == "publiceret", ud)
+    kraev(psql(f"SELECT count(*) FROM public.person WHERE id NOT IN ({fandtes})") == "6", "der er ikke oprettet seks nye")
+    # Positiv kontrol: redaktøren må se de nye, og så skal hver vej, der har noget, finde det. En vej, der altid giver nul, beskytter ikke.
+    set_ = nye_taelling(fandtes, "authenticated", AKTOER)
+    print("  redaktøren ser om de nye:", json.dumps(set_))
+    for vej in ("person", "medlemsraekker", "fakta", "paastande", "konklusioner", "citationer", "person_fakta", "samlede_svar"):
+        kraev(set_[vej] > 0, f"vejen {vej} finder intet, selv for redaktøren: {set_}")
+    for rolle in ("anon", "authenticated"):
+        uden = nye_taelling(fandtes, rolle, "")
+        kraev(sum(uden.values()) == 0, f"{rolle} ser noget om de nye: {uden}")
+    datoer = psql(AEGTEFAELLER)
+    kraev(datoer == RETTE_DATOER, f"datoerne står hos de forkerte ægtefæller: {datoer}")
+    # Ingen af de nye kan ses af en gæst eller et medlem, heller ikke den døde.
+    for rolle in ("anon", "authenticated"):
+        set_ = psql(f"SET ROLE {rolle};SELECT count(*) FROM public.person WHERE id NOT IN ({fandtes})")
+        kraev(set_ == "0", f"{rolle} ser {set_} nye personer")
+    # Fortrydelsens egne tal kan også måles for sig og gives til pakkebyggeren: samme række familier med modsat fortegn.
+    midt = aftryk()
+    kode, ud = p.koer(p.pakke("fortryd"), "--maal-virkning", "--fortryd")
+    kraev(kode == 0 and json_svar(ud)["status"] == "målt" and forskel(midt, aftryk()) == [], ud)
+    maalt = p.mappe / "fortryd-virkning.json"
+    maalt.write_text(json.dumps(json_svar(ud)["virkning"]))
+    print("  målt ved fortrydelsen:", maalt.read_text())
+    kode, ud = p.koer(p.pakke("fortryd", virkning=maalt), "--dry-run", "--fortryd")
+    kraev(kode == 0, ud)
+    # Kendte forældre får deres årsspænd igen, når den nye i familien fortrydes; serveren venter det, og kvitteringen siger hvem.
+    print("  fortrydelsens kvittering:", json.dumps({k: v for k, v in json_svar(ud).items() if k in ("afslutning",)}.get("afslutning", {}).get("visning_aendret")))
+    kraev({"person_id": -97302, "felt": "visning_floruit"} in json_svar(ud)["afslutning"]["visning_aendret"], ud)
+    fortryd(p)
+    rest = [t for t in forskel(foer, aftryk()) if t.startswith("public.") and t not in ("public.change_set", "public.change_event")]
+    kraev(rest == [], f"fortrydelsen efterlader ændringer i {rest}")
+
+
+def proeve_nye_byttede_beviser():
+    """Byttes de to vielsers beviser i pakken, står datoerne hos de forkerte: opslaget på navnet skal se det."""
+    if not SOCKET:
+        print("SPRUNGET nye_byttede_beviser: --lokal-kopi kræver en socket")
+        return
+    p = Proeve("nye")
+    _maal_virkning(p)
+
+    def byt(pakke, manifester):
+        ops = [o for m in manifester for o in m["operations"] if o["element_id"].startswith("tillaeg:vielse:")]
+        a, b = [o for o in ops if o["dato"]["date_min"][:4] in ("2014", "2017")]
+        a["bevis"], b["bevis"] = b["bevis"], a["bevis"]
+
+    kode, ud = p.koer(p.autoriser(p.pakke(ret=byt)), "--apply")
+    kraev(kode == 0, ud)
+    datoer = psql(AEGTEFAELLER)
+    kraev(datoer != RETTE_DATOER and "2014-06-11" in datoer and "2017-05-05" in datoer, f"prøven ser ikke byttet: {datoer}")
+
+
+def proeve_nye_maaling_afbrudt():
+    """Målingen gemmer aldrig: hverken når forbindelsen ryger undervejs eller ved det sidste kald, eller når der trykkes Ctrl-C."""
+    if not SOCKET:
+        print("SPRUNGET nye_maaling_afbrudt: --lokal-kopi kræver en socket")
+        return
+    for navn, regel in (("brud før U1", {"naar": "red_apply_reimport_tillaeg", "handling": "draeb_foer"}),
+                        ("brud før ROLLBACK", {"naar": "^ROLLBACK$", "handling": "draeb_foer"})):
+        p = Proeve("nye")
+        sti, foer = p.pakke(), aftryk()
+        with p.proxy([regel]) as x:
+            kode, ud = p.koer(sti, "--maal-virkning", vaert=str(x.mappe))
+            kraev(not any(re.match("COMMIT", l["sql"]) for l in x.log), f"{navn}: målingen sendte COMMIT")
+        kraev(kode != 0 and "gemt alt" not in ud and forskel(foer, aftryk()) == [], f"{navn}: {kode} {ud}")
+        print(f"  {navn}: {ud.strip().splitlines()[-1][:90]}")
+    p = Proeve("nye")
+    sti, foer = p.pakke(), aftryk()
+    with p.proxy([{"naar": "red_import_skrevet", "handling": "sov", "sek": 4}]) as x:
+        prog = p.start(sti, "--maal-virkning", vaert=str(x.mappe))
+        frist = time.monotonic() + 60
+        while not any("red_import_skrevet" in s for s in x.saetninger()):
+            kraev(time.monotonic() < frist and prog.poll() is None, "programmet nåede aldrig til trin »skrevet«")
+            time.sleep(0.05)
+        prog.send_signal(signal.SIGINT)
+        ud = prog.communicate(timeout=120)[0]
+        kraev(not any(re.match("COMMIT", l["sql"]) for l in x.log), "Ctrl-C: målingen sendte COMMIT")
+    kraev(prog.returncode != 0 and "gemt alt" not in ud, f"Ctrl-C: {prog.returncode} {ud}")
+    time.sleep(1)
+    kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+    print("  Ctrl-C:", ud.strip().splitlines()[-1][:90])
+
+
+def proeve_nye_som_authenticated():
+    """Udgivelsen med nye personer virker som rollen authenticated (redaktøren). Fortrydelsen kræver en rolle, der kan læse skrivelisten i private (i prod
+    databasens ejer): uden den stopper den uden at gemme."""
+    if not SOCKET:
+        print("SPRUNGET nye_som_authenticated: --lokal-kopi kræver en socket")
+        return
+    p, m = Proeve("nye"), {"PGOPTIONS": "-c role=authenticated"}
+    _maal_virkning(p)
+    kode, ud = p.koer(p.autoriser(p.pakke()), "--apply", miljoe=m, lokal=False)
+    kraev(kode == 0 and json_svar(ud)["status"] == "publiceret", ud)
+    kode, ud = p.koer(p.pakke("fortryd"), "--dry-run", "--fortryd")
+    kraev(kode == 0, ud)
+    klar, foer = p.autoriser(p.pakke("fortryd"), json_svar(ud)["fortryd_preview_sha256"]), aftryk()
+    kode, ud = p.koer(klar, "--apply", "--fortryd", miljoe=m, lokal=False)
+    kraev(kode == 1 and "SQLSTATE 42501" in ud and forskel(foer, aftryk()) == [] and p.status()["status"] == "publiceret", ud)
+    kode, ud = p.koer(klar, "--apply", "--fortryd")
+    kraev(kode == 0 and p.status()["status"] == "fortrudt", ud)
+
+
+def proeve_nye_synlige_og_tal():
+    """Et ændret tal i arket stopper. En læseregel, der ved en fejl viser en ny person, stopper også, når pakken netop venter den vækst, og målingen nægter."""
+    if not SOCKET:
+        print("SPRUNGET nye_synlige_og_tal: --lokal-kopi kræver en socket")
+        return
+    p = Proeve("nye")
+    virkning = _maal_virkning(p)
+    virkning[0]["anon"]["andre"]["citationer"] = virkning[0]["anon"]["andre"].get("citationer", 0) - 1
+    (p.mappe / "ark.json").write_text(json.dumps(p.ark))
+    foer = aftryk()
+    kode, ud = p.koer(p.autoriser(p.pakke()), "--apply")
+    kraev(kode == 1 and "STOP TILLAEG_VAEKST" in ud, ud)
+    kraev(forskel(foer, aftryk()) == [] and p.status()["status"] != "publiceret", forskel(foer, aftryk()))
+    # Kun den nye mor (det første id, sekvensen giver her, kendes ikke; reglen viser derfor enhver person, der er staged).
+    for laeser in ("anon", "authenticated"):
+        p = Proeve("nye")
+        klar, foer = p.autoriser(p.pakke()), aftryk()
+        psql(f"CREATE POLICY proeve_laek ON public.person FOR SELECT TO {laeser} USING (true)")
+
+        def ventet(pakke, manifester, laeser=laeser):
+            pakke["forventet_vaekst"]["anon" if laeser == "anon" else "medlem"]["andre"]["personer"] = 6
+
+        for sti, flag in ((klar, "--apply"), (p.autoriser(p.pakke(ret=ventet)), "--apply"), (p.pakke(), "--maal-virkning")):
+            kode, ud = p.koer(sti, flag)
+            kraev(kode == 1 and "STOP TILLAEG_NY_SYNLIG" in ud, f"{laeser} {flag}: {ud}")
+        kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+    for laek in ("CREATE POLICY proeve_laek ON public.fact FOR SELECT TO anon USING (true)",
+                 "CREATE POLICY proeve_laek ON public.citation FOR SELECT TO authenticated USING (true)",
+                 "CREATE OR REPLACE FUNCTION public.public_slaegt_personer() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS "
+                 "$$ SELECT jsonb_build_object('personer',(SELECT jsonb_agg(jsonb_build_object('id',id)) FROM public.person)) $$"):
+        p = Proeve("nye")
+        klar, foer = p.autoriser(p.pakke()), aftryk()
+        psql(laek)
+        kode, ud = p.koer(klar, "--apply")
+        kraev(kode == 1 and re.search("STOP TILLAEG_(NY_SYNLIG|VAEKST)", ud) and forskel(foer, aftryk()) == [], f"{laek[:40]}: {ud}")
+        # Uden den almindelige tællings hjælp: den faste nul fanger lækken alene.
+        kraev("TILLAEG_NY_SYNLIG" in ud, f"{laek[:40]}: {ud}")
+    kode, ud = p.koer(p.pakke(), "--maal-virkning", lokal=False)
+    kraev(kode == 1 and "STOP TILLAEG_VIRKNING_KRAEVER_KOPI" in ud, ud)
 
 
 def main():

@@ -230,6 +230,8 @@ reimport_relation_persona_key_ok <- function(operation) {
 # så de altid er ens (ellers REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED).
 reimport_operation_payload <- function(operation) {
   for (felt in reimport_runner_felter) operation[[felt]] <- NULL
+  # En tom payload skal nå serveren som {} og ikke som [].
+  if (!length(operation)) return(stats::setNames(list(), character()))
   operation
 }
 
