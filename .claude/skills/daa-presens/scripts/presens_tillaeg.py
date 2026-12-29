@@ -904,6 +904,11 @@ def _planen(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, 
         personer = afgoer_personer(eksport, sammenligning, basis, svar, loese)
         for r in personer:
             if r["udfald"] != "kendt" and (grund := udelukkelse(eksport, r["noegler"])):
+                # En tidligere sletning kræver stadig et aktivt valg om at
+                # holde teksten ude, selv om personen aldrig kan oprettes.
+                if r.get("grund") == "TIDLIGERE_SLETTET":
+                    r["kort"]["valg"] = ["udelad"]
+                    continue
                 r.pop("kort", None)
                 r.update(udfald="ikke_oprettet", grund=grund, levende=None)
         familier, relationer = afgoer_familier(eksport, personer, basis, svar)
