@@ -18196,10 +18196,9 @@ BEGIN
     ('private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)','8217d6005e53bf158bfb229bb36c43db','v',false,'search_path=pg_catalog, public, private'),
     ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','39d9c1e1328fb0dd9f777f9f65a6579b','v',true,'search_path=pg_catalog, public, private'),
     ('private.bogtekst_faste_ord()','01e69ae3a16840ca91684dfe54e0652c','s',true,'search_path=pg_catalog, public, private'),
-
-    ('private.tillaeg_har_navn(text)','406f64c8e5e046bce8cc8fb68e169f82','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_har_navn(text)','45487f55d85c5125f14d0040b6473312','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_navneled(text)','4e07b06476cea0e91f5299ef4fee79a1','i',false,'search_path=pg_catalog'),
-    ('private.tillaeg_dato(text)','2013798876e7e46da114532c001dde23','i',false,'search_path=pg_catalog'),
+    ('private.tillaeg_dato(text)','1d5d3b97aa5d3b4d939b36c63cb21679','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_ligner(uuid,jsonb)','72739d5b9f3f0640dac1ec9e67817768','s',false,'search_path=pg_catalog, public, private'),
     ('private.tillaeg_kandidat_summer(uuid,jsonb)','046a1ae6fccae1bae1c36d72a976ff3b','s',false,'search_path=pg_catalog, private')
   ) AS p(sig,body_md5,volatilitet,definer,config)

@@ -3836,6 +3836,72 @@ SELECT pg_temp.nd_tjek('importens egne påstande er ude',jsonb_build_array(pg_te
 UPDATE private.creation_import_write SET import_id=(SELECT id FROM private.creation_import WHERE import_key='tg-uden') WHERE seq>900100;
 SELECT pg_temp.nd_tjek('en anden imports påstande tæller',jsonb_build_array(pg_temp.nd_kort('n-egen-paa')),'n-egen-paa>egen-paa:navn_og_aar n-egen-paa>egen-paa:dato_og_mere');
 
+-- ---------- opgave 25: målingen (tools/tillaeg-kerne-ddl/maal-dubletter-krop.sql) ----------
+-- To importer på samme kilde. maal-p hedder noget helt andet i basen end på listerne, og hver import har selv skrevet listens navn på ham.
+-- maal-barn har to kendte forældre og et andet navn på listen: han kan kun finde sig selv på foraelder_og_aar.
+SELECT pg_temp.nd_person('maal-p',ARRAY['Ylva Gammelborg']),pg_temp.nd_person('maal-far',ARRAY['Gorm Tangvad']),pg_temp.nd_person('maal-mor',ARRAY['Signe Tangvad']),
+  pg_temp.nd_person('maal-barn',ARRAY['Hjordis']),pg_temp.nd_ny('maal-p','Ylva Skovbrand'),pg_temp.nd_ny('maal-barn','Trine') \g /dev/null
+SELECT pg_temp.nd_familie(ARRAY['maal-far','maal-mor'],ARRAY['maal-barn']) \g /dev/null
+INSERT INTO private.creation_import(import_key,source_id,profiles,profiles_sha256,status,principal_id)
+  SELECT k,source_id,profiles,profiles_sha256,status,principal_id FROM private.creation_import,unnest(ARRAY['maal-1','maal-2','enlig-1']) k WHERE import_key='tg-ny';
+INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+  SELECT i.id,i.koersel,'identitet',x.noegle,'{}',pg_temp.nd_id(x.noegle),repeat('0',64),gen_random_uuid()
+  FROM (VALUES ('maal-1','maal-p'),('maal-2','maal-p'),('enlig-1','maal-barn')) x(noegle_import,noegle) JOIN private.creation_import i ON i.import_key=x.noegle_import;
+DO $maal_skrevet$
+DECLARE r record; v bigint; n integer:=0;
+BEGIN
+  FOR r IN SELECT id FROM private.creation_import WHERE import_key IN ('maal-1','maal-2') ORDER BY import_key LOOP
+    n:=n+1;
+    INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst)
+      SELECT 'fact',f.id,'Ylva Skovbrand' FROM public.fact f WHERE f.subjekt_type='person' AND f.subjekt_id=pg_temp.nd_id('maal-p') AND f.faktatype='navn' RETURNING id INTO v;
+    INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+      VALUES (r.id,(SELECT id FROM tg_nye_batches ORDER BY id LIMIT 1),900200+n,'assertion',jsonb_build_object('id',v),'INSERT','slettes',true);
+  END LOOP;
+END $maal_skrevet$;
+CREATE FUNCTION pg_temp.nd_maal(p_navn text,p_ud text,p_skal text[]) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE x text;
+BEGIN
+  FOREACH x IN ARRAY p_skal LOOP
+    IF strpos(p_ud,x)=0 THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: måling: %',p_navn USING DETAIL=format('mangler »%s« i: %s',x,p_ud); END IF;
+  END LOOP;
+  INSERT INTO pg_temp.nd_svar VALUES ('måling '||p_navn);
+END $$;
+\set importer 'maal-%'
+\set ventet '1'
+SAVEPOINT maal;
+\ir ../../tools/tillaeg-kerne-ddl/maal-dubletter-krop.sql
+SELECT string_agg(linje,' | ' ORDER BY nr,orden) AS maal_ud FROM maal_ud \gset
+ROLLBACK TO SAVEPOINT maal;
+SELECT pg_temp.nd_maal('to importers egne ord er ude',:'maal_ud',ARRAY['2 personer, 2 søgt, 2 uden stoppende træf på sig selv','IKKE BESTÅET: 2 uden stoppende træf på sig selv']) \g /dev/null
+\set importer 'enlig-%'
+\set ventet '1'
+SAVEPOINT maal;
+\ir ../../tools/tillaeg-kerne-ddl/maal-dubletter-krop.sql
+SELECT string_agg(linje,' | ' ORDER BY nr,orden) AS maal_ud FROM maal_ud \gset
+ROLLBACK TO SAVEPOINT maal;
+SELECT pg_temp.nd_maal('kun forælder og år',:'maal_ud',ARRAY['0 uden stoppende træf på sig selv','1 finder kun sig selv på foraelder_og_aar','| BESTÅET']) \g /dev/null
+\set importer 'enlig-%'
+\set ventet '0'
+SAVEPOINT maal;
+\ir ../../tools/tillaeg-kerne-ddl/maal-dubletter-krop.sql
+SELECT string_agg(linje,' | ' ORDER BY nr,orden) AS maal_ud FROM maal_ud \gset
+ROLLBACK TO SAVEPOINT maal;
+SELECT pg_temp.nd_maal('ventet 0',:'maal_ud',ARRAY['IKKE BESTÅET: intet ventet antal']) \g /dev/null
+\set importer 'findes-ikke-%'
+\set ventet '0'
+SAVEPOINT maal;
+\ir ../../tools/tillaeg-kerne-ddl/maal-dubletter-krop.sql
+SELECT string_agg(linje,' | ' ORDER BY nr,orden) AS maal_ud FROM maal_ud \gset
+ROLLBACK TO SAVEPOINT maal;
+SELECT pg_temp.nd_maal('mønster uden træf',:'maal_ud',ARRAY['IKKE BESTÅET: intet ventet antal','ingen søgte personer']) \g /dev/null
+\set importer 'findes-ikke-%'
+\set ventet '1'
+SAVEPOINT maal;
+\ir ../../tools/tillaeg-kerne-ddl/maal-dubletter-krop.sql
+SELECT string_agg(linje,' | ' ORDER BY nr,orden) AS maal_ud FROM maal_ud \gset
+ROLLBACK TO SAVEPOINT maal;
+SELECT pg_temp.nd_maal('mønster uden træf, ventet 1',:'maal_ud',ARRAY['IKKE BESTÅET:','ingen søgte personer']) \g /dev/null
+
 -- ---------- kontrolsummen ----------
 DO $sum$
 DECLARE k jsonb:=jsonb_build_array(pg_temp.nd_kort('n-kun'),pg_temp.nd_kort('n-ingen'),pg_temp.nd_kort('n-dato'));

@@ -650,7 +650,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      "l1a-schema/private.decide_source_persona_identity#1/integer_3/002",
                      "l1a-schema/private.tillaeg_trin#2/integer_3/001",
                      # tillaeg_dato (dubletsøgningen): træfgrupper og årstalsmønstre, ikke en kontraktversion
-                     sprintf("l1a-schema/private.tillaeg_dato#1/integer_3/%03d", 1:6)),
+                     sprintf("l1a-schema/private.tillaeg_dato#1/integer_3/%03d", 1:7)),
     "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
                         "l1a-migration/private.record_placement_plan#1/integer_3/001"),
@@ -683,7 +683,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
     "nye-personer-migration" = c("nye-personer-migration/private.tillaeg_trin_godkendelse#1/integer_3/001",
                                  sprintf("nye-personer-migration/private.decide_source_persona_identity#1/integer_3/%03d", 1:2),
                                  "nye-personer-migration/private.tillaeg_trin#1/integer_3/001",
-                                 sprintf("nye-personer-migration/private.tillaeg_dato#1/integer_3/%03d", 1:6)))
+                                 sprintf("nye-personer-migration/private.tillaeg_dato#1/integer_3/%03d", 1:7)))
   for (kilde in list(list(navn = "l1a-schema", d = l1a_schema_lines()), list(navn = "l1a-migration", d = l1a_migration_lines()))) {
     obs <- writer_literal_occurrences(kilde$d$lines, kilde$navn, kilde$d$first)
     testthat::expect_identical(if (is.null(obs)) character() else obs$test_name, forventet[[kilde$navn]], info = kilde$navn)

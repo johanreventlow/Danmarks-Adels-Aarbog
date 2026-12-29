@@ -109,7 +109,7 @@ listen fra opgave 1 uden summerne, så arket kan spørge, før kortene findes. �
 | `kun_dato` | samme hele fødselsdato og intet andet | nej; tælles og vises i arket |
 
 De samme grunde gælder mod listens andre nye (`ny_persona_key`). En dublet i basen gives som gruppens hovedperson. En ny uden navneforslag stopper (`TILLAEG_NY_NAVNLOES`).
-**Pladsholdere er ikke navne** (»(Datter)«, »(Søn)«, »N. N.«, »NN«, visningens pladsholdere): samme regel som `harRigtigtNavn` i `packages/feed/src/forside.ts`, her
+**Pladsholdere er ikke navne** (»(Datter)«, »(Søn)«, »(Dødfødt søn)«, »(Hustru)«, »(Mand)«, »(Ukendt)«, »Ukendt« alene, »N. N.«, »NN«, visningens pladsholdere): samme regel som `harRigtigtNavn` i `packages/feed/src/forside.ts`, her
 `private.tillaeg_har_navn`; `tests/fixtures/navn-pladsholdere.json` prøver begge. En ny med kun en pladsholder stopper som navnløs.
 Et samme kendt ægtefælle med et fælles navneled stopper allerede som `partner`, så `navn_delvist` har ingen regel for det.
 
@@ -119,12 +119,14 @@ fælles navneled og uden fælles slægt. Hun står på arkets liste over `kun_da
 
 **Restrisiko efter kontrollen.** Uden et fælles bånd (forælder eller ægtefælle) og uden en fælles hel dag findes en person ikke, når navnet ikke er det samme i samme orden og
 fødselsåret mangler hos en af dem (også ved et led mere eller byttet rækkefølge), eller når højst ét led er fælles (kaldenavn, nyt efternavn, trykfejl). Kun fødslen læses, ikke dåben
-eller faktummet `tilnavn`, og »Fru N.N.« er et navn efter reglen i forside.ts. Kendt rest, som ikke rettes: et nyt slægtsnavn,
+eller faktummet `tilnavn`, og »Fru N.N.« er et navn efter reglen i forside.ts. Med et fælles bånd er der også huller: samme forældre, ens lydende navn og
+to forskellige hele datoer mere end 300 dage fra hinanden giver ikke træf, og samme ægtefælle med et helt andet navn heller ikke. Rå dødsdatoer læses ikke;
+kun dødens grænser i basen bruges. Kendt rest, som ikke rettes: et nyt slægtsnavn,
 der ligner et fornavn, kan ændre, hvad der tæller som fornavn, og dermed ændre træf og kontrolsum.
 
 **Navne.** Basen har ingen brugbar foldning: `relation_fold_raw_text` samler kun delte ord. Ny `private.tillaeg_navneled(p_navn text) RETURNS text[]` med samme regler som `fold`, `navneled` og
 `lydnoegle` i `presens_sammenlign.py`; de to udgaver holdes ens af én fælles fil med opdigtede eksempler, som begge prøver læser. **Hvor der læses:** navn i alle påstande på fakta `navn` og `fødenavn`, også
-fravalgte, samt `person.visning_fuldt_navn`; fødsel i `date_min`/`date_max` på alle påstande på fakta `fødsel`, og er grænserne ikke en hel dag, også dagen i `date_raw`. For den nye: hendes personas egne forslag. Forslagene bærer ingen
+fravalgte, samt `person.visning_fuldt_navn`; fødsel i `date_min`/`date_max` på alle påstande på fakta `fødsel`, og er grænserne ikke en hel dag, også dagen i `date_raw` (også med »f.«/»*« foran eller et sted efter årstallet; usikre tillæg giver kun året). For den nye: hendes personas egne forslag. Forslagene bærer ingen
 datogrænser (de rejser først med kortets faktum), så hendes dato læses af den rå tekst med den smalle læser `private.tillaeg_dato`: fuld dato (også »12. mai«, »Oct.« og komma før årstallet), ellers årstallene. Påstande, importen
 selv har skrevet, holdes ude. **Indeks:** intet nyt.
 `ix_fact_type_subjekt` finder de tre slags fakta, `ix_assertion_target` deres påstande; navne og datoer læses igennem én gang pr. kald. **Tid**, mens `change_set` er låst: højst 2 s for
@@ -135,7 +137,11 @@ selv har skrevet, holdes ude. **Indeks:** intet nyt.
 `private.tillaeg_kandidat_summer(p_import_id, p_nye)` (én sum pr. ny over de stoppende kandidater, også den tomme liste), så arket og serveren regner den ens.
 
 **Målingen køres** på en lokal kopi fra repo-roden: `psql -X -v ON_ERROR_STOP=1 -d <kopi> -v importer='<mønster>' -v ventet=114 -f tools/tillaeg-kerne-ddl/maal-dubletter.sql`. Udskriften er kun antal og tid, og sidste linje er BESTÅET eller IKKE BESTÅET: passer antallet af
-søgte forskellige personer ikke, eller mangler en navneforslag, er den ikke bestået.
+søgte forskellige personer ikke, eller mangler en navneforslag, er den ikke bestået. `ventet` er mindst 1, og et mønster uden søgte personer er ikke bestået.
+Målingen holder alle målte importers egne påstande ude (ikke kun den søgte imports). Det kræver skrivning på kopien i en transaktion, der altid rulles tilbage
+og ikke kan gemmes; filen afviser alt andet end en lokal socket.
+»N finder kun sig selv på foraelder_og_aar« er dem, der kun blev genkendt på forældre og fødselsår: deres navn er altså ikke prøvet, og tallet tæller ikke med
+i BESTÅET. Det er en nedre grænse, for `dato_og_mere` kan også ramme uden navnet (fælles forælder eller slægt og samme dag).
 En søgt person får kun sit forældrepar med, når familien har netop to partnere; med én kendt forælder prøves `soeskende` derfor ikke for ham.
 
 **Betingelse før opgave 10:** søgningen køres på en frisk lokal kopi. Reventlows seks lister har ingen nye, så hver af deres personer søges, *som om* han var ny; svaret er kendt. De 114 er dem, vi allerede har genkendt, så målingen siger intet om dem, vi ikke genkendte. Krav:

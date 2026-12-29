@@ -25,6 +25,25 @@
     {"navn": "N. Nielsen", "rigtigt": true},
     {"navn": "Nnenna Vig", "rigtigt": true},
     {"navn": "Datter Holm", "rigtigt": true},
-    {"navn": "Anne (Datter)", "rigtigt": true}
+    {"navn": "Anne (Datter)", "rigtigt": true},
+    {"navn": "(Dødfødt søn)", "rigtigt": false},
+    {"navn": "(Dødfødt datter) Pilekvist", "rigtigt": false},
+    {"navn": "(DØDFØDT SØN)", "rigtigt": false},
+    {"navn": "( dødfødt  søn )", "rigtigt": false},
+    {"navn": "(Hustru)", "rigtigt": false},
+    {"navn": "(Hustruen) af Birkekvist", "rigtigt": false},
+    {"navn": "(Mand)", "rigtigt": false},
+    {"navn": "(Ukendt)", "rigtigt": false},
+    {"navn": "(Ukendt) Pilekvist", "rigtigt": false},
+    {"navn": "Ukendt", "rigtigt": false},
+    {"navn": "UKENDT", "rigtigt": false},
+    {"navn": "  Ukendt  ", "rigtigt": false},
+    {"navn": "Ukendt Pilekvist", "rigtigt": true},
+    {"navn": "Ukendtsen Vig", "rigtigt": true},
+    {"navn": "Mand Holm", "rigtigt": true},
+    {"navn": "Hustru Vig", "rigtigt": true},
+    {"navn": "(Mandrup) Holm", "rigtigt": true},
+    {"navn": "(Hustrup) Vig", "rigtigt": true},
+    {"navn": "Søn Pilekvist", "rigtigt": true}
   ]
 }

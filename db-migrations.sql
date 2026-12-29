@@ -99131,7 +99131,7 @@ RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $tillae
 DECLARE v text:=regexp_replace(translate(coalesce(p_navn,''),chr(160),' '),'^\s+|\s+$','','g');
 BEGIN
   RETURN v<>'' AND v NOT IN ('Unavngivet barn','(uden navn)')
-    AND lower(v COLLATE "und-x-icu") !~ '^(\(\s*(søn|datter|barn|dreng|pige)\s*\)|n\.?\s?n(\.|(?![[:alpha:]])))';
+    AND lower(v COLLATE "und-x-icu") !~ '^(\(\s*(søn|datter|barn|dreng|pige|dødfødt\s+søn|dødfødt\s+datter|hustru|hustruen|mand|ukendt)\s*\)|n\.?\s?n(\.|(?![[:alpha:]]))|ukendt$)';
 END $tillaeg_har_navn$;
 
 -- Grænserne i den dato, listen har for en ny (forslaget har kun bogens ord). Læseren er bevidst snæver: en hel dag, ellers årene. Grænserne for et udtryk
@@ -99144,6 +99144,11 @@ DECLARE
   m text[]; v_dag text; v_graenser date[];
 BEGIN
   -- Månedsnavnet kendes på begyndelsen, med de samme former som derive_date_info (mai, Oct., Dez., März), og der må stå et komma før årstallet.
+  -- »f.« eller »*« foran er en fødsel. Tekst efter årstallet (»i Prøveby«) skæres fra, når den hverken har tal, »?«, streg eller et ord, der gør
+  -- dagen usikker: så er der ét årstal, og delen før skal stadig være én hel dag. Alt andet før dagen (»før«, »efter«, »ca.«) giver kun året.
+  v:=regexp_replace(v,'^(f[.]|[*]) ?','');
+  m:=regexp_match(v,'^(.*(?:1[0-9]{3}|20[0-9]{2}))([ ,.;(][^0-9?–—-]*)$');
+  IF m IS NOT NULL AND m[2] !~ '\m(eller|el|ell|senest|tidligst|før|efter|måske|formentlig|vistnok|sandsynligvis)\M' THEN v:=m[1]; END IF;
   m:=regexp_match(v,'^(?:den )?([0-9]{1,2})[.]? ?([a-zäöü]+)[.]?,? ?(1[0-9]{3}|20[0-9]{2})$');
   IF m IS NOT NULL THEN
     v_dag:=m[3]||'-'||array_position(ARRAY['jan','feb','mar','apr','maj','jun','jul','aug','sep','okt','nov','dec'],

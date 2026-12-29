@@ -35,6 +35,22 @@
     {"raa": "6. März 1950", "min": "1950-03-06", "max": "1950-03-06"},
     {"raa": "7 Octbr., 1850", "min": "1850-10-07", "max": "1850-10-07"},
     {"raa": "8. Sortkridt 1950", "min": "1950-01-01", "max": "1950-12-31"},
-    {"raa": "ukendt", "min": null, "max": null}
+    {"raa": "ukendt", "min": null, "max": null},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "f. 9. sept. 1910", "min": "1910-09-09", "max": "1910-09-09"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "F. 9/9 1910", "min": "1910-09-09", "max": "1910-09-09"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "* 9. sept. 1910", "min": "1910-09-09", "max": "1910-09-09"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "9. sept. 1910 i Prøveby", "min": "1910-09-09", "max": "1910-09-09"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "f. 9. sept. 1910, i Prøveby", "min": "1910-09-09", "max": "1910-09-09"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "9. sept. 1910 (i Prøveby)", "min": "1910-09-09", "max": "1910-09-09"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "9.9.1910 på Pilegården", "min": "1910-09-09", "max": "1910-09-09"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "9. sept. 1910 eller 10. sept.", "min": "1910-01-01", "max": "1910-12-31"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "9. sept. 1910 el. 10. sept. 1910", "min": "1910-01-01", "max": "1910-12-31"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "9. sept. 1910 eller senere", "min": "1910-01-01", "max": "1910-12-31"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "9. sept. 1910 (?) i Prøveby", "min": "1910-01-01", "max": "1910-12-31"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "9. sept. 1910 i Prøveby 1911", "min": "1910-01-01", "max": "1911-12-31"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "før 9. sept. 1910 i Prøveby", "min": "1910-01-01", "max": "1910-12-31"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "efter 9. sept. 1910", "min": "1910-01-01", "max": "1910-12-31"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "9. sept. 1910 - maj", "min": "1910-01-01", "max": "1910-12-31"},
+    {"kun_sql": "derive_date_info giver kun året", "raa": "9. sept. 1910 måske", "min": "1910-01-01", "max": "1910-12-31"}
   ]
 }
