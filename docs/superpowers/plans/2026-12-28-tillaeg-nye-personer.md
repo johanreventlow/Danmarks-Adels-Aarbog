@@ -354,7 +354,11 @@ ca. 25 ms, og en person, der står på alle 1.000, vises på 0,2 s og slettes p�
 
 ### 10. Fra listen til arket (stor; først når målingen i opgave 2 er bestået)
 
-**Filer:** `presens_kendte.sql`, `presens_forslag.py`, `presens_tillaeg.py`, `presens_kernark.py` og deres prøver.
+**Filer:** `presens_kendte.sql`, `presens_forslag.py`, `presens_tillaeg.py`, `presens_kernark.py` og deres prøver. De nye kort og opslag ligger i `presens_nye.py` og `presens_nye.sql` under `.claude/skills/daa-presens/scripts/`.
+
+**Som bygget:** Forslagsplanen har allerede poster for ukoblede personer og navngivne ægtefæller. Første manifest kontrollerer antallet. Ved tidligere lister bruger `noder --tidligere --sammenligning` også deres poster, og `presens_kendte.sql` får et kort over udgaver og kilde-id'er.
+Arket tager eksporten med `--nye`. `ark --soeg` skriver kort uden summer, og `presens_nye.sql` giver træf og summer. Efter svarene køres begge igen med den endelige liste. `ark --til-maaling` giver det foreløbige ark. Den målte virkning skal vises i det nye ark og godkendes med nye svar.
+Kernen kræver søskende i målet. Opslaget udvider målet med de eksisterende børn i de berørte familier og regner tilstanden igen. Et familievalg mellem flere ægteskaber gives med `--valg`, og et ja til en kandidat giver en ny personerfil med `ark --kobl`.
 
 - `presens_kendte.sql` slår også op i tidligere præsenslisters poster og personaer; ellers bliver liste 1's nye barn »nyt« igen i liste 2.
 - Nye personer skal med i listens **første** forslagskørsel: en post får kun forslag én gang. En ægtefælle uden egen post har allerede en persona (`…/v1`).
