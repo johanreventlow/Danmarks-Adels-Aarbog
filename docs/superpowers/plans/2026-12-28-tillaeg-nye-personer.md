@@ -141,7 +141,8 @@ Derefter identiteten med oprindelsen `person_create`. Navnet kommer i `faktum`-t
 **Kernens krav 10** (søg igen, når personen skrives) opfyldes her: `godkendelse` kalder søgningen én gang for alle nye og sammenligner summerne, og `ny_person` afviser uden en sådan godkendelse i samme
 transaktion. Det sker efter kernens låse, så ingen redaktør kan nå at gemme en person imellem: hver redaktørskrivning åbner et ændringssæt og venter på låsen på `change_set`. En import, der åbnes med
 `begin_import_kerne`, venter på fortryd-låsen. **Kendt rest:** to ældre skrivere, `red_apply_reimport_person_create` og `red_apply_reimport_relation_person_create`, tager ingen af de to låse, så kørt
-for en **anden** kilde i samme øjeblik kan de tilføje en person, søgningen ikke ser. Kør derfor ingen anden import, mens et tillæg udgives. De gamle skrivere er ikke ændret.
+for en **anden** kilde i samme øjeblik kan de tilføje en person, søgningen ikke ser. Målt: selve indsættelsen
+(`insert_person_with_receipt`) går igennem fra en anden forbindelse under de låse; hele den gamle import er ikke kørt. Kør derfor ingen anden import, mens et tillæg udgives. De gamle skrivere er ikke ændret.
 
 **Afviser:** `TILLAEG_NY_DUBLET` (summen passer ikke), `TILLAEG_NY_FINDES` (personaen er koblet), `TILLAEG_PERSONA_FREMMED` (importen har ikke selv skrevet personaen; samme krav
 som kernens persontrin, og godkendelsen stiller det ikke for de nye), `TILLAEG_NY_SYNLIG` (trinnet læser selv rækken igen til sidst; opgave 6 gentager det ved afslutningen) og
@@ -301,7 +302,8 @@ har oprettet en person. Derefter runbook, `status.md`, `teknisk-maalarkitektur.m
 ## Ikke efterprøvet
 
 - Da planen blev skrevet, var intet kørt; alt om koden var læst.
-- Én ting, som koden tyder på, og `hele_vejen` skal vise: vielsens binding gælder på en familie, importen selv har lavet. Opgave 3 har vist de tre andre: kernens kontrolsum tåler en ny
+- Én ting, som koden tyder på, og `hele_vejen` skal vise: vielsens binding gælder på en familie, importen selv har lavet. Opgave 3 har set de tre andre i en engangsbase, hvor to kontroller i
+  `red_tillaeg_afslut` var slået fra og båndene skrevet i hånden (opgave 6 og 7 skal vise dem med den rigtige kode): kernens kontrolsum tåler en ny
   medlemsrække i en kendt familie; aktiveringen tager personer uden biografi, placering og `person_external_id`; en genåbnet import kan koble samme persona igen.
 - Om grænsen på ét fremmed træf for hver fem personer holder. Tallet er valgt, ikke målt; målingen i opgave 2 afgør det.
 - Hvor mange af de 41 børn i specens afsnit 8, der har en forælder kun i en note og derfor ikke oprettes (B8). Tælles, når opgave 10 begynder.
