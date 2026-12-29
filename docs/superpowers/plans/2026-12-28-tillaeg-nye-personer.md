@@ -320,10 +320,13 @@ og tillægget kan fortrydes, hvis sletningen ikke selv har lukket fortrydelsen);
   døde (N7 og B1); familier, der lukkes for gæster, og kilder, der falder væk (N6).
 - Arket viser valget, når de to forældre har mere end ét ægteskab med hinanden; serveren tager den familie, kortet nævner.
 - Arket siger, når et barn oprettes uden slægt, og hvorfor: det går gennem moren, en forælders køn er ukendt, faderen står i flere slægter, eller slægten står kun på en dublet af ham.
+- **Arket viser hver vielses dato og ægtefællens navn på samme linje.** Har en ny to ægteskaber, kan serveren ikke se, om beviserne er byttet om: datoerne lander så på den forkerte ægtefælle, uden at
+  noget stopper (genskabt i kontrollen af opgave 6). Kun et menneske med begge dele foran sig kan se det.
 - Det er arket alene, der holder adoptiv-, pleje- og stedbørn ude (serveren kan ikke se det), så det har sine egne prøver.
 
 **Prøver:** `test_kendt_fra_tidligere_liste`, `test_ny_til_ark`, `test_kandidat_uden_svar_er_kort`, `test_kun_dato_vises`, `test_kun_oplysning_mellem_kendte`, `test_familienoegle_har_gyldig_form`,
-`test_note_foraelder_oprettes_ikke`, `test_adoptivbarn_oprettes_ikke`, `test_doed_kommer_paa_listen`, `test_ark_uden_svar_kan_ikke_godkendes`, `test_to_aegteskaber_mellem_samme_par_er_et_valg`, `test_barn_uden_slaegt_siger_hvorfor`, `test_plejebarn_og_stedbarn_oprettes_ikke`.
+`test_note_foraelder_oprettes_ikke`, `test_adoptivbarn_oprettes_ikke`, `test_doed_kommer_paa_listen`, `test_ark_uden_svar_kan_ikke_godkendes`, `test_to_aegteskaber_mellem_samme_par_er_et_valg`, `test_barn_uden_slaegt_siger_hvorfor`, `test_plejebarn_og_stedbarn_oprettes_ikke`,
+`test_vielse_viser_dato_og_aegtefaelle_sammen`.
 
 ### 11. Pakken og tællingen (mellem)
 
@@ -337,7 +340,9 @@ og tillægget kan fortrydes, hvis sletningen ikke selv har lukket fortrydelsen);
   arkets sum, og kørslen i prod skal ramme dem præcist. De ændrer ikke, hvad der skrives; det færdige ark prøvekøres derfor én gang til.
 
 **Prøver** (`test_tillaeg_pakke.py`, `test-tillaeg-program.sh`): `test_null_kun_for_ny`, `test_raekkefoelge`, `test_virkning_familie_lukkes`, `test_virkning_uforklaret_stopper` (en ekstra synlig række fra en opdigtet fejl kan
-ikke måles ind), `test_ny_synlig_stopper_trods_maaling`, `test_fortryd_aabner_familien_igen`; i programmet: et ændret tal i arket ruller tilbage, og `--maal-virkning` uden `--lokal-kopi` afvises.
+ikke måles ind), `test_ny_synlig_stopper_trods_maaling`, `test_fortryd_aabner_familien_igen`; i programmet: et ændret tal i arket ruller tilbage, og `--maal-virkning` uden `--lokal-kopi` afvises;
+`to_aegteskaber_rette_dato`: en ny med to ægteskaber, hvor hver dato efter udgivelsen slås op på den rigtige ægtefælle **ved navn**. Pakken vælger beviset, og serveren kan ikke se en ombytning, så prøven skal
+blive rød, når de to beviser byttes.
 
 ### 12. Hele vejen, opgradering og prod (mellem)
 

@@ -5318,6 +5318,16 @@ $$;
 CREATE FUNCTION pg_temp.nu_uden_kort() RETURNS void LANGUAGE sql AS $$
   SELECT pg_temp.nu_som('ny_person:nu-b1','INSERT INTO public.person(staged,levende,privat) VALUES (true,true,true)')
 $$;
+-- Tillægget får et grundlag midt i udgivelsen, og vielsens forslag flyttes, så det står hos den nye mor, og den kendte far er beviset.
+CREATE FUNCTION pg_temp.nu_grundlag() RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v text:=pg_get_functiondef('private.import_tillaeg_config(uuid)'::regprocedure);
+BEGIN
+  PERFORM pg_temp.ts_tjek('grundlaget sættes ét sted',length(v)-length(replace(v,'RETURN v_config;',''))=length('RETURN v_config;'));
+  EXECUTE replace(v,'RETURN v_config;','RETURN v_config||''{"grundlag":"nu-grundlag"}'';');
+END $$;
+CREATE FUNCTION pg_temp.nu_vielse_hos_ny() RETURNS void LANGUAGE sql AS $$
+  SELECT pg_temp.nu_raat('UPDATE private.interpretation SET source_persona_id=pg_temp.nu_persona(''nu-mor'') WHERE interpretation_key=(SELECT noegle FROM nu_f WHERE navn=''far-viet'')')
+$$;
 -- Funktionen med hvert p_fra byttet til p_til: [[signatur, fra, til], …]. Teksten skal findes præcis én gang, ellers prøver mutanten ingenting.
 CREATE FUNCTION pg_temp.nu_mutant(p_mutant jsonb) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE m jsonb; v text; f text;
@@ -5458,6 +5468,9 @@ DECLARE f constant text:='vielse:far-viet';
   v_kendte constant jsonb:=jsonb_build_object('bevis',jsonb_build_object('art','persona','persona_id',pg_temp.nu_persona('nu-kendt')));
   v_kladde constant text:=pg_temp.nu_kald('raat','UPDATE public.person SET staged=true WHERE id=-97301');
   v_ude constant text:=pg_temp.nu_kald('raat','UPDATE private.tillaeg_udgivelse SET maal=jsonb_set(maal,''{personer}'',(maal->''personer'')-(jsonb_array_length(maal->''personer'')-1))');
+  v_far_bevis constant jsonb:=pg_temp.nu_pl(f,jsonb_build_object('bevis',jsonb_build_object('art','persona','persona_id',pg_temp.nu_persona('nu-far'))));
+  v_roert constant text:='afslut TILLAEG_GRUNDLAG_ROERT';
+  m_bevis constant jsonb:='[["vielse","IF v_ny THEN PERFORM private.tillaeg_ny_person_ok(p_import.id,(v_parbevis->>''persona_id'')::uuid,v_aegtefaelle);","IF v_ny THEN NULL;"]]';
 BEGIN
   CALL pg_temp.nu('null_for_kendt familie',f||' TILLAEG_VIELSE_PAYLOAD_UGYLDIG',p_payload=>pg_temp.nu_pl(f,v_kendte));
   CALL pg_temp.nu('null_for_kendt familie: undtagelsen for bred',f||' TILLAEG_VIELSE_FAMILIE',p_payload=>pg_temp.nu_pl(f,v_kendte),
@@ -5477,6 +5490,18 @@ BEGIN
     p_mutant=>'[["person_ok","PERFORM private.tillaeg_person_ok(p_import_id,p_person_id); RETURN;","RETURN;"]]');
   CALL pg_temp.nu('en ny, der er et dobbelt opslag','faktum:b1-navn TILLAEG_PERSON_ALIAS',
     pg_temp.nu_h('faktum:b1-navn',pg_temp.nu_kald('raat','INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) SELECT ''person'',pg_temp.nu_id(''nu-b1''),''person'',-97301,''samme_som''')));
+  -- Den anden vej: forslaget står hos den nye, og den kendte er beviset. Han prøves for sig.
+  CALL pg_temp.nu('den kendte som bevis','ok',pg_temp.nu_h(f,'nu_vielse_hos_ny()'),p_payload=>v_far_bevis);
+  CALL pg_temp.nu('den kendte som bevis står uden for målet',f||' TILLAEG_UDEN_FOR_MAAL',pg_temp.nu_h(f,'nu_vielse_hos_ny()',v_ude),p_payload=>v_far_bevis);
+  CALL pg_temp.nu('den kendte som bevis er en kladde',f||' TILLAEG_PERSON_UKENDT',pg_temp.nu_h(f,'nu_vielse_hos_ny()',v_kladde),p_payload=>v_far_bevis);
+  CALL pg_temp.nu('den kendte som bevis står uden for målet: uden prøven',v_roert,pg_temp.nu_h(f,'nu_vielse_hos_ny()',v_ude),p_payload=>v_far_bevis,p_mutant=>m_bevis);
+  CALL pg_temp.nu('den kendte som bevis er en kladde: uden prøven',v_roert,pg_temp.nu_h(f,'nu_vielse_hos_ny()',v_kladde),p_payload=>v_far_bevis,p_mutant=>m_bevis);
+  -- Et tillæg med et grundlag skriver kun om grundlagets afdøde: aldrig om en ny.
+  CALL pg_temp.nu('en ny i et tillæg med grundlag: oplysning','faktum:b1-navn TILLAEG_PERSON_FREMMED',pg_temp.nu_h('faktum:b1-navn','nu_grundlag()'));
+  CALL pg_temp.nu('en ny i et tillæg med grundlag: vielse','vielse:b2-viet TILLAEG_PERSON_FREMMED',pg_temp.nu_h('vielse:b2-viet','nu_grundlag()'));
+  -- Uden prøven er vielsen skrevet, og først aktiveringen stopper, alene fordi prøvens grundlag ikke findes.
+  CALL pg_temp.nu('en ny i et tillæg med grundlag: uden prøven','aktiver TILLAEG_GRUNDLAG_UKENDT',pg_temp.nu_h('vielse:b2-viet','nu_grundlag()'),
+    p_mutant=>'[["person_ok","->>''grundlag'' IS NOT NULL","->>''grundlag'' = ''aldrig''"]]');
 END $vielse$;
 
 -- ---------- en kendts øverste titel kræver stadig sit kort ----------
@@ -5497,7 +5522,10 @@ BEGIN
       ('et faktum på en ny fra en anden kørsel','nu_anden_koersel()','INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (''person'',-97308,''erhverv'')',m_egne,m_alle),
       ('et faktum på en fremmed familie',NULL,'INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES (''family'',-97023,''vielse'')',m_familie,m_familie||'||ARRAY[-97023::bigint]'),
       ('visningen af en kendt uden for målet',NULL,'UPDATE public.person SET visning_titel=''Prøvetitel'' WHERE id=-97306',m_ret,'=ANY(v_maal.personer||v_nye_personer||ARRAY[-97306::bigint])'),
-      ('en påstand på en fremmeds faktum',NULL,'INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES (''fact'',-97107,''Prøvenavn'')','NOT (f.id=ANY(v_maal.fakta) OR','NOT (f.id=-97107 OR f.id=ANY(v_maal.fakta) OR')
+      ('en påstand på en fremmeds faktum',NULL,'INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES (''fact'',-97107,''Prøvenavn'')','NOT (f.id=ANY(v_maal.fakta) OR','NOT (f.id=-97107 OR f.id=ANY(v_maal.fakta) OR'),
+      -- Faktummet stod der i forvejen: kun påstanden er importens egen. Undtagelsen gælder de nye familier og ikke enhver familie.
+      ('en påstand på en fremmed families gamle faktum','nu_raat(''INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-97324,''''family'''',-97023,''''vielse'''')'')',
+        'INSERT INTO public.assertion(target_type,target_id,date_raw,calendar) VALUES (''fact'',-97324,''1950'',NULL)','(f.subjekt_type=''family'' AND f.subjekt_id=ANY(v_nye_familier))','(f.subjekt_type=''family'')')
     ) x(navn,foer,sql,fra,til) LOOP
     m:=CASE WHEN r.foer IS NULL THEN pg_temp.nu_h('finalize',pg_temp.nu_kald('',r.sql,v_som)) ELSE pg_temp.nu_h('finalize',r.foer,pg_temp.nu_kald('',r.sql,v_som)) END;
     CALL pg_temp.nu(r.navn,'afslut TILLAEG_SKRIVNING_UVENTET',m);
