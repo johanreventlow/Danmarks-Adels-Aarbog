@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§132 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§134 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 134. Slægtsnavnet står ikke dobbelt (`navneformer`) — DDL og genberegning i prod (2026-12-31)
+
+Stod slægtsnavnet i klammer, før en parentes eller før »til (gods)« i bogens navn, blev det sat på en gang til. Nu genkendes det. Databasen kan også gemme en
+slægts andre skrivemåder med bog og side. Bogens ord, rettigheder og politikker er ikke ændret.
+
+- **Lagt på 2026-12-31** efter projektejerens ja med `tools/navneformer-ddl/koer-blok.zsh` fra commit `12a1cb9a8` (PR #990).
+  Blokkens SHA-256 begynder med `665f5e8160d4`.
+- **Nyt:** faktatypen `navneform`, `red_tilfoej_navneform` og opslaget `private.person_slaegtsnavn`, som det viste navn, ændringsloggens navnesøgning og søgningen i bogens tekst bruger.
+  De fire almindelige skrivere afviser typen.
+- **Genberegnet:** 14 viste navne, det samme antal som i generalprøven. De har kun mistet gentagelsen, og ingen søgeord er gået tabt. Ingen skrivemåder er oprettet endnu.
+- **Tid i prod:** 4,3 sekunder for blokken og genberegningen, 7,4 sekunder i alt. På generalprøvens kopi tog blokken 0,2 sekund.
+- **Kontrol:** generalprøve med udrulning, tilbagerulning og udrulning igen på en kopi af prod, og verify-enheden `navneformer` grøn i prod, også efter udrulningen.
+- **Sikkerhedskopi lige før:** `daa-kopi-20261230T231214Z` (sha256 `d0836113767d45566d3e5fd063d2d1bfa1e508628c7f267781a01dff539a90db`).
+- **Vejen tilbage:** `koer-blok.zsh fortryd-ddl --jeg-mener-det` ([vejledning](runbooks/2026-12-28-navneformer-ddl.md)).
 
 ## 133. Importen af Ahlefeldt (DAA 1929) er udgivet — data i prod (2026-12-29 og 2026-12-30)
 

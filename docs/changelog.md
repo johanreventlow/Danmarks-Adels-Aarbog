@@ -10,6 +10,11 @@ dem frem står i [arkivets README](../.claude/skills/daa-extract/scripts/arkiv/R
 Ahlefeldt er den sjette slægt på siden og den største hidtil: 2.132 personer, 796 familier, 15 linjer og 1.321 biografier. Personer, der kan leve i dag, er skjult.
 En del dødsdatoer, og alle embeder, ordener og godser, kan foreløbig kun læses i biografierne. Se [§133](database-historik.md).
 
+## 2026-12-28 — Slægtsnavnet står ikke længere dobbelt (#990)
+
+Et slægtsnavn, der står i klammer, før en parentes eller før »til (gods)« i bogens navn, bliver ikke sat på en gang til. Databasen kan også gemme en slægts andre skrivemåder
+med bog og side, så de bliver genkendt. Søgning på skrivemåderne og et felt til dem i Redaktionen følger i næste PR. I prod 31/12 ([§134](database-historik.md)).
+
 ## 2026-12-28 — Familien siger, når den valgte udgave ikke har en post om et barn
 
 Vælger man en udgave på en persons side, står der nu »Ingen post i DAA 1939« ved de børn, udgaven ikke har en post om. Familien vises stadig samlet fra alle
