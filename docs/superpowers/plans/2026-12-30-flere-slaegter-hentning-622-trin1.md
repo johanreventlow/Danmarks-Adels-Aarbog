@@ -2,7 +2,7 @@
 
 > **For den, der udfører planen:** brug superpowers:subagent-driven-development, opgave for opgave. Trinene er afkrydsningsfelter.
 
-> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. Opgave 2-9 venter på projektejerens ja.
+> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2 er udført.** Opgave 3-9 venter på projektejerens ja.
 
 **Mål:** Fire opslag, som giver en gæst én slægt, to personers aner, navnelisten eller besiddelsernes slægter uden at hente hele registret.
 
@@ -55,7 +55,7 @@ Medlemskabstabellen alene duer ikke: 505 medlemskaber på kopien hører til post
 3. Ét led mere omkring kernen og derefter alle aner til alle i kerne og kant. Alle, der kommer til her, er `kant`.
 
 **`slaegter` og besiddelsernes slægter har deres egen, strengere regel**, `visesUnder` på personniveau: har én af personens poster slægt, er svaret personens egne slægter, og der gås ikke videre. Ellers
-følges familien, og der standses ved hver person, hvor én af posterne har slægt. Kernens gavmilde vandring må ikke bruges til det: den kan finde en slægt for meget. Er der præcis én slægt, vises den slægts
+følges ægtefæller, forældre og børn (rollen `barn`), men ikke søskende direkte, som i `naermeste`, og der standses ved hver person, hvor én af posterne har slægt. Kernens gavmilde vandring må ikke bruges til det: den kan finde en slægt for meget. Er der præcis én slægt, vises den slægts
 udsnit. Ellers begynder kernen med personen.
 
 Lofter: grundlaget 8.000 poster (`UDSNIT_STOR`), 100 led i alt for kerne og aner tilsammen (`UDSNIT_LED`; Reventlow bruger ca. 20); anekredsen 600 poster (`ANE_KREDS_STOR`), 60 led (`ANE_KREDS_LED`). De 600 er loftet i
@@ -111,12 +111,12 @@ Porten er **nået**: 33 % for Reventlow og 29 % for Ahlefeldt mod kravet på hø
 
 ### Opgave 2: Testdata og facit
 
-**Filer:** opret `tests/sql/fixtures/udsnit-622-data.sql`, `tests/sql/udsnit_622_facit.py`, `tests/sql/test-udsnit-622.sh <præfiks> [--skriv]`.
+**Filer:** opret `tests/sql/fixtures/udsnit-622-data.sql`, `tests/sql/udsnit_622_facit.py`, `tests/sql/test-udsnit-622.sh <præfiks>`.
 
 Byg efter `tests/sql/test-person-kreds-622.sh`: to baser, gæst, medlem og redaktør, baserne slettes til sidst, og scriptet nægter at køre, hvis en af dem findes. Facit regnes i python af tabellernes rækker
 (`pk.fuld()`), hentet som samme kalder, og medlemskaber hentet som ejer. Det må ikke kalde de nye funktioner.
 
-- [ ] Testdata oven på `person-kreds-622-data.sql`, id'er fra 920000, tre slægter A og B (udgivet) og C (ikke udgivet):
+- [x] Testdata oven på `person-kreds-622-data.sql`, id'er fra 920000, tre slægter A og B (udgivet) og C (ikke udgivet):
 
 | Tilfælde | Skal vise |
 |---|---|
@@ -135,8 +135,11 @@ Byg efter `tests/sql/test-person-kreds-622.sh`: to baser, gæst, medlem og redak
 | Ring i forældrene | funktionen standser |
 | Gods ejet af en B-person, ét ejet af en ægtefælle uden slægt, ét kun af en skjult, ét uden ejer | B, ægtefællens slægt, `[]`, `[]` |
 
-- [ ] Prøv, at facittet selv er følsomt: fjern én regel ad gangen i python, og se en forskel. Kør testen: rød med »funktionen findes ikke«.
-- [ ] Commit: `test(db): testdata og facit til udsnit af registret (#622)`
+- [x] Prøv, at facittet selv er følsomt: fjern én regel ad gangen i python, og se en forskel. Kør testen: rød med »funktionen findes ikke«.
+- [x] Commit: `test(db): testdata og facit til udsnit af registret (#622)`
+
+**Udført 31/12.** Facittet er prøvet mod svar skrevet i hånden og ved at slå 22 regler fra én ad gangen; hver giver et andet svar. Testen er rød med `UDSNIT_MANGLER`, til opgave 3-6 er bygget, og står
+derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger nu i `tests/sql/fixtures/pk-fuld.sql`, fælles med `test-person-kreds-622.sh`. `--skriv` kommer med opgave 7, som bruger filen.
 
 ### Opgave 3: Slægtsudsnittet
 
@@ -204,7 +207,7 @@ Byg efter `tests/sql/test-person-kreds-622.sh`: to baser, gæst, medlem og redak
 - [ ] Opgraderingstesten efter den levende, `test-nyeste-visninger-upgrade.sh`: rød før, grøn efter, to gange ændrer intet, tilbagerulningen giver prods katalog. Den nye overtager jobbet i `ci.yml` med de
       medbragte prøver, fordi den gamle kræver, at dens egen blok står sidst. Den gamle skrives i `tests/ikke-i-ci.txt` med den dækning, der går tabt. Er #990, #991 eller #976 kommet først, er forbilledet deres test. `PROD_SQL` er det commit, hvis SQL er i
       prod den dag, PR'en åbnes; rækkefølgen er #990 → #991 → #976, så det skifter.
-- [ ] `test-udsnit-622.sh` i samme CI-job som `test-person-kreds-622.sh`. 
+- [ ] `test-udsnit-622.sh` ud af `tests/ikke-i-ci.txt` og ind i samme CI-job som `test-person-kreds-622.sh`. 
 - [ ] `tools/ny-udgave/udelukkede-synlighed.sql`: de fem i `c_kendte` og en tællerække for hver, ellers standser næste import med `UDELUKKEDE_FUNKTION_UKENDT`. Kør `tests/sql/test-ny-udgave-kaede.py` lokalt.
 - [ ] `tests/testthat/test-reimport-writer-source-inventory.R`: registrér de nye funktioner, hvis deres kroppe bruger faste tal, den tæller.
 - [ ] `docs/decisions.md`: hvorfor gæster må kalde de fem, hvorfor to er DEFINER, lofterne, og at de lukkes sammen med tabellerne, når web og app kommer bag betaling.
