@@ -105,10 +105,10 @@ kreds ikke altid rummer nok familie til at afgøre det.
 kunne stoppe for tidligt: gennem en person, hvis slægt ikke er udgivet (for gæsten er han uden slægt), og gennem en post uden slægt, selv om en anden post for samme person har en.
 
 **Udvalget kræver sin egen funktion.** Følges familierne med gæstens rettigheder, prøves synligheden af de samme personer igen i hvert led. Det tog 290 ms for Ahlefeldt mod 36, når
-hver person prøves **én gang**. En smal hjælpefunktion, `public_slaegt_udsnit_ider`, er derfor `SECURITY DEFINER`. Den går aldrig videre gennem en skjult person, giver kun id'er på personer, kalderen
+hver person prøves **én gang**. En smal hjælpefunktion, `public_slaegt_udsnit_grundlag`, er derfor `SECURITY DEFINER`. Den leverer også slægtled for de samme personer; den nuværende funktion til det prøver synligheden igen og tog 71 ms for Ahlefeldts medlemmer. Den går aldrig videre gennem en skjult person, giver kun oplysninger om personer, kalderen
 selv kan se, og kun for udgivne slægter; redaktionen får alle. Den er også nødvendig, fordi medlemskabstabellen er lukket for klienterne og skal forblive det. Mønsteret er `public_slaegtsmedlemmer_uden_linje`.
 
-**Personer i kanten er et nyt begreb i `packages/core`.** Anerne er altid fuldstændige, men personer uden for kernen kan mangle ægtefæller, børn og søskende. Modellen får et sæt `ikkeHeltHentet`
+**Personer i kanten er et nyt begreb i `packages/core`.** Databasen sender deres id'er i feltet `kant`. Anerne er altid fuldstændige, men personer uden for kernen kan mangle ægtefæller, børn og søskende. Modellen får et sæt `ikkeHeltHentet`
 med deres id'er. Disse steder skal respektere det: antal børn og efterkommere, stamtræets udfoldning nedad og til siden (`TreeView`, `fokusTrae`, `buildBidirectionalColumns`), søskendelister og
 halvsøskende. De viser »Vis flere«, som henter personens eget udsnit, og aldrig »ingen«. `KredsModel` har ikke et sådant mærke i dag; dér kan kun personen selv vises.
 
@@ -118,7 +118,7 @@ En eller to personer, deres ægtefæller og alle deres aner, med poster for samm
 dem (`slaegtskabsKontekst`).
 
 - Svaret rummer også linjer og slægter for de to personer og deres ægtefæller; teksten ved »ingen forbindelse« bruger dem.
-- Loft: 1-2 id'er, 60 led og 1.000 poster. Målt over alle personer er det største antal aner til én person 76 (101 poster).
+- Loft: 1-2 id'er, 60 led og 600 poster. Målt over alle personer er det største antal aner til én person 76 (101 poster).
 - Den kan følge familierne med gæstens egne rettigheder; antallet er lille, og det tog højst 23 ms.
 - »Ingen påvist forbindelse« vises kun, når kredsen er hentet helt. Rammes et loft, eller fejler kaldet, vises fejlen, aldrig »ingen forbindelse«.
 
