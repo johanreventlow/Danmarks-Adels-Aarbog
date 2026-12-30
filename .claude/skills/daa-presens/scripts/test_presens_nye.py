@@ -19,6 +19,17 @@ def test_adoptivbarn_oprettes_ikke(ordet):
     assert pt.ikke_barn(ordet)
 
 
+@pytest.mark.parametrize("tekst", ["bortadopteret", "Adoptivb.", "pleje-datter", "sted-\nsøn", "stedd.", "stifdatter", "papsøn", "pl.datter", "pl. d.", "st.søn"])
+def test_flere_ord_for_ikke_almindelige_boern(tekst):
+    assert pt.ikke_barn(tekst)
+
+
+@pytest.mark.parametrize("tekst", ["gift samme sted d. 4. maj 1980", "født samme sted s. d.", "døde samme sted. Datter: Åse", "samme sted datter af", "samme sted b. 3. juni",
+                                   "St. D. 1980", "pl. b. 12", "pleje d. 1990", "sygeplejerske", "stedfortræder", "arbejdssted. Søn: Ib"])
+def test_almindelige_ord_er_ikke_et_stedbarn(tekst):
+    assert not pt.ikke_barn(tekst)
+
+
 def test_plejebarn_og_stedbarn_oprettes_ikke():
     for ordet in ("Plejesøn", "Steddatter"):
         l = liste(post("far", gift=[G1]), post("a", foraelder="far", tekst=ordet))

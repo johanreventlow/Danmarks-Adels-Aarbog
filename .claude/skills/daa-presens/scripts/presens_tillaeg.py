@@ -300,9 +300,13 @@ def _tidligere_slettet(eksport: dict, identitet: dict[str, int], raekker: dict[i
 
 # Også sammensætninger, bøjninger, bindestreger og forkortelser. En markør i en
 # anden post er kun et varsel. I barnets egen post er den et ubetinget nej.
+# »Samme sted d. 4. maj« og »St. D. 1980« er ikke stedbørn, så et løst »sted«
+# og en forkortelse foran et tal eller et stort bogstav tæller ikke.
+_BARNEORD = r"(?:barn|børn|søn|datter|døtr|øtr)"
 _IKKE_BARN = re.compile(
-    r"\badopt|\b(?:pleje|sted|pl\.|plej\.|st\.)[\s.‐‑–-]*"
-    r"(?:barn|børn|søn|datter|døtr|øtr|[bsd]\.)", re.I)
+    rf"adopt|\b(?:pleje|sted|stif|pap)(?:\s?[‐‑–-]\s?)?(?:{_BARNEORD}|[bsd]\.)"
+    rf"|\b(?:pleje|(?<!samme )sted)\s+{_BARNEORD}"
+    rf"|\b(?:pl|plej|st)\.[\s‐‑–-]*(?:{_BARNEORD}|(?-i:[bsd])\.(?!\s*\d))", re.I)
 
 
 def ikke_barn(tekst: str) -> bool:
