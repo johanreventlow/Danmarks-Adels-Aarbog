@@ -8,7 +8,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   linje, der bærer navnet. Steder har fortsat `place_navneform`. Bogens ord ændres aldrig.
 - **Slægtsnavnet sættes ikke på et navn, der allerede ender på det** i en af de kendte skrivemåder. Klammer, parenteser til sidst og »til (gods)« tæller ikke med.
 - **Systemet gætter ikke:** tilnærmet lighed bruges kun til søgning og match, aldrig til at vise eller gemme et navn.
-- **Åbent, før Ahlefeldt udgives:** om slægtens korte navn er nok i en gren med dobbeltnavn. I dag sættes dobbeltnavnet på.
+- **Åbent:** Ahlefeldts grene med dobbeltnavn. Navnet følger en person og mandslinjen, ikke en trykt linje; forslag i `docs/superpowers/specs/2026-12-30-navn-foelger-mandslinjen-design.md`.
 - Design og fravalg: `docs/superpowers/specs/2026-12-28-navneformer-design.md`.
 
 ## BESLUTTET: »Ingen post i …« under Familie, når den valgte udgave ikke har barnet (projektejeren, 2026-12-28)
