@@ -906,7 +906,8 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
         list(args[[1L]]))$value[[1L]], simplifyVector = FALSE),
       batch_result = jsonlite::fromJSON(query("SELECT public.red_reimport_batch_result($1,$2)::text AS value", list(
         args[[1L]]$id, args[[2L]]))$value[[1L]], simplifyVector = FALSE),
-      source_evidence = { execute("SELECT public.red_apply_reimport_source_evidence($1,$2,$3::jsonb)", list(
+      # query, aldrig execute, til en SELECT: RPostgres afbryder et resultat, der ikke er hentet, og gennem en pooler kan afbrydelsen ramme næste kald.
+      source_evidence = { query("SELECT public.red_apply_reimport_source_evidence($1,$2,$3::jsonb)", list(
         args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null"))); invisible(NULL) },
       person_create = {
         id <- query("SELECT public.red_apply_reimport_person_create($1,$2,$3::jsonb) AS id", list(

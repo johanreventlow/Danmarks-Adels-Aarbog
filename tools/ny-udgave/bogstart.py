@@ -76,7 +76,8 @@ class Bogstart(Bogimport):
         return {f.relative_to(self.kilder).as_posix(): f for f in self.kilder.rglob("*") if f.is_file() and f.relative_to(self.kilder).as_posix() not in (bi.SALT, bi.KAN_LEVE)}
 
     def klargoer(self, a: argparse.Namespace) -> None:
-        krav(not self.faerdige(), "IMPSTART_RAEKKEFOELGE", "importen er begyndt; kilderne må ikke skiftes")
+        begyndt = bool(self.faerdige())
+        krav(not (begyndt and self.pakke.exists()), "IMPSTART_RAEKKEFOELGE", "importen er nået til kandidater; kilderne og svarene må ikke skiftes")
         p = Proeve(a.kopi, a.opsaetning)
         krav(p.bog == self.bog, "BOG_FACIT", "opsætningen hører til en anden bog")
         stier = {**p.kildestier(), **{n: p.hjem / n for n in (bi.SALT, bi.KAN_LEVE)}}
@@ -91,6 +92,9 @@ class Bogstart(Bogimport):
             self.tjek_kilder()
         finally:
             self.kilder = maal
+        if begyndt:   # svarene er ikke brugt endnu, men alt andet kan de skrevne trin have læst
+            summer = [{f.relative_to(d).as_posix(): sha(f) for f in d.rglob("*") if f.is_file() and f.relative_to(d).parts[0] != "kort"} for d in (maal, ny)]
+            krav(summer[0] == summer[1], "IMPSTART_RAEKKEFOELGE", "importen er begyndt; kun svarene i kort/ må skiftes, og andre filer er heller ikke de samme")
         shutil.rmtree(maal, ignore_errors=True)
         os.replace(ny, maal)
         print(f"OK klargoer: {len(stier)} filer er prøvens")

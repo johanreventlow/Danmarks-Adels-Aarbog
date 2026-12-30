@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§132 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§134 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,51 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 134. Slægtsnavnet står ikke dobbelt (`navneformer`) — DDL og genberegning i prod (2026-12-31)
+
+Stod slægtsnavnet i klammer, før en parentes eller før »til (gods)« i bogens navn, blev det sat på en gang til. Nu genkendes det. Databasen kan også gemme en
+slægts andre skrivemåder med bog og side. Bogens ord, rettigheder og politikker er ikke ændret.
+
+- **Lagt på 2026-12-31** efter projektejerens ja med `tools/navneformer-ddl/koer-blok.zsh` fra commit `12a1cb9a8` (PR #990).
+  Blokkens SHA-256 begynder med `665f5e8160d4`.
+- **Nyt:** faktatypen `navneform`, `red_tilfoej_navneform` og opslaget `private.person_slaegtsnavn`, som det viste navn, ændringsloggens navnesøgning og søgningen i bogens tekst bruger.
+  De fire almindelige skrivere afviser typen.
+- **Genberegnet:** 14 viste navne, det samme antal som i generalprøven. De har kun mistet gentagelsen, og ingen søgeord er gået tabt. Ingen skrivemåder er oprettet endnu.
+- **Tid i prod:** 4,3 sekunder for blokken og genberegningen, 7,4 sekunder i alt. På generalprøvens kopi tog blokken 0,2 sekund.
+- **Kontrol:** generalprøve med udrulning, tilbagerulning og udrulning igen på en kopi af prod, og verify-enheden `navneformer` grøn i prod, også efter udrulningen.
+- **Sikkerhedskopi lige før:** `daa-kopi-20261230T231214Z` (sha256 `d0836113767d45566d3e5fd063d2d1bfa1e508628c7f267781a01dff539a90db`).
+- **Vejen tilbage:** `koer-blok.zsh fortryd-ddl --jeg-mener-det` ([vejledning](runbooks/2026-12-28-navneformer-ddl.md)).
+
+## 133. Importen af Ahlefeldt (DAA 1929) er udgivet — data i prod (2026-12-29 og 2026-12-30)
+
+Kun data, ingen DDL. Importen har nøglen `daa:1929:ahlefeldt` og er den anden bog gennem det generelle importprogram `tools/ny-udgave/bogstart.py`.
+
+- **Skrevet skjult 2026-12-29** på projektejerens ja i otte trin fra commit `ac8fa7724`: 1.380 poster, 2.132 personer (1.380 fra bogen og 752 ægtefæller), 796 familier,
+  2.912 familiemedlemskaber og slægten med 15 linjer. Hvert trin blev holdt op mod facit fra prøveimporten.
+- **Importen tog en hel dag.** Hver skrivning venter på svar over nettet, 0,3-0,75 sekund mod ca. 10 ms på en lokal kopi, og alt køres først som prøve. Den stoppede tre
+  gange undervejs og fortsatte, hvor den slap: en sen afbrydelse gennem databasens mellemled (rettet i PR #1001), en forbindelse, der døde under et langt stille kald, og et
+  mobilnet, der faldt ud. Intet blev skrevet halvt.
+- **Kontrol før udgivelsen:** 1.380 poster og 826 vielser som i prøven. 1.355 børn står hos bogens forælder, 1.261 også hos den anden, og 225 af 237 børn hos det ægteskab,
+  bogens overskrift nævner. 20 tilfældige afdøde og de tre største familier er holdt op mod bogens tekst på prøvekopien.
+- **Udgivet 2026-12-30** på projektejerens ja efter en ny sikkerhedskopi (`daa-kopi-20261229T223725Z`, sha256 `77cf3d31986b32571ef69ba51e91ab2d72d4333a83ed32a8490406d22b4cab2c`):
+  2.132 personer, 1.321 biografier og 1 slægt.
+- **59 poster handler om personer, der kan leve i dag.** De er markeret som levende. Efter udgivelsen er det prøvet, at hverken en gæst eller et medlem kan se noget om dem.
+- **Gæstekontrol mod hjemmesidens egen adgang:** 4.081 personer (2.008 før), 0 levende og 6 slægter. Søgning, personside og stamtræ er åbnet.
+- **Optællingen efter en import** (`tools/vielse-tekst-ddl/koer-blok.zsh --optael`) er grøn.
+- **Tal i prod bagefter:** 4.645 personer, 1.722 familier, 6.100 familiemedlemskaber, 2.858 narrativer, 13.433 fakta, 16.695 påstande, 15.837 konklusioner,
+  15.667 kildehenvisninger, 2.856 relationer, 7 kilder, 10.252 ændringssæt og 34.744 ændringshændelser.
+- **Vejen tilbage:** `bogstart.py prod skjul`, og derefter `fortryd` i 14 dage fra udgivelsen, så længe ingen har rettet i importens personer.
+
+**Kendte rester:**
+
+- **376 dødsoplysninger og 81 fødselsoplysninger er ikke vist,** selv om de er trukket ud. Krydstjekket (`livskrydstjek.py`) kunne ikke bekræfte, at de er hovedpersonens egne,
+  og skrev dem som uafklarede. De skal afgøres og lægges ind som et tillæg. 318 afdøde mangler derfor en dødsdato, som står i deres biografi.
+- **Basen fylder 415 MB** (152 MB den 24. december). Importens fortrydelseslog, `private.creation_import_write`, er de 142 MB. Supabases gratis plan har en grænse på 500 MB, så
+  pladsen skal afklares før den næste store slægt.
+- **Hastigheden:** som gæst over et mobilnet var siderne typisk klar på 3,8 sekunder, men 2 af 24 besøg i roligt tempo ramte gæsternes grænse på 3 sekunder og tog knap 9, fordi siden prøvede igen. På prøvekopien svarede de samme opslag på 63-128 ms. Årsagen er ikke fundet; mål igen, når databasen har haft ro efter importen.
+- 16 par dubletter, 37 personer, der står to steder i bogen, ca. 30 ægtefæller uden læsbart navn og 10 børn uden forældre ordnes i Redaktionen.
+- Embeder, ordener, godser og vielsesdatoer kan foreløbig kun læses i biografierne.
 
 ## 132. Hurtige opslag på nyeste fortolkning (`nyeste-visninger`) — DDL i prod (2026-12-28)
 
