@@ -1,14 +1,19 @@
 # Changelog
 
-## 2026-12-28 — Slægtsnavnet står ikke længere dobbelt (#990)
+## 2026-12-30 — 1939-importens engangsprogrammer er arkiveret
 
-Et slægtsnavn, der står i klammer, før en parentes eller før »til (gods)« i bogens navn, bliver ikke sat på en gang til. Databasen kan også gemme en slægts andre skrivemåder
-med bog og side, så de bliver genkendt. Søgning på skrivemåderne og et felt til dem i Redaktionen følger i næste PR.
+62 programmer, som kun kunne bruges til Reventlows 1939-data, og deres tests er taget ud. De ligger stadig i historikken; oversigten og kommandoerne til at hente
+dem frem står i [arkivets README](../.claude/skills/daa-extract/scripts/arkiv/README.md). Ingen ændring på siden, i appen eller i databasen.
 
 ## 2026-12-30 — Slægten Ahlefeldt er på siden (DAA 1929)
 
 Ahlefeldt er den sjette slægt på siden og den største hidtil: 2.132 personer, 796 familier, 15 linjer og 1.321 biografier. Personer, der kan leve i dag, er skjult.
 En del dødsdatoer, og alle embeder, ordener og godser, kan foreløbig kun læses i biografierne. Se [§133](database-historik.md).
+
+## 2026-12-28 — Slægtsnavnet står ikke længere dobbelt (#990)
+
+Et slægtsnavn, der står i klammer, før en parentes eller før »til (gods)« i bogens navn, bliver ikke sat på en gang til. Databasen kan også gemme en slægts andre skrivemåder
+med bog og side, så de bliver genkendt. Søgning på skrivemåderne og et felt til dem i Redaktionen følger i næste PR.
 
 ## 2026-12-28 — Familien siger, når den valgte udgave ikke har en post om et barn
 

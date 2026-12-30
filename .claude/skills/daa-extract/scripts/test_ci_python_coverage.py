@@ -90,11 +90,7 @@ def test_exclusions_point_at_things_that_exist():
 
 # Review 37 C13: node-testfiler (`test_*.mjs`) i skill-mapperne kører ikke under pytest og var usynlige for vagten.
 # Hver skal enten køres af ci.yml (stien står i workflowet) eller stå her med årsagen til, at den kun køres lokalt.
-KUN_LOKALT_MJS = {
-    ".claude/skills/daa-extract/scripts/test_c3_html_review_browser_1939_v50.mjs":
-        "kræver Playwright-Chromium og /usr/bin/python3; CI-minutterne er begrænsede. Køres lokalt med "
-        "`node <fil>`, når C3-HTML-reviewet (build_c3_html_review_1939_v50.py) ændres.",
-}
+KUN_LOKALT_MJS: dict[str, str] = {}
 
 
 def _mjs_test_files():
@@ -130,12 +126,8 @@ def test_every_exclusion_carries_a_reason():
 
 # Review 37 C7: python-skips er tavse huller. CI-trinnet håndhæver et loft (SKIP_LOFT); testen sikrer, at loftet findes,
 # og at filer, der som helhed springes over i CI, står her med årsag (de dækker kun lokale kørsler med privat artefakt).
-SKIP_LOFT_MAX = 45
-KUN_LOKALT_PY = {
-    ".claude/skills/daa-extract/scripts/test_build_name_completion_manifest_1939_v50.py":
-        "alle tests bortset fra to env-vagt-tests kræver DAA_1939_V50_NAME_COMPLETION_SOURCE_MANIFEST (privat, gitignoreret "
-        "kildemanifest; invariant 8). Springes over i CI (30 skips) og køres lokalt med miljøvariablen sat.",
-}
+SKIP_LOFT_MAX = 5
+KUN_LOKALT_PY: dict[str, str] = {}
 
 
 def test_ci_enforces_a_python_skip_ceiling():
@@ -150,7 +142,6 @@ def test_local_only_python_tests_exist_and_state_their_gate():
     for f, aarsag in KUN_LOKALT_PY.items():
         assert (REPO / f).is_file(), f"forældet KUN_LOKALT_PY: {f}"
         assert aarsag.strip(), f"KUN_LOKALT_PY uden årsag: {f}"
-        assert "DAA_1939_V50_NAME_COMPLETION_SOURCE_MANIFEST" in (REPO / f).read_text(encoding="utf-8")
 
 
 def test_tools_testfiler_er_med():
