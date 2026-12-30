@@ -266,7 +266,7 @@ laes_svar <- function(sti) {
 # Skrivning (Task 3): DB + Storage bag injicerede ops, så rækkefølgen kan testes uden prod.
 # ---------------------------------------------------------------------------------------------------------------
 
-BILLEDER_REDAKTOER_UUID <- "ba4ce28d-42a0-48af-a47c-773c26934236" # samme som apply_d2_spouses_1939_v50.R
+BILLEDER_REDAKTOER_UUID <- "ba4ce28d-42a0-48af-a47c-773c26934236" # samme som i 1939-importens engangsprogrammer
 BILLEDER_VARIANTER <- c("medium", "thumb")
 
 billede_sti <- function(sha, tier) sprintf("redaktor/%s/%s-%s.jpg", substr(sha, 1L, 2L), sha, tier)
