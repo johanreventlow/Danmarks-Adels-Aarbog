@@ -2,8 +2,7 @@
 
 > **For den, der udfører planen:** brug superpowers:subagent-driven-development, opgave for opgave. Trinene er afkrydsningsfelter.
 
-> **Status: rettet efter review 30/12.** Reviewet sagde NO-GO for opgave 2-9, til porten i opgave 1 er afgjort. Planen følger det: **kun opgave 1 må begynde**, og først når projektejeren har
-> valgt mellem én og to synlighedsprøver (designets afsnit »Synligheden«). Planen er skrevet til én prøve; ved to bortfalder flytningen i opgave 1, og porten kan ikke ventes nået for de to store slægter.
+> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. Opgave 2-9 venter på projektejerens ja.
 
 **Mål:** Fire opslag, som giver en gæst én slægt, to personers aner, navnelisten eller besiddelsernes slægter uden at hente hele registret.
 
@@ -76,19 +75,39 @@ Fem tilfælde, der let overses. Hver har en test i den nævnte opgave.
 
 ### Opgave 1: Måleporten (afgør, om resten bygges)
 
-**Filer:** `tools/udsnit-622/maal.sql` (prototype og måling i én transaktion, der ender med `ROLLBACK`). Kør mod en lokal kopi over unix-socket.
+**Filer:** `tools/udsnit-622/prototype.sql`, `maal.sql` (måling) og `kontrol.py` (facit), alt i transaktioner, der ender med `ROLLBACK`. Kør mod en lokal kopi over unix-socket.
 
-- [ ] Skriv prototypen af `public_slaegt_udsnit_grundlag` og `public_slaegt_udsnit` med **alle** felter fra aftalen. Slægtled læses direkte fra `private.person_kilde_koordinat` for de id'er, funktionen
+- [x] Skriv prototypen af `public_slaegt_udsnit_grundlag` og `public_slaegt_udsnit` med **alle** felter fra aftalen. Slægtled læses direkte fra `private.person_kilde_koordinat` for de id'er, funktionen
       allerede har prøvet. Genbrug af `public_person_koordinater_for` er fravalgt: 71 ms for 1.321 poster i bidder à 600, målt 30/12, mod 62 ms for hele registret.
-- [ ] Mål som gæst med prods indstillinger (`jit=off`, `random_page_cost=1.1`, `work_mem='2184kB'`, `max_parallel_workers_per_gather=0`): bedste af fem og første kald i en ny session, for hver slægt,
+- [x] Mål som gæst med prods indstillinger (`jit=off`, `random_page_cost=1.1`, `work_mem='2184kB'`, `max_parallel_workers_per_gather=0`): bedste af fem og første kald i en ny session, for hver slægt,
       og i samme kørsel de tre nuværende kald.
-- [ ] Mål de nuværende kald og udsnittene **skiftevis i samme kørsel**, ni runder. Tal fra forskellige kørsler må ikke sammenlignes; maskinens belastning flytter dem til det dobbelte.
-- [ ] **Porten:** for både Ahlefeldt og Reventlow højst 60 % af de tre nuværende kald tilsammen (30/12: 185 ms, altså ca. 110). Skøn med én prøve: 26-30 ms udvælgelse, ca. 10 ms rækker og ca. 35 ms
+- [x] Mål de nuværende kald og udsnittene **skiftevis i samme kørsel**, ni runder. Tal fra forskellige kørsler må ikke sammenlignes; maskinens belastning flytter dem til det dobbelte.
+- [x] **Porten:** for både Ahlefeldt og Reventlow højst 60 % af de tre nuværende kald tilsammen (30/12: 185 ms, altså ca. 110). Skøn med én prøve: 26-30 ms udvælgelse, ca. 10 ms rækker og ca. 35 ms
       evidens, plus slægtled og dobbelte poster, som ikke er målt for sig.
-- [ ] Fakta, konklusioner og kilder må **ikke** flyttes til grundlaget; dér er tabellernes regler det sidste værn.
-- [ ] **Stop her i alle tilfælde**, og læg tallene frem for projektejeren. Under 60 %: fortsæt med opgave 2. Over: vælg mellem at fortsætte for størrelsens og de små slægters skyld eller at tage
+- [x] Fakta, konklusioner og kilder må **ikke** flyttes til grundlaget; dér er tabellernes regler det sidste værn.
+- [x] **Stop her i alle tilfælde**, og læg tallene frem for projektejeren. Under 60 %: fortsæt med opgave 2. Over: vælg mellem at fortsætte for størrelsens og de små slægters skyld eller at tage
       designet op igen.
-- [ ] Mål den pakkede størrelse af svarene. Skriv alle tal i PR'en. Commit: `test(db): mål udsnit af registret på en lokal kopi (#622)`
+- [x] Mål den pakkede størrelse af svarene. Skriv alle tal i PR'en. Commit: `test(db): mål udsnit af registret på en lokal kopi (#622)`
+
+### Resultat af måleporten (31/12, lokal kopi, ét tjek)
+
+Porten er **nået**: 33 % for Reventlow og 29 % for Ahlefeldt mod kravet på højst 60 %. Målt som gæst, skiftevis i samme kørsel, bedste af ni; alle felter er med.
+
+| Kald | Tid | Af i dag | Første kald på ny forbindelse | Pakket |
+|---|---|---|---|---|
+| I dag, tre kald | 195 ms | 100 % | 210-236 ms | 146 kB |
+| Reventlow (1.763 poster) | 65 ms | 33 % | 79-86 ms | 76 kB |
+| Ahlefeldt (2.073) | 56 ms | 29 % | 70-208 ms | 65 kB |
+| Revenfeld (764) | 33 ms | 17 % | 44-45 ms | 38 kB |
+| Bardenfleth (767) | 32 ms | 16 % | 44-48 ms | 37 kB |
+| Walstorp (77) | 3 ms | 2 % | 10-11 ms | 3 kB |
+| Muggele (18) | 2 ms | 1 % | 8-9 ms | 1 kB |
+
+- **Indholdet er kontrolleret** af `tools/udsnit-622/kontrol.py`: alle 12 felter er lig et uafhængigt facit regnet af dagens kald for alle seks slægter, og kernen mangler ingen, som appens regel finder.
+  Det samme gælder, efter at 234 personer er gjort levende i samme transaktion (341 skjulte i alt): ingen af dem står i noget udsnit.
+- **Kernen er større end nødvendigt for Revenfeld og Bardenfleth** (539 mod 50 og 634 mod 153 efter appens regel). Vandringen går videre fra en post uden slægt, også når personens anden post har en, og når
+  derfor ind i Reventlow. Det er den sikre retning. Standser den i stedet ved personen, bliver udsnittene små, men for små, hvis `validateGroups` afviser gruppen. Afgøres i opgave 3.
+- **Ikke med i prototypen:** opslag på en person, loftet på antal poster og vejen, når de gemte slægtled er forældede.
 
 ### Opgave 2: Testdata og facit
 

@@ -72,13 +72,15 @@ og de tre kald er det, der skal gøres mindre.
   deres ægteskaber indbyrdes og deres aner. Dommen bliver derfor den samme som med hele registret, og samme person kan ikke være én på én side og to på en anden. Reglen er
   ufravigelig og har sin egen test.
 
-### Synligheden: én prøve eller to (projektejerens valg, åbent)
+### Synligheden: én prøve eller to
+
+**Besluttet af projektejeren 31/12: én prøve.** Målt på kopien med alle felter: Reventlow 33 % og Ahlefeldt 29 % af dagens tid.
 
 | | To prøver | Én prøve (anbefalet) |
 |---|---|---|
 | Personer, familierækker og dobbelte poster | tabellernes regler prøver dem igen | læses for netop de personer, udvælgelsen lige har prøvet med den samme regel |
 | Fakta, konklusioner og kilder | tabellernes regler | tabellernes regler, uændret |
-| Databasens tid for Ahlefeldt og Reventlow | skøn: 80-115 % af i dag | skøn: 40-50 % af i dag |
+| Databasens tid for Ahlefeldt og Reventlow | skøn: 80-115 % af i dag | målt: 29-33 % af i dag |
 | Hvis der er en fejl i den nye funktion | tabellernes regler fanger den | en skjult persons navn og årstal kunne blive vist |
 
 Den ene prøve er den samme regel, `entitet_offentlig`, som tabellerne bruger. `public_person_koordinater_for` virker allerede sådan. Værnene er: rækkerne læses kun ud fra den prøvede liste i samme
