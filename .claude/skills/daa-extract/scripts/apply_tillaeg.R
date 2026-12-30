@@ -404,10 +404,14 @@ execute_tillaeg <- function(pakke, mode, gateway, sql, tidsgraense_ms = 60000L) 
         if (identical(fejl$kode, "TILLAEG_LAAS_OPTAGET")) stop(tillaeg_betingelse(fejl$kode, fejl$detalje, "tillaeg_laas_optaget", "55P03"))
         stop(e)
       })
-    # Fortrydelsen tælles, som udgivelsen blev det: uden de personer, importen selv har oprettet. Ellers ville de gøre de dødes familier til nulevendes.
+    # Fortrydelsen tælles, som udgivelsen blev det: uden de personer og familier, importen selv har oprettet. Ellers ville de nye gøre de dødes familier til
+    # nulevendes, og en ny familie med en kendt, der lever, ville skifte fra »andre« til »nulevende«.
     maal <- pakke$maal
-    if (nye && !udgiv) maal$uden_personer <- I(as.numeric(unlist(jsonlite::fromJSON(
-      call("tillaeg_grundlag", sql$nye$egne, jsonlite::toJSON(list(import_id = pakke$import_id), auto_unbox = TRUE))))))
+    if (nye && !udgiv) {
+      egne <- jsonlite::fromJSON(call("tillaeg_grundlag", sql$nye$egne, jsonlite::toJSON(list(import_id = pakke$import_id), auto_unbox = TRUE)))
+      maal$uden_personer <- I(as.numeric(unlist(egne$personer)))
+      maal$uden_familier <- I(as.numeric(unlist(egne$familier)))
+    }
     grundlag <- tillaeg_grundlag_svar(call, sql, maal)
     virkningsfamilier <- if (maaling) { if (udgiv) as.numeric(kendte) else "alle" }
     foer <- tillaeg_tael(call, sql, grundlag, virkningsfamilier)

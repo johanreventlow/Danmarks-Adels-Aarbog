@@ -56,6 +56,8 @@ led(vej,n) AS (
 SELECT jsonb_build_object('rolle',current_user,'synlige',sum(n),'led',jsonb_object_agg(vej,n))::text AS svar FROM led
 
 -- del: egne
--- Kun ved fortrydelse: de personer, importen har oprettet (målet er {"import_id": …}).
-SELECT coalesce(json_agg((w.pk->>'id')::bigint ORDER BY 1),'[]')::text AS svar FROM private.creation_import_write w
-WHERE w.import_id=((:'maal'::jsonb)->>'import_id')::uuid AND w.tabel='person' AND w.op='INSERT'
+-- Kun ved fortrydelse: de personer og familier, importen har oprettet (målet er {"import_id": …}).
+SELECT json_build_object('personer',coalesce(json_agg(w.id ORDER BY w.id) FILTER (WHERE w.tabel='person'),'[]'),
+  'familier',coalesce(json_agg(w.id ORDER BY w.id) FILTER (WHERE w.tabel='family'),'[]'))::text AS svar
+FROM (SELECT DISTINCT tabel,(pk->>'id')::bigint AS id FROM private.creation_import_write
+  WHERE import_id=((:'maal'::jsonb)->>'import_id')::uuid AND tabel IN ('person','family') AND op='INSERT') w

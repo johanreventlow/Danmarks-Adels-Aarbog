@@ -696,12 +696,16 @@ WHERE v.navn='Vimmeline Pilfinger' AND x.rolle='partner' ORDER BY 1"""
 RETTE_DATOER = "Bjarkolf Tangmose|2014-06-11\nKvistbert Mosegærde|2017-05-05"
 
 
-def proeve_nye_hele_turen():
+def proeve_nye_hele_turen(far_lever=False):
     """Uden de målte tal stopper udgivelsen; de måles, skrives i arket, og så udgives og fortrydes tillægget med nye personer."""
     if not SOCKET:
         print("SPRUNGET nye_hele_turen: --lokal-kopi kræver en socket")
         return
     p = Proeve("nye")
+    if far_lever:
+        psql("SET session_replication_role=replica; UPDATE public.person SET levende=true WHERE id=-97301")
+        p.ark["tilstand"] = json.loads(psql(f"SELECT private.tillaeg_tilstand('{json.dumps(p.ark['maal'])}'::jsonb,'{p.imp}')"))
+        (p.mappe / "ark.json").write_text(json.dumps(p.ark))
     foer = aftryk()
     kode, ud = p.koer(p.pakke(), "--dry-run")
     kraev(kode == 1 and "STOP TILLAEG_VAEKST" in ud, ud)
@@ -742,6 +746,11 @@ def proeve_nye_hele_turen():
     fortryd(p)
     rest = [t for t in forskel(foer, aftryk()) if t.startswith("public.") and t not in ("public.change_set", "public.change_event")]
     kraev(rest == [], f"fortrydelsen efterlader ændringer i {rest}")
+
+
+def proeve_nye_hele_turen_levende():
+    """En præsensliste handler om nulevende: den nye hustru gifter sig med en kendt, der lever. Den nye familie skal tælles ens ved udgivelse og fortrydelse."""
+    proeve_nye_hele_turen(far_lever=True)
 
 
 def proeve_nye_byttede_beviser():

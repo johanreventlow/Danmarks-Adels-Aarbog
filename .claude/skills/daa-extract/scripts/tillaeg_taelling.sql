@@ -7,11 +7,13 @@
 
 -- del: grundlag
 WITH maal AS (SELECT :'maal'::jsonb AS m),
--- `uden_personer` er kun sat ved fortrydelse af et tillæg med nye: de personer, importen har oprettet, regnes ikke med.
+-- `uden_personer` og `uden_familier` er kun sat ved fortrydelse af et tillæg med nye: det, importen har oprettet, regnes ikke med, for det fandtes ikke, da
+-- der blev talt før udgivelsen. En ny familie med en kendt, der lever, tælles derfor begge gange blandt »andre«.
 levende AS MATERIALIZED (SELECT id FROM public.person WHERE levende IS DISTINCT FROM false
   AND NOT coalesce((SELECT m->'uden_personer' FROM maal),'[]') @> to_jsonb(id)),
 medlem AS MATERIALIZED (SELECT f.family_id,m.rolle='partner' AS partner,l.id IS NOT NULL AS lever FROM (SELECT id AS family_id FROM public.family) f
-  JOIN public.family_member m USING (family_id) LEFT JOIN levende l ON l.id=m.person_id),
+  JOIN public.family_member m USING (family_id) LEFT JOIN levende l ON l.id=m.person_id
+  WHERE NOT coalesce((SELECT m->'uden_familier' FROM maal),'[]') @> to_jsonb(f.family_id)),
 familier AS MATERIALIZED (SELECT family_id FROM medlem GROUP BY 1 HAVING bool_or(lever)),
 par AS MATERIALIZED (SELECT family_id FROM medlem GROUP BY 1 HAVING coalesce(bool_or(lever) FILTER (WHERE partner),bool_or(lever))),
 fakta AS MATERIALIZED (SELECT f.id FROM public.fact f WHERE f.faktatype IN ('skilsmisse','fødenavn','forældre_ukendt')

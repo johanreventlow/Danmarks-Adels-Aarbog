@@ -389,7 +389,7 @@ Kernen kræver søskende i målet. Opslaget udvider målet med de eksisterende b
   arkets sum, og kørslen i prod skal ramme dem præcist. De ændrer ikke, hvad der skrives; det færdige ark prøvekøres derfor én gang til.
 
 **Som bygget (opgave 11):** de nyes vækst prøves i `tillaeg_nye_synlige.sql`, før `red_tillaeg_afslut`. Fortrydelsens tal er udgivelsens spejlvendt, fordi fortrydelsen tæller uden de
-personer, importen selv har oprettet; ellers ville en død familie med et nyt barn tælle som nulevende. `--maal-virkning --fortryd` og `build_import_manifest.py --virkning <fil>` findes til tilfældet, hvor
+personer og familier, importen selv har oprettet; ellers ville en død familie med et nyt barn tælle som nulevende, og en ny familie med en kendt, der lever, skifte gruppe, så fortrydelsen stoppede. `--maal-virkning --fortryd` og `build_import_manifest.py --virkning <fil>` findes til tilfældet, hvor
 basen har ændret sig siden udgivelsen.
 
 **Prøver** (`test_tillaeg_pakke.py`, `test-tillaeg-program.sh`): `test_null_kun_for_ny`, `test_raekkefoelge`, `test_virkning_familie_lukkes`, `test_virkning_uforklaret_stopper` (en ekstra synlig række fra en opdigtet fejl kan
