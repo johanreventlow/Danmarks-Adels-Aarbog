@@ -41274,14 +41274,17 @@ BEGIN
   IF v_tvivl THEN v_beregnet:=ARRAY(SELECT ROW(b.*)::private.person_kilde_koordinat FROM private.person_kilde_koordinat_beregn() b); END IF;
 
   -- Kildens linjekoder med den slægt, klienten giver dem (keyFor i packages/core/src/lineage.ts): stamtavleskemaets, når indgangen har præcis én
-  -- kanonisk linje, ellers linjens egen. Kun slægter, kalderen kan se.
-  WITH kode AS (
-    SELECT l.source_id,l.kode,l.slaegt_id,1 AS orden FROM public.lineage l WHERE l.kode<>'' AND l.slaegt_id IS NOT NULL
-    UNION ALL
-    SELECT k.source_id,e.code,k.slaegt_id,0 FROM public.lineage_scheme k JOIN public.lineage_scheme_entry e ON e.scheme_id=k.id
-     WHERE k.kind='stamtavle'
-       AND (SELECT count(DISTINCT x.lineage_id) FROM public.lineage_scheme_entry_lineage x WHERE x.entry_id=e.id AND x.relation_kind='canonical')=1),
-  valgt AS (SELECT DISTINCT ON (k.source_id,k.kode) k.source_id||':'||k.kode AS linje,k.slaegt_id FROM kode k ORDER BY k.source_id,k.kode,k.orden)
+  -- kanonisk linje, ellers linjens egen. Står koden flere gange for samme kilde, gælder den sidste, som hos klienten. Kun slægter, kalderen kan se.
+  WITH raekke AS (
+    SELECT DISTINCT ON (l.source_id,l.kode) l.source_id||':'||l.kode AS linje,l.slaegt_id FROM public.lineage l
+     WHERE l.source_id IS NOT NULL AND l.kode<>'' ORDER BY l.source_id,l.kode,l.id DESC),
+  indgang AS (
+    SELECT DISTINCT ON (k.source_id,e.code) k.source_id||':'||e.code AS linje,k.slaegt_id,e.id
+      FROM public.lineage_scheme k JOIN public.lineage_scheme_entry e ON e.scheme_id=k.id
+     WHERE k.kind='stamtavle' AND k.source_id IS NOT NULL ORDER BY k.source_id,e.code,e.id DESC),
+  kanonisk AS (SELECT i.linje,i.slaegt_id FROM indgang i WHERE
+    (SELECT count(DISTINCT x.lineage_id) FROM public.lineage_scheme_entry_lineage x WHERE x.entry_id=i.id AND x.relation_kind='canonical')=1),
+  valgt AS (SELECT k.linje,k.slaegt_id FROM kanonisk k UNION ALL SELECT r.linje,r.slaegt_id FROM raekke r WHERE r.linje NOT IN (SELECT k.linje FROM kanonisk k))
   SELECT coalesce(array_agg(v.linje ORDER BY v.linje),'{}'),coalesce(array_agg(v.slaegt_id ORDER BY v.linje),'{}') INTO v_linjer,v_linjers_slaegt
     FROM valgt v JOIN public.slaegt s ON s.id=v.slaegt_id WHERE v_red OR s.status IN ('active','historical');
 
@@ -41306,9 +41309,11 @@ BEGIN
                      JOIN public.family_member b ON b.family_id=a.family_id
                     WHERE a.rolle='partner' AND lower(b.rolle) IN ('partner','barn') OR a.rolle='barn' AND lower(b.rolle)='partner'
                    EXCEPT SELECT unnest(v_ider));
+      -- Skjulte fjernes, før leddet tælles: ellers kunne loftet røbe dem.
+      v_nye:=private.udsnit_poster(v_nye,v_ider,v_red);
       EXIT WHEN v_nye='{}';
       v_led:=v_led+1; IF v_led>100 THEN RAISE EXCEPTION 'UDSNIT_LED' USING ERRCODE='22023'; END IF;
-      v_nye:=private.udsnit_poster(v_nye,v_ider,v_red); v_ider:=v_ider||v_nye;
+      v_ider:=v_ider||v_nye;
     END LOOP;
     v_led:=0;
     IF cardinality(v_slaegter)=1 THEN p_slaegt_id:=v_slaegter[1]; END IF;
@@ -41334,9 +41339,10 @@ BEGIN
     v_nye:=ARRAY(SELECT b.person_id FROM (SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_nye)) a
                    JOIN public.family_member b ON b.family_id=a.family_id
                  EXCEPT SELECT unnest(v_ider));
+    v_nye:=private.udsnit_poster(v_nye,v_ider,v_red);
     EXIT WHEN v_nye='{}';
     v_led:=v_led+1; IF v_led>100 THEN RAISE EXCEPTION 'UDSNIT_LED' USING ERRCODE='22023'; END IF;
-    v_nye:=private.udsnit_poster(v_nye,v_ider,v_red); v_ider:=v_ider||v_nye;
+    v_ider:=v_ider||v_nye;
     v_nye:=ARRAY(SELECT x.id FROM unnest(v_nye) AS x(id)
       WHERE NOT EXISTS (SELECT 1 FROM private.person_kilde_koordinat q WHERE NOT v_tvivl AND q.person_id=x.id AND q.source_id||':'||q.legacy_line_code=ANY(v_linjer))
         AND NOT EXISTS (SELECT 1 FROM unnest(v_beregnet) q WHERE v_tvivl AND q.person_id=x.id AND q.source_id||':'||q.legacy_line_code=ANY(v_linjer))
@@ -41356,9 +41362,10 @@ BEGIN
   LOOP
     v_nye:=ARRAY(SELECT f.person_id FROM (SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_nye) AND lower(m.rolle)='barn') b
                    JOIN public.family_member f ON f.family_id=b.family_id AND lower(f.rolle)='partner' EXCEPT SELECT unnest(v_ider));
+    v_nye:=private.udsnit_poster(v_nye,v_ider,v_red);
     EXIT WHEN v_nye='{}';
     v_led:=v_led+1; IF v_led>100 THEN RAISE EXCEPTION 'UDSNIT_LED' USING ERRCODE='22023'; END IF;
-    v_nye:=private.udsnit_poster(v_nye,v_ider,v_red); v_ider:=v_ider||v_nye;
+    v_ider:=v_ider||v_nye;
   END LOOP;
 
   -- Stifterne af de linjer, udsnittet bruger: den første post, kalderen kan se, i compareLineHead-orden. De er med i koordinaterne, også når de ikke er

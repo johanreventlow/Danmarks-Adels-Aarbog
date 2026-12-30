@@ -14,13 +14,18 @@ INSERT INTO lineage(id,source_id,kode,navn,slaegtsnavn,parent_lineage_id,slaegt_
  (920010,NULL,NULL,'Aftensol','Aftensol',NULL,920101),(920011,920001,'A1','Linje A1',NULL,920010,920101),
  (920020,NULL,NULL,'Birkeskov','Birkeskov',NULL,920102),(920021,920002,'B1','Linje B1',NULL,920010,920101),
  (920022,920002,'B2','Linje B2',NULL,920020,920102),(920023,NULL,NULL,'Linje B1 samlet',NULL,920020,920102),
+ -- B3 og B4 står i to skemaer over samme bog, ét for hver slægt. Klienten tager den sidste indgang: for B3 skemaets A; for B4 har den
+ -- sidste ingen kanonisk linje, så dér gælder linjens egen række, der også er A.
+ (920024,920002,'B3','Linje B3',NULL,920020,920102),(920025,920002,'B4','Linje B4',NULL,920010,920101),
  (920030,NULL,NULL,'Cikorie','Cikorie',NULL,920103),(920031,920003,'C1','Linje C1',NULL,920030,920103);
-INSERT INTO lineage_scheme(id,slaegt_id,source_id,kind,label) VALUES (920001,920102,920002,'stamtavle','1912');
-INSERT INTO lineage_scheme_entry(id,scheme_id,slaegt_id,code,label,sort_order) VALUES (920001,920001,920102,'B1','Linje B1',1),(920002,920001,920102,'B2','Linje B2',2);
-INSERT INTO lineage_scheme_entry_lineage(entry_id,lineage_id,slaegt_id,relation_kind) VALUES (920001,920023,920102,'canonical');
+INSERT INTO lineage_scheme(id,slaegt_id,source_id,kind,label) VALUES (920001,920102,920002,'stamtavle','1912'),(920002,920101,920002,'stamtavle','1912 A');
+INSERT INTO lineage_scheme_entry(id,scheme_id,slaegt_id,code,label,sort_order) VALUES (920001,920001,920102,'B1','Linje B1',1),(920002,920001,920102,'B2','Linje B2',2),
+ (920003,920001,920102,'B3','Linje B3',3),(920004,920002,920101,'B3','Linje B3',1),(920005,920001,920102,'B4','Linje B4',4),(920006,920002,920101,'B4','Linje B4',2);
+INSERT INTO lineage_scheme_entry_lineage(entry_id,lineage_id,slaegt_id,relation_kind) VALUES (920001,920023,920102,'canonical'),
+ (920003,920023,920102,'canonical'),(920004,920011,920101,'canonical'),(920005,920023,920102,'canonical');
 
 INSERT INTO person(id,visning_navn,visning_fuldt_navn,koen,levende,privat,staged)
-SELECT 920000+n,t||n,'Prøve '||t||n,NULLIF(k,''),n IN (34),false,false FROM (VALUES
+SELECT 920000+n,t||n,'Prøve '||t||n,NULLIF(k,''),n IN (34),false,n IN (124) FROM (VALUES
  -- Ægtefællens far er i B. 1 (A) er gift med 2 (uden slægt), barn af 3 (B) og 4. 5 er 2's bror (B), 14 hans søn, 15 hans sønnesøn.
  -- 3's andet ægteskab med 6 gav 7. 3 er søn af 8 og 9, 12 er 3's søster, 10 og 11 er 8's forældre, 13 er 8's bror.
  ('far',1,'mand'),('far',2,'kvinde'),('far',3,'mand'),('far',4,'kvinde'),('far',5,'mand'),('far',6,'kvinde'),('far',7,'mand'),('far',8,'mand'),('far',9,'kvinde'),
@@ -56,7 +61,11 @@ SELECT 920000+n,t||n,'Prøve '||t||n,NULLIF(k,''),n IN (34),false,false FROM (VA
  -- 113 er måske 1, men det er ikke afklaret. 114 er adopteret af 115 (A). 116 er linje B2's stifter og ellers alene.
  ('uafklaret',113,'mand'),('adopteret',114,'mand'),('adopteret',115,'mand'),('stifter',116,'mand'),
  -- 118 har en linje, men kun i C. Hun er gift med 117 (A) og siden med 119; 120 er deres barn.
- ('upubliceret linje',117,'mand'),('upubliceret linje',118,'kvinde'),('upubliceret linje',119,'mand'),('upubliceret linje',120,'mand')) v(t,n,k);
+ ('upubliceret linje',117,'mand'),('upubliceret linje',118,'kvinde'),('upubliceret linje',119,'mand'),('upubliceret linje',120,'mand'),
+ ('to skemaer',121,'mand'),('to skemaer',122,'mand'),
+ -- 123 (A) er den samme som 124, der er importeret, men ikke udgivet. Kun den vej kan en synlig post pege på en skjult: levende og privat
+ -- skjuler hele personen.
+ ('ikke udgivet post',123,'mand'),('ikke udgivet post',124,'mand')) v(t,n,k);
 
 INSERT INTO family(id) SELECT 920000+n FROM generate_series(1,47) n;
 UPDATE family SET type='ugift union' WHERE id IN (920002,920026);
@@ -77,7 +86,7 @@ SELECT 920000+f,920000+p,CASE r WHEN 'p' THEN 'partner' WHEN 'b' THEN 'barn' ELS
 INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
 SELECT 920000+i,'person',920000+a,'person',920000+b,r FROM (VALUES
  (15,87,86,'samme_som'),(14,85,84,'samme_som'),(13,83,82,'samme_som'),(12,81,80,'samme_som'),(18,95,94,'samme_som'),(17,93,92,'samme_som'),(16,91,90,'samme_som'),
- (1,21,20,'samme_som'),(2,51,50,'samme_som'),(3,57,56,'samme_som'),(4,73,70,'samme_som'),(5,74,71,'samme_som'),(6,113,1,'samme_som'),
+ (1,21,20,'samme_som'),(2,51,50,'samme_som'),(3,57,56,'samme_som'),(4,73,70,'samme_som'),(5,74,71,'samme_som'),(7,123,124,'samme_som'),(6,113,1,'samme_som'),
  (21,5,3,'henviser_til'),(20,4,2,'fejlpost_af'),(22,2,30,'henviser_til')) v(i,a,b,r);
 INSERT INTO conclusion(id,target_type,target_id,status) SELECT id,'relation',id,CASE id WHEN 920006 THEN 'omstridt' ELSE 'afklaret' END
   FROM relation WHERE id>920000 AND rolle='samme_som';
@@ -85,18 +94,18 @@ INSERT INTO conclusion(id,target_type,target_id,status) SELECT id,'relation',id,
 INSERT INTO person_external_id(person_id,source_id,linje,nr,slaegtled_lokal)
 SELECT 920000+p,920000+s,l,row_number() OVER (PARTITION BY s,l ORDER BY g,p),g FROM (VALUES
  (1,1,'A1',1),(20,1,'A1',2),(25,1,'A1',2),(33,1,'A1',2),(40,1,'A1',3),(52,1,'A1',3),(55,1,'A1',3),(66,1,'A1',3),(80,1,'A1',4),(81,1,'A1',4),(90,1,'A1',4),(91,1,'A1',4),
- (100,1,'A1',5),(111,1,'A1',5),(115,1,'A1',5),(117,1,'A1',5),(118,3,'C1',1),
+ (100,1,'A1',5),(111,1,'A1',5),(115,1,'A1',5),(117,1,'A1',5),(118,3,'C1',1),(121,2,'B3',1),(122,2,'B4',1),(123,1,'A1',5),
  (8,2,'B1',1),(3,2,'B1',2),(5,2,'B1',3),(12,2,'B1',2),(24,2,'B1',2),(21,2,'B1',3),(25,2,'B1',3),(50,2,'B1',3),(61,2,'B1',3),(82,2,'B1',4),(83,2,'B1',4),(92,2,'B1',4),
  (93,2,'B1',4),(116,2,'B2',1),(112,2,'B2',2)) v(p,s,l,g);
 -- 116 står også i en bog uden linjer: stifteren er kun med for sin linje, når han ikke selv er i udsnittet.
 INSERT INTO person_external_id(person_id,source_id,linje,nr) VALUES (920116,4,NULL,9);
--- Medlemskaberne følger koordinaterne, undtagen: 66 har intet, 60 har et uden koordinat, 67 er uden linje, og 41 er kun i C.
+-- Medlemskaberne følger koordinaterne, undtagen: 66, 121 og 122 har intet, 60 har et uden koordinat, 67 er uden linje, og 41 er kun i C.
 INSERT INTO person_slaegt_membership(person_id,slaegt_id,membership_kind)
-SELECT DISTINCT person_id,CASE source_id WHEN 920001 THEN 920101 WHEN 920002 THEN 920102 ELSE 920103 END,'agnatic' FROM person_external_id WHERE source_id>920000 AND person_id<>920066
+SELECT DISTINCT person_id,CASE source_id WHEN 920001 THEN 920101 WHEN 920002 THEN 920102 ELSE 920103 END,'agnatic' FROM person_external_id WHERE source_id>920000 AND person_id NOT IN (920066,920121,920122)
 UNION ALL VALUES (920060,920101,'agnatic'),(920067,920101,'editorial'),(920041,920103,'editorial'),(920068,920102,'cognatic');
 INSERT INTO person_lineage_membership(person_id,lineage_id,role)
 SELECT DISTINCT person_id,CASE linje WHEN 'A1' THEN 920011 WHEN 'B1' THEN 920023 WHEN 'B2' THEN 920022 ELSE 920031 END,'member' FROM person_external_id
- WHERE source_id>920000 AND person_id<>920066 UNION ALL VALUES (920060,920011,'member');
+ WHERE source_id>920000 AND person_id NOT IN (920066,920121,920122) UNION ALL VALUES (920060,920011,'member');
 
 -- Fakta om familien omkring 1, om familie 5 (kun aner i A) og om 30, der ikke er i nogen slægt.
 INSERT INTO fact(id,subjekt_type,subjekt_id,faktatype) VALUES (920001,'family',920001,'skilsmisse'),(920002,'family',920005,'skilsmisse'),(920003,'family',920011,'skilsmisse'),

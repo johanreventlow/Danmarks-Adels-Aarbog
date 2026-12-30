@@ -60,29 +60,33 @@ ROLLBACK;
 -- Led: 930000 er i en slægt, og de næste er gift med hinanden i en kæde uden slægt. 940000 har en lige linje af aner; 940000-940002 er i kernen og kanten.
 BEGIN; SET LOCAL session_replication_role=replica;
 INSERT INTO slaegt(id,navn,sorteringsnavn,slug) VALUES (930001,'Prøve K','Prøve K','proeve-k'),(930002,'Prøve L','Prøve L','proeve-l'),(930003,'Prøve M','Prøve M','proeve-m'),(930004,'Prøve N','Prøve N','proeve-n');
-INSERT INTO person(id,visning_navn,levende) SELECT i,'Prøve',false FROM generate_series(930000,930100) i UNION ALL SELECT i,'Prøve',false FROM generate_series(940000,940100) i
-  UNION ALL SELECT i,'Prøve',false FROM generate_series(950000,957999) i UNION ALL SELECT i,'Prøve',false FROM generate_series(960000,960100) i;
+INSERT INTO person(id,visning_navn,levende) SELECT i,'Prøve',false FROM generate_series(930000,930100) i UNION ALL SELECT i,'Prøve',false FROM generate_series(940000,940101) i
+  UNION ALL SELECT i,'Prøve',false FROM generate_series(950000,957999) i UNION ALL SELECT i,'Prøve',false FROM generate_series(960000,960100) i UNION ALL VALUES (930200,'Prøve',false);
+-- Lige efter det 100. led står en levende person: han må hverken give fejl eller stå i svaret.
+INSERT INTO person(id,visning_navn,levende) SELECT i,'Prøve',true FROM unnest(ARRAY[930101,930201,940102]) i;
 INSERT INTO person_slaegt_membership(person_id,slaegt_id,membership_kind) VALUES (930000,930001,'editorial'),(940000,930002,'editorial'),(950000,930003,'editorial'),(960000,930004,'editorial');
 INSERT INTO person_slaegt_membership(person_id,slaegt_id,membership_kind) VALUES (940001,920101,'editorial');
-INSERT INTO family(id) SELECT i FROM generate_series(930001,930100) i UNION ALL SELECT i FROM generate_series(940001,940100) i UNION ALL VALUES (950000);
+INSERT INTO family(id) SELECT i FROM generate_series(930001,930100) i UNION ALL SELECT i FROM generate_series(940001,940102) i UNION ALL VALUES (950000),(930101),(930200),(930201);
 INSERT INTO family_member(family_id,person_id,rolle) SELECT i,i-1,'partner' FROM generate_series(930001,930100) i UNION ALL SELECT i,i,'partner' FROM generate_series(930001,930100) i
-  UNION ALL SELECT i,i-1,'barn' FROM generate_series(940001,940100) i UNION ALL SELECT i,i,'partner' FROM generate_series(940001,940100) i
+  UNION ALL SELECT i,i-1,'barn' FROM generate_series(940001,940102) i UNION ALL SELECT i,i,'partner' FROM generate_series(940001,940102) i
   UNION ALL SELECT 950000,i,CASE WHEN i=950000 THEN 'partner' ELSE 'barn' END FROM generate_series(950000,957999) i;
+-- 930200 er gift med 930001 og dermed 100 led fra 930100, som 930000 er.
+INSERT INTO family_member(family_id,person_id,rolle) VALUES (930101,930100,'partner'),(930101,930101,'partner'),(930200,930001,'partner'),(930200,930200,'partner'),
+  (930201,930200,'partner'),(930201,930201,'partner');
 INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) SELECT i,'person',i,'person',i-1,'samme_som' FROM generate_series(960001,960100) i;
 INSERT INTO conclusion(id,target_type,target_id,status) SELECT i,'relation',i,'afklaret' FROM generate_series(960001,960100) i;
 SET LOCAL ROLE anon;
-DO $$ BEGIN IF pk.antal(public.public_slaegt_udsnit(930001),'personer')<>101 THEN RAISE EXCEPTION 'TEST_FAILED: kæden er afkortet'; END IF;
-  IF pk.antal(public.public_slaegt_udsnit(930002),'personer')<>101 THEN RAISE EXCEPTION 'TEST_FAILED: anerne er afkortet'; END IF;
+DO $$ BEGIN IF pk.antal(public.public_slaegt_udsnit(930001),'personer')<>102 THEN RAISE EXCEPTION 'TEST_FAILED: kæden er afkortet'; END IF;
+  IF pk.antal(public.public_slaegt_udsnit(930002),'personer')<>102 THEN RAISE EXCEPTION 'TEST_FAILED: anerne er afkortet'; END IF;
   IF pk.antal(public.public_slaegt_udsnit(930003),'personer')<>8000 THEN RAISE EXCEPTION 'TEST_FAILED: 8.000 poster er afkortet'; END IF;
   IF pk.antal(public.public_slaegt_udsnit(930004),'personer')<>101 THEN RAISE EXCEPTION 'TEST_FAILED: personens poster er afkortet'; END IF;
   -- Den sidste i kæden finder sin slægt i den anden ende.
   IF public.public_slaegt_udsnit(p_person_id=>930100)->'slaegter'<>'[930001]' THEN RAISE EXCEPTION 'TEST_FAILED: slægten 100 led væk'; END IF; END $$;
 RESET ROLE;
--- Én mere af hver.
-INSERT INTO person(id,visning_navn,levende) SELECT i,'Prøve',false FROM unnest(ARRAY[930101,940101,940102,958000,960101]) i;
-INSERT INTO family(id) VALUES (930101),(940101),(940102);
-INSERT INTO family_member(family_id,person_id,rolle) VALUES (930101,930100,'partner'),(930101,930101,'partner'),(940101,940100,'barn'),(940101,940101,'partner'),
-  (940102,940101,'barn'),(940102,940102,'partner'),(950000,958000,'barn');
+-- Én mere af hver, og de levende bliver synlige.
+UPDATE person SET levende=false WHERE id IN (930101,930201,940102);
+INSERT INTO person(id,visning_navn,levende) SELECT i,'Prøve',false FROM unnest(ARRAY[958000,960101]) i;
+INSERT INTO family_member(family_id,person_id,rolle) VALUES (950000,958000,'barn');
 INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (960101,'person',960101,'person',960100,'samme_som');
 INSERT INTO conclusion(id,target_type,target_id,status) VALUES (960101,'relation',960101,'afklaret');
 SET LOCAL ROLE anon;
@@ -176,17 +180,17 @@ g, red = Facit(data['u', 'gaest']), Facit(data['u', 'redaktion'])
 kort = lambda l: sorted(x - N for x in l)
 def delt(svar): alle, kant = {p['id'] for p in svar['personer']}, set(svar['kant']); return kort(alle - kant), kort(kant)
 r = lambda *par: [x for a, b in par for x in range(a, b + 1)]
-a_kerne = r((1, 5), (20, 26), (33, 33), (40, 42), (44, 45), (48, 48), (50, 62), (64, 69), (80, 83), (90, 93), (100, 101), (110, 112), (114, 115), (117, 120))
+a_kerne = r((1, 5), (20, 26), (33, 33), (40, 42), (44, 45), (48, 48), (50, 62), (64, 69), (80, 83), (90, 93), (100, 101), (110, 112), (114, 115), (117, 123))
 a_kant = r((6, 12), (14, 14), (84, 87), (94, 97))
 ens('A for gæst', delt(g.udsnit(slaegt=A)), (a_kerne, a_kant))
-ens('A for redaktør', delt(red.udsnit(slaegt=A)), (sorted(set(a_kerne) - {42, 44, 45, 119, 120} | {34, 35, 36, 37}), sorted(a_kant + [42, 119, 120])))
+ens('A for redaktør', delt(red.udsnit(slaegt=A)), (sorted(set(a_kerne) - {42, 44, 45, 119, 120} | {34, 35, 36, 37, 124}), sorted(a_kant + [42, 119, 120])))
 b_kerne = r((1, 15), (20, 26), (50, 54), (60, 62), (64, 65), (80, 87), (90, 97), (110, 112), (116, 116))
 ens('B for gæst', delt(g.udsnit(slaegt=B)), (b_kerne, []))
 ens('C', (g.udsnit(slaegt=C), delt(red.udsnit(slaegt=C))[0]), (None, [40, 41, 42, 44, 45, 117, 118, 119, 120]))
 ens('ukendt slægt, skjult og ukendt person', (g.udsnit(slaegt=N + 999), g.udsnit(person=N + 34), g.udsnit(person=N + 999)), (None, None, None))
-ens('slægter for gæst', {n: g.slaegter(N + n) for n in (1, 2, 20, 21, 25, 30, 35, 41, 44, 51, 53, 57, 59, 60, 66, 68, 82, 101, 110, 113, 114, 118, 120)},
+ens('slægter for gæst', {n: g.slaegter(N + n) for n in (1, 2, 20, 21, 25, 30, 35, 41, 44, 51, 53, 57, 59, 60, 66, 68, 82, 101, 110, 113, 114, 118, 120, 121, 122, 123)},
     {1: [A], 2: [A, B], 20: [A, B], 21: [A, B], 25: [A, B], 30: [], 35: [], 41: [A], 44: [A], 51: [B], 53: [B], 57: [A], 59: [A], 60: [B], 66: [A], 68: [A], 82: [B],
-     101: [A], 110: [A], 113: [], 114: [], 118: [A], 120: [A]})
+     101: [A], 110: [A], 113: [], 114: [], 118: [A], 120: [A], 121: [A], 122: [A], 123: [A]})
 ens('slægter for redaktør', {n: red.slaegter(N + n) for n in (35, 41, 44, 118, 120)}, {35: [A], 41: [C], 44: [C], 118: [C], 120: [C]})
 ens('person med én slægt får slægtens udsnit', g.udsnit(person=N + 59) == g.udsnit(slaegt=A), True)
 ens('person med to slægter', [delt(g.udsnit(person=N + n)) for n in (25, 2, 20)], [([25, 26], []), ([1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11, 12, 14]), ([20, 21, 22, 23, 24], [])])

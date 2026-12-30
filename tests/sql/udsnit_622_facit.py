@@ -55,12 +55,14 @@ class Facit:
         for m in medl: self.medlemmer[m['slaegt_id']].add(m['person_id'])
         self.uden_linje = [{'person_id': m['person_id'], 'slaegt_id': m['slaegt_id']} for m in medl if m['slaegt_id'] not in m['linjers']]
         # Kildens linjekode → slægt, som keyFor i packages/core/src/lineage.ts.
-        kode = {(l['source_id'], l['kode']): l['slaegt_id'] for l in f['linjer'] if l['kode'] and l['slaegt_id']}
+        # Begge lister er i id-orden, og den sidste række for en kode gælder; for skemaet vælges den, før der ses på dens kanoniske linjer.
+        kode = {(l['source_id'], l['kode']): l['slaegt_id'] for l in f['linjer'] if l['kode']}
         if uden != 'skema':
             skema = {s['id']: s for s in f['skemaer'] if s['kind'] == 'stamtavle'}
-            for e in f['skemaindgange']:
+            sidste = {(skema[e['scheme_id']]['source_id'], e['code']): e for e in f['skemaindgange'] if e['scheme_id'] in skema}
+            for n, e in sidste.items():
                 linjer = {x['lineage_id'] for x in f['skemalinjer'] if x['entry_id'] == e['id'] and x['relation_kind'] == 'canonical'}
-                if e['scheme_id'] in skema and len(linjer) == 1: kode[skema[e['scheme_id']]['source_id'], e['code']] = skema[e['scheme_id']]['slaegt_id']
+                if len(linjer) == 1: kode[n] = skema[e['scheme_id']]['slaegt_id']
         self.slaegt = collections.defaultdict(set)  # postens egne slægter
         if uden != 'koordinat_har_slaegt':
             for k in f['koordinater']:

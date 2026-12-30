@@ -15,6 +15,7 @@ slægtled) og besiddelsernes slægter er `SECURITY DEFINER`, fordi de læser luk
 
 ## Regler for alle opgaver
 
+- **Grenen er ikke klar til PR eller import før opgave 8:** funktionerne står i `schema.sql`, men endnu ikke i `db-migrations.sql`, `c1`, `docs/decisions.md` eller `udelukkede-synlighed.sql`.
 - Ingen ny tabel, kolonne, politik eller indeks. Ingen eksisterende funktion ændres.
 - Alle funktioner: `STABLE`, `SET search_path=pg_catalog`, `plan_cache_mode=force_generic_plan`, svar med `version` 1. Tomme lister er `[]`, aldrig `null`.
 - Adgang: `REVOKE ALL … FROM PUBLIC,anon,authenticated,service_role`, derefter `GRANT EXECUTE … TO anon,authenticated`.
@@ -158,13 +159,16 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 
 **Udført 31/12.** Lig facit felt for felt for hver slægt og person i begge testbaser, i tre roller og fire tilstande (som de er, mens slægtleddene venter på ombygning, med personer gjort levende, uden indeks).
 - Hjælperen `private.udsnit_poster` er den ene fælles prøve: alt, der læses uden tabellernes regler, er gået igennem den. Verify-enheden i opgave 8 skal også dække den.
-- **Mutationer, 18 brud ét ad gangen, 17 røde:** seks fjernede synlighedsprøver for personer og slægter, to for stifteren, den ene ende af `samme_som` og af postmarkeringer, uafklaret `samme_som`, anerne, to `ORDER BY`
-  og fem lofter. Det 18., ledloftet i søgningen efter personens slægt, kan ikke ses: kernen går derefter samme vej og standser selv. Det bliver stående, så arbejdet standser tidligt.
+- **Mutationer, 29 brud ét ad gangen, 28 røde:** synlighedsprøverne for personer, slægter og stiftere, begge ender af `samme_som` og af postmarkeringer, personfiltrene, uafklaret `samme_som`, anerne, valget
+  mellem skemaindgange, to `ORDER BY` og lofterne. Det 29., ledloftet i søgningen efter personens slægt, kan ikke ses: kernen går derefter samme vej og standser selv.
+- **Uafhængigt review (Opus): GO med rettelser**, ingen skjulte oplysninger i svaret. Tre fund rettet og dækket af testen: ledloftet talte skjulte personer med og kunne røbe dem; en `samme_som` fra en synlig til en
+  ikke udgivet post var ikke dækket; og stod en linjekode i to skemaer over samme bog, valgte databasen en anden slægt end klienten. Rettelserne er ikke gennemgået igen; det sker i opgave 9.
+- **Til `docs/decisions.md` i opgave 8:** kernen kan antyde, at en synlig person er medlem af slægten uden at have en koordinat (505 medlemskaber på kopien).
 - **Fundet undervejs:** en stifter uden for udsnittet fik rækker fra sine øvrige kilder med, og en familie på 8.000 tog 22 sekunder, fordi hver person slog alle de andre op (nu 0,4). Begge har en test.
 - **Målt på kopien** (`tools/udsnit-622/kontrol.py`, som nu tager funktionerne fra `schema.sql`): Reventlow 64 ms og Ahlefeldt 53 ms mod 197 i dag, altså 32 og 27 %. Første kald 69-89 ms, ét på 233.
 - **Kernen for Revenfeld og Bardenfleth** forbliver gavmild: den sikre retning, og kaldet tager 32 ms.
 - **Til opgave 7:** en post med en linje i en slægt, der ikke er udgivet, har for gæsten ingen slægt her. Appen læser linjerne uden at se på slægtens status, så `visesUnder` kan svare anderledes. Afgør dér, om
-  det er appen, der skal rettes.
+  det er appen, der skal rettes. Der er ingen upublicerede slægter på kopien i dag.
 
 ### Opgave 4: Anekredsen
 
