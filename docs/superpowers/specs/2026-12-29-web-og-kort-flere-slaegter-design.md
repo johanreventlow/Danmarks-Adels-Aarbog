@@ -14,10 +14,14 @@ Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal pe
 
 ## Afgjort (projektejeren 29/12)
 
-- Hovedmenuen på web får **Slægter · Dit stamtræ · Er vi i familie? · Kort**. Personer udgår, og søgefeltet tager over. Et punkt vises
-  først, når siden findes.
+- **Web og app har samme grundidé:** samme opbygning og samme ord, men forskellig form og vægt. En forskel må kun blive, hvis den kommer af
+  situationen. Det afløser »bevidst forskellige« fra juli (`docs/decisions.md` 2026-12-29).
 - Brugere uden forbindelse til slægterne skal tænkes med fra begyndelsen.
 - Denne brainstorm er grundlag for revisionen af web og af kortet på web og mobil.
+
+**Trukket tilbage 29/12:** valget af menupunkter på web (Slægter · Dit stamtræ · Er vi i familie? · Kort). Projektejeren bad om at tage menuen
+og konceptet forfra. Det, afsnit A2, A3 og åbent spørgsmål 2 siger om menuen, gælder derfor ikke. Næste åbne valg er, om man vælger udsnittet
+(hele Aarbogen, en slægt, en person) før visningen (personer, stamtræ, kort, besiddelser).
 
 ## Fælles grundlag
 

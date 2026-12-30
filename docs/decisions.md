@@ -2,14 +2,20 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
-## BESLUTTET: webbens hovedmenu får Dit stamtræ, Er vi i familie? og Kort, og Personer udgår (projektejeren, 2026-12-29)
+## BESLUTTET: web og app har samme grundidé: samme opbygning og samme ord, forskellig form og vægt (projektejeren, 2026-12-29)
 
-- **Menuen på web:** Slægter · Dit stamtræ · Er vi i familie? · Kort. Søgefeltet tager over for Personer. Et punkt vises først, når siden findes.
-- *Hvorfor:* mobilens navigation er den mest sammenhængende, og begge flader er bygget til én slægt. »Er vi i familie?« er kernefunktionen, og en gæst på web har sjældent
-  valgt »Det er mig«. *Fravalgt:* helt som mobilen (»Er vi i familie?« kun inde i Dit stamtræ), og at beholde Personer som punkt.
-- **Ændrer** »navigation model 2« (2026-11-12, runde 2, punkt 5) for hovedmenuen. Slægter er stadig en vælger, og slægtsbjælken består.
+- **Reglen:** web og app har samme opbygning og samme ord: hvilke steder der findes, hvad de hedder, deres adresser, og hvad en visning viser. De må være forskellige i
+  form og vægt: forsiden, menuens form (en række øverst på web, faner i bunden af appen) og det, kun den ene kan, fx »her hvor jeg står« i appen og Redaktionen på web.
+- **Prøven:** en forskel må kun blive, hvis den kommer af situationen (skærm, brug undervejs, gæst uden login). Kommer den kun af, at de to er bygget hver for sig, skal
+  den væk.
+- *Hvorfor:* de samme mennesker bruger begge dele; læserne følger ikke enheden (appen er for medlemmer og abonnenter, altså også forskere); og hvert problem med flere
+  slægter skulle ellers løses to gange. *Fravalgt:* at holde fast i »bevidst forskellige«.
+- **Afløser** præmis 1 i review 26 (2026-07-09, »De skal ikke konvergere strukturelt«) og P1 i mobilens navigationsdesign (bekræftet 2026-12-04). Fælles ordforråd og
+  adresser gælder fortsat. Mobilens fem faner ændres ikke af denne beslutning.
 - **Læsere uden slægtskab,** fx forskere og adelsinteresserede, skal tænkes med i revisionen af web og kort.
-- Resten af [designudkastet](superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md) er forslag og ikke besluttet. Intet er bygget.
+- **Ikke besluttet:** om man vælger udsnittet (hele Aarbogen, en slægt, en person) før visningen (personer, stamtræ, kort, besiddelser), og hvad menuens punkter skal
+  hedde. Et valg af menupunkter på web blev trukket tilbage samme nat. Resten af
+  [designudkastet](superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md) er forslag. Intet er bygget.
 
 ## BESLUTTET: »Ingen post i …« under Familie, når den valgte udgave ikke har barnet (projektejeren, 2026-12-28)
 
