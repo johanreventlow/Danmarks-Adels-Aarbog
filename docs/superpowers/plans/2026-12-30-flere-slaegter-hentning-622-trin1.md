@@ -2,10 +2,13 @@
 
 > **For den, der udfører planen:** brug superpowers:subagent-driven-development, opgave for opgave. Trinene er afkrydsningsfelter.
 
+> **Status: rettet efter review 30/12.** Reviewet sagde NO-GO for opgave 2-9, til porten i opgave 1 er afgjort. Planen følger det: **kun opgave 1 må begynde**, og først når projektejeren har
+> valgt mellem én og to synlighedsprøver (designets afsnit »Synligheden«). Planen er skrevet til én prøve; ved to bortfalder flytningen i opgave 1, og porten kan ikke ventes nået for de to store slægter.
+
 **Mål:** Fire opslag, som giver en gæst én slægt, to personers aner, navnelisten eller besiddelsernes slægter uden at hente hele registret.
 
-**Opbygning:** Rækkerne læses af `SECURITY INVOKER`-funktioner under tabellernes egne regler. Kun udvælgelsen af en slægts personer og besiddelsernes slægter er `SECURITY DEFINER`, fordi den
-læser lukkede tabeller og kun må prøve hver person én gang. Alt ligger i én navngiven blok, `udsnit-622`, sidst i `db-migrations.sql`, ordret som i `schema.sql`.
+**Opbygning:** Anekreds, navneliste og alle fakta og kilder læses `SECURITY INVOKER` under tabellernes egne regler. Slægtsudsnittets grundlag (udvælgelse, personer, familierækker, dobbelte poster og
+slægtled) og besiddelsernes slægter er `SECURITY DEFINER`, fordi de læser lukkede tabeller og kun skal prøve hver person én gang. Alt ligger i én navngiven blok, `udsnit-622`, sidst i `db-migrations.sql`, ordret som i `schema.sql`.
 
 **Teknik:** PostgreSQL 17 (plpgsql), bash og python3 til tests, vitest til paritet med appens kode.
 
@@ -27,7 +30,7 @@ læser lukkede tabeller og kun må prøve hver person én gang. Alt ligger i én
 
 | Funktion | Svar |
 |---|---|
-| `public_slaegt_udsnit_grundlag(p_slaegt_id bigint, p_person_id bigint) returns jsonb` (DEFINER) | `ider`, `kant`, `slaegter`, `koordinater`, `slaegter_uden_linje` |
+| `public_slaegt_udsnit_grundlag(p_slaegt_id bigint, p_person_id bigint) returns jsonb` (DEFINER) | `ider`, `kant`, `slaegter`, `koordinater`, `slaegter_uden_linje`, `personer`, `familiemedlemmer`, `samme_som`, `postmarkeringer` |
 | `public_slaegt_udsnit(p_slaegt_id bigint DEFAULT NULL, p_person_id bigint DEFAULT NULL) returns jsonb` | grundlaget uden `ider`, og rækkefelterne nedenfor |
 | `public_ane_kreds(p_person_ids bigint[]) returns jsonb` | rækkefelterne, `koordinater`, `slaegter_uden_linje` |
 | `public_navneliste(p_del integer) returns jsonb` | `del`, `personer` (med `er_barn`), `koordinater`, `slaegter_uden_linje`; i del 0 også `dele`, `samme_som`, `kontrolraekker` |
@@ -38,19 +41,25 @@ læser lukkede tabeller og kun må prøve hver person én gang. Alt ligger i én
 
 - **`kant`**: id'er i udsnittet, der ikke er i kernen. Kun de kan mangle ægtefæller, børn eller søskende. Deraf bygger trin 2 `ikkeHeltHentet`.
 - **`slaegter`**: de slægter, personen vises under. Kun udfyldt ved opslag på en person; ellers `[p_slaegt_id]`.
-- **`koordinater`**: kolonner og orden som `public_person_koordinater_for`, uden dubletter og med linjernes stiftere, også når en stifter ikke selv er i udsnittet.
-- **`kontrolraekker`**: `family_id, person_id, rolle` for (a) familier, hvor en post i en gruppe er barn: forældrene og gruppens poster; (b) familier, hvor mindst to partnere er i grupper: partnerne.
+- **`koordinater`**: kolonner og orden som `public_person_koordinater_for`, uden dubletter og med stifterne af de linjer, udsnittet selv bruger, også når en stifter ikke er i udsnittet.
+- **`kontrolraekker`**: `family_id, person_id, rolle` for (a) familier, hvor en post i en gruppe er barn: forældrene og gruppens poster; (b) familier, hvor mindst to partnere er i grupper: alle familiens partnere.
 - **`dele`**: `1 + (højeste id, kalderen kan se) / 4000`. Del *n* dækker id `n*4000` til `n*4000+3999`.
 
 **Kerne, kant og aner** i `public_slaegt_udsnit_grundlag`:
 
-1. Kernen begynder med slægtens medlemmer (`person_slaegt_membership`, art `agnatic` eller `editorial`) og deres poster. Ved opslag på en person findes først `slaegter`: personens egne, ellers dem,
-   vandringen fører til (`visesUnder`). Er der præcis én, bruges den slægt. Ellers begynder kernen med personen.
-2. Fra hver post går den videre til alle i postens familier, og derfra videre fra poster, der ikke selv har et medlemskab i en slægt, kalderen kan se. En fundet post med medlemskab er med i kernen, men
-   der gås ikke videre fra den.
-3. Ét led mere omkring kernen (`kant`), og derefter alle aner til alle i kerne og kant (også `kant`). Poster for samme person hører sammen i hvert led.
+**En post »har slægt«,** når posten selv enten har en slægtledskoordinat med linjekode i en slægt, kalderen kan se, eller står i »medlemmer uden linje«. Det er appens regel (`personensSlaegter`).
+Medlemskabstabellen alene duer ikke: 505 medlemskaber på kopien hører til poster, som appen ikke regner til nogen slægt, og dér ville databasen standse for tidligt.
 
-Lofter: grundlaget 8.000 poster (`UDSNIT_STOR`), 100 led (`UDSNIT_LED`); anekredsen 600 poster (`ANE_KREDS_STOR`), 60 led (`ANE_KREDS_LED`). De 600 er loftet i
+1. Kernen begynder med alle poster, der har den valgte slægt efter reglen ovenfor eller efter `person_slaegt_membership`, og med alle poster for de samme personer.
+2. **En person er alle sine poster.** Findes én post, kommer personens øvrige med i samme led, og de havner altid samlet i enten kerne eller kant. Der gås videre fra **hver** post, som ikke selv har slægt,
+   til alle i postens familier. En post med slægt er med i kernen, men der gås ikke videre fra den.
+3. Ét led mere omkring kernen og derefter alle aner til alle i kerne og kant. Alle, der kommer til her, er `kant`.
+
+**`slaegter` og besiddelsernes slægter har deres egen, strengere regel**, `visesUnder` på personniveau: har én af personens poster slægt, er svaret personens egne slægter, og der gås ikke videre. Ellers
+følges familien, og der standses ved hver person, hvor én af posterne har slægt. Kernens gavmilde vandring må ikke bruges til det: den kan finde en slægt for meget. Er der præcis én slægt, vises den slægts
+udsnit. Ellers begynder kernen med personen.
+
+Lofter: grundlaget 8.000 poster (`UDSNIT_STOR`), 100 led i alt for kerne og aner tilsammen (`UDSNIT_LED`; Reventlow bruger ca. 20); anekredsen 600 poster (`ANE_KREDS_STOR`), 60 led (`ANE_KREDS_LED`). De 600 er loftet i
 `public_person_koordinater_for`, som anekredsen genbruger; den største målte kreds for et par er 172. Forkerte parametre: `UDSNIT_INPUT`, `ANE_KREDS_INPUT`, `NAVNELISTE_INPUT`.
 
 ## Det skal prøves særskilt
@@ -73,10 +82,12 @@ Fem tilfælde, der let overses. Hver har en test i den nævnte opgave.
       allerede har prøvet. Genbrug af `public_person_koordinater_for` er fravalgt: 71 ms for 1.321 poster i bidder à 600, målt 30/12, mod 62 ms for hele registret.
 - [ ] Mål som gæst med prods indstillinger (`jit=off`, `random_page_cost=1.1`, `work_mem='2184kB'`, `max_parallel_workers_per_gather=0`): bedste af fem og første kald i en ny session, for hver slægt,
       og i samme kørsel de tre nuværende kald.
-- [ ] **Porten:** for både Ahlefeldt og Reventlow højst 60 % af de tre nuværende kald tilsammen (30/12: 350 ms, altså ca. 210). Skønnet er tæt på grænsen: 136 ms for personer og familierækker, plus
-      slægtled og evidens.
-- [ ] Er det over: flyt `samme_som` og `postmarkeringer` til grundlaget (begge ender er allerede prøvet), og mål igen. Personer, familierækker, fakta og kilder må **ikke** flyttes; dér er tabellernes
-      regler det sidste værn. Er det stadig over, så stop, og læg tallene frem for projektejeren.
+- [ ] Mål de nuværende kald og udsnittene **skiftevis i samme kørsel**, ni runder. Tal fra forskellige kørsler må ikke sammenlignes; maskinens belastning flytter dem til det dobbelte.
+- [ ] **Porten:** for både Ahlefeldt og Reventlow højst 60 % af de tre nuværende kald tilsammen (30/12: 185 ms, altså ca. 110). Skøn med én prøve: 26-30 ms udvælgelse, ca. 10 ms rækker og ca. 35 ms
+      evidens, plus slægtled og dobbelte poster, som ikke er målt for sig.
+- [ ] Fakta, konklusioner og kilder må **ikke** flyttes til grundlaget; dér er tabellernes regler det sidste værn.
+- [ ] **Stop her i alle tilfælde**, og læg tallene frem for projektejeren. Under 60 %: fortsæt med opgave 2. Over: vælg mellem at fortsætte for størrelsens og de små slægters skyld eller at tage
+      designet op igen.
 - [ ] Mål den pakkede størrelse af svarene. Skriv alle tal i PR'en. Commit: `test(db): mål udsnit af registret på en lokal kopi (#622)`
 
 ### Opgave 2: Testdata og facit
@@ -96,7 +107,11 @@ Byg efter `tests/sql/test-person-kreds-622.sh`: to baser, gæst, medlem og redak
 | Person uden slægt og uden vej til en | `slaegter` er `[]`, og udsnittet er familien |
 | Skjult (levende) person mellem to synlige | der gås ikke gennem ham, og hans id står ingen steder |
 | Synlig person, hvis eneste slægt er C | for gæst: uden slægt, vandringen går videre. For redaktør: standser |
-| Gruppe med to poster, den ene uden medlemskab | vandringen går videre fra posten uden |
+| Gruppe med to poster, den ene uden slægt | vandringen går videre fra posten uden; `slaegter` gør ikke |
+| Person uden slægt med to poster, hvor vejen videre kun går gennem den anden | begge poster og familien bag er i kernen |
+| Medlemskab i en linje, men ingen koordinat | posten »har ikke slægt«; vandringen går videre |
+| Koordinat med linjekode, men intet medlemskab | posten »har slægt« og er i kernen |
+| Familie med tre partnere, to af dem i grupper | alle tre i `kontrolraekker` |
 | Gruppe, der skal afvises, fordi forældrene er forskellige, og hvor kun en `samme_som` tre led oppe afgør det | samme dom i udsnit og helt register |
 | Ring i forældrene | funktionen standser |
 | Gods ejet af en B-person, ét ejet af en ægtefælle uden slægt, ét kun af en skjult, ét uden ejer | B, ægtefællens slægt, `[]`, `[]` |
@@ -114,6 +129,8 @@ Byg efter `tests/sql/test-person-kreds-622.sh`: to baser, gæst, medlem og redak
 - [ ] Samme svar, mens `private.koordinat_foraeldet` har en række, og `person_kilde_koordinat_beregn` kaldes højst én gang.
 - [ ] Lofterne: 8.000 poster går, 8.001 giver `UDSNIT_STOR`; kædelængden tilsvarende.
 - [ ] Skriv funktionerne. Den tredobbelte evidensløkke følger `public_slaegt_familier`, med id-lister som i `public_person_kreds`.
+- [ ] Som gæst og medlem er `personer`, `familiemedlemmer`, `samme_som` og `postmarkeringer` lig tabellernes rækker for de samme id'er, læst med kalderens egne rettigheder. Prøven gentages, efter at en
+      person i kernen, en i kanten og en ane er gjort levende i samme transaktion.
 - [ ] Mutationer i hånden, noteret i PR'en: fjern synlighedsprøven i vandringen, i anerne og i `samme_som`; fjern anerne; fjern ét `ORDER BY`. Hver skal gøre testen rød.
 - [ ] Commit: `feat(db): én slægts personer og familier i ét opslag (#622)`
 
@@ -153,6 +170,7 @@ Byg efter `tests/sql/test-person-kreds-622.sh`: to baser, gæst, medlem og redak
 - [ ] For hver slægt: `bygModel` på udsnittet og på hele registret giver samme `modelForSlaegt(...).persons`, og for alle i kernen samme navn, årstal, ægtefæller, børn, forældre og slægtled.
 - [ ] For alle par: samme `computeRelationship` og samme `slaegtskabsKontekst` på anekredsen som på hele registret.
 - [ ] For udsnit og anekreds: `canonicalIdById` er ens for alle poster i udsnittet, også i 100 runder med tilfældige, forkerte `samme_som`-kanter (fast frø). Uden anerne skal prøven kunne fejle.
+- [ ] `slaegter` for hver person i testdata er lig `visesUnder` på hele registret.
 - [ ] `besiddelsensSlaegter` på hele registret giver samme slægter som databasen, når standardslægten ikke regnes med.
 - [ ] Commit: `test(web): udsnit giver samme svar som hele registret (#622)`
 
@@ -162,11 +180,14 @@ Byg efter `tests/sql/test-person-kreds-622.sh`: to baser, gæst, medlem og redak
 
 - [ ] Blokken `udsnit-622` sidst i `db-migrations.sql`, uden egen transaktion, afsluttet med `NOTIFY pgrst, 'reload schema';`. Kroppene ordret som i `schema.sql`.
 - [ ] Verify-enheden `udsnit-622` sidst: de fem funktioner findes i én form, rettigheder, `STABLE`, hvem der er DEFINER, og at INVOKER-kroppene hverken nævner `private.`, `_offentlig` eller `current_rolle`.
-      Som gæst for hver udgivet slægt: ingen skjult i `personer`, `familiemedlemmer`, `kant` eller `koordinater`.
+      Som gæst for hver udgivet slægt: `personer`, `familiemedlemmer`, `samme_som` og `postmarkeringer` er lig tabellernes rækker for udsnittets id'er, og ingen skjult står i `kant` eller `koordinater`.
 - [ ] Listen `c1` (S9) får de fem funktioner under `begge`.
-- [ ] Opgraderingstesten efter `test-slaegtsmedlem-uden-linje-upgrade.sh`: rød før, grøn efter, to gange ændrer intet, tilbagerulningen giver prods katalog. `PROD_SQL` er det commit, hvis SQL er i
+- [ ] Opgraderingstesten efter den levende, `test-nyeste-visninger-upgrade.sh`: rød før, grøn efter, to gange ændrer intet, tilbagerulningen giver prods katalog. Den nye overtager jobbet i `ci.yml` med de
+      medbragte prøver, fordi den gamle kræver, at dens egen blok står sidst. Den gamle skrives i `tests/ikke-i-ci.txt` med den dækning, der går tabt. Er #990, #991 eller #976 kommet først, er forbilledet deres test. `PROD_SQL` er det commit, hvis SQL er i
       prod den dag, PR'en åbnes; rækkefølgen er #990 → #991 → #976, så det skifter.
-- [ ] `test-udsnit-622.sh` i samme CI-job som `test-person-kreds-622.sh`. Opgraderingstesten i `tests/ikke-i-ci.txt`, hvis de forrige også står dér.
+- [ ] `test-udsnit-622.sh` i samme CI-job som `test-person-kreds-622.sh`. 
+- [ ] `tools/ny-udgave/udelukkede-synlighed.sql`: de fem i `c_kendte` og en tællerække for hver, ellers standser næste import med `UDELUKKEDE_FUNKTION_UKENDT`. Kør `tests/sql/test-ny-udgave-kaede.py` lokalt.
+- [ ] `tests/testthat/test-reimport-writer-source-inventory.R`: registrér de nye funktioner, hvis deres kroppe bruger faste tal, den tæller.
 - [ ] `docs/decisions.md`: hvorfor gæster må kalde de fem, hvorfor to er DEFINER, lofterne, og at de lukkes sammen med tabellerne, når web og app kommer bag betaling.
 - [ ] Hele databasejobbet, `Rscript run-tests.R` og web-testene lokalt. Commit: `feat(db): udsnit-622 som blok med vagter og opgraderingstest (#622)`
 
