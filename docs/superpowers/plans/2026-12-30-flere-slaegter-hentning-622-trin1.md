@@ -2,7 +2,7 @@
 
 > **For den, der udfører planen:** brug superpowers:subagent-driven-development, opgave for opgave. Trinene er afkrydsningsfelter.
 
-> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2 er udført.** Opgave 3-9 venter på projektejerens ja.
+> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2 og 3 er udført.** Opgave 4-9 venter på projektejerens ja.
 
 **Mål:** Fire opslag, som giver en gæst én slægt, to personers aner, navnelisten eller besiddelsernes slægter uden at hente hele registret.
 
@@ -75,7 +75,7 @@ Fem tilfælde, der let overses. Hver har en test i den nævnte opgave.
 
 ### Opgave 1: Måleporten (afgør, om resten bygges)
 
-**Filer:** `tools/udsnit-622/prototype.sql`, `maal.sql` (måling) og `kontrol.py` (facit), alt i transaktioner, der ender med `ROLLBACK`. Kør mod en lokal kopi over unix-socket.
+**Filer:** `tools/udsnit-622/kontrol.py` (facit og måling) i transaktioner, der ender med `ROLLBACK`. Prototypen og `maal.sql` udgik med opgave 3. Kør mod en lokal kopi over unix-socket.
 
 - [x] Skriv prototypen af `public_slaegt_udsnit_grundlag` og `public_slaegt_udsnit` med **alle** felter fra aftalen. Slægtled læses direkte fra `private.person_kilde_koordinat` for de id'er, funktionen
       allerede har prøvet. Genbrug af `public_person_koordinater_for` er fravalgt: 71 ms for 1.321 poster i bidder à 600, målt 30/12, mod 62 ms for hele registret.
@@ -145,16 +145,26 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 
 **Filer:** `schema.sql` lige efter `GRANT` for `public_slaegt_familier`; testen fra opgave 2. **Giver:** `public_slaegt_udsnit_grundlag` og `public_slaegt_udsnit` som i aftalen.
 
-- [ ] Tilføj påstandene, og se dem fejle: for hver slægt og hver person i testdata er alle felter lig facit, i samme orden, for de tre roller. Mængden `ider` må i facit være regnet af rækkerne og skal være
+- [x] Tilføj påstandene, og se dem fejle: for hver slægt og hver person i testdata er alle felter lig facit, i samme orden, for de tre roller. Mængden `ider` må i facit være regnet af rækkerne og skal være
       **lig**, ikke blot rumme.
-- [ ] Parametre: begge sat, ingen sat → `22023 UDSNIT_INPUT`. Ukendt og skjult person, ukendt slægt og C som gæst → `NULL`; C som redaktør → svar.
-- [ ] Samme svar, mens `private.koordinat_foraeldet` har en række, og `person_kilde_koordinat_beregn` kaldes højst én gang.
-- [ ] Lofterne: 8.000 poster går, 8.001 giver `UDSNIT_STOR`; kædelængden tilsvarende.
-- [ ] Skriv funktionerne. Den tredobbelte evidensløkke følger `public_slaegt_familier`, med id-lister som i `public_person_kreds`.
-- [ ] Som gæst og medlem er `personer`, `familiemedlemmer`, `samme_som` og `postmarkeringer` lig tabellernes rækker for de samme id'er, læst med kalderens egne rettigheder. Prøven gentages, efter at en
+- [x] Parametre: begge sat, ingen sat → `22023 UDSNIT_INPUT`. Ukendt og skjult person, ukendt slægt og C som gæst → `NULL`; C som redaktør → svar.
+- [x] Samme svar, mens `private.koordinat_foraeldet` har en række, og `person_kilde_koordinat_beregn` kaldes højst én gang.
+- [x] Lofterne: 8.000 poster går, 8.001 giver `UDSNIT_STOR`; kædelængden tilsvarende.
+- [x] Skriv funktionerne. Den tredobbelte evidensløkke følger `public_slaegt_familier`, med id-lister som i `public_person_kreds`.
+- [x] Som gæst og medlem er `personer`, `familiemedlemmer`, `samme_som` og `postmarkeringer` lig tabellernes rækker for de samme id'er, læst med kalderens egne rettigheder. Prøven gentages, efter at en
       person i kernen, en i kanten og en ane er gjort levende i samme transaktion.
-- [ ] Mutationer i hånden, noteret i PR'en: fjern synlighedsprøven i vandringen, i anerne og i `samme_som`; fjern anerne; fjern ét `ORDER BY`. Hver skal gøre testen rød.
-- [ ] Commit: `feat(db): én slægts personer og familier i ét opslag (#622)`
+- [x] Mutationer i hånden, noteret i PR'en: fjern synlighedsprøven i vandringen, i anerne og i `samme_som`; fjern anerne; fjern ét `ORDER BY`. Hver skal gøre testen rød.
+- [x] Commit: `feat(db): én slægts personer og familier i ét opslag (#622)`
+
+**Udført 31/12.** Lig facit felt for felt for hver slægt og person i begge testbaser, i tre roller og fire tilstande (som de er, mens slægtleddene venter på ombygning, med personer gjort levende, uden indeks).
+- Hjælperen `private.udsnit_poster` er den ene fælles prøve: alt, der læses uden tabellernes regler, er gået igennem den. Verify-enheden i opgave 8 skal også dække den.
+- **Mutationer, 18 brud ét ad gangen, 17 røde:** seks fjernede synlighedsprøver for personer og slægter, to for stifteren, den ene ende af `samme_som` og af postmarkeringer, uafklaret `samme_som`, anerne, to `ORDER BY`
+  og fem lofter. Det 18., ledloftet i søgningen efter personens slægt, kan ikke ses: kernen går derefter samme vej og standser selv. Det bliver stående, så arbejdet standser tidligt.
+- **Fundet undervejs:** en stifter uden for udsnittet fik rækker fra sine øvrige kilder med, og en familie på 8.000 tog 22 sekunder, fordi hver person slog alle de andre op (nu 0,4). Begge har en test.
+- **Målt på kopien** (`tools/udsnit-622/kontrol.py`, som nu tager funktionerne fra `schema.sql`): Reventlow 64 ms og Ahlefeldt 53 ms mod 197 i dag, altså 32 og 27 %. Første kald 69-89 ms, ét på 233.
+- **Kernen for Revenfeld og Bardenfleth** forbliver gavmild: den sikre retning, og kaldet tager 32 ms.
+- **Til opgave 7:** en post med en linje i en slægt, der ikke er udgivet, har for gæsten ingen slægt her. Appen læser linjerne uden at se på slægtens status, så `visesUnder` kan svare anderledes. Afgør dér, om
+  det er appen, der skal rettes.
 
 ### Opgave 4: Anekredsen
 
@@ -201,7 +211,7 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 **Filer:** `db-migrations.sql`, `db-verify.sql`, `tests/sql/test-udsnit-622-upgrade.sh`, `.github/workflows/ci.yml`, `tests/ikke-i-ci.txt`, `docs/decisions.md`.
 
 - [ ] Blokken `udsnit-622` sidst i `db-migrations.sql`, uden egen transaktion, afsluttet med `NOTIFY pgrst, 'reload schema';`. Kroppene ordret som i `schema.sql`.
-- [ ] Verify-enheden `udsnit-622` sidst: de fem funktioner findes i én form, rettigheder, `STABLE`, hvem der er DEFINER, og at INVOKER-kroppene hverken nævner `private.`, `_offentlig` eller `current_rolle`.
+- [ ] Verify-enheden `udsnit-622` sidst: de fem funktioner og `private.udsnit_poster` findes i én form, rettigheder, `STABLE`, hvem der er DEFINER, og at INVOKER-kroppene hverken nævner `private.`, `_offentlig` eller `current_rolle`.
       Som gæst for hver udgivet slægt: `personer`, `familiemedlemmer`, `samme_som` og `postmarkeringer` er lig tabellernes rækker for udsnittets id'er, og ingen skjult står i `kant` eller `koordinater`.
 - [ ] Listen `c1` (S9) får de fem funktioner under `begge`.
 - [ ] Opgraderingstesten efter den levende, `test-nyeste-visninger-upgrade.sh`: rød før, grøn efter, to gange ændrer intet, tilbagerulningen giver prods katalog. Den nye overtager jobbet i `ci.yml` med de

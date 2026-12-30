@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # #622 punkt 1b, trin 1: udsnit af registret (én slægt, to personers aner, navnelisten, besiddelsernes slægter).
 #   bash tests/sql/test-udsnit-622.sh <databasepræfiks>
-# Bygger <præfiks>_u (person-kreds-622-data.sql og udsnit-622-data.sql) og <præfiks>_a (adgangsregel-622-data.sql med bogplaceringer) og henter for
+# Bygger <præfiks>_u (person-kreds-622-data.sql og udsnit-622-data.sql) og <præfiks>_a (adgangsregel-622-data.sql med bogplaceringer), <præfiks>_l til lofterne og henter for
 # gæst, medlem og redaktør de rækker, kalderen selv kan læse. udsnit_622_facit.py regner det ventede svar af dem. Først prøves facittet selv: mod svar
-# skrevet i hånden og ved at slå én regel fra ad gangen. Derefter databasens funktioner. De findes ikke endnu (planens opgave 3-6), så til da ender
-# scriptet rødt med UDSNIT_MANGLER. Baserne slettes til sidst; scriptet nægter at køre, hvis en af dem findes i forvejen.
+# skrevet i hånden og ved at slå én regel fra ad gangen. Derefter databasens funktioner, felt for felt og i samme orden: som de er, mens tabellen med
+# slægtled venter på at blive bygget om, uden indeks, og efter at personer midt i data er gjort levende. Planens opgave 4-6 mangler endnu, så til da
+# ender scriptet rødt med UDSNIT_MANGLER. Baserne slettes til sidst; scriptet nægter at køre, hvis en af dem findes i forvejen.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 pfx=${1:?brug: test-udsnit-622.sh <databasepræfiks>}
 [[ $pfx =~ ^[a-z][a-z0-9_]{0,40}$ ]] || { echo "UDSNIT_FEJL: ugyldigt præfiks" >&2; exit 1; }
-dbu="${pfx}_u"; dba="${pfx}_a"; tmp=$(mktemp -d); oprettet=()
+dbu="${pfx}_u"; dba="${pfx}_a"; dbl="${pfx}_l"; tmp=$(mktemp -d); oprettet=()
 fail() { echo "UDSNIT_FEJL: $*" >&2; exit 1; }
 cleanup() { rc=$?; wait 2>/dev/null || true; for d in ${oprettet[@]+"${oprettet[@]}"}; do dropdb "$d" 2>/dev/null || true; done; rm -rf "$tmp"; exit $rc; }
 trap cleanup EXIT
@@ -27,11 +28,80 @@ red=a1500000-0000-0000-0000-000000000150
 p "$dbu" -c "INSERT INTO auth.users(id,email) VALUES ('$red','redaktion@proeve.invalid')" -c "INSERT INTO profiles(id,rolle,email) VALUES ('$red','redaktion','redaktion@proeve.invalid')"
 fil "$dbu" tests/sql/fixtures/pk-fuld.sql; fil "$dba" tests/sql/fixtures/pk-fuld.sql
 
-# hent <base> <rolle> <fil>: det, kalderen selv kan læse, og medlemskaberne hentet som ejer.
+createdb -T "$dbu" "$dbl" || fail "basen $dbl kan ikke oprettes"; oprettet+=("$dbl")
+
+# Parametre, antal beregninger og lofter på begge sider af grænsen, i en kopi af basen og samtidig med resten.
+p "$dbl" > /dev/null <<'SQL' & lofter=$!
+CREATE FUNCTION pk.fejl(p_sql text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN EXECUTE p_sql; RETURN 'ingen fejl'; EXCEPTION WHEN invalid_parameter_value THEN RETURN SQLERRM; END $$;
+CREATE FUNCTION pk.kraev(p_navn text,p_sql text,p_ventet text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v text:=pk.fejl(p_sql); BEGIN IF v IS DISTINCT FROM p_ventet THEN RAISE EXCEPTION 'TEST_FAILED %: %, ventede %',p_navn,v,p_ventet; END IF; END $$;
+CREATE FUNCTION pk.antal(p_svar jsonb,p_felt text) RETURNS integer LANGUAGE sql AS $$ SELECT jsonb_array_length(p_svar->p_felt) $$;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA pk TO anon;
+BEGIN; SET LOCAL ROLE anon;
+SELECT pk.kraev('ingen parameter','SELECT public.public_slaegt_udsnit()','UDSNIT_INPUT');
+SELECT pk.kraev('begge parametre','SELECT public.public_slaegt_udsnit(920101,920001)','UDSNIT_INPUT');
+SELECT pk.kraev('grundlaget, ingen parameter','SELECT public.public_slaegt_udsnit_grundlag(NULL,NULL)','UDSNIT_INPUT');
+RESET ROLE;
+-- Beregningen forfra køres én gang pr. kald, og slet ikke, når den gemte tabel er frisk.
+CREATE SEQUENCE pk.beregnet; GRANT USAGE ON pk.beregnet TO PUBLIC;
+ALTER FUNCTION private.person_kilde_koordinat_beregn() RENAME TO person_kilde_koordinat_beregn_ret;
+CREATE FUNCTION private.person_kilde_koordinat_beregn() RETURNS SETOF private.person_kilde_koordinat LANGUAGE plpgsql AS $$
+BEGIN PERFORM nextval('pk.beregnet'); RETURN QUERY SELECT * FROM private.person_kilde_koordinat_beregn_ret(); END $$;
+-- Den gemte tabel hører til den gamle beregning; her gælder den som frisk.
+UPDATE private.koordinat_tilstand SET version=private.koordinat_version();
+DO $$ DECLARE v bigint; j jsonb; BEGIN
+  PERFORM nextval('pk.beregnet'); j:=public.public_slaegt_udsnit(920101); v:=nextval('pk.beregnet');
+  IF v<>2 THEN RAISE EXCEPTION 'TEST_FAILED: beregnet, mens tabellen var frisk'; END IF;
+  INSERT INTO private.koordinat_foraeldet DEFAULT VALUES;
+  j:=public.public_slaegt_udsnit(920101); v:=nextval('pk.beregnet');
+  IF v<>4 THEN RAISE EXCEPTION 'TEST_FAILED: beregnet % gange',v-3; END IF; END $$;
+ROLLBACK;
+
+-- Led: 930000 er i en slægt, og de næste er gift med hinanden i en kæde uden slægt. 940000 har en lige linje af aner; 940000-940002 er i kernen og kanten.
+BEGIN; SET LOCAL session_replication_role=replica;
+INSERT INTO slaegt(id,navn,sorteringsnavn,slug) VALUES (930001,'Prøve K','Prøve K','proeve-k'),(930002,'Prøve L','Prøve L','proeve-l'),(930003,'Prøve M','Prøve M','proeve-m'),(930004,'Prøve N','Prøve N','proeve-n');
+INSERT INTO person(id,visning_navn,levende) SELECT i,'Prøve',false FROM generate_series(930000,930100) i UNION ALL SELECT i,'Prøve',false FROM generate_series(940000,940100) i
+  UNION ALL SELECT i,'Prøve',false FROM generate_series(950000,957999) i UNION ALL SELECT i,'Prøve',false FROM generate_series(960000,960100) i;
+INSERT INTO person_slaegt_membership(person_id,slaegt_id,membership_kind) VALUES (930000,930001,'editorial'),(940000,930002,'editorial'),(950000,930003,'editorial'),(960000,930004,'editorial');
+INSERT INTO person_slaegt_membership(person_id,slaegt_id,membership_kind) VALUES (940001,920101,'editorial');
+INSERT INTO family(id) SELECT i FROM generate_series(930001,930100) i UNION ALL SELECT i FROM generate_series(940001,940100) i UNION ALL VALUES (950000);
+INSERT INTO family_member(family_id,person_id,rolle) SELECT i,i-1,'partner' FROM generate_series(930001,930100) i UNION ALL SELECT i,i,'partner' FROM generate_series(930001,930100) i
+  UNION ALL SELECT i,i-1,'barn' FROM generate_series(940001,940100) i UNION ALL SELECT i,i,'partner' FROM generate_series(940001,940100) i
+  UNION ALL SELECT 950000,i,CASE WHEN i=950000 THEN 'partner' ELSE 'barn' END FROM generate_series(950000,957999) i;
+INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) SELECT i,'person',i,'person',i-1,'samme_som' FROM generate_series(960001,960100) i;
+INSERT INTO conclusion(id,target_type,target_id,status) SELECT i,'relation',i,'afklaret' FROM generate_series(960001,960100) i;
+SET LOCAL ROLE anon;
+DO $$ BEGIN IF pk.antal(public.public_slaegt_udsnit(930001),'personer')<>101 THEN RAISE EXCEPTION 'TEST_FAILED: kæden er afkortet'; END IF;
+  IF pk.antal(public.public_slaegt_udsnit(930002),'personer')<>101 THEN RAISE EXCEPTION 'TEST_FAILED: anerne er afkortet'; END IF;
+  IF pk.antal(public.public_slaegt_udsnit(930003),'personer')<>8000 THEN RAISE EXCEPTION 'TEST_FAILED: 8.000 poster er afkortet'; END IF;
+  IF pk.antal(public.public_slaegt_udsnit(930004),'personer')<>101 THEN RAISE EXCEPTION 'TEST_FAILED: personens poster er afkortet'; END IF;
+  -- Den sidste i kæden finder sin slægt i den anden ende.
+  IF public.public_slaegt_udsnit(p_person_id=>930100)->'slaegter'<>'[930001]' THEN RAISE EXCEPTION 'TEST_FAILED: slægten 100 led væk'; END IF; END $$;
+RESET ROLE;
+-- Én mere af hver.
+INSERT INTO person(id,visning_navn,levende) SELECT i,'Prøve',false FROM unnest(ARRAY[930101,940101,940102,958000,960101]) i;
+INSERT INTO family(id) VALUES (930101),(940101),(940102);
+INSERT INTO family_member(family_id,person_id,rolle) VALUES (930101,930100,'partner'),(930101,930101,'partner'),(940101,940100,'barn'),(940101,940101,'partner'),
+  (940102,940101,'barn'),(940102,940102,'partner'),(950000,958000,'barn');
+INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (960101,'person',960101,'person',960100,'samme_som');
+INSERT INTO conclusion(id,target_type,target_id,status) VALUES (960101,'relation',960101,'afklaret');
+SET LOCAL ROLE anon;
+SELECT pk.kraev('101 led i kernen','SELECT public.public_slaegt_udsnit(930001)','UDSNIT_LED');
+SELECT pk.kraev('101 led til slægten','SELECT public.public_slaegt_udsnit(p_person_id=>930101)','UDSNIT_LED');
+SELECT pk.kraev('for mange led af aner','SELECT public.public_slaegt_udsnit(930002)','UDSNIT_LED');
+SELECT pk.kraev('8.001 poster','SELECT public.public_slaegt_udsnit(930003)','UDSNIT_STOR');
+SELECT pk.kraev('101 led mellem en persons poster','SELECT public.public_slaegt_udsnit(930004)','UDSNIT_LED');
+ROLLBACK;
+SQL
+
+# hent <base> <rolle> <fil> [sql før rolleskiftet] [sql før funktionerne]: det, kalderen selv kan læse, medlemskaberne hentet som ejer, og databasens
+# svar for hver slægt og hver person i basen, også dem, kalderen ikke må se, og et nummer, der ikke findes.
 hent() {
   local r=anon uid=''; case $2 in medlem) r=authenticated;; redaktion) r=authenticated; uid=$red;; esac
   p "$1" -At > "$3" 2> "$3.err" <<SQL || { tail -3 "$3.err" >&2; fail "$1 som $2"; }
-BEGIN;
+SELECT string_agg(i::text,',') AS personer FROM (SELECT id AS i FROM person UNION ALL SELECT max(id)+7 FROM person) x \gset
+SELECT string_agg(i::text,',') AS slaegter FROM (SELECT id AS i FROM slaegt UNION ALL SELECT max(id)+7 FROM slaegt) x \gset
+BEGIN; ${4:-}
 SELECT 'redaktion|'||('$2'='redaktion');
 SELECT 'skjulte|'||CASE WHEN '$2'='redaktion' THEN '[]' ELSE (SELECT coalesce(jsonb_agg(id),'[]')::text FROM person WHERE NOT entitet_offentlig('person',id)) END;
 SELECT 'medlemskaber|'||(SELECT coalesce(jsonb_agg(jsonb_build_object('person_id',m.person_id,'slaegt_id',m.slaegt_id,'art',m.membership_kind,
@@ -44,13 +114,31 @@ SELECT 'fuld|'||pk.fuld()::text;
 SELECT 'godser|'||(SELECT coalesce(jsonb_agg(id ORDER BY id),'[]')::text FROM public.estate);
 SELECT 'ejere|'||(SELECT coalesce(jsonb_agg(jsonb_build_object('estate_id',objekt_id,'person_id',subjekt_id,'rolle',rolle) ORDER BY id),'[]')::text
   FROM public.relation WHERE subjekt_type='person' AND objekt_type='estate');
+${5:-}
+SELECT 'slægt '||i||'|'||coalesce(public.public_slaegt_udsnit(p_slaegt_id=>i)::text,'null') FROM unnest(ARRAY[:slaegter]::bigint[]) i;
+SELECT 'person '||i||'|'||coalesce(public.public_slaegt_udsnit(p_person_id=>i)::text,'null') FROM unnest(ARRAY[:personer]::bigint[]) i;
 ROLLBACK;
 SQL
 }
-for d in "$dbu" "$dba"; do for r in gaest medlem redaktion; do hent "$d" $r "$tmp/${d##*_}-$r"; done; done
+# Tabellen venter på ombygning: et mærke står, og den gemte tabel er bevidst forkert, så et svar derfra ville blive opdaget.
+venter="INSERT INTO private.koordinat_foraeldet DEFAULT VALUES; UPDATE private.person_kilde_koordinat SET printed_number=777777,generation_local=NULL,legacy_line_code='I';"
+# De gemte planer smides ud, så rækkernes orden ikke kommer af et indeks.
+uindekseret="DISCARD PLANS; SET LOCAL enable_indexscan=off; SET LOCAL enable_indexonlyscan=off; SET LOCAL enable_bitmapscan=off;"
+# 4 og 44 er i A's kerne, 6 og 9 i kanten, 10 og 86 er aner, 116 er stifter, 83 og 51 er en persons anden post.
+levende="UPDATE person SET levende=true WHERE id IN (920004,920044,920006,920009,920010,920086,920116,920083,920051) OR id%17=3;"
+for r in gaest medlem redaktion; do
+  job=()
+  for d in "$dbu" "$dba"; do
+    f="$tmp/${d##*_}-$r"
+    hent "$d" $r "$f" & job+=($!); hent "$d" $r "$f-uindekseret" "" "$uindekseret" & job+=($!)
+    # Disse to ændrer de samme rækker og venter på hinanden; de køres derfor efter hinanden.
+    { hent "$d" $r "$f-venter" "$venter" && hent "$d" $r "$f-levende" "$levende"; } & job+=($!)
+  done
+  for j in "${job[@]}"; do wait "$j" || fail "$r"; done
+done
 
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tests/sql python3 - "$tmp" <<'PY' || fail "facittet"
-import json, sys
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tests/sql python3 - "$tmp" <<'PY' || fail "facit"
+import collections, json, sys
 from udsnit_622_facit import DEL, REGLER, Facit, ider
 
 def laes(navn):
@@ -69,7 +157,8 @@ def alt(d, uden=None):
 def ens(hvad, fik, ventede):
     if fik != ventede: sys.exit(f'{hvad}: {fik}, ventede {ventede}')
 
-data = {(b, r): laes(f'{b}-{r}') for b in 'ua' for r in ('gaest', 'medlem', 'redaktion')}
+ROLLER, TILSTANDE = ('gaest', 'medlem', 'redaktion'), ('', '-venter', '-levende', '-uindekseret')
+data = {(b, r): laes(f'{b}-{r}') for b in 'ua' for r in ROLLER}
 for (b, r), d in data.items():
     svar = alt(d); skjulte = set(d['skjulte'])
     if r != 'redaktion' and not skjulte: sys.exit(f'{b} {r}: ingen skjulte i testdata')
@@ -87,23 +176,25 @@ g, red = Facit(data['u', 'gaest']), Facit(data['u', 'redaktion'])
 kort = lambda l: sorted(x - N for x in l)
 def delt(svar): alle, kant = {p['id'] for p in svar['personer']}, set(svar['kant']); return kort(alle - kant), kort(kant)
 r = lambda *par: [x for a, b in par for x in range(a, b + 1)]
-a_kerne = r((1, 5), (20, 26), (33, 33), (40, 42), (44, 45), (48, 48), (50, 62), (64, 69), (80, 83), (90, 93), (100, 101), (110, 112), (114, 115))
+a_kerne = r((1, 5), (20, 26), (33, 33), (40, 42), (44, 45), (48, 48), (50, 62), (64, 69), (80, 83), (90, 93), (100, 101), (110, 112), (114, 115), (117, 120))
 a_kant = r((6, 12), (14, 14), (84, 87), (94, 97))
 ens('A for gæst', delt(g.udsnit(slaegt=A)), (a_kerne, a_kant))
-ens('A for redaktør', delt(red.udsnit(slaegt=A)), (sorted(set(a_kerne) - {42, 44, 45} | {34, 35, 36, 37}), sorted(a_kant + [42])))
+ens('A for redaktør', delt(red.udsnit(slaegt=A)), (sorted(set(a_kerne) - {42, 44, 45, 119, 120} | {34, 35, 36, 37}), sorted(a_kant + [42, 119, 120])))
 b_kerne = r((1, 15), (20, 26), (50, 54), (60, 62), (64, 65), (80, 87), (90, 97), (110, 112), (116, 116))
 ens('B for gæst', delt(g.udsnit(slaegt=B)), (b_kerne, []))
-ens('C', (g.udsnit(slaegt=C), delt(red.udsnit(slaegt=C))[0]), (None, [40, 41, 42, 44, 45]))
+ens('C', (g.udsnit(slaegt=C), delt(red.udsnit(slaegt=C))[0]), (None, [40, 41, 42, 44, 45, 117, 118, 119, 120]))
 ens('ukendt slægt, skjult og ukendt person', (g.udsnit(slaegt=N + 999), g.udsnit(person=N + 34), g.udsnit(person=N + 999)), (None, None, None))
-ens('slægter for gæst', {n: g.slaegter(N + n) for n in (1, 2, 20, 21, 25, 30, 35, 41, 44, 51, 53, 57, 59, 60, 66, 68, 82, 101, 110, 113, 114)},
+ens('slægter for gæst', {n: g.slaegter(N + n) for n in (1, 2, 20, 21, 25, 30, 35, 41, 44, 51, 53, 57, 59, 60, 66, 68, 82, 101, 110, 113, 114, 118, 120)},
     {1: [A], 2: [A, B], 20: [A, B], 21: [A, B], 25: [A, B], 30: [], 35: [], 41: [A], 44: [A], 51: [B], 53: [B], 57: [A], 59: [A], 60: [B], 66: [A], 68: [A], 82: [B],
-     101: [A], 110: [A], 113: [], 114: []})
-ens('slægter for redaktør', {n: red.slaegter(N + n) for n in (35, 41, 44)}, {35: [A], 41: [C], 44: [C]})
+     101: [A], 110: [A], 113: [], 114: [], 118: [A], 120: [A]})
+ens('slægter for redaktør', {n: red.slaegter(N + n) for n in (35, 41, 44, 118, 120)}, {35: [A], 41: [C], 44: [C], 118: [C], 120: [C]})
 ens('person med én slægt får slægtens udsnit', g.udsnit(person=N + 59) == g.udsnit(slaegt=A), True)
 ens('person med to slægter', [delt(g.udsnit(person=N + n)) for n in (25, 2, 20)], [([25, 26], []), ([1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11, 12, 14]), ([20, 21, 22, 23, 24], [])])
 ens('person uden slægt', [delt(g.udsnit(person=N + n)) for n in (30, 113, 35)], [([30, 31, 32], []), ([113], []), ([35, 36, 37], [])])
 u = g.udsnit(slaegt=A)
 ens('stifterne', [kort({k['person_id'] for k in u['koordinater']}).count(n) for n in (1, 8, 116)], [1, 1, 1])
+ens('stifterens øvrige kilder', ([k['source_id'] for k in u['koordinater'] if k['person_id'] == N + 116], [k['source_id'] for k in g.udsnit(slaegt=B)['koordinater'] if k['person_id'] == N + 116]),
+    ([920002], [4, 920002]))
 ens('evidens i A', [[f['subjekt_id'] - N for f in u[k]['fakta']] for k in ('skilsmisser', 'foedenavne', 'foraeldre_ukendt')], [[1, 5], [2, 11], [10]])
 ens('henvisninger i A', [h['assertion_id'] for h in u['foraeldre_ukendt']['henvisninger']], [920107])
 ens('postmarkeringer i A', [(m['subjekt_id'] - N, m['objekt_id'] - N) for m in u['postmarkeringer']], [(4, 2), (5, 3)])
@@ -130,11 +221,35 @@ rigtig = alt(data['u', 'gaest'])
 blinde = [x for x in REGLER if alt(data['u', 'gaest'], x) == rigtig]
 if blinde: sys.exit(f'testdata opdager ikke, hvis reglen mangler: {blinde}')
 print(f'OK {len(REGLER)} regler slået fra én ad gangen')
+
+# Databasens svar for hver slægt og person, i alle roller og tilstande.
+antal = collections.Counter()
+for b in 'ua':
+    for r in ROLLER:
+        for t in TILSTANDE:
+            d = laes(f'{b}-{r}{t}'); f = Facit(d); skjulte = set(d['skjulte'])
+            for n, svar in d.items():
+                art, _, nr = n.partition(' ')
+                if art not in ('slægt', 'person'): continue
+                v = f.udsnit(**{'slaegt' if art == 'slægt' else 'person': int(nr)})
+                if svar != v:
+                    felter = sorted(k for k in {**(v or {}), **(svar or {})} if (v or {}).get(k) != (svar or {}).get(k))
+                    sys.exit(f'{b} {r}{t}: udsnittet for {n} afviger i {felter}')
+                if ider(svar) & skjulte: sys.exit(f'{b} {r}{t}: udsnittet for {n} nævner {sorted(ider(svar) & skjulte)}')
+                if '777777' in json.dumps(svar): sys.exit(f'{b} {r}{t}: {n} kom fra den gemte tabel, mens den ventede')
+                antal[t or '-gemt', svar is not None] += 1
+if len(laes('u-gaest-levende')['skjulte']) < len(data['u', 'gaest']['skjulte']) + 9: sys.exit('for få blev skjult')
+for (t, svar), n in sorted(antal.items()):
+    if n < 15: sys.exit(f'kun {n} svar{t}')
+print('OK slægtsudsnit: ' + ', '.join(f'{t[1:]} {antal[t, True]} svar og {antal[t, False]} uden svar' for t in ('-gemt', *TILSTANDE[1:])))
 PY
 
-# Databasens funktioner. Planens opgave 3-6 føjer dem til og sammenligner dem her med facit.
+wait $lofter || fail "parametre og lofter"
+echo "OK parametre, én beregning og lofter"
+
+# Planens opgave 4-6 føjer disse til og sammenligner dem ovenfor.
 mangler=$(p "$dbu" -At <<'SQL'
-SELECT string_agg(f,', ') FROM unnest(ARRAY['public.public_slaegt_udsnit(bigint,bigint)','public.public_ane_kreds(bigint[])','public.public_navneliste(integer)',
+SELECT string_agg(f,', ') FROM unnest(ARRAY['public.public_ane_kreds(bigint[])','public.public_navneliste(integer)',
   'public.public_besiddelse_slaegter()']) f WHERE to_regprocedure(f) IS NULL;
 SQL
 )

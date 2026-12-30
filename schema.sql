@@ -41216,6 +41216,240 @@ END $$;
 REVOKE ALL ON FUNCTION public.public_slaegt_personer(),public.public_slaegt_familier() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_slaegt_personer(),public.public_slaegt_familier() TO anon,authenticated;
 
+-- Udsnit af registret (#622 punkt 1b, trin 1). Design: docs/superpowers/specs/2026-12-30-flere-slaegter-hentning-622-design.md, felter og regler:
+-- docs/superpowers/plans/2026-12-30-flere-slaegter-hentning-622-trin1.md, »Aftalen: navne og svar«. Siderne om én slægt får kun dens personer, deres
+-- familie og alle aner; anerne skal med, for at klienten afgør »samme person« ens i et udsnit og i hele registret.
+-- ===================================================================================
+-- De poster blandt p_ider, kalderen kan se, og alle poster for de samme personer (afklaret samme_som, begge veje) uden dem i p_kendte. Hver post prøves,
+-- før der gås videre gennem den. Kun til funktionerne nedenfor: resultatet er prøvet, og de læser rækker for det uden at prøve igen.
+CREATE OR REPLACE FUNCTION private.udsnit_poster(p_ider bigint[], p_kendte bigint[], p_red boolean)
+RETURNS bigint[] LANGUAGE plpgsql STABLE SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
+DECLARE v_alle bigint[]; v_nye bigint[]; v_led integer:=0;
+BEGIN
+  v_nye:=ARRAY(SELECT x.id FROM (SELECT unnest(p_ider) AS id EXCEPT SELECT unnest(p_kendte)) x WHERE p_red OR public.entitet_offentlig('person',x.id));
+  v_alle:=v_nye;
+  LOOP
+    IF cardinality(v_alle)+cardinality(p_kendte)>8000 THEN RAISE EXCEPTION 'UDSNIT_STOR' USING ERRCODE='22023'; END IF;
+    EXIT WHEN v_nye='{}';
+    v_nye:=ARRAY(SELECT y.id FROM (
+        SELECT x.id FROM (
+          SELECT r.objekt_id AS id,r.id AS relation_id FROM public.relation r
+           WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=ANY(v_nye)
+          UNION ALL
+          SELECT r.subjekt_id,r.id FROM public.relation r
+           WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.objekt_id=ANY(v_nye)) x
+         WHERE EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=x.relation_id AND c.status='afklaret')
+        EXCEPT SELECT unnest(v_alle||p_kendte)) y
+      WHERE p_red OR public.entitet_offentlig('person',y.id));
+    EXIT WHEN v_nye='{}';
+    v_led:=v_led+1; IF v_led>100 THEN RAISE EXCEPTION 'UDSNIT_LED' USING ERRCODE='22023'; END IF;
+    v_alle:=v_alle||v_nye;
+  END LOOP;
+  RETURN v_alle;
+END $$;
+REVOKE ALL ON FUNCTION private.udsnit_poster(bigint[],bigint[],boolean) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Udvælgelsen og de rækker, der kun afhænger af, om personerne må ses. SECURITY DEFINER, for medlemskaber og gemte slægtled er lukkede for
+-- klientrollerne, og for at hver person kun prøves én gang (projektejeren 2026-12-31): tabellernes regler ville prøve de samme personer igen for hver
+-- række. Reglen er den samme, entitet_offentlig. Derfor må rækker om personer her KUN læses for v_ider, og begge ender af en relation skal være i den.
+-- Fakta, konklusioner, påstande og kilder hører til i public_slaegt_udsnit, hvor tabellernes regler gælder. NULL, når kalderen ikke kan se det, der
+-- spørges om, eller det ikke findes. Lofter: 8.000 poster og 100 led for kernen og anerne tilsammen; svaret afkortes aldrig.
+CREATE OR REPLACE FUNCTION public.public_slaegt_udsnit_grundlag(p_slaegt_id bigint, p_person_id bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
+DECLARE
+  v_red boolean:=public.current_rolle()='redaktion';
+  v_tvivl boolean; v_beregnet private.person_kilde_koordinat[]:='{}';
+  v_linjer text[]; v_linjers_slaegt bigint[]; v_egne_linjer text[]; v_slaegter bigint[]; v_fundne bigint[];
+  v_ider bigint[]; v_kerne bigint[]; v_nye bigint[]; v_med_slaegt bigint[]; v_stiftere private.person_kilde_koordinat[]; v_led integer:=0;
+BEGIN
+  IF (p_slaegt_id IS NULL)=(p_person_id IS NULL) THEN RAISE EXCEPTION 'UDSNIT_INPUT' USING ERRCODE='22023'; END IF;
+  IF p_slaegt_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.slaegt s WHERE s.id=p_slaegt_id AND (v_red OR s.status IN ('active','historical'))) THEN
+    RETURN NULL; END IF;
+  IF p_person_id IS NOT NULL AND NOT (EXISTS (SELECT 1 FROM public.person p WHERE p.id=p_person_id) AND (v_red OR public.entitet_offentlig('person',p_person_id))) THEN
+    RETURN NULL; END IF;
+
+  -- Er de gemte slægtled ikke friske, regnes de forfra, højst én gang pr. kald, som i public_person_koordinater_for.
+  v_tvivl:=EXISTS (SELECT 1 FROM private.koordinat_foraeldet)
+     OR (SELECT t.version=private.koordinat_version() FROM private.koordinat_tilstand t) IS NOT TRUE;
+  IF v_tvivl THEN v_beregnet:=ARRAY(SELECT ROW(b.*)::private.person_kilde_koordinat FROM private.person_kilde_koordinat_beregn() b); END IF;
+
+  -- Kildens linjekoder med den slægt, klienten giver dem (keyFor i packages/core/src/lineage.ts): stamtavleskemaets, når indgangen har præcis én
+  -- kanonisk linje, ellers linjens egen. Kun slægter, kalderen kan se.
+  WITH kode AS (
+    SELECT l.source_id,l.kode,l.slaegt_id,1 AS orden FROM public.lineage l WHERE l.kode<>'' AND l.slaegt_id IS NOT NULL
+    UNION ALL
+    SELECT k.source_id,e.code,k.slaegt_id,0 FROM public.lineage_scheme k JOIN public.lineage_scheme_entry e ON e.scheme_id=k.id
+     WHERE k.kind='stamtavle'
+       AND (SELECT count(DISTINCT x.lineage_id) FROM public.lineage_scheme_entry_lineage x WHERE x.entry_id=e.id AND x.relation_kind='canonical')=1),
+  valgt AS (SELECT DISTINCT ON (k.source_id,k.kode) k.source_id||':'||k.kode AS linje,k.slaegt_id FROM kode k ORDER BY k.source_id,k.kode,k.orden)
+  SELECT coalesce(array_agg(v.linje ORDER BY v.linje),'{}'),coalesce(array_agg(v.slaegt_id ORDER BY v.linje),'{}') INTO v_linjer,v_linjers_slaegt
+    FROM valgt v JOIN public.slaegt s ON s.id=v.slaegt_id WHERE v_red OR s.status IN ('active','historical');
+
+  -- En person: de slægter, personen vises under (visesUnder i packages/core/src/slaegtsregister.ts). Har én af personens poster slægt, er det dem. Ellers
+  -- følges ægtefæller, forældre og børn, ikke søskende, til og med den første person med slægt.
+  IF p_person_id IS NOT NULL THEN
+    v_slaegter:='{}'; v_nye:=private.udsnit_poster(ARRAY[p_person_id],'{}',v_red); v_ider:=v_nye;
+    LOOP
+      SELECT coalesce(array_agg(DISTINCT x.id),'{}'),coalesce(array_agg(DISTINCT x.slaegt_id),'{}') INTO v_med_slaegt,v_fundne FROM (
+        SELECT q.person_id AS id,l.slaegt_id
+          FROM (SELECT * FROM private.person_kilde_koordinat WHERE NOT v_tvivl UNION ALL SELECT * FROM unnest(v_beregnet)) q
+          JOIN unnest(v_linjer,v_linjers_slaegt) AS l(linje,slaegt_id) ON l.linje=q.source_id||':'||q.legacy_line_code WHERE q.person_id=ANY(v_nye)
+        UNION ALL
+        SELECT m.person_id,m.slaegt_id FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+         WHERE m.person_id=ANY(v_nye) AND m.membership_kind IN ('agnatic','editorial') AND (v_red OR s.status IN ('active','historical'))
+           AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                            WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id)) x;
+      v_slaegter:=ARRAY(SELECT unnest(v_slaegter||v_fundne) AS id GROUP BY 1 ORDER BY 1);
+      -- Der gås ikke videre fra nogen af posterne for en person med slægt.
+      v_nye:=ARRAY(SELECT unnest(v_nye) EXCEPT SELECT unnest(private.udsnit_poster(v_med_slaegt,'{}',v_red)));
+      v_nye:=ARRAY(SELECT b.person_id FROM (SELECT DISTINCT m.family_id,lower(m.rolle) AS rolle FROM public.family_member m WHERE m.person_id=ANY(v_nye)) a
+                     JOIN public.family_member b ON b.family_id=a.family_id
+                    WHERE a.rolle='partner' AND lower(b.rolle) IN ('partner','barn') OR a.rolle='barn' AND lower(b.rolle)='partner'
+                   EXCEPT SELECT unnest(v_ider));
+      EXIT WHEN v_nye='{}';
+      v_led:=v_led+1; IF v_led>100 THEN RAISE EXCEPTION 'UDSNIT_LED' USING ERRCODE='22023'; END IF;
+      v_nye:=private.udsnit_poster(v_nye,v_ider,v_red); v_ider:=v_ider||v_nye;
+    END LOOP;
+    v_led:=0;
+    IF cardinality(v_slaegter)=1 THEN p_slaegt_id:=v_slaegter[1]; END IF;
+  ELSE
+    v_slaegter:=ARRAY[p_slaegt_id];
+  END IF;
+
+  -- Kernen: slægtens poster, eller personens, og familien omkring dem. Der gås videre fra hver post, der ikke selv har slægt, også når personens
+  -- anden post har: klienten kan afvise, at de er samme person, og så må familien ikke mangle.
+  IF p_slaegt_id IS NOT NULL THEN
+    v_egne_linjer:=ARRAY(SELECT l.linje FROM unnest(v_linjer,v_linjers_slaegt) AS l(linje,slaegt_id) WHERE l.slaegt_id=p_slaegt_id);
+    v_ider:=private.udsnit_poster(ARRAY(
+        SELECT q.person_id FROM (SELECT * FROM private.person_kilde_koordinat WHERE NOT v_tvivl UNION ALL SELECT * FROM unnest(v_beregnet)) q
+         WHERE q.source_id||':'||q.legacy_line_code=ANY(v_egne_linjer)
+        UNION
+        SELECT m.person_id FROM public.person_slaegt_membership m WHERE m.slaegt_id=p_slaegt_id AND m.membership_kind IN ('agnatic','editorial')),'{}',v_red);
+  ELSE
+    v_ider:=private.udsnit_poster(ARRAY[p_person_id],'{}',v_red);
+  END IF;
+  v_nye:=v_ider;
+  -- Familierne først og hver kun én gang: ellers slår hver person i en stor familie alle de andre op.
+  LOOP
+    v_nye:=ARRAY(SELECT b.person_id FROM (SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_nye)) a
+                   JOIN public.family_member b ON b.family_id=a.family_id
+                 EXCEPT SELECT unnest(v_ider));
+    EXIT WHEN v_nye='{}';
+    v_led:=v_led+1; IF v_led>100 THEN RAISE EXCEPTION 'UDSNIT_LED' USING ERRCODE='22023'; END IF;
+    v_nye:=private.udsnit_poster(v_nye,v_ider,v_red); v_ider:=v_ider||v_nye;
+    v_nye:=ARRAY(SELECT x.id FROM unnest(v_nye) AS x(id)
+      WHERE NOT EXISTS (SELECT 1 FROM private.person_kilde_koordinat q WHERE NOT v_tvivl AND q.person_id=x.id AND q.source_id||':'||q.legacy_line_code=ANY(v_linjer))
+        AND NOT EXISTS (SELECT 1 FROM unnest(v_beregnet) q WHERE v_tvivl AND q.person_id=x.id AND q.source_id||':'||q.legacy_line_code=ANY(v_linjer))
+        AND NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+              WHERE m.person_id=x.id AND m.membership_kind IN ('agnatic','editorial') AND (v_red OR s.status IN ('active','historical'))
+                AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                                 WHERE pl.person_id=x.id AND l.slaegt_id=m.slaegt_id)));
+  END LOOP;
+  v_kerne:=v_ider;
+
+  -- Kanten: ét led mere og derefter alle aner til alle.
+  v_nye:=private.udsnit_poster(ARRAY(
+      SELECT b.person_id FROM (SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_ider)) a
+        JOIN public.family_member b ON b.family_id=a.family_id
+      EXCEPT SELECT unnest(v_ider)),v_ider,v_red);
+  v_ider:=v_ider||v_nye; v_nye:=v_ider;
+  LOOP
+    v_nye:=ARRAY(SELECT f.person_id FROM (SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_nye) AND lower(m.rolle)='barn') b
+                   JOIN public.family_member f ON f.family_id=b.family_id AND lower(f.rolle)='partner' EXCEPT SELECT unnest(v_ider));
+    EXIT WHEN v_nye='{}';
+    v_led:=v_led+1; IF v_led>100 THEN RAISE EXCEPTION 'UDSNIT_LED' USING ERRCODE='22023'; END IF;
+    v_nye:=private.udsnit_poster(v_nye,v_ider,v_red); v_ider:=v_ider||v_nye;
+  END LOOP;
+
+  -- Stifterne af de linjer, udsnittet bruger: den første post, kalderen kan se, i compareLineHead-orden. De er med i koordinaterne, også når de ikke er
+  -- i udsnittet. To grene med samme orden: den gemte tabel har et indeks i den orden (ix_person_kilde_koordinat_stifter).
+  IF v_tvivl THEN
+    v_stiftere:=ARRAY(SELECT DISTINCT ON (q.source_id,q.legacy_line_code COLLATE "C") q FROM unnest(v_beregnet) q
+       WHERE q.legacy_line_code<>'' AND (q.source_id,q.legacy_line_code) IN (SELECT e.source_id,e.legacy_line_code FROM unnest(v_beregnet) e WHERE e.person_id=ANY(v_ider))
+         AND (v_red OR public.entitet_offentlig('person',q.person_id))
+       ORDER BY q.source_id,q.legacy_line_code COLLATE "C",q.generation_local NULLS LAST,(q.printed_number IS NOT NULL),q.printed_number,
+                coalesce(q.printed_number_label,q.printed_number::text,'') COLLATE "C",q.person_id);
+  ELSE
+    v_stiftere:=ARRAY(SELECT st.q FROM (SELECT DISTINCT e.source_id,e.legacy_line_code FROM private.person_kilde_koordinat e
+         WHERE e.person_id=ANY(v_ider) AND e.legacy_line_code<>'') l
+      CROSS JOIN LATERAL (SELECT q FROM private.person_kilde_koordinat q
+         WHERE q.legacy_line_code<>'' AND q.source_id=l.source_id AND q.legacy_line_code COLLATE "C"=l.legacy_line_code
+           AND (v_red OR public.entitet_offentlig('person',q.person_id))
+         ORDER BY q.generation_local NULLS LAST,(q.printed_number IS NOT NULL),q.printed_number,
+                  coalesce(q.printed_number_label,q.printed_number::text,'') COLLATE "C",q.person_id LIMIT 1) st);
+  END IF;
+
+  RETURN jsonb_build_object(
+    'version',1,
+    'slaegter',to_jsonb(v_slaegter),
+    'ider',to_jsonb(v_ider),
+    -- Dem, der kan mangle ægtefæller, børn eller søskende i svaret.
+    'kant',(SELECT coalesce(jsonb_agg(x.id ORDER BY x.id),'[]') FROM (SELECT unnest(v_ider) AS id EXCEPT SELECT unnest(v_kerne)) x),
+    'personer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende
+          FROM public.person p WHERE p.id=ANY(v_ider)) x),
+    'familiemedlemmer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.family_id,x.person_id,x.rolle),'[]') FROM (
+        SELECT m.family_id,m.person_id,m.rolle,m.ordinal,m.konfidens FROM public.family_member m WHERE m.person_id=ANY(v_ider)) x),
+    'samme_som',(SELECT coalesce(jsonb_agg(jsonb_build_object('alias',r.subjekt_id,'canonical',r.objekt_id) ORDER BY r.id),'[]')
+        FROM public.relation r JOIN unnest(v_ider) AS o(id) ON o.id=r.objekt_id
+       WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=ANY(v_ider)
+         AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')),
+    'postmarkeringer',(SELECT coalesce(jsonb_agg(jsonb_build_object('subjekt_id',r.subjekt_id,'objekt_id',r.objekt_id,'rolle',r.rolle) ORDER BY r.id),'[]')
+        FROM public.relation r JOIN unnest(v_ider) AS o(id) ON o.id=r.objekt_id
+       WHERE r.subjekt_type='person' AND r.objekt_type='person' AND r.rolle IN ('henviser_til','fejlpost_af') AND r.subjekt_id=ANY(v_ider)),
+    -- Af en stifter uden for udsnittet kun rækken for linjen, ikke hans øvrige kilder.
+    'koordinater',(SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.person_id,q.source_id),'[]')
+        FROM (SELECT q.* FROM (SELECT * FROM private.person_kilde_koordinat WHERE NOT v_tvivl UNION ALL SELECT * FROM unnest(v_beregnet)) q
+       WHERE q.person_id=ANY(v_ider)
+      UNION ALL SELECT * FROM unnest(v_stiftere) s WHERE NOT s.person_id=ANY(v_ider)) q),
+    'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(jsonb_build_object('person_id',m.person_id,'slaegt_id',m.slaegt_id) ORDER BY m.person_id,m.slaegt_id),'[]')
+        FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+       WHERE m.person_id=ANY(v_ider) AND m.membership_kind IN ('agnatic','editorial') AND (v_red OR s.status IN ('active','historical'))
+         AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                          WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id)));
+END $$;
+
+-- Én slægts sider: p_slaegt_id, eller den slægt, p_person_id vises under. Vises personen under ingen eller flere slægter, begynder kernen med personen.
+-- Grundlaget ovenfor og, med kalderens egne rettigheder, fakta → afklaret konklusion → valgt påstand som i public_slaegt_familier.
+CREATE OR REPLACE FUNCTION public.public_slaegt_udsnit(p_slaegt_id bigint DEFAULT NULL, p_person_id bigint DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
+DECLARE
+  v_grundlag jsonb:=public.public_slaegt_udsnit_grundlag(p_slaegt_id,p_person_id); v_ider bigint[]; v_familier bigint[]; v_linjer bigint[];
+  v_art text; v_fakta jsonb; v_konklusioner jsonb; v_fakta_ids bigint[]; v_paastand_ids bigint[]; v_evidens jsonb:='{}';
+BEGIN
+  IF v_grundlag IS NULL THEN RETURN NULL; END IF;
+  v_ider:=ARRAY(SELECT x::bigint FROM jsonb_array_elements_text(v_grundlag->'ider') x);
+  v_familier:=ARRAY(SELECT DISTINCT (x->>'family_id')::bigint FROM jsonb_array_elements(v_grundlag->'familiemedlemmer') x);
+  v_linjer:=ARRAY(SELECT l.id FROM public.lineage l);
+  FOREACH v_art IN ARRAY ARRAY['skilsmisser','foedenavne','adelsnavne','foraeldre_ukendt'] LOOP
+    SELECT array_agg(f.id),jsonb_agg(jsonb_build_object('id',f.id,'subjekt_id',f.subjekt_id) ORDER BY f.id) INTO v_fakta_ids,v_fakta
+      FROM public.fact f
+     WHERE f.subjekt_type=CASE v_art WHEN 'skilsmisser' THEN 'family' WHEN 'adelsnavne' THEN 'lineage' ELSE 'person' END
+       AND f.faktatype=CASE v_art WHEN 'skilsmisser' THEN 'skilsmisse' WHEN 'foedenavne' THEN 'fødenavn' WHEN 'adelsnavne' THEN 'adelsnavn'
+                                  ELSE 'forældre_ukendt' END
+       AND f.subjekt_id=ANY(CASE v_art WHEN 'skilsmisser' THEN v_familier WHEN 'adelsnavne' THEN v_linjer ELSE v_ider END);
+    SELECT array_agg(c.valgt_assertion_id),
+           jsonb_agg(jsonb_build_object('target_id',c.target_id,'valgt_assertion_id',c.valgt_assertion_id)
+                     ||CASE v_art WHEN 'skilsmisser' THEN jsonb_build_object('status',c.status) ELSE '{}' END ORDER BY c.id)
+      INTO v_paastand_ids,v_konklusioner
+      FROM public.conclusion c WHERE c.target_type='fact' AND c.status='afklaret' AND c.target_id=ANY(v_fakta_ids);
+    v_evidens:=v_evidens||jsonb_build_object(v_art,jsonb_build_object(
+      'fakta',coalesce(v_fakta,'[]'),'konklusioner',coalesce(v_konklusioner,'[]'),
+      'paastande',(SELECT coalesce(jsonb_agg(CASE v_art
+             WHEN 'skilsmisser' THEN jsonb_build_object('id',a.id,'date_min',a.date_min,'date_max',a.date_max)
+             ELSE jsonb_build_object('id',a.id,'vaerdi_tekst',a.vaerdi_tekst) END ORDER BY a.id),'[]')
+           FROM public.assertion a WHERE a.id=ANY(v_paastand_ids)))
+      ||CASE v_art WHEN 'foraeldre_ukendt' THEN jsonb_build_object('henvisninger',(SELECT coalesce(jsonb_agg(jsonb_build_object(
+             'assertion_id',t.assertion_id,'citat_tekst',t.citat_tekst,'source_id',t.source_id,'side_trykt',public.side_trykt(t),
+             'source',(SELECT jsonb_build_object('udgave',s.udgave,'titel',s.titel) FROM public.source s WHERE s.id=t.source_id)) ORDER BY t.id),'[]')
+           FROM public.citation t WHERE t.assertion_id=ANY(v_paastand_ids))) ELSE '{}' END);
+  END LOOP;
+  RETURN (v_grundlag-'ider')||jsonb_build_object('ugifte_familier',
+    (SELECT coalesce(jsonb_agg(f.id ORDER BY f.id),'[]') FROM public.family f WHERE f.type='ugift union' AND f.id=ANY(v_familier)))||v_evidens;
+END $$;
+REVOKE ALL ON FUNCTION public.public_slaegt_udsnit_grundlag(bigint,bigint),public.public_slaegt_udsnit(bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_slaegt_udsnit_grundlag(bigint,bigint),public.public_slaegt_udsnit(bigint,bigint) TO anon,authenticated;
+
 -- ===================================================================================
 -- #883: kontrolsum over det, et tillæg bygger på (blokken tillaeg-status)
 -- Plan: docs/superpowers/plans/2026-12-26-tillaegskerne.md, opgave 5a

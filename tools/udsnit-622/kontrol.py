@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Kontrollerer prototypen af slægtsudsnittet på en lokal kopi. Skriver kun antal, tider og størrelser, aldrig navne eller id'er.
+"""Kontrollerer og måler slægtsudsnittet på en lokal kopi. Skriver kun antal, tider og størrelser, aldrig navne eller id'er.
 
   python3 tools/udsnit-622/kontrol.py <kopi>
 
-Facit regnes her af de rækker, gæsten får fra dagens kald under tabellernes egne regler, ikke af prototypen. Anden runde gør personer
+Facit regnes her af de rækker, gæsten får fra dagens kald under tabellernes egne regler. Funktionerne tages fra schema.sql
+og oprettes i en transaktion, der rulles tilbage. Til sidst måles dagens tre kald og udsnittene skiftevis, ni runder i samme kørsel. Anden runde gør personer
 levende i samme transaktion og prøver igen. Alt rulles tilbage.
 """
 import collections, gzip, json, pathlib, subprocess, sys, time
 
 HER = pathlib.Path(__file__).resolve().parent
+SKEMA = (HER.parents[1] / 'schema.sql').read_text()
+TIL = 'GRANT EXECUTE ON FUNCTION public.public_slaegt_udsnit_grundlag(bigint,bigint),public.public_slaegt_udsnit(bigint,bigint) TO anon,authenticated;\n'
+BLOK = SKEMA[SKEMA.index('CREATE OR REPLACE FUNCTION private.udsnit_poster'):SKEMA.index(TIL)] + TIL
 BASE = sys.argv[1]
 RAEKKER = ('personer', 'familiemedlemmer', 'ugifte_familier', 'samme_som', 'postmarkeringer', 'skilsmisser', 'foedenavne', 'adelsnavne',
            'foraeldre_ukendt', 'koordinater', 'slaegter_uden_linje', 'kant')
@@ -22,7 +26,7 @@ SELECT 'linjer '||jsonb_agg(jsonb_build_array(source_id,kode,slaegt_id,id))::tex
 SELECT 'skemaer '||(coalesce(jsonb_agg(jsonb_build_array(s.source_id,e.code,s.slaegt_id,(SELECT count(DISTINCT x.lineage_id) FROM public.lineage_scheme_entry_lineage x
   WHERE x.entry_id=e.id AND x.relation_kind='canonical'))),'[]'))::text FROM public.lineage_scheme s JOIN public.lineage_scheme_entry e ON e.scheme_id=s.id WHERE s.kind='stamtavle';
 SELECT 'slaegter '||jsonb_agg(jsonb_build_array(id,slug))::text FROM public.slaegt WHERE status IN ('active','historical');
-SELECT 'udsnit '||public.udsnit_proto(id)::text FROM public.slaegt WHERE status IN ('active','historical') ORDER BY id;
+SELECT 'udsnit '||public.public_slaegt_udsnit(id)::text FROM public.slaegt WHERE status IN ('active','historical') ORDER BY id;
 RESET ROLE;
 """
 
@@ -121,7 +125,7 @@ def facit(d):
 def sammenlign(d, navn):
     slug, fejl = dict(d['slaegter']), 0
     for u, (s, f) in zip(d['udsnit'], sorted(facit(d).items())):
-        assert u['slaegt_id'] == s
+        assert u['slaegter'] == [s]
         forkert = [n for n in RAEKKER if u[n] != f[n]]; mangler = len(f['app'] - f['kerne']); fejl += len(forkert) + (mangler > 0)
         kb = len(gzip.compress(json.dumps(u, ensure_ascii=False, separators=(',', ':')).encode())) / 1000
         print(f"{navn} {slug[s]:12} kerne {len(f['kerne']):5} kant {len(f['kant']):4} appens regel {len(f['app']):5} mangler {mangler} "
@@ -129,7 +133,7 @@ def sammenlign(d, navn):
     return fejl
 
 
-proto = 'BEGIN;\n\\i prototype.sql\n'
+proto = 'BEGIN;\n' + BLOK
 d = laes(koer(PROD + proto + HENT + 'ROLLBACK;\n'))
 fejl = sammenlign(d, 'som nu ')
 i_dag = sum(len(gzip.compress(json.dumps(d[x], ensure_ascii=False, separators=(',', ':')).encode())) for x in 'pfk') / 1000
@@ -147,7 +151,7 @@ print(f'gjort levende: {len(valgt)}, skjult for gæsten i alt: {len(skjulte)}, f
 
 # Første kald på en ny forbindelse, bedste og værste af fem.
 KALD = {'i dag, tre kald': 'public.public_slaegt_personer(),public.public_slaegt_familier(),public.public_person_source_coordinates_samlet()'}
-KALD.update({slug: f'public.udsnit_proto({s})' for s, slug in d['slaegter']})
+KALD.update({slug: f'public.public_slaegt_udsnit({s})' for s, slug in d['slaegter']})
 for navn, k in KALD.items():
     t = []
     for _ in range(5):
@@ -155,5 +159,18 @@ for navn, k in KALD.items():
                  + f"SELECT length(concat({k}))>0;\nSELECT (extract(epoch FROM clock_timestamp())-:a)*1000;\nROLLBACK;\n")
         t.append(float(l[-1]))
     print(f'første kald {navn:16} {min(t):6.0f}-{max(t):.0f} ms')
+MAAL = '''CREATE TEMP TABLE maaling(orden int,navn text,ms numeric); GRANT ALL ON maaling TO anon; SET LOCAL ROLE anon;
+DO $$ DECLARE s record; f text; t timestamptz; j jsonb; samlet numeric; m numeric; BEGIN FOR i IN 1..9 LOOP
+  samlet:=0;
+  FOREACH f IN ARRAY ARRAY['public_slaegt_personer','public_slaegt_familier','public_person_source_coordinates_samlet'] LOOP
+    t:=clock_timestamp(); EXECUTE 'SELECT public.'||f||'()' INTO j; samlet:=samlet+extract(epoch FROM clock_timestamp()-t)*1000; END LOOP;
+  INSERT INTO maaling VALUES (0,'i dag, tre kald',samlet);
+  FOR s IN SELECT id,slug FROM public.slaegt WHERE status IN ('active','historical') LOOP
+    t:=clock_timestamp(); j:=public.public_slaegt_udsnit(s.id); INSERT INTO maaling VALUES (1,s.slug,extract(epoch FROM clock_timestamp()-t)*1000); END LOOP;
+END LOOP; END $$;
+SELECT rpad(navn,16)||lpad(round(min(ms),1)::text,7)||' ms, midterste '||round((percentile_cont(0.5) WITHIN GROUP (ORDER BY ms))::numeric,1)||', '
+  ||round(100*min(ms)/(SELECT min(ms) FROM maaling WHERE orden=0))||' % af i dag' FROM maaling GROUP BY orden,navn ORDER BY orden,min(ms) DESC;
+'''
+print('\n'.join(koer(PROD + proto + MAAL + 'ROLLBACK;\n')))
 print('ALT ENS' if not fejl and not laek else f'FEJL: {fejl} forskelle, {laek} skjulte fundet')
 sys.exit(bool(fejl or laek))
