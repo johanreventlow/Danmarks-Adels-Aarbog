@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: et slægtsnavn kan stå på en person og følge mandslinjen (projektejeren, 2026-12-31)
+
+- **Hvad:** To nye faktatyper på en person: `slægtsnavn` går til efterkommerne i mandslinjen, `slægtsnavn_personligt` gælder kun personen. Nærmeste navn opad vinder; uden
+  et gælder linjens navn. Design: `docs/superpowers/specs/2026-12-30-navn-foelger-mandslinjen-design.md`.
+- **Hvorfor:** Bogen giver navne som Ahlefeldt-Laurvig til en person og hans efterkommere, ikke til en trykt linje.
+- **Går ikke videre** gennem en datter, en adoption uden for slægten eller en omstridt forbindelse. Er faren uklar, gælder linjens navn.
+- **Fravalgt:** egen skriver, et antal før der gemmes, og navnet i ændringsloggen (loggen viser kun, at det er registreret). Tages op, hvis det savnes.
+- **Gælder kun Redaktionen på web.** Appen viser navnene, men kan ikke oprette dem.
+
 ## BESLUTTET: forældrenes vielse bliver, når et barn slettes helt (projektejeren, 2026-12-31, #883; bygget, ikke i prod)
 
 - **Er den slettede kun barn i familien, bliver forældrenes vielse** med dato, sted og kilder. Den handler om forældrene og kommer ofte fra en anden bog. Er den slettede
@@ -30,7 +39,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   linje, der bærer navnet. Steder har fortsat `place_navneform`. Bogens ord ændres aldrig.
 - **Slægtsnavnet sættes ikke på et navn, der allerede ender på det** i en af de kendte skrivemåder. Klammer, parenteser til sidst og »til (gods)« tæller ikke med.
 - **Systemet gætter ikke:** tilnærmet lighed bruges kun til søgning og match, aldrig til at vise eller gemme et navn.
-- **Åbent:** Ahlefeldts grene med dobbeltnavn. Navnet følger en person og mandslinjen, ikke en trykt linje; forslag i `docs/superpowers/specs/2026-12-30-navn-foelger-mandslinjen-design.md`.
+- **Ahlefeldts grene med dobbeltnavn** er besluttet 2026-12-31, se ovenfor.
 - Design og fravalg: `docs/superpowers/specs/2026-12-28-navneformer-design.md`.
 
 ## BESLUTTET: »Ingen post i …« under Familie, når den valgte udgave ikke har barnet (projektejeren, 2026-12-28)

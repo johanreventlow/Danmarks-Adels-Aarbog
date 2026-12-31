@@ -22,8 +22,8 @@ import { OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 export function tilfoejbareFelter(a: { linjer: RedaktionsLinje[]; rows: PublicPersonFactRow[] }, nyesteId: string, grundlag: LaeserGrundlag | null, foedtISlaegten: boolean): string[] {
   const optaget = new Set(a.rows.filter((r) => String(r.person_id) === nyesteId).map((r) => r.faktatype));
   for (const l of a.linjer) if (!optaget.has(l.faktatype) && ((l.redaktionens !== null && l.kunI === null) || laeserTekster(l, grundlag, foedtISlaegten).raaMaerke)) optaget.add(l.faktatype);
-  // Navnet rettes, det tilføjes ikke.
-  return [...FELT_DEFS, ...EKSTRA_FELT_DEFS].map(([felt]) => felt).filter((felt) => felt !== 'navn' && !optaget.has(FELT_FAKTATYPE[felt]));
+  // Navnet rettes, det tilføjes ikke. Et eget slægtsnavn har kun virkning for født i slægten.
+  return [...FELT_DEFS, ...EKSTRA_FELT_DEFS].map(([felt]) => felt).filter((felt) => felt !== 'navn' && (foedtISlaegten || !felt.startsWith('slaegtsnavn')) && !optaget.has(FELT_FAKTATYPE[felt]));
 }
 
 // En bog kan nævne flere titler og ordener; de modsiger ikke hinanden.
