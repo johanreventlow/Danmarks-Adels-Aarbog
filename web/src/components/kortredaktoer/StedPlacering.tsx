@@ -103,13 +103,15 @@ const OPRETTELSE_FORTRUDT = 'Posten findes ikke længere: oprettelsen er fortrud
 
 const fejlTekst = (e: unknown) => fjernKode(String((e as Error)?.message ?? e));
 
-export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, spaerre: deltSpaerre, laast = false, renderDialog, send = submitChange, onBegynd, onSvar, onske, onOnskeBrugt }: {
+export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, spaerre: deltSpaerre, laast = false, renderDialog, send = submitChange, onBegynd, onSvar, onske, onOnskeBrugt, startSoeg = '' }: {
   role: string;
   /** Arbejdsbordets skrivevej: den afviser efter logout eller brugerskift. */
   send?: typeof submitChange;
   onSvar?: StedSvar;
   onske?: StedOnske | null;
   onOnskeBrugt?: () => void;
+  /** Søgning fra adressen. Den gælder alle steder, også dem med et punkt. */
+  startSoeg?: string;
   /** En fortrydelse udefra er undervejs: intet kan skrives imens. */
   laast?: boolean;
   /** En ny skrivning begynder: ejeren rydder sin gamle kvittering (#552). */
@@ -127,8 +129,9 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const [registerFejl, setRegisterFejl] = useState('');
   const [typer, setTyper] = useState<StedDialogProps['typer']>([]);
   const [typeFejl, setTypeFejl] = useState('');
-  const [filter, setFilter] = useState<Filter>('mangler');
-  const [soeg, setSoeg] = useState('');
+  const [filter, setFilter] = useState<Filter>(startSoeg ? 'alle' : 'mangler');
+  const [soeg, setSoeg] = useState(startSoeg);
+  useEffect(() => { if (startSoeg) { setFilter('alle'); setSoeg(startSoeg); } }, [startSoeg]);
   const [kunMistaenkelige, setKunMistaenkelige] = useState(false);
   const [valgt, setValgtState] = useState<string | null>(null);
   const valgtNu = useRef<string | null>(null); // det valgte lige nu, til svar, der først kommer senere

@@ -662,13 +662,14 @@ describe('klik på den person, der allerede er åben', () => {
 });
 
 describe('navigation uden ugemt tekst er som før', () => {
-  test('»Personer« rydder den automatisk valgte person, også når adressen er den samme', async () => {
-    navigate('/redaktion/person', { replace: true });
+  test('»Personer« lukker den åbne person og viser listen', async () => {
+    navigate('/redaktion/person/-1', { replace: true });
     render(<App />);
-    await screen.findByText('id -1'); // første person er valgt automatisk
+    await screen.findByText('id -1');
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Indhold' })).getByText('Personer'));
     expect(screen.queryByText('id -1')).toBeNull();
-    expect(screen.getByText('Vælg en person.')).toBeTruthy();
+    expect(sti()).toBe('/redaktion/person');
+    expect(screen.getByRole('heading', { name: /^Personer · / })).toBeTruthy();
   });
 
   test('medielisten åbner billedet, og luk går tilbage til listen', async () => {

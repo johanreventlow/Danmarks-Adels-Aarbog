@@ -280,7 +280,7 @@ def proeve_tidsgraense():
     """Programmet sover mellem to kald ud over en kort grænse: serveren afbryder, låsene er væk, mens programmet stadig sover, og intet er skrevet."""
     p = Proeve()
     klar, foer = p.autoriser(p.pakke()), aftryk()
-    regler = [{"naar": "transaction_timeout", "handling": "ret", "fra": "transaction_timeout=60000", "til": "transaction_timeout=3000"},
+    regler = [{"naar": "transaction_timeout", "handling": "ret", "fra": "transaction_timeout=180000", "til": "transaction_timeout=3000"},
               {"naar": "red_import_skrevet", "handling": "sov", "sek": 12}]
     with p.proxy(regler) as x:
         prog = p.start(klar, "--apply", vaert=str(x.mappe))
@@ -296,6 +296,35 @@ def proeve_tidsgraense():
         ud = prog.communicate(timeout=120)[0]
     kraev(prog.returncode == 1 and "STOP TILLAEG_TIDSGRAENSE: intet er skrevet: SQLSTATE 25P04" in ud, ud)
     kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
+
+
+def proeve_koordinater():
+    """Skrivningen mærker de gemte koordinater som forældede, og så regner læserne dem forfra i hvert kald. Programmet lader basen bygge dem om, før det tæller
+    anden gang. Mærket ses kun inde fra transaktionen, så kontrollen sættes ind i det første kald efter tællingen, som selv kun læser."""
+    kontrol = "DO $k$ BEGIN PERFORM 1/(CASE WHEN EXISTS (SELECT 1 FROM private.koordinat_foraeldet) THEN 0 ELSE 1 END); END $k$; "
+    kald = "SELECT public.red_tillaeg_afslut("
+    se = {"naar": r"red_tillaeg_afslut\(", "handling": "ret", "fra": kald, "til": kontrol + kald}
+    byg = "SET CONSTRAINTS private.koordinat_ved_commit IMMEDIATE;"
+    ens = ("SELECT (SELECT count(*) FROM private.koordinat_foraeldet)||'|'||(SELECT count(*) FROM private.person_kilde_koordinat)||'|'||(SELECT count(*) FROM ("
+           "(SELECT to_jsonb(k) FROM private.person_kilde_koordinat k EXCEPT ALL SELECT to_jsonb(b) FROM private.person_kilde_koordinat_beregn() b) UNION ALL "
+           "(SELECT to_jsonb(b) FROM private.person_kilde_koordinat_beregn() b EXCEPT ALL SELECT to_jsonb(k) FROM private.person_kilde_koordinat k)) f)")
+    p = Proeve()
+    klar, foer = p.autoriser(p.pakke()), aftryk()
+    # Uden ombygningen står mærket der endnu; ellers viste den næste kørsel ingenting.
+    with p.proxy([{"naar": "koordinat_ved_commit", "handling": "ret", "fra": byg, "til": ""}, se]) as x:
+        kode, ud = p.koer(klar, "--apply", vaert=str(x.mappe))
+    kraev(kode == 1 and "SQLSTATE 22012" in ud and forskel(foer, aftryk()) == [], ud)
+    with p.proxy([dict(se)]) as x:
+        kode, ud = p.koer(klar, "--apply", vaert=str(x.mappe))
+        s = x.saetninger()
+    kraev(kode == 0 and p.status()["status"] == "publiceret", ud)
+    i = next(i for i, q in enumerate(s) if "koordinat_ved_commit" in q)
+    kraev([sum(bool(re.match(r"SELECT set_config\('role','(anon|authenticated)'", q)) for q in d) for d in (s[:i], s[i:])] == [2, 2], "ombygningen ligger ikke mellem de to tællinger")
+    maerker, gemte, forskellige = psql(ens).split("|")
+    kraev((maerker, forskellige) == ("0", "0") and int(gemte) > 0, f"efter COMMIT: {maerker} mærker, {gemte} gemte koordinater, {forskellige} forskellige")
+    print(f"  {gemte} gemte koordinater er dem, der regnes forfra")
+    fortryd(p)
+    kraev(psql(ens).split("|")[::2] == ["0", "0"], "koordinaterne efter fortrydelsen")
 
 
 class Holder:
@@ -328,7 +357,7 @@ def proeve_laas_nye_forsoeg():
         kraev(kode == 1 and "STOP TILLAEG_LAAS_OPTAGET: P7" in ud and ud.count("OPTAGET P7: intet er skrevet") == 3 and "FORSØG 4" not in ud, ud)
         laas = [l for l in x.log if "red_tillaeg_laas" in l["sql"]]
         kraev(len(laas) == 3 and all(a["svar"] - a["tid"] < 1 for a in laas) and all(5 <= b["tid"] - a["tid"] < 9 for a, b in zip(laas, laas[1:])), laas)
-        kraev(sum("transaction_timeout=60000" in s for s in x.saetninger()) == 3, "tidsgrænsen sættes ikke i hvert forsøg")
+        kraev(sum("transaction_timeout=180000" in s for s in x.saetninger()) == 3, "tidsgrænsen sættes ikke i hvert forsøg")
         kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
         with p.proxy() as y:
             prog = p.start(klar, "--apply", vaert=str(y.mappe))

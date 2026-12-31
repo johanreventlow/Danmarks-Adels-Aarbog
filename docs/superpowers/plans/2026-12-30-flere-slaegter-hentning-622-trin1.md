@@ -281,7 +281,7 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
   ombygning. Det accepteres i trin 1. Tager et kald i prod over 1,5 sekund i opgave 9, hentes slægtleddene én gang i det nuværende samlede kald i stedet.
 - **Ændret efter reviewet i opgave 6, til det næste review:** stifterne for alle linjer (slægtsudsnit og anekreds), lige og ulige numre for personer og familier i besiddelsernes grupper, planvalget i
   `public_besiddelse_slaegter`, `RETURNS record` på `udsnit_linjer` og hele verify-enheden.
-- **Opgraderingstesten** bygger på prods SQL efter §136 (`9d2b57c79`, tillægskernen) og afløser `test-tillaeg-kerne-upgrade.sh`. Kommer en anden blok i prod først, skal `PROD_SQL` skiftes, og
+- **Opgraderingstesten** bygger på prods SQL efter §137 (`ead54bbed`, slægtsnavne i mandslinjen) og afløser `test-slaegtsnavn-mandslinje-upgrade.sh`. Kommer en anden blok i prod først, skal `PROD_SQL` skiftes, og
   den nye bloks tilbagerulning føjes til trin 5.
 - `tools/udsnit-622-ddl/foer.sql` og `fortryd.sql` er skrevet her, fordi testen bruger dem. Resten af mappen hører til opgave 9.
 

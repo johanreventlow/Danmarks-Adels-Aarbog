@@ -42,8 +42,8 @@ export type PersonFactView = {
 // forældrefamilie vises som familie med kildelinje; forældre_ukendt har sin egen markering.
 export const FAKTA_UDELADT = ['forældrefamilie', 'forældre_ukendt'];
 
-const FAKTA_RAEKKEFOELGE = ['navn', 'tilnavn', 'fødenavn', 'fødsel', 'dåb', 'titel', 'dekoration', 'adling', 'floruit',
-  'klosterindgang', 'overhoved', 'død', 'dødsårsag', 'begravelse'];
+const FAKTA_RAEKKEFOELGE = ['navn', 'slægtsnavn', 'slægtsnavn_personligt', 'tilnavn', 'fødenavn', 'fødsel', 'dåb', 'titel', 'dekoration', 'adling',
+  'floruit', 'klosterindgang', 'overhoved', 'død', 'dødsårsag', 'begravelse'];
 
 // Intern genbrug i editionFacts.ts; bevidst ikke eksporteret fra index.ts.
 export const typeRank = (t: string) => {
@@ -97,7 +97,7 @@ export const visDel = (v: string | null) => {
 };
 
 // Navne (og overhoved) omskrives aldrig: et ord eller tal i et navn er ikke en dato, der skal skrives pænere.
-const ORDRET_TYPER: ReadonlySet<string> = new Set(['navn', 'tilnavn', 'fødenavn', 'overhoved']);
+const ORDRET_TYPER: ReadonlySet<string> = new Set(['navn', 'slægtsnavn', 'slægtsnavn_personligt', 'tilnavn', 'fødenavn', 'overhoved']);
 // Står der stadig et livstegn efter `visDel` (»* † 1767«), ville `visDato` fjerne det sporløst; så vises kildens form.
 const RESTTEGN = /^\s*[*†⚭]/u;
 

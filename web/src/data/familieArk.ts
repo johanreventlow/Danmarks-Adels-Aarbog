@@ -111,6 +111,12 @@ export function vielsesDato(ark: FamilieArk): string | null {
   return (v.paastande.find((p) => p.valgt) ?? v.paastande[0])?.dateRaw ?? null;
 }
 
+export function familieTitel(ark: FamilieArk, navn: (id: string) => string): string {
+  if (ark.partnere.length === 0) return `Familie #${ark.familyId}`;
+  if (ark.partnere.length === 1) return `${navn(ark.partnere[0].personId)} ⚭ (ukendt)`;
+  return ark.partnere.map((p) => navn(p.personId)).join(ark.type === 'ugift union' ? ' og ' : ' ⚭ ');
+}
+
 // Tvillinger: andre familie-rækker med samme par, når hver part foldes til sin kanoniske person (samme_som:
 // alias → kanonisk). Kun familier med præcis to parter kan have en tvilling.
 export function tvillinger(ark: FamilieArk[], sammeSom: { aId: string; bId: string }[]): Map<string, string[]> {
