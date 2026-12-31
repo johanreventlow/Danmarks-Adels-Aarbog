@@ -453,6 +453,93 @@ def test_en_vielsesdato_der_ikke_kun_er_en_dato_bliver_et_kort(sag, tmp_path, ca
     assert rapport["kort"] == {"dato": 1}
 
 
+# ---------------------------------------------------------------- de læste datoer
+
+
+def datoerne(tmp_path) -> list:
+    sti = tmp_path / "mappe" / "datoer.json"
+    assert stat.S_IMODE(sti.stat().st_mode) == 0o600
+    linjer = sti.read_text(encoding="utf-8").splitlines()
+    raekker = json.loads("\n".join(linjer))
+    assert len(linjer) == len(raekker) + 2, "én linje pr. oplysning"
+    return raekker
+
+
+@pytest.mark.parametrize("mere", [(), ("--uden-kopi",)])
+def test_de_laeste_datoer_skrives_i_en_privat_fil(sag, tmp_path, capsys, mere):
+    exitkode, rapport, fejl = koer(sag, tmp_path, capsys, *mere)
+    assert (exitkode, fejl, rapport["vielser_uden_dato"]) == (0, "", 0)
+    d = {x["noegle"]: x for x in datoerne(tmp_path)}
+    assert sorted(d) == N[3:7]
+    assert d[N[3]] == {"noegle": N[3], "slags": "dåb", "tekst": "døbt 3. maj 1601 i Prøvelund", "laest_tekst": "3. maj 1601", "date_min": "1601-05-03",
+                       "date_max": "1601-05-03", "kvalifikator": None, "sikkerhed": None, "regel": "datolaesning-v1"}
+    assert (d[N[4]]["laest_tekst"], d[N[4]]["date_min"], d[N[4]]["regel"]) == ("25. juni 1670", "1670-06-25", "datolaesning-sammenhaeng-v1")
+    assert (d[N[5]]["laest_tekst"], d[N[5]]["date_min"], d[N[5]]["date_max"]) == ("Nævnes 1401-1417", "1401-01-01", "1417-12-31")
+    assert (d[N[6]]["slags"], d[N[6]]["tekst"], d[N[6]]["laest_tekst"], d[N[6]]["date_max"]) == ("vielse", VIELSE_TEKST, VIELSE_TEKST[3:14], "1625-05-04")
+
+
+def test_en_vielse_uden_dato_taelles_og_staar_ikke_i_filen(sag, tmp_path, capsys):
+    sag.raekke(N[6]).update(dele={}, sted_id=70)   # pakken kræver dato eller sted
+    exitkode, rapport, _ = koer(sag, tmp_path, capsys)
+    assert (exitkode, rapport["vielser_uden_dato"]) == (0, 1) and N[6] not in [x["noegle"] for x in datoerne(tmp_path)]
+
+
+def test_en_gammel_datofil_bliver_ikke_liggende_naar_programmet_stopper(sag, tmp_path, capsys):
+    assert koer(sag, tmp_path, capsys)[0] == 0
+    sag.raekke(N[5])["kode"] = "BEKRAEFTER"
+    assert koer(sag, tmp_path, capsys)[0] == 2
+    assert (tmp_path / "mappe" / "datoer.json").read_text(encoding="utf-8") == fb.IKKE_FAERDIG
+
+
+@pytest.mark.parametrize("tekst", [
+    "Nævnes i juli 1401",                                  # måned uden dag
+    "Nævnes 1401 og i sept. måned",
+    "Nævnes i 1400'erne",                                  # århundrede
+    "Nævnes i 1400-tallet",
+    "Nævnes i det femtende århundrede, 1401",
+    "Nævnes mikkelsdag 1401",                              # mærkedage
+    "Nævnes 1401 ved kyndelmisse",
+    "Nævnes Olsdag 1401",
+    "Nævnes 1401 i julen",
+    "Nævnes 1401, faldet i krig",                          # en anden hændelse
+    "Nævnes efter faderens død 1401",
+    "Nævnes 1401 som gift",
+    "g. m. ham 1401",
+    "født 1401",
+    "døbt 1401",
+    "begr. 1401",
+    "† 1401",
+])
+def test_en_usikker_dato_bliver_et_kort(sag, tmp_path, capsys, tekst):
+    sag.u["forslag"][5]["tekst"] = tekst
+    rapport = stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_KORT")
+    assert rapport["kort"] == {"dato": 1}
+    # Siger laest datoen, er der intet at spørge om.
+    sag.raekke(N[5])["laest"] = {"dato": "1401"} if "1400" not in tekst else {"periode": "1400-1499"}
+    assert koer(sag, tmp_path, capsys)[0] == 0
+
+
+@pytest.mark.parametrize("i, tekst", [
+    (3, "døbt 3. maj 1601 i Sct. Peders Kirke"), (3, "hjemmedøbt 3. maj 1601"), (4, "begravet 3. maj 1601"), (4, "bisat 1601"),
+    (5, "Nævnes fredag 3. maj 1601"), (5, "Nævnes 1401 som foged i Julianehåb"), (5, "Nævnes 1401 med en dødvande"),
+])
+def test_egne_ord_og_fulde_datoer_giver_intet_kort(sag, tmp_path, capsys, i, tekst):
+    sag.u["forslag"][i]["tekst"] = tekst
+    sag.raekke(N[i])["laest"] = {}
+    sag.raekke(N[i])["dele"] = {}
+    exitkode, rapport, _ = koer(sag, tmp_path, capsys)
+    assert (exitkode, rapport["kort"]) == (0, {})
+
+
+@pytest.mark.parametrize("udsnit", ["juli 1625", "skilt 1625"])
+def test_en_upraecis_eller_fremmed_vielsesdato_bliver_et_kort(sag, tmp_path, capsys, udsnit):
+    tekst = f"g. {udsnit} i Prøvelund"
+    sag.u["forslag"][6]["tekst"] = tekst
+    sag.raekke(N[6])["dele"] = {"dato": [3, 3 + len(udsnit)]}
+    rapport = stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_KORT")
+    assert rapport["kort"] == {"dato": 1}
+
+
 def test_et_gammelt_ark_bliver_ikke_liggende_naar_programmet_stopper(sag, tmp_path, capsys):
     assert koer(sag, tmp_path, capsys)[0] == 0
     sag.u["fakta"] = []
@@ -486,7 +573,9 @@ def test_besvarede_kort_giver_et_ark_med_ja_kun_paa_titlen_og_de_svarede_graense
     to_kort(sag).afgoerelser = ([titelsvar()], [datosvar()])
     exitkode, rapport, fejl = koer(sag, tmp_path, capsys)
     assert (exitkode, fejl) == (0, "")
-    assert rapport["kort"] == {} and rapport["besvaret"] == {"titel": 1, "dato": 1} and rapport["besluttet_af"] == "den opdigtede prøvedommer"
+    assert rapport["kort"] == {} and rapport["besvaret"] == {"titel": 1, "dato": 1} and "den opdigtede prøvedommer" not in json.dumps(rapport, ensure_ascii=False)
+    (svaret,) = [x for x in datoerne(tmp_path) if x["noegle"] == N[5]]
+    assert (svaret["laest_tekst"], svaret["date_min"], svaret["regel"]) == (DATOTEKST, "1401-04-07", "datolaesning-sammenhaeng-v1")
     assert rapport["datoer"] == {"datolaesning-sammenhaeng-v1": 2, "datolaesning-v1": 2} and rapport["i_alt"] == 7
     a = arket(tmp_path)
     assert {x["noegle"]: x["maa_aendre_visning"] for x in a["fakta"]} == {n: n == N[0] for n in N[:6]}

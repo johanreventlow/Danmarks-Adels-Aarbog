@@ -5,9 +5,12 @@
 --godkendt: ark.html, plan.json, udtraek.json, udsnit.json og godkendelse.json, som et menneske godkendte.
 --mappe: det nye udtræk og den nye plan fra kopien, binding-L2.json (faktatillaeg_binding.py) og forslag.json (tillaeg_forslag.sql mod tillæggets import).
 
-Programmet skriver ark.json (tillaeg-ark-v1) i --mappe: én linje pr. række, planen siger skrives, og en grund til resten. Det vælger aldrig selv. Det, et
-menneske skal tage stilling til, bliver til kort.json og et stop: en titel, der bliver den viste, en værdi, personen har i forvejen, og en dato, der ikke
-dækker bogens ord.
+Programmet skriver ark.json (tillaeg-ark-v1) i --mappe: én linje pr. række, planen siger skrives, og en grund til resten. Det vælger aldrig selv. Det, det
+ikke selv må afgøre, bliver til kort.json og et stop: en titel, der bliver den viste, en værdi, personen har i forvejen, og en dato, der ikke dækker bogens
+ord eller er usikkert læst (måned uden dag, århundrede, mærkedag eller ord om en anden hændelse, uden at udsnittets »laest« siger datoen).
+
+datoer.json i --mappe viser de læste datoer, også vielsernes og med --uden-kopi: én linje pr. dateret oplysning med bogens ord, den tekst, datoen er læst af,
+grænser, kvalifikator, sikkerhed og regelnavn. Programmet påstår ikke, at nogen har set dem. Se filen, før arket bruges.
 
 Titel- og datokort besvares i afgoerelser.json i --mappe: {format: faktatillaeg-afgoerelser-v1, ark_sha256 (det godkendte ark.html), godkendt_plan_sha256,
 besluttet_af, grund, titler: [{noegle, person_id, ny, vist_nu, svar: "vis"}], datoer: [{noegle, person_id, slags, tekst, svar: {date_min, date_max,
@@ -32,7 +35,7 @@ import tillaeg_pakke
 from faktatillaeg import PlanFejl
 from private_io import check_private_path, write_private_replace
 from tillaeg_dato import er_kun_dato
-from validate import derive_date_info
+from validate import _KIRKEDAG_BEVAEGELIGE, _KIRKEDAG_FASTE, _SOENDAG_EFTER_LOOSE_RE, derive_date_info
 
 LEVERANCE = "L2"
 #: Planens slags, programmet kan skrive. Alt andet stopper.
@@ -53,6 +56,16 @@ AARSTAL = re.compile(r"(?<!\d)(1\d{3}|20\d{2})(?!\d)")
 #: Et årstal lige efter en dag (»5. maj 1601«) er dagens eget; ellers gælder det nærmeste foran (»1401 (30. juni)«).
 EGET_AARSTAL = re.compile(r"\.?\s*(1\d{3}|20\d{2})(?!\d)")
 KORT_TAL = re.compile(r"(?<!\d)\d{1,2}(?!\d)")
+MAANED_ALENE = re.compile(r"\b(?:" + "|".join(sorted(MAANEDER, key=len, reverse=True)) + r")\b", re.I)
+AARHUNDREDE = re.compile(r"\d{2,4}\s*[-'’´`]?\s*(?:erne|tallet)\b|århundred|aarhundred|\bårh\b", re.I)
+#: Mærkedage: datolæserens egne (validate) og de former, den ikke kender. Ugedage alene er ikke mærkedage.
+MAERKEDAGE = (*(m for m, _ in (*_KIRKEDAG_FASTE, *_KIRKEDAG_BEVAEGELIGE)), _SOENDAG_EFTER_LOOSE_RE,
+              re.compile(r"\b(?!ons|tirs|tors)\w+s[- ]?dag(?:en)?\b|\b\w*misse\b|\bjul(?:en|edag|eaften)\b|\bnytår\w*|\badvent\b"))
+#: Ord om en hændelse. Står en anden hændelses ord ved datoen, kan den være den andens.
+HAENDELSER = {slags: re.compile(udtryk, re.I) for slags, udtryk in (
+    ("dåb", r"døbt\b|\bdåb"), ("begravelse", r"\bbegr|\bbisat\b|\bjordet\b"), ("vielse", r"\bgift\b|\bg\.|\bviet\b|\bbryllup|\btrolov|⚭|∞"),
+    ("skilsmisse", r"\bskilt\b|\bskilsmisse"), ("fødsel", r"\bfødt\b|\bfødsel|\bf\.(?=\s*\d)|\*"),
+    ("død", r"\bdød(?:e|s\w*|fødte?)?\b|†|\bfaldet\b|\bfaldt\b|\bdruknet\b"))}
 
 AFGOERELSER, AFGOERELSE_FORMAT = "afgoerelser.json", "faktatillaeg-afgoerelser-v1"
 AFGOERELSE_FELTER = {"format", "ark_sha256", "godkendt_plan_sha256", "besluttet_af", "grund", "titler", "datoer"}
@@ -125,17 +138,25 @@ def _datofelter(tekst: str) -> dict:
     return {"date_min": l["date_min"], "date_max": l["date_max"], "date_qualifier": l["qualifier"], "date_certainty": l["certainty"]}
 
 
-def _laest_dato(tekst: str, r: dict) -> "dict | None":
-    """Grænserne, mennesket så: den læste værdi går forud, så udsnittet, ellers hele teksten. None: et menneske må sige dem."""
+def _usikker(tekst: str, slags: str) -> bool:
+    """Kan teksten læses til grænser, der ser sikre ud, men ikke er det? En måned uden dag, et århundrede, en mærkedag eller ord om en anden hændelse."""
+    t = tekst.lower()
+    return bool(MAANED_ALENE.search(DAG_MAANED.sub(" ", t)) or AARHUNDREDE.search(t) or any(m.search(t) for m in MAERKEDAGE)
+                or any(m.search(t) for navn, m in HAENDELSER.items() if navn != slags))
+
+
+def _laest_dato(tekst: str, r: dict, slags: str) -> "tuple[dict | None, str | None]":
+    """(grænserne, den tekst de er læst af): den læste værdi i udsnit.json går forud, så udsnittet, ellers hele teksten. (None, None): datoen skal på et kort.
+    Uden en læst værdi giver også en usikker tekst et kort (_usikker)."""
     laest, dele = r.get("laest") or {}, r.get("dele") or {}
     navne = [k for k in ("dato", "periode") if k in laest]
-    if len(navne) > 1:
-        return None
+    if len(navne) > 1 or not navne and _usikker(tekst, slags):
+        return None, None
     kilde = laest[navne[0]] if navne else tekst[slice(*dele["dato"])] if "dato" in dele else tekst
     d = _datofelter(kilde)
     if (d["date_min"], d["date_max"]) == (None, None) or not _daekker(kilde, d):
-        return None
-    return d
+        return None, None
+    return d, kilde
 
 
 def _norm(tekst: str) -> str:
@@ -182,7 +203,7 @@ def dubletkort(nye: list) -> list:
 
 
 def oplysning(r: dict, x: dict, udtraek: dict, regler: "dict | None") -> "tuple[dict, bool]":
-    """Én skriv-række prøvet mod udtrækket fra kopien: (det, arket skal bruge, om datoen skal til et menneske)."""
+    """Én skriv-række prøvet mod udtrækket fra kopien: (det, arket skal bruge, om datoen skal på et kort)."""
     slags, praedikat, tekst, pid, noegle = r["slags"], x["praedikat"], x["tekst"], x["person_id"], r["noegle"]
     krav(slags in SLAGS and r["kode"] in UDFALD and "delresultater" not in r and (r["sted_id"] is None or slags in MED_STED), "FAKTATILLAEG_ARK_UKENDT_SLAGS")
     uenig = "FAKTATILLAEG_ARK_KOPI_UENIG"
@@ -201,9 +222,9 @@ def oplysning(r: dict, x: dict, udtraek: dict, regler: "dict | None") -> "tuple[
             return o, True
         if "dato" in (r.get("dele") or {}):
             fra, til = r["dele"]["dato"]
-            if not er_kun_dato(tekst[fra:til]):
+            if not er_kun_dato(tekst[fra:til]) or _usikker(tekst[fra:til], slags):
                 return o, True
-            o["dato"] = {"char_from": fra, "char_to": til, **_datofelter(tekst[fra:til])}
+            o["dato"], o["laest_tekst"] = {"char_from": fra, "char_to": til, **_datofelter(tekst[fra:til])}, tekst[fra:til]
         return o, False
     krav(art == "person" and maal in gruppe, uenig)
     regel = regler[praedikat] if regler else {"tekst_dato": praedikat in TEKST_DATO, "dato": praedikat in DATO_RAA, "flere": slags in FLERE}
@@ -213,10 +234,10 @@ def oplysning(r: dict, x: dict, udtraek: dict, regler: "dict | None") -> "tuple[
     o |= {"fact_id": r["findes"] if o["udfald"] == "paastand" else None, "flere": regel["flere"], "dato": None,
           "har": {_norm(a["tekst"]) for f in findes for a in f["paastande"] if a["tekst"] is not None}}
     if regel.get("tekst_dato"):
-        o["dato"] = _laest_dato(tekst, r)
+        o["dato"], o["laest_tekst"] = _laest_dato(tekst, r, slags)
         return o, o["dato"] is None
     if regel["dato"]:
-        o["dato"] = _datofelter(tekst)
+        o["dato"], o["laest_tekst"] = _datofelter(tekst), tekst
     return o, False
 
 
@@ -320,11 +341,20 @@ def _regel_navn(o: dict) -> str:
     return tillaeg_pakke.DATOREGEL if af_teksten else tillaeg_pakke.DATOREGEL_SAMMENHAENG
 
 
+def datolinjer(oplysninger: list) -> str:
+    """datoer.json: en liste med én linje pr. dateret oplysning."""
+    linjer = [json.dumps({"noegle": o["noegle"], "slags": o["slags"], "tekst": o["tekst"], "laest_tekst": o["laest_tekst"], "date_min": o["dato"]["date_min"],
+                          "date_max": o["dato"]["date_max"], "kvalifikator": o["dato"]["date_qualifier"], "sikkerhed": o["dato"]["date_certainty"],
+                          "regel": _regel_navn(o)}, ensure_ascii=False)
+              for o in sorted(oplysninger, key=lambda o: (o["slags"], o["noegle"])) if o["dato"] is not None]
+    return "[\n" + "".join(f"{x},\n" for x in linjer[:-1]) + "".join(f"{x}\n" for x in linjer[-1:]) + "]\n"
+
+
 def koer(godkendt: Path, mappe: Path, uden_kopi: bool) -> "tuple[dict, list]":
     """(rapport, kort). Uden kort og med en kopi er ark.json skrevet."""
-    ud_ark, ud_kort = (check_private_path(mappe / n, mappe) for n in ("ark.json", "kort.json"))
-    # Et gammelt ark må aldrig blive liggende efter en kørsel, der stopper.
-    for sti in (ud_ark, ud_kort):
+    ud_ark, ud_kort, ud_datoer = (check_private_path(mappe / n, mappe) for n in ("ark.json", "kort.json", "datoer.json"))
+    # Et gammelt ark eller en gammel datofil må aldrig blive liggende efter en kørsel, der stopper.
+    for sti in (ud_ark, ud_kort, ud_datoer):
         if sti.exists():
             write_private_replace(sti, fb.IKKE_FAERDIG)
     plan, udtraek, udsnit, ark_sha, plan_sha = laes_godkendt(godkendt)
@@ -373,7 +403,9 @@ def koer(godkendt: Path, mappe: Path, uden_kopi: bool) -> "tuple[dict, list]":
     afgoerelser, afgoerelser_sha = laes_afgoerelser(mappe, ark_sha, plan_sha)
     svar = {} if afgoerelser is None else brug_svar(alle, afgoerelser)
     for o in nye:
-        o["ja"], o["dato"] = ("titel", o["noegle"]) in svar, svar.get(("dato", o["noegle"]), o["dato"])
+        o["ja"] = ("titel", o["noegle"]) in svar
+        if ("dato", o["noegle"]) in svar:
+            o["dato"], o["laest_tekst"] = svar[("dato", o["noegle"])], o["tekst"]
     kort = [k for k in alle if (k["kort"], k["noegle"]) not in svar]
     titler = [k for k in kort if k["kort"] == "titel"]
     antal_kort = Counter(k["kort"] for k in kort)
@@ -382,9 +414,11 @@ def koer(godkendt: Path, mappe: Path, uden_kopi: bool) -> "tuple[dict, list]":
     dateret = {o["noegle"] for o in oplysninger if o["dato"] is not None} - {k["noegle"] for k in kort if k["kort"] == "dato"}
     rapport = {"uden_kopi": uden_kopi, "antal": Counter(o["slags"] for o in oplysninger), "i_alt": len(oplysninger),
                "dispositioner": Counter(grunde.values()), "uden_grund": uden_grund, "steder": sum(o["sted_id"] is not None for o in oplysninger),
-               "datoer": Counter(_regel_navn(o) for o in oplysninger if o["noegle"] in dateret), "kort": antal_kort}
+               "datoer": Counter(_regel_navn(o) for o in oplysninger if o["noegle"] in dateret), "kort": antal_kort,
+               "vielser_uden_dato": sum(o["slags"] == "vielse" and o["dato"] is None for o in oplysninger)}
     if afgoerelser is not None:
-        rapport |= {"besvaret": Counter(art for art, _ in svar), "besluttet_af": afgoerelser["besluttet_af"]}
+        rapport |= {"besvaret": Counter(art for art, _ in svar)}   # besluttet_af står i svarfilen og skrives ikke på skærmen
+    write_private_replace(ud_datoer, datolinjer(oplysninger))
     if kort:
         write_private_replace(ud_kort, json.dumps(kort, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     elif data is not None:
@@ -413,7 +447,7 @@ def main(argv: "list[str] | None" = None) -> int:
         return 2
     print(json.dumps(rapport, ensure_ascii=False, indent=1, sort_keys=True))
     if kort:
-        print(f"FAKTATILLAEG_ARK_KORT_UBESVARET:{len(kort)}" if "besluttet_af" in rapport else "FAKTATILLAEG_ARK_KORT", file=sys.stderr)
+        print(f"FAKTATILLAEG_ARK_KORT_UBESVARET:{len(kort)}" if "besvaret" in rapport else "FAKTATILLAEG_ARK_KORT", file=sys.stderr)
         return 2
     return 0
 

@@ -35,7 +35,7 @@ UDSNIT_NOEGLER = DATO_NOEGLER | {"char_from", "char_to"}
 UUID = re.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SHA = re.compile("[0-9a-f]{64}")
 DATOREGEL = "datolaesning-v1"
-#: Grænser, et menneske har godkendt, fordi ordene kun kan forstås af sammenhængen.
+#: Grænser, der ikke kan regnes af ordene alene: læst af sammenhængen (udsnit.json eller et svar på et datokort). Reglen siger ikke, at nogen har set dem.
 DATOREGEL_SAMMENHAENG = "datolaesning-sammenhaeng-v1"
 INT4 = 2**31 - 1
 MAAL_MAKS = 5000
@@ -210,8 +210,8 @@ def _isodag(v: object) -> bool:
 
 
 def _tekstdato(noegle: str, tekst: str, dato: dict, faktatype: str) -> dict:
-    """Formen tekst_dato: bogens ord og læste grænser. Står datoen alene i teksten, skal arket være enig med eksportens egen regel; ellers gælder de
-    grænser, et menneske har godkendt i arket."""
+    """Formen tekst_dato: bogens ord og læste grænser. Står datoen alene i teksten, skal arket være enig med eksportens egen regel; ellers gælder arkets
+    grænser, læst af sammenhængen (faktatillaeg_ark.py viser dem i datoer.json)."""
     l = derive_date_info(tekst)
     af_teksten = {"date_min": l["date_min"], "date_max": l["date_max"], "date_qualifier": l["qualifier"], "date_certainty": l["certainty"]}
     vist = {k: dato[k] for k in af_teksten}
