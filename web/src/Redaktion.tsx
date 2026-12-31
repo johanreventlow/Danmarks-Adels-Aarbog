@@ -93,6 +93,7 @@ import { laesAdresse, parseRedaktionPath, redaktionPath, skrivAdresse } from './
 import { ForaeldreListe } from './redaktion/ForaeldreListe';
 import { useForaeldreMangler } from './redaktion/useForaeldreMangler';
 import { husketListe, huskListe } from './redaktion/listeRaekkefoelge';
+import { Overblik } from './redaktion/Overblik';
 import { PostListe } from './redaktion/PostListe';
 import { PostNavigation } from './redaktion/PostNavigation';
 import { useKolonner } from './redaktion/useKolonner';
@@ -488,6 +489,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   });
   const retHer = entity === 'person' && retFra?.id === recordId ? retFra : null;
   const tilbage = retHer && session.role === 'redaktion' ? tilbageSti(retHer.id, retHer.maal.udgave) : null;
+  const visOverblik = entity === 'overblik' && session.role === 'redaktion';
   const visSamlet = entity === 'person' && !!recordId && visning === 'samlet' && session.role === 'redaktion';
   const setPersonVisning = useCallback((v: PersonVisning) => {
     setPersonVisningState(v);
@@ -2352,10 +2354,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       )}
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
         <PanelGraense navn="Menuen" tegn={renderSidebar} />
-        {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' ? (
+        {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' || visOverblik ? (
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
             <PanelGraense navn="Siden" noegle={entity}>
-            {entity === 'feed'
+            {visOverblik
+              ? <Overblik revision={skriveRevision + aendringsRevision} fortryd={fortryd} />
+              : entity === 'feed'
               ? <FeedStyring role={role} model={model} run={run} spoerg={spoerg} revision={aendringsRevision} />
               : entity === 'sammenlign'
               ? <SammenlignUdgaver role={role} dryRun={dryRun} send={submitChange} onBegynd={begyndSkrivning} onSvar={visSvar}

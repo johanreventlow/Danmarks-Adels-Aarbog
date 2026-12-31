@@ -306,6 +306,7 @@ export type RedMock = {
   /** Tom = enhver skrivning afvises. */
   tillad: Record<string, (body: Record<string, unknown>) => RedSvar>;
   steder: RedSted[];
+  navneformer: Record<string, string[]>; // sted-id → navneformer (red_sted_navneformer_alle)
   /** Prøvens egne tabeller (fra start RED_TABELLER). En prøve, der ændrer dem, spiller databasen efter en skrivning; rækker skiftes ud, aldrig rettes. */
   tabeller: Record<string, Raekke[]>;
   koordinater: Raekke[]; biografier: Raekke[];
@@ -325,7 +326,7 @@ const oprindelse = (relationId: number): 'bog' | 'redaktion' | 'ingen' => {
 
 /** Mock for hele redaktionen: login, læsninger fra RED_TABELLER, signerede billedadresser. Se afsnittets forklaring. */
 export async function mockRedaktion(page: Page): Promise<RedMock> {
-  const mock: RedMock = { skrivekald: [], ukendte: [], kald: [], skrivninger: [], tillad: {}, steder: redSteder(), tabeller: { ...RED_TABELLER }, koordinater: [], biografier: [], ark: [], egneRelationer: new Set() };
+  const mock: RedMock = { skrivekald: [], ukendte: [], kald: [], skrivninger: [], tillad: {}, steder: redSteder(), navneformer: {}, tabeller: { ...RED_TABELLER }, koordinater: [], biografier: [], ark: [], egneRelationer: new Set() };
   // De gemte ændringssæt, ældste først, med den handlingsnøgle skrivekaldet bar.
   const gemte: { noegle: string; saet: HistorikSaet }[] = [];
   const nyesteFoerst = (liste: typeof gemte) => liste.map((g) => g.saet).reverse();
@@ -363,6 +364,16 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
       return { sted: { id: b.p_place_id, navn: sted?.navn ?? null, type: null, parent_id: null, parent_navn: null }, fakta: [], godser: [], boern: [], antal: { fakta: 0, godser: 0, boern: 0 }, afkortet: false };
     },
     red_sted_navneformer: () => [],
+    red_sted_navneformer_alle: () => mock.navneformer,
+    // Som databasen: én række pr. handling (den nyeste ændring først); med p_noegle én række pr. ændring i den handling.
+    red_seneste_aendringer: (b) => {
+      const valgte = b.p_noegle ? gemte.filter((g) => g.noegle === b.p_noegle) : gemte;
+      const raekker = [...valgte].reverse().filter((g, i, alle) => b.p_noegle || alle.findIndex((x) => x.noegle === g.noegle) === i).map((g) => {
+        const egne = gemte.filter((x) => x.noegle === g.noegle);
+        return { noegle: g.noegle, antal: b.p_noegle ? 1 : egne.length, antal_fortrudt: egne.filter((x) => x.saet.reverteret_af !== null).length, saet: g.saet, andre_poster: [] };
+      });
+      return { raekker, naeste_foer_id: null };
+    },
   };
   const svar = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   const afvis = (route: Route, liste: string[], tekst: string) => { liste.push(tekst); return svar(route, { message: `e2e: ${tekst}` }, 500); };

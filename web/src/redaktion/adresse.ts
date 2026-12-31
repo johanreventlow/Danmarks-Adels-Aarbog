@@ -26,6 +26,11 @@ export function redaktionPath(entity: string, recordId: string | null): string {
   return recordId ? `/redaktion/${entity}/${recordId}` : `/redaktion/${entity}`;
 }
 
+// Databasens posttype → redaktionens slags, hvor de ikke hedder det samme.
+const POST_SLAGS: Record<string, string> = { place: 'steder', organisation: 'org', coat_of_arms: 'arms', lineage: 'slaegt' };
+/** Adressen på en post fra historikken. */
+export const postSti = (type: string, id: number | string): string => redaktionPath(POST_SLAGS[type] ?? type, type === 'slaegt' ? 'generelt' : String(id));
+
 const kendt = (vaerdi: string | null, valg: readonly string[]) => (vaerdi !== null && valg.includes(vaerdi) ? vaerdi : null);
 
 /** Ukendte værdier ignoreres (null). */

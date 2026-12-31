@@ -1,6 +1,6 @@
 // Læsningen af `red_historik` (#552).
 import { beforeEach, expect, test, vi } from 'vitest';
-import { hentHistorik } from '../historik';
+import { hentHistorik, hentSenesteAendringer } from '../historik';
 import { supabase } from '../../supabase';
 
 vi.mock('../../supabase', () => ({
@@ -26,4 +26,15 @@ test('hentHistorik kaster på RPC-fejl og på et svar uden sæt', async () => {
   await expect(hentHistorik('person', '7')).rejects.toThrow('Kun redaktion');
   rpc.mockResolvedValueOnce({ data: null, error: null });
   await expect(hentHistorik('person', '7')).rejects.toThrow('Ugyldigt svar');
+});
+
+test('hentSenesteAendringer: 20 ad gangen, markør og nøgle kun når de er valgt, og et ugyldigt svar er en fejl', async () => {
+  const rpc = supabase.rpc as ReturnType<typeof vi.fn>;
+  rpc.mockResolvedValue({ data: { raekker: [], naeste_foer_id: null }, error: null });
+  await expect(hentSenesteAendringer()).resolves.toEqual({ raekker: [], naeste_foer_id: null });
+  expect(rpc).toHaveBeenLastCalledWith('red_seneste_aendringer', { p_limit: 20 });
+  await hentSenesteAendringer({ foerId: 9, noegle: 'n' });
+  expect(rpc).toHaveBeenLastCalledWith('red_seneste_aendringer', { p_limit: 20, p_foer_id: 9, p_noegle: 'n' });
+  rpc.mockResolvedValueOnce({ data: null, error: null });
+  await expect(hentSenesteAendringer()).rejects.toThrow('Ugyldigt svar');
 });

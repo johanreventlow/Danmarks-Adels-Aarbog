@@ -1578,6 +1578,17 @@ export function findMedieDubletKandidatIds(mediaRows: MedieDubletGrundlag[]): Re
   return kandidater;
 }
 
+/** Billeder uden kendte rettigheder eller ikke offentliggjort: køen »Rettigheder« og tallet på Overblik (#552). */
+export const erIRettighedskoe = (m: { uploadStatus: string; rettighederStatus: string; maaPubliceres: boolean }): boolean =>
+  m.uploadStatus === 'klar' && (m.rettighederStatus === 'ukendt' || !m.maaPubliceres);
+
+export async function fetchRettighedskoeAntal(): Promise<number> {
+  const rows = await getAll<{ upload_status: string | null; rettigheder_status: string | null; maa_publiceres: boolean | null }>(() =>
+    supabase.from('media').select('id,upload_status,rettigheder_status,maa_publiceres').order('id'));
+  // Samme standarder som mapPersonMediaRows, så tallet og køen er ens.
+  return rows.filter((r) => erIRettighedskoe({ uploadStatus: r.upload_status ?? 'kladde', rettighederStatus: r.rettigheder_status ?? 'ukendt', maaPubliceres: Boolean(r.maa_publiceres) })).length;
+}
+
 export function klassificerMedie(
   m: { uploadStatus: string; rettighederStatus: string; maaPubliceres: boolean },
   antalAfbildet: number,
@@ -1585,9 +1596,7 @@ export function klassificerMedie(
   harDubletKandidat: boolean,
 ): MedieKoe[] {
   const koeer: MedieKoe[] = [];
-  if (m.uploadStatus === 'klar' && (m.rettighederStatus === 'ukendt' || !m.maaPubliceres)) {
-    koeer.push('rettigheder');
-  }
+  if (erIRettighedskoe(m)) koeer.push('rettigheder');
   if (m.uploadStatus === 'klar' && antalAfbildet === 0 && antalMentions === 0) {
     koeer.push('loese');
   }
