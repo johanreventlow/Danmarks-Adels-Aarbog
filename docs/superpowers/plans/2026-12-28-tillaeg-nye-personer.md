@@ -401,7 +401,8 @@ blive rød, når de to beviser byttes.
 
 **Bygger:** `test-tillaeg-ende-til-ende.sh` får en opdigtet slægt med to lister: liste 1 opretter en ægtefælle og to børn; liste 2 opdaterer dem og opretter et til.
 `test-tillaeg-kerne-upgrade.sh` kører blokken to gange oven på prods SQL. Prod-værktøjet er `tools/tillaeg-kerne-ddl/koer-blok.zsh`; en fortryd-fil lægger kernens gamle kroppe tilbage (også de ti
-sletningsfunktioner fra opgave 9, hvoraf `person_slet_spaerring`, `person_purge_inventar`, `_version_delete_row` og `red_slet_person_helt` er ældre end kernen) og afviser, når et tillæg
+sletningsfunktioner fra opgave 9, hvoraf `person_slet_spaerring`, `person_purge_inventar`, `_version_delete_row` og `red_slet_person_helt` er ældre end kernen; siden 31/12 også
+`person_purge_historik`, `person_purge_kontrol`, `bogtekst_kontrol` og `bogtekst_preview_fra_plan`, mens `person_purge_vielser` er ny og fjernes) og afviser, når et tillæg
 har oprettet en person. Derefter runbook, `status.md`, `teknisk-maalarkitektur.md`, og beslutningerne i `docs/decisions.md` mærkes som bygget.
 
 **Prøver:** `to_lister`, i denne orden: liste 2 afvises (`TILLAEG_PERSON_I_ANDEN_IMPORT`); en redaktør lukker fristen for liste 1; liste 2 udgives; liste 2 fortrydes; liste 1 afvises med `VINDUE_LUKKET`.

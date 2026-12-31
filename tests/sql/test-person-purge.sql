@@ -3740,6 +3740,21 @@ BEGIN
     PERFORM purge_test.nyt();
     j:=public.red_opret_fakta('family',v_fam,'vielse','1985',p_date_raw=>'1985',p_kilde_fritekst=>'Syntetisk vielseskilde');
     INSERT INTO pg_temp.gdpr_id VALUES ('vielse_'||f.k,(j->>'fact_id')::bigint);
+    IF f.k='b' THEN
+      -- Projektejeren 2026-12-31: vielsen bliver, når et barn slettes, men intet, der nævner barnet, må følge med ud til gæsterne.
+      PERFORM purge_test.nyt(); PERFORM public.begin_change_set('gdpr_vielse_barn','fixture','family',v_fam);
+      INSERT INTO pg_temp.gdpr_id SELECT 'pst_b',id FROM public.assertion WHERE target_type='fact' AND target_id=pg_temp.gid('vielse_b');
+      INSERT INTO pg_temp.gdpr_id SELECT 'cit_b',id FROM public.citation WHERE assertion_id=pg_temp.gid('pst_b');
+      WITH x AS (INSERT INTO public.citation(assertion_id,source_id,citat_tekst,side)
+        VALUES (pg_temp.gid('pst_b'),purge_test.id('kilde_b'),'viet 1985, samme dag som Levendes daab','2') RETURNING id)
+      INSERT INTO pg_temp.gdpr_id SELECT 'cit_b_barn',id FROM x;
+      WITH x AS (INSERT INTO public.note(target_type,target_id,indhold)
+        VALUES ('fact',pg_temp.gid('vielse_b'),'Syntetisk note: Testperson Gdpr Levende Barn var med') RETURNING id)
+      INSERT INTO pg_temp.gdpr_id SELECT 'note_vielse_b',id FROM x;
+      PERFORM purge_test.nyt();
+      j:=public.red_opret_fakta('family',v_fam,'vielse','1986',p_date_raw=>'1986, efter at Levende var kommet til',p_kilde_fritekst=>'Syntetisk kilde');
+      INSERT INTO pg_temp.gdpr_id VALUES ('vielse_b_barn',(j->>'fact_id')::bigint);
+    END IF;
     PERFORM purge_test.nyt(); PERFORM public.begin_change_set('gdpr_familieindhold','fixture','family',v_fam);
     WITH x AS (INSERT INTO public.note(target_type,target_id,indhold) VALUES ('family',v_fam,'Syntetisk familienote') RETURNING id)
     INSERT INTO pg_temp.gdpr_id SELECT 'note_'||f.k,id FROM x;
@@ -4129,13 +4144,41 @@ BEGIN
     'gdpr_partner_familie_bevaret');
 END $t$;
 \echo OK gdpr_partner_familie_bevaret
--- Løsning A, barn: forældrenes vielse, note og narrativ er væk; familien og begge forældres medlemskaber består.
+-- Løsning A, barn: note, narrativ og alt andet på forældrenes familie er væk; familien og begge forældres medlemskaber består.
+-- Projektejeren 2026-12-31: vielsen selv bliver med sin påstand, konklusion og kilde. Det, der nævner barnet, er væk.
 DO $t$
 BEGIN
-  PERFORM pg_temp.gdpr_assert(NOT EXISTS (SELECT 1 FROM pg_temp.gdpr_indhold(pg_temp.gid('fam_b')))
-    AND NOT EXISTS (SELECT 1 FROM public.fact WHERE id=pg_temp.gid('vielse_b')),'gdpr_barn_familieindhold_slettet');
+  PERFORM pg_temp.gdpr_assert(NOT EXISTS (SELECT 1 FROM pg_temp.gdpr_indhold(pg_temp.gid('fam_b')) i
+      WHERE NOT (i.tabel='fact' AND i.id=pg_temp.gid('vielse_b')) AND NOT (i.tabel='assertion' AND i.id=pg_temp.gid('pst_b'))
+        AND NOT (i.tabel='citation' AND i.id=pg_temp.gid('cit_b'))
+        AND NOT (i.tabel='conclusion' AND i.id IN (SELECT id FROM public.conclusion WHERE target_type='fact' AND target_id=pg_temp.gid('vielse_b')))),
+    'gdpr_barn_familieindhold_slettet');
 END $t$;
 \echo OK gdpr_barn_familieindhold_slettet
+DO $t$
+BEGIN
+  PERFORM pg_temp.gdpr_assert(EXISTS (SELECT 1 FROM public.fact f JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id
+        JOIN public.citation t ON t.assertion_id=c.valgt_assertion_id
+      WHERE f.id=pg_temp.gid('vielse_b') AND c.valgt_assertion_id=pg_temp.gid('pst_b') AND t.id=pg_temp.gid('cit_b')),'gdpr_barn_vielse_bliver');
+  PERFORM pg_temp.gdpr_assert(NOT EXISTS (SELECT 1 FROM public.citation WHERE id=pg_temp.gid('cit_b_barn'))
+    AND NOT EXISTS (SELECT 1 FROM public.note WHERE id=pg_temp.gid('note_vielse_b'))
+    AND NOT EXISTS (SELECT 1 FROM public.fact WHERE id=pg_temp.gid('vielse_b_barn'))
+    AND NOT EXISTS (SELECT 1 FROM public.change_event WHERE (tabel,row_pk->>'id') IN (('citation',pg_temp.gid('cit_b_barn')::text),
+      ('note',pg_temp.gid('note_vielse_b')::text),('fact',pg_temp.gid('vielse_b_barn')::text))),'gdpr_barn_vielse_uden_barnet');
+END $t$;
+-- Som gæst: familien er nu synlig, og intet, gæsten kan læse om vielserne, nævner barnet.
+DO $t$
+DECLARE v_vielse bigint:=pg_temp.gid('vielse_b'); v_citat bigint:=pg_temp.gid('cit_b'); v_ok boolean;
+BEGIN
+  SET LOCAL ROLE anon;
+  v_ok:=EXISTS (SELECT 1 FROM public.fact WHERE id=v_vielse) AND EXISTS (SELECT 1 FROM public.citation WHERE id=v_citat)
+    AND NOT EXISTS (SELECT 1 FROM public.citation WHERE citat_tekst ILIKE '%levendes daab%')
+    AND NOT EXISTS (SELECT 1 FROM public.assertion WHERE concat_ws(' ',vaerdi_tekst,date_raw) ILIKE '%levende var kommet%')
+    AND NOT EXISTS (SELECT 1 FROM public.note WHERE indhold ILIKE '%Levende Barn%');
+  RESET ROLE;
+  PERFORM pg_temp.gdpr_assert(v_ok,'gdpr_barn_vielse_gaest');
+END $t$;
+\echo OK gdpr_barn_vielse_bliver
 DO $t$
 BEGIN
   PERFORM pg_temp.gdpr_assert(EXISTS (SELECT 1 FROM public.family WHERE id=pg_temp.gid('fam_b'))
@@ -4214,7 +4257,9 @@ END $t$;
 DO $t$
 BEGIN
   PERFORM pg_temp.gdpr_assert(NOT EXISTS (SELECT 1 FROM public.change_event e JOIN gdpr_indhold_foer v
-    ON v.fam IN ('fam_l','fam_b') AND e.tabel=v.tabel AND e.row_pk->>'id'=v.id::text),'gdpr_familieindhold_historik_slettet');
+    ON v.fam IN ('fam_l','fam_b') AND e.tabel=v.tabel AND e.row_pk->>'id'=v.id::text
+    -- 2026-12-31: vielsen, der bliver, beholder sin historik; præcis hvad der må stå tilbage, prøves i gdpr_barn_familieindhold_slettet.
+    WHERE (v.tabel,v.id) NOT IN (SELECT tabel,id FROM pg_temp.gdpr_indhold(pg_temp.gid('fam_b')))),'gdpr_familieindhold_historik_slettet');
 END $t$;
 \echo OK gdpr_familieindhold_historik_slettet
 DO $t$
@@ -4384,14 +4429,18 @@ BEGIN
   -- selve den bevarede kobling gør ikke.
   PERFORM pg_temp.gdpr_assert(jsonb_array_length(b->'familieindhold_slettes')=1
     AND pg_temp.gdpr_fi(b,pg_temp.gid('fam_b'))-'historik'=jsonb_build_object('family_id',pg_temp.gid('fam_b'),
-      'fakta',jsonb_build_array(pg_temp.gid('vielse_b')),
+      -- 2026-12-31: vielse_b bliver; vielsen, der nævner barnet, slettes, og det gør noten på den, der bliver, også.
+      'fakta',jsonb_build_array(pg_temp.gid('vielse_b_barn')),
       -- runde 4: også note og forslag på relationen til familiens faktum (vielsesfotoets kobling).
-      'noter',(SELECT jsonb_agg(x ORDER BY x) FROM unnest(ARRAY[pg_temp.gid('note_b'),pg_temp.gid('kob_note'),pg_temp.gid('vfoto_note')]) x),
+      'noter',(SELECT jsonb_agg(x ORDER BY x) FROM unnest(ARRAY[pg_temp.gid('note_b'),pg_temp.gid('kob_note'),pg_temp.gid('vfoto_note'),pg_temp.gid('note_vielse_b')]) x),
       'narrativer',jsonb_build_array(pg_temp.gid('narr_b')),'haendelser','[]'::jsonb,'stories','[]'::jsonb,
       'relationer',jsonb_build_array(pg_temp.gid('rel_m_vielse')),
       'forslag',(SELECT jsonb_agg(x ORDER BY x) FROM unnest(ARRAY[pg_temp.gid('kob_forslag'),pg_temp.gid('vfoto_forslag')]) x))
     AND (pg_temp.gdpr_fi(b,pg_temp.gid('fam_b'))->>'historik')::int>0
-    AND b->'vielser_staar'='[]'::jsonb AND b->'familier_bevares' @> to_jsonb(pg_temp.gid('fam_b')),'gdpr_preview_familieindhold_barn');
+    AND b->'vielser_staar'=jsonb_build_array(pg_temp.gid('vielse_b')) AND b->'familier_bevares' @> to_jsonb(pg_temp.gid('fam_b')),'gdpr_preview_familieindhold_barn');
+  PERFORM pg_temp.gdpr_assert((SELECT jsonb_agg(jsonb_build_array(k->>'tabel',k#>'{pk,id}',k->>'grund') ORDER BY k->>'tabel') FROM jsonb_array_elements(b->'til_kontrol') k
+      WHERE k->>'tabel' IN ('assertion','citation') AND (k#>>'{pk,id}')::bigint IN (pg_temp.gid('pst_b'),pg_temp.gid('cit_b'),pg_temp.gid('cit_b_barn')))
+    =jsonb_build_array(jsonb_build_array('assertion',pg_temp.gid('pst_b'),'vielse_bliver'),jsonb_build_array('citation',pg_temp.gid('cit_b'),'vielse_bliver')),'gdpr_preview_vielse_til_kontrol');
   -- Familiefotoet skjules (låses), vielsesfotoet slettes med sin storage-sti.
   PERFORM pg_temp.gdpr_assert(b->'medier_skjules'=jsonb_build_array(pg_temp.gid('m_famfoto'))
     AND b->'storage' @> jsonb_build_array(jsonb_build_object('bucket','media','sti','gdpr-test/vielse.jpg'))

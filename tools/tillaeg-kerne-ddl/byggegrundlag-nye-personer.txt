@@ -20,3 +20,7 @@ private.person_slet_spaerring(bigint)|93c9ae4e028f34072817539bfc0c4db5
 private.tillaeg_kortkobling(uuid[])|3ac5b4cb98f91548dc37d8c314836702
 public._version_delete_row(text,jsonb)|af9701262b009c696bff3ba46f8b30ef
 public.red_slet_person_helt(bigint,text)|04df5db8f6425fd140ee414790b75f67
+private.bogtekst_kontrol(bigint,uuid[],jsonb)|a5b0a68226248853ea4fedd46ebf0353
+private.bogtekst_preview_fra_plan(bigint,uuid[],jsonb,jsonb)|70222738bcd3fd02f909430406e49f83
+private.person_purge_historik(bigint)|395253896dd10e7527359f3c6830dbad
+private.person_purge_kontrol(bigint,jsonb)|4e6d3839a97848073ed5fdb92a1810a6

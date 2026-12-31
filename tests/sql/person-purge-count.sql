@@ -73,10 +73,27 @@ kept_media_rels AS MATERIALIZED (
           AND r.objekt_id IN (SELECT id FROM fam_c) AND r.objekt_id NOT IN (SELECT id FROM fam_del))
       OR (r.objekt_type='media' AND r.subjekt_type='family'
           AND r.subjekt_id IN (SELECT id FROM fam_c) AND r.subjekt_id NOT IN (SELECT id FROM fam_del))),
--- F_fam: alle fakta på Fam_c.
-fact_fam AS MATERIALIZED (
+-- Alle fakta på Fam_c. Det, der hænger på dem (relationer, noter, forslag), slettes altid.
+fact_fam_alle AS MATERIALIZED (
   SELECT f.id FROM public.fact f
    WHERE f.subjekt_type='family' AND f.subjekt_id IN (SELECT id FROM fam_c)),
+-- Projektejeren 2026-12-31: forældrenes vielse bliver, når P kun er barn i en bevaret familie, og ingen påstand om den nævner P. Skrevet for sig,
+-- uden private.person_purge_vielser: her er »nævner« blot et af ordene i P's viste navn, undtagen det sidste (slægtsnavnet).
+p_fornavn AS MATERIALIZED (SELECT (string_to_array(lower(btrim(x.visning_navn)),' '))[1:greatest(cardinality(string_to_array(btrim(x.visning_navn),' '))-1,1)] AS ord
+  FROM public.person x, params p WHERE x.id=p.pid AND btrim(x.visning_navn)<>''),
+vielse_bliver AS MATERIALIZED (
+  SELECT f.id FROM public.fact f, params p, p_fornavn n
+   WHERE f.id IN (SELECT id FROM fact_fam_alle) AND f.faktatype='vielse' AND f.subjekt_id NOT IN (SELECT id FROM fam_del)
+     AND NOT EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=f.subjekt_id AND m.person_id=p.pid AND m.rolle IS DISTINCT FROM 'barn')
+     AND NOT EXISTS (SELECT 1 FROM public.assertion a WHERE a.target_type='fact' AND a.target_id=f.id
+       AND (EXISTS (SELECT 1 FROM unnest(n.ord) o WHERE position(o IN lower(concat_ws(' ',a.vaerdi_tekst,a.date_raw)))>0) OR (a.objekt_type='person' AND a.objekt_id=p.pid)))),
+-- De citater på den, der nævner P, slettes.
+vielse_citat AS MATERIALIZED (
+  SELECT c.id FROM public.citation c JOIN public.assertion a ON a.id=c.assertion_id, p_fornavn n
+   WHERE a.target_type='fact' AND a.target_id IN (SELECT id FROM vielse_bliver) 
+     AND EXISTS (SELECT 1 FROM unnest(n.ord) o WHERE position(o IN lower(concat_ws(' ',c.citat_tekst,c.side,c.citat_dato)))>0)),
+-- F_fam: de fakta på Fam_c, der slettes.
+fact_fam AS MATERIALIZED (SELECT id FROM fact_fam_alle EXCEPT SELECT id FROM vielse_bliver),
 -- R: person-ender OG fact-ende i P's fakta (S19)
 rels AS MATERIALIZED (
   SELECT r.id FROM public.relation r, params p
@@ -90,8 +107,8 @@ rels_fam AS MATERIALIZED (
    WHERE r.id NOT IN (SELECT id FROM rels) AND r.id NOT IN (SELECT id FROM kept_media_rels)
      AND ((r.subjekt_type='family' AND r.subjekt_id IN (SELECT id FROM fam_c))
        OR (r.objekt_type='family'  AND r.objekt_id  IN (SELECT id FROM fam_c))
-       OR (r.subjekt_type='fact' AND r.subjekt_id IN (SELECT id FROM fact_fam))
-       OR (r.objekt_type='fact'  AND r.objekt_id  IN (SELECT id FROM fact_fam)))),
+       OR (r.subjekt_type='fact' AND r.subjekt_id IN (SELECT id FROM fact_fam_alle))
+       OR (r.objekt_type='fact'  AND r.objekt_id  IN (SELECT id FROM fact_fam_alle)))),
 asrt AS MATERIALIZED (
   SELECT a.id FROM public.assertion a
    WHERE (a.target_type='fact'     AND a.target_id IN (SELECT id FROM facts))
@@ -160,13 +177,15 @@ count_keep_families AS MATERIALIZED (
 -- v(j) = (foer),(efter): hver side af eventet vurderes selvstændigt.
 hist_facts AS MATERIALIZED (
   SELECT ce.row_pk->>'id' AS idt FROM public.change_event ce, params p
-   WHERE ce.tabel='fact'
+   WHERE ce.tabel='fact' AND ce.row_pk->>'id' NOT IN (SELECT id::text FROM vielse_bliver)
      AND ((ce.foer ->>'subjekt_type'='person' AND ce.foer ->>'subjekt_id'=p.pidt)
        OR (ce.efter->>'subjekt_type'='person' AND ce.efter->>'subjekt_id'=p.pidt)
        OR (ce.foer ->>'subjekt_type'='family' AND ce.foer ->>'subjekt_id' IN (SELECT id::text FROM fam_c))
        OR (ce.efter->>'subjekt_type'='family' AND ce.efter->>'subjekt_id' IN (SELECT id::text FROM fam_c)))
   UNION SELECT id::text FROM facts
   UNION SELECT id::text FROM fact_fam),
+-- Også vielsen, der bliver: relationer og noter på den slettes med historik.
+hist_facts_alle AS MATERIALIZED (SELECT idt FROM hist_facts UNION SELECT id::text FROM vielse_bliver),
 hist_rels AS MATERIALIZED (
   SELECT ce.row_pk->>'id' AS idt FROM public.change_event ce, params p,
          LATERAL (VALUES (ce.foer),(ce.efter)) v_f(j)
@@ -177,8 +196,8 @@ hist_rels AS MATERIALIZED (
        OR (ce.efter->>'objekt_type' ='person' AND ce.efter->>'objekt_id' =p.pidt)
        OR (v_f.j->>'subjekt_type'='family' AND v_f.j->>'subjekt_id' IN (SELECT id::text FROM fam_c))
        OR (v_f.j->>'objekt_type' ='family' AND v_f.j->>'objekt_id'  IN (SELECT id::text FROM fam_c))
-       OR (v_f.j->>'subjekt_type'='fact' AND v_f.j->>'subjekt_id' IN (SELECT idt FROM hist_facts))
-       OR (v_f.j->>'objekt_type' ='fact' AND v_f.j->>'objekt_id'  IN (SELECT idt FROM hist_facts)))
+       OR (v_f.j->>'subjekt_type'='fact' AND v_f.j->>'subjekt_id' IN (SELECT idt FROM hist_facts_alle))
+       OR (v_f.j->>'objekt_type' ='fact' AND v_f.j->>'objekt_id'  IN (SELECT idt FROM hist_facts_alle)))
   UNION SELECT id::text FROM rels
   UNION SELECT id::text FROM rels_fam),
 hist_asrt AS MATERIALIZED (
@@ -292,10 +311,11 @@ ce_hits AS MATERIALIZED (
       OR (ce.tabel='citation'
           AND EXISTS (SELECT 1 FROM (VALUES (ce.foer),(ce.efter)) v(j)
                        WHERE v.j->>'assertion_id' IN (SELECT idt FROM hist_asrt)))
+      OR (ce.tabel='citation' AND ce.row_pk->>'id' IN (SELECT id::text FROM vielse_citat))
       OR (ce.tabel='note'
           AND EXISTS (SELECT 1 FROM (VALUES (ce.foer),(ce.efter)) v(j)
                        WHERE (v.j->>'target_type'='person'   AND v.j->>'target_id'=p.pidt)
-                          OR (v.j->>'target_type'='fact'     AND v.j->>'target_id' IN (SELECT idt FROM hist_facts))
+                          OR (v.j->>'target_type'='fact'     AND v.j->>'target_id' IN (SELECT idt FROM hist_facts_alle))
                           OR (v.j->>'target_type'='relation' AND v.j->>'target_id' IN (SELECT idt FROM hist_rels))
                           OR (v.j->>'target_type'='relation' AND v.j->>'target_id' IN (SELECT id::text FROM kept_media_rels))
                           OR (v.j->>'target_type'='family'   AND v.j->>'target_id' IN (SELECT id::text FROM fam_c))))
@@ -366,10 +386,10 @@ counts(nr, sted, antal) AS (
   UNION ALL SELECT 'S16b','public.conclusion på F_fam/R_fam', (SELECT count(*) FROM public.conclusion c
        WHERE (c.target_type='fact' AND c.target_id IN (SELECT id FROM fact_fam))
           OR (c.target_type='relation' AND c.target_id IN (SELECT id FROM rels_fam)))
-  UNION ALL SELECT 'S17b','public.citation på F_fam/R_fam-assertions', (SELECT count(*) FROM public.citation c WHERE c.assertion_id IN (SELECT id FROM asrt_fam))
+  UNION ALL SELECT 'S17b','public.citation på F_fam/R_fam-assertions', (SELECT count(*) FROM public.citation c WHERE c.assertion_id IN (SELECT id FROM asrt_fam) OR c.id IN (SELECT id FROM vielse_citat))
   UNION ALL SELECT 'S18b','public.note på Fam_c/F_fam/R_fam og på bevarede medie↔familie-koblinger', (SELECT count(*) FROM public.note o
        WHERE (o.target_type='family' AND o.target_id IN (SELECT id FROM fam_c))
-          OR (o.target_type='fact' AND o.target_id IN (SELECT id FROM fact_fam))
+          OR (o.target_type='fact' AND o.target_id IN (SELECT id FROM fact_fam_alle))
           OR (o.target_type='relation' AND o.target_id IN (SELECT id FROM rels_fam))
           OR (o.target_type='relation' AND o.target_id IN (SELECT id FROM kept_media_rels)))
   UNION ALL SELECT 'S19','public.relation med fact-ende i P''s fakta', (SELECT count(*) FROM public.relation r
@@ -426,7 +446,7 @@ counts(nr, sted, antal) AS (
   -- Punkt 2c: rettelsesjournaler, medier, familier
   UNION ALL SELECT 'S34c','public.suggestion (subjekt family i Fam_c, fakta/relationer der slettes, bevarede medie↔familie-koblinger)', (SELECT count(*) FROM public.suggestion g
        WHERE (g.subjekt_type='family' AND g.subjekt_id IN (SELECT id FROM fam_c))
-          OR (g.subjekt_type='fact' AND g.subjekt_id IN (SELECT id FROM facts UNION SELECT id FROM fact_fam))
+          OR (g.subjekt_type='fact' AND g.subjekt_id IN (SELECT id FROM facts UNION SELECT id FROM fact_fam_alle))
           OR (g.subjekt_type='relation' AND g.subjekt_id IN (SELECT id FROM rels UNION SELECT id FROM rels_fam
                                                              UNION SELECT id FROM kept_media_rels)))
   UNION ALL SELECT 'S35','public.import_korrektion (via import_key+record_key)', (SELECT count(*) FROM public.import_korrektion ik
