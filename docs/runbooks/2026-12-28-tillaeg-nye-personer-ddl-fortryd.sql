@@ -4,7 +4,8 @@
 -- tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer fortryd-ddl) af funktionernes ejer. Kan køres igen. Skal kernen også af, så kør denne først.
 --
 -- NÆGTER med ERRCODE 55000 og en af disse koder, og så er intet ændret:
---   TN_FORTRYD_TRANSAKTION  filen køres uden for en transaktion; så ville hver sætning gælde for sig
+--   TN_FORTRYD_TRANSAKTION  filen køres uden for en transaktion; så ville hver sætning gælde for sig. Eller isolationsniveauet er ikke read committed; så ville
+--                           kontrollen ikke se det, en anden gemte, mens filen ventede på låsen
 --   TN_FORTRYD_DRIFT        en af blokkens funktioner er hverken præcis blokkens eller præcis kernens (krop, sprog, indstillinger, ejer, hvem der må kalde den),
 --                           eller kun en del af blokken findes. En senere ændring har rørt den og ville forsvinde
 --   TN_FORTRYD_BRUGT        et tillæg har en ny person på et kort, i en godkendelse eller i det, det har skrevet; også når det er fortrudt siden, eller de nye er
@@ -18,6 +19,9 @@ DO $fortryd_transaktion$
 BEGIN
   IF current_setting('tillaeg_nye.fortryd', true) IS DISTINCT FROM 'i_transaktion' THEN
     RAISE EXCEPTION 'TN_FORTRYD_TRANSAKTION: filen skal køres i én transaktion (psql -1); intet er ændret' USING ERRCODE = '55000';
+  END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'TN_FORTRYD_TRANSAKTION: isolationsniveauet skal være read committed; intet er ændret' USING ERRCODE = '55000';
   END IF;
 END
 $fortryd_transaktion$;

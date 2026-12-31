@@ -339,6 +339,14 @@ groen "$dbn"; createdb -T "$dbn" "${dbn}v"; createdb -T "$dbn" "${name}_d"
 out=$(q "${dbn}v" -f tests/sql/run-db-verify-disposable.sql 2>&1) || { tail -20 <<<"$out" >&2; fail "db-verify er rød med begge blokke"; }
 # Enheden er også grøn uden blokken; med den skal den have talt funktionerne.
 ! grep 'VERIFY_FAILED' <<<"$out" >&2 && grep -qE "OK: $nye — [0-9]+ funktioner" <<<"$out" && grep -qF 'OK: full db-verify.sql completed' <<<"$out" || fail "db-verify nåede ikke til enden med begge blokke"
+# Enheden siger nej, når redaktionen ikke kan kalde en af de tre offentlige, og når en funktion har fået en anden ejer.
+skaer db-verify.sql "-- BEGIN-VERIFY $nye" "-- END-VERIFY $nye" > "$tmp/nye-enhed.sql"
+for a in 'REVOKE EXECUTE ON FUNCTION public.red_tillaeg_afslut(uuid) FROM authenticated' 'REVOKE EXECUTE ON FUNCTION public.red_slet_person_helt(bigint,text) FROM authenticated' \
+  'REVOKE EXECUTE ON FUNCTION public.red_luk_import_vindue_nu(uuid,text,integer) FROM authenticated' 'ALTER FUNCTION private.tillaeg_ny(uuid,text) OWNER TO service_role'; do
+  if out=$(q "$dbn" -1 -c "$a" -f "$tmp/nye-enhed.sql" 2>&1); then fail "verify-enheden $nye er grøn efter: $a"; fi
+  grep -qE "VERIFY_FAILED: $nye — .* (mangler adgangen for authenticated|har en anden ejer)" <<<"$out" || { tail -3 <<<"$out" >&2; fail "verify-enheden $nye stopper af noget andet end: $a"; }
+done
+ens "$tmp/nye.praecis" "$dbn" "prøverne af verify-enheden ændrede noget"
 out=$(q "$dbn" -v gruppe=nye_godkendelse -f tests/sql/test-tillaeg-kerne.sql 2>&1) &&
   grep -qE '^OK tillaeg-kerne: nye_godkendelse ' <<<"$out" || { tail -20 <<<"$out" >&2; fail "gruppen nye_godkendelse er rød på den opgraderede base"; }
 echo "OK 3c blokken $nye to gange oven på kernen, uden låse og med katalog som en frisk base; hele db-verify er grøn med og uden den"
@@ -442,6 +450,11 @@ navne=('kun en del af blokken findes' "$f_ny" "$f_gl" "$f_ny" 'public.red_slet_p
 for i in "${!drift[@]}"; do fortryd_nej "TN_FORTRYD_DRIFT: ${navne[$i]}" "${drift[$i]}"; done
 if out=$(q "$dbd" -f "$nye_rul" 2>&1); then fail "tilbagerulningen af $nye kørte uden for en transaktion"; fi
 grep -qF TN_FORTRYD_TRANSAKTION <<<"$out" || fail "tilbagerulningen af $nye siger ikke, at den kræver en transaktion"
+# Med et fast snapshot ville den ikke se et kort, der blev gemt, mens den ventede på låsen.
+for niveau in 'REPEATABLE READ' SERIALIZABLE; do
+  if out=$(q "$dbd" -1 -c "SET TRANSACTION ISOLATION LEVEL $niveau" -f "$nye_rul" 2>&1); then fail "tilbagerulningen af $nye kørte med $niveau"; fi
+  grep -qF 'TN_FORTRYD_TRANSAKTION: isolationsniveauet' <<<"$out" || { tail -3 <<<"$out" >&2; fail "tilbagerulningen af $nye stoppede af noget andet end $niveau"; }
+done
 # En udgivelse i gang har skrevet i kørslerne og holder deres lås, til den er gemt; så venter tilbagerulningen, og efter 300 ms stopper den.
 q "$dbd" -c BEGIN -c 'LOCK TABLE private.reimport_batch IN ROW EXCLUSIVE MODE' -c 'SELECT pg_sleep(4)' -c COMMIT > /dev/null & igang=$!
 sleep 1; if out=$(q "$dbd" -1 -f "$nye_rul" 2>&1); then fail "tilbagerulningen af $nye ventede ikke på en udgivelse i gang"; fi; wait "$igang"

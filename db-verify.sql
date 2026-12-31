@@ -18294,8 +18294,13 @@ BEGIN
            AND NOT (v_r.sig IN ('public.red_tillaeg_afslut(uuid)','public.red_slet_person_helt(bigint,text)','public.red_luk_import_vindue_nu(uuid,text,integer)') AND a.grantee='authenticated'::regrole)) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % kan kaldes af andre end ejeren', v_r.sig;
     END IF;
-    -- Den ene offentlige: redaktionen kalder den gennem authenticated, og funktionen selv kræver rollen.
-    IF v_r.sig='public.red_luk_import_vindue_nu(uuid,text,integer)' AND NOT has_function_privilege('authenticated',v_oid,'EXECUTE') THEN
+    -- Blokkens funktioner skal have samme ejer som importens tabeller; ellers mangler de adgangen til dem.
+    IF (SELECT p.proowner FROM pg_proc p WHERE p.oid=v_oid) <> (SELECT c.relowner FROM pg_class c WHERE c.oid='private.creation_import'::regclass) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % har en anden ejer end importens tabeller', v_r.sig;
+    END IF;
+    -- De tre offentlige, redaktionen kalder gennem authenticated; funktionerne selv kræver rollen.
+    IF v_r.sig IN ('public.red_tillaeg_afslut(uuid)','public.red_slet_person_helt(bigint,text)','public.red_luk_import_vindue_nu(uuid,text,integer)')
+       AND NOT has_function_privilege('authenticated',v_oid,'EXECUTE') THEN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % mangler adgangen for authenticated', v_r.sig;
     END IF;
   END LOOP;

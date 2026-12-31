@@ -452,7 +452,10 @@ længere fortrydes, og der skal intet nyt ark til.
 **Ikke kørt i prod.** Den er prøvet på opdigtede data, ikke på en kopi af prod.
 
 **Hvad den gør:** et tillæg kan også oprette de børn og ægtefæller, en trykt liste har, og databasen mangler. Uden blokken kan et tillæg kun opdatere dem, der er der i forvejen.
-27 nye funktioner og 24 ændrede; ingen tabeller, og ingen rækker ændres. **Hverken gæst, medlem eller redaktør skal kunne se forskel, når blokken er lagt på.**
+27 nye funktioner og 24 ændrede; ingen tabeller, og ingen rækker ændres. **Gæster og medlemmer skal ikke kunne se forskel, når blokken er lagt på.**
+
+**Redaktøren mærker én forskel med det samme, også uden et tillæg:** slettes et barn med »Slet helt«, bliver forældrenes vielse stående. Før blev den slettet med barnet
+(`docs/decisions.md`, 31/12). Er den slettede selv en af ægtefællerne, slettes vielsen som før. Kontrollisten viser det, der bliver.
 
 ### Hvad der kan ses, når et tillæg bruger den
 
@@ -473,7 +476,8 @@ Det sker først ved den første liste med nye personer, som kræver sit eget ja.
 ### Låse
 
 Blokken udskifter kun funktioner og låser ingen tabel, så ingen læser eller redaktør venter. Lokalt tager den omkring 40 ms; tallet fra prod er ukendt. Tilbagerulningen
-låser ni af importens tabeller for skrivning, mens den ser efter spor. Læsere venter ikke; en udgivelse i gang får lov at blive færdig, og scriptet prøver igen.
+låser ni af importens tabeller for skrivning, mens den ser efter spor. Læsere venter ikke; en udgivelse i gang får lov at blive færdig, og scriptet prøver igen
+op til 10 gange (omkring 13 sekunder). Varer udgivelsen længere, giver scriptet op, og intet er ændret; kør det igen, når udgivelsen er færdig.
 
 ### Kommandoer
 
@@ -515,7 +519,8 @@ læser begge blokkes tilstand, og `--tjek-base-nye <base>` siger, om en base med
 
 ### Tilbagerulning
 
-Sætter kernens udgave af de 24 funktioner tilbage og fjerner de 27 nye. Ingen data røres. Kræver en frisk kopi:
+Sætter kernens udgave af de 24 funktioner tilbage og fjerner de 27 nye. Ingen data røres. **Bagefter sletter »Slet helt« af et barn igen forældrenes vielse, og det kan ikke
+fortrydes.** Kræver en frisk kopi:
 
 ```bash
 zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer fortryd-ddl --jeg-mener-det
@@ -528,7 +533,7 @@ tilbagerulning med `TK_FORTRYD_DRIFT`.
 kun fortryde og slette det, kernen selv skriver. De ville lade den nye person ligge, eller ikke finde alle steder, hun er nævnt. Vejen frem er da en rettelse i en ny blok.
 Tillæg med kun kendte personer hindrer ikke tilbagerulningen; dem kan kernen fortryde bagefter. Den nægter, og intet er ændret, med:
 
-- `TN_FORTRYD_TRANSAKTION`: filen blev kørt uden `-1`.
+- `TN_FORTRYD_TRANSAKTION`: filen blev kørt uden `-1` eller med et andet isolationsniveau end `read committed`. Brug scriptet; det sætter begge dele.
 - `TN_FORTRYD_BRUGT`: et tillæg har haft en ny person. Linjen siger, hvor mange spor der er på kort, i godkendelser, trin og koblinger og i det skrevne; aldrig hvem.
 - `TN_FORTRYD_IMPORT`: en import er ikke lukket. Gør den færdig, eller fortryd den, og prøv igen.
 - `TN_FORTRYD_DRIFT`: en senere ændring har rørt en af de 51 funktioner, eller kun en del af blokken findes. Rul den senere ændring tilbage først.
