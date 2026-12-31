@@ -696,14 +696,14 @@ export async function submitChange(
     }>;
     await Promise.all(varianter.map(async (v) => {
       await upload!(v.uri, v.storagePath, v.mimeType);
-      const { error: variantError } = await medTidsgraense(medNoegle(client.rpc('red_registrer_media_variant', {
+      const { error: variantError, status: variantStatus } = await medTidsgraense(medNoegle(client.rpc('red_registrer_media_variant', {
         p_media_id: data, p_tier: v.tier, p_storage_path: v.storagePath,
         p_mime: v.mimeType, p_byte_size: v.byteSize, p_bredde: v.bredde, p_hoejde: v.hoejde,
       }), noegle));
-      if (variantError) throw new Error(variantError.message);
+      if (variantError) throw new Error(erTabt(variantError, variantStatus) ? INTET_SVAR : variantError.message);
     }));
-    const { error: bekraeftError } = await medTidsgraense(medNoegle(client.rpc('red_bekraeft_media_upload', { p_media_id: data }), noegle));
-    if (bekraeftError) throw new Error(bekraeftError.message);
+    const { error: bekraeftError, status: bekraeftStatus } = await medTidsgraense(medNoegle(client.rpc('red_bekraeft_media_upload', { p_media_id: data }), noegle));
+    if (bekraeftError) throw new Error(erTabt(bekraeftError, bekraeftStatus) ? INTET_SVAR : bekraeftError.message);
   }
   return { dryRun: false as const, call, result: data };
 }
