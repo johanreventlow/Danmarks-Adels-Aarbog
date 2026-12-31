@@ -139,6 +139,8 @@ export * from './faktaVisning';
 export * from './slaegtskab';
 export * from './sammeSomRetning';
 export * from './skriveFejl';
+// Billedernes lagerstier og filformat (#860 R39-21).
+export * from './mediaPaths';
 export * from './udgaveArbejdsliste';
 export * from './estates';
 export * from './ejerforhold';

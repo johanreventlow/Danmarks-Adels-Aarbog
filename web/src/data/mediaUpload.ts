@@ -3,10 +3,10 @@
 // expo-image-manipulator (samme tre størrelsestrin, samme mønster — ikke delt kode, jf.
 // buildBidirectionalColumns-præcedensen: ét interaktionsmønster, to uafhængige implementeringer).
 import { supabase } from '../supabase';
-import { buildShaStoragePaths, filendelse, hexEncode, maalMime } from './mediaPaths';
-import type { MaalMime, MediaTier } from './mediaPaths';
+import { buildShaStoragePaths, filendelse, hexEncode, maalMime } from '@daa/core';
+import type { MaalMime, MediaTier } from '@daa/core';
 
-export type { MediaTier } from './mediaPaths';
+export type { MediaTier } from '@daa/core';
 export type ResizedVariant = { tier: MediaTier; file: Blob; storagePath: string; mimeType: string; byteSize: number; bredde: number; hoejde: number };
 export type BuiltVariants = Record<MediaTier, ResizedVariant> & { sha256: string };
 type ResizedVariantWithoutPath = Omit<ResizedVariant, 'storagePath'>;
