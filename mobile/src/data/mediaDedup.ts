@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { signPaths } from '../lib/media';
 import type { ResizedVariant } from '../lib/mediaUpload';
+import { medNoegle, nyHandling } from './handling';
 import { medTidsgraense, UPLOAD_GRAENSE_MS } from './redaktionWrite';
 
 export type MediaDedupTarget = {
@@ -146,18 +147,20 @@ export function decideMediaDedup(
 }
 
 type LinkDeps = {
-  link: (mediaId: string, target: MediaDedupTarget) => Promise<void>;
+  /** noegle: handlingens nummer, når tilknytningen er en del af en større handling. */
+  link: (mediaId: string, target: MediaDedupTarget, noegle?: string) => Promise<void>;
   refresh: () => Promise<void>;
 };
 
 export async function ensureExistingMediaLinked(
   args: { mediaId: string; target: MediaDedupTarget; alreadyLinked: boolean },
   deps: LinkDeps,
+  noegle?: string,
 ): Promise<void> {
   try {
     // Preflight er kun et øjebliksbillede. Forsøg altid RPC'en, så postconditionen holder,
     // også hvis relationen ændres mellem opslag og handling.
-    await deps.link(args.mediaId, args.target);
+    await deps.link(args.mediaId, args.target, noegle);
   } catch (error) {
     const message = String((error as Error)?.message ?? error);
     if (!/allerede tilknyttet dette subjekt/i.test(message)) throw error;
@@ -213,6 +216,7 @@ export async function executeMediaDedupResume(
   },
 ): Promise<{ kind: 'dry-run' | 'completed' }> {
   if (args.dryRun) return { kind: 'dry-run' };
+  const noegle = nyHandling(); // alle kald i handlingen får samme nummer
   // Arket er låst, mens der færdiggøres: intet kald må vente for altid.
   for (const step of buildResumeMediaUploadPlan(args.mediaId, args.large, args.variants)) {
     if (step.kind === 'upload') {
@@ -221,10 +225,10 @@ export async function executeMediaDedupResume(
     } else if (deps.rpc) await medTidsgraense(deps.rpc(step.fn, step.args));
     else {
       if (!supabase) throw new Error('Supabase ikke konfigureret');
-      const { error } = await medTidsgraense(supabase.rpc(step.fn, step.args));
+      const { error } = await medTidsgraense(medNoegle(supabase.rpc(step.fn, step.args), noegle));
       if (error) throw new Error(error.message);
     }
   }
-  await ensureExistingMediaLinked(args, deps);
+  await ensureExistingMediaLinked(args, deps, noegle);
   return { kind: 'completed' };
 }
