@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-31 — Redaktionens lister kan søges, filtreres og bladres (#552, etape 3a)
+
+Personer, familier, godser, majorater, organisationer, våben, kilder og slægten har nu samme slags liste i fuld bredde, med antal, søgning og mærker som »Privat« og
+»Uden sted«. Søgning og filter står i adressen, så en liste kan gemmes som et link. Fra en post kan redaktøren gå til den forrige eller næste i listen og tilbage til samme sted.
+Ingen person åbnes længere af sig selv. Tallet ved »Forældre-konflikter« er nu kun dem, der mangler en afgørelse. Kun web, ingen databaseændring.
+
 ## 2026-12-31 — En præsensliste kan føje oplysninger til personer, vi har (#883)
 
 Databasen kan nu tage imod et »tillæg«: en trykt liste, der lægger nye oplysninger ved siden af dem, en person har i forvejen. Bogens og redaktørens oplysninger overskrives ikke, og et
