@@ -3480,7 +3480,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   function renderEkstraFelter(pid: string, evidence: PersonEvidence) {
     const tom = (felt: string) => ({ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false, stedId: null, stedNavn: null } as FeltEvidens);
     const tilfoejer = (felt: string) => addingNyFelt?.pid === pid && addingNyFelt.felt === felt;
-    const mangler = EKSTRA_FELT_DEFS.filter(([felt]) => !(evidence.felter[felt]?.length) && !tilfoejer(felt));
+    // Et eget slægtsnavn tilføjes kun i den samlede visning: her vides det ikke, om personen er født i slægten.
+    const mangler = EKSTRA_FELT_DEFS.filter(([felt]) => !felt.startsWith('slaegtsnavn') && !(evidence.felter[felt]?.length) && !tilfoejer(felt));
     const start = (felt: string, label: string) => {
       aabnNyOplysning(pid, felt);
       setExpanded((s) => ({ ...s, [pid + ':-1:' + label]: true }));
