@@ -68,7 +68,7 @@ describe('geoMapHtml', () => {
     type KildeSpec = { cluster?: boolean; clusterProperties?: unknown; attribution?: string; data?: { features: { properties: Record<string, unknown> }[] } };
     function koer(
       mode: 'mini' | 'explorer', noegle: string | undefined, points: GeoPoint[] = [punkt('A')],
-      opts?: Parameters<typeof geoMapHtml>[3],
+      opts?: Parameters<typeof geoMapHtml>[3], fejl?: { sourceId?: string; tile?: object },
     ) {
       const html = geoMapHtml(points, mode, noegle, opts);
       const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
@@ -124,6 +124,7 @@ describe('geoMapHtml', () => {
       const win = { ReactNativeWebView: { postMessage: (m: string) => { beskeder.push(m); } } };
       const krop = new Function('maplibregl', 'Image', 'window', scripts[0]);
       expect(() => krop(maplibregl, StubImage, win)).not.toThrow();
+      if (fejl) handlers.error(fejl as never);
       expect(() => handlers.load()).not.toThrow();
       return { lag, kilder, kildeSpecs, kontroller, fitBoundsKald, fitBoundsMaxZoom, handlers, billeder, addImage, klik, beskeder };
     }
@@ -167,6 +168,11 @@ describe('geoMapHtml', () => {
       expect(kildeSpecs[0].data?.features).toHaveLength(1);
       klik['kort-steder']({ features: [{ properties: kildeSpecs[0].data!.features[0].properties }] });
       expect(beskeder.map((b) => JSON.parse(b))).toEqual([KORT_KLAR, orig]); // klar først, så GeoMap ved, at kortet kom frem
+    });
+
+    it('melder sig ikke klar, når baggrundskortets kilde ikke kunne hentes; en enkelt flise tæller ikke (R39-44)', () => {
+      expect(koer('mini', 'k', undefined, undefined, { sourceId: 'protomaps' }).beskeder).toEqual([]);
+      expect(koer('mini', 'k', undefined, undefined, { sourceId: 'protomaps', tile: {} }).beskeder).toEqual([JSON.stringify(KORT_KLAR)]);
     });
 
     it('0 punkter giver gyldig HTML uden fitBounds', () => {

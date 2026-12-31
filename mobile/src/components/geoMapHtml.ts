@@ -147,8 +147,9 @@ ${MAPLIBRE_TAGS}
     container: 'map', style: STYLE, center: [10, 55.5], zoom: 5,
     interactive: ${interactive}, attributionControl:{compact:${mode === 'mini'}},
   });
-  // Kortprogrammet er hentet, og kortet kunne oprettes; ellers viser GeoMap »Prøv igen« (R39-44).
-  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(${indlejr(JSON.stringify(KORT_KLAR))});
+  // Baggrundskortets kilde kunne ikke hentes (en enkelt flise tæller ikke): så meldes kortet ikke klar nedenfor.
+  let kildeFejl = false;
+  map.on('error', (e) => { if (e.sourceId && !e.tile) kildeFejl = true; });
   ${traeRegistreringJs()}
   ${seglRegistreringJs()}
   ${interactive ? "map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');" : ''}
@@ -198,6 +199,8 @@ ${MAPLIBRE_TAGS}
       });
     }
     ${fitBounds ? `map.fitBounds(${fitBounds}, { padding: ${mode === 'mini' ? 24 : 60}, maxZoom: ${tilpasMaxZoom}, duration: 0 });` : ''}
+    // Kortet er fremme med sine punkter; ellers viser GeoMap »Prøv igen« (R39-44).
+    if (!kildeFejl && window.ReactNativeWebView) window.ReactNativeWebView.postMessage(${indlejr(JSON.stringify(KORT_KLAR))});
   });
   ${mode === 'mini' ? 'map.scrollZoom.disable(); map.dragPan.disable(); map.dragRotate.disable(); map.doubleClickZoom.disable(); map.touchZoomRotate.disable();' : ''}
 </script></body></html>`;
