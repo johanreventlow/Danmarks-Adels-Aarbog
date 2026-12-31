@@ -46,10 +46,11 @@ it('viser bevarede familiers indhold, der slettes, vielser der står, og billede
   expect(screen.getByText(/bevares med deres koblinger til andre end profilen \(også til en bevaret familie\)/)).toBeTruthy();
 });
 it('siger, at forældrenes vielse bliver, og beder redaktøren se dens kilder efter', async () => {
-  setup(preview({ familieindhold_slettes: [], vielser_staar: [80], til_kontrol: [
+  setup(preview({ familieindhold_slettes: [], familier_bevares: [55], vielser_staar: [80], til_kontrol: [
     { sted: 'S38b', tabel: 'assertion', pk: { id: 81 }, grund: 'vielse_bliver' }, { sted: 'S38b', tabel: 'citation', pk: { id: 82 }, grund: 'vielse_bliver' }] }));
   await screen.findByText(/Forældrenes vielse slettes ikke sammen med et barn/);
-  expect(screen.getAllByText(/Forældrenes vielse bliver stående\. Se efter, at påstanden og kilden ikke nævner profilen/)).toHaveLength(2);
+  expect(screen.getAllByText(/Forældrenes vielse bliver stående\. Se efter i familien, at teksten ikke nævner profilen/)).toHaveLength(2);
+  expect(screen.getByRole('link', { name: 'Familie 55' }).getAttribute('href')).toBe('/redaktion/family/55');
 });
 it('nævner ikke forældrenes vielse, når ingen bliver stående af den grund', async () => {
   setup(preview({ familieindhold_slettes: [], vielser_staar: [80] }));

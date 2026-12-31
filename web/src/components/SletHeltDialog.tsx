@@ -16,7 +16,7 @@ const purgeLabels: Record<string, string> = {
   link_i_tekst: 'En bevaret tekst linker til profilen eller dens data',
   laast_familiefoto: 'Låst familiefoto: tjek billedet, før det frigives igen',
   bevaret_evidens: 'Bevaret kilde/påstand på et låst familiefoto: kan nævne profilen',
-  vielse_bliver: 'Forældrenes vielse bliver stående. Se efter, at påstanden og kilden ikke nævner profilen',
+  vielse_bliver: 'Forældrenes vielse bliver stående. Se efter i familien, at teksten ikke nævner profilen',
   // Review 37 P3/P10 (ceremoni 2): kontrollistens tekstfund.
   fritekst: 'Teksten nævner profilens navn',
   // Ceremoni 2b: profilens eget id under en person-nøgle (fx en identitetskandidat) — vises åbent. R37C2-2: rækken
@@ -314,7 +314,8 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
             {f.haendelser !== undefined && <>, {f.haendelser.length} hændelser, {(f.stories ?? []).length} historier,{' '}
               {(f.relationer ?? []).length} relationer, {(f.forslag ?? []).length} forslag, {f.historik ?? 0} historik-ændringer</>}</li>)}</ul>}
           <p>Vielser der bliver stående: {(preview.vielser_staar ?? []).join(', ') || 'ingen'}.</p>
-          {preview.til_kontrol.some((k) => k.grund === 'vielse_bliver') && <p>Forældrenes vielse slettes ikke sammen med et barn. Kildehenvisninger og noter, der nævner barnet, slettes. Er det skjulte barn væk, kan gæster se vielsens kilder, så se dem efter under »Til kontrol«.</p>}
+          {preview.til_kontrol.some((k) => k.grund === 'vielse_bliver') && <p>Forældrenes vielse slettes ikke sammen med et barn. Vielsens noter og de kildehenvisninger, der nævner barnet, slettes. Når det skjulte barn er væk, kan gæster se mere om vielsen end før. Søgningen finder ikke stavefejl, kælenavne eller »deres søn«, så læs vielsen igennem først:{' '}
+            {preview.familier_bevares.map((id, i) => <span key={String(id)}>{i > 0 && ', '}<a href={`/redaktion/family/${encodeURIComponent(String(id))}`} target="_blank" rel="noreferrer">Familie {id}</a></span>)}.</p>}
         </>}
         {(preview.medier_skjules?.length ?? 0) > 0 && <p>Billeder der bevares med deres koblinger til andre end profilen (også til en bevaret familie), men skjules for læserne (en redaktør kan frigive dem igen): {preview.medier_skjules!.join(', ')}.</p>}
         <h3>Blokeringer</h3>
