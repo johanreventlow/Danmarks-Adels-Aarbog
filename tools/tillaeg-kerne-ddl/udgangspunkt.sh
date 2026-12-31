@@ -6,8 +6,10 @@
 # Commit'et med den SQL, der er i prod. Hele id'et på én linje (CI henter commit'et).
 PROD_SQL=85543ec3a76e4f0e6ad979fdbbf4b4bc3e2ae2c1
 # Commit'et med de programmer, bøgerne er ført ind med (tools/ny-udgave, .claude/skills/daa-extract, packages). Prøven tests/sql/test-tillaeg-bog.sh fortryder en
-# bog med dem, efter blokken er lagt på.
-BOG_COMMIT=76acfd3b453b25bf0c3780017052a629ce11fc0f
+# bog med dem, efter blokken er lagt på. Prøveimporten (tools/ny-udgave/proeveimport.py) afviser en base, der er nyere end den selv, så har en blok i prod erstattet en af importens funktioner
+# (som ti-aar-efter-doeden), skal det være et commit med den blok. Med 76acfd3b4, som Ahlefeldt er ført ind med, var prøven grøn på §134;
+# skjul og fortryd bruger ikke prøveimporten.
+BOG_COMMIT=85543ec3a76e4f0e6ad979fdbbf4b4bc3e2ae2c1
 
 # De blokke, der skal være lagt på før tillaeg-kerne: navn|noget, kun den blok har lagt på (en funktion med argumenttyper). Før-kontrollen læser dem.
 FORGAENGERE='tillaeg-status|private.tillaeg_tilstand(jsonb,uuid)

@@ -28,6 +28,10 @@ SELECT pg_temp.ee_fakt(-98201,'navn','Hans Peter Testslægt'),pg_temp.ee_fakt(-9
   pg_temp.ee_fakt(-98209,'navn','Eva Berg'),
   -- Eva har hverken fødsel eller død, så siden viser årstal for hende, og listens vielse skal flytte dem. Fredes titel er uafklaret og vises ikke.
   pg_temp.ee_fakt(-98209,'erhverv','syerske','1960','1960-01-01','1960-12-31'),pg_temp.ee_fakt(-98211,'titel','Baron',p_status=>'omstridt'),pg_temp.ee_fakt(-98210,'navn','Rosa Krat'),pg_temp.ee_fakt(-98225,'vielse',NULL,'1980','1980-01-01','1980-12-31','family'),
+  -- Nina, Otto og Gerda er døde for længst. Uden et kendt dødsår ville siden skjule dem, fordi de er født for under 110 år siden
+  -- (#909), og listens dødsdato ville så stoppe tillægget; det prøver nyligt_doed i tillaeg_program.py.
+  pg_temp.ee_fakt(-98207,'begravelse',NULL,'2002','2002-01-01','2002-12-31'),pg_temp.ee_fakt(-98208,'begravelse',NULL,'2001','2001-01-01','2001-12-31'),
+  pg_temp.ee_fakt(-98212,'begravelse',NULL,'2005','2005-01-01','2005-12-31'),
   pg_temp.ee_fakt(-98212,'navn','Gerda Testslægt'),pg_temp.ee_fakt(-98212,'fødsel',NULL,'1. april 1969','1969-04-01','1969-04-01') \g /dev/null
 -- Frede har intet navn hos os, men står i en linje med et slægtsnavn: siden sætter det efter det navn, listen giver ham.
 INSERT INTO public.lineage(id,kode,navn,slaegtsnavn) VALUES (-98241,'ee','Opdigtet linje','Testslægt');
