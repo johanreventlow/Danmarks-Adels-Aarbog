@@ -100543,6 +100543,7 @@ NOTIFY pgrst, 'reload schema';
 -- BEGIN tillaeg-l2
 -- #883, skriveren til øvrige oplysninger (docs/superpowers/plans/2026-12-31-7b-l2-skriver.md), som i schema.sql. Opgave 1: værdiformen tekst_dato
 -- (bogens ord i vaerdi_tekst, læste grænser i date_min/date_max, intet i date_raw) og reglerne for floruit, dåb, begravelse og dekoration.
+-- Opgave 2: trinnet faktum gemmer formen og et sted for dåb og begravelse, lader »nævnt«-år til afslutningen og har flere tilnavne og dekorationer.
 -- Ingen data ændres ud over fire nye regelrækker. Kan køres igen. Prod kører blokken alene i én transaktion, efter blokken tillaeg-kerne.
 -- Låse, første gang: private.interpretation_promotion_rule (CHECK'en skiftes) og viewet interpretation_predicate_promotable låses helt til COMMIT.
 -- Derfor står skiftene sidst med kort ventetid. Køres blokken igen, låses intet.
@@ -100924,6 +100925,288 @@ BEGIN
   v_hash:=encode(digest(v_envelope::text,'sha256'),'hex');
   RETURN jsonb_build_object('preview_hash',v_hash,'items',v_items);
 END $$;
+
+-- Opgave 8: ét låst, accepteret forslag til et faktum på en kendt person. Med formen tekst_dato (#883) gemmes bogens ord i vaerdi_tekst og de læste
+-- grænser i date_min/date_max, aldrig en datotekst. Payloaden må have sted_id, men kun dåb og begravelse må have et sted, og et faktum rettes aldrig.
+CREATE OR REPLACE FUNCTION private.tillaeg_fakta_flere()
+RETURNS TABLE(faktatype text) LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_fakta_flere$
+  VALUES ('titel'),('erhverv'),('tilnavn'),('dekoration')
+$tillaeg_fakta_flere$;
+
+CREATE OR REPLACE FUNCTION private.tillaeg_trin_faktum(
+  p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
+) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private SET DateStyle='ISO, YMD' AS $tillaeg_trin_faktum$
+DECLARE
+  v_bevis private.tillaeg_udgivelse:=private.tillaeg_bevis(p_import.id,'udgiv');
+  v_forslag private.interpretation%ROWTYPE;
+  v_ark private.creation_import_godkendelse%ROWTYPE;
+  v_regel private.interpretation_promotion_rule%ROWTYPE;
+  v_maal public.fact%ROWTYPE;
+  v_felter constant text[]:=ARRAY['person_id','rule','udfald','fact_id','date_min','date_max',
+    'date_qualifier','date_certainty','date_regel','maa_aendre_visning'];
+  v_dato_felter constant text[]:=ARRAY['date_min','date_max','date_qualifier','date_certainty','date_regel'];
+  v_visningsfelter text[];
+  v_person bigint;
+  v_persona_key text;
+  v_poster uuid[];
+  v_udfald text;
+  v_grund text;
+  v_tekst text;
+  v_dato boolean;
+  v_graenser boolean;
+  v_sted bigint;
+  v_min date;
+  v_max date;
+  v_side integer;
+  v_citat text;
+  v_fact bigint;
+  v_assertion bigint;
+  v_citation bigint;
+  v_conclusion bigint;
+  v_promotion uuid;
+  v_valideret record;
+  v_foer jsonb;
+  v_efter jsonb;
+  v_karantaene jsonb;
+BEGIN
+  IF (p_noegle ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') IS NOT TRUE THEN
+    RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT';
+  END IF;
+  SELECT * INTO v_forslag FROM private.interpretation_current WHERE interpretation_key=p_noegle::uuid;
+  IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
+
+  IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG'; END IF;
+  IF p_payload-(v_felter||'sted_id'::text) IS DISTINCT FROM '{}' OR (p_payload ?& v_felter) IS NOT TRUE
+     OR (p_payload->>'sted_id' IS NOT NULL AND (jsonb_typeof(p_payload->'sted_id')='number' AND p_payload->>'sted_id' ~ '^-?[0-9]+$'
+         AND pg_input_is_valid(p_payload->>'sted_id','bigint')) IS NOT TRUE)
+     OR jsonb_typeof(p_payload->'person_id') IS DISTINCT FROM 'number'
+     OR (p_payload->>'person_id' ~ '^-?[0-9]+$' AND pg_input_is_valid(p_payload->>'person_id','bigint')) IS NOT TRUE
+     OR jsonb_typeof(p_payload->'rule') IS DISTINCT FROM 'string'
+     OR jsonb_typeof(p_payload->'maa_aendre_visning') IS DISTINCT FROM 'boolean'
+     OR (CASE p_payload->>'udfald'
+       WHEN 'nyt' THEN p_payload->'fact_id' IS DISTINCT FROM 'null'
+       WHEN 'paastand' THEN jsonb_typeof(p_payload->'fact_id') IS DISTINCT FROM 'number'
+         OR (p_payload->>'fact_id' ~ '^-?[0-9]+$' AND pg_input_is_valid(p_payload->>'fact_id','bigint')) IS NOT TRUE
+       ELSE true END) THEN
+    RAISE EXCEPTION 'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG';
+  END IF;
+  v_person:=(p_payload->>'person_id')::bigint;
+  v_udfald:=p_payload->>'udfald';
+  v_sted:=(p_payload->>'sted_id')::bigint;
+
+  SELECT * INTO v_ark FROM private.creation_import_godkendelse WHERE import_id=p_import.id AND koersel=p_import.koersel;
+  IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
+  IF v_forslag.source_id IS DISTINCT FROM p_import.source_id
+     OR (private.import_tillaeg_config(p_import.id)->'praedikater' ? v_forslag.predicate) IS NOT TRUE
+     OR NOT EXISTS (SELECT 1 FROM private.tillaeg_forslag(p_import.source_id,v_ark.s3_batch_ids,v_forslag.interpretation_key) f
+                    WHERE f.id=v_forslag.id) THEN
+    RAISE EXCEPTION 'TILLAEG_FORSLAG_FREMMED';
+  END IF;
+  IF (v_bevis.maal->'fortolkninger' ? p_noegle) IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_UDEN_FOR_MAAL'; END IF;
+  SELECT d.vaerdi->>'grund' INTO v_grund FROM private.creation_import_disposition d
+  WHERE d.import_id=p_import.id AND d.koersel=p_import.koersel AND d.art='forslag'
+    AND d.noegle=private.import_vielse_noegle(v_forslag.id);
+  IF v_grund='afvist' OR v_forslag.status='rejected' THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_AFVIST'; END IF;
+  -- Det udtrykkelige ikke-familievilkår svarer til delindekset med fortolkningens id først.
+  IF v_grund IS NOT NULL OR strpos(v_forslag.value#>>'{}','█')>0 OR EXISTS (
+    SELECT 1 FROM private.interpretation_promotion p
+    WHERE p.interpretation_id=v_forslag.id AND p.target_type='assertion' AND p.target_type<>'family'
+      AND private.assertion_binding_current(p.id)
+  ) THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_DAEKKET'; END IF;
+
+  -- En ældre accept kan genbruges af accepttrinnet. Hændelsen skal stadig høre til denne udgivelse og pege på denne version.
+  IF v_forslag.status IS DISTINCT FROM 'accepted' OR NOT EXISTS (
+    -- Batchene som liste: så slås hændelsen op på sin entydige nøgle, også når planen er lagt, før tabellen voksede.
+    SELECT 1 FROM private.reimport_event e
+    WHERE e.batch_id=ANY(ARRAY(SELECT c.batch_id FROM private.creation_import_batch c
+        WHERE c.import_id=p_import.id AND c.koersel=p_import.koersel AND c.begin_xid=v_bevis.xid))
+      AND e.element_id='tillaeg:accept:'||p_noegle AND e.operation='tillaeg' AND e.payload->>'trin'='accept'
+      AND e.payload#>'{result_receipt,interpretation_id}'=to_jsonb(v_forslag.id)
+  ) THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_IKKE_ACCEPTERET'; END IF;
+
+  SELECT s.persona_key INTO v_persona_key
+  FROM private.source_persona s JOIN private.source_persona_identity i ON i.source_persona_id=s.id
+  WHERE s.id=v_forslag.source_persona_id AND s.source_id=p_import.source_id
+    AND i.decision_status='accepted' AND i.canonical_person_id=v_person;
+  IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_PERSON_AFVIGER'; END IF;
+  PERFORM private.tillaeg_person_ok(p_import.id,v_person);
+
+  -- Personaens primære omtale udpeger én post. Alle støtteobservationer skal være forankret til den.
+  SELECT ARRAY(
+    SELECT DISTINCT r.id FROM private.source_persona_mention pm
+    JOIN private.source_mention m ON m.id=pm.mention_id
+    JOIN private.source_observation om ON om.id=m.observation_id
+    JOIN LATERAL (
+      SELECT a.source_record_id FROM private.source_record_anchor_current a
+      WHERE a.occurrence_id=om.occurrence_id AND a.decision_status='accepted' OFFSET 0
+    ) a ON true
+    JOIN private.source_record r ON r.id=a.source_record_id AND r.source_id=p_import.source_id
+    WHERE pm.persona_id=v_forslag.source_persona_id AND pm.mention_role='primary'
+  ) INTO v_poster;
+  IF cardinality(v_poster) IS DISTINCT FROM 1 OR EXISTS (
+    SELECT 1 FROM private.interpretation_observation io JOIN private.source_observation o ON o.id=io.observation_id
+    WHERE io.interpretation_id=v_forslag.id AND io.evidence_role='supporting' AND (
+      SELECT ao.decision_status FROM private.source_record_anchor_event ao
+      WHERE ao.source_record_id=v_poster[1] AND ao.occurrence_id=o.occurrence_id ORDER BY ao.version DESC LIMIT 1
+    ) IS DISTINCT FROM 'accepted'
+  ) THEN RAISE EXCEPTION 'TILLAEG_FORSLAG_FREMMED'; END IF;
+
+  SELECT * INTO v_regel FROM private.interpretation_promotion_rule_current
+  WHERE rule_key=p_payload->>'rule' AND predicate=v_forslag.predicate
+    AND interpretation_kind=v_forslag.interpretation_kind AND status='active'
+    AND rule_mode='text_assertion' AND target_type='assertion';
+  IF NOT FOUND OR v_regel.expected_fact_type IS NOT DISTINCT FROM 'bopæl' THEN RAISE EXCEPTION 'TILLAEG_FAKTUM_REGEL'; END IF;
+  v_tekst:=v_forslag.value#>>'{}';
+  IF jsonb_typeof(v_forslag.value) IS DISTINCT FROM 'string' OR nullif(btrim(v_tekst),'') IS NULL THEN
+    RAISE EXCEPTION 'TILLAEG_FAKTUM_VAERDI';
+  END IF;
+  IF v_sted IS NOT NULL AND (v_regel.expected_fact_type=ANY(ARRAY['dåb','begravelse'])) IS NOT TRUE THEN
+    RAISE EXCEPTION 'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG';
+  END IF;
+  -- Samme krav til stedet som i vielsestrinnet.
+  IF v_sted IS NOT NULL AND ((v_bevis.maal->'steder' @> jsonb_build_array(v_sted)) IS NOT TRUE
+     OR NOT EXISTS (SELECT 1 FROM public.place x WHERE x.id=v_sted)) THEN
+    RAISE EXCEPTION 'TILLAEG_STED_UKENDT';
+  END IF;
+  -- v_dato: forslagets tekst er selve datoen. v_graenser: påstanden får læste grænser, også når teksten er bogens ord.
+  v_dato:=v_regel.value_kind='date_raw';
+  v_graenser:=v_regel.value_kind IN ('date_raw','tekst_dato');
+  IF v_graenser THEN
+    -- Parrets faste ord hører kun til familiefakta. Selve datoen godkendes af den fælles grammatik; bogens ord skal ikke ligne en dato.
+    IF (v_dato AND (private.er_kun_dato(v_tekst) IS NOT TRUE OR v_tekst ~* '^(gift|viet|skilt) '
+                    OR p_payload->'date_regel' IS DISTINCT FROM '"datolaesning-v1"'))
+       -- Grænser læst i sammenhængen (»25. s.m.«) har deres eget navn, så de kan kendes fra grænser regnet af teksten.
+       OR (NOT v_dato AND (p_payload->>'date_regel'=ANY(ARRAY['datolaesning-v1','datolaesning-sammenhaeng-v1'])) IS NOT TRUE)
+       OR EXISTS (
+         SELECT 1 FROM unnest(ARRAY['date_min','date_max']) k
+         WHERE p_payload->k IS DISTINCT FROM 'null'
+           AND (jsonb_typeof(p_payload->k)='string' AND p_payload->>k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND pg_input_is_valid(p_payload->>k,'date')) IS NOT TRUE
+       )
+       OR (p_payload->'date_qualifier' IS DISTINCT FROM 'null'
+           AND (p_payload->>'date_qualifier'=ANY(ARRAY['before','after','between','about']
+             ||CASE WHEN v_dato OR v_regel.expected_fact_type='floruit' THEN ARRAY['floruit'] ELSE '{}'::text[] END)) IS NOT TRUE)
+       OR (p_payload->'date_certainty' IS DISTINCT FROM 'null' AND p_payload->'date_certainty' IS DISTINCT FROM '"uncertain"') THEN
+      RAISE EXCEPTION 'TILLAEG_DATO_UGYLDIG';
+    END IF;
+    v_min:=(p_payload->>'date_min')::date;
+    v_max:=(p_payload->>'date_max')::date;
+    IF (v_min IS NULL AND v_max IS NULL) OR v_min>v_max THEN RAISE EXCEPTION 'TILLAEG_DATO_UGYLDIG'; END IF;
+  ELSIF EXISTS (SELECT 1 FROM unnest(v_dato_felter) k WHERE p_payload->k IS DISTINCT FROM 'null') THEN
+    RAISE EXCEPTION 'TILLAEG_DATO_UGYLDIG';
+  END IF;
+
+  IF v_udfald='nyt' THEN
+    IF NOT EXISTS (SELECT 1 FROM private.tillaeg_fakta_flere() f WHERE f.faktatype=v_regel.expected_fact_type)
+       AND EXISTS (
+         SELECT 1 FROM public._samme_som_gruppe(v_person) g
+         JOIN public.fact f ON f.subjekt_type='person' AND f.subjekt_id=g.pid AND f.faktatype=v_regel.expected_fact_type
+       ) THEN RAISE EXCEPTION 'TILLAEG_FAKTUM_FINDES'; END IF;
+  ELSE
+    SELECT * INTO v_maal FROM public.fact x WHERE x.id=(p_payload->>'fact_id')::bigint;
+    IF NOT FOUND OR v_maal.subjekt_type IS DISTINCT FROM 'person'
+       OR v_maal.faktatype IS DISTINCT FROM v_regel.expected_fact_type THEN RAISE EXCEPTION 'TILLAEG_FAKTUM_MAAL'; END IF;
+    IF v_maal.subjekt_id IS DISTINCT FROM v_person THEN
+      IF EXISTS (SELECT 1 FROM public._samme_som_gruppe(v_person) g WHERE g.pid=v_maal.subjekt_id) THEN
+        RAISE EXCEPTION 'TILLAEG_FAKTUM_ALIAS';
+      END IF;
+      RAISE EXCEPTION 'TILLAEG_FAKTUM_MAAL';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM public.conclusion c JOIN public.assertion a ON a.id=c.valgt_assertion_id
+        AND a.target_type=c.target_type AND a.target_id=c.target_id
+      WHERE c.target_type='fact' AND c.target_id=v_maal.id AND c.status='afklaret'
+    ) THEN
+      RAISE EXCEPTION 'TILLAEG_FAKTUM_MAAL';
+    END IF;
+    -- Faktummet rettes aldrig, så en påstand kan ikke give det et sted eller et andet sted.
+    IF v_sted IS NOT NULL AND v_maal.sted_id IS DISTINCT FROM v_sted THEN RAISE EXCEPTION 'TILLAEG_FAKTUM_MAAL'; END IF;
+    v_fact:=v_maal.id;
+  END IF;
+  SELECT o.page_from INTO v_side FROM private.interpretation_observation io
+  JOIN private.source_observation o ON o.id=io.observation_id
+  WHERE io.interpretation_id=v_forslag.id AND io.evidence_role='supporting' ORDER BY io.ordinal LIMIT 1;
+  SELECT replace(nullif(w.writer_config->>'citation_label_template',''),'{page_from}',v_side::text) INTO v_citat
+  FROM private.reimport_writer_profile w
+  WHERE (w.source_id,w.profile_id,w.profile_sha256)=(p_batch.source_id,p_batch.profile_id,p_batch.profile_sha256);
+  IF v_citat IS NULL THEN RAISE EXCEPTION 'TILLAEG_CITAT_TEKST'; END IF;
+
+  SELECT to_jsonb(p) INTO v_foer FROM public.person p WHERE p.id=v_person;
+  SELECT to_jsonb(k) INTO v_karantaene FROM public.slaegtsnavn_karantaene k WHERE k.person_id=v_person;
+
+  IF v_udfald='nyt' THEN
+    INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype,sted_id) VALUES ('person',v_person,v_regel.expected_fact_type,v_sted) RETURNING id INTO v_fact;
+  END IF;
+  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_raw,date_min,date_max,date_qualifier,date_certainty,calendar,uforanderlig)
+  VALUES ('fact',v_fact,CASE WHEN NOT v_dato THEN v_tekst ELSE NULL END,CASE WHEN v_dato THEN v_tekst ELSE NULL END,v_min,v_max,
+    p_payload->>'date_qualifier',p_payload->>'date_certainty',CASE WHEN v_graenser THEN 'gregoriansk' ELSE NULL END,true)
+  RETURNING id INTO v_assertion;
+  INSERT INTO public.citation(assertion_id,source_id,side,citat_tekst,citat_dato,kvalitet)
+  VALUES (v_assertion,p_import.source_id,v_side::text,v_citat,NULL,NULL) RETURNING id INTO v_citation;
+  IF v_udfald='nyt' THEN
+    INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status,blaastemplet_af,blaastemplet_naar)
+    VALUES ('fact',v_fact,v_assertion,'afklaret',NULL,NULL) RETURNING id INTO v_conclusion;
+  END IF;
+
+  -- Forlåsningen dækker fortolkningen, reglen og personen. Assertionen er ny i denne transaktion.
+  SELECT * INTO v_valideret FROM private.validate_interpretation_promotion_items(
+    jsonb_build_array(jsonb_build_object('interpretation_id',v_forslag.id,'target_type','assertion','target_id',v_assertion)),false);
+  IF v_valideret.eligible IS NOT TRUE OR (v_valideret.rule_key,v_valideret.rule_version) IS DISTINCT FROM (v_regel.rule_key,v_regel.rule_version) THEN
+    RAISE EXCEPTION 'TILLAEG_BINDING';
+  END IF;
+  INSERT INTO private.interpretation_promotion(interpretation_id,rule_key,rule_version,target_type,target_id,evidence,promoted_by,promoted_by_name)
+  VALUES (v_forslag.id,v_regel.rule_key,v_regel.rule_version,'assertion',v_assertion,
+    jsonb_build_object('operation','tillaeg','batch_id',p_batch.id),auth.uid(),auth.uid()::text)
+  RETURNING id INTO v_promotion;
+  IF private.assertion_binding_current(v_promotion) IS NOT TRUE THEN RAISE EXCEPTION 'TILLAEG_BINDING'; END IF;
+
+  -- Også INSERT-triggere kan ændre personen. Kun den nye konklusions eget visningsfelt må skifte.
+  SELECT to_jsonb(p) INTO v_efter FROM public.person p WHERE p.id=v_person;
+  IF v_efter IS NULL OR EXISTS (SELECT 1 FROM jsonb_each(v_foer) f
+    WHERE left(f.key,8) IS DISTINCT FROM 'visning_' AND f.value IS DISTINCT FROM v_efter->f.key) THEN
+    RAISE EXCEPTION 'TILLAEG_PERSON_AENDRET';
+  END IF;
+  IF v_karantaene IS DISTINCT FROM (SELECT to_jsonb(k) FROM public.slaegtsnavn_karantaene k WHERE k.person_id=v_person) THEN
+    RAISE EXCEPTION 'TILLAEG_FAKTUM_KARANTAENE';
+  END IF;
+
+  IF v_udfald='nyt' AND v_regel.expected_fact_type='titel' AND private.person_visnings_fakt(v_person,'titel')=v_fact
+     AND (p_payload->'maa_aendre_visning' IS DISTINCT FROM 'true' OR NOT EXISTS (
+       SELECT 1 FROM private.creation_import_disposition d
+       WHERE d.import_id=p_import.id AND d.koersel=p_import.koersel AND d.art='identitet'
+         AND d.noegle=v_persona_key AND d.person_id=v_person AND d.pakke_sha256=v_ark.s3_pakke_sha256
+         AND d.vaerdi='{"grundlag":"kendt_person"}'
+     )) THEN RAISE EXCEPTION 'TILLAEG_TITEL_KORT'; END IF;
+
+  v_visningsfelter:=ARRAY[]::text[];
+  IF p_payload->'maa_aendre_visning'='true' AND v_udfald='nyt' THEN
+    v_visningsfelter:=CASE v_regel.expected_fact_type
+      WHEN 'navn' THEN ARRAY['visning_navn','visning_efternavn','visning_fuldt_navn']
+      WHEN 'titel' THEN ARRAY['visning_titel']
+      WHEN 'fødsel' THEN ARRAY['visning_foedt']
+      WHEN 'død' THEN ARRAY['visning_doed']
+      ELSE ARRAY[]::text[] END;
+  END IF;
+  -- visning_floruit er årsspændet over alle personens daterede oplysninger og kan skifte med hver af dem. Som i vielsestrinnet holdes feltet uden for
+  -- her; red_tillaeg_afslut regner slutværdien forfra og prøver den.
+  v_foer:=v_foer-'visning_floruit';
+  v_efter:=v_efter-'visning_floruit';
+  IF (v_foer-v_visningsfelter) IS DISTINCT FROM (v_efter-v_visningsfelter)
+     OR (v_foer->'visning_foedt' IS DISTINCT FROM v_efter->'visning_foedt'
+         AND private.person_visnings_fakt(v_person,'fødsel') IS DISTINCT FROM v_fact)
+     OR (v_foer->'visning_doed' IS DISTINCT FROM v_efter->'visning_doed'
+         AND private.person_visnings_fakt(v_person,'død') IS DISTINCT FROM v_fact) THEN
+    -- Først de felter, trinnet slet ikke må ændre; er der ingen, dem, hvor ændringen ikke kommer fra det skrevne faktum. Aldrig indholdet.
+    RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET' USING DETAIL=(SELECT format('person_id=%s felt=%s',v_person,
+        coalesce(string_agg(k,',' ORDER BY k COLLATE "C") FILTER (WHERE NOT k=ANY(v_visningsfelter)),string_agg(k,',' ORDER BY k COLLATE "C")))
+      FROM jsonb_object_keys(v_foer||v_efter) k WHERE v_foer->k IS DISTINCT FROM v_efter->k);
+  END IF;
+
+  RETURN jsonb_build_object('status','skrevet','udfald',v_udfald,'fact_id',v_fact,'assertion_id',v_assertion,
+    'citation_id',v_citation,'promotion_id',v_promotion,'conclusion_id',v_conclusion);
+END $tillaeg_trin_faktum$;
+REVOKE ALL ON FUNCTION private.tillaeg_fakta_flere(),
+  private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Herfra låses der.
 DO $tillaeg_l2_check$ BEGIN

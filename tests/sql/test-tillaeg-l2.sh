@@ -3,6 +3,7 @@
 #   bash tests/sql/test-tillaeg-l2.sh <databasenavn>
 # 1) Verify-enheden og tests/sql/test-tillaeg-l2.sql er grønne på en frisk base. 2) Prøven er rød, når validatorens gren eller viewets filter fjernes.
 # 3) Hele db-migrations.sql kører to gange oven på den friske base, hvor de nye regler findes, og giver den samme base igen.
+# 4) Trinnet faktum: gruppen l2 i tests/sql/test-tillaeg-kerne.sql (import-kontrol/tillaeg-l2-skriver.sql) på sin egen base, <databasenavn>_s.
 # Baserne bevares til inspektion. Opgraderingen fra prods SQL prøves i tests/sql/test-tillaeg-l2-upgrade.sh.
 set -euo pipefail
 name=${1:?databasenavn}
@@ -63,4 +64,13 @@ for koersel in 1 2; do
 done
 diff "$tmp/mig1.raekker" "$tmp/mig2.raekker" >&2 && diff "$tmp/mig1.kat" "$tmp/mig2.kat" >&2 || fail "anden kørsel af db-migrations.sql ændrer noget"
 echo "OK 3 db-migrations.sql kører to gange oven på de nye regler, og prøven er stadig grøn"
+
+# 4) Fixturen til trinnene committes, så den får sin egen base.
+s="${name}_s"
+createdb "$s"
+psql -X -q -v ON_ERROR_STOP=1 -d "$s" -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql > "$tmp/byg-s.log" 2>&1 \
+  || { tail -5 "$tmp/byg-s.log" >&2; fail "basen til trinnene kunne ikke bygges"; }
+psql -X -q -v ON_ERROR_STOP=1 -d "$s" -v gruppe=l2 -f tests/sql/test-tillaeg-kerne.sql > "$tmp/skriver.log" 2>&1 \
+  && grep -qx 'OK tillaeg-kerne: l2 (1)' "$tmp/skriver.log" || { tail -12 "$tmp/skriver.log" >&2; fail "gruppen l2 er rød"; }
+echo "OK 4 trinnet faktum: form, sted, én værdi, flere værdier, »nævnt«-år, udgivelse og fortrydelse"
 echo "OK test-tillaeg-l2"

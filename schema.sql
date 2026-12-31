@@ -44375,10 +44375,11 @@ BEGIN
 END $family_event_binding_ok$;
 REVOKE ALL ON FUNCTION private.family_event_binding_ok(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
--- Opgave 8: ét låst, accepteret forslag til et faktum på en kendt person.
+-- Opgave 8: ét låst, accepteret forslag til et faktum på en kendt person. Med formen tekst_dato (#883) gemmes bogens ord i vaerdi_tekst og de læste
+-- grænser i date_min/date_max, aldrig en datotekst. Payloaden må have sted_id, men kun dåb og begravelse må have et sted, og et faktum rettes aldrig.
 CREATE OR REPLACE FUNCTION private.tillaeg_fakta_flere()
 RETURNS TABLE(faktatype text) LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_fakta_flere$
-  VALUES ('titel'),('erhverv')
+  VALUES ('titel'),('erhverv'),('tilnavn'),('dekoration')
 $tillaeg_fakta_flere$;
 
 CREATE OR REPLACE FUNCTION private.tillaeg_trin_faktum(
@@ -44401,6 +44402,8 @@ DECLARE
   v_grund text;
   v_tekst text;
   v_dato boolean;
+  v_graenser boolean;
+  v_sted bigint;
   v_min date;
   v_max date;
   v_side integer;
@@ -44422,7 +44425,9 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_NOEGLE_UKENDT'; END IF;
 
   IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG'; END IF;
-  IF p_payload-v_felter IS DISTINCT FROM '{}' OR (p_payload ?& v_felter) IS NOT TRUE
+  IF p_payload-(v_felter||'sted_id'::text) IS DISTINCT FROM '{}' OR (p_payload ?& v_felter) IS NOT TRUE
+     OR (p_payload->>'sted_id' IS NOT NULL AND (jsonb_typeof(p_payload->'sted_id')='number' AND p_payload->>'sted_id' ~ '^-?[0-9]+$'
+         AND pg_input_is_valid(p_payload->>'sted_id','bigint')) IS NOT TRUE)
      OR jsonb_typeof(p_payload->'person_id') IS DISTINCT FROM 'number'
      OR (p_payload->>'person_id' ~ '^-?[0-9]+$' AND pg_input_is_valid(p_payload->>'person_id','bigint')) IS NOT TRUE
      OR jsonb_typeof(p_payload->'rule') IS DISTINCT FROM 'string'
@@ -44436,6 +44441,7 @@ BEGIN
   END IF;
   v_person:=(p_payload->>'person_id')::bigint;
   v_udfald:=p_payload->>'udfald';
+  v_sted:=(p_payload->>'sted_id')::bigint;
 
   SELECT * INTO v_ark FROM private.creation_import_godkendelse WHERE import_id=p_import.id AND koersel=p_import.koersel;
   IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
@@ -44503,11 +44509,23 @@ BEGIN
   IF jsonb_typeof(v_forslag.value) IS DISTINCT FROM 'string' OR nullif(btrim(v_tekst),'') IS NULL THEN
     RAISE EXCEPTION 'TILLAEG_FAKTUM_VAERDI';
   END IF;
+  IF v_sted IS NOT NULL AND (v_regel.expected_fact_type=ANY(ARRAY['dåb','begravelse'])) IS NOT TRUE THEN
+    RAISE EXCEPTION 'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG';
+  END IF;
+  -- Samme krav til stedet som i vielsestrinnet.
+  IF v_sted IS NOT NULL AND ((v_bevis.maal->'steder' @> jsonb_build_array(v_sted)) IS NOT TRUE
+     OR NOT EXISTS (SELECT 1 FROM public.place x WHERE x.id=v_sted)) THEN
+    RAISE EXCEPTION 'TILLAEG_STED_UKENDT';
+  END IF;
+  -- v_dato: forslagets tekst er selve datoen. v_graenser: påstanden får læste grænser, også når teksten er bogens ord.
   v_dato:=v_regel.value_kind='date_raw';
-  IF v_dato THEN
-    -- Parrets faste ord hører kun til familiefakta. Selve datoen godkendes af den fælles grammatik.
-    IF private.er_kun_dato(v_tekst) IS NOT TRUE OR v_tekst ~* '^(gift|viet|skilt) '
-       OR p_payload->'date_regel' IS DISTINCT FROM '"datolaesning-v1"'
+  v_graenser:=v_regel.value_kind IN ('date_raw','tekst_dato');
+  IF v_graenser THEN
+    -- Parrets faste ord hører kun til familiefakta. Selve datoen godkendes af den fælles grammatik; bogens ord skal ikke ligne en dato.
+    IF (v_dato AND (private.er_kun_dato(v_tekst) IS NOT TRUE OR v_tekst ~* '^(gift|viet|skilt) '
+                    OR p_payload->'date_regel' IS DISTINCT FROM '"datolaesning-v1"'))
+       -- Grænser læst i sammenhængen (»25. s.m.«) har deres eget navn, så de kan kendes fra grænser regnet af teksten.
+       OR (NOT v_dato AND (p_payload->>'date_regel'=ANY(ARRAY['datolaesning-v1','datolaesning-sammenhaeng-v1'])) IS NOT TRUE)
        OR EXISTS (
          SELECT 1 FROM unnest(ARRAY['date_min','date_max']) k
          WHERE p_payload->k IS DISTINCT FROM 'null'
@@ -44515,7 +44533,8 @@ BEGIN
                 AND pg_input_is_valid(p_payload->>k,'date')) IS NOT TRUE
        )
        OR (p_payload->'date_qualifier' IS DISTINCT FROM 'null'
-           AND (p_payload->>'date_qualifier'=ANY(ARRAY['before','after','between','about','floruit'])) IS NOT TRUE)
+           AND (p_payload->>'date_qualifier'=ANY(ARRAY['before','after','between','about']
+             ||CASE WHEN v_dato OR v_regel.expected_fact_type='floruit' THEN ARRAY['floruit'] ELSE '{}'::text[] END)) IS NOT TRUE)
        OR (p_payload->'date_certainty' IS DISTINCT FROM 'null' AND p_payload->'date_certainty' IS DISTINCT FROM '"uncertain"') THEN
       RAISE EXCEPTION 'TILLAEG_DATO_UGYLDIG';
     END IF;
@@ -44549,6 +44568,8 @@ BEGIN
     ) THEN
       RAISE EXCEPTION 'TILLAEG_FAKTUM_MAAL';
     END IF;
+    -- Faktummet rettes aldrig, så en påstand kan ikke give det et sted eller et andet sted.
+    IF v_sted IS NOT NULL AND v_maal.sted_id IS DISTINCT FROM v_sted THEN RAISE EXCEPTION 'TILLAEG_FAKTUM_MAAL'; END IF;
     v_fact:=v_maal.id;
   END IF;
   SELECT o.page_from INTO v_side FROM private.interpretation_observation io
@@ -44563,11 +44584,11 @@ BEGIN
   SELECT to_jsonb(k) INTO v_karantaene FROM public.slaegtsnavn_karantaene k WHERE k.person_id=v_person;
 
   IF v_udfald='nyt' THEN
-    INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',v_person,v_regel.expected_fact_type) RETURNING id INTO v_fact;
+    INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype,sted_id) VALUES ('person',v_person,v_regel.expected_fact_type,v_sted) RETURNING id INTO v_fact;
   END IF;
   INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_raw,date_min,date_max,date_qualifier,date_certainty,calendar,uforanderlig)
   VALUES ('fact',v_fact,CASE WHEN NOT v_dato THEN v_tekst ELSE NULL END,CASE WHEN v_dato THEN v_tekst ELSE NULL END,v_min,v_max,
-    p_payload->>'date_qualifier',p_payload->>'date_certainty',CASE WHEN v_dato THEN 'gregoriansk' ELSE NULL END,true)
+    p_payload->>'date_qualifier',p_payload->>'date_certainty',CASE WHEN v_graenser THEN 'gregoriansk' ELSE NULL END,true)
   RETURNING id INTO v_assertion;
   INSERT INTO public.citation(assertion_id,source_id,side,citat_tekst,citat_dato,kvalitet)
   VALUES (v_assertion,p_import.source_id,v_side::text,v_citat,NULL,NULL) RETURNING id INTO v_citation;
@@ -44611,17 +44632,19 @@ BEGIN
     v_visningsfelter:=CASE v_regel.expected_fact_type
       WHEN 'navn' THEN ARRAY['visning_navn','visning_efternavn','visning_fuldt_navn']
       WHEN 'titel' THEN ARRAY['visning_titel']
-      WHEN 'fødsel' THEN ARRAY['visning_foedt','visning_floruit']
-      WHEN 'død' THEN ARRAY['visning_doed','visning_floruit']
+      WHEN 'fødsel' THEN ARRAY['visning_foedt']
+      WHEN 'død' THEN ARRAY['visning_doed']
       ELSE ARRAY[]::text[] END;
   END IF;
+  -- visning_floruit er årsspændet over alle personens daterede oplysninger og kan skifte med hver af dem. Som i vielsestrinnet holdes feltet uden for
+  -- her; red_tillaeg_afslut regner slutværdien forfra og prøver den.
+  v_foer:=v_foer-'visning_floruit';
+  v_efter:=v_efter-'visning_floruit';
   IF (v_foer-v_visningsfelter) IS DISTINCT FROM (v_efter-v_visningsfelter)
      OR (v_foer->'visning_foedt' IS DISTINCT FROM v_efter->'visning_foedt'
          AND private.person_visnings_fakt(v_person,'fødsel') IS DISTINCT FROM v_fact)
      OR (v_foer->'visning_doed' IS DISTINCT FROM v_efter->'visning_doed'
-         AND private.person_visnings_fakt(v_person,'død') IS DISTINCT FROM v_fact)
-     OR (v_foer->'visning_floruit' IS DISTINCT FROM v_efter->'visning_floruit'
-         AND (v_foer->'visning_foedt',v_foer->'visning_doed') IS NOT DISTINCT FROM (v_efter->'visning_foedt',v_efter->'visning_doed')) THEN
+         AND private.person_visnings_fakt(v_person,'død') IS DISTINCT FROM v_fact) THEN
     -- Først de felter, trinnet slet ikke må ændre; er der ingen, dem, hvor ændringen ikke kommer fra det skrevne faktum. Aldrig indholdet.
     RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET' USING DETAIL=(SELECT format('person_id=%s felt=%s',v_person,
         coalesce(string_agg(k,',' ORDER BY k COLLATE "C") FILTER (WHERE NOT k=ANY(v_visningsfelter)),string_agg(k,',' ORDER BY k COLLATE "C")))

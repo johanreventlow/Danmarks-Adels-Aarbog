@@ -2,7 +2,8 @@
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillaeg-kerne.sql
 -- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
 -- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7), faktum (opgave 8), vielse (opgave 9),
--- fortryd (opgave 10), program (opgave 11a: kun opsætning, se test-tillaeg-program.sh) og binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver).
+-- fortryd (opgave 10), program (opgave 11a: kun opsætning, se test-tillaeg-program.sh), binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver)
+-- og l2 (skriveren til øvrige oplysninger, import-kontrol/tillaeg-l2-skriver.sql; køres af test-tillaeg-l2.sh).
 -- Tidskravene (800 oplysninger 20 s, 130 personer og 200 vielser 5 s, hele fortrydelsen 30 s) gælder som de står. TILLAEG_TID_FAKTOR ganger dem på en maskine,
 -- hvis fart vi ikke styrer: CI bruger 3, for GitHubs maskiner er målt op til 2,2 gange langsommere fra kørsel til kørsel med samme kode.
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
@@ -16,11 +17,11 @@ SELECT set_config('daa.tid_faktor',(:'tid_faktor'::numeric)::text,false) AS tid_
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person','faktum','vielse','fortryd','binding','program') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program,
-  :'gruppe' IN ('faktum','vielse','fortryd','program') AS g_fakta_faelles,
-  :'gruppe' IN ('godkendelse','person','faktum','vielse','fortryd','program') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
-  :'gruppe' IN ('art','udgivelse','godkendelse','person','faktum','vielse','fortryd','program') AS g_art_faelles \gset
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','person','faktum','vielse','fortryd','binding','program','l2') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program, :'gruppe'='l2' AS g_l2,
+  :'gruppe' IN ('faktum','vielse','fortryd','program','l2') AS g_fakta_faelles,
+  :'gruppe' IN ('godkendelse','person','faktum','vielse','fortryd','program','l2') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
+  :'gruppe' IN ('art','udgivelse','godkendelse','person','faktum','vielse','fortryd','program','l2') AS g_art_faelles \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -3276,7 +3277,6 @@ SELECT pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_
          p_sql=>$q$UPDATE private.source_persona_identity SET canonical_person_id=pg_temp.tl('tl-alias') WHERE source_persona_id=pg_temp.tf_persona(9713)$q$),
        pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_FAKTUM_KARANTAENE',
          p_sql=>$q$INSERT INTO public.slaegtsnavn_karantaene(person_id,n_distinct) VALUES (-97191,2)$q$),
-       pg_temp.tf_fejl('alias',pg_temp.tf_payload('alias'),'TILLAEG_FAKTUM_FINDES'),
        pg_temp.tf_fejl('alias',pg_temp.tf_payload('alias',-97902),'TILLAEG_FAKTUM_ALIAS'),
        pg_temp.tf_fejl('erhverv-paastand',pg_temp.tf_payload('erhverv-paastand',-97903),'TILLAEG_FAKTUM_MAAL'),
        pg_temp.tf_fejl('erhverv-paastand',pg_temp.tf_payload('erhverv-paastand',-97202),'TILLAEG_FAKTUM_MAAL',
@@ -3292,9 +3292,7 @@ SELECT pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt'),'TILLAEG_
        pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true)||'{"date_min":null,"date_max":null}','TILLAEG_DATO_UGYLDIG'),
        pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel',NULL,true),'TILLAEG_TITEL_KORT',p_kort=>false),
        pg_temp.tf_fejl('titel',pg_temp.tf_payload('titel'),'TILLAEG_TITEL_KORT'),
-       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel'),'TILLAEG_VISNING_AENDRET',p_detail=>'person_id=-97192 felt=visning_floruit,visning_foedt'),
-       pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt',NULL,true),'TILLAEG_VISNING_AENDRET',
-         p_sql=>$q$UPDATE public.person SET visning_floruit='1755' WHERE id=-97191$q$,p_detail=>'person_id=-97191 felt=visning_floruit'),
+       pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel'),'TILLAEG_VISNING_AENDRET',p_detail=>'person_id=-97192 felt=visning_foedt'),
        pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true),'TILLAEG_VISNING_AENDRET',
          p_sql=>$q$UPDATE public.person SET visning_navn='Forældet Prøvespire' WHERE id=-97192$q$,p_detail=>'person_id=-97192 felt=visning_navn'),
        pg_temp.tf_fejl('erhverv-nyt',pg_temp.tf_payload('erhverv-nyt')||'{"date_min":"1764-01-01"}','TILLAEG_DATO_UGYLDIG'),
@@ -3386,10 +3384,26 @@ BEGIN
          INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-97905,'person',-97192,%1$L);
          SELECT pg_temp.tl_evidens('fact',-97905,NULL,%2$L)$q$,r.faktatype,r.gammel)));
   END LOOP;
-  -- Fødslen stod der i forvejen som tekst, så kun den aktive periode ville forsvinde.
-  PERFORM pg_temp.tf_fejl('foedsel',pg_temp.tf_payload('foedsel',NULL,true),'TILLAEG_VISNING_AENDRET',
-    p_sql=>pg_temp.tf_uden_vagt($q$UPDATE public.person SET visning_foedt='1700',visning_floruit='1755' WHERE id=-97192$q$),
-    p_detail=>'person_id=-97192 felt=visning_floruit');
+END $$;
+-- »nævnt«-år hører til afslutningen: et forældet årsspænd standser ikke trinnet, heller ikke når kun det ændrer sig. Regenereringen sætter det rigtige.
+DO $$
+DECLARE r record; q jsonb; i uuid:=pg_temp.tf_id();
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+      ('erhverv-nyt',-97191,$q$UPDATE public.person SET visning_floruit='1755' WHERE id=-97191$q$),
+      ('foedsel',-97192,$q$UPDATE public.person SET visning_foedt='1700',visning_floruit='1755' WHERE id=-97192$q$)) x(navn,person,sql) LOOP
+    BEGIN
+      PERFORM pg_temp.tf_beslut(i,'godkendelse','tf-ny',pg_temp.tf_ark(i,ARRAY[r.navn]));
+      PERFORM pg_temp.tf_accept(i,r.navn);
+      EXECUTE r.sql;
+      q:=pg_temp.tf_faktum(i,r.navn,pg_temp.tf_payload(r.navn,NULL,true));
+      PERFORM pg_temp.ts_tjek('trinnet skriver trods et forældet »nævnt«-år: '||r.navn,
+        q->>'status'='skrevet' AND (SELECT visning_floruit IS NULL FROM public.person WHERE id=r.person),q::text);
+      RAISE EXCEPTION 'TF_RUL_TILBAGE';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM IS DISTINCT FROM 'TF_RUL_TILBAGE' THEN RAISE; END IF;
+    END;
+  END LOOP;
 END $$;
 -- Visningsflaget gælder kun et nyt faktum. En påstand udløser ingen visning i gældende schema, så et triggerindgreb simulerer det.
 CREATE FUNCTION pg_temp.tf_aendr_titel() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -6545,4 +6559,9 @@ ROLLBACK;
 -- ===== program (opgave 11a): opdigtede tillæg til importprogrammets egne prøver; COMMITter =====
 \if :g_program
 \ir import-kontrol/tillaeg-program-opsaet.sql
+\endif
+
+-- ===== l2 (skriveren til øvrige oplysninger) =====
+\if :g_l2
+\ir import-kontrol/tillaeg-l2-skriver.sql
 \endif
