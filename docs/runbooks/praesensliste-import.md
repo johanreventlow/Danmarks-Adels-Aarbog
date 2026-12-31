@@ -63,7 +63,7 @@ grøn prøve med samme plan, samme `liste.json` (byte for byte) og samme antal a
 
 | Kode | Hvad gør du |
 |---|---|
-| `LISTE_UDFALD_UKENDT` (exit 3) | Forbindelsen røg under en skrivning. Vent et minut, kør `status`, og kør så samme trin igen: det spørger basen først |
+| `LISTE_UDFALD_UKENDT` (exit 3) | Forbindelsen røg, eller du trykkede Ctrl-C, under eller lige efter en skrivning. Vent et minut, kør `status`, og kør så samme trin igen: det spørger basen først |
 | `LISTE_STADIG_I_GANG` | Den forrige kørsel arbejder stadig i basen. Vent |
 | `LISTE_SYNLIGHED` | Skriv fødsels- eller dødsdatoen for de nævnte id'er i Redaktionen, og kør `ark` igen. Tillægget må ikke selv ændre, hvem der kan ses |
 | `LISTE_PAKKE_AENDRET` | Svar, ark eller base er ændret siden prøven. Den nye pakke er nu prøvet; se tallene, og kør `udgiv` igen |

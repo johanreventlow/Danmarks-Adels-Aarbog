@@ -153,7 +153,7 @@ def test_liste_og_plan_hoerer_sammen(tmp_path, monkeypatch, ret, kode):
 
 def bar_liste(tmp_path: Path) -> li.Liste:
     x = li.Liste.__new__(li.Liste)
-    x.rod, x.nr, x.env, x.prod = tmp_path, 0, dict(os.environ), False
+    x.rod, x.nr, x.env, x.prod, x.skriver, x.skrivning = tmp_path, 0, dict(os.environ), False, True, None
     (tmp_path / "log").mkdir()
     return x
 
@@ -186,14 +186,35 @@ def test_et_stop_uden_kendt_kode_under_en_skrivning_er_ukendt(tmp_path, exit_kod
     assert e.value.ukendt is ukendt
 
 
-def test_tastaturet_under_en_skrivning_er_ukendt(tmp_path, monkeypatch):
+def afbryd(*_, **__):
+    raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize("skriver,hvornaar,exit_kode,siger", [(True, "under", 3, "LISTE_UDFALD_UKENDT"), (True, "efter", 3, "LISTE_UDFALD_UKENDT"), (False, "under", 1, "LISTE_AFBRUDT"),
+                                                              (False, "efter", 1, "LISTE_AFBRUDT")])
+def test_tastaturet(tmp_path, monkeypatch, capsys, skriver, hvornaar, exit_kode, siger):
+    """Ctrl-C under et program og lige efter det, mens scriptet arbejder videre."""
     x = bar_liste(tmp_path)
 
-    def afbryd(*_, **__):
-        raise KeyboardInterrupt
-    monkeypatch.setattr(subprocess, "run", afbryd)
+    def trin():
+        if hvornaar == "under":
+            monkeypatch.setattr(subprocess, "run", afbryd)
+        x.koer("skrivning", [sys.executable, "-c", ""], skriver=skriver)
+        afbryd()
+    x.status, x.forbind = trin, lambda: None
+    monkeypatch.setattr(li, "Liste", lambda *_: x)
+    assert li.main(["status", "--mappe", str(tmp_path), "--kopi", "x"]) == exit_kode
+    assert f"STOP {siger}" in capsys.readouterr().err
+
+
+def test_basen_der_ikke_svarer_efter_en_skrivning_er_ukendt(tmp_path):
+    x = bar_liste(tmp_path)
+
+    def basen():
+        raise li.Stop("LISTE_DELTRIN")
+    x.basen = basen
     with pytest.raises(li.Stop) as e:
-        x.koer("skrivning", ["x"], skriver=True)
+        x.slaa_op("forbered")
     assert e.value.ukendt
 
 

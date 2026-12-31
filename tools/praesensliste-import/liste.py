@@ -238,6 +238,8 @@ class Liste:
             m.mkdir(mode=0o700, exist_ok=True)
         self.env: dict = {}
         self.nr = 0
+        #: Den seneste skrivning, der er sat i gang. Fra da af siger en afbrydelse intet om, hvad basen har.
+        self.skrivning: "str | None" = None
 
     def fil(self, navn: str) -> Path:
         return self.rod / navn
@@ -262,12 +264,9 @@ class Liste:
 
     def koer(self, navn: str, argv: list, *, ind: "str | None" = None, skriver: bool = False, ok: tuple = (0,)) -> subprocess.CompletedProcess:
         """Et program i kæden. Alt, det skriver, går i en privat fil. `skriver`: kan det have ændret basen, så siger en tabt forbindelse intet om udfaldet."""
-        try:
-            r = subprocess.run([str(a) for a in argv], input=ind, capture_output=True, text=True, encoding="utf-8", errors="replace", env=self.env, cwd=REPO)
-        except KeyboardInterrupt:
-            if skriver:
-                raise self.ukendt(navn, None) from None
-            raise
+        if skriver:
+            self.skrivning = navn
+        r = subprocess.run([str(a) for a in argv], input=ind, capture_output=True, text=True, encoding="utf-8", errors="replace", env=self.env, cwd=REPO)
         sti = self.log(navn, r.stdout, r.stderr)
         if r.returncode in ok:
             return r
@@ -278,7 +277,7 @@ class Liste:
         raise Stop(fundet[0] if fundet else "LISTE_DELTRIN", f"{navn} stoppede: {forklar(fundet[0]) if fundet else 'uden en kendt kode'} (udskrift {sti})")
 
     def ukendt(self, navn: str, sti: "Path | None") -> Stop:
-        return Stop("LISTE_UDFALD_UKENDT", f"udfaldet af {navn} er ukendt: forbindelsen eller programmet blev afbrudt under en skrivning. Vent et minut, og kør status; "
+        return Stop("LISTE_UDFALD_UKENDT", f"udfaldet af {navn} er ukendt: forbindelsen eller programmet blev afbrudt under eller lige efter en skrivning. Vent et minut, og kør status; "
                     f"den siger, hvad basen selv har. Kør derefter samme trin igen{f' (udskrift {sti})' if sti else ''}", ukendt=True)
 
     def psql(self, navn: str, fil: Path, skriver: bool = False, **var) -> str:
@@ -437,8 +436,8 @@ class Liste:
             aut = self.autoriser(trin, m, preview)
             self.manifest(trin, m, preview, "--apply", "--authorization", json.dumps(aut), skriver=True)
             print(f"OK {trin}: skrevet")
-        self.nu = self.basen()
         if self.skriver:
+            self.slaa_op("forbered")
             krav(self.manglende() == [], "LISTE_DELTRIN", "basen har ikke alle fire manifester bagefter; kør status")
         self.slut("forbered", "alle fire er i basen; ingen læser kan se dem" if self.skriver else f"{mangler[0]} kan skrives")
 
@@ -452,7 +451,7 @@ class Liste:
 
     def autoriser(self, navn: str, m: Path, preview: str) -> dict:
         ud = self.rod / "log" / f"autorisation-{navn}.json"
-        self.r(f"autoriser-{navn}", AUTORISER, "--manifest", m, "--manifest-sha256", sha(m), "--preview-sha256", preview, "--forventet-maal", json.dumps(self.maal), "--ud", ud)
+        self.r(f"autoriser-{navn}", AUTORISER, "--manifest", m, "--manifest-sha256", sha(m), "--preview-sha256", preview, "--forventet-maal", json.dumps(self.maal), "--ud", ud, skriver=True)
         return laes(ud)
 
     def arkfiler(self) -> list:
@@ -615,6 +614,10 @@ class Liste:
         lige_foer()
         self.begynd(trin)
         self.tillaeg(trin, klar, *(("--fortryd",) if trin == "fortryd" else ()), skriver=True, ok=(0, 3))
+        self.slaa_op(trin)
+
+    def slaa_op(self, trin: str) -> None:
+        """Basens eget svar efter en skrivning. Kan den ikke spørges, er udfaldet ukendt."""
         try:
             self.nu = self.basen()
         except Stop:
@@ -706,6 +709,10 @@ def main(argv: "list | None" = None) -> int:
         print(f"STOP {fejl.kode}: {fejl.besked}", file=sys.stderr)
         return 3 if fejl.ukendt else 1
     except KeyboardInterrupt:
+        if x is not None and x.skrivning:
+            fejl = x.ukendt(x.skrivning, None)
+            print(f"STOP {fejl.kode}: {fejl.besked}", file=sys.stderr)
+            return 3
         print("STOP LISTE_AFBRUDT: afbrudt fra tastaturet, mens der ikke blev skrevet; kør status, hvis du er i tvivl", file=sys.stderr)
         return 1
     except Exception as fejl:  # noqa: BLE001 — teksten kan rumme et navn; kun typen og stedet vises

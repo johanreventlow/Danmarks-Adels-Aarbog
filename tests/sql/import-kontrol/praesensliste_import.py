@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -94,6 +95,30 @@ def besvar(mappe: Path, **andet) -> None:
     (mappe / "kernesvar.json").write_text(json.dumps(svar | {"hvem": "CL", "svar": {k: "nej" if k in otto else "ja" for k in svar["svar"]}, "begrundelser": {otto[0]: "Han har allerede en titel."}} | andet))
 
 
+def ctrl_c(trin: str, nr: int = 1) -> str:
+    """Et rigtigt SIGINT til scriptet selv, lige efter at den nr'te skrivning er lykkedes; det næste, det gør, er at spørge basen eller begynde på det næste manifest."""
+    koer, skrevet = li.Liste.koer, []
+
+    def spion(self, navn, argv, **valg):
+        r = koer(self, navn, argv, **valg)
+        if valg.get("skriver") and not navn.startswith("autoriser"):
+            skrevet.append(navn)
+            if len(skrevet) == nr:
+                os.kill(os.getpid(), signal.SIGINT)
+                time.sleep(1)
+        return r
+    ud = io.StringIO()
+    li.Liste.koer = spion
+    try:
+        with contextlib.redirect_stdout(ud), contextlib.redirect_stderr(ud):
+            kode = li.main([trin, "--mappe", str(fil("")), "--kopi", KOPI, "--skriv"])
+    finally:
+        li.Liste.koer = koer
+    tekst = tjek_udskrift(ud.getvalue())
+    kraev(kode == 3 and "STOP LISTE_UDFALD_UKENDT" in tekst and len(skrevet) == nr, f"Ctrl-C efter {trin}: exit {kode}: {tekst}")
+    return tekst
+
+
 def proev_base() -> None:
     kald("status", base="postgres", kode=1, siger="KAEDE_LOKAL_KOPI_AFVIST")
     kald("status", base=f"{PRAEFIKS}_findes_ikke", kode=1, siger="STOP")
@@ -153,11 +178,13 @@ def forbered_afbrudt() -> None:
         ud = kald("forbered", "--skriv", miljoe=m, kode=3, siger="LISTE_UDFALD_UKENDT")
     kraev("OK kilde: skrevet" in ud and "OK klausul: skrevet" not in ud and "intet er skrevet" not in ud, ud)
     kraev("manifester i basen: 2 af 4" in kald("status"), "status ser ikke de to manifester")
+    ud = ctrl_c("forbered")              # mellem to manifester: persona er skrevet, forslag er ikke begyndt
+    kraev("manifester i basen: 3 af 4" in kald("status"), "status ser ikke de tre manifester")
     kald("ark", kode=1, siger="LISTE_RAEKKEFOELGE")
     ud = kald("forbered", "--skriv", siger="OK forbered")
-    kraev("OK persona: skrevet" in ud and "klausul" not in ud, f"et skrevet manifest er skrevet igen: {ud}")
+    kraev("OK forslag: skrevet" in ud and "klausul" not in ud and "persona" not in ud, f"et skrevet manifest er skrevet igen: {ud}")
     uroert("forbered igen", lambda: kald("forbered", "--skriv", siger="alle fire er allerede i basen"))
-    print("  forbered: forbindelsen røg efter manifest 2, og resten blev skrevet bagefter")
+    print("  forbered: forbindelsen røg efter manifest 2, Ctrl-C efter manifest 3, og resten blev skrevet bagefter")
 
 
 def kopien() -> dict:
@@ -182,7 +209,11 @@ def kopien() -> dict:
     uroert("en anden nøgle", lambda: kald("kilde", "--skriv", kode=1, siger="LISTE_KILDE_UDEN_NOEGLE"))
     fil("liste.json").write_text(gemt)
     print("  kilde: svaret forsvandt, og kørt igen blev den genbrugt")
-    skrivende("opret", "OK opret")
+    uroert("opret uden flag", lambda: kald("opret", siger="Rullet tilbage"))
+    ctrl_c("opret")
+    kraev("»" in kald("status"), "importen er ikke gemt")
+    uroert("opret igen", lambda: kald("opret", "--skriv", siger="OK opret"))
+    print("  opret: Ctrl-C lige efter skrivningen er ukendt; kørt igen ændrede det intet")
     laest = ee.laes_alle()
     forbered_afbrudt()
     kraev(ee.laes_alle() == laest, "en læser kan se noget, før tillægget er udgivet")
@@ -260,7 +291,8 @@ def udgivelse(mappe: Path) -> None:
         midt = aftryk()
         kald("fortryd", "--skriv", miljoe=m, kode=1, siger="TILLAEG_FORBINDELSE_AFBRUDT")
         kraev(forskel(midt, aftryk()) == [], "den afbrudte fortrydelse har skrevet")
-    kald("fortryd", "--skriv", siger="OK fortryd")
+    ctrl_c("fortryd")
+    kraev("»fortrudt«" in kald("status"), "status efter Ctrl-C i fortryd")
     uroert("fortryd igen", lambda: kald("fortryd", "--skriv", siger="allerede fortrudt"))
     for trin in ("efter", "ark", "proev"):
         kald(trin, kode=1, siger="»fortrudt«")
