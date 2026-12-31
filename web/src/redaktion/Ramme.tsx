@@ -79,9 +79,9 @@ export function Ramme({ adresse, rolle, bruger, dryRun, dryRunLaast, onDryRun, o
   return (
     <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column', background: T.surfaceGround, fontFamily: T.sans, color: T.ink, overflow: 'hidden' }}>
       <PanelGraense navn="Topbjælken" tegn={() => (
-        <header style={{ flex: 'none', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 14px', padding: smal ? '8px 14px' : '10px 22px', background: T.surfaceRaised, borderBottom: `1px solid ${T.line}`, zIndex: 30 }}>
+        <header style={{ flex: 'none', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: smal ? '6px 9px' : '6px 14px', padding: smal ? '8px 12px' : '10px 22px', background: T.surfaceRaised, borderBottom: `1px solid ${T.line}`, zIndex: 30 }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, fontFamily: T.serif, fontSize: 20, fontWeight: 600 }}>
-            <img src="/daf-logo.png" alt="Dansk Adels Forening" style={{ width: smal ? 28 : 36, height: smal ? 28 : 36, objectFit: 'contain' }} />Redaktionen
+            {!smal && <img src="/daf-logo.png" alt="Dansk Adels Forening" style={{ width: 36, height: 36, objectFit: 'contain' }} />}Redaktionen
           </span>
           {!smal && (
             <PanelGraense navn="Menuen" tegn={() => (
@@ -91,8 +91,7 @@ export function Ramme({ adresse, rolle, bruger, dryRun, dryRunLaast, onDryRun, o
               </nav>
             )} />
           )}
-          <span style={{ flex: 1 }} />
-          {!smal && adresse.entity !== 'soeg' && <Soegefelt />}
+          <span style={{ marginLeft: 'auto' }}>{!smal && adresse.entity !== 'soeg' && <Soegefelt />}</span>
           <Link href="/" style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, whiteSpace: 'nowrap' }}>Til Aarbogen</Link>
           {/* Navnet er det samme i begge tilstande; tilstanden står i aria-pressed. Til: båndets gule og fyldt prik; fra: tom ring. */}
           <button type="button" aria-pressed={dryRun} disabled={dryRunLaast} title={dryRunLaast ? 'Vent, til billedet er lagt op' : undefined} onClick={() => onDryRun(!dryRun)} style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', font: 'inherit', background: dryRun ? '#f6e6bd' : 'transparent', border: `1px solid ${dryRun ? '#e0c98a' : T.lineStrong}`, borderRadius: 8, padding: '5px 11px' }}>
@@ -100,10 +99,10 @@ export function Ramme({ adresse, rolle, bruger, dryRun, dryRunLaast, onDryRun, o
             <span style={{ fontSize: 12.5, fontWeight: dryRun ? 600 : 400, color: dryRun ? T.ink : T.inkMuted }}>Øvetilstand</span>
           </button>
           <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ lineHeight: 1.2 }}>
+            {(!smal || !redaktoer) && <span style={{ lineHeight: 1.2 }}>
               {!smal && <span title={bruger} style={{ display: 'block', fontSize: 12.5, fontWeight: 600, maxWidth: 150, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{bruger}</span>}
-              {(!smal || !redaktoer) && <span style={{ fontSize: 11.5, color: T.inkMuted }}>{redaktoer ? 'redaktion · skriver direkte' : `${rolle} · forslag (behandles ikke endnu)`}</span>}
-            </span>
+              <span style={{ fontSize: 11.5, color: T.inkMuted }}>{redaktoer ? 'redaktion · skriver direkte' : `${rolle} · forslag (behandles ikke endnu)`}</span>
+            </span>}
             <button type="button" onClick={onLogout} style={{ ...knap, background: 'transparent', padding: 0, fontSize: 13, fontWeight: 600, color: T.bordeaux }}>Log ud</button>
           </span>
         </header>

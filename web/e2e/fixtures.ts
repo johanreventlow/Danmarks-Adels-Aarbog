@@ -338,7 +338,7 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
     public_person_facts: (b) => offentligeFakta(mock.tabeller, (b.p_person_ids as number[]).map(Number)),
     public_person_bio_source_versions_v2: (b) => mock.biografier.filter((r) => (b.p_person_ids as number[]).map(Number).includes(Number(r.person_id))),
     red_person_grid_udsnit: (b) => mock.ark.filter((r) => String(r.person_id) === String(b.p_person_id)),
-    red_overview_mentions: () => [], red_person_purge_udbakke: () => [], red_person_narrative_records: () => [],
+    red_overview_mentions: () => [], red_person_purge_udbakke: () => [], red_source_persona_queue: () => [], red_person_narrative_records: () => [],
     red_media_interne_felter: () => [
       { id: '-51', original_filnavn: 'eksempelportraet.png', sha256: null },
       { id: '900051', original_filnavn: 'eksempelmaleri.png', sha256: null },
@@ -549,4 +549,33 @@ export async function medPersonside(page: Page, mock: RedMock): Promise<void> {
       sammeSom: t.relation.filter((r) => r.rolle === 'samme_som') as { subjekt_id: number; objekt_id: number }[],
     })) });
   });
+}
+
+// ---- Ret en dødsdato på den samlede side, og fortryd ----
+const NY_PAASTAND = 900500;
+const samletSaet = (id: number, over: Partial<HistorikSaet>): HistorikSaet => ({
+  id, tidspunkt: '2026-01-02T10:00:00Z', aktoer: 'Eksempelredaktør', operation: 'fortryd', handling: null, reverteret_af: null, reverterer_id: null,
+  antal_poster: 1, poster: [{ type: 'person', id: SAMLET.ny, navn: 'Eksempel Holger' }], linjer: [], antal_linjer: 0, tekstpublicering: [], ...over,
+});
+
+// Som databasen: en ny påstand med sin kilde bliver den valgte, og leveårene følger med. Fortrydelsen sætter det hele tilbage.
+export function tilladRetOgFortryd(mock: RedMock): void {
+  mock.tillad.red_edit_oplysning = (b) => {
+    const foer = { ...mock.tabeller };
+    const t = mock.tabeller;
+    t.assertion = [...t.assertion, { id: NY_PAASTAND, target_type: 'fact', target_id: SAMLET.doedFakta, vaerdi_tekst: b.p_vaerdi, date_raw: b.p_date_raw,
+      date_min: b.p_date_min, date_max: b.p_date_max, date_qualifier: null, uforanderlig: false }];
+    t.citation = [...t.citation, { assertion_id: NY_PAASTAND, source_id: SAMLET.kildeNy, side: null, side_trykt: b.p_side_trykt, citat_tekst: null, citat_dato: null,
+      kvalitet: 'sekundær', source: { titel: 'Eksempel-aarbogen', udgave: 'DAA Eksempel 1950', slags: 'DAA-udgave' } }];
+    t.conclusion = t.conclusion.map((k) => (k.target_type === 'fact' && k.target_id === SAMLET.doedFakta ? { ...k, valgt_assertion_id: NY_PAASTAND } : k));
+    t.person = t.person.map((p) => (p.id === SAMLET.ny ? { ...p, visning_doed: String(b.p_vaerdi) } : p));
+    mock.tillad.red_fortryd_change_set = () => {
+      mock.tabeller = foer;
+      return { body: { reversal_change_set: 900599, divergenser: 0 }, saet: samletSaet(900599, { reverterer_id: 900501 }) };
+    };
+    return { body: { ny_assertion_id: NY_PAASTAND, citation_id: 900700 }, saet: samletSaet(900501, {
+      operation: 'red_edit_oplysning', handling: 'red_edit_oplysning', antal_linjer: 1,
+      linjer: [{ slags: 'oplysning', op: 'UPDATE', om: 'død', modpart: null, felt: 'død', foer: '1780', efter: '1782' }],
+    }) };
+  };
 }
