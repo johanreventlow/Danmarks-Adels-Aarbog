@@ -333,26 +333,38 @@ export async function fetchBarnFamilie(personId: string): Promise<BarnFamilie | 
   return { familyId, foraeldre, sourceId: ext?.source_id ?? null, udgave: ext?.source?.udgave ?? ext?.source?.titel ?? null };
 }
 
-export type ForaeldreKonflikt = { personId: number; factId: number; antalFamilier: number; antalPaastande: number; status: string | null; navn: string | null };
+export type ForaeldreKonflikt = { personId: number; factId: number; antalFamilier: number; antalPaastande: number; status: string | null; navn: string | null;
+  ukendt: boolean }; // markeret »forældre ukendt«, og markeringen er afklaret
+export const manglerAfgoerelse = (k: ForaeldreKonflikt): boolean => k.status !== 'afklaret' && !k.ukendt;
 
-// Antal til menuens arbejdskø-tal (#552): kun en optælling (head), ingen rækker eller navne.
+// Antal til menuens arbejdskø-tal (#552), efter samme regel som listen.
 export async function fetchForaeldreKonfliktAntal(): Promise<number> {
-  const { count, error } = await supabase.from('red_foraeldre_konflikt').select('person_id', { count: 'exact', head: true });
-  if (error) throw error;
-  return count ?? 0;
+  return (await fetchForaeldreKonflikter({ medNavne: false })).filter(manglerAfgoerelse).length;
 }
 
-export async function fetchForaeldreKonflikter(): Promise<ForaeldreKonflikt[]> {
+export async function fetchForaeldreKonflikter({ medNavne = true }: { medNavne?: boolean } = {}): Promise<ForaeldreKonflikt[]> {
   // Kast fejl frem for tavst [] (review 30): dette er discovery-fladen — en brudt view/RLS må
   // IKKE maskeres som "ingen konflikter".
-  const rows = await getAll<{ person_id: number; fact_id: number; antal_familier: number; antal_paastande: number; status: string | null }>(
-    () => supabase.from('red_foraeldre_konflikt').select('person_id,fact_id,antal_familier,antal_paastande,status').order('fact_id') as never);
-  if (!rows.length) return [];
-  const persons = await getAll<{ id: number; visning_navn: string | null }>(
-    () => supabase.from('person').select('id,visning_navn').in('id', rows.map((r) => r.person_id)).order('id') as never);
+  const [rows, ukendte] = await Promise.all([
+    getAll<{ person_id: number; fact_id: number; antal_familier: number; antal_paastande: number; status: string | null }>(
+      () => supabase.from('red_foraeldre_konflikt').select('person_id,fact_id,antal_familier,antal_paastande,status').order('fact_id') as never),
+    fetchForaeldreUkendtPersoner(),
+  ]);
+  const persons = medNavne ? await fetchInChunks<{ id: number; visning_navn: string | null }, number>([...new Set(rows.map((r) => r.person_id))],
+    (ids) => supabase.from('person').select('id,visning_navn').in('id', ids)) : [];
   const navnById = new Map(persons.map((p) => [p.id, p.visning_navn]));
   return rows.map((r) => ({ personId: r.person_id, factId: r.fact_id, antalFamilier: r.antal_familier,
-    antalPaastande: r.antal_paastande, status: r.status, navn: navnById.get(r.person_id) ?? null }));
+    antalPaastande: r.antal_paastande, status: r.status, navn: navnById.get(r.person_id) ?? null, ukendt: ukendte.has(r.person_id) }));
+}
+
+// Samme regel som buildParentsUnknown (@daa/core): markeringen tæller kun med en afklaret konklusion, der har en valgt påstand.
+async function fetchForaeldreUkendtPersoner(): Promise<Set<number>> {
+  const facts = await getAll<{ id: number; subjekt_id: number }>(() =>
+    supabase.from('fact').select('id,subjekt_id').eq('subjekt_type', 'person').eq('faktatype', 'forældre_ukendt').order('id'));
+  const valgte = await fetchInChunks<{ target_id: number; valgt_assertion_id: number | null }, number>(facts.map((f) => f.id), (ids) =>
+    supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret').in('target_id', ids));
+  const afklaret = new Set(valgte.filter((c) => c.valgt_assertion_id != null).map((c) => c.target_id));
+  return new Set(facts.filter((f) => afklaret.has(f.id)).map((f) => f.subjekt_id));
 }
 
 // --- Narrativ-læsning: ALLE udgaver pr. person (source-join til byline + ordning) ---

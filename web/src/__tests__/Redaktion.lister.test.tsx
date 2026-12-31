@@ -7,7 +7,8 @@ import type { RedSession } from '../data/auth';
 const mocks = vi.hoisted(() => ({
   currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchEntityRecords: vi.fn(), fetchLineages: vi.fn(),
   fetchForaeldreKonfliktAntal: vi.fn(), loadModel: vi.fn(), fetchPersonEvidence: vi.fn(), submitChange: vi.fn(), hentHistorik: vi.fn(),
-  fetchPersonKvalitetsark: vi.fn(), hentKolonner: vi.fn(),
+  fetchPersonKvalitetsark: vi.fn(), hentKolonner: vi.fn(), fetchForaeldreKonflikter: vi.fn(), fetchMediaBibliotek: vi.fn(),
+  queue: vi.fn(), steder: vi.fn(),
 }));
 const tom = vi.hoisted(() => () => Promise.resolve([]));
 vi.mock('../data/personPurge', async (i) => ({ ...(await i<typeof import('../data/personPurge')>()), fetchPurgeUdbakke: tom }));
@@ -16,10 +17,15 @@ vi.mock('../data/redaktionRead', async (i) => ({
   ...(await i<typeof import('../data/redaktionRead')>()),
   fetchRedaktionPersoner: mocks.fetchRedaktionPersoner, fetchSources: mocks.fetchSources, fetchEntityRecords: mocks.fetchEntityRecords,
   fetchLineages: mocks.fetchLineages, fetchForaeldreKonfliktAntal: mocks.fetchForaeldreKonfliktAntal, fetchPersonEvidence: mocks.fetchPersonEvidence,
+  fetchForaeldreKonflikter: mocks.fetchForaeldreKonflikter, fetchMediaBibliotek: mocks.fetchMediaBibliotek,
   fetchHaendelserForPerson: tom, fetchStoriesForPerson: tom, fetchNarrativer: tom, fetchPersonRelationer: tom, fetchSammeSomLinks: tom,
   fetchSammeSomPar: tom, fetchRedPersonMedia: tom, fetchRedObjectMedia: tom, fetchPersonFamilie: () => Promise.resolve({ somPartner: [], somBarn: [] }),
   fetchForaeldreUkendtMarkering: () => Promise.resolve(null), fetchForaeldreSlot: () => Promise.resolve(null), fetchBarnFamilie: () => Promise.resolve(null),
 }));
+vi.mock('../data/sourcePersona', async (i) => ({ ...(await i<typeof import('../data/sourcePersona')>()), fetchSourcePersonaQueue: mocks.queue }));
+vi.mock('../data/kortredaktoer', async (i) => ({ ...(await i<typeof import('../data/kortredaktoer')>()), hentKortredaktoerListe: mocks.steder,
+  hentStedBrug: () => new Promise(() => {}), hentStedRegister: tom, hentStedTyper: tom }));
+vi.mock('../components/kortredaktoer/PlaceringsKort', () => ({ PlaceringsKort: () => null }));
 vi.mock('../data/historik', async (i) => ({ ...(await i<typeof import('../data/historik')>()), hentHistorik: mocks.hentHistorik }));
 vi.mock('../data/redaktionLister', async (i) => ({ ...(await i<typeof import('../data/redaktionLister')>()), hentKolonner: mocks.hentKolonner }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
@@ -33,6 +39,9 @@ const session = (role: string): RedSession => ({ email: 'red@example.dk', role, 
 const pers = (id: string, navn: string, ret = {}) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false, ...ret });
 const PERSONER = [pers('-1', 'Anna Reventlow', { aar: '1701–1760' }), pers('-2', 'Bent Eksempel', { privat: true }), pers('-3', 'Carl Eksempel', { aar: '1701–1790', privat: true })];
 const GODSER = [{ id: '-11', label: 'Eksempelgaard', sub: 'gods', sted: 'Prøvesogn', udenSted: false }, { id: '-12', label: 'Prøveborg', sub: 'gods', sted: null, udenSted: true }];
+const konflikt = (personId: number, ret = {}) => ({ personId, factId: personId, antalFamilier: 2, antalPaastande: 2, status: 'omstridt', navn: `Person nr. ${-personId}`, ukendt: false, ...ret });
+const sted = (id: string, navn: string, lat: number | null = null) => ({ id, navn, type: 'by', parent_id: null, lat, lon: lat, koord_kilde: null, koord_sikkerhed: null,
+  wikidata_qid: null, fakta: 0, godser: 0, godssted_for: [], laast_7b: false });
 const sti = () => window.location.pathname + window.location.search;
 const raekker = () => screen.queryAllByRole('link').map((a) => a.getAttribute('href') ?? '').filter((h) => /^\/redaktion\/(person|estate)\/-/.test(h)).map((h) => h.split('/')[3].split('?')[0]);
 const aabn = async (adresse: string, overskrift: RegExp | string) => {
@@ -56,6 +65,10 @@ beforeEach(() => {
   mocks.loadModel.mockResolvedValue(null);
   mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
   mocks.fetchPersonKvalitetsark.mockResolvedValue([]);
+  mocks.fetchForaeldreKonflikter.mockResolvedValue([konflikt(-1), konflikt(-2, { status: 'afklaret' }), konflikt(-3, { ukendt: true })]);
+  mocks.fetchMediaBibliotek.mockResolvedValue([]);
+  mocks.queue.mockResolvedValue([]);
+  mocks.steder.mockResolvedValue({ steder: [sted('5', 'Prøveby', 55), sted('6', 'Eksempelby')], godser: [] });
   mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true });
   mocks.hentKolonner.mockResolvedValue(new Map([['-11', '2 ejere']]));
 });
@@ -178,7 +191,7 @@ describe('kolonner og mærker', () => {
   test('bifejl_viser_listen', async () => {
     mocks.hentKolonner.mockRejectedValue(new Error('opdigtet'));
     await aabn('/redaktion/estate', 'Godser · 2');
-    expect(await screen.findByText(/en kolonne mangler/)).toBeTruthy();
+    expect(await screen.findByText(/en kolonne eller et mærke mangler/)).toBeTruthy();
     expect(raekker()).toEqual(['-11', '-12']);
   });
   test('et gods kan have fået sted på en anden side: listen hentes igen, når den åbnes efter en skrivning', async () => {
@@ -248,6 +261,70 @@ describe('fra post til post', () => {
     act(() => navigate('/redaktion/person/-2/samlet'));
     naeste();
     expect(sti()).toBe('/redaktion/person/-3/samlet?filter=privat');
+  });
+});
+
+describe('arbejdskøerne', () => {
+  const vis = (adresse: string) => { window.history.pushState(null, '', adresse); render(<Redaktion />); };
+
+  test('mangler_og_alle: konflikter, der mangler afgørelse, er standard', async () => {
+    vis('/redaktion/foraeldre-konflikter');
+    expect(await screen.findByText('Person nr. 1')).toBeTruthy();
+    expect(screen.queryByText('Person nr. 2')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Alle (3)' }));
+    expect(sti()).toBe('/redaktion/foraeldre-konflikter?filter=alle');
+    expect(screen.getByText('Person nr. 2')).toBeTruthy();
+  });
+  test('maerke_foraeldre_ikke_afgjort', async () => {
+    await aabn('/redaktion/person?filter=foraeldre-ikke-afgjort', 'Personer · 1 af 3');
+    expect(raekker()).toEqual(['-1']);
+  });
+  test('bifejl_filter_ikke_tomt', async () => {
+    mocks.fetchForaeldreKonflikter.mockRejectedValueOnce(new Error('opdigtet'));
+    window.history.pushState(null, '', '/redaktion/person?filter=foraeldre-ikke-afgjort');
+    render(<Redaktion />);
+    expect(await screen.findByText(/Kunne ikke hentes\./)).toBeTruthy();
+    expect(screen.queryByText('Ingen træffere')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+    expect(await screen.findByRole('heading', { name: 'Personer · 1 af 3' })).toBeTruthy();
+  });
+  test('tal_falder_efter_afgoerelse, og menuskift henter det ikke igen', async () => {
+    mocks.fetchForaeldreKonfliktAntal.mockResolvedValueOnce(7).mockResolvedValue(6);
+    vis('/redaktion/person/-1');
+    expect(await screen.findByLabelText('7 venter')).toBeTruthy();
+    act(() => navigate('/redaktion/estate'));
+    await screen.findByRole('heading', { name: 'Godser · 2' });
+    expect(mocks.fetchForaeldreKonfliktAntal).toHaveBeenCalledTimes(1);
+    act(() => navigate('/redaktion/person/-1'));
+    fireEvent.click(await screen.findByText('Markér'));
+    expect(await screen.findByLabelText('6 venter')).toBeTruthy();
+  });
+  test('media_filter_fra_adressen', async () => {
+    vis('/redaktion/media?filter=papirkurv');
+    fireEvent.click(await screen.findByRole('button', { name: /^Løse/ }));
+    expect(sti()).toBe('/redaktion/media?filter=loese');
+    fireEvent.click(screen.getByRole('button', { name: /^Alle/ }));
+    expect(sti()).toBe('/redaktion/media');
+  });
+  test('kildepersona_filter_fra_adressen', async () => {
+    vis('/redaktion/kildepersonaer?filter=unresolved');
+    await waitFor(() => expect(mocks.queue).toHaveBeenLastCalledWith('unresolved', null, null, null));
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'accepted' } });
+    expect(sti()).toBe('/redaktion/kildepersonaer?filter=accepted');
+    await waitFor(() => expect(mocks.queue).toHaveBeenLastCalledWith('accepted', null, null, null));
+  });
+  test('sted_fra_adressen', async () => {
+    vis('/redaktion/steder/5');
+    expect(await screen.findByRole('heading', { name: /Prøveby/ })).toBeTruthy();
+  });
+  test('ukendt_sted_siges', async () => {
+    vis('/redaktion/steder/900999');
+    expect(await screen.findByText('Stedet står ikke i arbejdslisten.')).toBeTruthy();
+  });
+  test('sted_soegning_viser_alle: også et sted, der har et punkt', async () => {
+    vis('/redaktion/steder?q=Prøveby');
+    expect(await screen.findByText('Prøveby')).toBeTruthy();
+    expect(screen.queryByText('Eksempelby')).toBeNull();
   });
 });
 

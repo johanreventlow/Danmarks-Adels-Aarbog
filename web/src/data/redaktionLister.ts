@@ -15,9 +15,9 @@ const kildeNavn = (kilder: SourceRow[], id: number) => { const s = kilder.find((
 export const bogPladser = (kilder: SourceRow[], numre: Record<string, BogNr[]> = {}, linjer: Record<string, string[]> = {}) => (id: string): string =>
   numre[id]?.map((n) => `${kildeNavn(kilder, Number(n.sourceId))} · ${n.linje} · nr. ${n.nrLabel ?? n.nr}`).join('; ') || (linjer[id] ?? []).join(', ');
 
-export const personRaekker = (personer: readonly RedPerson[], bogPlads: (id: string) => string = () => ''): ListeRaekke[] => personer.map((p) => ({
+export const personRaekker = (personer: readonly RedPerson[], bogPlads: (id: string) => string = () => '', foraeldreMangler?: ReadonlySet<string>): ListeRaekke[] => personer.map((p) => ({
   id: p.id, navn: p.navn, noegle: p.aar || '—', sted: bogPlads(p.id),
-  maerker: [...(p.staged ? ['ikke-publiceret'] : []), ...(p.levende ? ['levende'] : []), ...(p.privat ? ['privat'] : [])],
+  maerker: [...(foraeldreMangler?.has(p.id) ? ['foraeldre-ikke-afgjort'] : []), ...(p.staged ? ['ikke-publiceret'] : []), ...(p.levende ? ['levende'] : []), ...(p.privat ? ['privat'] : [])],
   soegetekst: [p.navn], aar: (p.aar.match(/\d{3,4}/g) ?? []).map(Number),
 }));
 
