@@ -60,7 +60,7 @@ v AS (SELECT f.persona_key AS foraelder, c.id AS vielse_id, c.interpretation_key
 vs AS (SELECT v.*, sp.persona_key AS spouse_key, (si.decision_status = 'accepted') AS spouse_bundet,
               coalesce((si.decision_status = 'accepted') AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i)
                  AND w.tabel = 'person' AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', si.canonical_person_id))
-                 AND NOT public.person_offentlig(si.canonical_person_id), false) AS spouse_fremmed
+                 AND NOT private.person_grundregel(si.canonical_person_id), false) AS spouse_fremmed
          FROM v LEFT JOIN private.source_persona sp ON sp.id = v.spouse_id
          LEFT JOIN private.source_persona_identity si ON si.source_persona_id = v.spouse_id AND si.decision_status = 'accepted'
         WHERE v.ordinal IS NOT NULL),

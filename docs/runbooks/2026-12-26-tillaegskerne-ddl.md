@@ -236,7 +236,8 @@ generalprøven afbrudt, kan hjælpebasen `<kopi>_frisk` også ligge der; så st�
 
 **`MAAL reimport_event_tjek` og `MAAL creation_import_disposition_tjek`** i `--foer` er tiden, det tager at læse de to tabeller med de nye regler. Så længe er de helt
 låst, når blokken lægges på, og grænsen er 1 sekund. Over 500 ms skriver scriptet `BEMÆRK TILLAEG_LANG_LAESNING`: læg så ikke blokken på, før du har talt med den,
-der byggede den, for den bliver sandsynligvis afbrudt (57014).
+der byggede den, for den bliver sandsynligvis afbrudt (57014). Prods server er ujævn (31/12: 12 til 2.679 ms for samme læsning), så kør først `--foer` igen: er begge tal
+under 100 ms, så læg blokken på straks efter.
 
 ### Første generalprøve på en rigtig kopi: de øvrige afvigelser
 
@@ -348,15 +349,15 @@ profil til et tillæg, før I er sikre på, at blokken skal blive.** Den nægter
 
 ## 6. Når udgangspunktet skifter
 
-Blokken er bygget mod det SQL, der var i prod, da den blev skrevet. Hver gang en anden databaseændring kommer i prod først (993 og 990 er i prod og taget med; 991 er på vej), skal
+Blokken er bygget mod det SQL, der var i prod, da den blev skrevet. Hver gang en anden databaseændring kommer i prod først (993, 990 og 991 er i prod og taget med), skal
 udgangspunktet flyttes. Ellers stopper `--foer` med `TK_FOER_AFVIGER` eller `TK_FOER_TILSTAND`, eller tilbagerulningen ville sætte forældede funktioner ind. Prøver og scripts skal ikke
 skrives om. Gør det på PR'ens gren, i denne rækkefølge:
 
 1. **Flet main ind** (`git merge origin/main`). Blokken `tillaeg-kerne` og dens verify-enhed skal stadig stå **sidst** i `db-migrations.sql` og `db-verify.sql`.
-2. **Løs funktioner, begge har ændret, i hånden**, både i `schema.sql` og i blokken; de to skal være ens. Kendt: `private.check_import_regel` ændres af både 991 og denne
+2. **Løs funktioner, begge har ændret, i hånden**, både i `schema.sql` og i blokken; de to skal være ens. Eksempel: `private.check_import_regel` blev ændret af både 991 og denne
    blok. Tag begge regler med, og prøv dem begge. Funktioner, som en anden blok har ændret, og som denne også erstatter, skal bygge på den **nye** krop.
 3. **Ret `tools/tillaeg-kerne-ddl/udgangspunkt.sh`:** `PROD_SQL` til main-commit'et med det SQL, der nu er i prod (hele id'et på én linje; CI henter det), en ny linje
-   **øverst** i `TIDLIGERE` for hver ny blok (glemmes den, stopper `synk.py` og opgraderingstestens trin 0), og `BOG_COMMIT`, hvis bøgerne er ført ind med et nyere commit. Ret kun `FORGAENGERE`, hvis denne blok bruger noget fra den nye.
+   **øverst** i `TIDLIGERE` for hver ny blok (glemmes den, stopper `synk.py` og opgraderingstestens trin 0), og `BOG_COMMIT`, hvis bøgerne er ført ind med et nyere commit, eller den nye blok har erstattet en af importens funktioner. Ret kun `FORGAENGERE`, hvis denne blok bruger noget fra den nye.
 4. **Kør `python3 tools/tillaeg-kerne-ddl/synk.py`.** Den henter de gamle funktioner fra `PROD_SQL`, skriver dem i før-kontrollen og tilbagerulningen og retter summerne i
    `koer-blok.zsh`. Kør den også, hver gang blokken, verify-enheden eller en af hjælpefilerne ændres. `synk.py --tjek` ændrer intet og siger, om noget mangler.
    Stopper den, er intet skrevet, undtagen ved »summer i db-verify.sql«, hvor resten er skrevet. Tre af stoppene skal et menneske tage stilling til:
@@ -403,9 +404,11 @@ skrives om. Gør det på PR'ens gren, i denne rækkefølge:
    altid har de rigtige grænser.
 8. Commit, og få projektejerens ja til det **nye** commit.
 
-**Særligt for 991**, som ændrer, hvem en gæst må se: en person, der er død for nylig, er ikke nulevende, men er skjult. Tillæggets regnskab over, hvad gæsten skal kunne se
-flere af, må ikke tælle hende med. Prøv `tillaeg_taelling.sql`, `forventet_vaekst` (`tillaeg_pakke.py`) og `red_tillaeg_afslut` med sådan en opdigtet person:
-udgivelsen skal lykkes, og gæsten må intet nyt se om hende. Er regnskabet forkert, stopper udgivelsen med `TILLAEG_VAEKST`.
+**Om 991** (en nyligt død er skjult i ti år): hun er ikke nulevende, men gæsten ser hende ikke. En udgivelse med hende lykkes, og gæsten ser intet nyt om hende.
+Et tillæg må ikke selv ændre, hvem der kan ses. Det kan ellers ske på to måder: listen giver det manglende dødsår for en skjult afdød, så personen bliver synlig, eller den
+giver en fødselsdato efter 110-års-grænsen til en synlig afdød uden datoer, så personen skjules. Programmet sammenligner personerne én for én, stopper med `TILLAEG_VAEKST`,
+nævner deres numre og skriver intet. Skriv datoen i Redaktionen først, og lav arket igen. Prøves af `nyligt_doed` i `tests/sql/test-tillaeg-program.sh` og i
+`tests/testthat/test-apply-tillaeg.R`.
 
 ## 7. Når et tillæg skal udgives
 
@@ -428,7 +431,7 @@ Uden den læser databasen alle vielser igennem ved hvert tjek, og udgivelsen kan
 | `TILLAEG_LAAS_OPTAGET` | Nogen bruger de samme rækker. Programmet har selv prøvet tre gange. Intet er skrevet. Teksten efter koden siger hvilken lås; `P7` er ændringsloggen | Luk Redaktionen. Se i `pg_stat_activity`, om en sikkerhedskopi eller databasens egen oprydning (autovacuum) kører, og vent, til den er færdig. Kør **samme** pakke igen |
 | `TILLAEG_GRUNDLAG_AENDRET` | Noget om personerne er ændret, siden arket blev lavet. Intet er skrevet | Lav et nyt ark, få det godkendt, og udgiv det |
 | `TILLAEG_VISNING_AENDRET` | En persons gemte navn eller leveår ville ændre sig på en måde, arket ikke viste. Teksten siger hvilken person og hvilket felt. Intet er skrevet | Er personens gemte visning gammel, så se `TILLAEG_GP_VISNING` i afsnit 5. Ellers skal arket laves om |
-| `TILLAEG_VAEKST` | Gæst eller medlem ville kunne se andet, end arket siger. Intet er skrevet | Stop. Det kan være en fejl i en læseregel |
+| `TILLAEG_VAEKST` | Gæst eller medlem ville kunne se andet, end arket siger. Intet er skrevet | Nævnes en person, der bliver synlig eller skjult, så se »Om 991« i afsnit 6. Ellers stop: det kan være en fejl i en læseregel |
 | `TILLAEG_STATUS_UKENDT` | Forbindelsen røg, og programmet kunne ikke se, om tillægget blev gemt | Se importens status med `red_tillaeg_status`, før du gør noget |
 
 **En oplysning er koblet til den forkerte person:** fortryd **tillægget** først, og kør det igen med et nyt ark. Ret ikke koblingen i Redaktionen: så får den en ny

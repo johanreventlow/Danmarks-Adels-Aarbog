@@ -4,6 +4,7 @@
 -- ikke se dem: kan gæsten alligevel se en række om dem, tæller den som nulevende. Kan rækkens mål ikke ses, tæller den også som nulevende.
 -- En familie regnes to gange: `familier` har mindst ét nulevende medlem, `par` har en nulevende partner (eller et nulevende medlem, når den ingen partnere
 -- har). Vielser og skilsmisser må ses, når parret er dødt, selv om et barn lever; rækker om hele familien må ikke.
+-- `synlige` er de personer, læseren kan se. Antallet alene er ikke nok: bliver én synlig, mens en anden skjules, er det uændret (#909).
 
 -- del: grundlag
 WITH maal AS (SELECT :'maal'::jsonb AS m),
@@ -96,6 +97,7 @@ antal AS (SELECT s.slags,count(*) FILTER (WHERE r.lever) AS nulevende,count(*) F
 pr_familie AS (SELECT y.fam,y.hvem,jsonb_object_agg(y.slags,y.n) AS antal FROM (
     SELECT r.fam,r.slags,CASE WHEN r.lever THEN 'nulevende' ELSE 'andre' END AS hvem,count(*) AS n FROM raekker r,g
     WHERE r.fam IS NOT NULL AND r.lever IS NOT NULL AND (g.g->'virkningsfamilier'='"alle"' OR g.g->'virkningsfamilier' @> to_jsonb(r.fam)) GROUP BY 1,2,3) y GROUP BY 1,2)
-SELECT (jsonb_build_object('rolle',current_user,'nulevende',jsonb_object_agg(slags,nulevende),'andre',jsonb_object_agg(slags,andre))
+SELECT (jsonb_build_object('rolle',current_user,'nulevende',jsonb_object_agg(slags,nulevende),'andre',jsonb_object_agg(slags,andre),
+    'synlige',(SELECT coalesce(jsonb_agg(x.id ORDER BY x.id),'[]') FROM public.person x))
   ||CASE WHEN (SELECT g ? 'virkningsfamilier' FROM g) THEN jsonb_build_object('familie',(SELECT coalesce(jsonb_object_agg(x.fam,x.tal),'{}') FROM (
     SELECT fam,jsonb_object_agg(hvem,antal) AS tal FROM pr_familie GROUP BY 1) x)) ELSE '{}' END)::text AS svar FROM antal

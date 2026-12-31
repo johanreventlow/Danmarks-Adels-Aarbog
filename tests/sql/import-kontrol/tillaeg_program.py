@@ -203,6 +203,38 @@ def proeve_som_authenticated():
     kraev(kode == 0 and p.status()["status"] == "fortrudt", ud)
 
 
+def proeve_nyligt_doed():
+    """#909: en person, der er død for nylig, er skjult for gæster uden at være nulevende. Tillægget skal kunne udgives, og hun må ikke tælle med i det, de
+    ser mere af. Gør tillæggets egen dødsdato derimod en skjult person synlig, skal det stoppe: det har ingen sagt ja til."""
+    def dato(p, person, art, fra, til):
+        psql(f"SELECT set_config('request.jwt.claim.sub','{AKTOER}',false);"
+             f"SELECT public.red_upsert_fakta('person',{person},'{art}',NULL,(now()-interval '{fra} years')::date,(now()-interval '{til} years')::date,NULL,'for nylig','Opdigtet')")
+        psql("UPDATE public.program_proeve SET ark=ark||jsonb_build_object('tilstand',private.tillaeg_tilstand(ark->'maal',import_id))")
+        p.ark = json.loads(psql("SELECT ark FROM public.program_proeve"))
+        (p.mappe / "ark.json").write_text(json.dumps(p.ark))
+    p = Proeve()
+    # Begravet for tre år siden: P1, der får sine egne oplysninger, en vielse og en skilsmisse, og P5, der kun får en vielse.
+    dato(p, -98001, "begravelse", 3, 3)
+    dato(p, -98005, "begravelse", 3, 3)
+    ses = "SET ROLE anon; SELECT (SELECT count(*) FROM person WHERE id IN (-98001,-98005))||','||(SELECT count(*) FROM fact WHERE (subjekt_type='person' AND subjekt_id IN (-98001,-98005)) OR (subjekt_type='family' AND subjekt_id IN (-98021,-98023)))"
+    kraev(psql(ses) == "0,0", "de nyligt døde er ikke skjult i forvejen")
+    kode, ud = p.koer(p.autoriser(p.pakke()), "--apply")
+    svar = json_svar(ud) if kode == 0 else {}
+    kraev(kode == 0 and svar["status"] == "publiceret" and all(svar["taelling"][l]["nulevende"] == {} and svar["taelling"][l]["andre"]["fakta"] == 1 for l in ("anon", "medlem")), ud)
+    kraev(psql(ses) == "0,0", "gæsten ser noget om en nyligt død")
+    kraev(psql("SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=-98001 AND faktatype='titel'") == "1", "titlen er ikke skrevet")
+    fortryd(p)
+    kraev(psql(ses) == "0,0", "gæsten ser noget om en nyligt død efter fortrydelsen")
+    # Født for 90 år siden uden kendt dødsår: skjult. Listens gamle dødsår ville gøre personen synlig.
+    p = Proeve()
+    dato(p, -98001, "fødsel", 90, 90)
+    foer = aftryk()
+    kraev(psql("SET ROLE anon; SELECT count(*) FROM person WHERE id=-98001") == "0", "personen er ikke skjult i forvejen")
+    kode, ud = p.koer(p.pakke(), "--dry-run")
+    kraev(kode == 1 and "STOP TILLAEG_VAEKST" in ud and "anon person bliver synlig: -98001" in ud and "medlem person bliver synlig: -98001" in ud, ud)
+    kraev(forskel(foer, aftryk()) == [], f"stoppet har skrevet: {forskel(foer, aftryk())}")
+
+
 def proeve_forbindelse_afbrudt():
     """Serverens proces dræbes før U1, mellem U1 og U2 og før COMMIT; efter COMMIT forsvinder svaret. Status læses rigtigt i alle tilfælde,
     også når serveren først får COMMIT, efter at programmet har mistet forbindelsen: så skal opslaget vente på den gamle transaktion."""

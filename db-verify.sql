@@ -6944,7 +6944,7 @@ BEGIN
   END IF;
   -- De nye hjælpere er lukket for klientroller (eksplicit REVOKE; NULL-ACL ville betyde PUBLIC-EXECUTE).
   FOR v_fn IN SELECT to_regprocedure(s)::oid FROM unnest(ARRAY['public.regen_person_floruit(bigint)',
-      'public.regen_familie_partnere(bigint)','public.trg_regen_from_family_member()',
+      'public.regen_familie_partnere(bigint)','public.regen_gruppens_familier(bigint)','public.trg_regen_from_family_member()',
       'public.trg_regen_from_person_offentlighed()','public.trg_regen_from_samme_som()',
       'public.person_gruppe_skjult(bigint)']) s LOOP
     IF v_fn IS NULL OR (SELECT proacl FROM pg_proc WHERE oid=v_fn) IS NULL
@@ -6972,7 +6972,7 @@ BEGIN
            SELECT 1 FROM public.family_member m JOIN public.person q ON q.id=m.person_id
             WHERE m.family_id=f.id
               AND (q.levende IS NOT FALSE OR coalesce(q.privat,false) OR coalesce(q.staged,false)
-                   OR public.person_gruppe_skjult(q.id))));
+                   OR public.person_gruppe_skjult(q.id) OR private.person_nyligt_doed(q.id))));
   IF v_uenige<>0 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: visning-floruit: inlinet offentlighedsregel uenig med family_offentlig for % familier', v_uenige;
   END IF;
@@ -6999,7 +6999,7 @@ BEGIN
          AND NOT EXISTS (SELECT 1 FROM public.family_member m JOIN public.person q ON q.id=m.person_id
                       WHERE m.family_id=p_fam
                         AND (q.levende IS NOT FALSE OR coalesce(q.privat,false) OR coalesce(q.staged,false)
-                             OR public.person_gruppe_skjult(q.id))))
+                             OR public.person_gruppe_skjult(q.id) OR private.person_nyligt_doed(q.id))))
         IS DISTINCT FROM p_forventet THEN
     RAISE EXCEPTION 'VERIFY_FAILED: visning-floruit %: family_offentlig og den inlinede regel er ikke begge %', p_trin, p_forventet;
   END IF;
@@ -13741,11 +13741,12 @@ BEGIN
      OR (SELECT l.lanname FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid=f)<>'plpgsql' THEN
     RAISE EXCEPTION 'VERIFY_FAILED: #415: person_gruppe_skjult har ikke reglen levende/privat smitter, staged ikke';
   END IF;
-  IF strpos(pg_get_functiondef('public.person_offentlig(bigint)'::regprocedure),'and not public.person_gruppe_skjult(pid)')=0 THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: #415: person_offentlig kalder ikke person_gruppe_skjult';
+  IF strpos(pg_get_functiondef('private.person_grundregel(bigint)'::regprocedure),'AND NOT public.person_gruppe_skjult(p_pid)')=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: #415: person_grundregel kalder ikke person_gruppe_skjult';
   END IF;
   IF strpos(pg_get_functiondef('public.regen_person_floruit(bigint)'::regprocedure),'public.person_gruppe_skjult(q.id)')=0
-     OR strpos(pg_get_functiondef('public.trg_regen_from_person_offentlighed()'::regprocedure),'_samme_som_gruppe(NEW.id)')=0 THEN
+     OR strpos(pg_get_functiondef('public.trg_regen_from_person_offentlighed()'::regprocedure),'regen_gruppens_familier(NEW.id)')=0
+     OR strpos(pg_get_functiondef('public.regen_gruppens_familier(bigint)'::regprocedure),'_samme_som_gruppe(p_person_id)')=0 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: #415: floruit-cachen kender ikke samme_som-gruppen';
   END IF;
   -- Delindekserne bag hjælperens opslag (ydelse; anon-loftet er 3 s).
@@ -16062,8 +16063,8 @@ BEGIN
     ('private.creation_import_projektion()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN 'b18a9ca1de67249270f67f99ca193972' ELSE '8c6ef5c371cf425cbbd3934f09a88612' END,'search_path=pg_catalog, public, private',NULL),
     -- person_purge_undtagelser pinnes i enheden import-fortryd-l1b (Task 15a føjede creation_import_batch.koersel).
     -- person_purge_plan_fra_historik pinnes i enheden import-fortryd-l1b (Task 16b føjede disposition, køpost og fortrydelsesrækker).
-    ('private.udskyd_partner(bigint,bigint,integer,text,uuid)','01c3e872b7157faaa4956a8c5328cf6b','search_path=pg_catalog, public, private',NULL),
-    ('private.udskudte_skriv(uuid)','83adfd9b1d9b07e8f301c647659df1c6','search_path=pg_catalog, public, private',NULL),
+    ('private.udskyd_partner(bigint,bigint,integer,text,uuid)','57509b6ee836abf94ae6f8fdbf2922d2','search_path=pg_catalog, public, private',NULL),
+    ('private.udskudte_skriv(uuid)','9f777edbd73922e309f3710e06a4e7bc','search_path=pg_catalog, public, private',NULL),
     ('private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)','1d3b26c1ca702a5d8d2ef9888613f65b','search_path=pg_catalog, public, private',NULL),
     ('public.red_decide_interpretation(uuid,integer,text,jsonb)','a2f3b5ad9fa647b5d0c320a6f83955c8','search_path=pg_catalog, public, private','authenticated'),
     ('private.import_vielse_noegle(uuid)','36d37045b898101b016aa6bea6dd5a83','search_path=pg_catalog, private',NULL),
@@ -16176,7 +16177,7 @@ BEGIN
     ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','9e9acab6df41c7cb6b0cc2539c29a5bd','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)','7f17b9c97732164c1a82e59ea7fcea8b','search_path=pg_catalog, public, private','authenticated'),
     -- red_apply_reimport_family_create pinnes i enheden import-maaling, der har overskrevet kroppen (klausulen, der omslutter spændet).
-    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','47207c41f5834841b8a207897e7b4fdb','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','8b77ee9fae99864fb43bfd4ec986017f','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
     -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
     ('private.creation_import_tabelklasse()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5e3c0b233e0382e80a2fc3db7e990380' ELSE 'e7454fb538a8c326896eafed6dd2d320' END,'search_path=pg_catalog, public, private',NULL),
@@ -16774,10 +16775,10 @@ BEGIN
     ('private.import_vindue_vurder(uuid,boolean)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '3fee692973ce92cd6bea1ebbd280289d' ELSE 'b2ecdab4430fdab0298645d049a2cdca' END,'search_path=pg_catalog, public, private, TimeZone=UTC',false),
     ('private.import_fortryd_personer(text,jsonb)','6b9b1c4d6934e74a7f4b3c4732cbd9d3','search_path=pg_catalog, public, private',false),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5d0986960f51d34c9e0e5877220b99a5' ELSE '31120acbb661252df762c67e48cc78b7' END,'search_path=pg_catalog, public, private',false),
-    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','aaf728dc7277a16a10853b8b5018ae68','search_path=pg_catalog, public, private',false),
-    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','3f98a9580fe40e98b880c85bf96f835b','search_path=pg_catalog, private',true),
+    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','95ea499358e7446214d2b9c5057f513a','search_path=pg_catalog, public, private',false),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','397399291be3322db955eac2ff87f967','search_path=pg_catalog, private',true),
     ('private.import_vielser_er_familie(uuid,uuid)','1a8816bc249cfda3efede2c9b19ee458','search_path=pg_catalog, private',false),
-    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','37388ffa22c9df7303e9591f558c3796','search_path=pg_catalog, public, private',false),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '8beb87b8717761338cf0a67324634807' ELSE '344121d5eadde6af1cca5f1e0bab739d' END,'search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true),
     ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','9e1b96cd202b863c1d9f627ed632f248','search_path=pg_catalog, public, private, extensions',true),
     -- (g) dødsgrundlagets to hjælpere: et årstal, der kun står i uafklarede fortolkninger, blokerer, men beviser intet, og det indgår i grundlagets sha.
@@ -17079,7 +17080,7 @@ BEGIN
     ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE '435a721710786cf13c4535976fbf7289' END,'search_path=pg_catalog',false,ARRAY[]::text[]),
     ('private.foraeldre_par_vaerdi_ok(jsonb)','afea33e620ebe2e1e82b7e97a0a13786','search_path=pg_catalog',true,ARRAY[]::text[]),
     ('private.boerneklausul_observation(uuid,integer,integer)','d112a2630780ace9f36b249e648799fb','search_path=pg_catalog',false,ARRAY[]::text[]),
-    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','681c707992709741b1b29c62d7dea54b','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','3a8dc1612b0eda182e91dc414cb4808c','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
   ) AS x(sig,md5,cfg,secdef,acl) LOOP
     v_proc:=to_regprocedure(r.sig);
     IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — % mangler',r.sig; END IF;
@@ -17788,7 +17789,7 @@ BEGIN
     ('private.barn_ordinal_af_overskrift(jsonb,integer,text)','4f678b2122ed932277170058f8d49a95','search_path=pg_catalog, private',true,false),
     ('private.barn_overskrift(bigint,text)','299b023bfb2243521c57043086e5697b','search_path=pg_catalog, private',true,false),
     ('private.bogtekst_steder()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '0446c4fbc4ac507e66aafe153128e4cf' ELSE 'cc361edb79565b6735abe8c175376881' END,'search_path=pg_catalog, public, private',true,false),
-    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','37388ffa22c9df7303e9591f558c3796','search_path=pg_catalog, public, private',true,false),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '8beb87b8717761338cf0a67324634807' ELSE '344121d5eadde6af1cca5f1e0bab739d' END,'search_path=pg_catalog, public, private',true,false),
     ('private.creation_import_capture()','64f68dfe5039906ce45656e7bf130bd9','search_path=pg_catalog, private',true,false),
     ('private.creation_import_tabelklasse()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '5e3c0b233e0382e80a2fc3db7e990380' ELSE 'e7454fb538a8c326896eafed6dd2d320' END,'search_path=pg_catalog, public, private',true,false),
     ('private.doedsgrundlag_for_persona(uuid,jsonb)','561b00b62dfa93779d4d987948645fd8','search_path=pg_catalog, public, private',true,false),
@@ -17800,7 +17801,7 @@ BEGIN
     ('private.i_aaben_parentes(text)','09f4a988f1b5e6a3dea1da5d9bdeb1b1','search_path=pg_catalog',false,false),
     ('private.import_daekning(uuid)',CASE WHEN to_regprocedure('private.tillaeg_daekning(uuid)') IS NULL THEN 'a03ab134916a74c563f5525078868bb0' ELSE 'd997860c36ba509c1e6b296b57875950' END,'search_path=pg_catalog, public, private',true,false),
     ('private.import_doedskort_ok(uuid,jsonb,boolean)','5463a59e4d29f633a37f068d88b611de','search_path=pg_catalog, private',true,false),
-    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','aaf728dc7277a16a10853b8b5018ae68','search_path=pg_catalog, public, private',true,false),
+    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','95ea499358e7446214d2b9c5057f513a','search_path=pg_catalog, public, private',true,false),
     ('private.import_har_profilvalg(uuid,text[])','6fc8a928b0c4b4daf1ff90888e3e9fff','search_path=pg_catalog, private',true,false),
     ('private.import_postens_person(bigint,text,text)','ddeaadfc23211707fbfa48aa58381cb7','search_path=pg_catalog, private',true,false),
     ('private.import_vielse_konfidens(uuid,text)','c7842f971699f6496c2a9e0fb4fde484','search_path=pg_catalog, private',true,false),
@@ -17826,10 +17827,10 @@ BEGIN
     ('private.vielse_senest(uuid)','570c132e389b52dc5f3d0871f02283d3','search_path=pg_catalog, private',true,false),
     ('private.write_interpretation_proposal(uuid,text,jsonb)','38f45a9b673c54258c6d3960d9c2418c','search_path=pg_catalog, public, private, extensions',true,false),
     ('private.write_relation_persona(uuid,text,jsonb)','c70cf95c60b0c5d8a6127e51622bc621','search_path=pg_catalog, public, private, extensions',true,false),
-    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','681c707992709741b1b29c62d7dea54b','search_path=pg_catalog, public, private, extensions',true,true),
-    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','47207c41f5834841b8a207897e7b4fdb','search_path=pg_catalog, public, private, extensions',true,true),
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','3a8dc1612b0eda182e91dc414cb4808c','search_path=pg_catalog, public, private, extensions',true,true),
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','8b77ee9fae99864fb43bfd4ec986017f','search_path=pg_catalog, public, private, extensions',true,true),
     ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','e9cb09bc56947da83b7fd81ea78a37ea','search_path=pg_catalog, public, private',true,true),
-    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','3f98a9580fe40e98b880c85bf96f835b','search_path=pg_catalog, private',true,true),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','397399291be3322db955eac2ff87f967','search_path=pg_catalog, private',true,true),
     ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','7fc1367df089a75633cfd10484f590f2','search_path=pg_catalog, public, private, extensions',true,true),
     ('public.red_apply_reimport_samme_som(uuid,text,jsonb)','d0e691d04e4babef81df423fede51aa4','search_path=pg_catalog, public, private, extensions',true,true),
     ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','9e1b96cd202b863c1d9f627ed632f248','search_path=pg_catalog, public, private, extensions',true,true),
@@ -18018,6 +18019,41 @@ END
 $verify_navneformer$;
 -- END-VERIFY navneformer
 
+-- BEGIN-VERIFY ti-aar-efter-doeden
+-- ===== #909: en nyligt død er skjult for gæster og medlemmer i ti år =====
+-- Læser kun. person_offentlig er grundreglen og ti-års-prøven, begge er lukket for klienterne, prøven bruger dansk dato og en fast plan, og importen
+-- og »Slet helt« bruger grundreglen. Adfærd: tests/sql/test-ti-aar-efter-doeden.sql.
+DO $verify_ti_aar$
+DECLARE r record; v_oid oid; v_antal bigint; v_kald text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('private.person_nyligt_doed(bigint)',ARRAY['search_path=""','plan_cache_mode=force_generic_plan']),
+    ('private.person_grundregel(bigint)',ARRAY['search_path=""'])) x(sig,config) LOOP
+    v_oid:=to_regprocedure(r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: ti-aar-efter-doeden — % mangler',r.sig; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid=v_oid AND p.prosecdef AND p.provolatile='s'
+                    AND l.lanname='plpgsql' AND p.proconfig=r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: ti-aar-efter-doeden — % har andre egenskaber',r.sig; END IF;
+    IF EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: ti-aar-efter-doeden — andre end ejeren kan kalde %',r.sig; END IF;
+  END LOOP;
+  IF strpos(pg_get_functiondef('private.person_nyligt_doed(bigint)'::regprocedure),'Europe/Copenhagen')=0
+     OR strpos(pg_get_functiondef('private.person_nyligt_doed(bigint)'::regprocedure),'current_date')>0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: ti-aar-efter-doeden — dagen følger ikke dansk tid'; END IF;
+  SELECT string_agg(p.oid::regprocedure::text,', ') INTO v_kald FROM pg_proc p
+   WHERE p.pronamespace IN ('public'::regnamespace,'private'::regnamespace) AND p.prosrc ~ '(^|[^a-z_])(public[.])?person_offentlig[(]'
+     AND (p.proname ~ '^(import_|udskyd_partner|udskudte_skriv|check_import_|red_apply_reimport_)' OR p.proname='person_purge_ikke_offentlig');
+  IF v_kald IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: ti-aar-efter-doeden — skal bruge private.person_grundregel: %',v_kald; END IF;
+  SELECT count(*) INTO v_antal FROM public.person p
+   WHERE public.person_offentlig(p.id) IS DISTINCT FROM (private.person_grundregel(p.id) AND NOT private.person_nyligt_doed(p.id));
+  IF v_antal<>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: ti-aar-efter-doeden — person_offentlig er uenig med de to regler for % personer',v_antal; END IF;
+  RAISE NOTICE 'OK: ti-aar-efter-doeden — person_offentlig er grundreglen og ti-års-prøven';
+END
+$verify_ti_aar$;
+-- END-VERIFY ti-aar-efter-doeden
+
 -- BEGIN-VERIFY tillaeg-kerne
 -- ===== #883: importart, lås, bevis, afslutning og tillægstrin =====
 -- Læser kun. De nye og de ændrede funktioner findes i præcis én form med den endelige krop og kan kun kaldes af rollen i sidste kolonne; hver
@@ -18099,7 +18135,7 @@ BEGIN
     ('private.tillaeg_person_kobling(private.creation_import,uuid,bigint)','a89d37d035f769211d7ce56555d556ec','s',false,'search_path=pg_catalog, public, private',''),
     ('private.check_tillaeg_regel(uuid,bigint,integer,jsonb)','e1712711ce441263420c22db512c536b','s',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_trin_person(private.creation_import,private.reimport_batch,text,jsonb)','dfd8dd83c3196fb5f514f0143b092a4c','v',false,'search_path=pg_catalog, private',''),
-    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','37388ffa22c9df7303e9591f558c3796','v',true,'search_path=pg_catalog, public, private',''),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','344121d5eadde6af1cca5f1e0bab739d','v',true,'search_path=pg_catalog, public, private',''),
     ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '46bedef73ac7aff0f765a2f061edcb18' ELSE '39d9c1e1328fb0dd9f777f9f65a6579b' END,'v',true,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)','0fb596e2155a2364f2f160ce82a2abb6','v',false,'search_path=pg_catalog, private',''),
     ('private.tillaeg_fakta_flere()','0751c2e8536dfd84e101d26b2290cefd','i',false,'search_path=pg_catalog',''),

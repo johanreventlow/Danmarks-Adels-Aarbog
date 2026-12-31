@@ -5782,7 +5782,10 @@ SELECT pg_temp.nu_raat('INSERT INTO private.person_kilde_koordinat(person_id,sou
 SELECT pg_temp.nu_raat('DELETE FROM private.koordinat_foraeldet') \g /dev/null
 CALL pg_temp.nu_tag('koordinat');
 SELECT pg_temp.ts_tjek('gaest_og_medlem: heller ikke med koordinater og uden linje',NOT EXISTS (SELECT 1 FROM nu_flade WHERE trin='koordinat' AND raekke ~ pg_temp.nu_moenster())) \g /dev/null
+-- En død uden dødsdato er skjult, når fødslen ligger inden for 110 år (#909), så målestokkens døde er født 200 år før.
 SELECT pg_temp.nu_raat('UPDATE public.person SET levende=false,privat=false WHERE id IN (SELECT id FROM pg_temp.nu_nye())') \g /dev/null
+SELECT pg_temp.nu_raat($q$UPDATE public.assertion SET date_min=date_min-interval '200 years',date_max=date_max-interval '200 years' WHERE target_type='fact'
+  AND target_id IN (SELECT id FROM public.fact WHERE subjekt_type='person' AND faktatype IN ('fødsel','dåb') AND subjekt_id IN (SELECT id FROM pg_temp.nu_nye()))$q$) \g /dev/null
 SELECT pg_temp.nu_raat('DELETE FROM private.koordinat_foraeldet') \g /dev/null
 CALL pg_temp.nu_tag('synlig');
 SELECT pg_temp.ts_tjek('målestok: '||k,ARRAY(SELECT DISTINCT flade FROM nu_flade WHERE trin='synlig' AND kalder=k AND raekke ~ pg_temp.nu_moenster()) @> ARRAY['tabel person','tabel family_member','tabel fact','tabel assertion',

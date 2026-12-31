@@ -50,17 +50,17 @@ SHA_BINDING_FORTRYD=3e8ec5b511ee5f656b092502a055c21feaef3dbd13e290d880466552405d
 SHA_BINDING_ENHED=adb9249db7c8242afaa234205681247acb8ecdfafa0333bc7c425869e58904d9
 SHA_BINDING_MAAL=6f55a5f380f354f0a51783ed12d8731c2eb2bab385176ad9468bf559a4ec3261
 # Blokken tillaeg-kerne: skrives af tools/tillaeg-kerne-ddl/synk.py. Målingen er tillaeg-bindings.
-SHA_KERNE_BLOK=b48551a0406e6c6ee133810f250553f773da925215f63ee3746962007e5757c8
-SHA_KERNE_FOER=f38947b3f568ab96aa2e88449d73a8177d3e56431d04e988686b82c884493c87
-SHA_KERNE_FORTRYD=7c384d5e30f48a4e7b61f425d02e709825684cebad0cd7f68ca5bcda1deee95e
-SHA_KERNE_ENHED=8ced90b274bbaa6d8d754ebc53c97bcfd0c960b392bc748d2e978b8b3e7bb44b
-SHA_KERNE_HJAELP=f3608f0078d1765269061e0512b21c7bfa17a419f4eedb6c450670cf96815683
+SHA_KERNE_BLOK=d6d1570371833e31e17f3029edbfb9759bac57c6230ddddb8fbb67025f1af6d9
+SHA_KERNE_FOER=41ba6f3cd50e474f7e3d161da8afb1b62fc1304bc7bfd988319be4227c093f05
+SHA_KERNE_FORTRYD=041998eb8dbbc4fc5c57bb2e7b4af04d79ffdc083ca3329eb8a17ae5a74d6da5
+SHA_KERNE_ENHED=bf485b20dd6b4e24c3585ce43dae1a04109153e67865d94227a2b8f1a09e54ce
+SHA_KERNE_HJAELP=3e072c49b37ea3822e93df89c53199504ae895c9cfb0b80eedeb7f6ad03e66d3
 # Blokken tillaeg-nye-personer: skrives også af synk.py. ANTAL_NYE er blokkens funktioner; verify-enheden er også grøn uden blokken, men siger så ikke antallet.
 SHA_NYE_BLOK=75984f99de4ae96be2b3a6cf9f9382cc6cc4352c1f09a2e28507fde1e67ba7c3
-SHA_NYE_FOER=e6a1e9a6dc99852179b41dfab408741952aaf1c375ff8213254dd61077c89bd4
+SHA_NYE_FOER=3d3157008bcb8251f16cbf63807947a28d19f8710070efe42ce586693490f528
 SHA_NYE_FORTRYD=6fa2644c1197824a3046317d1fa4ca4b4770dacb6f3d0ef31fc04e95ddc9e979
 SHA_NYE_ENHED=33d34e69974d5ab0646ca01207643c3e3c6557ee44c9fe2ddf160da608e8adec
-SHA_NYE_HJAELP=5903c3089bbe75742bbba26b0e120ad063802baccdaa1b29de50afe5d252f504
+SHA_NYE_HJAELP=65509f4879c7beb800ea12149eb4e3af5f774ce00737e2bd72d0ddd44390949b
 ANTAL_NYE=51
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
 GRAENSE_TILSTAND=2000 # ms, kontrolsummen over 400 personer (projektplanens krav)
@@ -332,7 +332,10 @@ SELECT 'tillaeg sidste linje'"
 }
 laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-transaktion
   local ud=$UD/$1-$STEMPEL
-  if ! "${P[@]}" -1 -c 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY' "${GRAENSER[@]}" -c "SELECT 'ro ' || current_setting('transaction_read_only')" -f $2 > $ud.txt 2> $ud.fejl.txt; then
+  local -a laengere=()
+  # Gæstekontrollen læser alle personer, påstande og fakta to gange i én sætning. Den låser intet, og prods server er langsom (31/12: over 30 sekunder).
+  [[ $1 != *gaest* ]] || laengere=(-c "SET LOCAL statement_timeout = '10min'")
+  if ! "${P[@]}" -1 -c 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY' "${GRAENSER[@]}" "${laengere[@]}" -c "SELECT 'ro ' || current_setting('transaction_read_only')" -f $2 > $ud.txt 2> $ud.fejl.txt; then
     tal $ud.txt; koder $ud.fejl.txt; return 1
   fi
   grep -qx 'ro on' $ud.txt || { print -u2 "FEJL TILLAEG_IKKE_READ_ONLY: transaktionen var ikke skrivebeskyttet"; return 1; }
@@ -531,7 +534,7 @@ kopi_rundtur() {  # <foer|efter>: kataloget skal være præcis det, det var
 }
 efter_hjaelp() {  # --efter
   laes efter $T/$HJAELP[1] "$OK_EFTER" || stop TILLAEG_EFTER "efterkontrollen er ikke grøn, se koden ovenfor (udskrift $UD/efter-$STEMPEL.fejl.txt)"
-  laes gaest $T/gaest-tillaeg-kerne.sql 'OK gaest: ' || stop TILLAEG_GAEST "gæst eller medlem kan mere, end de må (udskrift $UD/gaest-$STEMPEL.fejl.txt)"
+  laes gaest $T/gaest-tillaeg-kerne.sql 'OK gaest: ' || stop TILLAEG_GAEST "gæstekontrollen er ikke grøn. FEJL TK_GAEST_ADGANG ovenfor: gæst eller medlem kan mere, end de må. SQLSTATE 57014: kontrollen nåede ikke at blive færdig (udskrift $UD/gaest-$STEMPEL.fejl.txt)"
   if [[ ! -s $KATALOG_AENDRET ]]; then
     print "BEMÆRK TILLAEG_INTET_KATALOG: der er ingen generalprøve af præcis denne blok på maskinen, så kataloget er kun kontrolleret af verify-enheden"
     return 0
