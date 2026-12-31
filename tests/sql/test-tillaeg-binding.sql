@@ -89,7 +89,7 @@ BEGIN
     -- Uden triggeren (som ellers giver samme svar) er det funktionens egen kontrol, der skal afvise.
     PERFORM pg_temp.tb_tjek('add_interpretation_promotion_rule_version: '||r.navn,v=r.vil,v);
   END LOOP;
-  -- De tre regler er i kraft, og de øvrige er de samme otte som før.
+  -- De tre regler er i kraft, og de øvrige er de samme otte som før. De fire fra tillaeg-l2 prøves i test-tillaeg-l2.sql.
   SELECT string_agg(concat_ws('|',rule_key,rule_version,predicate,interpretation_kind,target_type,expected_fact_type,value_kind,
            requires_persona_identity,requires_principal_placement,bulk_eligible,status,rule_mode),E'\n' ORDER BY rule_key COLLATE "C") INTO v
     FROM private.interpretation_promotion_rule WHERE rule_key IN ('person-occupation-v1','event-marriage-v1','event-divorce-v1');
@@ -98,7 +98,8 @@ BEGIN
     'event-marriage-v1|1|event.marriage|event|assertion|vielse|date_span|t|f|f|active|family_event\n'
     'person-occupation-v1|1|person.occupation|property|assertion|erhverv|text|t|f|t|active|text_assertion',v);
   SELECT string_agg(rule_key,',' ORDER BY rule_key COLLATE "C") INTO k FROM private.interpretation_promotion_rule
-   WHERE rule_key NOT LIKE 'verify-%' AND rule_key NOT IN ('person-occupation-v1','event-marriage-v1','event-divorce-v1');
+   WHERE rule_key NOT LIKE 'verify-%' AND rule_key NOT IN ('person-occupation-v1','event-marriage-v1','event-divorce-v1',
+     'person-floruit-v1','person-baptism-v1','person-burial-v1','person-decoration-v1');
   PERFORM pg_temp.tb_tjek('de otte gamle regler',k='person-birth-v1,person-byname-v1,person-death-v1,person-name-v1,person-title-v1,relation-child-v1,relation-marriage-v1,relation-parent-v1',k);
 END $praedikat$;
 

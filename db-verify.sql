@@ -3041,8 +3041,9 @@ BEGIN
      WHERE r.status='active' AND r.rule_key NOT LIKE 'verify-%'
        AND NOT EXISTS (SELECT 1 FROM private.interpretation_predicate p
                         WHERE p.predicate=r.predicate AND p.interpretation_kind=r.interpretation_kind
-                          -- #883: en hændelse på en familie måles på sin dato.
-                          AND (p.value_kind=r.value_kind OR (r.rule_mode='family_event' AND p.value_kind='event' AND r.value_kind='date_span'))
+                          -- #883: en hændelse på en familie måles på sin dato, og en datoegenskab, hvis ord gemmes som tekst, hedder tekst_dato hos reglen.
+                          AND (p.value_kind=r.value_kind OR (r.rule_mode='family_event' AND p.value_kind='event' AND r.value_kind='date_span')
+                               OR (r.rule_mode='text_assertion' AND p.value_kind='date_raw' AND r.value_kind='tekst_dato'))
                           AND p.status='active')
   ) THEN
     RAISE EXCEPTION 'PREDICATE_RULE_BINDING_DRIFT';
@@ -4767,8 +4768,8 @@ BEGIN
   IF (
     SELECT count(*) FROM private.interpretation_promotion_rule
      WHERE rule_version=1 AND status='active' AND rule_mode='text_assertion'   -- 5b 2a: strukturregler tjekkes for sig
-  )<>6 THEN   -- #883: også erhverv; vielse og skilsmisse (family_event) tjekkes i enheden tillaeg-binding
-    RAISE EXCEPTION 'FEJL: promotionregel-laget har ikke præcis seks aktive v1-regler';
+  )<>(CASE WHEN NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key='person-floruit-v1') THEN 6 ELSE 10 END) THEN   -- #883: også erhverv og de fire fra tillaeg-l2; vielse og skilsmisse (family_event) tjekkes i enheden tillaeg-binding
+    RAISE EXCEPTION 'FEJL: promotionregel-laget har ikke det ventede antal aktive v1-regler';
   END IF;
   IF EXISTS (
     SELECT 1 FROM private.interpretation_promotion_rule
@@ -17809,7 +17810,7 @@ BEGIN
     ('private.sikkert_aar(text)','952334917d5d2ee1286d022770c89d63','search_path=pg_catalog, private',false,false),
     ('private.tvivl_i_parentes(text)','7ca00ec1af5c9d2d6d915b2096d71e10','search_path=pg_catalog',false,false),
     ('private.uden_klammer(text)','cb115b77c7700c7a28d65f79b1af77d9','search_path=pg_catalog',false,false),
-    ('private.validate_interpretation_promotion_items(jsonb,boolean)','44c51a0aa8a14fad3cca27252e0e1b36','search_path=pg_catalog, public, private',true,false),
+    ('private.validate_interpretation_promotion_items(jsonb,boolean)',CASE WHEN NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key='person-floruit-v1') THEN '44c51a0aa8a14fad3cca27252e0e1b36' ELSE '251c3c62ee4c6c9056635edf6a2bb7db' END,'search_path=pg_catalog, public, private',true,false),
     ('private.validate_reimport_authorization_payload(jsonb,jsonb)','8339dcefb9d0e16c5316f328377da2fa','search_path=pg_catalog',true,false),
     ('private.validate_reimport_writer_config(jsonb)','1ff8623df84109d3e7afa31d0341a13e','search_path=pg_catalog',true,false),
     ('private.vielse_aar_klassisk(text)','4ffbadf2f4f4e9cdd05e5fe8b2fdac92','search_path=pg_catalog, private',false,false),
@@ -17889,12 +17890,12 @@ BEGIN
     ('private.tillaeg_deler_ord(text,integer)','bac596ccf1d8a088ef37328bda08a232','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_udsnit(text,integer,integer)','b0850dc86efc2a18177b938609067e9a','i',false,'search_path=pg_catalog'),
     ('private.date_span_matches(jsonb,text,text)','f87567a48db9bfe4848a582fa2873fd6','i',false,'search_path=pg_catalog'),
-    ('private.binding_value_matches(text,jsonb,text,text)','d0ac7030fb8aed2e21948b30a1ca4a92','i',false,'search_path=pg_catalog'),
+    ('private.binding_value_matches(text,jsonb,text,text)',CASE WHEN NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key='person-floruit-v1') THEN 'd0ac7030fb8aed2e21948b30a1ca4a92' ELSE 'edf39594e0299e2ef0efb6e67fa2771e' END,'i',false,'search_path=pg_catalog'),
     ('private.family_event_binding_ok(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN '95d651133bcef236971d21227680751f' ELSE 'f12bb49704849940f0ef7a29e930511b' END,'s',false,'search_path=pg_catalog'),
     ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE '435a721710786cf13c4535976fbf7289' END,'s',false,'search_path=pg_catalog'),
-    ('private.validate_interpretation_promotion_rule_predicate()','55be3e4e4fb1d8dad1db559a0f3ee869','v',true,'search_path=pg_catalog, private'),
-    ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','f39ce5a4db3f2deae2fb783c25aa7fce','v',false,'search_path=pg_catalog, public, private'),
-    ('private.validate_interpretation_promotion_items(jsonb,boolean)','44c51a0aa8a14fad3cca27252e0e1b36','v',true,'search_path=pg_catalog, public, private')
+    ('private.validate_interpretation_promotion_rule_predicate()',CASE WHEN NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key='person-floruit-v1') THEN '55be3e4e4fb1d8dad1db559a0f3ee869' ELSE '4cc47437253930ad72a6540acaf01e36' END,'v',true,'search_path=pg_catalog, private'),
+    ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)',CASE WHEN NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key='person-floruit-v1') THEN 'f39ce5a4db3f2deae2fb783c25aa7fce' ELSE '3237b10d9d4082030a883dd970881675' END,'v',false,'search_path=pg_catalog, public, private'),
+    ('private.validate_interpretation_promotion_items(jsonb,boolean)',CASE WHEN NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key='person-floruit-v1') THEN '44c51a0aa8a14fad3cca27252e0e1b36' ELSE '251c3c62ee4c6c9056635edf6a2bb7db' END,'v',true,'search_path=pg_catalog, public, private')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);
@@ -18239,3 +18240,59 @@ BEGIN
 END
 $verify_tillaeg_vielse_data$;
 -- END-VERIFY tillaeg-kerne
+
+-- BEGIN-VERIFY tillaeg-l2
+-- ===== #883, skriveren til øvrige oplysninger: værdiformen tekst_dato og reglerne for floruit, dåb, begravelse og dekoration =====
+-- Læser kun. Adfærd: tests/sql/test-tillaeg-l2.sql. Senere opgaver føjer til samme enhed.
+DO $verify_tillaeg_l2$
+DECLARE v_r record; v_oid oid; v_regler text; v_check text;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES
+    ('private.binding_value_matches(text,jsonb,text,text)','edf39594e0299e2ef0efb6e67fa2771e','i',false,'search_path=pg_catalog'),
+    ('private.validate_interpretation_promotion_rule_predicate()','4cc47437253930ad72a6540acaf01e36','v',true,'search_path=pg_catalog, private'),
+    ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','3237b10d9d4082030a883dd970881675','v',false,'search_path=pg_catalog, public, private'),
+    ('private.validate_interpretation_promotion_items(jsonb,boolean)','251c3c62ee4c6c9056635edf6a2bb7db','v',true,'search_path=pg_catalog, public, private'),
+    ('private.preview_interpretation_promotions(jsonb,boolean)','01eb41b8801579509029b72bbd2bb97f','v',true,'search_path=pg_catalog, public, private, extensions')
+  ) AS p(sig,body_md5,volatilitet,definer,config)
+  LOOP
+    v_oid := to_regprocedure(v_r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — % mangler', v_r.sig; END IF;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid) <> 1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — % findes i mere end én form', v_r.sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND md5(p.prosrc)=v_r.body_md5 AND p.provolatile=v_r.volatilitet::"char"
+          AND p.prosecdef=v_r.definer AND array_to_string(p.proconfig,', ')=v_r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — andre end ejeren kan kalde %', v_r.sig;
+    END IF;
+  END LOOP;
+  SELECT pg_get_constraintdef(c.oid) INTO v_check FROM pg_constraint c
+   WHERE c.conrelid='private.interpretation_promotion_rule'::regclass AND c.conname='interpretation_promotion_rule_mode_check' AND c.convalidated;
+  IF v_check IS NULL
+     OR strpos(v_check,$def$(expected_fact_type = ANY (ARRAY['navn'::text, 'tilnavn'::text, 'titel'::text, 'fødsel'::text, 'død'::text, 'erhverv'::text, 'dekoration'::text])) AND (value_kind = ANY (ARRAY['text'::text, 'date_raw'::text]))$def$)=0
+     OR strpos(v_check,$def$(expected_fact_type = ANY (ARRAY['floruit'::text, 'dåb'::text, 'begravelse'::text])) AND (value_kind = 'tekst_dato'::text)$def$)=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — reglernes CHECK mangler faktatyperne eller formen';
+  END IF;
+  -- Redaktørens rettelse vælger felt efter viewet og har ingen form for tekst_dato.
+  IF strpos(pg_get_viewdef('private.interpretation_predicate_promotable'::regclass),$def$(r.value_kind <> 'tekst_dato'::text)$def$)=0
+     OR EXISTS (SELECT 1 FROM private.interpretation_predicate_promotable WHERE expected_fact_type IN ('floruit','dåb','begravelse')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — viewet over redaktørens former har tekst_dato med';
+  END IF;
+  SELECT string_agg(concat_ws('|',r.rule_key,r.rule_version,r.predicate,r.interpretation_kind,r.target_type,r.expected_fact_type,r.value_kind,
+           r.requires_persona_identity,r.requires_principal_placement,r.bulk_eligible,r.status,r.rule_mode),E'\n' ORDER BY r.rule_key COLLATE "C") INTO v_regler
+    FROM private.interpretation_promotion_rule_current r
+   WHERE r.value_kind='tekst_dato' OR r.expected_fact_type='dekoration';
+  IF v_regler IS DISTINCT FROM
+     E'person-baptism-v1|1|person.baptism|property|assertion|dåb|tekst_dato|t|f|f|active|text_assertion\n'
+     'person-burial-v1|1|person.burial|property|assertion|begravelse|tekst_dato|t|f|f|active|text_assertion\n'
+     'person-decoration-v1|1|person.decoration|property|assertion|dekoration|text|t|f|t|active|text_assertion\n'
+     'person-floruit-v1|1|person.floruit|property|assertion|floruit|tekst_dato|t|f|f|active|text_assertion' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — reglerne for floruit, dåb, begravelse og dekoration mangler eller er andre';
+  END IF;
+  RAISE NOTICE 'OK: tillaeg-l2 — tekst_dato og reglerne for floruit, dåb, begravelse og dekoration';
+END
+$verify_tillaeg_l2$;
+-- END-VERIFY tillaeg-l2

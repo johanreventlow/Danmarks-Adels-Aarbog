@@ -1522,7 +1522,9 @@ CREATE TABLE private.interpretation_promotion_rule (
   CONSTRAINT interpretation_promotion_rule_mode_check CHECK (
     (rule_mode='text_assertion' AND interpretation_kind='property' AND target_type='assertion'
        AND expected_fact_type IS NOT NULL
-       AND expected_fact_type IN ('navn','tilnavn','titel','fødsel','død','erhverv') AND value_kind IN ('text','date_raw'))
+       -- #883: tekst_dato = bogens ord i vaerdi_tekst, læste grænser i date_min/date_max og intet i date_raw.
+       AND ((expected_fact_type IN ('navn','tilnavn','titel','fødsel','død','erhverv','dekoration') AND value_kind IN ('text','date_raw'))
+         OR (expected_fact_type IN ('floruit','dåb','begravelse') AND value_kind='tekst_dato')))
     OR (rule_mode='structural_family' AND interpretation_kind='relation' AND target_type='family'
        AND expected_fact_type IS NULL AND value_kind='relation')
     -- #883: en vielse eller skilsmisse på en familie; skrives kun af tillægskernen.
@@ -1576,7 +1578,8 @@ BEGIN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN';
   END IF;
   -- Trin 5b 2a: tekst/dato kun for text_assertion; relation kun for structural_family.
-  -- #883: reglens value_kind er prædikatets, med præcis én undtagelse: en hændelse (event) på en familie måles på sin dato (date_span).
+  -- #883: reglens value_kind er prædikatets, med to undtagelser: en hændelse (event) på en familie måles på sin dato (date_span), og en
+  -- datoegenskab, hvis ord gemmes som tekst, hedder tekst_dato hos reglen.
   IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr
                   WHERE pr.predicate=NEW.predicate
                     AND ((pr.value_kind=NEW.value_kind
@@ -1584,7 +1587,9 @@ BEGIN
                             OR (NEW.rule_mode='structural_family' AND pr.value_kind='relation'
                                 AND pr.interpretation_kind='relation')))
                       OR (NEW.rule_mode='family_event' AND NEW.value_kind='date_span' AND pr.value_kind='event'
-                          AND pr.interpretation_kind='event'))) THEN
+                          AND pr.interpretation_kind='event')
+                      OR (NEW.rule_mode='text_assertion' AND NEW.value_kind='tekst_dato' AND pr.value_kind='date_raw'
+                          AND pr.interpretation_kind='property'))) THEN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH';
   END IF;
   IF (NEW.rule_key LIKE 'verify-%') <> EXISTS (SELECT 1 FROM private.interpretation_predicate pr
@@ -1611,13 +1616,14 @@ INSERT INTO private.interpretation_promotion_rule(
   ('relation-child-v1',1,'relation.child','relation','family',NULL,'relation',false,false,true,'active','structural_family');
 
 -- Promoverbarhed udledes ved join; tabellen har ingen rule_key (ingen cirkulær FK).
+-- #883: tekst_dato er ikke med. Redaktørens rettelse vælger feltet efter prædikatets form (date_raw) og ville skrive bogens ord i datofeltet.
 CREATE VIEW private.interpretation_predicate_promotable WITH (security_invoker=true) AS
 SELECT p.predicate, p.interpretation_kind, p.category, p.value_kind, r.rule_key, r.rule_version, r.expected_fact_type
   FROM private.interpretation_predicate p
   JOIN private.interpretation_promotion_rule_line l ON l.predicate=p.predicate
   JOIN private.interpretation_promotion_rule_current r ON r.rule_key=l.rule_key
  WHERE p.status='active' AND p.introduced_in<>'db-verify-fixture' AND r.status='active' AND r.rule_key NOT LIKE 'verify-%'
-   AND r.rule_mode='text_assertion';
+   AND r.rule_mode='text_assertion' AND r.value_kind<>'tekst_dato';
 REVOKE ALL ON TABLE private.interpretation_predicate_promotable FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION private.add_interpretation_promotion_rule_version(
@@ -1634,8 +1640,8 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_LINE_NOT_FOUND'; END IF;
   IF v_predicate<>p_predicate THEN RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_MISMATCH'; END IF;
   -- #147 4.2 (revision 3, R3'): Eksistens og value_kind-lighed håndhæves for ALLE regler; det eneste 'verify-%' må, er at pege på et
-  -- fixture-prædikat — og almindelige regler må kun pege på ikke-fixtures. #883: én undtagelse fra ligheden, event med date_span i
-  -- family_event, som i triggeren validate_interpretation_promotion_rule_predicate.
+  -- fixture-prædikat — og almindelige regler må kun pege på ikke-fixtures. #883: to undtagelser fra ligheden, event med date_span i
+  -- family_event og date_raw med tekst_dato, som i triggeren validate_interpretation_promotion_rule_predicate.
   IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr WHERE pr.predicate=p_predicate AND pr.status='active') THEN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN';
   END IF;
@@ -1646,7 +1652,9 @@ BEGIN
                             OR (p_rule_mode='structural_family' AND pr.value_kind='relation'
                                 AND pr.interpretation_kind='relation')))
                       OR (p_rule_mode='family_event' AND p_value_kind='date_span' AND pr.value_kind='event'
-                          AND pr.interpretation_kind='event'))) THEN
+                          AND pr.interpretation_kind='event')
+                      OR (p_rule_mode='text_assertion' AND p_value_kind='tekst_dato' AND pr.value_kind='date_raw'
+                          AND pr.interpretation_kind='property'))) THEN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH';
   END IF;
   IF (p_rule_key LIKE 'verify-%') <> EXISTS (SELECT 1 FROM private.interpretation_predicate pr
@@ -17906,6 +17914,10 @@ BEGIN
           WHEN checked.value_kind='date_raw' AND lower(btrim(normalize(checked.value #>> '{}',NFC)))
                IS DISTINCT FROM lower(btrim(normalize(checked.date_raw,NFC)))
             THEN 'EVIDENCE_PROMOTION_VALUE_MISMATCH'
+          -- #883: en ukendt form falder igennem som gyldig, så tekst_dato har sin egen gren. IS NOT TRUE: et NULL-svar er også et nej.
+          WHEN checked.value_kind='tekst_dato'
+               AND private.binding_value_matches(checked.value_kind,checked.value,checked.vaerdi_tekst,checked.date_raw) IS NOT TRUE
+            THEN 'EVIDENCE_PROMOTION_VALUE_MISMATCH'
           WHEN jsonb_array_length(p_items)>1 AND NOT checked.bulk_eligible
             THEN 'EVIDENCE_PROMOTION_BULK_NOT_ELIGIBLE'
           WHEN checked.duplicate_count>1 THEN 'EVIDENCE_PROMOTION_DUPLICATE_ITEM'
@@ -17924,14 +17936,18 @@ CREATE OR REPLACE FUNCTION private.preview_interpretation_promotions(
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private,extensions AS $$
 DECLARE v_items jsonb; v_hash text; v_envelope jsonb;
 BEGIN
+  -- #883: tekst_dato bindes kun af tillægskernens skriver, som kalder validatoren direkte. Derfor står afvisningen her og ikke dér. Den rammer kun
+  -- et item, der ellers var gyldigt, så en anden grund til et nej bliver stående.
   SELECT coalesce(jsonb_agg(jsonb_build_object(
       'interpretation_id',checked.interpretation_id,'target_type',checked.target_type,
-      'target_id',checked.target_id,'eligible',checked.eligible,
+      'target_id',checked.target_id,'eligible',checked.eligible AND NOT kun_skriver.ja,
       'rule_key',checked.rule_key,'rule_version',checked.rule_version,
-      'reason_code',checked.reason_code
+      'reason_code',CASE WHEN checked.eligible AND kun_skriver.ja THEN 'EVIDENCE_PROMOTION_TEXT_DATE_WRITER' ELSE checked.reason_code END
     ) ORDER BY checked.item_ordinal),'[]'::jsonb)
     INTO v_items
-    FROM private.validate_interpretation_promotion_items(p_items,p_lock) checked;
+    FROM private.validate_interpretation_promotion_items(p_items,p_lock) checked
+   CROSS JOIN LATERAL (SELECT EXISTS(SELECT 1 FROM private.interpretation_promotion_rule r
+      WHERE r.rule_key=checked.rule_key AND r.rule_version=checked.rule_version AND r.value_kind='tekst_dato') AS ja) kun_skriver;
   v_envelope:=jsonb_build_object(
     'contract','interpretation-promotion-preview-v1',
     'request',p_items,
@@ -27763,6 +27779,12 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catal
            WHEN 'date_raw' THEN lower(btrim(normalize(p_interpretation_value #>> '{}',NFC)))
                             IS NOT DISTINCT FROM lower(btrim(normalize(p_date_raw,NFC)))
            WHEN 'date_span' THEN private.date_span_matches(p_interpretation_value,p_vaerdi_tekst,p_date_raw)
+           -- #883: bogens ord som ved text, men der skal være ord (NULL og tomt er ens efter IS NOT DISTINCT FROM), og datofeltet er tomt.
+           WHEN 'tekst_dato' THEN p_date_raw IS NULL
+                                  AND jsonb_typeof(p_interpretation_value) IS NOT DISTINCT FROM 'string'
+                                  AND private.tillaeg_har_ordtegn(p_vaerdi_tekst)
+                                  AND lower(btrim(normalize(p_interpretation_value #>> '{}',NFC)))
+                                      IS NOT DISTINCT FROM lower(btrim(normalize(p_vaerdi_tekst,NFC)))
            ELSE false
          END
 $$;
@@ -34988,6 +35010,24 @@ INSERT INTO private.interpretation_promotion_rule(
   ('person-occupation-v1',1,'person.occupation','property','assertion','erhverv','text',true,false,true,'active','text_assertion'),
   ('event-marriage-v1',1,'event.marriage','event','assertion','vielse','date_span',true,false,false,'active','family_event'),
   ('event-divorce-v1',1,'event.divorce','event','assertion','skilsmisse','date_span',true,false,false,'active','family_event')
+ON CONFLICT DO NOTHING;
+
+-- #883 (blokken tillaeg-l2): floruit, dåb og begravelse gemmer bogens ord som tekst og bindes kun af tillægskernens skriver; en dekoration er en
+-- almindelig tekst. Står her, fordi prædikaterne først findes efter blokkene ovenfor.
+INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES
+  ('person-floruit-v1','person.floruit'),
+  ('person-baptism-v1','person.baptism'),
+  ('person-burial-v1','person.burial'),
+  ('person-decoration-v1','person.decoration')
+ON CONFLICT DO NOTHING;
+INSERT INTO private.interpretation_promotion_rule(
+  rule_key,rule_version,predicate,interpretation_kind,target_type,expected_fact_type,
+  value_kind,requires_persona_identity,requires_principal_placement,bulk_eligible,status,rule_mode
+) VALUES
+  ('person-floruit-v1',1,'person.floruit','property','assertion','floruit','tekst_dato',true,false,false,'active','text_assertion'),
+  ('person-baptism-v1',1,'person.baptism','property','assertion','dåb','tekst_dato',true,false,false,'active','text_assertion'),
+  ('person-burial-v1',1,'person.burial','property','assertion','begravelse','tekst_dato',true,false,false,'active','text_assertion'),
+  ('person-decoration-v1',1,'person.decoration','property','assertion','dekoration','text',true,false,true,'active','text_assertion')
 ON CONFLICT DO NOTHING;
 
 -- ---------- L1a Task 6: record_persona_create (S2b) ----------

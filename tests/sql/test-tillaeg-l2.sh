@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Blokken tillaeg-l2 (#883, skriveren til øvrige oplysninger, opgave 1). Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
+#   bash tests/sql/test-tillaeg-l2.sh <databasenavn>
+# 1) Verify-enheden og tests/sql/test-tillaeg-l2.sql er grønne på en frisk base. 2) Prøven er rød, når validatorens gren eller viewets filter fjernes.
+# 3) Hele db-migrations.sql kører to gange oven på den friske base, hvor de nye regler findes, og giver den samme base igen.
+# Baserne bevares til inspektion. Opgraderingen fra prods SQL prøves i tests/sql/test-tillaeg-l2-upgrade.sh.
+set -euo pipefail
+name=${1:?databasenavn}
+fail() { echo "TILLAEG_L2_FAIL: $1" >&2; exit 1; }
+[[ "$name" =~ ^[a-z][a-z0-9_]{0,44}$ ]] || fail "ugyldigt databasenavn: $name"
+D=tests/sql/import-kontrol
+[ -f "$D/lokal-forbindelse.sh" ] || fail "kør fra repo-roden"
+# shellcheck source=import-kontrol/lokal-forbindelse.sh
+. "$D/lokal-forbindelse.sh"
+lokal_miljoe
+lokal_server postgres
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+q() { psql -X -q -v ON_ERROR_STOP=1 -d "$name" "$@"; }
+awk '$0 == "-- BEGIN-VERIFY tillaeg-l2" {p=1} p {print} $0 == "-- END-VERIFY tillaeg-l2" {p=0}' db-verify.sql > "$tmp/enhed.sql"
+grep -qx -- '-- END-VERIFY tillaeg-l2' "$tmp/enhed.sql" || fail "verify-enheden mangler i db-verify.sql"
+groen() { q -f "$tmp/enhed.sql" > "$tmp/enhed.log" 2>&1 || { tail -3 "$tmp/enhed.log" >&2; fail "verify-enheden er rød $1"; }; }
+proeve() { q -f tests/sql/test-tillaeg-l2.sql > "$tmp/proeve.log" 2>&1 && grep -qx 'OK tillaeg-l2 (6)' "$tmp/proeve.log" || { tail -8 "$tmp/proeve.log" >&2; fail "prøven er rød $1"; }; }
+
+createdb "$name"
+# Biografikontrakten skal være version 2, som i prod: læserens binding prøves gennem en udgivet biografi.
+q -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql \
+  -c BEGIN -f tests/sql/reimport-writer-v2-bootstrap.sql -c COMMIT > "$tmp/byg.log" 2>&1 || { tail -5 "$tmp/byg.log" >&2; fail "basen kunne ikke bygges"; }
+groen "på en frisk base"; proeve "på en frisk base"
+echo "OK 1 verify-enheden og prøven er grønne på en frisk base"
+
+# 2) Hver ændring tages ud af basen igen, og prøven skal blive rød netop dér. Erstatningen skal ramme, ellers beviser prøven intet.
+muter() {  # <base> <hvad> <DO-blok> <ventet fejl>
+  local base="${name}_$1" out
+  createdb -T "$name" "$base"
+  psql -X -q -v ON_ERROR_STOP=1 -d "$base" -c "$3"
+  if out=$(psql -X -q -v ON_ERROR_STOP=1 -d "$base" -f tests/sql/test-tillaeg-l2.sql 2>&1); then fail "prøven er grøn uden $2"; fi
+  grep -qF "TILLAEG_L2_FAILED: $4" <<<"$out" || { tail -5 <<<"$out" >&2; fail "uden $2 fejlede prøven af en anden grund"; }
+  if psql -X -q -v ON_ERROR_STOP=1 -d "$base" -f "$tmp/enhed.sql" > /dev/null 2>&1; then fail "verify-enheden er grøn uden $2"; fi
+}
+muter validator "validatorens gren" \
+  "DO \$m\$ DECLARE d text:=pg_get_functiondef('private.validate_interpretation_promotion_items(jsonb,boolean)'::regprocedure); n text;
+   BEGIN n:=replace(d,'WHEN checked.value_kind=''tekst_dato''','WHEN false'); IF n=d THEN RAISE EXCEPTION 'grenen findes ikke'; END IF; EXECUTE n; END \$m\$" \
+  "validator: andre ord"
+muter view "viewets filter" \
+  "DO \$m\$ DECLARE d text:=pg_get_viewdef('private.interpretation_predicate_promotable'::regclass); n text;
+   BEGIN n:=replace(d,'r.value_kind <> ''tekst_dato''::text','true'); IF n=d THEN RAISE EXCEPTION 'filteret findes ikke'; END IF;
+     EXECUTE 'CREATE OR REPLACE VIEW private.interpretation_predicate_promotable WITH (security_invoker=true) AS '||n; END \$m\$" \
+  "viewet har dekoration og ingen af de tre"
+echo "OK 2 prøven og verify-enheden er røde, når validatorens gren eller viewets filter fjernes"
+
+# 3) Ældre blokke genskaber ældre kroppe undervejs; den sidste blok skal stille dem tilbage, og ingen af de ældre må støde på de nye regelrækker.
+katalog() {
+  q -At -f tests/sql/inspect-catalog-parity.sql > "$tmp/$1.kat"
+  q -At -c "SELECT to_jsonb(r)-'created_at' FROM private.interpretation_promotion_rule r ORDER BY rule_key,rule_version" \
+    -c "SELECT to_jsonb(r)-'created_at' FROM private.interpretation_promotion_rule_line r ORDER BY rule_key" \
+    -c "SELECT tgrelid::regclass||' '||tgname||' '||tgenabled::text FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1" > "$tmp/$1.raekker"
+}
+for koersel in 1 2; do
+  q -f db-migrations.sql > "$tmp/mig.log" 2>&1 || { grep -m5 -E 'ERROR|FEJL' "$tmp/mig.log" >&2; fail "db-migrations.sql fejlede, kørsel $koersel"; }
+  q -f db-rls.sql > "$tmp/rls.log" 2>&1 || { tail -5 "$tmp/rls.log" >&2; fail "db-rls.sql fejlede, kørsel $koersel"; }
+  groen "efter db-migrations.sql, kørsel $koersel"; proeve "efter db-migrations.sql, kørsel $koersel"
+  katalog "mig$koersel"
+done
+diff "$tmp/mig1.raekker" "$tmp/mig2.raekker" >&2 && diff "$tmp/mig1.kat" "$tmp/mig2.kat" >&2 || fail "anden kørsel af db-migrations.sql ændrer noget"
+echo "OK 3 db-migrations.sql kører to gange oven på de nye regler, og prøven er stadig grøn"
+echo "OK test-tillaeg-l2"
