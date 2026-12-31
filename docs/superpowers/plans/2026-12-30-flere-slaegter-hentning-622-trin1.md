@@ -2,7 +2,7 @@
 
 > **For den, der udfører planen:** brug superpowers:subagent-driven-development, opgave for opgave. Trinene er afkrydsningsfelter.
 
-> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2-6 er udført.** Opgave 7-9 venter på projektejerens ja.
+> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2-7 er udført.** Opgave 8-9 venter på projektejerens ja.
 
 **Mål:** Fire opslag, som giver en gæst én slægt, to personers aner, navnelisten eller besiddelsernes slægter uden at hente hele registret.
 
@@ -237,12 +237,23 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 
 **Filer:** opret `web/src/data/__tests__/udsnit622.test.ts` og `tests/fixtures/udsnit-622.json` (skrives af testen i opgave 2 med `--skriv`). Ingen produktionskode.
 
-- [ ] For hver slægt: `bygModel` på udsnittet og på hele registret giver samme `modelForSlaegt(...).persons`, og for alle i kernen samme navn, årstal, ægtefæller, børn, forældre og slægtled.
-- [ ] For alle par: samme `computeRelationship` og samme `slaegtskabsKontekst` på anekredsen som på hele registret.
-- [ ] For udsnit og anekreds: `canonicalIdById` er ens for alle poster i udsnittet, også i 100 runder med tilfældige, forkerte `samme_som`-kanter (fast frø). Uden anerne skal prøven kunne fejle.
-- [ ] `slaegter` for hver person i testdata er lig `visesUnder` på hele registret.
-- [ ] `besiddelsensSlaegter` på hele registret giver samme slægter som databasen, når standardslægten ikke regnes med.
-- [ ] Commit: `test(web): udsnit giver samme svar som hele registret (#622)`
+- [x] For hver slægt: `bygModel` på udsnittet og på hele registret giver samme `modelForSlaegt(...).persons`, og for alle i kernen samme navn, årstal, ægtefæller, børn, forældre og slægtled.
+- [x] For alle par: samme `computeRelationship` og samme `slaegtskabsKontekst` på anekredsen som på hele registret.
+- [x] For udsnit og anekreds: `canonicalIdById` er ens for alle poster i udsnittet, også i 100 runder med tilfældige, forkerte `samme_som`-kanter (fast frø). Uden anerne skal prøven kunne fejle.
+- [x] `slaegter` for hver person i testdata er lig `visesUnder` på hele registret.
+- [x] `besiddelsensSlaegter` på hele registret giver samme slægter som databasen, når standardslægten ikke regnes med.
+- [x] Commit: `test(web): udsnit giver samme svar som hele registret (#622)`
+
+**Udført 31/12.** Webs egen kode bygger samme model af udsnittet som af hele registret, bortset fra to navngivne afvigelser, der kun findes i testdata.
+- **Facitfilen** (195 kB) er databasens egne svar. `test-udsnit-622.sh` kræver, at den er ens med svarene nu; `--skriv` skriver den.
+- **Testdata** har fået fire tilfælde, hvor klienten regner anderledes end registrets rækker: en umulig forælder, en afvist sammenlægning, to fødselsfamilier og tre partnere.
+- **Alle par begge veje**, 100 runder med forkerte koblinger (0 forskelle; uden anerne går det galt) og alle personer i hvert udsnit. Facitfilen ødelagt på 14 måder, én ad gangen: alle opdaget.
+- **På kopien** (kun antal): de seks slægtsudsnit, 4.081 personer, 450 godser og 1.500 tilfældige par gav 0 afvigelser. Der er ingen umulige forældre og ingen afviste sammenlægninger i dag.
+- **Afvigelse 1, slægterne:** databasens `slaegter` kan have en slægt for meget, aldrig en for lidt (fem testpersoner). Klientens egen `visesUnder` på personens udsnit giver altid det rigtige.
+  **Til trin 2:** brug `slaegter` til at vælge udsnit, men lad `visesUnder` på det hentede udsnit afgøre, hvad der vises. Besiddelserne har kun databasens svar.
+- **Afvigelse 2, linjens stifter:** databasen finder stifteren pr. bog og kode. Er to koder samme linje, og har udsnittet kun personer fra den ene, får klienten en forkert stifter for en linje i en anden slægt.
+  På kopien 0 forkerte i de seks slægtsudsnit, 1.025 anekredse og 1.025 af de personkredse, der er i brug i dag; `public_person_koordinater_for` har samme regel. **Til opgave 8:** ret begge steder, eller lad
+  en vagt efter hver import tælle det.
 
 ### Opgave 8: Blok, vagter og CI
 

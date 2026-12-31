@@ -67,9 +67,15 @@ SELECT 920000+n,t||n,'Prøve '||t||n,NULLIF(k,''),n IN (34),false,n IN (124) FRO
  -- skjuler hele personen.
  ('ikke udgivet post',123,'mand'),('ikke udgivet post',124,'mand'),
  -- 125 (A) er far til 126 og 127 uden slægt; kun 126 er gift ind i B med 128, så kun hun vises også dér.
- ('søskende',125,'mand'),('søskende',126,'kvinde'),('søskende',127,'mand'),('søskende',128,'mand')) v(t,n,k);
+ ('søskende',125,'mand'),('søskende',126,'kvinde'),('søskende',127,'mand'),('søskende',128,'mand'),
+ -- Her regner klienten anderledes end registrets rækker (web/src/data/__tests__/udsnit622.test.ts). 130 (A) er født efter sit barn 131, så
+ -- klienten fjerner kanten. 133 skulle være samme person som 132 (A), men er født længe efter 132's død; 134 er hans kone. 135 er barn i to
+ -- familier, 136's (A) og 137's (B). 138 (A), 139 og 140 er partnere i samme familie, og klienten viser kun de to første som gift.
+ ('umulig',130,'mand'),('umulig',131,'mand'),('afvist',132,'mand'),('afvist',133,'mand'),('afvist',134,'kvinde'),
+ ('to familier',135,'mand'),('to familier',136,'mand'),('to familier',137,'mand'),('tre partnere',138,'mand'),('tre partnere',139,'kvinde'),('tre partnere',140,'kvinde')) v(t,n,k);
+UPDATE person p SET visning_foedt=v.f,visning_doed=v.d FROM (VALUES (920130,'1800',NULL),(920131,'1750',NULL),(920132,'1640','1700'),(920133,'1800',NULL)) v(id,f,d) WHERE p.id=v.id;
 
-INSERT INTO family(id) SELECT 920000+n FROM generate_series(1,49) n;
+INSERT INTO family(id) SELECT 920000+n FROM generate_series(1,54) n;
 UPDATE family SET type='ugift union' WHERE id IN (920002,920026);
 INSERT INTO family_member(family_id,person_id,rolle,ordinal)
 SELECT 920000+f,920000+p,CASE r WHEN 'p' THEN 'partner' WHEN 'b' THEN 'barn' ELSE 'adopteret_barn' END,1 FROM (VALUES
@@ -83,12 +89,13 @@ SELECT 920000+f,920000+p,CASE r WHEN 'p' THEN 'partner' WHEN 'b' THEN 'barn' ELS
  (28,70,'p'),(28,71,'p'),(28,72,'p'),(28,75,'b'),
  (29,82,'p'),(29,80,'b'),(30,83,'p'),(30,81,'b'),(31,84,'p'),(31,82,'b'),(32,85,'p'),(32,83,'b'),(33,86,'p'),(33,84,'b'),(34,87,'p'),(34,85,'b'),
  (35,92,'p'),(35,90,'b'),(36,93,'p'),(36,91,'b'),(37,94,'p'),(37,92,'b'),(38,95,'p'),(38,93,'b'),(39,96,'p'),(39,94,'b'),(40,97,'p'),(40,95,'b'),
- (41,101,'p'),(41,100,'b'),(42,100,'p'),(42,101,'b'),(43,111,'p'),(43,110,'b'),(43,112,'b'),(44,115,'p'),(44,114,'a'),(46,117,'p'),(46,118,'p'),(47,118,'p'),(47,119,'p'),(47,120,'b'),(48,125,'p'),(48,126,'b'),(48,127,'b'),(49,126,'p'),(49,128,'p')) v(f,p,r);
+ (41,101,'p'),(41,100,'b'),(42,100,'p'),(42,101,'b'),(43,111,'p'),(43,110,'b'),(43,112,'b'),(44,115,'p'),(44,114,'a'),(46,117,'p'),(46,118,'p'),(47,118,'p'),(47,119,'p'),(47,120,'b'),(48,125,'p'),(48,126,'b'),(48,127,'b'),(49,126,'p'),(49,128,'p'),(50,130,'p'),(50,131,'b'),(51,133,'p'),(51,134,'p'),
+ (52,136,'p'),(52,135,'b'),(53,137,'p'),(53,135,'b'),(54,138,'p'),(54,139,'p'),(54,140,'p')) v(f,p,r);
 
 INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
 SELECT 920000+i,'person',920000+a,'person',920000+b,r FROM (VALUES
  (15,87,86,'samme_som'),(14,85,84,'samme_som'),(13,83,82,'samme_som'),(12,81,80,'samme_som'),(18,95,94,'samme_som'),(17,93,92,'samme_som'),(16,91,90,'samme_som'),
- (1,21,20,'samme_som'),(2,51,50,'samme_som'),(3,57,56,'samme_som'),(4,73,70,'samme_som'),(5,74,71,'samme_som'),(7,123,124,'samme_som'),(6,113,1,'samme_som'),
+ (1,21,20,'samme_som'),(2,51,50,'samme_som'),(3,57,56,'samme_som'),(4,73,70,'samme_som'),(5,74,71,'samme_som'),(7,123,124,'samme_som'),(6,113,1,'samme_som'),(8,133,132,'samme_som'),
  (21,5,3,'henviser_til'),(20,4,2,'fejlpost_af'),(22,2,30,'henviser_til')) v(i,a,b,r);
 INSERT INTO conclusion(id,target_type,target_id,status) SELECT id,'relation',id,CASE id WHEN 920006 THEN 'omstridt' ELSE 'afklaret' END
   FROM relation WHERE id>920000 AND rolle='samme_som';
@@ -96,7 +103,7 @@ INSERT INTO conclusion(id,target_type,target_id,status) SELECT id,'relation',id,
 INSERT INTO person_external_id(person_id,source_id,linje,nr,slaegtled_lokal)
 SELECT 920000+p,920000+s,l,row_number() OVER (PARTITION BY s,l ORDER BY g,p),g FROM (VALUES
  (1,1,'A1',1),(20,1,'A1',2),(25,1,'A1',2),(33,1,'A1',2),(40,1,'A1',3),(52,1,'A1',3),(55,1,'A1',3),(66,1,'A1',3),(80,1,'A1',4),(81,1,'A1',4),(90,1,'A1',4),(91,1,'A1',4),
- (100,1,'A1',5),(111,1,'A1',5),(115,1,'A1',5),(117,1,'A1',5),(118,3,'C1',1),(121,2,'B3',1),(122,2,'B4',1),(123,1,'A1',5),(125,1,'A1',5),(128,2,'B1',5),
+ (100,1,'A1',5),(111,1,'A1',5),(115,1,'A1',5),(117,1,'A1',5),(118,3,'C1',1),(121,2,'B3',1),(122,2,'B4',1),(123,1,'A1',5),(125,1,'A1',5),(128,2,'B1',5),(130,1,'A1',5),(132,1,'A1',5),(136,1,'A1',5),(137,2,'B1',5),(138,1,'A1',5),
  (8,2,'B1',1),(3,2,'B1',2),(5,2,'B1',3),(12,2,'B1',2),(24,2,'B1',2),(21,2,'B1',3),(25,2,'B1',3),(50,2,'B1',3),(61,2,'B1',3),(82,2,'B1',4),(83,2,'B1',4),(92,2,'B1',4),
  (93,2,'B1',4),(116,2,'B2',1),(112,2,'B2',2)) v(p,s,l,g);
 -- 116 står også i en bog uden linjer: stifteren er kun med for sin linje, når han ikke selv er i udsnittet.

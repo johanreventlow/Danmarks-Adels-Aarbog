@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # #622 punkt 1b, trin 1: udsnit af registret (én slægt, to personers aner, navnelisten, besiddelsernes slægter).
-#   bash tests/sql/test-udsnit-622.sh <databasepræfiks>
+#   bash tests/sql/test-udsnit-622.sh <databasepræfiks> [--skriv]
+# Gæstens svar i den lille base ligger i tests/fixtures/udsnit-622.json til web/src/data/__tests__/udsnit622.test.ts; testen kræver, at filen er ens
+# med databasens svar nu. --skriv skriver den i stedet.
 # Bygger <præfiks>_u (person-kreds-622-data.sql og udsnit-622-data.sql) og <præfiks>_a (adgangsregel-622-data.sql med bogplaceringer), <præfiks>_l til lofterne og henter for
 # gæst, medlem og redaktør de rækker, kalderen selv kan læse. udsnit_622_facit.py regner det ventede svar af dem. Først prøves facittet selv: mod svar
 # skrevet i hånden og ved at slå én regel fra ad gangen. Derefter databasens funktioner, felt for felt og i samme orden: som de er, mens tabellen med
 # slægtled venter på at blive bygget om, uden indeks, og efter at personer midt i data er gjort levende. Baserne slettes til sidst; scriptet nægter at køre, hvis en af dem findes i forvejen.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-pfx=${1:?brug: test-udsnit-622.sh <databasepræfiks>}
+pfx=${1:?brug: test-udsnit-622.sh <databasepræfiks> [--skriv]}; skriv=${2:-}
+[[ $skriv == '' || $skriv == --skriv ]] || { echo "UDSNIT_FEJL: ukendt valg" >&2; exit 1; }
 [[ $pfx =~ ^[a-z][a-z0-9_]{0,40}$ ]] || { echo "UDSNIT_FEJL: ugyldigt præfiks" >&2; exit 1; }
 dbu="${pfx}_u"; dba="${pfx}_a"; dbl="${pfx}_l"; tmp=$(mktemp -d); oprettet=()
 fail() { echo "UDSNIT_FEJL: $*" >&2; exit 1; }
@@ -171,7 +174,7 @@ ROLLBACK;
 SQL
 
 # Alle par af disse prøves; de rammer hvert tilfælde i testdata.
-par=1,2,3,8,11,13,15,20,21,22,24,25,26,30,32,33,34,35,36,41,44,50,51,53,56,57,59,60,65,67,70,72,73,80,81,90,91,100,101,113,114
+par=1,2,3,8,11,13,15,20,21,22,24,25,26,30,32,33,34,35,36,41,44,50,51,53,56,57,59,60,65,67,70,72,73,80,81,90,91,100,101,113,114,131,133,135,137,140
 # hent <base> <rolle> <fil> [sql før rolleskiftet] [sql før funktionerne] [par] [hver n'te person til anekredsen]: det, kalderen selv kan læse, medlemskaberne hentet som ejer, og databasens
 # svar for hver slægt og hver person i basen, også dem, kalderen ikke må se, og et nummer, der ikke findes.
 hent() {
@@ -187,10 +190,11 @@ SELECT 'skjulte|'||CASE WHEN '$2'='redaktion' THEN '[]' ELSE (SELECT coalesce(js
 SELECT 'medlemskaber|'||(SELECT coalesce(jsonb_agg(jsonb_build_object('person_id',m.person_id,'slaegt_id',m.slaegt_id,'art',m.membership_kind,
   'linjers',ARRAY(SELECT l.slaegt_id FROM person_lineage_membership pl JOIN lineage l ON l.id=pl.lineage_id WHERE pl.person_id=m.person_id))
   ORDER BY m.person_id,m.slaegt_id),'[]')::text FROM person_slaegt_membership m);
-SELECT 'slaegter|'||(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'status',status) ORDER BY id),'[]')::text FROM slaegt);
+SELECT 'slaegter|'||(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'status',status,'slug',slug,'navn',navn) ORDER BY id),'[]')::text FROM slaegt);
 SELECT set_config('request.jwt.claim.sub','$uid',true) \g /dev/null
 SET LOCAL ROLE $r;
 SELECT 'fuld|'||pk.fuld()::text;
+SELECT 'uden_linje|'||(public.public_slaegt_personer()->'slaegter_uden_linje')::text;
 SELECT 'godser|'||(SELECT coalesce(jsonb_agg(id ORDER BY id),'[]')::text FROM public.estate);
 SELECT 'ejere|'||(SELECT coalesce(jsonb_agg(jsonb_build_object('estate_id',objekt_id,'person_id',subjekt_id,'rolle',rolle) ORDER BY id),'[]')::text
   FROM public.relation WHERE subjekt_type='person' AND objekt_type='estate');
@@ -233,7 +237,7 @@ for r in gaest medlem redaktion; do
   for j in "${job[@]}"; do wait "$j" || fail "$r"; done
 done
 
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tests/sql python3 - "$tmp" <<'PY' || fail "facit"
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tests/sql python3 - "$tmp" "$skriv" <<'PY' || fail "facit"
 import collections, json, sys
 from udsnit_622_facit import DEL, REGLER, Facit, ider
 
@@ -272,17 +276,18 @@ g, red = Facit(data['u', 'gaest']), Facit(data['u', 'redaktion'])
 kort = lambda l: sorted(x - N for x in l)
 def delt(svar): alle, kant = {p['id'] for p in svar['personer']}, set(svar['kant']); return kort(alle - kant), kort(kant)
 r = lambda *par: [x for a, b in par for x in range(a, b + 1)]
-a_kerne = r((1, 5), (20, 26), (33, 33), (40, 42), (44, 45), (48, 48), (50, 62), (64, 69), (80, 83), (90, 93), (100, 101), (110, 112), (114, 115), (117, 123), (125, 128))
+a_kerne = r((1, 5), (20, 26), (33, 33), (40, 42), (44, 45), (48, 48), (50, 62), (64, 69), (80, 83), (90, 93), (100, 101), (110, 112), (114, 115), (117, 123), (125, 128), (130, 140))
 a_kant = r((6, 12), (14, 14), (84, 87), (94, 97))
 ens('A for gæst', delt(g.udsnit(slaegt=A)), (a_kerne, a_kant))
 ens('A for redaktør', delt(red.udsnit(slaegt=A)), (sorted(set(a_kerne) - {42, 44, 45, 119, 120} | {34, 35, 36, 37, 124}), sorted(a_kant + [42, 119, 120])))
-b_kerne = r((1, 15), (20, 26), (50, 54), (60, 62), (64, 65), (80, 87), (90, 97), (110, 112), (116, 116), (125, 128))
+b_kerne = r((1, 15), (20, 26), (50, 54), (60, 62), (64, 65), (80, 87), (90, 97), (110, 112), (116, 116), (125, 128), (135, 137))
 ens('B for gæst', delt(g.udsnit(slaegt=B)), (b_kerne, []))
 ens('C', (g.udsnit(slaegt=C), delt(red.udsnit(slaegt=C))[0]), (None, [40, 41, 42, 44, 45, 117, 118, 119, 120]))
 ens('ukendt slægt, skjult og ukendt person', (g.udsnit(slaegt=N + 999), g.udsnit(person=N + 34), g.udsnit(person=N + 999)), (None, None, None))
-ens('slægter for gæst', {n: g.slaegter(N + n) for n in (1, 2, 20, 21, 25, 30, 35, 41, 44, 51, 53, 57, 59, 60, 66, 68, 82, 101, 110, 113, 114, 118, 120, 121, 122, 123, 125, 126, 127, 128)},
+ens('slægter for gæst', {n: g.slaegter(N + n) for n in (1, 2, 20, 21, 25, 30, 35, 41, 44, 51, 53, 57, 59, 60, 66, 68, 82, 101, 110, 113, 114, 118, 120, 121, 122, 123, 125, 126, 127, 128, 131, 133, 134, 135, 139, 140)},
     {1: [A], 2: [A, B], 20: [A, B], 21: [A, B], 25: [A, B], 30: [], 35: [], 41: [A], 44: [A], 51: [B], 53: [B], 57: [A], 59: [A], 60: [B], 66: [A], 68: [A], 82: [B],
-     101: [A], 110: [A], 113: [], 114: [], 118: [A], 120: [A], 121: [A], 122: [A], 123: [A], 125: [A], 126: [A, B], 127: [A], 128: [B]})
+     101: [A], 110: [A], 113: [], 114: [], 118: [A], 120: [A], 121: [A], 122: [A], 123: [A], 125: [A], 126: [A, B], 127: [A], 128: [B],
+     131: [A], 133: [A], 134: [A], 135: [A, B], 139: [A], 140: [A]})
 ens('slægter for redaktør', {n: red.slaegter(N + n) for n in (35, 41, 44, 118, 120)}, {35: [A], 41: [C], 44: [C], 118: [C], 120: [C]})
 ens('person med én slægt får slægtens udsnit', g.udsnit(person=N + 59) == g.udsnit(slaegt=A), True)
 ens('person med to slægter', [delt(g.udsnit(person=N + n)) for n in (25, 2, 20)], [([25, 26], []), ([1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11, 12, 14]), ([20, 21, 22, 23, 24], [])])
@@ -318,6 +323,28 @@ rigtig = alt(data['u', 'gaest'])
 blinde = [x for x in REGLER if alt(data['u', 'gaest'], x) == rigtig]
 if blinde: sys.exit(f'testdata opdager ikke, hvis reglen mangler: {blinde}')
 print(f'OK {len(REGLER)} regler slået fra én ad gangen')
+
+# Databasens svar til klientens prøve. Hver række står én gang, i `fuld`; svarene nævner den ved dens plads dér, og ens svar står én gang.
+def pladser(svar, fuld):
+    if isinstance(svar, dict): return {k: pladser(v, fuld[k]) for k, v in svar.items() if k not in ('version', 'slaegter', 'kant')} | {k: svar[k] for k in ('slaegter', 'kant') if k in svar}
+    nr = {json.dumps(x, sort_keys=True): i for i, x in enumerate(fuld)}
+    return [nr[json.dumps(x, sort_keys=True)] for x in svar]
+d, par = data['u', 'gaest'], laes('u-gaest-par')
+ens('par og enkelte er hentet af samme base', par['fuld'], d['fuld'])
+fuld = {**d['fuld'], 'slaegter_uden_linje': d['uden_linje']}; svar, nr, opslag = [], {}, {}
+def gem(navn, v):
+    if v is not None: v = json.dumps(pladser(v, fuld), sort_keys=True); v = nr.setdefault(v, len(nr))
+    opslag[navn] = v
+for k, v in d.items():
+    if k.partition(' ')[0] in ('slægt', 'person') or k.partition(' ')[0] == 'aner' and k.count(' ') == 1: gem(k, v)
+for i, (k, v) in enumerate((k, v) for k, v in par.items() if k.startswith('aner ')):
+    if i % 9 == 0: gem(k, v)
+ny = {'slaegter': [s for s in d['slaegter'] if s['status'] in ('active', 'historical')], 'ejere': d['ejere'], 'godser': d['godser'], 'besiddelser': d['besiddelser']['besiddelser'],
+      'fuld': fuld, 'opslag': opslag, 'svar': [json.loads(x) for x in nr]}
+fil = 'tests/fixtures/udsnit-622.json'; tekst = '{\n' + ',\n'.join(f'"{k}":{json.dumps(v, ensure_ascii=False, separators=(",", ":"))}' for k, v in ny.items()) + '\n}\n'
+if sys.argv[2]: open(fil, 'w', encoding='utf-8').write(tekst); print(f'SKREVET {fil}: {len(tekst) // 1000} kB, {len(nr)} forskellige svar på {len(opslag)} opslag')
+elif json.load(open(fil, encoding='utf-8')) != ny: sys.exit(f'{fil} er ikke databasens svar længere; kør testen med --skriv, og se ændringen igennem')
+else: print(f'OK {fil} er databasens svar')
 
 # Databasens svar for hver slægt og person, i alle roller og tilstande.
 antal = collections.Counter()
