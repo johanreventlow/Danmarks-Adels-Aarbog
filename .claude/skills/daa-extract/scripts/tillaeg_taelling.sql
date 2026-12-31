@@ -4,6 +4,7 @@
 -- ikke se dem: kan gæsten alligevel se en række om dem, tæller den som nulevende. Kan rækkens mål ikke ses, tæller den også som nulevende.
 -- En familie regnes to gange: `familier` har mindst ét nulevende medlem, `par` har en nulevende partner (eller et nulevende medlem, når den ingen partnere
 -- har). Vielser og skilsmisser må ses, når parret er dødt, selv om et barn lever; rækker om hele familien må ikke.
+-- `synlige` er de personer, læseren kan se. Antallet alene er ikke nok: bliver én synlig, mens en anden skjules, er det uændret (#909).
 
 -- del: grundlag
 WITH maal AS (SELECT :'maal'::jsonb AS m),
@@ -80,4 +81,5 @@ raekker(slags,lever) AS (
 slags(slags) AS (SELECT unnest(ARRAY['personer','fakta','paastande','konklusioner','citationer','familier','medlemsraekker','billeder','person_fakta',
   'familie_kilder','kreds','slaegt_familier'])),
 antal AS (SELECT s.slags,count(*) FILTER (WHERE r.lever) AS nulevende,count(*) FILTER (WHERE r.lever IS FALSE) AS andre FROM slags s LEFT JOIN raekker r USING (slags) GROUP BY 1)
-SELECT jsonb_build_object('rolle',current_user,'nulevende',jsonb_object_agg(slags,nulevende),'andre',jsonb_object_agg(slags,andre))::text AS svar FROM antal
+SELECT jsonb_build_object('rolle',current_user,'nulevende',jsonb_object_agg(slags,nulevende),'andre',jsonb_object_agg(slags,andre),
+  'synlige',(SELECT coalesce(jsonb_agg(x.id ORDER BY x.id),'[]') FROM public.person x))::text AS svar FROM antal

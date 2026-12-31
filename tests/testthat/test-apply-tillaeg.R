@@ -40,6 +40,8 @@ tt_manifest <- function(klasse, elementer, profil = "proeve-a", status_foer = tt
   m
 }
 
+# Det, tællingen svarer: antallene og de personer, læseren kan se.
+tt_set <- function(rolle, t = tt_nul()$anon, synlige = list(-5, -6)) as.character(jsonlite::toJSON(c(list(rolle = rolle), t, list(synlige = synlige)), auto_unbox = TRUE))
 tt_nul <- function() lapply(c(anon = 1, medlem = 1), function(l) lapply(c(nulevende = 1, andre = 1), function(h) as.list(stats::setNames(rep(0L, length(tillaeg_taellinger)), tillaeg_taellinger))))
 
 # Skriver en pakke og giver {sti, sha}. `aendr` retter pakken, før den får sin sum; `elementer` er elementerne i de to første manifester.
@@ -91,7 +93,7 @@ tt_base <- function(fejl = list(), svar = list(), status = list(status = "public
         import_activate = list(status = "publiceret"), import_hide = list(status = "skjult igen"), import_reverse = list(status = "fortrudt"),
         tillaeg_samlet = data.frame(nr = seq_along(args[[2L]]), element = vapply(args[[2L]], `[[`, "", "element_id"), kvittering = "{\"status\":\"skrevet\"}"),
         tillaeg_grundlag = "{}",
-        tillaeg_tael = as.character(jsonlite::toJSON(c(list(rolle = args[[3L]]), tt_nul()$anon), auto_unbox = TRUE)),
+        tillaeg_tael = tt_set(args[[3L]]),
         tillaeg_fortryd_sum = tt_hex("7"),
         tillaeg_afslut = "{\"antal\":{\"fact\":2},\"visning_aendret\":[{\"person_id\":-5,\"felt\":\"visning_doed\"}]}",
         tillaeg_status = as.character(jsonlite::toJSON(status, auto_unbox = TRUE)),
@@ -379,7 +381,7 @@ test_that("statusserne er dem, schema.sql tillader", {
 tt_taelling <- function(efter) function(args, nr) {
   t <- tt_nul()$anon
   if (nr > 2L) t <- efter(t, args[[3L]])
-  as.character(jsonlite::toJSON(c(list(rolle = args[[3L]]), t), auto_unbox = TRUE))
+  tt_set(args[[3L]], t)
 }
 
 test_that("vaekst_nulevende: alt andet end den ventede vækst stopper før COMMIT, for hver læser og hver tælling", {
@@ -400,8 +402,23 @@ test_that("vaekst_nulevende: alt andet end den ventede vækst stopper før COMMI
   expect_identical(tt_kode(tt_koer(base)), "TILLAEG_VAEKST")
 })
 
+test_that("bytter to personer plads, stopper det, selv om alle antal er uændrede", {
+  byt <- function(rolle, synlige) tt_koer(tt_base(svar = list(tillaeg_tael = function(args, nr) tt_set(args[[3L]], synlige = if (nr > 2L && args[[3L]] == rolle) synlige else list(-5, -6)))))
+  for (rolle in c("anon", "authenticated")) {
+    hvem <- if (rolle == "anon") "anon" else "medlem"
+    svar <- byt(rolle, list(-5, -1234567))
+    expect_identical(tt_kode(svar), "TILLAEG_VAEKST")
+    expect_identical(svar$detalje, sprintf("%s person bliver synlig: -1234567; %s person bliver skjult: -6", hvem, hvem))
+    expect_identical(tt_kode(byt(rolle, list(-6, -5))), "publiceret")  # rækkefølgen betyder intet
+    expect_match(byt(rolle, as.list(c(-5, -6, 1:23)))$detalje, "19, 20 og 3 til$")
+  }
+  # Siger svaret ikke, hvem der kan ses, er der intet at sammenligne.
+  svar <- tt_koer(tt_base(svar = list(tillaeg_tael = function(args, nr) as.character(jsonlite::toJSON(c(list(rolle = args[[3L]]), tt_nul()$anon), auto_unbox = TRUE)))))
+  expect_identical(tt_kode(svar), "TILLAEG_VAEKST")
+})
+
 test_that("tællingen kræver, at rollen faktisk skiftede", {
-  base <- tt_base(svar = list(tillaeg_tael = function(args, nr) as.character(jsonlite::toJSON(c(list(rolle = "postgres"), tt_nul()$anon), auto_unbox = TRUE))))
+  base <- tt_base(svar = list(tillaeg_tael = function(args, nr) tt_set("postgres")))
   expect_identical(tt_kode(tt_koer(base)), "TILLAEG_TAELLING_ROLLE"); expect_false("tillaeg_samlet" %in% base$kald())
 })
 

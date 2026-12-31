@@ -34,7 +34,7 @@ tillaeg_forklaring <- c(
   IMPORT_FORTRYD_AFVIGELSE = "noget er ændret eller bygget ovenpå, siden tillægget blev skrevet, og fortrydelsen må ikke tage det med; listen står i filen. Ret eller fjern det først, og lav en ny pakke",
   TILLAEG_FORTRYD_MAAL_MANGLER = "tillæggets rækker kan ikke føres tilbage til en person, familie eller et gods, for eksempel fordi personen siden er slettet; tillægget kan ikke fortrydes med programmet",
   TILLAEG_FOR_MANGE_OPLYSNINGER = "del listen i flere tillæg med hver sit ark; højst 800 oplysninger i hvert",
-  TILLAEG_VAEKST = "det, en gæst eller et medlem kan se, vokser ikke præcis som ventet; arket eller forslagene kan være forældede: hent forslagene igen, lav et nyt ark og prøvekør det, og sig til, hvis tallene stadig afviger",
+  TILLAEG_VAEKST = "det, en gæst eller et medlem kan se, vokser ikke præcis som ventet; arket eller forslagene kan være forældede: hent forslagene igen, lav et nyt ark og prøvekør det, og sig til, hvis tallene stadig afviger. Nævnes en person, der bliver synlig eller skjult, er det listens fødsels- eller dødsdato, der ændrer det: skriv datoen i Redaktionen først",
   TILLAEG_AUTORISATION_MANGLER = "hvert manifest skal have en autorisation; de udstedes efter prøvekørslen",
   REIMPORT_WRITER_AUTHORIZATION_INVALID = "autorisationen er udløbet (10 minutter), brugt eller udstedt til et andet manifest; udsted en ny",
   KAEDE_MAAL_AFVIGER = "programmet rammer en anden base end den, der er nævnt i --forventet-maal; se ~/.Renviron",
@@ -235,7 +235,8 @@ tillaeg_tael <- function(call, sql, maal) {
   svar <- lapply(c(anon = "anon", medlem = "authenticated"), function(rolle) {
     t <- jsonlite::fromJSON(call("tillaeg_tael", sql$taelling, grundlag, rolle), simplifyVector = FALSE)
     tillaeg_krav(identical(t$rolle, rolle), "TILLAEG_TAELLING_ROLLE", rolle)
-    lapply(t[c("nulevende", "andre")], function(x) unlist(x)[tillaeg_taellinger])
+    tillaeg_krav(is.list(t$synlige), "TILLAEG_VAEKST", "tællingen siger ikke, hvem der kan ses")
+    c(lapply(t[c("nulevende", "andre")], function(x) unlist(x)[tillaeg_taellinger]), list(synlige = as.numeric(unlist(t$synlige))))
   })
   svar
 }
@@ -249,6 +250,14 @@ tillaeg_kraev_forventet <- function(foer, efter, forventet) {
     afvigelser <<- c(afvigelser, sprintf("%s %s %s: %s, ventet %s", laeser, hvem, tillaeg_taellinger[forkert], maalt[forkert], ventet[forkert]))
     as.list(maalt)
   }))
+  # Et tillæg må aldrig ændre, hvem der kan ses. Bytter to personer plads, er alle antal uændrede, så personerne sammenlignes én for én.
+  for (laeser in names(vaekst)) for (art in c("bliver synlig", "bliver skjult")) {
+    fra <- if (art == "bliver synlig") foer else efter
+    til <- if (art == "bliver synlig") efter else foer
+    nye <- setdiff(til[[laeser]]$synlige, fra[[laeser]]$synlige)
+    if (length(nye)) afvigelser <- c(afvigelser, sprintf("%s person %s: %s%s", laeser, art, paste(format(utils::head(nye, 20L), scientific = FALSE, trim = TRUE), collapse = ", "),
+                                                         if (length(nye) > 20L) sprintf(" og %d til", length(nye) - 20L) else ""))
+  }
   tillaeg_krav(!length(afvigelser), "TILLAEG_VAEKST", paste(afvigelser, collapse = "; "))
   vaekst
 }

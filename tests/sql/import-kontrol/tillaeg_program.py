@@ -227,7 +227,7 @@ def proeve_nyligt_doed():
     foer = aftryk()
     kraev(psql("SET ROLE anon; SELECT count(*) FROM person WHERE id=-98001") == "0", "personen er ikke skjult i forvejen")
     kode, ud = p.koer(p.pakke(), "--dry-run")
-    kraev(kode == 1 and "STOP TILLAEG_VAEKST" in ud, ud)
+    kraev(kode == 1 and "STOP TILLAEG_VAEKST" in ud and "anon person bliver synlig: -98001" in ud and "medlem person bliver synlig: -98001" in ud, ud)
     kraev(forskel(foer, aftryk()) == [], f"stoppet har skrevet: {forskel(foer, aftryk())}")
 
 
