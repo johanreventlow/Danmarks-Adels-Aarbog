@@ -9,12 +9,14 @@ let mockUdenSvar: () => void;
 let mockFokus: () => void;
 const mockEvidens = jest.fn();
 const mockHaendelser = jest.fn();
+const mockHistorier = jest.fn();
 const mockRelationer = jest.fn();
 const mockSletPreview = jest.fn();
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '-1' }),
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), navigate: jest.fn() }),
   useFocusEffect: (f: () => void) => { mockFokus = f; },
+  Stack: Object.assign(() => null, { Screen: () => null }),
 }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
 jest.mock('../redaktion/SkrivePreviewSheet', () => ({
@@ -39,7 +41,7 @@ jest.mock('../../data/redaktionRead', () => {
     ...jest.requireActual('../../data/redaktionRead'),
     fetchPersonEvidence: (...a: unknown[]) => mockEvidens(...a), fetchPersonRelationer: (...a: unknown[]) => mockRelationer(...a),
     fetchHaendelserForPerson: (...a: unknown[]) => mockHaendelser(...a),
-    fetchStoriesForPerson: venter, fetchForaeldreUkendtMarkering: venter, fetchSammeSomLinks: venter,
+    fetchStoriesForPerson: (...a: unknown[]) => mockHistorier(...a), fetchForaeldreUkendtMarkering: venter, fetchSammeSomLinks: venter,
     fetchForaeldreSlot: venter, fetchBarnFamilie: venter, fetchPersonMedia: venter, fetchPersonPrivat: venter,
     fetchPersonFamilie: (...a: unknown[]) => mockFamilie(...a),
     fetchNarrativeEditorState: () => Promise.resolve({ kind: 'editable', sourceId: 1, tekst: 'Gemt tekst', privat: false, side: '' }),
@@ -51,8 +53,10 @@ jest.mock('../../data/redaktionRead', () => {
 
 import PersonEditor from '../../app/redaktion/person/[id]';
 import HistorikSkaerm from '../../app/redaktion/historik/[id]';
+import RedaktionLayout from '../../app/redaktion/_layout';
 import Dashboard from '../../app/redaktion/(red-tabs)/index';
 import { SletBekraeftSheet } from '../redaktion/SletBekraeftSheet';
+import { genindlaesRedaktion } from '../../store/genindlaesRedaktion';
 import { useStore } from '../../store/useStore';
 
 const svar = (name: string) => ({
@@ -68,6 +72,7 @@ beforeEach(async () => {
   jest.spyOn(Alert, 'alert').mockReset();
   mockEvidens.mockReset().mockReturnValue(new Promise(() => undefined));
   mockHaendelser.mockReset().mockResolvedValue([]);
+  mockHistorier.mockReset().mockResolvedValue([]);
   mockRelationer.mockReset().mockResolvedValue([]);
   mockFamilie.mockReset().mockResolvedValue({ somPartner: [], somBarn: [] });
   mockLoad.mockReset().mockResolvedValue(svar('Eksempel Gammel'));
@@ -131,13 +136,14 @@ test('trykkes der på et ark fra før hentningen landede, hentes »Familie« og 
   expect(mockRelationer.mock.lastCall![1]).toBe(useStore.getState().redaktionAux);
 });
 
-test('når skærmen får fokus igen, hentes oplysninger og hændelser også', async () => {
+test('når skærmen får fokus igen, hentes oplysninger, hændelser og historier også', async () => {
   render(<PersonEditor />);
   await screen.findByText('Eksempel Gammel');
   act(() => mockFokus()); // første fokus ved åbningen
-  const foer = [mockEvidens.mock.calls.length, mockHaendelser.mock.calls.length];
+  const kald = () => [mockEvidens, mockHaendelser, mockHistorier].map((m) => m.mock.calls.length);
+  const foer = kald();
   await act(async () => { mockFokus(); });
-  expect([mockEvidens.mock.calls.length, mockHaendelser.mock.calls.length]).toEqual(foer.map((n) => n + 1));
+  expect(kald()).toEqual(foer.map((n) => n + 1));
 });
 
 test('forsidens »Til gennemsyn« og sletteboksen viser redaktionens navn, ikke læsernes ældre', async () => {
@@ -196,4 +202,29 @@ test('efter en sletning hentes listerne igen', async () => {
   await act(async () => { fireEvent.press(screen.getByText(/Slet \(kan fortrydes\)/)); });
   await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
   useStore.setState({ dryRun: true });
+});
+
+test('fejler genhentningen, siger afsnittet, at det viste er hentet før', async () => {
+  const log = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  render(<PersonEditor />);
+  await screen.findByText('Eksempel Gammel');
+  act(() => mockFokus());
+  mockHistorier.mockRejectedValue(new Error('net'));
+  await act(async () => { mockFokus(); });
+  expect(await screen.findByText('Kunne ikke hente historierne. Du ser det, der blev hentet før.')).toBeTruthy();
+  log.mockRestore();
+});
+
+test('mangler nogle af listerne, siges det, og et gem, der lander efter logout, siger intet', async () => {
+  render(<RedaktionLayout />);
+  expect(Alert.alert).not.toHaveBeenCalled();
+  mockLoad.mockResolvedValue({ ...svar('Eksempel Ny'), ufuldstaendig: true });
+  await act(async () => { await genindlaesRedaktion(); });
+  expect(Alert.alert).toHaveBeenCalledWith('Nogle oplysninger mangler', expect.any(String), expect.any(Array));
+  jest.mocked(Alert.alert).mockClear();
+  mockLoad.mockClear().mockRejectedValue(new Error('net'));
+  useStore.setState({ session: null, rolle: null });
+  await act(async () => { await genindlaesRedaktion(); });
+  expect(mockLoad).not.toHaveBeenCalled();
+  expect(Alert.alert).not.toHaveBeenCalled();
 });

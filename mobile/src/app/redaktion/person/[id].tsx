@@ -153,12 +153,6 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   }, [genhentPrivatRaa]);
   const genhentOplysninger = evH.genhent;
   const genhentHaendelser = haendelserH.genhent;
-  const harHaftFokus = useRef(false);
-  useFocusEffect(useCallback(() => {
-    // Oplysninger og hændelser kan også være ændret af »Fortryd«; ellers modsiger de det navn, overskriften viser.
-    if (harHaftFokus.current) { genhentPrivat(); void genhentOplysninger(); void genhentHaendelser(); }
-    harHaftFokus.current = true;
-  }, [genhentPrivat, genhentOplysninger, genhentHaendelser]));
 
   // Kan læserne ikke se personen, eller vides det ikke (heller ikke mens »Privat« hentes), ser de heller ikke oplysningerne.
   const skjult = privatHentes > 0 || privatH.data !== false || ev?.kanSes !== true;
@@ -221,6 +215,17 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
 
   // Materiale (mediehåndtering Slice 0g).
   const mediaH = useHentning<PersonMedia[]>(noegle, useCallback(() => fetchPersonMedia(id!), [id]));
+  const { genhent: genhentHistorier } = storiesH, { genhent: genhentMarkering } = markeringH, { genhent: genhentSammeSom } = sammeSomH, { genhent: genhentMedier } = mediaH;
+  const harHaftFokus = useRef(false);
+  useFocusEffect(useCallback(() => {
+    // »Fortryd« på historikskærmen kan have ændret alt på siden. Familie og relationer hentes, når modellen er hentet igen.
+    if (harHaftFokus.current) {
+      genhentPrivat(); void genhentOplysninger(); void genhentHaendelser();
+      void genhentHistorier(); void genhentMarkering(); void genhentSammeSom(); void genhentMedier();
+      setForaeldreReload((k) => k + 1);
+    }
+    harHaftFokus.current = true;
+  }, [genhentPrivat, genhentOplysninger, genhentHaendelser, genhentHistorier, genhentMarkering, genhentSammeSom, genhentMedier]));
   const media = mediaH.data ?? INGEN_MEDIA;
   const [mediaDetalje, setMediaDetalje] = useState<PersonMedia | null>(null);
   // Anvendelser og udrens-forhåndsvisning for det åbne medie; starter forfra for hvert medie, der åbnes.
@@ -484,7 +489,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         ) : null}
         <SektionGraense navn="Oplysninger" tegn={() => (<>
         {/* Fejler en genhentning, bliver kortene stående under fejlen: de holder tekst, der ikke er gemt. */}
-        {evH.status === 'fejl' ? <HenteFejl hvad="personens oplysninger" onProevIgen={evH.genhent} /> : null}
+        {evH.status === 'fejl' ? <HenteFejl hvad="personens oplysninger" onProevIgen={evH.genhent} hidtidige={evH.data !== null} /> : null}
         {ev === null ? (evH.status === 'fejl' ? null : (
           <Mono size={9} color={Colors.inkMuted} style={{ marginVertical: 8 }}>Henter oplysninger…</Mono>
         )) : (<>
@@ -596,7 +601,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         <SektionGraense navn="Minihistorier" tegn={() => (
         <View style={editorStyles.narrativSektion}>
           <Mono size={10} color={Colors.inkMuted} style={{ marginBottom: 7 }}>MINIHISTORIER · ALLE STATUSSER</Mono>
-          {storiesH.status === 'fejl' ? <HenteFejl hvad="historierne" onProevIgen={storiesH.genhent} /> : null}
+          {storiesH.status === 'fejl' ? <HenteFejl hvad="historierne" onProevIgen={storiesH.genhent} hidtidige={storiesH.data !== null} /> : null}
           {parkerede.map((udkast, index) => {
             const fjern = () => setParkerede((alle) => alle.filter((_, i) => i !== index));
             return (
@@ -651,7 +656,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         <SektionGraense navn="Materiale" tegn={() => (
         <View style={editorStyles.narrativSektion}>
           <Mono size={10} color={Colors.inkMuted} style={{ marginBottom: 6 }}>Materiale</Mono>
-          {mediaH.status === 'fejl' ? <HenteFejl hvad="materialet" onProevIgen={mediaH.genhent} /> : null}
+          {mediaH.status === 'fejl' ? <HenteFejl hvad="materialet" onProevIgen={mediaH.genhent} hidtidige={mediaH.data !== null} /> : null}
           <MediaGallery
             media={media}
             mediaUris={mediaUris}
@@ -683,7 +688,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           );
           return (
             <View style={editorStyles.relSektion}>
-              {familieH.status === 'fejl' ? <HenteFejl hvad="familien" onProevIgen={familieH.genhent} /> : null}
+              {familieH.status === 'fejl' ? <HenteFejl hvad="familien" onProevIgen={familieH.genhent} hidtidige={familieH.data !== null} /> : null}
               {familieH.status === 'henter' && !familieH.data ? <Mono size={9} color={Colors.inkMuted}>Henter familie…</Mono> : null}
               {/* ÆGTEFÆLLER + BØRN (redigerbart, pr. union) */}
               {familie.somPartner.map((u) => (
@@ -744,7 +749,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
 
               {/* HVERV (redigerbart) */}
               <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>HVERV</Mono>
-              {relationerH.status === 'fejl' ? <HenteFejl hvad="hverv og godser" onProevIgen={relationerH.genhent} /> : null}
+              {relationerH.status === 'fejl' ? <HenteFejl hvad="hverv og godser" onProevIgen={relationerH.genhent} hidtidige={relationerH.data !== null} /> : null}
               {relationer.filter((r) => r.art === 'hverv' || r.art === 'event').map((r) => (
                 <View key={r.relationId} style={personEditorSheetStyles.relEditRad}>
                   <View style={{ flex: 1 }}>
@@ -783,7 +788,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
 
               {/* SAMME PERSON (identitets-links) */}
               <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>SAMME PERSON</Mono>
-              {sammeSomH.status === 'fejl' ? <HenteFejl hvad="samme-person-links" onProevIgen={sammeSomH.genhent} /> : null}
+              {sammeSomH.status === 'fejl' ? <HenteFejl hvad="samme-person-links" onProevIgen={sammeSomH.genhent} hidtidige={sammeSomH.data !== null} /> : null}
               {sammeSom.map((l) => (
                 <View key={l.relationId} style={personEditorSheetStyles.relEditRad}>
                   <View style={{ flex: 1 }}>

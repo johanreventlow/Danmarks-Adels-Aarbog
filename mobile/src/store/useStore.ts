@@ -113,7 +113,7 @@ let redaktionGeneration = 0;
 const nulstilRedaktion = () => {
   redaktionGeneration++;
   rydPreviewSammeSomCache(); // fold-prognosen holder ellers fast i den forrige brugers rå personsæt (#763)
-  return { redaktionModel: null, redaktionAux: null, redaktionStatus: 'idle' as const };
+  return { redaktionModel: null, redaktionAux: null, redaktionUfuldstaendig: false, redaktionStatus: 'idle' as const };
 };
 
 // Sessionsgeneration (review 37 W5, spejl af web's sessGenRef, 3eb6fb3e/7ad2032f): login, logout, hydrateAuth og
@@ -517,6 +517,7 @@ export type State = TraeTilstand & {
   // Redaktion-model-slice (adskilt fra publikums-model — ingen GDPR-læk)
   redaktionModel: import('../data/types').Model | null;
   redaktionAux: import('../data/types').Aux | null;
+  redaktionUfuldstaendig: boolean; // nogle af redaktionens lister kunne ikke hentes og er tomme (som `ufuldstaendig`)
   redaktionStatus: 'idle' | 'loading' | 'ready' | 'error';
   // Svaret siger, hvad der skete: 'fejl' kræver en besked, når en model bliver stående (se genindlaesRedaktion);
   // 'afbrudt' = logout, brugerskift eller en nyere hentning overtog.
@@ -608,6 +609,7 @@ export const useStore = create<State>((set, get) => ({
   activeLetter: null,
   redaktionModel: null,
   redaktionAux: null,
+  redaktionUfuldstaendig: false,
   redaktionStatus: 'idle',
 
   load: async () => {
@@ -1244,7 +1246,7 @@ export const useStore = create<State>((set, get) => ({
       // buildModel ikke bevarer.
       const model = { ...buildModel(res.db), ...res.udgaveLag, grundlagDb: res.db };
       if (gen !== redaktionGeneration) return 'afbrudt'; // logout/brugerskift/nyere reload imens → kassér
-      set({ redaktionModel: model, redaktionAux: res.aux, redaktionStatus: 'ready' });
+      set({ redaktionModel: model, redaktionAux: res.aux, redaktionUfuldstaendig: res.ufuldstaendig ?? false, redaktionStatus: 'ready' });
       return 'ok';
     } catch {
       if (gen !== redaktionGeneration) return 'afbrudt'; // en forældet fejl må ikke overskrive nyere tilstand
