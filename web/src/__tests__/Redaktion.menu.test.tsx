@@ -38,6 +38,7 @@ vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 import Redaktion from '../Redaktion';
 import { SLAGS } from '../redaktion/slags';
 import { navigate } from '../router';
+import { saet } from '../test/historikFixtur';
 import { slaaOevetilstandTil } from '../test/oevetilstand';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
@@ -164,6 +165,16 @@ describe('telefon', () => {
     act(() => navigate('/redaktion/estate'));
     expect(await screen.findByRole('heading', { name: 'Godser · 1' })).toBeTruthy();
   });
+});
+
+test('oevetilstand_intet_kald: »Fortryd« på Overblik siger, hvad der ville ske', async () => {
+  window.history.pushState(null, '', '/redaktion');
+  mocks.seneste.mockResolvedValue({ raekker: [{ noegle: 'n1', antal: 1, antal_fortrudt: 0, saet: saet({ id: 900001 }), andre_poster: [] }], naeste_foer_id: null });
+  render(<Redaktion />);
+  await slaaOevetilstandTil();
+  fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));
+  expect((await screen.findByTestId('kvittering-tekst')).textContent).toMatch(/^Øvetilstand: ville/);
+  expect(screen.queryByText('Fortrudt')).toBeNull();
 });
 
 test('forklaringer_kun_paa_gammel_person', async () => {
