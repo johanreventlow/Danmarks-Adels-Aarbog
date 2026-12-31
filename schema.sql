@@ -48880,7 +48880,7 @@ BEGIN
 END $person_slet_spaerring$;
 
 -- Som før, og med kortene på nye personer.
-CREATE OR REPLACE FUNCTION _version_delete_row(p_tabel text, p_pk jsonb)
+CREATE OR REPLACE FUNCTION public._version_delete_row(p_tabel text, p_pk jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path=public AS $$
 BEGIN
   IF p_tabel='relation' THEN
