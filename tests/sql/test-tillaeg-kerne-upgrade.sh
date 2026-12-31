@@ -8,10 +8,11 @@
 # Kommer en anden databaseændring i prod før denne, skal udgangspunktet skiftes i tools/tillaeg-kerne-ddl/udgangspunkt.sh og intet andet sted; trin 0 stopper,
 # hvis HEAD har en blok, basen ikke har. Den nye ændrings egen upgrade-test pensioneres (tests/ikke-i-ci.txt).
 # Blokken tillaeg-nye-personer lægges på efter kernen (trin 3c): to gange, uden en lås, og så er kataloget en frisk base af HEAD. Kernen alene sammenlignes med
-# schema.sql uden den sektion. Hele db-verify er grøn både med kun kernen og med begge.
+# schema.sql uden den sektion. Hele db-verify er grøn både med kun kernen og med begge. Dens tilbagerulning og før-kontrol prøves i trin 3d: tilbage til præcis
+# kernen, og nej, når et tillæg har haft en ny person, uanset om det er udgivet, fortrudt eller slettet helt.
 # Baserne bevares til inspektion; scriptet sletter ingen baser: <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls
 #   · <præfiks>_fk frisk HEAD uden tillaeg-nye-personer · <præfiks>_n og _nv begge blokke · <præfiks>_p prods base med blokken · <præfiks>_i prods base til de tidligere tilbagerulninger · <præfiks>_k hele filkæden oven på blokken
-#   · <præfiks>_r tilbagerulningen · <præfiks>_v hele db-verify · <præfiks>_t test-tillaeg-binding, person og binding · <præfiks>_tf faktum · <præfiks>_tv vielse · <præfiks>_tr fortryd · <præfiks>_t_godkendelse og _t_udgivelse · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
+#   · <præfiks>_d og _d<bogstav> trin 3d · <præfiks>_r tilbagerulningen · <præfiks>_v hele db-verify · <præfiks>_t test-tillaeg-binding, person og binding · <præfiks>_tf faktum · <præfiks>_tv vielse · <præfiks>_tr fortryd · <præfiks>_t_godkendelse og _t_udgivelse · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
 set -euo pipefail
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_KERNE_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -93,20 +94,21 @@ skaer db-verify.sql "-- BEGIN-VERIFY tillaeg-status" "-- END-VERIFY tillaeg-stat
 bundet BLOK "$tmp/status.sql"; bundet ENHED "$tmp/status-enhed.sql"; bundet FOER "$ddl/foer.sql"; bundet MAAL "$ddl/maal.sql"
 bundet FORTRYD docs/runbooks/2026-12-26-tillaegskerne-ddl-fortryd.sql
 # Hver kode, scriptet og filerne kan stoppe med, skal stå i runbooken med det, man så gør.
-grep -ohE "(stop|STOP|FEJL|BEMÆRK) TILLAEG_[A-Z_]+|RAISE EXCEPTION 'TK_[A-Z_]+" "$ddl/koer-blok.zsh" "$ddl/foer-$blok.sql" "$ddl/efter-$blok.sql" "$ddl/gaest-$blok.sql" "$ddl"/kopi-*.sql \
-  docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql | grep -oE '(TK|TILLAEG)_[A-Z_]+$' | grep -vx TK_RULLES_TILBAGE | sort -u > "$tmp/koder"   # den ene er kopi-fortryd.sql's egen og når aldrig ud
-[ "$(wc -l < "$tmp/koder")" -ge 50 ] || fail "koderne kunne ikke findes i scriptet"
+nye_rul=docs/runbooks/2026-12-28-$nye-ddl-fortryd.sql
+grep -ohE "(stop|STOP|FEJL|BEMÆRK) TILLAEG_[A-Z_]+|RAISE EXCEPTION 'T[KN]_[A-Z_]+" "$ddl/koer-blok.zsh" "$ddl"/foer-tillaeg-{kerne,nye-personer}.sql "$ddl"/efter-*.sql "$ddl/gaest-$blok.sql" "$ddl"/kopi-*.sql \
+  docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql "$nye_rul" | grep -oE '(T[KN]|TILLAEG)_[A-Z_]+$' | grep -vx TK_RULLES_TILBAGE | sort -u > "$tmp/koder"   # den ene er kopi-fortryd.sql's egen og når aldrig ud
+[ "$(wc -l < "$tmp/koder")" -ge 60 ] && [ "$(grep -c '^TN_' "$tmp/koder")" -ge 11 ] || fail "koderne kunne ikke findes i scriptet"
 while read -r kode; do
   grep -qE "\`(BEMÆRK )?${kode}[\`: ]" docs/runbooks/2026-12-26-tillaegskerne-ddl.md || fail "koden $kode står ikke i runbooken"
 done < "$tmp/koder"
 if command -v zsh > /dev/null; then
-  for b in tillaeg-kerne tillaeg-binding tillaeg-status; do
+  for b in tillaeg-nye-personer tillaeg-kerne tillaeg-binding tillaeg-status; do
     env -u TILLAEG_TID_FAKTOR zsh "$ddl/koer-blok.zsh" "$b" > "$tmp/toerloeb.txt" 2>&1 && grep -q '^OK toerloeb: ' "$tmp/toerloeb.txt" || { cat "$tmp/toerloeb.txt" >&2; fail "tørløbet for $b fejlede"; }
   done
 else
   echo "BEMÆRK: zsh findes ikke; tørløbet af koer-blok.zsh er sprunget over (SHA-summerne er kontrolleret)"
 fi
-echo "OK 0 blokken er ens med schema.sql, basen har alle andre blokke, og koer-blok.zsh er bundet til alle tre blokkes filer"
+echo "OK 0 blokken er ens med schema.sql, basen har alle andre blokke, og koer-blok.zsh er bundet til alle fire blokkes filer"
 
 lokal_server postgres
 q() { psql -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}"; }
@@ -128,7 +130,7 @@ groen() { local out; out=$(enhed "$1") && grep -qF "OK: $blok — " <<<"$out" ||
 roed() { local out; if out=$(enhed "$1"); then fail "verify-enheden er grøn på $1 uden blokken"; fi
   grep -qF "VERIFY_FAILED: $blok — " <<<"$out" || { echo "$out" >&2; fail "forkert fejl på $1"; }; }
 deploy() { q "$1" -1 -f "$tmp/deploy.sql" > "$tmp/deploy.log" 2>&1 || { cat "$tmp/deploy.log" >&2; fail "blokken fejlede på $1"; }; }
-foer() { psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$1" -c 'SET TRANSACTION READ ONLY' -f "$ddl/foer-$blok.sql" 2>&1; }
+foer() { psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$1" -c 'SET TRANSACTION READ ONLY' -f "$ddl/foer-${2:-$blok}.sql" 2>&1; }
 # Kataloget tegn for tegn (også ejere, alle modtagere af rettigheder og kommentarer) og en sum pr. tabel over alle rækker.
 praecis() {
   q "$1" -At -f "$ddl/katalog.sql" > "$2"
@@ -186,10 +188,10 @@ katalog "$dbp" "$tmp/base.kat"; praecis "$dbp" "$tmp/base.praecis"
 out=$(foer "$dbp") && grep -q '^OK foer: ' <<<"$out" || { tail -5 <<<"$out" >&2; fail "før-kontrollen er ikke grøn på prods base"; }
 ens "$tmp/base.praecis" "$dbp" "før-kontrollen ændrede noget"
 # Før-kontrollen siger nej, når noget er anderledes; rettelsen rulles tilbage.
-nej=0
-foer_nej() {  # <kode og det, den skal nævne> <sql>
+nej=0; foer_blok=$blok; tilstandskode=TK_FOER_TILSTAND
+foer_nej() {  # <kode og det, den skal nævne> <sql>; på $dbp med før-kontrollen af $foer_blok
   local out
-  if out=$(psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbp" -c BEGIN -c "$2" -f "$ddl/foer-$blok.sql" -c ROLLBACK 2>&1); then fail "før-kontrollen sagde ja ($1)"; fi
+  if out=$(psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbp" -c BEGIN -c "$2" -f "$ddl/foer-$foer_blok.sql" -c ROLLBACK 2>&1); then fail "før-kontrollen sagde ja ($1)"; fi
   grep -qF "ERROR:  $1" <<<"$out" || { tail -5 <<<"$out" >&2; fail "før-kontrollen fejlede uden $1"; }
   nej=$((nej + 1)); foer_ud=$out
 }
@@ -209,8 +211,8 @@ foer_nej 'TK_FOER_FINDES' "CREATE FUNCTION public.import_tillaeg_config(uuid) RE
 # Det, summerne ovenfor ikke ser. Koden siger, hvilken del der er anderledes.
 f_dk='private.import_daekning(uuid)'; f_regel='private.check_import_regel(uuid,bigint,integer,text,jsonb)'
 tilstand_nej() {  # <objekt> <del> <sql>
-  foer_nej "TK_FOER_TILSTAND: $1=" "$3"
-  grep -qE "TK_FOER_TILSTAND: .*=(-|[0-9a-f]{32}) \($2\)" <<<"$foer_ud" || { echo "$foer_ud" >&2; fail "før-kontrollen siger ikke, at det er $2"; }
+  foer_nej "$tilstandskode: $1=" "$3"
+  grep -qE "$tilstandskode: .*=(-|[0-9a-f]{32}) \($2\)" <<<"$foer_ud" || { echo "$foer_ud" >&2; fail "før-kontrollen siger ikke, at det er $2"; }
 }
 tilstand_nej "$f_dk" egenskaber "ALTER FUNCTION $f_dk COST 7"
 tilstand_nej "$f_dk" egenskaber "ALTER FUNCTION $f_dk PARALLEL SAFE"
@@ -333,7 +335,7 @@ out=$(laase "$dbn" "$tmp/nye.sql") && [ -z "$out" ] || { echo "$out" >&2; fail "
 paritet "$tmp/kerne.kat" "$dbn" "låseprøven af $nye ændrede kataloget"
 nye_paa "$dbn"; paritet "$tmp/frisk.kat" "$dbn" "kataloget efter $nye afviger fra en frisk base af HEAD"
 praecis "$dbn" "$tmp/nye.praecis"; nye_paa "$dbn"; ens "$tmp/nye.praecis" "$dbn" "anden kørsel af $nye ændrer noget"
-groen "$dbn"; createdb -T "$dbn" "${dbn}v"
+groen "$dbn"; createdb -T "$dbn" "${dbn}v"; createdb -T "$dbn" "${name}_d"
 out=$(q "${dbn}v" -f tests/sql/run-db-verify-disposable.sql 2>&1) || { tail -20 <<<"$out" >&2; fail "db-verify er rød med begge blokke"; }
 # Enheden er også grøn uden blokken; med den skal den have talt funktionerne.
 ! grep 'VERIFY_FAILED' <<<"$out" >&2 && grep -qE "OK: $nye — [0-9]+ funktioner" <<<"$out" && grep -qF 'OK: full db-verify.sql completed' <<<"$out" || fail "db-verify nåede ikke til enden med begge blokke"
@@ -343,11 +345,12 @@ echo "OK 3c blokken $nye to gange oven på kernen, uden låse og med katalog som
 
 # 3b) Tilbagerulningen: nægter, når et tillæg er begyndt, når en funktion er ændret siden, og uden for en transaktion; ellers er alt præcis som før.
 rulning=docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql
-dbr="${name}_r"; createdb -T "$dbp" "$dbr"
-fortryd_nej() {  # <kode> <sql før tilbagerulningen, i samme transaktion>
+dbr="${name}_r"; createdb -T "$dbp" "$dbr"; rul_base=$dbr
+fortryd_nej() {  # <kode> <sql før tilbagerulningen, i samme transaktion>; filen $rulning på $rul_base
   local out
-  if out=$(q "$dbr" -1 -c "SET LOCAL session_replication_role=replica" -c "$2" -f "$rulning" 2>&1); then fail "tilbagerulningen nægtede ikke ($1)"; fi
+  if out=$(q "$rul_base" -1 -c "SET LOCAL session_replication_role=replica" -c "$2" -f "$rulning" 2>&1); then fail "tilbagerulningen nægtede ikke ($1)"; fi
   grep -qF "ERROR:  $1" <<<"$out" || { tail -5 <<<"$out" >&2; fail "tilbagerulningen fejlede uden $1"; }
+  fortryd_ud=$out
 }
 raekke() {  # <tabel> <jsonb med de felter, der tæller>: en opdigtet række uden de øvrige regler
   echo "DO \$x\$ DECLARE r record; BEGIN FOR r IN SELECT conname FROM pg_constraint WHERE conrelid='$1'::regclass AND contype='c' LOOP EXECUTE format('ALTER TABLE $1 DROP CONSTRAINT %I', r.conname); END LOOP; END \$x\$;
@@ -390,6 +393,157 @@ out=$(laase "$dbr" "$rulning") && [ -z "$out" ] || { echo "$out" >&2; fail "tilb
 roed "$dbr"; out=$(foer "$dbr") || { tail -3 <<<"$out" >&2; fail "før-kontrollen er ikke grøn efter tilbagerulningen"; }
 deploy "$dbr"; groen "$dbr"; ens "$tmp/blok.praecis" "$dbr" "blokken efter en tilbagerulning giver noget andet end første gang"
 echo "OK 3b tilbagerulningen nægter ved $n spor af et tillæg, ved ændrede funktioner og uden for en transaktion; ellers er katalog og data præcis som før, og blokken kan lægges på igen"
+
+# 3d) Den næste bloks tilbagerulning og før-kontrol. Den nægter ved hvert spor af en ny person i et tillæg; ellers er alt præcis, som kernen efterlod det.
+dbd="${name}_d"
+rul_nye() { q "$1" -1 -f "$nye_rul" > "$tmp/nye_rul.log" 2>&1 || { tail -5 "$tmp/nye_rul.log" >&2; fail "tilbagerulningen af $nye fejlede på $1"; }; }
+# Kernens egen tilbagerulning nægter, så længe den næste blok ligger på.
+rul_base=$dbd; fortryd_nej 'TK_FORTRYD_DRIFT: ' 'SELECT 1'
+rulning=$nye_rul
+alene() { fortryd_nej "TN_FORTRYD_BRUGT: $1 1" "$2"; grep -qE "TN_FORTRYD_BRUGT: $1 1\$" <<<"$fortryd_ud" || { echo "$fortryd_ud" >&2; fail "prøvens række er mere end ét spor ($1)"; }; n=$((n + 1)); }
+n=0
+while IFS='|' read -r spor tabel felter; do alene "$spor" "$(raekke "$tabel" "$felter")"; done <<'RAEKKER'
+kort|private.creation_import_disposition|{"art":"identitet","vaerdi":{"foraeldre":[]}}
+kort|private.creation_import_disposition|{"art":"identitet","vaerdi":{"familie":null}}
+godkendelse|private.reimport_authorization|{"expected_counts":{"tillaeg":1},"authorized_elements":{"tillaeg:ny_person:p1":{}}}
+godkendelse|private.reimport_authorization|{"expected_counts":{"tillaeg":1},"authorized_elements":{"tillaeg:ny_familie:p1":{}}}
+godkendelse|private.reimport_authorization|{"expected_counts":{"tillaeg":1},"authorized_elements":{"tillaeg:nyt_barn:p1":{}}}
+godkendelse|private.reimport_authorization|{"expected_counts":{"tillaeg":1},"authorized_elements":{"tillaeg:godkendelse:p":{"nye":[{"noegle":"p1"}]}}}
+trin|private.reimport_event|{"operation":"tillaeg","payload":{"trin":"ny_person"}}
+trin|private.reimport_event|{"operation":"tillaeg","payload":{"trin":"ny_familie"}}
+trin|private.reimport_event|{"operation":"tillaeg","payload":{"trin":"nyt_barn"}}
+kobling|private.source_persona_identity|{"evidence":{"rule":"tillaeg-ny-person-v1"}}
+kobling|private.source_persona_identity_event|{"evidence":{"rule":"tillaeg-ny-person-v1"}}
+RAEKKER
+skrevet() { raekke private.reimport_batch "{\"id\":\"00000000-0000-0000-0000-0000000000$1\",\"status\":\"finalized\",\"expected_counts\":$2}"; echo ';'
+  raekke private.creation_import_write "{\"id\":-${1#d},\"batch_id\":\"00000000-0000-0000-0000-0000000000$1\",\"op\":\"$3\",\"tabel\":\"$4\"}"; }
+for tabel in person family family_member person_slaegt_membership person_lineage_membership; do alene skrevet "$(skrevet d1 '{"tillaeg":1}' INSERT $tabel)"; done
+[ "$n" = 16 ] || fail "kun $n spor af en ny person er prøvet"
+# En import, der ikke er lukket, uanset hvor langt den er nået. En, der kun er oprettet, har intet skrevet.
+imp='"id":"00000000-0000-0000-0000-0000000000e1"'; led='"import_id":"00000000-0000-0000-0000-0000000000e1","batch_id":"00000000-0000-0000-0000-0000000000e2"'
+import_med() { raekke private.creation_import "{$imp,\"status\":\"$1\",\"koersel\":1,\"import_key\":\"px\"}"; [ -z "${2:-}" ] || { echo ';'; raekke private.creation_import_batch "{$led}"; echo ';'
+  raekke private.reimport_batch "{\"id\":\"00000000-0000-0000-0000-0000000000e2\",\"status\":\"$2\"}"; }; }
+aabne=("$(import_med 'delvist skrevet')" "$(import_med skrevet)" "$(import_med 'skjult igen')" "$(import_med forberedt finalized)" "$(import_med publiceret open)")
+for a in "${aabne[@]}"; do fortryd_nej 'TN_FORTRYD_IMPORT: 00000000-0000-0000-0000-0000000000e1' "$a"; done
+# En almindelig bog, et tillæg kun på kendte, en frist lukket af redaktøren og en import, der kun er oprettet, er ikke spor.
+q "$dbd" -1 -c 'SET LOCAL session_replication_role=replica' -c "$(raekke private.creation_import_disposition '{"art":"identitet","vaerdi":{"grundlag":"ny_person"}}')" \
+  -c "$(raekke private.reimport_authorization '{"expected_counts":{"tillaeg":1},"authorized_elements":{"tillaeg:godkendelse:p":{"nye":[]},"tillaeg:person:p1":{}}}')" \
+  -c "$(raekke private.reimport_event '{"operation":"tillaeg","payload":{"trin":"vielse"}}')" -c "$(raekke private.source_persona_identity '{"evidence":{"rule":"tillaeg-kendt-person-v1"}}')" \
+  -c "$(skrevet d2 '{"person_creates":1}' INSERT person)" -c "$(skrevet d3 '{"tillaeg":1}' UPDATE person)" -c "$(skrevet d4 '{"tillaeg":1}' INSERT fact)" \
+  -c "$(raekke private.creation_import '{"import_key":"p1","status":"publiceret","vindue_lukket_at":"2020-01-01","vindue_lukket_grund":"redaktoer_valg"}')" -c "$(raekke private.creation_import '{"import_key":"p2","status":"forberedt"}')" \
+  -f "$nye_rul" -c 'DO $$ BEGIN RAISE EXCEPTION $x$PROEVEN RULLES TILBAGE$x$; END $$' > "$tmp/nye_rul.log" 2>&1 || true
+grep -qF 'PROEVEN RULLES TILBAGE' "$tmp/nye_rul.log" || { tail -5 "$tmp/nye_rul.log" >&2; fail "tilbagerulningen af $nye nægter ved noget, kernen selv kan klare"; }
+# En senere ændring af en af de 51 funktioner ville forsvinde. Kernens linje om det samme ser kun kroppen; her tæller også resten.
+f_ny='private.tillaeg_ny(uuid,text)'; f_gl='private.tillaeg_daekning(uuid)'
+aendret() { q "$dbd" -At -c "SELECT regexp_replace(pg_get_functiondef('$1'::regprocedure), '(SELECT|select)', '\\1 ')"; }
+drift=("DROP FUNCTION $f_ny" "$(aendret "$f_ny")" "$(aendret "$f_gl")" "GRANT EXECUTE ON FUNCTION $f_ny TO service_role" "REVOKE EXECUTE ON FUNCTION public.red_slet_person_helt(bigint,text) FROM authenticated"
+  "ALTER FUNCTION $f_gl SECURITY INVOKER" "ALTER FUNCTION $f_gl VOLATILE" "ALTER FUNCTION $f_ny SET timezone='UTC'" "ALTER FUNCTION $f_ny OWNER TO service_role" "CREATE FUNCTION private.tillaeg_ny(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'")
+navne=('kun en del af blokken findes' "$f_ny" "$f_gl" "$f_ny" 'public.red_slet_person_helt(bigint,text)' "$f_gl" "$f_gl" "$f_ny" "$f_ny" "$f_ny")
+for i in "${!drift[@]}"; do fortryd_nej "TN_FORTRYD_DRIFT: ${navne[$i]}" "${drift[$i]}"; done
+if out=$(q "$dbd" -f "$nye_rul" 2>&1); then fail "tilbagerulningen af $nye kørte uden for en transaktion"; fi
+grep -qF TN_FORTRYD_TRANSAKTION <<<"$out" || fail "tilbagerulningen af $nye siger ikke, at den kræver en transaktion"
+# En udgivelse i gang har skrevet i kørslerne og holder deres lås, til den er gemt; så venter tilbagerulningen, og efter 300 ms stopper den.
+q "$dbd" -c BEGIN -c 'LOCK TABLE private.reimport_batch IN ROW EXCLUSIVE MODE' -c 'SELECT pg_sleep(4)' -c COMMIT > /dev/null & igang=$!
+sleep 1; if out=$(q "$dbd" -1 -f "$nye_rul" 2>&1); then fail "tilbagerulningen af $nye ventede ikke på en udgivelse i gang"; fi; wait "$igang"
+grep -qF 'lock timeout' <<<"$out" || { tail -3 <<<"$out" >&2; fail "tilbagerulningen af $nye stoppede af noget andet end låsen"; }
+ens "$tmp/nye.praecis" "$dbd" "tilbagerulningen af $nye nægtede, men ændrede noget"
+ventet=$(printf 'private.%s ShareRowExclusiveLock\n' creation_import creation_import_batch creation_import_disposition creation_import_write reimport_authorization reimport_batch reimport_event source_persona_identity source_persona_identity_event)
+out=$(laase "$dbd" "$nye_rul") && [ "$out" = "$ventet" ] || { echo "$out" >&2; fail "tilbagerulningen af $nye tager andre låse end ventet"; }
+for i in 1 2; do rul_nye "$dbd"; ens "$tmp/blok.praecis" "$dbd" "efter tilbagerulning nr. $i af $nye er kataloget eller data ikke præcis kernens"; done
+out=$(laase "$dbd" "$nye_rul") && [ -z "$out" ] || { echo "$out" >&2; fail "tilbagerulningen af $nye låser en tabel, når blokken allerede er væk"; }
+fortryd_nej "TN_FORTRYD_DRIFT: $f_gl" "$(aendret "$f_gl")"     # også når blokken er væk, og nogen har ændret kernens udgave siden
+groen "$dbd"; out=$(foer "$dbd" "$nye") && grep -q '^OK foer: ' <<<"$out" || { tail -3 <<<"$out" >&2; fail "før-kontrollen af $nye er ikke grøn efter tilbagerulningen"; }
+nye_paa "$dbd"; ens "$tmp/nye.praecis" "$dbd" "$nye efter en tilbagerulning giver noget andet end første gang"
+echo "OK 3d.1 tilbagerulningen af $nye giver præcis kernen, blokken kan lægges på igen, og den nægter ved $n spor, ${#aabne[@]} åbne importer og ${#drift[@]} ændrede funktioner; kernens egen nægter, mens blokken ligger på"
+
+# De rigtige forløb. Kernens tillæg, udgivne og fortrudte, skrevet før blokken: den kan lægges på og tages af, uden at en række er rørt.
+createdb -T "${name}_tr" "${name}_dt"; praecis "${name}_dt" "$tmp/dt.praecis"
+nye_paa "${name}_dt"; rul_nye "${name}_dt"; ens "$tmp/dt.praecis" "${name}_dt" "blokken og tilbagerulningen ændrede noget i en base med kernens egne tillæg"
+gruppe() { q "$1" -v gruppe="$2" -f tests/sql/test-tillaeg-kerne.sql > "$tmp/$2.log" 2>&1 && grep -q "^OK tillaeg-kerne: $2 " "$tmp/$2.log" || { tail -20 "$tmp/$2.log" >&2; fail "gruppen $2 er rød med $nye"; }; }
+# Udgivet: efter en tilbagerulning kunne kernens fortrydelse ikke tage den nye person med. Fortrudt og slettet helt: kortet, godkendelsen og hændelserne ligger der
+# endnu. Kernens »Slet helt« kender ikke navnene på dem, og et nyt forsøg på tillægget ville støde på dem. Derfor nej i alle tre.
+for par in nye_udgivelse:u nye_fortryd:f nye_slet:s faktum:k; do createdb -T "$dbd" "${name}_d${par#*:}"; done
+gruppe "${name}_du" nye_udgivelse & pid_u=$!; gruppe "${name}_df" nye_fortryd & pid_n=$!; gruppe "${name}_ds" nye_slet
+wait "$pid_u" || fail "gruppen nye_udgivelse"; wait "$pid_n" || fail "gruppen nye_fortryd"
+for par in 'u:kort [0-9]+, godkendelse [0-9]+, trin [0-9]+, kobling [0-9]+, skrevet [0-9]+' 'f:kort [0-9]+, godkendelse [0-9]+, trin [0-9]+.*' 's:kort [0-9]+, .*'; do
+  rul_base="${name}_d${par%%:*}"; fortryd_nej 'TN_FORTRYD_BRUGT: ' 'SELECT 1'
+  grep -qE "TN_FORTRYD_BRUGT: ${par#*:}\$" <<<"$fortryd_ud" || { tail -3 <<<"$fortryd_ud" >&2; fail "tilbagerulningen siger ikke alle spor på $rul_base"; }
+  sed -nE 's/^.*(TN_FORTRYD_BRUGT: .*)$/    \1/p' <<<"$fortryd_ud"
+done
+# Kun kendte, skrevet og udgivet under blokken, og så rullet tilbage: kernens egne funktioner skjuler og fortryder dem, og intet af dem er tilbage. Prøven efterlader også
+# en import, der ikke er lukket; den stopper tilbagerulningen, til den er det.
+dbo="${name}_dk"; gruppe "$dbo" faktum
+rul_base=$dbo; fortryd_nej 'TN_FORTRYD_IMPORT: ' 'SELECT 1'
+q "$dbo" -c "SET session_replication_role=replica" -c "UPDATE private.creation_import SET status='fortrudt' WHERE status='delvist skrevet'"
+rul_nye "$dbo"
+# Gruppen skifter selv fortællekontrakten og dermed nogle rettigheder; facit er derfor basen, hvor den samme gruppe har kørt på kernen alene.
+q "$dbo" -At -f "$ddl/katalog.sql" > "$tmp/dk.kat"; q "${name}_tf" -At -f "$ddl/katalog.sql" > "$tmp/tf.kat"
+[ "$(wc -l < "$tmp/tf.kat")" -gt 3000 ] && diff "$tmp/tf.kat" "$tmp/dk.kat" >&2 || fail "kataloget er ikke kernens efter tilbagerulningen på $dbo"
+fortryd_tillaeg() {  # <base> <importens nøgle>: skjul og fortryd et udgivet tillæg, som programmet gør det: låsen først, så begge overgange og afslutningen
+  q "$1" -At -v noegle="$2" <<'SQL' > "$tmp/fortryd.log" 2>&1 || { tail -5 "$tmp/fortryd.log" >&2; fail "kernen kunne ikke fortryde tillægget $2 efter tilbagerulningen"; }
+BEGIN;
+SELECT set_config('request.jwt.claim.sub', id::text, true), set_config('request.jwt.claims', jsonb_build_object('sub', id)::text, true) FROM public.profiles WHERE rolle = 'redaktion' ORDER BY id LIMIT 1;
+SELECT public.red_tillaeg_laas(i.id, 'fortryd', jsonb_build_array(jsonb_build_object('source_id', i.source_id, 'profile_id', i.profiles#>>'{0,profile_id}')), NULL, NULL, NULL) IS NOT NULL
+  FROM private.creation_import i WHERE i.import_key = :'noegle';
+SELECT set_config('proeve.noegle', :'noegle', true);
+DO $$
+DECLARE i private.creation_import%ROWTYPE; v_op text; v_n text; v jsonb; v_m text; v_p text; v_batch uuid;
+BEGIN
+  FOREACH v_op IN ARRAY ARRAY['hide', 'reverse'] LOOP
+    SELECT * INTO STRICT i FROM private.creation_import WHERE import_key = current_setting('proeve.noegle');
+    v_n := 'import-' || v_op || ':' || i.import_key;
+    v := jsonb_build_object('status_foer', i.status, 'overgang_nr', (SELECT count(*) FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id = c.batch_id
+      JOIN private.reimport_authorization a ON a.id = b.authorization_id WHERE c.import_id = i.id AND a.expected_counts ?| ARRAY['import_activate', 'import_hide', 'import_reverse']));
+    v_m := encode(sha256(convert_to(v_op || i.id, 'UTF8')), 'hex');
+    v_p := CASE v_op WHEN 'reverse' THEN public.red_fortryd_import_preview(i.id)->>'preview_sha256' ELSE v_m END;
+    v_batch := public.red_begin_import_overgang(i.id, public.red_authorize_import_reimport(v_m, v_p,
+      jsonb_build_object('database_name', current_database(), 'system_identifier', (pg_control_system()).system_identifier::text)::text, i.source_id, i.profiles#>>'{0,profile_id}',
+      i.profiles#>>'{0,profile_sha256}', jsonb_build_object('person_creates', 0, 'source_evidence', 0, 'import_' || v_op, 1), jsonb_build_object(v_n, v), gen_random_uuid(),
+      clock_timestamp() + interval '1 hour', i.id, NULL, NULL), v_m, v_p);
+    EXECUTE format('SELECT public.red_apply_reimport_import_%s($1, $2, $3)', v_op) USING v_batch, v_n, v;
+    PERFORM public.red_finalize_import_batch(v_batch);
+  END LOOP;
+END $$;
+SELECT public.red_tillaeg_afslut(id) FROM private.creation_import WHERE import_key = :'noegle';
+COMMIT;
+SQL
+}
+tillaeg_i() { q "$1" -At -c "SELECT string_agg(i.status || ' ' || (SELECT count(*) FROM private.creation_import_write w JOIN public.fact f ON f.id = (w.pk->>'id')::bigint WHERE w.import_id = i.id AND w.tabel = 'fact' AND w.op = 'INSERT'), ', ' ORDER BY i.import_key)
+  FROM private.creation_import i WHERE i.import_key IN ('tf-faa', 'tf-mange', 'tf-ny')"; }
+[ "$(tillaeg_i "$dbo")" = 'publiceret 200, publiceret 800, publiceret 5' ] || fail "prøvens tillæg på kendte er ikke som ventet før fortrydelsen: $(tillaeg_i "$dbo")"
+for noegle in tf-ny tf-faa tf-mange; do fortryd_tillaeg "$dbo" "$noegle"; done
+[ "$(tillaeg_i "$dbo")" = 'fortrudt 0, fortrudt 0, fortrudt 0' ] || fail "et tillæg er ikke helt fortrudt: $(tillaeg_i "$dbo")"
+echo "OK 3d.2 tilbagerulningen nægter, når et tillæg med nye er udgivet, fortrudt eller slettet helt; med kun kendte i tillæggene lykkes den, og kernen kan fortryde dem bagefter"
+
+# Før-kontrollen: ja på kernen, nej uden den, nej med blokken og nej ved hver afvigelse.
+python3 "$ddl/synk.py" --tjek-base-nye "$dbp" || fail "tilstanden i før-kontrollen af $nye er ikke den, prods base med kernen har"
+if python3 "$ddl/synk.py" --tjek-base-nye "$dbd" > /dev/null 2>&1; then fail "synk.py --tjek-base-nye ser ikke, at basen er en anden"; fi
+ens "$tmp/blok.praecis" "$dbp" "prøverne på kernen ændrede noget"
+out=$(foer "$dbp" "$nye") && grep -q '^OK foer: ' <<<"$out" || { tail -5 <<<"$out" >&2; fail "før-kontrollen af $nye er ikke grøn på kernen"; }
+if out=$(foer "$dbd" "$nye"); then fail "før-kontrollen af $nye er grøn, efter blokken er lagt på"; fi; grep -qF TN_FOER_FINDES <<<"$out" || fail "før-kontrollen af $nye siger ikke, at blokken er der"
+if out=$(foer "$dbi" "$nye"); then fail "før-kontrollen af $nye er grøn uden kernen"; fi; grep -qE 'TN_FOER_FORGAENGER: tillaeg-kerne$' <<<"$out" || fail "før-kontrollen af $nye siger ikke, at kernen mangler"
+nej=0; foer_blok=$nye; tilstandskode=TN_FOER_TILSTAND
+foer_nej TN_FOER_FINDES 'CREATE FUNCTION private.tillaeg_ny(integer) RETURNS integer LANGUAGE sql AS $$SELECT 1$$'
+foer_nej TN_FOER_FINDES 'CREATE FUNCTION public.tillaeg_dato(text) RETURNS integer LANGUAGE sql AS $$SELECT 1$$'
+foer_nej "TN_FOER_AFVIGER: $f_gl" "$(aendret "$f_gl")"     # her er $dbd's udgave blokkens, altså også en anden end kernens
+foer_nej "TN_FOER_AFVIGER: $f_gl" "DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('$f_gl'::regprocedure), 'SELECT', 'SELECT '); END \$\$"
+foer_nej "TN_FOER_AFVIGER: $f_gl" "ALTER FUNCTION $f_gl SECURITY INVOKER"
+foer_nej "TN_FOER_AFVIGER: $f_gl" "ALTER FUNCTION $f_gl VOLATILE"
+foer_nej "TN_FOER_AFVIGER: $f_gl" "ALTER FUNCTION $f_gl SET timezone='UTC'"
+foer_nej "TN_FOER_AFVIGER: $f_gl" "GRANT EXECUTE ON FUNCTION $f_gl TO service_role"
+foer_nej "TN_FOER_AFVIGER: $f_gl" "ALTER FUNCTION $f_gl OWNER TO service_role"
+foer_nej "TN_FOER_AFVIGER: $f_gl" "CREATE FUNCTION private.tillaeg_daekning(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'"
+foer_nej "TN_FOER_AFVIGER: $f_gl" "DROP FUNCTION $f_gl"
+foer_nej 'TN_FOER_AFVIGER: public.red_tillaeg_afslut(uuid)' 'REVOKE EXECUTE ON FUNCTION public.red_tillaeg_afslut(uuid) FROM authenticated'
+for a in "${aabne[@]}"; do foer_nej 'TN_FOER_IMPORT: 00000000-0000-0000-0000-0000000000e1' "SET LOCAL session_replication_role=replica; $a"; done
+tilstand_nej "$f_ip" krop "DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('$f_ip'::regprocedure), 'SELECT', 'SELECT '); END \$\$"
+tilstand_nej "$f_ip" adgang "GRANT EXECUTE ON FUNCTION $f_ip TO anon"
+tilstand_nej "$f_gl" egenskaber "ALTER FUNCTION $f_gl COST 7"
+tilstand_nej private.creation_import_disposition kolonner 'ALTER TABLE private.creation_import_disposition ADD COLUMN proeve text'
+tilstand_nej private.creation_import_disposition triggere 'ALTER TABLE private.creation_import_disposition DISABLE TRIGGER USER'
+tilstand_nej 'event trigger proeve' ny "CREATE FUNCTION public.proeve_et() $event_trigger; CREATE EVENT TRIGGER proeve ON ddl_command_end EXECUTE FUNCTION public.proeve_et()"
+ens "$tmp/blok.praecis" "$dbp" "prøverne af før-kontrollen af $nye ændrede noget"
+echo "OK 3d.3 før-kontrollen af $nye er grøn på kernen og siger nej uden kernen, med blokken og til $nej afvigelser"
 
 # 4) Tidligere blokke, hvis egne upgrade-tests er pensioneret (tests/ikke-i-ci.txt), kan stadig rulles tilbage på prods base, nyeste først. Listen er
 #    TIDLIGERE i udgangspunkt.sh.
