@@ -511,6 +511,12 @@ SQL
 tillaeg_i() { q "$1" -At -c "SELECT string_agg(i.status || ' ' || (SELECT count(*) FROM private.creation_import_write w JOIN public.fact f ON f.id = (w.pk->>'id')::bigint WHERE w.import_id = i.id AND w.tabel = 'fact' AND w.op = 'INSERT'), ', ' ORDER BY i.import_key)
   FROM private.creation_import i WHERE i.import_key IN ('tf-faa', 'tf-mange', 'tf-ny')"; }
 [ "$(tillaeg_i "$dbo")" = 'publiceret 200, publiceret 800, publiceret 5' ] || fail "prøvens tillæg på kendte er ikke som ventet før fortrydelsen: $(tillaeg_i "$dbo")"
+# En frist, redaktøren lukkede under blokken, er stadig lukket for kernens funktioner.
+frist() { q "$dbo" -c 'SET session_replication_role=replica' -c "UPDATE private.creation_import SET (vindue_lukket_at, vindue_lukket_grund) = ($1) WHERE import_key='tf-ny'"; }
+frist "now(), 'redaktoer_valg'"
+if (fortryd_tillaeg "$dbo" tf-ny) 2> /dev/null; then fail "kernen fortrød et tillæg, hvis frist redaktøren havde lukket"; fi
+grep -q 'VINDUE_LUKKET' "$tmp/fortryd.log" || { tail -5 "$tmp/fortryd.log" >&2; fail "kernen siger ikke, at fristen er lukket"; }
+frist 'NULL, NULL'
 for noegle in tf-ny tf-faa tf-mange; do fortryd_tillaeg "$dbo" "$noegle"; done
 [ "$(tillaeg_i "$dbo")" = 'fortrudt 0, fortrudt 0, fortrudt 0' ] || fail "et tillæg er ikke helt fortrudt: $(tillaeg_i "$dbo")"
 echo "OK 3d.2 tilbagerulningen nægter, når et tillæg med nye er udgivet, fortrudt eller slettet helt; med kun kendte i tillæggene lykkes den, og kernen kan fortryde dem bagefter"
