@@ -87,6 +87,8 @@ import { laesRetMaal, tilbageSti } from './data/retAdresse';
 import { erOevende, glemRet, huskOeve } from './components/ret/useRetTil';
 import { SamletPerson, type Gemt, type SamletKontrakt } from './redaktion/SamletPerson';
 import { findGruppe } from './redaktion/samletData';
+import { parseRedaktionPath, redaktionPath } from './redaktion/adresse';
+import { SLAGS, slagsFor, type Slags } from './redaktion/slags';
 import { TilfoejEmbede } from './redaktion/svar/EmbedeForm';
 import { aendrerSamletModel, fortrydelseAendrerSamletModel, useSamletModel } from './redaktion/useSamletModel';
 
@@ -185,32 +187,12 @@ const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'me
 const HAR_OBJEKT_MATERIALE = new Set(['estate', 'arms']);
 // --- Tokens (fra designet) ---
 
-// #552 (projektejeren 1/12): »Embeder & hverv« er fjernet — embeder rettes på personen. »Narrativer«
-// er ude af menuen (rå bogtekst-rækker uden navn; teksterne redigeres på deres subjekt, #557), men
-// nøglen bevares, så dybe links som /redaktion/narrative/:id (fx fra SletHeltDialog) stadig virker.
+// #552 (projektejeren 1/12): »Embeder & hverv« er fjernet — embeder rettes på personen.
 // Menuen grupperes efter redaktørens opgave (#552): Indhold (det man retter), Arbejdskøer (tvivl
-// maskinen har rejst) og Styring (synlighed og fortryd). Rækkefølgen her er menuens rækkefølge.
-type MenuGruppe = 'Indhold' | 'Arbejdskøer' | 'Styring';
-const MENU_GRUPPER: MenuGruppe[] = ['Indhold', 'Arbejdskøer', 'Styring'];
-const ENTITIES: { key: string; label: string; icon: string; gruppe: MenuGruppe; iMenu?: false }[] = [
-  { key: 'person', label: 'Personer', icon: '☗', gruppe: 'Indhold' },
-  { key: 'family', label: 'Familier', icon: '⚭', gruppe: 'Indhold' },
-  { key: 'slaegt', label: 'Slægten', icon: '⚘', gruppe: 'Indhold' },
-  { key: 'narrative', label: 'Narrativer', icon: '¶', gruppe: 'Indhold', iMenu: false },
-  { key: 'estate', label: 'Godser', icon: '⌂', gruppe: 'Indhold' },
-  { key: 'steder', label: 'Steder', icon: '⌖', gruppe: 'Indhold' },
-  { key: 'majorat', label: 'Majorater', icon: '⚜', gruppe: 'Indhold' },
-  { key: 'org', label: 'Organisationer', icon: '◈', gruppe: 'Indhold' },
-  { key: 'arms', label: 'Våben', icon: '⛨', gruppe: 'Indhold' },
-  { key: 'source', label: 'Kilder', icon: '§', gruppe: 'Indhold' },
-  { key: 'media', label: 'Medier', icon: '▦', gruppe: 'Indhold' },
-  { key: 'foraeldre-konflikter', label: 'Forældre-konflikter', icon: '⚠', gruppe: 'Arbejdskøer' },
-  { key: 'kildepersonaer', label: 'Kildepersonaer', icon: '⌕', gruppe: 'Arbejdskøer' },
-  { key: 'sammenlign', label: 'Sammenlign udgaver', icon: '⇄', gruppe: 'Arbejdskøer' },
-  { key: 'feed', label: 'Feed-styring', icon: '⚑', gruppe: 'Styring' },
-  // Review 37 P11: fortrydelige sletninger, også efter genindlæsning.
-  { key: 'slettede-personer', label: 'Slettede personer', icon: '↺', gruppe: 'Styring' },
-];
+// maskinen har rejst) og Styring (synlighed og fortryd). Rækkefølgen er den i SLAGS.
+const MENU_GRUPPER = ['Indhold', 'Arbejdskøer', 'Styring'] as const;
+const menuGruppe = (s: Slags): (typeof MENU_GRUPPER)[number] =>
+  (s.plads === 'overblik' ? 'Arbejdskøer' : s.key === 'feed' || s.key === 'slettede-personer' ? 'Styring' : 'Indhold');
 const MANGE_FELT = new Set(['dekoration']);
 // UI-entitetsnøgle → DB subjekt_type + primær-felt (til forslag via red_suggest). Eksplicit
 // map, så UI-nøgler ('org','arms') ikke lækker rå til basen, der bruger fulde navne.
@@ -268,18 +250,6 @@ function sideAdvarsel(k: { sourceId: number | null; sideTrykt?: string | null; s
   if (!k || k.sourceId == null || k.sideTrykt || !k.side) return null;
   if (v.sourceId !== k.sourceId || v.sideTrykt.trim() !== '') return null;
   return `Den gemte side (PDF ${k.side}) kunne ikke omregnes. Skriv den trykte side.`;
-}
-
-// URL-grammatik (matcher web/vercel.json's SPA-fallback + allerede etableret navngivning i
-// mobile/src/app/redaktion/): /redaktion → entity 'person', intet recordId · /redaktion/:entity
-// → entity, intet recordId · /redaktion/:entity/:id → entity + recordId · /redaktion/person/:id/samlet → den samlede side (#552).
-function parseRedaktionPath(path: string): { entity: string; recordId: string | null; visning: 'samlet' | null } {
-  const seg = path.split('/').filter(Boolean); // ['redaktion', entity?, id?, visning?]
-  const entity = seg[1] || 'person';
-  return { entity, recordId: seg[2] || null, visning: entity === 'person' && seg[2] && seg[3] === 'samlet' ? 'samlet' : null };
-}
-function redaktionPath(entity: string, recordId: string | null): string {
-  return recordId ? `/redaktion/${entity}/${recordId}` : `/redaktion/${entity}`;
 }
 
 // Task 9b (personers OCR-kvalitetsark, integrationshalvdel): Liste/Kvalitetsark-visning for
@@ -2490,15 +2460,15 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         {MENU_GRUPPER.map((gruppe, gi) => (
           <nav key={gruppe} aria-label={gruppe} style={{ marginTop: gi === 0 ? 0 : 14 }}>
             <div style={{ padding: '0 8px 8px', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted }}>{gruppe}</div>
-            {ENTITIES.filter((e) => e.gruppe === gruppe && e.iMenu !== false).map((e) => {
+            {SLAGS.filter((e) => e.iMenu && menuGruppe(e) === gruppe).map((e) => {
               const active = e.key === entity;
               // Arbejdskøer viser antal ventende som et markeret tal; indholdspunkter viser antal poster.
               const koeAntal = e.key === 'foraeldre-konflikter' ? konfliktAntal : null;
               const antal = e.key === 'person' ? persons.length || '' : (recCache[e.key]?.length ?? '');
               return (
                 <div key={e.key} onClick={() => goToEntity(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', marginBottom: 2 }}>
-                  <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.icon}</span>
-                  <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.label}</span>
+                  <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.ikon}</span>
+                  <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.flertal}</span>
                   {koeAntal != null && koeAntal > 0
                     ? <span aria-label={`${koeAntal} venter`} style={{ fontFamily: T.mono, fontSize: 10.5, fontWeight: 600, color: T.onBordeaux, background: T.bordeaux, borderRadius: 9, padding: '1px 7px' }}>{koeAntal}</span>
                     : <span style={{ fontFamily: T.mono, fontSize: 10.5, color: active ? T.bordeaux : T.inkMuted }}>{antal}</span>}
@@ -2566,7 +2536,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // ---- Record-liste ----
   function renderList() {
-    const title = ENTITIES.find((e) => e.key === entity)?.label ?? '';
+    const title = slagsFor(entity)?.flertal ?? '';
     const b = personBrowse; // non-null ⇔ entity === 'person' (fungerer som person-diskriminator)
     const mediaQuery = query.trim().toLowerCase();
     const mediaFiltered = sortMediaForQueue(mediaBibliotek.filter((m) => {
@@ -4421,7 +4391,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }
 
   function renderGenericEditor() {
-    const ent = ENTITIES.find((e) => e.key === entity);
+    const ent = slagsFor(entity);
     // Et majorat er også en estate-række, så begge sider får godsredigeringen (#555, #554 trin 2).
     const erGodsSide = entity === 'estate' || entity === 'majorat';
     const db = ENTITY_DB[entity] ?? { type: entity, felt: 'navn' };
@@ -4480,9 +4450,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     return (
       <div style={{ padding: '24px 30px 60px', maxWidth: 760 }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
-          <span style={{ width: 54, height: 54, borderRadius: 12, background: T.bordeauxTint, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, color: T.bordeaux }}>{ent?.icon}</span>
+          <span style={{ width: 54, height: 54, borderRadius: 12, background: T.bordeauxTint, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, color: T.bordeaux }}>{ent?.ikon}</span>
           <div style={{ flex: 1 }}>
-            <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.12em', textTransform: 'uppercase', color: T.inkMuted }}>{ent?.label}</div>
+            <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.12em', textTransform: 'uppercase', color: T.inkMuted }}>{ent?.flertal}</div>
             <div style={{ fontFamily: T.serif, fontSize: 28, fontWeight: 600, lineHeight: 1.05, marginTop: 2 }}>{curRecord.label}</div>
           </div>
         </div>
@@ -4491,7 +4461,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             at posten ikke kan rettes her endnu (#555), i stedet for at kvittere for en ændring, der aldrig sker. */}
         {erGodsSide && role === 'redaktion' ? null : (
         <div style={{ marginTop: 16, ...annoBox, fontSize: 13.5, lineHeight: 1.5, color: T.inkSecondary }}>
-          {ent?.label ?? 'Posten'} kan endnu ikke rettes her. Indtil videre rettes navne og sammenlægninger uden for
+          {ent?.flertal ?? 'Posten'} kan endnu ikke rettes her. Indtil videre rettes navne og sammenlægninger uden for
           redaktionen{HAR_OBJEKT_MATERIALE.has(entity) ? '; billeder kan dog tilføjes og fjernes nedenfor' : ''}.
         </div>
         )}
