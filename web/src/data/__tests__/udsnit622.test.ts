@@ -45,7 +45,6 @@ const model = byg(fuld);
 const modeller = svar.map((s) => byg(s.raekker));
 const kanon = (m: Model, id: string) => m.canonicalIdById?.[id] ?? id;
 const ider = (r: Raekker) => r.personer.map((p) => String(p.id));
-const N = 920000;
 
 
 // Alt, modellen siger om én person. `familie`: også ægtefæller, forældre og børn, som kun kernen har fuldt.
@@ -148,7 +147,6 @@ describe('hvilke slægter en person og en besiddelse vises under', () => {
 });
 
 // En forespørgsel om to er summen af to om én, bortset fra koblinger mellem poster på hver sin side. Det prøves mod databasens egne svar om to.
-const saet = (navn: string) => { const s = spoerg(navn); return s && new Set(ider(s.raekker)); };
 const koordinatNr = new Map(fuld.koordinater.map((k, i) => [k, i]));
 function raekkerOm(med: ReadonlySet<string>, koordinater: Raekker['koordinater'], fra: Raekker = fuld): Raekker {
   const har = (id: unknown) => med.has(String(id));

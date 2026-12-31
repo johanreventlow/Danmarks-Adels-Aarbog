@@ -18249,7 +18249,7 @@ DO $verify_udsnit_622$
 DECLARE v_r record; v_f regprocedure; v_s record; v_j jsonb; v_g jsonb; v_ider bigint[]; v_n bigint; v_dele integer; v_slaegter integer:=0; v_skjult bigint; v_synlig bigint;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-      ('public.public_slaegt_udsnit_grundlag(bigint,bigint)',true,'generic','anon,authenticated'), ('public.public_besiddelse_slaegter()',true,'custom','anon,authenticated'),
+      ('public.public_slaegt_udsnit_grundlag(bigint,bigint)',true,'generic','anon,authenticated'), ('public.public_besiddelse_slaegter()',true,'generic','anon,authenticated'),
       ('public.public_slaegt_udsnit(bigint,bigint)',false,'generic','anon,authenticated'), ('public.public_ane_kreds(bigint[])',false,'generic','anon,authenticated'),
       ('public.public_navneliste(integer)',false,'generic','anon,authenticated'),
       ('private.udsnit_poster(bigint[],bigint[],boolean)',false,'generic',NULL), ('private.udsnit_grupper(bigint[],bigint[])',false,'generic',NULL),
@@ -18291,6 +18291,13 @@ BEGIN
          EXCEPT ALL SELECT x->>'family_id',x->>'person_id',x->>'rolle' FROM jsonb_array_elements(v_j->'familiemedlemmer') x)
       UNION ALL (SELECT x->>'alias',x->>'canonical','' FROM jsonb_array_elements(v_j->'samme_som') x
          EXCEPT ALL SELECT r.subjekt_id::text,r.objekt_id::text,'' FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person')
+      UNION ALL (SELECT r.subjekt_id::text,r.objekt_id::text,'' FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+           AND r.subjekt_id=ANY(v_ider) AND r.objekt_id=ANY(v_ider)
+           AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')
+         EXCEPT ALL SELECT x->>'alias',x->>'canonical','' FROM jsonb_array_elements(v_j->'samme_som') x)
+      UNION ALL (SELECT r.subjekt_id::text,r.objekt_id::text,r.rolle FROM public.relation r WHERE r.rolle IN ('henviser_til','fejlpost_af') AND r.subjekt_type='person'
+           AND r.objekt_type='person' AND r.subjekt_id=ANY(v_ider) AND r.objekt_id=ANY(v_ider)
+         EXCEPT ALL SELECT x->>'subjekt_id',x->>'objekt_id',x->>'rolle' FROM jsonb_array_elements(v_j->'postmarkeringer') x)
       UNION ALL (SELECT x->>'subjekt_id',x->>'objekt_id',x->>'rolle' FROM jsonb_array_elements(v_j->'postmarkeringer') x
          EXCEPT ALL SELECT r.subjekt_id::text,r.objekt_id::text,r.rolle FROM public.relation r WHERE r.rolle IN ('henviser_til','fejlpost_af') AND r.subjekt_type='person' AND r.objekt_type='person')) y;
     IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — udsnittet afviger fra tabellernes rækker (% rækker)',v_n; END IF;

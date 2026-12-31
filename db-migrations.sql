@@ -100982,9 +100982,8 @@ REVOKE ALL ON FUNCTION private.udsnit_grupper(bigint[],bigint[]) FROM PUBLIC,ano
 -- grundlaget: medlemskaber og gemte slægtled er lukkede for klientrollerne. Alle ejere vandres på én gang. Reglen er ens begge veje i registrets rækker (klienten
 -- kan derudover afvise en umulig forælder eller en gruppe poster), så personer uden
 -- slægt, der hænger sammen, har samme svar; de samles i grupper i stedet for at blive vandret én ad gangen. Svaret nævner ingen personer.
--- Planen lægges ved hvert kald ud fra det rigtige antal ejere. En fast plan regner med ti personer og sammenligner alle med alle: 4 sekunder ved 8.000 ejere mod 0,4.
 CREATE OR REPLACE FUNCTION public.public_besiddelse_slaegter()
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog SET plan_cache_mode=force_custom_plan AS $$
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
 DECLARE
   v_red boolean:=public.current_rolle()='redaktion';
   v_tvivl boolean; v_beregnet private.person_kilde_koordinat[]:='{}'; v_linjer text[]; v_linjers_slaegt bigint[];
@@ -101025,6 +101024,9 @@ BEGIN
        AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')) k;
   SELECT coalesce(array_agg(g.knude),'{}'),coalesce(array_agg(g.gruppe),'{}') INTO v_poster,v_personer FROM private.udsnit_grupper(v_fra,v_til) g;
 
+  -- Herfra lægges planen ud fra det rigtige antal ejere. En fast plan regner med ti personer og sammenligner alle med alle: 4 sekunder ved 8.000 ejere mod
+  -- 0,4. Løkken ovenfor beholder sin faste plan; dér ville hele listen over ventende slægtled skulle med i planen i hver runde. Gælder kun til funktionens slutning.
+  PERFORM set_config('plan_cache_mode','force_custom_plan',true);
   -- Personer uden slægt samlet, når de er ægtefæller eller forælder og barn. Familien er selv en knude, når en af dens partnere er uden slægt. Personer
   -- har lige numre og familier ulige, så de aldrig mødes.
   WITH p AS MATERIALIZED (SELECT * FROM unnest(v_poster,v_personer) AS p(post,person)),

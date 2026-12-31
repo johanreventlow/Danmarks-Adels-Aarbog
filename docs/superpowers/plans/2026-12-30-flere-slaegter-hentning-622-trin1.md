@@ -274,8 +274,13 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 **Resultat (31/12):**
 
 - **Loftet på 8.000 holdt ikke for besiddelserne.** Med 8.000 ejere tog `public_besiddelse_slaegter()` 4,2 sekunder på Mac'en, og gæster afbrydes efter 3. Den faste plan regnede med ti
-  personer. Funktionen lægger nu sin plan ved hvert kald: 0,43 sekunder ved 8.000 ejere og 28 ms med dagens data (23 før). `test-udsnit-622.sh` kræver højst 2 sekunder og dumper den gamle udgave.
-  Slægtsudsnittet tog 0,36-0,41 sekunder med 7.773 personer.
+  personer. De to tunge forespørgsler lægger nu deres plan ud fra det rigtige antal: 0,40 sekunder ved 8.000 ejere, 17 ms med dagens data (22 før) og 100 ms, mens slægtleddene venter (105
+  før), målt skiftevis. En plan pr. kald for hele funktionen gav 125 ms, fordi listen over ventende slægtled så skulle med i planen i hver runde. `test-udsnit-622.sh` kræver højst 2
+  sekunder og dumper den gamle udgave. Slægtsudsnittet tog 0,36-0,41 sekunder med 7.773 personer.
+- **Navnelisten, mens slægtleddene venter:** 528 ms i alt mod 272 for dagens tre kald, fordi hver del regner slægtleddene selv; ellers 288 ms mod 191. Ventetiden findes kun fra en ændring til næste
+  ombygning. Det accepteres i trin 1. Tager et kald i prod over 1,5 sekund i opgave 9, hentes slægtleddene én gang i det nuværende samlede kald i stedet.
+- **Ændret efter reviewet i opgave 6, til det næste review:** stifterne for alle linjer (slægtsudsnit og anekreds), lige og ulige numre for personer og familier i besiddelsernes grupper, planvalget i
+  `public_besiddelse_slaegter`, `RETURNS record` på `udsnit_linjer` og hele verify-enheden.
 - **Opgraderingstesten** bygger på prods SQL efter §136 (`9d2b57c79`, tillægskernen) og afløser `test-tillaeg-kerne-upgrade.sh`. Kommer en anden blok i prod først, skal `PROD_SQL` skiftes, og
   den nye bloks tilbagerulning føjes til trin 5.
 - `tools/udsnit-622-ddl/foer.sql` og `fortryd.sql` er skrevet her, fordi testen bruger dem. Resten af mappen hører til opgave 9.
