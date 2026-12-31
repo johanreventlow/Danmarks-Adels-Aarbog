@@ -128,8 +128,8 @@ test_that("rækkefølgen: låsekaldet er første kald efter tidsgrænsen, alt sk
   kald <- base$kald()
   expect_identical(kald[1:8], c("connect", "tillaeg_aktoer", tt_efter_start))
   expect_identical(kald[9:16], c("advisory_lock", "preflight", "authorize", "preflight_authorization", "begin_import_batch", "batch_result", "tillaeg_samlet", "finalize_import_batch"))
-  expect_identical(kald[kald %in% c("begin", "commit", "rollback", "tillaeg_laas", "tillaeg_samlet", "tillaeg_skrevet", "begin_import_overgang", "import_activate", "tillaeg_tael", "tillaeg_afslut", "luk")],
-    c("begin", "tillaeg_laas", "tillaeg_tael", "tillaeg_tael", "tillaeg_samlet", "tillaeg_samlet", "tillaeg_skrevet", "begin_import_overgang", "import_activate", "tillaeg_tael", "tillaeg_tael", "tillaeg_afslut", "commit"))
+  expect_identical(kald[kald %in% c("begin", "commit", "rollback", "tillaeg_laas", "tillaeg_samlet", "tillaeg_skrevet", "begin_import_overgang", "import_activate", "tillaeg_koordinater", "tillaeg_tael", "tillaeg_afslut", "luk")],
+    c("begin", "tillaeg_laas", "tillaeg_tael", "tillaeg_tael", "tillaeg_samlet", "tillaeg_samlet", "tillaeg_skrevet", "begin_import_overgang", "import_activate", "tillaeg_koordinater", "tillaeg_tael", "tillaeg_tael", "tillaeg_afslut", "commit"))
   expect_identical(base$forbindelser(), 1L)
   laas <- Filter(function(l) l$kald == "tillaeg_laas", base$log())[[1L]]$args
   expect_identical(laas[[2L]], "udgiv")
@@ -245,9 +245,9 @@ tt_begge("tidsgraense: serverens afbrydelse får sin egen kode, og grænsen sæt
   p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
   expect_match(p$ud, "^STOP TILLAEG_TIDSGRAENSE: intet er skrevet: SQLSTATE 25P04: ")
   start <- Filter(function(l) l$kald == "tillaeg_start", base$log())
-  expect_identical(lapply(start, function(l) l$args), list(list(60000L), list(60000L)))
+  expect_identical(lapply(start, function(l) l$args), list(list(180000L), list(180000L)))
   # Opslaget venter længere end den gamle transaktion kan leve.
-  expect_identical(Filter(function(l) l$kald == "tillaeg_status", base$log())[[1L]]$args[[3L]], "65000ms")
+  expect_identical(Filter(function(l) l$kald == "tillaeg_status", base$log())[[1L]]$args[[3L]], "185000ms")
 })
 
 tt_afbryd <- function(...) stop(structure(class = c("interrupt", "condition"), list(message = "", call = NULL)))
