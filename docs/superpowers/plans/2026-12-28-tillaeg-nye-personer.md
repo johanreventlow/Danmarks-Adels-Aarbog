@@ -411,6 +411,15 @@ har oprettet en person. Derefter runbook, `status.md`, `teknisk-maalarkitektur.m
 `redaktoer_foerst` (har en redaktør gemt samme barn, stopper importen). Det modsatte lover vi ikke: kom importen først, kan redaktøren bagefter oprette barnet igen, for `red_opret_person` og
 `red_tilfoej_barn` søger ikke efter dubletter. Sådan er det for alle personer i dag.
 
+**Som bygget (opgave 12, databasedelen):** kernen kommer i prod først, og blokken er sin egen ændring bagefter: 27 nye og 24 erstattede funktioner. `koer-blok.zsh tillaeg-nye-personer` kan det samme
+som for kernen, med egen før-kontrol, efterkontrol og tilbagerulning; `synk.py` skriver filerne og holder dem ens med blokken. Runbookens afsnit 8 har forløbet og koderne.
+
+- Tilbagerulningen afviser ikke kun, når et tillæg **har** en ny person, men når et tillæg nogensinde har haft en, også hvis det er fortrudt, eller personen er slettet helt. Kernens funktioner kender
+  ikke sporene. Den afviser også ved en åben import, og når en af de 51 funktioner er ændret senere. Tillæg med kun kendte hindrer den ikke; kernen kan fortryde dem bagefter.
+- Kernen kan ikke rulles tilbage, mens blokken ligger på (`TK_FORTRYD_DRIFT`).
+- `test-tillaeg-kerne-upgrade.sh` trin 3c og 3d prøver blokken og tilbagerulningen på prods SQL med kernen, og `tools/tillaeg-kerne-ddl/proev-lokalt-nye.sh` prøver kørescriptet fra ende til anden.
+- **Ikke prøvet:** en rigtig kopi af prod. Det gør generalprøven før udrulningen.
+
 ## Hvad rammer prod?
 
 - **DDL:** én blok, kun funktioner, efter `tillaeg-kerne`. Ingen data røres. Generalprøve på frisk kopi, sikkerhedskopi og »én ændring ad gangen« som ellers.

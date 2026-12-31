@@ -199,6 +199,15 @@ personer og relationer. Den er ikke lager for alle kildeudsagn og erstatter
 ikke source records, source personas eller kildeversioner. Nye kanoniske mål
 oprettes kun gennem samme identitets- og promotiongater som eksisterende mål.
 
+Et tillæg er en import af en liste over personer, som for det meste findes i
+forvejen. Det er sin egen importenhed med egen godkendelse, udgivelse og
+fortrydelse og går gennem de samme gater; det retter ikke i den import, der
+først oprettede personerne. Mangler en persons barn eller ægtefælle, kan
+tillægget oprette det. En ny person oprettes altid som levende og privat, og
+kun en redaktør kan gøre den synlig. Så længe en tidligere import kan
+fortrydes, kan et tillæg ikke opdatere de personer, den oprettede. (Bygget,
+ikke i prod; se [status](status.md).)
+
 Den offentlige læseprojektion er afledt og genopbyggelig. Den sammensætter kun
 objekter og versioner med en gældende publiceringsbeslutning og viser en
 forståelig kildehenvisning tilbage gennem source record og rendition til den

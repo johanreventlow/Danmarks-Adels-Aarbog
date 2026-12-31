@@ -15,7 +15,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Gælder kun `vielse`,** ikke skilsmisse. En familie, der kun har én forælder og ingen andre børn tilbage, slettes stadig helt, også vielsen.
 - **Dialogen siger før sletningen, hvor mange udgivne importer der ikke længere kan fortrydes,** når bogens tekst dækkes. Før stod det først i svaret bagefter.
 
-## BESLUTTET: nye børn og ægtefæller i et tillæg (planen `2026-12-28-tillaeg-nye-personer.md`, #883; ikke bygget endnu, 2026-12-28)
+## BESLUTTET: nye børn og ægtefæller i et tillæg (planen `2026-12-28-tillaeg-nye-personer.md`, #883; 2026-12-28, bygget, ikke i prod)
 
 - **Alle nye oprettes som levende og private**, også når listen viser en død. Dødsdatoen skrives som en oplysning, og en redaktør gør personen synlig. Prisen er to klik pr. død; til gengæld kan et fejllæst
   dødstegn ikke gøre en nulevende synlig.
