@@ -405,7 +405,10 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
           : [...prev, { relationId, aId: aliasId, bId: objektId }]));
         if (!relationId) return;
         try {
-          const audit = await fetchMatchAudit([{ relationId, aId: aliasId, bId: objektId }], []);
+          // Databasen kan selv have vendt retningen; vis den, der blev gemt (rest fra R39-03).
+          const gemt = (await fetchSammeSomPar()).find((l) => l.relationId === relationId) ?? { relationId, aId: aliasId, bId: objektId };
+          setLinkede((prev) => prev.map((l) => (l.relationId === relationId ? gemt : l)));
+          const audit = await fetchMatchAudit([gemt], []);
           setMatchAudit((prev) => [...prev.filter((p) => p.relationId !== relationId), ...audit]);
         } catch { /* audit display is not critical */ }
       },

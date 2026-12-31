@@ -5,7 +5,7 @@
 // selv i tests der kun øver buildRpcCall's rene logik.)
 import { supabase } from '../lib/supabase';
 import { GemtUdenSvarFejl, hentMinHandling, medNoegle, nyHandling } from './handling';
-import { datoGraenserFor, godsFejlTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, sammeSomFejlTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
 
 // felt → fact.faktatype. koen er BEVIDST udeladt: arbejdsværdi på person, ikke et fact.
 // daab/begravelse/floruit/naturalisering er del af rygraden og lå allerede i DB (loaderen
@@ -768,6 +768,8 @@ export function oversaetFejl(message: string): string {
   // #749: gods-/ejerforholdsfejl (delt med web via @daa/core).
   const godsTekst = godsFejlTekst(message);
   if (godsTekst) return godsTekst;
+  const sammeSom = sammeSomFejlTekst(message);
+  if (sammeSom) return sammeSom;
   // #775: »Skift sted« — de stedfejl, der kan opstå ved at flytte ét faktum (spejler web's STED_FEJL).
   const stedKode = /\b(PLACE_[A-Z0-9_]+)\b/.exec(message)?.[1];
   if (stedKode && STED_FEJL[stedKode]) return STED_FEJL[stedKode];
