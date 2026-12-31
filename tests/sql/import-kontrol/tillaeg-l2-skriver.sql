@@ -5,12 +5,13 @@
 --   -96101 A  død; får leveår, dåb, begravelse, to tilnavne, to ordener og vielsen     -96102 B  død; As ægtefælle
 --   -96103 C  død med fødselsår (får aldrig »nævnt«-år)                               -96104 D  død; dubletten -96105 har leveår
 --   -96106 E  død; har i forvejen leveår, dåb uden sted og begravelse med sted
+--   -96107 F  død uden familie; får kun leveår
 CREATE TEMP TABLE tl2_sag(navn text PRIMARY KEY, nr integer NOT NULL, praedikat text NOT NULL, ord jsonb NOT NULL,
   fra text, til text, kval text, sikker text, regel text, sted bigint);
 CREATE TEMP TABLE tl2_kvittering(navn text PRIMARY KEY, payload jsonb NOT NULL, svar jsonb NOT NULL);
 INSERT INTO public.person(id,levende,privat,staged) VALUES
   (-96101,false,false,false),(-96102,false,false,false),(-96103,false,false,false),(-96104,false,false,false),(-96105,false,false,false),
-  (-96106,false,false,false);
+  (-96106,false,false,false),(-96107,false,false,false);
 INSERT INTO public.family(id,type) VALUES (-96111,'vielse');
 INSERT INTO public.family_member(family_id,person_id,rolle,konfidens) VALUES (-96111,-96101,'partner','sikker'),(-96111,-96102,'partner','sikker');
 INSERT INTO public.place(id,navn,type) VALUES (-96123,'Kvisteby','by'),(-96122,'Skyggeslette','by'),(-96121,'Prøvelund','by');
@@ -25,7 +26,7 @@ SELECT pg_temp.tl_evidens('fact',x.id,x.tekst,x.dato) IS NULL AS tl2_f FROM (VAL
   (-96137,'begr. i Prøvelund',NULL)) x(id,tekst,dato) \g /dev/null
 -- Også et tilbagetrukket leveår på dubletten er et leveår.
 UPDATE public.conclusion SET status='tilbagetrukket' WHERE target_type='fact' AND target_id=-96134;
-SELECT pg_temp.tf_post(96100+n,-96100-n) FROM unnest(ARRAY[1,2,3,4,6]) n \g /dev/null
+SELECT pg_temp.tf_post(96100+n,-96100-n) FROM unnest(ARRAY[1,2,3,4,6,7]) n \g /dev/null
 INSERT INTO private.source_persona_identity_event(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
 SELECT s.source_persona_id,s.canonical_person_id,s.decision_status,s.version,s.evidence,s.decided_by,s.decided_by_name,s.decided_at
 FROM private.source_persona_identity s JOIN tf_poster p ON s.source_persona_id=(p.post->>'principal')::uuid;
@@ -47,7 +48,8 @@ INSERT INTO tl2_sag VALUES
   ('d-floruit',96104,'person.floruit','"nævnes 1688"','1688-01-01','1688-12-31',NULL,NULL,'datolaesning-v1',NULL),
   ('e-floruit',96106,'person.floruit','"nævnes 1699"','1699-01-01','1699-12-31',NULL,NULL,'datolaesning-v1',NULL),
   ('e-daab',96106,'person.baptism','"døbt 1680"','1680-01-01','1680-12-31',NULL,NULL,'datolaesning-v1',NULL),
-  ('e-begravelse',96106,'person.burial','"begr. 1702"','1702-01-01','1702-12-31',NULL,NULL,'datolaesning-v1',NULL);
+  ('e-begravelse',96106,'person.burial','"begr. 1702"','1702-01-01','1702-12-31',NULL,NULL,'datolaesning-v1',NULL),
+  ('f-floruit',96107,'person.floruit','"nævnes 1720"','1720-01-01','1720-12-31',NULL,NULL,'datolaesning-v1',NULL);
 
 SELECT pg_temp.ar_profil('l2-ny',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['person.floruit','person.baptism','person.burial',
   'person.byname','person.decoration','person.title','person.occupation','person.birth','event.marriage']))) \g /dev/null
@@ -90,10 +92,10 @@ CREATE FUNCTION pg_temp.tl2_raekker() RETURNS jsonb LANGUAGE sql STABLE AS $$
     (SELECT jsonb_agg(p ORDER BY id) FROM public.person p))
 $$;
 CREATE FUNCTION pg_temp.tl2_floruit() RETURNS jsonb LANGUAGE sql STABLE AS $$
-  SELECT jsonb_object_agg(id,visning_floruit) FROM public.person WHERE id BETWEEN -96106 AND -96101
+  SELECT jsonb_object_agg(id,visning_floruit) FROM public.person WHERE id BETWEEN -96107 AND -96101
 $$;
 CREATE TEMP TABLE tl2_foer AS SELECT pg_temp.tl2_raekker() AS raekker,pg_temp.tl2_floruit() AS floruit;
-SELECT pg_temp.ts_tjek('»nævnt«-år før tillægget',floruit='{"-96101":"1615","-96102":"1640","-96103":null,"-96104":null,"-96105":null,"-96106":null}',floruit::text)
+SELECT pg_temp.ts_tjek('»nævnt«-år før tillægget',floruit='{"-96101":"1615","-96102":"1640","-96103":null,"-96104":null,"-96105":null,"-96106":null,"-96107":null}',floruit::text)
   FROM tl2_foer \g /dev/null
 SELECT pg_temp.ts_tjek('C har et fødselsår',(SELECT visning_foedt='1700' FROM public.person WHERE id=-96103)) \g /dev/null
 COMMIT;
@@ -184,10 +186,10 @@ SELECT pg_temp.tl2_proev('dåb nr. to','e-daab',pg_temp.tl2_payload('e-daab'),'T
 SELECT pg_temp.tl2_proev('begravelse nr. to','e-begravelse',pg_temp.tl2_payload('e-begravelse'),'TILLAEG_FAKTUM_FINDES') \g /dev/null
 ROLLBACK;
 
--- Hele udgivelsen: tre daterede oplysninger på A, to tilnavne, to ordener, leveår på C og vielsen mellem A og B.
+-- Hele udgivelsen: tre daterede oplysninger på A, to tilnavne, to ordener, leveår på C og F og vielsen mellem A og B.
 CREATE FUNCTION pg_temp.tl2_skriv_alle() RETURNS void LANGUAGE plpgsql AS $$
 DECLARE i uuid:=pg_temp.tf_id('l2-ny'); d jsonb; v_navn text; v jsonb; q jsonb;
-  v_med constant text[]:=ARRAY['a-daab','a-begravelse','a-floruit','a-tilnavn-1','a-tilnavn-2','a-orden-1','a-orden-2','c-floruit','a-vielse'];
+  v_med constant text[]:=ARRAY['a-daab','a-begravelse','a-floruit','a-tilnavn-1','a-tilnavn-2','a-orden-1','a-orden-2','c-floruit','f-floruit','a-vielse'];
 BEGIN
   SELECT jsonb_agg(pg_temp.tg_disp(jsonb_build_object('id',c.id),f.praedikat)) INTO d
   FROM tf_forslag f JOIN private.interpretation_current c ON c.interpretation_key=f.noegle WHERE NOT f.navn=ANY(v_med);
@@ -216,7 +218,7 @@ SELECT public.red_import_skrevet(pg_temp.tf_id('l2-ny')) \g /dev/null
 SELECT pg_temp.tg_overgang(pg_temp.tf_id('l2-ny'),'activate') \g /dev/null
 SELECT pg_temp.ts_fejl('forkert »nævnt«-år hos '||x.hvem,format('UPDATE public.person SET visning_floruit=''1555'' WHERE id=%s; '
     'SELECT public.red_tillaeg_afslut(%L)',x.id,pg_temp.tf_id('l2-ny')),'TILLAEG_VISNING_AENDRET')
-FROM (VALUES ('personen',-96101),('ægtefællen',-96102),('en, der intet fik',-96106)) x(hvem,id) \g /dev/null
+FROM (VALUES ('personen',-96101),('ægtefællen',-96102),('en uden familie',-96107),('en, der intet fik',-96106)) x(hvem,id) \g /dev/null
 ROLLBACK;
 
 BEGIN;
@@ -225,11 +227,11 @@ SET LOCAL lock_timeout='1ms';
 SELECT pg_temp.tl2_skriv_alle() \g /dev/null
 SELECT pg_temp.tl2_afslut() AS tl2_slut \gset
 COMMIT;
-SELECT pg_temp.ts_tjek('otte nye fakta på personer og ét på familien',:'tl2_slut'::jsonb#>'{antal,fact}'='9'::jsonb,:'tl2_slut') \g /dev/null
-SELECT pg_temp.ts_tjek('kun parrets »nævnt«-år er ændret',:'tl2_slut'::jsonb->'visning_aendret'
-  ='[{"person_id":-96102,"felt":"visning_floruit"},{"person_id":-96101,"felt":"visning_floruit"}]'::jsonb,:'tl2_slut') \g /dev/null
+SELECT pg_temp.ts_tjek('ni nye fakta på personer og ét på familien',:'tl2_slut'::jsonb#>'{antal,fact}'='10'::jsonb,:'tl2_slut') \g /dev/null
+SELECT pg_temp.ts_tjek('»nævnt«-år er ændret for parret og for F, ikke for C',:'tl2_slut'::jsonb->'visning_aendret'
+  ='[{"person_id":-96107,"felt":"visning_floruit"},{"person_id":-96102,"felt":"visning_floruit"},{"person_id":-96101,"felt":"visning_floruit"}]'::jsonb,:'tl2_slut') \g /dev/null
 SELECT pg_temp.ts_tjek('»nævnt«-år efter tillægget: C med fødselsår får intet',
-  pg_temp.tl2_floruit()='{"-96101":"1601–1670","-96102":"1625–1640","-96103":null,"-96104":null,"-96105":null,"-96106":null}',
+  pg_temp.tl2_floruit()='{"-96101":"1601–1670","-96102":"1625–1640","-96103":null,"-96104":null,"-96105":null,"-96106":null,"-96107":"1720"}',
   pg_temp.tl2_floruit()::text) \g /dev/null
 SELECT pg_temp.ts_tjek('bogens ord i vaerdi_tekst, ingen datotekst, grænser, kvalifikator, sikkerhed, kalender, sted og gældende binding: '||s.navn,EXISTS (
   SELECT 1 FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
@@ -243,7 +245,7 @@ FROM tl2_kvittering k JOIN tl2_sag s ON s.navn=k.navn JOIN tf_poster p ON p.nr=s
 SELECT pg_temp.ts_tjek('to tilnavne og to ordener på samme person',(SELECT count(*) FILTER (WHERE faktatype='tilnavn')=2
   AND count(*) FILTER (WHERE faktatype='dekoration')=2 FROM public.fact WHERE subjekt_type='person' AND subjekt_id=-96101)) \g /dev/null
 SELECT pg_temp.ts_tjek('hændelserne bærer hverken bogens ord eller andet end kvittering og sum',
-  (SELECT count(*)=9 AND bool_and((SELECT array_agg(x ORDER BY x COLLATE "C") FROM jsonb_object_keys(e.payload) x)
+  (SELECT count(*)=10 AND bool_and((SELECT array_agg(x ORDER BY x COLLATE "C") FROM jsonb_object_keys(e.payload) x)
        =ARRAY['authorized_payload_sha256','result_receipt','trin'])
      AND NOT bool_or(EXISTS (SELECT 1 FROM tl2_sag s WHERE strpos(e.payload::text,coalesce(s.ord->>'raw',s.ord#>>'{}'))>0))
    FROM tl2_kvittering k JOIN private.reimport_event e ON e.payload->'result_receipt'=k.svar)) \g /dev/null
@@ -255,7 +257,7 @@ SELECT pg_temp.tg_overgang(pg_temp.tf_id('l2-ny'),'hide') \g /dev/null
 SELECT pg_temp.tg_overgang(pg_temp.tf_id('l2-ny'),'reverse') \g /dev/null
 SELECT public.red_tillaeg_afslut(pg_temp.tf_id('l2-ny')) \g /dev/null
 COMMIT;
-SELECT pg_temp.ts_tjek('»nævnt«-år er tilbage for begge',pg_temp.tl2_floruit()=(SELECT floruit FROM tl2_foer),pg_temp.tl2_floruit()::text) \g /dev/null
+SELECT pg_temp.ts_tjek('»nævnt«-år er som før for alle',pg_temp.tl2_floruit()=(SELECT floruit FROM tl2_foer),pg_temp.tl2_floruit()::text) \g /dev/null
 SELECT pg_temp.ts_tjek('alle fakta, påstande, konklusioner, citationer, bindinger, steder og personer er som før',
   pg_temp.tl2_raekker() IS NOT DISTINCT FROM (SELECT raekker FROM tl2_foer)) \g /dev/null
 \echo 'OK tillaeg-kerne: l2 (1)'
