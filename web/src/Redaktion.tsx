@@ -3,7 +3,7 @@
 // (konklusion ← oplysninger) via de rigtige red_*-RPC'er; generiske entiteter foreslås til
 // staging (red_suggest). Øvetilstand viser, hvad der ville ske; ellers skriver den (redaktøren starter uden). Pixel-tro mod designet,
 // men struktur er ren React (ikke prototypens DCLogic).
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { navigate, saetNavigationsvagt, usePath } from './router';
 import { forladSikkert as forladUgemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt } from './data/ugemt';
 import { Link } from './Link';
@@ -16,14 +16,14 @@ import { FeedStyring } from './components/FeedStyring';
 import { signIn, signOut, currentSession, onAuthChange, loginFejlTekst, type RedSession } from './data/auth';
 import {
   buildTidslinje, fetchHaendelserForPerson, fetchStoriesForPerson, storyPrefillFraPost, fetchPersonEvidence, fetchNarrativer, fetchSources, fetchLineages,
-  fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
+  fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
   type FeltEvidens, type Oplysning, type EntityRecord, type PersonFamilie, type PersonRelation, type SammeSomLink,
   type HaendelsePost, type StoryPost, type TidslinjePost, type PersonNarrativ, type SourceRow, type LineageRow, type PersonMedia, type ForaeldreUkendtMarkering, SLAEGT_SUBJEKT_ID,
   fetchVaabenEjere, fetchHoererUnder, sorterHoererUnder, type HoererUnder,
-  fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
+  fetchForaeldreSlot, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { FAMILIE_ARTER, STANDARDSLAEGT, filterlinjerUnderSlaegt, linjerTilTekst, linjevalg, medSynligeSlaegter, slaegtsroedder, slaegtIdAfNoegle, type LaeserSlaegt, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { initialOf, FAMILIE_ARTER, STANDARDSLAEGT, filterlinjerUnderSlaegt, linjerTilTekst, linjevalg, medSynligeSlaegter, slaegtsroedder, slaegtIdAfNoegle, type LaeserSlaegt, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
 import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, FELT_FAKTATYPE, TEKST_DATO_FELT, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
@@ -38,8 +38,8 @@ import { GodsRedigering } from './components/GodsRedigering';
 import { VaabenEjere } from './components/VaabenEjere';
 import { StedPlacering, type StedOnske } from './components/kortredaktoer/StedPlacering';
 import { OPRET_PERSON_NOEGLE, OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
-import { FamilieArkVisning, familieTitel } from './components/FamilieArkVisning';
-import { fetchFamilieArk, tvillinger as findTvillinger, vielsesDato, aarAf, type FamilieArk } from './data/familieArk';
+import { FamilieArkVisning } from './components/FamilieArkVisning';
+import { fetchFamilieArk, tvillinger as findTvillinger, type FamilieArk } from './data/familieArk';
 import { LevendeKnap } from './components/LevendeKnap';
 import { PersonNarrativeRecordEditor, kildepostNoegle, recordId as kildepostId, type NarrativFokus } from './components/PersonNarrativeRecordEditor';
 import type { HistorikType } from './data/historik';
@@ -47,6 +47,7 @@ import {
   fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl, type OcrHistorikEntry,
 } from './data/personKvalitetsark';
 import { usePersonListe } from './usePersonListe';
+import { useSmalSkaerm } from './useSmalSkaerm';
 import { PanelGraense } from './components/PanelGraense';
 import { PersonKvalitetsark } from './components/PersonKvalitetsark';
 import { OcrKildepanel, type RetOcrFeltInput } from './components/OcrKildepanel';
@@ -69,6 +70,7 @@ import { PersonPurgeUdbakke } from './components/PersonPurgeUdbakke';
 import { withUrl, fetchMediaFakta, type MediaFakta } from './data/media';
 import { supabase } from './supabase';
 import { buildBrowse } from './data/browse';
+import { HENTES_SOM_LISTE, familieRaekker, filtrer, hentRaekker, personRaekker, postRaekker, bogPladser } from './data/redaktionLister';
 import { kanoniskeLinjerPrPerson } from './data/lineage';
 import { initials } from './data/format';
 import { NarrativRenderer } from './components/NarrativRenderer';
@@ -87,6 +89,15 @@ import { laesRetMaal, tilbageSti } from './data/retAdresse';
 import { erOevende, glemRet, huskOeve } from './components/ret/useRetTil';
 import { SamletPerson, type Gemt, type SamletKontrakt } from './redaktion/SamletPerson';
 import { findGruppe } from './redaktion/samletData';
+import { laesAdresse, parseRedaktionPath, redaktionPath, skrivAdresse } from './redaktion/adresse';
+import { ForaeldreListe } from './redaktion/ForaeldreListe';
+import { useForaeldreMangler } from './redaktion/useForaeldreMangler';
+import { husketListe, huskListe } from './redaktion/listeRaekkefoelge';
+import { PostListe } from './redaktion/PostListe';
+import { PostNavigation } from './redaktion/PostNavigation';
+import { useKolonner } from './redaktion/useKolonner';
+import { FORAELDRE_MAERKE, SLAGS, slagsFor, type ListeRaekke, type Slags } from './redaktion/slags';
+import { useListeAdresse } from './redaktion/useListeAdresse';
 import { TilfoejEmbede } from './redaktion/svar/EmbedeForm';
 import { aendrerSamletModel, fortrydelseAendrerSamletModel, useSamletModel } from './redaktion/useSamletModel';
 
@@ -185,32 +196,12 @@ const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'me
 const HAR_OBJEKT_MATERIALE = new Set(['estate', 'arms']);
 // --- Tokens (fra designet) ---
 
-// #552 (projektejeren 1/12): »Embeder & hverv« er fjernet — embeder rettes på personen. »Narrativer«
-// er ude af menuen (rå bogtekst-rækker uden navn; teksterne redigeres på deres subjekt, #557), men
-// nøglen bevares, så dybe links som /redaktion/narrative/:id (fx fra SletHeltDialog) stadig virker.
+// #552 (projektejeren 1/12): »Embeder & hverv« er fjernet — embeder rettes på personen.
 // Menuen grupperes efter redaktørens opgave (#552): Indhold (det man retter), Arbejdskøer (tvivl
-// maskinen har rejst) og Styring (synlighed og fortryd). Rækkefølgen her er menuens rækkefølge.
-type MenuGruppe = 'Indhold' | 'Arbejdskøer' | 'Styring';
-const MENU_GRUPPER: MenuGruppe[] = ['Indhold', 'Arbejdskøer', 'Styring'];
-const ENTITIES: { key: string; label: string; icon: string; gruppe: MenuGruppe; iMenu?: false }[] = [
-  { key: 'person', label: 'Personer', icon: '☗', gruppe: 'Indhold' },
-  { key: 'family', label: 'Familier', icon: '⚭', gruppe: 'Indhold' },
-  { key: 'slaegt', label: 'Slægten', icon: '⚘', gruppe: 'Indhold' },
-  { key: 'narrative', label: 'Narrativer', icon: '¶', gruppe: 'Indhold', iMenu: false },
-  { key: 'estate', label: 'Godser', icon: '⌂', gruppe: 'Indhold' },
-  { key: 'steder', label: 'Steder', icon: '⌖', gruppe: 'Indhold' },
-  { key: 'majorat', label: 'Majorater', icon: '⚜', gruppe: 'Indhold' },
-  { key: 'org', label: 'Organisationer', icon: '◈', gruppe: 'Indhold' },
-  { key: 'arms', label: 'Våben', icon: '⛨', gruppe: 'Indhold' },
-  { key: 'source', label: 'Kilder', icon: '§', gruppe: 'Indhold' },
-  { key: 'media', label: 'Medier', icon: '▦', gruppe: 'Indhold' },
-  { key: 'foraeldre-konflikter', label: 'Forældre-konflikter', icon: '⚠', gruppe: 'Arbejdskøer' },
-  { key: 'kildepersonaer', label: 'Kildepersonaer', icon: '⌕', gruppe: 'Arbejdskøer' },
-  { key: 'sammenlign', label: 'Sammenlign udgaver', icon: '⇄', gruppe: 'Arbejdskøer' },
-  { key: 'feed', label: 'Feed-styring', icon: '⚑', gruppe: 'Styring' },
-  // Review 37 P11: fortrydelige sletninger, også efter genindlæsning.
-  { key: 'slettede-personer', label: 'Slettede personer', icon: '↺', gruppe: 'Styring' },
-];
+// maskinen har rejst) og Styring (synlighed og fortryd). Rækkefølgen er den i SLAGS.
+const MENU_GRUPPER = ['Indhold', 'Arbejdskøer', 'Styring'] as const;
+const menuGruppe = (s: Slags): (typeof MENU_GRUPPER)[number] =>
+  (s.plads === 'overblik' ? 'Arbejdskøer' : s.key === 'feed' || s.key === 'slettede-personer' ? 'Styring' : 'Indhold');
 const MANGE_FELT = new Set(['dekoration']);
 // UI-entitetsnøgle → DB subjekt_type + primær-felt (til forslag via red_suggest). Eksplicit
 // map, så UI-nøgler ('org','arms') ikke lækker rå til basen, der bruger fulde navne.
@@ -268,18 +259,6 @@ function sideAdvarsel(k: { sourceId: number | null; sideTrykt?: string | null; s
   if (!k || k.sourceId == null || k.sideTrykt || !k.side) return null;
   if (v.sourceId !== k.sourceId || v.sideTrykt.trim() !== '') return null;
   return `Den gemte side (PDF ${k.side}) kunne ikke omregnes. Skriv den trykte side.`;
-}
-
-// URL-grammatik (matcher web/vercel.json's SPA-fallback + allerede etableret navngivning i
-// mobile/src/app/redaktion/): /redaktion → entity 'person', intet recordId · /redaktion/:entity
-// → entity, intet recordId · /redaktion/:entity/:id → entity + recordId · /redaktion/person/:id/samlet → den samlede side (#552).
-function parseRedaktionPath(path: string): { entity: string; recordId: string | null; visning: 'samlet' | null } {
-  const seg = path.split('/').filter(Boolean); // ['redaktion', entity?, id?, visning?]
-  const entity = seg[1] || 'person';
-  return { entity, recordId: seg[2] || null, visning: entity === 'person' && seg[2] && seg[3] === 'samlet' ? 'samlet' : null };
-}
-function redaktionPath(entity: string, recordId: string | null): string {
-  return recordId ? `/redaktion/${entity}/${recordId}` : `/redaktion/${entity}`;
 }
 
 // Task 9b (personers OCR-kvalitetsark, integrationshalvdel): Liste/Kvalitetsark-visning for
@@ -482,6 +461,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // Personers OCR-kvalitetsark (Task 9b) — kun for entity==='person' && role==='redaktion'
   // (håndhæves ved render, ikke her). Grid-rækkerne caches for sessionen (kvGridFetchedRef),
   // celle-valgets historik hentes dovent pr. (person, felt) i en separat effekt nedenfor.
+  const { adresse: iAdressen, skift: skiftAdresse, saetSoeg: saetAdresseSoeg, soegNu } = useListeAdresse();
+  // Kun redaktionen henter, hvem der mangler afgjorte forældre, så filteret findes ikke for andre (#552).
+  const udenForaeldreFilter = session.role !== 'redaktion';
+  const adresse = useMemo(() => (udenForaeldreFilter && iAdressen.filter === FORAELDRE_MAERKE ? { ...iAdressen, filter: null } : iAdressen), [udenForaeldreFilter, iAdressen]);
+  const query = adresse.q;
   const [personVisning, setPersonVisningState] = useState<PersonVisning>(laesGemtPersonVisning);
   const [kvRows, setKvRows] = useState<PersonKvalitetsarkRow[]>([]);
   const [kvLoading, setKvLoading] = useState(false);
@@ -492,8 +476,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [kvHistorikLoading, setKvHistorikLoading] = useState(false);
   const [kvBusy, setKvBusy] = useState(false);
   const [kvSaveError, setKvSaveError] = useState<string | null>(null);
-  // Initialiseres synkront fra URL'en (deep link, fx /redaktion/person/123) — overlever login-
-  // flowet uændret, jf. recordId-auto-default nedenfor der KUN fylder et tomt felt (cur ?? …).
+  // Initialiseres synkront fra URL'en (deep link, fx /redaktion/person/123) — overlever login-flowet uændret.
   const initialPath = parseRedaktionPath(window.location.pathname);
   const [entity, setEntity] = useState(() => initialPath.entity);
   const [recordId, setRecordId] = useState<string | null>(() => initialPath.recordId);
@@ -506,15 +489,22 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const retHer = entity === 'person' && retFra?.id === recordId ? retFra : null;
   const tilbage = retHer && session.role === 'redaktion' ? tilbageSti(retHer.id, retHer.maal.udgave) : null;
   const visSamlet = entity === 'person' && !!recordId && visning === 'samlet' && session.role === 'redaktion';
+  const setPersonVisning = useCallback((v: PersonVisning) => {
+    setPersonVisningState(v);
+    try { window.localStorage.setItem(PERSON_VISNING_STORAGE_KEY, v); } catch { /* localStorage utilgængelig — visningen huskes blot ikke */ }
+  }, []);
+  // Den, der bruger listen, har valgt listen: ellers ville en ryddet søgning vise kvalitetsarket.
+  const valgtListe = useCallback(() => { if (personVisning !== 'liste' && adresse.entity === 'person') setPersonVisning('liste'); }, [personVisning, adresse.entity, setPersonVisning]);
+  const skift = useCallback<typeof skiftAdresse>((ret) => { valgtListe(); skiftAdresse(ret); }, [valgtListe, skiftAdresse]);
+  const saetSoeg = useCallback((q: string) => { valgtListe(); saetAdresseSoeg(q); }, [valgtListe, saetAdresseSoeg]);
+  // Kvalitetsarket vises kun for redaktionen og aldrig med et id i adressen: et link til en person viser personen. Det gemte valg
+  // gælder kun adressen helt uden parametre, så et link til listen med en søgning viser listen.
+  const visKvalitetsark = entity === 'person' && !recordId && session.role === 'redaktion'
+    && (adresse.visning === 'kvalitetsark' || (personVisning === 'kvalitetsark' && !window.location.search));
   // Bekræftelser før sletning og synlighedsskift (#552). Nøglen følger det åbne emne: et skift af person eller entitet
   // lukker en åben bekræftelse, så den aldrig kan udføres mod et andet emne end det, der blev spurgt om. Det gør et skift af
   // øvetilstand også: et ja givet i øvetilstand må ikke blive en rigtig skrivning.
   const { spoerg: spoergRedaktion, dialog: bekraeftDialog } = useBekraeft(`${entity}:${recordId}:${dryRun}`);
-  const [query, setQuery] = useState('');
-  // Person-browse (spejler Følgesvend §9.1/§9.2): sortér (navn/fødeår), alfabet-hop, linje-filter.
-  const [browseSort, setBrowseSort] = useState<'navn' | 'aar'>('navn');
-  const [activeLetter, setActiveLetter] = useState<string | null>(null);
-  const [activeLinje, setActiveLinje] = useState<string | null>(null);
 
   const { persons, setPersons, foraeldede, hentPersonLinje, hentAllePersoner, fjernPerson } = usePersonListe();
   const [recCache, setRecCache] = useState<Record<string, EntityRecord[]>>({});
@@ -559,7 +549,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // som media.ts's loadMediaItems) — media[].url er klar til brug, ingen separat uri-state/effekt.
   const [media, setMedia] = useState<PersonMedia[]>([]);
   const [mediaBibliotek, setMediaBibliotek] = useState<MediaBibliotekPost[]>([]);
-  const [mediaKoe, setMediaKoe] = useState<MedieKoe | 'alle'>('alle');
   const [mediaAnvendelse, setMediaAnvendelse] = useState<MediaAnvendelse | undefined>();
   const [mediaAnvendelseFejl, setMediaAnvendelseFejl] = useState('');
   // Medie-fakta (medie-metadata Task 5): kilde/beskrivelse-felter til "Kilde og beskrivelse"-
@@ -632,15 +621,15 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [forvalg, setForvalg] = useState<{ estateId: string; personId: string } | null>(null);
   // Åbn en bestemt record (record-liste-klik + "Åbn person"-links i familie/relations-visningen). Er den allerede åben,
   // er der intet at forlade og derfor heller intet at spørge om. Selve valget skifter, når adressen gør.
-  // behold: godsvælgeren på personsiden åbner godset med personen forvalgt (#749); alle andre åbninger rydder forvalget.
-  const openRecord = useCallback((e: string, id: string, behold = false) => {
+  // forvalg: godsvælgeren på personsiden åbner godset med personen forvalgt (#749); alle andre åbninger rydder forvalget.
+  // liste: posten åbnes fra den viste liste, så adressen beholder listens søgning og filter.
+  const openRecord = useCallback((e: string, id: string, valg: { forvalg?: boolean; liste?: boolean } = {}) => {
     if (!monteretRef.current) return;
-    if (!behold) setForvalg(null);
-    const maal = redaktionPath(e, id);
-    if (!erValgt(e, id) || parseRedaktionPath(window.location.pathname).visning) navigate(maal);
-    // Den automatisk valgte person står ikke i adressen: skriv id'et, så et link eller en genindlæsning rammer samme person.
-    else if (window.location.pathname !== maal) navigate(maal, { replace: true, forbiVagt: true });
-  }, [erValgt]);
+    if (!valg.forvalg) setForvalg(null);
+    if (erValgt(e, id) && !parseRedaktionPath(window.location.pathname).visning) return;
+    if (valg.liste) skift(); // tilbageknappen skal føre til listen, som den ser ud nu
+    navigate(valg.liste ? skrivAdresse({ ...laesAdresse(window.location.pathname, window.location.search), recordId: id, visning: null }) : redaktionPath(e, id));
+  }, [erValgt, skift]);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [editingAssert, setEditingAssert] = useState<number | null>(null);
@@ -765,7 +754,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const tekstlinjer = slaegterKlar || !sidsteTekstlinjer.current.length ? nyeTekstlinjer : sidsteTekstlinjer.current;
   const rolleRef = useRef(role);
   rolleRef.current = role;
-  // Arbejdskø-tal i menuen (#552). Genhentes ved hvert faneskift, så tallet falder, når redaktøren
+  // Arbejdskø-tal i menuen (#552). Genhentes efter hver ændring, så tallet falder, når redaktøren
   // har afgjort en konflikt. En fejl viser intet tal (aldrig »0«, som ville ligne en tom kø).
   const [konfliktAntal, setKonfliktAntal] = useState<number | null>(null);
   useEffect(() => {
@@ -773,7 +762,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     let alive = true;
     fetchForaeldreKonfliktAntal().then((n) => { if (alive) setKonfliktAntal(n); }).catch(() => { if (alive) setKonfliktAntal(null); });
     return () => { alive = false; };
-  }, [role, entity, aendringsRevision]);
+  }, [role, skriveRevision, aendringsRevision]);
   // #554 trin 1: hører_under-koblinger for det valgte majorat (gårdene) eller den valgte gård (majoraterne).
   // undefined = henter, 'fejl' = kunne ikke hentes (vises som fejl, ikke som »ingen«).
   const [hoererUnder, setHoererUnder] = useState<HoererUnder[] | 'fejl' | undefined>(undefined);
@@ -924,10 +913,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, []);
 
   // --- Personers OCR-kvalitetsark (Task 9b) ---
-  const setPersonVisning = useCallback((v: PersonVisning) => {
-    setPersonVisningState(v);
-    try { window.localStorage.setItem(PERSON_VISNING_STORAGE_KEY, v); } catch { /* localStorage utilgængelig — visningen huskes blot ikke */ }
-  }, []);
   const kvSelectedRef = useRef(kvSelected);
   kvSelectedRef.current = kvSelected;
   // Henter hele grid'et — kaldes ved første indgang i kvalitetsark-tilstand (nedenfor, ref-gated
@@ -945,11 +930,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       .catch((e) => { setKvError(oversaetOcrFejl(e)); setKvLoading(false); });
   }, [visFejl]);
   useEffect(() => {
-    if (entity !== 'person' || personVisning !== 'kvalitetsark' || role !== 'redaktion' || visSamlet) return;
+    if (!visKvalitetsark) return;
     if (kvGridFetchedRef.current) return;
     kvGridFetchedRef.current = true;
     loadKvalitetsark();
-  }, [entity, personVisning, role, visSamlet, loadKvalitetsark]);
+  }, [visKvalitetsark, loadKvalitetsark]);
   // Korrektionshistorik hentes dovent pr. valgt celle (person+felt) — ALDRIG én gang pr.
   // grid-række. `red_ocr_historik` slår op på (import_key, record_key, felt), ikke person_id —
   // rækker uden importanker viser derfor "ikke tilgængelig" i panelet i stedet for at blive hentet.
@@ -965,9 +950,17 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       .finally(() => { if (alive) setKvHistorikLoading(false); });
     return () => { alive = false; };
   }, [kvSelected, kvRows]);
+  // Listen, med den åbne person, som man kom fra: »Liste« fører tilbage til den.
+  const foerArketRef = useRef<string | null>(null);
   // Skift mellem liste og ark afmonterer det, der vises: fra listen kan alt være ugemt, fra arket kun panelets rettelse.
   const skiftPersonVisning = (v: PersonVisning) => {
-    if (v !== personVisning) forladSikkert(() => setPersonVisning(v), v === 'liste' ? 'ocr' : undefined);
+    if (v === (visKvalitetsark ? 'kvalitetsark' : 'liste')) return;
+    forladSikkert(() => {
+      setPersonVisning(v);
+      const liste = foerArketRef.current ?? skrivAdresse({ entity: 'person' });
+      foerArketRef.current = v === 'kvalitetsark' ? window.location.pathname + window.location.search : null;
+      navigate(v === 'kvalitetsark' ? skrivAdresse({ entity: 'person', visning: v }) : liste);
+    });
   };
   const handleKvSelect = useCallback((sel: { personId: string; felt: OcrFelt }) => {
     const nu = kvSelectedRef.current;
@@ -975,13 +968,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     forladSikkert(() => { setKvSaveError(null); setKvSelected(sel); }, 'ocr');
   }, [forladSikkert]);
   const handleKvClosePanel = useCallback(() => { setKvSelected(null); setKvSaveError(null); }, []);
-  // "Åbn person" (grid-tælle-kolonner + panelets blokerings-link) skal reelt vise personens
-  // editor — uden at skifte til liste-visning ville URL'en pege på personen, men brugeren ville
-  // stadig se griddet, ikke editoren linket lover.
-  const handleKvOpenPerson = useCallback((id: string) => {
-    const aabn = () => { setPersonVisning('liste'); openRecord('person', id); };
-    forladSikkert(aabn, erValgt('person', id) ? 'ocr' : undefined); // samme person: kun panelets rettelse forlades
-  }, [setPersonVisning, erValgt, openRecord, forladSikkert]);
+  const handleKvOpenPerson = useCallback((id: string) => openRecord('person', id), [openRecord]);
   // Gemning erstatter KUN den returnerede række (matchet på personId) — griddet genhentes
   // aldrig i sin helhed efter et gemt kald (Global Constraints). Kaster videre ved fejl, så
   // OcrKildepanel's `await onSave(...)` afvises (panelet nulstiller intet af sig selv ved fejl —
@@ -1034,31 +1021,33 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       setLoadErr(oversaetFejl(String(e?.message ?? e)));
     });
   }, []);
-  useEffect(() => {
-    hentAllePersoner().then((ps) => {
-      setRecordId((cur) => cur ?? ps[0]?.id ?? null);
-    }).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
+  const [personTilstand, setPersonTilstand] = useState<'henter' | 'fejl' | 'klar'>('henter');
+  const hentPersonlisten = useCallback(() => {
+    setPersonTilstand('henter');
+    hentAllePersoner().then(() => setPersonTilstand('klar')).catch((e) => { setPersonTilstand('fejl'); setLoadErr(oversaetFejl(String(e?.message ?? e))); });
   }, [hentAllePersoner]);
+  useEffect(hentPersonlisten, [hentPersonlisten]);
   // Kilde-liste (udgave-picker) er person-uafhængig → hentes én gang. opretUdgave refresher selv.
   useEffect(() => {
     fetchSources().then((s) => { setSources(s); setKildelisteFejl(false); })
       .catch(() => { setSources([]); setKildelisteFejl(true); });
   }, []);
+  const [linjeTilstand, setLinjeTilstand] = useState<'henter' | 'fejl' | 'klar'>('henter');
+  const hentLinjer = useCallback(() => {
+    setLinjeTilstand('henter');
+    fetchLineages().then((l) => { setLineages(l); setLinjeTilstand('klar'); }).catch(() => { setLineages([]); setLinjeTilstand('fejl'); });
+  }, []);
   // Linje-listen bruges af 'slaegt'-entiteten og kvalitetsarket — dovent hentet ved første besøg der (ikke ved
   // hver person-visning), refetches ikke når man forlader/genbesøger fanen (lineages.length>0).
   useEffect(() => {
-    if ((entity !== 'slaegt' && !(entity === 'person' && personVisning === 'kvalitetsark')) || lineages.length > 0) return;
-    fetchLineages().then(setLineages).catch(() => setLineages([]));
-  }, [entity, personVisning, lineages.length]);
+    if ((entity !== 'slaegt' && !visKvalitetsark) || lineages.length > 0) return;
+    hentLinjer();
+  }, [entity, visKvalitetsark, lineages.length, hentLinjer]);
 
   // Navigationen kan holdes af vagten (ugemt tekst, #552): valget skifter derfor først, når adressen gør (effekten på path
   // nedenfor), og alt andet, der skal ske sammen med den, ligger i forladSikkert.
-  // Skift entitets-fane (sidebar-nav) — rydder valgt record + søgefelt, matcher original adfærd. recordId ryddes her, fordi
-  // den automatisk valgte person ikke står i adressen: et klik på »Personer« ændrer så ikke path.
-  const goToEntity = (e: string) => forladSikkert(() => {
-    setRecordId(null); setQuery('');
-    navigate(redaktionPath(e, null));
-  });
+  // Skift entitets-fane (sidebar-nav): listen uden valgt post, søgning og filter.
+  const goToEntity = (e: string) => navigate(redaktionPath(e, null));
   // Synkroniserer entity/recordId med den AKTUELLE URL (usePath() reagerer BÅDE på egne
   // navigate()-kald OG på browserens back/forward — /simplify-fund: erstatter en hånd-rullet
   // window.addEventListener('popstate', …) med den delte hook router.ts allerede eksponerer).
@@ -1083,24 +1072,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // så en sen completion aldrig lukker eller overskriver editoren for en anden person.
   useEffect(() => { storySaveGuardRef.current.invalidate(); }, [entity, recordId]);
 
-  // Records for aktuel entitet (person = live person-liste; øvrige = lazy fetch + cache).
-  const records: EntityRecord[] = useMemo(() => {
-    if (entity === 'person') {
-      return persons.map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—', badge: initials(p.navn) }));
-    }
-    if (entity === 'family') {
-      // #556: »A ⚭ B« med vielsesår og udgave, så samme par i to udgaver kan skelnes i listen.
-      if (!Array.isArray(familieArk)) return [];
-      const navnAf = (id: string) => persons.find((p) => p.id === id)?.navn ?? `#${id}`;
-      const kilde = (id: number) => { const s = sources.find((x) => x.id === id); return s ? (s.udgave || s.titel || `kilde ${id}`) : `kilde ${id}`; };
-      return familieArk.map((a) => {
-        const aar = aarAf(vielsesDato(a));
-        return { id: a.familyId, label: familieTitel(a, navnAf), badge: '⚭',
-          sub: [aar ? `⚭ ${aar}` : null, `${a.boern.length} børn`, a.sourceIds.map(kilde).join(', ') || null].filter(Boolean).join(' · ') };
-      }).sort((x, y) => x.label.localeCompare(y.label, 'da'));
-    }
-    return recCache[entity] ?? [];
-  }, [entity, persons, recCache, familieArk, sources]);
+  // Poster for den åbne slags. Personer og familier bygges af deres egne data (raekker nedenfor).
+  const records = useMemo(() => recCache[entity] ?? [], [entity, recCache]);
 
   // Lazy entitets-liste pr. type, kun ÉN gang (ref-dedup → effekten genkører ikke når cachen fyldes).
   const fetchedRef = useRef<Set<string>>(new Set());
@@ -1111,6 +1084,24 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     setGodsHentefejl((f) => f.filter((x) => x !== e));
   }, []);
   const godsGenRef = useRef(0); // et ældre svar må ikke vise godslisten fra før den seneste ændring
+  const [listeFejl, setListeFejl] = useState<string[]>([]); // slags, hvis liste ikke kunne hentes
+  // Eneste vej til en slags liste. Er den hentet eller på vej, sker der intet.
+  const hentListe = useCallback((e: string) => {
+    if (!HENTES_SOM_LISTE.includes(e) || fetchedRef.current.has(e)) return;
+    fetchedRef.current.add(e);
+    const gen = godsGenRef.current;
+    const foraeldet = () => (e === 'estate' || e === 'majorat') && gen !== godsGenRef.current; // refreshGodser har taget over
+    setListeFejl((f) => f.filter((x) => x !== e));
+    hentRaekker(e).then(({ records: rs }) => {
+      if (foraeldet()) return;
+      if (e === 'estate' || e === 'majorat') visGodsliste(e, rs);
+      else setRecCache((c) => ({ ...c, [e]: rs }));
+    }).catch(() => {
+      if (foraeldet()) return;
+      fetchedRef.current.delete(e);
+      setListeFejl((f) => [...f, e]);
+    });
+  }, [visGodsliste]);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   // Ryd den midlertidige preview-blob-URL når valget skiftes/annulleres/gemmes (undgår at ophobe
   // objectURL'er en session igennem).
@@ -1120,21 +1111,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, [mediaPick]);
   useEffect(() => {
     if (entity === 'media') { refreshMediaBibliotek(); return; }
-    if (entity === 'person' || fetchedRef.current.has(entity)) return;
-    fetchedRef.current.add(entity);
-    const gen = godsGenRef.current;
-    fetchEntityRecords(entity).then((rs) => {
-      if (entity !== 'estate' && entity !== 'majorat') setRecCache((c) => ({ ...c, [entity]: rs }));
-      else if (gen === godsGenRef.current) visGodsliste(entity, rs);
-    }).catch(() => fetchedRef.current.delete(entity));
-  }, [entity, refreshMediaBibliotek, visGodsliste]);
+    hentListe(entity);
+  }, [entity, refreshMediaBibliotek, hentListe]);
   // #555: godsredigeringens vælgere (gård, majorat, sammenlægning) bruger hele godslisten — også på en majoratside.
   useEffect(() => {
-    if ((entity !== 'majorat' && entity !== 'estate') || role !== 'redaktion' || fetchedRef.current.has('estate')) return;
-    fetchedRef.current.add('estate');
-    const gen = godsGenRef.current;
-    fetchEntityRecords('estate').then((rs) => { if (gen === godsGenRef.current) visGodsliste('estate', rs); }).catch(() => fetchedRef.current.delete('estate'));
-  }, [entity, role, visGodsliste]);
+    if (entity === 'majorat' && role === 'redaktion') hentListe('estate');
+  }, [entity, role, hentListe]);
 
   useEffect(() => {
     mediaDetaljeRef.current = mediaDetalje;
@@ -1428,15 +1410,15 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // Sørg for at picker-entiteten er hentet når picker åbner.
   useEffect(() => {
     const ent = picker?.kind === 'gods' ? 'estate' : null;
-    if (ent && !recCache[ent]) fetchEntityRecords(ent).then((rs) => setRecCache((c) => ({ ...c, [ent]: rs }))).catch(() => {});
-  }, [picker, recCache]);
+    if (ent && !recCache[ent]) hentListe(ent);
+  }, [picker, recCache, hentListe]);
   useEffect(() => {
     if (!mediaTilknytPicker) return;
     const ent = mediaTilknytPicker.maalType === 'estate' ? 'estate'
       : mediaTilknytPicker.maalType === 'coat_of_arms' ? 'arms' : null;
-    if (ent && !recCache[ent]) fetchEntityRecords(ent).then((rs) => setRecCache((c) => ({ ...c, [ent]: rs }))).catch(() => {});
-    if (mediaTilknytPicker.maalType === 'lineage' && lineages.length === 0) fetchLineages().then(setLineages).catch(() => setLineages([]));
-  }, [mediaTilknytPicker, recCache, lineages.length]);
+    if (ent && !recCache[ent]) hentListe(ent);
+    if (mediaTilknytPicker.maalType === 'lineage' && lineages.length === 0) hentLinjer();
+  }, [mediaTilknytPicker, recCache, lineages.length, hentListe, hentLinjer]);
 
   const curPerson = persons.find((p) => p.id === recordId) ?? null;
   // Skifter det viste majorat art, forsvinder det af majoratlisten. Siden bliver stående til næste valg: de andre formularer på den
@@ -1537,11 +1519,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entity, curRecord?.id]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q ? records.filter((r) => (r.label + ' ' + r.sub).toLowerCase().includes(q)) : records;
-  }, [records, query]);
-
   // Person-browse spejler Følgesvend: driv af den redaktør-authoritative `persons` (RedPerson har
   // allerede id/navn/born) + linje-metadata fra `model.lineage`. id-rummene flugter fordi redaktør-
   // modellen loades `collapse:false` (model-person-id == rå RedPerson-id); et `name`-alias lader
@@ -1556,11 +1533,48 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     (l.kunSlaegten ? slaegter.find((s) => s.id === slaegtIdAfNoegle(l.linje))?.navn : null) ?? l.navn ?? `Linje ${l.linje}`;
   // Listens nøgler er kanoniske (én pr. linje på tværs af udgaver); filtret slår op i samme nøglerum.
   const linjeByPerson = useMemo(() => (model?.lineage ? kanoniskeLinjerPrPerson(model.lineage) : undefined), [model]);
-  const personBrowse = useMemo(
-    () => entity !== 'person' ? null
-      : buildBrowse(persons.map((p) => ({ ...p, name: p.navn })), query, browseSort, activeLetter, { linjeByPerson, activeLinje }),
-    [entity, persons, query, browseSort, activeLetter, linjeByPerson, activeLinje],
-  );
+  // Uden valgt post fylder listen hele bredden. Billeder har sin egen opdeling, og kun redaktionen har en liste over familier.
+  const kunListe = !recordId && entity !== 'media' && (entity !== 'family' || role === 'redaktion');
+  const smalSkaerm = useSmalSkaerm();
+  const linjenavne = useMemo(() => {
+    const navne = new Map(linjeList.map((l) => [l.linje, l.navn ?? `Linje ${l.linje}`]));
+    return Object.fromEntries(Object.entries(linjeByPerson ?? {}).map(([id, l]) => [id, l.map((x) => navne.get(x) ?? x)]));
+  }, [linjeList, linjeByPerson]);
+  const { kolonner, fejl: kolonneFejl } = useKolonner(entity, kunListe && role === 'redaktion', skriveRevision + aendringsRevision);
+  const foraeldreFilter = entity === 'person' && adresse.filter === FORAELDRE_MAERKE;
+  const { mangler, proevIgen: hentManglerIgen } = useForaeldreMangler(entity === 'person' && role === 'redaktion' && (kunListe || foraeldreFilter), skriveRevision + aendringsRevision);
+  // Et sted kan være rettet fra en anden side, så godslisterne hentes igen, næste gang de åbnes.
+  useEffect(() => {
+    if (entity === 'estate' || entity === 'majorat') return; // de henter selv igen (refreshGodser)
+    fetchedRef.current.delete('estate');
+    fetchedRef.current.delete('majorat');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skriveRevision, aendringsRevision]);
+  // Den åbne liste: alle rækker og de viste. Personer søges og filtreres som de andre; buildBrowse står for linje, rækkefølge og bogstaver.
+  const raekker = useMemo((): ListeRaekke[] => {
+    if (entity === 'person') return personRaekker(persons, kunListe ? bogPladser(sources, model?.bogNrBy, linjenavne) : undefined, mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]);
+    if (entity === 'family') {
+      const navne = new Map(persons.map((p) => [p.id, p.navn]));
+      return Array.isArray(familieArk) ? familieRaekker(familieArk, (id) => navne.get(id) ?? `#${id}`, sources) : [];
+    }
+    const udgaveAf = (id: string) => sources.find((s) => s.id === lineages.find((l) => String(l.id) === id)?.source_id)?.udgave ?? '';
+    // Slægts/linje-tekster (Slice C3): »Generelt« (fast sentinel) og én række pr. linje, samlet pr. slægt.
+    if (entity === 'slaegt') {
+      const linje = (id: string, navn: string, noegle: string, slaegt?: string, sted = ''): ListeRaekke => ({ id, navn, noegle, sted, maerker: [], soegetekst: slaegt ? [navn, slaegt] : [navn], aar: [] });
+      return [linje('generelt', GENERELT, 'hele slægten'), ...tekstlinjer.map((l) => linje(l.id, l.label, l.sub, l.slaegt?.navn, udgaveAf(l.id)))];
+    }
+    return postRaekker(entity, records).map((r) => ({ ...r, sted: [r.sted, kolonner.get(r.id)].filter(Boolean).join(' · ') }));
+  }, [entity, persons, familieArk, sources, tekstlinjer, records, kolonner, kunListe, model, linjenavne, lineages, mangler]);
+  const fundne = useMemo(() => filtrer(raekker, entity, adresse), [raekker, entity, adresse]);
+  // En linje, der ikke findes (længere), afgrænser ikke.
+  const activeLinje = linjeList.some((l) => l.linje === adresse.linje) ? adresse.linje : null;
+  const personBrowse = useMemo(() => {
+    if (entity !== 'person') return null;
+    const foedt = new Map(persons.map((p) => [p.id, p.born]));
+    const b = buildBrowse(fundne.map((x) => ({ ...x, name: x.navn, born: foedt.get(x.id) ?? null })), '', adresse.sortering === 'aar' ? 'aar' : 'navn', query.trim() ? null : adresse.bogstav, { linjeByPerson, activeLinje });
+    return { ...b, grouped: b.grouped && !query.trim() }; // bogstaver kun uden søgning
+  }, [entity, persons, fundne, adresse.sortering, adresse.bogstav, query, linjeByPerson, activeLinje]);
+  const viste: ListeRaekke[] = personBrowse ? (personBrowse.grouped ? personBrowse.groups.flatMap((g) => g.people) : personBrowse.flat) : fundne;
 
   // Udgaver personen endnu ikke har en narrativ i — kandidater til "+ Ny udgave"-picker.
   const ledigeSources = useMemo(
@@ -1839,7 +1853,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const gen = ++godsGenRef.current;
     for (const e of ['estate', 'majorat'] as const) {
       fetchedRef.current.add(e);
-      fetchEntityRecords(e).then((rs) => {
+      hentRaekker(e).then(({ records: rs }) => {
         if (gen !== godsGenRef.current) return;
         if (e === 'estate') {
           // Er det viste gods væk, forsvinder dets formularer; ugemt tekst i dem nævnes.
@@ -1876,9 +1890,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       if (!res || res.dryRun) return;
       refreshGodser();
       // Gemt: knappen med det samme navn må ikke stå klar til at oprette det igen, heller ikke uden kendt id eller efter »Bliv«.
-      setQuery((q) => (q.trim() === navn.trim() ? '' : q));
+      if (soegNu().trim() === navn.trim()) saetSoeg('');
       const nyId = 'result' in res ? res.result : null;
-      if (nyId != null) forladSikkert(() => { setQuery(''); openRecord('estate', String(nyId)); });
+      if (nyId != null) openRecord('estate', String(nyId));
     } finally {
       opretterGodsRef.current = false; setOpretterGods(false);
     }
@@ -1901,13 +1915,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const nyId = !res.dryRun && 'result' in res && res.result != null ? String(res.result) : null;
     if (!nyId && ctx?.derefter) {
       visFejl(OPRETTET_IKKE_KOBLET, `»${input.navn}« er oprettet, men svaret gik tabt, så personen er ikke koblet${ctx.kobling ? ` ${ctx.kobling}` : ''}. ${FIND_OPRETTET}`);
-    } else if (!nyId && erValgt(fra.entity, fra.recordId)) setQuery('');
+    } else if (!nyId && erValgt(fra.entity, fra.recordId)) saetSoeg('');
     try { await hentAllePersoner(); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     loadModel({ collapse: false }).then(setModel).catch(() => {});
     if (!nyId) return;
     if (ctx?.derefter) ctx.derefter(nyId, noegle, input.navn);
     // Er redaktøren gået et andet sted hen imens, åbnes den nye person ikke oveni.
-    else if (!gaaet && erValgt(fra.entity, fra.recordId)) forladSikkert(() => { setQuery(''); openRecord('person', nyId); });
+    else if (!gaaet && erValgt(fra.entity, fra.recordId)) openRecord('person', nyId);
   };
 
   // Den viste post efter en fortrydelse findes måske ikke mere (fortrudt oprettelse): så vises listen.
@@ -1959,7 +1973,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     } else if (ent === 'estate' || ent === 'majorat') {
       refreshGodser();
       refreshObjMedia();
-      tjekFindes(oprettelse ? fetchEntityRecords('estate') : Promise.resolve([]));
+      tjekFindes(oprettelse ? hentRaekker('estate').then((h) => h.records) : Promise.resolve([]));
     } else if (ent === 'family') {
       genhentFamilier();
       tjekFindes(oprettelse ? fetchFamilieArk() : Promise.resolve([]));
@@ -2104,7 +2118,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // Kvalitetsarket har sine egne data: de hentes igen efter en fortrydelse, straks eller ved næste besøg.
   useEffect(() => {
     if (aendringsRevision === 0 || !kvGridFetchedRef.current) return;
-    if (valgtRef.current.entity === 'person' && personVisning === 'kvalitetsark') loadKvalitetsark();
+    if (visKvalitetsark) loadKvalitetsark();
     else kvGridFetchedRef.current = false;
     // Kun en fortrydelse udløser hentningen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2250,8 +2264,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     }
     udfoer();
   };
-  useEffect(() => { if (entity !== 'steder') setStedOnske(null); }, [entity]);
-  // Skiftet til listevisningen lukker kvalitetsarkets kildepanel, også når posten allerede er valgt: så spørges der om det.
+  useEffect(() => {
+    if (entity !== 'steder') setStedOnske(null);
+    else if (recordId) setStedOnske({ id: recordId, historik: false });
+  }, [entity, recordId]);
   const seHistorik = (post: KvitteringPost) => {
     if (post.entity === 'steder') { gaaTilSted(post.id, true); return; }
     // Den samlede side har panelerne for alle personens rækker: der er ingen steder at gå hen.
@@ -2261,18 +2277,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     }
     const gaa = () => {
       setHistorikMaal({ ...post });
-      if (post.entity === 'person') setPersonVisning('liste');
       openRecord(post.entity, post.id);
     };
-    forladSikkert(gaa, erValgt(post.entity, post.id) ? 'ocr' : undefined);
+    if (erValgt(post.entity, post.id)) gaa(); else forladSikkert(gaa);
   };
 
   const doLogout = () => forladSikkert(() => { glemRet(); signOut().catch(() => {}); onLogout(); });
-
-  // Kvalitetsark-tilstand er kun reelt aktiv når rollen faktisk er redaktion — falder tilbage
-  // til den almindelige liste/editor hvis session udløber eller entiteten skiftes væk, uden at
-  // rydde personVisning-state (så et tilbageskift til person+redaktion respekterer valget igen).
-  const visKvalitetsark = entity === 'person' && personVisning === 'kvalitetsark' && role === 'redaktion' && !visSamlet;
 
   // Den samlede side (#552, etape 2) skriver kun herigennem. `nr` = skrivningens egen kvittering; -1 = den fik ingen.
   const gemtMed = (nr: number, svar?: unknown, antalSaet: Promise<number | null> = Promise.resolve(null)): Gemt => {
@@ -2315,8 +2325,14 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       return gemtMed(visKvittering(dryRun ? 'oevelse' : 'gemt', medTabtSvar(tekst.udfoert, svarTabt), tekst.villeGoere, teknisk, { noegle, post: { entity: 'person', id: input.personId } }));
     },
   };
-  // Kvalitetsarket kan være valgt på listen: linket lover personens egen skærm.
-  const aabnGammel = (id: string) => forladSikkert(() => { setPersonVisning('liste'); navigate(redaktionPersonPath(id)); });
+  const aabnGammel = (id: string) => navigate(redaktionPersonPath(id));
+  // Forrige/Næste udskifter adressen, så browserens tilbageknap stadig fører til listen. Vagten spørger om ugemt tekst.
+  const gaaIListen = (id: string, liste: string) => {
+    const [sti, soeg = ''] = liste.split('?');
+    setForvalg(null);
+    navigate(skrivAdresse({ ...laesAdresse(sti, soeg), recordId: id, visning: visSamlet ? 'samlet' : null }), { replace: true });
+  };
+
 
   // ============ RENDER ============
   return (
@@ -2345,7 +2361,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               ? <SammenlignUdgaver role={role} dryRun={dryRun} send={submitChange} onBegynd={begyndSkrivning} onSvar={visSvar}
                   revision={skriveRevision} aendringsRevision={aendringsRevision} fortryd={fortryd} />
               : entity === 'foraeldre-konflikter'
-              ? <ForaeldreKonflikterListe revision={aendringsRevision} onOpen={(id) => openRecord('person', id)} />
+              ? <ForaeldreListe revision={skriveRevision + aendringsRevision} filter={adresse.filter === 'alle' ? 'alle' : 'mangler'} onFilter={(f) => skift({ filter: f })} onOpen={(id) => openRecord('person', id)} />
               : entity === 'slettede-personer'
               ? <SlettedePersoner role={role} dryRun={dryRun} revision={purgeRevision + aendringsRevision}
                   sletHelt={(r) => setSletPerson({ id: r.personId, navn: `person ${r.personId}`, direkteHelt: true })} fortryd={(r, opts) => medStederLaast(async () => {
@@ -2362,12 +2378,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 })} />
               : entity === 'steder'
               ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortryd} aendringsRevision={aendringsRevision + uklareFortrydelser} spaerre={stedSpaerre} laast={fortrydelserUdefra > 0} onBegynd={begyndSkrivning} onSvar={visSvar}
-                  onske={stedOnske} onOnskeBrugt={() => setStedOnske(null)} />
-              : <KildepersonaKo role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onKvittering={(slags, udfoert, villeGoere, teknisk) => visKvittering(slags, udfoert, villeGoere, teknisk)} />}
+                  onske={stedOnske} onOnskeBrugt={() => setStedOnske(null)} startSoeg={adresse.q} />
+              : <KildepersonaKo filter={adresse.filter ?? undefined} onFilter={(f) => skift({ filter: f })} role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onKvittering={(slags, udfoert, villeGoere, teknisk) => visKvittering(slags, udfoert, villeGoere, teknisk)} />}
             </PanelGraense>
           </div>
         ) : visSamlet ? (
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
+            <PostNavigation entity={entity} id={recordId} onGaa={gaaIListen} />
             <PanelGraense navn="Personen" noegle={recordId}>
             <SamletPerson id={recordId} model={samletModel.model} modelFejl={samletModel.fejl} onProevIgen={samletModel.proevIgen}
               kontrakt={samletKontrakt} historikRaekke={historikMaal?.entity === 'person' ? historikMaal.id : null} onGammel={aabnGammel}
@@ -2378,8 +2395,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           <PanelGraense navn="Kvalitetsarket" tegn={renderKvalitetsark} />
         ) : (
           <>
-            <PanelGraense navn="Listen" noegle={entity} tegn={renderList} />
-            <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
+            {/* På en telefon er der ikke plads til begge dele; »Tilbage til listen« står over posten. */}
+            {!kunListe && !(smalSkaerm && recordId) && (entity !== 'family' || role === 'redaktion') && <PanelGraense navn="Listen" noegle={entity} tegn={renderList} />}
+            <div data-scroll style={{ flex: 1, minWidth: 0, background: T.surfaceRaised, ...(kunListe ? { display: 'flex', flexDirection: 'column' } : { overflowY: 'auto' }) }}>
+              {recordId && <PostNavigation entity={entity} id={recordId} onGaa={gaaIListen} />}
               {entity === 'person' && recordId && foraeldet && (
                 <div role="alert" style={foraeldetBjaelke}>
                   <span style={{ flex: 1 }}>Ændringen er gemt, men siden kunne ikke hentes igen. Det, du ser, kan være forældet: {foraeldet}</span>
@@ -2396,8 +2415,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               )}
               {fortrudtBesked && !recordId ? <div role="status" style={{ margin: 18, fontSize: 14, color: T.ink }}>{fortrudtBesked}</div> : null}
               {loadErr && <pre style={{ margin: 18, color: T.danger, fontSize: 13, whiteSpace: 'pre-wrap' }}>{loadErr}</pre>}
-              <PanelGraense navn="Posten" noegle={`${entity}:${recordId}`}
-                tegn={entity === 'person' ? renderPersonEditor : entity === 'slaegt' ? renderSlaegtEditor : entity === 'media' ? renderMediaBibliotekEditor : renderGenericEditor} />
+              {kunListe ? <div style={{ flex: 1, minHeight: 0, display: 'flex' }}><PanelGraense navn="Listen" noegle={entity} tegn={renderList} /></div> : <PanelGraense navn="Posten" noegle={`${entity}:${recordId}`}
+                tegn={entity === 'person' ? renderPersonEditor : entity === 'slaegt' ? renderSlaegtEditor : entity === 'media' ? renderMediaBibliotekEditor : renderGenericEditor} />}
             </div>
           </>
         )}
@@ -2423,7 +2442,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
           fjernPerson(sletPerson.id);
           setKvRows((rs) => rs.filter((r) => r.personId !== sletPerson.id));
-          setRecordId((id) => id === sletPerson.id ? null : id);
+          if (erValgt('person', sletPerson.id)) navigate(redaktionPath('person', null), { replace: true, forbiVagt: true });
           // Tøm også »hentet«-markeringen, ellers genhentes tidligere besøgte entitetslister aldrig (Codex-review P2).
           setRecCache({}); fetchedRef.current.clear(); setPurgeRevision((n) => n + 1);
           rydSammenlignCache();
@@ -2490,15 +2509,15 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         {MENU_GRUPPER.map((gruppe, gi) => (
           <nav key={gruppe} aria-label={gruppe} style={{ marginTop: gi === 0 ? 0 : 14 }}>
             <div style={{ padding: '0 8px 8px', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted }}>{gruppe}</div>
-            {ENTITIES.filter((e) => e.gruppe === gruppe && e.iMenu !== false).map((e) => {
+            {SLAGS.filter((e) => e.iMenu && menuGruppe(e) === gruppe).map((e) => {
               const active = e.key === entity;
               // Arbejdskøer viser antal ventende som et markeret tal; indholdspunkter viser antal poster.
               const koeAntal = e.key === 'foraeldre-konflikter' ? konfliktAntal : null;
               const antal = e.key === 'person' ? persons.length || '' : (recCache[e.key]?.length ?? '');
               return (
                 <div key={e.key} onClick={() => goToEntity(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', marginBottom: 2 }}>
-                  <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.icon}</span>
-                  <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.label}</span>
+                  <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.ikon}</span>
+                  <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.flertal}</span>
                   {koeAntal != null && koeAntal > 0
                     ? <span aria-label={`${koeAntal} venter`} style={{ fontFamily: T.mono, fontSize: 10.5, fontWeight: 600, color: T.onBordeaux, background: T.bordeaux, borderRadius: 9, padding: '1px 7px' }}>{koeAntal}</span>
                     : <span style={{ fontFamily: T.mono, fontSize: 10.5, color: active ? T.bordeaux : T.inkMuted }}>{antal}</span>}
@@ -2516,14 +2535,14 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // ---- Personers OCR-kvalitetsark (Task 9b) ----
   // Vist kun for entity==='person' og en redaktør-session — den almindelige liste/editor
   // forbliver default og uændret for enhver anden entitet/rolle. Gengivet BÅDE i liste-header'et
-  // (renderList) og øverst i kvalitetsark-arbejdsområdet, så et skift virker begge veje.
+  // (renderPostListe) og øverst i kvalitetsark-arbejdsområdet, så et skift virker begge veje.
   function renderPersonVisningToggle() {
     if (entity !== 'person' || role !== 'redaktion') return null;
     return (
       <div role="group" aria-label="Personvisning" style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 7, padding: 2, gap: 2, flex: 'none' }}>
         {([['liste', 'Liste'], ['kvalitetsark', 'Kvalitetsark']] as const).map(([v, label]) => (
-          <button key={v} type="button" aria-pressed={personVisning === v} onClick={() => skiftPersonVisning(v)}
-            style={{ border: 0, fontFamily: T.sans, fontSize: 11.5, fontWeight: 600, padding: '4px 9px', borderRadius: 5, cursor: 'pointer', background: personVisning === v ? T.bordeaux : 'transparent', color: personVisning === v ? T.onBordeaux : T.inkSecondary }}>
+          <button key={v} type="button" aria-pressed={v === (visKvalitetsark ? 'kvalitetsark' : 'liste')} onClick={() => skiftPersonVisning(v)}
+            style={{ border: 0, fontFamily: T.sans, fontSize: 11.5, fontWeight: 600, padding: '4px 9px', borderRadius: 5, cursor: 'pointer', background: v === (visKvalitetsark ? 'kvalitetsark' : 'liste') ? T.bordeaux : 'transparent', color: v === (visKvalitetsark ? 'kvalitetsark' : 'liste') ? T.onBordeaux : T.inkSecondary }}>
             {label}
           </button>
         ))}
@@ -2564,10 +2583,90 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     );
   }
 
-  // ---- Record-liste ----
-  function renderList() {
-    const title = ENTITIES.find((e) => e.key === entity)?.label ?? '';
-    const b = personBrowse; // non-null ⇔ entity === 'person' (fungerer som person-diskriminator)
+  // ---- Listen ----
+  function renderList() { return entity === 'media' ? renderMedieListe() : renderPostListe(); }
+  function renderPostListe() {
+    const slags = slagsFor(entity);
+    if (!slags) return <div style={{ padding: 30, color: T.inkMuted }}>Den side findes ikke i redaktionen.</div>;
+    const b = personBrowse;
+    const navn = query.trim();
+    const husket = kunListe ? husketListe() : null;
+    const tilstand = entity === 'person' ? (!persons.length ? personTilstand : !foraeldreFilter || mangler instanceof Set ? 'klar' : mangler === 'fejl' ? 'fejl' : 'henter')
+      : entity === 'family' ? (familieArk === undefined ? 'henter' : familieArk === 'fejl' ? 'fejl' : 'klar')
+        : entity === 'slaegt' ? linjeTilstand
+          : recCache[entity] ? 'klar' : listeFejl.includes(entity) || godsHentefejl.some((e) => e === entity) ? 'fejl' : 'henter';
+    const opretKnap: React.CSSProperties = { marginTop: 8, border: 0, background: 'transparent', padding: 0, fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', display: 'block' };
+    return (
+      <PostListe slags={slags} udenMaerke={udenForaeldreFilter ? FORAELDRE_MAERKE : undefined} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe && !smalSkaerm}
+        onProevIgen={() => (entity === 'person' ? (persons.length ? hentManglerIgen() : hentPersonlisten()) : entity === 'family' ? genhentFamilier() : entity === 'slaegt' ? hentLinjer() : hentListe(entity))}
+        rul={husket?.tilbage === skrivAdresse(adresse) ? husket.rul : 0}
+        onAabn={(id, rul) => { huskListe({ entity, ids: viste.map((r) => r.id), tilbage: skrivAdresse({ ...adresse, recordId: null }), rul }); openRecord(entity, id, { liste: true }); }} onSoeg={saetSoeg} onSkift={skift}
+        handling={{ titel: renderPersonVisningToggle(), opret: role !== 'redaktion' ? undefined : entity === 'person' ? (
+          // #553: opret en ny person. Navnet tages fra søgefeltet og kan rettes i dialogen.
+          <button type="button" onClick={() => setOpretPerson({ navn })} style={opretKnap}>{navn ? `+ Opret person »${navn}«` : '+ Opret person'}</button>
+        ) : entity === 'estate' ? (
+          // #555: opret et nyt gods (red_opret_estate). Navnet tages fra søgefeltet, så »findes ikke → opret« er ét skridt.
+          <button type="button" disabled={!navn || opretterGods} onClick={() => void opretGods(query)} style={{ ...opretKnap, ...(!navn || opretterGods ? { cursor: 'default', opacity: 0.5 } : {}) }}>
+            {opretterGods ? 'Opretter gods…' : navn ? `+ Opret gods »${navn}«` : '+ Nyt gods (skriv navnet i søgefeltet)'}
+          </button>
+        ) : undefined }}
+        besked={(kolonneFejl || (mangler === 'fejl' && !foraeldreFilter)) && <div role="status" style={{ padding: '0 16px 10px', fontSize: 13, color: T.inkMuted }}>Nogle oplysninger kunne ikke hentes, så en kolonne eller et mærke mangler.</div>}
+        overListen={b ? renderLinjerOgBogstaver(b) : entity === 'slaegt' ? renderSlaegterFejl() : undefined}
+        foerRaekke={(r, forrige) => {
+          if (b?.grouped) return initialOf(r.navn) !== (forrige && initialOf(forrige.navn))
+            && <div style={{ padding: '7px 9px 3px', fontFamily: T.serif, fontSize: 16, fontWeight: 600, color: T.goldInk, borderBottom: '1px solid rgba(34,31,26,.07)' }}>{initialOf(r.navn)}</div>;
+          const slaegtAf = (x: ListeRaekke | undefined) => (entity === 'slaegt' && x ? tekstlinjer.find((l) => l.id === x.id)?.slaegt : null);
+          const slaegt = slaegtAf(r);
+          return slaegt && slaegt !== slaegtAf(forrige) && <SlaegtOverskrift slaegt={slaegt} />;
+        }} />
+    );
+  }
+
+  function renderSlaegterFejl() {
+    return slaegterFejl && tekstlinjer === nyeTekstlinjer && linjer.length > tekstlinjer.length && (
+      <div role="alert" style={{ padding: 10, fontSize: 13, color: T.inkMuted }}>
+        Slægterne kunne ikke hentes, så linjerne vises ikke.{' '}
+        <button type="button" onClick={hentSlaegterIgen} style={{ border: 0, padding: 0, background: 'none', cursor: 'pointer', font: 'inherit', fontWeight: 600, color: T.bordeaux }}>Hent slægterne igen</button>
+      </div>
+    );
+  }
+
+  // Linje-filter (§9.2) og alfabet-hop: gælder kun personer.
+  function renderLinjerOgBogstaver(b: NonNullable<typeof personBrowse>) {
+    return (
+      <>
+        {linjeList.length > 0 && (
+          <div style={{ padding: '0 14px 8px' }}>
+            <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted, marginBottom: 7 }}>Linjer</div>
+            {[{ slaegt: null, linjer: [null] }, ...linjegrupper].map((g, i) => (
+            <div key={i === 0 ? 'alle' : g.slaegt?.slug ?? 'uden'} role="group" aria-label={g.slaegt?.navn} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+              {g.slaegt && <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.ink, marginTop: 2 }}>{g.slaegt.navn}{g.slaegt.ikkeUdgivet && <IkkeUdgivet />}</div>}
+              {g.linjer.map((l) => {
+                const on = activeLinje === (l?.linje ?? null);
+                return (
+                  <div key={l?.linje ?? 'all'} onClick={() => skift({ linje: l?.linje ?? null })} title={l?.navn ?? undefined} style={{ padding: '5px 11px', borderRadius: 15, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: on ? T.bordeaux : 'transparent', color: on ? T.onBordeaux : T.inkMuted, border: `1px solid ${on ? T.bordeaux : T.lineStrong}` }}>{l ? linjetekst(l) : 'Alle'}</div>
+                );
+              })}
+            </div>
+            ))}
+          </div>
+        )}
+        {b.grouped && b.letters.length > 1 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, padding: '0 14px 9px' }}>
+            {[{ key: null as string | null, label: 'Alle' }, ...b.letters.map((l) => ({ key: l as string | null, label: l }))].map((L) => {
+              const on = adresse.bogstav === L.key;
+              return (
+                <span key={L.label} onClick={() => skift({ bogstav: L.key })} style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 500, minWidth: 19, height: 19, padding: '0 3px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 5, cursor: 'pointer', background: on ? T.bordeaux : T.surfaceSunken, color: on ? T.onBordeaux : T.inkMuted }}>{L.label}</span>
+              );
+            })}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  function renderMedieListe() {
+    const mediaKoe = (adresse.filter ?? 'alle') as MedieKoe | 'alle';
     const mediaQuery = query.trim().toLowerCase();
     const mediaFiltered = sortMediaForQueue(mediaBibliotek.filter((m) => {
       if (mediaKoe !== 'alle' && !m.koeer.includes(mediaKoe)) return false;
@@ -2578,163 +2677,49 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       { key: 'loese', label: 'Løse' }, { key: 'strandede', label: 'Strandede' },
       { key: 'papirkurv', label: 'Papirkurv' }, { key: 'dubletter', label: 'Mulige dubletter' },
     ];
-    // Fælles liste-række (person + generiske entiteter): round = avatar-form, tail = valgfrit suffiks.
-    const listRow = (o: { id: string; badge: string; label: string; sub: string; round: number | string; tail?: ReactNode }) => (
-      <Link key={o.id} href={redaktionPath(entity, o.id)} onNavigate={() => openRecord(entity, o.id)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 9px', borderRadius: 9, background: o.id === recordId ? T.surfaceSunken : 'transparent' }}>
-        <span style={{ width: 30, height: 30, borderRadius: o.round, background: T.surfaceSunken, border: '1px solid rgba(34,31,26,.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 13, fontWeight: 600, color: T.bordeaux, flex: 'none' }}>{o.badge}</span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontFamily: T.serif, fontSize: 16.5, fontWeight: 600, lineHeight: 1.05, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.label}</div>
-          <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.sub}</div>
-        </div>
-        {o.tail}
-      </Link>
-    );
-    const pRow = (p: { id: string; navn: string; aar: string; privat: boolean }) => listRow({
-      id: p.id, badge: initials(p.navn), label: p.navn, sub: p.aar || '—', round: '50%',
-      tail: p.privat ? <span style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: '.06em', textTransform: 'uppercase', color: T.danger, flex: 'none' }}>privat</span> : undefined,
-    });
     return (
       <div data-scroll style={{ flex: 'none', width: 286, borderRight: `1px solid ${T.line}`, background: T.surfaceGround, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
         <div style={{ padding: '16px 16px 10px', position: 'sticky', top: 0, background: T.surfaceGround, zIndex: 2 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 9, gap: 8 }}>
-            <div style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>{title}</div>
-            {renderPersonVisningToggle()}
-          </div>
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Søg…" style={{ width: '100%', fontSize: 14, color: T.ink, background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.14)', borderRadius: 8, padding: '9px 11px', outline: 'none' }} />
-          {/* #553: opret en ny person. Navnet tages fra søgefeltet og kan rettes i dialogen. */}
-          {entity === 'person' && role === 'redaktion' && !visKvalitetsark && (
-            <button type="button" onClick={() => setOpretPerson({ navn: query.trim() })}
-              style={{ marginTop: 8, border: 0, background: 'transparent', padding: 0, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>
-              {query.trim() ? `+ Opret person »${query.trim()}«` : '+ Opret person'}
-            </button>
-          )}
-          {/* #555: opret et nyt gods (red_opret_estate). Navnet tages fra søgefeltet, så »findes ikke → opret« er ét skridt. */}
-          {entity === 'estate' && role === 'redaktion' && (
-            <button type="button" disabled={!query.trim() || opretterGods} onClick={() => void opretGods(query)}
-              style={{ marginTop: 8, border: 0, background: 'transparent', padding: 0, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: query.trim() && !opretterGods ? 'pointer' : 'default', opacity: query.trim() && !opretterGods ? 1 : 0.5 }}>
-              {opretterGods ? 'Opretter gods…' : query.trim() ? `+ Opret gods »${query.trim()}«` : '+ Nyt gods (skriv navnet i søgefeltet)'}
-            </button>
-          )}
+          <div style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600, marginBottom: 9 }}>{slagsFor('media')!.flertal}</div>
+          <input value={query} onChange={(e) => saetSoeg(e.target.value)} placeholder="Søg…" aria-label="Søg i medier" style={{ width: '100%', fontSize: 14, color: T.ink, background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.14)', borderRadius: 8, padding: '9px 11px', outline: 'none' }} />
         </div>
-
-        {entity === 'media' ? (
-          <>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, padding: '0 14px 10px' }}>
-              {mediaKoer.map((k) => {
-                const aktiv = mediaKoe === k.key;
-                const antal = k.key === 'alle' ? mediaBibliotek.length : mediaBibliotek.filter((m) => m.koeer.includes(k.key as MedieKoe)).length;
-                return <button type="button" key={k.key} onClick={() => setMediaKoe(k.key)}
-                  style={{ border: 0, borderRadius: 6, padding: '5px 8px', cursor: 'pointer', background: aktiv ? T.bordeaux : T.surfaceSunken, color: aktiv ? T.onBordeaux : T.inkMuted, fontFamily: T.mono, fontSize: 9.5 }}>
-                  {k.label} ({antal})
-                </button>;
-              })}
-            </div>
-            <div style={{ padding: '2px 10px 12px' }}>
-              {mediaFiltered.map((m) => {
-                const erBillede = m.mimeType?.startsWith('image/') === true && !!m.thumbUrl;
-                const antalBrug = m.antalAfbildet + m.antalMentions;
-                const alder = m.koeer.includes('strandede') ? formatMedieAlder(m.createdAt) : null;
-                return (
-                  <div key={m.id} onClick={() => forladSikkert(() => { openRecord('media', m.id); setMediaDetalje({ id: m.id, subjektType: 'media', subjektId: m.id }); })}
-                    style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px', borderRadius: 9, cursor: 'pointer', background: m.id === recordId ? T.surfaceSunken : 'transparent', opacity: m.uploadStatus === 'fjernet' ? .55 : 1 }}>
-                    {erBillede ? <SignedImg src={m.thumbUrl!} alt={m.titel ?? m.slags} style={{ width: 42, height: 42, borderRadius: 7, objectFit: 'cover', background: T.surfaceSunken, flex: 'none' }} />
-                      : <span style={{ width: 42, height: 42, borderRadius: 7, background: T.surfaceSunken, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: T.inkMuted, flex: 'none', fontSize: 17 }}>▤<small style={{ fontSize: 8 }}>{mediaSlagsLabel(m.slags)}</small></span>}
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontFamily: T.serif, fontSize: 15.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.titel || '(uden titel)'}</div>
-                      <div style={{ fontFamily: T.mono, fontSize: 9, color: T.inkMuted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {mediaSlagsLabel(m.slags)}{m.uploadStatus !== 'klar' ? ` · ${m.uploadStatus}` : ''}{m.maaPubliceres ? '' : ' · ej publiceret'}
-                      </div>
-                      <div style={{ fontSize: 10.5, color: T.inkMuted, marginTop: 2 }}>bruges {antalBrug} {antalBrug === 1 ? 'sted' : 'steder'}</div>
-                      {alder ? (
-                        <div style={{ fontSize: 10.5, color: alder.includes('muligvis i gang') ? T.inkMuted : T.inkMuted, marginTop: 2 }}>
-                          {alder}
-                        </div>
-                      ) : null}
-                    </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, padding: '0 14px 10px' }}>
+          {mediaKoer.map((k) => {
+            const aktiv = mediaKoe === k.key;
+            const antal = k.key === 'alle' ? mediaBibliotek.length : mediaBibliotek.filter((m) => m.koeer.includes(k.key as MedieKoe)).length;
+            return <button type="button" key={k.key} onClick={() => skift({ filter: k.key })}
+              style={{ border: 0, borderRadius: 6, padding: '5px 8px', cursor: 'pointer', background: aktiv ? T.bordeaux : T.surfaceSunken, color: aktiv ? T.onBordeaux : T.inkMuted, fontFamily: T.mono, fontSize: 9.5 }}>
+              {k.label} ({antal})
+            </button>;
+          })}
+        </div>
+        <div style={{ padding: '2px 10px 12px' }}>
+          {mediaFiltered.map((m) => {
+            const erBillede = m.mimeType?.startsWith('image/') === true && !!m.thumbUrl;
+            const antalBrug = m.antalAfbildet + m.antalMentions;
+            const alder = m.koeer.includes('strandede') ? formatMedieAlder(m.createdAt) : null;
+            return (
+              <div key={m.id} onClick={() => forladSikkert(() => { openRecord('media', m.id, { liste: true }); setMediaDetalje({ id: m.id, subjektType: 'media', subjektId: m.id }); })}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px', borderRadius: 9, cursor: 'pointer', background: m.id === recordId ? T.surfaceSunken : 'transparent', opacity: m.uploadStatus === 'fjernet' ? .55 : 1 }}>
+                {erBillede ? <SignedImg src={m.thumbUrl!} alt={m.titel ?? m.slags} style={{ width: 42, height: 42, borderRadius: 7, objectFit: 'cover', background: T.surfaceSunken, flex: 'none' }} />
+                  : <span style={{ width: 42, height: 42, borderRadius: 7, background: T.surfaceSunken, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: T.inkMuted, flex: 'none', fontSize: 17 }}>▤<small style={{ fontSize: 8 }}>{mediaSlagsLabel(m.slags)}</small></span>}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontFamily: T.serif, fontSize: 15.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.titel || '(uden titel)'}</div>
+                  <div style={{ fontFamily: T.mono, fontSize: 9, color: T.inkMuted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {mediaSlagsLabel(m.slags)}{m.uploadStatus !== 'klar' ? ` · ${m.uploadStatus}` : ''}{m.maaPubliceres ? '' : ' · ej publiceret'}
                   </div>
-                );
-              })}
-              {!mediaFiltered.length && <div style={{ padding: '22px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>{mediaBibliotek.length ? 'Ingen træffere' : 'Henter medier…'}</div>}
-            </div>
-          </>
-        ) : b ? (
-          <>
-            {/* Linje-filter (§9.2) — filtrerer kun listen; redaktør har intet stamtræ at hoppe fokus i. */}
-            {linjeList.length > 0 && (
-              <div style={{ padding: '0 14px 8px' }}>
-                <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted, marginBottom: 7 }}>Linjer</div>
-                {[{ slaegt: null, linjer: [null] }, ...linjegrupper].map((g, i) => (
-                <div key={i === 0 ? 'alle' : g.slaegt?.slug ?? 'uden'} role="group" aria-label={g.slaegt?.navn} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
-                  {g.slaegt && <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.ink, marginTop: 2 }}>{g.slaegt.navn}{g.slaegt.ikkeUdgivet && <IkkeUdgivet />}</div>}
-                  {g.linjer.map((l) => {
-                    const on = activeLinje === (l?.linje ?? null);
-                    return (
-                      <div key={l?.linje ?? 'all'} onClick={() => setActiveLinje(l?.linje ?? null)} title={l?.navn ?? undefined} style={{ padding: '5px 11px', borderRadius: 15, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: on ? T.bordeaux : 'transparent', color: on ? T.onBordeaux : T.inkMuted, border: `1px solid ${on ? T.bordeaux : T.lineStrong}` }}>{l ? linjetekst(l) : 'Alle'}</div>
-                    );
-                  })}
-                </div>
-                ))}
-              </div>
-            )}
-
-            <div style={{ padding: '0 14px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.inkMuted }}>{`${activeLinje ? `${linjetekst(linjeList.find((l) => l.linje === activeLinje) ?? { linje: activeLinje, navn: null })} · ` : ''}${b.flat.length} ${query ? 'træffere' : 'personer'}`}</span>
-              <div style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 7, padding: 2, gap: 2, flex: 'none' }}>
-                {(['navn', 'aar'] as const).map((s) => (
-                  <span key={s} onClick={() => setBrowseSort(s)} style={{ fontFamily: T.sans, fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: 5, cursor: 'pointer', background: browseSort === s ? T.bordeaux : 'transparent', color: browseSort === s ? T.onBordeaux : T.inkSecondary }}>{s === 'navn' ? 'A–Å' : 'Født'}</span>
-                ))}
-              </div>
-            </div>
-
-            {b.grouped && b.letters.length > 1 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, padding: '0 14px 9px' }}>
-                {[{ key: null as string | null, label: 'Alle' }, ...b.letters.map((l) => ({ key: l as string | null, label: l }))].map((L) => {
-                  const on = activeLetter === L.key;
-                  return (
-                    <span key={L.label} onClick={() => setActiveLetter(L.key)} style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 500, minWidth: 19, height: 19, padding: '0 3px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 5, cursor: 'pointer', background: on ? T.bordeaux : T.surfaceSunken, color: on ? T.onBordeaux : T.inkMuted }}>{L.label}</span>
-                  );
-                })}
-              </div>
-            )}
-
-            <div style={{ padding: '2px 10px 12px' }}>
-              {b.grouped
-                ? b.groups.map((g) => (
-                    <div key={g.letter}>
-                      <div style={{ padding: '7px 9px 3px', fontFamily: T.serif, fontSize: 16, fontWeight: 600, color: T.goldInk, borderBottom: '1px solid rgba(34,31,26,.07)' }}>{g.letter}</div>
-                      {g.people.map(pRow)}
+                  <div style={{ fontSize: 10.5, color: T.inkMuted, marginTop: 2 }}>bruges {antalBrug} {antalBrug === 1 ? 'sted' : 'steder'}</div>
+                  {alder ? (
+                    <div style={{ fontSize: 10.5, color: alder.includes('muligvis i gang') ? T.inkMuted : T.inkMuted, marginTop: 2 }}>
+                      {alder}
                     </div>
-                  ))
-                : b.flat.map(pRow)}
-              {!b.flat.length && <div style={{ padding: '22px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>{persons.length ? 'Ingen træffere' : 'Henter…'}</div>}
-            </div>
-          </>
-        ) : entity === 'slaegt' ? (
-          // Slægts/linje-narrativ-editor (Slice C3): "Generelt" (fast sentinel) + én række pr.
-          // linje, samlet pr. slægt — IKKE via fetchEntityRecords/records (ingen bagvedliggende tabel for "Generelt").
-          <div style={{ padding: '2px 10px 12px' }}>
-            {[{ id: 'generelt', badge: '⚘', label: GENERELT, sub: 'hele slægten', slaegt: null },
-              ...tekstlinjer.map((l) => ({ id: l.id, badge: l.kode || '⚘', label: l.label, sub: l.kode ? 'linje' : l.sub, slaegt: l.slaegt }))]
-              .filter((r) => !query.trim() || `${r.label} ${r.slaegt?.navn ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
-              .map((r, i, alle) => (
-                <Fragment key={r.id}>
-                  {r.slaegt && r.slaegt !== alle[i - 1]?.slaegt && <SlaegtOverskrift slaegt={r.slaegt} />}
-                  {listRow({ id: r.id, badge: r.badge, label: r.label, sub: r.sub, round: 7 })}
-                </Fragment>
-              ))}
-            {slaegterFejl && tekstlinjer === nyeTekstlinjer && linjer.length > tekstlinjer.length && (
-              <div role="alert" style={{ padding: 10, fontSize: 13, color: T.inkMuted }}>
-                Slægterne kunne ikke hentes, så linjerne vises ikke.{' '}
-                <button type="button" onClick={hentSlaegterIgen} style={{ border: 0, padding: 0, background: 'none', cursor: 'pointer', font: 'inherit', fontWeight: 600, color: T.bordeaux }}>Hent slægterne igen</button>
+                  ) : null}
+                </div>
               </div>
-            )}
-          </div>
-        ) : (
-          <div style={{ padding: '2px 10px 12px' }}>
-            {filtered.map((r) => listRow({ id: r.id, badge: r.badge, label: r.label, sub: r.sub, round: 7 }))}
-            {!filtered.length && <div style={{ padding: '22px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>{query ? 'Ingen træffere' : 'Ingen liste-kilde endnu'}</div>}
-          </div>
-        )}
+            );
+          })}
+          {!mediaFiltered.length && <div style={{ padding: '22px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>{mediaBibliotek.length ? 'Ingen træffere' : 'Henter medier…'}</div>}
+        </div>
       </div>
     );
   }
@@ -3413,7 +3398,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         onClose={() => {
           const luk = () => { setMediaDetalje(null); setMediaLightbox(null); };
           if (entity !== 'media') { forladSikkert(luk, vinduetsFelter); return; } // vinduet ligger oven på emnet, som ikke forlades
-          forladSikkert(() => { luk(); setRecordId(null); navigate(redaktionPath('media', null)); });
+          forladSikkert(() => { luk(); setRecordId(null); navigate(skrivAdresse({ ...adresse, entity: 'media', recordId: null })); });
         }}
         onPreview={() => {
           const i = lightboxItems.findIndex((x) => x.id === m.id);
@@ -4030,7 +4015,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         setPicker(null); setPickQuery('');
         forladSikkert(() => {
           setForvalg({ estateId: id, personId: sid });
-          openRecord('estate', id, true);
+          openRecord('estate', id, { forvalg: true });
         });
         return;
       }
@@ -4422,7 +4407,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }
 
   function renderGenericEditor() {
-    const ent = ENTITIES.find((e) => e.key === entity);
+    const ent = slagsFor(entity);
     // Et majorat er også en estate-række, så begge sider får godsredigeringen (#555, #554 trin 2).
     const erGodsSide = entity === 'estate' || entity === 'majorat';
     const db = ENTITY_DB[entity] ?? { type: entity, felt: 'navn' };
@@ -4431,7 +4416,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (entity === 'family' && role === 'redaktion') {
       if (familieArk === 'fejl') return <div style={{ padding: 30, color: T.danger }}>Kunne ikke hente familierne. (Det betyder ikke, at der ingen er.)</div>;
       if (familieArk === undefined) return <div style={{ padding: 30, color: T.inkMuted }}>Henter familier…</div>;
-      if (!recordId) return <div style={{ padding: 30, color: T.inkMuted }}>Vælg en familie i listen. Søg på en af parternes navne.</div>;
       const ark = familieArk.find((a) => a.familyId === recordId);
       if (!ark) return <div style={{ padding: 30, color: T.inkMuted }}>Familie #{recordId} findes ikke.</div>;
       const info = (id: string) => { const p = persons.find((x) => x.id === id); return { navn: p?.navn ?? `#${id}`, aar: p?.aar ?? '' }; };
@@ -4477,13 +4461,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         </div>
       </div>
     );
-    if (!curRecord) return <div style={{ padding: 30, color: T.inkMuted }}>{records.length ? 'Vælg en post.' : 'Ingen liste-kilde for denne entitet endnu.'}</div>;
+    if (!curRecord) return <div style={{ padding: 30, color: T.inkMuted }}>{recCache[entity] || !ent ? 'Posten findes ikke i listen.' : listeFejl.includes(entity) ? 'Posten kunne ikke hentes.' : 'Henter…'}</div>;
     return (
       <div style={{ padding: '24px 30px 60px', maxWidth: 760 }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
-          <span style={{ width: 54, height: 54, borderRadius: 12, background: T.bordeauxTint, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, color: T.bordeaux }}>{ent?.icon}</span>
+          <span style={{ width: 54, height: 54, borderRadius: 12, background: T.bordeauxTint, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, color: T.bordeaux }}>{ent?.ikon}</span>
           <div style={{ flex: 1 }}>
-            <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.12em', textTransform: 'uppercase', color: T.inkMuted }}>{ent?.label}</div>
+            <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.12em', textTransform: 'uppercase', color: T.inkMuted }}>{ent?.flertal}</div>
             <div style={{ fontFamily: T.serif, fontSize: 28, fontWeight: 600, lineHeight: 1.05, marginTop: 2 }}>{curRecord.label}</div>
           </div>
         </div>
@@ -4492,7 +4476,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             at posten ikke kan rettes her endnu (#555), i stedet for at kvittere for en ændring, der aldrig sker. */}
         {erGodsSide && role === 'redaktion' ? null : (
         <div style={{ marginTop: 16, ...annoBox, fontSize: 13.5, lineHeight: 1.5, color: T.inkSecondary }}>
-          {ent?.label ?? 'Posten'} kan endnu ikke rettes her. Indtil videre rettes navne og sammenlægninger uden for
+          {ent?.flertal ?? 'Posten'} kan endnu ikke rettes her. Indtil videre rettes navne og sammenlægninger uden for
           redaktionen{HAR_OBJEKT_MATERIALE.has(entity) ? '; billeder kan dog tilføjes og fjernes nedenfor' : ''}.
         </div>
         )}
@@ -4802,44 +4786,6 @@ function ForaeldrePaastandeControl({ personId, run, sammeSom, koblinger, hentKob
             {['sikker', 'sandsynlig', 'formodet', 'omstridt'].map((k) => <option key={k} value={k}>{k}</option>)}
           </select>
         </div>
-      )}
-    </div>
-  );
-}
-
-// Dashboard-worklist (Problem 2 §6): personer m. konkurrerende forældre-påstande (red_foraeldre_konflikt).
-// Klik → åbn personen i editoren, hvor ForaeldrePaastandeControl adjudicerer.
-function ForaeldreKonflikterListe({ revision, onOpen }: { revision: number; onOpen: (personId: string) => void }) {
-  const [rows, setRows] = useState<ForaeldreKonflikt[] | undefined>(undefined);
-  const [fejl, setFejl] = useState<string | null>(null); // review 30/Codex #2: fejl må ikke maskeres som "ingen konflikter"
-  useEffect(() => {
-    let alive = true;
-    fetchForaeldreKonflikter().then((r) => { if (alive) { setRows(r); setFejl(null); } }).catch((e) => { if (alive) setFejl(String((e as { message?: string })?.message ?? e)); });
-    return () => { alive = false; };
-  }, [revision]);
-  return (
-    <div style={{ padding: '18px 22px', maxWidth: 720 }}>
-      <div style={{ fontFamily: T.serif, fontSize: 22, color: T.ink, marginBottom: 6 }}>Forældre-konflikter</div>
-      <div style={{ fontSize: 13.5, color: T.inkMuted, marginBottom: 16, lineHeight: 1.5 }}>
-        Personer hvor to udgaver påstår forskellige forældrefamilier. Åbn personen for at se påstandene side om side og vælge den kanoniske (bevarer begge, kildebundet).
-      </div>
-      {fejl ? (
-        <div style={{ fontSize: 13.5, color: T.danger, background: '#faf1dc', border: '1px solid rgba(136,26,51,.3)', borderRadius: 8, padding: '10px 13px' }}>Kunne ikke hente konflikt-listen: {fejl}. (Konflikter kan ikke vises — ikke nødvendigvis fordi der ingen er.)</div>
-      ) : rows === undefined ? (
-        <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter…</div>
-      ) : rows.length === 0 ? (
-        <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen forældre-konflikter — alle personer har én afklaret forældrefamilie.</div>
-      ) : (
-        rows.map((r) => (
-          <Link key={r.factId} href={redaktionPersonPath(String(r.personId))} onNavigate={() => onOpen(String(r.personId))}
-            style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 13px', marginBottom: 8,
-              border: '1px solid rgba(136,26,51,.25)', borderRadius: 10, background: '#faf1dc' }}>
-            <span style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux }}>{r.status ?? 'omstridt'}</span>
-            <div style={{ flex: 1, fontSize: 14.5, color: T.inkSecondary, fontWeight: 600 }}>{r.navn ?? `Person ${r.personId}`}</div>
-            <span style={{ fontSize: 12.5, color: T.inkMuted }}>{r.antalFamilier} familier · {r.antalPaastande} påstande</span>
-            <span style={{ color: T.bordeaux, fontSize: 16 }}>→</span>
-          </Link>
-        ))
       )}
     </div>
   );
