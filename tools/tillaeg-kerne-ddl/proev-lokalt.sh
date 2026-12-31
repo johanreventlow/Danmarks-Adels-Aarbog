@@ -3,7 +3,7 @@
 # kopi af prod eller et rigtigt dump. Fra repo-roden:
 #   bash tools/tillaeg-kerne-ddl/proev-lokalt.sh <nyt præfiks> <ny arbejdsmappe>
 # Kræver zsh og en lokal superbruger over unix-socket (PGHOST tom eller en socket-mappe). Basen <præfiks>_k er en frisk base af checkoutet, hvor
-# tilbagerulningen har fjernet blokken; at det svarer til prods SQL, viser tests/sql/test-tillaeg-binding-upgrade.sh. Baserne (<præfiks>_k og
+# tilbagerulningerne har fjernet tillaeg-kerne og blokken; at det svarer til prods SQL, viser tests/sql/test-tillaeg-binding-upgrade.sh. Baserne (<præfiks>_k og
 # generalprøvens <præfiks>_k_gp_<stempel>) bevares; prøven sletter ingen baser.
 set -euo pipefail
 navn=${1:?nyt præfiks}
@@ -14,6 +14,8 @@ D=tests/sql/import-kontrol
 [ -f "$D/lokal-forbindelse.sh" ] || fail "kør fra repo-roden"
 # shellcheck source=../../tests/sql/import-kontrol/lokal-forbindelse.sh
 . "$D/lokal-forbindelse.sh"
+# shellcheck source=proev-tid.sh
+. tools/tillaeg-kerne-ddl/proev-tid.sh
 lokal_miljoe socket
 export PSQLRC=/dev/null
 lokal_server postgres
@@ -40,10 +42,13 @@ koer() {
     env ${miljoe[@]+"${miljoe[@]}"} zsh "$script" "$@" > "$mappe/ud-$n.txt" 2>&1 || rc=$?
   [ "$rc" = "$kode" ] || { cat "$mappe/ud-$n.txt" >&2; fail "»$*« gav exit $rc, ventede $kode"; }
   skrev "$tekst"
+  udskrift_ok "$*"
+}
+udskrift_ok() {
   if grep -vE '^((MAAL|ANTAL) [A-Za-z0-9_.]+ -?[0-9.]+( ms)?|(OK|FEJL|STOP|BEMÆRK|Brug|HUSK)[ :].*|Næste:|zsh tools/tillaeg-kerne-ddl/koer-blok\.zsh tillaeg-.*|dropdb [a-z0-9_]+)$' "$mappe/ud-$n.txt" > "$mappe/uventet"; then
-    cat "$mappe/uventet" >&2; fail "»$*« skrev en linje uden for de tilladte former"
+    cat "$mappe/uventet" >&2; fail "»$1« skrev en linje uden for de tilladte former"
   fi
-  ! grep -qE 'falsk-adgangskode|Fixture binding|1\. jan 1800' "$mappe/ud-$n.txt" || fail "»$*« skrev data fra basen eller miljøet"
+  ! grep -qE 'falsk-adgangskode|Fixture binding|1\. jan 1800' "$mappe/ud-$n.txt" || fail "»$1« skrev data fra basen eller miljøet"
 }
 skrev() { grep -qF -- "$1" "$mappe/ud-$n.txt" || { cat "$mappe/ud-$n.txt" >&2; fail "udskriften mangler »$1«"; }; }
 vis() { grep -E "$1" "$mappe/ud-$n.txt" | sed 's/^/    /'; }
@@ -56,6 +61,8 @@ ens() { katalog "$mappe/nu"; cmp -s "$1" "$mappe/nu" || { diff "$1" "$mappe/nu" 
 createdb "$base"
 q "$base" -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql -c BEGIN -f tests/sql/reimport-writer-v2-bootstrap.sql -c COMMIT \
   > "$mappe/byg.log" 2>&1 || { tail -5 "$mappe/byg.log" >&2; fail "basen kunne ikke bygges"; }
+# Checkoutet har også blokken tillaeg-kerne, og tillaeg-binding kan kun rulles tilbage, når den er væk.
+q "$base" -1 -f docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql >> "$mappe/byg.log" 2>&1 || { tail -5 "$mappe/byg.log" >&2; fail "tillaeg-kerne kunne ikke rulles tilbage"; }
 q "$base" -c 'BEGIN' -f tests/sql/fixtures/binding-gaeldende.sql -c 'SET LOCAL session_replication_role = replica' \
   -c "INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) SELECT 'fact', -7490000-g, -7490000-g, 'afklaret' FROM generate_series(1,4000) g" \
   -c "DELETE FROM private.interpretation_promotion WHERE rule_version = 99" \
@@ -72,6 +79,7 @@ koer 0 'OK toerloeb: ' tillaeg-status
 koer 2 'kendte blokke: tillaeg-status, tillaeg-binding' tillaeg-ukendt
 koer 2 'Brug: ' tillaeg-binding --ukendt
 miljoe=(PGHOST=localhost); koer 1 'STOP TILLAEG_IKKE_LOKAL' tillaeg-binding --foer
+miljoe=(TILLAEG_TID_FAKTOR=3); koer 2 'STOP TILLAEG_TESTFLAG' tillaeg-binding --foer
 miljoe=()
 touch "$mappe/gammel-kopi"; koer 1 'STOP TILLAEG_INGEN_FRISK_KOPI' tillaeg-binding --jeg-mener-det
 mv "$mappe/gammel-kopi" "$mappe/gammel-kopi-brugt"
@@ -85,7 +93,11 @@ koer 1 'FEJL TILLAEG_STATUS_FOER_FINDES' tillaeg-status --foer
 koer 0 'OK backup: ' tillaeg-binding --backup
 dump=$(sed -n 's/^OK backup: //p' "$mappe/ud-$n.txt")
 koer 0 'OK backup_passer' tillaeg-binding --foer
-koer 0 'OK generalproeve: ' tillaeg-binding --generalproeve "$dump"
+n=$((n + 1)); rc=0
+env PGPASSWORD=falsk-adgangskode-4711 PGDATABASE="$base" TILLAEG_DDL_TEST=1 TILLAEG_DDL_PRIVAT_ROD="$mappe/privat" TILLAEG_DDL_KRAEV="$mappe/kraev.sh" zsh "$script" tillaeg-binding --generalproeve "$dump" \
+  > "$mappe/ud-$n.txt" 2>&1 || rc=$?
+[ "$rc" = 0 ] || svartid_godtaget "$mappe/ud-$n.txt" || { cat "$mappe/ud-$n.txt" >&2; fail "generalprøven blev ikke grøn"; }
+udskrift_ok generalproeve
 vis '^(MAAL|ANTAL svartid)'
 grep -qx 'ANTAL svartid_koersler 40' "$mappe/ud-$n.txt" || fail "målingen nåede ikke sine 40 kørsler på den lille base"
 grep -q '^ANTAL svartid_raekker [1-9]' "$mappe/ud-$n.txt" || fail "målingen fik ingen rækker tilbage; den måler ingenting"

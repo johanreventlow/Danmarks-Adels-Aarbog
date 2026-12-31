@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { fetchKildetekstPreview, fetchKildetekstUddrag, fetchNavnILog, fetchPurgePreview, kildetekstFejl, purgeFejl, rensFejl, type BogFund, type BogUddrag, type BogValg, type DaekOpts, type KildetekstPreview, type NavnILog, type NavnILogFund, type PurgePreview, type PurgeResult, type RensGrund, type RensOpts } from '../data/personPurge';
-import { BogtekstAfsnit, ubesvarede, uventetSvar } from './BogtekstKontrol';
+import { fetchKildetekstPreview, fetchKildetekstUddrag, fetchNavnILog, fetchPosterUdenProfil, fetchPurgePreview, kildetekstFejl, purgeFejl, rensFejl, type BogFund, type BogUddrag, type BogSvar, type BogValg, type DaekOpts, type KildetekstPreview, type NavnILog, type NavnILogFund, type PostUdenProfil, type PurgePreview, type PurgeResult, type RensGrund, type RensOpts } from '../data/personPurge';
+import { BogtekstAfsnit, ubesvarede, udenProfilNoegle, uventetSvar } from './BogtekstKontrol';
 import { T } from '../theme';
 
 const purgeLabels: Record<string, string> = {
@@ -55,6 +55,7 @@ type Props = {
   daek?: (opts: DaekOpts) => Promise<{ dryRun: boolean }>;
   loadKildetekstPreview?: (id: string, valg: BogValg) => Promise<KildetekstPreview>;
   loadUddrag?: (fund: BogFund[]) => Promise<BogUddrag[]>;
+  loadUdenProfil?: (id: string, sum: string, fra: number) => Promise<PostUdenProfil[]>;
   kildeNavn?: (sourceId: number | string) => string;
   onDeleted: () => void; onClose: () => void;
   // Review 37 P11: når »Slet person…« vælger den fulde sletning, står overskrift og begrundelse øverst.
@@ -146,7 +147,7 @@ function NavnILogAfsnit({ t, igen, rens }: { t: NavnILogTilstand; igen: () => vo
 }
 
 export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurgePreview, loadNavnILog = fetchNavnILog, execute, rens, oprydning, onDeleted, onClose,
-  overskrift = 'Slet helt', intro, daek, loadKildetekstPreview = fetchKildetekstPreview, loadUddrag = fetchKildetekstUddrag, kildeNavn = standardKildeNavn }: Props) {
+  overskrift = 'Slet helt', intro, daek, loadKildetekstPreview = fetchKildetekstPreview, loadUddrag = fetchKildetekstUddrag, loadUdenProfil = fetchPosterUdenProfil, kildeNavn = standardKildeNavn }: Props) {
   const [preview, setPreview] = useState<PurgePreview | null>(null);
   const [typedId, setTypedId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -231,22 +232,24 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
     setBogBesked({ fejl: true, tekst: kildetekstFejl(e, skriver) });
     genhent();
   };
-  const udfoerDaek = async (valg: BogValg, previewSha256: string) => {
-    if (!daek || writing.current) return;
+  const udfoerDaek = async (valg: BogValg, staar: BogSvar[], previewSha256: string): Promise<boolean> => {
+    if (!daek || writing.current) return false;
     writing.current = true; setBusy(true); setBogBesked(null);
     try {
-      const res = await daek({ personId, ...valg, previewSha256, dryRun });
-      if (res.dryRun) { setBogBesked({ fejl: false, tekst: 'Øvetilstand: ingen tekst er dækket.' }); return; }
+      const res = await daek({ personId, ...valg, fund: [...valg.fund, ...staar], previewSha256, dryRun });
+      if (res.dryRun) { setBogBesked({ fejl: false, tekst: 'Øvetilstand: ingen tekst er dækket.' }); return false; }
       setBogBesked({ fejl: false, tekst: 'Teksten er dækket. Profilen er ikke slettet endnu.' });
       setDaekket((n) => n + 1);
       genhent();
-    } catch (e) { bogFejl(e, true); }
+      return true;
+    } catch (e) { bogFejl(e, true); return false; }
     finally { writing.current = false; setBusy(false); }
   };
   const done = result?.kind === 'completed';
   const manglerSvar = preview?.bogtekst ? ubesvarede(preview.bogtekst.kontrol, ladStaa) : 0;
+  const manglerUdenProfil = !!preview?.bogtekst && !!preview.poster_uden_profil && !ladStaa.has(udenProfilNoegle(preview.poster_uden_profil));
   const uventet = !!preview?.bogtekst && uventetSvar(preview.bogtekst.kontrol);
-  const canDelete = !!preview && !loading && !busy && !done && !error && valgte.size === 0 && manglerSvar === 0 && !uventet
+  const canDelete = !!preview && !loading && !busy && !done && !error && valgte.size === 0 && manglerSvar === 0 && !manglerUdenProfil && !uventet
     && typedId === personId && preview.blokeringer.length === 0;
   const perform = async () => {
     if (!canDelete || !preview || writing.current) return;
@@ -331,8 +334,8 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
         <NavnILogAfsnit t={navnILog} igen={() => setSoegning((n) => n + 1)}
           rens={rens ? { valgte, laast: busy || done, udfoer: udfoerRens,
             vaelg: (sted, til) => setValgte((v) => { const n = new Set(v); if (til) n.add(sted); else n.delete(sted); return n; }) } : null} />
-        {preview.bogtekst && <BogtekstAfsnit key={personId} personId={personId} bog={preview.bogtekst} kildeNavn={kildeNavn}
-          hentPreview={loadKildetekstPreview} hentUddrag={loadUddrag} udfoer={daek ? udfoerDaek : null} onFejl={(e) => bogFejl(e, false)}
+        {preview.bogtekst && <BogtekstAfsnit key={personId} personId={personId} bog={preview.bogtekst} udenProfil={preview.poster_uden_profil} kildeNavn={kildeNavn}
+          hentPreview={loadKildetekstPreview} hentUddrag={loadUddrag} hentUdenProfil={loadUdenProfil} udfoer={daek ? udfoerDaek : null} onFejl={(e) => bogFejl(e, false)}
           laast={busy || loading || done || !!error} fokus={daekket} ladStaa={ladStaa}
           svar={(noegle, staar) => setLadStaa((v) => { const n = new Set(v); if (staar) n.add(noegle); else n.delete(noegle); return n; })} />}
         {bogBesked && <p role={bogBesked.fejl ? 'alert' : 'status'}>{bogBesked.tekst}</p>}
@@ -342,6 +345,7 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
           <p><b>Det, der står tilbage i bogens tekst, kan ikke findes igen, når profilen er slettet.</b></p>
           {uventet && <p role="alert">Databasen svarer ikke, som siden forventer. Profilen kan ikke slettes, før det er rettet.</p>}
           {manglerSvar > 0 && <p>{manglerSvar === 1 ? '1 linje' : `${manglerSvar} linjer`} på kontrollisten mangler et svar, før du kan slette.</p>}
+          {manglerUdenProfil && <p>Tag stilling til posterne uden profil, før du kan slette.</p>}
         </>}
         <label>Skriv personens id for at bekræfte
           <input aria-label="Personens id" value={typedId} onChange={(e) => setTypedId(e.target.value)} disabled={busy || done} autoComplete="off" />

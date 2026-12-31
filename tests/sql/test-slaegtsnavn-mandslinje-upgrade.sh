@@ -11,7 +11,7 @@
 #   <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls · <præfiks>_p prods base med blokken
 #   · <præfiks>_v hele db-verify med blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql
 set -euo pipefail
-PROD_SQL=85543ec3a76e4f0e6ad979fdbbf4b4bc3e2ae2c1     # main 31/12 med ti-aar-efter-doeden (#991, §135), som er i prod
+PROD_SQL=0e1b4215dca8ac142e5f7ebe55af549533752f90     # PR #976 med tillaeg-kerne (§136), som er i prod
 
 name=${1:?database-praefiks}
 fail() { echo "SLAEGTSNAVN_MANDSLINJE_UPGRADE_FAIL: $1" >&2; exit 1; }

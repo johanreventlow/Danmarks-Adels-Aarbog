@@ -13,9 +13,9 @@ l1b_fixtur <- function(klasse) {
 
 l1b_klasser <- c("person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create",
                  "family_marriage", "membership_create", "import_godkendelse", "interpretation_accept", "identity_rule",
-                 "relation_persona", "samme_som")
+                 "relation_persona", "samme_som", "tillaeg")
 
-test_that("fixturerne dækker præcis de tretten L1b-klasser", {
+test_that("fixturerne dækker præcis de tretten L1b-klasser og tillægget", {
   filer <- list.files(file.path(root, "tests/testthat/fixtures"), pattern = "^l1b-manifest-.*\\.json$")
   expect_setequal(filer, paste0("l1b-manifest-", l1b_klasser, ".json"))
 })
@@ -58,7 +58,7 @@ l1b_gateway <- function(manifest, log) {
     spouse_name = list(status = "accepteret"), spouse_create = list(status = "oprettet"), family_create = list(status = "oprettet"),
     family_marriage = list(status = "oprettet"), membership_create = list(status = "oprettet"),
     import_godkendelse = list(status = "skrevet"), interpretation_accept = list(status = "accepteret"),
-    identity_rule = list(status = "bundet"), samme_som = list(status = "oprettet"), relation_persona = list(result_receipt_sha256 = strrep("b", 64L)))
+    identity_rule = list(status = "bundet"), samme_som = list(status = "oprettet"), tillaeg = list(status = "skrevet"), relation_persona = list(result_receipt_sha256 = strrep("b", 64L)))
   person <- 4240L
   list(call = function(name, ...) {
     args <- list(...)
@@ -120,4 +120,21 @@ test_that("et L1b-manifest med forkert tællingsnavn eller manglende canonical_d
   names(ental$expected_counts)[names(ental$expected_counts) == "relation_personas"] <- "relation_persona"
   ental$manifest_content_sha256 <- reimport_manifest_content_sha256(ental)
   expect_error(validate_reimport_manifest(ental), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("nøglen i et tillægs element har serverens form (listerne deles med SQL og Python)", {
+  noegler <- jsonlite::fromJSON(file.path(root, "tests/sql/import-kontrol/tillaeg-noegler.json"), simplifyVector = FALSE)
+  med <- function(noegle) {
+    m <- l1b_fixtur("tillaeg")
+    m$operations[[1L]]$element_id <- paste0("tillaeg:proeve:", noegle)
+    m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+    m
+  }
+  # »kun_serveren« er navne og datoer med nøglens form: dem kan kun databasen afvise, når autorisationen udstedes.
+  for (k in c(unlist(noegler$gyldige), unlist(noegler$kun_serveren), strrep("a", 200L))) expect_no_error(validate_reimport_manifest(med(k)))
+  expect_true(any(grepl("Kvastebro", unlist(noegler$ugyldige))))
+  for (k in c(unlist(noegler$ugyldige), strrep("a", 201L)))
+    expect_error(validate_reimport_manifest(med(k)), "REIMPORT_MANIFEST_ELEMENT_ID_INVALID", info = k)
+  # Kun tillæg: andre klassers element er uændret.
+  expect_true(reimport_tillaeg_element_ok(list(dependency_class = "fact_create", element_id = "fact-create:Zimbelord Kvastebro")))
 })

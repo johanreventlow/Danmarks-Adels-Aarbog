@@ -407,6 +407,10 @@ def laasenavn(argument):
 # Flere P0 i én transaktion skal tages i samme orden af alle: kilde og derefter profilnavn. En løkke, der tager P0, skal stå her med sin tekst
 # (sammenlignes med kort()). Uden for dem må en funktion kun bede om P0 én gang, i sin egen sætning.
 P0_LOEKKER = {
+    'public.red_tillaeg_laas':
+        'FOR r IN SELECT * FROM jsonb_to_recordset(v_alle_profiler) p(source_id bigint,profile_id text) '
+        'ORDER BY source_id, profile_id COLLATE "C" LOOP '
+        "PERFORM pg_advisory_xact_lock(hashtextextended('daa-reimport:'||r.source_id||':'||r.profile_id,0));",
     'private.bogtekst_laas_importer':
         "FOR r IN SELECT * FROM jsonb_to_recordset(p_maengde->'profiler') p(source_id bigint,profile_id text) ORDER BY p.source_id,p.profile_id COLLATE \"C\" "
         "LOOP IF p_trin='ydre' THEN PERFORM pg_advisory_xact_lock(hashtextextended('daa-reimport:'||r.source_id||':'||r.profile_id,0));",
@@ -531,7 +535,10 @@ DYNAMISK = {
     'private.validate_estate_kobling': [], 'private.place_henvisninger': [], 'private.creation_import_after_sha': [],
     'private.creation_import_raekke': [], 'private.import_fortryd_beregn': [], 'private.import_vindue_vurder': [],
     # Kontrolsummen over et tillægs grundlag (opgave 5a): SELECT over elleve faste tabelnavne og et opslag, om målets id'er findes, i fem:
-    'private.tillaeg_tilstand': [], 'public.red_tillaeg_status': [],
+    'private.tillaeg_tilstand': [], 'public.red_tillaeg_status': [], 'public.red_tillaeg_laas': [],
+    # Kalder ét trins funktion fra private.tillaeg_trin(), og selve kaldet låser intet. Trinnene står som rødder i KALDERE,
+    # for metoden kan ikke følge dispatchens dynamiske kald. Kaldet står i en delransaktion, men en fejl i den rejses altid igen, så en lås slippes ikke:
+    'public.red_apply_reimport_tillaeg': [],
     # Kun DDL i engangsovergange, som ingen redaktør og intet trin kalder:
     'private.ensure_reimport_operations': [], 'private.apply_narrative_record_cutover': [],
     'private.apply_narrative_record_contract_acl': [],
@@ -560,15 +567,15 @@ def dynamisk_sum(f):
 
 DYNAMISK_SUM = {
     'private.apply_narrative_record_contract_acl': '805898654a17', 'private.apply_narrative_record_cutover': '940e0584dc61',
-    'private.bogtekst_laas_raekker': '450229aa168c', 'private.bogtekst_noter': 'd6eb1662617d', 'private.bogtekst_plan': '50a9a561e59c',
+    'private.bogtekst_laas_raekker': '450229aa168c', 'private.bogtekst_noter': 'd6eb1662617d', 'private.bogtekst_plan': '98b1f14e3e0c',
     'private.bogtekst_raekke': '98d56c1777db', 'private.bogtekst_udfoer': 'e05e129bd626',
     'private.creation_import_after_sha': 'd64f6e71a09f', 'private.creation_import_raekke': 'd64f6e71a09f',
-    'private.ensure_reimport_operations': '25527e7acf4e', 'private.import_fortryd_beregn': '95523a785129',
+    'private.ensure_reimport_operations': '25527e7acf4e', 'private.import_fortryd_beregn': 'a73d10d27238',
     'private.import_fortryd_slet_tabel': 'a13c835eea8f', 'private.import_vindue_vurder': '1a38705a006a',
-    'private.place_henvisninger': '54bc79c3b53d', 'private.tillaeg_tilstand': '186f3a8d5d41', 'private.validate_estate_kobling': '82fbd1fe2436',
+    'private.place_henvisninger': '54bc79c3b53d', 'private.tillaeg_tilstand': '38aabe201426', 'public.red_tillaeg_laas': '91d9bab2a2bd', 'private.validate_estate_kobling': '82fbd1fe2436',
     'public._version_current_row': 'd1346870e3cb', 'public._version_delete_row': 'e907b5ca6af6', 'public._version_lock_row': 'c4879fcd4fa4',
     'public._version_upsert_row': '8ca8447b998d', 'public.red_fortryd_change_set': 'c735a1e85d01',
-    'public.red_slet_person_helt': '94f40716647c', 'public.red_tillaeg_status': '1d0ca747f0d8',
+    'public.red_slet_person_helt': '94f40716647c', 'public.red_tillaeg_status': '1d0ca747f0d8', 'public.red_apply_reimport_tillaeg': '913c9ea53a4a',
 }
 
 
@@ -1203,7 +1210,9 @@ def omvendte(a, orden):
 
 
 KALDERE = ['private.require_reimport_open_batch', 'private.decide_interpretation_core', 'private.decide_source_persona_identity',
-           'private.lock_identity_people', 'private.validate_interpretation_promotion_items', 'private.import_overgang_laas'] + [
+           'private.lock_identity_people', 'private.validate_interpretation_promotion_items', 'private.import_overgang_laas',
+           'private.tillaeg_trin_godkendelse', 'private.tillaeg_trin_accept', 'private.tillaeg_trin_person', 'private.tillaeg_trin_faktum',
+           'private.tillaeg_trin_vielse'] + [
     'public.red_' + x for x in ('begin_import_batch', 'begin_import_overgang', 'finalize_import_batch', 'import_skrevet')] + [
     'public.red_apply_reimport_' + x for x in ('import_godkendelse', 'interpretation_accept', 'person_from_persona', 'identity_rule',
                                                'fact_create', 'family_marriage', 'import_activate', 'import_hide', 'import_reverse')]
@@ -1267,6 +1276,67 @@ def liste2(a):
     return sorted(linjer)
 
 
+def laase_undtagelser():
+    """De nøjagtige linjer standser fortsat en ny lås, også efter --skriv."""
+    fil = pathlib.Path(__file__).with_name('tillaeg-laase-undtagelser.tsv')
+    begrundelse, linjer = None, {}
+    for linje in fil.read_text(encoding='utf-8').splitlines()[2:]:
+        if not linje:
+            begrundelse = None
+        elif linje.startswith('# '):
+            begrundelse = linje[2:]
+        elif begrundelse and linje not in linjer and linje.count('\t') == 5:
+            linjer[linje] = begrundelse
+        else:
+            raise ValueError(f'Undtagelsen mangler en gruppe, gentages eller har forkert form: {linje}')
+    return linjer
+
+
+def laase_daekket(a, linjer):
+    navne = a.s.ved_navn.get('public.red_tillaeg_laas', [])
+    if len(navne) != 1:
+        return ['(d) laase_daekket: red_tillaeg_laas mangler eller har flere former']
+    styrker = {s: i for i, s in enumerate(STYRKER + ['ACCESS EXCLUSIVE'])}
+    styrker.update(delt=0, eksklusiv=1)
+    holdt, orden, fejl = {}, [], []
+    for h in a.ev[navne[0]]:
+        art, data = h['art'], h['data']
+        if art == 'raekke' or art == 'advisory':
+            tabel, styrke = data[:2]
+            if art == 'raekke':
+                if tabel == 'private.source_record':
+                    orden.append('P6')
+                if not h.get('forsoeg'):
+                    fejl.append('(d) laase_daekket: rækkelåsen på %s mangler NOWAIT' % tabel)
+            if art == 'advisory' and tabel in ORDEN:
+                orden.append(tabel)
+                if tabel not in ('P0', 'P1') and not data[2]:
+                    fejl.append('(d) laase_daekket: %s kan vente' % tabel)
+        elif art == 'cs' and data.startswith('LOCK TABLE '):
+            tabel, styrke = 'change_set', data.removeprefix('LOCK TABLE ')
+            orden.append('P7')
+            if not h.get('forsoeg'):
+                fejl.append('(d) laase_daekket: P7 mangler NOWAIT')
+        elif art == 'tabellaas' and not h.get('forsoeg'):
+            fejl.append('(d) laase_daekket: tabellåsen på %s mangler NOWAIT' % data[0])
+            continue
+        else:
+            continue
+        tabel = vis_navn(tabel)
+        holdt[tabel] = max(holdt.get(tabel, -1), styrker[styrke])
+    if list(dict.fromkeys(orden)) != ORDEN:
+        fejl.append('(d) laase_daekket: P0-P8 afviger fra ORDEN')
+    uden = set()
+    for linje in linjer:
+        _, _, _, tabel, styrke, _ = linje.split('\t')
+        if holdt.get(tabel, -1) < styrker[styrke]:
+            uden.add(linje)
+    begrundede = laase_undtagelser().keys()
+    fejl.extend('(d) laase_daekket: udækket lås uden begrundelse: '+x for x in sorted(uden - begrundede))
+    fejl.extend('(d) laase_daekket: fjern undtagelse for en lås, der er væk eller dækket: '+x for x in sorted(begrundede - uden))
+    return fejl
+
+
 def proev(sql, facit, orden=ORDEN):
     """(fejl, linjer, opsummering). Fejlene begynder med påstandens bogstav."""
     skema = Skema(sql)
@@ -1291,6 +1361,7 @@ def proev(sql, facit, orden=ORDEN):
                 fejl.append('(f) %s afviser ikke længere kontrakt 2 som det første: grunden i OMVENDT holder ikke' % navn)
     l1, sene, noter, klasser, med_begin = liste1(a)
     l2 = liste2(a)
+    fejl += laase_daekket(a, l2)
     raa = {n[0] for n in offentlige(a)} & raa_naaer_begin(a) - {BEGIN}
     fejl += ['(a) %s når begin_change_set, men står ikke på liste 1' % vis_navn(n) for n in sorted(raa - med_begin)]
     fejl += ['(b) ' + t for noegle, t in sene if noegle not in KENDT_SENE]
@@ -1402,6 +1473,23 @@ def fanger(sql, facit):
         ('CREATE PROCEDURE', '(læsning) CREATE PROCEDURE public.red_proeve_procedure'),
         ('kontrakt 2-afvisningen fjernet', '(f) red_reverse_reimport_cases afviser ikke længere kontrakt 2'),
         ('en funktion på listen K3, der ikke længere passer', '(c) red_ret_paastand er ikke længere K3'),
+    ]
+    # Fjern en konkret rækkelås, og gør en anden ventende. De skal fanges uafhængigt af TSV-facit.
+    ankor = 'WHERE p.id=ANY(v_maalraekker.personer) ORDER BY p.id FOR UPDATE NOWAIT;'
+    assert sql.count(ankor) == 1
+    sql = sql.replace(ankor, ankor.replace('FOR UPDATE NOWAIT', 'FOR SHARE NOWAIT'))
+    medlem = 'WHERE m.family_id=ANY(v_familier) ORDER BY m.family_id,m.person_id,m.rolle COLLATE "C" FOR UPDATE NOWAIT;'
+    assert sql.count(medlem) == 1
+    sql = sql.replace(medlem, medlem.replace(' NOWAIT', ''))
+    # En eksisterende undtagelse for story dækker ikke en ny linje, der rammer samme tabel.
+    sql = sql.replace('  PERFORM 1 FROM public.place WHERE id=1 FOR UPDATE;\n',
+                      '  PERFORM 1 FROM public.place WHERE id=1 FOR UPDATE;\n'
+                      '  PERFORM 1 FROM public.story WHERE id=1 FOR UPDATE;\n', 1)
+    venter += [
+        ('for svag lås på person', '(d) laase_daekket: udækket lås uden begrundelse:'),
+        ('ventende medlemslås', '(d) laase_daekket: rækkelåsen på public.family_member mangler NOWAIT'),
+        ('ny lås på en tabel med andre undtagelser',
+         '(d) laase_daekket: udækket lås uden begrundelse: 2\tprivate.decide_source_persona_identity\tprivate.lock_family_rows\tstory\tUPDATE'),
     ]
     fejl = proev(sql, facit)[0]
     fejl += ['gammel: ' + x for x in proev(rigtig, facit, ORDEN_GAMMEL)[0]]

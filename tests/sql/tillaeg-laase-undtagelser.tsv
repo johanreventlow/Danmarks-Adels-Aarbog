@@ -1,0 +1,171 @@
+# Læst liste 2. Kolonner som i tillaeg-laase-inventar.tsv. Hver undtagelse skal have en konkret begrundelse.
+
+# Skal tages af trinnet i opgave 6-9. Relationstrinnet prøver postmarkeringens advisory-lås. Accepttrinnet tager de præcise narrativrækker, hvis det kan nå vagten.
+2	INSERT relation	private.relation_postmarkering_guard (trigger)	anden:daa-postmarkering	eksklusiv	-
+2	private.decide_interpretation_core	private.bogtekst_vaern_indsaet (trigger)	narrative	KEY SHARE	n.id=NEW.narrative_id
+2	red_apply_reimport_interpretation_accept	private.bogtekst_vaern_indsaet (trigger)	narrative	KEY SHARE	n.id=NEW.narrative_id
+
+# Udskudt koordinatcache. COMMIT-triggeren bruger try og kan lade cachen genberegne senere.
+2	INSERT person_lineage_membership	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	INSERT person_lineage_membership	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	INSERT person_lineage_membership	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	INSERT person_lineage_membership	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	INSERT person_lineage_membership	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	INSERT private.source_persona_identity	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	INSERT private.source_persona_identity	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	INSERT private.source_persona_identity	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	INSERT private.source_persona_identity	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	INSERT private.source_persona_identity	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	private.decide_source_persona_identity	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	private.decide_source_persona_identity	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	private.decide_source_persona_identity	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	private.decide_source_persona_identity	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	private.decide_source_persona_identity	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	private.tillaeg_trin_person	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	red_apply_reimport_identity_rule	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	red_apply_reimport_import_activate	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	red_apply_reimport_import_activate	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	red_apply_reimport_import_activate	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	red_apply_reimport_import_activate	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	red_apply_reimport_import_activate	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	red_apply_reimport_import_hide	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	red_apply_reimport_import_hide	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	red_apply_reimport_import_hide	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	red_apply_reimport_import_hide	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	red_apply_reimport_import_hide	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	red_apply_reimport_import_reverse	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	red_apply_reimport_import_reverse	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	red_apply_reimport_import_reverse	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	red_apply_reimport_import_reverse	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	red_apply_reimport_import_reverse	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+2	red_apply_reimport_person_from_persona	private.koordinat_genopbyg (trigger)	anden:daa-koordinat-genopbyg	eksklusiv	-
+2	red_apply_reimport_person_from_persona	private.koordinat_genopbyg (trigger)	private.koordinat_foraeldet	UPDATE	alle
+2	red_apply_reimport_person_from_persona	private.koordinat_genopbyg (trigger)	private.koordinat_tilstand	NO KEY UPDATE	samme nøgle (ON CONFLICT)
+2	red_apply_reimport_person_from_persona	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	NO KEY UPDATE	alle
+2	red_apply_reimport_person_from_persona	private.koordinat_genopbyg (trigger)	private.person_kilde_koordinat	UPDATE	alle
+
+# Biografier og deres kildeankre. Tillæg må ikke publicere biografier, og fortrydelsen må ikke have dem i sættet.
+2	red_apply_reimport_import_activate	_regen_mentions_for (trigger)	text_mention	UPDATE	kilde_type=p_kilde_type AND kilde_id=p_kilde_id
+2	red_apply_reimport_import_activate	private.mutate_person_narrative_record	narrative	KEY SHARE	private.narrative_publication_event.narrative_id
+2	red_apply_reimport_import_activate	private.mutate_person_narrative_record	narrative	KEY SHARE	private.narrative_record_publication.narrative_id
+2	red_apply_reimport_import_activate	private.mutate_person_narrative_record	narrative	NO KEY UPDATE	narrative.id=v_narrative_id
+2	red_apply_reimport_import_activate	private.mutate_person_narrative_record	private.narrative_record_publication	KEY SHARE	private.narrative_publication_event.binding_id
+2	red_apply_reimport_import_activate	private.mutate_person_narrative_record	private.narrative_record_publication	NO KEY UPDATE	binding.id=v_binding_id AND binding.status='draft'
+2	red_apply_reimport_import_activate	private.mutate_person_narrative_record	private.narrative_record_publication	NO KEY UPDATE	binding.id=v_binding_id AND binding.status='published'
+2	red_apply_reimport_import_activate	private.narrative_record_state	narrative	UPDATE	binding.source_record_id=v_record_id
+2	red_apply_reimport_import_activate	private.narrative_record_state	private.narrative_publication_event	UPDATE	event.source_record_id=v_record_id
+2	red_apply_reimport_import_activate	private.narrative_record_state	private.narrative_record_publication	UPDATE	binding.source_record_id=v_record_id
+2	red_apply_reimport_import_activate	private.narrative_record_state	private.source_record_anchor_event	UPDATE	anchor.source_record_id=v_record_id
+2	red_apply_reimport_import_activate	private.narrative_record_state	private.source_record_occurrence	UPDATE	anchor.source_record_id=v_record_id
+2	red_apply_reimport_import_activate	private.narrative_record_state	private.source_record_revision_event	UPDATE	revision.predecessor_record_id=v_record_id OR revision.successor_record_id=v_record_id
+2	red_apply_reimport_import_activate	private.narrative_record_state	private.source_rendition	UPDATE	anchor.source_record_id=v_record_id
+2	red_apply_reimport_import_hide	_regen_mentions_for (trigger)	text_mention	UPDATE	kilde_type=p_kilde_type AND kilde_id=p_kilde_id
+2	red_apply_reimport_import_hide	private.narrative_legacy_state	narrative	UPDATE	narrative.id=v_legacy.narrative_id
+2	red_apply_reimport_import_hide	private.narrative_legacy_state	private.narrative_legacy_publication	UPDATE	legacy.legacy_publication_ref=p_legacy_publication_ref
+2	red_apply_reimport_import_hide	private.narrative_legacy_state	private.narrative_publication_event	UPDATE	event.legacy_publication_ref=p_legacy_publication_ref
+2	red_apply_reimport_import_hide	private.narrative_record_state	narrative	UPDATE	binding.source_record_id=v_record_id
+2	red_apply_reimport_import_hide	private.narrative_record_state	private.narrative_publication_event	UPDATE	event.source_record_id=v_record_id
+2	red_apply_reimport_import_hide	private.narrative_record_state	private.narrative_record_publication	UPDATE	binding.source_record_id=v_record_id
+2	red_apply_reimport_import_hide	private.narrative_record_state	private.source_record_anchor_event	UPDATE	anchor.source_record_id=v_record_id
+2	red_apply_reimport_import_hide	private.narrative_record_state	private.source_record_occurrence	UPDATE	anchor.source_record_id=v_record_id
+2	red_apply_reimport_import_hide	private.narrative_record_state	private.source_record_revision_event	UPDATE	revision.predecessor_record_id=v_record_id OR revision.successor_record_id=v_record_id
+2	red_apply_reimport_import_hide	private.narrative_record_state	private.source_rendition	UPDATE	anchor.source_record_id=v_record_id
+2	red_apply_reimport_import_hide	private.reverse_narrative_publication_event	narrative	KEY SHARE	private.narrative_publication_event.narrative_id
+2	red_apply_reimport_import_hide	private.reverse_narrative_publication_event	narrative	NO KEY UPDATE	narrative.id=v_target.narrative_id AND (narrative.tekst,coalesce(narrative.privat,false),narrative.side) IS DISTINCT FROM (v_narrative_text,v_narrative_private,v_narrative_side)
+2	red_apply_reimport_import_hide	private.reverse_narrative_publication_event	private.narrative_legacy_publication	KEY SHARE	private.narrative_publication_event.legacy_publication_ref
+2	red_apply_reimport_import_hide	private.reverse_narrative_publication_event	private.narrative_legacy_publication	NO KEY UPDATE	legacy.legacy_publication_ref=v_target.legacy_publication_ref
+2	red_apply_reimport_import_hide	private.reverse_narrative_publication_event	private.narrative_legacy_publication	NO KEY UPDATE	legacy.legacy_publication_ref=v_target.legacy_publication_ref AND legacy.status=CASE v_target.event_type WHEN 'legacy_withdrawn' THEN 'withdrawn' ELSE 'migrated' END
+2	red_apply_reimport_import_hide	private.reverse_narrative_publication_event	private.narrative_publication_event	KEY SHARE	private.narrative_legacy_publication.latest_event_id
+2	red_apply_reimport_import_hide	private.reverse_narrative_publication_event	private.narrative_publication_event	KEY SHARE	private.narrative_publication_event.reversed_event_id
+2	red_apply_reimport_import_hide	private.reverse_narrative_publication_event	private.narrative_record_publication	KEY SHARE	private.narrative_publication_event.binding_id
+2	red_apply_reimport_import_hide	private.reverse_narrative_publication_event	private.narrative_record_publication	NO KEY UPDATE	binding.id=v_target.binding_id AND (binding.status,binding.record_label,binding.citation_label, binding.published_at) IS DISTINCT FROM (v_binding_status,v_binding_record_label,v_binding_citation_label, v_binding_published_at)
+2	red_apply_reimport_import_hide	private.reverse_narrative_publication_event	private.narrative_record_publication	NO KEY UPDATE	binding.id=v_target.binding_id AND binding.status='draft'
+2	red_apply_reimport_import_reverse	_regen_mentions_for (trigger)	text_mention	UPDATE	kilde_type=p_kilde_type AND kilde_id=p_kilde_id
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	narrative	UPDATE	dynamisk SQL
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.narrative_publication_event	UPDATE	dynamisk SQL
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.narrative_record_publication	UPDATE	dynamisk SQL
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	text_mention	UPDATE	dynamisk SQL
+2	red_apply_reimport_import_reverse	trg_regen_mentions (trigger)	text_mention	UPDATE	kilde_type=v_kilde AND kilde_id=OLD.id
+2	red_apply_reimport_person_from_persona	_regen_mentions_for (trigger)	text_mention	UPDATE	kilde_type=p_kilde_type AND kilde_id=p_kilde_id
+2	red_apply_reimport_person_from_persona	private.mutate_person_narrative_record	narrative	KEY SHARE	private.narrative_publication_event.narrative_id
+2	red_apply_reimport_person_from_persona	private.mutate_person_narrative_record	narrative	KEY SHARE	private.narrative_record_publication.narrative_id
+2	red_apply_reimport_person_from_persona	private.mutate_person_narrative_record	narrative	NO KEY UPDATE	narrative.id=v_narrative_id
+2	red_apply_reimport_person_from_persona	private.mutate_person_narrative_record	private.narrative_record_publication	KEY SHARE	private.narrative_publication_event.binding_id
+2	red_apply_reimport_person_from_persona	private.mutate_person_narrative_record	private.narrative_record_publication	NO KEY UPDATE	binding.id=v_binding_id AND binding.status='draft'
+2	red_apply_reimport_person_from_persona	private.mutate_person_narrative_record	private.narrative_record_publication	NO KEY UPDATE	binding.id=v_binding_id AND binding.status='published'
+2	red_apply_reimport_person_from_persona	private.narrative_record_state	narrative	UPDATE	binding.source_record_id=v_record_id
+2	red_apply_reimport_person_from_persona	private.narrative_record_state	private.narrative_publication_event	UPDATE	event.source_record_id=v_record_id
+2	red_apply_reimport_person_from_persona	private.narrative_record_state	private.narrative_record_publication	UPDATE	binding.source_record_id=v_record_id
+2	red_apply_reimport_person_from_persona	private.narrative_record_state	private.source_record_anchor_event	UPDATE	anchor.source_record_id=v_record_id
+2	red_apply_reimport_person_from_persona	private.narrative_record_state	private.source_record_occurrence	UPDATE	anchor.source_record_id=v_record_id
+2	red_apply_reimport_person_from_persona	private.narrative_record_state	private.source_record_revision_event	UPDATE	revision.predecessor_record_id=v_record_id OR revision.successor_record_id=v_record_id
+2	red_apply_reimport_person_from_persona	private.narrative_record_state	private.source_rendition	UPDATE	anchor.source_record_id=v_record_id
+
+# Batch-, audit- og tilladelsesrækker. De konkrete rækker oprettes i samme transaktion.
+2	INSERT private.interpretation_promotion	INSERT private.interpretation_promotion	private.interpretation_promotion_batch	KEY SHARE	private.interpretation_promotion.batch_id
+2	red_apply_reimport_fact_create	red_promote_interpretations_batch	private.interpretation_promotion_batch	KEY SHARE	private.interpretation_promotion.batch_id
+2	red_apply_reimport_family_marriage	red_apply_reimport_family_marriage	private.interpretation_promotion_batch	KEY SHARE	private.interpretation_promotion.batch_id
+2	red_apply_reimport_import_activate	begin_change_set	auth.users	KEY SHARE	change_set.actor_id
+2	red_apply_reimport_import_activate	private.udskudte_skriv	private.interpretation_promotion_batch	KEY SHARE	private.interpretation_promotion.batch_id
+2	red_apply_reimport_import_hide	begin_change_set	auth.users	KEY SHARE	change_set.actor_id
+2	red_apply_reimport_import_hide	private.udskudte_fjern	private.creation_import_slettetilladelse	UPDATE	s.xid=pg_current_xact_id() AND s.backend_pid=pg_backend_pid() AND s.tabel='private.interpretation_promotion' AND s.pk=ANY(v_givet)
+2	red_apply_reimport_import_reverse	begin_change_set	auth.users	KEY SHARE	change_set.actor_id
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.creation_import_slettetilladelse	UPDATE	s.xid=pg_current_xact_id() AND s.backend_pid=pg_backend_pid() AND s.batch_id=v_guc::uuid AND s.tabel=p_tabel AND s.pk=ANY(v_givet)
+2	red_apply_reimport_import_reverse	red_apply_reimport_import_reverse	private.creation_import_fortrydelse	KEY SHARE	private.creation_import_fortrydelse_raekke.fortrydelse_id
+2	red_apply_reimport_person_from_persona	begin_change_set	auth.users	KEY SHARE	change_set.actor_id
+2	red_begin_import_batch	private.begin_import_kerne	private.creation_import_write	NO KEY UPDATE	batch_id=v_batch AND seq=(SELECT max(seq) FROM private.creation_import_write WHERE batch_id=v_batch)
+2	red_begin_import_overgang	private.begin_import_kerne	private.creation_import_write	NO KEY UPDATE	batch_id=v_batch AND seq=(SELECT max(seq) FROM private.creation_import_write WHERE batch_id=v_batch)
+2	red_finalize_import_batch	red_finalize_import_batch	private.creation_import_batch	NO KEY UPDATE	batch_id=p_batch_id
+2	red_finalize_import_batch	red_finalize_import_batch	private.creation_import_write	NO KEY UPDATE	w.id IN (SELECT DISTINCT ON (x.tabel,x.pk) x.id FROM private.creation_import_write x WHERE x.batch_id=p_batch_id ORDER BY x.tabel,x.pk,x.seq DESC)
+
+# Klassiske importtrin, der er forbudt i et tillæg, og deres generiske FK- og polymorfe grene.
+2	INSERT assertion	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+2	INSERT fact	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+2	INSERT person_lineage_membership	INSERT person_lineage_membership	lineage	KEY SHARE	person_lineage_membership.lineage_id
+2	INSERT relation	private.guard_identity_mutation_snapshot (trigger)	private.identity_mutation_generation	NO KEY UPDATE	singleton
+2	INSERT relation	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+2	private.decide_source_persona_identity	private.decide_source_persona_identity	private.person_create_receipt	UPDATE	person_id=p_canonical_person_id AND xact_id=pg_current_xact_id()
+2	red_apply_reimport_fact_create	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+2	red_apply_reimport_fact_create	red_apply_reimport_fact_create	anden:daa-fact-create:	eksklusiv	-
+2	red_apply_reimport_identity_rule	private.decide_source_persona_identity	private.person_create_receipt	UPDATE	person_id=p_canonical_person_id AND xact_id=pg_current_xact_id()
+2	red_apply_reimport_import_activate	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+2	red_apply_reimport_import_activate	red_apply_reimport_import_activate	slaegt	NO KEY UPDATE	id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w WHERE w.import_id=v_import.id AND w.tabel='slaegt' AND w.op='INSERT') AND status IS DISTINCT FROM 'historical'
+2	red_apply_reimport_import_hide	red_apply_reimport_import_hide	slaegt	NO KEY UPDATE	id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w WHERE w.import_id=v_import.id AND w.tabel='slaegt' AND w.op='INSERT') AND status IS DISTINCT FROM 'inactive'
+2	red_apply_reimport_person_from_persona	private.decide_source_persona_identity	private.person_create_receipt	UPDATE	person_id=p_canonical_person_id AND xact_id=pg_current_xact_id()
+2	red_apply_reimport_person_from_persona	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+
+# Generisk fortrydelse eller redaktionel formidling. Disse tabeller må ikke have egne tillægsrækker.
+2	INSERT story	INSERT story	haendelse	KEY SHARE	story.haendelse_id
+2	INSERT story	INSERT story	historical_event	KEY SHARE	story.historical_event_id
+2	INSERT story	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	bookmark	UPDATE	følger person (ON DELETE CASCADE)
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	haendelse	KEY SHARE	story.haendelse_id
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	haendelse	UPDATE	følger narrative (ON DELETE CASCADE)
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.person_create_receipt	UPDATE	følger person (ON DELETE CASCADE)
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	story	NO KEY UPDATE	følger fact (ON DELETE SET NULL)
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	story	NO KEY UPDATE	følger haendelse (ON DELETE SET NULL)
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	story	NO KEY UPDATE	følger relation (ON DELETE SET NULL)
+2	red_apply_reimport_import_reverse	red_apply_reimport_import_reverse	slaegt	NO KEY UPDATE	id=r.id AND status IS DISTINCT FROM v_status
+
+# Accept indsætter i interpretation_observation. Triggerens narrative-lås ligger alene i haendelse-grenen.
+2	private.tillaeg_trin_accept	private.bogtekst_vaern_indsaet (trigger)	narrative	KEY SHARE	n.id=NEW.narrative_id
+
+# Oprettelseskvitteringen slettes kun ved oprindelsen person_create. Både nye tillægsbindinger og almindelige regler bruger import_regel.
+2	private.tillaeg_trin_person	private.decide_source_persona_identity	private.person_create_receipt	UPDATE	person_id=p_canonical_person_id AND xact_id=pg_current_xact_id()
+
+# Faktatrinnet skriver kun fact.subjekt_type='person' og påstande med NULL objekt. Triggerens mediegren er utilgængelig.
+2	private.tillaeg_trin_faktum	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+
+# Vielsetrinnets faktum har en familie som subjekt, og påstanden har NULL som objekt. Mediegrenen nås aldrig.
+2	private.tillaeg_trin_vielse	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+
+# Kun grundlagets egen fortrydelse når sætningen: et tillæg opretter ingen personer, og uden personer i sættet kaldes funktionen ikke for tabellen person.
+2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.creation_import_disposition	NO KEY UPDATE	d.id=kort.id AND private.tillaeg_kort_fortrudt(kort.import_id,kort.koersel)

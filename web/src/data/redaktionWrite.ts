@@ -533,7 +533,11 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     const id = parsePostgresBigintId(c.subjektId);
     const { personaer, helePoster, fund, previewSha256 } = c.payload ?? {};
     const liste = (x: unknown): x is unknown[] => Array.isArray(x) && x.length <= 50;
-    if (id == null || !liste(personaer) || !liste(helePoster) || !liste(fund) || personaer.length + helePoster.length + fund.length === 0
+    // Svarene »lad den stå« ligger blandt stederne, men er ikke noget, der dækkes, og har deres eget loft.
+    const erSvar = (f: unknown) => typeof (f as { staar?: unknown } | null)?.staar === 'string';
+    if (id == null || !liste(personaer) || !liste(helePoster) || !Array.isArray(fund)) return null;
+    const steder = fund.filter((f) => !erSvar(f));
+    if (!liste(steder) || fund.length - steder.length > 500 || personaer.length + helePoster.length + steder.length === 0
       || typeof previewSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(previewSha256)) return null;
     return { fn: 'red_slet_kildetekst', args: { p_person_id: id, p_personaer: personaer, p_hele_poster: helePoster, p_fund: fund, p_preview_sha256: previewSha256 } };
   }

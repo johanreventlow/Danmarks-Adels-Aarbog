@@ -83,16 +83,17 @@ END $$;
 
 -- Én batch gennem de rigtige skrivere: godkendelse (service_role), begin, ét kald pr. element, finalize (redaktøren). Samme p_tag
 -- er samme manifest. Med p_import går den gennem importprogrammets indgange (egen godkendelse, importbatch og importens finalize).
+-- p_direkte er en sætning uden om skriverne, kørt i den åbne batch.
 -- S3-manifestet, som build_import_proposal_manifest.py skriver det: importens godkendelse af fortolkningsforslag kræver hele teksten.
 CREATE FUNCTION bogtekst_test.s3_manifest(p_tag text,p_elementer jsonb,p_kilde bigint,p_profil text,p_import uuid) RETURNS text LANGUAGE sql AS $$
   SELECT jsonb_pretty(jsonb_build_object('source',jsonb_build_object('id',p_kilde,'profile_id',p.profile_id,'profile_sha256',p.profile_sha256),
       'import',jsonb_build_object('id',p_import,'package_sha256',repeat('e',64)),
-      'operations',(SELECT jsonb_agg(jsonb_build_object('element_id',e.key,'dependency_class','interpretation_proposal','element_key',encode(sha256(convert_to(e.key,'UTF8')),'hex'))||e.value ORDER BY e.key) FROM jsonb_each(p_elementer) e),
+      'operations',(SELECT coalesce(jsonb_agg(jsonb_build_object('element_id',e.key,'dependency_class','interpretation_proposal','element_key',encode(sha256(convert_to(e.key,'UTF8')),'hex'))||e.value ORDER BY e.key),'[]') FROM jsonb_each(p_elementer) e),
       'expected_counts',jsonb_build_object('person_creates',0,'source_evidence',0,'canonical_delta',0,'interpretation_proposals',(SELECT count(*) FROM jsonb_object_keys(p_elementer))),
       'provenance',jsonb_build_object('generator','fixture'),'manifest_content_sha256',encode(sha256(convert_to('bogtekst:'||p_tag,'UTF8')),'hex')))
     FROM private.reimport_writer_profile p WHERE p.source_id=p_kilde AND p.profile_id=p_profil $$;
 CREATE FUNCTION bogtekst_test.batch(p_tag text,p_antal text,p_skriver text,p_elementer jsonb,p_kilde bigint DEFAULT -883001,
-  p_profil text DEFAULT 't5-source-text-revision',p_import uuid DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS $$
+  p_profil text DEFAULT 't5-source-text-revision',p_import uuid DEFAULT NULL,p_direkte text DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE v_m text:=encode(sha256(convert_to('bogtekst:'||p_tag,'UTF8')),'hex'); v_p text:=repeat('7',64); v_auth uuid; v_batch uuid; e record;
   v_prof private.reimport_writer_profile%ROWTYPE; v_db text; v_n jsonb; v_tekst text;
 BEGIN
@@ -110,11 +111,14 @@ BEGIN
       gen_random_uuid(),clock_timestamp()+interval '5 minutes',p_import,NULL,v_tekst);
   END IF;
   SET LOCAL ROLE authenticated;
-  v_batch:=CASE WHEN p_import IS NULL THEN public.red_begin_reimport(v_auth,v_m,v_p) ELSE public.red_begin_import_batch(p_import,v_auth,v_m,v_p) END;
+  v_batch:=CASE WHEN p_import IS NULL THEN public.red_begin_reimport(v_auth,v_m,v_p)
+    WHEN p_antal='import_activate' THEN public.red_begin_import_overgang(p_import,v_auth,v_m,v_p)
+    ELSE public.red_begin_import_batch(p_import,v_auth,v_m,v_p) END;
   FOR e IN SELECT key,value FROM jsonb_each(p_elementer) ORDER BY key LOOP
     IF p_import IS NOT NULL THEN PERFORM set_config('app.creation_import_element',e.key,true); END IF;
     EXECUTE format('SELECT public.%I($1,$2,$3)',p_skriver) USING v_batch,e.key,e.value;
   END LOOP;
+  IF p_direkte IS NOT NULL THEN RESET ROLE; EXECUTE p_direkte; SET LOCAL ROLE authenticated; END IF;
   IF p_import IS NULL THEN PERFORM public.red_finalize_reimport(v_batch); ELSE PERFORM public.red_finalize_import_batch(v_batch); END IF;
   RESET ROLE;
   PERFORM set_config('app.creation_import_batch','',true),set_config('app.creation_import_element','',true);
@@ -520,4 +524,74 @@ INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (bogtekst_test.id('
 SET CONSTRAINTS ALL IMMEDIATE;
 INSERT INTO bogtekst_test.trin(navn) VALUES ('andres_raekker_og_maerker');
 COMMIT;
+
+-- Trin 6: et tillæg skriver et erhverv på A fra en del af den første klausul. Ældre B1-baser har endnu ingen tillægskerne.
+SELECT to_regprocedure('private.tillaeg_fakta_flere()') IS NOT NULL AS bt_faktum \gset
+\if :bt_faktum
+BEGIN;
+SET LOCAL request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
+DO $tillaeg_forbered$
+DECLARE v_kilde bigint:=bogtekst_test.id('liste1'); w private.reimport_writer_profile%ROWTYPE;
+  v_import uuid; v_config jsonb; v_noegle uuid;
+BEGIN
+  SELECT * INTO STRICT w FROM private.reimport_writer_profile WHERE source_id=v_kilde AND profile_id='t5-source-text-revision';
+  v_config:=w.writer_config||'{"tillaeg":{"grundlag":null,"bogtekst":"ny","praedikater":["person.occupation"]}}';
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+    VALUES (v_kilde,'bt-faktum','v1',private.reimport_canonical_json_sha256(v_config),v_config);
+  v_import:=public.red_create_import('bt-faktum',v_kilde,jsonb_build_array(
+    jsonb_build_object('profile_id','bt-faktum','profile_sha256',private.reimport_canonical_json_sha256(v_config))));
+  -- Direkte: A's post har allerede fået sine forslag, og skriveren tager kun ét sæt pr. post. Forslaget skrives i tillæggets egen batch.
+  PERFORM bogtekst_test.batch('bt-faktum-s3','interpretation_proposals',NULL,'{}',v_kilde,'bt-faktum',v_import,$direkte$
+    WITH navn AS (SELECT * FROM private.interpretation WHERE source_persona_id=bogtekst_test.uid('persona1_A') AND predicate='person.name' AND version=1),
+    ny AS (INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,
+        derivation_kind,confidence,status,method,model_version,prompt_version,extraction_run_id)
+      SELECT gen_random_uuid(),1,source_id,source_persona_id,'property','person.occupation',to_jsonb(U&'kapte\0301n'::text),schema_version,
+        derivation_kind,confidence,'proposed',method,model_version,prompt_version,extraction_run_id FROM navn RETURNING id)
+    INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+      SELECT ny.id,c.id,'supporting',1 FROM ny,private.clause_observation_current c
+      WHERE c.parent_observation_id=bogtekst_test.uid('helpost1_A') AND c.clause_ordinal=1$direkte$);
+  SELECT i.interpretation_key INTO STRICT v_noegle FROM private.interpretation i
+    WHERE i.source_persona_id=bogtekst_test.uid('persona1_A') AND i.predicate='person.occupation';
+  PERFORM bogtekst_test.gem('import_faktum',v_import::text),bogtekst_test.gem('forslag_faktum',v_noegle::text);
+  -- Simulér et udløbet fortrydelsesvindue. Efter tillægget genskabes den anden imports tidsstempel til B1's egne vinduesprøver.
+  PERFORM bogtekst_test.gem('liste2_udgivet_at',(SELECT publiceret_at::text FROM private.creation_import WHERE id=bogtekst_test.uid('import_udgivet')));
+  UPDATE private.creation_import SET publiceret_at=now()-interval '16 days' WHERE id=bogtekst_test.uid('import_udgivet');
+END $tillaeg_forbered$;
+COMMIT;
+
+BEGIN;
+SET LOCAL request.jwt.claim.sub='11000000-0000-0000-0000-00000000ca03';
+DO $tillaeg_udgiv$
+DECLARE v_import uuid:=bogtekst_test.uid('import_faktum'); v_kilde bigint:=bogtekst_test.id('liste1');
+  v_person bigint:=bogtekst_test.id('A'); v_noegle uuid:=bogtekst_test.uid('forslag_faktum');
+  v_maal jsonb:=jsonb_build_object('personer',jsonb_build_array(v_person),'familier','[]'::jsonb,
+    'godser','[]'::jsonb,'organisationer','[]'::jsonb,'steder','[]'::jsonb,'fortolkninger',jsonb_build_array(v_noegle));
+  v_sum jsonb; v_batch uuid; v_binding uuid;
+BEGIN
+  v_sum:=private.tillaeg_tilstand(v_maal,v_import);
+  PERFORM public.red_tillaeg_laas(v_import,'udgiv',jsonb_build_array(jsonb_build_object('source_id',v_kilde,'profile_id','bt-faktum')),
+    v_maal,repeat('a',64),v_sum);
+  PERFORM bogtekst_test.batch('bt-faktum-ark','tillaeg','red_apply_reimport_tillaeg',
+    jsonb_build_object('tillaeg:godkendelse:bt-faktum',jsonb_build_object('ark_sha256',repeat('a',64),
+      'tilstand_sha256',v_sum->>'samlet','afgoerelse_sha256',repeat('b',64),'antal','{"person.occupation":1}'::jsonb,
+      'vielser_i_kilden',NULL,'personer','[]'::jsonb,'dispositioner','[]'::jsonb)),v_kilde,'bt-faktum',v_import);
+  PERFORM bogtekst_test.batch('bt-faktum-accept','tillaeg','red_apply_reimport_tillaeg',
+    jsonb_build_object('tillaeg:accept:'||v_noegle,(SELECT jsonb_build_object('version',i.version,'value_sha256',private.reimport_canonical_json_sha256(i.value))
+      FROM private.interpretation_current i WHERE i.interpretation_key=v_noegle)),v_kilde,'bt-faktum',v_import);
+  v_batch:=bogtekst_test.batch('bt-faktum-skriv','tillaeg','red_apply_reimport_tillaeg',
+    jsonb_build_object('tillaeg:faktum:'||v_noegle,jsonb_build_object('person_id',v_person,'rule','person-occupation-v1',
+      'udfald','nyt','fact_id',NULL,'date_min',NULL,'date_max',NULL,'date_qualifier',NULL,
+      'date_certainty',NULL,'date_regel',NULL,'maa_aendre_visning',false)),v_kilde,'bt-faktum',v_import);
+  SELECT (e.payload#>>'{result_receipt,promotion_id}')::uuid INTO STRICT v_binding FROM private.reimport_event e WHERE e.batch_id=v_batch;
+  IF private.assertion_binding_current(v_binding) IS NOT TRUE THEN RAISE EXCEPTION 'BOGTEKST_FIXTUR: tillæggets binding mangler'; END IF;
+  PERFORM bogtekst_test.gem('binding_faktum',v_binding::text);
+  PERFORM public.red_import_skrevet(v_import);
+  PERFORM bogtekst_test.batch('bt-faktum-udgiv','import_activate','red_apply_reimport_import_activate',
+    jsonb_build_object('import-activate:bt-faktum',pg_temp.ft_overgang_vaerdi(v_import)),v_kilde,'bt-faktum',v_import);
+  PERFORM public.red_tillaeg_afslut(v_import);
+END $tillaeg_udgiv$;
+UPDATE private.creation_import SET publiceret_at=bogtekst_test.tekst('liste2_udgivet_at')::timestamptz WHERE id=bogtekst_test.uid('import_udgivet');
+INSERT INTO bogtekst_test.trin(navn) VALUES ('faktum_tillaeg');
+COMMIT;
+\endif
 \echo BOGTEKST_FIXTUR_OK

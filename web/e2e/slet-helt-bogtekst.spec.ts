@@ -9,6 +9,8 @@ const PERSON = 900001;
 const FOER = 'a'.repeat(64);
 const EFTER = 'b'.repeat(64);
 const DAEKNING = 'd'.repeat(64);
+const SVAR = 'f'.repeat(64);
+const SUM = '5'.repeat(64);
 const STED = { tabel: 'private.source_observation', pk: { id: 'obs-1' }, kolonne: 'verbatim_text', fra: 5, til: 12 };
 
 test('slet helt: kontrollisten besvares, et sted dækkes, og profilen slettes', async ({ page }) => {
@@ -30,11 +32,17 @@ test('slet helt: kontrollisten besvares, et sted dækkes, og profilen slettes', 
     blokeringer: [], advarsler: [], til_kontrol: [], levende_bruger: false,
     bogtekst: { lister: [{ source_id: 1, egne_poster: 1, andres_poster: 2 }], kontrol: daekket ? linjer.slice(1) : linjer,
       bliver: [{ source_id: 9, poster: 1 }], aabne_importer: [], aabne_koersler: [], plan_sha256: 'c'.repeat(64) },
+    poster_uden_profil: { antal: 1, lister: [{ source_id: 1, antal: 1 }], sum: SUM },
   }));
+  await laes('red_slet_poster_uden_profil', (b) => (b.p_sum === SUM && b.p_fra === 0
+    ? [{ source_id: 1, source_record_id: 'post-9', persona_id: 'pers-9', side: '14', tabel: STED.tabel, pk: { id: 'obs-9' } }] : []));
   await laes('red_person_navn_i_log', () => ({ soegt: true, navne: ['Eksempel Nielsen'], antal: 0, fund: [] }));
   await laes('red_slet_kildetekst_uddrag', (b) => (b.p_fund as object[]).map((f) => ({ ...f, foer: 'Søn: ', sted: 'Eksempel', efter: ', kusk.', afkortet: false })));
   await laes('red_slet_kildetekst_preview', () => ({ lister: [{ source_id: 1, egne_poster: 0, andres_poster: 1 }], kontrol: [], bliver: [],
-    aabne_importer: [], aabne_koersler: [], plan_sha256: 'c'.repeat(64), sha256: DAEKNING }));
+    aabne_importer: [], aabne_koersler: [], plan_sha256: 'c'.repeat(64), sha256: DAEKNING,
+    // Det, databasen kræver et svar på i selve dækningen: personens stykke hos en anden.
+    skal_besvares: [{ grund: 'stykke_i_andens_post', source_id: 1, side: '13', source_record_id: 'post-2', tabel: STED.tabel, pk: { id: 'obs-2' }, kolonne: STED.kolonne,
+      steder: [{ fra: 0, til: 4 }], kan_daekkes: true, noegle: SVAR }] }));
   mock.tillad.red_slet_kildetekst = () => { daekket = true; return { body: { raekker: 3, importer_lukket: 0 } }; };
   mock.tillad.red_slet_person_helt = () => ({ body: null });
 
@@ -57,6 +65,19 @@ test('slet helt: kontrollisten besvares, et sted dækkes, og profilen slettes', 
   const bekraeft = dialog.getByRole('group', { name: 'Bekræft dækningen' });
   await expect(bekraeft.getByText('Det kan ikke fortrydes, heller ikke hvis profilen alligevel ikke slettes.')).toBeVisible();
   expect(mock.skrivninger).toEqual([]);
+  // Det, der bliver stående, skal ses og besvares først.
+  const ja = bekraeft.getByRole('button', { name: 'Ja, dæk teksten' });
+  await expect(ja).toBeDisabled();
+  await bekraeft.getByRole('button', { name: 'Vis teksten i dækningens linje 1' }).click();
+  await expect(bekraeft.locator('mark')).toHaveText('Ekse');
+  await bekraeft.getByRole('radio', { name: 'Dæk det stykke, jeg markerer' }).check();
+  await bekraeft.getByRole('textbox').press('ControlOrMeta+a');
+  await expect(bekraeft.getByText('Dette dækkes: »Eksempel«')).toBeVisible();
+  await expect(ja).toBeDisabled();
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await dialog.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await bekraeft.getByRole('radio', { name: 'Lad den stå' }).check();
   await bekraeft.getByRole('button', { name: 'Ja, dæk teksten' }).click();
 
   await expect(dialog.getByText('Teksten er dækket. Profilen er ikke slettet endnu.')).toBeVisible();
@@ -65,12 +86,18 @@ test('slet helt: kontrollisten besvares, et sted dækkes, og profilen slettes', 
   // Krydset huskes for den uændrede linje (nu nummer 1), så intet mangler efter dækningen.
   await expect(dialog.getByRole('checkbox', { name: 'Jeg har set, at teksten bliver stående i linje 1' })).toBeChecked();
   await expect(dialog.getByText(/mangler et svar/)).toHaveCount(0);
+  const stilling = dialog.getByRole('checkbox', { name: 'Jeg har taget stilling til posterne uden profil' });
+  await expect(stilling).toBeDisabled();
   await dialog.getByLabel('Personens id').fill(String(PERSON));
+  await expect(slet).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Åbn posterne uden profil' }).click();
+  await expect(dialog.getByRole('listitem', { name: 'Post 1 uden profil' })).toBeVisible();
+  await stilling.check();
   await slet.click();
   await expect(dialog.getByText('Profilen er slettet.', { exact: true })).toBeVisible();
 
   expect(mock.skrivninger.map((s) => [s.navn, s.body])).toEqual([
-    ['red_slet_kildetekst', { p_person_id: PERSON, p_personaer: [], p_hele_poster: [], p_fund: [STED], p_preview_sha256: DAEKNING }],
+    ['red_slet_kildetekst', { p_person_id: PERSON, p_personaer: [], p_hele_poster: [], p_fund: [STED, { staar: SVAR }], p_preview_sha256: DAEKNING }],
     ['red_slet_person_helt', { p_person_id: PERSON, p_preview_sha256: EFTER }],
   ]);
   expect(mock.ukendte).toEqual([]);
