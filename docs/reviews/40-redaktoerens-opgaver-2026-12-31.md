@@ -30,7 +30,7 @@ personen igen (R40-01).
 
 ## 3. Fund i både main og #1015
 
-Alle er set i browseren, medmindre andet står. Linjenumre er fra main.
+Hvert fund er set i browseren i mindst den ene udgave, medmindre andet står; den anden er sammenholdt i koden. Linjenumre er fra main.
 
 | Id | Vægt | Hvad sker der? | Forslag |
 |---|---|---|---|
