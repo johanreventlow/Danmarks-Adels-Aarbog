@@ -6,7 +6,7 @@
 Facit er tests/sql/udsnit_622_facit.py på de rækker, gæsten selv kan læse. Funktionen tages fra schema.sql og oprettes sammen med facittets
 hjælpere i en transaktion, der rulles tilbage. Anden runde gør hver 20. af de fundne personer levende i samme transaktion.
 """
-import concurrent.futures, gzip, json, pathlib, subprocess, sys
+import gzip, json, pathlib, subprocess, sys
 
 ROD = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROD / 'tests/sql')); sys.dont_write_bytecode = True
@@ -52,16 +52,15 @@ synlige = {int(x) for x in koer(foer + "SET LOCAL ROLE anon;\nSELECT 's|'||strin
 _, _, n = runde(foer, 'skjulte', [p for p in par if p[0] != p[1]], f.kendt - synlige); fejl += n
 print(f'gjort levende: {len(levende)}, skjult for gæsten i alt: {len(f.kendt - synlige)}')
 
-# Hver eneste synlig person alene: ingen må ramme et loft. Fire forbindelser, så tiderne er lidt højere end alene.
+# Hver eneste synlig person alene: ingen må ramme et loft.
 MAAL = """SET LOCAL ROLE anon;
-CREATE FUNCTION pg_temp.m(d int) RETURNS text LANGUAGE plpgsql AS $$ DECLARE r record; t timestamptz; a numeric[]:='{}'; n int:=0; s int; BEGIN
-  FOR r IN SELECT id FROM public.person WHERE id%4=d ORDER BY id LOOP t:=clock_timestamp(); s:=jsonb_array_length(public.public_ane_kreds(ARRAY[r.id])->'personer');
+CREATE FUNCTION pg_temp.m() RETURNS text LANGUAGE plpgsql AS $$ DECLARE r record; t timestamptz; a numeric[]:='{}'; n int:=0; s int; BEGIN
+  FOR r IN SELECT id FROM public.person ORDER BY id LOOP t:=clock_timestamp(); s:=jsonb_array_length(public.public_ane_kreds(ARRAY[r.id])->'personer');
     a:=a||(extract(epoch FROM clock_timestamp()-t)*1000)::numeric; n:=greatest(n,s); END LOOP;
   RETURN array_to_string(a,',')||';'||n; END $$;
-SELECT 'm|'||pg_temp.m(DEL);
+SELECT 'm|'||pg_temp.m();
 """
-with concurrent.futures.ThreadPoolExecutor(4) as p:
-    svar = [x['m'].split(';') for x in p.map(lambda i: koer(MAAL.replace('DEL', str(i))), range(4))]
-ms = sorted(float(x) for t, _ in svar for x in t.split(','))
-print(f'{len(ms)} personer én ad gangen: midterst {ms[len(ms) // 2]:.1f} ms, 99 % under {ms[int(len(ms) * .99)]:.1f}, langsomst {ms[-1]:.1f}; største kreds {max(int(n) for _, n in svar)} poster')
+tider, stoerst = koer(MAAL)['m'].split(';')
+ms = sorted(float(x) for x in tider.split(','))
+print(f'{len(ms)} personer én ad gangen: midterst {ms[len(ms) // 2]:.1f} ms, 99 % under {ms[int(len(ms) * .99)]:.1f}, langsomst {ms[-1]:.1f}; største kreds {stoerst} poster')
 print('ALT ENS' if not fejl else f'FEJL: {fejl}'); sys.exit(bool(fejl))
