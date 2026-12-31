@@ -2674,7 +2674,7 @@ def test_samme_person_som_en_skjult_person_stopper_foer_tillaegget_fryses(tmp_pa
 
 
 def test_samme_person_som_en_skjult_person_stopper_foer_hovedgodkendelsen_fryses(tmp_path):
-    """Vendt 23/12: serveren kræver person_offentlig af enhver målperson, også en hovedposts. Kæden siger det selv, med personens nummer og en vej videre."""
+    """Vendt 23/12: serveren kræver grundreglen (private.person_grundregel) af enhver målperson, også en hovedposts. Kæden siger det selv, med personens nummer og en vej videre."""
     gd, noegle, sha = _kort_gate(101, 202)
     m = Miljoe(tmp_path)
     m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")])

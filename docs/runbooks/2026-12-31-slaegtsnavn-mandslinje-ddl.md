@@ -7,7 +7,7 @@ Læsere kan bruge siden som normalt. Gem ikke i Redaktionen, og hav ingen import
 
 ## 1. Før du begynder
 
-1. Varsl alle sessioner, der arbejder med databasen, og vent på svar. PR #976 og #991 har også hver en blok: den, der kommer i prod senere, skal bygges om først.
+1. Varsl alle sessioner, der arbejder med databasen, og vent på svar. PR #976 har også en blok: den, der kommer i prod senere, skal bygges om først.
 2. CI på PR'en er grøn, og mappen er et rent checkout af det godkendte commit.
 3. `main` skal være uændret for databasen. Denne kommando skal svare med ingenting; skriver den noget, så stop:
 

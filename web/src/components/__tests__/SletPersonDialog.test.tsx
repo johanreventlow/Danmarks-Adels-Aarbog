@@ -62,6 +62,7 @@ it.each([
   ['privat', /markeret som privat/, /slå »Privat« fra på personsiden først/],
   ['staged', /uafklaret post fra en ny udgave/, /Først når udgaven er afstemt og publiceret/],
   ['samme_som_skjult', /En anden udgaves registrering af samme person/, /Er »samme som«-koblingen forkert, så fjern den først/],
+  ['nyligt_doed', /død inden for de seneste ti år/, /ret eller tilføj dødsdatoen først/],
   ['ukendt', /kunne ikke afgøre/, /Hent forhåndsvisningen igen/],
 ] as const)('en ikke-offentlig person (%s): direkte til »Slet helt — kan ikke fortrydes« med hvorfor og hvordan', async (aarsag, hvorfor, hvordan) => {
   const p = setup(preview({ kanFortrydes: false, aarsag }));
