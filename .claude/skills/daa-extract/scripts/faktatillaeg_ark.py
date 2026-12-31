@@ -2,7 +2,8 @@
 
   python3 faktatillaeg_ark.py --godkendt <mappe> --mappe <mappe> [--uden-kopi]
 
---godkendt: ark.html, plan.json, udtraek.json, udsnit.json og godkendelse.json, som et menneske godkendte.
+--godkendt: ark.html (arket, et menneske godkendte), plan.json, udtraek.json og godkendelse.json, og udsnit.json med Claudes svar på de åbne udsnit (også
+»laest«-datoer).
 --mappe: det nye udtræk og den nye plan fra kopien, binding-L2.json (faktatillaeg_binding.py) og forslag.json (tillaeg_forslag.sql mod tillæggets import).
 
 Programmet skriver ark.json (tillaeg-ark-v1) i --mappe: én linje pr. række, planen siger skrives, og en grund til resten. Det vælger aldrig selv. Det, det
