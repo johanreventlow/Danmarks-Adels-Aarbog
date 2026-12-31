@@ -591,7 +591,8 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # og i decide_source_persona_identity er begge tal afsnitsnumre i kommentarer. import_fortryd_beregn beholder sine tre bindeparametre. De øvrige forekomster er klassificeret ovenfor.
   # Personsletningens forhåndsvisning og kontrollisten erstattes også; tallene er et afsnitsnummer i en kommentar, en kolonne i GROUP BY og en rang.
   # generic_invariant: sletningen i blokken tillaeg-nye-personer (opgave 9) er de samme funktioner igen med de samme tal: »ceremoni 3« og fasenumre i kommentarer og
-  # begrundelser, planens tre faser og fortrydelsens tre bindeparametre. Intet af det er et source_id.
+  # begrundelser, planens tre faser og fortrydelsens tre bindeparametre. Siden forældrenes vielse bliver (31/12), er også person_purge_historik (»Steder fase 3« i en kommentar),
+  # bogtekst_kontrol (en kolonne i GROUP BY og en rang) og bogtekst_preview_fra_plan (en kolonne i GROUP BY) med. Intet af det er et source_id.
   forventet <- list(
     "l1a-schema" = c("l1a-schema/private.record_placement_plan#1/integer_3/001",
                      "l1a-schema/private.sted_kerneord#1/integer_3/001",
@@ -660,7 +661,10 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      sprintf("l1a-schema/private.import_fortryd_beregn#2/integer_3/%03d", 1:3),
                      "l1a-schema/private.tillaeg_trin#2/integer_3/001",
                      # tillaeg_dato (dubletsøgningen): træfgrupper og årstalsmønstre, ikke en kontraktversion
-                     sprintf("l1a-schema/private.tillaeg_dato#1/integer_3/%03d", 1:7)),
+                     sprintf("l1a-schema/private.tillaeg_dato#1/integer_3/%03d", 1:7),
+                     "l1a-schema/private.person_purge_historik#1/integer_3/001",
+                     sprintf("l1a-schema/private.bogtekst_kontrol#1/integer_3/%03d", 1:2),
+                     "l1a-schema/private.bogtekst_preview_fra_plan#1/integer_3/001"),
     "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
                         "l1a-migration/private.record_placement_plan#1/integer_3/001"),
@@ -700,7 +704,10 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                                  sprintf("nye-personer-migration/public.red_slet_person_helt#1/integer_3/%03d", 1:3),
                                  sprintf("nye-personer-migration/private.import_fortryd_beregn#1/integer_3/%03d", 1:3),
                                  "nye-personer-migration/private.tillaeg_trin#1/integer_3/001",
-                                 sprintf("nye-personer-migration/private.tillaeg_dato#1/integer_3/%03d", 1:7)))
+                                 sprintf("nye-personer-migration/private.tillaeg_dato#1/integer_3/%03d", 1:7),
+                                 "nye-personer-migration/private.person_purge_historik#1/integer_3/001",
+                                 sprintf("nye-personer-migration/private.bogtekst_kontrol#1/integer_3/%03d", 1:2),
+                                 "nye-personer-migration/private.bogtekst_preview_fra_plan#1/integer_3/001"))
   for (kilde in list(list(navn = "l1a-schema", d = l1a_schema_lines()), list(navn = "l1a-migration", d = l1a_migration_lines()))) {
     obs <- writer_literal_occurrences(kilde$d$lines, kilde$navn, kilde$d$first)
     testthat::expect_identical(if (is.null(obs)) character() else obs$test_name, forventet[[kilde$navn]], info = kilde$navn)
