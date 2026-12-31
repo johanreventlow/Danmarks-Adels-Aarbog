@@ -4,7 +4,7 @@
 
 Kan et kort på en person- eller godsside i appen ikke hentes, står det der nu, med »Prøv igen«. På hjemmesiden siger teksten til, når dens billeder mangler. I Redaktionen
 på telefonen følger listen med forslag til samme person nu samme regler som på hjemmesiden, og en afvist kobling forklares med ord. Appen får det ved næste
-telefonbyg. Ingen databaseændring.
+telefonbyg. Tekst, der skrives i Redaktionens søgefelt, lige når siden åbnes, forsvinder ikke længere. Ingen databaseændring.
 
 ## 2026-12-31 — Redaktionens lister kan søges, filtreres og bladres (#552, etape 3a)
 
