@@ -55,7 +55,7 @@ BEGIN
     ('private.bogtekst_uden_profil_raekker(bigint)', '00b48ef555f5e8eef824ab632b04b1f5', NULL),
     ('private.bogtekst_ukendte_fund(jsonb,jsonb)', '403b48fa7a75f6a622a855959564db81', '847c91b59a1e456e5df3391adf0638c5'),
     ('private.bogtekst_valg_proev(bigint,uuid[],uuid[],jsonb,uuid[])', 'b004c9a2072989601e6a0360286bfb6a', '0c95d642606b909a2302efd9124aedd3'),
-    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)', '37388ffa22c9df7303e9591f558c3796', 'dc7c309b043d9fe65b2617631399e154'),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)', '344121d5eadde6af1cca5f1e0bab739d', '8beb87b8717761338cf0a67324634807'),
     ('private.check_tillaeg_regel(uuid,bigint,integer,jsonb)', 'e1712711ce441263420c22db512c536b', NULL),
     ('private.creation_import_projektion()', '8c6ef5c371cf425cbbd3934f09a88612', 'b18a9ca1de67249270f67f99ca193972'),
     ('private.creation_import_tabelklasse()', 'e7454fb538a8c326896eafed6dd2d320', '5e3c0b233e0382e80a2fc3db7e990380'),
@@ -3472,7 +3472,7 @@ BEGIN
   ELSE
     -- kort_samme: en offentlig person, ikke importens egen, og den, afgørelsen udpeger.
     IF v_disp.person_id IS DISTINCT FROM p_canonical_person_id OR p_evidence->>'noegle' IS DISTINCT FROM v_persona.persona_key
-       OR NOT public.person_offentlig(p_canonical_person_id)
+       OR NOT private.person_grundregel(p_canonical_person_id)
        OR EXISTS (SELECT 1 FROM private.creation_import_write w
                    WHERE w.import_id=v_import.id AND w.tabel='person' AND w.op='INSERT'
                      AND w.pk=jsonb_build_object('id',p_canonical_person_id)) THEN

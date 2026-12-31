@@ -1,12 +1,12 @@
 // Review 37 P11 (projektejeren 2026-11-22): én sletteknap, systemet vælger vejen. Databasen afgør i
-// red_slet_person_preview, om personen kan slettes, så det kan fortrydes (kun en offentlig person: afdød, ikke privat,
-// ikke staged, ikke skjult af sin samme_som-gruppe). Ellers skal den slettes helt (GDPR), og red_slet_person afviser
+// red_slet_person_preview, om personen kan slettes, så det kan fortrydes (kun en offentlig person: afdød for mere end
+// ti år siden, ikke privat, ikke staged, ikke skjult af sin samme_som-gruppe). Ellers skal den slettes helt (GDPR), og red_slet_person afviser
 // med SLET_KRAEVER_SLET_HELT: <årsag>. Teksterne her deles af web og mobil, så de to ikke kan glide fra hinanden.
 
-export type SletAarsag = 'levende' | 'privat' | 'staged' | 'samme_som_skjult' | 'findes_ikke' | 'ukendt';
+export type SletAarsag = 'levende' | 'privat' | 'staged' | 'samme_som_skjult' | 'nyligt_doed' | 'findes_ikke' | 'ukendt';
 export type SletVej = { kanFortrydes: boolean; aarsag: SletAarsag | null };
 
-const KENDTE: readonly SletAarsag[] = ['levende', 'privat', 'staged', 'samme_som_skjult', 'findes_ikke', 'ukendt'];
+const KENDTE: readonly SletAarsag[] = ['levende', 'privat', 'staged', 'samme_som_skjult', 'nyligt_doed', 'findes_ikke', 'ukendt'];
 const erAarsag = (v: unknown): v is SletAarsag => typeof v === 'string' && (KENDTE as readonly string[]).includes(v);
 
 // Fail-closed: et svar uden kan_fortrydes (en database fra før P11, eller et forkert svar) giver ALDRIG den
@@ -35,6 +35,10 @@ export function sletAarsagTekst(aarsag: SletAarsag): { hvorfor: string; hvordan:
     case 'samme_som_skjult': return {
       hvorfor: 'En anden udgaves registrering af samme person (»samme som«) er nulevende eller privat, så også denne post er skjult for læserne. Den skal derfor slettes helt, også fra historikken.',
       hvordan: 'Er »samme som«-koblingen forkert, så fjern den først — så kan sletningen fortrydes.',
+    };
+    case 'nyligt_doed': return {
+      hvorfor: 'Personen er død inden for de seneste ti år eller kan være det og er derfor skjult for gæster. Skjulte oplysninger skal slettes helt, også fra historikken.',
+      hvordan: 'Er personen død for mere end ti år siden, så ret eller tilføj dødsdatoen først — så kan sletningen fortrydes.',
     };
     case 'findes_ikke': return {
       hvorfor: 'Personen findes ikke længere — den er måske allerede slettet.',

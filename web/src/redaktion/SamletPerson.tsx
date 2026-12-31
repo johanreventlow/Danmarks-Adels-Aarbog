@@ -459,6 +459,7 @@ function Synlighed({ status, udgaveNavn }: { status: PersonStatus[]; udgaveNavn:
   // Er kun nogle af rækkerne skjult, ser gæster personen med de andre.
   const skjult = synligeRaekker(status).length === 0;
   if (!skjult && !upubliceret.length) return null;
+  const nyligtDoed = skjult && !levende && !uvis && !privat && upubliceret.length < status.length;
   return (
     <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
       {levende && <Maerke staerk>Levende</Maerke>}
@@ -467,6 +468,7 @@ function Synlighed({ status, udgaveNavn }: { status: PersonStatus[]; udgaveNavn:
       {upubliceret.length > 0 && (
         <Maerke staerk>{upubliceret.length === status.length ? 'Ikke publiceret' : `Ikke publiceret: ${upubliceret.map((s) => udgaveNavn(s.id) ?? 'uden udgave').join(', ')}`}</Maerke>
       )}
+      {nyligtDoed && <Maerke staerk>Skjult for gæster, fordi personen er død inden for ti år eller kan være det</Maerke>}
       {skjult && <span style={NOTE}>Du ser siden som redaktør. Gæster ser den ikke.</span>}
     </div>
   );

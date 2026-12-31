@@ -34,7 +34,7 @@ describe('sletKraeverSletHelt', () => {
 });
 
 it('hver årsag har en forklaring og en vej videre', () => {
-  for (const a of ['levende', 'privat', 'staged', 'samme_som_skjult', 'findes_ikke', 'ukendt'] as SletAarsag[]) {
+  for (const a of ['levende', 'privat', 'staged', 'samme_som_skjult', 'nyligt_doed', 'findes_ikke', 'ukendt'] as SletAarsag[]) {
     const t = sletAarsagTekst(a);
     expect(t.hvorfor.length).toBeGreaterThan(10);
     expect(t.hvordan.length).toBeGreaterThan(5);

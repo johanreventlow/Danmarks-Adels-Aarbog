@@ -745,9 +745,9 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst, tillaeg-status, klassisk-import og tillaeg-binding er pensioneret
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst, tillaeg-status, klassisk-import, tillaeg-binding, nyeste-visninger, navneformer og ti-aar-efter-doeden er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. Upgrade-testen af den nyeste blok, navneformer, kører i jobbet bogtekst-db på prods SQL.
+      # upgrade-test. Upgrade-testen af den nyeste blok, tillaeg-kerne, kører i jobbet bogtekst-db på prods SQL.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -1262,6 +1262,7 @@ jobs:
           psql -X -q -v ON_ERROR_STOP=1 -d ci_tkopg_f -f tests/sql/test-slet-spaerring.sql
           psql -X -q -v ON_ERROR_STOP=1 -d ci_tkopg_f -f tests/sql/test-ugift-union.sql
           psql -X -q -v ON_ERROR_STOP=1 -d ci_tkopg_f -f tests/sql/test-navneformer.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_tkopg_f -f tests/sql/test-ti-aar-efter-doeden.sql
       - name: Sletning af bogens tekst · register, dækning, værn, plan, sletning og læsere (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
         run: bash tests/sql/test-bogtekst.sh ci_btreg

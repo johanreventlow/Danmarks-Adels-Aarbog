@@ -346,12 +346,12 @@ profil til et tillæg, før I er sikre på, at blokken skal blive.** Den nægter
 
 ## 6. Når udgangspunktet skifter
 
-Blokken er bygget mod det SQL, der var i prod, da den blev skrevet. Hver gang en anden databaseændring kommer i prod først (993 og 990 er i prod og taget med; 991 er på vej), skal
+Blokken er bygget mod det SQL, der var i prod, da den blev skrevet. Hver gang en anden databaseændring kommer i prod først (993, 990 og 991 er i prod og taget med), skal
 udgangspunktet flyttes. Ellers stopper `--foer` med `TK_FOER_AFVIGER` eller `TK_FOER_TILSTAND`, eller tilbagerulningen ville sætte forældede funktioner ind. Prøver og scripts skal ikke
 skrives om. Gør det på PR'ens gren, i denne rækkefølge:
 
 1. **Flet main ind** (`git merge origin/main`). Blokken `tillaeg-kerne` og dens verify-enhed skal stadig stå **sidst** i `db-migrations.sql` og `db-verify.sql`.
-2. **Løs funktioner, begge har ændret, i hånden**, både i `schema.sql` og i blokken; de to skal være ens. Kendt: `private.check_import_regel` ændres af både 991 og denne
+2. **Løs funktioner, begge har ændret, i hånden**, både i `schema.sql` og i blokken; de to skal være ens. Eksempel: `private.check_import_regel` blev ændret af både 991 og denne
    blok. Tag begge regler med, og prøv dem begge. Funktioner, som en anden blok har ændret, og som denne også erstatter, skal bygge på den **nye** krop.
 3. **Ret `tools/tillaeg-kerne-ddl/udgangspunkt.sh`:** `PROD_SQL` til main-commit'et med det SQL, der nu er i prod (hele id'et på én linje; CI henter det), en ny linje
    **øverst** i `TIDLIGERE` for hver ny blok (glemmes den, stopper `synk.py` og opgraderingstestens trin 0), og `BOG_COMMIT`, hvis bøgerne er ført ind med et nyere commit. Ret kun `FORGAENGERE`, hvis denne blok bruger noget fra den nye.
@@ -401,9 +401,10 @@ skrives om. Gør det på PR'ens gren, i denne rækkefølge:
    altid har de rigtige grænser.
 8. Commit, og få projektejerens ja til det **nye** commit.
 
-**Særligt for 991**, som ændrer, hvem en gæst må se: en person, der er død for nylig, er ikke nulevende, men er skjult. Tillæggets regnskab over, hvad gæsten skal kunne se
-flere af, må ikke tælle hende med. Prøv `tillaeg_taelling.sql`, `forventet_vaekst` (`tillaeg_pakke.py`) og `red_tillaeg_afslut` med sådan en opdigtet person:
-udgivelsen skal lykkes, og gæsten må intet nyt se om hende. Er regnskabet forkert, stopper udgivelsen med `TILLAEG_VAEKST`.
+**Om 991** (en nyligt død er skjult i ti år): hun er ikke nulevende, men gæsten ser hende ikke. Tillægget regner kun det med, gæsten kan se lige før det skrives, så en
+udgivelse med hende lykkes, og gæsten ser intet nyt om hende. Listens egen dødsdato kan derimod gøre en skjult person synlig, når dødsåret før var ukendt. Så stopper programmet med
+`TILLAEG_VAEKST`, og intet er skrevet. Skal personen være synlig, så skriv dødsdatoen i redaktionen først, og lav arket igen. Begge dele prøves af `nyligt_doed` i
+`tests/sql/test-tillaeg-program.sh`.
 
 ## 7. Når et tillæg skal udgives
 

@@ -66,6 +66,7 @@ describe('SletBekraeftSheet (review 37 P11)', () => {
     ['privat', /markeret som privat/],
     ['staged', /uafklaret post fra en ny udgave/],
     ['samme_som_skjult', /En anden udgaves registrering af samme person/],
+    ['nyligt_doed', /død inden for de seneste ti år/],
   ])('ikke-offentlig (%s): forklaring, henvisning til web, ingen sletteknap', async (aarsag, hvorfor) => {
     mockFetchSletPreview.mockResolvedValue(preview({ kanFortrydes: false, aarsag }));
     const view = render(<SletBekraeftSheet personId="7" onClose={jest.fn()} onDeleted={jest.fn()} onUafklaret={jest.fn()} />);

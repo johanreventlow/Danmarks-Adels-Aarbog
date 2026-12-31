@@ -3,30 +3,28 @@
 // red_person_narrative_records, mærket kunRedaktion. Læseren får intet ekstra kald.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-let personRows: unknown[] = [];
-let personError: unknown = null;
-const personIn = vi.fn();
+let offentlige: number[] = []; // dem, databasens person_offentlig siger ja til
+let offentligFejl: unknown = null;
 let publicBio: unknown[] = [];
 const redRows = new Map<number, unknown[]>();
 let redError: unknown = null;
 const rpcCalls: { name: string; args: unknown }[] = [];
 
-function table(name: string) {
-  const res = () => (name === 'person' ? { data: personRows, error: personError } : { data: [], error: null });
+function table() {
   const q: Record<string, unknown> = {};
   const chain = () => q;
-  for (const m of ['select', 'eq', 'is', 'order', 'range', 'limit']) q[m] = chain;
-  q.in = (...a: unknown[]) => { if (name === 'person') personIn(...a); return q; };
-  q.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => Promise.resolve(res()).then(ok, ko);
+  for (const m of ['select', 'eq', 'is', 'order', 'range', 'limit', 'in']) q[m] = chain;
+  q.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok, ko);
   return q;
 }
 vi.mock('../../supabase', () => ({
   supabase: {
-    from: (n: string) => table(n),
+    from: () => table(),
     rpc: (n: string, args: unknown) => {
       rpcCalls.push({ name: n, args });
       if (n === 'narrative_record_contract_version') return Promise.resolve({ data: 2, error: null });
       if (n === 'public_person_bio_source_versions_v2') return Promise.resolve({ data: publicBio, error: null });
+      if (n === 'person_offentlig') return Promise.resolve(offentligFejl ? { data: null, error: offentligFejl } : { data: offentlige.includes((args as { pid: number }).pid), error: null });
       if (n === 'red_person_narrative_records') {
         const id = (args as { p_person_id: number }).p_person_id;
         return Promise.resolve(redError ? { data: null, error: redError } : { data: redRows.get(id) ?? [], error: null });
@@ -50,14 +48,13 @@ const pub = (o: Record<string, unknown>) => ({
 });
 
 beforeEach(() => {
-  personRows = []; personError = null; personIn.mockReset(); publicBio = []; redRows.clear(); redError = null; rpcCalls.length = 0;
+  offentlige = []; offentligFejl = null; publicBio = []; redRows.clear(); redError = null; rpcCalls.length = 0;
 });
 
 const redCalls = () => rpcCalls.filter((c) => c.name === 'red_person_narrative_records');
 
 describe('fetchPersonDetail: redaktøren ser kladden for en ikke-offentlig person', () => {
   it('levende person: kladden bliver en version mærket kunRedaktion med kildehenvisning', async () => {
-    personRows = [{ id: 7, levende: true, privat: false, staged: false }];
     redRows.set(7, [rec({})]);
     const d = await fetchPersonDetail('7', undefined, false, undefined, true);
     expect(d.bioVersions).toHaveLength(1);
@@ -68,12 +65,7 @@ describe('fetchPersonDetail: redaktøren ser kladden for en ikke-offentlig perso
     expect(d.bio).toBe('Kladdetekst.');
   });
 
-  it('privat og staged person tæller som ikke-offentlig; levende ukendt (NULL) også', async () => {
-    personRows = [
-      { id: 1, levende: false, privat: true, staged: false },
-      { id: 2, levende: false, privat: false, staged: true },
-      { id: 3, levende: null, privat: false, staged: false },
-    ];
+  it('alle medlemmer, databasen ikke kalder offentlige, får deres kladde', async () => {
     for (const id of [1, 2, 3]) redRows.set(id, [rec({ source_record_ref: `ref-${id}`, record_key: `k${id}` })]);
     const d = await fetchPersonDetail('1', ['1', '2', '3'], false, undefined, true);
     expect(redCalls().map((c) => (c.args as { p_person_id: number }).p_person_id).sort()).toEqual([1, 2, 3]);
@@ -81,7 +73,6 @@ describe('fetchPersonDetail: redaktøren ser kladden for en ikke-offentlig perso
   });
 
   it('kun kladde, udgivet og forældet-udgivet med tekst; trukket tilbage, ingen, blokeret og tom udelades', async () => {
-    personRows = [{ id: 7, levende: true, privat: false, staged: false }];
     redRows.set(7, [
       rec({ record_key: 'a', source_record_ref: 'a', publication_status: 'draft' }),
       rec({ record_key: 'b', source_record_ref: 'b', publication_status: 'published' }),
@@ -96,7 +87,7 @@ describe('fetchPersonDetail: redaktøren ser kladden for en ikke-offentlig perso
   });
 
   it('offentlig person: ingen redaktørkald, kun den offentlige biografi', async () => {
-    personRows = [{ id: 1, levende: false, privat: false, staged: false }];
+    offentlige = [1];
     publicBio = [pub({})];
     const d = await fetchPersonDetail('1', undefined, false, undefined, true);
     expect(redCalls()).toHaveLength(0);
@@ -106,7 +97,7 @@ describe('fetchPersonDetail: redaktøren ser kladden for en ikke-offentlig perso
   });
 
   it('foldet gruppe: offentligt medlems biografi bevares, det levende medlems kladde lægges til', async () => {
-    personRows = [{ id: 1, levende: false, privat: false, staged: false }, { id: 2, levende: true, privat: false, staged: false }];
+    offentlige = [1];
     publicBio = [pub({})];
     redRows.set(2, [rec({ source_id: 3, source_year: 1939, source_label: 'DAA 1939', narrative_text: 'Kladde 1939.' })]);
     const d = await fetchPersonDetail('1', ['1', '2'], false, undefined, true);
@@ -116,16 +107,14 @@ describe('fetchPersonDetail: redaktøren ser kladden for en ikke-offentlig perso
   });
 
   it('læser (ikke redaktør): hverken personopslag eller redaktørkald', async () => {
-    personRows = [{ id: 7, levende: true, privat: false, staged: false }];
     redRows.set(7, [rec({})]);
     const d = await fetchPersonDetail('7');
-    expect(personIn).not.toHaveBeenCalled();
+    expect(rpcCalls.some((c) => c.name === 'person_offentlig')).toBe(false);
     expect(redCalls()).toHaveLength(0);
     expect(d.bioVersions).toEqual([]);
   });
 
   it('fejl i redaktørkaldet giver ingen kladder, men resten af detaljen står', async () => {
-    personRows = [{ id: 7, levende: true, privat: false, staged: false }];
     redError = { message: 'REDAKTION_REQUIRED' };
     const d = await fetchPersonDetail('7', undefined, false, undefined, true);
     expect(d.bioVersions).toEqual([]);
@@ -134,7 +123,6 @@ describe('fetchPersonDetail: redaktøren ser kladden for en ikke-offentlig perso
 
   it('en fejlbehæftet række koster kun sit eget medlems kladder, og fejlen logges', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    personRows = [{ id: 1, levende: true, privat: false, staged: false }, { id: 2, levende: true, privat: false, staged: false }];
     redRows.set(1, [rec({ record_label: null })]);
     redRows.set(2, [rec({ source_record_ref: 'ok-2', narrative_text: 'God kladde.' })]);
     const d = await fetchPersonDetail('1', ['1', '2'], false, undefined, true);
@@ -144,7 +132,7 @@ describe('fetchPersonDetail: redaktøren ser kladden for en ikke-offentlig perso
   });
 
   it('fejl i personopslaget giver ingen kladder', async () => {
-    personError = { message: 'boom' };
+    offentligFejl = { message: 'boom' };
     const d = await fetchPersonDetail('7', undefined, false, undefined, true);
     expect(redCalls()).toHaveLength(0);
     expect(d.bioVersions).toEqual([]);

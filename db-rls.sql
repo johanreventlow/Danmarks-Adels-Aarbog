@@ -104,19 +104,10 @@ security definer
 set search_path = public
 as $$
 begin
-  -- FAIL-CLOSED på levende: 'levende = false' udelukker også NULL (NULL = false → NULL → ej true),
-  -- så en person hvor levende aldrig blev sat ikke lækker. privat: NULL behandles som ikke-privat.
-  -- staged (K2-kuratering): en ny udgaves poster skjules indtil redaktør har matchet dem; NULL =
-  -- ikke-staget = synlig (kun loaderen sætter TRUE, så NULL-default er sikkert her). Cascader til
-  -- fact/relation/narrative via entitet_offentlig (F-02c) — ét ændringspunkt for hele PII-fladen.
-  -- #415: rækken er desuden skjult, hvis et andet medlem af dens samme_som-gruppe er levende/privat
-  -- (person_gruppe_skjult, schema.sql) — en ældre udgaves alias må ikke vise en nulevende. staged smitter ikke.
-  return exists (
-    select 1 from public.person p
-    where p.id = pid and p.levende = false
-      and coalesce(p.privat, false) = false
-      and coalesce(p.staged, false) = false
-  ) and not public.person_gruppe_skjult(pid);
+  -- Grundreglen (levende, privat, kladde og de andre poster om samme person) og ti-års-prøven (#909) står i schema.sql. Ét ændringspunkt for
+  -- hele PII-fladen: fakta, relationer, familier, fortællinger og medier følger med via entitet_offentlig, family_offentlig og media_afbilder_skjult.
+  if not private.person_grundregel(pid) then return false; end if;
+  return not private.person_nyligt_doed(pid);
 end
 $$;
 END

@@ -1,6 +1,7 @@
 // Læsefejl må ikke ligne tomme data (review 37 M6): spejl af web's orThrow-dækning.
 type Res = { data: unknown; error: unknown };
 let mockTabelSvar: Record<string, Res> = {};
+let mockKanSes: Res = { data: true, error: null };
 
 function mockKaede(tabel: string): unknown {
   const res = () => mockTabelSvar[tabel] ?? { data: [], error: null };
@@ -14,12 +15,12 @@ function mockKaede(tabel: string): unknown {
 }
 
 jest.mock('../../lib/supabase', () => ({
-  supabase: { from: (t: string) => mockKaede(t), rpc: jest.fn() },
+  supabase: { from: (t: string) => mockKaede(t), rpc: async () => mockKanSes },
 }));
 
 import { fetchPersonEvidence, fetchSammeSomLinks } from '../redaktionRead';
 
-beforeEach(() => { mockTabelSvar = {}; });
+beforeEach(() => { mockTabelSvar = {}; mockKanSes = { data: true, error: null }; });
 
 describe('redaktionRead — orThrow', () => {
   it('fetchPersonEvidence kaster ved databasefejl i stedet for tom evidens', async () => {
@@ -35,17 +36,18 @@ describe('redaktionRead — orThrow', () => {
 
   it('fetchPersonEvidence returnerer tom evidens, når der reelt ingen fakta er', async () => {
     mockTabelSvar.fact = { data: [], error: null };
-    mockTabelSvar.person = { data: { koen: 'M', levende: false, privat: null, staged: null }, error: null };
+    mockTabelSvar.person = { data: { koen: 'M' }, error: null };
     await expect(fetchPersonEvidence('7')).resolves.toEqual({ felter: {}, koen: 'M', kanSes: true });
   });
 
-  it.each([['ikke publiceret', { staged: true }], ['ukendt levende-status', { levende: null }], ['levende', { levende: true }], ['privat', { privat: true }]])(
-    'fetchPersonEvidence: læserne kan ikke se personen (%s), med og uden fakta', async (_navn, over) => {
-      mockTabelSvar.person = { data: { koen: 'M', levende: false, privat: false, staged: false, ...over }, error: null };
+  it.each([['gæster kan ikke se personen', { data: false, error: null }, false], ['databasen svarer ikke: det vides ikke', { data: null, error: { message: 'netfejl' } }, undefined]])(
+    'fetchPersonEvidence: %s, med og uden fakta', async (_navn, databasen, kanSes) => {
+      mockKanSes = databasen;
+      mockTabelSvar.person = { data: { koen: 'M' }, error: null };
       for (const fakta of [[], [{ id: 1, faktatype: 'fødsel' }]]) {
         mockTabelSvar.fact = { data: fakta, error: null };
         mockTabelSvar.assertion = mockTabelSvar.conclusion = { data: [], error: null };
-        expect((await fetchPersonEvidence('7')).kanSes).toBe(false);
+        expect((await fetchPersonEvidence('7')).kanSes).toBe(kanSes);
       }
     });
 

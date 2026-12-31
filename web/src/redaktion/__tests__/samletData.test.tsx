@@ -26,7 +26,7 @@ vi.mock('../../supabase', () => {
   };
   return { supabase: {
     from: kaede,
-    rpc: async (fn: string, args: unknown) => { db.rpc.push({ fn, args }); return { data: fn === 'narrative_record_contract_version' ? 2 : [], error: null }; },
+    rpc: async (fn: string, args: unknown) => { db.rpc.push({ fn, args }); if (fn === 'person_offentlig') return db.fejl.has(fn) ? { data: null, error: { message: 'afbrudt' } } : { data: (args as { pid: number }).pid === Number(GAMMEL), error: null }; return { data: fn === 'narrative_record_contract_version' ? 2 : [], error: null }; },
     auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
   } };
 });
@@ -108,7 +108,11 @@ describe('hentSamlet', () => {
   });
   test('synligheden læses pr. række', async () => {
     const s = await hentPersonStatus(GRUPPE.ids);
-    expect(s.map((r) => [r.id, r.upubliceret, r.navn])).toEqual([[NY, true, 'Henrik Eksempel'], [GAMMEL, false, null]]);
+    expect(s.map((r) => [r.id, r.upubliceret, r.skjult, r.navn])).toEqual([[NY, true, true, 'Henrik Eksempel'], [GAMMEL, false, false, null]]);
+  });
+  test('kan databasen ikke sige, om gæster ser personen, er det en fejl og aldrig »synlig«', async () => {
+    db.fejl.add('person_offentlig');
+    await expect(hentPersonStatus(GRUPPE.ids)).rejects.toThrow('om gæster kan se personen');
   });
   test('faktatypen omsættes til skrivelagets nøgle ét sted; en ukendt type har ingen', () => {
     expect([feltForFaktatype('død'), feltForFaktatype('fødsel'), feltForFaktatype('eksempeltype'), feltForFaktatype('constructor')]).toEqual(['doed', 'foedt', null, null]);
