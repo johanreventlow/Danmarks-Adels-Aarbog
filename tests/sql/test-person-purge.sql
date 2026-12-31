@@ -5945,6 +5945,22 @@ DO $t$ BEGIN
   INSERT INTO public.slaegt(navn,sorteringsnavn,slug) SELECT 'Malurthøj','Malurthøj','malurthoej-vielse' WHERE NOT EXISTS (SELECT 1 FROM public.slaegt WHERE navn='Malurthøj');
 END $t$;
 SELECT pg_temp.vb_familie('a','Zaxaria Anne-Grethe Malurthøj'),pg_temp.vb_familie('m','August Malurthøj'),pg_temp.vb_familie('z','Z. Malurthøj'),pg_temp.vb_familie('n','NN Malurthøj'),pg_temp.vb_familie('f','Zaxaria Malurthøj') \g /dev/null
+-- Slægtsnavne, der er registreret på en person (§137). s: barnet arver faderens, og det står i barnets navn. t: barnet arver det, men det står kun hos faderen.
+-- u: som s, men barnets navn er uden bindestreg. p: barnet har sit eget og hører ikke til en slægt.
+SELECT pg_temp.vb_familie('s','Zaxaria Prøv-Skov'),pg_temp.vb_familie('t','Zaxaria'),pg_temp.vb_familie('u','Zaxaria Prøv Skov'),pg_temp.vb_familie('p','Zaxaria') \g /dev/null
+DO $t$
+DECLARE v bigint; r record;
+BEGIN
+  PERFORM public.begin_change_set('vielse_barn','fixture',NULL,NULL);
+  INSERT INTO public.lineage(source_id,kode,navn,slaegtsnavn) VALUES (purge_test.id('kilde_b'),'VB','Kvisthøj','Kvisthøj') RETURNING id INTO v;
+  INSERT INTO public.person_lineage_membership(person_id,lineage_id,role) SELECT pg_temp.vb(x),v,'member' FROM unnest(ARRAY['s_far','s_barn','t_far','t_barn','u_far','u_barn']) x;
+  PERFORM purge_test.nyt();
+  FOR r IN SELECT * FROM (VALUES ('s_far','slægtsnavn','Prøv-Skov'),('t_far','slægtsnavn','Prøv-Skov'),('u_far','slægtsnavn','Prøv-Skov'),('p_barn','slægtsnavn_personligt','Prøv-Skov')) x(hvem,art,navn) LOOP
+    PERFORM public.red_opret_fakta('person',pg_temp.vb(r.hvem),r.art,r.navn,p_kilde_fritekst=>'opdigtet'); PERFORM purge_test.nyt();
+  END LOOP;
+  PERFORM pg_temp.vb_skal('børnene har faderens slægtsnavn',(SELECT string_agg(concat_ws(' ',v.rolle,q.visning_fuldt_navn),', ' ORDER BY v.rolle)
+    FROM vb_id v JOIN public.person q USING (id) WHERE v.rolle IN ('s_barn','t_barn','u_barn','p_barn')),'p_barn Zaxaria, s_barn Zaxaria Prøv-Skov, t_barn Zaxaria Prøv-Skov, u_barn Zaxaria Prøv Skov');
+END $t$;
 -- Dobbeltnavnet står kun i fødenavnet.
 SELECT public.red_opret_fakta('person',pg_temp.vb('f_barn'),'fødenavn','Zaxaria Karen-Petrea Malurthøj'),purge_test.nyt() \g /dev/null
 
@@ -5971,6 +5987,11 @@ INSERT INTO vb_sag(fam,sag,vaerdi,dato,paa_barnet,citat,side,citat_dato,kvalitet
   ('z','barnet har kun et forbogstav',NULL,'1960',false,'Kirkebogen','12',NULL,NULL,'slettes'),
   ('f','et led af et dobbeltnavn i fødenavnet',NULL,'1960',false,'set af Petrea','12',NULL,NULL,'bliver, slet'),
   ('n','barnet har intet navn',NULL,'1960',false,'Kirkebogen','12',NULL,NULL,'slettes');
+-- Et registreret slægtsnavn er som bogens: alene er det også forældrenes, og efter barnets fornavn eller forbogstav er det barnet.
+INSERT INTO vb_sag(fam,sag,vaerdi,dato,paa_barnet,citat,side,vil) SELECT f.fam,s.sag||' ('||f.fam||')',s.vaerdi,'1960',false,s.citat,'12',s.vil FROM unnest(ARRAY['s','t','u','p']) f(fam) CROSS JOIN (VALUES
+  ('registreret slægtsnavn alene i citatet',NULL,'Ulrik Prøv-Skovs papirer','bliver, citation'),('registreret slægtsnavn alene i påstanden','hos Ulrik Prøv-Skov','Kirkebogen','bliver, citation'),
+  ('registreret slægtsnavn, det ene led',NULL,'set af Ulrik Skov','bliver, citation'),('forbogstav og registreret slægtsnavn',NULL,'oplyst af Z. Prøv-Skov','bliver, slet'),
+  ('forbogstav og registreret slægtsnavn uden streg',NULL,'oplyst af Z. Prøv Skov','bliver, slet'),('fornavn og registreret slægtsnavn','Zaxaria Prøv-Skov var med','Kirkebogen','slettes')) s(sag,vaerdi,citat,vil);
 DO $t$
 DECLARE s record; v_f bigint; v_a bigint; v_c bigint;
 BEGIN
@@ -5991,7 +6012,7 @@ BEGIN
     PERFORM pg_temp.vb_skal(s.sag,CASE WHEN EXISTS (SELECT 1 FROM vb_svar x WHERE x.fam=s.fam AND x.art='fact' AND x.id=s.fact_id)
       THEN 'bliver, '||(SELECT x.art FROM vb_svar x WHERE x.fam=s.fam AND x.art IN ('citation','slet') AND x.id=s.citation_id) ELSE 'slettes' END,s.vil);
   END LOOP;
-  PERFORM pg_temp.vb_skal('sager',(SELECT count(*)::text FROM vb_sag),'20');
+  PERFORM pg_temp.vb_skal('sager',(SELECT count(*)::text FROM vb_sag),'44');
 END $t$;
 \echo OK vielse_barn_sager
 

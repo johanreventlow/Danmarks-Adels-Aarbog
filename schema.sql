@@ -48180,22 +48180,25 @@ $purge_undtagelser$;
 -- som før (review 37, løsning A). Så længe barnet er skjult, ser gæster kun vielsens dato; er barnet væk, ser de også citater og fri tekst. Derfor må
 -- intet, der nævner barnet, blive stående, heller ikke i historikken: en fortrydelse kunne ellers hente det frem.
 -- Hvad der søges efter: fornavnene (også hvert led af »Anne-Marie«, også når det kun står i et fødenavn), forbogstavet foran slægtsnavnet (»Z. Malurthøj«) og fødselsåret, som i kontrollen af
--- bogens tekst. Slægtsnavnet alene er også forældrenes. Begynder intet af navnene med et rigtigt fornavn (»Z. Malurthøj«, »NN«), er der ingen række.
+-- bogens tekst. Slægtsnavnet alene er også forældrenes, også et, der er registreret på personen eller en forfader (§137), og så hører det ikke til fornavnene. Begynder intet af navnene med et rigtigt fornavn (»Z. Malurthøj«, »NN«), er der ingen række.
 CREATE OR REPLACE FUNCTION private.person_purge_navnesoegning(p_person_id bigint)
 RETURNS TABLE(ord text[],aar text) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $person_purge_navnesoegning$
-DECLARE v_personaer uuid[]; v_navne text[]; v_n jsonb; v_for text[]; v_nogen boolean;
+DECLARE v_personaer uuid[]; v_navne text[]; v_n jsonb; v_for text[]; v_nogen boolean; v_slaegt text[];
 BEGIN
   v_personaer:=ARRAY(SELECT i.source_persona_id FROM private.source_persona_identity i WHERE i.canonical_person_id=p_person_id AND i.decision_status='accepted');
   v_navne:=ARRAY(SELECT b.navn FROM private.bogtekst_personanavne(v_personaer) b UNION SELECT unnest(ARRAY[p.visning_navn,p.visning_fuldt_navn]) FROM public.person p WHERE p.id=p_person_id);
   v_nogen:=EXISTS (SELECT 1 FROM private.bogtekst_navneord(v_navne) o WHERE o.foerste AND o.slags='navn' AND o.ord NOT IN ('nn','ukendt','unavngiven'));
   IF NOT v_nogen THEN RETURN; END IF;
   v_n:=private.bogtekst_soegenavne(p_person_id,v_personaer);
-  v_for:=ARRAY(SELECT jsonb_array_elements_text(v_n->'fornavne'));
+  v_slaegt:=ARRAY(SELECT DISTINCT o.ord FROM private.bogtekst_navneord((SELECT coalesce(s.former,'{}') FROM private.person_slaegtsnavn(p_person_id) s)||ARRAY(SELECT unnest(private.bindestregsformer(a.vaerdi_tekst))
+      FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
+      WHERE f.subjekt_type='person' AND f.subjekt_id=p_person_id AND f.faktatype IN ('slægtsnavn','slægtsnavn_personligt') AND a.vaerdi_tekst IS NOT NULL)) o WHERE o.slags='navn');
+  v_for:=ARRAY(SELECT x FROM jsonb_array_elements_text(v_n->'fornavne') x WHERE x<>ALL(v_slaegt) OR x IN (SELECT o.ord FROM private.bogtekst_navneord(v_navne) o WHERE o.foerste));
   IF v_for='{}' THEN RETURN; END IF;
   v_navne:=v_navne||ARRAY(SELECT a.vaerdi_tekst FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
     WHERE f.subjekt_type='person' AND f.subjekt_id=p_person_id AND f.faktatype IN ('navn','tilnavn','fødenavn','adelsnavn') AND a.vaerdi_tekst IS NOT NULL);
-  RETURN QUERY SELECT v_for||ARRAY(SELECT jsonb_array_elements_text(v_n->'sammensatte'))
-      ||ARRAY(SELECT f||' '||s FROM unnest(v_for) f CROSS JOIN jsonb_array_elements_text(v_n->'slaegtsnavne') s)
+  RETURN QUERY SELECT v_for||ARRAY(SELECT x FROM jsonb_array_elements_text(v_n->'sammensatte') x WHERE x<>ALL(v_slaegt))
+      ||ARRAY(SELECT f||' '||s FROM unnest(v_for) f CROSS JOIN (SELECT jsonb_array_elements_text(v_n->'slaegtsnavne') UNION SELECT unnest(v_slaegt)) x(s))
       ||ARRAY(SELECT DISTINCT private.bogtekst_normal(d) FROM unnest(v_navne) t CROSS JOIN LATERAL regexp_split_to_table(t,'[[:space:],.;:()]+') w CROSS JOIN LATERAL regexp_split_to_table(w,'[-‐‑]') d
         WHERE w ~ '[-‐‑]' AND private.bogtekst_normal(w)=ANY(v_for) AND char_length(private.bogtekst_normal(d))>1),
     '(^|[^0-9])('||(SELECT string_agg(a,'|') FROM jsonb_array_elements_text(v_n->'foedselsaar') a)||')([^0-9]|$)';

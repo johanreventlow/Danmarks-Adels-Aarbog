@@ -5208,6 +5208,12 @@ INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-97321,'pe
 BEGIN;
 SELECT pg_temp.tl_evidens('fact',-97321,'Ulrik Strandvang',NULL),pg_temp.tl_evidens('fact',-97322,NULL,'1905'),pg_temp.tl_evidens('fact',-97323,NULL,'1907') \g /dev/null
 COMMIT;
+-- Faren har sit eget slægtsnavn, som hans børn arver (§137). Så genberegner databasen selv viste navne, mens tillægget skriver, skjules og fortrydes.
+INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-97329,'person',-97301,'slægtsnavn');
+BEGIN;
+SELECT pg_temp.tl_evidens('fact',-97329,'Kongelysdal',NULL) \g /dev/null
+COMMIT;
+SELECT pg_temp.ts_tjek('faren vises med sit eget slægtsnavn',visning_efternavn='Kongelysdal',visning_efternavn) FROM public.person WHERE id=-97301 \g /dev/null
 SELECT pg_temp.ar_profil('nu-ny',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['person.name','person.birth','person.death','person.title','person.occupation','event.marriage']))),
   pg_temp.ar_import('nu-ny','nu-ny') \g /dev/null
 CREATE FUNCTION pg_temp.nu_import() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT id FROM private.creation_import WHERE import_key='nu-ny' $$;
@@ -5443,6 +5449,11 @@ DECLARE v text;
 BEGIN
   SELECT string_agg(concat_ws('|',n.noegle,p.visning_navn,p.visning_foedt,p.visning_doed,p.visning_titel,p.staged,p.levende,p.privat),E'\n' ORDER BY n.noegle) INTO v FROM pg_temp.nu_nye() n JOIN public.person p USING (id);
   PERFORM pg_temp.ts_tjek('fakta_paa_rette_person',v=E'nu-b1|Snorrebald Pilfinger|21. juli 1983|f|t|t\nnu-b2|Vimmeline Pilfinger|9. oktober 1986|28. februar 2019|f|t|t\nnu-b3|Grumbert Oldenvæld|Skumringsfoged|f|t|t\nnu-mand|Bjarkolf Tangmose|f|t|t\nnu-mor|Tjalfine Kvasthøj|17. marts 1953|f|t|t',v);
+  -- Kun farens egne børn arver hans slægtsnavn, og databasen har ikke skrevet andres viste navne om.
+  PERFORM pg_temp.ts_tjek('de nye børn har farens slægtsnavn',(SELECT string_agg(n.noegle||' '||p.visning_fuldt_navn,', ' ORDER BY n.noegle)='nu-b1 Snorrebald Pilfinger Kongelysdal, nu-b2 Vimmeline Pilfinger Kongelysdal'
+    FROM pg_temp.nu_nye() n JOIN public.person p USING (id) WHERE p.visning_efternavn IS NOT NULL));
+  PERFORM pg_temp.ts_tjek('genberegningen af navne har kun rørt nye personer',NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=pg_temp.nu_import() AND w.tabel='person'
+    AND w.kolonner && ARRAY['visning_navn','visning_efternavn','visning_fuldt_navn'] AND (w.pk->>'id')::bigint NOT IN (SELECT id FROM pg_temp.nu_nye())));
   -- Hvert faktum står på forslagets egen persona, og på ingen andre.
   PERFORM pg_temp.ts_tjek('hvert forslag er blevet ét faktum på sin egen person',(SELECT count(*)=11 AND bool_and(f.subjekt_type='person' AND f.subjekt_id=i.canonical_person_id
       AND coalesce(a.vaerdi_tekst,a.date_raw)=q.vaerdi#>>'{}' AND a.date_min IS NOT DISTINCT FROM q.dag AND private.assertion_binding_current(m.id))
@@ -5931,6 +5942,12 @@ $$;
 CREATE FUNCTION pg_temp.nf_ret_vielse() RETURNS void LANGUAGE sql AS $$
   SELECT public.red_set_konklusion((public.red_tilfoej_oplysning(-97322,NULL,p_date_min=>'1906-01-01',p_date_max=>'1906-12-31',p_date_raw=>'1906',p_kilde_fritekst=>'opdigtet')->>'assertion_id')::bigint)
 $$;
+-- Redaktøren retter den kendte fars slægtsnavn, og databasen giver hans nye børn det samme.
+CREATE FUNCTION pg_temp.nf_nyt_slaegtsnavn() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM public.red_set_konklusion((public.red_tilfoej_oplysning(-97329,'Lynghede',p_kilde_fritekst=>'opdigtet')->>'assertion_id')::bigint);
+  PERFORM pg_temp.ts_tjek('børnene følger med',(SELECT count(*)=3 AND bool_and(visning_efternavn='Lynghede') FROM public.person WHERE id IN (-97301,pg_temp.nf_id('nu-b1'),pg_temp.nf_id('nu-b2'))));
+END $$;
 -- Et sæt, som en redaktør har begyndt: skrivningerne efter det kommer i historikken.
 CREATE FUNCTION pg_temp.nf_saet() RETURNS void LANGUAGE plpgsql AS $$
 BEGIN PERFORM set_config('app.change_set_id','',true); PERFORM public.begin_change_set('proeve','proeve','person',-97310); END $$;
@@ -5947,6 +5964,7 @@ BEGIN
     ('en ny oplysning om den kendte far',pg_temp.nf_nyt_faktum('person',-97302,'erhverv','Mågevogter')),
     ('en ny oplysning om den nye ægtefælles kendte part',pg_temp.nf_nyt_faktum('person',-97309,'erhverv','Mågevogter')),
     ('den kendte fars køn','SELECT public.red_set_koen(-97301,''ukendt'')'),
+    ('et slægtsnavn på den kendte far, som hans nye børn arver','SELECT pg_temp.nf_nyt_slaegtsnavn()'),
     ('en ny påstand på tillæggets faktum hos en kendt',format('SELECT public.red_tilfoej_oplysning(%s,''Fyrmester'',p_kilde_fritekst=>''opdigtet'')',v_far)),
     ('en fremmed person',pg_temp.nf_nyt_faktum('person',-97310,'erhverv','Mågevogter'))) x(navn,sql) LOOP
     PERFORM pg_temp.nf_frist(r.navn||' lukker ikke',r.sql,false);
@@ -6128,6 +6146,7 @@ COMMIT;
 -- ---------- frist_foraeldres_vielse: rettelsen er gemt, og fortrydelsen går igennem uden at røre den ----------
 SELECT pg_temp.nf_ret_vielse() \g /dev/null
 SELECT public.red_tilfoej_barn(-97312,-97310) \g /dev/null
+SELECT pg_temp.nf_nyt_slaegtsnavn() \g /dev/null
 SELECT pg_temp.ts_tjek('frist_foraeldres_vielse: fristen er åben',public.red_luk_import_vindue(pg_temp.nu_import()) @> '{"lukket":false,"registreret":false,"status":"publiceret"}') \g /dev/null
 BEGIN;
 SELECT pg_temp.ar_laas(pg_temp.nu_import(),'fortryd') \g /dev/null
@@ -6136,11 +6155,12 @@ COMMIT;
 SELECT pg_temp.tr_fotografer('efter2') \g /dev/null
 SELECT pg_temp.ts_tjek('frist_foraeldres_vielse: redaktørens rettelse og barn står, og årsspændet er det rettede',
   (SELECT count(*)=2 AND bool_and(visning_floruit='1906') FROM public.person WHERE id IN (-97302,-97303))
-  AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=-97312 AND person_id=-97310 AND rolle='barn')) \g /dev/null
+  AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=-97312 AND person_id=-97310 AND rolle='barn')
+  AND (SELECT visning_efternavn='Lynghede' FROM public.person WHERE id=-97301)) \g /dev/null
 SELECT pg_temp.ts_tjek('anden fortrydelse sletter det samme som den første',:'nf_2'::jsonb->'saet'=:'nf_1'::jsonb->'saet' AND NOT EXISTS (SELECT 1 FROM public.person WHERE id>=88100001)
   AND NOT EXISTS (SELECT 1 FROM public.family WHERE id>=88200001) AND pg_temp.nf_flokkens_kilde()=1,:'nf_2') \g /dev/null
--- Efter to ture er kun redaktørens vielse og barn (med dets faktum om forældrene) forskellen i de offentlige tabeller.
-SELECT pg_temp.ts_tjek('kun redaktørens egne rækker er forskellen til før første udgivelse',v='assertion +2 -0, change_event, change_set, citation +2 -0, conclusion +2 -1, fact +1 -0, family_member +1 -0, person +2 -2'
+-- Efter to ture er kun redaktørens vielse, farens nye slægtsnavn og barnet (med dets faktum om forældrene) forskellen i de offentlige tabeller.
+SELECT pg_temp.ts_tjek('kun redaktørens egne rækker er forskellen til før første udgivelse',v='assertion +3 -0, change_event, change_set, citation +3 -0, conclusion +3 -2, fact +1 -0, family_member +1 -0, person +3 -3'
   AND (SELECT array_agg(f.faktatype)=ARRAY['forældrefamilie'] FROM public.fact f WHERE f.subjekt_type='person' AND f.subjekt_id=-97310),v)
 FROM (SELECT string_agg(CASE WHEN key LIKE 'change\_%' THEN key ELSE format('%s +%s -%s',key,value->>'nye',value->>'vaek') END,', ' ORDER BY key COLLATE "C") AS v
   FROM jsonb_each(pg_temp.tr_forskel('foer','efter2')) WHERE key NOT LIKE 'private.%') x \g /dev/null

@@ -18322,7 +18322,7 @@ BEGIN
     ('private.person_purge_historik(bigint)','795dd5c00385bb5028f61a046ddd8eba','s',true,'search_path=pg_catalog, public, private'),
     ('private.person_purge_kontrol(bigint,jsonb)','0ac03e3a9a134a7b1f14d08bb84efee1','s',true,'search_path=pg_catalog, public, private'),
     ('private.person_purge_vielser(bigint)','0dd81fbb407843ebdd92fcb4d3d69260','s',true,'search_path=pg_catalog, public, private'),
-    ('private.person_purge_navnesoegning(bigint)','f6d5eac8ef4ee9ec9f7ce3afc858eca1','s',true,'search_path=pg_catalog, public, private'),
+    ('private.person_purge_navnesoegning(bigint)','108b94360c32f54d9a4c3e232e59b32f','s',true,'search_path=pg_catalog, public, private'),
     ('private.person_purge_naevner(jsonb,bigint,text[],text)','0d133048784e52e119ca0e11b2ded608','i',true,'search_path=pg_catalog, public, private'),
     ('private.person_purge_undtagelser()','a8768cfd9cbc48bf33b725d29162a0fc','i',true,'search_path=pg_catalog, public, private'),
     ('private.person_slet_spaerring(bigint)','4bb425523b7e99988ee6c3099fb8e589','s',false,'search_path=pg_catalog, public, private'),
