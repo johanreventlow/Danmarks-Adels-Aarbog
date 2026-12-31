@@ -7,7 +7,7 @@ import { buildLineage, buildModel, slaegtsnavnePrSlaegt, type RawExtId, type Raw
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(), currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchLineages: vi.fn(), fetchVaabenEjere: vi.fn(), fetchMediaBibliotek: vi.fn(),
-  fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentKortredaktoerListe: vi.fn(), loadModel: vi.fn(), hentSlaegtRaekker: vi.fn(), auth: vi.fn(),
+  fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: vi.fn(), loadModel: vi.fn(), hentSlaegtRaekker: vi.fn(), auth: vi.fn(),
 }));
 
 vi.mock('../supabase', () => {

@@ -23,7 +23,7 @@ vi.mock('../../../data/stedsoeg', async (orig) => ({
 
 vi.mock('../../../data/kortredaktoer', async (orig) => ({
   ...(await orig<typeof import('../../../data/kortredaktoer')>()),
-  hentKortredaktoerListe: mocks.liste,
+  hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: mocks.liste,
   hentStedBrug: mocks.brug,
   hentStedRegister: mocks.register,
   hentStedTyper: mocks.typer,

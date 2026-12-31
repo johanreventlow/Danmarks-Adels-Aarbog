@@ -23,7 +23,7 @@ vi.mock('../data/redaktionRead', async (i) => ({
   fetchForaeldreUkendtMarkering: () => Promise.resolve(null), fetchForaeldreSlot: () => Promise.resolve(null), fetchBarnFamilie: () => Promise.resolve(null),
 }));
 vi.mock('../data/sourcePersona', async (i) => ({ ...(await i<typeof import('../data/sourcePersona')>()), fetchSourcePersonaQueue: mocks.queue }));
-vi.mock('../data/kortredaktoer', async (i) => ({ ...(await i<typeof import('../data/kortredaktoer')>()), hentKortredaktoerListe: mocks.steder,
+vi.mock('../data/kortredaktoer', async (i) => ({ ...(await i<typeof import('../data/kortredaktoer')>()), hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: mocks.steder,
   hentStedBrug: () => new Promise(() => {}), hentStedRegister: tom, hentStedTyper: tom }));
 vi.mock('../components/kortredaktoer/PlaceringsKort', () => ({ PlaceringsKort: () => null }));
 vi.mock('../data/historik', async (i) => ({ ...(await i<typeof import('../data/historik')>()), hentHistorik: mocks.hentHistorik }));

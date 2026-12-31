@@ -31,7 +31,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
 }));
 vi.mock('../data/kortredaktoer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/kortredaktoer')>()),
-  hentKortredaktoerListe: mocks.liste, hentStedRegister: mocks.register,
+  hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: mocks.liste, hentStedRegister: mocks.register,
   hentStedTyper: vi.fn(async () => [{ code: 'by', label: 'By' }]), hentFaktaDetaljer: vi.fn(async () => new Map()),
   hentNavneformer: mocks.former, hentStedBrug: mocks.brug,
 }));

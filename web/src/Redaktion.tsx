@@ -94,6 +94,7 @@ import { ForaeldreListe } from './redaktion/ForaeldreListe';
 import { useForaeldreMangler } from './redaktion/useForaeldreMangler';
 import { husketListe, huskListe } from './redaktion/listeRaekkefoelge';
 import { Overblik } from './redaktion/Overblik';
+import { Soegning } from './redaktion/Soegning';
 import { PostListe } from './redaktion/PostListe';
 import { PostNavigation } from './redaktion/PostNavigation';
 import { useKolonner } from './redaktion/useKolonner';
@@ -778,7 +779,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [familieHentning, setFamilieHentning] = useState<'henter' | 'ok' | 'fejl'>('henter');
   const genhentFamilier = useCallback(() => { setFamilieHentning('henter'); setFamilieRevision((v) => v + 1); }, []);
   useEffect(() => {
-    if (entity !== 'family' || role !== 'redaktion') return;
+    if ((entity !== 'family' && entity !== 'soeg') || role !== 'redaktion') return;
     let alive = true;
     setFamilieHentning('henter');
     Promise.all([fetchFamilieArk(), fetchSammeSomPar()])
@@ -1113,6 +1114,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, [mediaPick]);
   useEffect(() => {
     if (entity === 'media') { refreshMediaBibliotek(); return; }
+    if (entity === 'soeg') { ['estate', 'org', 'source'].forEach(hentListe); return; }
     hentListe(entity);
   }, [entity, refreshMediaBibliotek, hentListe]);
   // #555: godsredigeringens vælgere (gård, majorat, sammenlægning) bruger hele godslisten — også på en majoratside.
@@ -1553,12 +1555,18 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skriveRevision, aendringsRevision]);
   // Den åbne liste: alle rækker og de viste. Personer søges og filtreres som de andre; buildBrowse står for linje, rækkefølge og bogstaver.
+  // Personer og familier vises både i deres liste og i søgningen.
+  const personliste = useMemo(() => (entity === 'person' || entity === 'soeg'
+    ? personRaekker(persons, kunListe ? bogPladser(sources, model?.bogNrBy, linjenavne) : undefined, mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]) : []),
+  [entity, persons, kunListe, sources, model, linjenavne, mangler]);
+  const familieliste = useMemo(() => {
+    if (!Array.isArray(familieArk) || (entity !== 'family' && entity !== 'soeg')) return [];
+    const navne = new Map(persons.map((p) => [p.id, p.navn]));
+    return familieRaekker(familieArk, (id) => navne.get(id) ?? `#${id}`, sources);
+  }, [entity, familieArk, persons, sources]);
   const raekker = useMemo((): ListeRaekke[] => {
-    if (entity === 'person') return personRaekker(persons, kunListe ? bogPladser(sources, model?.bogNrBy, linjenavne) : undefined, mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]);
-    if (entity === 'family') {
-      const navne = new Map(persons.map((p) => [p.id, p.navn]));
-      return Array.isArray(familieArk) ? familieRaekker(familieArk, (id) => navne.get(id) ?? `#${id}`, sources) : [];
-    }
+    if (entity === 'person') return personliste;
+    if (entity === 'family') return familieliste;
     const udgaveAf = (id: string) => sources.find((s) => s.id === lineages.find((l) => String(l.id) === id)?.source_id)?.udgave ?? '';
     // Slægts/linje-tekster (Slice C3): »Generelt« (fast sentinel) og én række pr. linje, samlet pr. slægt.
     if (entity === 'slaegt') {
@@ -1566,7 +1574,21 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       return [linje('generelt', GENERELT, 'hele slægten'), ...tekstlinjer.map((l) => linje(l.id, l.label, l.sub, l.slaegt?.navn, udgaveAf(l.id)))];
     }
     return postRaekker(entity, records).map((r) => ({ ...r, sted: [r.sted, kolonner.get(r.id)].filter(Boolean).join(' · ') }));
-  }, [entity, persons, familieArk, sources, tekstlinjer, records, kolonner, kunListe, model, linjenavne, lineages, mangler]);
+  }, [entity, personliste, familieliste, sources, tekstlinjer, records, kolonner, lineages]);
+  const listeTilstand = (e: string): 'henter' | 'fejl' | 'klar' => (e === 'person' ? (persons.length ? 'klar' : personTilstand)
+    : e === 'family' ? (familieArk === undefined ? 'henter' : familieArk === 'fejl' ? 'fejl' : 'klar')
+      : e === 'slaegt' ? linjeTilstand
+        : recCache[e] ? 'klar' : listeFejl.includes(e) || godsHentefejl.some((g) => g === e) ? 'fejl' : 'henter');
+  const hentListenIgen = (e: string) => (e === 'person' ? void hentPersonlisten() : e === 'family' ? genhentFamilier() : e === 'slaegt' ? hentLinjer() : hentListe(e));
+  // Familier og steder har kun redaktører adgang til.
+  const soegeKilder = useMemo(() => {
+    if (entity !== 'soeg') return {};
+    const kilde = (e: string, r: () => ListeRaekke[]) => { const t = listeTilstand(e); return t === 'klar' ? r() : t; };
+    return { person: kilde('person', () => personliste), ...(role === 'redaktion' ? { family: kilde('family', () => familieliste) } : {}),
+      ...Object.fromEntries(['estate', 'org', 'source'].map((e) => [e, kilde(e, () => postRaekker(e, recCache[e] ?? []))])) };
+    // listeTilstand læser kun det, der står her.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entity, role, personliste, familieliste, recCache, listeFejl, godsHentefejl, familieArk, persons, personTilstand]);
   const fundne = useMemo(() => filtrer(raekker, entity, adresse), [raekker, entity, adresse]);
   // En linje, der ikke findes (længere), afgrænser ikke.
   const activeLinje = linjeList.some((l) => l.linje === adresse.linje) ? adresse.linje : null;
@@ -2354,11 +2376,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       )}
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
         <PanelGraense navn="Menuen" tegn={renderSidebar} />
-        {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' || visOverblik ? (
+        {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' || entity === 'soeg' || visOverblik ? (
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
             <PanelGraense navn="Siden" noegle={entity}>
             {visOverblik
               ? <Overblik revision={skriveRevision + aendringsRevision} fortryd={fortryd} />
+              : entity === 'soeg'
+              ? <Soegning kilder={soegeKilder} medSteder={role === 'redaktion'} q={query} onSoeg={saetSoeg} onProevIgen={hentListenIgen} revision={skriveRevision + aendringsRevision} />
               : entity === 'feed'
               ? <FeedStyring role={role} model={model} run={run} spoerg={spoerg} revision={aendringsRevision} />
               : entity === 'sammenlign'
@@ -2595,14 +2619,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const b = personBrowse;
     const navn = query.trim();
     const husket = kunListe ? husketListe() : null;
-    const tilstand = entity === 'person' ? (!persons.length ? personTilstand : !foraeldreFilter || mangler instanceof Set ? 'klar' : mangler === 'fejl' ? 'fejl' : 'henter')
-      : entity === 'family' ? (familieArk === undefined ? 'henter' : familieArk === 'fejl' ? 'fejl' : 'klar')
-        : entity === 'slaegt' ? linjeTilstand
-          : recCache[entity] ? 'klar' : listeFejl.includes(entity) || godsHentefejl.some((e) => e === entity) ? 'fejl' : 'henter';
+    const grund = listeTilstand(entity);
+    const tilstand = grund !== 'klar' || !foraeldreFilter || mangler instanceof Set ? grund : mangler === 'fejl' ? 'fejl' : 'henter';
     const opretKnap: React.CSSProperties = { marginTop: 8, border: 0, background: 'transparent', padding: 0, fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', display: 'block' };
     return (
       <PostListe slags={slags} udenMaerke={udenForaeldreFilter ? FORAELDRE_MAERKE : undefined} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe && !smalSkaerm}
-        onProevIgen={() => (entity === 'person' ? (persons.length ? hentManglerIgen() : hentPersonlisten()) : entity === 'family' ? genhentFamilier() : entity === 'slaegt' ? hentLinjer() : hentListe(entity))}
+        onProevIgen={() => (entity === 'person' && persons.length ? hentManglerIgen() : hentListenIgen(entity))}
         rul={husket?.tilbage === skrivAdresse(adresse) ? husket.rul : 0}
         onAabn={(id, rul) => { huskListe({ entity, ids: viste.map((r) => r.id), tilbage: skrivAdresse({ ...adresse, recordId: null }), rul }); openRecord(entity, id, { liste: true }); }} onSoeg={saetSoeg} onSkift={skift}
         handling={{ titel: renderPersonVisningToggle(), opret: role !== 'redaktion' ? undefined : entity === 'person' ? (
