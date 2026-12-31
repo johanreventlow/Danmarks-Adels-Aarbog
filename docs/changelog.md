@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-31 — Kort og billeder siger til, når de ikke kan hentes (#860)
+
+Kan et kort på en person- eller godsside i appen ikke hentes, står det der nu, med »Prøv igen«. På hjemmesiden siger teksten til, når dens billeder mangler. I Redaktionen
+på telefonen følger listen med forslag til samme person nu samme regler som på hjemmesiden, og en afvist kobling forklares med ord. Appen får det ved næste
+telefonbyg. Ingen databaseændring.
+
 ## 2026-12-31 — Et slægtsnavn kan følge en person og mandslinjen
 
 Fører en gren af en slægt sit eget navn, fx »Prøvefleth-Holm«, kan redaktøren skrive det på den person, det begynder ved, så får efterkommerne i mandslinjen det også. Et navn
