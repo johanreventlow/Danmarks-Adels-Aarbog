@@ -13,7 +13,7 @@ r=$t/repo
 mkdir -p $r/$ddl $r/tools/bogtekst-sletning-ddl $r/docs/runbooks
 cp $ddl/*.* $r/$ddl/
 cp tools/bogtekst-sletning-ddl/synk.py $r/tools/bogtekst-sletning-ddl/
-cp docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql $r/docs/runbooks/
+cp docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql docs/runbooks/2026-12-28-tillaeg-nye-personer-ddl-fortryd.sql $r/docs/runbooks/
 cp schema.sql db-migrations.sql db-rls.sql db-verify.sql $r/
 g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$r" -c user.name=proeve -c user.email=proeve@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 g init -q
@@ -142,4 +142,32 @@ nye_nej "skal have summen" db-verify.sql "t[:t.index('\n-- BEGIN-VERIFY tillaeg-
 # Den første funktionslinje med to summer; inventarets egen sum står før den og er ikke en funktions.
 nye_nej 'en ældre enhed har' db-verify.sql "t.replace(\"ELSE '\" + t.split(\"',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '\")[1].split(\"ELSE '\")[1][:32], \"ELSE '\" + '0' * 32, 1)"
 ja --tjek
-echo "OK proev-synk: en ny regel i prod, en glemt blok, en forældet sum og en ubegrundet afvigelse stopper synk.py, og funktioner bekræftes én ad gangen"
+# 7. Dens før-kontrol, tilbagerulning og summer er skrevet af synk.py: en rettelse i hånden og en ændret kontrol ses, og en ny kørsel giver filerne igen.
+nf=$ddl/foer-tillaeg-nye-personer.sql nr=docs/runbooks/2026-12-28-tillaeg-nye-personer-ddl-fortryd.sql
+nye_nej "$nr" $nr "t.replace('DROP FUNCTION IF EXISTS private.tillaeg_ny(uuid,text);\n', '')"                       # en ny funktion ville blive liggende
+nye_nej "$nr" $nr "t.replace('CREATE OR REPLACE FUNCTION private.tillaeg_trin()', 'CREATE OR REPLACE FUNCTION private.tillaeg_trin ()')"   # ikke kernens krop, ordret
+nye_nej "$nr" $nr "t.replace(\"    ('private.tillaeg_ny(uuid,text)', '\", \"    ('private.tillaeg_ny(uuid,text)', '0\")"
+nye_nej "$nf" $nf "t.replace(\"'TN_FOER_TILSTAND\", \"'TK_FOER_TILSTAND\")"                                               # kontrollen er kernens egen
+nye_nej "$nf" $nf "t.replace(\"    'private.tillaeg_ny',\n\", '')"
+nye_nej "$ddl/koer-blok.zsh" $nr "t + '-- en linje mere\n'"                                                              # kun summen kan se det, der står uden for listerne
+nye_nej "$ddl/koer-blok.zsh" $ddl/efter-tillaeg-nye-personer.sql "t + '-- en linje mere\n'"
+nye_nej "$ddl/koer-blok.zsh" $ddl/koer-blok.zsh "t.replace('ANTAL_NYE=', 'ANTAL_NYE=1')"
+nye_nej 'den er læst af et andet PROD_SQL' $nf "t.replace(' med blokken tillaeg-kerne\n', '\n')"
+nye_nej 'kaldt: mangler private.import_personer; for meget intet' $nf "''.join(l for l in t.splitlines(True) if not l.startswith(\"    ('kaldt', 'private.import_personer(\"))"
+nye_nej 'kroppen er en anden nu: private.import_personer(uuid)' $nf "t.replace(\"    ('kaldt', 'private.import_personer(uuid)', '\", \"    ('kaldt', 'private.import_personer(uuid)', '00000000\").replace(\"'\" + '00000000' + t.split(\"('kaldt', 'private.import_personer(uuid)', '\")[1][:32], \"'\" + '00000000' + t.split(\"('kaldt', 'private.import_personer(uuid)', '\")[1][8:32])"
+# Blokken gør en funktion, den erstatter, VOLATILE. Så er kroppen ikke hele forskellen, og driftkontrollen ville sige nej til enten den nye eller den gamle.
+hoved="t[:t.index(m)] + t[t.index(m):].replace('LANGUAGE sql STABLE SET search_path=pg_catalog,private AS \$tillaeg_trin\$', 'LANGUAGE sql VOLATILE SET search_path=pg_catalog,private AS \$tillaeg_trin\$')"
+python3 -I - "$r/db-migrations.sql" "$hoved" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]); t = p.read_text(encoding="utf-8"); p.write_text(eval(sys.argv[2], {"t": t, "m": "\n-- BEGIN tillaeg-nye-personer\n"}), encoding="utf-8")
+PY
+sed -i.bak "/^-- BEGIN-VERIFY tillaeg-nye-personer/,/^-- END-VERIFY tillaeg-nye-personer/s/^\(    ('private.tillaeg_trin()','[0-9a-f]*'\),'s'/\1,'v'/" $r/db-verify.sql
+nye_nej 'skifter mere end kroppen på private.tillaeg_trin()' schema.sql "$hoved"
+cp db-migrations.sql db-verify.sql $r/
+# Uden --tjek skriver synk.py det rigtige igen, og kernens filer og summer bliver, som de er.
+sed -i.bak -e '/^DROP FUNCTION IF EXISTS private.tillaeg_ny(/d' $r/$nr
+sed -i.bak -e 's/^SHA_NYE_BLOK=.*/SHA_NYE_BLOK=-/' $r/$ddl/koer-blok.zsh
+ja
+for f in $nf $nr $ddl/koer-blok.zsh $ddl/foer-tillaeg-kerne.sql docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql; do cmp $f $r/$f >&2 || fail "synk.py skrev ikke $f, som den er"; done
+echo "OK proev-synk: en ny regel i prod, en glemt blok, en forældet sum og en ubegrundet afvigelse stopper synk.py, funktioner bekræftes én ad gangen, og tillaeg-nye-personers filer følger med"

@@ -1,11 +1,13 @@
 # Tillægskernen: udrulning i prod (#883)
 
-> **To af tre blokke er kørt i prod 2026-12-27:** `tillaeg-status` ([§127](../database-historik.md)) og `tillaeg-binding` ([§129](../database-historik.md)).
+> **To af fire blokke er kørt i prod 2026-12-27:** `tillaeg-status` ([§127](../database-historik.md)) og `tillaeg-binding` ([§129](../database-historik.md)).
 > **`tillaeg-kerne` er ikke kørt.** Skal du køre den, så læs [afsnit 5](#5-blokken-tillaeg-kerne) og [afsnit 6](#6-når-udgangspunktet-skifter).
+> **`tillaeg-nye-personer` er ikke kørt.** Den kommer efter `tillaeg-kerne` og står i [afsnit 8](#8-blokken-tillaeg-nye-personer).
 
 Runbooken dækker tre blokke i [planen](../superpowers/plans/2026-12-26-tillaegskerne.md): `tillaeg-status` (opgave 5a, kørt; afsnit 1-3),
 `tillaeg-binding` (opgave 2 og 3, kørt; [afsnit 4](#4-blokken-tillaeg-binding)) og `tillaeg-kerne` (opgave 4-12; afsnit 5-7). Hvordan et tillæg selv
-udgives, og hvad man gør, når det går galt, står i [afsnit 7](#7-når-et-tillæg-skal-udgives).
+udgives, og hvad man gør, når det går galt, står i [afsnit 7](#7-når-et-tillæg-skal-udgives). En fjerde blok, `tillaeg-nye-personer`, har sin
+[egen plan](../superpowers/plans/2026-12-28-tillaeg-nye-personer.md) og står i [afsnit 8](#8-blokken-tillaeg-nye-personer).
 
 Blokken `tillaeg-status` i `db-migrations.sql` tilføjer to funktioner, der kun læser:
 
@@ -444,3 +446,91 @@ Er alle tillæggets personer slettet, er der intet at udgive, og det genåbnede 
 længere fortrydes, og der skal intet nyt ark til.
 
 **Før den første kilde mærkes som sletbar**, skal projektejeren tage stilling til de tre kendte rester i planens opgave 10 (tabellen under »Slet helt« efter et fortrudt tillæg).
+
+## 8. Blokken tillaeg-nye-personer
+
+**Ikke kørt i prod.** Den er prøvet på opdigtede data, ikke på en kopi af prod.
+
+**Hvad den gør:** et tillæg kan også oprette de børn og ægtefæller, en trykt liste har, og databasen mangler. Uden blokken kan et tillæg kun opdatere dem, der er der i forvejen.
+27 nye funktioner og 24 ændrede; ingen tabeller, og ingen rækker ændres. **Hverken gæst, medlem eller redaktør skal kunne se forskel, når blokken er lagt på.**
+
+### Hvad der kan ses, når et tillæg bruger den
+
+Det sker først ved den første liste med nye personer, som kræver sit eget ja. Alle nye oprettes som levende og private, også når listen viser en død; en redaktør gør en død synlig bagefter.
+
+- **En gæst eller et medlem kan se, at en kendt person har fået et ægteskab mere, men ikke med hvem.** Den nye ægtefælles navn og oplysninger vises ikke.
+- **Får et afdødt par et nyt barn, der lever, lukkes parrets familie for gæster og medlemmer,** som reglen er for alle familier med en nulevende. Kilden på parrets vielse kan de så ikke se
+  mere, og familiens årstal tæller ikke med i forældrenes viste årsspænd. Arket viser hvilke familier, før det godkendes.
+
+### Rækkefølge og forudsætninger
+
+- `tillaeg-kerne` er i prod, og dens `--efter` var grøn. Ellers stopper `--foer` med `TN_FOER_FORGAENGER`.
+- **Læg blokken på, før det første tillæg udgives.** Ligger der allerede et tillæg i databasen, er blokken stadig prøvet med det, men kernens sammenligning af bøgernes fortrydelse
+  i generalprøven kan så afvige, og det skal først forklares.
+- Ingen import er i gang: halvt skrevet, skrevet uden at være udgivet, eller skjult (`TN_FOER_IMPORT`). En, der kun er oprettet, gør ikke noget.
+- Som ellers: projektejerens ja til det bestemte commit, grøn CI, frisk kopi, og ingen anden ændrer databasen imens.
+
+### Låse
+
+Blokken udskifter kun funktioner og låser ingen tabel, så ingen læser eller redaktør venter. Lokalt tager den omkring 40 ms; tallet fra prod er ukendt. Tilbagerulningen
+låser ni af importens tabeller for skrivning, mens den ser efter spor. Læsere venter ikke; en udgivelse i gang får lov at blive færdig, og scriptet prøver igen.
+
+### Kommandoer
+
+Som i [afsnit 5](#kommandoer-1), med det andet bloknavn:
+
+```bash
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer                      # 1. tørløb: kontrol af filerne, ingen forbindelse
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh kopi                                   # 2. frisk kopi
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --backup             # 3. dump til generalprøven, taget efter kernen
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --generalproeve <dumpfil>   # 4. hele forløbet på en lokal kopi
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --foer               # 5. før-kontrol i prod; læser kun
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --jeg-mener-det      # 6. blokken; kalder selv kraev-frisk
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --efter              # 7. efterkontrol; læser kun
+```
+
+Linjerne er dem fra afsnit 5. `OK efter_nye` kommer i stedet for `OK efter_kerne`: hver imports opsætning kan læses, kun redaktionen kan lukke en frist, og tallet er antallet af
+tillæg i databasen. **Kør ikke `koer-blok.zsh tillaeg-kerne --efter` bagefter:** den sammenligner med
+databasen, som den var før denne blok, og kan derfor sige `TILLAEG_KATALOG`, selv om alt er i orden.
+
+### Hvis noget går galt
+
+Koderne i afsnit 2 og 5 gælder også her. Desuden:
+
+| Kode | Hvad er sket | Hvad gør du |
+|---|---|---|
+| `TN_FOER_FORGAENGER` | En af de blokke, der skal være der først, mangler; linjen siger hvilken. Intet er ændret | Læg den på først |
+| `TN_FOER_FINDES` | Blokken, eller en del af den, ligger der allerede | Kør `--efter` |
+| `TN_FOER_AFVIGER` | En funktion, blokken erstatter, er ikke kernens; linjen siger hvilken. Intet er ændret | En anden ændring er kommet i prod. Stop, og byg blokken om, så den tager den med |
+| `TN_FOER_IMPORT` | En import er ikke lukket; linjen siger hvilken. Intet er ændret | Gør importen færdig, eller fortryd den, og prøv igen |
+| `TN_FOER_TILSTAND` | En funktion eller tabel, blokken bruger, er ikke, som kernen og prods SQL giver den. Ordene i parentes er forklaret ved `TK_FOER_TILSTAND` i afsnit 5. Intet er ændret | Som ved `TK_FOER_TILSTAND` |
+| `TILLAEG_EFTER` med `TN_EFTER_PROFIL` | En imports opsætning kan ikke læses efter blokken | Stop, og vis linjen. I prod: rul blokken tilbage |
+| `TILLAEG_EFTER` med `TN_EFTER_ADGANG` | Gæst eller medlem kan lukke en imports frist, eller redaktionen kan ikke | Rul blokken tilbage med det samme |
+| `TILLAEG_EFTER` med `VERIFY_FAILED: tillaeg-nye-personer`, eller udskriften mangler blokkens linje | Blokken ligger der ikke, som den skal | I prod: stop, og vis linjen |
+
+### Når blokken skal bygges om
+
+Ændres kernen, eller kommer en anden databaseændring i prod imellem, så følg [afsnit 6](#6-når-udgangspunktet-skifter). `synk.py` holder også denne bloks filer ved lige; `--udgangspunkt`
+læser begge blokkes tilstand, og `--tjek-base-nye <base>` siger, om en base med kernen har den tilstand, før-kontrollen venter.
+
+### Tilbagerulning
+
+Sætter kernens udgave af de 24 funktioner tilbage og fjerner de 27 nye. Ingen data røres. Kræver en frisk kopi:
+
+```bash
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer fortryd-ddl --jeg-mener-det
+```
+
+Kør derefter `--foer`; `OK foer` betyder, at alt er, som kernen efterlod det. Skal kernen også rulles tilbage, så gør det bagefter; så længe denne blok ligger der, nægter kernens
+tilbagerulning med `TK_FORTRYD_DRIFT`.
+
+**Efter det første gemte tillæg med en ny person er der ingen vej tilbage, heller ikke når tillægget er fortrudt, eller de nye er slettet helt.** Kernens funktioner kan
+kun fortryde og slette det, kernen selv skriver. De ville lade den nye person ligge, eller ikke finde alle steder, hun er nævnt. Vejen frem er da en rettelse i en ny blok.
+Tillæg med kun kendte personer hindrer ikke tilbagerulningen; dem kan kernen fortryde bagefter. Den nægter, og intet er ændret, med:
+
+- `TN_FORTRYD_TRANSAKTION`: filen blev kørt uden `-1`.
+- `TN_FORTRYD_BRUGT`: et tillæg har haft en ny person. Linjen siger, hvor mange spor der er på kort, i godkendelser, trin og koblinger og i det skrevne; aldrig hvem.
+- `TN_FORTRYD_IMPORT`: en import er ikke lukket. Gør den færdig, eller fortryd den, og prøv igen.
+- `TN_FORTRYD_DRIFT`: en senere ændring har rørt en af de 51 funktioner, eller kun en del af blokken findes. Rul den senere ændring tilbage først.
+
+**Kør ikke `db-rls.sql` eller `schema.sql` fra et checkout med blokken efter en tilbagerulning.** De ville lægge dele af den på igen.
