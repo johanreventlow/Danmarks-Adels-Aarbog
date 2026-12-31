@@ -6,8 +6,8 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { File } from 'expo-file-system';
 import * as Crypto from 'expo-crypto';
 import { supabase } from './supabase';
-import { buildShaStoragePaths, filendelse, hexEncode, maalMime } from './mediaPaths';
-import type { MaalMime, MediaTier } from './mediaPaths';
+import { buildShaStoragePaths, filendelse, hexEncode, maalMime } from '@daa/core';
+import type { MaalMime, MediaTier } from '@daa/core';
 
 export type PickedImage = {
   uri: string;
@@ -50,7 +50,7 @@ export async function readFileBytes(localUri: string): Promise<Uint8Array> {
   return file.bytes();
 }
 
-export type { MediaTier } from './mediaPaths';
+export type { MediaTier } from '@daa/core';
 export type ResizedVariant = { tier: MediaTier; uri: string; storagePath: string; mimeType: string; byteSize: number; bredde: number; hoejde: number };
 export type BuiltVariants = Record<MediaTier, ResizedVariant> & { sha256: string };
 type ResizedVariantWithoutPath = Omit<ResizedVariant, 'storagePath'>;

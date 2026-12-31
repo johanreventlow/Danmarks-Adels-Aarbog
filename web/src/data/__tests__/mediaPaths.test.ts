@@ -25,7 +25,7 @@ vi.mock('../../supabase', () => ({
   },
 }));
 
-import { buildShaStoragePaths, filendelse, hexEncode, maalMime } from '../mediaPaths';
+import { buildShaStoragePaths, filendelse, hexEncode, maalMime } from '@daa/core';
 import { performUpload, sha256Hex } from '../mediaUpload';
 
 beforeEach(() => {
