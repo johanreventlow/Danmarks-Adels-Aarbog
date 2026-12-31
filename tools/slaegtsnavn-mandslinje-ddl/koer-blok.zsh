@@ -29,11 +29,11 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=def66f3068b3d396830438bd3d394d41dd66df825399da248778714207c441f1
+SHA_BLOK=c0136b37ee84a6b37381b59dbc98d517bcb80f7fb8a47309bc99a54f16bdd4ef
 SHA_FOER=2810343e26d1056e4dcc23d4511898856b9f7a356de455823fc248c04fdf0258
-SHA_FORTRYD=f9d0cc1b6eaaa46c0e44d5943fa8cf786ef38c0d7d9c3a6ad4824ea51ea8da46
+SHA_FORTRYD=d7ecc9d641aaa9019281916982f01d2293d8b5bab7974b2ceb73bd76d9138263
 SHA_SOEGEORD=163d30de3e5ab89469945b5878e3f0307478933e84f4318b0d52bbd2ef17b160
-SHA_ENHED=62d5e9601ff9e80e50a6d9c73404b680f95044c3ecb5863fbc6424a81426ccdf
+SHA_ENHED=d4bf3fcfe8730b007b63adcebad3c53e352828809573ac4a318556b40bd67bee
 GRAENSE_NAVN=4000    # ms, et nyt navn til op til 300 efterkommere i generalprøven; redaktøren har højst 8 sekunder
 GRAENSE_BLOK=2000    # ms, blokken i generalprøven: over det stopper den; så længe venter en gemning i Redaktionen
 FRI_MB=2048          # mindste fri plads til generalprøven

@@ -45,7 +45,16 @@ Uden fakta af de to typer er alle viste navne uændrede, så blokken kræver ing
   kun, når han er den eneste partner i slægten.
 - Hjælpere tilføjet: `bindestregsformer` og `person_eget_slaegtsnavn`.
 - »Tilføj« lægger navnet på personen i den nyeste udgave. Har den, navnet begynder ved, også en nyere udgaves person, skal det ses efter, før navnene oprettes.
-- Redaktionen tilbyder kun de to felter for født i slægten.
+- Redaktionen tilbyder kun de to felter for født i slægten, og kun i den samlede visning.
+- Slutreviewet (Claude Fable) fandt, at enhver rettelse tidligt i et stort træ blev langsom, så snart der fandtes ét navn: 3,4 sekunder for et køn på roden af 1.300
+  opdigtede. `slaegtsnavn_opad` afgør nu billigt, om der er et navn på eller over personen, før noget genberegnes; samme rettelse tager 1-2 millisekunder.
+
+**Kendte grænser** (valgt fra, tages op ved behov):
+
+- Slettes den person, navnet begynder ved, helt, fjernes navnet også fra ændringsloggen. Slettes en efterkommer senere også helt, søges der derfor ikke på det navn.
+- Ændres en linjes eget slægtsnavn direkte i databasen, genberegnes efterkommere i andre linjer ikke; verify-enheden melder det. Ingen skærm kan gøre det.
+- Linjen under en hustrus navn (»gift grevinde Prøvefleth«) bruger stadig linjens navn, ikke mandens eget.
+- Ved fuld sletning søges der på alle registrerede slægtsnavne, også andre slægters. Det kan give flere forslag, aldrig færre.
 
 ## Prøver og kørsel
 

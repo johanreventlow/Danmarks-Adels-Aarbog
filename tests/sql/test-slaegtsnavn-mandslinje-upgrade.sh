@@ -59,7 +59,7 @@ from pathlib import Path
 rod, tmp = Path(sys.argv[1]), Path(sys.argv[2])
 MOENSTER = re.compile(r"^CREATE OR REPLACE FUNCTION (?:public\.)?([\w.]+)\(.*?\bAS (\$\w*\$).*?\2[^;]*;", re.M | re.S)
 laes = lambda f: {m[1]: m[0].replace("FUNCTION public.", "FUNCTION ", 1) for m in MOENSTER.finditer(Path(f).read_text(encoding="utf-8"))}
-for navn, del_, hel, antal in (("blokken", tmp / "deploy.sql", rod / "schema.sql", 10), ("tilbagerulningen", rod / sys.argv[3], tmp / "base-schema.sql", 3)):
+for navn, del_, hel, antal in (("blokken", tmp / "deploy.sql", rod / "schema.sql", 11), ("tilbagerulningen", rod / sys.argv[3], tmp / "base-schema.sql", 3)):
     a, b = laes(del_), laes(hel)
     skaeve = [k for k, f in a.items() if b.get(k) != f]
     if skaeve or len(a) != antal:

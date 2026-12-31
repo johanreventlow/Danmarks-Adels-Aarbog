@@ -14,7 +14,7 @@ BEGIN
     RAISE EXCEPTION 'NM_FORTRYD_IMPORT: en import er åben' USING ERRCODE = '55000';
   END IF;
   SELECT count(*) INTO v_n FROM (VALUES
-      ('private.person_slaegtsnavn(bigint)', 'a4326958bf705400422758d6ff3500f5', 'dd337de67ecfb3dec42bf56d3ece26f6'),
+      ('private.person_slaegtsnavn(bigint)', 'a4326958bf705400422758d6ff3500f5', '07cf1690881322a0b8076603b25f1d5c'),
       ('private.navn_i_log_navne(bigint)', 'de4e01d6eadf0674a6199c51009335a4', 'ebea0199d73809a122183013c7368dac'),
       ('private.bogtekst_soegenavne(bigint,uuid[])', '972010a597a677c349d961b45ba1f888', '080cf789acf73a16fa8a8518a76fee20')) v(sig, foer, blok)
     JOIN pg_proc p ON p.oid = to_regprocedure(v.sig) AND md5(p.prosrc) IN (v.foer, v.blok);
@@ -146,5 +146,5 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog,
     'ikke_soegt',coalesce((SELECT jsonb_agg(DISTINCT ord) FROM ord WHERE slags='forkortet'),'[]'))
 $bogtekst_soegenavne$;
 
-DROP FUNCTION IF EXISTS private.person_linjenavn(bigint), private.slaegtens_far(bigint,text), private.bindestregsformer(text), private.person_eget_slaegtsnavn(bigint,text),
+DROP FUNCTION IF EXISTS private.person_linjenavn(bigint), private.slaegtens_far(bigint,text), private.bindestregsformer(text), private.person_eget_slaegtsnavn(bigint,text), private.slaegtsnavn_opad(bigint[]),
   private.regen_mandslinje(bigint[]), private.trg_regen_mandslinje(), private.slaegtsnavne_registreret();

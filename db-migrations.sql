@@ -93005,12 +93005,26 @@ RETURNS text LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
      AND a.vaerdi_tekst ~ '[[:alpha:]]' AND a.vaerdi_tekst !~ '[][()]';
 $$;
 
+CREATE OR REPLACE FUNCTION private.slaegtsnavn_opad(p_personer bigint[])
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$
+DECLARE v_set bigint[] := '{}'; v_nye bigint[] := array_remove(p_personer, NULL);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM fact WHERE subjekt_type = 'person' AND faktatype IN ('slægtsnavn', 'slægtsnavn_personligt')) THEN RETURN false; END IF;
+  WHILE cardinality(v_nye) > 0 LOOP   -- ét led ad gangen, så hvert opslag bruger indekset; v_set standser en ring
+    IF EXISTS (SELECT 1 FROM fact WHERE subjekt_type = 'person' AND faktatype IN ('slægtsnavn', 'slægtsnavn_personligt') AND subjekt_id = ANY (v_nye)) THEN RETURN true; END IF;
+    v_set := v_set || v_nye;
+    v_nye := ARRAY(SELECT DISTINCT f.person_id FROM family_member b JOIN family_member f ON f.family_id = b.family_id AND f.rolle = 'partner'
+                    WHERE b.person_id = ANY (v_nye) AND b.rolle = 'barn' AND f.person_id <> ALL (v_set));
+  END LOOP;
+  RETURN false;
+END $$;
+
 CREATE OR REPLACE FUNCTION private.person_slaegtsnavn(p_person_id bigint, OUT antal int, OUT navn text, OUT former text[])
 RETURNS record LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$
 DECLARE v_linje text; v_id bigint := p_person_id; v_set bigint[] := '{}'; v_egne text[]; v_x text;
 BEGIN
   SELECT l.antal, l.navn, l.former INTO antal, navn, former FROM private.person_linjenavn(p_person_id) l;
-  IF antal IS DISTINCT FROM 1 OR NOT EXISTS (SELECT 1 FROM fact WHERE subjekt_type = 'person' AND faktatype IN ('slægtsnavn', 'slægtsnavn_personligt')) THEN RETURN; END IF;
+  IF antal IS DISTINCT FROM 1 OR NOT private.slaegtsnavn_opad(ARRAY[p_person_id]) THEN RETURN; END IF;
   v_linje := navn;
   v_egne := array_remove(ARRAY[private.person_eget_slaegtsnavn(v_id, 'slægtsnavn_personligt')], NULL);
   WHILE v_id IS NOT NULL AND v_id <> ALL (v_set) LOOP   -- en ring i forældrene standser
@@ -93044,7 +93058,7 @@ END $$;
 
 CREATE OR REPLACE FUNCTION private.trg_regen_mandslinje()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
-DECLARE v_personer bigint[]; v_ny jsonb := to_jsonb(NEW); v_gl jsonb := to_jsonb(OLD);
+DECLARE v_personer bigint[]; v_boern bigint[]; v_ny jsonb := to_jsonb(NEW); v_gl jsonb := to_jsonb(OLD);
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM fact WHERE subjekt_type = 'person' AND faktatype IN ('slægtsnavn', 'slægtsnavn_personligt')) THEN RETURN NULL; END IF;
   IF TG_TABLE_NAME IN ('conclusion', 'assertion') THEN
@@ -93060,7 +93074,15 @@ BEGIN
                                          AND family_id IN ((v_ny->>'family_id')::bigint, (v_gl->>'family_id')::bigint));
     END IF;
   END IF;
-  IF v_personer IS NOT NULL THEN PERFORM private.regen_mandslinje(v_personer); END IF;
+  -- Efterkommerne ses kun efter, når navnet selv er ændret, når der er et navn på personerne, deres børns andre forældre eller nogen over dem, eller når en af
+  -- dem står med et andet navn end linjens (så er forbindelsen opad lige fjernet). Ellers ville en rettelse tidligt i et stort træ gå hele træet igennem.
+  v_boern := v_personer || ARRAY(SELECT b.person_id FROM family_member f JOIN family_member b ON b.family_id = f.family_id AND b.rolle = 'barn'
+                                  WHERE f.person_id = ANY (v_personer) AND f.rolle = 'partner');
+  IF TG_TABLE_NAME IN ('conclusion', 'assertion') OR private.slaegtsnavn_opad(v_boern) OR EXISTS (
+       SELECT 1 FROM person p CROSS JOIN LATERAL private.person_linjenavn(p.id) l
+        WHERE p.id = ANY (v_boern) AND p.visning_navn IS NOT NULL AND p.visning_efternavn IS DISTINCT FROM l.navn) THEN
+    PERFORM private.regen_mandslinje(v_personer);
+  END IF;
   RETURN NULL;
 END $$;
 
@@ -93171,7 +93193,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog,
     'ikke_soegt',coalesce((SELECT jsonb_agg(DISTINCT ord) FROM ord WHERE slags='forkortet'),'[]'))
 $bogtekst_soegenavne$;
 
-REVOKE ALL ON FUNCTION private.person_linjenavn(bigint), private.slaegtens_far(bigint,text), private.bindestregsformer(text), private.person_eget_slaegtsnavn(bigint,text),
+REVOKE ALL ON FUNCTION private.person_linjenavn(bigint), private.slaegtens_far(bigint,text), private.bindestregsformer(text), private.person_eget_slaegtsnavn(bigint,text), private.slaegtsnavn_opad(bigint[]),
   private.regen_mandslinje(bigint[]), private.trg_regen_mandslinje(), private.slaegtsnavne_registreret() FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE TRIGGER trg_mandslinje_regen AFTER INSERT OR UPDATE OR DELETE ON conclusion FOR EACH ROW EXECUTE FUNCTION private.trg_regen_mandslinje();

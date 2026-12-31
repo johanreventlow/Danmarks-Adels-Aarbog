@@ -18015,10 +18015,10 @@ BEGIN
     RAISE EXCEPTION 'VERIFY_FAILED: slaegtsnavn-mandslinje — en af de to faktatyper mangler'; END IF;
   -- Ingen af funktionerne kører med ejerens rettigheder, og ingen klientrolle må kalde dem.
   SELECT count(*) INTO v_n FROM unnest(ARRAY['private.person_linjenavn(bigint)','private.slaegtens_far(bigint,text)','private.bindestregsformer(text)',
-      'private.person_eget_slaegtsnavn(bigint,text)','private.regen_mandslinje(bigint[])','private.trg_regen_mandslinje()','private.slaegtsnavne_registreret()']) f
+      'private.person_eget_slaegtsnavn(bigint,text)','private.slaegtsnavn_opad(bigint[])','private.regen_mandslinje(bigint[])','private.trg_regen_mandslinje()','private.slaegtsnavne_registreret()']) f
     JOIN pg_proc p ON p.oid=to_regprocedure(f) AND NOT p.prosecdef AND p.proacl IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee<>p.proowner);
-  IF v_n<>7 THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsnavn-mandslinje — kun % af 7 funktioner har den rette form og de rette rettigheder',v_n; END IF;
+  IF v_n<>8 THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsnavn-mandslinje — kun % af 8 funktioner har den rette form og de rette rettigheder',v_n; END IF;
   SELECT count(*) INTO v_n FROM pg_trigger WHERE tgname='trg_mandslinje_regen' AND tgenabled='O' AND tgfoid='private.trg_regen_mandslinje()'::regprocedure
     AND tgrelid IN ('public.conclusion'::regclass,'public.assertion'::regclass,'public.family_member'::regclass,'public.person'::regclass,'public.person_lineage_membership'::regclass,'public.person_external_id'::regclass);
   IF v_n<>6 THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsnavn-mandslinje — kun % af 6 triggere er på plads',v_n; END IF;

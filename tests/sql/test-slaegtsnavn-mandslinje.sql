@@ -93,6 +93,12 @@ BEGIN
   PERFORM pg_temp.lig(pg_temp.navne(), '2=Bo Prøvefleth-Holm | 3=Cai Prøvefleth-Holm | 5=Eva Prøvefleth-Holm | 7=Gert Prøvefleth-Holm', 'familien slettet');
   INSERT INTO family_member SELECT * FROM fam;
   PERFORM pg_temp.lig(pg_temp.navne(), v_arv, 'familien tilbage');
+  -- Navnet står to led over det barn, der kommer til.
+  CREATE TEMP TABLE barn AS SELECT * FROM family_member WHERE person_id = -75104 AND rolle = 'barn';
+  DELETE FROM family_member WHERE person_id = -75104 AND rolle = 'barn';
+  PERFORM pg_temp.lig(pg_temp.navne(), '2=Bo Prøvefleth-Holm | 3=Cai Prøvefleth-Holm | 5=Eva Prøvefleth-Holm | 7=Gert Prøvefleth-Holm', 'barnebarnet taget ud');
+  INSERT INTO family_member SELECT * FROM barn;
+  PERFORM pg_temp.lig(pg_temp.navne(), v_arv, 'barnebarnet tilbage');
   UPDATE family_member SET konfidens = 'omstridt' WHERE family_id = -75202 AND person_id = -75103;
   PERFORM pg_temp.lig(pg_temp.navne(), '2=Bo Prøvefleth-Holm | 5=Eva Prøvefleth-Holm | 7=Gert Prøvefleth-Holm', 'omstridt søn');
   UPDATE family_member SET konfidens = NULL WHERE family_id = -75202 AND person_id = -75103;

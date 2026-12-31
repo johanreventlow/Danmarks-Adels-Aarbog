@@ -78,5 +78,5 @@ Ahlefeldts navne oprettes først, når importen ikke længere skal kunne fortryd
 | `NM_UDFALD_UKENDT` | Forbindelsen røg undervejs | Kør `--foer`: `OK foer` = databasen er som før; `NM_FOER_BLOK_FINDES` = ændringen er der |
 | `SQLSTATE 55P03` eller `57014` | En lås eller et trin tog for lang tid. Intet er ændret | Vent lidt, og kør igen |
 
-**Tilbagerulning** fjerner det nye og giver de tre ændrede funktioner deres gamle kroppe. Den er kun til, hvis noget er gået galt, og står derfor ikke som en blok, der kan
+**Tilbagerulning** fjerner det nye og giver de tre ændrede funktioner deres gamle kroppe. Læserne kan vente et øjeblik imens, højst to sekunder. Den er kun til, hvis noget er gået galt, og står derfor ikke som en blok, der kan
 kopieres: scriptet med `fortryd-ddl --jeg-mener-det`. Tilbagerulningen af `navneformer` må ikke køres, mens denne blok er på.
