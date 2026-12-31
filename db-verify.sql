@@ -17465,7 +17465,7 @@ BEGIN
     ('private.bogtekst_raekke(text,jsonb)','3d1dbeab5c2e6849097a1c30fbb61808','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_raekkes_kilde(text,jsonb)','fd958c343ebeadad72d82f2dce8c5d61','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_samme_raekke(text)','fa2f39f1c155a61864d2757624c8df40','search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_soegenavne(bigint,uuid[])','972010a597a677c349d961b45ba1f888','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_soegenavne(bigint,uuid[])','080cf789acf73a16fa8a8518a76fee20','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_sorte_felter(text)','1e7b26413c2b36a011f96311b89df26d','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_steder()','0446c4fbc4ac507e66aafe153128e4cf','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_udfoer(jsonb)','7c607ad2934516332cba41bdcbbd4a66','search_path=pg_catalog, public, private',true,false),
@@ -18004,3 +18004,31 @@ BEGIN
 END
 $verify_navneformer$;
 -- END-VERIFY navneformer
+
+-- BEGIN-VERIFY slaegtsnavn-mandslinje
+-- ===== Et slægtsnavn på en person, der går til efterkommerne i mandslinjen =====
+-- Læser kun. Adfærden prøves på opdigtede data i tests/sql/test-slaegtsnavn-mandslinje.sql.
+DO $verify_mandslinje$
+DECLARE v_n int; v_forkerte int;
+BEGIN
+  IF (SELECT count(*) FROM public.vocab WHERE scheme='faktatype' AND code IN ('slægtsnavn','slægtsnavn_personligt'))<>2 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtsnavn-mandslinje — en af de to faktatyper mangler'; END IF;
+  -- Ingen af funktionerne kører med ejerens rettigheder, og ingen klientrolle må kalde dem.
+  SELECT count(*) INTO v_n FROM unnest(ARRAY['private.person_linjenavn(bigint)','private.slaegtens_far(bigint,text)','private.bindestregsformer(text)',
+      'private.person_eget_slaegtsnavn(bigint,text)','private.regen_mandslinje(bigint[])','private.trg_regen_mandslinje()','private.slaegtsnavne_registreret()']) f
+    JOIN pg_proc p ON p.oid=to_regprocedure(f) AND NOT p.prosecdef AND p.proacl IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee<>p.proowner);
+  IF v_n<>7 THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsnavn-mandslinje — kun % af 7 funktioner har den rette form og de rette rettigheder',v_n; END IF;
+  SELECT count(*) INTO v_n FROM pg_trigger WHERE tgname='trg_mandslinje_regen' AND tgenabled='O' AND tgfoid='private.trg_regen_mandslinje()'::regprocedure
+    AND tgrelid IN ('public.conclusion'::regclass,'public.assertion'::regclass,'public.family_member'::regclass,'public.person'::regclass,'public.person_lineage_membership'::regclass,'public.person_external_id'::regclass);
+  IF v_n<>6 THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsnavn-mandslinje — kun % af 6 triggere er på plads',v_n; END IF;
+  -- Som i enheden navneformer; gentaget, fordi prod-scriptet kun kører denne enhed.
+  SELECT count(*),count(*) FILTER (WHERE p.visning_efternavn IS DISTINCT FROM r.efternavn OR p.visning_fuldt_navn IS DISTINCT FROM p.visning_navn||coalesce(' '||r.efternavn,''))
+    INTO v_n,v_forkerte
+    FROM public.person p CROSS JOIN LATERAL private.person_slaegtsnavn(p.id) s
+    CROSS JOIN LATERAL (SELECT CASE WHEN p.visning_navn IS NOT NULL AND NOT private.slaegtsnavn_i_navn(p.visning_navn,s.former) THEN s.navn END AS efternavn) r;
+  IF v_forkerte>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtsnavn-mandslinje — det viste navn følger ikke reglen for % personer',v_forkerte; END IF;
+  RAISE NOTICE 'OK: slaegtsnavn-mandslinje — det viste navn følger reglen for alle % personer',v_n;
+END
+$verify_mandslinje$;
+-- END-VERIFY slaegtsnavn-mandslinje

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-31 — Et slægtsnavn kan følge en person og mandslinjen
+
+Fører en gren af en slægt sit eget navn, fx »Prøvefleth-Holm«, kan redaktøren skrive det på den person, det begynder ved, så får efterkommerne i mandslinjen det også. Et navn
+kan også gælde kun personen selv. Findes under »Tilføj en oplysning« i Redaktionen (kun web). Kræver databaseblokken `slaegtsnavn-mandslinje`; intet viste navn ændres,
+før der er oprettet et.
+
 ## 2026-12-31 — Søgningen finder et slægtsnavn på alle dets skrivemåder
 
 Har en slægt flere skrivemåder, finder en søgning på den ene også dem, der er skrevet med den anden. Slægtens side viser »Skrives også …«. Redaktøren opretter og

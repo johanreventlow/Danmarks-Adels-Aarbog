@@ -32,12 +32,20 @@ nedad, når personen, dens forældre eller de gamle eller nye familiers partnere
 
 `lineage`-ændringer genberegner allerede alle medlemmer, og opslaget læser kilderne og ikke de gemte navne, så rækkefølgen er ligegyldig.
 
-Uden fakta af de to typer er alle viste navne uændrede, så blokken kræver ingen genberegning, og kørslen kræver, at antallet er 0.
+Uden fakta af de to typer er alle viste navne uændrede, så blokken kræver ingen genberegning, og kørslen prøver, at alle gemte navne stadig følger reglen.
 
 ## Klienterne
 
 - `packages/core`: betegnelserne »Slægtsnavn« og »Slægtsnavn (kun personen)« (personens side i begge apps).
 - web: to felter i `FELT_FAKTATYPE` og på listen »Tilføj oplysning«: »Slægtsnavn, også for efterkommerne« og »Slægtsnavn, kun personen«. Mobilen får ikke feltet.
+
+## Ændret efter review og under bygningen
+
+- Planens review (Claude Fable) fandt den kunne bygges efter rettelser. Et navn uden bogstaver eller med parentes springes over i opslaget. Er farens køn ukendt, tæller han
+  kun, når han er den eneste partner i slægten.
+- Hjælpere tilføjet: `bindestregsformer` og `person_eget_slaegtsnavn`.
+- »Tilføj« lægger navnet på personen i den nyeste udgave. Har den, navnet begynder ved, også en nyere udgaves person, skal det ses efter, før navnene oprettes.
+- Redaktionen tilbyder kun de to felter for født i slægten.
 
 ## Prøver og kørsel
 

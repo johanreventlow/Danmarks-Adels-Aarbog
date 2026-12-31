@@ -6,7 +6,7 @@ import { faktaVaerdierEns } from './factEquality';
 import { REDAKTION_UNDTAGET, REDAKTIONENS, type RedaktionensKilde } from './redaktionensOplysning';
 
 const NAVN: Record<string, string> = {
-  navn: 'Navn', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
+  navn: 'Navn', slægtsnavn_personligt: 'Slægtsnavn, kun personen', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
   adling: 'Adlet', floruit: 'Nævnt', klosterindgang: 'Klosterindgang', overhoved: 'Overhoved', død: 'Død',
   dødsårsag: 'Dødsårsag', begravelse: 'Begravet',
 };
