@@ -23,7 +23,6 @@ const SLAEGT = [
   alle('lineage_scheme_entry_lineage', 'entry_id,lineage_id,relation_kind', 'entry_id,lineage_id,relation_kind'),
   alle('source', 'id,slags,titel,udgave,aar,ekstern', 'id'),
   alle('estate', 'id,navn,slags,sted_id,godssted_id', 'id'),
-  adresse('fact', { select: 'id,subjekt_id', subjekt_type: 'eq.lineage', faktatype: 'eq.navneform', order: 'id.asc', offset: '0', limit: '1000' }), // navneformer.ts
 ];
 const SLAEGTSLISTEN = alle('slaegt', 'id,slug,navn,sorteringsnavn,status', 'id'); // slaegtRaekker.ts
 const PINS = alle('feed_pin', 'kort_noegle,handling,oprettet_naar', 'oprettet_naar,kort_noegle'); // forsidens blade venter på dem
