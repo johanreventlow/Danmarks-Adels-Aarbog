@@ -100807,12 +100807,25 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- #883, skriveren til øvrige oplysninger (docs/superpowers/plans/2026-12-31-7b-l2-skriver.md), som i schema.sql. Opgave 1: værdiformen tekst_dato
 -- (bogens ord i vaerdi_tekst, læste grænser i date_min/date_max, intet i date_raw) og reglerne for floruit, dåb, begravelse og dekoration.
 -- Opgave 2: trinnet faktum gemmer formen og et sted for dåb og begravelse, lader »nævnt«-år til afslutningen og har flere tilnavne og dekorationer.
+-- Opgave 4: værdisammenligningen har sin egen funktion, og redaktørens to rettelser afviser bogens ord med læste grænser.
 -- Ingen data ændres ud over fire nye regelrækker. Kan køres igen. Prod kører blokken alene i én transaktion, efter blokken tillaeg-kerne.
 -- Låse, første gang: private.interpretation_promotion_rule (CHECK'en skiftes) og viewet interpretation_predicate_promotable låses helt til COMMIT.
 -- Derfor står skiftene sidst med kort ventetid. Køres blokken igen, låses intet.
 -- Kan kun rulles tilbage, indtil den første oplysning er bundet til en af de fire regler.
 SET LOCAL lock_timeout = '300ms';
 SET LOCAL statement_timeout = '5s';
+
+-- Passer påstanden til bogens ord, når de er gemt som tekst med læste grænser (tekst_dato)? Ordene sammenlignes som ved text, men der skal være ord
+-- (NULL og tomt er ens efter IS NOT DISTINCT FROM), og datofeltet er tomt. Grænserne indgår ikke. Svarer aldrig NULL. En funktion for sig af samme
+-- grund som date_span_matches.
+CREATE OR REPLACE FUNCTION private.tekst_dato_matches(p_interpretation_value jsonb, p_vaerdi_tekst text, p_date_raw text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tekst_dato_matches$
+BEGIN
+  IF p_date_raw IS NOT NULL OR jsonb_typeof(p_interpretation_value) IS DISTINCT FROM 'string'
+     OR private.tillaeg_har_ordtegn(p_vaerdi_tekst) IS NOT TRUE THEN RETURN false; END IF;
+  RETURN lower(btrim(normalize(p_interpretation_value #>> '{}',NFC))) IS NOT DISTINCT FROM lower(btrim(normalize(p_vaerdi_tekst,NFC)));
+END $tekst_dato_matches$;
+REVOKE ALL ON FUNCTION private.tekst_dato_matches(jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION private.binding_value_matches(p_value_kind text, p_interpretation_value jsonb,
   p_vaerdi_tekst text, p_date_raw text)
@@ -100823,12 +100836,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catal
            WHEN 'date_raw' THEN lower(btrim(normalize(p_interpretation_value #>> '{}',NFC)))
                             IS NOT DISTINCT FROM lower(btrim(normalize(p_date_raw,NFC)))
            WHEN 'date_span' THEN private.date_span_matches(p_interpretation_value,p_vaerdi_tekst,p_date_raw)
-           -- #883: bogens ord som ved text, men der skal være ord (NULL og tomt er ens efter IS NOT DISTINCT FROM), og datofeltet er tomt.
-           WHEN 'tekst_dato' THEN p_date_raw IS NULL
-                                  AND jsonb_typeof(p_interpretation_value) IS NOT DISTINCT FROM 'string'
-                                  AND private.tillaeg_har_ordtegn(p_vaerdi_tekst)
-                                  AND lower(btrim(normalize(p_interpretation_value #>> '{}',NFC)))
-                                      IS NOT DISTINCT FROM lower(btrim(normalize(p_vaerdi_tekst,NFC)))
+           WHEN 'tekst_dato' THEN private.tekst_dato_matches(p_interpretation_value,p_vaerdi_tekst,p_date_raw)
            ELSE false
          END
 $$;
@@ -101470,6 +101478,434 @@ BEGIN
 END $tillaeg_trin_faktum$;
 REVOKE ALL ON FUNCTION private.tillaeg_fakta_flere(),
   private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Redaktørens to rettelser af bogens påstande afviser formen udtrykkeligt (opgave 4).
+CREATE OR REPLACE FUNCTION red_ret_paastand(
+  p_assertion_id bigint,
+  p_forventet jsonb,
+  p_grund text,
+  p_interpretation_id uuid,
+  p_dato jsonb DEFAULT NULL
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_actor_navn text;
+  v_int private.interpretation%ROWTYPE;
+  v_a public.assertion%ROWTYPE;
+  v_f public.fact%ROWTYPE;
+  v_person bigint;
+  v_valgt bigint;
+  v_sources bigint[];
+  v_forv_sources bigint[];
+  v_forv_fact bigint;
+  v_forv_valgt bigint;
+  v_value_kind text;
+  v_n_kinds integer;
+  v_new text;
+  v_old text;
+  v_new_vaerdi text;
+  v_new_raw text;
+  v_new_min date;
+  v_new_max date;
+  v_new_qual text;
+  v_new_cert text;
+  v_foer jsonb;
+  v_efter jsonb;
+  v_cs bigint;
+  v_kid bigint;
+BEGIN
+  IF v_actor IS NULL OR public.current_rolle() IS DISTINCT FROM 'redaktion' THEN
+    RAISE EXCEPTION 'PAASTAND_ROLLE_FORBUDT';
+  END IF;
+  IF p_grund IS NULL OR p_grund NOT IN ('bogen_har_ret','linjeskift-v1') THEN
+    RAISE EXCEPTION 'PAASTAND_GRUND_UGYLDIG';
+  END IF;
+
+  -- Lock order follows the promotion writer: interpretation, identity, then person and assertion/fact.
+  SELECT * INTO v_int FROM private.interpretation WHERE id=p_interpretation_id FOR SHARE;
+  IF v_int.id IS NOT NULL THEN
+    PERFORM 1 FROM private.source_persona_identity i WHERE i.source_persona_id=v_int.source_persona_id FOR SHARE;
+  END IF;
+  SELECT f.subjekt_id INTO v_person
+    FROM public.assertion a JOIN public.fact f ON f.id=a.target_id
+   WHERE a.id=p_assertion_id AND a.target_type='fact' AND f.subjekt_type='person';
+  IF v_person IS NOT NULL THEN
+    PERFORM 1 FROM public.person WHERE id=v_person FOR UPDATE;
+  END IF;
+  SELECT * INTO v_a FROM public.assertion WHERE id=p_assertion_id FOR UPDATE;
+  IF v_a.id IS NULL OR v_a.target_type IS DISTINCT FROM 'fact' THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END IF;
+  SELECT * INTO v_f FROM public.fact WHERE id=v_a.target_id FOR SHARE;
+  IF v_f.id IS NULL OR v_f.subjekt_type IS DISTINCT FROM 'person' OR v_f.subjekt_id IS DISTINCT FROM v_person THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END IF;
+
+  -- Drift: the target exactly as the card showed it.
+  SELECT c.valgt_assertion_id INTO v_valgt FROM public.conclusion c WHERE c.target_type='fact' AND c.target_id=v_f.id;
+  v_sources := ARRAY(SELECT DISTINCT c.source_id FROM public.citation c WHERE c.assertion_id=v_a.id ORDER BY 1);
+  IF p_forventet IS NULL OR jsonb_typeof(p_forventet)<>'object'
+     OR NOT (p_forventet ?& ARRAY['fact_id','faktatype','vaerdi_tekst','date_raw','valgt_assertion_id',
+                                   'citation_sources'])
+     OR jsonb_typeof(p_forventet->'citation_sources')<>'array' THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END IF;
+  BEGIN
+    v_forv_fact := (p_forventet->>'fact_id')::bigint;
+    v_forv_valgt := (p_forventet->>'valgt_assertion_id')::bigint;
+    v_forv_sources := ARRAY(SELECT DISTINCT e::bigint
+                              FROM jsonb_array_elements_text(p_forventet->'citation_sources') e ORDER BY 1);
+  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END;
+  IF v_forv_fact IS DISTINCT FROM v_f.id
+     OR (p_forventet->>'faktatype') IS DISTINCT FROM v_f.faktatype
+     OR (p_forventet->>'vaerdi_tekst') IS DISTINCT FROM v_a.vaerdi_tekst
+     OR (p_forventet->>'date_raw') IS DISTINCT FROM v_a.date_raw
+     OR v_forv_valgt IS DISTINCT FROM v_valgt
+     OR v_forv_sources IS DISTINCT FROM v_sources THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END IF;
+
+  -- #389: only an imported source assertion (uforanderlig not false; NULL counts as imported). Bound to an edition,
+  -- the editor's own assertion is cited by exactly the proposal's source, so the source test below no longer catches it.
+  IF v_a.uforanderlig IS FALSE THEN
+    RAISE EXCEPTION 'PAASTAND_IKKE_KILDEPAASTAND: påstand % er redaktionens egen, ikke bogens; kun en importeret kildepåstand kan rettes som bogens læsning',
+      v_a.id USING ERRCODE='22023';
+  END IF;
+
+  -- #883: a type whose rule is tekst_dato (the book's words with the bounds read from them) is never corrected from a proposal: the new words would keep
+  -- the bounds of the old ones. The view below leaves the form out too, but shows the predicate's value kind, so the refusal must not rest on it.
+  IF EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r WHERE r.expected_fact_type=v_f.faktatype AND r.value_kind='tekst_dato') THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
+  -- Fact type: only types with an active assertion rule; the rule table gives the value kind.
+  SELECT count(DISTINCT pp.value_kind),min(pp.value_kind) INTO v_n_kinds,v_value_kind
+    FROM private.interpretation_predicate_promotable pp WHERE pp.expected_fact_type=v_f.faktatype;
+  IF v_n_kinds<>1 OR v_value_kind NOT IN ('text','date_raw') THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
+  IF v_value_kind='text' THEN
+    IF p_grund<>'bogen_har_ret' OR p_dato IS NOT NULL THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
+  ELSIF p_grund='linjeskift-v1' THEN
+    IF p_dato IS NOT NULL THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
+  ELSE
+    -- The type check stands alone: Postgres does not guarantee OR order, and jsonb_object_keys fails on a scalar.
+    IF p_dato IS NULL OR jsonb_typeof(p_dato)<>'object' THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
+    -- date_certainty is optional; every other key is required, and no other key is allowed. The typeof check on
+    -- date_certainty only runs when the key is present: jsonb_typeof(NULL) NOT IN (...) is NULL and would pass.
+    IF NOT (p_dato ?& ARRAY['date_min','date_max','date_qualifier'])
+       OR jsonb_typeof(p_dato->'date_qualifier') NOT IN ('string','null')
+       OR jsonb_typeof(p_dato->'date_min') NOT IN ('string','null')
+       OR jsonb_typeof(p_dato->'date_max') NOT IN ('string','null')
+       OR (p_dato ? 'date_certainty' AND jsonb_typeof(p_dato->'date_certainty') NOT IN ('string','null'))
+       OR (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(p_dato - 'date_certainty') k)
+            IS DISTINCT FROM ARRAY['date_max','date_min','date_qualifier'] THEN
+      RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+    END IF;
+    BEGIN
+      v_new_min := (p_dato->>'date_min')::date;
+      v_new_max := (p_dato->>'date_max')::date;
+    EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_text_representation THEN
+      RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+    END;
+    IF v_new_min>v_new_max THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
+    v_new_qual := p_dato->>'date_qualifier';
+    -- The qualifiers validate.py:derive_date_info can produce (or none).
+    IF v_new_qual IS NOT NULL AND v_new_qual NOT IN ('before','after','between','about','floruit') THEN
+      RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+    END IF;
+    -- The certainty validate.py:derive_date_info can produce: 'uncertain' or none. A missing key gives NULL, as in
+    -- red_ret_ocr_felt (date_certainty=p_korrigeret->>'certainty'): the correction replaces the parsed reading of the
+    -- date, so a stale certainty must not survive it. The original stays in foer.
+    v_new_cert := p_dato->>'date_certainty';
+    IF v_new_cert IS NOT NULL AND v_new_cert<>'uncertain' THEN
+      RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+    END IF;
+  END IF;
+
+  -- Source: exactly one citing source.
+  IF cardinality(v_sources)<>1 THEN RAISE EXCEPTION 'PAASTAND_KILDE_DELT'; END IF;
+
+  -- The proposal: current version, proposed or accepted, this person, a predicate whose active rule gives this type.
+  IF v_int.id IS NULL
+     OR v_int.status NOT IN ('proposed','accepted')
+     OR jsonb_typeof(v_int.value) IS DISTINCT FROM 'string'
+     OR NOT EXISTS (SELECT 1 FROM private.interpretation_current ic WHERE ic.id=v_int.id)
+     OR NOT EXISTS (SELECT 1 FROM private.interpretation_predicate_promotable pp
+                     WHERE pp.predicate=v_int.predicate AND pp.expected_fact_type=v_f.faktatype)
+     OR NOT EXISTS (SELECT 1 FROM private.source_persona_identity i
+                     WHERE i.source_persona_id=v_int.source_persona_id AND i.decision_status='accepted'
+                       AND i.canonical_person_id=v_f.subjekt_id) THEN
+    RAISE EXCEPTION 'PAASTAND_FORSLAG_UOVERENS';
+  END IF;
+  -- One proposal corrects one assertion: no live correction (not undone, as red_paastand_historik defines it) and no
+  -- currently valid binding from any version of this proposal on another assertion. Choosing the first pairing is the
+  -- ceremony list's responsibility.
+  IF EXISTS (SELECT 1 FROM public.paastand_korrektion k JOIN private.interpretation q ON q.id=k.interpretation_id
+              WHERE q.interpretation_key=v_int.interpretation_key AND k.assertion_id<>v_a.id
+                AND NOT EXISTS (SELECT 1 FROM public.change_set rv WHERE rv.reverterer_id=k.change_set_id))
+     OR EXISTS (SELECT 1 FROM private.interpretation_promotion p JOIN private.interpretation q ON q.id=p.interpretation_id
+                 WHERE q.interpretation_key=v_int.interpretation_key AND p.target_type='assertion'
+                   AND p.target_id<>v_a.id AND private.assertion_binding_current(p.id)) THEN
+    RAISE EXCEPTION 'PAASTAND_FORSLAG_UOVERENS';
+  END IF;
+  IF v_int.source_id IS DISTINCT FROM v_sources[1] THEN RAISE EXCEPTION 'PAASTAND_KILDE_DELT'; END IF;
+
+  -- The new value is never free.
+  IF p_grund='bogen_har_ret' THEN
+    v_new := v_int.value #>> '{}';
+    IF nullif(btrim(v_new),'') IS NULL THEN RAISE EXCEPTION 'PAASTAND_FORSLAG_UOVERENS'; END IF;
+  ELSE
+    v_new := private.saml_blanktegn_v1(v_a.date_raw);
+    -- The collapsed value must equal the proposal exactly as binding validity defines equality.
+    IF NOT private.binding_value_matches('date_raw',v_int.value,NULL,v_new) THEN
+      RAISE EXCEPTION 'PAASTAND_FORSLAG_UOVERENS';
+    END IF;
+  END IF;
+  v_old := CASE v_value_kind WHEN 'text' THEN v_a.vaerdi_tekst ELSE v_a.date_raw END;
+  IF v_new IS NOT DISTINCT FROM v_old OR nullif(v_new,'') IS NULL THEN
+    RAISE EXCEPTION 'PAASTAND_VAERDI_UAENDRET';
+  END IF;
+  IF v_int.predicate='person.name' AND private.navn_forkortes(v_old,v_new) IS TRUE THEN
+    RAISE EXCEPTION 'PAASTAND_NAVN_FORKORTES';
+  END IF;
+  v_new_vaerdi := CASE v_value_kind WHEN 'text' THEN v_new ELSE v_a.vaerdi_tekst END;
+  v_new_raw := CASE v_value_kind WHEN 'text' THEN v_a.date_raw ELSE v_new END;
+
+  -- No silent loss: every currently valid binding on the target must still hold with the new value.
+  IF EXISTS (
+    SELECT 1
+      FROM private.interpretation_promotion p
+      JOIN private.interpretation q ON q.id=p.interpretation_id
+      JOIN private.interpretation_current cur
+        ON cur.interpretation_key=q.interpretation_key AND cur.id=p.interpretation_id
+      JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version
+     WHERE p.target_type='assertion' AND p.target_id=v_a.id
+       AND private.assertion_binding_current(p.id)
+       AND NOT private.binding_value_matches(r.value_kind,cur.value,v_new_vaerdi,v_new_raw)
+  ) THEN
+    RAISE EXCEPTION 'PAASTAND_BINDING_BRYDES';
+  END IF;
+
+  SELECT coalesce(pr.navn,pr.email,v_actor::text) INTO v_actor_navn FROM public.profiles pr WHERE pr.id=v_actor;
+  v_actor_navn := coalesce(v_actor_navn,'ukendt');
+  v_foer := jsonb_build_object('vaerdi_tekst',v_a.vaerdi_tekst,'date_raw',v_a.date_raw,'date_min',v_a.date_min,
+              'date_max',v_a.date_max,'date_qualifier',v_a.date_qualifier,'date_certainty',v_a.date_certainty);
+  v_cs := public.begin_change_set('red_ret_paastand',format('Paastand %s: %s',v_a.id,p_grund),'person',v_f.subjekt_id);
+  IF v_value_kind='text' THEN
+    UPDATE public.assertion SET vaerdi_tekst=v_new WHERE id=v_a.id;
+  ELSIF p_grund='bogen_har_ret' THEN
+    UPDATE public.assertion SET date_raw=v_new,date_min=v_new_min,date_max=v_new_max,date_qualifier=v_new_qual,
+           date_certainty=v_new_cert
+     WHERE id=v_a.id;
+  ELSE
+    UPDATE public.assertion SET date_raw=v_new WHERE id=v_a.id;
+  END IF;
+  SELECT jsonb_build_object('vaerdi_tekst',a.vaerdi_tekst,'date_raw',a.date_raw,'date_min',a.date_min,
+           'date_max',a.date_max,'date_qualifier',a.date_qualifier,'date_certainty',a.date_certainty)
+    INTO v_efter FROM public.assertion a WHERE a.id=v_a.id;
+  INSERT INTO public.paastand_korrektion(assertion_id,interpretation_id,grund,foer,efter,change_set_id,actor_id,actor_navn)
+    VALUES (v_a.id,v_int.id,p_grund,v_foer,v_efter,v_cs,v_actor,v_actor_navn)
+    RETURNING id INTO v_kid;
+  RETURN jsonb_build_object('assertion_id',v_a.id,'grund',p_grund,'foer',v_foer,'efter',v_efter,
+    'change_set_id',v_cs,'korrektion_id',v_kid);
+END $$;
+REVOKE ALL ON FUNCTION red_ret_paastand(bigint,jsonb,text,uuid,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION red_ret_paastand(bigint,jsonb,text,uuid,jsonb) TO authenticated;
+
+CREATE OR REPLACE FUNCTION red_ret_ocr_paastand(
+  p_assertion_id bigint,
+  p_forventet jsonb,
+  p_ny jsonb
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_actor_navn text;
+  v_a public.assertion%ROWTYPE;
+  v_f public.fact%ROWTYPE;
+  v_person bigint;
+  v_valgt bigint;
+  v_sources bigint[];
+  v_null_source boolean;
+  v_forv_sources bigint[];
+  v_forv_fact bigint;
+  v_forv_valgt bigint;
+  v_keys text[];
+  v_kind text;
+  v_new_vaerdi text;
+  v_new_raw text;
+  v_new_min date;
+  v_new_max date;
+  v_new_qual text;
+  v_new_cert text;
+  v_foer jsonb;
+  v_efter jsonb;
+  v_cs bigint;
+  v_kid bigint;
+BEGIN
+  IF v_actor IS NULL OR public.current_rolle() IS DISTINCT FROM 'redaktion' THEN
+    RAISE EXCEPTION 'PAASTAND_ROLLE_FORBUDT';
+  END IF;
+
+  -- Lock order follows red_ret_paastand: person, then assertion and fact.
+  SELECT f.subjekt_id INTO v_person
+    FROM public.assertion a JOIN public.fact f ON f.id=a.target_id
+   WHERE a.id=p_assertion_id AND a.target_type='fact' AND f.subjekt_type='person';
+  IF v_person IS NULL THEN RAISE EXCEPTION 'PAASTAND_DRIFT'; END IF;
+  PERFORM 1 FROM public.person WHERE id=v_person FOR UPDATE;
+  SELECT * INTO v_a FROM public.assertion WHERE id=p_assertion_id FOR UPDATE;
+  IF v_a.id IS NULL OR v_a.target_type IS DISTINCT FROM 'fact' THEN RAISE EXCEPTION 'PAASTAND_DRIFT'; END IF;
+  SELECT * INTO v_f FROM public.fact WHERE id=v_a.target_id FOR SHARE;
+  IF v_f.id IS NULL OR v_f.subjekt_type IS DISTINCT FROM 'person' OR v_f.subjekt_id IS DISTINCT FROM v_person THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END IF;
+
+  -- Drift: the target exactly as the editor showed it.
+  SELECT c.valgt_assertion_id INTO v_valgt FROM public.conclusion c WHERE c.target_type='fact' AND c.target_id=v_f.id;
+  v_sources := ARRAY(SELECT DISTINCT c.source_id FROM public.citation c
+                      WHERE c.assertion_id=v_a.id AND c.source_id IS NOT NULL ORDER BY 1);
+  v_null_source := EXISTS (SELECT 1 FROM public.citation c WHERE c.assertion_id=v_a.id AND c.source_id IS NULL);
+  IF p_forventet IS NULL OR jsonb_typeof(p_forventet)<>'object'
+     OR NOT (p_forventet ?& ARRAY['fact_id','faktatype','vaerdi_tekst','date_raw','valgt_assertion_id',
+                                   'citation_sources'])
+     OR jsonb_typeof(p_forventet->'citation_sources')<>'array' THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END IF;
+  BEGIN
+    v_forv_fact := (p_forventet->>'fact_id')::bigint;
+    v_forv_valgt := (p_forventet->>'valgt_assertion_id')::bigint;
+    v_forv_sources := ARRAY(SELECT DISTINCT e::bigint
+                              FROM jsonb_array_elements_text(p_forventet->'citation_sources') e ORDER BY 1);
+  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END;
+  IF v_forv_fact IS DISTINCT FROM v_f.id
+     OR (p_forventet->>'faktatype') IS DISTINCT FROM v_f.faktatype
+     OR (p_forventet->>'vaerdi_tekst') IS DISTINCT FROM v_a.vaerdi_tekst
+     OR (p_forventet->>'date_raw') IS DISTINCT FROM v_a.date_raw
+     OR v_forv_valgt IS DISTINCT FROM v_valgt
+     OR v_forv_sources IS DISTINCT FROM v_sources THEN
+    RAISE EXCEPTION 'PAASTAND_DRIFT';
+  END IF;
+
+  -- What can be corrected here: an imported source assertion with exactly one source, not the parent-family slot.
+  IF v_f.faktatype='forældrefamilie' THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
+  IF v_a.uforanderlig IS FALSE OR cardinality(v_sources)=0 THEN RAISE EXCEPTION 'PAASTAND_IKKE_KILDEPAASTAND'; END IF;
+  -- #883: the book's words with the bounds read from them (tekst_dato: vaerdi_tekst and no date_raw) are never corrected here. The new words would
+  -- keep the bounds of the old ones, also when no binding is current. The date form replaces the bounds, so an older date_raw is still corrected.
+  IF v_a.date_raw IS NULL AND EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r
+                                       WHERE r.expected_fact_type=v_f.faktatype AND r.value_kind='tekst_dato') THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
+  IF cardinality(v_sources)<>1 OR v_null_source THEN RAISE EXCEPTION 'PAASTAND_KILDE_DELT'; END IF;
+  -- The quality sheet's reach: red_person_grid's external_anchor (exactly one anchor, and it is stable) and the
+  -- assertion red_ret_ocr_felt would pick (the only chosen, settled, imported assertion of this type cited by the
+  -- anchor's source; #389: a bound editor assertion cites the source too but is never the import's). Only that exact
+  -- assertion is sent to the sheet; any other source assertion is corrected here, so an editor is never sent to a
+  -- sheet that cannot reach it.
+  IF v_f.faktatype IN ('navn','fødsel','død') AND EXISTS (
+       SELECT 1 FROM (
+         SELECT count(*) AS n,
+                count(*) FILTER (WHERE s.import_key IS NOT NULL AND pei.record_key IS NOT NULL) AS n_stabil,
+                max(pei.source_id) AS source_id
+           FROM public.person_external_id pei LEFT JOIN public.source s ON s.id=pei.source_id
+          WHERE pei.person_id=v_person) x
+        WHERE x.n=1 AND x.n_stabil=1 AND x.source_id=v_sources[1])
+     AND v_a.id=(SELECT CASE WHEN count(DISTINCT a2.id)=1 THEN min(a2.id) END
+                   FROM public.fact f2
+                   JOIN public.conclusion c2 ON c2.target_type='fact' AND c2.target_id=f2.id AND c2.status='afklaret'
+                   JOIN public.assertion a2 ON a2.id=c2.valgt_assertion_id
+                   JOIN public.citation ci2 ON ci2.assertion_id=a2.id AND ci2.source_id=v_sources[1]
+                  WHERE f2.subjekt_type='person' AND f2.subjekt_id=v_person AND f2.faktatype=v_f.faktatype
+                    AND a2.uforanderlig IS NOT FALSE) THEN
+    RAISE EXCEPTION 'PAASTAND_BRUG_KVALITETSARK';
+  END IF;
+
+  -- The new value: exactly one of the two forms, matching what the assertion holds.
+  IF p_ny IS NULL OR jsonb_typeof(p_ny)<>'object' THEN RAISE EXCEPTION 'PAASTAND_VAERDI_UGYLDIG'; END IF;
+  v_keys := ARRAY(SELECT k COLLATE "C" FROM jsonb_object_keys(p_ny) k ORDER BY 1);
+  IF v_keys=ARRAY['vaerdi_tekst'] THEN
+    v_kind := 'text';
+    IF v_a.vaerdi_tekst IS NULL OR jsonb_typeof(p_ny->'vaerdi_tekst')<>'string'
+       OR nullif(btrim(p_ny->>'vaerdi_tekst'),'') IS NULL THEN
+      RAISE EXCEPTION 'PAASTAND_VAERDI_UGYLDIG';
+    END IF;
+    v_new_vaerdi := p_ny->>'vaerdi_tekst';
+    v_new_raw := v_a.date_raw;
+    IF v_new_vaerdi=v_a.vaerdi_tekst THEN RAISE EXCEPTION 'PAASTAND_VAERDI_UAENDRET'; END IF;
+  ELSIF v_keys=ARRAY['date_certainty','date_max','date_min','date_qualifier','date_raw'] THEN
+    v_kind := 'date';
+    -- The type checks stand alone: Postgres does not guarantee OR order.
+    IF v_a.date_raw IS NULL OR jsonb_typeof(p_ny->'date_raw')<>'string'
+       OR nullif(btrim(p_ny->>'date_raw'),'') IS NULL
+       OR jsonb_typeof(p_ny->'date_min') NOT IN ('string','null')
+       OR jsonb_typeof(p_ny->'date_max') NOT IN ('string','null')
+       OR jsonb_typeof(p_ny->'date_qualifier') NOT IN ('string','null')
+       OR jsonb_typeof(p_ny->'date_certainty') NOT IN ('string','null') THEN
+      RAISE EXCEPTION 'PAASTAND_VAERDI_UGYLDIG';
+    END IF;
+    BEGIN
+      v_new_min := (p_ny->>'date_min')::date;
+      v_new_max := (p_ny->>'date_max')::date;
+    EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_text_representation THEN
+      RAISE EXCEPTION 'PAASTAND_VAERDI_UGYLDIG';
+    END;
+    v_new_qual := p_ny->>'date_qualifier';
+    v_new_cert := p_ny->>'date_certainty';
+    -- The qualifiers and certainties the web's normaliserOcrDato can produce (or none).
+    IF v_new_min>v_new_max
+       OR (v_new_qual IS NOT NULL AND v_new_qual NOT IN ('exact','before','after','between','about','floruit'))
+       OR (v_new_cert IS NOT NULL AND v_new_cert NOT IN ('certain','uncertain','ambiguous')) THEN
+      RAISE EXCEPTION 'PAASTAND_VAERDI_UGYLDIG';
+    END IF;
+    v_new_raw := p_ny->>'date_raw';
+    v_new_vaerdi := v_a.vaerdi_tekst;
+    IF v_new_raw=v_a.date_raw THEN RAISE EXCEPTION 'PAASTAND_VAERDI_UAENDRET'; END IF;
+  ELSE
+    RAISE EXCEPTION 'PAASTAND_VAERDI_UGYLDIG';
+  END IF;
+
+  -- No silent loss: every currently valid binding on the target must still hold with the new value.
+  IF EXISTS (
+    SELECT 1
+      FROM private.interpretation_promotion p
+      JOIN private.interpretation q ON q.id=p.interpretation_id
+      JOIN private.interpretation_current cur
+        ON cur.interpretation_key=q.interpretation_key AND cur.id=p.interpretation_id
+      JOIN private.interpretation_promotion_rule r ON r.rule_key=p.rule_key AND r.rule_version=p.rule_version
+     WHERE p.target_type='assertion' AND p.target_id=v_a.id
+       AND private.assertion_binding_current(p.id)
+       AND NOT private.binding_value_matches(r.value_kind,cur.value,v_new_vaerdi,v_new_raw)
+  ) THEN
+    RAISE EXCEPTION 'PAASTAND_BINDING_BRYDES';
+  END IF;
+
+  SELECT coalesce(pr.navn,pr.email,v_actor::text) INTO v_actor_navn FROM public.profiles pr WHERE pr.id=v_actor;
+  v_actor_navn := coalesce(v_actor_navn,'ukendt');
+  v_foer := jsonb_build_object('vaerdi_tekst',v_a.vaerdi_tekst,'date_raw',v_a.date_raw,'date_min',v_a.date_min,
+              'date_max',v_a.date_max,'date_qualifier',v_a.date_qualifier,'date_certainty',v_a.date_certainty);
+  v_cs := public.begin_change_set('red_ret_ocr_paastand',format('Paastand %s: ocr',v_a.id),'person',v_f.subjekt_id);
+  IF v_kind='text' THEN
+    UPDATE public.assertion SET vaerdi_tekst=v_new_vaerdi WHERE id=v_a.id;
+  ELSE
+    UPDATE public.assertion SET date_raw=v_new_raw,date_min=v_new_min,date_max=v_new_max,date_qualifier=v_new_qual,
+           date_certainty=v_new_cert
+     WHERE id=v_a.id;
+  END IF;
+  SELECT jsonb_build_object('vaerdi_tekst',a.vaerdi_tekst,'date_raw',a.date_raw,'date_min',a.date_min,
+           'date_max',a.date_max,'date_qualifier',a.date_qualifier,'date_certainty',a.date_certainty)
+    INTO v_efter FROM public.assertion a WHERE a.id=v_a.id;
+  INSERT INTO public.paastand_korrektion(assertion_id,interpretation_id,grund,foer,efter,change_set_id,actor_id,actor_navn)
+    VALUES (v_a.id,NULL,'ocr',v_foer,v_efter,v_cs,v_actor,v_actor_navn)
+    RETURNING id INTO v_kid;
+  RETURN jsonb_build_object('assertion_id',v_a.id,'grund','ocr','foer',v_foer,'efter',v_efter,
+    'change_set_id',v_cs,'korrektion_id',v_kid);
+END $$;
+REVOKE ALL ON FUNCTION red_ret_ocr_paastand(bigint,jsonb,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION red_ret_ocr_paastand(bigint,jsonb,jsonb) TO authenticated;
 
 -- Herfra låses der.
 DO $tillaeg_l2_check$ BEGIN

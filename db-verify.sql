@@ -17890,7 +17890,7 @@ BEGIN
     ('private.tillaeg_deler_ord(text,integer)','bac596ccf1d8a088ef37328bda08a232','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_udsnit(text,integer,integer)','b0850dc86efc2a18177b938609067e9a','i',false,'search_path=pg_catalog'),
     ('private.date_span_matches(jsonb,text,text)','f87567a48db9bfe4848a582fa2873fd6','i',false,'search_path=pg_catalog'),
-    ('private.binding_value_matches(text,jsonb,text,text)',CASE WHEN NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key='person-floruit-v1') THEN 'd0ac7030fb8aed2e21948b30a1ca4a92' ELSE 'edf39594e0299e2ef0efb6e67fa2771e' END,'i',false,'search_path=pg_catalog'),
+    ('private.binding_value_matches(text,jsonb,text,text)',CASE WHEN NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key='person-floruit-v1') THEN 'd0ac7030fb8aed2e21948b30a1ca4a92' ELSE 'dc219c1065e41447aea09927d861ac7b' END,'i',false,'search_path=pg_catalog'),
     ('private.family_event_binding_ok(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN '95d651133bcef236971d21227680751f' ELSE 'f12bb49704849940f0ef7a29e930511b' END,'s',false,'search_path=pg_catalog'),
     ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE '435a721710786cf13c4535976fbf7289' END,'s',false,'search_path=pg_catalog'),
     ('private.validate_interpretation_promotion_rule_predicate()',CASE WHEN NOT EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_line WHERE rule_key='person-floruit-v1') THEN '55be3e4e4fb1d8dad1db559a0f3ee869' ELSE '4cc47437253930ad72a6540acaf01e36' END,'v',true,'search_path=pg_catalog, private'),
@@ -18276,7 +18276,8 @@ DO $verify_tillaeg_l2$
 DECLARE v_r record; v_oid oid; v_regler text; v_check text;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('private.binding_value_matches(text,jsonb,text,text)','edf39594e0299e2ef0efb6e67fa2771e','i',false,'search_path=pg_catalog'),
+    ('private.tekst_dato_matches(jsonb,text,text)','b58a14631dcf72862b3319b188c51cb3','i',false,'search_path=pg_catalog'),
+    ('private.binding_value_matches(text,jsonb,text,text)','dc219c1065e41447aea09927d861ac7b','i',false,'search_path=pg_catalog'),
     ('private.validate_interpretation_promotion_rule_predicate()','4cc47437253930ad72a6540acaf01e36','v',true,'search_path=pg_catalog, private'),
     ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','3237b10d9d4082030a883dd970881675','v',false,'search_path=pg_catalog, public, private'),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)','251c3c62ee4c6c9056635edf6a2bb7db','v',true,'search_path=pg_catalog, public, private'),
@@ -18284,7 +18285,10 @@ BEGIN
     -- Opgave 2: trinnet faktum gemmer tekst_dato og et sted, og tilnavn og dekoration har flere værdier.
     ('private.tillaeg_fakta_flere()','05d908566366998c189ec3448d7c1cb8','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)','555b75ce9d837b76d62abbf8cc49268d','v',false,
-     'search_path=pg_catalog, public, private, DateStyle=ISO, YMD')
+     'search_path=pg_catalog, public, private, DateStyle=ISO, YMD'),
+    -- Opgave 4: redaktørens to rettelser afviser bogens ord med læste grænser.
+    ('public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)','b3fc3dd4ab53dc5a11ba07ac7a809c0a','v',true,'search_path=pg_catalog, public, private'),
+    ('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)','6478643c98d16df8bdb397164e03b191','v',true,'search_path=pg_catalog, public, private')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);
@@ -18297,8 +18301,12 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
-                WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner) THEN
+                WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner AND p.pronamespace='private'::regnamespace) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — andre end ejeren kan kalde %', v_r.sig;
+    END IF;
+    -- Redaktørens egne funktioner (red_*) kaldes af indloggede, aldrig af gæster.
+    IF v_r.sig LIKE 'public.%' AND (has_function_privilege('anon',v_oid,'EXECUTE') OR NOT has_function_privilege('authenticated',v_oid,'EXECUTE')) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — % har andre rettigheder end ventet', v_r.sig;
     END IF;
   END LOOP;
   SELECT pg_get_constraintdef(c.oid) INTO v_check FROM pg_constraint c
@@ -18308,7 +18316,7 @@ BEGIN
      OR strpos(v_check,$def$(expected_fact_type = ANY (ARRAY['floruit'::text, 'dåb'::text, 'begravelse'::text])) AND (value_kind = 'tekst_dato'::text)$def$)=0 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — reglernes CHECK mangler faktatyperne eller formen';
   END IF;
-  -- Redaktørens rettelse vælger felt efter viewet og har ingen form for tekst_dato.
+  -- Redaktørens rettelse vælger felt efter viewet og har ingen form for tekst_dato; funktionerne afviser den også selv.
   IF strpos(pg_get_viewdef('private.interpretation_predicate_promotable'::regclass),$def$(r.value_kind <> 'tekst_dato'::text)$def$)=0
      OR EXISTS (SELECT 1 FROM private.interpretation_predicate_promotable WHERE expected_fact_type IN ('floruit','dåb','begravelse')) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — viewet over redaktørens former har tekst_dato med';
@@ -18324,7 +18332,7 @@ BEGIN
      'person-floruit-v1|1|person.floruit|property|assertion|floruit|tekst_dato|t|f|f|active|text_assertion' THEN
     RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l2 — reglerne for floruit, dåb, begravelse og dekoration mangler eller er andre';
   END IF;
-  RAISE NOTICE 'OK: tillaeg-l2 — tekst_dato, reglerne for floruit, dåb, begravelse og dekoration og trinnet faktum';
+  RAISE NOTICE 'OK: tillaeg-l2 — tekst_dato, reglerne for floruit, dåb, begravelse og dekoration, trinnet faktum og redaktørens rettelser';
 END
 $verify_tillaeg_l2$;
 -- END-VERIFY tillaeg-l2

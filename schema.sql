@@ -16005,6 +16005,11 @@ BEGIN
       v_a.id USING ERRCODE='22023';
   END IF;
 
+  -- #883: a type whose rule is tekst_dato (the book's words with the bounds read from them) is never corrected from a proposal: the new words would keep
+  -- the bounds of the old ones. The view below leaves the form out too, but shows the predicate's value kind, so the refusal must not rest on it.
+  IF EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r WHERE r.expected_fact_type=v_f.faktatype AND r.value_kind='tekst_dato') THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
   -- Fact type: only types with an active assertion rule; the rule table gives the value kind.
   SELECT count(DISTINCT pp.value_kind),min(pp.value_kind) INTO v_n_kinds,v_value_kind
     FROM private.interpretation_predicate_promotable pp WHERE pp.expected_fact_type=v_f.faktatype;
@@ -16146,8 +16151,8 @@ GRANT EXECUTE ON FUNCTION red_ret_paastand(bigint,jsonb,text,uuid,jsonb) TO auth
 -- citation_sources er de distinkte ikke-NULL kilder); enhver afvigelse giver PAASTAND_DRIFT. p_ny er enten
 -- {vaerdi_tekst} eller {date_raw, date_min, date_max, date_qualifier, date_certainty}, præcis de nøgler; datoformen
 -- erstatter hele den fortolkede læsning, så en gammel date_certainty ikke overlever (som red_ret_ocr_felt). Påstanden
--- skal være importeret (uforanderlig ikke falsk) og citeret af præcis én kilde; forældrefamilie rettes ikke her; en
--- gyldig binding, som den nye værdi ville gøre ugyldig, afviser rettelsen; navn/fødsel/død hos en person, som
+-- skal være importeret (uforanderlig ikke falsk) og citeret af præcis én kilde; forældrefamilie rettes ikke her, og
+-- heller ikke bogens ord med læste grænser (reglen tekst_dato, #883); en gyldig binding, som den nye værdi ville gøre ugyldig, afviser rettelsen; navn/fødsel/død hos en person, som
 -- kvalitetsarket dækker (ét stabilt anker i påstandens kilde), henvises dertil, så samme rettelse ikke får to
 -- journaler. Journal: paastand_korrektion med grund 'ocr' og uden fortolkning. Visningscachen følger af
 -- trg_assertion_regen; rettelsen fortrydes med red_fortryd_change_set.
@@ -16230,6 +16235,12 @@ BEGIN
   -- What can be corrected here: an imported source assertion with exactly one source, not the parent-family slot.
   IF v_f.faktatype='forældrefamilie' THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
   IF v_a.uforanderlig IS FALSE OR cardinality(v_sources)=0 THEN RAISE EXCEPTION 'PAASTAND_IKKE_KILDEPAASTAND'; END IF;
+  -- #883: the book's words with the bounds read from them (tekst_dato: vaerdi_tekst and no date_raw) are never corrected here. The new words would
+  -- keep the bounds of the old ones, also when no binding is current. The date form replaces the bounds, so an older date_raw is still corrected.
+  IF v_a.date_raw IS NULL AND EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r
+                                       WHERE r.expected_fact_type=v_f.faktatype AND r.value_kind='tekst_dato') THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
   IF cardinality(v_sources)<>1 OR v_null_source THEN RAISE EXCEPTION 'PAASTAND_KILDE_DELT'; END IF;
   -- The quality sheet's reach: red_person_grid's external_anchor (exactly one anchor, and it is stable) and the
   -- assertion red_ret_ocr_felt would pick (the only chosen, settled, imported assertion of this type cited by the
@@ -27891,6 +27902,18 @@ BEGIN
 END $date_span_matches$;
 REVOKE ALL ON FUNCTION private.date_span_matches(jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Passer påstanden til bogens ord, når de er gemt som tekst med læste grænser (tekst_dato)? Ordene sammenlignes som ved text, men der skal være ord
+-- (NULL og tomt er ens efter IS NOT DISTINCT FROM), og datofeltet er tomt. Grænserne indgår ikke. Svarer aldrig NULL. En funktion for sig af samme
+-- grund som date_span_matches.
+CREATE OR REPLACE FUNCTION private.tekst_dato_matches(p_interpretation_value jsonb, p_vaerdi_tekst text, p_date_raw text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tekst_dato_matches$
+BEGIN
+  IF p_date_raw IS NOT NULL OR jsonb_typeof(p_interpretation_value) IS DISTINCT FROM 'string'
+     OR private.tillaeg_har_ordtegn(p_vaerdi_tekst) IS NOT TRUE THEN RETURN false; END IF;
+  RETURN lower(btrim(normalize(p_interpretation_value #>> '{}',NFC))) IS NOT DISTINCT FROM lower(btrim(normalize(p_vaerdi_tekst,NFC)));
+END $tekst_dato_matches$;
+REVOKE ALL ON FUNCTION private.tekst_dato_matches(jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
 -- ===================================================================================
 -- 5c-2/B11 (spec 2026-10-29-5c2-b11-laeserflade-design.md §4.1): fakta med kilde for læseren.
 -- assertion_binding_current genkontrollerer en assertion-bindings målinvarianter ved læsning (en assertion-binding
@@ -27899,7 +27922,8 @@ REVOKE ALL ON FUNCTION private.date_span_matches(jsonb,text,text) FROM PUBLIC,an
 -- Validatoren ændres ikke; test-person-facts.sql låser, at de to er enige.
 -- Trin 6c-2a (vej B): værdisammenligningen står ét sted, binding_value_matches, som både enkeltopslaget her og
 -- public_person_facts' set-baserede tjek bruger, så de ikke kan glide fra hinanden.
--- Én gren pr. value_kind. #883: date_span er en vielses eller skilsmisses dato (date_span_matches ovenfor).
+-- Én gren pr. value_kind. #883: date_span er en vielses eller skilsmisses dato (date_span_matches ovenfor), og tekst_dato er bogens ord med læste
+-- grænser (tekst_dato_matches ovenfor).
 -- ===================================================================================
 CREATE OR REPLACE FUNCTION private.binding_value_matches(p_value_kind text, p_interpretation_value jsonb,
   p_vaerdi_tekst text, p_date_raw text)
@@ -27910,12 +27934,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catal
            WHEN 'date_raw' THEN lower(btrim(normalize(p_interpretation_value #>> '{}',NFC)))
                             IS NOT DISTINCT FROM lower(btrim(normalize(p_date_raw,NFC)))
            WHEN 'date_span' THEN private.date_span_matches(p_interpretation_value,p_vaerdi_tekst,p_date_raw)
-           -- #883: bogens ord som ved text, men der skal være ord (NULL og tomt er ens efter IS NOT DISTINCT FROM), og datofeltet er tomt.
-           WHEN 'tekst_dato' THEN p_date_raw IS NULL
-                                  AND jsonb_typeof(p_interpretation_value) IS NOT DISTINCT FROM 'string'
-                                  AND private.tillaeg_har_ordtegn(p_vaerdi_tekst)
-                                  AND lower(btrim(normalize(p_interpretation_value #>> '{}',NFC)))
-                                      IS NOT DISTINCT FROM lower(btrim(normalize(p_vaerdi_tekst,NFC)))
+           WHEN 'tekst_dato' THEN private.tekst_dato_matches(p_interpretation_value,p_vaerdi_tekst,p_date_raw)
            ELSE false
          END
 $$;

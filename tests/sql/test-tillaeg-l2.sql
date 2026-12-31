@@ -7,7 +7,7 @@
 --   l2_validator  validatoren for hver af de fire regler, med ét brud ad gangen
 --   l2_redaktoer  redaktørens batchvej afviser tekst_dato, og de øvrige regler går igennem som før
 --   l2_laesere    enkeltopslaget og public_person_facts er enige, før og efter ét brud ad gangen
---   l2_rettelse   redaktørens rettelse af en kildepåstand åbnes ikke for de tre faktatyper
+--   l2_rettelse   bogens påstand af formen rettes ikke, hverken efter et forslag eller som læsefejl; alt andet kan rettes som før
 -- Alle navne og steder er opdigtede. Én transaktion, der rulles tilbage.
 \set ON_ERROR_STOP on
 \set QUIET on
@@ -257,9 +257,9 @@ BEGIN
   PERFORM pg_temp.tl2_tjek('preview beholder en tidligere grund',s='EVIDENCE_PROMOTION_VALUE_MISMATCH',s);
   -- Skriveren kalder validatoren og skal stadig få ja.
   PERFORM pg_temp.tl2_tjek('validatoren siger ja til skriveren',pg_temp.tl2_svar(f->'items')='eligible');
-  -- En samling med én tekst_dato skriver ingenting.
+  -- En samling med én tekst_dato skriver ingenting. Reglens bulk_eligible er falsk, og den grund kommer først.
   s:=pg_temp.tl2_promote((d->'items')||(f->'items'),a);
-  PERFORM pg_temp.tl2_tjek('en blandet samling afvises',s<>'bundet' AND n=(SELECT count(*) FROM private.interpretation_promotion),s);
+  PERFORM pg_temp.tl2_tjek('en blandet samling afvises',s='EVIDENCE_PROMOTION_BULK_NOT_ELIGIBLE' AND n=(SELECT count(*) FROM private.interpretation_promotion),s);
   -- De øvrige: previewet er validatorens svar, felt for felt, og de bindes.
   FOR r IN SELECT x.navn,x.j FROM tl2_data x WHERE x.navn IN ('dekoration','erhverv') ORDER BY x.navn LOOP
     v:=pg_temp.tl2_preview(r.j->'items',a)->'items';
@@ -317,20 +317,107 @@ END $laesere$;
 \echo 'OK l2_laesere'
 
 -- ===== l2_rettelse =====
--- Et ubundet faktum af hver af de tre typer: redaktørens rettelse har ingen form for tekst_dato og må ikke skrive bogens ord i datofeltet.
+-- En rettelse af ordene ville lade de læste grænser stå og beskrive andre ord. Derfor afvises bogens påstand af formen udtrykkeligt i begge funktioner,
+-- også når forslaget har fået en ny version, og bindingen ikke længere gælder.
+CREATE FUNCTION pg_temp.tl2_forventet(p_a bigint) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('fact_id',f.id,'faktatype',f.faktatype,'vaerdi_tekst',a.vaerdi_tekst,'date_raw',a.date_raw,'valgt_assertion_id',c.valgt_assertion_id,
+      'citation_sources',(SELECT coalesce(jsonb_agg(DISTINCT x.source_id) FILTER (WHERE x.source_id IS NOT NULL),'[]') FROM public.citation x WHERE x.assertion_id=a.id))
+    FROM public.assertion a JOIN public.fact f ON f.id=a.target_id LEFT JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id WHERE a.id=p_a
+$$;
+-- Hele kaldet som redaktør. Forslaget er altid det gældende.
+CREATE FUNCTION pg_temp.tl2_ret(p_vej text,p_d jsonb,p_ny jsonb DEFAULT NULL) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE a bigint:=(p_d->>'assertion')::bigint; v_forv jsonb:=pg_temp.tl2_forventet(a); v_int uuid;
+BEGIN
+  SELECT c.id INTO v_int FROM private.interpretation i JOIN private.interpretation_current c USING (interpretation_key) WHERE i.id=(p_d->>'interpretation')::uuid;
+  PERFORM set_config('session_replication_role','origin',true);
+  SET LOCAL ROLE authenticated;
+  IF p_vej='forslag' THEN PERFORM public.red_ret_paastand(a,v_forv,'bogen_har_ret',v_int,coalesce(p_ny,'{"date_min":null,"date_max":null,"date_qualifier":null}'));
+  ELSIF p_vej='tekst' THEN PERFORM public.red_ret_paastand(a,v_forv,'bogen_har_ret',v_int);
+  ELSE PERFORM public.red_ret_ocr_paastand(a,v_forv,p_ny); END IF;
+  RESET ROLE;
+  RETURN (SELECT concat_ws('|',x.vaerdi_tekst,x.date_raw,x.date_min,x.date_max) FROM public.assertion x WHERE x.id=a);
+END $$;
+-- Forslaget får en ny version med andre ord. Bindingen bliver stående på den gamle og gælder ikke længere.
+CREATE FUNCTION pg_temp.tl2_ny_version(p_d jsonb) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE i private.interpretation%ROWTYPE;
+BEGIN
+  SELECT * INTO STRICT i FROM private.interpretation WHERE id=(p_d->>'interpretation')::uuid;
+  i.supersedes_id:=i.id; i.id:=gen_random_uuid(); i.version:=i.version+1; i.value:=to_jsonb(replace(replace(replace(i.value#>>'{}','1612','1712'),'1601','1701'),'1670','1770'));
+  INSERT INTO private.interpretation SELECT i.*;
+  IF private.assertion_binding_current((p_d->>'promotion')::uuid) IS NOT FALSE THEN RAISE EXCEPTION 'bindingen gælder stadig'; END IF;
+  RETURN 'ny';
+END $$;
+-- Viewet over de regler, der kan rettes efter, uden sit filter: afvisningen må ikke hvile på det alene.
+CREATE FUNCTION pg_temp.tl2_uden_filter() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE d text:=pg_get_viewdef('private.interpretation_predicate_promotable'::regclass); n text:=replace(d,'r.value_kind <> ''tekst_dato''::text','true');
+BEGIN
+  IF n=d THEN RAISE EXCEPTION 'viewets filter findes ikke'; END IF;
+  EXECUTE 'CREATE OR REPLACE VIEW private.interpretation_predicate_promotable WITH (security_invoker=true) AS '||n;
+  RETURN 'uden filter';
+END $$;
 DO $rettelse$
-DECLARE r record; v text; a uuid:=(SELECT (x.j->>'actor')::uuid FROM tl2_data x WHERE x.navn='faelles');
-  p bigint:=(SELECT (x.j->>'person')::bigint FROM tl2_data x WHERE x.navn='faelles');
+DECLARE r record; t record; d jsonb; v text; w text; x jsonb; a uuid:=(SELECT (z.j->>'actor')::uuid FROM tl2_data z WHERE z.navn='faelles');
+  p bigint:=(SELECT (z.j->>'person')::bigint FROM tl2_data z WHERE z.navn='faelles'); s bigint:=(SELECT (z.j->>'source')::bigint FROM tl2_data z WHERE z.navn='faelles');
+  c_nej constant text:='fejl: PAASTAND_FAKTATYPE_UGYLDIG'; v_gl bigint; v_egen bigint; v_fact bigint;
 BEGIN
   PERFORM set_config('request.jwt.claim.sub',a::text,true);
-  FOR r IN SELECT x.navn,x.j FROM tl2_data x WHERE x.navn IN ('floruit','dåb','begravelse') ORDER BY x.navn LOOP
-    v:=pg_temp.tl2_efter(format('DELETE FROM private.interpretation_promotion WHERE id=%L',r.j->>'promotion'),
-      format($q$SELECT public.red_ret_paastand(%1$s,jsonb_build_object('fact_id',%2$s,'faktatype',%3$L,'vaerdi_tekst',s.vaerdi_tekst,'date_raw',s.date_raw,
-          'valgt_assertion_id',%1$s,'citation_sources',(SELECT jsonb_agg(c.source_id) FROM public.citation c WHERE c.assertion_id=%1$s)),
-          'bogen_har_ret',%4$L,'{"date_min":null,"date_max":null,"date_qualifier":null}')::text FROM public.assertion s WHERE s.id=%1$s$q$,
-        r.j->>'assertion',r.j->>'fact',r.j->>'faktatype',r.j->>'interpretation'),true);
-    PERFORM pg_temp.tl2_tjek('rettelsen er lukket for tekst med dato',v='fejl: PAASTAND_FAKTATYPE_UGYLDIG',r.navn||': '||v);
+  PERFORM set_config('app.change_set_id','',true);
+  FOR r IN SELECT z.navn,z.j FROM tl2_data z WHERE z.navn IN ('floruit','dåb','begravelse') ORDER BY z.navn LOOP
+    PERFORM pg_temp.tl2_tjek('bindingen gælder før prøven',private.assertion_binding_current((r.j->>'promotion')::uuid),r.navn);
+    x:=jsonb_build_object('vaerdi_tekst',(SELECT replace(z.vaerdi_tekst,'16','17') FROM public.assertion z WHERE z.id=(r.j->>'assertion')::bigint));
+    FOR t IN SELECT * FROM (VALUES
+      ('gældende binding','SELECT 1'),
+      ('ny version af forslaget',format('SELECT pg_temp.tl2_ny_version(%L)',r.j)),
+      ('ingen binding',format('DELETE FROM private.interpretation_promotion WHERE id=%L',r.j->>'promotion')),
+      ('gældende binding, viewet uden filter','SELECT pg_temp.tl2_uden_filter()'),
+      ('ny version, viewet uden filter',format('SELECT pg_temp.tl2_uden_filter(),pg_temp.tl2_ny_version(%L)',r.j))) q(navn,sql) LOOP
+      v:=pg_temp.tl2_efter(t.sql,format('SELECT pg_temp.tl2_ret(''forslag'',%L)',r.j),true);
+      PERFORM pg_temp.tl2_tjek('rettelse efter forslaget afvises: '||t.navn,v=c_nej,r.navn||': '||v);
+      v:=pg_temp.tl2_efter(t.sql,format('SELECT pg_temp.tl2_ret(''ocr'',%L,%L)',r.j,x),true);
+      PERFORM pg_temp.tl2_tjek('rettelse som læsefejl afvises: '||t.navn,v=c_nej,r.navn||': '||v);
+    END LOOP;
+
+    -- Ældre udgaver har de samme typer med datoen i date_raw. Den form skifter grænserne sammen med ordene og kan rettes som læsefejl som hidtil.
+    v:=pg_temp.tl2_efter(format('UPDATE public.assertion SET vaerdi_tekst=NULL,date_raw=''3. maj 1601'',date_min=''1601-05-03'',date_max=''1601-05-03'' WHERE id=%s',r.j->>'assertion'),
+      format('SELECT pg_temp.tl2_ret(''ocr'',%L,''{"date_raw":"3. maj 1607","date_min":"1607-05-03","date_max":"1607-05-03","date_qualifier":"exact","date_certainty":null}'')',r.j),true);
+    PERFORM pg_temp.tl2_tjek('en ældre påstand med datotekst rettes som læsefejl',v='3. maj 1607|1607-05-03|1607-05-03',r.navn||': '||v);
+
+    -- Redaktørens egne påstande på de samme typer: et nyt faktum, en ny påstand ved siden af bogens og en rettelse af begge.
+    x:=public.red_opret_fakta('person',p,r.j->>'faktatype',NULL,date '1605-01-01',date '1605-12-31',NULL,'1605','redaktørens note');
+    PERFORM set_config('app.change_set_id','',true);
+    v_egen:=(x->>'assertion_id')::bigint;
+    x:=public.red_edit_oplysning(v_egen,NULL,'ca. 1606',p_date_min=>date '1605-01-01',p_date_max=>date '1607-12-31',p_date_qualifier=>'about',p_erstat_egen=>true);
+    PERFORM set_config('app.change_set_id','',true);
+    SELECT concat_ws('|',z.date_raw,z.date_min,z.date_max,z.date_qualifier,z.uforanderlig,z.id=c.valgt_assertion_id) INTO v
+      FROM public.assertion z JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=z.target_id WHERE z.id=(x->>'ny_assertion_id')::bigint;
+    PERFORM pg_temp.tl2_tjek('redaktørens eget faktum oprettes og rettes',v='ca. 1606|1605-01-01|1607-12-31|about|f|t' AND (x->>'erstattet')::boolean
+      AND NOT EXISTS (SELECT 1 FROM public.assertion WHERE id=v_egen),r.navn||': '||coalesce(v,'NULL')||' '||x::text);
+    v_fact:=(r.j->>'fact')::bigint;
+    x:=public.red_tilfoej_oplysning(v_fact,'redaktørens egne ord',date '1615-01-01',date '1615-12-31',NULL,NULL,'redaktørens note');
+    PERFORM set_config('app.change_set_id','',true);
+    v_egen:=(x->>'assertion_id')::bigint;
+    v:=pg_temp.tl2_efter('SELECT 1',format('SELECT pg_temp.tl2_ret(''ocr'',''{"assertion":%s}'',''{"vaerdi_tekst":"andet"}'')',v_egen));
+    PERFORM pg_temp.tl2_tjek('redaktørens påstand er ikke bogens',v LIKE 'fejl: PAASTAND_IKKE_KILDEPAASTAND%',r.navn||': '||v);
+    x:=public.red_edit_oplysning(v_egen,'redaktørens bedre ord');
+    PERFORM set_config('app.change_set_id','',true);
+    SELECT concat_ws('|',z.vaerdi_tekst,z.date_min,z.date_max,z.uforanderlig) INTO v FROM public.assertion z WHERE z.id=(x->>'ny_assertion_id')::bigint;
+    PERFORM pg_temp.tl2_tjek('redaktørens påstand på bogens faktum rettes',v='redaktørens bedre ord|1615-01-01|1615-12-31|f',r.navn||': '||coalesce(v,'NULL'));
+    x:=public.red_edit_oplysning((r.j->>'assertion')::bigint,'bogens ord, som redaktøren læser dem');
+    PERFORM set_config('app.change_set_id','',true);
+    SELECT concat_ws('|',c.valgt_assertion_id=(x->>'ny_assertion_id')::bigint,z.vaerdi_tekst=(SELECT i.value#>>'{}' FROM private.interpretation i WHERE i.id=(r.j->>'interpretation')::uuid),
+        z.uforanderlig,private.assertion_binding_current((r.j->>'promotion')::uuid)) INTO v
+      FROM public.assertion z JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=z.target_id WHERE z.id=(r.j->>'assertion')::bigint;
+    PERFORM pg_temp.tl2_tjek('redaktørens rettelse lægger en ny påstand, og bogens står uændret og bundet',v='t|t|t|t',r.navn||': '||coalesce(v,'NULL'));
   END LOOP;
+
+  -- De øvrige former rettes som hidtil: en dekoration efter forslaget og som læsefejl.
+  d:=(SELECT z.j FROM tl2_data z WHERE z.navn='dekoration');
+  v:=pg_temp.tl2_efter(format('DELETE FROM private.interpretation_promotion WHERE id=%L',d->>'promotion'),
+    format('SELECT pg_temp.tl2_ret(''ocr'',%L,''{"vaerdi_tekst":"Ridder af den opdigtede Krone"}'')',d),true);
+  PERFORM pg_temp.tl2_tjek('en dekoration rettes som læsefejl',v='Ridder af den opdigtede Krone',v);
+  v:=pg_temp.tl2_efter(format('UPDATE public.assertion SET vaerdi_tekst=''Ridder af den opdigtede Stjærne'' WHERE id=%s',d->>'assertion'),
+    format('SELECT pg_temp.tl2_ret(''tekst'',%L)',d),true);
+  PERFORM pg_temp.tl2_tjek('en dekoration rettes efter forslaget',v='Ridder af den opdigtede Stjerne',v);
   PERFORM set_config('request.jwt.claim.sub','',true);
   INSERT INTO tl2_ok VALUES ('l2_rettelse');
 END $rettelse$;

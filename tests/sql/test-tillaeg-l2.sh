@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Blokken tillaeg-l2 (#883, skriveren til øvrige oplysninger, opgave 1). Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
 #   bash tests/sql/test-tillaeg-l2.sh <databasenavn>
-# 1) Verify-enheden og tests/sql/test-tillaeg-l2.sql er grønne på en frisk base. 2) Prøven er rød, når validatorens gren eller viewets filter fjernes.
+# 1) Verify-enheden og tests/sql/test-tillaeg-l2.sql er grønne på en frisk base. 2) Prøven er rød, når validatorens gren, viewets filter
+#    eller en af rettelsernes afvisninger fjernes.
 # 3) Hele db-migrations.sql kører to gange oven på den friske base, hvor de nye regler findes, og giver den samme base igen.
 # 4) Trinnet faktum: gruppen l2 i tests/sql/test-tillaeg-kerne.sql (import-kontrol/tillaeg-l2-skriver.sql) på sin egen base, <databasenavn>_s.
 # Baserne bevares til inspektion. Opgraderingen fra prods SQL prøves i tests/sql/test-tillaeg-l2-upgrade.sh.
@@ -47,7 +48,19 @@ muter view "viewets filter" \
    BEGIN n:=replace(d,'r.value_kind <> ''tekst_dato''::text','true'); IF n=d THEN RAISE EXCEPTION 'filteret findes ikke'; END IF;
      EXECUTE 'CREATE OR REPLACE VIEW private.interpretation_predicate_promotable WITH (security_invoker=true) AS '||n; END \$m\$" \
   "viewet har dekoration og ingen af de tre"
-echo "OK 2 prøven og verify-enheden er røde, når validatorens gren eller viewets filter fjernes"
+muter forslag "afvisningen i red_ret_paastand" \
+  "DO \$m\$ DECLARE d text:=pg_get_functiondef('public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)'::regprocedure); n text;
+   BEGIN n:=replace(d,'r.value_kind=''tekst_dato''','false'); IF n=d THEN RAISE EXCEPTION 'afvisningen findes ikke'; END IF; EXECUTE n; END \$m\$" \
+  "rettelse efter forslaget afvises: gældende binding, viewet uden filter"
+muter ocr "afvisningen i red_ret_ocr_paastand" \
+  "DO \$m\$ DECLARE d text:=pg_get_functiondef('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)'::regprocedure); n text;
+   BEGIN n:=replace(d,'r.value_kind=''tekst_dato''','false'); IF n=d THEN RAISE EXCEPTION 'afvisningen findes ikke'; END IF; EXECUTE n; END \$m\$" \
+  "rettelse som læsefejl afvises: gældende binding"
+muter ocrtype "undtagelsen for ældre datotekster" \
+  "DO \$m\$ DECLARE d text:=pg_get_functiondef('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)'::regprocedure); n text;
+   BEGIN n:=replace(d,'v_a.date_raw IS NULL AND EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current','EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current'); IF n=d THEN RAISE EXCEPTION 'afvisningen findes ikke'; END IF; EXECUTE n; END \$m\$" \
+  "en ældre påstand med datotekst rettes som læsefejl"
+echo "OK 2 prøven og verify-enheden er røde, når validatorens gren, viewets filter eller en af rettelsernes afvisninger fjernes"
 
 # 3) Ældre blokke genskaber ældre kroppe undervejs; den sidste blok skal stille dem tilbage, og ingen af de ældre må støde på de nye regelrækker.
 katalog() {
