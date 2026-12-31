@@ -70,7 +70,7 @@ import { PersonPurgeUdbakke } from './components/PersonPurgeUdbakke';
 import { withUrl, fetchMediaFakta, type MediaFakta } from './data/media';
 import { supabase } from './supabase';
 import { buildBrowse } from './data/browse';
-import { HENTES_SOM_LISTE, familieRaekker, filtrer, hentRaekker, personRaekker, postRaekker, bogPladser } from './data/redaktionLister';
+import { HENTES_SOM_LISTE, familieRaekker, filtrer, hentRaekker, personRaekker, postRaekker, bogPladser, soegRaekker } from './data/redaktionLister';
 import { kanoniskeLinjerPrPerson } from './data/lineage';
 import { initials } from './data/format';
 import { NarrativRenderer } from './components/NarrativRenderer';
@@ -1542,10 +1542,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     fetchedRef.current.delete('majorat');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skriveRevision, aendringsRevision]);
-  // Personer og familier vises både i deres liste og i søgningen.
-  const personliste = useMemo(() => (entity === 'person' || entity === 'soeg'
-    ? personRaekker(persons, kunListe ? bogPladser(sources, model?.bogNrBy, linjenavne) : undefined, mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]) : []),
-  [entity, persons, kunListe, sources, model, linjenavne, mangler]);
+  // Personer og familier vises både i deres liste og i søgningen; personerne også i vælgeren (barn, partner, samme person).
+  const personliste = useMemo(() => (entity === 'person' || entity === 'soeg' || picker
+    ? personRaekker(persons, bogPladser(sources, model?.bogNrBy, linjenavne), mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]) : []),
+  [entity, picker, persons, sources, model, linjenavne, mangler]);
   const familieliste = useMemo(() => {
     if (!Array.isArray(familieArk) || (entity !== 'family' && entity !== 'soeg')) return [];
     const navne = new Map(persons.map((p) => [p.id, p.navn]));
@@ -3944,9 +3944,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (!picker) return null;
     const isPerson = picker.kind === 'barn' || picker.kind === 'partner' || picker.kind === 'unionPartner' || picker.kind === 'sammeSom';
     const q = pickQuery.trim().toLowerCase();
-    const items: { id: string; label: string; sub: string }[] = isPerson
-      ? persons.filter((p) => (entity !== 'person' || p.id !== recordId) && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
-      : (recCache.estate ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
+    // Personer søges som i personlisten og vises med udgave og nummer: samme person kan stå i flere udgaver (R40-01).
+    const fundne: { id: string; label: string; sub: string; sted?: string }[] = isPerson
+      ? soegRaekker(personliste, pickQuery, 'person').filter((r) => entity !== 'person' || r.id !== recordId)
+        .map((r) => ({ id: r.id, label: r.navn, sub: r.noegle, sted: r.sted }))
+      : (recCache.estate ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
+    const items = fundne.slice(0, 40);
     const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : 'Vælg gods — kilden udfyldes på godsets side';
     const onPick = (id: string) => {
       const sid = recordId!;
@@ -4005,9 +4008,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600, lineHeight: 1.05, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.label}</div>
                   <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{it.sub}</div>
+                  {it.sted && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{it.sted}</div>}
                 </div>
               </div>
             ))}
+            {fundne.length > items.length && <div style={{ padding: '10px', fontSize: 13, color: T.inkMuted }}>Viser {items.length} af {fundne.length}. Skriv mere for at finde resten.</div>}
             {!items.length && <div style={{ padding: '18px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>Ingen træffere.</div>}
           </div>
         </div>
