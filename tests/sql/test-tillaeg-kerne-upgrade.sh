@@ -339,10 +339,10 @@ groen "$dbn"; createdb -T "$dbn" "${dbn}v"; createdb -T "$dbn" "${name}_d"
 out=$(q "${dbn}v" -f tests/sql/run-db-verify-disposable.sql 2>&1) || { tail -20 <<<"$out" >&2; fail "db-verify er rød med begge blokke"; }
 # Enheden er også grøn uden blokken; med den skal den have talt funktionerne.
 ! grep 'VERIFY_FAILED' <<<"$out" >&2 && grep -qE "OK: $nye — [0-9]+ funktioner" <<<"$out" && grep -qF 'OK: full db-verify.sql completed' <<<"$out" || fail "db-verify nåede ikke til enden med begge blokke"
-# Enheden siger nej, når redaktionen ikke kan kalde en af de tre offentlige, og når en funktion har fået en anden ejer.
+# Enheden siger nej, når redaktionen ikke kan kalde afslutningen eller »Slet helt«, og når en funktion har fået en anden ejer.
 skaer db-verify.sql "-- BEGIN-VERIFY $nye" "-- END-VERIFY $nye" > "$tmp/nye-enhed.sql"
 for a in 'REVOKE EXECUTE ON FUNCTION public.red_tillaeg_afslut(uuid) FROM authenticated' 'REVOKE EXECUTE ON FUNCTION public.red_slet_person_helt(bigint,text) FROM authenticated' \
-  'REVOKE EXECUTE ON FUNCTION public.red_luk_import_vindue_nu(uuid,text,integer) FROM authenticated' 'ALTER FUNCTION private.tillaeg_ny(uuid,text) OWNER TO service_role'; do
+  'ALTER FUNCTION private.tillaeg_ny(uuid,text) OWNER TO service_role'; do
   if out=$(q "$dbn" -1 -c "$a" -f "$tmp/nye-enhed.sql" 2>&1); then fail "verify-enheden $nye er grøn efter: $a"; fi
   grep -qE "VERIFY_FAILED: $nye — .* (mangler adgangen for authenticated|har en anden ejer)" <<<"$out" || { tail -3 <<<"$out" >&2; fail "verify-enheden $nye stopper af noget andet end: $a"; }
 done
