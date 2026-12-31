@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-31 — Den godkendte liste over titler, dåb, begravelser og vielser kan pakkes til import (#883)
+
+Et nyt lokalt værktøj laver den godkendte liste om til det, importen læser. Det stopper og spørger, før en titel skifter det, siden viser, før en person får samme ord to gange, og når en dato
+ikke dækker bogens ord. Intet er skrevet i databasen.
+
 ## 2026-12-31 — Databasen forberedes til flere slags oplysninger fra en præsensliste (#883)
 
 Et tillæg skal kunne føre leveår, dåb, begravelse og dekorationer ind. Databasen har fået reglerne for de fire. For de tre første gemmes bogens ord og de læste år hver for sig,
