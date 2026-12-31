@@ -4,6 +4,7 @@
 // pickPreferredBio vælger én pr. subjekt. NarrativRenderer (Slice C1) giver ##-overskrifter/
 // linjeskift/indlejrede billeder i selve prosaen, ikke kun rå tekst. 6e: hvert afsnit nævner sin udgave (»§ Kilde:
 // DAA 2018-20«), så linjeafsnit fra forskellige udgaver ikke står umærkede side om side (som web's AboutView).
+import { skrivesOgsaa } from '@daa/core';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -22,6 +23,7 @@ export default function AboutScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const slaegt = useStore((s) => findSlaegt(slug, s.slaegter));
   const slaegtId = useStore((s) => slaegtsId(s.model, s.slaegter, slug));
+  const ogsaa = useStore((s) => skrivesOgsaa(slaegtId === null ? undefined : s.model?.navneformer?.[slaegtId]));
   const klar = useStore((s) => s.status === 'ready');
   const [sections, setSections] = useState<AboutSection[] | null>(null);
   // En fejlet hentning er ikke »ingen indledning« (#820, R38-12).
@@ -53,6 +55,7 @@ export default function AboutScreen() {
       <LoadGate>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 22, paddingBottom: 40 }}>
           <Serif size={34} style={{ lineHeight: 35 }}>Slægten {slaegt?.navn}</Serif>
+          {ogsaa ? <Body size={15} color={Colors.inkMuted} style={{ marginTop: 6 }}>{ogsaa}</Body> : null}
           <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 8, letterSpacing: 10 * 0.1, textTransform: 'uppercase' }}>
             Indledning til stamtavlen · Danmarks Adels Aarbog
           </Mono>

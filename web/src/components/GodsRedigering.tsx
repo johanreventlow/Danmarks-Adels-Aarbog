@@ -154,7 +154,7 @@ function NavnOgArt({ gods, foraeldet, run, onAendret }: { gods: Gods; foraeldet:
 const artAendret = <div style={{ ...hjaelp, marginTop: 0, marginBottom: 8, color: T.danger }}>Godsets art er ændret, så dette kan ikke længere gemmes. Teksten bliver stående, til du rydder felterne eller forlader siden.</div>;
 
 // En tilføj-formular (hører under, ny ejer): udkast, registrering som ugemt, lås under gem, og rydning efter et bekræftet LIVE-gem.
-function useFormular<V extends Record<string, string>>(noegle: string, navn: string, tom: V, tekster: (v: V) => string[]) {
+export function useFormular<V extends Record<string, string>>(noegle: string, navn: string, tom: V, tekster: (v: V) => string[]) {
   const [start, setStart] = useState(tom);
   const [v, setV] = useState(tom);
   const [gemmer, setGemmer] = useState(false);

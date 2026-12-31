@@ -101,5 +101,6 @@ test('loadModel beder om præcis de kolonner og filtre, kredsens facitfil er lav
   const uden = kald.filter((k) => !feltFor(k)).map(({ tabel, filtre }) => ({ tabel, filtre })).sort((a, b) => a.tabel.localeCompare(b.tabel));
   expect(uden).toEqual([
     { tabel: 'estate', filtre: {} }, // godserne bruges af kortet og godslisten
+    { tabel: 'fact', filtre: { subjekt_type: 'lineage', faktatype: 'navneform' } }, // skrivemåder bruges af søgningen og slægtens side
   ]);
 });

@@ -227,6 +227,8 @@ export type Model = {
   slaegtsnavn?: string | null;
   // Slægtens id → navnet på dens rod, når registret rummer flere slægter (slaegtsregister.ts). Kun web.
   slaegtsnavne?: Record<string, string>;
+  // Slægtens id → andre skrivemåder af dens navn (navneformer.ts). Valgfrit: uden dem søges der kun på navnet, som det står.
+  navneformer?: Record<string, string[]>;
   // Slægter (id) med en præsensliste. Kun web.
   presensSlaegter?: string[];
   // "Kilde i Aarbogen"-referencer pr. person (§ + trykt værk + "Linje X, nr. N"). Valgfrit.

@@ -8,7 +8,7 @@ const person = (id: number, navn: string, foedt: string, doed: string) => ({
 });
 const PERSONER = [person(1, 'Otto Eksempel', '1700', '1760'), person(2, 'Ida Eksempel', '1730', '1790')];
 const FAMILIE = [{ family_id: 1, person_id: 1, rolle: 'partner', ordinal: 1, konfidens: 'sikker' }, { family_id: 1, person_id: 2, rolle: 'barn', ordinal: 1, konfidens: 'sikker' }];
-const SLAEGTENS_TABELLER = ['person', 'family_member', 'relation', 'fact', 'conclusion', 'assertion', 'citation'];
+const SLAEGTENS_TABELLER = ['person', 'family_member', 'relation', 'conclusion', 'assertion', 'citation'];
 
 /** Alle kald i rækkefølge. `fejl` afgør, om et kald til de to funktioner skal svare med en fejl i stedet. */
 async function kald(page: Page, fejl: (sti: string) => { status: number; code: string } | null = () => null): Promise<string[]> {

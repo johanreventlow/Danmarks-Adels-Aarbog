@@ -137,3 +137,12 @@ describe('buildBrowse — fødeår-sort', () => {
     expect(r.flat.map((p) => p.born)).toEqual([1600, 1650, 1662, 1693, 1710, 1748, 1770, 1801]);
   });
 });
+
+describe('buildBrowse — andre skrivemåder af slægtsnavnet', () => {
+  it('finder personen på en skrivemåde, der ikke står i navnet', () => {
+    const p = [{ id: '1', name: 'Ole von Prøveflet', born: null }, { id: '2', name: 'Anna Hansen', born: null }];
+    const andreNavne = (x: { id: string }) => (x.id === '1' ? ['Ole von Prøvefleth'] : []);
+    expect(buildBrowse(p, 'prøvefleth', 'navn', null, { andreNavne }).flat.map((x) => x.id)).toEqual(['1']);
+    expect(buildBrowse(p, 'prøvefleth', 'navn', null).flat).toEqual([]);
+  });
+});

@@ -760,7 +760,7 @@ export async function fetchSources(): Promise<SourceRow[]> {
 // Rå lineage-rækker med deres RIGTIGE numeriske id (til subjekt_id på 'lineage'-narrativer, Slice
 // C3) — bevidst IKKE genbrugt fra Følgesvend-modellens aux.linjeList (den bærer kun linje-KODEN
 // 'I'/'II'/… som nøgle, ikke lineage.id).
-export type LineageRow = MatchLineageRow & { id: number };
+export type LineageRow = MatchLineageRow & { id: number; slaegtsnavn?: string | null; parent_lineage_id?: number | null };
 
 export async function fetchLineages(): Promise<LineageRow[]> {
   // `udenforMatchning` udledes HER, så reglen står ét sted og UI'et aldrig parser
@@ -770,7 +770,7 @@ export async function fetchLineages(): Promise<LineageRow[]> {
   // opslaget, markeres ingen som undtaget: at vise for mange kandidater er en
   // irritation, at skjule en ægte kandidat er et datatab.
   const [{ data, error }, { data: grenData, error: grenError }] = await Promise.all([
-    supabase.from('lineage').select('id,source_id,kode,navn,slaegt_id').order('kode', { ascending: true }),
+    supabase.from('lineage').select('id,source_id,kode,navn,slaegt_id,slaegtsnavn,parent_lineage_id').order('kode', { ascending: true }),
     supabase.from('relation')
       .select('subjekt_id')
       .eq('subjekt_type', 'lineage').eq('objekt_type', 'lineage')
