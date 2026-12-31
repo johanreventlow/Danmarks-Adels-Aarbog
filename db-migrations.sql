@@ -101480,7 +101480,7 @@ REVOKE ALL ON FUNCTION private.tillaeg_fakta_flere(),
   private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Redaktørens to rettelser af bogens påstande afviser formen udtrykkeligt (opgave 4).
-CREATE OR REPLACE FUNCTION red_ret_paastand(
+CREATE OR REPLACE FUNCTION public.red_ret_paastand(
   p_assertion_id bigint,
   p_forventet jsonb,
   p_grund text,
@@ -101715,7 +101715,7 @@ END $$;
 REVOKE ALL ON FUNCTION red_ret_paastand(bigint,jsonb,text,uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION red_ret_paastand(bigint,jsonb,text,uuid,jsonb) TO authenticated;
 
-CREATE OR REPLACE FUNCTION red_ret_ocr_paastand(
+CREATE OR REPLACE FUNCTION public.red_ret_ocr_paastand(
   p_assertion_id bigint,
   p_forventet jsonb,
   p_ny jsonb
