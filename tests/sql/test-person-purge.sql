@@ -5961,6 +5961,22 @@ BEGIN
   PERFORM pg_temp.vb_skal('børnene har faderens slægtsnavn',(SELECT string_agg(concat_ws(' ',v.rolle,q.visning_fuldt_navn),', ' ORDER BY v.rolle)
     FROM vb_id v JOIN public.person q USING (id) WHERE v.rolle IN ('s_barn','t_barn','u_barn','p_barn')),'p_barn Zaxaria, s_barn Zaxaria Prøv-Skov, t_barn Zaxaria Prøv-Skov, u_barn Zaxaria Prøv Skov');
 END $t$;
+-- Et mellemnavn er barnets, også når det er magen til et slægtsnavn. e: et afløst slægtsnavn. b: mellemnavnet står kun i fødenavnet, og det er et gældende slægtsnavn.
+-- k: en anden slægts navn. c: slægtens navn og et gods står til sidst, og slægtsnavnet er registreret. o: som c med navnet i to ord uden streg.
+SELECT pg_temp.vb_familie('e','Zaxaria Granhøj Malurthøj'),pg_temp.vb_familie('b','Zaxaria Malurthøj'),pg_temp.vb_familie('k','Zaxaria Kvisthøj Malurthøj'),
+  pg_temp.vb_familie('c','Zaxaria Malurthøj til Prøvegård'),pg_temp.vb_familie('o','Zaxaria Prøv Skov (til Prøvegård)') \g /dev/null
+DO $t$
+DECLARE r record; j jsonb;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('e_barn','slægtsnavn','Granhøj'),('b_barn','slægtsnavn','Granhøj'),('b_barn','fødenavn','Zaxaria Granhøj Malurthøj'),('c_barn','slægtsnavn','Malurthøj'),('o_barn','slægtsnavn','Prøv-Skov')) x(hvem,art,navn) LOOP
+    PERFORM purge_test.nyt(); j:=public.red_opret_fakta('person',pg_temp.vb(r.hvem),r.art,r.navn,p_kilde_fritekst=>'opdigtet');
+    IF r.hvem='e_barn' THEN PERFORM purge_test.nyt(); PERFORM public.red_edit_oplysning((j->>'assertion_id')::bigint,'Malurthøj',p_kilde_fritekst=>'opdigtet'); END IF;
+  END LOOP;
+  PERFORM purge_test.nyt();
+  PERFORM pg_temp.vb_skal('det gamle slægtsnavn er en påstand, der ikke gælder',(SELECT string_agg(a.vaerdi_tekst||CASE WHEN c.id IS NULL THEN '' ELSE ' gælder' END,', ' ORDER BY a.id) FROM public.fact f
+    JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id LEFT JOIN public.conclusion c ON c.target_type='fact' AND c.valgt_assertion_id=a.id AND c.status='afklaret'
+    WHERE f.subjekt_type='person' AND f.subjekt_id=pg_temp.vb('e_barn') AND f.faktatype='slægtsnavn'),'Granhøj, Malurthøj gælder');
+END $t$;
 -- Dobbeltnavnet står kun i fødenavnet.
 SELECT public.red_opret_fakta('person',pg_temp.vb('f_barn'),'fødenavn','Zaxaria Karen-Petrea Malurthøj'),purge_test.nyt() \g /dev/null
 
@@ -5992,6 +6008,12 @@ INSERT INTO vb_sag(fam,sag,vaerdi,dato,paa_barnet,citat,side,vil) SELECT f.fam,s
   ('registreret slægtsnavn alene i citatet',NULL,'Ulrik Prøv-Skovs papirer','bliver, citation'),('registreret slægtsnavn alene i påstanden','hos Ulrik Prøv-Skov','Kirkebogen','bliver, citation'),
   ('registreret slægtsnavn, det ene led',NULL,'set af Ulrik Skov','bliver, citation'),('forbogstav og registreret slægtsnavn',NULL,'oplyst af Z. Prøv-Skov','bliver, slet'),
   ('forbogstav og registreret slægtsnavn uden streg',NULL,'oplyst af Z. Prøv Skov','bliver, slet'),('fornavn og registreret slægtsnavn','Zaxaria Prøv-Skov var med','Kirkebogen','slettes')) s(sag,vaerdi,citat,vil);
+INSERT INTO vb_sag(fam,sag,vaerdi,dato,paa_barnet,citat,side,vil) VALUES
+  ('e','mellemnavn og afløst slægtsnavn',NULL,'1960',false,'set af Granhøj','12','bliver, slet'),('e','slægtsnavnet alene (e)','hos Ulrik Malurthøj','1960',false,'Kirkebogen','12','bliver, citation'),
+  ('b','mellemnavn, der kun står i fødenavnet',NULL,'1960',false,'set af Granhøj','12','bliver, slet'),('b','slægtsnavnet alene (b)',NULL,'1960',false,'slægten Malurthøjs papirer','12','bliver, citation'),
+  ('k','mellemnavn og en anden slægts navn',NULL,'1960',false,'set af Kvisthøj','12','bliver, slet'),('k','slægtsnavnet alene (k)',NULL,'1960',false,'slægten Malurthøjs papirer','12','bliver, citation'),
+  ('c','registreret slægtsnavn foran et gods','hos Ulrik Malurthøj','1960',false,'slægten Malurthøjs papirer','12','bliver, citation'),('c','forbogstav (c)',NULL,'1960',false,'oplyst af Z. Malurthøj','12','bliver, slet'),
+  ('o','slægtsnavn i to ord foran et gods','hos Ulrik Prøv Skov','1960',false,'set af Ulrik Prøv-Skov','12','bliver, citation'),('o','forbogstav (o)',NULL,'1960',false,'oplyst af Z. Prøv Skov','12','bliver, slet');
 DO $t$
 DECLARE s record; v_f bigint; v_a bigint; v_c bigint;
 BEGIN
@@ -6012,7 +6034,7 @@ BEGIN
     PERFORM pg_temp.vb_skal(s.sag,CASE WHEN EXISTS (SELECT 1 FROM vb_svar x WHERE x.fam=s.fam AND x.art='fact' AND x.id=s.fact_id)
       THEN 'bliver, '||(SELECT x.art FROM vb_svar x WHERE x.fam=s.fam AND x.art IN ('citation','slet') AND x.id=s.citation_id) ELSE 'slettes' END,s.vil);
   END LOOP;
-  PERFORM pg_temp.vb_skal('sager',(SELECT count(*)::text FROM vb_sag),'44');
+  PERFORM pg_temp.vb_skal('sager',(SELECT count(*)::text FROM vb_sag),'54');
 END $t$;
 \echo OK vielse_barn_sager
 
