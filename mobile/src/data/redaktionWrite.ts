@@ -5,7 +5,7 @@
 // selv i tests der kun øver buildRpcCall's rene logik.)
 import { supabase } from '../lib/supabase';
 import { GemtUdenSvarFejl, hentMinHandling, medNoegle, nyHandling } from './handling';
-import { datoGraenserFor, godsFejlTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, sammeSomFejlTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
 
 // felt → fact.faktatype. koen er BEVIDST udeladt: arbejdsværdi på person, ikke et fact.
 // daab/begravelse/floruit/naturalisering er del af rygraden og lå allerede i DB (loaderen
@@ -696,14 +696,14 @@ export async function submitChange(
     }>;
     await Promise.all(varianter.map(async (v) => {
       await upload!(v.uri, v.storagePath, v.mimeType);
-      const { error: variantError } = await medTidsgraense(medNoegle(client.rpc('red_registrer_media_variant', {
+      const { error: variantError, status: variantStatus } = await medTidsgraense(medNoegle(client.rpc('red_registrer_media_variant', {
         p_media_id: data, p_tier: v.tier, p_storage_path: v.storagePath,
         p_mime: v.mimeType, p_byte_size: v.byteSize, p_bredde: v.bredde, p_hoejde: v.hoejde,
       }), noegle));
-      if (variantError) throw new Error(variantError.message);
+      if (variantError) throw new Error(erTabt(variantError, variantStatus) ? INTET_SVAR : variantError.message);
     }));
-    const { error: bekraeftError } = await medTidsgraense(medNoegle(client.rpc('red_bekraeft_media_upload', { p_media_id: data }), noegle));
-    if (bekraeftError) throw new Error(bekraeftError.message);
+    const { error: bekraeftError, status: bekraeftStatus } = await medTidsgraense(medNoegle(client.rpc('red_bekraeft_media_upload', { p_media_id: data }), noegle));
+    if (bekraeftError) throw new Error(erTabt(bekraeftError, bekraeftStatus) ? INTET_SVAR : bekraeftError.message);
   }
   return { dryRun: false as const, call, result: data };
 }
@@ -768,6 +768,8 @@ export function oversaetFejl(message: string): string {
   // #749: gods-/ejerforholdsfejl (delt med web via @daa/core).
   const godsTekst = godsFejlTekst(message);
   if (godsTekst) return godsTekst;
+  const sammeSom = sammeSomFejlTekst(message);
+  if (sammeSom) return sammeSom;
   // #775: »Skift sted« — de stedfejl, der kan opstå ved at flytte ét faktum (spejler web's STED_FEJL).
   const stedKode = /\b(PLACE_[A-Z0-9_]+)\b/.exec(message)?.[1];
   if (stedKode && STED_FEJL[stedKode]) return STED_FEJL[stedKode];

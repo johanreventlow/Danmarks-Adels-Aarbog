@@ -6,6 +6,12 @@ Redaktørens forside viser, hvad der kræver stillingtagen, med antal og link ti
 personer, familier, godser, steder (også på deres andre navne), organisationer og kilder. De 15 menupunkter er samlet i Overblik, Personer, Godser, Steder, Billeder og Mere, og på en
 telefon ligger menuen i bunden. Alle gamle adresser virker. Færdiggør man et afbrudt billede i appen, tæller det nu som én handling; det kommer med næste telefonbyg. Ingen databaseændring.
 
+## 2026-12-31 — Kort og billeder siger til, når de ikke kan hentes (#860)
+
+Kan et kort på en person- eller godsside i appen ikke hentes, står det der nu, med »Prøv igen«. På hjemmesiden siger teksten til, når dens billeder mangler. I Redaktionen
+på telefonen følger listen med forslag til samme person nu samme regler som på hjemmesiden, og en afvist kobling forklares med ord. Appen får det ved næste
+telefonbyg. Tekst, der skrives i Redaktionens søgefelt, lige når siden åbnes, forsvinder ikke længere. Ingen databaseændring.
+
 ## 2026-12-31 — Redaktionens lister kan søges, filtreres og bladres (#552, etape 3a)
 
 Personer, familier, godser, majorater, organisationer, våben, kilder og slægten har nu samme slags liste i fuld bredde, med antal, søgning og mærker som »Privat« og

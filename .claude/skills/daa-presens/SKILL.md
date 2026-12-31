@@ -194,7 +194,7 @@ Værktøjerne viser kun antal; navne og datoer står i private filer (0600) i `w
 ```
 PDF ──①pdftotext──> raw.txt ──②segment_presens.py──> blocks.json (per gren)
    ──③rekonstruktion per gren──> extracted/gren-N.json ──④validate_presens.py──> {clean,review}
-   ──⑤load_presens.R (append)──> Supabase
+   ──⑤load_presens.R (append)──> Supabase   (HISTORISK: scriptet er lukket)
 ```
 
 ### ① + ② Tekst + grov segmentering (deterministisk)
@@ -254,7 +254,7 @@ stigende). Dato-verbatim er **advisory, ikke blokerende** — OCR gør streng
 match upålidelig. Flaggede blokke loades ikke før review. stderr viser kun antal og
 regelkoder; navne, datoer og lokal_id'er står kun i `review.json`/`advisory.json` (E2).
 
-### ⑤ Load (append) til Supabase
+### ⑤ Load (append) til Supabase (HISTORISK, scriptet stopper med en besked)
 
 ```bash
 # prøvekørsel: hele loaden i én transaktion, rulles tilbage

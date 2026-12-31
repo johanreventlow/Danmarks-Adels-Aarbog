@@ -7,6 +7,8 @@ import {
   buildMatchFrame, collapseSameAs, previewSammeSom, rydPreviewSammeSomCache, parseYear, defaultCfg,
   afstemUdeholdte, udeholdtOversigt, udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver, sammeSomRetning, udgaveAarOpslag,
   type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild, kanFortrydesTekst,
+  beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, scorePersonPar,
+  type ArbejdslistePerson, type Kandidat,
 } from '@daa/core';
 import {
   fetchSources, fetchMatchPersoner, fetchIkkeSammeSomPar, fetchSammeSomPar, fetchFamilyGraph,
@@ -19,10 +21,6 @@ import { SkriveKvittering, kvitteringFraSvar, type Kvittering, type KvitteringPo
 import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './BekraeftDialog';
 import { HistorikPanel } from './HistorikPanel';
 import type { useFortryd } from './useFortryd';
-import {
-  beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, scorePersonPar,
-  type ArbejdslistePerson, type Kandidat,
-} from '../data/sammenlign';
 import { KandidatSammenligning } from './KandidatSammenligning';
 import {
   MatchOversigt, foraeldreNavne, formatBogReferencer, formatPersonNavn,
@@ -407,7 +405,10 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
           : [...prev, { relationId, aId: aliasId, bId: objektId }]));
         if (!relationId) return;
         try {
-          const audit = await fetchMatchAudit([{ relationId, aId: aliasId, bId: objektId }], []);
+          // Databasen kan selv have vendt retningen; vis den, der blev gemt (rest fra R39-03).
+          const gemt = (await fetchSammeSomPar()).find((l) => l.relationId === relationId) ?? { relationId, aId: aliasId, bId: objektId };
+          setLinkede((prev) => prev.map((l) => (l.relationId === relationId ? gemt : l)));
+          const audit = await fetchMatchAudit([gemt], []);
           setMatchAudit((prev) => [...prev.filter((p) => p.relationId !== relationId), ...audit]);
         } catch { /* audit display is not critical */ }
       },

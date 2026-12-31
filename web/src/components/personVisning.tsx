@@ -1,8 +1,7 @@
 // Personens visning, delt af stamtræets panel (DetailPanel) og personsiden (PersonSide): udgavevælger
 // (6e-1), familie (uden kildelinjer siden 2026-11-21), godser i den valgte udgave, kilder og medier. Udtrukket fra
 // DetailPanel (webredesign fase 3), uden ændret adfærd.
-import { useState, type CSSProperties } from 'react';
-import { T } from '../theme';
+import { useState } from 'react';
 import { childrenOf, parentsOf } from '../data/model';
 import { pickPortrait, withUrl } from '../data/media';
 import type { SideDetalje } from '../data/public';
@@ -110,22 +109,3 @@ export function chipNoegle(c: UdgaveChip): string {
   return c.art === 'post' ? `post:${c.sourceId}:${c.version.recordRef ?? c.label}` : `udgave:${c.sourceId}`;
 }
 
-// Udgavevælgerens knapper. Etiketten er chippens (core har allerede fjernet tekniske postnøgler).
-export function UdgaveKnapper({ chips, valgt, onVaelg, style }: {
-  chips: UdgaveChip[]; valgt: number; onVaelg: (idx: number) => void; style?: CSSProperties;
-}) {
-  return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, ...style }}>
-      {chips.map((c, i) => (
-        <button key={`${c.art}:${c.sourceId}:${i}`} type="button" aria-pressed={i === valgt} onClick={() => onVaelg(i)} style={{
-          fontFamily: T.mono, fontSize: 10.5, fontWeight: 600, cursor: 'pointer',
-          color: i === valgt ? T.inkOnInverse : T.inkMuted,
-          background: i === valgt ? T.bordeaux : T.surfaceSunken,
-          border: '1px solid rgba(34,31,26,.12)', padding: '4px 9px', borderRadius: 6,
-        }}>
-          {c.label}
-        </button>
-      ))}
-    </div>
-  );
-}
