@@ -180,6 +180,11 @@ function useUddrag(hentUddrag: (fund: BogFund[]) => Promise<BogUddrag[]>, kilde:
   };
   return { uddrag, fejlede, henter, hent, portion };
 }
+/** Uden det vidste redaktøren det først bagefter: en liste, hvis tekst er dækket, kan ikke længere fortrydes samlet. */
+function ImporterLukkes({ antal }: { antal?: number }) {
+  return antal ? <p><b>{antal === 1 ? 'Én udgivet import' : `${antal} udgivne importer`} kan ikke længere fortrydes</b>, når teksten er dækket. Skal en hel liste fortrydes, så gør det først.</p> : null;
+}
+
 function PortionKnap({ portion, laast, hent }: { portion: Linjedata[]; laast: boolean; hent: () => void }) {
   return portion.length > 0 && <button type="button" disabled={laast} onClick={hent}>
     {portion.length === 1 ? 'Vis teksten i næste linje' : `Vis teksten i de næste ${portion.length} linjer`}</button>;
@@ -245,6 +250,7 @@ export function BogtekstAfsnit({ personId, bog, udenProfil, kildeNavn, hentPrevi
     {bog.lister.length > 0 && <ul>{bog.lister.map((x) => <li key={String(x.source_id)}>
       {kildeNavn(x.source_id)}: {x.egne_poster} {x.egne_poster === 1 ? 'egen' : 'egne'}, {x.andres_poster} andres</li>)}</ul>}
     {bog.bliver.map((x) => <p key={String(x.source_id)}><b>Teksten i {kildeNavn(x.source_id)} bliver stående</b> ({poster(x.poster)}).</p>)}
+    <ImporterLukkes antal={bog.importer_lukkes} />
     {bog.aabne_importer.length > 0 && <p>Fortryd eller udgiv importen først.</p>}
 
     <h4 ref={overskrift} tabIndex={-1}>Kontrolliste for bogens tekst{linjer.length ? ` (${linjer.length})` : ''}</h4>
@@ -461,6 +467,7 @@ function Bekraeft({ preview, valg, kildeNavn, hentUddrag, laast, annuller, daekO
         {mangler > 0 && <p>{mangler === 1 ? '1 sted' : `${mangler} steder`} mangler et svar, før teksten kan dækkes.</p>}
       </>}
       <p><b>Det kan ikke fortrydes, heller ikke hvis profilen alligevel ikke slettes.</b></p>
+      <ImporterLukkes antal={preview.importer_lukkes} />
       {preview.aabne_importer.length > 0 && <p>Fortryd eller udgiv importen først.</p>}
       {preview.aabne_koersler.length > 0 && <p>En batch er stadig åben.</p>}
     </>}
