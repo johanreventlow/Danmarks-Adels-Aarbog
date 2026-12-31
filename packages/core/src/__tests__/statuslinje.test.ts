@@ -186,6 +186,11 @@ describe('egenAdelstitel og traeTitel', () => {
     // gift med en friherre: egen titel + gift-del
     expect(byggStatuslinje(m, 'egenRet2', null)).toBe('Grevinde af Reventlow, gift friherreinde Reventlow');
   });
+  it('mand af en anden slægt uden regel: hans slægts navn, aldrig konens (R39-18)', () => {
+    const toSlaegter = { ...m, slaegtsnavne: { '1': 'Reventlow', '2': 'Ask' },
+      lineage: { ...lineage, byPerson: { ...lineage.byPerson, greveAnden: [lineageContextKey({ slaegtId: '2', lineageId: '20' })] } } };
+    expect(byggStatuslinje(toSlaegter, 'fodtGift', null)).toBe('Komtesse af Reventlow, gift grevinde Ask');
+  });
   it('bogens stavning bevares', () => {
     const m2 = { ...m, byId: { ...m.byId, datter: { ...m.byId.datter, title: 'Comtesse' } } };
     expect(traeTitel(m2, 'datter')).toBe('Comtesse');
