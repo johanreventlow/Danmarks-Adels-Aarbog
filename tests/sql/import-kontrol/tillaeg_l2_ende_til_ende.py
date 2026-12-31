@@ -246,6 +246,13 @@ def tjek_gaest(p: dict, ark: dict) -> None:
     noegler = [f["noegle"] for f in ark["fakta"]] + [v["noegle"] for v in ark["vielser"]]
     kraev(len(noegler) == sum(x[0] == "L2" for x in SKRIVES), f"arket har {len(noegler)} oplysninger")
     paastand = bundne(noegler)
+    # Hver oplysning: de gemte grænser, kvalifikator og sikkerhed er præcis arkets. Uden dato i arket er alle fire tomme.
+    felter = ("date_min", "date_max", "date_qualifier", "date_certainty")
+    gemt = {x["id"]: tuple(x[k] for k in felter) for x in json.loads(psql(
+        f"SELECT jsonb_agg(to_jsonb(a)) FROM (SELECT id,{','.join(felter)} FROM public.assertion WHERE id IN ({','.join(map(str, paastand.values()))})) a"))}
+    for o in ark["fakta"] + ark["vielser"]:
+        ventet = tuple((o["dato"] or {}).get(k) for k in felter)
+        kraev(gemt[paastand[o["noegle"]]] == ventet, f"gemte grænser afviger fra arkets: {o['noegle']} {gemt[paastand[o['noegle']]]} != {ventet}")
     for f in ark["fakta"]:
         rk = [r for r in g["rows"] if r["assertion_id"] == paastand[f["noegle"]]]
         kraev(rk and all(r["source_id"] == KILDE and r["udgavens_ord"] is True and r["person_id"] == f["person_id"]
