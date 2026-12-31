@@ -27,3 +27,19 @@ export function udgaveAarOpslag(
   }
   return (id) => m.get(id) ?? null;
 }
+
+// Databasens afvisninger af »Samme person« og »Ikke samme person« i almindeligt sprog. Delt af web og mobil (rest fra R39-03).
+// Mønstrene følger RAISE-teksterne i enforce_samme_som_invariants og red_samme_som (schema.sql); testen læser dem derfra.
+const SAMME_SOM_FEJL: ReadonlyArray<readonly [RegExp, string]> = [
+  [/samme_som: person \d+ er allerede alias/, 'Personen er allerede lagt ind under en anden person. Fjern den kobling først, hvis den er forkert.'],
+  [/samme_som: person \d+ er allerede kanonisk/, 'Andre poster er allerede lagt ind under denne person. Fjern de koblinger først, eller læg den anden person ind under denne.'],
+  [/samme_som: parret \(\d+,\d+\) er markeret ikke_samme_som/, 'De to er markeret som forskellige personer. Fortryd den afvisning først.'],
+  [/samme_som: \d+ og \d+ er parter i samme union/, 'De to står som ægtefæller i den samme familie. Ret familien først.'],
+  [/samme_som: kan ikke linke en person til sig selv/, 'En person kan ikke kobles til sig selv.'],
+  [/ikke_samme_som: kan ikke afvise en person mod sig selv/, 'En person kan ikke afvises mod sig selv.'],
+  [/IDENTITY_COMPONENT_CONTRADICTION: samme_som/, 'De to er allerede markeret som forskellige personer, eventuelt gennem en anden post. Fortryd den afvisning først.'],
+  [/IDENTITY_COMPONENT_CONTRADICTION: ikke_samme_som/, 'De to er allerede koblet som samme person, eventuelt gennem en anden post. Fjern den kobling først.'],
+];
+export function sammeSomFejlTekst(besked: string): string | null {
+  return SAMME_SOM_FEJL.find(([m]) => m.test(besked))?.[1] ?? null;
+}

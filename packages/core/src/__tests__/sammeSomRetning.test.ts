@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { sammeSomRetning, udgaveAarOpslag } from '../sammeSomRetning';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { sammeSomFejlTekst, sammeSomRetning, udgaveAarOpslag } from '../sammeSomRetning';
 
 describe('sammeSomRetning', () => {
   const aar = new Map<string, number | null>([['a39', 1939], ['c39', 1939], ['b18', 2018], ['ukendt', null]]);
@@ -31,4 +33,25 @@ describe('udgaveAarOpslag', () => {
   test('uden udgave eller årstal: ukendt', () => {
     for (const id of ['udenAar', 'udenKilde', 'findesIkke']) expect(opslag(id)).toBeNull();
   });
+});
+
+describe('sammeSomFejlTekst', () => {
+  const schema = readFileSync(fileURLToPath(new URL('../../../../schema.sql', import.meta.url)), 'utf-8');
+  const blok = (navn: string) => {
+    const fra = schema.lastIndexOf(`CREATE OR REPLACE FUNCTION ${navn}(`);
+    return schema.slice(fra, schema.indexOf('END $$;', fra));
+  };
+  test('hver afvisning, en redaktør kan møde, har en tekst uden databasens ord', () => {
+    const raa = ['enforce_samme_som_invariants', 'red_samme_som', 'red_ikke_samme_som']
+      .flatMap((f) => [...blok(f).matchAll(/RAISE EXCEPTION '([^']+)'/g)].map((m) => m[1]))
+      // Kan ikke nås fra en skærm: rollen er tjekket, og ingen skærm opdaterer et link.
+      .filter((t) => !/^Kun redaktion$|uforanderlige|PRELOCK/.test(t));
+    expect(raa.length).toBeGreaterThanOrEqual(8);
+    for (const t of raa) {
+      const tekst = sammeSomFejlTekst(t.replace(/%/g, '12'));
+      expect(tekst, t).toBeTruthy();
+      expect(tekst).not.toMatch(/samme_som|alias|kanonisk|sink/);
+    }
+  });
+  test('andre fejl røres ikke', () => expect(sammeSomFejlTekst('noget andet')).toBeNull());
 });

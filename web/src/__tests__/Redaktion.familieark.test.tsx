@@ -94,8 +94,8 @@ test('arket viser parter, vielse med alle påstande og sted, børn i rækkefølg
 test('listen viser par, vielsesår, antal børn og udgave', async () => {
   render(<Redaktion />);
   await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
-  expect(screen.getByText('⚭ 1801 · 2 børn · Udgave A')).toBeTruthy();
-  expect(screen.getByText('0 børn · Udgave B')).toBeTruthy();
+  expect(screen.getByText('⚭ 1801 · Udgave A · 2 børn')).toBeTruthy();
+  expect(screen.getByRole('link', { name: /Udgave B · 0 børn/ })).toBeTruthy();
 });
 
 test('en tilbagetrukket vielse er markeret, har ingen valgt påstand og intet vielsesår i listen (#587)', async () => {
@@ -110,7 +110,7 @@ test('en tilbagetrukket vielse er markeret, har ingen valgt påstand og intet vi
   expect(screen.queryByText('VALGT')).toBeNull();
   expect(screen.queryByText(/forskellige datoer/)).toBeNull();
   expect(screen.getByRole('button', { name: 'Vælg 3.5.1801 som vielse' })).toBeTruthy();
-  expect(screen.getByText('2 børn · Udgave A')).toBeTruthy();
+  expect(screen.getByText('Udgave A · 2 børn')).toBeTruthy();
 });
 
 test('sæt tillid sender samme kald som person-editoren og genhenter arket efter LIVE', async () => {

@@ -29,9 +29,16 @@ jest.mock('../../data/redaktionRead', () => {
 });
 
 import SammenlignUdgaver from '../../app/redaktion/sammenlign';
+import { fetchIkkeSammeSomPar } from '../../data/redaktionRead';
 
 test('person og kandidat vises med årstal og forbehold', async () => {
   await render(<SammenlignUdgaver />);
   expect(await screen.findByText('Bent Prøvesen (* ca. 1501 † efter 1561)')).toBeTruthy();
   expect(screen.getByText(/Bent Prøvesen \(\* ca\. 1501 † før 1561\)/)).toBeTruthy();
+});
+
+test('en person, hvis forslag alle er afvist, tælles som ny, som på web (R39-19)', async () => {
+  jest.mocked(fetchIkkeSammeSomPar).mockResolvedValueOnce([{ aId: '1', bId: '2' }]);
+  await render(<SammenlignUdgaver />);
+  expect(await screen.findByText(/1 af 1 afklaret \(0 matchet · 1 nye\)/)).toBeTruthy();
 });

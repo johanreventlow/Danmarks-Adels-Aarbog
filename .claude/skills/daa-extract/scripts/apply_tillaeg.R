@@ -263,7 +263,7 @@ tillaeg_kraev_forventet <- function(foer, efter, forventet) {
 }
 
 # Ét forsøg: en ny forbindelse og én transaktion. Kun låsekaldets egen »optaget« må give et nyt forsøg, så den får sin egen klasse her, hvor den opstår.
-execute_tillaeg <- function(pakke, mode, gateway, sql, tidsgraense_ms = 180000L) {
+execute_tillaeg <- function(pakke, mode, gateway, sql, tidsgraense_ms = 360000L) {
   call <- gateway$call
   json <- function(v) if (is.null(v)) NULL else jsonlite::toJSON(v, auto_unbox = TRUE)
   udgiv <- identical(pakke$formaal, "udgiv")
@@ -329,7 +329,7 @@ tillaeg_efter_brud <- function(pakke, gateway, ventetid) tryCatch({
   if (isTRUE(svar$status %in% foer) && (pakke$formaal == "fortryd" || identical(as.integer(svar$koersel), as.integer(foerste$koersel)))) "intet" else "ukendt"
 }, error = function(e) "ukendt")
 
-koer_tillaeg <- function(pakke, mode, ny_gateway, sql, skriv = function(...) cat(..., "\n", sep = ""), sov = Sys.sleep, forsoeg = 3L, pause = 5, tidsgraense_ms = 180000L) {
+koer_tillaeg <- function(pakke, mode, ny_gateway, sql, skriv = function(...) cat(..., "\n", sep = ""), sov = Sys.sleep, forsoeg = 3L, pause = 5, tidsgraense_ms = 360000L) {
   # Sand, fra en skrivende kørsel begynder, til det vides, at den intet gemte. Afgør, hvad en afbrydelse fra tastaturet må sige.
   maaske_gemt <- FALSE
   # Kørslens svar, fra det er kendt. Så er det svaret, også når en linje undervejs ikke kan skrives eller bliver afbrudt.
@@ -433,7 +433,8 @@ tillaeg_forbindelse <- function(script_dir, forventet_maal, lokal_kopi, miljoe =
   }
   maal_sql <- paste(readLines(file.path(script_dir, "maal.sql"), encoding = "UTF-8"), collapse = "\n")
   function() {
-    con <- DBI::dbConnect(RPostgres::Postgres(), dbname = miljoe("PGDATABASE"), host = miljoe("PGHOST"), port = miljoe("PGPORT"), user = miljoe("PGUSER"), password = miljoe("PGPASSWORD"))
+    con <- DBI::dbConnect(RPostgres::Postgres(), dbname = miljoe("PGDATABASE"), host = miljoe("PGHOST"), port = miljoe("PGPORT"), user = miljoe("PGUSER"), password = miljoe("PGPASSWORD"),
+      keepalives_idle = "30", keepalives_interval = "10", keepalives_count = "3")   # som apply_reimport.R: en død forbindelse skal fejle, ikke hænge
     tryCatch({
       # Serverens beskeder kan citere rækker. tillaeg_hovedprogram dæmper dem også; her bliver de slet ikke sendt. Oversættelse (jit) af tællingens forespørgsel koster mere, end den giver.
       DBI::dbExecute(con, "SET client_min_messages=error; SET jit=off", immediate = TRUE)

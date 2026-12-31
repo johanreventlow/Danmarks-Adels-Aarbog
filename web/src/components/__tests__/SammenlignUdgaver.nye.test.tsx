@@ -227,6 +227,19 @@ describe('SammenlignUdgaver: bekræftelse uden for matcherens forslag (LIVE)', (
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Personerne er koblet som samme person'));
   });
 
+  test('vender databasen selv retningen, vises den, der blev gemt', async () => {
+    mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'red_samme_som', args: {} }, direkte: true, result: 5 });
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
+    await screen.findByText(/1 uden kandidat over tærsklen/);
+    fireEvent.click(screen.getByRole('button', { name: 'Find modpart' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Søg modpart' }), { target: { value: 'christian' } });
+    mocks.fetchSammeSomPar.mockResolvedValue([{ relationId: '5', aId: '2', bId: '1' }]); // sendt som 1 → 2
+    fireEvent.click(screen.getByRole('button', { name: '✓ Bekræft' }));
+    await bekraeftUdenSammenligning();
+    await waitFor(() => expect(mocks.fetchMatchAudit).toHaveBeenLastCalledWith([{ relationId: '5', aId: '2', bId: '1' }], []));
+  });
+
   // #552 I7 + I4: en gammel kvittering ryddes, før skrivningen sendes, og svaret gives videre som kvittering.
   test('onBegynd kaldes før submitChange, og onSvar får svaret efter en LIVE-skrivning', async () => {
     const orden: string[] = [];

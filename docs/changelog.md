@@ -17,6 +17,24 @@ besluttet. Intet er skrevet i databasen.
 Et tillæg skal kunne føre leveår, dåb, begravelse og dekorationer ind. Databasen har fået reglerne for de fire. For de tre første gemmes bogens ord og de læste år hver for sig,
 så teksten aldrig havner i datofeltet. Intet ser anderledes ud, der er ingen ændring i prod endnu, og selve indførslen kommer i de næste opgaver.
 
+## 2026-12-31 — Fejlbeskeder i Redaktionen er ens på web og telefon (#860)
+
+Databasens afvisninger oversættes nu ét sted. Telefonen viser dansk tekst ved 23 beskeder, der før stod som rå koder, og hjemmesiden gør det, når to ændringer rammer
+hinanden, eller databasen er for længe om at svare. Appen får det ved næste telefonbyg. Ingen databaseændring.
+
+## 2026-12-31 — Kort og billeder siger til, når de ikke kan hentes (#860)
+
+Kan et kort på en person- eller godsside i appen ikke hentes, står det der nu, med »Prøv igen«. På hjemmesiden siger teksten til, når dens billeder mangler. I Redaktionen
+på telefonen følger listen med forslag til samme person nu samme regler som på hjemmesiden, og en afvist kobling forklares med ord. Appen får det ved næste
+telefonbyg. Tekst, der skrives i Redaktionens søgefelt, lige når siden åbnes, forsvinder ikke længere. Ingen databaseændring.
+
+## 2026-12-31 — Redaktionens lister kan søges, filtreres og bladres (#552, etape 3a)
+
+Personer, familier, godser, majorater, organisationer, våben, kilder og slægten har nu samme slags liste i fuld bredde, med antal, søgning og mærker som »Privat« og
+»Uden sted«. Søgning og filter står i adressen, så en liste kan gemmes som et link. Fra en post kan redaktøren gå til den forrige eller næste i listen og tilbage til samme sted.
+Ingen person åbnes længere af sig selv. Tallet ved »Forældre-konflikter« er nu kun dem, der mangler en afgørelse. Personlisten viser også slægtsnavn og fødenavn, så personer
+med samme fornavn kan kendes fra hinanden. Kun web, ingen databaseændring.
+
 ## 2026-12-31 — Et slægtsnavn kan følge en person og mandslinjen
 
 Fører en gren af en slægt sit eget navn, fx »Prøvefleth-Holm«, kan redaktøren skrive det på den person, det begynder ved, så får efterkommerne i mandslinjen det også. Et navn
