@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-31 — Leveår, dåb og begravelser fra en præsensliste kan slettes og fortrydes som resten (#883)
+
+Slettes en person helt, forsvinder også bogens ord og de læste datoer fra de nye slags oplysninger, overalt i databasen; ægtefællen og stederne bliver. Et tillæg med dem kan fortrydes og udgives igen.
+Har redaktøren skrevet sin egen oplysning oven på en af dem, skal den slettes først. Bogens ord med en læst dato kan ikke rettes som en læsefejl, for så ville datoen stå forkert; redaktøren skriver en
+ny oplysning i stedet. Personsiden henter oplysninger lige så hurtigt som før. Ingen ændring i prod endnu.
+
 ## 2026-12-31 — Den godkendte liste over titler, dåb, begravelser og vielser kan pakkes til import (#883)
 
 Et nyt lokalt værktøj laver den godkendte liste om til det, importen læser. Det stopper og spørger, før en titel skifter det, siden viser, før en person får samme ord to gange, og når en dato

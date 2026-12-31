@@ -14,6 +14,8 @@ Gælder leveår (floruit), dåb og begravelse fra et tillæg. Planens valg 1 og 
 - **Pris:** datolæsningen (`red_ret_datolaesning`) kræver en datotekst og kan ikke rette grænserne. En forkert grænse rettes med en ny påstand i Redaktionen.
 - **Redaktørens batchvej binder ikke formen** (`EVIDENCE_PROMOTION_TEXT_DATE_WRITER`); kun tillægskernens skriver gør. Viewet over de regler, redaktøren kan rette efter, har den
   heller ikke med.
+- **Bogens påstand af formen rettes ikke; redaktøren lægger en ny.** `red_ret_paastand` og `red_ret_ocr_paastand` afviser den (`PAASTAND_FAKTATYPE_UGYLDIG`), også når bindingen ikke længere gælder. En rettelse af ordene ville lade de gamle grænser
+  stå. Læsefejl i ældre påstande med en datotekst rettes som før, for dér skifter grænserne med. Redaktørens egne påstande er ikke berørt.
 - En dekoration er en almindelig tekst.
 
 ## BESLUTTET: et slægtsnavn kan stå på en person og følge mandslinjen (projektejeren, 2026-12-31)
