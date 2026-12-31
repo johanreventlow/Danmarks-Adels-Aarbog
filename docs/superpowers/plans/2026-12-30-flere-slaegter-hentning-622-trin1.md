@@ -276,8 +276,8 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 - **Loftet på 8.000 holdt ikke for besiddelserne.** Med 8.000 ejere tog `public_besiddelse_slaegter()` 4,2 sekunder på Mac'en, og gæster afbrydes efter 3. Den faste plan regnede med ti
   personer. Funktionen lægger nu sin plan ved hvert kald: 0,43 sekunder ved 8.000 ejere og 28 ms med dagens data (23 før). `test-udsnit-622.sh` kræver højst 2 sekunder og dumper den gamle udgave.
   Slægtsudsnittet tog 0,36-0,41 sekunder med 7.773 personer.
-- **Opgraderingstesten** bygger på prods SQL efter §135 (`85543ec3`) og afløser `test-ti-aar-efter-doeden-upgrade.sh`. Er blokken fra #976 i prod først, skal `PROD_SQL` skiftes, og den nye
-  bloks tilbagerulning føjes til trin 5.
+- **Opgraderingstesten** bygger på prods SQL efter §136 (`9d2b57c79`, tillægskernen) og afløser `test-tillaeg-kerne-upgrade.sh`. Kommer en anden blok i prod først, skal `PROD_SQL` skiftes, og
+  den nye bloks tilbagerulning føjes til trin 5.
 - `tools/udsnit-622-ddl/foer.sql` og `fortryd.sql` er skrevet her, fordi testen bruger dem. Resten af mappen hører til opgave 9.
 
 ### Opgave 9: Prod-script og generalprøve på kopien

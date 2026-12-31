@@ -1,5 +1,5 @@
--- Opdigtet fixture til tillægskernen (#883, docs/superpowers/plans/2026-12-26-tillaegskerne.md). Indlæses i testens transaktion og rulles
--- tilbage: \ir import-kontrol/tillaeg-fixture.sql. Alle navne, datoer og steder er opdigtede.
+-- Opdigtet fixture til tillægskernen (#883, docs/superpowers/plans/2026-12-26-tillaegskerne.md). Indlæses i en disponibel base.
+-- Prøvegruppen styrer fixturtransaktionen. Alle navne, datoer og steder er opdigtede.
 --
 -- Grundlaget: en import skrevet af de rigtige writere, udgivet, og med fristen registreret lukket. Den har fem døde (tl-fm-a og hustruen
 -- tl-hustru med to børn, og tl-fk med navn og fødsel). Oven på den står det, databasen »ellers kender«:
@@ -12,7 +12,7 @@
 -- pg_temp.tl(navn) giver id'et. pg_temp.tl_maal() giver målet, som et ark ville have det: kun det, arket selv nævner. tl-alias, familierne
 -- tl-fam-eva og tl-fam-hans, medlemsrækkerne og alt under personerne skal serveren selv finde.
 \ir fortryd-alt.sql
-CREATE TEMP TABLE tl_id(navn text PRIMARY KEY, id bigint NOT NULL) ON COMMIT DROP;
+CREATE TEMP TABLE tl_id(navn text PRIMARY KEY, id bigint NOT NULL);
 CREATE FUNCTION pg_temp.tl(p_navn text) RETURNS bigint LANGUAGE plpgsql STABLE AS $$
 DECLARE v bigint;
 BEGIN
@@ -42,6 +42,9 @@ INSERT INTO tl_id VALUES ('tl-alias',-97001),('tl-ude',-97002),('tl-eva',-97011)
   ('tl-fam-eva',-97021),('tl-fam-hans',-97022),('tl-fam-ude',-97023),('tl-gods',-97031),('tl-gods-ude',-97032),('tl-org',-97041),('tl-org-ude',-97042),
   ('tl-sted',-97051),('tl-sted-ude',-97052);
 INSERT INTO public.source(id,titel,udgave,slags,import_key) VALUES (-97091,'Malurtens ældre prøvebog','fixture-tillaeg','DAA-udgave','tillaeg-fixture');
+-- En ny årgang uden import: dens bogtekst må slettes igen, som et tillæg med ny bogtekst kræver.
+INSERT INTO public.source(id,titel,udgave,slags,import_key) VALUES (-97092,'Malurtens nyeste prøvebog','fixture-tillaeg-ny','DAA-udgave','tillaeg-fixture-ny');
+INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES (-97092,'opdigtet kilde til prøverne');
 INSERT INTO public.slaegt(id,navn,sorteringsnavn,slug) VALUES (-97081,'Pilekvist','Pilekvist','tillaeg-pilekvist');
 INSERT INTO public.lineage(id,source_id,kode,navn,slaegtsnavn) VALUES (-97082,-97091,'A','Den ældre linje','Pilekvist'),(-97083,-97091,'B','Den yngre linje','Birkekvist');
 INSERT INTO public.person(id,staged,levende,privat,koen) VALUES (-97001,false,false,false,'mand'),(-97002,false,false,false,'mand'),
@@ -82,3 +85,25 @@ CREATE FUNCTION pg_temp.tl_maal() RETURNS jsonb LANGUAGE sql STABLE AS $$
     'organisationer',jsonb_build_array(pg_temp.tl('tl-org')),'steder',jsonb_build_array(pg_temp.tl('tl-sted')),
     'fortolkninger','["00000000-0000-4000-8000-000000000097"]'::jsonb)
 $$;
+
+-- Prøvernes to tjek.
+CREATE FUNCTION pg_temp.ts_tjek(p_navn text,p_ok boolean,p_detalje text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TILLAEG_KERNE_FAILED: %',p_navn USING DETAIL=coalesce(p_detalje,''); END IF;
+END $$;
+-- Kaldet p_sql skal give fejlen p_kode; giver DETAIL.
+CREATE FUNCTION pg_temp.ts_fejl(p_navn text,p_sql text,p_kode text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_besked text:='ingen fejl'; v_detail text;
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_besked=MESSAGE_TEXT, v_detail=PG_EXCEPTION_DETAIL;
+  END;
+  PERFORM pg_temp.ts_tjek(p_navn,v_besked=p_kode,v_besked);
+  -- Et ændret vist felt nævnes med person og feltnavn. Indholdet må aldrig stå i en fejl: det kan være om et nulevende menneske.
+  IF p_kode='TILLAEG_VISNING_AENDRET' THEN
+    PERFORM pg_temp.ts_tjek(p_navn||': person og felt, intet indhold',coalesce(v_detail,'') ~ '^(element=[a-z0-9:-]+ )?person_id=-?[0-9]+ felt=visning_[a-z_]+(,visning_[a-z_]+)*$',v_detail);
+  END IF;
+  RETURN v_detail;
+END $$;

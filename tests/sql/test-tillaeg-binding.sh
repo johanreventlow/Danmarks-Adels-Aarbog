@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Blokken tillaeg-binding (#883) på en frisk base. Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
 #   bash tests/sql/test-tillaeg-binding.sh <databasenavn>
-# 1) Prøven er grøn på en frisk base af schema.sql. 2) Tilbagerulningen (docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql) fjerner alt, kan
-#    køres igen, og så er prøven og verify-enheden røde. 3) Blokken fra db-migrations.sql giver den friske bases katalog og regler tilbage; anden kørsel
+# 1) Prøven er grøn på en frisk base af schema.sql, og tilbagerulningen nægter, når tillægskernen findes. Resten køres på <databasenavn>_uden_kerne,
+#    som er skemaet lige før kernen (UDEN_KERNE). 2) Tilbagerulningen (docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql) fjerner alt, kan køres igen, og så er prøven og verify-enheden røde. 3) Blokken fra db-migrations.sql giver den friske bases katalog og regler tilbage; anden kørsel
 #    låser intet. 4) Tilbagerulningen nægter, når en binding bruger en af reglerne, og når en senere blok har ændret noget. 5) Uden transaktion
 #    ændrer den intet.
-# Prøven bygger ikke prods skema; det gør udrulningens egen opgraderingstest. Basen bevares til inspektion.
+# Baserne bevares til inspektion.
 set -euo pipefail
 name=${1:?databasenavn}
 fail() { echo "TILLAEG_BINDING_FAIL: $1" >&2; exit 1; }
-[[ "$name" =~ ^[a-z][a-z0-9_]{0,57}$ ]] || fail "ugyldigt databasenavn: $name"
+[[ "$name" =~ ^[a-z][a-z0-9_]{0,44}$ ]] || fail "ugyldigt databasenavn: $name"
 D=tests/sql/import-kontrol
 [ -f "$D/lokal-forbindelse.sh" ] || fail "kør fra repo-roden"
 # shellcheck source=import-kontrol/lokal-forbindelse.sh
@@ -18,6 +18,7 @@ lokal_miljoe
 lokal_server postgres
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fortryd=docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql
+UDEN_KERNE=bdf2e260a71126fb5d58a90a9d74b1ccc6a523f3     # SQL'en i prod efter tillaeg-binding (27/12, §129), før blokken tillaeg-kerne
 q() { psql -X -q -v ON_ERROR_STOP=1 -d "$name" "$@"; }
 udsnit() {  # <fil> <startlinje> <slutlinje> <til>
   awk -v a="$2" -v b="$3" '$0 == a {p=1} p {print} $0 == b {p=0}' "$1" > "$4"; [ -s "$4" ] && grep -qxF -- "$3" "$4" || fail "$2 mangler i $1"
@@ -49,8 +50,17 @@ createdb "$name"
 # Biografikontrakten skal være version 2, som i prod: læserens binding prøves gennem en udgivet biografi.
 q -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql \
   -c BEGIN -f tests/sql/reimport-writer-v2-bootstrap.sql -c COMMIT > "$tmp/byg.log" 2>&1 || { tail -5 "$tmp/byg.log" >&2; fail "basen kunne ikke bygges"; }
-groen "på en frisk base"; proeve "på en frisk base"; katalog frisk
-echo "OK 1 prøven er grøn på en frisk base"
+groen "på en frisk base"; proeve "på en frisk base"
+roed "tilbagerulning oven på tillægskernen" TB_FORTRYD_KERNE -1 -f "$fortryd"
+echo "OK 1 prøven er grøn på en frisk base, og tilbagerulningen nægter under tillægskernen"
+
+# Resten prøves på basen, før tillægskernen kom til: tilbagerulningen kan kun køres dér.
+name="${name}_uden_kerne"
+for fil in schema.sql db-rls.sql; do git show "$UDEN_KERNE:$fil" > "$tmp/uden-$fil" || fail "$fil mangler ved $UDEN_KERNE"; done
+createdb "$name"
+q -f tests/sql/evidence-promotion-bootstrap.sql -f "$tmp/uden-schema.sql" -f "$tmp/uden-db-rls.sql" \
+  -c BEGIN -f tests/sql/reimport-writer-v2-bootstrap.sql -c COMMIT > "$tmp/byg.log" 2>&1 || { tail -5 "$tmp/byg.log" >&2; fail "basen uden tillægskernen kunne ikke bygges"; }
+groen "uden tillægskernen"; proeve "uden tillægskernen"; katalog frisk
 
 q -1 -f "$fortryd"; katalog uden
 if bash tests/sql/check-catalog-parity.sh "$tmp/frisk.kat" "$tmp/uden.kat" > /dev/null 2>&1; then fail "tilbagerulningen ændrede intet"; fi

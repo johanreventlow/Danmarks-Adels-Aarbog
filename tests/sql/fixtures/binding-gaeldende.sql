@@ -88,6 +88,9 @@ INSERT INTO bg_sag VALUES
   (18,'påstandens værdi er rettet','{"vaerdi":"2. jan 1800"}',1,false);
 SELECT count(pg_temp.bg_gren(n,o)) AS grene FROM bg_sag WHERE o IS NOT NULL \gset
 -- Fyld: 4000 gyldige bindinger med hver to versioner, så en krop, der læser hele tabellen, kan måles.
+-- Med psql-variablen bg_uden_fyld udelades fyldet.
+\if :{?bg_uden_fyld}
+\else
 DO $fyld$
 BEGIN
   INSERT INTO public.person(id,levende,privat,status) SELECT -7490000-g,false,false,'bg' FROM generate_series(1,4000) g;
@@ -105,5 +108,6 @@ BEGIN
     SELECT pg_temp.bg_u(10+v,100000+g),pg_temp.bg_u(2+v,100000+g),'person-birth-v1',1,'assertion',-7490000-g,'{"fixture":"bg"}',pg_temp.bg_u(1,2),'fixture'
       FROM generate_series(1,4000) g,generate_series(1,2) v;
 END $fyld$;
+\endif
 SET LOCAL session_replication_role=origin;
 ANALYZE private.interpretation; ANALYZE private.interpretation_promotion; ANALYZE public.assertion; ANALYZE public.fact; ANALYZE private.source_persona_identity;

@@ -21,7 +21,7 @@ import build_import_manifest as bim  # noqa: E402
 import byg_relationspersona_manifest as brm  # noqa: E402
 
 FIXTURER = HER.parents[3] / "tests" / "testthat" / "fixtures"
-KLASSER = bim.L1B_KLASSER + bim.L1B_GODKENDELSE + ("relation_persona",)
+KLASSER = bim.L1B_KLASSER + bim.L1B_GODKENDELSE + ("relation_persona",) + bim.TILLAEG_KLASSER
 KOERSEL = 2
 
 

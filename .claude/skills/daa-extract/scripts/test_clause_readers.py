@@ -69,6 +69,8 @@ ALLOWED = {
     # 6d-3's D-ceremoni: klausulernes id kommer fra private.relation_persona_input (clause_observation_current, det
     # aktuelle sæt); parent_observation_id bruges kun til at gå fra klausulen op til helpostens primære persona.
     ".claude/skills/daa-extract/scripts/samme_som_kort_ceremoni.sql",
+    # Præsenslistens forslag (#883): kun helposten (parent_observation_id IS NULL) for at finde postens omtale, ikke klausuler.
+    ".claude/skills/daa-presens/scripts/presens_omtaler.sql",
     # Ingen databaselæsning: kontrakter, manifester og ark bygget af eksporterede data.
     ".claude/skills/daa-extract/scripts/build_43b_judgement_sheet.py",
     ".claude/skills/daa-extract/scripts/build_43b_proposal_manifest.py",

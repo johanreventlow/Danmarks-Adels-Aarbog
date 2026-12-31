@@ -137,7 +137,7 @@ sag() {
   DB="${PFX}_$SAG"; JOBS=(); W=''; ANTAL=$((ANTAL+1))
   createdb -T "$TMPL" "$DB"
   $opsaet
-  a "UPDATE bogtekst_test.valg SET sha=bogtekst_test.se(navn)->>'sha256'" >/dev/null || fejl "forhåndsvisningen"
+  a "UPDATE bogtekst_test.valg SET vis=bogtekst_test.se(navn)" >/dev/null || fejl "forhåndsvisningen"
   [ "$vinder" = - ] || maal_alene "$vinder"
   W_alene
   hold
@@ -165,7 +165,7 @@ sag() {
   fi
   # Rullet tilbage, så efterprøven nedenfor stadig har A og kan måle, om hele arbejdet kan gøres færdigt.
   if [ "$igen" != - ]; then
-    printf "BEGIN; UPDATE bogtekst_test.valg SET sha=bogtekst_test.se(navn)->>'sha256' WHERE navn='S'; %s SET CONSTRAINTS ALL IMMEDIATE; ROLLBACK;" "$(slet S)" >"$UD/$SAG-igen.sql"
+    printf "BEGIN; UPDATE bogtekst_test.valg SET vis=bogtekst_test.se(navn) WHERE navn='S'; %s SET CONSTRAINTS ALL IMMEDIATE; ROLLBACK;" "$(slet S)" >"$UD/$SAG-igen.sql"
     rest=OK; psql -Xq -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -d "$DB" -f "$UD/$SAG-igen.sql" >"$UD/$SAG-igen.log" 2>&1 || rest=$(fejlkode "$UD/$SAG-igen.log")
     skal 'S igen' "$rest" "$igen"
   fi
@@ -239,6 +239,9 @@ SQL
 }
 op_fund_paastand() { op_import; q "$DB" -c "DELETE FROM bogtekst_test.valg"; valg_fund_i_liste2 paastand; }
 op_fund_tekst() { op_import; q "$DB" -c "DELETE FROM bogtekst_test.valg"; valg_fund_i_liste2 tekst; }
+# A slettes, og liste 2 er kun et spor: dens skriverlåse skal tages i det første trin som de andre. Tog sletningen dem efter kontraktlåsen, ville
+# den vente på importen med den lås i hånden, som importen selv skal bruge.
+op_spor() { op_import; q "$DB" -c "DELETE FROM bogtekst_test.valg"; a "SELECT bogtekst_test.spor_i_liste2()" >/dev/null; valg_person S A; }
 # 4 og 6. En rettelse af F's post, hvor A er nævnt: som en kørsel med sin godkendelse og som en ny godkendelse alene. Elementet ligger i
 # skabelonen.
 rettelse() { a "SELECT bogtekst_test.godkend('rettelse')" >/dev/null; W="SELECT bogtekst_test.koer('rettelse');"; }
@@ -250,7 +253,7 @@ op_to_poster() { valg_post S liste1 'L1#1'; valg_post W liste1 'L1#1'; W=$(slet 
 op_person_post() { valg_person S A; valg_post W liste1 'L1#1'; W=$(slet W); }
 efter_person_post() {
   [ "$1" = s ] || return 0
-  a "UPDATE bogtekst_test.valg SET sha=bogtekst_test.se(navn)->>'sha256' WHERE navn='W'; BEGIN; $(slet W) COMMIT;" >/dev/null || fejl "W kan ikke slette posten bagefter"
+  a "UPDATE bogtekst_test.valg SET vis=bogtekst_test.se(navn) WHERE navn='W'; BEGIN; $(slet W) COMMIT;" >/dev/null || fejl "W kan ikke slette posten bagefter"
   skal 'F-posten bagefter' "$(a "SELECT verbatim_text ~ '^█+$' FROM private.source_observation b JOIN private.source_record_anchor_event x ON x.occurrence_id=b.occurrence_id AND x.decision_status='accepted' WHERE x.source_record_id=bogtekst_test.post('liste1','L1#1') AND b.parent_observation_id IS NULL AND b.observation_kind NOT LIKE 'header%'")" t
 }
 # 7. Kildepersonen får en profil imens.
@@ -285,6 +288,7 @@ sag skjul_person    w op_skjul_person       n:daa-reimport:-990061:rygrad-relati
 sag skjul_person    s op_skjul_person       n:daa-reimport:-990061:rygrad-relation-v1                      'PURGE_BLOKERET: aaben_batch'    OK                                     -                                        - L7
 sag fund_import     w op_fund_paastand      n:daa-reimport:-990061:bt-samtidig                             BOGTEKST_PREVIEW_AENDRET         OK                                     BOGTEKST_IMPORT_AABEN                    -
 sag fund_import     s op_fund_tekst         n:daa-reimport:-990061:bt-samtidig                             OK                               REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED -                                        S
+sag spor            w op_spor               n:daa-reimport:-990061:bt-samtidig                             PURGE_PREVIEW_AENDRET            OK                                     OK                                       -
 sag udloeb          w op_import             'n:daa-reimport:-990061:bt-samtidig'                           55P03                            OK                                     BOGTEKST_IMPORT_AABEN                    - UDLOEB
 # 4. Tekstrettelse. En personsletning afvises, mens en godkendelse venter (aaben_batch); S stopper derfor ved L7 og ikke ved DAEK.
 sag rettelse        w op_rettelse           n:daa-reimport:-883001:t5-source-text-revision                 BOGTEKST_PREVIEW_AENDRET         OK                                     OK                                       -

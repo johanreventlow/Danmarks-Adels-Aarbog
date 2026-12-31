@@ -202,6 +202,13 @@ def _faelles_navn(a: dict, b: dict) -> bool:
     return not kald and x[0] == y[0]
 
 
+def _samme_fornavne(a: dict, b: dict, slaegt: set[str]) -> bool:
+    """Første navn eller kaldenavn er det samme, og de har ikke hver sit fornavn, den anden mangler: »Carl Otto« og »Carl Frederik« er brødre."""
+    x, y = ([lydnoegle(z) for z in navneled(n["navn"], slaegt)] for n in (a, b))
+    kald = [{lydnoegle(z) for z in navneled(n["kaldenavn"])} for n in (a, b)]
+    return bool(x and y) and (x[0] == y[0] or bool(kald[0] & {*y, *kald[1]} or kald[1] & set(x))) and not (set(x) - set(y) and set(y) - set(x))
+
+
 def _aarsafstand(a: dict | None, b: dict | None) -> int | None:
     x, y = ((z or {}).get("min") for z in (a, b))
     return abs(int(x[:4]) - int(y[:4])) if x and y else None
@@ -218,8 +225,8 @@ def _samme_aegtefaelle(m: dict, n: dict) -> bool:
     return _faelles_navn(m, n) and (vielse == 0 or (vielse is None if foedt is None else foedt <= 1))
 
 
-def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict[str, int], list[dict], list[dict]]:
-    """node-id → identitet; plus reglen for hver kobling og de næsten-træf, der ikke blev koblet."""
+def kobl(udgaver: list[list[dict]], rettelser: dict | None = None, slaegt: set[str] = frozenset()) -> tuple[dict[str, int], list[dict], list[dict]]:
+    """node-id → identitet; plus reglen for hver kobling og de næsten-træf, der ikke blev koblet.  `slaegt`: slægtsnavnet, som søskende har til fælles."""
     ident: dict[str, int] = {}
     medl: dict[int, list[dict]] = {}
     grunde: list[dict] = []
@@ -292,6 +299,7 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
                 rest.append(n)
                 continue
             i = regel = None
+            soeskende: set[int] = set()
             if n["rolle"] == "partner" and n["partner_til"] in ident:
                 h = {ident[v["partner"]] for m in medl[ident[n["partner_til"]]] for v in m["vielser"]
                      if v["partner"] in ident and v["partner"] != n["id"]}
@@ -313,6 +321,9 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
                      and (not _dag(m["foedsel"]) or not _dag(n["foedsel"]))
                      and (_aarsafstand(m["foedsel"], n["foedsel"]) or 0) <= 1}
                 h = {x for x in h if ledig(x, n)}
+                # Samme forælder og et fælles navneled har brødre også: strider fornavnene, afgør et menneske det.
+                soeskende = {x for x in h if not any(_samme_fornavne(m, n, slaegt) for m in medl[x])}
+                h -= soeskende
                 if len(h) == 1:
                     i, regel = h.pop(), "FORAELDER_OG_NAVN"
             if i is None:
@@ -338,6 +349,8 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
                                        for m in ms if m["foedsel"].get("min"))
                     if (samme_dag or naer) and ok(j, n) and n["udgave"] not in {m["udgave"] for m in ms}:
                         mulige.append({"node": n["id"], "identitet": j, "hvorfor": "SAMME_DAG" if samme_dag else "NAER"})
+                    elif j in soeskende:
+                        mulige.append({"node": n["id"], "identitet": j, "hvorfor": "SAMME_FORAELDER"})
                 i, regel = max(medl, default=0) + 1, "NY"
             saet(n, i, regel)
     # en enkes mand uden navn får sit navn fra den kilde, der nævner ham med den samme vielse; rækkefølgen er uden betydning
@@ -554,7 +567,7 @@ def main(argv: list[str] | None = None) -> int:
     slaegt = {x for n in a.slaegtsnavn or ["Reventlow", "Reventlou"] for x in fold(n).split()}
     ret = json.loads(a.rettelser.read_text(encoding="utf-8")) if a.rettelser else None
     try:
-        ident, grunde, mulige = kobl([n for _, n in udg], ret)
+        ident, grunde, mulige = kobl([n for _, n in udg], ret, slaegt)
     except SammenligningsFejl as e:
         print(f"FEJL {e}", file=sys.stderr)
         return 2

@@ -298,7 +298,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catal
          END
 $$;
 DO $uaendret$
-DECLARE r record; v_ny boolean; v_gl boolean; v_uens integer; v_ja integer; n integer; v_krop text; t0 timestamptz; t1 timestamptz; v_med interval; v_uden interval;
+DECLARE r record; v_ny boolean; v_gl boolean; v_uens integer; v_ja integer; n integer; v_krop text; v_sprog text; t0 timestamptz; t1 timestamptz; v_med interval; v_uden interval;
 BEGIN
   PERFORM pg_temp.tb_tjek('den gamle sammenligning er prods',(SELECT md5(prosrc)='ed0340a723a5a17600e7e18a1776c792' FROM pg_proc WHERE oid='pg_temp.tb_vaerdi_gammel(text,jsonb,text,text)'::regprocedure));
   FOR r IN SELECT * FROM bg_sag ORDER BY n,version LOOP
@@ -317,8 +317,10 @@ BEGIN
   PERFORM pg_temp.tb_tjek('tekst og dato sammenlignes som før',n=0,n||' forskelle');
   -- Krogen må ikke gøre de gamle bindinger langsomme: som SQL-funktion blev den planlagt ved hvert kald, og et tjek tog 35 gange så lang tid.
   -- Målt mod den samme krop uden krog; den rigtige forskel er 10-25 %, så grænsen er rummelig nok til en travl maskine.
-  SELECT replace(prosrc,'OR private.family_event_binding_ok(p_promotion_id)','') INTO v_krop FROM pg_proc WHERE oid='private.assertion_binding_current(uuid)'::regprocedure;
-  EXECUTE format('CREATE FUNCTION pg_temp.tb_uden_krog(p_promotion_id uuid) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS %L',v_krop);
+  -- Uden tillægskernen er kroppen sql, med den plpgsql.
+  SELECT replace(replace(p.prosrc,'OR private.family_event_binding_ok(p_promotion_id)',''),'RETURN private.family_event_binding_ok(p_promotion_id);','RETURN false;'),l.lanname
+    INTO v_krop,v_sprog FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid='private.assertion_binding_current(uuid)'::regprocedure;
+  EXECUTE format('CREATE FUNCTION pg_temp.tb_uden_krog(p_promotion_id uuid) RETURNS boolean LANGUAGE %I STABLE SET search_path=pg_catalog AS %L',v_sprog,v_krop);
   FOR r IN SELECT x FROM generate_series(1,3) x LOOP
     t0:=clock_timestamp();
     PERFORM count(*) FILTER (WHERE private.assertion_binding_current(p.id)) FROM (SELECT id FROM private.interpretation_promotion ORDER BY id LIMIT 1000) p;
