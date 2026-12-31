@@ -102400,7 +102400,7 @@ WITH RECURSIVE
         WHEN 'conclusion' THEN (j->>'target_type'='fact' AND j->>'target_id' IN (SELECT id FROM fv))
           OR (j->>'target_type'='relation' AND j->>'target_id' IN (SELECT id FROM rv))
         WHEN 'citation' THEN j->>'assertion_id' IN (SELECT id FROM av) OR ce.row_pk->>'id' IN (SELECT id::text FROM vb WHERE art='slet')
-          OR (j->>'assertion_id' IN (SELECT id FROM avb) AND private.person_purge_naevner(j,p_person_id,(SELECT ord FROM soeg),(SELECT aar FROM soeg)))
+          OR (j IS NOT NULL AND j->>'assertion_id' IN (SELECT id FROM avb) AND private.person_purge_naevner(j,p_person_id,(SELECT ord FROM soeg),(SELECT aar FROM soeg)))
         WHEN 'note' THEN (j->>'target_type'='person' AND j->>'target_id'=p_person_id::text)
           OR (j->>'target_type'='family' AND j->>'target_id' IN (SELECT id::text FROM famc))
           OR (j->>'target_type'='fact' AND j->>'target_id' IN (SELECT id FROM fva))
