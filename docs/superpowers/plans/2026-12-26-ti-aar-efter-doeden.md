@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` eller `superpowers:executing-plans`. Trin har afkrydsningsfelter.
 
-Status: godkendt af projektejeren 2026-12-26, med anbefalingen om »Slet helt« nedenfor. Uafhængigt review er gjort, og fundene er skrevet ind. Intet er bygget.
+Status: godkendt af projektejeren 2026-12-26, med anbefalingen om »Slet helt« nedenfor. Uafhængigt review er gjort, og fundene er skrevet ind. Bygget i PR #991 og i prod 2026-12-31 (§135).
 
 **Mål:** En person, der er død inden for de seneste ti år, ses ikke af gæster og medlemmer. Det samme gælder en person uden kendt dødsår, der er født for under 110 år siden. Redaktøren ser alt som i dag.
 **Design:** [synlighed-vielse-og-ti-aar](../specs/2026-12-25-synlighed-vielse-og-ti-aar-design.md), regel B (afsnit 3), godkendt 2026-12-26. Regel A er i prod (§121).
