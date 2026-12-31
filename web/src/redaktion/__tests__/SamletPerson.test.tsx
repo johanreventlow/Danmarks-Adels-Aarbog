@@ -63,8 +63,15 @@ describe('hvem siden viser', () => {
     await screen.findByText('Levende');
     expect(screen.getByText('Privat')).toBeTruthy();
     expect(screen.getByText('Ikke publiceret')).toBeTruthy();
+    expect(screen.queryByText(/^Skjult for gæster/)).toBeNull();
     expect(screen.getByText('Du ser siden som redaktør. Gæster ser den ikke.')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Vis som læser/ }).getAttribute('href')).toBe(`/person/${NY}`);
+  });
+  test('nyligt_doed: databasen skjuler personen uden et andet mærke (#909)', async () => {
+    mocks.hentPersonStatus.mockResolvedValue(status({ skjult: true }));
+    vis();
+    await screen.findByText('Skjult for gæster, fordi personen er død inden for ti år eller kan være det');
+    expect(screen.getByText('Du ser siden som redaktør. Gæster ser den ikke.')).toBeTruthy();
   });
   test('en afdød og offentlig person har ingen note; er kun den ene udgaves række ikke publiceret, står udgaven der', async () => {
     mocks.hentPersonStatus.mockResolvedValue(status().map((s) => ({ ...s, upubliceret: s.id === GAMMEL })));

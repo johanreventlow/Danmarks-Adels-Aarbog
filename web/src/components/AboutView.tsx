@@ -12,7 +12,7 @@
 //   uden dem er der intet forslag, og stamfædrene står allerede under linjerne.
 // - Feedet viser slægtens egne personer, når der er flere slægter (feedModel: kunModellensPersoner).
 import { useEffect, useId, useMemo, useState, type ComponentProps } from 'react';
-import { groupBlocks, indledningKilde, parseNarrativ } from '@daa/core';
+import { groupBlocks, indledningKilde, parseNarrativ, skrivesOgsaa } from '@daa/core';
 import { T } from '../theme';
 import type { FeedPinInput } from '@daa/feed';
 import type { AboutSection } from '../data/public';
@@ -22,6 +22,7 @@ import { useSlaegtsVaaben } from '../data/useSlaegtsVaaben';
 import { SignedImg } from './SignedImg';
 import { KortFejl } from './KortFejl';
 import { fetchFeedPins } from '../data/feedPins';
+import { standardSlaegtId } from '../data/slaegter';
 import { redaktionensForslag } from '../data/home';
 import { synligeLinjer } from '../data/lineage';
 import { useKlarEllerVent } from '../useKlarEllerVent';
@@ -81,6 +82,7 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
   // l.linje er en stabil nøgle, ikke bogens kode; den trykte betegnelse er åbent punkt 1, så
   // linjen vises med sit navn. Tekniske nøgler vises aldrig (samme filter som søgningen).
   const linjer = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);
+  const ogsaa = model && skrivesOgsaa(model.navneformer?.[slaegt.id ?? standardSlaegtId(model) ?? '']);
   const forslag = useMemo(
     () => (model && feedPins ? redaktionensForslag(model, feedPins, 4, new Date().getFullYear()) : []),
     [model, feedPins],
@@ -105,6 +107,7 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
         <div style={{ flex: '1 1 480px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p style={etiket}>Slægt i Danmarks Adels Aarbog</p>
           <h1 id="slaegt-titel" style={{ margin: 0, fontFamily: T.serif, fontSize: 'clamp(40px, 7vw, 64px)', lineHeight: 1, fontWeight: 500, color: T.ink }}>{slaegt.navn}<Doedskors slug={slaegt.slug} stor /></h1>
+          {ogsaa && <p style={{ margin: 0, fontFamily: T.serif, fontSize: 17, color: T.inkSecondary }}>{ogsaa}</p>}
           {slaegt.ikkeUdgivet && <span><IkkeUdgivet /></span>}
           <span aria-hidden="true" style={{ display: 'block', width: 44, height: 1.5, background: T.gold }} />
           {/* Linjen har sin plads, før tallene kendes. */}

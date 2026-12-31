@@ -2155,10 +2155,8 @@ CREATE TABLE lineage (                   -- SLÆGTSLINJE / GREN (fx Reventlows f
   status    TEXT,                          -- fri tekst, fx 'uddød', 'kendt hul / ikke undersøgt'
   -- families-efternavn ('Reventlow'); NULL = udeledt/ukendt (udledt-slægtsnavn-design). Bevidst en
   -- ren kolonne, IKKE en fact-række (afviger fra invariant 3 "alt er et faktum", som ellers
-  -- gælder lineage-attributter som adling/floruit) — lineage_effective_slaegtsnavn() kaldes
-  -- rekursivt op ad parent_lineage_id INDE i regen_person_visning's per-person-trigger-sti; en
-  -- fact/assertion/conclusion-join i den løkke ville være markant dyrere. Hvis efternavnet en dag
-  -- får brug for evidenslag (fx to DAA-udgaver uenige om et grennavn), genovervej dette.
+  -- gælder lineage-attributter som adling/floruit). Bogens andre skrivemåder af navnet er fakta af
+  -- typen 'navneform' på samme række; private.person_slaegtsnavn slår begge dele op.
   slaegtsnavn TEXT,
   -- Præsenslistens EGEN, sekventielle nummerering af de nulevende linjer (springer uddøde
   -- linjer over) — IKKE det samme som `kode` (stamtræets faste nummerering). NULL = linjen
@@ -7817,6 +7815,12 @@ INSERT INTO vocab (scheme, code, label) VALUES
   ('faktatype','adelsnavn','Adelsnavn — linjens navn efter titlen, som bogen skriver det (fx »af Reventlow«)')
 ON CONFLICT (scheme, code) DO NOTHING;
 
+-- Navneform (spec docs/superpowers/specs/2026-12-28-navneformer-design.md): en anden skrivemåde af slægtsnavnet, som en bog bruger. Et faktum på
+-- den lineage, der bærer navnet (slaegtsnavn); skrives kun af red_tilfoej_navneform.
+INSERT INTO vocab (scheme, code, label) VALUES
+  ('faktatype','navneform','Navneform — en anden skrivemåde af linjens slægtsnavn, som bogen skriver det')
+ON CONFLICT (scheme, code) DO NOTHING;
+
 -- Medie-metadata (spec docs/superpowers/specs/2026-08-06-medie-metadata-design.md §1).
 -- Faktatyper på media-entiteten — ingen kolonner (invariant 2+3). Skrives via red_upsert_fakta.
 INSERT INTO vocab (scheme, code, label) VALUES
@@ -9558,6 +9562,64 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.person_gruppe_skjult(bigint) FROM PUBLIC, anon, authenticated, service_role;
 
+-- #909: er personen død inden for de seneste ti år (dansk dato), eller er dødsåret ukendt og fødslen under 110 år tilbage? Begravelse og dåb tæller
+-- som død og fødsel, og alle poster om samme person (samme_som) regnes sammen. Kun årstal: datoen er årets sidste dag. »Efter 2020« regnes som 2020.
+-- En forældet dato og en post med en uafklaret samme_som kan skjule, men ikke vise: kun en afklaret eller omstridt død med øvre grænse gør dødsåret
+-- kendt, og kun fra poster, der hænger sammen med afklarede samme_som. Et faktum uden valgt påstand tæller ikke; prod-scriptets før-kontrol stopper ved dem.
+-- Gruppen hentes for sig, og planen er fast: i én forespørgsel var opslaget ca. 100 gange langsommere, og ellers planlægges der forfra ved hvert kald.
+-- Dansk dato og ikke current_date, fordi en gæst selv kan vælge tidszone i kaldet. Bruges af person_offentlig (db-rls.sql) og regen_person_floruit.
+CREATE OR REPLACE FUNCTION private.person_nyligt_doed(p_pid bigint)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET plan_cache_mode = force_generic_plan AS $$
+DECLARE
+  v_idag date := (now() AT TIME ZONE 'Europe/Copenhagen')::date;
+  v_doed date; v_doed_senest date; v_foedt date; v_gruppe bigint[]; v_sikre bigint[];
+BEGIN
+  WITH RECURSIVE grp(pid,sikker) AS (
+    SELECT p_pid,true
+    UNION
+    SELECT n.pid,g.sikker AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=n.rid AND c.status='afklaret')
+      FROM grp g CROSS JOIN LATERAL (
+      SELECT r.objekt_id,r.id FROM public.relation r
+       WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=g.pid
+      UNION ALL
+      SELECT r.subjekt_id,r.id FROM public.relation r
+       WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.objekt_id=g.pid
+    ) n(pid,rid))
+  SELECT array_agg(grp.pid),array_agg(grp.pid) FILTER (WHERE grp.sikker) INTO v_gruppe,v_sikre FROM grp;
+  SELECT max(a.date_max) FILTER (WHERE f.faktatype IN ('død','begravelse') AND c.status IN ('afklaret','omstridt') AND f.subjekt_id=ANY(v_sikre)),
+         max(greatest(a.date_min,a.date_max)) FILTER (WHERE f.faktatype IN ('død','begravelse')),
+         max(greatest(a.date_min,a.date_max)) FILTER (WHERE f.faktatype IN ('fødsel','dåb'))
+    INTO v_doed, v_doed_senest, v_foedt
+    FROM public.fact f
+    JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id AND c.status IS DISTINCT FROM 'tilbagetrukket'
+    JOIN public.assertion a ON a.id=c.valgt_assertion_id
+   WHERE f.subjekt_type='person' AND f.subjekt_id=ANY(v_gruppe) AND f.faktatype IN ('død','begravelse','fødsel','dåb');
+  RETURN coalesce(v_doed_senest >= v_idag - interval '10 years', false)
+      OR (v_doed IS NULL AND coalesce(v_foedt >= v_idag - interval '110 years', false));
+END $$;
+REVOKE ALL ON FUNCTION private.person_nyligt_doed(bigint) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Grundreglen: død, ikke privat, ikke kladde, og ingen anden post om samme person er levende eller privat. person_offentlig (db-rls.sql) er
+-- grundreglen og ti-års-prøven. Importen og »Slet helt« bruger grundreglen alene, så en nyligt død behandles dér som enhver anden afdød (#909).
+CREATE OR REPLACE FUNCTION private.person_grundregel(p_pid bigint)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  -- FAIL-CLOSED på levende: 'levende = false' udelukker også NULL (NULL = false → NULL → ej true),
+  -- så en person hvor levende aldrig blev sat ikke lækker. privat: NULL behandles som ikke-privat.
+  -- staged (K2-kuratering): en ny udgaves poster skjules indtil redaktør har matchet dem; NULL =
+  -- ikke-staget = synlig (kun loaderen sætter TRUE, så NULL-default er sikkert her). Cascader til
+  -- fact/relation/narrative via entitet_offentlig (F-02c) — ét ændringspunkt for hele PII-fladen.
+  -- #415: rækken er desuden skjult, hvis et andet medlem af dens samme_som-gruppe er levende/privat
+  -- (person_gruppe_skjult) — en ældre udgaves alias må ikke vise en nulevende. staged smitter ikke.
+  RETURN EXISTS (
+    SELECT 1 FROM public.person p
+     WHERE p.id = p_pid AND p.levende = false
+       AND coalesce(p.privat, false) = false
+       AND coalesce(p.staged, false) = false
+  ) AND NOT public.person_gruppe_skjult(p_pid);
+END $$;
+REVOKE ALL ON FUNCTION private.person_grundregel(bigint) FROM PUBLIC, anon, authenticated, service_role;
+
 -- ---------- CACHE-REGENERERING & TRIGGERS ----------
 -- visning_floruit (visning-floruit-design §5, 2026-11-19): årsspændet over daterede, afklarede og valgte påstande på
 -- personens fakta undtagen fødsel/død og på fakta for offentlige familier, hvor personen er partner uden konfidens
@@ -9585,7 +9647,7 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM family_member m JOIN person q ON q.id=m.person_id
                       WHERE m.family_id=fm.family_id
                         AND (q.levende IS NOT FALSE OR coalesce(q.privat,false) OR coalesce(q.staged,false)
-                             OR public.person_gruppe_skjult(q.id)))
+                             OR public.person_gruppe_skjult(q.id) OR private.person_nyligt_doed(q.id)))
   ),
   floruit AS (
     -- least/greatest normaliserer pr. række (en omvendt påstand date_min>date_max må ikke give '1400–1300');
@@ -9638,6 +9700,41 @@ RETURNS bigint LANGUAGE sql STABLE SET search_path=public AS $$
 $$;
 REVOKE ALL ON FUNCTION private.person_visnings_fakt(bigint,text) FROM PUBLIC, anon, authenticated, service_role;
 
+-- Personens slægtsnavn: antal forskellige navne, og når der er præcis ét, navnet og alle dets former (navnet selv og de afklarede skrivemåder
+-- på den linje, der bærer det). Linjerne kommer fra både linjekoden (person_external_id.linje) og linjemedlemskabet (person_lineage_membership,
+-- role 'member'), som evidenskædens personer kun har (review 37 D1). Går op til første linje med et navn som lineage_effective_slaegtsnavn.
+CREATE OR REPLACE FUNCTION private.person_slaegtsnavn(p_person_id bigint, OUT antal int, OUT navn text, OUT former text[])
+RETURNS record LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$   -- plpgsql: planen genbruges, når mange personer genberegnes
+#variable_conflict use_column
+BEGIN
+  WITH baerer AS (
+    SELECT DISTINCT b.id, b.slaegtsnavn
+      FROM (SELECT l.id FROM person_external_id pei JOIN lineage l ON l.source_id = pei.source_id AND l.kode = pei.linje WHERE pei.person_id = p_person_id
+            UNION
+            SELECT plm.lineage_id FROM person_lineage_membership plm WHERE plm.person_id = p_person_id AND plm.role = 'member') x
+      CROSS JOIN LATERAL (SELECT l.id, l.slaegtsnavn FROM unnest(lineage_ancestors(x.id)) WITH ORDINALITY a(id, nr) JOIN lineage l ON l.id = a.id
+                           WHERE l.slaegtsnavn IS NOT NULL ORDER BY a.nr LIMIT 1) b
+  ), n AS (SELECT count(DISTINCT slaegtsnavn)::int AS antal, min(slaegtsnavn) AS navn FROM baerer)
+  SELECT n.antal, CASE WHEN n.antal = 1 THEN n.navn END,
+         CASE WHEN n.antal = 1 THEN array_prepend(n.navn, ARRAY(
+           SELECT a.vaerdi_tekst FROM fact f
+             JOIN conclusion c ON c.target_type = 'fact' AND c.target_id = f.id AND c.status = 'afklaret'
+             JOIN assertion a ON a.id = c.valgt_assertion_id
+            WHERE f.subjekt_type = 'lineage' AND f.faktatype = 'navneform' AND f.subjekt_id IN (SELECT id FROM baerer))) END
+    INTO antal, navn, former FROM n;
+END $$;
+
+-- Står slægtsnavnet allerede i navnet? Navnet ender på en af formerne, som det står eller uden klammer, parenteser til sidst og »til (gods)«.
+CREATE OR REPLACE FUNCTION private.slaegtsnavn_i_navn(p_navn text, p_former text[])
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM regexp_replace(translate(p_navn, '[]', ''), '(\s*\([^()]*\))+\s*$', '') AS u(navn)
+      CROSS JOIN LATERAL regexp_replace(regexp_replace(u.navn, '\s+til\s[^()]*$', ''), '(\s*\([^()]*\))+\s*$', '') AS t(navn)
+      CROSS JOIN unnest(ARRAY[p_navn, u.navn, t.navn]) AS n(navn) CROSS JOIN unnest(p_former) AS f(form)
+     WHERE slaegtsnavn_suffiks_match(n.navn, f.form));
+$$;
+REVOKE ALL ON FUNCTION private.person_slaegtsnavn(bigint), private.slaegtsnavn_i_navn(text,text[]) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Recompute cache-felter fra personens konklusioner. Læser den VALGTE assertions værdi pr. faktatype.
 -- Udvidet (udledt-slægtsnavn-design §4.5) til også at sætte visning_efternavn/visning_fuldt_navn.
 -- Efternavn-opslaget er fan-out-sikkert: LATERAL sikrer ÉN lineage_effective_slaegtsnavn-kald pr.
@@ -9654,18 +9751,9 @@ REVOKE ALL ON FUNCTION private.person_visnings_fakt(bigint,text) FROM PUBLIC, an
 --    Valget ligger i private.person_visnings_fakt, som red_upsert_fakta også bruger.
 CREATE OR REPLACE FUNCTION regen_person_visning(pid BIGINT)
 RETURNS void LANGUAGE plpgsql SET search_path=public AS $$
-DECLARE v_n_distinct INT; v_slaegtsnavn TEXT;
+DECLARE v_n_distinct INT; v_slaegtsnavn TEXT; v_former TEXT[];
 BEGIN
-  -- Review 37 D1: linjerne kommer fra både linjekoden (person_external_id.linje) og linjemedlemskabet
-  -- (person_lineage_membership, role 'member'), som evidenskædens personer kun har. UNION: samme linje tæller én gang.
-  SELECT count(DISTINCT sn.v), min(sn.v) INTO v_n_distinct, v_slaegtsnavn
-  FROM (SELECT l.id FROM person_external_id pei
-          JOIN lineage l ON l.source_id = pei.source_id AND l.kode = pei.linje
-         WHERE pei.person_id = pid
-        UNION
-        SELECT plm.lineage_id FROM person_lineage_membership plm
-         WHERE plm.person_id = pid AND plm.role = 'member') x
-  CROSS JOIN LATERAL (SELECT lineage_effective_slaegtsnavn(x.id) AS v) sn;
+  SELECT s.antal, s.navn, s.former INTO v_n_distinct, v_slaegtsnavn, v_former FROM private.person_slaegtsnavn(pid) s;
 
   WITH navn_agg AS (
     SELECT
@@ -9688,13 +9776,13 @@ BEGIN
       CASE
         WHEN navn_agg.navn IS NULL THEN NULL
         WHEN coalesce(v_n_distinct,0) <> 1 THEN NULL
-        WHEN slaegtsnavn_suffiks_match(navn_agg.navn, v_slaegtsnavn) THEN NULL
+        WHEN private.slaegtsnavn_i_navn(navn_agg.navn, v_former) THEN NULL
         ELSE v_slaegtsnavn
       END AS efternavn,
       CASE
         WHEN navn_agg.navn IS NULL THEN NULL
         WHEN coalesce(v_n_distinct,0) <> 1 THEN navn_agg.navn
-        WHEN slaegtsnavn_suffiks_match(navn_agg.navn, v_slaegtsnavn) THEN navn_agg.navn
+        WHEN private.slaegtsnavn_i_navn(navn_agg.navn, v_former) THEN navn_agg.navn
         ELSE navn_agg.navn || ' ' || v_slaegtsnavn
       END AS fuldt
     FROM navn_agg
@@ -9730,18 +9818,59 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Partnerne i alle familier, som personen eller en anden post om samme person (samme_som) er med i: deres synlighed følger gruppen.
+CREATE OR REPLACE FUNCTION regen_gruppens_familier(p_person_id BIGINT)
+RETURNS void LANGUAGE plpgsql SET search_path=public AS $$
+DECLARE v_fid BIGINT;
+BEGIN
+  FOR v_fid IN SELECT DISTINCT fm.family_id FROM family_member fm
+                WHERE fm.person_id IN (SELECT g.pid FROM _samme_som_gruppe(p_person_id) g)
+                ORDER BY fm.family_id LOOP
+    PERFORM regen_familie_partnere(v_fid);
+  END LOOP;
+END $$;
+
+-- En skrivemåde (navneform) på en linje er ændret: genberegn de medlemmer af linjen og dens undergrene, hvor det gemte navn ikke passer med
+-- reglen; i id-orden (fast låserækkefølge). Kræver ikke den gamle form, så det virker også efter en sletning eller en fortrydelse.
+CREATE OR REPLACE FUNCTION private.regen_navneform(p_lineage_id bigint)
+RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE v_pid bigint;
+BEGIN
+  FOR v_pid IN
+    SELECT p.id FROM (
+        SELECT pei.person_id FROM lineage_descendants(p_lineage_id) d(id) JOIN lineage l ON l.id = d.id
+          JOIN person_external_id pei ON pei.source_id = l.source_id AND pei.linje = l.kode
+        UNION
+        SELECT plm.person_id FROM lineage_descendants(p_lineage_id) d(id) JOIN person_lineage_membership plm ON plm.lineage_id = d.id AND plm.role = 'member') m
+      JOIN person p ON p.id = m.person_id CROSS JOIN LATERAL private.person_slaegtsnavn(p.id) s
+     WHERE s.antal = 1 AND p.visning_navn IS NOT NULL AND (p.visning_efternavn IS NULL) <> private.slaegtsnavn_i_navn(p.visning_navn, s.former)
+     ORDER BY p.id
+  LOOP
+    PERFORM regen_person_visning(v_pid);
+  END LOOP;
+END $$;
+REVOKE ALL ON FUNCTION private.regen_navneform(bigint) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Trigger-wrapper: udled berørt person fra conclusion-rækkens fact-target. Et familie-faktum
 -- (visning-floruit) regenererer familiens partneres visning_floruit.
 CREATE OR REPLACE FUNCTION trg_regen_from_conclusion()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
-DECLARE v_subjekt_id BIGINT; v_type TEXT;
+DECLARE v_subjekt_id BIGINT; v_type TEXT; v_faktatype TEXT;
 BEGIN
-  SELECT f.subjekt_id, f.subjekt_type INTO v_subjekt_id, v_type FROM fact f
+  SELECT f.subjekt_id, f.subjekt_type, f.faktatype INTO v_subjekt_id, v_type, v_faktatype FROM fact f
     WHERE f.id = coalesce(NEW.target_id, OLD.target_id)
       AND coalesce(NEW.target_type, OLD.target_type)='fact'
-      AND f.subjekt_type IN ('person','family');
-  IF v_type = 'person' THEN PERFORM regen_person_visning(v_subjekt_id);
+      AND (f.subjekt_type IN ('person','family') OR (f.subjekt_type = 'lineage' AND f.faktatype = 'navneform'));
+  IF coalesce(NEW.target_type, OLD.target_type)='relation' THEN
+    -- #909: kun en afklaret samme_som kan gøre et dødsår kendt for den anden post.
+    PERFORM regen_gruppens_familier(r.subjekt_id) FROM relation r WHERE r.id = coalesce(NEW.target_id, OLD.target_id)
+       AND r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person';
+  ELSIF v_type = 'person' THEN
+    PERFORM regen_person_visning(v_subjekt_id);
+    -- #909: en livsdato kan skjule eller vise personen og dermed familiens fakta.
+    IF v_faktatype IN ('død','begravelse','fødsel','dåb') THEN PERFORM regen_gruppens_familier(v_subjekt_id); END IF;
   ELSIF v_type = 'family' THEN PERFORM regen_familie_partnere(v_subjekt_id);
+  ELSIF v_type = 'lineage' THEN PERFORM private.regen_navneform(v_subjekt_id);
   END IF;
   RETURN NULL;
 END $$;
@@ -9754,13 +9883,18 @@ CREATE TRIGGER trg_conclusion_regen
 -- Edits af den VALGTE assertion ændrer cache-værdien uden at conclusion-rækken røres.
 CREATE OR REPLACE FUNCTION trg_regen_from_assertion()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
-DECLARE v_subjekt_id BIGINT; v_type TEXT;
+DECLARE v_subjekt_id BIGINT; v_type TEXT; v_faktatype TEXT;
 BEGIN
-  SELECT f.subjekt_id, f.subjekt_type INTO v_subjekt_id, v_type FROM fact f
+  SELECT f.subjekt_id, f.subjekt_type, f.faktatype INTO v_subjekt_id, v_type, v_faktatype FROM fact f
     JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id
-    WHERE c.valgt_assertion_id = NEW.id AND f.subjekt_type IN ('person','family');
-  IF v_type = 'person' THEN PERFORM regen_person_visning(v_subjekt_id);
+    WHERE c.valgt_assertion_id = NEW.id
+      AND (f.subjekt_type IN ('person','family') OR (f.subjekt_type = 'lineage' AND f.faktatype = 'navneform'));
+  IF v_type = 'person' THEN
+    PERFORM regen_person_visning(v_subjekt_id);
+    -- #909: en livsdato kan skjule eller vise personen og dermed familiens fakta.
+    IF v_faktatype IN ('død','begravelse','fødsel','dåb') THEN PERFORM regen_gruppens_familier(v_subjekt_id); END IF;
   ELSIF v_type = 'family' THEN PERFORM regen_familie_partnere(v_subjekt_id);
+  ELSIF v_type = 'lineage' THEN PERFORM private.regen_navneform(v_subjekt_id);
   END IF;
   RETURN NULL;
 END $$;
@@ -9801,13 +9935,8 @@ CREATE TRIGGER trg_family_member_regen
 -- regenereres, ikke kun personens egne.
 CREATE OR REPLACE FUNCTION trg_regen_from_person_offentlighed()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
-DECLARE v_fid BIGINT;
 BEGIN
-  FOR v_fid IN SELECT DISTINCT fm.family_id FROM family_member fm
-                WHERE fm.person_id IN (SELECT g.pid FROM _samme_som_gruppe(NEW.id) g)
-                ORDER BY fm.family_id LOOP
-    PERFORM regen_familie_partnere(v_fid);
-  END LOOP;
+  PERFORM regen_gruppens_familier(NEW.id);
   RETURN NULL;
 END $$;
 
@@ -9852,7 +9981,7 @@ CREATE OR REPLACE TRIGGER trg_samme_som_regen_del
 -- kun funktioner oprettet EFTER den EXECUTE). Triggerfunktioner kontrolleres ikke for EXECUTE ved affyring, og
 -- regen_familie_partnere/regen_person_floruit kaldes kun fra triggere og regen, der affyres af ejerens SECURITY
 -- DEFINER-skrivere.
-REVOKE EXECUTE ON FUNCTION regen_person_floruit(bigint), regen_familie_partnere(bigint), trg_regen_from_family_member(),
+REVOKE EXECUTE ON FUNCTION regen_person_floruit(bigint), regen_familie_partnere(bigint), regen_gruppens_familier(bigint), trg_regen_from_family_member(),
   trg_regen_from_person_offentlighed(), trg_regen_from_samme_som() FROM PUBLIC, anon, authenticated, service_role;
 
 -- Udledt-slægtsnavn-invalidation (spec §4.7): linje-medlemskab (person_external_id) og
@@ -9990,6 +10119,9 @@ BEGIN
   IF p_faktatype = 'forældrefamilie' THEN
     RAISE EXCEPTION 'Brug red_tilfoej_foraeldre_paastand / red_vaelg_foraeldre til forældrefamilie';
   END IF;
+  IF p_faktatype = 'navneform' THEN
+    RAISE EXCEPTION 'NAVNEFORM_EGEN_SKRIVER: brug red_tilfoej_navneform til en skrivemåde af et slægtsnavn' USING ERRCODE = '22023';
+  END IF;
   -- #389: kilde, trykt side og bogens ord valideres, før et ændringssæt åbnes.
   SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, p_bogens_ord, p_kilde_fritekst);
   -- Review 37 D5: et omvendt datointerval og en ukendt kvalifikator afvises, før et ændringssæt åbnes (blok 3:
@@ -10043,6 +10175,9 @@ BEGIN
   IF (SELECT faktatype FROM fact WHERE id=p_fact_id) = 'forældrefamilie' THEN
     RAISE EXCEPTION 'Brug red_tilfoej_foraeldre_paastand til forældrefamilie-slottet';
   END IF;
+  IF (SELECT faktatype FROM fact WHERE id=p_fact_id) = 'navneform' THEN
+    RAISE EXCEPTION 'NAVNEFORM_EGEN_SKRIVER: brug red_tilfoej_navneform til en skrivemåde af et slægtsnavn' USING ERRCODE = '22023';
+  END IF;
   -- #389: kilde, trykt side og bogens ord valideres, før et ændringssæt åbnes.
   SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, p_bogens_ord, p_kilde_fritekst);
   -- Review 37 D5: et omvendt datointerval og en ukendt kvalifikator afvises, før et ændringssæt åbnes (blok 3:
@@ -10077,6 +10212,9 @@ BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   IF p_faktatype = 'forældrefamilie' THEN
     RAISE EXCEPTION 'Brug red_tilfoej_foraeldre_paastand / red_vaelg_foraeldre til forældrefamilie';
+  END IF;
+  IF p_faktatype = 'navneform' THEN
+    RAISE EXCEPTION 'NAVNEFORM_EGEN_SKRIVER: brug red_tilfoej_navneform til en skrivemåde af et slægtsnavn' USING ERRCODE = '22023';
   END IF;
   -- #389: kilde, trykt side og bogens ord valideres, før et ændringssæt åbnes.
   SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, p_bogens_ord, p_kilde_fritekst);
@@ -10160,6 +10298,9 @@ BEGIN
   END IF;
   IF (SELECT f.faktatype FROM assertion a JOIN fact f ON f.id=a.target_id AND a.target_type='fact' WHERE a.id=p_assertion_id) = 'forældrefamilie' THEN
     RAISE EXCEPTION 'Forældrefamilie-slottets påstande redigeres ikke (uforanderlige) — brug red_tilfoej_foraeldre_paastand';
+  END IF;
+  IF (SELECT f.faktatype FROM assertion a JOIN fact f ON f.id=a.target_id AND a.target_type='fact' WHERE a.id=p_assertion_id) = 'navneform' THEN
+    RAISE EXCEPTION 'NAVNEFORM_EGEN_SKRIVER: brug red_tilfoej_navneform til en skrivemåde af et slægtsnavn' USING ERRCODE = '22023';
   END IF;
   SELECT * INTO v_old FROM assertion WHERE id=p_assertion_id;
   IF v_old.id IS NULL THEN RAISE EXCEPTION 'Ukendt assertion %', p_assertion_id; END IF;
@@ -10292,6 +10433,47 @@ BEGIN
   UPDATE conclusion SET status='tilbagetrukket', blaastemplet_naar=current_date
     WHERE target_type='fact' AND target_id=p_fact_id AND status='afklaret';
 END $$;
+
+-- En skrivemåde af slægtsnavnet, som en bog bruger, på den linje, der bærer navnet. Findes den, lægges kilden til som en påstand mere, og en udtaget
+-- skrivemåde bliver gældende igen. Tages ud med red_tilbagetraek_fakta. Medlemmernes viste navne følger af trg_conclusion_regen.
+CREATE OR REPLACE FUNCTION public.red_tilfoej_navneform(p_lineage_id bigint, p_form text, p_source_id bigint, p_side_trykt text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_form text := btrim(regexp_replace(p_form, '\s+', ' ', 'g')); v_navn text; v_k record; v_fact bigint; v_assert bigint; v_cit bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM begin_change_set('red_tilfoej_navneform', format('Tilføjede skrivemåde på linje %s', p_lineage_id), 'lineage', p_lineage_id);
+  -- Låsen gør, at to samtidige kald ikke laver to fakta for samme form. Den tages efter ændringssættet (tests/sql/tillaeg-laase-inventar.py).
+  SELECT slaegtsnavn INTO v_navn FROM lineage WHERE id = p_lineage_id FOR NO KEY UPDATE;
+  IF v_navn IS NULL THEN
+    RAISE EXCEPTION 'NAVNEFORM_LINJE: linje % findes ikke eller bærer ikke selv et slægtsnavn', p_lineage_id USING ERRCODE = '22023';
+  END IF;
+  IF v_form IS NULL OR v_form !~ '[[:alpha:]]' OR v_form ~ '[][()]' OR v_form ~* '^(von|van|af|de|den|der|du|la|le|zu|zum|zur|til)( |$)' THEN
+    RAISE EXCEPTION 'NAVNEFORM_UGYLDIG: skriv slægtsnavnet alene, uden »von«, »af« eller lignende foran og uden parenteser' USING ERRCODE = '22023';
+  END IF;
+  IF slaegtsnavn_normaliser(v_form) = slaegtsnavn_normaliser(v_navn) THEN
+    RAISE EXCEPTION 'NAVNEFORM_EGET_NAVN: det er allerede linjens slægtsnavn' USING ERRCODE = '22023';
+  END IF;
+  IF p_source_id IS NULL THEN
+    RAISE EXCEPTION 'NAVNEFORM_KILDE_MANGLER: vælg den bog, der bruger skrivemåden' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, true, NULL);
+  SELECT f.id INTO v_fact FROM fact f JOIN assertion a ON a.target_type = 'fact' AND a.target_id = f.id
+   WHERE f.subjekt_type = 'lineage' AND f.subjekt_id = p_lineage_id AND f.faktatype = 'navneform'
+     AND slaegtsnavn_normaliser(a.vaerdi_tekst) = slaegtsnavn_normaliser(v_form) ORDER BY f.id LIMIT 1;
+  IF v_fact IS NULL THEN
+    INSERT INTO fact(subjekt_type, subjekt_id, faktatype) VALUES ('lineage', p_lineage_id, 'navneform') RETURNING id INTO v_fact;
+  END IF;
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, uforanderlig) VALUES ('fact', v_fact, v_form, false) RETURNING id INTO v_assert;
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_assert, v_k.source_id, v_k.side, v_k.citat_tekst, v_k.kvalitet) RETURNING id INTO v_cit;
+  INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
+    VALUES ('fact', v_fact, v_assert, 'afklaret', 'Redaktør', current_date)
+    ON CONFLICT (target_type, target_id) DO UPDATE SET status = 'afklaret', blaastemplet_af = 'Redaktør', blaastemplet_naar = current_date
+      WHERE conclusion.status <> 'afklaret';
+  RETURN jsonb_build_object('fact_id', v_fact, 'assertion_id', v_assert, 'citation_id', v_cit);
+END $$;
+REVOKE ALL ON FUNCTION public.red_tilfoej_navneform(bigint,text,bigint,text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.red_tilfoej_navneform(bigint,text,bigint,text) TO authenticated;
 
 -- ---------- INDEKSER (relations-/evidens-opslag; UI + traversal) ----------
 CREATE INDEX IF NOT EXISTS ix_fammember_person   ON family_member(person_id);
@@ -10605,7 +10787,7 @@ END $$;
 -- Review 37 P11 (projektejeren 2026-11-22: én sletteknap, systemet vælger): hvorfor en person IKKE kan slettes, så det
 -- kan fortrydes. NULL = personen er offentlig (public.person_offentlig: afdød, ikke privat, ikke staged, ikke skjult af
 -- sin samme_som-gruppe), og den simple sletning (red_slet_person) er tilladt. Ellers årsagen i fast prioritet:
--- 'levende' (også NULL = ukendt) → 'privat' → 'staged' → 'samme_som_skjult'; 'findes_ikke' for et ukendt id og
+-- 'levende' (også NULL = ukendt) → 'privat' → 'staged' → 'samme_som_skjult' → 'nyligt_doed' (#909); 'findes_ikke' for et ukendt id og
 -- 'ukendt', hvis person_offentlig en dag får en regel, som listen her ikke kender (fail-closed: stadig afvist).
 -- Fælles for red_slet_person (afvisningen) og red_slet_person_preview (klientens valg af vej), så de ikke kan skilles.
 -- plpgsql, fordi person_offentlig først defineres i db-rls.sql. Kun ejeren kan kalde den.
@@ -10620,6 +10802,7 @@ BEGIN
   IF coalesce(v_privat, false) THEN RETURN 'privat'; END IF;
   IF coalesce(v_staged, false) THEN RETURN 'staged'; END IF;
   IF public.person_gruppe_skjult(p_person_id) THEN RETURN 'samme_som_skjult'; END IF;
+  IF private.person_nyligt_doed(p_person_id) THEN RETURN 'nyligt_doed'; END IF;
   RETURN 'ukendt';
 END $$;
 REVOKE ALL ON FUNCTION private.person_slet_aarsag(bigint) FROM PUBLIC, anon, authenticated, service_role;
@@ -14605,7 +14788,7 @@ BEGIN
     SELECT v.*, h.tab, h.id, coalesce(v.fs, pf.s) AS fp, coalesce(v.es, pe.s) AS ep,
            CASE WHEN h.tab = 'fact' OR h.mt = 'fact' THEN coalesce(m.s, h.r)->>'faktatype'
                 WHEN h.tab IN ('relation','family_member') OR h.mt = 'relation' THEN coalesce(m.s, h.r)->>'rolle' END AS om,
-           coalesce(h.mt = 'fact' AND m.s->>'faktatype' IN ('navn','tilnavn','titel','fødenavn','adelsnavn'), false) AS tekst_ok,
+           coalesce(h.mt = 'fact' AND m.s->>'faktatype' IN ('navn','tilnavn','titel','fødenavn','adelsnavn','navneform'), false) AS tekst_ok,
            CASE WHEN h.tab = 'relation' THEN CASE WHEN mp.ei IS NOT NULL THEN mp.et ELSE mp.ft END
                 WHEN h.tab = 'family_member' AND p_type IS DISTINCT FROM 'person' THEN 'person'
                 WHEN h.mt = 'relation' THEN lower(CASE WHEN er.objekt THEN m.s->>'subjekt_type' ELSE m.s->>'objekt_type' END) END AS pt,
@@ -14785,6 +14968,7 @@ BEGIN
     ('red_tilbagetraek_fakta', ARRAY['conclusion'], 'conclusion', 1),
     ('red_upsert_fakta', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
     ('red_opret_fakta', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
+    ('red_tilfoej_navneform', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
     ('red_ret_ocr_paastand', ARRAY['assertion'], 'assertion', 1),
     ('red_ret_ocr_felt', ARRAY['import_korrektion','assertion','person'], 'import_korrektion', 1),
     -- personen selv, feedet og hændelserne
@@ -28676,11 +28860,11 @@ REVOKE ALL ON FUNCTION private.person_purge_inventar(), private.person_purge_und
 -- (projektejeren 2026-11-20): en relation direkte mellem et medie og en bevaret familie består med sin historik, og
 -- mediet låses (NY-E), så redaktionen kan finde og genfrigive det. Er P offentlig, er
 -- adfærden uændret. plpgsql (sen binding), fordi public.person_offentlig først oprettes i db-rls.sql; reglen findes
--- dermed ét sted. En person, der ikke (længere) findes, er ikke »ikke-offentlig« her: EFTER-planen udvider sig aldrig.
+-- dermed ét sted. En nyligt død (#909) regnes her som offentlig: grundreglen, ikke person_offentlig. En person, der ikke (længere) findes, er ikke »ikke-offentlig« her: EFTER-planen udvider sig aldrig.
 CREATE OR REPLACE FUNCTION private.person_purge_ikke_offentlig(p_person_id bigint)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $purge_ikke_offentlig$
 BEGIN
-  RETURN EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id) AND NOT public.person_offentlig(p_person_id);
+  RETURN EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id) AND NOT private.person_grundregel(p_person_id);
 END
 $purge_ikke_offentlig$;
 -- Familierne, hvis indhold slettes ud over Fam_del's (Fam_ind). Fra levende medlemskaber; plan, historiklukning,
@@ -30382,6 +30566,10 @@ RETURNS TABLE(fulde text[], korte text[], renset boolean) LANGUAGE sql STABLE SE
     SELECT regexp_replace(n.navn, ' [^ ]+$', ''), split_part(n.navn, ' ', -1) FROM rene n
      WHERE n.slags = 'navn' AND n.navn LIKE '% %'
        AND NOT EXISTS (SELECT 1 FROM linje l WHERE NOT right(lower(' ' || n.navn), length(l.navn) + 1) = lower(' ' || l.navn))
+    UNION
+    -- Slægtens navn og skrivemåder lægges kun til: visning_efternavn er tom, når navnet står i bogens navn med en anden skrivemåde eller i klammer.
+    SELECT n.navn, f.form FROM rene n CROSS JOIN (SELECT btrim(regexp_replace(x, '\s+', ' ', 'g')) AS form FROM private.person_slaegtsnavn(p_person_id) s, unnest(s.former) x) f
+     WHERE n.slags = 'navn' AND NOT right(lower(' ' || n.navn), length(f.form) + 1) = lower(' ' || f.form)
   ), alle AS (
     SELECT fornavne, efternavn FROM delt
     UNION
@@ -32647,7 +32835,9 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog,
   aar AS (SELECT extract(year FROM date_min)::int::text AS aar FROM oplysning WHERE faktatype='fødsel' AND extract(year FROM date_min)=extract(year FROM date_max)
       UNION SELECT m[1] FROM (SELECT visning_foedt AS tekst FROM profil UNION SELECT i.value::text FROM private.interpretation i WHERE i.source_persona_id=ANY(p_personaer) AND i.predicate='person.birth') t CROSS JOIN LATERAL regexp_matches(t.tekst,'(?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])','g') m)
   SELECT jsonb_build_object('fornavne',coalesce((SELECT jsonb_agg(DISTINCT ord) FROM ord WHERE slags='navn' AND ord NOT IN (SELECT ord FROM slaegt)),'[]'),
-    'slaegtsnavne',coalesce((SELECT jsonb_agg(DISTINCT ord) FROM ord WHERE slags='navn' AND ord IN (SELECT ord FROM slaegt)),'[]'),
+    -- Slægtens navn og skrivemåder lægges til, også når bogens navn gør visning_efternavn tom.
+    'slaegtsnavne',coalesce((SELECT jsonb_agg(DISTINCT ord) FROM (SELECT ord FROM ord WHERE slags='navn' AND ord IN (SELECT ord FROM slaegt)
+      UNION SELECT o.ord FROM private.bogtekst_navneord(ARRAY(SELECT unnest(s.former) FROM private.person_slaegtsnavn(p_person_id) s)) o WHERE o.slags='navn') x),'[]'),
     'sammensatte',coalesce((SELECT jsonb_agg(DISTINCT sammen) FROM ord WHERE sammen IS NOT NULL AND ord NOT IN (SELECT ord FROM slaegt) AND substr(sammen,char_length(ord)+1) NOT IN (SELECT ord FROM slaegt)),'[]'),
     'foedselsaar',coalesce((SELECT jsonb_agg(DISTINCT aar) FROM aar),'[]'),
     'ikke_soegt',coalesce((SELECT jsonb_agg(DISTINCT ord) FROM ord WHERE slags='forkortet'),'[]'))
@@ -35682,7 +35872,7 @@ BEGIN
           v_person_id:=(v_d->>'person_id')::bigint;
           -- Stabilisér den offentlige person mod samtidig purge; importens egen person er ikke en kort_samme-person (som i identity_rule).
           PERFORM 1 FROM public.person WHERE id=v_person_id FOR SHARE;
-          IF NOT FOUND OR NOT public.person_offentlig(v_person_id)
+          IF NOT FOUND OR NOT private.person_grundregel(v_person_id)
              OR EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='person' AND w.op='INSERT'
                          AND w.pk=jsonb_build_object('id',v_person_id)) THEN
             RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
@@ -35907,7 +36097,7 @@ BEGIN
       IF v_person_id IS NOT NULL THEN
         -- Læs den offentlige person og stabilisér referencen mod samtidig purge.
         PERFORM 1 FROM public.person WHERE id=v_person_id FOR SHARE;
-        IF NOT FOUND OR NOT public.person_offentlig(v_person_id) THEN
+        IF NOT FOUND OR NOT private.person_grundregel(v_person_id) THEN
           RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
         END IF;
       END IF;
@@ -36045,7 +36235,7 @@ BEGIN
   IF v_int.decision_evidence->>'family_id' IS DISTINCT FROM p_family_id::text THEN
     RAISE EXCEPTION 'UDSKUDT_FORTOLKNING_FORKERT_FAMILIE';
   END IF;
-  IF NOT public.person_offentlig(p_person_id) THEN
+  IF NOT private.person_grundregel(p_person_id) THEN
     -- Skjult i forvejen: kalderen skriver rækken selv, men kun for en person, importen selv har oprettet.
     PERFORM private.kraev_egen_person(v_import,p_person_id);
     RETURN false;
@@ -36110,7 +36300,7 @@ BEGIN
   FOR r IN SELECT u.* FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status='forberedt'
             ORDER BY u.family_id,u.person_id,u.id LOOP
     IF private.creation_import_after_sha('person',jsonb_build_object('id',r.person_id)) IS DISTINCT FROM r.person_sha256
-       OR NOT public.person_offentlig(r.person_id)
+       OR NOT private.person_grundregel(r.person_id)
        OR NOT EXISTS (SELECT 1 FROM public.family WHERE id=r.family_id)
        OR EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=r.family_id AND m.person_id=r.person_id)
        OR NOT EXISTS (SELECT 1 FROM private.interpretation_current c
@@ -36790,7 +36980,7 @@ BEGIN
   ELSE
     -- kort_samme: en offentlig person, ikke importens egen, og den, afgørelsen udpeger.
     IF v_disp.person_id IS DISTINCT FROM p_canonical_person_id OR p_evidence->>'noegle' IS DISTINCT FROM v_persona.persona_key
-       OR NOT public.person_offentlig(p_canonical_person_id)
+       OR NOT private.person_grundregel(p_canonical_person_id)
        OR EXISTS (SELECT 1 FROM private.creation_import_write w
                    WHERE w.import_id=v_import.id AND w.tabel='person' AND w.op='INSERT'
                      AND w.pk=jsonb_build_object('id',p_canonical_person_id)) THEN
@@ -38760,7 +38950,7 @@ BEGIN
       IF EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import.id AND w.tabel='person' AND w.op='INSERT'
                     AND w.pk=jsonb_build_object('id',v_aeg_person)) THEN
         v_aeg_egen:=true; v_alle:=v_alle||v_aeg_person;
-      ELSIF NOT public.person_offentlig(v_aeg_person) THEN
+      ELSIF NOT private.person_grundregel(v_aeg_person) THEN
         PERFORM private.kraev_egen_person(v_import.id,v_aeg_person);   -- skjult prod-person: IMPORT_PERSON_FREMMED
       END IF;
     END IF;
@@ -39063,7 +39253,7 @@ BEGIN
   IF NOT v_har_aeg AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_aeg_person) THEN
     RAISE EXCEPTION 'FAMILY_MARRIAGE_AFVIGER';
   END IF;
-  IF NOT v_har_aeg AND NOT public.person_offentlig(v_aeg_person) THEN
+  IF NOT v_har_aeg AND NOT private.person_grundregel(v_aeg_person) THEN
     PERFORM private.kraev_egen_person(v_import.id,v_aeg_person);       -- skjult prod-person: IMPORT_PERSON_FREMMED
   END IF;
 

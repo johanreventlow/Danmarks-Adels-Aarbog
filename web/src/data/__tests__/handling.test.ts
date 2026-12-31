@@ -88,6 +88,7 @@ const KLARER_SIG_UDEN_SVAR: Raekke[] = [
   ['tilbagetraekFakta', 'red_tilbagetraek_fakta', { factId: M }],
   ['fortryd', 'red_fortryd_change_set', { payload: { changeSetId: M } }],
   ['tilfoejEmbede', 'red_tilfoej_embede', { payload: { organisationId: 900002, rolle: 'ridder', naevntSom: false, sourceId: 7, citat: 'opdigtet' } }],
+  ['tilfoejNavneform', 'red_tilfoej_navneform', { subjektType: 'lineage', vaerdi: 'Prøveflet', kildeSourceId: 7 }],
   ['retEmbede', 'red_ret_embede', { relationId: M, payload: { rolle: 'ridder', naevntSom: true, forventet: {} } }],
   ['retEjerforhold', 'red_ret_ejerforhold', { relationId: M, payload: { rolle: 'ejer', periodeRaw: '' } }],
 ];

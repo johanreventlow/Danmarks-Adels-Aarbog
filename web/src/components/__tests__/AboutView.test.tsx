@@ -53,6 +53,17 @@ describe('AboutView (slægtens forside)', () => {
     await screen.findByTestId('feed');
   });
 
+  it('viser slægtens andre skrivemåder under navnet, og kun denne slægts', async () => {
+    const medFormer = { ...model, slaegtsnavne: { 1: 'Skovstjerne', 2: 'Birk' }, navneformer: { 1: ['Skowstierne', 'Skovstierne'], 2: ['Bjerk'] } } as Model;
+    const { unmount } = vis({ slaegt: { ...SLAEGT, id: '1' }, model: medFormer });
+    expect(screen.getByText('Skrives også Skowstierne og Skovstierne')).toBeTruthy();
+    await screen.findByTestId('feed');
+    unmount();
+    vis({ slaegt: { ...SLAEGT, id: '1' } });
+    expect(screen.queryByText(/Skrives også/)).toBeNull();
+    await screen.findByTestId('feed');
+  });
+
   it('sætter et dødskors ved navnet på en uddød slægt, og kun dér', async () => {
     const { unmount } = vis({ slaegt: { slug: 'revenfeld', navn: 'Revenfeld' } });
     expect(screen.getByRole('heading', { level: 1, name: 'Revenfeld uddød slægt' })).toBeTruthy();

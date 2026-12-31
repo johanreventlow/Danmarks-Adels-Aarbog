@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-31 — Nyligt døde er skjult for gæster i ti år (#909)
+
+En person vises først for gæster og medlemmer, når der er gået ti år efter dødsfaldet. Fem personer og to vielser er skjult nu. Redaktøren ser dem stadig, og
+Redaktionen siger, at læserne ikke gør. Gælder straks på siden og i appen, men appens gemte kopi kan vise dem i op til 30 dage. Se [§135](database-historik.md).
+
+## 2026-12-31 — Søgningen finder et slægtsnavn på alle dets skrivemåder
+
+Har en slægt flere skrivemåder, finder en søgning på den ene også dem, der er skrevet med den anden. Slægtens side viser »Skrives også …«. Redaktøren opretter og
+fjerner skrivemåderne under »Slægten« i Redaktionen (kun web), med bog og side. Gælder web og app; appen får det ved næste telefonbyg. Ingen databaseændring, og
+intet ser anderledes ud, før der er oprettet skrivemåder.
+
 ## 2026-12-30 — 1939-importens engangsprogrammer er arkiveret
 
 62 programmer, som kun kunne bruges til Reventlows 1939-data, og deres tests er taget ud. De ligger stadig i historikken; oversigten og kommandoerne til at hente
@@ -9,6 +20,11 @@ dem frem står i [arkivets README](../.claude/skills/daa-extract/scripts/arkiv/R
 
 Ahlefeldt er den sjette slægt på siden og den største hidtil: 2.132 personer, 796 familier, 15 linjer og 1.321 biografier. Personer, der kan leve i dag, er skjult.
 En del dødsdatoer, og alle embeder, ordener og godser, kan foreløbig kun læses i biografierne. Se [§133](database-historik.md).
+
+## 2026-12-28 — Slægtsnavnet står ikke længere dobbelt (#990)
+
+Et slægtsnavn, der står i klammer, før en parentes eller før »til (gods)« i bogens navn, bliver ikke sat på en gang til. Databasen kan også gemme en slægts andre skrivemåder
+med bog og side, så de bliver genkendt. Søgning på skrivemåderne og et felt til dem i Redaktionen følger i næste PR. I prod 31/12 ([§134](database-historik.md)).
 
 ## 2026-12-28 — Familien siger, når den valgte udgave ikke har en post om et barn
 

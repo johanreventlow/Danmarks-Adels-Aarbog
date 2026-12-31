@@ -407,8 +407,8 @@ def test_ukendt_person_maskeres():
 
 def test_doedskort_forklarer_at_afdoed_goer_synlig():
     q, = spm(ark(), "doedsgrundlag", record_key="I-2")
-    # »også uden login« gælder i dag; formuleringen følger person_offentlig og er ikke et løfte om fremtidens adgang (beslutning 22/12)
-    assert "synlig for læserne" in q["valg"][0]["konsekvens"] and "uden login" in q["valg"][0]["konsekvens"] and q["valg"][0]["valg"] == "afdoed"
+    # »også uden login« gælder i dag; formuleringen følger person_offentlig (og ti-års-reglen, #909) og er ikke et løfte om fremtidens adgang (beslutning 22/12)
+    assert "synlig for læserne" in q["valg"][0]["konsekvens"] and "uden login" in q["valg"][0]["konsekvens"] and "seneste ti år" in q["valg"][0]["konsekvens"] and q["valg"][0]["valg"] == "afdoed"
 
 
 def test_kort_uden_bogens_tekst_stilles_ikke():

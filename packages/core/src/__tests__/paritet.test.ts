@@ -45,7 +45,7 @@ const RPCER: Record<string, Post> = {
   public_person_bio_source_versions: B, public_person_bio_source_versions_v2: B,
   red_min_handling: B, red_bekraeft_media_upload: B, red_match_personer: B, red_media_efter_sha: B, red_media_interne_felter: B, red_person_narrative_records: B,
   red_registrer_media_variant: B, red_slet_person_preview: B, red_udrens_media_preview: B,
-  public_person_facts: B,
+  public_person_facts: B, person_offentlig: B,
   public_person_kreds: web('mobilen henter hele modellen til sin lokale kopi (#622)'),
   hist_for_subjekt: mobil('mobilen skifter til red_historik i #781'),
   hist_for_subjekter: web('mobilen viser kun historik for ét subjekt ad gangen; samlet historik er ikke planlagt (paritetsrapport 2.6)'),
@@ -73,6 +73,7 @@ const RPCER: Record<string, Post> = {
 // Her står dem, der bevidst kun findes i den ene app; får den anden dem også, fejler testen, og posten skal væk.
 const SKRIVEKALD: Record<string, Post> = {
   red_slet_kildetekst: web(IKKE_SLET_HELT),
+  red_tilfoej_navneform: web('skrivemåder af et slægtsnavn oprettes kun på web (spec 2026-12-28, 6)'),
   red_ret_embede: web('embeder rettes kun på web indtil redaktionens etape 7 (#552)'),
   red_ret_ejerforhold: web('ejerforhold rettes kun på web indtil redaktionens etape 7 (#552)'),
 };

@@ -288,3 +288,50 @@ for (const listen of ['tom', 'fejl'] as const) {
     await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({ timeout: 30_000 });
   });
 }
+
+test('skrivemåder: redaktøren opretter én, slægtens side viser den, og søgningen finder på tværs; fjernet er alt som før', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await mock(page, 'historical');
+  let former: { id: number; tekst: string }[] = [];
+  const skrevet: unknown[] = [];
+  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route(/\/rest\/v1\/(fact|conclusion|assertion)\?/, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/fact')) return route.fulfill(json(url.searchParams.get('faktatype') === 'eq.navneform' ? former.map((f) => ({ id: f.id, subjekt_id: 20 })) : []));
+    if (url.pathname.endsWith('/conclusion')) return route.fulfill(json(former.map((f) => ({ target_id: f.id, valgt_assertion_id: f.id + 100 }))));
+    return route.fulfill(json(former.map((f) => ({ id: f.id + 100, vaerdi_tekst: f.tekst }))));
+  });
+  await page.route('**/rest/v1/rpc/red_tilfoej_navneform', (route) => {
+    const args = route.request().postDataJSON() as { p_form: string };
+    skrevet.push(args);
+    former = [...former, { id: 500 + former.length, tekst: args.p_form }];
+    return route.fulfill(json({ fact_id: 500 }));
+  });
+  await page.route('**/rest/v1/rpc/red_tilbagetraek_fakta', (route) => { former = []; return route.fulfill(json(null)); });
+
+  await page.goto('/soeg?q=Asger%20Ask');
+  await expect(page.getByText('Ingen hedder »Asger Ask«')).toBeVisible({ timeout: 30_000 });
+  await logInd(page);
+  await page.goto('/redaktion/slaegt/21');
+  const afsnit = page.getByRole('region', { name: 'Skrivemåder af Ask' });
+  await expect(afsnit).toBeVisible({ timeout: 30_000 });
+  await afsnit.getByLabel(/Ny skrivemåde/).fill('Eksempel');
+  await afsnit.getByLabel('Kilde').selectOption({ index: 1 });
+  await afsnit.getByLabel('Trykt side').fill('55');
+  await page.screenshot({ path: info.outputPath('redaktion.png'), fullPage: true });
+  await afsnit.getByRole('button', { name: 'Tilføj skrivemåde' }).click();
+  await expect(afsnit.getByRole('button', { name: 'Fjern skrivemåden Eksempel' })).toBeVisible();
+  expect(skrevet).toEqual([expect.objectContaining({ p_lineage_id: 20, p_form: 'Eksempel', p_side_trykt: '55' })]);
+
+  await page.goto('/slaegt/ask');
+  await expect(page.getByText('Skrives også Eksempel')).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath('slaegt.png') });
+  await page.goto('/soeg?q=Asger%20Ask');
+  await expect(page.getByRole('link', { name: /Asger Eksempel/ })).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath('soeg.png') });
+
+  await page.goto('/redaktion/slaegt/21');
+  await afsnit.getByRole('button', { name: 'Fjern skrivemåden Eksempel' }).click();
+  await page.getByRole('button', { name: 'Fjern skrivemåden', exact: true }).click();
+  await expect(afsnit.getByRole('button', { name: /Fjern skrivemåden/ })).toHaveCount(0);
+});

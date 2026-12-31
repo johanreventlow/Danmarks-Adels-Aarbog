@@ -333,6 +333,7 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
   const laesSvar: Record<string, (body: Record<string, unknown>) => unknown> = {
     narrative_record_contract_version: () => 2, public_person_source_coordinates_samlet: () => mock.koordinater, hist_for_subjekter: () => [],
     public_slaegt_personer: () => slaegtSvar(mock.tabeller).public_slaegt_personer, public_slaegt_familier: () => slaegtSvar(mock.tabeller).public_slaegt_familier,
+    person_offentlig: (b) => mock.tabeller.person.some((p) => p.id === b.pid && p.levende === false && !p.privat && !p.staged),
     public_person_facts: (b) => offentligeFakta(mock.tabeller, (b.p_person_ids as number[]).map(Number)),
     public_person_bio_source_versions_v2: (b) => mock.biografier.filter((r) => (b.p_person_ids as number[]).map(Number).includes(Number(r.person_id))),
     red_person_grid_udsnit: (b) => mock.ark.filter((r) => String(r.person_id) === String(b.p_person_id)),
