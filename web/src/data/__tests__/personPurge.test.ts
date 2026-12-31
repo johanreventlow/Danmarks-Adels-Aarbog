@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { executePurgeOprydning, executeSletHelt, fetchNavnILog, purgeFejl, purgeStorage, type PurgeFil, type PurgeStorageDeps } from '../personPurge';
+import { executePurgeOprydning, executeSletHelt, fetchNavnILog, fetchPosterUdenProfil, purgeFejl, purgeStorage, type PurgeFil, type PurgeStorageDeps } from '../personPurge';
 import { buildRpcCall, planCall, submitChange } from '../redaktionWrite';
 import { supabase } from '../../supabase';
 
@@ -189,11 +189,26 @@ describe('bogens tekst', () => {
       expect(() => planCall(change(p), 'redaktion')).toThrow(/Ufuldstændig/);
     }
   });
+  it('svarene »lad den stå« sendes blandt stederne, tæller ikke som et valg og har deres eget loft', () => {
+    const staar = { staar: 'f'.repeat(64) };
+    const sted = { tabel: 'private.source_observation', pk: { id: 'obs-1' }, kolonne: 'verbatim_text' };
+    const fund = [...Array(50).fill(sted), ...Array(500).fill(staar)];
+    expect(buildRpcCall(change({ ...valg, fund }))?.args.p_fund).toEqual(fund);
+    for (const f of [[...fund, staar], [...fund, sted]]) expect(() => planCall(change({ ...valg, fund: f }), 'redaktion')).toThrow(/Ufuldstændig/);
+    expect(() => planCall(change({ ...valg, helePoster: [], fund: [staar] }), 'redaktion')).toThrow(/Ufuldstændig/);
+  });
+  it('posterne uden profil hentes med personens id, summen og pladsen; et tomt svar er en fejl', async () => {
+    vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: [{ source_record_id: 'post-1' }], error: null } as never);
+    await expect(fetchPosterUdenProfil('1791', sha, 2000)).resolves.toHaveLength(1);
+    expect(supabase.rpc).toHaveBeenLastCalledWith('red_slet_poster_uden_profil', { p_person_id: '1791', p_sum: sha, p_fra: 2000 });
+    vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: [], error: null } as never);
+    await expect(fetchPosterUdenProfil('1791', sha, 0)).rejects.toThrow();
+  });
   it('BOGTEKST_FUND_UKENDT lover ikke, at intet er ændret: stedet kan være dækket, selv om svaret gik tabt', () => {
     expect(purgeFejl({ code: 'P0001', message: 'BOGTEKST_FUND_UKENDT' }).tekst)
       .toBe('Stedet står ikke længere på listen. Det kan allerede være dækket. Se listen igen.');
   });
-  it.each(['BUNDET', 'DAEKKET', 'IKKE_SLETBAR', 'IMPORT_AABEN', 'PREVIEW_AENDRET', 'REST'])('BOGTEKST_%s har en tekst', (k) => {
+  it.each(['BUNDET', 'DAEKKET', 'IKKE_SLETBAR', 'IMPORT_AABEN', 'LINJE_TABT', 'MANGLER_SVAR', 'PREVIEW_AENDRET', 'REST'])('BOGTEKST_%s har en tekst', (k) => {
     const t = purgeFejl({ code: 'P0001', message: `BOGTEKST_${k}: public.narrative` }).tekst;
     expect(t).not.toMatch(/BOGTEKST/); expect(t).toMatch(/[Ii]ntet er ændret/);
   });

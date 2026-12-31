@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§134 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§136 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,26 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 136. Et tillæg kan føje oplysninger til personer, vi har (`tillaeg-kerne`) — DDL i prod (2026-12-31)
+
+En trykt liste kan nu føres ind som et »tillæg«, der lægger nye oplysninger ved siden af dem, en person har i forvejen. Bogens og redaktørens påstande overskrives ikke. Læserne
+mærker intet: der er ingen tillæg endnu, og ingen data er ændret.
+
+- **Lagt på 2026-12-31** på projektejerens forhåndsja af 28/12 med `tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-kerne` fra commit `e45670176` (PR #976, #883).
+  Blokkens SHA-256 begynder med `d6d157037183`.
+- **Ændret:** 56 nye og 42 erstattede funktioner, tabellen `private.tillaeg_udgivelse`, to nye kolonner i `private.creation_import_godkendelse` og udvidede regler på importens tabeller.
+- **Tid i prod:** importens tabeller var låst i 626 ms, og hele kørslen tog 14,1 sekunder. På generalprøvens kopi var låsen 33 ms.
+- **Første forsøg blev afbrudt** af blokkens egen grænse på 1 sekund pr. sætning og rullet helt tilbage. Prods server er ujævn: den samme læsning af `private.reimport_event` tog
+  mellem 12 og 2.679 ms. Andet forsøg blev først sendt, da før-kontrollen lige inden målte 12 ms. Regn aldrig med kopiens tider.
+- **Gæstekontrollen** nåede ikke at blive færdig på 30 sekunder i prod og har nu 10 minutter; den læser kun. En gæst og et medlem ser 4.076 personer, som før.
+- **Svartid:** `person_facts` for 200 personer tog 1.534 ms i prod lige efter. Gæstens grænse er 3 sekunder.
+- **Kontrol:** generalprøve med udrulning, tilbagerulning og udrulning igen på en kopi af prod. De tre udgivne importer kan skjules og fortrydes med samme resultat som før; kun Ahlefeldt
+  kunne fortrydes helt, for fristen er udløbet eller nogen har rettet i de to andre. Gæst og medlem ser det samme som før. Verify-enheden og efterkontrollen er grønne i prod.
+- **Første generalprøve stoppede** på 133 forskelle mellem prod og `schema.sql`. De er gennemgået og begrundet i `tools/tillaeg-kerne-ddl/kendte-afvigelser.txt`; de fleste er Supabases
+  standardrettigheder til `service_role`. Ingen af dem lader en gæst se flere rækker.
+- **Sikkerhedskopi lige før:** `daa-kopi-20261231T090219Z` (sha256 `25ac05e511c969f089b7bcea87c1345536c0b7abb44711fbaf329ffa3fb4350e`).
+- **Vejen tilbage:** `koer-blok.zsh tillaeg-kerne fortryd-ddl --jeg-mener-det` ([vejledning](runbooks/2026-12-26-tillaegskerne-ddl.md)), men kun indtil det første tillæg er forberedt.
 
 ## 135. En nyligt død er skjult for gæster i ti år (`ti-aar-efter-doeden`) — DDL og genberegning i prod (2026-12-31)
 

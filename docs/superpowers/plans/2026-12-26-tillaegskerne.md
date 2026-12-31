@@ -182,24 +182,25 @@ kan kun fortrydes samlet. Fortrydelsen får sit eget sæt med overskrift af `imp
 
 ### Skabelon for den nye operation
 
-#901's `samme_som` i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (afsnit D8) er forbilledet. Registreringen sker én gang,
+`samme_som` i `schema.sql` (afsnit D8) er forbilledet; udkastet er flyttet dertil med #965. Registreringen sker én gang,
 i opgave 4, for operationen `tillaeg`. Senere trin (også 7b's) registreres kun i `private.tillaeg_trin`.
 
-- [ ] `private.ensure_reimport_operations(ARRAY['tillaeg'])`
-- [ ] `private.validate_reimport_authorization_payload`, `public.red_reimport_batch_result`, `public.red_finalize_reimport`: tælling, navneliste, antal
-      nøgler, sum og elementpræfiks. **Nye ord sættes ind før listens sidste ord, og det nye tal forrest i tallisten**, så udkastets ankertekster
-      (`,26,27,28)`, `'import_hide','import_reverse')`, `+v_import_reverses)`) står uændret
-- [ ] `apply_reimport_helpers.R`: tilladt sæt af tællinger, klassens nøgleform, gren i dispatch og gateway
-- [ ] `build_import_manifest.py` (byggere, klasser, `PAYLOAD_ID_FELT`) og `run_import_chain.py` (`KAEDE_KLASSER`)
-- [ ] `db-rls.sql`'s allow-liste, `db-verify.sql`'s lister og en ny kontrolsum pr. ændret funktion, `db-migrations.sql`'s rettighedsblok
-- [ ] B1's `private.bogtekst_faste_ord()`: operationen `tillaeg` og de nye regelnavne. Id'er, positioner og regelnavn beholder navne fra
+- [x] `private.ensure_reimport_operations(ARRAY['tillaeg'])`
+- [x] `private.validate_reimport_authorization_payload`, `public.red_reimport_batch_result`, `public.red_finalize_reimport`: tælling, navneliste, antal
+      nøgler, sum og elementpræfiks. Udkastets ankertekster gælder ikke mere: nye ord står
+      sidst, og `synk.py` og `proev_udkast.py --fuld` bruges ikke
+- [x] `apply_reimport_helpers.R`: tilladt sæt af tællinger, klassens nøgleform, gren i dispatch og gateway
+- [x] `build_import_manifest.py` (bygger, klasse, nøglekontrakt). **Præciseret i bygningen:** klassen står i sin egen `TILLAEG_KLASSER` og ikke i
+      `KAEDE_KLASSER` i `run_import_chain.py`, for driveren kræver hver af dem i hver kædefil. Payload-id'et kontrolleres ikke, for payloaden er trinnets
+- [x] `db-rls.sql`'s allow-liste, `db-verify.sql`'s lister og en ny kontrolsum pr. ændret funktion, `db-migrations.sql`'s rettighedsblok
+- [x] B1's `private.bogtekst_faste_ord()`: operationen `tillaeg`. Regelnavnene kommer med trinnene i opgave 6-9. Id'er, positioner og regelnavn beholder navne fra
       `bogtekst_behold_noegler()`; resten må gerne blive dækket, for fortrydelsen læser skrivelisten
 
 ## De ni krav
 
 | Krav (7b-specen, afsnit 10) | Hvor | Prøve |
 |---|---|---|
-| 1 Alle låse før sammenligningen | Opgave 1, 5b, 11b | `laase_inventar`, `laase_daekket`; `to_forbindelser` (21 celler) |
+| 1 Alle låse før sammenligningen | Opgave 1, 5b, 11b | `laase_inventar`, `laase_daekket`; `to_forbindelser` (24 celler) |
 | 2 Kontrolsum efter låsene, også familier, godser og organisationer | Opgave 5a, 5b | `tilstand_alle_arter`, `tilstand_aendret_stopper` |
 | 3 Grundlaget er navngivet, udgivet og dets frist registreret lukket | Opgave 4 | `art_grundlag` |
 | 4 Forslag fra grundlaget kan accepteres; accepterede genbruges | Opgave 6 | `accept_grundlag`, `accept_genbrug` |
@@ -237,7 +238,7 @@ i opgave 4, for operationen `tillaeg`. Senere trin (også 7b's) registreres kun 
 **Før #901 er i main:** opgave 1 og 5a helt og opgave 2, så snart `fix/883-vielse-tekst` er i main. De rører hverken #901's 21 funktioner eller dens Python-
 og R-filer. 7b's PR 1b venter kun på 5a. Opgave 3 kan skrives, men `validate_interpretation_promotion_items` er blandt de 21.
 
-**»#901 er i main« er ikke nok.** De 21 rettelser ligger i `udkast-klassisk.sql`, ikke i `schema.sql`. Opgave 3, 4 og 5b-12 venter på Bardenfleths egen
+**Opfyldt 27/12:** Bardenfleths DDL er i main (#965) og i prod (§128). Indtil da gjaldt: de 21 rettelser lå i `udkast-klassisk.sql`, ikke i `schema.sql`. Opgave 3, 4 og 5b-12 venter på Bardenfleths egen
 DDL-PR, som flytter dem ind i `schema.sql`; en merge af #901 alene er ikke nok. Bardenfleth går først i prod (besluttet 25/12), så rækkefølgen dér er: B1 (§124),
 `er_kun_dato` (blokken `vielse-tekst`), `tillaeg-status`, Bardenfleths DDL, `tillaeg-binding`, `tillaeg-kerne`. (Databasedelen af B2 kommer før B5, fordi skriverne kun må køre med dens bevis.)
 
@@ -395,7 +396,7 @@ derfor som én gren pr. `value_kind`, og `assertion_binding_current` som en list
 
 ### Opgave 4: Importarten og operationen `tillaeg`
 
-**Rammer i prod:** nye private funktioner, én offentlig, og små indskud i syv fælles funktioner. En import uden nøglen er uændret. **Tilbage:** de gamle
+**Rammer i prod:** nye private funktioner, én offentlig, og små indskud i elleve fælles funktioner (se »Præciseret i bygningen«). En import uden nøglen er uændret. **Tilbage:** de gamle
 kroppe fra fortryd-filen, så længe ingen profil har nøglen. **Filer (4-10):** ret SQL-filerne, `tests/sql/test-tillaeg-kerne.sql` og fixturen fra 5a (her en
 mærket kilde). Kun afvigelser nævnes herefter.
 
@@ -420,17 +421,82 @@ mærket kilde). Kun afvigelser nævnes herefter.
   `validate_reimport_authorization_payload`'s kalder for importer (`red_authorize_import_reimport`), som ikke er blandt de 21, og igen i
   `red_apply_reimport_tillaeg`.
 
-- [ ] Skriv `art_config`: hver ugyldig form afvises (ekstra nøgle, ukendt prædikat, bopæl, tom liste, dubletter); en profil uden nøglen har samme
+**Præciseret i bygningen:**
+- **De fælles funktioner er elleve:** `validate_reimport_writer_config`, `validate_reimport_authorization_payload`, `red_authorize_import_reimport`, `red_authorize_reimport`,
+  `red_begin_reimport`, `begin_import_kerne`, `red_finalize_reimport`, `red_reimport_batch_result`, `red_finalize_import_batch`, `bogtekst_faste_ord` og
+  `bogtekst_element_noegler`. De ti første har kun fået linjer. I `bogtekst_element_noegler` er et udtryk pakket ind: `substr(…)` er blevet
+  `coalesce((private.tillaeg_element_led(…))[2],substr(…))`, som giver det samme for alle andre elementer end tillæggets.
+  Siden er den også begyndt at læse `bevis.persona_id`, som kun vielsens pakke har (opgave 9). Blokkens udgangspunkt er
+  `bdf2e260a` (bindingerne er i prod, §129).
+- **Spærringen ligger også i `begin_import_kerne`.** En autorisation fra `red_authorize_reimport` kender ingen import, men kan åbne en batch i en. Kontrollen i
+  `red_authorize_import_reimport` alene kunne altså gås uden om. Begge kalder `private.tillaeg_kraev_operationer(import, antal)`, som også kalder
+  `tillaeg_forudsaetning`, undtagen for skjul og fortryd: de må aldrig afhænge af grundlagets tilstand.
+- **`private.tillaeg_operationer()`** har en linje pr. operation: `altid`, `ny_bogtekst` eller `aldrig`. db-verify sammenholder den med tabellens CHECK. De private
+  forberedende er `source_evidence`, `clause_evidence`, `header_evidence`, `record_placement`, `record_persona_create`, `relation_persona` og
+  `interpretation_proposal`. `import_godkendelse`, `interpretation_accept` og `identity_rule` er forbudt: tillæggets egne trin afløser dem.
+- **Kontrollen, når batchen afsluttes,** er `private.tillaeg_kontroller(import, batch)`, kaldt i `red_finalize_import_batch`, én gang pr. batch. En batch, der ikke
+  afsluttes der, kan ikke gemmes. Den læser skrivelisten og ser derfor ikke en skrivning, som fangsten var slået fra under.
+  - **`TILLAEG_FREMMED_SKRIVNING`:** hver række i klassen `slettes`, og i skelettets tabeller i `public` (fx en linje), skal bære et af autorisationens
+    elementer. Ellers har en anden funktion (redaktionens, eller en almindelig genimport i samme transaktion) skrevet under batchen, og rækken ville blive
+    tillæggets. De syv forberedende operationer mærker ikke altid deres rækker, men skriver kun `skelet` i `private` (målt på alle importprøverne), så de er
+    fri. Det gælder også de to tabeller `…_placement_decision`, selv om de kan ændre, hvor en post står i slægten: `record_placement` mærker ikke sine egne.
+  - **Skjul og fortryd** sletter og retter, og de eneste nye rækker, de laver i de samme tabeller, er `private.narrative_publication_event` (målt) og de
+    afledte. Enhver anden ny række giver samme kode; ellers ville en fremmed persons række blive tillæggets og slettes ved fortrydelsen. Tilladt uden at være
+    målt, så en fortrydelse aldrig spærres: `private.narrative_record_publication` og `text_mention`. En fremmed række, skrevet *før* fortrydelsens eget kald,
+    stopper allerede på forhåndsvisningen (`IMPORT_FORTRYD_PREVIEW_AENDRET`).
+  - **`TILLAEG_NY_BOGTEKST`:** ved `ingen` ingen skrivning i bogens fem tabeller, `narrative`, `private.source_rendition` eller `private.extraction_run`. Hverken
+    `interpretation` eller `citation` er på listen; se opgave 5b og 6.
+- **`TILLAEG_NOEGLE_UKENDT`:** `red_authorize_reimport` kalder `private.tillaeg_kraev_noegler(kilde, elementer)` lige før autorisationen gemmes, og
+  `red_authorize_import_reimport` går gennem den. Nøglen skal være et uuid eller en SHA-256 (evt. med `#n`), `import_key` på en import af samme kilde eller nøglen
+  på en post eller en persona, der findes; en fortolknings nøgle er altid et uuid. Et navn eller en dato kan have formen (»kvastebro«, »1712-05-04«) og ville ellers stå i
+  autorisationen for altid. Fejlen nævner ikke nøglen, og andre elementer prøves ikke. **Følge:** et manifest med trin autoriseres først, når Forbered er gemt; personaen
+  kan ikke skrives i samme manifest som trinnet (Python tager kun `tillaeg` alene, og programmet autoriserer ét manifest ad gangen).
+  - **De andre veje til en autorisation kan ikke bære et tillægselement:** `…_reversal` og `…_cutover` gemmer altid tomme elementer. `…_name_completion` gemmer
+    fire faste nøgler, og de indlejrede elementer skal hedde `name-completion:<en post, der findes>`. `…_cases` og `…_case_reversal` skriver i en anden tabel
+    (`reimport_case_authorization`), har egne elementer og er lukket, siden kontrakten blev version 2. Ingen rolle kan skrive direkte i tabellen.
+- **`TILLAEG_IMPORTNOEGLE_UGYLDIG`:** `tillaeg_forudsaetning` prøver først, at importens `import_key` har nøglens form, så det opdages ved den første autorisation.
+- **`TILLAEG_UDEN_IMPORT`:** `red_begin_reimport` afviser en profil med nøglen. Importens egen vej kalder `begin_reimport_kerne` direkte og rammes ikke.
+- **`TILLAEG_PROFIL_MANGLER`:** findes en af importens profiler ikke, stopper `import_tillaeg_config`. Profiler kan ikke slettes, så en almindelig import mærker det aldrig.
+- **Et tillæg må have et andet, udgivet tillæg som grundlag:** en senere rettelse til samme liste. Reglerne er de samme som for enhver import.
+- **`private.tillaeg_praedikater()`** er de tyve prædikater, kernen og 7b's sortering skriver. Børn og andre familieled er heller ikke med. Flere tilføjes her.
+- **Formen på nøglen** tager også `ingen` uden grundlag; det afvises af `tillaeg_forudsaetning` med sin egen kode.
+- **`red_apply_reimport_tillaeg`** mærker elementet (`app.creation_import_element`), så skrivelisten bærer det. Trinnet må ikke efterlade et åbent ændringssæt eller
+  ændre importens to indstillinger (`TILLAEG_TRIN_INDSTILLING`; slår et trin dem fra og til igen, ses det ikke).
+- **Fejl fra et trin** kan bære bogens ord, så skriveren fanger dem. Begynder beskeden med en kode (`STORE_BOGSTAVER_MED_STREG`, alene eller fulgt af kolon
+  eller mellemrum), rejses koden, og resten falder væk; ellers `TILLAEG_TRIN_FEJL`.
+  DETAIL er kun elementet, SQLSTATE og reglens navn; et trins egen DETAIL følger ikke med. For 55P03, 40P01, 40001 og 57014 beholdes SQLSTATE (uden egen kode
+  hedder den `TILLAEG_TRIN_AFBRUDT`), så programmet kan sige hvorfor. **Kun `red_tillaeg_laas` giver et nyt forsøg** (opgave 11a); en optaget lås i et trin
+  stopper straks. Hvert trin er derfor en delransaktion: mål det i `faktum_varighed`, og sammenlign aldrig
+  en rækkes `xmin` med transaktionens id i opgave 5b-10.
+- **Kvitteringen** prøves af `private.tillaeg_kvittering_ok` (`TILLAEG_KVITTERING_UGYLDIG`): teksten `status` skal være der; hvert feltnavn står på listen
+  `private.tillaeg_kvittering_ord()`; værdierne er tal, sandt/falsk, null, uuid, SHA-256, et ord fra listen eller en nøgle, der findes (elementets, importens,
+  en posts eller en personas). Nøgleform alene er ikke nok: »kvastebro« har den også. Et nyt trin føjer sine ord til listen i sin egen opgave.
+- **Dispatchtabellen er tom.** db-verify prøver formen på hver linje. `tillaeg-laase-inventar.py` kan ikke følge kaldet: når et trin kommer til, skal dets
+  låse stå i `DYNAMISK` for `red_apply_reimport_tillaeg`.
+- **Manifestet** har elementet `{trin, noegle}`; nøglen må aldrig bære navne eller tekst, for den gemmes i autorisationen og hændelsen og kan ikke dækkes.
+  Formen er den samme i SQL (`private.tillaeg_element_led`, også i autorisationen), Python og R: 1-200 tegn af `a-z A-Z 0-9 . _ : # -`, først et bogstav eller tal,
+  skråstreg kun i præsenslisternes nøgler for ægtefælle og forælder (`liste#012/v1`, `/f1`),
+  og aldrig et stort bogstav fulgt af to små. De tre læser de samme eksempler (`tests/sql/import-kontrol/tillaeg-noegler.json`). Formen kan ikke afvise alle
+  navne og datoer; det gør `TILLAEG_NOEGLE_UKENDT` ovenfor. Et uuid og en SHA-256 slås ikke op dér, så **hvert trin skal slå sin nøgle op** (opgave 6-9).
+- **Kendte rester, som ikke lukkes:** tal i en kvittering er frie; en WARNING eller NOTICE fra et trin når klienten; en fejl formet som en kode
+  (»ZIMBELORD_KVASTEBRO«) kan ikke skelnes fra en. Trin bør derfor kun rejse faste koder og aldrig skrive en NOTICE.
+- **Når bogtekst slettes,** finder `bogtekst_element_noegler` nøglen efter trinnet, så payloaden i autorisationen dækkes. Et trin, hvis payload bærer bogens ord,
+  skal derfor have postens, personaens eller fortolkningens nøgle i elementet eller øverst i payloaden (`record_key`, `persona_key`, `interpretation_key`).
+
+- [x] Skriv `art_config`: hver ugyldig form afvises (ekstra nøgle, ukendt prædikat, bopæl, tom liste, dubletter); en profil uden nøglen har samme
       `profile_sha256` som før.
-- [ ] Skriv `art_grundlag`: hver af fejlkoderne ovenfor, med grundlag i hver status og med åben frist.
-- [ ] Skriv `art_bogtekst`: `ny` uden mærke afvises; `ny` med mærke går; `ingen` afviser INSERT i `source_record_occurrence`, `source_observation`,
+- [x] Skriv `art_grundlag`: hver af fejlkoderne ovenfor, med grundlag i hver status og med åben frist.
+- [x] Skriv `art_bogtekst`: `ny` uden mærke afvises; `ny` med mærke går; `ingen` afviser INSERT i `source_record_occurrence`, `source_observation`,
       `source_observation_text`, `source_mention` og `source_persona` (`TILLAEG_NY_BOGTEKST`), fanget på skrivelisten.
-- [ ] Skriv `art_spaerrer`: alle andre skrivere i et tillæg, `tillaeg` i en almindelig import og et trin med åbent ændringssæt. Listen læses af
+- [x] Skriv `art_spaerrer`: alle andre skrivere i et tillæg, `tillaeg` i en almindelig import og et trin med åbent ændringssæt. Listen læses af
       `reimport_event_operation_check`, så en ny operation uden stillingtagen gør prøven rød.
-- [ ] Skriv `haendelse_uden_bogtekst`: en opdigtet tekst i payloaden findes ikke i `reimport_event`, og B1's prøver `register_daekker_katalog` og
+- [x] Skriv `haendelse_uden_bogtekst`: en opdigtet tekst i payloaden findes ikke i `reimport_event`, og B1's prøver `register_daekker_katalog` og
       `register_faste_ord` er grønne.
-- [ ] Følg skabelonen for operationen. Kør `-v gruppe=art`. Før: `REIMPORT_WRITER_CONFIG`-fejl på nøglen. Efter: `OK tillaeg-kerne: art (5)`. Kør de
-      eksisterende importtests og `python3 tools/ny-udgave/proev_udkast.py --fuld`: grøn, ingen `UDKAST_RETTELSE_PASSER_IKKE`.
+- [x] Skriv `art_noegle`, `art_fremmede` og `art_fejltekst`: elementets form (fælles liste), skrivere uden for tillæggets elementer, hele livet fra skrevet til
+      fortrudt med et tillæg oven på et tillæg, og at hverken fejl eller kvittering kan bære et navn.
+- [x] Følg skabelonen for operationen. Kør `-v gruppe=art`. Før: `private.tillaeg_config_ok(jsonb) does
+      not exist`, og en profil med nøglen bryder `reimport_writer_profile_config_valid`. Efter: `OK tillaeg-kerne: art (8)`. Kør de
+      eksisterende importtests før og efter: samme svar.
 
 ### Opgave 5a: Kontrolsum og status (kan bygges før #901)
 
@@ -523,6 +589,14 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
   Afslutningen prøver ikke, om en værdi står ordret i forslaget; det gør trinnet og bindingen (af hensyn til 7b's læste værdier).
 
   Kvitteringen har antal pr. tabel og `visning_aendret: [{person_id, felt}]`, også for floruit, så redaktøren kan se, hvad læseren nu ser anderledes.
+- **Bogtekst, skrivelisten ikke ser:** `citation.citat_tekst` må ved `ingen` være ny, men er kun udgave og side. Afslutningen kræver, at hver egen citation er præcis
+  det, `citation_label_template` giver for forslagets sider (`TILLAEG_CITAT_TEKST`). `TILLAEG_NY_BOGTEKST` kan ikke dække det, for hvert trin skriver en citation.
+  Sådan findes siden, som `fact_create` gør det: skrivelistens INSERT i `citation` → `citation.assertion_id` → den gældende række i
+  `private.interpretation_promotion` (`target_type='assertion'`, `target_id` = påstanden, skrevet af denne import, `assertion_binding_current`) → dens fortolkning →
+  `private.interpretation_observation` med `evidence_role='supporting'`, laveste `ordinal` → `source_observation.page_from`. Skabelonen er den i profilen for den batch,
+  der skrev citationen (`creation_import_write.batch_id` → `reimport_batch.source_id/profile_id/profile_sha256` → `reimport_writer_profile.writer_config`). `side` skal
+  være sidetallet, `citat_tekst` skabelonen med sidetallet i, og `source_id` importens kilde. **Uden en gældende binding, eller med mere end én, afvises citationen**
+  med samme kode; alle kernens trin skriver netop én. 7b's `relation` binder til en relation og skal selv tilføje sin gren.
 - `creation_import_godkendelse.ark_sha256` og `.tilstand_sha256`, begge `text NULL` med SHA-256-CHECK. `red_tillaeg_status` får `ark_sha256`.
 
 - [ ] Skriv `laase_daekket`: for hver linje på opgave 1's liste 2 tager `red_tillaeg_laas` samme tabel med mindst samme styrke. En ny linje på listen uden en
@@ -543,11 +617,78 @@ offentlige funktioner. **Tilbage:** fjern triggeren først, derefter resten; kr�
 - [ ] Skriv `afledt_er_ikke_aendring`: en kendt person, der er medlem af to linjer, får et faktum, og et par uden fødsel og død får en vielse;
       `slaegtsnavn_karantaene` og `visning_floruit` genberegnes, afslutningen er grøn, og begge ægtefæller står i `visning_aendret`.
 - [ ] Skriv `afslut_fanger`: en direkte UPDATE af en konklusion, en ny konklusion på et gammelt faktum, en INSERT i en tabel, intet trin har registreret, et
-      eget faktum på en person uden for målet, en ny adelstitel uden kort, en vielse med tekst og en
-      publiceret biografi (`TILLAEG_BIOGRAFI`) giver hver sin kode.
-- [ ] Kør `-v gruppe=udgivelse`. Før: `red_tillaeg_laas … does not exist`. Efter: `OK tillaeg-kerne: udgivelse (8)`.
+      eget faktum på en person uden for målet, en ny adelstitel uden kort, en vielse med tekst, en citation
+      med et andet ord end udgave og side, en citation uden binding (begge `TILLAEG_CITAT_TEKST`) og en publiceret biografi (`TILLAEG_BIOGRAFI`) giver hver sin kode.
+      5b har ikke et rigtigt trin: prøven laver selv rækkerne med et prøvetrin i `private.tillaeg_trin()`, inde i en transaktion, som gruppen `art` gør
+      (`pg_temp.ar_midt`). Rækkerne skal skrives **inde i trinnet**, så de er mærket: en umærket række i `slettes` stopper allerede ved batchens finalize med
+      `TILLAEG_FREMMED_SKRIVNING` og når aldrig `TILLAEG_SKRIVNING_UVENTET`.
+- [ ] Skriv `art_fremmede` om (den er grøn i dag og bliver rød af triggeren): »hele livet« sætter `status='skrevet'` direkte og udgiver, skjuler og fortryder uden
+      bevis. Den skal i stedet kalde `red_tillaeg_laas` før og `red_tillaeg_afslut` efter hver udgivelse og fortrydelse. Se også efter andre prøver i gruppen
+      `art`, der sætter `creation_import.status` på et tillæg.
+- [ ] Kør `-v gruppe=udgivelse`. Før: `red_tillaeg_laas … does not exist`. Efter: `OK tillaeg-kerne: udgivelse (10)` (de to sidste er føjet til i opgave 10).
+
+**Præciseret i bygningen**
+
+- Beviset følger `bogtekst_tilladelse` i katalogerne og har både importfangst og TRUNCATE-vagt. Verify-enheden `creation-import-l0` kræver begge,
+  også for `midlertidig`. De tre interfacefunktioner har private hjælpere til triggerne, måludvidelsen og bevisets opslag. Lås og kontrolsum bruger samme
+  måludvidelse. Fortrydelse binder til den offentlige tilstand uden egne rækker og kan begynde med tomt offentligt mål for en ren forberedelse.
+- Profilargumentet har ingen personanøgler. P6 låser derfor kildens poster samt importens narrativposter, og P9 låser kildens personas, relevante
+  identiteter, placeringer, målets fortolkninger og profilens regellinjer. En ny familieoplysning kræver, at familien står i arkets egen liste,
+  så begge partnere er med i låsen og visningsbeviset. Et nyt faktums sted skal stå på stedlisten.
+- Låseliste 2 følger også klassiske operationer, der er spærret for tillæg, generiske triggere på billeder og formidling, narrative grene,
+  nyskrevne batch-/auditrækker og koordinatgenopbygningens udskudte cache. `laase_daekket` binder de gennemgåede undtagelser til listens ordlyd.
+  Koordinatgenopbygningen prøver selv sin advisory-lås ved COMMIT og kan falde tilbage på den beregnede visning. En ny linje uden en dækkende
+  forlåsning bliver rød, også hvis nogen regenererer facit.
+- Et nyt synligt titelfaktum kræver `maa_aendre_visning=true` i det konkrete `faktum`-elements autoriserede payload, også når titelfeltet var tomt.
+  Ved fortrydelse gemmes id'et på det eget faktum, der faktisk leverede feltet. Bopæl giver `TILLAEG_SKRIVNING_UVENTET`. En vielse med kun sted
+  må have NULL som `date_raw`. Citationskontrollen gælder også et tillæg, der selv har indlæst bogtekst.
+- Opgraderingsprøvens trin 3 måler låse på tabeller, der fandtes før blokken. Første kørsel har desuden `ShareRowExclusiveLock` på
+  `private.creation_import` og `AccessExclusiveLock` på `private.creation_import_godkendelse`. De tidligere verify-enheder genkender både den
+  historiske og den nye krop, afhængigt af om 5b er lagt på. Den bundne sum for statusenheden er opdateret.
+
+| Kontrol | Prøve, der bliver rød, hvis kontrollen fjernes |
+|---|---|
+| P0-sortering, første lås, genlæsning af begge importrækker og argumentfejl før ventetid | `laas_profiler`, som observerer P0 i `pg_locks`, ændrer hver profilliste under ventetiden og prøver ugyldige argumenter med en optaget P0 |
+| Låsestyrke, NOWAIT, advisory-nøgler og låserækkefølge | `laase_daekket`, `laase_inventar_fanger`, `laas_optaget` og `laas_genindtraeden` |
+| Udvidelse til alias, andre familier, deres medlemmer og fakta | `laas_udledt` i `laas_optaget` |
+| Sammenhæng i arket, ændret grundlag og fremmed åben import | `tilstand_aendret_stopper` |
+| Bevisets xid, formål, profilbinding før P4, rolle, statusguard, slutstatus og udskudt kontrol | `bevis_kraeves`, herunder COMMIT fra en anden forbindelse, og `art_fremmede` |
+| Rettigheder, triggerdefinitioner, tabelklasse, hash-kolonner og funktionskroppe | Verify-enhederne `tillaeg-kerne` og `creation-import-l0`, samt `register_daekker_katalog` i bogtekstprøven |
+| Uændret grundlag, konklusionen på eget faktum, egne mærkede tabeller, mål og bopæl | `afslut_fanger` |
+| Cacheudfyldning, titel uden kort, floruit uden eget faktum og begge ægtefællers floruit | `afslut_fanger` og `afledt_er_ikke_aendring` |
+| Vielses- og skilsmissetekst, citationens binding, skabelon og biografi | `afslut_fanger` og `citat_ok` |
+| Optælling, slettet bevis, arksum i status og succesfuld fortrydelse | `afledt_er_ikke_aendring`, `laas_genindtraeden` og `art_fremmede` |
+
+
+**Genkontrol af 5b**
+
+- `red_tillaeg_laas` er første kald i en ny READ COMMITTED-transaktion. En tildelt xid eller enhver lås på `change_set`,
+  også fra en ren læsning, giver `TILLAEG_ARGUMENT_UVENTET`. Forberedelse og udstedelse af eventuelle
+  forhåndsautorisationer afsluttes i egne transaktioner. Ved udgivelse giver eksisterende egne `slettes`-rækker i den
+  aktuelle kørsel `TILLAEG_ALLEREDE_SKREVET`. Dispatch kræver samme transaktions udgivelsesbevis, også ved replay.
+- Optaget lås giver `TILLAEG_LAAS_OPTAGET` med SQLSTATE `55P03` og et fast låsetrin. Programmet ruller hele
+  transaktionen tilbage og prøver igen på `55P03`, også når en lås fra et trin kommer sent. `laase_daekket`
+  læser de gennemgåede, grupperede undtagelser i `tests/sql/tillaeg-laase-undtagelser.tsv`.
+- Kontrollen slår egne id'er op på de typede primærnøgler og beregner citationsbindinger pr. påstand. Den ser også
+  egne offentlige `skelet`-rækker og private `skelet`-rækker fra udgivelsestransaktionen eller et tillægstrin.
+  Private forberedelsesrækker fra tidligere transaktioner er fortsat tilladt. Elementnøglen, hændelsens trin og trinnets tabelliste skal stemme sammen.
+- Navnets visningsbevis dækker både navn, efternavn og fuldt navn. Citationens dato og kvalitet er NULL i kernen.
+  Konklusionens `blaastemplet_af` er NULL (`TILLAEG_KONKLUSION_TEKST`). De klassiske importwritere med faste
+  værdier er fortsat spærret for tillæg. Gæstereglen accepterer også `gregoriansk` og `juliansk`. Tillæggets
+  vielses- og skilsmissepåstande kræver NULL i `calendar`.
+- Fortrydelsens mål medtager egne familier og rækkerne bag egne påstande, også relationsendepunkter, når relationen
+  omfattes af kontrolsummen. Manglende dækning giver `TILLAEG_FORTRYD_MAAL_MANGLER`,
+  også ved udgivelsen, så et tillæg, der ikke kan fortrydes, aldrig udgives. Ren forberedelse uden et
+  offentligt mål kan stadig fortrydes. Relationstrin skal udvide afslutningens mål-, påstands- og citationskontrol.
+- Statusvagten ser på både den gamle og den nye profil ved en ændring og på den nye ved INSERT. `forberedt` kan
+  fortsat oprettes. Rettighedsfilen kan køre inden 5b, så opgraderingen prøver den også på den tidligere base.
+
 
 ### Opgave 6: Trinnene `godkendelse` og `accept`, og dækning
+
+Kald låsen først i udgivelsestransaktionen. Dispatch kræver bevis, også ved replay. Registrér godkendelsens egne
+`skelet`-tabeller for trinnet. Hvis accept når `bogtekst_vaern_indsaet` med et narrativ-id, skal trinnet tage
+`narrative FOR KEY SHARE NOWAIT` for de relevante rækker før indsættelsen.
 
 **Rammer i prod:** ordet `forslag` i CHECK på `creation_import_disposition.art` og én krog i `import_daekning`. **Tilbage:** begge dele, så længe ingen række
 har `art='forslag'`.
@@ -559,13 +700,24 @@ har `art='forslag'`.
   afsluttede forslagsbatches (pakkens sum er da `reimport_canonical_json_sha256` af de sorterede manifestsummer). De to første summer skal være bevisets
   (`TILLAEG_GODKENDELSE_AFVIGER`).
 - **Koblingen persona → person** gemmes i den tabel, importen allerede har til det: `creation_import_disposition` med `art='identitet'`, `noegle=persona_key`,
-  `person_id` og `vaerdi={"grundlag":"kendt_person"}`. Dagens regel (`check_import_regel`) slår op samme sted.
+  `person_id` og `vaerdi={"grundlag":"kendt_person"}`. Dagens regel (`check_import_regel`) slår op samme sted. Er personaen allerede
+  koblet (`accepted`) til en anden person end kortets, stopper godkendelsen med `TILLAEG_PERSON_AFVIGER`; samme person er tilladt.
 - Dispositioner af forslag: `art='forslag'`, nøgle `private.import_vielse_noegle(id)` (nøgle og værdiens sum, ingen tekst). Lukket grundliste i
   `private.tillaeg_grunde()`: `findes_i_forvejen`, `samme_som_andet_forslag`, `bliver_i_biografien`, `person_findes_i_forvejen`, `person_ukendt`,
   `ingen_familie_med_begge`, `ingen_dato_eller_sted`, `om_en_anden`, `indtastet_i_redaktionen`, `ikke_et_gods`, `intet_embede`, `afvist`.
 - `tillaeg:accept:<interpretation_key>`, payload `{version, value_sha256}`: forslaget hører til godkendelsens batches (`TILLAEG_FORSLAG_FREMMED`), prædikatet
   er i profilen, version og sum er gældende (`TILLAEG_FORSLAG_AENDRET`). `proposed` accepteres med `private.decide_interpretation_core` og reglen
   `tillaeg-accept-v1`; `accepted` prøves på samme måde, skriver intet og kvitterer `genbrugt`; andet er `TILLAEG_FORSLAG_AFGJORT`.
+  **`interpretation.value` bærer bogens ord.** Ved `ingen` må accepten kun lægge en ny version af et forslag, der findes i forvejen, med byte for byte samme `value`
+  (`value_sha256`); en ny `interpretation_key` eller en ændret værdi afvises (`TILLAEG_FORSLAG_FREMMED`, `TILLAEG_FORSLAG_AENDRET`). Skrivelisten kan ikke afgøre
+  det, for begge dele er en INSERT i `private.interpretation`.
+- **Nøglen, i alle trin (opgave 6-9):** autorisationen har kun prøvet, at nøglen findes, eller at den er et id; en anden imports nøgle
+  med samme kilde går altså igennem dér. Trinnet slår den op som sin egen slags og
+  afviser den ellers med `TILLAEG_NOEGLE_UKENDT` uden DETAIL: `godkendelse` kræver, at nøglen er **importens egen** `import_key` (en anden imports eller en posts
+  afvises), `person` en persona i importens kilde, `accept`, `faktum` og `vielse` en `interpretation_key` med en gældende version i importens kilde.
+- **Kvitteringen, i alle trin:** feltet `status` skal være der (`private.tillaeg_kvittering_ok`), og kun ord og felter fra `private.tillaeg_kvittering_ord()` går.
+  - `godkendelse`: `{"status":"skrevet","personer":n,"dispositioner":n,"afgoerelse_sha256":…}`. Godkendelsen har ikke et id; dens nøgle er import og kørsel.
+  - `accept`: `{"status":"accepteret"|"genbrugt","interpretation_id":uuid,"version":n,"value_sha256":…}`. `interpretation_id` er den gældende versions.
 - `private.tillaeg_daekning(p_import_id uuid) RETURNS TABLE(record_key text, art text, antal integer, daekket integer, hul integer)`: univers er alle gældende
   forslag i godkendelsens batches med profilens prædikater. Dækket er **mindst én** gældende binding skrevet af denne import **eller** en disposition, ikke
   begge. Et forslag, der giver flere rækker (to godser i samme sætning), tæller én gang: `antal` og `daekket` er forslag, aldrig skrevne rækker. Et
@@ -578,18 +730,39 @@ har `art='forslag'`.
       (`INTERPRETATION_ACCEPT_FREMMED`); et allerede accepteret giver ingen ny version, og med en ændret sum afvises det.
 - [ ] Skriv `daekning_glemt_forslag` (`IMPORT_SKREVET_DAEKNING_MANGLER`), `daekning_tomt`, `daekning_dobbelt`, `daekning_antal`, `daekning_flere_raekker`
       (ét forslag, to bindinger, tæller én) og `daekning_almindelig_import_uaendret` (samme rækker som før på den eksisterende fixtur).
+- [ ] Skriv `noegle_ukendt`: et uuid uden fortolkning, en posts nøgle som `accept`, og en anden imports og en posts nøgle som `godkendelse` giver
+      `TILLAEG_NOEGLE_UKENDT`; fejlen nævner ikke nøglen, og intet er skrevet. Den anden import skal have samme kilde, ellers stopper den ved autorisationen.
 - [ ] Skriv `art_liste_samlet`: CHECK'en har `forslag`, `vielse_konfidens` og `samme_person`. Samme påstand ind i verify-enheden, så den, der kommer sidst,
       opdager et tab.
-- [ ] Kør `-v gruppe=godkendelse`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: godkendelse (12)`.
+- [ ] Kør `-v gruppe=godkendelse`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: godkendelse (17)`.
+
+**Præciseret i bygningen:**
+- `private.tillaeg_forslag(p_kilde, p_batches, p_noegle)` er det ene sted, der finder et forslags gældende version og dets batch; accept og dækning bruger
+  den begge. En fortolkning tæller kun, når dens første version er skrevet i en af godkendelsens batches.
+- En binding dækker kun, når `assertion_binding_current` godtager den; det kræver bl.a., at fortolkningens persona har en accepteret identitet
+  (trinnet `person`, opgave 7).
+- Ved ny bogtekst er godkendelsens batches **alle** importens afsluttede forslagsbatches, uanset kørsel, ligesom i den almindelige godkendelse. Forslagene
+  overlever en fortrydelse og kan ikke skrives igen; med et kørselsfilter kunne tillægget ikke udgives igen, eller gamle forslag forsvandt uset.
+- Accept af et forslag, som samme godkendelse har afvist, giver `TILLAEG_FORSLAG_AFGJORT`.
+- Reglens navn `tillaeg-accept-v1` står i `private.bogtekst_faste_ord()`, så en senere sletning af bogens tekst ikke dækker det.
+- **Til opgave 7:** godkendelsen kan koble en persona til en anden person end den, dens accepterede identitet peger på. Trinnet `person` skal sammenligne dem.
+- `import_daekning` kan nu give `IMPORT_SKREVET_DAEKNING_MANGLER` før låsekontrollen i `red_import_skrevet`. Prøvegruppen `udgivelse` har ingen forslag og slår
+  derfor dækningen fra i sin egen base; den rigtige dækning prøves i `godkendelse`.
+- Verify-enheden sammenligner trinfunktionernes argumenttyper som oid. Teksten fra `pg_get_function_identity_arguments` skifter med søgestien, og fejlen
+  kunne først ses, da dispatchtabellen fik sine første linjer.
 
 ### Opgave 7: Trinnet `person` (bindingen `kendt_person`)
+
+Brug samme udgivelsesbevis som de andre trin og hold dig inden for det låste mål. Hvis et nyt trin indsætter en
+relation, tager det selv `daa-postmarkering` eksklusivt med try før INSERT og tilføjer relationens egen gren i
+afslutningskontrollen.
 
 Bruges af listerne, hvis bogposter er nye; 7b's personas er bundet af grundlaget. **Rammer i prod:** en ny regel i `check_import_regel` gennem én krog.
 **Tilbage:** krogen fjernes; ingen import har brugt reglen.
 
 **Interfaces:**
-- Element `tillaeg:person:<persona_key>`, payload `{"person_id": bigint}`, som skal være godkendelsens (`TILLAEG_PERSON_AFVIGER`). Kvittering `{person_id,
-  identitet: "oprettet"|"findes"}`. Tabeller: `source_persona_identity` og `source_persona_identity_event`.
+- Element `tillaeg:person:<persona_key>`, payload `{"person_id": bigint}`, som skal være godkendelsens (`TILLAEG_PERSON_AFVIGER`). Kvittering
+  `{"status":"skrevet"|"genbrugt","person_id":…,"identitet":"oprettet"|"findes"}`; `genbrugt` følger med `findes`. Tabeller: `source_persona_identity` og `source_persona_identity_event`.
 - `private.check_tillaeg_regel(p_source_persona_id uuid, p_person_id bigint, p_expected_version integer, p_evidence jsonb) RETURNS void`; regel
   `tillaeg-kendt-person-v1`. Skrivningen sker med `private.decide_source_persona_identity(…, 'import_regel')`.
 - `private.tillaeg_person_ok(p_import_id uuid, p_person_id bigint) RETURNS void`: findes og er ikke kladde (`TILLAEG_PERSON_UKENDT`), er gruppens kanoniske
@@ -597,12 +770,51 @@ Bruges af listerne, hvis bogposter er nye; 7b's personas er bundet af grundlaget
   (`TILLAEG_PERSON_FREMMED`, `TILLAEG_PERSON_IKKE_AFDOED`). **Uden grundlag:** må være levende eller privat; `levende` og `privat` læses, men skrives aldrig,
   og der kræves intet dødsbevis. Alle senere trin kalder den.
 
-- [ ] Skriv `kendt_person`: hver fejlkode; en levende person kan bindes uden grundlag og ikke med; to personas i samme liste til samme person afvises
-      (`TILLAEG_PERSON_DOBBELT`); en persona fra en anden import afvises; et tidligere »ikke samme person« respekteres.
-- [ ] Skriv `kendt_person_synlighed`: `staged`, `levende`, `privat` og alle visningsfelter er uændrede; fejlteksten indeholder ikke navnet.
+- [x] Skriv `kendt_person`: hver fejlkode; en levende person kan bindes uden grundlag og ikke med; to personas i samme liste til samme person afvises
+      (`TILLAEG_PERSON_DOBBELT`); en persona fra en anden import afvises; et tidligere »ikke samme person« respekteres;
+      en posts nøgle i stedet for en personas giver `TILLAEG_NOEGLE_UKENDT`.
+- [x] Skriv `kendt_person_synlighed`: `staged`, `levende`, `privat` og alle visningsfelter er uændrede; fejlteksten indeholder ikke navnet.
 - [ ] Kør `-v gruppe=person`. Før: `TILLAEG_TRIN_UKENDT`. Efter: `OK tillaeg-kerne: person (2)`, og de eksisterende identitetsprøver er grønne.
 
+**Præciseret i bygningen:**
+
+- Kun en persona, som tillægget selv har indsat, kan køres gennem persontrinnet. Et grundlags personaer er allerede bundet og bruges direkte af de senere trin.
+  Trinnet opretter kun version 1. Enhver tilstand, der ikke er en accepteret identitet på præcis den godkendte person, spærrer.
+- Fangsten bruger tabellernes almindelige klasse `slettes` for tillæggets nye identitet og hændelse. Begge slettes ved fortrydelse. En redaktionel ændring i
+  identiteten giver `INDHOLD_AENDRET`. Efter genåbning kan kørsel 2 godkendes med et nyt ark og binde personaerne til andre personer.
+- Dubletkontrollen omfatter hele målets `samme_som`-gruppe. En anden persona fra samme import kan allerede være bundet til et id, der siden er blevet alias
+  for det kanoniske mål.
+- Hændelse, skriveliste og genafspilning bruger samme rå elementnøgle som autorisationen. Persontrinnets fejl udelader elementnøglen fra DETAIL og bevarer
+  SQLSTATE. Identitetshændelsen har faste regelfelter, id'er og tekniske tidsstempler. For tillægsreglen gemmes aktørens id også i navnefeltet efter kravet
+  om, at egne hændelser kun bærer id'er og faste metadata. De almindelige regler gemmer stadig aktørens navn.
+- Forlåsningen tager i P9 også tabellåsene til personaens omtaler, de to identitetstabeller og transaktionens eget koordinatmærke, alle med NOWAIT. Den
+  almindelige, udskudte genopbygning af koordinatcachen prøver stadig sin advisory-lås ved COMMIT. Personer, deres familier og medlemmer er allerede
+  dækket i P11–P12.
+
+Prøver, der bliver røde ved fjernelse af en kontrol:
+
+| Kontrol | Isoleret prøve |
+|---|---|
+| Udgivelsesbevis og godkendelse i den aktuelle kørsel | Gyldigt element uden låsekald, person før godkendelse og person først i kørsel 2 |
+| Personanøglen findes i kilden, og personaen er importens egen | Postnøgle, ukendt UUID, fremmed persona både med og uden accepteret identitet på det rigtige mål |
+| Payloadens lukkede form, type, heltal og område | Direkte kald med JSON-scalar/array og autoriserede objekter med manglende, ekstra, null, tekst, decimal eller for stort id |
+| Kortets persona, import, kørsel, mål, grundlag og pakkesum | En anden personas kort på samme person, et kort fra kørsel 1 i kørsel 2, et kort fra en anden import, afvigende person-id, manglende kort, forkert grundlag og forkert pakkesum |
+| Personen findes, er udgivet, kanonisk og nævnt i beviset | Manglende person, kladde, eksplicit nævnt alias og gyldig person uden for målet. Direkte kontrol af en person med en anden personrelation, som fortsat kan bindes |
+| Grundlagets ophav og dødsstatus | Afdød fra grundlaget kan bindes. Levende og uafklaret fra grundlaget samt afdød oprettet af en anden import afvises |
+| To personas i samme `samme_som`-gruppe eller to kort på samme persona | Begge arkdubletter afvises i godkendelsen. Et enkelt kort til Gro afvises, når en anden af importens personas allerede er bundet til Eva, som er blevet Gro-alias |
+| Gammel identitetsafgørelse | Tidligere »ikke samme« og accept på anden person spærrer. Menneskelig accept på samme person genbruges med én uændret hændelse |
+| Fælles regels oprindelse, status, version, batch og mærke | Direkte regelkald med ellers gyldigt bevis. Én ændring i hvert forsøg, inkl. batch i anden transaktion eller kørsel, hver af de to afslutningsmarkører og almindelig import |
+| Identitet og revisionsspor | Eksakte kvitteringer, rå nøgle i hændelse og skriveliste, intern genafspilning og fælles replay, aktør-id for tillægsreglen, aktørnavn for almindelig regel, eksakt evidens og bevaret regelord |
+| Fejl fra persontrinnet | Prøvetrinnet rejser 22007 og 55P03. En ukendt fejl bliver `TILLAEG_TRIN_FEJL` med tilstanden i DETAIL, en låsefejl beholder 55P03. Skriveren bruger faste koder og udelader nøglen fra DETAIL |
+| Fortrydelse og nyt ark | Begge identitetsrækker har klassen `slettes`. Efter fortrydelse er person- og identitetsrækker som før. I kørsel 2 bindes `tp-levende` til Finn og `tp-nyt-kort` til Eva. Redaktionel ændring af identiteten giver `INDHOLD_AENDRET` |
+| Låse og skriveomfang | `laas_optaget` holder hver af de nye tabellåse særskilt fra en anden forbindelse. Personprøven kører med 1 ms låsetid, sammenligner hele personrækken og måler 130 nye bindinger |
+| Migration og rettigheder | Upgrade-prøven sammenligner de fælles erstatninger med schema, kører blokken to gange og prøver persontrinnet på den opgraderede base. Verify kontrollerer funktionernes kroppe og EXECUTE |
+
 ### Opgave 8: Trinnet `faktum`
+
+Brug udgivelsesbeviset fra transaktionens første kald. Titlens eget kort skal navngive personen, og hændelsen
+skal være fra `faktum` med `maa_aendre_visning=true`. Skriv NULL i citationens dato/kvalitet og konklusionens
+`blaastemplet_af`.
 
 **Rammer i prod:** en ny privat funktion og en linje i `tillaeg_trin()`. **Tilbage:** fjern linjen.
 
@@ -620,38 +832,101 @@ Bruges af listerne, hvis bogposter er nye; 7b's personas er bundet af grundlaget
   `TILLAEG_FAKTUM_ALIAS`, og arket viser et kort.
 - Citation: profilens `citation_label_template` og bogens sidetal; `citat_tekst` er udgave og side, aldrig bogens ord.
 - Bindingen skrives gennem `validate_interpretation_promotion_items` og skal være gældende bagefter (`TILLAEG_BINDING`).
-- Kvittering `{udfald, fact_id, assertion_id, promotion_id, conclusion_id|null}`. Tabeller (også for `vielse`): `fact`, `assertion`, `citation`, `conclusion`,
+- Kvittering `{"status":"skrevet",udfald, fact_id, assertion_id, citation_id, promotion_id, conclusion_id|null}`. Tabeller (også for `vielse`): `fact`, `assertion`, `citation`, `conclusion`,
   `private.interpretation_promotion`.
 
 - [ ] Skriv `faktum_nyt`, `faktum_paastand` (konklusionen er byte for byte den samme), `faktum_findes` (på et alias og tilbagetrukket), `faktum_flere` (to
-      erhverv på én person; samme forslag to gange er ét), `faktum_dato`.
+      erhverv på én person; samme forslag to gange er ét), `faktum_dato` og, i
+      `faktum_nyt`, en ukendt nøgle (`TILLAEG_NOEGLE_UKENDT`).
 - [ ] Skriv `faktum_paastand_alias`: et faktum på en alias-række giver `TILLAEG_FAKTUM_ALIAS`, og intet er skrevet.
 - [ ] Skriv `faktum_hele_vaerdien`: et forslag, hvis værdi kun er en del af den støttende klausul, skrives og bindes; `char_from` i payloaden afvises.
 - [ ] Skriv `faktum_visning`: en ny adelstitel med `maa_aendre_visning` ændrer visningen og går igennem; efter fortrydelse er den gamle tilbage.
 - [ ] Skriv `faktum_levende_skiftet`: `levende` sættes til ukendt efter arket; med grundlag stopper det ved kontrolsummen eller i trinnet.
 - [ ] Skriv `faktum_uden_ord`: bogens ord findes i påstanden og intet andet nyt sted (hændelse, citat, fejltekst). Kør B1's `ingen_steder`, `kun_planen` og
       `de_andre` med den nye skriver i B1's fixtur `tests/sql/fixtures/bogtekst.sql`, og at et dækket forslag gør bindingen ikke-gældende.
-- [ ] Mål `faktum_varighed` lokalt: et opdigtet tillæg med 137 personer og 1.400 forslag, fra `red_tillaeg_laas` til afslutningen. Forventet under 20 s. Over:
-      stop, og regn målet og dækningen én gang i stedet for pr. trin.
-- [ ] Kør `-v gruppe=faktum`. Efter: `OK tillaeg-kerne: faktum (10)` og `VARIGHED faktum: <n> s`.
+- [ ] Mål `faktum_varighed` lokalt: et opdigtet tillæg med 800 oplysninger på 137 personer, fra `red_tillaeg_laas` til gemt udgivelse. Under 20 s. Mål også 200
+      oplysninger: tiden pr. oplysning må ved 800 højst være 1,5 gange den ved 200. Over: stop, og find ud af, hvor tiden går.
+- [ ] Kør `-v gruppe=faktum`. Efter: `OK tillaeg-kerne: faktum (10)`, `VARIGHED faktum: <n> s` og `VARIGHED faktum, 200 oplysninger: <n> s`.
+- [ ] Kør `-v gruppe=binding`: bindingstjekket svarer som den gamle udgave, og de to kataloger har samme rækker i samme rækkefølge. Efter:
+      `OK tillaeg-kerne: binding (3)`.
+
+**Præciseret i bygningen:**
+
+- Kravet om tid er, at redaktionen højst er spærret i 20 s. Planen målte det først på 1.400 oplysninger, og det tal var et opdigtet loft. Den største rigtige
+  liste har 416 oplysninger på 91 personer, og 7b's ark har 192. Derfor måles 800 på 137 personer, næsten det dobbelte af den største, og programmet afviser
+  flere end 800 (opgave 11a). Grænsen på 20 s er den samme. Prøven på 200 viser, at tiden følger antallet og ikke vokser hurtigere.
+- Tre fælles funktioner er skrevet om fra sql til plpgsql i tillægsblokken: `assertion_binding_current`, `creation_import_tabelklasse` og
+  `creation_import_projektion`. De svarer det samme. Som sql blev de planlagt forfra ved hvert element, fordi hvert trin er en deltransaktion.
+- Krogen `family_event_binding_ok` får også en ny krop i blokken, med samme svar: hver række slås op på sin egen nøgle, og betingelserne prøves bagefter. I én
+  samlet forespørgsel kunne planen fra en base med lidt data gå gennem alle vielser for hver binding (målt: 7.810 sammenligninger for 20 bindinger ved 400
+  vielser, nu 20). Det hjalp ikke at låse påstanden og fortolkningen fast som konstanter, for planen kan stadig begynde med alle vielser. En ny krog skal bygges ens.
+- Trinnet kræver en acceptkvittering for den gældende version fra samme kørsel og udgivelsestransaktion. I kørsel 2 bruges accepttrinnets `genbrugt`.
+  Samme element i samme batch afspilles fra den gemte kvittering. En anden batch med en allerede gældende binding får `TILLAEG_FORSLAG_DAEKKET`.
+- En afvisning giver `TILLAEG_FORSLAG_AFVIST`. En anden disposition, en dækket værdi eller en gældende binding giver `TILLAEG_FORSLAG_DAEKKET`.
+  Et forslag uden for godkendelsens S3-batches eller med en støtteobservation fra en anden post giver `TILLAEG_FORSLAG_FREMMED`. Alle
+  støtteobservationer skal være forankret til den ene post, personaens primære omtaler udpeger. Kontekstobservationer bruges ikke til citationens side.
+- `rule` er nøglen på den aktive bindingsregel, og serveren finder dens version. Datofelterne er obligatoriske JSON-nøgler med null for tekst.
+  Datoer bruger `datolaesning-v1`, mindst én gyldig ISO-grænse og samme kvalifikatorer som rygradens faktaskriver. Hele datoværdien skal bestå
+  `er_kun_dato` og skrives ordret i `date_raw`. Rygradens rå `f.` og `†` kræver således et forslag med ren dato. Parrets markører hører til familiefakta.
+- Det særskilte titelkort er det autoriserede faktumelement med personens id og `maa_aendre_visning=true`. Der skal også være et identitetskort for
+  præcis personaen og personen i samme godkendelse. Kravet gælder ethvert nyt titelfaktum, der bliver valgt til visningen, også når titelfeltet var tomt.
+- Ved `nyt` sammenlignes hele personrækken før og efter. En ændring af `levende`, `privat`, `staged` eller en anden lagret personkolonne giver
+  `TILLAEG_PERSON_AENDRET`. De gældende triggere sætter ingen af de tre flag, heller ikke ved død. En simuleret trigger prøver hvert flag.
+  `paastand` kræver også uændret personrække ved `maa_aendre_visning=true`. En ny fødsel eller død må fjerne floruit, når livsdatoen fra netop dette kald udfylder visningen.
+- Den eksisterende cachetrigger kan opdatere efternavnskarantænens tidsstempel. Hvor den ændrer en karantænerække, afvises trinnet med
+  `TILLAEG_FAKTUM_KARANTAENE`, så fortrydelse ikke skal genskabe et tidligere tidsstempel. Her har kravet om fuld rundtur forrang for 5b's generelle
+  tilladelse til at genberegne denne afledte tabel.
+- B1 kan maske både kildeværdi og påstand til lige mange sorte tegn. Den fælles `assertion_binding_current` får i tillægsblokken en ekstra betingelse
+  alene for promotioner mærket med `operation=tillaeg`. Mærket er et eksisterende fast ord. Bogtekstsletningen og de øvrige promotioners vilkår følger
+  deres hidtidige kode. Opgraderingsprøven kræver erstatningen i blokken.
+- Låsekaldet tager læselåse på omtalernes og ankrenes tabeller i P9 og skrivelåse på promotion i P9, person i P11 og fakta, evidens samt
+  efternavnskarantæne i MAAL. Eksisterende personer, deres fakta og konklusioner er allerede rækkelåst. Nyt faktum og ny påstand er egne rækker,
+  og validatoren bruger læsevejen. Den generiske mediegren i polymorftriggeren kan ikke nås fra disse INSERT.
+
+Prøver, der bliver røde ved fjernelse af en kontrol:
+
+| Kontrol | Isoleret prøve |
+|---|---|
+| Udgivelsesbevis, kendt fortolkning og låst mål | Direkte kald uden bevis, ukendt UUID og ellers gyldigt, accepteret forslag fjernet fra bevisets mål efter accept. |
+| Payloadens lukkede form, typer og område | Hver manglende nøgle, ekstra `char_from`, tekst, null, decimal og overløb som person-id, forkert udfald eller faktum-id og andet end JSON-boolean som visningsflag. |
+| Godkendelsens pakke og accept af den aktuelle version | Et forslag før godkendelse, et forslag fra en anden batch i samme kilde, et proposed forslag, og kørsel 2 før godkendelse samt efter godkendelse men før genbrugt accept. |
+| Afvist, disponeret, dækket eller allerede bundet | Særskilte forsøg med afvisningsdisposition, afvist status, anden disposition, dækket værdi og gentagelse i anden batch. Samme batch må stadig returnere den samme kvittering. |
+| Identitet, person og post | Forkert person-id, en afvist identitet, en identitet der peger på en kladde eller et alias, samme kildes anden post, en persona med to primære poster, og ukendt dødsstatus med grundlag både før og efter en frisk låsesum. |
+| Aktiv regel, hel værdi og ren dato | En anden aktiv regel, en objektværdi, en hel delværdi fra B1's større klausul, dato med sted eller livs- og parmarkører, kalenderugyldig og omvendt grænse, to null-grænser, forkert regel, kvalifikator eller sikkerhed og et datofelt på tekstfakta. |
+| Entydigt nyt faktum og korrekt påstandsmål | En tilbagetrukket forekomst alene på et alias, nyt erhverv trods eksisterende erhverv, alias som påstandsmål, manglende eller fremmed faktum, og faktum uden afklaret konklusion. Hel tur med en relation og et faktum med samme id. |
+| Citation og gældende promotion | En kontekstobservation uden støtte giver ingen side. Validatoren og bindingens efterkontrol byttes hver for sig ud i rullede prøver med et afslag. Den positive tur kontrollerer kilden, siden, etiketten, de tomme revisionsfelter, påstandens ord og den præcise hændelse. |
+| Personrække, titel og livsdato | Særskilte forsøg med triggerændring af hvert flag og et andet personfelt, regenereret karantæne, titel uden flag eller personkort, uautoriseret fødselsvisning og autoriseret fødsel, der også ville nulstille en forældet navnevisning. Rundturen sammenligner rækker og visning efter fortrydelse. |
+| Dækning og genudgivelse | B1's `ingen_steder`, `kun_planen` og `de_andre` med den rigtige faktaskriver. En særskilt prøve dækker de to værdier ens og kræver en ikke-gældende binding. |
+| Målets konklusion | `omstridt`, `tilbagetrukket` og en valgt påstand, der hører til et andet faktum. |
+| Titelkortet | Kortet ændret i én egenskab ad gangen: persona, person, kørsel, pakkesum og grundlag. Person er også sikret af godkendelsen, som afviser et kort, der modsiger personaens kobling. |
+| Kvitteringens version, tom værdi, side og kalender | En nyere accepteret version uden egen kvittering, tom tekst og tekst af mellemrum, siden fra den første støtte efter ordinal, og `calendar` NULL på tekst. |
+| Forældet visning | Fødsel, død og aktiv periode hver for sig og visningsflaget ved en påstand. Fødsel og død stopper i dag allerede ved `TILLAEG_FAKTUM_FINDES`; prøven åbner listen over typer med flere værdier. |
+| Tekstregel for bopæl | Ingen isoleret prøve: `interpretation_promotion_rule_mode_check` tillader ikke en sådan regel. Prøven bliver rød, hvis tabellen åbnes for den. |
+| Lås, rettigheder og varighed | `laas_optaget` tager de nye tabellåse én ad gangen fra en anden forbindelse. Verify kontrollerer de private funktioner og dispatchtabellen. Faktumgruppen prøver begge ture med 1 ms låsetid og måler 200 og 800 nye fakta på 137 personer fra låsekald til gemt udgivelse. |
+| Bindingstjekkets og katalogernes svar | Gruppen `binding`: de to gamle kroppe ordret som facit, 127 afvigelser med én ændret betingelse ad gangen på fire slags bindinger, alle bindinger i basen, antallet af sammenligninger i en base med mange vielser, og katalogernes liste kørt som sql række for række, med faste antal (118 og 41) og en sum af rækkerne i rækkefølge. |
 
 ### Opgave 9: Trinnet `vielse`
+
+Brug udgivelsesbeviset fra transaktionens første kald. Sæt `calendar` udtrykkeligt til NULL, også ved en ren
+dato, fordi tabellens standard er `gregoriansk`. Citation og konklusion følger 5b's NULL-regler.
 
 Kun dato og sted. Det afviger fra 7b-specens afsnit 6.3: bindingen sammenligner ikke objektets tekst, kun datoudsnittet. **Rammer i prod:** som opgave 8.
 **Tilbage:** fjern linjen i `tillaeg_trin()`.
 
 **Interfaces:**
-- `tillaeg:vielse:<interpretation_key>`, payload `{family_id, bevis: {"art":"persona","persona_id":uuid} | {"art":"familiebinding", "promotion_id":uuid},
+- `tillaeg:vielse:<interpretation_key>`, payload `{family_id, bevis: {"art":"persona","persona_id":uuid} | {"art":"familiebinding", "promotion_id":uuid, "persona_id":uuid},
   dato: {char_from, char_to, date_min, date_max, date_qualifier, date_certainty, date_regel}|null, sted_id: bigint|null}`. Faktatypen følger prædikatet
   (`event.marriage`, `event.divorce`). Ingen anden nøgle er tilladt. Serveren klipper med `tillaeg_udsnit`.
 - Serveren finder selv parterne: bogpostens person gennem dens identitet og ægtefællen gennem den anden persona eller grundlagets gældende familiebinding.
+  I begge slags bevis er `persona_id` den anden parts persona; ved en familiebinding er det den, som bindingen selv nævner (`TILLAEG_VIELSE_FAMILIE`).
   Begge består `tillaeg_person_ok`; netop én familie har dem som partnere, og det er `family_id` (`TILLAEG_VIELSE_FAMILIE`).
 - Findes der et faktum af typen på familien i nogen tilstand, afvises det (`TILLAEG_FAKTUM_FINDES`); en ny påstand på en eksisterende vielse er altid et kort
-  i arket.
+  i arket. Kontrollen gælder også en familie mellem de to parters dubletter (hele `samme_som`-gruppen for begge, som i `faktum`).
 - Mindst dato eller sted (`TILLAEG_VIELSE_TOM`). `er_kun_dato(date_raw)` er sand (`TILLAEG_VIELSE_DATO_UGYLDIG`). Steder skrives kun som `fact.sted_id` til et
   sted, der findes og står i målet (`TILLAEG_STED_UKENDT`); teksten om stedet skrives ingen steder.
 - Skriver faktum på familien, påstand med `vaerdi_tekst` og `objekt_id` NULL, citation, konklusion og bindingen direkte (som `family_marriage`), og kræver
   `family_event_binding_ok`.
+- Kvittering `{"status":"skrevet",family_id, fact_id, assertion_id, citation_id, promotion_id, conclusion_id, sted_id|null}`.
 - For listerne står `event.divorce` ikke i profilen: en skilsmisse er kun kontrol og bliver et kort (spec T4). 7b bruger den for døde.
 
 **Når nogen senere retter bogens tekst.** `write_source_text_revision` kender vielsesbindingen gennem `assertion_binding_current`, kræver den nævnt i
@@ -660,7 +935,7 @@ en kvittering. Vielsen bliver stående og kan ses, og der skal ingen ny vej til.
 Den bygges ikke nu; vielser vises alligevel uden link til bogposten.
 
 - [ ] Skriv `vielse_ny`, `vielse_skilsmisse`, `vielse_kun_sted`, `vielse_findes`, `vielse_familie` (ingen familie; to familier; kun den ene bundet; ægtefællen
-      levende med grundlag).
+      levende med grundlag). I `vielse_ny` også en ukendt nøgle (`TILLAEG_NOEGLE_UKENDT`).
 - [ ] Skriv `vielse_kun_dato_og_sted`: hvert afvist eksempel i datofixturen (undtagen NULL og tom) giver `TILLAEG_VIELSE_DATO_UGYLDIG`; `vaerdi_tekst`,
       `objekt_id`, `tekst` og `sted` som ekstra nøgler afvises; fejlteksten gentager ikke inputtet.
 - [ ] Skriv `vielse_synlighed`: et par med en levende part kan ikke ses af en gæst; et par af døde kan (`tests/sql/test-vielse-synlighed.sql` er grøn
@@ -669,33 +944,197 @@ Den bygges ikke nu; vielser vises alligevel uden link til bogposten.
       `date_raw` til andet end en ren dato direkte i testbasen, er bindingen ikke gældende, og verify-enheden er rød.
 - [ ] Skriv `tekstrettelse_med_vielse`: uden bindingen i `expected_binding_loss` afvises rettelsen; med den lykkes både rettelse og afstemning. Bagefter er
       faktum, påstand, citation og konklusion byte for byte de samme, en gæst ser vielsen som før, og kun bindingen er ophørt.
-- [ ] Kør `-v gruppe=vielse`. Efter: `OK tillaeg-kerne: vielse (9)`.
+- [ ] Kør `-v gruppe=vielse`. Efter: `OK tillaeg-kerne: vielse (10)`.
+
+**Præciseret i bygningen:**
+
+- Vielsen har samme krav som faktum om S3-oprindelse, disposition og acceptkvittering for den gældende version i denne udgivelsestransaktion. Vielsen
+  slår selv den første fortolkningsversion og dens skrivelinje op. Faktum har fortsat sin hidtidige kontrol. Primære omtaler skal udpege én post, og alle
+  støtteobservationer skal være forankret til den. Sidetallet kommer fra første støtteobservation.
+- En anden persona skal have en accepteret identitet i samme kilde. En familiebinding skal være grundlagets egen strukturelle vielsesbinding, fortsat gælde
+  og pege på samme familie med bogpostens kanoniske person som en af parterne. Begge kanoniske personer, familien, forslaget og et eventuelt sted skal stå udtrykkeligt i låsemålet.
+  Der søges efter dubletfamilier også uden for målet. Samme batch afspiller den lagrede kvittering. En ny batch med samme forslag eller med et andet forslag
+  på samme familie og type får henholdsvis `TILLAEG_FORSLAG_DAEKKET` og `TILLAEG_FAKTUM_FINDES`.
+- **Dubletter.** Har den ene part en dublet, og har dublettens familie med den samme ægtefælle allerede vielsen, ville trinnet ellers skrive den en gang
+  til, og siden ville vise to ens vielser. Trinnet leder derfor efter hændelsen på hver familie, hvor en fra personens gruppe og en fra ægtefællens gruppe
+  begge er partnere. Et andet ægteskab rammes ikke, heller ikke når den ene part er den samme. Låsemålet er ikke udvidet: `tillaeg_maalraekker` lukker
+  allerede personerne over `samme_som` og tager alle deres familier og fakta med i både låsen og kontrolsummen, og det prøves fra en anden forbindelse.
+- Datoudsnittet klippes med den fælles ordgrænsefunktion, og fejl på klip eller dato bruger samme faste kode. Fortolkningens `raw` må højst have 512 tegn
+  af hensyn til bindingstjekket. En eventuel dato bærer godkendte ISO-grænser og `datolaesning-v1`, som i faktum. Kun de eksisterende regler
+  `event-marriage-v1` og `event-divorce-v1` bruges. En promotion bærer operationsordet `tillaeg` og batchens id.
+- `visning_floruit` er afledt af familiens konklusioner og må derfor flytte sig, uanset om påstanden kom fra et tillæg (invariant 4). Den genberegnes af
+  den fælles funktion, som er uændret, og kun for et par uden levende part og uden livsdatoer. Så står begge ægtefæller i `visning_aendret`, både ved
+  udgivelse og ved fortrydelse, som fører floruit tilbage. Trinnet sammenligner begge personrækker før og efter uden den kolonne og stopper med
+  `TILLAEG_PERSON_AENDRET`, hvis noget andet er ændret.
+- »Slet helt« af den ene ægtefælle blev spærret af den andens tillægspromotion (S39b, `anden_promotion`), fordi B55b kun lader en imports promotion på selve
+  familien vige, og tillægget binder til en påstand på familiens faktum. Det ville også ramme en levende, der beder om at blive slettet. To fælles
+  funktioner er derfor rettet: planen `private.person_purge_plan_fra_historik` og vagten `private.person_purge_tilladt`. Planen alene er ikke nok: så siger
+  forhåndsvisningen ja, og sletningen fejler med `EVIDENCE_APPEND_ONLY`. Begge spørger hjælperen `private.tillaeg_vielse_promotion`, så betingelsen er den
+  samme: promotionens INSERT står på et tillægs skriveliste, `evidence.operation` er `tillaeg`, og målet er en påstand om vielse eller skilsmisse på en
+  familie. **Promotionen følger sit faktum:** sletter planen netop det faktum, slettes promotionen med, og bliver faktummet stående, bliver den stående, og
+  intet spærrer. Vagten tillader kun sletningen, når det samme faktum står på den gennemførte sletnings liste som familiens. Andre importers og
+  menneskers promotioner opfører sig som før.
+- **Ændret beslutning om familier, der bevares på grund af børn.** Først krævede reglen også, at familien selv blev slettet. Er personen ikke offentlig,
+  sletter personsletningen allerede familiens fakta, selv om familien bevares (`private.person_purge_familieindhold`), men bindingen til vielsen spærrede
+  så stadig med S39b, indtil hele tillægget var fortrudt. Præsenslisterne handler netop om levende forældre, så »Slet helt« ville være lukket for de
+  mennesker, der har størst krav på den. Kravet om familien er derfor væk begge steder. Er personen offentlig, bliver vielsen stående hos den anden som før.
+  Personsletningens regel gælder også et barn, der ikke er offentligt: slettes barnet helt, forsvinder forældrenes vielse, også den fra tillægget, og
+  forældrene og familien bliver stående. Det er projektejerens regel fra 2026-11-20; før spærrede bindingen for den.
+- **Datoen i den gemte godkendelse, når den anden part slettes.** Pakken i `reimport_authorization.authorized_elements` bærer vielsens dato. »Slet helt«
+  dækkede den kun, når bogpostens egen person blev slettet: elementets nøgle er fortolkningens, og den hører til bogpostens person. Blev den anden part
+  slettet, blev datoen stående, og ved bevisarten `persona` også en henvisning til hans eller hendes persona. Den fælles funktion
+  `bogtekst_element_noegler` læser derfor nu også `bevis.persona_id`, så elementet hører til begge, som de andre elementer om en familie. En familiebinding
+  havde ingen persona i pakken og samme hul. Valget: pakken skal altid nævne den anden parts persona, også ved en familiebinding, og trinnet kræver, at det
+  er den, bindingen nævner. Fravalgt: at dækningen selv finder parterne gennem bindingen eller familien. Begge kan være slettet, før datoen skal dækkes, og
+  opslaget skulle ske for hvert element i alle kildens godkendelser. Prøvet: hver part for sig og begge efter hinanden, begge veje, med en søgning i alle
+  tabeller efter datoen. Tilbage står den kun i bogens egne ord om den, der ikke er slettet, og på vielsen selv, når familien bevares.
+- Rettelse af kildeteksten kræver tabet opgjort, og afstemning ændrer alene revisionssporet. Verify kontrollerer de lagrede påstande også efter forældelse.
+  B1's fuldt maskerede dato er tilladt i verify, og den er ikke en gældende datobinding.
+- P9 og MAAL dækker de samme evidenstabeller og fremmednøgler som faktum. P12 dækker familien og dens medlemmer, P11 personerne og MAAL stedet. De nye
+  faktum- og påstandsrækker tilhører transaktionen. Mediegrenen i den generiske polymorftrigger er utilgængelig med en familie som subjekt og NULL som objekt.
+
+Prøver, der bliver røde ved fjernelse af en kontrol:
+
+| Kontrol | Isoleret prøve |
+|---|---|
+| Låsebevis, kendt nøgle og godkendelse | Direkte kald uden bevis, ukendt UUID og ellers gyldigt element før godkendelse. |
+| Lukket payload, typer, obligatoriske felter og heltalsgrænser | Manglende nøgler, fri tekst i hvert af de fire forbudte felter, ekstra felter i underobjekterne, scalars og array, UUID-format, decimal og overløb. |
+| S3-oprindelse, post, mål og accepteret version | En anden batch, en støtteobservation fra en anden post, forslag og familie fjernet enkeltvis fra beviset, proposed forslag og en accept med anden versions id. Kørsel 2 prøves både før godkendelse og før genbrugt accept. |
+| Afvist, dækket og dublet | Afvisningsdisposition, afvist status, anden disposition, delvist maskeret råværdi, samme forslag i en ny batch og et andet accepteret forslag på samme familie og type. Samme batch forventer samme kvittering og én hændelse. |
+| Hændelsen findes på en dublets familie | Vielse og skilsmisse hver for sig, med dublet hos personen (to led), hos ægtefællen og hos begge. Skrives alligevel: dubletten har kun den anden hændelse, er gift med en anden eller er barn i familien, og hver part har et andet ægteskab med vielse. En dublet forbundet med `red_samme_som`: dens familie er i målet, et nyt faktum ændrer kontrolsummen, og en anden forbindelse får 55P03 på familien, medlemskabet, vielsen, en ny påstand og en ny dublet, men ikke på en fremmed familie. |
+| Kanoniske identiteter og entydigt par | Hovedperson eller anden identitet fjernet, ukendt persona, samme persona i familie med kun én partner, alias som partner, en anden partner og en dubletfamilie uden for målet. |
+| Grundlagets gældende familiebinding | En rigtig binding fra `family_marriage`, ukendt promotion, manglende skrivelinje, ændret tilstandshash og en levende ægtefælle. Persona mangler, er ukendt, er bogpostens egen eller hovedpersonens. |
+| Tilladt faktatype og aktiv regel | Eksakt facttype og regel for både vielse og skilsmisse, og afvisning når vielsesreglen er trukket tilbage. Et tilbagetrukket faktum spærrer også. |
+| Findes dato eller sted, og er de lovlige? | Kun dato, kun sted, begge, ingen, sted fjernet fra mål og sted fjernet fra databasen, alle afviste datoer i dato-fixturen, ugyldigt datospænd og råværdi over loftet. |
+| Privat tekst, revisionsfelter og binding | Eksakt påstand, citation, promotion, konklusion, kvittering og hændelse, manglende støtteside og bindingstjek der afviser. Datoeksemplerne kontrollerer også fejlens DETAIL. |
+| Person og øvrige grundrækker | Hele snapshots uden `visning_floruit` før og efter trinnet, efter COMMIT og efter fortrydelse, samt en indsat trigger, der ændrer status på hver af parterne eller den viste titel. Floruit prøves for sig: et afdødt par får den og står i `visning_aendret`, et par med en levende part gør ikke, og fortrydelsen fører den tilbage. |
+| Synlighed og personsletning | Gæst, medlem med og uden profil og redaktør læser den udgivne vielse med begge døde og den med en levende part. Hver ægtefælle slettes for sig i rullede prøver, afdød med afdød og levende med afdød; med børn også levende med levende og begge veje, og en person med to familier, hvor kun den ene har tillæggets vielse. Plan og udførelse er enige, intet hænger, den andens oplysninger, de bevarede familier og børnenes medlemskab er uændrede, og verify er grøn. Uændret spærring for almindelig import, et menneske, `tillaeg` uden for skrivelisten, en import uden tillæg og en anden faktatype, også når familien bevares. Vagten afviser direkte sletning og kræver netop det faktum på sletningens liste. |
+| Datoen i gemte pakker efter »Slet helt« | Hver sletning ovenfor kræver, at pakkens dato og den slettedes persona er dækket. For begge bevisarter slettes parterne hver for sig og efter hinanden, og hele basen søges igennem efter datoen og den slettedes nummer. |
+| OCR, dækning og tekstrettelse | Afvist OCR med ens rækker, uren dato giver brudt binding og rød verify, fuld maske tillades. Tekstrettelse afviser manglende bindingstab og bevarer rækker og gæsteadgang efter afstemning. |
+| Kvalifikator, sikkerhed og to tillæg på samme familie | Vielsen (»ca.«, usikker) fra det ene tillæg og skilsmissen (»før«, tvetydig) fra det andet. Det andet rører ikke det førstes rækker. Hvert fortrydes for sig, mens det andet står, og det andets faktum, citation, konklusion og binding er byte for byte de samme; floruit følger det, der er tilbage. Begge ægtefæller slettes helt i alle tre stillinger, også med den fortrudte imports kopier i basen. |
+| Rundtur, låse, rettigheder og varighed | To udgivelser med fortrydelse og sammenligning imellem. Låseinventaret gennemgår trinnet, verify kontrollerer krop og EXECUTE, opgraderingsprøven kører blokken to gange, og 200 vielser måles fra lås til COMMIT i en base med 5.000 andre fakta. |
 
 ### Opgave 10: Fortrydelse
 
-**Rammer i prod:** ingen ny DDL ud over evt. rækkefølgen i `import_fortryd_raekkefoelge()` (ingen ny tabel, der skal slettes fra). **Tilbage:** intet.
+Både prøvekørslen og den endelige fortrydelse begynder i hver sin friske READ COMMITTED-transaktion med låsekaldet
+før autorisation, skjul og skrivning. Programmet prøver igen på `55P03` efter fuld rollback. Fortrydelse med
+relationer kræver, at relationen er omfattet af grundlagssummen. Senere relationstrin udvider deres egen gren.
 
-**Interfaces:** ingen nye. Et udgivet tillæg fortrydes i én transaktion: `red_tillaeg_laas(id,'fortryd',profiler,NULL,NULL,NULL)` → overgang `import_hide` →
+**Rammer i prod:** ingen ny tabel og ingen ændring af rækkefølgen i `import_fortryd_raekkefoelge()`. Blokken `tillaeg-kerne` erstatter elleve fælles funktioner:
+fortrydelsens `import_fortryd_beregn` og `import_fortryd_slet_tabel`, importens `red_create_import` og `red_genaabn_import` og sletningens
+`bogtekst_import_aaben`, `bogtekst_kontrol`, `bogtekst_laasemaengde`, `bogtekst_valg_proev`, `person_purge_preview_fra_plan`, `person_purge_laasemaengder` og
+`red_slet_person_helt_preview`. Den får fire nye hjælpere: `private.tillaeg_kort_fortrudt`, `private.tillaeg_kortkobling`, `private.tillaeg_andres_personaer` og
+`private.bogtekst_personaer` (se »Præciseret i bygningen«).
+**Tilbage:** de elleve funktioner som før blokken, derefter hjælperne væk (rækkefølgen står i opgave 12).
+
+**Interfaces:** ingen nye til programmet. Et udgivet tillæg fortrydes i én transaktion: `red_tillaeg_laas(id,'fortryd',profiler,NULL,NULL,NULL)` → overgang `import_hide` →
 finalize → overgang `import_reverse` → finalize → optælling → `red_tillaeg_afslut`, som kræver `fortrudt`; skjul alene kan derfor ikke gemmes. **Et tillæg,
 der kun er forberedt, springer skjul over:** `import_hide` går kun fra `publiceret`, `import_reverse` direkte fra `delvist skrevet`. Forventningen kan først
 regnes, når importen er skjult (`import_fortryd_beregn` melder ellers en statusafvigelse). Programmet laver den i en prøvekørsel, der rulles tilbage, og den
 endelige autorisation bindes til dens to summer. Det holder kun, fordi et tillæg ikke har publicerede biografier: uden dem er summerne ens hver gang, med dem
 aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede ved udgivelsen (`TILLAEG_BIOGRAFI`).
 
-- [ ] Skriv `fortryd_rundtur`: snapshot før tillægget og efter fortrydelsen er ens, også `visning_floruit` (`tests/sql/import-kontrol/sammenlign.sql`),
+- [x] Skriv `fortryd_rundtur`: snapshot før tillægget og efter fortrydelsen er ens, også `visning_floruit` (`tests/sql/import-kontrol/sammenlign.sql`),
       bortset fra klasserne skelet og audit. **Forslag, tillægget accepterede, bliver ved med at være accepterede**; de hører til skelettet. Et nyt tillæg på
       de samme forslag går igennem og får `genbrugt`.
-- [ ] Skriv `fortryd_redaktoer_valgte`: vælger redaktøren tillæggets påstand, spærrer en indgående henvisning; efter valget er flyttet, går det.
-- [ ] Skriv `fortryd_raekkefoelge`: to tillæg på samme person fortrydes kun i omvendt rækkefølge, når det andet bygger på det første.
-- [ ] Skriv `fortryd_skjul_alene` (COMMIT afvises), `fortryd_kun_forberedt` (uden skjul; et forsøg på skjul afvises).
-- [ ] Skriv `frist_egne_raekker`: redaktørens arbejde på et andet faktum hos samme person lukker ikke fristen; arbejde på tillæggets faktum gør.
-- [ ] Skriv `grundlag_skjul_genudgiv`: grundlaget kan skjules og udgives igen med tillægget oven på; tillæggets oplysninger følger med.
-- [ ] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (7)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
+- [x] Skriv `fortryd_redaktoer_valgte`: vælger redaktøren tillæggets påstand, spærrer en indgående henvisning; efter valget er flyttet, går det.
+- [x] Skriv `fortryd_raekkefoelge`: to tillæg på samme person fortrydes kun i omvendt rækkefølge, når det andet bygger på det første.
+- [x] Skriv `fortryd_skjul_alene` (COMMIT afvises), `fortryd_kun_forberedt` (uden skjul; et forsøg på skjul afvises).
+- [x] Skriv `frist_egne_raekker`: redaktørens arbejde på et andet faktum hos samme person lukker ikke fristen; arbejde på tillæggets faktum gør.
+- [x] Skriv `grundlag_skjul_genudgiv`: grundlaget kan skjules og udgives igen med tillægget oven på; tillæggets oplysninger følger med.
+- [x] Skriv `fortryd_grundlag`: efter fortrydelse af tillægget kan importen, der oprettede personerne, også fortrydes. Kortets `creation_import_disposition.person_id`
+      fra det fortrudte tillæg spærrer ikke og nulstilles, lige før personen slettes. Et tillæg, der ikke er fortrudt, spærrer med `TILLAEG_FORTRYD_FOERST`.
+- [x] Kør `-v gruppe=fortryd`. Efter: `OK tillaeg-kerne: fortryd (18)`. Fejler en prøve, så ret i kernen, ikke i `import_reverse`.
+
+#### Præciseret i bygningen
+
+**Kortets henvisning til personen.** `creation_import_disposition.person_id` beholdes, så længe personen findes. `private.tillaeg_kort_fortrudt(import, kørsel)`
+afgør, om et kort må slippe personen: NULL for en almindelig import (som før), ellers sandt, når tillægget er fortrudt, eller kortet hører til en tidligere
+kørsel af et genåbnet tillæg.
+
+- `import_fortryd_beregn` melder et kort i et tillæg, der ikke er fortrudt, som `TILLAEG_FORTRYD_FOERST` med tillæggets id, nøgle og antal kort, én linje pr.
+  tillæg. Koden står i DETAIL på `IMPORT_FORTRYD_AFVIGELSE` som de andre afvigelser. En almindelig imports kort giver uændret `INDGAAENDE_FK`.
+- `import_fortryd_slet_tabel` nulstiller henvisningen i samme transaktion, lige før personerne slettes. Resten af kortet er uændret (princippet fra
+  personsletningens `L1b-disposition`). Fangsten `trg_creation_import` er slået fra om netop den ene UPDATE: importkontrollen forbyder ellers at ændre en
+  række, en anden import har skrevet, og grundlagets skriveliste skal ikke eje tillæggets kort.
+- Et tillæg kræver, at grundlagets frist er lukket. Grundlaget kan derfor først fortrydes, når fristen er åbnet igen; prøven gør det direkte i tabellen.
+
+**To huller i afslutningen, som prøverne fandt.** Begge er lukket i `red_tillaeg_afslut` ved udgivelse:
+
+- Et trin kunne skrive `person.visning_foedt` eller `visning_doed` direkte på et tomt felt. Afslutningen beregner nu visningen forfra for de ændrede personer i en
+  deltransaktion, der rulles tilbage, og afviser en forskel med `TILLAEG_VISNING_AENDRET`. Kun de ændrede felter sammenlignes. Var en værdi i cachen
+  forældet, før tillægget kom til, kan udgivelsen i sjældne tilfælde afvises; det er den sikre side. En ændret person uden for målet giver `TILLAEG_SKRIVNING_UVENTET`.
+- En relation uden påstand kunne udgives, fordi kun påstandens mål blev kontrolleret. Nu giver enhver ny relation `TILLAEG_SKRIVNING_UVENTET`. Et kommende relationstrin
+  åbner sin egen gren her. Fortrydelsens mål dækker allerede relationer, og en relation og et faktum med samme id holdes adskilt.
+
+**Hvad fortrydelsen efterlader.** Rundturen sammenligner hver tabel i `public` og `private`. Forskellen er `change_set`, tillæggets egen række i `creation_import`,
+`creation_import_batch`, `_write`, `_godkendelse`, `_disposition`, `_fortrydelse`, `_fortrydelse_raekke`, `reimport_authorization`, `_batch` og `_event`, og første gang
+de accepterede forslag i `interpretation` og `interpretation_observation`. Anden gang er de to sidste uændrede (`genbrugt`).
+
+**Regler, der er fastholdt med en prøve, ikke ændret:**
+
+| Situation | Udfald |
+|---|---|
+| Noget ændres mellem prøvekørslen og den endelige kørsel | `IMPORT_FORTRYD_PREVIEW_AENDRET` |
+| Fristen er udløbet eller lukket | Afvigelsen `VINDUE_LUKKET` med samme grund som en almindelig import |
+| En redaktør lægger en påstand på tillæggets faktum | `INDGAAENDE_POLYMORF`; fristen er stadig åben |
+| En redaktør vælger en anden konklusion på tillæggets faktum | `VINDUE_LUKKET` (`fremmed_aendring`) og `INDHOLD_AENDRET` |
+| En redaktør ændrer en af tillæggets koblinger | `INDHOLD_AENDRET` |
+| »Slet helt« af en person i tillægget | `VINDUE_LUKKET` (`bogtekst_daekket`), `RAEKKE_VAEK` og `INDHOLD_AENDRET` |
+| Grundlaget ændres i samme transaktion som fortrydelsen | Afslutningen afviser med `TILLAEG_GRUNDLAG_ROERT` |
+| Et vist felt, tillægget ikke leverer, skifter ved fortrydelsen (cachen var forældet) | Afslutningen afviser med `TILLAEG_VISNING_AENDRET`; cachen regnes om, og fortrydelsen prøves igen |
+| Den slettede var tillæggets eneste person | Låsekaldet afviser med `TILLAEG_FORTRYD_MAAL_MANGLER` |
+
+Efter »Slet helt« kan tillægget altså ikke længere fortrydes. Er der kort på andre af grundlagets personer i det, kan grundlaget heller ikke.
+
+**»Slet helt« efter et fortrudt tillæg.** Fortrydelsen sletter identiteten, men bogens ord bliver stående. `private.bogtekst_personaer(person)` finder derfor
+personens personaer både gennem den godkendte identitet og gennem tillæggets identitetskort. Forhåndsvisning, låsemængde og udførelse bruger den ens,
+og kontrollisten læser dens anden halvdel.
+
+- Kortet tæller uanset kørsel og uanset om tillægget er forberedt, udgivet, skjult eller fortrudt. Kun mærkede kilder. En import uden nøglen `tillaeg` tæller aldrig.
+- Er grundlaget også fortrudt, er kortets person nulstillet. Så bruges fortrydelsens egen kopi af identiteten (`creation_import_fortrydelse_raekke`), som husker
+  personen. Sletningen fjerner derefter kopien som før.
+- Den nyeste afgørelse gælder. Er personaen siden godkendt på en anden, afvist af et menneske eller koblet til en anden på et senere kort, dækkes teksten ikke.
+  Posten står i stedet på kontrollisten som `rettet_uden_binding`, også hvis navnet ikke længere står i den. Et forslag uden afgørelse ændrer intet.
+- **En andens persona er ikke ubundet.** Peger den nyeste kobling på en anden person, der findes, kan personaen ikke vælges i »Slet helt« (`BOGTEKST_BUNDET`),
+  heller ikke når tillægget er fortrudt og identiteten væk. Ligner den personen, siger linjen på kontrollisten `anden_profil`: posten hører til en anden profil,
+  uden hendes navn, id eller persona. Det enkelte sted i posten kan stadig dækkes; personaen kan ikke. Findes personen ikke længere, eller har et menneske afvist
+  koblingen, er personaen ubundet (`ubundet_person`). Reglen om den nyeste kobling står ét sted, `private.tillaeg_kortkobling`, og deles af sletningen, valget og listen.
+- Ved `samme_som` følger kortet den person, det nævner, ligesom en identitet gør. Den anden profil skal slettes for sig.
+- Et genåbnet tillæg spærrer ikke for »Slet helt«, før den nye kørsel har fået en batch: et tillæg er enten helt udgivet eller helt fortrudt, så der er intet
+  halvt at vente på. Fra den første batch er importen åben (`bogtekst_import_aaben`), til den er udgivet eller fortrudt igen. En almindelig import kan gemmes
+  halv og er åben, så snart den er genåbnet og har kørt før. Sletning og udgivelse tager den samme ydre importlås først, så den ene venter på den anden:
+  kommer udgivelsen først, afvises sletningen med `PURGE_PREVIEW_AENDRET`; kommer sletningen først, afvises det gamle ark med `TILLAEG_MAAL_UGYLDIG`.
+- Efter sletningen kan det gamle ark ikke bruges. Vejen til et nyt ark står under opgave 12's runbook-punkter.
+- Personaen bliver ikke afgjort `rejected` ved sletningen, for der er ingen identitet at afvise. Teksten er dækket og kan ikke læses ind igen.
+- En person uden tillægskort får nøjagtigt samme plan, låsemængde og sum som før.
+- **De tre rester er lukket i opgave 12d.** Er personen oprettet igen med et nyt id, er en almindelig import fortrudt, eller er et tillæg fortrudt, før
+  identiteterne blev godkendt, ved databasen ikke længere sikkert, hvem posten er om. »Slet helt« dækker stadig intet af den af sig selv, men posten er aldrig
+  tavs: findes der et spor, er den en linje på kontrollisten (`tidligere_koblet`), og ellers står den under »Poster uden profil«.
+
+**Genåbning.** `red_genaabn_import` prøver `private.tillaeg_forudsaetning` for et tillæg, før status skiftes. Er grundlaget skjult eller fortrudt, eller er dets
+frist ikke registreret som lukket, afvises genåbningen med samme kode som en udgivelse, og tillægget forbliver fortrudt. Grundlaget læses uden lås, for den
+næste udgivelse prøver det igen under lås. En almindelig import genåbnes som før.
+
+**`TILLAEG_VISNING_AENDRET`** har `person_id=<id> felt=<feltnavn>` i DETAIL, aldrig indholdet. I afslutningen er det det første felt, i trinnet `faktum` alle de
+felter, trinnet ikke måtte ændre. Skriveren `red_apply_reimport_tillaeg` fjerner al anden detalje fra et trin og lader kun netop denne form passere.
+
+**Kort på andres personer.** `import_fortryd_beregn` og `import_fortryd_slet_tabel` finder først kortene på importens egne personer og spørger kun til dem.
+Med 20.000 kort på andre personer tager beregningen 0,12 s; uden afgrænsningen tog den 1,11 s, og før blokken 0,11 s.
+
+**Blandede profiler** afvises allerede i `red_create_import` med `TILLAEG_PROFIL_BLANDET`: enten er alle profiler et og samme tillæg, eller ingen er. En almindelig
+import har ingen profil med nøglen og er uændret. `import_tillaeg_config` beholder sin kontrol, for en række kan være ældre end reglen.
+
+**Varighed.** `fortryd_varighed` fortryder et tillæg med 137 personer og 800 oplysninger efter ANALYZE, prøvekørsel og endelig kørsel lagt sammen; kravet er 30 s. På GitHub ganges alle kernens tidskrav
+med 3 (`TILLAEG_TID_FAKTOR`): samme kode tog 11,7 s og 30,5 s i to kørsler dér, men 18,5-19,2 s i seks kørsler lokalt (28/12). De rigtige krav gælder lokalt og ved generalprøven.
+Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gange i hver kørsel i prøven (forventningen og skriveren).
 
 ### Opgave 11a: Programmet
 
 **Rammer i prod:** kode, der kun kører ved en import. **Tilbage:** git revert. **Filer:** ret `apply_reimport.R`, `apply_reimport_helpers.R`,
-`build_import_manifest.py`, `run_import_chain.py` og deres tests i `.claude/skills/daa-extract/scripts/`; opret samme sted `tillaeg_taelling.sql`.
+`build_import_manifest.py`, `run_import_chain.py` og deres tests i `.claude/skills/daa-extract/scripts/`; opret samme sted `tillaeg_taelling.sql`,
+`tillaeg_forslag.sql`, `tillaeg_pakke.py` og `apply_tillaeg.R`. Prøver: `test_tillaeg_pakke.py`, `tests/testthat/test-apply-tillaeg.R` (attrap),
+`test-apply-reimport-kaldsekvens.R` og `tests/sql/test-tillaeg-program.sh` (rigtig base).
 
 **Interfaces:**
 - `apply_reimport.R --tillaeg <pakke.json> --pakke-sha256 <sha> --dry-run|--apply [--fortryd] --forventet-maal <fil> [--lokal-kopi]`. Pakken er `{import_id,
@@ -713,20 +1152,125 @@ aldrig (forprøven i opgave 1). `red_tillaeg_afslut` afviser dem derfor allerede
 - Optaget lås: giver `red_tillaeg_laas` `TILLAEG_LAAS_OPTAGET`, ruller programmet tilbage, venter 5 s og prøver **hele transaktionen** igen, højst tre
   forsøg i alt, med ny `transaction_timeout` hver gang. Kun den fejl og kun fra det kald, hvor intet er skrevet; samme fejl fra et senere trin, og
   alle andre fejl, stopper straks. Hvert forsøg står i udskriften. Efter det sidste: stop med fejlen, og samme pakke kan køres igen.
+- Loft: en pakke med mere end 800 oplysninger (elementer i `faktum` og `vielse` i alle manifester tilsammen) afvises med `TILLAEG_FOR_MANGE_OPLYSNINGER`, før
+  programmet åbner en transaktion og dermed før låsekaldet. En større liste deles i flere tillæg med hver sit ark. Loftet hører til målingen i opgave 8.
+- Netværk: den rigtige database ligger på en anden maskine, så hvert kald koster en tur. 800 oplysninger er ca. 800 accept og 800 fakta, og med ét kald pr.
+  element ville ventetiden alene kunne overskride grænsen (1.600 ture à 30 ms er 48 s), mens låsene holdes. Programmet sender derfor hver batch som én sætning:
+  `SELECT x.nr,x.e->>'element',public.red_apply_reimport_tillaeg($1,x.e->>'element',x.e->'payload') FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY x(e,nr)
+  ORDER BY x.nr`. Listen er i manifestets rækkefølge og sendes som parameter. Programmet kræver én kvittering pr. element i samme rækkefølge.
+  Undersøgt på en lokal base 27/12 med 200 accept og 200 fakta: samlet kald og enkeltkald gav samme kvitteringer felt for felt (kun løbenumre og nye
+  uuid'er var andre, og løbenumrene kom i samme orden), samme rækker i basen og samme tid uden netværk. Med en forkert person i element 100 gav begge samme
+  fejlkode og samme DETAIL med elementets navn. Forskellen er, at et samlet kald, der fejler, ikke giver kvitteringer for de første 99; det koster intet, for
+  hele transaktionen rulles tilbage. `statement_timeout` gælder nu hele batchen og ikke ét element.
+- Datoer: serveren prøver kun datogrænsernes form, ikke om de er regnet rigtigt ud af teksten. `build_import_manifest.py` henter derfor hvert forslags værdi og
+  regner grænser, kvalifikator og sikkerhed ud igen med eksportens regel, `validate.derive_date_info` (`datolaesning-v1`). Afviger noget fra arket, stopper den med
+  `TILLAEG_DATO_AFVIGER` og forslagets nøgle. Den afviser også `between` med kun én grænse og en kvalifikator, der ikke passer til faktatypen: `floruit` på
+  fødsel, død, vielse og skilsmisse (`TILLAEG_DATO_KVALIFIKATOR`). Alt sker, før pakken får sin sum, og dermed før nogen lås.
+- Hovedomtaler: samme program kontrollerer, at ingen kildeperson med et forslag i pakken har hovedomtaler (`mention_role='primary'`) i to poster. Ellers
+  opdages det først på serveren, hvor faktumtrinnet stopper hele udgivelsen med `TILLAEG_FORSLAG_FREMMED`. Programmet melder samme kode med forslagets nøgle.
 - Afbrudt forbindelse: læs `red_tillaeg_status` på en ny. `publiceret` (eller `fortrudt`) med samme `ark_sha256` er udført; ellers er intet skrevet, og samme
   pakke kan køres igen. Svarer basen ikke: stop uden nyt forsøg.
 
-- [ ] Skriv `forbindelse_afbrudt`: `pg_terminate_backend` før U1, mellem U1 og U2, før COMMIT og lige efter COMMIT; status læses rigtigt i alle fire.
-- [ ] Skriv `tidsgraense`: programmet sover mellem to kald ud over en kort grænse; serveren afbryder, låsene er væk, og intet er skrevet.
-- [ ] Skriv `laas_nye_forsoeg`: en anden forbindelse holder `change_set` under de to første forsøg; det tredje lykkes, og basen har præcis ét tillæg. Holdes den
+- [x] Skriv `forbindelse_afbrudt`: `pg_terminate_backend` før U1, mellem U1 og U2, før COMMIT og lige efter COMMIT; status læses rigtigt i alle fire.
+- [x] Skriv `tidsgraense`: programmet sover mellem to kald ud over en kort grænse; serveren afbryder, låsene er væk, og intet er skrevet.
+- [x] Skriv `laas_nye_forsoeg`: en anden forbindelse holder `change_set` under de to første forsøg; det tredje lykkes, og basen har præcis ét tillæg. Holdes den
       hele vejen, stopper programmet efter tre forsøg med `TILLAEG_LAAS_OPTAGET`, og intet er skrevet. `TILLAEG_GRUNDLAG_AENDRET` og en optaget lås i et
       senere trin giver intet nyt forsøg.
-- [ ] Skriv `profiler_foerst` (to manifester med hver sin profil. En anden kørsel holder den andens `daa-reimport`: stop, før P1 er taget. En anden
+- [x] Skriv `profiler_foerst` (to manifester med hver sin profil. En anden kørsel holder den andens `daa-reimport`: stop, før P1 er taget. En anden
       forbindelse holder den andens P4: stop straks. Begge er `TILLAEG_LAAS_OPTAGET`, og programmets log viser intet
       låsende kald før `red_tillaeg_laas`), `vaekst_nulevende` (en
       skjult fejl i en læseregel giver `TILLAEG_VAEKST`) og `ét_manifest_uaendret` (eksisterende R-suite).
-- [ ] Skriv `test_tillaeg_manifest` i Python: element- og trinrækkefølge, ingen bogtekst uden for forslagene, samme bytes ved to kørsler.
-- [ ] Kør `Rscript run-tests.R` og Python-suiten. Før: ukendt flag `--tillaeg`. Efter: grøn, og de nye prøver ovenfor findes i udskriften.
+- [x] Skriv `for_mange_oplysninger`: 801 oplysninger fordelt på to manifester giver `TILLAEG_FOR_MANGE_OPLYSNINGER`, og programmets log viser intet kald til basen;
+      800 går videre.
+- [x] (**Kravet på 20 s er kun lige opfyldt**, og kun når maskinen har ledig kraft, se »Målt«.) Skriv `samlede_kald`: programmets forbindelse får en kunstig forsinkelse på 30 ms pr. kald. Antallet af kald følger antallet af batches og ikke antallet
+      af elementer, og 800 oplysninger er udgivet inden for 20 s målt fra låsekaldet til COMMIT. En fejl i et element midt i listen melder elementets navn, og
+      intet er skrevet.
+- [x] Skriv `test_tillaeg_manifest` i Python: element- og trinrækkefølge, ingen bogtekst uden for forslagene, samme bytes ved to kørsler.
+- [x] Skriv `test_tillaeg_datoer` og `test_tillaeg_hovedomtaler` i Python. En dag, et år, `before`, `after`, `between`, `about` og en usikker læsning går igennem
+      med eksportens egne grænser. Hver for sig stopper: en ændret grænse, kvalifikator og sikkerhed, `between` uden den ene grænse og `floruit` på en fødsel, også
+      når arket og genberegningen er enige. En person med hovedomtaler i to poster stopper; én hovedomtale og en biomtale i en anden post går igennem.
+- [x] Kør `Rscript run-tests.R` og Python-suiten. Før: ukendt flag `--tillaeg`. Efter: grøn, og de nye prøver ovenfor findes i udskriften.
+
+**Præciseret i bygningen:**
+
+*Forløbet fra ark til udgivelse*
+
+1. `tillaeg_forslag.sql` læser importen, forslagene, grundlagets vielsesbindinger på arkets familier og hvad en gæst kan se af målene. Svaret rummer
+   bogens ord og gemmes privat.
+2. `build_import_manifest.py --tillaeg <ark.json> --forslag <forslag.json> --ud-mappe <ny mappe> [--fortryd]` kontrollerer arket mod forslagene og skriver
+   manifesterne og `pakke.json` (mappe 700, filer 600). Arket er `tillaeg-ark-v1`; felterne står øverst i `tillaeg_pakke.py`. Arket kan have
+   `profiler: {standard, <trin>}`, når trinene skal køre på hver sin af importens profiler.
+3. `apply_reimport.R --tillaeg … --dry-run`. Prøvekørslen udsteder sine egne autorisationer i transaktionen og ruller dem tilbage.
+4. Der udstedes én autorisation pr. manifest, hver i sin egen transaktion, og de skrives i pakken (`tillaeg_pakke.med_autorisationer`). De gælder i
+   10 minutter. **Udstedelsen hører til opgave 12's prod-værktøj**, for hver af dem kræver et ja; her findes den kun som prøvens `tillaeg_autoriser.R`.
+5. `apply_reimport.R --tillaeg … --apply`.
+
+*Valg, der afviger fra teksten ovenfor eller udfylder den*
+
+- `execute_tillaeg(pakke, mode, gateway, sql, tidsgraense_ms)` får ingen `con`: forbindelsen ligger i gatewayen, som i vejen for ét manifest. Den er ét
+  forsøg; `koer_tillaeg` har de tre forsøg, pausen og opslaget efter et brud. `run_import_chain.py` er ikke ændret: kæden kører ikke tillæg.
+- `--forventet-maal` er **altid** påkrævet ved `--tillaeg`, også ved prøvekørsel, og er her en fil med svaret fra `maal.sql`. Det er det udtrykkelige valg af base.
+  Hver ny forbindelse, også efter et brud, skal svare det samme. `--lokal-kopi` afviser desuden, før programmet forbinder, når `PGHOST` ikke er én mappe,
+  eller når `PGHOSTADDR`, `PGSERVICE` eller `PGSERVICEFILE` er sat.
+- **Serverens fejl læses ét sted** (`tillaeg_led` i `apply_tillaeg.R`). Til og med RPostgres 1.4 er en fejl kun tekst (`ERROR:  …`, `DETAIL:  …`), og SQLSTATE kan kun
+  udledes af DETAIL (`sqlstate=`) og PostgreSQL's faste ord. Fra 1.5 har fejlen klassen `RPostgres_error` med felterne `sqlstate`, `detail`, `hint` og `context`, og
+  beskeden har punkttegn og måske farver. Begge former giver det samme svar: en kode, en detalje og en art (serverens, programmets, tabt forbindelse eller
+  tastaturet). GitHub henter altid den nyeste RPostgres. `tests/sql/import-kontrol/rpostgres-150.R` danner den nye form, så programprøverne kan køre i den
+  med `TILLAEG_FEJLFORM=1.5.0`, også hvor den gamle udgave ligger.
+- **Kun kendte koder vises.** `tillaeg_koder.R` er listen over de koder, `schema.sql` og programmet selv kan melde. Den dannes af
+  `Rscript .claude/skills/daa-extract/scripts/byg_tillaeg_koder.R` fra repo-roden, og en R-prøve er rød, til den er kørt efter en ny kode. En ukendt kode bliver
+  `TILLAEG_UKENDT_FEJL`. Af serverens DETAIL vises kun de former, programmet selv danner. Resten står i en fil med rettigheden 600 ved siden af pakken; er
+  intet skjult, lægges der ingen fil.
+- **RPostgres åbner tavst en ny forbindelse, når den gamle er tabt**, og et COMMIT på den »lykkes« så uden at gemme noget. Efter en fejl, der ikke er serverens
+  egen `ERROR`, bliver forbindelsen derfor kun lukket. Opslaget efter bruddet sker på en ny og venter først på importens P0, så den gamle transaktion er
+  helt færdig, før status læses (højst tidsgrænsen plus 5 s). Svarer basen ikke, er koden `TILLAEG_STATUS_UKENDT`.
+- **Færre ture.** Et kald med parametre koster tre ture over netværket. I et tillæg sættes de korte parametre ind som citerede værdier, og kaldet koster én.
+  Elementlisten sendes stadig som parameter. En prøvekørsel med 800 oplysninger koster 107 ture mod 221 før, og en udgivelse 95; antallet følger manifesterne.
+- **Medlem** tælles som rollen `authenticated` med et bruger-id uden redaktørrolle. `nulevende` er alle, der ikke er registreret som døde; en familie regnes både som par og
+  som helhed, for et dødt pars vielse må ses, selv om et barn lever, men henvisningen til bogen må ikke.
+- `forventet_vaekst` regnes af arket og målenes synlighed, aldrig af målingen, og kan ikke kræve vækst om nulevende hos gæsten.
+- **Fortrydelsen** har manifesterne `import_hide` og `import_reverse` (kun det sidste, når importen ikke er synlig) og ingen tilstand. `import_reverse` skal have summen fra
+  `red_fortryd_import_preview`, som først kan regnes, når importen er skjult. Den er derfor `null` i pakken til prøvekørslen, som skriver den ud; den endelige
+  pakke bærer den.
+- **Vielsens bevis.** Begge slags bevis nævner den anden parts persona. Ved `familiebinding` skal bindingen være grundlagets egen på familien, personaen skal være den anden
+  part i den, og hun eller han skal stå på arkets liste over personer. Ellers stopper `build_import_manifest.py` med `TILLAEG_VIELSE_FAMILIE`.
+- **En persona, der allerede er koblet, får intet persontrin**, men står stadig i godkendelsen. Den anden part i en familiebinding er grundlagets persona, og
+  persontrinnet tager kun importens egne (`TILLAEG_PERSONA_FREMMED`). Er hun koblet til en anden person end den på arket, stopper pakken med
+  `TILLAEG_PERSON_AFVIGER`. Programprøven `familiebinding` kører prøvekørsel, udgivelse og fortrydelse med forslag fra grundlaget og med ny bogtekst.
+- **Samme par gift igen.** En familie kan få én vielse og én skilsmisse af et tillæg. Står der to af samme slags på samme familie i arket, stopper
+  `build_import_manifest.py` med `TILLAEG_FAKTUM_FINDES` og begge nøgler; den ene skal udelades. Har basen allerede vielsen, også på en dublets
+  familie, ved pakken det ikke, og serveren stopper med samme kode i trinnet; så er intet skrevet.
+- **En fortrydelse bygges af det ark, importen er udgivet med**, byte for byte: `forslag.json` bærer den godkendte sum (`import.ark_sha256`), og et andet ark stopper med
+  `TILLAEG_ARK_FREMMED`. Efter et brud under en fortrydelse afgør importens status alene, om den er gemt.
+- **Afbrydelse fra tastaturet** giver altid én linje med en kode: `TILLAEG_AFBRUDT` (intet er skrevet) eller, når basens svar på COMMIT mangler, `TILLAEG_STATUS_UKENDT`
+  (læs `red_tillaeg_status`).
+- **Begge filer til pakkebyggeren prøves felt for felt**, før noget bruges. En forkert form giver en kode og navnet på listen, aldrig filens egne ord.
+- En hovedpersona uden nogen post stopper også (`hovedposter` ≠ 1), som på serveren.
+- **En prøvekørsel efterlader** kun brugte løbenumre (skrivelisten, `reimport_event`, faktum, påstand, konklusion og citation). Ingen rækker, heller ikke i `change_set` eller
+  blandt autorisationerne.
+- **Autorisationer** kan kun udstedes af basens ejer. Som rollen `authenticated` kan programmet derfor kun køre `--apply`; prøvekørslen kører som ejeren.
+
+*Målt*
+
+800 oplysninger på 137 personer (1.738 elementer i fem manifester og udgivelsen) på en delt udviklermaskine med otte kerner, fra låsekaldet til COMMIT:
+
+- **Udgivelse med 30 ms pr. tur: 19,0-19,2 s i fire målinger i træk ved belastning 4-5** og 95 ture. Samme dag med mere samtidigt arbejde 23,4 s ved belastning 5,
+  28,9 s ved 7 og 32,4 s ved 8. En prøvekørsel uden forsinkelse tog 18,1-18,6 s i de rolige målinger og 21-37 s ellers; ved belastning 60-70 nåede den tidsgrænsen på 60 s og blev afbrudt uden at have skrevet.
+- Fordelingen i målingen på 23,4 s: skrivekaldene 10,9 s, de fire tællinger 5,8 s, de seks batchafslutninger 2,8 s, tillæggets afslutning 0,7 s og netværket 2,9 s.
+  Skrivekaldene og afslutningerne er kernens. De 20 s fra opgave 8 var for faktumtrinnet alene.
+- Tællingen er gjort billigere med fælles planer (`plan_cache_mode`, ca. 1,75 s til 1,17 s pr. rolle). Bundter på 100, 200 og 400 elementer tager lige lang tid, 800 længere.
+- Prøven kræver kun de 20 s med `TILLAEG_KRAEV_TID=1`; ellers skriver den tiden ud. Antallet af kald prøves altid.
+- **Tællingen vokser med basen.** Én tælling for én læser, målt i to omgange ved belastning 6-8: 1,4-2,0 s med 2.700 personer, 9.100 fakta og 2 slægtslinjer; 2,2-3,7 s når alle
+  personer også er fordelt på 300 linjer; 3,9-6,1 s med 7.600 personer og 29.000 fakta; 4,4-6,6 s med 300 linjer oveni
+  (6,4-10,4 s i en omgang ved belastning 9). Der tælles fire gange. Prisen er læsereglerne selv:
+  reglen for fakta (`entitet_offentlig`, ca. 16 mikrosekunder pr. faktum) regnes fem gange for hvert faktum, én for fakta, én for påstande, én for konklusioner og to for
+  citationer, og én gang mere i `public_slaegt_familier` for de fakta, den læser. `public_person_kreds` koster ca. 5 ms pr. målperson. Det ligger i `schema.sql` og er netop
+  det, tællingen skal prøve, så den er ikke gjort mindre. Ved 30.000 fakta bruger de fire tællinger alene omkring 20 s af tidsgrænsen på 60 s på denne maskine; mål igen, før et
+  tillæg skrives i en base af den størrelse.
+- Vil man have luft under de 20 s, er mulighederne at sænke loftet (tiden følger antallet; den største rigtige liste har 416 oplysninger), at lægge den første tælling før
+  låsekaldet eller at hæve kravet. Det er ikke afgjort her.
+
+*Prøver, der kun kan køres helt over en lokal socket:* `--lokal-kopi` mod en rigtig kopi. Over TCP i CI prøves i stedet, at en socket foran en TCP-server afvises.
 
 ### Opgave 11b: Prøven med to forbindelser
 
@@ -755,22 +1299,68 @@ med en, der holdes over 5 s:
 | Sletning, mærket kilde | `red_slet_kildetekst` på en post bag tillægget, hvis kilde er mærket | udgivelsen venter på P0 og går så videre på det, der nu står i basen; et dækket forslag stopper den (`accept` prøver værdiens sum) | venter på P0. Slipper udgivelsen inden 5 s: går videre og prøver selv sin forhåndsvisnings sum. Ellers: 55P03 hos redaktøren, og intet er skrevet |
 | Tre parter | en import på en anden profil holder P2 og beder om P7; `red_flyt_barn` på et barn i målet holder P7 og beder om P1a | optaget (P2); **begge de andre lykkes**, og næste forsøg giver `TILLAEG_GRUNDLAG_AENDRET` | (samme som K1) |
 
-- [ ] Byg først de fire standsepunkter; uden dem rammer prøven aldrig vinduerne, som normalt varer under et millisekund. Kun i testbasen: (a) `begin_change_set`
+- [x] Byg først de fire standsepunkter; uden dem rammer prøven aldrig vinduerne, som normalt varer under et millisekund. Kun i testbasen: (a) `begin_change_set`
       får en indpakning, der venter på en test-advisory-lås, før eller efter den rigtige funktion, som
       sessionen har valgt med `app.test_stop_change_set`; (b) en testkopi af `red_tillaeg_laas` sover 0,8 s efter P7; (c) `private.narrative_record_state`
       venter mellem `source_record FOR UPDATE` og sin egen `LOCK TABLE change_set` (standses biografien først ved `begin_change_set`, holder den allerede P7);
       (d) `red_slet_person_helt` venter lige efter P1a. »Tre parter« bruger en testfunktion, der tager importens låse (P0, P3, P4, P2) og efter
       et stop beder om P7.
       Prøven kræver, at redaktøren faktisk venter dér.
-- [ ] Skriv `to_forbindelser` med de 21 celler (7 × først, 7 × i vinduet, hvoraf »Tre parter« har tre forbindelser, og 7 × under). Kravet for rækker i målet:
+- [x] Skriv `to_forbindelser` med de 21 celler (24 efter kontrollen, se nedenfor; 7 × først, 7 × i vinduet, hvoraf »Tre parter« har tre forbindelser, og 7 × under). Kravet for rækker i målet:
       0 × 40P01 i alle sessioner, ventetiden er målt i `pg_stat_activity`, redaktørens værdi står i basen bagefter, og udgivelsen er enten hel eller helt væk.
       En redaktør uden for målet standser den ikke.
-- [ ] Skriv `glemt_laas`: en testkopi af et trin rører en række uden for målet, som en redaktør, der har ventet 0,8 s, holder. Kravet er kun, at udgivelsen er
+- [x] Skriv `tabellaase`. `red_tillaeg_laas` tager 13 tabeller med tabellås ud over `creation_import` og `change_set`: `source_persona_mention`, `source_mention`
+      og `source_record_anchor_event` (læselås), `interpretation_promotion`, `source_persona_identity`, `source_persona_identity_event`, `koordinat_foraeldet`,
+      `person`, `fact`, `assertion`, `conclusion`, `citation` og `slaegtsnavn_karantaene` (skrivelås). For hver tabel og for både udgivelse og fortrydelse holder en
+      anden forbindelse **kun** den tabel: `ACCESS EXCLUSIVE` mod læselåsene, `SHARE` mod skrivelåsene. `SHARE` støder ikke mod rækkelåsenes `ROW SHARE`, så
+      det er tabellåsen selv, der prøves. Kravet er `TILLAEG_LAAS_OPTAGET` under 1 s og intet skrevet. Listen læses af funktionens krop, så en ny tabellås uden
+      sin egen celle også gør prøven rød. **Vis det:** med hver tabel taget ud af `LOCK TABLE` i en testkopi, én ad gangen, skal prøven blive rød.
+- [x] Kør de 7 »under«-celler også mod en **fortrydelse**, der holdes åben efter `red_tillaeg_laas`: redaktøren venter eller får 55P03 som i tabellen, 0 × 40P01, og
+      fortrydelsen er enten hel eller helt væk.
+- [x] Kør hele turen som rollen `authenticated` (`SET ROLE` og redaktørens claims), i begge formål og på begge sider: låsekald, godkendelse, accept, person, faktum,
+      afslutning, `red_tillaeg_status` og fortrydelse. Superbrugeren bygger kun basen og standsepunkterne. Første kontrol i hver session er, at `current_user` er
+      `authenticated`, og at rollen ikke er superbruger; ellers skjuler prøven en manglende rettighed eller en forbigået læseregel.
+- [x] Skriv `glemt_laas`: en testkopi af et trin rører en række uden for målet, som en redaktør, der har ventet 0,8 s, holder. Kravet er kun, at udgivelsen er
       helt væk, og at redaktøren enten lykkes eller får en fejl, hun kan se. 40P01 er tilladt her og skal stå i udskriften.
-- [ ] **Én gang, ikke i CI:** kør vinduescellerne med P1a delt og uden `NOWAIT` på P6, P7 og rækkerne, »Sletning i
+- [x] **Én gang, ikke i CI:** kør vinduescellerne med P1a delt og uden `NOWAIT` på P6, P7 og rækkerne, »Sletning i
       vinduet« med P4 før P1a og »Tre parter« med ventetid på P1a og P2 (testkopi). De skal give 40P01. Notér resultatet i
       scriptets hoved. (For `red_flyt_barn`, biografien, sletningen og de tre parter er det set i opgave 1's engangsforsøg.)
-- [ ] Kør `bash tests/sql/test-tillaeg-to-sessioner.sh lokal_tillaeg`. Forventet: `OK to_forbindelser: 21/21, 0 x 40P01 i målet`.
+- [x] Kør `bash tests/sql/test-tillaeg-to-sessioner.sh lokal_tillaeg`. Forventet: `OK to_forbindelser: 24/24, 0 x 40P01 i målet`,
+      `OK tabellaase: 26/26` (13 tabeller, to formål), `OK raekkelaase: 86/86`, `OK advisory: 53/53`, `OK laaseorden: 28/28` og `OK fortrydelse: 8/8`.
+
+**Præciseret i bygningen (28/12):**
+
+- *Filer:* scriptet bygger baserne; driveren er `import-kontrol/tillaeg_to_sessioner.py`, opsætningen `tillaeg-to-sessioner-opsaet.sql` og standsepunkterne
+  `tillaeg-to-sessioner-stop.sql`. Hver celle får sin egen base, og fire kører ad gangen (`TILLAEG_SAMTIDIGE`). Standsepunkterne retter funktionernes egen tekst i
+  testbasen og fejler, når teksten ikke findes præcis én gang; de sover ikke, men venter på en lås, som prøvens tredje forbindelse holder, til den har målt.
+- *K3 i vinduet:* et femte standsepunkt lige efter rækkelåsene i `red_ret_paastand`. Funktionen læser `change_set` (er rettelsen fortrudt?), før den opretter sit
+  ændringssæt, og holder så P7 delt til COMMIT. Udgivelsen stopper på **P9** og ikke på MAAL, fordi rettelsen også låser påstandens fortolkning og kildepersonens
+  identitet, og dem tager låsekaldet før personens rækker. Under udgivelsen venter hun af samme grund på rækken og ikke på P7.
+- *Sletning, redaktøren først:* gælder en målperson, der endnu ikke er knyttet til kilden. Er personen knyttet til den, afviser sletningen selv
+  (`PURGE_BLOKERET: aaben_batch`), så længe der er en udstedt autorisation på kilden. Derfor ender *Sletning i vinduet* anderledes end i tabellen: udgivelsen
+  stopper på P1a, sletningen går videre, ser autorisationen og stopper uden at skrive, og næste forsøg går igennem.
+- *Sletning under udgivelsen:* stopper med `PURGE_LOCKSET_DRIFT`, fordi udgivelsen har knyttet personen til en ny kilde. Under en fortrydelse venter den på P0, ikke P1a.
+- *Sletning, mærket kilde:* udgivelsen stopper ved autorisationen (`REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED`), et skridt før `accept` prøver værdiens sum:
+  sletningen dækker også summerne i den udstedte autorisation. Cellen bruger et tillæg uden egen bogtekst; et åbent tillæg med egen tekst spærrer selv for
+  sletningen (`BOGTEKST_IMPORT_AABEN`).
+- *Uden for målet:* en redaktør, der har åbnet et ændringssæt, holder P7 og standser udgivelsen, også når hendes rettelse ligger uden for målet. Det, der prøves,
+  er, at hendes låste rækker ikke gør det.
+- *Værnet på 300 ms* skjuler en glemt `NOWAIT`: programmet ville vente kort og alligevel svare optaget. I cellerne med redaktøren først og i låseprøven er det
+  derfor hævet i testkopien; at det står lige efter P0, prøves for sig. `laaseorden` (ny) holder låsene bagfra, én mere ad gangen, og kræver, at låsekaldet
+  stopper på den nyeste: 14 trin i to formål.
+- *Hver lås for sig* (efter den uafhængige kontrol, der viste, at 33 af 57 bevidste fejl i `red_tillaeg_laas` ikke blev fanget): `tabellaase` har fået selskab af
+  `raekkelaase` (hver rækkelås) og `advisory` (P0-P4 og P8). Listerne skal svare til funktionens krop, og hver lås holdes af en anden forbindelse med den svageste
+  lås, der strider mod den. En ny lås uden linje i listen, en lås uden en række at holde og en lås, der er blevet svagere, gør prøven rød. P3 og udgivelsens P8 er
+  delte, og det prøves, at to delte kan leve sammen. P0 prøves for alle kildens profiler. Rækkerne til de tabeller, tillægget ikke selv rammer, står i
+  `tillaeg-to-sessioner-laase.sql` og lægges kun i låseprøvens egne kopier.
+- *Tre celler mere:* grundlagets række holdt (optaget P1, og næste forsøg går igennem), grundlagets profil holdt (udgivelsen venter på P0 og går igennem i samme
+  forsøg) og K4 som det første kald i en ny forbindelse, hvor redaktøren venter på P7 og ikke P1a. Nu 24 celler og 8 fortrydelser.
+- *Autorisationen* udstedes én gang i skabelonen. Den gælder én base ved navn og i 10 minutter; hver kopi får sit eget navn og en frist på en time skrevet ind.
+- *Personopdateringer i skrivelisten:* en fortrydelse skriver kun en person, hvis visning den ændrer. Har redaktøren i mellemtiden gjort ægteskabet usikkert eller
+  fjernet ægtefællen fra familien, er årstallene fra vielsen allerede væk hos hende, og fortrydelsen har én person mindre at skrive. Det er rigtigt.
+- *0 × 40P01* tælles af serveren (`pg_stat_database.deadlocks`), for låsekaldet oversætter 40P01 til `TILLAEG_LAAS_OPTAGET`. Hver kørsel laver først én ring med
+  vilje og kræver, at tælleren ser den.
+- *Engangsforsøget* krævede flere udgaver end den ene, der står ovenfor; de og resultatet står i scriptets hoved.
 
 ### Opgave 12: Hele vejen, opgradering og prod-værktøj
 
@@ -785,28 +1375,129 @@ ledige §.
 **Interfaces:** `koer-blok.zsh <blok> [--backup | --generalproeve <dump> | --foer | --jeg-mener-det | --efter | fortryd-ddl [--jeg-mener-det]]`. Generalprøven
 kræver lokal socket og ryddede `PG*`.
 
-- [ ] Skriv `ende_til_ende` med to opdigtede tillæg i samme base: ét uden ny bogtekst oven på en grundlagsimport (som 7b) og ét med ny bogtekst, mærket kilde
+- [x] (Del b; se »Præciseret i bygningen af del b«.) Skriv `ende_til_ende` med to opdigtede tillæg i samme base: ét uden ny bogtekst oven på en grundlagsimport (som 7b) og ét med ny bogtekst, mærket kilde
       og nulevende (som en liste). Forbered, ark, udgiv, læs som gæst og medlem, slet en omtalt persons bogtekst (B1), fortryd det andet. Hele rækketællingen
       før og efter er lig pakken.
-- [ ] Udvid `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
+- [x] (Del b, for vielser. Skilsmisser foreslås ikke fra listen endnu.) Vis i arket ved hver vielse og skilsmisse **begge ægtefæller, som databasen kender dem, ved siden af bogens ord**: navn, titel, leveår og
+      forældre for hver, og familiens øvrige oplysninger (en vielse, skilsmisse eller børn, der findes i forvejen). Har en af de to mere end ét ægteskab i
+      databasen, talt med hele `samme_som`-gruppen, skal kortet sige det tydeligt øverst (»gift 2 gange i databasen«) og vise de andre ægtefæller med deres
+      vielser, og så er kortet altid et valg for et menneske, aldrig en linje, der godkendes samlet. Grunden: trinnet kræver, at de to er partnere i netop
+      én familie, men databasen kan **ikke** opdage, at vielsen skrives på den forkerte af to ægtefæller; begge familier er gyldige. Det kan kun et menneske
+      se, og kun når bogens ord og databasens to personer står ved siden af hinanden. Prøv det med en opdigtet person, der er gift to gange, og med en, hvis
+      andet ægteskab står på en dublet.
+- [x] (Del a; i `test-tillaeg-kerne-upgrade.sh`, som har afløst den. Udgangspunktet står kun i `tools/tillaeg-kerne-ddl/udgangspunkt.sh`.) Udvid `test-tillaeg-upgrade.sh`: byg fra prods SQL (commit'en for seneste §), kør kun de tre blokke to gange, derefter `db-rls.sql` og verify; kataloget
       er lig det friske `schema.sql`. Prøv også, at `tillaeg-kerne` uden en af de to andre stopper med en forståelig fejl.
+- [x] (Del a: `docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql`. Kroppe, summer og lister skrives af `synk.py` ud fra prods SQL; alle 42 erstattede
+      funktioner er med, ikke kun dem nedenfor.) Skriv fortryd-filen, så opgave 10's fælles funktioner får deres kroppe fra lige før blokken tilbage, **før** hjælperne fjernes:
+      `private.import_fortryd_beregn(uuid)`, `private.import_fortryd_slet_tabel(text)`, `public.red_create_import(text,bigint,jsonb)`,
+      `public.red_genaabn_import(uuid)`, `private.bogtekst_import_aaben(uuid)`, `private.bogtekst_kontrol(bigint,uuid[],jsonb)`, `private.bogtekst_omfang(uuid[],uuid[],boolean)`, `private.bogtekst_plan(uuid[],uuid[],jsonb)`,
+      `private.bogtekst_laasemaengde(bigint,uuid[],uuid[],jsonb)`,
+      `private.bogtekst_valg_proev(bigint,uuid[],uuid[],jsonb,uuid[])`, `private.person_purge_preview_fra_plan(bigint,jsonb,jsonb)`, `private.person_purge_laasemaengder(bigint)` og
+      `public.red_slet_person_helt_preview(bigint)`. Derefter `DROP FUNCTION` på hjælperne og på `public.red_slet_poster_uden_profil(bigint,text,integer)`; listen skrives af `synk.py` i
+      runbookens fil. Verify læser de gamle summer, når de er væk. De øvrige fælles funktioner står i
+      `tests/sql/test-tillaeg-kerne-upgrade.sh` (listen `faelles`). Er et tillæg skrevet, må sletningens funktioner ikke rulles tilbage: så findes bogens
+      tekst om en nulevende ikke længere efter en fortrydelse.
 - [ ] Skriv verify-enheden: triggere, klasser, rettigheder (kun `authenticated` på de fire `red_`-funktioner, intet til `anon`), art-listen, nul rækker i
       `tillaeg_udgivelse`, og for hvert udgivet tillæg: alle egne vielser og skilsmisser har `vaerdi_tekst` og `objekt_id` NULL og en `date_raw`, der er NULL
       eller en ren dato. En opdigtet overtrædelse gør enheden rød.
-- [ ] Prøv i `test-tillaeg-upgrade.sh`, at ingen af de tre blokke indeholder `DROP TRIGGER` på en tabel, der findes i forvejen, og at de sætninger, der låser
+- [x] (Del a, for `tillaeg-kerne`: alt før mærket for den låsende del tager ingen lås på en tabel, der findes, og kun de fire ventede låse kommer derefter.) Prøv i `test-tillaeg-upgrade.sh`, at ingen af de tre blokke indeholder `DROP TRIGGER` på en tabel, der findes i forvejen, og at de sætninger, der låser
       eksisterende tabeller (`CREATE TRIGGER` på `creation_import`, `ALTER TABLE` på `creation_import_godkendelse` og CHECK-listen på
       `creation_import_disposition`), står efter alle funktioner og nye tabeller.
 - [ ] Mål på en kopi, som projektejeren giver adgang til: blokkenes låsetid (højst 1 s for læsere, regnet fra den første sætning, der låser en eksisterende
       tabel, til COMMIT; den lokale tid siger intet om prod, se Global Constraints) og udgivelsens varighed (højst 30 s) med målingen fra
       opgave 8.
-- [ ] Skriv i runbooken, **hvornår** en udgivelse må køre: når ingen redigerer, og aldrig samtidig med en anden prod-ændring. En redaktør, der gemmer imens,
+- [x] Skriv i runbooken, **hvornår** en udgivelse må køre: når ingen redigerer, og aldrig samtidig med en anden prod-ændring. En redaktør, der gemmer imens,
       venter og kan efter ca. 8 s få en fejl; så gemmer hun igen. `TILLAEG_LAAS_OPTAGET` (efter programmets egne nye forsøg):
       DETAIL siger hvilken lås. Er det `P7`, gemmer eller læser nogen ændringsloggen, en sikkerhedskopi kører, eller databasen rydder selv op i tabellen
       (autovacuum). Luk Redaktionen, vent, til kopien eller oprydningen er færdig (se `pg_stat_activity`), og kør samme pakke igen. `TILLAEG_GRUNDLAG_AENDRET`: nyt ark.
+- [x] Skriv i runbooken, at udgivelsen kræver **frisk statistik**: kør `ANALYZE` på `private.interpretation`, `private.interpretation_promotion`,
+      `private.source_persona_identity`, `private.creation_import_write`, `private.creation_import_batch`, `public.fact`, `public.assertion`,
+      `public.conclusion`, `public.citation`, `public.family` og `public.family_member` efter forslagskørslen og før udgivelsen, uden for udgivelsens
+      transaktion. Uden den vælger databasen at læse alle vielser igennem ved hvert bindingstjek (ca. 25 ms pr. kald): 200 vielser tog 17 s mod under 8 s
+      med statistik, målt før nøglelæsningen blev hurtigere, og tiden vokser med antallet i anden potens. Udgivelsen kan så ramme tidsgrænsen, mens den
+      holder redaktørerne ude.
+- [x] Skriv i runbooken, hvad man gør ved en **fejlkobling**: fortryd tillægget først, og kør igen med et nyt ark. Retter en redaktør koblingen i Redaktion,
+      har identiteten fået en ny version, og hele tillægget kan ikke længere fortrydes (`INDHOLD_AENDRET`), heller ikke når koblingen sættes tilbage.
+- [x] (Opgave 12d.) Tag stilling til de tre kendte rester i opgave 10, **før** den første kilde mærkes som sletbar.
+- [x] Skriv i runbooken, hvad man gør, når en person i et fortrudt eller genåbnet tillæg er **slettet helt**. Det gamle ark kan ikke bruges:
+      `TILLAEG_MAAL_UGYLDIG` med `personer` i DETAIL, eller `IMPORT_SKREVET_DAEKNING_MANGLER`, hvis den slettede kun er taget ud af målet. Intet er skrevet.
+      Vejen til et nyt ark: 1) er tillægget fortrudt, så genåbn det (`red_genaabn_import`); er det allerede genåbnet, så gå videre. 2) Lav arket forfra med
+      `red_tillaeg_status`, uden den slettede i målets `personer` og i arkets `personer`. 3) Behold hendes forslag i målets `fortolkninger` og i arkets `antal`, og
+      giv hvert af dem en disposition med grunden `afvist`; bogens ord i dem er dækket (`█`). 4) Lad arket godkende igen, for dets sum er en anden, og udgiv det.
+      Er **alle** tillæggets personer slettet, er der intet at udgive. Det genåbnede tillæg kan blive stående og spærrer ikke for andre sletninger; vil man lukke
+      det, kan et ark, der kun har afvisninger, udgives. Et helt tomt mål afvises med `TILLAEG_MAAL_UGYLDIG`. Er den slettede med i et **udgivet** tillæg, kan
+      tillægget ikke længere fortrydes (se tabellen i opgave 10), og der skal intet nyt ark til.
 - [ ] Kør alle CI-jobs lokalt: `python3 tools/ci-lokalt/ci_lokalt.py`. Forventet: alle grønne, og de nye skridt findes i loggen, ikke »springer over«.
 - [ ] Commit: `test(import): tillægskernen ende til ende` og `chore(db): prod-værktøj til tillægskernen`. Åbn PR som draft med **[MERGE IKKE – prod-DDL
       først]** og »mobil: ikke relevant, fordi kernen ikke ændrer visningen«.
 - [ ] I prod, kun efter ja, blok for blok: `--foer`, `--jeg-mener-det`, `--efter`, `get_advisors` (ingen nye fund), så merge.
+
+**Præciseret i bygningen af del b (28/12):**
+
+- *Filer:* prøven bygger baserne; driveren er `import-kontrol/tillaeg_ende_til_ende.py`, opsætningen `tillaeg-ende-til-ende-opsaet.sql`. Grundlagstillægget er
+  det, programprøven allerede laver; listen går hele vejen gennem de rigtige programmer fra opdigtet tekst.
+- *Kæden:* `presens_forslag.py` (plan, profiler og de fire manifester), `presens_omtaler.sql`, `presens_kendte.sql` (hvem er hvem), `presens_visning.sql`
+  (det, siden viser, målet og summen) og `presens_kernark.py` (arket, svarene og `tillaeg-ark-v1`). Kommandoerne står i `/daa-presens` trin 7.
+- *Rækketællingen:* alle tabeller i `public` og `private` tælles. Væksten i `public` holdes op mod arket, og hver tabels vækst mod importens egen bogføring.
+  En import skriver ikke i `change_event`.
+- *Spørgsmål* stilles kun om en titel, der bliver den øverste, en dato, der strider mod vores, og en vielse, hvor en af de to har flere ægteskaber. Resten
+  godkendes med ét ja; et nej stopper alt. Begge ægtefæller vises også ved en vielse uden spørgsmål.
+- *Beviset for en vielse* er i en liste ægtefællens egen persona (`art: persona`), for hun har sin egen post. `familiebinding` prøves i grundlagstillægget.
+- *Krav 9 og 10 (nyt barn, nye personer) er ikke bygget.* En post kan kun få forslag én gang, så nye personer skal skrives i samme import som resten af listen.
+  En liste med nye personer må derfor vente på dem. Det rammer ikke Reventlows seks lister: alle 114 personer findes i forvejen (forundersøgelsen, mangel 3).
+- *Hullet med ægtefællens fødselsdag og stilling i mandens post* er lukket i opgave 12d; ende-til-ende-prøven sletter hende helt og finder intet igen.
+
+### Opgave 12d: »Slet helt« finder al bogens tekst om personen
+
+**Hullerne.** (1) En liste giver ægtefællen sin egen post med netop hendes stykke, men det samme stykke står i mandens post og blev stående dér. (2) Personen
+er oprettet igen med et nyt id. (3) En almindelig import er fortrudt. (4) Et tillæg er fortrudt før godkendelsen. I 2-4 sagde intet, at posten fandtes, når
+navnet ikke lignede.
+
+**Stykket i en andens post (`private.bogtekst_stykker`).** Dækkes af sig selv, når alt dette holder: samme læsning af siden, personens egen post ligger inde i en
+større, den større er ikke rettet, og ordene er tegn for tegn ens. Kun de tegn dækkes, i posten og dens kopier, efter de regler en klausul allerede følger. Det
+sker af sig selv og ikke med et forvalgt punkt, for pladsen er givet af bogen og ikke gættet, og efter sletningen husker intet, hvor stykket stod.
+Alt andet er en linje: overlapper posterne kun delvist, er de lige store, er posten rettet, eller afviger ordene, hedder grunden `stykke_i_andens_post`. Den
+anden vej gælder reglen ikke: slettes manden, dækkes hele hans post, men hendes egen står. En fortolkning om en anden, hvis hele bevis ligger i stykket, dækkes
+ikke, men er en linje (`bygger_paa_stykket`).
+
+**Et spor af personen (arten `spor` i `private.bogtekst_personaer`).** Sporene er en almindelig imports identitetskort, fortrydelsens kopi af identiteten, og et
+gammelt id, som en af personens nuværende poster før har været koblet til. Et spor dækker intet; posten er en linje (`tidligere_koblet`), også når navnet ikke
+ligner, og vælges som en ubundet person. Har posten fået en profil, eller giver et tillægs kort den til en anden, er den ikke et spor.
+
+**Uden spor: »Poster uden profil«.** Forhåndsvisningen får feltet `poster_uden_profil` med antal pr. bog og en sum af id'erne og de gældende udgaver
+(`private.bogtekst_uden_profil`), aldrig navn eller tekst. Feltet er med i det, redaktøren bekræfter: kommer en post til, eller rettes en, skal hun se efter
+igen. Posterne hentes for sig, 2.000 ad gangen, når hun åbner afsnittet (`public.red_slet_poster_uden_profil`, kun redaktion), og kun mod den sum, hun har set.
+Dialogen henter teksterne 50 ad gangen eller alle, hele, lader hende søge i dem og vælge posten gennem den samme bekræftelse som ellers. Krydset »Jeg har taget
+stilling til posterne uden profil« kan først sættes, når listen er åbnet, og kræves, før profilen kan slettes. Det er kun skærmens; det gemmes ikke, og databasen
+kræver det ikke. En post falder først ud, når dens gældende tekst er dækket; at omtalen er det, er ikke nok. En regel, der gættede på navne, er fravalgt: den
+ville tie, netop når navnet ikke ligner.
+
+**Uændret.** En person uden bogtekst i mærkede kilder har samme plan og låsemængde. Dækningsreglerne og låserækkefølgen er de samme. Er ingen kilde mærket, er
+svaret det samme som før. **Summen er ikke uændret,** når der findes poster uden profil i en mærket kilde: de er med i den for alle personer (opgave 12u). En import
+af andre kan derfor gøre en åben forhåndsvisning forældet; så hentes den igen.
+
+### Opgave 12u: ingen ord om personen må stå uset
+
+Den uafhængige kontrol af 12d viste, at tekst kunne blive stående, uden at redaktøren fik den at se. Reglen er nu: efter »Slet helt« må ingen ord om personen
+stå, uden at redaktøren har set stedet og selv valgt at lade det stå, og intet om en anden slettes uden valg.
+
+- **En rettet post** hos den anden bliver på listen, til hele posten er dækket; at navnet eller en klausul er dækket, er ikke nok. Redaktøren læser hele teksten
+  og kan dække et sted, et stykke, hun selv markerer, eller hele posten.
+- **Dækningen kræver svar** (`skal_besvares`, `private.bogtekst_skal_besvares`). Vælges en kildeperson, en post eller et sted, giver forhåndsvisningen de linjer,
+  der ikke allerede står på personens egen kontrolliste uden valget, hver med en nøgle. Bagefter husker intet dem. Svaret »lad den stå« sendes i `p_fund` som
+  `{"staar":<nøgle>}`, dækker intet, og mangler ét, afviser databasen med `BOGTEKST_MANGLER_SVAR`. Et stykke i en andens post, det, der bygger på det, og en anden
+  læsning kræver altid svar, når en kildeperson uden profil eller en hel post er valgt. Reglen fejler lukket: kan det ikke afgøres, om en linje kommer igen,
+  kræves svaret. Den første udgave regnede »bagefter« med den fulde plan, og så kunne en ubundet person og en hændelse uden plads forsvinde uset.
+- **Opgave 12y: reglen gælder alle veje.** Dækkes et navn, søgningen bygger på, kan en linje i en helt anden post forsvinde. Kravet om svar omfatter nu også linjer, der stod på listen i
+  forvejen, og et net (`private.bogtekst_net_foer`, `private.bogtekst_net_brudt`) regner listen igen efter dækningen og ruller alt tilbage med `BOGTEKST_LINJE_TABT`, hvis en linje er
+  væk uden dækning og uden svar. Prøverne `r_reglen_*` i `test-bogtekst.sql` kører hvert valg for sig og efterprøver reglen med deres egen beregning.
+- **Opgave 13a: rettede poster og falske afvisninger.** Er et stykkes plads ukendt, er alle gældende fortolkninger om andre, der bygger på posten, på listen (`bygger_paa_stykket`), også fra den anden læsning.
+  »Dæk hele posten« afvises ikke mere, når en ukoblet kildeperson i den er dækket helt. `r_reglen_*` måler også falske afvisninger: med alle krævede svar må en dækning aldrig ende i `BOGTEKST_LINJE_TABT`.
+- **To læsninger af samme side,** hvor stykket kun står i den ene: den anden er en linje (`anden_laesning`), også uden navn.
+- **Låsene:** skriverlåsen tages også for de kilder, der kun har et spor af personen (`spor`) eller en kobling, der siden er afgjort anderledes (`anden`).
+
+**Kendte rester.** (a) En læsefejl, der kun findes i den ene af de to poster, giver en linje og ikke en dækning. (b) »Lad den stå« gemmes ikke; svaret gælder den ene
+dækning og den åbne dialog.
 
 ## Hvad kernen kræver af B4 (forslag fra listen)
 
@@ -818,7 +1509,8 @@ kræver lokal socket og ryddede `PG*`.
    dåbssogn, som specen vil have som tekst i påstanden, gør; indtil da viser arket stedet som »skrives ikke«.
 4. Vielser som objekt med `raw`, hvor dato og sted gerne står i ét stykke, og positioner i netop den tekst. Et sted, der skal med, er slået op på forhånd
    (`sted_id`, også i `p_maal.steder`).
-5. En persona for ægtefællen, hvis vielsen skal med; ellers dispositionen `ingen_familie_med_begge`.
+5. En persona for ægtefællen, hvis vielsen skal med; ellers dispositionen `ingen_familie_med_begge`. Har en af de to flere ægteskaber i databasen, skal et
+   menneske have valgt familien på kortet (opgave 12): databasen kan ikke se, at det er den forkerte.
 6. Antal pr. prædikat og antal vielser talt af eksporten selv, ikke af forslagene. `aegteskab_markoerer` overser i dag 19 af 187 vielser i den sammenligning,
    Del B nævner.
 7. Ingen bopæl, ingen `relation.parent` og ingen udeladt person, heller ikke i den støttende klausul.
@@ -859,5 +1551,5 @@ kræver lokal socket og ryddede `PG*`.
 - At `SET LOCAL transaction_timeout` virker gennem Supabase' pooler, og varigheden på
   en base i prods størrelse.
 - Tekstrettelsens Python-del med en vielse (SQL-delen er læst til bunds), og hvor mange af 7b's par `vielse` kan bruges på.
-- At #901's ankertekster passer efter kernens indskud (`proev_udkast.py --fuld` skal vise det), og at B1's dækning lader `char_from`/`char_to` stå i gemte
+- At B1's dækning lader `char_from`/`char_to` stå i gemte
   autorisationer med kernens payload. Nøglerne står på listen `bogtekst_behold_noegler`.

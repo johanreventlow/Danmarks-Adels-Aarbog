@@ -23,11 +23,10 @@
 --   alle_bindinger / alle_bindinger_hash  antal og sha256 over de sorterede linjer '<assertion_id>:<interpretation_key>'
 --                  for ALLE gyldige assertion-bindinger på tværs af kilder, sorteret på (assertion_id, nøgle som uuid; byteorden,
 --                  uafhængig af collation), forbundet med linjeskift. Før og efter sammenlignes listerne nøglet i runneren.
--- Gyldigheden er private.assertion_binding_current's FROM...WHERE skrevet mængdebaseret (ét join for alle bindinger i stedet
--- for ét kald pr. binding: kaldet koster ca. 130 ms i prod). Låst mod drift i test_maal_dato_bindinger.py: (a) funktionens
--- FROM...WHERE (uden 'p.id=p_promotion_id AND' og genvejen på fortolkningsnøglen, whitespace normaliseret) i schema.sql og i den seneste definition i
--- db-migrations.sql skal stå ordret i CTE'en m_b her; (b) en fixture med én binding pr. ugyldighedsgren giver samme antal og
--- hash som et kald til funktionen pr. promotion.
+-- Gyldigheden er reglen i private.assertion_binding_current skrevet mængdebaseret (ét join for alle bindinger i stedet for ét kald pr.
+-- binding). Siden blokken tillaeg-kerne slår funktionen selv rækkerne op én for én, så teksterne kan ikke længere være ens. Låst mod drift i
+-- test_maal_dato_bindinger.py: (a) reglen, som den sidst stod i ét udtryk (gruppen `binding` i test-tillaeg-kerne.sql holder funktionen op mod den), skal
+-- stå ordret i CTE'en m_b her; (b) antal og hash er de samme som ved et kald til funktionen pr. promotion, også for tillæggets dækkede værdier.
 -- -v liste=1: efter DATO_MAAL-linjen skrives de sorterede '<assertion_id>:<interpretation_key>'-linjer (kun id'er), fra
 --   samme CTE som hashen (hashen er sha256 over netop disse linjer); uden -v liste er outputtet præcis én linje.
 -- Tilstanden bruger alle kildens rækker med v2's method (alle versioner, alle status): ddl = ingen sådan række; n = rækker
@@ -73,6 +72,8 @@ SELECT p.id AS promotion_id, p.target_id AS assertion_id, q.interpretation_key, 
    AND f.faktatype=r.expected_fact_type
    AND (NOT r.requires_persona_identity
         OR (i.canonical_person_id IS NOT NULL AND f.subjekt_type='person' AND f.subjekt_id=i.canonical_person_id))
+   -- #883: i et tillæg er en lighed mellem to dækkede værdier ingen binding.
+   AND (p.evidence->>'operation' IS DISTINCT FROM 'tillaeg' OR strpos(cur.value #>> '{}','█')=0)
    AND private.binding_value_matches(r.value_kind,cur.value,a.vaerdi_tekst,a.date_raw)
 )
 SELECT count(*) AS alle,

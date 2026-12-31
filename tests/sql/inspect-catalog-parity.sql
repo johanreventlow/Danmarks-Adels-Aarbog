@@ -1,7 +1,7 @@
 -- Katalogparitet (kodereview 36, D1): hele kataloget for skemaerne public og private, én linje pr. objekt
 -- (art|nøgle|detaljer). Kaldes på en ren schema.sql-base og på migrerede baser; tests/sql/check-catalog-parity.sh
 -- sammenligner. Dækker funktioner (definition uden layout, SECURITY DEFINER, config, EXECUTE-rettigheder), tabeller og views
--- (RLS, rettigheder, options), kolonner, constraints, indekser, triggere, politikker, view-definitioner, sekvenser,
+-- (RLS, rettigheder, options), kolonner, constraints, indekser, triggere, RULE, politikker, view-definitioner, sekvenser,
 -- enum-/domænetyper og skemarettigheder. Rettigheder vises kun for PUBLIC, anon, authenticated og service_role, så
 -- ejer- og grantornavne ikke afhænger af, hvem der byggede basen. Udvidelsers egne objekter er udeladt.
 \set ON_ERROR_STOP on
@@ -63,6 +63,11 @@ WITH ns AS (
   SELECT 'trg', t.tgrelid::regclass::text || '.' || t.tgname, concat_ws('|', t.tgenabled, pg_get_triggerdef(t.oid))
     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN ns ON ns.oid = c.relnamespace
    WHERE NOT t.tgisinternal
+  UNION ALL
+  -- RULE (et views egen _RETURN står som vdef)
+  SELECT 'regel', c.oid::regclass::text || '.' || r.rulename, concat_ws('|', r.ev_enabled, pg_get_ruledef(r.oid))
+    FROM pg_rewrite r JOIN pg_class c ON c.oid = r.ev_class JOIN ns ON ns.oid = c.relnamespace
+   WHERE r.rulename <> '_RETURN' AND c.oid NOT IN (SELECT objid FROM ext)
   UNION ALL
   -- politikker
   SELECT 'pol', pl.polrelid::regclass::text || '.' || pl.polname,
