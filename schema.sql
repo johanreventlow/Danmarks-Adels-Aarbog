@@ -41558,6 +41558,58 @@ END $$;
 REVOKE ALL ON FUNCTION public.public_ane_kreds(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_ane_kreds(bigint[]) TO anon,authenticated;
 
+-- Navnelisten til søgning og personvælger: alle synlige personer med navn, årstal og linje, uden familier. Delt efter id, 4.000 numre ad gangen, så
+-- hvert kald er kort. Personerne står i del 1 og frem. Del 0 er hovedet: hvor mange dele der er, de dobbelte poster og de familierækker, klienten
+-- kontrollerer grupperne med (validateGroups). Slægtleddene filtreres ud af hele registrets kald: hjælpeopslagene tager kun 600 ad gangen, og hvert kald til dem kan
+-- koste en beregning forfra. SECURITY INVOKER: også antallet af dele følger den højeste person, kalderen kan se.
+CREATE OR REPLACE FUNCTION public.public_navneliste(p_del integer)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
+DECLARE v_fra bigint; v_til bigint; v_samme jsonb; v_grupper bigint[];
+BEGIN
+  IF p_del IS NULL OR p_del NOT BETWEEN 0 AND 999 THEN RAISE EXCEPTION 'NAVNELISTE_INPUT' USING ERRCODE='22023'; END IF;
+  IF p_del=0 THEN
+    SELECT coalesce(jsonb_agg(jsonb_build_object('alias',r.subjekt_id,'canonical',r.objekt_id) ORDER BY r.id),'[]'),
+           coalesce(array_agg(r.subjekt_id),'{}')||coalesce(array_agg(r.objekt_id),'{}')
+      INTO v_samme,v_grupper
+      FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+       AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret');
+    RETURN jsonb_build_object('version',1,'del',0,
+      'dele',1+coalesce((SELECT max(p.id) FROM public.person p),0)/4000,
+      'samme_som',v_samme,
+      -- (a) En post i en gruppe er barn: forældrene og gruppens børn. (b) Mindst to partnere er i grupper: alle familiens partnere.
+      'kontrolraekker',(WITH m AS MATERIALIZED (
+            SELECT f.family_id,f.person_id,f.rolle,lower(f.rolle) AS r,f.person_id=ANY(v_grupper) AS i_gruppe FROM public.family_member f
+             WHERE f.family_id=ANY(ARRAY(SELECT DISTINCT g.family_id FROM public.family_member g WHERE g.person_id=ANY(v_grupper)))),
+          f AS (SELECT m.family_id,bool_or(m.r='barn' AND m.i_gruppe) AS barn,count(*) FILTER (WHERE m.r='partner' AND m.i_gruppe)>1 AS par FROM m GROUP BY 1)
+          SELECT coalesce(jsonb_agg(jsonb_build_object('family_id',m.family_id,'person_id',m.person_id,'rolle',m.rolle)
+                                    ORDER BY m.family_id,m.person_id,m.rolle COLLATE "C"),'[]')
+            FROM m JOIN f USING (family_id)
+           WHERE (m.r='partner' AND (f.barn OR f.par)) OR (m.r='barn' AND m.i_gruppe)));
+  END IF;
+
+  v_fra:=(p_del-1)::bigint*4000; v_til:=v_fra+3999;
+  RETURN jsonb_build_object(
+    'version',1,'del',p_del,
+    'personer',(WITH barn AS MATERIALIZED (SELECT DISTINCT m.person_id FROM public.family_member m
+                       WHERE m.person_id BETWEEN v_fra AND v_til AND lower(m.rolle) IN ('barn','adopteret_barn','plejebarn','stedbarn'))
+        SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+          SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende,
+                 b.person_id IS NOT NULL AS er_barn
+            FROM public.person p LEFT JOIN barn b ON b.person_id=p.id WHERE p.id BETWEEN v_fra AND v_til) x),
+    -- Delens egne, og stifterne af de linjer, delen bruger, også når de står i en anden del.
+    'koordinater',(WITH k AS MATERIALIZED (SELECT * FROM public.public_person_source_coordinates()),
+        brugt AS (SELECT DISTINCT e.source_id,e.legacy_line_code FROM k e WHERE e.person_id BETWEEN v_fra AND v_til AND e.legacy_line_code<>''),
+        stifter AS (SELECT DISTINCT ON (s.source_id,s.legacy_line_code) s.person_id,s.source_id FROM k s JOIN brugt u USING (source_id,legacy_line_code)
+           ORDER BY s.source_id,s.legacy_line_code,s.generation_local NULLS LAST,(s.printed_number IS NOT NULL),s.printed_number,
+                    coalesce(s.printed_number_label,s.printed_number::text,'') COLLATE "C",s.person_id)
+        SELECT coalesce(jsonb_agg(to_jsonb(k) ORDER BY k.person_id,k.source_id),'[]') FROM k
+         WHERE k.person_id BETWEEN v_fra AND v_til OR (k.person_id,k.source_id) IN (SELECT s.person_id,s.source_id FROM stifter s)),
+    'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.person_id,u.slaegt_id),'[]')
+        FROM public.public_slaegtsmedlemmer_uden_linje() u WHERE u.person_id BETWEEN v_fra AND v_til));
+END $$;
+REVOKE ALL ON FUNCTION public.public_navneliste(integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_navneliste(integer) TO anon,authenticated;
+
 -- ===================================================================================
 -- #883: kontrolsum over det, et tillæg bygger på (blokken tillaeg-status)
 -- Plan: docs/superpowers/plans/2026-12-26-tillaegskerne.md, opgave 5a

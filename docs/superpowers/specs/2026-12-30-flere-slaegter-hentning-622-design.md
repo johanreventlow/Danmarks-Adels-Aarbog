@@ -31,7 +31,7 @@ kun sammenlignes med hinanden; de samme kald tager ca. 4-8 gange så lang tid i 
 | Slægtsudsnit, Reventlow (1.763 poster) | 30 + 48 = 78 ms | ca. 74 kB |
 | Slægtsudsnit, Bardenfleth (227 poster) | 4 + 6 = 10 ms | under 15 kB |
 | Anekreds for to personer (højst 172 poster) | typisk 7 ms, højst 23 * | højst ca. 5 kB |
-| Navneliste, 2.000 personer ad gangen | 42 ms pr. kald * | ca. 84 kB for alle |
+| Navneliste (målt efter opgave 5: hoved og tre dele) | 98, 91, 82 og 27 ms | 127 kB for alle; 84 kB var kun personernes egne felter |
 
 De fire øverste rækker er målt skiftevis i samme kørsel, bedste af ni. Tal med * er fra en tidligere kørsel på en mere belastet maskine og er sandsynligvis for høje. For udsnittene er det første tal
 udvælgelsen og det andet personer og familierækker. **Slægtled, dobbelte poster og oplysninger om skilsmisse, fødenavn og »forældre ukendt« er ikke med i udsnittenes tid.** Planreviewets
@@ -92,13 +92,13 @@ kald, verify-enheden sammenligner som gæst hvert udsnit med tabellerne række f
 |---|---|
 | Pr. post | id, de to visningsnavne, født, død, »nævnes«, titel, køn, privat, levende, om posten er barn i en familie |
 | Pr. post og kilde | linjekode, nummer, nummertekst og slægtled i linjen (linjens stamfader regnes af dem), samt slægt for medlemmer uden linje |
-| Kun i del 0 | antal dele, de afklarede `samme_som`-kanter og de familierækker, kontrollen bruger |
+| Kun i del 0, hovedet, som ikke har personer | antal dele, de afklarede `samme_som`-kanter og de familierækker, kontrollen bruger |
 
 - **Kontrollen er ufravigelig:** uden den kunne to personer blive til én. Den kræver forældrene til poster i en gruppe og de ægteskaber, hvor begge parter
   er i en gruppe: 2.009 af 5.378 rækker.
 - **Kendt rest:** en ring gennem personer uden for grupperne kan kun ses med alle aner. Personens kreds har den samme rest. Der er ingen i dag, og `tools/dataaudit` skal
   efterprøve det efter hver import.
-- **I dele:** hver del dækker et fast spænd på 4.000 id'er. Så vokser antallet af kald og ikke varigheden af det enkelte. Del 0 siger, hvor mange dele der er, regnet af det højeste
+- **I dele:** hver del fra 1 dækker et fast spænd på 4.000 id'er. Så vokser antallet af kald og ikke varigheden af det enkelte. Del 0 siger, hvor mange dele der er, regnet af det højeste
   id, kalderen selv kan se. Resten hentes to ad gangen. Søgefeltet kan først bruges, når alle er landet: en halv liste ville vise »ingen fundet« om en person, der findes.
 - **Ændres data mellem to dele,** kan en gruppe mangle en post. Så foldes den ikke; den foldes aldrig forkert.
 - Godserne til søgningen hentes som i dag.
@@ -184,7 +184,7 @@ Det må ikke gå tabt.
 ## Grænsen for navnelisten
 
 Når listen er over 300 kB pakket, eller registret er på 15.000 synlige personer, skal søgningen flyttes til databasen. Det er fravalgt nu af samme grund som 23/12: reglerne for stavemåder,
-titler og årstal ville findes to steder. Grænsen skrives i #622 og måles efter hver import.
+titler og årstal ville findes to steder. Med de målte 127 kB for 4.081 personer nås 300 kB først, ved omkring 9.500. Grænsen skrives i #622 og måles efter hver import.
 
 ## Fravalgt
 

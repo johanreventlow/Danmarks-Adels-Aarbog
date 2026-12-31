@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Kontrollerer og måler public_ane_kreds på en lokal kopi. Skriver kun antal, tider og størrelser, aldrig navne eller id'er.
+"""Kontrollerer og måler public_ane_kreds og public_navneliste, de to opslag med gæstens egne rettigheder, på en lokal kopi. Skriver kun antal, tider og størrelser, aldrig navne eller id'er.
 
-  python3 tools/udsnit-622/kontrol_aner.py <kopi>
+  python3 tools/udsnit-622/kontrol_gaest.py <kopi>
 
-Facit er tests/sql/udsnit_622_facit.py på de rækker, gæsten selv kan læse. Funktionen tages fra schema.sql og oprettes sammen med facittets
+Facit er tests/sql/udsnit_622_facit.py på de rækker, gæsten selv kan læse. Funktionerne tages fra schema.sql og oprettes sammen med facittets
 hjælpere i en transaktion, der rulles tilbage. Anden runde gør hver 20. af de fundne personer levende i samme transaktion.
 """
 import gzip, json, pathlib, subprocess, sys
@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROD / 'tests/sql')); sys.dont_write_bytecode = True
 from udsnit_622_facit import Facit, ider
 
 SKEMA = (ROD / 'schema.sql').read_text()
-TIL = 'GRANT EXECUTE ON FUNCTION public.public_ane_kreds(bigint[]) TO anon,authenticated;\n'
+TIL = 'GRANT EXECUTE ON FUNCTION public.public_navneliste(integer) TO anon,authenticated;\n'
 START = ("SET jit=off; SET random_page_cost=1.1; SET work_mem='2184kB'; SET max_parallel_workers_per_gather=0;\nBEGIN;\n"
          + SKEMA[SKEMA.index('CREATE OR REPLACE FUNCTION public.public_ane_kreds'):SKEMA.index(TIL)] + TIL + (ROD / 'tests/sql/fixtures/pk-fuld.sql').read_text())
 DATA = r"""
@@ -33,14 +33,21 @@ def koer(sql):
 
 def runde(foer, navn, par, skjulte=frozenset()):
     v = ','.join(f'({a},{b})' for a, b in par)
-    d = koer(foer + DATA + f"SELECT a||' '||b||'|'||coalesce(public.public_ane_kreds(ARRAY[a,b])::text,'null') FROM (VALUES {v}) v(a,b);\n")
+    d = koer(foer + DATA + f"SELECT a||' '||b||'|'||coalesce(public.public_ane_kreds(ARRAY[a,b])::text,'null') FROM (VALUES {v}) v(a,b);\n"
+             "SELECT 'del '||n||'|'||public.public_navneliste(n)::text FROM generate_series(0,(public.public_navneliste(0)->>'dele')::int+1) n;\n")
     f = Facit({**{n: json.loads(d.pop(n)) for n in ('medlemskaber', 'slaegter', 'fuld')}, 'ejere': [], 'godser': [], 'redaktion': False})
+    dele = {int(n[4:]): json.loads(d.pop(n)) for n in list(d) if n.startswith('del ')}
+    skaeve = sum(s != f.navneliste(n) for n, s in dele.items()); set_ = sum(len(ider(s) & skjulte) for s in dele.values())
+    samlet = [p['id'] for n in sorted(dele) if n for p in dele[n]['personer']]; skaeve += samlet != sorted(f.kendt)
+    pakket = [len(gzip.compress(json.dumps(s, ensure_ascii=False, separators=(',', ':')).encode())) / 1000 for s in dele.values()]
+    print(f"{navn}: navnelisten har {dele[0]['dele']} dele og {len(samlet)} personer, {skaeve} afvigelser, {set_} skjulte; pakket "
+          + ' + '.join(f'{x:.1f}' for x in pakket) + f" kB, heraf {len(dele[0]['kontrolraekker'])} kontrolrækker", flush=True)
     forkert = laek = tomme = 0; fundne, kb = set(), []
     for n, s in d.items():
         s = json.loads(s); forkert += s != f.ane_kreds([int(x) for x in n.split()]); tomme += s is None
         if s: fundne |= ider(s); laek += bool(ider(s) & skjulte); kb.append(len(gzip.compress(json.dumps(s, ensure_ascii=False, separators=(',', ':')).encode())) / 1000)
     print(f'{navn}: {len(d)} par, {tomme} uden svar, {forkert} afviger fra facit, {laek} med skjulte; pakket {sorted(kb)[len(kb) // 2]:.1f} kB midterst, {max(kb):.1f} størst', flush=True)
-    return f, fundne, forkert + laek
+    return f, fundne, forkert + laek + skaeve + set_
 
 
 alle = [int(x) for x in subprocess.run(['psql', '-h', '/tmp', '-d', sys.argv[1], '-XAtqc', 'SELECT id FROM person ORDER BY id'], capture_output=True, text=True, check=True).stdout.split()]
@@ -63,4 +70,13 @@ SELECT 'm|'||pg_temp.m();
 tider, stoerst = koer(MAAL)['m'].split(';')
 ms = sorted(float(x) for x in tider.split(','))
 print(f'{len(ms)} personer én ad gangen: midterst {ms[len(ms) // 2]:.1f} ms, 99 % under {ms[int(len(ms) * .99)]:.1f}, langsomst {ms[-1]:.1f}; største kreds {stoerst} poster')
+# Navnelistens dele: første kald på en ny forbindelse og derefter bedste af ni; også mens slægtleddene venter på ombygning.
+TID = """SET LOCAL ROLE anon;
+CREATE FUNCTION pg_temp.n(d int) RETURNS text LANGUAGE plpgsql AS $$ DECLARE t timestamptz; a numeric[]:='{}'; BEGIN
+  FOR i IN 1..10 LOOP t:=clock_timestamp(); PERFORM public.public_navneliste(d); a:=a||(extract(epoch FROM clock_timestamp()-t)*1000)::numeric; END LOOP;
+  RETURN round(a[1])||' ms første gang, derefter '||(SELECT round(min(x))||'-'||round(max(x)) FROM unnest(a[2:]) x)||' ms'; END $$;
+SELECT 'n|'||pg_temp.n(DEL);
+"""
+for navn, foer in (('gemt', ''), ('venter', 'INSERT INTO private.koordinat_foraeldet DEFAULT VALUES;\n')):
+    for n in range(max(alle) // 4000 + 2): print(f"navnelisten del {n}, slægtled {navn}: {koer(foer + TID.replace('DEL', str(n)))['n']}", flush=True)
 print('ALT ENS' if not fejl else f'FEJL: {fejl}'); sys.exit(bool(fejl))

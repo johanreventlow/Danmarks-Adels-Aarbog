@@ -2,7 +2,7 @@
 
 > **For den, der udfører planen:** brug superpowers:subagent-driven-development, opgave for opgave. Trinene er afkrydsningsfelter.
 
-> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2-4 er udført.** Opgave 5-9 venter på projektejerens ja.
+> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2-5 er udført.** Opgave 6-9 venter på projektejerens ja.
 
 **Mål:** Fire opslag, som giver en gæst én slægt, to personers aner, navnelisten eller besiddelsernes slægter uden at hente hele registret.
 
@@ -33,7 +33,7 @@ slægtled) og besiddelsernes slægter er `SECURITY DEFINER`, fordi de læser luk
 | `public_slaegt_udsnit_grundlag(p_slaegt_id bigint, p_person_id bigint) returns jsonb` (DEFINER) | `ider`, `kant`, `slaegter`, `koordinater`, `slaegter_uden_linje`, `personer`, `familiemedlemmer`, `samme_som`, `postmarkeringer` |
 | `public_slaegt_udsnit(p_slaegt_id bigint DEFAULT NULL, p_person_id bigint DEFAULT NULL) returns jsonb` | grundlaget uden `ider`, og rækkefelterne nedenfor |
 | `public_ane_kreds(p_person_ids bigint[]) returns jsonb` | rækkefelterne, `koordinater`, `slaegter_uden_linje` |
-| `public_navneliste(p_del integer) returns jsonb` | `del`, `personer` (med `er_barn`), `koordinater`, `slaegter_uden_linje`; i del 0 også `dele`, `samme_som`, `kontrolraekker` |
+| `public_navneliste(p_del integer) returns jsonb` | del 0: `del`, `dele`, `samme_som`, `kontrolraekker`; del 1 og frem: `del`, `personer` (med `er_barn`), `koordinater`, `slaegter_uden_linje` |
 | `public_besiddelse_slaegter() returns jsonb` (DEFINER) | `besiddelser`: `[{estate_id, slaegter: [id]}]` efter `estate_id` |
 
 **Rækkefelterne** har samme kolonner og orden som `public_slaegt_personer` og `public_slaegt_familier`, begrænset til udsnittet: `personer`, `familiemedlemmer`, `ugifte_familier`, `samme_som`,
@@ -43,7 +43,7 @@ slægtled) og besiddelsernes slægter er `SECURITY DEFINER`, fordi de læser luk
 - **`slaegter`**: de slægter, personen vises under. Kun udfyldt ved opslag på en person; ellers `[p_slaegt_id]`.
 - **`koordinater`**: kolonner og orden som `public_person_koordinater_for`, uden dubletter og med stifterne af de linjer, udsnittet selv bruger, også når en stifter ikke er i udsnittet.
 - **`kontrolraekker`**: `family_id, person_id, rolle` for (a) familier, hvor en post i en gruppe er barn: forældrene og gruppens poster; (b) familier, hvor mindst to partnere er i grupper: alle familiens partnere.
-- **`dele`**: `1 + (højeste id, kalderen kan se) / 4000`. Del *n* dækker id `n*4000` til `n*4000+3999`.
+- **`dele`**: antallet af persondele, `1 + (højeste id, kalderen kan se) / 4000`. Del *n* fra 1 dækker id `(n-1)*4000` til `(n-1)*4000+3999`. Del 0 er hovedet og har ingen personer.
 
 **Kerne, kant og aner** i `public_slaegt_udsnit_grundlag`:
 
@@ -182,19 +182,27 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 **Udført 31/12.** Lig facit for hver person i begge testbaser, alene og sammen med den næste, og for alle par blandt 41 udvalgte, i tre roller og fire tilstande.
 - **Tilstanden uden indeks** prøver kun hver 60. person i den store testbase: med gæstens egne regler og alle indeks slået fra koster ét kald dér 1,5-3 sekunder. Den lille base, som har de svære tilfælde, prøves helt.
 - **Mutationer, 22 brud ét ad gangen, 21 røde.** Det 22., filteret på objektet i `samme_som`, kan ikke ses: kredsen rummer altid alle synlige poster om samme person.
-- **På kopien** (`tools/udsnit-622/kontrol_aner.py`): 400 par, også med personer gjort levende, alle lig facit og ingen skjulte. Pakket fylder svaret 3 kB, højst 7. Alle 4.081 synlige personer én ad gangen: midterst 5-6 ms,
+- **På kopien** (`tools/udsnit-622/kontrol_gaest.py`): 400 par, også med personer gjort levende, alle lig facit og ingen skjulte. Pakket fylder svaret 3 kB, højst 7. Alle 4.081 synlige personer én ad gangen: midterst 5-6 ms,
   99 % under 23, langsomst 31 i den ene kørsel og 144 i den anden, største kreds 102 poster mod loftet på 600.
 
 ### Opgave 5: Navnelisten
 
 **Giver:** `public_navneliste(integer)`.
 
-- [ ] Påstande: delene lagt sammen giver præcis alle synlige personer én gang, i id-orden, og `koordinater` og `slaegter_uden_linje` svarer til hele registrets, når dubletter af stiftere er fjernet.
-- [ ] `kontrolraekker` er lig facit. Kun del 0 har de tre ekstra felter. Tomt spænd og en del efter den sidste → tomme lister. `NULL`, `-1`, `1000` → `NAVNELISTE_INPUT`.
-- [ ] `dele` røber ikke en skjult: gør den højeste person levende, og se tallet følge den højeste synlige.
-- [ ] `koordinater` for et spænd kan være over 600 poster. Hent dem i bidder à 600 gennem `public_person_koordinater_for`, eller filtrér `public_person_source_coordinates()`; vælg den hurtigste på kopien,
+- [x] Påstande: delene lagt sammen giver præcis alle synlige personer én gang, i id-orden, og `koordinater` og `slaegter_uden_linje` svarer til hele registrets, når dubletter af stiftere er fjernet.
+- [x] `kontrolraekker` er lig facit. Kun hovedet, del 0, har `dele`, `samme_som` og `kontrolraekker`. Tomt spænd og en del efter den sidste → tomme lister. `NULL`, `-1`, `1000` → `NAVNELISTE_INPUT`.
+- [x] `dele` røber ikke en skjult: gør den højeste person levende, og se tallet følge den højeste synlige.
+- [x] `koordinater` for et spænd kan være over 600 poster. Hent dem i bidder à 600 gennem `public_person_koordinater_for`, eller filtrér `public_person_source_coordinates()`; vælg den hurtigste på kopien,
       og skriv tallet i PR'en. En del må højst tage 120 ms på kopien.
-- [ ] Skriv funktionen (INVOKER). Commit: `feat(db): navnelisten i dele (#622)`
+- [x] Skriv funktionen (INVOKER). Commit: `feat(db): navnelisten i dele (#622)`
+
+**Udført 31/12.** Lig facit for alle dele, tomme dele og en del efter den sidste, i begge testbaser, tre roller og fire tilstande. En opdigtet del med 1.301 personer prøver, at intet afkortes ved 600.
+- **Ændret undervejs:** aftalen havde både 4.000 personer og gruppekontrollen i del 0, som tog 200 ms på kopien. Nu er del 0 et hoved uden personer. Klienten kan hente del 0 og 1 samtidig og resten, når `dele` kendes.
+- **Slægtleddene** filtreres ud af `public_person_source_coordinates()`: 25 ms mod 60 i bidder à 600, og 105 mod 414, mens de venter på ombygning. De beregnes højst én gang pr. kald.
+- **Målt på kopien,** skiftevis med dagens kald: hoved 98 ms, del 1-3 91, 82 og 27 ms. Dagens tre kald: 54, 112 og 33. Mens slægtleddene venter, kan en del tage 225-268 ms på en belastet maskine.
+- **Størrelse, pakket:** 12 + 65 + 49 + 1 = 127 kB for 4.081 personer mod 146 i dag. Designets 84 kB var kun personernes egne felter. Søgesiden henter altså næsten lige så meget som nu ved første besøg.
+  Grænsen på 300 kB nås ved omkring 9.500 personer, før designets anden grænse på 15.000.
+- **Mutationer, 25 brud ét ad gangen, 24 røde.** Det 25., sorteringen af `koordinater`, kan ikke ses, fordi kaldet, de hentes fra, allerede sorterer.
 
 ### Opgave 6: Besiddelsernes slægter
 

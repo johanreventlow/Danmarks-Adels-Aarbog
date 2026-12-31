@@ -178,10 +178,9 @@ class Facit:
         return self.raekker(self.med_aner(en if self.uden == 'aegtefaelle' else en | self.poster(self._via(en, {'partner'}, {'partner'}))))
 
     def navneliste(self, del_):
-        ider = {x for x in self.synlige if x // DEL == del_}
-        ud = {'version': 1, 'del': del_, 'personer': [{**p, 'er_barn': p['id'] in self.boern} for p in self.f['personer'] if p['id'] in ider],
+        ider = {x for x in self.synlige if x // DEL == del_ - 1}
+        if del_: return {'version': 1, 'del': del_, 'personer': [{**p, 'er_barn': p['id'] in self.boern} for p in self.f['personer'] if p['id'] in ider],
               'koordinater': self.koordinater(ider), 'slaegter_uden_linje': self._uden_linje(ider)}
-        if del_: return ud
         grupper = {x for e in self.f['samme_som'] for x in e.values()}
         kontrol = []
         for fid, medl in sorted(self.familie.items()):
@@ -192,7 +191,7 @@ class Facit:
                 if (barn and (m['r'] == 'partner' or m['r'] == 'barn' and i_gruppe)) or (par and m['r'] == 'partner' and (i_gruppe or self.uden != 'kontrol_alle_partnere')):
                     kontrol.append({'family_id': fid, 'person_id': m['person_id'], 'rolle': m['rolle']})
         kontrol.sort(key=lambda m: (m['family_id'], m['person_id'], m['rolle']))
-        return {**ud, 'dele': 1 + max(self.synlige, default=0) // DEL, 'samme_som': self.f['samme_som'], 'kontrolraekker': kontrol}
+        return {'version': 1, 'del': 0, 'dele': 1 + max(self.synlige, default=0) // DEL, 'samme_som': self.f['samme_som'], 'kontrolraekker': kontrol}
 
     def besiddelser(self):
         ejer = collections.defaultdict(set)
