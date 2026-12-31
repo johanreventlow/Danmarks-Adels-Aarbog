@@ -234,7 +234,8 @@ generalprøven afbrudt, kan hjælpebasen `<kopi>_frisk` også ligge der; så st�
 
 **`MAAL reimport_event_tjek` og `MAAL creation_import_disposition_tjek`** i `--foer` er tiden, det tager at læse de to tabeller med de nye regler. Så længe er de helt
 låst, når blokken lægges på, og grænsen er 1 sekund. Over 500 ms skriver scriptet `BEMÆRK TILLAEG_LANG_LAESNING`: læg så ikke blokken på, før du har talt med den,
-der byggede den, for den bliver sandsynligvis afbrudt (57014).
+der byggede den, for den bliver sandsynligvis afbrudt (57014). Prods server er ujævn (31/12: 12 til 2.679 ms for samme læsning), så kør først `--foer` igen: er begge tal
+under 100 ms, så læg blokken på straks efter.
 
 ### Første generalprøve på en rigtig kopi: de øvrige afvigelser
 

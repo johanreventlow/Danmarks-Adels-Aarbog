@@ -308,7 +308,10 @@ SELECT 'tillaeg sidste linje'"
 }
 laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-transaktion
   local ud=$UD/$1-$STEMPEL
-  if ! "${P[@]}" -1 -c 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY' "${GRAENSER[@]}" -c "SELECT 'ro ' || current_setting('transaction_read_only')" -f $2 > $ud.txt 2> $ud.fejl.txt; then
+  local -a laengere=()
+  # Gæstekontrollen læser alle personer, påstande og fakta to gange i én sætning. Den låser intet, og prods server er langsom (31/12: over 30 sekunder).
+  [[ $1 != *gaest* ]] || laengere=(-c "SET LOCAL statement_timeout = '10min'")
+  if ! "${P[@]}" -1 -c 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY' "${GRAENSER[@]}" "${laengere[@]}" -c "SELECT 'ro ' || current_setting('transaction_read_only')" -f $2 > $ud.txt 2> $ud.fejl.txt; then
     tal $ud.txt; koder $ud.fejl.txt; return 1
   fi
   grep -qx 'ro on' $ud.txt || { print -u2 "FEJL TILLAEG_IKKE_READ_ONLY: transaktionen var ikke skrivebeskyttet"; return 1; }
@@ -502,7 +505,7 @@ kopi_rundtur() {  # <foer|efter>: kataloget skal være præcis det, det var
 }
 efter_kerne() {  # --efter
   laes efter $T/efter-tillaeg-kerne.sql 'OK efter_kerne: ' || stop TILLAEG_EFTER "opsætningen kan ikke læses for alle importer, eller et tillæg er begyndt (udskrift $UD/efter-$STEMPEL.fejl.txt)"
-  laes gaest $T/gaest-tillaeg-kerne.sql 'OK gaest: ' || stop TILLAEG_GAEST "gæst eller medlem kan mere, end de må (udskrift $UD/gaest-$STEMPEL.fejl.txt)"
+  laes gaest $T/gaest-tillaeg-kerne.sql 'OK gaest: ' || stop TILLAEG_GAEST "gæstekontrollen er ikke grøn. FEJL TK_GAEST_ADGANG ovenfor: gæst eller medlem kan mere, end de må. SQLSTATE 57014: kontrollen nåede ikke at blive færdig (udskrift $UD/gaest-$STEMPEL.fejl.txt)"
   if [[ ! -s $KATALOG_AENDRET ]]; then
     print "BEMÆRK TILLAEG_INTET_KATALOG: der er ingen generalprøve af præcis denne blok på maskinen, så kataloget er kun kontrolleret af verify-enheden"
     return 0
