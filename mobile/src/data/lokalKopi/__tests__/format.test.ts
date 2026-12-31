@@ -80,10 +80,11 @@ describe('byggKopi', () => {
     ] as unknown as RawLineageContext[];
     const ext = [{ person_id: 'p1', source_id: 5, linje: 'I', nr: 1 }, { person_id: 'p2', source_id: 6, linje: 'II', nr: 1 }] as unknown as RawExtId[];
     const r = res();
-    r.udgaveLag = { ...r.udgaveLag, lineage: buildLineage(ext, linjer), slaegtsnavne: slaegtsnavnePrSlaegt(linjer), presensSlaegter: ['1'] };
+    r.udgaveLag = { ...r.udgaveLag, lineage: buildLineage(ext, linjer), slaegtsnavne: slaegtsnavnePrSlaegt(linjer), navneformer: { 2: ['Asch'] }, presensSlaegter: ['1'] };
     r.aux = { ...r.aux, slaegter: [{ id: 1, slug: 'reventlow', navn: 'Reventlow', status: 'active' }, { id: 2, slug: 'ask', navn: 'Ask', status: 'historical' }] };
     const { data } = JSON.parse(JSON.stringify(byggKopi(r, bios, null, NU))) as LokalKopi;
     const { model, slaegter } = slaegtslag({ persons: [], byId: {}, ...data.udgaveLag } as never, data.aux, 'medlem');
+    expect(model.navneformer).toEqual({ 2: ['Asch'] });
     expect(slaegter.map((s) => s.slug)).toEqual(['ask', 'reventlow']);
     expect(linjerMedSlaegt(model.lineage!.list, slaegter).map((l) => l.navn)).toEqual(['Ask · Skovlinjen', 'Reventlow · Den gamle linje']);
     expect(harPraesens(model, slaegter[0])).toBe(false);

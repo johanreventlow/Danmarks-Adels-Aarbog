@@ -22,7 +22,7 @@ export function buildBrowse<P extends BrowsePerson>(
   query: string,
   sort: 'navn' | 'aar',
   activeLetter: string | null,
-  opts?: { linjeByPerson?: Record<string, string[]>; activeLinje?: string | null },
+  opts?: { linjeByPerson?: Record<string, string[]>; activeLinje?: string | null; andreNavne?: (p: P) => string[] },
 ): BrowseResult<P> {
   // Gren-filter (§9.2) FØRST: begræns til den aktive linjes medlemmer før query/sortering. En
   // person kan høre til flere linjer (collapsed grundlægger) → medtag hvis linjen er blandt dem.
@@ -30,7 +30,7 @@ export function buildBrowse<P extends BrowsePerson>(
     ? persons.filter((p) => (opts.linjeByPerson![p.id] ?? []).includes(opts.activeLinje!))
     : persons;
   const q = query.trim().toLowerCase();
-  const pool = q ? scoped.filter((p) => p.name.toLowerCase().includes(q)) : scoped;
+  const pool = q ? scoped.filter((p) => p.name.toLowerCase().includes(q) || opts?.andreNavne?.(p).some((n) => n.toLowerCase().includes(q))) : scoped;
 
   if (sort === 'aar') {
     const flat = [...pool].sort((a, b) => (a.born ?? 9999) - (b.born ?? 9999) || compareDanish(a.name, b.name));

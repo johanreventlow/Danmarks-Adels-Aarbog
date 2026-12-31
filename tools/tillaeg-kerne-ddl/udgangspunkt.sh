@@ -4,10 +4,10 @@
 # docs/runbooks/2026-12-26-tillaegskerne-ddl.md, afsnittet »Når udgangspunktet skifter«.
 
 # Commit'et med den SQL, der er i prod. Hele id'et på én linje (CI henter commit'et).
-PROD_SQL=0444a1f8e08a7b0e5215ff8b6943bc9a87dd8ee7
+PROD_SQL=e7a8131b0821216903c8f69857661461b3fbbeaa
 # Commit'et med de programmer, bøgerne er ført ind med (tools/ny-udgave, .claude/skills/daa-extract, packages). Prøven tests/sql/test-tillaeg-bog.sh fortryder en
 # bog med dem, efter blokken er lagt på.
-BOG_COMMIT=d6c1b260062462f79a60e9f5fe6dce3de368949f
+BOG_COMMIT=76acfd3b453b25bf0c3780017052a629ce11fc0f
 
 # De blokke, der skal være lagt på før tillaeg-kerne: navn|noget, kun den blok har lagt på (en funktion med argumenttyper). Før-kontrollen læser dem.
 FORGAENGERE='tillaeg-status|private.tillaeg_tilstand(jsonb,uuid)
@@ -16,7 +16,8 @@ tillaeg-binding|private.family_event_binding_ok(uuid)'
 # Alle tidligere blokke, der stadig kan rulles tilbage på PROD_SQL, NYESTE FØRST: navn|tilbagerulning|før-kontrol|det, en grøn før-kontrol skriver.
 # En ny blok i prod får sin linje øverst. synk.py og trin 0 stopper, hvis en blok i prod fra og med TIDLIGERE_FRA ikke står her, eller den nyeste ikke står øverst.
 TIDLIGERE_FRA=fakta-laeseregel
-TIDLIGERE='nyeste-visninger|docs/runbooks/2026-12-28-nyeste-visninger-ddl-fortryd.sql|docs/runbooks/2026-12-28-nyeste-visninger-foer.sql|^OK foer: 
+TIDLIGERE='navneformer|tools/navneformer-ddl/fortryd.sql|tools/navneformer-ddl/foer.sql|^OK foer: 
+nyeste-visninger|docs/runbooks/2026-12-28-nyeste-visninger-ddl-fortryd.sql|docs/runbooks/2026-12-28-nyeste-visninger-foer.sql|^OK foer: 
 tillaeg-binding|docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql|tools/tillaeg-kerne-ddl/foer-tillaeg-binding.sql|^OK foer: 
 klassisk-import|docs/runbooks/2026-12-26-klassisk-import-ddl-fortryd.sql|tools/klassisk-import-ddl/foer.sql|^OK foer: 
 tillaeg-status|docs/runbooks/2026-12-26-tillaegskerne-ddl-fortryd.sql|tools/tillaeg-kerne-ddl/foer.sql|^OK foer: 

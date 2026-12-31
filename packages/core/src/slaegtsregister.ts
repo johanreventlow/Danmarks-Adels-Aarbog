@@ -34,21 +34,23 @@ export function slaegtIdAfNoegle(key: string): string | null {
   return /^slaegt:([^:]+):/.exec(key)?.[1] ?? null;
 }
 
-/** Slægtsrødderne: slægtens id → navnet på dens rod-række (den uden ophav). */
-export function slaegtsnavnePrSlaegt(
-  rows: readonly { id?: number | string | null; slaegt_id?: number | string | null; slaegtsnavn?: string | null; parent_lineage_id?: number | string | null }[],
-): Record<string, string> {
-  const ud: Record<string, string> = {};
-  const rod: Record<string, number> = {};
+type RodRaekke = { id?: number | string | null; slaegt_id?: number | string | null; slaegtsnavn?: string | null; parent_lineage_id?: number | string | null };
+
+/** Slægtsrødderne: slægtens id → dens rod-række (den uden ophav), med linjens id og navnet. */
+export function slaegtsroedder(rows: readonly RodRaekke[]): Record<string, { id: string; navn: string }> {
+  const ud: Record<string, { id: string; navn: string }> = {};
   for (const r of rows) {
     if (r.slaegt_id == null || r.parent_lineage_id != null || !r.slaegtsnavn?.trim()) continue;
     const s = String(r.slaegt_id), id = Number(r.id) || 0;
-    if (rod[s] != null && rod[s] <= id) continue;
-    rod[s] = id;
-    ud[s] = r.slaegtsnavn.trim();
+    if (ud[s] && Number(ud[s].id) <= id) continue;
+    ud[s] = { id: String(id), navn: r.slaegtsnavn.trim() };
   }
   return ud;
 }
+
+/** Slægtens id → navnet på dens rod. */
+export const slaegtsnavnePrSlaegt = (rows: readonly RodRaekke[]): Record<string, string> =>
+  Object.fromEntries(Object.entries(slaegtsroedder(rows)).map(([s, rod]) => [s, rod.navn]));
 
 function linjernesSlaegter(lineage: Lineage | undefined, id: string): string[] {
   const ud: string[] = [];

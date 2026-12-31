@@ -97,6 +97,7 @@ export const HANDLINGER_MED_FORTRYD: ReadonlySet<string> = new Set([
   'red_tilfoej_ejerforhold',
   'red_tilfoej_embede',
   'red_tilfoej_foraeldre_paastand',
+  'red_tilfoej_navneform',
   'red_tilfoej_oplysning',
   'red_tilfoej_partner',
   'red_tilfoej_relation',

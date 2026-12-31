@@ -927,7 +927,10 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
     if erklaeringer or "erklaeringer" in aktuelt:
         # Erklæringerne er ikke svar: den, der svarede, skal have set dem i mindst ét af arkene.
         _krav(erklaeringer and _sha(erklaeringer) == aktuelt.get("erklaeringer", {}).get("sha256"), "ARK_ERKLAERINGER_AFVIGER", "erklæringerne er ikke det aktuelle arks")
-        ens = lambda ark, sum_: sum_ in aktuelt["erklaeringer"] and all((ark.get("erklaeringer") or {}).get(x) == aktuelt["erklaeringer"][x] for x in ("linjer", sum_))  # noqa: E731
+        def ens(ark: dict, sum_: str) -> bool:
+            # Linjerne står i nøglernes orden, og en vielses nøgle er ny i hver base: samme linjer i en anden orden er set.
+            vist, nu = ark.get("erklaeringer") or {}, aktuelt["erklaeringer"]
+            return sum_ in nu and vist.get(sum_) == nu[sum_] and sorted(vist.get("linjer") or []) == sorted(nu["linjer"])
         # Samme base, også med et ark fra før summen på tværs fandtes, eller samme erklæringer i en anden base.
         _krav(any(ens(ark, "sha256") or ens(ark, "paa_tvaers_sha256") for ark, _ in runder), "ARK_ERKLAERINGER_IKKE_VIST", "intet af de besvarede ark viser disse erklæringer")
         for e in erklaeringer:

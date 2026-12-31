@@ -14,7 +14,8 @@ const { hentSlaegtFraTabeller } = await import('../slaegtTabeller');
 
 const facit = laesFacit();
 const PERSONER = 'public_slaegt_personer', FAMILIER = 'public_slaegt_familier';
-const TABELVEJ = ['person', 'family_member', 'relation', 'fact', 'conclusion', 'assertion', 'citation'];
+// Uden 'fact': skrivemåderne af slægtsnavnene (navneformer) hentes altid derfra.
+const TABELVEJ = ['person', 'family_member', 'relation', 'conclusion', 'assertion', 'citation'];
 const fejl = (code: string) => ({ data: null, error: { code, message: 'opdigtet fejl' } });
 
 // Svarene pr. funktion, ét pr. forsøg; er listen brugt op, svarer databasen rigtigt.

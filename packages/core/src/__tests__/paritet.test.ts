@@ -74,6 +74,7 @@ const RPCER: Record<string, Post> = {
 // Her står dem, der bevidst kun findes i den ene app; får den anden dem også, fejler testen, og posten skal væk.
 const SKRIVEKALD: Record<string, Post> = {
   red_slet_kildetekst: web(IKKE_SLET_HELT),
+  red_tilfoej_navneform: web('skrivemåder af et slægtsnavn oprettes kun på web (spec 2026-12-28, 6)'),
   red_ret_embede: web('embeder rettes kun på web indtil redaktionens etape 7 (#552)'),
   red_ret_ejerforhold: web('ejerforhold rettes kun på web indtil redaktionens etape 7 (#552)'),
 };

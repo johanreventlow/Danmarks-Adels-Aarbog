@@ -15,6 +15,7 @@ Opsætningen er en privat fil; stierne er relative til den:
   Stedet [fra, til] er barnets omtale i forælderens post.  Det kan udelades, når posten er ét tekststykke; ellers skal det ligge i netop ét.
   `ikke_par` er børn, hvis forælder efter bogens opstilling er forkert; programmet svarer på netop den ene afvigelse, krydstjekket har for barnet.
   Barnet får da ingen forælder i importen; den rigtige kan ikke erklæres samtidig, men sættes i Redaktionen efter udgivelsen.
+  `erklaeringer` peger på posten, også for en vielse med navnet i en parentes: vielsens egen nøgle er ny i hver base og kan ikke bruges i prod.
   `medlem` er id'et på en testkonto uden særlige rettigheder (kræves af --facit), og `aftalt_tid` {trin: sekunder} er de trin, der må tage over 5 minutter.
   `kun_henvisning` er de børn i `ikke_par`, hvor kun den trykte henvisning er forkert: barnet beholder den forælder, bogens opstilling giver, og det kontrolleres.
   `opdeling` er til den fortløbende form og gives videre til bogens profiler.  `par`, `ikke_par`, `kun_henvisning`, `erklaeringer` og `opdeling` kan udelades.
