@@ -10,7 +10,7 @@
 #   · <præfiks>_p prods base med blokken · <præfiks>_k hele filkæden oven på blokken · <præfiks>_v hele db-verify · <præfiks>_t test-tillaeg-binding
 #   og test-tillaeg-l2 · <præfiks>_r test-tillaeg-l2 før blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
 set -euo pipefail
-PROD_SQL=9d2b57c7971bb9a8abaa7e56ed8b5e69ea6b3b9c     # SQL'en i prod efter tillaeg-kerne (31/12, §136, PR #976)
+PROD_SQL=3fe6affa4d4937931a7f1ab5d4fb818b862e02a4     # SQL'en i prod efter slaegtsnavn-mandslinje (31/12, §137, PR #1006)
 
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_L2_UPGRADE_FAIL: $1" >&2; exit 1; }

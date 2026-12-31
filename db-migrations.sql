@@ -100540,6 +100540,269 @@ SET LOCAL statement_timeout TO DEFAULT;
 NOTIFY pgrst, 'reload schema';
 -- END tillaeg-kerne
 
+-- BEGIN slaegtsnavn-mandslinje
+-- Et slægtsnavn på en person, der går til efterkommerne i mandslinjen (docs/superpowers/specs/2026-12-30-navn-foelger-mandslinjen-design.md). Funktionerne er
+-- som i schema.sql. Uden en oplysning af de to nye typer er alle viste navne uændrede, så blokken genberegner intet. Triggerne låser deres tabeller for
+-- skrivning, ikke for læsning, til COMMIT. Kan køres igen.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+SET LOCAL search_path TO public;
+
+INSERT INTO vocab (scheme, code, label) VALUES
+  ('faktatype','slægtsnavn','Slægtsnavn — et andet end linjens; gælder personen og efterkommerne i mandslinjen'),
+  ('faktatype','slægtsnavn_personligt','Slægtsnavn, kun personen — et andet end linjens, som ikke går videre')
+ON CONFLICT (scheme, code) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION private.person_linjenavn(p_person_id bigint, OUT antal int, OUT navn text, OUT former text[])
+RETURNS record LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$   -- plpgsql: planen genbruges, når mange personer genberegnes
+#variable_conflict use_column
+BEGIN
+  WITH baerer AS (
+    SELECT DISTINCT b.id, b.slaegtsnavn
+      FROM (SELECT l.id FROM person_external_id pei JOIN lineage l ON l.source_id = pei.source_id AND l.kode = pei.linje WHERE pei.person_id = p_person_id
+            UNION
+            SELECT plm.lineage_id FROM person_lineage_membership plm WHERE plm.person_id = p_person_id AND plm.role = 'member') x
+      CROSS JOIN LATERAL (SELECT l.id, l.slaegtsnavn FROM unnest(lineage_ancestors(x.id)) WITH ORDINALITY a(id, nr) JOIN lineage l ON l.id = a.id
+                           WHERE l.slaegtsnavn IS NOT NULL ORDER BY a.nr LIMIT 1) b
+  ), n AS (SELECT count(DISTINCT slaegtsnavn)::int AS antal, min(slaegtsnavn) AS navn FROM baerer)
+  SELECT n.antal, CASE WHEN n.antal = 1 THEN n.navn END,
+         CASE WHEN n.antal = 1 THEN array_prepend(n.navn, ARRAY(
+           SELECT a.vaerdi_tekst FROM fact f
+             JOIN conclusion c ON c.target_type = 'fact' AND c.target_id = f.id AND c.status = 'afklaret'
+             JOIN assertion a ON a.id = c.valgt_assertion_id
+            WHERE f.subjekt_type = 'lineage' AND f.faktatype = 'navneform' AND f.subjekt_id IN (SELECT id FROM baerer))) END
+    INTO antal, navn, former FROM n;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.slaegtens_far(p_person_id bigint, p_linjenavn text)
+RETURNS bigint LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
+  WITH partner AS (
+    SELECT x.id, coalesce(x.koen, 'ukendt') AS koen, count(*) FILTER (WHERE x.koen = 'mand') OVER () AS maend
+      FROM family_member b JOIN family_member f ON f.family_id = b.family_id AND f.rolle = 'partner' AND f.konfidens IS DISTINCT FROM 'omstridt'
+      JOIN person x ON x.id = f.person_id
+     WHERE b.person_id = p_person_id AND b.rolle = 'barn' AND b.konfidens IS DISTINCT FROM 'omstridt')
+  SELECT CASE WHEN count(*) = 1 THEN min(p.id) END FROM partner p CROSS JOIN LATERAL private.person_linjenavn(p.id) l
+   WHERE p.koen = CASE p.maend WHEN 0 THEN 'ukendt' WHEN 1 THEN 'mand' END AND l.antal = 1 AND l.navn = p_linjenavn;
+$$;
+
+CREATE OR REPLACE FUNCTION private.bindestregsformer(p_navn text)
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
+  SELECT ARRAY[p_navn, regexp_replace(p_navn, '[-‐‑–]', ' ', 'g'), replace(p_navn, ' ', '-')];
+$$;
+
+CREATE OR REPLACE FUNCTION private.person_eget_slaegtsnavn(p_person_id bigint, p_faktatype text)
+RETURNS text LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
+  SELECT btrim(regexp_replace(a.vaerdi_tekst, '\s+', ' ', 'g')) FROM conclusion c JOIN assertion a ON a.id = c.valgt_assertion_id
+   WHERE c.target_type = 'fact' AND c.status = 'afklaret' AND c.target_id = private.person_visnings_fakt(p_person_id, p_faktatype)
+     AND a.vaerdi_tekst ~ '[[:alpha:]]' AND a.vaerdi_tekst !~ '[][()]';
+$$;
+
+CREATE OR REPLACE FUNCTION private.slaegtsnavn_opad(p_personer bigint[])
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$
+DECLARE v_set bigint[] := '{}'; v_nye bigint[] := array_remove(p_personer, NULL);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM fact WHERE subjekt_type = 'person' AND faktatype IN ('slægtsnavn', 'slægtsnavn_personligt')) THEN RETURN false; END IF;
+  WHILE cardinality(v_nye) > 0 LOOP   -- ét led ad gangen, så hvert opslag bruger indekset; v_set standser en ring
+    IF EXISTS (SELECT 1 FROM fact WHERE subjekt_type = 'person' AND faktatype IN ('slægtsnavn', 'slægtsnavn_personligt') AND subjekt_id = ANY (v_nye)) THEN RETURN true; END IF;
+    v_set := v_set || v_nye;
+    v_nye := ARRAY(SELECT DISTINCT f.person_id FROM family_member b JOIN family_member f ON f.family_id = b.family_id AND f.rolle = 'partner'
+                    WHERE b.person_id = ANY (v_nye) AND b.rolle = 'barn' AND f.person_id <> ALL (v_set));
+  END LOOP;
+  RETURN false;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.person_slaegtsnavn(p_person_id bigint, OUT antal int, OUT navn text, OUT former text[])
+RETURNS record LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$
+DECLARE v_linje text; v_id bigint := p_person_id; v_set bigint[] := '{}'; v_egne text[]; v_x text;
+BEGIN
+  SELECT l.antal, l.navn, l.former INTO antal, navn, former FROM private.person_linjenavn(p_person_id) l;
+  IF antal IS DISTINCT FROM 1 OR NOT private.slaegtsnavn_opad(ARRAY[p_person_id]) THEN RETURN; END IF;
+  v_linje := navn;
+  v_egne := array_remove(ARRAY[private.person_eget_slaegtsnavn(v_id, 'slægtsnavn_personligt')], NULL);
+  WHILE v_id IS NOT NULL AND v_id <> ALL (v_set) LOOP   -- en ring i forældrene standser
+    v_set := v_set || v_id;
+    v_x := private.person_eget_slaegtsnavn(v_id, 'slægtsnavn');
+    IF v_x IS NOT NULL THEN v_egne := v_egne || v_x; END IF;
+    v_id := private.slaegtens_far(v_id, v_linje);
+  END LOOP;
+  IF cardinality(v_egne) = 0 THEN RETURN; END IF;
+  navn := v_egne[1];
+  FOREACH v_x IN ARRAY v_egne LOOP former := former || private.bindestregsformer(v_x); END LOOP;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.regen_mandslinje(p_personer bigint[])
+RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE v_pid bigint;
+BEGIN
+  FOR v_pid IN
+    WITH RECURSIVE ned(id) AS (
+      SELECT unnest(p_personer)
+      UNION SELECT b.person_id FROM ned JOIN family_member f ON f.person_id = ned.id AND f.rolle = 'partner'
+                                        JOIN family_member b ON b.family_id = f.family_id AND b.rolle = 'barn')
+    SELECT p.id FROM ned JOIN person p ON p.id = ned.id CROSS JOIN LATERAL private.person_slaegtsnavn(p.id) s
+     WHERE p.visning_navn IS NOT NULL
+       AND p.visning_efternavn IS DISTINCT FROM CASE WHEN s.antal = 1 AND NOT private.slaegtsnavn_i_navn(p.visning_navn, s.former) THEN s.navn END
+     ORDER BY p.id
+  LOOP
+    PERFORM regen_person_visning(v_pid);
+  END LOOP;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.trg_regen_mandslinje()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE v_personer bigint[]; v_boern bigint[]; v_ny jsonb := to_jsonb(NEW); v_gl jsonb := to_jsonb(OLD);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM fact WHERE subjekt_type = 'person' AND faktatype IN ('slægtsnavn', 'slægtsnavn_personligt')) THEN RETURN NULL; END IF;
+  IF TG_TABLE_NAME IN ('conclusion', 'assertion') THEN
+    SELECT array_agg(f.subjekt_id) INTO v_personer FROM fact f
+     WHERE f.subjekt_type = 'person' AND f.faktatype IN ('slægtsnavn', 'slægtsnavn_personligt') AND coalesce(v_ny, v_gl)->>'target_type' = 'fact'
+       AND f.id = (coalesce(v_ny, v_gl)->>'target_id')::bigint;
+  ELSIF TG_TABLE_NAME = 'person' THEN
+    v_personer := ARRAY[NEW.id];
+  ELSE
+    v_personer := ARRAY[(v_ny->>'person_id')::bigint, (v_gl->>'person_id')::bigint];
+    IF TG_TABLE_NAME = 'family_member' AND 'partner' IN (v_ny->>'rolle', v_gl->>'rolle') THEN
+      v_personer := v_personer || ARRAY(SELECT person_id FROM family_member WHERE rolle = 'barn'
+                                         AND family_id IN ((v_ny->>'family_id')::bigint, (v_gl->>'family_id')::bigint));
+    END IF;
+  END IF;
+  -- Efterkommerne ses kun efter, når navnet selv er ændret, når der er et navn på personerne, deres børns andre forældre eller nogen over dem, eller når en af
+  -- dem står med et andet navn end linjens (så er forbindelsen opad lige fjernet). Ellers ville en rettelse tidligt i et stort træ gå hele træet igennem.
+  v_boern := v_personer || ARRAY(SELECT b.person_id FROM family_member f JOIN family_member b ON b.family_id = f.family_id AND b.rolle = 'barn'
+                                  WHERE f.person_id = ANY (v_personer) AND f.rolle = 'partner');
+  IF TG_TABLE_NAME IN ('conclusion', 'assertion') OR private.slaegtsnavn_opad(v_boern) OR EXISTS (
+       SELECT 1 FROM person p CROSS JOIN LATERAL private.person_linjenavn(p.id) l
+        WHERE p.id = ANY (v_boern) AND p.visning_navn IS NOT NULL AND p.visning_efternavn IS DISTINCT FROM l.navn) THEN
+    PERFORM private.regen_mandslinje(v_personer);
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.slaegtsnavne_registreret()
+RETURNS SETOF text LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
+  WITH fakta AS (
+    SELECT f.id::text AS id FROM fact f WHERE f.subjekt_type = 'person' AND f.faktatype IN ('slægtsnavn', 'slægtsnavn_personligt')
+    UNION SELECT ce.row_pk->>'id' FROM change_event ce CROSS JOIN LATERAL (VALUES (ce.foer), (ce.efter)) v(j)
+     WHERE ce.tabel = 'fact' AND v.j->>'subjekt_type' = 'person' AND v.j->>'faktatype' IN ('slægtsnavn', 'slægtsnavn_personligt')),
+  tekst AS (
+    SELECT a.vaerdi_tekst AS navn FROM assertion a JOIN fakta f ON a.target_type = 'fact' AND a.target_id = f.id::bigint
+    UNION SELECT v.j->>'vaerdi_tekst' FROM change_event ce CROSS JOIN LATERAL (VALUES (ce.foer), (ce.efter)) v(j) JOIN fakta f ON v.j->>'target_id' = f.id
+     WHERE ce.tabel = 'assertion' AND v.j->>'target_type' = 'fact')
+  SELECT DISTINCT unnest(private.bindestregsformer(btrim(regexp_replace(t.navn, '\s+', ' ', 'g')))) FROM tekst t WHERE t.navn ~ '[[:alpha:]]' AND strpos(t.navn, '[tekst fjernet]') = 0;
+$$;
+
+CREATE OR REPLACE FUNCTION private.navn_i_log_navne(p_person_id bigint)
+RETURNS TABLE(fulde text[], korte text[], renset boolean) LANGUAGE sql STABLE SET search_path = pg_catalog, public, private SET jit = off AS $navn_i_log$
+  WITH navnefakta AS (
+    SELECT f.id::text AS id, f.faktatype FROM public.fact f
+     WHERE f.subjekt_type = 'person' AND f.subjekt_id = p_person_id AND f.faktatype IN ('navn', 'fødenavn')
+    UNION
+    SELECT ce.row_pk->>'id', v.j->>'faktatype' FROM public.change_event ce CROSS JOIN LATERAL (VALUES (ce.foer), (ce.efter)) v(j)
+     WHERE ce.tabel = 'fact' AND v.j->>'subjekt_type' = 'person' AND v.j->>'subjekt_id' = p_person_id::text
+       AND v.j->>'faktatype' IN ('navn', 'fødenavn')
+  ), raa AS (
+    SELECT 'navn' AS slags, p.visning_navn AS navn FROM public.person p WHERE p.id = p_person_id
+    UNION ALL
+    SELECT n.faktatype, a.vaerdi_tekst FROM public.assertion a JOIN navnefakta n ON a.target_type = 'fact' AND a.target_id::text = n.id
+    UNION ALL
+    SELECT n.faktatype, v.j->>'vaerdi_tekst' FROM public.change_event ce CROSS JOIN LATERAL (VALUES (ce.foer), (ce.efter)) v(j)
+      JOIN navnefakta n ON v.j->>'target_type' = 'fact' AND v.j->>'target_id' = n.id
+     WHERE ce.tabel = 'assertion'
+  ), rene AS (
+    -- En renset tekst (#783 trin 2) er ikke et navn.
+    SELECT DISTINCT slags, btrim(regexp_replace(navn, '\s+', ' ', 'g')) AS navn FROM raa WHERE navn ~ '\S' AND strpos(navn, '[tekst fjernet]') = 0
+  ), linje AS (
+    SELECT btrim(regexp_replace(p.visning_efternavn, '\s+', ' ', 'g')) AS navn FROM public.person p
+     WHERE p.id = p_person_id AND p.visning_efternavn ~ '\S'
+  ), delt AS (
+    -- fornavne + efternavn. Har linjen et slægtsnavn, som navnet ikke ender på, er hele navnet fornavne; ellers er sidste ord efternavnet.
+    SELECT n.navn AS fornavne, l.navn AS efternavn FROM rene n JOIN linje l ON NOT right(lower(' ' || n.navn), length(l.navn) + 1) = lower(' ' || l.navn)
+     WHERE n.slags = 'navn'
+    UNION
+    SELECT regexp_replace(n.navn, ' [^ ]+$', ''), split_part(n.navn, ' ', -1) FROM rene n
+     WHERE n.slags = 'navn' AND n.navn LIKE '% %'
+       AND NOT EXISTS (SELECT 1 FROM linje l WHERE NOT right(lower(' ' || n.navn), length(l.navn) + 1) = lower(' ' || l.navn))
+    UNION
+    -- Slægtens navn og skrivemåder lægges kun til: visning_efternavn er tom, når navnet står i bogens navn med en anden skrivemåde eller i klammer.
+    SELECT n.navn, f.form FROM rene n CROSS JOIN (SELECT btrim(regexp_replace(x, '\s+', ' ', 'g')) AS form FROM private.person_slaegtsnavn(p_person_id) s,
+        unnest(s.former || CASE WHEN s.antal > 0 THEN ARRAY(SELECT private.slaegtsnavne_registreret()) END) x) f
+     WHERE n.slags = 'navn' AND NOT right(lower(' ' || n.navn), length(f.form) + 1) = lower(' ' || f.form)
+  ), alle AS (
+    SELECT fornavne, efternavn FROM delt
+    UNION
+    SELECT d.fornavne, n.navn FROM (SELECT fornavne FROM delt UNION SELECT navn FROM rene WHERE slags = 'navn' AND navn NOT LIKE '% %') d
+      JOIN rene n ON n.slags = 'fødenavn'
+    UNION
+    -- Bogens slægtsnavn kan være på flere ord (»von …«): alle begyndelser af navnet på mindst to ord + fødenavnet.
+    SELECT array_to_string(o.ord[1:k], ' '), n.navn FROM (SELECT string_to_array(navn, ' ') AS ord FROM rene WHERE slags = 'navn') o
+      CROSS JOIN LATERAL generate_series(2, cardinality(o.ord) - 1) k JOIN rene n ON n.slags = 'fødenavn'
+  ), som_staar AS (
+    -- Navne, som de står: et tidligere navn eller et giftenavn kan have et andet slægtsnavn end linjens. Er sidste ord en andens fornavn,
+    -- er navnet nok kun fornavne; det søges så kun, når der ikke er et slægtsnavn fra linjen. Altid et muligt fund.
+    SELECT n.navn FROM rene n CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM public.person a
+        WHERE lower(split_part(a.visning_navn, ' ', 1)) = lower(split_part(n.navn, ' ', -1))
+          AND (a.visning_navn LIKE '% %' OR a.visning_efternavn IS NOT NULL)) AS kun_fornavne) x
+     WHERE n.slags = 'navn' AND n.navn LIKE '% %' AND CASE WHEN x.kun_fornavne THEN NOT EXISTS (SELECT 1 FROM linje)
+       ELSE NOT EXISTS (SELECT 1 FROM public.person p WHERE p.id = p_person_id
+         AND btrim(regexp_replace(coalesce(p.visning_fuldt_navn, p.visning_navn), '\s+', ' ', 'g')) = n.navn) END
+  ), kort AS (
+    -- Første fornavn + hver slutning af navnet. Så er slægtsnavnet med, uanset hvor mange ord det er på (»von …«).
+    SELECT o.ord[1] || ' ' || array_to_string(o.ord[k:], ' ') AS navn
+      FROM (SELECT string_to_array(fornavne || ' ' || efternavn, ' ') AS ord FROM alle UNION SELECT string_to_array(navn, ' ') FROM som_staar) o
+      CROSS JOIN LATERAL generate_series(2, cardinality(o.ord)) k
+  ), fuld AS (
+    -- Kun det nuværende fulde navn er et sikkert fund.
+    SELECT btrim(regexp_replace(coalesce(p.visning_fuldt_navn, p.visning_navn), '\s+', ' ', 'g')) AS navn FROM public.person p WHERE p.id = p_person_id
+    INTERSECT SELECT fornavne || ' ' || efternavn FROM alle
+    EXCEPT SELECT navn FROM som_staar)
+  SELECT ARRAY(SELECT navn FROM fuld ORDER BY navn COLLATE "C"),
+         ARRAY(SELECT navn FROM kort EXCEPT SELECT navn FROM fuld ORDER BY 1),
+         EXISTS (SELECT 1 FROM raa WHERE strpos(navn, '[tekst fjernet]') > 0);
+$navn_i_log$;
+
+CREATE OR REPLACE FUNCTION private.bogtekst_soegenavne(p_person_id bigint, p_personaer uuid[])
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_soegenavne$
+  WITH oplysning AS MATERIALIZED (SELECT f.faktatype,a.vaerdi_tekst AS tekst,a.date_min,a.date_max FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
+      WHERE f.subjekt_type='person' AND f.subjekt_id=p_person_id AND f.faktatype IN ('navn','tilnavn','fødenavn','adelsnavn','fødsel')),
+  profil AS (SELECT * FROM public.person WHERE id=p_person_id),
+  foed AS (SELECT tekst FROM oplysning WHERE faktatype IN ('fødenavn','adelsnavn')
+      UNION SELECT v#>>'{}' FROM private.interpretation i CROSS JOIN LATERAL jsonb_path_query(i.value,'strict $.** ? (@.type() == "string")') v WHERE i.source_persona_id=ANY(p_personaer) AND i.predicate='person.birth_name'),
+  navne AS MATERIALIZED (SELECT navn AS tekst FROM private.bogtekst_personanavne(p_personaer) UNION SELECT tekst FROM oplysning WHERE faktatype<>'fødsel' UNION SELECT unnest(ARRAY[visning_navn,visning_fuldt_navn,visning_efternavn]) FROM profil),
+  -- »Malurthøj, Zaxaria« begynder ikke med et fornavn; derfor kun det før kommaet, og kun ord med endnu et navn efter sig (også »Zo Å. Malurthøj«).
+  egne AS MATERIALIZED (SELECT ord,foerste FROM (SELECT o.*,max(o.nr) FILTER (WHERE o.slags='navn') OVER (PARTITION BY n.tekst) AS sidste FROM (SELECT DISTINCT split_part(tekst,',',1) AS tekst FROM navne) n
+      CROSS JOIN LATERAL private.bogtekst_navneord(ARRAY[n.tekst]) WITH ORDINALITY o(ord,slags,sammen,foerste,nr)) o WHERE o.slags='navn' AND o.nr<o.sidste),
+  slaegt AS (SELECT o.ord FROM private.bogtekst_navneord(ARRAY(SELECT navn FROM public.slaegt UNION SELECT slaegtsnavn FROM public.lineage UNION SELECT visning_efternavn FROM profil)) o WHERE o.slags='navn' AND o.ord NOT IN (SELECT ord FROM egne WHERE foerste)
+      UNION SELECT o.ord FROM private.bogtekst_navneord(ARRAY(SELECT tekst FROM foed)) o WHERE o.slags='navn' AND o.ord NOT IN (SELECT ord FROM egne)),
+  ord AS MATERIALIZED (SELECT DISTINCT o.ord,o.slags,o.sammen FROM private.bogtekst_navneord(ARRAY(SELECT tekst FROM navne)) o WHERE o.slags<>'smaat'),
+  aar AS (SELECT extract(year FROM date_min)::int::text AS aar FROM oplysning WHERE faktatype='fødsel' AND extract(year FROM date_min)=extract(year FROM date_max)
+      UNION SELECT m[1] FROM (SELECT visning_foedt AS tekst FROM profil UNION SELECT i.value::text FROM private.interpretation i WHERE i.source_persona_id=ANY(p_personaer) AND i.predicate='person.birth') t CROSS JOIN LATERAL regexp_matches(t.tekst,'(?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])','g') m)
+  SELECT jsonb_build_object('fornavne',coalesce((SELECT jsonb_agg(DISTINCT ord) FROM ord WHERE slags='navn' AND ord NOT IN (SELECT ord FROM slaegt)),'[]'),
+    -- Slægtens navn og skrivemåder lægges til, også når bogens navn gør visning_efternavn tom.
+    'slaegtsnavne',coalesce((SELECT jsonb_agg(DISTINCT ord) FROM (SELECT ord FROM ord WHERE slags='navn' AND ord IN (SELECT ord FROM slaegt)
+      UNION SELECT o.ord FROM private.bogtekst_navneord(ARRAY(SELECT unnest(s.former || CASE WHEN s.antal > 0 THEN ARRAY(SELECT private.slaegtsnavne_registreret()) END) FROM private.person_slaegtsnavn(p_person_id) s)) o WHERE o.slags='navn') x),'[]'),
+    'sammensatte',coalesce((SELECT jsonb_agg(DISTINCT sammen) FROM ord WHERE sammen IS NOT NULL AND ord NOT IN (SELECT ord FROM slaegt) AND substr(sammen,char_length(ord)+1) NOT IN (SELECT ord FROM slaegt)),'[]'),
+    'foedselsaar',coalesce((SELECT jsonb_agg(DISTINCT aar) FROM aar),'[]'),
+    'ikke_soegt',coalesce((SELECT jsonb_agg(DISTINCT ord) FROM ord WHERE slags='forkortet'),'[]'))
+$bogtekst_soegenavne$;
+
+REVOKE ALL ON FUNCTION private.person_linjenavn(bigint), private.slaegtens_far(bigint,text), private.bindestregsformer(text), private.person_eget_slaegtsnavn(bigint,text), private.slaegtsnavn_opad(bigint[]),
+  private.regen_mandslinje(bigint[]), private.trg_regen_mandslinje(), private.slaegtsnavne_registreret() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE TRIGGER trg_mandslinje_regen AFTER INSERT OR UPDATE OR DELETE ON conclusion FOR EACH ROW EXECUTE FUNCTION private.trg_regen_mandslinje();
+CREATE OR REPLACE TRIGGER trg_mandslinje_regen AFTER UPDATE ON assertion FOR EACH ROW EXECUTE FUNCTION private.trg_regen_mandslinje();
+CREATE OR REPLACE TRIGGER trg_mandslinje_regen AFTER INSERT OR DELETE OR UPDATE OF family_id, person_id, rolle, konfidens ON family_member
+  FOR EACH ROW EXECUTE FUNCTION private.trg_regen_mandslinje();
+CREATE OR REPLACE TRIGGER trg_mandslinje_regen AFTER UPDATE OF koen ON person
+  FOR EACH ROW WHEN (OLD.koen IS DISTINCT FROM NEW.koen) EXECUTE FUNCTION private.trg_regen_mandslinje();
+CREATE OR REPLACE TRIGGER trg_mandslinje_regen AFTER INSERT OR DELETE OR UPDATE OF person_id, lineage_id, role ON person_lineage_membership
+  FOR EACH ROW EXECUTE FUNCTION private.trg_regen_mandslinje();
+CREATE OR REPLACE TRIGGER trg_mandslinje_regen AFTER INSERT OR DELETE OR UPDATE OF person_id, source_id, linje ON person_external_id
+  FOR EACH ROW EXECUTE FUNCTION private.trg_regen_mandslinje();
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END slaegtsnavn-mandslinje
+
 -- BEGIN tillaeg-l2
 -- #883, skriveren til øvrige oplysninger (docs/superpowers/plans/2026-12-31-7b-l2-skriver.md), som i schema.sql. Opgave 1: værdiformen tekst_dato
 -- (bogens ord i vaerdi_tekst, læste grænser i date_min/date_max, intet i date_raw) og reglerne for floruit, dåb, begravelse og dekoration.

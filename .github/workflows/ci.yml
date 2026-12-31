@@ -243,7 +243,7 @@ jobs:
           set -o pipefail
           # tools/godser-471: godsernes regel-, ark- og flettests (#471), kun stdlib + node, ingen database.
           # tools/kort-wikidata: kort spor 2's Wikidata-matcher, kun stdlib, intet netværk (injiceret SPARQL-lag).
-          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke tools/kort-wikidata tools/steder-fase4 tools/foedenavn-537 tools/sikkerhedskopi tools/maal-import-hastighed -q -rs -n4 --dist=loadfile -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
+          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke tools/kort-wikidata tools/steder-fase4 tools/foedenavn-537 tools/sikkerhedskopi tools/maal-import-hastighed tools/praesensliste-import -q -rs -n4 --dist=loadfile -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
           # Skip-loft (review 37 C7): skips er tavse huller. Loftet er det målte antal.
           # Stiger tallet, skal den nye skip enten fjernes eller loftet hæves bevidst her (og i test_ci_python_coverage.py).
           SKIP_LOFT=5
@@ -745,7 +745,7 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst, tillaeg-status, klassisk-import, tillaeg-binding, nyeste-visninger, navneformer, ti-aar-efter-doeden og tillaeg-kerne er pensioneret
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst, tillaeg-status, klassisk-import, tillaeg-binding, navneformer og ti-aar-efter-doeden er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
       # upgrade-test. Upgrade-testen af den nyeste blok, tillaeg-l2, kører i jobbet bogtekst-db på prods SQL.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
@@ -1262,6 +1262,7 @@ jobs:
           psql -X -q -v ON_ERROR_STOP=1 -d ci_l2opg_f -f tests/sql/test-ugift-union.sql
           psql -X -q -v ON_ERROR_STOP=1 -d ci_l2opg_f -f tests/sql/test-navneformer.sql
           psql -X -q -v ON_ERROR_STOP=1 -d ci_l2opg_f -f tests/sql/test-ti-aar-efter-doeden.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l2opg_f -f tests/sql/test-slaegtsnavn-mandslinje.sql
       - name: Sletning af bogens tekst · register, dækning, værn, plan, sletning og læsere (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
         run: bash tests/sql/test-bogtekst.sh ci_btreg

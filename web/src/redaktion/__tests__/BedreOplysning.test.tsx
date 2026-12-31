@@ -31,6 +31,7 @@ vi.mock('../samletData', async (o) => ({ ...(await o<typeof import('../samletDat
 
 import Redaktion from '../../Redaktion';
 import { feltForFaktatype } from '../samletData';
+import { tilfoejbareFelter } from '../svar/Tilfoej';
 import { laeserGrundlag, svarTekst } from '../laeserneSer';
 import { slaaOevetilstandTil } from '../../test/oevetilstand';
 import { GAMMEL, NY, U1939, U2018, model, raekke, redaktoerens, samlet, udskudt } from './fixtur';
@@ -1167,6 +1168,11 @@ describe('efter »Gem«', () => {
 });
 
 describe('»Tilføj«', () => {
+  test('et eget slægtsnavn tilbydes kun for født i slægten', () => {
+    const felter = (foedt: boolean) => tilfoejbareFelter({ linjer: [], rows: [] }, NY, null, foedt).filter((f) => f.startsWith('slaegtsnavn'));
+    expect(felter(true)).toEqual(['slaegtsnavn', 'slaegtsnavn_personligt']);
+    expect(felter(false)).toEqual([]);
+  });
   test('tilfoej_kalder_opret_fakta på den nyeste, aldrig red_upsert_fakta', async () => {
     vis([DOED_GL]);
     await aabnTilfoej('dekoration');
