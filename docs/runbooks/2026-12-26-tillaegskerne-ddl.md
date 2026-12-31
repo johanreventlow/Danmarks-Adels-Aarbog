@@ -414,7 +414,7 @@ nævner deres numre og skriver intet. Skriv datoen i Redaktionen først, og lav 
 
 Ikke en del af blokkens udrulning. Udgivelsen af hvert tillæg kræver projektejerens særskilte ja.
 
-**Hvornår:** når ingen redigerer, og aldrig samtidig med en anden ændring i prod, en sikkerhedskopi eller en import. Udgivelsen er én transaktion på højst 30 sekunder.
+**Hvornår:** når ingen redigerer, og aldrig samtidig med en anden ændring i prod, en sikkerhedskopi eller en import. Udgivelsen er én transaktion på højst 180 sekunder; på en kopi med 14.000 fakta tog den 32.
 En redaktør, der gemmer imens, venter og kan efter cirka 8 sekunder få en fejl; så gemmer hun igen.
 
 **Frisk statistik først.** Kør dette efter forslagskørslen og før udgivelsen, for sig selv og ikke i udgivelsens transaktion:

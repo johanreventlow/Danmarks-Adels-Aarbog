@@ -1077,6 +1077,14 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
         straks(paste0("SELECT ", saet(unlist(foer[1L, ], use.names = FALSE))))
         svar
       },
+      # Skrivningen mærker de gemte koordinater som forældede, og så regner læserne dem forfra i hvert eneste kald. Basen bygger dem om ved COMMIT; her sker det
+      # før tællingen, så den ser det samme, som læserne ser bagefter, og ikke regner alle koordinater om for hver målperson. En rolle uden adgang til skemaet
+      # private må ikke nævne reglen; så sker det først ved COMMIT, og tællingen er kun langsommere.
+      tillaeg_koordinater = {
+        straks(paste("DO $$ BEGIN IF has_schema_privilege('private','USAGE') THEN SET CONSTRAINTS private.koordinat_ved_commit IMMEDIATE;",
+          "SET CONSTRAINTS private.koordinat_ved_commit DEFERRED; END IF; END $$"))
+        invisible(NULL)
+      },
       tillaeg_skrevet = { straks(paste0("SELECT public.red_import_skrevet(", tekst(args[[1L]]), "::uuid)::text AS svar")); invisible(NULL) },
       tillaeg_fortryd_sum = straks(paste0("SELECT public.red_fortryd_import_preview(", tekst(args[[1L]]), "::uuid)->>'preview_sha256' AS svar"))$svar[[1L]],
       tillaeg_afslut = straks(paste0("SELECT public.red_tillaeg_afslut(", tekst(args[[1L]]), "::uuid)::text AS svar"))$svar[[1L]],

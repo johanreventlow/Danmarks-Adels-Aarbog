@@ -382,7 +382,7 @@ tillaeg_kraev_forventet <- function(foer, efter, forventet) {
 }
 
 # Ét forsøg: en ny forbindelse og én transaktion. Kun låsekaldets egen »optaget« må give et nyt forsøg, så den får sin egen klasse her, hvor den opstår.
-execute_tillaeg <- function(pakke, mode, gateway, sql, tidsgraense_ms = 60000L) {
+execute_tillaeg <- function(pakke, mode, gateway, sql, tidsgraense_ms = 180000L) {
   call <- gateway$call
   json <- function(v) if (is.null(v)) NULL else jsonlite::toJSON(v, auto_unbox = TRUE)
   udgiv <- identical(pakke$formaal, "udgiv")
@@ -432,6 +432,7 @@ execute_tillaeg <- function(pakke, mode, gateway, sql, tidsgraense_ms = 60000L) 
       # »already_applied« er en batch fra en tidligere kørsel. Den hører ikke til i en transaktion, der skriver det hele.
       tillaeg_krav(identical(svar$status, "finalized"), "TILLAEG_BATCH_STATUS", paste0("manifest ", nr))
     }
+    call("tillaeg_koordinater")
     nye_familier <- numeric()
     if (length(grep("^tillaeg:ny_person:", elementer))) {
       nye_personer <- tillaeg_oprettede(kvitteringer, elementer, "ny_person", "person_id")
@@ -484,7 +485,7 @@ tillaeg_efter_brud <- function(pakke, gateway, ventetid) tryCatch({
   if (isTRUE(svar$status %in% foer) && (pakke$formaal == "fortryd" || identical(as.integer(svar$koersel), as.integer(foerste$koersel)))) "intet" else "ukendt"
 }, error = function(e) "ukendt")
 
-koer_tillaeg <- function(pakke, mode, ny_gateway, sql, skriv = function(...) cat(..., "\n", sep = ""), sov = Sys.sleep, forsoeg = 3L, pause = 5, tidsgraense_ms = 60000L) {
+koer_tillaeg <- function(pakke, mode, ny_gateway, sql, skriv = function(...) cat(..., "\n", sep = ""), sov = Sys.sleep, forsoeg = 3L, pause = 5, tidsgraense_ms = 180000L) {
   # Sand, fra en skrivende kørsel begynder, til det vides, at den intet gemte. Afgør, hvad en afbrydelse fra tastaturet må sige.
   maaske_gemt <- FALSE
   # Kørslens svar, fra det er kendt. Så er det svaret, også når en linje undervejs ikke kan skrives eller bliver afbrudt.
