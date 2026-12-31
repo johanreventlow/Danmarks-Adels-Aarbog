@@ -163,9 +163,6 @@ function hentMedForsoeg<T>(hent: () => Promise<T>): Promise<T> {
     start();
   });
 }
-// Læsningen af den lokale kopi, startet synkront i load(); Task 6b anvender resultatet.
-let kopiLaesning: Promise<LokalKopi | null> | null = null;
-export const hentKopiLaesning = () => kopiLaesning;
 // Gemt login-session? Læser supabase-js' egen lagernøgle direkte (ingen netværk, ingen tokenfornyelse — getSession()
 // kan vente op til ~30 s på fornyelse). Enhver fejl eller tom værdi = ingen session.
 async function harGemtSession(): Promise<boolean> {
@@ -632,7 +629,6 @@ export const useStore = create<State>((set, get) => ({
     } catch {
       kopiP = Promise.resolve(null); // en synkron fejl må aldrig springe friskGen-oprydningen over
     }
-    kopiLaesning = kopiP;
     const identitet = get().modelIdentitet;
     // Vises kopien allerede (»Prøv igen« efter en fejl), bliver den stående; kun en frisk hentning startes.
     if (get().source === 'cache' && get().status === 'ready') set({ error: null, geoFejl: false });
