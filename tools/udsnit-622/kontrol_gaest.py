@@ -70,13 +70,15 @@ SELECT 'm|'||pg_temp.m();
 tider, stoerst = koer(MAAL)['m'].split(';')
 ms = sorted(float(x) for x in tider.split(','))
 print(f'{len(ms)} personer én ad gangen: midterst {ms[len(ms) // 2]:.1f} ms, 99 % under {ms[int(len(ms) * .99)]:.1f}, langsomst {ms[-1]:.1f}; største kreds {stoerst} poster')
-# Navnelistens dele: første kald på en ny forbindelse og derefter bedste af ni; også mens slægtleddene venter på ombygning.
-TID = """SET LOCAL ROLE anon;
-CREATE FUNCTION pg_temp.n(d int) RETURNS text LANGUAGE plpgsql AS $$ DECLARE t timestamptz; a numeric[]:='{}'; BEGIN
-  FOR i IN 1..10 LOOP t:=clock_timestamp(); PERFORM public.public_navneliste(d); a:=a||(extract(epoch FROM clock_timestamp()-t)*1000)::numeric; END LOOP;
-  RETURN round(a[1])||' ms første gang, derefter '||(SELECT round(min(x))||'-'||round(max(x)) FROM unnest(a[2:]) x)||' ms'; END $$;
-SELECT 'n|'||pg_temp.n(DEL);
+# Navnelistens dele skiftevis med dagens tre kald, 12 runder; også mens slægtleddene venter på ombygning (4 runder).
+TID = """CREATE TEMP TABLE r(o int,n text,ms numeric); GRANT ALL ON r TO anon; SET LOCAL ROLE anon;
+DO $$ DECLARE t timestamptz; j jsonb; k text[]:=ARRAY['public_slaegt_personer()','public_slaegt_familier()','public_person_source_coordinates_samlet()']
+  ||ARRAY(SELECT 'public_navneliste('||d||')' FROM generate_series(0,(public.public_navneliste(0)->>'dele')::int) d); BEGIN
+  FOR i IN 1..RUNDER LOOP FOR n IN 1..cardinality(k) LOOP t:=clock_timestamp(); EXECUTE 'SELECT public.'||k[n] INTO j;
+    INSERT INTO r VALUES (n,k[n],extract(epoch FROM clock_timestamp()-t)*1000); END LOOP; END LOOP; END $$;
+SELECT 't'||o||'|'||rpad(n,44)||'bedst '||round(min(ms))||' ms, midterst '||round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms)) FROM r GROUP BY o,n ORDER BY o;
+SELECT 'u'||(o>3)::int||'|'||CASE WHEN o>3 THEN 'hele navnelisten' ELSE 'i dag, tre kald' END||': '||round(sum(m))||' ms i alt' FROM (SELECT o,min(ms) m FROM r GROUP BY o) x GROUP BY o>3 ORDER BY o>3;
 """
-for navn, foer in (('gemt', ''), ('venter', 'INSERT INTO private.koordinat_foraeldet DEFAULT VALUES;\n')):
-    for n in range(max(alle) // 4000 + 2): print(f"navnelisten del {n}, slægtled {navn}: {koer(foer + TID.replace('DEL', str(n)))['n']}", flush=True)
+for navn, foer, runder in (('gemt', '', 12), ('venter', 'INSERT INTO private.koordinat_foraeldet DEFAULT VALUES;\n', 4)):
+    print(f'slægtled {navn}:', *koer(foer + TID.replace('RUNDER', str(runder))).values(), sep='\n  ', flush=True)
 print('ALT ENS' if not fejl else f'FEJL: {fejl}'); sys.exit(bool(fejl))

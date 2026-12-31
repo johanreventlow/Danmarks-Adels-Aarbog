@@ -199,7 +199,10 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 **Udført 31/12.** Lig facit for alle dele, tomme dele og en del efter den sidste, i begge testbaser, tre roller og fire tilstande. En opdigtet del med 1.301 personer prøver, at intet afkortes ved 600.
 - **Ændret undervejs:** aftalen havde både 4.000 personer og gruppekontrollen i del 0, som tog 200 ms på kopien. Nu er del 0 et hoved uden personer. Klienten kan hente del 0 og 1 samtidig og resten, når `dele` kendes.
 - **Slægtleddene** filtreres ud af `public_person_source_coordinates()`: 25 ms mod 60 i bidder à 600, og 105 mod 414, mens de venter på ombygning. De beregnes højst én gang pr. kald.
-- **Målt på kopien,** skiftevis med dagens kald: hoved 98 ms, del 1-3 91, 82 og 27 ms. Dagens tre kald: 54, 112 og 33. Mens slægtleddene venter, kan en del tage 225-268 ms på en belastet maskine.
+- **Målt på kopien,** skiftevis med dagens kald (`tools/udsnit-622/kontrol_gaest.py`): hoved 94 ms, del 1-3 87, 79 og 26 ms. Dagens tre kald: 52, 107 og 32.
+- **Samlet er listen dyrere for databasen end i dag:** 287 ms mod 191, og 537 mod 276, mens slægtleddene venter på ombygning, fordi hver del beregner dem for sig. Hvert kald er kort, men søgesiden sparer
+  ikke databasen for noget ved første besøg. Gevinsten ligger på de sider, der ikke længere henter hele registret.
+- **Til opgave 8 og 9:** gæstemålingen skal have hele listen med, også mens slægtleddene venter. Vej dér, om slægtleddene hellere skal hentes én gang gennem det nuværende samlede kald, så delene kun har personer.
 - **Størrelse, pakket:** 12 + 65 + 49 + 1 = 127 kB for 4.081 personer mod 146 i dag. Designets 84 kB var kun personernes egne felter. Søgesiden henter altså næsten lige så meget som nu ved første besøg.
   Grænsen på 300 kB nås ved omkring 9.500 personer, før designets anden grænse på 15.000.
 - **Mutationer, 25 brud ét ad gangen, 24 røde.** Det 25., sorteringen af `koordinater`, kan ikke ses, fordi kaldet, de hentes fra, allerede sorterer.
