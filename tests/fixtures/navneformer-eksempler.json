@@ -1,0 +1,21 @@
+[
+  {"navn": "Ole Prøvefleth", "former": ["Prøvefleth"], "staar_der": true, "hvad": "står sidst"},
+  {"navn": "Ole von Prøveflet", "former": ["Prøvefleth"], "staar_der": false, "hvad": "ukendt skrivemåde"},
+  {"navn": "Ole von Prøveflet", "former": ["Prøvefleth", "Prøveflet"], "staar_der": true, "hvad": "kendt skrivemåde"},
+  {"navn": "Ole PRØVEFLET", "former": ["Prøvefleth", "Prøveflet"], "staar_der": true, "hvad": "store bogstaver"},
+  {"navn": "Ole [Prøvefleth]", "former": ["Prøvefleth"], "staar_der": true, "hvad": "klammer"},
+  {"navn": "Ole [Prøvefleth] (Olaus)", "former": ["Prøvefleth"], "staar_der": true, "hvad": "klammer og parentes"},
+  {"navn": "Ole Prøvefleth (Olaus) (den ældre)", "former": ["Prøvefleth"], "staar_der": true, "hvad": "to parenteser"},
+  {"navn": "Ole Prøvefleth til Prøvegaard", "former": ["Prøvefleth"], "staar_der": true, "hvad": "til gods"},
+  {"navn": "Ole [Prøvefleth] til Prøvegaard (Olaus)", "former": ["Prøvefleth"], "staar_der": true, "hvad": "alle trin"},
+  {"navn": "Ole Prøvefleth (Olaus) til Prøvegaard", "former": ["Prøvefleth"], "staar_der": true, "hvad": "parentes før til"},
+  {"navn": "Ole Prøvefleth til Prøvegaard og til Prøveby", "former": ["Prøvefleth"], "staar_der": true, "hvad": "to gange til"},
+  {"navn": "Ole von Prøveby", "former": ["von Prøveby"], "staar_der": true, "hvad": "navn på to ord"},
+  {"navn": "Ole Prøveby", "former": ["von Prøveby"], "staar_der": false, "hvad": "kun det ene ord"},
+  {"navn": "Ole", "former": ["Prøvefleth"], "staar_der": false, "hvad": "kun fornavn"},
+  {"navn": "Anne Prøvefleth Hansen", "former": ["Prøvefleth"], "staar_der": false, "hvad": "mellemnavn"},
+  {"navn": "Karen (gift m. Jens Prøvefleth til Prøvegaard) til Prøveby", "former": ["Prøvefleth"], "staar_der": false, "hvad": "til inde i en parentes"},
+  {"navn": "Karen (født Prøvefleth)", "former": ["Prøvefleth"], "staar_der": false, "hvad": "kun i parentesen"},
+  {"navn": "Ole Prøvefleth-Prøveby", "former": ["Prøvefleth"], "staar_der": false, "hvad": "dobbeltnavn"},
+  {"navn": "Ole Tilprøve", "former": ["Prøvefleth"], "staar_der": false, "hvad": "til er ikke et ord"}
+]

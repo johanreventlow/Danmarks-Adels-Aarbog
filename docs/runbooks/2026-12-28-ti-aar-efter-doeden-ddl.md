@@ -10,8 +10,8 @@ Læserne ser færre personer, og vielser med en skjult ægtefælle forsvinder.
 
 - Projektejerens ja til det bestemte commit, grøn CI på PR'en, og PR'en er ikke merget endnu.
 - **Ingen import er i gang**, og ingen anden session ændrer databasen imens. Før-kontrollen stopper ved en åben import (`TA_FOER_IMPORT`).
-- Blokken `tillaeg-binding` ([§129](../database-historik.md)) er den nyeste databaseændring i prod. Blokken er prøvet på det SQL, der står som `PROD_SQL` i
-  `tests/sql/test-ti-aar-efter-doeden-upgrade.sh` (nu `960706807`). Ellers: afsnit 5.
+- Blokken `navneformer` ([§134](../database-historik.md)) er den nyeste databaseændring i prod. Blokken er prøvet på det SQL, der står som `PROD_SQL` i
+  `tests/sql/test-ti-aar-efter-doeden-upgrade.sh` (nu `e7a8131b0`). Ellers: afsnit 5.
 
 **Låse:** ingen tabel låses, så ingen venter. Kun personer, hvis `visning_floruit` ændrer sig, får deres række låst, til blokken er færdig.
 
@@ -36,7 +36,7 @@ Vent med at åbne hjemmesiden, til `--efter` er færdig: målingen belaster base
 
 Hvad man ser:
 
-- `ANTAL skjules_doed_inden_for_ti_aar` og `ANTAL skjules_doedsaar_ukendt`: hvor mange personer gæster mister. 26/12 var det 4 i alt, før Bardenfleth kom ind.
+- `ANTAL skjules_doed_inden_for_ti_aar` og `ANTAL skjules_doedsaar_ukendt`: hvor mange personer gæster mister. 26/12 var det 4 i alt, før Bardenfleth og Ahlefeldt kom ind.
   **Er tallet meget større, så stop, og find ud af hvorfor, før blokken lægges på.**
 - `ANTAL familier_hvis_vielse_skjules`: vielser, gæster mister (26/12: 2).
 - `MAAL personliste` og `MAAL person_facts`: svartiden for en gæst. Reglen gør begge langsommere. Generalprøven stopper, hvis en af dem bliver over 500 ms langsommere.
@@ -85,7 +85,7 @@ skjulte personer igen. Kræver en frisk kopi. Kommandoen er `koer-blok.zsh` med 
 ## 5. Når en anden databaseændring kommer først
 
 Flet main ind, og sørg for, at blokken og verify-enheden stadig står sidst. Skift `PROD_SQL` til det, der nu er i prod, pensionér den andens
-opgraderingstest (`tests/ikke-i-ci.txt`), og lad trin 6 rulle den nye ændring tilbage først. Har ændringen rørt en af de fjorten funktioner, så lav kroppen i
+opgraderingstest (`tests/ikke-i-ci.txt`), og lad trin 5 rulle den nye ændring tilbage først. Har ændringen rørt en af de fjorten funktioner, så lav kroppen i
 blokken, md5-summerne i `foer.sql` og kroppen i tilbagerulningen om, og ret `SHA_*` i `koer-blok.zsh`. Projektejeren skal sige ja til det nye commit.
 
 **#976 (tillægskernen)** gendanner `private.check_import_regel` med `person_offentlig`. Den af de to, der kommer sidst, skal bruge

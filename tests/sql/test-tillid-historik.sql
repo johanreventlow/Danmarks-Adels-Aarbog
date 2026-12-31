@@ -1376,7 +1376,7 @@ INSERT INTO public.citation(assertion_id, source_id, citat_tekst) VALUES (-55603
 INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status) VALUES ('fact', -55601, -55601, 'afklaret'),
   ('fact', -55602, -55602, 'afklaret'), ('fact', -55603, -55603, 'afklaret'), ('fact', -55604, -55604, 'afklaret');
 
--- ---------- alle_handlinger: hver af de 70 handlinger fra et rigtigt kald af skriveren (ingen er syntetiske) ----------
+-- ---------- alle_handlinger: hver af de 71 handlinger fra et rigtigt kald af skriveren (ingen er syntetiske) ----------
 -- Skriverne til medier rører kun rækker, ikke filerne i Storage, så også de kaldes rigtigt. Grenene dækker de skrivninger,
 -- der kun sker af og til: til sidst skal tabellerne i historik_handling_regel() være præcis dem, kaldene faktisk ramte.
 DO $oplysninger$
@@ -1392,6 +1392,9 @@ BEGIN
   PERFORM pg_temp.th_h('red_slet_oplysning', 'valgt og alene', 'public.red_slet_oplysning(-55602)');
   v_f := pg_temp.th_h('red_opret_fakta', 'ny', format('public.red_opret_fakta(%L, -55604, %L, %L)->>%L', 'person', 'erhverv', 'eksempelerhverv', 'fact_id'));
   PERFORM pg_temp.th_h('red_tilbagetraek_fakta', 'afklaret', format('public.red_tilbagetraek_fakta(%s)', v_f));
+  INSERT INTO public.lineage(id, source_id, kode, navn, slaegtsnavn) VALUES (-55673, -55441, 'NF', 'Eksempelgrenen', 'Eksempelsen');
+  PERFORM pg_temp.th_h('red_tilfoej_navneform', 'ny', format('public.red_tilfoej_navneform(-55673, %L, -55441)', 'Exempelsen'));
+  PERFORM pg_temp.th_h('red_tilfoej_navneform', 'findes', format('public.red_tilfoej_navneform(-55673, %L, -55441)', 'Exempelsen'));
   PERFORM pg_temp.th_h('red_upsert_fakta', 'nyt faktum', format('public.red_upsert_fakta(%L, -55604, %L, %L)', 'person', 'uddannelse', 'eksempelskole'));
   PERFORM pg_temp.th_h('red_upsert_fakta', 'findes', format('public.red_upsert_fakta(%L, -55604, %L, %L)', 'person', 'uddannelse', 'anden eksempelskole'));
 
@@ -1752,7 +1755,7 @@ BEGIN
 END
 $publicering$;
 
--- ---------- alle_handlinger, opgørelsen: 70 handlinger, og hver regels tabeller er præcis de ramte ----------
+-- ---------- alle_handlinger, opgørelsen: 71 handlinger, og hver regels tabeller er præcis de ramte ----------
 DO $opgoerelse$
 DECLARE r record; v_cs bigint; v_n int;
   -- Fire mediehandlinger, hvor databasen kan genskabe rækken, men ikke filen i Storage: klienten tilbyder ikke »Fortryd«.
@@ -1769,13 +1772,13 @@ DECLARE r record; v_cs bigint; v_n int;
     'red_set_koen', 'red_set_konklusion', 'red_set_levende', 'red_set_media_rettigheder', 'red_set_privat',
     'red_set_story_kilder', 'red_set_story_status', 'red_slet_familie_link', 'red_slet_medierelation_uden_evidens',
     'red_slet_oplysning', 'red_slet_relation', 'red_slet_sted', 'red_slet_story', 'red_tilbagetraek_fakta', 'red_tilfoej_barn',
-    'red_tilfoej_ejerforhold', 'red_tilfoej_embede', 'red_tilfoej_foraeldre_paastand', 'red_tilfoej_oplysning', 'red_tilfoej_partner',
+    'red_tilfoej_ejerforhold', 'red_tilfoej_embede', 'red_tilfoej_foraeldre_paastand', 'red_tilfoej_navneform', 'red_tilfoej_oplysning', 'red_tilfoej_partner',
     'red_tilfoej_relation', 'red_upsert_fakta', 'red_upsert_narrativ', 'red_vaelg_foraeldre', 'sted_flyt_fakta',
     'sted_navneform_detalje', 'sted_opret', 'sted_ret', 'sted_sammenlaeg'];
   v_maalt text[];
 BEGIN
   SELECT count(DISTINCT h.handling) INTO v_n FROM private.historik_handling_regel() h;
-  PERFORM pg_temp.th_lig(v_n::text, '71', 'alle_handlinger (reglens handlinger)');
+  PERFORM pg_temp.th_lig(v_n::text, '72', 'alle_handlinger (reglens handlinger)');
   PERFORM pg_temp.th_lig(
     (SELECT string_agg(DISTINCT p.handling, ' ' ORDER BY p.handling) FROM th_proeve p),
     (SELECT string_agg(DISTINCT h.handling, ' ' ORDER BY h.handling) FROM private.historik_handling_regel() h), 'alle_handlinger (prøvede og regel)');
@@ -1882,6 +1885,8 @@ INSERT INTO th_loft_proeve(handling, gren, opsaet, kald1, kald2) VALUES
   ('red_slet_oplysning', 'to fakta', NULL, 'red_slet_oplysning(-55811)', 'red_slet_oplysning(-55812)'),
   ('red_tilbagetraek_fakta', 'to fakta', NULL, 'red_tilbagetraek_fakta(-55801)', 'red_tilbagetraek_fakta(-55802)'),
   ('red_upsert_fakta', 'to personer', NULL, $q$red_upsert_fakta('person', -55801, 'titel', 'ny')$q$, $q$red_upsert_fakta('person', -55802, 'titel', 'ny')$q$),
+  ('red_tilfoej_navneform', 'to former', $q$INSERT INTO public.lineage(id, source_id, kode, navn, slaegtsnavn) VALUES (-55873, -55441, 'NFL', 'Eksempelgrenen', 'Eksempelholt')$q$,
+    $q$red_tilfoej_navneform(-55873, 'Exempelholt', -55441)$q$, $q$red_tilfoej_navneform(-55873, 'Eksempelhold', -55441)$q$),
   ('red_opret_fakta', 'to personer', NULL, $q$red_opret_fakta('person', -55803, 'erhverv', 'ny')$q$, $q$red_opret_fakta('person', -55804, 'erhverv', 'ny')$q$),
   ('red_ret_ocr_paastand', 'to fakta', NULL,
     $q$red_ret_ocr_paastand(-55803, '{"fact_id": -55803, "faktatype": "erhverv", "vaerdi_tekst": "exempel", "date_raw": null, "valgt_assertion_id": -55803, "citation_sources": [-55441]}', '{"vaerdi_tekst": "eksempel"}')$q$,

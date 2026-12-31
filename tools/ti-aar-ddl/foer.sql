@@ -15,8 +15,8 @@ BEGIN
   SELECT string_agg(b.sig, ', ' ORDER BY b.sig) INTO v FROM (VALUES
     ('public.person_offentlig(bigint)', 'cc2eeeac252946b3c8396ffb49a1b65d'),
     ('public.regen_person_floruit(bigint)', 'd4d31dc212dbbfcb0e145d8935f54945'),
-    ('public.trg_regen_from_conclusion()', 'fe689c9ef34b98872d3aa6f067a24f2b'),
-    ('public.trg_regen_from_assertion()', 'baf3032ace06a70e6bb8b77a61db78b9'),
+    ('public.trg_regen_from_conclusion()', '02af16c616559a4ffaafaa89b1cbc258'),
+    ('public.trg_regen_from_assertion()', 'c69b0e8f828e3b035716f01ad3e4311c'),
     ('public.trg_regen_from_person_offentlighed()', '89329dd5184eefc83091c167b0b377a9'),
     ('private.person_slet_aarsag(bigint)', '3234309baf48a28a12886e3d95775cf6'),
     ('private.person_purge_ikke_offentlig(bigint)', 'ecfa9f132bbf53106e23c39f6b66fcc5'),

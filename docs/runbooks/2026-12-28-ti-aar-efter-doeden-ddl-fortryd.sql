@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 -- Tilbagerulning af blokken ti-aar-efter-doeden (db-migrations.sql, #909): de 14 ældre kroppe kommer tilbage, de tre nye funktioner fjernes, og
 -- visning_floruit regnes om for de samme ægtefæller. De skjulte personer kan derefter ses af gæster igen. Skal køres i ÉN transaktion (psql -1) af
--- funktionernes ejer. Kan køres igen. Kroppene er ordret fra 960706807.
+-- funktionernes ejer. Kan køres igen. Kroppene er ordret fra e7a8131b0.
 --
 -- NÆGTER med ERRCODE 55000 og en af disse koder, og så er intet ændret:
 --   TA_FORTRYD_TRANSAKTION  filen køres uden for en transaktion; så ville hver sætning gælde for sig
@@ -25,8 +25,8 @@ BEGIN
     ('public.person_offentlig(bigint)','4233db1a819d2b14accd189102266e89','cc2eeeac252946b3c8396ffb49a1b65d'),
     ('public.regen_person_floruit(bigint)','354eee98254d8fc65479402c9cfcd85f','d4d31dc212dbbfcb0e145d8935f54945'),
     ('public.regen_gruppens_familier(bigint)','abaaab15ff58dca8ae82b8b49b60ba24',NULL),
-    ('public.trg_regen_from_conclusion()','9c103ef37f866eb7e805741b385910af','fe689c9ef34b98872d3aa6f067a24f2b'),
-    ('public.trg_regen_from_assertion()','3c66e1783b09d57a50554b4b0d5de667','baf3032ace06a70e6bb8b77a61db78b9'),
+    ('public.trg_regen_from_conclusion()','05e589510fbf897e92c5f7041dd5747e','02af16c616559a4ffaafaa89b1cbc258'),
+    ('public.trg_regen_from_assertion()','00dcd2dbbc936d9a0b572ce43c66ce07','c69b0e8f828e3b035716f01ad3e4311c'),
     ('public.trg_regen_from_person_offentlighed()','3e1b30cc3affe21a07d0c83aa16147e7','89329dd5184eefc83091c167b0b377a9'),
     ('private.person_slet_aarsag(bigint)','0be5ec15007f16cb4e8b227befec500c','3234309baf48a28a12886e3d95775cf6'),
     ('private.person_purge_ikke_offentlig(bigint)','eff71cf1e922012c6d4c3846a6f1c88e','ecfa9f132bbf53106e23c39f6b66fcc5'),
@@ -129,9 +129,10 @@ BEGIN
   SELECT f.subjekt_id, f.subjekt_type INTO v_subjekt_id, v_type FROM fact f
     WHERE f.id = coalesce(NEW.target_id, OLD.target_id)
       AND coalesce(NEW.target_type, OLD.target_type)='fact'
-      AND f.subjekt_type IN ('person','family');
+      AND (f.subjekt_type IN ('person','family') OR (f.subjekt_type = 'lineage' AND f.faktatype = 'navneform'));
   IF v_type = 'person' THEN PERFORM regen_person_visning(v_subjekt_id);
   ELSIF v_type = 'family' THEN PERFORM regen_familie_partnere(v_subjekt_id);
+  ELSIF v_type = 'lineage' THEN PERFORM private.regen_navneform(v_subjekt_id);
   END IF;
   RETURN NULL;
 END $$;
@@ -142,9 +143,11 @@ DECLARE v_subjekt_id BIGINT; v_type TEXT;
 BEGIN
   SELECT f.subjekt_id, f.subjekt_type INTO v_subjekt_id, v_type FROM fact f
     JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id
-    WHERE c.valgt_assertion_id = NEW.id AND f.subjekt_type IN ('person','family');
+    WHERE c.valgt_assertion_id = NEW.id
+      AND (f.subjekt_type IN ('person','family') OR (f.subjekt_type = 'lineage' AND f.faktatype = 'navneform'));
   IF v_type = 'person' THEN PERFORM regen_person_visning(v_subjekt_id);
   ELSIF v_type = 'family' THEN PERFORM regen_familie_partnere(v_subjekt_id);
+  ELSIF v_type = 'lineage' THEN PERFORM private.regen_navneform(v_subjekt_id);
   END IF;
   RETURN NULL;
 END $$;

@@ -539,6 +539,30 @@ def test_en_erklaeret_vielse_er_set_ogsaa_i_en_anden_base():
             brug(proeve, andet, delvist=True)
 
 
+def test_to_erklaerede_vielser_i_en_anden_orden_er_ogsaa_set():
+    """Med samme begrundelse afgør vielsernes nøgler ordenen, og de er nye i hver base."""
+    def base(*navne):
+        k = _kilder()
+        to = [v for v in k["godkendelse"]["noegler"]["vielser"] if len(v["poster"]) == 1][:2]
+        assert len(to) == 2 and to[0]["poster"] != to[1]["poster"]
+        nye = [f"{n}#{c * 64}" for n, c in zip(navne, "ab")]
+        s = json.dumps(k)
+        for v, ny in zip(to, nye):
+            s = s.replace(v["noegle"], ny)
+        k = json.loads(s)
+        k["erklaeringer"] = sorted((_erklaer(ny, "uden_navn", "Navnet har en titel i sig.", praedikat="aegteskab") for ny in nye), key=ka._kanonisk)
+        return ka.byg_ark(k), k["erklaeringer"]
+    proeve, rigtig = base("1", "2"), base("2", "1")
+    assert proeve[0]["erklaeringer"]["linjer"] == rigtig[0]["erklaeringer"]["linjer"][::-1] != rigtig[0]["erklaeringer"]["linjer"]
+    svar = [(proeve[0], tk.svarfil(proeve[0], tk.alle(proeve[0]), tk.GRP(proeve[0])))]
+    pakke, _ = ka.pakke_af_svar(svar, aktuelt=rigtig[0], erklaeringer=rigtig[1])
+    assert sum(a["valg"] == "uden_navn" for a in pakke["afgoerelser"]) == 2
+    andet = copy.deepcopy(rigtig[0])
+    andet["erklaeringer"]["linjer"][0] += " Andet."
+    with pytest.raises(ka.ArkFejl, match="ARK_ERKLAERINGER_IKKE_VIST"):
+        ka.pakke_af_svar(svar, aktuelt=andet, erklaeringer=rigtig[1])
+
+
 def test_filen_med_erklaeringer(tmp_path):
     f = tmp_path / "e.json"
     f.write_text(json.dumps([_erklaer("II-8", "post:I-3"), _erklaer(VIELSE, "formodet", praedikat="vielse_konfidens")]), encoding="utf-8")

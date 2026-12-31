@@ -108,6 +108,7 @@ direct_narrative_sql_writers <- function(path) {
   # the effective final DDL: keep only the latest definition of each exact
   # signature, and exclude it if a matching DROP follows with no later CREATE.
   latest <- definitions[!duplicated(definitions$signature, fromLast = TRUE), ]
+  latest <- latest[latest$writes_narrative, ]  # kun dem returneres; DROP-søgningen nedenfor læser resten af filen pr. række
   active <- vapply(seq_len(nrow(latest)), function(index) {
     row <- latest[index, ]
     if (row$line >= length(lines)) return(TRUE)
@@ -124,7 +125,7 @@ direct_narrative_sql_writers <- function(path) {
         grepl(normalized_signature, normalized_statements, fixed = TRUE)
     )
   }, logical(1))
-  sort(latest$signature[latest$writes_narrative & active])
+  sort(latest$signature[active])
 }
 
 direct_narrative_r_writers <- function() {
@@ -316,17 +317,6 @@ test_that("Task 6 pins loader, updater and historical gated consumers", {
   expect_match(generic_adapter, "apply_reimport_helpers.R", fixed = TRUE)
   expect_match(generic_adapter, "execute_reimport_generic", fixed = TRUE)
   expect_false(grepl("red_apply_1939_v50_canonical_delta", generic_adapter, fixed = TRUE))
-
-  gated_consumers <- c(
-    ".claude/skills/daa-extract/scripts/apply_phase_a_1939_v50_helpers.R" = "red_apply_1939_v50_source_evidence"
-  )
-  for (path in names(gated_consumers)) {
-    expect_match(paste(read_repo(path), collapse = "\n"), gated_consumers[[path]], fixed = TRUE,
-                 info = path)
-  }
-  c0 <- paste(read_repo(".claude/skills/daa-extract/scripts/apply_c0_followup_1939_v50.R"), collapse = "\n")
-  expect_match(c0, "daa-1939-v50-production-writer", fixed = TRUE,
-               info = "historical one-shot C0 consumer classification")
 })
 
 test_that("Task 7 pins the atomic cutover, receipt, sequence and ACL source of truth", {

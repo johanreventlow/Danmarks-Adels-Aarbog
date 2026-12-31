@@ -6,13 +6,13 @@
 # personer og det, der hører til dem. Tilbagerulningen docs/runbooks/2026-12-28-ti-aar-efter-doeden-ddl-fortryd.sql skal give basens katalog og data igen
 # og kunne køres to gange.
 # Kommer en anden databaseændring i prod før denne, skal PROD_SQL skiftes; trin 0 stopper, hvis HEAD har en blok, basen ikke har. Md5-summerne i
-# tools/ti-aar-ddl/foer.sql og i tilbagerulningen skal da ses efter. Trin 6 skal rulle den nye ændring tilbage først, og dens egen upgrade-test
+# tools/ti-aar-ddl/foer.sql og i tilbagerulningen skal da ses efter. Trin 5 skal rulle den nye ændring tilbage først, og dens egen upgrade-test
 # pensioneres (tests/ikke-i-ci.txt).
 # Baserne bevares til inspektion; scriptet sletter ingen baser: <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls
 #   · <præfiks>_p prods base med blokken · <præfiks>_i prods base til de tidligere tilbagerulninger · <præfiks>_k hele filkæden oven på blokken
 #   · <præfiks>_v hele db-verify · <præfiks>_d opdigtede data før, efter og tilbage · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
 set -euo pipefail
-PROD_SQL=9607068071f8696d164903062bc24e6b73f55a68     # SQL'en i prod efter tillaeg-binding (27/12, §129)
+PROD_SQL=e7a8131b0821216903c8f69857661461b3fbbeaa     # SQL'en i prod efter navneformer (31/12, §134)
 
 name=${1:?database-praefiks}
 fail() { echo "TI_AAR_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -239,7 +239,9 @@ rul() {  # <navn> <tilbagerulning> <før-kontrol> <dens OK-linje>
   out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f "$2" -f "$3" 2>&1) || { tail -5 <<<"$out" >&2; fail "tilbagerulningen af $1 fejlede på prods base"; }
   grep -q "$4" <<<"$out" || fail "før-kontrollen af $1 er ikke grøn efter tilbagerulningen"
 }
-# 5) tillaeg-binding rulles tilbage; derefter nægter klassisk-imports tilbagerulning stadig, når den skal (begges upgrade-tests er pensioneret).
+# 5) navneformer, nyeste-visninger og tillaeg-binding rulles tilbage; derefter nægter klassisk-imports tilbagerulning stadig, når den skal (begges upgrade-tests er pensioneret).
+rul navneformer tools/navneformer-ddl/fortryd.sql tools/navneformer-ddl/foer.sql '^OK foer: '
+rul nyeste-visninger docs/runbooks/2026-12-28-nyeste-visninger-ddl-fortryd.sql docs/runbooks/2026-12-28-nyeste-visninger-foer.sql '^OK foer: '
 rul tillaeg-binding docs/runbooks/2026-12-27-tillaeg-binding-ddl-fortryd.sql tools/tillaeg-kerne-ddl/foer-tillaeg-binding.sql '^OK foer: '
 kf=docs/runbooks/2026-12-26-klassisk-import-ddl-fortryd.sql
 katalog "$dbi" "$tmp/ki.kat"
@@ -266,7 +268,7 @@ done
 naegter KI_FORTRYD_SAMME_SOM "$uden_noegler; INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) VALUES (gen_random_uuid(),'samme-som:px','samme_som','{}',repeat('a',64))"
 naegter KI_FORTRYD_SAMME_SOM "$(batch finalized '{"samme_som":1}')"
 paritet "$tmp/ki.kat" "$dbi" "tilbagerulningen nægtede, men ændrede kataloget"
-echo "OK 5 tillaeg-binding kan rulles tilbage, og klassisk-imports tilbagerulning nægter stadig på prods base"
+echo "OK 5 navneformer, nyeste-visninger og tillaeg-binding kan rulles tilbage, og klassisk-imports tilbagerulning nægter stadig på prods base"
 
 # 6) Tidligere blokke, hvis egne upgrade-tests er pensioneret (tests/ikke-i-ci.txt), kan stadig rulles tilbage på prods base, nyeste først.
 rul klassisk-import "$kf" tools/klassisk-import-ddl/foer.sql '^OK foer: '

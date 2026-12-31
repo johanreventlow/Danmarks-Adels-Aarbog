@@ -923,6 +923,7 @@ BEGIN
     'public.red_tilbagetraek_fakta(bigint)',
     'public.red_tilfoej_barn(bigint,bigint,text,text)',
     'public.red_tilfoej_foraeldre_paastand(bigint,bigint,bigint,text,text,text)',
+    'public.red_tilfoej_navneform(bigint,text,bigint,text)',
     'public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text,bigint,text,boolean)',
     'public.red_tilfoej_partner(bigint,bigint,integer)',
     'public.red_tilfoej_relation(bigint,text,bigint,text,text)',
