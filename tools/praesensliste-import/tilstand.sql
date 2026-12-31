@@ -13,5 +13,11 @@ SELECT jsonb_build_object(
      JOIN private.reimport_batch b ON b.id=c.batch_id AND b.status='finalized'),
   'bogfoert',(SELECT coalesce(jsonb_object_agg(q.t,q.n),'{}') FROM (SELECT CASE WHEN w.tabel LIKE '%.%' THEN w.tabel ELSE 'public.'||w.tabel END AS t,
      count(*) FILTER (WHERE w.op='INSERT')-count(*) FILTER (WHERE w.op='DELETE') AS n FROM i JOIN private.creation_import_write w ON w.import_id=i.id GROUP BY 1) q),
+  -- De skrevne rækker, der stadig står i tabellerne. Bogføringen alene ser ikke, at en række er slettet siden.
+  'findes',jsonb_build_object(
+    'public.fact',(SELECT count(DISTINCT t.id) FROM i JOIN private.creation_import_write w ON w.import_id=i.id AND w.op='INSERT' AND w.tabel IN ('fact','public.fact') JOIN public.fact t ON t.id=(w.pk->>'id')::bigint),
+    'public.assertion',(SELECT count(DISTINCT t.id) FROM i JOIN private.creation_import_write w ON w.import_id=i.id AND w.op='INSERT' AND w.tabel IN ('assertion','public.assertion') JOIN public.assertion t ON t.id=(w.pk->>'id')::bigint),
+    'public.conclusion',(SELECT count(DISTINCT t.id) FROM i JOIN private.creation_import_write w ON w.import_id=i.id AND w.op='INSERT' AND w.tabel IN ('conclusion','public.conclusion') JOIN public.conclusion t ON t.id=(w.pk->>'id')::bigint),
+    'public.citation',(SELECT count(DISTINCT t.id) FROM i JOIN private.creation_import_write w ON w.import_id=i.id AND w.op='INSERT' AND w.tabel IN ('citation','public.citation') JOIN public.citation t ON t.id=(w.pk->>'id')::bigint)),
   'i_gang',(SELECT count(*) FROM pg_stat_activity WHERE application_name=:'app' AND datname=current_database() AND pid<>pg_backend_pid() AND state IS DISTINCT FROM 'idle')
 )::text;

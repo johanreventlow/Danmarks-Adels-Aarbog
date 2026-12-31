@@ -280,6 +280,16 @@ def udgivelse(mappe: Path) -> None:
     kraev(all(not t["person"] and t["fact"] for t in nyt.values()), "læserne ser en ny person eller intet nyt")
     for trin in ("forbered", "ark", "synlighed", "proev"):
         uroert(f"{trin} efter udgivelsen", lambda: kald(trin, siger="intet at gøre"))
+    # Bogføringen er uændret, men en af rækkerne er slettet siden.
+    q = ("FROM private.creation_import_write w JOIN private.creation_import i ON i.id=w.import_id AND i.import_key='" + ee.LISTE + "' WHERE w.op='INSERT' AND w.tabel IN ('citation','public.citation')")
+    psql(f"CREATE TABLE public.n50_gemt AS SELECT * FROM public.citation WHERE id=(SELECT min((w.pk->>'id')::bigint) {q})")
+    psql("SET session_replication_role=replica; DELETE FROM public.citation WHERE id IN (SELECT id FROM public.n50_gemt)")
+    n = public["public.citation"]
+    ud = kald("efter", kode=1, siger="STOP LISTE_ANTAL_AFVIGER")
+    kraev(f"AFVIGER public.citation: {n - 1} står i basen, {n} er bogført, arket siger {n}\n" in ud, ud)
+    psql("SET session_replication_role=replica; INSERT INTO public.citation OVERRIDING SYSTEM VALUE SELECT * FROM public.n50_gemt; DROP TABLE public.n50_gemt")
+    kald("efter", siger="OK efter")
+    print("  efter: en slettet citation gør den rød")
     # Er en person blevet skjult siden, siger efter det.
     psql(f"SET session_replication_role=replica; UPDATE public.person SET staged=true WHERE id={GERDA}")
     ud = kald("efter", kode=1, siger="LISTE_SYNLIGHED")

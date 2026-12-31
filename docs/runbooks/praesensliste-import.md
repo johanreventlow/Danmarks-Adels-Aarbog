@@ -42,7 +42,7 @@ python3 tools/praesensliste-import/liste.py <trin> --mappe <mappe> --prod
 | `synlighed` | Ville nogen blive synlig eller skjult? | |
 | `proev` | Hele udgivelsen, rullet tilbage. Tid og antal | |
 | `udgiv` | Prøven igen, og så skrivningen | ja |
-| `efter` | Rækkerne mod arkets tal, og hvem læserne ser. Kør derefter `tools/vielse-tekst-ddl/koer-blok.zsh --optael` | |
+| `efter` | De rækker, der står i basen nu, mod arkets tal, og hvem læserne ser. Kør derefter `tools/vielse-tekst-ddl/koer-blok.zsh --optael` | |
 | `fortryd` | Alt, læserne kan se af tillægget, tilbage. **Listens tekst og forslag bliver** (se nederst) | ja |
 | `status` | Hvad basen selv siger. Skriver aldrig | |
 

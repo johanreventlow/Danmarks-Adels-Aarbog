@@ -634,9 +634,12 @@ class Liste:
         krav(imp["status"] == "publiceret", "TILLAEG_STATUS", f"tillægget er ikke udgivet; importens status er »{imp['status']}«")
         ark = self.fil("udgivet-ark.json")
         krav(ark.exists() and sha(ark) == imp["ark_sha256"], "TILLAEG_ARK_FREMMED")
-        ventet, fundet = forventet_i_public(laes(ark)), {k: v for k, v in self.nu["bogfoert"].items() if k.startswith("public.") and v}
-        for k in sorted({*ventet, *fundet}):
-            print(f"{'ANTAL' if ventet.get(k, 0) == fundet.get(k, 0) else 'AFVIGER'} {k}: {fundet.get(k, 0)}, arket siger {ventet.get(k, 0)}")
+        # Både det, importen har bogført, og de rækker, der stadig står i tabellerne: en slettet række ses ikke i bogføringen.
+        ventet, bogfoert = forventet_i_public(laes(ark)), {k: v for k, v in self.nu["bogfoert"].items() if k.startswith("public.") and v}
+        findes = {k: v for k, v in self.nu["findes"].items() if v}
+        for k in sorted({*ventet, *bogfoert}):
+            v, b, f = ventet.get(k, 0), bogfoert.get(k, 0), findes.get(k, 0)
+            print(f"ANTAL {k}: {f}, arket siger {v}" if v == b == f else f"AFVIGER {k}: {f} står i basen, {b} er bogført, arket siger {v}")
         foer, nu, skift = laes(self.fil("synlige-foer.json")), self.synlige(), 0
         for hvem, navn in (("gaest", "gæst"), ("medlem", "medlem")):
             for art, ider in (("ny", sorted(set(nu[hvem]) - set(foer[hvem]))), ("væk", sorted(set(foer[hvem]) - set(nu[hvem])))):
@@ -644,7 +647,7 @@ class Liste:
                 if ider:
                     print(f"AFVIGER {navn}, {art}: {len(ider)} personer: {', '.join(map(str, ider[:20]))}")
             print(f"ANTAL {navn} ser {len(nu[hvem])} personer")
-        krav(ventet == fundet, "LISTE_ANTAL_AFVIGER", "importen har skrevet et andet antal rækker, end arket siger")
+        krav(ventet == bogfoert == findes, "LISTE_ANTAL_AFVIGER", "basen har et andet antal af tillæggets rækker, end arket siger; det kan også være en redaktørs sletning siden")
         krav(not skift, "LISTE_SYNLIGHED", "læserne ser ikke de samme personer som lige før udgivelsen; det kan også være en redaktørs rettelse siden")
         print("OK efter: rækkerne er arkets, og gæst og medlem ser de samme personer som før")
         print("Næste: tools/vielse-tekst-ddl/koer-blok.zsh --optael")
