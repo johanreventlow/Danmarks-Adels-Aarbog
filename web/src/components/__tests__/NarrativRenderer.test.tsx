@@ -2,6 +2,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import { NarrativRenderer } from '../NarrativRenderer';
+import { fetchMediaByIds } from '../../data/media';
 
 const COLORS = { linkColor: '#881A33', inactiveColor: '#9a8f78' };
 
@@ -111,5 +112,14 @@ describe('NarrativRenderer', () => {
     render(<NarrativRenderer tekst="[[media:999|Ukendt billede]]" onPickPerson={vi.fn()} {...COLORS} />);
     await waitFor(() => expect(screen.getByText('Ukendt billede')).toBeTruthy());
     expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('siger til, når billederne ikke kunne hentes, og kan prøve igen (R39-42)', async () => {
+    vi.mocked(fetchMediaByIds).mockRejectedValueOnce(new Error('net'));
+    render(<NarrativRenderer tekst={'Før.\n\n[[media:5|Skjold]]\n\nEfter.'} onPickPerson={vi.fn()} {...COLORS} />);
+    expect(await screen.findByText(/Billederne i teksten kunne ikke hentes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+    await waitFor(() => expect(screen.getByAltText('Skjold')).toBeTruthy());
+    expect(screen.queryByText(/kunne ikke hentes/)).toBeNull();
   });
 });
