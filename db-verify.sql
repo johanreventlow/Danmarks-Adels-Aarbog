@@ -14603,6 +14603,7 @@ END $verify_kildevaelger_389$;
 -- #552: blokken redaktion-etape2 føjer p_erstat_egen til sidst i red_edit_oplysning (11 argumenter) og dropper formen med 10.
 -- Enheden godtager begge, så den er grøn i prod før og efter den blok, men ikke begge på én gang (antallet af overloads).
 -- Prod før blokken: rød med »… red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text) mangler«.
+-- tillaeg-l2 føjer en gren foran (v_graenser_foraeldede); markøren begynder derfor ved WHEN, så den passer før og efter.
 DO $verify_datograenser_564$
 DECLARE
   v_edit text := CASE WHEN to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)') IS NOT NULL
@@ -14617,7 +14618,7 @@ DECLARE
     [v_edit,
      'PERFORM private.kraev_gyldig_datering(p_date_min, p_date_max, p_date_qualifier);'],
     [v_edit,
-     'CASE WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END'],
+     'WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END'],
     [v_edit,
      'v_datotekst_aendret := p_date_raw IS NOT NULL AND p_date_raw IS DISTINCT FROM v_old.date_raw;'],
     ['public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)',
@@ -17145,12 +17146,14 @@ $verify_slaegt_samlet_622$;
 -- én form (11 argumenter, p_erstat_egen sidst med standardværdien falsk, så kald med de ti gamle argumenter virker), med den
 -- endelige krop og kun for authenticated; det samme gælder red_tilfoej_embede og red_ret_embede. Historikkens to kroppe og
 -- relationers_oprindelse pinnes i enheden redaktion-etape1.
+-- Blokken tillaeg-l2 giver red_edit_oplysning en ny krop (grænser læst ud af ordene følger kun uændrede ord). Enheden godtager derfor
+-- begge kroppe, så den er grøn i prod både før og efter den blok; den nye alene pinnes i enheden tillaeg-l2.
 -- Prod før blokken: rød med »… red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean) mangler«.
 DO $verify_redaktion_etape2$
 DECLARE v_r record; v_oid oid;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','c1524cce6b457df8f0bcd5b09a0059a2','search_path=public','v','authenticated'),
+    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','c1524cce6b457df8f0bcd5b09a0059a2,a6342b5e27395650e4d40b79016ccefd','search_path=public','v','authenticated'),
     ('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)','62fe48149dd05996a44978218961c2a8','search_path=public','v','authenticated'),
     ('public.red_ret_embede(bigint,text,text,boolean,jsonb)','5eb610c9e3daf165996bd43ee9628fc3','search_path=public','v','authenticated')
   ) AS p(sig,body_sha,config,volatil,klient)
@@ -17160,7 +17163,7 @@ BEGIN
     IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid) <> 1 THEN
       RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape2 — % findes i mere end én form', v_r.sig;
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND p.prosecdef AND md5(p.prosrc)=v_r.body_sha
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND p.prosecdef AND md5(p.prosrc)=ANY(string_to_array(v_r.body_sha,','))
           AND p.provolatile::text=v_r.volatil AND array_to_string(p.proconfig,', ')=v_r.config) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape2 — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
     END IF;
