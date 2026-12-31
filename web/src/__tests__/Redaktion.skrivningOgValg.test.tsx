@@ -197,9 +197,9 @@ describe('Fund 1 — person → linje med forsinket mediesvar', () => {
   });
 });
 
-describe('Fund 3 — direkte åbning af /redaktion (auto-valgt første person)', () => {
-  test('live-skrivning genindlæser den auto-valgte person', async () => {
-    window.history.pushState(null, '', '/redaktion');
+describe('Fund 3 — direkte åbning af en person', () => {
+  test('live-skrivning genindlæser den åbne person', async () => {
+    window.history.pushState(null, '', '/redaktion/person/1');
     render(<Redaktion />);
     const knap = await screen.findByText('Markér');
     await waitFor(() => expect(mocks.fetchPersonEvidence).toHaveBeenCalledWith('1'));
