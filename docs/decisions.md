@@ -2,6 +2,21 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: en oplysning uden egen datotekst gemmer bogens ord og de læste grænser (`tekst_dato`, #883, 2026-12-31)
+
+Gælder leveår (floruit), dåb og begravelse fra et tillæg. Planens valg 1 og 5 (`docs/superpowers/plans/2026-12-31-7b-l2-skriver.md`).
+
+- **`vaerdi_tekst` er bogens ord uændret, `date_min`/`date_max` er læsningen, og `date_raw` er altid tom.** Ordene og grænserne gemmes hver for sig; den læste værdi skrives aldrig
+  alene. Det fraviger designets 5.5 nr. 6. Pakken stopper, hvis arket har mærket teksten som handlende om en anden.
+- **Fravalgt: formen `text`.** Redaktørens rettelse tager formen fra prædikatet, som er `date_raw` for de tre slags, og ville lægge hele bogens tekst i datofeltet, mens en
+  `text`-binding stadig passede.
+- **Ingen datotekst:** siden regner selv »s.m.« og »s.å.« om, og en datotekst ved siden af ville vise datoen to gange.
+- **Pris:** datolæsningen (`red_ret_datolaesning`) kræver en datotekst og kan ikke rette grænserne. En forkert grænse rettes med en ny påstand i Redaktionen.
+- **Serveren prøver kun formen** (samme ord, tomt datofelt). Grænserne kontrolleres, hvor pakken bygges.
+- **Redaktørens batchvej binder ikke formen** (`EVIDENCE_PROMOTION_TEXT_DATE_WRITER`); kun tillægskernens skriver gør. Viewet over de regler, redaktøren kan rette efter, har den
+  heller ikke med.
+- En dekoration er en almindelig tekst.
+
 ## BESLUTTET: andre skrivemåder af et navn er kildebelagte oplysninger (projektejeren, 2026-12-28)
 
 - **En anden skrivemåde af et navn, som en bog bruger, gemmes som faktummet `navneform`** på det, navnet hører til, med bog og side. For et slægtsnavn er det den

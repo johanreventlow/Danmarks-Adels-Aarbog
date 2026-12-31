@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-31 — Databasen forberedes til flere slags oplysninger fra en præsensliste (#883)
+
+Et tillæg skal kunne føre leveår, dåb, begravelse og dekorationer ind. Databasen har fået reglerne for de fire. For de tre første gemmes bogens ord og de læste år hver for sig,
+så teksten aldrig havner i datofeltet. Intet ser anderledes ud, der er ingen ændring i prod endnu, og selve indførslen kommer i de næste opgaver.
+
 ## 2026-12-31 — En præsensliste kan føje oplysninger til personer, vi har (#883)
 
 Databasen kan nu tage imod et »tillæg«: en trykt liste, der lægger nye oplysninger ved siden af dem, en person har i forvejen. Bogens og redaktørens oplysninger overskrives ikke, og et
