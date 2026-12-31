@@ -223,6 +223,12 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 - **Reglen om en posts egen slægt** er flyttet fra grundlaget til `private.udsnit_linjer` og `private.udsnit_egne_slaegter`, som begge funktioner bruger. Grundlagets svar, tider og 29 brud er uændrede.
 - **Mutationer, 23 brud ét ad gangen, 21 røde.** De to sidste får kun vandringen til at gå længere end nødvendigt; grupperne giver samme svar.
 - **På kopien** (`tools/udsnit-622/kontrol_gaest.py`): 450 godser og, når alle personer ejer et, 5.095, alle lig facit. 21 ms, og 106, mens slægtleddene venter på ombygning.
+- **Uafhængigt review (Opus) af opgave 4-6 og af rettelserne fra opgave 3: GO med rettelser,** ingen læk og intet forkert svar på kopien. Rettet og dækket af testen: grupperingen kunne tage en runde pr. led
+  i en uheldigt nummereret kæde (3.000 led: over 2 sekunder før, 0,08 nu), og en tom del af navnelisten beregnede slægtled. Selve de to rettelser er kun prøvet, ikke gennemgået igen.
+- **Til opgave 7, fra reviewet:** facit og databasen følger registrets rækker, men klienten kan afvige: den fjerner en forælder, der er umulig efter årstal, kan afvise en gruppe poster og bruger normalt kun
+  barnets første fødselsfamilie. Sammenlign med klientens egen `visesUnder` på data med de tilfælde, og tæl de umulige forældre på kopien.
+- **Til opgave 8, fra reviewet:** mål besiddelsernes slægter tæt på loftet på 8.000 poster (med alle 4.081 synlige som ejere tog det ca. 530 ms), prøv `UDSNIT_STOR` for dem, og lad verify-enheden kræve, at
+  familie- og personnumre er over 0, for familierne er negative knuder i grupperingen.
 - **Til trin 2:** 187 af de 450 godser har ingen slægt i svaret; 185 af dem har slet ingen ejer. Appen viser dem i dag under Reventlow som standard. Vælg, hvordan de skal vises.
 - **Til opgave 8:** de fire private hjælpere (`udsnit_poster`, `udsnit_linjer`, `udsnit_egne_slaegter`, `udsnit_grupper`) skal med i verify-enheden og tilbagerulningen.
 - **Loft at holde øje med:** ejerne og vejen til deres slægt må højst være 8.000 poster (`UDSNIT_STOR`). Ellers fejler opslaget for alle godser. Mål det efter hver større import.
@@ -261,7 +267,7 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 
 - [ ] Kontrolsummer, tørløb, `--generalproeve`, `kraev-frisk` før prod, én transaktion med blok og verify-enhed. Tilbagerulningen er `DROP FUNCTION` for de fem.
 - [ ] Gæstemålingen kører i en ny session: hvert kald højst 1,5 s ved første kald, for alle slægter og alle dele af navnelisten.
-- [ ] Generalprøve på en lokal kopi. Uafhængigt review (Opus, high) af hele PR'en med særlig vægt på de to DEFINER-kroppe.
+- [ ] Generalprøve på en lokal kopi. Uafhængigt review (Opus, high) af hele PR'en med særlig vægt på de to DEFINER-kroppe og på det, der er ændret efter reviewet i opgave 6.
 - [ ] Kladde-PR med titlen `[MERGE IKKE – prod-DDL først] feat(db): udsnit af registret (#622)` og målingerne fra opgave 1.
 
 **Her stopper planen.** Udrulningen i prod kræver projektejerens særskilte ja, en frisk sikkerhedskopi og grøn CI, og kommer efter #990, #991 og #976 eller mellem dem efter aftale. Bagefter måles kaldene

@@ -41605,6 +41605,9 @@ BEGIN
   END IF;
 
   v_fra:=(p_del-1)::bigint*4000; v_til:=v_fra+3999;
+  -- En tom del skal ikke koste en beregning af slægtleddene.
+  IF NOT EXISTS (SELECT 1 FROM public.person p WHERE p.id BETWEEN v_fra AND v_til) THEN
+    RETURN jsonb_build_object('version',1,'del',p_del,'personer','[]'::jsonb,'koordinater','[]'::jsonb,'slaegter_uden_linje','[]'::jsonb); END IF;
   RETURN jsonb_build_object(
     'version',1,'del',p_del,
     'personer',(WITH barn AS MATERIALIZED (SELECT DISTINCT m.person_id FROM public.family_member m
@@ -41627,8 +41630,8 @@ END $$;
 REVOKE ALL ON FUNCTION public.public_navneliste(integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_navneliste(integer) TO anon,authenticated;
 
--- Sammenhængende grupper: kanterne p_fra[i]-p_til[i], og for hver knude gruppens mindste. Hver runde tager det mindste fra naboerne og springer
--- derefter til naboens eget mindste, så også en lang kæde er færdig efter få runder.
+-- Sammenhængende grupper: kanterne p_fra[i]-p_til[i], og for hver knude gruppens mindste. Hver runde tager det mindste fra naboerne, giver det
+-- videre til den gruppe, knuden hidtil hørte til, og springer derefter til gruppens eget mindste. Uden det midterste led kunne en kæde tage en runde pr. led.
 CREATE OR REPLACE FUNCTION private.udsnit_grupper(p_fra bigint[], p_til bigint[])
 RETURNS TABLE(knude bigint, gruppe bigint) LANGUAGE plpgsql STABLE SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
 #variable_conflict use_column
@@ -41638,7 +41641,9 @@ BEGIN
   LOOP
     v_ny:=ARRAY(WITH g AS MATERIALIZED (SELECT * FROM unnest(v_n,v_g) AS g(n,g)),
         kant AS (SELECT * FROM unnest(p_fra||p_til,p_til||p_fra) AS k(a,b)),
-        mindst AS MATERIALIZED (SELECT g.n,least(g.g,min(h.g)) AS g FROM g LEFT JOIN kant k ON k.a=g.n LEFT JOIN g h ON h.n=k.b GROUP BY g.n,g.g)
+        bud AS MATERIALIZED (SELECT x.n,x.g AS gammel,h.g FROM g x JOIN kant k ON k.a=x.n JOIN g h ON h.n=k.b),
+        mindst AS MATERIALIZED (SELECT y.n,min(y.g) AS g FROM (SELECT g.n,g.g FROM g UNION ALL SELECT b.n,b.g FROM bud b
+                                 UNION ALL SELECT b.gammel,b.g FROM bud b) y GROUP BY y.n)
       SELECT least(m.g,s.g) FROM mindst m JOIN mindst s ON s.n=m.g ORDER BY m.n);
     EXIT WHEN v_ny=v_g;
     v_g:=v_ny;
@@ -41649,7 +41654,8 @@ REVOKE ALL ON FUNCTION private.udsnit_grupper(bigint[],bigint[]) FROM PUBLIC,ano
 
 -- De slægter, hver besiddelse vises under: visesUnder for hver ejer, medejer og panthaver, kalderen kan se (erBesiddelse og besiddelsensSlaegter i
 -- packages/core). Ingen standardslægt: en tom liste betyder »ved ikke«, også når den eneste ejer er skjult. SECURITY DEFINER af samme grund som
--- grundlaget: medlemskaber og gemte slægtled er lukkede for klientrollerne. Alle ejere vandres på én gang. Reglen er ens begge veje, så personer uden
+-- grundlaget: medlemskaber og gemte slægtled er lukkede for klientrollerne. Alle ejere vandres på én gang. Reglen er ens begge veje i registrets rækker (klienten
+-- kan derudover afvise en umulig forælder eller en gruppe poster), så personer uden
 -- slægt, der hænger sammen, har samme svar; de samles i grupper i stedet for at blive vandret én ad gangen. Svaret nævner ingen personer.
 CREATE OR REPLACE FUNCTION public.public_besiddelse_slaegter()
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$

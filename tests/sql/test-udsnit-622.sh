@@ -61,7 +61,18 @@ DO $$ DECLARE v bigint; j jsonb; BEGIN
   j:=public.public_navneliste(231); v:=nextval('pk.beregnet');
   IF v<>6 THEN RAISE EXCEPTION 'TEST_FAILED: navnelisten beregnet % gange',v-5; END IF;
   j:=public.public_besiddelse_slaegter(); v:=nextval('pk.beregnet');
-  IF v<>8 THEN RAISE EXCEPTION 'TEST_FAILED: besiddelserne beregnet % gange',v-7; END IF; END $$;
+  IF v<>8 THEN RAISE EXCEPTION 'TEST_FAILED: besiddelserne beregnet % gange',v-7; END IF;
+  j:=public.public_navneliste(999); v:=nextval('pk.beregnet');
+  IF v<>9 THEN RAISE EXCEPTION 'TEST_FAILED: en tom del beregner slægtled'; END IF; END $$;
+ROLLBACK;
+
+-- Grupperne: en kæde i den værste orden, 1-3000-2999-…-2, må ikke tage en runde pr. led. To grupper og en ring holdes adskilt.
+BEGIN; SET LOCAL statement_timeout='2s';
+DO $$ BEGIN
+  IF (SELECT count(*)||' '||max(gruppe) FROM private.udsnit_grupper(ARRAY(SELECT i FROM generate_series(2,3000) i),ARRAY(SELECT CASE i WHEN 3000 THEN 1 ELSE i+1 END::bigint FROM generate_series(2,3000) i)))<>'3000 1'
+    THEN RAISE EXCEPTION 'TEST_FAILED: en lang kæde'; END IF;
+  IF (SELECT string_agg(knude||':'||gruppe,' ' ORDER BY knude) FROM private.udsnit_grupper('{5,6,7,-9,4}','{6,7,5,3,4}'))<>'-9:-9 3:-9 4:4 5:5 6:5 7:5' THEN RAISE EXCEPTION 'TEST_FAILED: ring og to grupper'; END IF;
+  IF EXISTS (SELECT 1 FROM private.udsnit_grupper(NULL,NULL)) THEN RAISE EXCEPTION 'TEST_FAILED: ingen kanter'; END IF; END $$;
 ROLLBACK;
 
 -- Led: 930000 er i en slægt, og de næste er gift med hinanden i en kæde uden slægt. 940000 har en lige linje af aner; 940000-940002 er i kernen og kanten.
