@@ -133,6 +133,8 @@ INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,kla
 SELECT pg_temp.ar_import('pp-grund','pp-grund-a') \g /dev/null
 \endif
 SELECT pg_temp.pp_ark('pp-grund') \g /dev/null
+\elif :{?program_l2}
+\ir tillaeg-l2-ende-opsaet.sql
 \else
 SELECT pg_temp.pp_import('pp-lille',ARRAY['person.title','person.occupation','person.death','event.marriage','event.divorce']) \g /dev/null
 SELECT pg_temp.pp_kort('pp-lille',98001,ARRAY[-98001]),pg_temp.pp_kort('pp-lille',98003,ARRAY[-98003,-98004,-98005]),pg_temp.pp_kort('pp-lille',98008,ARRAY[-98008]) \g /dev/null
