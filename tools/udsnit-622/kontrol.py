@@ -99,9 +99,8 @@ def facit(d):
                 app.add(n)
                 if not gHar[n]: koe.append(n)
         familier = {m['family_id'] for x in alle for m in af[x]}
-        egne = [q for q in d['k'] if q['person_id'] in alle]
-        brugt = {(q['source_id'], q['legacy_line_code']) for q in egne if q['legacy_line_code']}
-        stiftere = {min((q for q in d['k'] if (q['source_id'], q['legacy_line_code']) == l), key=orden)['person_id'] for l in brugt}
+        brugt = {(q['source_id'], q['legacy_line_code']) for q in d['k'] if q['legacy_line_code']}  # alle linjer, ikke kun udsnittets
+        stiftere = {(q['person_id'], q['source_id']) for q in (min((q for q in d['k'] if (q['source_id'], q['legacy_line_code']) == l), key=orden) for l in brugt)}
         par = lambda n, a, b: [r for r in d['f'][n] if r[a] in alle and r[b] in alle]
 
         def evidens(n, emner):
@@ -117,7 +116,7 @@ def facit(d):
             samme_som=par('samme_som', 'alias', 'canonical'), postmarkeringer=par('postmarkeringer', 'subjekt_id', 'objekt_id'),
             skilsmisser=evidens('skilsmisser', familier), foedenavne=evidens('foedenavne', alle), adelsnavne=evidens('adelsnavne', None),
             foraeldre_ukendt=evidens('foraeldre_ukendt', alle),
-            koordinater=[q for q in d['k'] if q['person_id'] in alle | stiftere],
+            koordinater=[q for q in d['k'] if q['person_id'] in alle or (q['person_id'], q['source_id']) in stiftere],
             slaegter_uden_linje=[u for u in d['p']['slaegter_uden_linje'] if u['person_id'] in alle])
     return ud
 

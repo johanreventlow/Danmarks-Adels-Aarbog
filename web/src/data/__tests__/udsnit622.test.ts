@@ -87,20 +87,18 @@ describe('slægtsudsnittet', () => {
   });
 
   // Tallene i linjelisten gælder kun udsnittet; stifteren er hele registrets, også når linjen er en anden slægts, og han ikke selv er med.
-  // KENDT AFVIGELSE: databasen finder stifteren pr. bog og kode. Er to koder samme linje (A1 og B3 er begge 920011), og har udsnittet kun
-  // personer fra den ene, mangler den andens stifter, og klienten vælger den, den har: 920001, hvor hele registret siger 920121.
+  // To koder kan være samme linje (A1 og B3 er begge 920011): derfor skal svaret have alle linjers stiftere, ikke kun dem, personerne bruger.
   it('hvert svar har samme navn og stifter for de linjer, dets personer står i', () => {
     let udenfor = 0;
-    const forkerte: Record<string, unknown> = {};
     for (const [i, s] of svar.entries()) {
       const m = modeller[i], stiftere = (x: Model) => new Map(x.lineage!.list.map((l) => [l.linje, [l.navn, l.headId && kanon(model, l.headId)]]));
       const [her, vil] = [stiftere(m), stiftere(model)], brugte = new Set(ider(s.raekker).flatMap((id) => m.lineage!.byPerson[kanon(m, id)] ?? []));
       for (const l of m.lineage!.list) if ([l.linje, ...Object.keys(m.lineage!.kanonisk ?? {}).filter((k) => m.lineage!.kanonisk![k] === l.linje)].some((k) => brugte.has(k))) {
-        if (JSON.stringify(her.get(l.linje)) !== JSON.stringify(vil.get(l.linje))) forkerte[l.linje] = [her.get(l.linje), vil.get(l.linje)];
+        expect(her.get(l.linje), `${navneFor(i)[0]} ${l.linje}`).toEqual(vil.get(l.linje));
         if (l.headId && !m.byId[kanon(m, l.headId)]) udenfor++;
       }
     }
-    expect(forkerte).toEqual({ 'slaegt:920101:lineage:920011:scheme:canonical': [['Linje A1', '920001'], ['Linje A1', '920121']] });
+    expect(model.lineage!.list.find((l) => l.linje === 'slaegt:920101:lineage:920011:scheme:canonical')!.headId).toBe('920121'); // B3's, ikke A1's
     expect(udenfor).toBeGreaterThan(5);
   });
 

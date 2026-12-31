@@ -41575,17 +41575,16 @@ BEGIN
     v_ider:=v_ider||v_nye;
   END LOOP;
 
-  -- Stifterne af de linjer, udsnittet bruger: den første post, kalderen kan se, i compareLineHead-orden. De er med i koordinaterne, også når de ikke er
-  -- i udsnittet. To grene med samme orden: den gemte tabel har et indeks i den orden (ix_person_kilde_koordinat_stifter).
+  -- Stifteren for hver linje i hver bog: den første post, kalderen kan se, i compareLineHead-orden, som i public_person_koordinater_for. Også for
+  -- linjer, udsnittet ikke bruger: klienten samler flere bøgers koder til én linje og tager stifteren fra den nyeste bog. To grene med samme orden: den gemte tabel har et indeks i den orden (ix_person_kilde_koordinat_stifter).
   IF v_tvivl THEN
     v_stiftere:=ARRAY(SELECT DISTINCT ON (q.source_id,q.legacy_line_code COLLATE "C") q FROM unnest(v_beregnet) q
-       WHERE q.legacy_line_code<>'' AND (q.source_id,q.legacy_line_code) IN (SELECT e.source_id,e.legacy_line_code FROM unnest(v_beregnet) e WHERE e.person_id=ANY(v_ider))
-         AND (v_red OR public.entitet_offentlig('person',q.person_id))
+       WHERE q.legacy_line_code<>'' AND (v_red OR public.entitet_offentlig('person',q.person_id))
        ORDER BY q.source_id,q.legacy_line_code COLLATE "C",q.generation_local NULLS LAST,(q.printed_number IS NOT NULL),q.printed_number,
                 coalesce(q.printed_number_label,q.printed_number::text,'') COLLATE "C",q.person_id);
   ELSE
     v_stiftere:=ARRAY(SELECT st.q FROM (SELECT DISTINCT e.source_id,e.legacy_line_code FROM private.person_kilde_koordinat e
-         WHERE e.person_id=ANY(v_ider) AND e.legacy_line_code<>'') l
+         WHERE e.legacy_line_code<>'') l
       CROSS JOIN LATERAL (SELECT q FROM private.person_kilde_koordinat q
          WHERE q.legacy_line_code<>'' AND q.source_id=l.source_id AND q.legacy_line_code COLLATE "C"=l.legacy_line_code
            AND (v_red OR public.entitet_offentlig('person',q.person_id))
@@ -41754,10 +41753,8 @@ BEGIN
     'postmarkeringer',(SELECT coalesce(jsonb_agg(jsonb_build_object('subjekt_id',r.subjekt_id,'objekt_id',r.objekt_id,'rolle',r.rolle) ORDER BY r.id),'[]')
         FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='person' AND r.rolle IN ('henviser_til','fejlpost_af')
          AND r.subjekt_id=ANY(v_ider) AND r.objekt_id=ANY(v_ider)),
-    -- Funktionen giver stifteren for hver eneste linje; her kun for de linjer, kredsen selv bruger.
-    'koordinater',(WITH k AS MATERIALIZED (SELECT * FROM public.public_person_koordinater_for(v_ider))
-        SELECT coalesce(jsonb_agg(to_jsonb(k) ORDER BY k.person_id,k.source_id),'[]') FROM k
-         WHERE k.person_id=ANY(v_ider) OR (k.source_id,k.legacy_line_code) IN (SELECT e.source_id,e.legacy_line_code FROM k e WHERE e.person_id=ANY(v_ider))),
+    -- Med stifteren for hver eneste linje, som i public_person_kreds.
+    'koordinater',(SELECT coalesce(jsonb_agg(to_jsonb(k) ORDER BY k.person_id,k.source_id),'[]') FROM public.public_person_koordinater_for(v_ider) k),
     'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.person_id,u.slaegt_id),'[]')
         FROM public.public_slaegtsmedlemmer_uden_linje(v_ider) u)
   )||v_evidens;

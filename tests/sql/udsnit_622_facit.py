@@ -19,7 +19,7 @@ REGLER = {
     'medlemskab_giver_ikke_slaegt': 'et medlemskab af en linje uden koordinat er ikke nok til at standse',
     'medlemmer_er_kerne': 'alle medlemmer begynder i kernen', 'skema': 'skemaets kanoniske linje går forud for linjens række',
     'udgivet': 'en slægt, der ikke er udgivet, tæller ikke for gæsten', 'led_ud': 'ét led mere om kernen', 'aner': 'alle aner',
-    'kun_barn_har_aner': 'adoptivforældre er ikke aner', 'stifter': 'linjens stifter er med, også uden for udsnittet', 'kun_egne_linjer': 'kun udsnittets egne linjer',
+    'kun_barn_har_aner': 'adoptivforældre er ikke aner', 'stifter': 'linjens stifter er med, også uden for udsnittet', 'alle_linjer': 'stifteren for hver linje, også dem, svaret ikke bruger', 'kun_delens_linjer': 'navnelistens del har kun stifterne for sine egne linjer',
     'person_har_slaegt': 'visesUnder standser ved personen, ikke ved posten', 'ikke_soeskende': 'visesUnder går ikke direkte til søskende',
     'kontrol_barn': 'forældre til poster i grupper', 'kontrol_par': 'familier med to partnere i grupper', 'kontrol_alle_partnere': 'alle familiens partnere',
     'ejerroller': 'kun ejer, medejer og panthaver', 'aegtefaelle': 'anekredsen har ægtefællerne med',
@@ -128,8 +128,9 @@ class Facit:
         return kerne
 
     # Felterne
-    def koordinater(self, ider):
-        brugt = {(k['source_id'], k['legacy_line_code']) for k in self.f['koordinater'] if k['legacy_line_code'] and (k['person_id'] in ider or self.uden == 'kun_egne_linjer')}
+    def koordinater(self, ider, del_=False):
+        alle = self.uden == 'kun_delens_linjer' if del_ else self.uden != 'alle_linjer'
+        brugt = {(k['source_id'], k['legacy_line_code']) for k in self.f['koordinater'] if k['legacy_line_code'] and (k['person_id'] in ider or alle)}
         bedst = {}
         for k in self.f['koordinater']:
             n = (k['source_id'], k['legacy_line_code'])
@@ -180,7 +181,7 @@ class Facit:
     def navneliste(self, del_):
         ider = {x for x in self.synlige if x // DEL == del_ - 1}
         if del_: return {'version': 1, 'del': del_, 'personer': [{**p, 'er_barn': p['id'] in self.boern} for p in self.f['personer'] if p['id'] in ider],
-              'koordinater': self.koordinater(ider), 'slaegter_uden_linje': self._uden_linje(ider)}
+              'koordinater': self.koordinater(ider, True), 'slaegter_uden_linje': self._uden_linje(ider)}
         grupper = {x for e in self.f['samme_som'] for x in e.values()}
         kontrol = []
         for fid, medl in sorted(self.familie.items()):

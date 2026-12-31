@@ -41,7 +41,7 @@ slægtled) og besiddelsernes slægter er `SECURITY DEFINER`, fordi de læser luk
 
 - **`kant`**: id'er i udsnittet, der ikke er i kernen. Kun de kan mangle ægtefæller, børn eller søskende. Deraf bygger trin 2 `ikkeHeltHentet`.
 - **`slaegter`**: de slægter, personen vises under. Kun udfyldt ved opslag på en person; ellers `[p_slaegt_id]`.
-- **`koordinater`**: kolonner og orden som `public_person_koordinater_for`, uden dubletter og med stifterne af de linjer, udsnittet selv bruger, også når en stifter ikke er i udsnittet.
+- **`koordinater`**: kolonner og orden som `public_person_koordinater_for`, uden dubletter og med stifteren for hver linje i hver bog, også når han ikke er i udsnittet. Navnelistens dele har kun stifterne for delens egne linjer.
 - **`kontrolraekker`**: `family_id, person_id, rolle` for (a) familier, hvor en post i en gruppe er barn: forældrene og gruppens poster; (b) familier, hvor mindst to partnere er i grupper: alle familiens partnere.
 - **`dele`**: antallet af persondele, `1 + (højeste id, kalderen kan se) / 4000`. Del *n* fra 1 dækker id `(n-1)*4000` til `(n-1)*4000+3999`. Del 0 er hovedet og har ingen personer.
 
@@ -244,16 +244,16 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 - [x] `besiddelsensSlaegter` på hele registret giver samme slægter som databasen, når standardslægten ikke regnes med.
 - [x] Commit: `test(web): udsnit giver samme svar som hele registret (#622)`
 
-**Udført 31/12.** Webs egen kode bygger samme model af udsnittet som af hele registret, bortset fra to navngivne afvigelser, der kun findes i testdata.
+**Udført 31/12.** Webs egen kode bygger samme model af udsnittet som af hele registret, bortset fra én navngiven afvigelse, der kun findes i testdata.
 - **Facitfilen** (195 kB) er databasens egne svar. `test-udsnit-622.sh` kræver, at den er ens med svarene nu; `--skriv` skriver den.
 - **Testdata** har fået fire tilfælde, hvor klienten regner anderledes end registrets rækker: en umulig forælder, en afvist sammenlægning, to fødselsfamilier og tre partnere.
 - **Alle par begge veje**, 100 runder med forkerte koblinger (0 forskelle; uden anerne går det galt) og alle personer i hvert udsnit. Facitfilen ødelagt på 14 måder, én ad gangen: alle opdaget.
 - **På kopien** (kun antal): de seks slægtsudsnit, 4.081 personer, 450 godser og 1.500 tilfældige par gav 0 afvigelser. Der er ingen umulige forældre og ingen afviste sammenlægninger i dag.
 - **Afvigelse 1, slægterne:** databasens `slaegter` kan have en slægt for meget, aldrig en for lidt (fem testpersoner). Klientens egen `visesUnder` på personens udsnit giver altid det rigtige.
   **Til trin 2:** brug `slaegter` til at vælge udsnit, men lad `visesUnder` på det hentede udsnit afgøre, hvad der vises. Besiddelserne har kun databasens svar.
-- **Afvigelse 2, linjens stifter:** databasen finder stifteren pr. bog og kode. Er to koder samme linje, og har udsnittet kun personer fra den ene, får klienten en forkert stifter for en linje i en anden slægt.
-  På kopien 0 forkerte i de seks slægtsudsnit, 1.025 anekredse og 1.025 af de personkredse, der er i brug i dag; `public_person_koordinater_for` har samme regel. **Til opgave 8:** ret begge steder, eller lad
-  en vagt efter hver import tælle det.
+- **Afvigelse 2, linjens stifter, er rettet i opgave 8.** Slægtsudsnittet og anekredsen sendte kun stifterne for de linjer, de selv brugte. Klienten samler flere bøgers koder til én linje, så stifteren kunne
+  blive en anden. Nu sender de stifteren for hver linje, som `public_person_kreds` hele tiden har gjort. På kopien var der 0 forkerte før rettelsen. Navnelistens dele har fortsat kun deres egne linjers
+  stiftere: linjelisten er først rigtig, når alle dele er hentet.
 
 ### Opgave 8: Blok, vagter og CI
 
