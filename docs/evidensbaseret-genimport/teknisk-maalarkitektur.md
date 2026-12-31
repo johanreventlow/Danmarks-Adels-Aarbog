@@ -205,8 +205,8 @@ fortrydelse og går gennem de samme gater; det retter ikke i den import, der
 først oprettede personerne. Mangler en persons barn eller ægtefælle, kan
 tillægget oprette det. En ny person oprettes altid som levende og privat, og
 kun en redaktør kan gøre den synlig. Så længe en tidligere import kan
-fortrydes, kan et tillæg ikke opdatere de personer, den oprettede. (Bygget,
-ikke i prod; se [status](status.md).)
+fortrydes, kan et tillæg ikke opdatere de personer, den oprettede. Reglerne
+står i `docs/decisions.md` (2026-12-28).
 
 Den offentlige læseprojektion er afledt og genopbyggelig. Den sammensætter kun
 objekter og versioner med en gældende publiceringsbeslutning og viser en
