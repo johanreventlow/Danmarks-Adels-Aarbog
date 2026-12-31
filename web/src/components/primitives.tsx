@@ -96,30 +96,11 @@ export const SearchIcon = ({ size = 17, color = T.bordeaux }: { size?: number; c
   <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round"><circle cx={11} cy={11} r={7} /><path d="M21 21l-4.3-4.3" /></svg>
 );
 
-// Slægtens våben som let vandmærke-motiv (dobbelt-skjold). Parametriseret farve/opacitet/
-// størrelse + valgfri positionering, så samme motiv kan bruges på lyse (bordeaux) og mørke
-// (guld) flader (/simplify-fund: inline-dupleret i træet og på forsiden).
-export const Crest = ({ stroke = T.bordeaux, inner = T.gold, opacity = 0.12, size = 116, style }: {
-  stroke?: string; inner?: string; opacity?: number; size?: number; style?: React.CSSProperties;
-}) => (
-  <svg viewBox="0 0 100 120" fill="none" style={{ width: size, height: 'auto', opacity, pointerEvents: 'none', ...style }}>
-    <path d="M10,8 H90 V58 C90,90 50,113 50,113 C50,113 10,90 10,58 Z" stroke={stroke} strokeWidth={1.4} />
-    <path d="M19,18 H81 V57 C81,82 50,100 50,100 C50,100 19,82 19,57 Z" stroke={inner} strokeWidth={1} />
-  </svg>
-);
-
 // (SidebarMiniRow fjernet — ctx/bmQuick-sidebaren udgik da søgning flyttede ind i træet, §4.)
 
-// ---- Små byggeklodser (udtrukket fra Folgesvend.tsx ved W-K1-splittet, review 27) ----
-// Sidebar-/tæller-celle (tal over label). Bruges af AboutView.
-export const Counter = ({ n, label }: { n: number; label: string }) => (
-  <div><span style={{ fontFamily: T.serif, fontSize: 28, fontWeight: 600, color: T.bordeaux }}>{n.toLocaleString('da')}</span> <span style={{ fontSize: 13.5, color: T.inkMuted }}>{label}</span></div>
-);
 // Gren-filter-chip (§9.2). Aktiv = bordeaux fyld. Bruges af TreeSearch.
 export const LinjeChip = ({ label, active, onClick, title }: { label: string; active: boolean; onClick: () => void; title?: string }) => (
   <button type="button" aria-pressed={active} onClick={onClick} title={title} style={{ padding: '5px 11px', borderRadius: 15, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: active ? T.bordeaux : 'transparent', color: active ? T.onBordeaux : T.inkMuted, border: `1px solid ${active ? T.bordeaux : T.lineStrong}` }}>{label}</button>
 );
 // Sektionslabel (mono, kapitæler). Bruges af TreeView/DetailPanel/EstatesView/ArmsView.
 export const Label = ({ children }: { children: React.ReactNode }) => <div style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted, margin: '6px 0 12px' }}>{children}</div>;
-// Lodret forbindelses-streg mellem generationer. Bruges af TreeView (variant A).
-export const Stem = ({ h, mt = 0 }: { h: number; mt?: number }) => <div style={{ width: 1, height: h, background: 'rgba(34,31,26,.22)', marginTop: mt }} />;

@@ -3,7 +3,7 @@
 // Oversætter en UI-redigering ("change") til ét RPC-kald mod skrive-laget (Task 3–6).
 // Ren build-funktion (buildRpcCall) er netværksfri og unit-testes; submitChange udfører.
 import { supabase } from '../supabase';
-import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, UDEN_NAVN, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, sammeSomFejlTekst, normaliserOcrDato, UDEN_NAVN, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
 import { performUpload } from './mediaUpload';
 import type { ResizedVariant } from './mediaUpload';
 import { MEDIA_FAKTATYPER } from './media';
@@ -1501,6 +1501,8 @@ export function oversaetFejl(message: string): string {
   // Godsfunktionerne (#471) kaster »KODE: forklaring på dansk« — vis forklaringen uden koden.
   const gods = godsFejlTekst(message);
   if (gods) return gods;
+  const sammeSom = sammeSomFejlTekst(message);
+  if (sammeSom) return sammeSom;
   // Kortredaktøren (#602): en fortrydelse, der ville slette et sted der stadig bruges, afvises ved commit
   // (PLACE_I_BRUG, 23503) — vis forklaringen uden koden.
   const kortFejl = /\b(?:PLACE_I_BRUG|KORTRED_[A-Z0-9_]+): ([^\n]+)/.exec(message);

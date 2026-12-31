@@ -37,6 +37,8 @@ test_that("load_presens.R har ingen TRUNCATE og bruger parseren", {
   code <- src[!grepl("^\\s*#", src)]
   expect_false(any(grepl("TRUNCATE|model_tables|RESET", code)))
   expect_true(any(grepl("parse_load_presens_args(commandArgs(trailingOnly = TRUE))", code, fixed = TRUE)))
+  # lukket, før der forbindes til databasen (#860 R39-50)
+  expect_lt(grep("load_presens.R er lukket", code, fixed = TRUE)[1], grep("dbConnect(", code, fixed = TRUE)[1])
 })
 
 test_that("load_presens.R skriver aldrig selv i person.visning_* (review 37, E5; invariant 4)", {

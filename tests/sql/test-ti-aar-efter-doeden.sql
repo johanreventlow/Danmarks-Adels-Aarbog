@@ -64,6 +64,15 @@ SET LOCAL timezone='Etc/GMT+12';
 SELECT pg_temp.km_forvent(navn||' (anden tidszone)','SELECT 1 FROM person WHERE id='||(-90900-nr),ses::int,1) FROM sag WHERE nr<=5;
 RESET timezone;
 
+-- Reglen for, hvem der er samme person, står både i _samme_som_gruppe og i person_gruppe_skjult (R39-55): de skal være enige for alle.
+INSERT INTO person(id,levende) VALUES (-90981,false),(-90982,false),(-90983,true);
+INSERT INTO relation(id,subjekt_type,subjekt_id,rolle,objekt_type,objekt_id) VALUES
+  (-90981,'person',-90981,'samme_som','person',-90982),(-90982,'person',-90983,'samme_som','person',-90982);
+SELECT pg_temp.kraev(public.person_gruppe_skjult(-90981),'en levende to led væk skjuler ikke gruppen');
+SELECT pg_temp.kraev(public.person_gruppe_skjult(p.id) = EXISTS (SELECT 1 FROM public._samme_som_gruppe(p.id) g LEFT JOIN person m ON m.id=g.pid
+    WHERE g.pid<>p.id AND (m.levende IS DISTINCT FROM false OR coalesce(m.privat,false))),
+  'person_gruppe_skjult og _samme_som_gruppe er uenige om person '||p.id) FROM person p;
+
 -- 2) Hver vej til en person giver noget, når døden er 20 år gammel, og intet, når den er 3 år gammel.
 --    -91001 er personen · -91002 ægtefællen · -91003 deres barn · -91004 og -91005 forældrene, hvis vielse skal ses hele tiden.
 INSERT INTO person(id,levende) SELECT -91000-n,false FROM generate_series(1,5) n;
