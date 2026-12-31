@@ -283,6 +283,9 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
   `public_besiddelse_slaegter`, `RETURNS record` på `udsnit_linjer` og hele verify-enheden.
 - **Opgraderingstesten** bygger på prods SQL efter §137 (`ead54bbed`, slægtsnavne i mandslinjen) og afløser `test-slaegtsnavn-mandslinje-upgrade.sh`. Kommer en anden blok i prod først, skal `PROD_SQL` skiftes, og
   den nye bloks tilbagerulning føjes til trin 5.
+- **Importkæderne** (`proev_udkast.py --fuld`): fem af seks er grønne, også de to, der kører `udelukkede-synlighed.sql` med de nye opslag. Som gæst gav `public_ane_kreds` for alle 4.645 personer på
+  kopien ingen fejl og højst 102 personer. »Prøveimport uden blokken« er rød, og det skyldes ikke denne ændring: den bygger på prods SQL fra 27/12, og `kort_ark_visning.sql` har siden 28/12 brugt
+  `private.person_grundregel`, som ikke fandtes dengang. Prøven skal have et nyere udgangspunkt eller fjernes.
 - `tools/udsnit-622-ddl/foer.sql` og `fortryd.sql` er skrevet her, fordi testen bruger dem. Resten af mappen hører til opgave 9.
 
 ### Opgave 9: Prod-script og generalprøve på kopien
