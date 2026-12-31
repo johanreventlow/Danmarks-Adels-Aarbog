@@ -223,7 +223,7 @@ test('mangler nogle af listerne, siges det, og et gem, der lander efter logout, 
   expect(Alert.alert).toHaveBeenCalledWith('Nogle oplysninger mangler', expect.any(String), expect.any(Array));
   jest.mocked(Alert.alert).mockClear();
   mockLoad.mockClear().mockRejectedValue(new Error('net'));
-  useStore.setState({ session: null, rolle: null });
+  useStore.setState({ session: null, rolle: undefined });
   await act(async () => { await genindlaesRedaktion(); });
   expect(mockLoad).not.toHaveBeenCalled();
   expect(Alert.alert).not.toHaveBeenCalled();
