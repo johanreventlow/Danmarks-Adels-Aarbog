@@ -38,7 +38,7 @@ test('person og kandidat vises med årstal og forbehold', async () => {
 });
 
 test('en person, hvis forslag alle er afvist, tælles som ny, som på web (R39-19)', async () => {
-  jest.mocked(fetchIkkeSammeSomPar).mockResolvedValueOnce([{ relationId: '1', aId: '1', bId: '2' }]);
+  jest.mocked(fetchIkkeSammeSomPar).mockResolvedValueOnce([{ aId: '1', bId: '2' }]);
   await render(<SammenlignUdgaver />);
   expect(await screen.findByText(/1 af 1 afklaret \(0 matchet · 1 nye\)/)).toBeTruthy();
 });
