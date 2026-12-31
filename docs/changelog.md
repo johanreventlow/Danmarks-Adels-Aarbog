@@ -6,6 +6,11 @@ Redaktørens forside viser, hvad der kræver stillingtagen, med antal og link ti
 personer, familier, godser, steder (også på deres andre navne), organisationer og kilder. De 15 menupunkter er samlet i Overblik, Personer, Godser, Steder, Billeder og Mere, og på en
 telefon ligger menuen i bunden. Alle gamle adresser virker. Færdiggør man et afbrudt billede i appen, tæller det nu som én handling; det kommer med næste telefonbyg. Ingen databaseændring.
 
+## 2026-12-31 — Fejlbeskeder i Redaktionen er ens på web og telefon (#860)
+
+Databasens afvisninger oversættes nu ét sted. Telefonen viser dansk tekst ved 23 beskeder, der før stod som rå koder, og hjemmesiden gør det, når to ændringer rammer
+hinanden, eller databasen er for længe om at svare. Appen får det ved næste telefonbyg. Ingen databaseændring.
+
 ## 2026-12-31 — Kort og billeder siger til, når de ikke kan hentes (#860)
 
 Kan et kort på en person- eller godsside i appen ikke hentes, står det der nu, med »Prøv igen«. På hjemmesiden siger teksten til, når dens billeder mangler. I Redaktionen
