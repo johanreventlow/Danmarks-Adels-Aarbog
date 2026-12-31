@@ -591,8 +591,8 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # og i decide_source_persona_identity er begge tal afsnitsnumre i kommentarer. import_fortryd_beregn beholder sine tre bindeparametre. De øvrige forekomster er klassificeret ovenfor.
   # Personsletningens forhåndsvisning og kontrollisten erstattes også; tallene er et afsnitsnummer i en kommentar, en kolonne i GROUP BY og en rang.
   # generic_invariant: sletningen i blokken tillaeg-nye-personer (opgave 9) er de samme funktioner igen med de samme tal: »ceremoni 3« og fasenumre i kommentarer og
-  # begrundelser, planens tre faser og fortrydelsens tre bindeparametre. Siden forældrenes vielse bliver (31/12), er også person_purge_historik (»Steder fase 3« i en kommentar),
-  # bogtekst_kontrol (en kolonne i GROUP BY og en rang) og bogtekst_preview_fra_plan (en kolonne i GROUP BY) med. Intet af det er et source_id.
+  # begrundelser, planens tre faser og fortrydelsens tre bindeparametre. Intet af det er et source_id.
+  # Sletningens historik, kontrolliste og forhåndsvisning (forældrenes vielse bliver) er også de ældre funktioner igen med deres tal uændret.
   forventet <- list(
     "l1a-schema" = c("l1a-schema/private.record_placement_plan#1/integer_3/001",
                      "l1a-schema/private.sted_kerneord#1/integer_3/001",
