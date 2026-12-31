@@ -5,7 +5,7 @@ en person, som importen har oprettet.
 
 **Designet** er N1-N7 i [specen](../specs/2026-12-24-praesenslister-kendte-personer-design.md). Reglerne gentages ikke her; planen siger, hvor de er
 forældede, og hvad der bygges. **Grundlaget** er [tillægskernen](2026-12-26-tillaegskerne.md) (blokken `tillaeg-kerne`, PR #976), læst i koden ved
-`a07de0ae6`. Den er ikke i prod endnu, og denne plan kan ikke komme i prod før den.
+`a07de0ae6`. Den er i prod siden 31/12 (§136). Siden er også slægtsnavnene i mandslinjen kommet i prod (§137), og blokken bygger nu oven på dem.
 
 ## Adgangskrav
 
@@ -62,9 +62,9 @@ Fælles for opgave 1-9: blokken `tillaeg-nye-personer` i `schema.sql` og `db-mig
 (opgave 8). Ingen tabel, kolonne, CHECK, trigger eller indeks. Hver opgave retter også listerne i `db-rls.sql`/`db-verify.sql`, `tillaeg_koder.R` (genereres),
 `tests/sql/tillaeg-laase-inventar.tsv` og, når et trin kommer til, `tests/sql/fixtures/bogtekst.sql`. Prøverne er nye grupper i `tests/sql/test-tillaeg-kerne.sql` med hver en linje i `ci.yml`.
 
-**Kernen lægges i prod først og alene.** Dens blok og kontrolsummerne på den ændres derfor ikke. En funktion, begge blokke har, står to gange i `schema.sql`; den i sektionen
-`tillaeg-nye-personer` er sidst og gælder. Kernens enhed i `db-verify.sql` kender begge summer (`CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)')`). Kernen sammenlignes med `schema.sql`
-uden sektionen, og `tools/tillaeg-kerne-ddl/synk.py` stopper, når kernens udgave af en funktion er ændret, siden denne blok blev skrevet (`byggegrundlag-nye-personer.txt`).
+**Kernen blev lagt i prod først og alene (§136).** Dens blok og kontrolsummerne på den ændres derfor ikke. En funktion, begge blokke har, står to gange i `schema.sql`; den i sektionen
+`tillaeg-nye-personer` er sidst og gælder. Kernens enhed i `db-verify.sql` kender begge summer (`CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)')`). `schema.sql`
+uden sektionen skal have præcis prods funktioner, og `tools/tillaeg-kerne-ddl/synk.py` stopper, når prods udgave af en funktion er ændret, siden denne blok blev skrevet (`byggegrundlag-nye-personer.txt`).
 
 ## Opgaver
 
@@ -401,7 +401,7 @@ blive rød, når de to beviser byttes.
 ### 12. Hele vejen, opgradering og prod (mellem)
 
 **Bygger:** `test-tillaeg-ende-til-ende.sh` får en opdigtet slægt med to lister: liste 1 opretter en ægtefælle og to børn; liste 2 opdaterer dem og opretter et til.
-`test-tillaeg-kerne-upgrade.sh` kører blokken to gange oven på prods SQL. Prod-værktøjet er `tools/tillaeg-kerne-ddl/koer-blok.zsh`; en fortryd-fil lægger kernens gamle kroppe tilbage (også de ti
+`test-tillaeg-nye-personer-upgrade.sh` kører blokken to gange oven på prods SQL. Prod-værktøjet er `tools/tillaeg-kerne-ddl/koer-blok.zsh`; en fortryd-fil lægger kernens gamle kroppe tilbage (også de ti
 sletningsfunktioner fra opgave 9, hvoraf `person_slet_spaerring`, `person_purge_inventar`, `_version_delete_row` og `red_slet_person_helt` er ældre end kernen; siden 31/12 også
 `person_purge_historik`, `person_purge_kontrol`, `bogtekst_kontrol` og `bogtekst_preview_fra_plan`, mens `person_purge_vielser`, `person_purge_navnesoegning` og `person_purge_naevner` er nye og fjernes) og afviser, når et tillæg
 har oprettet en person. Derefter runbook, `status.md`, `teknisk-maalarkitektur.md`, og beslutningerne i `docs/decisions.md` mærkes som bygget.
@@ -417,7 +417,9 @@ som for kernen, med egen før-kontrol, efterkontrol og tilbagerulning; `synk.py`
 - Tilbagerulningen afviser ikke kun, når et tillæg **har** en ny person, men når et tillæg nogensinde har haft en, også hvis det er fortrudt, eller personen er slettet helt. Kernens funktioner kender
   ikke sporene. Den afviser også ved en åben import, og når en af de 51 funktioner er ændret senere. Tillæg med kun kendte hindrer den ikke; kernen kan fortryde dem bagefter.
 - Kernen kan ikke rulles tilbage, mens blokken ligger på (`TK_FORTRYD_DRIFT`).
-- `test-tillaeg-kerne-upgrade.sh` trin 3c og 3d prøver blokken og tilbagerulningen på prods SQL med kernen, og `tools/tillaeg-kerne-ddl/proev-lokalt-nye.sh` prøver kørescriptet fra ende til anden.
+- `test-tillaeg-nye-personer-upgrade.sh` prøver blokken og tilbagerulningen på prods SQL (31/12: §137; før det trin 3c og 3d i `test-tillaeg-kerne-upgrade.sh`), og `tools/tillaeg-kerne-ddl/proev-lokalt-nye.sh` prøver kørescriptet fra ende til anden.
+- **Slægtsnavnene (§137):** et nyt barn får straks det arvede navn, og de viste navne på kendte ændres ikke. `person_purge_navnesoegning` kender nu også barnets eget registrerede
+  slægtsnavn, når det afgøres, om forældrenes vielse kan blive (`vielse_barn` i `test-person-purge.sql`; `nye_udgivelse`, `nye_fortryd` og `nye_slet` i `test-tillaeg-kerne.sql`).
 - **Ikke prøvet:** en rigtig kopi af prod. Det gør generalprøven før udrulningen.
 
 ## Hvad rammer prod?
