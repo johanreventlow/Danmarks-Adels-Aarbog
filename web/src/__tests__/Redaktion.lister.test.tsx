@@ -353,3 +353,10 @@ test('et medlem får listen, men ikke »+ Opret person«', async () => {
   await aabn('/redaktion/person', 'Personer · 3');
   expect(screen.queryByRole('button', { name: '+ Opret person' })).toBeNull();
 });
+
+test('et medlem har ikke filteret »Forældre ikke afgjort«, og et link med det viser hele listen', async () => {
+  mocks.currentSession.mockResolvedValue(session('medlem'));
+  await aabn('/redaktion/person?filter=foraeldre-ikke-afgjort', 'Personer · 3');
+  expect(screen.queryByRole('button', { name: 'Forældre ikke afgjort' })).toBeNull();
+  expect(mocks.fetchForaeldreKonflikter).not.toHaveBeenCalled();
+});

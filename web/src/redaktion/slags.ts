@@ -18,6 +18,7 @@ export type Slags = {
   liste: null | { maerker: Valg[]; sorteringer: Valg[] };
 };
 
+export const FORAELDRE_MAERKE = 'foraeldre-ikke-afgjort';
 const EFTER_NAVN: Valg = { key: 'navn', label: 'A–Å' };
 const KUN_NAVN = { maerker: [], sorteringer: [EFTER_NAVN] };
 const GODSLISTE = { maerker: [{ key: 'uden-sted', label: 'Uden sted' }], sorteringer: [EFTER_NAVN] };
@@ -27,7 +28,7 @@ const FAELLES = { iMenu: true, bedstPaaComputer: true };
 // bevares, så dybe links som /redaktion/narrative/:id (fx fra SletHeltDialog) stadig virker.
 export const SLAGS: readonly Slags[] = [
   { ...FAELLES, key: 'person', ental: 'Person', flertal: 'Personer', ikon: '☗', plads: 'personer', liste: {
-    maerker: [{ key: 'foraeldre-ikke-afgjort', label: 'Forældre ikke afgjort' }, { key: 'ikke-publiceret', label: 'Ikke publiceret' },
+    maerker: [{ key: FORAELDRE_MAERKE, label: 'Forældre ikke afgjort' }, { key: 'ikke-publiceret', label: 'Ikke publiceret' },
       { key: 'levende', label: 'Levende' }, { key: 'privat', label: 'Privat' }],
     sorteringer: [EFTER_NAVN, { key: 'aar', label: 'Født' }] } },
   { ...FAELLES, key: 'family', ental: 'Familie', flertal: 'Familier', ikon: '⚭', plads: 'personer', liste: {

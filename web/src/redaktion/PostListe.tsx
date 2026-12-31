@@ -26,7 +26,7 @@ function Valgrad({ navn, bred, valgt, valg, onVaelg }: { navn: string; bred: boo
   );
 }
 
-export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, bred, onProevIgen, onAabn, onSoeg, onSkift, handling, overListen, foerRaekke, besked, rul = 0 }: {
+export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, bred, onProevIgen, onAabn, onSoeg, onSkift, handling, overListen, foerRaekke, besked, rul = 0, udenMaerke }: {
   slags: Slags;
   tilstand: 'henter' | 'fejl' | 'klar';
   /** Allerede søgt, filtreret og sorteret (data/redaktionLister.ts). */
@@ -47,6 +47,8 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
   foerRaekke?: (r: ListeRaekke, forrige: ListeRaekke | undefined) => ReactNode;
   besked?: ReactNode;
   rul?: number;
+  /** Et mærke, brugeren ikke kan filtrere på. */
+  udenMaerke?: string;
 }) {
   const boks = useRef<HTMLDivElement>(null);
   const klar = tilstand === 'klar';
@@ -62,7 +64,7 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
   const maerkeTekst = (r: ListeRaekke) => r.maerker.map((m) => navne.get(m) ?? m).join(' · ');
   const afgraenset = adresse.q.trim() !== '' || adresse.filter !== null || raekker.length !== ialt;
   const flertal = slags.flertal.toLowerCase();
-  const maerker = slags.liste?.maerker ?? [];
+  const maerker = (slags.liste?.maerker ?? []).filter((m) => m.key !== udenMaerke);
   const sorteringer = slags.liste?.sorteringer ?? [];
   const midt: CSSProperties = { padding: '22px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted };
   const raekke = (r: ListeRaekke) => (

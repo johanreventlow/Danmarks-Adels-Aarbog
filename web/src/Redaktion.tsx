@@ -96,7 +96,7 @@ import { husketListe, huskListe } from './redaktion/listeRaekkefoelge';
 import { PostListe } from './redaktion/PostListe';
 import { PostNavigation } from './redaktion/PostNavigation';
 import { useKolonner } from './redaktion/useKolonner';
-import { SLAGS, slagsFor, type ListeRaekke, type Slags } from './redaktion/slags';
+import { FORAELDRE_MAERKE, SLAGS, slagsFor, type ListeRaekke, type Slags } from './redaktion/slags';
 import { useListeAdresse } from './redaktion/useListeAdresse';
 import { TilfoejEmbede } from './redaktion/svar/EmbedeForm';
 import { aendrerSamletModel, fortrydelseAendrerSamletModel, useSamletModel } from './redaktion/useSamletModel';
@@ -461,7 +461,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // Personers OCR-kvalitetsark (Task 9b) — kun for entity==='person' && role==='redaktion'
   // (håndhæves ved render, ikke her). Grid-rækkerne caches for sessionen (kvGridFetchedRef),
   // celle-valgets historik hentes dovent pr. (person, felt) i en separat effekt nedenfor.
-  const { adresse, skift: skiftAdresse, saetSoeg: saetAdresseSoeg, soegNu } = useListeAdresse();
+  const { adresse: iAdressen, skift: skiftAdresse, saetSoeg: saetAdresseSoeg, soegNu } = useListeAdresse();
+  // Kun redaktionen henter, hvem der mangler afgjorte forældre, så filteret findes ikke for andre (#552).
+  const udenForaeldreFilter = session.role !== 'redaktion';
+  const adresse = useMemo(() => (udenForaeldreFilter && iAdressen.filter === FORAELDRE_MAERKE ? { ...iAdressen, filter: null } : iAdressen), [udenForaeldreFilter, iAdressen]);
   const query = adresse.q;
   const [personVisning, setPersonVisningState] = useState<PersonVisning>(laesGemtPersonVisning);
   const [kvRows, setKvRows] = useState<PersonKvalitetsarkRow[]>([]);
@@ -1538,7 +1541,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     return Object.fromEntries(Object.entries(linjeByPerson ?? {}).map(([id, l]) => [id, l.map((x) => navne.get(x) ?? x)]));
   }, [linjeList, linjeByPerson]);
   const { kolonner, fejl: kolonneFejl } = useKolonner(entity, kunListe && role === 'redaktion', skriveRevision + aendringsRevision);
-  const foraeldreFilter = entity === 'person' && adresse.filter === 'foraeldre-ikke-afgjort';
+  const foraeldreFilter = entity === 'person' && adresse.filter === FORAELDRE_MAERKE;
   const { mangler, proevIgen: hentManglerIgen } = useForaeldreMangler(entity === 'person' && role === 'redaktion' && (kunListe || foraeldreFilter), skriveRevision + aendringsRevision);
   // Et sted kan være rettet fra en anden side, så godslisterne hentes igen, næste gang de åbnes.
   useEffect(() => {
@@ -2594,7 +2597,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           : recCache[entity] ? 'klar' : listeFejl.includes(entity) || godsHentefejl.some((e) => e === entity) ? 'fejl' : 'henter';
     const opretKnap: React.CSSProperties = { marginTop: 8, border: 0, background: 'transparent', padding: 0, fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', display: 'block' };
     return (
-      <PostListe slags={slags} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe && !smalSkaerm}
+      <PostListe slags={slags} udenMaerke={udenForaeldreFilter ? FORAELDRE_MAERKE : undefined} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe && !smalSkaerm}
         onProevIgen={() => (entity === 'person' ? (persons.length ? hentManglerIgen() : hentPersonlisten()) : entity === 'family' ? genhentFamilier() : entity === 'slaegt' ? hentLinjer() : hentListe(entity))}
         rul={husket?.tilbage === skrivAdresse(adresse) ? husket.rul : 0}
         onAabn={(id, rul) => { huskListe({ entity, ids: viste.map((r) => r.id), tilbage: skrivAdresse({ ...adresse, recordId: null }), rul }); openRecord(entity, id, { liste: true }); }} onSoeg={saetSoeg} onSkift={skift}

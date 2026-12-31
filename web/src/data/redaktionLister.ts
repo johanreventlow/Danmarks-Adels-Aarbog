@@ -5,7 +5,7 @@ import { aarAf, familieTitel, vielsesDato, type FamilieArk } from './familieArk'
 import { supabase } from '../supabase';
 import { fetchEntityRecords, fetchVaabenEjere, type EntityRecord, type RedPerson, type SourceRow } from './redaktionRead';
 import type { RedAdresse } from '../redaktion/adresse';
-import type { ListeRaekke } from '../redaktion/slags';
+import { FORAELDRE_MAERKE, type ListeRaekke } from '../redaktion/slags';
 
 /** Slags, hvis liste hentes med hentRaekker. Personer og familier bygges af det, redaktionen allerede har hentet. */
 export const HENTES_SOM_LISTE: readonly string[] = ['estate', 'majorat', 'org', 'arms', 'source', 'narrative'];
@@ -17,7 +17,7 @@ export const bogPladser = (kilder: SourceRow[], numre: Record<string, BogNr[]> =
 
 export const personRaekker = (personer: readonly RedPerson[], bogPlads: (id: string) => string = () => '', foraeldreMangler?: ReadonlySet<string>): ListeRaekke[] => personer.map((p) => ({
   id: p.id, navn: p.navn, noegle: p.aar || '—', sted: bogPlads(p.id),
-  maerker: [...(foraeldreMangler?.has(p.id) ? ['foraeldre-ikke-afgjort'] : []), ...(p.staged ? ['ikke-publiceret'] : []), ...(p.levende ? ['levende'] : []), ...(p.privat ? ['privat'] : [])],
+  maerker: [...(foraeldreMangler?.has(p.id) ? [FORAELDRE_MAERKE] : []), ...(p.staged ? ['ikke-publiceret'] : []), ...(p.levende ? ['levende'] : []), ...(p.privat ? ['privat'] : [])],
   soegetekst: [p.navn], aar: (p.aar.match(/\d{3,4}/g) ?? []).map(Number),
 }));
 
