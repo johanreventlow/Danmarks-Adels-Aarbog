@@ -110,6 +110,14 @@ FORTRYD_FELTER = {"import": {"id", "import_key", "status", "source_id", "overgan
                   "fakta": {"person_id", "udfald"}, "vielser": {"noegle", "family_id"}}
 
 
+def _uden_svarsum(ark: object) -> object:
+    """Summen af svarfilen (faktatillaeg_ark.py) hører til arkets bytes og dermed til `ark_sha256`. Pakken bruger den ikke til andet."""
+    if not isinstance(ark, dict) or "afgoerelser_sha256" not in ark:
+        return ark
+    krav(_sum(ark["afgoerelser_sha256"]), "TILLAEG_ARK_UGYLDIGT", "afgoerelser_sha256 har en forkert form")
+    return {k: v for k, v in ark.items() if k != "afgoerelser_sha256"}
+
+
 def _uden_valgfrit(raekker: object, felt: str, proeve) -> object:
     """Rækkerne uden det valgfrie felt. Har det en forkert form, bliver det stående, så formprøven afviser rækken."""
     if not _liste(raekker, lambda r: isinstance(r, dict)):
@@ -139,6 +147,7 @@ def _entydig(raekker: list, felt: str, hvad: str) -> dict:
 def _laes_ark(ark: object, data: object, formaal: str) -> None:
     """En udgivelse skal have alle felter i den rigtige form. En fortrydelse tager det tilbage, basen selv har noteret, så den kræver kun det, den bruger; ellers
     kunne en senere rettelse i basen, som den intet har med at gøre, spærre for den."""
+    ark = _uden_svarsum(ark)
     fortryd = formaal == "fortryd"
     krav(isinstance(ark, dict) and ark.get("schema_version") == ARK_VERSION and (FORTRYD_ARK <= set(ark) if fortryd else set(ark) - {"profiler"} == ARK_NOEGLER),
          "TILLAEG_ARK_UGYLDIGT", "arkets felter er forkerte")

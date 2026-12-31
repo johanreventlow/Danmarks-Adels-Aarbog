@@ -62,6 +62,9 @@ class Sag:
         self.svar = fb.SVAR_I_ORDEN
         self.ret_forslag = lambda d: None
         self.ret_binding = lambda b: None
+        #: None: ingen afgoerelser.json. Ellers ({titelsvar}, {datosvar}).
+        self.afgoerelser = None
+        self.ret_afgoerelser = lambda a: None
 
     def raekke(self, noegle):
         (r,) = [r for r in self.plan["raekker"] if r["noegle"] == noegle]
@@ -114,6 +117,12 @@ class Sag:
         self.ret_binding(binding)
         laeg_fil(m, "binding-L2.json", binding)
         laeg_fil(m, "forslag.json", self.forslag())
+        if self.afgoerelser is not None:
+            titler, datoer = copy.deepcopy(self.afgoerelser)
+            a = {"format": "faktatillaeg-afgoerelser-v1", "ark_sha256": ark_sha, "godkendt_plan_sha256": plan_sha, "besluttet_af": "den opdigtede prøvedommer",
+                 "grund": "opdigtet grund", "titler": titler, "datoer": datoer}
+            self.ret_afgoerelser(a)
+            laeg_fil(m, "afgoerelser.json", a)
         return ["--godkendt", str(g), "--mappe", str(m)]
 
 
@@ -418,6 +427,10 @@ def test_samme_ord_hos_to_personer_eller_i_to_slags_er_ingen_dublet(sag, tmp_pat
     ("Nævnes 1401-1417", False),
     ("Nævnes 1401, 1417 og 1433", True),                   # læseren tager ikke alle tre år
     ("Nævnes da", True),                                   # ingen dato at læse
+    ("Nævnes 1401, 3.-5. april", True),                    # den første dag i et spænd forstås ikke
+    ("Nævnes 1401, 4. Aprilis", True),                     # en måned, reglen ikke kender
+    ("Nævnes 1401, 4/11", True),
+    ("Nævnes 1401-17", True),                              # et forkortet årstal
 ])
 def test_en_dato_der_ikke_daekker_hele_teksten_bliver_et_kort(sag, tmp_path, capsys, tekst, kort):
     sag.u["forslag"][5]["tekst"] = tekst
@@ -445,6 +458,204 @@ def test_et_gammelt_ark_bliver_ikke_liggende_naar_programmet_stopper(sag, tmp_pa
     sag.u["fakta"] = []
     stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_KORT")
     assert (tmp_path / "mappe" / "ark.json").read_text(encoding="utf-8") == fb.IKKE_FAERDIG
+
+
+# ---------------------------------------------------------------- svarene på kortene
+
+
+DATOTEKST = "Nævnes 1401, set 7. april og s.å. [12. okt.]"
+
+
+def titelsvar(**ret) -> dict:
+    return {"noegle": N[0], "person_id": 1, "ny": "zimbelridder", "vist_nu": None, "svar": "vis", **ret}
+
+
+def datosvar(ret=None, **svar) -> dict:
+    return {"noegle": N[5], "person_id": 3, "slags": "floruit", "tekst": DATOTEKST,
+            "svar": {"date_min": "1401-04-07", "date_max": "1401-10-12", "date_qualifier": None, "date_certainty": None, **svar}, **(ret or {})}
+
+
+def to_kort(sag) -> Sag:
+    """Et titelkort (N[0]) og et datokort (N[5])."""
+    sag.u["fakta"] = []
+    sag.u["forslag"][5]["tekst"] = DATOTEKST
+    return sag
+
+
+def test_besvarede_kort_giver_et_ark_med_ja_kun_paa_titlen_og_de_svarede_graenser(sag, tmp_path, capsys):
+    to_kort(sag).afgoerelser = ([titelsvar()], [datosvar()])
+    exitkode, rapport, fejl = koer(sag, tmp_path, capsys)
+    assert (exitkode, fejl) == (0, "")
+    assert rapport["kort"] == {} and rapport["besvaret"] == {"titel": 1, "dato": 1} and rapport["besluttet_af"] == "den opdigtede prøvedommer"
+    assert rapport["datoer"] == {"datolaesning-sammenhaeng-v1": 2, "datolaesning-v1": 2} and rapport["i_alt"] == 7
+    a = arket(tmp_path)
+    assert {x["noegle"]: x["maa_aendre_visning"] for x in a["fakta"]} == {n: n == N[0] for n in N[:6]}
+    assert a["fakta"][5]["dato"] == datosvar()["svar"]
+    fil = (tmp_path / "mappe" / "afgoerelser.json").read_bytes()
+    assert a["afgoerelser_sha256"] == hashlib.sha256(fil).hexdigest()
+    manifester, pakke = tp.byg((tmp_path / "mappe" / "ark.json").read_bytes(), sag.forslag())
+    assert pakke["ark_sha256"] == hashlib.sha256((tmp_path / "mappe" / "ark.json").read_bytes()).hexdigest()
+    assert "afgoerelser_sha256" not in manifester[0]["operations"][0]   # kernen ser kun arkets sum
+    foer = (tmp_path / "mappe" / "ark.json").read_bytes()
+    assert koer(sag, tmp_path, capsys)[0] == 0 and (tmp_path / "mappe" / "ark.json").read_bytes() == foer
+
+
+def test_uden_afgoerelser_har_arket_ingen_sum_for_dem(sag, tmp_path, capsys):
+    assert koer(sag, tmp_path, capsys)[0] == 0
+    assert "afgoerelser_sha256" not in arket(tmp_path)
+
+
+def test_pakken_afviser_en_sum_der_ikke_er_en_sum(sag, tmp_path, capsys):
+    assert koer(sag, tmp_path, capsys)[0] == 0
+    ark = arket(tmp_path) | {"afgoerelser_sha256": "nej"}
+    with pytest.raises(Exception, match="TILLAEG_ARK_UGYLDIGT"):
+        tp.byg(json.dumps(ark).encode(), sag.forslag())
+
+
+def test_svarene_virker_ogsaa_uden_en_kopi(sag, tmp_path, capsys):
+    to_kort(sag).afgoerelser = ([titelsvar()], [datosvar()])
+    exitkode, rapport, fejl = koer(sag, tmp_path, capsys, "--uden-kopi")
+    assert (exitkode, fejl, rapport["kort"], rapport["besvaret"]) == (0, "", {}, {"titel": 1, "dato": 1})
+    assert not (tmp_path / "mappe" / "ark.json").exists()
+
+
+@pytest.mark.parametrize("svar", [([titelsvar()], []), ([], [datosvar()])])
+def test_et_kort_uden_svar_stopper(sag, tmp_path, capsys, svar):
+    to_kort(sag).afgoerelser = svar
+    rapport = stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_KORT_UBESVARET:1")
+    assert sum(rapport["besvaret"].values()) == 1 and [k["noegle"] for k in kortene(tmp_path)] == [N[5] if svar[0] else N[0]]
+
+
+@pytest.mark.parametrize("ret, kode", [
+    (lambda a: a.update(format="andet"), "FAKTATILLAEG_ARK_AFGOERELSE_FORM"),
+    (lambda a: a.update(besluttet_af=" "), "FAKTATILLAEG_ARK_AFGOERELSE_FORM"),
+    (lambda a: a.update(grund=None), "FAKTATILLAEG_ARK_AFGOERELSE_FORM"),
+    (lambda a: a.update(titler={}), "FAKTATILLAEG_ARK_AFGOERELSE_FORM"),
+    (lambda a: a.update(datoer=["ja"]), "FAKTATILLAEG_ARK_AFGOERELSE_FORM"),
+    (lambda a: a.update(ekstra=1), "FAKTATILLAEG_ARK_AFGOERELSE_FELT"),
+    (lambda a: a.pop("grund"), "FAKTATILLAEG_ARK_AFGOERELSE_FELT"),
+    (lambda a: a["titler"][0].update(ekstra=1), "FAKTATILLAEG_ARK_AFGOERELSE_FELT"),
+    (lambda a: a["titler"][0].pop("vist_nu"), "FAKTATILLAEG_ARK_AFGOERELSE_FELT"),
+    (lambda a: a["datoer"][0].pop("tekst"), "FAKTATILLAEG_ARK_AFGOERELSE_FELT"),
+    (lambda a: a.update(ark_sha256="0" * 64), "FAKTATILLAEG_ARK_AFGOERELSE_SUM"),
+    (lambda a: a.update(godkendt_plan_sha256="0" * 64), "FAKTATILLAEG_ARK_AFGOERELSE_SUM"),
+    (lambda a: a["titler"].append(dict(a["titler"][0])), "FAKTATILLAEG_ARK_AFGOERELSE_DOBBELT:1"),
+    (lambda a: a["datoer"][0].update(noegle=N[0]), "FAKTATILLAEG_ARK_AFGOERELSE_DOBBELT:1"),
+    (lambda a: a["titler"][0].update(noegle=N[1]), "FAKTATILLAEG_ARK_AFGOERELSE_UDEN_KORT:1"),
+    (lambda a: a["titler"][0].update(person_id=2), "FAKTATILLAEG_ARK_AFGOERELSE_ANDET_KORT:1"),
+    (lambda a: a["titler"][0].update(person_id=True), "FAKTATILLAEG_ARK_AFGOERELSE_ANDET_KORT:1"),
+    (lambda a: a["titler"][0].update(ny="Zimbelridder"), "FAKTATILLAEG_ARK_AFGOERELSE_ANDET_KORT:1"),
+    (lambda a: a["titler"][0].update(vist_nu="baron"), "FAKTATILLAEG_ARK_AFGOERELSE_ANDET_KORT:1"),
+    (lambda a: a["datoer"][0].update(tekst=DATOTEKST + " "), "FAKTATILLAEG_ARK_AFGOERELSE_ANDET_KORT:1"),
+    (lambda a: a["datoer"][0].update(slags="dåb"), "FAKTATILLAEG_ARK_AFGOERELSE_ANDET_KORT:1"),
+    (lambda a: a["titler"][0].update(svar="ja"), "FAKTATILLAEG_ARK_AFGOERELSE_SVAR:1"),
+    (lambda a: a["titler"][0].update(svar=True), "FAKTATILLAEG_ARK_AFGOERELSE_SVAR:1"),
+])
+def test_en_forkert_svarfil_stopper(sag, tmp_path, capsys, ret, kode):
+    to_kort(sag).afgoerelser = ([titelsvar()], [datosvar()])
+    sag.ret_afgoerelser = ret
+    stopper(sag, tmp_path, capsys, kode)
+
+
+def test_en_svarfil_der_ikke_er_json_stopper_uden_at_vise_den(sag, tmp_path, capsys):
+    arg = sag.laeg(tmp_path)
+    (tmp_path / "mappe" / "afgoerelser.json").write_text("Kvasten {", encoding="utf-8")
+    assert fa.main(arg) == 2 and capsys.readouterr().err.strip() == "FAKTATILLAEG_ARK_AFGOERELSE_FORM"
+
+
+@pytest.mark.parametrize("svar", [
+    {"date_min": "1401-10-12", "date_max": "1401-04-07"}, {"date_min": None, "date_max": None}, {"date_min": "1401-02-30"}, {"date_min": "7. april 1401"},
+    {"date_qualifier": "omkring"}, {"date_qualifier": "between", "date_min": None}, {"date_certainty": "sikker"}, {"date_regel": "datolaesning-v1"},
+])
+def test_et_ugyldigt_datosvar_stopper(sag, tmp_path, capsys, svar):
+    to_kort(sag).afgoerelser = ([titelsvar()], [datosvar(**svar)])
+    stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_AFGOERELSE_DATO")
+
+
+@pytest.mark.parametrize("tekst, svar", [
+    (DATOTEKST, {"date_max": "1401-10-11"}),                       # »og s.å. [12. okt.]« ligger uden for
+    (DATOTEKST, {"date_min": "1401-04-08"}),
+    (DATOTEKST, {"date_min": "1402-04-07", "date_max": "1402-10-12"}),
+    ("Nævnes 1401, 7. april, siden 9. s.m.", {}),                   # en dag, reglen ikke kan forstå
+    ("Nævnes 1401, 7. april og 4/11", {}),
+])
+def test_et_datosvar_der_ikke_daekker_teksten_stopper(sag, tmp_path, capsys, tekst, svar):
+    to_kort(sag).u["forslag"][5]["tekst"] = tekst
+    sag.afgoerelser = ([titelsvar()], [datosvar({"tekst": tekst}, **svar)])
+    stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER")
+
+
+def test_en_vielses_datokort_kan_ikke_besvares_her(sag, tmp_path, capsys):
+    sag.raekke(N[6])["dele"] = {"dato": [0, len(VIELSE_TEKST)]}
+    sag.afgoerelser = ([], [datosvar({"noegle": N[6], "slags": "vielse", "tekst": VIELSE_TEKST}, date_min="1625-05-04", date_max="1625-05-04")])
+    stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_AFGOERELSE_VIELSE")
+
+
+def test_en_dublet_kan_ikke_besvares(sag, tmp_path, capsys):
+    sag.u["forslag"][0]["tekst"] = "Baron"
+    sag.afgoerelser = ([], [])
+    stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_KORT_UBESVARET:1")
+    sag.afgoerelser = ([titelsvar(ny="Baron", vist_nu="baron")], [])
+    stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_AFGOERELSE_UDEN_KORT:1")
+
+
+def efter_den_foerste() -> int:
+    """En nøgle, manifestet skriver efter N[0]."""
+    return next(i for i in range(8, 19) if noegle_orden([N[0], N[i]])[0] == N[0])
+
+
+def test_to_titler_der_hver_aendrer_det_viste_skal_have_hver_sit_svar(sag, tmp_path, capsys):
+    nr = efter_den_foerste()
+    sag.u["fakta"] = []
+    sag.nyt_forslag(nr, "person.title", "baron", 1)
+    anden = {"noegle": N[nr], "person_id": 1, "ny": "baron", "vist_nu": "zimbelridder", "svar": "vis"}
+    sag.afgoerelser = ([titelsvar()], [])
+    stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_KORT_UBESVARET:1")
+    sag.afgoerelser = ([titelsvar(), anden], [])
+    assert koer(sag, tmp_path, capsys)[0] == 0
+    assert {x["noegle"] for x in arket(tmp_path)["fakta"] if x["maa_aendre_visning"]} == {N[0], N[nr]}
+
+
+def test_en_titel_uden_kort_faar_intet_ja_og_kan_ikke_besvares(sag, tmp_path, capsys):
+    nr = efter_den_foerste()
+    sag.u["fakta"] = []
+    sag.nyt_forslag(nr, "person.title", "zimbelmarkis", 1)
+    sag.afgoerelser = ([titelsvar()], [])
+    assert koer(sag, tmp_path, capsys)[0] == 0
+    assert [x["noegle"] for x in arket(tmp_path)["fakta"] if x["maa_aendre_visning"]] == [N[0]]
+    sag.afgoerelser = ([titelsvar(), {"noegle": N[nr], "person_id": 1, "ny": "zimbelmarkis", "vist_nu": "zimbelridder", "svar": "vis"}], [])
+    stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_AFGOERELSE_UDEN_KORT:1")
+
+
+def anden_persona(d: dict, noegle: str, i: int) -> None:
+    """Forslaget får personens anden persona."""
+    d["personaer"].append({"persona_key": f"p-{i}b", "persona_id": persona_id(10 + i), "person_id": i})
+    next(x for x in d["forslag"] if x["noegle"] == noegle).update(persona_key=f"p-{i}b", persona_id=persona_id(10 + i))
+
+
+def test_en_godkendt_titels_egen_persona_staar_paa_personlisten(sag, tmp_path, capsys):
+    """Serveren slår ja'et op på forslagets persona. Vielsens binding nævner person 4 ved en anden og må vige."""
+    sag.nyt_forslag(8, "person.title", "zimbelmarkis", 4)
+    sag.afgoerelser = ([{"noegle": N[8], "person_id": 4, "ny": "zimbelmarkis", "vist_nu": None, "svar": "vis"}], [])
+
+    def ret(d):
+        d["personaer"].append({"persona_key": "p-4b", "persona_id": persona_id(14), "person_id": 4})
+        parter = [{"persona_id": persona_id(3), "persona_key": "p-3", "person_id": 3}, {"persona_id": persona_id(14), "persona_key": "p-4b", "person_id": 4}]
+        d["bindinger"].append({"promotion_id": N[19], "family_id": 30, "parter": parter})
+
+    sag.ret_forslag = ret
+    assert koer(sag, tmp_path, capsys)[0] == 0
+    a = arket(tmp_path)
+    assert {"persona_key": "p-4", "person_id": 4} in a["personer"] and a["vielser"][0]["bevis"]["art"] == "persona"
+
+
+def test_to_godkendte_titler_fra_hver_sin_persona_stopper(sag, tmp_path, capsys):
+    nr = efter_den_foerste()
+    sag.u["fakta"] = []
+    sag.nyt_forslag(nr, "person.title", "baron", 1)
+    sag.afgoerelser = ([titelsvar(), {"noegle": N[nr], "person_id": 1, "ny": "baron", "vist_nu": "zimbelridder", "svar": "vis"}], [])
+    sag.ret_forslag = lambda d: anden_persona(d, N[nr], 1)
+    stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_TITEL_PERSONA")
 
 
 # ---------------------------------------------------------------- uden en kopi

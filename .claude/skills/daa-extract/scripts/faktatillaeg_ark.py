@@ -7,7 +7,11 @@
 
 Programmet skriver ark.json (tillaeg-ark-v1) i --mappe: én linje pr. række, planen siger skrives, og en grund til resten. Det vælger aldrig selv. Det, et
 menneske skal tage stilling til, bliver til kort.json og et stop: en titel, der bliver den viste, en værdi, personen har i forvejen, og en dato, der ikke
-dækker bogens ord. --uden-kopi tæller og finder kort af det godkendte udtræk alene; tallene er et skøn, indtil de er regnet på en kopi.
+dækker bogens ord.
+
+Titel- og datokort besvares i afgoerelser.json i --mappe: {format: faktatillaeg-afgoerelser-v1, ark_sha256 (det godkendte ark.html), godkendt_plan_sha256,
+besluttet_af, grund, titler: [{noegle, person_id, ny, vist_nu, svar: "vis"}], datoer: [{noegle, person_id, slags, tekst, svar: {date_min, date_max,
+date_qualifier, date_certainty}}]}. Et svar gælder kun sit eget kort, gentaget ord for ord. Dubletter og vielsers datoer kan ikke besvares her. --uden-kopi tæller og finder kort af det godkendte udtræk alene; tallene er et skøn, indtil de er regnet på en kopi.
 
 Skærmen viser kun koder og antal. Filerne rummer bogens ord og skrives med 0600 uden for git.
 """
@@ -46,7 +50,12 @@ MAANEDER = {"jan": 1, "januar": 1, "feb": 2, "febr": 2, "februar": 2, "mar": 3, 
             "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9, "okt": 10, "oktober": 10, "nov": 11, "november": 11, "dec": 12, "december": 12}
 DAG_MAANED = re.compile(r"(?<!\d)(\d{1,2})\.\s*(" + "|".join(sorted(MAANEDER, key=len, reverse=True)) + r")\b", re.I)
 AARSTAL = re.compile(r"(?<!\d)(1\d{3}|20\d{2})(?!\d)")
-SAMME_MAANED = re.compile(r"(?<!\d)\d{1,2}\.\s*s\.\s*m\.", re.I)
+KORT_TAL = re.compile(r"(?<!\d)\d{1,2}(?!\d)")
+
+AFGOERELSER, AFGOERELSE_FORMAT = "afgoerelser.json", "faktatillaeg-afgoerelser-v1"
+AFGOERELSE_FELTER = {"format", "ark_sha256", "godkendt_plan_sha256", "besluttet_af", "grund", "titler", "datoer"}
+#: {liste i svarfilen: (kortets art, kortets indhold, som svaret gentager)}
+SVARLISTER = {"titler": ("titel", {"noegle", "person_id", "ny", "vist_nu"}), "datoer": ("dato", {"noegle", "person_id", "slags", "tekst"})}
 
 
 def krav(ok: bool, kode: str) -> None:
@@ -92,10 +101,11 @@ def _om_en_anden(svar: object) -> bool:
 
 
 def _daekker(tekst: str, d: dict) -> bool:
-    """Ligger hvert årstal og hver dag i teksten inden for grænserne? Læseren tager fx kun den første af to dage."""
+    """Ligger hvert årstal og hver dag i teksten inden for grænserne? Læseren tager fx kun den første af to dage. Et kort tal uden for en forstået dag (»s.m.«,
+    »3.-5. maj«, »4/11«, »1401-17«) kan være en dag eller et år, ingen har prøvet, og så dækker de ikke."""
     fra, til = d["date_min"], d["date_max"]
     aar = [(m.start(), int(m[0])) for m in AARSTAL.finditer(tekst)]
-    if SAMME_MAANED.search(tekst) or any(fra and a < int(fra[:4]) or til and a > int(til[:4]) for _, a in aar):
+    if KORT_TAL.search(DAG_MAANED.sub(" ", tekst)) or any(fra and a < int(fra[:4]) or til and a > int(til[:4]) for _, a in aar):
         return False
     for m in DAG_MAANED.finditer(tekst):
         if not aar:
@@ -207,9 +217,61 @@ def oplysning(r: dict, x: dict, udtraek: dict, regler: "dict | None") -> "tuple[
     return o, False
 
 
-def vielsesbeviser(vielser: list, forslag: dict, data: dict) -> "tuple[dict, dict]":
-    """({nøgle: bevis}, {person: persona}) for de parter, bevisets form kræver på personlisten. Grundlagets binding går forud for en persona alene."""
-    beviser, personer = {}, {}
+def laes_afgoerelser(mappe: Path, ark_sha: str, plan_sha: str) -> "tuple[dict | None, str | None]":
+    """(svarfilen, dens sum) eller (None, None), når der ikke er nogen."""
+    if not check_private_path(mappe / AFGOERELSER, mappe).exists():
+        return None, None
+    form, felt = "FAKTATILLAEG_ARK_AFGOERELSE_FORM", "FAKTATILLAEG_ARK_AFGOERELSE_FELT"
+    raa = fb._laes(mappe, AFGOERELSER)
+    a = faktatillaeg._json(raa, form)
+    krav(isinstance(a, dict), form)
+    krav(set(a) == AFGOERELSE_FELTER, felt)
+    krav(a["format"] == AFGOERELSE_FORMAT and all(isinstance(a[k], str) and a[k].strip() for k in ("besluttet_af", "grund"))
+         and all(isinstance(a[k], list) and all(isinstance(s, dict) for s in a[k]) for k in SVARLISTER), form)
+    krav((a["ark_sha256"], a["godkendt_plan_sha256"]) == (ark_sha, plan_sha), "FAKTATILLAEG_ARK_AFGOERELSE_SUM")
+    svar = [(felter, s) for liste, (_, felter) in SVARLISTER.items() for s in a[liste]]
+    krav(all(set(s) == felter | {"svar"} for felter, s in svar), felt)
+    krav(all(isinstance(s["noegle"], str) for _, s in svar), form)
+    dobbelt = len(svar) - len({s["noegle"] for _, s in svar})
+    krav(not dobbelt, f"FAKTATILLAEG_ARK_AFGOERELSE_DOBBELT:{dobbelt}")
+    return a, fb._sha(raa)
+
+
+def _ordret(raekke: dict, uden: str) -> str:
+    return json.dumps({k: v for k, v in raekke.items() if k != uden}, sort_keys=True)
+
+
+def _svaret_dato(kort: dict, dato: object) -> None:
+    """Et svar på et datokort: gyldigt efter pakkens egen regel, og det dækker hele teksten."""
+    kode = "FAKTATILLAEG_ARK_AFGOERELSE_DATO"
+    krav(kort["slags"] != "vielse", "FAKTATILLAEG_ARK_AFGOERELSE_VIELSE")
+    krav(isinstance(dato, dict) and set(dato) == tillaeg_pakke.DATO_NOEGLER, kode)
+    try:
+        tillaeg_pakke._tekstdato(kort["noegle"], kort["tekst"], dato, kort["slags"])
+    except Exception as fejl:
+        raise PlanFejl(kode) from fejl
+    krav(_daekker(kort["tekst"], dato), "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER")
+
+
+def brug_svar(kort: list, afgoerelser: dict) -> dict:
+    """{(art, nøgle): svaret} for de kort, svarfilen besvarer. Et svar gælder kun, når det gentager kortet, som det regnes nu, ord for ord."""
+    pr_kort = {(k["kort"], k["noegle"]): k for k in kort}
+    par = [(pr_kort.get((art, s["noegle"])), s) for liste, (art, _) in SVARLISTER.items() for s in afgoerelser[liste]]
+    uden = sum(k is None for k, _ in par)
+    krav(not uden, f"FAKTATILLAEG_ARK_AFGOERELSE_UDEN_KORT:{uden}")
+    andet = sum(_ordret(k, "kort") != _ordret(s, "svar") for k, s in par)
+    krav(not andet, f"FAKTATILLAEG_ARK_AFGOERELSE_ANDET_KORT:{andet}")
+    forkerte = sum(k["kort"] == "titel" and s["svar"] != "vis" for k, s in par)
+    krav(not forkerte, f"FAKTATILLAEG_ARK_AFGOERELSE_SVAR:{forkerte}")
+    for k, s in par:
+        if k["kort"] == "dato":
+            _svaret_dato(k, s["svar"])
+    return {(k["kort"], k["noegle"]): s["svar"] for k, s in par}
+
+
+def vielsesbeviser(vielser: list, forslag: dict, data: dict, personer: dict) -> dict:
+    """{nøgle: bevis}. De parter, bevisets form kræver på personlisten, føjes til `personer`. Grundlagets binding går forud for en persona alene."""
+    beviser = {}
     for o in vielser:
         egen, anden = o["person_id"], o["anden"]
         bindinger = [(b["promotion_id"], p) for b in sorted(data["bindinger"], key=lambda b: b["promotion_id"])
@@ -223,13 +285,19 @@ def vielsesbeviser(vielser: list, forslag: dict, data: dict) -> "tuple[dict, dic
                         if p["person_id"] == anden and p["persona_id"] != forslag[o["noegle"]]["persona_id"]), None)
         krav(persona is not None, "FAKTATILLAEG_ARK_BEVIS")
         beviser[o["noegle"]] = {"art": "persona", "persona_id": persona["persona_id"]}
-    return beviser, personer
+    return beviser
 
 
-def byg_ark(oplysninger: list, dispositioner: list, binding: dict, data: dict, ark_sha: str) -> dict:
+def byg_ark(oplysninger: list, dispositioner: list, binding: dict, data: dict, ark_sha: str, afgoerelser_sha: "str | None") -> dict:
     forslag = {f["noegle"]: f for f in data["forslag"]}
     vielser = [o for o in oplysninger if o["slags"] == "vielse"]
-    beviser, personer = vielsesbeviser(vielser, forslag, data)
+    personer = {}
+    # Serveren slår ja'et til en titel op på forslagets egen persona, så den går forud for vielsernes bindinger.
+    for o in oplysninger:
+        if o.get("ja"):
+            noegle = forslag[o["noegle"]]["persona_key"]
+            krav(personer.setdefault(o["person_id"], noegle) == noegle, "FAKTATILLAEG_ARK_TITEL_PERSONA")
+    beviser = vielsesbeviser(vielser, forslag, data, personer)
     for o in oplysninger:
         personer.setdefault(o["person_id"], forslag[o["noegle"]]["persona_key"])
     imp = data["import"]
@@ -237,9 +305,9 @@ def byg_ark(oplysninger: list, dispositioner: list, binding: dict, data: dict, a
             "tilstand": binding["tilstand"], "afgoerelse_sha256": ark_sha,
             "vielser_i_kilden": sum(f["praedikat"] == "event.marriage" for f in forslag.values()) if "event.marriage" in imp["praedikater"] else None,
             "personer": sorted(({"persona_key": k, "person_id": p} for p, k in personer.items()), key=lambda p: p["persona_key"]),
-            "dispositioner": dispositioner,
-            # Aldrig et ja: en titel, der ville ændre visningen, er et kort og stopper, før arket skrives.
-            "fakta": [{"noegle": o["noegle"], "person_id": o["person_id"], "udfald": o["udfald"], "fact_id": o["fact_id"], "maa_aendre_visning": False, "dato": o["dato"],
+            "dispositioner": dispositioner, **({} if afgoerelser_sha is None else {"afgoerelser_sha256": afgoerelser_sha}),
+            # Ja kun fra et bundet svar på titlens eget kort; uden svaret stopper kortet, før arket skrives.
+            "fakta": [{"noegle": o["noegle"], "person_id": o["person_id"], "udfald": o["udfald"], "fact_id": o["fact_id"], "maa_aendre_visning": o["ja"], "dato": o["dato"],
                        **({} if o["sted_id"] is None else {"sted_id": o["sted_id"]})} for o in oplysninger if o["slags"] != "vielse"],
             "vielser": [{"noegle": o["noegle"], "family_id": o["family_id"], "sted_id": o["sted_id"], "bevis": beviser[o["noegle"]], "dato": o["dato"]} for o in vielser]}
 
@@ -298,21 +366,28 @@ def koer(godkendt: Path, mappe: Path, uden_kopi: bool) -> "tuple[dict, list]":
     krav(len(oplysninger) + len(grunde) + uden_grund == len(importens), "FAKTATILLAEG_ARK_ANTAL")
 
     nye = [o for o in oplysninger if o["slags"] != "vielse"]
-    titler = titelkort(nye, udtraek)
-    kort = [*titler, *dubletkort(nye), *datokort]
+    alle = [*titelkort(nye, udtraek), *dubletkort(nye), *datokort]
+    afgoerelser, afgoerelser_sha = laes_afgoerelser(mappe, ark_sha, plan_sha)
+    svar = {} if afgoerelser is None else brug_svar(alle, afgoerelser)
+    for o in nye:
+        o["ja"], o["dato"] = ("titel", o["noegle"]) in svar, svar.get(("dato", o["noegle"]), o["dato"])
+    kort = [k for k in alle if (k["kort"], k["noegle"]) not in svar]
+    titler = [k for k in kort if k["kort"] == "titel"]
     antal_kort = Counter(k["kort"] for k in kort)
     if titler:
         antal_kort["titel_personer"] = len({k["person_id"] for k in titler})
-    dateret = {o["noegle"] for o in oplysninger if o["dato"] is not None} - {k["noegle"] for k in datokort}
+    dateret = {o["noegle"] for o in oplysninger if o["dato"] is not None} - {k["noegle"] for k in kort if k["kort"] == "dato"}
     rapport = {"uden_kopi": uden_kopi, "antal": Counter(o["slags"] for o in oplysninger), "i_alt": len(oplysninger),
                "dispositioner": Counter(grunde.values()), "uden_grund": uden_grund, "steder": sum(o["sted_id"] is not None for o in oplysninger),
                "datoer": Counter(_regel_navn(o) for o in oplysninger if o["noegle"] in dateret), "kort": antal_kort}
+    if afgoerelser is not None:
+        rapport |= {"besvaret": Counter(art for art, _ in svar), "besluttet_af": afgoerelser["besluttet_af"]}
     if kort:
         write_private_replace(ud_kort, json.dumps(kort, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     elif data is not None:
         dispositioner = sorted(({"noegle": f"{f['noegle']}#{f['value_sha256']}", "praedikat": f["praedikat"], "grund": grunde[f["noegle"]]}
                                 for f in data["forslag"] if f["noegle"] in grunde), key=lambda d: d["noegle"])
-        tekst = json.dumps(byg_ark(oplysninger, dispositioner, binding, data, ark_sha), ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+        tekst = json.dumps(byg_ark(oplysninger, dispositioner, binding, data, ark_sha, afgoerelser_sha), ensure_ascii=False, indent=1, sort_keys=True) + "\n"
         tillaeg_pakke.byg(tekst.encode(), data)   # pakkens egne stopregler, før arket ligger der
         write_private_replace(ud_ark, tekst)
     return rapport, kort
@@ -335,7 +410,7 @@ def main(argv: "list[str] | None" = None) -> int:
         return 2
     print(json.dumps(rapport, ensure_ascii=False, indent=1, sort_keys=True))
     if kort:
-        print("FAKTATILLAEG_ARK_KORT", file=sys.stderr)
+        print(f"FAKTATILLAEG_ARK_KORT_UBESVARET:{len(kort)}" if "besluttet_af" in rapport else "FAKTATILLAEG_ARK_KORT", file=sys.stderr)
         return 2
     return 0
 
