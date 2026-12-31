@@ -79,6 +79,8 @@ describe('henter, tom og fejl', () => {
     mocks.fetchEntityRecords.mockReturnValueOnce(new Promise((_, r) => { afvis = r; }));
     await aabn('/redaktion/org', 'Organisationer');
     expect(screen.getByText('Henter…')).toBeTruthy();
+    // Afvises svaret, før siden har bedt om listen, er der endnu ingen til at tage imod fejlen.
+    await waitFor(() => expect(mocks.fetchEntityRecords).toHaveBeenCalled());
     await act(async () => { afvis(new Error('opdigtet')); });
     expect(await screen.findByText(/Kunne ikke hentes\./)).toBeTruthy();
     expect(screen.queryByText(/Ingen organisationer/)).toBeNull();
