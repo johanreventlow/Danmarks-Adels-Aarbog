@@ -34,3 +34,20 @@ INSERT INTO public.lineage(id,kode,navn,slaegtsnavn) VALUES (-98241,'ee','Opdigt
 INSERT INTO public.person_lineage_membership(person_id,lineage_id,role) VALUES (-98211,-98241,'member');
 -- Stamtavlens poster om dem, som listen er genkendt på: postens hovedperson er koblet til personen. Emils er koblet til hans dublet.
 SELECT pg_temp.tf_post(98301,-98201),pg_temp.tf_post(98302,-98206),pg_temp.tf_post(98303,-98207),pg_temp.tf_post(98305,-98208),pg_temp.tf_post(98306,-98211),pg_temp.tf_post(98307,-98212) \g /dev/null
+-- To lister efter hinanden med nye personer (tillaeg_to_lister.py). Aksel Fabelsten er kendt og gift med Birte; listerne føjer en ny hustru og børn til.
+-- Gorm Tornbak er kendt i en anden slægt; hans liste nævner samme Dagny, som Fabelstens liste opretter.
+INSERT INTO public.slaegt(id,navn,sorteringsnavn,slug) VALUES (-98421,'Fabelsten','Fabelsten','fabelsten');
+INSERT INTO public.lineage(id,kode,navn,slaegtsnavn) VALUES (-98422,'fa','Opdigtet linje to','Fabelsten');
+SET session_replication_role=replica;
+UPDATE public.lineage SET slaegt_id=-98421 WHERE id=-98422;
+INSERT INTO public.person(id,levende,privat,staged,koen) VALUES (-98401,true,false,false,'mand'),(-98402,true,false,false,'kvinde'),(-98403,true,false,false,'mand');
+INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind) VALUES (-98401,-98421,'agnatic');
+INSERT INTO public.person_lineage_membership(person_id,lineage_id,role) VALUES (-98401,-98422,'member');
+SET session_replication_role=origin;
+INSERT INTO public.family(id,type) VALUES (-98411,'vielse');
+INSERT INTO public.family_member(family_id,person_id,rolle,konfidens) VALUES (-98411,-98401,'partner','sikker'),(-98411,-98402,'partner','sikker');
+SELECT pg_temp.ee_fakt(-98401,'navn','Aksel Fabelsten'),pg_temp.ee_fakt(-98401,'fødsel',NULL,'2. marts 1948','1948-03-02','1948-03-02'),
+  pg_temp.ee_fakt(-98402,'navn','Birte Mosehøj'),pg_temp.ee_fakt(-98402,'fødsel',NULL,'6. juli 1950','1950-07-06','1950-07-06'),
+  pg_temp.ee_fakt(-98411,'vielse',NULL,'4. maj 1972','1972-05-04','1972-05-04','family'),
+  pg_temp.ee_fakt(-98403,'navn','Gorm Tornbak'),pg_temp.ee_fakt(-98403,'fødsel',NULL,'11. okt. 1971','1971-10-11','1971-10-11') \g /dev/null
+SELECT pg_temp.tf_post(98401,-98401),pg_temp.tf_post(98403,-98403) \g /dev/null

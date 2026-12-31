@@ -663,7 +663,7 @@ def _maal_virkning(p):
     return svar["virkning"]
 
 
-def nye_taelling(fandtes, rolle, sub):
+def nye_taelling(fandtes, rolle, sub, maalpersoner=(-97301, -97302, -97303, -97304, -97305), maalfamilier=(-97313, -97312)):
     """Programmets egen tælling af de nye efter udgivelsen, kørt som en bestemt læser: {vej: antal}."""
     dele = re.split(r"^-- del: (\w+)\n", (S / "tillaeg_nye_synlige.sql").read_text(), flags=re.M)
     dele = dict(zip(dele[1::2], dele[2::2]))
@@ -680,7 +680,7 @@ def nye_taelling(fandtes, rolle, sub):
     maal = {"personer": ids(f"public.person WHERE id NOT IN ({fandtes})"),
             "familier": ids(f"public.family f WHERE EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=f.id AND m.person_id NOT IN ({fandtes})) "
                             "AND NOT EXISTS (SELECT 1 FROM public.fact x WHERE x.id IN (-97322,-97323) AND x.subjekt_id=f.id)"),
-            "maalpersoner": [-97301, -97302, -97303, -97304, -97305], "maalfamilier": [-97313, -97312]}
+            "maalpersoner": list(maalpersoner), "maalfamilier": list(maalfamilier)}
     grundlag = koer(sql(dele["grundlag"], "maal", json.dumps(maal)))
     svar = koer(sql(dele["taelling"], "grundlag", grundlag), f"SELECT set_config('request.jwt.claim.sub','{sub}',false) \\g /dev/null\nSET ROLE {rolle};\n")
     return json.loads(svar)["led"]
