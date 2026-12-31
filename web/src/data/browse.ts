@@ -30,7 +30,7 @@ export function buildBrowse<P extends BrowsePerson>(
     ? persons.filter((p) => (opts.linjeByPerson![p.id] ?? []).includes(opts.activeLinje!))
     : persons;
   const q = query.trim().toLowerCase();
-  const pool = q ? scoped.filter((p) => [p.name, ...(opts?.andreNavne?.(p) ?? [])].some((n) => n.toLowerCase().includes(q))) : scoped;
+  const pool = q ? scoped.filter((p) => p.name.toLowerCase().includes(q) || opts?.andreNavne?.(p).some((n) => n.toLowerCase().includes(q))) : scoped;
 
   if (sort === 'aar') {
     const flat = [...pool].sort((a, b) => (a.born ?? 9999) - (b.born ?? 9999) || compareDanish(a.name, b.name));

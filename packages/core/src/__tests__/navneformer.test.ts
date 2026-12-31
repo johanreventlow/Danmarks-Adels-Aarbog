@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildLineage } from '../lineage';
 import { buildModel } from '../buildModel';
-import { hentNavneformer, navneformerPrSlaegt, skrivesOgsaa } from '../navneformer';
+import { andreNavne, hentNavneformer, navneformerPrSlaegt, skrivesOgsaa } from '../navneformer';
 import { slaegtsnavnePrSlaegt } from '../slaegtsregister';
 import { personForslag, personTraef, soeg, STANDARD_FILTRE } from '../soeg';
 import type { AppPerson, RawExtId, RawLineageContext } from '../types';
@@ -79,6 +79,15 @@ describe('søgning på tværs af skrivemåder', () => {
     expect(fundne(model, 'von Qvadevlet')).toEqual(['a', 'b', 'f']);
     expect(personTraef(model, 'Bo Qvadevlet').map((p) => p.id)).toEqual(['f']);
     expect(personForslag(model, 'Ida Qvadevlet').forslag.map((p) => p.id)).toEqual(['b']);
+  });
+  it('en person skrevet med den anden skrivemåde står på lige fod med de øvrige', () => {
+    // »Zadefleth« ligner »Zadeflet«; uden skrivemåden kom »Ole« efter alle, der er skrevet med h.
+    const rang = new Map(soeg(model, [], { ...STANDARD_FILTRE, q: 'Zadefleth' }).personer.map((p) => [p.id, p.rang]));
+    expect(rang.get('a')).toBe(rang.get('b'));
+  });
+  it('navnet findes, selv om det også står i et dobbeltnavn længere fremme, og uanset bindestregs-tegn', () => {
+    expect(andreNavne(model, 'a', 'Ole ZADEFLET (søn af Per Zadeflet-Holm)')).toEqual(['Ole Zadefleth (søn af Per Zadeflet-Holm)', 'Ole Qvadevlet (søn af Per Zadeflet-Holm)']);
+    expect(andreNavne({ ...model, navneformer: { 1: ['Ny-Zade'] } }, 'a', 'Ole Ny‑Zade')).toEqual(['Ole Zadefleth']);
   });
   it('navnet vises, som det står, og intet fremhæves', () => {
     expect(soeg(model, [], { ...STANDARD_FILTRE, q: 'Ole Qvadevlet' }).personer[0]).toMatchObject({ name: 'Ole von Zadeflet', maerker: [] });

@@ -78,16 +78,17 @@ export function matchPersonnavn(navn: string, q: string): Ramt | null {
   return m && { ...m, rang: m.rang + UDEN_TITEL };
 }
 
-// Som matchPersonnavn; rammer navnet ikke, prøves det med slægtens andre skrivemåder. Intet fremhæves da, for ordet står ikke i navnet.
+// Som matchPersonnavn; rammer navnet ikke bogstavret, prøves det også med slægtens andre skrivemåder, og det bedste træf tæller. Intet fremhæves
+// da, for ordet står ikke i navnet.
 type Navnemodel = Parameters<typeof andreNavne>[0];
 function matchPerson(model: Navnemodel, p: AppPerson, q: string): Ramt | null {
-  const direkte = matchPersonnavn(p.name, q);
-  if (direkte) return direkte;
+  let bedst = matchPersonnavn(p.name, q);
+  if (bedst && bedst.rang < 4) return bedst;
   for (const navn of andreNavne(model, p.id, p.name)) {
     const m = matchPersonnavn(navn, q);
-    if (m) return { rang: m.rang, maerker: [] };
+    if (m && (!bedst || m.rang < bedst.rang)) bedst = { rang: m.rang, maerker: [] };
   }
-  return null;
+  return bedst;
 }
 
 // Levetidens spænd i hele år: fra det tidligste mulige fødselsår til det seneste mulige dødsår. En usikker dato

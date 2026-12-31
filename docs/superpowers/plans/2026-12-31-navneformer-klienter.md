@@ -45,3 +45,6 @@ fordi ordet ikke står i navnet. `personForslag` følger med, og »Søg i slægt
 ## Review
 
 Fable 2026-12-31: godkendt med ændringer. Rettet: afsnittets plads i Redaktionen, slægtens rod, »Søg i slægten« og de udeladte steder ovenfor.
+
+Koden (fable 2026-12-31): godkendt med småfejl, som er rettet: et træf på en skrivemåde tæller nu på lige fod med et direkte træf, og skrivemåden findes, selv om den
+også står i et dobbeltnavn længere fremme. En skjult slægts skrivemåder ligger i modellen, men vises og søges ikke; de er i forvejen læsbare som slægtens navn.

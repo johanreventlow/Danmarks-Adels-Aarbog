@@ -158,7 +158,7 @@ export function byggKopi(
     adelsnavne: ul.adelsnavne,
     slaegtsnavn: ul.slaegtsnavn,
     slaegtsnavne: ul.slaegtsnavne,
-    ...(ul.navneformer ? { navneformer: ul.navneformer } : {}), // en kopi fra før feltet er stadig gyldig
+    navneformer: ul.navneformer,
     presensSlaegter: ul.presensSlaegter,
     // Skilsmisser er nøglet på family-id uden »f«; kun familier, hvis union bæres.
     skilsmisser: ul.skilsmisser == null ? ul.skilsmisser : pick(ul.skilsmisser, (k) => unionIder.has(`f${k}`)),

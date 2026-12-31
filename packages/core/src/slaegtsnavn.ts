@@ -3,7 +3,7 @@
 // ignorerer store bogstaver og bindestregs-tegn (‐ ‑ ‒ – som -).
 import { erAdelsTitel } from './adelsTitler';
 
-export const normBindestreg = (s: string): string => s.replace(/[‐‑‒–]/g, '-').toLowerCase();
+const normBindestreg = (s: string): string => s.replace(/[‐‑‒–]/g, '-').toLowerCase();
 
 export function slutterPaaSlaegtsnavn(navn: string, slaegtsnavn: string): boolean {
   const s = slaegtsnavn.trim();
