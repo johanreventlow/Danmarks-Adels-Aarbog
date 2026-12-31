@@ -358,7 +358,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
 
   if (redaktionStatus === 'idle' || redaktionStatus === 'loading') return <CenterMsg title="Person">Henter…</CenterMsg>;
   if (redaktionStatus === 'error') return <CenterMsg title="Person" onProevIgen={() => { void loadRedaktionModel(); }}>Kunne ikke hente redaktion-data.</CenterMsg>;
-  if (!person) return <CenterMsg title="Person" onProevIgen={() => { void genindlaesRedaktion(); }}>Personen blev ikke fundet.</CenterMsg>;
+  if (!person) return <CenterMsg title="Person" onProevIgen={() => genindlaesRedaktion()}>Personen blev ikke fundet.</CenterMsg>;
 
   // Kun efter en fejl i et ark: hvilket det var, vides ikke, så alle lukkes. De, der selv gemmer, har hver sin grænse.
   const lukArk = () => {
