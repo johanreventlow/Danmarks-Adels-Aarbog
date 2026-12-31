@@ -4,7 +4,8 @@
 # 1) Verify-enheden og tests/sql/test-tillaeg-l2.sql er grønne på en frisk base. 2) Prøven er rød, når validatorens gren, viewets filter
 #    eller en af rettelsernes afvisninger fjernes.
 # 3) Hele db-migrations.sql kører to gange oven på den friske base, hvor de nye regler findes, og giver den samme base igen.
-# 4) Trinnet faktum: gruppen l2 i tests/sql/test-tillaeg-kerne.sql (import-kontrol/tillaeg-l2-skriver.sql) på sin egen base, <databasenavn>_s.
+# 4) Trinnet faktum, sletning og fortrydelse: gruppen l2 i tests/sql/test-tillaeg-kerne.sql (import-kontrol/tillaeg-l2-skriver.sql og
+#    tillaeg-l2-sletning.sql) på sin egen base, <databasenavn>_s. Lader dækningen de læste datoer stå, er »Slet helt« rød (<databasenavn>_d).
 # Baserne bevares til inspektion. Opgraderingen fra prods SQL prøves i tests/sql/test-tillaeg-l2-upgrade.sh.
 set -euo pipefail
 name=${1:?databasenavn}
@@ -83,7 +84,15 @@ s="${name}_s"
 createdb "$s"
 psql -X -q -v ON_ERROR_STOP=1 -d "$s" -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql > "$tmp/byg-s.log" 2>&1 \
   || { tail -5 "$tmp/byg-s.log" >&2; fail "basen til trinnene kunne ikke bygges"; }
-psql -X -q -v ON_ERROR_STOP=1 -d "$s" -v gruppe=l2 -f tests/sql/test-tillaeg-kerne.sql > "$tmp/skriver.log" 2>&1 \
-  && grep -qx 'OK tillaeg-kerne: l2 (1)' "$tmp/skriver.log" || { tail -12 "$tmp/skriver.log" >&2; fail "gruppen l2 er rød"; }
-echo "OK 4 trinnet faktum: form, sted, én værdi, flere værdier, »nævnt«-år, udgivelse og fortrydelse"
+d="${name}_d"
+createdb -T "$s" "$d"
+skriver() { psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v gruppe=l2 -f tests/sql/test-tillaeg-kerne.sql > "$tmp/skriver.log" 2>&1; }
+skriver "$s" && grep -qx 'OK tillaeg-kerne: l2 (1)' "$tmp/skriver.log" || { tail -12 "$tmp/skriver.log" >&2; fail "gruppen l2 er rød"; }
+for g in l2_slet_helt l2_fortryd_redaktoer l2_genudgivelse; do grep -qx "OK $g" "$tmp/skriver.log" || fail "gruppen l2 kørte ikke $g"; done
+psql -X -q -v ON_ERROR_STOP=1 -d "$d" -c "DO \$m\$ DECLARE d text:=pg_get_functiondef('private.bogtekst_beholdes(text,jsonb)'::regprocedure); n text;
+   BEGIN n:=replace(d,'NOT IN (''string'',''number'') THEN RETURN false; END IF;','NOT IN (''string'',''number'') THEN RETURN false; END IF; IF p_noegle IN (''date_min'',''date_max'') THEN RETURN true; END IF;');
+     IF n=d THEN RAISE EXCEPTION 'stedet findes ikke'; END IF; EXECUTE n; END \$m\$"
+if skriver "$d"; then fail "»Slet helt« er grøn, når de læste datoer bliver stående"; fi
+grep -qF 'intet af bogens tekst og ingen af de læste datoer er tilbage nogen steder: udgivet' "$tmp/skriver.log" || { tail -5 "$tmp/skriver.log" >&2; fail "uden dækning af datoerne fejlede prøven af en anden grund"; }
+echo "OK 4 trinnet faktum: form, sted, én værdi, flere værdier, »nævnt«-år, udgivelse, sletning, redaktørens arbejde, fortrydelse og ny udgivelse"
 echo "OK test-tillaeg-l2"
