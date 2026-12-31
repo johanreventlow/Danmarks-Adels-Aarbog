@@ -41457,6 +41457,107 @@ END $$;
 REVOKE ALL ON FUNCTION public.public_slaegt_udsnit_grundlag(bigint,bigint),public.public_slaegt_udsnit(bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_slaegt_udsnit_grundlag(bigint,bigint),public.public_slaegt_udsnit(bigint,bigint) TO anon,authenticated;
 
+-- »Er vi i familie?«: en eller to personer, deres poster, deres ægtefæller og alle aner til dem alle. Samme felter som i public_slaegt_udsnit uden
+-- slaegter og kant. SECURITY INVOKER: tabellernes egne regler afgør hver række, så skjulte hverken følges eller tælles. NULL, når bare én af de
+-- spurgte ikke findes eller ikke må ses. Lofter: 600 poster (som public_person_koordinater_for), 60 led af aner og 60 led mellem en persons poster.
+CREATE OR REPLACE FUNCTION public.public_ane_kreds(p_person_ids bigint[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
+DECLARE
+  v_ider bigint[]:='{}'; v_nye bigint[]; v_lag bigint[]; v_fra bigint[]; v_trin integer:=0; v_led integer; v_familier bigint[]; v_linjer bigint[];
+  v_art text; v_fakta jsonb; v_konklusioner jsonb; v_fakta_ids bigint[]; v_paastand_ids bigint[]; v_evidens jsonb:='{}';
+BEGIN
+  IF p_person_ids IS NULL OR cardinality(p_person_ids) NOT BETWEEN 1 AND 2 OR array_position(p_person_ids,NULL) IS NOT NULL THEN
+    RAISE EXCEPTION 'ANE_KREDS_INPUT' USING ERRCODE='22023'; END IF;
+  v_nye:=ARRAY(SELECT p.id FROM public.person p WHERE p.id=ANY(p_person_ids));
+  IF cardinality(v_nye)<(SELECT count(DISTINCT x) FROM unnest(p_person_ids) x) THEN RETURN NULL; END IF;
+
+  -- Trin 0 er de spurgte, trin 1 deres ægtefæller, og hvert trin derefter ét led af aner.
+  LOOP
+    -- De fundnes øvrige poster: afklarede samme_som, begge veje.
+    v_fra:=v_nye; v_lag:=v_nye; v_led:=0;
+    LOOP
+      v_ider:=v_ider||v_lag;
+      IF cardinality(v_ider)>600 THEN RAISE EXCEPTION 'ANE_KREDS_STOR' USING ERRCODE='22023'; END IF;
+      v_lag:=ARRAY(SELECT x.id FROM (
+          SELECT r.objekt_id AS id,r.id AS relation_id FROM public.relation r
+           WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=ANY(v_lag)
+          UNION ALL
+          SELECT r.subjekt_id,r.id FROM public.relation r
+           WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.objekt_id=ANY(v_lag)) x
+         WHERE EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=x.relation_id AND c.status='afklaret')
+        EXCEPT SELECT unnest(v_ider));
+      EXIT WHEN v_lag='{}';
+      v_led:=v_led+1; IF v_led>60 THEN RAISE EXCEPTION 'ANE_KREDS_LED' USING ERRCODE='22023'; END IF;
+      v_fra:=v_fra||v_lag;
+    END LOOP;
+
+    IF v_trin=0 THEN
+      v_nye:=ARRAY(SELECT b.person_id FROM (SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_ider) AND lower(m.rolle)='partner') a
+                     JOIN public.family_member b ON b.family_id=a.family_id AND lower(b.rolle)='partner' EXCEPT SELECT unnest(v_ider));
+    ELSE
+      -- Første gang fra alle, der er fundet; derefter kun fra det sidste led.
+      IF v_trin=1 THEN v_fra:=v_ider; END IF;
+      v_nye:=ARRAY(SELECT f.person_id FROM (SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_fra) AND lower(m.rolle)='barn') b
+                     JOIN public.family_member f ON f.family_id=b.family_id AND lower(f.rolle)='partner' EXCEPT SELECT unnest(v_ider));
+      EXIT WHEN v_nye='{}';
+      IF v_trin>60 THEN RAISE EXCEPTION 'ANE_KREDS_LED' USING ERRCODE='22023'; END IF;
+    END IF;
+    v_trin:=v_trin+1;
+  END LOOP;
+
+  v_familier:=ARRAY(SELECT DISTINCT m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_ider));
+  v_linjer:=ARRAY(SELECT l.id FROM public.lineage l);
+  -- Fakta → afklaret konklusion → valgt påstand, som i public_slaegt_udsnit.
+  FOREACH v_art IN ARRAY ARRAY['skilsmisser','foedenavne','adelsnavne','foraeldre_ukendt'] LOOP
+    SELECT array_agg(f.id),jsonb_agg(jsonb_build_object('id',f.id,'subjekt_id',f.subjekt_id) ORDER BY f.id) INTO v_fakta_ids,v_fakta
+      FROM public.fact f
+     WHERE f.subjekt_type=CASE v_art WHEN 'skilsmisser' THEN 'family' WHEN 'adelsnavne' THEN 'lineage' ELSE 'person' END
+       AND f.faktatype=CASE v_art WHEN 'skilsmisser' THEN 'skilsmisse' WHEN 'foedenavne' THEN 'fødenavn' WHEN 'adelsnavne' THEN 'adelsnavn'
+                                  ELSE 'forældre_ukendt' END
+       AND f.subjekt_id=ANY(CASE v_art WHEN 'skilsmisser' THEN v_familier WHEN 'adelsnavne' THEN v_linjer ELSE v_ider END);
+    SELECT array_agg(c.valgt_assertion_id),
+           jsonb_agg(jsonb_build_object('target_id',c.target_id,'valgt_assertion_id',c.valgt_assertion_id)
+                     ||CASE v_art WHEN 'skilsmisser' THEN jsonb_build_object('status',c.status) ELSE '{}' END ORDER BY c.id)
+      INTO v_paastand_ids,v_konklusioner
+      FROM public.conclusion c WHERE c.target_type='fact' AND c.status='afklaret' AND c.target_id=ANY(v_fakta_ids);
+    v_evidens:=v_evidens||jsonb_build_object(v_art,jsonb_build_object(
+      'fakta',coalesce(v_fakta,'[]'),'konklusioner',coalesce(v_konklusioner,'[]'),
+      'paastande',(SELECT coalesce(jsonb_agg(CASE v_art
+             WHEN 'skilsmisser' THEN jsonb_build_object('id',a.id,'date_min',a.date_min,'date_max',a.date_max)
+             ELSE jsonb_build_object('id',a.id,'vaerdi_tekst',a.vaerdi_tekst) END ORDER BY a.id),'[]')
+           FROM public.assertion a WHERE a.id=ANY(v_paastand_ids)))
+      ||CASE v_art WHEN 'foraeldre_ukendt' THEN jsonb_build_object('henvisninger',(SELECT coalesce(jsonb_agg(jsonb_build_object(
+             'assertion_id',t.assertion_id,'citat_tekst',t.citat_tekst,'source_id',t.source_id,'side_trykt',public.side_trykt(t),
+             'source',(SELECT jsonb_build_object('udgave',s.udgave,'titel',s.titel) FROM public.source s WHERE s.id=t.source_id)) ORDER BY t.id),'[]')
+           FROM public.citation t WHERE t.assertion_id=ANY(v_paastand_ids))) ELSE '{}' END);
+  END LOOP;
+
+  RETURN jsonb_build_object(
+    'version',1,
+    'personer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+        SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende
+          FROM public.person p WHERE p.id=ANY(v_ider)) x),
+    'familiemedlemmer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.family_id,x.person_id,x.rolle),'[]') FROM (
+        SELECT m.family_id,m.person_id,m.rolle,m.ordinal,m.konfidens FROM public.family_member m WHERE m.person_id=ANY(v_ider)) x),
+    'ugifte_familier',(SELECT coalesce(jsonb_agg(f.id ORDER BY f.id),'[]') FROM public.family f WHERE f.type='ugift union' AND f.id=ANY(v_familier)),
+    'samme_som',(SELECT coalesce(jsonb_agg(jsonb_build_object('alias',r.subjekt_id,'canonical',r.objekt_id) ORDER BY r.id),'[]')
+        FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+         AND r.subjekt_id=ANY(v_ider) AND r.objekt_id=ANY(v_ider)
+         AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')),
+    'postmarkeringer',(SELECT coalesce(jsonb_agg(jsonb_build_object('subjekt_id',r.subjekt_id,'objekt_id',r.objekt_id,'rolle',r.rolle) ORDER BY r.id),'[]')
+        FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='person' AND r.rolle IN ('henviser_til','fejlpost_af')
+         AND r.subjekt_id=ANY(v_ider) AND r.objekt_id=ANY(v_ider)),
+    -- Funktionen giver stifteren for hver eneste linje; her kun for de linjer, kredsen selv bruger.
+    'koordinater',(WITH k AS MATERIALIZED (SELECT * FROM public.public_person_koordinater_for(v_ider))
+        SELECT coalesce(jsonb_agg(to_jsonb(k) ORDER BY k.person_id,k.source_id),'[]') FROM k
+         WHERE k.person_id=ANY(v_ider) OR (k.source_id,k.legacy_line_code) IN (SELECT e.source_id,e.legacy_line_code FROM k e WHERE e.person_id=ANY(v_ider))),
+    'slaegter_uden_linje',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.person_id,u.slaegt_id),'[]')
+        FROM public.public_slaegtsmedlemmer_uden_linje(v_ider) u)
+  )||v_evidens;
+END $$;
+REVOKE ALL ON FUNCTION public.public_ane_kreds(bigint[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_ane_kreds(bigint[]) TO anon,authenticated;
+
 -- ===================================================================================
 -- #883: kontrolsum over det, et tillæg bygger på (blokken tillaeg-status)
 -- Plan: docs/superpowers/plans/2026-12-26-tillaegskerne.md, opgave 5a

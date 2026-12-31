@@ -4,7 +4,7 @@
 # Bygger <præfiks>_u (person-kreds-622-data.sql og udsnit-622-data.sql) og <præfiks>_a (adgangsregel-622-data.sql med bogplaceringer), <præfiks>_l til lofterne og henter for
 # gæst, medlem og redaktør de rækker, kalderen selv kan læse. udsnit_622_facit.py regner det ventede svar af dem. Først prøves facittet selv: mod svar
 # skrevet i hånden og ved at slå én regel fra ad gangen. Derefter databasens funktioner, felt for felt og i samme orden: som de er, mens tabellen med
-# slægtled venter på at blive bygget om, uden indeks, og efter at personer midt i data er gjort levende. Planens opgave 4-6 mangler endnu, så til da
+# slægtled venter på at blive bygget om, uden indeks, og efter at personer midt i data er gjort levende. Planens opgave 5-6 mangler endnu, så til da
 # ender scriptet rødt med UDSNIT_MANGLER. Baserne slettes til sidst; scriptet nægter at køre, hvis en af dem findes i forvejen.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -41,6 +41,9 @@ BEGIN; SET LOCAL ROLE anon;
 SELECT pk.kraev('ingen parameter','SELECT public.public_slaegt_udsnit()','UDSNIT_INPUT');
 SELECT pk.kraev('begge parametre','SELECT public.public_slaegt_udsnit(920101,920001)','UDSNIT_INPUT');
 SELECT pk.kraev('grundlaget, ingen parameter','SELECT public.public_slaegt_udsnit_grundlag(NULL,NULL)','UDSNIT_INPUT');
+SELECT pk.kraev('aner '||x,'SELECT public.public_ane_kreds('||x||')','ANE_KREDS_INPUT') FROM unnest(ARRAY['NULL','''{}''','''{920001,920002,920003}''','''{920001,NULL}''','''{NULL}''']) x;
+DO $$ BEGIN IF public.public_ane_kreds('{920001,920001}') IS DISTINCT FROM public.public_ane_kreds('{920001}') THEN RAISE EXCEPTION 'TEST_FAILED: samme person to gange'; END IF;
+  IF public.public_ane_kreds('{920001,920034}') IS NOT NULL OR public.public_ane_kreds('{920034,920001}') IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED: den ene er skjult'; END IF; END $$;
 RESET ROLE;
 -- Beregningen forfra køres én gang pr. kald, og slet ikke, når den gemte tabel er frisk.
 CREATE SEQUENCE pk.beregnet; GRANT USAGE ON pk.beregnet TO PUBLIC;
@@ -96,15 +99,43 @@ SELECT pk.kraev('for mange led af aner','SELECT public.public_slaegt_udsnit(9300
 SELECT pk.kraev('8.001 poster','SELECT public.public_slaegt_udsnit(930003)','UDSNIT_STOR');
 SELECT pk.kraev('101 led mellem en persons poster','SELECT public.public_slaegt_udsnit(930004)','UDSNIT_LED');
 ROLLBACK;
+
+-- Anekredsen: 970000 har 599 ægtefæller, 980000 har 60 led af aner, og 990000 har 60 led mellem sine poster. Lige efter står en levende.
+BEGIN; SET LOCAL session_replication_role=replica;
+INSERT INTO person(id,visning_navn,levende) SELECT i,'Prøve',i=970600 FROM generate_series(970000,970600) i UNION ALL SELECT i,'Prøve',i=980061 FROM generate_series(980000,980061) i
+  UNION ALL SELECT i,'Prøve',false FROM generate_series(990000,990060) i;
+INSERT INTO family(id) SELECT i FROM generate_series(980001,980061) i UNION ALL VALUES (970000);
+INSERT INTO family_member(family_id,person_id,rolle) SELECT 970000,i,'partner' FROM generate_series(970000,970600) i
+  UNION ALL SELECT i,i-1,'barn' FROM generate_series(980001,980061) i UNION ALL SELECT i,i,'partner' FROM generate_series(980001,980061) i;
+INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) SELECT i,'person',i,'person',i-1,'samme_som' FROM generate_series(990001,990060) i;
+INSERT INTO conclusion(id,target_type,target_id,status) SELECT i,'relation',i,'afklaret' FROM generate_series(990001,990060) i;
+SET LOCAL ROLE anon;
+DO $$ BEGIN IF pk.antal(public.public_ane_kreds('{970000}'),'personer')<>600 THEN RAISE EXCEPTION 'TEST_FAILED: 600 poster er afkortet'; END IF;
+  IF pk.antal(public.public_ane_kreds('{980000}'),'personer')<>61 THEN RAISE EXCEPTION 'TEST_FAILED: 60 led af aner er afkortet'; END IF;
+  IF pk.antal(public.public_ane_kreds('{990000}'),'personer')<>61 THEN RAISE EXCEPTION 'TEST_FAILED: 60 led mellem poster er afkortet'; END IF; END $$;
+RESET ROLE;
+UPDATE person SET levende=false WHERE id IN (970600,980061);
+INSERT INTO person(id,visning_navn,levende) VALUES (990061,'Prøve',false);
+INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (990061,'person',990061,'person',990060,'samme_som');
+INSERT INTO conclusion(id,target_type,target_id,status) VALUES (990061,'relation',990061,'afklaret');
+SET LOCAL ROLE anon;
+SELECT pk.kraev('601 poster i anekredsen','SELECT public.public_ane_kreds(''{970000}'')','ANE_KREDS_STOR');
+SELECT pk.kraev('61 led af aner','SELECT public.public_ane_kreds(''{980000}'')','ANE_KREDS_LED');
+SELECT pk.kraev('61 led mellem poster','SELECT public.public_ane_kreds(''{990000}'')','ANE_KREDS_LED');
+ROLLBACK;
 SQL
 
-# hent <base> <rolle> <fil> [sql før rolleskiftet] [sql før funktionerne]: det, kalderen selv kan læse, medlemskaberne hentet som ejer, og databasens
+# Alle par af disse prøves; de rammer hvert tilfælde i testdata.
+par=1,2,3,8,11,13,15,20,21,22,24,25,26,30,32,33,34,35,36,41,44,50,51,53,56,57,59,60,65,67,70,72,73,80,81,90,91,100,101,113,114
+# hent <base> <rolle> <fil> [sql før rolleskiftet] [sql før funktionerne] [par] [hver n'te person til anekredsen]: det, kalderen selv kan læse, medlemskaberne hentet som ejer, og databasens
 # svar for hver slægt og hver person i basen, også dem, kalderen ikke må se, og et nummer, der ikke findes.
 hent() {
   local r=anon uid=''; case $2 in medlem) r=authenticated;; redaktion) r=authenticated; uid=$red;; esac
   p "$1" -At > "$3" 2> "$3.err" <<SQL || { tail -3 "$3.err" >&2; fail "$1 som $2"; }
-SELECT string_agg(i::text,',') AS personer FROM (SELECT id AS i FROM person UNION ALL SELECT max(id)+7 FROM person) x \gset
-SELECT string_agg(i::text,',') AS slaegter FROM (SELECT id AS i FROM slaegt UNION ALL SELECT max(id)+7 FROM slaegt) x \gset
+-- Med par spørges der kun om dem.
+SELECT coalesce(string_agg(i::text,','),'') AS personer FROM (SELECT id AS i FROM person UNION ALL SELECT max(id)+7 FROM person) x WHERE '${6:-}'='' \gset
+SELECT coalesce(string_agg(id::text,','),'') AS spurgte FROM unnest(ARRAY[:personer]::bigint[]) id WHERE id%${7:-1}=0 \gset
+SELECT coalesce(string_agg(i::text,','),'') AS slaegter FROM (SELECT id AS i FROM slaegt UNION ALL SELECT max(id)+7 FROM slaegt) x WHERE '${6:-}'='' \gset
 BEGIN; ${4:-}
 SELECT 'redaktion|'||('$2'='redaktion');
 SELECT 'skjulte|'||CASE WHEN '$2'='redaktion' THEN '[]' ELSE (SELECT coalesce(jsonb_agg(id),'[]')::text FROM person WHERE NOT entitet_offentlig('person',id)) END;
@@ -121,6 +152,12 @@ SELECT 'ejere|'||(SELECT coalesce(jsonb_agg(jsonb_build_object('estate_id',objek
 ${5:-}
 SELECT 'slægt '||i||'|'||coalesce(public.public_slaegt_udsnit(p_slaegt_id=>i)::text,'null') FROM unnest(ARRAY[:slaegter]::bigint[]) i;
 SELECT 'person '||i||'|'||coalesce(public.public_slaegt_udsnit(p_person_id=>i)::text,'null') FROM unnest(ARRAY[:personer]::bigint[]) i;
+-- Hver person alene og sammen med den næste i basen.
+SELECT 'aner '||i||'|'||coalesce(public.public_ane_kreds(ARRAY[i])::text,'null') FROM unnest(ARRAY[:spurgte]::bigint[]) i;
+SELECT 'aner '||i||' '||j||'|'||coalesce(public.public_ane_kreds(ARRAY[i,j])::text,'null') FROM (SELECT i,lead(i) OVER (ORDER BY i) AS j FROM unnest(ARRAY[:spurgte]::bigint[]) i) x
+  WHERE j IS NOT NULL;
+SELECT 'aner '||a||' '||b||'|'||coalesce(public.public_ane_kreds(ARRAY[a,b])::text,'null') FROM (SELECT 920000+x AS a,920000+y AS b
+  FROM unnest(ARRAY[${6:-}]::bigint[]) x CROSS JOIN unnest(ARRAY[${6:-}]::bigint[]) y WHERE x>y) z;
 ROLLBACK;
 SQL
 }
@@ -133,11 +170,13 @@ levende="UPDATE person SET levende=true WHERE id IN (920004,920044,920006,920009
 for r in gaest medlem redaktion; do
   job=()
   for d in "$dbu" "$dba"; do
-    f="$tmp/${d##*_}-$r"
-    hent "$d" $r "$f" & job+=($!); hent "$d" $r "$f-uindekseret" "" "$uindekseret" & job+=($!)
+    # Uden indeks koster en anekreds i den store base sekunder, fordi tabellernes regler slår op for hver række; dér spørges hver 60.
+    f="$tmp/${d##*_}-$r"; n=1; [ "$d" = "$dba" ] && n=60
+    hent "$d" $r "$f" & job+=($!); hent "$d" $r "$f-uindekseret" "" "$uindekseret" "" $n & job+=($!)
     # Disse to ændrer de samme rækker og venter på hinanden; de køres derfor efter hinanden.
     { hent "$d" $r "$f-venter" "$venter" && hent "$d" $r "$f-levende" "$levende"; } & job+=($!)
   done
+  hent "$dbu" $r "$tmp/u-$r-par" "" "" $par & job+=($!)
   for j in "${job[@]}"; do wait "$j" || fail "$r"; done
 done
 
@@ -161,7 +200,7 @@ def alt(d, uden=None):
 def ens(hvad, fik, ventede):
     if fik != ventede: sys.exit(f'{hvad}: {fik}, ventede {ventede}')
 
-ROLLER, TILSTANDE = ('gaest', 'medlem', 'redaktion'), ('', '-venter', '-levende', '-uindekseret')
+ROLLER, TILSTANDE = ('gaest', 'medlem', 'redaktion'), ('', '-venter', '-levende', '-uindekseret', '-par')
 data = {(b, r): laes(f'{b}-{r}') for b in 'ua' for r in ROLLER}
 for (b, r), d in data.items():
     svar = alt(d); skjulte = set(d['skjulte'])
@@ -231,29 +270,31 @@ antal = collections.Counter()
 for b in 'ua':
     for r in ROLLER:
         for t in TILSTANDE:
+            if t == '-par' and b == 'a': continue
             d = laes(f'{b}-{r}{t}'); f = Facit(d); skjulte = set(d['skjulte'])
             for n, svar in d.items():
                 art, _, nr = n.partition(' ')
-                if art not in ('slægt', 'person'): continue
-                v = f.udsnit(**{'slaegt' if art == 'slægt' else 'person': int(nr)})
+                if art not in ('slægt', 'person', 'aner'): continue
+                v = f.ane_kreds([int(x) for x in nr.split()]) if art == 'aner' else f.udsnit(**{'slaegt' if art == 'slægt' else 'person': int(nr)})
                 if svar != v:
                     felter = sorted(k for k in {**(v or {}), **(svar or {})} if (v or {}).get(k) != (svar or {}).get(k))
                     sys.exit(f'{b} {r}{t}: udsnittet for {n} afviger i {felter}')
                 if ider(svar) & skjulte: sys.exit(f'{b} {r}{t}: udsnittet for {n} nævner {sorted(ider(svar) & skjulte)}')
                 if '777777' in json.dumps(svar): sys.exit(f'{b} {r}{t}: {n} kom fra den gemte tabel, mens den ventede')
-                antal[t or '-gemt', svar is not None] += 1
+                antal[art == 'aner', t or '-gemt', svar is not None] += 1
 if len(laes('u-gaest-levende')['skjulte']) < len(data['u', 'gaest']['skjulte']) + 9: sys.exit('for få blev skjult')
-for (t, svar), n in sorted(antal.items()):
+for (a, t, svar), n in sorted(antal.items()):
     if n < 15: sys.exit(f'kun {n} svar{t}')
-print('OK slægtsudsnit: ' + ', '.join(f'{t[1:]} {antal[t, True]} svar og {antal[t, False]} uden svar' for t in ('-gemt', *TILSTANDE[1:])))
+for a, navn in ((False, 'slægtsudsnit'), (True, 'anekredse')):
+    print(f'OK {navn}: ' + ', '.join(f'{t[1:]} {antal[a, t, True]} svar og {antal[a, t, False]} uden svar' for t in ('-gemt', *TILSTANDE[1:])))
 PY
 
 wait $lofter || fail "parametre og lofter"
 echo "OK parametre, én beregning og lofter"
 
-# Planens opgave 4-6 føjer disse til og sammenligner dem ovenfor.
+# Planens opgave 5-6 føjer disse til og sammenligner dem ovenfor.
 mangler=$(p "$dbu" -At <<'SQL'
-SELECT string_agg(f,', ') FROM unnest(ARRAY['public.public_ane_kreds(bigint[])','public.public_navneliste(integer)',
+SELECT string_agg(f,', ') FROM unnest(ARRAY['public.public_navneliste(integer)',
   'public.public_besiddelse_slaegter()']) f WHERE to_regprocedure(f) IS NULL;
 SQL
 )

@@ -2,7 +2,7 @@
 
 > **For den, der udfører planen:** brug superpowers:subagent-driven-development, opgave for opgave. Trinene er afkrydsningsfelter.
 
-> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2 og 3 er udført.** Opgave 4-9 venter på projektejerens ja.
+> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2-4 er udført.** Opgave 5-9 venter på projektejerens ja.
 
 **Mål:** Fire opslag, som giver en gæst én slægt, to personers aner, navnelisten eller besiddelsernes slægter uden at hente hele registret.
 
@@ -174,10 +174,16 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 
 **Giver:** `public_ane_kreds(bigint[])`.
 
-- [ ] Påstande: for alle par blandt 40 personer i testdata er svaret lig facit. Kredsen er: de spurgte, deres poster, deres ægtefæller og disses poster, og alle aner til dem alle.
-- [ ] Input: `NULL`, `{}`, tre id'er eller `NULL` i listen → `ANE_KREDS_INPUT`. Samme id to gange = én person. Én skjult af to → `NULL`.
-- [ ] Lofter: 600 poster går, 601 giver `ANE_KREDS_STOR`; 60 led går, 61 giver `ANE_KREDS_LED`; en ring standser uden fejl.
-- [ ] Skriv funktionen (INVOKER). Commit: `feat(db): to personers aner i ét opslag (#622)`
+- [x] Påstande: for alle par blandt 40 personer i testdata er svaret lig facit. Kredsen er: de spurgte, deres poster, deres ægtefæller og disses poster, og alle aner til dem alle.
+- [x] Input: `NULL`, `{}`, tre id'er eller `NULL` i listen → `ANE_KREDS_INPUT`. Samme id to gange = én person. Én skjult af to → `NULL`.
+- [x] Lofter: 600 poster går, 601 giver `ANE_KREDS_STOR`; 60 led går, 61 giver `ANE_KREDS_LED`; en ring standser uden fejl.
+- [x] Skriv funktionen (INVOKER). Commit: `feat(db): to personers aner i ét opslag (#622)`
+
+**Udført 31/12.** Lig facit for hver person i begge testbaser, alene og sammen med den næste, og for alle par blandt 41 udvalgte, i tre roller og fire tilstande.
+- **Tilstanden uden indeks** prøver kun hver 60. person i den store testbase: med gæstens egne regler og alle indeks slået fra koster ét kald dér 1,5-3 sekunder. Den lille base, som har de svære tilfælde, prøves helt.
+- **Mutationer, 22 brud ét ad gangen, 21 røde.** Det 22., filteret på objektet i `samme_som`, kan ikke ses: kredsen rummer altid alle synlige poster om samme person.
+- **På kopien** (`tools/udsnit-622/kontrol_aner.py`): 400 par, også med personer gjort levende, alle lig facit og ingen skjulte. Pakket fylder svaret 3 kB, højst 7. Alle 4.081 synlige personer én ad gangen: midterst 6 ms,
+  langsomst 31, største kreds 102 poster mod loftet på 600.
 
 ### Opgave 5: Navnelisten
 
