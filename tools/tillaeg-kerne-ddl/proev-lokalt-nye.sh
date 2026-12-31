@@ -2,9 +2,9 @@
 # Nye børn og ægtefæller i et tillæg (#883): prøver koer-blok.zsh tillaeg-nye-personer fra ende til anden på en LOKAL base med opdigtede data. Aldrig mod prod,
 # en kopi af prod eller et rigtigt dump. Fra repo-roden:
 #   bash tools/tillaeg-kerne-ddl/proev-lokalt-nye.sh <base på PROD_SQL med den udgivne opdigtede bog> <nyt præfiks> <ny arbejdsmappe>
-# Skabelonen er den samme som til proev-lokalt-kerne.sh; prøven lægger selv kernen på med kørescriptet. Skabelonen læses kun; prøvens egne baser hedder
-# <præfiks>_* og bevares. Det, de to blokke har til fælles (kopien, der ikke er hel, de øvrige forbindelsesvagter, afbrydelserne under COMMIT), prøver
-# proev-lokalt-kerne.sh; her prøves det, der er blokkens eget. Kræver zsh og en lokal superbruger over unix-socket.
+# Skabelonen laves af tests/sql/test-tillaeg-bog.sh med BEHOLD=<navn>; den læses kun. Prøvens egne baser hedder <præfiks>_* og bevares. Det, blokken har til fælles
+# med tillaeg-kerne (kopien, der ikke er hel, de øvrige forbindelsesvagter, afbrydelserne under COMMIT), blev prøvet af proev-lokalt-kerne.sh, før kernen kom i
+# prod; her prøves det, der er blokkens eget. Kræver zsh og en lokal superbruger over unix-socket.
 set -euo pipefail
 skabelon=${1:?base med den udgivne bog}
 navn=${2:?nyt præfiks}
@@ -21,7 +21,7 @@ katalog "$mappe/kat-prod"
 data() { pg_dump --data-only --schema=public --schema=private "$base" 2> /dev/null | grep -vE '^.(un)?restrict ' | LC_ALL=C sort | shasum -a 256; }   # hver række i begge skemaer
 import=$(q "$base" -c "SELECT id FROM private.creation_import WHERE status = 'publiceret'")
 
-# ---------- 1. Argumenter, og kernen skal være der først ----------
+# ---------- 1. Argumenter, og de tidligere blokke skal være der ----------
 koer 0 'OK toerloeb: ' $blok
 koer 0 'OK toerloeb fortryd-ddl: ' $blok fortryd-ddl
 koer 2 'Brug: ' $blok --ukendt
@@ -35,16 +35,12 @@ touch "$mappe/gammel-kopi"
 koer 1 'STOP TILLAEG_INGEN_FRISK_KOPI' $blok --jeg-mener-det
 koer 1 'STOP TILLAEG_INGEN_FRISK_KOPI' $blok fortryd-ddl --jeg-mener-det
 mv "$mappe/gammel-kopi" "$mappe/gammel-kopi-brugt"
+laas='public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)'
+q "$base" -c "ALTER FUNCTION $laas RENAME TO red_tillaeg_laas_vaek"     # som om kernen ikke var der
 koer 1 'FEJL TN_FOER_FORGAENGER: tillaeg-kerne' $blok --foer; nulevende foer
 koer 1 'STOP TILLAEG_RULLET_TILBAGE' $blok --jeg-mener-det; skrev 'FEJL TN_FOER_FORGAENGER: tillaeg-kerne'
-ens "$mappe/kat-prod" "trin 1"
-# Kernens egen generalprøve først, som i prod, så dens --efter har et katalog at sammenligne med.
-koer 0 'OK backup: ' tillaeg-kerne --backup
-dump=$(sed -n 's/^OK backup: //p' "$mappe/ud-$n.txt")
-blok=tillaeg-kerne sha_navn=SHA_KERNE_BLOK groen 'OK fortryd_ens: ' "$dump"
-koer 0 'OK udrulning: ' tillaeg-kerne --jeg-mener-det
-koer 0 'OK efter: ' tillaeg-kerne --efter; skrev 'OK katalog: det, blokken ændrede på kopien, er også ændret'
-katalog "$mappe/kat-kerne"; data > "$mappe/data"
+q "$base" -c "ALTER FUNCTION ${laas/laas(/laas_vaek(} RENAME TO red_tillaeg_laas"
+ens "$mappe/kat-prod" "trin 1"; data > "$mappe/data"
 echo "OK 1 argumenter, tørløb, kun lokal socket, krav om frisk kopi, og blokken nægter uden kernen"
 
 # ---------- 2. Før-kontrol, backup og generalprøve ----------
@@ -60,7 +56,7 @@ afvigelser_ok $ddl/kendte-afvigelser.txt; skrev 'OK raekketal: alle '
 ! grep -qE '^ANTAL laas_(Access|Exclusive)' "$mappe/ud-$n.txt" || fail "blokken låser en tabel mod læsning"
 kopi=$(sed -n 's/^dropdb //p' "$mappe/ud-$n.txt"); [ -n "$kopi" ] || fail "generalprøven nævner ikke kopien"
 vis '^(MAAL|ANTAL (laas|katalog|visning|importer|gp))'
-ens "$mappe/kat-kerne" "trin 2"
+ens "$mappe/kat-prod" "trin 2"
 echo "OK 2 før-kontrol, backup og generalprøve med bogens fortrydelse før og efter blokken"
 
 # ---------- 3. Generalprøven og før-kontrollen siger nej ----------
@@ -83,7 +79,7 @@ forslag=$(sed -n 's/.*Forslag til linjer: \([^ ]*\) .*/\1/p' "$mappe/ud-$n.txt")
 koer 1 'FEJL TN_FOER_TILSTAND: private.import_personer(uuid)=' $blok --foer
 q "$base" -c 'ALTER FUNCTION private.import_personer(uuid) CALLED ON NULL INPUT'
 [ -z "$(ls "$privat" | grep "^katalog-aendret-$blok-")" ] || fail "en rød generalprøve gemte det katalog, --efter bruger"
-ens "$mappe/kat-kerne" "trin 3"; data | cmp - "$mappe/data" || fail "trin 3 ændrede data"
+ens "$mappe/kat-prod" "trin 3"; data | cmp - "$mappe/data" || fail "trin 3 ændrede data"
 groen 'OK fortryd_ens: ' "$dump"     # en grøn igen, så --efter har et katalog at sammenligne med
 echo "OK 3 generalprøven stopper ved en skjult bog, en uventet lås, en ændret gæst, fortrydelse, rundtur eller katalog og en ny afvigelse"
 
@@ -97,7 +93,6 @@ koer 1 'FEJL TN_FOER_FINDES' $blok --jeg-mener-det
 ens "$mappe/kat-nye" "anden udrulning"
 koer 0 'OK efter: ' $blok --efter
 skrev 'OK katalog: det, blokken ændrede på kopien, er også ændret'; skrev 'OK gaest: '; skrev 'OK efter_nye: '
-koer 1 'STOP TILLAEG_KATALOG' tillaeg-kerne --efter     # kernens kontrol ser den nye bloks funktioner; derfor siger runbooken, at den ikke skal køres nu
 # En rettighed for meget; en, der mangler; en manglende funktion; en indstilling, kun sammenligningen med kopien ser; og en opsætning, der ikke kan læses.
 q "$base" -c 'GRANT EXECUTE ON FUNCTION private.tillaeg_ny(uuid,text) TO authenticated'
 koer 1 'FEJL VERIFY_FAILED: tillaeg-nye-personer' $blok --efter
@@ -141,16 +136,14 @@ q "$base" -c BEGIN -c 'SELECT count(*) FROM private.reimport_event' -c 'SELECT p
 sleep 0.5; koer 0 'OK fortryd-ddl: ' $blok fortryd-ddl --jeg-mener-det
 grep -qx 'ANTAL fortryd_ddl_forsoeg 1' "$mappe/ud-$n.txt" || fail "tilbagerulningen ventede på en læser"
 wait "$laeser"; vis '^(MAAL|ANTAL (fortryd|laas))'
-ens "$mappe/kat-kerne" "tilbagerulningen"; data | cmp - "$mappe/data" || fail "tilbagerulningen ændrede data"
+ens "$mappe/kat-prod" "tilbagerulningen"; data | cmp - "$mappe/data" || fail "tilbagerulningen ændrede data"
 koer 0 'OK fortryd-ddl: ' $blok fortryd-ddl --jeg-mener-det
-ens "$mappe/kat-kerne" "tilbagerulningen igen"
+ens "$mappe/kat-prod" "tilbagerulningen igen"
 koer 0 'OK foer: ' $blok --foer
-koer 0 'OK efter: ' tillaeg-kerne --efter; skrev 'OK katalog: det, blokken ændrede på kopien, er også ændret'     # kernen er hel igen
 koer 0 'OK udrulning: ' $blok --jeg-mener-det
 ens "$mappe/kat-nye" "udrulningen igen"
 koer 0 'OK fortryd-ddl: ' $blok fortryd-ddl --jeg-mener-det
-koer 0 'OK fortryd-ddl: ' tillaeg-kerne fortryd-ddl --jeg-mener-det
-ens "$mappe/kat-prod" "begge tilbagerulninger, den nyeste først"
-echo "OK 5 tilbagerulning: afvist efter en ny person og ved en åben import; ellers er kataloget præcis kernens, og kernen kan rulles tilbage bagefter"
+ens "$mappe/kat-prod" "den sidste tilbagerulning"
+echo "OK 5 tilbagerulning: afvist efter en ny person og ved en åben import; ellers er kataloget præcis som før blokken"
 echo "Baserne bevares: ${navn}_*"
 echo "OK proev-lokalt-nye"
