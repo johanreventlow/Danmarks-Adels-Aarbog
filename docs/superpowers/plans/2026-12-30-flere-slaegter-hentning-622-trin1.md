@@ -182,8 +182,8 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 **Udført 31/12.** Lig facit for hver person i begge testbaser, alene og sammen med den næste, og for alle par blandt 41 udvalgte, i tre roller og fire tilstande.
 - **Tilstanden uden indeks** prøver kun hver 60. person i den store testbase: med gæstens egne regler og alle indeks slået fra koster ét kald dér 1,5-3 sekunder. Den lille base, som har de svære tilfælde, prøves helt.
 - **Mutationer, 22 brud ét ad gangen, 21 røde.** Det 22., filteret på objektet i `samme_som`, kan ikke ses: kredsen rummer altid alle synlige poster om samme person.
-- **På kopien** (`tools/udsnit-622/kontrol_aner.py`): 400 par, også med personer gjort levende, alle lig facit og ingen skjulte. Pakket fylder svaret 3 kB, højst 7. Alle 4.081 synlige personer én ad gangen: midterst 6 ms,
-  langsomst 31, største kreds 102 poster mod loftet på 600.
+- **På kopien** (`tools/udsnit-622/kontrol_aner.py`): 400 par, også med personer gjort levende, alle lig facit og ingen skjulte. Pakket fylder svaret 3 kB, højst 7. Alle 4.081 synlige personer én ad gangen: midterst 5-6 ms,
+  99 % under 23, langsomst 31 i den ene kørsel og 144 i den anden, største kreds 102 poster mod loftet på 600.
 
 ### Opgave 5: Navnelisten
 
