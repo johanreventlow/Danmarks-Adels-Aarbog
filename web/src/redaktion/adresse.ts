@@ -1,5 +1,5 @@
 // Redaktionens adresser (#552, etape 3; stierne matcher web/vercel.json's SPA-fallback):
-//   /redaktion → personer · /redaktion/:slags → listen · /redaktion/:slags/:id → posten · /redaktion/person/:id/samlet
+//   /redaktion → Overblik (Personer for andre end redaktører) · /redaktion/:slags → listen · /redaktion/:slags/:id → posten · /redaktion/person/:id/samlet
 // Listens søgning, filter, sortering, linje og bogstav står efter »?«, så en liste kan genfindes og deles.
 import { slagsFor } from './slags';
 
@@ -19,7 +19,7 @@ const EGNE_FILTRE: Record<string, readonly string[]> = {
 /** Adressens del uden parametre. */
 export function parseRedaktionPath(path: string): { entity: string; recordId: string | null; visning: 'samlet' | null } {
   const seg = path.split('/').filter(Boolean); // ['redaktion', entity?, id?, visning?]
-  const entity = seg[1] || 'person';
+  const entity = seg[1] || 'overblik';
   return { entity, recordId: seg[2] || null, visning: entity === 'person' && seg[2] && seg[3] === 'samlet' ? 'samlet' : null };
 }
 export function redaktionPath(entity: string, recordId: string | null): string {

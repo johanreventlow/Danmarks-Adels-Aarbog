@@ -142,7 +142,7 @@ describe('adressen', () => {
   });
 
   test('ingen_post_aabnes_af_sig_selv', async () => {
-    await aabn('/redaktion', 'Personer · 3');
+    await aabn('/redaktion/person', 'Personer · 3');
     expect(screen.queryByText(/^id -/)).toBeNull();
     expect(mocks.fetchPersonEvidence).not.toHaveBeenCalled();
   });
@@ -298,16 +298,16 @@ describe('arbejdskøerne', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
     expect(await screen.findByRole('heading', { name: 'Personer · 1 af 3' })).toBeTruthy();
   });
-  test('tal_falder_efter_afgoerelse, og menuskift henter det ikke igen', async () => {
+  test('tal_falder_efter_afgoerelse: Overblik henter tallet igen', async () => {
     mocks.fetchForaeldreKonfliktAntal.mockResolvedValueOnce(7).mockResolvedValue(6);
-    vis('/redaktion/person/-1');
-    expect(await screen.findByLabelText('7 venter')).toBeTruthy();
-    act(() => navigate('/redaktion/estate'));
-    await screen.findByRole('heading', { name: 'Godser · 2' });
-    expect(mocks.fetchForaeldreKonfliktAntal).toHaveBeenCalledTimes(1);
+    vis('/redaktion');
+    const tal = async () => (await screen.findByRole('link', { name: 'Forældre, der ikke er afgjort' })).closest('li')!;
+    await waitFor(async () => expect((await tal()).textContent).toContain('7'));
     act(() => navigate('/redaktion/person/-1'));
     fireEvent.click(await screen.findByText('Markér'));
-    expect(await screen.findByLabelText('6 venter')).toBeTruthy();
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
+    act(() => navigate('/redaktion/overblik'));
+    await waitFor(async () => expect((await tal()).textContent).toContain('6'));
   });
   test('media_filter_fra_adressen', async () => {
     vis('/redaktion/media?filter=papirkurv');

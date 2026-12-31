@@ -39,6 +39,7 @@ vi.mock('../components/kortredaktoer/PlaceringsKort', () => ({ PlaceringsKort: (
 vi.mock('../data/model', () => ({ loadModel: vi.fn(async () => null) }));
 
 import { slaaOevetilstandTil } from '../test/oevetilstand';
+import { vaelgUnderMere } from '../test/menu';
 import Redaktion from '../Redaktion';
 
 const session: RedSession = { email: 'red@example.dk', role: 'redaktion', userId: 'u1' };
@@ -241,7 +242,7 @@ describe('Steders kvittering', () => {
     await vis();
     await placer();
     await raekke('Eksempelrup');
-    fireEvent.click(screen.getByText('Feed-styring'));
+    vaelgUnderMere('Feed-styring');
     await waitFor(() => expect(window.location.pathname).not.toBe('/redaktion/steder'));
     fireEvent.click(kvittering().getByRole('button', { name: 'Se historik' }));
     await waitFor(() => expect(window.location.pathname).toBe('/redaktion/steder'));
@@ -911,7 +912,7 @@ describe('Steders kvittering', () => {
     await placer();
     const slip = laastIndtil();
     fireEvent.click(await fortrydKnap());
-    fireEvent.click(screen.getByText('Feed-styring'));
+    vaelgUnderMere('Feed-styring');
     await waitFor(() => expect(window.location.pathname).not.toBe('/redaktion/steder'));
     await tilSteder();
     await raekke('Eksempelby');

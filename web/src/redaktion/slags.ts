@@ -42,7 +42,7 @@ export const SLAGS: readonly Slags[] = [
   { ...FAELLES, key: 'arms', ental: 'Våben', flertal: 'Våben', ikon: '⛨', plads: 'mere', liste: KUN_NAVN },
   { ...FAELLES, key: 'source', ental: 'Kilde', flertal: 'Kilder', ikon: '§', plads: 'mere', liste: {
     maerker: [], sorteringer: [EFTER_NAVN, { key: 'aar', label: 'År' }] } },
-  { ...FAELLES, key: 'media', ental: 'Medie', flertal: 'Medier', ikon: '▦', plads: 'billeder', liste: null },
+  { ...FAELLES, key: 'media', ental: 'Medie', flertal: 'Billeder', ikon: '▦', plads: 'billeder', liste: null },
   { ...FAELLES, key: 'foraeldre-konflikter', ental: 'Forældre-konflikt', flertal: 'Forældre-konflikter', ikon: '⚠', plads: 'overblik', liste: null },
   { ...FAELLES, key: 'kildepersonaer', ental: 'Kildepersona', flertal: 'Kildepersonaer', ikon: '⌕', plads: 'overblik', liste: null },
   { ...FAELLES, key: 'sammenlign', ental: 'Sammenlign udgaver', flertal: 'Sammenlign udgaver', ikon: '⇄', plads: 'overblik', liste: null },

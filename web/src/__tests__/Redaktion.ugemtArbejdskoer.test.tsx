@@ -42,6 +42,7 @@ vi.mock('../data/sourcePersona', async (importOriginal) => {
   };
 });
 
+import { vaelgUnderMere } from '../test/menu';
 import Redaktion from '../Redaktion';
 
 function App() { return usePath().startsWith('/redaktion') ? <Redaktion /> : <div>Websiden</div>; }
@@ -65,7 +66,7 @@ test.each([
   render(<App />);
   await skriv();
   expect(ugemteFormularer().map((f) => f.noegle)).toEqual([noegle]);
-  const skift = [() => fireEvent.click(screen.getByText('Organisationer')), () => act(() => navigate('/redaktion/org'))];
+  const skift = [() => vaelgUnderMere('Organisationer'), () => act(() => navigate('/redaktion/org'))];
   for (const s of skift) {
     s();
     await findUgemt();
