@@ -3,7 +3,7 @@
 // FK), så vi henter N flade queries og joiner i klienten. citation→source HAR FK og nestes.
 // joinEvidence er ren/testbar uden net.
 import { supabase } from '../supabase';
-import { erUdgivetSlaegt, slaegtsraekker, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, sletSpaerringFraPreview, UDEN_NAVN } from '@daa/core';
+import { erIkkeGods, erUdgivetSlaegt, slaegtsraekker, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, sletSpaerringFraPreview, UDEN_NAVN } from '@daa/core';
 import type { SletAarsag, SletSpaerring } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
@@ -23,10 +23,11 @@ export type RedPerson = {
   // afledt af linje-medlemskab. `navn` forbliver den RÅ visning_navn — redaktion collapser/
   // omskriver aldrig bogens påstand, kun et badge markerer at et efternavn er tilføjet ved visning.
   efternavnAfledt: boolean;
+  staged: boolean; // ikke publiceret
 };
 type RawRedPerson = {
   id: number; visning_navn: string | null; visning_efternavn: string | null; visning_foedt: string | null;
-  visning_doed: string | null; levende: boolean | null; privat: boolean | null;
+  visning_doed: string | null; levende: boolean | null; privat: boolean | null; staged: boolean | null;
 };
 
 export function mapRedPerson(r: RawRedPerson): RedPerson {
@@ -38,13 +39,14 @@ export function mapRedPerson(r: RawRedPerson): RedPerson {
     levende: Boolean(r.levende),
     privat: Boolean(r.privat),
     efternavnAfledt: r.visning_efternavn != null,
+    staged: Boolean(r.staged),
   };
 }
 
 // Uden id: alle. Med id: kun den persons linje, efter en rettelse (#860 R39-10).
 export async function fetchRedaktionPersoner(id?: string): Promise<RedPerson[]> {
   const rows = await getAll<RawRedPerson>(() => {
-    const q = supabase.from('person').select('id,visning_navn,visning_efternavn,visning_foedt,visning_doed,levende,privat');
+    const q = supabase.from('person').select('id,visning_navn,visning_efternavn,visning_foedt,visning_doed,levende,privat,staged');
     return (id == null ? q : q.eq('id', id)).order('id');
   });
   return rows.map(mapRedPerson);
@@ -786,7 +788,10 @@ export async function fetchLineages(): Promise<LineageRow[]> {
 
 // slags: kun for godser/majorater (vocab 'estate_slags'); bruges af godsredigeringen (#555).
 /** `label` er til visning (evt. »(uden navn)«); `navn` er godsets rå navn i databasen. */
-export type EntityRecord = { id: string; label: string; sub: string; badge: string; slags?: string | null; navn?: string | null };
+export type EntityRecord = { id: string; label: string; sub: string; badge: string; slags?: string | null; navn?: string | null;
+  sted?: string | null; udenSted?: boolean; // godser og majorater
+  udgave?: string | null; aar?: number | null; // kilder
+};
 
 // Trivielt læsbare entiteter (én tabel). Family/majorat/hverv/medie har ikke en simpel
 // liste-kilde og returnerer tom (UI viser "kommer"-tilstand) — dedikerede reads er follow-up.
@@ -862,6 +867,11 @@ export async function fetchSammenlagteGodser(): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
 }
 
+const GODS_FELTER = 'id,navn,slags,sted:sted_id(navn),godssted:godssted_id(navn)';
+type RawGods = { id: number; navn: string | null; slags: string | null; sted: { navn: string | null } | null; godssted: { navn: string | null } | null };
+const godsPost = (r: RawGods, art: string, badge: string): EntityRecord => ({ id: String(r.id), label: r.navn || UDEN_NAVN, navn: r.navn, sub: r.slags ?? art, badge, slags: r.slags,
+  sted: r.sted?.navn ?? r.godssted?.navn ?? null, udenSted: !r.sted && !r.godssted && !erIkkeGods(r.slags) });
+
 export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]> {
   const sel = async <T>(table: string, cols: string): Promise<T[]> =>
     getAll<T>(() => supabase.from(table).select(cols).order('id') as never);
@@ -869,15 +879,15 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
     // Sammenlagte dublet-skaller (relation sammenlagt_i, #471) står ikke i listen — som på læsersiden. Et dybt
     // link til et sammenlagt gods virker stadig (Redaktion viser, hvor det er lagt ind).
     const [rows, sammenlagt] = await Promise.all([
-      sel<{ id: number; navn: string | null; slags: string | null }>('estate', 'id,navn,slags'),
+      sel<RawGods>('estate', GODS_FELTER),
       fetchSammenlagteGodser(),
     ]);
     return rows.filter((r) => !sammenlagt.has(String(r.id)))
-      .map((r) => ({ id: String(r.id), label: r.navn || UDEN_NAVN, navn: r.navn, sub: r.slags ?? 'gods', badge: '⌂', slags: r.slags }));
+      .map((r) => godsPost(r, 'gods', '⌂'));
   }
   if (entity === 'source') {
-    const rows = await sel<{ id: number; titel: string | null; slags: string | null }>('source', 'id,titel,slags');
-    return rows.map((r) => ({ id: String(r.id), label: r.titel ?? '(uden titel)', sub: r.slags ?? 'kilde', badge: '§' }));
+    const rows = await sel<{ id: number; titel: string | null; slags: string | null; udgave: string | null; aar: number | null }>('source', 'id,titel,slags,udgave,aar');
+    return rows.map((r) => ({ id: String(r.id), label: r.titel ?? '(uden titel)', sub: r.slags ?? 'kilde', badge: '§', udgave: r.udgave, aar: r.aar }));
   }
   if (entity === 'org') {
     const rows = await sel<{ id: number; navn: string | null; slags: string | null }>('organisation', 'id,navn,slags');
@@ -890,11 +900,11 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
   if (entity === 'majorat') {
     // #554: et majorat er en ejerskabsform, der samler gårde (decisions 2026-11-26, #471). Lagret som
     // estate-rækker med en majorat-art; gårdene hører under det via relationen hører_under.
-    const rows = await getAll<{ id: number; navn: string | null; slags: string | null }>(() =>
-      supabase.from('estate').select('id,navn,slags').in('slags', [...MAJORAT_SLAGS]).order('navn').order('id') as never);
+    const rows = await getAll<RawGods>(() =>
+      supabase.from('estate').select(GODS_FELTER).in('slags', [...MAJORAT_SLAGS]).order('navn').order('id') as never);
     const sammenlagt = await fetchSammenlagteGodser();
     return rows.filter((r) => !sammenlagt.has(String(r.id)))
-      .map((r) => ({ id: String(r.id), label: r.navn || UDEN_NAVN, navn: r.navn, sub: r.slags ?? 'majorat', badge: '⚜', slags: r.slags }));
+      .map((r) => godsPost(r, 'majorat', '⚜'));
   }
   if (entity === 'narrative') {
     const rows = await sel<{ id: number; subjekt_type: string | null; tekst: string | null; privat: boolean | null }>(

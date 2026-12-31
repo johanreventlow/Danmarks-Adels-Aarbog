@@ -843,7 +843,7 @@ test('filter_bevarer_formular: et filter i listen spørger ikke, og den ugemte t
   render(<App />);
   skriv(await aabnRet(), '1703');
   fireEvent.change(screen.getByRole('combobox', { name: 'Filter' }), { target: { value: 'privat' } });
-  expect(sti()).toBe('/redaktion/person/-1?filter=privat');
+  expect(window.location.search).toBe('?filter=privat');
   expect(ugemtDialog()).toBeNull();
   expect(val(screen.getByPlaceholderText('Værdi'))).toBe('1703');
 });

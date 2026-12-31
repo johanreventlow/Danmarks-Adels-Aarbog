@@ -69,7 +69,7 @@ import { PersonPurgeUdbakke } from './components/PersonPurgeUdbakke';
 import { withUrl, fetchMediaFakta, type MediaFakta } from './data/media';
 import { supabase } from './supabase';
 import { buildBrowse } from './data/browse';
-import { HENTES_SOM_LISTE, familieRaekker, filtrer, hentRaekker, personRaekker, postRaekker } from './data/redaktionLister';
+import { HENTES_SOM_LISTE, familieRaekker, filtrer, hentRaekker, personRaekker, postRaekker, bogPladser } from './data/redaktionLister';
 import { kanoniskeLinjerPrPerson } from './data/lineage';
 import { initials } from './data/format';
 import { NarrativRenderer } from './components/NarrativRenderer';
@@ -90,6 +90,7 @@ import { SamletPerson, type Gemt, type SamletKontrakt } from './redaktion/Samlet
 import { findGruppe } from './redaktion/samletData';
 import { laesAdresse, parseRedaktionPath, redaktionPath, skrivAdresse } from './redaktion/adresse';
 import { PostListe } from './redaktion/PostListe';
+import { useKolonner } from './redaktion/useKolonner';
 import { SLAGS, slagsFor, type ListeRaekke, type Slags } from './redaktion/slags';
 import { useListeAdresse } from './redaktion/useListeAdresse';
 import { TilfoejEmbede } from './redaktion/svar/EmbedeForm';
@@ -1525,20 +1526,35 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     (l.kunSlaegten ? slaegter.find((s) => s.id === slaegtIdAfNoegle(l.linje))?.navn : null) ?? l.navn ?? `Linje ${l.linje}`;
   // Listens nøgler er kanoniske (én pr. linje på tværs af udgaver); filtret slår op i samme nøglerum.
   const linjeByPerson = useMemo(() => (model?.lineage ? kanoniskeLinjerPrPerson(model.lineage) : undefined), [model]);
+  // Uden valgt post fylder listen hele bredden. Billeder har sin egen opdeling, og kun redaktionen har en liste over familier.
+  const kunListe = !recordId && entity !== 'media' && (entity !== 'family' || role === 'redaktion');
+  const linjenavne = useMemo(() => {
+    const navne = new Map(linjeList.map((l) => [l.linje, l.navn ?? `Linje ${l.linje}`]));
+    return Object.fromEntries(Object.entries(linjeByPerson ?? {}).map(([id, l]) => [id, l.map((x) => navne.get(x) ?? x)]));
+  }, [linjeList, linjeByPerson]);
+  const { kolonner, fejl: kolonneFejl } = useKolonner(entity, kunListe && role === 'redaktion', skriveRevision + aendringsRevision);
+  // Et sted kan være rettet fra en anden side, så godslisterne hentes igen, næste gang de åbnes.
+  useEffect(() => {
+    if (entity === 'estate' || entity === 'majorat') return; // de henter selv igen (refreshGodser)
+    fetchedRef.current.delete('estate');
+    fetchedRef.current.delete('majorat');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skriveRevision, aendringsRevision]);
   // Den åbne liste: alle rækker og de viste. Personer søges og filtreres som de andre; buildBrowse står for linje, rækkefølge og bogstaver.
   const raekker = useMemo((): ListeRaekke[] => {
-    if (entity === 'person') return personRaekker(persons);
+    if (entity === 'person') return personRaekker(persons, kunListe ? bogPladser(sources, model?.bogNrBy, linjenavne) : undefined);
     if (entity === 'family') {
       const navne = new Map(persons.map((p) => [p.id, p.navn]));
       return Array.isArray(familieArk) ? familieRaekker(familieArk, (id) => navne.get(id) ?? `#${id}`, sources) : [];
     }
+    const udgaveAf = (id: string) => sources.find((s) => s.id === lineages.find((l) => String(l.id) === id)?.source_id)?.udgave ?? '';
     // Slægts/linje-tekster (Slice C3): »Generelt« (fast sentinel) og én række pr. linje, samlet pr. slægt.
     if (entity === 'slaegt') {
-      const linje = (id: string, navn: string, noegle: string, slaegt?: string): ListeRaekke => ({ id, navn, noegle, sted: '', maerker: [], soegetekst: slaegt ? [navn, slaegt] : [navn], aar: [] });
-      return [linje('generelt', GENERELT, 'hele slægten'), ...tekstlinjer.map((l) => linje(l.id, l.label, l.sub, l.slaegt?.navn))];
+      const linje = (id: string, navn: string, noegle: string, slaegt?: string, sted = ''): ListeRaekke => ({ id, navn, noegle, sted, maerker: [], soegetekst: slaegt ? [navn, slaegt] : [navn], aar: [] });
+      return [linje('generelt', GENERELT, 'hele slægten'), ...tekstlinjer.map((l) => linje(l.id, l.label, l.sub, l.slaegt?.navn, udgaveAf(l.id)))];
     }
-    return postRaekker(entity, records);
-  }, [entity, persons, familieArk, sources, tekstlinjer, records]);
+    return postRaekker(entity, records).map((r) => ({ ...r, sted: [r.sted, kolonner.get(r.id)].filter(Boolean).join(' · ') }));
+  }, [entity, persons, familieArk, sources, tekstlinjer, records, kolonner, kunListe, model, linjenavne, lineages]);
   const fundne = useMemo(() => filtrer(raekker, entity, adresse), [raekker, entity, adresse]);
   // En linje, der ikke findes (længere), afgrænser ikke.
   const activeLinje = linjeList.some((l) => l.linje === adresse.linje) ? adresse.linje : null;
@@ -2298,8 +2314,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   };
   const aabnGammel = (id: string) => navigate(redaktionPersonPath(id));
 
-  // Uden valgt post fylder listen hele bredden. Billeder har sin egen opdeling, og kun redaktionen har en liste over familier.
-  const kunListe = !recordId && entity !== 'media' && (entity !== 'family' || role === 'redaktion');
 
   // ============ RENDER ============
   return (
@@ -2572,6 +2586,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             {opretterGods ? 'Opretter gods…' : navn ? `+ Opret gods »${navn}«` : '+ Nyt gods (skriv navnet i søgefeltet)'}
           </button>
         ) : undefined }}
+        besked={kolonneFejl && <div role="status" style={{ padding: '0 16px 10px', fontSize: 13, color: T.inkMuted }}>Nogle oplysninger kunne ikke hentes, så en kolonne mangler.</div>}
         overListen={b ? renderLinjerOgBogstaver(b) : entity === 'slaegt' ? renderSlaegterFejl() : undefined}
         foerRaekke={(r, forrige) => {
           if (b?.grouped) return initialOf(r.navn) !== (forrige && initialOf(forrige.navn))
