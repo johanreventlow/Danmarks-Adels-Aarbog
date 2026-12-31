@@ -47842,7 +47842,7 @@ $purge_undtagelser$;
 -- Projektejeren 2026-12-31: slettes et barn helt, bliver forældrenes vielse; den handler om dem og ikke om barnet. Alt andet på familien slettes
 -- som før (review 37, løsning A). Så længe barnet er skjult, ser gæster kun vielsens dato; er barnet væk, ser de også citater og fri tekst. Derfor må
 -- intet, der nævner barnet, blive stående, heller ikke i historikken: en fortrydelse kunne ellers hente det frem.
--- Hvad der søges efter: fornavnene (også hvert led af »Anne-Marie«), forbogstavet foran slægtsnavnet (»Z. Malurthøj«) og fødselsåret, som i kontrollen af
+-- Hvad der søges efter: fornavnene (også hvert led af »Anne-Marie«, også når det kun står i et fødenavn), forbogstavet foran slægtsnavnet (»Z. Malurthøj«) og fødselsåret, som i kontrollen af
 -- bogens tekst. Slægtsnavnet alene er også forældrenes. Begynder intet af navnene med et rigtigt fornavn (»Z. Malurthøj«, »NN«), er der ingen række.
 CREATE OR REPLACE FUNCTION private.person_purge_navnesoegning(p_person_id bigint)
 RETURNS TABLE(ord text[],aar text) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $person_purge_navnesoegning$
@@ -47855,6 +47855,8 @@ BEGIN
   v_n:=private.bogtekst_soegenavne(p_person_id,v_personaer);
   v_for:=ARRAY(SELECT jsonb_array_elements_text(v_n->'fornavne'));
   IF v_for='{}' THEN RETURN; END IF;
+  v_navne:=v_navne||ARRAY(SELECT a.vaerdi_tekst FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
+    WHERE f.subjekt_type='person' AND f.subjekt_id=p_person_id AND f.faktatype IN ('navn','tilnavn','fødenavn','adelsnavn') AND a.vaerdi_tekst IS NOT NULL);
   RETURN QUERY SELECT v_for||ARRAY(SELECT jsonb_array_elements_text(v_n->'sammensatte'))
       ||ARRAY(SELECT f||' '||s FROM unnest(v_for) f CROSS JOIN jsonb_array_elements_text(v_n->'slaegtsnavne') s)
       ||ARRAY(SELECT DISTINCT private.bogtekst_normal(d) FROM unnest(v_navne) t CROSS JOIN LATERAL regexp_split_to_table(t,'[[:space:],.;:()]+') w CROSS JOIN LATERAL regexp_split_to_table(w,'[-‐‑]') d

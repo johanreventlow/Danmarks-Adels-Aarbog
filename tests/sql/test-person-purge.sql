@@ -5944,7 +5944,9 @@ DO $t$ BEGIN
   PERFORM public.begin_change_set('vielse_barn','fixture',NULL,NULL);
   INSERT INTO public.slaegt(navn,sorteringsnavn,slug) SELECT 'Malurthøj','Malurthøj','malurthoej-vielse' WHERE NOT EXISTS (SELECT 1 FROM public.slaegt WHERE navn='Malurthøj');
 END $t$;
-SELECT pg_temp.vb_familie('a','Zaxaria Anne-Grethe Malurthøj'),pg_temp.vb_familie('m','August Malurthøj'),pg_temp.vb_familie('z','Z. Malurthøj'),pg_temp.vb_familie('n','NN Malurthøj') \g /dev/null
+SELECT pg_temp.vb_familie('a','Zaxaria Anne-Grethe Malurthøj'),pg_temp.vb_familie('m','August Malurthøj'),pg_temp.vb_familie('z','Z. Malurthøj'),pg_temp.vb_familie('n','NN Malurthøj'),pg_temp.vb_familie('f','Zaxaria Malurthøj') \g /dev/null
+-- Dobbeltnavnet står kun i fødenavnet.
+SELECT public.red_opret_fakta('person',pg_temp.vb('f_barn'),'fødenavn','Zaxaria Karen-Petrea Malurthøj'),purge_test.nyt() \g /dev/null
 
 -- Én vielse pr. sag. vil: hvad der sker med vielsen og dens ene citat.
 CREATE TEMP TABLE vb_sag(nr int GENERATED ALWAYS AS IDENTITY,fam text,sag text,vaerdi text,dato text,paa_barnet boolean,citat text,side text,citat_dato text,kvalitet text,vil text,fact_id bigint,citation_id bigint);
@@ -5967,6 +5969,7 @@ INSERT INTO vb_sag(fam,sag,vaerdi,dato,paa_barnet,citat,side,citat_dato,kvalitet
   ('m','et fornavn, der også er en måned',NULL,'5. august 1960',false,'Kirkebogen','12','5. august 1961',NULL,'bliver, citation'),
   ('m','måneden er barnet i citatet',NULL,'5. august 1960',false,'ved Augusts daab','12',NULL,NULL,'bliver, slet'),
   ('z','barnet har kun et forbogstav',NULL,'1960',false,'Kirkebogen','12',NULL,NULL,'slettes'),
+  ('f','et led af et dobbeltnavn i fødenavnet',NULL,'1960',false,'set af Petrea','12',NULL,NULL,'bliver, slet'),
   ('n','barnet har intet navn',NULL,'1960',false,'Kirkebogen','12',NULL,NULL,'slettes');
 DO $t$
 DECLARE s record; v_f bigint; v_a bigint; v_c bigint;
@@ -5988,7 +5991,7 @@ BEGIN
     PERFORM pg_temp.vb_skal(s.sag,CASE WHEN EXISTS (SELECT 1 FROM vb_svar x WHERE x.fam=s.fam AND x.art='fact' AND x.id=s.fact_id)
       THEN 'bliver, '||(SELECT x.art FROM vb_svar x WHERE x.fam=s.fam AND x.art IN ('citation','slet') AND x.id=s.citation_id) ELSE 'slettes' END,s.vil);
   END LOOP;
-  PERFORM pg_temp.vb_skal('sager',(SELECT count(*)::text FROM vb_sag),'19');
+  PERFORM pg_temp.vb_skal('sager',(SELECT count(*)::text FROM vb_sag),'20');
 END $t$;
 \echo OK vielse_barn_sager
 
