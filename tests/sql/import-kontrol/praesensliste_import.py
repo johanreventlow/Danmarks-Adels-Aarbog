@@ -119,6 +119,18 @@ def ctrl_c(trin: str, nr: int = 1) -> str:
     return tekst
 
 
+def analyseret(base: str) -> str:
+    """Hvornår statistikken sidst blev opdateret af et ANALYZE, nogen bad om."""
+    return psql("SELECT pg_stat_force_next_flush(); SELECT coalesce(max(last_analyze)::text,'aldrig') FROM pg_stat_all_tables WHERE relid='private.interpretation'::regclass", base).splitlines()[-1]
+
+
+def med_statistik(base: str, gjort, ventet: bool = True) -> str:
+    foer = analyseret(base)
+    ud = gjort()
+    kraev((analyseret(base) != foer) is ventet and ("BEMÆRK statistikken" in ud) is (not ventet), f"statistikken blev{' ikke' if ventet else ''} opdateret: {ud}")
+    return ud
+
+
 def proev_base() -> None:
     kald("status", base="postgres", kode=1, siger="KAEDE_LOKAL_KOPI_AFVIST")
     kald("status", base=f"{PRAEFIKS}_findes_ikke", kode=1, siger="STOP")
@@ -235,7 +247,7 @@ def kopien() -> dict:
     (mappe / "kernesvar.json").write_bytes(svar)
     print("  ark: kørt igen med svar, uden svar og med andre spørgsmål")
     proev_plan()
-    uroert("synlighed", lambda: kald("synlighed", siger="0 personer skifter synlighed"))
+    med_statistik(KOPI, lambda: uroert("synlighed", lambda: kald("synlighed", siger="0 personer skifter synlighed")))
     kald("udgiv", "--skriv", kode=1, siger="LISTE_RAEKKEFOELGE")      # ingen grøn prøve endnu
     ud = [uroert("proev", lambda: kald("proev", siger="OK proev")) for _ in range(2)]
     summer = [re.search(r"pakke ([0-9a-f]{64})", u)[1] for u in ud]
@@ -296,7 +308,7 @@ def udgivelse(mappe: Path) -> None:
     kraev(f"AFVIGER gæst, væk: 1 personer: {GERDA}" in ud, ud)
     psql(f"SET session_replication_role=replica; UPDATE public.person SET staged=false WHERE id={GERDA}")
     # Fortrydelsen: prøve, brudt forbindelse, skrevet, igen.
-    uroert("fortryd uden flag", lambda: kald("fortryd", siger="tillægget kan fortrydes"))
+    med_statistik(KOPI, lambda: uroert("fortryd uden flag", lambda: kald("fortryd", siger="tillægget kan fortrydes")))
     with brud("^COMMIT$", "draeb_foer", nr=3) as (m, _):     # to autorisationer og så skrivningen; serverens proces dør før COMMIT
         midt = aftryk()
         kald("fortryd", "--skriv", miljoe=m, kode=1, siger="TILLAEG_FORBINDELSE_AFBRUDT")
@@ -330,7 +342,9 @@ def proev_prod() -> None:
     a, b = (set(json.loads(fil(f"{m}/skabelon.json").read_text())["svar"]) for m in (f"kopi-{KOPI}", "prod"))
     print(f"  spørgsmål med samme id i de to baser: {len(a & b)} af {len(b)}")
     besvar(mappe)
-    kraev("statistikken i prod er ikke opdateret" in som_prod("proev", siger="OK proev"), "ANALYZE i prod uden flaget")
+    for trin, siger in (("synlighed", "OK synlighed"), ("proev", "OK proev"), ("fortryd", "tillægget kan fortrydes")):
+        med_statistik(PROD, lambda: som_prod(trin, siger=siger), ventet=False)
+        med_statistik(PROD, lambda: som_prod(trin, "--jeg-mener-det", siger=siger))
     kopi = fil(f"kopi-{KOPI}/tilstand.json")
     gemt = json.loads(kopi.read_text())
     for hvad, ret in (("ingen prøve", {}), ("en anden plan", {"proev": gemt["trin"]["proev"] | {"plan_sha256": "0" * 64}}), ("en anden liste.json", {"proev": gemt["trin"]["proev"] | {"liste_sha256": "0" * 64}}),

@@ -86,6 +86,7 @@ FORKLARING = {
     "TILLAEG_ARK_FREMMED": "arket er ikke det, tillægget er udgivet med",
     "TILLAEG_VISNING_AENDRET": "en persons gemte navn, titel eller leveår ville ændre sig på en måde, arket ikke viste; lav arket igen",
     "TILLAEG_GRUNDLAG_AENDRET": "noget om personerne er ændret, siden arket blev lavet; lav arket igen",
+    "TILLAEG_TIDSGRAENSE": "serveren stoppede kørslen ved tidsgrænsen. Er basens statistik gammel, tager den meget længere: kør trinnet igen med frisk statistik (i prod med --jeg-mener-det)",
     "TILLAEG_STATUS": "importens status passer ikke til trinnet",
 }
 
@@ -316,14 +317,26 @@ class Liste:
     def basen(self) -> dict:
         return json.loads(self.psql("tilstand", HER / "tilstand.sql", noegle=self.k["noegle"], stamtavle=self.k["stamtavle"]["id"], stamtavle_udgave=self.k["stamtavle"]["udgave"], app=APP))
 
-    def kraev_skrivning(self) -> None:
-        """Alt, der skal være på plads, før noget skrives. Kaldes, før trinnet begynder."""
+    def kraev_ledig(self) -> None:
+        """En tidligere kørsel, der stadig arbejder i basen, skal være færdig først."""
         for _ in range(6):
             if not self.nu["i_gang"]:
                 break
             time.sleep(1)
             self.nu = self.basen()
         krav(not self.nu["i_gang"], "LISTE_STADIG_I_GANG", "en tidligere kørsel arbejder stadig i basen, så dens udfald er ikke afgjort; vent et par minutter")
+
+    def statistik(self) -> None:
+        """Frisk statistik før enhver kørsel af hele tillægget; uden den kan den ramme serverens tidsgrænse. I prod kun med --jeg-mener-det."""
+        if self.prod and not self.mener_det:
+            print("BEMÆRK statistikken i prod er ikke opdateret; det kræver --jeg-mener-det. Kørslen kan være langsommere end ellers og ramme tidsgrænsen")
+            return
+        self.kraev_ledig()
+        self.psql("analyse", HER / "analyse.sql")
+
+    def kraev_skrivning(self) -> None:
+        """Alt, der skal være på plads, før noget skrives. Kaldes, før trinnet begynder."""
+        self.kraev_ledig()
         if not self.prod:
             return
         krav(self.mener_det, "LISTE_FLAG_MANGLER", "en skrivning i prod kræver --jeg-mener-det")
@@ -540,6 +553,7 @@ class Liste:
             return
         self.kraev_forberedt()
         self.besvaret_ark()
+        self.statistik()
         r = self.tillaeg("synlighed", self.pakke(self.fil("ark.json")), ok=(0, 1))
         if r.returncode == 0:
             print("OK synlighed: 0 personer skifter synlighed, for gæst og for medlem")
@@ -560,10 +574,7 @@ class Liste:
         self.kraev_forberedt()
         self.noter("proev")     # en rød prøve må ikke efterlade en grøn fra før
         ark = self.besvaret_ark()
-        if self.prod and not self.mener_det:
-            print("BEMÆRK statistikken i prod er ikke opdateret; det kræver --jeg-mener-det. Prøven kan være langsommere, end udgivelsen bliver")
-        else:
-            self.psql("analyse", HER / "analyse.sql", skriver=True)
+        self.statistik()
         self.hent("kendte-nu", L / "presens_kendte.sql", "kendte-nu.json", stamtavle=self.k["stamtavle"]["id"], noder=self.fil("noder.json").read_text(encoding="utf-8"))
         self.py("presens_kernark.py", "efterse", self.mappe / "plan.json", "--eksport", self.mappe / "importklar.json", "--kendte", self.fil("kendte-nu.json"), "--personer", self.fil("personer.json"),
                 "--ark", self.fil("ark.json"))
@@ -662,6 +673,7 @@ class Liste:
         # Er tillægget aldrig godkendt i basen, er der kun de private rækker, og så kan det seneste ark bruges.
         ark = self.fil("udgivet-ark.json" if imp["ark_sha256"] else "ark.json")
         krav(ark.exists() and imp["ark_sha256"] in (None, sha(ark)), "TILLAEG_ARK_FREMMED")
+        self.statistik()
         svar = self.svar(self.tillaeg("fortryd-proev", self.pakke(ark, fortryd=True), "--fortryd"))
         print(f"MAAL fortryd-proev {svar['sekunder']} s")
         if self.skriver:
@@ -689,7 +701,7 @@ def main(argv: "list | None" = None) -> int:
     hvor.add_argument("--kopi", metavar="BASE")
     hvor.add_argument("--prod", action="store_true")
     ap.add_argument("--skriv", action="store_true", help="gem ændringen; uden er alt en prøve, der rulles tilbage")
-    ap.add_argument("--jeg-mener-det", action="store_true", help="kræves sammen med --skriv i prod")
+    ap.add_argument("--jeg-mener-det", action="store_true", help="kræves sammen med --skriv i prod, og for at opdatere statistikken dér")
     a = ap.parse_args(argv)
     os.umask(0o077)
     x = None

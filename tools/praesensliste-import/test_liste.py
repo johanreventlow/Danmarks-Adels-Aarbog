@@ -222,6 +222,25 @@ def test_scriptet_lover_aldrig_at_intet_er_skrevet():
     assert "intet er skrevet" not in Path(li.__file__).read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("prod,mener_det,ventet", [(False, False, ["ledig", "analyse"]), (True, False, []), (True, True, ["ledig", "analyse"])])
+def test_statistikken(tmp_path, capsys, prod, mener_det, ventet):
+    x, gjort = bar_liste(tmp_path), []
+    x.prod, x.mener_det = prod, mener_det
+    x.kraev_ledig, x.psql = lambda: gjort.append("ledig"), lambda navn, *_, **__: gjort.append(navn)
+    x.statistik()
+    assert gjort == ventet and ("BEMÆRK statistikken" in capsys.readouterr().out) is (not ventet)
+
+
+def test_statistikken_venter_paa_en_tidligere_koersel(tmp_path, monkeypatch):
+    x = bar_liste(tmp_path)
+    x.nu, x.basen = {"i_gang": 1}, lambda: {"i_gang": 1}
+    x.psql = lambda *_, **__: pytest.fail("ANALYZE, mens en tidligere kørsel er i gang")
+    monkeypatch.setattr(li.time, "sleep", lambda _: None)
+    with pytest.raises(li.Stop) as e:
+        x.statistik()
+    assert e.value.kode == "LISTE_STADIG_I_GANG" and "statistik" in li.forklar("TILLAEG_TIDSGRAENSE")
+
+
 def test_analysens_tabeller_er_runbookens():
     rb = (li.REPO / "docs/runbooks/2026-12-26-tillaegskerne-ddl.md").read_text(encoding="utf-8")
     assert "\n".join(l for l in (li.HER / "analyse.sql").read_text(encoding="utf-8").splitlines() if not l.startswith("--")).strip() in rb

@@ -47,8 +47,8 @@ python3 tools/praesensliste-import/liste.py <trin> --mappe <mappe> --prod
 | `status` | Hvad basen selv siger. Skriver aldrig | |
 
 Uden `--skriv` er de skrivende trin en prøve, der rulles tilbage. I prod skal en skrivning også have `--jeg-mener-det` og en
-[frisk sikkerhedskopi](sikkerhedskopi.md). `proev` og `udgiv` opdaterer databasens statistik (`ANALYZE`); i prod sker det kun med `--jeg-mener-det`, så brug
-det også til `proev`. Prøver i prod holder redaktørerne ude, mens de kører: brug dem, når ingen redigerer.
+[frisk sikkerhedskopi](sikkerhedskopi.md). `synlighed`, `proev`, `udgiv` og `fortryd` opdaterer først databasens statistik
+(`ANALYZE`); i prod sker det kun med `--jeg-mener-det`, så brug det også til `synlighed`, `proev` og prøven af `fortryd`. Prøver i prod holder redaktørerne ude, mens de kører: brug dem, når ingen redigerer.
 
 Alle trin kan køres igen. Alt, der er lavet af en base, ligger i `<mappe>/kopi-<base>/` eller `<mappe>/prod/`, og `log/` dér har den fulde udskrift. Den kan
 rumme navne og må ikke sendes videre. Skærmen viser kun antal, id'er, summer og koder.
@@ -67,6 +67,7 @@ grøn prøve med samme plan, samme `liste.json` (byte for byte) og samme antal a
 | `LISTE_STADIG_I_GANG` | Den forrige kørsel arbejder stadig i basen. Vent |
 | `LISTE_SYNLIGHED` | Skriv fødsels- eller dødsdatoen for de nævnte id'er i Redaktionen, og kør `ark` igen. Tillægget må ikke selv ændre, hvem der kan ses |
 | `LISTE_PAKKE_AENDRET` | Svar, ark eller base er ændret siden prøven. Den nye pakke er nu prøvet; se tallene, og kør `udgiv` igen |
+| `TILLAEG_TIDSGRAENSE` | Serveren stoppede efter 180 sekunder. Kør trinnet igen med frisk statistik (i prod med `--jeg-mener-det`), når serveren har lidt at lave |
 | `LISTE_FOR_LANGSOM` | Vent, til serveren er hurtigere, og kør `proev` igen |
 | `LISTE_FORKERT_BASE` | Basen med det navn er en anden end sidst (fx en ny kopi). Omdøb undermappen, og begynd forfra mod den nye |
 | `LISTE_PLAN_UDGAVE` | `liste.json` og `plan.json` hører til hver sin liste. Ret den forkerte |
