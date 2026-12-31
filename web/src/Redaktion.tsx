@@ -1542,7 +1542,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     fetchedRef.current.delete('majorat');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skriveRevision, aendringsRevision]);
-  // Den åbne liste: alle rækker og de viste. Personer søges og filtreres som de andre; buildBrowse står for linje, rækkefølge og bogstaver.
   // Personer og familier vises både i deres liste og i søgningen.
   const personliste = useMemo(() => (entity === 'person' || entity === 'soeg'
     ? personRaekker(persons, kunListe ? bogPladser(sources, model?.bogNrBy, linjenavne) : undefined, mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]) : []),
@@ -1552,6 +1551,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const navne = new Map(persons.map((p) => [p.id, p.navn]));
     return familieRaekker(familieArk, (id) => navne.get(id) ?? `#${id}`, sources);
   }, [entity, familieArk, persons, sources]);
+  // Den åbne liste: alle rækker og de viste. Personer søges og filtreres som de andre; buildBrowse står for linje, rækkefølge og bogstaver.
   const raekker = useMemo((): ListeRaekke[] => {
     if (entity === 'person') return personliste;
     if (entity === 'family') return familieliste;
