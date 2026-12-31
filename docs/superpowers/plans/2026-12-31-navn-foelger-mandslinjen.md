@@ -66,4 +66,4 @@ Uden fakta af de to typer er alle viste navne uændrede, så blokken kræver ing
 
 ## Rækkefølge
 
-PR #991 kom i prod først (§135); denne blok er bygget om oven på den. Kommer #976 før den, skiftes `PROD_SQL` og paragrafnummeret igen.
+PR #991 (§135) og PR #976 (§136) kom i prod først; denne blok er bygget om oven på dem.
