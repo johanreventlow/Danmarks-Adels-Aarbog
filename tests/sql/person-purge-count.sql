@@ -90,7 +90,7 @@ vielse_bliver AS MATERIALIZED (
 -- De citater på den, der nævner P, slettes.
 vielse_citat AS MATERIALIZED (
   SELECT c.id FROM public.citation c JOIN public.assertion a ON a.id=c.assertion_id, p_fornavn n
-   WHERE a.target_type='fact' AND a.target_id IN (SELECT id FROM vielse_bliver) 
+   WHERE a.target_type='fact' AND a.target_id IN (SELECT id FROM vielse_bliver)
      AND EXISTS (SELECT 1 FROM unnest(n.ord) o WHERE position(o IN lower(concat_ws(' ',c.citat_tekst,c.side,c.citat_dato)))>0)),
 -- F_fam: de fakta på Fam_c, der slettes.
 fact_fam AS MATERIALIZED (SELECT id FROM fact_fam_alle EXCEPT SELECT id FROM vielse_bliver),
@@ -312,6 +312,12 @@ ce_hits AS MATERIALIZED (
           AND EXISTS (SELECT 1 FROM (VALUES (ce.foer),(ce.efter)) v(j)
                        WHERE v.j->>'assertion_id' IN (SELECT idt FROM hist_asrt)))
       OR (ce.tabel='citation' AND ce.row_pk->>'id' IN (SELECT id::text FROM vielse_citat))
+      -- Hændelser på vielsen, der bliver, hvis tekst nævner P.
+      OR (ce.tabel IN ('assertion','citation') AND EXISTS (SELECT 1 FROM (VALUES (ce.foer),(ce.efter)) v(j), p_fornavn n
+           WHERE (v.j->>'target_type'='fact' AND v.j->>'target_id' IN (SELECT id::text FROM vielse_bliver)
+               OR v.j->>'assertion_id' IN (SELECT h.row_pk->>'id' FROM public.change_event h WHERE h.tabel='assertion'
+                    AND coalesce(h.efter,h.foer)->>'target_type'='fact' AND coalesce(h.efter,h.foer)->>'target_id' IN (SELECT id::text FROM vielse_bliver)))
+             AND EXISTS (SELECT 1 FROM unnest(n.ord) o WHERE position(o IN lower(concat_ws(' ',v.j->>'vaerdi_tekst',v.j->>'date_raw',v.j->>'citat_tekst',v.j->>'side',v.j->>'citat_dato')))>0)))
       OR (ce.tabel='note'
           AND EXISTS (SELECT 1 FROM (VALUES (ce.foer),(ce.efter)) v(j)
                        WHERE (v.j->>'target_type'='person'   AND v.j->>'target_id'=p.pidt)

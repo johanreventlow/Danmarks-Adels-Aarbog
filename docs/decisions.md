@@ -8,7 +8,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   selv en af ægtefællerne, slettes vielsen som før. Det ændrer løsning A fra 2026-11-20 på det ene punkt; alt andet indhold på familien slettes stadig.
 - **Intet om barnet må følge med ud.** Så længe barnet er skjult, ser gæster kun vielsens dato. Er barnet væk, kan de også se citater og fri tekst. Derfor slettes et citat, der
   nævner barnet, med sin historik, og nævner selve vielsens påstand barnet, slettes hele vielsen. Noter, forslag, relationer og vielsesfoto på vielsen slettes altid.
-  »Nævner« er et fornavn eller et fødselsår; slægtsnavnet er også forældrenes. Kendes intet fornavn, slettes vielsen.
+  »Nævner« er et fornavn, forbogstavet foran slægtsnavnet eller fødselsåret; slægtsnavnet alene er også forældrenes. Kendes intet fornavn, slettes vielsen.
+- **Det gælder også ændringsloggen.** En kilde, der er rettet eller slettet før, står kun dér, og en fortrydelse kunne hente den frem. De hændelser og rettelser på vielsen,
+  der nævner barnet, slettes; resten af vielsens historik bliver.
 - **Det, der bliver, står altid på kontrollisten,** for søgningen finder ikke stavefejl, kælenavne eller »deres søn«.
 - **Gælder kun `vielse`,** ikke skilsmisse. En familie, der kun har én forælder og ingen andre børn tilbage, slettes stadig helt, også vielsen.
 - **Dialogen siger før sletningen, hvor mange udgivne importer der ikke længere kan fortrydes,** når bogens tekst dækkes. Før stod det først i svaret bagefter.

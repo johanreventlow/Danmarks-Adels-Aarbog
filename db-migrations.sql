@@ -100559,37 +100559,66 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
 $purge_undtagelser$;
 
 -- Projektejeren 2026-12-31: slettes et barn helt, bliver forældrenes vielse; den handler om dem og ikke om barnet. Alt andet på familien slettes
--- som før (review 37, løsning A). Så længe barnet er skjult, ser gæster kun vielsens dato; er barnet væk, ser de også citater og fri tekst. Derfor:
---   fact       vielser, der bliver: personen er kun barn i familien, familien bliver, og ingen påstand om vielsen nævner personen
---   assertion  deres påstande
---   citation   de citater på dem, der ikke nævner personen
---   slet       de citater på dem, der gør; de slettes med deres historik
--- Nævner er et fornavn eller et fødselsår, som i kontrollen af bogens tekst; slægtsnavnet er også forældrenes. Kender vi intet fornavn at søge efter,
--- bliver ingen vielse. Noter, forslag og relationer på vielsen slettes stadig. Er personen offentlig, slettes familiens indhold ikke, og svaret er tomt.
+-- som før (review 37, løsning A). Så længe barnet er skjult, ser gæster kun vielsens dato; er barnet væk, ser de også citater og fri tekst. Derfor må
+-- intet, der nævner barnet, blive stående, heller ikke i historikken: en fortrydelse kunne ellers hente det frem.
+-- Hvad der søges efter: fornavnene (også hvert led af »Anne-Marie«), forbogstavet foran slægtsnavnet (»Z. Malurthøj«) og fødselsåret, som i kontrollen af
+-- bogens tekst. Slægtsnavnet alene er også forældrenes. Begynder intet af navnene med et rigtigt fornavn (»Z. Malurthøj«, »NN«), er der ingen række.
+CREATE OR REPLACE FUNCTION private.person_purge_navnesoegning(p_person_id bigint)
+RETURNS TABLE(ord text[],aar text) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $person_purge_navnesoegning$
+DECLARE v_personaer uuid[]; v_navne text[]; v_n jsonb; v_for text[]; v_nogen boolean;
+BEGIN
+  v_personaer:=ARRAY(SELECT i.source_persona_id FROM private.source_persona_identity i WHERE i.canonical_person_id=p_person_id AND i.decision_status='accepted');
+  v_navne:=ARRAY(SELECT b.navn FROM private.bogtekst_personanavne(v_personaer) b UNION SELECT unnest(ARRAY[p.visning_navn,p.visning_fuldt_navn]) FROM public.person p WHERE p.id=p_person_id);
+  v_nogen:=EXISTS (SELECT 1 FROM private.bogtekst_navneord(v_navne) o WHERE o.foerste AND o.slags='navn' AND o.ord NOT IN ('nn','ukendt','unavngiven'));
+  IF NOT v_nogen THEN RETURN; END IF;
+  v_n:=private.bogtekst_soegenavne(p_person_id,v_personaer);
+  v_for:=ARRAY(SELECT jsonb_array_elements_text(v_n->'fornavne'));
+  IF v_for='{}' THEN RETURN; END IF;
+  RETURN QUERY SELECT v_for||ARRAY(SELECT jsonb_array_elements_text(v_n->'sammensatte'))
+      ||ARRAY(SELECT f||' '||s FROM unnest(v_for) f CROSS JOIN jsonb_array_elements_text(v_n->'slaegtsnavne') s)
+      ||ARRAY(SELECT DISTINCT private.bogtekst_normal(d) FROM unnest(v_navne) t CROSS JOIN LATERAL regexp_split_to_table(t,'[[:space:],.;:()]+') w CROSS JOIN LATERAL regexp_split_to_table(w,'[-‐‑]') d
+        WHERE w ~ '[-‐‑]' AND private.bogtekst_normal(w)=ANY(v_for) AND char_length(private.bogtekst_normal(d))>1),
+    '(^|[^0-9])('||(SELECT string_agg(a,'|') FROM jsonb_array_elements_text(v_n->'foedselsaar') a)||')([^0-9]|$)';
+END $person_purge_navnesoegning$;
+REVOKE ALL ON FUNCTION private.person_purge_navnesoegning(bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Nævner en påstand eller et citat, nu eller i historikken, personen? Rækken er som jsonb. En ren dato er ikke et navn (»5. august 1985«) og ikke et fødselsår.
+CREATE OR REPLACE FUNCTION private.person_purge_naevner(p_raekke jsonb,p_person_id bigint,p_ord text[],p_aar text)
+RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $person_purge_naevner$
+  SELECT coalesce(p_raekke->>'objekt_type'='person' AND p_raekke->>'objekt_id'=p_person_id::text,false) OR EXISTS (SELECT 1 FROM private.bogtekst_find(x.t,p_ord)) OR coalesce(x.t ~ p_aar,false)
+    FROM (SELECT concat_ws(' ',p_raekke->>'vaerdi_tekst',CASE WHEN private.er_kun_dato(p_raekke->>'date_raw') THEN NULL ELSE p_raekke->>'date_raw' END,p_raekke->>'date_qualifier',
+      p_raekke->>'date_certainty',p_raekke->>'calendar',p_raekke->>'citat_tekst',p_raekke->>'side',CASE WHEN private.er_kun_dato(p_raekke->>'citat_dato') THEN NULL ELSE p_raekke->>'citat_dato' END,
+      p_raekke->>'kvalitet') AS t) x
+$person_purge_naevner$;
+REVOKE ALL ON FUNCTION private.person_purge_naevner(jsonb,bigint,text[],text) FROM PUBLIC,anon,authenticated,service_role;
+
+--   fact        vielser, der bliver: personen er kun barn i familien, familien bliver, og ingen påstand om vielsen nævner personen
+--   assertion   deres påstande
+--   citation    de citater på dem, der ikke nævner personen
+--   slet        de citater på dem, der gør; de slettes med deres historik
+--   korrektion  rettelser af påstandene, hvis tekst før eller efter nævner personen; de slettes også
+-- Historikken på det, der bliver, står i private.person_purge_historik, som sletter de hændelser, der nævner personen. Noter, forslag og relationer på
+-- vielsen slettes stadig. Er personen offentlig, slettes familiens indhold ikke, og svaret er tomt.
 CREATE OR REPLACE FUNCTION private.person_purge_vielser(p_person_id bigint)
 RETURNS TABLE(art text,id bigint) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $person_purge_vielser$
-DECLARE v_vielser bigint[]; v_navne jsonb; v_ord text[]; v_aar text; v_nogen boolean;
+DECLARE v_vielser bigint[]; v_ord text[]; v_aar text;
 BEGIN
   v_vielser:=ARRAY(SELECT f.id FROM public.fact f WHERE f.subjekt_type='family' AND f.faktatype='vielse'
     AND f.subjekt_id IN (SELECT i.id FROM private.person_purge_familieindhold(p_person_id) i EXCEPT SELECT d.id FROM private.person_purge_fam_del(p_person_id) d)
     AND NOT EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id=f.subjekt_id AND m.person_id=p_person_id AND m.rolle<>'barn'));
   IF v_vielser='{}' THEN RETURN; END IF;
-  v_navne:=private.bogtekst_soegenavne(p_person_id,ARRAY(SELECT i.source_persona_id FROM private.source_persona_identity i WHERE i.canonical_person_id=p_person_id AND i.decision_status='accepted'));
-  v_nogen:=v_navne->'fornavne'<>'[]';
-  IF NOT v_nogen THEN RETURN; END IF;
-  v_ord:=ARRAY(SELECT jsonb_array_elements_text((v_navne->'fornavne')||(v_navne->'sammensatte')));
-  v_aar:='(^|[^0-9])('||(SELECT string_agg(a,'|') FROM jsonb_array_elements_text(v_navne->'foedselsaar') a)||')([^0-9]|$)';
+  SELECT s.ord,s.aar INTO v_ord,v_aar FROM private.person_purge_navnesoegning(p_person_id) s;
+  IF v_ord IS NULL THEN RETURN; END IF;
   RETURN QUERY
-  WITH paastand AS MATERIALIZED (SELECT a.id,a.target_id,
-      a.objekt_type='person' AND a.objekt_id=p_person_id OR EXISTS (SELECT 1 FROM private.bogtekst_find(concat_ws(' ',a.vaerdi_tekst,a.date_raw,a.date_qualifier,a.date_certainty,a.calendar),v_ord))
-        OR a.vaerdi_tekst ~ v_aar OR (NOT private.er_kun_dato(a.date_raw) AND a.date_raw ~ v_aar) AS naevner
+  WITH paastand AS MATERIALIZED (SELECT a.id,a.target_id,private.person_purge_naevner(to_jsonb(a),p_person_id,v_ord,v_aar) AS naevner
       FROM public.assertion a WHERE a.target_type='fact' AND a.target_id=ANY(v_vielser)),
   bliver AS MATERIALIZED (SELECT v AS id FROM unnest(v_vielser) v WHERE NOT EXISTS (SELECT 1 FROM paastand p WHERE p.target_id=v AND p.naevner)),
-  citat AS MATERIALIZED (SELECT c.id,concat_ws(' ',c.citat_tekst,c.side,c.citat_dato,c.kvalitet) AS alt,c.citat_tekst FROM public.citation c
-      WHERE c.assertion_id IN (SELECT p.id FROM paastand p JOIN bliver b ON b.id=p.target_id))
+  paastand_bliver AS MATERIALIZED (SELECT p.id FROM paastand p JOIN bliver b ON b.id=p.target_id)
   SELECT 'fact',b.id FROM bliver b
-  UNION ALL SELECT 'assertion',p.id FROM paastand p JOIN bliver b ON b.id=p.target_id
-  UNION ALL SELECT CASE WHEN EXISTS (SELECT 1 FROM private.bogtekst_find(c.alt,v_ord)) OR c.citat_tekst ~ v_aar THEN 'slet' ELSE 'citation' END,c.id FROM citat c;
+  UNION ALL SELECT 'assertion',p.id FROM paastand_bliver p
+  UNION ALL SELECT CASE WHEN private.person_purge_naevner(to_jsonb(c),p_person_id,v_ord,v_aar) THEN 'slet' ELSE 'citation' END,c.id FROM public.citation c JOIN paastand_bliver p ON p.id=c.assertion_id
+  UNION ALL SELECT 'korrektion',k.id FROM public.paastand_korrektion k JOIN paastand_bliver p ON p.id=k.assertion_id
+    WHERE private.person_purge_naevner(k.foer,p_person_id,v_ord,v_aar) OR private.person_purge_naevner(k.efter,p_person_id,v_ord,v_aar);
 END $person_purge_vielser$;
 REVOKE ALL ON FUNCTION private.person_purge_vielser(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -100902,7 +100931,7 @@ WITH RECURSIVE
     FROM public.import_korrektion t WHERE EXISTS (SELECT 1 FROM pei WHERE import_key=t.import_key AND record_key=t.record_key)
   UNION ALL
   SELECT 'S36'::text,'paastand_korrektion'::text,jsonb_build_object('id',t.id),'slet'::text,'egen'::text,'{}'::jsonb,0
-    FROM public.paastand_korrektion t WHERE t.assertion_id::text IN (SELECT id FROM av)
+    FROM public.paastand_korrektion t WHERE t.assertion_id::text IN (SELECT id FROM av) OR t.id IN (SELECT id FROM vb WHERE art='korrektion')
   UNION ALL
   SELECT 'S37'::text,'media'::text,jsonb_build_object('id',t.id),'slet'::text,'egen'::text,jsonb_build_object('bucket',t.bucket,'storage_path',t.storage_path),0
     FROM public.media t WHERE t.id IN (SELECT id FROM md)
@@ -102259,6 +102288,11 @@ WITH RECURSIVE
     WHERE e.tabel='fact' AND e.row_pk->>'id' NOT IN (SELECT id::text FROM vb WHERE art='fact') AND ((j->>'subjekt_type'='person' AND j->>'subjekt_id'=p_person_id::text)
       OR (j->>'subjekt_type'='family' AND j->>'subjekt_id' IN (SELECT id::text FROM famc)))),
   fva AS MATERIALIZED (SELECT id FROM fv UNION SELECT id::text FROM vb WHERE art='fact'),
+  -- Påstandene på vielsen, der bliver, også de tidligere, og de ord, der søges efter. Hændelser på dem, hvis tekst nævner personen, slettes (se e).
+  soeg AS MATERIALIZED (SELECT * FROM private.person_purge_navnesoegning(p_person_id) WHERE EXISTS (SELECT 1 FROM vb)),
+  avb AS MATERIALIZED (SELECT id::text AS id FROM vb WHERE art='assertion' UNION SELECT e.row_pk->>'id' FROM public.change_event e
+    CROSS JOIN LATERAL (VALUES(e.foer),(e.efter)) v(j) WHERE e.tabel='assertion' AND EXISTS (SELECT 1 FROM vb)
+      AND j->>'target_type'='fact' AND j->>'target_id' IN (SELECT id::text FROM vb WHERE art='fact')),
   -- rk (bevaret medie↔familie-kobling) beholder sin historik. Nøglet på LEVENDE id: en tidligere slettet kobling til
   -- familien fjernes stadig.
   rv AS MATERIALIZED (SELECT id::text AS id FROM rd UNION SELECT e.row_pk->>'id' FROM public.change_event e
@@ -102360,9 +102394,11 @@ WITH RECURSIVE
           OR (j->>'objekt_type'='fact' AND j->>'objekt_id' IN (SELECT id FROM fva)))
         WHEN 'assertion' THEN (j->>'target_type'='fact' AND j->>'target_id' IN (SELECT id FROM fv))
           OR (j->>'target_type'='relation' AND j->>'target_id' IN (SELECT id FROM rv))
+          OR (ce.row_pk->>'id' IN (SELECT id FROM avb) AND private.person_purge_naevner(j,p_person_id,(SELECT ord FROM soeg),(SELECT aar FROM soeg)))
         WHEN 'conclusion' THEN (j->>'target_type'='fact' AND j->>'target_id' IN (SELECT id FROM fv))
           OR (j->>'target_type'='relation' AND j->>'target_id' IN (SELECT id FROM rv))
         WHEN 'citation' THEN j->>'assertion_id' IN (SELECT id FROM av) OR ce.row_pk->>'id' IN (SELECT id::text FROM vb WHERE art='slet')
+          OR (j->>'assertion_id' IN (SELECT id FROM avb) AND private.person_purge_naevner(j,p_person_id,(SELECT ord FROM soeg),(SELECT aar FROM soeg)))
         WHEN 'note' THEN (j->>'target_type'='person' AND j->>'target_id'=p_person_id::text)
           OR (j->>'target_type'='family' AND j->>'target_id' IN (SELECT id::text FROM famc))
           OR (j->>'target_type'='fact' AND j->>'target_id' IN (SELECT id FROM fva))
@@ -102383,11 +102419,11 @@ WITH RECURSIVE
     SELECT change_set_id AS id FROM e
     UNION SELECT id FROM public.change_set WHERE subjekt_type='person' AND subjekt_id=p_person_id AND reverterer_id IS NULL
     UNION SELECT change_set_id FROM private.narrative_publication_event WHERE narrative_id IN (SELECT id FROM n)
-    UNION SELECT change_set_id FROM public.paastand_korrektion WHERE assertion_id::text IN (SELECT id FROM av)),
+    UNION SELECT change_set_id FROM public.paastand_korrektion WHERE assertion_id::text IN (SELECT id FROM av) OR id IN (SELECT id FROM vb WHERE art='korrektion')),
   c AS MATERIALIZED (SELECT cs.id FROM public.change_set cs JOIN d0 ON d0.id=cs.id
     WHERE NOT EXISTS (SELECT 1 FROM public.change_event ce WHERE ce.change_set_id=cs.id AND ce.id NOT IN (SELECT id FROM e))
       AND NOT EXISTS (SELECT 1 FROM private.narrative_publication_event t WHERE t.change_set_id=cs.id AND t.narrative_id NOT IN (SELECT id FROM n))
-      AND NOT EXISTS (SELECT 1 FROM public.paastand_korrektion t WHERE t.change_set_id=cs.id AND t.assertion_id::text NOT IN (SELECT id FROM av))
+      AND NOT EXISTS (SELECT 1 FROM public.paastand_korrektion t WHERE t.change_set_id=cs.id AND t.assertion_id::text NOT IN (SELECT id FROM av) AND t.id NOT IN (SELECT id FROM vb WHERE art='korrektion'))
       AND NOT EXISTS (SELECT 1 FROM private.reimport_case_batch t WHERE t.change_set_id=cs.id)),
   d(id) AS (SELECT id FROM c UNION SELECT cs.id FROM public.change_set cs JOIN d ON cs.reverterer_id=d.id)
 SELECT 'change_event'::text,jsonb_build_object('id',id) FROM e

@@ -16205,10 +16205,10 @@ BEGIN
     -- import_fortryd_personer erstattes i blokken import-l1b-rester (kopier af fortolkninger med familiekobling får familiens medlemmer) og pinnes i den enhed.
     ('private.import_fortryd_raekkefoelge()','d831c9895a0a34b1d3f12e40e04a74f8','search_path=pg_catalog',NULL),
     ('private.import_fortryd_slet_tabel(text)',CASE WHEN to_regprocedure('private.tillaeg_kort_fortrudt(uuid,integer)') IS NULL THEN '74458b6079fa5be92c4ad74ab6e5f46f' ELSE CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '5afb29571c03ea7a10ee276c08f7a9d0' ELSE 'a094f07e7fa939d81da7deb9864596f3' END END,'search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_plan_fra_historik(bigint,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_vielse_promotion(uuid)') IS NULL THEN '0da1de9fb7588ce78fa4ec6ea021787c' ELSE CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN 'd30d31e028ebdfed24e9d5fdff58120f' ELSE 'ffa631323c9924fef7ba18b131d2d6b7' END END,'search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_vielse_promotion(uuid)') IS NULL THEN '0da1de9fb7588ce78fa4ec6ea021787c' ELSE CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN 'd30d31e028ebdfed24e9d5fdff58120f' ELSE '131e53412e2c68000d064edad921cac6' END END,'search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 1 (B63, B52b, I1): personsletningens gate og preview, personsletningens krop og fortrydelsen af et change_set pinnes (B52 krævede det).
     -- person_purge_preview_fra_plan erstattes i blokken import-l1b-rester (gældende kandidatkørsel via hjælperen) og pinnes i den enhed.
-    ('private.person_purge_historik(bigint)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN 'e3697e3f09915541a2674c564674047a' ELSE '1dac8156b6df4b8245d6ffc43393ba53' END,'search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_historik(bigint)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN 'e3697e3f09915541a2674c564674047a' ELSE '102c1869b8bd94303f6a64995dee8eb9' END,'search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_spoegelsesfamilier(bigint)','302ecee8caf6aca2eef621cd6f46ceed','search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 4 (N3): manifestvagten undtager DELETE på uforanderlige evidenstabeller og ændres i prod (B55a, B55b); pinnes som de øvrige.
     ('private.person_purge_tilladt(text,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_vielse_promotion(uuid)') IS NULL THEN 'd841a95a6117faadad29d571553ad8aa' ELSE 'bca286aa3d13f61e2caa20d4fe4c2e4c' END,'search_path=pg_catalog, public, private',NULL),
@@ -18216,12 +18216,14 @@ BEGIN
     ('private.import_fortryd_beregn(uuid)','1a7923a0caa029457048574992af80d6','v',true,'search_path=pg_catalog, public, private, timezone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex'),
     ('private.import_fortryd_slet_tabel(text)','a094f07e7fa939d81da7deb9864596f3','v',true,'search_path=pg_catalog, public, private'),
     ('private.person_purge_inventar()','f2c3a59c40c09b8feee43f2c0a71b7a2','i',true,'search_path=pg_catalog, public, private'),
-    ('private.person_purge_plan_fra_historik(bigint,jsonb)','ffa631323c9924fef7ba18b131d2d6b7','s',true,'search_path=pg_catalog, public, private'),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)','131e53412e2c68000d064edad921cac6','s',true,'search_path=pg_catalog, public, private'),
     ('private.bogtekst_kontrol(bigint,uuid[],jsonb)','1aedba3cb1aa66d636975ede43b5cd88','s',true,'search_path=pg_catalog, public, private'),
     ('private.bogtekst_preview_fra_plan(bigint,uuid[],jsonb,jsonb)','8afaa52f392a39a82ab5e9938536cbf9','s',true,'search_path=pg_catalog, public, private'),
-    ('private.person_purge_historik(bigint)','1dac8156b6df4b8245d6ffc43393ba53','s',true,'search_path=pg_catalog, public, private'),
+    ('private.person_purge_historik(bigint)','102c1869b8bd94303f6a64995dee8eb9','s',true,'search_path=pg_catalog, public, private'),
     ('private.person_purge_kontrol(bigint,jsonb)','0ac03e3a9a134a7b1f14d08bb84efee1','s',true,'search_path=pg_catalog, public, private'),
-    ('private.person_purge_vielser(bigint)','284121adf3f62a6c8e8017c643ebb481','s',true,'search_path=pg_catalog, public, private'),
+    ('private.person_purge_vielser(bigint)','0dd81fbb407843ebdd92fcb4d3d69260','s',true,'search_path=pg_catalog, public, private'),
+    ('private.person_purge_navnesoegning(bigint)','343d3e248ed21599fd3e8f6688a41b78','s',true,'search_path=pg_catalog, public, private'),
+    ('private.person_purge_naevner(jsonb,bigint,text[],text)','0d133048784e52e119ca0e11b2ded608','i',true,'search_path=pg_catalog, public, private'),
     ('private.person_purge_undtagelser()','a8768cfd9cbc48bf33b725d29162a0fc','i',true,'search_path=pg_catalog, public, private'),
     ('private.person_slet_spaerring(bigint)','4bb425523b7e99988ee6c3099fb8e589','s',false,'search_path=pg_catalog, public, private'),
     ('public.red_slet_person_helt(bigint,text)','df41a0c7b0e57cdb717863cc77691a38','v',true,'search_path=pg_catalog, public, private, jit=off'),
