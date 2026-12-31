@@ -5,7 +5,7 @@
 // selv i tests der kun øver buildRpcCall's rene logik.)
 import { supabase } from '../lib/supabase';
 import { GemtUdenSvarFejl, hentMinHandling, medNoegle, nyHandling } from './handling';
-import { datoGraenserFor, godsFejlTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
+import { datoGraenserFor, skriveFejlTekst } from '@daa/core';
 
 // felt → fact.faktatype. koen er BEVIDST udeladt: arbejdsværdi på person, ikke et fact.
 // daab/begravelse/floruit/naturalisering er del af rygraden og lå allerede i DB (loaderen
@@ -696,14 +696,14 @@ export async function submitChange(
     }>;
     await Promise.all(varianter.map(async (v) => {
       await upload!(v.uri, v.storagePath, v.mimeType);
-      const { error: variantError } = await medTidsgraense(medNoegle(client.rpc('red_registrer_media_variant', {
+      const { error: variantError, status: variantStatus } = await medTidsgraense(medNoegle(client.rpc('red_registrer_media_variant', {
         p_media_id: data, p_tier: v.tier, p_storage_path: v.storagePath,
         p_mime: v.mimeType, p_byte_size: v.byteSize, p_bredde: v.bredde, p_hoejde: v.hoejde,
       }), noegle));
-      if (variantError) throw new Error(variantError.message);
+      if (variantError) throw new Error(erTabt(variantError, variantStatus) ? INTET_SVAR : variantError.message);
     }));
-    const { error: bekraeftError } = await medTidsgraense(medNoegle(client.rpc('red_bekraeft_media_upload', { p_media_id: data }), noegle));
-    if (bekraeftError) throw new Error(bekraeftError.message);
+    const { error: bekraeftError, status: bekraeftStatus } = await medTidsgraense(medNoegle(client.rpc('red_bekraeft_media_upload', { p_media_id: data }), noegle));
+    if (bekraeftError) throw new Error(erTabt(bekraeftError, bekraeftStatus) ? INTET_SVAR : bekraeftError.message);
   }
   return { dryRun: false as const, call, result: data };
 }
@@ -747,65 +747,13 @@ export function oversaetFejl(message: string): string {
   if (NETFEJL.test(message)) return INTET_SVAR;
   // Biografien gemmes mod den tilstand, den blev hentet i; et tidligere gem uden svar kan have ændret den.
   if (message.includes('NARRATIVE_RECORD_STATE_STALE')) return 'Teksten er ændret, siden du hentede den, måske af dit eget gem. Luk, og se efter, før du gemmer igen.';
-  // Review 37 R37C2-1 (spejler web): red_fortryd_change_set afviser et sæt, der selv er en fortrydelse.
-  if (message.includes('FORTRYD_AF_FORTRYDELSE')) return 'En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.';
-  // #783: en tekst i sættet er fjernet fra ændringsloggen før en fuld sletning.
-  if (message.includes('FORTRYD_RENSET')) return 'Kan ikke fortrydes: en tekst i ændringen er fjernet fra loggen.';
-  // #860 R39-56 (spejler web): personen blev spærret mellem forhåndsvisning og klik.
-  const spaerring = sletSpaerringFraFejl(message);
-  if (spaerring) return sletSpaerringFejlTekst(spaerring);
-  // Review 37 P11 (spejler web): den simple sletning afviser en person, der (nu) ikke er offentlig.
-  const sletHelt = sletKraeverSletHelt(message);
-  if (sletHelt) return sletKraeverSletHeltTekst(sletHelt);
-  // Review 37 D5: fakta-, story- og OCR-RPC'erne afviser date_min > date_max (blok 2 og 3).
-  if (message.includes('DATO_INTERVAL_OMVENDT')) return 'Datoerne er i forkert rækkefølge: den tidligste dato ligger efter den seneste.';
-  // Review 37 D5b (blok 3): kun de kendte dato-kvalifikatorer (exact, before, after, between, about, floruit, …).
-  if (message.includes('DATO_KVALIFIKATOR_UGYLDIG')) return 'Ukendt dato-kvalifikator — brug fx about, before, after, between eller floruit.';
-  // Review 37 S4 (blok 3): et billede afbilder kun en person, et gods, et våben, en linje, en familie eller et sted.
-  if (message.includes('AFBILDET_RETNING_UGYLDIG')) return 'Et billede kan kun afbilde en person, et gods, et våben, en linje, en familie eller et sted.';
-  // Billedtypen er en kontrolleret ordliste (vocab 'media_slags', spec 2026-11-25-media-slags-ordliste).
-  if (message.includes('MEDIA_SLAGS_UKENDT')) return 'Ukendt billedtype — vælg portræt, våben, segl, medalje, gods eller dokument.';
-  // #749: gods-/ejerforholdsfejl (delt med web via @daa/core).
-  const godsTekst = godsFejlTekst(message);
-  if (godsTekst) return godsTekst;
   // #775: »Skift sted« — de stedfejl, der kan opstå ved at flytte ét faktum (spejler web's STED_FEJL).
   const stedKode = /\b(PLACE_[A-Z0-9_]+)\b/.exec(message)?.[1];
   if (stedKode && STED_FEJL[stedKode]) return STED_FEJL[stedKode];
-  if (/kun redaktion/i.test(message)) return 'Kræver redaktør-rettigheder.';
-  if (/medie med samme indhold findes allerede/i.test(message)) return "Billedet findes allerede i biblioteket — brug 'Tilknyt eksisterende' i stedet.";
-  if (/allerede tilknyttet dette subjekt/i.test(message)) return 'Mediet er allerede tilknyttet dette subjekt.';
-  if (/kan kun erstatte filen på et klart medie/i.test(message)) return 'Filen kan kun erstattes på et klart medie.';
-  if (/filen er identisk med den nuværende/i.test(message)) return 'Filen er identisk med den nuværende — ingen ændring.';
-  if (/kan kun udrense et fjernet medie/i.test(message)) return 'Mediet skal først fjernes (papirkurven), før det kan udrenses.';
-  if (/har tilknytninger og kan ikke udrenses/i.test(message)) return 'Mediet har tilknytninger — fjern dem, før det udrenses.';
-  if (/nævnt i narrativer og kan ikke udrenses/i.test(message)) return 'Mediet er nævnt i narrativer — redigér omtalerne ud, før det udrenses.';
-  if (/ikke tilknyttet personen/i.test(message)) return 'Mediet er ikke tilknyttet personen — tilknyt det først.';
-  if (/har rettighedsdokumentation \(fakta\) og kan ikke udrenses/i.test(message)) return 'Mediet har rettighedsdokumentation — fjern den, før det udrenses.';
-  if (/er subjekt for en story og kan ikke udrenses/i.test(message)) return 'Mediet bruges som subjekt for en story — flyt eller slet storyen, før det udrenses.';
-  if (/har et tilknyttet narrativ og kan ikke udrenses/i.test(message)) return 'Mediet har et tilknyttet narrativ — slet narrativet, før det udrenses.';
-  if (/har noter og kan ikke udrenses/i.test(message)) return 'Mediet har noter — fjern dem, før det udrenses.';
-  if (/har forslag i kø og kan ikke udrenses/i.test(message)) return 'Mediet har forslag i kø — afvis eller godkend dem, før det udrenses.';
-  if (/kunne ikke udrenses.*tilstanden ændrede sig undervejs/i.test(message)) return 'Mediet kunne ikke udrenses, fordi tilstanden ændrede sig undervejs — prøv igen.';
-  if (/media\s+\S+\s+findes ikke/i.test(message)) return 'Mediet findes ikke længere — det er formentlig allerede slettet af en anden redaktør.';
-  if (/storage-sti er påkrævet/i.test(message)) return 'Der mangler en storage-sti til filen.';
-  if (/sha256 er påkrævet/i.test(message)) return 'Der mangler en sha256-værdi for filen.';
-  if (/duplicate key|unique/i.test(message)) return 'Findes allerede.';
-  if (/not configured|ikke konfigureret/i.test(message)) return 'Ingen forbindelse til basen.';
-  if (/kan kun genoprette et fjernet medie/i.test(message)) return 'Mediet kan kun genoprettes, når det er fjernet.';
-  if (/slags kan ikke ryddes/i.test(message)) return 'Slags kan ikke ryddes.';
-  if (/afbildet skal gå person.*media|person kan ikke stå på objekt-siden|gdpr-gating/i.test(message)) {
-    return 'En person skal stå på subjekt-siden ved billedtilknytning.';
-  }
+  const faelles = skriveFejlTekst(message);
+  if (faelles) return faelles;
   // Defensivt fald-tilbage (review10 H2): UI'en skal skjule Fortryd-knappen for allerede
   // fortrudte poster, men hvis en race/forældet liste alligevel rammer DB-guarden direkte.
   if (/allerede fortrudt/i.test(message)) return 'Denne ændring er allerede fortrudt.';
-  // #397: Postgres' egne faste tekster (40P01, 55P03, 57014). Hele teksten til sidst i beskeden, evt. efter »…: «.
-  // Der loves ikke, at intet er gemt: submitChange kan bestå af flere kald (upload, varianter, bekræftelse).
-  if (/(^|: )(deadlock detected$|canceling statement due to lock timeout$|could not obtain lock on )/.test(message)) {
-    return 'En anden ændring var i gang samtidig. Prøv igen om lidt. Var du ved at gemme, så genindlæs først og se, hvad der kom med.';
-  }
-  if (/(^|: )canceling statement due to statement timeout$/.test(message)) {
-    return 'Databasen var for længe om at svare. Prøv igen om lidt. Var du ved at gemme, så genindlæs først og se, hvad der kom med.';
-  }
   return message;
 }

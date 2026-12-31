@@ -266,11 +266,6 @@ export function fetchObjectMedia(objektType: string, objektIds: number[], { kast
   return fetchMediaByRelation({ mediaSide: 'subjekt', ankerType: objektType, ankerIds: objektIds, kastVedFejl });
 }
 
-// Første viste (signerbare) billede — delt "brug det første brugbare"-kontrakt.
-export function firstSignable(media: MediaItem[]): MediaItem | null {
-  return media.find((m) => m.url) ?? null;
-}
-
 // Filtrér til rækker med en signeret url + typesnævr til ikke-null url. Delt af pickPortrait
 // herunder og af Lightbox-kaldere (Folgesvend.tsx/Redaktion.tsx), der skal bygge en navigerbar,
 // url-bærende liste uden hver at gentage den samme type-guard (/simplify-fund, Slice A).

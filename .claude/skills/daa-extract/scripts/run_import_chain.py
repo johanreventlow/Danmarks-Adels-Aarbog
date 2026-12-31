@@ -166,7 +166,9 @@ TIDSGRAENSE_MIN = 15
 def standard_psql(fil: Path, variabler: dict, lokal: "dict | None" = None) -> "tuple[int, str, str]":
     # Forbindelsen kommer kun fra libpq-miljøet (PGHOST/PGDATABASE/… eller PGSERVICE/~/.pgpass), som runnerens.
     # `lokal` (--lokal-kopi) er det kontrollerede miljø; vagten kører da først i samme session.
-    argv = ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"]   # verbose: SQLSTATE i fejlen
+    # Keepalive: ryger forbindelsen midt i et kald, fejler det efter ca. et minut i stedet for at hænge i timer (#860 R39-31).
+    argv = ["psql", "-d", "keepalives_idle=30 keepalives_interval=10 keepalives_count=3",
+            "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"]   # verbose: SQLSTATE i fejlen
     for navn, vaerdi in sorted(variabler.items()):
         argv += ["-v", f"{navn}={vaerdi}"]
     if lokal is not None:

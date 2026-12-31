@@ -139,5 +139,5 @@ test('personlistens linjefilter står pr. slægt', async () => {
   expect(within(ask).getByText('Ikke udgivet')).toBeTruthy();
   expect(within(screen.getByRole('group', { name: 'Reventlow' })).getByText('Nordre Linje')).toBeTruthy();
   fireEvent.click(within(ask).getAllByText('Ask')[1]);
-  expect(await screen.findByText('Ask · 1 personer')).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Personer · 1 af 2' })).toBeTruthy();
 });

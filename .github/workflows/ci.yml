@@ -27,11 +27,11 @@ on:
   pull_request:
   push:
     branches: [main]
-    # Kun docs/ og rod-niveau-.md (`*` matcher ikke `/`). IKKE `**/*.md`: CI-
+    # Kun .md i docs/ og i roden (`*` matcher ikke `/`): testene kører SQL fra docs/runbooks/ (#860 R39-54). IKKE `**/*.md`: CI-
     # testene læser hash-bundne prompt-filer under .claude/skills/*/references/.
     # Samme liste som neutral_re i jobbet `changes`.
     paths-ignore:
-      - 'docs/**'
+      - 'docs/**.md'
       - '*.md'
   workflow_dispatch:
 
@@ -80,7 +80,7 @@ jobs:
           echo "ændrede filer: $antal"
           if [ "$antal" -ge 3000 ]; then alt; fi
           app_re='^(web/|mobile/|packages/(core|feed|map-style|theme)/|package\.json$|package-lock\.json$)'
-          neutral_re='^(docs/|[^/]+\.md$)'
+          neutral_re='^(docs/.*|[^/]+)\.md$'
           # Uden `grep -q` i en pipe: med pipefail kan et tidligt -q-exit give SIGPIPE og et falsk »nej«.
           ikke_docs=$(grep -Ev "$neutral_re" filer.txt || true)
           if [ -n "$ikke_docs" ]; then kode=true; else kode=false; fi

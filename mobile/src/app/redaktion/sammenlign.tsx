@@ -6,11 +6,12 @@
 // Divergens fra web (bevidst): writes rutes gennem SkrivePreviewSheet (dry-run/LIVE-flow), ikke
 // direkte submitChange — mobil-konvention (direkte kald = tavst no-op i dry-run). Derfor ingen
 // batch "Markér som ny" (kan ikke kø'e flere changes i én sheet); per-kandidat Afvis når samme
-// slut-tilstand (alle kandidater afvist → status flipper til 'afklaret').
+// slut-tilstand (alle kandidater afvist → status flipper til 'ny').
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
-  afstemUdeholdte, buildMatchFrame, matchLivsdato, matchUdgaver, sammeSomRetning, udeholdtOversigt, udgaveAarOpslag, udledKilderForAegtefaeller,
+  afstemUdeholdte, beregnKandidatPar, buildArbejdsliste, buildMatchFrame, byggLinketTil, byggMatchetMed, defaultCfg, markerFoedtEfterAndreUdgaver,
+  matchLivsdato, pairKey, sammeSomRetning, udeholdtOversigt, udgaveAarOpslag, udledKilderForAegtefaeller,
   type MatchFrame, type RedMatchPerson, type ParentChild, type Union,
 } from '@daa/core';
 import { CenterMsg } from '../../components/CenterMsg';
@@ -21,9 +22,10 @@ import {
   fetchFamilyGraph, fetchSources, fetchMatchPersoner, fetchIkkeSammeSomPar, fetchSammeSomPar, type SourceRow,
 } from '../../data/redaktionRead';
 import { type Change } from '../../data/redaktionWrite';
-import { buildArbejdsliste, pairKey } from '../../data/sammenlign';
 import { useStore } from '../../store/useStore';
 import { Border, Colors, Radius } from '../../theme/tokens';
+
+const MATCH_CFG = { ...defaultCfg(), evidensNormaliseret: true }; // som web
 
 function visning(p?: RedMatchPerson): string {
   if (!p) return '(ukendt)';
@@ -84,35 +86,42 @@ function SammenlignVisning() {
 
   const byId = useMemo(() => new Map(personer.map((p) => [String(p.id), p])), [personer]);
 
-  const afstemt = useMemo(() => afstemUdeholdte(personer, { unions, parentChild }), [personer, unions, parentChild]);
-  const udeholdt = useMemo(() => udeholdtOversigt(afstemt), [afstemt]);
+  // Udgaver og regler som på web, så de to arbejdslister viser det samme (R39-19).
+  const personerMedKilde = useMemo(() => {
+    const aarByKilde = new Map(sources.map((x) => [x.id, x.aar ?? null]));
+    const arvet = udledKilderForAegtefaeller(
+      markerFoedtEfterAndreUdgaver(afstemUdeholdte(personer, { unions, parentChild }), aarByKilde), unions);
+    return markerFoedtEfterAndreUdgaver(arvet, aarByKilde);
+  }, [personer, sources, unions, parentChild]);
+  const udeholdt = useMemo(() => udeholdtOversigt(personerMedKilde), [personerMedKilde]);
 
-  // Selve matchen (O(n) over ~922 personer) afhænger kun af personsæt + valgt ny kilde — hold
-  // den adskilt fra afviste/linkede, så en afvisning ikke gen-scanner hele matcheren.
+  // Udvalget afhænger kun af personsæt + valgt ny kilde — hold det adskilt fra afviste/linkede.
   const framed = useMemo(() => {
     if (nyKildeId == null) return null;
     const framesA: MatchFrame[] = [], framesB: MatchFrame[] = [], aIds: string[] = [];
-    // En ægtefælle uden eget nummer holdes ude sammen med den, hun er gift med (som web).
-    const udenfor = new Set(udledKilderForAegtefaeller(afstemt, unions).filter((p) => p.udenforMatchning).map((p) => p.id));
-    for (const p of personer) {
-      // Linjer uden modpart i den anden udgave (omstridt gren_af, fx DAA 1939s fyenske Linje)
-      // og slægter uden stamtavle i den anden udgave holdes helt ude af matchningen — hverken arbejdsemne eller kandidat (som web).
-      if (udenfor.has(p.id)) continue;
+    for (const p of personerMedKilde) {
+      if (p.udenforMatchning) continue; // hverken arbejdsemne eller kandidat (som web)
       const f = buildMatchFrame(p);
       if (p.sourceIds.includes(nyKildeId)) { framesA.push(f); aIds.push(String(p.id)); }
       else framesB.push(f);
     }
-    return { pairs: matchUdgaver(framesA, framesB), aIds };
-  }, [personer, afstemt, unions, nyKildeId]);
+    return { framesA, framesB, aIds };
+  }, [personerMedKilde, nyKildeId]);
+
+  const pairs = useMemo(() => framed && beregnKandidatPar(
+    framed.framesA, framed.framesB, MATCH_CFG, new Set(afviste.map((x) => pairKey(x.aId, x.bId))),
+  ), [framed, afviste]);
 
   const arbejdsliste = useMemo(() => {
-    if (!framed) return null;
+    if (!framed || !pairs) return null;
+    const aSide = new Set(personerMedKilde.filter((p) => nyKildeId != null && p.sourceIds.includes(nyKildeId)).map((p) => String(p.id)));
     return buildArbejdsliste(
-      framed.pairs, framed.aIds,
+      pairs, framed.aIds,
       new Set(afviste.map((x) => pairKey(x.aId, x.bId))),
       new Set(linkede.map((x) => pairKey(x.aId, x.bId))),
+      { reviewCutoff: MATCH_CFG.reviewCutoff, matchetMed: byggMatchetMed(linkede, aSide), linketTil: byggLinketTil(linkede, aSide) },
     );
-  }, [framed, afviste, linkede]);
+  }, [framed, pairs, personerMedKilde, nyKildeId, afviste, linkede]);
 
   const { aabne, formodetNye } = useMemo(() => ({
     aabne: arbejdsliste?.personer.filter((p) => p.status === 'aaben') ?? [],
@@ -126,7 +135,7 @@ function SammenlignVisning() {
   );
 
   const udgaveAar = useMemo(
-    () => udgaveAarOpslag(udledKilderForAegtefaeller(personer, unions), sources), [personer, unions, sources]);
+    () => udgaveAarOpslag(personerMedKilde, sources), [personerMedKilde, sources]);
   const bekraeft = useCallback((aId: string, bId: string) => {
     const { aliasId, objektId } = sammeSomRetning(aId, bId, udgaveAar);
     setPending({ art: 'sammeSom', subjektType: 'person', subjektId: aliasId, payload: { aliasId, objektId } });
@@ -162,7 +171,7 @@ function SammenlignVisning() {
 
           {f ? (
             <Body size={13} color={Colors.inkMuted} style={{ marginTop: 12 }}>
-              {f.afklaret} af {f.total} afklaret · {f.staerke} stærke · {f.gennemse} til gennemsyn · {f.formodetNye} formodet nye
+              {f.afklaret + f.nye} af {f.total} afklaret ({f.afklaret} matchet · {f.nye} nye) · {f.staerke} stærke · {f.gennemse} til gennemsyn · {f.formodetNye} formodet nye
             </Body>
           ) : null}
 
@@ -185,6 +194,7 @@ function SammenlignVisning() {
                       <Mono size={11} color={Colors.inkMuted} style={{ marginTop: 3 }}>
                         navn {k.nameSim.toFixed(2)} · fødsel {k.birthOverlap ? '✓' : '—'} · død {k.deathOverlap ? '✓' : '—'} · køn {k.sexEq ? '✓' : '✗'}
                       </Mono>
+                      {k.matchetMed ? <Body size={12} color={Colors.bordeaux}>Allerede matchet med {visning(byId.get(k.matchetMed))}</Body> : null}
                       <View style={s.knapper}>
                         <Pressable style={[s.knap, s.knapPrimaer, k.linket && s.knapDisabled]}
                           disabled={k.linket} onPress={() => bekraeft(person.aId, String(k.bId))}>
@@ -213,9 +223,9 @@ function SammenlignVisning() {
               </Serif>
               {medSvage > 0 ? (
                 <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>
-                  Personer uden årstal kan ikke nå tærsklen, uanset hvor godt navnet passer: dato-overlap
-                  tæller kun når begge udgaver har en dato. Forslagene nedenfor er ikke vurderet og
-                  fravalgt — bedøm dem selv.
+                  Scoren vægter kun det, der kunne vurderes, så et manglende årstal tæller hverken for eller imod. Disse
+                  forslag nåede alligevel ikke tærsklen, typisk fordi navnene afviger, eller fordi et kendt årstal ikke
+                  passer. Bedøm dem selv.
                 </Body>
               ) : null}
               {formodetNye.map((p) => {
@@ -232,6 +242,7 @@ function SammenlignVisning() {
                           <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 2 }}>
                             navn {k.nameSim.toFixed(2)} · fødsel {k.birthOverlap ? '✓' : '—'} · død {k.deathOverlap ? '✓' : '—'} · køn {k.sexEq ? '✓' : '✗'}
                           </Mono>
+                          {k.matchetMed ? <Body size={12} color={Colors.bordeaux}>Allerede matchet med {visning(byId.get(k.matchetMed))}</Body> : null}
                           <View style={s.knapper}>
                             <Pressable style={[s.knap, s.knapPrimaer, k.linket && s.knapDisabled]}
                               disabled={k.linket} onPress={() => bekraeft(p.aId, bId)}>

@@ -3,10 +3,10 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Body, BtnLabel } from '../Typography';
 import { Colors, Radius } from '../../theme/tokens';
 
-export function HenteFejl({ hvad, onProevIgen }: { hvad: string; onProevIgen: () => void }) {
+export function HenteFejl({ hvad, onProevIgen, hidtidige = false }: { hvad: string; onProevIgen: () => void; hidtidige?: boolean }) {
   return (
     <View style={s.boks}>
-      <Body size={12.5} color={Colors.danger} style={{ flex: 1 }}>Kunne ikke hente {hvad}.</Body>
+      <Body size={12.5} color={Colors.danger} style={{ flex: 1 }}>Kunne ikke hente {hvad}.{hidtidige ? ' Du ser det, der blev hentet før.' : ''}</Body>
       <Pressable onPress={onProevIgen} accessibilityRole="button" hitSlop={8}>
         <BtnLabel size={12} color={Colors.bordeaux}>Prøv igen</BtnLabel>
       </Pressable>
