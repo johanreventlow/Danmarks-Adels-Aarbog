@@ -15,11 +15,18 @@ const kildeNavn = (kilder: SourceRow[], id: number) => { const s = kilder.find((
 export const bogPladser = (kilder: SourceRow[], numre: Record<string, BogNr[]> = {}, linjer: Record<string, string[]> = {}) => (id: string): string =>
   numre[id]?.map((n) => `${kildeNavn(kilder, Number(n.sourceId))} · ${n.linje} · nr. ${n.nrLabel ?? n.nr}`).join('; ') || (linjer[id] ?? []).join(', ');
 
-export const personRaekker = (personer: readonly RedPerson[], bogPlads: (id: string) => string = () => '', foraeldreMangler?: ReadonlySet<string>): ListeRaekke[] => personer.map((p) => ({
-  id: p.id, navn: p.navn, noegle: p.aar || '—', sted: bogPlads(p.id),
-  maerker: [...(foraeldreMangler?.has(p.id) ? [FORAELDRE_MAERKE] : []), ...(p.staged ? ['ikke-publiceret'] : []), ...(p.levende ? ['levende'] : []), ...(p.privat ? ['privat'] : [])],
-  soegetekst: [p.navn], aar: (p.aar.match(/\d{3,4}/g) ?? []).map(Number),
-}));
+/** navn har slægtsnavnet med. Et fødenavn, der ikke allerede står i navnet, kommer før leveårene: »f. Prøve · 1710–1780«. */
+export const personRaekker = (personer: readonly RedPerson[], bogPlads: (id: string) => string = () => '', foraeldreMangler?: ReadonlySet<string>,
+  foedenavnAf: (id: string) => string | undefined = () => undefined): ListeRaekke[] => personer.map((p) => {
+  const navn = p.fuldtNavn ?? p.navn;
+  const foedenavn = foedenavnAf(p.id)?.trim() ?? '';
+  const nyt = foedenavn && !navn.toLowerCase().includes(foedenavn.toLowerCase());
+  return {
+    id: p.id, navn, noegle: [nyt && `f. ${foedenavn}`, p.aar].filter(Boolean).join(' · ') || '—', sted: bogPlads(p.id),
+    maerker: [...(foraeldreMangler?.has(p.id) ? [FORAELDRE_MAERKE] : []), ...(p.staged ? ['ikke-publiceret'] : []), ...(p.levende ? ['levende'] : []), ...(p.privat ? ['privat'] : [])],
+    soegetekst: [nyt ? `${navn} ${foedenavn}` : navn], aar: (p.aar.match(/\d{3,4}/g) ?? []).map(Number),
+  };
+});
 
 export const familieRaekker = (ark: readonly FamilieArk[], navnAf: (id: string) => string, kilder: SourceRow[]): ListeRaekke[] => ark.map((a) => {
   const aar = aarAf(vielsesDato(a));

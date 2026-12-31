@@ -98,6 +98,16 @@ describe('henter, tom og fejl', () => {
   });
 });
 
+test('slægtsnavn og fødenavn vises, og bogstavet er slægtsnavnets', async () => {
+  mocks.fetchRedaktionPersoner.mockResolvedValue([pers('-1', 'Anna', { fuldtNavn: 'Anna Eksempel' }), pers('-2', 'Anna', { fuldtNavn: 'Anna Testholm' })]);
+  mocks.loadModel.mockResolvedValue({ foedenavne: { '-1': 'Prøve' } });
+  await aabn('/redaktion/person', 'Personer · 2');
+  expect(await screen.findByText('f. Prøve')).toBeTruthy();
+  expect(screen.getByText('Anna Eksempel')).toBeTruthy();
+  expect(screen.queryAllByText('P')).toEqual([]);
+  expect(screen.getAllByText('E').length).toBeGreaterThan(0);
+});
+
 describe('adressen', () => {
   test('filter_staar_i_adressen, og antal_med_filter', async () => {
     await aabn('/redaktion/person', 'Personer · 3');

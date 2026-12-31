@@ -4,7 +4,8 @@
 
 Personer, familier, godser, majorater, organisationer, våben, kilder og slægten har nu samme slags liste i fuld bredde, med antal, søgning og mærker som »Privat« og
 »Uden sted«. Søgning og filter står i adressen, så en liste kan gemmes som et link. Fra en post kan redaktøren gå til den forrige eller næste i listen og tilbage til samme sted.
-Ingen person åbnes længere af sig selv. Tallet ved »Forældre-konflikter« er nu kun dem, der mangler en afgørelse. Kun web, ingen databaseændring.
+Ingen person åbnes længere af sig selv. Tallet ved »Forældre-konflikter« er nu kun dem, der mangler en afgørelse. Personlisten viser også slægtsnavn og fødenavn, så personer
+med samme fornavn kan kendes fra hinanden. Kun web, ingen databaseændring.
 
 ## 2026-12-31 — En præsensliste kan føje oplysninger til personer, vi har (#883)
 

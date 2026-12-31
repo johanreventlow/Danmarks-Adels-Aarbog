@@ -1552,7 +1552,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, [skriveRevision, aendringsRevision]);
   // Den åbne liste: alle rækker og de viste. Personer søges og filtreres som de andre; buildBrowse står for linje, rækkefølge og bogstaver.
   const raekker = useMemo((): ListeRaekke[] => {
-    if (entity === 'person') return personRaekker(persons, kunListe ? bogPladser(sources, model?.bogNrBy, linjenavne) : undefined, mangler instanceof Set ? mangler : undefined);
+    if (entity === 'person') return personRaekker(persons, kunListe ? bogPladser(sources, model?.bogNrBy, linjenavne) : undefined, mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]);
     if (entity === 'family') {
       const navne = new Map(persons.map((p) => [p.id, p.navn]));
       return Array.isArray(familieArk) ? familieRaekker(familieArk, (id) => navne.get(id) ?? `#${id}`, sources) : [];

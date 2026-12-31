@@ -24,9 +24,10 @@ export type RedPerson = {
   // omskriver aldrig bogens påstand, kun et badge markerer at et efternavn er tilføjet ved visning.
   efternavnAfledt: boolean;
   staged: boolean; // ikke publiceret
+  fuldtNavn?: string; // bogens navn med slægtsnavnet, til personlisten; tomt = kun `navn`
 };
 type RawRedPerson = {
-  id: number; visning_navn: string | null; visning_efternavn: string | null; visning_foedt: string | null;
+  id: number; visning_navn: string | null; visning_fuldt_navn?: string | null; visning_efternavn: string | null; visning_foedt: string | null;
   visning_doed: string | null; levende: boolean | null; privat: boolean | null; staged: boolean | null;
 };
 
@@ -40,13 +41,14 @@ export function mapRedPerson(r: RawRedPerson): RedPerson {
     privat: Boolean(r.privat),
     efternavnAfledt: r.visning_efternavn != null,
     staged: Boolean(r.staged),
+    fuldtNavn: r.visning_fuldt_navn?.trim() || undefined,
   };
 }
 
 // Uden id: alle. Med id: kun den persons linje, efter en rettelse (#860 R39-10).
 export async function fetchRedaktionPersoner(id?: string): Promise<RedPerson[]> {
   const rows = await getAll<RawRedPerson>(() => {
-    const q = supabase.from('person').select('id,visning_navn,visning_efternavn,visning_foedt,visning_doed,levende,privat,staged');
+    const q = supabase.from('person').select('id,visning_navn,visning_fuldt_navn,visning_efternavn,visning_foedt,visning_doed,levende,privat,staged');
     return (id == null ? q : q.eq('id', id)).order('id');
   });
   return rows.map(mapRedPerson);

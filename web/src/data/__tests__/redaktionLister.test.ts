@@ -29,6 +29,12 @@ describe('personer', () => {
     expect(personRaekker([mapRedPerson(raa({ staged: true, privat: true }))])[0].maerker).toEqual(['ikke-publiceret', 'privat']);
     expect(personRaekker([mapRedPerson(raa())])[0].maerker).toEqual([]);
   });
+  it('slægtsnavn og fødenavn står i listen og kan søges; et navn gentages ikke', () => {
+    const r = personRaekker([mapRedPerson(raa({ visning_navn: 'Anna', visning_fuldt_navn: 'Anna Eksempel' })), mapRedPerson(raa({ id: -2, visning_fuldt_navn: null })), mapRedPerson(raa({ id: -3 }))],
+      undefined, undefined, (id) => ({ '-1': 'Prøve', '-2': 'eksempel' })[id]);
+    expect(r.map((x) => [x.navn, x.noegle.startsWith('f. Prøve · ')])).toEqual([['Anna Eksempel', true], ['Anna Eksempel', false], ['Anna Eksempel', false]]);
+    expect(soegRaekker(r, 'anna prøve', 'person').map((x) => x.id)).toEqual(['-1']);
+  });
   it('udgave, linje og nummer; uden nummer står linjen', () => {
     const plads = bogPladser([{ id: 3, titel: 'Eksempelbog', udgave: '1901' } as never], { '-1': [{ sourceId: '3', linje: 'V', nr: 12, nrLabel: null }] }, { '-2': ['Nordre gren'] });
     expect([plads('-1'), plads('-2'), plads('-3')]).toEqual(['1901 · V · nr. 12', 'Nordre gren', '']);
