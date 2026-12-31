@@ -489,7 +489,7 @@ zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --jeg-mener-det  
 zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --efter              # 7. efterkontrol; læser kun
 ```
 
-Linjerne er dem fra afsnit 5. `OK efter_nye` kommer i stedet for `OK efter_kerne`: hver imports opsætning kan læses, kun redaktionen kan lukke en frist, og tallet er antallet af
+Linjerne er dem fra afsnit 5. `OK efter_nye` kommer i stedet for `OK efter_kerne`: hver imports opsætning kan læses, rollekontrollen siger nej til gæst og medlem, og tallet er antallet af
 tillæg i databasen. **Kør ikke `koer-blok.zsh tillaeg-kerne --efter` bagefter:** den sammenligner med
 databasen, som den var før denne blok, og kan derfor sige `TILLAEG_KATALOG`, selv om alt er i orden.
 
@@ -505,7 +505,7 @@ Koderne i afsnit 2 og 5 gælder også her. Desuden:
 | `TN_FOER_IMPORT` | En import er ikke lukket; linjen siger hvilken. Intet er ændret | Gør importen færdig, eller fortryd den, og prøv igen |
 | `TN_FOER_TILSTAND` | En funktion eller tabel, blokken bruger, er ikke, som kernen og prods SQL giver den. Ordene i parentes er forklaret ved `TK_FOER_TILSTAND` i afsnit 5. Intet er ændret | Som ved `TK_FOER_TILSTAND` |
 | `TILLAEG_EFTER` med `TN_EFTER_PROFIL` | En imports opsætning kan ikke læses efter blokken | Stop, og vis linjen. I prod: rul blokken tilbage |
-| `TILLAEG_EFTER` med `TN_EFTER_ADGANG` | Gæst eller medlem kan lukke en imports frist, eller redaktionen kan ikke | Rul blokken tilbage med det samme |
+| `TILLAEG_EFTER` med `TN_EFTER_ADGANG` | Redaktionens rollekontrol lader en gæst eller et medlem komme igennem | Rul blokken tilbage med det samme, og find årsagen |
 | `TILLAEG_EFTER` med `VERIFY_FAILED: tillaeg-nye-personer`, eller udskriften mangler blokkens linje | Blokken ligger der ikke, som den skal | I prod: stop, og vis linjen |
 
 ### Når blokken skal bygges om

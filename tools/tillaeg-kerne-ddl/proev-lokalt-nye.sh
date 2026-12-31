@@ -38,8 +38,12 @@ mv "$mappe/gammel-kopi" "$mappe/gammel-kopi-brugt"
 koer 1 'FEJL TN_FOER_FORGAENGER: tillaeg-kerne' $blok --foer; nulevende foer
 koer 1 'STOP TILLAEG_RULLET_TILBAGE' $blok --jeg-mener-det; skrev 'FEJL TN_FOER_FORGAENGER: tillaeg-kerne'
 ens "$mappe/kat-prod" "trin 1"
+# Kernens egen generalprøve først, som i prod, så dens --efter har et katalog at sammenligne med.
+koer 0 'OK backup: ' tillaeg-kerne --backup
+dump=$(sed -n 's/^OK backup: //p' "$mappe/ud-$n.txt")
+blok=tillaeg-kerne sha_navn=SHA_KERNE_BLOK groen 'OK fortryd_ens: ' "$dump"
 koer 0 'OK udrulning: ' tillaeg-kerne --jeg-mener-det
-koer 0 'OK efter: ' tillaeg-kerne --efter
+koer 0 'OK efter: ' tillaeg-kerne --efter; skrev 'OK katalog: det, blokken ændrede på kopien, er også ændret'
 katalog "$mappe/kat-kerne"; data > "$mappe/data"
 echo "OK 1 argumenter, tørløb, kun lokal socket, krav om frisk kopi, og blokken nægter uden kernen"
 
@@ -93,16 +97,16 @@ koer 1 'FEJL TN_FOER_FINDES' $blok --jeg-mener-det
 ens "$mappe/kat-nye" "anden udrulning"
 koer 0 'OK efter: ' $blok --efter
 skrev 'OK katalog: det, blokken ændrede på kopien, er også ændret'; skrev 'OK gaest: '; skrev 'OK efter_nye: '
+koer 1 'STOP TILLAEG_KATALOG' tillaeg-kerne --efter     # kernens kontrol ser den nye bloks funktioner; derfor siger runbooken, at den ikke skal køres nu
 # En rettighed for meget; en, der mangler; en manglende funktion; en indstilling, kun sammenligningen med kopien ser; og en opsætning, der ikke kan læses.
 q "$base" -c 'GRANT EXECUTE ON FUNCTION private.tillaeg_ny(uuid,text) TO authenticated'
 koer 1 'FEJL VERIFY_FAILED: tillaeg-nye-personer' $blok --efter
 q "$base" -c 'REVOKE EXECUTE ON FUNCTION private.tillaeg_ny(uuid,text) FROM authenticated'
-efter_fil() { q "$base" -c BEGIN -c "$1" -f $ddl/efter-tillaeg-nye-personer.sql -c ROLLBACK 2>&1 || true; }   # <en ændring, der rulles tilbage>
-efter_fil 'REVOKE EXECUTE ON FUNCTION public.red_luk_import_vindue_nu(uuid,text,integer) FROM authenticated' | grep -q 'TN_EFTER_ADGANG: redaktionen' || fail "efterkontrollen ser ikke, at redaktionen mangler adgang"
-for k in anon authenticated; do
-  efter_fil "GRANT EXECUTE ON FUNCTION public.red_luk_import_vindue_nu(uuid,text,integer) TO $k;
-    CREATE OR REPLACE FUNCTION private.require_reimport_writer_editor() RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'" > "$mappe/efter-fil"
-  grep -qE "TN_EFTER_ADGANG: $k\$" "$mappe/efter-fil" || { tail -3 "$mappe/efter-fil" >&2; fail "efterkontrollen ser ikke, at $k kommer forbi rollekontrollen"; }
+# Rollekontrollen lader først gæsten igennem, så kun medlemmet. Ændringen rulles tilbage.
+for par in 'gæst:false' 'medlem:auth.uid() IS NULL'; do
+  q "$base" -c BEGIN -c "CREATE OR REPLACE FUNCTION private.require_reimport_writer_editor() RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER AS
+    'BEGIN IF ${par#*:} THEN RAISE EXCEPTION ''REIMPORT_WRITER_ROLE_FORBIDDEN''; END IF; RETURN NULL; END'" -f $ddl/efter-tillaeg-nye-personer.sql -c ROLLBACK > "$mappe/efter-fil" 2>&1 || true
+  grep -qE "TN_EFTER_ADGANG: ${par%%:*}\$" "$mappe/efter-fil" || { tail -3 "$mappe/efter-fil" >&2; fail "efterkontrollen ser ikke, at rollekontrollen lader en ${par%%:*} komme igennem"; }
 done
 q "$base" -c 'ALTER FUNCTION private.tillaeg_ny(uuid,text) COST 99'
 koer 1 'STOP TILLAEG_KATALOG' $blok --efter
@@ -141,7 +145,7 @@ ens "$mappe/kat-kerne" "tilbagerulningen"; data | cmp - "$mappe/data" || fail "t
 koer 0 'OK fortryd-ddl: ' $blok fortryd-ddl --jeg-mener-det
 ens "$mappe/kat-kerne" "tilbagerulningen igen"
 koer 0 'OK foer: ' $blok --foer
-koer 0 'OK efter: ' tillaeg-kerne --efter     # kernen er hel igen
+koer 0 'OK efter: ' tillaeg-kerne --efter; skrev 'OK katalog: det, blokken ændrede på kopien, er også ændret'     # kernen er hel igen
 koer 0 'OK udrulning: ' $blok --jeg-mener-det
 ens "$mappe/kat-nye" "udrulningen igen"
 koer 0 'OK fortryd-ddl: ' $blok fortryd-ddl --jeg-mener-det

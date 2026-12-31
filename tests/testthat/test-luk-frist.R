@@ -133,10 +133,13 @@ test_that("ingen anden kode kalder funktionen eller programmet med --luk-frist",
   tilladt <- c("schema.sql", "db-migrations.sql", "db-rls.sql", "db-verify.sql", ".claude/skills/daa-extract/scripts/luk_frist.R",
     ".claude/skills/daa-extract/scripts/apply_reimport.R", "tests/testthat/test-luk-frist.R", "tests/sql/test-tillaeg-kerne.sql",
     "tests/sql/test-luk-frist-terminal.sh", "tests/sql/import-kontrol/luk_frist_terminal.py",
-    "tests/sql/tillaeg-laase-inventar.tsv", "tests/sql/tillaeg-laase-inventar.py", ".github/workflows/ci.yml")
+    "tests/sql/tillaeg-laase-inventar.tsv", "tests/sql/tillaeg-laase-inventar.py", ".github/workflows/ci.yml",
+    # Før-kontrollen og tilbagerulningen af blokken: navnet står på listen over blokkens funktioner og i DROP FUNCTION.
+    "tools/tillaeg-kerne-ddl/foer-tillaeg-nye-personer.sql", "docs/runbooks/2026-12-28-tillaeg-nye-personer-ddl-fortryd.sql")
   expect_identical(setdiff(fundet[!grepl("^docs/.*\\.md$", fundet)], tilladt), character())
   # I SQL-filerne må navnet kun stå, hvor funktionen defineres, får rettigheder og føres på lister: aldrig i et kald.
-  for (fil in c("schema.sql", "db-migrations.sql", "db-rls.sql", "db-verify.sql")) {
+  for (fil in c("schema.sql", "db-migrations.sql", "db-rls.sql", "db-verify.sql", "tools/tillaeg-kerne-ddl/foer-tillaeg-nye-personer.sql",
+      "docs/runbooks/2026-12-28-tillaeg-nye-personer-ddl-fortryd.sql")) {
     linjer <- grep("red_luk_import_vindue_nu", readLines(file.path(lf_rod, fil), warn = FALSE), value = TRUE, useBytes = TRUE)
     expect_false(any(grepl("\\b(SELECT|PERFORM|CALL)\\b.*red_luk_import_vindue_nu", linjer, ignore.case = TRUE, useBytes = TRUE)), info = fil)
   }
