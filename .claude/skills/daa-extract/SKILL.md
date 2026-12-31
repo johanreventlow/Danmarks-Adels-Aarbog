@@ -29,6 +29,19 @@ udgavespecifikke undtagelsesspor udvides.
 Historiske specs, planer og reviews er bevis og
 historik, ikke aktuel programstatus; levende kode og schema afgør driftede tekniske detaljer.
 
+## Sådan kommer en bog i databasen i dag
+
+De fem trin nedenfor er den første vej (2018-20) og historik fra trin ③. En ny bog går gennem evidenskæden:
+
+- **Ældre stamtavle:** `tools/ny-udgave/` (`proeveimport.py` på en lokal kopi, derefter `bogstart.py` mod den rigtige database). Læs
+  `docs/evidensbaseret-genimport/ny-udgave/README.md`; `docs/runbooks/2026-12-27-ahlefeldt-import.md` viser et helt forløb.
+- **Præsensliste:** `/daa-presens` og `docs/runbooks/praesensliste-import.md`.
+- **Bag stamtavlens vej** ligger `scripts/run_import_chain.py`, som kalder `scripts/apply_reimport.R`; bag præsenslistens `scripts/apply_tillaeg.R`.
+  Kald dem ikke direkte mod den rigtige database.
+
+Projektejeren kører selv alt mod den rigtige database, efter en frisk sikkerhedskopi. Hvilke arbejdsmapper en model må læse, står i `CLAUDE.md`
+under »Arbejdsmapper«; den regel gælder, hvis noget her siger andet.
+
 ## Formål og filosofi
 
 Dansk Adels Aarbog er den **autoritative kilde**. Hver post i stamtavlen er
