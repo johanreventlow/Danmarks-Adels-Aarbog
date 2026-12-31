@@ -263,10 +263,11 @@ grep '^foer' "$forslag" >> "$co/$ddl/kendte-afvigelser.txt"
 ! python3 "$co/$ddl/synk.py" > /dev/null 2>&1 || fail "synk.py godtog en afvigelse uden begrundelse"
 sed -i.bak '$s/$/en opdigtet begrundelse, som er lang nok/' "$co/$ddl/kendte-afvigelser.txt"
 python3 "$co/$ddl/synk.py" > "$mappe/synk.txt" 2>&1 || { cat "$mappe/synk.txt" >&2; fail "synk.py nægtede en begrundet afvigelse"; }
+kunprod=$(grep -c '^katalog|.*|prod: ' "$co/$ddl/kendte-afvigelser.txt")
 script=$co/$ddl/koer-blok.zsh; koer 0 'OK foer: ' tillaeg-kerne --foer
 q "$base" -c 'COMMENT ON FUNCTION private.import_daekning(uuid) IS NULL' -c 'CREATE FUNCTION public.proeve_udenfor() RETURNS integer LANGUAGE sql AS $$SELECT 1$$' \
   -c 'ALTER FUNCTION public.proeve_udenfor() OWNER TO service_role' -c 'CREATE RULE proeve_regel AS ON INSERT TO public.fact_steddetalje DO INSTEAD NOTHING'; dump "$mappe/afvig2.dump"
-koer 1 'STOP TILLAEG_GP_AFVIGELSE: 3 ting i kataloget' tillaeg-kerne --generalproeve "$mappe/afvig2.dump"; skrev 'BEMÆRK TILLAEG_AFVIGELSE_VAEK: 1 af '
+koer 1 'STOP TILLAEG_GP_AFVIGELSE: 3 ting i kataloget' tillaeg-kerne --generalproeve "$mappe/afvig2.dump"; skrev "BEMÆRK TILLAEG_AFVIGELSE_VAEK: $kunprod af "
 forslag=$(sed -n 's/.*Forslag til linjer: \([^ ]*\) .*/\1/p' "$mappe/ud-$n.txt")
 for x in 'fn proeve_udenfor[(][)]' 'ejer FUNCTION public.proeve_udenfor[(][)]' 'regel fact_steddetalje.proeve_regel'; do
   grep -qE "^katalog[|]$x[|][0-9a-f]{32}[|]-[|]\$" "$forslag" || { cat "$forslag" >&2; fail "forslaget nævner ikke $x"; }
@@ -274,7 +275,7 @@ done
 q "$base" -c 'DROP FUNCTION public.proeve_udenfor()' -c 'DROP RULE proeve_regel ON public.fact_steddetalje'
 # Er fristen for at fortryde lukket (en rettelse i en af bogens personer, eller 14 dage), siger den det; det er hverken rødt eller tavst grønt.
 ret "UPDATE private.creation_import SET vindue_lukket_at = now(), vindue_lukket_grund = 'proeve'"; dump "$mappe/lukket.dump"
-groen 'BEMÆRK TILLAEG_INGEN_FORTRYDELIG' "$mappe/lukket.dump"; afvigelser_ok "$co/$ddl/kendte-afvigelser.txt"; skrev 'BEMÆRK TILLAEG_AFVIGELSE_VAEK: 1 af '
+groen 'BEMÆRK TILLAEG_INGEN_FORTRYDELIG' "$mappe/lukket.dump"; afvigelser_ok "$co/$ddl/kendte-afvigelser.txt"; skrev "BEMÆRK TILLAEG_AFVIGELSE_VAEK: $kunprod af "
 script=$PWD/$ddl/koer-blok.zsh
 ret "UPDATE private.creation_import SET vindue_lukket_at = NULL, vindue_lukket_grund = NULL"
 ens "$mappe/kat-foer" "trin 3"
