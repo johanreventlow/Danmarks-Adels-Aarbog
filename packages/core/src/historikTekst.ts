@@ -242,6 +242,7 @@ export const HISTORIK_HANDLINGER: Readonly<Record<string, string>> = {
   red_tilfoej_ejerforhold: 'Tilføjede et ejerforhold',
   red_tilfoej_embede: 'Tilføjede et embede',
   red_tilfoej_foraeldre_paastand: 'Tilføjede en oplysning om forældre',
+  red_tilfoej_navneform: 'Tilføjede en skrivemåde af et slægtsnavn',
   red_tilfoej_oplysning: 'Tilføjede en oplysning',
   red_tilfoej_partner: 'Tilføjede en partner',
   red_tilfoej_relation: 'Tilføjede en forbindelse',

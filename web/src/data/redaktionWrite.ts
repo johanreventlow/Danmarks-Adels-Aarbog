@@ -130,6 +130,7 @@ export type Change = ({
      | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder' | 'tilfoejEjerforhold' | 'retEjerforhold'
     // Person → organisation med kilde og bogens ord (#552). Kan aldrig blive forslag.
     | 'tilfoejEmbede' | 'retEmbede'
+    | 'tilfoejNavneform' // en anden skrivemåde af et slægtsnavn, på slægtens rod. Kan aldrig blive forslag.
      | 'opretPerson' // #553: red_opret_person (personen oprettes privat); samme form som mobilens opretPerson
      // Kortredaktøren (#602): red_placer_sted / red_placer_gods. Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
      | 'placerSted' | 'placerGods'
@@ -757,6 +758,11 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_tilfoej_embede', args: { p_person_id: person, p_organisation_id: organisation, p_rolle: rolle, p_periode_raw: periode || null,
       p_naevnt_som: p.naevntSom === true, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
   }
+  if (c.art === 'tilfoejNavneform') {
+    const form = trimmet(c.vaerdi);
+    if (sid == null || !form || c.kildeSourceId == null) return null;
+    return { fn: 'red_tilfoej_navneform', args: { p_lineage_id: sid, p_form: form, p_source_id: c.kildeSourceId, p_side_trykt: trimmet(c.kildeSideTrykt) || null } };
+  }
   if (c.art === 'retEmbede') {
     // forventet: det, formularen blev åbnet med; databasen afviser, hvis embedet er ændret siden.
     const p = c.payload || {};
@@ -1097,7 +1103,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'rensNavnILog', 'daekKildetekst', 'kvitterPersonPurgeFil', 'setLevende',
-  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'retEjerforhold', 'tilfoejEmbede', 'retEmbede', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
+  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'retEjerforhold', 'tilfoejEmbede', 'retEmbede', 'tilfoejNavneform', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
   'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje', 'sletSted',
   // #552: en sletning uden gyldigt mål må hverken sendes eller blive til et forslag.
   'sletOplysning', 'sletRelation', 'sletMediaRelationUdenEvidens', 'sletPerson', 'sletFamilieLink', 'sletStory', 'fjernMedia',
@@ -1126,7 +1132,7 @@ const KLARER_SIG_UDEN_SVAR = new Set<Change['art']>([
   'redigerOplysning', 'retLaesefejl', 'sletOplysning', 'setKonklusion', 'setPrivat', 'setLevende', 'sletRelation', 'relation',
   'setFamilieKonfidens', 'setFamilieType', 'sletFamilieLink', 'redigerStory', 'setStoryStatus', 'setStoryKilder', 'sletStory',
   'saetEstate', 'placerSted', 'retSted', 'sletSted', 'fjernSammeSom', 'fjernIkkeSammeSom', 'tilbagetraekFakta', 'fortryd',
-  'tilfoejEmbede', 'retEmbede', 'retEjerforhold',
+  'tilfoejEmbede', 'retEmbede', 'retEjerforhold', 'tilfoejNavneform',
 ]);
 // Flere trin: ét fundet change_set siger ikke, at de øvrige trin nåede frem. Der slås ikke op.
 const FLERE_TRIN = new Set<Change['art']>(['uploadMedia', 'erstatMediaFil', 'udrensMedia', 'narrativRecord', 'fortrydNarrativPublicering']);
@@ -1248,7 +1254,7 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
     retLaesefejl: 'Rettelse af læsefejl', // retter en kildepåstand på stedet; ikke et forslag
     // Godsredigering (#555): forslag er uden for POC (#128); en kø-post ville kvittere, mens intet ændres.
     opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering', tilfoejEjerforhold: 'Godsredigering', retEjerforhold: 'Godsredigering',
-    tilfoejEmbede: 'Embederedigering', retEmbede: 'Embederedigering',
+    tilfoejEmbede: 'Embederedigering', retEmbede: 'Embederedigering', tilfoejNavneform: 'Skrivemåder af et slægtsnavn',
     placerSted: 'Kortplacering', placerGods: 'Kortplacering', // #602: et forslag ville kvittere, mens intet placeres
     opretSted: 'Stedredigering', retSted: 'Stedredigering', sammenlaegSted: 'Stedredigering',
     flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering', sletSted: 'Stedredigering',
@@ -1439,6 +1445,7 @@ const STED_FEJL: Record<string, string> = {
 // PostgREST/Postgres-fejl → dansk UI-tekst (spec §9). Fald tilbage til rå besked.
 export function oversaetFejl(message: string): string {
   const { kode, besked } = strukturFejl(message);
+  if (kode?.startsWith('NAVNEFORM_')) return besked.charAt(0).toUpperCase() + besked.slice(1) + '.'; // databasen forklarer selv
   if (kode?.startsWith('PLACE_') && kode !== 'PLACE_I_BRUG') {
     const forklaring = besked.trim();
     if (STED_FEJL[kode]) return STED_FEJL[kode];

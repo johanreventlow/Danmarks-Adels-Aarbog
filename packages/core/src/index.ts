@@ -113,6 +113,7 @@ export { fornavneFoerFoedenavn, sammeSlaegtsnavn, slutterPaaSlaegtsnavn, udenSla
 export { ADELS_TITLER, ADELS_RANG, adelsRang, erAdelsTitel, feminiserTitel } from './adelsTitler';
 export { adelsnavnForLinjer, byggLinjeAdelsnavne, formelNavneform, lineageIdAfNoegle, personensAdelsnavn } from './adelsnavn';
 export type { LinjeAdelsnavne } from './adelsnavn';
+export * from './navneformer';
 export { byggFoedenavne, kanoniskeFoedenavne } from './foedenavn';
 export * from './sletVej';
 export * from './mediaVisning';

@@ -3291,6 +3291,7 @@ DECLARE
     'public.red_tilbagetraek_person_narrative_record(bigint,bigint,text,text)'::regprocedure,
     'public.red_tilfoej_barn(bigint,bigint,text,text)'::regprocedure,
     'public.red_tilfoej_foraeldre_paastand(bigint,bigint,bigint,text,text,text)'::regprocedure,
+    'public.red_tilfoej_navneform(bigint,text,bigint,text)'::regprocedure,
     'public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text,bigint,text,boolean)'::regprocedure,
     'public.red_tilfoej_partner(bigint,bigint,integer)'::regprocedure,
     'public.red_tilfoej_relation(bigint,text,bigint,text,text)'::regprocedure,
@@ -16488,15 +16489,15 @@ BEGIN
   -- Task 10: pins. Hele proconfig er med, også planner-indstillingerne på historikkens tre opslag (uden dem er svaret det samme,
   -- men langsomt). De to, som enheden import-fortryd-l1b også pinner (person_purge_undtagelser, red_publicer_udgave), ændres
   -- begge steder. En ny eller ændret funktion i blokken skal have sin række her; opgraderingstesten prøver hver enkelt.
-  -- historik_handling_regel, historik_linjer_for og relationers_oprindelse pinner kroppene fra blokken redaktion-etape2 (#552); historik_handling_regel er fra ugift-union.
+  -- historik_handling_regel, historik_linjer_for og relationers_oprindelse pinner kroppene fra blokken redaktion-etape2 (#552); historik_handling_regel og historik_linjer_for er fra navneformer.
   FOR v_r IN SELECT * FROM (VALUES
     ('private.historik_dato(date,date,text)','b5d4292f8c10b368e43df3233e648b05','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_handling_regel()','7d2292e20bc49399e558f4380ed32c4c','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','acc6d65cdec57dff8683c0cb6ea9a40b','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_linjer_for(bigint[],text,bigint)','cd2880b6068f408c771e648326332b4d','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
+    ('private.historik_linjer_for(bigint[],text,bigint)','72109123332437457b722211b607e29d','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_post_findes(text,bigint)','a4102077d5c9fc0575b66def0a1ba8af','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_saet_for_post(text,bigint)','3ba1221c079db203de3e9e4b793c5a0f','search_path=pg_catalog, public, private, enable_nestloop=off, enable_mergejoin=off, enable_memoize=off, jit=off','s',NULL),
@@ -17147,7 +17148,7 @@ DO $verify_redaktion_etape2$
 DECLARE v_r record; v_oid oid;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','b288d5946b1a0c1142f3d4302dc28907','search_path=public','v','authenticated'),
+    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','c1524cce6b457df8f0bcd5b09a0059a2','search_path=public','v','authenticated'),
     ('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)','62fe48149dd05996a44978218961c2a8','search_path=public','v','authenticated'),
     ('public.red_ret_embede(bigint,text,text,boolean,jsonb)','5eb610c9e3daf165996bd43ee9628fc3','search_path=public','v','authenticated')
   ) AS p(sig,body_sha,config,volatil,klient)
@@ -17468,7 +17469,7 @@ BEGIN
     ('private.bogtekst_raekke(text,jsonb)','3d1dbeab5c2e6849097a1c30fbb61808','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_raekkes_kilde(text,jsonb)','fd958c343ebeadad72d82f2dce8c5d61','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_samme_raekke(text)','fa2f39f1c155a61864d2757624c8df40','search_path=pg_catalog, public, private',true,false),
-    ('private.bogtekst_soegenavne(bigint,uuid[])','4be479b016a3e7730fa4e6ed7c4d68f0','search_path=pg_catalog, public, private',true,false),
+    ('private.bogtekst_soegenavne(bigint,uuid[])','972010a597a677c349d961b45ba1f888','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_sorte_felter(text)','1e7b26413c2b36a011f96311b89df26d','search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_steder()',CASE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL THEN '0446c4fbc4ac507e66aafe153128e4cf' ELSE 'cc361edb79565b6735abe8c175376881' END,'search_path=pg_catalog, public, private',true,false),
     ('private.bogtekst_udfoer(jsonb)','7c607ad2934516332cba41bdcbbd4a66','search_path=pg_catalog, public, private',true,false),
@@ -17973,6 +17974,41 @@ BEGIN
 END
 $verify_nyeste_visninger$;
 -- END-VERIFY nyeste-visninger
+
+-- BEGIN-VERIFY navneformer
+-- ===== Navneformer: skrivemåder af et slægtsnavn =====
+-- Læser kun. Adfærden prøves på opdigtede data i tests/sql/test-navneformer.sql.
+DO $verify_navneformer$
+DECLARE v_r record; v_f regprocedure; v_n int; v_forkerte int;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.vocab WHERE scheme='faktatype' AND code='navneform') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: navneformer — faktatypen navneform mangler';
+  END IF;
+  FOR v_r IN SELECT * FROM (VALUES
+      ('private.person_slaegtsnavn(bigint)',false,NULL), ('private.slaegtsnavn_i_navn(text,text[])',false,NULL), ('private.regen_navneform(bigint)',false,NULL),
+      ('public.red_tilfoej_navneform(bigint,text,bigint,text)',true,'authenticated')) AS t(f,definer,roller) LOOP
+    v_f:=to_regprocedure(v_r.f);
+    IF v_f IS NULL OR (SELECT prosecdef FROM pg_proc WHERE oid=v_f)<>v_r.definer THEN RAISE EXCEPTION 'VERIFY_FAILED: navneformer — % mangler eller har en forkert form',v_r.f; END IF;
+    IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM v_r.roller THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: navneformer — % har forkerte rettigheder',v_r.f;
+    END IF;
+  END LOOP;
+  -- De fire almindelige skrivere må ikke skrive en skrivemåde uden om reglerne.
+  SELECT count(*) INTO v_n FROM pg_proc WHERE pronamespace='public'::regnamespace AND strpos(prosrc,'NAVNEFORM_EGEN_SKRIVER')>0
+    AND proname IN ('red_upsert_fakta','red_opret_fakta','red_tilfoej_oplysning','red_edit_oplysning');
+  IF v_n<>4 THEN RAISE EXCEPTION 'VERIFY_FAILED: navneformer — % af 4 skrivere afviser navneform',v_n; END IF;
+  -- Det gemte navn følger reglen for alle personer.
+  SELECT count(*),count(*) FILTER (WHERE p.visning_efternavn IS DISTINCT FROM r.efternavn OR p.visning_fuldt_navn IS DISTINCT FROM p.visning_navn||coalesce(' '||r.efternavn,''))
+    INTO v_n,v_forkerte
+    FROM public.person p CROSS JOIN LATERAL private.person_slaegtsnavn(p.id) s
+    CROSS JOIN LATERAL (SELECT CASE WHEN p.visning_navn IS NOT NULL AND NOT private.slaegtsnavn_i_navn(p.visning_navn,s.former) THEN s.navn END AS efternavn) r;
+  IF v_forkerte>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: navneformer — det viste navn følger ikke reglen for % personer',v_forkerte
+    USING HINT='Genberegn dem med regen_person_visning(id)'; END IF;
+  RAISE NOTICE 'OK: navneformer — det viste navn følger reglen for alle % personer',v_n;
+END
+$verify_navneformer$;
+-- END-VERIFY navneformer
 
 -- BEGIN-VERIFY tillaeg-kerne
 -- ===== #883: importart, lås, bevis, afslutning og tillægstrin =====

@@ -1,9 +1,9 @@
 // Henter hele slægtens rækker til publikums-web og bygger visningsmodellen af dem (bygModel.ts). Lean udgave af
 // mobile/src/data/load.ts (kun det stamtræ + slægtskabsfinder behøver — ikke Aux/godser/våben).
 import { supabase } from '../supabase';
-import { coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates } from '@daa/core';
+import { coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, hentNavneformer, navneformerPrSlaegt, type Navneform } from '@daa/core';
 import { bygModel } from './bygModel';
-import { getAllMedGenforsoeg, tolerant } from './genforsoeg';
+import { getAllMedGenforsoeg, kanGaaOver, medGenforsoeg, tolerant } from './genforsoeg';
 import { hentSlaegtSamlet, type SlaegtRaekker } from './slaegtSamlet';
 import type { AppModel, RawEstate, RawExtId, RawLineageContext, RawLineageScheme, RawLineageSchemeEntry, RawLineageSchemeEntryLineage, RawSource } from './types';
 
@@ -27,7 +27,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
   // Personer, familier og det, der hører til dem: to samlede kald. Startes først; de små tabeller hentes samtidig.
   const slaegtP = hentSlaegt(opts?.collapse !== false);
   const { tomtVedFejl, erUfuldstaendig } = tolerant();
-  const [slaegt, extIds, lineageRows, schemes, schemeEntries, schemeMappings, sources, estates] = await Promise.all([
+  const [slaegt, extIds, lineageRows, schemes, schemeEntries, schemeMappings, sources, estates, navneformer] = await Promise.all([
     slaegtP,
     // Linje/nr pr. person (grene) — tolerant: tabellen/kolonnerne kan mangle i ældre baser.
     // Review 15: log ved fejl, så en RLS/drifts-fejl ikke stiltiende ligner "ingen linjer"
@@ -50,6 +50,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     // P3): de hentes først af loadGeo() nedenfor, ved første kort-brug, ikke ved cold-start.
     // godssted_id (kort spor 2): stedet, hvis koordinat godsets nål står på; ellers sognet (sted_id), mærket omtrentlig.
     getAllMedGenforsoeg<RawEstate>('estate', () => supabase.from('estate').select('id,navn,slags,sted_id,godssted_id').order('id')).catch(tomtVedFejl<RawEstate>('[loadModel] estate utilgængelig — ingen godskort:')),
+    medGenforsoeg('navneformer', 500, () => hentNavneformer(supabase), kanGaaOver).catch(tomtVedFejl<Navneform>('[loadModel] navneformer utilgængelige — søger kun på navnet, som det står:')),
   ]);
 
   const { model, collapsed, karantaene } = bygModel({
@@ -59,6 +60,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
 
   return {
     ...model,
+    ...(navneformer.length ? { navneformer: navneformerPrSlaegt(lineageRows, navneformer) } : {}),
     ...(slaegt.ufuldstaendig || erUfuldstaendig() ? { ufuldstaendig: true } : {}),
     // Kun her: kun hele slægten kan sige, hvilke grupper der ikke kunne foldes (kredsen kender kun poster omkring én person).
     sammeSomKarantaene: karantaene.flatMap((q) => q.members),

@@ -694,6 +694,20 @@ test_that("gatewayens transaction_setup kører én gang i begin efter dbBegin", 
     "REIMPORT_TRANSACTION_SETUP_INVALID")
 })
 
+test_that("ingen SELECT sendes med dbExecute: RPostgres afbryder så forespørgslen, og gennem en pooler kan afbrydelsen ramme den næste", {
+  udfoert <- character()
+  testthat::local_mocked_bindings(
+    dbExecute = function(conn, statement, ...) { udfoert <<- c(udfoert, statement); 0L },
+    dbGetQuery = function(conn, statement, ...) data.frame(id = 1L, value = "{}"), .package = "DBI")
+  gateway <- new_reimport_dbi_gateway(function() "fake-con")
+  gateway$call("connect")
+  navne <- grep("^(source_evidence|person_|identity_|fact_|koen_|spouse_|family_|membership_|samme_|relation_|import_|legacy_|clause_|source_text_|interpretation_|structure_|record_|header_)",
+    names(as.list(body(gateway$call)[[3L]])), value = TRUE)
+  expect_true(all(c("source_evidence", "clause_evidence", "family_create") %in% navne))
+  for (navn in navne) gateway$call(navn, "batch", "element", list(a = 1L))
+  expect_identical(udfoert, character())
+})
+
 test_that("fejlende transaction_setup ruller tilbage via executoren", {
   trace <- new.env(); trace$log <- character()
   gateway <- dbi_trace_gateway(trace, function(db) stop("SETUP_FAILED"))

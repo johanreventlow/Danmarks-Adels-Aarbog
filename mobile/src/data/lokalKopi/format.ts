@@ -131,7 +131,7 @@ export function byggKopi(
   };
 
   // Udgave-laget. Rå nøgler (udgaveForPersonRaekke, koordinatForPersonRaekke, foedenavne, postMarkeringer) løses via
-  // canonicalIdById. udgaver, adelsnavne, slaegtsnavn og lineage.kanonisk bærer ingen personer (RLS + sessionsløs).
+  // canonicalIdById. udgaver, adelsnavne, slaegtsnavn, navneformer og lineage.kanonisk bærer ingen personer (RLS + sessionsløs).
   const ul = res.udgaveLag;
   const lineageList = ul.lineage.list.map((l) =>
     l.headId == null || iKopi(l.headId) ? l : { ...l, headId: null, navn: null },
@@ -158,6 +158,7 @@ export function byggKopi(
     adelsnavne: ul.adelsnavne,
     slaegtsnavn: ul.slaegtsnavn,
     slaegtsnavne: ul.slaegtsnavne,
+    navneformer: ul.navneformer,
     presensSlaegter: ul.presensSlaegter,
     // Skilsmisser er nøglet på family-id uden »f«; kun familier, hvis union bæres.
     skilsmisser: ul.skilsmisser == null ? ul.skilsmisser : pick(ul.skilsmisser, (k) => unionIder.has(`f${k}`)),

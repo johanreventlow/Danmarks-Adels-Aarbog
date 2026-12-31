@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: andre skrivemåder af et navn er kildebelagte oplysninger (projektejeren, 2026-12-28)
+
+- **En anden skrivemåde af et navn, som en bog bruger, gemmes som faktummet `navneform`** på det, navnet hører til, med bog og side. For et slægtsnavn er det den
+  linje, der bærer navnet. Steder har fortsat `place_navneform`. Bogens ord ændres aldrig.
+- **Slægtsnavnet sættes ikke på et navn, der allerede ender på det** i en af de kendte skrivemåder. Klammer, parenteser til sidst og »til (gods)« tæller ikke med.
+- **Systemet gætter ikke:** tilnærmet lighed bruges kun til søgning og match, aldrig til at vise eller gemme et navn.
+- **Åbent:** Ahlefeldts grene med dobbeltnavn. Navnet følger en person og mandslinjen, ikke en trykt linje; forslag i `docs/superpowers/specs/2026-12-30-navn-foelger-mandslinjen-design.md`.
+- Design og fravalg: `docs/superpowers/specs/2026-12-28-navneformer-design.md`.
+
 ## BESLUTTET: »Ingen post i …« under Familie, når den valgte udgave ikke har barnet (projektejeren, 2026-12-28)
 
 - **Familien vises fortsat samlet fra alle udgaver**, men vælger læseren en udgave, der ikke har en post om et barn, står der »Ingen post i DAA 1939« ved barnet, eller én
