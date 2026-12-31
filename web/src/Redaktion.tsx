@@ -23,7 +23,7 @@ import {
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { FAMILIE_ARTER, STANDARDSLAEGT, filterlinjerUnderSlaegt, linjerTilTekst, linjevalg, medSynligeSlaegter, slaegtIdAfNoegle, type LaeserSlaegt, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { FAMILIE_ARTER, STANDARDSLAEGT, filterlinjerUnderSlaegt, linjerTilTekst, linjevalg, medSynligeSlaegter, slaegtsroedder, slaegtIdAfNoegle, type LaeserSlaegt, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
 import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, FELT_FAKTATYPE, TEKST_DATO_FELT, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
@@ -62,6 +62,7 @@ import { executeUdrens } from './data/mediaUdrens';
 import { GemtUdenSvarFejl, LoggetUdFejl, UafklaretFejl, hentMinHandling, nyHandling, skriveFejlTitel, taalTabtSvar } from './data/handling';
 import { executeDaekKildetekst, executePurgeOprydning, executeRensNavnILog, executeSletHelt, purgeStorage } from './data/personPurge';
 import { SletPersonDialog } from './components/SletPersonDialog';
+import { Skrivemaader } from './components/Skrivemaader';
 import { SkiftStedDialog } from './components/SkiftStedDialog';
 import { SlettedePersoner } from './components/SlettedePersoner';
 import { PersonPurgeUdbakke } from './components/PersonPurgeUdbakke';
@@ -1474,6 +1475,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const l = tekstlinjer.find((x) => x.id === recordId);
     return l ? { type: 'lineage' as const, id: Number(l.id), label: l.label } : null;
   }, [entity, recordId, tekstlinjer]);
+  // Den række, slægtsnavnet står på: skrivemåder af det hører til den, uanset hvilken af slægtens linjer der er åben.
+  const slaegtensRod = useMemo(() => {
+    const slaegt = slaegtSubjekt?.type === 'lineage' ? lineages.find((l) => l.id === slaegtSubjekt.id)?.slaegt_id : null;
+    return slaegt == null ? null : slaegtsroedder(lineages)[String(slaegt)] ?? null;
+  }, [slaegtSubjekt, lineages]);
   useUgemt({
     noegle: `narrativ:tekst:${slaegtSubjekt?.type}:${slaegtSubjekt?.id}:${aktivSourceId}`, navn: `Slægtstekst: ${slaegtSubjekt?.label ?? ''}`,
     aendret: role === 'redaktion' && slaegtSubjekt !== null && (narrativUdkast.tekst !== narrativStart.tekst
@@ -3090,6 +3096,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             <span onClick={() => loadNarrativer(slaegtSubjekt.type, slaegtSubjekt.id)} style={{ fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>Prøv igen</span>
           </div>
         ) : <PanelGraense navn="Biografien" noegle={slaegtSubjekt.id} tegn={() => renderNarrativEditor(slaegtSubjekt)} />}
+        {role === 'redaktion' && slaegtensRod && <PanelGraense navn="Skrivemåder" noegle={slaegtensRod.id}>
+          <Skrivemaader key={slaegtensRod.id} rod={slaegtensRod} revision={skriveRevision} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun}
+            run={run} spoerg={spoerg} />
+        </PanelGraense>}
         {slaegtSubjekt.type === 'lineage' && <PanelGraense navn="Materiale" noegle={slaegtSubjekt.id} tegn={() => renderMateriale({
           subjektType: 'lineage', subjektId: String(slaegtSubjekt.id),
           uploadTarget: { objektType: 'lineage', objektId: String(slaegtSubjekt.id) },

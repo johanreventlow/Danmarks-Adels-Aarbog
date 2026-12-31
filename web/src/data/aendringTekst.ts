@@ -158,6 +158,7 @@ const TEKSTER: Record<Art, Lav> = {
   tilfoejEjerforhold: fast('Ejerforhold tilføjet', 'tilføje et ejerforhold'),
   retEjerforhold: fast('Ejerforhold rettet', 'rette et ejerforhold'),
   tilfoejEmbede: fast('Embede tilføjet', 'tilføje et embede'),
+  tilfoejNavneform: fast('Skrivemåde af slægtsnavnet tilføjet', 'tilføje en skrivemåde af slægtsnavnet'),
   retEmbede: fast('Embede rettet', 'rette et embede'),
   placerSted: fast('Sted placeret på kortet', 'placere stedet på kortet'),
   placerGods: fast('Gods placeret på kortet', 'placere godset på kortet'),

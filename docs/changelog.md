@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-31 — Søgningen finder et slægtsnavn på alle dets skrivemåder
+
+Har en slægt flere skrivemåder, finder en søgning på den ene også dem, der er skrevet med den anden. Slægtens side viser »Skrives også …«. Redaktøren opretter og
+fjerner skrivemåderne under »Slægten« i Redaktionen (kun web), med bog og side. Gælder web og app; appen får det ved næste telefonbyg. Ingen databaseændring, og
+intet ser anderledes ud, før der er oprettet skrivemåder.
+
 ## 2026-12-30 — 1939-importens engangsprogrammer er arkiveret
 
 62 programmer, som kun kunne bruges til Reventlows 1939-data, og deres tests er taget ud. De ligger stadig i historikken; oversigten og kommandoerne til at hente
