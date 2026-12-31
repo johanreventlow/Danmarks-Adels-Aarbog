@@ -1251,7 +1251,7 @@ jobs:
       - name: zsh til tørløbet af udrulningens kørescript
         run: sudo apt-get update -qq && sudo apt-get install -y zsh
       - name: Nye børn og ægtefæller i et tillæg · opgradering fra prods skema, tilbagerulning og fuld verify; slægtsnavne i mandslinjen, ti år efter dødsfaldet, slægtsnavnenes skrivemåder, importen af ældre årbøger, fri tekst på vielser, medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
         # Prods SQL (PROD_SQL) står i tools/tillaeg-kerne-ddl/udgangspunkt.sh; testen stopper, når HEAD har en blok, som prods SQL ikke har. Første trin kræver, at
         # blokken er ens med schema.sql, og at tools/tillaeg-kerne-ddl/koer-blok.zsh er bundet til sine filer. Testen kører også tests/sql/test-slaegtsnavn-mandslinje.sql
         # og importens regler for ældre årbøger (tests/sql/test-ny-udgave-klassisk.sql) på den opgraderede base og prøver de tidligere blokkes tilbagerulning.
