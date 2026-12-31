@@ -64,8 +64,13 @@ def dato(facit: "str | None", db: list) -> "str | None":
     return None if enkel and any(forbehold(d["raw"]) == forbehold(facit) and re.findall(r"\d{4}", d["raw"] or "") == [enkel[2]] for d in faelles) else UAFKLARET
 
 
-def sammenlign(f: dict, db: dict, foraelder_ider: list) -> list:
-    """[(slags, felt, facit, database)] for én post."""
+def foraelder_adresse(f: "dict | str") -> str:
+    """Facit skriver forælderen som bogens adresse eller i dele."""
+    return f if isinstance(f, str) else f"{f['linje']}.{f['led']}.{f['flok']}.{f['nr'].replace('-', 'U')}"
+
+
+def sammenlign(f: dict, db: dict, foraelder_ider: list, kun_forbindelser: bool = False) -> list:
+    """[(slags, felt, facit, database)] for én post.  Med kun_forbindelser ses der bort fra datoer og levende."""
     if not db["personer"]:
         return [(ALVORLIG, "person", f["fornavne"], None)]
     ud, p = [], db["personer"][0]
@@ -74,13 +79,14 @@ def sammenlign(f: dict, db: dict, foraelder_ider: list) -> list:
         ud.append((MINDRE, "navn", f["fornavne"], p["navn"]))
     if {"m": "mand", "k": "kvinde"}[f["koen"]] != p["koen"]:
         ud.append((MINDRE, "køn", f["koen"], p["koen"]))
-    for felt in ("foedt", "doed"):
+    datofelter = () if kun_forbindelser else ("foedt", "doed")
+    for felt in datofelter:
         if s := dato(f[felt], samlet[felt]):
             ud.append((s, felt, f[felt], samlet[felt]))
-    if any(x["levende"] is not False for x in db["personer"]) != f["kan_vaere_nulevende"]:
+    if not kun_forbindelser and any(x["levende"] is not False for x in db["personer"]) != f["kan_vaere_nulevende"]:
         ud.append((ALVORLIG if f["kan_vaere_nulevende"] else MINDRE, "levende", f["kan_vaere_nulevende"], [x["levende"] for x in db["personer"]]))
     navne = [x["navn"] for x in db["foraeldre"]]
-    if not {x["id"] for x in db["foraeldre"]} & set(foraelder_ider):
+    if not {x["id"] for x in db["foraeldre"]} & set(foraelder_ider) if f["foraelder"] else navne:
         ud.append((ALVORLIG, "forælder", f["foraelder"], navne))
     andre = [x["navn"] for x in db["foraeldre"] if x["id"] not in foraelder_ider]
     if f["anden_foraelder"] and navne and not any(ligner(f["anden_foraelder"], n) >= 0.5 for n in andre):
@@ -93,7 +99,7 @@ def sammenlign(f: dict, db: dict, foraelder_ider: list) -> list:
             ud.append((MANGLER, "ægtefælle", v["navn"], [navn(a) for a in rest]))
             continue
         rest.remove(bedst)
-        for felt in ("foedt", "doed"):
+        for felt in datofelter:
             if s := dato(v[felt], bedst["aegtefaelle"][felt]):
                 ud.append((s, f"ægtefælle {felt}", [v["navn"], v[felt]], bedst["aegtefaelle"][felt]))
         if v["boern"] is not None and v["boern"] != bedst["boern"]:
@@ -110,6 +116,7 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("base")
     ap.add_argument("facit", type=Path)
     ap.add_argument("--bog", required=True, type=Path)
+    ap.add_argument("--kun-forbindelser", action="store_true", help="facit har kun forældre, ægtefæller og børn, ingen datoer")
     a = ap.parse_args(argv)
     mappe = a.facit.resolve()
     if REPO in mappe.parents or mappe == REPO:
@@ -123,8 +130,8 @@ def main(argv: "list[str] | None" = None) -> int:
         return 1
     adresse, lag = {u["id"]: u["adresse"] for u in valgt}, {u["id"]: u["lag"] for u in valgt}
     poster = json.loads((mappe.parent / "poster.json").read_text(encoding="utf-8"))
-    rk = {k: f"{n['linje']}-{n['nr_label']}" for k, n in flok_s1.noegler([p["adresse"] for p in poster], slaegtskode=bog["slaegtskode"]).items()}
-    far = {f["id"]: rk["{linje}.{led}.{flok}.{nr}".format(**{**f["foraelder"], "nr": f["foraelder"]["nr"].replace("-", "U")})] for f in facit}
+    rk = {k: f"{n['linje']}-{n['nr_label']}" for k, n in flok_s1.noegler([*dict.fromkeys([*(p["adresse"] for p in poster), *adresse.values()])], slaegtskode=bog["slaegtskode"]).items()}
+    far = {f["id"]: rk[foraelder_adresse(f["foraelder"])] for f in facit if f["foraelder"]}
     try:
         env = lk.lokalt_miljoe({**os.environ, "PGHOST": os.environ.get("PGHOST") or "/tmp", "PGDATABASE": a.base})
     except lk.LokalKopiFejl as fejl:
@@ -142,7 +149,7 @@ def main(argv: "list[str] | None" = None) -> int:
         print("STOP STIKPROEVE_IMPORT: kopien rummer ikke bogens personer", file=sys.stderr)
         return 1
     ud = [{"id": f["id"], "lag": lag[f["id"]], "adresse": adresse[f["id"]], "slags": s, "felt": felt, "facit": x, "database": y}
-          for f in facit for s, felt, x, y in sammenlign(f, db[rk[adresse[f["id"]]]], db[far[f["id"]]]["ider"])]
+          for f in facit for s, felt, x, y in sammenlign(f, db[rk[adresse[f["id"]]]], db[far[f["id"]]]["ider"] if f["id"] in far else [], a.kun_forbindelser)]
     (mappe / "forskelle.json").write_text(json.dumps(ud, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     vis = lambda x: json.dumps(x, ensure_ascii=False).replace("|", "/")
     (mappe / "forskelle.md").write_text("| Id | Adresse | Slags | Felt | Facit | Database |\n|---|---|---|---|---|---|\n" + "".join(
