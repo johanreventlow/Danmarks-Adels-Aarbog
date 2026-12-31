@@ -24,6 +24,7 @@ export const FELT_FAKTATYPE: Record<string, string> = {
   // #558: lå i prod fra importen (dekoration 131, dødsårsag 21, klosterindgang 8, tilnavn 5, adling 4 målt 1/12),
   // men blev kasseret af evidens-læsningen, fordi de manglede her.
   dekoration: 'dekoration', doedsaarsag: 'dødsårsag', klosterindgang: 'klosterindgang', tilnavn: 'tilnavn', adling: 'adling',
+  slaegtsnavn: 'slægtsnavn', slaegtsnavn_personligt: 'slægtsnavn_personligt', // det første går til efterkommerne i mandslinjen
 };
 export const DATE_FELT = new Set(['foedt', 'doed', 'daab', 'begravelse', 'floruit', 'naturalisering']);
 // #556: familiens datofakta. Konventionen i prod (476 vielser, 27 skilsmisser målt 2/12) er vaerdi_tekst NULL og datoen i

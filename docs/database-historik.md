@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§136 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§137 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 137. Et slægtsnavn kan følge en person og mandslinjen (`slaegtsnavn-mandslinje`) — DDL i prod (2026-12-31)
+
+Fører en gren sit eget navn, kan redaktøren skrive det på den person, det begynder ved, og efterkommerne i mandslinjen får det. Et navn kan også gælde kun personen. Ingen
+viste navne, påstande, konklusioner, rettigheder eller politikker er ændret, og ingen navne er oprettet endnu.
+
+- **Lagt på 2026-12-31** efter projektejerens ja med `tools/slaegtsnavn-mandslinje-ddl/koer-blok.zsh` fra commit `28763bed3` (PR #1006).
+  Blokkens SHA-256 begynder med `c0136b37ee84`.
+- **Nyt:** faktatyperne `slægtsnavn` og `slægtsnavn_personligt`, otte private funktioner og triggeren `trg_mandslinje_regen` på seks tabeller. **Ændret:** tre private funktioner:
+  `person_slaegtsnavn`, `navn_i_log_navne` og `bogtekst_soegenavne`.
+- **Tid i prod:** 3,3 sekunder for blokken, 7,5 sekunder i alt. På generalprøvens kopi tog blokken 0,02 sekund.
+- **Et nyt navn** til en person med 247 efterkommere tog 1,5 sekund på kopien og ændrede 200 viste navne. I prod er det ikke målt; regn med, at det tager længere.
+- **Kontrol:** generalprøve med udrulning, tilbagerulning og udrulning igen på en kopi af prod. Verify-enheden og efterkontrollen er grønne i prod. Ingen søgeord gik tabt på kopien.
+- **Sikkerhedskopi lige før:** `daa-kopi-20261231T135236Z` (sha256 `92997f0513fbd648d3ef3cd1d835ba09560f75a6f96622ea79e7061034e5d870`).
+- **Vejen tilbage:** `koer-blok.zsh fortryd-ddl --jeg-mener-det` ([vejledning](runbooks/2026-12-31-slaegtsnavn-mandslinje-ddl.md)), men kun så længe der ikke er oprettet et af de nye navne.
 
 ## 136. Et tillæg kan føje oplysninger til personer, vi har (`tillaeg-kerne`) — DDL i prod (2026-12-31)
 

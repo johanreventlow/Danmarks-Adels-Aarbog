@@ -10,6 +10,7 @@ export const FELT_DEFS: [string, string][] = [
 export const EKSTRA_FELT_DEFS: [string, string][] = [
   ['dekoration', 'Orden/dekoration'], ['tilnavn', 'Tilnavn'], ['adling', 'Adling'],
   ['klosterindgang', 'Klosterindgang'], ['doedsaarsag', 'Dødsårsag'],
+  ['slaegtsnavn', 'Slægtsnavn, også for efterkommerne i mandslinjen'], ['slaegtsnavn_personligt', 'Slægtsnavn, kun for personen'],
 ];
 
 const ETIKETTER = new Map<string, string>([...FELT_DEFS, ...EKSTRA_FELT_DEFS]);
