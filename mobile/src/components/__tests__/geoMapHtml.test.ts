@@ -1,4 +1,4 @@
-import { geoMapHtml, KORT_FORKLARING_SKYGGE, KORT_ORIGIN, skalAabnesEksternt } from '../geoMapHtml';
+import { geoMapHtml, KORT_FORKLARING_SKYGGE, KORT_KLAR, KORT_ORIGIN, skalAabnesEksternt } from '../geoMapHtml';
 import { MINI_MAX_ZOOM } from '@daa/map-style';
 import { Colors } from '../../theme/tokens';
 import type { GeoPoint } from '../../data/types';
@@ -166,8 +166,7 @@ describe('geoMapHtml', () => {
       const { klik, beskeder, kildeSpecs } = koer('mini', undefined, [orig, andet]);
       expect(kildeSpecs[0].data?.features).toHaveLength(1);
       klik['kort-steder']({ features: [{ properties: kildeSpecs[0].data!.features[0].properties }] });
-      expect(beskeder).toHaveLength(1);
-      expect(JSON.parse(beskeder[0])).toEqual(orig);
+      expect(beskeder.map((b) => JSON.parse(b))).toEqual([KORT_KLAR, orig]); // klar først, så GeoMap ved, at kortet kom frem
     });
 
     it('0 punkter giver gyldig HTML uden fitBounds', () => {

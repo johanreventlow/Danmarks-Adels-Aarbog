@@ -22,6 +22,9 @@ export const MINITEGN_OFFSET: Record<(typeof KORT_LAG)[number], [number, number]
   foedsel: [-26, -26], vielse: [-13, -26], doed: [0, -26], begravelse: [13, -26], gods: [26, -26],
 };
 
+/** Beskeden fra kortet, når det er oprettet; alle andre beskeder er et GeoPoint. */
+export const KORT_KLAR = 'klar';
+
 export const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
 export const KORT_FORKLARING_SKYGGE = 'Hult punkt = omtrentlig placering · skygge = et sted i området';
 
@@ -144,6 +147,8 @@ ${MAPLIBRE_TAGS}
     container: 'map', style: STYLE, center: [10, 55.5], zoom: 5,
     interactive: ${interactive}, attributionControl:{compact:${mode === 'mini'}},
   });
+  // Kortprogrammet er hentet, og kortet kunne oprettes; ellers viser GeoMap »Prøv igen« (R39-44).
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(${indlejr(JSON.stringify(KORT_KLAR))});
   ${traeRegistreringJs()}
   ${seglRegistreringJs()}
   ${interactive ? "map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');" : ''}

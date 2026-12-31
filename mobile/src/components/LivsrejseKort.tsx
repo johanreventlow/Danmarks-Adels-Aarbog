@@ -22,6 +22,7 @@ export function LivsrejseKort({ points, personId, onVisSted, onAabnPerson }: {
   onAabnPerson: (personId: string) => void;
 }) {
   const [aaben, setAaben] = useState(false);
+  const [miniFejl, setMiniFejl] = useState(false);
   const [ventendePerson, setVentendePerson] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
   const luk = () => setAaben(false);
@@ -44,8 +45,9 @@ export function LivsrejseKort({ points, personId, onVisSted, onAabnPerson }: {
 
   return (
     <View>
-      <GeoMap points={points} mode="mini" />
-      <Pressable
+      <GeoMap points={points} mode="mini" onFejl={setMiniFejl} />
+      {/* Trykfladen ligger over kortet og ville dække »Prøv igen«. */}
+      {miniFejl ? null : <Pressable
         accessibilityRole="button"
         accessibilityLabel="Forstør kortet"
         onPress={() => setAaben(true)}
@@ -54,7 +56,7 @@ export function LivsrejseKort({ points, personId, onVisSted, onAabnPerson }: {
         <View style={styles.maerke}>
           <Mono size={10.5} color={Colors.ink}>⤢ Forstør</Mono>
         </View>
-      </Pressable>
+      </Pressable>}
       <Modal visible={aaben} animationType="fade" onRequestClose={luk}>
         <View style={styles.lag}>
           <View testID="livsrejse-bjaelke" style={[styles.bjaelke, { paddingTop: insets.top }]}>
