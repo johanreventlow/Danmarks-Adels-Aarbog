@@ -47,6 +47,7 @@ import {
   fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl, type OcrHistorikEntry,
 } from './data/personKvalitetsark';
 import { usePersonListe } from './usePersonListe';
+import { useSmalSkaerm } from './useSmalSkaerm';
 import { PanelGraense } from './components/PanelGraense';
 import { PersonKvalitetsark } from './components/PersonKvalitetsark';
 import { OcrKildepanel, type RetOcrFeltInput } from './components/OcrKildepanel';
@@ -1531,6 +1532,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const linjeByPerson = useMemo(() => (model?.lineage ? kanoniskeLinjerPrPerson(model.lineage) : undefined), [model]);
   // Uden valgt post fylder listen hele bredden. Billeder har sin egen opdeling, og kun redaktionen har en liste over familier.
   const kunListe = !recordId && entity !== 'media' && (entity !== 'family' || role === 'redaktion');
+  const smalSkaerm = useSmalSkaerm();
   const linjenavne = useMemo(() => {
     const navne = new Map(linjeList.map((l) => [l.linje, l.navn ?? `Linje ${l.linje}`]));
     return Object.fromEntries(Object.entries(linjeByPerson ?? {}).map(([id, l]) => [id, l.map((x) => navne.get(x) ?? x)]));
@@ -2390,7 +2392,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           <PanelGraense navn="Kvalitetsarket" tegn={renderKvalitetsark} />
         ) : (
           <>
-            {!kunListe && (entity !== 'family' || role === 'redaktion') && <PanelGraense navn="Listen" noegle={entity} tegn={renderList} />}
+            {/* På en telefon er der ikke plads til begge dele; »Tilbage til listen« står over posten. */}
+            {!kunListe && !(smalSkaerm && recordId) && (entity !== 'family' || role === 'redaktion') && <PanelGraense navn="Listen" noegle={entity} tegn={renderList} />}
             <div data-scroll style={{ flex: 1, minWidth: 0, background: T.surfaceRaised, ...(kunListe ? { display: 'flex', flexDirection: 'column' } : { overflowY: 'auto' }) }}>
               {recordId && <PostNavigation entity={entity} id={recordId} onGaa={gaaIListen} />}
               {entity === 'person' && recordId && foraeldet && (
@@ -2589,9 +2592,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       : entity === 'family' ? (familieArk === undefined ? 'henter' : familieArk === 'fejl' ? 'fejl' : 'klar')
         : entity === 'slaegt' ? linjeTilstand
           : recCache[entity] ? 'klar' : listeFejl.includes(entity) || godsHentefejl.some((e) => e === entity) ? 'fejl' : 'henter';
-    const opretKnap: React.CSSProperties = { marginTop: 8, border: 0, background: 'transparent', padding: 0, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', display: 'block' };
+    const opretKnap: React.CSSProperties = { marginTop: 8, border: 0, background: 'transparent', padding: 0, fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', display: 'block' };
     return (
-      <PostListe slags={slags} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe}
+      <PostListe slags={slags} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe && !smalSkaerm}
         onProevIgen={() => (entity === 'person' ? (persons.length ? hentManglerIgen() : hentPersonlisten()) : entity === 'family' ? genhentFamilier() : entity === 'slaegt' ? hentLinjer() : hentListe(entity))}
         rul={husket?.tilbage === skrivAdresse(adresse) ? husket.rul : 0}
         onAabn={(id, rul) => { huskListe({ entity, ids: viste.map((r) => r.id), tilbage: skrivAdresse({ ...adresse, recordId: null }), rul }); openRecord(entity, id, { liste: true }); }} onSoeg={saetSoeg} onSkift={skift}

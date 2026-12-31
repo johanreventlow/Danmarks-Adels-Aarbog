@@ -315,7 +315,7 @@ describe('arbejdskøerne', () => {
   });
   test('sted_fra_adressen', async () => {
     vis('/redaktion/steder/5');
-    expect(await screen.findByRole('heading', { name: /Prøveby/ })).toBeTruthy();
+    expect((await screen.findAllByText('Prøveby')).length).toBeGreaterThan(1); // rækken og stedets eget panel
   });
   test('ukendt_sted_siges', async () => {
     vis('/redaktion/steder/900999');

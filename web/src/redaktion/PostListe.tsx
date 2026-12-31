@@ -20,7 +20,7 @@ function Valgrad({ navn, bred, valgt, valg, onVaelg }: { navn: string; bred: boo
     </select>
   );
   return (
-    <div role="group" aria-label={navn} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+    <div role="group" aria-label={navn} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, ...(navn === 'Sortering' ? { marginLeft: 'auto' } : {}) }}>
       {valg.map((v) => <button key={v.key} type="button" aria-pressed={v.key === valgt} style={vaelger(v.key === valgt)} onClick={() => onVaelg(v.key)}>{v.label}</button>)}
     </div>
   );
@@ -53,7 +53,7 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
   // Tilbage til listen: samme sted som før. Ved siden af en post: postens egen række er synlig.
   useEffect(() => {
     if (!klar || !boks.current) return;
-    if (bred) boks.current.scrollTop = rul;
+    if (!valgtId) boks.current.scrollTop = rul;
     else boks.current.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
     // rul gælder kun, når listen vises; senere rulning er brugerens egen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -90,7 +90,7 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
     </Link>
   );
   return (
-    <div ref={boks} data-scroll style={{ ...(bred ? { flex: 1, minWidth: 0 } : { flex: 'none', width: 286, borderRight: `1px solid ${T.line}` }), background: T.surfaceGround, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+    <div ref={boks} data-scroll style={{ ...(bred ? { flex: 1, minWidth: 0 } : { flex: 'none', width: 286, maxWidth: '100%', borderRight: `1px solid ${T.line}` }), background: T.surfaceGround, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
       <div style={{ padding: '16px 16px 10px', position: 'sticky', top: 0, background: T.surfaceGround, zIndex: 2 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 9, gap: 8 }}>
           <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>
