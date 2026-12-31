@@ -727,9 +727,9 @@ tt_kvitteringer <- function(uden = character()) function(args, nr) {
   data.frame(nr = seq_along(e), element = e, kvittering = unname(k))
 }
 # Basen for en kørsel med nye: `synlig` er det antal rækker om de nye, læseren finder; `foer` og `efter` er tællingens svar (efter pr. læser).
-tt_nye_base <- function(synlig = function(rolle) 0L, foer = list(), efter = list(), kvitteringer = tt_kvitteringer(), ...) {
+tt_nye_base <- function(synlig = function(rolle) 0L, foer = list(), efter = list(), kvitteringer = tt_kvitteringer(), set = 2L, ...) {
   taelling <- 0L
-  tt_base(svar = list(tillaeg_grundlag = function(args, nr) if (grepl("'set'", args[[1L]], fixed = TRUE)) sub("^\\{", '{"set":2,', args[[2L]]) else "{}",
+  tt_base(svar = list(tillaeg_grundlag = function(args, nr) if (grepl("'set'", args[[1L]], fixed = TRUE)) sub("^\\{", sprintf('{"set":%d,', set), args[[2L]]) else "{}",
     tillaeg_samlet = kvitteringer, tillaeg_tael = function(args, nr) {
     rolle <- args[[3L]]
     if (grepl("'synlige'", args[[1L]], fixed = TRUE)) return(as.character(jsonlite::toJSON(list(rolle = rolle, synlige = synlig(rolle)), auto_unbox = TRUE)))
@@ -769,8 +769,8 @@ test_that("de nyes egen vækst er 0 for gæst og medlem, prøvet med kvitteringe
     expect_identical(tt_kode(svar), "TILLAEG_NY_SYNLIG"); expect_false("commit" %in% base$kald()); expect_false("tillaeg_afslut" %in% base$kald())
   }
   # Ser programmets egen rolle ikke de nye, er prøven intet værd.
-  base <- tt_nye_base(); svar <- tt_koer(base, tt_nye_pakke(aendr = function(p) p))
-  expect_identical(tt_kode(svar), "publiceret")
+  base <- tt_nye_base(set = 1L)
+  expect_identical(tt_kode(tt_koer(base, tt_nye_pakke())), "TILLAEG_NY_IKKE_OPRETTET"); expect_false("commit" %in% base$kald())
   # Uden et id for hver ny kan intet prøves.
   base <- tt_nye_base(kvitteringer = tt_kvitteringer("tillaeg:ny_person:p5"))
   expect_identical(tt_kode(tt_koer(base, tt_nye_pakke())), "TILLAEG_NY_IKKE_OPRETTET"); expect_false("commit" %in% base$kald())

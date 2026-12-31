@@ -686,6 +686,97 @@ def nye_taelling(fandtes, rolle, sub):
     return json.loads(svar)["led"]
 
 
+# Alt, en gæst eller et medlem kan læse i public: enten vejen i tillaeg_nye_synlige.sql, der prøver det, eller grunden til, at det ikke prøves.
+INGEN_PERSON = "siger intet om en person"
+SKRIVES_IKKE = "et tillæg skriver ikke her; serveren stopper en skrivning, der ikke er ventet (TILLAEG_SKRIVNING_UVENTET)"
+EGNE = "kun læserens egne rækker"
+REDAKTION = "kræver rollen redaktion"
+SVARER_JA_NEJ = "svarer kun ja eller nej; reglen bag prøves gennem de tabeller, den styrer"
+LAESEVEJE = {
+    "person": ("person",), "family_member": ("medlemsraekker",), "fact": ("fakta",), "relation": ("forhold",), "assertion": ("paastande",),
+    "conclusion": ("konklusioner",), "citation": ("citationer",), "fact_steddetalje": ("steddetaljer",), "person_source_coordinate_legacy": ("gamle_koordinater",),
+    "red_konflikt": ("konflikter",), "person_offentlig": ("person_offentlig",), "public_person_facts": ("person_fakta",), "public_person_koordinater_for": ("koordinater_for",),
+    "public_person_source_coordinates": ("kildekoordinater",), "public_person_source_coordinates_samlet": ("kildekoordinater_samlet",),
+    "public_person_bio_source_versions": ("bio_udgaver",), "public_person_bio_source_versions_v2": ("bio_udgaver_v2",),
+    "public_slaegtsmedlemmer_uden_linje": ("uden_linje",), "public_family_sources": ("familie_kilder",), "public_slaegt_personer": ("slaegt_personer",),
+    "public_slaegt_familier": ("slaegt_familier",), "public_person_kreds": ("kreds",), "public_haendelse_feed": ("feed",),
+    "family": "en ny families id og art må ses", "bookmark": EGNE, "profiles": EGNE, "suggestion": EGNE, "import_korrektion": REDAKTION,
+    "hist_events": REDAKTION, "hist_for_subjekt": REDAKTION, "hist_for_subjekter": REDAKTION,
+    "coat_of_arms": INGEN_PERSON, "estate": INGEN_PERSON, "historical_event": INGEN_PERSON, "lineage": INGEN_PERSON, "lineage_scheme": INGEN_PERSON,
+    "lineage_scheme_entry": INGEN_PERSON, "lineage_scheme_entry_lineage": INGEN_PERSON, "organisation": INGEN_PERSON, "place": INGEN_PERSON, "repository": INGEN_PERSON,
+    "slaegt": INGEN_PERSON, "source": INGEN_PERSON, "vocab": INGEN_PERSON, "current_rolle": INGEN_PERSON, "source_trykt_side": INGEN_PERSON, "side_trykt": INGEN_PERSON,
+    "lineage_ancestors": INGEN_PERSON, "lineage_descendants": INGEN_PERSON, "lineage_effective_slaegtsnavn": INGEN_PERSON, "slaegtsnavn_normaliser": INGEN_PERSON,
+    "slaegtsnavn_suffiks_match": INGEN_PERSON, "narrative_record_contract_version": INGEN_PERSON,
+    "entity_description": SKRIVES_IKKE, "fact_stedform": SKRIVES_IKKE, "place_navneform": SKRIVES_IKKE, "feed_pin": SKRIVES_IKKE, "haendelse": SKRIVES_IKKE,
+    "media": SKRIVES_IKKE, "media_variant": SKRIVES_IKKE, "narrative": SKRIVES_IKKE, "note": SKRIVES_IKKE, "person_external_id": SKRIVES_IKKE, "story": SKRIVES_IKKE,
+    "story_kilde": SKRIVES_IKKE, "text_mention": SKRIVES_IKKE,
+    "entitet_offentlig": SVARER_JA_NEJ, "media_synlig_anon": SVARER_JA_NEJ, "media_object_synlig_anon": SVARER_JA_NEJ, "person_daa_narrative_publication_allowed": SVARER_JA_NEJ,
+}
+# Supabase' standard giver i prod læserne adgang til to visninger mere (set 31/12-2026). De viser kun det, læseren selv må se i tabellerne; prøven kræver, at det bliver sådan.
+KUN_I_PROD = {"red_doede_links", "red_foraeldre_konflikt"}
+# Rettighederne i basen: tabeller, visninger og funktioner, som en af de to læsere kan bruge. red_-funktionerne kræver redaktion og har deres egen vagt i db-verify.sql.
+LAESBART = """SELECT DISTINCT n.nspname||'.'||x.navn FROM (
+    SELECT c.relnamespace AS skema,c.relname::text AS navn FROM pg_class c WHERE c.relkind IN ('r','v','m','p','f')
+      AND (has_any_column_privilege('anon',c.oid,'SELECT') OR has_any_column_privilege('authenticated',c.oid,'SELECT'))
+    UNION ALL SELECT p.pronamespace,p.proname::text FROM pg_proc p WHERE (has_function_privilege('anon',p.oid,'EXECUTE') OR p.proname !~ '^red_' AND has_function_privilege('authenticated',p.oid,'EXECUTE'))
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e')) x
+  JOIN pg_namespace n ON n.oid=x.skema
+WHERE n.nspname<>'information_schema' AND n.nspname !~ '^pg_' AND (has_schema_privilege('anon',n.oid,'USAGE') OR has_schema_privilege('authenticated',n.oid,'USAGE')) ORDER BY 1"""
+# En læk i hver vej: alle rækker i tabellerne, og funktionerne og visningerne svarer med alle personer og fakta. {0} er en funktions eller visnings egne kolonner.
+LAEK_KOLONNER = """SELECT string_agg(CASE WHEN navn IN ('person_id','counterpart_person_id') THEN 'p.id' WHEN navn='fact_id' THEN '(SELECT f.id FROM public.fact f WHERE f.subjekt_type=''person'' AND f.subjekt_id=p.id LIMIT 1)'
+    ELSE 'NULL::'||type END||' AS '||quote_ident(navn),',' ORDER BY nr) FROM ({0}) k(navn,type,nr)"""
+
+
+def _laek_alle_veje():
+    psql(";".join(f"DROP POLICY IF EXISTS proeve_laek ON public.{t}; CREATE POLICY proeve_laek ON public.{t} FOR SELECT TO anon USING (true)"
+                  for t in ("person", "family_member", "fact", "relation", "assertion", "conclusion", "citation")))
+    navn = psql("SELECT pg_get_function_arguments('public.person_offentlig(bigint)'::regprocedure)")
+    psql(f"CREATE OR REPLACE FUNCTION public.person_offentlig({navn}) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$ SELECT true $$")
+    for f in ("public_person_facts", "public_person_koordinater_for", "public_person_source_coordinates", "public_person_bio_source_versions", "public_person_bio_source_versions_v2",
+              "public_slaegtsmedlemmer_uden_linje", "public_family_sources"):
+        kol = psql(LAEK_KOLONNER.format(f"SELECT a.navn,a.type::regtype::text,a.nr FROM pg_proc p,unnest(p.proargnames,p.proallargtypes,p.proargmodes) WITH ORDINALITY a(navn,type,art,nr) "
+                                        f"WHERE p.pronamespace='public'::regnamespace AND p.proname='{f}' AND a.art='t'"))
+        hoved = psql(f"SELECT '('||pg_get_function_arguments(oid)||') RETURNS '||pg_get_function_result(oid) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname='{f}'")
+        psql(f"CREATE OR REPLACE FUNCTION public.{f}{hoved} LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$ SELECT {kol} FROM public.person p $$")
+    for v in ("fact_steddetalje", "person_source_coordinate_legacy", "red_konflikt"):
+        kol = psql(LAEK_KOLONNER.format(f"SELECT attname,format_type(atttypid,atttypmod),attnum FROM pg_attribute WHERE attrelid='public.{v}'::regclass AND attnum>0"))
+        psql(f"CREATE OR REPLACE VIEW public.{v} WITH (security_invoker=false) AS SELECT {kol} FROM public.person p")
+    psql("CREATE OR REPLACE FUNCTION public.public_haendelse_feed(p_fortsaet text DEFAULT NULL::text,p_max_narrativer integer DEFAULT 150,p_max_raekker integer DEFAULT 1000) RETURNS jsonb "
+         "LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$ SELECT jsonb_build_object('rows',jsonb_agg(jsonb_build_object('subjekt_id',id))) FROM public.person $$")
+
+
+def proeve_nye_laeseveje():
+    """Kontrollen af de nye kender hver vej, en gæst eller et medlem kan læse ad, og hver vej finder de nye, når den lækker. En ny vej uden stillingtagen er rød."""
+    Proeve("nye")
+    fandtes = psql("SELECT string_agg(id::text,',') FROM public.person")
+    laesbart = psql(LAESBART).splitlines()
+    fremmede = [x for x in laesbart if not x.startswith("public.")]
+    kraev(fremmede == [], f"læserne kan bruge noget uden for public: {fremmede}")
+    navne = {x.split(".", 1)[1] for x in laesbart} - KUN_I_PROD
+    egne = psql("SELECT c.relname FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='v' AND NOT coalesce(c.reloptions,'{}') @> '{security_invoker=true}'")
+    kraev(egne == "", f"visningen viser andet, end læseren selv må se (security_invoker mangler): {egne}")
+    kraev(navne - set(LAESEVEJE) == set(), f"ukendt læsevej: {sorted(navne - set(LAESEVEJE))}. Kan den vise en person, så føj den til tillaeg_nye_synlige.sql; ellers skriv grunden i LAESEVEJE")
+    kraev(set(LAESEVEJE) - navne == set(), f"læsevejen findes ikke mere: {sorted(set(LAESEVEJE) - navne)}")
+    veje = {v for x in LAESEVEJE.values() if isinstance(x, tuple) for v in x}
+    # Én skjult person med navn, bånd og et forhold, skrevet uden om programmet, så prøven også kan køre i CI over TCP.
+    psql("""SET session_replication_role=replica;
+WITH p AS (INSERT INTO public.person(koen,levende,privat,visning_navn) VALUES ('ukendt',true,true,'Tjalfine Kvasthøj') RETURNING id),
+m AS (INSERT INTO public.family_member(family_id,person_id,rolle) SELECT -97313,id,'barn' FROM p),
+f AS (INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) SELECT 'person',id,'navn' FROM p RETURNING id),
+a AS (INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) SELECT 'fact',id,'Tjalfine Kvasthøj' FROM f RETURNING id,target_id),
+c AS (INSERT INTO public.citation(assertion_id,source_id) SELECT a.id,(SELECT min(id) FROM public.source) FROM a),
+k AS (INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id) SELECT 'fact',target_id,id FROM a)
+INSERT INTO public.relation(subjekt_type,subjekt_id,rolle,objekt_type,objekt_id) SELECT 'person',id,'ven','person',-97301 FROM p""")
+    for rolle in ("anon", "authenticated"):
+        uden = nye_taelling(fandtes, rolle, "")
+        kraev(set(uden) == veje, f"vejene i tillaeg_nye_synlige.sql passer ikke med LAESEVEJE: {sorted(set(uden) ^ veje)}")
+        kraev(sum(uden.values()) == 0, f"{rolle} ser noget om den skjulte: {uden}")
+    _laek_alle_veje()
+    set_ = nye_taelling(fandtes, "anon", "")
+    print("  gæsten ser ved en læk:", json.dumps(set_))
+    kraev(all(set_.values()), f"en vej finder intet, selv om den lækker: {sorted(v for v, n in set_.items() if not n)}")
+
+
 # Vielsens dato slået op på den ægtefælle, hver familie har ved siden af den person, der har to ægteskaber.
 AEGTEFAELLER = """WITH navn AS (SELECT f.subjekt_id AS id,a.vaerdi_tekst AS navn FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
     WHERE f.subjekt_type='person' AND f.faktatype='navn')
@@ -720,7 +811,7 @@ def proeve_nye_hele_turen(far_lever=False):
     # Positiv kontrol: redaktøren må se de nye, og så skal hver vej, der har noget, finde det. En vej, der altid giver nul, beskytter ikke.
     set_ = nye_taelling(fandtes, "authenticated", AKTOER)
     print("  redaktøren ser om de nye:", json.dumps(set_))
-    for vej in ("person", "medlemsraekker", "fakta", "paastande", "konklusioner", "citationer", "person_fakta", "samlede_svar"):
+    for vej in ("person", "medlemsraekker", "fakta", "paastande", "konklusioner", "citationer", "person_fakta", "slaegt_personer", "slaegt_familier", "kreds"):
         kraev(set_[vej] > 0, f"vejen {vej} finder intet, selv for redaktøren: {set_}")
     for rolle in ("anon", "authenticated"):
         uden = nye_taelling(fandtes, rolle, "")

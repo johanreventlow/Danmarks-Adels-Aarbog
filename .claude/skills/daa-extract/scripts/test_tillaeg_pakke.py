@@ -762,6 +762,9 @@ def test_raekkefoelge(monkeypatch):
     manifester, _ = _byg(ark, data)
     e = _elementer(manifester)
     assert e.index("tillaeg:ny_familie:p-4") < e.index("tillaeg:ny_familie:p-5") < e.index("tillaeg:nyt_barn:p-5") < e.index("tillaeg:nyt_barn:p-0")
+    # I et manifest følger elementerne en sum af nøglen; derfor skal hver generation have sit eget, ellers er ordenen et tilfælde.
+    hvor = {o["element_id"]: i for i, m in enumerate(manifester) for o in m["operations"]}
+    assert hvor["tillaeg:nyt_barn:p-5"] < hvor["tillaeg:nyt_barn:p-0"]
     assert max(i for i, x in enumerate(e) if x.startswith("tillaeg:ny_familie")) < min(i for i, x in enumerate(e) if x.startswith("tillaeg:nyt_barn"))
     ark["nye"][2] = _kort("p-4", ("p-0", -1), familie=-1)
     f = _kode(ark, data)

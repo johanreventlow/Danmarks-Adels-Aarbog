@@ -3,6 +3,8 @@
 -- familier (:'maal'); anden del tæller, hvad læseren kan se af det (:'grundlag'). En ny families egen række (id og art) og den kendte partners række
 -- må ses og tælles ikke her.
 -- Slægts- og linjemedlemskaberne kan ingen læser læse som tabel; de ses kun gennem de samlede læseres svar, som er med.
+-- Alt, en gæst eller et medlem kan læse, skal enten være med her eller stå med en grund i prøven nye_laeseveje (tillaeg_program.py), som bliver rød ved en
+-- ukendt vej. Vejene ser id'er: et svar, der kun nævner et navn, ses ikke her, for en ny kan hedde det samme som en kendt.
 
 -- del: grundlag
 WITH m AS (SELECT :'maal'::jsonb AS m),
@@ -29,11 +31,13 @@ alle AS MATERIALIZED (SELECT id FROM i WHERE art IN ('personer','maalpersoner'))
 fam AS MATERIALIZED (SELECT coalesce(array_agg(DISTINCT id),'{}') AS ider FROM i WHERE art IN ('familier','maalfamilier')),
 -- De samlede læseres svar: hvert sted, et person-id kan stå.
 svar AS MATERIALIZED (
-  SELECT public.public_slaegt_personer() AS j UNION ALL SELECT public.public_slaegt_familier()
-  UNION ALL SELECT public.public_person_kreds(a.id) FROM alle a),
-naevnt AS (SELECT q.v#>>'{}' AS id FROM svar,unnest(ARRAY['$.personer[*].id','$.familiemedlemmer[*].person_id','$.samme_som[*].alias','$.samme_som[*].canonical',
+  SELECT 'slaegt_personer' AS vej,public.public_slaegt_personer() AS j UNION ALL SELECT 'slaegt_familier',public.public_slaegt_familier()
+  UNION ALL SELECT 'kreds',public.public_person_kreds(a.id) FROM alle a
+  UNION ALL SELECT 'kildekoordinater_samlet',jsonb_build_object('koordinater',public.public_person_source_coordinates_samlet())
+  UNION ALL SELECT 'feed',public.public_haendelse_feed()),
+naevnt AS (SELECT svar.vej,q.v#>>'{}' AS id FROM svar,unnest(ARRAY['$.personer[*].id','$.familiemedlemmer[*].person_id','$.samme_som[*].alias','$.samme_som[*].canonical',
   '$.postmarkeringer[*].subjekt_id','$.postmarkeringer[*].objekt_id','$.koordinater[*].person_id','$.slaegter_uden_linje[*].person_id',
-  '$.foedenavne.fakta[*].subjekt_id']) sti,LATERAL jsonb_path_query(svar.j,sti::jsonpath) q(v)),
+  '$.foedenavne.fakta[*].subjekt_id','$.rows[*].subjekt_id']) sti,LATERAL jsonb_path_query(svar.j,sti::jsonpath) q(v)),
 -- Ét tal pr. vej, så en prøve kan vise, at hver vej faktisk finder noget, når læseren må se det.
 led(vej,n) AS (
   SELECT 'person',count(*) FROM public.person x,p WHERE x.id=ANY(p.ider)
@@ -52,7 +56,10 @@ led(vej,n) AS (
   UNION ALL SELECT 'uden_linje',count(*) FROM p,LATERAL public.public_slaegtsmedlemmer_uden_linje(p.ider) x WHERE x.person_id=ANY(p.ider)
   UNION ALL SELECT 'familie_kilder',count(*) FROM p,fam,LATERAL public.public_family_sources(fam.ider) x
     WHERE x.counterpart_person_id=ANY(p.ider) OR x.family_id IN (SELECT id FROM i WHERE art='familier')
-  UNION ALL SELECT 'samlede_svar',count(*) FROM naevnt n WHERE n.id IN (SELECT id::text FROM i WHERE art='personer'))
+  UNION ALL SELECT 'steddetaljer',count(*) FROM public.fact_steddetalje x WHERE x.fact_id IN (SELECT id FROM i WHERE art='fakta')
+  UNION ALL SELECT 'gamle_koordinater',count(*) FROM public.person_source_coordinate_legacy x,p WHERE x.person_id=ANY(p.ider)
+  UNION ALL SELECT 'konflikter',count(*) FROM public.red_konflikt x,p WHERE x.person_id=ANY(p.ider)
+  UNION ALL SELECT s.vej,count(n.id) FROM (SELECT DISTINCT vej FROM svar) s LEFT JOIN naevnt n ON n.vej=s.vej AND n.id IN (SELECT id::text FROM i WHERE art='personer') GROUP BY s.vej)
 SELECT jsonb_build_object('rolle',current_user,'synlige',sum(n),'led',jsonb_object_agg(vej,n))::text AS svar FROM led
 
 -- del: egne

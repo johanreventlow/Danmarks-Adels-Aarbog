@@ -388,7 +388,8 @@ Kernen kræver søskende i målet. Opslaget udvider målet med de eksisterende b
   (`TILLAEG_VIRKNING_UFORKLARET`). **De nyes egen vækst er fast 0** og hentes aldrig fra målingen; den prøves for sig med de nyes id'er før gemning. Et menneske ser tallene, før arket godkendes, de er med i
   arkets sum, og kørslen i prod skal ramme dem præcist. De ændrer ikke, hvad der skrives; det færdige ark prøvekøres derfor én gang til.
 
-**Som bygget (opgave 11):** de nyes vækst prøves i `tillaeg_nye_synlige.sql`, før `red_tillaeg_afslut`. Fortrydelsens tal er udgivelsens spejlvendt, fordi fortrydelsen tæller uden de
+**Som bygget (opgave 11):** de nyes vækst prøves i `tillaeg_nye_synlige.sql`, før `red_tillaeg_afslut`. Alt, gæster og medlemmer kan læse, er med eller står med en grund i prøven `nye_laeseveje`; en ny
+læsevej uden stillingtagen gør den rød. Kontrollen ser id'er, ikke navne, for en ny kan hedde det samme som en kendt. Fortrydelsens tal er udgivelsens spejlvendt, fordi fortrydelsen tæller uden de
 personer og familier, importen selv har oprettet; ellers ville en død familie med et nyt barn tælle som nulevende, og en ny familie med en kendt, der lever, skifte gruppe, så fortrydelsen stoppede. `--maal-virkning --fortryd` og `build_import_manifest.py --virkning <fil>` findes til tilfældet, hvor
 basen har ændret sig siden udgivelsen.
 
