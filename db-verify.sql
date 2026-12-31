@@ -18288,7 +18288,9 @@ BEGIN
      'search_path=pg_catalog, public, private, DateStyle=ISO, YMD'),
     -- Opgave 4: redaktørens to rettelser afviser bogens ord med læste grænser.
     ('public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)','b3fc3dd4ab53dc5a11ba07ac7a809c0a','v',true,'search_path=pg_catalog, public, private'),
-    ('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)','6df8e49f39fe9ee750ce8c9add902d34','v',true,'search_path=pg_catalog, public, private')
+    ('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)','6df8e49f39fe9ee750ce8c9add902d34','v',true,'search_path=pg_catalog, public, private'),
+    -- Redaktørens nye ord arver ikke grænser, der er læst ud af de gamle.
+    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','a6342b5e27395650e4d40b79016ccefd','v',true,'search_path=public')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);

@@ -219,6 +219,20 @@ describe('hvad rettelsen rammer', () => {
     await klikGem();
     expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_assertion_id: 900306, p_vaerdi: 'Eksempel Klosterkirke', p_date_raw: '1741' });
   });
+  // #883: bogens ord med læste grænser har ingen datotekst. Databasen giver nye ord uden dato ingen grænser.
+  test.each([['begravelse', 'Begravet', 'begr. s.m. i Prøvelund'], ['dåb', 'Døbt', 'døbt s.m. i Prøvelund']])(
+    'laeste_graenser_%s: datofeltet findes, og tomt felt siger, hvad der sker', async (type, linje, ord) => {
+      vis([DOED, tekst(NY, type, ord, 900207, { date_min: '1747-05-03', date_max: '1747-05-09' })]);
+      await bedre(linje);
+      expect((panel().getByLabelText('Dato') as HTMLInputElement).value).toBe('');
+      const besked = /Skriv datoen i datofeltet, hvis du ændrer ordene\. Ellers tæller oplysningen ikke med i »nævnt«-år\./;
+      expect(panel().getByText(besked)).toBeTruthy();
+      saet('Oplysning', 'begr. i Pilelund');
+      note();
+      await klikGem();
+      expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_assertion_id: 900307, p_vaerdi: 'begr. i Pilelund' });
+      expect(kald('red_edit_oplysning')[0][1]).not.toHaveProperty('p_date_raw');
+    });
 });
 
 describe('kilden', () => {

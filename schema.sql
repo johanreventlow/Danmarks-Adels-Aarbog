@@ -10469,6 +10469,9 @@ END $$;
 --      medsendt mindst én grænse: de medsendte bruges (udfylder grænser, der aldrig blev sat).
 --   3. Ellers beholdes de gamle grænser og kvalifikator. Det beskytter importens grænser, der er udledt af konteksten
 --      (fx »22. febr. s.å.«), og som web ikke kan genskabe af teksten alene.
+--   4. Undtagelse (#883): har den gamle påstand grænser, men ingen datotekst, er de læst ud af ordene. Ændres ordene, og
+--      giver kaldet hverken datotekst eller grænser, får den nye ingen grænser, kvalifikator eller sikkerhed. Uændrede
+--      ord (fx kun kilden rettes) beholder dem.
 -- De medsendte grænser valideres altid før ændringssættet (private.kraev_gyldig_datering, som søskendefunktionerne).
 -- Erstatning (#552): med p_erstat_egen fjernes den gamle påstand og dens citationer, når den nye er valgt, så læseren ikke
 -- ser redaktørens eget, afløste svar som et andet udsagn. Kun når den gamle er redaktørens egen (uforanderlig = false; NULL
@@ -10481,7 +10484,7 @@ CREATE OR REPLACE FUNCTION red_edit_oplysning(
   p_erstat_egen boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_old assertion; v_new bigint; v_cit bigint; v_k record;
-  v_datotekst_aendret boolean; v_graenser_fra_kald boolean;
+  v_datotekst_aendret boolean; v_graenser_fra_kald boolean; v_graenser_foraeldede boolean;
   v_erstat boolean := false;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
@@ -10514,16 +10517,19 @@ BEGIN
   v_datotekst_aendret := p_date_raw IS NOT NULL AND p_date_raw IS DISTINCT FROM v_old.date_raw;
   v_graenser_fra_kald := v_datotekst_aendret
     OR (v_old.date_min IS NULL AND v_old.date_max IS NULL AND (p_date_min IS NOT NULL OR p_date_max IS NOT NULL));
+  -- #883 (regel 4): grænser uden datotekst hører til de gamle ord.
+  v_graenser_foraeldede := v_old.date_raw IS NULL AND (v_old.date_min IS NOT NULL OR v_old.date_max IS NOT NULL)
+    AND p_vaerdi IS DISTINCT FROM v_old.vaerdi_tekst AND p_date_raw IS NULL AND p_date_min IS NULL AND p_date_max IS NULL;
   -- Review trin B (1d.1-03): date_certainty følger kun med, når datoteksten er uændret (web sender altid
   -- p_date_raw = værdien; rettes '147(5?)' til '1475', må 'uncertain' ikke arves).
   INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_min, date_max,
                         date_qualifier, date_raw, calendar, date_certainty, uforanderlig)
     VALUES (v_old.target_type, v_old.target_id, p_vaerdi,
-            CASE WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END,
-            CASE WHEN v_graenser_fra_kald THEN p_date_max ELSE v_old.date_max END,
-            CASE WHEN v_graenser_fra_kald THEN p_date_qualifier ELSE v_old.date_qualifier END,
+            CASE WHEN v_graenser_foraeldede THEN NULL WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END,
+            CASE WHEN v_graenser_foraeldede THEN NULL WHEN v_graenser_fra_kald THEN p_date_max ELSE v_old.date_max END,
+            CASE WHEN v_graenser_foraeldede THEN NULL WHEN v_graenser_fra_kald THEN p_date_qualifier ELSE v_old.date_qualifier END,
             coalesce(p_date_raw, v_old.date_raw), v_old.calendar,
-            CASE WHEN NOT v_datotekst_aendret THEN v_old.date_certainty END,
+            CASE WHEN NOT v_datotekst_aendret AND NOT v_graenser_foraeldede THEN v_old.date_certainty END,
             false)
     RETURNING id INTO v_new;
 

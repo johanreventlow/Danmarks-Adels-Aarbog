@@ -15,6 +15,7 @@ export const datoPayload = (felt: string, skilt: boolean, dato: string): { paylo
 // står i det separate datofelt, når formularen har et, ellers i værdifeltet.
 // Ved redigering (gammel) beholder databasen de gamle grænser, når datoteksten er uændret og de findes (fx importens
 // udledte grænser for »s.å.«), og et tomt datofelt beholder den gamle dato — så det vises i stedet for læserens bud.
+// Har den gamle grænser uden datotekst, er de læst ud af ordene (#883): nye ord uden dato får ingen (red_edit_oplysning).
 export function DatoHint({ felt, vaerdi, dato, skilt = false, gammel }: {
   felt: string; vaerdi: string; dato: string; skilt?: boolean;
   gammel?: { dateRaw?: string | null; min?: string | null; max?: string | null };
@@ -25,7 +26,11 @@ export function DatoHint({ felt, vaerdi, dato, skilt = false, gammel }: {
   const raw = sendt.trim();
   const stil = { fontSize: 12.5, color: T.inkMuted, marginTop: 6 } as const;
   if (!raw) {
-    return gammel?.dateRaw && egetFelt ? <div style={stil}>Tomt datofelt: den gamle dato ({gammel.dateRaw}) beholdes.</div> : null;
+    if (!gammel || !egetFelt) return null;
+    if (gammel.dateRaw) return <div style={stil}>Tomt datofelt: den gamle dato ({gammel.dateRaw}) beholdes.</div>;
+    return gammel.min || gammel.max
+      ? <div style={stil}>Skriv datoen i datofeltet, hvis du ændrer ordene. Ellers tæller oplysningen ikke med i »nævnt«-år.</div>
+      : null;
   }
   if (gammel && sendt === gammel.dateRaw && (gammel.min || gammel.max)) {
     return <div style={stil}>Forstået som {datoForstaaet(gammel.min ?? null, gammel.max ?? null)} (uændret)</div>;

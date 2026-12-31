@@ -65,6 +65,10 @@ muter ocrgraense "undtagelsen for ord uden grænser" \
   "DO \$m\$ DECLARE d text:=pg_get_functiondef('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)'::regprocedure); n text;
    BEGIN n:=replace(d,'AND (v_a.date_min IS NOT NULL OR v_a.date_max IS NOT NULL) THEN','THEN'); IF n=d THEN RAISE EXCEPTION 'betingelsen findes ikke'; END IF; EXECUTE n; END \$m\$" \
   "en ældre påstand uden grænser rettes som læsefejl"
+muter foraeldede "reglen om læste grænser i red_edit_oplysning" \
+  "DO \$m\$ DECLARE d text:=pg_get_functiondef('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)'::regprocedure); n text;
+   BEGIN n:=replace(d,'AND p_vaerdi IS DISTINCT FROM v_old.vaerdi_tekst AND','AND false AND'); IF n=d THEN RAISE EXCEPTION 'betingelsen findes ikke'; END IF; EXECUTE n; END \$m\$" \
+  "redaktørens påstand på bogens faktum rettes, og de gamle grænser følger ikke med"
 echo "OK 2 prøven og verify-enheden er røde, når validatorens gren, viewets filter eller en af rettelsernes afvisninger fjernes"
 
 # 3) Ældre blokke genskaber ældre kroppe undervejs; den sidste blok skal stille dem tilbage, og ingen af de ældre må støde på de nye regelrækker.

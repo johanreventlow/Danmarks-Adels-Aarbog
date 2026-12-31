@@ -101909,6 +101909,96 @@ END $$;
 REVOKE ALL ON FUNCTION red_ret_ocr_paastand(bigint,jsonb,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION red_ret_ocr_paastand(bigint,jsonb,jsonb) TO authenticated;
 
+-- Redaktørens nye ord arver ikke grænser, der er læst ud af de gamle ord (regel 4 over funktionen i schema.sql). Signatur og
+-- rettigheder er uændrede.
+CREATE OR REPLACE FUNCTION public.red_edit_oplysning(
+  p_assertion_id bigint, p_vaerdi text, p_date_raw text DEFAULT NULL, p_kilde_fritekst text DEFAULT NULL,
+  p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL,
+  p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL, p_date_qualifier text DEFAULT NULL,
+  p_erstat_egen boolean DEFAULT false)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_old assertion; v_new bigint; v_cit bigint; v_k record;
+  v_datotekst_aendret boolean; v_graenser_fra_kald boolean; v_graenser_foraeldede boolean;
+  v_erstat boolean := false;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  -- Kun en erstatning sletter; den tager fortryd/slet-låsen (delt) før første rækkelås (review 37 D9; se red_fortryd_change_set).
+  IF p_erstat_egen THEN
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  END IF;
+  IF (SELECT f.faktatype FROM assertion a JOIN fact f ON f.id=a.target_id AND a.target_type='fact' WHERE a.id=p_assertion_id) = 'forældrefamilie' THEN
+    RAISE EXCEPTION 'Forældrefamilie-slottets påstande redigeres ikke (uforanderlige) — brug red_tilfoej_foraeldre_paastand';
+  END IF;
+  IF (SELECT f.faktatype FROM assertion a JOIN fact f ON f.id=a.target_id AND a.target_type='fact' WHERE a.id=p_assertion_id) = 'navneform' THEN
+    RAISE EXCEPTION 'NAVNEFORM_EGEN_SKRIVER: brug red_tilfoej_navneform til en skrivemåde af et slægtsnavn' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_old FROM assertion WHERE id=p_assertion_id;
+  IF v_old.id IS NULL THEN RAISE EXCEPTION 'Ukendt assertion %', p_assertion_id; END IF;
+  -- #389: en kilde bindes kun til fakta-påstande (kildevælgeren findes kun dér); afvises før kildetjekket og
+  -- ændringssættet, så også en ufuldstændig DAA-kilde på en relation melder KILDE_KUN_FAKTA.
+  IF v_old.target_type <> 'fact' AND p_source_id IS NOT NULL THEN
+    RAISE EXCEPTION 'KILDE_KUN_FAKTA: kilden % kan kun bindes til en oplysning på et faktum, ikke til %-påstand % (side »%«)',
+      p_source_id, v_old.target_type, p_assertion_id, coalesce(p_side_trykt, '')
+      USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_k FROM private.red_kildecitation(p_source_id, p_side_trykt, p_bogens_ord, p_kilde_fritekst);
+  -- #564 / review 37 D5: et omvendt datointerval og en ukendt kvalifikator afvises, før et ændringssæt åbnes (samme
+  -- regel som tabel-CHECK'erne og søskendefunktionerne).
+  PERFORM private.kraev_gyldig_datering(p_date_min, p_date_max, p_date_qualifier);
+  PERFORM begin_change_set('red_edit_oplysning', format('Rettede oplysning %s', p_assertion_id), NULL, NULL);
+
+  -- #564: grænsereglen (se kommentaren over funktionen).
+  v_datotekst_aendret := p_date_raw IS NOT NULL AND p_date_raw IS DISTINCT FROM v_old.date_raw;
+  v_graenser_fra_kald := v_datotekst_aendret
+    OR (v_old.date_min IS NULL AND v_old.date_max IS NULL AND (p_date_min IS NOT NULL OR p_date_max IS NOT NULL));
+  -- #883 (regel 4): grænser uden datotekst hører til de gamle ord.
+  v_graenser_foraeldede := v_old.date_raw IS NULL AND (v_old.date_min IS NOT NULL OR v_old.date_max IS NOT NULL)
+    AND p_vaerdi IS DISTINCT FROM v_old.vaerdi_tekst AND p_date_raw IS NULL AND p_date_min IS NULL AND p_date_max IS NULL;
+  -- Review trin B (1d.1-03): date_certainty følger kun med, når datoteksten er uændret (web sender altid
+  -- p_date_raw = værdien; rettes '147(5?)' til '1475', må 'uncertain' ikke arves).
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_min, date_max,
+                        date_qualifier, date_raw, calendar, date_certainty, uforanderlig)
+    VALUES (v_old.target_type, v_old.target_id, p_vaerdi,
+            CASE WHEN v_graenser_foraeldede THEN NULL WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END,
+            CASE WHEN v_graenser_foraeldede THEN NULL WHEN v_graenser_fra_kald THEN p_date_max ELSE v_old.date_max END,
+            CASE WHEN v_graenser_foraeldede THEN NULL WHEN v_graenser_fra_kald THEN p_date_qualifier ELSE v_old.date_qualifier END,
+            coalesce(p_date_raw, v_old.date_raw), v_old.calendar,
+            CASE WHEN NOT v_datotekst_aendret AND NOT v_graenser_foraeldede THEN v_old.date_certainty END,
+            false)
+    RETURNING id INTO v_new;
+
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_new, v_k.source_id, v_k.side, v_k.citat_tekst, v_k.kvalitet)
+    RETURNING id INTO v_cit;
+
+  -- Konklusionen låses, så en anden fane ikke kan vælge om mellem læsningen og sletningen.
+  IF p_erstat_egen AND v_old.target_type = 'fact' AND v_old.uforanderlig IS FALSE THEN
+    PERFORM 1 FROM conclusion c
+      WHERE c.target_type = v_old.target_type AND c.target_id = v_old.target_id AND c.valgt_assertion_id = p_assertion_id FOR UPDATE;
+    v_erstat := FOUND AND NOT EXISTS (SELECT 1 FROM citation x WHERE x.assertion_id = p_assertion_id AND x.kvalitet = 'primær');
+  END IF;
+
+  -- intern re-peg (ikke RPC): kun hvis den gamle påstand var den valgte
+  UPDATE conclusion SET valgt_assertion_id=v_new, blaastemplet_naar=current_date
+    WHERE target_type=v_old.target_type AND target_id=v_old.target_id
+      AND valgt_assertion_id=p_assertion_id;
+  -- Review trin B (1d.1-03): kun et faktum uden konklusion får én; en konklusion på en anden oplysning bliver stående.
+  IF NOT FOUND THEN
+    INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
+      VALUES (v_old.target_type, v_old.target_id,
+              v_new, 'afklaret', 'Redaktør', current_date)
+    ON CONFLICT (target_type, target_id) DO NOTHING;
+  END IF;
+
+  -- Først nu: conclusion.valgt_assertion_id må ikke pege på den slettede.
+  IF v_erstat THEN
+    DELETE FROM citation  WHERE assertion_id = p_assertion_id;
+    DELETE FROM assertion WHERE id = p_assertion_id;
+  END IF;
+
+  RETURN jsonb_build_object('ny_assertion_id', v_new, 'citation_id', v_cit, 'erstattet', v_erstat);
+END $$;
+
 -- Herfra låses der.
 DO $tillaeg_l2_check$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.interpretation_promotion_rule'::regclass

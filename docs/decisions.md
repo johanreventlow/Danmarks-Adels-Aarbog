@@ -12,6 +12,9 @@ Gælder leveår (floruit), dåb og begravelse fra et tillæg. Planens valg 1 og 
   `text`-binding stadig passede.
 - **Ingen datotekst:** siden regner selv »s.m.« og »s.å.« om, og en datotekst ved siden af ville vise datoen to gange.
 - **Pris:** datolæsningen (`red_ret_datolaesning`) kræver en datotekst og kan ikke rette grænserne. En forkert grænse rettes med en ny påstand i Redaktionen.
+- **Nye ord arver ikke de læste grænser.** `red_edit_oplysning`: har den gamle påstand grænser, men ingen datotekst, ændres ordene, og giver kaldet ingen dato, får den nye ingen grænser, kvalifikator
+  eller sikkerhed; uændrede ord (fx kun kilden rettes) beholder dem. Webben siger det ved datofeltet. **Kendt rest:** mobil sender hele teksten som datotekst, når den retter dåb, begravelse eller
+  floruit, så dér ændres intet ved reglen.
 - **Redaktørens batchvej binder ikke formen** (`EVIDENCE_PROMOTION_TEXT_DATE_WRITER`); kun tillægskernens skriver gør. Viewet over de regler, redaktøren kan rette efter, har den
   heller ikke med.
 - **Bogens påstand af formen rettes ikke; redaktøren lægger en ny.** `red_ret_paastand` og `red_ret_ocr_paastand` afviser den (`PAASTAND_FAKTATYPE_UGYLDIG`), også når bindingen ikke længere gælder. Læsefejlsrettelsen afviser kun en påstand uden datotekst og med mindst én grænse; en ældre påstand med kun et sted rettes som før, og webben tilbyder ikke rettelsen, hvor den altid afvises. En rettelse af ordene ville lade de gamle grænser

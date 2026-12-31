@@ -408,16 +408,25 @@ BEGIN
     v_egen:=(x->>'assertion_id')::bigint;
     v:=pg_temp.tl2_efter('SELECT 1',format('SELECT pg_temp.tl2_ret(''ocr'',''{"assertion":%s}'',''{"vaerdi_tekst":"andet"}'')',v_egen));
     PERFORM pg_temp.tl2_tjek('redaktørens påstand er ikke bogens',v LIKE 'fejl: PAASTAND_IKKE_KILDEPAASTAND%',r.navn||': '||v);
+    -- Grænser uden datotekst hører til ordene: de følger med, når kun kilden rettes, og falder væk, når ordene ændres uden en dato.
+    x:=public.red_edit_oplysning(v_egen,'redaktørens egne ord',p_kilde_fritekst=>'en anden note');
+    PERFORM set_config('app.change_set_id','',true);
+    v_egen:=(x->>'ny_assertion_id')::bigint;
+    SELECT concat_ws('|',z.date_min,z.date_max) INTO v FROM public.assertion z WHERE z.id=v_egen;
+    PERFORM pg_temp.tl2_tjek('uændrede ord beholder grænserne',v='1615-01-01|1615-12-31',r.navn||': '||coalesce(v,'NULL'));
     x:=public.red_edit_oplysning(v_egen,'redaktørens bedre ord');
     PERFORM set_config('app.change_set_id','',true);
-    SELECT concat_ws('|',z.vaerdi_tekst,z.date_min,z.date_max,z.uforanderlig) INTO v FROM public.assertion z WHERE z.id=(x->>'ny_assertion_id')::bigint;
-    PERFORM pg_temp.tl2_tjek('redaktørens påstand på bogens faktum rettes',v='redaktørens bedre ord|1615-01-01|1615-12-31|f',r.navn||': '||coalesce(v,'NULL'));
+    SELECT concat_ws('|',z.vaerdi_tekst,num_nonnulls(z.date_min,z.date_max,z.date_qualifier,z.date_certainty),z.uforanderlig) INTO v
+      FROM public.assertion z WHERE z.id=(x->>'ny_assertion_id')::bigint;
+    PERFORM pg_temp.tl2_tjek('redaktørens påstand på bogens faktum rettes, og de gamle grænser følger ikke med',v='redaktørens bedre ord|0|f',r.navn||': '||coalesce(v,'NULL'));
     x:=public.red_edit_oplysning((r.j->>'assertion')::bigint,'bogens ord, som redaktøren læser dem');
     PERFORM set_config('app.change_set_id','',true);
     SELECT concat_ws('|',c.valgt_assertion_id=(x->>'ny_assertion_id')::bigint,z.vaerdi_tekst=(SELECT i.value#>>'{}' FROM private.interpretation i WHERE i.id=(r.j->>'interpretation')::uuid),
         z.uforanderlig,private.assertion_binding_current((r.j->>'promotion')::uuid)) INTO v
       FROM public.assertion z JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=z.target_id WHERE z.id=(r.j->>'assertion')::bigint;
     PERFORM pg_temp.tl2_tjek('redaktørens rettelse lægger en ny påstand, og bogens står uændret og bundet',v='t|t|t|t',r.navn||': '||coalesce(v,'NULL'));
+    SELECT num_nonnulls(z.date_min,z.date_max,z.date_qualifier,z.date_certainty)::text INTO v FROM public.assertion z WHERE z.id=(x->>'ny_assertion_id')::bigint;
+    PERFORM pg_temp.tl2_tjek('den nye påstand arver ikke grænserne fra bogens ord',v='0',r.navn||': '||v);
   END LOOP;
 
   -- De øvrige former rettes som hidtil: en dekoration efter forslaget og som læsefejl.
