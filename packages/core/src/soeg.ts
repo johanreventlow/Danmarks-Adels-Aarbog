@@ -3,6 +3,7 @@
 // ens; adressens grammatik (soegFiltre/soegSti) bliver i web.
 import { compareDanish } from './collation';
 import { aarSpaend } from './fields';
+import { andreNavne } from './navneformer';
 import { foldToken } from './navnevarianter';
 import { linjeNavnFor } from './slaegtskab';
 import { kanoniskeLinjer, kanoniskLinje } from './lineage';
@@ -75,6 +76,19 @@ export function matchPersonnavn(navn: string, q: string): Ramt | null {
   if (direkte) return direkte;
   const m = matchNavn(navn, q.split(/\s+/).filter((o) => !kunTitler(o)).join(' '));
   return m && { ...m, rang: m.rang + UDEN_TITEL };
+}
+
+// Som matchPersonnavn; rammer navnet ikke bogstavret, prøves det også med slægtens andre skrivemåder, og det bedste træf tæller. Intet fremhæves
+// da, for ordet står ikke i navnet.
+type Navnemodel = Parameters<typeof andreNavne>[0];
+function matchPerson(model: Navnemodel, p: AppPerson, q: string): Ramt | null {
+  let bedst = matchPersonnavn(p.name, q);
+  if (bedst && bedst.rang < 4) return bedst;
+  for (const navn of andreNavne(model, p.id, p.name)) {
+    const m = matchPersonnavn(navn, q);
+    if (m && (!bedst || m.rang < bedst.rang)) bedst = { rang: m.rang, maerker: [] };
+  }
+  return bedst;
 }
 
 // Levetidens spænd i hele år: fra det tidligste mulige fødselsår til det seneste mulige dødsår. En usikker dato
@@ -164,7 +178,7 @@ export function soeg(model: Model, estates: readonly SoegGods[], f: SoegFiltre, 
     // Et delt link med bm=1 hos en læser uden bogmærker: filteret gælder ikke (ellers en tom side uden forklaring).
     if (f.bm && bogmaerker && !bogmaerker.has(p.id)) continue;
     if (linje && !kanoniskeLinjer(model.lineage, p.id).includes(linje)) continue;
-    const m = matchPersonnavn(p.name, q);
+    const m = matchPerson(model, p, q);
     if (!m) continue;
     if (!aar.every((a) => foedtEllerDoed(p, a))) continue;
     const r = roererPerioden(p, f.fra, f.til);
@@ -192,11 +206,11 @@ export function soeg(model: Model, estates: readonly SoegGods[], f: SoegFiltre, 
 
 // Personvælgernes liste (web og mobil, #820): samme match og årstal som søgesiden. Uden søgeord alle i alfabetisk orden.
 // Ens navne står efter fødeår (ellers dødsår), så de kan skelnes; uden årstal sidst.
-export function personTraef<P extends AppPerson>(model: { persons: readonly P[] }, q: string): P[] {
+export function personTraef<P extends AppPerson>(model: { persons: readonly P[] } & Navnemodel, q: string): P[] {
   const { navn, aar } = delAarstal(q);
   const ramte: { p: P; rang: number }[] = [];
   for (const p of model.persons) {
-    const m = matchPersonnavn(p.name, navn);
+    const m = matchPerson(model, p, navn);
     if (m && aar.every((a) => foedtEllerDoed(p, a))) ramte.push({ p, rang: m.rang });
   }
   const ordenAar = (p: P) => p.born ?? p.died ?? 99999;

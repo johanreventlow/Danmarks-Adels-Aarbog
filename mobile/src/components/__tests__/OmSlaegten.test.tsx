@@ -35,6 +35,14 @@ it('henter kun slægtens egne tekster: id fra listen, ellers fra modellen, når 
   expect(mockFetchAbout.mock.calls).toEqual([['8']]);
 });
 
+it('viser slægtens andre skrivemåder, og kun denne slægts', async () => {
+  mockFetchAbout.mockResolvedValue([]);
+  useStore.setState({ model: { ...(model({ 7: 'Reventlow', 8: 'Ask' }) as object), navneformer: { 7: ['Prøvetlou'], 8: ['Asch'] } } as never });
+  render(<AboutScreen />);
+  await screen.findByText(/endnu ikke lagt en indledning ind/);
+  expect(screen.getByText('Skrives også Prøvetlou')).toBeOnTheScreen();
+});
+
 it('kendes slægtens id ikke, hentes intet; siden siger det og kan prøve igen', () => {
   const load = jest.fn(async () => {});
   useStore.setState({ model: model({ 8: 'Ask' }), load });
