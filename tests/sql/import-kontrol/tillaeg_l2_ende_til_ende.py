@@ -308,23 +308,92 @@ def tjek_titler(p: dict, kort: list) -> None:
 
 # --- 5: L3's binding fornyes mod den rigtige L2 --------------------------------------------------------------------------
 
+def som_redaktoer(kald: str) -> str:
+    """Ét kald ad redaktionens egen vej på den friske kopi."""
+    return psql(f"SELECT set_config('request.jwt.claim.sub','{AKTOER}',false);SET ROLE authenticated;SELECT {kald}", base=KOPI)
+
+
+def egen(sql: str) -> int:
+    """Ét id på kopien; præcis én række, ellers prøver ændringen noget andet, end den siger."""
+    ud = psql(sql, base=KOPI).splitlines()
+    kraev(len(ud) == 1, f"ventede én række: {len(ud)}")
+    return int(ud[0])
+
+
+def titel(p: dict) -> "tuple[int, int]":
+    """(faktum, påstand) for A's titel »Kammerjunker«, som L2 har skrevet."""
+    paastand = egen("SELECT a.id FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id "
+                    f"WHERE f.subjekt_type='person' AND f.subjekt_id={p['A']} AND f.faktatype='titel' AND a.vaerdi_tekst='Kammerjunker'")
+    return egen(f"SELECT target_id FROM public.assertion WHERE id={paastand}"), paastand
+
+
+def traek_titel(p: dict) -> None:
+    som_redaktoer(f"public.red_tilbagetraek_fakta({titel(p)[0]})")
+
+
+def traek_vielse(p: dict) -> None:
+    fakt = egen("SELECT f.id FROM public.fact f WHERE f.faktatype='vielse' AND f.id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w "
+                f"JOIN private.creation_import i ON i.id=w.import_id WHERE i.import_key='{IMPORT}' AND w.tabel='fact' AND w.op='INSERT')")
+    som_redaktoer(f"public.red_tilbagetraek_fakta({fakt})")
+
+
+def ocr_ret(paastand: int, ord_: str) -> None:
+    forventet = psql("SELECT jsonb_build_object('fact_id',f.id,'faktatype',f.faktatype,'vaerdi_tekst',a.vaerdi_tekst,'date_raw',a.date_raw,"
+                     f"'valgt_assertion_id',c.valgt_assertion_id,'citation_sources',jsonb_build_array({KILDE})) FROM public.assertion a "
+                     "JOIN public.fact f ON a.target_type='fact' AND f.id=a.target_id JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id "
+                     f"WHERE a.id={paastand}", base=KOPI)
+    som_redaktoer(f"public.red_ret_ocr_paastand({paastand},'{forventet}'::jsonb,'{json.dumps({'vaerdi_tekst': ord_})}'::jsonb)")
+
+
+def ocr_rettet(p: dict) -> None:
+    ocr_ret(titel(p)[1], "kammerjunker")
+
+
+def rettet_og_sat_tilbage(p: dict) -> None:
+    paastand = titel(p)[1]
+    ocr_ret(paastand, "kammerjunker")
+    ocr_ret(paastand, "Kammerjunker")
+
+
+def redigeret_og_fortrudt(p: dict) -> None:
+    som_redaktoer(f"public.red_edit_oplysning({titel(p)[1]},'Staldmester',NULL,'Opdigtet')")
+    som_redaktoer(f"public.red_fortryd_change_set({psql('SELECT max(id) FROM public.change_set', base=KOPI)})")
+
+
+def rettet_i_maalet(p: dict) -> None:
+    kraev(som_redaktoer(f"public.red_upsert_fakta('person',{p['A']},'erhverv','Mosevogter',NULL,NULL,NULL,NULL,'Opdigtet')"), "rettelsen blev ikke skrevet")
+
+
+#: Hver for sig skal stoppe fornyelsen. De første fem rører kun L2's egne rækker, som summen udelader.
+AENDRINGER = {"tilbagetrukket titel": traek_titel, "tilbagetrukket vielse": traek_vielse, "OCR-rettet titel": ocr_rettet,
+              "titel rettet og sat tilbage": rettet_og_sat_tilbage, "titel redigeret og fortrudt": redigeret_og_fortrudt,
+              "rettelse i målet": rettet_i_maalet}
+
+
 def forny(l3: dict, p: dict, hvornaar: str) -> None:
-    """På en kopi af basen og en kopi af bindingen: først uden andre ændringer end L2's, så med en rettelse fra en anden."""
+    """På en kopi af basen og en kopi af bindingen: først uden andre ændringer end L2's, så med hver sin rettelse fra en anden."""
     gammel = (TMP / "L3" / "binding-L3.json").read_bytes()
-    ok, stop = mappe(f"L3-ok-{hvornaar}"), mappe(f"L3-stop-{hvornaar}")
+    ok = mappe(f"L3-ok-{hvornaar}")
     skriv_privat(ok / "binding-L3.json", gammel)
-    skriv_privat(stop / "binding-L3.json", gammel)
     ny_base(KOPI, BASE)
     py("faktatillaeg_binding.py", "--mappe", ok, "--leverance", "L3", "--efter-import", IMPORT, base=KOPI)
     ny = laes_json(ok / "binding-L3.json")
     kraev(ny["efter_import"] == IMPORT and ny["tilstand_foer"] == l3["tilstand"] and ny["p_maal"] == l3["p_maal"], "den fornyede binding er forkert")
     kraev(ny["tilstand"]["samlet"] != l3["tilstand"]["samlet"], "L2 har ikke rørt L3's mål; så prøver fornyelsen intet")
-    # En anden retter noget på en person i L3's mål, ad redaktionens egen vej.
-    ud = psql(f"SELECT set_config('request.jwt.claim.sub','{AKTOER}',false);SET ROLE authenticated;"
-              f"SELECT public.red_upsert_fakta('person',{p['A']},'erhverv','Mosevogter',NULL,NULL,NULL,NULL,'Opdigtet')", base=KOPI)
-    kraev(ud, "rettelsen blev ikke skrevet")
-    py("faktatillaeg_binding.py", "--mappe", stop, "--leverance", "L3", "--efter-import", IMPORT, base=KOPI, fejl="FAKTATILLAEG_AENDRET_SIDEN_GODKENDELSEN")
-    kraev((stop / "binding-L3.json").read_bytes() == gammel, "en afvist fornyelse har ændret bindingen")
+    overset = []
+    for nr, (navn, aendr) in enumerate(AENDRINGER.items()):
+        stop = mappe(f"L3-stop-{hvornaar}-{nr}")
+        skriv_privat(stop / "binding-L3.json", gammel)
+        ny_base(KOPI, BASE)
+        aendr(p)
+        try:
+            py("faktatillaeg_binding.py", "--mappe", stop, "--leverance", "L3", "--efter-import", IMPORT, base=KOPI,
+               fejl="FAKTATILLAEG_AENDRET_SIDEN_GODKENDELSEN")
+        except AssertionError:
+            overset.append(navn)
+            continue
+        kraev((stop / "binding-L3.json").read_bytes() == gammel, "en afvist fornyelse har ændret bindingen")
+    kraev(not overset, f"fornyelsen overser: {overset}")
 
 
 def main() -> int:
@@ -345,7 +414,7 @@ def main() -> int:
     tjek_titler(p, kort)
     print("OK 3 basen viser den titel, arket forudsagde")
     forny(l3, p, "foerste-udgivelse")
-    print("OK 5 L3's binding fornyes, når kun L2 har skrevet, og stopper, når en anden har rettet i målet")
+    print("OK 5 L3's binding fornyes, når kun L2 har skrevet, og stopper, når en anden har rettet i målet eller i L2's egne rækker")
 
     set_udgivet = billede(p)
     fortryd(t)
