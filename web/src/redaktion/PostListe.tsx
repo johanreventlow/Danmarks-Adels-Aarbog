@@ -1,6 +1,6 @@
 // Redaktionens fælles liste (#552, etape 3): alle slags poster vises ens. Bred (ingen post valgt) har alle kolonner; smal (ved
 // siden af en post) har navn og nøgleoplysning.
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Link } from '../Link';
 import { initials } from '../data/format';
 import { T } from '../theme';
@@ -26,7 +26,7 @@ function Valgrad({ navn, bred, valgt, valg, onVaelg }: { navn: string; bred: boo
   );
 }
 
-export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, bred, onProevIgen, onAabn, onSoeg, onSkift, handling, overListen, foerRaekke, besked }: {
+export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, bred, onProevIgen, onAabn, onSoeg, onSkift, handling, overListen, foerRaekke, besked, rul = 0 }: {
   slags: Slags;
   tilstand: 'henter' | 'fejl' | 'klar';
   /** Allerede søgt, filtreret og sorteret (data/redaktionLister.ts). */
@@ -36,7 +36,8 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
   valgtId: string | null;
   bred: boolean;
   onProevIgen: () => void;
-  onAabn: (id: string) => void;
+  /** rul: hvor langt der er rullet, så listen kan genfindes samme sted (prop'en rul). */
+  onAabn: (id: string, rul: number) => void;
   onSoeg: (q: string) => void;
   onSkift: (ret: Partial<RedAdresse>) => void;
   /** Ved søgefeltet: skift af visning og »+ Opret …«. */
@@ -45,7 +46,18 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
   /** Overskrift foran en række, fx et bogstav eller en slægt. */
   foerRaekke?: (r: ListeRaekke, forrige: ListeRaekke | undefined) => ReactNode;
   besked?: ReactNode;
+  rul?: number;
 }) {
+  const boks = useRef<HTMLDivElement>(null);
+  const klar = tilstand === 'klar';
+  // Tilbage til listen: samme sted som før. Ved siden af en post: postens egen række er synlig.
+  useEffect(() => {
+    if (!klar || !boks.current) return;
+    if (bred) boks.current.scrollTop = rul;
+    else boks.current.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
+    // rul gælder kun, når listen vises; senere rulning er brugerens egen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [klar, bred, valgtId]);
   const navne = new Map(slags.liste?.maerker.map((m) => [m.key, m.label]));
   const maerkeTekst = (r: ListeRaekke) => r.maerker.map((m) => navne.get(m) ?? m).join(' · ');
   const afgraenset = adresse.q.trim() !== '' || adresse.filter !== null || raekker.length !== ialt;
@@ -54,8 +66,8 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
   const sorteringer = slags.liste?.sorteringer ?? [];
   const midt: CSSProperties = { padding: '22px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted };
   const raekke = (r: ListeRaekke) => (
-    <Link key={r.id} href={skrivAdresse({ ...adresse, recordId: r.id, visning: null })} onNavigate={() => onAabn(r.id)} aria-current={r.id === valgtId ? 'true' : undefined}
-      style={{ display: 'flex', alignItems: 'center', gap: 11, padding: 9, borderRadius: 9, background: r.id === valgtId ? T.surfaceSunken : 'transparent' }}>
+    <Link key={r.id} href={skrivAdresse({ ...adresse, recordId: r.id, visning: null })} onNavigate={() => onAabn(r.id, boks.current?.scrollTop ?? 0)} aria-current={r.id === valgtId ? 'true' : undefined}
+      style={{ display: 'flex', alignItems: 'center', gap: 11, padding: 9, borderRadius: 9, scrollMarginTop: 170, background: r.id === valgtId ? T.surfaceSunken : 'transparent' }}>
       <span aria-hidden style={{ width: 30, height: 30, borderRadius: slags.key === 'person' ? '50%' : 7, background: T.surfaceSunken, border: `1px solid ${T.line}`, display: 'flex', alignItems: 'center',
         justifyContent: 'center', fontFamily: T.serif, fontSize: 13, fontWeight: 600, color: T.bordeaux, flex: 'none' }}>{slags.key === 'person' ? initials(r.navn) : slags.ikon}</span>
       {bred ? (
@@ -78,7 +90,7 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
     </Link>
   );
   return (
-    <div data-scroll style={{ ...(bred ? { flex: 1, minWidth: 0 } : { flex: 'none', width: 286, borderRight: `1px solid ${T.line}` }), background: T.surfaceGround, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+    <div ref={boks} data-scroll style={{ ...(bred ? { flex: 1, minWidth: 0 } : { flex: 'none', width: 286, borderRight: `1px solid ${T.line}` }), background: T.surfaceGround, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
       <div style={{ padding: '16px 16px 10px', position: 'sticky', top: 0, background: T.surfaceGround, zIndex: 2 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 9, gap: 8 }}>
           <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>

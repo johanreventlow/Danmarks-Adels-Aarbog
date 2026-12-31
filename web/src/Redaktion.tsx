@@ -89,7 +89,9 @@ import { erOevende, glemRet, huskOeve } from './components/ret/useRetTil';
 import { SamletPerson, type Gemt, type SamletKontrakt } from './redaktion/SamletPerson';
 import { findGruppe } from './redaktion/samletData';
 import { laesAdresse, parseRedaktionPath, redaktionPath, skrivAdresse } from './redaktion/adresse';
+import { husketListe, huskListe } from './redaktion/listeRaekkefoelge';
 import { PostListe } from './redaktion/PostListe';
+import { PostNavigation } from './redaktion/PostNavigation';
 import { useKolonner } from './redaktion/useKolonner';
 import { SLAGS, slagsFor, type ListeRaekke, type Slags } from './redaktion/slags';
 import { useListeAdresse } from './redaktion/useListeAdresse';
@@ -2313,6 +2315,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     },
   };
   const aabnGammel = (id: string) => navigate(redaktionPersonPath(id));
+  // Forrige/Næste udskifter adressen, så browserens tilbageknap stadig fører til listen. Vagten spørger om ugemt tekst.
+  const gaaIListen = (id: string, liste: string) => {
+    const [sti, soeg = ''] = liste.split('?');
+    setForvalg(null);
+    navigate(skrivAdresse({ ...laesAdresse(sti, soeg), recordId: id, visning: visSamlet ? 'samlet' : null }), { replace: true });
+  };
 
 
   // ============ RENDER ============
@@ -2365,6 +2373,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           </div>
         ) : visSamlet ? (
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
+            <PostNavigation entity={entity} id={recordId} onGaa={gaaIListen} />
             <PanelGraense navn="Personen" noegle={recordId}>
             <SamletPerson id={recordId} model={samletModel.model} modelFejl={samletModel.fejl} onProevIgen={samletModel.proevIgen}
               kontrakt={samletKontrakt} historikRaekke={historikMaal?.entity === 'person' ? historikMaal.id : null} onGammel={aabnGammel}
@@ -2377,6 +2386,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           <>
             {!kunListe && (entity !== 'family' || role === 'redaktion') && <PanelGraense navn="Listen" noegle={entity} tegn={renderList} />}
             <div data-scroll style={{ flex: 1, minWidth: 0, background: T.surfaceRaised, ...(kunListe ? { display: 'flex', flexDirection: 'column' } : { overflowY: 'auto' }) }}>
+              {recordId && <PostNavigation entity={entity} id={recordId} onGaa={gaaIListen} />}
               {entity === 'person' && recordId && foraeldet && (
                 <div role="alert" style={foraeldetBjaelke}>
                   <span style={{ flex: 1 }}>Ændringen er gemt, men siden kunne ikke hentes igen. Det, du ser, kan være forældet: {foraeldet}</span>
@@ -2568,6 +2578,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (!slags) return <div style={{ padding: 30, color: T.inkMuted }}>Den side findes ikke i redaktionen.</div>;
     const b = personBrowse;
     const navn = query.trim();
+    const husket = kunListe ? husketListe() : null;
     const tilstand = entity === 'person' ? (persons.length ? 'klar' : personTilstand)
       : entity === 'family' ? (familieArk === undefined ? 'henter' : familieArk === 'fejl' ? 'fejl' : 'klar')
         : entity === 'slaegt' ? linjeTilstand
@@ -2576,7 +2587,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     return (
       <PostListe slags={slags} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe}
         onProevIgen={() => (entity === 'person' ? hentPersonlisten() : entity === 'family' ? genhentFamilier() : entity === 'slaegt' ? hentLinjer() : hentListe(entity))}
-        onAabn={(id) => openRecord(entity, id, { liste: true })} onSoeg={saetSoeg} onSkift={skift}
+        rul={husket?.tilbage === skrivAdresse(adresse) ? husket.rul : 0}
+        onAabn={(id, rul) => { huskListe({ entity, ids: viste.map((r) => r.id), tilbage: skrivAdresse({ ...adresse, recordId: null }), rul }); openRecord(entity, id, { liste: true }); }} onSoeg={saetSoeg} onSkift={skift}
         handling={{ titel: renderPersonVisningToggle(), opret: role !== 'redaktion' ? undefined : entity === 'person' ? (
           // #553: opret en ny person. Navnet tages fra søgefeltet og kan rettes i dialogen.
           <button type="button" onClick={() => setOpretPerson({ navn })} style={opretKnap}>{navn ? `+ Opret person »${navn}«` : '+ Opret person'}</button>

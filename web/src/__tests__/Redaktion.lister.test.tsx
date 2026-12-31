@@ -45,6 +45,7 @@ const soeg = (q: string) => fireEvent.change(screen.getByPlaceholderText('Søg�
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
+  window.sessionStorage.clear();
   mocks.currentSession.mockResolvedValue(session('redaktion'));
   mocks.fetchRedaktionPersoner.mockResolvedValue(PERSONER);
   mocks.fetchSources.mockResolvedValue([]);
@@ -189,6 +190,64 @@ describe('kolonner og mærker', () => {
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
     act(() => navigate('/redaktion/estate'));
     await waitFor(() => expect(mocks.fetchEntityRecords.mock.calls.filter((c) => c[0] === 'estate')).toHaveLength(2));
+  });
+});
+
+describe('fra post til post', () => {
+  const FILTER = '/redaktion/person?filter=privat';
+  const linje = () => screen.queryByRole('navigation', { name: 'Listen' });
+  const aabnFoerste = async () => {
+    await aabn(FILTER, 'Personer · 2 af 3');
+    fireEvent.click(screen.getByRole('link', { name: /Bent Eksempel/ }));
+    await screen.findByText('id -2');
+  };
+  const naeste = () => fireEvent.click(screen.getByRole('button', { name: 'Næste' }));
+
+  test('naeste_beholder_filter, og første og sidste kan ikke gå længere', async () => {
+    await aabnFoerste();
+    expect(linje()!.textContent).toContain('1 af 2');
+    expect((screen.getByRole('button', { name: 'Forrige' }) as HTMLButtonElement).disabled).toBe(true);
+    naeste();
+    expect(sti()).toBe('/redaktion/person/-3?filter=privat');
+    await screen.findByText('id -3');
+    expect(linje()!.textContent).toContain('2 af 2');
+    expect((screen.getByRole('button', { name: 'Næste' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  test('tilbageknap_foerer_til_listen, også efter »Næste«', async () => {
+    await aabnFoerste();
+    const antal = window.history.length;
+    naeste();
+    await screen.findByText('id -3');
+    expect(window.history.length).toBe(antal);
+    act(() => window.history.back());
+    await waitFor(() => expect(sti()).toBe(FILTER));
+    expect(linje()).toBeNull();
+  });
+  test('tilbage_giver_samme_filter_og_plads', async () => {
+    await aabn(FILTER, 'Personer · 2 af 3');
+    const boks = () => screen.getByRole('heading', { name: 'Personer · 2 af 3' }).closest('[data-scroll]')!;
+    boks().scrollTop = 140;
+    fireEvent.click(screen.getByRole('link', { name: /Bent Eksempel/ }));
+    await screen.findByText('id -2');
+    fireEvent.click(screen.getByRole('link', { name: 'Tilbage til listen' }));
+    expect(sti()).toBe(FILTER);
+    expect(boks().scrollTop).toBe(140);
+  });
+  test('direkte_link_uden_linje', async () => {
+    window.history.pushState(null, '', '/redaktion/person/-2');
+    render(<Redaktion />);
+    await screen.findByText('id -2');
+    expect(linje()).toBeNull();
+  });
+  test('uden_sessionstorage åbnes posten som før, blot uden linjen', async () => {
+    const skriv = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('opdigtet'); });
+    try { await aabnFoerste(); expect(linje()).toBeNull(); } finally { skriv.mockRestore(); }
+  });
+  test('samlet_bliver_samlet', async () => {
+    await aabnFoerste();
+    act(() => navigate('/redaktion/person/-2/samlet'));
+    naeste();
+    expect(sti()).toBe('/redaktion/person/-3/samlet?filter=privat');
   });
 });
 

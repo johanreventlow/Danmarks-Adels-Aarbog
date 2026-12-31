@@ -848,6 +848,18 @@ test('filter_bevarer_formular: et filter i listen spørger ikke, og den ugemte t
   expect(val(screen.getByPlaceholderText('Værdi'))).toBe('1703');
 });
 
+test('ugemt_spoerger_ved_naeste', async () => {
+  navigate('/redaktion/person', { replace: true });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('link', { name: /Anna Eksempel/ }));
+  skriv(await aabnRet(), '1703');
+  klik('Næste');
+  await findUgemtDialog();
+  expect(sti()).toBe('/redaktion/person/-1');
+  klik('Forlad uden at gemme');
+  await screen.findByText('id -2');
+});
+
 describe('fortrudt publicering', () => {
   const historik = (ref: string) => ({ saet: [saet({ id: 900001, handling: null, poster: [post_(-1)], tekstpublicering: [{ event_id: `opdigtet-${ref}`,
     event_type: 'published', source_record_ref: `ref-${ref}`, legacy_publication_ref: null, kan_fortrydes: true, blokering: null }] })], naeste_foer_id: null });
