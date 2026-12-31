@@ -585,6 +585,11 @@ def test_et_datosvar_der_ikke_daekker_teksten_stopper(sag, tmp_path, capsys, tek
     stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER")
 
 
+@pytest.mark.parametrize("date_max, daekket", [("1417-05-05", True), ("1417-05-04", False)])
+def test_en_dag_lige_foer_sit_aarstal_proeves_i_det_aar(date_max, daekket):
+    assert fa._daekker("Nævnes 1401, senest 5. maj. 1417", {"date_min": "1401-01-01", "date_max": date_max}) is daekket
+
+
 def test_en_vielses_datokort_kan_ikke_besvares_her(sag, tmp_path, capsys):
     sag.raekke(N[6])["dele"] = {"dato": [0, len(VIELSE_TEKST)]}
     sag.afgoerelser = ([], [datosvar({"noegle": N[6], "slags": "vielse", "tekst": VIELSE_TEKST}, date_min="1625-05-04", date_max="1625-05-04")])

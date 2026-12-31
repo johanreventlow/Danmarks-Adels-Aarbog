@@ -50,6 +50,8 @@ MAANEDER = {"jan": 1, "januar": 1, "feb": 2, "febr": 2, "februar": 2, "mar": 3, 
             "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9, "okt": 10, "oktober": 10, "nov": 11, "november": 11, "dec": 12, "december": 12}
 DAG_MAANED = re.compile(r"(?<!\d)(\d{1,2})\.\s*(" + "|".join(sorted(MAANEDER, key=len, reverse=True)) + r")\b", re.I)
 AARSTAL = re.compile(r"(?<!\d)(1\d{3}|20\d{2})(?!\d)")
+#: Et årstal lige efter en dag (»5. maj 1601«) er dagens eget; ellers gælder det nærmeste foran (»1401 (30. juni)«).
+EGET_AARSTAL = re.compile(r"\.?\s*(1\d{3}|20\d{2})(?!\d)")
 KORT_TAL = re.compile(r"(?<!\d)\d{1,2}(?!\d)")
 
 AFGOERELSER, AFGOERELSE_FORMAT = "afgoerelser.json", "faktatillaeg-afgoerelser-v1"
@@ -110,7 +112,8 @@ def _daekker(tekst: str, d: dict) -> bool:
     for m in DAG_MAANED.finditer(tekst):
         if not aar:
             return False
-        det = next((a for p, a in reversed(aar) if p < m.start()), aar[0][1])
+        eget = EGET_AARSTAL.match(tekst, m.end())
+        det = int(eget[1]) if eget else next((a for p, a in reversed(aar) if p < m.start()), aar[0][1])
         dag = f"{det:04d}-{MAANEDER[m[2].lower()]:02d}-{int(m[1]):02d}"
         if fra and dag < fra or til and dag > til:
             return False
