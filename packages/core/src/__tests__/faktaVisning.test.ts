@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kildefeltTekst, laesereKanSe, redaktionensMaerke, redaktionensTekst, bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten } from '../faktaVisning';
+import { kildefeltTekst, redaktionensMaerke, redaktionensTekst, bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten } from '../faktaVisning';
 import type { UdgaveFaktaLinje } from '../editionFacts';
 
 const U20 = { sourceId: '20', label: 'DAA 2018-20', aar: 2018 };
@@ -142,13 +142,6 @@ describe('redaktionens oplysning (#552)', () => {
     expect(kildefeltTekst({ faktatype: 'død', kilde: 'anden' })).toBe('Læserne ser kilden, når oplysningen står som redaktionens');
     expect(kildefeltTekst({ faktatype: 'død', kilde: 'vurdering' })).toBe('Læserne ser kilden, når oplysningen står som redaktionens');
     expect(kildefeltTekst({ faktatype: 'død', kilde: 'ingen' })).toBe('Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.');
-  });
-  it('laesereKanSe: levende, private og ikke-publicerede kan ikke ses, og en ukendt levende-status er ikke »kan ses«', () => {
-    const p = { levende: false, privat: null, staged: null };
-    expect(laesereKanSe(p)).toBe(true);
-    expect(laesereKanSe({ ...p, privat: false, staged: false })).toBe(true);
-    for (const over of [{ levende: true }, { levende: null }, { privat: true }, { staged: true }]) expect(laesereKanSe({ ...p, ...over })).toBe(false);
-    expect(laesereKanSe(null)).toBe(false);
   });
   it('advarslen gentages ikke, når den står i feltets etiket', () => {
     expect(kildefeltTekst({ faktatype: 'død', kilde: 'ingen', etiketAdvarer: true })).toBe('Læserne ser oplysningen. Noten vises ikke på siden.');

@@ -2261,8 +2261,8 @@ class _Rygrad:
             k["fil"] = str(sti.relative_to(self.basis))
 
     def tjek_maalpersoner(self, raekker: list) -> None:
-        """Serveren binder kun, i begge led, til en person, der er registreret som afdød og er synlig for læserne (person_offentlig: godkendelsen,
-        tillægget og check_import_regel). Et andet kort_samme stopper her, før noget fryses, med personens id og en vej videre."""
+        """Serveren binder kun, i begge led, til en person, der er registreret som afdød og ikke er skjult af andet end ti-års-reglen (private.person_grundregel:
+        godkendelsen, tillægget og check_import_regel). Et andet kort_samme stopper her, før noget fryses, med personens id og en vej videre."""
         personer = sorted({r["person_id"] for r in raekker if "person_id" in r})
         if not personer:
             return

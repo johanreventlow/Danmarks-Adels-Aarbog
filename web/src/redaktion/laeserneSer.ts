@@ -19,10 +19,10 @@ export function laeserensUdgaver(input: UdgaveFaktaInput | null, bioVersions: Bi
 }
 
 /** Rækkerne, gæster kan se. Som databasens person_offentlig: er én af personens rækker levende, uoplyst eller privat, er de
- *  alle skjult; »ikke publiceret« skjuler kun sin egen række. */
+ *  alle skjult; »ikke publiceret« skjuler kun sin egen række. Databasens eget svar (`skjult`) gælder altid. */
 export function synligeRaekker(status: PersonStatus[]): string[] {
   if (status.some((s) => s.levende !== false || s.privat)) return [];
-  return status.filter((s) => !s.upubliceret).map((s) => s.id);
+  return status.filter((s) => !s.upubliceret && !s.skjult).map((s) => s.id);
 }
 
 export type LaeserGrundlag = {

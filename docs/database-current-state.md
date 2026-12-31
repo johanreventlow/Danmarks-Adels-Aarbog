@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118, dem fra 2026-12-28 efter §130, og dem fra 2026-12-30 efter §133. Seneste ændring: [§134](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118, dem fra 2026-12-28 efter §130, og dem fra 2026-12-30 efter §133. Seneste ændring: [§135](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -13,7 +13,7 @@
 | Område | I prod |
 |---|---|
 | Personer | 4.645, heraf 137 fra importen af Walstorp, Muggele og Revenfeld (7b), 150 fra Bardenfleth og 2.132 fra Ahlefeldt (målt 2026-12-30) |
-| En gæst ser | 4.081 personer, ingen levende (målt 2026-12-30). Resten er skjult for gæster |
+| En gæst ser | 4.076 personer, ingen levende (målt 2026-12-31, §135). Resten er skjult for gæster |
 | Slægter og linjer | 6 slægter: Reventlow (`active`) og Walstorp, Muggele, Revenfeld, Bardenfleth og Ahlefeldt (`historical`). Linjer med kode: Reventlow 6, Walstorp 2, Muggele 1, Revenfeld 1, Bardenfleth 3, Ahlefeldt 15; hver slægt har desuden 1 rodrække (målt 2026-12-30) |
 | Kilder | 7: DAA 2018-20 (`source` 1), DAA 1939 (`source` 3), DAA 1948 (`source` 7), DAA 1929 (`source` 8) og tre uden bogposter (4-6). 2.764 bogposter i alt (målt 2026-12-30) |
 | Evidens | 13.433 fakta, 16.695 påstande, 15.837 konklusioner, 15.667 kildehenvisninger (målt 2026-12-30) |
@@ -39,6 +39,7 @@
 - **En person, som en trykt årbogs spor peger på, kan ikke slettes med fortrydelse,** kun med »Slet helt« (`private.person_slet_spaerring`, §122).
 - **En familie med `type = 'ugift union'` vises som »uden for ægteskab«,** ikke som ægtefæller. Redaktøren sætter den med `red_set_familie_type` (§123).
 - **Bogens tekst om en person, der slettes helt, kan dækkes** i kilder, der står i `private.bogtekst_sletbar`. Ingen kilde står der endnu (§124).
+- **En død person er skjult for gæster og medlemmer i ti år efter dødsfaldet.** Er dødsåret ukendt, er personen skjult, når fødslen ligger inden for 110 år (§135).
 - **Vielse og skilsmisse ses, når begge ægtefæller må ses,** også når et barn er skjult (§121). Kilde, note og al tekst, der ikke er
   en ren dato eller stedet, ses kun, når hele familien må ses (§126).
 - **Medlemmer af en slægt uden linje kan læses af gæster** gennem `public_slaegtsmedlemmer_uden_linje`, når personen selv må ses (§125).

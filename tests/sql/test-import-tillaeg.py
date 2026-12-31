@@ -734,6 +734,8 @@ def findes_i_forvejen(b, t0, tmp):
     k = Kaede(b.kopi(t0, "findes"), tmp / "findes", "huller")
     prod_person(k.db, 990111, "Gorm Nøddebo", 1714, privat=True)
     prod_person(k.db, 990112, "Aase Lindeskov", 1743)
+    # #909: hun er registreret som død i år, så gæster ser hende ikke endnu. Importen må stadig knytte posten til hende.
+    psql(k.db, f"SELECT set_config('request.jwt.claim.sub','{ACTOR}',false); SELECT public.red_upsert_fakta('person',990112,'død',NULL,current_date,current_date,NULL,'i år','Opdigtet')")
     k.par += [par(k, "gb", "gn"), par(k, "ab", "al"), par(k, "gb", "al")]
     c = kort(koer(k, "venter_paa_identitet", "klynge-a"), "gn", "ab")
     k.svar(c["gn"], "kort_samme:990111")
@@ -765,6 +767,7 @@ def findes_i_forvejen(b, t0, tmp):
     r = koer(k, "faerdig")
     krav(r["opgaver"] == opgaver, r.get("opgaver"))
     krav(person(k, "gn") == 990111 and person(k, "ab") == 990112, "posterne er ikke bundet til de personer, der findes i forvejen")
+    krav(psql(k.db, "SELECT public.person_offentlig(990112)").strip() == "f", "den nyligt døde er ikke skjult for gæster")
     krav(familier(k, "al") == [(1, 1), (2, 0), (2, 0)], f"familierne hos al: {familier(k, 'al')} (søskende skal skrives)")
     krav(tal(k.db, f"SELECT count(*) FROM family_member WHERE person_id={person(k, 'gb')} AND rolle='barn'") == 1, "gb står ikke som barn i al's familie")
     krav(staar_paa(k.db, 990111, 990112) == foer, "importen har skrevet på en person, der fandtes i forvejen")
