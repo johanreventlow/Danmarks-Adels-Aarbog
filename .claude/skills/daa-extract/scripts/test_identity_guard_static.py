@@ -43,6 +43,9 @@ ALLOWLIST = {
     # Trin 7b L1b Task 8 (pr2-afgoerelser B8, R8a-R8e): regelafgoerelser for identitet; writeren er eneste kalder af import_regel.
     ("schema.sql", "red_apply_reimport_identity_rule", "import_regel"): 1,
     ("db-migrations.sql", "red_apply_reimport_identity_rule", "import_regel"): 2,   # 7b L1b-rester: kopi i blokken import-l1b-rester (K2), ingen ny kalder
+    # #883 opgave 7: tillæggets kobling til en kendt person. Kun med et godkendt kort og reglen tillaeg-kendt-person-v1.
+    ("schema.sql", "tillaeg_trin_person", "import_regel"): 1,
+    ("db-migrations.sql", "tillaeg_trin_person", "import_regel"): 1,
     ("db-migrations.sql", "migrate_legacy_narrative_record", "legacy_match"): 1,
     ("db-migrations.sql", "red_reverse_1939_v50_reimport", "reversal"): 3,
     ("db-migrations.sql", "red_reverse_reimport", "reversal"): 1,

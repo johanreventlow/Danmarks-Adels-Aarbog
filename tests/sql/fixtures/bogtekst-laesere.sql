@@ -74,6 +74,14 @@ INSERT INTO laeser VALUES
   ('private.relation_persona_v3_input','kald',0,''),
   ('private.spouse_exception_projection','kald',0,''),
   ('private.supersede_for_text_revision','redaktion',0,''),
+  ('private.tillaeg_daekning','andet',0,'læser arkets autoriserede antal og forslagets bindinger. Fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
+  ('private.tillaeg_fortryd_maal','andet',0,'målet for et tillægs fortrydelse; læser kun id''er og fortolkningernes nøgler, aldrig værdien, og fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
+  ('private.tillaeg_trin_accept','andet',0,'prøver summen og kopierer kun den gældende værdi ind i dens egen afgørelsesstrøm. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
+  ('private.tillaeg_trin_faktum','andet',0,'skriver hele forslagets værdi gennem et autoriseret trin med låsebevis. Den rigtige skriver køres i bogtekst.sql og prøves ved sletning'),
+  ('private.tillaeg_trin_vielse','andet',0,'klipper datoen fra et låst forslag og afviser dækkede ord; gruppen vielse prøver skriveren'),
+  ('private.tillaeg_trin_person','andet',0,'læser alene det godkendte person-id fra payloaden; identiteten gemmer id''er og regel. Nøgle og fejldetaljer prøves i test-tillaeg-kerne.sql'),
+  ('private.tillaeg_trin_godkendelse','andet',0,'prøver arkets lukkede payload og opslagsnøgler. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
+  ('private.tillaeg_kontroller','andet',0,'kontrollen af et tillægs åbne batch; læser kun elementernes navne i autorisationen, aldrig deres indhold, og fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
   ('private.udskyd_partner','andet',0,'indre del af family_marriage; kræver importens egen åbne kørsel og læser kun familiens id i afgørelsen'),
   ('private.validate_clause_observation','genkoersel',0,''),
   ('private.validate_evidence_scope','genkoersel',0,''),
@@ -139,6 +147,7 @@ INSERT INTO laeser VALUES
   ('public.red_apply_reimport_spouse_create','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_apply_reimport_spouse_name','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_apply_reimport_structure_create','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
+  ('public.red_apply_reimport_tillaeg','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_authorize_import_reimport','genkoersel',0,''),
   ('public.red_authorize_reimport','genkoersel',0,''),
   ('public.red_authorize_reimport_case_reversal','andet',0,'tilladelse til narrativsagerne, hvis skriver er slået fra; red_reverse_reimport_cases prøves'),
@@ -163,7 +172,9 @@ INSERT INTO laeser VALUES
   ('public.red_reverse_reimport_publication','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_slet_person_helt','slet',0,''),
   ('public.red_source_persona_detail','kald',0,''),
-  ('public.red_suggest','andet',0,'indsætter et forslag fra en bruger; læser ikke bogens tekst');
+  ('public.red_suggest','andet',0,'indsætter et forslag fra en bruger; læser ikke bogens tekst'),
+  ('public.red_tillaeg_afslut','andet',0,'afslutning af et tillægs udgivelse; kræver udgivelsens eget bevis. Svaret har kun antal, id''er og feltnavne. Prøves i test-tillaeg-kerne.sql'),
+  ('public.red_tillaeg_laas','andet',0,'låser rækkerne for et tillæg og læser kun fortolkningernes id''er og prædikater; fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql');
 
 -- De funktioner, der læser teksten nu. Samme regel som laesere.tsv (kortlaeg.sql); sletningens egne funktioner prøves af de andre grupper.
 CREATE TEMP VIEW laeser_nu AS

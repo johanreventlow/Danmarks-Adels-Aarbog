@@ -17,7 +17,9 @@ CREATE TRIGGER bogtekst_test_l7 AFTER UPDATE ON private.identity_mutation_genera
 CREATE TRIGGER bogtekst_test_daek AFTER INSERT ON private.bogtekst_tilladelse FOR EACH STATEMENT EXECUTE FUNCTION bogtekst_test.pause('DAEK');
 
 -- Redaktørens valg og den sum, hun så. Uden personaer, poster og fund er valget hele personen.
-CREATE TABLE bogtekst_test.valg(navn text PRIMARY KEY,hel_person boolean NOT NULL,person bigint,personaer uuid[] NOT NULL DEFAULT '{}',poster uuid[] NOT NULL DEFAULT '{}',fund jsonb NOT NULL DEFAULT '[]',sha text);
+CREATE TABLE bogtekst_test.valg(navn text PRIMARY KEY,hel_person boolean NOT NULL,person bigint,personaer uuid[] NOT NULL DEFAULT '{}',poster uuid[] NOT NULL DEFAULT '{}',fund jsonb NOT NULL DEFAULT '[]',vis jsonb);
+-- Svaret »lad den stå« på alt det, en forhåndsvisning af en dækning kræver svar på (12u).
+CREATE FUNCTION bogtekst_test.svar(p_vis jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$ SELECT coalesce(jsonb_agg(jsonb_build_object('staar',l->'noegle')),'[]') FROM jsonb_array_elements(p_vis->'skal_besvares') l $$;
 CREATE FUNCTION bogtekst_test.redaktoer() RETURNS void LANGUAGE sql AS $$
   SELECT set_config('request.jwt.claim.sub',bogtekst_test.tekst('redaktoer'),true),set_config('app.change_set_id','',true),set_config('app.change_seq','',true) $$;
 CREATE FUNCTION bogtekst_test.se(p_navn text) RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -32,7 +34,7 @@ DECLARE v bogtekst_test.valg%ROWTYPE;
 BEGIN
   PERFORM bogtekst_test.redaktoer();
   SELECT * INTO STRICT v FROM bogtekst_test.valg WHERE navn=p_navn;
-  RETURN CASE WHEN v.hel_person THEN public.red_slet_person_helt(v.person,v.sha) ELSE public.red_slet_kildetekst(v.person,v.personaer,v.poster,v.fund,v.sha) END;
+  RETURN CASE WHEN v.hel_person THEN public.red_slet_person_helt(v.person,v.vis->>'sha256') ELSE public.red_slet_kildetekst(v.person,v.personaer,v.poster,v.fund||bogtekst_test.svar(v.vis),v.vis->>'sha256') END;
 END $$;
 CREATE FUNCTION bogtekst_test.post(p_kilde text,p_noegle text) RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT id FROM private.source_record WHERE source_id=bogtekst_test.id(p_kilde) AND record_key=p_noegle $$;
 -- Kildepersonen uden profil: A i den fortrudte import.
@@ -131,14 +133,14 @@ BEGIN
   LOOP
     PERFORM bogtekst_test.redaktoer();
     v_vis:=public.red_slet_person_helt_preview(bogtekst_test.id('A'));
-    SELECT coalesce(array_agg(DISTINCT (k->>'persona_id')::uuid),'{}') INTO v_pers FROM jsonb_array_elements(v_vis#>'{bogtekst,kontrol}') k WHERE k->>'grund'='ubundet_person';
+    SELECT coalesce(array_agg(DISTINCT (k->>'persona_id')::uuid),'{}') INTO v_pers FROM jsonb_array_elements(v_vis#>'{bogtekst,kontrol}') k WHERE k->>'grund' IN ('ubundet_person','tidligere_koblet');
     SELECT coalesce(jsonb_agg(f),'[]') INTO v_fund FROM (SELECT jsonb_build_object('tabel',k->'tabel','pk',k->'pk','kolonne',k->'kolonne')||coalesce(p,'{}') AS f FROM jsonb_array_elements(v_vis#>'{bogtekst,kontrol}') k LEFT JOIN LATERAL jsonb_array_elements(k->'steder') p ON k->>'grund' NOT LIKE 'overskrift%'
-      WHERE (k->>'kan_daekkes')::boolean AND k->>'grund'<>'ubundet_person' AND k->'steder' IS DISTINCT FROM '[]' LIMIT 50) x;
+      WHERE (k->>'kan_daekkes')::boolean AND k->>'grund' NOT IN ('ubundet_person','tidligere_koblet') AND k->'steder' IS DISTINCT FROM '[]' LIMIT 50) x;
     EXIT WHEN v_fund='[]' AND v_pers='{}';
     v_runde:=v_runde+1;
     IF v_runde>6 THEN RETURN 'listen bliver ved'; END IF;
     v:=public.red_slet_kildetekst_preview(bogtekst_test.id('A'),v_pers,'{}',v_fund);
-    v:=public.red_slet_kildetekst(bogtekst_test.id('A'),v_pers,'{}',v_fund,v->>'sha256');
+    v:=public.red_slet_kildetekst(bogtekst_test.id('A'),v_pers,'{}',v_fund||bogtekst_test.svar(v),v->>'sha256');
   END LOOP;
   PERFORM public.red_slet_person_helt(bogtekst_test.id('A'),v_vis->>'sha256');
   RETURN (SELECT string_agg(DISTINCT t.tabel,' ') FROM bogtekst_test.med_ord('Zaxaria') t WHERE NOT CASE t.tabel WHEN 'public.change_event' THEN 'public.'||(t.r->>'tabel') ELSE t.tabel END IN ('public.note','public.story','public.suggestion','public.change_set'));
@@ -169,6 +171,18 @@ BEGIN
   DELETE FROM private.source_persona_identity_event WHERE source_persona_id=ANY(v);
   DELETE FROM private.source_persona_identity WHERE source_persona_id=ANY(v);
   DELETE FROM private.interpretation_promotion WHERE interpretation_id IN (SELECT id FROM private.interpretation WHERE source_persona_id=ANY(v));
+  PERFORM set_config('session_replication_role','origin',true);
+END $$;
+-- A er kun koblet i liste 1, men hendes tidligere kobling i liste 2 står i en fortrydelses kopi: den liste er kun et spor.
+CREATE FUNCTION bogtekst_test.spor_i_liste2() RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v uuid:=gen_random_uuid(); v_p uuid;
+BEGIN
+  SELECT i.source_persona_id INTO STRICT v_p FROM private.source_persona_identity i JOIN private.source_persona s ON s.id=i.source_persona_id WHERE i.canonical_person_id=bogtekst_test.id('A') AND s.source_id=bogtekst_test.id('liste2') ORDER BY 1 LIMIT 1;
+  PERFORM bogtekst_test.kun_liste1(),set_config('session_replication_role','replica',true);
+  INSERT INTO private.creation_import_fortrydelse(id,import_id,batch_id,change_set_id,preview_sha256,foer_sha256,efter_sha256,antal) VALUES (v,bogtekst_test.uid('import_fortrudt'),gen_random_uuid(),-1,repeat('a',64),repeat('a',64),repeat('a',64),'{}')
+    ON CONFLICT DO NOTHING;
+  INSERT INTO private.creation_import_fortrydelse_raekke(fortrydelse_id,tabel,pk,person_ids,raekke)
+    SELECT f.id,'private.source_persona_identity',jsonb_build_object('source_persona_id',v_p),ARRAY[bogtekst_test.id('A')],jsonb_build_object('source_persona_id',v_p,'canonical_person_id',bogtekst_test.id('A')) FROM private.creation_import_fortrydelse f ORDER BY (f.id=v) DESC LIMIT 1;
   PERFORM set_config('session_replication_role','origin',true);
 END $$;
 -- En ny import på liste 2 med tekst, der allerede står der fra en fortrudt import (posterne bt-s-a om A og bt-s-f om F). Den anden import

@@ -20,7 +20,7 @@ def node(udg, nr, navn, foedt=None, rolle="post", **kw):
 
 def koer(*udgaver, rettelser=None, prosa=None):
     par = [(ns[0]["udgave"], ns) for ns in udgaver]
-    ident, grunde, mulige = ps.kobl([ns for _, ns in par], rettelser)
+    ident, grunde, mulige = ps.kobl([ns for _, ns in par], rettelser, {"prøve"})
     return ident, ps.sammenlign(par, ident, {"prøve"}, prosa), grunde, mulige
 
 
@@ -267,6 +267,22 @@ def test_to_boern_med_samme_navn_i_samme_udgave_slaas_ikke_sammen():
     ident, *_ = koer([far[0], node("A", 2, "Ole", "1980-01-01", foraelder="A#1")],
                      [far[1], node("B", 2, "Ole", "1980-01-01", foraelder="B#1"), node("B", 3, "Ole", None, foraelder="B#1")])
     assert ident["A#2"] == ident["B#2"] != ident["B#3"]
+
+
+def _soeskende(a, b, kald=(None, None), foedt="1980-01-01"):
+    return koer([node("A", 1, "Anton Emil", "1950-01-02"), node("A", 2, a, None, foraelder="A#1", kaldenavn=kald[0])],
+                [node("B", 1, "Anton Emil", "1950-01-02"), node("B", 2, b, foedt, foraelder="B#1", kaldenavn=kald[1])])
+
+
+@pytest.mark.parametrize("a, b, kald, ens", [
+    ("Carl Frederik Otto", "Hans Frederik Otto", (None, None), False), ("Carl Frederik", "Carl Otto", (None, None), False), ("Carl Otto Prøve", "Carl Frederik", (None, None), False),
+    ("Carl Frederik Otto", "Carl Otto", (None, None), True), ("Carl Prøve", "Carl Otto", (None, None), True), ("Hans Otto", "Otto", (None, "Otto"), True), ("Karl Otto", "Carl Otto Prøve", (None, None), True)])
+def test_en_bror_kobles_ikke_gennem_foraelderen(a, b, kald, ens):
+    """To søskende i hver sin udgave, den ene uden fødselsdag: fælles navneled er ikke nok, når fornavnene strider."""
+    ident, _, grunde, mulige = _soeskende(a, b, kald)
+    assert (ident["A#2"] == ident["B#2"]) is ens
+    assert [m["hvorfor"] for m in mulige] == ([] if ens else ["SAMME_FORAELDER"])
+    assert ("FORAELDER_OG_NAVN" in {g["regel"] for g in grunde}) is ens
 
 
 def test_enkens_mand_uden_navn_kobles_paa_vielsen_og_giver_en_doedsdato():

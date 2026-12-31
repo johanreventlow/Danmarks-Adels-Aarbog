@@ -3,8 +3,8 @@
 #   bash tests/sql/test-tillaeg-kerne.sh <database-præfiks>
 # 1) To baser med samme data, men hver sin sortering (serverens egen og ICU på dansk), skal give samme kontrolsum: et ark laves på en kopi
 #    og efterprøves i prod. 2) Gruppen udsnit i begge og i en tredje base med C: ordgrænserne må ikke afhænge af sorteringen. 3) De øvrige grupper i
-#    test-tillaeg-kerne.sql på den første base.
-# Baserne bevares til inspektion: <præfiks>_libc · <præfiks>_icu · <præfiks>_c.
+#    test-tillaeg-kerne.sql på den første base. Udgivelse bruger en fjerde base, så to forbindelser kan se fixturen.
+# Baserne bevares til inspektion: <præfiks>_libc · <præfiks>_icu · <præfiks>_c · <præfiks>_u · <præfiks>_g · <præfiks>_p · <præfiks>_f · <præfiks>_v · <præfiks>_r.
 set -euo pipefail
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_KERNE_FAIL: $1" >&2; exit 1; }
@@ -17,18 +17,23 @@ lokal_miljoe
 lokal_server postgres
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 q() { psql -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}"; }
-byg() {  # <base> [createdb-argumenter]
+opret() {  # <base> [createdb-argumenter]
   createdb "${@:2}" "$1"
-  q "$1" -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql > "$tmp/$1.log" 2>&1 || { tail -5 "$tmp/$1.log" >&2; fail "$1 kunne ikke bygges"; }
+  q "$1" -f tests/sql/evidence-promotion-bootstrap.sql > "$tmp/$1.log" 2>&1 || { tail -5 "$tmp/$1.log" >&2; fail "$1 kunne ikke oprettes"; }
+}
+byg() {  # <base>
+  q "$1" -f schema.sql -f db-rls.sql > "$tmp/$1.log" 2>&1 || { tail -5 "$tmp/$1.log" >&2; fail "$1 kunne ikke bygges"; }
 }
 sortering() { q "$1" -At -c "SELECT string_agg(x, '' ORDER BY x) FROM unnest(ARRAY['B','a','A','b','å','z']) x"; }
 kontrolsum() {
   q "$1" -At -v gruppe=sum -f tests/sql/test-tillaeg-kerne.sql 2> "$tmp/sum.log" | grep -E '^SUM [0-9a-f]{64}$' || { tail -5 "$tmp/sum.log" >&2; fail "ingen sum fra $1"; }
 }
 a="${name}_libc"; b="${name}_icu"; c="${name}_c"
+# Rollerne er fælles for hele serveren: opret dem én base ad gangen, før baserne bygges samtidig.
+opret "$a"; opret "$c" -T template0 --locale=C; opret "$b" -T template0 --locale-provider=icu --icu-locale=da-DK --locale=C
 byg "$a" & pid=$!
-byg "$c" -T template0 --locale=C & pid_c=$!
-byg "$b" -T template0 --locale-provider=icu --icu-locale=da-DK --locale=C
+byg "$c" & pid_c=$!
+byg "$b"
 wait "$pid" || fail "$a kunne ikke bygges"; wait "$pid_c" || fail "$c kunne ikke bygges"
 
 # Summen først: id'erne er kun ens, mens ingen anden prøve har brugt basernes tællere.
@@ -43,5 +48,31 @@ gruppe_ok() {  # <base> <gruppe>
 }
 for base in "$a" "$b" "$c"; do gruppe_ok "$base" udsnit; done
 echo "OK 2 samme udsnit i tre baser med hver sin sortering"
-for gruppe in status; do gruppe_ok "$a" "$gruppe"; done
+for gruppe in status art binding; do gruppe_ok "$a" "$gruppe"; done
+u="${name}_u"
+opret "$u"; byg "$u"
+gruppe_ok "$u" udgivelse
+g="${name}_g"
+opret "$g"; byg "$g"
+gruppe_ok "$g" godkendelse
+p="${name}_p"
+opret "$p"; byg "$p"
+gruppe_ok "$p" person
+f="${name}_f"
+opret "$f"; byg "$f"
+q "$f" -v gruppe=faktum -f tests/sql/test-tillaeg-kerne.sql > "$tmp/faktum.log" 2>&1 || { tail -12 "$tmp/faktum.log" >&2; fail "gruppen faktum er rød i $f"; }
+grep -E '^OK tillaeg-kerne: faktum \(10\)$' "$tmp/faktum.log" || fail "gruppen faktum nåede ikke til enden"
+grep -E '^VARIGHED faktum: [0-9.]+ s$' "$tmp/faktum.log" || fail "gruppen faktum målte ingen varighed"
+grep -E '^VARIGHED faktum, 200 oplysninger: [0-9.]+ s$' "$tmp/faktum.log" || fail "gruppen faktum målte ikke den lille mængde"
+v="${name}_v"
+opret "$v"; byg "$v"
+gruppe_ok "$v" vielse
+grep -E '^OK tillaeg-kerne: vielse \(10\)$' "$tmp/gruppe.log" || fail "gruppen vielse nåede ikke til enden"
+grep -E '^VARIGHED vielse: [0-9.]+ s$' "$tmp/gruppe.log" || fail "gruppen vielse målte ingen varighed"
+r="${name}_r"
+opret "$r"; byg "$r"
+gruppe_ok "$r" fortryd
+grep -E '^OK tillaeg-kerne: fortryd \(18\)$' "$tmp/gruppe.log" || fail "gruppen fortryd nåede ikke til enden"
+[ "$(grep -cE '^VARIGHED fortryd, (prøvekørsel|endelig): [0-9.]+ s$' "$tmp/gruppe.log")" = 2 ] || fail "gruppen fortryd målte ikke begge kørsler"
+grep -E '^VARIGHED fortryd' "$tmp/gruppe.log"
 echo "OK test-tillaeg-kerne"
