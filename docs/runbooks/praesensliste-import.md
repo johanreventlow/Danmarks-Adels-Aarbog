@@ -51,7 +51,7 @@ det også til `proev`. Prøver i prod holder redaktørerne ude, mens de kører: 
 Alle trin kan køres igen. Alt, der er lavet af en base, ligger i `<mappe>/kopi-<base>/` eller `<mappe>/prod/`, og `log/` dér har den fulde udskrift. Den kan
 rumme navne og må ikke sendes videre. Skærmen viser kun antal, id'er, summer og koder.
 
-`udgiv` stopper, hvis pakken ikke er den, `proev` var grøn med, eller hvis prøven tog over 15 sekunder (udgivelsen har 30). I prod skal en kopi også have en
+`udgiv` stopper, hvis pakken ikke er den, `proev` var grøn med, eller hvis prøven tog over 90 sekunder (serveren stopper udgivelsen efter 180). I prod skal en kopi også have en
 grøn prøve med samme plan og samme antal af hver slags. Id'er og pakkens sum er forskellige i de to baser og sammenlignes ikke, så læs også arket i prod.
 
 **Svarene fra kopien kan ikke kopieres til prod.** Spørgsmål om titler, datoer og vielser har id'er, der er forskellige fra base til base. Svar igen i prods egen

@@ -53,8 +53,8 @@ SKRIVENDE = ("kilde", "opret", "forbered", "udgiv", "fortryd")
 FORBERED = ("kilde", "klausul", "persona", "forslag")
 #: Navnet i pg_stat_activity. Er det i gang fra en tidligere kørsel, er dens udfald ikke afgjort.
 APP = "praesensliste-import"
-#: Udgivelsen har 30 sekunder i prod; tager prøven mere end det halve, er der ingen plads til en langsom dag.
-GRAENSE_SEK = 15.0
+#: Serveren stopper transaktionen efter 180 sekunder (tidsgraense_ms i apply_tillaeg.R). Halvdelen: prods server svinger, og skrivningen må ikke ramme grænsen, når prøven ikke gjorde.
+GRAENSE_SEK = 90.0
 KOPI = REPO / "tools/sikkerhedskopi/sikkerhedskopi.zsh"
 CERTIFIKAT = REPO / "tools/sikkerhedskopi/supabase-ca.crt"
 AUTORISER = REPO / "tools/7b-importstart/autoriser.R"
