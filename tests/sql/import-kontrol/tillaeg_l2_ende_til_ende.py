@@ -40,7 +40,7 @@ SKRIVES = {
     ("L2", "titel", "NY", "B", "Baronesse"), ("L2", "titel", "NY", "B", "Kammerfrue"),
     ("L2", "titel", "NY", "C", "Friherreinde"), ("L2", "floruit", "NY", "C", "1731"),
     ("L2", "dåb", "NY", "D", "12. juli s.å."), ("L2", "begravelse", "NY", "D", "1799"), ("L2", "floruit", "NY", "D", "1760-1765"),
-    ("L2", "tilnavn", "BEKRAEFTER", "D", "den Yngre"), ("L2", "vielse", "NY", "D", "g. 4. maj 1759 i Prøvelund"),
+    ("L2", "tilnavn", "BEKRAEFTER", "D", "den Yngre"), ("L2", "vielse", "NY", "D", "g. 4. maj 1759 i Prøvelund"), ("L3", "ejerskab", "NY", "D", "til Pilegaard"),
 }
 
 
@@ -130,7 +130,9 @@ def plan_og_binding(p: dict) -> "tuple[Path, dict, dict]":
         py("faktatillaeg_binding.py", "--mappe", m, "--godkendt", g, "--leverance", lev)
         bindinger[lev] = laes_json(m / f"binding-{lev}.json")
     maal = {l: bindinger[l]["p_maal"] for l in bindinger}
-    kraev(p["A"] in maal["L2"]["personer"] and p["A"] in maal["L3"]["personer"], "L2 og L3 skal dele en person, ellers prøver fornyelsen intet")
+    # A får nye fakta af L2; D får desuden en bekræftende påstand på et faktum, der fandtes, og en vielse. Begge skal være i L3's mål, så fornyelsen
+    # skal kunne se bort fra hver slags række, L2 selv har skrevet.
+    kraev(all(p[n] in maal[l]["personer"] for n in "AD" for l in maal), "L2 og L3 skal dele A og D, ellers prøver fornyelsen for lidt")
     return g, bindinger["L2"], bindinger["L3"]
 
 

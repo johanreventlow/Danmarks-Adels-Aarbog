@@ -4,7 +4,7 @@
 --   A  tl-fm-a     to nye titler uden en i forvejen, tilnavn, dekoration og et gods (L3)
 --   B  tl-hustru   født og død med fuld dato; dåb »25. s.m.«, begravelse »s.å.« med sted; en titel i forvejen, en ny adelig og en ny anden
 --   C  tl-c1       ingen livsdatoer; en adelig titel i forvejen og en ny adelig; leveår
---   D  tl-c2       født og død; dåb »12. juli s.å.«, begravelse uden sted, leveår, et tilnavn, bogen bekræfter, og en vielse
+--   D  tl-c2       født og død; dåb »12. juli s.å.«, begravelse uden sted, leveår, et tilnavn, bogen bekræfter, en vielse og et gods (L3)
 --   F  tl-fk       D's ægtefælle (født). Tillægget må kun skrive om personer, grundlagets import selv har oprettet, så hun er en af dem.
 CREATE TABLE public.l2e(navn text PRIMARY KEY, id bigint NOT NULL);
 REVOKE ALL ON public.l2e FROM PUBLIC,anon,authenticated;
@@ -45,7 +45,7 @@ SELECT pg_temp.tf_forslag(n,nr,praedikat,to_jsonb(tekst)) FROM (VALUES
   ('b-titel-adel',98102,'person.title','Baronesse'),('b-titel-anden',98102,'person.title','Kammerfrue'),
   ('c-titel',98103,'person.title','Friherreinde'),('c-leveaar',98103,'person.floruit','1731'),
   ('d-daab',98104,'person.baptism','12. juli s.å.'),('d-begravelse',98104,'person.burial','1799'),('d-leveaar',98104,'person.floruit','1760-1765'),
-  ('d-tilnavn',98104,'person.byname','den Yngre')) x(n,nr,praedikat,tekst) \g /dev/null
+  ('d-tilnavn',98104,'person.byname','den Yngre'),('d-gods',98104,'person.estate','til Pilegaard')) x(n,nr,praedikat,tekst) \g /dev/null
 SELECT pg_temp.tf_forslag('d-vielse',98104,'event.marriage','{"raw":"g. 4. maj 1759 i Prøvelund"}') \g /dev/null
 -- Grundlagets eget skriveark, så udtrækket ser forslagene som importens (som program_grundlag=ingen).
 INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
