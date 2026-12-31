@@ -210,6 +210,16 @@ def kopien() -> dict:
     return start
 
 
+# Alt, der er anderledes end før listen, når den er fortrudt. Fortryd sletter ikke det, `forbered` skrev: kernens valg, ikke scriptets.
+BLIVER = {"public.source", "public.change_set", "private.bogtekst_sletbar", "private.reimport_writer_profile"} | {f"private.{t}" for t in (
+    # listens tekst, personaer og forslag
+    "clause_disposition", "extraction_run", "interpretation", "interpretation_observation", "source_mention", "source_observation", "source_persona", "source_persona_mention",
+    "source_record", "source_record_anchor_event", "source_record_occurrence", "source_rendition",
+    # importens bogføring
+    "creation_import", "creation_import_batch", "creation_import_disposition", "creation_import_fortrydelse", "creation_import_fortrydelse_raekke", "creation_import_godkendelse",
+    "creation_import_write", "reimport_batch", "reimport_event")}
+
+
 def udgivelse(mappe: Path) -> None:
     foer, laest, antal = aftryk(), ee.laes_alle(), ee.antal()
     uroert("udgiv uden flag", lambda: kald("udgiv", siger="Rullet tilbage"))
@@ -304,8 +314,9 @@ def main() -> int:
     fil(f"kopi-{KOPI}/tilstand.json").unlink()
     start = kopien()
     udgivelse(fil(f"kopi-{KOPI}"))
-    rest = {t for t in forskel(start, aftryk()) if t.startswith("public.")}
-    kraev("public.source" in rest and rest <= {"public.change_event", "public.change_set", "public.source"}, f"efter det hele er {rest} anderledes end før listen")
+    rest = set(forskel(start, aftryk()))
+    kraev(rest == BLIVER, f"efter fortryd er andet end ventet anderledes end før listen: for meget {sorted(rest - BLIVER)}, for lidt {sorted(BLIVER - rest)}")
+    print(f"  efter fortryd er {len(rest)} tabeller stadig anderledes end før listen (kilde, mærke, profiler, listens private tekst og forslag, bogføring)")
     # Samme navn, en anden base: mappen hører ikke til den.
     subprocess.run(["dropdb", KOPI], env=E, check=True)
     subprocess.run(["createdb", "-T", f"{PRAEFIKS}_grund", KOPI], env=E, check=True)

@@ -41,7 +41,7 @@ python3 tools/praesensliste-import/liste.py <trin> --mappe <mappe> --prod
 | `proev` | Hele udgivelsen, rullet tilbage. Tid og antal | |
 | `udgiv` | Prøven igen, og så skrivningen | ja |
 | `efter` | Rækkerne mod arkets tal, og hvem læserne ser. Kør derefter `tools/vielse-tekst-ddl/koer-blok.zsh --optael` | |
-| `fortryd` | Hele tillægget tilbage | ja |
+| `fortryd` | Alt, læserne kan se af tillægget, tilbage. **Listens tekst og forslag bliver** (se nederst) | ja |
 | `status` | Hvad basen selv siger. Skriver aldrig | |
 
 Uden `--skriv` er de skrivende trin en prøve, der rulles tilbage. I prod skal en skrivning også have `--jeg-mener-det` og en
@@ -71,5 +71,9 @@ grøn prøve med samme plan og samme antal af hver slags. Id'er og pakkens sum e
 
 **Planen er ændret**, efter at `opret` er skrevet: importen kan kun bruges med sin egen plan. På en kopi: lav en ny kopi, og begynd forfra. I prod: stop, og spørg.
 Bogens poster er da måske allerede skrevet, og de kan ikke læses ind én gang til fra samme kilde (`RECORD_HELPOST_AMBIGUOUS`).
+
+**`fortryd` sletter ikke listens tekst.** Det, `forbered` skrev (posternes ordlyd, personaer og forslag om nulevende), bliver i de private tabeller sammen med
+kilden, mærket, profilerne og bogføringen. Ingen læser kan se det, men det er i basen og i sikkerhedskopierne. Skal teksten om én person væk, sker det med
+[sletning af bogens tekst](bogtekst-sletning-prod.md).
 
 **En liste, der er fortrudt, kan ikke udgives igen med dette script** uden videre; se [tillægskernen](2026-12-26-tillaegskerne-ddl.md), afsnit 7, om `red_genaabn_import`. Den vej er ikke prøvet her.

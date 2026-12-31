@@ -263,9 +263,10 @@ class Liste:
         sti = self.log(navn, r.stdout, r.stderr)
         if r.returncode in ok:
             return r
-        if skriver and tabt(r.returncode, r.stderr):
-            raise self.ukendt(navn, sti)
         fundet = koder(r.stderr) or koder(r.stdout)
+        # Exit 3 er psql's egen: databasen svarede med en fejl, og transaktionen er rullet tilbage. Ellers ved vi kun noget, hvis der er en kendt kode.
+        if skriver and (tabt(r.returncode, r.stderr) or not fundet and r.returncode != 3):
+            raise self.ukendt(navn, sti)
         raise Stop(fundet[0] if fundet else "LISTE_DELTRIN", f"{navn} stoppede: {forklar(fundet[0]) if fundet else 'uden en kendt kode'} (udskrift {sti})")
 
     def ukendt(self, navn: str, sti: "Path | None") -> Stop:
@@ -651,7 +652,7 @@ class Liste:
             krav(svar["sekunder"] <= GRAENSE_SEK, "LISTE_FOR_LANGSOM", f"prøven tog {svar['sekunder']} s, og grænsen er {GRAENSE_SEK:.0f} s; vent, til serveren er hurtigere")
             self.udstedt_og_skrevet("fortryd", self.pakke(ark, fortryd=True), svar["fortryd_preview_sha256"], lambda: None)
             krav(self.nu["import"]["status"] == "fortrudt", "LISTE_DELTRIN", "basen siger ikke, at tillægget er fortrudt; kør status")
-        self.slut("fortryd", "tillæggets oplysninger er væk igen; kilden, mærket og profilerne bliver stående" if self.skriver else "tillægget kan fortrydes")
+        self.slut("fortryd", "tillæggets oplysninger er væk fra det, læserne kan se. Kilden, mærket og profilerne bliver, og det gør listens tekst og forslag også, som private rækker" if self.skriver else "tillægget kan fortrydes")
 
     def status(self) -> None:
         k, imp = self.nu["kilde"], self.nu["import"]

@@ -162,6 +162,14 @@ def test_et_draebt_program_under_en_skrivning_er_ukendt(tmp_path):
     assert not e.value.ukendt
 
 
+@pytest.mark.parametrize("exit_kode,tekst,ukendt", [(1, "noget helt nyt", True), (1, "STOP TILLAEG_STATUS", False), (3, "ERROR: noget helt nyt", False)])
+def test_et_stop_uden_kendt_kode_under_en_skrivning_er_ukendt(tmp_path, exit_kode, tekst, ukendt):
+    x = bar_liste(tmp_path)
+    with pytest.raises(li.Stop) as e:
+        x.koer("skrivning", [sys.executable, "-c", f"import sys; print({tekst!r}, file=sys.stderr); sys.exit({exit_kode})"], skriver=True)
+    assert e.value.ukendt is ukendt
+
+
 def test_tastaturet_under_en_skrivning_er_ukendt(tmp_path, monkeypatch):
     x = bar_liste(tmp_path)
 
