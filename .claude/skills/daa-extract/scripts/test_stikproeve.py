@@ -63,6 +63,23 @@ def test_en_der_kan_leve_maa_ikke_staa_som_doed():
     assert ("ALVORLIG", "levende") in [(x[0], x[1]) for x in s.sammenlign({**FACIT, "kan_vaere_nulevende": True}, DB, [1])]
 
 
+def test_kun_forbindelser_ser_bort_fra_datoer_og_levende():
+    uden = {**FACIT, "foedt": None, "doed": None, "kan_vaere_nulevende": None}
+    assert s.sammenlign(uden, DB, [1], True) == []
+    assert [x[1] for x in s.sammenlign(uden, {**DB, "foraeldre": []}, [1], True)] == ["forælder"]
+
+
+def test_uden_foraelder_i_bogen():
+    facit = {**FACIT, "foraelder": None, "anden_foraelder": None}
+    assert [x[:2] for x in s.sammenlign(facit, DB, [])] == [("ALVORLIG", "forælder")]
+    assert s.sammenlign(facit, {**DB, "foraeldre": []}, []) == []
+
+
+def test_foraelder_som_adresse_eller_i_dele():
+    assert s.foraelder_adresse("B.6.I.4/2") == "B.6.I.4/2"
+    assert s.foraelder_adresse({"linje": "IV", "led": 1, "flok": "-", "nr": "-"}) == "IV.1.-.U"
+
+
 def test_facit_i_det_offentlige_repo_afvises(capsys):
     assert s.main(["kopi", str(REPO / "docs"), "--bog", "x"]) == 1
     assert "STIKPROEVE_MAPPE" in capsys.readouterr().err
