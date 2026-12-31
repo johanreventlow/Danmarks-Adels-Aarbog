@@ -414,6 +414,8 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: proposal_projection
         ports: ["5432:5432"]
+        # Serverens unix-socket ud til runneren: kædens kopiprogrammer (faktatillaeg*.py, --lokal-kopi) forbinder kun over en socket.
+        volumes: ["/tmp/pg-sock:/var/run/postgresql"]
         options: >-
           --health-cmd "pg_isready -U postgres -d proposal_projection"
           --health-interval 5s --health-timeout 5s --health-retries 10
@@ -470,6 +472,15 @@ jobs:
           done
           kode=0; for p in "${pids[@]}"; do wait "$p" || kode=1; done
           tail -n +1 tillaeg-*.log; exit "$kode"
+      # 7b L2 opgave 5: øvrige oplysninger ende til ende med de rigtige programmer (udtræk til udgivelse), læst som gæst med @daa/core's egne funktioner
+      # (node læser TypeScript direkte; intet installeres). Baser ci_tillaeg_l2_*. Over socket, se servicens volumes.
+      - name: Importkæden · øvrige oplysninger ende til ende
+        if: ${{ !cancelled() }}
+        # I CI ligger socketen i /tmp/pg-sock. Lokalt (tools/ci-lokalt) findes den mappe ikke, og klyngen kender selv sin socket-mappe.
+        run: |
+          s=/tmp/pg-sock
+          [ -S "$s/.s.PGSQL.$PGPORT" ] || s=$(psql -X -At -d postgres -c "SELECT split_part(current_setting('unix_socket_directories'),',',1)")
+          PGHOST="$s" bash tests/sql/test-tillaeg-l2-ende-til-ende.sh ci_tillaeg_l2
       # Scriptet skriver hvert trins fulde output til ci-out/<rækkefølge>/; kun
       # syntetiske fixtures, ingen dumps. Uploades kun ved fejl (lager er også budget).
       - name: Upload logs ved fejl
