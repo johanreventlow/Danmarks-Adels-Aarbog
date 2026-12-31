@@ -16,10 +16,12 @@ Hver liste har sin egen private mappe (`chmod 700`, uden for git eller ignoreret
 
 ```json
 {"noegle": "opdigtet-1901", "kilde": {"titel": "Opdigtet præsensliste", "udgave": "1901", "aar": 1901},
- "maerke": "Præsensliste over nulevende, DAA 1901", "citat": "DAA 1901, s. {page_from}", "stamtavle": {"id": 1, "udgave": "2018-20"}}
+ "maerke": "Præsensliste over nulevende, DAA 1901", "citat": "DAA 1901, s. {page_from}", "stamtavle": {"id": 1, "udgave": "2018-20"},
+ "plan_udgave": "daa:1901"}
 ```
 
 `noegle` er kildens og importens navn i basen og kan ikke skiftes bagefter. `stamtavle` er den kilde, listens poster er genkendt på.
+`plan_udgave` er feltet `udgave` i `plan.json`, skrevet af i hånden: passer de ikke sammen, hører filerne til hver sin liste, og alt stopper, før noget skrives.
 
 **I prod kræver to ting projektejerens særskilte ja for hver liste:** `kilde` (mærket kan aldrig fjernes, og efter det første kan sletteblokken ikke rulles
 tilbage, se [sletning af bogens tekst](bogtekst-sletning-prod.md)) og `udgiv`.
@@ -52,7 +54,7 @@ Alle trin kan køres igen. Alt, der er lavet af en base, ligger i `<mappe>/kopi-
 rumme navne og må ikke sendes videre. Skærmen viser kun antal, id'er, summer og koder.
 
 `udgiv` stopper, hvis pakken ikke er den, `proev` var grøn med, eller hvis prøven tog over 90 sekunder (serveren stopper udgivelsen efter 180). I prod skal en kopi også have en
-grøn prøve med samme plan og samme antal af hver slags. Id'er og pakkens sum er forskellige i de to baser og sammenlignes ikke, så læs også arket i prod.
+grøn prøve med samme plan, samme `liste.json` (byte for byte) og samme antal af hver slags. Id'er og pakkens sum er forskellige i de to baser og sammenlignes ikke, så læs også arket i prod.
 
 **Svarene fra kopien kan ikke kopieres til prod.** Spørgsmål om titler, datoer og vielser har id'er, der er forskellige fra base til base. Svar igen i prods egen
 `kernesvar.json` med kopiens `afgoerelser.txt` ved siden af.
@@ -67,6 +69,8 @@ grøn prøve med samme plan og samme antal af hver slags. Id'er og pakkens sum e
 | `LISTE_PAKKE_AENDRET` | Svar, ark eller base er ændret siden prøven. Den nye pakke er nu prøvet; se tallene, og kør `udgiv` igen |
 | `LISTE_FOR_LANGSOM` | Vent, til serveren er hurtigere, og kør `proev` igen |
 | `LISTE_FORKERT_BASE` | Basen med det navn er en anden end sidst (fx en ny kopi). Omdøb undermappen, og begynd forfra mod den nye |
+| `LISTE_PLAN_UDGAVE` | `liste.json` og `plan.json` hører til hver sin liste. Ret den forkerte |
+| `LISTE_JSON_AENDRET` | `liste.json` er rettet efter `opret`. Læg den gamle tilbage; på en kopi kan du også begynde forfra |
 | `LISTE_REDAKTOER` | Basen skal have præcis én redaktør |
 
 **Planen er ændret**, efter at `opret` er skrevet: importen kan kun bruges med sin egen plan. På en kopi: lav en ny kopi, og begynd forfra. I prod: stop, og spørg.

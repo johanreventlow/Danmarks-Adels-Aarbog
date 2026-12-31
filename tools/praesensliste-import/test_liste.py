@@ -124,15 +124,31 @@ def test_kopiproeven(tmp_path, capsys):
     m.mkdir()
 
     def gem(**p):
-        (m / "tilstand.json").write_text(json.dumps({"trin": {"proev": {"tilstand": "faerdig", "plan_sha256": "p", "maalestok": stok} | p}}))
+        (m / "tilstand.json").write_text(json.dumps({"trin": {"proev": {"tilstand": "faerdig", "plan_sha256": "p", "liste_sha256": "l", "maalestok": stok} | p}}))
     gem()
-    assert li.tjek_kopiproeve(tmp_path, "p", stok) == "kopi-a"
-    for ret in ({"tilstand": "begyndt"}, {"plan_sha256": "q"}, {"maalestok": stok | {"personer": 4}}):
+    assert li.tjek_kopiproeve(tmp_path, "p", "l", stok) == "kopi-a"
+    for ret in ({"tilstand": "begyndt"}, {"plan_sha256": "q"}, {"liste_sha256": "m"}, {"liste_sha256": None}, {"maalestok": stok | {"personer": 4}}):
         gem(**ret)
         with pytest.raises(li.Stop) as e:
-            li.tjek_kopiproeve(tmp_path, "p", stok)
+            li.tjek_kopiproeve(tmp_path, "p", "l", stok)
         assert e.value.kode == "LISTE_IKKE_PROEVET_PAA_KOPI"
-    assert "AFVIGER personer: kopi-a 4, prod 3" in capsys.readouterr().out
+    ud = capsys.readouterr().out
+    assert "AFVIGER personer: kopi-a 4, prod 3" in ud and "AFVIGER liste.json: kopi-a" in ud
+
+
+@pytest.mark.parametrize("ret,kode", [({}, None), ({"plan_udgave": "daa:anden"}, "LISTE_PLAN_UDGAVE"), ({"plan_udgave": ""}, "LISTE_PLAN_UDGAVE"), ({"plan_udgave": None}, "LISTE_JSON")])
+def test_liste_og_plan_hoerer_sammen(tmp_path, monkeypatch, ret, kode):
+    monkeypatch.setattr(li.pf, "privat_mappe", lambda _: None)
+    monkeypatch.setattr(li.pf, "laes_plan", lambda p: p)
+    liste = {"noegle": "proeve-1901", "kilde": {"titel": "Prøve", "udgave": "1901", "aar": 1901}, "maerke": "Prøve", "citat": "Prøve, s. {page_from}", "stamtavle": {"id": 1, "udgave": "x"}, "plan_udgave": "daa:1901"}
+    for navn, d in (("liste.json", liste | ret), ("plan.json", {"udgave": "daa:1901"}), ("importklar.json", {})):
+        (tmp_path / navn).write_text(json.dumps(d))
+    if kode is None:
+        assert li.Liste(tmp_path, "x", False, False).liste_sha == li.sha(tmp_path / "liste.json")
+        return
+    with pytest.raises(li.Stop) as e:
+        li.Liste(tmp_path, "x", True, False)
+    assert e.value.kode == kode and not (tmp_path / "kopi-x").exists()
 
 
 def bar_liste(tmp_path: Path) -> li.Liste:

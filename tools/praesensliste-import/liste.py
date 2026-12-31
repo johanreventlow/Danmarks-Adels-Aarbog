@@ -17,7 +17,8 @@ Uden for rækkefølgen: status (læser kun) viser, hvad basen selv siger. Brug d
 
 Uden --skriv er alt en prøve, der rulles tilbage. Mod prod kræver en skrivning også --jeg-mener-det og en frisk sikkerhedskopi.
 Mappen rummer plan.json, importklar.json og liste.json:
-  {"noegle": "…", "kilde": {"titel": "…", "udgave": "…", "aar": 1901}, "maerke": "…", "citat": "…, s. {page_from}", "stamtavle": {"id": 1, "udgave": "…"}}
+  {"noegle": "…", "kilde": {"titel": "…", "udgave": "…", "aar": 1901}, "maerke": "…", "citat": "…, s. {page_from}", "stamtavle": {"id": 1, "udgave": "…"},
+   "plan_udgave": "<udgave i plan.json>"}
 Alt, der er lavet af en base, ligger i mappens undermappe for den base; dens tilstand.json siger, hvad der er gjort. Basen selv er altid den, der afgør det.
 
 Udskriften bærer kun antal, id'er, summer og koder. Alt andet står i private filer (0600) i undermappens log.
@@ -61,7 +62,7 @@ AUTORISER = REPO / "tools/7b-importstart/autoriser.R"
 #: De eneste variabler, en underproces får med fra operatørens miljø. Forbindelsen sættes altid her.
 MILJOE = ("PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "R_LIBS_USER", "R_LIBS")
 AABNE = ("forberedt", "delvist skrevet")
-FORM = {"noegle": str, "maerke": str, "citat": str, "kilde": dict, "stamtavle": dict}
+FORM = {"noegle": str, "maerke": str, "citat": str, "plan_udgave": str, "kilde": dict, "stamtavle": dict}
 KODE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 #: psql's og libpq's ord for en forbindelse, der røg, eller som serveren selv lukkede.
 TABT = re.compile(r"FATAL|connection to server|server closed the connection|could not (receive|send) data|SSL SYSCALL|SSL connection|Lost connection|connection not open|terminating connection", re.I)
@@ -70,6 +71,7 @@ FORKLARING = {
     "LISTE_LAAS": "en anden kørsel er i gang i samme mappe",
     "LISTE_KILDE_UDEN_NOEGLE": "basen har allerede en præsensliste med samme udgave, men uden listens nøgle; se på den, før der laves en kilde til",
     "LISTE_KILDE_ANDET_INDHOLD": "kilden med listens nøgle har en anden titel, udgave eller et andet år end liste.json",
+    "LISTE_PLAN_UDGAVE": "plan_udgave i liste.json er ikke udgaven i plan.json; en af filerne hører til en anden liste",
     "LISTE_PROFIL_DRIFT": "basen har en profil med samme navn og et andet indhold",
     "IMPORT_NOEGLE_KONFLIKT": "importen findes med samme nøgle, men en anden kilde eller andre profiler",
     "EKSPORTEN_ER_EN_ANDEN": "importklar.json er ikke den eksport, planen er lavet af",
@@ -161,18 +163,21 @@ def forventet_i_public(ark: dict) -> dict:
     return {k: v for k, v in {"public.fact": nye, "public.conclusion": nye, "public.assertion": alle, "public.citation": alle}.items() if v}
 
 
-def tjek_kopiproeve(mappe: Path, plan: str, stok: dict) -> str:
-    """Navnet på en kopi, hvor den samme plan er prøvet grønt med de samme antal. Ellers stop."""
+def tjek_kopiproeve(mappe: Path, plan: str, liste: str, stok: dict) -> str:
+    """Navnet på en kopi, hvor den samme plan og liste.json er prøvet grønt med de samme antal. Ellers stop."""
     fundet, afviger = [], []
     for f in sorted(mappe.glob("kopi-*/tilstand.json")):
         p = laes(f).get("trin", {}).get("proev") or {}
         if p.get("tilstand") == "faerdig" and p.get("plan_sha256") == plan:
+            if p.get("liste_sha256") != liste:
+                print(f"AFVIGER liste.json: {f.parent.name} er prøvet med en anden udgave af filen")
+                continue
             (fundet if p["maalestok"] == stok else afviger).append((f.parent.name, p["maalestok"]))
     for navn, andet in [] if fundet else afviger:
         for k in sorted({*andet, *stok}):
             if andet.get(k, 0) != stok.get(k, 0):
                 print(f"AFVIGER {k}: {navn} {andet.get(k, 0)}, prod {stok.get(k, 0)}")
-    krav(fundet, "LISTE_IKKE_PROEVET_PAA_KOPI", "den samme plan er ikke prøvet grønt på en kopi med de samme antal; kør proev --kopi først")
+    krav(fundet, "LISTE_IKKE_PROEVET_PAA_KOPI", "den samme plan og liste.json er ikke prøvet grønt på en kopi med de samme antal; kør proev --kopi først")
     return fundet[-1][0]
 
 
@@ -224,6 +229,9 @@ class Liste:
         except (ValueError, KeyError, TypeError):
             ok = False
         krav(ok, "LISTE_JSON", "liste.json har ikke de rigtige felter; se øverst i liste.py")
+        # Kildens titel og mærke kan ikke tages tilbage, så en fil fra en anden liste skal stoppe, før noget skrives.
+        krav(self.k["plan_udgave"] == self.plan["udgave"], "LISTE_PLAN_UDGAVE")
+        self.liste_sha = sha(mappe / "liste.json")
         self.rod = mappe / ("prod" if self.prod else f"kopi-{kopi}")
         krav(self.prod or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", kopi), lk.KODE, "--kopi skal være navnet på en lokal base")
         for m in (self.rod, self.rod / "log"):
@@ -339,6 +347,7 @@ class Liste:
         """Bogens tekst og forslag i basen er planens. En anden plan kan ikke bruges til det, der allerede står der."""
         gemt = self.tilstand.get("plan_sha256")
         krav(gemt in (None, self.plan["plan_sha256"]), "LISTE_PLAN_AENDRET", "plan.json er en anden end den, importen er lavet med; læg den gamle tilbage, eller følg vejledningens afsnit »Planen er ændret«")
+        krav(self.tilstand.get("liste_sha256") in (None, self.liste_sha), "LISTE_JSON_AENDRET", "liste.json er ændret, siden importen blev oprettet; læg den gamle tilbage")
 
     def aaben(self, trin: str) -> bool:
         """Kan der stadig skrives på arket? Er tillægget udgivet, er der intet at gøre i trinnet; er det skjult eller fortrudt, kan trinnet ikke bruges."""
@@ -382,7 +391,7 @@ class Liste:
         krav((self.nu["kilde"] or {}).get("maerket"), "LISTE_RAEKKEFOELGE", "kilden findes ikke, eller den er ikke mærket; kør kilde --skriv først")
         self.kraev_plan()
         if self.skriver:
-            self.noter(plan_sha256=self.plan["plan_sha256"])
+            self.noter(plan_sha256=self.plan["plan_sha256"], liste_sha256=self.liste_sha)
         self.begynd("opret")
         svar = json.loads(self.psql("opret", HER / "opret.sql", skriver=self.skriver, noegle=self.k["noegle"], kilde=self.nu["kilde"]["id"], aktoer=self.nu["redaktoerer"][0],
                                     profiler=json.dumps(laes(self.profiler())["profiler"]), skriv=int(self.skriver)))
@@ -563,7 +572,8 @@ class Liste:
         svar = self.svar(self.tillaeg("proev", pakke))
         krav(svar.get("status") == "prøvet", "LISTE_DELTRIN", "prøven svarede ikke »prøvet«")
         stok = maalestok(ark, laes(self.fil("forslag-pakke.json")))
-        note = {"tilstand": "faerdig", "pakke_sha256": sha(pakke), "ark_sha256": sha(self.fil("ark.json")), "plan_sha256": self.plan["plan_sha256"], "sekunder": float(svar["sekunder"]), "maalestok": stok}
+        note = {"tilstand": "faerdig", "pakke_sha256": sha(pakke), "ark_sha256": sha(self.fil("ark.json")), "plan_sha256": self.plan["plan_sha256"], "liste_sha256": self.liste_sha,
+                "sekunder": float(svar["sekunder"]), "maalestok": stok}
         self.noter("proev", note)
         for k, v in stok.items():
             print(f"ANTAL {k} {v}")
@@ -587,8 +597,8 @@ class Liste:
         krav(note["pakke_sha256"] == foer["pakke_sha256"], "LISTE_PAKKE_AENDRET", "pakken er ikke den, der var grøn i proev: svar, ark eller base er ændret siden. Den nye er nu prøvet; se tallene, og kør udgiv igen")
         krav(note["sekunder"] <= GRAENSE_SEK, "LISTE_FOR_LANGSOM", f"prøven tog {note['sekunder']} s, og grænsen er {GRAENSE_SEK:.0f} s; vent, til serveren er hurtigere, eller del listen")
         if self.prod:
-            navn = tjek_kopiproeve(self.mappe, note["plan_sha256"], note["maalestok"])
-            print(f"OK kopiprøve: {navn} er grøn med samme plan og samme antal af hver slags. Person-, familie- og faktum-id'er, arkets sum og pakkens sum hører til hver sin base og er ikke sammenlignet")
+            navn = tjek_kopiproeve(self.mappe, note["plan_sha256"], note["liste_sha256"], note["maalestok"])
+            print(f"OK kopiprøve: {navn} er grøn med samme plan, samme liste.json og samme antal af hver slags. Person-, familie- og faktum-id'er, arkets sum og pakkens sum hører til hver sin base og er ikke sammenlignet")
         if not self.skriver:
             print(f"OK udgiv, prøve: alt er klar. Rullet tilbage; kør igen med --skriv{' --jeg-mener-det' if self.prod else ''} for at udgive")
             return

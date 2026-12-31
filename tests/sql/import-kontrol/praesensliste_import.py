@@ -28,7 +28,7 @@ KOPI, PROD = f"{PRAEFIKS}_p", f"{PRAEFIKS}_prod"
 #: En dato eller et årstal må heller ikke stå i en udskrift; id'er, summer og filnavne er taget ud først.
 DATO = re.compile(r"\b(1[89]|20)\d\d\b|\d{1,2}\. ?(jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)", re.I)
 OPSAET = {"noegle": ee.LISTE, "kilde": {"titel": "Opdigtet præsensliste", "udgave": "1901", "aar": 1901}, "maerke": "Opdigtet præsensliste til en prøve", "citat": "DAA prøve, s. {page_from}",
-          "stamtavle": {"id": STAMTAVLE, "udgave": None}}
+          "stamtavle": {"id": STAMTAVLE, "udgave": None}, "plan_udgave": "daa:test"}
 
 
 def tjek_udskrift(ud: str) -> str:
@@ -131,10 +131,18 @@ def proev_plan() -> None:
     kald("proev", kode=1, siger="FORSLAGSPLAN_AENDRET")
     anden = {k: v for k, v in plan.items() if k != "plan_sha256"} | {"udgave": "daa:anden"}
     sti.write_text(json.dumps(anden | {"plan_sha256": li.pf.kontrolsum(anden)}))
+    uroert("en anden listes plan", lambda: kald("opret", "--skriv", kode=1, siger="LISTE_PLAN_UDGAVE"))
+    anden = {k: v for k, v in plan.items() if k != "plan_sha256"} | {"proeve": 1}
+    sti.write_text(json.dumps(anden | {"plan_sha256": li.pf.kontrolsum(anden)}))
     for trin in ("opret", "ark", "synlighed", "proev"):
         uroert(f"{trin} med en anden plan", lambda: kald(trin, kode=1, siger="LISTE_PLAN_AENDRET"))
     uroert("udgiv med en anden plan", lambda: kald("udgiv", "--skriv", kode=1, siger="LISTE_PLAN_AENDRET"))
     sti.write_bytes(gemt)
+    liste = fil("liste.json").read_bytes()
+    fil("liste.json").write_text(json.dumps(OPSAET | {"citat": "Et andet citat, s. {page_from}"}))
+    for trin in ("opret", "ark", "proev"):
+        uroert(f"{trin} med en ændret liste.json", lambda: kald(trin, kode=1, siger="LISTE_JSON_AENDRET"))
+    fil("liste.json").write_bytes(liste)
     print("  ændret plan: afvist i alle trin")
 
 
@@ -283,7 +291,8 @@ def proev_prod() -> None:
     kraev("statistikken i prod er ikke opdateret" in som_prod("proev", siger="OK proev"), "ANALYZE i prod uden flaget")
     kopi = fil(f"kopi-{KOPI}/tilstand.json")
     gemt = json.loads(kopi.read_text())
-    for hvad, ret in (("ingen prøve", {}), ("en anden plan", {"proev": gemt["trin"]["proev"] | {"plan_sha256": "0" * 64}}), ("et andet antal", {"proev": gemt["trin"]["proev"] | {"maalestok": {"personer": 1}}})):
+    for hvad, ret in (("ingen prøve", {}), ("en anden plan", {"proev": gemt["trin"]["proev"] | {"plan_sha256": "0" * 64}}), ("en anden liste.json", {"proev": gemt["trin"]["proev"] | {"liste_sha256": "0" * 64}}),
+                      ("et andet antal", {"proev": gemt["trin"]["proev"] | {"maalestok": {"personer": 1}}})):
         kopi.write_text(json.dumps(gemt | {"trin": ret}))
         uroert(hvad, lambda: som_prod("udgiv", *ja, kode=1, siger="LISTE_IKKE_PROEVET_PAA_KOPI"))
     kopi.write_text(json.dumps(gemt))
