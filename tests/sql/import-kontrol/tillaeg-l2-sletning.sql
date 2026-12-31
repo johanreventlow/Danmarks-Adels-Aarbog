@@ -70,7 +70,7 @@ SELECT pg_temp.tl2_slet_a('udgivet') \g /dev/null
 -- Redaktøren har skrevet bogens ord af i sin egen påstand og rettet den; ændringsloggen har dem også.
 SELECT pg_temp.tl2_slet_a('med redaktørens arbejde',format('SELECT public.red_edit_oplysning(%s,%L)',
   svar->>'assertion_id','døbt 3. maj 1601 i Kvisteby')) FROM tl2_kvittering WHERE navn='a-daab' \g /dev/null
--- Er der et barn, består familien, og en offentlig persons sletning tager ikke familiens indhold. Vielsens dato er også ægtefællens og bliver; bogens ord dækkes.
+-- Er der et barn, består familien, og en offentlig persons sletning tager ikke familiens indhold (decisions 2026-11-20, P1+P2). Vielsens dato er også ægtefællens og bliver; bogens ord dækkes.
 SELECT pg_temp.tl2_slet_a('familien består','INSERT INTO public.family_member(family_id,person_id,rolle,konfidens) VALUES (-96111,-96107,''barn'',''sikker'')',
   '{"assertion":{"a-vielse dato":1}}','1625–1640') \g /dev/null
 ROLLBACK;
@@ -137,6 +137,12 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub',coalesce(v_uid,''),true);
   RETURN v;
 END $$;
+-- Kernens regnskab: hvert forslag er enten skrevet med gældende binding eller lagt fra med en grund.
+CREATE FUNCTION pg_temp.tl2_daekning(p_navn text,p_huller integer) RETURNS void LANGUAGE sql AS $$
+  SELECT pg_temp.ts_tjek('dækningen regner alle ni slags og kildens vielser med, '||p_huller||' huller: '||p_navn,
+    count(*)=10 AND min(antal)>=1 AND sum(hul)=p_huller,jsonb_agg(jsonb_build_array(art,antal,daekket,hul))::text) FROM private.tillaeg_daekning(pg_temp.tf_id('l2-ny'))
+$$;
+SELECT pg_temp.tl2_daekning('udgivet',0) \g /dev/null
 CREATE TEMP TABLE tl2_set AS SELECT pg_temp.tl2_gaest() AS j;
 SELECT pg_temp.ts_tjek('gæsten ser bogens ord, grænserne og stederne',j->>'rolle'='anon'
   AND EXISTS (SELECT 1 FROM jsonb_array_elements(j->'opslag') x WHERE x->>'faktatype'='floruit' AND x->>'vaerdi_tekst'='nævnes 1612-31 i Prøvelund' AND x->>'date_min'='1612-01-01'
@@ -187,6 +193,7 @@ SELECT pg_temp.ar_laas(pg_temp.tf_id('l2-ny'),'fortryd') \g /dev/null
 SELECT pg_temp.tl2_fortryd() \g /dev/null
 COMMIT;
 SELECT pg_temp.tl2_som_foer('fortrudt') \g /dev/null
+SELECT pg_temp.tl2_daekning('fortrudt',12) \g /dev/null
 -- Kopierne af det slettede bærer bogens ord; »Slet helt« tager dem også.
 BEGIN;
 SELECT pg_temp.ts_tjek('fortrydelsens kopier har ordene',pg_temp.tl2_findes()->'private.creation_import_fortrydelse_raekke' ?& ARRAY['a-floruit','a-daab','a-orden-1','a-titel']) \g /dev/null
@@ -200,6 +207,7 @@ SELECT pg_temp.ar_laas(pg_temp.tf_id('l2-ny'),'udgiv',pg_temp.tl2_maal()) \g /de
 SELECT pg_temp.tl2_skriv_alle() \g /dev/null
 SELECT pg_temp.tl2_afslut() \g /dev/null
 COMMIT;
+SELECT pg_temp.tl2_daekning('udgivet igen',0) \g /dev/null
 SELECT pg_temp.ts_tjek('udgivet igen ser gæsten det samme',pg_temp.tl2_gaest()=j,pg_temp.tl2_gaest()::text) FROM tl2_set \g /dev/null
 SELECT pg_temp.ts_tjek('det er nye rækker med gældende binding',(SELECT count(*)=(SELECT count(*) FROM tl2_foerste) AND bool_and(f.svar->>'fact_id'<>k.svar->>'fact_id'
     AND private.assertion_binding_current((k.svar->>'promotion_id')::uuid)) FROM tl2_kvittering k JOIN tl2_foerste f USING(navn))) \g /dev/null
