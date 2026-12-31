@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Kørescriptet tools/praesensliste-import/liste.py hele vejen med den opdigtede præsensliste fra tillaeg_ende_til_ende.py (#883). Køres af
+tests/sql/test-praesensliste-import.sh. Hvert trin køres uden flag, med flag og igen; imellem brydes forbindelsen, planen ændres, og basen byttes ud. Alle rækker i
+alle tabeller sammenlignes. »prod« er en anden lokal base: kun forbindelsen og sikkerhedskopien er skiftet ud, resten er prod-vejens egne vagter."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import tillaeg_ende_til_ende as ee
+import tillaeg_program as tp
+from tillaeg_ende_til_ende import GERDA, KAREN, NAVNE, STAMTAVLE, TMP, fil
+from tillaeg_program import PRAEFIKS, ROD, E, aftryk, forskel, kraev, psql
+
+VAERKTOEJ = ROD / "tools/praesensliste-import"
+sys.path.insert(0, str(VAERKTOEJ))
+import liste as li  # noqa: E402
+
+KOPI, PROD = f"{PRAEFIKS}_p", f"{PRAEFIKS}_prod"
+#: En dato eller et årstal må heller ikke stå i en udskrift; id'er, summer og filnavne er taget ud først.
+DATO = re.compile(r"\b(1[89]|20)\d\d\b|\d{1,2}\. ?(jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)", re.I)
+OPSAET = {"noegle": ee.LISTE, "kilde": {"titel": "Opdigtet præsensliste", "udgave": "1901", "aar": 1901}, "maerke": "Opdigtet præsensliste til en prøve", "citat": "DAA prøve, s. {page_from}",
+          "stamtavle": {"id": STAMTAVLE, "udgave": None}}
+
+
+def tjek_udskrift(ud: str) -> str:
+    ren = re.sub(r"\S*/\S*|-?\b98\d\d\d\b|kernesvar-gammel-\d+", "<id>", tp.uden_id(ud))
+    kraev(not NAVNE.search(ren) and not DATO.search(ren), f"udskriften rummer et navn eller en dato: {ud}")
+    kraev(not re.search(r"ERROR|DETAIL|CONTEXT|Traceback|Execution halted", ud), f"udskriften rummer databasens eller programmets egen fejltekst: {ud}")
+    return ud
+
+
+def kald(trin: str, *flag, base: str = KOPI, miljoe: "dict | None" = None, kode: int = 0, siger: str = "") -> str:
+    r = subprocess.run([sys.executable, str(VAERKTOEJ / "liste.py"), trin, "--mappe", str(fil("")), "--kopi", base, *flag], env=E | {"PYTHONDONTWRITEBYTECODE": "1"} | (miljoe or {}), capture_output=True, text=True)
+    ud = tjek_udskrift(r.stdout + r.stderr)
+    kraev(r.returncode == kode and siger in ud, f"{trin} {flag}: exit {r.returncode}, ventede {kode} med »{siger}«: {ud}")
+    return ud
+
+
+def som_prod(trin: str, *flag, kode: int = 0, siger: str = "", kopi_frisk: bool = True) -> str:
+    """Prod-vejen i samme proces mod en lokal base: kun to funktioner er skiftet ud."""
+    gemt = li.prod_miljoe, li.Liste.sikkerhedskopi
+    li.prod_miljoe = lambda: li.kopi_miljoe(PROD)
+    li.Liste.sikkerhedskopi = lambda self: f"OK kopi_frisk: ja\nOK kopi_sha256: {'0' * 64}\n" if kopi_frisk else ""
+    ud = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(ud), contextlib.redirect_stderr(ud):
+            k = li.main([trin, "--mappe", str(fil("")), "--prod", *flag])
+    finally:
+        li.prod_miljoe, li.Liste.sikkerhedskopi = gemt
+    tekst = tjek_udskrift(ud.getvalue())
+    kraev(k == kode and siger in tekst, f"prod {trin} {flag}: exit {k}, ventede {kode} med »{siger}«: {tekst}")
+    return tekst
+
+
+def uroert(hvad: str, gjort) -> str:
+    foer = aftryk()
+    ud = gjort()
+    kraev(forskel(foer, aftryk()) == [], f"{hvad} har skrevet: {forskel(foer, aftryk())}")
+    return ud
+
+
+def skrivende(trin: str, siger: str) -> None:
+    """Uden flag: en prøve. Med flag: skrevet. Igen: ingen ændring."""
+    uroert(f"{trin} uden flag", lambda: kald(trin, siger="Rullet tilbage"))
+    foer = aftryk()
+    kald(trin, "--skriv", siger=siger)
+    kraev(forskel(foer, aftryk()), f"{trin} --skriv har ikke skrevet noget")
+    uroert(f"{trin} --skriv igen", lambda: kald(trin, "--skriv"))
+    print(f"  {trin}: prøve, skrevet og kørt igen")
+
+
+@contextlib.contextmanager
+def brud(naar: str, handling: str, **mere):
+    mappe = Path(tempfile.mkdtemp(prefix="s", dir=os.environ.get("TILLAEG_SOCKET_MAPPE", "/tmp")))
+    with tp.Proxy(mappe, tp.VAERT, tp.PORT, KOPI, regler=[{"naar": naar, "handling": handling, **mere}]) as x:
+        yield {"PGHOST": str(mappe)}, x
+    mappe.rmdir()
+
+
+def besvar(mappe: Path, **andet) -> None:
+    """Som i ende-til-ende-prøven: Ottos nye titel får nej, resten ja."""
+    svar, forslag = json.loads((mappe / "kernesvar.json").read_text()), {f["noegle"]: f for f in json.loads((mappe / "forslag-ark.json").read_text())["forslag"]}
+    otto = [k for k in svar["svar"] if k.startswith("titel:") and forslag[k.split(":")[1]]["persona_key"].endswith("#005")]
+    kraev(len(otto) == 1, "arket spørger ikke om Ottos titel")
+    (mappe / "kernesvar.json").write_text(json.dumps(svar | {"hvem": "CL", "svar": {k: "nej" if k in otto else "ja" for k in svar["svar"]}, "begrundelser": {otto[0]: "Han har allerede en titel."}} | andet))
+
+
+def proev_base() -> None:
+    kald("status", base="postgres", kode=1, siger="KAEDE_LOKAL_KOPI_AFVIST")
+    kald("status", base=f"{PRAEFIKS}_findes_ikke", kode=1, siger="STOP")
+    for navn, v in ((("PGHOST"), "aws-0.pooler.supabase.com"), ("PGHOST", "127.0.0.1"), ("PGHOSTADDR", "127.0.0.1"), ("PGSERVICE", "prod"), ("DATABASE_URL", "postgres://x.supabase.co/postgres")):
+        kald("kilde", "--skriv", miljoe={navn: v}, kode=1, siger="KAEDE_LOKAL_KOPI_AFVIST")
+    # PGDATABASE og PGOPTIONS må ikke føre kaldet et andet sted hen; de bruges slet ikke.
+    kald("status", miljoe={"PGDATABASE": "postgres", "PGOPTIONS": "-c role=anon"}, siger="STATUS kilde: mangler")
+    r = subprocess.run([sys.executable, str(VAERKTOEJ / "liste.py"), "status", "--mappe", str(fil(""))], env=E, capture_output=True, text=True)
+    kraev(r.returncode == 2, "uden --kopi eller --prod skal der ikke ske noget")
+    print("  forkert base og fremmede variabler: afvist")
+
+
+def proev_synlighed(mappe: Path) -> None:
+    """Gerda er kun synlig, fordi vi kender hendes begravelse. Uden den er hun skjult, og listens dødsdato ville vise hende."""
+    skjul = "SET session_replication_role=replica; UPDATE public.fact SET faktatype='%s' WHERE subjekt_type='person' AND subjekt_id=%d AND faktatype='%s'"
+    foer = aftryk()
+    psql(skjul % ("prøve", GERDA, "begravelse"))
+    kraev(psql(f"SET ROLE anon; SELECT count(*) FROM public.person WHERE id={GERDA}") == "0", "Gerda er ikke skjult")
+    kald("ark", siger="OK ark")
+    besvar(mappe)
+    ud = uroert("synlighed", lambda: kald("synlighed", kode=1, siger="STOP LISTE_SYNLIGHED"))
+    kraev(f"SKIFT gæst bliver synlig: 1 personer: {GERDA}\n" in ud and f"SKIFT medlem bliver synlig: 1 personer: {GERDA}\n" in ud, ud)
+    uroert("proev", lambda: kald("proev", kode=1, siger="STOP TILLAEG_VAEKST"))
+    kald("udgiv", "--skriv", kode=1, siger="LISTE_RAEKKEFOELGE")
+    psql(skjul % ("begravelse", GERDA, "prøve"))
+    kraev(forskel(foer, aftryk()) == [], "prøven af synligheden har ikke ryddet op")
+    print("  synlighed: én person ville blive vist, og det blev stoppet")
+
+
+def proev_plan() -> None:
+    """Planen er en anden end den, importen er lavet med."""
+    sti, gemt = fil("plan.json"), fil("plan.json").read_bytes()
+    plan = json.loads(gemt)
+    sti.write_text(json.dumps(plan | {"udgave": "daa:anden"}))
+    kald("proev", kode=1, siger="FORSLAGSPLAN_AENDRET")
+    anden = {k: v for k, v in plan.items() if k != "plan_sha256"} | {"udgave": "daa:anden"}
+    sti.write_text(json.dumps(anden | {"plan_sha256": li.pf.kontrolsum(anden)}))
+    for trin in ("opret", "ark", "synlighed", "proev"):
+        uroert(f"{trin} med en anden plan", lambda: kald(trin, kode=1, siger="LISTE_PLAN_AENDRET"))
+    uroert("udgiv med en anden plan", lambda: kald("udgiv", "--skriv", kode=1, siger="LISTE_PLAN_AENDRET"))
+    sti.write_bytes(gemt)
+    print("  ændret plan: afvist i alle trin")
+
+
+def forbered_afbrudt() -> None:
+    """Forbindelsen ryger, mens det andet manifest gemmes: det er i basen, men svaret kom ikke. Så er udfaldet ukendt, og trinnet kan køres igen."""
+    uroert("forbered uden flag", lambda: kald("forbered", siger="kilde kan skrives"))
+    with brud("^COMMIT$", "tab_svar", nr=4) as (m, _):       # to COMMIT pr. manifest: autorisationen og skrivningen
+        ud = kald("forbered", "--skriv", miljoe=m, kode=3, siger="LISTE_UDFALD_UKENDT")
+    kraev("OK kilde: skrevet" in ud and "OK klausul: skrevet" not in ud and "intet er skrevet" not in ud, ud)
+    kraev("manifester i basen: 2 af 4" in kald("status"), "status ser ikke de to manifester")
+    kald("ark", kode=1, siger="LISTE_RAEKKEFOELGE")
+    ud = kald("forbered", "--skriv", siger="OK forbered")
+    kraev("OK persona: skrevet" in ud and "klausul" not in ud, f"et skrevet manifest er skrevet igen: {ud}")
+    uroert("forbered igen", lambda: kald("forbered", "--skriv", siger="alle fire er allerede i basen"))
+    print("  forbered: forbindelsen røg efter manifest 2, og resten blev skrevet bagefter")
+
+
+def kopien() -> dict:
+    mappe = fil(f"kopi-{KOPI}")
+    proev_base()
+    start = aftryk()
+    for trin, siger in (("opret", "kør kilde --skriv først"), ("forbered", "LISTE_RAEKKEFOELGE"), ("udgiv", "LISTE_RAEKKEFOELGE"), ("fortryd", "LISTE_RAEKKEFOELGE"), ("efter", "LISTE_RAEKKEFOELGE")):
+        uroert(trin, lambda: kald(trin, *(("--skriv",) if trin != "efter" else ()), kode=1, siger=siger))
+    kald("proev", "--skriv", kode=1, siger="LISTE_FLAG")
+    # Kilden: svaret på COMMIT forsvinder. Scriptet må ikke sige, hvad der skete; kørt igen finder det rækken.
+    with brud("^COMMIT", "tab_svar") as (m, _):
+        ud = kald("kilde", "--skriv", miljoe=m, kode=3, siger="LISTE_UDFALD_UKENDT")
+    kraev("intet er skrevet" not in ud and forskel(start, aftryk()) != [], "kilden blev ikke gemt")
+    kraev("begyndt" in kald("status") and "mærket" in kald("status"), "status")
+    uroert("kilde uden flag", lambda: kald("kilde", siger="Rullet tilbage"))
+    uroert("kilde igen", lambda: kald("kilde", "--skriv", siger="er mærket som sletbar"))
+    kraev(psql(f"SELECT slags||'|'||udgave||'|'||(SELECT count(*) FROM private.bogtekst_sletbar b WHERE b.source_id=s.id) FROM public.source s WHERE import_key='{ee.LISTE}'") == "præsensliste|1901|1", "kilderækken")
+    gemt = fil("liste.json").read_text()
+    fil("liste.json").write_text(json.dumps(OPSAET | {"kilde": OPSAET["kilde"] | {"titel": "En anden titel"}}))
+    uroert("en anden titel", lambda: kald("kilde", "--skriv", kode=1, siger="LISTE_KILDE_ANDET_INDHOLD"))
+    fil("liste.json").write_text(json.dumps(OPSAET | {"noegle": "en-anden-noegle"}))
+    uroert("en anden nøgle", lambda: kald("kilde", "--skriv", kode=1, siger="LISTE_KILDE_UDEN_NOEGLE"))
+    fil("liste.json").write_text(gemt)
+    print("  kilde: svaret forsvandt, og kørt igen blev den genbrugt")
+    skrivende("opret", "OK opret")
+    laest = ee.laes_alle()
+    forbered_afbrudt()
+    kraev(ee.laes_alle() == laest, "en læser kan se noget, før tillægget er udgivet")
+    kald("synlighed", kode=1, siger="LISTE_RAEKKEFOELGE")
+    uroert("ark", lambda: kald("ark", siger="OK ark"))
+    kald("proev", kode=1, siger="SVAR_UDEN_HVEM")
+    (mappe / "kernesvar.json").write_text(json.dumps(json.loads((mappe / "skabelon.json").read_text()) | {"hvem": "CL"}))
+    kald("proev", kode=1, siger="KORT_UBESVARET")
+    proev_synlighed(mappe)
+    # Arket er lavet af den ændrede base. Lavet igen er spørgsmålene de samme eller andre; i begge tilfælde må svarene ikke forsvinde.
+    kald("ark", siger="OK ark")
+    besvar(mappe)
+    svar = (mappe / "kernesvar.json").read_bytes()
+    kald("ark", siger="dine svar er beholdt")
+    kraev((mappe / "kernesvar.json").read_bytes() == svar, "svarene er ændret")
+    (mappe / "kernesvar.json").write_text(json.dumps(json.loads(svar) | {"spoergsmaal": {}}))
+    kald("ark", siger="dine gamle svar ligger i kernesvar-gammel-")
+    kraev(not any(json.loads((mappe / "kernesvar.json").read_text())["svar"].values()), "den nye svarfil er ikke tom")
+    (mappe / "kernesvar.json").write_bytes(svar)
+    print("  ark: kørt igen med svar, uden svar og med andre spørgsmål")
+    proev_plan()
+    uroert("synlighed", lambda: kald("synlighed", siger="0 personer skifter synlighed"))
+    kald("udgiv", "--skriv", kode=1, siger="LISTE_RAEKKEFOELGE")      # ingen grøn prøve endnu
+    ud = [uroert("proev", lambda: kald("proev", siger="OK proev")) for _ in range(2)]
+    summer = [re.search(r"pakke ([0-9a-f]{64})", u)[1] for u in ud]
+    kraev(summer[0] == summer[1], "samme ark gav to forskellige pakker")
+    print("  proev:", ", ".join(re.findall(r"MAAL proev .*", ud[0] + ud[1])))
+    # Et andet svar efter prøven er en anden pakke.
+    (mappe / "kernesvar.json").write_text(json.dumps(json.loads(svar) | {"hvem": "En anden"}))
+    uroert("udgiv med andre svar", lambda: kald("udgiv", "--skriv", kode=1, siger="LISTE_PAKKE_AENDRET"))
+    (mappe / "kernesvar.json").write_bytes(svar)
+    kald("proev", siger="OK proev")
+    return start
+
+
+def udgivelse(mappe: Path) -> None:
+    foer, laest, antal = aftryk(), ee.laes_alle(), ee.antal()
+    uroert("udgiv uden flag", lambda: kald("udgiv", siger="Rullet tilbage"))
+    # Døren smækker ved COMMIT: programmet kan ikke spørge basen, så udfaldet er ukendt. Serveren nåede at gemme.
+    # Hver autorisation har sin egen COMMIT, og tillæggets kommer lige efter dem.
+    klar = json.loads(max(mappe.glob("pakke-*/pakke.json"), key=lambda f: f.stat().st_mtime).read_text())
+    with brud("^COMMIT$", "luk_doeren", nr=len(klar["manifester"]) + 1) as (m, _):
+        ud = kald("udgiv", "--skriv", miljoe=m, kode=3, siger="LISTE_UDFALD_UKENDT")
+    kraev("intet er skrevet" not in ud, ud)
+    kraev("»publiceret«" in kald("status") and "udgiv begyndt" in kald("status"), "status efter et tabt svar")
+    uroert("udgiv igen", lambda: kald("udgiv", "--skriv", siger="allerede udgivet med dette ark"))
+    ark = json.loads((mappe / "udgivet-ark.json").read_text())
+    public = {k: v for k, v in ee.vaekst(antal, ee.antal()).items() if k.startswith("public.")}
+    kraev(public == ee.forventet_i_public(ark), f"public voksede {public}")
+    print("  udgiv: svaret forsvandt, og basen har det hele:", json.dumps(public))
+    ud = uroert("efter", lambda: kald("efter", siger="tools/vielse-tekst-ddl/koer-blok.zsh --optael"))
+    kraev(all(f"ANTAL {k}: {v}, arket siger {v}\n" in ud for k, v in public.items()), ud)
+    nyt = ee.nye_raekker(laest, ee.laes_alle())
+    kraev(all(not t["person"] and t["fact"] for t in nyt.values()), "læserne ser en ny person eller intet nyt")
+    for trin in ("forbered", "ark", "synlighed", "proev"):
+        uroert(f"{trin} efter udgivelsen", lambda: kald(trin, siger="intet at gøre"))
+    # Er en person blevet skjult siden, siger efter det.
+    psql(f"SET session_replication_role=replica; UPDATE public.person SET staged=true WHERE id={GERDA}")
+    ud = kald("efter", kode=1, siger="LISTE_SYNLIGHED")
+    kraev(f"AFVIGER gæst, væk: 1 personer: {GERDA}" in ud, ud)
+    psql(f"SET session_replication_role=replica; UPDATE public.person SET staged=false WHERE id={GERDA}")
+    # Fortrydelsen: prøve, brudt forbindelse, skrevet, igen.
+    uroert("fortryd uden flag", lambda: kald("fortryd", siger="tillægget kan fortrydes"))
+    with brud("^COMMIT$", "draeb_foer", nr=3) as (m, _):     # to autorisationer og så skrivningen; serverens proces dør før COMMIT
+        midt = aftryk()
+        kald("fortryd", "--skriv", miljoe=m, kode=1, siger="TILLAEG_FORBINDELSE_AFBRUDT")
+        kraev(forskel(midt, aftryk()) == [], "den afbrudte fortrydelse har skrevet")
+    kald("fortryd", "--skriv", siger="OK fortryd")
+    uroert("fortryd igen", lambda: kald("fortryd", "--skriv", siger="allerede fortrudt"))
+    for trin in ("efter", "ark", "proev"):
+        kald(trin, kode=1, siger="»fortrudt«")
+    rest = forskel(foer, aftryk())
+    kraev({t for t in rest if t.startswith("public.")} <= {"public.change_event", "public.change_set"}, f"fortrydelsen efterlader {rest}")
+    kraev(ee.laes_alle() == laest, "en læser ser noget andet end før udgivelsen")
+    print("  fortryd: alle tabeller i public er som før, bortset fra ændringsloggen; private bogføring:", ", ".join(t for t in rest if t.startswith("private.")))
+
+
+def proev_prod() -> None:
+    """Prod-vejens vagter, mod en anden lokal base med de samme personer."""
+    tp.BASE = ee.BASE = PROD
+    tp.psql.__defaults__ = (PROD,)
+    subprocess.run(["createdb", "-T", f"{PRAEFIKS}_grund", PROD], env=E, check=True)
+    psql("SELECT setval(pg_get_serial_sequence('public.source','id'),500)")       # en anden base giver andre id'er
+    mappe = fil("prod")
+    uroert("prod uden flag", lambda: som_prod("kilde", siger="kør igen med --skriv --jeg-mener-det"))
+    uroert("prod uden --jeg-mener-det", lambda: som_prod("kilde", "--skriv", kode=1, siger="LISTE_FLAG_MANGLER"))
+    uroert("prod uden sikkerhedskopi", lambda: som_prod("kilde", "--skriv", "--jeg-mener-det", kode=1, siger="LISTE_SIKKERHEDSKOPI", kopi_frisk=False))
+    ja = ("--skriv", "--jeg-mener-det")
+    for trin in ("kilde", "opret", "forbered"):
+        som_prod(trin, *ja, siger=f"OK {trin}")
+    som_prod("ark", siger="OK ark")
+    # Kan svarene fra kopien bruges? Kun, hvis spørgsmålene har de samme id'er i de to baser.
+    a, b = (set(json.loads(fil(f"{m}/skabelon.json").read_text())["svar"]) for m in (f"kopi-{KOPI}", "prod"))
+    print(f"  spørgsmål med samme id i de to baser: {len(a & b)} af {len(b)}")
+    besvar(mappe)
+    kraev("statistikken i prod er ikke opdateret" in som_prod("proev", siger="OK proev"), "ANALYZE i prod uden flaget")
+    kopi = fil(f"kopi-{KOPI}/tilstand.json")
+    gemt = json.loads(kopi.read_text())
+    for hvad, ret in (("ingen prøve", {}), ("en anden plan", {"proev": gemt["trin"]["proev"] | {"plan_sha256": "0" * 64}}), ("et andet antal", {"proev": gemt["trin"]["proev"] | {"maalestok": {"personer": 1}}})):
+        kopi.write_text(json.dumps(gemt | {"trin": ret}))
+        uroert(hvad, lambda: som_prod("udgiv", *ja, kode=1, siger="LISTE_IKKE_PROEVET_PAA_KOPI"))
+    kopi.write_text(json.dumps(gemt))
+    li.GRAENSE_SEK, foer = 0.0, li.GRAENSE_SEK
+    uroert("for langsom", lambda: som_prod("udgiv", *ja, kode=1, siger="LISTE_FOR_LANGSOM"))
+    li.GRAENSE_SEK = foer
+    uroert("udgiv uden flag", lambda: som_prod("udgiv", siger="kør igen med --skriv --jeg-mener-det"))
+    # En import, der kun er forberedt, kan også tages tilbage; prøven rulles tilbage.
+    uroert("fortryd af det forberedte", lambda: som_prod("fortryd", siger="tillægget kan fortrydes"))
+    ud = som_prod("udgiv", *ja, siger="OK udgiv: tillægget er udgivet")
+    kraev("ikke sammenlignet" in ud, ud)
+    som_prod("efter", siger="OK efter")
+    som_prod("fortryd", *ja, siger="OK fortryd")
+    print("  prod-vejen: flag, sikkerhedskopi, kopiprøve og tidsgrænse stopper; ellers udgivet og fortrudt med andre id'er")
+
+
+def main() -> int:
+    # Fixturen har to redaktører; scriptet kræver én, som i prod, og siger fra ellers.
+    subprocess.run(["createdb", "-T", f"{PRAEFIKS}_grund", KOPI], env=E, check=True)
+    ee.liste_til_plan()
+    OPSAET["stamtavle"]["udgave"] = psql(f"SELECT udgave FROM public.source WHERE id={STAMTAVLE}")
+    fil("liste.json").write_text(json.dumps(OPSAET))
+    t0 = time.monotonic()
+    kald("status", kode=1, siger="LISTE_REDAKTOER")
+    subprocess.run(["dropdb", KOPI], env=E, check=True)
+    psql(f"UPDATE public.profiles SET rolle='medlem' WHERE rolle='redaktion' AND id<>'{tp.AKTOER}'", f"{PRAEFIKS}_grund")
+    subprocess.run(["createdb", "-T", f"{PRAEFIKS}_grund", KOPI], env=E, check=True)
+    fil(f"kopi-{KOPI}/tilstand.json").unlink()
+    start = kopien()
+    udgivelse(fil(f"kopi-{KOPI}"))
+    rest = {t for t in forskel(start, aftryk()) if t.startswith("public.")}
+    kraev("public.source" in rest and rest <= {"public.change_event", "public.change_set", "public.source"}, f"efter det hele er {rest} anderledes end før listen")
+    # Samme navn, en anden base: mappen hører ikke til den.
+    subprocess.run(["dropdb", KOPI], env=E, check=True)
+    subprocess.run(["createdb", "-T", f"{PRAEFIKS}_grund", KOPI], env=E, check=True)
+    kald("kilde", "--skriv", kode=1, siger="LISTE_FORKERT_BASE")
+    proev_prod()
+    aabne = [str(f.relative_to(fil(""))) for m in (f"kopi-{KOPI}", "prod") for f in fil(m).rglob("*") if f.stat().st_mode & 0o077]
+    kraev(not aabne, f"andre kan læse {aabne}")
+    print(f"  tid: {time.monotonic() - t0:.0f} s")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
