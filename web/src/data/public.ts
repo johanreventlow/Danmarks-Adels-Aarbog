@@ -403,22 +403,21 @@ async function fetchEgneKilder(rows: PublicPersonFactRow[]): Promise<EgneKilder>
 
 // Redaktøren ser levende (decisions 2026-11-13, trin 2). Udgivelsesreglen tillader aldrig udgivelse af en levende,
 // privat eller staged persons biografi (publication_allowed er bagt ind i den hash-bundne tilstand), så den findes kun
-// som kladde. For redaktøren hentes kladden med kildehenvisning fra den eksisterende redaktør-RPC for de medlemmer,
+// som kladde. En nyligt døds udgivne biografi er skjult, til de ti år er gået (#909), og hentes samme vej. For redaktøren hentes kladden med kildehenvisning fra den eksisterende redaktør-RPC for de medlemmer,
 // gæster ikke kan se, og mærkes kunRedaktion. En fejl logges og koster kun det berørte medlems kladder; resten af
 // personsiden står. redaktionRead importerer public.ts, derfor dynamisk import (bryder cirklen og holder koden ude af
 // læserens vej).
 const KLADDE_STATUS = new Set(['draft', 'published', 'stale_published']);
 async function fetchRedaktionKladder(numIds: number[]): Promise<BioSourceVersionV2[]> {
   try {
-    const res = await supabase.from('person').select('id,levende,privat,staged').in('id', numIds);
-    if (res.error) {
-      console.warn('[fetchPersonDetail] redaktørens kladder: personopslag fejlede — ingen kladder:', res.error);
+    // Databasen afgør, hvem gæster ikke kan se (også en nyligt død, #909).
+    const svarene = await Promise.all(numIds.map((pid) => supabase.rpc('person_offentlig', { pid })));
+    const fejl = svarene.find((r) => r.error);
+    if (fejl) {
+      console.warn('[fetchPersonDetail] redaktørens kladder: personopslag fejlede — ingen kladder:', fejl.error);
       return [];
     }
-    const skjulte = ((res.data ?? []) as { id: number | string; levende: boolean | null; privat: boolean | null; staged: boolean | null }[])
-      // Samme regel som person_offentlig: kun levende=false, ikke privat og ikke staged er offentlig (NULL = skjult).
-      .filter((p) => p.levende !== false || p.privat === true || p.staged === true)
-      .map((p) => Number(p.id))
+    const skjulte = numIds.filter((_, i) => svarene[i].data !== true)
       .filter((n) => Number.isSafeInteger(n) && n > 0)
       .sort((a, b) => a - b);
     if (!skjulte.length) return [];

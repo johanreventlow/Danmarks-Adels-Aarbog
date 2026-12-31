@@ -1,0 +1,47 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-tillaeg-v1",
+    "profile_sha256": "54a69cabe888f868b9e5d4166712d8829c31e12b5b96421f2d546438c7fe8e61"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "tillaeg": 1
+  },
+  "operations": [
+    {
+      "element_id": "tillaeg:proeve:abababababababababababababababababababababababababababababababab",
+      "dependency_class": "tillaeg",
+      "element_key": "tillaeg:28c1dfe234a4d5cc92fc65c32a108dc156a576624fec51e8e0f8f555937efdb3",
+      "vaerdi": "Zimbelord",
+      "dato": {
+        "min": "1712-05-04",
+        "raa": null
+      },
+      "udsnit": [
+        [
+          3,
+          12
+        ]
+      ]
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "084f854f62980c69521a82bd7031c7e0be712091e9e9c0dae145f5979c7cb856"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "87c3a6b96ec81683b6b11adf2eb778c2eb53fd57a6eaecd290e79f81e11eae31",
+    "database_preview_sha256": "3ee0caf7a3a6ab8e2d14c8bfe35210b56a4ca6050f901bb5f61ab20e23573bca",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "30eebfdcc13bb17c2ad44c37f758d7bd888406c584496ef8b5e1577efa5845e9"
+}

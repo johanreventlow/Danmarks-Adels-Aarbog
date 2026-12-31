@@ -104,19 +104,10 @@ security definer
 set search_path = public
 as $$
 begin
-  -- FAIL-CLOSED på levende: 'levende = false' udelukker også NULL (NULL = false → NULL → ej true),
-  -- så en person hvor levende aldrig blev sat ikke lækker. privat: NULL behandles som ikke-privat.
-  -- staged (K2-kuratering): en ny udgaves poster skjules indtil redaktør har matchet dem; NULL =
-  -- ikke-staget = synlig (kun loaderen sætter TRUE, så NULL-default er sikkert her). Cascader til
-  -- fact/relation/narrative via entitet_offentlig (F-02c) — ét ændringspunkt for hele PII-fladen.
-  -- #415: rækken er desuden skjult, hvis et andet medlem af dens samme_som-gruppe er levende/privat
-  -- (person_gruppe_skjult, schema.sql) — en ældre udgaves alias må ikke vise en nulevende. staged smitter ikke.
-  return exists (
-    select 1 from public.person p
-    where p.id = pid and p.levende = false
-      and coalesce(p.privat, false) = false
-      and coalesce(p.staged, false) = false
-  ) and not public.person_gruppe_skjult(pid);
+  -- Grundreglen (levende, privat, kladde og de andre poster om samme person) og ti-års-prøven (#909) står i schema.sql. Ét ændringspunkt for
+  -- hele PII-fladen: fakta, relationer, familier, fortællinger og medier følger med via entitet_offentlig, family_offentlig og media_afbilder_skjult.
+  if not private.person_grundregel(pid) then return false; end if;
+  return not private.person_nyligt_doed(pid);
 end
 $$;
 END
@@ -822,6 +813,8 @@ BEGIN
     'public.red_min_handling(uuid)',  -- redaktion-etape1 (#552)
     'public.red_seneste_aendringer(bigint,integer,uuid)',  -- redaktion-etape3 (#552)
     'public.red_sted_navneformer_alle()',  -- redaktion-etape3 (#552)
+    'public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)',
+    'public.red_tillaeg_afslut(uuid)',
     'public.red_tillaeg_status(uuid,jsonb)',  -- tillaeg-status (#883)
     'public.red_marriage_ordinal_correction_input(bigint)',
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)',
@@ -918,6 +911,7 @@ BEGIN
     'public.red_slet_kildetekst(bigint,uuid[],uuid[],jsonb,text)',
     'public.red_slet_kildetekst_preview(bigint,uuid[],uuid[],jsonb)',
     'public.red_slet_kildetekst_uddrag(jsonb)',
+    'public.red_slet_poster_uden_profil(bigint,text,integer)',
     'public.red_person_navn_i_log(bigint)',
     'public.red_rens_navn_i_log(bigint,text[])',
     'public.red_slettede_personer(integer)',
@@ -944,6 +938,8 @@ BEGIN
     'public.red_vaelg_foraeldre(bigint,text)'
   ] LOOP
     IF to_regprocedure(v_signature) IS NULL THEN
+      CONTINUE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL AND v_signature IN
+        ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','public.red_tillaeg_afslut(uuid)','public.red_slet_poster_uden_profil(bigint,text,integer)');
       RAISE EXCEPTION 'RLS_REDACTION_RPC_ALLOW_LIST_SIGNATURE_MISSING: %',v_signature;
     END IF;
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated',v_signature);
@@ -1690,6 +1686,15 @@ GRANT EXECUTE ON FUNCTION public.red_preflight_reimport_authorization(uuid,text,
   public.red_finalize_reimport_name_completion(uuid)
   TO authenticated;
 
+-- #883: apply følger writerens egen ACL. Lås og afslutning åbnes af allow-listen ovenfor.
+DO $rls_tillaeg_writer$
+BEGIN
+  IF to_regprocedure('public.red_apply_reimport_tillaeg(uuid,text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION public.red_apply_reimport_tillaeg(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+    GRANT EXECUTE ON FUNCTION public.red_apply_reimport_tillaeg(uuid,text,jsonb) TO authenticated;
+  END IF;
+END $rls_tillaeg_writer$;
+
 -- #153 retains the historic 1939 entry points only as pinned compatibility
 -- adapters.  The views never expose their generic private base tables.  Reset
 -- all facade ACLs here, then let the one #152 version-aware authority apply
@@ -1983,6 +1988,7 @@ BEGIN
     ('public.red_apply_reimport_import_hide(uuid,text,jsonb)'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)'),
     ('public.red_apply_reimport_samme_som(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_tillaeg(uuid,text,jsonb)'),
     ('public.red_apply_reimport_record_placement(uuid,text,jsonb)'),
     ('public.red_apply_reimport_publication_identity(uuid,text,jsonb)'),
     ('public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'),
@@ -2256,3 +2262,48 @@ BEGIN
       private.koordinat_maerk(),private.koordinat_ved_commit() FROM PUBLIC,anon,authenticated,service_role;
   END IF;
 END $rls_slaegtled_gemt_622$;
+
+-- #883: kun kernens SECURITY DEFINER-funktioner må læse eller skrive transaktionsbeviset.
+DO $rls_tillaeg_udgivelse$
+BEGIN
+  IF to_regclass('private.tillaeg_udgivelse') IS NOT NULL THEN
+    REVOKE ALL ON TABLE private.tillaeg_udgivelse FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_tillaeg_udgivelse$;
+
+-- #883: tillægstrin kan kun nås gennem den autoriserede dispatch.
+DO $rls_tillaeg_godkendelse$
+BEGIN
+  IF to_regprocedure('private.tillaeg_daekning(uuid)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_grunde(),private.tillaeg_forslag(bigint,uuid[],uuid),
+      private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb),
+      private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_daekning(uuid)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_tillaeg_godkendelse$;
+
+-- #883 opgave 7: den gamle base har allerede opgave 6's funktioner, men kan mangle persontrinnet.
+DO $rls_tillaeg_person$
+BEGIN
+  IF to_regprocedure('private.tillaeg_trin_person(private.creation_import,private.reimport_batch,text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_person_ok(uuid,bigint),
+      private.tillaeg_person_kobling(private.creation_import,uuid,bigint),private.check_tillaeg_regel(uuid,bigint,integer,jsonb),
+      private.tillaeg_trin_person(private.creation_import,private.reimport_batch,text,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_tillaeg_person$;
+
+-- #883 opgave 8 og 9: fakta og vielse nås kun gennem den autoriserede tillægsskriver.
+DO $rls_tillaeg_faktum$
+BEGIN
+  IF to_regprocedure('private.tillaeg_fakta_flere()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_fakta_flere(),
+      private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  IF to_regprocedure('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_vielse_promotion(uuid),
+      private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)
+      FROM PUBLIC, anon, authenticated, service_role;
+  END IF;
+END $rls_tillaeg_faktum$;

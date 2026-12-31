@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-31 — Et slægtsnavn kan følge en person og mandslinjen
+
+Fører en gren af en slægt sit eget navn, fx »Prøvefleth-Holm«, kan redaktøren skrive det på den person, det begynder ved, så får efterkommerne i mandslinjen det også. Et navn
+kan også gælde kun personen selv. Findes under »Tilføj en oplysning« i Redaktionen (kun web). Intet vist navn ændres,
+før der er oprettet et. I prod 31/12 ([§137](database-historik.md)).
+
+## 2026-12-31 — En præsensliste kan føje oplysninger til personer, vi har (#883)
+
+Databasen kan nu tage imod et »tillæg«: en trykt liste, der lægger nye oplysninger ved siden af dem, en person har i forvejen. Bogens og redaktørens oplysninger overskrives ikke, og et
+tillæg kan fortrydes helt. »Slet helt« i Redaktionen finder nu al bogens tekst om personen og viser hvert sted på en liste. Læserne mærker intet, før den første liste er ført ind.
+I prod 31/12 ([§136](database-historik.md)).
+
+## 2026-12-31 — Nyligt døde er skjult for gæster i ti år (#909)
+
+En person vises først for gæster og medlemmer, når der er gået ti år efter dødsfaldet. Fem personer og to vielser er skjult nu. Redaktøren ser dem stadig, og
+Redaktionen siger, at læserne ikke gør. Gælder straks på siden og i appen, men appens gemte kopi kan vise dem i op til 30 dage. Se [§135](database-historik.md).
+
+## 2026-12-31 — Søgningen finder et slægtsnavn på alle dets skrivemåder
+
+Har en slægt flere skrivemåder, finder en søgning på den ene også dem, der er skrevet med den anden. Slægtens side viser »Skrives også …«. Redaktøren opretter og
+fjerner skrivemåderne under »Slægten« i Redaktionen (kun web), med bog og side. Gælder web og app; appen får det ved næste telefonbyg. Ingen databaseændring, og
+intet ser anderledes ud, før der er oprettet skrivemåder.
+
 ## 2026-12-30 — 1939-importens engangsprogrammer er arkiveret
 
 62 programmer, som kun kunne bruges til Reventlows 1939-data, og deres tests er taget ud. De ligger stadig i historikken; oversigten og kommandoerne til at hente

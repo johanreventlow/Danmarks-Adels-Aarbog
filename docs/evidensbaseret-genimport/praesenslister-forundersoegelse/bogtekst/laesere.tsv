@@ -1,5 +1,6 @@
 signatur	sprog	payload	authorized_elements	verbatim_text	decision_evidence	interpretation_value	kun_delstreng	sammenligner
-private.assertion_binding_current(uuid)	sql	nej	nej	nej	nej	ja	nej	
+private.assertion_binding_current(uuid)	plpgsql	nej	nej	nej	nej	ja	nej	
+private.barn_overskrift(bigint,text)	sql	nej	nej	ja	nej	nej	nej	
 private.begin_import_kerne(uuid,uuid,text,text,boolean)	plpgsql	nej	ja	nej	nej	nej	nej	
 private.begin_reimport_kerne(uuid,text,text)	plpgsql	nej	ja	nej	nej	nej	nej	manifest
 private.boerneklausul_binding_state(uuid)	plpgsql	nej	nej	nej	ja	ja	nej	manifest
@@ -17,6 +18,8 @@ private.bogtekst_post_daekket(uuid)	sql	nej	nej	ja	nej	nej	nej
 private.bogtekst_post_tager_imod(uuid,text)	sql	nej	nej	ja	nej	nej	nej	tekst
 private.bogtekst_soegenavne(bigint,uuid[])	sql	nej	nej	nej	nej	ja	nej	
 private.bogtekst_steder()	sql	ja	ja	ja	ja	ja	nej	
+private.bogtekst_stykker(uuid[])	sql	nej	nej	ja	nej	nej	nej	
+private.bogtekst_uden_profil_raekker(bigint)	sql	nej	nej	ja	nej	nej	nej	
 private.bogtekst_vaern_godkendelse()	plpgsql	nej	ja	nej	nej	nej	nej	manifest
 private.bogtekst_vaern_indsaet()	plpgsql	nej	ja	ja	nej	ja	nej	
 private.check_family_corroboration(uuid,bigint,integer,text,jsonb)	plpgsql	ja	nej	nej	nej	nej	nej	manifest
@@ -27,10 +30,12 @@ private.clause_write_set(jsonb,jsonb,integer,text,uuid)	plpgsql	nej	nej	ja	nej	n
 private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)	plpgsql	nej	nej	nej	ja	ja	nej	
 private.ensure_reimport_source_evidence(uuid,text,jsonb)	plpgsql	nej	ja	ja	nej	nej	nej	manifest
 private.family_create_payload_ok(text,jsonb,bigint)	plpgsql	nej	nej	nej	nej	nej	ja	
+private.family_event_binding_ok(uuid)	plpgsql	nej	nej	nej	nej	ja	nej	
 private.family_marriage_payload_ok(text,jsonb,bigint)	plpgsql	nej	nej	nej	nej	nej	ja	
+private.foraelder_vielser(uuid,uuid,text)	sql	nej	nej	ja	nej	ja	nej	
 private.helpost_text_current(uuid)	sql	nej	nej	ja	nej	nej	nej	
 private.identity_candidate_input(bigint,jsonb)	plpgsql	nej	nej	ja	nej	ja	nej	
-private.import_daekning(uuid)	sql	nej	nej	ja	nej	nej	nej	
+private.import_daekning(uuid)	sql	ja	nej	ja	nej	nej	nej	
 private.import_fortryd_personer(text,jsonb)	plpgsql	nej	nej	nej	ja	nej	nej	
 private.import_fortryd_saet(uuid)	plpgsql	nej	nej	nej	ja	nej	nej	
 private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)	plpgsql	ja	nej	nej	nej	ja	nej	manifest
@@ -53,6 +58,7 @@ private.person_purge_tilladt(text,jsonb)	plpgsql	ja	nej	nej	nej	nej	nej
 private.person_purge_undtagelser()	sql	nej	nej	nej	ja	ja	nej	
 private.persona_aar_og_faktum(uuid)	sql	nej	nej	nej	nej	ja	nej	
 private.persona_awaiting_control(uuid)	plpgsql	ja	nej	nej	nej	nej	nej	manifest
+private.persona_liv_v2(uuid)	sql	nej	nej	nej	ja	ja	nej	
 private.preview_relation_promotions(bigint,jsonb,boolean)	plpgsql	nej	nej	nej	ja	nej	nej	manifest
 private.publication_identity_reverted(uuid)	plpgsql	ja	nej	nej	nej	nej	nej	
 private.publication_sample_candidates(uuid)	plpgsql	ja	nej	nej	nej	nej	nej	manifest
@@ -73,6 +79,14 @@ private.relation_persona_input(bigint)	sql	nej	nej	ja	nej	ja	nej
 private.relation_persona_v3_input(bigint)	plpgsql	nej	nej	ja	nej	nej	nej	
 private.spouse_exception_projection(bigint)	plpgsql	nej	nej	ja	nej	nej	nej	
 private.supersede_for_text_revision(uuid[],uuid,text,jsonb)	plpgsql	nej	nej	nej	ja	ja	nej	
+private.tillaeg_daekning(uuid)	sql	ja	ja	nej	nej	nej	nej	
+private.tillaeg_fortryd_maal(uuid)	plpgsql	nej	nej	nej	nej	ja	nej	
+private.tillaeg_kontroller(uuid,uuid)	plpgsql	nej	ja	nej	nej	nej	nej	
+private.tillaeg_trin_accept(private.creation_import,private.reimport_batch,text,jsonb)	plpgsql	nej	nej	nej	nej	ja	nej	
+private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)	plpgsql	ja	nej	nej	nej	ja	nej	
+private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)	plpgsql	nej	nej	nej	nej	nej	ja	
+private.tillaeg_trin_person(private.creation_import,private.reimport_batch,text,jsonb)	plpgsql	nej	nej	nej	nej	nej	ja	
+private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)	plpgsql	ja	nej	nej	nej	ja	nej	
 private.udskyd_partner(bigint,bigint,integer,text,uuid)	plpgsql	nej	nej	nej	ja	nej	nej	manifest
 private.validate_clause_observation()	plpgsql	nej	nej	ja	nej	nej	nej	tekst
 private.validate_evidence_scope()	plpgsql	nej	nej	ja	nej	nej	nej	tekst
@@ -84,11 +98,13 @@ private.verify_publication_identity_input(uuid)	plpgsql	ja	nej	nej	nej	nej	nej
 private.verify_relation_disposition_receipts(uuid)	plpgsql	ja	nej	nej	nej	nej	nej	manifest
 private.verify_relation_person_create_receipts(uuid)	plpgsql	ja	nej	nej	nej	nej	nej	manifest
 private.verify_relation_persona_receipts(uuid)	plpgsql	ja	nej	ja	ja	nej	nej	tekst+manifest
+private.vielse_ja_flytter_barn(uuid,text)	sql	ja	nej	nej	nej	nej	nej	manifest
+private.vielse_senest(uuid)	sql	nej	nej	ja	ja	ja	nej	tekst
 private.write_clause_evidence(uuid,text,jsonb)	plpgsql	ja	nej	nej	nej	nej	nej	
 private.write_clause_revision(uuid,text,jsonb)	plpgsql	ja	nej	nej	nej	nej	nej	
 private.write_header_evidence(bigint,uuid,jsonb,jsonb)	plpgsql	nej	nej	ja	nej	nej	nej	
 private.write_header_evidence_import(uuid,text,jsonb)	plpgsql	ja	ja	ja	nej	nej	nej	tekst+manifest
-private.write_interpretation_proposal(uuid,text,jsonb)	plpgsql	ja	ja	ja	nej	ja	nej	tekst+manifest
+private.write_interpretation_proposal(uuid,text,jsonb)	plpgsql	ja	ja	ja	ja	ja	nej	tekst+manifest
 private.write_publication_identity(uuid,text,jsonb)	plpgsql	ja	ja	nej	nej	nej	nej	manifest
 private.write_publication_persona(uuid,text,jsonb)	plpgsql	ja	ja	ja	nej	nej	nej	manifest
 private.write_record_persona(uuid,text,jsonb)	plpgsql	ja	ja	ja	nej	nej	nej	manifest
@@ -130,11 +146,13 @@ public.red_apply_reimport_record_placement(uuid,text,jsonb)	plpgsql	nej	nej	nej	
 public.red_apply_reimport_relation_disposition(uuid,text,jsonb)	plpgsql	nej	nej	nej	nej	nej	ja	
 public.red_apply_reimport_relation_person_create(uuid,text,jsonb)	plpgsql	nej	nej	nej	nej	nej	ja	
 public.red_apply_reimport_relation_persona(uuid,text,jsonb)	plpgsql	nej	nej	nej	nej	nej	ja	
+public.red_apply_reimport_samme_som(uuid,text,jsonb)	plpgsql	ja	ja	nej	nej	nej	nej	manifest
 public.red_apply_reimport_source_evidence(uuid,text,jsonb)	plpgsql	ja	nej	nej	nej	nej	nej	
 public.red_apply_reimport_source_text_revision(uuid,text,jsonb)	plpgsql	nej	nej	nej	nej	nej	ja	
 public.red_apply_reimport_spouse_create(uuid,text,jsonb)	plpgsql	ja	ja	ja	nej	nej	nej	manifest
 public.red_apply_reimport_spouse_name(uuid,text,jsonb)	plpgsql	ja	ja	ja	ja	ja	nej	tekst+manifest
 public.red_apply_reimport_structure_create(uuid,text,jsonb)	plpgsql	nej	nej	nej	nej	nej	ja	
+public.red_apply_reimport_tillaeg(uuid,text,jsonb)	plpgsql	ja	ja	nej	nej	nej	nej	manifest
 public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone,uuid,jsonb,text)	plpgsql	nej	nej	nej	nej	nej	ja	
 public.red_authorize_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone)	plpgsql	nej	ja	nej	nej	nej	nej	
 public.red_authorize_reimport_case_reversal(uuid,text,uuid,timestamp with time zone)	plpgsql	nej	ja	nej	nej	nej	nej	
@@ -160,3 +178,5 @@ public.red_reverse_reimport_publication(uuid,uuid)	plpgsql	ja	nej	nej	nej	nej	ne
 public.red_slet_person_helt(bigint,text)	plpgsql	nej	nej	nej	nej	nej	ja	
 public.red_source_persona_detail(uuid)	plpgsql	nej	nej	ja	nej	ja	nej	
 public.red_suggest(text,text,bigint,text,text,text,jsonb,text)	plpgsql	ja	nej	nej	nej	nej	nej	
+public.red_tillaeg_afslut(uuid)	plpgsql	ja	ja	nej	nej	nej	nej	
+public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)	plpgsql	nej	nej	nej	nej	ja	nej	

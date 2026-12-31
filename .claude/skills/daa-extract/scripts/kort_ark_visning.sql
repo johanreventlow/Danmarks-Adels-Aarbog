@@ -9,7 +9,7 @@
 --   * personer   {person_id: {vises: false} | {vises: true, skjult, navn, foedt, doed, aegtefaeller, foraeldre}}. Maskeringen sker HER: kun en person, der
 --                er registreret som afdød (levende = false), har andet end `vises`; NULL og ukendte id'er tæller som »kan være nulevende«, og en ægtefælle
 --                eller forælder, der ikke selv er registreret som afdød, er udeladt. `skjult` er en afdød, læserne ikke kan se
---                (public.person_offentlig, samme regel som maalperson_kontrol.sql).
+--                (private.person_grundregel, samme regel som maalperson_kontrol.sql).
 \set QUIET on
 BEGIN READ ONLY;
 WITH i AS (SELECT * FROM private.creation_import WHERE id = :'import_id'::uuid),
@@ -40,7 +40,7 @@ pa AS (SELECT ps.id, ps.persona_key,
               (SELECT fo.v FROM fo WHERE fo.id = ps.id AND fo.predicate = 'person.death') AS doed
          FROM ps),
 oe AS (SELECT DISTINCT v::bigint AS id FROM jsonb_array_elements_text(:'personer'::jsonb) v),
-maa AS (SELECT p.id, NOT public.person_offentlig(p.id) AS skjult, p.visning_navn, p.visning_foedt, p.visning_doed FROM public.person p WHERE p.levende = false),
+maa AS (SELECT p.id, NOT private.person_grundregel(p.id) AS skjult, p.visning_navn, p.visning_foedt, p.visning_doed FROM public.person p WHERE p.levende = false),
 sl AS (SELECT s.slug, s.navn FROM public.slaegt s
         WHERE EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'slaegt' AND w.op = 'INSERT'
                          AND w.pk = jsonb_build_object('id', s.id)))

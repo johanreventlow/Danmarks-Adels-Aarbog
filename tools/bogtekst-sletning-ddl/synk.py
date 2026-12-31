@@ -122,10 +122,11 @@ class Funktion:
     @property
     def indstillinger(self):
         m = re.search(r"SET\s+search_path\s*(?:=|TO)\s*([a-z_]+(?:\s*,\s*[a-z_]+)*)", self.hoved)
-        jit = bool(re.search(r"\bSET\s+jit\s*=\s*off\b", self.hoved))
-        if not m or len(re.findall(r"SET\s", self.hoved)) != 1 + jit:
-            fejl(f"{self.signatur}: forventede netop ét SET search_path og højst SET jit = off")
-        return "search_path=" + ", ".join(re.split(r"\s*,\s*", m[1])) + (", jit=off" if jit else "")
+        # Alle andre SET skal have formen navn=værdi; de sammenlignes i den rækkefølge, de står.
+        andre = re.findall(r"\bSET\s+(?!search_path\b)(\w+)\s*=\s*('[^']*'|[\w.]+)", self.hoved, re.I)
+        if not m or len(re.findall(r"\bSET\s", self.hoved)) != 1 + len(andre):
+            fejl(f"{self.signatur}: forventede netop ét SET search_path og ellers kun SET navn=værdi")
+        return "search_path=" + ", ".join(re.split(r"\s*,\s*", m[1])) + "".join(f", {n}={v}" for n, v in andre)
 
     @property
     def definer(self):

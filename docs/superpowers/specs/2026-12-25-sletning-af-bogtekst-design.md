@@ -52,6 +52,7 @@ dér er det dækningsfunktionen selv, der prøver hver række.
 | **Personens egen post** | Hele posten, også det, der står om ægtefælle og forældre. Deres egne påstande og sidehenvisninger bliver |
 | **En andens post** (som barn, ægtefælle eller forælder) | Hver klausul, der har personens omtale eller er bevis for en fortolkning, personen er part i. Resten af posten bliver |
 | **En overskrift** | Kun når personens omtale er bundet til netop den overskrift. Ellers kontrollisten: et navn i en overskrift er oftest en stamfader eller en navnefælle |
+| **En andens post, der har personens egen post inde i sig** (en ægtefælle i en liste; opgave 12d) | Netop det stykke, når posten ikke er rettet, og ordene er tegn for tegn ens. Ellers kontrollisten (`stykke_i_andens_post`) |
 | **En andens post uden klausul om personen** | Omtalen selv, og posten kommer på kontrollisten |
 
 - **Kun en gældende binding dækker andres tekst.** I en andens post tæller en fortolkning kun, når dens nyeste version ikke er afvist, og personen er part i den gældende udgave af parterne. Har redaktøren afvist forbindelsen, eller er parten rettet
@@ -86,7 +87,7 @@ Den laves på databasen, som den ser ud **efter** dækningen, og dækker **alle 
 - **Én linje pr. post eller biografi,** ikke pr. kopi. Linjen har id, sidetal, grund og positioner, aldrig navn eller tekst. Skærmen viser stedet med et opslag på id (afsnit 5), for redaktøren kan ikke vælge uden at se det.
 - **Feltet er der altid,** når der findes en mærket kilde, også med en tom liste.
 - **Et felt, der er dækket helt, er ikke på listen,** heller ikke når linjen ellers vises uden navn. Eneste undtagelse er et navn i en JSON-nøgle: nøgler dækkes aldrig, så linjen bliver, men uden et valg.
-- **»Lad den stå« gemmes ikke,** for så stod der noget om en slettet. Det er skærmen, der kræver, at alle linjer er set.
+- **»Lad den stå« gemmes ikke,** for så stod der noget om en slettet. For personens egen kontrolliste er det skærmen, der kræver, at alle linjer er set. For det, en dækning ellers fjerner uset, kræver databasen svaret (`skal_besvares` nedenfor).
 - **Kun mærkede kilder kan dækkes.** Hver linje har feltet `kan_daekkes`. Det er sandt, når alle rækkens kilder kan udledes og er mærket: kilden på rækken selv, en påstands henvisninger (også for dens ældre udgaver) eller den biografi, en hændelse er skåret ud af.
   Kan kilden ikke afgøres, eller er teksten også fra en umærket bog, vises linjen kun, og serveren afviser valget (`BOGTEKST_FUND_UKENDT`). En ældre udgave kan kun vælges, når alle kendte udgaver af rækken har en mærket kilde. Det, der **kun** er fra en umærket bog, er ikke på listen.
 - **Det, der lades stå på grund af kilden, er aldrig tavst.** En påstand, der er udgivet fra en fortolkning om personen, dækkes af planen, når alle dens henvisninger er til mærkede bøger. Er den også fra en umærket bog, eller mangler en henvisning sin kilde,
@@ -100,13 +101,34 @@ Grundene er en lukket liste, og hver har sine valg ud over at lade stedet stå:
 |---|---|
 | `navn_staar_stadig`, `omtale_uden_klausul`, `rettet_uden_binding`, `ligner_ikke_bundet` | dæk stedet · dæk hele posten |
 | `ubundet_person` (en kildepersona, der ligner; med dens id) | dæk teksten om den |
+| `tidligere_koblet` (en kildepersona uden profil, som personen før har været koblet til; med dens id, også når navnet ikke ligner) | dæk teksten om den |
+| `stykke_i_andens_post` (personens stykke i en andens post, men ikke helt ens, eller posten er rettet) | dæk stedet, når det er kendt · dæk et stykke, redaktøren markerer · dæk hele posten |
+| `anden_laesning` (posten i en anden læsning af siden, hvor personens stykke ikke er fundet) | som `stykke_i_andens_post` |
+| `bygger_paa_stykket` (en fortolkning om en anden, som bygger på en klausul, der rører det dækkede stykke, også når klausulen begynder før det: »Gift med …«. Kan pladserne ikke sammenlignes, fordi posten er rettet eller læst to gange, er alt det, der bygger på posten, med. Et navn i fortolkningens grundlag er sin egen linje, `anden_oplysning`) | dæk hele feltet |
+| `anden_profil` (en kildepersona, der ligner, men som et tillægs identitetskort binder til en anden profil, der findes; uden den andens id og navn) | dæk stedet |
 | `overskrift`, `overskrift_kopi` (linjenavn, kuld eller etiket med samme ordlyd som en dækket overskrift) | dæk hele feltet |
 | `biografi_aendret`, `biografi_uden_binding`, `haendelse_uden_position`, `aeldre_udgave`, `andens_note`, `anden_oplysning` | dæk stedet · dæk hele feltet |
 | `fri_tekst`, `navn_for_almindeligt`, `intet_navn`, `navn_ikke_soegt` | kun oplysning |
 
+**Reglen: en linje forsvinder kun, når teksten er væk, eller nogen har svaret** (opgave 12u og 12y). For hver linje på listen før en dækning, både personens egen og forhåndsvisningens, gælder bagefter ét af tre:
+den står på listen endnu, dens tekst er dækket eller ændret, eller redaktøren har svaret »lad den stå« i netop den dækning. Søgningen bygger på navne og fødselsår, som selv står i bogens tekst, så en dækning kan fjerne det,
+der viste en helt anden linje. Reglen holdes derfor to steder, som kun deler den liste, redaktøren ser:
+
+- **På forhånd.** Forhåndsvisningen giver i `skal_besvares` de linjer, der kan forsvinde, hver med en nøgle, og `red_slet_kildetekst` afviser med `BOGTEKST_MANGLER_SVAR`, til hver er dækket med eller besvaret. Rører dækningen noget,
+  søgningen bygger på, kræver alle linjer svar. Dækkes kun noget af et stykke i en rettet post, kræver stykket svar, for resten af det har ingen plads bagefter. Det samme gælder en kildeperson, dækningen kun rører noget af. Kan det ikke afgøres, kræves svaret.
+- **Bagefter.** I samme transaktion regnes listen igen, som den er nu, og hvert sted fra før prøves mod reglen. Er den brudt, rulles alt tilbage med `BOGTEKST_LINJE_TABT`. Nettet ser kun på listen, teksten på stedet og svarene, ikke på, hvorfor en linje
+  skulle forsvinde. Det bruger kun id'er og summer, og kun til kaldet er færdigt. Et sted, der kun er på forhåndsvisningens liste, holder, når der intet er tilbage at dække i netop det felt, og en
+  kildeperson, når der intet er tilbage i nogen af hendes rækker, også afviste, ældre versioner og grundlag. Er nettet i tvivl, afviser det.
+
+Nøglen til et svar er en sum af linjen og af den tekst, stedet har nu, så et svar gælder ikke en tekst, der er ændret siden. Svaret gemmes ikke. En rettet post hos en anden bliver på listen, til hele posten er dækket; at navnet er dækket, er ikke nok.
+`red_slet_person_helt` har intet valg, der kan fjerne en linje mellem visning og sletning: listen er regnet med søgeordene fra før dækningen, den er med i summen, og summen prøves, før noget skrives.
+
 »Dæk stedet« gælder **én position** fra linjen, ikke alle træf i feltet: i broderens post kan samme navn også være hans eget mellemnavn. Vælges et sted i en post, regnes posten som berørt, så dens kopier i hændelser og godkendelser følger 3c.
 Har forekomsten ikke en godkendt post, eller er stedet uden for posten, findes kopierne på forekomstens egen nøgle (importens element) og følger med, når de har forekomstens tekst eller en udgave af den.
 En note i en kildepersonas identitet står også i identitetens seneste hændelse, og databasen kræver, at de er ens: vælges den ene, dækkes begge.
+
+**Poster uden profil** (opgave 12d og 12u) er ikke linjer på listen, men et felt for sig, `poster_uden_profil`: antal pr. mærket bog og en sum af id'erne, aldrig navn eller tekst. Feltet er med i den sum, sletningen kræver,
+så en ny post standser den; det gælder alle personer, også dem uden bogtekst. Skærmen henter posterne 2.000 ad gangen, når afsnittet åbnes, og kræver et kryds, som først kan sættes, når teksten i alle posterne er vist, før profilen kan slettes. En kildeperson med to hovedposter har en række for hver. Så er en post, databasen ikke længere ved, hvem er om, aldrig tavs.
 
 ### 3c. Stederne
 
@@ -153,12 +175,14 @@ Summer inde i en dækket JSON-værdi dækkes med resten.
 | Funktion | Ændring |
 |---|---|
 | `red_slet_person_helt_preview`, `red_slet_person_helt` | Forhåndsvisningen får en del om bogens tekst: antal dækkede poster pr. liste, kontrollisten og **hvad der bliver stående fra bøger, der ikke er mærket**. Dækningen sker i samme transaktion som sletningen |
-| Ny: `red_slet_kildetekst_preview`, `red_slet_kildetekst` | Dækker det, redaktøren har valgt: en kildeperson uden profil, en hel post eller et fund på kontrollisten (én position eller hele feltet). Personens id kan gives med; det bruges kun til navnene og til at finde familien. Fundet prøves mod kontrollisten regnet **uden** valg; står det der ikke, afvises det. Kun redaktion; en kildeperson, der er bundet til en profil, afvises |
+| Ny: `red_slet_kildetekst_preview`, `red_slet_kildetekst` | Dækker det, redaktøren har valgt: en kildeperson uden profil, en hel post eller et fund på kontrollisten (én position eller hele feltet). Personens id kan gives med; det bruges kun til navnene og til at finde familien. Fundet prøves mod kontrollisten regnet **uden** valg eller med de valgte kildepersoner og hele poster; står det der ikke, afvises det. For `stykke_i_andens_post` og `anden_laesning` må redaktøren markere et vilkårligt stykke inden for feltet. Det, valget ellers fjerner uset, kræver et svar (`BOGTEKST_MANGLER_SVAR`), og er en linje alligevel væk bagefter, rulles alt tilbage (`BOGTEKST_LINJE_TABT`). Kun redaktion; en kildeperson, der er bundet til en profil, afvises |
+| Ny: `red_slet_poster_uden_profil` | Posterne uden profil, 2.000 ad gangen: bog, side og id, aldrig navn eller tekst. Kun redaktion, og kun mod den sum, forhåndsvisningen gav. Skriver intet |
 | Ny: `red_slet_kildetekst_uddrag` | Læser teksten omkring ét sted, så redaktøren kan se, hvad valget gælder. Kun redaktion, kun registrets kolonner. Rækker i `private` kun fra mærkede kilder; offentlige rækker og deres log, som redaktøren kan læse i forvejen, vises også, når de ikke kan dækkes (undtagen `paastand_korrektion` fra en umærket bog, som ingen klient kan læse, medmindre påstanden er udgivet fra en mærket), så hver linje på kontrollisten kan ses. Skriver intet |
 
 - **Rækkefølgen for redaktøren:** se forhåndsvisningen, tag stilling til hver linje på kontrollisten, slet derefter profilen. Kontrollisten er med i den sum, sletningen kræver, så en ny linje standser den. Sletteboksen siger, at resten ikke kan findes igen bagefter, og ved det første valg, at en dækning ikke kan fortrydes, heller ikke hvis profilen alligevel ikke slettes. Hvert kald er helt eller intet; afbrydes redaktøren, regnes listen på ny.
 - **Planen regnes én gang pr. kald,** under låsene, og gives videre til forhåndsvisning, kontrol og udførelse.
 - **Låsene er dem, personsletningen allerede tager**, udvidet med de berørte lister og poster i samme orden. Andres poster er nye i låsemængden. Dertil kommer listens importrække, fordi dækningen lukker dens fortrydelse. Den tages tidligt og i samme orden som importprogrammet, så de to ikke kan låse hinanden.
+- **Kendt rest: låsene dækker planen, ikke hele kontrollisten.** Låst er planens rækker, de poster og kildepersoner, der dækkes, og importerne i netop deres kilder. Kontrollisten søger i alle mærkede kilder og i familiens biografier, noter og oplysninger, og dem låser intet. Skriver en anden redaktør en note, eller kommer en post til i en anden liste, netop mens dækningen kører, kan linjen mangle i den ene forhåndsvisning; den er på den næste liste. Med én redaktør og ingen samtidig import kan det ikke ske.
 - **Åben import.** Er listens import skrevet, men ikke udgivet, afvises sletningen med besked om at fortryde importen først. Efter udgivelsen lukker
   dækningen selv listens fortrydelse (`vindue_lukket_at` med grund). Det sker ikke af sig selv: i dag lukker den, fordi en række er væk, og ved dækning er alle rækker der stadig.
 - **En fortrudt import** lader i dag teksten stå. Den kan derfor også slettes gennem funktionen for personer uden profil. Om en fortrudt liste skal kunne dækkes samlet, er udeladt, til der er et behov.

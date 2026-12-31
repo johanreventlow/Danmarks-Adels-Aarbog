@@ -725,13 +725,14 @@ BEGIN
   PERFORM pg_temp.forvent('truncate_paa_alle (ingen ekstra)',
     (SELECT count(*) FROM pg_catalog.pg_trigger WHERE tgname='trg_creation_import_truncate')::text,
     (SELECT count(*) FROM private.creation_import_tabelklasse())::text);
-  -- Kontroltabellerne fanges ikke; den eneste trigger på dem er den udskudte finalize-vagt på koblingen (Ruling 17).
+  -- Kontroltabellerne fanges ikke; de eneste triggere på dem er den udskudte finalize-vagt på koblingen (Ruling 17) og
+  -- tillæggets statusvagt (#883, opgave 5b).
   PERFORM pg_temp.forvent('trigger_paa_alle (kontroltabeller)',
-    (SELECT string_agg(tgrelid::regclass::text||':'||tgname,', ') FROM pg_catalog.pg_trigger
+    (SELECT string_agg(tgrelid::regclass::text||':'||tgname,', ' ORDER BY tgname COLLATE "C") FROM pg_catalog.pg_trigger
       WHERE NOT tgisinternal
         AND tgrelid IN ('private.creation_import'::regclass,'private.creation_import_batch'::regclass,
                         'private.creation_import_write'::regclass)),
-    'private.creation_import_batch:trg_creation_import_batch_finaliseret');
+    'private.creation_import_batch:trg_creation_import_batch_finaliseret, private.creation_import:trg_tillaeg_status');
 END $t$;
 \echo OK trigger_paa_alle
 \echo OK trigger_when

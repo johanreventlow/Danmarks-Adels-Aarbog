@@ -15,7 +15,7 @@ import { noterSenestSet, slaegtensStamfader, vaelgStartFokus } from '@daa/core';
 import { useModalFokus } from './components/useModalFokus';
 import { initials } from './data/format';
 import type { MediaItem } from './data/media';
-import { EMPTY_GEO, estateKanonisk, kunModellensPersoner, medSynligeSlaegter, modelForSlaegt, slaegtensPersoner } from '@daa/core';
+import { andreNavne, EMPTY_GEO, estateKanonisk, kunModellensPersoner, medSynligeSlaegter, modelForSlaegt, slaegtensPersoner } from '@daa/core';
 import { besiddelsensSlaegter, personSlaegter, slaegtensGeo, standardSlaegtId, synligeVaaben, traeSlug } from './data/slaegter';
 import { SlaegterProvider, useSlaegtsliste } from './data/useSlaegter';
 import { byggAboutSections, fetchVaabenGalleri, fetchAbout, type AboutRaekker, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type SideDetalje, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
@@ -691,8 +691,8 @@ export default function Folgesvend() {
   const browse = useMemo(() => {
     const bmSet = bmDep ? new Set(bmDep) : null;
     const src = bmSet ? persons.filter((p) => bmSet.has(p.id)) : persons;
-    return buildBrowse(src, query, browseSort, activeLetter, { linjeByPerson, activeLinje: valgtLinje });
-  }, [persons, linjeByPerson, query, browseSort, activeLetter, valgtLinje, bmDep]);
+    return buildBrowse(src, query, browseSort, activeLetter, { linjeByPerson, activeLinje: valgtLinje, andreNavne: (p) => (model ? andreNavne(model, p.id, p.name) : []) });
+  }, [model, persons, linjeByPerson, query, browseSort, activeLetter, valgtLinje, bmDep]);
 
   // /soeg (fase 6b): adressen er eneste kilde til søgeord og filtre; ændringer skrives i adressen (replace).
   const soegFiltreNu = useMemo(() => soegFiltre(loc.search), [loc.search]);

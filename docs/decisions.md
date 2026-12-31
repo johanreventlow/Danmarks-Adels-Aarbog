@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: et slægtsnavn kan stå på en person og følge mandslinjen (projektejeren, 2026-12-31)
+
+- **Hvad:** To nye faktatyper på en person: `slægtsnavn` går til efterkommerne i mandslinjen, `slægtsnavn_personligt` gælder kun personen. Nærmeste navn opad vinder; uden
+  et gælder linjens navn. Design: `docs/superpowers/specs/2026-12-30-navn-foelger-mandslinjen-design.md`.
+- **Hvorfor:** Bogen giver navne som Ahlefeldt-Laurvig til en person og hans efterkommere, ikke til en trykt linje.
+- **Går ikke videre** gennem en datter, en adoption uden for slægten eller en omstridt forbindelse. Er faren uklar, gælder linjens navn.
+- **Fravalgt:** egen skriver, et antal før der gemmes, og navnet i ændringsloggen (loggen viser kun, at det er registreret). Tages op, hvis det savnes.
+- **Gælder kun Redaktionen på web.** Appen viser navnene, men kan ikke oprette dem.
+
 ## BESLUTTET: web og app har samme grundidé: samme opbygning og samme ord, forskellig form og vægt (projektejeren, 2026-12-29)
 
 - **Reglen:** web og app har samme opbygning og samme ord: hvilke steder der findes, hvad de hedder, deres adresser, og hvad en visning viser. De må være forskellige i
@@ -23,7 +32,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   linje, der bærer navnet. Steder har fortsat `place_navneform`. Bogens ord ændres aldrig.
 - **Slægtsnavnet sættes ikke på et navn, der allerede ender på det** i en af de kendte skrivemåder. Klammer, parenteser til sidst og »til (gods)« tæller ikke med.
 - **Systemet gætter ikke:** tilnærmet lighed bruges kun til søgning og match, aldrig til at vise eller gemme et navn.
-- **Åbent:** Ahlefeldts grene med dobbeltnavn. Navnet følger en person og mandslinjen, ikke en trykt linje; forslag i `docs/superpowers/specs/2026-12-30-navn-foelger-mandslinjen-design.md`.
+- **Ahlefeldts grene med dobbeltnavn** er besluttet 2026-12-31, se ovenfor.
 - Design og fravalg: `docs/superpowers/specs/2026-12-28-navneformer-design.md`.
 
 ## BESLUTTET: »Ingen post i …« under Familie, når den valgte udgave ikke har barnet (projektejeren, 2026-12-28)
@@ -457,7 +466,7 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
   ved vielsen; dato og sted ses. [Design](superpowers/specs/2026-12-25-synlighed-vielse-og-ti-aar-design.md).
 - **En død person er skjult for gæster i ti år efter dødsfaldet** (#909, projektejeren 26/12: »Godkend reglen«). Er dødsåret ukendt, er personen skjult,
   til der er gået 110 år fra fødslen. Er begge år ukendte, ses personen som i dag. Talt i prod 26/12: 4 af 914 synlige personer skjules, og ingen børn
-  mister en synlig forælder. Regnes ud ved hvert opslag; en gemt dato er fravalgt. Bygges efter vielsesreglen, og ikke mens en import er i gang. Samme design. Intet er bygget.
+  mister en synlig forælder. Regnes ud ved hvert opslag; en gemt dato er fravalgt. Bygges efter vielsesreglen, og ikke mens en import er i gang. Samme design. I prod 2026-12-31 (§135).
 - **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. Hver databaseændring og hver import kræver sit eget ja.
 
 ## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)

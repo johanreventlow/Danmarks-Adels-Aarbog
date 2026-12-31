@@ -574,6 +574,19 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # gruppe i et regulært udtryk (relation_child_ref_flok, tvivl_i_parentes, sikkert_aar, foedt_efter, vielse_senest), mindste ordlængde
   # (barn_ordinal_af_overskrift) eller »3. Gang« i en kommentar (top_level) — intet af det er et source_id.
   # generic_invariant: private.tillaeg_tilstand (#883) skriver intet; {3} er formen af en uuid, og $3 er en bindeparameter i dynamisk SQL.
+  # generic_invariant: public.red_apply_reimport_tillaeg (#883) kalder trinnets funktion med $3 som bindeparameter (nøglens anden del).
+  # generic_invariant: private.tillaeg_kraev_noegler og private.tillaeg_kvittering_ok (#883) skriver intet; {3} er formen af en uuid.
+  # generic_invariant: private.tillaeg_maal_kontroller (#883) skriver intet; {3} er formen af en uuid. tillaeg_tilstand#2 er 5b's udgave med $3 som
+  # bindeparameter. creation_import_tabelklasse og person_purge_undtagelser defineres igen i blokken tillaeg-kerne; tallet står i begrundelser
+  # (»invariant 1, … pkt. 3«) og kommentarer — intet af det er et source_id.
+  # generic_invariant: private.tillaeg_trin_godkendelse, private.tillaeg_trin_accept og private.tillaeg_trin_faktum (#883): formen af en uuid; private.tillaeg_trin: dispatchtabellens nummer.
+  # generic_invariant: private.tillaeg_trin_vielse bruger {3} i uuid-formen. Personsletningens fælles plan erstattes
+  # i tillægsblokken og beholder sine tre faseangivelser; vagten person_purge_tilladt erstattes også, og dens tal er i en kommentar.
+  # generic_invariant: private.check_tillaeg_regel (#883) skriver intet; {3} er formen af en uuid.
+  # creation_import_projektion defineres også igen i blokken; tallene er »#622 trin 3« og »kort spor 3« i kommentarer.
+  # Tillægsblokken erstatter også nogle fælles funktioner. Tallet i red_finalize_import_batch er et trin i en kommentar,
+  # og i decide_source_persona_identity er begge tal afsnitsnumre i kommentarer. import_fortryd_beregn beholder sine tre bindeparametre. De øvrige forekomster er klassificeret ovenfor.
+  # Personsletningens forhåndsvisning og kontrollisten erstattes også; tallene er et afsnitsnummer i en kommentar, en kolonne i GROUP BY og en rang.
   forventet <- list(
     "l1a-schema" = c("l1a-schema/private.record_placement_plan#1/integer_3/001",
                      "l1a-schema/private.sted_kerneord#1/integer_3/001",
@@ -597,14 +610,74 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      "l1a-schema/private.koordinat_version#1/integer_3/001",
                      "l1a-schema/public.public_person_kreds#1/integer_3/001",
                      "l1a-schema/private.tillaeg_tilstand#1/integer_3/001",
-                     "l1a-schema/private.tillaeg_tilstand#1/integer_3/002"),
+                     "l1a-schema/private.tillaeg_tilstand#1/integer_3/002",
+                     "l1a-schema/private.tillaeg_kraev_noegler#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_kvittering_ok#1/integer_3/001",
+                     "l1a-schema/public.red_apply_reimport_tillaeg#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_maal_kontroller#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_tilstand#2/integer_3/001",
+                     "l1a-schema/private.creation_import_tabelklasse#1/integer_3/001",
+                     "l1a-schema/private.creation_import_tabelklasse#1/integer_3/002",
+                     "l1a-schema/private.creation_import_tabelklasse#1/integer_3/003",
+                     "l1a-schema/private.creation_import_projektion#1/integer_3/001",
+                     "l1a-schema/private.creation_import_projektion#1/integer_3/002",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/001",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/002",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/003",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/004",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/005",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/006",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/007",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/008",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/009",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/010",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/011",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/012",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/013",
+                     "l1a-schema/private.person_purge_undtagelser#1/integer_3/014",
+                     "l1a-schema/private.tillaeg_trin_godkendelse#1/integer_3/001",
+                     "l1a-schema/private.check_tillaeg_regel#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_trin_accept#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_trin_faktum#1/integer_3/001",
+                     sprintf("l1a-schema/private.person_purge_plan_fra_historik#1/integer_3/%03d", 1:3),
+                     "l1a-schema/private.person_purge_tilladt#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_trin_vielse#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_trin#1/integer_3/001"),
     "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
-                        "l1a-migration/private.record_placement_plan#1/integer_3/001"))
+                        "l1a-migration/private.record_placement_plan#1/integer_3/001"),
+    "tillaeg-migration" = paste0("tillaeg-migration/", c(
+      sprintf("private.import_fortryd_beregn#1/integer_3/%03d", 1:3),
+      "private.person_purge_preview_fra_plan#1/integer_3/001",
+      sprintf("private.bogtekst_plan#1/integer_3/%03d", 1:8),
+      sprintf("private.bogtekst_kontrol#1/integer_3/%03d", 1:2),
+      "private.tillaeg_kraev_noegler#1/integer_3/001",
+      "private.tillaeg_kvittering_ok#1/integer_3/001",
+      "public.red_apply_reimport_tillaeg#1/integer_3/001",
+      "private.validate_reimport_authorization_payload#1/integer_3/001",
+      "public.red_reimport_batch_result#1/integer_3/001",
+      "public.red_finalize_import_batch#1/integer_3/001",
+      "private.tillaeg_maal_kontroller#1/integer_3/001",
+      "private.tillaeg_tilstand#1/integer_3/001",
+      sprintf("private.creation_import_tabelklasse#1/integer_3/%03d", 1:3),
+      sprintf("private.creation_import_projektion#1/integer_3/%03d", 1:2),
+      sprintf("private.person_purge_undtagelser#1/integer_3/%03d", 1:14),
+      "private.tillaeg_trin_godkendelse#1/integer_3/001",
+      "private.check_tillaeg_regel#1/integer_3/001",
+      "private.tillaeg_trin_accept#1/integer_3/001",
+      "private.decide_source_persona_identity#1/integer_3/001",
+      "private.decide_source_persona_identity#1/integer_3/002",
+      "private.tillaeg_trin_faktum#1/integer_3/001",
+      sprintf("private.person_purge_plan_fra_historik#1/integer_3/%03d", 1:3),
+      "private.person_purge_tilladt#1/integer_3/001",
+      "private.tillaeg_trin_vielse#1/integer_3/001",
+      "private.tillaeg_trin#1/integer_3/001")))
   for (kilde in list(list(navn = "l1a-schema", d = l1a_schema_lines()), list(navn = "l1a-migration", d = l1a_migration_lines()))) {
     obs <- writer_literal_occurrences(kilde$d$lines, kilde$navn, kilde$d$first)
     testthat::expect_identical(if (is.null(obs)) character() else obs$test_name, forventet[[kilde$navn]], info = kilde$navn)
   }
+  tillaeg <- writer_semantic_section_occurrences("db-migrations.sql", "-- BEGIN tillaeg-kerne", "-- END tillaeg-kerne", "tillaeg-migration")
+  testthat::expect_identical(tillaeg$test_name, forventet[["tillaeg-migration"]])
 })
 
 testthat::test_that("the four new wrappers and their private writers exist in schema and migration and check the contract before the writer lock", {

@@ -75,6 +75,9 @@ tmp/
 # Affald fra fejlagtige pnpm-kald — repoet bruger npm workspaces (én rod-lockfile)
 .pnpm-store/
 
+# Fejltekster fra tillæggets program (apply_reimport.R --tillaeg): kan rumme navne og bogens ord
+tillaeg-fejl-*.txt
+
 # Log-output fra tests/ci/*.sh (lokalt og i CI)
 ci-out/
 

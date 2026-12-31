@@ -4,7 +4,7 @@ import { physicalPersonIds, type LivsRaekke, type PublicPersonFactRow, type Reda
 import { supabase } from '../supabase';
 import { fetchPersonDetail, type PersonDetailData } from '../data/public';
 import { hentFaktaDetaljer } from '../data/kortredaktoer';
-import { FAKTATYPE_FELT, fetchPersonEvidence, fetchPersonRelationer, type FeltEvidens, type Oplysning, type PersonRelation } from '../data/redaktionRead';
+import { FAKTATYPE_FELT, fetchPersonEvidence, fetchPersonRelationer, hentKanSes, type FeltEvidens, type Oplysning, type PersonRelation } from '../data/redaktionRead';
 import type { AppModel } from '../data/types';
 
 export type Gruppe = { ids: string[]; nyesteId: string; uafklaret: boolean }; // ids[0] = nyesteId
@@ -139,13 +139,18 @@ export async function hentSamlet(model: AppModel, gruppe: Gruppe): Promise<Samle
   return { gruppe, detail, evidens, egne, livsraekker, relationer: relationer.flat().sort((a, b) => a.relationId - b.relationId) };
 }
 
-/** Rækkens navn og synlighed. `levende` null = det er ikke oplyst; gæster ser kun en række, der er mærket som død. */
-export type PersonStatus = { id: string; navn: string | null; levende: boolean | null; privat: boolean; upubliceret: boolean };
+/** Rækkens navn og synlighed. `levende` null = det er ikke oplyst; gæster ser kun en række, der er mærket som død.
+ *  `skjult`: databasens svar er, at gæster ikke ser rækken, også når den kun er skjult, fordi personen er død for nylig (#909). */
+export type PersonStatus = { id: string; navn: string | null; levende: boolean | null; privat: boolean; upubliceret: boolean; skjult?: boolean };
 export async function hentPersonStatus(ids: string[]): Promise<PersonStatus[]> {
   type Raa = { id: number; visning_navn: string | null; visning_fuldt_navn: string | null; levende: boolean | null; privat: boolean | null; staged: boolean | null };
-  const raekker = await personRaekker<Raa>(ids, 'id,visning_navn,visning_fuldt_navn,levende,privat,staged');
-  return ids.map((id) => {
+  const [raekker, kanSes] = await Promise.all([
+    personRaekker<Raa>(ids, 'id,visning_navn,visning_fuldt_navn,levende,privat,staged'),
+    Promise.all(ids.map((id) => hentKanSes(Number(id)))),
+  ]);
+  if (kanSes.includes(undefined)) throw new Error('Det kunne ikke hentes, om gæster kan se personen');
+  return ids.map((id, i) => {
     const r = raekker.get(id);
-    return { id, navn: r?.visning_fuldt_navn || r?.visning_navn || null, levende: r?.levende ?? null, privat: r?.privat === true, upubliceret: r?.staged === true };
+    return { id, navn: r?.visning_fuldt_navn || r?.visning_navn || null, levende: r?.levende ?? null, privat: r?.privat === true, upubliceret: r?.staged === true, skjult: !kanSes[i] };
   });
 }

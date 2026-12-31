@@ -28,7 +28,8 @@ export type RetPlads =
 
 /** De slags, redaktionens formularer kender (FELT_FAKTATYPE; en test holder dem ens uden at hente skrivelaget hertil). */
 export const KENDTE_FAKTATYPER: ReadonlySet<string> = new Set(['navn', 'fødenavn', 'fødsel', 'død', 'titel', 'dåb', 'begravelse',
-  'floruit', 'naturalisering', 'overhoved', 'dekoration', 'dødsårsag', 'klosterindgang', 'tilnavn', 'adling']);
+  'floruit', 'naturalisering', 'overhoved', 'dekoration', 'dødsårsag', 'klosterindgang', 'tilnavn', 'adling',
+  'slægtsnavn', 'slægtsnavn_personligt']);
 
 const KNAP: CSSProperties = { display: 'inline-flex', alignItems: 'center', alignSelf: 'flex-start', fontFamily: T.sans, fontSize: 13, lineHeight: '18px', fontWeight: 600, color: T.bordeaux, background: 'none', border: 0, padding: 0, cursor: 'pointer', textDecoration: 'underline' };
 const TEKST: CSSProperties = { alignSelf: 'flex-start', fontFamily: T.sans, fontSize: 12, color: T.inkMuted };

@@ -6,7 +6,7 @@ import { faktaVaerdierEns } from './factEquality';
 import { REDAKTION_UNDTAGET, REDAKTIONENS, type RedaktionensKilde } from './redaktionensOplysning';
 
 const NAVN: Record<string, string> = {
-  navn: 'Navn', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
+  navn: 'Navn', slægtsnavn_personligt: 'Slægtsnavn, kun personen', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
   adling: 'Adlet', floruit: 'Nævnt', klosterindgang: 'Klosterindgang', overhoved: 'Overhoved', død: 'Død',
   dødsårsag: 'Dødsårsag', begravelse: 'Begravet',
 };
@@ -61,10 +61,6 @@ export const redaktionensTekst = (o: RedaktionensOplysning): string =>
 /** Når linjens egen værdi er redaktionens: mærket foran den første af dens kilder, eller alene. */
 export const redaktionensMaerke = (kilder: RedaktionensKilde[]): RedaktionensKilde[] =>
   (kilder.length ? kilder.map((k, i) => (i === 0 ? { ...k, tekst: `${REDAKTIONENS}. ${k.tekst}` } : k)) : [{ tekst: REDAKTIONENS, vurdering: false }]);
-
-/** Kan læserne se personen, efter dens egne mærker? Er det ukendt, om den lever (NULL), kan de ikke. */
-export const laesereKanSe = (p: { levende: boolean | null; privat: boolean | null; staged: boolean | null } | null | undefined): boolean =>
-  p?.levende === false && !p.privat && !p.staged;
 
 /** Under kildefeltet til en persons oplysning: hvad siden viser af det, redaktøren angiver. Navne og en bogs
  *  egne ord får intet mærke, og er personen skjult for læserne, ses intet; så nævnes kun noten. Stamtræet viser dog altid den bog, »forældre ukendt« er bundet til. `bogens-ord` også, når en udgave er valgt, men ikke hvis ord det er.

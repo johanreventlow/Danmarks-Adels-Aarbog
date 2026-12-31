@@ -30,7 +30,7 @@ beforeEach(async () => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('adresserne er appens egne', () => {
-  test.each([['gæst', undefined], ['medlem', 'token-a']])('%s: slægten og bladenes pins hentes uden et eneste kald mere', async (_navn, token) => {
+  test.each([['gæst', undefined], ['medlem', 'token-a']])('%s: slægten og bladenes pins hentes uden flere kald end skrivemåderne', async (_navn, token) => {
     if (token) login(token);
     t.spoergTidligt('/', '');
     const tidlige = kald();
@@ -40,9 +40,12 @@ describe('adresserne er appens egne', () => {
     const { fetchFeedPins } = await import('../feedPins');
     const { hentSlaegtRaekker } = await import('../slaegtRaekker');
     await Promise.all([loadModel(), fetchFeedPins(), hentSlaegtRaekker()]);
-    expect(kald()).toEqual(tidlige);
+    // Skrivemåderne (navneformer.ts) spørger appen selv om: der er ikke plads til dem i startfilens 5 kB.
+    const udenSkrivemaader = () => kald().filter((u) => !u.startsWith('fact?'));
+    expect(udenSkrivemaader()).toEqual(tidlige);
+    expect(kald()).toHaveLength(tidlige.length + 1);
     await loadModel(); // og næste gang spørger appen selv om det samme
-    expect(kald().slice(tidlige.length).sort()).toEqual(tidlige.filter((u) => !u.startsWith('feed_pin') && !u.startsWith('slaegt?')).sort());
+    expect(udenSkrivemaader().slice(tidlige.length).sort()).toEqual(tidlige.filter((u) => !u.startsWith('feed_pin') && !u.startsWith('slaegt?')).sort());
   });
 });
 
