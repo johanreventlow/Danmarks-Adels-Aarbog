@@ -1,5 +1,5 @@
 -- Listens kilde og dens mærke i private.bogtekst_sletbar (#883), i én transaktion. Kan køres igen: findes begge, ændres intet. Mærket kan ikke fjernes, så en
--- kilde genbruges kun, når nøglen og alt indhold er listens eget. Køres af liste.py: -v noegle= titel= udgave= aar= grund= skriv=0|1. skriv=0 ruller tilbage.
+-- kilde genbruges kun, når nøglen og alt indhold er listens eget. Køres af liste.py med noegle, titel, udgave, aar, grund og skriv=0|1. skriv=0 ruller tilbage.
 BEGIN;
 SET LOCAL lock_timeout='3s';
 SET LOCAL idle_in_transaction_session_timeout='60s';
@@ -12,8 +12,8 @@ BEGIN
   LOCK TABLE public.source IN SHARE ROW EXCLUSIVE MODE;
   SELECT * INTO v FROM public.source WHERE import_key=v_noegle;
   IF NOT FOUND THEN
-    -- En anden række for samme trykte liste skal et menneske se på; ellers fik den samme bog to kilder.
-    IF EXISTS (SELECT 1 FROM public.source WHERE slags='præsensliste' AND udgave=v_udgave) THEN RAISE EXCEPTION 'LISTE_KILDE_UDEN_NOEGLE'; END IF;
+    -- En række uden nøgle kan være den samme liste, lagt ind i hånden; den skal et menneske se på. En række med en anden nøgle er en anden slægts liste i samme bind.
+    IF EXISTS (SELECT 1 FROM public.source WHERE slags='præsensliste' AND udgave=v_udgave AND import_key IS NULL) THEN RAISE EXCEPTION 'LISTE_KILDE_UDEN_NOEGLE'; END IF;
     INSERT INTO public.source(slags,titel,udgave,aar,ekstern,import_key) VALUES ('præsensliste',v_titel,v_udgave,v_aar,false,v_noegle) RETURNING * INTO v;
   ELSIF (v.slags,v.titel,v.udgave,v.aar,v.ekstern) IS DISTINCT FROM ('præsensliste',v_titel,v_udgave,v_aar,false) THEN
     RAISE EXCEPTION 'LISTE_KILDE_ANDET_INDHOLD';

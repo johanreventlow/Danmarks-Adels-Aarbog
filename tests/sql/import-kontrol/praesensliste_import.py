@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 import tillaeg_ende_til_ende as ee
@@ -183,6 +184,27 @@ def proev_plan() -> None:
     print("  ændret plan: afvist i alle trin")
 
 
+def uden_ord_paa_linjen() -> str:
+    """Alle underprocessers kommandolinjer i trinnet ark, som rummer flest af bogens ord."""
+    koer, linjer, ud = li.Liste.koer, [], io.StringIO()
+
+    def spion(self, navn, argv, **valg):
+        linjer.append(" ".join(map(str, argv)).replace(str(fil("")), "").replace(str(ROD), ""))
+        return koer(self, navn, argv, **valg)
+    li.Liste.koer = spion
+    try:
+        with contextlib.redirect_stdout(ud):
+            kode = li.main(["ark", "--mappe", str(fil("")), "--kopi", KOPI])
+    finally:
+        li.Liste.koer = koer
+    steder = {v["sted"] for v in json.loads(fil("plan.json").read_text())["vielser"] if v["sted"]}
+    kraev(kode == 0 and steder and len(linjer) > 8, f"exit {kode}, {len(steder)} steder, {len(linjer)} programmer")
+    fundet = [l for l in linjer if NAVNE.search(l) or any(s in l for s in steder)]
+    kraev(not fundet, f"bogens ord står på kommandolinjen: {fundet}")
+    print(f"  ark: ingen af de {len(linjer)} kommandolinjer har et navn eller et af vielsernes steder")
+    return tjek_udskrift(ud.getvalue())
+
+
 def forbered_afbrudt() -> None:
     """Forbindelsen ryger, mens det andet manifest gemmes: det er i basen, men svaret kom ikke. Så er udfaldet ukendt, og trinnet kan køres igen."""
     uroert("forbered uden flag", lambda: kald("forbered", siger="kilde kan skrives"))
@@ -217,8 +239,12 @@ def kopien() -> dict:
     gemt = fil("liste.json").read_text()
     fil("liste.json").write_text(json.dumps(OPSAET | {"kilde": OPSAET["kilde"] | {"titel": "En anden titel"}}))
     uroert("en anden titel", lambda: kald("kilde", "--skriv", kode=1, siger="LISTE_KILDE_ANDET_INDHOLD"))
+    # En anden slægts liste i samme bind har en anden nøgle og må gerne lægges ind; en række uden nøgle skal et menneske se på.
     fil("liste.json").write_text(json.dumps(OPSAET | {"noegle": "en-anden-noegle"}))
-    uroert("en anden nøgle", lambda: kald("kilde", "--skriv", kode=1, siger="LISTE_KILDE_UDEN_NOEGLE"))
+    uroert("en anden nøgle", lambda: kald("kilde", siger="Rullet tilbage"))
+    psql(f"SET session_replication_role=replica; UPDATE public.source SET import_key=NULL WHERE import_key='{ee.LISTE}'")
+    uroert("en kilde uden nøgle", lambda: kald("kilde", "--skriv", kode=1, siger="LISTE_KILDE_UDEN_NOEGLE"))
+    psql(f"SET session_replication_role=replica; UPDATE public.source SET import_key='{ee.LISTE}' WHERE slags='præsensliste' AND udgave='1901' AND import_key IS NULL")
     fil("liste.json").write_text(gemt)
     print("  kilde: svaret forsvandt, og kørt igen blev den genbrugt")
     uroert("opret uden flag", lambda: kald("opret", siger="Rullet tilbage"))
@@ -230,7 +256,9 @@ def kopien() -> dict:
     forbered_afbrudt()
     kraev(ee.laes_alle() == laest, "en læser kan se noget, før tillægget er udgivet")
     kald("synlighed", kode=1, siger="LISTE_RAEKKEFOELGE")
-    uroert("ark", lambda: kald("ark", siger="OK ark"))
+    uroert("fortryd uden et ark", lambda: kald("fortryd", "--skriv", kode=1, siger="STOP LISTE_RAEKKEFOELGE: tillægget er kun forberedt"))
+    uroert("ark", uden_ord_paa_linjen)
+    uroert("fortryd uden svar", lambda: kald("fortryd", "--skriv", kode=1, siger="STOP LISTE_RAEKKEFOELGE: tillægget er kun forberedt"))
     kald("proev", kode=1, siger="SVAR_UDEN_HVEM")
     (mappe / "kernesvar.json").write_text(json.dumps(json.loads((mappe / "skabelon.json").read_text()) | {"hvem": "CL"}))
     kald("proev", kode=1, siger="KORT_UBESVARET")
@@ -324,6 +352,45 @@ def udgivelse(mappe: Path) -> None:
     print("  fortryd: alle tabeller i public er som før, bortset fra ændringsloggen; private bogføring:", ", ".join(t for t in rest if t.startswith("private.")))
 
 
+def anden_liste() -> None:
+    """To slægters lister fra samme bind efter hinanden på samme base, den nyeste taget tilbage først."""
+    kode = Path(ee.__file__).read_text()
+    for fra, til in (("daa:test", "daa:anden"), ('"ee-liste"', '"ee-anden"'), ('TMP / "liste"', 'TMP / "liste-b"'), ("skovrider, g.", "godsejer, g."), ("tømrer.", "murer.")):
+        kraev(fra in kode, f"fixturen har ikke »{fra}«")
+        kode = kode.replace(fra, til)
+    b = types.ModuleType("anden")
+    b.__file__ = ee.__file__
+    exec(compile(kode, "anden", "exec"), b.__dict__)
+    b.liste_til_plan()
+    (TMP / "liste-b/liste.json").write_text(json.dumps(OPSAET | {"noegle": "ee-anden", "plan_udgave": "daa:anden"}))
+
+    def koer(hvilken: str, *trin) -> str:
+        global fil
+        gemt, fil = fil, ee.fil if hvilken == "a" else b.fil
+        try:
+            for t in trin:
+                ud = kald(t, *(("--skriv",) if t in li.SKRIVENDE else ()))
+                if t == "ark":
+                    besvar(fil(f"kopi-{KOPI}"))
+            return ud
+        finally:
+            fil = gemt
+    alle = ("kilde", "opret", "forbered", "ark", "synlighed", "proev", "udgiv", "efter")
+    start, laest = aftryk(), ee.laes_alle()
+    koer("a", *alle)
+    mellem = ee.laes_alle()
+    koer("b", *alle)
+    kraev(psql("SELECT count(DISTINCT id)||'|'||count(DISTINCT udgave) FROM public.source WHERE slags='præsensliste'") == "2|1", "de to lister har ikke hver sin kilde med samme udgave")
+    koer("a", "efter")
+    koer("b", "fortryd")
+    kraev(ee.laes_alle() == mellem, "efter fortrydelsen af den anden liste ser en læser noget andet end efter den første")
+    koer("a", "efter", "fortryd")
+    kraev(ee.laes_alle() == laest, "efter begge fortrydelser ser en læser noget andet end før")
+    rest = {t for t in forskel(start, aftryk()) if t.startswith("public.")}
+    kraev(rest <= {"public.source", "public.change_set", "public.change_event"}, f"i public er {rest} anderledes")
+    print("  to lister fra samme bind: begge udgivet efter hinanden og taget tilbage i omvendt orden")
+
+
 def proev_prod() -> None:
     """Prod-vejens vagter, mod en anden lokal base med de samme personer."""
     tp.BASE = ee.BASE = PROD
@@ -387,7 +454,11 @@ def main() -> int:
     subprocess.run(["createdb", "-T", f"{PRAEFIKS}_grund", KOPI], env=E, check=True)
     kald("kilde", "--skriv", kode=1, siger="LISTE_FORKERT_BASE")
     proev_prod()
-    aabne = [str(f.relative_to(fil(""))) for m in (f"kopi-{KOPI}", "prod") for f in fil(m).rglob("*") if f.stat().st_mode & 0o077]
+    tp.BASE = ee.BASE = KOPI
+    tp.psql.__defaults__ = (KOPI,)
+    fil(f"kopi-{KOPI}").rename(fil("kopi-gammel"))
+    anden_liste()
+    aabne = [str(f.relative_to(fil(""))) for m in (f"kopi-{KOPI}", "kopi-gammel", "prod") for f in fil(m).rglob("*") if f.stat().st_mode & 0o077]
     kraev(not aabne, f"andre kan læse {aabne}")
     print(f"  tid: {time.monotonic() - t0:.0f} s")
     return 0

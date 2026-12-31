@@ -218,6 +218,32 @@ def test_basen_der_ikke_svarer_efter_en_skrivning_er_ukendt(tmp_path):
     assert e.value.ukendt
 
 
+@pytest.mark.parametrize("v", ["Åby", "O'Høje", "a\\nb\\", "to\nlinjer\r\n", ":noegle :'noegle' `ls` \"x\"", "", '[{"a": "b\\"c\\u00e6"}]', 7])
+def test_en_vaerdi_til_psql_staar_paa_en_linje(v):
+    t = li.psql_tekst(v)
+    assert "\n" not in t and "\r" not in t and t[0] == t[-1] == "'"
+    # Læst igen efter psql's regler giver den det samme.
+    ud, i, inde = [], 0, t[1:-1]
+    while i < len(inde):
+        assert inde[i] != "'"
+        if inde[i] == "\\":
+            i += 1
+            ud.append({"n": "\n", "r": "\r"}.get(inde[i], inde[i]))
+        else:
+            ud.append(inde[i])
+        i += 1
+    assert "".join(ud) == str(v)
+
+
+def test_vaerdier_staar_aldrig_paa_kommandolinjen(tmp_path):
+    x, set_ = bar_liste(tmp_path), []
+    x.koer = lambda navn, argv, ind=None, **_: set_.append((argv, ind)) or subprocess.CompletedProcess(argv, 0, "", "")
+    x.psql("proeve", Path("x.sql"), steder='["Opdigteby"]')
+    argv, ind = set_[0]
+    assert "Opdigteby" not in " ".join(map(str, argv)) and ind == "\\set steder '[\"Opdigteby\"]'\n"
+    assert argv.index(li.lk.VAGT) < argv.index("-") < argv.index(Path("x.sql"))
+
+
 def test_scriptet_lover_aldrig_at_intet_er_skrevet():
     assert "intet er skrevet" not in Path(li.__file__).read_text(encoding="utf-8")
 

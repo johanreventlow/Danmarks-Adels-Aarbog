@@ -69,7 +69,7 @@ TABT = re.compile(r"FATAL|connection to server|server closed the connection|coul
 
 FORKLARING = {
     "LISTE_LAAS": "en anden kørsel er i gang i samme mappe",
-    "LISTE_KILDE_UDEN_NOEGLE": "basen har allerede en præsensliste med samme udgave, men uden listens nøgle; se på den, før der laves en kilde til",
+    "LISTE_KILDE_UDEN_NOEGLE": "basen har allerede en præsensliste med samme udgave og uden nogen nøgle; det kan være den samme liste, så se på den, før der laves en kilde til",
     "LISTE_KILDE_ANDET_INDHOLD": "kilden med listens nøgle har en anden titel, udgave eller et andet år end liste.json",
     "LISTE_PLAN_UDGAVE": "plan_udgave i liste.json er ikke udgaven i plan.json; en af filerne hører til en anden liste",
     "LISTE_PROFIL_DRIFT": "basen har en profil med samme navn og et andet indhold",
@@ -132,6 +132,13 @@ def laes(sti: Path):
 
 def skriv(sti: Path, data) -> None:
     write_private_replace(sti, data if isinstance(data, (str, bytes)) else json.dumps(data, ensure_ascii=False, sort_keys=True, indent=1) + "\n")
+
+
+def psql_tekst(v: object) -> str:
+    """En værdi til psql's \\set, i enkelte anførselstegn på én linje. Dér læses kun '' og omvendt skråstreg særligt; :navn og `kommando` er almindelig tekst."""
+    for fra, til in (("\\", "\\\\"), ("'", "\\'"), ("\n", "\\n"), ("\r", "\\r")):
+        v = str(v).replace(fra, til)
+    return f"'{v}'"
 
 
 def tabt(kode: int, fejl: str) -> bool:
@@ -282,10 +289,9 @@ class Liste:
                     f"den siger, hvad basen selv har. Kør derefter samme trin igen{f' (udskrift {sti})' if sti else ''}", ukendt=True)
 
     def psql(self, navn: str, fil: Path, skriver: bool = False, **var) -> str:
-        argv = ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"]
-        for k, v in var.items():
-            argv += ["-v", f"{k}={v}"]
-        return self.koer(navn, [*argv, *(() if self.prod else ("-f", lk.VAGT)), "-f", fil], skriver=skriver).stdout
+        """Variablerne går ind som \\set på stdin: en kommandolinje kan alle på maskinen læse, og den har en højeste længde."""
+        ind = "".join(f"\\set {k} {psql_tekst(v)}\n" for k, v in var.items())
+        return self.koer(navn, ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", *(() if self.prod else ("-f", lk.VAGT)), "-f", "-", "-f", fil], ind=ind, skriver=skriver).stdout
 
     def hent(self, navn: str, fil: Path, ud: str, **var) -> dict:
         """Et opslag, hvis svar rummer navne: gennem `presens_kernark.py gem` til en privat fil."""
@@ -672,7 +678,9 @@ class Liste:
         krav(imp["status"] in tillaeg_pakke.FORTRYD_FRA, "TILLAEG_STATUS", f"importens status er »{imp['status']}«, så der er intet at fortryde")
         # Er tillægget aldrig godkendt i basen, er der kun de private rækker, og så kan det seneste ark bruges.
         ark = self.fil("udgivet-ark.json" if imp["ark_sha256"] else "ark.json")
-        krav(ark.exists() and imp["ark_sha256"] in (None, sha(ark)), "TILLAEG_ARK_FREMMED")
+        krav(ark.exists() or imp["ark_sha256"], "LISTE_RAEKKEFOELGE", "tillægget er kun forberedt: ingen læser kan se det, så det kan blive liggende. Skal det tages tilbage alligevel, kræver "
+             "kernen et besvaret ark: kør ark, svar i kernesvar.json, kør synlighed, og kør så fortryd igen")
+        krav(ark.exists() and imp["ark_sha256"] in (None, sha(ark)), "TILLAEG_ARK_FREMMED", "arket, tillægget er udgivet med, mangler i mappen eller er ændret; find det i kopien af listens mappe")
         self.statistik()
         svar = self.svar(self.tillaeg("fortryd-proev", self.pakke(ark, fortryd=True), "--fortryd"))
         print(f"MAAL fortryd-proev {svar['sekunder']} s")

@@ -1,5 +1,5 @@
 -- Importens profiler og importen selv (red_create_import), i én transaktion (#883). Genkørsel giver samme import-id. Køres af liste.py:
--- -v noegle= kilde= aktoer= profiler=<profiler.json's liste> skriv=0|1. skriv=0 ruller tilbage.
+-- med noegle, kilde, aktoer, profiler (profiler.json's liste) og skriv=0|1. skriv=0 ruller tilbage.
 BEGIN;
 SET LOCAL lock_timeout='3s';
 SET LOCAL idle_in_transaction_session_timeout='60s';

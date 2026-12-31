@@ -1,5 +1,5 @@
 -- KUN LÆSNING (#883). Hvad basen selv siger om listen: kilden, mærket, importen, de skrevne manifester og importens egen bogføring. Kun id'er, statusser, summer
--- og antal. Køres af liste.py: -v noegle= stamtavle= stamtavle_udgave= app=<programmets navn i pg_stat_activity>.
+-- og antal. Køres af liste.py med noegle, stamtavle, stamtavle_udgave og app (programmets navn i pg_stat_activity).
 SET default_transaction_read_only=on;
 WITH i AS (SELECT * FROM private.creation_import WHERE import_key=:'noegle'),
 s AS (SELECT * FROM public.source WHERE import_key=:'noegle')

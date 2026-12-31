@@ -26,6 +26,11 @@ Hver liste har sin egen private mappe (`chmod 700`, uden for git eller ignoreret
 **I prod kræver to ting projektejerens særskilte ja for hver liste:** `kilde` (mærket kan aldrig fjernes, og efter det første kan sletteblokken ikke rulles
 tilbage, se [sletning af bogens tekst](bogtekst-sletning-prod.md)) og `udgiv`.
 
+**Gem listens mappe, også når listen er udgivet.** `efter` og `fortryd` kan ikke bruges uden den: arket, tillægget er udgivet med
+(`prod/udgivet-ark.json`), findes kun dér; basen har kun dets sum. Tag en kopi af hele mappen lige efter `udgiv`, et sted der er lige så privat.
+
+**To slægter i samme bind** er to lister med hver sin mappe og hver sin `noegle`; `udgave` må gerne være den samme.
+
 ## Trinnene
 
 ```bash
@@ -69,6 +74,7 @@ grøn prøve med samme plan, samme `liste.json` (byte for byte) og samme antal a
 | `LISTE_PAKKE_AENDRET` | Svar, ark eller base er ændret siden prøven. Den nye pakke er nu prøvet; se tallene, og kør `udgiv` igen |
 | `TILLAEG_TIDSGRAENSE` | Serveren stoppede efter 180 sekunder. Kør trinnet igen med frisk statistik (i prod med `--jeg-mener-det`), når serveren har lidt at lave |
 | `LISTE_FOR_LANGSOM` | Vent, til serveren er hurtigere, og kør `proev` igen |
+| `LISTE_KILDE_UDEN_NOEGLE` | Basen har en præsensliste med samme udgave og uden nøgle. Det kan være den samme liste, lagt ind i hånden; se på den først |
 | `LISTE_FORKERT_BASE` | Basen med det navn er en anden end sidst (fx en ny kopi). Omdøb undermappen, og begynd forfra mod den nye |
 | `LISTE_PLAN_UDGAVE` | `liste.json` og `plan.json` hører til hver sin liste. Ret den forkerte |
 | `LISTE_JSON_AENDRET` | `liste.json` er rettet efter `opret`. Læg den gamle tilbage; på en kopi kan du også begynde forfra |
@@ -76,6 +82,8 @@ grøn prøve med samme plan, samme `liste.json` (byte for byte) og samme antal a
 
 **Planen er ændret**, efter at `opret` er skrevet: importen kan kun bruges med sin egen plan. På en kopi: lav en ny kopi, og begynd forfra. I prod: stop, og spørg.
 Bogens poster er da måske allerede skrevet, og de kan ikke læses ind én gang til fra samme kilde (`RECORD_HELPOST_AMBIGUOUS`).
+
+**`fortryd` lige efter `forbered`** kræver et besvaret ark. Ingen læser kan se det forberedte, så det kan også blive liggende.
 
 **`fortryd` sletter ikke listens tekst.** Det, `forbered` skrev (posternes ordlyd, personaer og forslag om nulevende), bliver i de private tabeller sammen med
 kilden, mærket, profilerne og bogføringen. Ingen læser kan se det, men det er i basen og i sikkerhedskopierne. Skal teksten om én person væk, sker det med
