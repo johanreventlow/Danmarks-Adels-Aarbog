@@ -3,8 +3,8 @@
 ## 2026-12-31 — Et slægtsnavn kan følge en person og mandslinjen
 
 Fører en gren af en slægt sit eget navn, fx »Prøvefleth-Holm«, kan redaktøren skrive det på den person, det begynder ved, så får efterkommerne i mandslinjen det også. Et navn
-kan også gælde kun personen selv. Findes under »Tilføj en oplysning« i Redaktionen (kun web). Kræver databaseblokken `slaegtsnavn-mandslinje`; intet viste navn ændres,
-før der er oprettet et.
+kan også gælde kun personen selv. Findes under »Tilføj en oplysning« i Redaktionen (kun web). Intet vist navn ændres,
+før der er oprettet et. I prod 31/12 ([§137](database-historik.md)).
 
 ## 2026-12-31 — En præsensliste kan føje oplysninger til personer, vi har (#883)
 
