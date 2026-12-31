@@ -1,8 +1,8 @@
 import { describe, test, expect } from 'vitest';
 import {
   beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, scorePersonPar,
-} from '../sammenlign';
-import { buildMatchFrame, defaultCfg, type MatchFrame, type RedMatchPerson, type ScoredPair } from '@daa/core';
+} from '../udgaveArbejdsliste';
+import { buildMatchFrame, defaultCfg, type MatchFrame, type RedMatchPerson, type ScoredPair } from '../matchUdgaver';
 
 const sp = (aId: string, bId: string, tier: ScoredPair['tier'], score: number): ScoredPair =>
   ({ aId, bId, nameSim: score, birthOverlap: true, deathOverlap: false, sexEq: true, uniqueBlock: true, score, tier });
