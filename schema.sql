@@ -41249,6 +41249,43 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.udsnit_poster(bigint[],bigint[],boolean) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Kildens linjekoder med den slægt, klienten giver dem (keyFor i packages/core/src/lineage.ts): stamtavleskemaets, når indgangen har præcis én
+-- kanonisk linje, ellers linjens egen. Står koden flere gange for samme kilde, gælder den sidste, som hos klienten. Kun slægter, kalderen kan se.
+CREATE OR REPLACE FUNCTION private.udsnit_linjer(p_red boolean, OUT linjer text[], OUT slaegter bigint[])
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+  WITH raekke AS (
+    SELECT DISTINCT ON (l.source_id,l.kode) l.source_id||':'||l.kode AS linje,l.slaegt_id FROM public.lineage l
+     WHERE l.source_id IS NOT NULL AND l.kode<>'' ORDER BY l.source_id,l.kode,l.id DESC),
+  indgang AS (
+    SELECT DISTINCT ON (k.source_id,e.code) k.source_id||':'||e.code AS linje,k.slaegt_id,e.id
+      FROM public.lineage_scheme k JOIN public.lineage_scheme_entry e ON e.scheme_id=k.id
+     WHERE k.kind='stamtavle' AND k.source_id IS NOT NULL ORDER BY k.source_id,e.code,e.id DESC),
+  kanonisk AS (SELECT i.linje,i.slaegt_id FROM indgang i WHERE
+    (SELECT count(DISTINCT x.lineage_id) FROM public.lineage_scheme_entry_lineage x WHERE x.entry_id=i.id AND x.relation_kind='canonical')=1),
+  valgt AS (SELECT k.linje,k.slaegt_id FROM kanonisk k UNION ALL SELECT r.linje,r.slaegt_id FROM raekke r WHERE r.linje NOT IN (SELECT k.linje FROM kanonisk k))
+  SELECT coalesce(array_agg(v.linje ORDER BY v.linje),'{}'),coalesce(array_agg(v.slaegt_id ORDER BY v.linje),'{}')
+    FROM valgt v JOIN public.slaegt s ON s.id=v.slaegt_id WHERE p_red OR s.status IN ('active','historical');
+$$;
+REVOKE ALL ON FUNCTION private.udsnit_linjer(boolean) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Den slægt, hver post selv har: en slægtledskoordinat i en af linjerne fra udsnit_linjer eller et medlemskab uden linje. p_ider skal være prøvet.
+CREATE OR REPLACE FUNCTION private.udsnit_egne_slaegter(p_ider bigint[], p_linjer text[], p_slaegter bigint[], p_tvivl boolean,
+  p_beregnet private.person_kilde_koordinat[], p_red boolean)
+RETURNS TABLE(id bigint, slaegt_id bigint) LANGUAGE plpgsql STABLE SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
+#variable_conflict use_column
+BEGIN
+  RETURN QUERY
+    SELECT q.person_id AS id,l.slaegt_id
+      FROM (SELECT * FROM private.person_kilde_koordinat WHERE NOT p_tvivl UNION ALL SELECT * FROM unnest(p_beregnet)) q
+      JOIN unnest(p_linjer,p_slaegter) AS l(linje,slaegt_id) ON l.linje=q.source_id||':'||q.legacy_line_code WHERE q.person_id=ANY(p_ider)
+    UNION ALL
+    SELECT m.person_id,m.slaegt_id FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
+     WHERE m.person_id=ANY(p_ider) AND m.membership_kind IN ('agnatic','editorial') AND (p_red OR s.status IN ('active','historical'))
+       AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
+                        WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id);
+END $$;
+REVOKE ALL ON FUNCTION private.udsnit_egne_slaegter(bigint[],text[],bigint[],boolean,private.person_kilde_koordinat[],boolean) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Udvælgelsen og de rækker, der kun afhænger af, om personerne må ses. SECURITY DEFINER, for medlemskaber og gemte slægtled er lukkede for
 -- klientrollerne, og for at hver person kun prøves én gang (projektejeren 2026-12-31): tabellernes regler ville prøve de samme personer igen for hver
 -- række. Reglen er den samme, entitet_offentlig. Derfor må rækker om personer her KUN læses for v_ider, og begge ender af en relation skal være i den.
@@ -41273,35 +41310,15 @@ BEGIN
      OR (SELECT t.version=private.koordinat_version() FROM private.koordinat_tilstand t) IS NOT TRUE;
   IF v_tvivl THEN v_beregnet:=ARRAY(SELECT ROW(b.*)::private.person_kilde_koordinat FROM private.person_kilde_koordinat_beregn() b); END IF;
 
-  -- Kildens linjekoder med den slægt, klienten giver dem (keyFor i packages/core/src/lineage.ts): stamtavleskemaets, når indgangen har præcis én
-  -- kanonisk linje, ellers linjens egen. Står koden flere gange for samme kilde, gælder den sidste, som hos klienten. Kun slægter, kalderen kan se.
-  WITH raekke AS (
-    SELECT DISTINCT ON (l.source_id,l.kode) l.source_id||':'||l.kode AS linje,l.slaegt_id FROM public.lineage l
-     WHERE l.source_id IS NOT NULL AND l.kode<>'' ORDER BY l.source_id,l.kode,l.id DESC),
-  indgang AS (
-    SELECT DISTINCT ON (k.source_id,e.code) k.source_id||':'||e.code AS linje,k.slaegt_id,e.id
-      FROM public.lineage_scheme k JOIN public.lineage_scheme_entry e ON e.scheme_id=k.id
-     WHERE k.kind='stamtavle' AND k.source_id IS NOT NULL ORDER BY k.source_id,e.code,e.id DESC),
-  kanonisk AS (SELECT i.linje,i.slaegt_id FROM indgang i WHERE
-    (SELECT count(DISTINCT x.lineage_id) FROM public.lineage_scheme_entry_lineage x WHERE x.entry_id=i.id AND x.relation_kind='canonical')=1),
-  valgt AS (SELECT k.linje,k.slaegt_id FROM kanonisk k UNION ALL SELECT r.linje,r.slaegt_id FROM raekke r WHERE r.linje NOT IN (SELECT k.linje FROM kanonisk k))
-  SELECT coalesce(array_agg(v.linje ORDER BY v.linje),'{}'),coalesce(array_agg(v.slaegt_id ORDER BY v.linje),'{}') INTO v_linjer,v_linjers_slaegt
-    FROM valgt v JOIN public.slaegt s ON s.id=v.slaegt_id WHERE v_red OR s.status IN ('active','historical');
+  SELECT l.linjer,l.slaegter INTO v_linjer,v_linjers_slaegt FROM private.udsnit_linjer(v_red) l;
 
   -- En person: de slægter, personen vises under (visesUnder i packages/core/src/slaegtsregister.ts). Har én af personens poster slægt, er det dem. Ellers
   -- følges ægtefæller, forældre og børn, ikke søskende, til og med den første person med slægt.
   IF p_person_id IS NOT NULL THEN
     v_slaegter:='{}'; v_nye:=private.udsnit_poster(ARRAY[p_person_id],'{}',v_red); v_ider:=v_nye;
     LOOP
-      SELECT coalesce(array_agg(DISTINCT x.id),'{}'),coalesce(array_agg(DISTINCT x.slaegt_id),'{}') INTO v_med_slaegt,v_fundne FROM (
-        SELECT q.person_id AS id,l.slaegt_id
-          FROM (SELECT * FROM private.person_kilde_koordinat WHERE NOT v_tvivl UNION ALL SELECT * FROM unnest(v_beregnet)) q
-          JOIN unnest(v_linjer,v_linjers_slaegt) AS l(linje,slaegt_id) ON l.linje=q.source_id||':'||q.legacy_line_code WHERE q.person_id=ANY(v_nye)
-        UNION ALL
-        SELECT m.person_id,m.slaegt_id FROM public.person_slaegt_membership m JOIN public.slaegt s ON s.id=m.slaegt_id
-         WHERE m.person_id=ANY(v_nye) AND m.membership_kind IN ('agnatic','editorial') AND (v_red OR s.status IN ('active','historical'))
-           AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership pl JOIN public.lineage l ON l.id=pl.lineage_id
-                            WHERE pl.person_id=m.person_id AND l.slaegt_id=m.slaegt_id)) x;
+      SELECT coalesce(array_agg(DISTINCT x.id),'{}'),coalesce(array_agg(DISTINCT x.slaegt_id),'{}') INTO v_med_slaegt,v_fundne
+        FROM private.udsnit_egne_slaegter(v_nye,v_linjer,v_linjers_slaegt,v_tvivl,v_beregnet,v_red) x;
       v_slaegter:=ARRAY(SELECT unnest(v_slaegter||v_fundne) AS id GROUP BY 1 ORDER BY 1);
       -- Der gås ikke videre fra nogen af posterne for en person med slægt.
       v_nye:=ARRAY(SELECT unnest(v_nye) EXCEPT SELECT unnest(private.udsnit_poster(v_med_slaegt,'{}',v_red)));
@@ -41609,6 +41626,101 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.public_navneliste(integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_navneliste(integer) TO anon,authenticated;
+
+-- Sammenhængende grupper: kanterne p_fra[i]-p_til[i], og for hver knude gruppens mindste. Hver runde tager det mindste fra naboerne og springer
+-- derefter til naboens eget mindste, så også en lang kæde er færdig efter få runder.
+CREATE OR REPLACE FUNCTION private.udsnit_grupper(p_fra bigint[], p_til bigint[])
+RETURNS TABLE(knude bigint, gruppe bigint) LANGUAGE plpgsql STABLE SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
+#variable_conflict use_column
+DECLARE v_n bigint[]; v_g bigint[]; v_ny bigint[];
+BEGIN
+  v_n:=ARRAY(SELECT unnest(p_fra||p_til) AS n GROUP BY 1 ORDER BY 1); v_g:=v_n;
+  LOOP
+    v_ny:=ARRAY(WITH g AS MATERIALIZED (SELECT * FROM unnest(v_n,v_g) AS g(n,g)),
+        kant AS (SELECT * FROM unnest(p_fra||p_til,p_til||p_fra) AS k(a,b)),
+        mindst AS MATERIALIZED (SELECT g.n,least(g.g,min(h.g)) AS g FROM g LEFT JOIN kant k ON k.a=g.n LEFT JOIN g h ON h.n=k.b GROUP BY g.n,g.g)
+      SELECT least(m.g,s.g) FROM mindst m JOIN mindst s ON s.n=m.g ORDER BY m.n);
+    EXIT WHEN v_ny=v_g;
+    v_g:=v_ny;
+  END LOOP;
+  RETURN QUERY SELECT * FROM unnest(v_n,v_g);
+END $$;
+REVOKE ALL ON FUNCTION private.udsnit_grupper(bigint[],bigint[]) FROM PUBLIC,anon,authenticated,service_role;
+
+-- De slægter, hver besiddelse vises under: visesUnder for hver ejer, medejer og panthaver, kalderen kan se (erBesiddelse og besiddelsensSlaegter i
+-- packages/core). Ingen standardslægt: en tom liste betyder »ved ikke«, også når den eneste ejer er skjult. SECURITY DEFINER af samme grund som
+-- grundlaget: medlemskaber og gemte slægtled er lukkede for klientrollerne. Alle ejere vandres på én gang. Reglen er ens begge veje, så personer uden
+-- slægt, der hænger sammen, har samme svar; de samles i grupper i stedet for at blive vandret én ad gangen. Svaret nævner ingen personer.
+CREATE OR REPLACE FUNCTION public.public_besiddelse_slaegter()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
+DECLARE
+  v_red boolean:=public.current_rolle()='redaktion';
+  v_tvivl boolean; v_beregnet private.person_kilde_koordinat[]:='{}'; v_linjer text[]; v_linjers_slaegt bigint[];
+  v_ider bigint[]; v_nye bigint[]; v_fundne bigint[]; v_fundnes_slaegt bigint[]; v_med bigint[]:='{}'; v_meds_slaegt bigint[]:='{}'; v_led integer:=0;
+  v_poster bigint[]; v_personer bigint[]; v_fra bigint[]; v_til bigint[];
+BEGIN
+  -- Som i grundlaget: er de gemte slægtled ikke friske, regnes de forfra, højst én gang pr. kald.
+  v_tvivl:=EXISTS (SELECT 1 FROM private.koordinat_foraeldet)
+     OR (SELECT t.version=private.koordinat_version() FROM private.koordinat_tilstand t) IS NOT TRUE;
+  IF v_tvivl THEN v_beregnet:=ARRAY(SELECT ROW(b.*)::private.person_kilde_koordinat FROM private.person_kilde_koordinat_beregn() b); END IF;
+  SELECT l.linjer,l.slaegter INTO v_linjer,v_linjers_slaegt FROM private.udsnit_linjer(v_red) l;
+
+  -- Ejerne og alle, vejen til en slægt går igennem, til og med den første person med slægt.
+  v_nye:=private.udsnit_poster(ARRAY(SELECT DISTINCT r.subjekt_id FROM public.relation r
+     WHERE r.subjekt_type='person' AND r.objekt_type='estate' AND lower(r.rolle) IN ('ejer','medejer','panthaver')),'{}',v_red);
+  v_ider:=v_nye;
+  LOOP
+    SELECT coalesce(array_agg(x.id),'{}'),coalesce(array_agg(x.slaegt_id),'{}') INTO v_fundne,v_fundnes_slaegt
+      FROM private.udsnit_egne_slaegter(v_nye,v_linjer,v_linjers_slaegt,v_tvivl,v_beregnet,v_red) x;
+    v_med:=v_med||v_fundne; v_meds_slaegt:=v_meds_slaegt||v_fundnes_slaegt;
+    v_nye:=ARRAY(SELECT unnest(v_nye) EXCEPT SELECT unnest(private.udsnit_poster(v_fundne,'{}',v_red)));
+    v_nye:=ARRAY(SELECT b.person_id FROM (SELECT DISTINCT m.family_id,lower(m.rolle) AS rolle FROM public.family_member m WHERE m.person_id=ANY(v_nye)) a
+                   JOIN public.family_member b ON b.family_id=a.family_id
+                  WHERE a.rolle='partner' AND lower(b.rolle) IN ('partner','barn') OR a.rolle='barn' AND lower(b.rolle)='partner'
+                 EXCEPT SELECT unnest(v_ider));
+    v_nye:=private.udsnit_poster(v_nye,v_ider,v_red);
+    EXIT WHEN v_nye='{}';
+    v_led:=v_led+1; IF v_led>100 THEN RAISE EXCEPTION 'UDSNIT_LED' USING ERRCODE='22023'; END IF;
+    v_ider:=v_ider||v_nye;
+  END LOOP;
+
+  -- Posterne samlet til personer.
+  SELECT array_agg(k.a),array_agg(k.b) INTO v_fra,v_til FROM (
+    SELECT x AS a,x AS b FROM unnest(v_ider) x
+    UNION ALL
+    SELECT r.subjekt_id,r.objekt_id FROM public.relation r JOIN unnest(v_ider) AS o(id) ON o.id=r.objekt_id
+     WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=ANY(v_ider)
+       AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')) k;
+  SELECT coalesce(array_agg(g.knude),'{}'),coalesce(array_agg(g.gruppe),'{}') INTO v_poster,v_personer FROM private.udsnit_grupper(v_fra,v_til) g;
+
+  -- Personer uden slægt samlet, når de er ægtefæller eller forælder og barn. Familien er selv en knude (med minus), når en af dens partnere er uden slægt.
+  WITH p AS MATERIALIZED (SELECT * FROM unnest(v_poster,v_personer) AS p(post,person)),
+    med AS (SELECT DISTINCT p.person FROM unnest(v_med) x JOIN p ON p.post=x),
+    fri AS (SELECT p.post,p.person FROM p WHERE p.person NOT IN (SELECT m.person FROM med m)),
+    f AS MATERIALIZED (SELECT m.family_id,fri.person,lower(m.rolle)='partner' AS partner FROM public.family_member m JOIN fri ON fri.post=m.person_id
+                        WHERE lower(m.rolle) IN ('partner','barn'))
+  SELECT array_agg(k.a),array_agg(k.b) INTO v_fra,v_til FROM (
+    SELECT fri.person AS a,fri.person AS b FROM fri
+    UNION ALL SELECT f.person,-f.family_id FROM f WHERE f.family_id IN (SELECT q.family_id FROM f q WHERE q.partner)) k;
+
+  RETURN (WITH p AS MATERIALIZED (SELECT * FROM unnest(v_poster,v_personer) AS p(post,person)),
+      med AS MATERIALIZED (SELECT DISTINCT p.person,x.slaegt_id FROM unnest(v_med,v_meds_slaegt) AS x(post,slaegt_id) JOIN p ON p.post=x.post),
+      g AS MATERIALIZED (SELECT * FROM private.udsnit_grupper(v_fra,v_til) WHERE knude>0),
+      f AS MATERIALIZED (SELECT DISTINCT m.family_id,p.person,lower(m.rolle)='partner' AS partner FROM public.family_member m JOIN p ON p.post=m.person_id
+                          WHERE lower(m.rolle) IN ('partner','barn')),
+      -- Familiens slægter, og om de er en partners: et barn når kun forældrene, ikke sine søskende.
+      fs AS MATERIALIZED (SELECT f.family_id,med.slaegt_id,bool_or(f.partner) AS partner FROM f JOIN med ON med.person=f.person GROUP BY 1,2),
+      gs AS MATERIALIZED (SELECT DISTINCT g.gruppe,fs.slaegt_id FROM g JOIN f ON f.person=g.knude JOIN fs ON fs.family_id=f.family_id AND (f.partner OR fs.partner)),
+      vises AS (SELECT med.person,med.slaegt_id FROM med UNION ALL SELECT g.knude,gs.slaegt_id FROM g JOIN gs ON gs.gruppe=g.gruppe),
+      gods AS (SELECT r.objekt_id AS id,array_agg(DISTINCT v.slaegt_id ORDER BY v.slaegt_id) AS slaegter
+                 FROM public.relation r JOIN p ON p.post=r.subjekt_id JOIN vises v ON v.person=p.person
+                WHERE r.subjekt_type='person' AND r.objekt_type='estate' AND lower(r.rolle) IN ('ejer','medejer','panthaver') GROUP BY 1)
+    SELECT jsonb_build_object('version',1,'besiddelser',
+      coalesce(jsonb_agg(jsonb_build_object('estate_id',e.id,'slaegter',coalesce(to_jsonb(gods.slaegter),'[]')) ORDER BY e.id),'[]'))
+      FROM public.estate e LEFT JOIN gods ON gods.id=e.id WHERE v_red OR public.entitet_offentlig('estate',e.id));
+END $$;
+REVOKE ALL ON FUNCTION public.public_besiddelse_slaegter() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_besiddelse_slaegter() TO anon,authenticated;
 
 -- ===================================================================================
 -- #883: kontrolsum over det, et tillæg bygger på (blokken tillaeg-status)

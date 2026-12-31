@@ -2,7 +2,7 @@
 
 > **For den, der udfører planen:** brug superpowers:subagent-driven-development, opgave for opgave. Trinene er afkrydsningsfelter.
 
-> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2-5 er udført.** Opgave 6-9 venter på projektejerens ja.
+> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2-6 er udført.** Opgave 7-9 venter på projektejerens ja.
 
 **Mål:** Fire opslag, som giver en gæst én slægt, to personers aner, navnelisten eller besiddelsernes slægter uden at hente hele registret.
 
@@ -211,10 +211,21 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 
 **Giver:** `public_besiddelse_slaegter()`.
 
-- [ ] Påstande: for hvert gods, kalderen kan se, er `slaegter` foreningen af `visesUnder` for de synlige ejere, sorteret efter id. Ejerrollerne er `BESIDDELSE_ROLLER` i `packages/core`; en test læser
+- [x] Påstande: for hvert gods, kalderen kan se, er `slaegter` foreningen af `visesUnder` for de synlige ejere, sorteret efter id. Ejerrollerne er `BESIDDELSE_ROLLER` i `packages/core`; en test læser
       konstanten og sammenligner med listen i funktionen.
-- [ ] Skriv funktionen (DEFINER). Vandringen gøres samlet for alle ejere, ikke én ad gangen; højst 150 ms på kopien.
-- [ ] Commit: `feat(db): hvilke slægter en besiddelse hører til (#622)`
+- [x] Skriv funktionen (DEFINER). Vandringen gøres samlet for alle ejere, ikke én ad gangen; højst 150 ms på kopien.
+- [x] Commit: `feat(db): hvilke slægter en besiddelse hører til (#622)`
+
+**Udført 31/12.** Lig facit i begge testbaser, tre roller og fire tilstande, og når hver person i basen ejer sit eget gods, så slægterne regnes for alle på én gang (også med hver syvende person som ejer).
+- **Rettet i facit:** ejerrollen sammenlignes med små bogstaver, som `erBesiddelse` gør. Testen læser `BESIDDELSE_ROLLER` og sammenligner med funktionen.
+- **Alle ejere vandres samlet.** Personer uden slægt, der er ægtefæller eller forælder og barn, har samme svar og samles i grupper (`private.udsnit_grupper`). Familien er selv en knude, så en stor familie ikke
+  koster kvadratisk.
+- **Reglen om en posts egen slægt** er flyttet fra grundlaget til `private.udsnit_linjer` og `private.udsnit_egne_slaegter`, som begge funktioner bruger. Grundlagets svar, tider og 29 brud er uændrede.
+- **Mutationer, 23 brud ét ad gangen, 21 røde.** De to sidste får kun vandringen til at gå længere end nødvendigt; grupperne giver samme svar.
+- **På kopien** (`tools/udsnit-622/kontrol_gaest.py`): 450 godser og, når alle personer ejer et, 5.095, alle lig facit. 21 ms, og 106, mens slægtleddene venter på ombygning.
+- **Til trin 2:** 187 af de 450 godser har ingen slægt i svaret; 185 af dem har slet ingen ejer. Appen viser dem i dag under Reventlow som standard. Vælg, hvordan de skal vises.
+- **Til opgave 8:** de fire private hjælpere (`udsnit_poster`, `udsnit_linjer`, `udsnit_egne_slaegter`, `udsnit_grupper`) skal med i verify-enheden og tilbagerulningen.
+- **Loft at holde øje med:** ejerne og vejen til deres slægt må højst være 8.000 poster (`UDSNIT_STOR`). Ellers fejler opslaget for alle godser. Mål det efter hver større import.
 
 ### Opgave 7: Samme svar i appens egen kode
 

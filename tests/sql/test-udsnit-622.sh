@@ -4,8 +4,7 @@
 # Bygger <præfiks>_u (person-kreds-622-data.sql og udsnit-622-data.sql) og <præfiks>_a (adgangsregel-622-data.sql med bogplaceringer), <præfiks>_l til lofterne og henter for
 # gæst, medlem og redaktør de rækker, kalderen selv kan læse. udsnit_622_facit.py regner det ventede svar af dem. Først prøves facittet selv: mod svar
 # skrevet i hånden og ved at slå én regel fra ad gangen. Derefter databasens funktioner, felt for felt og i samme orden: som de er, mens tabellen med
-# slægtled venter på at blive bygget om, uden indeks, og efter at personer midt i data er gjort levende. Planens opgave 6 mangler endnu, så til da
-# ender scriptet rødt med UDSNIT_MANGLER. Baserne slettes til sidst; scriptet nægter at køre, hvis en af dem findes i forvejen.
+# slægtled venter på at blive bygget om, uden indeks, og efter at personer midt i data er gjort levende. Baserne slettes til sidst; scriptet nægter at køre, hvis en af dem findes i forvejen.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 pfx=${1:?brug: test-udsnit-622.sh <databasepræfiks>}
@@ -60,7 +59,9 @@ DO $$ DECLARE v bigint; j jsonb; BEGIN
   j:=public.public_slaegt_udsnit(920101); v:=nextval('pk.beregnet');
   IF v<>4 THEN RAISE EXCEPTION 'TEST_FAILED: beregnet % gange',v-3; END IF;
   j:=public.public_navneliste(231); v:=nextval('pk.beregnet');
-  IF v<>6 THEN RAISE EXCEPTION 'TEST_FAILED: navnelisten beregnet % gange',v-5; END IF; END $$;
+  IF v<>6 THEN RAISE EXCEPTION 'TEST_FAILED: navnelisten beregnet % gange',v-5; END IF;
+  j:=public.public_besiddelse_slaegter(); v:=nextval('pk.beregnet');
+  IF v<>8 THEN RAISE EXCEPTION 'TEST_FAILED: besiddelserne beregnet % gange',v-7; END IF; END $$;
 ROLLBACK;
 
 -- Led: 930000 er i en slægt, og de næste er gift med hinanden i en kæde uden slægt. 940000 har en lige linje af aner; 940000-940002 er i kernen og kanten.
@@ -81,8 +82,11 @@ INSERT INTO family_member(family_id,person_id,rolle) VALUES (930101,930100,'part
   (930201,930200,'partner'),(930201,930201,'partner');
 INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) SELECT i,'person',i,'person',i-1,'samme_som' FROM generate_series(960001,960100) i;
 INSERT INTO conclusion(id,target_type,target_id,status) SELECT i,'relation',i,'afklaret' FROM generate_series(960001,960100) i;
+INSERT INTO estate(id,navn) OVERRIDING SYSTEM VALUE VALUES (930001,'Prøve');
+INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (930101,'person',930100,'estate',930001,'ejer');
 SET LOCAL ROLE anon;
-DO $$ BEGIN IF pk.antal(public.public_slaegt_udsnit(930001),'personer')<>102 THEN RAISE EXCEPTION 'TEST_FAILED: kæden er afkortet'; END IF;
+DO $$ BEGIN IF jsonb_path_query_first(public.public_besiddelse_slaegter(),'$.besiddelser[*] ? (@.estate_id==930001).slaegter') IS DISTINCT FROM '[930001]' THEN RAISE EXCEPTION 'TEST_FAILED: 100 led til et gods'' slægt'; END IF;
+  IF pk.antal(public.public_slaegt_udsnit(930001),'personer')<>102 THEN RAISE EXCEPTION 'TEST_FAILED: kæden er afkortet'; END IF;
   IF pk.antal(public.public_slaegt_udsnit(930002),'personer')<>102 THEN RAISE EXCEPTION 'TEST_FAILED: anerne er afkortet'; END IF;
   IF pk.antal(public.public_slaegt_udsnit(930003),'personer')<>8000 THEN RAISE EXCEPTION 'TEST_FAILED: 8.000 poster er afkortet'; END IF;
   IF pk.antal(public.public_slaegt_udsnit(930004),'personer')<>101 THEN RAISE EXCEPTION 'TEST_FAILED: personens poster er afkortet'; END IF;
@@ -95,7 +99,9 @@ INSERT INTO person(id,visning_navn,levende) SELECT i,'Prøve',false FROM unnest(
 INSERT INTO family_member(family_id,person_id,rolle) VALUES (950000,958000,'barn');
 INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (960101,'person',960101,'person',960100,'samme_som');
 INSERT INTO conclusion(id,target_type,target_id,status) VALUES (960101,'relation',960101,'afklaret');
+INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (930102,'person',930101,'estate',930001,'ejer');
 SET LOCAL ROLE anon;
+SELECT pk.kraev('101 led til et gods'' slægt','SELECT public.public_besiddelse_slaegter()','UDSNIT_LED');
 SELECT pk.kraev('101 led i kernen','SELECT public.public_slaegt_udsnit(930001)','UDSNIT_LED');
 SELECT pk.kraev('101 led til slægten','SELECT public.public_slaegt_udsnit(p_person_id=>930101)','UDSNIT_LED');
 SELECT pk.kraev('for mange led af aner','SELECT public.public_slaegt_udsnit(930002)','UDSNIT_LED');
@@ -178,6 +184,7 @@ SELECT 'godser|'||(SELECT coalesce(jsonb_agg(id ORDER BY id),'[]')::text FROM pu
 SELECT 'ejere|'||(SELECT coalesce(jsonb_agg(jsonb_build_object('estate_id',objekt_id,'person_id',subjekt_id,'rolle',rolle) ORDER BY id),'[]')::text
   FROM public.relation WHERE subjekt_type='person' AND objekt_type='estate');
 ${5:-}
+SELECT 'besiddelser|'||public.public_besiddelse_slaegter()::text;
 SELECT 'slægt '||i||'|'||coalesce(public.public_slaegt_udsnit(p_slaegt_id=>i)::text,'null') FROM unnest(ARRAY[:slaegter]::bigint[]) i;
 SELECT 'person '||i||'|'||coalesce(public.public_slaegt_udsnit(p_person_id=>i)::text,'null') FROM unnest(ARRAY[:personer]::bigint[]) i;
 -- 0 er hovedet, 1 og 231 har personer, 2 og 230 er tomme, 232 og 999 ligger efter den sidste.
@@ -197,6 +204,8 @@ venter="INSERT INTO private.koordinat_foraeldet DEFAULT VALUES; UPDATE private.p
 uindekseret="DISCARD PLANS; SET LOCAL enable_indexscan=off; SET LOCAL enable_indexonlyscan=off; SET LOCAL enable_bitmapscan=off;"
 # 4 og 44 er i A's kerne, 6 og 9 i kanten, 10 og 86 er aner, 116 er stifter, 83 og 51 er en persons anden post.
 levende="UPDATE person SET levende=true WHERE id IN (920004,920044,920006,920009,920010,920086,920116,920083,920051) OR id%17=3;"
+# Hver person i basen ejer sit eget gods: så regnes slægterne for alle personer på én gang.
+ejere="INSERT INTO estate(id,navn) OVERRIDING SYSTEM VALUE SELECT 5000000+id,'Prøve' FROM person; INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) SELECT 5000000+id,'person',id,'estate',5000000+id,'ejer' FROM person;"
 for r in gaest medlem redaktion; do
   job=()
   for d in "$dbu" "$dba"; do
@@ -204,9 +213,12 @@ for r in gaest medlem redaktion; do
     f="$tmp/${d##*_}-$r"; n=1; [ "$d" = "$dba" ] && n=60
     hent "$d" $r "$f" & job+=($!); hent "$d" $r "$f-uindekseret" "" "$uindekseret" "" $n & job+=($!)
     # Disse to ændrer de samme rækker og venter på hinanden; de køres derfor efter hinanden.
-    { hent "$d" $r "$f-venter" "$venter" && hent "$d" $r "$f-levende" "$levende"; } & job+=($!)
+    { hent "$d" $r "$f-venter" "$venter" && hent "$d" $r "$f-levende" "$levende" && hent "$d" $r "$f-ejere" "$ejere" "" 1 &&
+      hent "$d" $r "$f-ejereskjult" "$ejere $levende $venter" "" 1; } & job+=($!)
   done
   hent "$dbu" $r "$tmp/u-$r-par" "" "" $par & job+=($!)
+  # Kun hver syvende ejer noget: ellers er alle på vejen til en slægt selv ejere, og så prøves vandringen ikke.
+  { for k in 0 1 2 3 4 5 6; do hent "$dbu" $r "$tmp/u-$r-ejere$k" "${ejere//FROM person/FROM person WHERE id%7=$k}" "" 1 || exit 1; done; } & job+=($!)
   for j in "${job[@]}"; do wait "$j" || fail "$r"; done
 done
 
@@ -230,7 +242,7 @@ def alt(d, uden=None):
 def ens(hvad, fik, ventede):
     if fik != ventede: sys.exit(f'{hvad}: {fik}, ventede {ventede}')
 
-ROLLER, TILSTANDE = ('gaest', 'medlem', 'redaktion'), ('', '-venter', '-levende', '-uindekseret', '-par')
+ROLLER, TILSTANDE = ('gaest', 'medlem', 'redaktion'), ('', '-venter', '-levende', '-uindekseret', '-par', '-ejere', '-ejereskjult', *(f'-ejere{k}' for k in range(7)))
 data = {(b, r): laes(f'{b}-{r}') for b in 'ua' for r in ROLLER}
 for (b, r), d in data.items():
     svar = alt(d); skjulte = set(d['skjulte'])
@@ -249,17 +261,17 @@ g, red = Facit(data['u', 'gaest']), Facit(data['u', 'redaktion'])
 kort = lambda l: sorted(x - N for x in l)
 def delt(svar): alle, kant = {p['id'] for p in svar['personer']}, set(svar['kant']); return kort(alle - kant), kort(kant)
 r = lambda *par: [x for a, b in par for x in range(a, b + 1)]
-a_kerne = r((1, 5), (20, 26), (33, 33), (40, 42), (44, 45), (48, 48), (50, 62), (64, 69), (80, 83), (90, 93), (100, 101), (110, 112), (114, 115), (117, 123))
+a_kerne = r((1, 5), (20, 26), (33, 33), (40, 42), (44, 45), (48, 48), (50, 62), (64, 69), (80, 83), (90, 93), (100, 101), (110, 112), (114, 115), (117, 123), (125, 128))
 a_kant = r((6, 12), (14, 14), (84, 87), (94, 97))
 ens('A for gæst', delt(g.udsnit(slaegt=A)), (a_kerne, a_kant))
 ens('A for redaktør', delt(red.udsnit(slaegt=A)), (sorted(set(a_kerne) - {42, 44, 45, 119, 120} | {34, 35, 36, 37, 124}), sorted(a_kant + [42, 119, 120])))
-b_kerne = r((1, 15), (20, 26), (50, 54), (60, 62), (64, 65), (80, 87), (90, 97), (110, 112), (116, 116))
+b_kerne = r((1, 15), (20, 26), (50, 54), (60, 62), (64, 65), (80, 87), (90, 97), (110, 112), (116, 116), (125, 128))
 ens('B for gæst', delt(g.udsnit(slaegt=B)), (b_kerne, []))
 ens('C', (g.udsnit(slaegt=C), delt(red.udsnit(slaegt=C))[0]), (None, [40, 41, 42, 44, 45, 117, 118, 119, 120]))
 ens('ukendt slægt, skjult og ukendt person', (g.udsnit(slaegt=N + 999), g.udsnit(person=N + 34), g.udsnit(person=N + 999)), (None, None, None))
-ens('slægter for gæst', {n: g.slaegter(N + n) for n in (1, 2, 20, 21, 25, 30, 35, 41, 44, 51, 53, 57, 59, 60, 66, 68, 82, 101, 110, 113, 114, 118, 120, 121, 122, 123)},
+ens('slægter for gæst', {n: g.slaegter(N + n) for n in (1, 2, 20, 21, 25, 30, 35, 41, 44, 51, 53, 57, 59, 60, 66, 68, 82, 101, 110, 113, 114, 118, 120, 121, 122, 123, 125, 126, 127, 128)},
     {1: [A], 2: [A, B], 20: [A, B], 21: [A, B], 25: [A, B], 30: [], 35: [], 41: [A], 44: [A], 51: [B], 53: [B], 57: [A], 59: [A], 60: [B], 66: [A], 68: [A], 82: [B],
-     101: [A], 110: [A], 113: [], 114: [], 118: [A], 120: [A], 121: [A], 122: [A], 123: [A]})
+     101: [A], 110: [A], 113: [], 114: [], 118: [A], 120: [A], 121: [A], 122: [A], 123: [A], 125: [A], 126: [A, B], 127: [A], 128: [B]})
 ens('slægter for redaktør', {n: red.slaegter(N + n) for n in (35, 41, 44, 118, 120)}, {35: [A], 41: [C], 44: [C], 118: [C], 120: [C]})
 ens('person med én slægt får slægtens udsnit', g.udsnit(person=N + 59) == g.udsnit(slaegt=A), True)
 ens('person med to slægter', [delt(g.udsnit(person=N + n)) for n in (25, 2, 20)], [([25, 26], []), ([1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11, 12, 14]), ([20, 21, 22, 23, 24], [])])
@@ -286,7 +298,7 @@ ens('navnelistens dele', (sorted(g.navneliste(0)), g.navneliste(0)['dele'], g.na
 ens('navnelistens personer', sorted(p['id'] for n in range(1, 232) for p in g.navneliste(n)['personer']), sorted(g.synlige))
 ens('er_barn', [n for n in (1, 2, 114) if {p['id']: p['er_barn'] for p in g.navneliste(231)['personer']}[N + n]], [2, 114])
 bes = lambda f: {b['estate_id'] - N: b['slaegter'] for b in f.besiddelser()['besiddelser'] if b['estate_id'] > N}
-ens('besiddelser', bes(g), {1: [B], 2: [A], 3: [], 4: [], 5: [A, B], 6: [], 7: [], 8: [B]})
+ens('besiddelser', bes(g), {1: [B], 2: [A], 3: [], 4: [], 5: [A, B], 6: [], 7: [], 8: [B], 9: [B]})
 ens('redaktørens besiddelse med en levende ejer', bes(red)[3], [A])
 print('OK svarene i hånden')
 
@@ -301,32 +313,34 @@ antal = collections.Counter()
 for b in 'ua':
     for r in ROLLER:
         for t in TILSTANDE:
-            if t == '-par' and b == 'a': continue
+            if b == 'a' and (t == '-par' or t[-1:].isdigit()): continue
             d = laes(f'{b}-{r}{t}'); f = Facit(d); skjulte = set(d['skjulte'])
             for n, svar in d.items():
                 art, _, nr = n.partition(' ')
-                if art not in ('slægt', 'person', 'aner', 'navne'): continue
-                v = f.navneliste(int(nr)) if art == 'navne' else f.ane_kreds([int(x) for x in nr.split()]) if art == 'aner' else f.udsnit(**{'slaegt' if art == 'slægt' else 'person': int(nr)})
+                if art not in ('slægt', 'person', 'aner', 'navne', 'besiddelser'): continue
+                v = f.besiddelser() if art == 'besiddelser' else f.navneliste(int(nr)) if art == 'navne' else f.ane_kreds([int(x) for x in nr.split()]) if art == 'aner' else f.udsnit(**{'slaegt' if art == 'slægt' else 'person': int(nr)})
                 if svar != v:
                     felter = sorted(k for k in {**(v or {}), **(svar or {})} if (v or {}).get(k) != (svar or {}).get(k))
                     sys.exit(f'{b} {r}{t}: udsnittet for {n} afviger i {felter}')
                 if ider(svar) & skjulte: sys.exit(f'{b} {r}{t}: udsnittet for {n} nævner {sorted(ider(svar) & skjulte)}')
                 if '777777' in json.dumps(svar): sys.exit(f'{b} {r}{t}: {n} kom fra den gemte tabel, mens den ventede')
-                antal[art if art in ('aner', 'navne') else 'udsnit', t or '-gemt', svar is not None] += 1
+                antal[art if art in ('aner', 'navne', 'besiddelser') else 'udsnit', t or '-gemt', svar is not None] += 1
 if len(laes('u-gaest-levende')['skjulte']) < len(data['u', 'gaest']['skjulte']) + 9: sys.exit('for få blev skjult')
 for (a, t, svar), n in sorted(antal.items()):
-    if n < 15: sys.exit(f'kun {n} svar{t}')
-for a, navn in (('udsnit', 'slægtsudsnit'), ('aner', 'anekredse'), ('navne', 'navnelister')):
-    print(f'OK {navn}: ' + ', '.join(f'{t[1:]} {antal[a, t, True]} svar og {antal[a, t, False]} uden svar' for t in ('-gemt', *TILSTANDE[1:])))
+    if n < (3 if a == 'besiddelser' else 15): sys.exit(f'kun {n} svar{t}')
+for a, navn in (('udsnit', 'slægtsudsnit'), ('aner', 'anekredse'), ('navne', 'navnelister'), ('besiddelser', 'besiddelser')):
+    print(f'OK {navn}: ' + ', '.join(f'{t[1:]} {antal[a, t, True]} svar og {antal[a, t, False]} uden svar' for t in ('-gemt', *TILSTANDE[1:]) if antal[a, t, True]))
+for r in ROLLER:  # alle personer som ejere: mange forskellige svar, ellers prøver det intet
+    if len({str(b['slaegter']) for b in laes(f'u-{r}-ejere')['besiddelser']['besiddelser']}) < 4: sys.exit('for få forskellige svar')
+
+import re
+from udsnit_622_facit import BESIDDELSE
+appens = set(re.findall(r"'([^']+)'", re.search(r'BESIDDELSE_ROLLER[^=]*= \[([^\]]*)\]', open('packages/core/src/estates.ts').read()).group(1)))
+krop = open('schema.sql').read().split('CREATE OR REPLACE FUNCTION public.public_besiddelse_slaegter()')[1].split('$$;')[0]
+ens('ejerrollerne', (set(re.findall(r"'([^']+)'", re.search(r"lower\(r\.rolle\) IN \(([^)]*)\)", krop).group(1))), BESIDDELSE), (appens, appens))
+print('OK ejerrollerne er appens')
 PY
 
 wait $lofter || fail "parametre og lofter"
 echo "OK parametre, én beregning og lofter"
-
-# Planens opgave 6 føjer den sidste til og sammenligner dem ovenfor.
-mangler=$(p "$dbu" -At <<'SQL'
-SELECT string_agg(f,', ') FROM unnest(ARRAY['public.public_besiddelse_slaegter()']) f WHERE to_regprocedure(f) IS NULL;
-SQL
-)
-[ -z "$mangler" ] || { echo "UDSNIT_MANGLER: funktionen findes ikke: $mangler" >&2; exit 1; }
-fail "funktionerne findes, men sammenlignes ikke endnu"
+echo UDSNIT_OK

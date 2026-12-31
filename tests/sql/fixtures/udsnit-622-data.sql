@@ -65,9 +65,11 @@ SELECT 920000+n,t||n,'Prøve '||t||n,NULLIF(k,''),n IN (34),false,n IN (124) FRO
  ('to skemaer',121,'mand'),('to skemaer',122,'mand'),
  -- 123 (A) er den samme som 124, der er importeret, men ikke udgivet. Kun den vej kan en synlig post pege på en skjult: levende og privat
  -- skjuler hele personen.
- ('ikke udgivet post',123,'mand'),('ikke udgivet post',124,'mand')) v(t,n,k);
+ ('ikke udgivet post',123,'mand'),('ikke udgivet post',124,'mand'),
+ -- 125 (A) er far til 126 og 127 uden slægt; kun 126 er gift ind i B med 128, så kun hun vises også dér.
+ ('søskende',125,'mand'),('søskende',126,'kvinde'),('søskende',127,'mand'),('søskende',128,'mand')) v(t,n,k);
 
-INSERT INTO family(id) SELECT 920000+n FROM generate_series(1,47) n;
+INSERT INTO family(id) SELECT 920000+n FROM generate_series(1,49) n;
 UPDATE family SET type='ugift union' WHERE id IN (920002,920026);
 INSERT INTO family_member(family_id,person_id,rolle,ordinal)
 SELECT 920000+f,920000+p,CASE r WHEN 'p' THEN 'partner' WHEN 'b' THEN 'barn' ELSE 'adopteret_barn' END,1 FROM (VALUES
@@ -81,7 +83,7 @@ SELECT 920000+f,920000+p,CASE r WHEN 'p' THEN 'partner' WHEN 'b' THEN 'barn' ELS
  (28,70,'p'),(28,71,'p'),(28,72,'p'),(28,75,'b'),
  (29,82,'p'),(29,80,'b'),(30,83,'p'),(30,81,'b'),(31,84,'p'),(31,82,'b'),(32,85,'p'),(32,83,'b'),(33,86,'p'),(33,84,'b'),(34,87,'p'),(34,85,'b'),
  (35,92,'p'),(35,90,'b'),(36,93,'p'),(36,91,'b'),(37,94,'p'),(37,92,'b'),(38,95,'p'),(38,93,'b'),(39,96,'p'),(39,94,'b'),(40,97,'p'),(40,95,'b'),
- (41,101,'p'),(41,100,'b'),(42,100,'p'),(42,101,'b'),(43,111,'p'),(43,110,'b'),(43,112,'b'),(44,115,'p'),(44,114,'a'),(46,117,'p'),(46,118,'p'),(47,118,'p'),(47,119,'p'),(47,120,'b')) v(f,p,r);
+ (41,101,'p'),(41,100,'b'),(42,100,'p'),(42,101,'b'),(43,111,'p'),(43,110,'b'),(43,112,'b'),(44,115,'p'),(44,114,'a'),(46,117,'p'),(46,118,'p'),(47,118,'p'),(47,119,'p'),(47,120,'b'),(48,125,'p'),(48,126,'b'),(48,127,'b'),(49,126,'p'),(49,128,'p')) v(f,p,r);
 
 INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
 SELECT 920000+i,'person',920000+a,'person',920000+b,r FROM (VALUES
@@ -94,7 +96,7 @@ INSERT INTO conclusion(id,target_type,target_id,status) SELECT id,'relation',id,
 INSERT INTO person_external_id(person_id,source_id,linje,nr,slaegtled_lokal)
 SELECT 920000+p,920000+s,l,row_number() OVER (PARTITION BY s,l ORDER BY g,p),g FROM (VALUES
  (1,1,'A1',1),(20,1,'A1',2),(25,1,'A1',2),(33,1,'A1',2),(40,1,'A1',3),(52,1,'A1',3),(55,1,'A1',3),(66,1,'A1',3),(80,1,'A1',4),(81,1,'A1',4),(90,1,'A1',4),(91,1,'A1',4),
- (100,1,'A1',5),(111,1,'A1',5),(115,1,'A1',5),(117,1,'A1',5),(118,3,'C1',1),(121,2,'B3',1),(122,2,'B4',1),(123,1,'A1',5),
+ (100,1,'A1',5),(111,1,'A1',5),(115,1,'A1',5),(117,1,'A1',5),(118,3,'C1',1),(121,2,'B3',1),(122,2,'B4',1),(123,1,'A1',5),(125,1,'A1',5),(128,2,'B1',5),
  (8,2,'B1',1),(3,2,'B1',2),(5,2,'B1',3),(12,2,'B1',2),(24,2,'B1',2),(21,2,'B1',3),(25,2,'B1',3),(50,2,'B1',3),(61,2,'B1',3),(82,2,'B1',4),(83,2,'B1',4),(92,2,'B1',4),
  (93,2,'B1',4),(116,2,'B2',1),(112,2,'B2',2)) v(p,s,l,g);
 -- 116 står også i en bog uden linjer: stifteren er kun med for sin linje, når han ikke selv er i udsnittet.
@@ -116,12 +118,14 @@ INSERT INTO assertion(id,target_type,target_id,vaerdi_tekst,date_min,date_max) S
 INSERT INTO conclusion(id,target_type,target_id,valgt_assertion_id,status) SELECT id+100,'fact',id,id+100,'afklaret' FROM fact WHERE id BETWEEN 920001 AND 920009;
 INSERT INTO citation(id,assertion_id,source_id,side,citat_tekst) VALUES (920002,920107,920001,'7','Prøvecitat'),(920001,920108,920002,'8','Prøvecitat');
 
-INSERT INTO estate(id,navn) SELECT 920000+n,'Prøvegods '||n FROM generate_series(1,8) n;
+UPDATE family_member SET rolle='Partner' WHERE person_id=920125;
+
+INSERT INTO estate(id,navn) SELECT 920000+n,'Prøvegods '||n FROM generate_series(1,9) n;
 -- 1: en i B. 2: en ægtefælle uden slægt. 3: kun en skjult. 4: ingen. 5: to ejere fra hver sin slægt, den ene to gange. 6: kun en forpagter.
--- 7: en person uden vej til en slægt. 8: en post uden slægt, hvis anden post er i B.
+-- 7: en person uden vej til en slægt. 8: en post uden slægt, hvis anden post er i B. 9: rollen med stort, som klienten også regner for ejer.
 INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (920201,'person',920008,'estate',920001,'ejer'),(920202,'person',920068,'estate',920002,'ejer'),
  (920203,'person',920034,'estate',920003,'ejer'),(920205,'person',920061,'estate',920005,'panthaver'),(920204,'person',920001,'estate',920005,'medejer'),
  (920206,'person',920001,'estate',920005,'ejer'),(920207,'person',920001,'estate',920006,'forpagter'),(920208,'person',920030,'estate',920007,'ejer'),
- (920209,'person',920051,'estate',920008,'ejer');
+ (920209,'person',920051,'estate',920008,'ejer'),(920210,'person',920008,'estate',920009,'Ejer');
 COMMIT;
 ANALYZE;

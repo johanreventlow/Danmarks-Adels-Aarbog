@@ -118,4 +118,4 @@ tests/sql/test-tillaeg-binding-upgrade.sh | engangstest før deploy af tillaeg-b
 tools/tillaeg-kerne-ddl/proev-lokalt.sh | prøver koer-blok.zsh tillaeg-binding fra ende til anden (tørløb for begge blokke, argumenter, frisk kopi, backup, generalprøve med svartid før og efter, stop ved for langsom læsning, udrulning mens en læser holder låsen, genkørsel, efterkontrol og tilbagerulning) på en syntetisk base. Kræver zsh og en lokal superbruger over unix-socket; tidsmålingen er for følsom til CI. Grøn lokalt 27/12 (OK proev-lokalt)
 
 # Skrevet før det, den prøver (#622 punkt 1b, trin 1).
-tests/sql/test-udsnit-622.sh | rød med UDSNIT_MANGLER, til planens opgave 3-6 har bygget funktionerne; opgave 8 flytter den til CI. Facitdelen målt grøn 2026-12-31
+tests/sql/test-udsnit-622.sh | #622 punkt 1b: funktionerne mangler endnu deres blok i db-migrations.sql; opgave 8 flytter testen til CI. Målt grøn lokalt 2026-12-31

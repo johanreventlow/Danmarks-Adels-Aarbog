@@ -8,7 +8,7 @@ kroppe. Medlemskaberne kan kalderen ikke læse; de er hentet som ejer, og reglen
 import collections
 
 BARN = {'barn', 'adopteret_barn', 'plejebarn', 'stedbarn'}  # BARN_ROLLER i packages/core/src/personNavn.ts
-BESIDDELSE = {'ejer', 'medejer', 'panthaver'}               # BESIDDELSE_ROLLER i packages/core/src/estates.ts
+BESIDDELSE = {'ejer', 'medejer', 'panthaver'}               # BESIDDELSE_ROLLER og erBesiddelse i packages/core/src/estates.ts
 DEL = 4000
 UDGIVET = {'active', 'historical'}
 
@@ -196,7 +196,7 @@ class Facit:
     def besiddelser(self):
         ejer = collections.defaultdict(set)
         for e in self.ejere:
-            if e['person_id'] in self.kendt and (e['rolle'] in BESIDDELSE or self.uden == 'ejerroller'): ejer[e['estate_id']].add(e['person_id'])
+            if e['person_id'] in self.kendt and (e['rolle'].lower() in BESIDDELSE or self.uden == 'ejerroller'): ejer[e['estate_id']].add(e['person_id'])
         return {'version': 1, 'besiddelser': [{'estate_id': g, 'slaegter': sorted({s for x in ejer[g] for s in self.slaegter(x)})} for g in sorted(self.godser)]}
 
 
