@@ -2,6 +2,20 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: gæster må kalde fem nye opslag, der hver henter et udsnit af registret (#622 punkt 1b, 2026-12-31)
+
+- **Hvorfor:** web og app henter i dag alle slægter på én gang, og det bliver langsommere for hver bog. `public_slaegt_udsnit` (én slægt), `public_ane_kreds` (to personers
+  aner), `public_navneliste` (søgning) og `public_besiddelse_slaegter` (godsernes slægter) henter kun det, siden skal bruge. `public_slaegt_udsnit_grundlag` er
+  slægtsudsnittets hjælper; den er åben, fordi `public_slaegt_udsnit` læser med kalderens egne rettigheder.
+- **Ingen ny viden til gæster:** svarene består af rækker, gæsten i forvejen kan læse. Én ting kan udledes, som ikke stod der før: at en synlig person er knyttet til en
+  slægt, også når ingen bog giver personen en plads i den.
+- **To af de fem kører med ejerens rettigheder** (`public_slaegt_udsnit_grundlag`, `public_besiddelse_slaegter`), fordi tabellernes regler ellers prøves mange gange for samme person.
+  Al læsning går gennem `private.udsnit_poster`, der prøver hver person én gang med `entitet_offentlig`. `db-verify.sql` (`udsnit-622`) sammenligner som gæst med tabellerne.
+- **Lofter (fejlkode 22023):** 8.000 poster og 100 led for en slægt og for godsernes ejere, 600 poster og 60 led for en anekreds. Tæt på 8.000 svarer opslagene på under
+  et halvt sekund på projektejerens Mac; gæster afbrydes efter 3 sekunder.
+- **Lukkes sammen med tabellerne,** når web og app kommer bag betaling.
+- Design: `docs/superpowers/specs/2026-12-30-flere-slaegter-hentning-622-design.md`.
+
 ## BESLUTTET: andre skrivemåder af et navn er kildebelagte oplysninger (projektejeren, 2026-12-28)
 
 - **En anden skrivemåde af et navn, som en bog bruger, gemmes som faktummet `navneform`** på det, navnet hører til, med bog og side. For et slægtsnavn er det den

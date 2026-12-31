@@ -15,6 +15,7 @@ DO $us$
 DECLARE v_id uuid:=(SELECT id FROM private.creation_import WHERE import_key=current_setting('us.key')); v_alle bigint[]; v_l bigint[]; v_d bigint[]; v_rolle text; v_doede bigint; v_n bigint;
   v_om jsonb; v_fam bigint[]; v_fakta bigint[]; v_rel bigint[]; v_paa bigint[]; v_nar bigint[]; v_sql text[]; v_set text; v_fund text[]; v_ny text; v_side text; v_feed jsonb;
   c_kendte constant text[]:=ARRAY['public_family_sources','public_haendelse_feed','public_person_bio_source_versions','public_person_bio_source_versions_v2','public_person_facts',
+    'public_ane_kreds','public_besiddelse_slaegter','public_navneliste','public_slaegt_udsnit','public_slaegt_udsnit_grundlag',
     'public_person_koordinater_for','public_person_kreds','public_person_source_coordinates','public_person_source_coordinates_samlet','public_slaegt_familier','public_slaegt_personer','public_slaegtsmedlemmer_uden_linje'];
 BEGIN
   IF v_id IS NULL THEN RAISE EXCEPTION 'UDELUKKEDE_IMPORT_UKENDT'; END IF;
@@ -83,6 +84,41 @@ BEGIN
             UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.koordinater[*].person_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.samme_som[*].*') x
             UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.slaegter_uden_linje[*].person_id') x
             UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.foedenavne.fakta[*].subjekt_id') x) y WHERE y.x::text::bigint=ANY(v_l))
+      UNION ALL SELECT 'public_slaegt_udsnit()',(SELECT count(*) FROM (SELECT public.public_slaegt_udsnit(id) AS j FROM public.slaegt) s
+          CROSS JOIN LATERAL (SELECT x FROM jsonb_path_query(s.j,'$.personer[*].id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.familiemedlemmer[*].person_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.koordinater[*].person_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.samme_som[*].*') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.slaegter_uden_linje[*].person_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.kant[*]') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.ider[*]') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.kontrolraekker[*].person_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.postmarkeringer[*].subjekt_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.postmarkeringer[*].objekt_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.foedenavne.fakta[*].subjekt_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.foraeldre_ukendt.fakta[*].subjekt_id') x) y
+          WHERE y.x::text::bigint=ANY(v_l))
+      UNION ALL SELECT 'public_slaegt_udsnit_grundlag()',(SELECT count(*) FROM (SELECT public.public_slaegt_udsnit_grundlag(id,NULL) AS j FROM public.slaegt) s
+          CROSS JOIN LATERAL (SELECT x FROM jsonb_path_query(s.j,'$.personer[*].id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.familiemedlemmer[*].person_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.koordinater[*].person_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.samme_som[*].*') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.slaegter_uden_linje[*].person_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.kant[*]') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.ider[*]') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.kontrolraekker[*].person_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.postmarkeringer[*].subjekt_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.postmarkeringer[*].objekt_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.foedenavne.fakta[*].subjekt_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.foraeldre_ukendt.fakta[*].subjekt_id') x) y
+          WHERE y.x::text::bigint=ANY(v_l))
+      UNION ALL SELECT 'public_slaegt_udsnit(levende)',(SELECT count(*) FROM unnest(v_l) l WHERE public.public_slaegt_udsnit(p_person_id=>l) IS NOT NULL OR public.public_slaegt_udsnit_grundlag(NULL,l) IS NOT NULL)
+      UNION ALL SELECT 'public_ane_kreds(levende)',(SELECT count(*) FROM unnest(v_l) l WHERE public.public_ane_kreds(ARRAY[l]) IS NOT NULL)
+      UNION ALL SELECT 'public_ane_kreds(afdoede)',(SELECT count(*) FROM (SELECT public.public_ane_kreds(ARRAY[d]) AS j FROM unnest(v_d) d) s
+          CROSS JOIN LATERAL (SELECT x FROM jsonb_path_query(s.j,'$.personer[*].id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.familiemedlemmer[*].person_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.koordinater[*].person_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.samme_som[*].*') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.slaegter_uden_linje[*].person_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.kant[*]') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.ider[*]') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.kontrolraekker[*].person_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.postmarkeringer[*].subjekt_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.postmarkeringer[*].objekt_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.foedenavne.fakta[*].subjekt_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.foraeldre_ukendt.fakta[*].subjekt_id') x) y
+          WHERE y.x::text::bigint=ANY(v_l))
+      UNION ALL SELECT 'public_navneliste()',(SELECT count(*) FROM (SELECT public.public_navneliste(n) AS j FROM generate_series(0,(public.public_navneliste(0)->>'dele')::integer) n) s
+          CROSS JOIN LATERAL (SELECT x FROM jsonb_path_query(s.j,'$.personer[*].id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.familiemedlemmer[*].person_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.koordinater[*].person_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.samme_som[*].*') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.slaegter_uden_linje[*].person_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.kant[*]') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.ider[*]') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.kontrolraekker[*].person_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.postmarkeringer[*].subjekt_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.postmarkeringer[*].objekt_id') x
+            UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.foedenavne.fakta[*].subjekt_id') x UNION ALL SELECT x FROM jsonb_path_query(s.j,'$.foraeldre_ukendt.fakta[*].subjekt_id') x) y
+          WHERE y.x::text::bigint=ANY(v_l))
+      -- public_besiddelse_slaegter() nævner kun besiddelser og slægter; en skjult ejer giver en tom liste (tests/sql/test-udsnit-622.sh).
     LOOP
       IF v_n>0 THEN v_fund:=v_fund||format('%s=%s',v_ny,v_n); END IF;
     END LOOP;

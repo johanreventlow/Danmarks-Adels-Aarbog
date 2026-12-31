@@ -32,6 +32,9 @@ fil "$dbu" tests/sql/fixtures/pk-fuld.sql; fil "$dba" tests/sql/fixtures/pk-fuld
 
 createdb -T "$dbu" "$dbl" || fail "basen $dbl kan ikke oprettes"; oprettet+=("$dbl")
 
+# Som i prod. GitHubs PostgreSQL oversætter ellers store forespørgsler (JIT), og det koster mere end selve svaret.
+for d in "$dbu" "$dba" "$dbl"; do p "$d" -c "ALTER DATABASE \"$d\" SET jit=off"; done
+
 # Parametre, antal beregninger og lofter på begge sider af grænsen, i en kopi af basen og samtidig med resten.
 p "$dbl" > /dev/null <<'SQL' & lofter=$!
 CREATE FUNCTION pk.fejl(p_sql text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN EXECUTE p_sql; RETURN 'ingen fejl'; EXCEPTION WHEN invalid_parameter_value THEN RETURN SQLERRM; END $$;
@@ -380,5 +383,32 @@ print('OK ejerrollerne er appens')
 PY
 
 wait $lofter || fail "parametre og lofter"
+
+# 8.000 ejere, 2.000 af dem i en slægt og resten i familier uden: svaret skal komme, før en gæst bliver afbrudt (3 sekunder). Én mere giver loftet.
+p "$dbl" > /dev/null <<'SQL' || fail "8.000 ejere"
+BEGIN;
+SET LOCAL session_replication_role=replica;
+DELETE FROM relation WHERE objekt_type='estate' OR rolle='samme_som';
+DELETE FROM family_member;
+INSERT INTO slaegt(id,navn,sorteringsnavn,slug) VALUES (970001,'Prøve O','Prøve O','proeve-o');
+INSERT INTO estate(id,navn) OVERRIDING SYSTEM VALUE SELECT i,'Prøve' FROM generate_series(970001,970400) i;
+INSERT INTO person(id,visning_navn,levende) SELECT i,'Prøve',false FROM generate_series(970001,978001) i;
+INSERT INTO person_slaegt_membership(person_id,slaegt_id,membership_kind) SELECT i,970001,'editorial' FROM generate_series(970001,972000) i;
+-- Tre i hver familie, og hver fjerde familie har en partner fra slægten.
+INSERT INTO family(id) SELECT i FROM generate_series(970001,972000) i;
+INSERT INTO family_member(family_id,person_id,rolle) SELECT 970001+(i-972001)/3,i,CASE WHEN i%3=0 THEN 'barn' ELSE 'partner' END FROM generate_series(972001,978000) i
+  UNION ALL SELECT i,i,'partner' FROM generate_series(970001,972000,4) i;
+INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) SELECT i,'person',i,'estate',970001+i%400,'ejer' FROM generate_series(970001,978000) i;
+ANALYZE family_member; ANALYZE relation;
+SET LOCAL ROLE anon;
+SET LOCAL statement_timeout='2s';
+DO $$ BEGIN IF (SELECT count(*) FROM jsonb_path_query(public.public_besiddelse_slaegter(),'$.besiddelser[*] ? (@.estate_id>970000 && @.slaegter[0]==970001)'))<>400 THEN
+  RAISE EXCEPTION 'TEST_FAILED: 8.000 ejere giver ikke alle godser deres slægt'; END IF; END $$;
+RESET ROLE; RESET statement_timeout;
+INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (978001,'person',978001,'estate',970001,'ejer');
+SET LOCAL ROLE anon;
+SELECT pk.kraev('8.001 ejere','SELECT public.public_besiddelse_slaegter()','UDSNIT_STOR');
+ROLLBACK;
+SQL
 echo "OK parametre, én beregning og lofter"
 echo UDSNIT_OK

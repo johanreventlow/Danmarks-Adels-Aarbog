@@ -2,7 +2,7 @@
 
 > **For den, der udfører planen:** brug superpowers:subagent-driven-development, opgave for opgave. Trinene er afkrydsningsfelter.
 
-> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2-7 er udført.** Opgave 8-9 venter på projektejerens ja.
+> **Status 31/12: opgave 1 er udført, og porten er nået** (se »Resultat af måleporten«). Projektejeren valgte ét tjek. **Opgave 2-8 er udført.** Opgave 9 venter på projektejerens ja.
 
 **Mål:** Fire opslag, som giver en gæst én slægt, to personers aner, navnelisten eller besiddelsernes slægter uden at hente hele registret.
 
@@ -15,7 +15,6 @@ slægtled) og besiddelsernes slægter er `SECURITY DEFINER`, fordi de læser luk
 
 ## Regler for alle opgaver
 
-- **Grenen er ikke klar til PR eller import før opgave 8:** funktionerne står i `schema.sql`, men endnu ikke i `db-migrations.sql`, `c1`, `docs/decisions.md` eller `udelukkede-synlighed.sql`.
 - Ingen ny tabel, kolonne, politik eller indeks. Ingen eksisterende funktion ændres.
 - Alle funktioner: `STABLE`, `SET search_path=pg_catalog`, `plan_cache_mode=force_generic_plan`, svar med `version` 1. Tomme lister er `[]`, aldrig `null`.
 - Adgang: `REVOKE ALL … FROM PUBLIC,anon,authenticated,service_role`, derefter `GRANT EXECUTE … TO anon,authenticated`.
@@ -259,18 +258,27 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 
 **Filer:** `db-migrations.sql`, `db-verify.sql`, `tests/sql/test-udsnit-622-upgrade.sh`, `.github/workflows/ci.yml`, `tests/ikke-i-ci.txt`, `docs/decisions.md`.
 
-- [ ] Blokken `udsnit-622` sidst i `db-migrations.sql`, uden egen transaktion, afsluttet med `NOTIFY pgrst, 'reload schema';`. Kroppene ordret som i `schema.sql`.
-- [ ] Verify-enheden `udsnit-622` sidst: de fem funktioner og `private.udsnit_poster` findes i én form, rettigheder, `STABLE`, hvem der er DEFINER, og at INVOKER-kroppene hverken nævner `private.`, `_offentlig` eller `current_rolle`.
+- [x] Blokken `udsnit-622` sidst i `db-migrations.sql`, uden egen transaktion, afsluttet med `NOTIFY pgrst, 'reload schema';`. Kroppene ordret som i `schema.sql`.
+- [x] Verify-enheden `udsnit-622` sidst: de fem funktioner og `private.udsnit_poster` findes i én form, rettigheder, `STABLE`, hvem der er DEFINER, og at INVOKER-kroppene hverken nævner `private.`, `_offentlig` eller `current_rolle`.
       Som gæst for hver udgivet slægt: `personer`, `familiemedlemmer`, `samme_som` og `postmarkeringer` er lig tabellernes rækker for udsnittets id'er, og ingen skjult står i `kant` eller `koordinater`.
-- [ ] Listen `c1` (S9) får de fem funktioner under `begge`.
-- [ ] Opgraderingstesten efter den levende, `test-nyeste-visninger-upgrade.sh`: rød før, grøn efter, to gange ændrer intet, tilbagerulningen giver prods katalog. Den nye overtager jobbet i `ci.yml` med de
+- [x] Listen `c1` (S9) får de fem funktioner under `begge`.
+- [x] Opgraderingstesten efter den levende, `test-nyeste-visninger-upgrade.sh`: rød før, grøn efter, to gange ændrer intet, tilbagerulningen giver prods katalog. Den nye overtager jobbet i `ci.yml` med de
       medbragte prøver, fordi den gamle kræver, at dens egen blok står sidst. Den gamle skrives i `tests/ikke-i-ci.txt` med den dækning, der går tabt. Er #990, #991 eller #976 kommet først, er forbilledet deres test. `PROD_SQL` er det commit, hvis SQL er i
       prod den dag, PR'en åbnes; rækkefølgen er #990 → #991 → #976, så det skifter.
-- [ ] `test-udsnit-622.sh` ud af `tests/ikke-i-ci.txt` og ind i samme CI-job som `test-person-kreds-622.sh`. 
-- [ ] `tools/ny-udgave/udelukkede-synlighed.sql`: de fem i `c_kendte` og en tællerække for hver, ellers standser næste import med `UDELUKKEDE_FUNKTION_UKENDT`. Kør `tests/sql/test-ny-udgave-kaede.py` lokalt.
-- [ ] `tests/testthat/test-reimport-writer-source-inventory.R`: registrér de nye funktioner, hvis deres kroppe bruger faste tal, den tæller.
-- [ ] `docs/decisions.md`: hvorfor gæster må kalde de fem, hvorfor to er DEFINER, lofterne, og at de lukkes sammen med tabellerne, når web og app kommer bag betaling.
-- [ ] Hele databasejobbet, `Rscript run-tests.R` og web-testene lokalt. Commit: `feat(db): udsnit-622 som blok med vagter og opgraderingstest (#622)`
+- [x] `test-udsnit-622.sh` ud af `tests/ikke-i-ci.txt` og ind i samme CI-job som `test-person-kreds-622.sh`. 
+- [x] `tools/ny-udgave/udelukkede-synlighed.sql`: de fem i `c_kendte` og en tællerække for hver, ellers standser næste import med `UDELUKKEDE_FUNKTION_UKENDT`. Kør `tests/sql/test-ny-udgave-kaede.py` lokalt.
+- [x] `tests/testthat/test-reimport-writer-source-inventory.R`: registrér de nye funktioner, hvis deres kroppe bruger faste tal, den tæller.
+- [x] `docs/decisions.md`: hvorfor gæster må kalde de fem, hvorfor to er DEFINER, lofterne, og at de lukkes sammen med tabellerne, når web og app kommer bag betaling.
+- [x] Hele databasejobbet, `Rscript run-tests.R` og web-testene lokalt. Commit: `feat(db): udsnit-622 som blok med vagter og opgraderingstest (#622)`
+
+**Resultat (31/12):**
+
+- **Loftet på 8.000 holdt ikke for besiddelserne.** Med 8.000 ejere tog `public_besiddelse_slaegter()` 4,2 sekunder på Mac'en, og gæster afbrydes efter 3. Den faste plan regnede med ti
+  personer. Funktionen lægger nu sin plan ved hvert kald: 0,43 sekunder ved 8.000 ejere og 28 ms med dagens data (23 før). `test-udsnit-622.sh` kræver højst 2 sekunder og dumper den gamle udgave.
+  Slægtsudsnittet tog 0,36-0,41 sekunder med 7.773 personer.
+- **Opgraderingstesten** bygger på prods SQL efter §135 (`85543ec3`) og afløser `test-ti-aar-efter-doeden-upgrade.sh`. Er blokken fra #976 i prod først, skal `PROD_SQL` skiftes, og den nye
+  bloks tilbagerulning føjes til trin 5.
+- `tools/udsnit-622-ddl/foer.sql` og `fortryd.sql` er skrevet her, fordi testen bruger dem. Resten af mappen hører til opgave 9.
 
 ### Opgave 9: Prod-script og generalprøve på kopien
 
