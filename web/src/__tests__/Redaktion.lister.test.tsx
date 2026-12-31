@@ -1,0 +1,180 @@
+// @vitest-environment jsdom
+// #552 etape 3: den fælles liste med søgning og filter i adressen. Navne og numre er opdigtede.
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type { RedSession } from '../data/auth';
+
+const mocks = vi.hoisted(() => ({
+  currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchEntityRecords: vi.fn(), fetchLineages: vi.fn(),
+  fetchForaeldreKonfliktAntal: vi.fn(), loadModel: vi.fn(), fetchPersonEvidence: vi.fn(), submitChange: vi.fn(), hentHistorik: vi.fn(),
+  fetchPersonKvalitetsark: vi.fn(),
+}));
+const tom = vi.hoisted(() => () => Promise.resolve([]));
+vi.mock('../data/personPurge', async (i) => ({ ...(await i<typeof import('../data/personPurge')>()), fetchPurgeUdbakke: tom }));
+vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn() }));
+vi.mock('../data/redaktionRead', async (i) => ({
+  ...(await i<typeof import('../data/redaktionRead')>()),
+  fetchRedaktionPersoner: mocks.fetchRedaktionPersoner, fetchSources: mocks.fetchSources, fetchEntityRecords: mocks.fetchEntityRecords,
+  fetchLineages: mocks.fetchLineages, fetchForaeldreKonfliktAntal: mocks.fetchForaeldreKonfliktAntal, fetchPersonEvidence: mocks.fetchPersonEvidence,
+  fetchHaendelserForPerson: tom, fetchStoriesForPerson: tom, fetchNarrativer: tom, fetchPersonRelationer: tom, fetchSammeSomLinks: tom,
+  fetchSammeSomPar: tom, fetchRedPersonMedia: tom, fetchRedObjectMedia: tom, fetchPersonFamilie: () => Promise.resolve({ somPartner: [], somBarn: [] }),
+  fetchForaeldreUkendtMarkering: () => Promise.resolve(null), fetchForaeldreSlot: () => Promise.resolve(null), fetchBarnFamilie: () => Promise.resolve(null),
+}));
+vi.mock('../data/historik', async (i) => ({ ...(await i<typeof import('../data/historik')>()), hentHistorik: mocks.hentHistorik }));
+vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
+vi.mock('../data/personKvalitetsark', async (i) => ({ ...(await i<typeof import('../data/personKvalitetsark')>()), fetchPersonKvalitetsark: mocks.fetchPersonKvalitetsark }));
+vi.mock('../data/redaktionWrite', async (i) => ({ ...(await i<typeof import('../data/redaktionWrite')>()), submitChange: mocks.submitChange }));
+
+import Redaktion from '../Redaktion';
+import { navigate } from '../router';
+
+const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
+const pers = (id: string, navn: string, ret = {}) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false, ...ret });
+const PERSONER = [pers('-1', 'Anna Reventlow', { aar: '1701–1760' }), pers('-2', 'Bent Eksempel', { privat: true }), pers('-3', 'Carl Eksempel', { aar: '1701–1790', privat: true })];
+const GODSER = [{ id: '-11', label: 'Eksempelgaard', sub: 'Fyn' }, { id: '-12', label: 'Prøveborg', sub: 'Lolland' }];
+const sti = () => window.location.pathname + window.location.search;
+const raekker = () => screen.queryAllByRole('link').map((a) => a.getAttribute('href') ?? '').filter((h) => /^\/redaktion\/(person|estate)\/-/.test(h)).map((h) => h.split('/')[3].split('?')[0]);
+const aabn = async (adresse: string, overskrift: RegExp | string) => {
+  window.history.pushState(null, '', adresse);
+  render(<Redaktion />);
+  await screen.findByRole('heading', { name: overskrift });
+};
+const soeg = (q: string) => fireEvent.change(screen.getByPlaceholderText('Søg…'), { target: { value: q } });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  mocks.currentSession.mockResolvedValue(session('redaktion'));
+  mocks.fetchRedaktionPersoner.mockResolvedValue(PERSONER);
+  mocks.fetchSources.mockResolvedValue([]);
+  mocks.fetchLineages.mockResolvedValue([]);
+  mocks.fetchEntityRecords.mockImplementation((slags: string) => Promise.resolve(slags === 'estate' ? GODSER : []));
+  mocks.fetchForaeldreKonfliktAntal.mockResolvedValue(0);
+  mocks.fetchPersonEvidence.mockResolvedValue({ felter: {}, koen: null });
+  mocks.loadModel.mockResolvedValue(null);
+  mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
+  mocks.fetchPersonKvalitetsark.mockResolvedValue([]);
+});
+
+describe('henter, tom og fejl', () => {
+  test('henter_tom_og_fejl_er_forskellige', async () => {
+    let afvis!: (e: Error) => void;
+    mocks.fetchEntityRecords.mockReturnValueOnce(new Promise((_, r) => { afvis = r; }));
+    await aabn('/redaktion/org', 'Organisationer');
+    expect(screen.getByText('Henter…')).toBeTruthy();
+    await act(async () => { afvis(new Error('opdigtet')); });
+    expect(await screen.findByText(/Kunne ikke hentes\./)).toBeTruthy();
+    expect(screen.queryByText(/Ingen organisationer/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+    expect(await screen.findByText('Ingen organisationer endnu')).toBeTruthy();
+    soeg('findes ikke');
+    expect(screen.getByText('Ingen træffere')).toBeTruthy();
+  });
+
+  test('proev_igen_henter_kun_den_slags', async () => {
+    mocks.fetchEntityRecords.mockRejectedValueOnce(new Error('opdigtet'));
+    await aabn('/redaktion/estate', 'Godser');
+    fireEvent.click(await screen.findByRole('button', { name: 'Prøv igen' }));
+    await screen.findByRole('heading', { name: 'Godser · 2' });
+    expect(mocks.fetchEntityRecords.mock.calls.map((c) => c[0])).toEqual(['estate', 'estate']);
+    expect(mocks.fetchRedaktionPersoner).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('adressen', () => {
+  test('filter_staar_i_adressen, og antal_med_filter', async () => {
+    await aabn('/redaktion/person', 'Personer · 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Privat' }));
+    expect(sti()).toBe('/redaktion/person?filter=privat');
+    expect(screen.getByRole('heading', { name: 'Personer · 2 af 3' })).toBeTruthy();
+    expect(raekker()).toEqual(['-2', '-3']);
+  });
+
+  test('filter_i_adressen_gælder_fra_start', async () => {
+    await aabn('/redaktion/person?q=carl&filter=privat', 'Personer · 1 af 3');
+    expect(raekker()).toEqual(['-3']);
+  });
+
+  test('filter_udskifter_trin', async () => {
+    await aabn('/redaktion/person', 'Personer · 3');
+    const antal = window.history.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Privat' }));
+    soeg('bent');
+    await waitFor(() => expect(sti()).toBe('/redaktion/person?q=bent&filter=privat'));
+    expect(window.history.length).toBe(antal);
+  });
+
+  test('raekkeklik_beholder_filter', async () => {
+    await aabn('/redaktion/person?filter=privat', 'Personer · 2 af 3');
+    fireEvent.click(screen.getByRole('link', { name: /Bent Eksempel/ }));
+    expect(sti()).toBe('/redaktion/person/-2?filter=privat');
+    await screen.findByText('id -2');
+    expect(raekker()).toEqual(expect.arrayContaining(['-2', '-3']));
+    expect(raekker()).not.toContain('-1');
+    expect((screen.getByRole('combobox', { name: 'Filter' }) as HTMLSelectElement).value).toBe('privat');
+  });
+
+  test('ingen_post_aabnes_af_sig_selv', async () => {
+    await aabn('/redaktion', 'Personer · 3');
+    expect(screen.queryByText(/^id -/)).toBeNull();
+    expect(mocks.fetchPersonEvidence).not.toHaveBeenCalled();
+  });
+
+  test('adresse_med_id_som_foer', async () => {
+    window.history.pushState(null, '', '/redaktion/person/-2');
+    render(<Redaktion />);
+    expect(await screen.findByText('id -2')).toBeTruthy();
+    expect(sti()).toBe('/redaktion/person/-2');
+  });
+
+  test('linje_og_bogstav_bevaret', async () => {
+    await aabn('/redaktion/person', 'Personer · 3');
+    fireEvent.click(screen.getAllByText('R')[0]); // hoppet over listen; bogstavet står også som overskrift
+    expect(sti()).toBe('/redaktion/person?bogstav=R');
+    expect(raekker()).toEqual(['-1']);
+  });
+});
+
+describe('søgning', () => {
+  test('reventlov_finder_reventlow', async () => {
+    await aabn('/redaktion/person', 'Personer · 3');
+    soeg('reventlov');
+    expect(raekker()).toEqual(['-1']);
+  });
+  test('navn_og_aarstal', async () => {
+    await aabn('/redaktion/person', 'Personer · 3');
+    soeg('eksempel 1701');
+    expect(raekker()).toEqual(['-3']);
+  });
+  test('opret_bruger_soegefeltet', async () => {
+    await aabn('/redaktion/estate', 'Godser · 2');
+    soeg('Nyborg Eksempel');
+    expect(screen.getByRole('button', { name: '+ Opret gods »Nyborg Eksempel«' })).toBeTruthy();
+  });
+});
+
+describe('kvalitetsarket', () => {
+  test('kvalitetsark_gemt_men_person_aabnes', async () => {
+    window.localStorage.setItem('redaktion.personVisning', 'kvalitetsark');
+    window.history.pushState(null, '', '/redaktion/person/-2');
+    render(<Redaktion />);
+    expect(await screen.findByText('id -2')).toBeTruthy();
+    expect(screen.queryByText('Personers OCR-kvalitetsark')).toBeNull();
+  });
+  test('kvalitetsark_valg_huskes', async () => {
+    await aabn('/redaktion/person', 'Personer · 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Kvalitetsark' }));
+    expect(await screen.findByText('Personers OCR-kvalitetsark')).toBeTruthy();
+    expect(sti()).toBe('/redaktion/person?visning=kvalitetsark');
+    act(() => navigate('/redaktion/person'));
+    expect(screen.getByText('Personers OCR-kvalitetsark')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Liste' }));
+    expect(await screen.findByRole('heading', { name: 'Personer · 3' })).toBeTruthy();
+  });
+});
+
+test('et medlem får listen, men ikke »+ Opret person«', async () => {
+  mocks.currentSession.mockResolvedValue(session('medlem'));
+  await aabn('/redaktion/person', 'Personer · 3');
+  expect(screen.queryByRole('button', { name: '+ Opret person' })).toBeNull();
+});
