@@ -12,7 +12,6 @@ Gælder leveår (floruit), dåb og begravelse fra et tillæg. Planens valg 1 og 
   `text`-binding stadig passede.
 - **Ingen datotekst:** siden regner selv »s.m.« og »s.å.« om, og en datotekst ved siden af ville vise datoen to gange.
 - **Pris:** datolæsningen (`red_ret_datolaesning`) kræver en datotekst og kan ikke rette grænserne. En forkert grænse rettes med en ny påstand i Redaktionen.
-- **Serveren prøver kun formen** (samme ord, tomt datofelt). Grænserne kontrolleres, hvor pakken bygges.
 - **Redaktørens batchvej binder ikke formen** (`EVIDENCE_PROMOTION_TEXT_DATE_WRITER`); kun tillægskernens skriver gør. Viewet over de regler, redaktøren kan rette efter, har den
   heller ikke med.
 - En dekoration er en almindelig tekst.
