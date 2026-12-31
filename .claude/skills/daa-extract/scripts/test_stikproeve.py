@@ -51,7 +51,10 @@ def test_manglende_person():
 @pytest.mark.parametrize("facit, db, ventet", [
     ("1700-01-02", [D("1700-01-02")], None), ("1700-01-02", [D("1700-01-03")], "ALVORLIG"), ("1700-01", [D("1700-01-01", "1700-01-31")], None),
     ("1700", [D("1700-01-01", "1701-12-31")], "ALVORLIG"), ("før 1700", [{"min": None, "max": "1699-12-31", "raw": "før 1700"}], None),
-    ("1700", [], "MANGLER"), (None, [D("1700-01-01")], "ALVORLIG"), (None, [], None)])
+    ("1700", [], "MANGLER"), (None, [D("1700-01-01")], "ALVORLIG"), (None, [], None),
+    ("før 1700", [{"min": "1700-01-01", "max": None, "raw": "efter 1700"}], "UAFKLARET"), ("før 1700", [D("1650-01-01", raw="1650")], "ALVORLIG"),
+    ("1700 foråret", [D("1700-01-01", "1700-12-31", "1700")], "UAFKLARET"), ("1700", [D("1700-01-01", "1700-12-31", "o. 1700")], "UAFKLARET"),
+    ("o. 1700", [D("1695-01-01", "1705-12-31", "omkr. 1700")], None), ("o. 1700", [D("1700-01-01", "1700-12-31", None)], "UAFKLARET")])
 def test_dato(facit, db, ventet):
     assert s.dato(facit, db) == ventet
 
@@ -63,3 +66,12 @@ def test_en_der_kan_leve_maa_ikke_staa_som_doed():
 def test_facit_i_det_offentlige_repo_afvises(capsys):
     assert s.main(["kopi", str(REPO / "docs"), "--bog", "x"]) == 1
     assert "STIKPROEVE_MAPPE" in capsys.readouterr().err
+
+
+def test_ufuldstaendigt_facit_afvises(tmp_path, capsys):
+    bog = tmp_path / "bog.json"
+    bog.write_text("{}")
+    (tmp_path / "facit.jsonl").write_text('{"id": "S001"}\n')
+    (tmp_path / "udvalg.json").write_text('{"udvalg": [{"id": "S001"}, {"id": "S002"}]}')
+    assert s.main(["kopi", str(tmp_path), "--bog", str(bog)]) == 1
+    assert "STIKPROEVE_FACIT" in capsys.readouterr().err

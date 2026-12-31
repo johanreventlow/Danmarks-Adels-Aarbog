@@ -5,7 +5,8 @@
 
 Facitmappen har facit.jsonl og udvalg.json, og poster.json ligger i mappen over.  Forskellene skrives som forskelle.json og forskelle.md i facitmappen, som skal
 ligge i det private kilderepo.  Skærmen viser kun antal.  Programmet læser kun og forbinder aldrig til andet end en lokal socket.
-En ALVORLIG forskel er person, forælder, ægtefælle, børn, en anden dato eller levende/død.  En oplysning, der mangler i databasen, tæller for sig selv."""
+En ALVORLIG forskel er person, forælder, ægtefælle, børn, en anden dato eller levende/død.  En oplysning, der mangler i databasen, tæller for sig selv.
+UAFKLARET er en dato, programmet ikke selv kan afgøre (fx »foråret 1700«), og som et menneske skal se på."""
 from __future__ import annotations
 
 import argparse
@@ -24,7 +25,7 @@ sys.path.insert(0, str(REPO / ".claude/skills/daa-extract/scripts"))
 import flok_s1  # noqa: E402
 import lokal_kopi as lk  # noqa: E402
 
-ALVORLIG, MANGLER, MINDRE = "ALVORLIG", "MANGLER", "MINDRE"
+ALVORLIG, MANGLER, MINDRE, UAFKLARET = "ALVORLIG", "MANGLER", "MINDRE", "UAFKLARET"
 ENS = 0.75   #: så meget skal to navneled ligne hinanden; stavemåder må afvige
 
 
@@ -40,16 +41,27 @@ def ligner(a: "str | None", b: "str | None") -> float:
     return sum(any(difflib.SequenceMatcher(None, p, r).ratio() >= ENS for r in y) for p in x) / len(x) if x else 0.0
 
 
+def forbehold(raa: "str | None") -> str:
+    """Datoens indledende forbehold: ca, før, efter eller intet."""
+    m = re.match(r"(?:(?:f|d|født|død|†)\.?\s+)?(omkring|omkr|omtr|ca|o|c|før|efter)\b", (raa or "").strip().lower())
+    return "" if not m else m[1] if m[1] in ("før", "efter") else "ca"
+
+
 def dato(facit: "str | None", db: list) -> "str | None":
-    """None, når de passer; ellers MANGLER eller ALVORLIG."""
+    """None, når de passer; ellers MANGLER, ALVORLIG eller UAFKLARET (samme år, men programmet kan ikke afgøre resten)."""
     if not facit:
         return ALVORLIG if db else None
     if not db:
         return MANGLER
     if re.fullmatch(r"\d{4}(-\d\d){0,2}", facit):
-        return None if any((d["min"] or "").startswith(facit) and (d["max"] or "").startswith(facit) for d in db) else ALVORLIG
+        ens = [d for d in db if (d["min"] or "").startswith(facit) and (d["max"] or "").startswith(facit)]
+        return ALVORLIG if not ens else None if any(not forbehold(d["raw"]) for d in ens) else UAFKLARET
     aar = re.findall(r"\d{4}", facit)
-    return None if not aar or any(a in f"{d['raw']} {d['min']} {d['max']}" for a in aar for d in db) else ALVORLIG
+    faelles = [d for d in db if any(a in f"{d['raw']} {d['min']} {d['max']}" for a in aar)]
+    if aar and not faelles:
+        return ALVORLIG
+    enkel = re.fullmatch(r"(o\.|før|efter) (\d{4})", facit)
+    return None if enkel and any(forbehold(d["raw"]) == forbehold(facit) and re.findall(r"\d{4}", d["raw"] or "") == [enkel[2]] for d in faelles) else UAFKLARET
 
 
 def sammenlign(f: dict, db: dict, foraelder_ider: list) -> list:
@@ -106,6 +118,9 @@ def main(argv: "list[str] | None" = None) -> int:
     bog = json.loads(a.bog.read_text(encoding="utf-8"))
     facit = [json.loads(x) for x in (mappe / "facit.jsonl").read_text(encoding="utf-8").splitlines()]
     valgt = json.loads((mappe / "udvalg.json").read_text(encoding="utf-8"))["udvalg"]
+    if sorted(f["id"] for f in facit) != sorted({u["id"] for u in valgt}):
+        print("STOP STIKPROEVE_FACIT: facit og udvalg har ikke de samme poster, hver én gang", file=sys.stderr)
+        return 1
     adresse, lag = {u["id"]: u["adresse"] for u in valgt}, {u["id"]: u["lag"] for u in valgt}
     poster = json.loads((mappe.parent / "poster.json").read_text(encoding="utf-8"))
     rk = {k: f"{n['linje']}-{n['nr_label']}" for k, n in flok_s1.noegler([p["adresse"] for p in poster], slaegtskode=bog["slaegtskode"]).items()}
