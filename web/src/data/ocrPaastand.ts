@@ -25,10 +25,17 @@ function formensVaerdi(f: FeltEvidens, o: Oplysning, form = feltetsForm(f)): str
   return form === 'dato' ? o.dateRaw : o.vaerdiTekst;
 }
 
+// Bogens ord med datogrænser, der er læst ud af dem (databasens regel tekst_dato for disse slags, #883): ingen datotekst og
+// mindst én grænse. red_ret_ocr_paastand afviser altid sådan en påstand, for de nye ord ville beholde de gamle grænser.
+const TEKST_DATO_TYPER = new Set(['floruit', 'dåb', 'begravelse']);
+export const harLaesteGraenser = (f: FeltEvidens, o: Oplysning): boolean =>
+  TEKST_DATO_TYPER.has(f.faktatype) && o.dateRaw === null && (o.dato?.min != null || o.dato?.max != null);
+export const LAESTE_GRAENSER = 'Kan ikke rettes som læsefejl her, fordi datoen er læst ud af ordene. Skriv i stedet en ny oplysning med datoen.';
+
 // Importeret kildepåstand med præcis én kilde og ingen fritekst-citation (samme regel som RPC'en), og formens
 // kolonne findes på påstanden.
 export function kanRetteLaesefejl(f: FeltEvidens, o: Oplysning, form?: LaesefejlForm): boolean {
-  if (o.uforanderlig === false || o.vaerdiTekst === undefined || o.dateRaw === undefined) return false;
+  if (o.uforanderlig === false || o.vaerdiTekst === undefined || o.dateRaw === undefined || harLaesteGraenser(f, o)) return false;
   if (formensVaerdi(f, o, form) == null) return false;
   const { ids, fritekst } = kildeIds(o);
   return ids.length === 1 && !fritekst;

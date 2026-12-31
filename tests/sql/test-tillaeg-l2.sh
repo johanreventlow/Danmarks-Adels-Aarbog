@@ -61,6 +61,10 @@ muter ocrtype "undtagelsen for ældre datotekster" \
   "DO \$m\$ DECLARE d text:=pg_get_functiondef('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)'::regprocedure); n text;
    BEGIN n:=replace(d,'v_a.date_raw IS NULL AND EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current','EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current'); IF n=d THEN RAISE EXCEPTION 'afvisningen findes ikke'; END IF; EXECUTE n; END \$m\$" \
   "en ældre påstand med datotekst rettes som læsefejl"
+muter ocrgraense "undtagelsen for ord uden grænser" \
+  "DO \$m\$ DECLARE d text:=pg_get_functiondef('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)'::regprocedure); n text;
+   BEGIN n:=replace(d,'AND (v_a.date_min IS NOT NULL OR v_a.date_max IS NOT NULL) THEN','THEN'); IF n=d THEN RAISE EXCEPTION 'betingelsen findes ikke'; END IF; EXECUTE n; END \$m\$" \
+  "en ældre påstand uden grænser rettes som læsefejl"
 echo "OK 2 prøven og verify-enheden er røde, når validatorens gren, viewets filter eller en af rettelsernes afvisninger fjernes"
 
 # 3) Ældre blokke genskaber ældre kroppe undervejs; den sidste blok skal stille dem tilbage, og ingen af de ældre må støde på de nye regelrækker.

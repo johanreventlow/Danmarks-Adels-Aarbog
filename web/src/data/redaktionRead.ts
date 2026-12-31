@@ -151,7 +151,7 @@ export function joinEvidence(rows: {
       .map<Oplysning>((a) => ({
         assertionId: a.id,
         vaerdi: a.vaerdi_tekst ?? a.date_raw ?? '',
-        dato: a.date_raw != null || a.date_min != null
+        dato: a.date_raw != null || a.date_min != null || a.date_max != null
           ? { min: a.date_min, max: a.date_max, qualifier: a.date_qualifier, raw: a.date_raw } : undefined,
         kilder: citByAssert.get(a.id) ?? [],
         erKonklusion: a.id === valgt,

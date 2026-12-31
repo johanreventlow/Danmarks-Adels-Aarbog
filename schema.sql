@@ -16235,10 +16235,12 @@ BEGIN
   -- What can be corrected here: an imported source assertion with exactly one source, not the parent-family slot.
   IF v_f.faktatype='forældrefamilie' THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
   IF v_a.uforanderlig IS FALSE OR cardinality(v_sources)=0 THEN RAISE EXCEPTION 'PAASTAND_IKKE_KILDEPAASTAND'; END IF;
-  -- #883: the book's words with the bounds read from them (tekst_dato: vaerdi_tekst and no date_raw) are never corrected here. The new words would
-  -- keep the bounds of the old ones, also when no binding is current. The date form replaces the bounds, so an older date_raw is still corrected.
+  -- #883: the book's words with the bounds read from them (tekst_dato: vaerdi_tekst, no date_raw and at least one bound) are never corrected here. The
+  -- new words would keep the bounds of the old ones, also when no binding is current. The date form replaces the bounds, so an older date_raw is still
+  -- corrected, and words without any bound (an older burial with only the place) have nothing to keep.
   IF v_a.date_raw IS NULL AND EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r
-                                       WHERE r.expected_fact_type=v_f.faktatype AND r.value_kind='tekst_dato') THEN
+                                       WHERE r.expected_fact_type=v_f.faktatype AND r.value_kind='tekst_dato')
+     AND (v_a.date_min IS NOT NULL OR v_a.date_max IS NOT NULL) THEN
     RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
   END IF;
   IF cardinality(v_sources)<>1 OR v_null_source THEN RAISE EXCEPTION 'PAASTAND_KILDE_DELT'; END IF;

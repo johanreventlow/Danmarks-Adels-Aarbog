@@ -381,6 +381,16 @@ BEGIN
     v:=pg_temp.tl2_efter(format('UPDATE public.assertion SET vaerdi_tekst=NULL,date_raw=''3. maj 1601'',date_min=''1601-05-03'',date_max=''1601-05-03'' WHERE id=%s',r.j->>'assertion'),
       format('SELECT pg_temp.tl2_ret(''ocr'',%L,''{"date_raw":"3. maj 1607","date_min":"1607-05-03","date_max":"1607-05-03","date_qualifier":"exact","date_certainty":null}'')',r.j),true);
     PERFORM pg_temp.tl2_tjek('en ældre påstand med datotekst rettes som læsefejl',v='3. maj 1607|1607-05-03|1607-05-03',r.navn||': '||v);
+    -- Ældre bøger har også ord helt uden dato, fx en begravelse med kun stedet. Uden grænser er der intet, rettelsen kan efterlade forkert.
+    v:=pg_temp.tl2_efter(format('UPDATE public.assertion SET vaerdi_tekst=''Prøvelund'',date_min=NULL,date_max=NULL,date_qualifier=NULL WHERE id=%s',r.j->>'assertion'),
+      format('SELECT pg_temp.tl2_ret(''ocr'',%L,''{"vaerdi_tekst":"Pilelund"}'')',r.j),true);
+    PERFORM pg_temp.tl2_tjek('en ældre påstand uden grænser rettes som læsefejl',v='Pilelund',r.navn||': '||v);
+    -- Én grænse er nok til, at nye ord ville beskrive en forkert tid.
+    FOR t IN SELECT * FROM (VALUES ('kun øvre grænse','date_min'),('kun nedre grænse','date_max')) q(navn,kolonne) LOOP
+      v:=pg_temp.tl2_efter(format('UPDATE public.assertion SET %I=NULL,date_qualifier=NULL WHERE id=%s',t.kolonne,r.j->>'assertion'),
+        format('SELECT pg_temp.tl2_ret(''ocr'',%L,%L)',r.j,jsonb_build_object('vaerdi_tekst','andre ord')),true);
+      PERFORM pg_temp.tl2_tjek('rettelse som læsefejl afvises: '||t.navn,v=c_nej,r.navn||': '||v);
+    END LOOP;
 
     -- Redaktørens egne påstande på de samme typer: et nyt faktum, en ny påstand ved siden af bogens og en rettelse af begge.
     x:=public.red_opret_fakta('person',p,r.j->>'faktatype',NULL,date '1605-01-01',date '1605-12-31',NULL,'1605','redaktørens note');

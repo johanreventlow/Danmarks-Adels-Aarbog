@@ -6,7 +6,7 @@ import { datoForstaaet } from '../../components/KildeFelt';
 import { ocrKorrigeret } from '../../components/OcrKildepanel';
 import { aendringTekst } from '../../data/aendringTekst';
 import { LoggetUdFejl } from '../../data/handling';
-import { byggOcrPaastand, feltetsForm, kanRetteLaesefejl, laesefejlStartvaerdi, type LaesefejlForm } from '../../data/ocrPaastand';
+import { byggOcrPaastand, feltetsForm, harLaesteGraenser, kanRetteLaesefejl, LAESTE_GRAENSER, laesefejlStartvaerdi, type LaesefejlForm } from '../../data/ocrPaastand';
 import { fetchPersonKvalitetsarkRaekke, oversaetOcrFejl } from '../../data/personKvalitetsark';
 import type { FeltEvidens, Oplysning } from '../../data/redaktionRead';
 import { oversaetFejl, type Change } from '../../data/redaktionWrite';
@@ -53,7 +53,9 @@ export function vaelgLaesefejlVej(m: Rettemaal, f: FeltEvidens, o: Oplysning, ar
     return { vej: 'ark', raekke: ark, felt };
   }
   if (former(f, o).length) return { vej: 'paastand' };
-  return { vej: 'lukket', grund: o.uforanderlig === false ? (erBogensOrd(o) ? EGEN_SOM_BOGENS : EGEN) : o.vaerdiTekst == null && o.dateRaw == null ? KUN_STED : KILDE };
+  const grund = o.uforanderlig === false ? (erBogensOrd(o) ? EGEN_SOM_BOGENS : EGEN)
+    : o.vaerdiTekst == null && o.dateRaw == null ? KUN_STED : harLaesteGraenser(f, o) ? LAESTE_GRAENSER : KILDE;
+  return { vej: 'lukket', grund };
 }
 
 function maalLukket({ maal, faktum, oplysning }: RetMaal): string | null {
