@@ -1255,7 +1255,7 @@ Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gan
 800 oplysninger på 137 personer (1.738 elementer i fem manifester og udgivelsen) på en delt udviklermaskine med otte kerner, fra låsekaldet til COMMIT:
 
 - **Udgivelse med 30 ms pr. tur: 19,0-19,2 s i fire målinger i træk ved belastning 4-5** og 95 ture. Samme dag med mere samtidigt arbejde 23,4 s ved belastning 5,
-  28,9 s ved 7 og 32,4 s ved 8. En prøvekørsel uden forsinkelse tog 18,1-18,6 s i de rolige målinger og 21-37 s ellers; ved belastning 60-70 nåede den tidsgrænsen på 60 s og blev afbrudt uden at have skrevet.
+  28,9 s ved 7 og 32,4 s ved 8. En prøvekørsel uden forsinkelse tog 18,1-18,6 s i de rolige målinger og 21-37 s ellers; ved belastning 60-70 nåede den den daværende tidsgrænse på 60 s og blev afbrudt uden at have skrevet. Grænsen er nu 180 s (se nederst i listen).
 - Fordelingen i målingen på 23,4 s: skrivekaldene 10,9 s, de fire tællinger 5,8 s, de seks batchafslutninger 2,8 s, tillæggets afslutning 0,7 s og netværket 2,9 s.
   Skrivekaldene og afslutningerne er kernens. De 20 s fra opgave 8 var for faktumtrinnet alene.
 - Tællingen er gjort billigere med fælles planer (`plan_cache_mode`, ca. 1,75 s til 1,17 s pr. rolle). Bundter på 100, 200 og 400 elementer tager lige lang tid, 800 længere.
@@ -1265,8 +1265,11 @@ Tiden går til den fælles fortrydelses kontrolsum pr. række, som regnes to gan
   (6,4-10,4 s i en omgang ved belastning 9). Der tælles fire gange. Prisen er læsereglerne selv:
   reglen for fakta (`entitet_offentlig`, ca. 16 mikrosekunder pr. faktum) regnes fem gange for hvert faktum, én for fakta, én for påstande, én for konklusioner og to for
   citationer, og én gang mere i `public_slaegt_familier` for de fakta, den læser. `public_person_kreds` koster ca. 5 ms pr. målperson. Det ligger i `schema.sql` og er netop
-  det, tællingen skal prøve, så den er ikke gjort mindre. Ved 30.000 fakta bruger de fire tællinger alene omkring 20 s af tidsgrænsen på 60 s på denne maskine; mål igen, før et
+  det, tællingen skal prøve, så den er ikke gjort mindre. Ved 30.000 fakta bruger de fire tællinger alene omkring 20 s på denne maskine; mål igen, før et
   tillæg skrives i en base af den størrelse.
+- **Tidsgrænsen er 180 s siden 31/12** (før 60 s). På en kopi med 14.000 fakta regnede læserne alle koordinater forfra for hver målperson efter skrivningen, fordi de gemte
+  var mærket forældede, og prøven ramte 60 s. Programmet lader nu basen bygge dem om før den anden tælling (`tillaeg_koordinater`), og prøven tog 32 s. Prod er 2-3 gange
+  langsommere. Prøves af `koordinater` i `tests/sql/test-tillaeg-program.sh`.
 - Vil man have luft under de 20 s, er mulighederne at sænke loftet (tiden følger antallet; den største rigtige liste har 416 oplysninger), at lægge den første tælling før
   låsekaldet eller at hæve kravet. Det er ikke afgjort her.
 
