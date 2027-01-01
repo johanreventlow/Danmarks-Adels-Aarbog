@@ -1,10 +1,16 @@
 # Changelog
 
+## 2027-01-01 — En præsensliste kan oprette nye børn og ægtefæller (#883)
+
+Mangler databasen et barn eller en ægtefælle, som står i en præsensliste, kan de nu oprettes, når listen føres ind. De er skjult for gæster og medlemmer, til redaktionen gør noget
+andet, og ingen er oprettet endnu. Slettes et barn med »Slet helt«, bliver forældrenes vielse stående; før forsvandt den med barnet. Dialogen siger også på forhånd, hvor mange importer
+der ikke længere kan fortrydes. I prod 1/1 ([§139](database-historik.md)).
+
 ## 2027-01-01 — Seks præsenslister er ført ind for Reventlow (#883)
 
 Oplysningerne fra Reventlows præsenslister i årbøgerne fra 1997-99 til 2012-14 ligger nu i databasen med bogen som kilde: 1.508 oplysninger, heraf 86, vi ikke havde. Resten bekræfter
-eller står ved siden af det, vi vidste. Gæster og medlemmer ser de samme personer som før; nulevende ses stadig kun af redaktionen, og bopæl er ikke med. Nye børn og ægtefæller kan
-endnu ikke oprettes fra en liste. Se [§138](database-historik.md).
+eller står ved siden af det, vi vidste. Gæster og medlemmer ser de samme personer som før; nulevende ses stadig kun af redaktionen, og bopæl er ikke med. Nye børn og ægtefæller kunne
+ikke oprettes endnu. Se [§138](database-historik.md).
 
 ## 2026-12-31 — Redaktionen åbner på et overblik, med fælles søgning og ny menu (#552, etape 3c)
 
