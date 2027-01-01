@@ -1,7 +1,7 @@
 // OCR-rettelse af kildepåstand (decisions 2026-11-20): retter en importeret kildepåstand på stedet via
 // red_ret_ocr_paastand i stedet for at lægge en ny påstand ved siden af (red_edit_oplysning). Ren logik;
 // databasen er den autoritative grænse — dette er kun hvad editoren tilbyder og sender.
-import { normaliserOcrDato } from '@daa/core';
+import { normaliserOcrDato, TEKST_DATO_TYPER } from '@daa/core';
 import type { FeltEvidens, Oplysning } from './redaktionRead';
 import { DATE_FELT } from './redaktionWrite';
 
@@ -27,7 +27,6 @@ function formensVaerdi(f: FeltEvidens, o: Oplysning, form = feltetsForm(f)): str
 
 // Bogens ord med datogrænser, der er læst ud af dem (databasens regel tekst_dato for disse slags, #883): ingen datotekst og
 // mindst én grænse. red_ret_ocr_paastand afviser altid sådan en påstand, for de nye ord ville beholde de gamle grænser.
-const TEKST_DATO_TYPER = new Set(['floruit', 'dåb', 'begravelse']);
 export const harLaesteGraenser = (f: FeltEvidens, o: Oplysning): boolean =>
   TEKST_DATO_TYPER.has(f.faktatype) && o.dateRaw === null && (o.dato?.min != null || o.dato?.max != null);
 export const LAESTE_GRAENSER = 'Kan ikke rettes som læsefejl her, fordi datoen er læst ud af ordene. Skriv i stedet en ny oplysning med datoen.';

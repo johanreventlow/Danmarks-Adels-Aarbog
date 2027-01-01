@@ -233,6 +233,12 @@ describe('hvad rettelsen rammer', () => {
       expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_assertion_id: 900307, p_vaerdi: 'begr. i Pilelund' });
       expect(kald('red_edit_oplysning')[0][1]).not.toHaveProperty('p_date_raw');
     });
+  test('en_dekorations_graenser_er_ikke_laest_ud_af_ordene: ingen advarsel, for databasen beholder dem', async () => {
+    vis([DOED, tekst(NY, 'dekoration', 'Ridder af den opdigtede Stjerne', 900207, { date_min: '1747-05-03', date_max: '1747-05-09' })]);
+    await bedre('Dekoration');
+    expect((panel().getByLabelText('Dato') as HTMLInputElement).value).toBe('');
+    expect(panel().queryByText(/Skriv datoen i datofeltet, hvis du ændrer ordene/)).toBeNull();
+  });
 });
 
 describe('kilden', () => {
