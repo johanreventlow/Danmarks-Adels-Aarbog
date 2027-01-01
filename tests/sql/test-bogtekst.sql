@@ -2051,7 +2051,7 @@ CREATE FUNCTION pg_temp.celler(p_plan jsonb,p_tabel text,p_id text,p_rod text DE
   SELECT string_agg(k,', ' ORDER BY k COLLATE "C") FROM (SELECT (x->>'kolonne')||' '||(x->>'regel') AS k FROM jsonb_array_elements(p_plan) x WHERE x->>'tabel'=p_tabel AND x#>>'{pk,id}'=p_id AND (p_rod IS NULL OR split_part(x->>'kolonne','#',1)=p_rod)) q $$;
 BEGIN;
 DO $t$
-DECLARE v jsonb; v_a bigint; v_f public.narrative%ROWTYPE; v_fra int; v_h bigint; v_saet bigint; v_gl bigint; v_del bigint; v_nabo bigint; v_w bigint; v_m uuid; v_fam bigint; v_krav bigint; v_paa bigint[]; v_i uuid; v_fjern bigint; v_kvit bigint; v_s3 uuid; v_sag uuid; v_tillaeg boolean;
+DECLARE v jsonb; v_a bigint; v_f public.narrative%ROWTYPE; v_fra int; v_h bigint; v_saet bigint; v_gl bigint; v_del bigint; v_nabo bigint; v_w bigint; v_m uuid; v_fam bigint; v_krav bigint; v_paa bigint[]; v_i uuid; v_fjern bigint; v_kvit bigint; v_s3 uuid; v_sag uuid;
   v_sti constant text[]:='{import-godkendelse:bogtekst-liste1,s3_manifester,0,manifest_text}'; v_led constant text:='authorized_elements#'||v_sti::text||' hel';
 BEGIN
   PERFORM set_config('session_replication_role','replica',true);
@@ -2091,9 +2091,8 @@ BEGIN
     SELECT bogtekst_test.id('liste1'),'c3','apply',repeat('1',64),repeat('2',64),repeat('3',64),repeat('4',64),repeat('5',64),repeat('6',64),'x','1','{}',authorized_elements,principal_id,gen_random_uuid(),expires_at FROM private.reimport_authorization WHERE id=v_s3 RETURNING id INTO v_sag;
   -- Af A's to påstande har den ene nu også stamtavlen som kilde.
   SELECT array_agg(DISTINCT p.target_id ORDER BY p.target_id) INTO v_paa FROM private.interpretation_promotion p JOIN private.interpretation i ON i.id=p.interpretation_id WHERE p.target_type='assertion' AND i.source_persona_id IN (bogtekst_test.uid('persona1_A'),bogtekst_test.uid('persona2_A'));
-  -- Den tredje er tillæggets, når basen har tillægskernen (trin 6 i fixturen). Den er skrevet sidst.
-  v_tillaeg:=EXISTS (SELECT 1 FROM bogtekst_test.ids WHERE navn='binding_faktum');
-  PERFORM pg_temp.skal('kopierne påstande',cardinality(v_paa)::text,CASE WHEN v_tillaeg THEN '3' ELSE '2' END);
+  -- De næste er tillæggets, når basen har tillægskernen (trin 6 i fixturen): et erhverv og, når basen har formen tekst_dato, et leveår. De er skrevet sidst.
+  PERFORM pg_temp.skal('kopierne påstande',cardinality(v_paa)::text,(SELECT (2+count(*))::text FROM bogtekst_test.ids WHERE navn IN ('binding_faktum','binding_leveaar')));
   INSERT INTO public.citation(assertion_id,source_id) VALUES (v_paa[1],bogtekst_test.id('stamtavle'));
   PERFORM set_config('session_replication_role','origin',true);
 
@@ -2114,7 +2113,7 @@ BEGIN
   PERFORM pg_temp.skal('kopierne påstand i en urørt post',pg_temp.celler(v,'private.reimport_event',v_fjern::text),'payload#{claims,1} json_hel');
   PERFORM pg_temp.skal('kopierne påstand med umærket kilde',pg_temp.celler(v,'public.assertion',v_paa[1]::text),NULL);
   PERFORM pg_temp.skal('kopierne påstand',pg_temp.celler(v,'public.assertion',v_paa[2]::text),'date_raw hel, vaerdi_tekst hel');
-  IF v_tillaeg THEN PERFORM pg_temp.skal('kopierne tillæggets påstand',pg_temp.celler(v,'public.assertion',v_paa[3]::text),'date_raw hel, vaerdi_tekst hel'); END IF;
+  FOR n IN 3..cardinality(v_paa) LOOP PERFORM pg_temp.skal('kopierne tillæggets påstand',pg_temp.celler(v,'public.assertion',v_paa[n]::text),'date_raw hel, vaerdi_tekst hel'); END LOOP;
   -- Planen kan også udføres på dem med værnene slået til, og ordet er væk i hver af rækkerne.
   PERFORM set_config('request.jwt.claim.sub',bogtekst_test.tekst('redaktoer'),true);
   PERFORM private.bogtekst_laas_raekker(v); PERFORM private.bogtekst_udfoer(v);
@@ -2558,6 +2557,13 @@ BEGIN
       (SELECT string_agg(DISTINCT t.tabel,' ') FROM pg_temp.med_ord(U&'kapte\0301n') t WHERE t.tabel IN ('public.assertion','private.interpretation','private.reimport_event')),NULL);
     PERFORM pg_temp.skal('ingen_steder tillæggets binding',
       private.assertion_binding_current(bogtekst_test.uid('binding_faktum'))::text,'false');
+  END IF;
+  -- Leveåret er skrevet som bogens ord og en læst dato; datoen står i påstanden og i den godkendte payload.
+  IF EXISTS (SELECT 1 FROM bogtekst_test.ids WHERE navn='binding_leveaar') THEN
+    PERFORM pg_temp.skal('ingen_steder den læste dato før',(SELECT string_agg(DISTINCT tabel,' ' ORDER BY tabel) FROM foer WHERE r::text LIKE '%1733-02-03%'),
+      'private.reimport_authorization public.assertion');
+    PERFORM pg_temp.skal('ingen_steder den læste dato',(SELECT string_agg(DISTINCT t.tabel,' ') FROM pg_temp.med_ord('1733-02-03') t),NULL);
+    PERFORM pg_temp.skal('ingen_steder leveårets binding',private.assertion_binding_current(bogtekst_test.uid('binding_leveaar'))::text,'false');
   END IF;
   PERFORM pg_temp.skal('ingen_steder redaktørens egne',(SELECT count(*)::text FROM pg_temp.med_ord('Zaxaria') WHERE tabel LIKE 'public.%' AND tabel<>'public.change_event'),'4');
   PERFORM pg_temp.skal('ingen_steder note',(SELECT evidence->>'note' FROM private.source_persona_identity WHERE source_persona_id=pg_temp.ubundet_a()),repeat('█',27));

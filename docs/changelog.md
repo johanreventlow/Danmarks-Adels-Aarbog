@@ -70,6 +70,23 @@ Et ord, der blot begynder som en måned, fx »juledag«, »marskal« eller »Mar
 hele ordet være et kendt månedsnavn eller en kendt forkortelse; ellers bruges kun året. Datoer, der allerede er gemt, er ikke ændret. Appen får det ved næste telefonbyg. Ingen
 databaseændring.
 
+## 2026-12-31 — Leveår, dåb og begravelser fra en præsensliste kan slettes og fortrydes som resten (#883)
+
+Slettes en person helt, forsvinder også bogens ord og de læste datoer fra de nye slags oplysninger, overalt i databasen; ægtefællen og stederne bliver. Et tillæg med dem kan fortrydes og udgives igen.
+Har redaktøren skrevet sin egen oplysning oven på en af dem, skal den slettes først. Bogens ord med en læst dato kan ikke rettes som en læsefejl, for så ville datoen stå forkert; redaktøren skriver en
+ny oplysning i stedet. Personsiden henter oplysninger lige så hurtigt som før. Ingen ændring i prod endnu.
+
+## 2026-12-31 — Den godkendte liste over titler, dåb, begravelser og vielser kan pakkes til import (#883)
+
+Et nyt lokalt værktøj laver den godkendte liste om til det, importen læser. Det stopper og spørger, før en titel skifter det, siden viser, før en person får samme ord to gange, og når en dato
+ikke dækker bogens ord. Spørgsmålene om titler og datoer besvares i en særskilt fil, hvor hvert svar gentager sit spørgsmål og siger, hvem der har
+besluttet. Intet er skrevet i databasen.
+
+## 2026-12-31 — Databasen forberedes til flere slags oplysninger fra en præsensliste (#883)
+
+Et tillæg skal kunne føre leveår, dåb, begravelse og dekorationer ind. Databasen har fået reglerne for de fire. For de tre første gemmes bogens ord og de læste år hver for sig,
+så teksten aldrig havner i datofeltet. Intet ser anderledes ud, der er ingen ændring i prod endnu, og selve indførslen kommer i de næste opgaver.
+
 ## 2026-12-31 — Fejlbeskeder i Redaktionen er ens på web og telefon (#860)
 
 Databasens afvisninger oversættes nu ét sted. Telefonen viser dansk tekst ved 23 beskeder, der før stod som rå koder, og hjemmesiden gør det, når to ændringer rammer

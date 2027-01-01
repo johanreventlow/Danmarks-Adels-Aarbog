@@ -16,12 +16,14 @@ import json
 import re
 import sys
 from collections import Counter
+from datetime import date
 from pathlib import Path
 
 import build_import_manifest as bim
 from afgoerelsespakke import SCHEMA_VERSION as PAKKE_VERSION
 from decision_sheet_core import SheetError
 from private_io import write_private_new
+from tillaeg_dato import er_kun_dato
 from validate import derive_date_info
 
 ARK_VERSION, FORSLAG_VERSION = "tillaeg-ark-v1", "tillaeg-forslag-v1"
@@ -40,6 +42,8 @@ UDSNIT_NOEGLER = DATO_NOEGLER | {"char_from", "char_to"}
 UUID = re.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SHA = re.compile("[0-9a-f]{64}")
 DATOREGEL = "datolaesning-v1"
+#: Grænser, der ikke kan regnes af ordene alene: læst af sammenhængen (udsnit.json eller et svar på et datokort). Reglen siger ikke, at nogen har set dem.
+DATOREGEL_SAMMENHAENG = "datolaesning-sammenhaeng-v1"
 INT4 = 2**31 - 1
 MAAL_MAKS = 5000
 MAAL_ARTER = ("personer", "familier", "godser", "organisationer", "steder", "fortolkninger")
@@ -111,6 +115,21 @@ FORTRYD_ARK = {"schema_version", "import_id", "import_key", "maal", "fakta", "vi
 FORTRYD_DATA = {"schema_version", "import", "forslag", "synlige"}
 FORTRYD_FELTER = {"import": {"id", "import_key", "status", "source_id", "overgange", "ark_sha256", "profiler"}, "forslag": {"noegle", "praedikat"},
                   "fakta": {"person_id", "udfald"}, "vielser": {"noegle", "family_id"}}
+
+
+def _uden_svarsum(ark: object) -> object:
+    """Summen af svarfilen (faktatillaeg_ark.py) hører til arkets bytes og dermed til `ark_sha256`. Pakken bruger den ikke til andet."""
+    if not isinstance(ark, dict) or "afgoerelser_sha256" not in ark:
+        return ark
+    krav(_sum(ark["afgoerelser_sha256"]), "TILLAEG_ARK_UGYLDIGT", "afgoerelser_sha256 har en forkert form")
+    return {k: v for k, v in ark.items() if k != "afgoerelser_sha256"}
+
+
+def _uden_valgfrit(raekker: object, felt: str, proeve) -> object:
+    """Rækkerne uden det valgfrie felt. Har det en forkert form, bliver det stående, så formprøven afviser rækken."""
+    if not _liste(raekker, lambda r: isinstance(r, dict)):
+        return raekker
+    return [{k: v for k, v in r.items() if k != felt or not proeve(v)} for r in raekker]
 
 
 def _liste(v: object, proeve) -> bool:
@@ -204,6 +223,7 @@ def _virkning(raekker: object, kort: dict, maalt_tilbage: bool = False) -> list:
 def _laes_ark(ark: object, data: object, formaal: str) -> None:
     """En udgivelse skal have alle felter i den rigtige form. En fortrydelse tager det tilbage, basen selv har noteret, så den kræver kun det, den bruger; ellers
     kunne en senere rettelse i basen, som den intet har med at gøre, spærre for den."""
+    ark = _uden_svarsum(ark)
     fortryd = formaal == "fortryd"
     krav(isinstance(ark, dict) and ark.get("schema_version") == ARK_VERSION and (FORTRYD_ARK <= set(ark) if fortryd else set(ark) - ARK_VALGFRI == ARK_NOEGLER),
          "TILLAEG_ARK_UGYLDIGT", "arkets felter er forkerte")
@@ -215,13 +235,16 @@ def _laes_ark(ark: object, data: object, formaal: str) -> None:
     for raekker, former, kode in ((data, FORSLAG_FORM, "TILLAEG_FORSLAG_UGYLDIGE"), (ark, ARK_FORM, "TILLAEG_ARK_UGYLDIGT")):
         for navn, form in former.items():
             if not fortryd or navn in FORTRYD_FELTER:
-                krav(_raekker(raekker[navn], form, FORTRYD_FELTER[navn] if fortryd else None), kode, f"{navn}: en række har forkerte felter eller værdier")
+                raekke = _uden_valgfrit(raekker[navn], "sted_id", _id) if navn == "fakta" else raekker[navn]
+                krav(_raekker(raekke, form, FORTRYD_FELTER[navn] if fortryd else None), kode, f"{navn}: en række har forkerte felter eller værdier")
     krav(isinstance(data["synlige"], dict) and set(data["synlige"]) == {"personer", "par", "familier", "kredse"} and all(_liste(v, _id) for v in data["synlige"].values()),
          "TILLAEG_FORSLAG_UGYLDIGE", "synlige: forkerte felter eller værdier")
     krav((ark["import_id"], ark["import_key"]) == (data["import"]["id"], data["import"]["import_key"]), "TILLAEG_IMPORT_AFVIGER", "arket og forslagene hører til hver sin import")
     maal = ark["maal"]
     krav(isinstance(maal, dict) and set(maal) == set(MAAL_ARTER) and all(_liste(maal[a], _uuid if a == "fortolkninger" else _id) for a in MAAL_ARTER),
          "TILLAEG_ARK_UGYLDIGT", "målets lister er forkerte")
+    steder = [r["sted_id"] for r in ([] if fortryd else ark["fakta"]) if "sted_id" in r]
+    krav(set(steder) <= set(maal["steder"]), "TILLAEG_STED_UKENDT", "et faktums sted står ikke i målet")
     ukendte = sorted({r["noegle"] for r in ([] if fortryd else ark["fakta"]) + ark["vielser"]} - {f["noegle"] for f in data["forslag"]})
     krav(not ukendte, "TILLAEG_FORSLAG_FREMMED", f"{', '.join(ukendte[:5])}: ikke et forslag i importen")
     valg = ark.get("profiler", {})
@@ -230,7 +253,8 @@ def _laes_ark(ark: object, data: object, formaal: str) -> None:
     _virkning(ark.get("virkning", []), _laes_nye(ark))
     if fortryd:
         return
-    krav(isinstance(data["regler"], dict) and all(_har_form(r, REGEL_FORM) for r in data["regler"].values()) and _liste(data["grunde"], _tekst),
+    krav(isinstance(data["regler"], dict) and _raekker(_uden_valgfrit(list(data["regler"].values()), "tekst_dato", lambda v: v is True), REGEL_FORM)
+         and _liste(data["grunde"], _tekst),
          "TILLAEG_FORSLAG_UGYLDIGE", "regler eller grunde: forkerte felter eller værdier")
     for art, liste in maal.items():
         krav(len(liste) <= MAAL_MAKS and all(a < b for a, b in zip(liste, liste[1:])), "TILLAEG_MAAL_UGYLDIG", f"{art}: højst {MAAL_MAKS}, sorteret og uden gentagelser")
@@ -253,15 +277,45 @@ def _dato(noegle: str, tekst: str, dato: dict) -> dict:
     return {**vist, "date_regel": DATOREGEL}
 
 
+def _isodag(v: object) -> bool:
+    if v is None:
+        return True
+    try:
+        return isinstance(v, str) and date.fromisoformat(v).isoformat() == v
+    except ValueError:
+        return False
+
+
+def _tekstdato(noegle: str, tekst: str, dato: dict, faktatype: str) -> dict:
+    """Formen tekst_dato: bogens ord og læste grænser. Står datoen alene i teksten, skal arket være enig med eksportens egen regel; ellers gælder arkets
+    grænser, læst af sammenhængen (faktatillaeg_ark.py viser dem i datoer.json)."""
+    l = derive_date_info(tekst)
+    af_teksten = {"date_min": l["date_min"], "date_max": l["date_max"], "date_qualifier": l["qualifier"], "date_certainty": l["certainty"]}
+    vist = {k: dato[k] for k in af_teksten}
+    krav(vist == af_teksten or not er_kun_dato(tekst), "TILLAEG_DATO_AFVIGER", f"{noegle}: {', '.join(k for k in af_teksten if vist[k] != af_teksten[k])}")
+    tilladte = (None, "before", "after", "between", "about") + (("floruit",) if faktatype == "floruit" else ())
+    krav(vist["date_qualifier"] in tilladte, "TILLAEG_DATO_KVALIFIKATOR", f"{noegle}: kvalifikatoren kan ikke bruges her")
+    fra, til = vist["date_min"], vist["date_max"]
+    krav(vist["date_qualifier"] != "between" or None not in (fra, til), "TILLAEG_DATO_KVALIFIKATOR", f"{noegle}: between kræver begge grænser")
+    krav(_isodag(fra) and _isodag(til) and (fra, til) != (None, None) and (None in (fra, til) or fra <= til) and vist["date_certainty"] in (None, "uncertain"),
+         "TILLAEG_DATO_UGYLDIG", f"{noegle}: datoens grænser eller sikkerhed er forkerte")
+    return {**vist, "date_regel": DATOREGEL if vist == af_teksten else DATOREGEL_SAMMENHAENG}
+
+
 def _faktum(r: dict, f: dict, regler: dict) -> dict:
     n = r["noegle"]
     regel = regler.get(f["praedikat"])
     krav(regel is not None, "TILLAEG_PRAEDIKAT_UKENDT", f"{n}: ingen gældende regel for et faktum af den slags")
-    krav((r["dato"] is not None) == regel["dato"] and (r["dato"] is None or set(r["dato"]) == DATO_NOEGLER), "TILLAEG_DATO_UGYLDIG", f"{n}: datoens felter er forkerte")
+    laest = regel.get("tekst_dato", False)
+    krav((r["dato"] is not None) == (regel["dato"] or laest) and (r["dato"] is None or set(r["dato"]) == DATO_NOEGLER), "TILLAEG_DATO_UGYLDIG",
+         f"{n}: datoens felter er forkerte")
     krav(isinstance(f["value"], str), "TILLAEG_FORSLAG_UGYLDIGE", f"{n}: værdien er ikke tekst")
-    dato = _dato(n, f["value"], r["dato"]) if regel["dato"] else dict.fromkeys(sorted(DATO_NOEGLER | {"date_regel"}))
+    krav("sted_id" not in r or regel["faktatype"] in ("dåb", "begravelse"), "TILLAEG_FAKTUM_PAYLOAD_UGYLDIG", f"{n}: kun dåb og begravelse har et sted")
+    dato = (_tekstdato(n, f["value"], r["dato"], regel["faktatype"]) if laest else _dato(n, f["value"], r["dato"]) if regel["dato"]
+            else dict.fromkeys(sorted(DATO_NOEGLER | {"date_regel"})))
     krav((r["fact_id"] is None) == (r["udfald"] == "nyt"), "TILLAEG_FAKTUM_PAYLOAD_UGYLDIG", f"{n}: et nyt faktum har intet fact_id, og en påstand skal have et")
-    return {"person_id": r["person_id"], "rule": regel["regel"], "udfald": r["udfald"], "fact_id": r["fact_id"], "maa_aendre_visning": r["maa_aendre_visning"], **dato}
+    sted = {"sted_id": r["sted_id"]} if "sted_id" in r else {}
+    return {"person_id": r["person_id"], "rule": regel["regel"], "udfald": r["udfald"], "fact_id": r["fact_id"], "maa_aendre_visning": r["maa_aendre_visning"], **dato, **sted}
 
 
 def _gift(a: object, b: object, kort: dict, personer: dict) -> bool:

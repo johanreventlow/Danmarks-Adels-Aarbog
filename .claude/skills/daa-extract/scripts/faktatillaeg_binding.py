@@ -10,7 +10,14 @@ have givet tabellerne en ny kolonne. Derfor tages et nyt udtræk og en ny plan p
 
 L2 og L3 bindes hver for sig, men begge før L2 skrives. L2 lægger fakta på de samme personer, så L3's sum passer ikke bagefter, og planen kan
 ikke laves igen, når dens forslag er skrevet. Derfor `--efter-import <L2's nøgle>`: på en frisk kopi hentes L3's sum uden L2's egne rækker. Er den
-den samme som før, er intet andet ændret, og bindingen får den nye sum. Ellers stopper kommandoen.
+den samme som før, og er L2's egne rækker urørte, får bindingen den nye sum. Ellers stopper kommandoen.
+
+Det opdager fornyelsen:
+  * enhver ændring i L3's mål af en række, L2 ikke selv har indsat, også en rettelse af den før L2 blev skrevet (summen),
+  * enhver ændring af en række, L2 har indsat, i de elleve tabeller i summen: en hændelse i ændringsloggen, også når indholdet er sat tilbage
+    (en tilbagetrukket titel eller vielse, en læsefejlsrettelse, en redigering, der er fortrudt), eller et andet indhold end L2 efterlod.
+Det opdager den ikke: en skrivning uden om ændringsloggen (direkte SQL, en rensning), som efterlader L2's række, som den var, og rækker i andre
+tabeller end de elleve.
 
 Hvad en godkendelse bindes til, er fastlagt i docs/superpowers/plans/2026-12-26-tillaegskerne.md.
 
@@ -146,13 +153,13 @@ def laes_tilstand(svar: str) -> dict:
 
 
 def _hent_tilstand(psql, maal: dict, uden_import: str = "") -> dict:
-    """Summen på kopien; med `uden_import` uden de rækker, den udgivne import selv har skrevet."""
+    """Summen på kopien; med `uden_import` uden de rækker, den udgivne import selv har indsat, og et stop, hvis nogen siden har rørt dem."""
     try:
         exitkode, stdout, stderr = psql(SQL, {"maal": json.dumps(maal, separators=(",", ":")), "uden_import": uden_import})
     except (OSError, UnicodeError):
         raise PlanFejl("FAKTATILLAEG_PSQL_FEJL") from None
     if exitkode != 0:
-        kendt = re.search(r"TILLAEG_MAAL_UGYLDIG|FAKTATILLAEG_IMPORT_IKKE_UDGIVET|REIMPORT_WRITER_ROLE_FORBIDDEN", stderr)
+        kendt = re.search(r"TILLAEG_MAAL_UGYLDIG|FAKTATILLAEG_IMPORT_IKKE_UDGIVET|FAKTATILLAEG_AENDRET_SIDEN_GODKENDELSEN|REIMPORT_WRITER_ROLE_FORBIDDEN", stderr)
         raise PlanFejl(kendt[0] if kendt else "FAKTATILLAEG_PSQL_FEJL")
     return laes_tilstand(stdout)
 
