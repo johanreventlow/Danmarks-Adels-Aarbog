@@ -48,6 +48,13 @@ describe('SlaegtsMaerke', () => {
     expect(container.querySelector('feTurbulence, feturbulence')).toBeNull();
   });
 
+  it('bruger sidens fælles filter uden at definere sit eget', () => {
+    brugSlaegtsVaaben.mockReturnValue({ slaegt: { maerke: { url: 'https://img.invalid/vaaben.png' } }, linjer: [] });
+    const { container } = render(<SlaegtsMaerke slaegt={slaegt} size={42} monogram={null} aarbogstone faellesFilterId="faelles" />);
+    expect(container.querySelector('img')?.style.filter).toContain('#faelles');
+    expect(container.querySelector('filter')).toBeNull();
+  });
+
   it('viser linjens eget mærke, når personens linje har et våben', () => {
     const linjeVaaben = { vaaben: { id: '2' }, maerke: { url: 'https://img.invalid/linje.png' } };
     brugSlaegtsVaaben.mockReturnValue({

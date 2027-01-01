@@ -75,6 +75,7 @@ const KLARER_SIG_UDEN_SVAR: Raekke[] = [
   ['setFamilieKonfidens', 'red_set_familie_konfidens', { ...LINK, konfidens: 'sikker' }],
   ['setFamilieType', 'red_set_familie_type', { familyId: M, payload: { type: 'ugift union' } }],
   ['sletFamilieLink', 'red_slet_familie_link', LINK],
+  ['sletFamilie', 'red_slet_familie', { familyId: M }],
   ['redigerStory', 'red_rediger_story', { storyId: 900001, payload: { tekst: 'Eksempel' } }],
   ['setStoryStatus', 'red_set_story_status', { storyId: 900001, storyStatus: 'klar' }],
   ['setStoryKilder', 'red_set_story_kilder', { storyId: 900001, kilder: [] }],
@@ -95,6 +96,7 @@ const KLARER_SIG_UDEN_SVAR: Raekke[] = [
 const SKAL_BRUGE_SVARET: Raekke[] = [
   ['opretPerson', 'red_opret_person', { payload: { navn: 'Eksempel' } }],
   ['opretKilde', 'red_opret_kilde', { subjektType: 'source', payload: { titel: 'Opdigtet bog' } }],
+  ['opretVaaben', 'red_opret_vaaben', { subjektType: 'coat_of_arms', payload: { beskrivelse: 'En opdigtet stjerne' } }],
   ['opretEstate', 'red_opret_estate', { subjektType: 'estate', payload: { navn: 'Eksempelgård' } }],
   ['opretSted', 'red_opret_sted', sted({ payload: { navn: 'Eksempelby', type: null, parentId: null } })],
   ['opretStory', 'red_opret_story', { payload: { tekst: 'Eksempel' } }],
@@ -432,6 +434,7 @@ describe('sletning og øvetilstand', () => {
     ['sletPerson', (v) => ({ art: 'sletPerson', subjektType: 'person', subjektId: v ?? '' })],
     ['sletFamilieLink familyId', (v) => ({ ...LINK, familyId: v, personId: '900002' })],
     ['sletFamilieLink personId', (v) => ({ ...LINK, familyId: '900002', personId: v })],
+    ['sletFamilie', (v) => ({ art: 'sletFamilie', ...P, familyId: v })],
     // storyId er typet som tal; en tom eller manglende værdi prøves, som den er.
     ['sletStory', (v) => ({ art: 'sletStory', ...P, storyId: v ? Number(v) : v })],
     ['fjernMedia', (v) => ({ art: 'fjernMedia', ...P, mediaId: v })],

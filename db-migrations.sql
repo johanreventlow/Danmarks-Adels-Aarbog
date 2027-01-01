@@ -19003,6 +19003,7 @@ DECLARE
     to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),  -- steder-navneform, som ovenfor
     to_regprocedure('public.red_flyt_fakta_sted(bigint[],bigint,text,text)'),  -- steder-navneform, som ovenfor
     to_regprocedure('public.red_slet_sted(bigint)'),  -- steder-slet (#746), defineres i blokken steder-slet sidst i filen
+    to_regprocedure('public.red_slet_familie(bigint)'), to_regprocedure('public.red_opret_vaaben(text,text)'),  -- redaktion-knapper, defineres sidst
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     to_regprocedure('public.red_saet_vaaben(text,bigint,bigint)'),  -- slaegtens-vaaben, defineres sidst
     to_regprocedure('public.red_saet_vaabenmaerke(bigint,bigint)'),  -- slaegtens-vaaben, defineres sidst
@@ -107233,10 +107234,246 @@ SET LOCAL statement_timeout TO DEFAULT;
 NOTIFY pgrst, 'reload schema';
 -- END tillaeg-l2
 
+-- BEGIN redaktion-knapper
+-- Fjern et forhold, redaktionen selv har oprettet, og opret et våben (#552, #555). To nye funktioner og to rækker i reglen for historikkens
+-- handlinger; ingen data, tabel eller politik ændres, og ingen tabel låses. Køres af tools/redaktion-knapper-ddl/koer-blok.zsh i én transaktion.
+-- Tilbagerulning: tools/redaktion-knapper-ddl/fortryd.sql. Prøvet af tests/sql/test-redaktion-knapper.sql og test-redaktion-knapper-upgrade.sh.
+-- Fjerner et forhold, redaktionen selv har oprettet, når intet bruger det (#552): ingen børn, og ingen påstand, oplysning, note, tekst,
+-- billede, mærke eller fortolkning peger på det. Partnerne selv røres ikke; kun deres plads i forholdet fjernes.
+-- Et forhold fra bogen kan aldrig fjernes, heller ikke når det ser tomt ud: bogens påstande om forældre kan pege på det (docs/decisions.md,
+-- 2026-08-01 og 2027-01-01). Kendetegnet er hændelsen, der oprettede familien: den skal være en af Redaktionens egne oprettelser.
+-- Familien låses FOR UPDATE før kontrollen: et nyt medlem (fremmednøglen) og en ny henvisning (private.validate_polymorf_subjekt_findes og
+-- private.laas_feed_pin_maal) låser den FOR KEY SHARE og finder den derfor ikke bagefter. Ét ændringssæt, som red_fortryd_change_set kan fortryde.
+-- Låse: fortryd/slet-låsen delt → familien FOR UPDATE.
+-- Fejl: Kun redaktion; FAMILIE_UKENDT (P0002); FAMILIE_HAR_BOERN, FAMILIE_IKKE_REDAKTIONENS, FAMILIE_HAR_HENVISNINGER (kilde=antal i DETAIL) og
+-- FAMILIE_7B_LAAST (55000).
+CREATE OR REPLACE FUNCTION public.red_slet_familie(p_family_id bigint)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_slet_familie$
+DECLARE v_henv text; v_maerke text := '%[[family:' || p_family_id || '|%';
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM 1 FROM public.family WHERE id = p_family_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'FAMILIE_UKENDT: forhold % findes ikke', p_family_id USING ERRCODE = 'P0002'; END IF;
+  IF EXISTS (SELECT 1 FROM public.family_member WHERE family_id = p_family_id AND rolle <> 'partner') THEN
+    RAISE EXCEPTION 'FAMILIE_HAR_BOERN: forhold % har børn', p_family_id USING ERRCODE = '55000';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.change_event ce JOIN public.change_set cs ON cs.id = ce.change_set_id
+                  WHERE ce.tabel = 'family' AND ce.op = 'INSERT' AND ce.row_pk = jsonb_build_object('id', p_family_id)
+                    AND cs.operation IN ('red_opret_union', 'red_opret_foraeldrefamilie')) THEN
+    RAISE EXCEPTION 'FAMILIE_IKKE_REDAKTIONENS: forhold % er ikke oprettet i Redaktionen', p_family_id USING ERRCODE = '55000';
+  END IF;
+  SELECT string_agg(x.kilde || '=' || x.antal, ', ' ORDER BY x.kilde COLLATE "C") INTO v_henv FROM (
+    SELECT 'fact.subjekt' AS kilde, count(*) AS antal FROM public.fact WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'relation.subjekt', count(*) FROM public.relation WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'relation.objekt', count(*) FROM public.relation WHERE lower(objekt_type) = 'family' AND objekt_id = p_family_id
+    UNION ALL SELECT 'assertion.objekt', count(*) FROM public.assertion WHERE lower(objekt_type) = 'family' AND objekt_id = p_family_id
+    UNION ALL SELECT 'assertion.target', count(*) FROM public.assertion WHERE lower(target_type) = 'family' AND target_id = p_family_id
+    UNION ALL SELECT 'conclusion.target', count(*) FROM public.conclusion WHERE lower(target_type) = 'family' AND target_id = p_family_id
+    UNION ALL SELECT 'note.target', count(*) FROM public.note WHERE lower(target_type) = 'family' AND target_id = p_family_id
+    UNION ALL SELECT 'narrative.subjekt', count(*) FROM public.narrative WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'story.subjekt', count(*) FROM public.story WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'haendelse.subjekt', count(*) FROM public.haendelse WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'suggestion.subjekt', count(*) FROM public.suggestion WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'text_mention.maal', count(*) FROM public.text_mention WHERE lower(maal_type) = 'family' AND maal_id = p_family_id
+    UNION ALL SELECT 'entity_description.subjekt', count(*) FROM public.entity_description WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'story.maerke', count(*) FROM public.story WHERE titel LIKE v_maerke OR tekst LIKE v_maerke
+    UNION ALL SELECT 'entity_description.maerke', count(*) FROM public.entity_description WHERE tekst LIKE v_maerke
+    UNION ALL SELECT 'feed_pin.kort', count(*) FROM public.feed_pin WHERE kort_noegle = 'forbundet:' || p_family_id
+    UNION ALL SELECT 'fortolkning', count(*) FROM private.interpretation_promotion WHERE target_type = 'family' AND target_id = p_family_id
+    UNION ALL SELECT 'fortolkning.valg', count(*) FROM private.interpretation WHERE decision_evidence->>'family_id' = p_family_id::text
+    UNION ALL SELECT 'kontrol', count(*) FROM private.identity_control_parent_card WHERE family_id = p_family_id
+    UNION ALL SELECT 'genaabning', count(*) FROM private.relation_reopen WHERE from_family_id = p_family_id OR to_family_id = p_family_id
+    UNION ALL SELECT 'ordinal', count(*) FROM private.marriage_ordinal_correction WHERE family_id = p_family_id
+    UNION ALL SELECT 'udskudt', count(*) FROM private.creation_import_udskudt WHERE family_id = p_family_id) x
+   WHERE x.antal > 0;
+  IF v_henv IS NOT NULL THEN
+    RAISE EXCEPTION 'FAMILIE_HAR_HENVISNINGER: forhold % bruges stadig (%)', p_family_id, v_henv USING ERRCODE = '55000', DETAIL = v_henv;
+  END IF;
+  IF private.kortred_7b_aaben('family', p_family_id) OR EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id = p_family_id
+       AND private.kortred_7b_aaben('family_member', jsonb_build_object('family_id', m.family_id, 'person_id', m.person_id, 'rolle', m.rolle))) THEN
+    RAISE EXCEPTION 'FAMILIE_7B_LAAST: forhold % er skrevet af en import, hvis fortrydelsesvindue er åbent', p_family_id USING ERRCODE = '55000';
+  END IF;
+
+  PERFORM begin_change_set('red_slet_familie', format('Fjernede forhold %s', p_family_id), 'family', p_family_id);
+  DELETE FROM public.family_member WHERE family_id = p_family_id;
+  DELETE FROM public.family WHERE id = p_family_id;
+END
+$red_slet_familie$;
+REVOKE ALL ON FUNCTION public.red_slet_familie(bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_slet_familie(bigint) TO authenticated;
+
+-- Opretter et våben (#555). Billede og bærere tilføjes bagefter med de funktioner, der findes. Ændringssættet hører til det nye våben.
+CREATE OR REPLACE FUNCTION public.red_opret_vaaben(p_blasonering text, p_note text DEFAULT NULL)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_opret_vaaben$
+DECLARE v_id bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF nullif(btrim(p_blasonering),'') IS NULL THEN RAISE EXCEPTION 'Beskrivelse er påkrævet'; END IF;
+  v_id := nextval(pg_get_serial_sequence('public.coat_of_arms','id'));
+  PERFORM begin_change_set('red_opret_vaaben', format('Oprettede våben %s', v_id), 'coat_of_arms', v_id);
+  INSERT INTO public.coat_of_arms(id, blasonering, note) VALUES (v_id, btrim(p_blasonering), nullif(btrim(p_note),''));
+  RETURN v_id;
+END
+$red_opret_vaaben$;
+REVOKE ALL ON FUNCTION public.red_opret_vaaben(text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_opret_vaaben(text,text) TO authenticated;
+-- Et våben i brug kan ikke slettes (#555): fortrydes oprettelsen, efter at våbnet har fået ejere, billeder eller omtaler, ville de pege på ingenting.
+-- Som trg_place_slet_i_brug: udskudt til commit, så henvisninger, der slettes i samme transaktion, ikke tæller. Fejl: VAABEN_I_BRUG (23503).
+CREATE OR REPLACE FUNCTION private.vaaben_slet_i_brug()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $vaaben_slet_i_brug$
+DECLARE r record; v_brugt boolean;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.coat_of_arms c WHERE c.id = OLD.id) THEN RETURN NULL; END IF;
+  FOR r IN SELECT p.tabel, p.type_kol, p.id_kol FROM private.place_henvisning_par() p
+           UNION ALL SELECT 'entity_description', 'subjekt_type', 'subjekt_id' LOOP
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I WHERE lower(%I) = ''coat_of_arms'' AND %I = $1)', r.tabel, r.type_kol, r.id_kol)
+      INTO v_brugt USING OLD.id;
+    IF v_brugt THEN
+      RAISE EXCEPTION 'VAABEN_I_BRUG: våben % er stadig i brug (%.%)', OLD.id, r.tabel, r.id_kol USING ERRCODE = '23503';
+    END IF;
+  END LOOP;
+  -- Klikbare mærker i fritekst (samme parser som læseren).
+  IF EXISTS (SELECT 1 FROM (SELECT titel FROM public.story UNION ALL SELECT tekst FROM public.story UNION ALL SELECT tekst FROM public.entity_description) x(t),
+               private.parse_mentions_klikbare(x.t) m
+              WHERE x.t LIKE '%[[coat_of_arms:' || OLD.id || '|%' AND m.maal_type = 'coat_of_arms' AND m.maal_id = OLD.id) THEN
+    RAISE EXCEPTION 'VAABEN_I_BRUG: våben % er stadig i brug (mærke i en tekst)', OLD.id USING ERRCODE = '23503';
+  END IF;
+  RETURN NULL;
+END
+$vaaben_slet_i_brug$;
+REVOKE ALL ON FUNCTION private.vaaben_slet_i_brug() FROM PUBLIC,anon,authenticated,service_role;
+DO $vaaben_slet_i_brug_trigger$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.coat_of_arms'::regclass AND tgname = 'trg_vaaben_slet_i_brug') THEN
+    CREATE CONSTRAINT TRIGGER trg_vaaben_slet_i_brug AFTER DELETE ON public.coat_of_arms
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.vaaben_slet_i_brug();
+  END IF;
+END
+$vaaben_slet_i_brug_trigger$;
+
+CREATE OR REPLACE FUNCTION private.historik_handling_regel()
+RETURNS TABLE(prioritet int, handling text, operation text, tabeller text[], kraever text, hovedtabel text, maks int)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN QUERY
+  -- Delte operationer (hændelserne afgør, hvilken handling det var) og handlinger med mere end én række.
+  SELECT v.p, v.h, v.o, v.t, v.k, v.ht, v.m FROM (VALUES
+    (1, 'sted_sammenlaeg', 'steder', ARRAY['place','place_navneform','fact','fact_stedform','estate'], 'place:DELETE', 'place:DELETE', 1),
+    (2, 'sted_opret', 'steder', ARRAY['place'], 'place:INSERT', 'place', 1),
+    -- Ét kald flytter op til 200 fakta til ét sted. Står de der allerede, kobles de kun til én navneform på det.
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact','fact_stedform','place_navneform','relativ_henvisning'], 'fact:UPDATE', 'fact.sted', 1),
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact_stedform','place_navneform'], 'fact_stedform:INSERT', 'fact_stedform.navneform', 1),
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact_stedform','place_navneform'], 'fact_stedform:UPDATE', 'fact_stedform.navneform', 1),
+    (4, 'sted_navneform_detalje', 'steder', ARRAY['place_navneform'], NULL, 'place_navneform', 1),
+    (5, 'sted_ret', 'steder', ARRAY['place','place_navneform'], 'place:UPDATE', 'place', 1),
+    (1, 'kort_placer_gods', 'kortredaktoer', ARRAY['place','estate'], 'place:INSERT', 'place', 1),
+    (2, 'kort_placer_sted', 'kortredaktoer', ARRAY['place'], 'place:UPDATE', 'place', 1),
+    -- Mediets egen række logges kun, når status eller flag ændres; ellers er sættet op til tre oplysninger (licens,
+    -- kildehenvisning og gengivelsestilladelse).
+    (1, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['media','fact','assertion','citation','conclusion'], 'media:UPDATE', 'media', 1),
+    (2, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['fact','assertion','citation','conclusion'], NULL, 'assertion', 3),
+    -- Sletningen skrev også på en fortælling (databasens kaskade, #784). kraever: er sletningen selv fjernet fra loggen ved en
+    -- fuld personsletning, er resten ikke en handling.
+    (2, 'red_slet_relation', 'red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_fjern_samme_som', 'red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_fjern_ikke_samme_som', 'red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_slet_medierelation_uden_evidens', 'red_slet_medierelation_uden_evidens', ARRAY['relation','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_saet_vaaben', 'red_saet_vaaben', ARRAY['relation','story'], 'relation:DELETE', 'relation.subjekt', 1),
+    (2, 'red_slet_story', 'red_slet_story', ARRAY['story','story_kilde'], 'story:DELETE', 'story', 1)
+  ) v(p, h, o, t, k, ht, m)
+  UNION ALL
+  -- Resten har hver sin operation, og handlingen hedder det samme.
+  SELECT 1, v.o, v.o, v.t, NULL, v.ht, v.m FROM (VALUES
+    -- oplysninger
+    -- Loftet tæller den nye påstand: en erstatning sletter også den gamle.
+    ('red_edit_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion:INSERT', 1),
+    ('red_tilfoej_oplysning', ARRAY['assertion','citation'], 'assertion', 1),
+    ('red_set_konklusion', ARRAY['conclusion'], 'conclusion', 1),
+    ('red_slet_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion', 1),
+    ('red_tilbagetraek_fakta', ARRAY['conclusion'], 'conclusion', 1),
+    ('red_upsert_fakta', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
+    ('red_opret_fakta', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
+    ('red_tilfoej_navneform', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
+    ('red_ret_ocr_paastand', ARRAY['assertion'], 'assertion', 1),
+    ('red_ret_ocr_felt', ARRAY['import_korrektion','assertion','person'], 'import_korrektion', 1),
+    -- personen selv, feedet og hændelserne
+    ('red_set_koen', ARRAY['person'], 'person', 1),
+    ('red_set_levende', ARRAY['person'], 'person', 1),
+    ('red_set_privat', ARRAY['person'], 'person', 1),
+    ('red_set_feed_pin', ARRAY['feed_pin'], 'feed_pin', 1),
+    ('red_fjern_feed_pin', ARRAY['feed_pin'], 'feed_pin', 1),
+    ('red_set_haendelse_status', ARRAY['haendelse'], 'haendelse', 1),
+    -- relationer og ejerforhold
+    ('red_relation', ARRAY['relation'], 'relation', 1),
+    ('red_tilfoej_relation', ARRAY['relation'], 'relation', 1),
+    ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_tilfoej_embede', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_ret_embede', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_hoerer_under', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    -- steder: sletning af et ubrugt sted (#746); kun ét sted pr. kald
+    ('red_slet_sted', ARRAY['place','place_navneform','relativ_henvisning'], 'place:DELETE', 1),
+    -- godser, kilder og nye personer
+    ('red_saet_estate', ARRAY['estate','citation'], 'estate', 1),
+    ('red_sammenlaeg_estate', ARRAY['relation','citation','estate'], 'relation:INSERT', 1),
+    ('red_opret_estate', ARRAY['estate'], 'estate', 1),
+    ('red_opret_kilde', ARRAY['source'], 'source', 1),
+    ('red_opret_person', ARRAY['person','fact','assertion','citation','conclusion'], 'person', 1),
+    -- familier
+    ('red_opret_union', ARRAY['family','family_member'], 'family', 1),
+    ('red_slet_familie', ARRAY['family','family_member'], 'family', 1),
+    ('red_tilfoej_barn', ARRAY['family_member','fact','assertion','citation','conclusion'], 'family_member', 1),
+    ('red_tilfoej_partner', ARRAY['family_member'], 'family_member', 1),
+    -- Ét kald sletter barnets gamle link og opretter det nye.
+    ('red_flyt_barn', ARRAY['family_member','fact','assertion','citation','conclusion'], 'family_member', 2),
+    ('red_slet_familie_link', ARRAY['family_member','conclusion'], 'family_member', 1),
+    ('red_set_familie_ordinal', ARRAY['family_member'], 'family_member', 1),
+    ('red_set_familie_type', ARRAY['family'], 'family', 1),
+    ('red_set_familie_konfidens', ARRAY['family_member'], 'family_member', 1),
+    ('red_vaelg_foraeldre', ARRAY['family_member','conclusion'], 'conclusion', 1),
+    ('red_tilfoej_foraeldre_paastand', ARRAY['family_member','fact','assertion','citation','conclusion'], 'assertion', 1),
+    -- samme person
+    ('red_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
+    ('red_ikke_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
+    ('red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    -- fortællinger og tekst
+    ('red_opret_story', ARRAY['story'], 'story', 1),
+    ('red_rediger_story', ARRAY['story'], 'story', 1),
+    ('red_slet_story', ARRAY['story'], 'story', 1),
+    ('red_set_story_status', ARRAY['story'], 'story', 1),
+    ('red_set_story_kilder', ARRAY['story_kilde'], 'story_kilde.story', 1),
+    ('red_upsert_narrativ', ARRAY['narrative'], 'narrative', 1),
+    -- billeder og våben
+    ('red_opret_vaaben', ARRAY['coat_of_arms'], 'coat_of_arms', 1),
+    ('red_saet_portraet', ARRAY['relation'], 'relation.subjekt', 1),
+    ('red_saet_vaaben', ARRAY['relation'], 'relation.subjekt', 1),
+    ('red_saet_vaabenmaerke', ARRAY['relation'], 'relation.objekt', 1),
+    ('red_opdater_media', ARRAY['media'], 'media', 1),
+    ('red_fjern_media', ARRAY['media'], 'media', 1),
+    ('red_genopret_media', ARRAY['media'], 'media', 1),
+    ('red_erstat_media_fil', ARRAY['media'], 'media', 1),
+    ('red_upload_media', ARRAY['media','relation'], 'media', 1),
+    ('red_bekraeft_media_upload', ARRAY['media'], 'media', 1),
+    ('red_udrens_media', ARRAY['media'], 'media', 1),
+    ('red_slet_medierelation_uden_evidens', ARRAY['relation'], 'relation', 1),
+    -- publicering af personer
+    ('red_publicer_personer', ARRAY['person'], NULL, NULL),
+    ('red_publicer_udgave', ARRAY['person'], NULL, NULL)
+  ) v(o, t, ht, m);
+END $$;
+REVOKE ALL ON FUNCTION private.historik_handling_regel() FROM PUBLIC, anon, authenticated, service_role;
+
+NOTIFY pgrst, 'reload schema';
+-- END redaktion-knapper
+
 -- BEGIN tillaeg-l3
 -- #883, skriveren til godser og embeder (docs/superpowers/plans/2027-01-01-7b-l3-skriver.md), som i schema.sql. Opgave 1: regeltypen structural_relation
 -- med syv regler og bindingen af et udsagn om et gods eller et embede til påstanden på et forhold (relation_binding_ok).
--- Ingen data ændres ud over syv nye regelrækker. Kan køres igen. Prod kører blokken alene i én transaktion, efter blokken tillaeg-l2.
+-- Ingen data ændres ud over syv nye regelrækker. Kan køres igen. Prod kører blokken alene i én transaktion, efter blokken redaktion-knapper.
 -- Låse, første gang: private.interpretation_promotion_rule (CHECK'en skiftes) låses helt til COMMIT. Derfor står skiftet sidst med kort ventetid.
 -- Køres blokken igen, låses intet. Kan kun rulles tilbage, indtil det første forhold er bundet til en af de syv regler.
 SET LOCAL lock_timeout = '300ms';

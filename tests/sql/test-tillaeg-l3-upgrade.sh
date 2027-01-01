@@ -10,7 +10,7 @@
 #   · <præfiks>_p prods base med blokken · <præfiks>_k hele filkæden oven på blokken · <præfiks>_v hele db-verify · <præfiks>_t de tre prøver
 #   · <præfiks>_r test-tillaeg-l3 før blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
 set -euo pipefail
-PROD_SQL=488c2d70ffa2bdc73f83eefcbc6fceac74388940     # SQL'en i prod efter tillaeg-l2 (1/1-2027, §141)
+PROD_SQL=5eff8f632f0c102935760d9909f552dc3b1d17f4     # SQL'en i prod efter redaktion-knapper (1/1-2027, #1032)
 
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_L3_UPGRADE_FAIL: $1" >&2; exit 1; }

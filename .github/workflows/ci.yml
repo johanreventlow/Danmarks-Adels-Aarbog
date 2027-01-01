@@ -1289,6 +1289,7 @@ jobs:
           psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-navneformer.sql
           psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-ti-aar-efter-doeden.sql
           psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-slaegtsnavn-mandslinje.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_l3opg_f -f tests/sql/test-redaktion-knapper.sql
       - name: Sletning af bogens tekst · register, dækning, værn, plan, sletning og læsere (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
         run: bash tests/sql/test-bogtekst.sh ci_btreg
@@ -1486,6 +1487,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-slet.sql)
           grep -qx 'OK test-steder-slet' <<<"$out"
+      - name: Redaktionen · fjern et tomt forhold og opret et våben (#552, #555)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-redaktion-knapper.sql)
+          grep -qx 'OK test-redaktion-knapper' <<<"$out"
       - name: Fortryd · lineær D-9-kontrol (#694)
         # Kørte før i den pensionerede test-fortryd-d9-upgrade.sh. Testen committer sin opsætning: hver gruppe i sin engangsbase.
         run: |

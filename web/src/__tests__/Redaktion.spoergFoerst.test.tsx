@@ -179,6 +179,12 @@ const RAEKKER: Raekke[] = [
     titel: 'Fjern Clara Eksempel fra forholdet?', viser: ['2 barn/børn i dette forhold mister Clara Eksempel som forælder.', 'Personen slettes ikke'],
     fortrydelse: 'Kan fortrydes i historikken på partnerens side.',
     knap: 'Fjern parten', kald: { art: 'sletFamilieLink', subjektType: 'person', subjektId: '-1', familyId: '-10', personId: '-3', rolle: 'partner' } },
+  { navn: 'fjern forholdet (sletFamilie)',
+    opsaet: () => mocks.fetchPersonFamilie.mockResolvedValue({ somBarn: [], somPartner: [{ ...FAMILIE.somPartner[0], boern: [] }] }),
+    aabn: async () => klik(await screen.findByRole('button', { name: 'Fjern forholdet' })),
+    titel: 'Fjern forholdet?', viser: ['Anna Eksempel og Clara Eksempel', 'Personerne slettes ikke.', 'bogens forhold bliver stående'],
+    fortrydelse: 'Kan fortrydes i kvitteringen og under Historik.',
+    knap: 'Fjern forholdet', kald: { art: 'sletFamilie', subjektType: 'person', subjektId: '-1', familyId: '-10' } },
   { navn: 'samme person (fjernSammeSom)',
     opsaet: () => mocks.fetchSammeSomLinks.mockResolvedValue([{ relationId: '-20', retning: 'alias', modpartId: '-2' }]),
     aabn: async () => klik(await screen.findByRole('button', { name: /^Fjern Bent Eksempel/ })),
@@ -309,6 +315,13 @@ describe('spørg først — øvrige krav', () => {
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setKonklusion', assertionId: '-32' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('et forhold med børn kan ikke fjernes', async () => {
+    mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE);
+    render(<Redaktion />);
+    await screen.findByText('Dorte Eksempel');
+    expect(screen.queryByRole('button', { name: 'Fjern forholdet' })).toBeNull();
   });
 
   test('forholdets art: en eksisterende familie kan sættes til uden for ægteskab', async () => {
