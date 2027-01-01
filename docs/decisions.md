@@ -18,6 +18,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   med tre led op og to ned. Ordene er appens.
 - **»Flere aner«** åbner ét led ad gangen. **»Følg linjen op«** åbner kun fædrenes linje til den ældste kendte forfar. **»I familie?«** tegner forbindelsen i træet.
 - En person vises i et panel ved siden af træet. Usikre slægtskaber og personer, der står flere steder i træet, kan ses (invariant 7).
+- **Våbnene i træet står i farve.** Det er en undtagelse fra reglen om blæk ved en person (samme dag): i blæk bliver slægterne næsten ens, og så ses det ikke, hvor de mødes.
+  Personer uden våben, ofte de indgiftede, har intet våben i træet.
 - Hele slægten på én gang hører til i kolonnerne på slægtens side, som hedder »Aarbogen« ligesom i appen.
 - *Hvorfor:* telefonen viser et lille stykke ad gangen, en stor skærm kan vise sammenhængen. Bredden sætter grænsen: 4 led op kan kun være på skærmen ved en fjerdedel størrelse.
 - Godkendt ud fra en klikbar prøve med opdigtede personer. Detaljerne kan stadig ændres, mens projektejeren idéudvikler videre. Intet er bygget.

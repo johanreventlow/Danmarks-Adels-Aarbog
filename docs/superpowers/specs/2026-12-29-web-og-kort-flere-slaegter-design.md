@@ -86,6 +86,7 @@ blandt resultaterne.
 - Man trækker, zoomer og folder ud på kortene. »Flere aner« åbner ét led ad gangen, og »Følg linjen op« åbner kun fædrenes linje.
 - »I familie?« tegner forbindelsen som en rød vej i træet. Et panel viser personen, uden at man forlader træet.
 - Usikre slægtskaber og personer, der står flere steder, skal kunne ses.
+- Våbnene står i farve i træet, også ved personer. Personer uden våben har intet.
 - Slægtens egen side beholder kolonnerne under navnet »Aarbogen«.
 - Ikke prøvet: søskendeflokke på mere end syv, flere ægteskaber, rigtige data og hastighed, portrætter, tastatur og skærmlæser, deling og print.
 
