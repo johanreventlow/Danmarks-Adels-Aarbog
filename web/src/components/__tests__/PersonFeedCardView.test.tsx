@@ -82,6 +82,7 @@ describe('PersonFeedCardView', () => {
       brugSlaegtsVaaben.mockReturnValue(oversigt);
       renderPersonCard({ person: { ...person, slaegt: SKOV, linjeIder } });
       expect(vaabenSrc()).toBe(src);
+      expect(screen.getByRole('presentation', { hidden: true }).style.filter).toContain('#daa-vaabenblaek'); // blæk, ikke farve
       expect(screen.getByRole('img', { name: 'Slægtsbillede' })).toBeTruthy(); // kortets billeder bliver
     });
 

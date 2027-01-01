@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: våbnet står i blæk ved en person og i farve, hvor slægten er emnet (projektejeren, 2027-01-01)
+
+- **Regel:** På forsidens personkort og i slægtsbjælken tegnes det lille våben i årbogstonen. Slægtsregistret, personsidens slægtskort og våbensiden viser fuld farve.
+- **Hvorfor:** Bordeaux er designsystemets eneste accentfarve, og våbnet gentages på næsten hvert kort. I farve trak det blikket væk fra navn og portræt.
+- **Sort skal være mørkest.** DAA tegner sorte figurer mørkegrå (`#3c3c3c`). Portrætternes filter gjorde dem lige så lyse som rød, og rød og blå næsten ens. Små våben har derfor egen
+  kurve og egne vægte (`VAABENBLAEK` i `packages/feed/src/aarbogsfoto.ts`): sort < rød < blå < guld < hvid. Portrætternes tone er uændret.
+- **Fravalgt efter prøver på forsiden:** dæmpede farver og årbogstone med farvestrejf (rød og blå konkurrerer med bordeaux), ensfarvet beige (utydelig), kobberstik og heraldisk skravering
+  (går i stykker i 42 px) og 50 px (lange navne knækker på telefon).
+- **Mobilappen** viser stadig farve. Dens filter kan ikke bruge samme kurve og skal have sin egen udgave.
+
 ## BESLUTTET: gæster må kalde fem nye opslag, der hver henter et udsnit af registret (#622 punkt 1b, 2026-12-31)
 
 - **Hvorfor:** web og app henter i dag alle slægter på én gang, og det bliver langsommere for hver bog. `public_slaegt_udsnit` (én slægt), `public_ane_kreds` (to personers

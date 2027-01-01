@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aarbogsfotoLut, aarbogsfotoTabeller } from '../index';
+import { VAABENBLAEK, aarbogsfotoLut, aarbogsfotoTabeller } from '../index';
 
 const farver = {
   ink: '#221f1a',
@@ -41,5 +41,26 @@ describe('årbogsfotoets palet', () => {
       expect(trin.every((tal) => /^\d\.\d{6}$/.test(tal) && Number(tal) >= 0 && Number(tal) <= 1)).toBe(true);
       expect(trin[128]).toBe(([128, 123, 113][kanal] / 255).toFixed(6));
     });
+  });
+});
+
+describe('små våben i blæk', () => {
+  // DAA's egne farver (sort figur er mørkegrå). Regner som filtret: kurve pr. kanal, vægte og til sidst paletten.
+  const lut = aarbogsfotoLut(farver);
+  const { kurve, vaegte: [r, g, b, tillaeg] } = VAABENBLAEK;
+  const lyshed = (hex: string) => {
+    const [R, G, B] = [1, 3, 5].map((i) => {
+      const x = (parseInt(hex.slice(i, i + 2), 16) / 255) * (kurve.length - 1);
+      const n = Math.min(Math.floor(x), kurve.length - 2);
+      return kurve[n] + (kurve[n + 1] - kurve[n]) * (x - n);
+    });
+    const tone = Math.min(1, Math.max(0, r * R + g * G + b * B + tillaeg));
+    return lut[Math.round(tone * 255) * 3];
+  };
+
+  it('holder sort mørkest og skiller rød, blå, guld og hvid', () => {
+    const toner = ['#3c3c3c', '#cf1626', '#0074b9', '#f9b132', '#ffffff'].map(lyshed);
+    for (let i = 1; i < toner.length; i++) expect(toner[i] - toner[i - 1]).toBeGreaterThanOrEqual(15);
+    expect(toner[4]).toBe(251); // hvid er papirets farve
   });
 });
