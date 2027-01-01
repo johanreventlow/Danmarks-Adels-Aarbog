@@ -5673,6 +5673,10 @@ INSERT INTO nu_kald VALUES
   ('public_person_facts(bigint[])','SELECT * FROM public.public_person_facts($1)'),('public_person_koordinater_for(bigint[])','SELECT * FROM public.public_person_koordinater_for($1)'),
   ('public_person_kreds(bigint)','SELECT k.i,k.x FROM (SELECT i,public.public_person_kreds(i) AS x FROM unnest($1) i) k WHERE k.x IS NOT NULL'),
   ('public_person_source_coordinates()','SELECT * FROM public.public_person_source_coordinates()'),('public_person_source_coordinates_samlet()','SELECT public.public_person_source_coordinates_samlet() AS x'),
+  ('public_ane_kreds(bigint[])','SELECT k.i,k.x FROM (SELECT i,public.public_ane_kreds(ARRAY[i]) AS x FROM unnest($1) i) k WHERE k.x IS NOT NULL'),
+  ('public_besiddelse_slaegter()','SELECT public.public_besiddelse_slaegter() AS x'),('public_navneliste(integer)','SELECT i,public.public_navneliste(i) AS x FROM generate_series(0,3) i'),
+  ('public_slaegt_udsnit(bigint,bigint)','SELECT k.* FROM (SELECT s.id AS slaegt,NULL::bigint AS i,public.public_slaegt_udsnit(s.id,NULL) AS x FROM public.slaegt s UNION ALL SELECT NULL,i,public.public_slaegt_udsnit(NULL,i) FROM unnest($1) i) k WHERE k.x IS NOT NULL'),
+  ('public_slaegt_udsnit_grundlag(bigint,bigint)','SELECT k.* FROM (SELECT s.id AS slaegt,NULL::bigint AS i,public.public_slaegt_udsnit_grundlag(s.id,NULL) AS x FROM public.slaegt s UNION ALL SELECT NULL,i,public.public_slaegt_udsnit_grundlag(NULL,i) FROM unnest($1) i) k WHERE k.x IS NOT NULL'),
   ('public_slaegt_familier()','SELECT public.public_slaegt_familier() AS x'),('public_slaegt_personer()','SELECT public.public_slaegt_personer() AS x'),
   ('public_slaegtsmedlemmer_uden_linje(bigint[])','SELECT * FROM public.public_slaegtsmedlemmer_uden_linje($1) UNION ALL SELECT * FROM public.public_slaegtsmedlemmer_uden_linje(NULL)');
 -- Svaret på p_sql, kørt som p_kalder. En fejl er ikke et tomt svar: den skal ses.
@@ -5771,8 +5775,8 @@ SELECT pg_temp.ts_tjek('gaest_og_medlem: kun historikken afviser, og kun fordi d
 SELECT pg_temp.ts_tjek('gaest_og_medlem: intet nævner de nye',NOT EXISTS (SELECT 1 FROM nu_flade WHERE raekke ~ pg_temp.nu_moenster()),
   (SELECT string_agg(DISTINCT kalder||' '||flade,', ') FROM nu_flade WHERE raekke ~ pg_temp.nu_moenster())) \g /dev/null
 -- Hver forskel er kendt og ens for de tre: faderens erhverv, hans egen række i den nye familie, de to nye familiers rækker (kun id og art) og de to
--- forældre, hvis årsspænd er væk. Kilden på deres vielse er også væk: den følger hele familien, som nu har et nulevende barn (#883, B0).
-SELECT pg_temp.ts_tjek('gaest_og_medlem: forskellene for '||k,v='entitet_offentlig(text,bigint) væk 1, public_person_facts(bigint[]) ny 1, public_person_kreds(bigint) ny 5, public_person_kreds(bigint) væk 4, public_slaegt_familier() ny 1, public_slaegt_personer() ny 2, public_slaegt_personer() væk 2, side_trykt(citation) ny 1, side_trykt(citation) væk 1, tabel assertion ny 1, tabel citation ny 1, tabel citation væk 1, tabel conclusion ny 1, tabel fact ny 1, tabel family ny 2, tabel family_member ny 1, tabel person ny 2, tabel person væk 2',v)
+-- forældre, hvis årsspænd er væk. Anekredsen og slægtsudsnittene (#622) siger det samme som registret, blot én gang for hver, der spørges om. Kilden på deres vielse er også væk: den følger hele familien, som nu har et nulevende barn (#883, B0).
+SELECT pg_temp.ts_tjek('gaest_og_medlem: forskellene for '||k,v='entitet_offentlig(text,bigint) væk 1, public_ane_kreds(bigint[]) ny 5, public_ane_kreds(bigint[]) væk 4, public_person_facts(bigint[]) ny 1, public_person_kreds(bigint) ny 5, public_person_kreds(bigint) væk 4, public_slaegt_familier() ny 1, public_slaegt_personer() ny 2, public_slaegt_personer() væk 2, public_slaegt_udsnit(bigint,bigint) ny 6, public_slaegt_udsnit(bigint,bigint) væk 4, public_slaegt_udsnit_grundlag(bigint,bigint) ny 6, public_slaegt_udsnit_grundlag(bigint,bigint) væk 4, side_trykt(citation) ny 1, side_trykt(citation) væk 1, tabel assertion ny 1, tabel citation ny 1, tabel citation væk 1, tabel conclusion ny 1, tabel fact ny 1, tabel family ny 2, tabel family_member ny 1, tabel person ny 2, tabel person væk 2',v)
 FROM unnest(ARRAY['gaest','uden_profil','medlem']) k CROSS JOIN LATERAL (
   SELECT string_agg(x,', ' ORDER BY x COLLATE "C") AS v FROM (SELECT concat_ws(' ',flade,hvad,count(*)) AS x FROM pg_temp.nu_forskel('efter') WHERE kalder=k GROUP BY flade,hvad) y) z \g /dev/null
 SELECT pg_temp.ts_tjek('gaest_og_medlem: tællingens 12 slags, som programmet ser dem',(SELECT count(*)=36 AND bool_and(e.value=f.svar->'nulevende'->e.key) FROM nu_tael t CROSS JOIN LATERAL jsonb_each(t.svar->'nulevende') e
@@ -5801,8 +5805,13 @@ SELECT pg_temp.nu_raat('DELETE FROM private.koordinat_foraeldet') \g /dev/null
 CALL pg_temp.nu_tag('synlig');
 SELECT pg_temp.ts_tjek('målestok: '||k,ARRAY(SELECT DISTINCT flade FROM nu_flade WHERE trin='synlig' AND kalder=k AND raekke ~ pg_temp.nu_moenster()) @> ARRAY['tabel person','tabel family_member','tabel fact','tabel assertion',
   'tabel conclusion','tabel citation','person_offentlig(bigint)','entitet_offentlig(text,bigint)','public_person_facts(bigint[])','public_person_kreds(bigint)','public_slaegt_personer()','public_slaegt_familier()',
-  'public_person_koordinater_for(bigint[])','public_person_source_coordinates()','public_person_source_coordinates_samlet()','public_slaegtsmedlemmer_uden_linje(bigint[])'],
+  'public_person_koordinater_for(bigint[])','public_person_source_coordinates()','public_person_source_coordinates_samlet()','public_slaegtsmedlemmer_uden_linje(bigint[])',
+  'public_ane_kreds(bigint[])','public_slaegt_udsnit(bigint,bigint)','public_slaegt_udsnit_grundlag(bigint,bigint)'],
   (SELECT string_agg(DISTINCT flade,', ') FROM nu_flade WHERE trin='synlig' AND kalder=k AND raekke ~ pg_temp.nu_moenster())) FROM unnest(ARRAY['gaest','uden_profil','medlem']) k \g /dev/null
+-- Navnelisten (#622) går kun til id 4 mio., og prøvens nye har højere numre. Her prøves derfor kun dens hoved: antallet af dele er uændret ovenfor og skifter
+-- først, når de nye kan ses. Skjulte personer i selve delene prøves i tests/sql/test-udsnit-622.sh.
+SELECT pg_temp.ts_tjek('målestok: navnelistens antal dele for '||k,EXISTS (SELECT 1 FROM pg_temp.nu_forskel('synlig') WHERE kalder=k AND flade='public_navneliste(integer)' AND hvad='ny'))
+  FROM unnest(ARRAY['gaest','uden_profil','medlem']) k \g /dev/null
 ROLLBACK;
 \echo 'OK tillaeg-kerne: nye_udgivelse (10)'
 \endif
