@@ -1,5 +1,15 @@
 # Changelog
 
+## 2027-01-01 — Siden kan give besked, når den fejler hos en læser, men det er slået fra (#820 R38-34)
+
+Fejler siden eller appen hos en læser, kan den sende en kort melding, som bliver til en mail. Den rummer kun fejlens art, sidetypen og steder i koden, aldrig navne, id'er eller
+fejlens tekst. Intet sendes, før projektejeren slår det til efter POC'en. Ingen databaseændring.
+
+## 2027-01-01 — Leveår i »Seneste ændringer« og lister i fuld bredde på telefon (#552)
+
+På Redaktionens overblik står en persons leveår nu efter navnet under »Seneste ændringer«, så navnebrødre kan kendes fra hinanden. På en telefon bruger listerne
+hele skærmens bredde (review 40, R40-12 og R40-13). Kun web, ingen databaseændring.
+
 ## 2027-01-01 — En præsensliste kan oprette nye børn og ægtefæller (#883)
 
 Mangler databasen et barn eller en ægtefælle, som står i en præsensliste, kan de nu oprettes, når listen føres ind. De er skjult for gæster og medlemmer, til redaktionen gør noget
@@ -11,6 +21,12 @@ der ikke længere kan fortrydes. I prod 1/1 ([§139](database-historik.md)).
 Oplysningerne fra Reventlows præsenslister i årbøgerne fra 1997-99 til 2012-14 ligger nu i databasen med bogen som kilde: 1.508 oplysninger, heraf 86, vi ikke havde. Resten bekræfter
 eller står ved siden af det, vi vidste. Gæster og medlemmer ser de samme personer som før; nulevende ses stadig kun af redaktionen, og bopæl er ikke med. Nye børn og ægtefæller kunne
 ikke oprettes endnu. Se [§138](database-historik.md).
+
+## 2026-12-31 — Redaktøren kan finde den rette person, når to skal kobles (#552, review 40)
+
+Vinduet, hvor redaktøren vælger et barn, en partner eller »samme person«, søger nu som personlisten, så »bent 1701« og »Reventlov« også giver træffere. Hver træffer viser årbogens
+udgave og nummer, og det gør den smalle personliste ved siden af en post også, så samme person i to udgaver kan kendes fra hinanden. Er der flere end 40 træffere, står det
+der. Kun web, ingen databaseændring.
 
 ## 2026-12-31 — Redaktionen åbner på et overblik, med fælles søgning og ny menu (#552, etape 3c)
 

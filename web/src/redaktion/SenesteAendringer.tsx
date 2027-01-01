@@ -58,19 +58,22 @@ function useSeneste(revision: number, noegle?: string) {
   return { liste, fejl, henter, hentIgen, visFlere: () => { if (liste?.naeste != null) void hent(liste.raekker, liste.naeste, 1); } };
 }
 
-function Poster({ r }: { r: SenesteRaekke }) {
+/** En persons leveår fra personlisten: databasens svar har kun navnet, og navnebrødre ligner ellers hinanden (R40-13). */
+export type AarFor = (personId: number) => string | undefined;
+
+function Poster({ r, aarFor }: { r: SenesteRaekke; aarFor: AarFor }) {
   const { poster, antal_poster: antal } = r.saet;
   // databasen navngiver kun poster, der findes, så de kan altid åbnes
   const dele = [
-    ...poster.map((p) => ({ noegle: `${p.type}:${p.id}`, tekst: p.navn ?? UDEN_NAVN, sti: postSti(p.type, p.id) })),
-    ...r.andre_poster.map((p) => ({ noegle: `${p.type}:${p.id}`, tekst: ANDEN[p.type], sti: p.findes ? postSti(p.type, p.id) : null })),
+    ...poster.map((p) => ({ noegle: `${p.type}:${p.id}`, tekst: p.navn ?? UDEN_NAVN, aar: p.type === 'person' ? aarFor(p.id) : undefined, sti: postSti(p.type, p.id) })),
+    ...r.andre_poster.map((p) => ({ noegle: `${p.type}:${p.id}`, tekst: ANDEN[p.type], aar: undefined, sti: p.findes ? postSti(p.type, p.id) : null })),
   ];
   if (!dele.length) return null;
   const flere = Math.max(antal - poster.length, 0) + Math.max(dele.length - VIST, 0);
   return (
     <div style={{ fontSize: 13.5 }}>
       {dele.slice(0, VIST).map((d, i) => (
-        <span key={d.noegle}>{i > 0 && ', '}{d.sti ? <Link href={d.sti} style={{ fontWeight: 600, color: T.bordeaux }}>{d.tekst}</Link> : d.tekst}</span>
+        <span key={d.noegle}>{i > 0 && ', '}{d.sti ? <Link href={d.sti} style={{ fontWeight: 600, color: T.bordeaux }}>{d.tekst}{d.aar && <span style={{ fontWeight: 400, color: T.inkMuted }}> {d.aar}</span>}</Link> : d.tekst}</span>
       ))}
       {flere > 0 && ` og ${flere} mere`}
     </div>
@@ -79,14 +82,14 @@ function Poster({ r }: { r: SenesteRaekke }) {
 
 type Handling = { optaget: boolean; busyId: number | null; konfliktId: number | null; start: (r: SenesteRaekke, force: boolean) => void; annuller: () => void };
 
-function Raekke({ r, revision, h }: { r: SenesteRaekke; revision: number; h: Handling }) {
+function Raekke({ r, revision, h, aarFor }: { r: SenesteRaekke; revision: number; h: Handling; aarFor: AarFor }) {
   const [aaben, setAaben] = useState(false);
   const { overskrift, linjer, flere } = historikTekst(r.saet);
   const samlet = r.antal > 1;
   return (
     <li data-testid="seneste-raekke" style={{ padding: '10px 0', borderBottom: `1px solid ${T.line}` }}>
       <div style={{ opacity: r.saet.reverteret_af !== null && !samlet ? 0.6 : 1 }}>
-        <Poster r={r} />
+        <Poster r={r} aarFor={aarFor} />
         <div style={{ fontSize: 14, color: T.ink }}>{samlet ? `${r.antal} ændringer i samme handling` : overskrift}</div>
         {!samlet && linjer.map((l, i) => <div key={i} style={{ fontSize: 13, color: T.ink }}>{l}</div>)}
         {!samlet && flere > 0 && <div style={dim}>+ {flere} {flere === 1 ? 'ændring' : 'ændringer'} mere</div>}
@@ -96,14 +99,14 @@ function Raekke({ r, revision, h }: { r: SenesteRaekke; revision: number; h: Han
         <>
           {r.antal_fortrudt > 0 && <div style={dim}>{r.antal_fortrudt} af {r.antal} fortrudt</div>}
           <button type="button" aria-expanded={aaben} onClick={() => setAaben((v) => !v)} style={{ ...linkKnap, marginTop: 5, color: T.bordeaux }}>{aaben ? 'Skjul ændringerne' : 'Vis ændringerne'}</button>
-          {aaben && <div style={{ marginLeft: 14 }}><Liste revision={revision} noegle={r.noegle} h={h} /></div>}
+          {aaben && <div style={{ marginLeft: 14 }}><Liste revision={revision} noegle={r.noegle} h={h} aarFor={aarFor} /></div>}
         </>
       ) : <FortrydHandling s={r.saet} optaget={h.optaget} busy={h.busyId === r.saet.id} konflikt={h.konfliktId === r.saet.id} onFortryd={(force) => h.start(r, force)} onAnnuller={h.annuller} />}
     </li>
   );
 }
 
-function Liste({ revision, noegle, h }: { revision: number; noegle?: string; h: Handling }) {
+function Liste({ revision, noegle, h, aarFor }: { revision: number; noegle?: string; h: Handling; aarFor: AarFor }) {
   const { liste, fejl, henter, hentIgen, visFlere } = useSeneste(revision, noegle);
   return (
     <>
@@ -111,13 +114,13 @@ function Liste({ revision, noegle, h }: { revision: number; noegle?: string; h: 
       {!liste && !fejl && <div role="status" style={dim}>Henter…</div>}
       {liste && !liste.raekker.length && !fejl && <div style={{ fontSize: 14, color: T.inkMuted }}>Ingen ændringer endnu.</div>}
       {/* En udfoldet ændring er én ændring, også når databasens antal gælder hele handlingen. */}
-      {liste && <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{liste.raekker.map((r) => <Raekke key={noegle ? r.saet.id : r.noegle} r={noegle ? { ...r, antal: 1 } : r} revision={revision} h={h} />)}</ul>}
+      {liste && <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{liste.raekker.map((r) => <Raekke key={noegle ? r.saet.id : r.noegle} r={noegle ? { ...r, antal: 1 } : r} revision={revision} h={h} aarFor={aarFor} />)}</ul>}
       {liste?.naeste != null && <button type="button" disabled={henter} onClick={visFlere} style={{ ...linkKnap, marginTop: 10, color: T.bordeaux }}>{henter ? 'Henter…' : noegle ? 'Vis flere' : 'Vis ældre'}</button>}
     </>
   );
 }
 
-export function SenesteAendringer({ revision, fortryd }: { revision: number; fortryd: ReturnType<typeof useFortryd>['fortryd'] }) {
+export function SenesteAendringer({ revision, aarFor, fortryd }: { revision: number; aarFor: AarFor; fortryd: ReturnType<typeof useFortryd>['fortryd'] }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [konfliktId, setKonfliktId] = useState<number | null>(null);
   const start = async (r: SenesteRaekke, force: boolean) => {
@@ -130,7 +133,7 @@ export function SenesteAendringer({ revision, fortryd }: { revision: number; for
   };
   return (
     <>
-      <Liste revision={revision} h={{ optaget: busyId !== null, busyId, konfliktId, start: (r, force) => void start(r, force), annuller: () => setKonfliktId(null) }} />
+      <Liste revision={revision} aarFor={aarFor} h={{ optaget: busyId !== null, busyId, konfliktId, start: (r, force) => void start(r, force), annuller: () => setKonfliktId(null) }} />
       <p style={{ ...dim, margin: '12px 0 0', lineHeight: 1.5 }}>
         Kun ændringer, der er gemt med en knap siden 25. december 2026, er med. Ændringer fra appen kommer med, når den nye app er installeret. Alt andet står i historikken på den enkelte post.
       </p>

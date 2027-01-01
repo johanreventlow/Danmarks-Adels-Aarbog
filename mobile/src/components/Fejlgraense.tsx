@@ -4,17 +4,21 @@
 import { router } from 'expo-router';
 import React, { type ErrorInfo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { meldFejl } from '../lib/fejlmelding';
 import { Border, Colors, Radius } from '../theme/tokens';
 import { Body, BtnLabel, Serif } from './Typography';
 
-type Props = { navn: string; visning: (proevIgen: () => void) => ReactNode; tegn?: () => ReactNode; children?: ReactNode };
+type Props = { navn: string; rute?: string; visning: (proevIgen: () => void) => ReactNode; tegn?: () => ReactNode; children?: ReactNode };
 
 const Tegn = ({ tegn }: { tegn: () => ReactNode }) => <>{tegn()}</>;
 
 class Graense extends React.Component<Props, { fejl: boolean }> {
   state = { fejl: false };
   static getDerivedStateFromError() { return { fejl: true }; }
-  componentDidCatch(error: Error, info: ErrorInfo) { console.error(`[fejlgraense] ${this.props.navn}`, error, info.componentStack); }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(`[fejlgraense] ${this.props.navn}`, error, info.componentStack);
+    meldFejl(this.props.rute ? 'side' : 'panel', this.props.rute ?? '', error);
+  }
   render() {
     if (this.state.fejl) return this.props.visning(() => this.setState({ fejl: false }));
     return this.props.tegn ? <Tegn tegn={this.props.tegn} /> : this.props.children;
@@ -51,7 +55,7 @@ type LayoutArgs = { route: { name: string }; navigation: unknown; children: Reac
 /** Giv den til `screenLayout` på enhver Stack og Tabs. */
 export function skaermLayout({ route, navigation, children }: LayoutArgs) {
   return (
-    <Graense navn={route.name}
+    <Graense navn={route.name} rute={route.name}
       visning={(igen) => <SkaermFejl onProevIgen={igen} nav={navigation as Nav} />}>
       {children}
     </Graense>

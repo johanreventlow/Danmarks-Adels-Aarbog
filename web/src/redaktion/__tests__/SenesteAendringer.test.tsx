@@ -6,7 +6,7 @@ import type { HistorikSaet } from '@daa/core';
 import { useFortryd, type FortrydUdfald } from '../../components/useFortryd';
 import { hentSenesteAendringer, type SenesteRaekke } from '../../data/historik';
 import { flerePoster, linje, post, saet } from '../../test/historikFixtur';
-import { SenesteAendringer } from '../SenesteAendringer';
+import { SenesteAendringer, type AarFor } from '../SenesteAendringer';
 
 vi.mock('../../data/historik', () => ({ hentSenesteAendringer: vi.fn() }));
 const hent = vi.mocked(hentSenesteAendringer);
@@ -14,9 +14,10 @@ const r = (id: number, over: Partial<SenesteRaekke> = {}, s: Partial<HistorikSae
   ({ noegle: `n${-id}`, antal: 1, antal_fortrudt: 0, saet: saet({ id, ...s }), andre_poster: [], ...over });
 const side = (raekker: SenesteRaekke[], naeste: number | null = null) => ({ raekker, naeste_foer_id: naeste });
 const udfoer = vi.fn<(s: HistorikSaet, force: boolean) => Promise<FortrydUdfald>>();
-function Side({ revision = 0 }: { revision?: number }) {
+const ingenAar = () => undefined;
+function Side({ revision = 0, aarFor = ingenAar }: { revision?: number; aarFor?: AarFor }) {
   const { fortryd, dialog } = useFortryd(udfoer);
-  return <><SenesteAendringer revision={revision} fortryd={fortryd} />{dialog}</>;
+  return <><SenesteAendringer revision={revision} aarFor={aarFor} fortryd={fortryd} />{dialog}</>;
 }
 const raekker = () => screen.findAllByTestId('seneste-raekke');
 const knap = (navn: string) => screen.getByRole('button', { name: navn });
@@ -33,6 +34,13 @@ test('posten_naevnes_altid: også når fortrydelsen ikke ville spørge, og med l
   expect((await screen.findByRole('link', { name: 'Eksempel 7' })).getAttribute('href')).toBe('/redaktion/person/-7');
   expect(screen.getByText('Rettede køn: mand → kvinde')).toBeTruthy();
   expect(screen.getByText(/siden 25. december 2026/)).toBeTruthy();
+});
+
+test('navnebrødre kendes på leveårene; andre poster og personer uden år har kun navnet', async () => {
+  hent.mockResolvedValue(side([r(-905, {}, { antal_poster: 4, poster: [post(-7, 'Bent Eksempel'), post(-8, 'Bent Eksempel'), post(-9, 'Carl Eksempel'), post(-7, 'Prøveby', 'place')] })]));
+  render(<Side aarFor={(id) => ({ [-7]: '1701–1760', [-8]: '1733–1790' } as Record<number, string>)[id]} />);
+  await raekker();
+  expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['Bent Eksempel 1701–1760', 'Bent Eksempel 1733–1790', 'Carl Eksempel', 'Prøveby']);
 });
 
 test('familie_med_link, slettet_post_uden_link, teknisk_navn_vises_ikke og de øvrige posttyper', async () => {

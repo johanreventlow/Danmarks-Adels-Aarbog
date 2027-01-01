@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { skaermLayout, SkaermFejl } from '../components/Fejlgraense';
 import { TextureOverlay } from '../components/TextureOverlay';
 import { BogmaerkerProvider } from '../navigation/BogmaerkerProvider';
+import { meldFejl } from '../lib/fejlmelding';
 import { lytPaaAuth, useStore } from '../store/useStore';
 import { useAppFonts } from '../theme/fonts';
 import { Colors } from '../theme/tokens';
@@ -23,7 +24,8 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 // forsøger at rendere routen igen.
 // Hver skærm har sin egen grænse (`skaermLayout`); hertil når kun fejl i selve rammen. Fejlteksten vises ikke: den er
 // engelsk og ligger i loggen.
-export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => meldFejl('side', '', error), [error]);
   return <SkaermFejl onProevIgen={retry} />;
 }
 
