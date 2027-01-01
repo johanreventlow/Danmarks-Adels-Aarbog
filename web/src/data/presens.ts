@@ -2,7 +2,7 @@
 // anon/medlem får ingen levende rækker (fail-closed), redaktør-JWT ser alt. Visningen
 // tilføjer altså ingen eksponering (spec 2026-07-22 §8).
 import { supabase } from '../supabase';
-import { erAdelsTitel, feminiserTitel, getAll, parseOverhovedVaerdi, udenSlaegtsnavnTilSidst } from '@daa/core';
+import { dbIder, erAdelsTitel, feminiserTitel, getAll, parseOverhovedVaerdi, udenSlaegtsnavnTilSidst } from '@daa/core';
 import type { PresensAnker } from '@daa/core';
 
 export type PresensGrundlag = { ankre: PresensAnker[]; levendeById: Record<string, boolean> };
@@ -41,10 +41,10 @@ export async function fetchPresensGrundlag(): Promise<PresensGrundlag> {
   if (!facts.length) return mapPresensGrundlag(persons, [], [], []);
   const factIds = facts.map((f) => f.id);
   const conclusions = await getAll<RawKonkl>(() =>
-    supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret').in('target_id', factIds).order('id'));
+    supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret').in('target_id', dbIder(factIds)).order('id'));
   const assertionIds = conclusions.map((c) => c.valgt_assertion_id).filter((v): v is number | string => v != null);
   const assertions = assertionIds.length
-    ? await getAll<RawAssert>(() => supabase.from('assertion').select('id,vaerdi_tekst').in('id', assertionIds).order('id'))
+    ? await getAll<RawAssert>(() => supabase.from('assertion').select('id,vaerdi_tekst').in('id', dbIder(assertionIds)).order('id'))
     : [];
   return mapPresensGrundlag(persons, facts, conclusions, assertions);
 }
@@ -167,10 +167,10 @@ async function fetchFaktaVaerdier(faktatype: string, personIds: number[]): Promi
   if (!facts.length) return [];
   const factIds = facts.map((f) => f.id);
   const conclusions = await getAll<RawKonkl>(() =>
-    supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret').in('target_id', factIds).order('id'));
+    supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret').in('target_id', dbIder(factIds)).order('id'));
   const assertionIds = conclusions.map((c) => c.valgt_assertion_id).filter((v): v is number | string => v != null);
   if (!assertionIds.length) return [];
-  const assertions = await getAll<RawAssert>(() => supabase.from('assertion').select('id,vaerdi_tekst').in('id', assertionIds).order('id'));
+  const assertions = await getAll<RawAssert>(() => supabase.from('assertion').select('id,vaerdi_tekst').in('id', dbIder(assertionIds)).order('id'));
   const assertById = new Map(assertions.map((a) => [String(a.id), a.vaerdi_tekst]));
   const subjektByFact = new Map(facts.map((f) => [String(f.id), f.subjekt_id]));
   const out: RawTitelFact[] = [];
@@ -209,7 +209,7 @@ async function fetchAegtefaelleIdById(personIds: number[], erSkiltPar: ErSkiltPa
   if (!mine.length) return new Map();
   const familyIds = [...new Set(mine.map((m) => m.family_id))];
   const alle = await getAll<RawPartnerRow>(() =>
-    supabase.from('family_member').select('family_id,person_id').eq('rolle', 'partner').in('family_id', familyIds).order('family_id').order('person_id'));
+    supabase.from('family_member').select('family_id,person_id').eq('rolle', 'partner').in('family_id', dbIder(familyIds)).order('family_id').order('person_id'));
   const partnereByFamily = new Map<string, string[]>();
   for (const r of alle) {
     const k = String(r.family_id);

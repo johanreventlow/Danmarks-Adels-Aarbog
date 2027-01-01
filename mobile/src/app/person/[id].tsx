@@ -94,7 +94,7 @@ export default function PersonScreen() {
   useEffect(() => {
     let current = true;
     if (!personId || !supabase || hentFejlet) return () => { current = false; };
-    fetchPublicBioVersionsForPerson(supabase, personId, person?.mergedFrom).then((versions) => {
+    fetchPublicBioVersionsForPerson(supabase as never, personId, person?.mergedFrom).then((versions) => {
       if (current) setBioVersionResult({ personId, versions });
     }).catch(() => { if (current) setBioVersionResult({ personId, versions: null }); });
     return () => { current = false; };

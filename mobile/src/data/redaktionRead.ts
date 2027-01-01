@@ -2,7 +2,7 @@
 // fact via target_type/target_id UDEN rigtig FK), så vi henter N flade queries og joiner i
 // klienten. citation→source HAR FK og nestes (spec §3). Ren joinEvidence er testbar uden net.
 import { supabase } from '../lib/supabase';
-import { GODS_ROLLER, parseYear, fmtYears, getAll, buildFamilyGraph, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview, sletSpaerringFraPreview } from '@daa/core';
+import { dbId, GODS_ROLLER, parseYear, fmtYears, getAll, buildFamilyGraph, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview, sletSpaerringFraPreview } from '@daa/core';
 import type { ParentChild, RawFamilyMember, SletAarsag, SletSpaerring, Union } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
@@ -945,7 +945,7 @@ export async function fetchDoedeLinks(): Promise<DoedLink[]> {
   if (!supabase) return [];
   const { data, error } = await supabase.from('red_doede_links').select('*');
   if (error) throw new Error(error.message);
-  return (data ?? []).map(mapDoedLinkRow);
+  return ((data ?? []) as Parameters<typeof mapDoedLinkRow>[0][]).map(mapDoedLinkRow); // et view siger, at alt kan være tomt
 }
 
 // --- Medier pr. person/objekt (mediehåndtering Slice 0g+0h) ---
@@ -1255,14 +1255,14 @@ export async function fetchMediaAnvendelse(mediaId: string): Promise<MediaAnvend
   const [personRelationer, objektRelationer, mentions] = await Promise.all([
     getAll<RawMediaRelationRow>(() =>
       sb.from('relation').select('id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,kvalifikator')
-        .eq('subjekt_type', 'person').eq('objekt_type', 'media').eq('objekt_id', numericMediaId)
+        .eq('subjekt_type', 'person').eq('objekt_type', 'media').eq('objekt_id', dbId(numericMediaId))
         .eq('rolle', 'afbildet').order('id')),
     getAll<RawMediaRelationRow>(() =>
       sb.from('relation').select('id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle')
-        .eq('subjekt_type', 'media').eq('subjekt_id', numericMediaId).eq('rolle', 'afbildet').order('id')),
+        .eq('subjekt_type', 'media').eq('subjekt_id', dbId(numericMediaId)).eq('rolle', 'afbildet').order('id')),
     getAll<RawMediaMentionRow>(() =>
       sb.from('text_mention').select('kilde_type,kilde_id,maal_type,maal_id')
-        .eq('maal_type', 'media').eq('maal_id', numericMediaId).order('kilde_type').order('kilde_id')),
+        .eq('maal_type', 'media').eq('maal_id', dbId(numericMediaId)).order('kilde_type').order('kilde_id')),
   ]);
   const narrativeIds = [...new Set(mentions.filter((m) => m.kilde_type === 'narrative').map((m) => m.kilde_id))];
   const narratives = narrativeIds.length

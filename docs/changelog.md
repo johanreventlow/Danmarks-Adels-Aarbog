@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-01 — Testene fanger et omdøbt felt i databasen (#860 R39-22, #820 R38-38)
+
+Databasens tabeller, felter og funktioner findes nu som typer i `packages/core/src/databaseTyper.ts`, lavet af `schema.sql`, og begge apps bruger dem. Omdøbes et felt, appene bruger, bliver
+typetjekket rødt, før en læser ser fejlen. GitHub kontrollerer, at filen passer til skemaet. Undervejs blev ét forkert felt rettet: `source.ekstern` er ja/nej, ikke tekst; ingen skærm brugte
+det. Siden og appen virker som før, og databasen er ikke ændret.
+
 ## 2027-01-01 — Siden kan give besked, når den fejler hos en læser, men det er slået fra (#820 R38-34)
 
 Fejler siden eller appen hos en læser, kan den sende en kort melding, som bliver til en mail. Den rummer kun fejlens art, sidetypen og steder i koden, aldrig navne, id'er eller

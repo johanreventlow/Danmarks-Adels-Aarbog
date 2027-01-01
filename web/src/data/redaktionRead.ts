@@ -3,8 +3,8 @@
 // FK), så vi henter N flade queries og joiner i klienten. citation→source HAR FK og nestes.
 // joinEvidence er ren/testbar uden net.
 import { supabase } from '../supabase';
-import { erIkkeGods, erUdgivetSlaegt, slaegtsraekker, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, sletSpaerringFraPreview, UDEN_NAVN } from '@daa/core';
-import type { SletAarsag, SletSpaerring } from '@daa/core';
+import { dbId, dbIder, erIkkeGods, erUdgivetSlaegt, slaegtsraekker, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, sletSpaerringFraPreview, UDEN_NAVN } from '@daa/core';
+import type { Database, SletAarsag, SletSpaerring } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
 import { resolveOrgEstateNames } from './public';
@@ -49,7 +49,7 @@ export function mapRedPerson(r: RawRedPerson): RedPerson {
 export async function fetchRedaktionPersoner(id?: string): Promise<RedPerson[]> {
   const rows = await getAll<RawRedPerson>(() => {
     const q = supabase.from('person').select('id,visning_navn,visning_fuldt_navn,visning_efternavn,visning_foedt,visning_doed,levende,privat,staged');
-    return (id == null ? q : q.eq('id', id)).order('id');
+    return (id == null ? q : q.eq('id', dbId(id))).order('id');
   });
   return rows.map(mapRedPerson);
 }
@@ -887,8 +887,10 @@ const godsPost = (r: RawGods, art: string, badge: string): EntityRecord => ({ id
   sted: r.sted?.navn ?? r.godssted?.navn ?? null, udenSted: !r.sted && !r.godssted && !erIkkeGods(r.slags) });
 
 export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]> {
-  const sel = async <T>(table: string, cols: string): Promise<T[]> =>
-    getAll<T>(() => supabase.from(table).select(cols).order('id') as never);
+  const sel = async <T>(tabel: keyof Database['public']['Tables'], cols: string): Promise<T[]> => {
+    const table = tabel as 'estate'; // kun navnet er fælles; kolonnerne kontrolleres ikke her
+    return getAll<T>(() => supabase.from(table).select(cols).order('id') as never);
+  };
   if (entity === 'estate') {
     // Sammenlagte dublet-skaller (relation sammenlagt_i, #471) står ikke i listen — som på læsersiden. Et dybt
     // link til et sammenlagt gods virker stadig (Redaktion viser, hvor det er lagt ind).
@@ -1704,7 +1706,7 @@ export async function fetchVaabenEjere(): Promise<{
       supabase.from('slaegt').select('id::text,navn,status').order('sorteringsnavn').order('id')),
     getAll<{ id: string; navn: string; kode: string | null; slaegt_id: string | null }>(() =>
       supabase.from('lineage').select('id::text,navn,kode,slaegt_id::text').not('kode', 'is', null).order('kode').order('id')),
-    getAll<{ subjekt_type: 'slaegt' | 'lineage'; subjekt_id: string; objekt_id: string }>(() =>
+    getAll<{ subjekt_type: string; subjekt_id: string; objekt_id: string }>(() =>
       supabase.from('relation').select('subjekt_type,subjekt_id::text,objekt_id::text')
         .eq('rolle', 'vaaben').eq('objekt_type', 'coat_of_arms').in('subjekt_type', ['slaegt', 'lineage']).order('id')),
   ]);
@@ -1714,7 +1716,7 @@ export async function fetchVaabenEjere(): Promise<{
   return {
     slaegter: slaegter.map((r) => ({ id: String(r.id), navn: r.navn, ...(erUdgivetSlaegt(r.status) ? {} : { ikkeUdgivet: true }) })),
     linjer: linjer.filter((r) => !hele.has(String(r.id)) || koblet.has(String(r.id))).map((r) => ({ id: String(r.id), navn: r.navn, kode: r.kode, slaegtId: r.slaegt_id == null ? null : String(r.slaegt_id) })),
-    koblinger: koblinger.map((r) => ({ ejerType: r.subjekt_type, ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
+    koblinger: koblinger.map((r) => ({ ejerType: r.subjekt_type as 'slaegt' | 'lineage', ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
   };
 }
 
@@ -1803,23 +1805,23 @@ async function fetchMediaSubjectNames(subjects: { type: string; id: number | str
     if (!ids.length) return;
     if (type === 'person') {
       const rows = await getAll<{ id: number | string; visning_navn: string | null }>(() =>
-        supabase.from('person').select('id::text,visning_navn').in('id', ids).order('id'));
+        supabase.from('person').select('id::text,visning_navn').in('id', dbIder(ids)).order('id'));
       rows.forEach((r) => out.set(subjectKey(type, r.id), r.visning_navn ?? fallbackSubjectName(type, r.id)));
     } else if (type === 'estate') {
       const rows = await getAll<{ id: number | string; navn: string | null }>(() =>
-        supabase.from('estate').select('id::text,navn').in('id', ids).order('id'));
+        supabase.from('estate').select('id::text,navn').in('id', dbIder(ids)).order('id'));
       rows.forEach((r) => out.set(subjectKey(type, r.id), r.navn ?? fallbackSubjectName(type, r.id)));
     } else if (type === 'coat_of_arms') {
       const rows = await getAll<{ id: number | string; blasonering: string | null }>(() =>
-        supabase.from('coat_of_arms').select('id::text,blasonering').in('id', ids).order('id'));
+        supabase.from('coat_of_arms').select('id::text,blasonering').in('id', dbIder(ids)).order('id'));
       rows.forEach((r) => out.set(subjectKey(type, r.id), r.blasonering ?? fallbackSubjectName(type, r.id)));
     } else if (type === 'lineage') {
       const rows = await getAll<{ id: number | string; navn: string | null }>(() =>
-        supabase.from('lineage').select('id::text,navn').in('id', ids).order('id'));
+        supabase.from('lineage').select('id::text,navn').in('id', dbIder(ids)).order('id'));
       rows.forEach((r) => out.set(subjectKey(type, r.id), r.navn ?? fallbackSubjectName(type, r.id)));
     } else if (type === 'place') {
       const rows = await getAll<{ id: number | string; navn: string | null }>(() =>
-        supabase.from('place').select('id::text,navn').in('id', ids).order('id'));
+        supabase.from('place').select('id::text,navn').in('id', dbIder(ids)).order('id'));
       rows.forEach((r) => out.set(subjectKey(type, r.id), r.navn ?? fallbackSubjectName(type, r.id)));
     } else if (type === 'family') {
       // R37B-3: en familie (union) har intet navn; etiketten er læsbar uden ekstra opslag. Partnernes navne ville
@@ -1839,18 +1841,18 @@ export async function fetchMediaAnvendelse(mediaId: string): Promise<MediaAnvend
   const [personRelationer, objektRelationer, mentions] = await Promise.all([
     getAll<RawMediaPersonAnvendelse>(() =>
       supabase.from(specs.personRelationer.table).select(specs.personRelationer.select)
-        .eq('subjekt_type', 'person').eq('objekt_type', 'media').eq('objekt_id', id).eq('rolle', 'afbildet').order('id')),
+        .eq('subjekt_type', 'person').eq('objekt_type', 'media').eq('objekt_id', dbId(id)).eq('rolle', 'afbildet').order('id')),
     getAll<RawMediaObjektAnvendelse>(() =>
       supabase.from(specs.objektRelationer.table).select(specs.objektRelationer.select)
-        .eq('subjekt_type', 'media').eq('subjekt_id', id).eq('rolle', 'afbildet').order('id')),
+        .eq('subjekt_type', 'media').eq('subjekt_id', dbId(id)).eq('rolle', 'afbildet').order('id')),
     getAll<RawMediaMention>(() =>
       supabase.from(specs.mentions.table).select(specs.mentions.select)
-        .eq('maal_type', 'media').eq('maal_id', id).order('kilde_type').order('kilde_id')),
+        .eq('maal_type', 'media').eq('maal_id', dbId(id)).order('kilde_type').order('kilde_id')),
   ]);
   const narrativIds = [...new Set(mentions.filter((m) => m.kilde_type === 'narrative').map((m) => m.kilde_id))];
   const narrativer = narrativIds.length
     ? await getAll<RawNarrativeSubject>(() =>
-      supabase.from(specs.narrativer.table).select(specs.narrativer.select).in('id', narrativIds).order('id'))
+      supabase.from(specs.narrativer.table).select(specs.narrativer.select).in('id', dbIder(narrativIds)).order('id'))
     : [];
   const navneBySubjekt = await fetchMediaSubjectNames([
     ...personRelationer.map((r) => ({ type: 'person', id: r.subjekt_id })),

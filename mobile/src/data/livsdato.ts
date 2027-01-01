@@ -5,7 +5,7 @@
 // ikke bære dag-præcision — de valgte assertions' date_min hentes i stedet direkte.
 // Polymorfe koblinger kan ikke FK-joines i PostgREST, hentes separat og joines i @daa/feed's buildLivsdatoBy.
 // Tolerant: enhver fejl et sted i kæden → tomme rækker, aldrig brud på load.
-import { getAll } from '@daa/core';
+import { dbIder, getAll } from '@daa/core';
 import { buildLivsdatoBy } from '@daa/feed';
 import type { LivsdatoAssertionRow, LivsdatoBy, LivsdatoConclusionRow, LivsdatoFactRow } from '@daa/feed';
 import type { supabase } from '../lib/supabase';
@@ -48,12 +48,12 @@ export async function fetchLivsdatoRows(
     const factIds = facts.map((f) => f.id);
     const conclusions = await fetchInChunks<LivsdatoConclusionRow, string | number>(factIds, (idsChunk) =>
       sb.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact')
-        .eq('status', 'afklaret').in('target_id', idsChunk).order('id'),
+        .eq('status', 'afklaret').in('target_id', dbIder(idsChunk)).order('id'),
     );
     const assertionIds = conclusions.map((c) => c.valgt_assertion_id).filter((v): v is string | number => v != null);
     if (!assertionIds.length) return { facts, conclusions, assertions: [] };
     const assertions = await fetchInChunks<LivsdatoAssertionRow, string | number>(assertionIds, (idsChunk) =>
-      sb.from('assertion').select('id,date_min,date_max,date_qualifier').in('id', idsChunk).order('id'),
+      sb.from('assertion').select('id,date_min,date_max,date_qualifier').in('id', dbIder(idsChunk)).order('id'),
     );
     return { facts, conclusions, assertions };
   } catch (e) {

@@ -1,6 +1,6 @@
 // Tolerant treleddet story-load. En umigreret eller utilgængelig base degraderer til
 // fase 2-feed uden at påvirke resten af mobilens dataload.
-import { getAll } from '@daa/core';
+import { dbIder, getAll } from '@daa/core';
 import { buildStorieBy } from '@daa/feed';
 import type { StoryKildeRow, StoryRow, StorySourceRow, StorieBy } from '@daa/feed';
 import type { supabase } from '../lib/supabase';
@@ -50,12 +50,12 @@ export async function fetchStoryRows(
     const storyIds = [...new Set(rows.map((row) => row.id))];
     const kilder = await fetchInChunks<StoryKildeRow, string | number>(storyIds, (idsChunk) =>
       sb.from('story_kilde').select('id,story_id,source_id,side')
-        .in('story_id', idsChunk).order('id'),
+        .in('story_id', dbIder(idsChunk)).order('id'),
     );
     const sourceIds = [...new Set(kilder.map((kilde) => kilde.source_id))];
     const sources = sourceIds.length > 0
       ? await fetchInChunks<StorySourceRow, string | number>(sourceIds, (idsChunk) =>
-          sb.from('source').select('id,udgave').in('id', idsChunk).order('id'),
+          sb.from('source').select('id,udgave').in('id', dbIder(idsChunk)).order('id'),
         )
       : [];
     return { rows, kilder, sources };

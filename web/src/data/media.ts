@@ -2,7 +2,7 @@
 // (gods/våben). RLS på 'media' + storage.objects skjuler ikke-offentlige rækker/objekter, så en
 // almindelig select/signering returnerer kun det den aktuelle rolle må se (fail-closed i basen).
 import { supabase } from '../supabase';
-import { erPortraetSlags, getAll } from '@daa/core';
+import { dbIder, erPortraetSlags, getAll } from '@daa/core';
 import { orThrow } from './orThrow';
 
 export type MediaItem = {
@@ -121,7 +121,7 @@ export async function fornyUrl(url: string): Promise<string | null> {
 async function fetchVariantPathByMediaId(mediaIds: Array<number | string>, tier: 'thumb' | 'medium'): Promise<Map<string, string>> {
   if (!mediaIds.length) return new Map();
   const variants = await getAll<{ media_id: number | string; storage_path: string }>(() =>
-    supabase.from('media_variant').select('media_id,storage_path').eq('tier', tier).in('media_id', mediaIds).order('id'));
+    supabase.from('media_variant').select('media_id,storage_path').eq('tier', tier).in('media_id', dbIder(mediaIds)).order('id'));
   return new Map(variants.map((v) => [String(v.media_id), v.storage_path]));
 }
 

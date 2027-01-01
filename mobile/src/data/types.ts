@@ -71,7 +71,7 @@ export type RawSource = {
   titel: string | null;
   udgave: string | null;
   aar: number | null;
-  ekstern: string | null;
+  ekstern: boolean | null;
 };
 export type RawRelation = {
   id?: number | string;

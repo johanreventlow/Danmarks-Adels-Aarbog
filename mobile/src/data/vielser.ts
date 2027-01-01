@@ -4,7 +4,7 @@
 // @daa/core); hentningen er mobilens egen og deler hver id-liste i bidder à højst 200 (gæsteloftet 3 s pr. kald).
 // Tolerant: enhver fejl, eller ingen klient, giver {} — så står der bare ingen ⚭, og familien er stadig korrekt.
 import {
-  familieIderForPerson, getAll, medForfaedre, parKilderPrFamilie, stedForFaktaFraRaekker, vielsesDatoerPrFamilie, vielsesStederPrFamilie,
+  dbIder, familieIderForPerson, getAll, medForfaedre, parKilderPrFamilie, stedForFaktaFraRaekker, vielsesDatoerPrFamilie, vielsesStederPrFamilie,
   type ForaeldreRaekke, type ModelIndexes, type ParKilder, type StedRaekke, type VielsesSted,
 } from '@daa/core';
 import type { supabase } from '../lib/supabase';
@@ -24,21 +24,21 @@ export async function hentVielsesDatoer(sb: NonNullable<typeof supabase> | null,
     for (const bid of chunks([...new Set(familyIds)], VIELSE_BID)) {
       facts.push(...await getAll<FactRow>(() =>
         sb.from('fact').select('id,subjekt_id').eq('subjekt_type', 'family').eq('faktatype', 'vielse')
-          .in('subjekt_id', bid).order('id')));
+          .in('subjekt_id', dbIder(bid)).order('id')));
     }
     if (!facts.length) return {};
     const konkl: KonklRow[] = [];
     for (const bid of chunks(facts.map((f) => f.id), VIELSE_BID)) {
       konkl.push(...await getAll<KonklRow>(() =>
         sb.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact')
-          .in('status', ['afklaret', 'omstridt']).in('target_id', bid).order('id')));
+          .in('status', ['afklaret', 'omstridt']).in('target_id', dbIder(bid)).order('id')));
     }
     const assertionIds = [...new Set(konkl.map((c) => c.valgt_assertion_id).filter((v): v is Id => v != null))];
     if (!assertionIds.length) return {};
     const assertions: AssertionRow[] = [];
     for (const bid of chunks(assertionIds, VIELSE_BID)) {
       assertions.push(...await getAll<AssertionRow>(() =>
-        sb.from('assertion').select('id,date_min,date_max,date_qualifier,date_raw').in('id', bid).order('id')));
+        sb.from('assertion').select('id,date_min,date_max,date_qualifier,date_raw').in('id', dbIder(bid)).order('id')));
     }
     return vielsesDatoerPrFamilie(facts, konkl, assertions);
   } catch {
@@ -61,7 +61,7 @@ export async function hentVielsesSteder(sb: NonNullable<typeof supabase> | null,
     for (const bid of chunks([...new Set(familyIds)], VIELSE_BID)) {
       facts.push(...await getAll<StedRaekke & { subjekt_id: Id }>(() =>
         sb.from('fact').select('id,subjekt_id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')
-          .eq('subjekt_type', 'family').eq('faktatype', 'vielse').in('subjekt_id', bid).not('sted_id', 'is', null).order('id')));
+          .eq('subjekt_type', 'family').eq('faktatype', 'vielse').in('subjekt_id', dbIder(bid)).not('sted_id', 'is', null).order('id')));
     }
     if (!facts.length) return {};
     const kort = await medForfaedre(stedForFaktaFraRaekker(facts), async (ids) => {
@@ -78,12 +78,12 @@ export async function hentVielsesSteder(sb: NonNullable<typeof supabase> | null,
       const assertions: { id: Id; target_id: Id }[] = [];
       for (const bid of chunks(facts.map((f) => f.id), VIELSE_BID)) {
         assertions.push(...await getAll<{ id: Id; target_id: Id }>(() =>
-          sb.from('assertion').select('id,target_id').eq('target_type', 'fact').in('target_id', bid).order('id')));
+          sb.from('assertion').select('id,target_id').eq('target_type', 'fact').in('target_id', dbIder(bid)).order('id')));
       }
       const faktaByAssertion = new Map(assertions.map((a) => [String(a.id), String(a.target_id)]));
       for (const bid of chunks(assertions.map((a) => a.id), VIELSE_BID)) {
-        const cits = await getAll<{ id: Id; assertion_id: Id; source_id: Id | null }>(() =>
-          sb.from('citation').select('id,assertion_id,source_id').in('assertion_id', bid).order('id'));
+        const cits = await getAll<{ id: Id; assertion_id: Id | null; source_id: Id | null }>(() =>
+          sb.from('citation').select('id,assertion_id,source_id').in('assertion_id', dbIder(bid)).order('id'));
         for (const c of cits) {
           const fakta = faktaByAssertion.get(String(c.assertion_id));
           if (fakta && c.source_id != null) (kilder[fakta] ??= []).push(String(c.source_id));
@@ -107,24 +107,24 @@ export async function hentParKilder(sb: NonNullable<typeof supabase> | null, fam
     for (const bid of chunks([...new Set(familyIds)], VIELSE_BID)) {
       facts.push(...await getAll<FactRow & { faktatype: string }>(() =>
         sb.from('fact').select('id,subjekt_id,faktatype').eq('subjekt_type', 'family').in('faktatype', ['vielse', 'skilsmisse'])
-          .in('subjekt_id', bid).order('id')));
+          .in('subjekt_id', dbIder(bid)).order('id')));
     }
     if (!facts.length) return {};
     const konkl: KonklRow[] = [];
     for (const bid of chunks(facts.map((f) => f.id), VIELSE_BID)) {
       konkl.push(...await getAll<KonklRow>(() =>
         sb.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact')
-          .in('status', ['afklaret', 'omstridt']).in('target_id', bid).order('id')));
+          .in('status', ['afklaret', 'omstridt']).in('target_id', dbIder(bid)).order('id')));
     }
     const assertions: { id: Id; target_id: Id }[] = [];
     for (const bid of chunks(facts.map((f) => f.id), VIELSE_BID)) {
       assertions.push(...await getAll<{ id: Id; target_id: Id }>(() =>
-        sb.from('assertion').select('id,target_id').eq('target_type', 'fact').in('target_id', bid).order('id')));
+        sb.from('assertion').select('id,target_id').eq('target_type', 'fact').in('target_id', dbIder(bid)).order('id')));
     }
-    const citationer: { assertion_id: Id; source_id: Id | null }[] = [];
+    const citationer: { assertion_id: Id | null; source_id: Id | null }[] = [];
     for (const bid of chunks(assertions.map((a) => a.id), VIELSE_BID)) {
-      citationer.push(...await getAll<{ assertion_id: Id; source_id: Id | null }>(() =>
-        sb.from('citation').select('assertion_id,source_id').in('assertion_id', bid).order('id')));
+      citationer.push(...await getAll<{ assertion_id: Id | null; source_id: Id | null }>(() =>
+        sb.from('citation').select('assertion_id,source_id').in('assertion_id', dbIder(bid)).order('id')));
     }
     return parKilderPrFamilie(facts, konkl, assertions, citationer);
   } catch {

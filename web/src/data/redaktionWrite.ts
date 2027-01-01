@@ -3,7 +3,7 @@
 // Oversætter en UI-redigering ("change") til ét RPC-kald mod skrive-laget (Task 3–6).
 // Ren build-funktion (buildRpcCall) er netværksfri og unit-testes; submitChange udfører.
 import { supabase } from '../supabase';
-import { datoGraenserFor, normaliserOcrDato, UDEN_NAVN, skriveFejlTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
+import { type RpcNavn, datoGraenserFor, normaliserOcrDato, UDEN_NAVN, skriveFejlTekst, sletSpaerringFejlTekst, sletSpaerringFraFejl } from '@daa/core';
 import { performUpload } from './mediaUpload';
 import type { ResizedVariant } from './mediaUpload';
 import { MEDIA_FAKTATYPER } from './media';
@@ -200,7 +200,7 @@ function tilfoejKildeArgs(c: Change, args: Record<string, unknown>): void {
   if (c.kildeBogensOrd != null) args.p_bogens_ord = Boolean(c.kildeBogensOrd);
 }
 
-export type RpcCall = { fn: string; args: Record<string, unknown> };
+export type RpcCall = { fn: RpcNavn; args: Record<string, unknown> };
 
 export type ResumeMediaUploadStep =
   | { kind: 'upload'; file: Blob; storagePath: string }
@@ -301,7 +301,7 @@ export async function resumeMediaUpload(
       await performUpload(step.file, step.storagePath);
       continue;
     }
-    const svar = await skrivekald(() => supabase.rpc(step.fn, step.args), noegle, erAktuel, harSendt(noegle));
+    const svar = await skrivekald(() => kaldRpc(step.fn, step.args), noegle, erAktuel, harSendt(noegle));
     // Som ved almindelig upload: flere trin, så ét opslag kan ikke afgøre det. »Færdiggør« kan trygt gentages.
     if (svar.tabt) throw new UafklaretFejl(UAFKLARET);
     if (svar.error) throw new Error(svar.error.message);
@@ -414,7 +414,7 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
         p_tekst: tekst, p_expected_state_sha256: base.expectedStateSha256,
       } };
     }
-    const rpcByAction: Record<string, string> = {
+    const rpcByAction: Record<string, RpcNavn> = {
       discard_draft: 'red_kasser_person_narrative_record',
       publish: 'red_publicer_person_narrative_record',
       revalidate: 'red_revalider_person_narrative_record',
@@ -1154,11 +1154,18 @@ function erTabt(error: { code?: string }, status: number | undefined): boolean {
 /** Har databasen bekræftet et skrivekald med nøglen? Så må et brugerskift ikke love, at intet er gemt. */
 export const harSendt = (noegle: string | undefined): boolean => noegle !== undefined && bekraeftede.has(noegle);
 
+// Fælles form for alle funktioners kald; hver har sin egen type i Database.
+interface SkriveKald extends PromiseLike<{ data: unknown; error: { message: string; code: string; details: string; hint: string } | null; status: number }> {
+  setHeader(navn: string, vaerdi: string): SkriveKald;
+}
+/** Et kald, hvis navn først kendes ved kørsel. Navnet er kontrolleret (RpcNavn), argumenterne er ikke. */
+const kaldRpc = (fn: RpcNavn, args: Record<string, unknown>) => supabase.rpc(fn as never, args as never) as unknown as SkriveKald;
+
 /**
  * Ét skrivekald med handlingens nøgle. `tabt` = vi ved ikke, om det nåede frem.
  * Kaldet bygges af kalderen, så paritetstesten stadig kan læse RPC-navnene.
  */
-async function skrivekald(byg: () => ReturnType<typeof supabase.rpc>, noegle: string, erAktuel?: () => boolean, sendt = false) {
+async function skrivekald(byg: () => SkriveKald, noegle: string, erAktuel?: () => boolean, sendt = false) {
   kraevAktuel(erAktuel, sendt);
   const svar = await medFrist(medNoegle(byg(), noegle), SVAR_FRIST_MS);
   if (svar === INTET_SVAR || (svar.error && erTabt(svar.error, svar.status))) return { tabt: true as const };
@@ -1198,7 +1205,7 @@ async function efterTabtSvar(c: Change, noegle: string, erAktuel?: () => boolean
 }
 
 /** Ét skrivekald uden om `submitChange` (kvalitetsarket), med samme frist, opslag og fejltyper ved tabt svar. */
-export async function etSkrivekald(byg: () => ReturnType<typeof supabase.rpc>, noegle: string) {
+export async function etSkrivekald(byg: () => SkriveKald, noegle: string) {
   const svar = await skrivekald(byg, noegle);
   if (!svar.tabt) return svar;
   if (await fundetIDatabasen(noegle).catch(() => false)) throw new GemtUdenSvarFejl(GEMT_UDEN_SVAR, noegle);
@@ -1293,12 +1300,12 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
   // Forslag og personsletning har ingen tabt-svar-håndtering; alt andet, redaktøren skriver, slås op ved tabt svar.
   if (!direkte || RAA_FEJL.has(c.art)) {
     kraevAktuel(erAktuel, sendt);
-    const kald = supabase.rpc(call.fn, call.args);
+    const kald = kaldRpc(call.fn, call.args);
     const { data, error } = await (direkte ? medNoegle(kald, noegle) : kald);
     if (error) throw fejlFra(error);
     return { dryRun: false, call, direkte, noegle, result: data };
   }
-  const svar = await skrivekald(() => supabase.rpc(call.fn, call.args), noegle, erAktuel, sendt);
+  const svar = await skrivekald(() => kaldRpc(call.fn, call.args), noegle, erAktuel, sendt);
   sendt = true;
   if (svar.tabt) {
     await efterTabtSvar(c, noegle, erAktuel);
@@ -1309,13 +1316,13 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
     await kontrollerForrige(c, svar.error.message, erAktuel);
     throw fejlFra(svar.error);
   }
-  const data = svar.data;
+  const data = svar.data as number | string;
   if (c.art === 'uploadMedia') {
     // Billedstørrelser Slice B2: thumb+medium er selvstændige størrelsestrin (media_variant),
     // ikke en del af red_upload_media selv. Rækken forbliver 'kladde', indtil ALLE varianter
     // ligger i Storage og er registreret; ellers kan en variantfejl efterlade en ufuldstændig
     // 'klar'-række, som kladde-resume-flowet ikke kan reparere.
-    const trin = async (byg: () => ReturnType<typeof supabase.rpc>) => {
+    const trin = async (byg: () => SkriveKald) => {
       const s = await skrivekald(byg, noegle, erAktuel, sendt);
       if (s.tabt) throw uafklaret(c, noegle);
       if (s.error) throw new Error(s.error.message);
