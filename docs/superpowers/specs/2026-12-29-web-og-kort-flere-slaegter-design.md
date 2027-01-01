@@ -80,15 +80,20 @@ blandt resultaterne.
 
 ### A3. Stamtræ
 
-**Visningen (afgjort 1/1 ud fra en prøve med opdigtede personer):**
+**Visningen (afgjort 1/1 ud fra to prøver med opdigtede personer):**
 
 - Familie viser bedsteforældre, forældre, søskende og børn. Slægt er samme træ på afstand og begynder med tre led op og to ned.
-- Man trækker, zoomer og folder ud på kortene. »Flere aner« åbner ét led ad gangen, og »Følg linjen op« åbner kun fædrenes linje.
-- »I familie?« tegner forbindelsen som en rød vej i træet. Et panel viser personen, uden at man forlader træet.
-- Usikre slægtskaber og personer, der står flere steder, skal kunne ses.
+- Man trækker, zoomer og folder ud på kortene. Antal led op vælges, fra to til seks. Linjen kan følges op gennem fædrene eller mødrene.
+- Én gren kan åbnes i fuld størrelse, mens resten af træet bliver smalt og stående.
+- »I familie?« tegner forbindelsen som en rød vej i træet, viser den led for led og forklarer den med ordene fra `relationship.ts`.
+- En ane, der står to steder, er mærket, og begge veje kan vises. Usikre slægtskaber står i teksten og tegnes stiplet.
+- Ægtefæller har egne kort, og børn hænger på det rigtige ægteskab. Store søskendeflokke viser de nærmeste. Flere ægteskaber og
+  halvsøskende følger reglerne i `byggFokusRaekker`, som appen bruger.
+- Generationernes navne og fødselsår står til venstre. Et panel viser personen, uden at man forlader træet.
 - Våbnene står i farve i træet, også ved personer. Personer uden våben har intet.
 - Slægtens egen side beholder kolonnerne under navnet »Aarbogen«.
-- Ikke prøvet: søskendeflokke på mere end syv, flere ægteskaber, rigtige data og hastighed, portrætter, tastatur og skærmlæser, deling og print.
+- Ikke prøvet: starten uden en valgt person, skjulte nulevende, rigtige data og hastighed, portrætter, tastatur og skærmlæser, deling og
+  print. Ingen læsere har prøvet det. Det er ikke talt, hvor ofte en ane står to steder i de rigtige data.
 
 **Start og stop (forslag):**
 
@@ -154,7 +159,7 @@ Login og medlemskab, færdigbyggede sider, redaktionen og nye tabeller. Kræver 
 ## Åbne spørgsmål til projektejeren
 
 1. Er en person og fulgte slægter nok som udgangspunkt for forskere, eller skal et sted eller en periode også kunne være det?
-2. Hvilke detaljer skal stamtræet på web have ud over A3? Projektejeren idéudvikler videre fra prøven.
+2. Stamtræet på web: hvordan ser starten ud uden en valgt person, og hvordan vises en person, læseren ikke har adgang til?
 3. Skal en persons kort begynde med personens egne steder eller med anernes?
 4. Skal ægtefæller uden egen slægt tælle med, når søgningen afgrænses til en slægt?
 5. Må kortets valg stå i adressen, så det kan deles?

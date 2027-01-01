@@ -16,13 +16,20 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 - **Familie** er nærbilledet med bedsteforældre, forældre, søskende og børn. **Slægt** er samme træ på afstand, som man trækker rundt i, zoomer i og folder ud; det begynder
   med tre led op og to ned. Ordene er appens.
-- **»Flere aner«** åbner ét led ad gangen. **»Følg linjen op«** åbner kun fædrenes linje til den ældste kendte forfar. **»I familie?«** tegner forbindelsen i træet.
+- **Antal led op** vælges, fra to til seks. **Linjen kan følges op** gennem fædrene eller mødrene til den ældste kendte ane; resten er lukket.
+- **Én gren kan åbnes:** den får fuld størrelse, mens resten af træet bliver smalt og stående. Det er svaret på, at navnene ikke kan læses ved fem og seks led.
+- **»I familie?«** tegner forbindelsen i træet, viser den led for led og forklarer den på almindeligt dansk med ordene fra `packages/core/src/relationship.ts` (#444).
+  Formodede led nævnes i teksten og tegnes stiplet.
+- **En ane, der står to steder,** er mærket, og begge veje til anen kan vises samtidig.
+- **Ægtefæller har egne kort,** og børnene hænger på det rigtige ægteskab. I en stor søskendeflok vises de nærmeste, til resten åbnes. Generationernes navne og fødselsår
+  står til venstre. Knapperne på det valgte kort har ord.
 - En person vises i et panel ved siden af træet. Usikre slægtskaber og personer, der står flere steder i træet, kan ses (invariant 7).
 - **Våbnene i træet står i farve.** Det er en undtagelse fra reglen om blæk ved en person (samme dag): i blæk bliver slægterne næsten ens, og så ses det ikke, hvor de mødes.
   Personer uden våben, ofte de indgiftede, har intet våben i træet.
 - Hele slægten på én gang hører til i kolonnerne på slægtens side, som hedder »Aarbogen« ligesom i appen.
 - *Hvorfor:* telefonen viser et lille stykke ad gangen, en stor skærm kan vise sammenhængen. Bredden sætter grænsen: 4 led op kan kun være på skærmen ved en fjerdedel størrelse.
-- Godkendt ud fra en klikbar prøve med opdigtede personer. Detaljerne kan stadig ændres, mens projektejeren idéudvikler videre. Intet er bygget.
+- *Fravalgt foreløbig:* vifteform, godser i træet, »hvem levede i …« og fortællinger langs linjen. De afhænger af, hvor mange personer der har oplysningerne.
+- Godkendt ud fra to klikbare prøver med opdigtede personer; den anden efter input fra Codex. Intet er bygget, og ingen læsere har prøvet det.
 
 ## BESLUTTET: samme menupunkter i samme rækkefølge på web og i appen (projektejeren, 2027-01-01)
 
