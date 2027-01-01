@@ -747,7 +747,7 @@ jobs:
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
       # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst, tillaeg-status, klassisk-import, tillaeg-binding, navneformer, ti-aar-efter-doeden, tillaeg-kerne og slaegtsnavn-mandslinje er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. Upgrade-testen af den nyeste blok, tillaeg-nye-personer, kører i jobbet bogtekst-db på prods SQL.
+      # upgrade-test. Upgrade-testen af den nyeste blok, udsnit-622, kører i jobbet bogtekst-db på prods SQL.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -785,6 +785,9 @@ jobs:
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
+      - name: Udsnit af registret · én slægt, to personers aner, navneliste og besiddelser mod facit, facitfil og lofter (#622 punkt 1b)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-udsnit-622.sh ci_udsnit
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
@@ -1241,7 +1244,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Hent prods SQL (kun det ene commit; hele historikken hentes kun i writer-jobbet)
-        run: git fetch -q --depth=1 origin "$(sed -nE 's/^PROD_SQL=([0-9a-f]{40})$/\1/p' tools/tillaeg-kerne-ddl/udgangspunkt.sh | head -1)"
+        run: git fetch -q --depth=1 origin "$(sed -nE 's/.*PROD_SQL=([0-9a-f]{40}).*/\1/p' tests/sql/test-udsnit-622-upgrade.sh | head -1)"
       - name: Hurtig engangsbase (ingen JIT, ingen ventetid på disken)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Sletningens fem indgange har selv `SET jit = off`; prøverne kalder også de indre funktioner direkte.
@@ -1250,23 +1253,23 @@ jobs:
             -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
       - name: zsh til tørløbet af udrulningens kørescript
         run: sudo apt-get update -qq && sudo apt-get install -y zsh
-      - name: Nye børn og ægtefæller i et tillæg · opgradering fra prods skema, tilbagerulning og fuld verify; slægtsnavne i mandslinjen, ti år efter dødsfaldet, slægtsnavnenes skrivemåder, importen af ældre årbøger, fri tekst på vielser, medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, TILLAEG_TID_FAKTOR: 3}
-        # Prods SQL (PROD_SQL) står i tools/tillaeg-kerne-ddl/udgangspunkt.sh; testen stopper, når HEAD har en blok, som prods SQL ikke har. Første trin kræver, at
-        # blokken er ens med schema.sql, og at tools/tillaeg-kerne-ddl/koer-blok.zsh er bundet til sine filer. Testen kører også tests/sql/test-slaegtsnavn-mandslinje.sql
-        # og importens regler for ældre årbøger (tests/sql/test-ny-udgave-klassisk.sql) på den opgraderede base og prøver de tidligere blokkes tilbagerulning.
+      - name: Udsnit af registret · opgradering fra prods skema, tilbagerulning og fuld verify; slægtsnavne i mandslinjen, ti år efter dødsfaldet, slægtsnavnenes skrivemåder, importen af ældre årbøger, fri tekst på vielser, medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har. Første trin kræver, at blokkens funktioner
+        # er ens med schema.sql. Testen kører også importens regler for ældre årbøger (tests/sql/test-ny-udgave-klassisk.sql) på den opgraderede base.
         # Læsereglerne, forholdets art, spærringen for personsletning og de seneste ændringer prøves på testens friske base (_f); deres egne upgrade-tests er pensioneret.
         run: |
-          bash tests/sql/test-tillaeg-nye-personer-upgrade.sh ci_nyopg
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_nyopg_f -f tests/sql/test-ti-aar-efter-doeden.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_nyopg_f -f tests/sql/test-navneformer.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_nyopg_f -f tests/sql/test-slaegtsmedlem-uden-linje.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_nyopg_f -f tests/sql/test-fakta-laeseregel.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_nyopg_f -f tests/sql/test-redaktion-seneste.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_nyopg_f -f tests/sql/test-vielse-synlighed.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_nyopg_f -f tests/sql/test-vielse-tekst.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_nyopg_f -f tests/sql/test-slet-spaerring.sql
-          psql -X -q -v ON_ERROR_STOP=1 -d ci_nyopg_f -f tests/sql/test-ugift-union.sql
+          bash tests/sql/test-udsnit-622-upgrade.sh ci_udsopg
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_udsopg_f -f tests/sql/test-slaegtsnavn-mandslinje.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_udsopg_f -f tests/sql/test-ti-aar-efter-doeden.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_udsopg_f -f tests/sql/test-navneformer.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_udsopg_f -f tests/sql/test-slaegtsmedlem-uden-linje.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_udsopg_f -f tests/sql/test-fakta-laeseregel.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_udsopg_f -f tests/sql/test-redaktion-seneste.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_udsopg_f -f tests/sql/test-vielse-synlighed.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_udsopg_f -f tests/sql/test-vielse-tekst.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_udsopg_f -f tests/sql/test-slet-spaerring.sql
+          psql -X -q -v ON_ERROR_STOP=1 -d ci_udsopg_f -f tests/sql/test-ugift-union.sql
       - name: Sletning af bogens tekst · register, dækning, værn, plan, sletning og læsere (#883)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, BOGTEKST_DROP_DBS: "1"}
         run: bash tests/sql/test-bogtekst.sh ci_btreg
