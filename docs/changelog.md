@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-01 — Siden kan give besked, når den fejler hos en læser, men det er slået fra (#820 R38-34)
+
+Fejler siden eller appen hos en læser, kan den sende en kort melding, som bliver til en mail. Den rummer kun fejlens art, sidetypen og steder i koden, aldrig navne, id'er eller
+fejlens tekst. Intet sendes, før projektejeren slår det til efter POC'en. Ingen databaseændring.
+
 ## 2027-01-01 — En præsensliste kan oprette nye børn og ægtefæller (#883)
 
 Mangler databasen et barn eller en ægtefælle, som står i en præsensliste, kan de nu oprettes, når listen føres ind. De er skjult for gæster og medlemmer, til redaktionen gør noget

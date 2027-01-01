@@ -3,6 +3,7 @@
 // stilet fallback i stedet, med en genindlæs-knap som eneste vej ud (svarer til app'ens
 // hard-reload-recovery andre steder, fx før R2's "Prøv igen").
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { meldFejl } from '../fejlmelding';
 import { T } from '../theme';
 
 type Props = { children: ReactNode };
@@ -22,6 +23,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[errorboundary]', error, info.componentStack);
+    meldFejl('side', error);
   }
 
   render() {
