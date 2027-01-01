@@ -220,6 +220,19 @@ describe('A1: svaret gik tabt', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '+ Opret gods »Prøvegård«' })).toBeNull());
   });
 
+  test('opret våben: den nye post åbnes fra en nyhentet liste', async () => {
+    skriv.red_opret_vaaben = () => ok(88);
+    mocks.fetchEntityRecords.mockImplementation(async (e: string) =>
+      (e === 'arms' && kald('red_opret_vaaben').length ? [{ id: '88', label: 'En opdigtet stjerne', sub: '' }] : []));
+    await vis('/redaktion/arms');
+    expect((screen.getByRole('button', { name: '+ Nyt våben (skriv beskrivelsen i søgefeltet)' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText('Søg…'), { target: { value: 'En opdigtet stjerne' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ Opret våben »En opdigtet stjerne«' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/redaktion/arms/88'));
+    expect((await screen.findAllByText('En opdigtet stjerne')).length).toBeGreaterThan(0);
+    expect(kald('red_opret_vaaben')).toEqual([['red_opret_vaaben', { p_blasonering: 'En opdigtet stjerne' }]]);
+  });
+
   test('opret gods: to hurtige klik opretter kun ét gods (#820)', async () => {
     let svar!: (s: Svar) => void;
     skriv.red_opret_estate = () => new Promise<Svar>((r) => { svar = r; });
