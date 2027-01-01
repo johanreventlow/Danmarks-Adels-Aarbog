@@ -519,6 +519,147 @@ def test_en_usikker_dato_bliver_et_kort(sag, tmp_path, capsys, tekst):
     assert koer(sag, tmp_path, capsys)[0] == 0
 
 
+def saet_dato(sag, i, tekst, laest=None, dele=None):
+    sag.u["forslag"][i]["tekst"] = tekst
+    sag.raekke(N[i]).update(laest={} if laest is None else {"dato": laest}, dele=dele or {})
+
+
+def sammenhaengen(tmp_path) -> list:
+    sti = tmp_path / "mappe" / "datoer-sammenhaeng.json"
+    assert stat.S_IMODE(sti.stat().st_mode) == 0o600
+    return json.loads(sti.read_bytes())
+
+
+@pytest.mark.parametrize("i, tekst, laest", [
+    (3, "døbt 1601", "1610"),                                     # byttede cifre
+    (3, "døbt 3. maj 1601 i Prøvelund", "3. maj 1610"),
+    (3, "døbt 3. maj 1601", "5. juni 1601"),                      # en anden dag
+    (5, "Nævnes 1701-05", "1701-1715"),
+    (5, "Nævnes 1701, 10. maj", "1710"),                          # en dag er ikke et forkortet årstal
+    (5, "Nævnes i 1400'erne", "1500-1599"),
+])
+def test_en_laest_vaerdi_ordene_modsiger_bliver_et_kort(sag, tmp_path, capsys, i, tekst, laest):
+    saet_dato(sag, i, tekst, laest)
+    rapport = stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_KORT")
+    assert rapport["kort"] == {"dato": 1} and [k["noegle"] for k in kortene(tmp_path)] == [N[i]]
+    assert N[i] not in [x["noegle"] for x in sammenhaengen(tmp_path)]
+
+
+@pytest.mark.parametrize("i, tekst, laest", [
+    (3, "døbt 3. maj 1601 i Prøvelund", "3. maj 1601"),
+    (5, "Nævnes 1701-05", "1701-1705"),                           # forkortede årstal
+    (5, "Nævnes 1701–5.", "1701-1705"),
+    (5, "Nævnes 1701/02", "1701-1702"),
+    (5, "Nævnes i 1400'erne", "1400-1499"),
+    (5, "Nævnes i 1630erne", "1630-1639"),
+    (5, "Nævnes 1401-1417 og i julen", "1401"),                   # en del af ordenes egne årstal
+])
+def test_en_laest_vaerdi_der_staar_i_ordene_giver_hverken_kort_eller_linje(sag, tmp_path, capsys, i, tekst, laest):
+    saet_dato(sag, i, tekst, laest)
+    exitkode, rapport, _ = koer(sag, tmp_path, capsys)
+    assert (exitkode, rapport["kort"]) == (0, {}) and N[i] not in [x["noegle"] for x in sammenhaengen(tmp_path)]
+
+
+@pytest.mark.parametrize("i, tekst, laest", [
+    (4, "begr. 25. s.m.", "25. juni 1670"),                       # datolaesning-sammenhaeng-v1: året og måneden står før i posten
+    (3, "døbt 4. juni s. å.", "4. juni 1601"),
+    (3, "døbt samme dag", "4. juni 1601"),
+    (5, "Nævnes året efter", "1402"),
+    (5, "Nævnes 1401 og s.å. i Prøvelund, igen året efter", "1401-1402"),
+    (3, "døbt St. Hansdag 1601", "24. juni 1601"),                # dagen er regnet ud
+    (5, "Nævnes 1401, 03 og 05", "1401-1405"),                    # løse tal kan være år, men er det ikke sikkert
+    (5, "Nævnes 1401, 4/11", "4. nov. 1401"),
+])
+def test_en_dato_laest_af_sammenhaengen_staar_paa_sin_egen_liste(sag, tmp_path, capsys, i, tekst, laest):
+    saet_dato(sag, i, tekst, laest)
+    sag.raekke(N[i])["afgjort"] = "opdigtet grund"
+    exitkode, rapport, _ = koer(sag, tmp_path, capsys)
+    liste = {x["noegle"]: x for x in sammenhaengen(tmp_path)}
+    assert (exitkode, rapport["kort"], rapport["laest_af_sammenhaengen"]) == (0, {}, len(liste)) and len(liste) == (1 if i == 4 else 2)
+    assert (liste[N[i]]["tekst"], liste[N[i]]["laest_tekst"], liste[N[i]]["hvorfor"]) == (tekst, laest, "opdigtet grund")
+    assert set(liste) <= {x["noegle"] for x in datoerne(tmp_path)}
+
+
+def test_listen_skrives_ogsaa_uden_en_kopi_og_bliver_ikke_liggende(sag, tmp_path, capsys):
+    assert koer(sag, tmp_path, capsys, "--uden-kopi")[1]["laest_af_sammenhaengen"] == 1 and [x["noegle"] for x in sammenhaengen(tmp_path)] == [N[4]]
+    sag.raekke(N[5])["kode"] = "BEKRAEFTER"
+    assert koer(sag, tmp_path, capsys)[0] == 2
+    assert (tmp_path / "mappe" / "datoer-sammenhaeng.json").read_text(encoding="utf-8") == fb.IKKE_FAERDIG
+
+
+@pytest.mark.parametrize("i, tekst, laest, dele", [
+    (5, "Nævnes ikke efter 1402", None, None),
+    (5, "Nævnes ikke før 1402", None, None),
+    (5, "Nævnes aldrig 1402", None, None),
+    (5, "Nævnes ej efter 1402", None, None),
+    (5, "Efter 1402 nævnes han ikke", None, None),                # også bagefter
+    (5, "Nævnes ikke efter 1402", "1402", None),                  # en læst værdi ophæver den ikke
+    (5, "Nævnes ikke efter 1402", "efter 1402", None),
+    (4, "begr. ikke før 25. s.m.", "25. juni 1670", None),
+    (3, "døbt ikke før 1601 i Prøvelund", None, {"dato": [11, 19]}),   # nægtelsen står uden for udsnittet
+])
+def test_en_naegtelse_ved_datoen_bliver_et_kort(sag, tmp_path, capsys, i, tekst, laest, dele):
+    saet_dato(sag, i, tekst, laest, dele)
+    assert stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_KORT")["kort"] == {"dato": 1}
+
+
+def test_en_naegtelse_efter_en_laest_dato_giver_intet_kort(sag, tmp_path, capsys):
+    saet_dato(sag, 4, "begr. 25. s.m., ikke i Prøvelund", "25. juni 1670")
+    assert koer(sag, tmp_path, capsys)[1]["kort"] == {}
+
+
+def test_en_naegtelse_foran_en_vielses_udsnit_bliver_et_kort(sag, tmp_path, capsys):
+    tekst = "g. ikke før 1625 i Prøvelund"
+    sag.u["forslag"][6]["tekst"] = tekst
+    sag.raekke(N[6])["dele"] = {"dato": [8, 16]}
+    assert stopper(sag, tmp_path, capsys, "FAKTATILLAEG_ARK_KORT")["kort"] == {"dato": 1}
+    sag.u["forslag"][6]["tekst"] = "ikke gift igen, g. 1625 i Prøvelund"   # nægtelsen hører til et andet led
+    sag.raekke(N[6])["dele"] = {"dato": [19, 23]}
+    assert koer(sag, tmp_path, capsys)[0] == 0
+
+
+@pytest.mark.parametrize("i, tekst, dele, kort", [
+    (4, "begr. 1601 i Prøvelund Kirke, opført 1590", None, True),
+    (4, "begr. 1590 i Prøvelund Kirke, nedrevet 1601", None, True),
+    (4, "begr. i Prøvelund Kirke, opført 1590", None, True),       # årstallet er kirkens
+    (3, "døbt 1601 (1590)", None, True),                          # to år i forkert orden er intet spænd
+    (5, "Nævnes 1401 i Prøvelund og 1417 i Pilelund", None, True),
+    (4, "begr. 1601 i Prøvelund, købt 1590", None, True),
+    (4, "begr. 1601 i Prøvelund, købt 1590", {"dato": [6, 10]}, False),   # udsnittet siger, hvilket år der er datoen
+    (4, "begr. 1601 i Prøvelund Kirke, opført 1590", {"dato": [6, 10]}, True),   # ord om en anden hændelse prøves altid på hele teksten
+    (5, "Nævnes 1401 og 1417", None, False),
+    (5, "Nævnes mellem 1401 og 1417", None, False),
+    (5, "Nævnes fra 3. maj 1401 til 5. juni 1417", None, False),
+    (4, "begr. 1601 eller 1602", None, False),
+    (5, "Nævnes 1401 (30. juni)", None, False),
+])
+def test_to_aarstal_uden_et_bindeord_imellem_bliver_et_kort(sag, tmp_path, capsys, i, tekst, dele, kort):
+    saet_dato(sag, i, tekst, None, dele)
+    exitkode, rapport, _ = koer(sag, tmp_path, capsys)
+    assert (exitkode == 2, rapport["kort"].get("dato", 0)) == (kort, int(kort))
+
+
+@pytest.mark.parametrize("fra, til, kode", [
+    ("1601-01-01", "1601-12-31", None),                           # det ene årstal er kirkens
+    ("1601-05-03", "1601-05-03", None),
+    ("1590-01-01", "1601-12-31", None),
+    ("1595-01-01", "1601-12-31", "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER"),   # 1595 står ikke i ordene
+    ("1602-01-01", "1602-12-31", "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER"),
+    ("1601-05-04", "1601-05-04", "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER"),   # dagen hører til det valgte år
+])
+def test_et_kort_med_et_fremmed_aarstal_besvares_med_det_rigtige(sag, tmp_path, capsys, fra, til, kode):
+    tekst = "begr. 1601 i Prøvelund Kirke, opført 1590" if fra[5:] != "05-04" else "begr. 3. maj 1601 i Prøvelund Kirke, opført 1590"
+    if fra == "1601-05-03":
+        tekst = "begr. 3. maj 1601 i Prøvelund Kirke, opført 4. juni 1590"   # kirkens egen dag prøves ikke
+    saet_dato(sag, 4, tekst)
+    sag.afgoerelser = ([], [{"noegle": N[4], "person_id": 2, "slags": "begravelse", "tekst": tekst,
+                             "svar": {"date_min": fra, "date_max": til, "date_qualifier": None, "date_certainty": None}}])
+    if kode:
+        stopper(sag, tmp_path, capsys, kode)
+    else:
+        assert koer(sag, tmp_path, capsys)[0] == 0 and arket(tmp_path)["fakta"][4]["dato"]["date_min"] == fra
+
+
 @pytest.mark.parametrize("i, tekst", [
     (3, "døbt 3. maj 1601 i Sct. Peders Kirke"), (3, "hjemmedøbt 3. maj 1601"), (4, "begravet 3. maj 1601"), (4, "bisat 1601"),
     (5, "Nævnes fredag 3. maj 1601"), (5, "Nævnes 1401 som foged i Julianehåb"), (5, "Nævnes 1401 med en dødvande"),
