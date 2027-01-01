@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-01 — Seks præsenslister er ført ind for Reventlow (#883)
+
+Oplysningerne fra Reventlows præsenslister i årbøgerne fra 1997-99 til 2012-14 ligger nu i databasen med bogen som kilde: 1.508 oplysninger, heraf 86, vi ikke havde. Resten bekræfter
+eller står ved siden af det, vi vidste. Gæster og medlemmer ser de samme personer som før; nulevende ses stadig kun af redaktionen, og bopæl er ikke med. Nye børn og ægtefæller kan
+endnu ikke oprettes fra en liste. Se [§138](database-historik.md).
+
 ## 2026-12-31 — Redaktøren kan finde den rette person, når to skal kobles (#552, review 40)
 
 Vinduet, hvor redaktøren vælger et barn, en partner eller »samme person«, søger nu som personlisten, så »bent 1701« og »Reventlov« også giver træffere. Hver træffer viser årbogens
