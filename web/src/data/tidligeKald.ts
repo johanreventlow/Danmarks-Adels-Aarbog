@@ -4,8 +4,8 @@
 // så appen ikke spørger en presset database en gang mere end ellers; kun ved et netudfald spørger den selv.
 //
 // Ligger i startfilen; ingen tunge imports her. Adresserne er låst til appens egne med en test (tidligeKald.test.ts).
-import { forhaandsHentForsideData } from './forside/klient';
-import { parseFolgesvendPath, SLAEGTER } from './nav';
+import { forhaandsHentForsideData } from './forside/forhaand';
+import { parseFolgesvendPath, SLAEGTER, type Slaegt } from './nav';
 import { gemtLogin } from './tidligKreds';
 
 const REST = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/`;
@@ -15,15 +15,18 @@ const GYLDIG_MS = 30_000; // et svar, siden ikke fik brug for ved start, er for�
 const adresse = (tabel: string, valg: Record<string, string>) => `${tabel}?${new URLSearchParams(valg)}`; // samme skrivemåde som klientens
 const alle = (tabel: string, select: string, orden: string) =>
   adresse(tabel, { select, order: orden.split(',').map((f) => `${f}.asc`).join(), offset: '0', limit: '1000' });
-const SLAEGT = [
-  'rpc/public_slaegt_personer', 'rpc/public_slaegt_familier', 'rpc/public_person_source_coordinates_samlet',
+const FAELLES = [ // faellesTabeller.ts
   alle('lineage', 'id,source_id,kode,navn,canonical_label,slaegt_id,slaegtsnavn,parent_lineage_id', 'id'),
   alle('lineage_scheme', 'id,slaegt_id,source_id,kind', 'id'),
   alle('lineage_scheme_entry', 'id,scheme_id,code,label', 'id'),
   alle('lineage_scheme_entry_lineage', 'entry_id,lineage_id,relation_kind', 'entry_id,lineage_id,relation_kind'),
   alle('source', 'id,slags,titel,udgave,aar,ekstern', 'id'),
+];
+const SLAEGT = [
+  'rpc/public_slaegt_personer', 'rpc/public_slaegt_familier', 'rpc/public_person_source_coordinates_samlet', ...FAELLES,
   alle('estate', 'id,navn,slags,sted_id,godssted_id', 'id'),
 ];
+const UDSNIT = 'rpc/public_slaegt_udsnit'; // udsnit.ts
 const SLAEGTSLISTEN = alle('slaegt', 'id,slug,navn,sorteringsnavn,status', 'id'); // slaegtRaekker.ts
 const PINS = alle('feed_pin', 'kort_noegle,handling,oprettet_naar', 'oprettet_naar,kort_noegle'); // forsidens blade venter på dem
 // Slægtssidens indledning, spurgt præcis som fetchAbout i public.ts, der stadig er læseren af teksten: dens største tekst og kun få kB, så den venter ikke på appens fil.
@@ -49,20 +52,36 @@ function send(kaldene: string[]): void {
   }
 }
 
+// Slægtens side og kort henter kun slægtens udsnit (#622 punkt 1b). Adressen har slægtens navn, databasen vil have dens id, og det står i slægtslisten,
+// som er sendt fra startfilens første linje. Står slægten der ikke, hentes intet.
+const harUdsnit = (mode: string) => mode === 'about' || mode === 'kort';
+let udsnittet: Promise<void> | null = null; // mens listen læses, kan appen nå at spørge; så venter den på, at udsnittet er sendt
+async function spoergUdsnit(sti: string, soeg: string): Promise<void> {
+  const svar = await paaVej.get(REST + SLAEGTSLISTEN)!.svar;
+  const liste = await svar!.clone().json() as Slaegt[]; // en kopi: appen læser selv svaret
+  const { mode, slaegt } = parseFolgesvendPath(sti, soeg, liste);
+  const id = liste.find((s) => s.slug === slaegt)?.id;
+  if (id && harUdsnit(mode)) send([`${UDSNIT}?p_slaegt_id=${id}`, 'rpc/public_besiddelse_slaegter', ...FAELLES, ...(mode === 'about' ? [PINS] : [])]);
+}
+
 /**
  * Fra startfilens første linje, samtidig med appens fil. På en adresse med en slægt, koden ikke kender, spørges der kun om slægtslisten:
- * først når den siger, at slægten findes, henter appen slægtens data.
+ * først når den siger, at slægten findes, hentes slægtens data.
  */
 export function spoergIndledning(sti: string, soeg: string): void {
   const mode = sidenPaa(sti, soeg);
   if (mode === 'about') send(INDLEDNING);
-  if (mode === 'slaegtVenter') send([SLAEGTSLISTEN]);
+  if (mode === 'slaegtVenter' || harUdsnit(mode)) send([SLAEGTSLISTEN]);
 }
 
 export function spoergTidligt(sti: string, soeg: string): void {
   const mode = sidenPaa(sti, soeg);
-  if (mode === 'redaktion' || mode === 'person' || mode === 'slaegtVenter' || mode === 'ukendtSlaegt' || mode === 'ukendtSide') return; // personsiden har sin egen (tidligKreds.ts)
-  send(mode === 'home' || mode === 'about' ? [...SLAEGT, SLAEGTSLISTEN, PINS] : [...SLAEGT, SLAEGTSLISTEN]);
+  if (mode === 'slaegtVenter' || harUdsnit(mode)) {
+    udsnittet = spoergUdsnit(sti, soeg).catch(() => {}); // appen spørger selv
+    return;
+  }
+  if (mode === 'redaktion' || mode === 'person' || mode === 'ukendtSlaegt' || mode === 'ukendtSide') return; // personsiden har sin egen (tidligKreds.ts)
+  send(mode === 'home' ? [...SLAEGT, SLAEGTSLISTEN, PINS] : [...SLAEGT, SLAEGTSLISTEN]);
 }
 
 let begyndt = false;
@@ -77,6 +96,7 @@ export function begyndSiden(): void {
 
 /** fetch til Supabase-klienten: giver startfilens svar på samme spørgsmål med samme login, højst én gang; ellers et almindeligt kald. */
 export const hentMedTidlige: typeof fetch = async (input, init) => {
+  if (udsnittet && typeof input === 'string' && input.includes(UDSNIT)) await udsnittet;
   const tidligt = typeof input === 'string' && (init?.method ?? 'GET') === 'GET' ? paaVej.get(input) : undefined;
   if (tidligt) {
     paaVej.delete(input as string);

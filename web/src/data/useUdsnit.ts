@@ -2,10 +2,13 @@
 // glemmes det. glem() kaldes ved hvert sessionsskift, før noget nyt hentes, så et udsnit aldrig når en anden læser.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LEVETID_MS } from './personDetaljeCache';
-import { hentUdsnit, type UdsnitModel } from './udsnit';
+import type { UdsnitNoegle } from './udsnit';
+import type { UdsnitModel } from './udsnitModel';
 import { LANGSOMT_MS } from './useKreds';
 
 const MAKS_UDSNIT = 4;
+// Koden hentes samtidig med startfilens svar. Kan den ikke hentes, er det en fejl med »Prøv igen« som for svaret.
+const hentUdsnit = async (n: UdsnitNoegle) => (await import('./udsnit')).hentUdsnit(n);
 
 // fuld: siden bruger hele registret. venter: det vides ikke endnu, hvad siden skal spørge om. fejl: databasen svarede ikke; »Prøv igen«.
 export type UdsnitTilstand = 'fuld' | 'venter' | 'henter' | 'udsnit' | 'findesIkke' | 'fejl';

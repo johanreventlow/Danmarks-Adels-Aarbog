@@ -15,8 +15,10 @@ const brug = (valg: Partial<Valg> = {}) => {
   const r = renderHook((v: Valg) => useUdsnit(v), { initialProps: start });
   return { nu: () => r.result.current, navn: () => (r.result.current.udsnit as unknown as { navn: string } | null)?.navn ?? null, skift: (v: Partial<Valg>) => r.rerender({ ...start, ...v }) };
 };
-const land = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
-const udskudt = () => { let ja!: (v: unknown) => void, nej!: (e: unknown) => void; const p = new Promise((a, b) => { ja = a; nej = b; }); return { p, loes: (v: unknown) => act(async () => { ja(v); }), afvis: () => act(async () => { nej(new Error('x')); }) }; };
+const rigtigTid = setTimeout; // koden hentes for sig, så et svar lander først efter et par omgange, også med falske ure
+const lidt = () => new Promise((r) => { rigtigTid(r, 5); });
+const land = () => act(lidt);
+const udskudt = () => { let ja!: (v: unknown) => void, nej!: (e: unknown) => void; const p = new Promise((a, b) => { ja = a; nej = b; }); return { p, loes: (v: unknown) => act(async () => { ja(v); await lidt(); }), afvis: () => act(async () => { nej(new Error('x')); await lidt(); }) }; };
 const kald = () => hent.mock.calls.map(([n]) => (n as { slaegtId: string }).slaegtId);
 beforeEach(() => { hent.mockReset().mockImplementation(async ({ slaegtId }: { slaegtId: string }) => svar(slaegtId)); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 
@@ -50,7 +52,9 @@ test('to hurtige skift: kun den sidste slægts svar vises', async () => {
   const a = udskudt(), b = udskudt();
   hent.mockReturnValueOnce(a.p).mockReturnValueOnce(b.p);
   const { nu, navn, skift } = brug();
+  await land(); // begge må ikke hentes i samme øjeblik: så svarer vitests attrap kun den ene
   skift({ slaegtId: '2' });
+  await land();
   await a.loes(svar('1'));
   expect([nu().tilstand, navn()]).toEqual(['henter', null]);
   await b.loes(svar('2'));
@@ -60,7 +64,9 @@ test('glem: svaret på vej kasseres, de gemte er væk, og der hentes igen', asyn
   const a = udskudt();
   hent.mockReturnValueOnce(a.p);
   const { nu, navn } = brug();
+  await land();
   act(() => nu().glem());
+  await land();
   await a.loes(svar('den forrige læsers'));
   expect(navn()).toBe('1');
   expect(hent).toHaveBeenCalledTimes(2);

@@ -15,7 +15,8 @@ vi.mock('../../supabase', () => ({ supabase: {
 } }));
 
 import { buildBrowse } from '../browse';
-import { hentUdsnit, slaegtsModel, type UdsnitModel } from '../udsnit';
+import { hentUdsnit, slaegtsModel } from '../udsnit';
+import type { UdsnitModel } from '../udsnitModel';
 
 const person = (id: number, navn: string) => ({
   id, visning_navn: navn, visning_fuldt_navn: navn, visning_foedt: '1700', visning_doed: '1760', visning_floruit: null, visning_titel: null, koen: null, privat: false, levende: false,

@@ -9,7 +9,8 @@ import { supabase } from '../supabase';
 import { bygModel, type ModelMedlemRaekke, type ModelPersonRaekke } from './bygModel';
 import { hentFaellesTabeller, hentGodserTilKort, hentSkrivemaader } from './faellesTabeller';
 import { kanGaaOver, medGenforsoeg, tolerant } from './genforsoeg';
-import type { AppModel, FamilieModel, Model } from './types';
+import type { Model } from './types';
+import { udsnittetsModel, type UdsnitModel } from './udsnitModel';
 
 type Id = number | string;
 export type UdsnitRaekker = EvidensSvar & Pick<FamilierSvar, 'foraeldre_ukendt'> & {
@@ -17,12 +18,6 @@ export type UdsnitRaekker = EvidensSvar & Pick<FamilierSvar, 'foraeldre_ukendt'>
   personer: ModelPersonRaekke[]; familiemedlemmer: ModelMedlemRaekke[]; koordinater: PublicCoordinateRow[]; slaegter_uden_linje?: UdenLinjeRaekke[];
 };
 
-/** Ikke `persons`, men `personerIUdsnit`: en funktion, der kræver hele registret, kan så ikke få et udsnit ved en fejl. */
-export type UdsnitModel = FamilieModel & {
-  personerIUdsnit: Model['persons'];
-  slaegtIder: readonly string[]; // databasens svar på, hvor personen hører til; kan rumme en for meget
-  ikkeHeltHentet: ReadonlySet<string>; // kanonisk id; alle personens poster står på kanten
-} & Pick<AppModel, 'loadGeo' | 'ufuldstaendig'>;
 export type UdsnitNoegle = { slaegtId: string } | { personId: string };
 /** brugFuld: databasen kan ikke svare i den form eller størrelse, og hele registret hentes i stedet. */
 export type UdsnitSvar = { udsnit: UdsnitModel } | { findesIkke: true } | { brugFuld: true };
@@ -77,13 +72,3 @@ export function bygUdsnit(svar: UdsnitRaekker, faelles: Awaited<ReturnType<typeo
 
 /** Modellen til slægtens sider: kun slægtens egne personer og linjer i listerne, som modelForSlaegt giver dem af hele registret. */
 export const slaegtsModel = (m: UdsnitModel, slaegtId: string): Model => modelForSlaegt(udsnittetsModel(m), slaegtId);
-
-const somModel = new WeakMap<UdsnitModel, Model>();
-/** Udsnittet som en Model med udsnittets personer. Kun til sider, der selv ved, at det er et udsnit. Samme objekt hver gang, så modelForSlaegt regner én gang. */
-export function udsnittetsModel(m: UdsnitModel): Model {
-  const gemt = somModel.get(m);
-  if (gemt) return gemt;
-  const ny: Model = { ...m, persons: m.personerIUdsnit };
-  somModel.set(m, ny);
-  return ny;
-}

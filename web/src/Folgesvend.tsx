@@ -25,7 +25,7 @@ import type { EjereTilstand } from './components/EstatesView';
 import { personMemberIds } from './data/personMembers';
 import { beholdViste, lavPersonDetaljeCache, naarSenere } from './data/personDetaljeCache';
 import { LANGSOMT_MS, hentMensRollenSlaasOp, useKreds } from './data/useKreds';
-import { udsnittetsModel } from './data/udsnit';
+import { udsnittetsModel } from './data/udsnitModel';
 import { useMig } from './data/useMig';
 import { useUdsnit } from './data/useUdsnit';
 import { hentSammeSomNaboer } from './data/sammeSomKanter';
