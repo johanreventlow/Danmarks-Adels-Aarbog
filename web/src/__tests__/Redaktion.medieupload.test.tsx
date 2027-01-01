@@ -144,6 +144,16 @@ describe('Redaktion — »+ Upload billede« under Billeder', () => {
     expect(screen.queryByPlaceholderText('Titel')).toBeNull();
   });
 
+  test('går redaktøren et andet sted hen, mens billedet gemmes, vinder redaktørens valg', async () => {
+    let svar!: (v: unknown) => void;
+    mocks.submitChange.mockReturnValue(new Promise((r) => { svar = r; }));
+    await vaelgFilOgGem(false, '+ Upload billede');
+    fireEvent.click(screen.getByRole('link', { name: /Personer/ }));
+    expect(window.location.pathname).toBe('/redaktion/media');
+    svar({ dryRun: false, call: { fn: 'red_upload_media', args: {} }, direkte: true, result: 5 });
+    await waitFor(() => expect(window.location.pathname).toBe('/redaktion/person'));
+  });
+
   test('øvetilstand: filen og titlen bliver stående', async () => {
     mocks.submitChange.mockResolvedValue({ dryRun: true, call: { fn: 'red_upload_media', args: {} }, direkte: true });
     expect((await vaelgFilOgGem(true, '+ Upload billede')).value).toBe('Opdigtet titel');
