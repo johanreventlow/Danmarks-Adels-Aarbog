@@ -724,3 +724,153 @@ test_that("de korte parametre sættes ind i ét gennemløb og bliver citeret", {
   elleve <- as.list(letters[1:11]); expect_identical(reimport_indsat(paste0("$", 1:11, collapse = ","), elleve, citer), paste0("'", letters[1:11], "'", collapse = ","))
   expect_error(reimport_indsat("SELECT $1", list("a", "b"), citer))
 })
+
+# --- nye personer (planens opgave 11) --------------------------------------------------------------------------------
+
+tt_nye_elementer <- c("tillaeg:godkendelse:proeve", "tillaeg:ny_person:p4", "tillaeg:ny_person:p5", "tillaeg:accept:a1", "tillaeg:ny_familie:p4")
+tt_nye_manifester <- function() list(tt_manifest("tillaeg", tt_nye_elementer), tt_manifest("tillaeg", c("tillaeg:nyt_barn:p5", "tillaeg:faktum:a1")),
+  tt_manifest("import_activate", "import-activate:proeve"))
+tt_nulslags <- function(...) { v <- list(...); t <- tt_nul()$anon; for (s in names(v)) t$andre[[s]] <- v[[s]]; t }
+# Arkets kort: en kendt familie (-11) får et nyt barn, og p4 får en ny familie.
+tt_virkning_grundlag <- function() list(beregnet = tt_nul()$anon, familier = list(list(familie = list(family_id = -11L), beregnet = tt_nul()$anon),
+  list(familie = list(persona_key = "p4"), beregnet = tt_nul()$anon)))
+tt_nye_pakke <- function(..., aendr = identity, mode = "apply") tt_pakke(manifester = tt_nye_manifester(), mode = mode, ...,
+  aendr = function(p) { p$nye_virkning <- tt_virkning_grundlag(); aendr(p) })
+tt_kvitteringer <- function(uden = character()) function(args, nr) {
+  e <- vapply(args[[2L]], `[[`, "", "element_id")
+  k <- vapply(e, function(x) as.character(jsonlite::toJSON(c(list(status = "skrevet"),
+    if (startsWith(x, "tillaeg:ny_person:") && !x %in% uden) list(person_id = if (endsWith(x, "p4")) 901L else 902L),
+    if (startsWith(x, "tillaeg:ny_familie:") && !x %in% uden) list(family_id = 801L)), auto_unbox = TRUE)), "")
+  data.frame(nr = seq_along(e), element = e, kvittering = unname(k))
+}
+# Basen for en kørsel med nye: `synlig` er det antal rækker om de nye, læseren finder; `foer` og `efter` er tællingens svar (efter pr. læser).
+tt_nye_base <- function(synlig = function(rolle) 0L, foer = list(), efter = list(), kvitteringer = tt_kvitteringer(), set = 2L, ...) {
+  taelling <- 0L
+  tt_base(svar = list(tillaeg_grundlag = function(args, nr) if (grepl("'set'", args[[1L]], fixed = TRUE)) sub("^\\{", sprintf('{"set":%d,', set), args[[2L]]) else "{}",
+    tillaeg_samlet = kvitteringer, tillaeg_tael = function(args, nr) {
+    rolle <- args[[3L]]
+    if (grepl("'led',", args[[1L]], fixed = TRUE)) return(as.character(jsonlite::toJSON(list(rolle = rolle, synlige = synlig(rolle)), auto_unbox = TRUE)))
+    taelling <<- taelling + 1L
+    d <- if (taelling > 2L) efter else foer
+    as.character(jsonlite::toJSON(c(list(rolle = rolle), tt_nul()$anon, list(synlige = list(-5, -6)), if (length(d)) list(familie = d)), auto_unbox = TRUE))
+  }), ...)
+}
+
+test_that("trinnene er serverens, i serverens rækkefølge", {
+  sql <- paste(readLines(file.path(tt_mappe, "../../../../schema.sql"), encoding = "UTF-8"), collapse = "\n")
+  blok <- utils::tail(strsplit(sql, "CREATE OR REPLACE FUNCTION private.tillaeg_trin()", fixed = TRUE)[[1L]], 1L)
+  blok <- sub("\\$tillaeg_trin\\$;.*", "", blok)
+  fundet <- regmatches(blok, gregexpr("\\('[a-z_]+',[0-9]+,", blok))[[1L]]
+  expect_identical(tillaeg_trin, sub("^\\('([a-z_]+)'.*", "\\1", fundet))
+})
+
+test_that("trin uden payload sendes som et tomt objekt, ikke en tom liste", {
+  o <- list(element_id = "tillaeg:ny_person:p4", dependency_class = "tillaeg", element_key = "tillaeg:0")
+  expect_identical(as.character(jsonlite::toJSON(reimport_operation_payload(o), auto_unbox = TRUE)), "{}")
+})
+
+test_that("de nyes egen vækst er 0 for gæst og medlem, prøvet med kvitteringernes id'er før gemningen", {
+  base <- tt_nye_base()
+  svar <- tt_koer(base, tt_nye_pakke())
+  expect_identical(tt_kode(svar), "publiceret")
+  proev <- Filter(function(l) l$kald == "tillaeg_tael" && grepl("'led',", l$args[[1L]], fixed = TRUE), base$log())
+  expect_identical(vapply(proev, function(l) l$args[[3L]], ""), c("anon", "authenticated"))
+  grundlag <- Filter(function(l) l$kald == "tillaeg_grundlag", base$log())[[2L]]$args[[2L]]
+  expect_identical(jsonlite::fromJSON(as.character(grundlag))[c("personer", "familier")], list(personer = c(901L, 902L), familier = 801L))
+  kald <- base$kald()
+  expect_lt(max(which(kald == "tillaeg_tael")), match("commit", kald))
+  # En synlig række ruller tilbage, også når pakken venter netop den vækst.
+  for (laeser in c("anon", "authenticated")) {
+    base <- tt_nye_base(synlig = function(rolle) as.integer(rolle == laeser))
+    svar <- tt_koer(base, tt_nye_pakke(aendr = function(p) { p$forventet_vaekst$anon$andre$personer <- 1L; p$forventet_vaekst$medlem$andre$personer <- 1L; p }))
+    expect_identical(tt_kode(svar), "TILLAEG_NY_SYNLIG"); expect_false("commit" %in% base$kald()); expect_false("tillaeg_afslut" %in% base$kald())
+  }
+  # Ser programmets egen rolle ikke de nye, er prøven intet værd.
+  base <- tt_nye_base(set = 1L)
+  expect_identical(tt_kode(tt_koer(base, tt_nye_pakke())), "TILLAEG_NY_IKKE_OPRETTET"); expect_false("commit" %in% base$kald())
+  # Uden et id for hver ny kan intet prøves.
+  base <- tt_nye_base(kvitteringer = tt_kvitteringer("tillaeg:ny_person:p5"))
+  expect_identical(tt_kode(tt_koer(base, tt_nye_pakke())), "TILLAEG_NY_IKKE_OPRETTET"); expect_false("commit" %in% base$kald())
+  # Uden nye køres prøven ikke, og der tælles som før.
+  base <- tt_base(); tt_koer(base)
+  expect_false(any(vapply(Filter(function(l) l$kald == "tillaeg_tael", base$log()), function(l) grepl("'led',", l$args[[1L]], fixed = TRUE), TRUE)))
+  expect_identical(sum(base$kald() == "tillaeg_grundlag"), 2L)
+  # Med nye tælles der efter med grundlaget fra før; det andet kald er de nyes eget.
+  base <- tt_nye_base(); tt_koer(base, tt_nye_pakke())
+  expect_identical(sum(base$kald() == "tillaeg_grundlag"), 2L)
+})
+
+tt_fam <- function(familie, ...) { v <- list(...); stats::setNames(list(list(nulevende = stats::setNames(list(), character()), andre = v)), familie) }
+
+test_that("virkningen måles familie for familie, altid med ROLLBACK", {
+  # Den kendte familie mister en citation, den nye får sin familierække og den kendtes række.
+  foer <- tt_fam("-11", citationer = 2L)
+  efter <- c(tt_fam("-11", citationer = 1L), tt_fam("801", familier = 1L, medlemsraekker = 1L))
+  tael <- 0L
+  base <- tt_nye_base(foer = foer, efter = efter)
+  svar <- tt_koer(base, tt_nye_pakke(mode = "maal"), "maal")
+  # Totalerne er nul i attrappen, så familiernes tal går ikke op med dem: det stopper.
+  expect_identical(tt_kode(svar), "TILLAEG_VIRKNING_UFORKLARET"); expect_false("commit" %in% base$kald()); expect_true("rollback" %in% base$kald())
+  total_efter <- function(rolle) tt_nulslags(citationer = -1L, familier = 1L, medlemsraekker = 1L)
+  nr <- 0L
+  base <- tt_base(svar = list(tillaeg_grundlag = function(args, n) if (grepl("'set'", args[[1L]], fixed = TRUE)) '{"set":2}' else "{}",
+    tillaeg_samlet = tt_kvitteringer(), tillaeg_tael = function(args, n) {
+    rolle <- args[[3L]]
+    if (grepl("'led',", args[[1L]], fixed = TRUE)) return(as.character(jsonlite::toJSON(list(rolle = rolle, synlige = 0L), auto_unbox = TRUE)))
+    nr <<- nr + 1L
+    as.character(jsonlite::toJSON(c(list(rolle = rolle), if (nr > 2L) total_efter(rolle) else tt_nul()$anon, list(synlige = list(-5, -6), familie = if (nr > 2L) efter else foer)), auto_unbox = TRUE))
+  }))
+  svar <- tt_koer(base, tt_nye_pakke(mode = "maal"), "maal")
+  expect_identical(tt_kode(svar), "målt"); expect_false("commit" %in% base$kald()); expect_identical(utils::tail(base$kald(), 1L), "rollback")
+  expect_identical(svar$virkning, list(
+    list(familie = list(family_id = -11L), anon = list(nulevende = stats::setNames(list(), character()), andre = list(citationer = -1L)),
+         medlem = list(nulevende = stats::setNames(list(), character()), andre = list(citationer = -1L))),
+    list(familie = list(persona_key = "p4"), anon = list(nulevende = stats::setNames(list(), character()), andre = list(familier = 1L, medlemsraekker = 1L)),
+         medlem = list(nulevende = stats::setNames(list(), character()), andre = list(familier = 1L, medlemsraekker = 1L)))))
+  p <- tt_program(function() svar)
+  expect_match(p$ud, "\"persona_key\": \"p4\""); expect_match(p$ud, "\"citationer\": -1")
+})
+
+test_that("maal: en kendt familie kan kun lukke, og kun det, kortene forklarer, må måles", {
+  regel <- function(...) tryCatch({ tillaeg_kraev_virkning(...); "ok" }, error = function(e) conditionMessage(e))
+  rk <- function(familie, ...) list(list(familie = familie, anon = list(nulevende = list(), andre = list(...)), medlem = list(nulevende = list(), andre = list(...))))
+  kendte <- list(list(family_id = -11L), list(persona_key = "p4"))
+  expect_identical(regel(rk(list(family_id = -11L), citationer = -1L), kendte, 1L), "ok")
+  expect_identical(regel(rk(list(family_id = -11L), citationer = 1L), kendte, 1L), "TILLAEG_VIRKNING_UFORKLARET")
+  expect_identical(regel(rk(list(persona_key = "p4"), familier = 1L, kreds = 1L, slaegt_familier = 1L), kendte, 1L), "ok")
+  for (forkert in list(list(familier = 2L), list(personer = 1L), list(fakta = 1L), list(medlemsraekker = 2L), list(familier = -1L)))
+    expect_identical(regel(list(list(familie = list(persona_key = "p4"), anon = list(nulevende = list(), andre = forkert), medlem = list(nulevende = list(), andre = list()))), kendte, 1L),
+                     "TILLAEG_VIRKNING_UFORKLARET")
+  # Fortrydelsen spejlvender: den kendte åbner, og en fjernet ny familie forsvinder.
+  expect_identical(regel(rk(list(family_id = -11L), citationer = 1L), kendte, -1L), "ok")
+  # En fjernet ny familie nævnes på sit id og står blandt de andre, ligesom da den kom.
+  fjernet <- function(nul, andre) list(list(familie = list(family_id = 801L), anon = list(nulevende = nul, andre = andre), medlem = list(nulevende = nul, andre = andre)))
+  expect_identical(regel(fjernet(list(), list(familier = -1L, medlemsraekker = -1L)), kendte, -1L), "ok")
+  expect_identical(regel(fjernet(list(familier = -1L, personer = -1L), list()), kendte, -1L), "TILLAEG_VIRKNING_UFORKLARET")
+  expect_identical(regel(rk(list(family_id = 801L), familier = 1L), kendte, -1L), "TILLAEG_VIRKNING_UFORKLARET")
+})
+
+test_that("--maal-virkning kræver --lokal-kopi, før pakken læses", {
+  ud <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), c("--no-environ", shQuote(file.path(tt_mappe, "apply_reimport.R")),
+    shQuote(c("--tillaeg", "/findes/ikke.json", "--pakke-sha256", tt_ark, "--maal-virkning", "--forventet-maal", "/findes/ikke"))), stdout = TRUE, stderr = TRUE, env = "PGHOST=/findes/ikke"))
+  expect_identical(attr(ud, "status"), 1L)
+  expect_match(paste(ud, collapse = "\n"), "^STOP TILLAEG_VIRKNING_KRAEVER_KOPI: ")
+})
+
+test_that("elementet for et nyt trin vises kun, når pakken har det", {
+  d <- tillaeg_ren_detalje("TILLAEG_NY_UFAERDIG", "element=tillaeg:ny_person:p4", c("tillaeg:ny_person:p4"))
+  expect_identical(d$tekst, "element=tillaeg:ny_person:p4")
+  expect_identical(tillaeg_ren_detalje("TILLAEG_NY_UFAERDIG", "element=tillaeg:ny_person:ottilia", c("tillaeg:ny_person:p4"))$tekst, "")
+  expect_identical(tillaeg_ren_detalje("TILLAEG_NY_BAAND_UMULIGT", "element=tillaeg:nyt_barn:p5", "tillaeg:nyt_barn:p5")$tekst, "element=tillaeg:nyt_barn:p5")
+})
+
+test_that("fortrydelsens afvigelser vises som art, tabel og nøgle og intet andet", {
+  detalje <- as.character(jsonlite::toJSON(list(list(art = "INDHOLD_AENDRET", tabel = "family_member", pk = list(family_id = 801L, person_id = 901L, rolle = "barn")),
+    list(art = "INDGAAENDE_FK", fra_tabel = "public.bookmark", fra_pk = list(user_id = "11000000-0000-0000-0000-00000000ca02", person_id = 901L)),
+    list(art = "VINDUE_LUKKET", grund = tt_navn), list(art = tt_navn, tabel = tt_navn, pk = list(navn = tt_navn))), auto_unbox = TRUE))
+  d <- tillaeg_ren_detalje("IMPORT_FORTRYD_AFVIGELSE", detalje)
+  expect_no_match(d$tekst, "Ottilia")
+  expect_match(d$tekst, "INDHOLD_AENDRET family_member family_id=801 person_id=901 rolle=barn", fixed = TRUE)
+  expect_match(d$tekst, "INDGAAENDE_FK public.bookmark user_id=11000000-0000-0000-0000-00000000ca02 person_id=901", fixed = TRUE)
+  expect_true(d$rest)
+})

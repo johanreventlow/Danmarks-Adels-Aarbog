@@ -11,7 +11,7 @@ import { rpcSvar } from '../test/rpcSvar';
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(), currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchLineages: vi.fn(), fetchVaabenEjere: vi.fn(), fetchMediaBibliotek: vi.fn(),
-  fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentKortredaktoerListe: vi.fn(), fetchHaendelserForPerson: vi.fn(),
+  fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: vi.fn(), fetchHaendelserForPerson: vi.fn(),
   fetchNarrativer: vi.fn(), fetchRedObjectMedia: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(), fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), fetchSammeSomLinks: vi.fn(),
   fetchStoriesForPerson: vi.fn(), fetchExistingMediaBySha: vi.fn(), fetchMediaLinked: vi.fn(), performUpload: vi.fn(),
   authCb: null as null | ((event: string, userId: string | null) => void), loggetUd: [] as string[],

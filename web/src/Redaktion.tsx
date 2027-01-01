@@ -20,7 +20,7 @@ import {
   type FeltEvidens, type Oplysning, type EntityRecord, type PersonFamilie, type PersonRelation, type SammeSomLink,
   type HaendelsePost, type StoryPost, type TidslinjePost, type PersonNarrativ, type SourceRow, type LineageRow, type PersonMedia, type ForaeldreUkendtMarkering, SLAEGT_SUBJEKT_ID,
   fetchVaabenEjere, fetchHoererUnder, sorterHoererUnder, type HoererUnder,
-  fetchForaeldreSlot, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type BarnFamilie,
+  fetchForaeldreSlot, fetchBarnFamilie, type ForaeldreSlot, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
 import { initialOf, FAMILIE_ARTER, STANDARDSLAEGT, filterlinjerUnderSlaegt, linjerTilTekst, linjevalg, medSynligeSlaegter, slaegtsroedder, slaegtIdAfNoegle, type LaeserSlaegt, GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
@@ -70,7 +70,7 @@ import { PersonPurgeUdbakke } from './components/PersonPurgeUdbakke';
 import { withUrl, fetchMediaFakta, type MediaFakta } from './data/media';
 import { supabase } from './supabase';
 import { buildBrowse } from './data/browse';
-import { HENTES_SOM_LISTE, familieRaekker, filtrer, hentRaekker, personRaekker, postRaekker, bogPladser } from './data/redaktionLister';
+import { HENTES_SOM_LISTE, familieRaekker, filtrer, hentRaekker, personRaekker, postRaekker, bogPladser, soegRaekker } from './data/redaktionLister';
 import { kanoniskeLinjerPrPerson } from './data/lineage';
 import { initials } from './data/format';
 import { NarrativRenderer } from './components/NarrativRenderer';
@@ -93,10 +93,13 @@ import { laesAdresse, parseRedaktionPath, redaktionPath, skrivAdresse } from './
 import { ForaeldreListe } from './redaktion/ForaeldreListe';
 import { useForaeldreMangler } from './redaktion/useForaeldreMangler';
 import { husketListe, huskListe } from './redaktion/listeRaekkefoelge';
+import { Ramme } from './redaktion/Ramme';
+import { Overblik } from './redaktion/Overblik';
+import { Soegning } from './redaktion/Soegning';
 import { PostListe } from './redaktion/PostListe';
 import { PostNavigation } from './redaktion/PostNavigation';
 import { useKolonner } from './redaktion/useKolonner';
-import { FORAELDRE_MAERKE, SLAGS, slagsFor, type ListeRaekke, type Slags } from './redaktion/slags';
+import { FORAELDRE_MAERKE, slagsFor, type ListeRaekke } from './redaktion/slags';
 import { useListeAdresse } from './redaktion/useListeAdresse';
 import { TilfoejEmbede } from './redaktion/svar/EmbedeForm';
 import { aendrerSamletModel, fortrydelseAendrerSamletModel, useSamletModel } from './redaktion/useSamletModel';
@@ -197,11 +200,6 @@ const HAR_OBJEKT_MATERIALE = new Set(['estate', 'arms']);
 // --- Tokens (fra designet) ---
 
 // #552 (projektejeren 1/12): »Embeder & hverv« er fjernet — embeder rettes på personen.
-// Menuen grupperes efter redaktørens opgave (#552): Indhold (det man retter), Arbejdskøer (tvivl
-// maskinen har rejst) og Styring (synlighed og fortryd). Rækkefølgen er den i SLAGS.
-const MENU_GRUPPER = ['Indhold', 'Arbejdskøer', 'Styring'] as const;
-const menuGruppe = (s: Slags): (typeof MENU_GRUPPER)[number] =>
-  (s.plads === 'overblik' ? 'Arbejdskøer' : s.key === 'feed' || s.key === 'slettede-personer' ? 'Styring' : 'Indhold');
 const MANGE_FELT = new Set(['dekoration']);
 // UI-entitetsnøgle → DB subjekt_type + primær-felt (til forslag via red_suggest). Eksplicit
 // map, så UI-nøgler ('org','arms') ikke lækker rå til basen, der bruger fulde navne.
@@ -754,15 +752,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const tekstlinjer = slaegterKlar || !sidsteTekstlinjer.current.length ? nyeTekstlinjer : sidsteTekstlinjer.current;
   const rolleRef = useRef(role);
   rolleRef.current = role;
-  // Arbejdskø-tal i menuen (#552). Genhentes efter hver ændring, så tallet falder, når redaktøren
-  // har afgjort en konflikt. En fejl viser intet tal (aldrig »0«, som ville ligne en tom kø).
-  const [konfliktAntal, setKonfliktAntal] = useState<number | null>(null);
-  useEffect(() => {
-    if (role !== 'redaktion') { setKonfliktAntal(null); return; }
-    let alive = true;
-    fetchForaeldreKonfliktAntal().then((n) => { if (alive) setKonfliktAntal(n); }).catch(() => { if (alive) setKonfliktAntal(null); });
-    return () => { alive = false; };
-  }, [role, skriveRevision, aendringsRevision]);
   // #554 trin 1: hører_under-koblinger for det valgte majorat (gårdene) eller den valgte gård (majoraterne).
   // undefined = henter, 'fejl' = kunne ikke hentes (vises som fejl, ikke som »ingen«).
   const [hoererUnder, setHoererUnder] = useState<HoererUnder[] | 'fejl' | undefined>(undefined);
@@ -776,7 +765,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [familieHentning, setFamilieHentning] = useState<'henter' | 'ok' | 'fejl'>('henter');
   const genhentFamilier = useCallback(() => { setFamilieHentning('henter'); setFamilieRevision((v) => v + 1); }, []);
   useEffect(() => {
-    if (entity !== 'family' || role !== 'redaktion') return;
+    if ((entity !== 'family' && entity !== 'soeg') || role !== 'redaktion') return;
     let alive = true;
     setFamilieHentning('henter');
     Promise.all([fetchFamilieArk(), fetchSammeSomPar()])
@@ -1053,10 +1042,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // window.addEventListener('popstate', …) med den delte hook router.ts allerede eksponerer).
   useEffect(() => {
     const p = parseRedaktionPath(path);
+    // Andre end redaktører ser ikke Overblik og lander på Personer.
+    if (p.entity === 'overblik' && session.role !== 'redaktion') { navigate(redaktionPath('person', null), { replace: true, forbiVagt: true }); return; }
     setEntity(p.entity);
     setRecordId(p.recordId);
     setVisning(p.visning);
-  }, [path]);
+  }, [path, session.role]);
   // Skift af emne nulstiller alle formularer (de ville ellers stå som ugemte uden at kunne ses, eller følge med til det næste
   // emne). En genindlæsning af samme emne rører dem ikke (hentPerson).
   useEffect(() => {
@@ -1111,6 +1102,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, [mediaPick]);
   useEffect(() => {
     if (entity === 'media') { refreshMediaBibliotek(); return; }
+    if (entity === 'soeg') { ['estate', 'org', 'source'].forEach(hentListe); return; }
     hentListe(entity);
   }, [entity, refreshMediaBibliotek, hentListe]);
   // #555: godsredigeringens vælgere (gård, majorat, sammenlægning) bruger hele godslisten — også på en majoratside.
@@ -1550,13 +1542,19 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     fetchedRef.current.delete('majorat');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skriveRevision, aendringsRevision]);
+  // Personer og familier vises både i deres liste og i søgningen; personerne også i vælgeren (barn, partner, samme person).
+  const personliste = useMemo(() => (entity === 'person' || entity === 'soeg' || picker
+    ? personRaekker(persons, bogPladser(sources, model?.bogNrBy, linjenavne), mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]) : []),
+  [entity, picker, persons, sources, model, linjenavne, mangler]);
+  const familieliste = useMemo(() => {
+    if (!Array.isArray(familieArk) || (entity !== 'family' && entity !== 'soeg')) return [];
+    const navne = new Map(persons.map((p) => [p.id, p.navn]));
+    return familieRaekker(familieArk, (id) => navne.get(id) ?? `#${id}`, sources);
+  }, [entity, familieArk, persons, sources]);
   // Den åbne liste: alle rækker og de viste. Personer søges og filtreres som de andre; buildBrowse står for linje, rækkefølge og bogstaver.
   const raekker = useMemo((): ListeRaekke[] => {
-    if (entity === 'person') return personRaekker(persons, kunListe ? bogPladser(sources, model?.bogNrBy, linjenavne) : undefined, mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]);
-    if (entity === 'family') {
-      const navne = new Map(persons.map((p) => [p.id, p.navn]));
-      return Array.isArray(familieArk) ? familieRaekker(familieArk, (id) => navne.get(id) ?? `#${id}`, sources) : [];
-    }
+    if (entity === 'person') return personliste;
+    if (entity === 'family') return familieliste;
     const udgaveAf = (id: string) => sources.find((s) => s.id === lineages.find((l) => String(l.id) === id)?.source_id)?.udgave ?? '';
     // Slægts/linje-tekster (Slice C3): »Generelt« (fast sentinel) og én række pr. linje, samlet pr. slægt.
     if (entity === 'slaegt') {
@@ -1564,7 +1562,21 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       return [linje('generelt', GENERELT, 'hele slægten'), ...tekstlinjer.map((l) => linje(l.id, l.label, l.sub, l.slaegt?.navn, udgaveAf(l.id)))];
     }
     return postRaekker(entity, records).map((r) => ({ ...r, sted: [r.sted, kolonner.get(r.id)].filter(Boolean).join(' · ') }));
-  }, [entity, persons, familieArk, sources, tekstlinjer, records, kolonner, kunListe, model, linjenavne, lineages, mangler]);
+  }, [entity, personliste, familieliste, sources, tekstlinjer, records, kolonner, lineages]);
+  const listeTilstand = (e: string): 'henter' | 'fejl' | 'klar' => (e === 'person' ? (persons.length ? 'klar' : personTilstand)
+    : e === 'family' ? (familieArk === undefined ? 'henter' : familieArk === 'fejl' ? 'fejl' : 'klar')
+      : e === 'slaegt' ? linjeTilstand
+        : recCache[e] ? 'klar' : listeFejl.includes(e) || godsHentefejl.some((g) => g === e) ? 'fejl' : 'henter');
+  const hentListenIgen = (e: string) => (e === 'person' ? void hentPersonlisten() : e === 'family' ? genhentFamilier() : e === 'slaegt' ? hentLinjer() : hentListe(e));
+  // Familier og steder har kun redaktører adgang til.
+  const soegeKilder = useMemo(() => {
+    if (entity !== 'soeg') return {};
+    const kilde = (e: string, r: () => ListeRaekke[]) => { const t = listeTilstand(e); return t === 'klar' ? r() : t; };
+    return { person: kilde('person', () => personliste), ...(role === 'redaktion' ? { family: kilde('family', () => familieliste) } : {}),
+      ...Object.fromEntries(['estate', 'org', 'source'].map((e) => [e, kilde(e, () => postRaekker(e, recCache[e] ?? []))])) };
+    // listeTilstand læser kun det, der står her.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entity, role, personliste, familieliste, recCache, listeFejl, godsHentefejl, familieArk, persons, personTilstand]);
   const fundne = useMemo(() => filtrer(raekker, entity, adresse), [raekker, entity, adresse]);
   // En linje, der ikke findes (længere), afgrænser ikke.
   const activeLinje = linjeList.some((l) => l.linje === adresse.linje) ? adresse.linje : null;
@@ -2336,26 +2348,22 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // ============ RENDER ============
   return (
-    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: T.surfaceGround, fontFamily: T.sans, color: T.ink, overflow: 'hidden' }}>
-      <PanelGraense navn="Topbjælken" tegn={renderTopBar} />
+    <Ramme adresse={adresse} rolle={session.role} bruger={session.email ?? ''} dryRun={dryRun} dryRunLaast={mediaBusy} onDryRun={setDryRun} onLogout={doLogout}>
       <PanelGraense navn="Beskeden om forældede linjer" noegle={foraeldede} tegn={() => foraeldede.length > 0 && (
         <div role="alert" style={{ ...foraeldetBjaelke, position: 'static', flex: 'none' }}>
           <span style={{ flex: 1 }}>Ændringen er gemt, men personens linje kunne ikke hentes igen for {foraeldede.map((id) => `»${persons.find((p) => p.id === id)?.navn ?? `person ${id}`}«`).join(', ')}. Navn, årstal, »Levende« og »Privat« kan være forældet.</span>
           <button type="button" onClick={() => foraeldede.forEach(hentPersonLinje)}>Hent linjen igen</button>
         </div>
       )} />
-      {dryRun && (
-        <div role="region" aria-label="Øvetilstand" style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, padding: '7px 26px', background: '#f6e6bd', borderBottom: '1px solid #e0c98a', fontSize: 13.5, color: T.ink }}>
-          <span>Øvetilstand: intet bliver gemt</span>
-          <button type="button" disabled={mediaBusy} onClick={() => setDryRun(false)} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, background: 'transparent', border: `1px solid ${T.bordeaux}`, borderRadius: 7, padding: '3px 10px', cursor: 'pointer' }}>Slå fra</button>
-        </div>
-      )}
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
-        <PanelGraense navn="Menuen" tegn={renderSidebar} />
-        {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' ? (
+        {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' || entity === 'soeg' || entity === 'overblik' ? (
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
             <PanelGraense navn="Siden" noegle={entity}>
-            {entity === 'feed'
+            {entity === 'overblik'
+              ? session.role === 'redaktion' && <Overblik revision={skriveRevision + aendringsRevision} fortryd={fortryd} />
+              : entity === 'soeg'
+              ? <Soegning kilder={soegeKilder} medSteder={role === 'redaktion'} q={query} onSoeg={saetSoeg} onProevIgen={hentListenIgen} revision={skriveRevision + aendringsRevision} />
+              : entity === 'feed'
               ? <FeedStyring role={role} model={model} run={run} spoerg={spoerg} revision={aendringsRevision} />
               : entity === 'sammenlign'
               ? <SammenlignUdgaver role={role} dryRun={dryRun} send={submitChange} onBegynd={begyndSkrivning} onSvar={visSvar}
@@ -2363,7 +2371,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               : entity === 'foraeldre-konflikter'
               ? <ForaeldreListe revision={skriveRevision + aendringsRevision} filter={adresse.filter === 'alle' ? 'alle' : 'mangler'} onFilter={(f) => skift({ filter: f })} onOpen={(id) => openRecord('person', id)} />
               : entity === 'slettede-personer'
-              ? <SlettedePersoner role={role} dryRun={dryRun} revision={purgeRevision + aendringsRevision}
+              ? <><SlettedePersoner role={role} dryRun={dryRun} revision={purgeRevision + aendringsRevision}
                   sletHelt={(r) => setSletPerson({ id: r.personId, navn: `person ${r.personId}`, direkteHelt: true })} fortryd={(r, opts) => medStederLaast(async () => {
                   const res = await run({ art: 'fortryd', subjektType: 'person', subjektId: r.personId,
                     payload: { changeSetId: r.changeSetId, force: opts?.force ?? false } }, 'Fortryd sletning', { refresh: false, kastFejl: true });
@@ -2376,6 +2384,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   }
                   return { dryRun: kunDryRun };
                 })} />
+                {role === 'redaktion' && <div style={{ padding: '0 26px 26px', maxWidth: 720 }}><PersonPurgeUdbakke dryRun={dryRun} role={role} revision={purgeRevision} onBegynd={begyndSkrivning}
+                  submitChange={submitChange} erAktuel={() => erAktuelRef.current()} /></div>}</>
               : entity === 'steder'
               ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortryd} aendringsRevision={aendringsRevision + uklareFortrydelser} spaerre={stedSpaerre} laast={fortrydelserUdefra > 0} onBegynd={begyndSkrivning} onSvar={visSvar}
                   onske={stedOnske} onOnskeBrugt={() => setStedOnske(null)} startSoeg={adresse.q} />
@@ -2466,71 +2476,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       {bekraeftDialog}
       {fortrydDialog}
       <UgemtDialog />
-    </div>
+    </Ramme>
   );
-
-  // ---- Top bar ----
-  function renderTopBar() {
-    return (
-      <div style={{ flex: 'none', height: 66, display: 'flex', alignItems: 'center', gap: 22, padding: '0 26px', background: T.surfaceRaised, borderBottom: `1px solid ${T.line}`, zIndex: 30 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 13, flex: 'none' }}>
-          <img src="/daf-logo.png" alt="Dansk Adels Forening" style={{ width: 40, height: 40, objectFit: 'contain' }} />
-          <div>
-            <div style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600, lineHeight: 1, color: T.ink }}>Danmarks Adels Aarbog</div>
-            <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.16em', textTransform: 'uppercase', color: T.inkMuted, marginTop: 2 }}>Redaktion · Dansk Adels Forening</div>
-          </div>
-        </div>
-        <div style={{ flex: 1 }} />
-        <div onClick={() => setShowAnno((v) => !v)} style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', border: `1px solid ${T.lineStrong}`, borderRadius: 8, padding: '5px 11px' }}>
-          <span style={{ width: 9, height: 9, borderRadius: '50%', background: showAnno ? '#1f8a5b' : T.inkMuted }} />
-          <span style={{ fontSize: 12.5, color: T.inkMuted }}>Forklaringer</span>
-        </div>
-        {/* Navnet er det samme i begge tilstande; tilstanden står i aria-pressed. Til: båndets gule og fyldt prik; fra: tom ring. */}
-        <button type="button" aria-pressed={dryRun} disabled={mediaBusy} title={mediaBusy ? 'Vent, til billedet er lagt op' : undefined} onClick={() => setDryRun((v) => !v)} style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', font: 'inherit', background: dryRun ? '#f6e6bd' : 'transparent', border: `1px solid ${dryRun ? '#e0c98a' : T.lineStrong}`, borderRadius: 8, padding: '5px 11px' }}>
-          <span aria-hidden style={{ width: 9, height: 9, boxSizing: 'border-box', borderRadius: '50%', background: dryRun ? T.ink : 'transparent', border: `1.5px solid ${dryRun ? T.ink : T.inkMuted}` }} />
-          <span style={{ fontSize: 12.5, fontWeight: dryRun ? 600 : 400, color: dryRun ? T.ink : T.inkMuted }}>Øvetilstand</span>
-        </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: T.bordeauxTint, border: `1px solid ${T.bordeaux}`, borderRadius: 9, padding: '5px 10px' }}>
-          <span style={{ width: 26, height: 26, borderRadius: '50%', background: T.bordeaux, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 12, fontWeight: 600, color: T.onBordeaux }}>{(session.email || '?').slice(0, 2).toUpperCase()}</span>
-          <div>
-            <div style={{ fontSize: 12.5, fontWeight: 600, color: T.ink, lineHeight: 1, maxWidth: 150, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{session.email}</div>
-            <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 1 }}>{session.role === 'redaktion' ? 'redaktion · skriver direkte' : `${session.role} · forslag (behandles ikke endnu)`}</div>
-          </div>
-          <span onClick={doLogout} style={{ fontSize: 11.5, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', marginLeft: 4 }}>Log ud</span>
-        </div>
-      </div>
-    );
-  }
-
-  // ---- Sidebar ----
-  function renderSidebar() {
-    return (
-      <div data-scroll style={{ flex: 'none', width: 226, borderRight: `1px solid ${T.line}`, background: T.surfaceGround, overflowY: 'auto', padding: '14px 12px' }}>
-        {MENU_GRUPPER.map((gruppe, gi) => (
-          <nav key={gruppe} aria-label={gruppe} style={{ marginTop: gi === 0 ? 0 : 14 }}>
-            <div style={{ padding: '0 8px 8px', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted }}>{gruppe}</div>
-            {SLAGS.filter((e) => e.iMenu && menuGruppe(e) === gruppe).map((e) => {
-              const active = e.key === entity;
-              // Arbejdskøer viser antal ventende som et markeret tal; indholdspunkter viser antal poster.
-              const koeAntal = e.key === 'foraeldre-konflikter' ? konfliktAntal : null;
-              const antal = e.key === 'person' ? persons.length || '' : (recCache[e.key]?.length ?? '');
-              return (
-                <div key={e.key} onClick={() => goToEntity(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', marginBottom: 2 }}>
-                  <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.ikon}</span>
-                  <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.flertal}</span>
-                  {koeAntal != null && koeAntal > 0
-                    ? <span aria-label={`${koeAntal} venter`} style={{ fontFamily: T.mono, fontSize: 10.5, fontWeight: 600, color: T.onBordeaux, background: T.bordeaux, borderRadius: 9, padding: '1px 7px' }}>{koeAntal}</span>
-                    : <span style={{ fontFamily: T.mono, fontSize: 10.5, color: active ? T.bordeaux : T.inkMuted }}>{antal}</span>}
-                </div>
-              );
-            })}
-          </nav>
-        ))}
-        {role === 'redaktion' && <PersonPurgeUdbakke dryRun={dryRun} role={role} revision={purgeRevision} onBegynd={begyndSkrivning}
-          submitChange={submitChange} erAktuel={() => erAktuelRef.current()} />}
-      </div>
-    );
-  }
 
   // ---- Personers OCR-kvalitetsark (Task 9b) ----
   // Vist kun for entity==='person' og en redaktør-session — den almindelige liste/editor
@@ -2591,14 +2538,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const b = personBrowse;
     const navn = query.trim();
     const husket = kunListe ? husketListe() : null;
-    const tilstand = entity === 'person' ? (!persons.length ? personTilstand : !foraeldreFilter || mangler instanceof Set ? 'klar' : mangler === 'fejl' ? 'fejl' : 'henter')
-      : entity === 'family' ? (familieArk === undefined ? 'henter' : familieArk === 'fejl' ? 'fejl' : 'klar')
-        : entity === 'slaegt' ? linjeTilstand
-          : recCache[entity] ? 'klar' : listeFejl.includes(entity) || godsHentefejl.some((e) => e === entity) ? 'fejl' : 'henter';
+    const grund = listeTilstand(entity);
+    const tilstand = grund !== 'klar' || !foraeldreFilter || mangler instanceof Set ? grund : mangler === 'fejl' ? 'fejl' : 'henter';
     const opretKnap: React.CSSProperties = { marginTop: 8, border: 0, background: 'transparent', padding: 0, fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', display: 'block' };
     return (
       <PostListe slags={slags} udenMaerke={udenForaeldreFilter ? FORAELDRE_MAERKE : undefined} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe && !smalSkaerm}
-        onProevIgen={() => (entity === 'person' ? (persons.length ? hentManglerIgen() : hentPersonlisten()) : entity === 'family' ? genhentFamilier() : entity === 'slaegt' ? hentLinjer() : hentListe(entity))}
+        onProevIgen={() => (entity === 'person' && persons.length ? hentManglerIgen() : hentListenIgen(entity))}
         rul={husket?.tilbage === skrivAdresse(adresse) ? husket.rul : 0}
         onAabn={(id, rul) => { huskListe({ entity, ids: viste.map((r) => r.id), tilbage: skrivAdresse({ ...adresse, recordId: null }), rul }); openRecord(entity, id, { liste: true }); }} onSoeg={saetSoeg} onSkift={skift}
         handling={{ titel: renderPersonVisningToggle(), opret: role !== 'redaktion' ? undefined : entity === 'person' ? (
@@ -2784,6 +2729,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         <ForaeldrePaastandeControl key={`paastande-${p.id}`} personId={p.id} run={run} sammeSom={sammeSom} koblinger={sammeSomHentning} hentKoblinger={() => hentSammeSomIgen(p.id)} />
         </PanelGraense>
 
+        <button type="button" aria-pressed={showAnno} onClick={() => setShowAnno((v) => !v)} style={{ marginTop: 14, border: 0, background: 'transparent', padding: 0, font: 'inherit', fontSize: 12.5, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>Forklaringer: {showAnno ? 'skjul' : 'vis'}</button>
         {showAnno && (
           <div style={{ marginTop: 16, ...annoBox }}>
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 4 }}>Sådan virker evidens-laget</div>
@@ -3998,9 +3944,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (!picker) return null;
     const isPerson = picker.kind === 'barn' || picker.kind === 'partner' || picker.kind === 'unionPartner' || picker.kind === 'sammeSom';
     const q = pickQuery.trim().toLowerCase();
-    const items: { id: string; label: string; sub: string }[] = isPerson
-      ? persons.filter((p) => (entity !== 'person' || p.id !== recordId) && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
-      : (recCache.estate ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
+    // Personer søges som i personlisten og vises med udgave og nummer: samme person kan stå i flere udgaver (R40-01).
+    const fundne: { id: string; label: string; sub: string; sted?: string }[] = isPerson
+      ? soegRaekker(personliste, pickQuery, 'person').filter((r) => entity !== 'person' || r.id !== recordId)
+        .map((r) => ({ id: r.id, label: r.navn, sub: r.noegle, sted: r.sted }))
+      : (recCache.estate ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
+    const items = fundne.slice(0, 40);
     const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : 'Vælg gods — kilden udfyldes på godsets side';
     const onPick = (id: string) => {
       const sid = recordId!;
@@ -4059,9 +4008,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600, lineHeight: 1.05, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.label}</div>
                   <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{it.sub}</div>
+                  {it.sted && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{it.sted}</div>}
                 </div>
               </div>
             ))}
+            {fundne.length > items.length && <div style={{ padding: '10px', fontSize: 13, color: T.inkMuted }}>Viser {items.length} af {fundne.length}. Skriv mere for at finde resten.</div>}
             {!items.length && <div style={{ padding: '18px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>Ingen træffere.</div>}
           </div>
         </div>

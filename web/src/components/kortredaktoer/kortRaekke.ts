@@ -1,6 +1,7 @@
 // Kortredaktøren (#602): listens rækker (steder og godser) afledt af red_kortredaktoer_liste.
 // Ren logik uden DOM, så filtre og afledninger kan testes uden kort.
 import { effektivKoordinat, UDEN_NAVN, type RawPlace } from '@daa/core';
+import { soegRaekker } from '../../data/redaktionLister';
 import { kortStatus, laanendeBoern, type KortListe, type KortStatus } from '../../data/kortredaktoer';
 
 export type Raekke = {
@@ -68,10 +69,11 @@ export function passerFilter(r: Raekke, filter: Filter): boolean {
   return r.status === 'eget' && r.sikkerhed === 'omtrentlig';
 }
 
-export function filtrerOgSorter(raekker: Raekke[], filter: Filter, soeg: string): Raekke[] {
-  const q = soeg.trim().toLowerCase();
-  return raekker
-    .filter((r) => passerFilter(r, filter) && (q === '' || r.navn.toLowerCase().includes(q)))
+/** Søger med redaktionens fælles regler, også i stedernes navneformer (sted-id → navneformer). */
+export function filtrerOgSorter(raekker: Raekke[], filter: Filter, soeg: string, navneformer?: ReadonlyMap<string, string[]>): Raekke[] {
+  const mulige = raekker.filter((r) => passerFilter(r, filter))
+    .map((r) => ({ r, aar: [], soegetekst: [r.navn, ...((r.kind === 'sted' && navneformer?.get(r.id)) || [])] }));
+  return soegRaekker(mulige, soeg, 'steder').map((x) => x.r)
     .sort((a, b) => b.brug - a.brug || a.navn.localeCompare(b.navn, 'da'));
 }
 

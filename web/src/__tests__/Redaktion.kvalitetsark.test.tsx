@@ -90,6 +90,7 @@ vi.mock('../data/personKvalitetsark', async (importOriginal) => ({
 
 import { slaaOevetilstandTil } from '../test/oevetilstand';
 import { GemtUdenSvarFejl } from '../data/handling';
+import { vaelgUnderMere } from '../test/menu';
 import Redaktion from '../Redaktion';
 
 function session(role: string): RedSession {
@@ -152,7 +153,7 @@ function kvRow(overrides: Partial<PersonKvalitetsarkRow> = {}): PersonKvalitetsa
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
-  window.history.pushState(null, '', '/redaktion');
+  window.history.pushState(null, '', '/redaktion/person');
 
   mocks.currentSession.mockResolvedValue(session('redaktion'));
   mocks.fetchRedaktionPersoner.mockResolvedValue([]);
@@ -234,12 +235,12 @@ describe('Redaktion — regression: kvalitetsarket monteres kun for entity=perso
 
     // Skift til en anden entitet (media) — griddet skal forsvinde, uden at rive et separat
     // "person + ikke-redaktion"-tilfælde ned med det.
-    fireEvent.click(screen.getByText('Medier'));
+    fireEvent.click(screen.getByText('Billeder'));
     await waitFor(() => expect(screen.queryByText('Personers OCR-kvalitetsark')).toBeNull());
     expect(screen.queryByRole('group', { name: 'Filtrér efter status' })).toBeNull(); // PersonKvalitetsark's egen preset-bjælke
 
     // Slægten (generisk editor via renderSlaegtEditor, ikke person-griddet).
-    fireEvent.click(screen.getByText('Slægten'));
+    vaelgUnderMere('Slægten');
     await waitFor(() => expect(screen.queryByText('Personers OCR-kvalitetsark')).toBeNull());
 
     // En vilkårlig generisk entitet (renderGenericEditor-sporet).

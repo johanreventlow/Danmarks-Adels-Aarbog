@@ -1,31 +1,38 @@
 #!/usr/bin/env Rscript
 args <- commandArgs(trailingOnly = TRUE)
 flags <- args[grepl("^--", args)]
+# Med --luk-frist siger enhver afvisning også, at intet er forsøgt: handlingen kan ikke gøres om, og redaktøren må ikke være i tvivl.
+naevner_luk <- any(startsWith(flags, "--luk-frist"))
+afvis <- function() stop("REIMPORT_CLI_INVALID", if (naevner_luk) ": intet er forsøgt.", call. = FALSE)
 # --tillaeg (#883): et tillæg til en udgivet import har sin egen pakke og sine egne flag, og intet fra den må ende som R's egen fejludskrift.
-if ("--tillaeg" %in% flags) {
+if ("--tillaeg" %in% flags && !naevner_luk) {
   script_dir <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1L])))
   source(file.path(script_dir, "apply_reimport_helpers.R"))
   source(file.path(script_dir, "tillaeg_koder.R"))
   source(file.path(script_dir, "apply_tillaeg.R"))
   quit(status = tillaeg_cli(args, script_dir))
 }
-allowed <- c("--manifest", "--manifest-sha256", "--preview-sha256", "--dry-run", "--apply", "--authorization", "--lokal-kopi", "--forventet-maal", "--tidsgraense-min", "--proev-forbindelse")
-if (any(!flags %in% allowed) || anyDuplicated(flags)) stop("REIMPORT_CLI_INVALID", call. = FALSE)
+allowed <- c("--manifest", "--manifest-sha256", "--preview-sha256", "--dry-run", "--apply", "--authorization", "--lokal-kopi", "--forventet-maal", "--tidsgraense-min", "--proev-forbindelse", "--luk-frist")
+if (any(!flags %in% allowed) || anyDuplicated(flags)) afvis()
 value <- function(flag) {
   index <- match(flag, args)
-  if (is.na(index) || index == length(args) || grepl("^--", args[[index + 1L]])) stop("REIMPORT_CLI_INVALID", call. = FALSE)
+  if (is.na(index) || index == length(args) || grepl("^--", args[[index + 1L]])) afvis()
   args[[index + 1L]]
 }
 # --proev-forbindelse (importstart.py --foer): kun runnerens egen forbindelse, vagt, mål og tidsgrænse, og en læsning. Intet manifest, ingen skrivning.
 proev <- "--proev-forbindelse" %in% flags
 if (proev && (!"--forventet-maal" %in% flags || any(c("--manifest", "--manifest-sha256", "--preview-sha256", "--dry-run", "--apply", "--authorization") %in% flags))) stop("REIMPORT_CLI_INVALID", call. = FALSE)
-if (!proev && !all(c("--manifest", "--manifest-sha256", "--preview-sha256") %in% flags)) stop("REIMPORT_CLI_INVALID", call. = FALSE)
-mode <- if (proev) "proev" else if ("--dry-run" %in% flags) "dry-run" else if ("--apply" %in% flags) "apply" else stop("REIMPORT_CLI_INVALID", call. = FALSE)
+# --luk-frist <importnøgle> (#883): lukker fortrydelsesfristen for én udgivet import (luk_frist.R). Præcis ét af --lokal-kopi og --forventet-maal skal med,
+# så basen er valgt med vilje, og intet andet flag må følge med.
+luk <- "--luk-frist" %in% flags
+if (luk && (any(!flags %in% c("--luk-frist", "--lokal-kopi", "--forventet-maal")) || length(args) != length(flags) + sum(c("--luk-frist", "--forventet-maal") %in% flags) || sum(c("--lokal-kopi", "--forventet-maal") %in% flags) != 1L)) afvis()
+if (!proev && !luk && !all(c("--manifest", "--manifest-sha256", "--preview-sha256") %in% flags)) stop("REIMPORT_CLI_INVALID", call. = FALSE)
+mode <- if (proev) "proev" else if (luk) "luk-frist" else if ("--dry-run" %in% flags) "dry-run" else if ("--apply" %in% flags) "apply" else stop("REIMPORT_CLI_INVALID", call. = FALSE)
 if (all(c("--dry-run", "--apply") %in% flags) || (identical(mode, "apply") != ("--authorization" %in% flags))) stop("REIMPORT_CLI_INVALID", call. = FALSE)
 script_arg <- grep("^--file=", commandArgs(), value = TRUE)[1L]
 script_dir <- dirname(normalizePath(sub("^--file=", "", script_arg)))
 source(file.path(script_dir, "apply_reimport_helpers.R"))
-if (!proev) {
+if (!proev && !luk) {
   manifest_path <- value("--manifest")
   size <- file.info(manifest_path)$size
   if (is.na(size)) stop("REIMPORT_CLI_INVALID", call. = FALSE)
@@ -42,8 +49,8 @@ if (!is.null(tidsgraense) && !grepl("^([1-9]|[12][0-9]|30)$", tidsgraense)) stop
 # --forventet-maal (run_import_chain.py): den database, driverens psql svarede fra. ~/.Renviron kan have peget denne proces et andet sted hen, så hver ny
 # forbindelse skal selv svare det samme, før den bruges til noget. Fejlen nævner kun felternes navne.
 maal_felter <- c("base", "base_oid", "system_identifier")
-forventet_maal <- if ("--forventet-maal" %in% flags) jsonlite::fromJSON(value("--forventet-maal"), simplifyVector = FALSE) else NULL
-if (!is.null(forventet_maal) && !(is.list(forventet_maal) && setequal(names(forventet_maal), maal_felter) && all(vapply(forventet_maal, is.character, TRUE)))) stop("REIMPORT_CLI_INVALID", call. = FALSE)
+forventet_maal <- if ("--forventet-maal" %in% flags) tryCatch(jsonlite::fromJSON(value("--forventet-maal"), simplifyVector = FALSE), error = function(e) afvis()) else NULL
+if (!is.null(forventet_maal) && !(is.list(forventet_maal) && setequal(names(forventet_maal), maal_felter) && all(vapply(forventet_maal, is.character, TRUE)))) afvis()
 maal_sql <- if (is.null(forventet_maal)) NULL else paste(readLines(file.path(script_dir, "maal.sql"), encoding = "UTF-8"), collapse = "\n")
 kraev_maal <- function(con) {
   svar <- jsonlite::fromJSON(DBI::dbGetQuery(con, maal_sql, immediate = TRUE)[[1L]], simplifyVector = FALSE)
@@ -57,6 +64,11 @@ connection_factory <- function() {
   if (!is.null(forventet_maal)) tryCatch(kraev_maal(con), error = function(e) { DBI::dbDisconnect(con); stop(e) })
   if (!is.null(tidsgraense)) DBI::dbExecute(con, sprintf("SET statement_timeout = '%smin'", tidsgraense), immediate = TRUE)
   con
+}
+if (luk) {
+  noegle <- value("--luk-frist")
+  source(file.path(script_dir, "luk_frist.R"))
+  quit(status = luk_frist_cli(noegle, connection_factory))
 }
 if (proev) {
   con <- connection_factory()

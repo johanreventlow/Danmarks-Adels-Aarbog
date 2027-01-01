@@ -1,5 +1,35 @@
 # Changelog
 
+## 2027-01-01 — En præsensliste kan oprette nye børn og ægtefæller (#883)
+
+Mangler databasen et barn eller en ægtefælle, som står i en præsensliste, kan de nu oprettes, når listen føres ind. De er skjult for gæster og medlemmer, til redaktionen gør noget
+andet, og ingen er oprettet endnu. Slettes et barn med »Slet helt«, bliver forældrenes vielse stående; før forsvandt den med barnet. Dialogen siger også på forhånd, hvor mange importer
+der ikke længere kan fortrydes. I prod 1/1 ([§139](database-historik.md)).
+
+## 2027-01-01 — Seks præsenslister er ført ind for Reventlow (#883)
+
+Oplysningerne fra Reventlows præsenslister i årbøgerne fra 1997-99 til 2012-14 ligger nu i databasen med bogen som kilde: 1.508 oplysninger, heraf 86, vi ikke havde. Resten bekræfter
+eller står ved siden af det, vi vidste. Gæster og medlemmer ser de samme personer som før; nulevende ses stadig kun af redaktionen, og bopæl er ikke med. Nye børn og ægtefæller kunne
+ikke oprettes endnu. Se [§138](database-historik.md).
+
+## 2026-12-31 — Redaktøren kan finde den rette person, når to skal kobles (#552, review 40)
+
+Vinduet, hvor redaktøren vælger et barn, en partner eller »samme person«, søger nu som personlisten, så »bent 1701« og »Reventlov« også giver træffere. Hver træffer viser årbogens
+udgave og nummer, og det gør den smalle personliste ved siden af en post også, så samme person i to udgaver kan kendes fra hinanden. Er der flere end 40 træffere, står det
+der. Kun web, ingen databaseændring.
+
+## 2026-12-31 — Redaktionen åbner på et overblik, med fælles søgning og ny menu (#552, etape 3c)
+
+Redaktørens forside viser, hvad der kræver stillingtagen, med antal og link til listen, og de seneste ændringer på tværs af alle poster, som kan fortrydes derfra. Ét søgefelt finder
+personer, familier, godser, steder (også på deres andre navne), organisationer og kilder. De 15 menupunkter er samlet i Overblik, Personer, Godser, Steder, Billeder og Mere, og på en
+telefon ligger menuen i bunden. Alle gamle adresser virker. Færdiggør man et afbrudt billede i appen, tæller det nu som én handling; det kommer med næste telefonbyg. Ingen databaseændring.
+
+## 2026-12-31 — »2. juledag 1712« læses ikke længere som 2. juli (#1014)
+
+Et ord, der blot begynder som en måned, fx »juledag«, »marskal« eller »Mariager«, blev læst som måneden, når en dato blev skrevet i Redaktionen eller læst af importen. Nu skal
+hele ordet være et kendt månedsnavn eller en kendt forkortelse; ellers bruges kun året. Datoer, der allerede er gemt, er ikke ændret. Appen får det ved næste telefonbyg. Ingen
+databaseændring.
+
 ## 2026-12-31 — Fejlbeskeder i Redaktionen er ens på web og telefon (#860)
 
 Databasens afvisninger oversættes nu ét sted. Telefonen viser dansk tekst ved 23 beskeder, der før stod som rå koder, og hjemmesiden gør det, når to ændringer rammer

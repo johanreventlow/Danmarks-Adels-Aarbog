@@ -210,13 +210,14 @@ def test_en_kobling_valgt_i_arket_gaar_hele_vejen_til_naeste_liste(tmp_path):
     assert 'value="kobling|S#I-2"' in h
     p = svar(p, {"MULIGT_TRAEF": "kobling|S#I-2", "UDEN_BAAND": "ikke_oprettet"})
     assert [k["grund"] for k in p["kort"]] == ["MODSTRID_NAVN", "NYT_BAAND_TIL_KENDT"] and list(p["svar"]) == ["UDEN_BAAND:L1#x"]
-    p = svar(p, {"NYT_BAAND_TIL_KENDT": "godkend", "MODSTRID_NAVN": "modstrid"})
+    p = svar(p, {"NYT_BAAND_TIL_KENDT": "kun_oplysning", "MODSTRID_NAVN": "modstrid"})
     assert p["kort"] == [] and len(p["svar"]) == 3
     byg("L1", "S")
     assert _godkend(t, "L1", "S", p) == 0
     q = _koer(t, "L2", "L1")
-    assert (q["kort"], {r["id"]: r["udfald"] for r in q["personer"]}) == ([], {
-        "S#I-1": "kendt", "S#I-1/v1": "kendt", "S#I-2": "kendt", "L1#x": "ikke_oprettet"})
+    assert [k["grund"] for k in q["kort"]] == ["NYT_BAAND_TIL_KENDT"]
+    assert {r["id"]: r["udfald"] for r in q["personer"]} == {
+        "S#I-1": "kendt", "S#I-1/v1": "kendt", "S#I-2": "kendt", "L1#x": "ikke_oprettet"}
     assert "Oprettes ikke: 1" in byg("L2", "L1")[1]
 
 
@@ -414,7 +415,7 @@ def test_de_fravalgte_staar_i_arket_uden_godkendelse():
     assert "Anton (" in afsnit and "tidligere liste" in afsnit and "X (" in afsnit and "data-del" not in afsnit
 
 
-@pytest.mark.parametrize("valg,ord_", [("med_slaegt", "Ja, med slægten"), ("uden_slaegt", "Nej, uden slægt"), ("kun_oplysning", "Nej, lad det blive i bogens tekst")])
+@pytest.mark.parametrize("valg,ord_", [("uden_slaegt", "Nej, uden slægt"), ("kun_oplysning", "Nej, lad det blive i bogens tekst")])
 def test_alle_svar_vises_med_spoergsmaal_og_svar_i_ord(valg, ord_):
     b = basis(person("mor", koen="kvinde"))
     l = liste(post("mor", koen="kvinde", gift=[aegte("Eva Fremmed")]), post("a", "Anton", foraelder="mor"))
@@ -466,5 +467,6 @@ def test_alt_fra_bogen_og_basis_er_tekst():
 def test_hvert_valg_har_en_tekst():
     kald = [n for n in ast.walk(ast.parse(open(pt.__file__, encoding="utf-8").read()))
             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_spoerg"]
-    valg = {x.value for n in kald for x in ast.walk(n.args[4]) if isinstance(x, ast.Constant) and isinstance(x.value, str)}
+    valg = {x.value for n in kald for x in ast.walk(n.args[4]) if isinstance(x, ast.Constant) and isinstance(x.value, str) and not x.value.isupper()}
+    valg.update(pt.tillaegsvalg("FAMILIE_MED_EN_PARTNER"))
     assert len(kald) > 10 and len(valg) > 12 and valg <= set(pa._VALG)

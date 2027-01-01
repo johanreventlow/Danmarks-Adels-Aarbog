@@ -46,6 +46,9 @@ ALLOWLIST = {
     # #883 opgave 7: tillæggets kobling til en kendt person. Kun med et godkendt kort og reglen tillaeg-kendt-person-v1.
     ("schema.sql", "tillaeg_trin_person", "import_regel"): 1,
     ("db-migrations.sql", "tillaeg_trin_person", "import_regel"): 1,
+    # #883 nye personer, opgave 3: listens persona kobles til den person, trinnet lige har oprettet; kun efter en godkendelse i samme transaktion.
+    ("schema.sql", "tillaeg_trin_ny_person", "person_create"): 1,
+    ("db-migrations.sql", "tillaeg_trin_ny_person", "person_create"): 1,
     ("db-migrations.sql", "migrate_legacy_narrative_record", "legacy_match"): 1,
     ("db-migrations.sql", "red_reverse_1939_v50_reimport", "reversal"): 3,
     ("db-migrations.sql", "red_reverse_reimport", "reversal"): 1,
@@ -65,8 +68,8 @@ ALLOWLIST = {
     ("db-migrations.sql", "red_reverse_reimport_publication", "reversal"): 1,
     # Fuld personsletning (decisions 2026-11-14; spec Q7): P's personas afvises som not_a_person, version n+1,
     # med oprindelsen person_purge. Eneste kalder er red_slet_person_helt (Task 8b).
-    ("schema.sql", "red_slet_person_helt", "person_purge"): 1,
-    ("db-migrations.sql", "red_slet_person_helt", "person_purge"): 7,   # review 37 P1+P2: kopi i blokken review37-p1p2; ceremoni 2: kopi i blokken review37-c2; steder fase 3 (#602): kopi i blokken steder-navneform; 7b L1b (16b): kopi i blokken import-fortryd-l1b; #622 trin 3: kopi i blokken slaegtled-gemt-622; #883: kopi i blokken bogtekst-sletning
+    ("schema.sql", "red_slet_person_helt", "person_purge"): 2,   # #883: kopi i sektionen tillaeg-nye-personer, ingen ny kalder
+    ("db-migrations.sql", "red_slet_person_helt", "person_purge"): 8,   # review 37 P1+P2: kopi i blokken review37-p1p2; ceremoni 2: kopi i blokken review37-c2; steder fase 3 (#602): kopi i blokken steder-navneform; 7b L1b (16b): kopi i blokken import-fortryd-l1b; #622 trin 3: kopi i blokken slaegtled-gemt-622; #883: kopi i blokkene bogtekst-sletning og tillaeg-nye-personer
 }
 
 

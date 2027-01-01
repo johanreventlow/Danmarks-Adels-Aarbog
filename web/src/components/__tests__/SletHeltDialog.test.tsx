@@ -45,6 +45,18 @@ it('viser bevarede familiers indhold, der slettes, vielser der står, og billede
   expect(screen.getByText(/skjules for læserne \(en redaktør kan frigive dem igen\): 9, 12\./)).toBeTruthy();
   expect(screen.getByText(/bevares med deres koblinger til andre end profilen \(også til en bevaret familie\)/)).toBeTruthy();
 });
+it('siger, at forældrenes vielse bliver, og beder redaktøren se dens kilder efter', async () => {
+  setup(preview({ familieindhold_slettes: [], familier_bevares: [55], vielser_staar: [80], til_kontrol: [
+    { sted: 'S38b', tabel: 'assertion', pk: { id: 81 }, grund: 'vielse_bliver' }, { sted: 'S38b', tabel: 'citation', pk: { id: 82 }, grund: 'vielse_bliver' }] }));
+  await screen.findByText(/Forældrenes vielse slettes ikke sammen med et barn/);
+  expect(screen.getAllByText(/Forældrenes vielse bliver stående\. Se efter i familien, at teksten ikke nævner profilen/)).toHaveLength(2);
+  expect(screen.getByRole('link', { name: 'Familie 55' }).getAttribute('href')).toBe('/redaktion/family/55');
+});
+it('nævner ikke forældrenes vielse, når ingen bliver stående af den grund', async () => {
+  setup(preview({ familieindhold_slettes: [], vielser_staar: [80] }));
+  await screen.findByText(/Vielser der bliver stående: 80\./);
+  expect(screen.queryByText(/Forældrenes vielse slettes ikke/)).toBeNull();
+});
 it('viser alle kategorier af familieindhold, også en familie med kun en historie eller relation (Codex-fund B)', async () => {
   setup(preview({ familieindhold_slettes: [
     { family_id: 56, fakta: [], noter: [], narrativer: [], haendelser: [], stories: [7], relationer: [], forslag: [], historik: 2 },
