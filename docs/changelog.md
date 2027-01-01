@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-01 — Databasen kan sende én slægt ad gangen (#622)
+
+Databasen har fået fem opslag, der kun henter det, en side skal bruge, i stedet for alle slægter. Læserne mærker ingen forskel endnu; hjemmesiden og appen begynder at bruge dem i
+næste trin. Ændringen er i prod (`docs/database-historik.md` §140).
+
 ## 2027-01-01 — Siden kan give besked, når den fejler hos en læser, men det er slået fra (#820 R38-34)
 
 Fejler siden eller appen hos en læser, kan den sende en kort melding, som bliver til en mail. Den rummer kun fejlens art, sidetypen og steder i koden, aldrig navne, id'er eller

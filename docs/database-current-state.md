@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118, dem fra 2026-12-28 efter §130, dem fra 2026-12-30 efter §133, og dem fra 2027-01-01 efter §138 eller §139. Seneste ændring: [§139](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Tal med en anden måledato siger det selv; dem fra 2026-12-26 er målt efter §116 eller §118, dem fra 2026-12-28 efter §130, dem fra 2026-12-30 efter §133, og dem fra 2027-01-01 efter §138 eller §139. Seneste ændring: [§140](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -13,7 +13,7 @@
 | Område | I prod |
 |---|---|
 | Personer | 4.645, heraf 137 fra importen af Walstorp, Muggele og Revenfeld (7b), 150 fra Bardenfleth og 2.132 fra Ahlefeldt (målt 2026-12-30) |
-| En gæst ser | 4.076 personer, ingen levende (målt 2027-01-01, §139). Resten er skjult for gæster |
+| En gæst ser | 4.076 personer, ingen levende (målt 2027-01-01, §140). Resten er skjult for gæster |
 | Slægter og linjer | 6 slægter: Reventlow (`active`) og Walstorp, Muggele, Revenfeld, Bardenfleth og Ahlefeldt (`historical`). Linjer med kode: Reventlow 6, Walstorp 2, Muggele 1, Revenfeld 1, Bardenfleth 3, Ahlefeldt 15; hver slægt har desuden 1 rodrække (målt 2026-12-30) |
 | Kilder | 13: DAA 2018-20 (`source` 1), DAA 1939 (`source` 3), DAA 1948 (`source` 7), DAA 1929 (`source` 8), Reventlows seks præsenslister 1997-99 til 2012-14 (`source` 10-15) og tre uden bogposter (4-6). 3.255 bogposter i alt (målt 2027-01-01) |
 | Evidens | 13.519 fakta, 18.203 påstande, 15.923 konklusioner, 17.175 kildehenvisninger (målt 2027-01-01) |
