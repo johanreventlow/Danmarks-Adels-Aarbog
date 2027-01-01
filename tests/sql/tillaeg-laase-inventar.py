@@ -570,7 +570,7 @@ DYNAMISK_SUM = {
     'private.bogtekst_laas_raekker': '450229aa168c', 'private.bogtekst_noter': 'd6eb1662617d', 'private.bogtekst_plan': '98b1f14e3e0c',
     'private.bogtekst_raekke': '98d56c1777db', 'private.bogtekst_udfoer': 'e05e129bd626',
     'private.creation_import_after_sha': 'd64f6e71a09f', 'private.creation_import_raekke': 'd64f6e71a09f',
-    'private.ensure_reimport_operations': '25527e7acf4e', 'private.import_fortryd_beregn': 'a73d10d27238',
+    'private.ensure_reimport_operations': '25527e7acf4e', 'private.import_fortryd_beregn': '150daa51da37',
     'private.import_fortryd_slet_tabel': 'a13c835eea8f', 'private.import_vindue_vurder': '1a38705a006a',
     'private.place_henvisninger': '54bc79c3b53d', 'private.tillaeg_tilstand': '38aabe201426', 'public.red_tillaeg_laas': '91d9bab2a2bd', 'private.validate_estate_kobling': '82fbd1fe2436',
     'public._version_current_row': 'd1346870e3cb', 'public._version_delete_row': 'e907b5ca6af6', 'public._version_lock_row': 'c4879fcd4fa4',
@@ -1212,7 +1212,9 @@ def omvendte(a, orden):
 KALDERE = ['private.require_reimport_open_batch', 'private.decide_interpretation_core', 'private.decide_source_persona_identity',
            'private.lock_identity_people', 'private.validate_interpretation_promotion_items', 'private.import_overgang_laas',
            'private.tillaeg_trin_godkendelse', 'private.tillaeg_trin_accept', 'private.tillaeg_trin_person', 'private.tillaeg_trin_faktum',
-           'private.tillaeg_trin_vielse'] + [
+           'private.tillaeg_trin_vielse', 'private.tillaeg_trin_ny_person',
+           'private.tillaeg_trin_ny_familie',
+           'private.tillaeg_trin_nyt_barn'] + [
     'public.red_' + x for x in ('begin_import_batch', 'begin_import_overgang', 'finalize_import_batch', 'import_skrevet')] + [
     'public.red_apply_reimport_' + x for x in ('import_godkendelse', 'interpretation_accept', 'person_from_persona', 'identity_rule',
                                                'fact_create', 'family_marriage', 'import_activate', 'import_hide', 'import_reverse')]
@@ -1494,6 +1496,19 @@ def fanger(sql, facit):
     fejl = proev(sql, facit)[0]
     fejl += ['gammel: ' + x for x in proev(rigtig, facit, ORDEN_GAMMEL)[0]]
     venter.append(('red_slet_person_helt mod planens første rækkefølge (P4 før P1a)', 'gammel: (f) red_slet_person_helt holder P1a og beder om P4'))
+    # #883: fristens luk (red_luk_import_vindue_nu) har sine låse som sit eneste værn mod et samtidigt fortryd. Hver for sig, for uden låsen på
+    # change_set står funktionen slet ikke på liste 1.
+    start = rigtig.index('CREATE OR REPLACE FUNCTION public.red_luk_import_vindue_nu(')
+    slut = rigtig.index('END $red_luk_import_vindue_nu$;', start)
+    for navn, gammel, erstatning, tekst in (
+            ('fristens luk uden rækkelås', 'WHERE id=p_import_id FOR UPDATE', 'WHERE id=p_import_id',
+             '(f) red_luk_import_vindue_nu holder P2 og beder om P1'),
+            ('fristens luk uden lås på change_set', 'LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;', '',
+             '(e) kun i facit: 1\tred_luk_import_vindue_nu')):
+        krop = rigtig[start:slut]
+        assert krop.count(gammel) == 1
+        fejl += [navn + ': ' + x for x in proev(rigtig[:start] + krop.replace(gammel, erstatning) + rigtig[slut:], facit)[0]]
+        venter.append((navn, navn + ': ' + tekst))
     mangler = [navn for navn, tekst in venter if not any(x.startswith(tekst) for x in fejl)]
     for navn in mangler:
         print('FEJL laase_inventar_fanger: »%s« blev ikke fanget' % navn)

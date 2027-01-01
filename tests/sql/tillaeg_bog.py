@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kan en bog, der er ført ind før blokken tillaeg-kerne, stadig skjules og fortrydes efter den (#883 opgave 12)?  Køres af tests/sql/test-tillaeg-bog.sh:
+"""Kan en bog, der er ført ind før blokken tillaeg-nye-personer, stadig skjules og fortrydes efter den (#883)?  Køres af tests/sql/test-tillaeg-bog.sh:
 
   tillaeg_bog.py <checkout af BOG_COMMIT> <base af PROD_SQL> <præfiks> <blok.sql> <foer.sql> [<navn på en base, der beholdes med bogen udgivet>]
 
@@ -36,7 +36,7 @@ TAELLER = "private.identity_mutation_generation"
 #: Importens eget register: hvilke rækker den skrev, og i hvilke kørsler. Det er sporet selv og har derfor ingen klasse i creation_import_tabelklasse().
 REGISTER = {"private.creation_import", "private.creation_import_batch", "private.creation_import_write"}
 
-#: Hver række som en sum uden tomme felter: blokken giver private.creation_import_godkendelse to kolonner, der er tomme for en bog.
+#: Hver række som en sum uden tomme felter.
 RAEKKER = """SET timezone='UTC'; SET client_min_messages=warning;
 CREATE TEMP TABLE ud(tabel text, sum text);
 DO $$ DECLARE r record; BEGIN
@@ -124,7 +124,7 @@ def main():
             forfra()
             skjul()
             kode, fejl = en_transaktion(b, FOER, BLOK)
-            krav(kode != 0 and "TK_FOER_SKJULT" in fejl, "før-kontrollen lod en skjult bog slippe igennem")
+            krav(kode != 0 and "TN_FOER_IMPORT" in fejl, "før-kontrollen lod en skjult bog slippe igennem")
             blok()
             start(1, "udgiv", "BOG_FUNKTIONER")
             efter_skjult = fortryd()

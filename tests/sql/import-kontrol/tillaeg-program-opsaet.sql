@@ -5,6 +5,7 @@
 -- nulevende. P8 og P9 er som P5 og P6, men ingen ved, om deres barn lever. `stor`: 137 personer med 750 erhverv og 50 vielser i en base med lige så mange rækker som den rigtige.
 -- `grund` og `grundny`: en vielse og en skilsmisse på den familie, grundlaget selv har skrevet, med grundlagets egen binding som bevis; `grund` tager
 -- forslagene fra grundlaget, `grundny` har ny bogtekst og egne forslag.
+-- `nye` (opgave 11): nye personer. En ny mor til den kendte fars to børn, et nyt barn af et kendt par og to nye mænd, det ene barn har været gift med.
 -- `lille` og `stor` bruger hver to profiler, og public.program_proeve(navn, import_id, ark) har arket uden de felter, der først kendes bagefter.
 CREATE TABLE public.program_proeve(navn text PRIMARY KEY, import_id uuid NOT NULL, ark jsonb NOT NULL);
 REVOKE ALL ON public.program_proeve FROM PUBLIC,anon,authenticated;
@@ -133,6 +134,83 @@ INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,kla
 SELECT pg_temp.ar_import('pp-grund','pp-grund-a') \g /dev/null
 \endif
 SELECT pg_temp.pp_ark('pp-grund') \g /dev/null
+\elif :{?program_nye}
+-- De kendte: far (-97301, uden livsdatoer), et dødt par med en dateret vielse (-97302 og -97303) og et par med et barn uden for målet (-97304, -97305 og
+-- -97306). -97309 bærer kun den bogpost, listens personaer deler.
+SET session_replication_role=replica;
+INSERT INTO public.person(id,staged,levende,privat,koen) VALUES (-97301,false,false,false,'mand'),(-97302,false,false,false,'mand'),(-97303,false,false,false,'kvinde'),
+  (-97304,false,false,false,'mand'),(-97305,false,false,false,'kvinde'),(-97306,false,false,false,'mand'),(-97309,false,false,false,'mand');
+UPDATE public.lineage SET slaegt_id=-97081 WHERE id=-97082;
+INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind) VALUES (-97301,-97081,'agnatic');
+INSERT INTO public.person_lineage_membership(person_id,lineage_id,role) VALUES (-97301,-97082,'member');
+SET session_replication_role=origin;
+INSERT INTO public.family(id,type) VALUES (-97312,'vielse'),(-97313,'vielse');
+INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (-97312,-97302,'partner'),(-97312,-97303,'partner'),(-97313,-97304,'partner'),(-97313,-97305,'partner'),(-97313,-97306,'barn');
+INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (-97321,'person',-97301,'navn'),(-97322,'family',-97312,'vielse'),(-97323,'family',-97313,'vielse');
+SELECT pg_temp.tl_evidens('fact',-97321,'Ulrik Strandvang',NULL),pg_temp.tl_evidens('fact',-97322,NULL,'1905'),pg_temp.tl_evidens('fact',-97323,NULL,'1907') \g /dev/null
+SELECT pg_temp.ar_profil('pp-nye-a',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['person.name','person.birth','person.death','person.title','person.occupation','event.marriage']))),
+  pg_temp.ar_import('pp-nye','pp-nye-a') \g /dev/null
+SELECT pg_temp.tf_post(98301,-97309) \g /dev/null
+DO $personaer$
+DECLARE b uuid:=pg_temp.tg_aabn(pg_temp.tf_id('pp-nye'),'{}','pp-nye-personaer','source_evidence'); v_post jsonb:=(SELECT post FROM tf_poster WHERE nr=98301);
+BEGIN
+  WITH nye AS (
+    INSERT INTO private.source_persona(source_id,persona_key,created_run_id) SELECT -990061,n,(v_post->>'run')::uuid
+    FROM unnest(ARRAY['nu-far','nu-mor','nu-b1','nu-b2','nu-b3','nu-mand','nu-mand2']) n RETURNING id
+  )
+  INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal)
+  SELECT nye.id,m.mention_id,'primary',1 FROM nye JOIN private.source_persona_mention m ON m.persona_id=(v_post->>'principal')::uuid;
+  PERFORM public.red_finalize_import_batch(b);
+END $personaer$;
+CREATE FUNCTION pg_temp.nu_persona(p_noegle text) RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT id FROM private.source_persona WHERE source_id=-990061 AND persona_key=p_noegle $$;
+-- De nyes navne, datoer og titler findes ikke andre steder i basen, så prøven kan lede efter dem. En vielse står hos den, der har to ægteskaber.
+CREATE TEMP TABLE nu_f(nr integer GENERATED ALWAYS AS IDENTITY,navn text PRIMARY KEY,persona text NOT NULL,praedikat text NOT NULL,vaerdi jsonb NOT NULL,dag date,bevis text,
+  noegle uuid NOT NULL DEFAULT gen_random_uuid());
+INSERT INTO nu_f(navn,persona,praedikat,vaerdi,dag,bevis) VALUES
+  ('mor-navn','nu-mor','person.name','"Tjalfine Kvasthøj"',NULL,NULL),('mor-foedt','nu-mor','person.birth','"17. marts 1953"','1953-03-17',NULL),
+  ('b1-navn','nu-b1','person.name','"Snorrebald Pilfinger"',NULL,NULL),('b1-foedt','nu-b1','person.birth','"21. juli 1983"','1983-07-21',NULL),
+  ('b2-navn','nu-b2','person.name','"Vimmeline Pilfinger"',NULL,NULL),('b2-foedt','nu-b2','person.birth','"9. oktober 1986"','1986-10-09',NULL),
+  ('b2-doed','nu-b2','person.death','"28. februar 2019"','2019-02-28',NULL),
+  ('b3-navn','nu-b3','person.name','"Grumbert Oldenvæld"',NULL,NULL),('b3-titel','nu-b3','person.title','"Skumringsfoged"',NULL,NULL),
+  ('mand-navn','nu-mand','person.name','"Bjarkolf Tangmose"',NULL,NULL),('mand2-navn','nu-mand2','person.name','"Kvistbert Mosegærde"',NULL,NULL),
+  ('far-erhverv','nu-far','person.occupation','"Fyrpasser"',NULL,NULL),
+  ('far-viet','nu-far','event.marriage','{"raw":"g. 23. august 1981"}','1981-08-23','nu-mor'),
+  ('b2-viet','nu-b2','event.marriage','{"raw":"g. 11. juni 2014"}','2014-06-11','nu-mand'),
+  ('b2-viet2','nu-b2','event.marriage','{"raw":"g. 5. maj 2017"}','2017-05-05','nu-mand2');
+CREATE FUNCTION pg_temp.nu_skriv_forslag() RETURNS void LANGUAGE sql AS $$
+  WITH post AS (SELECT post FROM tf_poster WHERE nr=98301), i AS (
+    INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,derivation_kind,confidence,status,method,extraction_run_id)
+    SELECT f.noegle,1,-990061,pg_temp.nu_persona(f.persona),CASE WHEN f.praedikat LIKE 'event.%' THEN 'event' ELSE 'property' END,f.praedikat,f.vaerdi,'fixture','model_inference',0.9,'proposed','fixture',(post.post->>'run')::uuid
+    FROM nu_f f CROSS JOIN post RETURNING id
+  )
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal) SELECT i.id,(post.post->'clauses'->>0)::uuid,'supporting',1 FROM i CROSS JOIN post
+$$;
+SELECT pg_temp.tf_s3(pg_temp.tf_id('pp-nye'),'SELECT pg_temp.nu_skriv_forslag()') \g /dev/null
+CREATE FUNCTION pg_temp.nu_kort(p_noegle text,p_koen text,p_foraeldre jsonb,p_familie bigint,p_med jsonb,p_ordinal integer DEFAULT NULL) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_build_object('persona_key',p_noegle,'koen',p_koen,
+    'foraeldre',CASE WHEN p_foraeldre IS NOT NULL THEN jsonb_build_object('personer',p_foraeldre,'family_id',p_familie,
+      'slaegt_id',CASE WHEN p_familie IS NULL THEN -97081 END,'lineage_id',CASE WHEN p_familie IS NULL THEN -97082 END) END,
+    'familie',CASE WHEN p_med IS NOT NULL THEN jsonb_build_object('med',p_med,'ordinal',p_ordinal,'enlige','[]'::jsonb) END)
+$$;
+INSERT INTO public.program_proeve
+SELECT 'pp-nye',i.id,jsonb_build_object('schema_version','tillaeg-ark-v1','import_id',i.id,'import_key','pp-nye','afgoerelse_sha256',repeat('b',64),'vielser_i_kilden',3,
+  'maal',jsonb_build_object('personer','[-97305,-97304,-97303,-97302,-97301]'::jsonb,'familier','[-97313,-97312]'::jsonb,'godser','[]'::jsonb,'organisationer','[]'::jsonb,'steder','[]'::jsonb,
+    'fortolkninger',ARRAY(SELECT noegle::text COLLATE "C" FROM nu_f ORDER BY 1)),
+  'personer','[{"persona_key":"nu-far","person_id":-97301}]'::jsonb,'dispositioner','[]'::jsonb,
+  'nye',jsonb_build_array(
+    pg_temp.nu_kort('nu-mor','kvinde',NULL,NULL,'{"person_id":-97301}',1),
+    pg_temp.nu_kort('nu-b1','mand','[{"person_id":-97301},{"persona_key":"nu-mor"}]',NULL,NULL),
+    pg_temp.nu_kort('nu-b2','kvinde','[{"person_id":-97301},{"persona_key":"nu-mor"}]',NULL,NULL),
+    pg_temp.nu_kort('nu-b3','mand','[{"person_id":-97302},{"person_id":-97303}]',-97312,NULL),
+    pg_temp.nu_kort('nu-mand','mand',NULL,NULL,'{"persona_key":"nu-b2"}',1),
+    pg_temp.nu_kort('nu-mand2','mand',NULL,NULL,'{"persona_key":"nu-b2"}',2)),
+  'fakta',(SELECT jsonb_agg(jsonb_build_object('noegle',f.noegle,'person_id',CASE f.persona WHEN 'nu-far' THEN -97301 END,'udfald','nyt','fact_id',NULL,
+      'maa_aendre_visning',f.praedikat<>'person.occupation','dato',CASE WHEN f.praedikat IN ('person.birth','person.death') THEN
+        jsonb_build_object('date_min',f.dag,'date_max',f.dag,'date_qualifier',NULL,'date_certainty',NULL) END) ORDER BY f.noegle) FROM nu_f f WHERE f.praedikat<>'event.marriage'),
+  'vielser',(SELECT jsonb_agg(jsonb_build_object('noegle',f.noegle,'family_id',NULL,'sted_id',NULL,'bevis',jsonb_build_object('art','persona','persona_id',pg_temp.nu_persona(f.bevis)),
+      'dato',jsonb_build_object('char_from',3,'char_to',length(f.vaerdi->>'raw'),'date_min',f.dag,'date_max',f.dag,'date_qualifier',NULL,'date_certainty',NULL)) ORDER BY f.noegle)
+    FROM nu_f f WHERE f.praedikat='event.marriage'))
+FROM private.creation_import i WHERE i.import_key='pp-nye';
 \else
 SELECT pg_temp.pp_import('pp-lille',ARRAY['person.title','person.occupation','person.death','event.marriage','event.divorce']) \g /dev/null
 SELECT pg_temp.pp_kort('pp-lille',98001,ARRAY[-98001]),pg_temp.pp_kort('pp-lille',98003,ARRAY[-98003,-98004,-98005]),pg_temp.pp_kort('pp-lille',98008,ARRAY[-98008]) \g /dev/null
@@ -165,5 +243,10 @@ FROM private.source_persona_identity s WHERE NOT EXISTS (SELECT 1 FROM private.s
 COMMIT;
 SELECT set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',false) \g /dev/null
 UPDATE public.program_proeve SET ark=ark||jsonb_build_object('tilstand',private.tillaeg_tilstand(ark->'maal',import_id));
+-- Kortene får de summer, søgningen giver nu.
+\if :{?program_nye}
+UPDATE public.program_proeve p SET ark=p.ark||jsonb_build_object('nye',(SELECT jsonb_agg(n||jsonb_build_object('kandidater_sha256',s.kandidater_sha256) ORDER BY nr)
+  FROM jsonb_array_elements(p.ark->'nye') WITH ORDINALITY x(n,nr) JOIN private.tillaeg_kandidat_summer(p.import_id,p.ark->'nye') s ON s.persona_key=n->>'persona_key'));
+\endif
 ANALYZE;
 \echo 'OK tillaeg-kerne: program'

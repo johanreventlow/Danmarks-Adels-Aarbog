@@ -45,6 +45,8 @@ export type Bogtekst = {
   kontrol: BogKontrol[];
   bliver: { source_id: number | string; poster: number }[];
   aabne_importer: string[]; aabne_koersler: string[];
+  /** Udgivne importer, der ikke længere kan fortrydes, når teksten er dækket. Mangler i en database uden tallet. */
+  importer_lukkes?: number;
   plan_sha256: string;
 };
 /** Et sted i databasen. Uden fra og til gælder det hele feltet. */

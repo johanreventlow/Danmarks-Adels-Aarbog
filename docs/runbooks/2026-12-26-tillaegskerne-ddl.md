@@ -1,11 +1,14 @@
 # Tillægskernen: udrulning i prod (#883)
 
-> **To af tre blokke er kørt i prod 2026-12-27:** `tillaeg-status` ([§127](../database-historik.md)) og `tillaeg-binding` ([§129](../database-historik.md)).
-> **`tillaeg-kerne` er ikke kørt.** Skal du køre den, så læs [afsnit 5](#5-blokken-tillaeg-kerne) og [afsnit 6](#6-når-udgangspunktet-skifter).
+> **Alle fire blokke er kørt i prod:** `tillaeg-status` ([§127](../database-historik.md)) og `tillaeg-binding` ([§129](../database-historik.md)) 27/12,
+> `tillaeg-kerne` ([§136](../database-historik.md)) 31/12 og `tillaeg-nye-personer` ([§139](../database-historik.md)) 1/1-2027. Afsnit 1-5 er derfor historik, bortset fra kodernes forklaring og tilbagerulningerne.
+> **`tillaeg-nye-personer`** står i [afsnit 8](#8-blokken-tillaeg-nye-personer). Kør ikke `koer-blok.zsh tillaeg-kerne --efter` mere. Den er bygget
+> oven på slægtsnavnene i mandslinjen (`slaegtsnavn-mandslinje`, [§137](../database-historik.md)), som var den nyeste ændring i prod før den.
 
 Runbooken dækker tre blokke i [planen](../superpowers/plans/2026-12-26-tillaegskerne.md): `tillaeg-status` (opgave 5a, kørt; afsnit 1-3),
-`tillaeg-binding` (opgave 2 og 3, kørt; [afsnit 4](#4-blokken-tillaeg-binding)) og `tillaeg-kerne` (opgave 4-12; afsnit 5-7). Hvordan et tillæg selv
-udgives, og hvad man gør, når det går galt, står i [afsnit 7](#7-når-et-tillæg-skal-udgives).
+`tillaeg-binding` (opgave 2 og 3, kørt; [afsnit 4](#4-blokken-tillaeg-binding)) og `tillaeg-kerne` (opgave 4-12, kørt; afsnit 5-7). Hvordan et tillæg selv
+udgives, og hvad man gør, når det går galt, står i [afsnit 7](#7-når-et-tillæg-skal-udgives). En fjerde blok, `tillaeg-nye-personer`, har sin
+[egen plan](../superpowers/plans/2026-12-28-tillaeg-nye-personer.md) og står i [afsnit 8](#8-blokken-tillaeg-nye-personer).
 
 Blokken `tillaeg-status` i `db-migrations.sql` tilføjer to funktioner, der kun læser:
 
@@ -178,6 +181,9 @@ Den nægter, og intet er ændret, med:
 
 ## 5. Blokken tillaeg-kerne
 
+**Kørt i prod 31/12 (§136).** Afsnittet står, som det var før kørslen. Skal kernen rulles tilbage, så rul først de nyere blokke tilbage: `tillaeg-nye-personer`, hvis den er
+lagt på, og derefter `slaegtsnavn-mandslinje` ([dens vejledning](2026-12-31-slaegtsnavn-mandslinje-ddl.md)).
+
 **Hvad den gør:** gør det muligt senere at føje nye oplysninger fra en trykt liste til personer, der allerede er i databasen (et »tillæg«), i én samlet
 udgivelse, der kan fortrydes. Blokken selv udgiver intet. 42 nye funktioner, 36 ændrede, én ny tom tabel (`private.tillaeg_udgivelse`), en ny trigger på
 `private.creation_import`, to nye tomme kolonner på `private.creation_import_godkendelse` og to udvidede tabelregler. **Ingen rækker ændres, og hverken gæst,
@@ -347,29 +353,29 @@ profil til et tillæg, før I er sikre på, at blokken skal blive.** Den nægter
 
 ## 6. Når udgangspunktet skifter
 
-Blokken er bygget mod det SQL, der var i prod, da den blev skrevet. Hver gang en anden databaseændring kommer i prod først (993, 990 og 991 er i prod og taget med), skal
-udgangspunktet flyttes. Ellers stopper `--foer` med `TK_FOER_AFVIGER` eller `TK_FOER_TILSTAND`, eller tilbagerulningen ville sætte forældede funktioner ind. Prøver og scripts skal ikke
-skrives om. Gør det på PR'ens gren, i denne rækkefølge:
+Blokken `tillaeg-nye-personer` er bygget mod det SQL, der var i prod, da den blev skrevet. Hver gang en anden databaseændring kommer i prod først, skal udgangspunktet
+flyttes; senest efter slægtsnavnene (§137). Ellers stopper `--foer` med `TN_FOER_AFVIGER` eller `TN_FOER_TILSTAND`, eller tilbagerulningen ville sætte forældede funktioner
+ind. Prøver og scripts skal ikke skrives om. Gør det på PR'ens gren, i denne rækkefølge:
 
-1. **Flet main ind** (`git merge origin/main`). Blokken `tillaeg-kerne` og dens verify-enhed skal stadig stå **sidst** i `db-migrations.sql` og `db-verify.sql`.
-2. **Løs funktioner, begge har ændret, i hånden**, både i `schema.sql` og i blokken; de to skal være ens. Eksempel: `private.check_import_regel` blev ændret af både 991 og denne
-   blok. Tag begge regler med, og prøv dem begge. Funktioner, som en anden blok har ændret, og som denne også erstatter, skal bygge på den **nye** krop.
+1. **Flet main ind** (`git merge origin/main`). Blokken og dens verify-enhed skal stadig stå **sidst** i `db-migrations.sql` og `db-verify.sql`.
+2. **Løs funktioner, begge har ændret, i hånden**, både i blokkens sektion i `schema.sql` og i blokken; de to skal være ens. Uden for sektionen skal `schema.sql` være prods.
+   En funktion, som en anden blok har ændret, og som denne også erstatter, skal bygge på den **nye** krop. Tag begge regler med, og prøv dem begge.
 3. **Ret `tools/tillaeg-kerne-ddl/udgangspunkt.sh`:** `PROD_SQL` til main-commit'et med det SQL, der nu er i prod (hele id'et på én linje; CI henter det), en ny linje
    **øverst** i `TIDLIGERE` for hver ny blok (glemmes den, stopper `synk.py` og opgraderingstestens trin 0), og `BOG_COMMIT`, hvis bøgerne er ført ind med et nyere commit, eller den nye blok har erstattet en af importens funktioner. Ret kun `FORGAENGERE`, hvis denne blok bruger noget fra den nye.
 4. **Kør `python3 tools/tillaeg-kerne-ddl/synk.py`.** Den henter de gamle funktioner fra `PROD_SQL`, skriver dem i før-kontrollen og tilbagerulningen og retter summerne i
    `koer-blok.zsh`. Kør den også, hver gang blokken, verify-enheden eller en af hjælpefilerne ændres. `synk.py --tjek` ændrer intet og siger, om noget mangler.
-   Stopper den, er intet skrevet, undtagen ved »summer i db-verify.sql«, hvor resten er skrevet. Tre af stoppene skal et menneske tage stilling til:
-   - **»blokken erstatter funktioner, som en anden ændring har rørt i prod«.** Prods udgave er en anden end den, blokken er skrevet ud fra
-     (`tools/tillaeg-kerne-ddl/byggegrundlag.txt`), så den andens regel kan være faldet ud i punkt 2, **selv om `schema.sql` og blokken er enige**. Læs forskellen, og se især på de
-     nye linjer, der ikke står i blokken, og på de linjer, prod har **fjernet**, og som blokken stadig har: dem ville blokken sætte ind igen. Er noget galt, så ret blokken og `schema.sql`. Bekræft derefter hver funktion for sig:
-     `python3 tools/tillaeg-kerne-ddl/synk.py --bekraeft 'private.check_import_regel'`. Der er med vilje ingen vej til at bekræfte flere på én gang.
+   Stopper den, er intet skrevet. Tre af stoppene skal et menneske tage stilling til:
+   - **»tillaeg-nye-personer er ikke bygget på de nuværende udgaver«.** Prods udgave af en funktion er en anden end den, blokken er skrevet ud fra
+     (`tools/tillaeg-kerne-ddl/byggegrundlag-nye-personer.txt`), så den andens regel kan være faldet ud i punkt 2, **selv om `schema.sql` og blokken er enige**. Sammenlign
+     blokkens udgave med prods, og se især efter linjer, prod har **fjernet**, og som blokken stadig har. Skriv derefter den nye sum, som beskeden viser, i filen.
    - **»tilstanden … passer ikke til blokken«.** Før-kontrollens liste over de funktioner og tabeller, blokken bruger, er læst af det gamle `PROD_SQL`. Beskeden viser også de
      funktioner, blokken kun **kalder**, og som er ændret siden. Dem skal ingen bekræfte, så læs dem nu: virker blokken stadig med dem? Læs så listen igen på en
      lokal PostgreSQL: `python3 tools/tillaeg-kerne-ddl/synk.py --udgangspunkt <navn på en ny base>`. Den bygger basen, læser den og fjerner den igen.
-   - **»summer i db-verify.sql, der skal rettes i hånden«.** Ældre verify-enheder kontrollerer også de funktioner, blokken erstatter; linjenumrene og de rigtige summer står i
-     beskeden. Der er to former. Står der én sum, er det **blokkens** nye. Står der `CASE WHEN <blokken er der ikke> THEN '<sum>' ELSE '<sum>' END`, er den efter `THEN`
-     **prods** (den, der gælder uden blokken) og den efter `ELSE` **blokkens**. Når en anden blok har ændret funktionen, skal begge altså som regel skiftes. Blokkens egen enhed
-     (`tillaeg-kerne`) tjekkes ikke her; er den forældet, bliver `test-tillaeg-kerne-upgrade.sh` rød i trin 1.
+     **Se også `kendte-afvigelser.txt` efter:** en godkendt linje med `foer` gælder én bestemt sum. Har den nye blok ændret en tabel eller funktion, der står dér, passer
+     linjen ikke mere, og `--foer` siger nej i prod. Efter §137 er det seks tabeller med en ny trigger; deres nye summer er regnet ud og ikke målt i prod.
+   - **»db-verify.sql passer ikke til blokken«.** Blokkens egen enhed skal have blokkens summer. En ældre enhed, der også kontrollerer en af funktionerne, skal have to:
+     `CASE WHEN <blokken er der ikke> THEN '<sum>' ELSE '<sum>' END`, hvor den efter `THEN` er **prods** og den efter `ELSE` er **blokkens**. Når en anden blok har ændret
+     funktionen, skal begge altså som regel skiftes.
 
    De øvrige stop siger, at noget mangler eller er skrevet forkert:
 
@@ -377,26 +383,25 @@ skrives om. Gør det på PR'ens gren, i denne rækkefølge:
    |---|---|
    | »PROD_SQL skal være hele commit-id'et«, »… findes ikke ved …«, »… skal stå præcis én gang i …/udgangspunkt.sh« | Ret `udgangspunkt.sh`; kør `git fetch`, hvis commit'et ikke er hentet |
    | »TIDLIGERE … mangler en linje for«, »den nyeste blok i prod er«, »TIDLIGERE_FRA=… er ikke en blok« | Skriv den nye blok øverst i `TIDLIGERE` (punkt 3) |
-   | »blokken erstatter funktioner, der er ens med prods« | En anden blok har allerede lavet samme ændring. Tag funktionen ud af blokken |
-   | »funktioner i schema.sql er hverken prods eller i blokken« | En funktion er rettet i `schema.sql`, men ikke i blokken, eller mains udgave kom ikke med i fletningen |
+   | »funktioner i schema.sql er hverken prods eller i blokken« | En funktion er rettet i `schema.sql` uden for blokkens sektion, `PROD_SQL` er forældet, eller mains udgave kom ikke med i fletningen |
+   | »tillaeg-kerne er i prod og må ikke rettes« | Kernens blok, før-kontrol eller tilbagerulning er ændret. Læg prods udgave tilbage; en rettelse hører til i en ny blok |
+   | »… er ikke ens med sin sektion i schema.sql«, »… må kun have funktioner og deres rettigheder«, »… skifter mere end kroppen på« | Blokken og sektionen er ikke ens, eller blokken gør noget, dens før-kontrol og tilbagerulning ikke kender |
+   | »… erstatter funktioner, der er ens med dem før«, »… har linjer for funktioner, blokken ikke erstatter« | En anden blok har allerede lavet samme ændring. Tag funktionen ud af blokken og ud af `byggegrundlag-nye-personer.txt` |
    | »funktioner findes i mere end én form« | En funktion har fået nye argumenter, og den gamle er der stadig. Fjern den ene i `schema.sql` |
-   | »tilbagerulningen nævner funktioner, blokken ikke tilføjer« | Ret `FOERST` og `MED_TABELLEN` øverst i `synk.py` |
-   | »prods SQL har allerede arten forslag eller operationen tillaeg«, »… skal stå præcis én gang i prods schema.sql« | En anden blok har rørt de to tabelregler. Stop, og tal med den, der byggede blokken |
-   | »kendte-afvigelser.txt linje …«, »byggegrundlag.txt: linjen …« | Ret linjen; en afvigelse skal have en skrevet begrundelse |
+   | »kendte-afvigelser.txt linje …« | Ret linjen; en afvigelse skal have en skrevet begrundelse |
    | »… skal stå præcis én gang i koer-blok.zsh«, et mærke, der mangler, eller en funktion, der ikke kan læses (»argumentet«, »har intet sprog«, »har ingen krop«, »forventede netop ét SET«) | Filen er rettet i hånden, hvor den ikke må, eller en funktion er skrevet på en ny måde. Se efter i `git diff` |
    | »ikke ens med blokken og prods SQL« (kun `--tjek`) | Kør `synk.py` uden `--tjek` |
    | »kun en lokal PostgreSQL er tilladt«, »er ikke et nyt navn til en base«, »kunne ikke bygges«, »har ikke:«, »tilstanden kunne ikke læses«, »psql mod …« (kun med en base) | Basens navn eller miljøet er forkert. En halvt bygget base bliver liggende: slet den, og prøv igen |
-   | »er ikke præcis én af de funktioner, blokken erstatter«, »der er intet at bekræfte« (kun `--bekraeft`) | Skriv funktionen, som `synk.py` viste den; kun én, der venter, kan bekræftes |
    | »tilstanden … er ikke den, … har« (kun `--tjek-base`) | Kør `--udgangspunkt` igen, hvis basen er en ren base af `PROD_SQL` |
 
    Se til sidst ændringen igennem med `git diff`: står der en funktion, du ikke ventede, så find ud af hvorfor.
-5. **Pensionér de andre blokkes opgraderingstests:** `tests/sql/test-tillaeg-kerne-upgrade.sh` afløser dem. Tag dem ud af `ci.yml`, og giv dem en linje i
+5. **Pensionér de andre blokkes opgraderingstests:** `tests/sql/test-tillaeg-nye-personer-upgrade.sh` afløser dem. Tag dem ud af `ci.yml`, og giv dem en linje i
    `tests/ikke-i-ci.txt`. `TIDLIGERE` sørger for, at deres tilbagerulning stadig prøves.
-6. **Kør igen:** `test-tillaeg-kerne-upgrade.sh`, `test-tillaeg-kerne.sh`, `test-tillaeg-binding.sh`, `test-tillaeg-program.sh`, `test-bogtekst.sh`, bogprøven
-   `test-tillaeg-bog.sh`, `tools/tillaeg-kerne-ddl/proev-lokalt-kerne.sh` og `proev-lokalt.sh`, `python3 tests/sql/tillaeg-laase-inventar.py`, R-suiten og Python-suiten. Dan `laesere.tsv` igen
+6. **Kør igen:** `test-tillaeg-nye-personer-upgrade.sh`, `test-tillaeg-kerne.sh`, `test-tillaeg-binding.sh`, `test-tillaeg-program.sh`, `test-tillaeg-ende-til-ende.sh`, `test-bogtekst.sh`,
+   bogprøven `test-tillaeg-bog.sh`, `tools/tillaeg-kerne-ddl/proev-lokalt-nye.sh`, `python3 tests/sql/tillaeg-laase-inventar.py`, R-suiten og Python-suiten. Dan `laesere.tsv` igen
    (`docs/evidensbaseret-genimport/praesenslister-forundersoegelse/bogtekst/README.md`), hvis en ændring læser bogens tekst.
-7. **Kør importprogrammet på en base, der er opgraderet fra prods SQL,** og ikke kun på en frisk. CI gør det ikke. Opgraderingstesten gemmer basen `<præfiks>_p`:
-   `TILLAEG_PROGRAM_SKABELON=<præfiks>_p bash tests/sql/test-tillaeg-program.sh <nyt præfiks>`.
+7. **Kør importprogrammet på en base, der er opgraderet fra prods SQL,** og ikke kun på en frisk. CI gør det ikke. Opgraderingstesten gemmer basen `<præfiks>_n`:
+   `TILLAEG_PROGRAM_SKABELON=<præfiks>_n bash tests/sql/test-tillaeg-program.sh <nyt præfiks>`.
    **Tidskravene:** er maskinen optaget af andet, kan prøverne køres med `TILLAEG_TID_FAKTOR=3`, som ganger kravene. Så er alt andet end farten vist. De rigtige krav
    skal være vist mindst én gang uden faktoren på en maskine i ro. `koer-blok.zsh` nægter at køre med den (`TILLAEG_TESTFLAG`), så generalprøven og udrulningen
    altid har de rigtige grænser.
@@ -447,3 +452,108 @@ Er alle tillæggets personer slettet, er der intet at udgive, og det genåbnede 
 længere fortrydes, og der skal intet nyt ark til.
 
 **Før den første kilde mærkes som sletbar**, skal projektejeren tage stilling til de tre kendte rester i planens opgave 10 (tabellen under »Slet helt« efter et fortrudt tillæg).
+
+## 8. Blokken tillaeg-nye-personer
+
+**Kørt i prod 1. januar 2027** ([§139](../database-historik.md)). Generalprøven på en kopi af prod var grøn 1. januar 2027. Supabases rolle `service_role` må i prod kalde `_version_delete_row`; før-kontrollen,
+verify-enheden og tilbagerulningen siger ja til præcis den ene rolle på den ene funktion (`tools/tillaeg-kerne-ddl/kendte-afvigelser.txt`).
+
+**Hvad den gør:** et tillæg kan også oprette de børn og ægtefæller, en trykt liste har, og databasen mangler. Uden blokken kan et tillæg kun opdatere dem, der er der i forvejen.
+27 nye funktioner og 24 ændrede; ingen tabeller, og ingen rækker ændres. **Gæster og medlemmer skal ikke kunne se forskel, når blokken er lagt på.**
+
+**Redaktøren mærker én forskel med det samme, også uden et tillæg:** slettes et barn med »Slet helt«, bliver forældrenes vielse stående. Før blev den slettet med barnet
+(`docs/decisions.md`, 31/12). Er den slettede selv en af ægtefællerne, slettes vielsen som før. Kontrollisten viser det, der bliver.
+
+### Hvad der kan ses, når et tillæg bruger den
+
+Det sker først ved den første liste med nye personer, som kræver sit eget ja. Alle nye oprettes som levende og private, også når listen viser en død; en redaktør gør en død synlig bagefter.
+
+- **En gæst eller et medlem kan se, at en kendt person har fået et ægteskab mere, men ikke med hvem.** Den nye ægtefælles navn og oplysninger vises ikke.
+- **Får et afdødt par et nyt barn, der lever, lukkes parrets familie for gæster og medlemmer,** som reglen er for alle familier med en nulevende. Kilden på parrets vielse kan de så ikke se
+  mere, og familiens årstal tæller ikke med i forældrenes viste årsspænd. Arket viser hvilke familier, før det godkendes.
+
+### Rækkefølge og forudsætninger
+
+- `tillaeg-kerne` (§136) og `slaegtsnavn-mandslinje` (§137) er i prod; mangler en af dem, stopper `--foer` med `TN_FOER_FORGAENGER`. `PROD_SQL` i
+  `tools/tillaeg-kerne-ddl/udgangspunkt.sh` er det SQL, der er i prod **nu**.
+- Bogprøven er grøn: `BEHOLD=<navn> bash tests/sql/test-tillaeg-bog.sh <præfiks>` (over en halv time, ikke i CI), og derefter hele scriptet på den base, den gemmer:
+  `bash tools/tillaeg-kerne-ddl/proev-lokalt-nye.sh <navn> <nyt præfiks> <ny mappe>`.
+- **Læg blokken på, før det første tillæg udgives.** Ligger der allerede et tillæg i databasen, er blokken stadig prøvet med det, men kernens sammenligning af bøgernes fortrydelse
+  i generalprøven kan så afvige, og det skal først forklares.
+- Ingen import er i gang: halvt skrevet, skrevet uden at være udgivet, eller skjult (`TN_FOER_IMPORT`). En, der kun er oprettet, gør ikke noget.
+- Som ellers: projektejerens ja til det bestemte commit, grøn CI, frisk kopi, og ingen anden ændrer databasen imens.
+
+### Låse
+
+Blokken udskifter kun funktioner og låser ingen tabel, så ingen læser eller redaktør venter. Lokalt tager den omkring 40 ms; tallet fra prod er ukendt. Tilbagerulningen
+låser ni af importens tabeller for skrivning, mens den ser efter spor. Læsere venter ikke; en udgivelse i gang får lov at blive færdig, og scriptet prøver igen
+op til 10 gange (omkring 13 sekunder). Varer udgivelsen længere, giver scriptet op, og intet er ændret; kør det igen, når udgivelsen er færdig.
+
+### Kommandoer
+
+Som i [afsnit 5](#kommandoer-1), med det andet bloknavn:
+
+```bash
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer                      # 1. tørløb: kontrol af filerne, ingen forbindelse
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh kopi                                   # 2. frisk kopi
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --backup             # 3. dump til generalprøven, taget efter kernen
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --generalproeve <dumpfil>   # 4. hele forløbet på en lokal kopi
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --foer               # 5. før-kontrol i prod; læser kun
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --jeg-mener-det      # 6. blokken; kalder selv kraev-frisk
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer --efter              # 7. efterkontrol; læser kun
+```
+
+Linjerne er dem fra afsnit 5. `OK efter_nye` kommer i stedet for `OK efter_kerne`: hver imports opsætning kan læses, rollekontrollen siger nej til gæst og medlem, og tallet er antallet af
+tillæg i databasen. **Kør ikke `koer-blok.zsh tillaeg-kerne --efter` bagefter:** den sammenligner med
+databasen, som den var før denne blok, og kan derfor sige `TILLAEG_KATALOG`, selv om alt er i orden.
+
+### Hvis noget går galt
+
+Koderne i afsnit 2 og 5 gælder også her. Desuden:
+
+| Kode | Hvad er sket | Hvad gør du |
+|---|---|---|
+| `TN_FOER_FORGAENGER` | En af de blokke, der skal være der først, mangler; linjen siger hvilken. Intet er ændret | Læg den på først |
+| `TN_FOER_FINDES` | Blokken, eller en del af den, ligger der allerede | Kør `--efter` |
+| `TN_FOER_AFVIGER` | En funktion, blokken erstatter, er ikke kernens; linjen siger hvilken. Intet er ændret | En anden ændring er kommet i prod. Stop, og byg blokken om, så den tager den med |
+| `TN_FOER_IMPORT` | En import er ikke lukket; linjen siger hvilken. Intet er ændret | Gør importen færdig, eller fortryd den, og prøv igen |
+| `TN_FOER_TILSTAND` | En funktion eller tabel, blokken bruger, er ikke, som kernen og prods SQL giver den. Ordene i parentes er forklaret ved `TK_FOER_TILSTAND` i afsnit 5. Intet er ændret | Som ved `TK_FOER_TILSTAND` |
+| `TILLAEG_EFTER` med `TN_EFTER_PROFIL` | En imports opsætning kan ikke læses efter blokken | Stop, og vis linjen. I prod: rul blokken tilbage |
+| `TILLAEG_EFTER` med `TN_EFTER_ADGANG` | Redaktionens rollekontrol lader en gæst eller et medlem komme igennem | Rul blokken tilbage med det samme, og find årsagen |
+| `TILLAEG_EFTER` med `VERIFY_FAILED: tillaeg-nye-personer`, eller udskriften mangler blokkens linje | Blokken ligger der ikke, som den skal | I prod: stop, og vis linjen |
+
+### Slægtsnavnene i mandslinjen (§137)
+
+De to blokke deler ingen funktion, men de virker sammen:
+
+- Får en far et slægtsnavn, og opretter et tillæg et barn til ham, får barnet det arvede navn med det samme. Kendte personers viste navne ændres ikke.
+- Rettes farens slægtsnavn bagefter, lukker det ikke tillæggets frist og hindrer ikke fortrydelsen; børnenes viste navn følger med.
+- Slettes et barn med »Slet helt«, søges det også under sit eget registrerede slægtsnavn, når det afgøres, om forældrenes vielse kan blive.
+
+### Når blokken skal bygges om
+
+Kommer en anden databaseændring i prod imellem, så følg [afsnit 6](#6-når-udgangspunktet-skifter).
+
+### Tilbagerulning
+
+Sætter prods nuværende udgave af de 24 funktioner tilbage og fjerner de 27 nye. Ingen data røres. **Bagefter sletter »Slet helt« af et barn igen forældrenes vielse, og det kan ikke
+fortrydes.** Kræver en frisk kopi:
+
+```bash
+zsh tools/tillaeg-kerne-ddl/koer-blok.zsh tillaeg-nye-personer fortryd-ddl --jeg-mener-det
+```
+
+Kør derefter `--foer`; `OK foer` betyder, at alt er som før blokken. Skal slægtsnavnene (§137) eller kernen (§136) også rulles tilbage, så gør det bagefter og i den
+rækkefølge. Så længe denne blok ligger der, nægter kernens tilbagerulning med `TK_FORTRYD_DRIFT`. **Slægtsnavnenes tilbagerulning nægter ikke, men må heller ikke køres først:**
+»Slet helt« bruger derefter en funktion, der er væk, og fejler, til blokken også er rullet tilbage eller slægtsnavnene er lagt på igen.
+
+**Efter det første gemte tillæg med en ny person er der ingen vej tilbage, heller ikke når tillægget er fortrudt, eller de nye er slettet helt.** Kernens funktioner kan
+kun fortryde og slette det, kernen selv skriver. De ville lade den nye person ligge, eller ikke finde alle steder, hun er nævnt. Vejen frem er da en rettelse i en ny blok.
+Tillæg med kun kendte personer hindrer ikke tilbagerulningen; dem kan kernen fortryde bagefter. Den nægter, og intet er ændret, med:
+
+- `TN_FORTRYD_TRANSAKTION`: filen blev kørt uden `-1` eller med et andet isolationsniveau end `read committed`. Brug scriptet; det sætter begge dele.
+- `TN_FORTRYD_BRUGT`: et tillæg har haft en ny person. Linjen siger, hvor mange spor der er på kort, i godkendelser, trin og koblinger og i det skrevne; aldrig hvem.
+- `TN_FORTRYD_IMPORT`: en import er ikke lukket. Gør den færdig, eller fortryd den, og prøv igen.
+- `TN_FORTRYD_DRIFT`: en senere ændring har rørt en af de 51 funktioner, eller kun en del af blokken findes. Rul den senere ændring tilbage først.
+
+**Kør ikke `db-rls.sql` eller `schema.sql` fra et checkout med blokken efter en tilbagerulning.** De ville lægge dele af den på igen.

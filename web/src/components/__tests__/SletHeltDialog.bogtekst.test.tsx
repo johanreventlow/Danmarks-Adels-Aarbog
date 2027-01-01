@@ -57,6 +57,21 @@ it('en post, der hører til en anden profil, siger det, også uden et sted at d�
   fireEvent.click(screen.getByRole('checkbox', { name: 'Jeg har set, at teksten bliver stående i linje 1' }));
   expect(sletKnap().disabled).toBe(false);
 });
+it.each([[1, /Én udgivet import kan ikke længere fortrydes/], [3, /3 udgivne importer kan ikke længere fortrydes/]])('siger før sletningen, at %i importer ikke kan fortrydes bagefter', async (antal, tekst) => {
+  setup(preview(bog({ importer_lukkes: antal })));
+  expect(await screen.findByText(tekst)).toBeTruthy();
+});
+it.each([[0], [undefined]])('siger intet om importer, når tallet er %s', async (antal) => {
+  setup(preview(bog({ importer_lukkes: antal })));
+  await screen.findByRole('heading', { name: 'Bogens tekst' });
+  expect(screen.queryByText(/kan ikke længere fortrydes/)).toBeNull();
+});
+it('siger det også, når kun bogens tekst dækkes', async () => {
+  setup(preview(bog({ kontrol: [linje()] })), { loadKildetekstPreview: vi.fn().mockResolvedValue(daekPreview({ importer_lukkes: 2 })) });
+  await vis(); fireEvent.click(radio('Dæk stedet')); seDaekning();
+  const { gruppe } = await bekraeft();
+  expect(within(gruppe).getByText(/2 udgivne importer kan ikke længere fortrydes/)).toBeTruthy();
+});
 it('en grund, siden ikke kender, vises som en sætning og ikke som en kode', async () => {
   setup(preview(bog({ kontrol: [linje({ grund: 'helt_ny_grund' })] })));
   expect(await screen.findByText(/Siden kender ikke grunden/)).toBeTruthy();

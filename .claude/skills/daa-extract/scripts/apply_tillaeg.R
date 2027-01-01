@@ -9,7 +9,9 @@
 
 tillaeg_felter <- c("import_id", "formaal", "maal", "ark_sha256", "tilstand", "manifester", "forventet_vaekst")
 tillaeg_maal_arter <- c("personer", "familier", "godser", "organisationer", "steder", "fortolkninger")
-tillaeg_trin <- c("godkendelse", "person", "accept", "faktum", "vielse")
+tillaeg_trin <- c("godkendelse", "ny_person", "person", "accept", "ny_familie", "nyt_barn", "faktum", "vielse")
+# Det, en ny familie må lægge til om andre: familien selv og den kendte partners række, også i de to samlede læseres svar.
+tillaeg_ny_familie_maa <- c("familier", "medlemsraekker", "kreds", "slaegt_familier")
 tillaeg_dele <- c("person", "family", "estate", "organisation", "place", "fact", "relation", "assertion", "conclusion", "family_member", "citation")
 tillaeg_laasetrin <- c("P0", "P1", "P1a", "P1b", "P2", "P3", "P4", "P6", "P7", "P8", "P9", "P11", "P12", "P13", "MAAL")
 tillaeg_taellinger <- c("personer", "fakta", "paastande", "konklusioner", "citationer", "familier", "medlemsraekker", "billeder", "person_fakta",
@@ -35,6 +37,10 @@ tillaeg_forklaring <- c(
   TILLAEG_FORTRYD_MAAL_MANGLER = "tillæggets rækker kan ikke føres tilbage til en person, familie eller et gods, for eksempel fordi personen siden er slettet; tillægget kan ikke fortrydes med programmet",
   TILLAEG_FOR_MANGE_OPLYSNINGER = "del listen i flere tillæg med hver sit ark; højst 800 oplysninger i hvert",
   TILLAEG_VAEKST = "det, en gæst eller et medlem kan se, vokser ikke præcis som ventet; arket eller forslagene kan være forældede: hent forslagene igen, lav et nyt ark og prøvekør det, og sig til, hvis tallene stadig afviger. Nævnes en person, der bliver synlig eller skjult, er det listens fødsels- eller dødsdato, der ændrer det: skriv datoen i Redaktionen først",
+  TILLAEG_NY_SYNLIG = "en gæst eller et medlem kan se noget om en ny person; intet er gemt",
+  TILLAEG_NY_IKKE_OPRETTET = "serveren har ikke kvitteret for hver ny person og familie",
+  TILLAEG_VIRKNING_UFORKLARET = "de nye bånd ændrer noget andet, end kortene forklarer; se tallene og ret arket",
+  TILLAEG_VIRKNING_KRAEVER_KOPI = "--maal-virkning kører kun mod en lokal kopi (--lokal-kopi)",
   TILLAEG_AUTORISATION_MANGLER = "hvert manifest skal have en autorisation; de udstedes efter prøvekørslen",
   REIMPORT_WRITER_AUTHORIZATION_INVALID = "autorisationen er udløbet (10 minutter), brugt eller udstedt til et andet manifest; udsted en ny",
   KAEDE_MAAL_AFVIGER = "programmet rammer en anden base end den, der er nævnt i --forventet-maal; se ~/.Renviron",
@@ -132,13 +138,33 @@ tillaeg_ren_detalje <- function(kode, detalje, elementer = NULL) {
   if (kode == "TILLAEG_LAAS_OPTAGET") return(svar(if (detalje %in% tillaeg_laasetrin) detalje else ""))
   if (kode == "TILLAEG_GRUNDLAG_AENDRET") return(svar(if (all(liste %in% tillaeg_dele)) detalje else ""))
   if (kode == "TILLAEG_MAAL_UGYLDIG") return(svar(if (hoved %in% tillaeg_maal_arter) hoved else ""))
+  if (kode == "IMPORT_FORTRYD_AFVIGELSE") return(svar(tillaeg_afvigelser(detalje), rest = TRUE))
   alle <- strsplit(detalje, " ", fixed = TRUE)[[1L]]
   form <- c("^trin=[a-z_]{1,40}$", "^sqlstate=[0-9A-Z]{5}$", "^regel=[a-z0-9_]{1,63}$", "^tabel=[a-z_]{1,40}(\\.[a-z_]{1,63})?$",
             # Et forslag hedder altid sit uuid. Importens egen nøgle vises kun, når den står i pakken.
             "^element=tillaeg:(accept|faktum|vielse):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
-  ord <- alle[vapply(alle, function(o) any(vapply(form, grepl, TRUE, x = o)) || (grepl("^element=(tillaeg:godkendelse|import-(activate|hide|reverse)):", o) && sub("^element=", "", o) %in% elementer), TRUE)]
+  ord <- alle[vapply(alle, function(o) any(vapply(form, grepl, TRUE, x = o)) || (grepl("^element=(tillaeg:(godkendelse|ny_person|ny_familie|nyt_barn)|import-(activate|hide|reverse)):", o) && sub("^element=", "", o) %in% elementer), TRUE)]
   tilstand <- sub("^sqlstate=", "", grep("^sqlstate=", ord, value = TRUE))
   svar(paste(grep("^sqlstate=", ord, value = TRUE, invert = TRUE), collapse = " "), if (length(tilstand)) tilstand[[1L]], length(ord) < length(alle))
+}
+
+# Fortrydelsens afvigelser som art, tabel og nøgle. Alt andet i dem, og enhver værdi, der ikke er et tal, et id eller en rolle, udelades.
+tillaeg_afvigelser <- function(detalje) {
+  liste <- tryCatch(jsonlite::fromJSON(detalje, simplifyVector = FALSE), error = function(e) NULL)
+  ord <- function(v, form) if (is.character(v) && length(v) == 1L && grepl(form, v)) v
+  linje <- function(a) {
+    art <- ord(a[["art"]], "^[A-Z_]{1,40}$")
+    if (is.null(art)) return(NULL)
+    pk <- a[["pk"]] %||% a[["fra_pk"]]
+    noegle <- unlist(lapply(names(pk), function(n) {
+      v <- pk[[n]]
+      v <- if (is.numeric(v) && length(v) == 1L) format(v, scientific = FALSE, trim = TRUE) else ord(v, "^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|partner|barn)$")
+      if (!is.null(v) && grepl("^[a-z_]{1,40}$", n)) paste0(n, "=", v)
+    }))
+    paste(c(art, ord(a[["tabel"]] %||% a[["fra_tabel"]], "^[a-z_]{1,40}(\\.[a-z_]{1,63})?$"), noegle), collapse = " ")
+  }
+  linjer <- unlist(lapply(liste, function(a) if (is.list(a)) linje(a)))
+  paste(c(utils::head(linjer, 20L), if (length(linjer) > 20L) paste("og", length(linjer) - 20L, "mere")), collapse = "; ")
 }
 
 # Teksten gemmes i en ny fil, som kun ejeren kan læse fra første byte. Returnerer stien eller NULL.
@@ -166,7 +192,9 @@ tillaeg_kun_en <- function(vaerdi, proeve) is.character(vaerdi) && length(vaerdi
 # Læser pakken og alle dens manifester og prøver alt, der kan prøves uden basen. Der er endnu ingen forbindelse.
 tillaeg_laes_pakke <- function(sti, sum, mode, formaal) {
   pakke <- jsonlite::parse_json(tillaeg_laes_fil(sti, sum, "TILLAEG_PAKKE_SUM"), simplifyVector = FALSE)
-  tillaeg_krav(reimport_named(pakke, tillaeg_felter) && tillaeg_kun_en(pakke$import_id, reimport_uuid) && tillaeg_kun_en(pakke$ark_sha256, reimport_hash) &&
+  # Kun et tillæg med nye har feltet; uden det er pakken, som den var.
+  felter <- c(tillaeg_felter, intersect("nye_virkning", names(pakke)))
+  tillaeg_krav(reimport_named(pakke, felter) && tillaeg_kun_en(pakke$import_id, reimport_uuid) && tillaeg_kun_en(pakke$ark_sha256, reimport_hash) &&
     reimport_named(pakke$maal, tillaeg_maal_arter) && is.list(pakke$manifester) && length(pakke$manifester), "TILLAEG_PAKKE_UGYLDIG", "felter")
   tillaeg_krav(identical(pakke$formaal, formaal), "TILLAEG_PAKKE_FORMAAL", "en fortrydelse kræver --fortryd og en pakke til en fortrydelse")
   tillaeg_kraev_vaekst(pakke$forventet_vaekst)
@@ -190,11 +218,11 @@ tillaeg_laes_pakke <- function(sti, sum, mode, formaal) {
   for (nr in seq_along(manifester)) {
     r <- pakke$manifester[[nr]]
     # Fortrydelsens sum kan først regnes, når importen er skjult. Prøvekørslen skriver den ud, og den endelige pakke bærer den.
-    uden_sum <- is.null(r$preview_sha256) && klasser[[nr]] == "import_reverse" && mode == "dry-run"
+    uden_sum <- is.null(r$preview_sha256) && klasser[[nr]] == "import_reverse" && mode != "apply"
     tillaeg_krav(uden_sum || tillaeg_kun_en(r$preview_sha256, reimport_hash), "REIMPORT_PREVIEW_HASH_INVALID", paste0("manifest ", nr))
     if (mode == "apply") tillaeg_krav(is.list(r$autorisation) && tillaeg_kun_en(r$autorisation$id, reimport_uuid), "TILLAEG_AUTORISATION_MANGLER", paste0("manifest ", nr))
   }
-  c(pakke[setdiff(tillaeg_felter, "manifester")], list(raekker = pakke$manifester, manifester = manifester, klasser = klasser,
+  c(pakke[setdiff(felter, "manifester")], list(raekker = pakke$manifester, manifester = manifester, klasser = klasser,
     profiler = unique(lapply(manifester, function(m) list(source_id = m$source$id, profile_id = m$source$profile_id)))))
 }
 
@@ -223,22 +251,113 @@ tillaeg_kraev_vaekst <- function(vaekst) {
 
 # --- én transaktion -------------------------------------------------------------------------------------------------
 
-tillaeg_laes_taelling <- function(mappe) {
-  linjer <- readLines(file.path(mappe, "tillaeg_taelling.sql"), encoding = "UTF-8")
+tillaeg_laes_taelling <- function(mappe) c(tillaeg_laes_dele(mappe, "tillaeg_taelling.sql"), list(nye = tillaeg_laes_dele(mappe, "tillaeg_nye_synlige.sql")))
+
+tillaeg_laes_dele <- function(mappe, fil) {
+  linjer <- readLines(file.path(mappe, fil), encoding = "UTF-8")
   del <- grep("^-- del: ", linjer)
-  stopifnot(identical(linjer[del], c("-- del: grundlag", "-- del: taelling")))
-  list(grundlag = paste(linjer[(del[[1L]] + 1L):(del[[2L]] - 1L)], collapse = "\n"), taelling = paste(linjer[(del[[2L]] + 1L):length(linjer)], collapse = "\n"))
+  navne <- sub("^-- del: ", "", linjer[del])
+  stopifnot(identical(utils::head(navne, 2L), c("grundlag", "taelling")), length(navne) == 2L || identical(navne[-(1:2)], "egne"))
+  stats::setNames(Map(function(fra, til) paste(linjer[(fra + 1L):til], collapse = "\n"), del, c(del[-1L] - 1L, length(linjer))), navne)
 }
 
-tillaeg_tael <- function(call, sql, maal) {
-  grundlag <- call("tillaeg_grundlag", sql$grundlag, jsonlite::toJSON(maal, auto_unbox = TRUE))
-  svar <- lapply(c(anon = "anon", medlem = "authenticated"), function(rolle) {
+tillaeg_grundlag_svar <- function(call, sql, maal) call("tillaeg_grundlag", sql$grundlag, jsonlite::toJSON(maal, auto_unbox = TRUE))
+
+# `familier` er kun sat ved en måling: id'erne (eller »alle«) på de familier, hvis rækker også tælles hver for sig.
+tillaeg_tael <- function(call, sql, grundlag, familier = NULL) {
+  if (!is.null(familier)) grundlag <- sub("^\\{", paste0("{\"virkningsfamilier\":", jsonlite::toJSON(if (is.numeric(familier)) I(familier) else familier, auto_unbox = TRUE), ","), grundlag)
+  lapply(c(anon = "anon", medlem = "authenticated"), function(rolle) {
     t <- jsonlite::fromJSON(call("tillaeg_tael", sql$taelling, grundlag, rolle), simplifyVector = FALSE)
     tillaeg_krav(identical(t$rolle, rolle), "TILLAEG_TAELLING_ROLLE", rolle)
     tillaeg_krav(is.list(t$synlige), "TILLAEG_VAEKST", "tællingen siger ikke, hvem der kan ses")
-    c(lapply(t[c("nulevende", "andre")], function(x) unlist(x)[tillaeg_taellinger]), list(synlige = as.numeric(unlist(t$synlige))))
+    c(lapply(t[c("nulevende", "andre")], function(x) unlist(x)[tillaeg_taellinger]), list(synlige = as.numeric(unlist(t$synlige)), familie = t$familie))
   })
-  svar
+}
+
+# De nyes egen vækst er fast nul. Den prøves med kvitteringernes id'er, før noget gemmes, og kan hverken ventes i pakken eller måles.
+tillaeg_kraev_usynlige <- function(call, sql, maal, personer, familier) {
+  ids <- function(v) I(as.numeric(unlist(v)))
+  grundlag <- tillaeg_grundlag_svar(call, sql$nye, list(personer = ids(personer), familier = ids(familier), maalpersoner = ids(maal$personer), maalfamilier = ids(maal$familier)))
+  tillaeg_krav(isTRUE(jsonlite::fromJSON(grundlag)$set == length(personer)), "TILLAEG_NY_IKKE_OPRETTET", "programmets rolle ser ikke alle nye")
+  for (rolle in c("anon", "authenticated")) {
+    t <- jsonlite::fromJSON(call("tillaeg_tael", sql$nye$taelling, grundlag, rolle), simplifyVector = FALSE)
+    tillaeg_krav(identical(t$rolle, rolle), "TILLAEG_TAELLING_ROLLE", rolle)
+    tillaeg_krav(isTRUE(t$synlige == 0), "TILLAEG_NY_SYNLIG", paste(rolle, "rækker", as.integer(t$synlige)))
+  }
+}
+
+# Id'erne fra serverens kvitteringer for et trin, navngivet med elementets nøgle. Mangler der ét, kan intet prøves.
+tillaeg_oprettede <- function(kvitteringer, elementer, trin, felt) {
+  moenster <- paste0("^tillaeg:", trin, ":")
+  ventet <- grep(moenster, elementer, value = TRUE)
+  svar <- do.call(rbind, lapply(kvitteringer, function(k) k[c("element", "kvittering")]))
+  i <- which(svar$element %in% ventet)
+  fundet <- stats::setNames(lapply(svar$kvittering[i], function(k) jsonlite::fromJSON(k, simplifyVector = FALSE)[[felt]]), svar$element[i])
+  tillaeg_krav(all(ventet %in% names(fundet)) && all(vapply(fundet[ventet], is.numeric, TRUE)), "TILLAEG_NY_IKKE_OPRETTET", trin)
+  stats::setNames(as.numeric(unlist(fundet[ventet])), sub(moenster, "", ventet))
+}
+
+# Kun det, kortene forklarer: en kendt familie med et nyt medlem kan kun lukke, og en ny familie lægger højst sig selv og den kendte partners række til.
+# `fortegn` -1 er fortrydelsen: spejlvendt, og en fjernet ny familie nævnes på sit id.
+tillaeg_kraev_virkning <- function(raekker, kendte, fortegn) {
+  ref <- function(r) paste(names(r)[[1L]], r[[1L]])
+  kort <- vapply(kendte, ref, "")
+  nye <- sum(startsWith(kort, "persona_key "))
+  fjernede <- 0L
+  for (r in raekker) {
+    navn <- ref(r$familie)
+    ny <- startsWith(navn, "persona_key ")
+    fjernet <- fortegn < 0L && !navn %in% kort && nye > 0L && startsWith(navn, "family_id ")
+    fjernede <- fjernede + fjernet
+    tillaeg_krav(navn %in% kort || fjernet, "TILLAEG_VIRKNING_UFORKLARET", "ingen kort forklarer familien")
+    for (laeser in c("anon", "medlem")) {
+      nul <- unlist(r[[laeser]]$nulevende) * fortegn
+      andre <- unlist(r[[laeser]]$andre) * fortegn
+      nul <- nul[nul != 0]
+      andre <- andre[andre != 0]
+      ok <- if (!ny && !fjernet) all(c(nul, andre) < 0)
+        else !length(nul) && all(names(andre) %in% tillaeg_ny_familie_maa) && all(andre == 1)
+      tillaeg_krav(ok, "TILLAEG_VIRKNING_UFORKLARET", paste(laeser, navn))
+    }
+  }
+  tillaeg_krav(fjernede <= nye, "TILLAEG_VIRKNING_UFORKLARET", "flere fjernede familier, end kortene har nye")
+}
+
+# Virkningen af de nye bånd: det, hver familie på kortene har flyttet sig ud over det, arket selv regner. Resten af væksten skal så passe præcis.
+tillaeg_maal_virkning <- function(pakke, foer, efter, nye_familier) {
+  udgiv <- identical(pakke$formaal, "udgiv")
+  tal <- function(t) vapply(tillaeg_taellinger, function(k) if (is.null(t[[k]])) 0 else as.numeric(t[[k]]), 1)
+  kort <- pakke$nye_virkning$familier
+  nul <- list(nulevende = list(), andre = list())
+  poster <- lapply(kort, function(f) {
+    id <- f$familie$family_id
+    if (is.null(id) && udgiv) {
+      id <- unname(nye_familier[f$familie$persona_key])
+      tillaeg_krav(length(id) == 1L && !is.na(id), "TILLAEG_VIRKNING_UFORKLARET", "en ny familie på kortene er ikke oprettet")
+    }
+    if (!is.null(id)) list(familie = f$familie, id = as.character(id), beregnet = f$beregnet)
+  })
+  poster <- Filter(Negate(is.null), poster)
+  if (!udgiv) {
+    findes <- function(t, id) sum(tal(t$medlem$familie[[id]]$nulevende)[["familier"]], tal(t$medlem$familie[[id]]$andre)[["familier"]])
+    vaek <- Filter(function(id) findes(foer, id) > 0 && findes(efter, id) == 0, setdiff(names(foer$medlem$familie), vapply(poster, `[[`, "", "id")))
+    poster <- c(poster, lapply(vaek, function(id) list(familie = list(family_id = as.numeric(id)), id = id, beregnet = nul)))
+  }
+  rest <- lapply(c(anon = "anon", medlem = "medlem"), function(laeser) lapply(c(nulevende = "nulevende", andre = "andre"), function(hvem) {
+    pr <- lapply(poster, function(p) tal(efter[[laeser]]$familie[[p$id]][[hvem]]) - tal(foer[[laeser]]$familie[[p$id]][[hvem]]) - tal(p$beregnet[[hvem]]))
+    uforklaret <- unname(efter[[laeser]][[hvem]] - foer[[laeser]][[hvem]]) - unname(tal(pakke$nye_virkning$beregnet[[hvem]])) - unname(Reduce(`+`, pr, 0 * tal(list())))
+    forkert <- which(is.na(uforklaret) | uforklaret != 0)
+    tillaeg_krav(!length(forkert), "TILLAEG_VIRKNING_UFORKLARET", paste(sprintf("%s %s %s: %s", laeser, hvem, tillaeg_taellinger[forkert], uforklaret[forkert]), collapse = "; "))
+    pr
+  }))
+  tomt <- function(v) { v <- v[v != 0]; stats::setNames(lapply(unname(v), as.integer), names(v)) }
+  raekker <- lapply(seq_along(poster), function(i) {
+    r <- lapply(rest, function(l) lapply(l, function(h) tomt(h[[i]])))
+    if (length(unlist(r))) c(list(familie = poster[[i]]$familie), r)
+  })
+  raekker <- Filter(Negate(is.null), raekker)
+  tillaeg_kraev_virkning(raekker, lapply(kort, `[[`, "familie"), if (udgiv) 1L else -1L)
+  raekker
 }
 
 tillaeg_kraev_forventet <- function(foer, efter, forventet) {
@@ -267,6 +386,18 @@ execute_tillaeg <- function(pakke, mode, gateway, sql, tidsgraense_ms = 360000L)
   call <- gateway$call
   json <- function(v) if (is.null(v)) NULL else jsonlite::toJSON(v, auto_unbox = TRUE)
   udgiv <- identical(pakke$formaal, "udgiv")
+  elementer <- unlist(lapply(pakke$manifester, function(m) lapply(m$operations, `[[`, "element_id")))
+  nye <- !is.null(pakke$nye_virkning)
+  maaling <- identical(mode, "maal")
+  tillaeg_krav(!maaling || nye, "TILLAEG_VIRKNING_UFORKLARET", "pakken har ingen nye personer at måle")
+  kvitteringer <- list()
+  # Trinnenes kvitteringer gemmes: de nyes id'er findes kun dér.
+  kald <- function(navn, ...) {
+    svar <- call(navn, ...)
+    if (identical(navn, "tillaeg_samlet")) kvitteringer[[length(kvitteringer) + 1L]] <<- svar
+    svar
+  }
+  kendte <- unlist(lapply(pakke$nye_virkning$familier, function(f) f$familie$family_id))
   sum <- NULL
   begyndt <- FALSE
   tryCatch({
@@ -282,21 +413,46 @@ execute_tillaeg <- function(pakke, mode, gateway, sql, tidsgraense_ms = 360000L)
         if (identical(fejl$kode, "TILLAEG_LAAS_OPTAGET")) stop(tillaeg_betingelse(fejl$kode, fejl$detalje, "tillaeg_laas_optaget", "55P03"))
         stop(e)
       })
-    foer <- tillaeg_tael(call, sql, pakke$maal)
+    # Fortrydelsen tælles, som udgivelsen blev det: uden de personer og familier, importen selv har oprettet. Ellers ville de nye gøre de dødes familier til
+    # nulevendes, og en ny familie med en kendt, der lever, ville skifte fra »andre« til »nulevende«.
+    maal <- pakke$maal
+    if (nye && !udgiv) {
+      egne <- jsonlite::fromJSON(call("tillaeg_grundlag", sql$nye$egne, jsonlite::toJSON(list(import_id = pakke$import_id), auto_unbox = TRUE)))
+      maal$uden_personer <- I(as.numeric(unlist(egne$personer)))
+      maal$uden_familier <- I(as.numeric(unlist(egne$familier)))
+    }
+    grundlag <- tillaeg_grundlag_svar(call, sql, maal)
+    virkningsfamilier <- if (maaling) { if (udgiv) as.numeric(kendte) else "alle" }
+    foer <- tillaeg_tael(call, sql, grundlag, virkningsfamilier)
     for (nr in seq_along(pakke$manifester)) {
       r <- pakke$raekker[[nr]]
       if (pakke$klasser[[nr]] == "import_activate") call("tillaeg_skrevet", pakke$import_id)
       if (is.null(r$preview_sha256)) r$preview_sha256 <- sum <- call("tillaeg_fortryd_sum", pakke$import_id)
-      svar <- reimport_manifest_kerne(call, pakke$manifester[[nr]], r$preview_sha256, mode, r$autorisation, samlet = TRUE)
+      svar <- reimport_manifest_kerne(kald, pakke$manifester[[nr]], r$preview_sha256, if (identical(mode, "apply")) "apply" else "dry-run", r$autorisation, samlet = TRUE)
       # »already_applied« er en batch fra en tidligere kørsel. Den hører ikke til i en transaktion, der skriver det hele.
       tillaeg_krav(identical(svar$status, "finalized"), "TILLAEG_BATCH_STATUS", paste0("manifest ", nr))
     }
     call("tillaeg_koordinater")
-    vaekst <- tillaeg_kraev_forventet(foer, tillaeg_tael(call, sql, pakke$maal), pakke$forventet_vaekst)
+    nye_familier <- numeric()
+    if (length(grep("^tillaeg:ny_person:", elementer))) {
+      nye_personer <- tillaeg_oprettede(kvitteringer, elementer, "ny_person", "person_id")
+      nye_familier <- tillaeg_oprettede(kvitteringer, elementer, "ny_familie", "family_id")
+      tillaeg_kraev_usynlige(call, sql, pakke$maal, nye_personer, nye_familier)
+    }
+    # Med nye tælles der efter med de samme nulevende som før: de nye og deres familier fandtes ikke dér, og de nye er prøvet for sig ovenfor.
+    if (!nye) grundlag <- tillaeg_grundlag_svar(call, sql, maal)
+    efter <- tillaeg_tael(call, sql, grundlag, if (is.numeric(virkningsfamilier)) c(virkningsfamilier, unname(nye_familier)) else virkningsfamilier)
+    virkning <- NULL
+    if (maaling) {
+      tillaeg_krav(!any(efter$anon$nulevende - foer$anon$nulevende > 0, na.rm = TRUE), "TILLAEG_VAEKST", "en gæst får mere at se om nulevende")
+      virkning <- tillaeg_maal_virkning(pakke, foer, efter, nye_familier)
+      vaekst <- lapply(c(anon = "anon", medlem = "medlem"), function(l) lapply(c(nulevende = "nulevende", andre = "andre"), function(h) as.list(efter[[l]][[h]] - foer[[l]][[h]])))
+    } else vaekst <- tillaeg_kraev_forventet(foer, efter, pakke$forventet_vaekst)
     afslutning <- jsonlite::fromJSON(call("tillaeg_afslut", pakke$import_id), simplifyVector = FALSE)
-    call(if (identical(mode, "dry-run")) "rollback" else "commit")
-    list(status = if (identical(mode, "dry-run")) "prøvet" else tillaeg_slutstatus[[pakke$formaal]], taelling = vaekst, afslutning = afslutning,
-         fortryd_preview_sha256 = sum, sekunder = round(proc.time()[["elapsed"]] - start, 1))
+    # Kun »apply« gemmer. En prøvekørsel og en måling rulles altid tilbage.
+    call(if (identical(mode, "apply")) "commit" else "rollback")
+    c(list(status = switch(mode, apply = tillaeg_slutstatus[[pakke$formaal]], maal = "målt", "prøvet"), taelling = vaekst, afslutning = afslutning,
+           fortryd_preview_sha256 = sum, sekunder = round(proc.time()[["elapsed"]] - start, 1)), if (maaling) list(virkning = virkning))
   }, error = function(e) {
     # Før transaktionen er der intet at rulle tilbage. Derefter virker et ROLLBACK efter serverens og programmets eget nej, for da er forbindelsen åben. Ellers lukkes
     # den kun: RPostgres åbner tavst en ny forbindelse uden transaktion ved næste kald. Rammer ROLLBACK ikke den gamle forbindelse, var den også tabt.
@@ -384,7 +540,13 @@ tillaeg_udskrift <- function(ud = function(...) cat(..., "\n", sep = "")) {
 tillaeg_vis <- function(svar) {
   if (!is.null(svar$taelling)) svar$taelling <- lapply(svar$taelling, function(laeser) lapply(laeser, function(t) Filter(function(n) n != 0, t)))
   foerst <- intersect(c("status", "formaal", "import_id"), names(svar))
-  jsonlite::toJSON(tillaeg_ren(svar[c(foerst, setdiff(names(svar), foerst))]), auto_unbox = TRUE, pretty = TRUE, null = "null")
+  ud <- tillaeg_ren(svar[c(foerst, setdiff(names(svar), c(foerst, "virkning")))])
+  # De målte tal skal kunne kopieres til arket. De bygges kun af tal og af nøgler fra pakkens egne elementer.
+  if (!is.null(svar$virkning)) {
+    tom <- stats::setNames(list(), character())
+    ud$virkning <- lapply(svar$virkning, function(r) lapply(r, function(l) if (is.null(l$nulevende)) l else lapply(l, function(t) if (length(t)) t else tom)))
+  }
+  jsonlite::toJSON(ud, auto_unbox = TRUE, pretty = TRUE, null = "null")
 }
 
 # Alt, der kan gå galt efter dette punkt, også i R selv, ender som én linje med en kode. Returnerer programmets exitkode: 0, når svaret er skrevet ud; 1, når
@@ -394,7 +556,7 @@ tillaeg_hovedprogram <- function(koer, mappe, skriv = function(...) cat(..., "\n
   stop_linje <- function(...) tryCatch(skriv_fejl("STOP ", ...), error = function(e) NULL, interrupt = function(i) NULL)
   uden_svar <- function() {
     # Kun en prøvekørsel svarer »prøvet«.
-    kode <- if (identical(svar$status, "prøvet")) "TILLAEG_PROEVET_UDEN_SVAR" else "TILLAEG_GEMT_UDEN_SVAR"
+    kode <- if (isTRUE(svar$status %in% c("prøvet", "målt"))) "TILLAEG_PROEVET_UDEN_SVAR" else "TILLAEG_GEMT_UDEN_SVAR"
     stop_linje(kode, ": ", tillaeg_forklaring[[kode]])
     if (kode == "TILLAEG_GEMT_UDEN_SVAR") 3L else 4L
   }
@@ -452,16 +614,18 @@ tillaeg_forbindelse <- function(script_dir, forventet_maal, lokal_kopi, miljoe =
 tillaeg_cli <- function(args, script_dir) {
   options(warn = -1L)
   med_vaerdi <- c("--tillaeg", "--pakke-sha256", "--forventet-maal")
-  uden_vaerdi <- c("--dry-run", "--apply", "--fortryd", "--lokal-kopi")
+  uden_vaerdi <- c("--dry-run", "--apply", "--maal-virkning", "--fortryd", "--lokal-kopi")
   vaerdi <- function(flag) args[match(flag, args) + 1L]
   pakkefil <- vaerdi("--tillaeg")
   skriv <- tillaeg_udskrift()
   tillaeg_hovedprogram(mappe = if (is.na(pakkefil)) "" else dirname(pakkefil), skriv = skriv, koer = function() {
     ved <- match(med_vaerdi, args)
     ok <- !anyNA(ved) && !anyDuplicated(args[grepl("^--", args)]) && all(args[-c(ved, ved + 1L)] %in% uden_vaerdi) &&
-      !anyNA(args[ved + 1L]) && !any(grepl("^--", args[ved + 1L])) && sum(c("--dry-run", "--apply") %in% args) == 1L
+      !anyNA(args[ved + 1L]) && !any(grepl("^--", args[ved + 1L])) && sum(c("--dry-run", "--apply", "--maal-virkning") %in% args) == 1L
     tillaeg_krav(ok, "REIMPORT_CLI_INVALID", "flagene er forkerte")
-    mode <- if ("--apply" %in% args) "apply" else "dry-run"
+    # Målingen prøves, før noget læses, så den aldrig kan nå en anden base end en lokal kopi.
+    tillaeg_krav(!"--maal-virkning" %in% args || "--lokal-kopi" %in% args, "TILLAEG_VIRKNING_KRAEVER_KOPI")
+    mode <- if ("--apply" %in% args) "apply" else if ("--maal-virkning" %in% args) "maal" else "dry-run"
     maal_felter <- c("base", "base_oid", "system_identifier")
     maalfil <- vaerdi("--forventet-maal")
     tillaeg_krav(isTRUE(file.exists(maalfil)), "REIMPORT_CLI_INVALID", "--forventet-maal er ikke en fil")

@@ -1,5 +1,5 @@
 # Hvilken udgave af prods funktion er blokkens udgave skrevet ud fra (#883)? signatur|md5 af hele prods definition|det PROD_SQL, den stod i.
-# Skrives kun af `synk.py --bekraeft <funktion>`, én funktion ad gangen, når et menneske har set, at prods nye regler også står i blokkens udgave.
+# Historik: kernen er i prod (§136), og intet læser filen længere. Den blok, der mangler, har byggegrundlag-nye-personer.txt.
 private.assertion_binding_current(uuid)|e9a25d74310633210a87586c8d8e69f9|0444a1f8e08a7b0e5215ff8b6943bc9a87dd8ee7
 private.begin_import_kerne(uuid,uuid,text,text,boolean)|a1ec33ac045f0f8e3a4e161bd68d0721|0444a1f8e08a7b0e5215ff8b6943bc9a87dd8ee7
 private.bogtekst_element_noegler(text,jsonb)|b54688d79d85011bcba2c500e79d57fb|0444a1f8e08a7b0e5215ff8b6943bc9a87dd8ee7
