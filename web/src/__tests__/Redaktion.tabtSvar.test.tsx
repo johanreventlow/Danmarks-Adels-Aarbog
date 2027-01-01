@@ -528,6 +528,17 @@ describe('R39-12: hentefejl i »Forældre«-felterne', () => {
     expect(mocks.fetchSammeSomLinks).toHaveBeenCalledTimes(2);
   });
 
+  test('fejler koblingerne efter et gem, siger felterne det; banneret øverst kommer ikke og kan derfor ikke blive stående', async () => {
+    await gemLive();
+    await waitFor(() => expect(fortrydKnap()).toBeTruthy());
+    mocks.fetchSammeSomLinks.mockRejectedValueOnce(new Error('eksempelfejl'));
+    fireEvent.click(fortrydKnap()!); // en fortrydelse henter personen igen
+    const fejl = (await screen.findByText(/om kilderne er uenige om forældrene/)).closest('[role=alert]') as HTMLElement;
+    expect(screen.queryByText(/siden kunne ikke hentes igen/)).toBeNull();
+    fireEvent.click(within(fejl).getByRole('button', { name: 'Prøv igen' }));
+    await waitFor(() => expect(screen.queryByText(/[Kk]unne ikke hente/)).toBeNull());
+  });
+
   test.each(['fetchForaeldreSlot', 'fetchBarnFamilie'] as const)('uenige forældre: fejler %s, siges det, og Prøv igen henter feltet', async (opslag) => {
     mocks.fetchForaeldreSlot.mockResolvedValue({ factId: 900311, status: 'omstridt', paastande: [
       { assertionId: 900312, familyId: 900313, foraeldre: [{ personId: 900314, navn: 'Prøvefar' }], udgave: 'Bog A', side: null, sideTrykt: null, citat: null, valgt: false }] });
