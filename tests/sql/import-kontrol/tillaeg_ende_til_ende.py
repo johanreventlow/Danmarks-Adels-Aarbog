@@ -48,8 +48,12 @@ HANS, KAREN, EMIL, IDA, LISE, NINA, OTTO, EVA, ROSA, FREDE, GERDA = (-98201, -98
 NAVNE = re.compile("testslægt|hans peter|karen|holm|emil|ida lund|lise|vang|nina|søren|otto|berg|frede|gerda|vera|ophelia|hemmelig|skovrider|vævermester|syerske|hofjæger|baron|tvilling|kapret", re.I)
 
 
+#: Listens private mappe; tillaeg_to_lister.py skifter den for hver liste.
+MAPPE = "liste"
+
+
 def fil(navn: str) -> Path:
-    return TMP / "liste" / navn
+    return TMP / MAPPE / navn
 
 
 def koer(*args, fejl: "str | None" = None, miljoe: "dict | None" = None) -> str:
@@ -223,24 +227,24 @@ def liste_til_plan() -> None:
     py("presens_forslag.py", "profiler", fil("plan.json"), "--navn", LISTE, "--citat", "DAA prøve, s. {page_from}", "--praedikater", PRAEDIKATER, "--ud", fil("profiler.json"))
 
 
-def forbered_liste() -> str:
+def forbered_liste(kilde: int = KILDE, navn: str = LISTE, udgave: str = "1901") -> str:
     """Kilden, dens mærke, profilerne og importen, som en redaktør opretter dem, og derefter de fire forslagskørsler gennem apply_reimport.R."""
     profiler = json.loads(fil("profiler.json").read_text())["profiler"]
     raekker = json.dumps(profiler).replace("'", "''")
-    psql(f"BEGIN; SELECT set_config('request.jwt.claim.sub','{AKTOER}',true); INSERT INTO public.source(id,titel,udgave,slags) VALUES ({KILDE},'opdigtet liste','1901','DAA-udgave');"
-         f"INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES ({KILDE},'opdigtet liste');"
+    psql(f"BEGIN; SELECT set_config('request.jwt.claim.sub','{AKTOER}',true); INSERT INTO public.source(id,titel,udgave,slags) VALUES ({kilde},'opdigtet liste','{udgave}','DAA-udgave');"
+         f"INSERT INTO private.bogtekst_sletbar(source_id,grund) VALUES ({kilde},'opdigtet liste');"
          "INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config) "
-         f"SELECT {KILDE},x->>'profile_id',x->>'profile_version',x->>'profile_sha256',x->'writer_config' FROM jsonb_array_elements('{raekker}'::jsonb) x;"
-         f"SELECT public.red_create_import('{LISTE}',{KILDE},(SELECT jsonb_agg(jsonb_build_object('profile_id',x->>'profile_id','profile_sha256',x->>'profile_sha256')) "
+         f"SELECT {kilde},x->>'profile_id',x->>'profile_version',x->>'profile_sha256',x->'writer_config' FROM jsonb_array_elements('{raekker}'::jsonb) x;"
+         f"SELECT public.red_create_import('{navn}',{kilde},(SELECT jsonb_agg(jsonb_build_object('profile_id',x->>'profile_id','profile_sha256',x->>'profile_sha256')) "
          f"FROM jsonb_array_elements('{raekker}'::jsonb) x)); COMMIT;")
-    imp = psql(f"SELECT id FROM private.creation_import WHERE import_key='{LISTE}'")
+    imp = psql(f"SELECT id FROM private.creation_import WHERE import_key='{navn}'")
     for trin in ("kilde", "klausul", "persona", "forslag"):
         ekstra = []
         if trin == "persona":
             spoerg(L / "presens_omtaler.sql", "omtaler.json", import_id=imp)
             ekstra = ["--omtaler", fil("omtaler.json")]
         m = fil(f"{trin}.json")
-        py("presens_forslag.py", "manifest", fil("plan.json"), "--trin", trin, "--profiler", fil("profiler.json"), "--source-id", KILDE, "--import-id", imp, *ekstra, "--ud", m)
+        py("presens_forslag.py", "manifest", fil("plan.json"), "--trin", trin, "--profiler", fil("profiler.json"), "--source-id", kilde, "--import-id", imp, *ekstra, "--ud", m)
         miljoe = {"DAA_REIMPORT_ACTOR_ID": AKTOER}
         koer("Rscript", "--no-environ", ROD / "tests/sql/import-kontrol/e2e_autoriser.R", "--manifest", m, "--preview-sha256", "7" * 64, "--ud", fil("autorisation.json"), miljoe=miljoe)
         koer("Rscript", "--no-environ", S / "apply_reimport.R", "--manifest", m, "--manifest-sha256", hashlib.sha256(m.read_bytes()).hexdigest(), "--preview-sha256", "7" * 64,

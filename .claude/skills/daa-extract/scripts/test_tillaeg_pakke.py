@@ -658,3 +658,171 @@ def test_sql_filens_navne_er_programmets():
     taelling = (HER / "tillaeg_taelling.sql").read_text(encoding="utf-8")
     slags = re.search(r"unnest\(ARRAY\[(.*?)\]\) AS slags|slags\(slags\) AS \(SELECT unnest\(ARRAY\[(.*?)\]\)", taelling, re.S)
     assert tuple(re.findall(r"'([a-z_]+)'", slags.group(0))) == tp.TAELLINGER
+
+
+# --- nye personer (planens opgave 11) ----------------------------------------------------------------------------
+
+def _ref(v):
+    return {"person_id": v} if isinstance(v, int) else {"persona_key": v}
+
+
+def _kort(noegle, foraeldre=None, familie=None, koen="kvinde", i_familie=None):
+    return {"persona_key": noegle, "koen": koen, "familie": None if familie is None else {"med": _ref(familie), "ordinal": None, "enlige": []},
+            "foraeldre": None if foraeldre is None else {"personer": [_ref(x) for x in foraeldre], "family_id": i_familie, "slaegt_id": None, "lineage_id": None},
+            "kandidater_sha256": "f" * 64}
+
+
+def _ny_faktum(i, dato=None, visning=True):
+    return _faktum(i, None, dato, visning=visning)
+
+
+def _saet_nye() -> tuple:
+    """_saet() og tre nye: p-4 er gift med P1, p-5 er deres barn, og p-6 er nyt barn i P1's og P2's familie F1."""
+    ark, data = _saet()
+    data["forslag"] += [_f(11, "person.name", "Zindra Quellmose", "p-4"), _f(12, "person.birth", "1741", "p-4"),
+                        _f(13, "event.marriage", {"raw": "g. 1762"}, "p-4"), _f(14, "person.name", "Orvil Quellmose", "p-5"), _f(15, "person.name", "Tavia Brombeer", "p-6")]
+    data["personaer"] += [{"persona_key": f"p-{i}", "persona_id": _n(800 + i), "person_id": None} for i in (4, 5, 6)]
+    data["regler"]["person.name"] = {"regel": "person-name-v1", "dato": False, "faktatype": "navn", "flere": False}
+    data["import"]["praedikater"] = sorted([*data["import"]["praedikater"], "person.name"])
+    ark["maal"]["fortolkninger"] = [_n(i) for i in (*range(1, 10), *range(11, 16))]
+    ark["nye"] = [_kort("p-6", (-1, -2), i_familie=-11), _kort("p-4", familie=-1), _kort("p-5", (-1, "p-4"), koen="mand")]
+    ark["fakta"] += [_ny_faktum(11), _ny_faktum(12, _d("1741-01-01", "1741-12-31")), _ny_faktum(14), _ny_faktum(15)]
+    ark["vielser"].append({"noegle": _n(13), "family_id": None, "sted_id": None, "bevis": {"art": "persona", "persona_id": _n(801)},
+                           "dato": _d("1762-01-01", "1762-12-31", char_from=3, char_to=7)})
+    return ark, data
+
+
+def _virkning(familie, **slags):
+    return {"familie": {"family_id" if isinstance(familie, int) else "persona_key": familie}, **{laeser: {"nulevende": {}, "andre": dict(slags)} for laeser in ("anon", "medlem")}}
+
+
+def _trinene(manifester):
+    return [e.split(":")[1] for e in _elementer(manifester) if e.startswith("tillaeg:")]
+
+
+def test_ny_manifest_trin_payload_og_vielse():
+    ark, data = _saet_nye()
+    manifester, pakke = _byg(ark, data)
+    assert _trinene(manifester) == ["godkendelse"] + ["ny_person"] * 3 + ["person"] * 2 + ["accept"] * 14 + ["ny_familie"] + ["nyt_barn"] * 2 + ["faktum"] * 9 + ["vielse"] * 5
+    g = _payload(manifester, "tillaeg:godkendelse:proeve-1")
+    assert [n["persona_key"] for n in g["nye"]] == ["p-4", "p-5", "p-6"] and g["nye"][0] == next(n for n in ark["nye"] if n["persona_key"] == "p-4")
+    assert [p["persona_key"] for p in g["personer"]] == ["p-1", "p-3"]
+    for element in ("ny_person:p-4", "ny_familie:p-4", "nyt_barn:p-5", "nyt_barn:p-6"):
+        assert _payload(manifester, f"tillaeg:{element}") == {}
+    assert _payload(manifester, f"tillaeg:faktum:{_n(11)}")["person_id"] is None and _payload(manifester, f"tillaeg:faktum:{_n(11)}")["maa_aendre_visning"] is True
+    v = _payload(manifester, f"tillaeg:vielse:{_n(13)}")
+    assert v["family_id"] is None and v["bevis"] == {"art": "persona", "persona_id": _n(801)}
+    # En ny på den anden side af beviset: forslaget står hos den kendte.
+    ark["vielser"][-1]["bevis"]["persona_id"] = _n(804)
+    data["forslag"][-3] = _f(13, "event.marriage", {"raw": "g. 1762"}, "p-1")
+    assert _payload(_byg(ark, data)[0], f"tillaeg:vielse:{_n(13)}")["family_id"] is None
+    assert pakke["forventet_vaekst"] == _byg(*_saet())[1]["forventet_vaekst"]
+    assert [r["familie"] for r in pakke["nye_virkning"]["familier"]] == [{"family_id": -11}, {"persona_key": "p-4"}]
+    assert "nye_virkning" not in _byg(*_saet())[1] and "nye" not in _payload(_byg(*_saet())[0], "tillaeg:godkendelse:proeve-1")
+    assert _byg({**_saet()[0], "nye": [], "virkning": []}, _saet()[1])[1].get("nye_virkning") is None
+
+
+def test_null_kun_for_ny():
+    def kode(ret):
+        ark, data = _saet_nye()
+        ret(ark, data)
+        return _kode(ark, data).kode
+
+    fakta = lambda ark, i: next(r for r in ark["fakta"] if r["noegle"] == _n(i))
+    assert kode(lambda a, d: fakta(a, 1).update(person_id=None)) == "TILLAEG_PERSON_AFVIGER"
+    assert kode(lambda a, d: fakta(a, 11).update(person_id=-1)) == "TILLAEG_PERSON_AFVIGER"
+    assert kode(lambda a, d: fakta(a, 11).update(maa_aendre_visning=False)) == "TILLAEG_NY_VISNING"
+    assert kode(lambda a, d: a["vielser"][0].update(family_id=None)) == "TILLAEG_VIELSE_FAMILIE"
+    assert kode(lambda a, d: (d["forslag"][-3].update(praedikat="event.divorce"), a["vielser"][-1].update(family_id=-12))) == "TILLAEG_VIELSE_FAMILIE"
+    assert kode(lambda a, d: a["vielser"][-1]["bevis"].update(persona_id=_n(805))) == "TILLAEG_VIELSE_FAMILIE"
+    assert kode(lambda a, d: a["personer"].append({"persona_key": "p-4", "person_id": -4})) == "TILLAEG_PERSON_DOBBELT"
+    assert kode(lambda a, d: a["nye"].append(_kort("p-3"))) == "TILLAEG_PERSON_DOBBELT"
+    assert kode(lambda a, d: a["nye"].append(_kort("p-2"))) == "TILLAEG_NY_FINDES"
+    assert kode(lambda a, d: a["nye"].append(_kort("p-8"))) == "TILLAEG_NOEGLE_UKENDT"
+    assert kode(lambda a, d: a["nye"][0].update(koen="x")) == "TILLAEG_ARK_UGYLDIGT"
+    assert kode(lambda a, d: a["nye"][1]["familie"].update(med={"persona_key": "p-9"})) == "TILLAEG_ARK_UGYLDIGT"
+    assert kode(lambda a, d: a["nye"][1]["familie"].update(med={"person_id": -99})) == "TILLAEG_UDEN_FOR_MAAL"
+    assert kode(lambda a, d: a["nye"][0]["foraeldre"].update(family_id=-99)) == "TILLAEG_UDEN_FOR_MAAL"
+    assert kode(lambda a, d: a["nye"][0]["foraeldre"].update(family_id=None)) == "TILLAEG_NY_BAAND_KENDTE"
+    ark, data = _saet_nye()
+    ark["fakta"] = [r for r in ark["fakta"] if r["noegle"] != _n(15)]
+    ark["dispositioner"].append({"noegle": f"{_n(15)}#{data['forslag'][-1]['value_sha256']}", "praedikat": "person.name", "grund": "afvist"})
+    assert _kode(ark, data).kode == "TILLAEG_NY_UFAERDIG"
+
+
+def test_raekkefoelge(monkeypatch):
+    ark, data = _saet_nye()
+    # p-0 er barn af den nye p-5 og P2: p-5's bånd skal være skrevet først, også selv om p-0 sorterer før.
+    data["personaer"].append({"persona_key": "p-0", "persona_id": _n(800), "person_id": None})
+    data["forslag"].append(_f(16, "person.name", "Ymer Quellmose", "p-0"))
+    ark["maal"]["fortolkninger"].append(_n(16))
+    ark["fakta"].append(_ny_faktum(16))
+    ark["nye"][2]["familie"] = {"med": {"person_id": -2}, "ordinal": None, "enlige": []}
+    ark["nye"].insert(0, _kort("p-0", ("p-5", -2)))
+    manifester, _ = _byg(ark, data)
+    e = _elementer(manifester)
+    assert e.index("tillaeg:ny_familie:p-4") < e.index("tillaeg:ny_familie:p-5") < e.index("tillaeg:nyt_barn:p-5") < e.index("tillaeg:nyt_barn:p-0")
+    # I et manifest følger elementerne en sum af nøglen; derfor skal hver generation have sit eget, ellers er ordenen et tilfælde.
+    hvor = {o["element_id"]: i for i, m in enumerate(manifester) for o in m["operations"]}
+    assert hvor["tillaeg:nyt_barn:p-5"] < hvor["tillaeg:nyt_barn:p-0"]
+    assert max(i for i, x in enumerate(e) if x.startswith("tillaeg:ny_familie")) < min(i for i, x in enumerate(e) if x.startswith("tillaeg:nyt_barn"))
+    ark["nye"][2] = _kort("p-4", ("p-0", -1), familie=-1)
+    f = _kode(ark, data)
+    assert f.kode == "TILLAEG_NY_BAAND_UMULIGT" and "ring" in str(f)
+
+
+def test_virkning_familie_lukkes():
+    ark, data = _saet_nye()
+    uden = _byg(ark, data)[1]["forventet_vaekst"]
+    ark["virkning"] = [_virkning(-11, citationer=-1), _virkning("p-4", familier=1, medlemsraekker=1)]
+    pakke = _byg(ark, data)[1]
+    for laeser in ("anon", "medlem"):
+        forskel = {k: pakke["forventet_vaekst"][laeser]["andre"][k] - uden[laeser]["andre"][k] for k in tp.TAELLINGER}
+        assert {k: v for k, v in forskel.items() if v} == {"citationer": -1, "familier": 1, "medlemsraekker": 1}
+    assert pakke["nye_virkning"] == _byg({k: v for k, v in ark.items() if k != "virkning"}, data)[1]["nye_virkning"]
+
+
+@pytest.mark.parametrize("raekke", [
+    _virkning(-11, citationer=1),                                  # en kendt familie kan kun lukke
+    _virkning(-12, citationer=-1),                                 # ingen kort nævner familien
+    _virkning("p-5", familier=1),                                  # p-5 har intet ægteskab på sit kort
+    _virkning("p-4", familier=2),
+    _virkning("p-4", familier=1, medlemsraekker=2),
+    _virkning("p-4", familier=1, personer=1),                      # en ny kan ikke måles ind
+    _virkning("p-4", familier=1, fakta=1),
+    {"familie": {"persona_key": "p-4"}, "anon": {"nulevende": {"familier": 1}, "andre": {}}, "medlem": {"nulevende": {}, "andre": {}}},
+])
+def test_virkning_uforklaret_stopper(raekke):
+    ark, data = _saet_nye()
+    ark["virkning"] = [raekke]
+    assert _kode(ark, data).kode == "TILLAEG_VIRKNING_UFORKLARET"
+
+
+def test_virkning_uden_nye_og_to_gange_stopper():
+    ark, data = _saet()
+    ark["virkning"] = [_virkning(-11, citationer=-1)]
+    assert _kode(ark, data).kode == "TILLAEG_VIRKNING_UFORKLARET"
+    ark, data = _saet_nye()
+    ark["virkning"] = [_virkning(-11, citationer=-1)] * 2
+    assert _kode(ark, data).kode == "TILLAEG_VIRKNING_UFORKLARET"
+
+
+def test_fortryd_aabner_familien_igen():
+    ark, data = _saet_nye()
+    ark["virkning"] = [_virkning(-11, citationer=-1), _virkning("p-4", familier=1, medlemsraekker=1)]
+    frem = _byg(ark, data)[1]["forventet_vaekst"]
+    _sat(ark, data, "publiceret", overgange=1)
+    tilbage = _byg(ark, data, "fortryd")[1]["forventet_vaekst"]
+    assert all(tilbage[l][h][k] == -frem[l][h][k] for l in frem for h in frem[l] for k in tp.TAELLINGER) and tilbage["anon"]["andre"]["citationer"] != 0
+    # Målt for sig efter udgivelsen: de målte tal erstatter arkets, og en fjernet ny familie nævnes på sit id.
+    fjernet = {"familie": {"family_id": -500}, **{l: {"nulevende": {}, "andre": {"familier": -1}} for l in ("anon", "medlem")}}
+    maalt = [_virkning(-11, citationer=1), fjernet]
+    faaet = tp.byg(_bytes(ark), data, "fortryd", maalt)[1]["forventet_vaekst"]["anon"]
+    assert faaet["andre"]["familier"] == -1 and faaet["andre"]["medlemsraekker"] == tilbage["anon"]["andre"]["medlemsraekker"] + 1
+    for forkert in ([_virkning(-11, citationer=-1)], [_virkning(-500, medlemsraekker=1)],
+                    [fjernet, {**fjernet, "familie": {"family_id": -501}}]):
+        with pytest.raises(bim.ManifestFejl, match="TILLAEG_VIRKNING_UFORKLARET"):
+            tp.byg(_bytes(ark), data, "fortryd", forkert)
+    with pytest.raises(bim.ManifestFejl, match="TILLAEG_VIRKNING_UFORKLARET"):
+        ark2, data2 = _saet_nye()
+        tp.byg(_bytes(ark2), data2, "udgiv", maalt)

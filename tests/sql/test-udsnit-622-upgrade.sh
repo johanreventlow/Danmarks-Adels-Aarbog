@@ -10,7 +10,7 @@
 #   · <præfiks>_p prods base med blokken · <præfiks>_i prods base til tilbagerulningerne · <præfiks>_k hele filkæden oven på blokken
 #   · <præfiks>_v hele db-verify · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
 set -euo pipefail
-PROD_SQL=ead54bbed5a133b6443c1d4a380610629ccaae57     # SQL'en i prod efter slaegtsnavn-mandslinje (31/12, §137)
+PROD_SQL=1e01be7e904513dc51ab22eb893f8b95849c72aa     # SQL'en i prod efter tillaeg-nye-personer (1/1-2027, PR #1007)
 
 name=${1:?database-praefiks}
 fail() { echo "UDSNIT_UPGRADE_FAIL: $1" >&2; exit 1; }
@@ -66,7 +66,7 @@ if command -v zsh > /dev/null; then
   toerloeb() { zsh "$@" > "$tmp/toerloeb.txt" 2>&1 && grep -qE '^OK toerloeb( fortryd-ddl)?: ' "$tmp/toerloeb.txt" || { cat "$tmp/toerloeb.txt" >&2; fail "tørløbet $* fejlede"; }; }
   # Kontrolsummerne i blokkens eget prod-script passer til checkoutet.
   toerloeb tools/udsnit-622-ddl/koer-blok.zsh; toerloeb tools/udsnit-622-ddl/koer-blok.zsh fortryd-ddl
-  for b in tillaeg-kerne tillaeg-binding tillaeg-status; do toerloeb tools/tillaeg-kerne-ddl/koer-blok.zsh "$b"; done
+  for b in tillaeg-nye-personer tillaeg-kerne tillaeg-binding tillaeg-status; do toerloeb tools/tillaeg-kerne-ddl/koer-blok.zsh "$b"; done
 else
   echo "BEMÆRK: zsh findes ikke; tørløbene er sprunget over"
 fi
@@ -167,7 +167,8 @@ rul() {  # <navn> <tilbagerulning> <før-kontrol> <dens OK-linje>
   out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "$dbi" -f "$2" -f "$3" 2>&1) || { tail -5 <<<"$out" >&2; fail "tilbagerulningen af $1 fejlede på prods base"; }
   grep -q "$4" <<<"$out" || fail "før-kontrollen af $1 er ikke grøn efter tilbagerulningen"
 }
-# 5) slaegtsnavn-mandslinje, tillaeg-kerne, ti-aar-efter-doeden, navneformer, nyeste-visninger og tillaeg-binding rulles tilbage; derefter nægter klassisk-imports tilbagerulning stadig, når den skal (deres upgrade-tests er pensioneret).
+# 5) tillaeg-nye-personer, slaegtsnavn-mandslinje, tillaeg-kerne, ti-aar-efter-doeden, navneformer, nyeste-visninger og tillaeg-binding rulles tilbage; derefter nægter klassisk-imports tilbagerulning stadig, når den skal (deres upgrade-tests er pensioneret).
+rul tillaeg-nye-personer docs/runbooks/2026-12-28-tillaeg-nye-personer-ddl-fortryd.sql tools/tillaeg-kerne-ddl/foer-tillaeg-nye-personer.sql '^OK foer: '
 rul slaegtsnavn-mandslinje tools/slaegtsnavn-mandslinje-ddl/fortryd.sql tools/slaegtsnavn-mandslinje-ddl/foer.sql '^OK foer: '
 rul tillaeg-kerne docs/runbooks/2026-12-28-tillaeg-kerne-ddl-fortryd.sql tools/tillaeg-kerne-ddl/foer-tillaeg-kerne.sql '^OK foer: '
 rul ti-aar-efter-doeden docs/runbooks/2026-12-28-ti-aar-efter-doeden-ddl-fortryd.sql tools/ti-aar-ddl/foer.sql '^OK foer: '
@@ -199,7 +200,7 @@ done
 naegter KI_FORTRYD_SAMME_SOM "$uden_noegler; INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256) VALUES (gen_random_uuid(),'samme-som:px','samme_som','{}',repeat('a',64))"
 naegter KI_FORTRYD_SAMME_SOM "$(batch finalized '{"samme_som":1}')"
 paritet "$tmp/ki.kat" "$dbi" "tilbagerulningen nægtede, men ændrede kataloget"
-echo "OK 5 slaegtsnavn-mandslinje, tillaeg-kerne, ti-aar-efter-doeden, navneformer, nyeste-visninger og tillaeg-binding kan rulles tilbage, og klassisk-imports tilbagerulning nægter stadig på prods base"
+echo "OK 5 tillaeg-nye-personer, slaegtsnavn-mandslinje, tillaeg-kerne, ti-aar-efter-doeden, navneformer, nyeste-visninger og tillaeg-binding kan rulles tilbage, og klassisk-imports tilbagerulning nægter stadig på prods base"
 
 # 6) Tidligere blokke, hvis egne upgrade-tests er pensioneret (tests/ikke-i-ci.txt), kan stadig rulles tilbage på prods base, nyeste først.
 rul klassisk-import "$kf" tools/klassisk-import-ddl/foer.sql '^OK foer: '

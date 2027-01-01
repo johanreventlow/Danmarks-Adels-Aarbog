@@ -67,6 +67,19 @@ def test_hver_person_har_sin_egen_post_og_aegtefaellen_kun_sit_eget_stykke(filer
     assert p["daa:test#002/v1"]["tekst"].startswith("Ida Lund") and "Lise" not in p["daa:test#002/v1"]["tekst"]
 
 
+def test_foerste_koersel_skal_have_alle_nye(filer):
+    plan = plan_af(filer)
+    profiler = pf.lav_profiler(plan, "proeve", "Prøve, s. {page_from}", ALLE)
+    args = {"source_id": 990071, "import_id": "00000000-0000-4000-8000-000000000001"}
+    manifest = pf.lav_manifest(plan, "forslag", profiler, **args)
+    assert len(manifest["operations"]) == len(plan["poster"])
+    p = next(p for p in plan["poster"] if p["record_key"].endswith("/v1"))
+    p["forslag"] = []
+    plan["plan_sha256"] = kontrolsum({k: x for k,x in plan.items() if k != "plan_sha256"})
+    profiler["plan_sha256"] = plan["plan_sha256"]
+    assert kode(pf.lav_manifest, plan, "forslag", profiler, **args) == "FORSLAG_ANTAL_AFVIGER"
+
+
 def test_datoen_er_en_hel_vaerdi_og_stedet_en_omtale_for_sig(filer):
     plan = plan_af(filer)
     f, = forslag(plan, "daa:test#001", "person.birth")

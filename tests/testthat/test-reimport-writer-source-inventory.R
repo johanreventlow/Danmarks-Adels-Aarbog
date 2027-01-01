@@ -580,6 +580,9 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # bindeparameter. creation_import_tabelklasse og person_purge_undtagelser defineres igen i blokken tillaeg-kerne; tallet står i begrundelser
   # (»invariant 1, … pkt. 3«) og kommentarer — intet af det er et source_id.
   # generic_invariant: private.tillaeg_trin_godkendelse, private.tillaeg_trin_accept og private.tillaeg_trin_faktum (#883): formen af en uuid; private.tillaeg_trin: dispatchtabellens nummer.
+  # Blokken tillaeg-nye-personer har sin egen udgave af tillaeg_trin_godkendelse, tillaeg_trin_faktum og tillaeg_trin_vielse (#2 i schema.sql) med samme
+  # uuid-form og af tillaeg_trin med samme nummer.
+  # Blokkens udgave af private.decide_source_persona_identity har kernens to tal uændret (samme_som-oprindelsens vagt).
   # generic_invariant: private.tillaeg_trin_vielse bruger {3} i uuid-formen. Personsletningens fælles plan erstattes
   # i tillægsblokken og beholder sine tre faseangivelser; vagten person_purge_tilladt erstattes også, og dens tal er i en kommentar.
   # generic_invariant: private.check_tillaeg_regel (#883) skriver intet; {3} er formen af en uuid.
@@ -587,6 +590,9 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # Tillægsblokken erstatter også nogle fælles funktioner. Tallet i red_finalize_import_batch er et trin i en kommentar,
   # og i decide_source_persona_identity er begge tal afsnitsnumre i kommentarer. import_fortryd_beregn beholder sine tre bindeparametre. De øvrige forekomster er klassificeret ovenfor.
   # Personsletningens forhåndsvisning og kontrollisten erstattes også; tallene er et afsnitsnummer i en kommentar, en kolonne i GROUP BY og en rang.
+  # generic_invariant: sletningen i blokken tillaeg-nye-personer (opgave 9) er de samme funktioner igen med de samme tal: »ceremoni 3« og fasenumre i kommentarer og
+  # begrundelser, planens tre faser og fortrydelsens tre bindeparametre. Intet af det er et source_id.
+  # Sletningens historik, kontrolliste og forhåndsvisning (forældrenes vielse bliver) er også de ældre funktioner igen med deres tal uændret.
   forventet <- list(
     "l1a-schema" = c("l1a-schema/private.record_placement_plan#1/integer_3/001",
                      "l1a-schema/private.sted_kerneord#1/integer_3/001",
@@ -642,7 +648,23 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      sprintf("l1a-schema/private.person_purge_plan_fra_historik#1/integer_3/%03d", 1:3),
                      "l1a-schema/private.person_purge_tilladt#1/integer_3/001",
                      "l1a-schema/private.tillaeg_trin_vielse#1/integer_3/001",
-                     "l1a-schema/private.tillaeg_trin#1/integer_3/001"),
+                     "l1a-schema/private.tillaeg_trin#1/integer_3/001",
+                     "l1a-schema/private.tillaeg_trin_godkendelse#2/integer_3/001",
+                     "l1a-schema/private.decide_source_persona_identity#1/integer_3/001",
+                     "l1a-schema/private.decide_source_persona_identity#1/integer_3/002",
+                     "l1a-schema/private.tillaeg_trin_faktum#2/integer_3/001",
+                     "l1a-schema/private.tillaeg_trin_vielse#2/integer_3/001",
+                     "l1a-schema/private.person_purge_inventar#1/integer_3/001",
+                     sprintf("l1a-schema/private.person_purge_undtagelser#2/integer_3/%03d", 1:14),
+                     sprintf("l1a-schema/private.person_purge_plan_fra_historik#2/integer_3/%03d", 1:3),
+                     sprintf("l1a-schema/public.red_slet_person_helt#1/integer_3/%03d", 1:3),
+                     sprintf("l1a-schema/private.import_fortryd_beregn#2/integer_3/%03d", 1:3),
+                     "l1a-schema/private.tillaeg_trin#2/integer_3/001",
+                     # tillaeg_dato (dubletsøgningen): træfgrupper og årstalsmønstre, ikke en kontraktversion
+                     sprintf("l1a-schema/private.tillaeg_dato#1/integer_3/%03d", 1:7),
+                     "l1a-schema/private.person_purge_historik#1/integer_3/001",
+                     sprintf("l1a-schema/private.bogtekst_kontrol#1/integer_3/%03d", 1:2),
+                     "l1a-schema/private.bogtekst_preview_fra_plan#1/integer_3/001"),
     "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
                         "l1a-migration/private.record_placement_plan#1/integer_3/001"),
@@ -671,13 +693,29 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
       sprintf("private.person_purge_plan_fra_historik#1/integer_3/%03d", 1:3),
       "private.person_purge_tilladt#1/integer_3/001",
       "private.tillaeg_trin_vielse#1/integer_3/001",
-      "private.tillaeg_trin#1/integer_3/001")))
+      "private.tillaeg_trin#1/integer_3/001")),
+    "nye-personer-migration" = c("nye-personer-migration/private.tillaeg_trin_godkendelse#1/integer_3/001",
+                                 sprintf("nye-personer-migration/private.decide_source_persona_identity#1/integer_3/%03d", 1:2),
+                                 "nye-personer-migration/private.tillaeg_trin_faktum#1/integer_3/001",
+                                 "nye-personer-migration/private.tillaeg_trin_vielse#1/integer_3/001",
+                                 "nye-personer-migration/private.person_purge_inventar#1/integer_3/001",
+                                 sprintf("nye-personer-migration/private.person_purge_undtagelser#1/integer_3/%03d", 1:14),
+                                 sprintf("nye-personer-migration/private.person_purge_plan_fra_historik#1/integer_3/%03d", 1:3),
+                                 sprintf("nye-personer-migration/public.red_slet_person_helt#1/integer_3/%03d", 1:3),
+                                 sprintf("nye-personer-migration/private.import_fortryd_beregn#1/integer_3/%03d", 1:3),
+                                 "nye-personer-migration/private.tillaeg_trin#1/integer_3/001",
+                                 sprintf("nye-personer-migration/private.tillaeg_dato#1/integer_3/%03d", 1:7),
+                                 "nye-personer-migration/private.person_purge_historik#1/integer_3/001",
+                                 sprintf("nye-personer-migration/private.bogtekst_kontrol#1/integer_3/%03d", 1:2),
+                                 "nye-personer-migration/private.bogtekst_preview_fra_plan#1/integer_3/001"))
   for (kilde in list(list(navn = "l1a-schema", d = l1a_schema_lines()), list(navn = "l1a-migration", d = l1a_migration_lines()))) {
     obs <- writer_literal_occurrences(kilde$d$lines, kilde$navn, kilde$d$first)
     testthat::expect_identical(if (is.null(obs)) character() else obs$test_name, forventet[[kilde$navn]], info = kilde$navn)
   }
   tillaeg <- writer_semantic_section_occurrences("db-migrations.sql", "-- BEGIN tillaeg-kerne", "-- END tillaeg-kerne", "tillaeg-migration")
   testthat::expect_identical(tillaeg$test_name, forventet[["tillaeg-migration"]])
+  nye <- writer_semantic_section_occurrences("db-migrations.sql", "-- BEGIN tillaeg-nye-personer", "-- END tillaeg-nye-personer", "nye-personer-migration")
+  testthat::expect_identical(nye$test_name, forventet[["nye-personer-migration"]])
 })
 
 testthat::test_that("the four new wrappers and their private writers exist in schema and migration and check the contract before the writer lock", {
