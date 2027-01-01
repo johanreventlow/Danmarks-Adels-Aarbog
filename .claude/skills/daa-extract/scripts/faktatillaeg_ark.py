@@ -81,7 +81,7 @@ MELLEM_AAR = re.compile(r"(?:[\s,.()\[\]/–—&-]|\b(?:og|til|indtil|samt|eller
 KORT_AARSTAL = re.compile(r"(?<!\d)(\d{4})\s*[-–—/]\s*(\d{1,2})(?!\d)")
 AARTI = re.compile(r"(?<!\d)(\d{4})\s*[-'’´`]?\s*(?:erne|tallet)\b", re.I)
 #: Ordene peger på en dato, der står et andet sted i posten.
-HENVISNING = re.compile(r"\bs\.\s*(?:aa|[åamd])\b|\bsamme\b|\b(?:året|aaret|dagen|måneden|maaneden) (?:efter|før|derpå|derefter|forud)\b|\bnæste (?:år|aar|dag)\b", re.I)
+HENVISNING = re.compile(r"\bs\.\s*(?:aa|[åamd])\b|\bsamme (?:dag|dato|år|aar|måned|maaned)\b|\b(?:året|aaret|dagen|måneden|maaneden) (?:efter|før|derpå|derefter|forud)\b|\bnæste (?:år|aar|dag)\b", re.I)
 
 AFGOERELSER, AFGOERELSE_FORMAT = "afgoerelser.json", "faktatillaeg-afgoerelser-v1"
 AFGOERELSE_FELTER = {"format", "ark_sha256", "godkendt_plan_sha256", "besluttet_af", "grund", "titler", "datoer"}
@@ -202,7 +202,9 @@ def _laest_dato(tekst: str, r: dict, slags: str) -> "tuple[dict | None, str | No
     kilde = laest[navne[0]] if navne else tekst[slice(*dele["dato"])] if "dato" in dele else tekst
     d = _datofelter(kilde)
     passer = _staar_i_ordene(kilde, tekst) if navne else True
-    if (d["date_min"], d["date_max"]) == (None, None) or not _daekker(kilde, d) or _fremmed_aar(kilde) or passer is False:
+    # Også når udsnittet eller den læste værdi har valgt ét af to årstal: ingen har set valget. Dækker grænserne dem begge, er der intet valg.
+    valgt = _fremmed_aar(tekst) and any(d["date_min"] and int(a) < int(d["date_min"][:4]) or d["date_max"] and int(a) > int(d["date_max"][:4]) for a in AARSTAL.findall(tekst))
+    if (d["date_min"], d["date_max"]) == (None, None) or not _daekker(kilde, d) or _fremmed_aar(kilde) or valgt or passer is False:
         return kort
     return d, kilde, passer is None
 
@@ -316,9 +318,23 @@ def _ordret(raekke: dict, uden: str) -> str:
     return json.dumps({k: v for k, v in raekke.items() if k != uden}, sort_keys=True)
 
 
+def _svar_daekker(tekst: str, dato: dict) -> bool:
+    """Dækker svaret teksten? Hører et af årstallene måske til noget andet, skal svarets egne år stå i teksten, og kun de prøves. Har teksten intet årstal, men peger
+    på et (»ikke før 25. s.m.«), kan kun dagen og måneden prøves: de skal være en af svarets grænser."""
+    graenser = [dato[k] for k in ("date_min", "date_max") if dato[k]]
+    egne = {int(a) for a in AARSTAL.findall(tekst)}
+    if not egne and HENVISNING.search(tekst):
+        md = {(MAANEDER[m[2].lower()], int(m[1])) for m in DAG_MAANED.finditer(tekst)}
+        return (md <= {(int(g[5:7]), int(g[8:])) for g in graenser}
+                and {int(x) for x in KORT_TAL.findall(DAG_MAANED.sub(" ", tekst))} <= {int(g[8:]) for g in graenser})
+    if not _fremmed_aar(tekst):
+        return _daekker(tekst, dato)
+    valgt = {int(g[:4]) for g in graenser}
+    return valgt <= egne and _daekker(tekst, dato, valgt)
+
+
 def _svaret_dato(kort: dict, dato: object) -> None:
-    """Et svar på et datokort: gyldigt efter pakkens egen regel, og det dækker hele teksten. Hører et af årstallene måske til noget andet, skal svarets egne år stå
-    i teksten, og kun de prøves."""
+    """Et svar på et datokort: gyldigt efter pakkens egen regel, og det dækker teksten (_svar_daekker)."""
     kode = "FAKTATILLAEG_ARK_AFGOERELSE_DATO"
     krav(kort["slags"] != "vielse", "FAKTATILLAEG_ARK_AFGOERELSE_VIELSE")
     krav(isinstance(dato, dict) and set(dato) == tillaeg_pakke.DATO_NOEGLER, kode)
@@ -326,8 +342,7 @@ def _svaret_dato(kort: dict, dato: object) -> None:
         tillaeg_pakke._tekstdato(kort["noegle"], kort["tekst"], dato, kort["slags"])
     except Exception as fejl:
         raise PlanFejl(kode) from fejl
-    valgt = {int(dato[k][:4]) for k in ("date_min", "date_max") if dato[k]} if _fremmed_aar(kort["tekst"]) else None
-    krav((valgt is None or valgt <= {int(a) for a in AARSTAL.findall(kort["tekst"])}) and _daekker(kort["tekst"], dato, valgt), "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER")
+    krav(_svar_daekker(kort["tekst"], dato), "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER")
 
 
 def brug_svar(kort: list, afgoerelser: dict) -> dict:

@@ -625,8 +625,8 @@ def test_en_naegtelse_foran_en_vielses_udsnit_bliver_et_kort(sag, tmp_path, caps
     (3, "døbt 1601 (1590)", None, True),                          # to år i forkert orden er intet spænd
     (5, "Nævnes 1401 i Prøvelund og 1417 i Pilelund", None, True),
     (4, "begr. 1601 i Prøvelund, købt 1590", None, True),
-    (4, "begr. 1601 i Prøvelund, købt 1590", {"dato": [6, 10]}, False),   # udsnittet siger, hvilket år der er datoen
-    (4, "begr. 1601 i Prøvelund Kirke, opført 1590", {"dato": [6, 10]}, True),   # ord om en anden hændelse prøves altid på hele teksten
+    (4, "begr. 1601 i Prøvelund, købt 1590", {"dato": [6, 10]}, True),   # udsnittet er programmets eget valg mellem to årstal
+    (4, "begr. 1601 i Prøvelund, købt 1601", {"dato": [6, 10]}, False),
     (5, "Nævnes 1401 og 1417", None, False),
     (5, "Nævnes mellem 1401 og 1417", None, False),
     (5, "Nævnes fra 3. maj 1401 til 5. juni 1417", None, False),
@@ -637,6 +637,37 @@ def test_to_aarstal_uden_et_bindeord_imellem_bliver_et_kort(sag, tmp_path, capsy
     saet_dato(sag, i, tekst, None, dele)
     exitkode, rapport, _ = koer(sag, tmp_path, capsys)
     assert (exitkode == 2, rapport["kort"].get("dato", 0)) == (kort, int(kort))
+
+
+@pytest.mark.parametrize("i, tekst, laest, kort", [
+    (4, "begr. 1601 i Prøvelund Kirke, opført 1590", "1590", True),   # kirkens år
+    (4, "begr. 1601 i Prøvelund Kirke, opført 1590", "1601", True),   # det rigtige, men ingen har set det
+    (5, "Nævnes 1401 i Prøvelund og 1417 i Pilelund", "1401", True),
+    (5, "Nævnes 1401 i Prøvelund og 1417 i Pilelund", "1401-1417", False),   # dækker begge
+    (3, "døbt samme sted 1601", "1610", True),                    # »samme sted« peger ikke på en dato
+])
+def test_en_laest_vaerdi_der_vaelger_mellem_to_aarstal_bliver_et_kort(sag, tmp_path, capsys, i, tekst, laest, kort):
+    saet_dato(sag, i, tekst, laest)
+    exitkode, rapport, _ = koer(sag, tmp_path, capsys)
+    assert (exitkode == 2, rapport["kort"].get("dato", 0)) == (kort, int(kort))
+
+
+@pytest.mark.parametrize("i, tekst, laest, fra, til, art, kode", [
+    (5, "Nævnes ikke efter 1402", "1402", None, "1402-12-31", "before", None),
+    (4, "begr. ikke før 25. s.m.", "25. juni 1670", "1670-06-25", None, "after", None),
+    (4, "begr. ikke før 25. s.m.", "25. juni 1670", "1670-06-24", None, "after", "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER"),   # en anden dag end bogens
+    (3, "døbt ikke før 4. juni s.å.", "4. juni 1601", "1601-06-04", None, "after", None),
+    (3, "døbt ikke før 4. juni s.å.", "4. juni 1601", "1601-07-04", None, "after", "FAKTATILLAEG_ARK_AFGOERELSE_DAEKKER"),   # en anden måned
+])
+def test_et_kort_med_en_naegtelse_kan_besvares(sag, tmp_path, capsys, i, tekst, laest, fra, til, art, kode):
+    saet_dato(sag, i, tekst, laest)
+    slags = {3: "dåb", 4: "begravelse", 5: "floruit"}[i]
+    sag.afgoerelser = ([], [{"noegle": N[i], "person_id": {3: 2, 4: 2, 5: 3}[i], "slags": slags, "tekst": tekst,
+                             "svar": {"date_min": fra, "date_max": til, "date_qualifier": art, "date_certainty": None}}])
+    if kode:
+        stopper(sag, tmp_path, capsys, kode)
+    else:
+        assert koer(sag, tmp_path, capsys)[0] == 0 and arket(tmp_path)["fakta"][i]["dato"]["date_qualifier"] == art
 
 
 @pytest.mark.parametrize("fra, til, kode", [
