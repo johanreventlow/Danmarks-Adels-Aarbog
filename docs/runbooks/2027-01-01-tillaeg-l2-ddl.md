@@ -1,5 +1,7 @@
 # Skriveren til øvrige oplysninger (7b L2): udrulning i prod
 
+**Kørt i prod 1. januar 2027** ([§141](../database-historik.md)), og importen af L2 samme dag (§142).
+
 Blokken `tillaeg-l2` i `db-migrations.sql`. Bagefter kan et tillæg også skrive »nævnt«, dåb, begravelse og dekoration med bogens egne ord som datoens tekst.
 **Ingen oplysninger om personer ændres af kørslen.** De kommer først med selve importen (afsnit 6), som kræver sit eget ja. Rækkefølgen er database først, merge bagefter.
 
@@ -102,7 +104,7 @@ databasen selv hver sætning efter 1 sekund, og så er intet ændret.
 | `L2_INGEN_FRISK_KOPI` | Intet er ændret | Tag en ny kopi med `kopi`, og kør igen |
 | `L2_SHA`, `L2_UDTRAEK` | En fil er ikke den godkendte. Intet er kørt | Stop, og vis linjerne |
 | `L2_RULLET_TILBAGE` | Hele ændringen er rullet tilbage; koden over linjen siger hvorfor | Se koden |
-| `SQLSTATE 55P03` eller `57014` | En lås eller et trin tog for lang tid. Intet er ændret | Vent lidt, og kør igen |
+| `SQLSTATE 55P03` eller `57014` | En lås eller et trin tog for lang tid. Intet er ændret | Se, om en backup kører, og vent på den. Bliver koden ved, så se efter en gammel `idle in transaction` i `pg_stat_activity`: en afsluttet backup kan efterlade sin forbindelse åben (§141). Den lukkes kun efter projektejerens ja |
 | `VERIFY_FAILED` | En kontrol fandt noget uventet. Før COMMIT er intet ændret | Stop, og vis linjerne. Kommer den fra `--efter`, er blokken på plads |
 | `L2_FOER_BLOK_FINDES` | Ændringen er der allerede. Intet er sket | Kør `--efter` |
 | `L2_FOER_DELVIST` | Noget af blokken er der, men ikke det hele | Stop, og vis linjerne |

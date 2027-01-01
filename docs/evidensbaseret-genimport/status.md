@@ -1,6 +1,6 @@
 # Evidensbaseret genimport — aktuel status
 
-**Snapshot 2027-01-01** (kun afsnittet om præsenslisterne under »Aktivt programmål« og rækken »Promotion — oprettelse« ændret: Reventlows seks lister i prod, `database-historik.md` §138, og nye børn og ægtefæller i et tillæg, §139, #883; forrige: 2026-12-30, Ahlefeldt fra DAA 1929, §133; 2026-12-28, Bardenfleth, §130; 2026-12-26, 7b-importen udgivet i prod, §116; 2026-12-22, L1b's databasedel i prod, §100 og §108, og L1a — writerne i prod, §89, og
+**Snapshot 2027-01-01** (kun L2 under trin 7b, §141 og §142, afsnittet om præsenslisterne under »Aktivt programmål« og rækken »Promotion — oprettelse« ændret: Reventlows seks lister i prod, `database-historik.md` §138, og nye børn og ægtefæller i et tillæg, §139, #883; forrige: 2026-12-30, Ahlefeldt fra DAA 1929, §133; 2026-12-28, Bardenfleth, §130; 2026-12-26, 7b-importen udgivet i prod, §116; 2026-12-22, L1b's databasedel i prod, §100 og §108, og L1a — writerne i prod, §89, og
 kæden kørt på en prod-kopi, to fund afgjort 7/12, [kopibevis](../superpowers/plans/7b-l1a/kopibevis.md), 2026-12-07); senest fuldt overskrevet 2026-11-22, efter review 37's blok 1-4, S3, S5, S8 og P11 i prod 2026-11-21/22 (redaktionens RPC'er,
 synlighed og sletning hærdet; ingen ændring af genimportkædens led, `database-current-state.md` §41-§46), første
 hændelses-load (#130, §40), #415 (synlighed pr. `samme_som`-gruppe, §38), #401 (`fødenavn`, §35), #396 og
@@ -32,7 +32,9 @@ prod-kopi fandt tre databasefejl, som er rettet i prod 2026-12-23 (§112, PR #86
 med en efterfølgende redaktionel rettelse af bl.a. køn, forældreforbindelser og tre datoer ([historik §116](../database-historik.md)). Importen kan
 skjules og udgives igen, men ikke længere fortrydes. Visningen pr. slægt (S13) er merget på web, telefon og i Redaktionen; telefonen får den ved
 næste telefonbyg.
-**Ikke nået:** L2 (de øvrige fakta, S7b; `fact_create` skriver kun navn samt fødsel og død uden sted), L3 (godser og embeder, S9), slægternes
+**L2 er i prod 2027-01-01:** 87 øvrige oplysninger (titler, tilnavne, »nævnt«, dåb, begravelser, en orden og vielser) som tillæg ([historik §141 og §142](../database-historik.md)).
+
+**Ikke nået:** L3 (godser og embeder, S9), slægternes
 indledninger (S10) og færdigbeviset i spec'ens §10 som helhed. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22
 ([færdigbevis](trin6-faerdigbevis.md)).
 

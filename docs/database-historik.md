@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§140 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§142 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,37 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 142. 87 øvrige oplysninger om Walstorp, Muggele og Revenfeld (7b L2) — data i prod (2027-01-01)
+
+Bogens titler, tilnavne, »nævnt«-år, dåb, begravelser, en orden og vielser for de tre slægter er nu oplysninger på personerne og ikke kun tekst i biografien (DAA 2018-20).
+Projektejeren godkendte arket 2026-12-26 og skrivningen 2027-01-01.
+
+- **Skrevet:** 87 fakta med hver én påstand, én konklusion og én kildehenvisning: 29 titler, 24 »nævnt«, 18 vielser, 8 begravelser, 4 dåb, 3 tilnavne og 1 orden. Importen hedder
+  `daa-2018-20-7b-l2` og er et tillæg til `daa-2018-20-7b-l1a`. 40 andre forslag blev ikke skrevet; grunden er gemt for hvert.
+- **Kontrol i prod:** alle 87 er ens med arket (ord, datogrænser og kilde), og hvem gæster og medlemmer kan se, er uændret. Ingen vielse mangler sin dato.
+- **Øvet først** på en kopi af prod, også at fortryde alle 87 og udgive dem igen.
+- **Tid i prod:** 112 sekunder (på kopien 37). Basen fylder stadig 462 MB.
+- **Grundbogens frist** er registreret som lukket; den udløb 2026-12-26, da redaktionen rettede i personerne.
+- **Sikkerhedskopi før:** `daa-kopi-20270101T190904Z` (sha256 `2bbf2e74a8c8784ccb10dd6203820a3f51252cf2f44792f2f3ed54e7d1d5a8c8`).
+- **Vejen tilbage:** tillægget kan fortrydes, så længe dets frist på 14 dage er åben, og ingen har rettet i dets oplysninger
+  ([vejledning](runbooks/2027-01-01-tillaeg-l2-ddl.md), afsnit 6).
+
+## 141. Et tillæg kan skrive »nævnt«, dåb, begravelse og dekoration (`tillaeg-l2`) — DDL i prod (2027-01-01)
+
+Bogens ord gemmes som tekst med de læste datogrænser ved siden af (værdiformen `tekst_dato`, #883). Ingen oplysninger om personer blev ændret af kørslen.
+
+- **Lagt på 2027-01-01** efter projektejerens ja med `tools/tillaeg-l2-ddl/koer-blok.zsh` fra commit `ad22add08` (PR #1018, merge-commit `a1703124a`). Blokkens SHA-256 begynder med
+  `1f7e6fdd78c8`.
+- **Ændret:** ti funktioner, en ny (`private.tekst_dato_matches`), reglernes CHECK, et view og fire nye regler. Ingen ny funktion for klienter.
+- **For redaktøren:** rettes ordene i et »nævnt«-år, en dåb eller en begravelse uden en ny dato, følger de gamle datogrænser ikke med. Formularen siger det.
+- **En adgang er fjernet:** Supabases rolle `service_role` må ikke længere kalde `red_ret_ocr_paastand`. Siden, appen og gæster bruger ikke rollen.
+- **Lås i prod:** 86 ms på reglernes tabel og view.
+- **To forsøg før blev rullet tilbage uden ændringer** (`55P03`): først kørte en anden backup, og bagefter stod dens forbindelse åben i databasen, selv om programmet var slut.
+  Den blev lukket efter projektejerens ja. Sker det igen, så se efter `idle in transaction` i `pg_stat_activity`; basen har ingen tidsgrænse for den.
+- **Kontrol:** generalprøve på en frisk kopi, verify-enhed i prod grøn, ingen nye fund fra Supabases rådgiver.
+- **Sikkerhedskopi før:** `daa-kopi-20270101T171345Z` (sha256 `7e54299c36cfbb5c62fef4d7b877c1a62a66f582e5dd8bda6491800e23328f10`); intet var gemt siden.
+- **Vejen tilbage:** reglerne er nu i brug af §142, så tilbagerulningen nægter, til det tillæg er fortrudt.
 
 ## 140. Fem opslag, der henter et udsnit af registret (`udsnit-622`) — DDL i prod (2027-01-01)
 
