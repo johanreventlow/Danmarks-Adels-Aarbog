@@ -1,6 +1,6 @@
 // Kortredaktøren (#602): læse-adapter over red_kortredaktoer_liste + små afledninger.
 // Én jsonb-værdi (ikke underlagt max_rows). Id'er er strenge, som resten af webbens datalag.
-import { effektivKoordinat, getAll, type RawPlace } from '@daa/core';
+import { dbIder, effektivKoordinat, getAll, type RawPlace } from '@daa/core';
 import { supabase } from '../supabase';
 
 export type KortSted = {
@@ -209,7 +209,7 @@ export async function hentStedTyper(): Promise<{ code: string; label: string }[]
 
 export async function hentFaktaDetaljer(factIds: string[]): Promise<Map<string, string>> {
   if (factIds.length === 0) return new Map();
-  const { data, error } = await supabase.from('fact_steddetalje').select('fact_id,detalje').in('fact_id', factIds);
+  const { data, error } = await supabase.from('fact_steddetalje').select('fact_id,detalje').in('fact_id', dbIder(factIds));
   if (error) throw new Error(`Kunne ikke hente begivenhedernes steddetaljer: ${error.message}`);
-  return new Map((data ?? []).map((faktum) => [String(faktum.fact_id), faktum.detalje]));
+  return new Map((data ?? []).map((faktum) => [String(faktum.fact_id), faktum.detalje as string])); // viewet har kun rækker med en detalje
 }

@@ -1,6 +1,7 @@
 // Supabase-klient. url-polyfill SKAL importeres før supabase-js i RN, ellers brækker
 // fetch/URL (advisor 2026-06-23). AsyncStorage som auth-storage så session (og senere
 // profiles.reventlow_person_id) overlever app-genstart.
+import type { Database } from '@daa/core';
 import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
@@ -20,7 +21,7 @@ if (!url || !anonKey) {
 export const supabaseEnabled = Boolean(url && anonKey);
 
 export const supabase = supabaseEnabled
-  ? createClient(url as string, anonKey as string, {
+  ? createClient<Database>(url as string, anonKey as string, {
       auth: {
         storage: AsyncStorage,
         autoRefreshToken: true,
@@ -37,7 +38,7 @@ let sessionsloes: NonNullable<typeof supabase> | null | undefined;
 export function sessionsloesKlient(): NonNullable<typeof supabase> | null {
   if (sessionsloes !== undefined) return sessionsloes;
   sessionsloes = supabaseEnabled
-    ? createClient(url as string, anonKey as string, {
+    ? createClient<Database>(url as string, anonKey as string, {
         auth: {
           persistSession: false,
           autoRefreshToken: false,

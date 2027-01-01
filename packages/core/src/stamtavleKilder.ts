@@ -1,5 +1,5 @@
 export function byggErStamtavle(
-  lineageRows: readonly { source_id: number | string; kode: string | null; slaegt_id?: number | string | null }[],
+  lineageRows: readonly { source_id: number | string | null; kode: string | null; slaegt_id?: number | string | null }[],
   schemes: readonly { slaegt_id: number | string; source_id: number | string | null; kind: string }[],
 ): (sourceId: string, linje: string) => boolean {
   const noegle = (sourceId: string, kode: string) => JSON.stringify([sourceId, kode]);

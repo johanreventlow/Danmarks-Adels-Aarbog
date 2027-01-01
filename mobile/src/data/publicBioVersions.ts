@@ -4,10 +4,11 @@ import {
   physicalPersonIds,
   type BioSourceVersion,
   type Provenance,
+  type RpcNavn,
 } from '@daa/core';
 
 type PublicBioRpc = {
-  rpc: (name: string, args: unknown) => PromiseLike<{ data: unknown; error: unknown }>;
+  rpc: (name: RpcNavn, args: unknown) => PromiseLike<{ data: unknown; error: unknown }>;
 };
 
 export async function fetchNarrativeRecordContractVersion(sb: PublicBioRpc): Promise<number | null> {

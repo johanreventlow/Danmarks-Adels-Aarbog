@@ -504,7 +504,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // øvetilstand også: et ja givet i øvetilstand må ikke blive en rigtig skrivning.
   const { spoerg: spoergRedaktion, dialog: bekraeftDialog } = useBekraeft(`${entity}:${recordId}:${dryRun}`);
 
-  const { persons, setPersons, foraeldede, hentPersonLinje, hentAllePersoner, fjernPerson } = usePersonListe();
+  const { persons, setPersons, foraeldede, hentLinje, hentPersonLinje, hentAllePersoner, fjernPerson } = usePersonListe();
+  const [henterLinjer, setHenterLinjer] = useState(false);
+  const [proevet, setProevet] = useState<string[] | null>(null); // listen over forældede linjer, da »Hent linjen igen« sidst blev prøvet: står den uændret, lykkedes det ikke
   const [recCache, setRecCache] = useState<Record<string, EntityRecord[]>>({});
   const [evidence, setEvidence] = useState<PersonEvidence | null>(null);
   const [haendelser, setHaendelser] = useState<HaendelsePost[]>([]);
@@ -2354,7 +2356,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       <PanelGraense navn="Beskeden om forældede linjer" noegle={foraeldede} tegn={() => foraeldede.length > 0 && (
         <div role="alert" style={{ ...foraeldetBjaelke, position: 'static', flex: 'none' }}>
           <span style={{ flex: 1 }}>Ændringen er gemt, men personens linje kunne ikke hentes igen for {foraeldede.map((id) => `»${persons.find((p) => p.id === id)?.navn ?? `person ${id}`}«`).join(', ')}. Navn, årstal, »Levende« og »Privat« kan være forældet.</span>
-          <button type="button" onClick={() => foraeldede.forEach(hentPersonLinje)}>Hent linjen igen</button>
+          {!henterLinjer && proevet === foraeldede && <span>Det lykkedes ikke. Prøv igen om lidt.</span>}
+          <button type="button" disabled={henterLinjer} onClick={() => { setHenterLinjer(true); setProevet(foraeldede); void Promise.all(foraeldede.map(hentLinje)).then(() => setHenterLinjer(false)); }}>{henterLinjer ? 'Henter…' : 'Hent linjen igen'}</button>
         </div>
       )} />
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
