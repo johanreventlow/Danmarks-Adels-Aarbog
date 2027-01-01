@@ -32,6 +32,25 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Fravalgt:** en tabel i vores egen database (ingen mail, og en ny åben funktion for gæster) og Sentrys eget program i siden (fejlteksten kan rumme navne).
 - Design og trin til at slå det til: `docs/superpowers/specs/2026-12-31-fire-forslag-820-860-design.md`, afsnit 4.
 
+## BESLUTTET: en oplysning uden egen datotekst gemmer bogens ord og de læste grænser (`tekst_dato`, #883, 2026-12-31)
+
+Gælder leveår (floruit), dåb og begravelse fra et tillæg. Planens valg 1 og 5 (`docs/superpowers/plans/2026-12-31-7b-l2-skriver.md`).
+
+- **`vaerdi_tekst` er bogens ord uændret, `date_min`/`date_max` er læsningen, og `date_raw` er altid tom.** Ordene og grænserne gemmes hver for sig; den læste værdi skrives aldrig
+  alene. Det fraviger designets 5.5 nr. 6. Pakken stopper, hvis arket har mærket teksten som handlende om en anden.
+- **Fravalgt: formen `text`.** Redaktørens rettelse tager formen fra prædikatet, som er `date_raw` for de tre slags, og ville lægge hele bogens tekst i datofeltet, mens en
+  `text`-binding stadig passede.
+- **Ingen datotekst:** siden regner selv »s.m.« og »s.å.« om, og en datotekst ved siden af ville vise datoen to gange.
+- **Pris:** datolæsningen (`red_ret_datolaesning`) kræver en datotekst og kan ikke rette grænserne. En forkert grænse rettes med en ny påstand i Redaktionen.
+- **Nye ord arver ikke de læste grænser.** `red_edit_oplysning`: har den gamle påstand grænser, men ingen datotekst, ændres ordene, og giver kaldet ingen dato, får den nye ingen grænser, kvalifikator
+  eller sikkerhed; uændrede ord (fx kun kilden rettes) beholder dem. Det gælder kun faktatyper med en `tekst_dato`-regel: et erhvervs periode er sin egen oplysning og bliver stående, når ordene rettes. Webben siger det ved datofeltet. **Kendt rest:** mobil sender hele teksten som datotekst, når den retter dåb, begravelse eller
+  floruit, så dér ændres intet ved reglen.
+- **Redaktørens batchvej binder ikke formen** (`EVIDENCE_PROMOTION_TEXT_DATE_WRITER`); kun tillægskernens skriver gør. Viewet over de regler, redaktøren kan rette efter, har den
+  heller ikke med.
+- **Bogens påstand af formen rettes ikke; redaktøren lægger en ny.** `red_ret_paastand` og `red_ret_ocr_paastand` afviser den (`PAASTAND_FAKTATYPE_UGYLDIG`), også når bindingen ikke længere gælder. Læsefejlsrettelsen afviser kun en påstand uden datotekst og med mindst én grænse; en ældre påstand med kun et sted rettes som før, og webben tilbyder ikke rettelsen, hvor den altid afvises. En rettelse af ordene ville lade de gamle grænser
+  stå. Læsefejl i ældre påstande med en datotekst rettes som før, for dér skifter grænserne med. Redaktørens egne påstande er ikke berørt.
+- En dekoration er en almindelig tekst.
+
 ## BESLUTTET: et slægtsnavn kan stå på en person og følge mandslinjen (projektejeren, 2026-12-31)
 
 - **Hvad:** To nye faktatyper på en person: `slægtsnavn` går til efterkommerne i mandslinjen, `slægtsnavn_personligt` gælder kun personen. Nærmeste navn opad vinder; uden

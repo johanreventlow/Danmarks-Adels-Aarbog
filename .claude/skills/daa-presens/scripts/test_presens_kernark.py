@@ -1172,6 +1172,18 @@ def test_arket_bliver_en_pakke_som_byggeren_tager(v):
     assert len(ark["fakta"]) + len(ark["vielser"]) + len(ark["dispositioner"]) == len(d["forslag"])
 
 
+def test_listens_ark_og_pakke_har_kun_de_gamle_former(v):
+    """7b L2 gav pakken værdiformen tekst_dato og et sted på et faktum. Præsenslisten bruger ingen af dem."""
+    s, d = v.sag(), v.forslag()
+    ark = s.ark(raa(svar(s)))
+    manifester, _ = tillaeg_pakke.byg(json.dumps(ark).encode(), d)
+    fakta = [o for m in manifester for o in m["operations"] if o["element_id"].startswith("tillaeg:faktum:")]
+    assert fakta and not any("sted_id" in f for f in ark["fakta"])
+    assert {frozenset(o) - bim.RESERVEREDE for o in fakta} == {frozenset({"person_id", "rule", "udfald", "fact_id", "maa_aendre_visning", "date_min", "date_max",
+                                                                          "date_qualifier", "date_certainty", "date_regel"})}
+    assert {o["date_regel"] for o in fakta} <= {None, "datolaesning-v1"}
+
+
 def test_et_nej_bliver_afvist_og_et_ja_til_titlen_maa_aendre_visningen(v):
     s = v.sag()
     titel, = kort_af(s, "titel")

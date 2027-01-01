@@ -263,6 +263,7 @@
 2	private.tillaeg_trin_faktum	log_change (trigger)	change_set	KEY SHARE	change_event.change_set_id
 2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	assertion	KEY SHARE	citation.assertion_id
 2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	assertion	KEY SHARE	conclusion.valgt_assertion_id
+2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	place	KEY SHARE	fact.sted_id
 2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	private.interpretation	KEY SHARE	private.interpretation_promotion.interpretation_id
 2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	private.interpretation_promotion_rule	KEY SHARE	private.interpretation_promotion.rule_key,rule_version
 2	private.tillaeg_trin_faktum	private.tillaeg_trin_faktum	source	KEY SHARE	citation.source_id
