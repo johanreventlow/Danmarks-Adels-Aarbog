@@ -1,9 +1,9 @@
 # Tillægskernen: udrulning i prod (#883)
 
-> **Tre af fire blokke er kørt i prod:** `tillaeg-status` ([§127](../database-historik.md)) og `tillaeg-binding` ([§129](../database-historik.md)) 27/12 og
-> `tillaeg-kerne` ([§136](../database-historik.md)) 31/12. Afsnit 1-5 er derfor historik, bortset fra kodernes forklaring og tilbagerulningerne.
-> **`tillaeg-nye-personer` er ikke kørt.** Skal du køre den, så læs [afsnit 8](#8-blokken-tillaeg-nye-personer) og [afsnit 6](#6-når-udgangspunktet-skifter). Den er bygget
-> oven på slægtsnavnene i mandslinjen (`slaegtsnavn-mandslinje`, [§137](../database-historik.md)), som er den nyeste ændring i prod.
+> **Alle fire blokke er kørt i prod:** `tillaeg-status` ([§127](../database-historik.md)) og `tillaeg-binding` ([§129](../database-historik.md)) 27/12,
+> `tillaeg-kerne` ([§136](../database-historik.md)) 31/12 og `tillaeg-nye-personer` ([§139](../database-historik.md)) 1/1-2027. Afsnit 1-5 er derfor historik, bortset fra kodernes forklaring og tilbagerulningerne.
+> **`tillaeg-nye-personer`** står i [afsnit 8](#8-blokken-tillaeg-nye-personer). Kør ikke `koer-blok.zsh tillaeg-kerne --efter` mere. Den er bygget
+> oven på slægtsnavnene i mandslinjen (`slaegtsnavn-mandslinje`, [§137](../database-historik.md)), som var den nyeste ændring i prod før den.
 
 Runbooken dækker tre blokke i [planen](../superpowers/plans/2026-12-26-tillaegskerne.md): `tillaeg-status` (opgave 5a, kørt; afsnit 1-3),
 `tillaeg-binding` (opgave 2 og 3, kørt; [afsnit 4](#4-blokken-tillaeg-binding)) og `tillaeg-kerne` (opgave 4-12, kørt; afsnit 5-7). Hvordan et tillæg selv
@@ -455,7 +455,7 @@ længere fortrydes, og der skal intet nyt ark til.
 
 ## 8. Blokken tillaeg-nye-personer
 
-**Ikke kørt i prod.** Generalprøven på en kopi af prod var grøn 1. januar 2027. Supabases rolle `service_role` må i prod kalde `_version_delete_row`; før-kontrollen,
+**Kørt i prod 1. januar 2027** ([§139](../database-historik.md)). Generalprøven på en kopi af prod var grøn 1. januar 2027. Supabases rolle `service_role` må i prod kalde `_version_delete_row`; før-kontrollen,
 verify-enheden og tilbagerulningen siger ja til præcis den ene rolle på den ene funktion (`tools/tillaeg-kerne-ddl/kendte-afvigelser.txt`).
 
 **Hvad den gør:** et tillæg kan også oprette de børn og ægtefæller, en trykt liste har, og databasen mangler. Uden blokken kan et tillæg kun opdatere dem, der er der i forvejen.
