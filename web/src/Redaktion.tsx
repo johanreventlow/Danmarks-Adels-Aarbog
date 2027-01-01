@@ -3136,8 +3136,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                     } }, 'Materiale', { samlet: true });
                     // Den valgte fil og indtastningen bliver stående i øvetilstand og ved en fejl.
                     if (res && !res.dryRun && mediaPickRef.current === pick) {
-                        setMediaPick(null); setMediaForm(TOM_MEDIAFORM); meldGemt(uploadNoegle(pick.nr));
-                        if (!maal && res.result != null) openRecord('media', String(res.result)); // filsiden, hvor det kan knyttes til noget
+                        setMediaPick(null); setMediaForm(TOM_MEDIAFORM);
+                        const gaaet = meldGemt(uploadNoegle(pick.nr)); // en ventende navigation er redaktørens eget valg
+                        if (!gaaet && !maal && res.result != null) openRecord('media', String(res.result)); // filsiden, hvor det kan knyttes til noget
                       }
                   } catch (e) {
                     visFejl(skriveFejlTitel(e, 'Materiale fejlede'), oversaetFejl(String((e as Error)?.message ?? e)));
