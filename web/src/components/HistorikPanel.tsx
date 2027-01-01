@@ -2,11 +2,12 @@
 // men skriver aldrig selv: fortrydelsen går gennem `useFortryd`. 'konflikt' er B9-divergensen (»nyere ændring rører samme
 // data«) og vises som et eksplicit valg om tvang; tavs overskrivning findes ikke.
 import { useEffect, useRef, useState } from 'react';
-import { fortrydValg, historikTekst, type HistorikSaet } from '@daa/core';
+import { historikTekst, type HistorikSaet } from '@daa/core';
 import { T } from '../theme';
 import { formatTidspunkt } from '../data/format';
 import { hentHistorik, type HistorikType } from '../data/historik';
 import { oversaetFejl } from '../data/redaktionWrite';
+import { FortrydHandling, linkKnap } from './FortrydHandling';
 import type { useFortryd } from './useFortryd';
 
 /** Nyeste først; et sæt, der allerede står der, lægges ikke til igen. */
@@ -16,7 +17,6 @@ function laegTil(foer: HistorikSaet[], nye: HistorikSaet[]): HistorikSaet[] {
 }
 
 const fejlTekst = (e: unknown) => oversaetFejl(String((e as Error)?.message ?? e));
-const linkKnap: React.CSSProperties = { fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 0, background: 'transparent', padding: 0 };
 
 export function HistorikPanel({ type, id, revision, travl = false, fortryd }: {
   type: HistorikType;
@@ -101,34 +101,6 @@ export function HistorikPanel({ type, id, revision, travl = false, fortryd }: {
     if (udfald === 'konflikt') setKonfliktId(s.id);
   }
 
-  function handling(s: HistorikSaet) {
-    const valg = fortrydValg(s);
-    if (valg.slags === 'ingen') {
-      return valg.tekst ? <div style={{ fontSize: 11, color: T.inkMuted, marginTop: 5 }}>{oversaetFejl(valg.tekst)}</div> : null;
-    }
-    if (konfliktId === s.id) {
-      return (
-        <div style={{ marginTop: 7, padding: '8px 10px', background: T.surfaceSunken, border: '1px solid rgba(34,31,26,.15)', borderRadius: 8 }}>
-          <div style={{ fontSize: 12.5, color: T.ink, marginBottom: 6 }}>
-            Nyere ændring rører samme data — fortrydes der alligevel, overskrives den.
-          </div>
-          <button type="button" disabled={optaget} onClick={() => void start(s, true)} style={{ ...linkKnap, color: T.bordeaux, marginRight: 14 }}>
-            Fortryd alligevel
-          </button>
-          <button type="button" disabled={optaget} onClick={() => setKonfliktId(null)} style={{ ...linkKnap, color: T.inkMuted }}>
-            Annullér
-          </button>
-        </div>
-      );
-    }
-    return (
-      <button type="button" disabled={optaget} onClick={() => void start(s, false)}
-        style={{ ...linkKnap, display: 'inline-block', marginTop: 5, color: T.bordeaux, cursor: busyId !== null ? 'wait' : 'pointer', opacity: busyId === s.id ? 0.5 : 1 }}>
-        Fortryd
-      </button>
-    );
-  }
-
   return (
     <div style={{ background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '14px 15px' }}>
       {!vist && !vistFejl ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter historik…</div> : null}
@@ -144,7 +116,7 @@ export function HistorikPanel({ type, id, revision, travl = false, fortryd }: {
             <div style={{ fontSize: 11.5, color: T.inkMuted, marginTop: 3, fontFamily: 'ui-monospace, monospace' }}>
               {s.aktoer ?? 'ukendt'} · {formatTidspunkt(s.tidspunkt)}
             </div>
-            {handling(s)}
+            <FortrydHandling s={s} optaget={optaget} busy={busyId === s.id} konflikt={konfliktId === s.id} onFortryd={(force) => void start(s, force)} onAnnuller={() => setKonfliktId(null)} />
           </div>
         );
       })}

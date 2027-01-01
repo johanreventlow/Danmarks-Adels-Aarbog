@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§137 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§138 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,33 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 138. Reventlows seks præsenslister 1997-99 til 2012-14 er ført ind som tillæg — data i prod (2026-12-31 og 2027-01-01)
+
+De første tillæg (§136). Listernes oplysninger står nu som påstande med listen som kilde på personer, vi havde i forvejen. Ingen personer, familier eller relationer er oprettet, ingen
+bopæl er med, og ingen er blevet synlig eller skjult. Ingen ændring af selve databasen.
+
+| Liste | Kilde | Påstande | Nye fakta | Prøven i prod | Pakkens SHA-256 begynder |
+|---|---|---|---|---|---|
+| 1997-99 | 10 | 256 | 49 | 166 s | `b14e1d3b176b` |
+| 2000-02 | 11 | 252 | 4 | 154 s | `e806979035ef` |
+| 2003-05 | 12 | 247 | 1 | 147 s | `a244af5d7f5c` |
+| 2006-08 | 13 | 262 | 18 | 120 s | `becb0b3c57ec` |
+| 2009-11 | 14 | 238 | 7 | 117 s | `b3eefec58c1a` |
+| 2012-14 | 15 | 253 | 7 | 120 s | `d396fadc779f` |
+| I alt | | 1.508 | 86 | | |
+
+- **Kørt** på projektejerens ja af 28/12 og 1/1 med `tools/praesensliste-import/liste.py`, én liste ad gangen og den ældste først, hver med sin egen sikkerhedskopi lige før.
+- **Kilderne er mærket** i `private.bogtekst_sletbar`, så bogens tekst om en person kan dækkes, når personen slettes helt (§124). Mærket kan ikke fjernes.
+- **Svarene på arkene** er givet af Claude efter projektejerens fuldmagt. Ved tvivl er det, siden viser, ikke ændret. Listen over svarene nævner nulevende og ligger ikke i git.
+- **Kontrol af hver liste:** hele vejen på en kopi af prod først, arket i prod sammenlignet med det gennemgåede, prøve i prod rullet tilbage, og bagefter antal mod arket. En gæst og et
+  medlem ser de samme 4.076 personer før og efter. Ingen af de 86 nye fakta har samme tekst som et andet faktum af samme slags på personen.
+- **To gange blev en udgivelse standset, uden at noget var skrevet:** tidsgrænsen på 180 sekunder var for lav til prods server og er hævet til 360 (PR #1017), og 2000-02 ramte også den nye
+  grænse én gang. En ny prøve, mens hjemmesiden blev brugt, tog 220 sekunder mod 154 i ro. Kør derfor, når der er stille. Redaktionen og ændringshistorikken kan vente imens, for
+  importen låser `change_set`.
+- **Pladsen:** basen er vokset til 462 MB, mest i `private.creation_import_write` (168 MB). Den gratis plans grænse er 500 MB.
+- **Vejen tilbage:** `liste.py fortryd`, den nyeste liste først ([vejledning](runbooks/praesensliste-import.md)). Den kræver listens mappe med det udgivne ark, som kun findes privat på Mac'en.
+  Listens tekst og forslag bliver i de private tabeller. Fortrydelsen er prøvet på kopien, ikke i prod.
 
 ## 137. Et slægtsnavn kan følge en person og mandslinjen (`slaegtsnavn-mandslinje`) — DDL i prod (2026-12-31)
 

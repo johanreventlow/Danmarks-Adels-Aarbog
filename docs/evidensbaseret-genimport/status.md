@@ -1,6 +1,6 @@
 # Evidensbaseret genimport — aktuel status
 
-**Snapshot 2026-12-31** (kun rækken »Promotion — oprettelse« ændret: nye børn og ægtefæller i et tillæg er bygget, ikke i prod, #883; forrige: 2026-12-30, Ahlefeldt fra DAA 1929 udgivet i prod, `database-historik.md` §133; 2026-12-28, Bardenfleth, §130; 2026-12-26, 7b-importen udgivet i prod, §116; 2026-12-22, L1b's databasedel i prod, §100 og §108, og L1a — writerne i prod, §89, og
+**Snapshot 2027-01-01** (kun afsnittet om præsenslisterne under »Aktivt programmål« og rækken »Promotion — oprettelse« ændret: Reventlows seks lister i prod, `database-historik.md` §138, og nye børn og ægtefæller i et tillæg er bygget, ikke i prod, #883; forrige: 2026-12-30, Ahlefeldt fra DAA 1929, §133; 2026-12-28, Bardenfleth, §130; 2026-12-26, 7b-importen udgivet i prod, §116; 2026-12-22, L1b's databasedel i prod, §100 og §108, og L1a — writerne i prod, §89, og
 kæden kørt på en prod-kopi, to fund afgjort 7/12, [kopibevis](../superpowers/plans/7b-l1a/kopibevis.md), 2026-12-07); senest fuldt overskrevet 2026-11-22, efter review 37's blok 1-4, S3, S5, S8 og P11 i prod 2026-11-21/22 (redaktionens RPC'er,
 synlighed og sletning hærdet; ingen ændring af genimportkædens led, `database-current-state.md` §41-§46), første
 hændelses-load (#130, §40), #415 (synlighed pr. `samme_som`-gruppe, §38), #401 (`fødenavn`, §35), #396 og
@@ -35,6 +35,10 @@ næste telefonbyg.
 **Ikke nået:** L2 (de øvrige fakta, S7b; `fact_create` skriver kun navn samt fødsel og død uden sted), L3 (godser og embeder, S9), slægternes
 indledninger (S10) og færdigbeviset i spec'ens §10 som helhed. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22
 ([færdigbevis](trin6-faerdigbevis.md)).
+
+**Præsenslisterne (#883), et selvstændigt spor:** Reventlows seks trykte lister fra 1997-99 til 2012-14 er i prod siden 2027-01-01 som tillæg til kendte personer
+(1.508 påstande, 86 nye fakta, [historik §138](../database-historik.md)). At nye børn og ægtefæller kan oprettes fra en liste, er bygget i PR #1007, men ikke i prod.
+Andre slægters lister er ikke læst.
 
 ## Trin 6 — forløb (afsluttet)
 

@@ -306,6 +306,7 @@ export type RedMock = {
   /** Tom = enhver skrivning afvises. */
   tillad: Record<string, (body: Record<string, unknown>) => RedSvar>;
   steder: RedSted[];
+  navneformer: Record<string, string[]>; // sted-id → navneformer (red_sted_navneformer_alle)
   /** Prøvens egne tabeller (fra start RED_TABELLER). En prøve, der ændrer dem, spiller databasen efter en skrivning; rækker skiftes ud, aldrig rettes. */
   tabeller: Record<string, Raekke[]>;
   koordinater: Raekke[]; biografier: Raekke[];
@@ -325,7 +326,7 @@ const oprindelse = (relationId: number): 'bog' | 'redaktion' | 'ingen' => {
 
 /** Mock for hele redaktionen: login, læsninger fra RED_TABELLER, signerede billedadresser. Se afsnittets forklaring. */
 export async function mockRedaktion(page: Page): Promise<RedMock> {
-  const mock: RedMock = { skrivekald: [], ukendte: [], kald: [], skrivninger: [], tillad: {}, steder: redSteder(), tabeller: { ...RED_TABELLER }, koordinater: [], biografier: [], ark: [], egneRelationer: new Set() };
+  const mock: RedMock = { skrivekald: [], ukendte: [], kald: [], skrivninger: [], tillad: {}, steder: redSteder(), navneformer: {}, tabeller: { ...RED_TABELLER }, koordinater: [], biografier: [], ark: [], egneRelationer: new Set() };
   // De gemte ændringssæt, ældste først, med den handlingsnøgle skrivekaldet bar.
   const gemte: { noegle: string; saet: HistorikSaet }[] = [];
   const nyesteFoerst = (liste: typeof gemte) => liste.map((g) => g.saet).reverse();
@@ -337,7 +338,7 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
     public_person_facts: (b) => offentligeFakta(mock.tabeller, (b.p_person_ids as number[]).map(Number)),
     public_person_bio_source_versions_v2: (b) => mock.biografier.filter((r) => (b.p_person_ids as number[]).map(Number).includes(Number(r.person_id))),
     red_person_grid_udsnit: (b) => mock.ark.filter((r) => String(r.person_id) === String(b.p_person_id)),
-    red_overview_mentions: () => [], red_person_purge_udbakke: () => [], red_person_narrative_records: () => [],
+    red_overview_mentions: () => [], red_person_purge_udbakke: () => [], red_source_persona_queue: () => [], red_person_narrative_records: () => [],
     red_media_interne_felter: () => [
       { id: '-51', original_filnavn: 'eksempelportraet.png', sha256: null },
       { id: '900051', original_filnavn: 'eksempelmaleri.png', sha256: null },
@@ -363,6 +364,16 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
       return { sted: { id: b.p_place_id, navn: sted?.navn ?? null, type: null, parent_id: null, parent_navn: null }, fakta: [], godser: [], boern: [], antal: { fakta: 0, godser: 0, boern: 0 }, afkortet: false };
     },
     red_sted_navneformer: () => [],
+    red_sted_navneformer_alle: () => mock.navneformer,
+    // Som databasen: én række pr. handling (den nyeste ændring først); med p_noegle én række pr. ændring i den handling.
+    red_seneste_aendringer: (b) => {
+      const valgte = b.p_noegle ? gemte.filter((g) => g.noegle === b.p_noegle) : gemte;
+      const raekker = [...valgte].reverse().filter((g, i, alle) => b.p_noegle || alle.findIndex((x) => x.noegle === g.noegle) === i).map((g) => {
+        const egne = gemte.filter((x) => x.noegle === g.noegle);
+        return { noegle: g.noegle, antal: b.p_noegle ? 1 : egne.length, antal_fortrudt: egne.filter((x) => x.saet.reverteret_af !== null).length, saet: g.saet, andre_poster: [] };
+      });
+      return { raekker, naeste_foer_id: null };
+    },
   };
   const svar = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   const afvis = (route: Route, liste: string[], tekst: string) => { liste.push(tekst); return svar(route, { message: `e2e: ${tekst}` }, 500); };
@@ -538,4 +549,33 @@ export async function medPersonside(page: Page, mock: RedMock): Promise<void> {
       sammeSom: t.relation.filter((r) => r.rolle === 'samme_som') as { subjekt_id: number; objekt_id: number }[],
     })) });
   });
+}
+
+// ---- Ret en dødsdato på den samlede side, og fortryd ----
+const NY_PAASTAND = 900500;
+const samletSaet = (id: number, over: Partial<HistorikSaet>): HistorikSaet => ({
+  id, tidspunkt: '2026-01-02T10:00:00Z', aktoer: 'Eksempelredaktør', operation: 'fortryd', handling: null, reverteret_af: null, reverterer_id: null,
+  antal_poster: 1, poster: [{ type: 'person', id: SAMLET.ny, navn: 'Eksempel Holger' }], linjer: [], antal_linjer: 0, tekstpublicering: [], ...over,
+});
+
+// Som databasen: en ny påstand med sin kilde bliver den valgte, og leveårene følger med. Fortrydelsen sætter det hele tilbage.
+export function tilladRetOgFortryd(mock: RedMock): void {
+  mock.tillad.red_edit_oplysning = (b) => {
+    const foer = { ...mock.tabeller };
+    const t = mock.tabeller;
+    t.assertion = [...t.assertion, { id: NY_PAASTAND, target_type: 'fact', target_id: SAMLET.doedFakta, vaerdi_tekst: b.p_vaerdi, date_raw: b.p_date_raw,
+      date_min: b.p_date_min, date_max: b.p_date_max, date_qualifier: null, uforanderlig: false }];
+    t.citation = [...t.citation, { assertion_id: NY_PAASTAND, source_id: SAMLET.kildeNy, side: null, side_trykt: b.p_side_trykt, citat_tekst: null, citat_dato: null,
+      kvalitet: 'sekundær', source: { titel: 'Eksempel-aarbogen', udgave: 'DAA Eksempel 1950', slags: 'DAA-udgave' } }];
+    t.conclusion = t.conclusion.map((k) => (k.target_type === 'fact' && k.target_id === SAMLET.doedFakta ? { ...k, valgt_assertion_id: NY_PAASTAND } : k));
+    t.person = t.person.map((p) => (p.id === SAMLET.ny ? { ...p, visning_doed: String(b.p_vaerdi) } : p));
+    mock.tillad.red_fortryd_change_set = () => {
+      mock.tabeller = foer;
+      return { body: { reversal_change_set: 900599, divergenser: 0 }, saet: samletSaet(900599, { reverterer_id: 900501 }) };
+    };
+    return { body: { ny_assertion_id: NY_PAASTAND, citation_id: 900700 }, saet: samletSaet(900501, {
+      operation: 'red_edit_oplysning', handling: 'red_edit_oplysning', antal_linjer: 1,
+      linjer: [{ slags: 'oplysning', op: 'UPDATE', om: 'død', modpart: null, felt: 'død', foer: '1780', efter: '1782' }],
+    }) };
+  };
 }

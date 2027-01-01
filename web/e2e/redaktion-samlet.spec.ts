@@ -1,38 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { HistorikSaet } from '../../packages/core/src/fortrydelse';
-import { EMBEDE_ORG, logIndSomRedaktoer, mockRedaktion, REDAKTOER, SAMLET, tilfoejSamletPerson, tilladEmbeder, type RedMock } from './fixtures';
+import { EMBEDE_ORG, logIndSomRedaktoer, mockRedaktion, REDAKTOER, SAMLET, tilfoejSamletPerson, tilladEmbeder, tilladRetOgFortryd } from './fixtures';
 
 // Den samlede personside i redaktionen (#552, etape 2) i en rigtig browser: fra linjen til formularen, kvitteringen og
 // fortrydelsen. Alle Supabase-kald er mocket som i redaktion-tillid.spec.ts, og personen er opdigtet. Skrivningerne ændrer
 // prøvens egne tabeller, så det, siden viser bagefter, kun kan komme fra en ny hentning.
-
-const NY_PAASTAND = 900500;
-const saet = (id: number, over: Partial<HistorikSaet>): HistorikSaet => ({
-  id, tidspunkt: '2026-01-02T10:00:00Z', aktoer: 'Eksempelredaktør', operation: 'fortryd', handling: null, reverteret_af: null, reverterer_id: null,
-  antal_poster: 1, poster: [{ type: 'person', id: SAMLET.ny, navn: 'Eksempel Holger' }], linjer: [], antal_linjer: 0, tekstpublicering: [], ...over,
-});
-
-// Som databasen: en ny påstand med sin kilde bliver den valgte, og leveårene følger med. Fortrydelsen sætter det hele tilbage.
-function tilladRetOgFortryd(mock: RedMock): void {
-  mock.tillad.red_edit_oplysning = (b) => {
-    const foer = { ...mock.tabeller };
-    const t = mock.tabeller;
-    t.assertion = [...t.assertion, { id: NY_PAASTAND, target_type: 'fact', target_id: SAMLET.doedFakta, vaerdi_tekst: b.p_vaerdi, date_raw: b.p_date_raw,
-      date_min: b.p_date_min, date_max: b.p_date_max, date_qualifier: null, uforanderlig: false }];
-    t.citation = [...t.citation, { assertion_id: NY_PAASTAND, source_id: SAMLET.kildeNy, side: null, side_trykt: b.p_side_trykt, citat_tekst: null, citat_dato: null,
-      kvalitet: 'sekundær', source: { titel: 'Eksempel-aarbogen', udgave: 'DAA Eksempel 1950', slags: 'DAA-udgave' } }];
-    t.conclusion = t.conclusion.map((k) => (k.target_type === 'fact' && k.target_id === SAMLET.doedFakta ? { ...k, valgt_assertion_id: NY_PAASTAND } : k));
-    t.person = t.person.map((p) => (p.id === SAMLET.ny ? { ...p, visning_doed: String(b.p_vaerdi) } : p));
-    mock.tillad.red_fortryd_change_set = () => {
-      mock.tabeller = foer;
-      return { body: { reversal_change_set: 900599, divergenser: 0 }, saet: saet(900599, { reverterer_id: 900501 }) };
-    };
-    return { body: { ny_assertion_id: NY_PAASTAND, citation_id: 900700 }, saet: saet(900501, {
-      operation: 'red_edit_oplysning', handling: 'red_edit_oplysning', antal_linjer: 1,
-      linjer: [{ slags: 'oplysning', op: 'UPDATE', om: 'død', modpart: null, felt: 'død', foer: '1780', efter: '1782' }],
-    }) };
-  };
-}
 
 // Tæller, hver gang siden tømmes og viser »Henter personen…«. Læsningerne forsinkes, så et blink ikke kan være for kort til at ses.
 async function holdOejeMedBlink(page: Page): Promise<() => Promise<number>> {

@@ -284,7 +284,7 @@ def proeve_tidsgraense():
     """Programmet sover mellem to kald ud over en kort grænse: serveren afbryder, låsene er væk, mens programmet stadig sover, og intet er skrevet."""
     p = Proeve()
     klar, foer = p.autoriser(p.pakke()), aftryk()
-    regler = [{"naar": "transaction_timeout", "handling": "ret", "fra": "transaction_timeout=180000", "til": "transaction_timeout=3000"},
+    regler = [{"naar": "transaction_timeout", "handling": "ret", "fra": "transaction_timeout=360000", "til": "transaction_timeout=3000"},
               {"naar": "red_import_skrevet", "handling": "sov", "sek": 12}]
     with p.proxy(regler) as x:
         prog = p.start(klar, "--apply", vaert=str(x.mappe))
@@ -361,7 +361,7 @@ def proeve_laas_nye_forsoeg():
         kraev(kode == 1 and "STOP TILLAEG_LAAS_OPTAGET: P7" in ud and ud.count("OPTAGET P7: intet er skrevet") == 3 and "FORSØG 4" not in ud, ud)
         laas = [l for l in x.log if "red_tillaeg_laas" in l["sql"]]
         kraev(len(laas) == 3 and all(a["svar"] - a["tid"] < 1 for a in laas) and all(5 <= b["tid"] - a["tid"] < 9 for a, b in zip(laas, laas[1:])), laas)
-        kraev(sum("transaction_timeout=180000" in s for s in x.saetninger()) == 3, "tidsgrænsen sættes ikke i hvert forsøg")
+        kraev(sum("transaction_timeout=360000" in s for s in x.saetninger()) == 3, "tidsgrænsen sættes ikke i hvert forsøg")
         kraev(forskel(foer, aftryk()) == [], forskel(foer, aftryk()))
         with p.proxy() as y:
             prog = p.start(klar, "--apply", vaert=str(y.mappe))

@@ -245,9 +245,9 @@ tt_begge("tidsgraense: serverens afbrydelse får sin egen kode, og grænsen sæt
   p <- tt_program(function() koer_tillaeg(tt_faelles, "apply", base$ny, tt_sql, base$skriv, base$sov))
   expect_match(p$ud, "^STOP TILLAEG_TIDSGRAENSE: intet er skrevet: SQLSTATE 25P04: ")
   start <- Filter(function(l) l$kald == "tillaeg_start", base$log())
-  expect_identical(lapply(start, function(l) l$args), list(list(180000L), list(180000L)))
+  expect_identical(lapply(start, function(l) l$args), list(list(360000L), list(360000L)))
   # Opslaget venter længere end den gamle transaktion kan leve.
-  expect_identical(Filter(function(l) l$kald == "tillaeg_status", base$log())[[1L]]$args[[3L]], "185000ms")
+  expect_identical(Filter(function(l) l$kald == "tillaeg_status", base$log())[[1L]]$args[[3L]], "365000ms")
 })
 
 tt_afbryd <- function(...) stop(structure(class = c("interrupt", "condition"), list(message = "", call = NULL)))

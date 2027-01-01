@@ -142,6 +142,6 @@ test('i dry-run oprettes og kobles intet', async () => {
 test('en bruger uden redaktørrolle ser ingen opret-knap', async () => {
   mocks.currentSession.mockResolvedValue(session('medlem'));
   render(<Redaktion />);
-  await screen.findByRole('navigation', { name: 'Indhold' });
+  await screen.findByRole('navigation', { name: 'Redaktionen' });
   expect(screen.queryByRole('button', { name: /Opret person/ })).toBeNull();
 });

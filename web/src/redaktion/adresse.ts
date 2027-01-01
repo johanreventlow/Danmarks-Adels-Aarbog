@@ -1,5 +1,5 @@
 // Redaktionens adresser (#552, etape 3; stierne matcher web/vercel.json's SPA-fallback):
-//   /redaktion → personer · /redaktion/:slags → listen · /redaktion/:slags/:id → posten · /redaktion/person/:id/samlet
+//   /redaktion → Overblik (Personer for andre end redaktører) · /redaktion/:slags → listen · /redaktion/:slags/:id → posten · /redaktion/person/:id/samlet
 // Listens søgning, filter, sortering, linje og bogstav står efter »?«, så en liste kan genfindes og deles.
 import { slagsFor } from './slags';
 
@@ -19,12 +19,17 @@ const EGNE_FILTRE: Record<string, readonly string[]> = {
 /** Adressens del uden parametre. */
 export function parseRedaktionPath(path: string): { entity: string; recordId: string | null; visning: 'samlet' | null } {
   const seg = path.split('/').filter(Boolean); // ['redaktion', entity?, id?, visning?]
-  const entity = seg[1] || 'person';
+  const entity = seg[1] || 'overblik';
   return { entity, recordId: seg[2] || null, visning: entity === 'person' && seg[2] && seg[3] === 'samlet' ? 'samlet' : null };
 }
 export function redaktionPath(entity: string, recordId: string | null): string {
   return recordId ? `/redaktion/${entity}/${recordId}` : `/redaktion/${entity}`;
 }
+
+// Databasens posttype → redaktionens slags, hvor de ikke hedder det samme.
+const POST_SLAGS: Record<string, string> = { place: 'steder', organisation: 'org', coat_of_arms: 'arms', lineage: 'slaegt' };
+/** Adressen på en post fra historikken. */
+export const postSti = (type: string, id: number | string): string => redaktionPath(POST_SLAGS[type] ?? type, type === 'slaegt' ? 'generelt' : String(id));
 
 const kendt = (vaerdi: string | null, valg: readonly string[]) => (vaerdi !== null && valg.includes(vaerdi) ? vaerdi : null);
 

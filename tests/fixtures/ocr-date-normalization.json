@@ -376,5 +376,68 @@
     "max": "1578-03-25",
     "qualifier": null,
     "certainty": null
+  },
+  {
+    "raw": "2. juledag 1712",
+    "min": "1712-01-01",
+    "max": "1712-12-31",
+    "qualifier": null,
+    "certainty": null
+  },
+  {
+    "raw": "12. marskal 1700",
+    "min": "1700-01-01",
+    "max": "1700-12-31",
+    "qualifier": null,
+    "certainty": null
+  },
+  {
+    "raw": "3 Mariager 1650",
+    "min": "1650-01-01",
+    "max": "1650-12-31",
+    "qualifier": null,
+    "certainty": null
+  },
+  {
+    "raw": "2.-3. juledag 1712",
+    "min": "1712-01-01",
+    "max": "1712-12-31",
+    "qualifier": null,
+    "certainty": null
+  },
+  {
+    "raw": "4. Septbr. 1701",
+    "min": "1701-09-04",
+    "max": "1701-09-04",
+    "qualifier": null,
+    "certainty": null
+  },
+  {
+    "raw": "5. Octobris 1602",
+    "min": "1602-10-05",
+    "max": "1602-10-05",
+    "qualifier": null,
+    "certainty": null
+  },
+  {
+    "raw": "6. Junii 1603",
+    "min": "1603-06-06",
+    "max": "1603-06-06",
+    "qualifier": null,
+    "certainty": null
+  },
+  {
+    "raw": "7. decbr. 1804",
+    "min": "1804-12-07",
+    "max": "1804-12-07",
+    "qualifier": null,
+    "certainty": null
+  },
+  {
+    "raw": "8. Jänner 1705",
+    "min": "1705-01-08",
+    "max": "1705-01-08",
+    "qualifier": null,
+    "certainty": null
   }
 ]

@@ -92,7 +92,9 @@ export async function hentKolonner(slags: string): Promise<Map<string, string>> 
 
 // Kun disse slags har årstal. For de andre er et tal en del af navnet.
 const MED_AAR = new Set(['person', 'family', 'source']);
-export function soegRaekker(raekker: readonly ListeRaekke[], q: string, slags: string): ListeRaekke[] {
+/** Er q kun et årstal, og har slagsen ingen årstal, er den ikke med i søgningen. */
+export const kunAarstal = (q: string, slags: string): boolean => { const d = delAarstal(q); return d.aar.length > 0 && !d.navn && !MED_AAR.has(slags); };
+export function soegRaekker<R extends Pick<ListeRaekke, 'soegetekst' | 'aar'>>(raekker: readonly R[], q: string, slags: string): R[] {
   if (!q.trim()) return [...raekker];
   const { navn, aar } = MED_AAR.has(slags) ? delAarstal(q) : { navn: q.trim(), aar: [] };
   const match = slags === 'person' || slags === 'family' ? matchPersonnavn : matchNavn;

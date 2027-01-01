@@ -6,7 +6,7 @@ import { NytStedDialog } from '../NytStedDialog';
 import { StedPlacering } from '../StedPlacering';
 
 vi.mock('../../../data/kortredaktoer', () => ({
-  hentKortredaktoerListe: async () => ({ steder: [], godser: [] }),
+  hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: async () => ({ steder: [], godser: [] }),
   hentStedRegister: async () => [],
   hentStedTyper: async () => typer,
 }));
