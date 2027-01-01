@@ -3845,7 +3845,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             <>
               {familie.somPartner.map((u) => (
                 <div key={u.familyId} style={{ marginBottom: 13 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
                     <span style={{ fontSize: 13, fontWeight: 600, color: T.inkMuted }}>
                       <select aria-label="Forholdets art" value={u.type ?? ''} onChange={(e) => void run({ art: 'setFamilieType', subjektType: 'person', subjektId: pid, familyId: u.familyId, payload: { type: e.target.value } }, 'Forholdets art')}
                         style={{ font: 'inherit', color: 'inherit', padding: '2px 4px', borderRadius: 6, border: `1px solid ${T.line}`, background: T.surfaceRaised }}>
@@ -3864,7 +3864,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                         </span>
                       )) : '(ukendt partner)'}
                     </span>
-                    <span style={{ display: 'flex', gap: 12, flex: 'none' }}>
+                    <span style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
                       {/* #556: familien som helhed — begge parter, vielse, alle børn og samme par i andre udgaver. */}
                       <Link href={redaktionPath('family', u.familyId)} onNavigate={() => openRecord('family', u.familyId)} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux }}>Familieark →</Link>
                       {/* En union har to parter; læselaget projicerer kun p1/p2, så en tredje ville blive
