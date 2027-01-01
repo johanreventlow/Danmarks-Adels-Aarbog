@@ -158,9 +158,8 @@ kun er prøvet med opdigtede data. Alt arbejde med arket sker i en privat mappe 
 2. **Øv hele forløbet på kopien, og brug en kopi af mapperne.** Kopiér begge mapper (`cp -Rp <mappe> <mappe>-oevelse`), og øv kun i kopierne. `faktatillaeg_binding.py --efter-import`
    skriver nemlig oven i `binding-L3.json` og kan kun gøre det én gang; er den brugt i øvelsen, stopper den rigtige fornyelse (trin 17). Øvelsen er:
    - trin 5-7 og hele C, D og E, som de står (sikkerhedskopierne i trin 13 hører kun til prod),
-   - **fortryd:** `build_import_manifest.py … --fortryd`, `apply_reimport.R … --fortryd --dry-run`, tilladelser med den sum, prøven skriver
-     (`fortryd_preview_sha256`), og samme kommando med `--apply`. Kør `synlige.sql`: filen skal være ens med den fra før udgivelsen,
-   - **udgiv igen:** `public.red_genaabn_import(<L2's id>)` som redaktør, byg pakken igen af samme ark, og udgiv. Trin 14 og 15 skal give det samme som første gang.
+   - **fortryd** (»Skal L2 tages tilbage« nederst). Kør så `synlige.sql`: filen skal være ens med den fra før udgivelsen,
+   - **udgiv igen:** `public.red_genaabn_import(<L2's id>)` som redaktør, hent forslag og tal igen, byg pakken af samme ark, og udgiv. Trin 14 og 15 skal give det samme som første gang.
 
    Først når alt er grønt dér, gøres det i prod med de rigtige mapper.
 
@@ -192,7 +191,7 @@ kun er prøvet med opdigtede data. Alt arbejde med arket sker i en privat mappe 
 13. **Endnu en frisk sikkerhedskopi** lige før udgivelsen (samme kommando som i trin 4), så trin 6 og 7 er med i den. Giv så hver del af pakken sin tilladelse med
     `tools/7b-importstart/autoriser.R`, og kør kommandoen fra trin 12 med `--apply` i stedet for `--dry-run`. Pakken med tilladelser er en ny fil, så
     `--pakke-sha256` skal være dens sum. En tilladelse gælder i 10 minutter.
-14. Kør `synlige.sql` igen med det samme. Filen skal være ens med den fra trin 5. **Er den ikke ens, så stop:** gå ikke videre, fortryd importen nu (nedenfor), kør `synlige.sql` en gang til,
+14. Kør `synlige.sql` igen med det samme. Filen skal være ens med den fra trin 5. **Er den ikke ens, så stop:** gå ikke videre, fortryd importen nu (»Skal L2 tages tilbage« nederst), kør `synlige.sql` en gang til,
     og sig det til projektejeren. Vent ikke på at finde årsagen først. Filerne må ikke deles eller lægges i et issue.
 15. Sammenlign hver gemt oplysning med arket (ord, datogrænser og én kildehenvisning), og se et par af dem som gæst.
 
@@ -208,4 +207,10 @@ kun er prøvet med opdigtede data. Alt arbejde med arket sker i en privat mappe 
 zsh tools/vielse-tekst-ddl/koer-blok.zsh --optael
 ```
 
-**Skal L2 tages tilbage:** gør som under »fortryd« i trin 2, men i prod og med de rigtige mapper. Det virker, så længe importens frist er åben, og ingen har rettet i dens oplysninger.
+**Skal L2 tages tilbage:** det virker, så længe importens frist er åben, og ingen har rettet i dens oplysninger.
+
+1. Hent forslagene igen med `tillaeg_forslag.sql` til en ny fil, og hent tallene igen med `maal.sql`. De gamle filer passer ikke længere.
+2. Byg fortrydelsens pakke af samme ark i en ny mappe: `build_import_manifest.py --tillaeg ark.json --forslag <den nye fil> --ud-mappe pakke-fortryd --fortryd`.
+3. Prøv den: `apply_reimport.R --tillaeg … --pakke-sha256 … --forventet-maal … --fortryd --dry-run`. Gem den sum, den skriver (`fortryd_preview_sha256`).
+4. Giv tilladelserne med den sum, og kør samme kommando med `--apply` i stedet for `--dry-run` og den nye pakkes sum.
+5. Importen skal nu stå som `fortrudt` i `red_tillaeg_status`.
