@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-01 — Siden kan give besked, når den fejler hos en læser, men det er slået fra (#820 R38-34)
+
+Fejler siden eller appen hos en læser, kan den sende en kort melding, som bliver til en mail. Den rummer kun fejlens art, sidetypen og steder i koden, aldrig navne, id'er eller
+fejlens tekst. Intet sendes, før projektejeren slår det til efter POC'en. Ingen databaseændring.
+
 ## 2027-01-01 — Leveår i »Seneste ændringer« og lister i fuld bredde på telefon (#552)
 
 På Redaktionens overblik står en persons leveår nu efter navnet under »Seneste ændringer«, så navnebrødre kan kendes fra hinanden. På en telefon bruger listerne

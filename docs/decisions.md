@@ -2,6 +2,22 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: databasens felter kontrolleres med typer fra skemaet, og importen deles ikke nu (projektejeren, 2027-01-01, #860)
+
+- **R39-22:** Typerne laves af `schema.sql` i en tom database og gemmes i repoet. CI bliver rød, hvis de er forældede, og typetjekket bliver rødt, hvis et brugt felt omdøbes.
+  Fravalgt: Supabases eget værktøj, som enten læser den rigtige database eller kræver Docker.
+- **R39-27 er lukket som forældet:** nye bøger kommer ind med en opsætningsfil gennem `tools/ny-udgave/`.
+- **R39-33 er bevidst udskudt:** `run_import_chain.py` deles først, når `_Rygrad` alligevel skal ændres væsentligt, og ingen import er i gang.
+- Design: `docs/superpowers/specs/2026-12-31-fire-forslag-820-860-design.md`.
+
+## BESLUTTET: besked om fejl hos læserne går gennem Sentry i EU, men først efter POC'en (projektejeren, 2027-01-01, #820 R38-34)
+
+- **Hvad:** Fejlskærmene på web og mobil kan sende en kort melding til `/api/fejl`, som sender den videre til Sentry, der skriver en mail. Koden er bygget og slået fra.
+- **Projektejeren slår det selv til,** når projektet er ude af POC'en. Det kræver `SENTRY_DSN` og `VITE_FEJLMELDING_URL`; mangler en af dem, sendes intet.
+- **Kun felter med faste værdier og steder i koden sendes,** aldrig fejlens tekst, adressen, navne, id'er eller læserens IP-adresse. Kun en konto i Sentrys EU-region virker.
+- **Fravalgt:** en tabel i vores egen database (ingen mail, og en ny åben funktion for gæster) og Sentrys eget program i siden (fejlteksten kan rumme navne).
+- Design og trin til at slå det til: `docs/superpowers/specs/2026-12-31-fire-forslag-820-860-design.md`, afsnit 4.
+
 ## BESLUTTET: et slægtsnavn kan stå på en person og følge mandslinjen (projektejeren, 2026-12-31)
 
 - **Hvad:** To nye faktatyper på en person: `slægtsnavn` går til efterkommerne i mandslinjen, `slægtsnavn_personligt` gælder kun personen. Nærmeste navn opad vinder; uden
