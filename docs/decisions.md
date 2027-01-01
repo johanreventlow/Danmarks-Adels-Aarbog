@@ -43,7 +43,7 @@ Gælder leveår (floruit), dåb og begravelse fra et tillæg. Planens valg 1 og 
 - **Ingen datotekst:** siden regner selv »s.m.« og »s.å.« om, og en datotekst ved siden af ville vise datoen to gange.
 - **Pris:** datolæsningen (`red_ret_datolaesning`) kræver en datotekst og kan ikke rette grænserne. En forkert grænse rettes med en ny påstand i Redaktionen.
 - **Nye ord arver ikke de læste grænser.** `red_edit_oplysning`: har den gamle påstand grænser, men ingen datotekst, ændres ordene, og giver kaldet ingen dato, får den nye ingen grænser, kvalifikator
-  eller sikkerhed; uændrede ord (fx kun kilden rettes) beholder dem. Webben siger det ved datofeltet. **Kendt rest:** mobil sender hele teksten som datotekst, når den retter dåb, begravelse eller
+  eller sikkerhed; uændrede ord (fx kun kilden rettes) beholder dem. Det gælder kun faktatyper med en `tekst_dato`-regel: et erhvervs periode er sin egen oplysning og bliver stående, når ordene rettes. Webben siger det ved datofeltet. **Kendt rest:** mobil sender hele teksten som datotekst, når den retter dåb, begravelse eller
   floruit, så dér ændres intet ved reglen.
 - **Redaktørens batchvej binder ikke formen** (`EVIDENCE_PROMOTION_TEXT_DATE_WRITER`); kun tillægskernens skriver gør. Viewet over de regler, redaktøren kan rette efter, har den
   heller ikke med.

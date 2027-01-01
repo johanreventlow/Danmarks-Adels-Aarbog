@@ -107089,8 +107089,8 @@ END $$;
 REVOKE ALL ON FUNCTION red_ret_ocr_paastand(bigint,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION red_ret_ocr_paastand(bigint,jsonb,jsonb) TO authenticated;
 
--- Redaktørens nye ord arver ikke grænser, der er læst ud af de gamle ord (regel 4 over funktionen i schema.sql). Signatur og
--- rettigheder er uændrede.
+-- Redaktørens nye ord arver ikke grænser, der er læst ud af de gamle ord. Det gælder kun et faktum, hvis faktatype har en gældende regel med formen
+-- tekst_dato (regel 4 over funktionen i schema.sql). Signatur og rettigheder er uændrede.
 CREATE OR REPLACE FUNCTION public.red_edit_oplysning(
   p_assertion_id bigint, p_vaerdi text, p_date_raw text DEFAULT NULL, p_kilde_fritekst text DEFAULT NULL,
   p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL,
@@ -107131,9 +107131,11 @@ BEGIN
   v_datotekst_aendret := p_date_raw IS NOT NULL AND p_date_raw IS DISTINCT FROM v_old.date_raw;
   v_graenser_fra_kald := v_datotekst_aendret
     OR (v_old.date_min IS NULL AND v_old.date_max IS NULL AND (p_date_min IS NOT NULL OR p_date_max IS NOT NULL));
-  -- #883 (regel 4): grænser uden datotekst hører til de gamle ord.
-  v_graenser_foraeldede := v_old.date_raw IS NULL AND (v_old.date_min IS NOT NULL OR v_old.date_max IS NOT NULL)
-    AND p_vaerdi IS DISTINCT FROM v_old.vaerdi_tekst AND p_date_raw IS NULL AND p_date_min IS NULL AND p_date_max IS NULL;
+  -- #883 (regel 4): grænser uden datotekst hører til de gamle ord, når faktatypens regel er tekst_dato.
+  v_graenser_foraeldede := v_old.target_type='fact' AND v_old.date_raw IS NULL AND (v_old.date_min IS NOT NULL OR v_old.date_max IS NOT NULL)
+    AND p_vaerdi IS DISTINCT FROM v_old.vaerdi_tekst AND p_date_raw IS NULL AND p_date_min IS NULL AND p_date_max IS NULL
+    AND EXISTS (SELECT 1 FROM fact f JOIN private.interpretation_promotion_rule_current r ON r.expected_fact_type=f.faktatype
+                WHERE f.id=v_old.target_id AND r.value_kind='tekst_dato');
   -- Review trin B (1d.1-03): date_certainty følger kun med, når datoteksten er uændret (web sender altid
   -- p_date_raw = værdien; rettes '147(5?)' til '1475', må 'uncertain' ikke arves).
   INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_min, date_max,

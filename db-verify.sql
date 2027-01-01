@@ -17162,7 +17162,7 @@ DO $verify_redaktion_etape2$
 DECLARE v_r record; v_oid oid;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','c1524cce6b457df8f0bcd5b09a0059a2,a6342b5e27395650e4d40b79016ccefd','search_path=public','v','authenticated'),
+    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','c1524cce6b457df8f0bcd5b09a0059a2,9129baf07897c9cce34badea7a5d31c7','search_path=public','v','authenticated'),
     ('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)','62fe48149dd05996a44978218961c2a8','search_path=public','v','authenticated'),
     ('public.red_ret_embede(bigint,text,text,boolean,jsonb)','5eb610c9e3daf165996bd43ee9628fc3','search_path=public','v','authenticated')
   ) AS p(sig,body_sha,config,volatil,klient)
@@ -18511,7 +18511,7 @@ BEGIN
     ('public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)','b3fc3dd4ab53dc5a11ba07ac7a809c0a','v',true,'search_path=pg_catalog, public, private'),
     ('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)','6df8e49f39fe9ee750ce8c9add902d34','v',true,'search_path=pg_catalog, public, private'),
     -- Redaktørens nye ord arver ikke grænser, der er læst ud af de gamle.
-    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','a6342b5e27395650e4d40b79016ccefd','v',true,'search_path=public')
+    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','9129baf07897c9cce34badea7a5d31c7','v',true,'search_path=public')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);

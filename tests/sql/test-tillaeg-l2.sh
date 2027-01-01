@@ -70,6 +70,14 @@ muter foraeldede "reglen om læste grænser i red_edit_oplysning" \
   "DO \$m\$ DECLARE d text:=pg_get_functiondef('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)'::regprocedure); n text;
    BEGIN n:=replace(d,'AND p_vaerdi IS DISTINCT FROM v_old.vaerdi_tekst AND','AND false AND'); IF n=d THEN RAISE EXCEPTION 'betingelsen findes ikke'; END IF; EXECUTE n; END \$m\$" \
   "redaktørens påstand på bogens faktum rettes, og de gamle grænser følger ikke med"
+muter faktatyper "afgrænsningen til faktatyper med reglen i red_edit_oplysning" \
+  "DO \$m\$ DECLARE d text:=pg_get_functiondef('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)'::regprocedure); n text;
+   BEGIN n:=replace(d,'r.value_kind=''tekst_dato''','true'); IF n=d THEN RAISE EXCEPTION 'afgrænsningen findes ikke'; END IF; EXECUTE n; END \$m\$" \
+  "kun faktatyper med reglen mister grænserne, når ordene rettes"
+muter forhold "kravet om et faktum i red_edit_oplysning" \
+  "DO \$m\$ DECLARE d text:=pg_get_functiondef('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)'::regprocedure); n text;
+   BEGIN n:=replace(d,'v_old.target_type=''fact'' AND v_old.date_raw IS NULL','v_old.date_raw IS NULL'); IF n=d THEN RAISE EXCEPTION 'kravet findes ikke'; END IF; EXECUTE n; END \$m\$" \
+  "et forhold beholder sin periode, når ordene rettes"
 echo "OK 2 prøven og verify-enheden er røde, når validatorens gren, viewets filter eller en af rettelsernes afvisninger fjernes"
 
 # 3) Ældre blokke genskaber ældre kroppe undervejs; den sidste blok skal stille dem tilbage, og ingen af de ældre må støde på de nye regelrækker.

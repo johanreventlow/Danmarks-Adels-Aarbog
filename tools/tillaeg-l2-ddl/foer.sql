@@ -21,7 +21,7 @@ BEGIN
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)', '7fca311ec1c63f033de27a26ff64983c', 'ebf1e5228b54ba7b3c2deb82199176e7', 'v', false, 'search_path=pg_catalog, public, private, DateStyle=ISO, YMD'),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)', '44c51a0aa8a14fad3cca27252e0e1b36', '251c3c62ee4c6c9056635edf6a2bb7db', 'v', true, 'search_path=pg_catalog, public, private'),
     ('private.validate_interpretation_promotion_rule_predicate()', '55be3e4e4fb1d8dad1db559a0f3ee869', '4cc47437253930ad72a6540acaf01e36', 'v', true, 'search_path=pg_catalog, private'),
-    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)', 'c1524cce6b457df8f0bcd5b09a0059a2', 'a6342b5e27395650e4d40b79016ccefd', 'v', true, 'search_path=public'),
+    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)', 'c1524cce6b457df8f0bcd5b09a0059a2', '9129baf07897c9cce34badea7a5d31c7', 'v', true, 'search_path=public'),
     ('public.red_ret_ocr_paastand(bigint,jsonb,jsonb)', '3886e9105cb4d30f23f8c50c09d93901', '6df8e49f39fe9ee750ce8c9add902d34', 'v', true, 'search_path=pg_catalog, public, private'),
     ('public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)', '12fb94c20854176d17e98c0b1e5fd92f', 'b3fc3dd4ab53dc5a11ba07ac7a809c0a', 'v', true, 'search_path=pg_catalog, public, private')
     -- BYG SLUT summer

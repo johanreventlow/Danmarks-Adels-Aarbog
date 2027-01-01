@@ -429,6 +429,34 @@ BEGIN
     PERFORM pg_temp.tl2_tjek('den nye påstand arver ikke grænserne fra bogens ord',v='0',r.navn||': '||v);
   END LOOP;
 
+  -- Kun en faktatype med en tekst_dato-regel har grænser, der er læst ud af ordene. Et erhvervs periode er sin egen oplysning, og et forhold er aldrig et
+  -- faktum, heller ikke når det har samme nummer som et floruit. Hver har sin egen person, så den enes år ikke skjuler, at den andens er væk.
+  INSERT INTO public.person(id,levende,privat) VALUES (-88411,false,false),(-88412,false,false),(-88413,false,false);
+  FOR r IN SELECT * FROM (VALUES
+    ('erhverv',-88411::bigint,'Amtmand i Prøvekøbing 1701-05','Amtmand i Prøvekøbing 1701-05 (rettet stavning)','1701-01-01|1705-12-31|between|1701–1705'),
+    ('floruit',-88412,'nævnes i Prøvekøbing 1701-05','nævnes i Prøvekøbing','')) q(type,person,ord,nye_ord,vil) LOOP
+    INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',r.person,r.type) RETURNING id INTO v_fact;
+    INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_min,date_max,date_qualifier,uforanderlig)
+      VALUES ('fact',v_fact,r.ord,'1701-01-01','1705-12-31','between',true) RETURNING id INTO v_gl;
+    INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('fact',v_fact,v_gl,'afklaret');
+    PERFORM public.regen_person_visning(r.person);
+    SELECT z.visning_floruit INTO v FROM public.person z WHERE z.id=r.person;
+    PERFORM pg_temp.tl2_tjek('årene vises før rettelsen',v='1701–1705',r.type||': '||coalesce(v,'NULL'));
+    PERFORM set_config('app.change_set_id','',true);
+    x:=public.red_edit_oplysning(v_gl,r.nye_ord);
+    SELECT concat_ws('|',z.date_min,z.date_max,z.date_qualifier,y.visning_floruit) INTO v
+      FROM public.assertion z, public.person y WHERE z.id=(x->>'ny_assertion_id')::bigint AND y.id=r.person;
+    PERFORM pg_temp.tl2_tjek('kun faktatyper med reglen mister grænserne, når ordene rettes',v=r.vil,r.type||': '||coalesce(v,'NULL'));
+  END LOOP;
+  INSERT INTO public.relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) OVERRIDING SYSTEM VALUE VALUES (v_fact,'person',-88412,'person',-88413,'bekendt_med');
+  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_min,date_max,date_qualifier,uforanderlig)
+    VALUES ('relation',v_fact,'bekendt 1701-05','1701-01-01','1705-12-31','between',true) RETURNING id INTO v_gl;
+  PERFORM set_config('app.change_set_id','',true);
+  x:=public.red_edit_oplysning(v_gl,'bekendt');
+  SELECT concat_ws('|',z.target_type,z.date_min,z.date_max,z.date_qualifier) INTO v FROM public.assertion z WHERE z.id=(x->>'ny_assertion_id')::bigint;
+  PERFORM pg_temp.tl2_tjek('et forhold beholder sin periode, når ordene rettes',v='relation|1701-01-01|1705-12-31|between',v);
+  PERFORM set_config('app.change_set_id','',true);
+
   -- De øvrige former rettes som hidtil: en dekoration efter forslaget og som læsefejl.
   d:=(SELECT z.j FROM tl2_data z WHERE z.navn='dekoration');
   v:=pg_temp.tl2_efter(format('DELETE FROM private.interpretation_promotion WHERE id=%L',d->>'promotion'),
