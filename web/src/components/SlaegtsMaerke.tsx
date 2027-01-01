@@ -1,9 +1,9 @@
 // Slægtens lille mærke (slægtsbjælken, slægtsregistret, personsidens slægtskort).
 // Dekorativt: navnet står altid ved siden af, så billedet har tom alt og aria-hidden.
 // På personsiden får mærket personens linjer med og viser linjens eget våben (personensVaaben i @daa/core).
-// Mærket vises foreløbig i sine egne farver (projektejeren 7/12), undtagen i slægtsbjælken (aarbogstone, 8/12).
+// Farve, hvor slægten er emnet; blæk (aarbogstone) i slægtsbjælken og ved navnet på forsidens personkort (decisions 2027-01-01).
 // Med årbogstone tegnes det gennem årbogsfiltret, så ét farvebillede kan være både våben og mærke; hvert mærke
-// definerer da sit eget filter, fordi et url(#…) til et filter, der ikke findes, kan få billedet til at forsvinde.
+// definerer da sit eget filter (eller bruger faellesFilterId, som siden selv har monteret), fordi et url(#…) til et filter, der ikke findes, kan få billedet til at forsvinde.
 import { useId, type ReactNode } from 'react';
 import { personensVaaben } from '@daa/core';
 import type { Slaegt } from '../data/nav';
@@ -15,10 +15,11 @@ export const MAERKE_I_AARBOGSTONE = false;
 
 const INGEN_LINJER: readonly string[] = [];
 
-export function SlaegtsMaerke({ slaegt, linjeIder = INGEN_LINJER, size, monogram, aarbogstone = MAERKE_I_AARBOGSTONE }: {
-  slaegt: Slaegt; linjeIder?: readonly string[]; size: number; monogram: ReactNode; aarbogstone?: boolean;
+export function SlaegtsMaerke({ slaegt, linjeIder = INGEN_LINJER, size, monogram, aarbogstone = MAERKE_I_AARBOGSTONE, faellesFilterId }: {
+  slaegt: Slaegt; linjeIder?: readonly string[]; size: number; monogram: ReactNode; aarbogstone?: boolean; faellesFilterId?: string;
 }) {
-  const filterId = `daa-maerke-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const egetId = `daa-maerke-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const filterId = faellesFilterId ?? egetId;
   const oversigt = useSlaegtsVaaben(slaegt.slug);
   const maerke = oversigt ? personensVaaben(oversigt, linjeIder)?.maerke : null;
   // Mærket er 32-56 px: den lille billedudgave rækker (thumbUrl falder selv tilbage til url).
@@ -26,7 +27,7 @@ export function SlaegtsMaerke({ slaegt, linjeIder = INGEN_LINJER, size, monogram
   if (!src) return <>{monogram}</>;
   return (
     <>
-      {aarbogstone && <AarbogsfotoFilter id={filterId} korn={false} />}
+      {aarbogstone && !faellesFilterId && <AarbogsfotoFilter id={filterId} vaaben />}
       <SignedImg src={src} alt="" aria-hidden="true" width={size} height={size}
         style={{ display: 'block', width: size, height: size, objectFit: 'contain', flex: 'none', ...(aarbogstone ? { filter: `url(#${filterId})` } : {}) }} />
     </>

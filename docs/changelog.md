@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-01 — Våbnene på forsidens personkort står i blæk
+
+De små våben ved navnene på forsidens personkort vises nu i samme sort-brune tone som portrætterne. Sort er mørkest, derefter rød, blå, guld og hvid, så figurerne kan skelnes. Det lille
+våben i bjælken på slægtens sider får samme rettelse. Slægtsregistret, personsiden og våbensiden viser stadig fuld farve. Kun web, ingen databaseændring.
+
 ## 2027-01-01 — Et forhold kan fjernes, og et våben kan oprettes i Redaktionen (#552, #555)
 
 Ved et forhold uden børn står nu »Fjern forholdet«. Det virker kun på forhold, der er oprettet i Redaktionen, og som intet andet bruger; bogens forhold bliver
