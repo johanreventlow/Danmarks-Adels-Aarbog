@@ -1,0 +1,128 @@
+// @vitest-environment jsdom
+// Hvornår et udsnit hentes, genbruges og glemmes (#622 punkt 1b, trin 2). Kun opdigtede data.
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, expect, test, vi } from 'vitest';
+
+const { hent } = vi.hoisted(() => ({ hent: vi.fn() }));
+vi.mock('../udsnit', () => ({ hentUdsnit: hent }));
+vi.mock('../useKreds', () => ({ LANGSOMT_MS: 10_000 }));
+import { useUdsnit } from '../useUdsnit';
+
+type Valg = Parameters<typeof useUdsnit>[0];
+const svar = (id: string, mere = {}) => ({ udsnit: { navn: id, loadGeo: () => {}, ...mere } });
+const brug = (valg: Partial<Valg> = {}) => {
+  const start: Valg = { slaegtId: '1', venter: false, synlige: '1,2', ...valg };
+  const r = renderHook((v: Valg) => useUdsnit(v), { initialProps: start });
+  return { nu: () => r.result.current, navn: () => (r.result.current.udsnit as unknown as { navn: string } | null)?.navn ?? null, skift: (v: Partial<Valg>) => r.rerender({ ...start, ...v }) };
+};
+const land = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const udskudt = () => { let ja!: (v: unknown) => void, nej!: (e: unknown) => void; const p = new Promise((a, b) => { ja = a; nej = b; }); return { p, loes: (v: unknown) => act(async () => { ja(v); }), afvis: () => act(async () => { nej(new Error('x')); }) }; };
+const kald = () => hent.mock.calls.map(([n]) => (n as { slaegtId: string }).slaegtId);
+beforeEach(() => { hent.mockReset().mockImplementation(async ({ slaegtId }: { slaegtId: string }) => svar(slaegtId)); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+
+test('uden slægt hentes intet: venter, mens rollen er ukendt, ellers hele registret', async () => {
+  const { nu, skift } = brug({ slaegtId: null, venter: true });
+  expect(nu().tilstand).toBe('venter');
+  skift({ slaegtId: null, venter: false });
+  expect(nu().tilstand).toBe('fuld');
+  expect(hent).not.toHaveBeenCalled();
+});
+test('samme slægt igen hentes ikke, og den gamle står aldrig under den nyes navn', async () => {
+  const { nu, navn, skift } = brug();
+  await land();
+  expect([nu().tilstand, navn()]).toEqual(['udsnit', '1']);
+  skift({ slaegtId: '2' });
+  expect([nu().tilstand, navn()]).toEqual(['henter', null]);
+  await land();
+  skift({ slaegtId: '1' });
+  expect([nu().tilstand, navn()]).toEqual(['udsnit', '1']);
+  expect(kald()).toEqual(['1', '2']);
+});
+test('den femte slægt skubber den ældste ud, og en ændret slægtsliste kasserer dem alle', async () => {
+  const { skift } = brug();
+  await land();
+  for (const slaegtId of ['2', '3', '4', '5', '2', '1']) { skift({ slaegtId }); await land(); }
+  expect(kald()).toEqual(['1', '2', '3', '4', '5', '1']);
+  skift({ slaegtId: '1', synlige: '1,2,3' }); await land();
+  expect(kald()).toHaveLength(7);
+});
+test('to hurtige skift: kun den sidste slægts svar vises', async () => {
+  const a = udskudt(), b = udskudt();
+  hent.mockReturnValueOnce(a.p).mockReturnValueOnce(b.p);
+  const { nu, navn, skift } = brug();
+  skift({ slaegtId: '2' });
+  await a.loes(svar('1'));
+  expect([nu().tilstand, navn()]).toEqual(['henter', null]);
+  await b.loes(svar('2'));
+  expect(navn()).toBe('2');
+});
+test('glem: svaret på vej kasseres, de gemte er væk, og der hentes igen', async () => {
+  const a = udskudt();
+  hent.mockReturnValueOnce(a.p);
+  const { nu, navn } = brug();
+  act(() => nu().glem());
+  await a.loes(svar('den forrige læsers'));
+  expect(navn()).toBe('1');
+  expect(hent).toHaveBeenCalledTimes(2);
+});
+test('fejl: »Prøv igen« henter igen; slægten findes ikke; databasen kan ikke', async () => {
+  hent.mockRejectedValueOnce(new Error('travl'));
+  const { nu, skift } = brug();
+  await land();
+  expect(nu().tilstand).toBe('fejl');
+  act(() => nu().proevIgen()); await land();
+  expect(nu().tilstand).toBe('udsnit');
+  hent.mockResolvedValueOnce({ findesIkke: true }); skift({ slaegtId: '2' }); await land();
+  expect(nu().tilstand).toBe('findesIkke');
+  hent.mockResolvedValueOnce({ brugFuld: true }); skift({ slaegtId: '3' }); await land();
+  expect(nu().tilstand).toBe('fuld');
+});
+test('langsomt svar: »Prøv igen« starter et mere, og en fejl i det ene venter på det andet', async () => {
+  vi.useFakeTimers();
+  try {
+    const a = udskudt(), b = udskudt();
+    hent.mockReturnValueOnce(a.p).mockReturnValueOnce(b.p);
+    const { nu, navn } = brug();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(nu().langsomt).toBe(true);
+    act(() => nu().proevIgen());
+    await a.afvis();
+    expect(nu().tilstand).toBe('henter');
+    await b.loes(svar('1'));
+    expect([navn(), nu().langsomt]).toEqual(['1', false]);
+  } finally { vi.useRealTimers(); }
+});
+test('slægtslisten trækker ud: det siges, og beskeden går væk, når den lander', async () => {
+  vi.useFakeTimers();
+  try {
+    const { nu, skift } = brug({ slaegtId: null, venter: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(nu().langsomt).toBe(true);
+    skift({ slaegtId: '1', venter: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect([nu().tilstand, nu().langsomt]).toEqual(['udsnit', false]);
+  } finally { vi.useRealTimers(); }
+});
+test('ufuldstændigt: vises, gemmes ikke, og kun et helt svar afløser det', async () => {
+  hent.mockResolvedValueOnce(svar('halv', { ufuldstaendig: true }));
+  const { nu, navn, skift } = brug();
+  await land();
+  hent.mockResolvedValueOnce(svar('stadig halv', { ufuldstaendig: true }));
+  act(() => nu().hentIgen()); await land(); await land();
+  expect([navn(), nu().henterIgen]).toEqual(['halv', false]);
+  act(() => nu().hentIgen()); await land(); await land();
+  expect(navn()).toBe('1');
+  skift({ slaegtId: '2' }); await land(); skift({ slaegtId: '1' });
+  expect(navn()).toBe('1');
+  expect(hent).toHaveBeenCalledTimes(4);
+});
+test('stederne lægges på det udsnit, de blev hentet for, også når læseren er gået videre', async () => {
+  const { nu, skift } = brug();
+  await land();
+  const { loadGeo } = nu().udsnit!;
+  skift({ slaegtId: '2' }); await land();
+  act(() => nu().saetGeo(loadGeo, { points: ['x'] } as never));
+  expect(nu().udsnit!.geo).toBeUndefined();
+  skift({ slaegtId: '1' });
+  expect(nu().udsnit!.geo).toEqual({ points: ['x'] });
+});
