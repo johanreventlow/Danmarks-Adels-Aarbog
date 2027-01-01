@@ -13,7 +13,7 @@ import type { StedPlacering } from '../StedPlacering';
 const mocks = vi.hoisted(() => ({ liste: vi.fn(), submit: vi.fn(), brug: vi.fn(), register: vi.fn(), former: vi.fn(), kort: vi.fn() }));
 vi.mock('../../../data/kortredaktoer', async (orig) => ({
   ...(await orig<typeof import('../../../data/kortredaktoer')>()),
-  hentKortredaktoerListe: mocks.liste, hentStedBrug: mocks.brug, hentStedRegister: mocks.register, hentNavneformer: mocks.former,
+  hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: mocks.liste, hentStedBrug: mocks.brug, hentStedRegister: mocks.register, hentNavneformer: mocks.former,
   hentStedTyper: vi.fn(async () => [{ code: 'by', label: 'By' }, { code: 'kirke', label: 'Kirke' }]),
   hentFaktaDetaljer: vi.fn(async () => new Map()),
 }));

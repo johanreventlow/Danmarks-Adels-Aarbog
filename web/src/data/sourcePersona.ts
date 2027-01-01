@@ -53,9 +53,9 @@ export type SourcePersonaDetail = {
 };
 
 export async function fetchSourcePersonaQueue(status: string | null = null, sourceId: number | null = null,
-  cursor: string | null = null, mentionRole: string | null = null): Promise<SourcePersonaQueueRow[]> {
+  cursor: string | null = null, mentionRole: string | null = null, antal = 50): Promise<SourcePersonaQueueRow[]> {
   const { data, error } = await supabase.rpc('red_source_persona_queue', {
-    p_status: status, p_source_id: sourceId, p_cursor: cursor, p_page_size: 50, p_mention_role: mentionRole,
+    p_status: status, p_source_id: sourceId, p_cursor: cursor, p_page_size: antal, p_mention_role: mentionRole,
   });
   if (error) throw new Error(error.message);
   return (data ?? []).map((row: Record<string, unknown>) => ({

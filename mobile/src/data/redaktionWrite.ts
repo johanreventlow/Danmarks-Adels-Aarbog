@@ -631,7 +631,7 @@ async function findGemt(c: Change, noegle: string): Promise<{ id: number | undef
 // eksplicit andet RPC-kald bagefter, ikke en del af red_upload_media selv.
 export async function submitChange(
   c: Change,
-  opts: { dryRun: boolean },
+  opts: { dryRun: boolean; noegle?: string }, // noegle: når kaldet er en del af en større handling
   deps: { performUpload?: (localUri: string, storagePath: string, mimeType: string) => Promise<void> } = {},
 ) {
   const call = buildRpcCall(c);
@@ -660,7 +660,7 @@ export async function submitChange(
   }
   const maal = OPRETTER.has(c.art) && call.fn !== 'red_set_koen' ? `${call.fn} ${JSON.stringify(call.args)}` : null;
   const tidligere = maal === null ? undefined : uafklarede.get(maal);
-  const noegle = tidligere ?? nyHandling();
+  const noegle = tidligere ?? opts.noegle ?? nyHandling();
   if (tidligere) {
     const fundet = await findGemt(c, tidligere).catch(() => { throw new Error(INTET_SVAR); });
     if (fundet) {
