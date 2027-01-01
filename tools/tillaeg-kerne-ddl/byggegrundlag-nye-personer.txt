@@ -1,0 +1,26 @@
+# Blokken tillaeg-nye-personer lægges på efter kernen. Én linje pr. funktion, den erstatter: signatur|md5 af hele den udgave, blokkens er skrevet ud fra.
+# synk.py stopper, når den udgave er en anden nu, og viser den nye sum. Ret først blokken, så den har alle reglerne med, og ret så linjen her.
+private.tillaeg_daekning(uuid)|6d994cf54c437d0661f0f95c778b10c0
+private.tillaeg_trin_godkendelse(private.creation_import,private.reimport_batch,text,jsonb)|a5fbd8c792edec369a2909d4f8e52fbf
+private.tillaeg_trin()|6ec0010bccc0846ba754138a12e2b3d0
+private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)|96742b3e035ed1c62ece98f051f0d3d3
+private.bogtekst_faste_ord()|e7cd7a6cf95026de6be14142a1c45ca5
+private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)|1c55329b9bbe6661e67b0d93a1db8a30
+private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)|9992c5df1cb4dcc0f533220478475859
+public.red_tillaeg_afslut(uuid)|f431d611f88861e22da08a0334e1910a
+private.import_vindue_vurder(uuid,boolean)|857ed4bc8e4ab266ebe0427bee0e0c14
+private.tillaeg_fortryd_maal(uuid)|eb48eab044653ab581251182625b2feb
+private.bogtekst_personaer(bigint)|91d3955cb59f1ddc446a262164dd966f
+private.import_fortryd_beregn(uuid)|9e296aefa82903a6e4bce3d2058f0060
+private.import_fortryd_slet_tabel(text)|2a65f9eb0a53ed79e17e3f930f8eb857
+private.person_purge_inventar()|4443a2362127a13f0ac0a41eb3088a4b
+private.person_purge_plan_fra_historik(bigint,jsonb)|c5f250c8661ab4db805efd7d29d40651
+private.person_purge_undtagelser()|d9c3ce26ffe8b654c049e242f4f8195e
+private.person_slet_spaerring(bigint)|93c9ae4e028f34072817539bfc0c4db5
+private.tillaeg_kortkobling(uuid[])|3ac5b4cb98f91548dc37d8c314836702
+public._version_delete_row(text,jsonb)|af9701262b009c696bff3ba46f8b30ef
+public.red_slet_person_helt(bigint,text)|04df5db8f6425fd140ee414790b75f67
+private.bogtekst_kontrol(bigint,uuid[],jsonb)|a5b0a68226248853ea4fedd46ebf0353
+private.bogtekst_preview_fra_plan(bigint,uuid[],jsonb,jsonb)|70222738bcd3fd02f909430406e49f83
+private.person_purge_historik(bigint)|395253896dd10e7527359f3c6830dbad
+private.person_purge_kontrol(bigint,jsonb)|4e6d3839a97848073ed5fdb92a1810a6

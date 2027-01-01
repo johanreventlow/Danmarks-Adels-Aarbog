@@ -169,7 +169,7 @@ describe('W3 — slægt/linje-editoren', () => {
     expect(await screen.findByText(/Narrativet kunne ikke hentes/)).toBeTruthy();
     expect(screen.queryByText('Gem narrativ')).toBeNull();
     expect(screen.queryByText('+ Ny udgave')).toBeNull();
-    expect(screen.queryByPlaceholderText(/./)).toBeNull;
+    expect(screen.queryAllByPlaceholderText(/./).filter((e) => !e.getAttribute('placeholder')!.startsWith('Søg'))).toEqual([]);
   });
 });
 
@@ -197,9 +197,9 @@ describe('Fund 1 — person → linje med forsinket mediesvar', () => {
   });
 });
 
-describe('Fund 3 — direkte åbning af /redaktion (auto-valgt første person)', () => {
-  test('live-skrivning genindlæser den auto-valgte person', async () => {
-    window.history.pushState(null, '', '/redaktion');
+describe('Fund 3 — direkte åbning af en person', () => {
+  test('live-skrivning genindlæser den åbne person', async () => {
+    window.history.pushState(null, '', '/redaktion/person/1');
     render(<Redaktion />);
     const knap = await screen.findByText('Markér');
     await waitFor(() => expect(mocks.fetchPersonEvidence).toHaveBeenCalledWith('1'));

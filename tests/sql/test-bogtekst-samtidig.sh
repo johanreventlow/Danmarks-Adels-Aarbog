@@ -272,8 +272,9 @@ sag udgiv_fund      w op_udgiv_fund         r:private.source_record             
 sag udgiv_fund      s op_udgiv_fund         r:private.source_record                                        OK                               NARRATIVE_RECORD_STATE_STALE           -                                        S
 sag udgiv_overskrift w op_udgiv_overskrift   r:private.source_record                                        BOGTEKST_PREVIEW_AENDRET         OK                                     OK                                       -
 sag udgiv_overskrift s op_udgiv_overskrift   r:private.source_record                                        OK                               NARRATIVE_RECORD_STATE_STALE           -                                        S
-# 2. Vinduet. Begge vil have det lukket, så ingen af dem taber. En genåbnet import, der har kørt, er åben.
-sag luk             w op_luk                r:private.creation_import                                      OK                               OK                                     -                                        S
+# 2. Vinduet. Begge vil have det lukket. Lukker W først, passer det antal importer, redaktøren har sagt ja til at lukke, ikke længere, så S skal
+# have en ny forhåndsvisning og går derefter igennem. En genåbnet import, der har kørt, er åben.
+sag luk             w op_luk                r:private.creation_import                                      PURGE_PREVIEW_AENDRET            OK                                     OK                                       -
 sag luk             s op_luk                r:private.creation_import                                      OK                               OK                                     -                                        S
 sag genaabn         w op_genaabn            r:private.creation_import                                      PURGE_PREVIEW_AENDRET            OK                                     'PURGE_BLOKERET: bogtekst_import_aaben'  -
 sag genaabn         s op_genaabn            r:private.creation_import                                      OK                               OK                                     -                                        S

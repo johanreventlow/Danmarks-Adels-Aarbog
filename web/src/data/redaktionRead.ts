@@ -3,7 +3,7 @@
 // FK), så vi henter N flade queries og joiner i klienten. citation→source HAR FK og nestes.
 // joinEvidence er ren/testbar uden net.
 import { supabase } from '../supabase';
-import { erUdgivetSlaegt, slaegtsraekker, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, sletSpaerringFraPreview, UDEN_NAVN } from '@daa/core';
+import { erIkkeGods, erUdgivetSlaegt, slaegtsraekker, GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, sletSpaerringFraPreview, UDEN_NAVN } from '@daa/core';
 import type { SletAarsag, SletSpaerring } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
@@ -23,10 +23,12 @@ export type RedPerson = {
   // afledt af linje-medlemskab. `navn` forbliver den RÅ visning_navn — redaktion collapser/
   // omskriver aldrig bogens påstand, kun et badge markerer at et efternavn er tilføjet ved visning.
   efternavnAfledt: boolean;
+  staged: boolean; // ikke publiceret
+  fuldtNavn?: string; // bogens navn med slægtsnavnet, til personlisten; tomt = kun `navn`
 };
 type RawRedPerson = {
-  id: number; visning_navn: string | null; visning_efternavn: string | null; visning_foedt: string | null;
-  visning_doed: string | null; levende: boolean | null; privat: boolean | null;
+  id: number; visning_navn: string | null; visning_fuldt_navn?: string | null; visning_efternavn: string | null; visning_foedt: string | null;
+  visning_doed: string | null; levende: boolean | null; privat: boolean | null; staged: boolean | null;
 };
 
 export function mapRedPerson(r: RawRedPerson): RedPerson {
@@ -38,13 +40,15 @@ export function mapRedPerson(r: RawRedPerson): RedPerson {
     levende: Boolean(r.levende),
     privat: Boolean(r.privat),
     efternavnAfledt: r.visning_efternavn != null,
+    staged: Boolean(r.staged),
+    fuldtNavn: r.visning_fuldt_navn?.trim() || undefined,
   };
 }
 
 // Uden id: alle. Med id: kun den persons linje, efter en rettelse (#860 R39-10).
 export async function fetchRedaktionPersoner(id?: string): Promise<RedPerson[]> {
   const rows = await getAll<RawRedPerson>(() => {
-    const q = supabase.from('person').select('id,visning_navn,visning_efternavn,visning_foedt,visning_doed,levende,privat');
+    const q = supabase.from('person').select('id,visning_navn,visning_fuldt_navn,visning_efternavn,visning_foedt,visning_doed,levende,privat,staged');
     return (id == null ? q : q.eq('id', id)).order('id');
   });
   return rows.map(mapRedPerson);
@@ -331,26 +335,38 @@ export async function fetchBarnFamilie(personId: string): Promise<BarnFamilie | 
   return { familyId, foraeldre, sourceId: ext?.source_id ?? null, udgave: ext?.source?.udgave ?? ext?.source?.titel ?? null };
 }
 
-export type ForaeldreKonflikt = { personId: number; factId: number; antalFamilier: number; antalPaastande: number; status: string | null; navn: string | null };
+export type ForaeldreKonflikt = { personId: number; factId: number; antalFamilier: number; antalPaastande: number; status: string | null; navn: string | null;
+  ukendt: boolean }; // markeret »forældre ukendt«, og markeringen er afklaret
+export const manglerAfgoerelse = (k: ForaeldreKonflikt): boolean => k.status !== 'afklaret' && !k.ukendt;
 
-// Antal til menuens arbejdskø-tal (#552): kun en optælling (head), ingen rækker eller navne.
+// Antal til menuens arbejdskø-tal (#552), efter samme regel som listen.
 export async function fetchForaeldreKonfliktAntal(): Promise<number> {
-  const { count, error } = await supabase.from('red_foraeldre_konflikt').select('person_id', { count: 'exact', head: true });
-  if (error) throw error;
-  return count ?? 0;
+  return (await fetchForaeldreKonflikter({ medNavne: false })).filter(manglerAfgoerelse).length;
 }
 
-export async function fetchForaeldreKonflikter(): Promise<ForaeldreKonflikt[]> {
+export async function fetchForaeldreKonflikter({ medNavne = true }: { medNavne?: boolean } = {}): Promise<ForaeldreKonflikt[]> {
   // Kast fejl frem for tavst [] (review 30): dette er discovery-fladen — en brudt view/RLS må
   // IKKE maskeres som "ingen konflikter".
-  const rows = await getAll<{ person_id: number; fact_id: number; antal_familier: number; antal_paastande: number; status: string | null }>(
-    () => supabase.from('red_foraeldre_konflikt').select('person_id,fact_id,antal_familier,antal_paastande,status').order('fact_id') as never);
-  if (!rows.length) return [];
-  const persons = await getAll<{ id: number; visning_navn: string | null }>(
-    () => supabase.from('person').select('id,visning_navn').in('id', rows.map((r) => r.person_id)).order('id') as never);
+  const [rows, ukendte] = await Promise.all([
+    getAll<{ person_id: number; fact_id: number; antal_familier: number; antal_paastande: number; status: string | null }>(
+      () => supabase.from('red_foraeldre_konflikt').select('person_id,fact_id,antal_familier,antal_paastande,status').order('fact_id') as never),
+    fetchForaeldreUkendtPersoner(),
+  ]);
+  const persons = medNavne ? await fetchInChunks<{ id: number; visning_navn: string | null }, number>([...new Set(rows.map((r) => r.person_id))],
+    (ids) => supabase.from('person').select('id,visning_navn').in('id', ids)) : [];
   const navnById = new Map(persons.map((p) => [p.id, p.visning_navn]));
   return rows.map((r) => ({ personId: r.person_id, factId: r.fact_id, antalFamilier: r.antal_familier,
-    antalPaastande: r.antal_paastande, status: r.status, navn: navnById.get(r.person_id) ?? null }));
+    antalPaastande: r.antal_paastande, status: r.status, navn: navnById.get(r.person_id) ?? null, ukendt: ukendte.has(r.person_id) }));
+}
+
+// Samme regel som buildParentsUnknown (@daa/core): markeringen tæller kun med en afklaret konklusion, der har en valgt påstand.
+async function fetchForaeldreUkendtPersoner(): Promise<Set<number>> {
+  const facts = await getAll<{ id: number; subjekt_id: number }>(() =>
+    supabase.from('fact').select('id,subjekt_id').eq('subjekt_type', 'person').eq('faktatype', 'forældre_ukendt').order('id'));
+  const valgte = await fetchInChunks<{ target_id: number; valgt_assertion_id: number | null }, number>(facts.map((f) => f.id), (ids) =>
+    supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret').in('target_id', ids));
+  const afklaret = new Set(valgte.filter((c) => c.valgt_assertion_id != null).map((c) => c.target_id));
+  return new Set(facts.filter((f) => afklaret.has(f.id)).map((f) => f.subjekt_id));
 }
 
 // --- Narrativ-læsning: ALLE udgaver pr. person (source-join til byline + ordning) ---
@@ -786,7 +802,10 @@ export async function fetchLineages(): Promise<LineageRow[]> {
 
 // slags: kun for godser/majorater (vocab 'estate_slags'); bruges af godsredigeringen (#555).
 /** `label` er til visning (evt. »(uden navn)«); `navn` er godsets rå navn i databasen. */
-export type EntityRecord = { id: string; label: string; sub: string; badge: string; slags?: string | null; navn?: string | null };
+export type EntityRecord = { id: string; label: string; sub: string; badge: string; slags?: string | null; navn?: string | null;
+  sted?: string | null; udenSted?: boolean; // godser og majorater
+  udgave?: string | null; aar?: number | null; // kilder
+};
 
 // Trivielt læsbare entiteter (én tabel). Family/majorat/hverv/medie har ikke en simpel
 // liste-kilde og returnerer tom (UI viser "kommer"-tilstand) — dedikerede reads er follow-up.
@@ -862,6 +881,11 @@ export async function fetchSammenlagteGodser(): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
 }
 
+const GODS_FELTER = 'id,navn,slags,sted:sted_id(navn),godssted:godssted_id(navn)';
+type RawGods = { id: number; navn: string | null; slags: string | null; sted: { navn: string | null } | null; godssted: { navn: string | null } | null };
+const godsPost = (r: RawGods, art: string, badge: string): EntityRecord => ({ id: String(r.id), label: r.navn || UDEN_NAVN, navn: r.navn, sub: r.slags ?? art, badge, slags: r.slags,
+  sted: r.sted?.navn ?? r.godssted?.navn ?? null, udenSted: !r.sted && !r.godssted && !erIkkeGods(r.slags) });
+
 export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]> {
   const sel = async <T>(table: string, cols: string): Promise<T[]> =>
     getAll<T>(() => supabase.from(table).select(cols).order('id') as never);
@@ -869,15 +893,15 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
     // Sammenlagte dublet-skaller (relation sammenlagt_i, #471) står ikke i listen — som på læsersiden. Et dybt
     // link til et sammenlagt gods virker stadig (Redaktion viser, hvor det er lagt ind).
     const [rows, sammenlagt] = await Promise.all([
-      sel<{ id: number; navn: string | null; slags: string | null }>('estate', 'id,navn,slags'),
+      sel<RawGods>('estate', GODS_FELTER),
       fetchSammenlagteGodser(),
     ]);
     return rows.filter((r) => !sammenlagt.has(String(r.id)))
-      .map((r) => ({ id: String(r.id), label: r.navn || UDEN_NAVN, navn: r.navn, sub: r.slags ?? 'gods', badge: '⌂', slags: r.slags }));
+      .map((r) => godsPost(r, 'gods', '⌂'));
   }
   if (entity === 'source') {
-    const rows = await sel<{ id: number; titel: string | null; slags: string | null }>('source', 'id,titel,slags');
-    return rows.map((r) => ({ id: String(r.id), label: r.titel ?? '(uden titel)', sub: r.slags ?? 'kilde', badge: '§' }));
+    const rows = await sel<{ id: number; titel: string | null; slags: string | null; udgave: string | null; aar: number | null }>('source', 'id,titel,slags,udgave,aar');
+    return rows.map((r) => ({ id: String(r.id), label: r.titel ?? '(uden titel)', sub: r.slags ?? 'kilde', badge: '§', udgave: r.udgave, aar: r.aar }));
   }
   if (entity === 'org') {
     const rows = await sel<{ id: number; navn: string | null; slags: string | null }>('organisation', 'id,navn,slags');
@@ -890,11 +914,11 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
   if (entity === 'majorat') {
     // #554: et majorat er en ejerskabsform, der samler gårde (decisions 2026-11-26, #471). Lagret som
     // estate-rækker med en majorat-art; gårdene hører under det via relationen hører_under.
-    const rows = await getAll<{ id: number; navn: string | null; slags: string | null }>(() =>
-      supabase.from('estate').select('id,navn,slags').in('slags', [...MAJORAT_SLAGS]).order('navn').order('id') as never);
+    const rows = await getAll<RawGods>(() =>
+      supabase.from('estate').select(GODS_FELTER).in('slags', [...MAJORAT_SLAGS]).order('navn').order('id') as never);
     const sammenlagt = await fetchSammenlagteGodser();
     return rows.filter((r) => !sammenlagt.has(String(r.id)))
-      .map((r) => ({ id: String(r.id), label: r.navn || UDEN_NAVN, navn: r.navn, sub: r.slags ?? 'majorat', badge: '⚜', slags: r.slags }));
+      .map((r) => godsPost(r, 'majorat', '⚜'));
   }
   if (entity === 'narrative') {
     const rows = await sel<{ id: number; subjekt_type: string | null; tekst: string | null; privat: boolean | null }>(
@@ -1554,6 +1578,17 @@ export function findMedieDubletKandidatIds(mediaRows: MedieDubletGrundlag[]): Re
   return kandidater;
 }
 
+/** Billeder uden kendte rettigheder eller ikke offentliggjort: køen »Rettigheder« og tallet på Overblik (#552). */
+export const erIRettighedskoe = (m: { uploadStatus: string; rettighederStatus: string; maaPubliceres: boolean }): boolean =>
+  m.uploadStatus === 'klar' && (m.rettighederStatus === 'ukendt' || !m.maaPubliceres);
+
+export async function fetchRettighedskoeAntal(): Promise<number> {
+  const rows = await getAll<{ upload_status: string | null; rettigheder_status: string | null; maa_publiceres: boolean | null }>(() =>
+    supabase.from('media').select('id,upload_status,rettigheder_status,maa_publiceres').order('id'));
+  // Samme standarder som mapPersonMediaRows, så tallet og køen er ens.
+  return rows.filter((r) => erIRettighedskoe({ uploadStatus: r.upload_status ?? 'kladde', rettighederStatus: r.rettigheder_status ?? 'ukendt', maaPubliceres: Boolean(r.maa_publiceres) })).length;
+}
+
 export function klassificerMedie(
   m: { uploadStatus: string; rettighederStatus: string; maaPubliceres: boolean },
   antalAfbildet: number,
@@ -1561,9 +1596,7 @@ export function klassificerMedie(
   harDubletKandidat: boolean,
 ): MedieKoe[] {
   const koeer: MedieKoe[] = [];
-  if (m.uploadStatus === 'klar' && (m.rettighederStatus === 'ukendt' || !m.maaPubliceres)) {
-    koeer.push('rettigheder');
-  }
+  if (erIRettighedskoe(m)) koeer.push('rettigheder');
   if (m.uploadStatus === 'klar' && antalAfbildet === 0 && antalMentions === 0) {
     koeer.push('loese');
   }

@@ -1,5 +1,47 @@
 # Changelog
 
+## 2027-01-01 — En præsensliste kan oprette nye børn og ægtefæller (#883)
+
+Mangler databasen et barn eller en ægtefælle, som står i en præsensliste, kan de nu oprettes, når listen føres ind. De er skjult for gæster og medlemmer, til redaktionen gør noget
+andet, og ingen er oprettet endnu. Slettes et barn med »Slet helt«, bliver forældrenes vielse stående; før forsvandt den med barnet. Dialogen siger også på forhånd, hvor mange importer
+der ikke længere kan fortrydes. I prod 1/1 ([§139](database-historik.md)).
+
+## 2027-01-01 — Seks præsenslister er ført ind for Reventlow (#883)
+
+Oplysningerne fra Reventlows præsenslister i årbøgerne fra 1997-99 til 2012-14 ligger nu i databasen med bogen som kilde: 1.508 oplysninger, heraf 86, vi ikke havde. Resten bekræfter
+eller står ved siden af det, vi vidste. Gæster og medlemmer ser de samme personer som før; nulevende ses stadig kun af redaktionen, og bopæl er ikke med. Nye børn og ægtefæller kunne
+ikke oprettes endnu. Se [§138](database-historik.md).
+
+## 2026-12-31 — Redaktionen åbner på et overblik, med fælles søgning og ny menu (#552, etape 3c)
+
+Redaktørens forside viser, hvad der kræver stillingtagen, med antal og link til listen, og de seneste ændringer på tværs af alle poster, som kan fortrydes derfra. Ét søgefelt finder
+personer, familier, godser, steder (også på deres andre navne), organisationer og kilder. De 15 menupunkter er samlet i Overblik, Personer, Godser, Steder, Billeder og Mere, og på en
+telefon ligger menuen i bunden. Alle gamle adresser virker. Færdiggør man et afbrudt billede i appen, tæller det nu som én handling; det kommer med næste telefonbyg. Ingen databaseændring.
+
+## 2026-12-31 — »2. juledag 1712« læses ikke længere som 2. juli (#1014)
+
+Et ord, der blot begynder som en måned, fx »juledag«, »marskal« eller »Mariager«, blev læst som måneden, når en dato blev skrevet i Redaktionen eller læst af importen. Nu skal
+hele ordet være et kendt månedsnavn eller en kendt forkortelse; ellers bruges kun året. Datoer, der allerede er gemt, er ikke ændret. Appen får det ved næste telefonbyg. Ingen
+databaseændring.
+
+## 2026-12-31 — Fejlbeskeder i Redaktionen er ens på web og telefon (#860)
+
+Databasens afvisninger oversættes nu ét sted. Telefonen viser dansk tekst ved 23 beskeder, der før stod som rå koder, og hjemmesiden gør det, når to ændringer rammer
+hinanden, eller databasen er for længe om at svare. Appen får det ved næste telefonbyg. Ingen databaseændring.
+
+## 2026-12-31 — Kort og billeder siger til, når de ikke kan hentes (#860)
+
+Kan et kort på en person- eller godsside i appen ikke hentes, står det der nu, med »Prøv igen«. På hjemmesiden siger teksten til, når dens billeder mangler. I Redaktionen
+på telefonen følger listen med forslag til samme person nu samme regler som på hjemmesiden, og en afvist kobling forklares med ord. Appen får det ved næste
+telefonbyg. Tekst, der skrives i Redaktionens søgefelt, lige når siden åbnes, forsvinder ikke længere. Ingen databaseændring.
+
+## 2026-12-31 — Redaktionens lister kan søges, filtreres og bladres (#552, etape 3a)
+
+Personer, familier, godser, majorater, organisationer, våben, kilder og slægten har nu samme slags liste i fuld bredde, med antal, søgning og mærker som »Privat« og
+»Uden sted«. Søgning og filter står i adressen, så en liste kan gemmes som et link. Fra en post kan redaktøren gå til den forrige eller næste i listen og tilbage til samme sted.
+Ingen person åbnes længere af sig selv. Tallet ved »Forældre-konflikter« er nu kun dem, der mangler en afgørelse. Personlisten viser også slægtsnavn og fødenavn, så personer
+med samme fornavn kan kendes fra hinanden. Kun web, ingen databaseændring.
+
 ## 2026-12-31 — Et slægtsnavn kan følge en person og mandslinjen
 
 Fører en gren af en slægt sit eget navn, fx »Prøvefleth-Holm«, kan redaktøren skrive det på den person, det begynder ved, så får efterkommerne i mandslinjen det også. Et navn

@@ -663,10 +663,10 @@ describe('historielisten er aldrig ældre end det sidst gemte (I2)', () => {
     await findUgemtDialog();
     klik('Forlad uden at gemme');
     await screen.findByText('Personers OCR-kvalitetsark');
-    mocks.fetchStoriesForPerson.mockReturnValue(new Promise(() => {}));
+    mocks.fetchStoriesForPerson.mockResolvedValue(historier({ tekst: 'Ny historietekst' }));
     await act(async () => { svaret.loes(svar(false)); });
+    klik('Liste'); // personen åbnes igen og hentes forfra
     await waitFor(() => expect(mocks.fetchStoriesForPerson.mock.calls.length).toBe(hentet + 1));
-    klik('Liste');
     expect(await screen.findByText('Ny historietekst')).toBeTruthy();
     expect(screen.queryByText('Gammel historietekst')).toBeNull();
   });
@@ -839,20 +839,25 @@ describe('kvalitetsark', () => {
   });
 });
 
-describe('den automatisk valgte person (punkt e)', () => {
-  test('et klik skriver id i adressen uden spørgsmål, uden ny indgang i historikken, og formularen står', async () => {
-    navigate('/redaktion/person');
-    render(<App />);
-    skriv(await aabnRet(), '1703');
-    const antal = window.history.length;
-    fireEvent.click(screen.getByRole('link', { name: /Anna Eksempel/ }));
-    expect(sti()).toBe('/redaktion/person/-1');
-    expect(window.history.length).toBe(antal);
-    expect(ugemtDialog()).toBeNull();
-    await iRo();
-    expect(val(screen.getByPlaceholderText('Værdi'))).toBe('1703');
-    expect(noegler()).toEqual(['oplysning:-31']);
-  });
+test('filter_bevarer_formular: et filter i listen spørger ikke, og den ugemte tekst står', async () => {
+  render(<App />);
+  skriv(await aabnRet(), '1703');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter' }), { target: { value: 'privat' } });
+  expect(window.location.search).toBe('?filter=privat');
+  expect(ugemtDialog()).toBeNull();
+  expect(val(screen.getByPlaceholderText('Værdi'))).toBe('1703');
+});
+
+test('ugemt_spoerger_ved_naeste', async () => {
+  navigate('/redaktion/person', { replace: true });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('link', { name: /Anna Eksempel/ }));
+  skriv(await aabnRet(), '1703');
+  klik('Næste');
+  await findUgemtDialog();
+  expect(sti()).toBe('/redaktion/person/-1');
+  klik('Forlad uden at gemme');
+  await screen.findByText('id -2');
 });
 
 describe('fortrudt publicering', () => {

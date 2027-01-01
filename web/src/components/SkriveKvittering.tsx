@@ -4,6 +4,7 @@
 import { createPortal } from 'react-dom';
 import { fortrydValg, type HistorikSaet } from '@daa/core';
 import { T } from '../theme';
+import { useSmalSkaerm } from '../useSmalSkaerm';
 import { Link } from '../Link';
 import { aendringTekst, tekniskKald, type AendringTekst } from '../data/aendringTekst';
 import { oversaetFejl, type Change, type RpcCall } from '../data/redaktionWrite';
@@ -88,8 +89,9 @@ export function SkriveKvittering({ kvittering, onLuk, onFortryd, onSeHistorik, o
   tilbage?: string | null; // siden, man kom fra via »Ret«
   onFortryd?: (s: HistorikSaet) => void; onSeHistorik?: (p: KvitteringPost) => void; onVis?: (p: KvitteringPost) => void;
 }) {
+  const smal = useSmalSkaerm(); // på en telefon står den over bundmenuen (redaktion/Ramme.tsx)
   return createPortal(
-    <div data-kvittering role="status" style={{ position: 'fixed', left: 0, right: 0, bottom: 18, zIndex: 190, display: 'flex', justifyContent: 'center', pointerEvents: 'none', padding: '0 16px', fontFamily: T.sans }}>
+    <div data-kvittering role="status" style={{ position: 'fixed', left: 0, right: 0, bottom: smal ? 'calc(62px + env(safe-area-inset-bottom))' : 18, zIndex: 190, display: 'flex', justifyContent: 'center', pointerEvents: 'none', padding: '0 16px', fontFamily: T.sans }}>
       {kvittering ? <div style={{ pointerEvents: 'auto', maxWidth: 640, width: '100%', background: T.surfaceRaised, border: `1px solid ${T.lineStrong}`, borderRadius: 12, boxShadow: '0 12px 34px rgba(0,0,0,.25)', padding: '11px 14px' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
           <span aria-hidden style={{ width: 9, height: 9, borderRadius: '50%', background: PRIKKER[kvittering.slags], marginTop: 6, flex: 'none' }} />

@@ -50,7 +50,7 @@ vi.mock('../router', async (importOriginal) => {
 vi.mock('../supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 vi.mock('../data/kortredaktoer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/kortredaktoer')>()),
-  hentKortredaktoerListe: mocks.kortListe, hentStedRegister: mocks.kortRegister, hentNavneformer: vi.fn(async () => []),
+  hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: mocks.kortListe, hentStedRegister: mocks.kortRegister, hentNavneformer: vi.fn(async () => []),
   hentStedTyper: vi.fn(async () => [{ code: 'by', label: 'By' }]), hentFaktaDetaljer: vi.fn(async () => new Map()),
   hentStedBrug: vi.fn(async (id: string) => ({ sted: { id, navn: null, type: null, parent_id: null, parent_navn: null }, fakta: [], godser: [],
     boern: [], antal: { fakta: 1, godser: 0, boern: 0 }, afkortet: false })),

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { buildShaStoragePaths, filendelse, hexEncode, maalMime } from '../mediaPaths';
 
 describe('hexEncode', () => {

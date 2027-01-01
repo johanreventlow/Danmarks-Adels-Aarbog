@@ -102,7 +102,7 @@ describe('PanelGraense (#860 R39-11)', () => {
   it('redaktionens ramme kalder ingen tegnefunktion uden om en grænse', () => {
     const kode = readFileSync(path.resolve(__dirname, '../../Redaktion.tsx'), 'utf8');
     const fra = kode.indexOf('// ============ RENDER ============');
-    const ramme = kode.slice(fra, kode.indexOf('// ---- Top bar ----', fra));
+    const ramme = kode.slice(fra, kode.indexOf('// ---- Personers OCR-kvalitetsark', fra));
     expect(ramme.length).toBeGreaterThan(2000);
     expect(ramme.match(/render[A-Z]\w*\(/g) ?? []).toEqual([]);
     // Alt i rammens yderste lag er lagt i en grænse; bekræftelserne og UgemtDialog har den selv.

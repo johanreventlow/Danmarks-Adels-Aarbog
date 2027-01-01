@@ -105,6 +105,21 @@ describe('Kildepersonaer', () => {
     await waitFor(() => expect(mocks.queue).toHaveBeenLastCalledWith('accepted', null, null, null));
   });
 
+  test('kildepersona_filter_spoerger, og kildepersona_bliv_beholder_adressen', async () => {
+    const onFilter = vi.fn();
+    render(<><KildepersonaKo role="redaktion" dryRun={false} onFilter={onFilter} /><UgemtDialog /></>);
+    await skriv();
+    const skift = () => fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'accepted' } });
+    skift();
+    await findUgemt();
+    klik('Bliv');
+    expect(onFilter).not.toHaveBeenCalled();
+    skift();
+    await findUgemt();
+    klik('Forlad uden at gemme');
+    expect(onFilter).toHaveBeenCalledWith('accepted');
+  });
+
   test('et sent svar for én kildeperson lukker ikke en anden', async () => {
     render(el());
     await skriv();

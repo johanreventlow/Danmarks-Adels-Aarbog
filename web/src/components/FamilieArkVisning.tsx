@@ -13,7 +13,7 @@ import { kanFortrydesTekst } from '@daa/core';
 import { T } from '../theme';
 import { datoGraenserFor, type Change } from '../data/redaktionWrite';
 import type { SourceRow } from '../data/redaktionRead';
-import type { FamilieArk, FamilieBegivenhed, FamiliePaastand } from '../data/familieArk';
+import { familieTitel, type FamilieArk, type FamilieBegivenhed, type FamiliePaastand } from '../data/familieArk';
 import { forladSikkert, ugemteLinjer, useMeldGemt, useUgemt } from '../data/ugemt';
 import { bekraeftLinje, bekraeftUgemt, type BekraeftValg } from './BekraeftDialog';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, sammeKilde, type KildeValg } from './KildeFelt';
@@ -32,12 +32,6 @@ const harPlads = (f: Formular, ark: FamilieArk) => (f.art === 'ret' ? ark.begive
 
 const KONFIDENSER = ['sikker', 'sandsynlig', 'formodet', 'omstridt'] as const;
 const ROLLE_TEKST: Record<string, string> = { barn: 'barn', adopteret_barn: 'adopteret', plejebarn: 'plejebarn', stedbarn: 'stedbarn' };
-
-export function familieTitel(ark: FamilieArk, navn: (id: string) => string): string {
-  if (ark.partnere.length === 0) return `Familie #${ark.familyId}`;
-  if (ark.partnere.length === 1) return `${navn(ark.partnere[0].personId)} ⚭ (ukendt)`;
-  return ark.partnere.map((p) => navn(p.personId)).join(ark.type === 'ugift union' ? ' og ' : ' ⚭ ');
-}
 
 export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link, kanRedigere, run, spoerg, onTilfoejBarn, onAendret,
   sources = [], kildelisteFejl = false, dryRun = false, hentning = 'ok', onTabt = () => {}, onSkiftSted, historik }: {

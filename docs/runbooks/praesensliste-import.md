@@ -53,12 +53,12 @@ python3 tools/praesensliste-import/liste.py <trin> --mappe <mappe> --prod
 
 Uden `--skriv` er de skrivende trin en prøve, der rulles tilbage. I prod skal en skrivning også have `--jeg-mener-det` og en
 [frisk sikkerhedskopi](sikkerhedskopi.md). `synlighed`, `proev`, `udgiv` og `fortryd` opdaterer først databasens statistik
-(`ANALYZE`); i prod sker det kun med `--jeg-mener-det`, så brug det også til `synlighed`, `proev` og prøven af `fortryd`. Prøver i prod holder redaktørerne ude, mens de kører: brug dem, når ingen redigerer.
+(`ANALYZE`); i prod sker det kun med `--jeg-mener-det`, så brug det også til `synlighed`, `proev` og prøven af `fortryd`. Prøver i prod holder redaktørerne ude, mens de kører: brug dem, når ingen redigerer. Regn med 2-3 minutter for en liste med 80 personer; prods server er 3-5 gange langsommere end en lokal kopi. `udgiv` prøver først og skriver så, og tager derfor det dobbelte.
 
 Alle trin kan køres igen. Alt, der er lavet af en base, ligger i `<mappe>/kopi-<base>/` eller `<mappe>/prod/`, og `log/` dér har den fulde udskrift. Den kan
 rumme navne og må ikke sendes videre. Skærmen viser kun antal, id'er, summer og koder.
 
-`udgiv` stopper, hvis pakken ikke er den, `proev` var grøn med, eller hvis prøven tog over 90 sekunder (serveren stopper udgivelsen efter 180). I prod skal en kopi også have en
+`udgiv` stopper, hvis pakken ikke er den, `proev` var grøn med, eller hvis prøven tog over 180 sekunder (serveren stopper udgivelsen efter 360). I prod skal en kopi også have en
 grøn prøve med samme plan, samme `liste.json` (byte for byte) og samme antal af hver slags. Id'er og pakkens sum er forskellige i de to baser og sammenlignes ikke, så læs også arket i prod.
 
 **Svarene fra kopien kan ikke kopieres til prod.** Spørgsmål om titler, datoer og vielser har id'er, der er forskellige fra base til base. Svar igen i prods egen
@@ -72,7 +72,7 @@ grøn prøve med samme plan, samme `liste.json` (byte for byte) og samme antal a
 | `LISTE_STADIG_I_GANG` | Den forrige kørsel arbejder stadig i basen. Vent |
 | `LISTE_SYNLIGHED` | Skriv fødsels- eller dødsdatoen for de nævnte id'er i Redaktionen, og kør `ark` igen. Tillægget må ikke selv ændre, hvem der kan ses |
 | `LISTE_PAKKE_AENDRET` | Svar, ark eller base er ændret siden prøven. Den nye pakke er nu prøvet; se tallene, og kør `udgiv` igen |
-| `TILLAEG_TIDSGRAENSE` | Serveren stoppede efter 180 sekunder. Kør trinnet igen med frisk statistik (i prod med `--jeg-mener-det`), når serveren har lidt at lave |
+| `TILLAEG_TIDSGRAENSE` | Serveren stoppede efter 360 sekunder. Kør trinnet igen med frisk statistik (i prod med `--jeg-mener-det`), når serveren har lidt at lave |
 | `LISTE_FOR_LANGSOM` | Vent, til serveren er hurtigere, og kør `proev` igen |
 | `LISTE_KILDE_UDEN_NOEGLE` | Basen har en præsensliste med samme udgave og uden nøgle. Det kan være den samme liste, lagt ind i hånden; se på den først |
 | `LISTE_FORKERT_BASE` | Basen med det navn er en anden end sidst (fx en ny kopi). Omdøb undermappen, og begynd forfra mod den nye |

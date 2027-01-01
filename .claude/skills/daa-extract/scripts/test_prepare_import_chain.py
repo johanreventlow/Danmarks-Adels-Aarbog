@@ -1342,7 +1342,7 @@ def test_standard_psql_argv(monkeypatch, tmp_path):
     monkeypatch.setattr(ric.subprocess, "run", fake_run)
     fil = tmp_path / "x.sql"
     assert ric.standard_psql(fil, {"b": "2", "a": "1"}) == (3, "ud", "fejl")
-    assert set_["argv"] == ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose",
+    assert set_["argv"] == ["psql", "-d", "keepalives_idle=30 keepalives_interval=10 keepalives_count=3", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose",
                             "-v", "a=1", "-v", "b=2",
                             "-c", "SET statement_timeout = '15min'", "-f", str(fil)]
     assert set_["kw"] == {"capture_output": True, "text": True, "encoding": "utf-8"}

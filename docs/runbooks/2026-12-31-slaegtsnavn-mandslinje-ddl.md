@@ -79,4 +79,5 @@ Ahlefeldts navne oprettes først, når importen ikke længere skal kunne fortryd
 | `SQLSTATE 55P03` eller `57014` | En lås eller et trin tog for lang tid. Intet er ændret | Vent lidt, og kør igen |
 
 **Tilbagerulning** fjerner det nye og giver de tre ændrede funktioner deres gamle kroppe. Læserne kan vente et øjeblik imens, højst to sekunder. Den er kun til, hvis noget er gået galt, og står derfor ikke som en blok, der kan
-kopieres: scriptet med `fortryd-ddl --jeg-mener-det`. Tilbagerulningen af `navneformer` må ikke køres, mens denne blok er på.
+kopieres: scriptet med `fortryd-ddl --jeg-mener-det`. Tilbagerulningen af `navneformer` må ikke køres, mens denne blok er på. Er `tillaeg-nye-personer` (#883) lagt på, så rul den
+tilbage først ([dens vejledning](2026-12-26-tillaegskerne-ddl.md#8-blokken-tillaeg-nye-personer)): den bruger en af funktionerne herfra, og scriptet nægter ikke af sig selv.

@@ -649,6 +649,11 @@ def lav_manifest(plan: dict, trin: str, profiler: dict, *, source_id: int, impor
     krav(bim._sha(profil["writer_config"]) == profil["profile_sha256"], "FORSLAGSPROFIL_AENDRET")
     krav(type(source_id) is int and 0 < source_id <= bim.SOURCE_ID_MAKS and bim._uuid(import_id), "FORSLAG_IMPORT")
     poster = plan["poster"]
+    # Alle poster, også de ukoblede og ægtefællernes egne stykker, skal
+    # med første gang. En ny forslagskørsel kan ikke udfylde et hul.
+    antal = Counter(f["praedikat"] for p in poster for f in p["forslag"])
+    krav(antal == plan["antal"] and antal[VIELSE] == plan["vielser_i_kilden"], "FORSLAG_ANTAL_AFVIGER")
+    krav(len({p["record_key"] for p in poster}) == len(poster), "FORSLAG_DOBBELT_POST")
     krav(all(_glat(f["value"] if isinstance(f["value"], str) else f["value"]["raw"]) in _glat(p["tekst"]) for p in poster for f in p["forslag"]), "FORSLAG_IKKE_I_KLAUSULEN")
     if trin == "persona":
         omtaler = omtaler or {}

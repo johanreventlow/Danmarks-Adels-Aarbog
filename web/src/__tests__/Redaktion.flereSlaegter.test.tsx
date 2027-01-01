@@ -7,7 +7,7 @@ import { buildLineage, buildModel, slaegtsnavnePrSlaegt, type RawExtId, type Raw
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(), currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchLineages: vi.fn(), fetchVaabenEjere: vi.fn(), fetchMediaBibliotek: vi.fn(),
-  fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentKortredaktoerListe: vi.fn(), loadModel: vi.fn(), hentSlaegtRaekker: vi.fn(), auth: vi.fn(),
+  fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: vi.fn(), loadModel: vi.fn(), hentSlaegtRaekker: vi.fn(), auth: vi.fn(),
 }));
 
 vi.mock('../supabase', () => {
@@ -139,5 +139,5 @@ test('personlistens linjefilter står pr. slægt', async () => {
   expect(within(ask).getByText('Ikke udgivet')).toBeTruthy();
   expect(within(screen.getByRole('group', { name: 'Reventlow' })).getByText('Nordre Linje')).toBeTruthy();
   fireEvent.click(within(ask).getAllByText('Ask')[1]);
-  expect(await screen.findByText('Ask · 1 personer')).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Personer · 1 af 2' })).toBeTruthy();
 });

@@ -4,7 +4,7 @@
 import { UDEN_NAVN, type HistorikSaet } from '@daa/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { T } from '../../theme';
-import { hentKortredaktoerListe, hentStedBrug, hentStedRegister, hentStedTyper, vistVedUdenPunkt, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
+import { hentAlleNavneformer, hentKortredaktoerListe, hentStedBrug, hentStedRegister, hentStedTyper, vistVedUdenPunkt, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
 import { aendringTekst, tekniskKald } from '../../data/aendringTekst';
 import { GemtUdenSvarFejl, UafklaretFejl } from '../../data/handling';
 import { laesOpretStedSvar, oversaetFejl, planCall, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
@@ -103,13 +103,15 @@ const OPRETTELSE_FORTRUDT = 'Posten findes ikke længere: oprettelsen er fortrud
 
 const fejlTekst = (e: unknown) => fjernKode(String((e as Error)?.message ?? e));
 
-export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, spaerre: deltSpaerre, laast = false, renderDialog, send = submitChange, onBegynd, onSvar, onske, onOnskeBrugt }: {
+export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, spaerre: deltSpaerre, laast = false, renderDialog, send = submitChange, onBegynd, onSvar, onske, onOnskeBrugt, startSoeg = '' }: {
   role: string;
   /** Arbejdsbordets skrivevej: den afviser efter logout eller brugerskift. */
   send?: typeof submitChange;
   onSvar?: StedSvar;
   onske?: StedOnske | null;
   onOnskeBrugt?: () => void;
+  /** Søgning fra adressen. Den gælder alle steder, også dem med et punkt. */
+  startSoeg?: string;
   /** En fortrydelse udefra er undervejs: intet kan skrives imens. */
   laast?: boolean;
   /** En ny skrivning begynder: ejeren rydder sin gamle kvittering (#552). */
@@ -124,11 +126,13 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const [liste, setListe] = useState<KortListe | null>(null);
   const [indlaesFejl, setIndlaesFejl] = useState('');
   const [register, setRegister] = useState<Map<string, RegisterSted>>(() => new Map());
+  const [navneformer, setNavneformer] = useState<Map<string, string[]> | 'fejl'>(() => new Map());
   const [registerFejl, setRegisterFejl] = useState('');
   const [typer, setTyper] = useState<StedDialogProps['typer']>([]);
   const [typeFejl, setTypeFejl] = useState('');
-  const [filter, setFilter] = useState<Filter>('mangler');
-  const [soeg, setSoeg] = useState('');
+  const [filter, setFilter] = useState<Filter>(startSoeg ? 'alle' : 'mangler');
+  const [soeg, setSoeg] = useState(startSoeg);
+  useEffect(() => { if (startSoeg) { setFilter('alle'); setSoeg(startSoeg); } }, [startSoeg]);
   const [kunMistaenkelige, setKunMistaenkelige] = useState(false);
   const [valgt, setValgtState] = useState<string | null>(null);
   const valgtNu = useRef<string | null>(null); // det valgte lige nu, til svar, der først kommer senere
@@ -168,6 +172,8 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     if (uvist) uvistUdfald.current = true;
     // Læses før hentningen: kommer registret før listen, kender dialogerne ikke længere stedets navn.
     const dialogLinjer = ['kort:sammenlaeg:', 'kort:ret-navn'].flatMap(ugemteLinjer);
+    // Kun til søgningen, så ingen venter på den.
+    void hentAlleNavneformer().then((n) => { if (laesning === laeseRev.current) setNavneformer(n); }, () => { if (laesning === laeseRev.current) setNavneformer('fejl'); });
     await Promise.all([
       hentKortredaktoerListe().then((liste) => {
         if (laesning !== laeseRev.current) return;
@@ -241,9 +247,9 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     [raekker],
   );
   const synlige = useMemo(() => {
-    const liste = filtrerOgSorter(raekker, filter, soeg);
+    const liste = filtrerOgSorter(raekker, filter, soeg, navneformer === 'fejl' ? undefined : navneformer);
     return kunMistaenkelige ? liste.filter((r) => (mistanke.get(r.noegle) ?? []).length > 0) : liste;
-  }, [raekker, filter, soeg, kunMistaenkelige, mistanke]);
+  }, [raekker, filter, soeg, navneformer, kunMistaenkelige, mistanke]);
   const valgtRaekke = raekker.find((r) => r.noegle === valgt) ?? null;
 
   const naboer = useMemo(() => {
@@ -690,6 +696,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         </label>
         <input aria-label="Søg på navn" placeholder="Søg på navn" value={soeg} onChange={(e) => setSoeg(e.target.value)}
           style={{ width: '100%', margin: '10px 0', fontSize: 14, border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px', background: '#fff' }} />
+        {navneformer === 'fejl' && soeg.trim() ? <div role="status" style={{ fontSize: 13, color: T.inkMuted }}>Stedernes andre navne kunne ikke hentes, så der søges kun på stednavnet.</div> : null}
         {indlaesFejl ? (
           <div role="alert" style={{ fontSize: 13, color: T.danger }}>
             {foraeldet ? <>Listen kunne ikke hentes igen. Det, du ser, kan være forældet, så intet kan ændres her, før den er hentet. {indlaesFejl}{' '}

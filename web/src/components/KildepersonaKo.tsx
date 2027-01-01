@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PERSONA_STATUS } from '../redaktion/adresse';
 import { fetchRedaktionPersoner, type RedPerson } from '../data/redaktionRead';
 import { describeCall } from '../data/redaktionWrite';
 import {
@@ -30,14 +31,17 @@ const AFGOERELSE_TEKST: Record<SourcePersonaAction, [string, string]> = {
 // åbnet og set mindst én ordret kildemention.
 // dryRun (øvetilstand, #552): en afgørelse sendes aldrig; kvitteringen siger, hvad der ville ske, og begrundelse og valg
 // bliver stående. onKvittering viser kvitteringen (slags, udført tekst, »ville«-tekst, teknisk).
-export function KildepersonaKo({ role, dryRun, onKvittering, onBegynd }: {
+export function KildepersonaKo({ role, dryRun, onKvittering, onBegynd, filter = 'proposed', onFilter }: {
   role?: string;
   dryRun: boolean;
   onBegynd?: () => void; // en ny skrivning rydder den forrige kvittering
   onKvittering?: (slags: 'gemt' | 'oevelse', udfoert: string, villeGoere: string, teknisk: string) => void;
+  filter?: string; // status fra adressen; onFilter kaldes først, når der er svaret ja til at forlade det skrevne
+  onFilter?: (status: string) => void;
 }) {
   const [rows, setRows] = useState<SourcePersonaQueueRow[]>([]);
-  const [status, setStatus] = useState('proposed');
+  const [status, setStatus] = useState(filter);
+  useEffect(() => setStatus(filter), [filter]);
   const [mentionRole, setMentionRole] = useState('');
   const [sourceIdInput, setSourceIdInput] = useState('');
   const [hasMore, setHasMore] = useState(false);
@@ -168,8 +172,8 @@ export function KildepersonaKo({ role, dryRun, onKvittering, onBegynd }: {
     <h1 style={{ marginTop: 0 }}>Kildepersonaer</h1>
     <p>Forekomster i en bogkilde. En afgørelse ændrer ikke den offentlige visning og er altid versionskontrolleret.</p>
     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-      <label>Status <select value={status} onChange={(e) => { const { value } = e.target; skift(() => setStatus(value)); }}>
-        {['proposed', 'accepted', 'rejected', 'unresolved', 'new_person_needed', 'duplicate_unresolved'].map((item) => <option key={item}>{item}</option>)}
+      <label>Status <select value={status} onChange={(e) => { const { value } = e.target; skift(() => { setStatus(value); onFilter?.(value); }); }}>
+        {PERSONA_STATUS.map((item) => <option key={item}>{item}</option>)}
       </select></label>
       <label>Rolle <select value={mentionRole} onChange={(e) => { const { value } = e.target; skift(() => setMentionRole(value)); }}>
         <option value="">alle</option><option value="primary">hovedperson</option><option value="spouse">ægtefælle</option>
