@@ -1,5 +1,45 @@
 # Changelog
 
+## 2027-01-01 — Billeder kan lægges op direkte under »Billeder« i Redaktionen (#552)
+
+En redaktør kan trykke »+ Upload billede« på siden Billeder uden først at åbne en person, et gods eller et våben. Billedet gemmes uden tilknytning, ligger i køen »Løse«, og dets filside
+åbnes bagefter. Findes billedet allerede, oprettes det ikke igen; i stedet kan dets filside åbnes. Kun web, ingen databaseændring.
+
+## 2027-01-01 — Advarslen øverst bliver ikke stående, når koblingerne er hentet igen (rest af #860 R39-12)
+
+Kan koblingerne til samme person ikke hentes efter et gem i webredaktionen, står fejlen nu kun i de to felter, der bruger dem, med »Prøv igen«. Ingen databaseændring.
+
+## 2027-01-01 — Redaktionen åbner den samlede personside på telefon (#552)
+
+Trykker en redaktør på telefon på en person i personlisten, i søgningen eller under »Seneste ændringer«, åbnes den samlede side med det samme (review 40, R40-11).
+Den gamle visning kan stadig vælges derfra, og på computer er intet ændret. Kun web, ingen databaseændring.
+
+## 2027-01-01 — Ti læseregler i Redaktionen deles af web og mobil (#860 R39-21)
+
+Ti regler for, hvordan tidslinje, familie, minihistorier, tekster og billedkøer læses, stod ens på web og mobil og bor nu ét sted: `packages/core/src/redaktionLaes.ts`. Intet ser anderledes
+ud. Fejler »Hent linjen igen« endnu en gang, siger webredaktionen det nu (rest af R39-10). Ingen databaseændring.
+
+## 2027-01-01 — Testene fanger et omdøbt felt i databasen (#860 R39-22, #820 R38-38)
+
+Databasens tabeller, felter og funktioner findes nu som typer i `packages/core/src/databaseTyper.ts`, lavet af `schema.sql`, og begge apps bruger dem. Omdøbes et felt, appene bruger, bliver
+typetjekket rødt, før en læser ser fejlen. GitHub kontrollerer, at filen passer til skemaet. Undervejs blev ét forkert felt rettet: `source.ekstern` er ja/nej, ikke tekst; ingen skærm brugte
+det. Siden og appen virker som før, og databasen er ikke ændret.
+
+## 2027-01-01 — Databasen kan sende én slægt ad gangen (#622)
+
+Databasen har fået fem opslag, der kun henter det, en side skal bruge, i stedet for alle slægter. Læserne mærker ingen forskel endnu; hjemmesiden og appen begynder at bruge dem i
+næste trin. Ændringen er i prod (`docs/database-historik.md` §140).
+
+## 2027-01-01 — Siden kan give besked, når den fejler hos en læser, men det er slået fra (#820 R38-34)
+
+Fejler siden eller appen hos en læser, kan den sende en kort melding, som bliver til en mail. Den rummer kun fejlens art, sidetypen og steder i koden, aldrig navne, id'er eller
+fejlens tekst. Intet sendes, før projektejeren slår det til efter POC'en. Ingen databaseændring.
+
+## 2027-01-01 — Leveår i »Seneste ændringer« og lister i fuld bredde på telefon (#552)
+
+På Redaktionens overblik står en persons leveår nu efter navnet under »Seneste ændringer«, så navnebrødre kan kendes fra hinanden. På en telefon bruger listerne
+hele skærmens bredde (review 40, R40-12 og R40-13). Kun web, ingen databaseændring.
+
 ## 2027-01-01 — En præsensliste kan oprette nye børn og ægtefæller (#883)
 
 Mangler databasen et barn eller en ægtefælle, som står i en præsensliste, kan de nu oprettes, når listen føres ind. De er skjult for gæster og medlemmer, til redaktionen gør noget
@@ -11,6 +51,12 @@ der ikke længere kan fortrydes. I prod 1/1 ([§139](database-historik.md)).
 Oplysningerne fra Reventlows præsenslister i årbøgerne fra 1997-99 til 2012-14 ligger nu i databasen med bogen som kilde: 1.508 oplysninger, heraf 86, vi ikke havde. Resten bekræfter
 eller står ved siden af det, vi vidste. Gæster og medlemmer ser de samme personer som før; nulevende ses stadig kun af redaktionen, og bopæl er ikke med. Nye børn og ægtefæller kunne
 ikke oprettes endnu. Se [§138](database-historik.md).
+
+## 2026-12-31 — Redaktøren kan finde den rette person, når to skal kobles (#552, review 40)
+
+Vinduet, hvor redaktøren vælger et barn, en partner eller »samme person«, søger nu som personlisten, så »bent 1701« og »Reventlov« også giver træffere. Hver træffer viser årbogens
+udgave og nummer, og det gør den smalle personliste ved siden af en post også, så samme person i to udgaver kan kendes fra hinanden. Er der flere end 40 træffere, står det
+der. Kun web, ingen databaseændring.
 
 ## 2026-12-31 — Redaktionen åbner på et overblik, med fælles søgning og ny menu (#552, etape 3c)
 
@@ -3637,7 +3683,6 @@ og reconciliation der erhverver den globale lock før receipt-opslag.
 prod-målingen (0 rækker). Task 1 er færdig (50 tests grønne, bygget i sideløbende
 session).
 
-
 ## C0's efterkørsel UDFØRT i prod — ni record-koblinger (2026-08-21)
 
 De ni personer, hvis 1939-narrativ stod med fejlbehæftet tekst fra den første
@@ -3821,7 +3866,6 @@ stadig den gamle tekst. De nye narrativ- og bindingstal er live i databasen,
 men usynlige indtil branchen merges og Vercel bygger igen. Det er forventet,
 ikke en fejlet udrulning.
 
-
 ## Sletnings-rutinen hærdet efter dobbelt review (2026-08-20)
 
 Fixet ovenfor blev reviewet af Codex sol og arkitekturvurderet af fable. Tre
@@ -3859,7 +3903,6 @@ blokeret af kilde-identitet. Rettelsen frigør altså 542 af 550, og
 tombstone-spørgsmålet angår 8 personer — ikke bestanden. Tallet vokser dog med
 hver accepteret identitetsbeslutning og bør måles igen før næste udgave.
 
-
 ## `red_slet_person` rettet — bindinger og medlemskaber ryddes nu (2026-08-20)
 
 Fejlen fra samme dag (se nedenfor) er rettet i kode, men **ikke deployet**.
@@ -3886,7 +3929,6 @@ præeksisterende fejl som før ændringen (i `GeoMap.tsx`, `mediaDedup.ts` og
 `humanReview1939Ui.test.ts` — ingen i de rørte filer). Den nye `db-verify`-blok
 er **ikke kørt**: sessionen havde ingen base-adgang. Deploy mod prod +
 `get_advisors(security)` udestår.
-
 
 ## Person 975 pensioneret + fund: `red_slet_person` er brudt (2026-08-20)
 
@@ -5672,7 +5714,6 @@ slægtled-header, kuld-gruppering). Klik re-ankrer — skriver **aldrig** en kan
   (begge ureachable i nuværende single-source-data). **Udestår:** empirisk UI-verifikation
   (web-browser + mobil-enhed) mod live-data. Se `docs/superpowers/{specs,plans}/2026-07-05-generations-reparation*`.
 
-
 ## Mediehåndtering — Slice 0h: runtime-fix + slet/afkobl + objekt-foto (2026-07-05)
 
 Tre ting i forlængelse af Slice 0g, udløst af brugerens egen prod-test af upload-featuren:
@@ -6411,7 +6452,6 @@ implementering næste session.**
   ikke era-tjekket, dødt for én-forælder-unioner).
 * **Udestår:** kun manuel web-e2e. Bredere redaktionModel-invalidering efter familie-write = §9-follow-up.
 
-
 ## Plan 2C-2a — redigerbar sektion-relationer (hverv/godser) i redaktør-person-editoren (2026-06-29)
 * **Hvad:** Redaktøren kan nu tilføje og slette hverv- og godser-relationer direkte i person-editoren.
   Familie (family_member) og kilder (external_id) forbliver read-only i denne plan; familie-redigering
@@ -6439,7 +6479,6 @@ implementering næste session.**
 * **Udestår:** kun manuel web-e2e (klik gennem editor). Bredere cache-invalidering efter relation-write
   (public person / gods-ejer-tidslinje / 2C-1 ownerCount stale til model-reload) er spec §9-follow-up.
 
-
 ## Plan 2C-1 — entitetslister (read-only) i redaktions-appen (2026-06-28)
 * **Hvad:** Entiteter-tab er nu en type-menu med 6 typer (Personer · Godser · Kilder ·
   Organisationer · Medier · Våben), hver med tæller → read-only liste. Personer åbner 2A-listen →
@@ -6454,7 +6493,6 @@ implementering næste session.**
   rettet; våben inkluderet. `majorat` korrekt udeladt (en `slags` af estate, ingen egen tabel).
 * **Review:** Codex-spec-review (auth-state + våben) + per-task spec+quality. 104/104 jest, tsc rent.
   Relations-redigering = 2C-2; entitets-write + detail-editor = 2C-3.
-
 
 ## Plan 2B — editor-dybde: selv-forsynende editor + køn + familie/sektion (2026-06-28)
 * **Hvad:** Person-editoren åbner nu for ALLE personer inkl. de 70 levende (før: "Personen blev
@@ -6475,7 +6513,6 @@ implementering næste session.**
   fangede pagination + familie/hverv-divergens + narrativ-tab) + per-task spec+quality + idle-race-
   fix. 100/100 jest, tsc rent. Relations-redigering + medier + generisk editor = 2C.
 
-
 ## Plan 2A — person-liste & navigation i redaktions-appen (2026-06-28)
 * **Hvad:** Entiteter-tab'en har nu en rigtig person-liste (søg + alfabet-hop + alfabetisk/fødeår-sort)
   → tap → person-editor. Dashboardets "Personer"-celle navigerer dertil. Løser URL-tastnings-smerten
@@ -6490,7 +6527,6 @@ implementering næste session.**
   visning_foedt (ikke dødsår — Codex 2A M1). Fejl-tilstand i listen (ikke tom-som-clean — cycle 03 NEW1).
 * **Review:** Codex-review af spec (pagination + born-sort indarbejdet før impl); per-task spec+quality.
   94/94 jest, tsc rent. Andre entiteter + generisk editor = 2C; køn/familie-visning = 2B.
-
 
 ## Redaktions-UI kerne-skive — implementeret + DB-deploy (2026-06-27)
 * **Hvad:** Vertikal kerne-skive af redaktør-appen (mobil editor): `redaktion/`-route-segment

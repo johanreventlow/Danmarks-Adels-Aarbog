@@ -107,7 +107,7 @@ export function parKilderPrFamilie(
   facts: readonly { id: VielseId; subjekt_id: VielseId; faktatype: string }[],
   konkl: readonly { target_id: VielseId; valgt_assertion_id: VielseId | null }[],
   assertions: readonly { id: VielseId; target_id: VielseId }[],
-  citationer: readonly { assertion_id: VielseId; source_id: VielseId | null }[],
+  citationer: readonly { assertion_id: VielseId | null; source_id: VielseId | null }[],
 ): Record<string, ParKilder> {
   const kilderFor = (ider: Set<string>) =>
     citationer.filter((c) => c.source_id != null && ider.has(String(c.assertion_id))).map((c) => String(c.source_id));

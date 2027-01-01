@@ -26,7 +26,7 @@ function Valgrad({ navn, bred, valgt, valg, onVaelg }: { navn: string; bred: boo
   );
 }
 
-export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, bred, onProevIgen, onAabn, onSoeg, onSkift, handling, overListen, foerRaekke, besked, rul = 0, udenMaerke }: {
+export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, bred, postVisning = null, onProevIgen, onAabn, onSoeg, onSkift, handling, overListen, foerRaekke, besked, rul = 0, udenMaerke }: {
   slags: Slags;
   tilstand: 'henter' | 'fejl' | 'klar';
   /** Allerede søgt, filtreret og sorteret (data/redaktionLister.ts). */
@@ -35,6 +35,8 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
   adresse: RedAdresse;
   valgtId: string | null;
   bred: boolean;
+  /** Den side, en række åbner. */
+  postVisning?: 'samlet' | null;
   onProevIgen: () => void;
   /** rul: hvor langt der er rullet, så listen kan genfindes samme sted (prop'en rul). */
   onAabn: (id: string, rul: number) => void;
@@ -68,7 +70,7 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
   const sorteringer = slags.liste?.sorteringer ?? [];
   const midt: CSSProperties = { padding: '22px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted };
   const raekke = (r: ListeRaekke) => (
-    <Link key={r.id} href={skrivAdresse({ ...adresse, recordId: r.id, visning: null })} onNavigate={() => onAabn(r.id, boks.current?.scrollTop ?? 0)} aria-current={r.id === valgtId ? 'true' : undefined}
+    <Link key={r.id} href={skrivAdresse({ ...adresse, recordId: r.id, visning: postVisning })} onNavigate={() => onAabn(r.id, boks.current?.scrollTop ?? 0)} aria-current={r.id === valgtId ? 'true' : undefined}
       style={{ display: 'flex', alignItems: 'center', gap: 11, padding: 9, borderRadius: 9, scrollMarginTop: 170, background: r.id === valgtId ? T.surfaceSunken : 'transparent' }}>
       <span aria-hidden style={{ width: 30, height: 30, borderRadius: slags.key === 'person' ? '50%' : 7, background: T.surfaceSunken, border: `1px solid ${T.line}`, display: 'flex', alignItems: 'center',
         justifyContent: 'center', fontFamily: T.serif, fontSize: 13, fontWeight: 600, color: T.bordeaux, flex: 'none' }}>{slags.key === 'person' ? initials(r.navn) : slags.ikon}</span>
@@ -83,8 +85,9 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
         <>
           <span style={{ flex: 1, minWidth: 0 }}>
             <span style={{ ...AFKORT, display: 'block', fontFamily: T.serif, fontSize: 16.5, fontWeight: 600, lineHeight: 1.05 }}>{r.navn}</span>
-            {/* Samme par står ofte i to udgaver; i den smalle liste kan de kun kendes fra hinanden på udgaven. */}
+            {/* Samme person og samme par står ofte i to udgaver; i den smalle liste kan de kun kendes fra hinanden på udgaven. */}
             <span style={{ ...AFKORT, display: 'block', fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 1 }}>{(slags.key === 'family' ? [r.noegle, r.sted] : [r.noegle]).filter(Boolean).join(' · ')}</span>
+            {slags.key === 'person' && r.sted && <span title={r.sted} style={{ ...AFKORT, display: 'block', fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 1 }}>{r.sted}</span>}
           </span>
           {r.maerker.includes('privat') && <span style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: '.06em', textTransform: 'uppercase', color: T.danger, flex: 'none' }}>privat</span>}
         </>
@@ -92,7 +95,7 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
     </Link>
   );
   return (
-    <div ref={boks} data-scroll style={{ ...(bred ? { flex: 1, minWidth: 0 } : { flex: 'none', width: 286, maxWidth: '100%', borderRight: `1px solid ${T.line}` }), background: T.surfaceGround, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+    <div ref={boks} data-scroll style={{ /* Uden en åben post ved siden af (telefon) har listen hele bredden. */ ...(bred || !valgtId ? { flex: 1, minWidth: 0 } : { flex: 'none', width: 286, maxWidth: '100%', borderRight: `1px solid ${T.line}` }), background: T.surfaceGround, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
       <div style={{ padding: '16px 16px 10px', position: 'sticky', top: 0, background: T.surfaceGround, zIndex: 2 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 9, gap: 8 }}>
           <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>

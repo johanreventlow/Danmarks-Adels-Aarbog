@@ -13805,7 +13805,8 @@ BEGIN
     ('entitet_offentlig(text, bigint)'), ('lineage_ancestors(bigint)'), ('lineage_descendants(bigint)'),
     ('lineage_effective_slaegtsnavn(bigint)'), ('media_object_synlig_anon(text)'), ('media_synlig_anon(bigint)'),
     ('narrative_record_contract_version()'), ('person_daa_narrative_publication_allowed(bigint)'),
-    ('person_offentlig(bigint)'), ('public_family_sources(bigint[])'), ('public_haendelse_feed(text, integer, integer)'),
+    ('person_offentlig(bigint)'), ('public_ane_kreds(bigint[])'), ('public_besiddelse_slaegter()'), ('public_navneliste(integer)'), ('public_slaegt_udsnit(bigint, bigint)'), ('public_slaegt_udsnit_grundlag(bigint, bigint)'),
+    ('public_family_sources(bigint[])'), ('public_haendelse_feed(text, integer, integer)'),
     ('public_person_bio_source_versions(bigint[])'), ('public_person_bio_source_versions_v2(bigint[])'),
     ('public_person_facts(bigint[])'), ('public_person_koordinater_for(bigint[])'), ('public_person_kreds(bigint)'),
     ('public_person_source_coordinates()'),
@@ -18374,3 +18375,113 @@ BEGIN
 END
 $verify_tillaeg_nye_personer$;
 -- END-VERIFY tillaeg-nye-personer
+
+-- BEGIN-VERIFY udsnit-622
+-- ===== Udsnit af registret (#622 punkt 1b, trin 1) =====
+-- Læser kun. To af funktionerne er SECURITY DEFINER og prøver hver person én gang; derfor sammenlignes deres rækker her med dem, gæsten selv kan læse i
+-- tabellerne, for hver udgivet slægt og for nogle personer og besiddelser tæt på en skjult person. Indholdet bevises på opdigtede data i tests/sql/test-udsnit-622.sh.
+DO $verify_udsnit_622$
+DECLARE v_r record; v_f regprocedure; v_s record; v_j jsonb; v_g jsonb; v_ider bigint[]; v_n bigint; v_dele integer; v_slaegter integer:=0; v_skjult bigint; v_synlig bigint;
+  v_skjulte bigint[]; v_personer bigint[]; v_godser bigint[]; v_med bigint[];
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES
+      ('public.public_slaegt_udsnit_grundlag(bigint,bigint)',true,'generic','anon,authenticated'), ('public.public_besiddelse_slaegter()',true,'generic','anon,authenticated'),
+      ('public.public_slaegt_udsnit(bigint,bigint)',false,'generic','anon,authenticated'), ('public.public_ane_kreds(bigint[])',false,'generic','anon,authenticated'),
+      ('public.public_navneliste(integer)',false,'generic','anon,authenticated'),
+      ('private.udsnit_poster(bigint[],bigint[],boolean)',false,'generic',NULL), ('private.udsnit_grupper(bigint[],bigint[])',false,'generic',NULL),
+      ('private.udsnit_linjer(boolean)',false,NULL,NULL),
+      ('private.udsnit_egne_slaegter(bigint[],text[],bigint[],boolean,private.person_kilde_koordinat[],boolean)',false,'generic',NULL)) AS t(f,definer,plan,roller) LOOP
+    v_f:=to_regprocedure(v_r.f);
+    IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — % mangler',v_r.f; END IF;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc e ON e.oid=v_f AND e.proname=p.proname AND e.pronamespace=p.pronamespace)<>1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — % findes i flere former',v_r.f; END IF;
+    IF NOT (SELECT p.provolatile='s' AND p.prosecdef=v_r.definer AND p.proconfig IS NOT DISTINCT FROM
+              array_remove(ARRAY['search_path=pg_catalog','plan_cache_mode=force_'||v_r.plan||'_plan'],NULL) FROM pg_proc p WHERE p.oid=v_f) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — % har andre egenskaber (STABLE, DEFINER, faste indstillinger)',v_r.f; END IF;
+    IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM v_r.roller THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — % har forkerte rettigheder',v_r.f; END IF;
+    -- Kun redaktionen får noget uden synlighedsprøven: »uden prøve« må aldrig stå fast i et kald, og v_red sættes kun ét sted.
+    IF v_r.definer AND (SELECT regexp_replace(prosrc,'set_config\([^)]*\)','','g') ~* ',\s*true\s*\)' OR (SELECT count(*) FROM regexp_matches(prosrc,'v_red\s*(boolean\s*)?:?=\s*[^=]','g'))<>1
+          OR prosrc !~ 'v_red boolean:=public\.current_rolle\(\)=''redaktion'';' FROM pg_proc WHERE oid=v_f) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — % springer synlighedsprøven over',v_r.f; END IF;
+    -- De, der læser som kalderen, har ingen egen synlighedsregel.
+    IF v_r.roller IS NOT NULL AND NOT v_r.definer AND (SELECT prosrc ~* 'private\.|_offentlig|current_rolle' FROM pg_proc WHERE oid=v_f) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — % må kun læse det, kalderen selv kan læse',v_r.f; END IF;
+  END LOOP;
+
+  v_skjulte:=ARRAY(SELECT p.id FROM public.person p WHERE NOT public.entitet_offentlig('person',p.id) ORDER BY p.id);
+  v_skjult:=coalesce(v_skjulte[1],-622622622); -- ellers et nummer, der ikke findes
+  v_synlig:=coalesce((SELECT min(p.id) FROM public.person p WHERE p.id<>ALL(v_skjulte)),-622622621);
+  -- Synlige personer og besiddelser med en skjult som nabo: dobbelt post, familie eller medejer. Der ses det først, hvis en funktion går gennem skjulte.
+  v_personer:=ARRAY((SELECT DISTINCT x.id FROM (SELECT r.subjekt_id AS id,r.objekt_id AS nabo FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+        UNION ALL SELECT r.objekt_id,r.subjekt_id FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person') x
+       WHERE x.nabo=ANY(v_skjulte) AND x.id<>ALL(v_skjulte) ORDER BY 1 LIMIT 4)
+    UNION (SELECT DISTINCT m.person_id FROM public.family_member m JOIN public.family_member n ON n.family_id=m.family_id
+       WHERE n.person_id=ANY(v_skjulte) AND m.person_id<>ALL(v_skjulte) ORDER BY 1 LIMIT 4) UNION SELECT v_synlig WHERE v_synlig>0);
+  v_godser:=ARRAY((SELECT DISTINCT r.objekt_id FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='estate' AND r.subjekt_id=ANY(v_skjulte) ORDER BY 1 LIMIT 2)
+    UNION (SELECT r.objekt_id FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='estate' AND lower(r.rolle) IN ('ejer','medejer','panthaver')
+            GROUP BY 1 HAVING count(DISTINCT r.subjekt_id) BETWEEN 2 AND 4 ORDER BY count(DISTINCT r.subjekt_id) DESC,1 LIMIT 2));
+  -- Som gæst, uden en redaktørs id fra sessionen.
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SET LOCAL ROLE anon;
+  FOR v_s IN SELECT s.id,NULL::bigint AS person FROM public.slaegt s WHERE s.status IN ('active','historical') UNION ALL SELECT NULL,x FROM unnest(v_personer) x ORDER BY 1,2 LOOP
+    v_j:=public.public_slaegt_udsnit(v_s.id,v_s.person); v_g:=public.public_slaegt_udsnit_grundlag(v_s.id,v_s.person); v_slaegter:=v_slaegter+(v_s.id IS NOT NULL)::integer;
+    v_ider:=ARRAY(SELECT x::bigint FROM jsonb_array_elements_text(v_g->'ider') x);
+    IF v_j IS NULL OR v_s.id IS NOT NULL AND v_j->'slaegter' IS DISTINCT FROM jsonb_build_array(v_s.id) OR v_s.person IS NOT NULL AND v_s.person<>ALL(v_ider) OR v_j ? 'ider' THEN RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — svarets form'; END IF;
+    -- Hver liste er præcis tabellens rækker om udsnittets personer, som gæsten læser dem, med alle felter.
+    IF v_j->'personer' IS DISTINCT FROM (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,
+           p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende FROM public.person p WHERE p.id=ANY(v_ider)) x)
+       OR v_j->'familiemedlemmer' IS DISTINCT FROM (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.family_id,x.person_id,x.rolle),'[]') FROM (
+           SELECT m.family_id,m.person_id,m.rolle,m.ordinal,m.konfidens FROM public.family_member m WHERE m.person_id=ANY(v_ider)) x) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — udsnittet afviger fra tabellernes rækker om personer eller familier'; END IF;
+    SELECT count(*) INTO v_n FROM public.family_member b JOIN public.family_member f ON f.family_id=b.family_id AND lower(f.rolle)='partner'
+     WHERE b.person_id=ANY(v_ider) AND lower(b.rolle)='barn' AND f.person_id<>ALL(v_ider);
+    IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — udsnittet mangler % forældre',v_n; END IF;
+    SELECT count(*) INTO v_n FROM (
+      (SELECT x->>'alias',x->>'canonical','' FROM jsonb_array_elements(v_j->'samme_som') x
+         EXCEPT ALL SELECT r.subjekt_id::text,r.objekt_id::text,'' FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person')
+      UNION ALL (SELECT r.subjekt_id::text,r.objekt_id::text,'' FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+           AND r.subjekt_id=ANY(v_ider) AND r.objekt_id=ANY(v_ider)
+           AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')
+         EXCEPT ALL SELECT x->>'alias',x->>'canonical','' FROM jsonb_array_elements(v_j->'samme_som') x)
+      UNION ALL (SELECT r.subjekt_id::text,r.objekt_id::text,r.rolle FROM public.relation r WHERE r.rolle IN ('henviser_til','fejlpost_af') AND r.subjekt_type='person'
+           AND r.objekt_type='person' AND r.subjekt_id=ANY(v_ider) AND r.objekt_id=ANY(v_ider)
+         EXCEPT ALL SELECT x->>'subjekt_id',x->>'objekt_id',x->>'rolle' FROM jsonb_array_elements(v_j->'postmarkeringer') x)
+      UNION ALL (SELECT x->>'subjekt_id',x->>'objekt_id',x->>'rolle' FROM jsonb_array_elements(v_j->'postmarkeringer') x
+         EXCEPT ALL SELECT r.subjekt_id::text,r.objekt_id::text,r.rolle FROM public.relation r WHERE r.rolle IN ('henviser_til','fejlpost_af') AND r.subjekt_type='person' AND r.objekt_type='person')) y;
+    IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — udsnittet afviger fra tabellernes rækker (% rækker)',v_n; END IF;
+    SELECT count(*) INTO v_n FROM (SELECT unnest(v_ider) AS id UNION SELECT x::bigint FROM jsonb_array_elements_text(v_j->'kant') x
+        UNION SELECT (x->>'person_id')::bigint FROM jsonb_array_elements(v_j->'koordinater') x UNION SELECT (x->>'person_id')::bigint FROM jsonb_array_elements(v_j->'slaegter_uden_linje') x) y
+     WHERE NOT EXISTS (SELECT 1 FROM public.person p WHERE p.id=y.id);
+    IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — udsnittet nævner % personer, gæsten ikke kan se',v_n; END IF;
+  END LOOP;
+  -- Navnelisten: hver synlig person præcis én gang og ingen andre.
+  v_dele:=(public.public_navneliste(0)->>'dele')::integer;
+  SELECT count(*) INTO v_n FROM (SELECT (x->>'id')::bigint AS id FROM generate_series(1,least(v_dele,999)) d, jsonb_array_elements(public.public_navneliste(d)->'personer') x) a
+    FULL JOIN (SELECT q.id FROM public.person q WHERE q.id BETWEEN 0 AND 999*4000::bigint-1) p ON p.id=a.id WHERE a.id IS NULL OR p.id IS NULL;
+  IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — navnelisten afviger fra gæstens personer (% personer)',v_n; END IF;
+  -- Besiddelserne: hver, gæsten kan se, og kun udgivne slægter.
+  v_j:=public.public_besiddelse_slaegter()->'besiddelser';
+  IF ARRAY(SELECT (x->>'estate_id')::bigint FROM jsonb_array_elements(v_j) x ORDER BY 1) IS DISTINCT FROM ARRAY(SELECT e.id FROM public.estate e ORDER BY 1)
+     OR EXISTS (SELECT 1 FROM jsonb_path_query(v_j,'$[*].slaegter[*]') x WHERE NOT EXISTS (SELECT 1 FROM public.slaegt s WHERE s.id=x::text::bigint AND s.status IN ('active','historical'))) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — besiddelserne afviger fra gæstens besiddelser eller nævner en slægt, der ikke er udgivet'; END IF;
+  -- Et gods uden en ejer, gæsten kan se, hører ikke til en slægt. Ellers er dets slægter dem, dets synlige ejere selv vises under; det prøves for v_godser.
+  SELECT count(*) INTO v_n FROM jsonb_array_elements(v_j) x WHERE x->'slaegter'<>'[]' AND NOT EXISTS (SELECT 1 FROM public.relation r JOIN public.person p ON p.id=r.subjekt_id
+     WHERE r.subjekt_type='person' AND r.objekt_type='estate' AND r.objekt_id=(x->>'estate_id')::bigint AND lower(r.rolle) IN ('ejer','medejer','panthaver'));
+  IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — % besiddelser har en slægt uden en ejer, gæsten kan se',v_n; END IF;
+  FOR v_s IN SELECT e.id FROM public.estate e WHERE e.id=ANY(v_godser) ORDER BY e.id LOOP
+    v_med:=ARRAY(SELECT DISTINCT y::bigint FROM (SELECT DISTINCT p.id FROM public.relation r JOIN public.person p ON p.id=r.subjekt_id WHERE r.subjekt_type='person' AND r.objekt_type='estate'
+         AND r.objekt_id=v_s.id AND lower(r.rolle) IN ('ejer','medejer','panthaver')) o, jsonb_array_elements_text(public.public_slaegt_udsnit_grundlag(NULL,o.id)->'slaegter') y ORDER BY 1);
+    IF (SELECT x->'slaegter' FROM jsonb_array_elements(v_j) x WHERE (x->>'estate_id')::bigint=v_s.id) IS DISTINCT FROM to_jsonb(v_med) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — en besiddelse har andre slægter end sine ejere'; END IF;
+  END LOOP;
+  -- En skjult person giver intet svar, heller ikke sammen med en synlig.
+  IF public.public_slaegt_udsnit(p_person_id=>v_skjult) IS NOT NULL OR public.public_ane_kreds(ARRAY[v_skjult]) IS NOT NULL OR public.public_ane_kreds(ARRAY[v_synlig,v_skjult]) IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: udsnit-622 — en person, gæsten ikke kan se, giver et svar'; END IF;
+  RESET ROLE;
+  RAISE NOTICE 'OK: udsnit-622 — % slægter, % personer og % besiddelser tæt på en skjult, navnelisten og besiddelserne giver gæsten tabellernes egne rækker',
+    v_slaegter,cardinality(v_personer),cardinality(v_godser);
+END
+$verify_udsnit_622$;
+-- END-VERIFY udsnit-622

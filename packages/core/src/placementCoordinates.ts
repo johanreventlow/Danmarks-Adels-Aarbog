@@ -13,7 +13,7 @@ export type PublicCoordinateRow = {
   generation_local: number | null;
   generation_global: number | null;
   kuld_label: string | null;
-  provenance_kind: 'placement' | 'legacy_external_id';
+  provenance_kind: string; // 'placement' eller 'legacy_external_id'
   printed_page?: string | null; // 6e-2: findes først efter DDL
 };
 
@@ -64,7 +64,7 @@ export function coordinateRowToExtId(row: PublicCoordinateRow): RawExtId {
     slaegtled_lokal: row.generation_local,
     slaegtled_gennem: row.generation_global,
     kuld: row.kuld_label,
-    provenance: row.provenance_kind,
+    provenance: row.provenance_kind as RawExtId['provenance'],
     trykt_side: row.printed_page ?? null,
   };
 }

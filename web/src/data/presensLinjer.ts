@@ -4,10 +4,10 @@ import { supabase } from '../supabase';
 import { getAll, effektivtSlaegtsnavn, vaabenFarve } from '@daa/core';
 import { fetchObjectMedia, fetchVaabenAfbildninger, type MediaItem } from './media';
 
-export type PresensLinjeInfo = { titel: string; slaegtsnavn: string | null; vaaben: MediaItem | null };
+export type PresensLinjeInfo = { titel: string | null; slaegtsnavn: string | null; vaaben: MediaItem | null };
 
 type RawLineage = {
-  id: number; kode: string; navn: string; slaegtsnavn: string | null; presens_kode: string | null;
+  id: number; kode: string | null; navn: string | null; slaegtsnavn: string | null; presens_kode: string | null;
   // Slægtsnavnet bor på slægts-roden og arves ned; en gren har typisk selv NULL.
   parent_lineage_id: number | null;
 };

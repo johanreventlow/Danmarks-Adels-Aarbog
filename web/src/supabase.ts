@@ -1,3 +1,4 @@
+import type { Database } from '@daa/core';
 import { createClient } from "@supabase/supabase-js";
 import { hentMedTidlige } from "./data/tidligeKald";
 
@@ -13,4 +14,4 @@ if (!url || !anonKey) {
 }
 
 // Kun den offentlige anon-nøgle. RLS styrer hvad denne rolle må læse.
-export const supabase = createClient(url, anonKey, { global: { fetch: hentMedTidlige } });
+export const supabase = createClient<Database>(url, anonKey, { global: { fetch: hentMedTidlige } });

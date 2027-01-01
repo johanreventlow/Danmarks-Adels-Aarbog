@@ -4,15 +4,15 @@ import { signPaths } from '../lib/media';
 import { supabase } from '../lib/supabase';
 
 export type PresensLinjeInfo = {
-  titel: string;
+  titel: string | null;
   slaegtsnavn: string | null;
   vaabenUrl: string | null;
 };
 
 type RawLineage = {
   id: number;
-  kode: string;
-  navn: string;
+  kode: string | null;
+  navn: string | null;
   slaegtsnavn: string | null;
   presens_kode: string | null;
   // Slægtsnavnet bor på slægts-roden og arves ned; en gren har typisk selv NULL.

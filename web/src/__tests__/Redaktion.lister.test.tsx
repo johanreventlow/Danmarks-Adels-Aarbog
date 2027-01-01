@@ -110,6 +110,49 @@ test('slægtsnavn og fødenavn vises, og bogstavet er slægtsnavnets', async () 
   expect(screen.getAllByText('E').length).toBeGreaterThan(0);
 });
 
+describe('samme person i to udgaver (review 40)', () => {
+  const nr = (sourceId: string, n: number) => [{ sourceId, linje: 'V', nr: n, nrLabel: null }];
+  const vaelger = async () => {
+    fireEvent.click(await screen.findByText('+ Nyt partnerskab'));
+    const felt = screen.getAllByPlaceholderText('Søg…').at(-1)!;
+    return (q: string) => fireEvent.change(felt, { target: { value: q } });
+  };
+  beforeEach(() => {
+    mocks.fetchRedaktionPersoner.mockResolvedValue([pers('-1', 'Anna Eksempel'), pers('-2', 'Bent Reventlow', { aar: '1701–1760' }), pers('-3', 'Bent Reventlow', { aar: '1701–1760' })]);
+    mocks.fetchSources.mockResolvedValue([{ id: 7, titel: 'Eksempelbog', udgave: '1901' }, { id: 8, titel: 'Eksempelbog', udgave: '1951' }]);
+    mocks.loadModel.mockResolvedValue({ bogNrBy: { '-2': nr('7', 12), '-3': nr('8', 14) } });
+  });
+
+  test('den smalle personliste viser udgave og nummer', async () => {
+    await aabn('/redaktion/person/-1', 'Personer · 3');
+    expect(await screen.findByText(/1901 · V · nr\. 12/)).toBeTruthy();
+    expect(screen.getByText(/1951 · V · nr\. 14/)).toBeTruthy();
+  });
+
+  test('vælgeren finder på årstal og stavemåde og viser udgaven', async () => {
+    await aabn('/redaktion/person/-1', 'Personer · 3');
+    const skriv = await vaelger();
+    for (const q of ['bent 1701', 'Reventlov']) {
+      skriv(q);
+      // Én linje i listen og én i vælgeren for hver udgave.
+      await waitFor(() => expect(screen.getAllByText(/1901 · V · nr\. 12/)).toHaveLength(2));
+      expect(screen.getAllByText(/1951 · V · nr\. 14/)).toHaveLength(2);
+    }
+    expect(screen.queryByText('Ingen træffere.')).toBeNull();
+    skriv('bent 1702');
+    expect(screen.getByText('Ingen træffere.')).toBeTruthy();
+  });
+
+  test('vælgeren siger til, når der er flere end 40', async () => {
+    mocks.fetchRedaktionPersoner.mockResolvedValue([pers('-1', 'Anna Eksempel'), ...Array.from({ length: 41 }, (_, i) => pers(`-${i + 10}`, `Bent Prøve ${i}`))]);
+    await aabn('/redaktion/person/-1', 'Personer · 42');
+    const skriv = await vaelger();
+    expect(screen.getByText('Viser 40 af 41. Skriv mere for at finde resten.')).toBeTruthy();
+    skriv('bent prøve 40');
+    expect(screen.queryByText(/^Viser 40 af/)).toBeNull();
+  });
+});
+
 describe('adressen', () => {
   test('filter_staar_i_adressen, og antal_med_filter', async () => {
     await aabn('/redaktion/person', 'Personer · 3');

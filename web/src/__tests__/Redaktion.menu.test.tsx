@@ -165,6 +165,19 @@ describe('telefon', () => {
     act(() => navigate('/redaktion/estate'));
     expect(await screen.findByRole('heading', { name: 'Godser · 1' })).toBeTruthy();
   });
+  // Den samlede side er kun for redaktører; andre roller beholder den gamle (R40-11).
+  test.each([['redaktion', '/samlet'], ['admin', '']])('liste og søgning åbner personen for %s', async (rolle, slut) => {
+    mocks.currentSession.mockResolvedValue(session(rolle));
+    mocks.fetchRedaktionPersoner.mockResolvedValue([{ id: '-1', navn: 'Anna Eksempel', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false }]);
+    window.history.pushState(null, '', '/redaktion/soeg?q=anna');
+    render(<Redaktion />);
+    const person = () => screen.findByRole('link', { name: /Anna Eksempel/ });
+    expect((await person()).getAttribute('href')).toBe(`/redaktion/person/-1${slut}`);
+    act(() => navigate('/redaktion/person'));
+    await screen.findByRole('heading', { name: 'Personer · 1' });
+    fireEvent.click(await person());
+    expect(window.location.pathname).toBe(`/redaktion/person/-1${slut}`);
+  });
 });
 
 test('oevetilstand_intet_kald: »Fortryd« på Overblik siger, hvad der ville ske', async () => {

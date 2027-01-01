@@ -1,7 +1,7 @@
 import type { Change } from './redaktionWrite';
 import type { MediaAnvendelse, MediaBibliotekPost, MedieKoe } from './redaktionRead';
 import { supabase } from '../supabase';
-import { getAll } from '@daa/core';
+import { dbIder, getAll } from '@daa/core';
 import { MEDIA_AFBILDET_OBJEKT_TYPER, type MediaAfbildetObjektType } from './mediaKontrakt';
 
 // Review 37 R37B-3 (#397): også familie- og stedbilleder (media → family/place) kan flettes.
@@ -153,11 +153,11 @@ export async function fetchMediaMergeRelationEvidence(relationIds: readonly stri
   if (!ids.length) return [];
   const [assertions, conclusions, notes] = await Promise.all([
     getAll<RelationEvidenceRow>(() => supabase.from('assertion').select('target_id::text')
-      .eq('target_type', 'relation').in('target_id', ids).order('id')),
+      .eq('target_type', 'relation').in('target_id', dbIder(ids)).order('id')),
     getAll<RelationEvidenceRow>(() => supabase.from('conclusion').select('target_id::text')
-      .eq('target_type', 'relation').in('target_id', ids).order('id')),
+      .eq('target_type', 'relation').in('target_id', dbIder(ids)).order('id')),
     getAll<RelationEvidenceRow>(() => supabase.from('note').select('target_id::text')
-      .eq('target_type', 'relation').in('target_id', ids).order('id')),
+      .eq('target_type', 'relation').in('target_id', dbIder(ids)).order('id')),
   ]);
   return [...new Set([...assertions, ...conclusions, ...notes].map((row) => String(row.target_id)))].sort();
 }

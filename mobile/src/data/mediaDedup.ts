@@ -1,3 +1,4 @@
+import { dbId } from '@daa/core';
 import { supabase } from '../lib/supabase';
 import { signPaths } from '../lib/media';
 import type { ResizedVariant } from '../lib/mediaUpload';
@@ -93,7 +94,7 @@ const defaultThumbPathLookup: ThumbPathLookup = async (mediaId) => {
   if (!supabase) throw new Error('Supabase ikke konfigureret');
   const { data, error } = await supabase.from('media_variant')
     .select('storage_path')
-    .eq('media_id', mediaId)
+    .eq('media_id', dbId(mediaId))
     .eq('tier', 'thumb')
     .maybeSingle();
   if (error) throw new Error(`Kunne ikke hente eksisterende miniature: ${error.message}`);
@@ -225,7 +226,7 @@ export async function executeMediaDedupResume(
     } else if (deps.rpc) await medTidsgraense(deps.rpc(step.fn, step.args));
     else {
       if (!supabase) throw new Error('Supabase ikke konfigureret');
-      const { error } = await medTidsgraense(medNoegle(supabase.rpc(step.fn, step.args), noegle));
+      const { error } = await medTidsgraense(medNoegle(supabase.rpc(step.fn, step.args as never), noegle));
       if (error) throw new Error(error.message);
     }
   }

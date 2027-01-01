@@ -12,11 +12,11 @@ export function usePersonListe() {
   const slettede = useRef(new Set<string>());
   const linjer = useRef(new Map<string, { nr: number; person?: RedPerson }>());
 
-  const hentPersonLinje = useCallback((id: string) => {
+  const hentLinje = useCallback((id: string): Promise<void> => {
     const mit = ++nr.current;
     linjer.current.set(id, { nr: mit, person: linjer.current.get(id)?.person }); // den forrige linje er stadig nyere end en ældre liste
     const nyeste = () => linjer.current.get(id)?.nr === mit;
-    fetchRedaktionPersoner(id).then((svar) => {
+    return fetchRedaktionPersoner(id).then((svar) => {
       if (!nyeste()) return;
       const person = svar.find((p) => p.id === id);
       if (person) {
@@ -29,6 +29,8 @@ export function usePersonListe() {
       if (nyeste()) setForaeldede((ider) => (ider.includes(id) ? ider : [...ider, id]));
     });
   }, []);
+
+  const hentPersonLinje = useCallback((id: string) => { void hentLinje(id); }, [hentLinje]);
 
   const hentAllePersoner = useCallback(async () => {
     const mit = ++nr.current;
@@ -50,5 +52,5 @@ export function usePersonListe() {
     setForaeldede((ider) => ider.filter((x) => x !== id));
   }, []);
 
-  return { persons, setPersons, foraeldede, hentPersonLinje, hentAllePersoner, fjernPerson };
+  return { persons, setPersons, foraeldede, hentLinje, hentPersonLinje, hentAllePersoner, fjernPerson };
 }

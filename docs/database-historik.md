@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§139 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§140 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,33 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 140. Fem opslag, der henter et udsnit af registret (`udsnit-622`) — DDL i prod (2027-01-01)
+
+Siderne henter i dag alle slægter på én gang. Nu kan databasen sende én slægt, to personers aner, navnelisten i dele og godsernes slægter (#622 punkt 1b, trin 1). **Læserne mærker
+ingen forskel endnu:** hjemmesiden og appen bruger først opslagene i trin 2. Ingen rækker, tabeller eller politikker er ændret.
+
+- **Lagt på 2027-01-01** efter projektejerens ja med `tools/udsnit-622-ddl/koer-blok.zsh` fra commit `4266e1a57` (PR #1024, merge-commit `351608919`). Blokkens SHA-256 begynder med
+  `af9028e25582`.
+- **Nyt:** ni funktioner. Fem i `public` er åbne for gæster og indloggede: `public_slaegt_udsnit_grundlag`, `public_slaegt_udsnit`, `public_ane_kreds`, `public_navneliste` og
+  `public_besiddelse_slaegter`. Den første og den sidste er SECURITY DEFINER (`docs/decisions.md`, 2026-12-31). Fire er hjælpere i `private`.
+- **Tid i prod:** blokken tog 1,7 sekunder, hele transaktionen med kontroller 82. Ingen tabel blev låst.
+- **Kontrol:** generalprøve på en frisk kopi af prod efter §139, verify-enhed og gæstekontrol grønne i prod: 4.076 synlige og 569 skjulte personer, og intet svar nævner en skjult.
+  Supabases råd nævner kun de to med DEFINER, som er ventet.
+- **Svartid som gæst i prod** (bedste af tre forsøg, målt i databasen uden nettet):
+
+  | Opslag | Tid |
+  |---|---|
+  | Én slægt | 25-573 ms |
+  | Navnelisten, del 0-3 | 1.411, 1.252, 1.059 og 430 ms |
+  | Godsernes slægter | 187 ms |
+  | To personers aner | 202 ms |
+
+  **Alle opslag er 4-5 gange langsommere end på kopien** (navnelisten der: 307, 278, 226 og 91 ms), også når kopien får prods indstillinger; årsagen er formentlig en langsommere server, men det er ikke målt. Navnelisten er den dyreste: del 0 prøver de samme
+  personers synlighed omkring 7.000 gange. Den skal gøres billigere, før søgningen bygger på den (rettet 2027-01-01; her stod først »10-20 gange« for navnelisten alene).
+- **Importens kontrol** af, at et tillægs nye personer er skjult, læser nu også de nye opslag (`tillaeg_nye_synlige.sql`).
+- **Sikkerhedskopi før:** `daa-kopi-20270101T080249Z` (sha256 `7685792803e3b86f49ffc1ed20f750b6b0f666179dc13de6611a789b9d7ac39b`); intet var gemt siden.
+- **Vejen tilbage:** `koer-blok.zsh fortryd-ddl --jeg-mener-det` ([vejledning](runbooks/2027-01-01-udsnit-622-ddl.md)). Den fjerner de ni funktioner, og ingen data går tabt.
 
 ## 139. Et tillæg kan oprette nye børn og ægtefæller (`tillaeg-nye-personer`) — DDL i prod (2027-01-01)
 

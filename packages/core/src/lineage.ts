@@ -14,7 +14,7 @@ export function lineageContextKey(context: LineageContext): string {
   return `slaegt:${context.slaegtId}:lineage:${context.lineageId}:scheme:${schemePart}`;
 }
 
-const sourceCodeKey = (sourceId: string | number, code: string) => `${String(sourceId)}:${code}`;
+const sourceCodeKey = (sourceId: string | number | null, code: string) => `${String(sourceId)}:${code}`;
 
 // Tekniske linjenøgler (en uafklaret legacy-kildekoordinat, se keyFor nedenfor) vises aldrig i læseren — hverken i
 // persondetaljens linjemærker eller i søge-/kortfladens linjechips (spec §5.7, final review C7).
@@ -112,7 +112,7 @@ export function buildLineage(
     lineages.add(String(mapping.lineage_id));
     canonicalLineagesByEntry.set(entryId, lineages);
   });
-  const keyFor = (sourceId: string | number, code: string): string => {
+  const keyFor = (sourceId: string | number | null, code: string): string => {
     const row = rowsBySourceCode.get(sourceCodeKey(sourceId, code));
     const entry = entryBySourceCode.get(sourceCodeKey(sourceId, code));
     const scheme = entry ? schemeById.get(String(entry.scheme_id)) : undefined;

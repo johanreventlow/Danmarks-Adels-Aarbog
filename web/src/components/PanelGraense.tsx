@@ -2,6 +2,7 @@
 // En fejlgrænse fanger kun fejl i komponenter under sig. Webredaktionens paneler er funktioner, der ellers kaldes i den
 // store komponent selv; giv dem som `tegn`, så de kaldes her under. Kort har deres egen (KortGraense).
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { meldFejl } from '../fejlmelding';
 import { T } from '../theme';
 
 type Props = {
@@ -21,7 +22,7 @@ const boks = { display: 'flex', flexWrap: 'wrap', alignSelf: 'flex-start', maxWi
 export class PanelGraense extends Component<Props, { fejl: boolean }> {
   state = { fejl: false };
   static getDerivedStateFromError() { return { fejl: true }; }
-  componentDidCatch(error: Error, info: ErrorInfo) { console.error(`[panel] ${this.props.navn}`, error, info.componentStack); }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error(`[panel] ${this.props.navn}`, error, info.componentStack); meldFejl('panel', error); }
   componentDidUpdate(foer: Props) { if (this.state.fejl && !Object.is(foer.noegle, this.props.noegle)) this.proevIgen(); }
   proevIgen = () => this.setState({ fejl: false });
   render() {

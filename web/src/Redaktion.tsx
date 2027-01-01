@@ -55,7 +55,7 @@ import { createStorySaveGuard, saveStoryWithSources, storySaveClosesEditor } fro
 import { buildVariants, type BuiltVariants } from './data/mediaUpload';
 import {
   decideMediaDedup, deriveMediaDedupTarget, ensureExistingMediaLinked,
-  executeMediaDedupResume, fetchExistingMediaBySha, fetchMediaLinked,
+  executeMediaDedupResume, fetchExistingMediaBySha, fetchMediaLinked, mediaDetailRoute,
   type MediaDedupHit, type MediaDedupTarget,
 } from './data/mediaDedup';
 import { executeMediaMerge, fetchMediaMergeRelationEvidence, findMediaMergeCandidates, mediaMentionFingerprint, sortMediaForQueue } from './data/mediaMerge';
@@ -70,7 +70,7 @@ import { PersonPurgeUdbakke } from './components/PersonPurgeUdbakke';
 import { withUrl, fetchMediaFakta, type MediaFakta } from './data/media';
 import { supabase } from './supabase';
 import { buildBrowse } from './data/browse';
-import { HENTES_SOM_LISTE, familieRaekker, filtrer, hentRaekker, personRaekker, postRaekker, bogPladser } from './data/redaktionLister';
+import { HENTES_SOM_LISTE, familieRaekker, filtrer, hentRaekker, personRaekker, postRaekker, bogPladser, soegRaekker } from './data/redaktionLister';
 import { kanoniskeLinjerPrPerson } from './data/lineage';
 import { initials } from './data/format';
 import { NarrativRenderer } from './components/NarrativRenderer';
@@ -139,7 +139,7 @@ const narrativUdkastFra = (n: PersonNarrativ | null | undefined): NarrativUdkast
   ({ tekst: n?.tekst ?? '', privat: n?.privat ?? false, side: n?.side ?? '' });
 const TOM_MEDIAFORM = { slags: MEDIA_SLAGS_STANDARD as string, titel: '', kunstner: '', datering: '', rettighederStatus: 'ukendt', maaPubliceres: false };
 type MediaDedupState = {
-  existing: MediaDedupHit; built: BuiltVariants; target: MediaDedupTarget; alreadyLinked: boolean;
+  existing: MediaDedupHit; built: BuiltVariants; target: MediaDedupTarget | null; alreadyLinked: boolean;
 };
 // Det, der står på en række i Embeder & godser i stedet for krydset.
 type Beskyttet = { chip: string; tekst?: string; handling?: React.ReactNode };
@@ -177,7 +177,7 @@ const OEVET_FORTRYDELSE = 'Øvetilstand: ville fortryde ændringen. Intet er gem
  * post, en sammenlægning til den, der er tilbage; en sletning (også af et sted) og en ny kilde har ingen. På en side uden panel (en arbejdskø) bruges ændringens person eller gods.
  */
 function kvitteringsPost(change: Change, result: unknown, sted: KvitteringPost | undefined): KvitteringPost | undefined {
-  if (change.art === 'opretPerson' || change.art === 'opretEstate') {
+  if (change.art === 'opretPerson' || change.art === 'opretEstate' || (change.art === 'uploadMedia' && change.subjektType === 'media')) {
     return result != null ? { entity: change.subjektType, id: String(result) } : undefined;
   }
   if (change.art === 'sletPerson' || change.art === 'sletSted' || change.art === 'opretKilde') return undefined;
@@ -504,7 +504,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // øvetilstand også: et ja givet i øvetilstand må ikke blive en rigtig skrivning.
   const { spoerg: spoergRedaktion, dialog: bekraeftDialog } = useBekraeft(`${entity}:${recordId}:${dryRun}`);
 
-  const { persons, setPersons, foraeldede, hentPersonLinje, hentAllePersoner, fjernPerson } = usePersonListe();
+  const { persons, setPersons, foraeldede, hentLinje, hentPersonLinje, hentAllePersoner, fjernPerson } = usePersonListe();
+  const [henterLinjer, setHenterLinjer] = useState(false);
+  const [proevet, setProevet] = useState<string[] | null>(null); // listen over forældede linjer, da »Hent linjen igen« sidst blev prøvet: står den uændret, lykkedes det ikke
   const [recCache, setRecCache] = useState<Record<string, EntityRecord[]>>({});
   const [evidence, setEvidence] = useState<PersonEvidence | null>(null);
   const [haendelser, setHaendelser] = useState<HaendelsePost[]>([]);
@@ -621,12 +623,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // er der intet at forlade og derfor heller intet at spørge om. Selve valget skifter, når adressen gør.
   // forvalg: godsvælgeren på personsiden åbner godset med personen forvalgt (#749); alle andre åbninger rydder forvalget.
   // liste: posten åbnes fra den viste liste, så adressen beholder listens søgning og filter.
-  const openRecord = useCallback((e: string, id: string, valg: { forvalg?: boolean; liste?: boolean } = {}) => {
+  const openRecord = useCallback((e: string, id: string, valg: { forvalg?: boolean; liste?: boolean; visning?: 'samlet' | null } = {}) => {
     if (!monteretRef.current) return;
     if (!valg.forvalg) setForvalg(null);
     if (erValgt(e, id) && !parseRedaktionPath(window.location.pathname).visning) return;
     if (valg.liste) skift(); // tilbageknappen skal føre til listen, som den ser ud nu
-    navigate(valg.liste ? skrivAdresse({ ...laesAdresse(window.location.pathname, window.location.search), recordId: id, visning: null }) : redaktionPath(e, id));
+    navigate(valg.liste ? skrivAdresse({ ...laesAdresse(window.location.pathname, window.location.search), recordId: id, visning: valg.visning ?? null }) : redaktionPath(e, id));
   }, [erValgt, skift]);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -1210,10 +1212,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, []);
 
   // Fejlen står i felterne, der bruger koblingerne: en tom liste ville ligne »ingen« (#860 R39-12).
-  const hentSammeSom = useCallback((id: string, gen: number, meld?: (e: unknown) => void) => {
+  const hentSammeSom = useCallback((id: string, gen: number) => {
     const aktuel = () => gen === personGenRef.current;
     fetchSammeSomLinks(id).then((v) => { if (aktuel()) { setSammeSom(v); setSammeSomHentning(null); } })
-      .catch((e) => { console.warn('[redaktion] samme-person-koblinger kunne ikke hentes:', e); if (aktuel()) setSammeSomHentning('fejl'); meld?.(e); });
+      .catch((e) => { console.warn('[redaktion] samme-person-koblinger kunne ikke hentes:', e); if (aktuel()) setSammeSomHentning('fejl'); });
   }, []);
   const hentSammeSomIgen = (id: string) => { setSammeSomHentning('igen'); hentSammeSom(id, personGenRef.current); };
 
@@ -1235,7 +1237,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     fetchPersonFamilie(id, modelRef.current).then((v) => { if (aktuel()) setFamilie(v); })
       .catch((e) => { if (aktuel()) setFamilie((cur) => cur ?? { somPartner: [], somBarn: [] }); meld(e); });
     hentRelationer(id, gen, meld);
-    hentSammeSom(id, gen, opts?.nyPerson ? undefined : meld);
+    hentSammeSom(id, gen);
     if (!opts?.skipMedia) {
       const mediaGen = ++mediaGenRef.current;
       fetchRedPersonMedia(id).then((v) => { if (mediaGen === mediaGenRef.current) visMedia(v); })
@@ -1528,6 +1530,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // Uden valgt post fylder listen hele bredden. Billeder har sin egen opdeling, og kun redaktionen har en liste over familier.
   const kunListe = !recordId && entity !== 'media' && (entity !== 'family' || role === 'redaktion');
   const smalSkaerm = useSmalSkaerm();
+  const postVisning = smalSkaerm && entity === 'person' && role === 'redaktion' ? 'samlet' as const : null; // R40-11
   const linjenavne = useMemo(() => {
     const navne = new Map(linjeList.map((l) => [l.linje, l.navn ?? `Linje ${l.linje}`]));
     return Object.fromEntries(Object.entries(linjeByPerson ?? {}).map(([id, l]) => [id, l.map((x) => navne.get(x) ?? x)]));
@@ -1542,10 +1545,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     fetchedRef.current.delete('majorat');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skriveRevision, aendringsRevision]);
-  // Personer og familier vises både i deres liste og i søgningen.
-  const personliste = useMemo(() => (entity === 'person' || entity === 'soeg'
-    ? personRaekker(persons, kunListe ? bogPladser(sources, model?.bogNrBy, linjenavne) : undefined, mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]) : []),
-  [entity, persons, kunListe, sources, model, linjenavne, mangler]);
+  const aarFor = useMemo(() => { const aar = new Map(persons.map((p) => [p.id, p.aar])); return (id: number) => aar.get(String(id)); }, [persons]);
+  // Personer og familier vises både i deres liste og i søgningen; personerne også i vælgeren (barn, partner, samme person).
+  const personliste = useMemo(() => (entity === 'person' || entity === 'soeg' || picker
+    ? personRaekker(persons, bogPladser(sources, model?.bogNrBy, linjenavne), mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]) : []),
+  [entity, picker, persons, sources, model, linjenavne, mangler]);
   const familieliste = useMemo(() => {
     if (!Array.isArray(familieArk) || (entity !== 'family' && entity !== 'soeg')) return [];
     const navne = new Map(persons.map((p) => [p.id, p.navn]));
@@ -2352,7 +2356,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       <PanelGraense navn="Beskeden om forældede linjer" noegle={foraeldede} tegn={() => foraeldede.length > 0 && (
         <div role="alert" style={{ ...foraeldetBjaelke, position: 'static', flex: 'none' }}>
           <span style={{ flex: 1 }}>Ændringen er gemt, men personens linje kunne ikke hentes igen for {foraeldede.map((id) => `»${persons.find((p) => p.id === id)?.navn ?? `person ${id}`}«`).join(', ')}. Navn, årstal, »Levende« og »Privat« kan være forældet.</span>
-          <button type="button" onClick={() => foraeldede.forEach(hentPersonLinje)}>Hent linjen igen</button>
+          {!henterLinjer && proevet === foraeldede && <span>Det lykkedes ikke. Prøv igen om lidt.</span>}
+          <button type="button" disabled={henterLinjer} onClick={() => { setHenterLinjer(true); setProevet(foraeldede); void Promise.all(foraeldede.map(hentLinje)).then(() => setHenterLinjer(false)); }}>{henterLinjer ? 'Henter…' : 'Hent linjen igen'}</button>
         </div>
       )} />
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
@@ -2360,7 +2365,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
             <PanelGraense navn="Siden" noegle={entity}>
             {entity === 'overblik'
-              ? session.role === 'redaktion' && <Overblik revision={skriveRevision + aendringsRevision} fortryd={fortryd} />
+              ? session.role === 'redaktion' && <Overblik revision={skriveRevision + aendringsRevision} aarFor={aarFor} fortryd={fortryd} />
               : entity === 'soeg'
               ? <Soegning kilder={soegeKilder} medSteder={role === 'redaktion'} q={query} onSoeg={saetSoeg} onProevIgen={hentListenIgen} revision={skriveRevision + aendringsRevision} />
               : entity === 'feed'
@@ -2542,10 +2547,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const tilstand = grund !== 'klar' || !foraeldreFilter || mangler instanceof Set ? grund : mangler === 'fejl' ? 'fejl' : 'henter';
     const opretKnap: React.CSSProperties = { marginTop: 8, border: 0, background: 'transparent', padding: 0, fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', display: 'block' };
     return (
-      <PostListe slags={slags} udenMaerke={udenForaeldreFilter ? FORAELDRE_MAERKE : undefined} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe && !smalSkaerm}
+      <PostListe slags={slags} udenMaerke={udenForaeldreFilter ? FORAELDRE_MAERKE : undefined} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe && !smalSkaerm} postVisning={postVisning}
         onProevIgen={() => (entity === 'person' && persons.length ? hentManglerIgen() : hentListenIgen(entity))}
         rul={husket?.tilbage === skrivAdresse(adresse) ? husket.rul : 0}
-        onAabn={(id, rul) => { huskListe({ entity, ids: viste.map((r) => r.id), tilbage: skrivAdresse({ ...adresse, recordId: null }), rul }); openRecord(entity, id, { liste: true }); }} onSoeg={saetSoeg} onSkift={skift}
+        onAabn={(id, rul) => { huskListe({ entity, ids: viste.map((r) => r.id), tilbage: skrivAdresse({ ...adresse, recordId: null }), rul }); openRecord(entity, id, { liste: true, visning: postVisning }); }} onSoeg={saetSoeg} onSkift={skift}
         handling={{ titel: renderPersonVisningToggle(), opret: role !== 'redaktion' ? undefined : entity === 'person' ? (
           // #553: opret en ny person. Navnet tages fra søgefeltet og kan rettes i dialogen.
           <button type="button" onClick={() => setOpretPerson({ navn })} style={opretKnap}>{navn ? `+ Opret person »${navn}«` : '+ Opret person'}</button>
@@ -2628,6 +2633,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           <div style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600, marginBottom: 9 }}>{slagsFor('media')!.flertal}</div>
           <input value={query} onChange={(e) => saetSoeg(e.target.value)} placeholder="Søg…" aria-label="Søg i medier" style={{ width: '100%', fontSize: 14, color: T.ink, background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.14)', borderRadius: 8, padding: '9px 11px', outline: 'none' }} />
         </div>
+        {role === 'redaktion' && <div style={{ padding: '0 16px 12px' }}>{renderBilledUpload({ subjektType: 'media', subjektId: '', uploadTarget: {} })}</div>}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, padding: '0 14px 10px' }}>
           {mediaKoer.map((k) => {
             const aktiv = mediaKoe === k.key;
@@ -3040,6 +3046,115 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     );
   }
 
+  // Filvælger og formular til et nyt billede: i en posts materiale og, uden mål, under Billeder (#552).
+  function renderBilledUpload({ subjektType, subjektId, uploadTarget }: {
+    subjektType: string; subjektId: string; uploadTarget: Record<string, unknown>;
+  }) {
+    const uploadLaast = mediaPick !== null && mediaPick.nr === mediaGemmerNr; // skrives der efter »Gem«, går det tabt
+    const maal = deriveMediaDedupTarget(uploadTarget);
+    return (
+      <>
+        <input ref={mediaInputRef} type="file" accept="image/*" style={{ display: 'none' }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            setMediaDedup(null);
+            setMediaPick({ file, previewUrl: URL.createObjectURL(file), nr: ++mediaPickNr.current });
+            if (!mediaForm.titel) setMediaForm((f) => ({ ...f, titel: file.name.replace(/\.[^.]+$/, '') }));
+          }} />
+
+        {!mediaPick ? (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div onClick={() => mediaInputRef.current?.click()} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, border: '1px solid rgba(136,26,51,.3)', borderRadius: 7, padding: '8px 13px', display: 'inline-block', cursor: 'pointer' }}>
+              {maal ? '+ Vælg billede' : '+ Upload billede'}
+            </div>
+            {maal ? (
+              <div onClick={() => {
+                setVaelgEksisterende(maal);
+                setVaelgEksisterendeQuery('');
+                refreshMediaBibliotek();
+              }} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, border: '1px solid rgba(136,26,51,.3)', borderRadius: 7, padding: '8px 13px', display: 'inline-block', cursor: 'pointer' }}>
+                Vælg eksisterende billede
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'flex-start' }}>
+            <img src={mediaPick.previewUrl} alt="" style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 10, flex: 'none' }} />
+            <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+              <fieldset disabled={uploadLaast} style={{ ...FELTGRUPPE, opacity: uploadLaast ? 0.6 : 1 }}>
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
+                {MEDIA_SLAGS.map(({ code, label }) => (
+                  <span key={code} onClick={uploadLaast ? undefined : () => setMediaForm((f) => ({ ...f, slags: code }))}
+                    style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 600, padding: '4px 8px', borderRadius: 6, cursor: 'pointer', background: mediaForm.slags === code ? T.bordeaux : T.surfaceSunken, color: mediaForm.slags === code ? T.onBordeaux : T.inkMuted }}>
+                    {label}
+                  </span>
+                ))}
+              </div>
+              <input value={mediaForm.titel} onChange={(e) => setMediaForm((f) => ({ ...f, titel: e.target.value }))}
+                placeholder="Titel" style={inp} />
+              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                <input value={mediaForm.kunstner} onChange={(e) => setMediaForm((f) => ({ ...f, kunstner: e.target.value }))} placeholder="Kunstner" style={inp} />
+                <input value={mediaForm.datering} onChange={(e) => setMediaForm((f) => ({ ...f, datering: e.target.value }))} placeholder="Datering" style={inp} />
+              </div>
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
+                {MEDIA_RETTIGHED_STATUS.map((s) => (
+                  <span key={s} onClick={uploadLaast ? undefined : () => setMediaForm((f) => ({ ...f, rettighederStatus: s }))}
+                    style={{ fontFamily: T.mono, fontSize: 10, padding: '4px 7px', borderRadius: 6, cursor: 'pointer', background: mediaForm.rettighederStatus === s ? T.bordeaux : T.surfaceSunken, color: mediaForm.rettighederStatus === s ? T.onBordeaux : T.inkMuted }}>
+                    {s}
+                  </span>
+                ))}
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: T.inkMuted, marginTop: 8 }}>
+                <input type="checkbox" checked={mediaForm.maaPubliceres} onChange={(e) => setMediaForm((f) => ({ ...f, maaPubliceres: e.target.checked }))} />
+                Må publiceres (rettigheder afklaret)
+              </label>
+              </fieldset>
+              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <div onClick={mediaBusy ? undefined : async () => {
+                  if (!mediaForm.titel.trim()) return;
+                  const pick = mediaPick; // denne fil og dette emne; et sent svar må ikke røre det, der er åbent til den tid
+                  setMediaBusy(true); setMediaGemmerNr(pick.nr);
+                  try {
+                    const built = await buildVariants(pick.file);
+                    const { thumb, medium, large, sha256 } = built;
+                    const existing = await fetchExistingMediaBySha(sha256);
+                    if (existing) {
+                      const alreadyLinked = maal !== null && await fetchMediaLinked(existing.id, maal);
+                      if (mediaPickRef.current === pick && erValgt(entity, recordId)) setMediaDedup({ existing, built, target: maal, alreadyLinked });
+                      return;
+                    }
+                    const res = await run({ art: 'uploadMedia', subjektType, subjektId, payload: {
+                      ...uploadTarget, slags: mediaForm.slags, titel: mediaForm.titel.trim(),
+                      kunstner: mediaForm.kunstner.trim() || null, datering: mediaForm.datering.trim() || null,
+                      rettighederStatus: mediaForm.rettighederStatus, maaPubliceres: mediaForm.maaPubliceres,
+                      file: large.file, mimeType: large.mimeType,
+                      byteSize: large.byteSize, bredde: large.bredde, hoejde: large.hoejde,
+                      originalFilnavn: pick.file.name, storagePath: large.storagePath, sha256,
+                      varianter: [thumb, medium],
+                    } }, 'Materiale', { samlet: true });
+                    // Den valgte fil og indtastningen bliver stående i øvetilstand og ved en fejl.
+                    if (res && !res.dryRun && mediaPickRef.current === pick) {
+                        setMediaPick(null); setMediaForm(TOM_MEDIAFORM);
+                        const gaaet = meldGemt(uploadNoegle(pick.nr)); // en ventende navigation er redaktørens eget valg
+                        if (!gaaet && !maal && res.result != null) openRecord('media', String(res.result)); // filsiden, hvor det kan knyttes til noget
+                      }
+                  } catch (e) {
+                    visFejl(skriveFejlTitel(e, 'Materiale fejlede'), oversaetFejl(String((e as Error)?.message ?? e)));
+                  } finally {
+                    setMediaBusy(false); setMediaGemmerNr(null);
+                  }
+                }} style={btnGreen}>{mediaBusy ? 'Behandler…' : 'Gem'}</div>
+                {annullerKnap(uploadLaast, () => { setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM); })}
+              </div>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
   // Materiale-galleri + upload/fjern/slet — delt mellem person-editoren (afbildetPersonId) og
   // objekt-foto på generiske entiteter (estate/coat_of_arms via objektType/objektId, Slice 0h).
   // subjektType/subjektId styrer KUN red_suggest-fallbacken (buildRpcCall's uploadMedia/fjernMedia/
@@ -3048,7 +3163,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     subjektType: string; subjektId: string; uploadTarget: Record<string, unknown>;
   }) {
     const mayUpload = role === 'redaktion';
-    const uploadLaast = mediaPick !== null && mediaPick.nr === mediaGemmerNr; // skrives der efter »Gem«, går det tabt
     // Lightbox (Slice A): kun url-bærende rækker er navigerbare (nogle kan mangle url, fx
     // 'kladde' eller mislykket signering) — filtrér FØR indeksering, ellers kan pil-navigation
     // lande på en url-løs post og lukke lightboxen uventet.
@@ -3104,103 +3218,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           )}
 
           {mayUpload ? (
-            <>
-              <input ref={mediaInputRef} type="file" accept="image/*" style={{ display: 'none' }}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (!file) return;
-                  setMediaDedup(null);
-                  setMediaPick({ file, previewUrl: URL.createObjectURL(file), nr: ++mediaPickNr.current });
-                  if (!mediaForm.titel) setMediaForm((f) => ({ ...f, titel: file.name.replace(/\.[^.]+$/, '') }));
-                }} />
-
-              {!mediaPick ? (
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <div onClick={() => mediaInputRef.current?.click()} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, border: '1px solid rgba(136,26,51,.3)', borderRadius: 7, padding: '8px 13px', display: 'inline-block', cursor: 'pointer' }}>
-                    + Vælg billede
-                  </div>
-                  {deriveMediaDedupTarget(uploadTarget) ? (
-                    <div onClick={() => {
-                      setVaelgEksisterende(deriveMediaDedupTarget(uploadTarget));
-                      setVaelgEksisterendeQuery('');
-                      refreshMediaBibliotek();
-                    }} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, border: '1px solid rgba(136,26,51,.3)', borderRadius: 7, padding: '8px 13px', display: 'inline-block', cursor: 'pointer' }}>
-                      Vælg eksisterende billede
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
-                  <img src={mediaPick.previewUrl} alt="" style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 10, flex: 'none' }} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <fieldset disabled={uploadLaast} style={{ ...FELTGRUPPE, opacity: uploadLaast ? 0.6 : 1 }}>
-                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
-                      {MEDIA_SLAGS.map(({ code, label }) => (
-                        <span key={code} onClick={uploadLaast ? undefined : () => setMediaForm((f) => ({ ...f, slags: code }))}
-                          style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 600, padding: '4px 8px', borderRadius: 6, cursor: 'pointer', background: mediaForm.slags === code ? T.bordeaux : T.surfaceSunken, color: mediaForm.slags === code ? T.onBordeaux : T.inkMuted }}>
-                          {label}
-                        </span>
-                      ))}
-                    </div>
-                    <input value={mediaForm.titel} onChange={(e) => setMediaForm((f) => ({ ...f, titel: e.target.value }))}
-                      placeholder="Titel" style={inp} />
-                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                      <input value={mediaForm.kunstner} onChange={(e) => setMediaForm((f) => ({ ...f, kunstner: e.target.value }))} placeholder="Kunstner" style={inp} />
-                      <input value={mediaForm.datering} onChange={(e) => setMediaForm((f) => ({ ...f, datering: e.target.value }))} placeholder="Datering" style={inp} />
-                    </div>
-                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
-                      {MEDIA_RETTIGHED_STATUS.map((s) => (
-                        <span key={s} onClick={uploadLaast ? undefined : () => setMediaForm((f) => ({ ...f, rettighederStatus: s }))}
-                          style={{ fontFamily: T.mono, fontSize: 10, padding: '4px 7px', borderRadius: 6, cursor: 'pointer', background: mediaForm.rettighederStatus === s ? T.bordeaux : T.surfaceSunken, color: mediaForm.rettighederStatus === s ? T.onBordeaux : T.inkMuted }}>
-                          {s}
-                        </span>
-                      ))}
-                    </div>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: T.inkMuted, marginTop: 8 }}>
-                      <input type="checkbox" checked={mediaForm.maaPubliceres} onChange={(e) => setMediaForm((f) => ({ ...f, maaPubliceres: e.target.checked }))} />
-                      Må publiceres (rettigheder afklaret)
-                    </label>
-                    </fieldset>
-                    <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                      <div onClick={mediaBusy ? undefined : async () => {
-                        if (!mediaForm.titel.trim()) return;
-                        const pick = mediaPick; // denne fil og dette emne; et sent svar må ikke røre det, der er åbent til den tid
-                        setMediaBusy(true); setMediaGemmerNr(pick.nr);
-                        try {
-                          const built = await buildVariants(pick.file);
-                          const { thumb, medium, large, sha256 } = built;
-                          const existing = await fetchExistingMediaBySha(sha256);
-                          if (existing) {
-                            const target = deriveMediaDedupTarget(uploadTarget);
-                            if (!target) throw new Error('Uploadmålet kan ikke tilknyttes.');
-                            const alreadyLinked = await fetchMediaLinked(existing.id, target);
-                            if (mediaPickRef.current === pick && erValgt(entity, recordId)) setMediaDedup({ existing, built, target, alreadyLinked });
-                            return;
-                          }
-                          const res = await run({ art: 'uploadMedia', subjektType, subjektId, payload: {
-                            ...uploadTarget, slags: mediaForm.slags, titel: mediaForm.titel.trim(),
-                            kunstner: mediaForm.kunstner.trim() || null, datering: mediaForm.datering.trim() || null,
-                            rettighederStatus: mediaForm.rettighederStatus, maaPubliceres: mediaForm.maaPubliceres,
-                            file: large.file, mimeType: large.mimeType,
-                            byteSize: large.byteSize, bredde: large.bredde, hoejde: large.hoejde,
-                            originalFilnavn: pick.file.name, storagePath: large.storagePath, sha256,
-                            varianter: [thumb, medium],
-                          } }, 'Materiale', { samlet: true });
-                          // Den valgte fil og indtastningen bliver stående i øvetilstand og ved en fejl.
-                          if (res && !res.dryRun && mediaPickRef.current === pick) { setMediaPick(null); setMediaForm(TOM_MEDIAFORM); meldGemt(uploadNoegle(pick.nr)); }
-                        } catch (e) {
-                          visFejl(skriveFejlTitel(e, 'Materiale fejlede'), oversaetFejl(String((e as Error)?.message ?? e)));
-                        } finally {
-                          setMediaBusy(false); setMediaGemmerNr(null);
-                        }
-                      }} style={btnGreen}>{mediaBusy ? 'Behandler…' : 'Gem'}</div>
-                      {annullerKnap(uploadLaast, () => { setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM); })}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </>
+            renderBilledUpload({ subjektType, subjektId, uploadTarget })
           ) : (
             // Upload kan ikke degradere til red_suggest (forslags-laget ejer ingen fil-bytes at
             // pege på) — modsat tekst-redigering vises knappen derfor slet ikke for ikke-redaktion.
@@ -3944,9 +3962,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (!picker) return null;
     const isPerson = picker.kind === 'barn' || picker.kind === 'partner' || picker.kind === 'unionPartner' || picker.kind === 'sammeSom';
     const q = pickQuery.trim().toLowerCase();
-    const items: { id: string; label: string; sub: string }[] = isPerson
-      ? persons.filter((p) => (entity !== 'person' || p.id !== recordId) && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
-      : (recCache.estate ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
+    // Personer søges som i personlisten og vises med udgave og nummer: samme person kan stå i flere udgaver (R40-01).
+    const fundne: { id: string; label: string; sub: string; sted?: string }[] = isPerson
+      ? soegRaekker(personliste, pickQuery, 'person').filter((r) => entity !== 'person' || r.id !== recordId)
+        .map((r) => ({ id: r.id, label: r.navn, sub: r.noegle, sted: r.sted }))
+      : (recCache.estate ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
+    const items = fundne.slice(0, 40);
     const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : 'Vælg gods — kilden udfyldes på godsets side';
     const onPick = (id: string) => {
       const sid = recordId!;
@@ -4005,9 +4026,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600, lineHeight: 1.05, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.label}</div>
                   <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{it.sub}</div>
+                  {it.sted && <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{it.sted}</div>}
                 </div>
               </div>
             ))}
+            {fundne.length > items.length && <div style={{ padding: '10px', fontSize: 13, color: T.inkMuted }}>Viser {items.length} af {fundne.length}. Skriv mere for at finde resten.</div>}
             {!items.length && <div style={{ padding: '18px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>Ingen træffere.</div>}
           </div>
         </div>
@@ -4094,7 +4117,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (!mediaDedup) return null;
     const { existing, built, target, alreadyLinked } = mediaDedup;
     const decision = decideMediaDedup(existing, alreadyLinked);
-    const subjektLabel = target.maalType === 'person'
+    const subjektLabel = !target ? '' : target.maalType === 'person'
       ? persons.find((p) => p.id === target.maalId)?.navn
       : target.maalType === 'lineage'
         ? linjer.find((l) => l.id === target.maalId)?.label
@@ -4109,6 +4132,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     };
     // Kaldes, når billedet er tilknyttet: en hentefejl siges for sig og må ikke ligne en mislykket tilknytning.
     const refreshAktueltMateriale = async () => {
+      if (!target) { refreshMediaBibliotek(); return; }
       try {
         const v = target.maalType === 'person' ? await fetchRedPersonMedia(target.maalId) : await fetchRedObjectMedia(target.maalType, target.maalId);
         if (erValgt(entity, recordId)) setMedia(v);
@@ -4129,6 +4153,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     };
 
     const tilknyt = async () => {
+      if (!target) return;
       const post = begyndSkrivning();
       const noegle = nyHandling();
       if (dryRun) {
@@ -4189,7 +4214,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             </div>
           </div>
 
-          {decision.kind === 'klar-link' ? (
+          {decision.kind === 'klar-link' && !target ? (
+            <Link href={mediaDetailRoute(existing.id)} onNavigate={() => forladSikkert(() => { afslut(); navigate(mediaDetailRoute(existing.id)); })}
+              style={{ ...btnGreen, display: 'inline-block' }}>Åbn filsiden</Link>
+          ) : decision.kind === 'klar-link' ? (
             <>
               {decision.alreadyLinked && <div style={{ fontSize: 13.5, color: T.inkMuted, lineHeight: 1.5, marginBottom: 9 }}>Tilknytningen blev fundet ved pre-flight og kontrolleres igen ved handlingen.</div>}
               <div onClick={mediaBusy ? undefined : tilknyt} style={btnGreen}>{mediaBusy ? 'Behandler…' : decision.alreadyLinked
