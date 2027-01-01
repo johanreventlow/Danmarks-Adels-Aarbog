@@ -164,3 +164,5 @@ export * from './skygge';
 export * from './fortrydelse';
 export * from './historikTekst';
 export * from './slaegtSamlet';
+// Besked om fejl hos en læser (#820 R38-34): hvad der må sendes, og serverens kontrol af det.
+export * from './fejlmelding';
