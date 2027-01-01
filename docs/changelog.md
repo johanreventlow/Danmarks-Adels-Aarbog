@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-31 — »2. juledag 1712« læses ikke længere som 2. juli (#1014)
+
+Et ord, der blot begynder som en måned, fx »juledag«, »marskal« eller »Mariager«, blev læst som måneden, når en dato blev skrevet i Redaktionen eller læst af importen. Nu skal
+hele ordet være et kendt månedsnavn eller en kendt forkortelse; ellers bruges kun året. Datoer, der allerede er gemt, er ikke ændret. Appen får det ved næste telefonbyg. Ingen
+databaseændring.
+
+## 2026-12-31 — Fejlbeskeder i Redaktionen er ens på web og telefon (#860)
+
+Databasens afvisninger oversættes nu ét sted. Telefonen viser dansk tekst ved 23 beskeder, der før stod som rå koder, og hjemmesiden gør det, når to ændringer rammer
+hinanden, eller databasen er for længe om at svare. Appen får det ved næste telefonbyg. Ingen databaseændring.
+
+## 2026-12-31 — Kort og billeder siger til, når de ikke kan hentes (#860)
+
+Kan et kort på en person- eller godsside i appen ikke hentes, står det der nu, med »Prøv igen«. På hjemmesiden siger teksten til, når dens billeder mangler. I Redaktionen
+på telefonen følger listen med forslag til samme person nu samme regler som på hjemmesiden, og en afvist kobling forklares med ord. Appen får det ved næste
+telefonbyg. Tekst, der skrives i Redaktionens søgefelt, lige når siden åbnes, forsvinder ikke længere. Ingen databaseændring.
+
 ## 2026-12-31 — Redaktionens lister kan søges, filtreres og bladres (#552, etape 3a)
 
 Personer, familier, godser, majorater, organisationer, våben, kilder og slægten har nu samme slags liste i fuld bredde, med antal, søgning og mærker som »Privat« og

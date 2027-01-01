@@ -51,7 +51,8 @@ kraev_maal <- function(con) {
   if (length(afviger)) stop("KAEDE_MAAL_AFVIGER: runneren rammer en anden database end psql (", paste(afviger, collapse = ", "), " afviger); se ~/.Renviron", call. = FALSE)
 }
 connection_factory <- function() {
-  con <- DBI::dbConnect(RPostgres::Postgres(), dbname = Sys.getenv("PGDATABASE"), host = Sys.getenv("PGHOST"), port = Sys.getenv("PGPORT"), user = Sys.getenv("PGUSER"), password = Sys.getenv("PGPASSWORD"))
+  con <- DBI::dbConnect(RPostgres::Postgres(), dbname = Sys.getenv("PGDATABASE"), host = Sys.getenv("PGHOST"), port = Sys.getenv("PGPORT"), user = Sys.getenv("PGUSER"), password = Sys.getenv("PGPASSWORD"),
+    keepalives_idle = "30", keepalives_interval = "10", keepalives_count = "3")   # som psql i run_import_chain.py (#860 R39-31)
   if (!is.null(lokal_vagt)) tryCatch(DBI::dbExecute(con, lokal_vagt, immediate = TRUE), error = function(e) { DBI::dbDisconnect(con); stop(e) })
   if (!is.null(forventet_maal)) tryCatch(kraev_maal(con), error = function(e) { DBI::dbDisconnect(con); stop(e) })
   if (!is.null(tidsgraense)) DBI::dbExecute(con, sprintf("SET statement_timeout = '%smin'", tidsgraense), immediate = TRUE)

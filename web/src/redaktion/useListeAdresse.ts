@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { navigate, useLocation } from '../router';
 import { laesAdresse, skrivAdresse, type RedAdresse } from './adresse';
 
@@ -16,7 +16,8 @@ export function useListeAdresse() {
   const qNu = useRef(q);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const saetQ = (ny: string) => { clearTimeout(timer.current); qNu.current = ny; setQ(ny); };
-  useEffect(() => { saetQ(iAdressen.q); }, [path, iAdressen.q]);
+  // Før siden vises: en senere nulstilling kunne slette det, der allerede var skrevet i feltet.
+  useLayoutEffect(() => { saetQ(iAdressen.q); }, [path, iAdressen.q]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const skift = useCallback((ret: Partial<RedAdresse> = {}) => {

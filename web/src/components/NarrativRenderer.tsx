@@ -11,6 +11,7 @@ import { Lightbox, type LightboxItem } from './Lightbox';
 import { Link } from '../Link';
 import { personPath } from '../data/nav';
 import { SignedImg } from './SignedImg';
+import { KortFejl } from './KortFejl';
 
 function renderInline(
   segs: Segment[],
@@ -58,14 +59,17 @@ export function NarrativRenderer(props: {
   );
   const idsKey = mediaIds.join(',');
   const [resolved, setResolved] = useState<Map<string, EmbeddedMedia>>(new Map());
+  const [hentFejl, setHentFejl] = useState(false);
+  const [forsoeg, setForsoeg] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    setHentFejl(false);
     if (!mediaIds.length) { setResolved(new Map()); return; }
-    fetchMediaByIds(mediaIds).then((m) => { if (!cancelled) setResolved(m); });
+    fetchMediaByIds(mediaIds).then((m) => { if (!cancelled) setResolved(m); }, () => { if (!cancelled) setHentFejl(true); });
     return () => { cancelled = true; };
     // idsKey dækker mediaIds-indholdet; blocks selv er stabile pr. tekst.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idsKey]);
+  }, [idsKey, forsoeg]);
 
   const [lightbox, setLightbox] = useState<number | null>(null);
   // Lightbox-rækkefølgen følger blokkenes rækkefølge i teksten, men SPRINGER uopløselige id'er over
@@ -85,6 +89,7 @@ export function NarrativRenderer(props: {
 
   return (
     <>
+      {hentFejl && <KortFejl tekst="Billederne i teksten kunne ikke hentes." onProevIgen={() => setForsoeg((n) => n + 1)} />}
       {blocks.map((b, i) => {
         if (b.kind === 'heading') {
           return <div key={i} style={{ fontWeight: 600, fontSize: '1.15em', margin: '0.7em 0 0.3em' }}>{b.text}</div>;

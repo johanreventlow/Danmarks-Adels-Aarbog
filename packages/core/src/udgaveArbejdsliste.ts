@@ -2,10 +2,13 @@
 // arbejdsliste grupperet pr. ny-udgave-person, med tier/status/fremdrift. Afledt tilstand
 // (§2): en person er "afklaret" når et af dens par er linket; "ny" når alle dens kandidater
 // over tærsklen er afvist.
+// Delt af web og mobil, så tallene ikke kan være forskellige (R39-19).
+import { parseYear } from './fields';
 import {
-  assignTiers, buildScored, defaultCfg, finalScore, jaroWinkler, matchKey, overlapEvidence, parseYear,
+  assignTiers, buildScored, defaultCfg, finalScore, jaroWinkler, overlapEvidence,
   type Id, type MatchCfg, type MatchFrame, type RedMatchPerson, type ScoredPair,
-} from '@daa/core';
+} from './matchUdgaver';
+import { matchKey } from './navnevarianter';
 
 /** Normaliseret retningsløs par-nøgle (samme_som er retningsbestemt, ikke_samme_som normaliseret —
  *  til opslag bruger vi den normaliserede form begge steder). */

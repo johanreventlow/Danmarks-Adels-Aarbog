@@ -23,6 +23,8 @@ suppressMessages({library(DBI); library(jsonlite)})
 script_dir <- dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))
 source(file.path(script_dir, "presens_args.R"))
 args   <- parse_load_presens_args(commandArgs(trailingOnly = TRUE))
+# Lukket som de andre gamle loadere (#860 R39-50). Koden bevares som historik.
+stop("load_presens.R er lukket: en ny præsensliste går gennem evidenskæden (docs/runbooks/praesensliste-import.md).", call. = FALSE)
 path   <- args$path
 udgave <- args$udgave
 DRY_RUN <- args$dry_run
