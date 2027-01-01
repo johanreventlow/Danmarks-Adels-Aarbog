@@ -310,3 +310,71 @@ BEGIN
   RAISE NOTICE 'OK: #564 red_edit_oplysning bruger medsendte grænser ved ændret tekst, udfylder manglende og beholder ellers de gamle; red_opret_person gemmer fødslens og dødens grænser';
 END $datograenser_564$;
 ROLLBACK;
+
+-- ---------- #883: grænser uden datotekst er læst ud af ordene og følger kun med, når ordene er uændrede ----------
+BEGIN;
+DO $laeste_graenser$
+DECLARE v_actor uuid:='11000000-0000-0000-0000-000000008830'; v_fact bigint; a_beg bigint; a_oevre bigint; a_nedre bigint; a_ny bigint;
+  g record; t record;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (v_actor,'lg883@example.invalid');
+  INSERT INTO profiles(id,rolle,navn,email) VALUES (v_actor,'redaktion','lg883','lg883@example.invalid');
+  INSERT INTO person(id,levende,privat) VALUES (-41006,false,false);
+  INSERT INTO fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',-41006,'begravelse') RETURNING id INTO v_fact;
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,date_min,date_max,date_qualifier,date_certainty,uforanderlig)
+    VALUES ('fact',v_fact,'begr. s.m. i Prøvelund','1601-05-03','1601-05-09','between','uncertain',true) RETURNING id INTO a_beg;
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,date_max,date_qualifier,uforanderlig)
+    VALUES ('fact',v_fact,'begr. før 1602','1601-12-31','before',true) RETURNING id INTO a_oevre;
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,date_min,date_qualifier,uforanderlig)
+    VALUES ('fact',v_fact,'begr. efter 1600','1601-01-01','after',true) RETURNING id INTO a_nedre;
+  INSERT INTO conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('fact',v_fact,a_beg,'afklaret');
+  PERFORM set_config('request.jwt.claim.sub',v_actor::text,true);
+  SET LOCAL ROLE authenticated;
+
+  -- (a) nye ord uden dato: hverken grænser, kvalifikator eller sikkerhed; også når kun den ene grænse fandtes, og når en
+  --     kvalifikator sendes alene
+  FOR t IN SELECT * FROM (VALUES ('begge grænser',a_beg,NULL::text),('kun øvre grænse',a_oevre,NULL),('kun nedre grænse',a_nedre,NULL),
+                                 ('kvalifikator alene',a_beg,'about')) q(navn,paastand,kval) LOOP
+    PERFORM set_config('app.change_set_id','',true);
+    a_ny:=(red_edit_oplysning(t.paastand,'begr. i Pilelund',NULL,NULL,p_date_qualifier=>t.kval)->>'ny_assertion_id')::bigint;
+    SELECT date_min,date_max,date_qualifier,date_certainty,date_raw,vaerdi_tekst INTO g FROM assertion WHERE id=a_ny;
+    IF g.date_min IS NOT NULL OR g.date_max IS NOT NULL OR g.date_qualifier IS NOT NULL OR g.date_certainty IS NOT NULL
+       OR g.date_raw IS NOT NULL OR g.vaerdi_tekst IS DISTINCT FROM 'begr. i Pilelund' THEN
+      RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: #883 (a) % gav (%,%,%,%,%,%)',
+        t.navn,g.date_min,g.date_max,g.date_qualifier,g.date_certainty,g.date_raw,g.vaerdi_tekst;
+    END IF;
+  END LOOP;
+
+  -- (b) uændrede ord (kun kilden rettes): grænser, kvalifikator og sikkerhed beholdes
+  PERFORM set_config('app.change_set_id','',true);
+  a_ny:=(red_edit_oplysning(a_beg,'begr. s.m. i Prøvelund',NULL,'Opdigtet kirkebog')->>'ny_assertion_id')::bigint;
+  IF (SELECT (date_min,date_max,date_qualifier,date_certainty,date_raw) FROM assertion WHERE id=a_ny)
+       IS DISTINCT FROM ('1601-05-03'::date,'1601-05-09'::date,'between'::text,'uncertain'::text,NULL::text) THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: #883 (b) uændrede ord mistede grænserne';
+  END IF;
+
+  -- (c) nye ord med en dato: kaldets grænser gemmes
+  PERFORM set_config('app.change_set_id','',true);
+  a_ny:=(red_edit_oplysning(a_beg,'begr. 4. maj 1601','4. maj 1601',NULL,
+          p_date_min=>'1601-05-04',p_date_max=>'1601-05-04',p_date_qualifier=>'exact')->>'ny_assertion_id')::bigint;
+  IF (SELECT (date_min,date_max,date_qualifier,date_raw) FROM assertion WHERE id=a_ny)
+       IS DISTINCT FROM ('1601-05-04'::date,'1601-05-04'::date,'exact'::text,'4. maj 1601'::text) THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: #883 (c) kaldets dato blev ikke gemt';
+  END IF;
+
+  -- (d) uændret adfærd: grænser uden datotekst i kaldet ændrer ikke de gamle (web og mobil sender altid teksten med)
+  PERFORM set_config('app.change_set_id','',true);
+  a_ny:=(red_edit_oplysning(a_beg,'andre ord',NULL,NULL,p_date_min=>'1700-01-01',p_date_max=>'1700-12-31')->>'ny_assertion_id')::bigint;
+  IF (SELECT (date_min,date_max,date_qualifier) FROM assertion WHERE id=a_ny)
+       IS DISTINCT FROM ('1601-05-03'::date,'1601-05-09'::date,'between'::text) THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: #883 (d) grænser uden datotekst ændrede adfærd';
+  END IF;
+
+  -- de gamle påstande er urørte
+  IF (SELECT count(*) FROM assertion WHERE id IN (a_beg,a_oevre,a_nedre) AND (date_min IS NOT NULL OR date_max IS NOT NULL))<>3 THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: #883 gamle påstande ændret';
+  END IF;
+  RESET ROLE;
+  RAISE NOTICE 'OK: #883 læste grænser følger kun uændrede ord';
+END $laeste_graenser$;
+ROLLBACK;

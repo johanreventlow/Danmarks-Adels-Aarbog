@@ -283,6 +283,7 @@ def test_databasen_er_en_anden_end_udtraekkets(mapper, capsys):
 @pytest.mark.parametrize("stderr, kode", [
     ("ERROR: TILLAEG_MAAL_UGYLDIG\nDETAIL: Hemmeligord", "TILLAEG_MAAL_UGYLDIG"),
     ("ERROR: REIMPORT_WRITER_ROLE_FORBIDDEN", "REIMPORT_WRITER_ROLE_FORBIDDEN"),
+    ("ERROR: FAKTATILLAEG_AENDRET_SIDEN_GODKENDELSEN\nDETAIL: Hemmeligord", "FAKTATILLAEG_AENDRET_SIDEN_GODKENDELSEN"),
     ("ERROR: Hemmeligord", "FAKTATILLAEG_PSQL_FEJL"),
 ])
 def test_databasens_fejl_viser_kun_koden(mapper, capsys, stderr, kode):

@@ -314,5 +314,5 @@ Første kald som gæst på en ny forbindelse, 4.076 synlige og 569 skjulte perso
 **I prod 1/1-2027** (`docs/database-historik.md` §140, med svartiderne). Planen er færdig.
 
 **Til planen for trin 2:**
-- Navnelisten tog 0,4-1,4 s pr. del i prod mod 0,1-0,3 s på kopien. Find årsagen, før en side venter på den.
+- Navnelisten tog 0,4-1,4 s pr. del i prod mod 0,1-0,3 s på kopien; alle opslag er 4-5 gange langsommere dér. Trin 4, som er det første, der bruger den, begynder med at gøre den billigere.
 - Brug ikke `citat_tekst` fra `public_slaegt_udsnit` og `public_ane_kreds`: #552 tager gæsters adgang til feltet væk og retter selv de to opslag.

@@ -28,7 +28,9 @@ SELECT jsonb_build_object('schema_version','tillaeg-forslag-v1',
       WHERE c.import_id=i.id AND a.expected_counts ?| ARRAY['import_activate','import_hide','import_reverse'])),
   'regler',(SELECT coalesce(jsonb_object_agg(r.predicate,jsonb_build_object('regel',r.rule_key,'dato',r.value_kind='date_raw','faktatype',r.expected_fact_type,
       -- Kun af disse slags må en person få flere fakta.
-      'flere',EXISTS (SELECT 1 FROM private.tillaeg_fakta_flere() x WHERE x.faktatype=r.expected_fact_type))),'{}') FROM private.interpretation_promotion_rule_current r
+      'flere',EXISTS (SELECT 1 FROM private.tillaeg_fakta_flere() x WHERE x.faktatype=r.expected_fact_type))
+      -- Bogens ord og læste grænser (7b L2). Mærket står kun på de regler, så resten af svaret er uændret.
+      ||CASE WHEN r.value_kind='tekst_dato' THEN '{"tekst_dato":true}'::jsonb ELSE '{}'::jsonb END),'{}') FROM private.interpretation_promotion_rule_current r
     WHERE r.status='active' AND r.rule_mode='text_assertion' AND r.target_type='assertion'),
   'grunde',(SELECT jsonb_agg(g.grund ORDER BY g.grund COLLATE "C") FROM private.tillaeg_grunde() g),
   -- Alle kildens personaer og den person, hver af dem er koblet til; null, når ingen er godkendt. En koblet persona skal ikke kobles igen.

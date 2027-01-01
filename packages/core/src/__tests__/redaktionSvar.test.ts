@@ -252,6 +252,17 @@ describe('A: om den ses på siden, regnes ud', () => {
     expect(bundet.egneUdenKilde).toBeUndefined(); // en registreret kilde afgør det selv
     expect(() => medNyPaastand(inputAf(foer), nyPaastand({ slags: 'ret', factId: '99' }))).toThrow(/99/);
   });
+  // #883: grænser uden datotekst er læst ud af ordene og følger kun med, når ordene er uændrede (red_edit_oplysning).
+  it.each([
+    ['nye ord uden dato', 'begravelse', 'begr. i Pilelund', null, { min: null, max: null, q: null, sikker: null }],
+    ['nye ord på et erhverv, hvis periode er sin egen', 'erhverv', 'begr. i Pilelund', null, { min: '1601-05-03', max: '1601-05-09', q: 'between', sikker: 'uncertain' }],
+    ['uændrede ord', 'begravelse', 'begr. i Prøvelund', null, { min: '1601-05-03', max: '1601-05-09', q: 'between', sikker: 'uncertain' }],
+  ])('en ret af ord med læste grænser, %s', (_navn, type, ord, nyDato, venter) => {
+    const foer = [raekke('1', 10, 100, type, { vaerdi_tekst: 'begr. i Prøvelund', date_raw: null, date_min: '1601-05-03', date_max: '1601-05-09', date_qualifier: 'between', date_certainty: 'uncertain' })];
+    const efter = medNyPaastand(inputAf(foer), nyPaastand({ slags: 'ret', factId: '10', faktatype: type, vaerdiTekst: ord, dato: nyDato })).rows;
+    const ny = efter.find((r) => r.assertion_id === 'ny')!;
+    expect([ny.date_min, ny.date_max, ny.date_qualifier, ny.date_certainty]).toEqual([venter.min, venter.max, venter.q, venter.sikker]);
+  });
 });
 
 describe('sesPaaSiden spørger, om det er den NYE oplysning, læserne ser', () => {

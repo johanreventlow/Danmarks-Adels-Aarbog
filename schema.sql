@@ -1522,7 +1522,9 @@ CREATE TABLE private.interpretation_promotion_rule (
   CONSTRAINT interpretation_promotion_rule_mode_check CHECK (
     (rule_mode='text_assertion' AND interpretation_kind='property' AND target_type='assertion'
        AND expected_fact_type IS NOT NULL
-       AND expected_fact_type IN ('navn','tilnavn','titel','fødsel','død','erhverv') AND value_kind IN ('text','date_raw'))
+       -- #883: tekst_dato = bogens ord i vaerdi_tekst, læste grænser i date_min/date_max og intet i date_raw.
+       AND ((expected_fact_type IN ('navn','tilnavn','titel','fødsel','død','erhverv','dekoration') AND value_kind IN ('text','date_raw'))
+         OR (expected_fact_type IN ('floruit','dåb','begravelse') AND value_kind='tekst_dato')))
     OR (rule_mode='structural_family' AND interpretation_kind='relation' AND target_type='family'
        AND expected_fact_type IS NULL AND value_kind='relation')
     -- #883: en vielse eller skilsmisse på en familie; skrives kun af tillægskernen.
@@ -1576,7 +1578,8 @@ BEGIN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN';
   END IF;
   -- Trin 5b 2a: tekst/dato kun for text_assertion; relation kun for structural_family.
-  -- #883: reglens value_kind er prædikatets, med præcis én undtagelse: en hændelse (event) på en familie måles på sin dato (date_span).
+  -- #883: reglens value_kind er prædikatets, med to undtagelser: en hændelse (event) på en familie måles på sin dato (date_span), og en
+  -- datoegenskab, hvis ord gemmes som tekst, hedder tekst_dato hos reglen.
   IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr
                   WHERE pr.predicate=NEW.predicate
                     AND ((pr.value_kind=NEW.value_kind
@@ -1584,7 +1587,9 @@ BEGIN
                             OR (NEW.rule_mode='structural_family' AND pr.value_kind='relation'
                                 AND pr.interpretation_kind='relation')))
                       OR (NEW.rule_mode='family_event' AND NEW.value_kind='date_span' AND pr.value_kind='event'
-                          AND pr.interpretation_kind='event'))) THEN
+                          AND pr.interpretation_kind='event')
+                      OR (NEW.rule_mode='text_assertion' AND NEW.value_kind='tekst_dato' AND pr.value_kind='date_raw'
+                          AND pr.interpretation_kind='property'))) THEN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH';
   END IF;
   IF (NEW.rule_key LIKE 'verify-%') <> EXISTS (SELECT 1 FROM private.interpretation_predicate pr
@@ -1611,13 +1616,14 @@ INSERT INTO private.interpretation_promotion_rule(
   ('relation-child-v1',1,'relation.child','relation','family',NULL,'relation',false,false,true,'active','structural_family');
 
 -- Promoverbarhed udledes ved join; tabellen har ingen rule_key (ingen cirkulær FK).
+-- #883: tekst_dato er ikke med. Redaktørens rettelse vælger feltet efter prædikatets form (date_raw) og ville skrive bogens ord i datofeltet.
 CREATE VIEW private.interpretation_predicate_promotable WITH (security_invoker=true) AS
 SELECT p.predicate, p.interpretation_kind, p.category, p.value_kind, r.rule_key, r.rule_version, r.expected_fact_type
   FROM private.interpretation_predicate p
   JOIN private.interpretation_promotion_rule_line l ON l.predicate=p.predicate
   JOIN private.interpretation_promotion_rule_current r ON r.rule_key=l.rule_key
  WHERE p.status='active' AND p.introduced_in<>'db-verify-fixture' AND r.status='active' AND r.rule_key NOT LIKE 'verify-%'
-   AND r.rule_mode='text_assertion';
+   AND r.rule_mode='text_assertion' AND r.value_kind<>'tekst_dato';
 REVOKE ALL ON TABLE private.interpretation_predicate_promotable FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION private.add_interpretation_promotion_rule_version(
@@ -1634,8 +1640,8 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_LINE_NOT_FOUND'; END IF;
   IF v_predicate<>p_predicate THEN RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_MISMATCH'; END IF;
   -- #147 4.2 (revision 3, R3'): Eksistens og value_kind-lighed håndhæves for ALLE regler; det eneste 'verify-%' må, er at pege på et
-  -- fixture-prædikat — og almindelige regler må kun pege på ikke-fixtures. #883: én undtagelse fra ligheden, event med date_span i
-  -- family_event, som i triggeren validate_interpretation_promotion_rule_predicate.
+  -- fixture-prædikat — og almindelige regler må kun pege på ikke-fixtures. #883: to undtagelser fra ligheden, event med date_span i
+  -- family_event og date_raw med tekst_dato, som i triggeren validate_interpretation_promotion_rule_predicate.
   IF NOT EXISTS (SELECT 1 FROM private.interpretation_predicate pr WHERE pr.predicate=p_predicate AND pr.status='active') THEN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_PREDICATE_UNKNOWN';
   END IF;
@@ -1646,7 +1652,9 @@ BEGIN
                             OR (p_rule_mode='structural_family' AND pr.value_kind='relation'
                                 AND pr.interpretation_kind='relation')))
                       OR (p_rule_mode='family_event' AND p_value_kind='date_span' AND pr.value_kind='event'
-                          AND pr.interpretation_kind='event'))) THEN
+                          AND pr.interpretation_kind='event')
+                      OR (p_rule_mode='text_assertion' AND p_value_kind='tekst_dato' AND pr.value_kind='date_raw'
+                          AND pr.interpretation_kind='property'))) THEN
     RAISE EXCEPTION 'EVIDENCE_PROMOTION_RULE_VALUE_KIND_MISMATCH';
   END IF;
   IF (p_rule_key LIKE 'verify-%') <> EXISTS (SELECT 1 FROM private.interpretation_predicate pr
@@ -10461,6 +10469,10 @@ END $$;
 --      medsendt mindst én grænse: de medsendte bruges (udfylder grænser, der aldrig blev sat).
 --   3. Ellers beholdes de gamle grænser og kvalifikator. Det beskytter importens grænser, der er udledt af konteksten
 --      (fx »22. febr. s.å.«), og som web ikke kan genskabe af teksten alene.
+--   4. Undtagelse (#883): har den gamle påstand på et faktum grænser, men ingen datotekst, og har faktatypen en gældende
+--      regel med formen tekst_dato (i dag floruit, dåb og begravelse), er de læst ud af ordene. Ændres ordene, og giver
+--      kaldet hverken datotekst eller grænser, får den nye ingen grænser, kvalifikator eller sikkerhed. Uændrede ord (fx
+--      kun kilden rettes) beholder dem, og det gør alle andre faktatyper (fx et erhvervs periode) og forhold også.
 -- De medsendte grænser valideres altid før ændringssættet (private.kraev_gyldig_datering, som søskendefunktionerne).
 -- Erstatning (#552): med p_erstat_egen fjernes den gamle påstand og dens citationer, når den nye er valgt, så læseren ikke
 -- ser redaktørens eget, afløste svar som et andet udsagn. Kun når den gamle er redaktørens egen (uforanderlig = false; NULL
@@ -10473,7 +10485,7 @@ CREATE OR REPLACE FUNCTION red_edit_oplysning(
   p_erstat_egen boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_old assertion; v_new bigint; v_cit bigint; v_k record;
-  v_datotekst_aendret boolean; v_graenser_fra_kald boolean;
+  v_datotekst_aendret boolean; v_graenser_fra_kald boolean; v_graenser_foraeldede boolean;
   v_erstat boolean := false;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
@@ -10506,16 +10518,21 @@ BEGIN
   v_datotekst_aendret := p_date_raw IS NOT NULL AND p_date_raw IS DISTINCT FROM v_old.date_raw;
   v_graenser_fra_kald := v_datotekst_aendret
     OR (v_old.date_min IS NULL AND v_old.date_max IS NULL AND (p_date_min IS NOT NULL OR p_date_max IS NOT NULL));
+  -- #883 (regel 4): grænser uden datotekst hører til de gamle ord, når faktatypens regel er tekst_dato.
+  v_graenser_foraeldede := v_old.target_type='fact' AND v_old.date_raw IS NULL AND (v_old.date_min IS NOT NULL OR v_old.date_max IS NOT NULL)
+    AND p_vaerdi IS DISTINCT FROM v_old.vaerdi_tekst AND p_date_raw IS NULL AND p_date_min IS NULL AND p_date_max IS NULL
+    AND EXISTS (SELECT 1 FROM fact f JOIN private.interpretation_promotion_rule_current r ON r.expected_fact_type=f.faktatype
+                WHERE f.id=v_old.target_id AND r.value_kind='tekst_dato');
   -- Review trin B (1d.1-03): date_certainty følger kun med, når datoteksten er uændret (web sender altid
   -- p_date_raw = værdien; rettes '147(5?)' til '1475', må 'uncertain' ikke arves).
   INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_min, date_max,
                         date_qualifier, date_raw, calendar, date_certainty, uforanderlig)
     VALUES (v_old.target_type, v_old.target_id, p_vaerdi,
-            CASE WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END,
-            CASE WHEN v_graenser_fra_kald THEN p_date_max ELSE v_old.date_max END,
-            CASE WHEN v_graenser_fra_kald THEN p_date_qualifier ELSE v_old.date_qualifier END,
+            CASE WHEN v_graenser_foraeldede THEN NULL WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END,
+            CASE WHEN v_graenser_foraeldede THEN NULL WHEN v_graenser_fra_kald THEN p_date_max ELSE v_old.date_max END,
+            CASE WHEN v_graenser_foraeldede THEN NULL WHEN v_graenser_fra_kald THEN p_date_qualifier ELSE v_old.date_qualifier END,
             coalesce(p_date_raw, v_old.date_raw), v_old.calendar,
-            CASE WHEN NOT v_datotekst_aendret THEN v_old.date_certainty END,
+            CASE WHEN NOT v_datotekst_aendret AND NOT v_graenser_foraeldede THEN v_old.date_certainty END,
             false)
     RETURNING id INTO v_new;
 
@@ -16113,6 +16130,11 @@ BEGIN
       v_a.id USING ERRCODE='22023';
   END IF;
 
+  -- #883: a type whose rule is tekst_dato (the book's words with the bounds read from them) is never corrected from a proposal: the new words would keep
+  -- the bounds of the old ones. The view below leaves the form out too, but shows the predicate's value kind, so the refusal must not rest on it.
+  IF EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r WHERE r.expected_fact_type=v_f.faktatype AND r.value_kind='tekst_dato') THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
   -- Fact type: only types with an active assertion rule; the rule table gives the value kind.
   SELECT count(DISTINCT pp.value_kind),min(pp.value_kind) INTO v_n_kinds,v_value_kind
     FROM private.interpretation_predicate_promotable pp WHERE pp.expected_fact_type=v_f.faktatype;
@@ -16254,8 +16276,8 @@ GRANT EXECUTE ON FUNCTION red_ret_paastand(bigint,jsonb,text,uuid,jsonb) TO auth
 -- citation_sources er de distinkte ikke-NULL kilder); enhver afvigelse giver PAASTAND_DRIFT. p_ny er enten
 -- {vaerdi_tekst} eller {date_raw, date_min, date_max, date_qualifier, date_certainty}, præcis de nøgler; datoformen
 -- erstatter hele den fortolkede læsning, så en gammel date_certainty ikke overlever (som red_ret_ocr_felt). Påstanden
--- skal være importeret (uforanderlig ikke falsk) og citeret af præcis én kilde; forældrefamilie rettes ikke her; en
--- gyldig binding, som den nye værdi ville gøre ugyldig, afviser rettelsen; navn/fødsel/død hos en person, som
+-- skal være importeret (uforanderlig ikke falsk) og citeret af præcis én kilde; forældrefamilie rettes ikke her, og
+-- heller ikke bogens ord med læste grænser (reglen tekst_dato, #883); en gyldig binding, som den nye værdi ville gøre ugyldig, afviser rettelsen; navn/fødsel/død hos en person, som
 -- kvalitetsarket dækker (ét stabilt anker i påstandens kilde), henvises dertil, så samme rettelse ikke får to
 -- journaler. Journal: paastand_korrektion med grund 'ocr' og uden fortolkning. Visningscachen følger af
 -- trg_assertion_regen; rettelsen fortrydes med red_fortryd_change_set.
@@ -16338,6 +16360,14 @@ BEGIN
   -- What can be corrected here: an imported source assertion with exactly one source, not the parent-family slot.
   IF v_f.faktatype='forældrefamilie' THEN RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG'; END IF;
   IF v_a.uforanderlig IS FALSE OR cardinality(v_sources)=0 THEN RAISE EXCEPTION 'PAASTAND_IKKE_KILDEPAASTAND'; END IF;
+  -- #883: the book's words with the bounds read from them (tekst_dato: vaerdi_tekst, no date_raw and at least one bound) are never corrected here. The
+  -- new words would keep the bounds of the old ones, also when no binding is current. The date form replaces the bounds, so an older date_raw is still
+  -- corrected, and words without any bound (an older burial with only the place) have nothing to keep.
+  IF v_a.date_raw IS NULL AND EXISTS (SELECT 1 FROM private.interpretation_promotion_rule_current r
+                                       WHERE r.expected_fact_type=v_f.faktatype AND r.value_kind='tekst_dato')
+     AND (v_a.date_min IS NOT NULL OR v_a.date_max IS NOT NULL) THEN
+    RAISE EXCEPTION 'PAASTAND_FAKTATYPE_UGYLDIG';
+  END IF;
   IF cardinality(v_sources)<>1 OR v_null_source THEN RAISE EXCEPTION 'PAASTAND_KILDE_DELT'; END IF;
   -- The quality sheet's reach: red_person_grid's external_anchor (exactly one anchor, and it is stable) and the
   -- assertion red_ret_ocr_felt would pick (the only chosen, settled, imported assertion of this type cited by the
@@ -18153,6 +18183,10 @@ BEGIN
           WHEN checked.value_kind='date_raw' AND lower(btrim(normalize(checked.value #>> '{}',NFC)))
                IS DISTINCT FROM lower(btrim(normalize(checked.date_raw,NFC)))
             THEN 'EVIDENCE_PROMOTION_VALUE_MISMATCH'
+          -- #883: en ukendt form falder igennem som gyldig, så tekst_dato har sin egen gren. IS NOT TRUE: et NULL-svar er også et nej.
+          WHEN checked.value_kind='tekst_dato'
+               AND private.binding_value_matches(checked.value_kind,checked.value,checked.vaerdi_tekst,checked.date_raw) IS NOT TRUE
+            THEN 'EVIDENCE_PROMOTION_VALUE_MISMATCH'
           WHEN jsonb_array_length(p_items)>1 AND NOT checked.bulk_eligible
             THEN 'EVIDENCE_PROMOTION_BULK_NOT_ELIGIBLE'
           WHEN checked.duplicate_count>1 THEN 'EVIDENCE_PROMOTION_DUPLICATE_ITEM'
@@ -18171,14 +18205,18 @@ CREATE OR REPLACE FUNCTION private.preview_interpretation_promotions(
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private,extensions AS $$
 DECLARE v_items jsonb; v_hash text; v_envelope jsonb;
 BEGIN
+  -- #883: tekst_dato bindes kun af tillægskernens skriver, som kalder validatoren direkte. Derfor står afvisningen her og ikke dér. Den rammer kun
+  -- et item, der ellers var gyldigt, så en anden grund til et nej bliver stående.
   SELECT coalesce(jsonb_agg(jsonb_build_object(
       'interpretation_id',checked.interpretation_id,'target_type',checked.target_type,
-      'target_id',checked.target_id,'eligible',checked.eligible,
+      'target_id',checked.target_id,'eligible',checked.eligible AND NOT kun_skriver.ja,
       'rule_key',checked.rule_key,'rule_version',checked.rule_version,
-      'reason_code',checked.reason_code
+      'reason_code',CASE WHEN checked.eligible AND kun_skriver.ja THEN 'EVIDENCE_PROMOTION_TEXT_DATE_WRITER' ELSE checked.reason_code END
     ) ORDER BY checked.item_ordinal),'[]'::jsonb)
     INTO v_items
-    FROM private.validate_interpretation_promotion_items(p_items,p_lock) checked;
+    FROM private.validate_interpretation_promotion_items(p_items,p_lock) checked
+   CROSS JOIN LATERAL (SELECT EXISTS(SELECT 1 FROM private.interpretation_promotion_rule r
+      WHERE r.rule_key=checked.rule_key AND r.rule_version=checked.rule_version AND r.value_kind='tekst_dato') AS ja) kun_skriver;
   v_envelope:=jsonb_build_object(
     'contract','interpretation-promotion-preview-v1',
     'request',p_items,
@@ -27991,6 +28029,18 @@ BEGIN
 END $date_span_matches$;
 REVOKE ALL ON FUNCTION private.date_span_matches(jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Passer påstanden til bogens ord, når de er gemt som tekst med læste grænser (tekst_dato)? Ordene sammenlignes som ved text, men der skal være ord
+-- (NULL og tomt er ens efter IS NOT DISTINCT FROM), og datofeltet er tomt. Grænserne indgår ikke. Svarer aldrig NULL. En funktion for sig af samme
+-- grund som date_span_matches.
+CREATE OR REPLACE FUNCTION private.tekst_dato_matches(p_interpretation_value jsonb, p_vaerdi_tekst text, p_date_raw text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $tekst_dato_matches$
+BEGIN
+  IF p_date_raw IS NOT NULL OR jsonb_typeof(p_interpretation_value) IS DISTINCT FROM 'string'
+     OR private.tillaeg_har_ordtegn(p_vaerdi_tekst) IS NOT TRUE THEN RETURN false; END IF;
+  RETURN lower(btrim(normalize(p_interpretation_value #>> '{}',NFC))) IS NOT DISTINCT FROM lower(btrim(normalize(p_vaerdi_tekst,NFC)));
+END $tekst_dato_matches$;
+REVOKE ALL ON FUNCTION private.tekst_dato_matches(jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
 -- ===================================================================================
 -- 5c-2/B11 (spec 2026-10-29-5c2-b11-laeserflade-design.md §4.1): fakta med kilde for læseren.
 -- assertion_binding_current genkontrollerer en assertion-bindings målinvarianter ved læsning (en assertion-binding
@@ -27999,7 +28049,8 @@ REVOKE ALL ON FUNCTION private.date_span_matches(jsonb,text,text) FROM PUBLIC,an
 -- Validatoren ændres ikke; test-person-facts.sql låser, at de to er enige.
 -- Trin 6c-2a (vej B): værdisammenligningen står ét sted, binding_value_matches, som både enkeltopslaget her og
 -- public_person_facts' set-baserede tjek bruger, så de ikke kan glide fra hinanden.
--- Én gren pr. value_kind. #883: date_span er en vielses eller skilsmisses dato (date_span_matches ovenfor).
+-- Én gren pr. value_kind. #883: date_span er en vielses eller skilsmisses dato (date_span_matches ovenfor), og tekst_dato er bogens ord med læste
+-- grænser (tekst_dato_matches ovenfor).
 -- ===================================================================================
 CREATE OR REPLACE FUNCTION private.binding_value_matches(p_value_kind text, p_interpretation_value jsonb,
   p_vaerdi_tekst text, p_date_raw text)
@@ -28010,6 +28061,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catal
            WHEN 'date_raw' THEN lower(btrim(normalize(p_interpretation_value #>> '{}',NFC)))
                             IS NOT DISTINCT FROM lower(btrim(normalize(p_date_raw,NFC)))
            WHEN 'date_span' THEN private.date_span_matches(p_interpretation_value,p_vaerdi_tekst,p_date_raw)
+           WHEN 'tekst_dato' THEN private.tekst_dato_matches(p_interpretation_value,p_vaerdi_tekst,p_date_raw)
            ELSE false
          END
 $$;
@@ -35251,6 +35303,24 @@ INSERT INTO private.interpretation_promotion_rule(
   ('person-occupation-v1',1,'person.occupation','property','assertion','erhverv','text',true,false,true,'active','text_assertion'),
   ('event-marriage-v1',1,'event.marriage','event','assertion','vielse','date_span',true,false,false,'active','family_event'),
   ('event-divorce-v1',1,'event.divorce','event','assertion','skilsmisse','date_span',true,false,false,'active','family_event')
+ON CONFLICT DO NOTHING;
+
+-- #883 (blokken tillaeg-l2): floruit, dåb og begravelse gemmer bogens ord som tekst og bindes kun af tillægskernens skriver; en dekoration er en
+-- almindelig tekst. Står her, fordi prædikaterne først findes efter blokkene ovenfor.
+INSERT INTO private.interpretation_promotion_rule_line(rule_key,predicate) VALUES
+  ('person-floruit-v1','person.floruit'),
+  ('person-baptism-v1','person.baptism'),
+  ('person-burial-v1','person.burial'),
+  ('person-decoration-v1','person.decoration')
+ON CONFLICT DO NOTHING;
+INSERT INTO private.interpretation_promotion_rule(
+  rule_key,rule_version,predicate,interpretation_kind,target_type,expected_fact_type,
+  value_kind,requires_persona_identity,requires_principal_placement,bulk_eligible,status,rule_mode
+) VALUES
+  ('person-floruit-v1',1,'person.floruit','property','assertion','floruit','tekst_dato',true,false,false,'active','text_assertion'),
+  ('person-baptism-v1',1,'person.baptism','property','assertion','dåb','tekst_dato',true,false,false,'active','text_assertion'),
+  ('person-burial-v1',1,'person.burial','property','assertion','begravelse','tekst_dato',true,false,false,'active','text_assertion'),
+  ('person-decoration-v1',1,'person.decoration','property','assertion','dekoration','text',true,false,true,'active','text_assertion')
 ON CONFLICT DO NOTHING;
 
 -- ---------- L1a Task 6: record_persona_create (S2b) ----------
@@ -45114,7 +45184,7 @@ REVOKE ALL ON FUNCTION private.family_event_binding_ok(uuid) FROM PUBLIC,anon,au
 -- Opgave 8: ét låst, accepteret forslag til et faktum på en kendt person.
 CREATE OR REPLACE FUNCTION private.tillaeg_fakta_flere()
 RETURNS TABLE(faktatype text) LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $tillaeg_fakta_flere$
-  VALUES ('titel'),('erhverv')
+  VALUES ('titel'),('erhverv'),('tilnavn'),('dekoration')
 $tillaeg_fakta_flere$;
 
 CREATE OR REPLACE FUNCTION private.tillaeg_trin_faktum(
@@ -47453,6 +47523,9 @@ BEGIN
 END $tillaeg_nye_kontrol$;
 
 -- Som i kernen, og med person_id null for en ny: id'et slås op af forslagets egen persona, aldrig af payloaden.
+-- Udgaven her har også blokken tillaeg-l2's regler, som kernens kopi ovenfor ikke har: med formen tekst_dato gemmes bogens ord i vaerdi_tekst og de
+-- læste grænser i date_min/date_max, aldrig en datotekst. Payloaden må have sted_id, men kun dåb og begravelse må have et sted, og et faktum rettes
+-- aldrig. Blokken tillaeg-l2 i db-migrations.sql er sidst dér og har samme krop.
 CREATE OR REPLACE FUNCTION private.tillaeg_trin_faktum(
   p_import private.creation_import,p_batch private.reimport_batch,p_noegle text,p_payload jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,private SET DateStyle='ISO, YMD' AS $tillaeg_trin_faktum$
@@ -47474,6 +47547,8 @@ DECLARE
   v_grund text;
   v_tekst text;
   v_dato boolean;
+  v_graenser boolean;
+  v_sted bigint;
   v_min date;
   v_max date;
   v_side integer;
@@ -47497,7 +47572,9 @@ BEGIN
   IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG'; END IF;
   v_ny:=p_payload->'person_id'='null' AND private.tillaeg_ny(p_import.id,
     (SELECT s.persona_key FROM private.source_persona s WHERE s.id=v_forslag.source_persona_id AND s.source_id=p_import.source_id)) IS NOT NULL;
-  IF p_payload-v_felter IS DISTINCT FROM '{}' OR (p_payload ?& v_felter) IS NOT TRUE
+  IF p_payload-(v_felter||'sted_id'::text) IS DISTINCT FROM '{}' OR (p_payload ?& v_felter) IS NOT TRUE
+     OR (p_payload->>'sted_id' IS NOT NULL AND (jsonb_typeof(p_payload->'sted_id')='number' AND p_payload->>'sted_id' ~ '^-?[0-9]+$'
+         AND pg_input_is_valid(p_payload->>'sted_id','bigint')) IS NOT TRUE)
      OR (v_ny IS NOT TRUE AND (jsonb_typeof(p_payload->'person_id') IS DISTINCT FROM 'number'
      OR (p_payload->>'person_id' ~ '^-?[0-9]+$' AND pg_input_is_valid(p_payload->>'person_id','bigint')) IS NOT TRUE))
      OR jsonb_typeof(p_payload->'rule') IS DISTINCT FROM 'string'
@@ -47511,6 +47588,7 @@ BEGIN
   END IF;
   v_person:=(p_payload->>'person_id')::bigint;
   v_udfald:=p_payload->>'udfald';
+  v_sted:=(p_payload->>'sted_id')::bigint;
 
   SELECT * INTO v_ark FROM private.creation_import_godkendelse WHERE import_id=p_import.id AND koersel=p_import.koersel;
   IF NOT FOUND THEN RAISE EXCEPTION 'TILLAEG_GODKENDELSE_FOERST'; END IF;
@@ -47582,11 +47660,23 @@ BEGIN
   IF jsonb_typeof(v_forslag.value) IS DISTINCT FROM 'string' OR nullif(btrim(v_tekst),'') IS NULL THEN
     RAISE EXCEPTION 'TILLAEG_FAKTUM_VAERDI';
   END IF;
+  IF v_sted IS NOT NULL AND (v_regel.expected_fact_type=ANY(ARRAY['dåb','begravelse'])) IS NOT TRUE THEN
+    RAISE EXCEPTION 'TILLAEG_FAKTUM_PAYLOAD_UGYLDIG';
+  END IF;
+  -- Samme krav til stedet som i vielsestrinnet.
+  IF v_sted IS NOT NULL AND ((v_bevis.maal->'steder' @> jsonb_build_array(v_sted)) IS NOT TRUE
+     OR NOT EXISTS (SELECT 1 FROM public.place x WHERE x.id=v_sted)) THEN
+    RAISE EXCEPTION 'TILLAEG_STED_UKENDT';
+  END IF;
+  -- v_dato: forslagets tekst er selve datoen. v_graenser: påstanden får læste grænser, også når teksten er bogens ord.
   v_dato:=v_regel.value_kind='date_raw';
-  IF v_dato THEN
-    -- Parrets faste ord hører kun til familiefakta. Selve datoen godkendes af den fælles grammatik.
-    IF private.er_kun_dato(v_tekst) IS NOT TRUE OR v_tekst ~* '^(gift|viet|skilt) '
-       OR p_payload->'date_regel' IS DISTINCT FROM '"datolaesning-v1"'
+  v_graenser:=v_regel.value_kind IN ('date_raw','tekst_dato');
+  IF v_graenser THEN
+    -- Parrets faste ord hører kun til familiefakta. Selve datoen godkendes af den fælles grammatik; bogens ord skal ikke ligne en dato.
+    IF (v_dato AND (private.er_kun_dato(v_tekst) IS NOT TRUE OR v_tekst ~* '^(gift|viet|skilt) '
+                    OR p_payload->'date_regel' IS DISTINCT FROM '"datolaesning-v1"'))
+       -- Grænser læst i sammenhængen (»25. s.m.«) har deres eget navn, så de kan kendes fra grænser regnet af teksten.
+       OR (NOT v_dato AND (p_payload->>'date_regel'=ANY(ARRAY['datolaesning-v1','datolaesning-sammenhaeng-v1'])) IS NOT TRUE)
        OR EXISTS (
          SELECT 1 FROM unnest(ARRAY['date_min','date_max']) k
          WHERE p_payload->k IS DISTINCT FROM 'null'
@@ -47594,7 +47684,8 @@ BEGIN
                 AND pg_input_is_valid(p_payload->>k,'date')) IS NOT TRUE
        )
        OR (p_payload->'date_qualifier' IS DISTINCT FROM 'null'
-           AND (p_payload->>'date_qualifier'=ANY(ARRAY['before','after','between','about','floruit'])) IS NOT TRUE)
+           AND (p_payload->>'date_qualifier'=ANY(ARRAY['before','after','between','about']
+             ||CASE WHEN v_dato OR v_regel.expected_fact_type='floruit' THEN ARRAY['floruit'] ELSE '{}'::text[] END)) IS NOT TRUE)
        OR (p_payload->'date_certainty' IS DISTINCT FROM 'null' AND p_payload->'date_certainty' IS DISTINCT FROM '"uncertain"') THEN
       RAISE EXCEPTION 'TILLAEG_DATO_UGYLDIG';
     END IF;
@@ -47628,6 +47719,8 @@ BEGIN
     ) THEN
       RAISE EXCEPTION 'TILLAEG_FAKTUM_MAAL';
     END IF;
+    -- Faktummet rettes aldrig, så en påstand kan ikke give det et sted eller et andet sted.
+    IF v_sted IS NOT NULL AND v_maal.sted_id IS DISTINCT FROM v_sted THEN RAISE EXCEPTION 'TILLAEG_FAKTUM_MAAL'; END IF;
     v_fact:=v_maal.id;
   END IF;
   SELECT o.page_from INTO v_side FROM private.interpretation_observation io
@@ -47642,11 +47735,11 @@ BEGIN
   SELECT to_jsonb(k) INTO v_karantaene FROM public.slaegtsnavn_karantaene k WHERE k.person_id=v_person;
 
   IF v_udfald='nyt' THEN
-    INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',v_person,v_regel.expected_fact_type) RETURNING id INTO v_fact;
+    INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype,sted_id) VALUES ('person',v_person,v_regel.expected_fact_type,v_sted) RETURNING id INTO v_fact;
   END IF;
   INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_raw,date_min,date_max,date_qualifier,date_certainty,calendar,uforanderlig)
   VALUES ('fact',v_fact,CASE WHEN NOT v_dato THEN v_tekst ELSE NULL END,CASE WHEN v_dato THEN v_tekst ELSE NULL END,v_min,v_max,
-    p_payload->>'date_qualifier',p_payload->>'date_certainty',CASE WHEN v_dato THEN 'gregoriansk' ELSE NULL END,true)
+    p_payload->>'date_qualifier',p_payload->>'date_certainty',CASE WHEN v_graenser THEN 'gregoriansk' ELSE NULL END,true)
   RETURNING id INTO v_assertion;
   INSERT INTO public.citation(assertion_id,source_id,side,citat_tekst,citat_dato,kvalitet)
   VALUES (v_assertion,p_import.source_id,v_side::text,v_citat,NULL,NULL) RETURNING id INTO v_citation;
@@ -47690,17 +47783,19 @@ BEGIN
     v_visningsfelter:=CASE v_regel.expected_fact_type
       WHEN 'navn' THEN ARRAY['visning_navn','visning_efternavn','visning_fuldt_navn']
       WHEN 'titel' THEN ARRAY['visning_titel']
-      WHEN 'fødsel' THEN ARRAY['visning_foedt','visning_floruit']
-      WHEN 'død' THEN ARRAY['visning_doed','visning_floruit']
+      WHEN 'fødsel' THEN ARRAY['visning_foedt']
+      WHEN 'død' THEN ARRAY['visning_doed']
       ELSE ARRAY[]::text[] END;
   END IF;
+  -- visning_floruit er årsspændet over alle personens daterede oplysninger og kan skifte med hver af dem. Som i vielsestrinnet holdes feltet uden for
+  -- her; red_tillaeg_afslut regner slutværdien forfra og prøver den.
+  v_foer:=v_foer-'visning_floruit';
+  v_efter:=v_efter-'visning_floruit';
   IF (v_foer-v_visningsfelter) IS DISTINCT FROM (v_efter-v_visningsfelter)
      OR (v_foer->'visning_foedt' IS DISTINCT FROM v_efter->'visning_foedt'
          AND private.person_visnings_fakt(v_person,'fødsel') IS DISTINCT FROM v_fact)
      OR (v_foer->'visning_doed' IS DISTINCT FROM v_efter->'visning_doed'
-         AND private.person_visnings_fakt(v_person,'død') IS DISTINCT FROM v_fact)
-     OR (v_foer->'visning_floruit' IS DISTINCT FROM v_efter->'visning_floruit'
-         AND (v_foer->'visning_foedt',v_foer->'visning_doed') IS NOT DISTINCT FROM (v_efter->'visning_foedt',v_efter->'visning_doed')) THEN
+         AND private.person_visnings_fakt(v_person,'død') IS DISTINCT FROM v_fact) THEN
     -- Først de felter, trinnet slet ikke må ændre; er der ingen, dem, hvor ændringen ikke kommer fra det skrevne faktum. Aldrig indholdet.
     RAISE EXCEPTION 'TILLAEG_VISNING_AENDRET' USING DETAIL=(SELECT format('person_id=%s felt=%s',v_person,
         coalesce(string_agg(k,',' ORDER BY k COLLATE "C") FILTER (WHERE NOT k=ANY(v_visningsfelter)),string_agg(k,',' ORDER BY k COLLATE "C")))

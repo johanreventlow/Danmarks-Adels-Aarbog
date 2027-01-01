@@ -179,7 +179,7 @@
       "category": "dekoration",
       "interpretation_kind": "property",
       "predicate": "person.decoration",
-      "promotable": false,
+      "promotable": true,
       "value_kind": "text"
     },
     {
