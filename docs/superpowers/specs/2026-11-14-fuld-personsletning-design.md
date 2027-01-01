@@ -189,6 +189,10 @@ hvor rækken handler om personen:
   en relation eller kun historik vises. Familieejerskabet er transitivt (familie → fakta → relationer → noter, forslag
   og evidens), så fx en tidligere note på en bevaret familiefoto-kobling eller en note på en relation til familiens
   faktum også tælles med.
+  **Ændret 2026-12-31 (projektejeren, #883; i blokken `tillaeg-nye-personer`):** er personen kun *barn* i familien, bliver
+  forældrenes `vielse` med påstande, konklusion og citater. Citater, der nævner barnet, slettes med historik; nævner en
+  påstand om vielsen barnet, slettes hele vielsen. Noter, forslag og relationer på vielsen slettes stadig. Reglen står ét
+  sted, `private.person_purge_vielser`, og det bevarede står altid under `til_kontrol` med grunden `vielse_bliver`.
   **Undtagelse 2026-11-20 (projektejeren):** en kobling *direkte* mellem et billede og en sådan bevaret familie (fx
   forældrenes familiefoto, når et levende barn slettes) bevares med sin historik, og billedet låses
   (`maa_publiceres=false`, vist under `medier_skjules`), så redaktionen kan finde og genfrigive det. Et billede, der kun

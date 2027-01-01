@@ -1329,9 +1329,13 @@ def byg_samme_som(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
 
 def byg_tillaeg(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
     """Payload til public.red_apply_reimport_tillaeg (#883): trinnets egen payload uændret. Trinnets funktion på serveren kender formen; her kræves
-    kun, at der er noget. Navne og tekst står aldrig i nøglen, for den gemmes i databasens hændelse, og det gør payloaden ikke."""
+    kun, at der er noget, undtagen i trinnene om nye personer, hvis payload altid er tom. Navne og tekst står aldrig i nøglen, for den gemmes i
+    databasens hændelse, og det gør payloaden ikke."""
     g = element["grundlag"]
-    _grundlag_krav(bool(g), "et trin i et tillæg skal have en payload")
+    if element["noegle"].get("trin") in TILLAEG_TOMME_TRIN:
+        _grundlag_krav(g == {}, "trinnet har ingen payload")
+    else:
+        _grundlag_krav(bool(g), "et trin i et tillæg skal have en payload")
     return copy.deepcopy(g)
 
 
@@ -1985,7 +1989,9 @@ L1B_GODKENDELSE = ("import_godkendelse", "interpretation_accept", "identity_rule
 TILLAEG_KLASSER = ("tillaeg",)
 TILLAEG_TRIN_RE = re.compile(r"[a-z_]+")
 #: Serverens rækkefølge i et tillæg: godkendelsen først, personen før hans fakta, og et forslag er godkendt, før det skrives. Ukendte trin kommer sidst.
-TILLAEG_TRIN_RAEKKEFOELGE = ("godkendelse", "person", "accept", "faktum", "vielse")
+TILLAEG_TRIN_RAEKKEFOELGE = ("godkendelse", "ny_person", "person", "accept", "ny_familie", "nyt_barn", "faktum", "vielse")
+#: Trinnene, hvor alt står på den nye persons kort i godkendelsen.
+TILLAEG_TOMME_TRIN = ("ny_person", "ny_familie", "nyt_barn")
 #: Nøglens form er serverens (private.tillaeg_element_led): den gemmes i databasen og må ikke rumme et navn eller en dato. Formen
 #: kan ikke se dem alle; resten afviser serveren, når autorisationen udstedes (TILLAEG_NOEGLE_UKENDT). Fælles eksempler:
 #: tests/sql/import-kontrol/tillaeg-noegler.json.

@@ -2192,7 +2192,7 @@ DO $t$
 DECLARE v jsonb:=(SELECT vis FROM pl);
 BEGIN
   IF v::text ~* (SELECT string_agg(ord,'|') FROM bogtekst_test.ord) OR v::text ~* 'malurth' THEN RAISE EXCEPTION 'TEST_FAILED intet_navn_i_svaret: navn'; END IF;
-  PERFORM pg_temp.skal('intet_navn_i_svaret felter',(SELECT string_agg(k,',' ORDER BY k) FROM jsonb_object_keys(v) k),'aabne_importer,aabne_koersler,bliver,kontrol,lister,plan_sha256');
+  PERFORM pg_temp.skal('intet_navn_i_svaret felter',(SELECT string_agg(k,',' ORDER BY k) FROM jsonb_object_keys(v) k),CASE WHEN to_regprocedure('private.person_purge_vielser(bigint)') IS NULL THEN 'aabne_importer,aabne_koersler,bliver,kontrol,lister,plan_sha256' ELSE 'aabne_importer,aabne_koersler,bliver,importer_lukkes,kontrol,lister,plan_sha256' END);
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'kontrol') k WHERE k->>'grund' NOT IN ('navn_staar_stadig','omtale_uden_klausul','rettet_uden_binding','ligner_ikke_bundet','ubundet_person','anden_profil','overskrift','overskrift_kopi','biografi_aendret','biografi_uden_binding',
     'haendelse_uden_position','aeldre_udgave','andens_note','anden_oplysning','fri_tekst','navn_for_almindeligt','intet_navn','navn_ikke_soegt','stykke_i_andens_post','bygger_paa_stykket','anden_laesning') OR k-'{grund,source_id,side,source_record_id,persona_id,tabel,pk,kolonne,steder,antal,kan_daekkes}'::text[]<>'{}' OR jsonb_typeof(k->'kan_daekkes') IS DISTINCT FROM 'boolean') THEN RAISE EXCEPTION 'TEST_FAILED intet_navn_i_svaret: ukendt grund'; END IF;
 END $t$;
@@ -2652,6 +2652,10 @@ BEGIN
   v_tillaeg:=EXISTS (SELECT 1 FROM bogtekst_test.ids WHERE navn='binding_faktum');
   PERFORM pg_temp.skal('vindue svar',(SELECT (res->'bogtekst')-'raekker' FROM svar)::text,CASE WHEN v_tillaeg THEN '{"importer_lukket": 3}' ELSE '{"importer_lukket": 2}' END);
   IF v_tillaeg THEN PERFORM pg_temp.skal('vindue tillægget',(SELECT (vindue_lukket_at IS NOT NULL)||' '||vindue_lukket_grund FROM private.creation_import WHERE id=bogtekst_test.uid('import_faktum')),'true bogtekst_daekket'); END IF;
+  -- Forhåndsvisningen har sagt det samme antal, før der blev slettet.
+  IF to_regprocedure('private.person_purge_vielser(bigint)') IS NOT NULL THEN
+    PERFORM pg_temp.skal('vindue forhåndsvisning',(SELECT vis#>>'{bogtekst,importer_lukkes}' FROM svar),(SELECT res#>>'{bogtekst,importer_lukket}' FROM svar));
+  END IF;
   PERFORM pg_temp.skal('vindue låse',(SELECT laase FROM svar),'true,true');
   IF EXISTS (SELECT 1 FROM private.bogtekst_tilladelse) OR EXISTS (SELECT 1 FROM private.person_purge_manifest) THEN RAISE EXCEPTION 'TEST_FAILED vindue: tilladelser eller manifest'; END IF;
 END $t$;

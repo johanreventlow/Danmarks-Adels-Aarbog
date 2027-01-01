@@ -10,7 +10,7 @@
   \echo 'PURGE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('inventar','binding','plan','historik','fortrydelse','manifest','oprindelse','preview','preview_q3','vagt','purge','purge_ekstra','purge_binding','fortryd_link','db_verify','udbakke','purge_gdpr','purge_familiefoto','p11_blindgyde','review37_c2','stedform','ingen_rester','navn_i_log','navn_rens') AS gruppe_kendt,
+SELECT :'gruppe' IN ('inventar','binding','plan','historik','fortrydelse','manifest','oprindelse','preview','preview_q3','vagt','purge','purge_ekstra','purge_binding','fortryd_link','db_verify','udbakke','purge_gdpr','purge_familiefoto','p11_blindgyde','review37_c2','stedform','ingen_rester','navn_i_log','navn_rens','vielse_barn') AS gruppe_kendt,
        :'gruppe'='udbakke' AS g_udbakke, :'gruppe'='inventar' AS g_inventar, :'gruppe'='binding' AS g_binding,
        :'gruppe'='plan' AS g_plan, :'gruppe'='historik' AS g_historik, :'gruppe'='fortrydelse' AS g_fortrydelse,
        :'gruppe'='manifest' AS g_manifest, :'gruppe'='oprindelse' AS g_oprindelse,
@@ -19,7 +19,7 @@ SELECT :'gruppe' IN ('inventar','binding','plan','historik','fortrydelse','manif
        :'gruppe'='purge_binding' AS g_purge_binding, :'gruppe'='purge' AS g_purge, :'gruppe'='purge_ekstra' AS g_purge_ekstra,
        :'gruppe'='purge_gdpr' AS g_purge_gdpr, :'gruppe'='purge_familiefoto' AS g_purge_familiefoto,
        :'gruppe'='p11_blindgyde' AS g_p11_blindgyde, :'gruppe'='review37_c2' AS g_review37_c2,
-       :'gruppe'='stedform' AS g_stedform, :'gruppe'='ingen_rester' AS g_ingen_rester, :'gruppe'='navn_i_log' AS g_navn_i_log, :'gruppe'='navn_rens' AS g_navn_rens,
+       :'gruppe'='stedform' AS g_stedform, :'gruppe'='ingen_rester' AS g_ingen_rester, :'gruppe'='navn_i_log' AS g_navn_i_log, :'gruppe'='navn_rens' AS g_navn_rens, :'gruppe'='vielse_barn' AS g_vielse_barn,
        :'gruppe' IN ('preview','preview_q3') AS g_preview_helpers \gset
 \if :gruppe_kendt
 \else
@@ -3097,6 +3097,7 @@ INSERT INTO vagt_beskyttelse VALUES
  ('S52','change_set','accepteret:L8 plus eksistensvagterne; generisk fortryd serialiseres via K5 og L6b'),
  ('S53','change_set','accepteret:L8 plus eksistensvagterne; summary hører til samme skriveoperation'),
  ('S55','change_set','accepteret:reverterer_id har FK; sættene låses af K5 og L6b'),
+ ('L1b-disposition','private.creation_import_disposition','accepteret:id''erne inde i vaerdi er uden FK; et kort skrives kun i godkendelsen, hvis låsekald holder fortryd/slet-låsen alene og kræver, at alle på kortet findes; personsletningen renser kortene i samme transaktion og prøver det med PURGE_REST'),
  ('L1b-fortrydelse','private.creation_import_fortrydelse_raekke','accepteret:person_ids er bevidst uden FK (en kopi skal kunne stå, mens andre personer slettes); kopien oprettes kun under fortryd/slet-låsen og slettes af personsletningen i samme transaktion');
 DO $t$
 DECLARE v_bad text;
@@ -3739,6 +3740,21 @@ BEGIN
     PERFORM purge_test.nyt();
     j:=public.red_opret_fakta('family',v_fam,'vielse','1985',p_date_raw=>'1985',p_kilde_fritekst=>'Syntetisk vielseskilde');
     INSERT INTO pg_temp.gdpr_id VALUES ('vielse_'||f.k,(j->>'fact_id')::bigint);
+    IF f.k='b' THEN
+      -- Projektejeren 2026-12-31: vielsen bliver, når et barn slettes, men intet, der nævner barnet, må følge med ud til gæsterne.
+      PERFORM purge_test.nyt(); PERFORM public.begin_change_set('gdpr_vielse_barn','fixture','family',v_fam);
+      INSERT INTO pg_temp.gdpr_id SELECT 'pst_b',id FROM public.assertion WHERE target_type='fact' AND target_id=pg_temp.gid('vielse_b');
+      INSERT INTO pg_temp.gdpr_id SELECT 'cit_b',id FROM public.citation WHERE assertion_id=pg_temp.gid('pst_b');
+      WITH x AS (INSERT INTO public.citation(assertion_id,source_id,citat_tekst,side)
+        VALUES (pg_temp.gid('pst_b'),purge_test.id('kilde_b'),'viet 1985, samme dag som Levendes daab','2') RETURNING id)
+      INSERT INTO pg_temp.gdpr_id SELECT 'cit_b_barn',id FROM x;
+      WITH x AS (INSERT INTO public.note(target_type,target_id,indhold)
+        VALUES ('fact',pg_temp.gid('vielse_b'),'Syntetisk note: Testperson Gdpr Levende Barn var med') RETURNING id)
+      INSERT INTO pg_temp.gdpr_id SELECT 'note_vielse_b',id FROM x;
+      PERFORM purge_test.nyt();
+      j:=public.red_opret_fakta('family',v_fam,'vielse','1986',p_date_raw=>'1986, efter at Levende var kommet til',p_kilde_fritekst=>'Syntetisk kilde');
+      INSERT INTO pg_temp.gdpr_id VALUES ('vielse_b_barn',(j->>'fact_id')::bigint);
+    END IF;
     PERFORM purge_test.nyt(); PERFORM public.begin_change_set('gdpr_familieindhold','fixture','family',v_fam);
     WITH x AS (INSERT INTO public.note(target_type,target_id,indhold) VALUES ('family',v_fam,'Syntetisk familienote') RETURNING id)
     INSERT INTO pg_temp.gdpr_id SELECT 'note_'||f.k,id FROM x;
@@ -4128,13 +4144,41 @@ BEGIN
     'gdpr_partner_familie_bevaret');
 END $t$;
 \echo OK gdpr_partner_familie_bevaret
--- Løsning A, barn: forældrenes vielse, note og narrativ er væk; familien og begge forældres medlemskaber består.
+-- Løsning A, barn: note, narrativ og alt andet på forældrenes familie er væk; familien og begge forældres medlemskaber består.
+-- Projektejeren 2026-12-31: vielsen selv bliver med sin påstand, konklusion og kilde. Det, der nævner barnet, er væk.
 DO $t$
 BEGIN
-  PERFORM pg_temp.gdpr_assert(NOT EXISTS (SELECT 1 FROM pg_temp.gdpr_indhold(pg_temp.gid('fam_b')))
-    AND NOT EXISTS (SELECT 1 FROM public.fact WHERE id=pg_temp.gid('vielse_b')),'gdpr_barn_familieindhold_slettet');
+  PERFORM pg_temp.gdpr_assert(NOT EXISTS (SELECT 1 FROM pg_temp.gdpr_indhold(pg_temp.gid('fam_b')) i
+      WHERE NOT (i.tabel='fact' AND i.id=pg_temp.gid('vielse_b')) AND NOT (i.tabel='assertion' AND i.id=pg_temp.gid('pst_b'))
+        AND NOT (i.tabel='citation' AND i.id=pg_temp.gid('cit_b'))
+        AND NOT (i.tabel='conclusion' AND i.id IN (SELECT id FROM public.conclusion WHERE target_type='fact' AND target_id=pg_temp.gid('vielse_b')))),
+    'gdpr_barn_familieindhold_slettet');
 END $t$;
 \echo OK gdpr_barn_familieindhold_slettet
+DO $t$
+BEGIN
+  PERFORM pg_temp.gdpr_assert(EXISTS (SELECT 1 FROM public.fact f JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id
+        JOIN public.citation t ON t.assertion_id=c.valgt_assertion_id
+      WHERE f.id=pg_temp.gid('vielse_b') AND c.valgt_assertion_id=pg_temp.gid('pst_b') AND t.id=pg_temp.gid('cit_b')),'gdpr_barn_vielse_bliver');
+  PERFORM pg_temp.gdpr_assert(NOT EXISTS (SELECT 1 FROM public.citation WHERE id=pg_temp.gid('cit_b_barn'))
+    AND NOT EXISTS (SELECT 1 FROM public.note WHERE id=pg_temp.gid('note_vielse_b'))
+    AND NOT EXISTS (SELECT 1 FROM public.fact WHERE id=pg_temp.gid('vielse_b_barn'))
+    AND NOT EXISTS (SELECT 1 FROM public.change_event WHERE (tabel,row_pk->>'id') IN (('citation',pg_temp.gid('cit_b_barn')::text),
+      ('note',pg_temp.gid('note_vielse_b')::text),('fact',pg_temp.gid('vielse_b_barn')::text))),'gdpr_barn_vielse_uden_barnet');
+END $t$;
+-- Som gæst: familien er nu synlig, og intet, gæsten kan læse om vielserne, nævner barnet.
+DO $t$
+DECLARE v_vielse bigint:=pg_temp.gid('vielse_b'); v_citat bigint:=pg_temp.gid('cit_b'); v_ok boolean;
+BEGIN
+  SET LOCAL ROLE anon;
+  v_ok:=EXISTS (SELECT 1 FROM public.fact WHERE id=v_vielse) AND EXISTS (SELECT 1 FROM public.citation WHERE id=v_citat)
+    AND NOT EXISTS (SELECT 1 FROM public.citation WHERE citat_tekst ILIKE '%levendes daab%')
+    AND NOT EXISTS (SELECT 1 FROM public.assertion WHERE concat_ws(' ',vaerdi_tekst,date_raw) ILIKE '%levende var kommet%')
+    AND NOT EXISTS (SELECT 1 FROM public.note WHERE indhold ILIKE '%Levende Barn%');
+  RESET ROLE;
+  PERFORM pg_temp.gdpr_assert(v_ok,'gdpr_barn_vielse_gaest');
+END $t$;
+\echo OK gdpr_barn_vielse_bliver
 DO $t$
 BEGIN
   PERFORM pg_temp.gdpr_assert(EXISTS (SELECT 1 FROM public.family WHERE id=pg_temp.gid('fam_b'))
@@ -4213,7 +4257,9 @@ END $t$;
 DO $t$
 BEGIN
   PERFORM pg_temp.gdpr_assert(NOT EXISTS (SELECT 1 FROM public.change_event e JOIN gdpr_indhold_foer v
-    ON v.fam IN ('fam_l','fam_b') AND e.tabel=v.tabel AND e.row_pk->>'id'=v.id::text),'gdpr_familieindhold_historik_slettet');
+    ON v.fam IN ('fam_l','fam_b') AND e.tabel=v.tabel AND e.row_pk->>'id'=v.id::text
+    -- 2026-12-31: vielsen, der bliver, beholder sin historik; præcis hvad der må stå tilbage, prøves i gdpr_barn_familieindhold_slettet.
+    WHERE (v.tabel,v.id) NOT IN (SELECT tabel,id FROM pg_temp.gdpr_indhold(pg_temp.gid('fam_b')))),'gdpr_familieindhold_historik_slettet');
 END $t$;
 \echo OK gdpr_familieindhold_historik_slettet
 DO $t$
@@ -4383,14 +4429,18 @@ BEGIN
   -- selve den bevarede kobling gør ikke.
   PERFORM pg_temp.gdpr_assert(jsonb_array_length(b->'familieindhold_slettes')=1
     AND pg_temp.gdpr_fi(b,pg_temp.gid('fam_b'))-'historik'=jsonb_build_object('family_id',pg_temp.gid('fam_b'),
-      'fakta',jsonb_build_array(pg_temp.gid('vielse_b')),
+      -- 2026-12-31: vielse_b bliver; vielsen, der nævner barnet, slettes, og det gør noten på den, der bliver, også.
+      'fakta',jsonb_build_array(pg_temp.gid('vielse_b_barn')),
       -- runde 4: også note og forslag på relationen til familiens faktum (vielsesfotoets kobling).
-      'noter',(SELECT jsonb_agg(x ORDER BY x) FROM unnest(ARRAY[pg_temp.gid('note_b'),pg_temp.gid('kob_note'),pg_temp.gid('vfoto_note')]) x),
+      'noter',(SELECT jsonb_agg(x ORDER BY x) FROM unnest(ARRAY[pg_temp.gid('note_b'),pg_temp.gid('kob_note'),pg_temp.gid('vfoto_note'),pg_temp.gid('note_vielse_b')]) x),
       'narrativer',jsonb_build_array(pg_temp.gid('narr_b')),'haendelser','[]'::jsonb,'stories','[]'::jsonb,
       'relationer',jsonb_build_array(pg_temp.gid('rel_m_vielse')),
       'forslag',(SELECT jsonb_agg(x ORDER BY x) FROM unnest(ARRAY[pg_temp.gid('kob_forslag'),pg_temp.gid('vfoto_forslag')]) x))
     AND (pg_temp.gdpr_fi(b,pg_temp.gid('fam_b'))->>'historik')::int>0
-    AND b->'vielser_staar'='[]'::jsonb AND b->'familier_bevares' @> to_jsonb(pg_temp.gid('fam_b')),'gdpr_preview_familieindhold_barn');
+    AND b->'vielser_staar'=jsonb_build_array(pg_temp.gid('vielse_b')) AND b->'familier_bevares' @> to_jsonb(pg_temp.gid('fam_b')),'gdpr_preview_familieindhold_barn');
+  PERFORM pg_temp.gdpr_assert((SELECT jsonb_agg(jsonb_build_array(k->>'tabel',k#>'{pk,id}',k->>'grund') ORDER BY k->>'tabel') FROM jsonb_array_elements(b->'til_kontrol') k
+      WHERE k->>'tabel' IN ('assertion','citation') AND (k#>>'{pk,id}')::bigint IN (pg_temp.gid('pst_b'),pg_temp.gid('cit_b'),pg_temp.gid('cit_b_barn')))
+    =jsonb_build_array(jsonb_build_array('assertion',pg_temp.gid('pst_b'),'vielse_bliver'),jsonb_build_array('citation',pg_temp.gid('cit_b'),'vielse_bliver')),'gdpr_preview_vielse_til_kontrol');
   -- Familiefotoet skjules (låses), vielsesfotoet slettes med sin storage-sti.
   PERFORM pg_temp.gdpr_assert(b->'medier_skjules'=jsonb_build_array(pg_temp.gid('m_famfoto'))
     AND b->'storage' @> jsonb_build_array(jsonb_build_object('bucket','media','sti','gdpr-test/vielse.jpg'))
@@ -5866,4 +5916,165 @@ END $t$;
 SET request.jwt.claim.sub='00000000-0000-4000-8000-0000000000ff';
 SELECT pg_temp.nr_afvist(format('SELECT public.red_rens_navn_i_log(%s,%L::text[])',purge_test.id('tredje'),ARRAY['x']),'Kun redaktion','en bruger uden rolle') \g /dev/null
 \echo OK purge_navn_rens
+\endif
+
+-- =====================================================================================================================
+-- #883 (projektejeren 2026-12-31): forældrenes vielse bliver, når et barn slettes helt. Hvad der bliver, og hvad der nævner barnet, sag for sag, og
+-- historikken på det, der bliver. Gæstens syn og kontrollisten prøves i purge_gdpr. Alle navne er opdigtede.
+-- =====================================================================================================================
+\if :g_vielse_barn
+SET request.jwt.claim.sub='a2a00000-0000-4000-8000-00000000a001';
+CREATE TEMP TABLE vb_id(rolle text PRIMARY KEY,id bigint NOT NULL);
+CREATE FUNCTION pg_temp.vb(p text) RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT id FROM pg_temp.vb_id WHERE rolle=p $$;
+CREATE FUNCTION pg_temp.vb_skal(p_navn text,p_er text,p_vil text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN IF p_er IS DISTINCT FROM p_vil THEN RAISE EXCEPTION 'TEST_FAILED vielse_barn %: % i stedet for %',p_navn,p_er,p_vil; END IF; END $$;
+-- Et levende barn med to døde, offentlige forældre.
+CREATE FUNCTION pg_temp.vb_familie(p text,p_barn text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE r record; v bigint;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('far','Zebulon Malurthøj','mand',false,'1930','2000'),('mor','Zerlina Prøve','kvinde',false,'1932','2005'),('barn',p_barn,'ukendt',true,'1990',NULL)) x(rolle,navn,koen,levende,foedt,doed) LOOP
+    PERFORM purge_test.nyt(); v:=public.red_opret_person(r.navn,r.koen,r.levende,r.foedt,r.doed,NULL); INSERT INTO pg_temp.vb_id VALUES (p||'_'||r.rolle,v);
+    PERFORM purge_test.nyt(); PERFORM public.red_set_privat(v,false);
+  END LOOP;
+  PERFORM purge_test.nyt(); v:=public.red_opret_union(pg_temp.vb(p||'_far'),pg_temp.vb(p||'_mor'),'vielse',1); INSERT INTO pg_temp.vb_id VALUES (p||'_fam',v);
+  PERFORM purge_test.nyt(); PERFORM public.red_tilfoej_barn(v,pg_temp.vb(p||'_barn')); PERFORM purge_test.nyt();
+END $$;
+SELECT purge_test.nyt() \g /dev/null
+DO $t$ BEGIN
+  PERFORM public.begin_change_set('vielse_barn','fixture',NULL,NULL);
+  INSERT INTO public.slaegt(navn,sorteringsnavn,slug) SELECT 'Malurthøj','Malurthøj','malurthoej-vielse' WHERE NOT EXISTS (SELECT 1 FROM public.slaegt WHERE navn='Malurthøj');
+END $t$;
+SELECT pg_temp.vb_familie('a','Zaxaria Anne-Grethe Malurthøj'),pg_temp.vb_familie('m','August Malurthøj'),pg_temp.vb_familie('z','Z. Malurthøj'),pg_temp.vb_familie('n','NN Malurthøj'),pg_temp.vb_familie('f','Zaxaria Malurthøj') \g /dev/null
+-- Slægtsnavne, der er registreret på en person (§137). s: barnet arver faderens, og det står i barnets navn. t: barnet arver det, men det står kun hos faderen.
+-- u: som s, men barnets navn er uden bindestreg. p: barnet har sit eget og hører ikke til en slægt.
+SELECT pg_temp.vb_familie('s','Zaxaria Prøv-Skov'),pg_temp.vb_familie('t','Zaxaria'),pg_temp.vb_familie('u','Zaxaria Prøv Skov'),pg_temp.vb_familie('p','Zaxaria') \g /dev/null
+DO $t$
+DECLARE v bigint; r record;
+BEGIN
+  PERFORM public.begin_change_set('vielse_barn','fixture',NULL,NULL);
+  INSERT INTO public.lineage(source_id,kode,navn,slaegtsnavn) VALUES (purge_test.id('kilde_b'),'VB','Kvisthøj','Kvisthøj') RETURNING id INTO v;
+  INSERT INTO public.person_lineage_membership(person_id,lineage_id,role) SELECT pg_temp.vb(x),v,'member' FROM unnest(ARRAY['s_far','s_barn','t_far','t_barn','u_far','u_barn']) x;
+  PERFORM purge_test.nyt();
+  FOR r IN SELECT * FROM (VALUES ('s_far','slægtsnavn','Prøv-Skov'),('t_far','slægtsnavn','Prøv-Skov'),('u_far','slægtsnavn','Prøv-Skov'),('p_barn','slægtsnavn_personligt','Prøv-Skov')) x(hvem,art,navn) LOOP
+    PERFORM public.red_opret_fakta('person',pg_temp.vb(r.hvem),r.art,r.navn,p_kilde_fritekst=>'opdigtet'); PERFORM purge_test.nyt();
+  END LOOP;
+  PERFORM pg_temp.vb_skal('børnene har faderens slægtsnavn',(SELECT string_agg(concat_ws(' ',v.rolle,q.visning_fuldt_navn),', ' ORDER BY v.rolle)
+    FROM vb_id v JOIN public.person q USING (id) WHERE v.rolle IN ('s_barn','t_barn','u_barn','p_barn')),'p_barn Zaxaria, s_barn Zaxaria Prøv-Skov, t_barn Zaxaria Prøv-Skov, u_barn Zaxaria Prøv Skov');
+END $t$;
+-- Et mellemnavn er barnets, også når det er magen til et slægtsnavn. e: et afløst slægtsnavn. b: mellemnavnet står kun i fødenavnet, og det er et gældende slægtsnavn.
+-- k: en anden slægts navn. c: slægtens navn og et gods står til sidst, og slægtsnavnet er registreret. o: som c med navnet i to ord uden streg.
+SELECT pg_temp.vb_familie('e','Zaxaria Granhøj Malurthøj'),pg_temp.vb_familie('b','Zaxaria Malurthøj'),pg_temp.vb_familie('k','Zaxaria Kvisthøj Malurthøj'),
+  pg_temp.vb_familie('c','Zaxaria Malurthøj til Prøvegård'),pg_temp.vb_familie('o','Zaxaria Prøv Skov (til Prøvegård)') \g /dev/null
+DO $t$
+DECLARE r record; j jsonb;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('e_barn','slægtsnavn','Granhøj'),('b_barn','slægtsnavn','Granhøj'),('b_barn','fødenavn','Zaxaria Granhøj Malurthøj'),('c_barn','slægtsnavn','Malurthøj'),('o_barn','slægtsnavn','Prøv-Skov')) x(hvem,art,navn) LOOP
+    PERFORM purge_test.nyt(); j:=public.red_opret_fakta('person',pg_temp.vb(r.hvem),r.art,r.navn,p_kilde_fritekst=>'opdigtet');
+    IF r.hvem='e_barn' THEN PERFORM purge_test.nyt(); PERFORM public.red_edit_oplysning((j->>'assertion_id')::bigint,'Malurthøj',p_kilde_fritekst=>'opdigtet'); END IF;
+  END LOOP;
+  PERFORM purge_test.nyt();
+  PERFORM pg_temp.vb_skal('det gamle slægtsnavn er en påstand, der ikke gælder',(SELECT string_agg(a.vaerdi_tekst||CASE WHEN c.id IS NULL THEN '' ELSE ' gælder' END,', ' ORDER BY a.id) FROM public.fact f
+    JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id LEFT JOIN public.conclusion c ON c.target_type='fact' AND c.valgt_assertion_id=a.id AND c.status='afklaret'
+    WHERE f.subjekt_type='person' AND f.subjekt_id=pg_temp.vb('e_barn') AND f.faktatype='slægtsnavn'),'Granhøj, Malurthøj gælder');
+END $t$;
+-- Dobbeltnavnet står kun i fødenavnet.
+SELECT public.red_opret_fakta('person',pg_temp.vb('f_barn'),'fødenavn','Zaxaria Karen-Petrea Malurthøj'),purge_test.nyt() \g /dev/null
+
+-- Én vielse pr. sag. vil: hvad der sker med vielsen og dens ene citat.
+CREATE TEMP TABLE vb_sag(nr int GENERATED ALWAYS AS IDENTITY,fam text,sag text,vaerdi text,dato text,paa_barnet boolean,citat text,side text,citat_dato text,kvalitet text,vil text,fact_id bigint,citation_id bigint);
+INSERT INTO vb_sag(fam,sag,vaerdi,dato,paa_barnet,citat,side,citat_dato,kvalitet,vil) VALUES
+  ('a','intet om barnet','i Sønderby','1960',false,'Kirkebogen','12','1961',NULL,'bliver, citation'),
+  ('a','slægtsnavnet alene',NULL,'1960',false,'slægten Malurthøjs papirer','12',NULL,NULL,'bliver, citation'),
+  ('a','fornavnet i citatet',NULL,'1960',false,'samme dag som Zaxarias daab','12',NULL,NULL,'bliver, slet'),
+  ('a','det ene led af dobbeltnavnet',NULL,'1960',false,'set af Grethe','12',NULL,NULL,'bliver, slet'),
+  ('a','forbogstav og slægtsnavn',NULL,'1960',false,'oplyst af Z. Malurthøj','12',NULL,NULL,'bliver, slet'),
+  ('a','fødselsåret i citatet',NULL,'1960',false,'protokollen for 1990','12',NULL,NULL,'bliver, slet'),
+  ('a','fornavnet i side',NULL,'1960',false,'Kirkebogen','Zaxarias blad',NULL,NULL,'bliver, slet'),
+  ('a','fornavnet i citatets dato',NULL,'1960',false,'Kirkebogen','12','da Zaxaria spurgte',NULL,'bliver, slet'),
+  ('a','fødselsåret i citatets dato',NULL,'1960',false,'Kirkebogen','12','hørt i foråret 1990 af en nabo',NULL,'bliver, slet'),
+  ('a','en ren dato i fødselsåret',NULL,'1960',false,'Kirkebogen','12','1990',NULL,'bliver, citation'),
+  ('a','fornavnet i kvalitet',NULL,'1960',false,'Kirkebogen','12',NULL,'ifølge Zaxaria','bliver, slet'),
+  ('a','fornavnet i påstanden','Zaxaria var med','1960',false,'Kirkebogen','12',NULL,NULL,'slettes'),
+  ('a','fødselsåret i påstanden','længe før 1990','1960',false,'Kirkebogen','12',NULL,NULL,'slettes'),
+  ('a','fornavnet i datoteksten',NULL,'1960, længe før Zaxaria',false,'Kirkebogen','12',NULL,NULL,'slettes'),
+  ('a','påstanden peger på barnet',NULL,'1960',true,'Kirkebogen','12',NULL,NULL,'slettes'),
+  ('m','et fornavn, der også er en måned',NULL,'5. august 1960',false,'Kirkebogen','12','5. august 1961',NULL,'bliver, citation'),
+  ('m','måneden er barnet i citatet',NULL,'5. august 1960',false,'ved Augusts daab','12',NULL,NULL,'bliver, slet'),
+  ('z','barnet har kun et forbogstav',NULL,'1960',false,'Kirkebogen','12',NULL,NULL,'slettes'),
+  ('f','et led af et dobbeltnavn i fødenavnet',NULL,'1960',false,'set af Petrea','12',NULL,NULL,'bliver, slet'),
+  ('n','barnet har intet navn',NULL,'1960',false,'Kirkebogen','12',NULL,NULL,'slettes');
+-- Et registreret slægtsnavn er som bogens: alene er det også forældrenes, og efter barnets fornavn eller forbogstav er det barnet.
+INSERT INTO vb_sag(fam,sag,vaerdi,dato,paa_barnet,citat,side,vil) SELECT f.fam,s.sag||' ('||f.fam||')',s.vaerdi,'1960',false,s.citat,'12',s.vil FROM unnest(ARRAY['s','t','u','p']) f(fam) CROSS JOIN (VALUES
+  ('registreret slægtsnavn alene i citatet',NULL,'Ulrik Prøv-Skovs papirer','bliver, citation'),('registreret slægtsnavn alene i påstanden','hos Ulrik Prøv-Skov','Kirkebogen','bliver, citation'),
+  ('registreret slægtsnavn, det ene led',NULL,'set af Ulrik Skov','bliver, citation'),('forbogstav og registreret slægtsnavn',NULL,'oplyst af Z. Prøv-Skov','bliver, slet'),
+  ('forbogstav og registreret slægtsnavn uden streg',NULL,'oplyst af Z. Prøv Skov','bliver, slet'),('fornavn og registreret slægtsnavn','Zaxaria Prøv-Skov var med','Kirkebogen','slettes')) s(sag,vaerdi,citat,vil);
+INSERT INTO vb_sag(fam,sag,vaerdi,dato,paa_barnet,citat,side,vil) VALUES
+  ('e','mellemnavn og afløst slægtsnavn',NULL,'1960',false,'set af Granhøj','12','bliver, slet'),('e','slægtsnavnet alene (e)','hos Ulrik Malurthøj','1960',false,'Kirkebogen','12','bliver, citation'),
+  ('b','mellemnavn, der kun står i fødenavnet',NULL,'1960',false,'set af Granhøj','12','bliver, slet'),('b','slægtsnavnet alene (b)',NULL,'1960',false,'slægten Malurthøjs papirer','12','bliver, citation'),
+  ('k','mellemnavn og en anden slægts navn',NULL,'1960',false,'set af Kvisthøj','12','bliver, slet'),('k','slægtsnavnet alene (k)',NULL,'1960',false,'slægten Malurthøjs papirer','12','bliver, citation'),
+  ('c','registreret slægtsnavn foran et gods','hos Ulrik Malurthøj','1960',false,'slægten Malurthøjs papirer','12','bliver, citation'),('c','forbogstav (c)',NULL,'1960',false,'oplyst af Z. Malurthøj','12','bliver, slet'),
+  ('o','slægtsnavn i to ord foran et gods','hos Ulrik Prøv Skov','1960',false,'set af Ulrik Prøv-Skov','12','bliver, citation'),('o','forbogstav (o)',NULL,'1960',false,'oplyst af Z. Prøv Skov','12','bliver, slet');
+DO $t$
+DECLARE s record; v_f bigint; v_a bigint; v_c bigint;
+BEGIN
+  PERFORM purge_test.nyt(); PERFORM public.begin_change_set('vielse_barn','fixture',NULL,NULL);
+  FOR s IN SELECT * FROM vb_sag ORDER BY nr LOOP
+    INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('family',pg_temp.vb(s.fam||'_fam'),'vielse') RETURNING id INTO v_f;
+    INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst,date_raw,objekt_type,objekt_id)
+      VALUES ('fact',v_f,s.vaerdi,s.dato,CASE WHEN s.paa_barnet THEN 'person' END,CASE WHEN s.paa_barnet THEN pg_temp.vb(s.fam||'_barn') END) RETURNING id INTO v_a;
+    INSERT INTO public.citation(assertion_id,source_id,citat_tekst,side,citat_dato,kvalitet) VALUES (v_a,purge_test.id('kilde_b'),s.citat,s.side,s.citat_dato,s.kvalitet) RETURNING id INTO v_c;
+    UPDATE vb_sag SET fact_id=v_f,citation_id=v_c WHERE nr=s.nr;
+  END LOOP;
+END $t$;
+CREATE TEMP TABLE vb_svar AS SELECT k.fam,x.* FROM (SELECT DISTINCT fam FROM vb_sag) k CROSS JOIN LATERAL private.person_purge_vielser(pg_temp.vb(k.fam||'_barn')) x;
+DO $t$
+DECLARE s record;
+BEGIN
+  FOR s IN SELECT * FROM vb_sag ORDER BY nr LOOP
+    PERFORM pg_temp.vb_skal(s.sag,CASE WHEN EXISTS (SELECT 1 FROM vb_svar x WHERE x.fam=s.fam AND x.art='fact' AND x.id=s.fact_id)
+      THEN 'bliver, '||(SELECT x.art FROM vb_svar x WHERE x.fam=s.fam AND x.art IN ('citation','slet') AND x.id=s.citation_id) ELSE 'slettes' END,s.vil);
+  END LOOP;
+  PERFORM pg_temp.vb_skal('sager',(SELECT count(*)::text FROM vb_sag),'54');
+END $t$;
+\echo OK vielse_barn_sager
+
+-- Historikken: en kilde, der er rettet, en påstand, der er slettet, og en rettet læsning. Barnets navn er væk, også i det, der kun står i ændringsloggen,
+-- og vielsens egen historik bliver.
+SELECT pg_temp.vb_familie('h','Ildefonsus Malurthøj') \g /dev/null
+DO $t$
+DECLARE j jsonb; v_a bigint; v_f bigint;
+BEGIN
+  j:=public.red_opret_fakta('family',pg_temp.vb('h_fam'),'vielse',NULL,p_date_raw=>'1960',p_kilde_fritekst=>'Kirkebogen, samme dag som Ildefonsus blev døbt');
+  v_f:=(j->>'fact_id')::bigint; INSERT INTO vb_id VALUES ('h_vielse',v_f),('h_foerste',(j->>'assertion_id')::bigint);
+  PERFORM purge_test.nyt(); PERFORM public.red_edit_oplysning(pg_temp.vb('h_foerste'),NULL,p_date_raw=>'1960',p_kilde_fritekst=>'Kirkebogen',p_erstat_egen=>true);
+  INSERT INTO vb_id VALUES ('h_saet',purge_test.saet());
+  PERFORM purge_test.nyt(); SELECT max(id) INTO v_a FROM public.assertion WHERE target_type='fact' AND target_id=v_f;
+  PERFORM public.red_edit_oplysning(v_a,'Ildefonsus så det',p_date_raw=>'1961',p_kilde_fritekst=>'fortalt af Ildefonsus');
+  PERFORM purge_test.nyt(); PERFORM public.red_slet_oplysning((SELECT max(id) FROM public.assertion WHERE target_type='fact' AND target_id=v_f));
+  PERFORM purge_test.nyt(); PERFORM public.begin_change_set('vielse_barn','rettet læsning','family',pg_temp.vb('h_fam'));
+  WITH x AS (INSERT INTO public.paastand_korrektion(assertion_id,grund,foer,efter,change_set_id) SELECT a.id,'ocr',jsonb_build_object('vaerdi_tekst',k.foer),'{}',purge_test.saet()
+      FROM public.assertion a CROSS JOIN (VALUES ('Ildefonsus'),('Sønderbv')) k(foer) WHERE a.target_type='fact' AND a.target_id=v_f RETURNING id,foer)
+  INSERT INTO vb_id SELECT CASE WHEN foer->>'vaerdi_tekst'='Ildefonsus' THEN 'h_ret_barn' ELSE 'h_ret_andet' END,id FROM x;
+  PERFORM purge_test.nyt();
+  PERFORM pg_temp.vb_skal('opsætningen har navnet i loggen',((SELECT count(*) FROM public.change_event WHERE tabel IN ('assertion','citation') AND concat(foer,efter) ILIKE '%ildefonsus%')>=5)::text,'true');
+END $t$;
+DO $t$
+DECLARE v_sha text:=public.red_slet_person_helt_preview(pg_temp.vb('h_barn'))->>'sha256';
+BEGIN
+  PERFORM purge_test.nyt(); PERFORM public.red_slet_person_helt(pg_temp.vb('h_barn'),v_sha); PERFORM purge_test.nyt();
+END $t$;
+DO $t$
+BEGIN
+  PERFORM pg_temp.vb_skal('barnets navn i loggen',(SELECT string_agg(tabel||' '||op,', ') FROM public.change_event WHERE concat(foer,efter) ILIKE '%ildefonsus%'),NULL);
+  PERFORM pg_temp.vb_skal('rettelsen med barnets navn',(SELECT count(*)::text FROM public.paastand_korrektion WHERE id=pg_temp.vb('h_ret_barn')),'0');
+  PERFORM pg_temp.vb_skal('en anden rettelse',(SELECT count(*)::text FROM public.paastand_korrektion WHERE id=pg_temp.vb('h_ret_andet')),'1');
+  PERFORM pg_temp.vb_skal('vielsen',(SELECT count(*)::text FROM public.fact WHERE id=pg_temp.vb('h_vielse')),'1');
+  PERFORM pg_temp.vb_skal('vielsens egen historik',(SELECT count(*)::text FROM public.change_event WHERE tabel='fact' AND op='INSERT' AND row_pk->>'id'=pg_temp.vb('h_vielse')::text),'1');
+  PERFORM pg_temp.vb_skal('den rettede kildes historik',((SELECT count(*) FROM public.change_event WHERE tabel='citation' AND efter->>'citat_tekst'='Kirkebogen' OR tabel='citation' AND concat(foer,efter) ILIKE '%kirkebogen%')>0)::text,'true');
+  PERFORM pg_temp.vb_skal('familien og forældrene',(SELECT count(*)::text FROM public.family_member WHERE family_id=pg_temp.vb('h_fam')),'2');
+  -- En fortrydelse af rettelsen må ikke hente navnet frem.
+  BEGIN PERFORM public.red_fortryd_change_set(pg_temp.vb('h_saet'),false); EXCEPTION WHEN OTHERS THEN NULL; END;
+  PERFORM pg_temp.vb_skal('navnet efter en fortrydelse',(SELECT count(*)::text FROM public.citation WHERE citat_tekst ILIKE '%ildefonsus%'),'0');
+END $t$;
+\echo OK vielse_barn_historik
 \endif
