@@ -298,5 +298,15 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 - [ ] Generalprøve på en lokal kopi. Uafhængigt review (Opus, high) af hele PR'en med særlig vægt på de to DEFINER-kroppe og på det, der er ændret efter reviewet i opgave 6.
 - [ ] Kladde-PR med titlen `[MERGE IKKE – prod-DDL først] feat(db): udsnit af registret (#622)` og målingerne fra opgave 1.
 
+**Generalprøven 1/1 på en frisk kopi af prod (efter §137):** alle trin grønne. Blokken tager 4-6 ms og låser ingen tabel; med alle kontroller er transaktionen åben i 16 s.
+Første kald som gæst på en ny forbindelse, 4.076 synlige og 569 skjulte personer:
+
+| Kald | Tid | Mens slægtled venter | Tegn |
+|---|---|---|---|
+| Slægtsudsnit, seks slægter | 12-141 ms | 186-365 ms | 17.000-1.100.000 |
+| Navnelisten, del 0-3 | 91-307 ms | 179-363 ms | 11.000-880.000 |
+| Besiddelsernes slægter | 46 ms | 138 ms | 16.000 |
+| To personers aner | 48 ms | 142 ms | 43.000 |
+
 **Her stopper planen.** Udrulningen i prod kræver projektejerens særskilte ja, en frisk sikkerhedskopi og grøn CI, og kommer efter #990, #991 og #976 eller mellem dem efter aftale. Bagefter måles kaldene
 i prod som gæst, og trin 2 får sin egen plan.
