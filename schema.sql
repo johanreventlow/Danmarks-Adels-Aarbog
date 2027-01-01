@@ -45170,7 +45170,8 @@ BEGIN
        AND EXISTS (
          SELECT 1
            FROM private.interpretation_promotion_rule r
-           -- OFFSET 0: påstand og faktum findes på deres id, før reglen prøves. Ellers kan planen løbe alle fakta af reglens type igennem.
+           -- OFFSET 0 er en forebyggelse: påstand og faktum findes på deres id, før reglen prøves. Den langsomme plan, hvor alle fakta af reglens type
+           -- løbes igennem, er ikke set; kontrollen kunne ikke genskabe den.
            CROSS JOIN (SELECT a.vaerdi_tekst,a.date_raw,f.faktatype,f.subjekt_type,f.subjekt_id
                          FROM public.assertion a JOIN public.fact f ON f.id=a.target_id
                         WHERE a.id=v_p.target_id AND a.target_type='fact' OFFSET 0) m
@@ -45268,6 +45269,8 @@ REVOKE ALL ON FUNCTION private.forhold_felt_ok(jsonb,text,text) FROM PUBLIC,anon
 --    "rolle":<felt>,             embede: positioner eller sum (forhold_felt_ok); gods: {"kode":"<ejerrolle>"}, et af de fem ord
 --    "periode":<felt>|null,      null: påstanden har ingen periode
 --    "naevnt_som":true|false}    true: påstandens date_qualifier er floruit; kun embeder
+-- Forholdet selv låses hverken i validatoren eller ved en tekstrevision, kun påstanden. Det er et valg: ingen funktion ændrer person eller målart på et
+-- forhold, og slettes forholdet, slettes den låste påstand med det.
 CREATE OR REPLACE FUNCTION private.relation_binding_ok(p_promotion_id uuid)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $relation_binding_ok$
 -- Ét opslag pr. række på dens egen nøgle, og reglen først, som family_event_binding_ok. Svarer aldrig NULL.
@@ -45290,6 +45293,8 @@ BEGIN
   IF v_cur.id IS DISTINCT FROM v_fortolkning THEN RETURN false; END IF;
   IF v_cur.status IS DISTINCT FROM 'accepted' THEN RETURN false; END IF;
   IF (v_cur.predicate=v_praedikat AND v_cur.interpretation_kind=v_slags) IS NOT TRUE THEN RETURN false; END IF;
+  -- Hele værdien, ikke kun teksten: en hændelses normaliserede form kan dækkes alene.
+  IF strpos(v_cur.value::text,'█')>0 THEN RETURN false; END IF;
   v_tekst:=private.forhold_tekst(v_cur.interpretation_kind,v_cur.value);
   IF v_tekst IS NULL THEN RETURN false; END IF;
 

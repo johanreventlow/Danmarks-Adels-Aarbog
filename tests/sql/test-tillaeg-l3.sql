@@ -245,6 +245,8 @@ BEGIN
     ('dækket tekst i forslaget','tjeneste','UPDATE private.interpretation SET value=''"Sekondløjtnant ved ███████ ████████"'' WHERE id=@i','false'),
     ('dækket tekst i et godsforslag','gods','UPDATE private.interpretation SET value=''"███ █████████ ██ █████████"'' WHERE id=@i','false'),
     ('dækket tekst i en hændelse','køb','UPDATE private.interpretation SET value=''{"raw":"█████ 1701 █████████"}'' WHERE id=@i','false'),
+    ('dækket tekst kun i hændelsens normaliserede form','køb','UPDATE private.interpretation SET value=value||''{"normalized":{"sted":"█████████"}}'' WHERE id=@i','false'),
+    ('et forslag uden et eneste ord','gods','UPDATE private.interpretation SET value=''"– ."'' WHERE id=@i','false'),
     ('dækket rolle, og summen passer','læst','WITH a AS (UPDATE public.assertion SET vaerdi_tekst=''████'' WHERE id=@a)
        UPDATE private.interpretation_promotion SET evidence=jsonb_set(evidence,''{rolle,sha256}'',to_jsonb(pg_temp.tl3_sum(''████''))) WHERE id=@b','false'),
     ('dækket periode, og summen passer','læst','WITH a AS (UPDATE public.assertion SET date_raw=''████'' WHERE id=@a)

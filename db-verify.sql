@@ -17084,7 +17084,7 @@ DECLARE r record; v_proc oid; v_acl text[]; v_ref jsonb:=private.relation_child_
   v_par jsonb;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '435a721710786cf13c4535976fbf7289' ELSE '3ffc733d1d85109600181f0261a952ed' END) END,'search_path=pg_catalog',false,ARRAY[]::text[]),
+    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '435a721710786cf13c4535976fbf7289' ELSE '9dcedb6045610ecf85411bee6368985f' END) END,'search_path=pg_catalog',false,ARRAY[]::text[]),
     ('private.foraeldre_par_vaerdi_ok(jsonb)','afea33e620ebe2e1e82b7e97a0a13786','search_path=pg_catalog',true,ARRAY[]::text[]),
     ('private.boerneklausul_observation(uuid,integer,integer)','d112a2630780ace9f36b249e648799fb','search_path=pg_catalog',false,ARRAY[]::text[]),
     ('public.red_apply_reimport_family_create(uuid,text,jsonb)','3a8dc1612b0eda182e91dc414cb4808c','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
@@ -17908,7 +17908,7 @@ BEGIN
     ('private.date_span_matches(jsonb,text,text)','f87567a48db9bfe4848a582fa2873fd6','i',false,'search_path=pg_catalog'),
     ('private.binding_value_matches(text,jsonb,text,text)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN 'd0ac7030fb8aed2e21948b30a1ca4a92' ELSE 'dc219c1065e41447aea09927d861ac7b' END,'i',false,'search_path=pg_catalog'),
     ('private.family_event_binding_ok(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN '95d651133bcef236971d21227680751f' ELSE 'f12bb49704849940f0ef7a29e930511b' END,'s',false,'search_path=pg_catalog'),
-    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '435a721710786cf13c4535976fbf7289' ELSE '3ffc733d1d85109600181f0261a952ed' END) END,'s',false,'search_path=pg_catalog'),
+    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '435a721710786cf13c4535976fbf7289' ELSE '9dcedb6045610ecf85411bee6368985f' END) END,'s',false,'search_path=pg_catalog'),
     ('private.validate_interpretation_promotion_rule_predicate()',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN '55be3e4e4fb1d8dad1db559a0f3ee869' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '4cc47437253930ad72a6540acaf01e36' ELSE '43c1c3c1b9ced45ea91cc90cab95576f' END) END,'v',true,'search_path=pg_catalog, private'),
     ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN 'f39ce5a4db3f2deae2fb783c25aa7fce' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '3237b10d9d4082030a883dd970881675' ELSE '0fcf680d4f1ca422b9d9ed3674abeff9' END) END,'v',false,'search_path=pg_catalog, public, private'),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN '44c51a0aa8a14fad3cca27252e0e1b36' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '251c3c62ee4c6c9056635edf6a2bb7db' ELSE '2f26dd95659e8ac0c5b9e3c8896f14c3' END) END,'v',true,'search_path=pg_catalog, public, private')
@@ -18151,7 +18151,7 @@ BEGIN
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NOT NULL THEN 'ebf1e5228b54ba7b3c2deb82199176e7' WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN 'cbb9ac256bbbec48de7d507b01b86d4f' ELSE '7fca311ec1c63f033de27a26ff64983c' END,'v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
     ('private.tillaeg_vielse_promotion(uuid)','fd96cea1a207e91fcb21e6c6c5808b94','s',false,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '97f2e04ebf07e296b6622a74bae12b6b' ELSE '65c576fd09f37c3ffd03b43a705806ba' END,'v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
-    ('private.assertion_binding_current(uuid)',(CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '435a721710786cf13c4535976fbf7289' ELSE '3ffc733d1d85109600181f0261a952ed' END),'s',false,'search_path=pg_catalog',''),
+    ('private.assertion_binding_current(uuid)',(CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '435a721710786cf13c4535976fbf7289' ELSE '9dcedb6045610ecf85411bee6368985f' END),'s',false,'search_path=pg_catalog',''),
     ('private.family_event_binding_ok(uuid)','f12bb49704849940f0ef7a29e930511b','s',false,'search_path=pg_catalog',''),
     ('private.tillaeg_daekning(uuid)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '50ab0eda2f55025d8dbe2c2cca1afa07' ELSE '52f19f776f846611c363adc944f0480e' END,'s',true,'search_path=pg_catalog, private',''),
     ('private.import_daekning(uuid)','d997860c36ba509c1e6b296b57875950','s',true,'search_path=pg_catalog, public, private',''),
@@ -18603,8 +18603,8 @@ BEGIN
   FOR v_r IN SELECT * FROM (VALUES
     ('private.forhold_tekst(text,jsonb)','46e03fdb5549b0868d3f79c3ed3500bf','i',false,'search_path=pg_catalog'),
     ('private.forhold_felt_ok(jsonb,text,text)','43c922c2d602a445d6beeead8ce2e405','i',false,'search_path=pg_catalog'),
-    ('private.relation_binding_ok(uuid)','322fe5166642881888be51f3da4f80aa','s',false,'search_path=pg_catalog'),
-    ('private.assertion_binding_current(uuid)','3ffc733d1d85109600181f0261a952ed','s',false,'search_path=pg_catalog'),
+    ('private.relation_binding_ok(uuid)','1d496f2bd873406eeac769605d085b5f','s',false,'search_path=pg_catalog'),
+    ('private.assertion_binding_current(uuid)','9dcedb6045610ecf85411bee6368985f','s',false,'search_path=pg_catalog'),
     ('private.validate_interpretation_promotion_rule_predicate()','43c1c3c1b9ced45ea91cc90cab95576f','v',true,'search_path=pg_catalog, private'),
     ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','0fcf680d4f1ca422b9d9ed3674abeff9','v',false,'search_path=pg_catalog, public, private'),
     ('private.validate_interpretation_promotion_items(jsonb,boolean)','2f26dd95659e8ac0c5b9e3c8896f14c3','v',true,'search_path=pg_catalog, public, private'),
