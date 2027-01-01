@@ -148,9 +148,11 @@ test('efter et gem viser listen, overskriften og sletteboksen det nye navn og å
 test('kan linjen ikke hentes igen, siges det, og »Hent igen« henter den', async () => {
   await etGem();
   linje = { ...linje, navn: 'Eksempel Rettet' };
-  mocks.fetchRedaktionPersoner.mockRejectedValueOnce(new Error('eksempelfejl'));
+  mocks.fetchRedaktionPersoner.mockRejectedValueOnce(new Error('eksempelfejl')).mockRejectedValueOnce(new Error('eksempelfejl'));
   gem();
   fireEvent.click(await screen.findByRole('button', { name: 'Hent linjen igen' }));
+  await screen.findByText('Det lykkedes ikke. Prøv igen om lidt.'); // også andet forsøg fejlede
+  fireEvent.click(screen.getByRole('button', { name: 'Hent linjen igen' }));
   expect((await screen.findAllByText('Eksempel Rettet')).length).toBeGreaterThanOrEqual(2);
   expect(screen.queryByText(/kunne ikke hentes igen for/)).toBeNull();
 });

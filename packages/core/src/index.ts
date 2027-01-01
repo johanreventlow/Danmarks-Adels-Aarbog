@@ -169,3 +169,4 @@ export * from './fejlmelding';
 // Databasens felter som typer (#860 R39-22), lavet af schema.sql.
 export type { Database, Json, RpcNavn } from './databaseTyper';
 export * from './dbId';
+export * from './redaktionLaes';

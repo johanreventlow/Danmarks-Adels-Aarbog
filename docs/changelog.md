@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-01 — Ti læseregler i Redaktionen deles af web og mobil (#860 R39-21)
+
+Ti regler for, hvordan tidslinje, familie, minihistorier, tekster og billedkøer læses, stod ens på web og mobil og bor nu ét sted: `packages/core/src/redaktionLaes.ts`. Intet ser anderledes
+ud. Fejler »Hent linjen igen« endnu en gang, siger webredaktionen det nu (rest af R39-10). Ingen databaseændring.
+
 ## 2027-01-01 — Testene fanger et omdøbt felt i databasen (#860 R39-22, #820 R38-38)
 
 Databasens tabeller, felter og funktioner findes nu som typer i `packages/core/src/databaseTyper.ts`, lavet af `schema.sql`, og begge apps bruger dem. Omdøbes et felt, appene bruger, bliver
