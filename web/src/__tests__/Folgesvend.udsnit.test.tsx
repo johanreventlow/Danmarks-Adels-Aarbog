@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Slægtens side og kort på slægtens udsnit (#622 punkt 1b, trin 2), prøvet på hele læsersiden. Routeren, bogmærkerne, hentUdsnit og byggerne er de
 // rigtige; kun databasen og sidernes udseende er attrapper. Opdigtede data.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { kredsSvar, personRaekke, raekker } from '../test/kredsSvar';
 
@@ -105,13 +105,13 @@ afterEach(cleanup);
 describe('hvilket grundlag siden bruger', () => {
   test('gæst: slægtens side henter kun udsnittet, og besiddelserne står hos databasens slægt', async () => {
     await start('/slaegt/reventlow');
-    expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser'); // også den uden kendt ejer, som i dag
+    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser')); // også den uden kendt ejer, som i dag
     await gaa('/slaegt/ask');
-    expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser');
+    await waitFor(() => expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser'));
     await gaa('/slaegt/ask/besiddelser?visning=kort');
-    expect(side()).toBe('kort over 2, 3 punkter'); // to fødesteder og besiddelsen
+    await waitFor(() => expect(side()).toBe('kort over 2, 3 punkter')); // to fødesteder og besiddelsen
     await gaa('/slaegt/reventlow');
-    expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser');
+    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser'));
     expect([udsnitKald(), kald('public_besiddelse_slaegter').length]).toEqual([['1', '2'], 1]);
     expect(mocks.loadModel).not.toHaveBeenCalled();
   });
@@ -120,25 +120,25 @@ describe('hvilket grundlag siden bruger', () => {
     await gaa('/min-side');
     expect(mocks.loadModel).toHaveBeenCalledTimes(1);
     await gaa('/slaegt/reventlow');
-    expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser');
+    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser'));
     expect([udsnitKald(), mocks.loadModel.mock.calls.length]).toEqual([['2'], 1]);
   });
   test('redaktøren bruger hele registret', async () => {
     mocks.currentSession.mockResolvedValue({ email: 'r@example.test', role: 'redaktion', userId: 'u2' });
     await start('/slaegt/ask');
-    expect(side()).toContain('Asger, Berta');
+    await waitFor(() => expect(side()).toContain('Asger, Berta'));
     expect([udsnitKald().length, mocks.loadModel.mock.calls.length]).toEqual([0, 1]);
   });
   test('slægtslisten kan ikke hentes: Reventlows side vises af hele registret', async () => {
     mocks.slaegter.mockRejectedValue(new Error('net'));
     await start('/slaegt/reventlow');
-    expect(side()).toContain('Otto');
+    await waitFor(() => expect(side()).toContain('Otto'));
     expect([udsnitKald().length, mocks.loadModel.mock.calls.length]).toEqual([0, 1]);
   });
   test('databasen kender ikke funktionen: hele registret', async () => {
     udsnit = () => ({ data: null, error: { code: 'PGRST202', message: 'x' } });
     await start('/slaegt/ask');
-    expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser');
+    await waitFor(() => expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser'));
     expect(mocks.loadModel).toHaveBeenCalledTimes(1);
   });
 });
@@ -148,17 +148,17 @@ describe('når noget går galt eller skifter', () => {
     udsnit = () => TRAVL;
     await start('/slaegt/ask');
     await ro(900);
-    expect(screen.getByText(FEJLSIDE)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(FEJLSIDE)).toBeTruthy());
     expect([udsnitKald().length, mocks.loadModel.mock.calls.length]).toEqual([2, 0]);
     udsnit = udsnitSvar;
     fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
     await ro();
-    expect(side()).toContain('Asger, Berta');
+    await waitFor(() => expect(side()).toContain('Asger, Berta'));
   });
   test('slægten findes ikke for læseren', async () => {
     udsnit = () => ({ data: null, error: null });
     await start('/slaegt/ask');
-    expect(screen.getByText('Slægten findes ikke her')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Slægten findes ikke her')).toBeTruthy());
     expect(mocks.loadModel).not.toHaveBeenCalled();
   });
   test('to hurtige skift: kun den sidste slægt vises', async () => {
@@ -167,9 +167,9 @@ describe('når noget går galt eller skifter', () => {
     await start('/slaegt/ask');
     await gaa('/slaegt/reventlow');
     await a.loes(udsnitSvar('2'));
-    expect(side()).toContain('Reventlow: henter');
+    await waitFor(() => expect(side()).toContain('Reventlow: henter'));
     await b.loes(udsnitSvar('1'));
-    expect(side()).toContain('Reventlow: Karen, Otto');
+    await waitFor(() => expect(side()).toContain('Reventlow: Karen, Otto'));
   });
   test('login, mens udsnittet er på vej: gæstens svar vises aldrig, og alt hentes igen', async () => {
     const gaest = udskudt();
@@ -181,7 +181,7 @@ describe('når noget går galt eller skifter', () => {
     await ro();
     const ja = udsnitSvar('2');
     await gaest.loes({ ...ja, data: { ...ja.data, personer: [personRaekke({ id: '3', visning_navn: 'Gæstens svar' })] } });
-    expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser');
+    await waitFor(() => expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser'));
     expect([udsnitKald().length, mocks.loadModel.mock.calls.length]).toEqual([2, 0]);
   });
   test('login efter besøget: også besiddelsernes slægt hentes igen', async () => {
@@ -189,7 +189,7 @@ describe('når noget går galt eller skifter', () => {
     mocks.currentSession.mockResolvedValue(MEDLEM);
     await act(async () => { mocks.auth!('SIGNED_IN', 'u1'); });
     await ro();
-    expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser');
+    await waitFor(() => expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser'));
     expect([udsnitKald().length, kald('public_besiddelse_slaegter').length]).toEqual([2, 2]);
   });
 });
@@ -231,45 +231,45 @@ describe('fund fra gennemgangen af PR 1034', () => {
     slaegterneFejler(1);
     await start('/slaegt/ask');
     await ro(600);
-    expect([side(), screen.queryByText(MANGLER)]).toEqual(['Ask: Asger, Berta; 1 besiddelser', null]);
+    await waitFor(() => expect([side(), screen.queryByText(MANGLER)]).toEqual(['Ask: Asger, Berta; 1 besiddelser', null]));
   });
   test.each([['/slaegt/ask', 'Ask: Asger, Berta; ukendt antal besiddelser', 'Ask: Asger, Berta; 1 besiddelser'], [KORT, 'kort over 2, 2 punkter', KORTET]])(
     'besiddelsernes slægt fejler to gange på %s: det siges, og »Prøv igen« henter dem', async (sti, foer, efter) => {
       slaegterneFejler(2);
       await start(sti);
       await ro(600);
-      expect(side()).toBe(foer);
-      expect(screen.getByText(MANGLER)).toBeTruthy();
+      await waitFor(() => expect(side()).toBe(foer));
+      await waitFor(() => expect(screen.getByText(MANGLER)).toBeTruthy());
       igen();
       await ro();
-      expect([side(), screen.queryByText(MANGLER)]).toEqual([efter, null]);
+      await waitFor(() => expect([side(), screen.queryByText(MANGLER)]).toEqual([efter, null]));
     });
   test('besiddelsernes slægt fejlede: en anden slægt prøver selv igen, og listen over besiddelser er ikke ramt', async () => {
     slaegterneFejler(2);
     await start('/slaegt/ask');
     await ro(600);
     await gaa('/slaegt/reventlow');
-    expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser');
+    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser'));
     cleanup();
     slaegterneFejler(99);
     await start('/slaegt/ask');
     await ro(600);
     await gaa('/slaegt/ask/besiddelser');
     expect(screen.queryByText(/kunne ikke hentes/)).toBeNull();
-    expect(screen.getByText('Gods 71')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Gods 71')).toBeTruthy());
   });
   test('et login glemmer både fejlen og den forrige læsers sammenlægninger', async () => {
     slaegterneFejler(2);
     mocks.bogmaerker = ['11'];
     await start('/slaegt/reventlow');
     await ro(600);
-    expect(screen.getByText(MANGLER)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(MANGLER)).toBeTruthy());
     const ja = udsnitSvar('1');
     udsnit = () => ({ ...ja, data: { ...ja.data, samme_som: [] } }); // for den nye læser er 11 ikke lagt sammen med 1
     mocks.currentSession.mockResolvedValue(MEDLEM);
     await act(async () => { mocks.auth!('SIGNED_IN', 'u1'); });
     await ro(); await ro();
-    expect([side(), screen.queryByText(MANGLER)]).toEqual(['Reventlow: Karen, Otto, Otto; 2 besiddelser', null]);
+    await waitFor(() => expect([side(), screen.queryByText(MANGLER)]).toEqual(['Reventlow: Karen, Otto, Otto; 2 besiddelser', null]));
     expect(['1', '11'].map(mocks.feed!.hasBookmark)).toEqual([false, true]);
   });
   test('rollen hænger: »Prøv igen« slår den op igen', async () => {
@@ -282,15 +282,16 @@ describe('fund fra gennemgangen af PR 1034', () => {
       await vent(10); await vent(10_500);
       const foer = mocks.currentSession.mock.calls.length;
       mocks.currentSession.mockResolvedValue(null);
-      expect(screen.getByText('Det tager længere end normalt.')).toBeTruthy();
+      await waitFor(() => expect(screen.getByText('Det tager længere end normalt.')).toBeTruthy());
       igen();
       await vent(50); await vent(50);
       expect(mocks.currentSession.mock.calls.length).toBe(foer + 1);
-      expect(side()).toContain('Asger, Berta');
+      await waitFor(() => expect(side()).toContain('Asger, Berta'));
     } finally { vi.useRealTimers(); }
   });
   test.each(['/slaegt/ask', KORT])('forkert adgangskode: %s bliver stående bag dialogen', async (sti) => {
     await start(sti);
+    await waitFor(() => expect(side()).toMatch(/1 besiddelser|3 punkter$/));
     const foer = side(), nej = udskudt();
     mocks.signIn.mockImplementation(() => nej.p.then(() => { throw new Error('forkert'); }));
     fireEvent.click(screen.getAllByRole('button', { name: /Log ind/ })[0]);
@@ -301,7 +302,7 @@ describe('fund fra gennemgangen af PR 1034', () => {
     expect(mocks.signIn).toHaveBeenCalledTimes(1);
     expect([foer?.includes('henter'), side()]).toEqual([false, foer]);
     await nej.loes(null);
-    expect([side(), udsnitKald()]).toEqual([foer, ['2']]);
+    await waitFor(() => expect([side(), udsnitKald()]).toEqual([foer, ['2']]));
   });
   test('hele registret lander, mens kortet vises: kortet bliver stående', async () => {
     const m = udskudt();
@@ -309,29 +310,29 @@ describe('fund fra gennemgangen af PR 1034', () => {
     await start(KORT);
     await gaa('/min-side');
     await gaa(KORT);
-    expect(side()).toBe(KORTET);
+    await waitFor(() => expect(side()).toBe(KORTET));
     await m.loes(fuldModel(ALT));
-    expect(side()).toBe(KORTET);
+    await waitFor(() => expect(side()).toBe(KORTET));
     await gaa('/slaegt/reventlow'); // næste slægt bruger det, der er hentet
-    expect([side(), udsnitKald()]).toEqual(['Reventlow: Karen, Otto; 2 besiddelser', ['2']]);
+    await waitFor(() => expect([side(), udsnitKald()]).toEqual(['Reventlow: Karen, Otto; 2 besiddelser', ['2']]));
   });
   test('ufuldstændigt udsnit: det siges, og »Prøv igen« tømmer ikke kortet', async () => {
     mocks.travle.add('source');
     await start(KORT);
     await ro(900);
-    expect(side()).toBe(KORTET);
+    await waitFor(() => expect(side()).toBe(KORTET));
     mocks.travle.clear();
     const nyt = udskudt();
     udsnit = () => nyt.p;
     const set: (string | null)[] = [];
     const ser = new MutationObserver(() => set.push(side()));
     ser.observe(document.body, { subtree: true, childList: true, characterData: true });
-    expect(screen.getByText(MANGLER)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(MANGLER)).toBeTruthy());
     igen();
     await nyt.loes(udsnitSvar('2'));
     await ro();
     ser.disconnect();
-    expect([side(), screen.queryByText(MANGLER)]).toEqual([KORTET, null]);
+    await waitFor(() => expect([side(), screen.queryByText(MANGLER)]).toEqual([KORTET, null]));
     expect(set.filter((s) => s !== KORTET)).toEqual([]);
   });
 });
