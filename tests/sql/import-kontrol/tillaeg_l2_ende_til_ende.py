@@ -396,6 +396,11 @@ def forny(l3: dict, p: dict, hvornaar: str) -> None:
     kraev(not overset, f"fornyelsen overser: {overset}")
 
 
+def l2_bindinger() -> int:
+    """Bindinger til de fire nye regler: det, tilbagerulningen af blokken ser efter (L2_FORTRYD_BRUGT)."""
+    return int(psql("SELECT count(*) FROM private.interpretation_promotion WHERE rule_key IN ('person-floruit-v1','person-baptism-v1','person-burial-v1','person-decoration-v1')"))
+
+
 def main() -> int:
     ny_base(BASE, f"{PRAEFIKS}_grund")
     p = personer()
@@ -417,7 +422,9 @@ def main() -> int:
     print("OK 5 L3's binding fornyes, når kun L2 har skrevet, og stopper, når en anden har rettet i målet eller i L2's egne rækker")
 
     set_udgivet = billede(p)
+    kraev(l2_bindinger() > 0, "udgivelsen har ingen bindinger til de nye regler")
     fortryd(t)
+    kraev(l2_bindinger() == 0, "fortrydelsen efterlader bindinger til de nye regler")
     rest = [x for x in forskel(foer, aftryk()) if x.startswith("public.") and x not in ("public.change_set", "public.change_event")]
     kraev(rest == [] and billede(p) == set_foer, f"fortrydelsen efterlader ændringer i {rest}")
     tp.redaktoer(f"public.red_genaabn_import('{imp}')")
