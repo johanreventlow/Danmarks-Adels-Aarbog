@@ -17,6 +17,12 @@ Oplysningerne fra Reventlows præsenslister i årbøgerne fra 1997-99 til 2012-1
 eller står ved siden af det, vi vidste. Gæster og medlemmer ser de samme personer som før; nulevende ses stadig kun af redaktionen, og bopæl er ikke med. Nye børn og ægtefæller kunne
 ikke oprettes endnu. Se [§138](database-historik.md).
 
+## 2026-12-31 — Redaktøren kan finde den rette person, når to skal kobles (#552, review 40)
+
+Vinduet, hvor redaktøren vælger et barn, en partner eller »samme person«, søger nu som personlisten, så »bent 1701« og »Reventlov« også giver træffere. Hver træffer viser årbogens
+udgave og nummer, og det gør den smalle personliste ved siden af en post også, så samme person i to udgaver kan kendes fra hinanden. Er der flere end 40 træffere, står det
+der. Kun web, ingen databaseændring.
+
 ## 2026-12-31 — Redaktionen åbner på et overblik, med fælles søgning og ny menu (#552, etape 3c)
 
 Redaktørens forside viser, hvad der kræver stillingtagen, med antal og link til listen, og de seneste ændringer på tværs af alle poster, som kan fortrydes derfra. Ét søgefelt finder

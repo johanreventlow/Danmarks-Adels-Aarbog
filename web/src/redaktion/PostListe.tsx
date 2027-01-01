@@ -83,8 +83,9 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
         <>
           <span style={{ flex: 1, minWidth: 0 }}>
             <span style={{ ...AFKORT, display: 'block', fontFamily: T.serif, fontSize: 16.5, fontWeight: 600, lineHeight: 1.05 }}>{r.navn}</span>
-            {/* Samme par står ofte i to udgaver; i den smalle liste kan de kun kendes fra hinanden på udgaven. */}
+            {/* Samme person og samme par står ofte i to udgaver; i den smalle liste kan de kun kendes fra hinanden på udgaven. */}
             <span style={{ ...AFKORT, display: 'block', fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 1 }}>{(slags.key === 'family' ? [r.noegle, r.sted] : [r.noegle]).filter(Boolean).join(' · ')}</span>
+            {slags.key === 'person' && r.sted && <span title={r.sted} style={{ ...AFKORT, display: 'block', fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 1 }}>{r.sted}</span>}
           </span>
           {r.maerker.includes('privat') && <span style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: '.06em', textTransform: 'uppercase', color: T.danger, flex: 'none' }}>privat</span>}
         </>
