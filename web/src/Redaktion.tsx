@@ -1212,10 +1212,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, []);
 
   // Fejlen står i felterne, der bruger koblingerne: en tom liste ville ligne »ingen« (#860 R39-12).
-  const hentSammeSom = useCallback((id: string, gen: number, meld?: (e: unknown) => void) => {
+  const hentSammeSom = useCallback((id: string, gen: number) => {
     const aktuel = () => gen === personGenRef.current;
     fetchSammeSomLinks(id).then((v) => { if (aktuel()) { setSammeSom(v); setSammeSomHentning(null); } })
-      .catch((e) => { console.warn('[redaktion] samme-person-koblinger kunne ikke hentes:', e); if (aktuel()) setSammeSomHentning('fejl'); meld?.(e); });
+      .catch((e) => { console.warn('[redaktion] samme-person-koblinger kunne ikke hentes:', e); if (aktuel()) setSammeSomHentning('fejl'); });
   }, []);
   const hentSammeSomIgen = (id: string) => { setSammeSomHentning('igen'); hentSammeSom(id, personGenRef.current); };
 
@@ -1237,7 +1237,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     fetchPersonFamilie(id, modelRef.current).then((v) => { if (aktuel()) setFamilie(v); })
       .catch((e) => { if (aktuel()) setFamilie((cur) => cur ?? { somPartner: [], somBarn: [] }); meld(e); });
     hentRelationer(id, gen, meld);
-    hentSammeSom(id, gen, opts?.nyPerson ? undefined : meld);
+    hentSammeSom(id, gen);
     if (!opts?.skipMedia) {
       const mediaGen = ++mediaGenRef.current;
       fetchRedPersonMedia(id).then((v) => { if (mediaGen === mediaGenRef.current) visMedia(v); })

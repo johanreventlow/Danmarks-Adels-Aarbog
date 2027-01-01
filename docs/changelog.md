@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-01 — Advarslen øverst bliver ikke stående, når koblingerne er hentet igen (rest af #860 R39-12)
+
+Kan koblingerne til samme person ikke hentes efter et gem i webredaktionen, står fejlen nu kun i de to felter, der bruger dem, med »Prøv igen«. Ingen databaseændring.
+
 ## 2027-01-01 — Ti læseregler i Redaktionen deles af web og mobil (#860 R39-21)
 
 Ti regler for, hvordan tidslinje, familie, minihistorier, tekster og billedkøer læses, stod ens på web og mobil og bor nu ét sted: `packages/core/src/redaktionLaes.ts`. Intet ser anderledes
