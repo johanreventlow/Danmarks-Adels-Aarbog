@@ -2,7 +2,9 @@
 // 2027-01-01). Uden SENTRY_DSN er funktionen slået fra: den læser ikke kaldet og sender intet.
 //
 // Læserens IP-adresse, browser og adresse sendes ikke videre; kaldet til Sentry bygges forfra af de kontrollerede felter.
-import { rensFejlmelding, type Fejlmelding } from '@daa/core';
+//
+// Relativ sti til kernefilen: Edge kan ikke slå @daa/* op, og så fejler hele udgivelsen af hjemmesiden (edgeImporter.test.ts).
+import { rensFejlmelding, type Fejlmelding } from '../../packages/core/src/fejlmelding';
 
 export const config = { runtime: 'edge', regions: ['fra1'] };
 
@@ -47,7 +49,7 @@ export default async function handler(req: Request): Promise<Response> {
   if (!melding) return svar(400);
   try {
     const r = await fetch(url, {
-      method: 'POST', body: sentryKuvert(melding, crypto.randomUUID().replaceAll('-', ''), new Date()), signal: AbortSignal.timeout(3000),
+      method: 'POST', body: sentryKuvert(melding, crypto.randomUUID().replace(/-/g, ''), new Date()), signal: AbortSignal.timeout(3000),
     });
     if (!r.ok) console.error('[fejl] Sentry svarede', r.status);
   } catch {
