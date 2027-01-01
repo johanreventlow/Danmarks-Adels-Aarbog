@@ -25,7 +25,7 @@ export type RawExtId = {
   trykt_side?: string | null;
 };
 export type RawLineage = {
-  source_id: number | string;
+  source_id: number | string | null;
   kode: string | null;
   navn: string | null;
   // Forgrenings-id'er (Task B2 Step 1) — pulled forward for B1's rene helpers.
@@ -379,7 +379,7 @@ export type RawSource = {
   titel: string | null;
   udgave: string | null;
   aar?: number | null;
-  ekstern: string | null;
+  ekstern: boolean | null;
 };
 
 // Den stabile klientkontekst for en lineage. Trykte koder som "II" er kun

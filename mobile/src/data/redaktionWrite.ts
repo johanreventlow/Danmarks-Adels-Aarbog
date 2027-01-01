@@ -5,7 +5,7 @@
 // selv i tests der kun øver buildRpcCall's rene logik.)
 import { supabase } from '../lib/supabase';
 import { GemtUdenSvarFejl, hentMinHandling, medNoegle, nyHandling } from './handling';
-import { datoGraenserFor, skriveFejlTekst } from '@daa/core';
+import { type RpcNavn, datoGraenserFor, skriveFejlTekst } from '@daa/core';
 
 // felt → fact.faktatype. koen er BEVIDST udeladt: arbejdsværdi på person, ikke et fact.
 // daab/begravelse/floruit/naturalisering er del af rygraden og lå allerede i DB (loaderen
@@ -107,7 +107,7 @@ export type Change = {
   expectedStateSha256?: string;
 };
 
-export type RpcCall = { fn: string; args: Record<string, unknown> };
+export type RpcCall = { fn: RpcNavn; args: Record<string, unknown> };
 
 export function buildPersonNarrativeRecordUpsertCall(input: {
   personId: string; sourceId: number; recordKey: string; tekst: string; privat: boolean; expectedStateSha256: string;
@@ -669,7 +669,7 @@ export async function submitChange(
       throw new GemtUdenSvarFejl(FORRIGE_GEMT);
     }
   }
-  const svar = await medTidsgraense(medNoegle(client.rpc(call.fn, call.args), noegle))
+  const svar = await medTidsgraense(medNoegle(client.rpc(call.fn as never, call.args as never), noegle))
     .catch((e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e), code: undefined }, status: undefined }));
   const { data } = svar;
   if (svar.error) {

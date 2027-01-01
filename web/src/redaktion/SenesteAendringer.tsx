@@ -8,6 +8,7 @@ import { formatTidspunkt } from '../data/format';
 import { hentSenesteAendringer, type AndenPost, type SenesteRaekke } from '../data/historik';
 import { Link } from '../Link';
 import { T } from '../theme';
+import { useSmalSkaerm } from '../useSmalSkaerm';
 import { postSti } from './adresse';
 
 const VIST = 5; // poster nævnt på en række
@@ -63,9 +64,10 @@ export type AarFor = (personId: number) => string | undefined;
 
 function Poster({ r, aarFor }: { r: SenesteRaekke; aarFor: AarFor }) {
   const { poster, antal_poster: antal } = r.saet;
+  const samlet = useSmalSkaerm(); // på en telefon åbnes den samlede personside (R40-11)
   // databasen navngiver kun poster, der findes, så de kan altid åbnes
   const dele = [
-    ...poster.map((p) => ({ noegle: `${p.type}:${p.id}`, tekst: p.navn ?? UDEN_NAVN, aar: p.type === 'person' ? aarFor(p.id) : undefined, sti: postSti(p.type, p.id) })),
+    ...poster.map((p) => ({ noegle: `${p.type}:${p.id}`, tekst: p.navn ?? UDEN_NAVN, aar: p.type === 'person' ? aarFor(p.id) : undefined, sti: postSti(p.type, p.id, samlet) })),
     ...r.andre_poster.map((p) => ({ noegle: `${p.type}:${p.id}`, tekst: ANDEN[p.type], aar: undefined, sti: p.findes ? postSti(p.type, p.id) : null })),
   ];
   if (!dele.length) return null;

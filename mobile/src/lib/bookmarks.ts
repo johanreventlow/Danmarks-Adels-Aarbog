@@ -1,6 +1,7 @@
 // Bogmærke-lager (konto-bogmærker, spec 2026-07-06). Login-eksklusivt: Supabase-backet
 // repository + auth-gated hook. Erstatter AsyncStorage-PoC. person_id sendes ALTID som streng
 // til PostgREST (bigint > 2^53 korrumperes af Number() — dual-review 21 N2).
+import { dbId } from '@daa/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './supabase';
 
@@ -24,14 +25,14 @@ export function createRemoteBookmarkRepository(): BookmarkRepository {
     add: async (personId) => {
       if (!supabase) return;
       const { error } = await supabase.from('bookmark').upsert(
-        { person_id: personId },
+        { person_id: dbId(personId) },
         { onConflict: 'user_id,person_id', ignoreDuplicates: true },
       );
       if (error) throw new Error(error.message);
     },
     remove: async (personId) => {
       if (!supabase) return;
-      const { error } = await supabase.from('bookmark').delete().eq('person_id', personId);
+      const { error } = await supabase.from('bookmark').delete().eq('person_id', dbId(personId));
       if (error) throw new Error(error.message);
     },
   };

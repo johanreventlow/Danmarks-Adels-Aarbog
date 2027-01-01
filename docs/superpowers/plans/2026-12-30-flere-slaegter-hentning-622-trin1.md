@@ -293,10 +293,10 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 
 **Filer:** `tools/udsnit-622-ddl/{koer-blok.zsh,foer.sql,fortryd.sql,gaest.sql}`, `docs/runbooks/2026-12-30-udsnit-622-ddl.md`, bygget efter `tools/nyeste-visninger-ddl/`.
 
-- [ ] Kontrolsummer, tørløb, `--generalproeve`, `kraev-frisk` før prod, én transaktion med blok og verify-enhed. Tilbagerulningen er `DROP FUNCTION` for de fem.
-- [ ] Gæstemålingen kører i en ny session: hvert kald højst 1,5 s ved første kald, for alle slægter og alle dele af navnelisten.
-- [ ] Generalprøve på en lokal kopi. Uafhængigt review (Opus, high) af hele PR'en med særlig vægt på de to DEFINER-kroppe og på det, der er ændret efter reviewet i opgave 6.
-- [ ] Kladde-PR med titlen `[MERGE IKKE – prod-DDL først] feat(db): udsnit af registret (#622)` og målingerne fra opgave 1.
+- [x] Kontrolsummer, tørløb, `--generalproeve`, `kraev-frisk` før prod, én transaktion med blok og verify-enhed. Tilbagerulningen er `DROP FUNCTION` for de fem.
+- [x] Gæstemålingen kører i en ny session: hvert kald højst 1,5 s ved første kald, for alle slægter og alle dele af navnelisten.
+- [x] Generalprøve på en lokal kopi. Uafhængigt review (Opus, high) af hele PR'en med særlig vægt på de to DEFINER-kroppe og på det, der er ændret efter reviewet i opgave 6.
+- [x] Kladde-PR med titlen `[MERGE IKKE – prod-DDL først] feat(db): udsnit af registret (#622)` og målingerne fra opgave 1.
 
 **Uafhængigt review (Opus), to omgange 1/1:** GO uden lækager. Kontrolenheden blev skærpet undervejs. Kendt rest til næste gang enheden alligevel ændres: vælg først naboer til
 skjulte, der ikke selv har præcis én slægt; i dag er den faste prøve af koden (»springer synlighedsprøven over«) det stærkeste værn på personvejene.
@@ -311,5 +311,8 @@ Første kald som gæst på en ny forbindelse, 4.076 synlige og 569 skjulte perso
 | Besiddelsernes slægter | 46 ms | 138 ms | 16.000 |
 | To personers aner | 48 ms | 142 ms | 43.000 |
 
-**Her stopper planen.** Udrulningen i prod kræver projektejerens særskilte ja, en frisk sikkerhedskopi og grøn CI, og kommer efter #990, #991 og #976 eller mellem dem efter aftale. Bagefter måles kaldene
-i prod som gæst, og trin 2 får sin egen plan.
+**I prod 1/1-2027** (`docs/database-historik.md` §140, med svartiderne). Planen er færdig.
+
+**Til planen for trin 2:**
+- Navnelisten tog 0,4-1,4 s pr. del i prod mod 0,1-0,3 s på kopien. Find årsagen, før en side venter på den.
+- Brug ikke `citat_tekst` fra `public_slaegt_udsnit` og `public_ane_kreds`: #552 tager gæsters adgang til feltet væk og retter selv de to opslag.
