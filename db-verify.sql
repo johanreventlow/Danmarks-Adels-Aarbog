@@ -16506,7 +16506,7 @@ BEGIN
     ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_handling_regel()','acc6d65cdec57dff8683c0cb6ea9a40b','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()',CASE WHEN to_regprocedure('public.red_slet_familie(bigint)') IS NULL THEN 'acc6d65cdec57dff8683c0cb6ea9a40b' ELSE 'ff6c04754ef57a6f90121e2d8ba14c04' END,'search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer_for(bigint[],text,bigint)','72109123332437457b722211b607e29d','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
