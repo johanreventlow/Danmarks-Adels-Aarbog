@@ -176,6 +176,7 @@ INSERT INTO laeser VALUES
   ('public.red_reverse_reimport','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
   ('public.red_reverse_reimport_cases','afvist',0,'narrativsagernes skriver er slået fra'),
   ('public.red_reverse_reimport_publication','afvist',0,'skriver, der kræver en åben kørsel; kaldt med den færdige kørsels egen hændelse'),
+  ('public.red_slet_familie','andet',0,'fjerner et forhold, redaktionen selv har oprettet; ser kun, om en fortolkning peger på det, og læser aldrig værdien. Prøves i test-redaktion-knapper.sql'),
   ('public.red_slet_person_helt','slet',0,''),
   ('public.red_source_persona_detail','kald',0,''),
   ('public.red_suggest','andet',0,'indsætter et forslag fra en bruger; læser ikke bogens tekst'),
