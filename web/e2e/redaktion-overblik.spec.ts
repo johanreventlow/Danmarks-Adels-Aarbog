@@ -59,7 +59,12 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       if (telefon) await felt.fill('eksempel');
       await expect(page).toHaveURL(/\/redaktion\/soeg\?q=eksempel$/);
       await page.getByRole('region', { name: 'Personer' }).getByRole('link', { name: /Eksempel Jensen/ }).click();
+      if (telefon) { // den samlede side, og derfra den gamle (R40-11)
+        await expect(page).toHaveURL(/\/redaktion\/person\/-2\/samlet$/);
+        await page.getByRole('link', { name: 'Åbn den gamle visning', exact: true }).first().click();
+      }
       await expect(page).toHaveURL(/\/redaktion\/person\/-2$/);
+      if (telefon) await page.goBack();
       await page.goBack();
       await expect(felt).toHaveValue('eksempel');
       await felt.fill('gammelprøve');

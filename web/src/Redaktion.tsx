@@ -621,12 +621,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // er der intet at forlade og derfor heller intet at spørge om. Selve valget skifter, når adressen gør.
   // forvalg: godsvælgeren på personsiden åbner godset med personen forvalgt (#749); alle andre åbninger rydder forvalget.
   // liste: posten åbnes fra den viste liste, så adressen beholder listens søgning og filter.
-  const openRecord = useCallback((e: string, id: string, valg: { forvalg?: boolean; liste?: boolean } = {}) => {
+  const openRecord = useCallback((e: string, id: string, valg: { forvalg?: boolean; liste?: boolean; visning?: 'samlet' | null } = {}) => {
     if (!monteretRef.current) return;
     if (!valg.forvalg) setForvalg(null);
     if (erValgt(e, id) && !parseRedaktionPath(window.location.pathname).visning) return;
     if (valg.liste) skift(); // tilbageknappen skal føre til listen, som den ser ud nu
-    navigate(valg.liste ? skrivAdresse({ ...laesAdresse(window.location.pathname, window.location.search), recordId: id, visning: null }) : redaktionPath(e, id));
+    navigate(valg.liste ? skrivAdresse({ ...laesAdresse(window.location.pathname, window.location.search), recordId: id, visning: valg.visning ?? null }) : redaktionPath(e, id));
   }, [erValgt, skift]);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -1528,6 +1528,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // Uden valgt post fylder listen hele bredden. Billeder har sin egen opdeling, og kun redaktionen har en liste over familier.
   const kunListe = !recordId && entity !== 'media' && (entity !== 'family' || role === 'redaktion');
   const smalSkaerm = useSmalSkaerm();
+  const postVisning = smalSkaerm && entity === 'person' && role === 'redaktion' ? 'samlet' as const : null; // R40-11
   const linjenavne = useMemo(() => {
     const navne = new Map(linjeList.map((l) => [l.linje, l.navn ?? `Linje ${l.linje}`]));
     return Object.fromEntries(Object.entries(linjeByPerson ?? {}).map(([id, l]) => [id, l.map((x) => navne.get(x) ?? x)]));
@@ -2543,10 +2544,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const tilstand = grund !== 'klar' || !foraeldreFilter || mangler instanceof Set ? grund : mangler === 'fejl' ? 'fejl' : 'henter';
     const opretKnap: React.CSSProperties = { marginTop: 8, border: 0, background: 'transparent', padding: 0, fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', display: 'block' };
     return (
-      <PostListe slags={slags} udenMaerke={udenForaeldreFilter ? FORAELDRE_MAERKE : undefined} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe && !smalSkaerm}
+      <PostListe slags={slags} udenMaerke={udenForaeldreFilter ? FORAELDRE_MAERKE : undefined} tilstand={tilstand} raekker={viste} ialt={raekker.length} adresse={adresse} valgtId={recordId} bred={kunListe && !smalSkaerm} postVisning={postVisning}
         onProevIgen={() => (entity === 'person' && persons.length ? hentManglerIgen() : hentListenIgen(entity))}
         rul={husket?.tilbage === skrivAdresse(adresse) ? husket.rul : 0}
-        onAabn={(id, rul) => { huskListe({ entity, ids: viste.map((r) => r.id), tilbage: skrivAdresse({ ...adresse, recordId: null }), rul }); openRecord(entity, id, { liste: true }); }} onSoeg={saetSoeg} onSkift={skift}
+        onAabn={(id, rul) => { huskListe({ entity, ids: viste.map((r) => r.id), tilbage: skrivAdresse({ ...adresse, recordId: null }), rul }); openRecord(entity, id, { liste: true, visning: postVisning }); }} onSoeg={saetSoeg} onSkift={skift}
         handling={{ titel: renderPersonVisningToggle(), opret: role !== 'redaktion' ? undefined : entity === 'person' ? (
           // #553: opret en ny person. Navnet tages fra søgefeltet og kan rettes i dialogen.
           <button type="button" onClick={() => setOpretPerson({ navn })} style={opretKnap}>{navn ? `+ Opret person »${navn}«` : '+ Opret person'}</button>

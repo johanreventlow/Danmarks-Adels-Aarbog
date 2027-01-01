@@ -43,6 +43,15 @@ test('navnebrødre kendes på leveårene; andre poster og personer uden år har 
   expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['Bent Eksempel 1701–1760', 'Bent Eksempel 1733–1790', 'Carl Eksempel', 'Prøveby']);
 });
 
+test('på telefon åbnes personer på den samlede side, andre poster som før', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  hent.mockResolvedValue(side([r(-906, {}, { antal_poster: 2, poster: [post(-7, 'Anna Eksempel'), post(-31, 'Prøveby', 'place')] })]));
+  render(<Side />);
+  await raekker();
+  expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/redaktion/person/-7/samlet', '/redaktion/steder/-31']);
+  vi.unstubAllGlobals();
+});
+
 test('familie_med_link, slettet_post_uden_link, teknisk_navn_vises_ikke og de øvrige posttyper', async () => {
   hent.mockResolvedValue(side([
     r(-901, { andre_poster: [{ type: 'family', id: -61, findes: true }, { type: 'source', id: -62, findes: false }, { type: 'coat_of_arms', id: -63, findes: true }, { type: 'lineage', id: -64, findes: true }] }, { poster: [], antal_poster: 0 }),

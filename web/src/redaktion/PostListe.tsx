@@ -26,7 +26,7 @@ function Valgrad({ navn, bred, valgt, valg, onVaelg }: { navn: string; bred: boo
   );
 }
 
-export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, bred, onProevIgen, onAabn, onSoeg, onSkift, handling, overListen, foerRaekke, besked, rul = 0, udenMaerke }: {
+export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, bred, postVisning = null, onProevIgen, onAabn, onSoeg, onSkift, handling, overListen, foerRaekke, besked, rul = 0, udenMaerke }: {
   slags: Slags;
   tilstand: 'henter' | 'fejl' | 'klar';
   /** Allerede søgt, filtreret og sorteret (data/redaktionLister.ts). */
@@ -35,6 +35,8 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
   adresse: RedAdresse;
   valgtId: string | null;
   bred: boolean;
+  /** Den side, en række åbner. */
+  postVisning?: 'samlet' | null;
   onProevIgen: () => void;
   /** rul: hvor langt der er rullet, så listen kan genfindes samme sted (prop'en rul). */
   onAabn: (id: string, rul: number) => void;
@@ -68,7 +70,7 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
   const sorteringer = slags.liste?.sorteringer ?? [];
   const midt: CSSProperties = { padding: '22px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted };
   const raekke = (r: ListeRaekke) => (
-    <Link key={r.id} href={skrivAdresse({ ...adresse, recordId: r.id, visning: null })} onNavigate={() => onAabn(r.id, boks.current?.scrollTop ?? 0)} aria-current={r.id === valgtId ? 'true' : undefined}
+    <Link key={r.id} href={skrivAdresse({ ...adresse, recordId: r.id, visning: postVisning })} onNavigate={() => onAabn(r.id, boks.current?.scrollTop ?? 0)} aria-current={r.id === valgtId ? 'true' : undefined}
       style={{ display: 'flex', alignItems: 'center', gap: 11, padding: 9, borderRadius: 9, scrollMarginTop: 170, background: r.id === valgtId ? T.surfaceSunken : 'transparent' }}>
       <span aria-hidden style={{ width: 30, height: 30, borderRadius: slags.key === 'person' ? '50%' : 7, background: T.surfaceSunken, border: `1px solid ${T.line}`, display: 'flex', alignItems: 'center',
         justifyContent: 'center', fontFamily: T.serif, fontSize: 13, fontWeight: 600, color: T.bordeaux, flex: 'none' }}>{slags.key === 'person' ? initials(r.navn) : slags.ikon}</span>

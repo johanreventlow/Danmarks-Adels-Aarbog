@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-01 — Redaktionen åbner den samlede personside på telefon (#552)
+
+Trykker en redaktør på telefon på en person i personlisten, i søgningen eller under »Seneste ændringer«, åbnes den samlede side med det samme (review 40, R40-11).
+Den gamle visning kan stadig vælges derfra, og på computer er intet ændret. Kun web, ingen databaseændring.
+
 ## 2027-01-01 — Leveår i »Seneste ændringer« og lister i fuld bredde på telefon (#552)
 
 På Redaktionens overblik står en persons leveår nu efter navnet under »Seneste ændringer«, så navnebrødre kan kendes fra hinanden. På en telefon bruger listerne

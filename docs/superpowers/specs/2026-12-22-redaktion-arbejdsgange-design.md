@@ -176,7 +176,7 @@ Bøgernes egne ord: …
 - Levende, privat og ikke-publiceret vises øverst. Familie, biografi, billeder, tidslinje og minihistorier genbruger de
   nuværende dele eller får et link til den gamle skærm. Etape 2 bygger dem ikke om.
 - Fra den gamle personskærm går et link »Åbn samlet«, og omvendt »Åbn den gamle visning«. Den gamle er standard, til
-  projektejeren vælger om.
+  projektejeren vælger om. På telefon åbner lister, søgning og »Seneste ændringer« dog den samlede side (1/1-2027, review 40 R40-11).
 
 ### 7.2 Hvad en linje viser
 
