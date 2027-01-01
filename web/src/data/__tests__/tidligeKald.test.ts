@@ -100,7 +100,7 @@ describe('slægtens side og kort: kun slægtens udsnit (#622 punkt 1b)', () => {
     expect(await (await mig).json()).toMatchObject({ version: 1 });
     expect(udsnit()).toHaveLength(1);
   });
-  test.each([['står ikke i listen', async () => json(LISTE.slice(0, 1))], ['listen fejler', async () => json({}, 500)], ['nettet fejler', async () => { throw new TypeError('net'); }]])(
+  test.each([['står ikke i listen', async () => json(LISTE.slice(0, 1))], ['ikke udgivet', async () => json(LISTE.map((s) => ({ ...s, status: 'inactive' })))], ['listen fejler', async () => json({}, 500)], ['nettet fejler', async () => { throw new TypeError('net'); }]])(
     '%s: intet udsnit', async (_navn, listen) => {
       fetchMock.mockImplementation(async (url) => (String(url).includes('/slaegt?') ? listen() : svar(String(url))));
       t.spoergIndledning('/slaegt/ask', '');
@@ -108,6 +108,15 @@ describe('slægtens side og kort: kun slægtens udsnit (#622 punkt 1b)', () => {
       await new Promise((r) => setTimeout(r, 5));
       expect(kald()).toHaveLength(1);
     });
+});
+
+test.each(['active', 'historical', 'inactive', 'afventer', ''])('status »%s«: startfilen og appen er enige om, hvad der er udgivet', async (status) => {
+  const { erUdgivetSlaegt } = await import('@daa/core');
+  fetchMock.mockImplementation(async (url) => json(String(url).includes('/slaegt?') ? [{ id: 2, slug: 'ask', navn: 'Ask', status }] : []));
+  t.spoergIndledning('/slaegt/ask', '');
+  t.spoergTidligt('/slaegt/ask', '');
+  await new Promise((r) => setTimeout(r, 5));
+  expect(kald().some((u) => u.includes('public_slaegt_udsnit'))).toBe(erUdgivetSlaegt(status));
 });
 
 test.each(['/slaegt/ask/stamtrae', '/slaegt/ask/besiddelser'])('%s, en slægt koden ikke kender: kun slægtslisten, og appen spørger ikke igen', async (sti) => {

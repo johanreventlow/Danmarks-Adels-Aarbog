@@ -55,10 +55,11 @@ function send(kaldene: string[]): void {
 // Slægtens side og kort henter kun slægtens udsnit (#622 punkt 1b). Adressen har slægtens navn, databasen vil have dens id, og det står i slægtslisten,
 // som er sendt fra startfilens første linje. Står slægten der ikke, hentes intet.
 const harUdsnit = (mode: string) => mode === 'about' || mode === 'kort';
+const UDGIVET = ['active', 'historical']; // som erUdgivetSlaegt i @daa/core (låst af testen); en skjult slægts data spørges der ikke om
 let udsnittet: Promise<void> | null = null; // mens listen læses, kan appen nå at spørge; så venter den på, at udsnittet er sendt
 async function spoergUdsnit(sti: string, soeg: string): Promise<void> {
   const svar = await paaVej.get(REST + SLAEGTSLISTEN)!.svar;
-  const liste = await svar!.clone().json() as Slaegt[]; // en kopi: appen læser selv svaret
+  const liste = (await svar!.clone().json() as (Slaegt & { status: string })[]).filter((s) => UDGIVET.includes(s.status)); // en kopi: appen læser selv svaret
   const { mode, slaegt } = parseFolgesvendPath(sti, soeg, liste);
   const id = liste.find((s) => s.slug === slaegt)?.id;
   if (id && harUdsnit(mode)) send([`${UDSNIT}?p_slaegt_id=${id}`, 'rpc/public_besiddelse_slaegter', ...FAELLES, ...(mode === 'about' ? [PINS] : [])]);
