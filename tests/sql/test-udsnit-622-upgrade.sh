@@ -63,7 +63,9 @@ if skaeve or len(blok) != 9:
 PY
 if command -v zsh > /dev/null; then
   # De tidligere blokke kan stadig rulles tilbage med deres eget script (deres upgrade-tests er pensioneret).
-  toerloeb() { zsh "$@" > "$tmp/toerloeb.txt" 2>&1 && grep -q '^OK toerloeb: ' "$tmp/toerloeb.txt" || { cat "$tmp/toerloeb.txt" >&2; fail "tørløbet $* fejlede"; }; }
+  toerloeb() { zsh "$@" > "$tmp/toerloeb.txt" 2>&1 && grep -qE '^OK toerloeb( fortryd-ddl)?: ' "$tmp/toerloeb.txt" || { cat "$tmp/toerloeb.txt" >&2; fail "tørløbet $* fejlede"; }; }
+  # Kontrolsummerne i blokkens eget prod-script passer til checkoutet.
+  toerloeb tools/udsnit-622-ddl/koer-blok.zsh; toerloeb tools/udsnit-622-ddl/koer-blok.zsh fortryd-ddl
   for b in tillaeg-kerne tillaeg-binding tillaeg-status; do toerloeb tools/tillaeg-kerne-ddl/koer-blok.zsh "$b"; done
 else
   echo "BEMÆRK: zsh findes ikke; tørløbene er sprunget over"
@@ -124,6 +126,8 @@ afvises UDS_FOER_FINDES "CREATE FUNCTION private.udsnit_poster(text) RETURNS boo
 afvises UDS_FOER_FINDES "CREATE FUNCTION public.public_navneliste() RETURNS boolean LANGUAGE sql AS 'SELECT true'"
 afvises UDS_FOER_MANGLER "ALTER FUNCTION private.koordinat_version() RENAME TO koordinat_version_x"
 afvises UDS_FOER_MANGLER "DROP INDEX private.ix_person_kilde_koordinat_stifter"
+afvises UDS_FOER_IMPORT "SET LOCAL session_replication_role = replica; INSERT INTO private.reimport_batch(authorization_id,manifest_sha256,preview_sha256,principal_id,status,expected_counts,source_id,profile_id,profile_sha256)
+  VALUES (gen_random_uuid(),repeat('a',64),repeat('a',64),gen_random_uuid(),'open','{}',1,'px',repeat('a',64))"
 paritet "$tmp/base.kat" "$dbp" "prøverne ændrede kataloget"
 echo "OK 2 enheden er rød og før-kontrollen grøn og vågen på prods base ($PROD_SQL)"
 
