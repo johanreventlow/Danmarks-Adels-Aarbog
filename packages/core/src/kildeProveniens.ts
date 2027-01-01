@@ -19,7 +19,7 @@ export type CitationProvenanceRow = {
 
 type RaaKilde = { titel: string | null; udgave: string | null };
 export type RaaCitationRow = {
-  assertion_id: number | string;
+  assertion_id: number | string | null;
   side: string | null;
   // Trykt side (beregnet felt, findes efter DDL); til stede (også null) vinder over `side`.
   side_trykt?: string | null;
@@ -38,7 +38,7 @@ export function citationRowsTilProveniens(
 ): CitationProvenanceRow[] {
   const ud: CitationProvenanceRow[] = [];
   for (const c of cits || []) {
-    const person_id = personAfAssertion.get(c.assertion_id) ?? '';
+    const person_id = c.assertion_id == null ? '' : personAfAssertion.get(c.assertion_id) ?? '';
     if (!person_id) continue;
     const src = Array.isArray(c.source) ? c.source[0] ?? null : c.source;
     ud.push({ person_id, work: src?.titel ?? src?.udgave ?? null, side: 'side_trykt' in c ? (c.side_trykt ?? null) : c.side });

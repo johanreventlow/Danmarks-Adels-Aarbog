@@ -1,6 +1,6 @@
 // Hele slægtens rækker hentet fra tabellerne, side for side: vejen før de to samlede kald (slaegtSamlet.ts). Bruges kun, når databasen ikke har dem,
 // og hentes derfor som sin egen fil. Slægtens medlemmer uden linje er ikke med: de tabeller kan klienten ikke læse, så de vises som før feltet fandtes. MIDLERTIDIGT (#622): fjernes 30 dage efter, at de samlede kald er taget i brug.
-import { getAll, type RawPostMarkering } from '@daa/core';
+import { dbIder, getAll, type RawPostMarkering } from '@daa/core';
 import { supabase } from '../supabase';
 import { fetchLinjeAdelsnavne } from './adelsnavn';
 import type { ForaeldreUkendtRaekker, ModelMedlemRaekke, ModelPersonRaekke } from './bygModel';
@@ -48,15 +48,15 @@ async function fetchParentsUnknownRows(): Promise<ForaeldreUkendtRaekker> {
     if (!facts.length) return empty;
     const factIds = facts.map((f) => f.id);
     const conclusions = await getAll<ForaeldreUkendtRaekker['conclusions'][number]>(() =>
-      supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret').in('target_id', factIds).order('id'),
+      supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret').in('target_id', dbIder(factIds)).order('id'),
     );
     const assertionIds = conclusions.map((c) => c.valgt_assertion_id).filter((v): v is number | string => v != null);
     if (!assertionIds.length) return { facts, conclusions, assertions: [], citations: [] };
     const [assertions, citations] = await Promise.all([
       getAll<ForaeldreUkendtRaekker['assertions'][number]>(() =>
-        supabase.from('assertion').select('id,vaerdi_tekst').in('id', assertionIds).order('id')),
+        supabase.from('assertion').select('id,vaerdi_tekst').in('id', dbIder(assertionIds)).order('id')),
       getAll<ForaeldreUkendtRaekker['citations'][number]>(() =>
-        supabase.from('citation').select('assertion_id,citat_tekst,source_id,side_trykt,source:source_id(udgave,titel)').in('assertion_id', assertionIds).order('id')),
+        supabase.from('citation').select('assertion_id,citat_tekst,source_id,side_trykt,source:source_id(udgave,titel)').in('assertion_id', dbIder(assertionIds)).order('id')),
     ]);
     return { facts, conclusions, assertions, citations };
   } catch (e) {

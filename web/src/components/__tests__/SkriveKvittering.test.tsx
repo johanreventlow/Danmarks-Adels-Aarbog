@@ -70,7 +70,7 @@ describe('SkriveKvittering', () => {
 // #552 M1: øvetilstand afgøres før »direkte«; et medlem i øvetilstand ville sende et forslag, og det siger teksten.
 describe('kvitteringFraSvar', () => {
   const change = { art: 'redigerOplysning', subjektType: 'person', subjektId: '-1', felt: 'doed', vaerdi: '1761' } as never;
-  const call = { fn: 'red_opdigtet', args: { p_x: 1 } };
+  const call = { fn: 'red_opdigtet' as never, args: { p_x: 1 } };
   test.each([
     ['redaktør, LIVE', { dryRun: false, direkte: true, call }, 'gemt', 'Død rettet'],
     ['redaktør, øvetilstand', { dryRun: true, direkte: true, call }, 'oevelse', 'Øvetilstand: ville rette død til »1761«. Intet er gemt.'],
@@ -129,7 +129,7 @@ describe('knapperne i kvitteringen', () => {
 describe('tabt svar', () => {
   test('en gemt ændring, hvis svar gik tabt, siger det', () => {
     const k = kvitteringFraSvar({ art: 'redigerOplysning', subjektType: 'person', subjektId: '-1', felt: 'doed', vaerdi: '1761' } as never,
-      { dryRun: false, direkte: true, call: { fn: 'red_opdigtet', args: {} }, svarTabt: true });
+      { dryRun: false, direkte: true, call: { fn: 'red_opdigtet' as never, args: {} }, svarTabt: true });
     expect(k.tekst).toBe('Død rettet. Svaret gik tabt undervejs, men ændringen er gemt.');
   });
 });

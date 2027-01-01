@@ -1,7 +1,7 @@
 # Fire forslag til #820 og #860: databasetyper, nye udgaver, nye slags oplysninger og besked om fejl
 
 **Status:** R38-34 er besluttet 2027-01-01 og bygget, men slået fra, til projektet er ude af POC'en (`docs/decisions.md`). R39-22 er
-godkendt 2027-01-01 og bygges i to PR'er. Samme dag blev R39-27 lukket som forældet og R39-33 bevidst udskudt.
+godkendt og bygget 2027-01-01. Samme dag blev R39-27 lukket som forældet og R39-33 bevidst udskudt.
 
 | Punkt | Anbefaling | Størrelse | Database |
 |---|---|---|---|
@@ -45,6 +45,10 @@ fælles hentefunktioner.
 **Risici:** Scriptet skal kende beregnede felter som `side_trykt`. PR 1 rører mange datafiler og bør vente på #1015.
 
 **Færdigbevis:** et omdøbt felt i `schema.sql` gør typetjekket rødt på både web og mobil.
+
+**Bygget 2027-01-01 i én PR,** fordi rettelserne blev små. Det afviger fra forslaget på tre punkter: id'er i et filter får kun en anden type, ikke en anden værdi (`dbId`, `dbIder`),
+indholdet af JSON-felter kontrolleres ikke, og argumenter til funktioner, hvis navn først vælges ved kørsel, kontrolleres kun på navnet. Opslag med `as never` ser typerne ikke; dem
+dækker felttesten fra #955.
 
 ## 2. R39-27: en ny udgave kræver ny kode i importen
 

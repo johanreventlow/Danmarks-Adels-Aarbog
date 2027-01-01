@@ -31,7 +31,7 @@ export function buildParentsUnknown(
   conclusions: { target_id: string | number; valgt_assertion_id: string | number | null }[],
   assertions: { id: string | number; vaerdi_tekst: string | null }[],
   citations: {
-    assertion_id: string | number;
+    assertion_id: string | number | null;
     source_id?: number | string | null;
     side_trykt?: string | null;
     // PostgREST giver et objekt for til-én, men supabase-js' typer siger array: begge former accepteres.

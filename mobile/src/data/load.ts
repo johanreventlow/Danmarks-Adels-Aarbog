@@ -199,7 +199,7 @@ export const BIO_IN_CHUNK = 50;
 export const BIO_PARALLEL = 3;
 
 // Én bid: ét forsøg; fejler det, prøves bidden igen som to halvdele. Returnerer rækkerne og de id'er, der stadig fejlede.
-async function hentBioBid(sb: Sb, rpcName: string, ids: number[]): Promise<{ rows: unknown[]; fejlede: number[] }> {
+async function hentBioBid(sb: Sb, rpcName: 'public_person_bio_source_versions' | 'public_person_bio_source_versions_v2', ids: number[]): Promise<{ rows: unknown[]; fejlede: number[] }> {
   const kald = (del: number[]) => sb.rpc(rpcName, { p_person_ids: del }) as unknown as PromiseLike<BioSvar>;
   const foerste = await kald(ids);
   if (!foerste.error) {
