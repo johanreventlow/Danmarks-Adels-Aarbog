@@ -101906,7 +101906,8 @@ BEGIN
   RETURN jsonb_build_object('assertion_id',v_a.id,'grund','ocr','foer',v_foer,'efter',v_efter,
     'change_set_id',v_cs,'korrektion_id',v_kid);
 END $$;
-REVOKE ALL ON FUNCTION red_ret_ocr_paastand(bigint,jsonb,jsonb) FROM PUBLIC,anon,authenticated;
+-- service_role havde en overflødig EXECUTE i prod (målt 2027-01-01); reglen i db-verify er kun authenticated.
+REVOKE ALL ON FUNCTION red_ret_ocr_paastand(bigint,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION red_ret_ocr_paastand(bigint,jsonb,jsonb) TO authenticated;
 
 -- Redaktørens nye ord arver ikke grænser, der er læst ud af de gamle ord (regel 4 over funktionen i schema.sql). Signatur og
