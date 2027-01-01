@@ -73,7 +73,7 @@ function leveaar(p: Extract<RetPlads, { slags: 'leveaar' }>, id: string, udgave:
     // Fødsel og død er bogens dato (date_raw), som databasens visning_foedt og visning_doed.
     const dato = (type: string) => egne.find((r) => r.faktatype === type)?.date_raw || null;
     const foedt = dato('fødsel'), doed = dato('død');
-    return { id: personId, foedt, doed, floruit: foedt || doed ? null : floruit(egne) };
+    return { id: personId, foedt, doed, floruit: foedt || doed ? null : floruit(egne), udgaveAar: p.model.udgaveAarForPersonRaekke?.[personId] ?? null };
   }));
   // Passer de udregnede år ikke med årene ved navnet, påstås intet.
   const egne = aar === p.aar ? poster.find((x) => x.id === kildeId)!.egne : [];

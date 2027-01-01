@@ -27,7 +27,7 @@ import { embedeTekst, laeserensUdgaver, laeserGrundlag, synligeRaekker } from '.
 import { linjeNavn, LinjeListe, redaktionsLinjer, tilRettelse } from './LinjeListe';
 import { findLanding, kandidaterI, type Aabning, type Kandidat } from './retLanding';
 import { ugemteLinjer } from '../data/ugemt';
-import { findGruppe, hentPersonStatus, hentSamlet, rettemaalMedEvidens, type Gruppe, type PersonStatus, type Samlet } from './samletData';
+import { findGruppe, hentPersonStatus, hentSamlet, raekkeForNyt, rettemaalMedEvidens, type Gruppe, type PersonStatus, type Samlet } from './samletData';
 import { RetEjerforhold } from './svar/EjerforholdForm';
 import { RetEmbede, TilfoejEmbede } from './svar/EmbedeForm';
 import { Tilfoej, tilfoejbareFelter } from './svar/Tilfoej';
@@ -309,7 +309,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   }
   // Svarene regner på hele personen, også når kun én udgave vises.
   const alt = { linjer: input ? (valgt === null ? linjer : redaktionsLinjer(input, samlet.egne, standard, false)) : [], rows: input?.rows ?? [] };
-  const felter = input && samlet.evidens ? tilfoejbareFelter(alt, nyeste, grundlag, input.foedtISlaegten === true) : null;
+  const felter = input && samlet.evidens ? tilfoejbareFelter(alt, nyeste, grundlag, input.foedtISlaegten === true, raekkeForNyt(samlet, 'fødsel')) : null;
   const tilfoejer = aabent?.slags === 'tilfoej';
   const tilfoejerEmbede = aabent?.slags === 'tilfoejEmbede';
   const panelAabent = retLinje !== null || tilfoejer || tilfoejerEmbede || forholdRaekker.length > 0;

@@ -1,6 +1,6 @@
 // Data til redaktionens samlede personside (#552): personens rækker (én pr. trykt udgave) og alt, siden viser om dem.
 // Hentes som ét svar, så fakta, evidens og leveår altid hører sammen.
-import { physicalPersonIds, type LivsRaekke, type PublicPersonFactRow, type RedaktionsLinje, type Rettemaal } from '@daa/core';
+import { datoRaekke, physicalPersonIds, type LivsRaekke, type PublicPersonFactRow, type RedaktionsLinje, type Rettemaal } from '@daa/core';
 import { supabase } from '../supabase';
 import { fetchPersonDetail, type PersonDetailData } from '../data/public';
 import { hentFaktaDetaljer } from '../data/kortredaktoer';
@@ -13,6 +13,10 @@ export type Samlet = {
   evidens: Map<string, FeltEvidens[]> | null; // null = evidensen kunne ikke hentes
   egne: ReadonlySet<string>; // påstande, redaktionen selv har skrevet
 };
+
+/** Rækken, et nyt svar af denne slags lægges på: den forreste, men for fødsel og død den, leveårene kan ses fra. */
+export const raekkeForNyt = (samlet: Samlet, faktatype: string): string =>
+  faktatype === 'fødsel' || faktatype === 'død' ? datoRaekke(samlet.livsraekker) : samlet.gruppe.nyesteId;
 
 // Kun egne nøgler: id'et kommer fra adressen, og /constructor er ingen person.
 const har = (tabel: object | undefined, noegle: string) => Object.prototype.hasOwnProperty.call(tabel ?? {}, noegle);
@@ -107,12 +111,12 @@ async function personRaekker<T extends { id: number | string }>(ids: string[], k
   return new Map(((data ?? []) as unknown as T[]).map((r) => [String(r.id), r]));
 }
 
-async function hentLivsraekker(ids: string[]): Promise<LivsRaekke[]> {
+async function hentLivsraekker(ids: string[], udgaveAar: AppModel['udgaveAarForPersonRaekke']): Promise<LivsRaekke[]> {
   type Raa = { id: number; visning_foedt: string | null; visning_doed: string | null; visning_floruit: string | null };
   const raekker = await personRaekker<Raa>(ids, 'id,visning_foedt,visning_doed,visning_floruit');
   return ids.map((id) => {
     const r = raekker.get(id);
-    return { id, foedt: r?.visning_foedt || null, doed: r?.visning_doed || null, floruit: r?.visning_floruit || null };
+    return { id, foedt: r?.visning_foedt || null, doed: r?.visning_doed || null, floruit: r?.visning_floruit || null, udgaveAar: udgaveAar?.[id] ?? null };
   });
 }
 
@@ -132,7 +136,7 @@ export async function hentSamlet(model: AppModel, gruppe: Gruppe): Promise<Samle
     fetchPersonDetail(nyesteId, ids, false, { udgaver: model.udgaver ?? [], udgaveForPersonRaekke: model.udgaveForPersonRaekke ?? {} }, true),
     hentEvidens(ids),
     Promise.all(ids.map((id) => fetchPersonRelationer(id, { redaktion: true }))),
-    hentLivsraekker(ids),
+    hentLivsraekker(ids, model.udgaveAarForPersonRaekke),
   ]);
   const egne = new Set([...(evidens?.values() ?? [])].flat()
     .flatMap((f) => f.oplysninger.filter((o) => o.uforanderlig === false).map((o) => String(o.assertionId))));

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { byggUdgaveModel } from '../udgaver';
+import { byggUdgaveAar, byggUdgaveModel } from '../udgaver';
 import { postSted, postFrase } from '../postMarkeringer';
 import type { RawExtId, RawSource } from '../types';
 
@@ -44,5 +44,18 @@ describe('byggUdgaveModel: koordinatForPersonRaekke', () => {
     expect(t.koordinatForPersonRaekke['20'].nr).toBe('II-7');
     expect(t.koordinatForPersonRaekke['21'].nr).toBe('II-8');
     expect(t.koordinatForPersonRaekke['22'].nr).toBeNull();
+  });
+});
+
+describe('byggUdgaveAar', () => {
+  const ext = (person_id: number, source_id: number): RawExtId => ({ person_id, source_id, linje: 'I', nr: 1 });
+  test('egen post, ellers partnerens bog, når den er entydig', () => {
+    const unions = [{ p1: '1', p2: '3' }, { p1: '1', p2: '4' }, { p1: '2', p2: '4' }] as Parameters<typeof byggUdgaveAar>[2];
+    expect(byggUdgaveAar([kilde(1), kilde(3)], [ext(1, 1), ext(2, 3), ext(6, 99)], unions))
+      .toEqual({ 1: 2001, 2: 2003, 3: 2001, 4: null, 6: null });
+  });
+  test('står partneren selv i to bøger, er ægtefællens bog ukendt', () => {
+    const unions = [{ p1: '1', p2: '3' }] as Parameters<typeof byggUdgaveAar>[2];
+    expect(byggUdgaveAar([kilde(1), kilde(3)], [ext(1, 1), ext(1, 3)], unions)).toEqual({ 1: 2003, 3: null });
   });
 });

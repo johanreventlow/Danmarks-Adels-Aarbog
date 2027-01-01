@@ -1,21 +1,31 @@
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { sammeSomFejlTekst, sammeSomRetning, udgaveAarOpslag } from '../sammeSomRetning';
+import { egenPostOpslag, sammeSomFejlTekst, sammeSomRetning, udgaveAarOpslag } from '../sammeSomRetning';
 
 describe('sammeSomRetning', () => {
   const aar = new Map<string, number | null>([['a39', 1939], ['c39', 1939], ['b18', 2018], ['ukendt', null]]);
   const udgaveAar = (id: string) => aar.get(id) ?? null;
+  const alle = () => true;
 
   test('den ældre udgaves person er alias, uanset hvilken side redaktøren står på', () => {
-    expect(sammeSomRetning('b18', 'a39', udgaveAar)).toEqual({ aliasId: 'a39', objektId: 'b18' });
-    expect(sammeSomRetning('a39', 'b18', udgaveAar)).toEqual({ aliasId: 'a39', objektId: 'b18' });
+    expect(sammeSomRetning('b18', 'a39', udgaveAar, alle)).toEqual({ aliasId: 'a39', objektId: 'b18' });
+    expect(sammeSomRetning('a39', 'b18', udgaveAar, alle)).toEqual({ aliasId: 'a39', objektId: 'b18' });
   });
 
   test('ukendt eller samme udgave → redaktørens side (a) er alias som før', () => {
-    expect(sammeSomRetning('ukendt', 'a39', udgaveAar)).toEqual({ aliasId: 'ukendt', objektId: 'a39' });
-    expect(sammeSomRetning('b18', 'ukendt', udgaveAar)).toEqual({ aliasId: 'b18', objektId: 'ukendt' });
-    expect(sammeSomRetning('a39', 'c39', udgaveAar)).toEqual({ aliasId: 'a39', objektId: 'c39' });
+    expect(sammeSomRetning('ukendt', 'a39', udgaveAar, alle)).toEqual({ aliasId: 'ukendt', objektId: 'a39' });
+    expect(sammeSomRetning('b18', 'ukendt', udgaveAar, alle)).toEqual({ aliasId: 'b18', objektId: 'ukendt' });
+    expect(sammeSomRetning('a39', 'c39', udgaveAar, alle)).toEqual({ aliasId: 'a39', objektId: 'c39' });
+  });
+
+  test('egen post går forud for en nyere bog, der kun nævner personen (R39-20)', () => {
+    const egen = egenPostOpslag([{ id: 'a39', bogReferencer: [{}] }, { id: 'b18', bogReferencer: [] }, { id: 'c39', bogReferencer: [] }]);
+    const forventet = { aliasId: 'b18', objektId: 'a39' };
+    expect(sammeSomRetning('b18', 'a39', udgaveAar, egen)).toEqual(forventet);
+    expect(sammeSomRetning('a39', 'b18', udgaveAar, egen)).toEqual(forventet);
+    // uden egen post i nogen af bøgerne vinder den nyeste som før
+    expect(sammeSomRetning('b18', 'c39', udgaveAar, egen)).toEqual({ aliasId: 'c39', objektId: 'b18' });
   });
 });
 
