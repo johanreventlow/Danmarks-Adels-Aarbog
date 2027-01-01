@@ -12,6 +12,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   (går i stykker i 42 px) og 50 px (lange navne knækker på telefon).
 - **Mobilappen** viser stadig farve. Dens filter kan ikke bruge samme kurve og skal have sin egen udgave.
 
+## BESLUTTET: stamtræet på web er ét stort træ med to afstande, Familie og Slægt (projektejeren, 2027-01-01)
+
+- **Familie** er nærbilledet med bedsteforældre, forældre, søskende og børn. **Slægt** er samme træ på afstand, som man trækker rundt i, zoomer i og folder ud; det begynder
+  med tre led op og to ned. Ordene er appens.
+- **»Flere aner«** åbner ét led ad gangen. **»Følg linjen op«** åbner kun fædrenes linje til den ældste kendte forfar. **»I familie?«** tegner forbindelsen i træet.
+- En person vises i et panel ved siden af træet. Usikre slægtskaber og personer, der står flere steder i træet, kan ses (invariant 7).
+- Hele slægten på én gang hører til i kolonnerne på slægtens side, som hedder »Aarbogen« ligesom i appen.
+- *Hvorfor:* telefonen viser et lille stykke ad gangen, en stor skærm kan vise sammenhængen. Bredden sætter grænsen: 4 led op kan kun være på skærmen ved en fjerdedel størrelse.
+- Godkendt ud fra en klikbar prøve med opdigtede personer. Detaljerne kan stadig ændres, mens projektejeren idéudvikler videre. Intet er bygget.
+
 ## BESLUTTET: samme menupunkter i samme rækkefølge på web og i appen (projektejeren, 2027-01-01)
 
 - **Hovedmenu:** Slægter · Stamtræ · Kort · Søg. Appen har Hjem forrest som fane; på web er det navnet til venstre. Web har Søg som felt og Min side og login til højre.

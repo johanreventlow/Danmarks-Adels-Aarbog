@@ -34,6 +34,8 @@ Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal pe
 Oversigt · Personer · Stamtræ · Kort · Besiddelser · Våben (· Præsensliste). »Er vi i familie?« står øverst på forsiden og Hjem, inde i Stamtræ
 og på hver personside, ikke i menuen. Web og app har de samme læsere; en gæst ser højst en forside og eksempler.
 
+**Stamtræet på web (1/1, `docs/decisions.md` 2027-01-01):** ét stort træ med to afstande, Familie og Slægt. Se A3.
+
 ## Fælles grundlag
 
 **Grundregel (mobilens, nu også web):** kun Slægter har en valgt slægt. Alt andet går på tværs og falder aldrig stille tilbage til
@@ -77,6 +79,17 @@ blandt resultaterne.
 - Slægtens række som under »Afgjort«. Kort ligger i dag under Besiddelser.
 
 ### A3. Stamtræ
+
+**Visningen (afgjort 1/1 ud fra en prøve med opdigtede personer):**
+
+- Familie viser bedsteforældre, forældre, søskende og børn. Slægt er samme træ på afstand og begynder med tre led op og to ned.
+- Man trækker, zoomer og folder ud på kortene. »Flere aner« åbner ét led ad gangen, og »Følg linjen op« åbner kun fædrenes linje.
+- »I familie?« tegner forbindelsen som en rød vej i træet. Et panel viser personen, uden at man forlader træet.
+- Usikre slægtskaber og personer, der står flere steder, skal kunne ses.
+- Slægtens egen side beholder kolonnerne under navnet »Aarbogen«.
+- Ikke prøvet: søskendeflokke på mere end syv, flere ægteskaber, rigtige data og hastighed, portrætter, tastatur og skærmlæser, deling og print.
+
+**Start og stop (forslag):**
 
 - Ny side for stamtræet på tværs (adressen følger menuens ord; mobilen bruger `/dit-stamtrae`). Startpunkt: personen i adressen → sidste person i dette træ → »Det er mig«/»Det er min forfar« → spørgsmålet
   »Hvem vil du begynde med?«. Aldrig en stamfader, siden selv har valgt.
@@ -140,7 +153,7 @@ Login og medlemskab, færdigbyggede sider, redaktionen og nye tabeller. Kræver 
 ## Åbne spørgsmål til projektejeren
 
 1. Er en person og fulgte slægter nok som udgangspunkt for forskere, eller skal et sted eller en periode også kunne være det?
-2. Hvordan skal stamtræet på web se ud, så det svarer til eller overgår mobilens? (A3 dækker kun start og stop.)
+2. Hvilke detaljer skal stamtræet på web have ud over A3? Projektejeren idéudvikler videre fra prøven.
 3. Skal en persons kort begynde med personens egne steder eller med anernes?
 4. Skal ægtefæller uden egen slægt tælle med, når søgningen afgrænses til en slægt?
 5. Må kortets valg stå i adressen, så det kan deles?
