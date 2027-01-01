@@ -100,6 +100,10 @@ ens "$mappe/kat-head" "udrulningen"
 koer 1 'FEJL UDS_FOER_FINDES' --jeg-mener-det
 koer 0 'OK efter: ' --efter; vis
 skrev 'MAAL kald_besiddelser_bedste '
+skrev 'ANTAL verify_slaegter 4'
+# Afbrydes forbindelsen under læsningen, må det ikke ligne et forkert svar.
+( for _ in $(seq 400); do [ "$(q postgres -c "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = '$base' AND application_name = 'udsnit-622-ddl' AND query LIKE '%verify_udsnit_622%'")" = 0 ] || break; done ) &
+koer 1 'STOP UDS_FORBINDELSE_TABT' --efter; wait
 echo "OK 3 stop ved en åben import, udrulning, genkørsel og efterkontrol"
 
 # 4. Efterkontrollen er vågen: gør en hjælper blind for synlighed, skal den stoppe

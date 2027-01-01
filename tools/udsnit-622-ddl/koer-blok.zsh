@@ -192,15 +192,19 @@ slut_tid() {  # <navn>: tiden siden START_TID og låse på eksisterende tabeller
            AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) AND c.relkind IN ('r', 'p', 'v', 'm') ORDER BY 1")
 }
 laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-transaktion
-  local ud=$UD/$1-$STEMPEL
-  if ! "${P[@]}" -1 -c 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY' "${GRAENSER[@]}" "${KONTROLTID[@]}" -c "SELECT 'ro ' || current_setting('transaction_read_only')" -f $2 > $ud.txt 2> $ud.fejl.txt; then
+  local ud=$UD/$1-$STEMPEL rc=0
+  "${P[@]}" -1 -c 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY' "${GRAENSER[@]}" "${KONTROLTID[@]}" -c "SELECT 'ro ' || current_setting('transaction_read_only')" -f $2 > $ud.txt 2> $ud.fejl.txt || rc=$?
+  if (( rc )); then
+    # En læsning, der blev afbrudt, siger intet om databasen.
+    if tabt $rc $ud.fejl.txt; then stop UDS_FORBINDELSE_TABT "forbindelsen gik tabt under $1. Der er kun læst; kør samme kommando igen"; fi
     tal $ud.txt; koder $ud.fejl.txt; return 1
   fi
   grep -qx 'ro on' $ud.txt || { print -u2 "FEJL UDS_IKKE_READ_ONLY: transaktionen var ikke skrivebeskyttet"; return 1; }
   grep -qhF -- "$3" $ud.txt $ud.fejl.txt || { print -u2 "FEJL UDS_OK_MANGLER: $1 nåede ikke sin OK-linje"; return 1; }
   tal $ud.txt
 }
-enhed() { laes verify$1 $T/enhed.sql 'OK: udsnit-622 — ' && print "OK verify: enheden udsnit-622 er grøn"; }
+proevet() { sed -nE 's/^.*OK: udsnit-622 — ([0-9]+) slægter, ([0-9]+) personer og ([0-9]+) besiddelser tæt på en skjult.*$/ANTAL verify_slaegter \1\nANTAL verify_personer_ved_skjult \2\nANTAL verify_besiddelser \3/p' "$1" | sed 's/\\n/\n/g'; }
+enhed() { laes verify$1 $T/enhed.sql 'OK: udsnit-622 — ' && proevet $UD/verify$1-$STEMPEL.fejl.txt && print "OK verify: enheden udsnit-622 er grøn"; }
 transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
   local navn=$1 ud=$UD/$1-$STEMPEL rc=0 t=$EPOCHREALTIME
   shift
@@ -223,6 +227,7 @@ laeg_paa() {  # <navn>: før-kontrollen, blokken, verify-enheden og gæstekontro
   slut_tid blok
   transaktion $1 -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" "${KONTROLTID[@]}" -f $T/enhed.sql -f $T/gaest.sql
   grep -qF 'OK: udsnit-622 — ' $UD/$1-$STEMPEL.fejl.txt || stop UDS_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
+  proevet $UD/$1-$STEMPEL.fejl.txt
   grep -qF 'OK gaest: ' $UD/$1-$STEMPEL.txt || stop UDS_OK_MANGLER "gæstekontrollens OK-linje mangler i $1. $SE_EFTER"
 }
 rul_tilbage() {  # <navn>: tilbagerulningen, og at alle ni funktioner er væk, i én transaktion. Må gerne køre, mens en import er åben

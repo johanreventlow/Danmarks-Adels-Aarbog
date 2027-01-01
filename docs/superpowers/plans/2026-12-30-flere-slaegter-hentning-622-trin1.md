@@ -298,6 +298,9 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 - [ ] Generalprøve på en lokal kopi. Uafhængigt review (Opus, high) af hele PR'en med særlig vægt på de to DEFINER-kroppe og på det, der er ændret efter reviewet i opgave 6.
 - [ ] Kladde-PR med titlen `[MERGE IKKE – prod-DDL først] feat(db): udsnit af registret (#622)` og målingerne fra opgave 1.
 
+**Uafhængigt review (Opus), to omgange 1/1:** GO uden lækager. Kontrolenheden blev skærpet undervejs. Kendt rest til næste gang enheden alligevel ændres: vælg først naboer til
+skjulte, der ikke selv har præcis én slægt; i dag er den faste prøve af koden (»springer synlighedsprøven over«) det stærkeste værn på personvejene.
+
 **Generalprøven 1/1 på en frisk kopi af prod (efter §137):** alle trin grønne. Blokken tager 4-6 ms og låser ingen tabel; med alle kontroller er transaktionen åben i 16 s.
 Første kald som gæst på en ny forbindelse, 4.076 synlige og 569 skjulte personer:
 
