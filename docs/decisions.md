@@ -2,6 +2,21 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: navigationen bygger på emnet først og visningen bagefter (model 1), med Kort, Søg og slægtskab som egne indgange (projektejeren, 2027-01-01)
+
+- **Reglen:** menuen fører til en ting, og på tingen vælger man, hvordan den vises. En slægt og en person har hver deres side, uanset hvor læseren kom fra; steder og
+  genstande kan senere få det samme. En person må aldrig være afhængig af, at der kan udpeges én rigtig slægt.
+- **Selvstændige indgange:** Kort og Søg åbner altid på tværs af hele Aarbogen. »Er vi i familie?« får en fremtrædende plads på web og i appen og hedder det begge steder.
+- **Ingen række for hele Aarbogen:** rækken under menuen vises kun på en slægt eller en person.
+- **Filtre er en tredje ting ved siden af emne og visning.** De kan altid ses og nulstilles og påvirker aldrig andre faner i det skjulte. Kort og Søg får deres eget
+  slægtsfilter, også med flere slægter. Det præciserer mobilens regel om, at kun fanen Slægter har en valgt slægt (2026-12-04).
+- **Stamtræet spørger, hvem man vil begynde med,** når intet er valgt. Det falder aldrig tilbage til Reventlows stamfader.
+- **Skift af slægt bevarer visningen** (i dag lander man på slægtens forside).
+- **Personsiden forbliver én side.** Rækken springer til afsnittene; kun Stamtræ og Kort åbner for sig, og det tomme vises ikke. **Appens Hjem beholder strømmen.**
+- *Hvorfor:* læseren kan gå fra slægt til gods til person uden at vælge forfra, og et værktøj skal ikke gætte, hvad det skal vise. *Fravalgt:* model 2, hvor menuen
+  fører til værktøjer med en »Viser«-boks. Vurderet af Claude og Codex ud fra samme oplæg; ingen læsere er spurgt endnu.
+- **Ikke besluttet:** menuens ord og punkter. Resten af [designudkastet](superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md) er forslag. Intet er bygget.
+
 ## BESLUTTET: gæster må kalde fem nye opslag, der hver henter et udsnit af registret (#622 punkt 1b, 2026-12-31)
 
 - **Hvorfor:** web og app henter i dag alle slægter på én gang, og det bliver langsommere for hver bog. `public_slaegt_udsnit` (én slægt), `public_ane_kreds` (to personers
@@ -65,9 +80,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Afløser** præmis 1 i review 26 (2026-07-09, »De skal ikke konvergere strukturelt«) og P1 i mobilens navigationsdesign (bekræftet 2026-12-04). Fælles ordforråd og
   adresser gælder fortsat. Mobilens fem faner ændres ikke af denne beslutning.
 - **Læsere uden slægtskab,** fx forskere og adelsinteresserede, skal tænkes med i revisionen af web og kort.
-- **Ikke besluttet:** om man vælger udsnittet (hele Aarbogen, en slægt, en person) før visningen (personer, stamtræ, kort, besiddelser), og hvad menuens punkter skal
-  hedde. Et valg af menupunkter på web blev trukket tilbage samme nat. Resten af
-  [designudkastet](superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md) er forslag. Intet er bygget.
+- **Senere afgjort:** emnet vælges før visningen (2027-01-01, øverst). Et valg af menupunkter på web blev trukket tilbage samme nat.
 
 ## BESLUTTET: nye børn og ægtefæller i et tillæg (planen `2026-12-28-tillaeg-nye-personer.md`, #883; 2026-12-28, bygget, ikke i prod)
 

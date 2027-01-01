@@ -1,6 +1,6 @@
 # Revision af web og af kortet på web og mobil: flere slægter, flere slags læsere
 
-**Status:** designudkast fra brainstorm med projektejeren 28-29/12. **Ikke godkendt til bygning.** Afgjort er kun det, der står under
+**Status:** designudkast fra brainstorm med projektejeren 28/12-1/1. **Ikke godkendt til bygning.** Afgjort er kun det, der står under
 »Afgjort«; resten er forslag. Næste skridt er de åbne spørgsmål, derefter review og en plan pr. spor.
 
 Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal personer og steder under de nye valg er ikke målt.
@@ -8,20 +8,27 @@ Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal pe
 ## Hvorfor
 
 - Mobilen har fået en mere sammenhængende navigation end web (`2026-12-04-mobil-navigation-design.md`).
-- Begge er bygget, mens der kun var Reventlow. Nu er der fem slægter, og flere er på vej.
+- Begge er bygget, mens der kun var Reventlow. Nu er der seks slægter, og flere er på vej.
 - Kortet bliver uoverskueligt, når der kommer flere besiddelser og steder.
 - Læseren kan være en forsker eller interesseret uden slægtskab med nogen i bogen.
 
-## Afgjort (projektejeren 29/12)
+## Afgjort (projektejeren 29/12 og 1/1)
 
 - **Web og app har samme grundidé:** samme opbygning og samme ord, men forskellig form og vægt. En forskel må kun blive, hvis den kommer af
   situationen. Det afløser »bevidst forskellige« fra juli (`docs/decisions.md` 2026-12-29).
 - Brugere uden forbindelse til slægterne skal tænkes med fra begyndelsen.
 - Denne brainstorm er grundlag for revisionen af web og af kortet på web og mobil.
 
-**Trukket tilbage 29/12:** valget af menupunkter på web (Slægter · Dit stamtræ · Er vi i familie? · Kort). Projektejeren bad om at tage menuen
-og konceptet forfra. Det, afsnit A2, A3 og åbent spørgsmål 2 siger om menuen, gælder derfor ikke. Næste åbne valg er, om man vælger udsnittet
-(hele Aarbogen, en slægt, en person) før visningen (personer, stamtræ, kort, besiddelser).
+**Navigationens grundregel (1/1, `docs/decisions.md` 2027-01-01):** først emnet, så visningen.
+
+- Menuen fører til en ting. På en slægt og en person står en række med visninger under menuen; hele Aarbogen har ingen række.
+- Kort, Søg og »Er vi i familie?« er selvstændige indgange på tværs af slægter.
+- Filtre (slægt, linje, periode, lag) kan altid ses og nulstilles og påvirker aldrig andre faner.
+- Stamtræet spørger, når intet er valgt. Skift af slægt bevarer visningen.
+- Personsiden forbliver én side: rækken springer til afsnittene, og kun Stamtræ og Kort åbner for sig. Det tomme vises ikke.
+- Appens Hjem beholder strømmen.
+
+**Trukket tilbage 29/12:** det første valg af menupunkter på web. Menuens ord er stadig åbne; forslaget står i A2.
 
 ## Fælles grundlag
 
@@ -31,7 +38,7 @@ Reventlow. Hvad man ser, står altid på siden.
 **Udgangspunkt (forslag):** alt bygger på to almindelige valg, *en person* og *de slægter, man følger*. »Det er mig« er blot én måde at
 vælge personen på.
 
-| Læser | Udgangspunkt | Stamtræ | Kort |
+| Læser | Udgangspunkt | Stamtræ | Nærliggende kort |
 |---|---|---|---|
 | Står i Aarbogen | »Det er mig« | Mit træ | Mine aner |
 | Efterkommer | »Det er min forfar« | Forfarens træ | Forfarens aner |
@@ -60,14 +67,18 @@ blandt resultaterne.
 
 ### A2. Menu, `/slaegter` og forside
 
-- Menuen som afgjort. Min side flytter til højre ved Log ind. »Slægtskab« skifter navn til »Er vi i familie?« og beholder `/slaegtskab`.
+- **Forslag til menu:** Slægter · Kort · Stamtræ · Er vi i familie? · [Søg] · Min side · Log ind. »Slægtskab« skifter navn og beholder
+  `/slaegtskab`. »Personer« udgår, fordi punktet i dag åbner den samme side som søgningen.
+- Appens faner: Hjem · Slægter · Stamtræ · Kort · Søg. »Dit stamtræ« forkortes, så ordet er fælles og passer til en forsker. Det ændrer P5 i
+  mobilens navigationsdesign og er ikke afgjort.
 - `/slaegter` viser hele registret (samme adresse som mobilen).
 - Forsiden viser højst seks slægter: fulgte først, derefter senest besøgte, og et link til alle. I dag viser den alle.
-- Slægtsbjælken får Kort som eget punkt. I dag ligger det under Besiddelser.
+- Slægtens række: Oversigt · Personer · Stamtræ · Kort · Besiddelser · Våben (og Præsensliste, hvor den findes). Kort ligger i dag under
+  Besiddelser.
 
 ### A3. Stamtræ
 
-- Ny side `/dit-stamtrae`. Startpunkt: personen i adressen → sidste person i dette træ → »Det er mig«/»Det er min forfar« → spørgsmålet
+- Ny side for stamtræet på tværs (adressen følger menuens ord; mobilen bruger `/dit-stamtrae`). Startpunkt: personen i adressen → sidste person i dette træ → »Det er mig«/»Det er min forfar« → spørgsmålet
   »Hvem vil du begynde med?«. Aldrig en stamfader, siden selv har valgt.
 - »Det er min forfar« findes på mobilen og skal med på web.
 - Slægtens stamtræ husker sit eget sted, starter hos slægtens stamfader og stopper ved indgiftede (#792). Betingelsen for #792, slægt
@@ -76,14 +87,15 @@ blandt resultaterne.
 
 ## Spor B: kortet på web og mobil
 
-Øverst står altid, hvad man ser, fx »Viser: Mine aner ▾« eller »Viser: Reventlow og Walstorp ▾«.
+På en slægt og en person viser kortet altid den slægt eller person. Kortet i menuen viser alle slægter fra begyndelsen, med filter for en
+eller flere slægter og en genvej til ens egne aner. Filtrene kan altid ses. Tabellen viser, hvem der tæller med.
 
-| Valg | Hvem tæller med | Start, når |
+| Kortet viser | Hvem tæller med | Hvor |
 |---|---|---|
-| En persons aner | Forældre og videre op, på tværs af slægter, og det, de ejede | Man har valgt sig selv, sin forfar eller en person at undersøge |
-| Aner og deres familier | Som ovenfor, plus anernes ægtefæller og børn | Aldrig af sig selv; ét tryk fra personens aner |
-| En eller flere slægter | Slægternes personer og besiddelser (dagens `slaegtensGeo`); linje ved netop én | Man kommer fra en slægts side eller følger slægter uden at have valgt en person |
-| Alle slægter | Alt | Intet er valgt, eller man trykker »Vis hvor jeg er« |
+| En persons aner | Forældre og videre op, på tværs af slægter, og det, de ejede | Personens kort; genvej fra det fælles kort |
+| Aner og deres familier | Som ovenfor, plus anernes ægtefæller og børn | Et tryk fra personens aner, aldrig af sig selv |
+| En eller flere slægter | Slægternes personer og besiddelser (dagens `slaegtensGeo`); linje ved netop én | Slægtens kort; filter på det fælles kort |
+| Alle slægter | Alt | Det fælles kort og »Vis hvor jeg er« |
 
 - **Alle slægter begynder roligt:** på afstand kun besiddelser i klynger. Fødsel, vielse, død og begravelse kommer frem ved zoom, eller når
   laget slås til.
@@ -91,7 +103,7 @@ blandt resultaterne.
 - **Intet skjules i stilhed:** kortet skriver fx »12 andre steder i udsnittet« med et link til at vise dem.
 - **Usikre slægtskaber** blandt aner skal kunne ses som usikre (invariant 7).
 - **Periode og lag** virker oven på valget, som i dag.
-- **Web får et kort på tværs** på `/kort-her`, som åbner på Danmark og ikke beder om placering af sig selv. Slægtens kort bliver på
+- **Web får et kort på tværs** på `/kort` (i dag et gammelt link til Reventlows kort, der får ny betydning; mobilens `/kort-her` afstemmes), som åbner på Danmark og ikke beder om placering af sig selv. Slægtens kort bliver på
   slægtens side.
 - **Besiddelser uden en ejer med slægt** lægges i dag hos Reventlow (`besiddelsensSlaegter`). De skal i stedet stå under Alle slægter uden
   slægtsnavn. Reglen er fælles kode og ændrer også listerne.
@@ -128,7 +140,7 @@ Login og medlemskab, færdigbyggede sider, redaktionen og nye tabeller. Kræver 
 ## Åbne spørgsmål til projektejeren
 
 1. Er en person og fulgte slægter nok som udgangspunkt for forskere, eller skal et sted eller en periode også kunne være det?
-2. Skal menupunktet hedde »Stamtræ« på web, med overskriften »Dit stamtræ«, når man har valgt sig selv? Afgjort er foreløbig »Dit stamtræ«.
-3. Skal »En persons aner« være kortets start, når en person er valgt?
+2. Er menuens punkter og ord i A2 de rigtige, herunder »Stamtræ« i stedet for »Dit stamtræ« og uden »Personer«?
+3. Skal en persons kort begynde med personens egne steder eller med anernes?
 4. Skal ægtefæller uden egen slægt tælle med, når søgningen afgrænses til en slægt?
 5. Må kortets valg stå i adressen, så det kan deles?
