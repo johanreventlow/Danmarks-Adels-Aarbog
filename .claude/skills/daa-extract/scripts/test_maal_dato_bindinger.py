@@ -325,7 +325,7 @@ def test_gyldighedsreglen_foelger_tillaeggets_udgave(fil):
     assert facit in _norm(re.sub(r"--[^\n]*", "", MAAL.read_text(encoding="utf-8")))
     gaeldende = _funktion((ROOT / fil).read_text(encoding="utf-8"), True)
     md5 = hashlib.md5(gaeldende.split("$assertion_binding_current$")[1].encode()).hexdigest()
-    assert md5 == "435a721710786cf13c4535976fbf7289", "ny krop: kør gruppen `binding`, og ret facit og måleprogrammet, hvis reglen er ændret"
+    assert md5 == "3ffc733d1d85109600181f0261a952ed", "ny krop: kør gruppen `binding`, og ret facit og måleprogrammet, hvis reglen er ændret"
 
 
 def test_red_decide_interpretation_kopierer_method():

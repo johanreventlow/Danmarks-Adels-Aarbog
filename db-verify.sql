@@ -3043,7 +3043,10 @@ BEGIN
                         WHERE p.predicate=r.predicate AND p.interpretation_kind=r.interpretation_kind
                           -- #883: en hændelse på en familie måles på sin dato, og en datoegenskab, hvis ord gemmes som tekst, hedder tekst_dato hos reglen.
                           AND (p.value_kind=r.value_kind OR (r.rule_mode='family_event' AND p.value_kind='event' AND r.value_kind='date_span')
-                               OR (r.rule_mode='text_assertion' AND p.value_kind='date_raw' AND r.value_kind='tekst_dato'))
+                               OR (r.rule_mode='text_assertion' AND p.value_kind='date_raw' AND r.value_kind='tekst_dato')
+                               -- Et udsagn om et gods eller et embede hedder efter sit mål hos reglen.
+                               OR (r.rule_mode='structural_relation' AND r.value_kind IN ('forhold_gods','forhold_embede')
+                                   AND (p.interpretation_kind,p.value_kind) IN (('property','text'),('event','event'))))
                           AND p.status='active')
   ) THEN
     RAISE EXCEPTION 'PREDICATE_RULE_BINDING_DRIFT';
@@ -17080,7 +17083,7 @@ DECLARE r record; v_proc oid; v_acl text[]; v_ref jsonb:=private.relation_child_
   v_par jsonb;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE '435a721710786cf13c4535976fbf7289' END,'search_path=pg_catalog',false,ARRAY[]::text[]),
+    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '435a721710786cf13c4535976fbf7289' ELSE '3ffc733d1d85109600181f0261a952ed' END) END,'search_path=pg_catalog',false,ARRAY[]::text[]),
     ('private.foraeldre_par_vaerdi_ok(jsonb)','afea33e620ebe2e1e82b7e97a0a13786','search_path=pg_catalog',true,ARRAY[]::text[]),
     ('private.boerneklausul_observation(uuid,integer,integer)','d112a2630780ace9f36b249e648799fb','search_path=pg_catalog',false,ARRAY[]::text[]),
     ('public.red_apply_reimport_family_create(uuid,text,jsonb)','3a8dc1612b0eda182e91dc414cb4808c','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
@@ -17822,7 +17825,7 @@ BEGIN
     ('private.sikkert_aar(text)','952334917d5d2ee1286d022770c89d63','search_path=pg_catalog, private',false,false),
     ('private.tvivl_i_parentes(text)','7ca00ec1af5c9d2d6d915b2096d71e10','search_path=pg_catalog',false,false),
     ('private.uden_klammer(text)','cb115b77c7700c7a28d65f79b1af77d9','search_path=pg_catalog',false,false),
-    ('private.validate_interpretation_promotion_items(jsonb,boolean)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN '44c51a0aa8a14fad3cca27252e0e1b36' ELSE '251c3c62ee4c6c9056635edf6a2bb7db' END,'search_path=pg_catalog, public, private',true,false),
+    ('private.validate_interpretation_promotion_items(jsonb,boolean)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN '44c51a0aa8a14fad3cca27252e0e1b36' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '251c3c62ee4c6c9056635edf6a2bb7db' ELSE '2f26dd95659e8ac0c5b9e3c8896f14c3' END) END,'search_path=pg_catalog, public, private',true,false),
     ('private.validate_reimport_authorization_payload(jsonb,jsonb)','8339dcefb9d0e16c5316f328377da2fa','search_path=pg_catalog',true,false),
     ('private.validate_reimport_writer_config(jsonb)','1ff8623df84109d3e7afa31d0341a13e','search_path=pg_catalog',true,false),
     ('private.vielse_aar_klassisk(text)','4ffbadf2f4f4e9cdd05e5fe8b2fdac92','search_path=pg_catalog, private',false,false),
@@ -17904,10 +17907,10 @@ BEGIN
     ('private.date_span_matches(jsonb,text,text)','f87567a48db9bfe4848a582fa2873fd6','i',false,'search_path=pg_catalog'),
     ('private.binding_value_matches(text,jsonb,text,text)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN 'd0ac7030fb8aed2e21948b30a1ca4a92' ELSE 'dc219c1065e41447aea09927d861ac7b' END,'i',false,'search_path=pg_catalog'),
     ('private.family_event_binding_ok(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN '95d651133bcef236971d21227680751f' ELSE 'f12bb49704849940f0ef7a29e930511b' END,'s',false,'search_path=pg_catalog'),
-    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE '435a721710786cf13c4535976fbf7289' END,'s',false,'search_path=pg_catalog'),
-    ('private.validate_interpretation_promotion_rule_predicate()',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN '55be3e4e4fb1d8dad1db559a0f3ee869' ELSE '4cc47437253930ad72a6540acaf01e36' END,'v',true,'search_path=pg_catalog, private'),
-    ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN 'f39ce5a4db3f2deae2fb783c25aa7fce' ELSE '3237b10d9d4082030a883dd970881675' END,'v',false,'search_path=pg_catalog, public, private'),
-    ('private.validate_interpretation_promotion_items(jsonb,boolean)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN '44c51a0aa8a14fad3cca27252e0e1b36' ELSE '251c3c62ee4c6c9056635edf6a2bb7db' END,'v',true,'search_path=pg_catalog, public, private')
+    ('private.assertion_binding_current(uuid)',CASE WHEN to_regprocedure('private.tillaeg_fakta_flere()') IS NULL THEN 'c185d2b0e17e0ed549603c8c86dfc2ba' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '435a721710786cf13c4535976fbf7289' ELSE '3ffc733d1d85109600181f0261a952ed' END) END,'s',false,'search_path=pg_catalog'),
+    ('private.validate_interpretation_promotion_rule_predicate()',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN '55be3e4e4fb1d8dad1db559a0f3ee869' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '4cc47437253930ad72a6540acaf01e36' ELSE '43c1c3c1b9ced45ea91cc90cab95576f' END) END,'v',true,'search_path=pg_catalog, private'),
+    ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN 'f39ce5a4db3f2deae2fb783c25aa7fce' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '3237b10d9d4082030a883dd970881675' ELSE '0fcf680d4f1ca422b9d9ed3674abeff9' END) END,'v',false,'search_path=pg_catalog, public, private'),
+    ('private.validate_interpretation_promotion_items(jsonb,boolean)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NULL THEN '44c51a0aa8a14fad3cca27252e0e1b36' ELSE (CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '251c3c62ee4c6c9056635edf6a2bb7db' ELSE '2f26dd95659e8ac0c5b9e3c8896f14c3' END) END,'v',true,'search_path=pg_catalog, public, private')
   ) AS p(sig,body_md5,volatilitet,definer,config)
   LOOP
     v_oid := to_regprocedure(v_r.sig);
@@ -18147,7 +18150,7 @@ BEGIN
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)',CASE WHEN to_regprocedure('private.tekst_dato_matches(jsonb,text,text)') IS NOT NULL THEN 'ebf1e5228b54ba7b3c2deb82199176e7' WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN 'cbb9ac256bbbec48de7d507b01b86d4f' ELSE '7fca311ec1c63f033de27a26ff64983c' END,'v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
     ('private.tillaeg_vielse_promotion(uuid)','fd96cea1a207e91fcb21e6c6c5808b94','s',false,'search_path=pg_catalog, public, private',''),
     ('private.tillaeg_trin_vielse(private.creation_import,private.reimport_batch,text,jsonb)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '97f2e04ebf07e296b6622a74bae12b6b' ELSE '65c576fd09f37c3ffd03b43a705806ba' END,'v',false,'search_path=pg_catalog, public, private, DateStyle=ISO, YMD',''),
-    ('private.assertion_binding_current(uuid)','435a721710786cf13c4535976fbf7289','s',false,'search_path=pg_catalog',''),
+    ('private.assertion_binding_current(uuid)',(CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '435a721710786cf13c4535976fbf7289' ELSE '3ffc733d1d85109600181f0261a952ed' END),'s',false,'search_path=pg_catalog',''),
     ('private.family_event_binding_ok(uuid)','f12bb49704849940f0ef7a29e930511b','s',false,'search_path=pg_catalog',''),
     ('private.tillaeg_daekning(uuid)',CASE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL THEN '50ab0eda2f55025d8dbe2c2cca1afa07' ELSE '52f19f776f846611c363adc944f0480e' END,'s',true,'search_path=pg_catalog, private',''),
     ('private.import_daekning(uuid)','d997860c36ba509c1e6b296b57875950','s',true,'search_path=pg_catalog, public, private',''),
@@ -18499,10 +18502,10 @@ BEGIN
   FOR v_r IN SELECT * FROM (VALUES
     ('private.tekst_dato_matches(jsonb,text,text)','b58a14631dcf72862b3319b188c51cb3','i',false,'search_path=pg_catalog'),
     ('private.binding_value_matches(text,jsonb,text,text)','dc219c1065e41447aea09927d861ac7b','i',false,'search_path=pg_catalog'),
-    ('private.validate_interpretation_promotion_rule_predicate()','4cc47437253930ad72a6540acaf01e36','v',true,'search_path=pg_catalog, private'),
-    ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','3237b10d9d4082030a883dd970881675','v',false,'search_path=pg_catalog, public, private'),
-    ('private.validate_interpretation_promotion_items(jsonb,boolean)','251c3c62ee4c6c9056635edf6a2bb7db','v',true,'search_path=pg_catalog, public, private'),
-    ('private.preview_interpretation_promotions(jsonb,boolean)','01eb41b8801579509029b72bbd2bb97f','v',true,'search_path=pg_catalog, public, private, extensions'),
+    ('private.validate_interpretation_promotion_rule_predicate()',(CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '4cc47437253930ad72a6540acaf01e36' ELSE '43c1c3c1b9ced45ea91cc90cab95576f' END),'v',true,'search_path=pg_catalog, private'),
+    ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)',(CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '3237b10d9d4082030a883dd970881675' ELSE '0fcf680d4f1ca422b9d9ed3674abeff9' END),'v',false,'search_path=pg_catalog, public, private'),
+    ('private.validate_interpretation_promotion_items(jsonb,boolean)',(CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '251c3c62ee4c6c9056635edf6a2bb7db' ELSE '2f26dd95659e8ac0c5b9e3c8896f14c3' END),'v',true,'search_path=pg_catalog, public, private'),
+    ('private.preview_interpretation_promotions(jsonb,boolean)',(CASE WHEN to_regprocedure('private.relation_binding_ok(uuid)') IS NULL THEN '01eb41b8801579509029b72bbd2bb97f' ELSE '7faba9f951dd9e950e45082c6aeb5363' END),'v',true,'search_path=pg_catalog, public, private, extensions'),
     -- Opgave 2: trinnet faktum gemmer tekst_dato og et sted, og tilnavn og dekoration har flere værdier.
     ('private.tillaeg_fakta_flere()','05d908566366998c189ec3448d7c1cb8','i',false,'search_path=pg_catalog'),
     ('private.tillaeg_trin_faktum(private.creation_import,private.reimport_batch,text,jsonb)','ebf1e5228b54ba7b3c2deb82199176e7','v',false,
@@ -18559,3 +18562,63 @@ BEGIN
 END
 $verify_tillaeg_l2$;
 -- END-VERIFY tillaeg-l2
+
+-- BEGIN-VERIFY tillaeg-l3
+-- ===== #883, skriveren til godser og embeder: regeltypen structural_relation, de syv regler og bindingen til påstanden på et forhold =====
+-- Læser kun. Adfærd: tests/sql/test-tillaeg-l3.sql. Senere opgaver føjer til samme enhed.
+DO $verify_tillaeg_l3$
+DECLARE v_r record; v_oid oid; v_regler text; v_check text;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES
+    ('private.forhold_tekst(text,jsonb)','46e03fdb5549b0868d3f79c3ed3500bf','i',false,'search_path=pg_catalog'),
+    ('private.forhold_felt_ok(jsonb,text,text)','43c922c2d602a445d6beeead8ce2e405','i',false,'search_path=pg_catalog'),
+    ('private.relation_binding_ok(uuid)','322fe5166642881888be51f3da4f80aa','s',false,'search_path=pg_catalog'),
+    ('private.assertion_binding_current(uuid)','3ffc733d1d85109600181f0261a952ed','s',false,'search_path=pg_catalog'),
+    ('private.validate_interpretation_promotion_rule_predicate()','43c1c3c1b9ced45ea91cc90cab95576f','v',true,'search_path=pg_catalog, private'),
+    ('private.add_interpretation_promotion_rule_version(text,text,text,text,text,text,boolean,boolean,boolean,text,text)','0fcf680d4f1ca422b9d9ed3674abeff9','v',false,'search_path=pg_catalog, public, private'),
+    ('private.validate_interpretation_promotion_items(jsonb,boolean)','2f26dd95659e8ac0c5b9e3c8896f14c3','v',true,'search_path=pg_catalog, public, private'),
+    ('private.preview_interpretation_promotions(jsonb,boolean)','7faba9f951dd9e950e45082c6aeb5363','v',true,'search_path=pg_catalog, public, private, extensions')
+  ) AS p(sig,body_md5,volatilitet,definer,config)
+  LOOP
+    v_oid := to_regprocedure(v_r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — % mangler', v_r.sig; END IF;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid) <> 1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — % findes i mere end én form', v_r.sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND md5(p.prosrc)=v_r.body_md5 AND p.provolatile=v_r.volatilitet::"char"
+          AND p.prosecdef=v_r.definer AND array_to_string(p.proconfig,', ')=v_r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — andre end ejeren kan kalde %', v_r.sig;
+    END IF;
+  END LOOP;
+  SELECT pg_get_constraintdef(c.oid) INTO v_check FROM pg_constraint c
+   WHERE c.conrelid='private.interpretation_promotion_rule'::regclass AND c.conname='interpretation_promotion_rule_mode_check' AND c.convalidated;
+  IF v_check IS NULL
+     OR strpos(v_check,$def$((rule_mode = 'structural_relation'::text) AND (interpretation_kind = ANY (ARRAY['property'::text, 'event'::text])) AND (target_type = 'assertion'::text) AND (expected_fact_type IS NULL) AND (value_kind = ANY (ARRAY['forhold_gods'::text, 'forhold_embede'::text])))$def$)=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — reglernes CHECK mangler regeltypen eller er en anden';
+  END IF;
+  SELECT string_agg(concat_ws('|',r.rule_key,r.rule_version,r.predicate,r.interpretation_kind,r.target_type,coalesce(r.expected_fact_type,'-'),r.value_kind,
+           r.requires_persona_identity,r.requires_principal_placement,r.bulk_eligible,r.status,r.rule_mode),E'\n' ORDER BY r.rule_key COLLATE "C") INTO v_regler
+    FROM private.interpretation_promotion_rule_current r WHERE r.rule_mode='structural_relation';
+  IF v_regler IS DISTINCT FROM
+     E'event-acquisition-v1|1|event.acquisition|event|assertion|-|forhold_gods|t|f|f|active|structural_relation\n'
+     'event-appointment-v1|1|event.appointment|event|assertion|-|forhold_embede|t|f|f|active|structural_relation\n'
+     'person-court-office-v1|1|person.court_office|property|assertion|-|forhold_embede|t|f|f|active|structural_relation\n'
+     'person-estate-v1|1|person.estate|property|assertion|-|forhold_gods|t|f|f|active|structural_relation\n'
+     'person-military-service-v1|1|person.military_service|property|assertion|-|forhold_embede|t|f|f|active|structural_relation\n'
+     'person-office-v1|1|person.office|property|assertion|-|forhold_embede|t|f|f|active|structural_relation\n'
+     'person-rank-v1|1|person.rank|property|assertion|-|forhold_embede|t|f|f|active|structural_relation' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — de syv regler mangler eller er andre';
+  END IF;
+  -- Redaktørens rettelse vælger felt efter viewet og kan ikke skrive et forhold.
+  IF EXISTS (SELECT 1 FROM private.interpretation_predicate_promotable v JOIN private.interpretation_promotion_rule r
+              ON r.rule_key=v.rule_key AND r.rule_version=v.rule_version WHERE r.rule_mode<>'text_assertion') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-l3 — viewet over redaktørens former har godser eller embeder med';
+  END IF;
+  RAISE NOTICE 'OK: tillaeg-l3 — regeltypen structural_relation, de syv regler for godser og embeder og bindingen til forholdets påstand';
+END
+$verify_tillaeg_l3$;
+-- END-VERIFY tillaeg-l3

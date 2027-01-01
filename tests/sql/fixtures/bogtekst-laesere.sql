@@ -64,6 +64,7 @@ INSERT INTO laeser VALUES
   ('private.reimport_case_reversal_plan','afvist',0,'narrativsagernes skriver er slået fra'),
   ('private.reimport_case_source_record_state','kald',0,''),
   ('private.relation_batch_results','kald',0,''),
+  ('private.relation_binding_ok','andet',0,'krogen i assertion_binding_current, som prøves; fixturen har ingen binding til et gods eller et embede, så svaret ville altid være nej. Reglen selv, også på dækket tekst, prøves i test-tillaeg-l3.sql'),
   ('private.relation_binding_state','kald',0,''),
   ('private.relation_child_rule','kald',0,''),
   ('private.relation_child_sheet_input','kald',0,''),

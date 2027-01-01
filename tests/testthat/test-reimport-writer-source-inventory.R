@@ -585,7 +585,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # Blokkens udgave af private.decide_source_persona_identity har kernens to tal uændret (samme_som-oprindelsens vagt).
   # generic_invariant: private.tillaeg_trin_vielse bruger {3} i uuid-formen. Personsletningens fælles plan erstattes
   # i tillægsblokken og beholder sine tre faseangivelser; vagten person_purge_tilladt erstattes også, og dens tal er i en kommentar.
-  # generic_invariant: private.check_tillaeg_regel (#883) skriver intet; {3} er formen af en uuid.
+  # generic_invariant: private.check_tillaeg_regel og private.relation_binding_ok (#883) skriver intet; {3} er formen af en uuid.
   # creation_import_projektion defineres også igen i blokken; tallene er »#622 trin 3« og »kort spor 3« i kommentarer.
   # Tillægsblokken erstatter også nogle fælles funktioner. Tallet i red_finalize_import_batch er et trin i en kommentar,
   # og i decide_source_persona_identity er begge tal afsnitsnumre i kommentarer. import_fortryd_beregn beholder sine tre bindeparametre. De øvrige forekomster er klassificeret ovenfor.
@@ -644,6 +644,7 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
                      "l1a-schema/private.tillaeg_trin_godkendelse#1/integer_3/001",
                      "l1a-schema/private.check_tillaeg_regel#1/integer_3/001",
                      "l1a-schema/private.tillaeg_trin_accept#1/integer_3/001",
+                     "l1a-schema/private.relation_binding_ok#1/integer_3/001",
                      "l1a-schema/private.tillaeg_trin_faktum#1/integer_3/001",
                      sprintf("l1a-schema/private.person_purge_plan_fra_historik#1/integer_3/%03d", 1:3),
                      "l1a-schema/private.person_purge_tilladt#1/integer_3/001",
