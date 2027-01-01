@@ -96,26 +96,26 @@ const OCR_FELTER: readonly OcrFelt[] = ['navn', 'foedsel', 'doed', 'koen'];
 // EKSAKT dag (min=max=datoen) — samme prioritet som dd.-månedsnavn-formen ("26.
 // juli"). Kun punktet, IKKE 'YYYY-MM' eller ISO-intervaller (uden for scope).
 
-const MAANEDER: Record<string, number> = {
-  jan: 1, jän: 1, jaen: 1,
-  feb: 2,
-  mar: 3, mär: 3, maer: 3,
-  apr: 4,
-  maj: 5, mai: 5,
-  jun: 6, jul: 7, aug: 8,
-  sep: 9,
-  okt: 10, oct: 10,
-  nov: 11,
-  dec: 12, dez: 12,
-};
+// Månedsnavne skal matche HELE ordet, så 'juledag', 'marskal' og 'Mariager' ikke læses som måneder.
+// Samme former som _MDR i validate.py (dér står, hvad de dækker). Plads i listen + 1 = månedens nummer.
+const MAANEDER = [
+  /^(?:jan(?:uar(?:ii?|y)?)?|jän(?:ner)?|jaen(?:ner)?)$/,
+  /^(?:feb(?:r(?:uar(?:ii?|y)?)?)?)$/,
+  /^(?:mar(?:s|ts|tz|tii?|tij|z|ch)?|mär(?:z)?|maer(?:z)?)$/,
+  /^(?:apr(?:il?|ilis|u)?)$/,
+  /^(?:maj|maii?)$/,
+  /^(?:jun(?:ii?|ij|y|e)?)$/,
+  /^(?:jul(?:ii?|ij|y)?)$/,
+  /^(?:aug(?:usti?)?)$/,
+  /^(?:sep(?:br|t(?:br?|emb(?:er|ris)?)?)?)$/,
+  /^(?:o[kc]t(?:br?|o|ob(?:er|ris)?)?)$/,
+  /^(?:nov(?:br?|emb(?:er|ris)?)?)$/,
+  /^(?:de[cz](?:br?|emb(?:er|erl|ris)?)?)$/,
+];
 
-// Slår måned op via prefiks — 4-tegns transskription ('jaen'/'maer') FØRST, ellers 3-tegn.
 function maanedFraNavn(name: string): number | null {
-  const fire = name.slice(0, 4);
-  if (fire in MAANEDER) return MAANEDER[fire];
-  const tre = name.slice(0, 3);
-  if (tre in MAANEDER) return MAANEDER[tre];
-  return null;
+  const i = MAANEDER.findIndex((form) => form.test(name));
+  return i < 0 ? null : i + 1;
 }
 
 const ROMERTAL_VAERDI: Record<string, number> = { m: 1000, d: 500, c: 100, l: 50, x: 10, v: 5, i: 1 };
