@@ -76,7 +76,7 @@ export function mapPublicBioSourceVersionsV2(rows: unknown[]) {
 }
 
 // ejerIds: rå person-id'er med en besiddelsesrolle (ejer, medejer, panthaver; før samme_som-fletning); ownerCount tælles om mod modellen i Folgesvend.
-export type EstateItem = { id: string; navn: string; slags: string; ownerCount: number; ejerIds?: string[] };
+export type EstateItem = { id: string; navn: string; slags: string; ownerCount: number; ejerIds?: string[]; slaegtIder?: readonly string[] }; // slaegtIder: databasens svar (fetchBesiddelseSlaegter)
 export type ArmsItem = VaabenRaekke & { media: MediaItem[]; slaegtSlug?: string }; // slaegtSlug: den slægt, våbnet er koblet til; udeladt = standardslægten
 export type EstateInfo = { narrativ: string; sted: string; media: MediaItem[] };
 
@@ -130,6 +130,15 @@ export async function fetchEstates(): Promise<EstatesData> {
     .map((e) => ({ id: String(e.id), navn: e.navn ?? UDEN_NAVN, slags: e.slags ?? '', ownerCount: ejere[String(e.id)]?.size ?? 0, ejerIds: [...(ejere[String(e.id)] ?? [])] }))
     .sort((a, b) => b.ownerCount - a.ownerCount || a.navn.localeCompare(b.navn, 'da'));
   return { estates: alle.filter((e) => !erIkkeGods(e.slags)), sammenlagt, hoererUnder, ikkeGods: alle.filter((e) => erIkkeGods(e.slags)) };
+}
+
+/** Besiddelse → de slægter, dens synlige ejere hører til; tom liste = ingen kendt. Til sider, der kun har én slægts udsnit og derfor ikke selv kan
+ * regne det ud af ejerne (#622). Kaster ved fejl. */
+export async function fetchBesiddelseSlaegter(): Promise<Map<string, readonly string[]>> {
+  const { data, error } = await supabase.rpc('public_besiddelse_slaegter', {}, { get: true });
+  if (error) throw error;
+  const { besiddelser } = data as { besiddelser: { estate_id: number | string; slaegter: (number | string)[] }[] };
+  return new Map(besiddelser.map((b) => [String(b.estate_id), b.slaegter.map(String)]));
 }
 
 // Ejer-relationerne for én besiddelse. En relation kan være registreret under et foldet alias-person-id → kanonisér
