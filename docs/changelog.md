@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-01 — Leveår i »Seneste ændringer« og lister i fuld bredde på telefon (#552)
+
+På Redaktionens overblik står en persons leveår nu efter navnet under »Seneste ændringer«, så navnebrødre kan kendes fra hinanden. På en telefon bruger listerne
+hele skærmens bredde (review 40, R40-12 og R40-13). Kun web, ingen databaseændring.
+
 ## 2026-12-31 — Redaktionen åbner på et overblik, med fælles søgning og ny menu (#552, etape 3c)
 
 Redaktørens forside viser, hvad der kræver stillingtagen, med antal og link til listen, og de seneste ændringer på tværs af alle poster, som kan fortrydes derfra. Ét søgefelt finder

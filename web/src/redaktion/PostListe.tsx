@@ -92,7 +92,7 @@ export function PostListe({ slags, tilstand, raekker, ialt, adresse, valgtId, br
     </Link>
   );
   return (
-    <div ref={boks} data-scroll style={{ ...(bred ? { flex: 1, minWidth: 0 } : { flex: 'none', width: 286, maxWidth: '100%', borderRight: `1px solid ${T.line}` }), background: T.surfaceGround, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+    <div ref={boks} data-scroll style={{ /* Uden en åben post ved siden af (telefon) har listen hele bredden. */ ...(bred || !valgtId ? { flex: 1, minWidth: 0 } : { flex: 'none', width: 286, maxWidth: '100%', borderRight: `1px solid ${T.line}` }), background: T.surfaceGround, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
       <div style={{ padding: '16px 16px 10px', position: 'sticky', top: 0, background: T.surfaceGround, zIndex: 2 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 9, gap: 8 }}>
           <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>
