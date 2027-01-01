@@ -28,8 +28,9 @@ export function redaktionPath(entity: string, recordId: string | null): string {
 
 // Databasens posttype → redaktionens slags, hvor de ikke hedder det samme.
 const POST_SLAGS: Record<string, string> = { place: 'steder', organisation: 'org', coat_of_arms: 'arms', lineage: 'slaegt' };
-/** Adressen på en post fra historikken. */
-export const postSti = (type: string, id: number | string): string => redaktionPath(POST_SLAGS[type] ?? type, type === 'slaegt' ? 'generelt' : String(id));
+/** Adressen på en post fra historikken. `samlet`: en person åbnes på den samlede side. */
+export const postSti = (type: string, id: number | string, samlet = false): string =>
+  skrivAdresse({ entity: POST_SLAGS[type] ?? type, recordId: type === 'slaegt' ? 'generelt' : String(id), visning: samlet && type === 'person' ? 'samlet' : null });
 
 const kendt = (vaerdi: string | null, valg: readonly string[]) => (vaerdi !== null && valg.includes(vaerdi) ? vaerdi : null);
 
