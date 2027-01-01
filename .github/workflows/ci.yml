@@ -1256,8 +1256,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Hent prods SQL (kun det ene commit; hele historikken hentes kun i writer-jobbet)
-        run: git fetch -q --depth=1 origin "$(sed -nE 's/^PROD_SQL=([0-9a-f]{40}).*/\1/p' tests/sql/test-tillaeg-l2-upgrade.sh)"
-        run: git fetch -q --depth=1 origin "$(sed -nE 's/^PROD_SQL=([0-9a-f]{40})$/\1/p' tools/tillaeg-kerne-ddl/udgangspunkt.sh | head -1)"
+        run: |
+          git fetch -q --depth=1 origin "$(sed -nE 's/^PROD_SQL=([0-9a-f]{40}).*/\1/p' tests/sql/test-tillaeg-l2-upgrade.sh)"
+          git fetch -q --depth=1 origin "$(sed -nE 's/^PROD_SQL=([0-9a-f]{40})$/\1/p' tools/tillaeg-kerne-ddl/udgangspunkt.sh | head -1)"
       - name: Hurtig engangsbase (ingen JIT, ingen ventetid på disken)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Sletningens fem indgange har selv `SET jit = off`; prøverne kalder også de indre funktioner direkte.
