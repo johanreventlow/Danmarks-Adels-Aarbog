@@ -110,6 +110,18 @@ describe('slægtens side og kort: kun slægtens udsnit (#622 punkt 1b)', () => {
     });
 });
 
+test('startfilens slægtsliste hænger: når appen selv henter den, venter udsnittet ikke længere', async () => {
+  const LISTEN = `${REST}slaegt?select=id%2Cslug%2Cnavn%2Csorteringsnavn%2Cstatus&order=id.asc&offset=0&limit=1000`;
+  let lister = 0;
+  fetchMock.mockImplementation((url) => (String(url).includes('/slaegt?') && ++lister === 1 ? new Promise(() => {}) : Promise.resolve(json([]))));
+  t.spoergIndledning('/slaegt/ask', '');
+  t.spoergTidligt('/slaegt/ask', '');
+  void t.hentMedTidlige(LISTEN, med('test-attrap')); // appens første spørgsmål får startfilens svar, der aldrig kommer
+  const mig = t.hentMedTidlige(`${REST}rpc/public_slaegt_udsnit?p_slaegt_id=2`, med('test-attrap'));
+  expect(await Promise.race([mig.then(() => 'svar'), new Promise((r) => setTimeout(() => r('venter'), 20))])).toBe('venter');
+  await t.hentMedTidlige(LISTEN, med('test-attrap')); // »Prøv igen«
+  expect((await t.hentMedTidlige(`${REST}rpc/public_slaegt_udsnit?p_slaegt_id=2`, med('test-attrap'))).status).toBe(200);
+});
 test.each(['active', 'historical', 'inactive', 'afventer', ''])('status »%s«: startfilen og appen er enige om, hvad der er udgivet', async (status) => {
   const { erUdgivetSlaegt } = await import('@daa/core');
   fetchMock.mockImplementation(async (url) => json(String(url).includes('/slaegt?') ? [{ id: 2, slug: 'ask', navn: 'Ask', status }] : []));

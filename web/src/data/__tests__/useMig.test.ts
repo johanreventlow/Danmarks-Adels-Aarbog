@@ -52,9 +52,12 @@ test('kan kredsen ikke bruges, hentes kun navnet; er personen skjult, er der ing
   expect(b.nu()).toBeNull();
 });
 test('fejler opslaget, er der ingen, og siden går videre', async () => {
-  mocks.kreds.mockRejectedValue(new Error('net'));
-  const { nu } = brug(); await land();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  mocks.kreds.mockRejectedValueOnce(new Error('net'));
+  const { nu, skift } = brug(); await land();
   expect(nu()).toBeNull();
+  skift({ m: null as never }); skift({}); await land(); // næste side: der prøves igen
+  expect(nu()).not.toBeNull();
 });
 test('et skift af læser glemmer navnet', async () => {
   const { nu, skift } = brug(); await land();

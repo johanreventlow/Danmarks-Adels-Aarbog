@@ -2,6 +2,7 @@
 // Fejlregel (review 36 K4): en hentning, hvis kalder viser en fejl med »Prøv igen« (besiddelser, ejerrække,
 // persondetalje), KASTER — en databasefejl må ikke ligne tomme data. Kun ren ekstra pynt uden fejl-UI går gennem
 // safe() nedenfor og giver en tom-tilstand (logget i konsollen).
+import { kanGaaOver, medGenforsoeg } from './genforsoeg';
 import { tagVersion } from './tidligKreds';
 import { supabase } from '../supabase';
 import type { Model } from './types';
@@ -137,8 +138,11 @@ export async function fetchEstates(): Promise<EstatesData> {
 /** Besiddelse → de slægter, dens synlige ejere hører til; tom liste = ingen kendt. Til sider, der kun har én slægts udsnit og derfor ikke selv kan
  * regne det ud af ejerne (#622). Kaster ved fejl. */
 export async function fetchBesiddelseSlaegter(): Promise<Map<string, readonly string[]>> {
-  const { data, error } = await supabase.rpc('public_besiddelse_slaegter', {}, { get: true });
-  if (error) throw error;
+  const data = await medGenforsoeg('besiddelsernes slægt', 500, async () => {
+    const svar = await supabase.rpc('public_besiddelse_slaegter', {}, { get: true });
+    if (svar.error) throw svar.error;
+    return svar.data;
+  }, kanGaaOver);
   const { besiddelser } = data as { besiddelser: { estate_id: number | string; slaegter: (number | string)[] }[] };
   return new Map(besiddelser.map((b) => [String(b.estate_id), b.slaegter.map(String)]));
 }

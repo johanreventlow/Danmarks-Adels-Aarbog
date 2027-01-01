@@ -25,11 +25,12 @@ export function useMig(meId: string | null, model: FamilieModel | null, slaaOp: 
     void hentKreds(supabase, meId).then(async (svar) => {
       if ('kreds' in svar) return vis(iModellen(svar.kreds, meId));
       if ('findesIkke' in svar) return vis(null);
-      const { data } = await supabase.from('person').select('visning_navn,visning_fuldt_navn').eq('id', meId as never).limit(1);
+      const { data, error } = await supabase.from('person').select('visning_navn,visning_fuldt_navn').eq('id', meId as never).limit(1);
+      if (error) throw error;
       const p = (data as { visning_navn: string | null; visning_fuldt_navn: string | null }[] | null)?.[0];
       const navn = p?.visning_fuldt_navn ?? p?.visning_navn;
       vis(navn ? { id: meId, navn } : null);
-    }).catch(() => vis(null));
+    }).catch((e) => console.warn('[mig] kunne ikke hentes:', e)); // huskes ikke som »ingen«: næste side prøver igen
     return () => { aktiv = false; };
   }, [skalHente, meId, noegle]);
   return her ?? (model && slaaOp && hentet?.noegle === noegle ? hentet.mig : null);

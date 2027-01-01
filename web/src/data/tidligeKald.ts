@@ -109,5 +109,7 @@ export const hentMedTidlige: typeof fetch = async (input, init) => {
       if (svar) return svar;
     }
   }
+  // Henter appen selv slægtslisten, hænger eller fejlede startfilens; så må udsnittet ikke vente på den (»Prøv igen«).
+  if (input === REST + SLAEGTSLISTEN) udsnittet = null;
   return fetch(input, init);
 };

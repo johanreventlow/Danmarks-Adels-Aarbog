@@ -5,18 +5,23 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { kredsSvar, personRaekke, raekker } from '../test/kredsSvar';
 
+type Feed = { estates: { id: string; ownerCount: number }[] | null; hasBookmark: (id: string) => boolean; onSaveBookmark: (id: string) => void };
 const mocks = vi.hoisted(() => ({
   loadModel: vi.fn(), rpc: vi.fn(), slaegter: vi.fn(), estates: vi.fn(), currentSession: vi.fn(),
   auth: null as null | ((event: string, userId: string | null) => void),
   lister: [] as ((event: string, session: null) => void)[], // slægtslistens egen lytter
-  bogmaerker: [] as string[], fjernet: [] as string[],
+  bogmaerker: [] as string[], fjernet: [] as string[], travle: new Set<string>(), signIn: vi.fn(), feed: null as null | Feed,
 }));
 vi.mock('../supabase', () => ({ supabase: {
   rpc: mocks.rpc, auth: { onAuthStateChange: (f: (event: string, session: null) => void) => { mocks.lister.push(f); return { data: { subscription: { unsubscribe: () => {} } } }; } },
   from: (t: string) => {
     const q: Record<string, unknown> = {};
     let slet = false;
-    const svar = () => Promise.resolve({ data: t === 'bookmark' ? mocks.bogmaerker.map((person_id) => ({ person_id })) : [], error: null });
+    const raekker = (): unknown[] => (t === 'bookmark' ? mocks.bogmaerker.map((person_id) => ({ person_id }))
+      : t === 'place' ? [{ id: 1, navn: 'Prøveby', lat: 55, lon: 11, parent_id: null, type: 'by', koord_sikkerhed: 'sikker', wikidata_qid: null, koord_kilde: null }]
+      : t === 'fact' ? [1, 3, 4].map((id) => ({ id, subjekt_type: 'person', subjekt_id: id, faktatype: 'fødsel', sted_id: 1 }))
+      : t === 'estate' ? [{ id: 71, navn: 'Gods 71', slags: 'gods', sted_id: null, godssted_id: 1 }] : []);
+    const svar = () => Promise.resolve(mocks.travle.has(t) ? { data: null, error: { code: '57014', message: 'opdigtet' } } : { data: raekker(), error: null });
     for (const m of ['select', 'order', 'in', 'is', 'not', 'limit', 'or']) q[m] = () => q;
     q.range = svar;
     q.delete = () => { slet = true; return q; };
@@ -30,14 +35,17 @@ vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/slaegtRaekker', () => ({ hentSlaegtRaekker: mocks.slaegter, glemSlaegtRaekker: () => {} }));
 vi.mock('../data/public', async (importOriginal) => ({ ...await importOriginal<typeof import('../data/public')>(), fetchEstates: mocks.estates, fetchAbout: () => new Promise(() => {}) }));
 vi.mock('../data/auth', () => ({
-  LOGIN_UDFALD: 'LOGIN_UDFALD', currentSession: mocks.currentSession, signIn: vi.fn(), signOut: vi.fn(), loginFejlTekst: () => '',
+  LOGIN_UDFALD: 'LOGIN_UDFALD', currentSession: mocks.currentSession, signIn: mocks.signIn, signOut: vi.fn(), loginFejlTekst: () => '',
   onAuthChange: (f: (event: string, userId: string | null) => void) => { mocks.auth = f; return () => {}; },
 }));
 vi.mock('../components/AboutView', () => ({
-  AboutView: ({ slaegt, model, estateCount }: { slaegt: { navn: string }; model: { persons: { name: string }[] } | null; estateCount: number | null }) => (
-    <section data-testid="side">{`${slaegt.navn}: ${model ? model.persons.map((p) => p.name).sort().join(', ') : 'henter'}; ${estateCount ?? 'ukendt antal'} besiddelser`}</section>),
+  AboutView: ({ slaegt, model, estateCount, feed }: { slaegt: { navn: string }; model: { persons: { name: string }[] } | null; estateCount: number | null; feed: Feed }) => {
+    mocks.feed = feed;
+    return <section data-testid="side">{`${slaegt.navn}: ${model ? model.persons.map((p) => p.name).sort().join(', ') : 'henter'}; ${estateCount ?? 'ukendt antal'} besiddelser`}</section>;
+  },
 }));
-vi.mock('../components/OverviewMapView', () => ({ OverviewMapView: ({ model }: { model: { persons: unknown[] } | null }) => <section data-testid="side">{model ? `kort over ${model.persons.length}` : 'kort henter'}</section> }));
+vi.mock('../components/OverviewMapView', () => ({ OverviewMapView: ({ model, geoLoading }: { model: { persons: unknown[]; geo?: { points: unknown[] } } | null; geoLoading: boolean }) => (
+  <section data-testid="side">{model ? `kort over ${model.persons.length}, ${model.geo?.points.length ?? 0} punkter${geoLoading ? ', henter' : ''}` : 'kort henter'}</section>) }));
 vi.mock('../components/MinSide', () => ({ MinSide: () => <section data-testid="side">Min side</section> }));
 
 import Folgesvend from '../Folgesvend';
@@ -77,7 +85,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   window.localStorage.clear();
   for (const f of mocks.lister) f('SIGNED_OUT', null); // listen er fælles for hele filen og skal hentes forfra
-  mocks.bogmaerker = []; mocks.fjernet = [];
+  mocks.bogmaerker = []; mocks.fjernet = []; mocks.feed = null; mocks.travle.clear();
   udsnit = udsnitSvar;
   mocks.currentSession.mockResolvedValue(null);
   mocks.slaegter.mockResolvedValue(LISTE);
@@ -101,7 +109,7 @@ describe('hvilket grundlag siden bruger', () => {
     await gaa('/slaegt/ask');
     expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser');
     await gaa('/slaegt/ask/besiddelser?visning=kort');
-    expect(side()).toBe('kort over 2');
+    expect(side()).toBe('kort over 2, 3 punkter'); // to fødesteder og besiddelsen
     await gaa('/slaegt/reventlow');
     expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser');
     expect([udsnitKald(), kald('public_besiddelse_slaegter').length]).toEqual([['1', '2'], 1]);
@@ -198,4 +206,118 @@ test('bogmærker uden for udsnittet bliver stående', async () => {
   await start('/slaegt/ask');
   await gaa('/slaegt/reventlow');
   expect(mocks.fjernet).toEqual([]);
+  // Gemt under kopien 11: vises og fjernes på hovedposten 1, også når kun udsnittet kender de to.
+  expect(['1', '2'].map(mocks.feed!.hasBookmark)).toEqual([true, false]);
+  act(() => mocks.feed!.onSaveBookmark('1'));
+  await ro();
+  expect(mocks.fjernet).toContain('11');
+});
+test('ejertallet siges kun, når udsnittet kender alle ejerne', async () => {
+  const gods = (id: string, ejerIds: string[]) => ({ id, navn: `Gods ${id}`, slags: 'gods', ownerCount: ejerIds.length, ejerIds });
+  mocks.estates.mockResolvedValue({ estates: [gods('70', ['1', '11', '2']), gods('72', ['2', '3'])], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
+  await start('/slaegt/reventlow');
+  expect(mocks.feed!.estates!.map((e) => [e.id, e.ownerCount])).toEqual([['70', 2], ['72', 0]]); // 11 er 1
+});
+
+describe('fund fra gennemgangen af PR 1034', () => {
+  const KORT = '/slaegt/ask/besiddelser?visning=kort', KORTET = 'kort over 2, 3 punkter', MANGLER = /der kan mangle noget/;
+  const igen = () => fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+  const slaegterneFejler = (gange: number) => {
+    const ellers = mocks.rpc.getMockImplementation()!;
+    let n = 0;
+    mocks.rpc.mockImplementation(async (fn: string, a: unknown) => (fn === 'public_besiddelse_slaegter' && n++ < gange ? TRAVL : ellers(fn, a)));
+  };
+  test('besiddelsernes slægt: én fejl mærkes ikke', async () => {
+    slaegterneFejler(1);
+    await start('/slaegt/ask');
+    await ro(600);
+    expect([side(), screen.queryByText(MANGLER)]).toEqual(['Ask: Asger, Berta; 1 besiddelser', null]);
+  });
+  test.each([['/slaegt/ask', 'Ask: Asger, Berta; ukendt antal besiddelser', 'Ask: Asger, Berta; 1 besiddelser'], [KORT, 'kort over 2, 2 punkter', KORTET]])(
+    'besiddelsernes slægt fejler to gange på %s: det siges, og »Prøv igen« henter dem', async (sti, foer, efter) => {
+      slaegterneFejler(2);
+      await start(sti);
+      await ro(600);
+      expect(side()).toBe(foer);
+      expect(screen.getByText(MANGLER)).toBeTruthy();
+      igen();
+      await ro();
+      expect([side(), screen.queryByText(MANGLER)]).toEqual([efter, null]);
+    });
+  test('besiddelsernes slægt fejlede: en anden slægt prøver selv igen, og listen over besiddelser er ikke ramt', async () => {
+    slaegterneFejler(2);
+    await start('/slaegt/ask');
+    await ro(600);
+    await gaa('/slaegt/reventlow');
+    expect(side()).toBe('Reventlow: Karen, Otto; 2 besiddelser');
+    cleanup();
+    slaegterneFejler(99);
+    await start('/slaegt/ask');
+    await ro(600);
+    await gaa('/slaegt/ask/besiddelser');
+    expect(screen.queryByText(/kunne ikke hentes/)).toBeNull();
+    expect(screen.getByText('Gods 71')).toBeTruthy();
+  });
+  test('rollen hænger: »Prøv igen« slår den op igen', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const vent = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      mocks.currentSession.mockReturnValue(new Promise(() => {}));
+      window.history.replaceState(null, '', '/slaegt/ask');
+      render(<Folgesvend />);
+      await vent(10); await vent(10_500);
+      const foer = mocks.currentSession.mock.calls.length;
+      mocks.currentSession.mockResolvedValue(null);
+      expect(screen.getByText('Det tager længere end normalt.')).toBeTruthy();
+      igen();
+      await vent(50); await vent(50);
+      expect(mocks.currentSession.mock.calls.length).toBe(foer + 1);
+      expect(side()).toContain('Asger, Berta');
+    } finally { vi.useRealTimers(); }
+  });
+  test.each(['/slaegt/ask', KORT])('forkert adgangskode: %s bliver stående bag dialogen', async (sti) => {
+    await start(sti);
+    const foer = side(), nej = udskudt();
+    mocks.signIn.mockImplementation(() => nej.p.then(() => { throw new Error('forkert'); }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Log ind/ })[0]);
+    fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'a@example.test' } });
+    fireEvent.change(screen.getByLabelText('Adgangskode'), { target: { value: 'x' } });
+    await act(async () => { fireEvent.submit(screen.getByRole('dialog')); });
+    await ro();
+    expect(mocks.signIn).toHaveBeenCalledTimes(1);
+    expect([foer?.includes('henter'), side()]).toEqual([false, foer]);
+    await nej.loes(null);
+    expect([side(), udsnitKald()]).toEqual([foer, ['2']]);
+  });
+  test('hele registret lander, mens kortet vises: kortet bliver stående', async () => {
+    const m = udskudt();
+    mocks.loadModel.mockImplementation(() => m.p);
+    await start(KORT);
+    await gaa('/min-side');
+    await gaa(KORT);
+    expect(side()).toBe(KORTET);
+    await m.loes(fuldModel(ALT));
+    expect(side()).toBe(KORTET);
+    await gaa('/slaegt/reventlow'); // næste slægt bruger det, der er hentet
+    expect([side(), udsnitKald()]).toEqual(['Reventlow: Karen, Otto; 2 besiddelser', ['2']]);
+  });
+  test('ufuldstændigt udsnit: det siges, og »Prøv igen« tømmer ikke kortet', async () => {
+    mocks.travle.add('source');
+    await start(KORT);
+    await ro(900);
+    expect(side()).toBe(KORTET);
+    mocks.travle.clear();
+    const nyt = udskudt();
+    udsnit = () => nyt.p;
+    const set: (string | null)[] = [];
+    const ser = new MutationObserver(() => set.push(side()));
+    ser.observe(document.body, { subtree: true, childList: true, characterData: true });
+    expect(screen.getByText(MANGLER)).toBeTruthy();
+    igen();
+    await nyt.loes(udsnitSvar('2'));
+    await ro();
+    ser.disconnect();
+    expect([side(), screen.queryByText(MANGLER)]).toEqual([KORTET, null]);
+    expect(set.filter((s) => s !== KORTET)).toEqual([]);
+  });
 });

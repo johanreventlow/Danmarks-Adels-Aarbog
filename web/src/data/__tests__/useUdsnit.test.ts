@@ -11,7 +11,7 @@ import { useUdsnit } from '../useUdsnit';
 type Valg = Parameters<typeof useUdsnit>[0];
 const svar = (id: string, mere = {}) => ({ udsnit: { navn: id, loadGeo: () => {}, ...mere } });
 const brug = (valg: Partial<Valg> = {}) => {
-  const start: Valg = { slaegtId: '1', venter: false, synlige: '1,2', ...valg };
+  const start: Valg = { slaegtId: '1', venter: false, harModel: false, synlige: '1,2', ...valg };
   const r = renderHook((v: Valg) => useUdsnit(v), { initialProps: start });
   return { nu: () => r.result.current, navn: () => (r.result.current.udsnit as unknown as { navn: string } | null)?.navn ?? null, skift: (v: Partial<Valg>) => r.rerender({ ...start, ...v }) };
 };
@@ -131,4 +131,44 @@ test('stederne lægges på det udsnit, de blev hentet for, også når læseren e
   expect(nu().udsnit!.geo).toBeUndefined();
   skift({ slaegtId: '1' });
   expect(nu().udsnit!.geo).toEqual({ points: ['x'] });
+});
+test('et loginforsøg: det viste står, intet nyt hentes, og en anden slægt vises ikke', async () => {
+  const { nu, navn, skift } = brug();
+  await land();
+  skift({ venter: true });
+  expect([nu().tilstand, navn()]).toEqual(['udsnit', '1']);
+  skift({ venter: true, slaegtId: '2' }); await land();
+  expect([nu().tilstand, navn()]).toEqual(['venter', null]);
+  skift({ slaegtId: '2' }); await land();
+  expect([navn(), kald()]).toEqual(['2', ['1', '2']]);
+});
+test('hele registret lander: det viste udsnit står, til læseren går videre; er udsnittet på vej, bruges registret', async () => {
+  const { nu, navn, skift } = brug();
+  await land();
+  skift({ harModel: true });
+  expect([nu().tilstand, navn()]).toEqual(['udsnit', '1']);
+  skift({ harModel: true, slaegtId: '2' }); await land();
+  expect([nu().tilstand, navn()]).toEqual(['fuld', null]);
+  skift({ harModel: true, slaegtId: '1' });
+  expect([nu().tilstand, kald()]).toEqual(['fuld', ['1']]);
+});
+test('glem rydder også et udsnit, der står under et login', async () => {
+  const { nu, navn, skift } = brug();
+  await land();
+  skift({ venter: true });
+  act(() => nu().glem());
+  expect([nu().tilstand, navn()]).toEqual(['venter', null]);
+});
+test('kodefilen kan ikke hentes: siden skal genindlæses; en fejl fra databasen kan prøves igen', async () => {
+  hent.mockRejectedValueOnce(new Error('travl'));
+  const a = brug(); await land();
+  expect([a.nu().tilstand, a.nu().genindlaes]).toEqual(['fejl', false]);
+  vi.resetModules();
+  vi.doMock('../udsnit', () => { throw new Error('filen er væk'); });
+  try {
+    const { useUdsnit: frisk } = await import('../useUdsnit');
+    const r = renderHook(() => frisk({ slaegtId: '1', venter: false, harModel: false, synlige: '1' }));
+    await land(); await land();
+    expect([r.result.current.tilstand, r.result.current.genindlaes]).toEqual(['fejl', true]);
+  } finally { vi.doMock('../udsnit', () => ({ hentUdsnit: hent })); vi.resetModules(); }
 });
