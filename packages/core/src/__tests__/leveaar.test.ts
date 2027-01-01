@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { collapseSameAs } from '../collapseSameAs';
 import { fmtVisningsAar } from '../fields';
-import { leveaarForGruppe, leveaarVirkning } from '../leveaar';
+import { datoRaekke, leveaarForGruppe, leveaarVirkning } from '../leveaar';
 import type { LivsRaekke, NyDato } from '../leveaar';
 import { livsdatoFelter } from '../livsdatoFelter';
 import type { AppPerson } from '../types';
@@ -17,6 +17,35 @@ describe('leveaarForGruppe', () => {
     expect(leveaarForGruppe([R('1'), R('9', { foedt: '1700' }), R('10', { foedt: '1701' })]).kildeId).toBe('10'));
   it('uden en eneste dato er den kanoniske kilden, og årene er tomme', () =>
     expect(leveaarForGruppe([R('2'), R('1')])).toEqual({ aar: '', kildeId: '2' }));
+});
+
+describe('årene fra den nyeste bog, der har dem (R39-20)', () => {
+  const egen = R('1', { foedt: '1901', udgaveAar: 1948 });
+  const nyere = (o: Partial<LivsRaekke>) => [egen, R('2', { udgaveAar: 2018, ...o })];
+  it('en nyere bogs fødsel eller død går forud for den forreste posts', () => {
+    expect(leveaarForGruppe(nyere({ foedt: '1901', doed: '1999' }))).toEqual({ aar: '* 1901 † 1999', kildeId: '2' });
+    expect(datoRaekke(nyere({ doed: '1999' }))).toBe('2');
+  });
+  it('et floruit eller ingen datoer i den nyere bog ændrer intet', () => {
+    for (const o of [{}, { floruit: '1930' }]) {
+      expect(leveaarForGruppe(nyere(o)).kildeId).toBe('1');
+      expect(datoRaekke(nyere(o))).toBe('1');
+    }
+  });
+  it('en ældre eller ukendt bog overhaler ikke den forreste', () => {
+    expect(leveaarForGruppe([R('1', { foedt: '1901', udgaveAar: 2018 }), R('2', { doed: '1999', udgaveAar: 1948 })]).kildeId).toBe('1');
+    expect(leveaarForGruppe(nyere({ doed: '1999', udgaveAar: null })).kildeId).toBe('1');
+  });
+  it('mangler den nyeste forreste selv datoer, lægges en ny dato stadig på den', () =>
+    expect(datoRaekke([R('1', { udgaveAar: 2018 }), R('2', { doed: '1741', udgaveAar: 1939 })])).toBe('1'));
+  it('læsersiden vælger den samme post', () => {
+    const P = (id: string, foedt: string | null, doed: string | null): AppPerson =>
+      ({ id, name: 'Anna Opdigtet', ...livsdatoFelter(foedt, doed), years: '', title: '', bio: '', privat: false }) as AppPerson;
+    const fold = (aar?: Record<string, number>) => collapseSameAs({ persons: [P('1', '1901', null), P('2', null, '1999')], unions: [], parentChild: [] },
+      [{ alias: '2', canonical: '1' }], new Map(), undefined, aar).db.persons[0].years;
+    expect(fold({ 1: 1948, 2: 2018 })).toBe('† 1999');
+    expect(fold()).toBe('* 1901');
+  });
 });
 
 describe('et årti i en sammenfoldet persons leveår', () => {

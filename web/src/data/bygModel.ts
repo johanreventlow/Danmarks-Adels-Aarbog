@@ -10,7 +10,7 @@ import {
 import { buildLineage, stamtavleSkemaOpslag } from './lineage';
 import { buildSources } from './sources';
 import { byggLinjeRaekker } from './linjeRaekker';
-import { byggUdgaveModel } from './udgaver';
+import { byggUdgaveAar, byggUdgaveModel } from './udgaver';
 import { byggErStamtavle } from './stamtavleKilder';
 import { normalizeKoen, type AppPerson, type Db, type Model, type RawExtId, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage, type RawSource, type SameAsEdge } from './types';
 
@@ -80,7 +80,8 @@ export function bygModel(r: ModelRaekker, { collapse }: { collapse: boolean }): 
   // Udgaven pr. person-række (byggUdgaveModel), så sammenfoldningen kan sige, hvilken udgave der nævner hvilken
   // forælder, når udgaverne er uenige (collapseSameAs, udgaveUenig).
   const udgaveModel = byggUdgaveModel(r.sources, r.extIds);
-  const collapsed = collapseSameAs(rawDb, collapse ? r.sammeSom : [], extMap, udgaveModel.udgaveForPersonRaekke);
+  const udgaveAarForPersonRaekke = byggUdgaveAar(appPersons.map((p) => p.id), r.sources, r.extIds, unions);
+  const collapsed = collapseSameAs(rawDb, collapse ? r.sammeSom : [], extMap, udgaveModel.udgaveForPersonRaekke, udgaveAarForPersonRaekke);
   const canon = collapsed.canonicalIdById;
   const skema = { schemes: r.schemes, entries: r.schemeEntries, mappings: r.schemeMappings };
   const pu = r.foraeldreUkendt;
@@ -94,6 +95,7 @@ export function bygModel(r: ModelRaekker, { collapse }: { collapse: boolean }): 
     // Review 37 M11: redaktionens fold-prognose skal se det rå grundlag (ægteskaber + alle forældrekanter).
     ...(collapse ? {} : { grundlagDb: rawDb }),
     ...udgaveModel,
+    udgaveAarForPersonRaekke,
     postMarkeringer: byggPostMarkeringer(r.postRows),
     // Geo-lag: starter TOMT (review 27 P3, "lazy geo-kæde") — steder og stedfakta hentes først ved første kort-brug (loadGeo).
     geo: EMPTY_GEO,

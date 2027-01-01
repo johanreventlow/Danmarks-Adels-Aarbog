@@ -10,7 +10,7 @@ import {
   boernIder, byggFamilier, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, estateKanonisk, collapseSameAs, buildBioSourceVersions,
   mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, godserPaaKortet, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
-  byggPostMarkeringer, hentNavneformer, hentSlaegtSamlet, navneformerPrSlaegt, type Navneform, byggUdgaveModel, slaegtsrodensNavn, slaegtsnavnePrSlaegt, type SlaegtRaekke, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow,
+  byggPostMarkeringer, hentNavneformer, hentSlaegtSamlet, navneformerPrSlaegt, type Navneform, byggUdgaveAar, byggUdgaveModel, slaegtsrodensNavn, slaegtsnavnePrSlaegt, type SlaegtRaekke, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow,
   type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
 } from '@daa/core';
 import {
@@ -483,7 +483,8 @@ export async function loadFromSupabase(opts?: {
   const edges = opts?.collapse === false ? [] : sammeSom;
   const extMap = new Map((extIds || []).map((x) => [String(x.person_id), { linje: x.linje, nr: x.nr, nr_label: x.nr_label ?? null }]));
   // Udgaven pr. person-række (som web), så sammenfoldningen kan sige, hvilken udgave der nævner hvilken forælder.
-  const collapsed = collapseSameAs(rawDb, edges, extMap, byggUdgaveModel(sources, extIds).udgaveForPersonRaekke);
+  const collapsed = collapseSameAs(rawDb, edges, extMap, byggUdgaveModel(sources, extIds).udgaveForPersonRaekke,
+    byggUdgaveAar(appPersons.map((p) => p.id), sources, extIds, unions));
   if (collapsed.quarantined.length) {
     console.warn('[samme_som] karantæne (foldes ikke):', collapsed.quarantined);
   }

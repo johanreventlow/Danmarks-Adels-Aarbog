@@ -1,11 +1,11 @@
 // "Sammenlign udgaver" — redaktør-flade til tværudgave-identitet (Problem 3 §5).
 // Kildevalg → matcher-kørsel (memoiseret, @daa/core) → arbejdsliste → Bekræft/Afvis via
-// submitChange (samme dry-run/LIVE-flow som resten af redaktionen). Retning: den ældre
-// udgaves person lægges ind under den nyeste (`sammeSomRetning` i @daa/core).
+// submitChange (samme dry-run/LIVE-flow som resten af redaktionen). Retning: personens egen
+// post står forrest, ellers den nyeste udgaves (`sammeSomRetning` i @daa/core).
 import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from 'react';
 import {
   buildMatchFrame, collapseSameAs, previewSammeSom, rydPreviewSammeSomCache, parseYear, defaultCfg,
-  afstemUdeholdte, udeholdtOversigt, udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver, sammeSomRetning, udgaveAarOpslag,
+  afstemUdeholdte, udeholdtOversigt, udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver, egenPostOpslag, sammeSomRetning, udgaveAarOpslag,
   type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild, kanFortrydesTekst,
   beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, scorePersonPar,
   type ArbejdslistePerson, type Kandidat,
@@ -268,9 +268,10 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   const udeholdt = useMemo(() => udeholdtOversigt(personerMedKilde), [personerMedKilde]);
 
   const matchCfg = useMemo(() => ({ ...defaultCfg(), evidensNormaliseret: true }), []);
-  // Udgavens årstal pr. person (den nyeste, hvis personen står i flere) — afgør retningen af nye
-  // links: den ældre udgaves person foldes ind, uanset hvilken udgave der er valgt.
+  // Egen post i bogen og derefter udgavens årstal (den nyeste, hvis personen står i flere) afgør retningen af nye
+  // links, uanset hvilken udgave der er valgt (sammeSomRetning).
   const udgaveAar = useMemo(() => udgaveAarOpslag(personerMedKilde, sources), [sources, personerMedKilde]);
+  const harEgenPost = useMemo(() => egenPostOpslag(personer), [personer]);
   const linkedeKeys = useMemo(() => new Set(linkede.map((x) => pairKey(x.aId, x.bId))), [linkede]);
   const { matchetMed, linketTil } = useMemo(() => {
     if (nyKildeId == null) return { matchetMed: new Map<string, string>(), linketTil: new Map<string, string>() };
@@ -394,7 +395,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   }, [role, dryRun, send, onBegynd, onSvar]);
 
   const bekraeft = (aId: string, bId: string) => {
-    const { aliasId, objektId } = sammeSomRetning(aId, bId, udgaveAar);
+    const { aliasId, objektId } = sammeSomRetning(aId, bId, udgaveAar, harEgenPost);
     return run(
       { art: 'sammeSom', subjektType: 'person', subjektId: aliasId, payload: { aliasId, objektId } },
       `s:${aId}:${bId}`,
@@ -551,7 +552,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   // sammeSomPreflight.ts-header.
   const foldPreviewCache = useMemo(
     () => new Map<string, { folder: boolean; grund: string | null }>(),
-    [rawDb, existingEdges, udgaveAar],
+    [rawDb, existingEdges, udgaveAar, harEgenPost],
   );
   const foldHint = (aId: string, bId: string, linket: boolean): { folder: boolean; grund: string | null } => {
     if (linket) {
@@ -562,7 +563,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     let hint = foldPreviewCache.get(noegle);
     if (!hint) {
       // Samme retning som »Bekræft« vil sende — ellers forudsiger hintet en anden foldning.
-      const { aliasId, objektId } = sammeSomRetning(aId, bId, udgaveAar);
+      const { aliasId, objektId } = sammeSomRetning(aId, bId, udgaveAar, harEgenPost);
       hint = previewSammeSom(rawDb, existingEdges, { alias: aliasId, canonical: objektId });
       foldPreviewCache.set(noegle, hint);
     }
@@ -591,7 +592,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     // Kolonnernes mærker: en gemt kobling som den er gemt, ellers den retning, »Bekræft« sender.
     // Kun for det åbne par: opslaget løber alle koblinger igennem.
     const aliasId = !erAabent ? null
-      : linkede.find((l) => pairKey(l.aId, l.bId) === pairKey(aId, bId))?.aId ?? sammeSomRetning(aId, bId, udgaveAar).aliasId;
+      : linkede.find((l) => pairKey(l.aId, l.bId) === pairKey(aId, bId))?.aId ?? sammeSomRetning(aId, bId, udgaveAar, harEgenPost).aliasId;
     const advice = hint?.grund ? foldAdvice(hint.grund) : null;
     const bDetaljer = [
       foraeldreNavne(bId, foraeldreEdgesFor(bId), byId),

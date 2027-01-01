@@ -1,6 +1,8 @@
 // 6e-1: udgaveoplysninger til faktalæseren (Model.udgaver / udgaveForPersonRaekke) + slukket enighed.
 import type { Udgave } from './editionFacts';
-import type { RawExtId, RawSource } from './types';
+import type { RawExtId, RawSource, Union } from './types';
+import { udledKilderForAegtefaeller } from './matchUdgaver';
+import { udgaveAarOpslag } from './sammeSomRetning';
 import type { Koordinat } from './postMarkeringer';
 
 // Faktatyper uden »✓ også« (spec §5.4). Tom indtil projektejerens dom over stikprøven i Task 5 er faldet
@@ -34,4 +36,18 @@ export function byggUdgaveModel(sources: RawSource[], extIds: RawExtId[]): {
     }
   }
   return { udgaver, udgaveForPersonRaekke, koordinatForPersonRaekke };
+}
+
+/** Bogens årstal pr. person-række, til leveårene (vaelgDatoKilde). En ægtefælle uden egen post får partnerens bog, når
+ *  partnerne peger på netop én. Rækker uden kendt årstal er ikke med. */
+export function byggUdgaveAar(
+  personIds: readonly string[], sources: RawSource[], extIds: RawExtId[], unions: Union[],
+): Record<string, number> {
+  const kilder = sources.filter((s) => s.slags === 'DAA-udgave').map((s) => ({ id: Number(s.id), aar: s.aar }));
+  const kendt = new Set(kilder.map((k) => k.id));
+  const kilderAf = new Map<string, number[]>(personIds.map((id) => [id, []]));
+  for (const x of extIds) if (kendt.has(Number(x.source_id))) kilderAf.get(String(x.person_id))?.push(Number(x.source_id));
+  const personer = udledKilderForAegtefaeller([...kilderAf].map(([id, sourceIds]) => ({ id, sourceIds })), unions);
+  const opslag = udgaveAarOpslag(personer, kilder);
+  return Object.fromEntries(personer.flatMap(({ id }) => { const aar = opslag(id); return aar == null ? [] : [[id, aar]]; }));
 }

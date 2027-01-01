@@ -36,6 +36,7 @@ skilsmisser: {"13":{"dateMin":"1835-01-01","dateMax":"1835-12-31"}}
 slaegtsnavn: "Prøvesen"
 slaegtsnavne: {"1":"Prøvesen"}
 sourcesBy: {"1":[{"work":"Kilde","udgave":"[undefined]","personId":"1","sourceId":"2","aar":null,"slaegtled":1,"ref":"I. Første linje, nr. 1","kort":"I, nr. 1","lineageId":"2","udenLinje":"nr. 1","linjeNavn":"Første linje"},{"work":"Kilde","udgave":"[undefined]","personId":"2","sourceId":"1","aar":null,"slaegtled":1,"ref":"II. Anden linje, s. 12, nr. 4","kort":"II, s. 12, nr. 4","lineageId":"2","udenLinje":"s. 12, nr. 4","linjeNavn":"Anden linje"}],"5":[{"work":"Kilde","udgave":"[undefined]","personId":"5","sourceId":"2","aar":null,"slaegtled":2,"ref":"I. Første linje, nr. 2","kort":"I, nr. 2","lineageId":"2","udenLinje":"nr. 2","linjeNavn":"Første linje"}],"7":[{"work":"Kilde","udgave":"[undefined]","personId":"7","sourceId":"1","aar":null,"slaegtled":2,"ref":"II. Anden linje, nr. 5","kort":"II, nr. 5","lineageId":"2","udenLinje":"nr. 5","linjeNavn":"Anden linje"}]}
+udgaveAarForPersonRaekke: {}
 udgaveForPersonRaekke: {}
 udgaver: []
 ufuldstaendig: true"
@@ -77,6 +78,7 @@ skilsmisser: {"13":{"dateMin":"1835-01-01","dateMax":"1835-12-31"}}
 slaegtsnavn: "Prøvesen"
 slaegtsnavne: {"1":"Prøvesen"}
 sourcesBy: {"1":[{"work":"Prøvebog","udgave":"Prøve 2001","personId":"1","sourceId":"2","aar":2001,"slaegtled":1,"ref":"I. Første linje, nr. 1","kort":"I, nr. 1","lineageId":"2","udenLinje":"nr. 1","linjeNavn":"Første linje"},{"work":"Prøvebog","udgave":"Prøve 1901","personId":"2","sourceId":"1","aar":1901,"slaegtled":1,"ref":"II. Anden linje, s. 12, nr. 4","kort":"II, s. 12, nr. 4","lineageId":"2","udenLinje":"s. 12, nr. 4","linjeNavn":"Anden linje"}],"5":[{"work":"Prøvebog","udgave":"Prøve 2001","personId":"5","sourceId":"2","aar":2001,"slaegtled":2,"ref":"I. Første linje, nr. 2","kort":"I, nr. 2","lineageId":"2","udenLinje":"nr. 2","linjeNavn":"Første linje"}],"7":[{"work":"Prøvebog","udgave":"Prøve 1901","personId":"7","sourceId":"1","aar":1901,"slaegtled":2,"ref":"II. Anden linje, nr. 5","kort":"II, nr. 5","lineageId":"2","udenLinje":"nr. 5","linjeNavn":"Anden linje"}]}
+udgaveAarForPersonRaekke: {"1":2001,"2":1901,"4":2001,"5":2001,"7":1901}
 udgaveForPersonRaekke: {"1":"2","2":"1","5":"2","7":"1"}
 udgaver: [{"sourceId":"1","label":"Prøve 1901","aar":1901},{"sourceId":"2","label":"Prøve 2001","aar":2001}]"
 `;
@@ -121,6 +123,7 @@ skilsmisser: {"13":{"dateMin":"1835-01-01","dateMax":"1835-12-31"}}
 slaegtsnavn: "Prøvesen"
 slaegtsnavne: {"1":"Prøvesen"}
 sourcesBy: {"1":[{"work":"Prøvebog","udgave":"Prøve 2001","personId":"1","sourceId":"2","aar":2001,"slaegtled":1,"ref":"I. Første linje, nr. 1","kort":"I, nr. 1","lineageId":"2","udenLinje":"nr. 1","linjeNavn":"Første linje"}],"2":[{"work":"Prøvebog","udgave":"Prøve 1901","personId":"2","sourceId":"1","aar":1901,"slaegtled":1,"ref":"II. Anden linje, s. 12, nr. 4","kort":"II, s. 12, nr. 4","lineageId":"2","udenLinje":"s. 12, nr. 4","linjeNavn":"Anden linje"}],"5":[{"work":"Prøvebog","udgave":"Prøve 2001","personId":"5","sourceId":"2","aar":2001,"slaegtled":2,"ref":"I. Første linje, nr. 2","kort":"I, nr. 2","lineageId":"2","udenLinje":"nr. 2","linjeNavn":"Første linje"}],"7":[{"work":"Prøvebog","udgave":"Prøve 1901","personId":"7","sourceId":"1","aar":1901,"slaegtled":2,"ref":"II. Anden linje, nr. 5","kort":"II, nr. 5","lineageId":"2","udenLinje":"nr. 5","linjeNavn":"Anden linje"}]}
+udgaveAarForPersonRaekke: {"1":2001,"2":1901,"4":2001,"5":2001,"7":1901}
 udgaveForPersonRaekke: {"1":"2","2":"1","5":"2","7":"1"}
 udgaver: [{"sourceId":"1","label":"Prøve 1901","aar":1901},{"sourceId":"2","label":"Prøve 2001","aar":2001}]"
 `;

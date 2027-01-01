@@ -16,6 +16,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Lukkes sammen med tabellerne,** når web og app kommer bag betaling.
 - Design: `docs/superpowers/specs/2026-12-30-flere-slaegter-hentning-622-design.md`.
 
+## BESLUTTET: personens egen post står forrest, og leveårene tages fra den nyeste bog, der har dem (projektejeren, 2027-01-01, #860 R39-20, #423 punkt 23)
+
+- **Retning:** Har kun den ene af to koblede personer sin egen post i sin bog, står den forrest, også når den anden er nævnt i en nyere bog. Ellers vinder den nyeste bog som før
+  (reglen fra 2026-11-15). `red_samme_som` kan stadig vælge retning, når databasens grundlag er entydigt.
+- **Egen post** = personen har en bogreference (`person_external_id`). En ægtefælle, der kun er nævnt i en andens post, har ingen.
+- **Leveår:** Har en nyere bog end den forreste en fødsel eller død, tages årene derfra, stadig samlet fra én bog (reglen fra 2026-11-24). Et »nævnes« i den nyere bog er ikke nok.
+  Følge: nævner den nyere bog kun dødsåret, vises kun det ved navnet; fødslen står fortsat på siden. En ny fødsel eller død i Redaktionen lægges på den række, årene tages fra.
+- **Bogens årstal** for en, der kun er nævnt, er partnerens bog, når partnerne peger på netop én. Er den ukendt, tages årene fra den forreste som før.
+- **Gælder nye koblinger.** Allerede gemte koblinger vendes ikke, men leveårsreglen gælder også dem. Ingen databaseændring.
+
 ## BESLUTTET: databasens felter kontrolleres med typer fra skemaet, og importen deles ikke nu (projektejeren, 2027-01-01, #860)
 
 - **R39-22:** Typerne laves af `schema.sql` i en tom database og gemmes i repoet. CI bliver rød, hvis de er forældede, og typetjekket bliver rødt, hvis et brugt felt omdøbes.
@@ -3539,7 +3549,7 @@ sammenfoldning ikke åbner hullet igen.
 > - **Sideeffekt (bevidst):** en person er nu afklaret, så snart den har et `samme_som`-link til den anden side —
 >   uanset om linket er lavet i arbejdslisten, i »Find modpart«, i persondetaljen eller af importkæden. Før talte kun
 >   links til matcherens egne forslag, så tallene på arbejdslisten flytter sig på rigtige data.
-> - **Retning (projektejerens regel, tilføjet samme dag):** den ældre udgaves person foldes altid ind i den nyere, så
+> - **Retning (projektejerens regel, tilføjet samme dag):** *(Ændret 2027-01-01: personens egen post går forud, R39-20.)* den ældre udgaves person foldes altid ind i den nyere, så
 >   den nyeste udgaves profil forbliver synlig — uanset hvilken udgave der er valgt. Før sendte siden den valgte
 >   udgaves person som alias, og standardvalget er den nyeste udgave, så 2018-20-profilen kunne foldes væk
 >   (relation 2751). `red_samme_som` vælger kun selv retning, når data er entydige; for alle 47 par i gennemgangen

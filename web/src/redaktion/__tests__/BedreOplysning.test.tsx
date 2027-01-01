@@ -1193,6 +1193,15 @@ describe('»Tilføj«', () => {
     expect(felter(true)).toEqual(['slaegtsnavn', 'slaegtsnavn_personligt']);
     expect(felter(false)).toEqual([]);
   });
+  test('tages årene fra en nyere bog end den forreste, lægges en død på dens række (R39-20)', async () => {
+    vis([dato(NY, 'fødsel', '1701', 900210), dato(GAMMEL, 'fødsel', '1701', 900211)], liv([{ foedt: '1701', udgaveAar: 1948 }, { foedt: '1701', udgaveAar: 2018 }]));
+    await aabnTilfoej('doed');
+    saet('Oplysning', '1750');
+    note();
+    await klikGem();
+    await waitFor(() => expect(lukket()).toBe(true));
+    expect(kald('red_opret_fakta')[0][1]).toMatchObject({ p_subjekt_id: Number(GAMMEL), p_faktatype: 'død', p_date_raw: '1750' });
+  });
   test('tilfoej_kalder_opret_fakta på den nyeste, aldrig red_upsert_fakta', async () => {
     vis([DOED_GL]);
     await aabnTilfoej('dekoration');

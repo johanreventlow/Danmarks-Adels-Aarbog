@@ -320,6 +320,7 @@ export function collapseSameAs(
   edges: SameAsEdge[],
   ext: Map<string, { linje: string | null; nr: number | null; nr_label?: string | null }>,
   udgaveForRaekke?: Record<string, string>,
+  udgaveAar: Record<string, number> = {}, // bogens årstal pr. person-række (byggUdgaveAar), til leveårene
 ): CollapseResult {
   const { accepted, quarantined } = resolveSameAs(rawDb, edges);
 
@@ -337,7 +338,7 @@ export function collapseSameAs(
     // Deterministisk coalesce-rækkefølge (spec §7): kanonisk først, derefter alias'er sorteret på id
     // — så et 3+-medlems-flet giver samme resultat på tværs af loads uanset traversérings-rækkefølge.
     const others = samlingsRaekkefoelge(canonId, ids).slice(1).map((id) => personById.get(id)!).filter(Boolean);
-    const datoKilde = vaelgDatoKilde([primary, ...others]);
+    const datoKilde = vaelgDatoKilde([primary, ...others].map((p) => ({ ...p, udgaveAar: udgaveAar[p.id] })));
     mergedPersons.push({
       ...primary,
       born: datoKilde.born,

@@ -9,7 +9,7 @@ export * from './pickPreferredBio';
 export * from './bioVersions';
 export * from './relationship';
 export * from './collapseSameAs';
-export { leveaarForGruppe } from './leveaar';
+export { datoRaekke, leveaarForGruppe } from './leveaar';
 export type { LivsRaekke } from './leveaar';
 export { erLaesefejl, INTERNE_ID_NOEGLER, LAESER_TEKST, laeserVirkning, maalForBedreOplysning, medNyPaastand, ogsaaPaaSiden, sesPaaSiden, TEKST_DATO_TYPER, visningsFaktum } from './redaktionSvar';
 export type { BedreMaal, LaeserVirkning, NyPaastand } from './redaktionSvar';
