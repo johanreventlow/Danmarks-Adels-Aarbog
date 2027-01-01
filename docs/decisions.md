@@ -31,10 +31,15 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Familie** er nærbilledet med bedsteforældre, forældre, søskende og børn. **Slægt** er samme træ på afstand, som man trækker rundt i, zoomer i og folder ud; det begynder
   med tre led op og to ned. Ordene er appens.
 - **Antal led op** vælges, fra to til seks. **Linjen kan følges op** gennem fædrene eller mødrene til den ældste kendte ane; resten er lukket.
-- **Én gren kan åbnes:** den får fuld størrelse, mens resten af træet bliver smalt og stående. Det er svaret på, at navnene ikke kan læses ved fem og seks led.
+- **Fem og seks led vises som fire grene** (2/1): farfars, farmors, morfars og mormors aner står som små træer af våben. Man åbner én ad gangen, også længere inde, og de
+  andre bliver til en række øverst. Det er svaret på, at navnene ikke kan læses så langt ude. »Vis alle personer« giver hele tegningen. Telefonen begynder med grene ved tre led.
+- **Samme slægtskab fra alle sider** (2/1): halvsøskende hænger på deres egne forældre, uanset hvem der er i midten, og den anden forælder vises.
+- **Tilbage** (2/1) genskaber det forrige billede: udgangspunkt, valgt person, udfoldede grene, zoom og placering.
+- **Uden en valgt person** (2/1) spørger siden »Hvem vil du begynde med?« med søgning, »Er de i familie?« og slægterne.
+- **En person, læseren ikke har adgang til,** nævnes slet ikke (2/1), heller ikke i antal, rækkefølge (»nummer 4 af 12«) eller ægteskabsnumre.
 - **»I familie?«** tegner forbindelsen i træet, viser den led for led og forklarer den på almindeligt dansk med ordene fra `packages/core/src/relationship.ts` (#444).
   Formodede led nævnes i teksten og tegnes stiplet.
-- **En ane, der står to steder,** er mærket, og begge veje til anen kan vises samtidig.
+- **En ane, der står flere steder,** er mærket, og alle veje til anen kan vises samtidig. En sikker vej går forud for en lige så kort, der er formodet; den usikre nævnes.
 - **Ægtefæller har egne kort,** og børnene hænger på det rigtige ægteskab. I en stor søskendeflok vises de nærmeste, til resten åbnes. Generationernes navne og fødselsår
   står til venstre. Knapperne på det valgte kort har ord.
 - En person vises i et panel ved siden af træet. Usikre slægtskaber og personer, der står flere steder i træet, kan ses (invariant 7).
@@ -43,7 +48,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - Hele slægten på én gang hører til i kolonnerne på slægtens side, som hedder »Aarbogen« ligesom i appen.
 - *Hvorfor:* telefonen viser et lille stykke ad gangen, en stor skærm kan vise sammenhængen. Bredden sætter grænsen: 4 led op kan kun være på skærmen ved en fjerdedel størrelse.
 - *Fravalgt foreløbig:* vifteform, godser i træet, »hvem levede i …« og fortællinger langs linjen. De afhænger af, hvor mange personer der har oplysningerne.
-- Godkendt ud fra to klikbare prøver med opdigtede personer; den anden efter input fra Codex. Intet er bygget, og ingen læsere har prøvet det.
+- Godkendt ud fra tre klikbare prøver med opdigtede personer (den tredje 2/1); anden og tredje efter input fra Codex. Intet er bygget, og ingen læsere har prøvet det.
 
 ## BESLUTTET: samme menupunkter i samme rækkefølge på web og i appen (projektejeren, 2027-01-01)
 

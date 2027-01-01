@@ -82,19 +82,24 @@ blandt resultaterne.
 
 ### A3. Stamtræ
 
-**Visningen (afgjort 1/1 ud fra to prøver med opdigtede personer):**
+**Visningen (afgjort 1/1 og 2/1 ud fra tre prøver med opdigtede personer):**
 
 - Familie viser bedsteforældre, forældre, søskende og børn. Slægt er samme træ på afstand og begynder med tre led op og to ned.
 - Man trækker, zoomer og folder ud på kortene. Antal led op vælges, fra to til seks. Linjen kan følges op gennem fædrene eller mødrene.
-- Én gren kan åbnes i fuld størrelse, mens resten af træet bliver smalt og stående.
+- Ved fem og seks led samles de ældste i fire grene (farfars, farmors, morfars, mormors aner), tegnet som små træer af våben med slægternes navne og en
+  diskret markering af fælles og formodede aner. Man åbner én gren ad gangen; de andre står som en række øverst. På telefon allerede fra tre led.
+- Stregerne følger altid de rigtige forældre, uanset hvem der er i midten. Bygges det, skal en test sammenligne hver streg med data fra alle udgangspunkter.
+- Tilbage genskaber det forrige billede, også zoom og placering. Når noget foldes ud, flytter træet sig kun så meget, at resultatet kan ses.
+- Uden en valgt person vises »Hvem vil du begynde med?« med søgning, »Er de i familie?« og slægterne.
+- Træet regnes kun ud fra det, læseren må se. En skjult person nævnes ikke, heller ikke i antal, rækkefølge eller ægteskabsnumre.
 - »I familie?« tegner forbindelsen som en rød vej i træet, viser den led for led og forklarer den med ordene fra `relationship.ts`.
-- En ane, der står to steder, er mærket, og begge veje kan vises. Usikre slægtskaber står i teksten og tegnes stiplet.
+- En ane, der står flere steder, er mærket, og alle veje kan vises. En sikker vej går forud for en lige så kort, der er formodet. Usikre slægtskaber står i teksten og tegnes stiplet.
 - Ægtefæller har egne kort, og børn hænger på det rigtige ægteskab. Store søskendeflokke viser de nærmeste. Flere ægteskaber og
   halvsøskende følger reglerne i `byggFokusRaekker`, som appen bruger.
 - Generationernes navne og fødselsår står til venstre. Et panel viser personen, uden at man forlader træet.
 - Våbnene står i farve i træet, også ved personer. Personer uden våben har intet.
 - Slægtens egen side beholder kolonnerne under navnet »Aarbogen«.
-- Ikke prøvet: starten uden en valgt person, skjulte nulevende, rigtige data og hastighed, portrætter, tastatur og skærmlæser, deling og
+- Ikke prøvet: rigtige data og hastighed, portrætter, tastatur og skærmlæser, deling og
   print. Ingen læsere har prøvet det. Det er ikke talt, hvor ofte en ane står to steder i de rigtige data.
 
 **Start og stop (forslag):**
@@ -179,6 +184,5 @@ Login og medlemskab, færdigbyggede sider, redaktionen og nye tabeller. Kræver 
 ## Åbne spørgsmål til projektejeren
 
 1. Er en person og fulgte slægter nok som udgangspunkt for forskere, eller skal et sted eller en periode også kunne være det? (Kortet kan søge efter et sted fra 2/1.)
-2. Stamtræet på web: hvordan ser starten ud uden en valgt person, og hvordan vises en person, læseren ikke har adgang til?
-3. Skal ægtefæller uden egen slægt tælle med, når søgningen afgrænses til en slægt?
-4. Må kortets valg stå i adressen, så det kan deles?
+2. Skal ægtefæller uden egen slægt tælle med, når søgningen afgrænses til en slægt?
+3. Må kortets valg stå i adressen, så det kan deles?
