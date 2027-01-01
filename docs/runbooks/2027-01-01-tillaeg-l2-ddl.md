@@ -134,7 +134,7 @@ efter, så ingen kan nå at skrive imens. Vejen er da:
 Er fristen lukket, kan blokken ikke rulles tilbage uden at miste data. Så er svaret en rettelse fremad: en ny blok.
 
 **En adgang gives ikke tilbage.** I prod må Supabases egen rolle `service_role` i dag kalde `red_ret_ocr_paastand`, fordi Supabases standard gav alle rettigheder, da funktionen blev
-lavet. Blokken fjerner den adgang. Reglen i `db-rls.sql` er, at kun indloggede redaktører må, hverken hjemmesiden, appen eller et script bruger rollen, og adgangen var aldrig et valg.
+lavet. Blokken fjerner den adgang. Reglen i `db-rls.sql` er, at kun indloggede redaktører må, hjemmesiden, appen og gæster bruger ikke rollen, og adgangen var aldrig et valg.
 At give den tilbage ville genåbne noget, ingen har bedt om. Det er den eneste rettighed, der er anderledes efter blok og tilbagerulning.
 
 ## 6. Importen af L2 bagefter
@@ -154,7 +154,7 @@ mappe (`chmod 700`) uden for git, og prøves på en kopi, før det gøres i prod
 
 3. Gem, hvem gæster kan se nu: `tools/praesensliste-import/synlige.sql`.
 4. Registrér, at grundbogens frist er lukket: `public.red_luk_import_vindue(<grundbogens id>)` som redaktør. Den skriver kun noget, hvis fristen allerede er udløbet. Svarer den
-   `"lukket": false`, så stop: et tillæg må ikke lægges oven på en bog, der stadig kan fortrydes.
+   `"lukket": false`, så stop: basen afviser et tillæg oven på en bog, der stadig kan fortrydes (`TILLAEG_GRUNDLAG_FRIST_AABEN`).
 5. Opret profilen og importen: grundbogens profil med et tilføjet `tillaeg` (`grundlag` = `<grundbog>`, `bogtekst` = `ingen`, `praedikater` = titel, tilnavn, dekoration, floruit, dåb,
    begravelse og vielse), og så `public.red_create_import`.
 

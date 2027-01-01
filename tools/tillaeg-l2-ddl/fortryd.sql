@@ -8,7 +8,7 @@
 --                           eller en anden funktion bruger den nye form. En senere ændring bygger på blokken og ville gå i stykker
 --   L2_FORTRYD_BRUGT        reglerne er i brug; linjen siger hvad: bindinger, begyndte importer, eller påstande fra sådan en import. Fortryd importen først
 --
--- Adgangen for service_role til red_ret_ocr_paastand, som blokken fjernede, gives IKKE tilbage: reglen i db-rls.sql er kun authenticated, og ingen bruger den.
+-- Adgangen for service_role til red_ret_ocr_paastand, som blokken fjernede, gives IKKE tilbage: reglen i db-rls.sql er kun authenticated, og siden, appen og gæster bruger ikke rollen.
 -- Summer, kroppe, regel og view skrives af byg.py ud fra prods SQL; ret dem ikke her.
 SET LOCAL tillaeg_l2.fortryd = 'i_transaktion';
 SET LOCAL lock_timeout = '300ms';
