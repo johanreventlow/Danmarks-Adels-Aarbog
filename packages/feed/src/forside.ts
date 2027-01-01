@@ -20,15 +20,18 @@ export type ForsideKontekst = {
   personerMedBillede?: ReadonlySet<string>;
 };
 
-// Et rollenavn i parentes (»(Søn)«), »N. N.« eller visningens pladsholder for en person uden navn (»Unavngivet barn«,
+// Et rollenavn i parentes (»(Søn)«, »(Hustru)«), »Ukendt«, »N. N.«/»NN« eller visningens pladsholder for en person uden navn (»Unavngivet barn«,
 // »(uden navn)«, @daa/core personNavn.ts) er ikke et navn. »(Anna?)« er et usikkert, men rigtigt navn.
-const ROLLENAVN = /^\(\s*(søn|datter|barn|dreng|pige)\s*\)/i;
-const NN = /^N\.\s?N\./i;
+// Samme regel som private.tillaeg_har_navn (dubletsøgningen); tests/fixtures/navn-pladsholdere.json prøver begge.
+const ROLLENAVN = /^\(\s*(søn|datter|barn|dreng|pige|dødfødt\s+søn|dødfødt\s+datter|hustru|hustruen|mand|ukendt)\s*\)/iu;
+// »Ukendt« kun alene: »Ukendtsen« er et navn.
+const UKENDT = /^ukendt$/i;
+const NN = /^N\.?\s?N(\.|(?!\p{L}))/iu;
 
 export function harRigtigtNavn(name: string): boolean {
   const n = name.trim();
-  if (n === UNAVNGIVET_BARN || n === UDEN_NAVN) return false;
-  return !ROLLENAVN.test(n) && !NN.test(n);
+  if (n === '' || n === UNAVNGIVET_BARN || n === UDEN_NAVN) return false;
+  return !ROLLENAVN.test(n) && !NN.test(n) && !UKENDT.test(n);
 }
 
 // Noget at fortælle: biografi, titel, embede, en hændelse der kan blive et kort (ikke rygrad), eller et billede.

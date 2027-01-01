@@ -158,6 +158,8 @@ Slettes et levende eller privat barn helt, slettes også alt indhold på foræld
 synlig ved sletningen. Med regel A er den synlig i forvejen, så gæster mister en vielse, der ikke røber noget om barnet. Planen ændrer det ikke. Forslag til en senere sag: behold dato og sted, når begge forældre må ses, og slet fortsat
 noter og kilder. Indtil da gælder reglen fra 20/11.
 
+**Afgjort 2026-12-31:** vielsen bliver, og kun de kilder, der nævner barnet, slettes (`docs/decisions.md`). Bygget i blokken `tillaeg-nye-personer`.
+
 ## Færdig, når
 
 - Gæst og medlem ser de ventede vielser i prod, og ingen kilde, note eller oplysning om barnet.

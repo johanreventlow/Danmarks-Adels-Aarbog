@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { buildModel } from '@daa/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -30,6 +32,10 @@ function haendelse(id: string, over: Partial<HaendelseItem> = {}): HaendelseItem
   };
 }
 
+const FAELLES = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../../../../tests/fixtures/navn-pladsholdere.json', import.meta.url)), 'utf8'),
+) as { navne: { navn: string; rigtigt: boolean }[] };
+
 const K: ForsideKontekst = { dagsAar: 2026, haendelserBy: {}, officesBy: {} };
 
 describe('harRigtigtNavn', () => {
@@ -42,6 +48,10 @@ describe('harRigtigtNavn', () => {
   it.each(['(Anna?) von Ahlefeldt', 'Christian Ditlev Reventlow', 'Nanna Reventlow'])(
     '%s er et rigtigt navn', (navn) => expect(harRigtigtNavn(navn)).toBe(true),
   );
+});
+
+describe('harRigtigtNavn, fælles eksempler med SQL', () => {
+  it.each(FAELLES.navne)('$navn', ({ navn, rigtigt }) => expect(harRigtigtNavn(navn)).toBe(rigtigt));
 });
 
 describe('blevVoksen', () => {

@@ -298,7 +298,41 @@ def _tidligere_slettet(eksport: dict, identitet: dict[str, int], raekker: dict[i
 
 # ---------------------------------------------------------------- familier (N4, N5, N6)
 
-_IKKE_BARN = re.compile(r"adopt|(?:pleje|sted)(?:b[aø]rn|søn|sønner|datter|døtre)\b", re.I)
+# Også sammensætninger, bøjninger, bindestreger og forkortelser. En markør i en
+# anden post er kun et varsel. I barnets egen post er den et ubetinget nej.
+# »Samme sted d. 4. maj« og »St. D. 1980« er ikke stedbørn, så et løst »sted«
+# og en forkortelse foran et tal eller et stort bogstav tæller ikke.
+_BARNEORD = r"(?:barn|børn|søn|datter|døtr|øtr)"
+_IKKE_BARN = re.compile(
+    rf"adopt|\b(?:pleje|sted|stif|pap)(?:\s?[‐‑–-]\s?)?(?:{_BARNEORD}|[bsd]\.)"
+    rf"|\b(?:pleje|(?<!samme )sted)\s+{_BARNEORD}"
+    rf"|\b(?:pl|plej|st)\.[\s‐‑–-]*(?:{_BARNEORD}|(?-i:[bsd])\.(?!\s*\d))", re.I)
+
+
+def ikke_barn(tekst: str) -> bool:
+    return bool(_IKKE_BARN.search(tekst))
+
+
+def udelukkelse(eksport: dict, noegler: list[str]) -> str | None:
+    """Et barn med en forælder kun i en note får ikke en anden forælder ved gæt."""
+    egne = set(noegler)
+    if any(ikke_barn(p["tekst"]) for p in eksport["poster"] if p["record_key"] in egne):
+        return "IKKE_ALMINDELIGT_BARN"
+    noter = {k for k, q in _personer(eksport).items() if q["rolle"] == "forælder"}
+    if egne <= noter or any(x["barn"] in egne and x["foraelder"] in noter for x in baand(eksport)):
+        return "FORAELDER_UDEN_POST"
+    return None
+
+
+def tillaegsvalg(grund: str) -> list[str]:
+    return ["kun_oplysning"] if grund in ("IKKE_ET_PAR", "NYT_BAAND_TIL_KENDT") else ["opret", "kun_oplysning"]
+
+
+def familienoegle(ny: str) -> str:
+    """Familien skrives på den nye persons kort, med personens egen nøgle."""
+    return ny
+
+
 _UDEN_FOR = ("ikke_oprettet", "kun_oplysning")
 
 
@@ -341,9 +375,11 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
         if hits:
             s = _spoerg(r, svar, "FLERE_FAMILIER", par, ["familie", "kun_oplysning"], mod=hits)
         elif a in vores and b in vores:
-            s = _spoerg(r, svar, "IKKE_ET_PAR", par, ["opret", "kun_oplysning"])
+            s = _spoerg(r, svar, "IKKE_ET_PAR", par, tillaegsvalg("IKKE_ET_PAR"))
         elif alene:                 # vi har børnene, men ikke hvem de er med
-            s = _spoerg(r, svar, "FAMILIE_MED_EN_PARTNER", par, ["opret", "kun_oplysning"], mod=alene)
+            boern = {x["barn"] for x in baand(eksport) if raekke[x["foraelder"]]["id"] in (a, b)}
+            kendt_barn = any(raekke[k]["id"] in vore_familier[i]["boern"] + vore_familier[i]["boern_uvist"] for i in alene for k in boern)
+            s = _spoerg(r, svar, "FAMILIE_MED_EN_PARTNER", par, ["kun_oplysning"] if kendt_barn else tillaegsvalg("FAMILIE_MED_EN_PARTNER"), mod=alene)
         else:
             s = {"valg": "opret"}
         if not s or s["valg"] == "kun_oplysning":
@@ -435,7 +471,7 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
             if hos:
                 r |= {"udfald": "findes", "grund": None if len(hos) == 1 else "AEGTESKAB_UVIST"}
                 return familie(hos[0]["id"]) if len(hos) == 1 else None
-            s = _spoerg(r, svar, "NYT_BAAND_TIL_KENDT", _noegler(b, *(person[p] for p in krav)), ["godkend", "kun_oplysning"])
+            s = _spoerg(r, svar, "NYT_BAAND_TIL_KENDT", _noegler(b, *(person[p] for p in krav)), tillaegsvalg("NYT_BAAND_TIL_KENDT"))
             if not s or s["valg"] == "kun_oplysning":
                 r["udfald"] = r["udfald"] or "kun_oplysning"
                 return None
@@ -450,25 +486,22 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
             par = f["partnere"]
         rolle, slaegt = "barn", None
         spoergsmaal = []
-        if not any(k in tekst for p in par if p in person for k in person[p]["noegler"]):
-            spoergsmaal.append(("FORAELDER_UDEN_POST", ["godkend"]))
-        if any(_IKKE_BARN.search(tekst.get(k, "")) for p in [bid, *par] if p in person for k in person[p]["noegler"]):
-            spoergsmaal.append(("IKKE_ALMINDELIGT_BARN", ["barn", "adoptivbarn", "plejebarn", "stedbarn"]))
+        if any(ikke_barn(tekst.get(k, "")) for p in par if p in person for k in person[p]["noegler"]):
+            spoergsmaal.append(("IKKE_ALMINDELIGT_BARN", ["barn"]))
         for grund, valg in spoergsmaal:
             s = _spoerg(r, svar, grund, navne, [*valg, "kun_oplysning"])
             if not s or s["valg"] == "kun_oplysning":
                 r["udfald"] = r["udfald"] or "kun_oplysning"
                 return None
             rolle = s["valg"] if s["valg"] != "godkend" else rolle
-        if bid not in vores and rolle in ("barn", "adoptivbarn") and not (slaegt := faderens(par)):
+        if bid not in vores and not (slaegt := faderens(par)):
             if venter := next((aabne[p] for p in par if p in aabne), None):
                 return _venter(r, venter)
-            s = _spoerg(r, svar, "SLAEGT_IKKE_GENNEM_FAREN", navne, ["med_slaegt", "uden_slaegt", "kun_oplysning"])
+            s = _spoerg(r, svar, "SLAEGT_IKKE_GENNEM_FAREN", navne, ["uden_slaegt", "kun_oplysning"])
             if not s or s["valg"] == "kun_oplysning":
                 r["udfald"] = r["udfald"] or "kun_oplysning"
                 return None
-            slaegt = basis["slaegtsnavne"][0] if s["valg"] == "med_slaegt" else None
-        f = f or parrets(r, *par, f"{b['noegler'][0]}/f")
+        f = f or parrets(r, *par, familienoegle(next((p for p in par if p not in vores), bid)))
         if f:
             saet_barn(f, bid, rolle, slaegt, {"noegle": xs[0]["barn"], "regel": regel, "grundlag": sorted({x["regel"] for x in xs})})
         return f
@@ -873,6 +906,15 @@ def _planen(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, 
     brugt: set[str] = set()
     while True:         # et svar om familien kan tage det eneste bånd fra en ny person; så er hun et kort (N3)
         personer = afgoer_personer(eksport, sammenligning, basis, svar, loese)
+        for r in personer:
+            if r["udfald"] != "kendt" and (grund := udelukkelse(eksport, r["noegler"])):
+                # En tidligere sletning kræver stadig et aktivt valg om at
+                # holde teksten ude, selv om personen aldrig kan oprettes.
+                if r.get("grund") == "TIDLIGERE_SLETTET":
+                    r["kort"]["valg"] = ["udelad"]
+                    continue
+                r.pop("kort", None)
+                r.update(udfald="ikke_oprettet", grund=grund, levende=None)
         familier, relationer = afgoer_familier(eksport, personer, basis, svar)
         brugt |= {s["id"] for r in [*personer, *relationer] for s in r["svar"]}
         if not (nye := _uden_baand(personer, familier) - loese):

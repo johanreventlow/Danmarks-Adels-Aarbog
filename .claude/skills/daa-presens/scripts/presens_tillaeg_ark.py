@@ -45,9 +45,9 @@ _SPOERGSMAAL = {
     "UDEN_BAAND": "Personen har ingen forbindelse til nogen, vi har. Skal personen oprettes?",
     "LEVENDE_ELLER_DOED": "Personen står to steder i listen, det ene sted som død og det andet uden dødstegn. Var personen død, da bogen udkom?",
     "FLERE_FAMILIER": "Vi har parret i flere familier. Hvilken gælder det?",
-    "IKKE_ET_PAR": "Vi har begge, men ikke som et par. Skal de have en familie?",
+    "IKKE_ET_PAR": "Vi har begge, men ikke som et par. Båndet kan kun blive i teksten.",
     "FAMILIE_MED_EN_PARTNER": "Vi har børnene, men ikke hvem de er med. Skal parret have sin egen familie?",
-    "NYT_BAAND_TIL_KENDT": "Vi har begge, men ikke som forælder og barn. Er båndet rigtigt?",
+    "NYT_BAAND_TIL_KENDT": "Vi har begge, men ikke som forælder og barn. Båndet kan kun blive i teksten.",
     "ANDEN_FORAELDER_UVIS": "Listen siger ikke, hvem den anden forælder er. Hvilken familie hører barnet til?",
     "FORAELDER_UDEN_POST": "Forælderen er kun nævnt i barnets post. Er båndet rigtigt?",
     "IKKE_ALMINDELIGT_BARN": "Teksten kan tyde på adoption, pleje- eller stedbarn. Hvad er barnet?",
@@ -57,6 +57,8 @@ _SPOERGSMAAL = {
     "NY_ADELSTITEL": "Bogen giver en adelstitel, vi ikke har. Skal den med?",
     "TIDLIGERE_SLETTET": "Her er tidligere slettet en tekst. Skal personen med?",
 }
+_FRAVALG = {"FRAVALGT_TIDLIGERE": "fravalgt ved en tidligere liste", "IKKE_ALMINDELIGT_BARN": "adoptiv-, pleje- eller stedbarn",
+            "FORAELDER_UDEN_POST": "forælder kun i en note"}
 _ROLLE = {"barn": "et barn af", "ægtefælle": "en ægtefælle til", "forælder": "en forælder til"}
 _VALG = {
     "ny": "En ny person: opret", "ikke_oprettet": "Opret ikke personen", "kendt": "Ja, det er", "kobling": "Samme person som",
@@ -288,7 +290,7 @@ def _nye(o: _Opslag, plan: dict, raekker: list[dict]) -> str:
 
 def _fravalgte(o: _Opslag, raekker: list[dict]) -> str:
     return "<table><tr><th>Person</th><th>Hvornår</th><th>Side</th></tr>" + "".join(
-        f"<tr><td>{escape(o.navn(r['id']))}</td><td>{'fravalgt ved en tidligere liste' if r['grund'] == 'FRAVALGT_TIDLIGERE' else 'dit svar nu'}</td>"
+        f"<tr><td>{escape(o.navn(r['id']))}</td><td>{_FRAVALG.get(r['grund'], 'dit svar nu')}</td>"
         f"<td>{o.post[r['noegler'][0]]['pdfside']}</td></tr>" for r in raekker) + "</table>"
 
 

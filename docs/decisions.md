@@ -11,6 +11,28 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Fravalgt:** egen skriver, et antal før der gemmes, og navnet i ændringsloggen (loggen viser kun, at det er registreret). Tages op, hvis det savnes.
 - **Gælder kun Redaktionen på web.** Appen viser navnene, men kan ikke oprette dem.
 
+## BESLUTTET: forældrenes vielse bliver, når et barn slettes helt (projektejeren, 2026-12-31, #883; bygget, ikke i prod)
+
+- **Er den slettede kun barn i familien, bliver forældrenes vielse** med dato, sted og kilder. Den handler om forældrene og kommer ofte fra en anden bog. Er den slettede
+  selv en af ægtefællerne, slettes vielsen som før. Det ændrer løsning A fra 2026-11-20 på det ene punkt; alt andet indhold på familien slettes stadig.
+- **Intet om barnet må følge med ud.** Så længe barnet er skjult, ser gæster kun vielsens dato. Er barnet væk, kan de også se citater og fri tekst. Derfor slettes et citat, der
+  nævner barnet, med sin historik, og nævner selve vielsens påstand barnet, slettes hele vielsen. Noter, forslag, relationer og vielsesfoto på vielsen slettes altid.
+  »Nævner« er et fornavn, forbogstavet foran slægtsnavnet eller fødselsåret; slægtsnavnet alene er også forældrenes. Kendes intet fornavn, slettes vielsen.
+- **Det gælder også ændringsloggen.** En kilde, der er rettet eller slettet før, står kun dér, og en fortrydelse kunne hente den frem. De hændelser og rettelser på vielsen,
+  der nævner barnet, slettes; resten af vielsens historik bliver.
+- **Det, der bliver, står altid på kontrollisten,** for søgningen finder ikke stavefejl, kælenavne eller »deres søn«.
+- **Gælder kun `vielse`,** ikke skilsmisse. En familie, der kun har én forælder og ingen andre børn tilbage, slettes stadig helt, også vielsen.
+- **Dialogen siger før sletningen, hvor mange udgivne importer der ikke længere kan fortrydes,** når bogens tekst dækkes. Før stod det først i svaret bagefter.
+
+## BESLUTTET: nye børn og ægtefæller i et tillæg (planen `2026-12-28-tillaeg-nye-personer.md`, #883; 2026-12-28, bygget, ikke i prod)
+
+- **Alle nye oprettes som levende og private**, også når listen viser en død. Dødsdatoen skrives som en oplysning, og en redaktør gør personen synlig. Prisen er to klik pr. død; til gengæld kan et fejllæst
+  dødstegn ikke gøre en nulevende synlig.
+- **Båndet til forældrene er en medlemsrække, ikke en kildebunden påstand.** Bogen vises derfor ikke som kilde på båndet. En påstand kan lægges oven på senere.
+- **Adoptiv-, pleje- og stedbørn hører ikke til slægten** (projektejeren 12/12). Første udgave opretter dem ikke; de står på arkets liste til redaktøren.
+- **En redaktør kan lukke fortrydelsesfristen for én navngiven import**, så næste liste kan opdatere de personer, den oprettede. Den import kan derefter aldrig fortrydes. Det sker aldrig automatisk.
+  Fravalgt: at lade næste liste skrive, mens fristen er åben; så kunne den første ikke fortrydes uden at tage den næste med.
+
 ## BESLUTTET: andre skrivemåder af et navn er kildebelagte oplysninger (projektejeren, 2026-12-28)
 
 - **En anden skrivemåde af et navn, som en bog bruger, gemmes som faktummet `navneform`** på det, navnet hører til, med bog og side. For et slægtsnavn er det den

@@ -1,10 +1,12 @@
 """Alle personer her er opdigtede (repoet er offentligt)."""
 import json
 import stat
+from pathlib import Path
 
 import pytest
 
 import presens_sammenlign as ps
+from validate import derive_date_info
 
 
 def dato(d, sted=None, sogn=None):
@@ -410,3 +412,19 @@ def test_boern_i_ring_stopper_ikke_programmet():
     ny = [node("B", 1, "Anton", foraelder="B#2"), node("B", 2, "Ole", foraelder="B#1"), node("B", 3, "Per")]
     ident, *_ = koer([node("A", 1, "Finn")], ny, rettelser={"samme": [{"a": "B#1", "b": "B#3"}]})
     assert ident["B#1"] == ident["B#3"]
+
+
+FAELLES = json.loads((Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "navneled-cases.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("c", FAELLES["navne"], ids=lambda c: c["navn"])
+def test_navneled_ens_med_sql(c):
+    """Samme fil læses af gruppen nye_navneled i tests/sql/test-tillaeg-kerne.sql (private.tillaeg_navneled)."""
+    assert [ps.lydnoegle(x) for x in ps.navneled(c["navn"])] == c["led"]
+
+
+@pytest.mark.parametrize("c", [c for c in FAELLES["datoer"] if "kun_sql" not in c], ids=lambda c: c["raa"])
+def test_datoer_ens_med_sql(c):
+    """private.tillaeg_dato skal give de samme grænser som derive_date_info på de former, filen har."""
+    d = derive_date_info(c["raa"])
+    assert (d["date_min"], d["date_max"]) == (c["min"], c["max"])

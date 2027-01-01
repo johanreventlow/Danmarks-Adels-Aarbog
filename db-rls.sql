@@ -783,6 +783,7 @@ BEGIN
     'public.red_import_skrevet(uuid)',
     'public.red_fortryd_import_preview(uuid)',
     'public.red_luk_import_vindue(uuid)',
+    'public.red_luk_import_vindue_nu(uuid,text,integer)',  -- tillaeg-nye-personer (#883)
     'public.red_genaabn_import(uuid)',
     'public.red_decide_interpretation(uuid,integer,text,jsonb)',
     'public.red_decide_relation_interpretations(bigint,text)',
@@ -940,6 +941,7 @@ BEGIN
     IF to_regprocedure(v_signature) IS NULL THEN
       CONTINUE WHEN to_regclass('private.tillaeg_udgivelse') IS NULL AND v_signature IN
         ('public.red_tillaeg_laas(uuid,text,jsonb,jsonb,text,jsonb)','public.red_tillaeg_afslut(uuid)','public.red_slet_poster_uden_profil(bigint,text,integer)');
+      CONTINUE WHEN to_regprocedure('private.tillaeg_ny(uuid,text)') IS NULL AND v_signature='public.red_luk_import_vindue_nu(uuid,text,integer)';
       RAISE EXCEPTION 'RLS_REDACTION_RPC_ALLOW_LIST_SIGNATURE_MISSING: %',v_signature;
     END IF;
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated',v_signature);
@@ -2281,6 +2283,32 @@ BEGIN
       FROM PUBLIC,anon,authenticated,service_role;
   END IF;
 END $rls_tillaeg_godkendelse$;
+
+-- #883 nye personer: blokken lægges på efter kernen, så funktionerne kan mangle.
+DO $rls_tillaeg_nye$
+BEGIN
+  IF to_regprocedure('private.tillaeg_ny(uuid,text)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_henvisning_ok(jsonb),private.tillaeg_nye_ok(jsonb),private.tillaeg_ny(uuid,text),private.tillaeg_oploes(uuid,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  IF to_regprocedure('private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_trin_ny_person(private.creation_import,private.reimport_batch,text,jsonb),private.tillaeg_trin()
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  IF to_regprocedure('private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_ny_kort(private.creation_import,text,jsonb),private.tillaeg_er_dublet(bigint),private.tillaeg_familie(uuid,text),
+      private.tillaeg_trin_ny_familie(private.creation_import,private.reimport_batch,text,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  IF to_regprocedure('private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_trin_nyt_barn(private.creation_import,private.reimport_batch,text,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  IF to_regprocedure('private.tillaeg_beslaegtet(uuid,jsonb,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.tillaeg_hoved(jsonb),private.tillaeg_foraeldre(uuid,jsonb),private.tillaeg_beslaegtet(uuid,jsonb,jsonb)
+      FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_tillaeg_nye$;
 
 -- #883 opgave 7: den gamle base har allerede opgave 6's funktioner, men kan mangle persontrinnet.
 DO $rls_tillaeg_person$

@@ -76,6 +76,12 @@ INSERT INTO laeser VALUES
   ('private.supersede_for_text_revision','redaktion',0,''),
   ('private.tillaeg_daekning','andet',0,'læser arkets autoriserede antal og forslagets bindinger. Fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_fortryd_maal','andet',0,'målet for et tillægs fortrydelse; læser kun id''er og fortolkningernes nøgler, aldrig værdien, og fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
+  ('private.tillaeg_oploes','andet',0,'slår kun en ny persons id op; ordet payload er i dens fejlkode. Prøves i test-tillaeg-kerne.sql, gruppen nye_godkendelse'),
+  ('private.tillaeg_trin_ny_person','andet',0,'kræver en tom payload og læser kun det godkendte korts køn; kvittering og spor bærer id''er. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql, gruppen nye_person'),
+  ('private.tillaeg_ny_kort','andet',0,'kræver en tom payload og giver det godkendte kort, der kun bærer id''er, nøgler og køn. Prøves i test-tillaeg-kerne.sql, grupperne nye_familie og nye_barn'),
+  ('private.tillaeg_familie','andet',0,'slår kun den oprettede families id op i kvitteringen. Prøves i test-tillaeg-kerne.sql, gruppen nye_familie'),
+  ('private.tillaeg_trin_ny_familie','andet',0,'sender payload videre til tillaeg_ny_kort og skriver kun id''er, rolle og nummer. Prøves i test-tillaeg-kerne.sql, gruppen nye_familie'),
+  ('private.tillaeg_trin_nyt_barn','andet',0,'sender payload videre til tillaeg_ny_kort og skriver kun id''er, rolle og medlemskaber. Prøves i test-tillaeg-kerne.sql, gruppen nye_barn'),
   ('private.tillaeg_trin_accept','andet',0,'prøver summen og kopierer kun den gældende værdi ind i dens egen afgørelsesstrøm. Kræver et låsebevis. Prøves i test-tillaeg-kerne.sql'),
   ('private.tillaeg_trin_faktum','andet',0,'skriver hele forslagets værdi gennem et autoriseret trin med låsebevis. Den rigtige skriver køres i bogtekst.sql og prøves ved sletning'),
   ('private.tillaeg_trin_vielse','andet',0,'klipper datoen fra et låst forslag og afviser dækkede ord; gruppen vielse prøver skriveren'),
@@ -174,7 +180,8 @@ INSERT INTO laeser VALUES
   ('public.red_source_persona_detail','kald',0,''),
   ('public.red_suggest','andet',0,'indsætter et forslag fra en bruger; læser ikke bogens tekst'),
   ('public.red_tillaeg_afslut','andet',0,'afslutning af et tillægs udgivelse; kræver udgivelsens eget bevis. Svaret har kun antal, id''er og feltnavne. Prøves i test-tillaeg-kerne.sql'),
-  ('public.red_tillaeg_laas','andet',0,'låser rækkerne for et tillæg og læser kun fortolkningernes id''er og prædikater; fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql');
+  ('public.red_tillaeg_laas','andet',0,'låser rækkerne for et tillæg og læser kun fortolkningernes id''er og prædikater; fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql'),
+  ('private.tillaeg_ligner','andet',0,'søger dubletter for de nye i et tillæg, før kortene skrives, og læser deres egne forslag om navn og fødsel; fixturen har intet tillæg. Prøves i test-tillaeg-kerne.sql');
 
 -- De funktioner, der læser teksten nu. Samme regel som laesere.tsv (kortlaeg.sql); sletningens egne funktioner prøves af de andre grupper.
 CREATE TEMP VIEW laeser_nu AS
