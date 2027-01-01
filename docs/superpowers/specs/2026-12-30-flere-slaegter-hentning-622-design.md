@@ -26,17 +26,19 @@ kun sammenlignes med hinanden; de samme kald tager ca. 4-8 gange så lang tid i 
 
 | Hentning | Databasens tid | Pakket størrelse |
 |---|---|---|
-| **I dag:** personer + familier + slægtled | 99 + 189 + 62 ms | 92 + 39 + 28 = 159 kB |
-| Navneliste, 2.000 ad gangen | 42 ms pr. kald | ca. 84 kB for alle |
-| Slægtsudsnit, Ahlefeldt (2.073 poster) | 136 ms | ca. 68 kB |
-| Slægtsudsnit, Reventlow (1.763 poster) | 141 ms | ca. 74 kB |
-| Slægtsudsnit, Bardenfleth (227 poster) | 18 ms | under 15 kB |
-| Anekreds for to personer (højst 172 poster) | typisk 7 ms, højst 23 | højst ca. 5 kB |
+| **I dag:** personer + familier + slægtled | 50 + 104 + 31 = 185 ms | 92 + 39 + 28 = 159 kB |
+| Slægtsudsnit, Ahlefeldt (2.073 poster) | 26 + 49 = 75 ms | ca. 68 kB |
+| Slægtsudsnit, Reventlow (1.763 poster) | 30 + 48 = 78 ms | ca. 74 kB |
+| Slægtsudsnit, Bardenfleth (227 poster) | 4 + 6 = 10 ms | under 15 kB |
+| Anekreds for to personer (højst 172 poster) | typisk 7 ms, højst 23 * | højst ca. 5 kB |
+| Navneliste (målt efter opgave 5: hoved og tre dele) | 94 + 87 + 79 + 26 = 286 ms, altså mere end i dag | 127 kB for alle; 84 kB var kun personernes egne felter |
 
-**Tiderne kan ikke holdes direkte op mod hinanden.** Udsnittenes tid er kun personer og familierækker; de samme to dele koster i dag ca. 187 ms. Slægtled og oplysninger om
-skilsmisse, fødenavn og »forældre ukendt« koster i dag yderligere ca. 160 ms for hele registret og er ikke målt for et udsnit. For de to store slægter er gevinsten i
-databasen derfor sandsynlig, men ikke bevist. Trin 1 måler det hele kald, før noget bygges ovenpå. Udsnittenes størrelse er med slægtled, men uden de øvrige oplysninger, og er målt
-på udsnit uden de fjerneste aner.
+De fire øverste rækker er målt skiftevis i samme kørsel, bedste af ni. Tal med * er fra en tidligere kørsel på en mere belastet maskine og er sandsynligvis for høje. For udsnittene er det første tal
+udvælgelsen og det andet personer og familierækker. **Slægtled, dobbelte poster og oplysninger om skilsmisse, fødenavn og »forældre ukendt« er ikke med i udsnittenes tid.** Planreviewets
+prototype med alle felter tog 195 ms for Ahlefeldt og 212 for Reventlow, altså ikke mindre end i dag. Den var ikke optimeret.
+
+**Det meste af tiden er synlighedsprøven.** Udvælgelsen prøver hver person én gang, og når rækkerne læses, prøver tabellernes regler de samme personer igen. Læses de samme rækker uden den anden
+prøve, tager det 11 ms for Ahlefeldt og 9 for Reventlow i stedet for 49 og 48. Derfor afhænger databasens gevinst for de to store slægter af valget i »Synligheden: én prøve eller to«.
 
 **I prod som gæst** (slægtssiden, 29 kald, fire runder 30/12): de tre store kald er de langsomste med op til 1,45 s. De øvrige 26 kald tager højst 0,32 s,
 når de tre er fjernet. Tidligere samme dag nåede 2 af 24 rolige besøg gæstens grænse på 3 s; i de fire runder skete det ikke. Fejlen afhænger altså af belastningen,
@@ -53,7 +55,7 @@ og de tre kald er det, der skal gøres mindre.
 ## Hvad det giver, og hvad det ikke giver
 
 - **Små slægter bliver næsten gratis**, og en ny slægt gør ikke længere de andre slægters sider langsommere. Det er hovedgevinsten.
-- **Reventlow og Ahlefeldt** henter ca. det halve af i dag.
+- **Reventlow og Ahlefeldt** henter ca. det halve af i dag. Om databasen også bruger mindre tid på dem, afgøres af valget om synlighed.
 - **Et direkte link til »Er vi i familie?«** henter ca. 5 kB i stedet for 159.
 - **Søgningen får den mindste gevinst:** ca. det halve i størrelse, og listen vokser stadig med registret. Ved 20.000 personer er den ca. 400 kB, altså godt 2 s på et
   langsomt mobilnet. Se »Grænsen for navnelisten«.
@@ -63,12 +65,26 @@ og de tre kald er det, der skal gøres mindre.
 ### Fælles regler
 
 - Hvert kald returnerer ét `jsonb`-objekt med `version` og rækker i samme form som `public_slaegt_personer` og `public_slaegt_familier`, i samme orden.
-- **Rækkerne læses `SECURITY INVOKER`**, altså med den spørgendes egne rettigheder. Udsnittet kan derfor ikke vise mere end i dag.
+- **Anekreds og navneliste læses `SECURITY INVOKER`**, altså med den spørgendes egne rettigheder, og kan ikke vise mere end i dag. For slægtsudsnittet gælder det efter valget nedenfor.
 - En ukendt eller skjult person eller slægt giver `null`. Svaret siger ikke, hvilken af delene det er, og nævner aldrig et antal skjulte.
 - Lofter afviser med `22023`. Et svar afkortes aldrig.
 - **Slægtsudsnit og anekreds er altid lukkede opad:** for hver person er alle poster for samme person og alle aner med. Kontrollen af `samme_som` ser kun på gruppens egne poster,
   deres ægteskaber indbyrdes og deres aner. Dommen bliver derfor den samme som med hele registret, og samme person kan ikke være én på én side og to på en anden. Reglen er
   ufravigelig og har sin egen test.
+
+### Synligheden: én prøve eller to
+
+**Besluttet af projektejeren 31/12: én prøve.** Målt på kopien med alle felter: Reventlow 33 % og Ahlefeldt 29 % af dagens tid.
+
+| | To prøver | Én prøve (anbefalet) |
+|---|---|---|
+| Personer, familierækker og dobbelte poster | tabellernes regler prøver dem igen | læses for netop de personer, udvælgelsen lige har prøvet med den samme regel |
+| Fakta, konklusioner og kilder | tabellernes regler | tabellernes regler, uændret |
+| Databasens tid for Ahlefeldt og Reventlow | skøn: 80-115 % af i dag | målt: 29-33 % af i dag |
+| Hvis der er en fejl i den nye funktion | tabellernes regler fanger den | en skjult persons navn og årstal kunne blive vist |
+
+Den ene prøve er den samme regel, `entitet_offentlig`, som tabellerne bruger. `public_person_koordinater_for` virker allerede sådan. Værnene er: rækkerne læses kun ud fra den prøvede liste i samme
+kald, verify-enheden sammenligner som gæst hvert udsnit med tabellerne række for række, også i prod ved udrulningen, og testen ændrer synligheden midt i data.
 
 ### 1. Navnelisten: `public_navneliste(p_del integer)`
 
@@ -76,13 +92,14 @@ og de tre kald er det, der skal gøres mindre.
 |---|---|
 | Pr. post | id, de to visningsnavne, født, død, »nævnes«, titel, køn, privat, levende, om posten er barn i en familie |
 | Pr. post og kilde | linjekode, nummer, nummertekst og slægtled i linjen (linjens stamfader regnes af dem), samt slægt for medlemmer uden linje |
-| Kun i del 0 | antal dele, de afklarede `samme_som`-kanter og de familierækker, kontrollen bruger |
+| Kun i del 0, hovedet, som ikke har personer | antal dele, de afklarede `samme_som`-kanter og de familierækker, kontrollen bruger |
 
 - **Kontrollen er ufravigelig:** uden den kunne to personer blive til én. Den kræver forældrene til poster i en gruppe og de ægteskaber, hvor begge parter
   er i en gruppe: 2.009 af 5.378 rækker.
 - **Kendt rest:** en ring gennem personer uden for grupperne kan kun ses med alle aner. Personens kreds har den samme rest. Der er ingen i dag, og `tools/dataaudit` skal
   efterprøve det efter hver import.
-- **I dele:** hver del dækker et fast spænd på 4.000 id'er. Så vokser antallet af kald og ikke varigheden af det enkelte. Del 0 siger, hvor mange dele der er, regnet af det højeste
+- **I dele:** hver del fra 1 dækker et fast spænd på 4.000 id'er. Så vokser mest antallet af kald. Lidt vokser også det enkelte: hver del læser hele registrets
+  slægtled (ca. 26 ms, og ca. 105, mens de venter på ombygning), og del 0 læser alle dobbelte poster. Del 0 siger, hvor mange dele der er, regnet af det højeste
   id, kalderen selv kan se. Resten hentes to ad gangen. Søgefeltet kan først bruges, når alle er landet: en halv liste ville vise »ingen fundet« om en person, der findes.
 - **Ændres data mellem to dele,** kan en gruppe mangle en post. Så foldes den ikke; den foldes aldrig forkert.
 - Godserne til søgningen hentes som i dag.
@@ -104,11 +121,11 @@ kreds ikke altid rummer nok familie til at afgøre det.
 **Databasens udvalg må være for stort, men aldrig for lille.** Appen anvender selv den nøjagtige regel bagefter. Vandringen går derfor videre i to tilfælde, hvor den ellers
 kunne stoppe for tidligt: gennem en person, hvis slægt ikke er udgivet (for gæsten er han uden slægt), og gennem en post uden slægt, selv om en anden post for samme person har en.
 
-**Udvalget kræver sin egen funktion.** Følges familierne med gæstens rettigheder, prøves synligheden af de samme personer igen i hvert led. Det tog 290 ms for Ahlefeldt mod 36, når
-hver person prøves **én gang**. En smal hjælpefunktion, `public_slaegt_udsnit_ider`, er derfor `SECURITY DEFINER`. Den går aldrig videre gennem en skjult person, giver kun id'er på personer, kalderen
+**Udvalget kræver sin egen funktion.** Følges familierne med gæstens rettigheder, prøves synligheden af de samme personer igen i hvert led. Det tog 290 ms for Ahlefeldt mod 36 i samme kørsel, når
+hver person prøves **én gang**. En smal hjælpefunktion, `public_slaegt_udsnit_grundlag`, er derfor `SECURITY DEFINER`. Den leverer også slægtled for de samme personer; den nuværende funktion til det prøver synligheden igen og tog 71 ms for Ahlefeldts medlemmer. Den går aldrig videre gennem en skjult person, giver kun oplysninger om personer, kalderen
 selv kan se, og kun for udgivne slægter; redaktionen får alle. Den er også nødvendig, fordi medlemskabstabellen er lukket for klienterne og skal forblive det. Mønsteret er `public_slaegtsmedlemmer_uden_linje`.
 
-**Personer i kanten er et nyt begreb i `packages/core`.** Anerne er altid fuldstændige, men personer uden for kernen kan mangle ægtefæller, børn og søskende. Modellen får et sæt `ikkeHeltHentet`
+**Personer i kanten er et nyt begreb i `packages/core`.** Databasen sender deres id'er i feltet `kant`. Anerne er altid fuldstændige, men personer uden for kernen kan mangle ægtefæller, børn og søskende. Modellen får et sæt `ikkeHeltHentet`
 med deres id'er. Disse steder skal respektere det: antal børn og efterkommere, stamtræets udfoldning nedad og til siden (`TreeView`, `fokusTrae`, `buildBidirectionalColumns`), søskendelister og
 halvsøskende. De viser »Vis flere«, som henter personens eget udsnit, og aldrig »ingen«. `KredsModel` har ikke et sådant mærke i dag; dér kan kun personen selv vises.
 
@@ -118,7 +135,7 @@ En eller to personer, deres ægtefæller og alle deres aner, med poster for samm
 dem (`slaegtskabsKontekst`).
 
 - Svaret rummer også linjer og slægter for de to personer og deres ægtefæller; teksten ved »ingen forbindelse« bruger dem.
-- Loft: 1-2 id'er, 60 led og 1.000 poster. Målt over alle personer er det største antal aner til én person 76 (101 poster).
+- Loft: 1-2 id'er, 60 led og 600 poster. Målt over alle personer er det største antal aner til én person 76 (101 poster).
 - Den kan følge familierne med gæstens egne rettigheder; antallet er lille, og det tog højst 23 ms.
 - »Ingen påvist forbindelse« vises kun, når kredsen er hentet helt. Rammes et loft, eller fejler kaldet, vises fejlen, aldrig »ingen forbindelse«.
 
@@ -168,14 +185,14 @@ Det må ikke gå tabt.
 ## Grænsen for navnelisten
 
 Når listen er over 300 kB pakket, eller registret er på 15.000 synlige personer, skal søgningen flyttes til databasen. Det er fravalgt nu af samme grund som 23/12: reglerne for stavemåder,
-titler og årstal ville findes to steder. Grænsen skrives i #622 og måles efter hver import.
+titler og årstal ville findes to steder. Med de målte 127 kB for 4.081 personer nås 300 kB først, ved omkring 9.500. Grænsen skrives i #622 og måles efter hver import.
 
 ## Fravalgt
 
 - **Gemte, færdige svar i databasen.** Aflaster databasen, men browseren henter stadig alt, og problemet vender tilbage med næste store slægt. Databasen fylder desuden 415 MB af de 500, planen
   giver ifølge vores noter. Designet her tilføjer kun funktioner og ingen tabeller.
 - **En gemt kolonne for synlighed.** Fravalgt 22/12: en glemt opdatering kunne vise en nulevende.
-- **At læse udsnittets rækker uden at prøve synligheden igen.** Målt til 19 ms i stedet for 89 for Ahlefeldt. Databasens egne regler ville da ikke længere være det sidste værn. Gevinsten er ikke det værd.
+- **Også at læse fakta og kilder uden tabellernes regler.** Reglerne dér ser på mere end personen, og de koster kun omkring 35 ms.
 - **Stamtræet hentet led for led.** Mindre data, men et kald ved hvert klik, og »gennemse hele slægten« skal have hele slægten alligevel.
 - **Opdeling efter udgave eller linje.** En person står i flere udgaver, og linjerne giftes ind i hinanden.
 
@@ -197,7 +214,7 @@ titler og årstal ville findes to steder. Grænsen skrives i #622 og måles efte
 - Slægtsudsnit giver samme personer, familier, slægtled og navne som hele registret for **alle** slægter i testdata, og anekredsen samme svar for alle par i testdata.
   Testdata har en person i to slægter og en i ingen, poster for samme person på tværs af slægter, en skjult person midt i en kæde, en synlig person i en ikke-udgivet slægt, en afvist gruppe, hvis grund ligger flere led oppe, og et gods ejet af en anden slægt end Reventlow.
 - Søgningens resultater er uændrede på testdata.
-- **Porten efter trin 1:** det hele slægtsudsnit for Ahlefeldt og Reventlow, med alle oplysninger, tager på kopien højst 60 % af de tre nuværende kald tilsammen. Ellers standser arbejdet, og designet tages op igen.
+- **Porten efter trin 1:** det hele slægtsudsnit for Ahlefeldt og Reventlow, med alle oplysninger, tager på kopien højst 60 % af de tre nuværende kald tilsammen, målt skiftevis i samme kørsel. Ellers standser arbejdet, og designet tages op igen.
 - I prod som gæst tager hvert nyt kald højst 1,5 s alene (samme loft som 23/12). Slægtens side og stamtræet for både Reventlow og Ahlefeldt åbnes 100 gange hver i roligt tempo uden `57014`.
   Før ændringen måles det samme, så der er noget at sammenligne med; 30/12 var det 2 af 24.
 - På målestanden med 20.000 personer i mange slægter: stamtræ i en slægt på 2.000 er klar på højst 3,5 s, og »Er vi i familie?« fra et link på højst 3 s. I dag er
