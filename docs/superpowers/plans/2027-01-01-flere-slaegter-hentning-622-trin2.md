@@ -44,7 +44,7 @@ export function slaegtsModel(m: UdsnitModel | Model, slaegtId: string): Model;  
 - En person er på kanten, når **alle** personens poster i udsnittet står i `kant`.
 
 **`web/src/data/useUdsnit.ts`** følger `useKreds`: `{ tilstand, udsnit, langsomt, proevIgen, glem, saetGeo }`. Højst fire udsnit gemmes, lige så længe som en kreds. Et opslag på en person slår først op i de
-gemte udsnit, hvor personen er med **og ikke er på kanten**. De gemte kasseres ved login, logout, og når slægtslisten ændrer sig. Et udsnit med `ufuldstaendig` vises med den nuværende besked, men gemmes ikke, og
+gemte udsnit, hvor personen er med, **ikke er på kanten og har udsnittets slægt eller ingen**. De gemte kasseres ved login, logout, og når slægtslisten ændrer sig. Et udsnit med `ufuldstaendig` vises med den nuværende besked, men gemmes ikke, og
 »Prøv igen« henter det forfra.
 
 **Hvilken model en side får**
@@ -61,6 +61,12 @@ gemte udsnit, hvor personen er med **og ikke er på kanten**. De gemte kasseres 
 - **Sidens:** slægten i adressen. Det styrer slægtsbjælken, søgningen, linjefiltret, »Start fra« og, hvem der er »her«.
 - **Fokus':** det, træet og panelet til højre tegnes af. Det er sidens, når personen er i kernen og enten har sidens slægt eller ingen. Ellers er det personens eget. Det er nødvendigt, fordi listerne over mulige forældre
   og børn (`unknownParentRing`, `unknownChildSection`) læser alle i linjen, og et udsnit kun har hele linjer for sin egen slægt. Træet får alle udsnittets personer i `persons`, ikke kun slægtens egne.
+
+**Kolonnerne tegnes af ankerets udsnit,** ikke fokus', til der vælges et nyt anker: ankeret bliver stående, mens hvert valg flytter fokus, og i fokus' udsnit kan ankeret mangle eller stå på kanten. Kun visningen »Fokus« og
+panelet følger fokus. En person på kanten eller fra en anden slægt får i kolonnerne »Vis flere«, som gør hende til anker.
+
+**Id'er og links:** `canon` slår op i fokus' udsnit og derefter i sidens. Det samlede id-kort går også til `useBookmarks` og skal være memoiseret, ellers hentes bogmærkerne ved hver tegning. `traeSlug` får fokus' udsnit
+som model og sidens personer som »her«. »Viser <navn>« i `StartFra` tager navnet fra fokus' udsnit.
 
 Databasens felt `slaegter` bruges ikke til at vælge adresse: det kan rumme en slægt for meget (fem personer i testdata). `visesUnder` afgør det.
 
@@ -115,7 +121,7 @@ registrér `public_slaegt_udsnit` som `web('appen følger i #622 punkt 1b, trin 
 - [ ] Test: slægten findes ikke for læseren (`null`) → samme »Findes ikke«-side som i dag.
 - [ ] Test: slægtslisten fejler → Reventlows side vises med hele registret, ikke »Henter …« for altid. To hurtige skift af slægt → kun det sidste vises.
 - [ ] Indfør ét sted, der svarer på »hvilken model bruger denne side«, og lad alle disse læse derfra: `sideModel`, `slaegtModel`, `personerHer`, `feedModel`, `linjeList`, `canon`, `geoHer`, `kortModel`, `estatesVist`,
-      `estatesHer`, `backName`, `aboutId` og `vaabenGrundlag`. **`modelSynlig` skal være falsk på et udsnit,** ellers hentes hele registret alligevel; fejlskærm, langsom-besked og `UfuldstaendigBesked` får udsnittets
+      `estatesHer`, `backName`, `aboutId` og `arms`. **`modelSynlig` skal være falsk på et udsnit,** ellers hentes hele registret alligevel; fejlskærm, langsom-besked og `UfuldstaendigBesked` får udsnittets
       egne tilstande. `glemAlt` kalder `udsnit.glem()`.
 - [ ] Commit: `feat(web): slægtens side bruger slægtens udsnit (#622)`
 
@@ -143,7 +149,7 @@ trin 4, der bygger besiddelseslisten om.
 - [ ] `useBookmarks` får det viste udsnits `canonicalIdById`. Test: to gemte bogmærker, hvoraf det ene er uden for udsnittet; efter besøg på slægtens side er begge stadig gemt uændret. Et bogmærke på en anden post for
       samme person vises som gemt og kan fjernes.
 - [ ] Kortet: `loadGeo` for et udsnit bruger `hentSlaegtGeo`. Test, at punkterne for slægten er de samme som med hele registret (`slaegtensGeo`), også godsernes nåle og deres
-      `aar`. Mangler en ejer i udsnittet, sættes `aarUfuldstaendig`, så godset ikke forsvinder i en valgt periode. Føj et gods med ejere fra to slægter til testen.
+      `aar`, undtagen når en ejer mangler i udsnittet: da er `aarUfuldstaendig` sand, så godset ikke forsvinder i en valgt periode. Føj et gods med ejere fra to slægter til testen.
 - [ ] Commit: `feat(web): dig selv, bogmærker og kort virker på slægtens udsnit (#622)`
 
 ### Opgave 6: Startfilen, e2e og måling
@@ -189,6 +195,9 @@ For en person på kanten ved vi ikke, om der er flere ægtefæller, børn eller 
 
 - [ ] **Et fokus er aldrig på kanten.** Vælges en person på kanten, hentes personens eget udsnit først. Imens bliver træet stående med »Henter …« ved personen, og adressen skifter først, når svaret er der.
       Fejler det, bliver fokus, hvor det var, med »Prøv igen«.
+- [ ] Kolonnerne over en slægtsgrænse, begge veje: fra en mand over hans datter til hendes barn i en anden slægt, og tilbage. Kolonnerne bliver stående, til et nyt anker vælges. Føj personerne til testdata; de nuværende
+      18 skift af den slags knækker ikke, og testen skal først ses fejle.
+- [ ] Test `canon` med en kopi, som kun fokus' udsnit kender, og at bogmærkerne ikke hentes igen ved et nyt fokus.
 - [ ] »Vis flere« ved ufuldstændige søskende og i kolonner fører til den person på kanten, der mangler familie. Ordet »ingen« og et antal børn vises aldrig for en person på kanten.
       Er `soeskendeMangler` sand, står der »Søskende« uden antal, pilene har ingen »1 af 3«, og »Ingen søskende registreret endnu« erstattes af »Vis flere«.
 - [ ] En person med en anden slægt end sidens tegnes af sit eget udsnit (»Aftalen«). Test, at mulige forældre og børn er de samme som med hele registret for en sådan person, og at slægtsbjælken bliver stående.
