@@ -151,6 +151,16 @@ describe('mediaDedup — idempotent link og kladdegenoptagelse', () => {
     ]);
   });
 
+  it('uden mål færdiggøres uploaden uden tilknytning', async () => {
+    const calls: string[] = [];
+    await executeMediaDedupResume({ dryRun: false, mediaId: '91', alreadyLinked: false, target: null, large, variants }, {
+      resume: async () => { calls.push('resume'); },
+      link: async () => { calls.push('link'); },
+      refresh: async () => { calls.push('refresh'); },
+    });
+    expect(calls).toEqual(['resume', 'refresh']);
+  });
+
   it('behandler en allerede-tilknyttet relationsrace som idempotent succes og refresher', async () => {
     const calls: string[] = [];
     await ensureExistingMediaLinked({ mediaId: '91', target, alreadyLinked: false }, {
