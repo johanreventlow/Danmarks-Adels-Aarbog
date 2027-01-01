@@ -325,6 +325,7 @@ describe('buildRpcCall — filside fase 1', () => {
     expect(buildRpcCall({ art: 'setLevende', subjektType: 'person', subjektId: '42', payload: { levende: 'false' } })).toBeNull();
     expect(() => planCall({ art: 'setLevende', subjektType: 'person', subjektId: '42', payload: {} }, 'redaktion'))
       .toThrow('Ufuldstændig ændring');
+    expect(oversaetFejl('FAMILIE_IKKE_REDAKTIONENS: forhold 5 er ikke oprettet i Redaktionen')).toMatch(/^Forholdet er ikke oprettet i Redaktionen/);
     expect(oversaetFejl('LEVENDE_UGYLDIG')).toBe('Vælg om personen er levende eller afdød.');
     expect(oversaetFejl('LEVENDE_UAENDRET')).toMatch(/^Personen har allerede den markering/);
   });
@@ -867,6 +868,10 @@ describe('våbnets ejere og mærke', () => {
 });
 
 describe('fortrydFejlTekst (#552)', () => {
+  it('et våben i brug (#555) siger, hvad der skal fjernes først', () => {
+    expect(fortrydFejlTekst({ message: 'VAABEN_I_BRUG: våben 5 er stadig i brug (relation.objekt_id)', code: '23503' }))
+      .toBe('Våbnet er taget i brug, siden det blev oprettet. Fjern ejere, billeder og omtaler først.');
+  });
   it('kendte koder går forud for fejlkoden: PLACE_I_BRUG er også 23503', () => {
     expect(fortrydFejlTekst({ message: 'PLACE_I_BRUG: stedet bruges stadig', code: '23503' })).toBe('Stedet bruges stadig.');
     expect(fortrydFejlTekst({ message: 'FORTRYD_AF_FORTRYDELSE: x', code: 'P0001' })).toMatch(/^En fortrydelse kan ikke selv fortrydes/);

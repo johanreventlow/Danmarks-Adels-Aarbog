@@ -12238,6 +12238,71 @@ BEGIN
   END IF;
 END $$;
 
+-- Fjerner et forhold, redaktionen selv har oprettet, når intet bruger det (#552): ingen børn, og ingen påstand, oplysning, note, tekst,
+-- billede, mærke eller fortolkning peger på det. Partnerne selv røres ikke; kun deres plads i forholdet fjernes.
+-- Et forhold fra bogen kan aldrig fjernes, heller ikke når det ser tomt ud: bogens påstande om forældre kan pege på det (docs/decisions.md,
+-- 2026-08-01 og 2027-01-01). Kendetegnet er hændelsen, der oprettede familien: den skal være en af Redaktionens egne oprettelser.
+-- Familien låses FOR UPDATE før kontrollen: et nyt medlem (fremmednøglen) og en ny henvisning (private.validate_polymorf_subjekt_findes og
+-- private.laas_feed_pin_maal) låser den FOR KEY SHARE og finder den derfor ikke bagefter. Ét ændringssæt, som red_fortryd_change_set kan fortryde.
+-- Låse: fortryd/slet-låsen delt → familien FOR UPDATE.
+-- Fejl: Kun redaktion; FAMILIE_UKENDT (P0002); FAMILIE_HAR_BOERN, FAMILIE_IKKE_REDAKTIONENS, FAMILIE_HAR_HENVISNINGER (kilde=antal i DETAIL) og
+-- FAMILIE_7B_LAAST (55000).
+CREATE OR REPLACE FUNCTION public.red_slet_familie(p_family_id bigint)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_slet_familie$
+DECLARE v_henv text; v_maerke text := '%[[family:' || p_family_id || '|%';
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM 1 FROM public.family WHERE id = p_family_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'FAMILIE_UKENDT: forhold % findes ikke', p_family_id USING ERRCODE = 'P0002'; END IF;
+  IF EXISTS (SELECT 1 FROM public.family_member WHERE family_id = p_family_id AND rolle <> 'partner') THEN
+    RAISE EXCEPTION 'FAMILIE_HAR_BOERN: forhold % har børn', p_family_id USING ERRCODE = '55000';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.change_event ce JOIN public.change_set cs ON cs.id = ce.change_set_id
+                  WHERE ce.tabel = 'family' AND ce.op = 'INSERT' AND ce.row_pk = jsonb_build_object('id', p_family_id)
+                    AND cs.operation IN ('red_opret_union', 'red_opret_foraeldrefamilie')) THEN
+    RAISE EXCEPTION 'FAMILIE_IKKE_REDAKTIONENS: forhold % er ikke oprettet i Redaktionen', p_family_id USING ERRCODE = '55000';
+  END IF;
+  SELECT string_agg(x.kilde || '=' || x.antal, ', ' ORDER BY x.kilde COLLATE "C") INTO v_henv FROM (
+    SELECT 'fact.subjekt' AS kilde, count(*) AS antal FROM public.fact WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'relation.subjekt', count(*) FROM public.relation WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'relation.objekt', count(*) FROM public.relation WHERE lower(objekt_type) = 'family' AND objekt_id = p_family_id
+    UNION ALL SELECT 'assertion.objekt', count(*) FROM public.assertion WHERE lower(objekt_type) = 'family' AND objekt_id = p_family_id
+    UNION ALL SELECT 'assertion.target', count(*) FROM public.assertion WHERE lower(target_type) = 'family' AND target_id = p_family_id
+    UNION ALL SELECT 'conclusion.target', count(*) FROM public.conclusion WHERE lower(target_type) = 'family' AND target_id = p_family_id
+    UNION ALL SELECT 'note.target', count(*) FROM public.note WHERE lower(target_type) = 'family' AND target_id = p_family_id
+    UNION ALL SELECT 'narrative.subjekt', count(*) FROM public.narrative WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'story.subjekt', count(*) FROM public.story WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'haendelse.subjekt', count(*) FROM public.haendelse WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'suggestion.subjekt', count(*) FROM public.suggestion WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'text_mention.maal', count(*) FROM public.text_mention WHERE lower(maal_type) = 'family' AND maal_id = p_family_id
+    UNION ALL SELECT 'entity_description.subjekt', count(*) FROM public.entity_description WHERE lower(subjekt_type) = 'family' AND subjekt_id = p_family_id
+    UNION ALL SELECT 'story.maerke', count(*) FROM public.story WHERE titel LIKE v_maerke OR tekst LIKE v_maerke
+    UNION ALL SELECT 'entity_description.maerke', count(*) FROM public.entity_description WHERE tekst LIKE v_maerke
+    UNION ALL SELECT 'feed_pin.kort', count(*) FROM public.feed_pin WHERE kort_noegle = 'forbundet:' || p_family_id
+    UNION ALL SELECT 'fortolkning', count(*) FROM private.interpretation_promotion WHERE target_type = 'family' AND target_id = p_family_id
+    UNION ALL SELECT 'fortolkning.valg', count(*) FROM private.interpretation WHERE decision_evidence->>'family_id' = p_family_id::text
+    UNION ALL SELECT 'kontrol', count(*) FROM private.identity_control_parent_card WHERE family_id = p_family_id
+    UNION ALL SELECT 'genaabning', count(*) FROM private.relation_reopen WHERE from_family_id = p_family_id OR to_family_id = p_family_id
+    UNION ALL SELECT 'ordinal', count(*) FROM private.marriage_ordinal_correction WHERE family_id = p_family_id
+    UNION ALL SELECT 'udskudt', count(*) FROM private.creation_import_udskudt WHERE family_id = p_family_id) x
+   WHERE x.antal > 0;
+  IF v_henv IS NOT NULL THEN
+    RAISE EXCEPTION 'FAMILIE_HAR_HENVISNINGER: forhold % bruges stadig (%)', p_family_id, v_henv USING ERRCODE = '55000', DETAIL = v_henv;
+  END IF;
+  IF private.kortred_7b_aaben('family', p_family_id) OR EXISTS (SELECT 1 FROM public.family_member m WHERE m.family_id = p_family_id
+       AND private.kortred_7b_aaben('family_member', jsonb_build_object('family_id', m.family_id, 'person_id', m.person_id, 'rolle', m.rolle))) THEN
+    RAISE EXCEPTION 'FAMILIE_7B_LAAST: forhold % er skrevet af en import, hvis fortrydelsesvindue er åbent', p_family_id USING ERRCODE = '55000';
+  END IF;
+
+  PERFORM begin_change_set('red_slet_familie', format('Fjernede forhold %s', p_family_id), 'family', p_family_id);
+  DELETE FROM public.family_member WHERE family_id = p_family_id;
+  DELETE FROM public.family WHERE id = p_family_id;
+END
+$red_slet_familie$;
+REVOKE ALL ON FUNCTION public.red_slet_familie(bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_slet_familie(bigint) TO authenticated;
+
 -- Identitets-ækvivalens til struktur-guards. samme_som er retningsbestemt (subjekt=alias →
 -- objekt=kanonisk) og kan danne kæder; her returneres HELE den uorienterede komponent, så en
 -- guard kan sammenligne personer på identitet frem for på rå id. Uden den kan en alias-post for
@@ -12895,6 +12960,55 @@ BEGIN
     INSERT INTO estate(navn, slags, sted_id) VALUES (p_navn, p_slags, p_sted_id) RETURNING id INTO v_id;
   RETURN v_id;
 END $$;
+
+-- Opretter et våben (#555). Billede og bærere tilføjes bagefter med de funktioner, der findes. Ændringssættet hører til det nye våben.
+CREATE OR REPLACE FUNCTION public.red_opret_vaaben(p_blasonering text, p_note text DEFAULT NULL)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_opret_vaaben$
+DECLARE v_id bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF nullif(btrim(p_blasonering),'') IS NULL THEN RAISE EXCEPTION 'Beskrivelse er påkrævet'; END IF;
+  v_id := nextval(pg_get_serial_sequence('public.coat_of_arms','id'));
+  PERFORM begin_change_set('red_opret_vaaben', format('Oprettede våben %s', v_id), 'coat_of_arms', v_id);
+  INSERT INTO public.coat_of_arms(id, blasonering, note) VALUES (v_id, btrim(p_blasonering), nullif(btrim(p_note),''));
+  RETURN v_id;
+END
+$red_opret_vaaben$;
+REVOKE ALL ON FUNCTION public.red_opret_vaaben(text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_opret_vaaben(text,text) TO authenticated;
+-- Et våben i brug kan ikke slettes (#555): fortrydes oprettelsen, efter at våbnet har fået ejere, billeder eller omtaler, ville de pege på ingenting.
+-- Som trg_place_slet_i_brug: udskudt til commit, så henvisninger, der slettes i samme transaktion, ikke tæller. Fejl: VAABEN_I_BRUG (23503).
+CREATE OR REPLACE FUNCTION private.vaaben_slet_i_brug()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $vaaben_slet_i_brug$
+DECLARE r record; v_brugt boolean;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.coat_of_arms c WHERE c.id = OLD.id) THEN RETURN NULL; END IF;
+  FOR r IN SELECT p.tabel, p.type_kol, p.id_kol FROM private.place_henvisning_par() p
+           UNION ALL SELECT 'entity_description', 'subjekt_type', 'subjekt_id' LOOP
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I WHERE lower(%I) = ''coat_of_arms'' AND %I = $1)', r.tabel, r.type_kol, r.id_kol)
+      INTO v_brugt USING OLD.id;
+    IF v_brugt THEN
+      RAISE EXCEPTION 'VAABEN_I_BRUG: våben % er stadig i brug (%.%)', OLD.id, r.tabel, r.id_kol USING ERRCODE = '23503';
+    END IF;
+  END LOOP;
+  -- Klikbare mærker i fritekst (samme parser som læseren).
+  IF EXISTS (SELECT 1 FROM (SELECT titel FROM public.story UNION ALL SELECT tekst FROM public.story UNION ALL SELECT tekst FROM public.entity_description) x(t),
+               private.parse_mentions_klikbare(x.t) m
+              WHERE x.t LIKE '%[[coat_of_arms:' || OLD.id || '|%' AND m.maal_type = 'coat_of_arms' AND m.maal_id = OLD.id) THEN
+    RAISE EXCEPTION 'VAABEN_I_BRUG: våben % er stadig i brug (mærke i en tekst)', OLD.id USING ERRCODE = '23503';
+  END IF;
+  RETURN NULL;
+END
+$vaaben_slet_i_brug$;
+REVOKE ALL ON FUNCTION private.vaaben_slet_i_brug() FROM PUBLIC,anon,authenticated,service_role;
+DO $vaaben_slet_i_brug_trigger$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.coat_of_arms'::regclass AND tgname = 'trg_vaaben_slet_i_brug') THEN
+    CREATE CONSTRAINT TRIGGER trg_vaaben_slet_i_brug AFTER DELETE ON public.coat_of_arms
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.vaaben_slet_i_brug();
+  END IF;
+END
+$vaaben_slet_i_brug_trigger$;
 
 CREATE OR REPLACE FUNCTION red_opret_kilde(p_titel text, p_slags text DEFAULT NULL, p_udgave text DEFAULT NULL, p_ekstern boolean DEFAULT false, p_aar smallint DEFAULT NULL)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
@@ -15200,6 +15314,7 @@ BEGIN
     ('red_opret_person', ARRAY['person','fact','assertion','citation','conclusion'], 'person', 1),
     -- familier
     ('red_opret_union', ARRAY['family','family_member'], 'family', 1),
+    ('red_slet_familie', ARRAY['family','family_member'], 'family', 1),
     ('red_tilfoej_barn', ARRAY['family_member','fact','assertion','citation','conclusion'], 'family_member', 1),
     ('red_tilfoej_partner', ARRAY['family_member'], 'family_member', 1),
     -- Ét kald sletter barnets gamle link og opretter det nye.
@@ -15223,6 +15338,7 @@ BEGIN
     ('red_set_story_kilder', ARRAY['story_kilde'], 'story_kilde.story', 1),
     ('red_upsert_narrativ', ARRAY['narrative'], 'narrative', 1),
     -- billeder og våben
+    ('red_opret_vaaben', ARRAY['coat_of_arms'], 'coat_of_arms', 1),
     ('red_saet_portraet', ARRAY['relation'], 'relation.subjekt', 1),
     ('red_saet_vaaben', ARRAY['relation'], 'relation.subjekt', 1),
     ('red_saet_vaabenmaerke', ARRAY['relation'], 'relation.objekt', 1),
