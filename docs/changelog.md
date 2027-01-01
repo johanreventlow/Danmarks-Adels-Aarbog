@@ -6,6 +6,11 @@ Ved et forhold uden børn står nu »Fjern forholdet«. Det virker kun på forho
 stående. Under »Våben« kan en redaktør skrive en beskrivelse i søgefeltet og trykke »+ Opret våben«. Billede og ejere tilføjes på våbnets side. Begge dele kan
 fortrydes. Kræver blokken `redaktion-knapper` i databasen (`docs/runbooks/2027-01-01-redaktion-knapper-ddl.md`).
 
+## 2027-01-01 — Flere oplysninger om Walstorp, Muggele og Revenfeld (#883)
+
+Personsiderne for de tre slægter viser nu 87 oplysninger mere fra årbogen 2018-20: titler, tilnavne, hvornår personen er nævnt, dåb, begravelser, en orden og vielser. De stod før kun i
+biografierne. Ingen er blevet mere eller mindre synlig. Godser og embeder følger senere (`docs/database-historik.md` §141 og §142).
+
 ## 2027-01-01 — Personens egen post står forrest, når to bøger kobles (#860 R39-20)
 
 Kobles en person med egen post i en ældre bog til en kort omtale i en nyere, står den egne post nu forrest på web og mobil. Leveårene ved navnet tages fra den nyeste bog, der har en fødsel
