@@ -113,6 +113,7 @@ it('monterer én årbogsfotodefinition til alle feedets blade', async () => {
   const { container } = render(<FeedStreamView {...feedProps(null)} />);
   await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(12));
   expect(container.querySelectorAll('filter[id="daa-aarbogsfoto"]')).toHaveLength(1);
+  expect(container.querySelectorAll('filter[id="daa-vaabenblaek"]')).toHaveLength(1);
 });
 
 describe('FeedStreamView — personer med billede (spor 2)', () => {
