@@ -1,17 +1,19 @@
 // Måler, hvad en gæst oplever på slægtens side og stamtræet (#622 punkt 1b, trin 2, opgave 1). Kun læsning; udskriften har ingen navne.
-//   node tools/udsnit-622/maal_sider.mjs [--antal 3] [--pause 2] [--kun ahlefeldt/stamtrae] [--url https://…]
+//   node tools/udsnit-622/maal_sider.mjs [--antal 3] [--pause 2] [--kun ahlefeldt/stamtrae] [--url https://…] [--fil maal.jsonl]
+//   --fil: hver åbning lægges til som én linje, så flere korte kørsler kan lægges sammen.
 // Hver åbning er en ny browser uden gemte filer. Kør i bidder, og ikke mens en anden ændrer i prod.
+import { appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 
 const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('@playwright/test');
 const { values: v } = parseArgs({ options: {
-  antal: { type: 'string', default: '3' }, pause: { type: 'string', default: '2' }, kun: { type: 'string' }, url: { type: 'string', default: 'https://danmarks-adels-aarbog.vercel.app' },
+  antal: { type: 'string', default: '3' }, pause: { type: 'string', default: '2' }, kun: { type: 'string' }, fil: { type: 'string' }, url: { type: 'string', default: 'https://danmarks-adels-aarbog.vercel.app' },
 } });
 const SIDER = ['reventlow', 'ahlefeldt', 'reventlow/stamtrae', 'ahlefeldt/stamtrae'].filter((s) => !v.kun || s === v.kun);
 if (!SIDER.length || !(Number(v.antal) > 0) || !(Number(v.pause) >= 0)) { console.error('Ukendt side, antal eller pause'); process.exit(2); }
 // Klar: slægtens side siger antallet af personer; stamtræet har tegnet mindst én person.
-const KLAR = { side: 'text=/^[\\d.]+ personer/', stamtrae: 'main [data-scroll] a[title]' };
+const KLAR = { side: 'text=/^[\\d.]+ personer/', stamtrae: '[data-fokuskort]' };
 const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const hoejst = (a) => Math.max(...a);
 
@@ -39,6 +41,7 @@ for (const side of SIDER) {
     await Promise.all(venter);
     await kontekst.close();
     maal.push(m);
+    if (v.fil) appendFileSync(v.fil, `${JSON.stringify({ side, ...m })}\n`);
     await new Promise((r) => setTimeout(r, Number(v.pause) * 1000));
   }
   const klar = maal.flatMap((m) => m.klar ?? []), sum = (k) => maal.reduce((n, m) => n + m[k], 0);
