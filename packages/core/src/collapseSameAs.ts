@@ -320,7 +320,7 @@ export function collapseSameAs(
   edges: SameAsEdge[],
   ext: Map<string, { linje: string | null; nr: number | null; nr_label?: string | null }>,
   udgaveForRaekke?: Record<string, string>,
-  udgaveAar: Record<string, number> = {}, // bogens årstal pr. person-række (byggUdgaveAar), til leveårene
+  udgaveAar: Record<string, number | null> = {}, // bogens årstal pr. person-række (byggUdgaveAar), til leveårene
 ): CollapseResult {
   const { accepted, quarantined } = resolveSameAs(rawDb, edges);
 

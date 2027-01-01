@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { collapseSameAs } from '../collapseSameAs';
 import { fmtVisningsAar } from '../fields';
-import { datoRaekke, leveaarForGruppe, leveaarVirkning } from '../leveaar';
-import type { LivsRaekke, NyDato } from '../leveaar';
+import { leveaarForGruppe, leveaarVirkning } from '../leveaarGruppe';
+import { datoRaekke } from '../redaktionSvar';
+import type { LivsRaekke, NyDato } from '../leveaarGruppe';
 import { livsdatoFelter } from '../livsdatoFelter';
 import type { AppPerson } from '../types';
 import maalt from './fixtures/laeservirkning.json';

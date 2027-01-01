@@ -254,7 +254,7 @@ export type Model = {
   // (fra koordinatrækkerne). Valgfrit: mobilen sætter dem ikke.
   udgaver?: Udgave[];
   udgaveForPersonRaekke?: Record<string, string>;
-  udgaveAarForPersonRaekke?: Record<string, number>; // bogens årstal pr. række, også ægtefæller uden egen post (byggUdgaveAar)
+  udgaveAarForPersonRaekke?: Record<string, number | null>; // bogens årstal pr. række, også ægtefæller uden egen post (byggUdgaveAar)
   // #541: personrækkens koordinat (trykt nr. + side) i dens udgave, til henvisnings-/fejlpostens sted.
   koordinatForPersonRaekke?: Record<string, import('./postMarkeringer').Koordinat>;
   // #541: henvisnings- og fejlposter (relationsrollerne henviser_til/fejlpost_af), id som strenge.

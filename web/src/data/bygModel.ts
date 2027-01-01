@@ -80,7 +80,7 @@ export function bygModel(r: ModelRaekker, { collapse }: { collapse: boolean }): 
   // Udgaven pr. person-række (byggUdgaveModel), så sammenfoldningen kan sige, hvilken udgave der nævner hvilken
   // forælder, når udgaverne er uenige (collapseSameAs, udgaveUenig).
   const udgaveModel = byggUdgaveModel(r.sources, r.extIds);
-  const udgaveAarForPersonRaekke = byggUdgaveAar(appPersons.map((p) => p.id), r.sources, r.extIds, unions);
+  const udgaveAarForPersonRaekke = byggUdgaveAar(r.sources, r.extIds, unions);
   const collapsed = collapseSameAs(rawDb, collapse ? r.sammeSom : [], extMap, udgaveModel.udgaveForPersonRaekke, udgaveAarForPersonRaekke);
   const canon = collapsed.canonicalIdById;
   const skema = { schemes: r.schemes, entries: r.schemeEntries, mappings: r.schemeMappings };

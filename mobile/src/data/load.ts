@@ -484,7 +484,7 @@ export async function loadFromSupabase(opts?: {
   const extMap = new Map((extIds || []).map((x) => [String(x.person_id), { linje: x.linje, nr: x.nr, nr_label: x.nr_label ?? null }]));
   // Udgaven pr. person-række (som web), så sammenfoldningen kan sige, hvilken udgave der nævner hvilken forælder.
   const collapsed = collapseSameAs(rawDb, edges, extMap, byggUdgaveModel(sources, extIds).udgaveForPersonRaekke,
-    byggUdgaveAar(appPersons.map((p) => p.id), sources, extIds, unions));
+    byggUdgaveAar(sources, extIds, unions));
   if (collapsed.quarantined.length) {
     console.warn('[samme_som] karantæne (foldes ikke):', collapsed.quarantined);
   }

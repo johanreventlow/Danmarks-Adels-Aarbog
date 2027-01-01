@@ -1,8 +1,6 @@
 // 6e-1: udgaveoplysninger til faktalæseren (Model.udgaver / udgaveForPersonRaekke) + slukket enighed.
 import type { Udgave } from './editionFacts';
 import type { RawExtId, RawSource, Union } from './types';
-import { udledKilderForAegtefaeller } from './matchUdgaver';
-import { udgaveAarOpslag } from './sammeSomRetning';
 import type { Koordinat } from './postMarkeringer';
 
 // Faktatyper uden »✓ også« (spec §5.4). Tom indtil projektejerens dom over stikprøven i Task 5 er faldet
@@ -38,16 +36,20 @@ export function byggUdgaveModel(sources: RawSource[], extIds: RawExtId[]): {
   return { udgaver, udgaveForPersonRaekke, koordinatForPersonRaekke };
 }
 
-/** Bogens årstal pr. person-række, til leveårene (vaelgDatoKilde). En ægtefælle uden egen post får partnerens bog, når
- *  partnerne peger på netop én. Rækker uden kendt årstal er ikke med. */
-export function byggUdgaveAar(
-  personIds: readonly string[], sources: RawSource[], extIds: RawExtId[], unions: Union[],
-): Record<string, number> {
-  const kilder = sources.filter((s) => s.slags === 'DAA-udgave').map((s) => ({ id: Number(s.id), aar: s.aar }));
-  const kendt = new Set(kilder.map((k) => k.id));
-  const kilderAf = new Map<string, number[]>(personIds.map((id) => [id, []]));
-  for (const x of extIds) if (kendt.has(Number(x.source_id))) kilderAf.get(String(x.person_id))?.push(Number(x.source_id));
-  const personer = udledKilderForAegtefaeller([...kilderAf].map(([id, sourceIds]) => ({ id, sourceIds })), unions);
-  const opslag = udgaveAarOpslag(personer, kilder);
-  return Object.fromEntries(personer.flatMap(({ id }) => { const aar = opslag(id); return aar == null ? [] : [[id, aar]]; }));
+/** Bogens årstal pr. person-række, det nyeste, til leveårene (vaelgDatoKilde). En ægtefælle uden egen post får partnerens;
+ *  peger partnerne på flere bøger, er det null (ukendt). Matcherens udledKilderForAegtefaeller bruges ikke her: den
+ *  ville følge med ind i den fil, siden henter ved start (web/scripts/byg.test.mjs). */
+export function byggUdgaveAar(sources: RawSource[], extIds: RawExtId[], unions: Union[]): Record<string, number | null> {
+  const aar = new Map(sources.map((s) => [String(s.id), s.slags === 'DAA-udgave' && s.aar]));
+  const egne: Record<string, number> = {};
+  for (const x of extIds) egne[x.person_id] = Math.max(egne[x.person_id] ?? 0, aar.get(String(x.source_id)) || 0);
+  const arvet: Record<string, number | null> = {};
+  for (const { p1, p2 } of unions) {
+    for (const [id, partner] of [[p1, p2], [p2, p1]]) {
+      const a = partner && egne[partner];
+      if (id && a) arvet[id] = id in arvet && arvet[id] !== a ? null : a;
+    }
+  }
+  for (const id in egne) arvet[id] = egne[id] || null;
+  return arvet;
 }
