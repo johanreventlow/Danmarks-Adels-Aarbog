@@ -1,5 +1,16 @@
 # Changelog
 
+## 2027-01-01 — Våbnene på forsidens personkort står i blæk
+
+De små våben ved navnene på forsidens personkort vises nu i samme sort-brune tone som portrætterne. Sort er mørkest, derefter rød, blå, guld og hvid, så figurerne kan skelnes. Det lille
+våben i bjælken på slægtens sider får samme rettelse. Slægtsregistret, personsiden og våbensiden viser stadig fuld farve. Kun web, ingen databaseændring.
+
+## 2027-01-01 — Et forhold kan fjernes, og et våben kan oprettes i Redaktionen (#552, #555)
+
+Ved et forhold uden børn står nu »Fjern forholdet«. Det virker kun på forhold, der er oprettet i Redaktionen, og som intet andet bruger; bogens forhold bliver
+stående. Under »Våben« kan en redaktør skrive en beskrivelse i søgefeltet og trykke »+ Opret våben«. Billede og ejere tilføjes på våbnets side. Begge dele kan
+fortrydes. Kræver blokken `redaktion-knapper` i databasen (`docs/runbooks/2027-01-01-redaktion-knapper-ddl.md`).
+
 ## 2027-01-01 — Flere oplysninger om Walstorp, Muggele og Revenfeld (#883)
 
 Personsiderne for de tre slægter viser nu 87 oplysninger mere fra årbogen 2018-20: titler, tilnavne, hvornår personen er nævnt, dåb, begravelser, en orden og vielser. De stod før kun i

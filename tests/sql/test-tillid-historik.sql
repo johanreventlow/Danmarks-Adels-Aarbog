@@ -1444,6 +1444,9 @@ DECLARE v_f1 text; v_f2 text; v_f3 text; v_a text;
 BEGIN
   v_f1 := pg_temp.th_h('red_opret_union', 'ny', format('public.red_opret_union(-55608, -55609, %L, 1)', 'vielse'));
   v_f2 := pg_temp.th_h('red_opret_union', 'ny', format('public.red_opret_union(-55608, -55610, %L, 2)', 'vielse'));
+  -- Redaktionens eget, tomme forhold kan fjernes igen (#552).
+  v_f3 := pg_temp.th_h('red_opret_union', 'ny', format('public.red_opret_union(-55608, -55611, %L)', 'vielse'));
+  PERFORM pg_temp.th_h('red_slet_familie', 'med to partnere', format('public.red_slet_familie(%s)', v_f3));
   INSERT INTO public.family(id, type) VALUES (-55601, 'vielse');
   v_f3 := '-55601';
   PERFORM pg_temp.th_h('red_tilfoej_partner', 'ny', format('public.red_tilfoej_partner(%s, -55611)', v_f3));
@@ -1531,6 +1534,7 @@ BEGIN
   UPDATE public.citation c SET citat_tekst = NULL FROM public.assertion a WHERE a.id = c.assertion_id AND a.target_type = 'relation' AND a.target_id = v_r2::bigint;
   PERFORM pg_temp.th_h('red_hoerer_under', 'ny', format('public.red_hoerer_under(-55602, -55603, %L, -55441, %L)', '1710-1720', 'under Eksempelgrevskabet'));
   UPDATE public.estate SET sted_id = -55431, godssted_id = -55601 WHERE id = -55602;
+  PERFORM pg_temp.th_h('red_opret_vaaben', 'ny', format('public.red_opret_vaaben(%L, %L)', 'Eksempelstjerne', 'Eksempelnote'));
   PERFORM pg_temp.th_h('red_sammenlaeg_estate', 'med ejer og sted', 'public.red_sammenlaeg_estate(-55602, -55601)');
 END
 $godser$;
@@ -1765,12 +1769,12 @@ DECLARE r record; v_cs bigint; v_n int;
     'kort_placer_gods', 'kort_placer_sted', 'red_edit_oplysning', 'red_fjern_feed_pin', 'red_fjern_ikke_samme_som',
     'red_fjern_media', 'red_fjern_samme_som', 'red_flyt_barn', 'red_genopret_media', 'red_hoerer_under', 'red_ikke_samme_som',
     'red_kopier_ejerforhold', 'red_opdater_media', 'red_opret_estate', 'red_opret_fakta', 'red_opret_kilde',
-    'red_opret_person', 'red_opret_story', 'red_opret_union', 'red_publicer_personer', 'red_publicer_udgave',
+    'red_opret_person', 'red_opret_story', 'red_opret_union', 'red_opret_vaaben', 'red_publicer_personer', 'red_publicer_udgave',
     'red_rediger_story', 'red_relation', 'red_ret_ejerforhold', 'red_ret_embede', 'red_ret_ocr_felt', 'red_ret_ocr_paastand',
     'red_saet_estate', 'red_saet_portraet', 'red_saet_vaaben', 'red_saet_vaabenmaerke', 'red_samme_som', 'red_sammenlaeg_estate',
     'red_set_familie_konfidens', 'red_set_familie_ordinal', 'red_set_familie_type', 'red_set_feed_pin', 'red_set_haendelse_status',
     'red_set_koen', 'red_set_konklusion', 'red_set_levende', 'red_set_media_rettigheder', 'red_set_privat',
-    'red_set_story_kilder', 'red_set_story_status', 'red_slet_familie_link', 'red_slet_medierelation_uden_evidens',
+    'red_set_story_kilder', 'red_set_story_status', 'red_slet_familie', 'red_slet_familie_link', 'red_slet_medierelation_uden_evidens',
     'red_slet_oplysning', 'red_slet_relation', 'red_slet_sted', 'red_slet_story', 'red_tilbagetraek_fakta', 'red_tilfoej_barn',
     'red_tilfoej_ejerforhold', 'red_tilfoej_embede', 'red_tilfoej_foraeldre_paastand', 'red_tilfoej_navneform', 'red_tilfoej_oplysning', 'red_tilfoej_partner',
     'red_tilfoej_relation', 'red_upsert_fakta', 'red_upsert_narrativ', 'red_vaelg_foraeldre', 'sted_flyt_fakta',
@@ -1778,7 +1782,7 @@ DECLARE r record; v_cs bigint; v_n int;
   v_maalt text[];
 BEGIN
   SELECT count(DISTINCT h.handling) INTO v_n FROM private.historik_handling_regel() h;
-  PERFORM pg_temp.th_lig(v_n::text, '72', 'alle_handlinger (reglens handlinger)');
+  PERFORM pg_temp.th_lig(v_n::text, '74', 'alle_handlinger (reglens handlinger)');
   PERFORM pg_temp.th_lig(
     (SELECT string_agg(DISTINCT p.handling, ' ' ORDER BY p.handling) FROM th_proeve p),
     (SELECT string_agg(DISTINCT h.handling, ' ' ORDER BY h.handling) FROM private.historik_handling_regel() h), 'alle_handlinger (prøvede og regel)');
@@ -1920,10 +1924,16 @@ INSERT INTO th_loft_proeve(handling, gren, opsaet, kald1, kald2) VALUES
   ('red_opret_estate', 'to godser', NULL, $q$red_opret_estate('Eksempelsø')$q$, $q$red_opret_estate('Eksempelsøen')$q$),
   ('red_opret_kilde', 'to kilder', NULL, $q$red_opret_kilde('Eksempelkilde nummer tre')$q$, $q$red_opret_kilde('Eksempelkilde nummer fire')$q$),
   ('red_opret_person', 'to personer', NULL, $q$red_opret_person('Hans Eksempel', 'mand', false)$q$, $q$red_opret_person('Grete Eksempel', 'kvinde', false)$q$),
+  ('red_opret_vaaben', 'to våben', NULL, $q$red_opret_vaaben('Eksempelstjerne')$q$, $q$red_opret_vaaben('Eksempellilje')$q$),
   ('red_opret_union', 'to par', NULL, $q$red_opret_union(-55803, -55804, 'vielse')$q$, $q$red_opret_union(-55805, -55806, 'vielse')$q$),
   ('red_tilfoej_barn', 'to børn', NULL, 'red_tilfoej_barn(-55801, -55809)', 'red_tilfoej_barn(-55801, -55810)'),
   ('red_tilfoej_partner', 'to familier', NULL, 'red_tilfoej_partner(-55803, -55811)', 'red_tilfoej_partner(-55804, -55812)'),
   ('red_flyt_barn', 'to børn', NULL, 'red_flyt_barn(-55801, -55802, -55813)', 'red_flyt_barn(-55801, -55802, -55814)'),
+  ('red_slet_familie', 'to forhold', $q$INSERT INTO public.family(id, type) VALUES (-55861, 'vielse'), (-55862, 'vielse');
+      INSERT INTO public.family_member(family_id, person_id, rolle) VALUES (-55861, -55803, 'partner'), (-55862, -55804, 'partner');
+      WITH c AS (INSERT INTO public.change_set(actor_navn, actor_rolle, operation) VALUES ('Eksempel', 'redaktion', 'red_opret_union') RETURNING id)
+      INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op) SELECT c.id, v.n, 'family', jsonb_build_object('id', v.f), 'INSERT' FROM c, (VALUES (1, -55861), (2, -55862)) v(n, f)$q$,
+    'red_slet_familie(-55861)', 'red_slet_familie(-55862)'),
   ('red_slet_familie_link', 'to børn', NULL, $q$red_slet_familie_link(-55801, -55813, 'barn')$q$, $q$red_slet_familie_link(-55801, -55814, 'barn')$q$),
   ('red_set_familie_ordinal', 'to børn', NULL, $q$red_set_familie_ordinal(-55801, -55813, 'barn', 1)$q$, $q$red_set_familie_ordinal(-55801, -55814, 'barn', 2)$q$),
   ('red_set_familie_type', 'to familier', NULL, $q$red_set_familie_type(-55801, 'ugift union')$q$, $q$red_set_familie_type(-55802, 'ugift union')$q$),

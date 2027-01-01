@@ -87,3 +87,42 @@ test('ret_ejer_fra_gods: en ejers periode rettes fra godsets side, ses i ejerlis
   expect(skrivekald(mock)).toEqual(['red_ret_ejerforhold', 'red_fortryd_change_set']);
   expect(mock.ukendte).toEqual([]);
 });
+
+test('fjern_forhold: et forhold uden børn fjernes fra personens side og kan fortrydes', async ({ page }) => {
+  const mock = await mockRedaktion(page);
+  mock.tabeller.family = [{ id: 900071, type: 'vielse' }];
+  mock.tabeller.family_member = [900001, -2].map((person_id) => ({ family_id: 900071, person_id, rolle: 'partner', ordinal: 1, konfidens: 'sikker' }));
+  tilladMedFortryd(mock, 'red_slet_familie', 'red_slet_familie', [{ type: 'person', id: 900001, navn: 'Eksempel Nielsen' }, { type: 'person', id: -2, navn: 'Eksempel Hansen' }], () => {
+    mock.tabeller.family = []; mock.tabeller.family_member = [];
+  });
+  await logIndSomRedaktoer(page, '/redaktion/person/900001');
+
+  const fjern = page.getByRole('button', { name: 'Fjern forholdet' });
+  await fjern.click();
+  await page.getByRole('dialog', { name: 'Fjern forholdet?' }).getByRole('button', { name: 'Fjern forholdet' }).click();
+  await expect(fjern).toHaveCount(0);
+  expect(mock.skrivninger[0].body).toEqual({ p_family_id: 900071 });
+
+  await fortryd(page);
+  await expect(fjern).toBeVisible();
+  expect(skrivekald(mock)).toEqual(['red_slet_familie', 'red_fortryd_change_set']);
+  expect(mock.ukendte).toEqual([]);
+});
+
+test('opret_vaaben: et våben oprettes fra søgefeltet, og dets side åbnes', async ({ page }) => {
+  const mock = await mockRedaktion(page);
+  mock.tabeller.coat_of_arms = [];
+  tilladMedFortryd(mock, 'red_opret_vaaben', 'red_opret_vaaben', [], () => {
+    mock.tabeller.coat_of_arms = [{ id: 900081, blasonering: 'En opdigtet stjerne' }];
+  });
+  const opret = mock.tillad.red_opret_vaaben;
+  mock.tillad.red_opret_vaaben = (...a) => ({ ...opret(...a), body: 900081 });
+  await logIndSomRedaktoer(page, '/redaktion/arms');
+
+  await page.getByPlaceholder('Søg…').fill('En opdigtet stjerne');
+  await page.getByRole('button', { name: '+ Opret våben »En opdigtet stjerne«' }).click();
+  await expect(page).toHaveURL(/\/redaktion\/arms\/900081$/);
+  await expect(page.getByText('Våben for', { exact: true })).toBeVisible();
+  expect(mock.skrivninger[0].body).toEqual({ p_blasonering: 'En opdigtet stjerne' });
+  expect(mock.ukendte).toEqual([]);
+});
