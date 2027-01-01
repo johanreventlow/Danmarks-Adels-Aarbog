@@ -4,11 +4,13 @@
 # Blokken lægges to gange på prods SQL (PROD_SQL); kataloget og regelrækkerne skal derefter svare til en frisk base af HEAD, hele db-verify,
 # tests/sql/test-tillaeg-l2.sql, tests/sql/test-tillaeg-binding.sql og importens regler for ældre årbøger skal være grønne, og blokken må kun
 # låse reglernes tabel og viewet, første gang.
-# Kommer en anden databaseændring i prod før denne, skal PROD_SQL skiftes; trin 0 stopper, hvis HEAD har en blok, basen ikke har.
-# Tilbagerulning og kørescript hører til planens opgave 6 og prøves ikke her.
+# Kommer en anden databaseændring i prod før denne, skal PROD_SQL skiftes, og python3 tools/tillaeg-l2-ddl/byg.py køres; trin 0 stopper, hvis HEAD har en blok,
+# basen ikke har, eller hvis kørescriptets filer ikke passer til PROD_SQL og blokken.
+# Trin 4 ruller blokken tilbage og lægger den på igen. Selve kørescriptet prøves af tools/tillaeg-l2-ddl/proev-lokalt.sh, som ikke kører i CI.
 # Baserne bevares til inspektion; scriptet sletter ingen baser: <præfiks>_f frisk HEAD · <præfiks>_m frisk HEAD i rækkefølgen schema → migrations → rls
 #   · <præfiks>_p prods base med blokken · <præfiks>_k hele filkæden oven på blokken · <præfiks>_v hele db-verify · <præfiks>_t test-tillaeg-binding
-#   og test-tillaeg-l2 · <præfiks>_r test-tillaeg-l2 før blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql.
+#   og test-tillaeg-l2 · <præfiks>_r test-tillaeg-l2 før blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql
+#   · <præfiks>_n tilbagerulningen · <præfiks>_n_l2 og <præfiks>_n_nye_l2 den med en fortrudt og en udgivet import.
 set -euo pipefail
 PROD_SQL=7b1d29e811fd9aeb1db147c2cb2050aadb449955     # SQL'en i prod efter tillaeg-nye-personer (1/1-2027, §139, PR #1007)
 
@@ -21,7 +23,7 @@ D=tests/sql/import-kontrol
 . "$D/lokal-forbindelse.sh"
 lokal_miljoe
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-dbf="${name}_f"; dbm="${name}_m"; dbp="${name}_p"; dbk="${name}_k"; dbv="${name}_v"; dbt="${name}_t"; dbr="${name}_r"
+dbf="${name}_f"; dbm="${name}_m"; dbp="${name}_p"; dbk="${name}_k"; dbv="${name}_v"; dbt="${name}_t"; dbr="${name}_r"; dbn="${name}_n"
 blok=tillaeg-l2
 for fil in schema.sql db-migrations.sql db-rls.sql; do
   git show "$PROD_SQL:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $PROD_SQL"
@@ -59,7 +61,10 @@ PY
 awk '/^-- Herfra låses der\.$/ {exit} {print}' "$tmp/deploy.sql" > "$tmp/uden-laas.sql"
 awk 'p {print} /^-- Herfra låses der\.$/ {p=1}' "$tmp/deploy.sql" > "$tmp/med-laas.sql"
 if grep -Eq '^CREATE .*FUNCTION' "$tmp/med-laas.sql"; then fail "der defineres en funktion efter mærket, altså under låsen"; fi
-echo "OK 0 blokken er ens med schema.sql, og basen har alle andre blokke"
+ddl=tools/tillaeg-l2-ddl
+python3 $ddl/byg.py --tjek > /dev/null || fail "$ddl passer ikke til PROD_SQL og blokken; kør python3 $ddl/byg.py"
+out=$(zsh $ddl/koer-blok.zsh 2>&1) && grep -q '^OK toerloeb: ' <<<"$out" || { echo "$out" >&2; fail "kørescriptets tørløb er rødt"; }
+echo "OK 0 blokken er ens med schema.sql, basen har alle andre blokke, og kørescriptets filer passer til begge"
 
 lokal_server postgres
 q() { psql -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}"; }
@@ -115,6 +120,7 @@ echo "OK 1 frisk base af HEAD i begge rækkefølger"
 
 # 2) Prods base er rød: enheden og testen.
 roed "$dbp"; katalog "$dbp" "$tmp/base.kat"
+createdb -T "$dbp" "$dbn"
 kopi_v2 "$dbr" "$dbp"
 if out=$(q "$dbr" -f tests/sql/test-tillaeg-l2.sql 2>&1); then fail "testen er grøn på prods base uden blokken"; fi
 grep -q 'TILLAEG_L2_FAILED: de fire regelrækker' <<<"$out" || { tail -8 <<<"$out" >&2; fail "testen er rød af en anden grund"; }
@@ -148,5 +154,35 @@ done
 [ "$antal" -ge 15 ] || fail "test-ny-udgave-klassisk.sql har kun $antal grupper"
 echo "OK 3 blokken to gange med kun de ventede låse, katalog og regler som en frisk base, test-tillaeg-l2, test-tillaeg-binding, hele db-verify og $antal klassiske testgrupper"
 
-echo "Baserne bevares: $dbf, $dbm, $dbp, $dbk, $dbv, $dbt, $dbr og ${name}_g_*"
+# 4) Kørescriptets før-kontrol er grøn på prods base og siger til, når blokken er der. Tilbagerulningen giver prods katalog og regler igen, to gange, og nægter,
+#    når en binding bruger reglerne. Blokken kan lægges på igen.
+foer() {  # <base> <ventet tekst> <ventet: 0 eller 1>
+  local rc=0 out; out=$(q "$1" -1 -c 'SET TRANSACTION READ ONLY' -f $ddl/foer.sql 2>&1) || rc=1
+  [ "$rc" = "$3" ] && grep -qF "$2" <<<"$out" || { echo "$out" >&2; fail "før-kontrollen på $1 gav ikke »$2«"; }
+}
+fortryd() { q "$1" -1 -f $ddl/fortryd.sql > "$tmp/fortryd.log" 2>&1; }
+foer "$dbn" 'OK foer: ' 0
+deploy "$dbn"; foer "$dbn" 'L2_FOER_BLOK_FINDES' 1
+fortryd "$dbn" || { tail -5 "$tmp/fortryd.log" >&2; fail "tilbagerulningen fejlede"; }
+paritet "$tmp/base.kat" "$dbn" "tilbagerulningen giver ikke prods katalog og regler"; roed "$dbn"; foer "$dbn" 'OK foer: ' 0
+fortryd "$dbn" || { tail -5 "$tmp/fortryd.log" >&2; fail "tilbagerulningen kan ikke køres igen"; }
+paritet "$tmp/base.kat" "$dbn" "tilbagerulningen to gange ændrer noget"
+deploy "$dbn"; groen "$dbn"; paritet "$tmp/blok.kat" "$dbn" "blokken oven på tilbagerulningen giver et andet katalog"
+# En opdigtet binding uden sin fortolkning, lagt ind uden triggere og fremmednøgler: alene regelnøglen skal stoppe tilbagerulningen.
+q "$dbn" -c BEGIN -c 'SET LOCAL session_replication_role = replica' -c "INSERT INTO private.interpretation_promotion(id, interpretation_id, rule_key, rule_version, target_type,
+  target_id, evidence, promoted_by, promoted_by_name) VALUES (gen_random_uuid(), gen_random_uuid(), 'person-floruit-v1', 1, 'assertion', -1, '{\"prøve\": 1}', gen_random_uuid(), 'prøve')" -c COMMIT
+! fortryd "$dbn" && grep -qF 'L2_FORTRYD_BRUGT: bindinger 1' "$tmp/fortryd.log" || { tail -5 "$tmp/fortryd.log" >&2; fail "tilbagerulningen nægter ikke, når en regel er i brug"; }
+paritet "$tmp/blok.kat" "$dbn" "den afviste tilbagerulning ændrede noget"
+# De rigtige importprogrammers data: gruppen l2 ender med en fortrudt import, nye_l2 med en udgivet.
+for g in l2 nye_l2; do
+  createdb -T "$dbp" "${dbn}_$g"
+  q "${dbn}_$g" -v gruppe="$g" -f tests/sql/test-tillaeg-kerne.sql > "$tmp/gruppe.log" 2>&1 && grep -qx "OK tillaeg-kerne: $g (1)" "$tmp/gruppe.log" \
+    || { tail -12 "$tmp/gruppe.log" >&2; fail "gruppen $g er rød på den opgraderede base"; }
+done
+fortryd "${dbn}_l2" || { tail -5 "$tmp/fortryd.log" >&2; fail "tilbagerulningen virker ikke efter en fortrudt import"; }
+! fortryd "${dbn}_nye_l2" && grep -q 'L2_FORTRYD_BRUGT: bindinger [1-9][0-9]*, importer 1, paastande [1-9]' "$tmp/fortryd.log" \
+  || { tail -5 "$tmp/fortryd.log" >&2; fail "tilbagerulningen nægter ikke med en udgivet import"; }
+echo "OK 4 tilbagerulningen to gange med katalog og regler som i prod, og blokken igen; den nægter, når en regel er i brug og med en udgivet import, og virker efter en fortrudt"
+
+echo "Baserne bevares: $dbf, $dbm, $dbp, $dbk, $dbv, $dbt, $dbr, $dbn* og ${name}_g_*"
 echo "OK test-tillaeg-l2-upgrade"
