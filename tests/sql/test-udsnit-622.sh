@@ -47,7 +47,7 @@ SELECT pk.kraev('ingen parameter','SELECT public.public_slaegt_udsnit()','UDSNIT
 SELECT pk.kraev('begge parametre','SELECT public.public_slaegt_udsnit(920101,920001)','UDSNIT_INPUT');
 SELECT pk.kraev('grundlaget, ingen parameter','SELECT public.public_slaegt_udsnit_grundlag(NULL,NULL)','UDSNIT_INPUT');
 SELECT pk.kraev('navneliste '||x,'SELECT public.public_navneliste('||x||')','NAVNELISTE_INPUT') FROM unnest(ARRAY['NULL','-1','1000']) x;
-SELECT pk.kraev('aner '||x,'SELECT public.public_ane_kreds('||x||')','ANE_KREDS_INPUT') FROM unnest(ARRAY['NULL','''{}''','''{920001,920002,920003}''','''{920001,NULL}''','''{NULL}''']) x;
+SELECT pk.kraev('aner '||x,'SELECT public.public_ane_kreds('||x||')','ANE_KREDS_INPUT') FROM unnest(ARRAY['NULL','''{}''','''{920001,920002,920003}''','''{920001,NULL}''','''{NULL}''','''{{920001,920002}}''']) x;
 DO $$ BEGIN IF public.public_ane_kreds('{920001,920001}') IS DISTINCT FROM public.public_ane_kreds('{920001}') THEN RAISE EXCEPTION 'TEST_FAILED: samme person to gange'; END IF;
   IF public.public_ane_kreds('{920001,920034}') IS NOT NULL OR public.public_ane_kreds('{920034,920001}') IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED: den ene er skjult'; END IF; END $$;
 RESET ROLE;

@@ -112,7 +112,8 @@ describe('slægtsudsnittet', () => {
 describe('hvilke slægter en person og en besiddelse vises under', () => {
   // Databasen følger registrets rækker. Klienten fjerner en forælder, der er født efter barnet (131), afviser at samle to poster, hvis levetider
   // ikke passer (133 og hans kone 134), regner kun barnets første fødselsfamilie (135) og viser kun to partnere i en familie som gift (140).
-  // Derfor kan databasen have en slægt for meget, men aldrig en for lidt.
+  // Derfor kan databasen have en slægt for meget. Afvises en samling, og har den ene posts ægtefælle selv en slægt, kan den også vælge den forkerte; det
+  // tilfælde er ikke i testdata. Personsiden lader visesUnder afgøre det på udsnittet.
   const FOR_MEGET: Record<string, string[]> = {
     920131: ['920101'], 920133: ['920101'], 920134: ['920101'], 920135: ['920102'], 920140: ['920101'],
   };

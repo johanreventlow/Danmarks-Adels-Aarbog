@@ -101073,7 +101073,7 @@ DECLARE
   v_ider bigint[]:='{}'; v_nye bigint[]; v_lag bigint[]; v_fra bigint[]; v_trin integer:=0; v_led integer; v_familier bigint[]; v_linjer bigint[];
   v_art text; v_fakta jsonb; v_konklusioner jsonb; v_fakta_ids bigint[]; v_paastand_ids bigint[]; v_evidens jsonb:='{}';
 BEGIN
-  IF p_person_ids IS NULL OR cardinality(p_person_ids) NOT BETWEEN 1 AND 2 OR array_position(p_person_ids,NULL) IS NOT NULL THEN
+  IF p_person_ids IS NULL OR array_ndims(p_person_ids) IS DISTINCT FROM 1 OR cardinality(p_person_ids)>2 OR array_position(p_person_ids,NULL) IS NOT NULL THEN
     RAISE EXCEPTION 'ANE_KREDS_INPUT' USING ERRCODE='22023'; END IF;
   v_nye:=ARRAY(SELECT p.id FROM public.person p WHERE p.id=ANY(p_person_ids));
   IF cardinality(v_nye)<(SELECT count(DISTINCT x) FROM unnest(p_person_ids) x) THEN RETURN NULL; END IF;

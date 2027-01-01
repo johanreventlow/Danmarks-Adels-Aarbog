@@ -248,7 +248,8 @@ derfor i `tests/ikke-i-ci.txt`. Opgave 8 flytter den til CI. `pk.fuld()` ligger 
 - **Testdata** har fået fire tilfælde, hvor klienten regner anderledes end registrets rækker: en umulig forælder, en afvist sammenlægning, to fødselsfamilier og tre partnere.
 - **Alle par begge veje**, 100 runder med forkerte koblinger (0 forskelle; uden anerne går det galt) og alle personer i hvert udsnit. Facitfilen ødelagt på 14 måder, én ad gangen: alle opdaget.
 - **På kopien** (kun antal): de seks slægtsudsnit, 4.081 personer, 450 godser og 1.500 tilfældige par gav 0 afvigelser. Der er ingen umulige forældre og ingen afviste sammenlægninger i dag.
-- **Afvigelse 1, slægterne:** databasens `slaegter` kan have en slægt for meget, aldrig en for lidt (fem testpersoner). Klientens egen `visesUnder` på personens udsnit giver altid det rigtige.
+- **Afvigelse 1, slægterne:** databasens `slaegter` kan have en slægt for meget (fem testpersoner) og i ét tilfælde en forkert: afviser klienten, at to poster er samme person, kan den ene
+  være gift ind i en anden slægt, end databasen regner sig frem til. Et gods kan så stå under den forkerte slægt. På kopien er ingen koblinger afvist i dag; tæl dem efter hver import. Klientens egen `visesUnder` på personens udsnit giver altid det rigtige.
   **Til trin 2:** brug `slaegter` til at vælge udsnit, men lad `visesUnder` på det hentede udsnit afgøre, hvad der vises. Besiddelserne har kun databasens svar.
 - **Afvigelse 2, linjens stifter, er rettet i opgave 8.** Slægtsudsnittet og anekredsen sendte kun stifterne for de linjer, de selv brugte. Klienten samler flere bøgers koder til én linje, så stifteren kunne
   blive en anden. Nu sender de stifteren for hver linje, som `public_person_kreds` hele tiden har gjort. På kopien var der 0 forkerte før rettelsen. Navnelistens dele har fortsat kun deres egne linjers
