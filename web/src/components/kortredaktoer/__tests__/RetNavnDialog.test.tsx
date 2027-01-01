@@ -19,7 +19,7 @@ const typer = [
 
 vi.mock('../../../data/kortredaktoer', async (orig) => ({
   ...(await orig<typeof import('../../../data/kortredaktoer')>()),
-  hentKortredaktoerListe: async () => ({
+  hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: async () => ({
     steder: [{ ...sted, koord_kilde: null, koord_sikkerhed: null, fakta: 0, godser: 0, godssted_for: [], laast_7b: false }],
     godser: [],
   }),

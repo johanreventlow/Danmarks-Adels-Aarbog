@@ -1,9 +1,9 @@
 // Kortredaktørens rækker (#602): et gods vises ved sognets EFFEKTIVE punkt (eget, ellers lånt fra dets forælder).
 import { describe, expect, it, vi } from 'vitest';
 import type { KortGods, KortListe, KortSted } from '../../../data/kortredaktoer';
-import { byggRaekker } from '../kortRaekke';
+import { byggRaekker, filtrerOgSorter } from '../kortRaekke';
 
-vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn() } }));
+vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 
 const sted = (id: string, navn: string, over: Partial<KortSted> = {}): KortSted => ({
   id, navn, type: 'by', parent_id: null, lat: null, lon: null, koord_kilde: null, koord_sikkerhed: null,
@@ -44,4 +44,12 @@ describe('byggRaekker: godser', () => {
     expect(gs.map((r) => r.status)).toEqual(['mangler', 'mangler']);
     expect(gs.every((r) => r.center === null)).toBe(true);
   });
+});
+
+it('navneform_i_kortredaktoeren: søgningen bruger navneformerne og de fælles regler', () => {
+  const raekker = byggRaekker({ steder: [sted('1', 'Prøveby'), sted('2', 'Testby')], godser: [gods('9', 'Testgård')] });
+  const fundet = (q: string) => filtrerOgSorter(raekker, 'alle', q, new Map([['1', ['Gammelprøve']]])).map((r) => r.noegle);
+  expect(fundet('gammelprøve')).toEqual(['sted:1']);
+  expect(fundet('test')).toEqual(['gods:9', 'sted:2']);
+  expect(fundet('')).toHaveLength(3);
 });

@@ -10,7 +10,7 @@ test('gammel_adresse_giver_samme_post', () => {
     expect(laes(`/redaktion/${key}`)).toEqual({ ...TOM, entity: key, recordId: null });
     expect(laes(`/redaktion/${key}/-7`)).toEqual({ ...TOM, entity: key, recordId: '-7' });
   }
-  expect(laes('/redaktion')).toEqual({ ...TOM, entity: 'person', recordId: null });
+  expect(laes('/redaktion')).toEqual({ ...TOM, entity: 'overblik', recordId: null });
   expect(laes('/redaktion/person/12/samlet')).toEqual({ ...TOM, entity: 'person', recordId: '12', visning: 'samlet' });
 });
 

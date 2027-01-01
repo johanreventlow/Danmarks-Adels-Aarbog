@@ -55,11 +55,11 @@ export function MediaUploadSheet({ target, onClose, onGem, onApplied }: {
   }
 
   const refresh = async () => { await onApplied?.(); };
-  const link = async (mediaId: string, maal: MediaDedupTarget) => {
+  const link = async (mediaId: string, maal: MediaDedupTarget, noegle?: string) => {
     await submitChange({
       art: 'tilknytMedia', subjektType: 'media', subjektId: mediaId, mediaId,
       payload: { maalType: maal.maalType, maalId: maal.maalId },
-    }, { dryRun: false });
+    }, { dryRun: false, noegle });
   };
 
   async function tilknytEksisterende() {

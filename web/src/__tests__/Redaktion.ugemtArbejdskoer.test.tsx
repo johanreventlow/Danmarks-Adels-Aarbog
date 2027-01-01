@@ -26,7 +26,7 @@ vi.mock('../data/kortredaktoer', async (importOriginal) => {
     wikidata_qid: null, fakta: 1, godser: 0, godssted_for: [], laast_7b: false }];
   return {
     ...(await importOriginal<typeof import('../data/kortredaktoer')>()),
-    hentKortredaktoerListe: vi.fn(async () => ({ steder, godser: [] })), hentStedRegister: vi.fn(async () => steder),
+    hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: vi.fn(async () => ({ steder, godser: [] })), hentStedRegister: vi.fn(async () => steder),
     hentStedTyper: vi.fn(async () => []), hentNavneformer: vi.fn(async () => []),
     hentStedBrug: vi.fn(async () => ({ sted: { id: '-1', navn: null, type: null, parent_id: null, parent_navn: null }, fakta: [], godser: [], boern: [],
       antal: { fakta: 0, godser: 0, boern: 0 }, afkortet: false })),
@@ -42,6 +42,7 @@ vi.mock('../data/sourcePersona', async (importOriginal) => {
   };
 });
 
+import { vaelgUnderMere } from '../test/menu';
 import Redaktion from '../Redaktion';
 
 function App() { return usePath().startsWith('/redaktion') ? <Redaktion /> : <div>Websiden</div>; }
@@ -65,7 +66,7 @@ test.each([
   render(<App />);
   await skriv();
   expect(ugemteFormularer().map((f) => f.noegle)).toEqual([noegle]);
-  const skift = [() => fireEvent.click(screen.getByText('Organisationer')), () => act(() => navigate('/redaktion/org'))];
+  const skift = [() => vaelgUnderMere('Organisationer'), () => act(() => navigate('/redaktion/org'))];
   for (const s of skift) {
     s();
     await findUgemt();

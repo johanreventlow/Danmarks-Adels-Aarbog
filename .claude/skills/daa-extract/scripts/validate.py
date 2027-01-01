@@ -206,26 +206,30 @@ def derive_aegteskaber(raw_text):
     return [seen[k] for k in sorted(seen)]
 
 
-# Månedsnavne matches på 3-tegns-prefix (lowercased). Dækker dansk
-# (jan./januar/marts), ældre dansk/latiniseret (Octbr., Sept.) og tysk
-# (Mai, März/Maerz, Jänner, Dezember).
-_MDR = {'jan': 1, 'jän': 1, 'jaen': 1,
-        'feb': 2,
-        'mar': 3, 'mär': 3, 'maer': 3,
-        'apr': 4,
-        'maj': 5, 'mai': 5,
-        'jun': 6, 'jul': 7, 'aug': 8,
-        'sep': 9,
-        'okt': 10, 'oct': 10,
-        'nov': 11,
-        'dec': 12, 'dez': 12}
+# Månedsnavne skal matche HELE ordet, så 'juledag', 'marskal' og 'Mariager' ikke læses som måneder.
+# Dækker dansk, latin (Aprilis, Junii, Octobris), tysk (Mai, März, Dezember), bøgernes forkortelser (Octbr., Sept.)
+# og de OCR-fejl, der er set i dem ('apru'). Samme former som MAANEDER i ocrKvalitet.ts.
+_MDR = {
+    1: r'jan(?:uar(?:ii?|y)?)?|jän(?:ner)?|jaen(?:ner)?',
+    2: r'feb(?:r(?:uar(?:ii?|y)?)?)?',
+    3: r'mar(?:s|ts|tz|tii?|tij|z|ch)?|mär(?:z)?|maer(?:z)?',
+    4: r'apr(?:il?|ilis|u)?',
+    5: r'maj|maii?',
+    6: r'jun(?:ii?|ij|y|e)?',
+    7: r'jul(?:ii?|ij|y)?',
+    8: r'aug(?:usti?)?',
+    9: r'sep(?:br|t(?:br?|emb(?:er|ris)?)?)?',
+    10: r'o[kc]t(?:br?|o|ob(?:er|ris)?)?',
+    11: r'nov(?:br?|emb(?:er|ris)?)?',
+    12: r'de[cz](?:br?|emb(?:er|erl|ris)?)?',
+}
 
 
 def _month_from_name(name):
-    """Slå måned op via prefix (4-tegns 'jaen'/'maer'-transskription først)."""
-    for k in (name[:4], name[:3]):
-        if k in _MDR:
-            return _MDR[k]
+    """Månedens nummer, eller None, når ordet ikke er en kendt månedsform."""
+    for mo, form in _MDR.items():
+        if re.fullmatch(form, name):
+            return mo
     return None
 
 # Romertals-årstal ("anno dni MCCCCXCIIII" = 1494). Form-regex tillader BÅDE

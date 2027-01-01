@@ -169,7 +169,7 @@ describe('W3 — slægt/linje-editoren', () => {
     expect(await screen.findByText(/Narrativet kunne ikke hentes/)).toBeTruthy();
     expect(screen.queryByText('Gem narrativ')).toBeNull();
     expect(screen.queryByText('+ Ny udgave')).toBeNull();
-    expect(screen.queryByPlaceholderText(/./)).toBeNull;
+    expect(screen.queryAllByPlaceholderText(/./).filter((e) => !e.getAttribute('placeholder')!.startsWith('Søg'))).toEqual([]);
   });
 });
 

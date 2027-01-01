@@ -154,6 +154,8 @@ const VEJE: { navn: string; gaa: () => void; efter: () => Promise<unknown> | unk
     efter: () => { expect(sti()).toBe('/redaktion/person/-2'); expect(screen.getByText('id -2')).toBeTruthy(); } },
   { navn: 'andet menupunkt', gaa: () => fireEvent.click(screen.getByText('Godser')),
     efter: () => { expect(sti()).toBe('/redaktion/estate'); expect(screen.queryByText('id -1')).toBeNull(); } },
+  { navn: 'søgefeltet i toppen', gaa: () => { fireEvent.change(screen.getByLabelText('Søg på tværs'), { target: { value: 'prøve' } }); fireEvent.submit(screen.getByRole('search')); },
+    efter: () => { expect(sti()).toBe('/redaktion/soeg'); expect(screen.getByLabelText<HTMLInputElement>('Søg i redaktionen').value).toBe('prøve'); } },
   { navn: '»Vis på websiden«', gaa: () => fireEvent.click(screen.getByText('Vis på websiden ↗')),
     efter: () => { expect(sti()).toBe('/person/-1'); expect(screen.getByText('Websiden')).toBeTruthy(); } },
   { navn: 'log ud', gaa: () => fireEvent.click(screen.getByText('Log ud')),
@@ -666,7 +668,7 @@ describe('navigation uden ugemt tekst er som før', () => {
     navigate('/redaktion/person/-1', { replace: true });
     render(<App />);
     await screen.findByText('id -1');
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Indhold' })).getByText('Personer'));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Redaktionen' })).getByText('Personer'));
     expect(screen.queryByText('id -1')).toBeNull();
     expect(sti()).toBe('/redaktion/person');
     expect(screen.getByRole('heading', { name: /^Personer · / })).toBeTruthy();
