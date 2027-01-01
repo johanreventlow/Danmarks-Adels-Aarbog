@@ -3245,6 +3245,7 @@ DECLARE
     to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),  -- steder-navneform, defineres sidst
     to_regprocedure('public.red_flyt_fakta_sted(bigint[],bigint,text,text)'),  -- steder-navneform, defineres sidst
     to_regprocedure('public.red_slet_sted(bigint)'),  -- steder-slet (#746), defineres sidst
+    to_regprocedure('public.red_slet_familie(bigint)'), to_regprocedure('public.red_opret_vaaben(text,text)'),  -- redaktion-knapper, defineres sidst
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_saet_vaaben(text,bigint,bigint)'::regprocedure,
     'public.red_saet_vaabenmaerke(bigint,bigint)'::regprocedure,
@@ -18485,3 +18486,26 @@ BEGIN
 END
 $verify_udsnit_622$;
 -- END-VERIFY udsnit-622
+
+-- BEGIN-VERIFY redaktion-knapper
+-- De to funktioner findes, er lukket for gæster og står i reglen for historikkens handlinger (#552, #555). Kun læsning.
+DO $rk$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT v.f, to_regprocedure(v.f) AS o FROM (VALUES ('public.red_slet_familie(bigint)'), ('public.red_opret_vaaben(text,text)')) v(f) LOOP
+    IF r.o IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: redaktion-knapper — % mangler', r.f; END IF;
+    IF NOT (SELECT p.prosecdef AND p.proconfig = ARRAY['search_path=public'] FROM pg_proc p WHERE p.oid = r.o) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-knapper — % skal være SECURITY DEFINER med search_path=public', r.f;
+    END IF;
+    IF has_function_privilege('anon', r.o, 'EXECUTE') OR has_function_privilege('service_role', r.o, 'EXECUTE') OR NOT has_function_privilege('authenticated', r.o, 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-knapper — % skal kun kunne kaldes af authenticated', r.f;
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM private.historik_handling_regel() h WHERE h.handling = h.operation
+        AND (h.handling, h.tabeller) IN (('red_slet_familie', ARRAY['family','family_member']), ('red_opret_vaaben', ARRAY['coat_of_arms']))) <> 2 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-knapper — reglen for historikkens handlinger mangler en række';
+  END IF;
+  RAISE NOTICE 'OK: redaktion-knapper — de to funktioner er lukket for gæster og står i historikkens regel';
+END
+$rk$;
+-- END-VERIFY redaktion-knapper
