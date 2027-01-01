@@ -10,9 +10,11 @@ import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLi
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
-import { hentSlaegtRaekker } from './slaegtRaekker';
 import { hentGeoDetaljer, hentPersonDetaljer } from './stedDetaljer';
-import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
+import type { MediaItem } from './media';
+
+// Ikke i appens fil (#622): personsidens og besiddelsessidens egne filer bruger den også, så den er forhåndshentet sammen med dem (sidefiler.ts).
+const medie = () => import('./media');
 
 // Rå narrativ-række med source-join (PostgREST embedded resource).
 type RawNarr = { id: number; subjekt_id: number | string; tekst: string | null; source_id: number | null; source: { slags: string | null; aar: number | null; udgave: string | null } | null };
@@ -164,45 +166,19 @@ export const TOMT_VAABENGRUNDLAG: VaabenGrundlag = {
   vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {},
 };
 
-async function laesVaabenRaekker(): Promise<VaabenRaekke[]> {
-  const rows = await getAll<{ id: number; blasonering: string | null; note: string | null }>(() =>
-    supabase.from('coat_of_arms').select('id,blasonering,note').order('id'));
-  return rows.map((r) => ({ id: String(r.id), blasonering: r.blasonering ?? '', note: r.note ?? '' }));
-}
-
-export function fetchVaabenGrundlag(): Promise<VaabenGrundlag> {
-  return safe(async () => {
-    const [vaaben, relationer, linjer, slaegter] = await Promise.all([
-      laesVaabenRaekker(),
-      getAll<{ subjekt_type: string; subjekt_id: number; objekt_id: number }>(() =>
-        supabase.from('relation').select('subjekt_type,subjekt_id,objekt_id')
-          .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id')),
-      getAll<{ id: number; navn: string | null; kode: string | null; slaegt_id: number | null }>(() =>
-        supabase.from('lineage').select('id,navn,kode,slaegt_id').order('kode', { ascending: true }).order('id')),
-      hentSlaegtRaekker(),
-    ]);
-    // Galleriet må kun vises, når mærkekoblingerne kunne læses.
-    const medier = await fetchObjectMedia('coat_of_arms', vaaben.map((v) => Number(v.id)), { kastVedFejl: true });
-    return {
-      vaaben,
-      koblinger: relationer.map((r) => ({ ejerType: r.subjekt_type as VaabenKobling['ejerType'], ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
-      medierPrVaaben: Object.fromEntries(medier),
-      linjer: linjer.map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn', kode: l.kode, slaegtId: l.slaegt_id == null ? null : String(l.slaegt_id) })),
-      slaegtIdBySlug: Object.fromEntries(slaegter.flatMap((s) => (s.slug ? [[s.slug, String(s.id)]] : []))),
-    };
-  }, TOMT_VAABENGRUNDLAG, 'fetchVaabenGrundlag');
-}
+// Koden ligger for sig (vaaben.ts) og hentes, når en side viser våben, så den ikke fylder i appens fil.
+export const fetchVaabenGrundlag = (): Promise<VaabenGrundlag> =>
+  safe(async () => (await import('./vaaben')).laesVaabenGrundlag(), TOMT_VAABENGRUNDLAG, 'fetchVaabenGrundlag');
 
 // Bogens våbenbilleder til våbensidens galleri (runde 3). Ren pynt: en fejl giver et tomt galleri, ikke en fejlside.
-export function fetchVaabenGalleri(): Promise<MediaItem[]> {
-  return safe(() => fetchMediaAfSlags('våben', { udeladVaabenAfbildninger: true }), [], 'fetchVaabenGalleri');
-}
+export const fetchVaabenGalleri = (): Promise<MediaItem[]> =>
+  safe(async () => (await import('./vaaben')).laesVaabenGalleri(), [], 'fetchVaabenGalleri');
 
 // Gods-detalje: historik-narrativ (offentlig) + beliggenhed (place via sted_id). Tolerant.
 export function fetchEstateInfo(estateId: string): Promise<EstateInfo> {
   return safe(async () => {
     // Medie-fetchen afhænger kun af estateId → kør den samtidig med narrativ/sted-kæden (ikke bagefter).
-    const mediaP = fetchObjectMedia('estate', [Number(estateId)]);
+    const mediaP = medie().then((m) => m.fetchObjectMedia('estate', [Number(estateId)]));
     const [narr, est] = await Promise.all([
       supabase.from('narrative').select('tekst').eq('subjekt_type', 'estate').eq('subjekt_id', Number(estateId))
         .eq('privat', false).order('id', { ascending: true }).limit(1),
@@ -520,9 +496,9 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
     let antalBilleder = 0;
     let koblingerKendt: () => void = () => {};
     const billederAfklaret = new Promise<void>((r) => { koblingerKendt = r; });
-    const mediaSenere: Promise<BilledSvar> = fetchPersonMedia(numIds, {
+    const mediaSenere: Promise<BilledSvar> = medie().then((m) => m.fetchPersonMedia(numIds, {
       kastVedFejl: true, vedKoblinger: (antal) => { antalBilleder = antal; koblingerKendt(); },
-    }).then(
+    })).then(
       // Koblinger uden ét viseligt billede er en fejl (opslag eller signering), ikke »ingen billeder«.
       (media) => ({ media, mediaFejl: antalBilleder > 0 && !media.some((m) => m.url) }),
       (e) => { console.warn('[public] personens billeder kunne ikke hentes:', e); return { media: [], mediaFejl: true }; },

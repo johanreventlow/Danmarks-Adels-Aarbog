@@ -7,7 +7,8 @@
 // En fejl blev før slugt til »ingen collapse«, så dubletpersoner dukkede op uden fejlbesked. Nu er enhver fejl —
 // også i én bid — en fejl for det hele: en halv sammenfoldning er værre end ingen.
 import { getAll } from '@daa/core';
-import { chunks, mapLimited, type Sb } from './forside/kilder';
+import type { Sb } from './forside/kilder';
+import { chunks, mapLimited } from './forside/samtidigt';
 import { medGenforsoeg } from './genforsoeg';
 import { orThrow } from './orThrow';
 

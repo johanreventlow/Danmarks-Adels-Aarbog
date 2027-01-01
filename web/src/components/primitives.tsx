@@ -6,7 +6,8 @@ import { T } from '../theme';
 import { KlikbarFlade } from '../Link';
 import { initials } from '../data/format';
 import { SLAEGTER } from '../data/nav';
-import { mediaCaption, type MediaItem } from '../data/media';
+import { mediaCaption } from '@daa/core';
+import type { MediaItem } from '../data/media';
 import { SignedImg } from './SignedImg';
 
 export const Kicker = ({ children }: { children: React.ReactNode }) => (
