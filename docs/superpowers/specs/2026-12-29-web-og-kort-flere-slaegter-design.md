@@ -28,7 +28,11 @@ Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal pe
 - Personsiden forbliver én side: rækken springer til afsnittene, og kun Stamtræ og Kort åbner for sig. Det tomme vises ikke.
 - Appens Hjem beholder strømmen.
 
-**Trukket tilbage 29/12:** det første valg af menupunkter på web. Menuens ord er stadig åbne; forslaget står i A2.
+**Trukket tilbage 29/12:** det første valg af menupunkter på web. Den endelige menu står nedenfor.
+
+**Menuen (1/1, `docs/decisions.md` 2027-01-01):** Slægter · Stamtræ · Kort · Søg, i samme rækkefølge på web og i appen. En slægts række er
+Oversigt · Personer · Stamtræ · Kort · Besiddelser · Våben (· Præsensliste). »Er vi i familie?« står øverst på forsiden og Hjem, inde i Stamtræ
+og på hver personside, ikke i menuen. Web og app har de samme læsere; en gæst ser højst en forside og eksempler.
 
 ## Fælles grundlag
 
@@ -67,14 +71,10 @@ blandt resultaterne.
 
 ### A2. Menu, `/slaegter` og forside
 
-- **Forslag til menu:** Slægter · Kort · Stamtræ · Er vi i familie? · [Søg] · Min side · Log ind. »Slægtskab« skifter navn og beholder
-  `/slaegtskab`. »Personer« udgår, fordi punktet i dag åbner den samme side som søgningen.
-- Appens faner: Hjem · Slægter · Stamtræ · Kort · Søg. »Dit stamtræ« forkortes, så ordet er fælles og passer til en forsker. Det ændrer P5 i
-  mobilens navigationsdesign og er ikke afgjort.
+- Menuen som under »Afgjort«. »Slægtskab« skifter navn til »Er vi i familie?« og beholder `/slaegtskab`.
 - `/slaegter` viser hele registret (samme adresse som mobilen).
 - Forsiden viser højst seks slægter: fulgte først, derefter senest besøgte, og et link til alle. I dag viser den alle.
-- Slægtens række: Oversigt · Personer · Stamtræ · Kort · Besiddelser · Våben (og Præsensliste, hvor den findes). Kort ligger i dag under
-  Besiddelser.
+- Slægtens række som under »Afgjort«. Kort ligger i dag under Besiddelser.
 
 ### A3. Stamtræ
 
@@ -140,7 +140,7 @@ Login og medlemskab, færdigbyggede sider, redaktionen og nye tabeller. Kræver 
 ## Åbne spørgsmål til projektejeren
 
 1. Er en person og fulgte slægter nok som udgangspunkt for forskere, eller skal et sted eller en periode også kunne være det?
-2. Er menuens punkter og ord i A2 de rigtige, herunder »Stamtræ« i stedet for »Dit stamtræ« og uden »Personer«?
+2. Hvordan skal stamtræet på web se ud, så det svarer til eller overgår mobilens? (A3 dækker kun start og stop.)
 3. Skal en persons kort begynde med personens egne steder eller med anernes?
 4. Skal ægtefæller uden egen slægt tælle med, når søgningen afgrænses til en slægt?
 5. Må kortets valg stå i adressen, så det kan deles?

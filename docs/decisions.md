@@ -12,6 +12,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   (går i stykker i 42 px) og 50 px (lange navne knækker på telefon).
 - **Mobilappen** viser stadig farve. Dens filter kan ikke bruge samme kurve og skal have sin egen udgave.
 
+## BESLUTTET: samme menupunkter i samme rækkefølge på web og i appen (projektejeren, 2027-01-01)
+
+- **Hovedmenu:** Slægter · Stamtræ · Kort · Søg. Appen har Hjem forrest som fane; på web er det navnet til venstre. Web har Søg som felt og Min side og login til højre.
+  Appens fane »Dit stamtræ« skifter navn til »Stamtræ« (ændrer P5 i mobilens navigationsdesign, 2026-12-04). »Personer« og »Slægtskab« udgår af webbens menu;
+  »Personer« åbner i dag samme side som søgningen.
+- **En slægts række:** Oversigt · Personer · Stamtræ · Kort · Besiddelser · Våben, og Præsensliste til sidst, hvor den findes.
+- **»Er vi i familie?«** har ikke sit eget menupunkt, men tre faste pladser begge steder: øverst på forsiden og Hjem, inde i Stamtræ og på hver personside.
+- *Hvorfor:* web og app har de samme læsere. Gratis adgang på web skal ikke være større end i appen; det bliver højst eksempler (se 2026-12-23 om forside og smagsprøve).
+  *Fravalgt:* eget punkt til »Er vi i familie?« på web. Hvilke profiler eller dele af slægter der bliver eksempler, er ikke afgjort. Intet er bygget.
+
 ## BESLUTTET: navigationen bygger på emnet først og visningen bagefter (model 1), med Kort, Søg og slægtskab som egne indgange (projektejeren, 2027-01-01)
 
 - **Reglen:** menuen fører til en ting, og på tingen vælger man, hvordan den vises. En slægt og en person har hver deres side, uanset hvor læseren kom fra; steder og
@@ -25,7 +35,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Personsiden forbliver én side.** Rækken springer til afsnittene; kun Stamtræ og Kort åbner for sig, og det tomme vises ikke. **Appens Hjem beholder strømmen.**
 - *Hvorfor:* læseren kan gå fra slægt til gods til person uden at vælge forfra, og et værktøj skal ikke gætte, hvad det skal vise. *Fravalgt:* model 2, hvor menuen
   fører til værktøjer med en »Viser«-boks. Vurderet af Claude og Codex ud fra samme oplæg; ingen læsere er spurgt endnu.
-- **Ikke besluttet:** menuens ord og punkter. Resten af [designudkastet](superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md) er forslag. Intet er bygget.
+- **Menuens ord** er afgjort samme dag (ovenfor). Resten af [designudkastet](superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md) er forslag. Intet er bygget.
 
 ## BESLUTTET: gæster må kalde fem nye opslag, der hver henter et udsnit af registret (#622 punkt 1b, 2026-12-31)
 
