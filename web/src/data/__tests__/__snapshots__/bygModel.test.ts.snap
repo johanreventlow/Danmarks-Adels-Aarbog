@@ -36,7 +36,7 @@ skilsmisser: {"13":{"dateMin":"1835-01-01","dateMax":"1835-12-31"}}
 slaegtsnavn: "Prøvesen"
 slaegtsnavne: {"1":"Prøvesen"}
 sourcesBy: {"1":[{"work":"Kilde","udgave":"[undefined]","personId":"1","sourceId":"2","aar":null,"slaegtled":1,"ref":"I. Første linje, nr. 1","kort":"I, nr. 1","lineageId":"2","udenLinje":"nr. 1","linjeNavn":"Første linje"},{"work":"Kilde","udgave":"[undefined]","personId":"2","sourceId":"1","aar":null,"slaegtled":1,"ref":"II. Anden linje, s. 12, nr. 4","kort":"II, s. 12, nr. 4","lineageId":"2","udenLinje":"s. 12, nr. 4","linjeNavn":"Anden linje"}],"5":[{"work":"Kilde","udgave":"[undefined]","personId":"5","sourceId":"2","aar":null,"slaegtled":2,"ref":"I. Første linje, nr. 2","kort":"I, nr. 2","lineageId":"2","udenLinje":"nr. 2","linjeNavn":"Første linje"}],"7":[{"work":"Kilde","udgave":"[undefined]","personId":"7","sourceId":"1","aar":null,"slaegtled":2,"ref":"II. Anden linje, nr. 5","kort":"II, nr. 5","lineageId":"2","udenLinje":"nr. 5","linjeNavn":"Anden linje"}]}
-udgaveAarForPersonRaekke: {"1":null,"2":null,"5":null,"7":null}
+udgaveAarForPersonRaekke: {"1":null,"2":null,"3":null,"4":null,"5":null,"7":null}
 udgaveForPersonRaekke: {}
 udgaver: []
 ufuldstaendig: true"

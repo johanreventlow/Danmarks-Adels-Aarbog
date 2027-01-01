@@ -41,15 +41,14 @@ export function byggUdgaveModel(sources: RawSource[], extIds: RawExtId[]): {
  *  ville følge med ind i den fil, siden henter ved start (web/scripts/byg.test.mjs). */
 export function byggUdgaveAar(sources: RawSource[], extIds: RawExtId[], unions: Union[]): Record<string, number | null> {
   const aar = new Map(sources.map((s) => [String(s.id), s.slags === 'DAA-udgave' && s.aar]));
-  const egne: Record<string, number> = {};
-  for (const x of extIds) egne[x.person_id] = Math.max(egne[x.person_id] ?? 0, aar.get(String(x.source_id)) || 0);
-  const arvet: Record<string, number | null> = {};
+  const egne: Record<string, number[]> = {};
+  for (const x of extIds) (egne[x.person_id] ??= []).push(aar.get(String(x.source_id)) || 0);
+  const partneres: Record<string, number[]> = {};
   for (const { p1, p2 } of unions) {
-    for (const [id, partner] of [[p1, p2], [p2, p1]]) {
-      const a = partner && egne[partner];
-      if (id && a) arvet[id] = id in arvet && arvet[id] !== a ? null : a;
-    }
+    for (const [id, partner] of [[p1, p2], [p2, p1]]) if (id && partner) (partneres[id] ??= []).push(...(egne[partner] ?? []));
   }
-  for (const id in egne) arvet[id] = egne[id] || null;
-  return arvet;
+  const ud: Record<string, number | null> = {};
+  for (const id in partneres) ud[id] = new Set(partneres[id]).size === 1 ? partneres[id][0] || null : null;
+  for (const id in egne) ud[id] = Math.max(...egne[id]) || null;
+  return ud;
 }
