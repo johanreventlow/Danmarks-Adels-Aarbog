@@ -30,7 +30,7 @@ export function useMig(meId: string | null, model: FamilieModel | null, slaaOp: 
       const p = (data as { visning_navn: string | null; visning_fuldt_navn: string | null }[] | null)?.[0];
       const navn = p?.visning_fuldt_navn ?? p?.visning_navn;
       vis(navn ? { id: meId, navn } : null);
-    }).catch((e) => console.warn('[mig] kunne ikke hentes:', e)); // huskes ikke som »ingen«: næste side prøver igen
+    }).catch((e) => console.warn('[mig] kunne ikke hentes:', e)); // huskes ikke som »ingen«: næste side, der skal hentes, prøver igen
     return () => { aktiv = false; };
   }, [skalHente, meId, noegle]);
   return her ?? (model && slaaOp && hentet?.noegle === noegle ? hentet.mig : null);

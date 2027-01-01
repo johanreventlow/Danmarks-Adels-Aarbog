@@ -35,7 +35,7 @@ export function useUdsnit({ slaegtId, venter, harModel, synlige }: {
 
   // Ny slægt: afgøres under render, så et gemt udsnit vises uden ét »Henter …«, og den forrige slægt aldrig står under den nyes navn.
   if (side.noegle !== noegle) {
-    const gemt = noegle === null || harModel ? undefined : slaaOp(noegle);
+    const gemt = noegle === null || harModel || venter ? undefined : slaaOp(noegle);
     setSide({ noegle, svar: gemt ? { udsnit: gemt } : null });
   }
   const svar = side.noegle === noegle ? side.svar : null;
@@ -111,7 +111,8 @@ export function useUdsnit({ slaegtId, venter, harModel, synlige }: {
       if (gen !== generationRef.current || !('udsnit' in s) || s.udsnit.ufuldstaendig) return;
       gem(noegle, s.udsnit);
       // Stederne følger med, til de nye er hentet, så et åbent kort ikke tømmes.
-      setSide((nu) => (nu.noegle !== noegle ? nu : { noegle, svar: nu.svar && 'udsnit' in nu.svar ? { udsnit: { ...s.udsnit, geo: nu.svar.udsnit.geo } } : s }));
+      // Er siden imens gået over til hele registret, skifter den ikke tilbage.
+      setSide((nu) => (nu.noegle === noegle && nu.svar && 'udsnit' in nu.svar ? { noegle, svar: { udsnit: { ...s.udsnit, geo: nu.svar.udsnit.geo } } } : nu));
     }).catch((e) => console.warn('[udsnit] kunne ikke hentes igen:', e))
       .finally(() => { if (gen === generationRef.current) setHenterIgen(false); });
   }, [slaegtId, noegle, gem]);

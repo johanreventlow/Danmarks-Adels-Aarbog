@@ -172,3 +172,19 @@ test('kodefilen kan ikke hentes: siden skal genindlæses; en fejl fra databasen 
     expect([r.result.current.tilstand, r.result.current.genindlaes]).toEqual(['fejl', true]);
   } finally { vi.doMock('../udsnit', () => ({ hentUdsnit: hent })); vi.resetModules(); }
 });
+test('et gemt udsnit findes ikke frem, mens der ventes på rollen', async () => {
+  const { nu, skift } = brug();
+  await land();
+  skift({ slaegtId: null, venter: true }); skift({ venter: true });
+  expect(nu().tilstand).toBe('venter');
+});
+test('»Prøv igen« svarer, efter at siden er gået over til hele registret: den skifter ikke tilbage', async () => {
+  const sent = udskudt();
+  hent.mockResolvedValueOnce(svar('halv', { ufuldstaendig: true })).mockReturnValueOnce(sent.p);
+  const { nu, skift } = brug();
+  await land();
+  act(() => nu().hentIgen()); await land();
+  skift({ slaegtId: null, harModel: true }); skift({ harModel: true });
+  await sent.loes(svar('1'));
+  expect(nu().tilstand).toBe('fuld');
+});

@@ -258,6 +258,20 @@ describe('fund fra gennemgangen af PR 1034', () => {
     expect(screen.queryByText(/kunne ikke hentes/)).toBeNull();
     expect(screen.getByText('Gods 71')).toBeTruthy();
   });
+  test('et login glemmer både fejlen og den forrige læsers sammenlægninger', async () => {
+    slaegterneFejler(2);
+    mocks.bogmaerker = ['11'];
+    await start('/slaegt/reventlow');
+    await ro(600);
+    expect(screen.getByText(MANGLER)).toBeTruthy();
+    const ja = udsnitSvar('1');
+    udsnit = () => ({ ...ja, data: { ...ja.data, samme_som: [] } }); // for den nye læser er 11 ikke lagt sammen med 1
+    mocks.currentSession.mockResolvedValue(MEDLEM);
+    await act(async () => { mocks.auth!('SIGNED_IN', 'u1'); });
+    await ro(); await ro();
+    expect([side(), screen.queryByText(MANGLER)]).toEqual(['Reventlow: Karen, Otto, Otto; 2 besiddelser', null]);
+    expect(['1', '11'].map(mocks.feed!.hasBookmark)).toEqual([false, true]);
+  });
   test('rollen hænger: »Prøv igen« slår den op igen', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
