@@ -194,6 +194,13 @@ export async function hentNavneformer(placeId: string): Promise<Navneform[]> {
   }));
 }
 
+/** Alle steders navneformer til søgning: sted-id → navneformer. */
+export async function hentAlleNavneformer(): Promise<Map<string, string[]>> {
+  const { data, error } = await supabase.rpc('red_sted_navneformer_alle');
+  if (error) throw new Error(`Kunne ikke hente stedernes navneformer: ${error.message}`);
+  return new Map(Object.entries((data ?? {}) as Record<string, string[]>));
+}
+
 export async function hentStedTyper(): Promise<{ code: string; label: string }[]> {
   const { data, error } = await supabase.from('vocab').select('code,label').eq('scheme', 'place_type').order('label');
   if (error) throw new Error(`Kunne ikke hente stedtyper: ${error.message}`);

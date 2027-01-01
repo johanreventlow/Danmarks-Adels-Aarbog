@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-31 — Redaktionen åbner på et overblik, med fælles søgning og ny menu (#552, etape 3c)
+
+Redaktørens forside viser, hvad der kræver stillingtagen, med antal og link til listen, og de seneste ændringer på tværs af alle poster, som kan fortrydes derfra. Ét søgefelt finder
+personer, familier, godser, steder (også på deres andre navne), organisationer og kilder. De 15 menupunkter er samlet i Overblik, Personer, Godser, Steder, Billeder og Mere, og på en
+telefon ligger menuen i bunden. Alle gamle adresser virker. Færdiggør man et afbrudt billede i appen, tæller det nu som én handling; det kommer med næste telefonbyg. Ingen databaseændring.
+
 ## 2026-12-31 — »2. juledag 1712« læses ikke længere som 2. juli (#1014)
 
 Et ord, der blot begynder som en måned, fx »juledag«, »marskal« eller »Mariager«, blev læst som måneden, når en dato blev skrevet i Redaktionen eller læst af importen. Nu skal

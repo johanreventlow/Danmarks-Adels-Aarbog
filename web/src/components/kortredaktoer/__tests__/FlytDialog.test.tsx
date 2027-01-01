@@ -22,7 +22,7 @@ vi.mock('../../../data/redaktionWrite', async (orig) => ({
 vi.mock('../../../data/kortredaktoer', async (orig) => ({
   ...(await orig<typeof import('../../../data/kortredaktoer')>()),
   hentFaktaDetaljer: vi.fn(),
-  hentKortredaktoerListe: vi.fn(),
+  hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: vi.fn(),
   hentStedRegister: vi.fn(),
   hentStedTyper: vi.fn().mockResolvedValue([{ code: 'kirke', label: 'Kirke' }]),
   hentNavneformer: vi.fn(),

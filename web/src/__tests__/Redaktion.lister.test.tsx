@@ -23,7 +23,7 @@ vi.mock('../data/redaktionRead', async (i) => ({
   fetchForaeldreUkendtMarkering: () => Promise.resolve(null), fetchForaeldreSlot: () => Promise.resolve(null), fetchBarnFamilie: () => Promise.resolve(null),
 }));
 vi.mock('../data/sourcePersona', async (i) => ({ ...(await i<typeof import('../data/sourcePersona')>()), fetchSourcePersonaQueue: mocks.queue }));
-vi.mock('../data/kortredaktoer', async (i) => ({ ...(await i<typeof import('../data/kortredaktoer')>()), hentKortredaktoerListe: mocks.steder,
+vi.mock('../data/kortredaktoer', async (i) => ({ ...(await i<typeof import('../data/kortredaktoer')>()), hentAlleNavneformer: async () => new Map(), hentKortredaktoerListe: mocks.steder,
   hentStedBrug: () => new Promise(() => {}), hentStedRegister: tom, hentStedTyper: tom }));
 vi.mock('../components/kortredaktoer/PlaceringsKort', () => ({ PlaceringsKort: () => null }));
 vi.mock('../data/historik', async (i) => ({ ...(await i<typeof import('../data/historik')>()), hentHistorik: mocks.hentHistorik }));
@@ -79,6 +79,8 @@ describe('henter, tom og fejl', () => {
     mocks.fetchEntityRecords.mockReturnValueOnce(new Promise((_, r) => { afvis = r; }));
     await aabn('/redaktion/org', 'Organisationer');
     expect(screen.getByText('Henter…')).toBeTruthy();
+    // Afvises svaret, før siden har bedt om listen, er der endnu ingen til at tage imod fejlen.
+    await waitFor(() => expect(mocks.fetchEntityRecords).toHaveBeenCalled());
     await act(async () => { afvis(new Error('opdigtet')); });
     expect(await screen.findByText(/Kunne ikke hentes\./)).toBeTruthy();
     expect(screen.queryByText(/Ingen organisationer/)).toBeNull();
@@ -142,7 +144,7 @@ describe('adressen', () => {
   });
 
   test('ingen_post_aabnes_af_sig_selv', async () => {
-    await aabn('/redaktion', 'Personer · 3');
+    await aabn('/redaktion/person', 'Personer · 3');
     expect(screen.queryByText(/^id -/)).toBeNull();
     expect(mocks.fetchPersonEvidence).not.toHaveBeenCalled();
   });
@@ -298,16 +300,16 @@ describe('arbejdskøerne', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
     expect(await screen.findByRole('heading', { name: 'Personer · 1 af 3' })).toBeTruthy();
   });
-  test('tal_falder_efter_afgoerelse, og menuskift henter det ikke igen', async () => {
+  test('tal_falder_efter_afgoerelse: Overblik henter tallet igen', async () => {
     mocks.fetchForaeldreKonfliktAntal.mockResolvedValueOnce(7).mockResolvedValue(6);
-    vis('/redaktion/person/-1');
-    expect(await screen.findByLabelText('7 venter')).toBeTruthy();
-    act(() => navigate('/redaktion/estate'));
-    await screen.findByRole('heading', { name: 'Godser · 2' });
-    expect(mocks.fetchForaeldreKonfliktAntal).toHaveBeenCalledTimes(1);
+    vis('/redaktion');
+    const tal = async () => (await screen.findByRole('link', { name: 'Forældre, der ikke er afgjort' })).closest('li')!;
+    await waitFor(async () => expect((await tal()).textContent).toContain('7'));
     act(() => navigate('/redaktion/person/-1'));
     fireEvent.click(await screen.findByText('Markér'));
-    expect(await screen.findByLabelText('6 venter')).toBeTruthy();
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
+    act(() => navigate('/redaktion/overblik'));
+    await waitFor(async () => expect((await tal()).textContent).toContain('6'));
   });
   test('media_filter_fra_adressen', async () => {
     vis('/redaktion/media?filter=papirkurv');
