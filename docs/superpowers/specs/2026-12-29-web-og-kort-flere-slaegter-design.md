@@ -1,6 +1,6 @@
 # Revision af web og af kortet på web og mobil: flere slægter, flere slags læsere
 
-**Status:** designudkast fra brainstorm med projektejeren 28/12-1/1. **Ikke godkendt til bygning.** Afgjort er kun det, der står under
+**Status:** designudkast fra brainstorm med projektejeren 28/12-2/1. **Ikke godkendt til bygning.** Afgjort er kun det, der står under
 »Afgjort«; resten er forslag. Næste skridt er de åbne spørgsmål, derefter review og en plan pr. spor.
 
 Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal personer og steder under de nye valg er ikke målt.
@@ -12,7 +12,7 @@ Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal pe
 - Kortet bliver uoverskueligt, når der kommer flere besiddelser og steder.
 - Læseren kan være en forsker eller interesseret uden slægtskab med nogen i bogen.
 
-## Afgjort (projektejeren 29/12 og 1/1)
+## Afgjort (projektejeren 29/12, 1/1 og 2/1)
 
 - **Web og app har samme grundidé:** samme opbygning og samme ord, men forskellig form og vægt. En forskel må kun blive, hvis den kommer af
   situationen. Det afløser »bevidst forskellige« fra juli (`docs/decisions.md` 2026-12-29).
@@ -35,6 +35,8 @@ Oversigt · Personer · Stamtræ · Kort · Besiddelser · Våben (· Præsensli
 og på hver personside, ikke i menuen. Web og app har de samme læsere; en gæst ser højst en forside og eksempler.
 
 **Stamtræet på web (1/1, `docs/decisions.md` 2027-01-01):** ét stort træ med to afstande, Familie og Slægt. Se A3.
+
+**Kortet på web og mobil (2/1, `docs/decisions.md` 2027-01-02):** ét kort med »Viser« (alle slægter, op til fire slægter eller en persons aner). Se spor B.
 
 ## Fælles grundlag
 
@@ -119,7 +121,7 @@ eller flere slægter og en genvej til ens egne aner. Filtrene kan altid ses. Tab
 - **Alle slægter begynder roligt:** på afstand kun besiddelser i klynger. Fødsel, vielse, død og begravelse kommer frem ved zoom, eller når
   laget slås til.
 - **Hvor jeg er** viser alle slægter; området er selv afgrænsningen.
-- **Intet skjules i stilhed:** kortet skriver fx »12 andre steder i udsnittet« med et link til at vise dem.
+- **Intet skjules i stilhed:** kortet skriver det, når det selv udelader noget, fx at kun godser vises. Det, læseren selv har valgt fra, nævnes ikke.
 - **Usikre slægtskaber** blandt aner skal kunne ses som usikre (invariant 7).
 - **Periode og lag** virker oven på valget, som i dag.
 - **Web får et kort på tværs** på `/kort` (i dag et gammelt link til Reventlows kort, der får ny betydning; mobilens `/kort-her` afstemmes), som åbner på Danmark og ikke beder om placering af sig selv. Slægtens kort bliver på
@@ -127,16 +129,23 @@ eller flere slægter og en genvej til ens egne aner. Filtrene kan altid ses. Tab
 - **Besiddelser uden en ejer med slægt** lægges i dag hos Reventlow (`besiddelsensSlaegter`). De skal i stedet stå under Alle slægter uden
   slægtsnavn. Reglen er fælles kode og ændrer også listerne.
 
-**Prøvet 1/1** med opdigtede steder, op til 40 slægter og 1.800 steder. Projektejeren kaldte den »en klar forbedring af vores nuværende kort«.
-Retningen er derfor den, prøven viser; detaljerne er ikke endeligt godkendt:
+**Godkendt 2/1** ud fra to klikbare prøver med opdigtede steder, op til 40 slægter og cirka 1.800 steder; den anden efter input fra Codex:
 
-- **Tal pr. landsdel på afstand.** Et tryk zoomer ind til klynger med navnet på et kendt sted, derefter til enkelte steder.
-- **Godserne først,** når valget rummer mere end cirka 80 steder. Kortet skriver det og har en knap til at vise resten.
-- **Våbnene står på kortet,** når man har valgt slægter eller en persons aner, men ikke ved Alle slægter. Op til fire slægter ad gangen.
-- **Et panel ved siden af** (nederst på telefon) viser slægter eller aner på det udsnit, man ser, og hvor de valgte slægter mødes.
-- **Perioden er en tidslinje** med to håndtag. Oplysninger uden årstal nævnes og kan tages med.
+- **Tal pr. landsdel på afstand.** Trykker man på Fyn, bliver Fyn det valgte område: panelet tæller kun Fyn, til man vælger hele Danmark igen.
+- **Et tal på kortet er altid antal steder.** Antal oplysninger står i panelet.
+- **Mellemafstanden er rolig:** omkring 14 klynger (8 på telefon), få fremhævede godser og byernes navne at finde vej efter.
+- **Godserne først** gælder kun Alle slægter på afstand. Perioden ændrer aldrig, hvilke slags oplysninger der vises.
+- **Våbnene står på kortet,** når man har valgt slægter eller en persons aner, men ikke ved Alle slægter.
+- **Flere slægter:** stederne, hvor de mødes, er løftet frem, og der står, hvad mødet består i (gift med hinanden, begge har ejet godset …).
+- **Perioden er en tidslinje** med valg af århundrede og årstal. Steder uden årstal står nedtonet (som afgjort 2026-12-07).
+- **Søgefeltet i »Viser«** finder steder, slægter og personer.
+- **Et steds panel** begynder med læserens forbindelse til stedet: hvilke aner, hvad de gjorde, og vejen dertil led for led. Formodede led siges med ord.
+- **Et gods** viser sin historie som en bjælke med ejerslægternes våben. Huller står som »Ingen ejer oplyst«; derefter kan alle ejere åbnes.
+- **En persons kort** begynder med egne steder fra personens side og med anerne fra »Dine aner«.
+- **Steder uden for Danmark** har deres egen linje (Holsten, Skåne …). Kortet åbner på Danmark.
+- **Tilbage** husker valg og udsnit. På telefon står alle valg på to linjer.
 
-Svagest er mellemafstanden ved mange slægter, hvor der stadig er mange tal. Ikke prøvet: rigtige data og grundkort, steder uden for Danmark og deling.
+Ikke prøvet: rigtige data og grundkort, fysisk telefon, skærmlæser og deling. Ingen læsere har prøvet det.
 
 Valget bygges i `packages/core`, så web og mobil bruger de samme regler. Mobilens skærm læser fortsat gennem `useKortData()`.
 
@@ -169,8 +178,7 @@ Login og medlemskab, færdigbyggede sider, redaktionen og nye tabeller. Kræver 
 
 ## Åbne spørgsmål til projektejeren
 
-1. Er en person og fulgte slægter nok som udgangspunkt for forskere, eller skal et sted eller en periode også kunne være det?
+1. Er en person og fulgte slægter nok som udgangspunkt for forskere, eller skal et sted eller en periode også kunne være det? (Kortet kan søge efter et sted fra 2/1.)
 2. Stamtræet på web: hvordan ser starten ud uden en valgt person, og hvordan vises en person, læseren ikke har adgang til?
-3. Skal en persons kort begynde med personens egne steder eller med anernes?
-4. Skal ægtefæller uden egen slægt tælle med, når søgningen afgrænses til en slægt?
-5. Må kortets valg stå i adressen, så det kan deles?
+3. Skal ægtefæller uden egen slægt tælle med, når søgningen afgrænses til en slægt?
+4. Må kortets valg stå i adressen, så det kan deles?

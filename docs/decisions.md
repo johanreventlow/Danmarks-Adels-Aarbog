@@ -12,6 +12,20 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   (går i stykker i 42 px) og 50 px (lange navne knækker på telefon).
 - **Mobilappen** viser stadig farve. Dens filter kan ikke bruge samme kurve og skal have sin egen udgave.
 
+## BESLUTTET: kortet på web og mobil viser alle slægter, valgte slægter eller en persons aner (projektejeren, 2027-01-02)
+
+- **»Viser«** er kortets ene valg: alle slægter, op til fire slægter eller en persons egne steder, aner eller aner med familier. Det kan altid ses og nulstilles.
+- **Alle slægter begynder roligt** med tal pr. landsdel og godserne først. Et tryk på en landsdel holder fast i den, og byernes navne er holdepunkter. Et tal på kortet er
+  altid antal steder.
+- **Perioden ændrer aldrig, hvilke slags oplysninger der vises.** Steder uden årstal står nedtonet; det følger 2026-12-07.
+- **Våbnene står på kortet,** når der er valgt slægter eller aner. Vælges flere slægter, står der, hvor og hvordan de mødes.
+- **Et steds panel** begynder med læserens egen forbindelse til stedet. Et gods viser ejerslægterne over tid med våben og synlige huller.
+- **Intet skjules i stilhed** betyder, at kortet siger til, når det selv udelader noget. Det, læseren har valgt fra, nævnes ikke.
+- **En persons kort** begynder med egne steder fra personens side og med anerne fra »Dine aner«. Steder uden for Danmark har egen linje.
+- *Hvorfor:* kortet kan ikke læses med alle steder på én gang, og en læser uden slægtskab skal også kunne begynde. *Fravalgt foreløbig:* deling af et udsnit,
+  rejseruter mellem en persons steder og historiske grænser.
+- Godkendt ud fra to klikbare prøver med opdigtede steder; den anden efter input fra Codex. Intet er bygget, og ingen læsere har prøvet det.
+
 ## BESLUTTET: stamtræet på web er ét stort træ med to afstande, Familie og Slægt (projektejeren, 2027-01-01)
 
 - **Familie** er nærbilledet med bedsteforældre, forældre, søskende og børn. **Slægt** er samme træ på afstand, som man trækker rundt i, zoomer i og folder ud; det begynder
