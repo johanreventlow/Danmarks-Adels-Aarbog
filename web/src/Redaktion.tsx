@@ -1542,6 +1542,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     fetchedRef.current.delete('majorat');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skriveRevision, aendringsRevision]);
+  const aarFor = useMemo(() => { const aar = new Map(persons.map((p) => [p.id, p.aar])); return (id: number) => aar.get(String(id)); }, [persons]);
   // Personer og familier vises både i deres liste og i søgningen; personerne også i vælgeren (barn, partner, samme person).
   const personliste = useMemo(() => (entity === 'person' || entity === 'soeg' || picker
     ? personRaekker(persons, bogPladser(sources, model?.bogNrBy, linjenavne), mangler instanceof Set ? mangler : undefined, (id) => model?.foedenavne?.[id]) : []),
@@ -2360,7 +2361,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
             <PanelGraense navn="Siden" noegle={entity}>
             {entity === 'overblik'
-              ? session.role === 'redaktion' && <Overblik revision={skriveRevision + aendringsRevision} fortryd={fortryd} />
+              ? session.role === 'redaktion' && <Overblik revision={skriveRevision + aendringsRevision} aarFor={aarFor} fortryd={fortryd} />
               : entity === 'soeg'
               ? <Soegning kilder={soegeKilder} medSteder={role === 'redaktion'} q={query} onSoeg={saetSoeg} onProevIgen={hentListenIgen} revision={skriveRevision + aendringsRevision} />
               : entity === 'feed'
