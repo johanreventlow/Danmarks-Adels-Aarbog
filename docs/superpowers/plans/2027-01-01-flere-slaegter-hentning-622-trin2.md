@@ -44,16 +44,27 @@ export function slaegtsModel(m: UdsnitModel | Model, slaegtId: string): Model;  
 - En person er på kanten, når **alle** personens poster i udsnittet står i `kant`.
 
 **`web/src/data/useUdsnit.ts`** følger `useKreds`: `{ tilstand, udsnit, langsomt, proevIgen, glem, saetGeo }`. Højst fire udsnit gemmes, lige så længe som en kreds. Et opslag på en person slår først op i de
-gemte udsnit, hvor personen er med **og ikke er på kanten**.
+gemte udsnit, hvor personen er med **og ikke er på kanten**. De gemte kasseres ved login, logout, og når slægtslisten ændrer sig. Et udsnit med `ufuldstaendig` vises med den nuværende besked, men gemmes ikke, og
+»Prøv igen« henter det forfra.
 
 **Hvilken model en side får**
 
 | Side | Nøgle |
 |---|---|
 | `/slaegt/<slug>` og `/slaegt/<slug>/kort` | slægten |
-| `/slaegt/<slug>/stamtrae`, med eller uden `?fokus=` | slægten; er fokus på kanten eller ikke med, så personen |
-| `/stamtrae?fokus=<id>` uden slægt | personen |
+| `/slaegt/<slug>/stamtrae`, med eller uden `?fokus=` | **to udsnit**, se nedenfor |
+| `/stamtrae?fokus=<id>` uden slægt | personen, for at finde slægten. Giver `visesUnder` på udsnittet præcis én slægt, erstattes adressen med slægtens. Ellers hentes hele registret som i dag, indtil trin 4; det gælder ca. 20 personer |
 | alle andre sider | som i dag |
+
+**Stamtræet har to udsnit, som oftest er det samme:**
+
+- **Sidens:** slægten i adressen. Det styrer slægtsbjælken, søgningen, linjefiltret, »Start fra« og, hvem der er »her«.
+- **Fokus':** det, træet og panelet til højre tegnes af. Det er sidens, når personen er i kernen og enten har sidens slægt eller ingen. Ellers er det personens eget. Det er nødvendigt, fordi listerne over mulige forældre
+  og børn (`unknownParentRing`, `unknownChildSection`) læser alle i linjen, og et udsnit kun har hele linjer for sin egen slægt. Træet får alle udsnittets personer i `persons`, ikke kun slægtens egne.
+
+Databasens felt `slaegter` bruges ikke til at vælge adresse: det kan rumme en slægt for meget (fem personer i testdata). `visesUnder` afgør det.
+
+**Kan slægtslisten ikke hentes,** er der intet id at spørge med. Så hentes hele registret, og Reventlows sider virker som i dag.
 
 ## Steder, hvor fejlen ville være tavs
 
@@ -66,6 +77,9 @@ det **ikke**. Hver har sin test i opgaven i parentes.
 3. **»Det er mig«** i sidehovedet og i stamtræets »Start fra« forsvinder, når læserens egen person ikke er i udsnittet (opgave 5).
 4. **Links til stamtræet** for en person på kanten uden egen slægt: `traeSlug` regner slægten af familien, som dér er ufuldstændig (opgave 8).
 5. **Bogmærker** slås op gennem modellens id'er. Et udsnit kender ikke alle; gemte id'er, det ikke kender, må hverken ændres eller slettes (opgave 5).
+6. **»Senest set«** i »Start fra« springer personer over, som modellen ikke har (`synligeSenestSet`), så besøgte fra andre slægter forsvinder (opgave 8).
+7. **Godsernes årstal på kortet.** `buildGeo` springer et ejerskab over, når ejeren ikke er i modellen, og godset kan forsvinde i en valgt periode (opgave 5).
+8. **Søskende i kernen:** »3 søskende«, »Søskende 1 af 3« og »Ingen søskende registreret endnu« er forkerte, når en forælder er på kanten (opgave 7 og 8).
 
 ---
 
@@ -99,7 +113,10 @@ registrér `public_slaegt_udsnit` som `web('appen følger i #622 punkt 1b, trin 
 - [ ] Test i `Folgesvend`: slægtens side kalder `public_slaegt_udsnit` én gang og `public_slaegt_personer` ingen gange. Derfra til forsiden hentes hele registret, og tilbage igen uden nyt kald.
 - [ ] Test: log ind, mens udsnittet er på vej. Gæstens svar vises aldrig, og der hentes igen.
 - [ ] Test: slægten findes ikke for læseren (`null`) → samme »Findes ikke«-side som i dag.
-- [ ] Indfør ét sted, der svarer på »hvilken model bruger denne side«, og lad `slaegtModel`, `personerHer`, `feedModel`, `linjeList`, `canon` og `geoHer` læse derfra. `glemAlt` kalder `udsnit.glem()`.
+- [ ] Test: slægtslisten fejler → Reventlows side vises med hele registret, ikke »Henter …« for altid. To hurtige skift af slægt → kun det sidste vises.
+- [ ] Indfør ét sted, der svarer på »hvilken model bruger denne side«, og lad alle disse læse derfra: `sideModel`, `slaegtModel`, `personerHer`, `feedModel`, `linjeList`, `canon`, `geoHer`, `kortModel`, `estatesVist`,
+      `estatesHer`, `backName`, `aboutId` og `vaabenGrundlag`. **`modelSynlig` skal være falsk på et udsnit,** ellers hentes hele registret alligevel; fejlskærm, langsom-besked og `UfuldstaendigBesked` får udsnittets
+      egne tilstande. `glemAlt` kalder `udsnit.glem()`.
 - [ ] Commit: `feat(web): slægtens side bruger slægtens udsnit (#622)`
 
 ### Opgave 4: Besiddelsernes slægt og ejertal
@@ -111,9 +128,9 @@ Reventlow. Gennemføres det, falder tallet på Reventlows side fra 435 til 251. 
 trin 4, der bygger besiddelseslisten om.
 
 - [ ] `fetchBesiddelseSlaegter(): Promise<Map<string, string[]>>` kalder `public_besiddelse_slaegter` og kører sammen med `fetchEstates`.
-- [ ] `besiddelsensSlaegter` får databasens svar som valgfri parameter og bruger det, når det er givet. Kun `[]` giver standardslægten; **mangler godset i svaret, kastes en fejl i test og godset udelades i prod.**
+- [ ] `besiddelsensSlaegter` får databasens svar som valgfri parameter og bruger det, når det er givet. Kun `[]` giver standardslægten; **mangler godset i svaret, udelades det med en advarsel i konsollen.**
 - [ ] Test: med Ahlefeldts udsnit står et Reventlow-gods ikke hos Ahlefeldt, et Ahlefeldt-gods ikke hos Reventlow, og et gods uden ejer hos Reventlow. Samme resultat som med hele registret for alle godser i testdata.
-- [ ] Ejertallet vises kun, når alle godsets `ejerIds` findes i modellen; ellers vises intet tal. Test begge, og at tallet er uændret for alle Reventlows godser i testdata.
+- [ ] Ejertallet vises kun, når alle godsets `ejerIds` findes i modellen; ellers er `ownerCount` 0, som kortene allerede viser uden tal. Test begge, og at tallet er uændret for alle Reventlows godser i testdata.
 - [ ] Fejler kaldet, vises besiddelserne med den nuværende fejltekst og »Prøv igen«, ikke som »ingen«.
 - [ ] Commit: `feat(web): besiddelsernes slægt kommer fra databasen (#622)`
 
@@ -121,10 +138,12 @@ trin 4, der bygger besiddelseslisten om.
 
 **Filer:** opret `web/src/data/useMig.ts`; ret `web/src/Folgesvend.tsx`, `web/src/components/StartFra.tsx`, `web/src/data/udsnit.ts` (`loadGeo`).
 
-- [ ] `useMig(meId, model)`: `{ id, navn } | null`. Er personen i den viste model, bruges den; ellers hentes personens kreds én gang. En fejl giver `null` uden at stoppe siden. Nulstilles ved login og logout.
+- [ ] `useMig(meId, model)`: `{ id, navn } | null`. Er personen i den viste model, bruges den; ellers hentes personens kreds én gang. Svarer kredsen `brugFuld`, hentes kun navnet fra `person` med læserens rettigheder. En fejl giver `null` uden at stoppe siden. Nulstilles ved login og logout.
 - [ ] Test: »Mig« er en Reventlow, siden er Ahlefeldts. Knappen i sidehovedet og »★ Mig« i »Start fra« er der med det rigtige navn.
-- [ ] Test: to gemte bogmærker, hvoraf det ene er uden for udsnittet. Efter besøg på slægtens side er begge stadig gemt uændret.
-- [ ] Kortet: `loadGeo` for et udsnit bruger `hentSlaegtGeo`. Test, at punkterne for slægten er de samme som med hele registret (`slaegtensGeo`), også godsernes nåle.
+- [ ] `useBookmarks` får det viste udsnits `canonicalIdById`. Test: to gemte bogmærker, hvoraf det ene er uden for udsnittet; efter besøg på slægtens side er begge stadig gemt uændret. Et bogmærke på en anden post for
+      samme person vises som gemt og kan fjernes.
+- [ ] Kortet: `loadGeo` for et udsnit bruger `hentSlaegtGeo`. Test, at punkterne for slægten er de samme som med hele registret (`slaegtensGeo`), også godsernes nåle og deres
+      `aar`. Mangler en ejer i udsnittet, sættes `aarUfuldstaendig`, så godset ikke forsvinder i en valgt periode. Føj et gods med ejere fra to slægter til testen.
 - [ ] Commit: `feat(web): dig selv, bogmærker og kort virker på slægtens udsnit (#622)`
 
 ### Opgave 6: Startfilen, e2e og måling
@@ -134,13 +153,18 @@ trin 4, der bygger besiddelseslisten om.
 Startfilen kender adressens navn for slægten, ikke dens id. Derfor sendes slægtslisten først, og når den er landet, sendes udsnittet for det fundne id. Det koster én tur til serveren, men kun en lille tabel. Id'et skrives
 ikke i koden.
 
+Startfilen kender kun Reventlow. En anden slægts adresse er dér `slaegtVenter`, uanset om det er siden, kortet eller træet. Den skal derfor selv læse undersiden af adressen. Den læser en kopi af svaret (`clone`), så
+appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, før startfilen har sendt det; derfor registreres det ventede svar, så snart slægtslisten er sendt, og appen venter på det.
+
 - [ ] Test, at siderne `about` og `kort` sender de små tabeller, slægtslisten, `public_slaegt_udsnit?p_slaegt_id=<id>` og besiddelsernes slægter, men hverken `public_slaegt_personer`, `public_slaegt_familier` eller
       `public_person_source_coordinates_samlet`. De andre sider sender det samme som nu. Adresserne skal være appens egne, tegn for tegn (den eksisterende test udvides).
+- [ ] Test det samme for en slægt, startfilen ikke kender, og at udsnittet hentes præcis én gang, også når appen er hurtigst.
 - [ ] Test: slægten findes ikke i listen → intet udsnit hentes. Hører loginet til en redaktør, kasseres svaret, og hele registret hentes som i dag.
 - [ ] e2e som gæst: slægtens side og kort for to slægter, med optælling af kald; funktionen mangler (`PGRST202`) → siden virker med hele registret; `57014` to gange → »Prøv igen« virker.
 - [ ] Alt grønt: `npm run test -w web`, `-w @daa/core`, `-w @daa/feed`, `npx tsc --noEmit`, lint, `npm run build -w web`, `node --test web/scripts/byg.test.mjs`, og lokalt `CI=1 PLAYWRIGHT_PORT=5293 npx playwright test`.
 - [ ] Prøveudgave (`git push origin HEAD:preview/622-trin2a`): sammenlign slægtens side og kort med den nuværende for alle seks slægter, som gæst. Antal personer, linjer, besiddelser og kortpunkter skal være ens.
-- [ ] PR A `[MÅ MERGES]` med »mobil: følger i #622 punkt 1b, trin 6«. Uafhængigt review (Opus, high). Efter merge: mål igen med programmet fra opgave 1. **Stop, og vis tallene, før PR B.**
+- [ ] PR A `[MÅ MERGES]` med »mobil: følger i #622 punkt 1b, trin 6«. Skriv i den, at skiftet fra slægtens side til
+      stamtræet henter hele registret første gang, indtil PR B er ude; det er langsommere end i dag. Uafhængigt review (Opus, high). Efter merge: mål igen med programmet fra opgave 1. **Stop, og vis tallene, før PR B.**
 
 ---
 
@@ -156,6 +180,7 @@ For en person på kanten ved vi ikke, om der er flere ægtefæller, børn eller 
 - [ ] `buildBidirectionalColumns`: en person på kanten foldes ikke ud nedad, og kolonnen får mærket `mangler: true` for hende. Opad er uændret. Test begge.
 - [ ] Test, at alt er uændret, når feltet ikke er sat: mobilen, personsiden og redaktionen bruger samme kode.
 - [ ] Test over hele `udsnit-622.json`: for hver person i kernen er rækkerne lig hele registrets, bortset fra søskende, hvor `soeskendeMangler` er sand. **Mangler der en søskende, og er mærket falsk, fejler testen.**
+      I dag mangler ingen i testdata, så testen siger intet. Føj derfor en mor på kanten med børn af en anden mand, uden for udsnittet, til `udsnit-622-data.sql`, lav filen igen, og kræv, at mindst ét tilfælde rammes.
 - [ ] Commit: `feat(core): stamtræet ved, hvem der ikke er hentet helt (#622)`
 
 ### Opgave 8: Stamtræet på udsnittet
@@ -165,7 +190,11 @@ For en person på kanten ved vi ikke, om der er flere ægtefæller, børn eller 
 - [ ] **Et fokus er aldrig på kanten.** Vælges en person på kanten, hentes personens eget udsnit først. Imens bliver træet stående med »Henter …« ved personen, og adressen skifter først, når svaret er der.
       Fejler det, bliver fokus, hvor det var, med »Prøv igen«.
 - [ ] »Vis flere« ved ufuldstændige søskende og i kolonner fører til den person på kanten, der mangler familie. Ordet »ingen« og et antal børn vises aldrig for en person på kanten.
-- [ ] `traeSlug`: en person på kanten uden egen slægt får linket `/stamtrae?fokus=<id>` uden slægt, og databasen finder den. Test, at linket ender i samme træ som med hele registret, for alle personer i testdata.
+      Er `soeskendeMangler` sand, står der »Søskende« uden antal, pilene har ingen »1 af 3«, og »Ingen søskende registreret endnu« erstattes af »Vis flere«.
+- [ ] En person med en anden slægt end sidens tegnes af sit eget udsnit (»Aftalen«). Test, at mulige forældre og børn er de samme som med hele registret for en sådan person, og at slægtsbjælken bliver stående.
+- [ ] »Senest set«: navne på de højst fem gemte id'er, som sidens udsnit ikke har, hentes med læserens rettigheder i ét kald og glemmes ved login og logout. Test med en besøgt person fra en anden slægt.
+- [ ] `traeSlug`: en person på kanten uden egen slægt får linket `/stamtrae?fokus=<id>` uden slægt, og siden finder den selv (»Aftalen«). Test, at linket ender på samme adresse
+      og i samme træ som med hele registret, for alle personer i testdata.
 - [ ] `?fokus=` med et id, der ikke er i slægtens udsnit: spørg på personen. Findes personen heller ikke dér, gælder den nuværende nødløsning (træets startperson).
 - [ ] Test, at Tilbage gennem to slægter viser de gemte udsnit uden nye kald, og at »Tilbage til …« har navnet.
 - [ ] Træets søgning dækker slægtens egne personer, som i dag. Test, at den giver de samme fund.
