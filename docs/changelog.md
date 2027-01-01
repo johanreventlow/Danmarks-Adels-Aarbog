@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-01 — Redaktionen åbner den samlede personside på telefon (#552)
+
+Trykker en redaktør på telefon på en person i personlisten, i søgningen eller under »Seneste ændringer«, åbnes den samlede side med det samme (review 40, R40-11).
+Den gamle visning kan stadig vælges derfra, og på computer er intet ændret. Kun web, ingen databaseændring.
+
 ## 2027-01-01 — Ti læseregler i Redaktionen deles af web og mobil (#860 R39-21)
 
 Ti regler for, hvordan tidslinje, familie, minihistorier, tekster og billedkøer læses, stod ens på web og mobil og bor nu ét sted: `packages/core/src/redaktionLaes.ts`. Intet ser anderledes

@@ -6,7 +6,8 @@ import { hentAlleNavneformer, hentKortredaktoerListe } from '../data/kortredakto
 import { byggGrupper, type SoegeKilde } from '../data/redaktionSoeg';
 import { Link } from '../Link';
 import { T } from '../theme';
-import { redaktionPath, skrivAdresse } from './adresse';
+import { useSmalSkaerm } from '../useSmalSkaerm';
+import { postSti, skrivAdresse } from './adresse';
 import { slagsFor } from './slags';
 
 function useSteder(hentes: boolean, revision: number) {
@@ -41,6 +42,7 @@ export function Soegning({ kilder, medSteder, q, onSoeg, onProevIgen, revision }
   revision: number;
 }) {
   const { steder, udenNavneformer, proevIgen } = useSteder(medSteder, revision);
+  const samlet = useSmalSkaerm() && medSteder; // på en telefon åbnes den samlede personside (R40-11); den er kun for redaktører
   const grupper = useMemo(() => byggGrupper(medSteder ? { ...kilder, steder } : kilder, q), [kilder, medSteder, steder, q]);
   return (
     <div style={{ padding: '22px 26px 40px', maxWidth: 820 }}>
@@ -60,7 +62,7 @@ export function Soegning({ kilder, medSteder, q, onSoeg, onProevIgen, revision }
             <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {g.traef.map((r) => (
                 <li key={r.id} style={{ borderBottom: `1px solid ${T.line}` }}>
-                  <Link href={redaktionPath(g.slags, r.id)} style={{ display: 'flex', flexWrap: 'wrap', gap: '0 14px', alignItems: 'baseline', padding: '8px 0' }}>
+                  <Link href={postSti(g.slags, r.id, samlet)} style={{ display: 'flex', flexWrap: 'wrap', gap: '0 14px', alignItems: 'baseline', padding: '8px 0' }}>
                     <span style={{ fontFamily: T.serif, fontSize: 16.5, fontWeight: 600, color: T.bordeaux }}>{r.navn}</span>
                     <span style={{ fontSize: 13, color: T.inkSecondary }}>{[r.noegle, r.sted].filter(Boolean).join(' · ')}</span>
                   </Link>
