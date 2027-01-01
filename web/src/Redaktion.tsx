@@ -177,6 +177,7 @@ const OEVET_FORTRYDELSE = 'Øvetilstand: ville fortryde ændringen. Intet er gem
  * post, en sammenlægning til den, der er tilbage; en sletning (også af et sted) og en ny kilde har ingen. På en side uden panel (en arbejdskø) bruges ændringens person eller gods.
  */
 function kvitteringsPost(change: Change, result: unknown, sted: KvitteringPost | undefined): KvitteringPost | undefined {
+  if (change.art === 'opretVaaben') return result != null ? { entity: 'arms', id: String(result) } : undefined;
   if (change.art === 'opretPerson' || change.art === 'opretEstate' || (change.art === 'uploadMedia' && change.subjektType === 'media')) {
     return result != null ? { entity: change.subjektType, id: String(result) } : undefined;
   }
@@ -1095,6 +1096,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       setListeFejl((f) => [...f, e]);
     });
   }, [visGodsliste]);
+  const genhentVaaben = () => { fetchedRef.current.delete('arms'); hentListe('arms'); };
   const mediaInputRef = useRef<HTMLInputElement>(null);
   // Ryd den midlertidige preview-blob-URL når valget skiftes/annulleres/gemmes (undgår at ophobe
   // objectURL'er en session igennem).
@@ -1803,6 +1805,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       udfoer: () => run({ art: 'sletFamilieLink', subjektType: 'person', subjektId, familyId, personId, rolle: 'partner' }, 'Fjern part'),
     });
   };
+  // Fjern et forhold uden børn (red_slet_familie, #552). Databasen afviser et forhold fra bogen; dialogen siger det på forhånd.
+  const spoergFjernForhold = (familyId: string, parter: string[], subjektId: string) => spoerg({
+    titel: 'Fjern forholdet?',
+    tekst: <>{bekraeftLinje('Parter', parter.join(' og '))}<div style={{ marginTop: 6 }}>Personerne slettes ikke. Kun forhold, der er oprettet i Redaktionen, kan fjernes; bogens forhold bliver stående.</div></>,
+    knap: 'Fjern forholdet', fortrydelse: kanFortrydesTekst('red_slet_familie'), farlig: true,
+    udfoer: () => run({ art: 'sletFamilie', subjektType: 'person', subjektId, familyId }, 'Fjern forhold'),
+  });
   // »Privat« skifter synlighed for læserne. Retningen (til/fra) er den, der blev vist, da der blev spurgt; udfoer sender præcis den.
   // Ved »fra« forklares det, at levende personer fortsat kan være skjult (samme indhold som LevendeKnap).
   const spoergPrivat = (p: RedPerson) => {
@@ -1896,21 +1905,23 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     refreshGodser();
   };
   // Ref'en spærrer for det andet af to hurtige klik, før knappen er tegnet om; tilstanden viser, at der gemmes (#820).
-  const opretterGodsRef = useRef(false);
-  const [opretterGods, setOpretterGods] = useState(false);
-  const opretGods = async (navn: string) => {
-    if (opretterGodsRef.current) return;
-    opretterGodsRef.current = true; setOpretterGods(true);
+  const opretterRef = useRef(false);
+  const [opretter, setOpretter] = useState(false);
+  const opretFraSoegning = async (slags: 'estate' | 'arms', navn: string) => {
+    if (opretterRef.current) return;
+    opretterRef.current = true; setOpretter(true);
     try {
-      const res = await run({ art: 'opretEstate', subjektType: 'estate', subjektId: '', payload: { navn: navn.trim() } }, 'Opret gods');
+      const res = await (slags === 'estate'
+        ? run({ art: 'opretEstate', subjektType: 'estate', subjektId: '', payload: { navn: navn.trim() } }, 'Opret gods')
+        : run({ art: 'opretVaaben', subjektType: 'coat_of_arms', subjektId: '', payload: { beskrivelse: navn.trim() } }, 'Opret våben'));
       if (!res || res.dryRun) return;
-      refreshGodser();
+      if (slags === 'estate') refreshGodser(); else genhentVaaben();
       // Gemt: knappen med det samme navn må ikke stå klar til at oprette det igen, heller ikke uden kendt id eller efter »Bliv«.
       if (soegNu().trim() === navn.trim()) saetSoeg('');
       const nyId = 'result' in res ? res.result : null;
-      if (nyId != null) openRecord('estate', String(nyId));
+      if (nyId != null) openRecord(slags, String(nyId));
     } finally {
-      opretterGodsRef.current = false; setOpretterGods(false);
+      opretterRef.current = false; setOpretter(false);
     }
   };
 
@@ -1996,7 +2007,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     } else if (ent === 'media') {
       refreshMediaBibliotek();
     } else if (ent === 'arms') {
-      if (vedroererDetViste) setVaabenRevision((v) => v + 1); // nulstiller ejerlisten og dens valg
+      const oprettet = s.handling === 'red_opret_vaaben';
+      if (oprettet) genhentVaaben();
+      if (vedroererDetViste && oprettet && id) visIkkeLaengere(ent, id);
+      else if (vedroererDetViste) setVaabenRevision((v) => v + 1); // nulstiller ejerlisten og dens valg
       refreshObjMedia();
     } else if (ent === 'slaegt' && slaegtSubjekt) {
       const { type, id: subjektId } = slaegtSubjekt;
@@ -2556,8 +2570,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           <button type="button" onClick={() => setOpretPerson({ navn })} style={opretKnap}>{navn ? `+ Opret person »${navn}«` : '+ Opret person'}</button>
         ) : entity === 'estate' ? (
           // #555: opret et nyt gods (red_opret_estate). Navnet tages fra søgefeltet, så »findes ikke → opret« er ét skridt.
-          <button type="button" disabled={!navn || opretterGods} onClick={() => void opretGods(query)} style={{ ...opretKnap, ...(!navn || opretterGods ? { cursor: 'default', opacity: 0.5 } : {}) }}>
-            {opretterGods ? 'Opretter gods…' : navn ? `+ Opret gods »${navn}«` : '+ Nyt gods (skriv navnet i søgefeltet)'}
+          <button type="button" disabled={!navn || opretter} onClick={() => void opretFraSoegning('estate', query)} style={{ ...opretKnap, ...(!navn || opretter ? { cursor: 'default', opacity: 0.5 } : {}) }}>
+            {opretter ? 'Opretter gods…' : navn ? `+ Opret gods »${navn}«` : '+ Nyt gods (skriv navnet i søgefeltet)'}
+          </button>
+        ) : entity === 'arms' ? (
+          // #555: som godser. Beskrivelsen (blasoneringen) er det, våbnet kendes på; billede og ejere tilføjes på våbnets side.
+          <button type="button" disabled={!navn || opretter} onClick={() => void opretFraSoegning('arms', query)} style={{ ...opretKnap, textAlign: 'left', ...(!navn || opretter ? { cursor: 'default', opacity: 0.5 } : {}) }}>
+            {opretter ? 'Opretter våben…' : navn ? `+ Opret våben »${navn}«` : '+ Nyt våben (skriv beskrivelsen i søgefeltet)'}
           </button>
         ) : undefined }}
         besked={(kolonneFejl || (mangler === 'fejl' && !foraeldreFilter)) && <div role="status" style={{ padding: '0 16px 10px', fontSize: 13, color: T.inkMuted }}>Nogle oplysninger kunne ikke hentes, så en kolonne eller et mærke mangler.</div>}
@@ -3854,6 +3873,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                         <span onClick={() => setPicker({ kind: 'unionPartner', familyId: u.familyId })} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>+ Tilføj part</span>
                       )}
                       <span onClick={() => setPicker({ kind: 'barn', familyId: u.familyId })} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>+ Tilføj barn</span>
+                      {role === 'redaktion' && u.boern.length === 0 && (
+                        <button type="button" onClick={() => spoergFjernForhold(u.familyId, [persons.find((x) => x.id === pid)?.navn ?? '(uden navn)', ...u.partnere.map((p) => p.navn)], pid)}
+                          style={{ background: 'none', border: 0, padding: 0, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: T.danger, cursor: 'pointer' }}>Fjern forholdet</button>
+                      )}
                     </span>
                   </div>
                   {u.boern.map((b) => {

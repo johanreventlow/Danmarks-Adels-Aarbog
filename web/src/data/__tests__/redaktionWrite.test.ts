@@ -325,6 +325,7 @@ describe('buildRpcCall — filside fase 1', () => {
     expect(buildRpcCall({ art: 'setLevende', subjektType: 'person', subjektId: '42', payload: { levende: 'false' } })).toBeNull();
     expect(() => planCall({ art: 'setLevende', subjektType: 'person', subjektId: '42', payload: {} }, 'redaktion'))
       .toThrow('Ufuldstændig ændring');
+    expect(oversaetFejl('FAMILIE_IKKE_REDAKTIONENS: forhold 5 er ikke oprettet i Redaktionen')).toMatch(/^Forholdet er ikke oprettet i Redaktionen/);
     expect(oversaetFejl('LEVENDE_UGYLDIG')).toBe('Vælg om personen er levende eller afdød.');
     expect(oversaetFejl('LEVENDE_UAENDRET')).toMatch(/^Personen har allerede den markering/);
   });

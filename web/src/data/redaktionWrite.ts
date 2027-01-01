@@ -128,6 +128,7 @@ export type Change = ({
      | 'opretKilde' // opret ny source (DAA-udgave) — routes gennem submitChange (dry-run/staging)
      // Godsredigering (#555/#554 trin 2): funktionerne fra #471 (red_opret_estate, red_saet_estate,
      // red_sammenlaeg_estate, red_hoerer_under). Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
+     | 'sletFamilie' | 'opretVaaben' // fjern et tomt forhold; opret et våben (#552, #555). Kan aldrig blive forslag.
      | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder' | 'tilfoejEjerforhold' | 'retEjerforhold'
     // Person → organisation med kilde og bogens ord (#552). Kan aldrig blive forslag.
     | 'tilfoejEmbede' | 'retEmbede'
@@ -837,6 +838,14 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     if (familie == null || person == null || !c.rolle) return null;
     return { fn: 'red_slet_familie_link', args: { p_family_id: familie, p_person_id: person, p_rolle: c.rolle } };
   }
+  if (c.art === 'sletFamilie') {
+    const familie = parsePostgresBigintId(c.familyId);
+    return familie == null ? null : { fn: 'red_slet_familie', args: { p_family_id: familie } };
+  }
+  if (c.art === 'opretVaaben') {
+    const beskrivelse = typeof c.payload?.beskrivelse === 'string' ? c.payload.beskrivelse.trim() : '';
+    return beskrivelse ? { fn: 'red_opret_vaaben', args: { p_blasonering: beskrivelse } } : null;
+  }
   if (c.art === 'setFamilieType') {
     const familie = parsePostgresBigintId(c.familyId);
     if (familie == null || !c.payload?.type) return null;
@@ -1107,7 +1116,7 @@ const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPa
   'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'retEjerforhold', 'tilfoejEmbede', 'retEmbede', 'tilfoejNavneform', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
   'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje', 'sletSted',
   // #552: en sletning uden gyldigt mål må hverken sendes eller blive til et forslag.
-  'sletOplysning', 'sletRelation', 'sletMediaRelationUdenEvidens', 'sletPerson', 'sletFamilieLink', 'sletStory', 'fjernMedia',
+  'sletOplysning', 'sletRelation', 'sletMediaRelationUdenEvidens', 'sletPerson', 'sletFamilieLink', 'sletFamilie', 'opretVaaben', 'sletStory', 'fjernMedia',
   'fjernSammeSom', 'fjernIkkeSammeSom', 'fjernFeedPin', 'tilbagetraekFakta', 'fortryd']);
 
 export function planCall(c: Change, role: string | undefined): RpcCall {
@@ -1131,7 +1140,7 @@ const SVAR_FRIST_MS = 30_000;
 // Positiv liste: arter, hvis kaldere kan undvære RPC'ens svar. Kun de kan meldes gemt uden det.
 const KLARER_SIG_UDEN_SVAR = new Set<Change['art']>([
   'redigerOplysning', 'retLaesefejl', 'sletOplysning', 'setKonklusion', 'setPrivat', 'setLevende', 'sletRelation', 'relation',
-  'setFamilieKonfidens', 'setFamilieType', 'sletFamilieLink', 'redigerStory', 'setStoryStatus', 'setStoryKilder', 'sletStory',
+  'setFamilieKonfidens', 'setFamilieType', 'sletFamilieLink', 'sletFamilie', 'redigerStory', 'setStoryStatus', 'setStoryKilder', 'sletStory',
   'saetEstate', 'placerSted', 'retSted', 'sletSted', 'fjernSammeSom', 'fjernIkkeSammeSom', 'tilbagetraekFakta', 'fortryd',
   'tilfoejEmbede', 'retEmbede', 'retEjerforhold', 'tilfoejNavneform',
 ]);
@@ -1266,6 +1275,7 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
     placerSted: 'Kortplacering', placerGods: 'Kortplacering', // #602: et forslag ville kvittere, mens intet placeres
     opretSted: 'Stedredigering', retSted: 'Stedredigering', sammenlaegSted: 'Stedredigering',
     flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering', sletSted: 'Stedredigering',
+    sletFamilie: 'Fjernelse af et forhold', opretVaaben: 'Oprettelse af våben',
     opretPerson: 'Oprettelse af person', // #553: et forslag ville kvittere, mens ingen person oprettes
   };
   const gateNavn = IKKE_DEGRADERBAR[c.art];
@@ -1437,10 +1447,20 @@ const STED_FEJL: Record<string, string> = {
   PLACE_NAVNEFORM_LAAST: 'Navneformen er koblet til en begivenhed. Flyt begivenheden til en anden navneform, før du ændrer teksten.',
 };
 
+// red_slet_familie (#552).
+const FAMILIE_FEJL: Record<string, string> = {
+  FAMILIE_UKENDT: 'Forholdet findes ikke længere. Genindlæs siden.',
+  FAMILIE_HAR_BOERN: 'Forholdet har børn og kan derfor ikke fjernes. Flyt eller fjern børnene først.',
+  FAMILIE_IKKE_REDAKTIONENS: 'Forholdet er ikke oprettet i Redaktionen, men kommer fra bogen. Det kan derfor ikke fjernes.',
+  FAMILIE_HAR_HENVISNINGER: 'Forholdet har oplysninger, fx en dato, en note eller en omtale. Fjern dem først.',
+  FAMILIE_7B_LAAST: 'Forholdet er skrevet af en import, der stadig kan fortrydes. Vent, til fristen er udløbet.',
+};
+
 // PostgREST/Postgres-fejl → dansk UI-tekst (spec §9). Fald tilbage til rå besked.
 export function oversaetFejl(message: string): string {
   const { kode, besked } = strukturFejl(message);
   if (kode?.startsWith('NAVNEFORM_')) return besked.charAt(0).toUpperCase() + besked.slice(1) + '.'; // databasen forklarer selv
+  if (kode && FAMILIE_FEJL[kode]) return FAMILIE_FEJL[kode];
   if (kode?.startsWith('PLACE_') && kode !== 'PLACE_I_BRUG') {
     const forklaring = besked.trim();
     if (STED_FEJL[kode]) return STED_FEJL[kode];
