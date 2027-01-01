@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: et forhold kan fjernes, når redaktionen selv har oprettet det (#552, 2027-01-01)
+
+- **Hvad:** `red_slet_familie` fjerner et forhold uden børn, som er oprettet i Redaktionen, og som intet peger på. Det kan fortrydes. Personerne røres ikke.
+- **Bogens forhold kan aldrig fjernes,** heller ikke når de ser tomme ud: bogens påstande om forældre kan pege på dem (2026-08-01, familie 726). Kendetegnet er den
+  hændelse, der oprettede familien. Fravalgt: kun at se efter henvisninger, for så kunne et barnløst ægteskab fra bogen slettes ved en fejl.
+- **Hvorfor det kan lade sig gøre nu:** i 2026-08-01 blev `red_slet_union` droppet, fordi en ventende skrivning kunne pege på familien efter sletningen. Siden har
+  `private.validate_polymorf_subjekt_findes` låst målet (`FOR KEY SHARE`), så skrivningen nu afvises. Prøvet med to samtidige forbindelser. Kun et mærke i en histories
+  tekst kan stadig nå at pege på et forhold, der bliver fjernet i samme øjeblik.
+- **Knappen vises ved alle forhold uden børn.** Siden ved ikke, om forholdet er bogens; dialogen siger det på forhånd, og databasen afviser.
+
 ## BESLUTTET: gæster må kalde fem nye opslag, der hver henter et udsnit af registret (#622 punkt 1b, 2026-12-31)
 
 - **Hvorfor:** web og app henter i dag alle slægter på én gang, og det bliver langsommere for hver bog. `public_slaegt_udsnit` (én slægt), `public_ane_kreds` (to personers
