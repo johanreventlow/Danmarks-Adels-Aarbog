@@ -127,6 +127,17 @@ eller flere slægter og en genvej til ens egne aner. Filtrene kan altid ses. Tab
 - **Besiddelser uden en ejer med slægt** lægges i dag hos Reventlow (`besiddelsensSlaegter`). De skal i stedet stå under Alle slægter uden
   slægtsnavn. Reglen er fælles kode og ændrer også listerne.
 
+**Prøvet 1/1** med opdigtede steder, op til 40 slægter og 1.800 steder. Projektejeren kaldte den »en klar forbedring af vores nuværende kort«.
+Retningen er derfor den, prøven viser; detaljerne er ikke endeligt godkendt:
+
+- **Tal pr. landsdel på afstand.** Et tryk zoomer ind til klynger med navnet på et kendt sted, derefter til enkelte steder.
+- **Godserne først,** når valget rummer mere end cirka 80 steder. Kortet skriver det og har en knap til at vise resten.
+- **Våbnene står på kortet,** når man har valgt slægter eller en persons aner, men ikke ved Alle slægter. Op til fire slægter ad gangen.
+- **Et panel ved siden af** (nederst på telefon) viser slægter eller aner på det udsnit, man ser, og hvor de valgte slægter mødes.
+- **Perioden er en tidslinje** med to håndtag. Oplysninger uden årstal nævnes og kan tages med.
+
+Svagest er mellemafstanden ved mange slægter, hvor der stadig er mange tal. Ikke prøvet: rigtige data og grundkort, steder uden for Danmark og deling.
+
 Valget bygges i `packages/core`, så web og mobil bruger de samme regler. Mobilens skærm læser fortsat gennem `useKortData()`.
 
 ## Rækkefølge
