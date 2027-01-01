@@ -26,12 +26,14 @@ SELECT coalesce(json_agg(json_build_object('navn', c.relname, 'tabel', c.relkind
 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v','m')"""
 
 # Kun funktioner, en klient må kalde. Biografiernes red_* får først rettigheden ved en særskilt aktivering, så alle red_* er med.
+# Undtaget er red_luk_import*: importens fortrydelsesfrist lukkes kun af et menneske i en terminal, så appene må ikke kunne kalde den.
 FUNKTIONER = """
 SELECT coalesce(json_agg(json_build_object('navn', p.proname, 'navne', coalesce(p.proargnames, '{}'), 'retning', p.proargmodes, 'typer', (
   SELECT json_agg(t.typname ORDER BY u.o) FROM unnest(coalesce(p.proallargtypes, p.proargtypes::oid[])) WITH ORDINALITY u(x, o) JOIN pg_type t ON t.oid = u.x),
   'valgfri', p.pronargdefaults, 'svar', r.typname, 'tabel', c.relname, 'flere', p.proretset) ORDER BY p.proname COLLATE "C", p.oid::regprocedure::text COLLATE "C"), '[]')
 FROM pg_proc p JOIN pg_type r ON r.oid = p.prorettype LEFT JOIN pg_class c ON c.reltype = r.oid
 WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND r.typname <> 'trigger'
+  AND p.proname NOT LIKE 'red\\_luk\\_import%'
   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
   AND (p.proname LIKE 'red\\_%' OR has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))"""
 

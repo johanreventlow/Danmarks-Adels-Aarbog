@@ -427,8 +427,6 @@ export type Database = {
       red_kortredaktoer_liste: { Args: Record<string, never>; Returns: Json };
       red_lock_1939_v50_name_completion: { Args: { m: string | null }; Returns: undefined };
       red_lock_reimport_name_completion: { Args: { p_manifest_sha256: string | null; p_source_id: number | string | null; p_profile_id: string | null }; Returns: undefined };
-      red_luk_import_vindue: { Args: { p_import_id: string | null }; Returns: Json };
-      red_luk_import_vindue_nu: { Args: { p_import_id: string | null; p_import_key: string | null; p_koersel: number | string | null }; Returns: Json };
       red_marker_post: { Args: { p_fra: number | string | null; p_til: number | string | null; p_rolle: string | null; p_source_id: number | string | null; p_citat: string | null }; Returns: number };
       red_marriage_ordinal_correction_input: { Args: { p_source_id: number | string | null }; Returns: Json };
       red_match_personer: { Args: Record<string, never>; Returns: Json };
