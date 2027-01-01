@@ -89,6 +89,16 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
     expect(screen.getByRole('columnheader', { name: /2018.*forbliver synlig/ })).toBeTruthy();
   });
 
+  test('personens egen post i den ældre bog står forrest, når den nyere kun nævner personen (R39-20)', async () => {
+    const [egen, omtalt] = await mocks.fetchMatchPersoner();
+    mocks.fetchMatchPersoner.mockClear();
+    mocks.fetchMatchPersoner.mockResolvedValue([{ ...egen, bogReferencer: [{ sourceId: 3, linje: null, nr: 1, slaegtledLokal: null, slaegtledGennem: null, kuld: null, grenNavn: null }] }, omtalt]);
+    render(<SammenlignUdgaver role="redaktor" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sammenlign' }));
+    expect(await screen.findByRole('columnheader', { name: /2018.*foldes ind/ })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: /1939.*forbliver synlig/ })).toBeTruthy();
+  });
+
   test('bekræfter lokalt uden at genhente de globale datasæt', async () => {
     mocks.submitChange.mockResolvedValue({
       dryRun: false,

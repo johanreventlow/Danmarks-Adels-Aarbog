@@ -4,9 +4,9 @@ import { erAdelsTitel } from './adelsTitler';
 import { byggUdgaveFakta } from './editionFacts';
 import type { Udgave, UdgaveFaktaInput } from './editionFacts';
 import type { RedaktionsLinje, Rettemaal } from './redaktionsLinjer';
-import { leveaarVirkning } from './leveaar';
+import { leveaarForGruppe, leveaarVirkning } from './leveaarGruppe';
 import { kildetekstUdenValg } from './redaktionensOplysning';
-import type { LivsRaekke, Mistet } from './leveaar';
+import type { LivsRaekke, Mistet } from './leveaarGruppe';
 import type { PublicPersonFactRow } from './personFacts';
 
 export type BedreMaal =
@@ -45,6 +45,14 @@ export function maalForBedreOplysning(l: RedaktionsLinje, nyesteId: string,
   if (m.spaerret) return { slags: 'lukket', grund: m.spaerret };
   if (m.valgtAssertionId == null) return { slags: 'lukket', grund: 'uden-valg' };
   return { slags: 'ret', personId: m.personId, factId: m.factId, assertionId: m.valgtAssertionId, udgave: m.udgave, ...(m.egen ? { erstatEgen: true as const } : {}) };
+}
+
+/** Rækken, en ny fødsel eller død skal stå på for at kunne ses i leveårene: den kanoniske (først), eller den nyere bogs,
+ *  når årene tages derfra. */
+export function datoRaekke(raekker: LivsRaekke[]): string {
+  const { kildeId } = leveaarForGruppe(raekker);
+  const kilde = raekker.find((r) => r.id === kildeId)?.udgaveAar, kanonisk = raekker[0].udgaveAar;
+  return kilde != null && kanonisk != null && kilde > kanonisk ? kildeId : raekker[0].id;
 }
 
 export type LaeserVirkning = 'navn' | 'titel' | 'leveaar' | 'leveaar-maaske' | 'ikke'
