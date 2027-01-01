@@ -1,5 +1,14 @@
 # Changelog
 
+## 2027-01-01 — Billeder kan lægges op direkte under »Billeder« i Redaktionen (#552)
+
+En redaktør kan trykke »+ Upload billede« på siden Billeder uden først at åbne en person, et gods eller et våben. Billedet gemmes uden tilknytning, ligger i køen »Løse«, og dets filside
+åbnes bagefter. Findes billedet allerede, oprettes det ikke igen; i stedet kan dets filside åbnes. Kun web, ingen databaseændring.
+
+## 2027-01-01 — Advarslen øverst bliver ikke stående, når koblingerne er hentet igen (rest af #860 R39-12)
+
+Kan koblingerne til samme person ikke hentes efter et gem i webredaktionen, står fejlen nu kun i de to felter, der bruger dem, med »Prøv igen«. Ingen databaseændring.
+
 ## 2027-01-01 — Redaktionen åbner den samlede personside på telefon (#552)
 
 Trykker en redaktør på telefon på en person i personlisten, i søgningen eller under »Seneste ændringer«, åbnes den samlede side med det samme (review 40, R40-11).

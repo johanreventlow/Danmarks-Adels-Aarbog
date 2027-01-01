@@ -155,7 +155,7 @@ export async function ensureExistingMediaLinked(
 
 export async function executeMediaDedupResume(
   args: {
-    dryRun: boolean; mediaId: string; alreadyLinked: boolean; target: MediaDedupTarget;
+    dryRun: boolean; mediaId: string; alreadyLinked: boolean; target: MediaDedupTarget | null; // null: billedet skal ikke knyttes til noget
     large: ResizedVariant; variants: ResizedVariant[];
   },
   deps: LinkDeps & {
@@ -164,6 +164,7 @@ export async function executeMediaDedupResume(
 ): Promise<{ kind: 'dry-run' | 'completed' }> {
   if (args.dryRun) return { kind: 'dry-run' };
   await deps.resume(args.mediaId, args.large, args.variants);
-  await ensureExistingMediaLinked(args, deps);
+  if (args.target) await ensureExistingMediaLinked({ ...args, target: args.target }, deps);
+  else await deps.refresh();
   return { kind: 'completed' };
 }
