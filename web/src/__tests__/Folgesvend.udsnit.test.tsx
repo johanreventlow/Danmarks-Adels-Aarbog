@@ -80,7 +80,7 @@ const start = async (sti: string) => { window.history.replaceState(null, '', sti
 const side = () => screen.queryByTestId('side')?.textContent ?? null;
 const udskudt = () => { let loes!: (v: unknown) => void; const p = new Promise((r) => { loes = r; }); return { p, loes: async (v: unknown) => { await act(async () => { loes(v); }); await ro(); } }; };
 
-beforeAll(hentAlleSider);
+beforeAll(async () => { await hentAlleSider(); await import('../data/udsnit'); }); // første hentning af filen er langsommere end ro()
 beforeEach(() => {
   vi.resetAllMocks();
   window.localStorage.clear();
