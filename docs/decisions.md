@@ -12,6 +12,69 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   (går i stykker i 42 px) og 50 px (lange navne knækker på telefon).
 - **Mobilappen** viser stadig farve. Dens filter kan ikke bruge samme kurve og skal have sin egen udgave.
 
+## BESLUTTET: kortet på web og mobil viser alle slægter, valgte slægter eller en persons aner (projektejeren, 2027-01-02)
+
+- **»Viser«** er kortets ene valg: alle slægter, op til fire slægter eller en persons egne steder, aner eller aner med familier. Det kan altid ses og nulstilles.
+- **Alle slægter begynder roligt** med tal pr. landsdel og godserne først. Et tryk på en landsdel holder fast i den, og byernes navne er holdepunkter. Et tal på kortet er
+  altid antal steder.
+- **Perioden ændrer aldrig, hvilke slags oplysninger der vises.** Steder uden årstal står nedtonet; det følger 2026-12-07.
+- **Våbnene står på kortet,** når der er valgt slægter eller aner. Vælges flere slægter, står der, hvor og hvordan de mødes.
+- **Et steds panel** begynder med læserens egen forbindelse til stedet. Et gods viser ejerslægterne over tid med våben og synlige huller.
+- **Intet skjules i stilhed** betyder, at kortet siger til, når det selv udelader noget. Det, læseren har valgt fra, nævnes ikke.
+- **En persons kort** begynder med egne steder fra personens side og med anerne fra »Dine aner«. Steder uden for Danmark har egen linje.
+- *Hvorfor:* kortet kan ikke læses med alle steder på én gang, og en læser uden slægtskab skal også kunne begynde. *Fravalgt foreløbig:* deling af et udsnit,
+  rejseruter mellem en persons steder og historiske grænser.
+- Godkendt ud fra to klikbare prøver med opdigtede steder; den anden efter input fra Codex. Intet er bygget, og ingen læsere har prøvet det.
+
+## BESLUTTET: stamtræet på web er ét stort træ med to afstande, Familie og Slægt (projektejeren, 2027-01-01)
+
+- **Familie** er nærbilledet med bedsteforældre, forældre, søskende og børn. **Slægt** er samme træ på afstand, som man trækker rundt i, zoomer i og folder ud; det begynder
+  med tre led op og to ned. Ordene er appens.
+- **Antal led op** vælges, fra to til seks. **Linjen kan følges op** gennem fædrene eller mødrene til den ældste kendte ane; resten er lukket.
+- **Fem og seks led vises som fire grene** (2/1): farfars, farmors, morfars og mormors aner står som små træer af våben. Man åbner én ad gangen, også længere inde, og de
+  andre bliver til en række øverst. Det er svaret på, at navnene ikke kan læses så langt ude. »Vis alle personer« giver hele tegningen. Telefonen begynder med grene ved tre led.
+- **Samme slægtskab fra alle sider** (2/1): halvsøskende hænger på deres egne forældre, uanset hvem der er i midten, og den anden forælder vises.
+- **Tilbage** (2/1) genskaber det forrige billede: udgangspunkt, valgt person, udfoldede grene, zoom og placering.
+- **Uden en valgt person** (2/1) spørger siden »Hvem vil du begynde med?« med søgning, »Er de i familie?« og slægterne.
+- **En person, læseren ikke har adgang til,** nævnes slet ikke (2/1), heller ikke i antal, rækkefølge (»nummer 4 af 12«) eller ægteskabsnumre.
+- **»I familie?«** tegner forbindelsen i træet, viser den led for led og forklarer den på almindeligt dansk med ordene fra `packages/core/src/relationship.ts` (#444).
+  Formodede led nævnes i teksten og tegnes stiplet.
+- **En ane, der står flere steder,** er mærket, og alle veje til anen kan vises samtidig. En sikker vej går forud for en lige så kort, der er formodet; den usikre nævnes.
+- **Ægtefæller har egne kort,** og børnene hænger på det rigtige ægteskab. I en stor søskendeflok vises de nærmeste, til resten åbnes. Generationernes navne og fødselsår
+  står til venstre. Knapperne på det valgte kort har ord.
+- En person vises i et panel ved siden af træet. Usikre slægtskaber og personer, der står flere steder i træet, kan ses (invariant 7).
+- **Våbnene i træet står i farve.** Det er en undtagelse fra reglen om blæk ved en person (samme dag): i blæk bliver slægterne næsten ens, og så ses det ikke, hvor de mødes.
+  Personer uden våben, ofte de indgiftede, har intet våben i træet.
+- Hele slægten på én gang hører til i kolonnerne på slægtens side, som hedder »Aarbogen« ligesom i appen.
+- *Hvorfor:* telefonen viser et lille stykke ad gangen, en stor skærm kan vise sammenhængen. Bredden sætter grænsen: 4 led op kan kun være på skærmen ved en fjerdedel størrelse.
+- *Fravalgt foreløbig:* vifteform, godser i træet, »hvem levede i …« og fortællinger langs linjen. De afhænger af, hvor mange personer der har oplysningerne.
+- Godkendt ud fra tre klikbare prøver med opdigtede personer (den tredje 2/1); anden og tredje efter input fra Codex. Intet er bygget, og ingen læsere har prøvet det.
+
+## BESLUTTET: samme menupunkter i samme rækkefølge på web og i appen (projektejeren, 2027-01-01)
+
+- **Hovedmenu:** Slægter · Stamtræ · Kort · Søg. Appen har Hjem forrest som fane; på web er det navnet til venstre. Web har Søg som felt og Min side og login til højre.
+  Appens fane »Dit stamtræ« skifter navn til »Stamtræ« (ændrer P5 i mobilens navigationsdesign, 2026-12-04). »Personer« og »Slægtskab« udgår af webbens menu;
+  »Personer« åbner i dag samme side som søgningen.
+- **En slægts række:** Oversigt · Personer · Stamtræ · Kort · Besiddelser · Våben, og Præsensliste til sidst, hvor den findes.
+- **»Er vi i familie?«** har ikke sit eget menupunkt, men tre faste pladser begge steder: øverst på forsiden og Hjem, inde i Stamtræ og på hver personside.
+- *Hvorfor:* web og app har de samme læsere. Gratis adgang på web skal ikke være større end i appen; det bliver højst eksempler (se 2026-12-23 om forside og smagsprøve).
+  *Fravalgt:* eget punkt til »Er vi i familie?« på web. Hvilke profiler eller dele af slægter der bliver eksempler, er ikke afgjort. Intet er bygget.
+
+## BESLUTTET: navigationen bygger på emnet først og visningen bagefter (model 1), med Kort, Søg og slægtskab som egne indgange (projektejeren, 2027-01-01)
+
+- **Reglen:** menuen fører til en ting, og på tingen vælger man, hvordan den vises. En slægt og en person har hver deres side, uanset hvor læseren kom fra; steder og
+  genstande kan senere få det samme. En person må aldrig være afhængig af, at der kan udpeges én rigtig slægt.
+- **Selvstændige indgange:** Kort og Søg åbner altid på tværs af hele Aarbogen. »Er vi i familie?« får en fremtrædende plads på web og i appen og hedder det begge steder.
+- **Ingen række for hele Aarbogen:** rækken under menuen vises kun på en slægt eller en person.
+- **Filtre er en tredje ting ved siden af emne og visning.** De kan altid ses og nulstilles og påvirker aldrig andre faner i det skjulte. Kort og Søg får deres eget
+  slægtsfilter, også med flere slægter. Det præciserer mobilens regel om, at kun fanen Slægter har en valgt slægt (2026-12-04).
+- **Stamtræet spørger, hvem man vil begynde med,** når intet er valgt. Det falder aldrig tilbage til Reventlows stamfader.
+- **Skift af slægt bevarer visningen** (i dag lander man på slægtens forside).
+- **Personsiden forbliver én side.** Rækken springer til afsnittene; kun Stamtræ og Kort åbner for sig, og det tomme vises ikke. **Appens Hjem beholder strømmen.**
+- *Hvorfor:* læseren kan gå fra slægt til gods til person uden at vælge forfra, og et værktøj skal ikke gætte, hvad det skal vise. *Fravalgt:* model 2, hvor menuen
+  fører til værktøjer med en »Viser«-boks. Vurderet af Claude og Codex ud fra samme oplæg; ingen læsere er spurgt endnu.
+- **Menuens ord** er afgjort samme dag (ovenfor). Resten af [designudkastet](superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md) er forslag. Intet er bygget.
+
 ## BESLUTTET: et forhold kan fjernes, når redaktionen selv har oprettet det (#552, 2027-01-01)
 
 - **Hvad:** `red_slet_familie` fjerner et forhold uden børn, som er oprettet i Redaktionen, og som intet peger på. Det kan fortrydes. Personerne røres ikke.
@@ -104,6 +167,19 @@ Gælder leveår (floruit), dåb og begravelse fra et tillæg. Planens valg 1 og 
 - **Det, der bliver, står altid på kontrollisten,** for søgningen finder ikke stavefejl, kælenavne eller »deres søn«.
 - **Gælder kun `vielse`,** ikke skilsmisse. En familie, der kun har én forælder og ingen andre børn tilbage, slettes stadig helt, også vielsen.
 - **Dialogen siger før sletningen, hvor mange udgivne importer der ikke længere kan fortrydes,** når bogens tekst dækkes. Før stod det først i svaret bagefter.
+
+## BESLUTTET: web og app har samme grundidé: samme opbygning og samme ord, forskellig form og vægt (projektejeren, 2026-12-29)
+
+- **Reglen:** web og app har samme opbygning og samme ord: hvilke steder der findes, hvad de hedder, deres adresser, og hvad en visning viser. De må være forskellige i
+  form og vægt: forsiden, menuens form (en række øverst på web, faner i bunden af appen) og det, kun den ene kan, fx »her hvor jeg står« i appen og Redaktionen på web.
+- **Prøven:** en forskel må kun blive, hvis den kommer af situationen (skærm, brug undervejs, gæst uden login). Kommer den kun af, at de to er bygget hver for sig, skal
+  den væk.
+- *Hvorfor:* de samme mennesker bruger begge dele; læserne følger ikke enheden (appen er for medlemmer og abonnenter, altså også forskere); og hvert problem med flere
+  slægter skulle ellers løses to gange. *Fravalgt:* at holde fast i »bevidst forskellige«.
+- **Afløser** præmis 1 i review 26 (2026-07-09, »De skal ikke konvergere strukturelt«) og P1 i mobilens navigationsdesign (bekræftet 2026-12-04). Fælles ordforråd og
+  adresser gælder fortsat. Mobilens fem faner ændres ikke af denne beslutning.
+- **Læsere uden slægtskab,** fx forskere og adelsinteresserede, skal tænkes med i revisionen af web og kort.
+- **Senere afgjort:** emnet vælges før visningen (2027-01-01, øverst). Et valg af menupunkter på web blev trukket tilbage samme nat.
 
 ## BESLUTTET: nye børn og ægtefæller i et tillæg (planen `2026-12-28-tillaeg-nye-personer.md`, #883; 2026-12-28, bygget, ikke i prod)
 
