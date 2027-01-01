@@ -10,7 +10,7 @@ import { T } from '../../theme';
 import type { SideProps } from '../HvadErGalt';
 import { laeserTekster, type LaeserGrundlag } from '../laeserneSer';
 import { Panel } from '../Panel';
-import { gentjekFakta } from '../samletData';
+import { gentjekFakta, raekkeForNyt } from '../samletData';
 import { NOTE } from '../udseende';
 import { UDEN_EVIDENS } from './beskeder';
 import { kildebogensUdsagn, modsigerBogen } from './kildebogen';
@@ -19,8 +19,9 @@ import { OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 
 /** Felterne, der kan tilføjes: dem, den gamle skærm kan oprette, og som hverken den nyeste række, en skjult linje eller en linje, der
  *  er redaktionens, har: den rettes fra sin linje. */
-export function tilfoejbareFelter(a: { linjer: RedaktionsLinje[]; rows: PublicPersonFactRow[] }, nyesteId: string, grundlag: LaeserGrundlag | null, foedtISlaegten: boolean): string[] {
-  const optaget = new Set(a.rows.filter((r) => String(r.person_id) === nyesteId).map((r) => r.faktatype));
+export function tilfoejbareFelter(a: { linjer: RedaktionsLinje[]; rows: PublicPersonFactRow[] }, nyesteId: string, grundlag: LaeserGrundlag | null, foedtISlaegten: boolean, datoId = nyesteId): string[] {
+  const optaget = new Set(a.rows.filter((r) => String(r.person_id) === nyesteId || (String(r.person_id) === datoId && (r.faktatype === 'fødsel' || r.faktatype === 'død')))
+    .map((r) => r.faktatype));
   for (const l of a.linjer) if (!optaget.has(l.faktatype) && ((l.redaktionens !== null && l.kunI === null) || laeserTekster(l, grundlag, foedtISlaegten).raaMaerke)) optaget.add(l.faktatype);
   // Navnet rettes, det tilføjes ikke. Et eget slægtsnavn har kun virkning for født i slægten.
   return [...FELT_DEFS, ...EKSTRA_FELT_DEFS].map(([felt]) => felt).filter((felt) => felt !== 'navn' && (foedtISlaegten || !felt.startsWith('slaegtsnavn')) && !optaget.has(FELT_FAKTATYPE[felt]));
@@ -37,8 +38,9 @@ export function Tilfoej(p: SideProps & { felter: string[] | null }) {
   const kan = p.felter !== null; // null: fakta eller evidens kunne ikke hentes. Panelet bliver, så det skrevne kan læses.
   const felter = p.felter ?? [];
   const faktatype = felt && FELT_FAKTATYPE[felt];
+  const raekkeId = raekkeForNyt(samlet, faktatype ?? '');
   const maal: Skrivemaal | null = kan && felt && faktatype && felter.includes(felt)
-    ? { noegle: `opret:${felt}`, aftryk: felt, personId: nyesteId, felt, faktatype, gammel: null } : null;
+    ? { noegle: `opret:${felt}`, aftryk: felt, personId: raekkeId, felt, faktatype, gammel: null } : null;
   // Er den valgte kommet til imens, står den der stadig, så feltet ikke skifter af sig selv.
   const valgmuligheder = felt && !felter.includes(felt) ? [felt, ...felter] : felter;
   const nyesteHar = (type: string) => alt.rows.some((r) => String(r.person_id) === nyesteId && r.faktatype === type);
@@ -65,7 +67,7 @@ export function Tilfoej(p: SideProps & { felter: string[] | null }) {
       )}
       {/* Den gamle visning kan heller ikke: dér får den titel, der er, kun en oplysning mere. */}
       {nyesteHar('titel') && <div style={{ ...NOTE, marginTop: 6 }}>Endnu en titel kan ikke tilføjes endnu.</div>}
-      <div style={{ ...NOTE, marginTop: 6 }}>Den lægges på personen i {p.udgaveNavn(nyesteId) ?? 'den nyeste udgave'}.</div>
+      <div style={{ ...NOTE, marginTop: 6 }}>Den lægges på personen i {p.udgaveNavn(raekkeId) ?? 'den nyeste udgave'}.</div>
       {!kan && <p role="alert" style={{ ...NOTE, color: T.danger }}>{UDEN_EVIDENS}</p>}
       {kan && felt && !maal && <p role="alert" style={{ ...NOTE, color: T.danger }}>Personen har nu denne oplysning. Ret den fra dens linje.</p>}
       <OplysningForm {...p} maal={maal} valgNr={valgNr} titel="Tilføj oplysning" ugemt={{ noegle: 'samlet:ny:tilfoej', navn: 'Ny oplysning' }}

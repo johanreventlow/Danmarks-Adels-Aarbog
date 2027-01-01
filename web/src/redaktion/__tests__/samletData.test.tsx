@@ -81,7 +81,7 @@ describe('hentSamlet', () => {
   test('livsrækkerne har alle gruppens id\'er, den nyeste først, også uden datoer eller uden række', async () => {
     db.tabeller.person = db.tabeller.person.filter((p) => p.id === Number(NY));
     expect((await hentSamlet(model(), GRUPPE)).livsraekker).toEqual([
-      { id: NY, foedt: '1702', doed: null, floruit: null }, { id: GAMMEL, foedt: null, doed: null, floruit: null }]);
+      { id: NY, foedt: '1702', doed: null, floruit: null, udgaveAar: null }, { id: GAMMEL, foedt: null, doed: null, floruit: null, udgaveAar: null }]);
   });
   test('uden_evidens: fejler én rækkes evidens, er evidensen null, og resten står', async () => {
     db.fejl.add(`fact:${GAMMEL}`);
