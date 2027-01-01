@@ -116,7 +116,7 @@ databasen selv hver sætning efter 1 sekund, og så er intet ændret.
 | `L2_AFBRUDT_EFTER`, `L2_OK_MANGLER` | Ændringen er gemt, men kørslen blev ikke færdig med at sige det | Kør `--efter`; kør ikke ændringen igen |
 | `L2_EFTER`, `L2_MAAL`, `L2_MAAL_TOM` | Ændringen er gemt, men efterkontrollen er rød | Stop, og vis linjerne |
 | Andre med `L2_GP_`, `L2_BACKUP`, `L2_FORBINDELSE`, `L2_CHECKOUT`, `L2_IKKE_LOKAL`, `L2_TESTFLAG` | Scriptet kom ikke i gang, eller kopien duer ikke. Prod er ikke ændret | Læs teksten efter koden, ret det, og kør igen |
-| `L2_FORTRYD_BRUGT` | Reglerne er i brug. Intet er rullet tilbage | Fortryd importen først (nedenfor) |
+| `L2_FORTRYD_BRUGT` | Reglerne er i brug; linjen siger af hvad. Intet er rullet tilbage | Nævner den `importer` eller `paastande`: fortryd importen først. Nævner den kun `bindinger`: stop (»Vejen tilbage« nedenfor) |
 | `L2_FORTRYD_DRIFT` | En senere ændring bygger på blokken. Intet er rullet tilbage | Stop, og vis linjerne |
 
 ### Vejen tilbage
@@ -133,52 +133,79 @@ efter, så ingen kan nå at skrive imens. Vejen er da:
 
 Er fristen lukket, kan blokken ikke rulles tilbage uden at miste data. Så er svaret en rettelse fremad: en ny blok.
 
+**Står der kun `bindinger`** og hverken `importer` eller `paastande`, kommer de ikke fra en import, og der er ingen import at fortryde. En redaktør har selv knyttet en af bogens
+læsninger til en oplysning, fx en dekoration. Den kobling kan ikke fortrydes eller slettes; databasen gemmer den altid, så man kan se, hvad der blev besluttet. Gør sådan:
+
+1. Stop, og lad blokken ligge. Koblingen har ikke ændret oplysningen, og blokken skriver ikke noget af sig selv.
+2. Sig det til projektejeren med linjen fra scriptet. Den viser kun antal.
+3. Slå ikke databasens spærring fra, og slet ikke koblingen i hånden. Skal noget i blokken ændres, sker det fremad: en ny blok.
+
 **En adgang gives ikke tilbage.** I prod må Supabases egen rolle `service_role` i dag kalde `red_ret_ocr_paastand`, fordi Supabases standard gav alle rettigheder, da funktionen blev
 lavet. Blokken fjerner den adgang. Reglen i `db-rls.sql` er, at kun indloggede redaktører må, hjemmesiden, appen og gæster bruger ikke rollen, og adgangen var aldrig et valg.
 At give den tilbage ville genåbne noget, ingen har bedt om. Det er den eneste rettighed, der er anderledes efter blok og tilbagerulning.
 
 ## 6. Importen af L2 bagefter
 
-Kræver projektejerens særskilte ja. Der er endnu intet program til den; rækkefølgen her er prøvet trin for trin på en kopi af prod 1/1-2027. Alt arbejde med arket sker i en privat
-mappe (`chmod 700`) uden for git, og prøves på en kopi, før det gøres i prod. Scripts uden sti ligger i `.claude/skills/daa-extract/scripts/`. `<L2>` er den nye imports nøgle,
-`<grundbog>` nøglen på den import, der oprettede personerne.
+Kræver projektejerens særskilte ja. Der er endnu intet program til den; rækkefølgen er prøvet trin for trin på en kopi af prod 1/1-2027, undtagen fortryd og udgiv igen (trin 2), som
+kun er prøvet med opdigtede data. Alt arbejde med arket sker i en privat mappe (`chmod 700`) uden for git, og prøves på en kopi, før det gøres i prod. Scripts uden sti ligger i
+`.claude/skills/daa-extract/scripts/`. `<L2>` er den nye imports nøgle, `<grundbog>` nøglen på den import, der oprettede personerne.
 
 **A. På en frisk kopi af prod, taget efter blokken:**
 
 1. **Bind både L2 og L3, før L2 skrives.** L2 lægger oplysninger på de samme personer, og når de er skrevet, kan L3's plan ikke laves igen. Gør dette i hver sin mappe for
    `L2` og `L3`: `faktatillaeg.py udtraek --import-key <grundbog>`, læg det godkendte `udsnit.json` ind, `faktatillaeg.py plan`, og
    `faktatillaeg_binding.py --godkendt <det godkendte ark> --leverance L2` (eller `L3`). Stopper bindingen, er der rettet noget i prod, siden arket blev godkendt: lav et nyt ark.
-2. Gå trin B-E igennem på kopien. Først når alt er grønt dér, gøres det i prod.
+2. **Øv hele forløbet på kopien, og brug en kopi af mapperne.** Kopiér begge mapper (`cp -Rp <mappe> <mappe>-oevelse`), og øv kun i kopierne. `faktatillaeg_binding.py --efter-import`
+   skriver nemlig oven i `binding-L3.json` og kan kun gøre det én gang; er den brugt i øvelsen, stopper den rigtige fornyelse (trin 17). Øvelsen er:
+   - trin 5-7 og hele C, D og E, som de står (sikkerhedskopierne i trin 13 hører kun til prod),
+   - **fortryd:** `build_import_manifest.py … --fortryd`, `apply_reimport.R … --fortryd --dry-run`, tilladelser med den sum, prøven skriver
+     (`fortryd_preview_sha256`), og samme kommando med `--apply`. Kør `synlige.sql`: filen skal være ens med den fra før udgivelsen,
+   - **udgiv igen:** `public.red_genaabn_import(<L2's id>)` som redaktør, byg pakken igen af samme ark, og udgiv. Trin 14 og 15 skal give det samme som første gang.
 
-**B. Gør klar:**
+   Først når alt er grønt dér, gøres det i prod med de rigtige mapper.
 
-3. Gem, hvem gæster kan se nu: `tools/praesensliste-import/synlige.sql`.
-4. Registrér, at grundbogens frist er lukket: `public.red_luk_import_vindue(<grundbogens id>)` som redaktør. Den skriver kun noget, hvis fristen allerede er udløbet. Svarer den
+**B. Gør klar i prod:**
+
+3. **Varsl alle sessioner**, der arbejder med databasen, og vent på svar. Ingen anden ændring i prod, før trin 19 er færdigt. Sig til redaktørerne: **gem ikke i Redaktionen imens.**
+   En rettelse undervejs kan stoppe udgivelsen, og en rettelse bagefter kan lukke for fortrydelsen.
+4. **Frisk sikkerhedskopi**, før noget skrives: `zsh tools/sikkerhedskopi/sikkerhedskopi.zsh kopi`.
+5. Gem, hvem gæster og medlemmer kan se nu: `tools/praesensliste-import/synlige.sql`.
+6. Registrér, at grundbogens frist er lukket: `public.red_luk_import_vindue(<grundbogens id>)` som redaktør. Den skriver kun noget, hvis fristen allerede er udløbet. Svarer den
    `"lukket": false`, så stop: basen afviser et tillæg oven på en bog, der stadig kan fortrydes (`TILLAEG_GRUNDLAG_FRIST_AABEN`).
-5. Opret profilen og importen: grundbogens profil med et tilføjet `tillaeg` (`grundlag` = `<grundbog>`, `bogtekst` = `ingen`, `praedikater` = titel, tilnavn, dekoration, floruit, dåb,
+7. Opret profilen og importen: grundbogens profil med et tilføjet `tillaeg` (`grundlag` = `<grundbog>`, `bogtekst` = `ingen`, `praedikater` = titel, tilnavn, dekoration, floruit, dåb,
    begravelse og vielse), og så `public.red_create_import`.
 
 **C. Ark og pakke:**
 
-6. Hent forslagene med `tillaeg_forslag.sql`, læg `afgoerelser.json` ind, og lav arket: `faktatillaeg_ark.py --godkendt … --mappe …`. Alle datokort skal være besvaret.
-7. Hent tallene med `maal.sql`, og byg pakken: `build_import_manifest.py --tillaeg ark.json --forslag forslag.json --ud-mappe pakke`.
-8. Opdatér databasens statistik: `tools/praesensliste-import/analyse.sql`.
-9. Prøv hele pakken uden at gemme: `apply_reimport.R --tillaeg … --pakke-sha256 … --forventet-maal … --dry-run`. Se tid og antal.
+8. Hent forslagene med `tillaeg_forslag.sql`, læg `afgoerelser.json` ind, og lav arket: `faktatillaeg_ark.py --godkendt … --mappe …`. Alle datokort skal være besvaret.
+9. **Gennemse datoerne linje for linje mod bogens ord, før pakken bygges.** Programmet kan se, at en dato ikke passer til ordene, men ikke, at den er læst forkert.
+   - `datoer.json`: hver linje har bogens ord og de læste grænser. Passer år, dag og »før«, »efter« eller »omkring«? Er det datoen for netop den hændelse?
+   - `datoer-sammenhaeng.json`: de datoer, som ikke står i ordene selv, fx »25. s.m.«. Slå hver af dem op i bogen; året står før i posten. `hvorfor` er grunden fra udsnittet.
+
+   Er en linje forkert, så ret `udsnit.json` i det godkendte ark, få arket godkendt igen, og begynd forfra med trin 1. Ret aldrig i `ark.json`.
+10. Hent tallene med `maal.sql`, og byg pakken: `build_import_manifest.py --tillaeg ark.json --forslag forslag.json --ud-mappe pakke`.
+11. Opdatér databasens statistik: `tools/praesensliste-import/analyse.sql`.
+12. Prøv hele pakken uden at gemme: `apply_reimport.R --tillaeg … --pakke-sha256 … --forventet-maal … --dry-run`. Se tid og antal.
 
 **D. Udgiv:**
 
-10. Giv hver del af pakken sin tilladelse med `tools/7b-importstart/autoriser.R`, og kør samme kommando med `--apply`.
-11. Kør `synlige.sql` igen. Filen skal være ens med den fra trin 3: ingen er blevet synlig eller skjult.
-12. Sammenlign hver gemt oplysning med arket (ord, datogrænser og én kildehenvisning), og se et par af dem som gæst.
+13. **Endnu en frisk sikkerhedskopi** lige før udgivelsen (samme kommando som i trin 4), så trin 6 og 7 er med i den. Giv så hver del af pakken sin tilladelse med
+    `tools/7b-importstart/autoriser.R`, og kør kommandoen fra trin 12 med `--apply` i stedet for `--dry-run`. Pakken med tilladelser er en ny fil, så
+    `--pakke-sha256` skal være dens sum. En tilladelse gælder i 10 minutter.
+14. Kør `synlige.sql` igen med det samme. Filen skal være ens med den fra trin 5. **Er den ikke ens, så stop:** gå ikke videre, fortryd importen nu (nedenfor), kør `synlige.sql` en gang til,
+    og sig det til projektejeren. Vent ikke på at finde årsagen først. Filerne må ikke deles eller lægges i et issue.
+15. Sammenlign hver gemt oplysning med arket (ord, datogrænser og én kildehenvisning), og se et par af dem som gæst.
 
 **E. Lige bagefter:**
 
-13. Forny L3's binding på en ny, frisk kopi: `faktatillaeg_binding.py --leverance L3 --efter-import <L2>`. Gør det, før nogen retter i L2's oplysninger; en rettelse stopper fornyelsen.
-14. Kør `analyse.sql` igen, så siden ikke bliver langsom af de nye rækker.
-15. Se efter, at ingen vielse har mistet noget:
+16. Tag en frisk kopi af prod til fornyelsen; kopien fra trin 1 har ikke L2.
+17. Forny L3's binding på den nye kopi, i den rigtige mappe for L3: `faktatillaeg_binding.py --leverance L3 --efter-import <L2>`. Gør det, før nogen retter i L2's oplysninger; en
+    rettelse stopper fornyelsen.
+18. Kør `analyse.sql` igen, så siden ikke bliver langsom af de nye rækker.
+19. Se efter, at ingen vielse har mistet noget, og giv så besked om, at Redaktionen må bruges igen:
 
 ```sh
 zsh tools/vielse-tekst-ddl/koer-blok.zsh --optael
 ```
 
-Skal L2 tages tilbage, så prøv fortrydelsen først: `build_import_manifest.py … --fortryd` og `apply_reimport.R … --fortryd --dry-run`.
+**Skal L2 tages tilbage:** gør som under »fortryd« i trin 2, men i prod og med de rigtige mapper. Det virker, så længe importens frist er åben, og ingen har rettet i dens oplysninger.
