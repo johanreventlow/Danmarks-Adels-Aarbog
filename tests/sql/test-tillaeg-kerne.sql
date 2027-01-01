@@ -3,7 +3,8 @@
 -- Grupper: udsnit (opgave 2: private.tillaeg_udsnit), status (opgave 5a: private.tillaeg_tilstand og public.red_tillaeg_status), art (opgave 4:
 -- importarten og operationen tillaeg), sum (fixturens sum), udgivelse (opgave 5b) godkendelse (opgave 6) person (opgave 7), faktum (opgave 8), vielse (opgave 9),
 -- nye_godkendelse (blokken tillaeg-nye-personer, opgave 1), nye_navneled og nye_dublet (samme blok, opgave 2), nye_person (samme blok, opgave 3), nye_familie og nye_barn (samme blok, opgave 4 og 5), nye_udgivelse (samme blok, opgave 6), nye_fortryd (samme blok, opgave 7), nye_slet (samme blok, opgave 9), fortryd (opgave 10), program (opgave 11a: kun opsætning, se test-tillaeg-program.sh) binding (opgave 8: bindingstjekket og katalogerne svarer som deres gamle sql-udgaver)
--- og l2 (skriveren til øvrige oplysninger, import-kontrol/tillaeg-l2-skriver.sql; køres af test-tillaeg-l2.sh).
+-- og l2 (skriveren til øvrige oplysninger, import-kontrol/tillaeg-l2-skriver.sql) og nye_l2 (de øvrige oplysninger på en ny person og »Slet helt« af hende,
+-- import-kontrol/tillaeg-l2-nye.sql); de to sidste køres af test-tillaeg-l2.sh.
 -- Tidskravene (800 oplysninger 20 s, 130 personer og 200 vielser 5 s, hele fortrydelsen 30 s) gælder som de står. TILLAEG_TID_FAKTOR ganger dem på en maskine,
 -- hvis fart vi ikke styrer: CI bruger 3, for GitHubs maskiner er målt op til 2,2 gange langsommere fra kørsel til kørsel med samme kode.
 -- Alle data er opdigtede. Art og udgivelse gemmer fixturen i den disponible base, så senere transaktioner kan tage låsen først.
@@ -17,11 +18,11 @@ SELECT set_config('daa.tid_faktor',(:'tid_faktor'::numeric)::text,false) AS tid_
   \echo 'TILLAEG_KERNE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','nye_godkendelse','nye_navneled','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','binding','program','l2') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
-  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='nye_godkendelse' AS g_nye_godkendelse, :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet') AS g_godkendelse_faelles, :'gruppe' IN ('nye_godkendelse','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet') AS g_nye_kort, :'gruppe' IN ('nye_familie','nye_barn') AS g_nye_trin, :'gruppe'='nye_familie' AS g_nye_familie, :'gruppe'='nye_barn' AS g_nye_barn, :'gruppe'='nye_udgivelse' AS g_nye_udgivelse, :'gruppe'='nye_fortryd' AS g_nye_fortryd, :'gruppe' IN ('nye_udgivelse','nye_fortryd','nye_slet') AS g_nye_hel, :'gruppe'='nye_slet' AS g_nye_slet, :'gruppe' IN ('fortryd','frist_lukkes','frist_terminal','nye_fortryd','nye_slet') AS g_foto, :'gruppe'='nye_person' AS g_nye_person, :'gruppe'='nye_navneled' AS g_nye_navneled, :'gruppe'='nye_dublet' AS g_nye_dublet, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe' IN ('frist_lukkes','frist_terminal') AS g_frist, :'gruppe'='frist_terminal' AS g_terminal, :'gruppe' IN ('fortryd','frist_lukkes','frist_terminal') AS g_fortryd_faelles, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program, :'gruppe'='l2' AS g_l2,
-  :'gruppe' IN ('faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','nye_udgivelse','nye_fortryd','nye_slet','l2') AS g_fakta_faelles,
-  :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','l2') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
-  :'gruppe' IN ('art','udgivelse','godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','l2') AS g_art_faelles \gset
+SELECT :'gruppe' IN ('udsnit','status','art','sum','udgivelse','godkendelse','nye_godkendelse','nye_navneled','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','binding','program','l2','nye_l2') AS gruppe_kendt, :'gruppe'='udsnit' AS g_udsnit, :'gruppe'='status' AS g_status, :'gruppe'='art' AS g_art,
+  :'gruppe'='sum' AS g_sum, :'gruppe'='udgivelse' AS g_udgivelse, :'gruppe'='godkendelse' AS g_godkendelse, :'gruppe'='nye_godkendelse' AS g_nye_godkendelse, :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','nye_l2') AS g_godkendelse_faelles, :'gruppe' IN ('nye_godkendelse','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','nye_l2') AS g_nye_kort, :'gruppe' IN ('nye_familie','nye_barn') AS g_nye_trin, :'gruppe'='nye_familie' AS g_nye_familie, :'gruppe'='nye_barn' AS g_nye_barn, :'gruppe'='nye_udgivelse' AS g_nye_udgivelse, :'gruppe'='nye_fortryd' AS g_nye_fortryd, :'gruppe' IN ('nye_udgivelse','nye_fortryd','nye_slet','nye_l2') AS g_nye_hel, :'gruppe'='nye_slet' AS g_nye_slet, :'gruppe' IN ('fortryd','frist_lukkes','frist_terminal','nye_fortryd','nye_slet') AS g_foto, :'gruppe'='nye_person' AS g_nye_person, :'gruppe'='nye_navneled' AS g_nye_navneled, :'gruppe'='nye_dublet' AS g_nye_dublet, :'gruppe'='person' AS g_person, :'gruppe'='faktum' AS g_faktum, :'gruppe'='vielse' AS g_vielse, :'gruppe'='fortryd' AS g_fortryd, :'gruppe' IN ('frist_lukkes','frist_terminal') AS g_frist, :'gruppe'='frist_terminal' AS g_terminal, :'gruppe' IN ('fortryd','frist_lukkes','frist_terminal') AS g_fortryd_faelles, :'gruppe'='binding' AS g_binding, :'gruppe'='program' AS g_program, :'gruppe'='l2' AS g_l2, :'gruppe'='nye_l2' AS g_nye_l2, :'gruppe' IN ('nye_slet','nye_l2') AS g_egne_poster,
+  :'gruppe' IN ('faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','nye_udgivelse','nye_fortryd','nye_slet','l2','nye_l2') AS g_fakta_faelles,
+  :'gruppe' IN ('godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','l2','nye_l2') AS g_ark_faelles, :'gruppe' IN ('art','udgivelse') AS g_proevetrin,
+  :'gruppe' IN ('art','udgivelse','godkendelse','nye_godkendelse','nye_dublet','nye_person','nye_familie','nye_barn','nye_udgivelse','nye_fortryd','nye_slet','person','faktum','vielse','fortryd','frist_lukkes','frist_terminal','program','l2','nye_l2') AS g_art_faelles \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLAEG_KERNE_TEST_FEJL: ukendt gruppe'
@@ -5228,17 +5229,23 @@ BEGIN;
 SELECT pg_temp.tl_evidens('fact',-97329,'Kongelysdal',NULL) \g /dev/null
 COMMIT;
 SELECT pg_temp.ts_tjek('faren vises med sit eget slægtsnavn',visning_efternavn='Kongelysdal',visning_efternavn) FROM public.person WHERE id=-97301 \g /dev/null
-SELECT pg_temp.ar_profil('nu-ny',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['person.name','person.birth','person.death','person.title','person.occupation','event.marriage']))),
+SELECT pg_temp.ar_profil('nu-ny',-990061,pg_temp.ar_opsaetning(pg_temp.ar_tillaeg(NULL,'ny',ARRAY['person.name','person.birth','person.death','person.title','person.occupation','event.marriage']
+  ||CASE WHEN :'gruppe'='nye_l2' THEN ARRAY['person.floruit','person.baptism','person.burial','person.decoration'] ELSE '{}'::text[] END))),
   pg_temp.ar_import('nu-ny','nu-ny') \g /dev/null
 CREATE FUNCTION pg_temp.nu_import() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT id FROM private.creation_import WHERE import_key='nu-ny' $$;
 CREATE FUNCTION pg_temp.nu_persona(p_noegle text) RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT id FROM private.source_persona WHERE source_id=-990061 AND persona_key=p_noegle $$;
-\if :g_nye_slet
+\if :g_egne_poster
 -- Hver kildeperson har sin egen post med sine egne ord, som i en rigtig liste, så prøven kan se, hvis ord der bliver tilbage. Faderens post nævner moderen.
 CREATE TEMP TABLE ns_post(persona text PRIMARY KEY,tekst text NOT NULL,post jsonb);
 INSERT INTO ns_post(persona,tekst) VALUES ('nu-far','Ulrik Strandvang, Fyrpasser, g. 23. august 1981 m. Tjalfine Kvasthøj.'),('nu-mor','Tjalfine Kvasthøj, f. 17. marts 1953 i Bregnerup, Kornmåler.'),
   ('nu-b1','Snorrebald Pilfinger, f. 21. juli 1983, Rebslager i Tranholt.'),('nu-b2','Vimmeline Pilfinger, f. 9. oktober 1986, d. 28. februar 2019, Glarmester.'),
   ('nu-b3','Grumbert Oldenvæld, Skumringsfoged.'),('nu-mand','Bjarkolf Tangmose, g. 11. juni 2014, Tøndebinder.'),('nu-kendt','Møllevogter.'),('nu-loes','Løvsus Perlegrå.'),
   ('ns-ny','Kvistbert Mosegærde, f. 4. april 1991, Blikslager.');
+\if :g_nye_l2
+UPDATE ns_post SET tekst=tekst||' Døbt 4. september 1983 i Ørslevby Kirke. døbt 4. september 1983 i Ørslevby Kirke, Ridder af Kvastordenen.' WHERE persona='nu-b1';
+UPDATE ns_post SET tekst=tekst||' begravet 7. marts 2019 paa Ørslevby Kirkegaard.' WHERE persona='nu-b2';
+UPDATE ns_post SET tekst=tekst||' nævnt 2009 til 2011 i Ørslevby.' WHERE persona='nu-b3';
+\endif
 CREATE FUNCTION pg_temp.ns_poster() RETURNS void LANGUAGE plpgsql AS $$
 DECLARE b uuid:=pg_temp.tg_aabn(pg_temp.nu_import(),'{}','ns-poster-'||gen_random_uuid(),'source_evidence'); r record; v_run uuid; v_rend uuid;
 BEGIN
@@ -5279,9 +5286,17 @@ CREATE FUNCTION pg_temp.nu_skriv_forslag() RETURNS void LANGUAGE sql AS $$
   )
   INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal) SELECT i.id,(tg.post->'clauses'->>0)::uuid,'supporting',1 FROM i CROSS JOIN tg
 $$;
-\if :g_nye_slet
+\if :g_nye_l2
+INSERT INTO nu_f(navn,persona,praedikat,vaerdi,dag) VALUES ('b1-daab','nu-b1','person.baptism','"døbt 4. september 1983 i Ørslevby Kirke"','1983-09-04'),
+  ('b1-orden','nu-b1','person.decoration','"Ridder af Kvastordenen"',NULL),
+  ('b2-begravet','nu-b2','person.burial','"begravet 7. marts 2019 paa Ørslevby Kirkegaard"','2019-03-07'),
+  ('b3-naevnt','nu-b3','person.floruit','"nævnt 2009 til 2011 i Ørslevby"','2009-03-02');
+\endif
+\if :g_egne_poster
 -- Hvert forslag bygger på sin egen post.
+\if :g_nye_slet
 INSERT INTO nu_f(navn,persona,praedikat,vaerdi,dag) VALUES ('nsn-navn','ns-ny','person.name','"Kvistbert Mosegærde"',NULL),('nsn-foedt','ns-ny','person.birth','"4. april 1991"','1991-04-04');
+\endif
 CREATE OR REPLACE FUNCTION pg_temp.nu_skriv_forslag() RETURNS void LANGUAGE sql AS $$
   WITH i AS (
     INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,derivation_kind,confidence,status,method,extraction_run_id)
@@ -6653,6 +6668,11 @@ ROLLBACK;
 \echo 'OK slet_kendt_paa_fortrudt_kort'
 
 \echo 'OK tillaeg-kerne: nye_slet (22)'
+\endif
+
+-- ===== nye_l2 (#883): de øvrige oplysninger på en ny person =====
+\if :g_nye_l2
+\ir import-kontrol/tillaeg-l2-nye.sql
 \endif
 
 -- ===== vielse (opgave 9) =====

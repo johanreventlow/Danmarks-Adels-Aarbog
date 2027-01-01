@@ -6,6 +6,7 @@
 # 3) Hele db-migrations.sql kører to gange oven på den friske base, hvor de nye regler findes, og giver den samme base igen.
 # 4) Trinnet faktum, sletning og fortrydelse: gruppen l2 i tests/sql/test-tillaeg-kerne.sql (import-kontrol/tillaeg-l2-skriver.sql og
 #    tillaeg-l2-sletning.sql) på sin egen base, <databasenavn>_s. Lader dækningen de læste datoer stå, er »Slet helt« rød (<databasenavn>_d).
+# 5) De samme former på en ny person (blokken tillaeg-nye-personer): gruppen nye_l2, <databasenavn>_n.
 # Baserne bevares til inspektion. Opgraderingen fra prods SQL prøves i tests/sql/test-tillaeg-l2-upgrade.sh.
 set -euo pipefail
 name=${1:?databasenavn}
@@ -94,6 +95,8 @@ psql -X -q -v ON_ERROR_STOP=1 -d "$s" -f tests/sql/evidence-promotion-bootstrap.
   || { tail -5 "$tmp/byg-s.log" >&2; fail "basen til trinnene kunne ikke bygges"; }
 d="${name}_d"
 createdb -T "$s" "$d"
+n="${name}_n"
+createdb -T "$s" "$n"
 skriver() { psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v gruppe=l2 -f tests/sql/test-tillaeg-kerne.sql > "$tmp/skriver.log" 2>&1; }
 skriver "$s" && grep -qx 'OK tillaeg-kerne: l2 (1)' "$tmp/skriver.log" || { tail -12 "$tmp/skriver.log" >&2; fail "gruppen l2 er rød"; }
 for g in l2_slet_helt l2_fortryd_redaktoer l2_genudgivelse; do grep -qx "OK $g" "$tmp/skriver.log" || fail "gruppen l2 kørte ikke $g"; done
@@ -103,4 +106,8 @@ psql -X -q -v ON_ERROR_STOP=1 -d "$d" -c "DO \$m\$ DECLARE d text:=pg_get_functi
 if skriver "$d"; then fail "»Slet helt« er grøn, når de læste datoer bliver stående"; fi
 grep -qF 'intet af bogens tekst og ingen af de læste datoer er tilbage nogen steder: udgivet' "$tmp/skriver.log" || { tail -5 "$tmp/skriver.log" >&2; fail "uden dækning af datoerne fejlede prøven af en anden grund"; }
 echo "OK 4 trinnet faktum: form, sted, én værdi, flere værdier, »nævnt«-år, udgivelse, sletning, redaktørens arbejde, fortrydelse og ny udgivelse"
+# 5) En ny person får de samme former, og »Slet helt« tager bogens ord og de læste grænser (import-kontrol/tillaeg-l2-nye.sql).
+psql -X -q -v ON_ERROR_STOP=1 -d "$n" -v gruppe=nye_l2 -f tests/sql/test-tillaeg-kerne.sql > "$tmp/nye.log" 2>&1 && grep -qx 'OK tillaeg-kerne: nye_l2 (1)' "$tmp/nye.log" \
+  || { tail -12 "$tmp/nye.log" >&2; fail "gruppen nye_l2 er rød"; }
+echo "OK 5 en ny person får »nævnt«, dåb, begravelse og dekoration, og »Slet helt« tager ordene og grænserne"
 echo "OK test-tillaeg-l2"
