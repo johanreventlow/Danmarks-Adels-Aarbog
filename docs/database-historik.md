@@ -563,7 +563,8 @@ ingen forskel endnu:** hjemmesiden og appen bruger først opslagene i trin 2. In
   | Godsernes slægter | 187 ms |
   | To personers aner | 202 ms |
 
-  **Navnelisten er 10-20 gange langsommere end på kopien.** Hver del ligger under gæsternes grænse på 3 sekunder, men den skal gøres hurtigere eller hentes i baggrunden i trin 2.
+  **Alle opslag er 4-5 gange langsommere end på kopien** (navnelisten der: 307, 278, 226 og 91 ms), også når kopien får prods indstillinger; årsagen er formentlig en langsommere server, men det er ikke målt. Navnelisten er den dyreste: del 0 prøver de samme
+  personers synlighed omkring 7.000 gange. Den skal gøres billigere, før søgningen bygger på den (rettet 2027-01-01; her stod først »10-20 gange« for navnelisten alene).
 - **Importens kontrol** af, at et tillægs nye personer er skjult, læser nu også de nye opslag (`tillaeg_nye_synlige.sql`).
 - **Sikkerhedskopi før:** `daa-kopi-20270101T080249Z` (sha256 `7685792803e3b86f49ffc1ed20f750b6b0f666179dc13de6611a789b9d7ac39b`); intet var gemt siden.
 - **Vejen tilbage:** `koer-blok.zsh fortryd-ddl --jeg-mener-det` ([vejledning](runbooks/2027-01-01-udsnit-622-ddl.md)). Den fjerner de ni funktioner, og ingen data går tabt.
