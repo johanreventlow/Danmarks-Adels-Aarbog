@@ -11,6 +11,11 @@ Databasens tabeller, felter og funktioner findes nu som typer i `packages/core/s
 typetjekket rødt, før en læser ser fejlen. GitHub kontrollerer, at filen passer til skemaet. Undervejs blev ét forkert felt rettet: `source.ekstern` er ja/nej, ikke tekst; ingen skærm brugte
 det. Siden og appen virker som før, og databasen er ikke ændret.
 
+## 2027-01-01 — Databasen kan sende én slægt ad gangen (#622)
+
+Databasen har fået fem opslag, der kun henter det, en side skal bruge, i stedet for alle slægter. Læserne mærker ingen forskel endnu; hjemmesiden og appen begynder at bruge dem i
+næste trin. Ændringen er i prod (`docs/database-historik.md` §140).
+
 ## 2027-01-01 — Siden kan give besked, når den fejler hos en læser, men det er slået fra (#820 R38-34)
 
 Fejler siden eller appen hos en læser, kan den sende en kort melding, som bliver til en mail. Den rummer kun fejlens art, sidetypen og steder i koden, aldrig navne, id'er eller
@@ -3664,7 +3669,6 @@ og reconciliation der erhverver den globale lock før receipt-opslag.
 prod-målingen (0 rækker). Task 1 er færdig (50 tests grønne, bygget i sideløbende
 session).
 
-
 ## C0's efterkørsel UDFØRT i prod — ni record-koblinger (2026-08-21)
 
 De ni personer, hvis 1939-narrativ stod med fejlbehæftet tekst fra den første
@@ -3848,7 +3852,6 @@ stadig den gamle tekst. De nye narrativ- og bindingstal er live i databasen,
 men usynlige indtil branchen merges og Vercel bygger igen. Det er forventet,
 ikke en fejlet udrulning.
 
-
 ## Sletnings-rutinen hærdet efter dobbelt review (2026-08-20)
 
 Fixet ovenfor blev reviewet af Codex sol og arkitekturvurderet af fable. Tre
@@ -3886,7 +3889,6 @@ blokeret af kilde-identitet. Rettelsen frigør altså 542 af 550, og
 tombstone-spørgsmålet angår 8 personer — ikke bestanden. Tallet vokser dog med
 hver accepteret identitetsbeslutning og bør måles igen før næste udgave.
 
-
 ## `red_slet_person` rettet — bindinger og medlemskaber ryddes nu (2026-08-20)
 
 Fejlen fra samme dag (se nedenfor) er rettet i kode, men **ikke deployet**.
@@ -3913,7 +3915,6 @@ præeksisterende fejl som før ændringen (i `GeoMap.tsx`, `mediaDedup.ts` og
 `humanReview1939Ui.test.ts` — ingen i de rørte filer). Den nye `db-verify`-blok
 er **ikke kørt**: sessionen havde ingen base-adgang. Deploy mod prod +
 `get_advisors(security)` udestår.
-
 
 ## Person 975 pensioneret + fund: `red_slet_person` er brudt (2026-08-20)
 
@@ -5699,7 +5700,6 @@ slægtled-header, kuld-gruppering). Klik re-ankrer — skriver **aldrig** en kan
   (begge ureachable i nuværende single-source-data). **Udestår:** empirisk UI-verifikation
   (web-browser + mobil-enhed) mod live-data. Se `docs/superpowers/{specs,plans}/2026-07-05-generations-reparation*`.
 
-
 ## Mediehåndtering — Slice 0h: runtime-fix + slet/afkobl + objekt-foto (2026-07-05)
 
 Tre ting i forlængelse af Slice 0g, udløst af brugerens egen prod-test af upload-featuren:
@@ -6438,7 +6438,6 @@ implementering næste session.**
   ikke era-tjekket, dødt for én-forælder-unioner).
 * **Udestår:** kun manuel web-e2e. Bredere redaktionModel-invalidering efter familie-write = §9-follow-up.
 
-
 ## Plan 2C-2a — redigerbar sektion-relationer (hverv/godser) i redaktør-person-editoren (2026-06-29)
 * **Hvad:** Redaktøren kan nu tilføje og slette hverv- og godser-relationer direkte i person-editoren.
   Familie (family_member) og kilder (external_id) forbliver read-only i denne plan; familie-redigering
@@ -6466,7 +6465,6 @@ implementering næste session.**
 * **Udestår:** kun manuel web-e2e (klik gennem editor). Bredere cache-invalidering efter relation-write
   (public person / gods-ejer-tidslinje / 2C-1 ownerCount stale til model-reload) er spec §9-follow-up.
 
-
 ## Plan 2C-1 — entitetslister (read-only) i redaktions-appen (2026-06-28)
 * **Hvad:** Entiteter-tab er nu en type-menu med 6 typer (Personer · Godser · Kilder ·
   Organisationer · Medier · Våben), hver med tæller → read-only liste. Personer åbner 2A-listen →
@@ -6481,7 +6479,6 @@ implementering næste session.**
   rettet; våben inkluderet. `majorat` korrekt udeladt (en `slags` af estate, ingen egen tabel).
 * **Review:** Codex-spec-review (auth-state + våben) + per-task spec+quality. 104/104 jest, tsc rent.
   Relations-redigering = 2C-2; entitets-write + detail-editor = 2C-3.
-
 
 ## Plan 2B — editor-dybde: selv-forsynende editor + køn + familie/sektion (2026-06-28)
 * **Hvad:** Person-editoren åbner nu for ALLE personer inkl. de 70 levende (før: "Personen blev
@@ -6502,7 +6499,6 @@ implementering næste session.**
   fangede pagination + familie/hverv-divergens + narrativ-tab) + per-task spec+quality + idle-race-
   fix. 100/100 jest, tsc rent. Relations-redigering + medier + generisk editor = 2C.
 
-
 ## Plan 2A — person-liste & navigation i redaktions-appen (2026-06-28)
 * **Hvad:** Entiteter-tab'en har nu en rigtig person-liste (søg + alfabet-hop + alfabetisk/fødeår-sort)
   → tap → person-editor. Dashboardets "Personer"-celle navigerer dertil. Løser URL-tastnings-smerten
@@ -6517,7 +6513,6 @@ implementering næste session.**
   visning_foedt (ikke dødsår — Codex 2A M1). Fejl-tilstand i listen (ikke tom-som-clean — cycle 03 NEW1).
 * **Review:** Codex-review af spec (pagination + born-sort indarbejdet før impl); per-task spec+quality.
   94/94 jest, tsc rent. Andre entiteter + generisk editor = 2C; køn/familie-visning = 2B.
-
 
 ## Redaktions-UI kerne-skive — implementeret + DB-deploy (2026-06-27)
 * **Hvad:** Vertikal kerne-skive af redaktør-appen (mobil editor): `redaktion/`-route-segment

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Skriver packages/core/src/databaseTyper.ts ud fra en tom database med schema.sql (#860 R39-22).
+"""Skriver packages/core/src/databaseTyper.ts ud fra en tom database med schema.sql og db-rls.sql (#860 R39-22).
 
 Bruger psql via PG*-miljøet; aldrig mod den rigtige database. --tjek skriver intet og fejler, hvis filen er forældet."""
 from __future__ import annotations
@@ -112,7 +112,7 @@ def main() -> None:
     ny = indhold()
     if sys.argv[1:] == ["--tjek"]:
         if not FIL.exists() or FIL.read_text(encoding="utf-8") != ny:
-            raise SystemExit("DATABASETYPER_FORAELDET: kør tools/databasetyper/lav_typer.py mod en tom database med schema.sql, og gem filen")
+            raise SystemExit("DATABASETYPER_FORAELDET: kør tools/databasetyper/lav_typer.py mod en tom database med schema.sql og db-rls.sql, og gem filen")
         print("DATABASETYPER_OK")
         return
     FIL.write_text(ny, encoding="utf-8")

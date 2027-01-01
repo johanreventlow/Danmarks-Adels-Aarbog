@@ -313,8 +313,11 @@ export type Database = {
       narrative_record_contract_version: { Args: Record<string, never>; Returns: number };
       person_daa_narrative_publication_allowed: { Args: { p_narrative_id: number | string | null }; Returns: boolean };
       person_offentlig: { Args: { pid: number | string | null }; Returns: boolean };
+      public_ane_kreds: { Args: { p_person_ids: (number | string)[] | null }; Returns: Json };
+      public_besiddelse_slaegter: { Args: Record<string, never>; Returns: Json };
       public_family_sources: { Args: { p_family_ids: (number | string)[] | null }; Returns: { family_id: number; slags: string; counterpart_person_id: number; source_record_ref: string; source_label: string; record_label: string; citation_label: string }[] };
       public_haendelse_feed: { Args: { p_fortsaet?: string | null; p_max_narrativer?: number | string | null; p_max_raekker?: number | string | null }; Returns: Json };
+      public_navneliste: { Args: { p_del: number | string | null }; Returns: Json };
       public_person_bio_source_versions: { Args: { p_person_ids: (number | string)[] | null }; Returns: { person_id: number; record_ref: string; source_label: string; record_label: string; narrative_text: string; citation_label: string; provenance_kind: string }[] };
       public_person_bio_source_versions_v2: { Args: { p_person_ids: (number | string)[] | null }; Returns: { person_id: number; source_id: number; source_year: number; record_order: number; source_record_ref: string; source_label: string; record_label: string; narrative_text: string; citation_label: string; provenance_kind: string }[] };
       public_person_facts: { Args: { p_person_ids: (number | string)[] | null }; Returns: { person_id: number; fact_id: number; faktatype: string; conclusion_status: string; assertion_id: number; chosen: boolean; vaerdi_tekst: string; date_raw: string; date_min: string; date_max: string; date_qualifier: string; date_certainty: string; source_id: number; source_label: string; side: string; record_ref: string; record_label: string; citation_label: string; udgavens_ord: boolean }[] };
@@ -324,6 +327,8 @@ export type Database = {
       public_person_source_coordinates_samlet: { Args: Record<string, never>; Returns: Json };
       public_slaegt_familier: { Args: Record<string, never>; Returns: Json };
       public_slaegt_personer: { Args: Record<string, never>; Returns: Json };
+      public_slaegt_udsnit: { Args: { p_slaegt_id?: number | string | null; p_person_id?: number | string | null }; Returns: Json };
+      public_slaegt_udsnit_grundlag: { Args: { p_slaegt_id: number | string | null; p_person_id: number | string | null }; Returns: Json };
       public_slaegtsmedlemmer_uden_linje: { Args: { p_person_ids?: (number | string)[] | null }; Returns: { person_id: number; slaegt_id: number }[] };
       red_activate_1939_v50_batch: { Args: { b: string | null; a: string | null }; Returns: Json };
       red_activate_reimport_batch: { Args: { p_batch_id: string | null; p_authorization_id: string | null }; Returns: Json };
