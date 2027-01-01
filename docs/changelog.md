@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-01 — Leveår i »Seneste ændringer« og lister i fuld bredde på telefon (#552)
+
+På Redaktionens overblik står en persons leveår nu efter navnet under »Seneste ændringer«, så navnebrødre kan kendes fra hinanden. På en telefon bruger listerne
+hele skærmens bredde (review 40, R40-12 og R40-13). Kun web, ingen databaseændring.
+
 ## 2027-01-01 — En præsensliste kan oprette nye børn og ægtefæller (#883)
 
 Mangler databasen et barn eller en ægtefælle, som står i en præsensliste, kan de nu oprettes, når listen føres ind. De er skjult for gæster og medlemmer, til redaktionen gør noget
