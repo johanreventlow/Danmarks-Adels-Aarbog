@@ -236,6 +236,15 @@ drift=("DROP FUNCTION $f_ny" "$(aendret "$f_ny")" "$(aendret "$f_gl")" "GRANT EX
   "ALTER FUNCTION $f_gl SECURITY INVOKER" "ALTER FUNCTION $f_gl VOLATILE" "ALTER FUNCTION $f_ny SET timezone='UTC'" "ALTER FUNCTION $f_ny OWNER TO service_role" "CREATE FUNCTION private.tillaeg_ny(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'")
 navne=('kun en del af blokken findes' "$f_ny" "$f_gl" "$f_ny" 'public.red_slet_person_helt(bigint,text)' "$f_gl" "$f_gl" "$f_ny" "$f_ny" "$f_ny")
 for i in "${!drift[@]}"; do fortryd_nej "TN_FORTRYD_DRIFT: ${navne[$i]}" "${drift[$i]}"; done
+# I prod må Supabases egen rolle service_role kalde _version_delete_row. Den ene rolle på den ene funktion er i orden; en anden rolle er stadig en afvigelse.
+f_vd='public._version_delete_row(text,jsonb)'
+q "$dbd" -1 -c "GRANT EXECUTE ON FUNCTION $f_vd TO service_role" -f "$rulning" -c 'DO $$ BEGIN RAISE EXCEPTION $x$PROEVEN RULLES TILBAGE$x$; END $$' > "$tmp/rul.log" 2>&1 || true
+grep -qF 'PROEVEN RULLES TILBAGE' "$tmp/rul.log" || { tail -5 "$tmp/rul.log" >&2; fail "tilbagerulningen nægter, fordi service_role må kalde $f_vd som i prod"; }
+for rolle in anon authenticated PUBLIC; do fortryd_nej "TN_FORTRYD_DRIFT: $f_vd" "GRANT EXECUTE ON FUNCTION $f_vd TO $rolle"; done
+enhed_med() { q "$dbd" -1 -c "GRANT EXECUTE ON FUNCTION $f_vd TO $1" -f "$tmp/enhed.sql" -c 'DO $$ BEGIN RAISE EXCEPTION $x$PROEVEN RULLES TILBAGE$x$; END $$' > "$tmp/rul.log" 2>&1 || true; }
+enhed_med service_role
+grep -qF "OK: $blok — $antal funktioner" "$tmp/rul.log" && grep -qF 'PROEVEN RULLES TILBAGE' "$tmp/rul.log" || { tail -5 "$tmp/rul.log" >&2; fail "verify-enheden er rød, fordi service_role må kalde $f_vd som i prod"; }
+for rolle in anon authenticated PUBLIC; do enhed_med $rolle; grep -qF "$f_vd kan kaldes af andre end ejeren" "$tmp/rul.log" || { tail -5 "$tmp/rul.log" >&2; fail "verify-enheden siger ikke nej til $rolle"; }; done
 if out=$(q "$dbd" -f "$rulning" 2>&1); then fail "tilbagerulningen kørte uden for en transaktion"; fi
 grep -qF TN_FORTRYD_TRANSAKTION <<<"$out" || fail "tilbagerulningen siger ikke, at den kræver en transaktion"
 # Med et fast snapshot ville den ikke se et kort, der blev gemt, mens den ventede på låsen.
@@ -349,6 +358,11 @@ foer_nej "TN_FOER_AFVIGER: $f_gl" "ALTER FUNCTION $f_gl OWNER TO service_role"
 foer_nej "TN_FOER_AFVIGER: $f_gl" "CREATE FUNCTION private.tillaeg_daekning(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'"
 foer_nej "TN_FOER_AFVIGER: $f_gl" "DROP FUNCTION $f_gl"
 foer_nej 'TN_FOER_AFVIGER: public.red_tillaeg_afslut(uuid)' 'REVOKE EXECUTE ON FUNCTION public.red_tillaeg_afslut(uuid) FROM authenticated'
+# Som i prod: service_role må kalde _version_delete_row (kendte-afvigelser.txt). Andre roller, og service_role med ret til at give den videre, er afvigelser.
+out=$(psql -X -q -At -v ON_ERROR_STOP=1 -d "$dbp" -c BEGIN -c "GRANT EXECUTE ON FUNCTION $f_vd TO service_role" -f "$ddl/foer-$blok.sql" -c ROLLBACK 2>&1) && grep -q '^OK foer: ' <<<"$out" \
+  || { tail -5 <<<"$out" >&2; fail "før-kontrollen siger nej, fordi service_role må kalde $f_vd som i prod"; }
+for rolle in anon authenticated PUBLIC; do foer_nej "TN_FOER_AFVIGER: $f_vd" "GRANT EXECUTE ON FUNCTION $f_vd TO $rolle"; done
+foer_nej "TN_FOER_TILSTAND: $f_vd=" "GRANT EXECUTE ON FUNCTION $f_vd TO service_role WITH GRANT OPTION"
 for a in "${aabne[@]}"; do foer_nej 'TN_FOER_IMPORT: 00000000-0000-0000-0000-0000000000e1' "SET LOCAL session_replication_role=replica; $a"; done
 # Det, summerne ovenfor ikke ser. Koden siger, hvilken del der er anderledes.
 f_ip='private.import_personer(uuid)'; f_regel='private.check_import_regel(uuid,bigint,integer,text,jsonb)'

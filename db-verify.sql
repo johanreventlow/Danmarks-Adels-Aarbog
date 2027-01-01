@@ -18353,9 +18353,11 @@ BEGIN
           AND p.prosecdef=v_r.definer AND lower(array_to_string(p.proconfig,', '))=lower(v_r.config)) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
     END IF;
+    -- I prod må Supabases egen rolle service_role kalde _version_delete_row (tools/tillaeg-kerne-ddl/kendte-afvigelser.txt); det er den eneste undtagelse.
     IF EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
          WHERE p.oid=v_oid AND a.privilege_type='EXECUTE' AND a.grantee<>p.proowner
-           AND NOT (v_r.sig IN ('public.red_tillaeg_afslut(uuid)','public.red_slet_person_helt(bigint,text)','public.red_luk_import_vindue_nu(uuid,text,integer)') AND a.grantee='authenticated'::regrole)) THEN
+           AND NOT (v_r.sig IN ('public.red_tillaeg_afslut(uuid)','public.red_slet_person_helt(bigint,text)','public.red_luk_import_vindue_nu(uuid,text,integer)') AND a.grantee='authenticated'::regrole)
+           AND NOT (v_r.sig='public._version_delete_row(text,jsonb)' AND a.grantee='service_role'::regrole)) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: tillaeg-nye-personer — % kan kaldes af andre end ejeren', v_r.sig;
     END IF;
     -- Blokkens funktioner skal have samme ejer som importens tabeller; ellers mangler de adgangen til dem.

@@ -32,11 +32,13 @@ DO $tn_fortryd_drift$
 DECLARE r record; v_ny integer := 0; v_gammel integer := 0;
 BEGIN
   -- Af en funktion, blokken erstattede, skiftede kun kroppen; resten skal være det samme før og efter. gammel er NULL for en ny funktion, som før blokken ikke fandtes.
+  -- I prod må Supabases egen rolle service_role kalde _version_delete_row (kendte-afvigelser.txt); det er den eneste undtagelse.
   FOR r IN SELECT x.*, p.oid AS fn, md5(p.prosrc) AS krop,
       (SELECT count(*) FROM pg_proc q WHERE q.pronamespace = split_part(x.sig, '.', 1)::regnamespace AND q.proname = split_part(split_part(x.sig, '(', 1), '.', 2)) AS former,
       ((SELECT l.lanname::text FROM pg_language l WHERE l.oid = p.prolang), p.provolatile::text, p.prosecdef, lower(array_to_string(p.proconfig, ', ')), p.proowner::regrole::text,
        (SELECT coalesce(string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, ',' ORDER BY a.grantee::regrole::text COLLATE "C"), '')
-          FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee <> p.proowner))
+          FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+         WHERE a.grantee <> p.proowner AND NOT (x.sig = 'public._version_delete_row(text,jsonb)' AND a.grantee::regrole::text = 'service_role')))
       IS NOT DISTINCT FROM (x.sprog, x.volatilitet, x.definer, lower(x.config), current_user::regrole::text, x.kalder) AS resten_ens
     FROM (VALUES
     -- SYNK summer

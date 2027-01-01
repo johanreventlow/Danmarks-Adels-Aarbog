@@ -54,13 +54,13 @@ SHA_KERNE_BLOK=d6d1570371833e31e17f3029edbfb9759bac57c6230ddddb8fbb67025f1af6d9
 SHA_KERNE_FOER=41ba6f3cd50e474f7e3d161da8afb1b62fc1304bc7bfd988319be4227c093f05
 SHA_KERNE_FORTRYD=041998eb8dbbc4fc5c57bb2e7b4af04d79ffdc083ca3329eb8a17ae5a74d6da5
 SHA_KERNE_ENHED=bf485b20dd6b4e24c3585ce43dae1a04109153e67865d94227a2b8f1a09e54ce
-SHA_KERNE_HJAELP=208e060aaded79838928190e888e67d1a3f79c0bde0ad07ff3480eae6056e63f
+SHA_KERNE_HJAELP=19bf6d61d08cf6a3cc521b07575e6f9215e052e01d503c8aaf3bba5a0ace2012
 # Blokken tillaeg-nye-personer: skrives også af synk.py. ANTAL_NYE er blokkens funktioner; verify-enheden er også grøn uden blokken, men siger så ikke antallet.
 SHA_NYE_BLOK=4a9981620ca1aaa38b42b25aa5f7c5eb41af6ba9da0ec93b6609cc1cb2c6645c
-SHA_NYE_FOER=8a82dcc2ff4c258427b6fc3ca7653032d8134e9845123bf852716a35368051fb
-SHA_NYE_FORTRYD=b502dd47a062da99bb81e60911e38f8f07615c8dba52be973f41c66908583cf2
-SHA_NYE_ENHED=3edc953d8cb4cdb1a39facf922649e9123350f23e75a74ab494a3f44a7a5a64d
-SHA_NYE_HJAELP=d9561b003696245551fbdffdab3df295022d4824e92221c3407de052eb15fab3
+SHA_NYE_FOER=9b536ea7464428481eb41965d2df5c8cac883cb8f3bb4c1af2ba99432108bf32
+SHA_NYE_FORTRYD=fc65e480cac318e8ccc493cb652bdd57b94f40cf476e638b3fcbc64e26a2628f
+SHA_NYE_ENHED=dd6f6bd293abbd42b7f0f774a6929da777c0f9021e1702e60a43cb86cdc7d352
+SHA_NYE_HJAELP=7f0ca01e7d1aaaf7353cece12eea4a730154277376fb6f13a136cb8d9733277e
 ANTAL_NYE=51
 GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven
 GRAENSE_TILSTAND=2000 # ms, kontrolsummen over 400 personer (projektplanens krav)
@@ -490,6 +490,16 @@ afvigelse_katalog() {  # generalprøven, efter blokken: resten af kataloget
   fi
   print "OK afvigelser: alle $(wc -l < $T/afv-nu | tr -d ' ') forskelle mellem basen og schema.sql er kendte og begrundede"
 }
+# En funktion, blokken erstatter, kan have en kendt afvigelse i basen (Supabases rettigheder). Den er i orden, når navnet og summen af hele linjen står i
+# kendte-afvigelser.txt; afvigelse_katalog kontrollerer bagefter også summen i schema.sql.
+ukendte_linjer() {  # linjer af kataloget ind; dem, der ikke er kendt i basen, ud
+  local l r art noegle
+  while IFS= read -r l; do
+    r=$l; art=${r%%|*}; r=${r#*|}; noegle=${r%%|*}; r=${r#*|}
+    print -rn -- "$r" > $T/ukendt
+    grep -qF -- "katalog|$art $noegle|$(sha $T/ukendt | cut -c1-32)|" $T/kendte-afvigelser.txt || print -r -- "$l"
+  done
+}
 kopi_foer() {  # generalprøven, før blokken
   paa_kopien gp-visning $T/kopi-visning.sql 'OK visning: ' \
     || stop TILLAEG_GP_VISNING "visningscachen er ikke det, basen selv regner ud, så et tillæg kan blive afvist på noget, det ikke har del i. Ret den, før blokken lægges på (runbookens afsnit 5)"
@@ -511,7 +521,7 @@ kopi_efter() {  # generalprøven, lige efter blokken
   katalog $PARITET $T/p-frisk $frisk || { dropdb $frisk; stop TILLAEG_GP_FRISK "den friske base har intet katalog"; }
   dropdb $frisk && GPFRISK=''
   { LC_ALL=C comm -13 $T/p-foer $T/p-efter | sed 's/^/+/'; LC_ALL=C comm -23 $T/p-foer $T/p-efter | sed 's/^/-/'; } > $GP_AENDRET
-  a=$(sed -n 's/^+//p' $GP_AENDRET | LC_ALL=C sort | LC_ALL=C comm -23 - $T/p-frisk | wc -l | tr -d ' ')
+  a=$(sed -n 's/^+//p' $GP_AENDRET | LC_ALL=C sort | LC_ALL=C comm -23 - $T/p-frisk | ukendte_linjer | wc -l | tr -d ' ')
   b=$(sed -n 's/^-//p' $GP_AENDRET | LC_ALL=C sort | LC_ALL=C comm -12 - $T/p-frisk | wc -l | tr -d ' ')
   print "ANTAL katalog_aendret $(wc -l < $GP_AENDRET | tr -d ' ')"
   print "ANTAL katalog_oevrige_forskelle_fra_schema $(LC_ALL=C comm -3 $T/p-efter $T/p-frisk | wc -l | tr -d ' ')"

@@ -58,6 +58,7 @@ BEGIN
     RAISE EXCEPTION 'TN_FOER_FINDES: blokken er allerede lagt på, helt eller delvist' USING ERRCODE = '55000';
   END IF;
 
+  -- I prod må Supabases egen rolle service_role kalde _version_delete_row (kendte-afvigelser.txt); det er den eneste undtagelse.
   SELECT string_agg(b.sig, ', ' ORDER BY b.sig) INTO v FROM (VALUES
     -- SYNK summer
     ('private.bogtekst_faste_ord()', 'b0634ec962613e7a00b4e7e0acae73a2', 'sql', 's', true, 'search_path=pg_catalog, public, private', ''),
@@ -90,7 +91,8 @@ BEGIN
    WHERE (md5(p.prosrc), (SELECT l.lanname::text FROM pg_language l WHERE l.oid = p.prolang), p.provolatile::text, p.prosecdef, lower(array_to_string(p.proconfig, ', ')),
           p.proowner::regrole::text,
           (SELECT coalesce(string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, ',' ORDER BY a.grantee::regrole::text COLLATE "C"), '')
-             FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee <> p.proowner))
+             FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+            WHERE a.grantee <> p.proowner AND NOT (b.sig = 'public._version_delete_row(text,jsonb)' AND a.grantee::regrole::text = 'service_role')))
          IS DISTINCT FROM (b.krop, b.sprog, b.volatilitet, b.definer, lower(b.config), current_user::regrole::text, b.kalder)
       OR (SELECT count(*) FROM pg_proc q WHERE q.pronamespace = p.pronamespace AND q.proname = p.proname) <> 1;
   IF v IS NOT NULL THEN RAISE EXCEPTION 'TN_FOER_AFVIGER: %', v USING ERRCODE = '55000'; END IF;
@@ -612,7 +614,9 @@ BEGIN
     ('public.trg_regen_from_external_id()', 'ea38ebea7186fa2b13df3644d41d8cd9'),
     ('public.trg_regen_mentions()', '5424bfd87186fa2b13df3644d41d8cd9'),
     ('public.version_pk_registry', '60b262aad20c39beea3ddbbaf85d8fbb'),
-    ('public.vocab', '87c96351a6865e51e37173b8f167ad9a')
+    ('public.vocab', '87c96351a6865e51e37173b8f167ad9a'),
+    ('public._version_delete_row(text,jsonb)', '37cddb7daf64c34b13df3644d41d8cd9'),
+    ('public._version_pk_where(text,jsonb)', '1c369b5848698c2313df3644d41d8cd9')
     -- SYNK SLUT godkendte afvigelser
   ),
     -- TILSTAND: spørg

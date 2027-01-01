@@ -101,7 +101,7 @@ katalog|fn _samme_som_gruppe(bigint)|2254002e3c5a0f8bc364cd5284f03b26|0e6c5111df
 katalog|fn _subjekt_synlighed(text,bigint)|226086fe1088469066489060ef701d8a|d17f69fc58b2fab0cbcb60ec636ce416|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
 katalog|fn _tjek_partner_loft()|b0131c1db49ec94d26097edf4924701e|8e255ec5c8e02be133864c687a83f41a|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
 katalog|fn _version_current_row(text,jsonb)|f9a6085de93710fde5515850addbe37a|4b0e3768739b4024a3d8de066459a581|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
-katalog|fn _version_delete_row(text,jsonb)|59389691029bab7c8764289bd96cb596|4274277e279828b622c89906cac5b99e|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
+katalog|fn _version_delete_row(text,jsonb)|1b55a299dba88b34caa8a4317f56fa58|1d7e10c25685dd63e6e6f39e7f2b4b10|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
 katalog|fn _version_lock_row(text,jsonb)|b38a046466ca3c71e327875f407093cf|fab80ba1c42c738dc626788304f7b2e0|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
 katalog|fn _version_pk_where(text,jsonb)|39a51e0826046996d279cd151c3708b4|6ef47411597a24d1e0f9f9ccccb6ed3e|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
 katalog|fn _version_upsert_row(text,jsonb)|7e62a21bd678b2ee52b75fb521629f0e|d4460890c1cfecb58f5fb9eb0e6b07ea|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
@@ -223,3 +223,5 @@ katalog|rel suggestion|75c8c93aeecec82eb915f7927659a4f3|76cc1fd71f36337dc1b84b6e
 katalog|rel text_mention|75c8c93aeecec82eb915f7927659a4f3|d5e3cbe78b3ba1c1e7784384236a638b|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
 katalog|rel version_pk_registry|a50c24fa97b575705fb01866e25bcf37|45446175b5ab5bf95404c6a061159ac7|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
 katalog|rel vocab|75c8c93aeecec82eb915f7927659a4f3|d5e3cbe78b3ba1c1e7784384236a638b|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
+foer|public._version_delete_row(text,jsonb)|37cddb7daf64c34b13df3644d41d8cd9|37cddb7daf64c34be358efa4d41d8cd9|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen
+foer|public._version_pk_where(text,jsonb)|1c369b5848698c2313df3644d41d8cd9|1c369b5848698c23e358efa4d41d8cd9|prod: Supabases standard giver service_role alle rettigheder; siden, appen og gæster bruger ikke rollen

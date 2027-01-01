@@ -455,7 +455,8 @@ længere fortrydes, og der skal intet nyt ark til.
 
 ## 8. Blokken tillaeg-nye-personer
 
-**Ikke kørt i prod.** Den er prøvet på opdigtede data, ikke på en kopi af prod.
+**Ikke kørt i prod.** Generalprøven på en kopi af prod var grøn 1. januar 2027. Supabases rolle `service_role` må i prod kalde `_version_delete_row`; før-kontrollen,
+verify-enheden og tilbagerulningen siger ja til præcis den ene rolle på den ene funktion (`tools/tillaeg-kerne-ddl/kendte-afvigelser.txt`).
 
 **Hvad den gør:** et tillæg kan også oprette de børn og ægtefæller, en trykt liste har, og databasen mangler. Uden blokken kan et tillæg kun opdatere dem, der er der i forvejen.
 27 nye funktioner og 24 ændrede; ingen tabeller, og ingen rækker ændres. **Gæster og medlemmer skal ikke kunne se forskel, når blokken er lagt på.**
