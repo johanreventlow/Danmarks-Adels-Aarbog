@@ -12,7 +12,7 @@
 #   og test-tillaeg-l2 · <præfiks>_r test-tillaeg-l2 før blokken · <præfiks>_g_<gruppe> testgrupperne fra test-ny-udgave-klassisk.sql
 #   · <præfiks>_n tilbagerulningen · <præfiks>_n_l2 og <præfiks>_n_nye_l2 den med en fortrudt og en udgivet import.
 set -euo pipefail
-PROD_SQL=7b1d29e811fd9aeb1db147c2cb2050aadb449955     # SQL'en i prod efter tillaeg-nye-personer (1/1-2027, §139, PR #1007)
+PROD_SQL=351608919c82001af9b9088e9389aac7d6bd462b     # SQL'en i prod efter udsnit-622 (1/1-2027, PR #1024)
 
 name=${1:?database-praefiks}
 fail() { echo "TILLAEG_L2_UPGRADE_FAIL: $1" >&2; exit 1; }

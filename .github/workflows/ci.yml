@@ -756,7 +756,7 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst, tillaeg-status, klassisk-import, tillaeg-binding, navneformer, ti-aar-efter-doeden, tillaeg-kerne og slaegtsnavn-mandslinje er pensioneret
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622, import-maaling, redaktion-etape2, slaegt-samlet-622, fakta-laeseregel, redaktion-etape3, vielse-synlighed, import-dato-omkring, slet-spaerring, ugift-union, bogtekst-sletning, slaegtsmedlem-uden-linje, vielse-tekst, tillaeg-status, klassisk-import, tillaeg-binding, navneformer, ti-aar-efter-doeden, tillaeg-kerne, slaegtsnavn-mandslinje, tillaeg-nye-personer og udsnit-622 er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
       # upgrade-test. Upgrade-testen af den nyeste blok, tillaeg-l2, kører i jobbet bogtekst-db på prods SQL.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
@@ -800,6 +800,9 @@ jobs:
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
+      - name: Udsnit af registret · én slægt, to personers aner, navneliste og besiddelser mod facit, facitfil og lofter (#622 punkt 1b)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-udsnit-622.sh ci_udsnit
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
