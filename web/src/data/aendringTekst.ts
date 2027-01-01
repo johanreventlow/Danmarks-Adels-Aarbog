@@ -136,6 +136,7 @@ const TEKSTER: Record<Art, Lav> = {
   tilfoejPartner: fast('Ægtefælle tilføjet', 'tilføje en ægtefælle'),
   setFamilieKonfidens: fast('Sikkerheden på familieforbindelsen ændret', 'ændre sikkerheden på familieforbindelsen'),
   sletFamilieLink: fast('Familieforbindelse slettet', 'slette en familieforbindelse'),
+  sletFamilie: fast('Forhold fjernet', 'fjerne et forhold'),
   setFamilieType: fast('Forholdets art ændret', 'ændre forholdets art'),
   flytBarn: fast('Barn flyttet til en anden familie', 'flytte et barn til en anden familie'),
   foraeldrePaastand: fast('Udsagn om forældre tilføjet', 'tilføje et udsagn om forældre'),
@@ -151,6 +152,7 @@ const TEKSTER: Record<Art, Lav> = {
   // Godser, hverv og steder
   gods: fast('Godsoplysning rettet', 'rette en godsoplysning'),
   hverv: fast('Hverv rettet', 'rette et hverv'),
+  opretVaaben: fast('Våben oprettet', 'oprette et våben'),
   opretEstate: fast('Gods oprettet', 'oprette et gods'),
   saetEstate: fast('Gods rettet', 'rette et gods'),
   sammenlaegEstate: fast('Godser lagt sammen', 'lægge to godser sammen'),

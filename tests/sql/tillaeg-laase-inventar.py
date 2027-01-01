@@ -532,7 +532,7 @@ DYNAMISK = {
     # Kun SELECT uden lås:
     'private.bogtekst_raekke': [], 'private.bogtekst_plan': [], 'private.bogtekst_noter': [],
     'public._version_current_row': [], 'public.red_fortryd_change_set': [], 'public.red_slet_person_helt': [],
-    'private.validate_estate_kobling': [], 'private.place_henvisninger': [], 'private.creation_import_after_sha': [],
+    'private.validate_estate_kobling': [], 'private.place_henvisninger': [], 'private.vaaben_slet_i_brug': [], 'private.creation_import_after_sha': [],
     'private.creation_import_raekke': [], 'private.import_fortryd_beregn': [], 'private.import_vindue_vurder': [],
     # Kontrolsummen over et tillægs grundlag (opgave 5a): SELECT over elleve faste tabelnavne og et opslag, om målets id'er findes, i fem:
     'private.tillaeg_tilstand': [], 'public.red_tillaeg_status': [], 'public.red_tillaeg_laas': [],
@@ -572,7 +572,7 @@ DYNAMISK_SUM = {
     'private.creation_import_after_sha': 'd64f6e71a09f', 'private.creation_import_raekke': 'd64f6e71a09f',
     'private.ensure_reimport_operations': '25527e7acf4e', 'private.import_fortryd_beregn': '150daa51da37',
     'private.import_fortryd_slet_tabel': 'a13c835eea8f', 'private.import_vindue_vurder': '1a38705a006a',
-    'private.place_henvisninger': '54bc79c3b53d', 'private.tillaeg_tilstand': '38aabe201426', 'public.red_tillaeg_laas': '91d9bab2a2bd', 'private.validate_estate_kobling': '82fbd1fe2436',
+    'private.place_henvisninger': '54bc79c3b53d', 'private.vaaben_slet_i_brug': '5d0cd8361f1a', 'private.tillaeg_tilstand': '38aabe201426', 'public.red_tillaeg_laas': '91d9bab2a2bd', 'private.validate_estate_kobling': '82fbd1fe2436',
     'public._version_current_row': 'd1346870e3cb', 'public._version_delete_row': 'e907b5ca6af6', 'public._version_lock_row': 'c4879fcd4fa4',
     'public._version_upsert_row': '8ca8447b998d', 'public.red_fortryd_change_set': 'c735a1e85d01',
     'public.red_slet_person_helt': '94f40716647c', 'public.red_tillaeg_status': '1d0ca747f0d8', 'public.red_apply_reimport_tillaeg': '913c9ea53a4a',
