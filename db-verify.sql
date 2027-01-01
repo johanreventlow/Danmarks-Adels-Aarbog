@@ -18505,7 +18505,14 @@ BEGIN
         AND (h.handling, h.tabeller) IN (('red_slet_familie', ARRAY['family','family_member']), ('red_opret_vaaben', ARRAY['coat_of_arms']))) <> 2 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: redaktion-knapper — reglen for historikkens handlinger mangler en række';
   END IF;
-  RAISE NOTICE 'OK: redaktion-knapper — de to funktioner er lukket for gæster og står i historikkens regel';
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.coat_of_arms'::regclass AND t.tgname = 'trg_vaaben_slet_i_brug' AND t.tgenabled <> 'D'
+                    AND t.tgdeferrable AND t.tginitdeferred AND t.tgtype = 9 AND t.tgfoid = to_regprocedure('private.vaaben_slet_i_brug()')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-knapper — vagten mod at slette et våben i brug mangler';
+  END IF;
+  IF has_function_privilege('anon', 'private.vaaben_slet_i_brug()', 'EXECUTE') OR has_function_privilege('authenticated', 'private.vaaben_slet_i_brug()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-knapper — vagten må ikke kunne kaldes direkte';
+  END IF;
+  RAISE NOTICE 'OK: redaktion-knapper — de to funktioner er lukket for gæster og står i historikkens regel, og vagten på våben er slået til';
 END
 $rk$;
 -- END-VERIFY redaktion-knapper

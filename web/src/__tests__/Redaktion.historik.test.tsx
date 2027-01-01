@@ -256,6 +256,21 @@ describe('fortrydelse', () => {
     expect(window.location.pathname).toBe('/redaktion/arms');
   });
 
+  test('fortrudt oprettelse af et våben fra en anden side: våbenlisten hentes igen', async () => {
+    window.history.pushState(null, '', '/redaktion/arms');
+    historik = [saet({ id: CS, handling: 'red_opret_vaaben', poster: [] })];
+    render(<Redaktion />);
+    await klar();
+    await screen.findByText('Eksempelvåben');
+    act(() => { window.history.pushState(null, '', '/redaktion/person/-1'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await screen.findByRole('button', { name: 'Fortryd' });
+    const hentet = () => mocks.fetchEntityRecords.mock.calls.filter(([e]) => e === 'arms').length;
+    const foer = hentet();
+    await fortryd();
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Fortryd ændringen?' })).getByRole('button', { name: 'Fortryd' }));
+    await waitFor(() => expect(hentet()).toBe(foer + 1));
+  });
+
   test('fortrudt oprettelse af en familie: listen vælges med samme besked', async () => {
     window.history.pushState(null, '', '/redaktion/family/5');
     historik = [saet({ id: CS, handling: 'red_opret_union', poster: [post(-1, 'Anna Eksempel')] })];

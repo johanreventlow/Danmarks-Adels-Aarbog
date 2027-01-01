@@ -1,8 +1,10 @@
--- TILBAGERULNING af blokken redaktion-knapper (db-migrations.sql, #552, #555). Kan køres to gange. De to funktioner fjernes, og historikkens liste over
+-- TILBAGERULNING af blokken redaktion-knapper (db-migrations.sql, #552, #555). Kan køres to gange. De tre funktioner og vagten på våben fjernes, og historikkens liste over
 -- handlinger bliver som før. Ingen data ændres: et våben, der er oprettet, og et forhold, der er fjernet, bliver, som de er.
 -- Viser hjemmesiden allerede de to knapper, skal den udgave rulles tilbage først.
 \set ON_ERROR_STOP on
 SET LOCAL lock_timeout='3s';
+DROP TRIGGER IF EXISTS trg_vaaben_slet_i_brug ON public.coat_of_arms;
+DROP FUNCTION IF EXISTS private.vaaben_slet_i_brug();
 DROP FUNCTION IF EXISTS public.red_slet_familie(bigint);
 DROP FUNCTION IF EXISTS public.red_opret_vaaben(text,text);
 CREATE OR REPLACE FUNCTION private.historik_handling_regel()

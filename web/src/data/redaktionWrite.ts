@@ -1447,12 +1447,13 @@ const STED_FEJL: Record<string, string> = {
   PLACE_NAVNEFORM_LAAST: 'Navneformen er koblet til en begivenhed. Flyt begivenheden til en anden navneform, før du ændrer teksten.',
 };
 
-// red_slet_familie (#552).
+// red_slet_familie (#552) og fortrydelse af red_opret_vaaben (#555).
 const FAMILIE_FEJL: Record<string, string> = {
   FAMILIE_UKENDT: 'Forholdet findes ikke længere. Genindlæs siden.',
   FAMILIE_HAR_BOERN: 'Forholdet har børn og kan derfor ikke fjernes. Flyt eller fjern børnene først.',
   FAMILIE_IKKE_REDAKTIONENS: 'Forholdet er ikke oprettet i Redaktionen, men kommer fra bogen. Det kan derfor ikke fjernes.',
   FAMILIE_HAR_HENVISNINGER: 'Forholdet har oplysninger, fx en dato, en note eller en omtale. Fjern dem først.',
+  VAABEN_I_BRUG: 'Våbnet er taget i brug, siden det blev oprettet. Fjern ejere, billeder og omtaler først.',
   FAMILIE_7B_LAAST: 'Forholdet er skrevet af en import, der stadig kan fortrydes. Vent, til fristen er udløbet.',
 };
 

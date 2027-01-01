@@ -136,7 +136,7 @@ END
 $laast$;
 
 DO $vaaben$
-DECLARE v_id bigint; v_cs bigint;
+DECLARE v_id bigint; v_cs bigint; v_brug text;
 BEGIN
   PERFORM pg_temp.rk_afvist('våben, medlem', $q$public.red_opret_vaaben('Eksempel')$q$, 'Kun redaktion', NULL, 'medlem');
   PERFORM pg_temp.rk_afvist('våben, gæst', $q$public.red_opret_vaaben('Eksempel')$q$, 'permission denied', NULL, 'gaest');
@@ -147,6 +147,25 @@ BEGIN
   PERFORM pg_temp.rk_sandt('sættet hører til våbnet', (SELECT subjekt_type = 'coat_of_arms' AND subjekt_id = v_id FROM public.change_set WHERE id = v_cs));
   PERFORM pg_temp.rk_kald(format('public.red_fortryd_change_set(%s)', v_cs));
   PERFORM pg_temp.rk_sandt('våbnet fortrudt', NOT EXISTS (SELECT 1 FROM public.coat_of_arms WHERE id = v_id));
+  SET CONSTRAINTS trg_vaaben_slet_i_brug IMMEDIATE; -- intet pegede på det
+  -- I brug: fortrydelsen afvises, uanset om det er en relation, en beskrivelse eller et mærke i en tekst; uden brug går den igennem.
+  v_id := pg_temp.rk_kald($q$public.red_opret_vaaben('Eksempel')$q$)::bigint;
+  v_cs := current_setting('rk.cs')::bigint;
+  FOREACH v_brug IN ARRAY ARRAY[
+    format($q$INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('slaegt',1,'coat_of_arms',%s,'vaaben')$q$, v_id),
+    format($q$INSERT INTO public.note(target_type,target_id,indhold) VALUES ('coat_of_arms',%s,'Eksempel')$q$, v_id),
+    format($q$INSERT INTO public.entity_description(subjekt_type,subjekt_id,kind,tekst) VALUES ('coat_of_arms',%s,'overview','Eksempel')$q$, v_id),
+    format($q$INSERT INTO public.entity_description(subjekt_type,subjekt_id,kind,tekst) VALUES ('slaegt',1,'overview','Se [[coat_of_arms:%s|våbnet]]')$q$, v_id)] LOOP
+    BEGIN
+      EXECUTE v_brug;
+      PERFORM pg_temp.rk_kald(format('public.red_fortryd_change_set(%s)', v_cs));
+      RAISE EXCEPTION 'FEJL: våbnet blev slettet, selv om det er i brug: %', v_brug;
+    EXCEPTION WHEN foreign_key_violation THEN
+      PERFORM pg_temp.rk_sandt('koden: ' || SQLERRM, SQLERRM LIKE 'VAABEN_I_BRUG: %');
+    END;
+  END LOOP;
+  PERFORM pg_temp.rk_kald(format('public.red_fortryd_change_set(%s)', v_cs));
+  PERFORM pg_temp.rk_sandt('våbnet fortrudt igen', NOT EXISTS (SELECT 1 FROM public.coat_of_arms WHERE id = v_id));
 END
 $vaaben$;
 

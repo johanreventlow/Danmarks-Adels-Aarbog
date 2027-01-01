@@ -106060,6 +106060,39 @@ END
 $red_opret_vaaben$;
 REVOKE ALL ON FUNCTION public.red_opret_vaaben(text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_opret_vaaben(text,text) TO authenticated;
+-- Et våben i brug kan ikke slettes (#555): fortrydes oprettelsen, efter at våbnet har fået ejere, billeder eller omtaler, ville de pege på ingenting.
+-- Som trg_place_slet_i_brug: udskudt til commit, så henvisninger, der slettes i samme transaktion, ikke tæller. Fejl: VAABEN_I_BRUG (23503).
+CREATE OR REPLACE FUNCTION private.vaaben_slet_i_brug()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $vaaben_slet_i_brug$
+DECLARE r record; v_brugt boolean;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.coat_of_arms c WHERE c.id = OLD.id) THEN RETURN NULL; END IF;
+  FOR r IN SELECT p.tabel, p.type_kol, p.id_kol FROM private.place_henvisning_par() p
+           UNION ALL SELECT 'entity_description', 'subjekt_type', 'subjekt_id' LOOP
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I WHERE lower(%I) = ''coat_of_arms'' AND %I = $1)', r.tabel, r.type_kol, r.id_kol)
+      INTO v_brugt USING OLD.id;
+    IF v_brugt THEN
+      RAISE EXCEPTION 'VAABEN_I_BRUG: våben % er stadig i brug (%.%)', OLD.id, r.tabel, r.id_kol USING ERRCODE = '23503';
+    END IF;
+  END LOOP;
+  -- Klikbare mærker i fritekst (samme parser som læseren).
+  IF EXISTS (SELECT 1 FROM (SELECT titel FROM public.story UNION ALL SELECT tekst FROM public.story UNION ALL SELECT tekst FROM public.entity_description) x(t),
+               private.parse_mentions_klikbare(x.t) m
+              WHERE x.t LIKE '%[[coat_of_arms:' || OLD.id || '|%' AND m.maal_type = 'coat_of_arms' AND m.maal_id = OLD.id) THEN
+    RAISE EXCEPTION 'VAABEN_I_BRUG: våben % er stadig i brug (mærke i en tekst)', OLD.id USING ERRCODE = '23503';
+  END IF;
+  RETURN NULL;
+END
+$vaaben_slet_i_brug$;
+REVOKE ALL ON FUNCTION private.vaaben_slet_i_brug() FROM PUBLIC,anon,authenticated,service_role;
+DO $vaaben_slet_i_brug_trigger$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.coat_of_arms'::regclass AND tgname = 'trg_vaaben_slet_i_brug') THEN
+    CREATE CONSTRAINT TRIGGER trg_vaaben_slet_i_brug AFTER DELETE ON public.coat_of_arms
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.vaaben_slet_i_brug();
+  END IF;
+END
+$vaaben_slet_i_brug_trigger$;
 
 CREATE OR REPLACE FUNCTION private.historik_handling_regel()
 RETURNS TABLE(prioritet int, handling text, operation text, tabeller text[], kraever text, hovedtabel text, maks int)

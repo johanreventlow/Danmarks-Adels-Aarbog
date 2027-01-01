@@ -1980,6 +1980,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         if (vaek) setFortrudtKilde(vaek.id);
       } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     }
+    if (s.handling === 'red_opret_vaaben') genhentVaaben(); // listen gemmes, så den hentes uanset, hvor man står
     const { entity: ent, recordId: id } = valgtRef.current;
     // Posterne i sættet nævner ikke slægt, linje og våben. Dér afgør fortrydelsens eget sted, om den viste post er berørt.
     const vedroererDetViste = fortrudtPaa?.entity === ent && fortrudtPaa?.id === id;
@@ -2007,9 +2008,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     } else if (ent === 'media') {
       refreshMediaBibliotek();
     } else if (ent === 'arms') {
-      const oprettet = s.handling === 'red_opret_vaaben';
-      if (oprettet) genhentVaaben();
-      if (vedroererDetViste && oprettet && id) visIkkeLaengere(ent, id);
+      if (vedroererDetViste && s.handling === 'red_opret_vaaben' && id) visIkkeLaengere(ent, id);
       else if (vedroererDetViste) setVaabenRevision((v) => v + 1); // nulstiller ejerlisten og dens valg
       refreshObjMedia();
     } else if (ent === 'slaegt' && slaegtSubjekt) {

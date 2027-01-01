@@ -2,7 +2,7 @@
 # »Fjern forholdet« og »+ Nyt våben« (#552, #555, blokken redaktion-knapper). Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
 #   bash tests/sql/test-redaktion-knapper-upgrade.sh <database-præfiks>
 # Blokken lægges to gange på prods SQL (PROD_SQL); kataloget skal derefter svare til en frisk base af HEAD, hele db-verify skal være grøn, og blokken må
-# ingen tabeller låse. Tilbagerulningen tools/redaktion-knapper-ddl/fortryd.sql skal give basens katalog igen og kunne køres to gange. Funktionernes svar prøves
+# kun låse våbentabellen (vagten). Tilbagerulningen tools/redaktion-knapper-ddl/fortryd.sql skal give basens katalog igen og kunne køres to gange. Funktionernes svar prøves
 # af tests/sql/test-redaktion-knapper.sql.
 # Kommer en anden databaseændring i prod før denne, skal PROD_SQL skiftes; trin 0 stopper, hvis HEAD har en blok, basen ikke har. Trin 5 skal rulle den
 # nye ændring tilbage først, og dens egen upgrade-test pensioneres (tests/ikke-i-ci.txt).
@@ -58,8 +58,8 @@ for k, f in blok.items():
     # Indstillinger og rettigheder sammenlignes med en frisk base i trin 3.
     if not (k in skema and skema[k].krop == f.krop):
         skaeve.append(f.signatur)
-if skaeve or len(blok) != 3:
-    sys.exit(f"{len(blok)} funktioner i blokken (ventet 3); afvigende: {skaeve}")
+if skaeve or len(blok) != 4:
+    sys.exit(f"{len(blok)} funktioner i blokken (ventet 4); afvigende: {skaeve}")
 PY
 if command -v zsh > /dev/null; then
   # De tidligere blokke kan stadig rulles tilbage med deres eget script (deres upgrade-tests er pensioneret).
@@ -132,7 +132,7 @@ paritet "$tmp/base.kat" "$dbp" "prøverne ændrede kataloget"
 echo "OK 2 enheden er rød og før-kontrollen grøn og vågen på prods base ($PROD_SQL)"
 
 # 3) Ingen låse på tabeller; blokken to gange; katalog som en frisk base; hele db-verify.
-out=$(laase "$dbp" "$tmp/deploy.sql") && [ -z "$out" ] || { echo "$out" >&2; fail "blokken låser en tabel"; }
+out=$(laase "$dbp" "$tmp/deploy.sql") && [ "$out" = "coat_of_arms ShareRowExclusiveLock" ] || { echo "$out" >&2; fail "blokken låser andet end våbentabellen"; }
 paritet "$tmp/base.kat" "$dbp" "låseprøven ændrede kataloget"
 deploy "$dbp"; groen "$dbp"; paritet "$tmp/frisk.kat" "$dbp" "kataloget afviger fra en frisk base af HEAD"
 katalog "$dbp" "$tmp/blok.kat"
@@ -153,10 +153,10 @@ for g in $grupper; do
   antal=$((antal + 1))
 done
 [ "$antal" -ge 15 ] || fail "test-ny-udgave-klassisk.sql har kun $antal grupper"
-echo "OK 3 blokken to gange uden låse på tabeller, katalog som en frisk base, hele db-verify og $antal klassiske testgrupper"
+echo "OK 3 blokken to gange med kun våbentabellen låst, katalog som en frisk base, hele db-verify og $antal klassiske testgrupper"
 
 # 4) Tilbagerulningen, to gange, giver basens katalog; derefter kan blokken lægges på igen.
-out=$(laase "$dbp" "$fortryd") && [ -z "$out" ] || { echo "$out" >&2; fail "tilbagerulningen låser en tabel"; }
+out=$(laase "$dbp" "$fortryd") && [ "$out" = "coat_of_arms AccessExclusiveLock" ] || { echo "$out" >&2; fail "tilbagerulningen låser andet end våbentabellen"; }
 paritet "$tmp/blok.kat" "$dbp" "låseprøven af tilbagerulningen ændrede kataloget"
 for gang in 1 2; do q "$dbp" -1 -f "$fortryd" > /dev/null 2>&1; paritet "$tmp/base.kat" "$dbp" "tilbagerulning $gang giver ikke basens katalog"; done
 roed "$dbp"; foer "$dbp" | grep -q "OK foer: " || fail "før-kontrollen er ikke grøn efter tilbagerulningen"

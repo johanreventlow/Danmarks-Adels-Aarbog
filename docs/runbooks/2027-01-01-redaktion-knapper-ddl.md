@@ -1,7 +1,7 @@
 # »Fjern forholdet« og »+ Nyt våben«: udrulning i prod (#552, #555)
 
 Blokken `redaktion-knapper` i `db-migrations.sql`. Databasen får to nye funktioner, som kun redaktører kan bruge, og historikken lærer deres navne. Ingen data, tabel
-eller regel for læsere ændres, og ingen tabel låses. Kræver projektejerens ja. Rækkefølgen er database først, merge bagefter: knapperne på siden virker først, når
+eller regel for læsere ændres, og kun våbentabellen låses kort for skrivning. Kræver projektejerens ja. Rækkefølgen er database først, merge bagefter: knapperne på siden virker først, når
 funktionerne er der.
 
 Læsere og Redaktionen kan arbejde som normalt.
@@ -81,4 +81,4 @@ zsh tools/redaktion-knapper-ddl/koer-blok.zsh --efter
 | `KNAP_SHA`, `KNAP_CHECKOUT`, `KNAP_UDTRAEK`, `KNAP_TESTFLAG` | Forkert mappe, commit eller miljø. Intet er kørt | Stop |
 | En anden `KNAP_…` | Se teksten efter koden | Stop, og vis linjerne |
 
-**Tilbagerulning** fjerner de to funktioner; våben, der er oprettet, og forhold, der er fjernet, bliver, som de er. Er PR'en merget, skal hjemmesiden rulles tilbage først. Den er kun til, hvis noget er gået galt, og står derfor ikke som en blok, der kan kopieres: scriptet med `fortryd-ddl --jeg-mener-det`.
+**Tilbagerulning** fjerner de tre funktioner og vagten på våben; våben, der er oprettet, og forhold, der er fjernet, bliver, som de er. Er PR'en merget, skal hjemmesiden rulles tilbage først. Den er kun til, hvis noget er gået galt, og står derfor ikke som en blok, der kan kopieres: scriptet med `fortryd-ddl --jeg-mener-det`.

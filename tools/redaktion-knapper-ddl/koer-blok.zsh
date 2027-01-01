@@ -10,7 +10,7 @@
 #   zsh tools/redaktion-knapper-ddl/koer-blok.zsh --jeg-mener-det                blokken i prod
 #   zsh tools/redaktion-knapper-ddl/koer-blok.zsh --efter                        læsende efterkontrol mod prod (verify-enheden)
 #   zsh tools/redaktion-knapper-ddl/koer-blok.zsh fortryd-ddl                    TØRLØB for tilbagerulningen
-#   zsh tools/redaktion-knapper-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det    tilbagerulning i prod (de to funktioner fjernes)
+#   zsh tools/redaktion-knapper-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det    tilbagerulning i prod (de tre funktioner fjernes)
 #
 # --jeg-mener-det kræver først en frisk sikkerhedskopi (kraev-frisk, docs/runbooks/sikkerhedskopi.md) og kører derefter før-kontrollen,
 # blokken og verify-enheden i ÉN transaktion (psql -X -1). Stopper en af dem, er intet ændret. fortryd-ddl kræver også en frisk kopi.
@@ -30,10 +30,10 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=c7b68e60b5117292e0492e0588aeaefc78505757bdc2a3b03b92346cfd0efbdf
-SHA_FOER=3258ae162108600eab49e9819b7b65260f4a57981e69d4dcd30d8d25ac571439
-SHA_FORTRYD=e0e4bf24529a17ba54575058b54da0848e5d05dbc4461c94d3605bd9814c90df
-SHA_ENHED=bae4fcde40462854f5ce52f4846d2f2796c7a1e9ec7b06c79cdbaad025020956
+SHA_BLOK=e027923f86d93618baf4bbdab90a0a8469baebcb4112bce401d35bc92fad5bf5
+SHA_FOER=695b17a18bd23c1b2b7db958c135e289d991714b9e54bbdb742a693d4aaf6497
+SHA_FORTRYD=5443db76a5a8c162815fe235184bbb82c8a8b7f4cabbb1c35d5af6d421e20978
+SHA_ENHED=efab04221058c9eca137e07a3cf79f4355423cce992381b31ca32bff4bf98b52
 GRAENSE_BLOK=2000    # ms, selve blokken i generalprøven: over det stopper den
 FRI_MB=2048          # mindste fri plads til generalprøven
 
@@ -110,7 +110,7 @@ if [[ $TILSTAND == toerloeb ]]; then
   print "OK toerloeb: ingen forbindelse oprettet. --jeg-mener-det kræver en frisk sikkerhedskopi og kører i ÉN transaktion før-kontrollen, blokken ($(wc -l < $T/blok.sql | tr -d ' ') linjer) og verify-enheden"
   exit 0
 elif [[ $TILSTAND == fortryd-toerloeb ]]; then
-  print "OK toerloeb fortryd-ddl: ingen forbindelse oprettet. fortryd-ddl --jeg-mener-det fjerner de to funktioner"
+  print "OK toerloeb fortryd-ddl: ingen forbindelse oprettet. fortryd-ddl --jeg-mener-det fjerner de tre funktioner"
   exit 0
 fi
 
@@ -183,11 +183,11 @@ GRAENSER=(-c "SET LOCAL lock_timeout = '2s'" -c "SET LOCAL statement_timeout = '
 # Prods server svarer ujævnt: kontrollerne får længere tid.
 KONTROLTID=(-c "SET LOCAL statement_timeout = '300s'")
 START_TID=(-c "SELECT set_config('knapddl.start', clock_timestamp()::text, true)")
-slut_tid() {  # <navn>: tiden siden START_TID og låse på eksisterende tabeller ud over almindelig læsning og skrivning; der må ingen være
+slut_tid() {  # <navn>: tiden siden START_TID og låse på eksisterende tabeller ud over almindelig læsning og skrivning; kun våbentabellen må være der (vagten)
   SLUT_TID=(-c "SELECT 'MAAL $1 ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('knapddl.start')::timestamptz), 1) || ' ms'"
     -c "SELECT 'ANTAL laas_' || l.mode || '_' || c.relname || ' 1' FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
          WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.granted AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock')
-           AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) AND c.relkind IN ('r', 'p', 'v', 'm') ORDER BY 1")
+           AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) AND c.relkind IN ('r', 'p', 'v', 'm') AND c.relname <> 'coat_of_arms' ORDER BY 1")
 }
 laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-transaktion
   local ud=$UD/$1-$STEMPEL rc=0
@@ -225,11 +225,11 @@ laeg_paa() {  # <navn>: før-kontrollen, blokken og verify-enheden i én transak
   transaktion $1 -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" "${KONTROLTID[@]}" -f $T/enhed.sql
   grep -qF 'OK: redaktion-knapper — ' $UD/$1-$STEMPEL.fejl.txt || stop KNAP_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
 }
-rul_tilbage() {  # <navn>: tilbagerulningen, og at begge funktioner er væk, i én transaktion
+rul_tilbage() {  # <navn>: tilbagerulningen, og at de tre funktioner er væk, i én transaktion
   slut_tid fortryd
   transaktion $1 "${START_TID[@]}" -f $T/fortryd.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" \
-    -c "SELECT 'OK vaek: de to funktioner findes ikke længere' WHERE NOT EXISTS (SELECT 1 FROM pg_proc
-          WHERE pronamespace = 'public'::regnamespace AND proname IN ('red_slet_familie', 'red_opret_vaaben'))"
+    -c "SELECT 'OK vaek: de tre funktioner findes ikke længere' WHERE NOT EXISTS (SELECT 1 FROM pg_proc
+          WHERE pronamespace IN ('public'::regnamespace, 'private'::regnamespace) AND proname IN ('red_slet_familie', 'red_opret_vaaben', 'vaaben_slet_i_brug'))"
   grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop KNAP_OK_MANGLER "en af funktionerne findes stadig efter $1"
 }
 
@@ -256,7 +256,7 @@ case $TILSTAND in
 
   fortryd)
     rul_tilbage fortryd-ddl
-    print "OK fortryd-ddl: de to funktioner er fjernet i $MILJOE"
+    print "OK fortryd-ddl: de tre funktioner er fjernet i $MILJOE"
     ;;
 
   backup)
@@ -331,6 +331,6 @@ case $TILSTAND in
     [[ -z $blok ]] || print -u2 "STOP KNAP_BLOK_LANGSOM: blokken tog over $GRAENSE_BLOK ms på kopien: $blok"
     [[ -z $laase$blok ]] || exit 1
     GP_OK=1
-    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms og låser ingen tabel"
+    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms og låser kun våbentabellen"
     ;;
 esac

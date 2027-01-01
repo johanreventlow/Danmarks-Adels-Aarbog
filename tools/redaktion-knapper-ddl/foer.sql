@@ -10,10 +10,11 @@ DO $knap_foer$
 DECLARE v text;
 BEGIN
   SELECT string_agg(p.oid::regprocedure::text,', ' ORDER BY p.oid::regprocedure::text) INTO v FROM pg_proc p
-   WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('red_slet_familie','red_opret_vaaben');
+   WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('red_slet_familie','red_opret_vaaben')
+      OR p.pronamespace='private'::regnamespace AND p.proname='vaaben_slet_i_brug';
   IF v IS NOT NULL THEN RAISE EXCEPTION 'KNAP_FOER_FINDES: %',v USING ERRCODE='55000'; END IF;
   SELECT string_agg(x,', ' ORDER BY x) INTO v FROM unnest(ARRAY['public.current_rolle()','public.begin_change_set(text,text,text,bigint)','private.kortred_7b_aaben(text,bigint)',
-    'private.kortred_7b_aaben(text,jsonb)','private.historik_handling_regel()','public.red_fortryd_change_set(bigint,boolean)']) x
+    'private.kortred_7b_aaben(text,jsonb)','private.historik_handling_regel()','private.place_henvisning_par()','private.parse_mentions_klikbare(text)','public.red_fortryd_change_set(bigint,boolean)']) x
    WHERE to_regprocedure(x) IS NULL;
   IF v IS NOT NULL THEN RAISE EXCEPTION 'KNAP_FOER_MANGLER: %',v USING ERRCODE='55000'; END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='private.historik_handling_regel()'::regprocedure) <> 'acc6d65cdec57dff8683c0cb6ea9a40b' THEN
@@ -27,4 +28,4 @@ END
 $knap_foer$;
 SELECT 'ANTAL change_set '||count(*) FROM public.change_set;
 SELECT 'ANTAL change_event '||count(*) FROM public.change_event;
-SELECT 'OK foer: ingen af de to funktioner findes, og alt, de bruger, er der';
+SELECT 'OK foer: ingen af de tre funktioner findes, og alt, de bruger, er der';
