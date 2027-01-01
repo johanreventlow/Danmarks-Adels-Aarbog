@@ -1,6 +1,6 @@
 // "Sammenlign udgaver" — redaktør-flade til tværudgave-identitet (Problem 3 §5). Mobil-spejl
 // af web/src/components/SammenlignUdgaver.tsx. Kildevalg → matcher-kørsel (memoiseret, @daa/core)
-// → arbejdsliste → Bekræft/Afvis. Retning: den ældre udgaves person lægges ind under den nyeste
+// → arbejdsliste → Bekræft/Afvis. Retning: personens egen post står forrest, ellers den nyeste udgaves
 // (`sammeSomRetning` i @daa/core, samme regel som web).
 //
 // Divergens fra web (bevidst): writes rutes gennem SkrivePreviewSheet (dry-run/LIVE-flow), ikke
@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
   afstemUdeholdte, beregnKandidatPar, buildArbejdsliste, buildMatchFrame, byggLinketTil, byggMatchetMed, defaultCfg, markerFoedtEfterAndreUdgaver,
-  matchLivsdato, pairKey, sammeSomRetning, udeholdtOversigt, udgaveAarOpslag, udledKilderForAegtefaeller,
+  matchLivsdato, pairKey, egenPostOpslag, sammeSomRetning, udeholdtOversigt, udgaveAarOpslag, udledKilderForAegtefaeller,
   type MatchFrame, type RedMatchPerson, type ParentChild, type Union,
 } from '@daa/core';
 import { CenterMsg } from '../../components/CenterMsg';
@@ -136,10 +136,11 @@ function SammenlignVisning() {
 
   const udgaveAar = useMemo(
     () => udgaveAarOpslag(personerMedKilde, sources), [personerMedKilde, sources]);
+  const harEgenPost = useMemo(() => egenPostOpslag(personer), [personer]);
   const bekraeft = useCallback((aId: string, bId: string) => {
-    const { aliasId, objektId } = sammeSomRetning(aId, bId, udgaveAar);
+    const { aliasId, objektId } = sammeSomRetning(aId, bId, udgaveAar, harEgenPost);
     setPending({ art: 'sammeSom', subjektType: 'person', subjektId: aliasId, payload: { aliasId, objektId } });
-  }, [udgaveAar]);
+  }, [udgaveAar, harEgenPost]);
   const afvis = useCallback((aId: string, bId: string) =>
     setPending({ art: 'ikkeSammeSom', subjektType: 'person', subjektId: aId, payload: { aId, bId } }), []);
 

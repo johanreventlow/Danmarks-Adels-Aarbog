@@ -219,6 +219,26 @@ describe('hvad rettelsen rammer', () => {
     await klikGem();
     expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_assertion_id: 900306, p_vaerdi: 'Eksempel Klosterkirke', p_date_raw: '1741' });
   });
+  // #883: bogens ord med læste grænser har ingen datotekst. Databasen giver nye ord uden dato ingen grænser.
+  test.each([['begravelse', 'Begravet', 'begr. s.m. i Prøvelund'], ['dåb', 'Døbt', 'døbt s.m. i Prøvelund']])(
+    'laeste_graenser_%s: datofeltet findes, og tomt felt siger, hvad der sker', async (type, linje, ord) => {
+      vis([DOED, tekst(NY, type, ord, 900207, { date_min: '1747-05-03', date_max: '1747-05-09' })]);
+      await bedre(linje);
+      expect((panel().getByLabelText('Dato') as HTMLInputElement).value).toBe('');
+      const besked = /Skriv datoen i datofeltet, hvis du ændrer ordene\. Ellers tæller oplysningen ikke med i »nævnt«-år\./;
+      expect(panel().getByText(besked)).toBeTruthy();
+      saet('Oplysning', 'begr. i Pilelund');
+      note();
+      await klikGem();
+      expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_assertion_id: 900307, p_vaerdi: 'begr. i Pilelund' });
+      expect(kald('red_edit_oplysning')[0][1]).not.toHaveProperty('p_date_raw');
+    });
+  test('en_dekorations_graenser_er_ikke_laest_ud_af_ordene: ingen advarsel, for databasen beholder dem', async () => {
+    vis([DOED, tekst(NY, 'dekoration', 'Ridder af den opdigtede Stjerne', 900207, { date_min: '1747-05-03', date_max: '1747-05-09' })]);
+    await bedre('Dekoration');
+    expect((panel().getByLabelText('Dato') as HTMLInputElement).value).toBe('');
+    expect(panel().queryByText(/Skriv datoen i datofeltet, hvis du ændrer ordene/)).toBeNull();
+  });
 });
 
 describe('kilden', () => {
@@ -1172,6 +1192,15 @@ describe('»Tilføj«', () => {
     const felter = (foedt: boolean) => tilfoejbareFelter({ linjer: [], rows: [] }, NY, null, foedt).filter((f) => f.startsWith('slaegtsnavn'));
     expect(felter(true)).toEqual(['slaegtsnavn', 'slaegtsnavn_personligt']);
     expect(felter(false)).toEqual([]);
+  });
+  test('tages årene fra en nyere bog end den forreste, lægges en død på dens række (R39-20)', async () => {
+    vis([dato(NY, 'fødsel', '1701', 900210), dato(GAMMEL, 'fødsel', '1701', 900211)], liv([{ foedt: '1701', udgaveAar: 1948 }, { foedt: '1701', udgaveAar: 2018 }]));
+    await aabnTilfoej('doed');
+    saet('Oplysning', '1750');
+    note();
+    await klikGem();
+    await waitFor(() => expect(lukket()).toBe(true));
+    expect(kald('red_opret_fakta')[0][1]).toMatchObject({ p_subjekt_id: Number(GAMMEL), p_faktatype: 'død', p_date_raw: '1750' });
   });
   test('tilfoej_kalder_opret_fakta på den nyeste, aldrig red_upsert_fakta', async () => {
     vis([DOED_GL]);

@@ -19,6 +19,14 @@ export const AARBOGSFOTO_KORN = {
   frekvens: 0.5 / AARBOGSFOTO.kornstoerrelse,
 };
 
+// Små våben i samme blæk (projektejeren 2027-01-01). Med almindelig lysstyrke bliver rød, blå og sort næsten ens, og DAA tegner
+// sorte figurer mørkegrå (#3c3c3c), altså lysere end rød. Kurven (ni trin fra 0 til 1, pr. kanal) gør derfor først de mørke
+// toner mørkere; vægtene (R, G, B, tillæg) giver så rækkefølgen sort < rød < blå < guld < hvid.
+export const VAABENBLAEK = {
+  kurve: [0, 0.015, 0.045, 0.25, 0.44, 0.59, 0.73, 0.87, 1],
+  vaegte: [0.17, 0.62, 0.1, 0.15],
+} as const;
+
 export type Farver = { ink: string; inkMuted: string; inkMutedOnInverse: string; papir: string };
 type RGB = [number, number, number];
 type Farvestop = readonly [position: number, farve: RGB];

@@ -6,7 +6,10 @@ import { normaliserOcrDato } from '@daa/core';
 // DATE_FELT bor i redaktionWrite, som importerer supabase-klienten; ingen netværk her.
 vi.mock('../../supabase', () => ({ supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from '../ocrPaastand';
-import type { FeltEvidens, Oplysning } from '../redaktionRead';
+import { joinEvidence, type FeltEvidens, type Oplysning } from '../redaktionRead';
+import { vaelgLaesefejlVej } from '../../redaktion/svar/LaestForkert';
+import type { Rettemaal } from '@daa/core';
+import { LAESTE_GRAENSER } from '../ocrPaastand';
 
 function oplysning(over: Partial<Oplysning> = {}): Oplysning {
   return {
@@ -120,5 +123,47 @@ describe('byggOcrPaastand', () => {
   });
   it('kan ikke rettes giver intet kald', () => {
     expect(byggOcrPaastand(felt(), oplysning({ uforanderlig: false }), '25 Marts 1578', false)).toBeNull();
+  });
+});
+
+// Bogens ord med læste grænser (reglen tekst_dato, #883): red_ret_ocr_paastand afviser dem altid, så de tilbydes ikke.
+describe('kanRetteLaesefejl — bogens ord med læste grænser', () => {
+  const laest = (dato: { min: string | null; max: string | null }, over: Partial<Oplysning> = {}) => oplysning({
+    vaerdi: 'begr. i Prøvelund', vaerdiTekst: 'begr. i Prøvelund', dateRaw: null, dato: { ...dato, qualifier: null, raw: null }, ...over,
+  });
+  const begravelse = (o: Oplysning) => felt({ felt: 'begravelse', faktatype: 'begravelse' }, o);
+
+  it.each([
+    ['begge grænser', { min: '1601-05-03', max: '1601-05-03' }],
+    ['kun øvre', { min: null, max: '1601-12-31' }],
+    ['kun nedre', { min: '1601-01-01', max: null }],
+  ])('%s: kan ikke rettes, og linjen siger hvorfor', (_navn, dato) => {
+    const o = laest(dato);
+    expect(kanRetteLaesefejl(begravelse(o), o, 'tekst')).toBe(false);
+    expect(vaelgLaesefejlVej({ vistAssertionId: '13833' } as Rettemaal, begravelse(o), o, null))
+      .toEqual({ vej: 'lukket', grund: LAESTE_GRAENSER });
+  });
+
+  it('en ældre påstand med kun stedet og uden grænser kan stadig rettes', () => {
+    const o = oplysning({ vaerdi: 'Prøvelund', vaerdiTekst: 'Prøvelund', dateRaw: null, dato: undefined });
+    expect(kanRetteLaesefejl(begravelse(o), o, 'tekst')).toBe(true);
+  });
+
+  it('en datotekst skifter grænserne og kan rettes som før', () => {
+    const o = oplysning({ dateRaw: '3. maj 1601', dato: { min: '1601-05-03', max: '1601-05-03', qualifier: null, raw: '3. maj 1601' } });
+    expect(kanRetteLaesefejl(begravelse(o), o, 'dato')).toBe(true);
+  });
+
+  it('andre slags med grænser uden datotekst er ikke berørt', () => {
+    const o = laest({ min: '1601-01-01', max: null });
+    expect(kanRetteLaesefejl(felt({ felt: 'titel', faktatype: 'titel' }, o), o, 'tekst')).toBe(true);
+  });
+
+  it('en påstand med kun en øvre grænse læses med sin grænse', () => {
+    const e = joinEvidence({
+      facts: [{ id: 1, faktatype: 'begravelse' }], conclusions: [], citations: [], koen: null,
+      assertions: [{ id: 2, target_id: 1, vaerdi_tekst: 'før 1601', date_min: null, date_max: '1601-12-31', date_qualifier: 'before', date_raw: null }],
+    });
+    expect(e.felter.begravelse[0].oplysninger[0].dato).toEqual({ min: null, max: '1601-12-31', qualifier: 'before', raw: null });
   });
 });

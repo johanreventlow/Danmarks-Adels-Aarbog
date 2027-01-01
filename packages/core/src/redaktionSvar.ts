@@ -4,9 +4,9 @@ import { erAdelsTitel } from './adelsTitler';
 import { byggUdgaveFakta } from './editionFacts';
 import type { Udgave, UdgaveFaktaInput } from './editionFacts';
 import type { RedaktionsLinje, Rettemaal } from './redaktionsLinjer';
-import { leveaarVirkning } from './leveaar';
+import { leveaarForGruppe, leveaarVirkning } from './leveaarGruppe';
 import { kildetekstUdenValg } from './redaktionensOplysning';
-import type { LivsRaekke, Mistet } from './leveaar';
+import type { LivsRaekke, Mistet } from './leveaarGruppe';
 import type { PublicPersonFactRow } from './personFacts';
 
 export type BedreMaal =
@@ -47,6 +47,14 @@ export function maalForBedreOplysning(l: RedaktionsLinje, nyesteId: string,
   return { slags: 'ret', personId: m.personId, factId: m.factId, assertionId: m.valgtAssertionId, udgave: m.udgave, ...(m.egen ? { erstatEgen: true as const } : {}) };
 }
 
+/** Rækken, en ny fødsel eller død skal stå på for at kunne ses i leveårene: den kanoniske (først), eller den nyere bogs,
+ *  når årene tages derfra. */
+export function datoRaekke(raekker: LivsRaekke[]): string {
+  const { kildeId } = leveaarForGruppe(raekker);
+  const kilde = raekker.find((r) => r.id === kildeId)?.udgaveAar, kanonisk = raekker[0].udgaveAar;
+  return kilde != null && kanonisk != null && kilde > kanonisk ? kildeId : raekker[0].id;
+}
+
 export type LaeserVirkning = 'navn' | 'titel' | 'leveaar' | 'leveaar-maaske' | 'ikke'
   | 'side' | 'side-og-leveaar' | 'side-leveaar-maaske' | 'side-og-titel';
 
@@ -78,6 +86,8 @@ export type NyPaastand = {
 };
 
 const NY_ID = 'ny';
+// Faktatyper, hvis datogrænser er læst ud af bogens ord, når der ingen datotekst er (databasens regler med formen tekst_dato, #883).
+export const TEKST_DATO_TYPER: ReadonlySet<string> = new Set(['floruit', 'dåb', 'begravelse']);
 // faktum-id'et for et nyt faktum: efter alle kendte, som databasens løbenummer
 const NYT_FAKTUM = String(Number.MAX_SAFE_INTEGER);
 
@@ -103,15 +113,18 @@ function nyRaekke(input: UdgaveFaktaInput, ny: NyPaastand): PublicPersonFactRow 
   // #564: uden ny datotekst arver den rettede påstand datoen; grænserne skiftes kun med teksten eller når de manglede
   const nyTekst = ny.dato != null && ny.dato.raw !== gammel?.date_raw;
   const nyeGraenser = nyTekst || (gammel?.date_min == null && gammel?.date_max == null && ny.dato != null);
+  // #883: for de typer er grænser uden datotekst læst ud af ordene og falder væk, når ordene ændres uden en ny dato.
+  const foraeldede = TEKST_DATO_TYPER.has(ny.faktatype) && ny.dato == null && gammel != null && gammel.date_raw == null && (gammel.date_min != null || gammel.date_max != null)
+    && ny.vaerdiTekst !== gammel.vaerdi_tekst;
   return {
     person_id: ny.personId, fact_id: gammel?.fact_id ?? NYT_FAKTUM, faktatype: ny.faktatype,
     conclusion_status: gammel?.conclusion_status ?? 'afklaret', assertion_id: NY_ID, chosen: true,
     vaerdi_tekst: ny.vaerdiTekst,
     date_raw: ny.dato?.raw ?? gammel?.date_raw ?? null,
-    date_min: (nyeGraenser ? ny.dato?.min : gammel?.date_min) ?? null,
-    date_max: (nyeGraenser ? ny.dato?.max : gammel?.date_max) ?? null,
-    date_qualifier: nyeGraenser ? null : gammel?.date_qualifier ?? null,
-    date_certainty: nyTekst ? null : gammel?.date_certainty ?? null,
+    date_min: foraeldede ? null : (nyeGraenser ? ny.dato?.min : gammel?.date_min) ?? null,
+    date_max: foraeldede ? null : (nyeGraenser ? ny.dato?.max : gammel?.date_max) ?? null,
+    date_qualifier: foraeldede || nyeGraenser ? null : gammel?.date_qualifier ?? null,
+    date_certainty: foraeldede || nyTekst ? null : gammel?.date_certainty ?? null,
     source_id: sourceId,
     source_label: sourceId == null ? null
       : udgave?.label ?? input.rows.find((r) => String(r.source_id) === String(sourceId))?.source_label ?? 'Ny kilde',

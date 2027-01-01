@@ -33,7 +33,7 @@ import { personSlaegter } from '../../data/slaegter';
 import { useSlaegter } from '../../data/useSlaegter';
 import type { ArmsItem, EstateItem } from '../../data/public';
 import type { Model } from '../../data/types';
-import { AarbogsfotoFilter } from './AarbogsfotoFilter';
+import { AarbogsfotoFilter, VAABENBLAEK_FILTER_ID } from './AarbogsfotoFilter';
 import { FeedCardView } from './FeedCardView';
 import { Murvaerk } from './Murvaerk';
 
@@ -455,6 +455,7 @@ export function FeedStreamView({
   return (
     <div ref={feedRef}>
       <AarbogsfotoFilter />
+      <AarbogsfotoFilter id={VAABENBLAEK_FILTER_ID} vaaben />
       {bioError ? (
         <div role="alert" style={{ marginBottom: 14, padding: 14, color: T.bordeaux, background: T.surfaceRaised, border: '1px solid rgba(136,26,51,.25)' }}>
           <strong>Kunne ikke hente feedets biografier</strong>

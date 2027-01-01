@@ -9,7 +9,7 @@ import { redaktionPersonPath } from '../../data/nav';
 import { DATE_FELT } from '../../data/redaktionWrite';
 import { harEgetDatofelt } from '../../components/DatoHint';
 import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
-import { erBogensOrd, faktaAftryk, feltForFaktatype, gentjekFakta, gentjekValg, rettemaalMedEvidens } from '../samletData';
+import { erBogensOrd, faktaAftryk, feltForFaktatype, gentjekFakta, gentjekValg, raekkeForNyt, rettemaalMedEvidens } from '../samletData';
 import { LINKKNAP, NOTE } from '../udseende';
 import { UDEN_EVIDENS } from './beskeder';
 import { kildebogensUdsagn, modsigerBogen, tekstAf } from './kildebogen';
@@ -35,13 +35,13 @@ function lukketGrund(m: BedreMaal, p: SvarProps, factId?: string): ReactNode {
     const id = m.slags === 'vaelg' ? p.linje.maal[0]?.personId ?? p.samlet.gruppe.nyesteId : m.personId;
     return <GammelVej tekst="Oplysningen kan ikke rettes her." link="Ret den i den gamle visning." personId={id} onGammel={p.onGammel} />;
   }
-  const personId = m.grund === 'findes-paa-nyeste' ? p.samlet.gruppe.nyesteId
+  const personId = m.grund === 'findes-paa-nyeste' ? raekkeForNyt(p.samlet, p.linje.faktatype)
     : (p.linje.maal.find((x) => (factId ? x.factId === factId : x.spaerret === m.grund)) ?? p.linje.maal[0])?.personId ?? p.samlet.gruppe.nyesteId;
   const [tekst, link] = LUKKET[m.grund];
   return <GammelVej tekst={tekst} link={link} personId={personId} onGammel={p.onGammel} />;
 }
 
-export const bedreLukket = (p: SvarProps): ReactNode => lukketGrund(maalForBedreOplysning(p.linje, p.samlet.gruppe.nyesteId, p.alt), p);
+export const bedreLukket = (p: SvarProps): ReactNode => lukketGrund(maalForBedreOplysning(p.linje, raekkeForNyt(p.samlet, p.linje.faktatype), p.alt), p);
 
 function skrivemaal(m: BedreMaal, { alt, samlet }: SvarProps, faktatype: string): Skrivemaal | null {
   const felt = feltForFaktatype(faktatype);
@@ -60,16 +60,17 @@ function skrivemaal(m: BedreMaal, { alt, samlet }: SvarProps, faktatype: string)
 
 export function BedreOplysning(p: SvarFormularProps) {
   const { linje, samlet, alt, kontrakt } = p;
-  const { nyesteId, ids } = samlet.gruppe;
+  const { ids } = samlet.gruppe;
+  const raekkeId = raekkeForNyt(samlet, linje.faktatype);
   const [valgt, setValgt] = useState<string | null>(null);
   const [valgNr, setValgNr] = useState(0);
   const [noegle] = useState(() => `samlet:${linje.maal[0]?.factId}:bedre-oplysning`);
   // Først uden valget: et faktum, der ikke længere er på linjen, må aldrig nå reglen.
-  const uden = maalForBedreOplysning(linje, nyesteId, alt);
+  const uden = maalForBedreOplysning(linje, raekkeId, alt);
   const kandidater = uden.slags === 'vaelg' ? [...new Map(uden.maal.map((m) => [m.factId, m])).values()] : [];
   const gyldig = valgt !== null && kandidater.some((m) => m.factId === valgt) ? valgt : null;
   useEffect(() => { if (valgt !== null && gyldig === null) setValgt(null); }, [valgt, gyldig]);
-  const bedre = gyldig ? maalForBedreOplysning(linje, nyesteId, alt, gyldig) : uden;
+  const bedre = gyldig ? maalForBedreOplysning(linje, raekkeId, alt, gyldig) : uden;
   const lukket = lukketGrund(bedre, p, gyldig ?? undefined);
   const maal = lukket === null ? skrivemaal(bedre, p, linje.faktatype) : null;
 
@@ -159,7 +160,7 @@ export function BedreOplysning(p: SvarFormularProps) {
         </fieldset>
       )}
       {maal && bedre.slags === 'opret' && (
-        <div style={{ ...NOTE, marginTop: 6 }}>Den lægges på personen i {p.udgaveNavn(nyesteId) ?? 'den nyeste udgave'}, som ikke har den i dag.</div>
+        <div style={{ ...NOTE, marginTop: 6 }}>Den lægges på personen i {p.udgaveNavn(raekkeId) ?? 'den nyeste udgave'}, som ikke har den i dag.</div>
       )}
       {retter && <div style={{ ...NOTE, marginTop: 6 }}>{retter}</div>}
       <OplysningForm {...p} maal={maal} valgNr={valgNr} titel="Bedre oplysning" ugemt={{ noegle, navn: `Bedre oplysning om ${p.navn.toLocaleLowerCase('da-DK')}` }}

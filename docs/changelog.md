@@ -1,5 +1,20 @@
 # Changelog
 
+## 2027-01-01 — Våbnene på forsidens personkort står i blæk
+
+De små våben ved navnene på forsidens personkort vises nu i samme sort-brune tone som portrætterne. Sort er mørkest, derefter rød, blå, guld og hvid, så figurerne kan skelnes. Det lille
+våben i bjælken på slægtens sider får samme rettelse. Slægtsregistret, personsiden og våbensiden viser stadig fuld farve. Kun web, ingen databaseændring.
+
+## 2027-01-01 — Flere oplysninger om Walstorp, Muggele og Revenfeld (#883)
+
+Personsiderne for de tre slægter viser nu 87 oplysninger mere fra årbogen 2018-20: titler, tilnavne, hvornår personen er nævnt, dåb, begravelser, en orden og vielser. De stod før kun i
+biografierne. Ingen er blevet mere eller mindre synlig. Godser og embeder følger senere (`docs/database-historik.md` §141 og §142).
+
+## 2027-01-01 — Personens egen post står forrest, når to bøger kobles (#860 R39-20)
+
+Kobles en person med egen post i en ældre bog til en kort omtale i en nyere, står den egne post nu forrest på web og mobil. Leveårene ved navnet tages fra den nyeste bog, der har en fødsel
+eller død. Gælder nye koblinger; leveårene gælder alle. Ingen databaseændring.
+
 ## 2027-01-01 — Billeder kan lægges op direkte under »Billeder« i Redaktionen (#552)
 
 En redaktør kan trykke »+ Upload billede« på siden Billeder uden først at åbne en person, et gods eller et våben. Billedet gemmes uden tilknytning, ligger i køen »Løse«, og dets filside
@@ -69,6 +84,23 @@ telefon ligger menuen i bunden. Alle gamle adresser virker. Færdiggør man et a
 Et ord, der blot begynder som en måned, fx »juledag«, »marskal« eller »Mariager«, blev læst som måneden, når en dato blev skrevet i Redaktionen eller læst af importen. Nu skal
 hele ordet være et kendt månedsnavn eller en kendt forkortelse; ellers bruges kun året. Datoer, der allerede er gemt, er ikke ændret. Appen får det ved næste telefonbyg. Ingen
 databaseændring.
+
+## 2026-12-31 — Leveår, dåb og begravelser fra en præsensliste kan slettes og fortrydes som resten (#883)
+
+Slettes en person helt, forsvinder også bogens ord og de læste datoer fra de nye slags oplysninger, overalt i databasen; ægtefællen og stederne bliver. Et tillæg med dem kan fortrydes og udgives igen.
+Har redaktøren skrevet sin egen oplysning oven på en af dem, skal den slettes først. Bogens ord med en læst dato kan ikke rettes som en læsefejl, for så ville datoen stå forkert; redaktøren skriver en
+ny oplysning i stedet. Personsiden henter oplysninger lige så hurtigt som før. Ingen ændring i prod endnu.
+
+## 2026-12-31 — Den godkendte liste over titler, dåb, begravelser og vielser kan pakkes til import (#883)
+
+Et nyt lokalt værktøj laver den godkendte liste om til det, importen læser. Det stopper og spørger, før en titel skifter det, siden viser, før en person får samme ord to gange, og når en dato
+ikke dækker bogens ord. Spørgsmålene om titler og datoer besvares i en særskilt fil, hvor hvert svar gentager sit spørgsmål og siger, hvem der har
+besluttet. Intet er skrevet i databasen.
+
+## 2026-12-31 — Databasen forberedes til flere slags oplysninger fra en præsensliste (#883)
+
+Et tillæg skal kunne føre leveår, dåb, begravelse og dekorationer ind. Databasen har fået reglerne for de fire. For de tre første gemmes bogens ord og de læste år hver for sig,
+så teksten aldrig havner i datofeltet. Intet ser anderledes ud, der er ingen ændring i prod endnu, og selve indførslen kommer i de næste opgaver.
 
 ## 2026-12-31 — Fejlbeskeder i Redaktionen er ens på web og telefon (#860)
 

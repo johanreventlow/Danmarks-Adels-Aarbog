@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: våbnet står i blæk ved en person og i farve, hvor slægten er emnet (projektejeren, 2027-01-01)
+
+- **Regel:** På forsidens personkort og i slægtsbjælken tegnes det lille våben i årbogstonen. Slægtsregistret, personsidens slægtskort og våbensiden viser fuld farve.
+- **Hvorfor:** Bordeaux er designsystemets eneste accentfarve, og våbnet gentages på næsten hvert kort. I farve trak det blikket væk fra navn og portræt.
+- **Sort skal være mørkest.** DAA tegner sorte figurer mørkegrå (`#3c3c3c`). Portrætternes filter gjorde dem lige så lyse som rød, og rød og blå næsten ens. Små våben har derfor egen
+  kurve og egne vægte (`VAABENBLAEK` i `packages/feed/src/aarbogsfoto.ts`): sort < rød < blå < guld < hvid. Portrætternes tone er uændret.
+- **Fravalgt efter prøver på forsiden:** dæmpede farver og årbogstone med farvestrejf (rød og blå konkurrerer med bordeaux), ensfarvet beige (utydelig), kobberstik og heraldisk skravering
+  (går i stykker i 42 px) og 50 px (lange navne knækker på telefon).
+- **Mobilappen** viser stadig farve. Dens filter kan ikke bruge samme kurve og skal have sin egen udgave.
+
 ## BESLUTTET: navigationen bygger på emnet først og visningen bagefter (model 1), med Kort, Søg og slægtskab som egne indgange (projektejeren, 2027-01-01)
 
 - **Reglen:** menuen fører til en ting, og på tingen vælger man, hvordan den vises. En slægt og en person har hver deres side, uanset hvor læseren kom fra; steder og
@@ -31,6 +41,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Lukkes sammen med tabellerne,** når web og app kommer bag betaling.
 - Design: `docs/superpowers/specs/2026-12-30-flere-slaegter-hentning-622-design.md`.
 
+## BESLUTTET: personens egen post står forrest, og leveårene tages fra den nyeste bog, der har dem (projektejeren, 2027-01-01, #860 R39-20, #423 punkt 23)
+
+- **Retning:** Har kun den ene af to koblede personer sin egen post i sin bog, står den forrest, også når den anden er nævnt i en nyere bog. Ellers vinder den nyeste bog som før
+  (reglen fra 2026-11-15). `red_samme_som` kan stadig vælge retning, når databasens grundlag er entydigt.
+- **Egen post** = personen har en bogreference (`person_external_id`). En ægtefælle, der kun er nævnt i en andens post, har ingen.
+- **Leveår:** Har en nyere bog end den forreste en fødsel eller død, tages årene derfra, stadig samlet fra én bog (reglen fra 2026-11-24). Et »nævnes« i den nyere bog er ikke nok.
+  Følge: nævner den nyere bog kun dødsåret, vises kun det ved navnet; fødslen står fortsat på siden. En ny fødsel eller død i Redaktionen lægges på den række, årene tages fra.
+- **Bogens årstal** for en, der kun er nævnt, er partnerens bog, når partnerne peger på netop én. Er den ukendt, tages årene fra den forreste som før.
+- **Gælder nye koblinger.** Allerede gemte koblinger vendes ikke, men leveårsreglen gælder også dem. Ingen databaseændring.
+
 ## BESLUTTET: databasens felter kontrolleres med typer fra skemaet, og importen deles ikke nu (projektejeren, 2027-01-01, #860)
 
 - **R39-22:** Typerne laves af `schema.sql` i en tom database og gemmes i repoet. CI bliver rød, hvis de er forældede, og typetjekket bliver rødt, hvis et brugt felt omdøbes.
@@ -46,6 +66,25 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Kun felter med faste værdier og steder i koden sendes,** aldrig fejlens tekst, adressen, navne, id'er eller læserens IP-adresse. Kun en konto i Sentrys EU-region virker.
 - **Fravalgt:** en tabel i vores egen database (ingen mail, og en ny åben funktion for gæster) og Sentrys eget program i siden (fejlteksten kan rumme navne).
 - Design og trin til at slå det til: `docs/superpowers/specs/2026-12-31-fire-forslag-820-860-design.md`, afsnit 4.
+
+## BESLUTTET: en oplysning uden egen datotekst gemmer bogens ord og de læste grænser (`tekst_dato`, #883, 2026-12-31)
+
+Gælder leveår (floruit), dåb og begravelse fra et tillæg. Planens valg 1 og 5 (`docs/superpowers/plans/2026-12-31-7b-l2-skriver.md`).
+
+- **`vaerdi_tekst` er bogens ord uændret, `date_min`/`date_max` er læsningen, og `date_raw` er altid tom.** Ordene og grænserne gemmes hver for sig; den læste værdi skrives aldrig
+  alene. Det fraviger designets 5.5 nr. 6. Pakken stopper, hvis arket har mærket teksten som handlende om en anden.
+- **Fravalgt: formen `text`.** Redaktørens rettelse tager formen fra prædikatet, som er `date_raw` for de tre slags, og ville lægge hele bogens tekst i datofeltet, mens en
+  `text`-binding stadig passede.
+- **Ingen datotekst:** siden regner selv »s.m.« og »s.å.« om, og en datotekst ved siden af ville vise datoen to gange.
+- **Pris:** datolæsningen (`red_ret_datolaesning`) kræver en datotekst og kan ikke rette grænserne. En forkert grænse rettes med en ny påstand i Redaktionen.
+- **Nye ord arver ikke de læste grænser.** `red_edit_oplysning`: har den gamle påstand grænser, men ingen datotekst, ændres ordene, og giver kaldet ingen dato, får den nye ingen grænser, kvalifikator
+  eller sikkerhed; uændrede ord (fx kun kilden rettes) beholder dem. Det gælder kun faktatyper med en `tekst_dato`-regel: et erhvervs periode er sin egen oplysning og bliver stående, når ordene rettes. Webben siger det ved datofeltet. **Kendt rest:** mobil sender hele teksten som datotekst, når den retter dåb, begravelse eller
+  floruit, så dér ændres intet ved reglen.
+- **Redaktørens batchvej binder ikke formen** (`EVIDENCE_PROMOTION_TEXT_DATE_WRITER`); kun tillægskernens skriver gør. Viewet over de regler, redaktøren kan rette efter, har den
+  heller ikke med.
+- **Bogens påstand af formen rettes ikke; redaktøren lægger en ny.** `red_ret_paastand` og `red_ret_ocr_paastand` afviser den (`PAASTAND_FAKTATYPE_UGYLDIG`), også når bindingen ikke længere gælder. Læsefejlsrettelsen afviser kun en påstand uden datotekst og med mindst én grænse; en ældre påstand med kun et sted rettes som før, og webben tilbyder ikke rettelsen, hvor den altid afvises. En rettelse af ordene ville lade de gamle grænser
+  stå. Læsefejl i ældre påstande med en datotekst rettes som før, for dér skifter grænserne med. Redaktørens egne påstande er ikke berørt.
+- En dekoration er en almindelig tekst.
 
 ## BESLUTTET: et slægtsnavn kan stå på en person og følge mandslinjen (projektejeren, 2026-12-31)
 
@@ -3548,7 +3587,7 @@ sammenfoldning ikke åbner hullet igen.
 > - **Sideeffekt (bevidst):** en person er nu afklaret, så snart den har et `samme_som`-link til den anden side —
 >   uanset om linket er lavet i arbejdslisten, i »Find modpart«, i persondetaljen eller af importkæden. Før talte kun
 >   links til matcherens egne forslag, så tallene på arbejdslisten flytter sig på rigtige data.
-> - **Retning (projektejerens regel, tilføjet samme dag):** den ældre udgaves person foldes altid ind i den nyere, så
+> - **Retning (projektejerens regel, tilføjet samme dag):** *(Ændret 2027-01-01: personens egen post går forud, R39-20.)* den ældre udgaves person foldes altid ind i den nyere, så
 >   den nyeste udgaves profil forbliver synlig — uanset hvilken udgave der er valgt. Før sendte siden den valgte
 >   udgaves person som alias, og standardvalget er den nyeste udgave, så 2018-20-profilen kunne foldes væk
 >   (relation 2751). `red_samme_som` vælger kun selv retning, når data er entydige; for alle 47 par i gennemgangen

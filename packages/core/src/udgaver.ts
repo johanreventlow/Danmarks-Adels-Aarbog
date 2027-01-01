@@ -1,6 +1,6 @@
 // 6e-1: udgaveoplysninger til faktalæseren (Model.udgaver / udgaveForPersonRaekke) + slukket enighed.
 import type { Udgave } from './editionFacts';
-import type { RawExtId, RawSource } from './types';
+import type { RawExtId, RawSource, Union } from './types';
 import type { Koordinat } from './postMarkeringer';
 
 // Faktatyper uden »✓ også« (spec §5.4). Tom indtil projektejerens dom over stikprøven i Task 5 er faldet
@@ -34,4 +34,21 @@ export function byggUdgaveModel(sources: RawSource[], extIds: RawExtId[]): {
     }
   }
   return { udgaver, udgaveForPersonRaekke, koordinatForPersonRaekke };
+}
+
+/** Bogens årstal pr. person-række, det nyeste, til leveårene (vaelgDatoKilde). En ægtefælle uden egen post får partnerens;
+ *  peger partnerne på flere bøger, er det null (ukendt). Matcherens udledKilderForAegtefaeller bruges ikke her: den
+ *  ville følge med ind i den fil, siden henter ved start (web/scripts/byg.test.mjs). */
+export function byggUdgaveAar(sources: RawSource[], extIds: RawExtId[], unions: Union[]): Record<string, number | null> {
+  const aar = new Map(sources.map((s) => [String(s.id), s.slags === 'DAA-udgave' && s.aar]));
+  const egne: Record<string, number[]> = {};
+  for (const x of extIds) (egne[x.person_id] ??= []).push(aar.get(String(x.source_id)) || 0);
+  const partneres: Record<string, number[]> = {};
+  for (const { p1, p2 } of unions) {
+    for (const [id, partner] of [[p1, p2], [p2, p1]]) if (id && partner) (partneres[id] ??= []).push(...(egne[partner] ?? []));
+  }
+  const ud: Record<string, number | null> = {};
+  for (const id in partneres) ud[id] = new Set(partneres[id]).size === 1 ? partneres[id][0] || null : null;
+  for (const id in egne) ud[id] = Math.max(...egne[id]) || null;
+  return ud;
 }
