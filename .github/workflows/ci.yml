@@ -1286,9 +1286,12 @@ jobs:
         run: |
           psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET jit = off" -c "ALTER SYSTEM SET fsync = off" \
             -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "SELECT pg_reload_conf()"
+      - name: zsh til tørløbet af udrulningens kørescript
+        run: sudo apt-get update -qq && sudo apt-get install -y zsh
       - name: Skriveren til godser og embeder · opgradering fra prods skema, fuld verify, bindingerne til bogens ord og importen af ældre årbøger; fri tekst på vielser, medlemmer uden linje, læsereglen for fakta, vielsesreglen, spærringen for personsletning og de seneste ændringer
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Prods SQL (PROD_SQL) står i testen, som stopper, når HEAD har en blok, prods SQL ikke har. Den kører også tests/sql/test-tillaeg-l3.sql,
+        # og før-kontrollen, tilbagerulningen og tørløbet fra tools/tillaeg-l3-ddl/, og
         # tests/sql/test-tillaeg-l2.sql, tests/sql/test-tillaeg-binding.sql og importens regler for ældre årbøger (tests/sql/test-ny-udgave-klassisk.sql) på den opgraderede base.
         # Læsereglerne, forholdets art, spærringen for personsletning og de seneste ændringer prøves på testens friske base (_f); deres egne upgrade-tests er pensioneret.
         run: |
