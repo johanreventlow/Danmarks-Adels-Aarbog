@@ -63,7 +63,8 @@ export function StedFortaelling({ sted, model, slaegter, valgte, slaegterAf, fra
   );
 }
 
-function Boks({ titel, children }: { titel: string; children: ReactNode }) {
+function Boks({ titel, din = false, children }: { titel: string; din?: boolean; children: ReactNode }) {
+  if (din) return <section className="ks-din"><h3>{titel}</h3>{children}</section>;
   return (
     <section style={{ marginTop: 10, paddingTop: 8, borderTop: `1px solid ${T.line}` }}>
       <h3 style={{ margin: '0 0 4px', fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.inkMuted }}>{titel}</h3>
@@ -79,10 +80,10 @@ function Forbindelser({ forbindelser, hvem, sted, model, onPerson }: { forbindel
   const hvis = hvem === null ? 'Din' : ejefald(hvem);
   const navn = (id: string) => model.byId[id]?.name ?? '';
   return (
-    <Boks titel={`${hvis} forbindelse til ${sted}`}>
+    <Boks din titel={`${hvis} forbindelse til ${sted}`}>
       {(alle ? forbindelser : forbindelser.slice(0, VIST)).map((f) => (
         <div key={f.id} style={{ paddingBottom: 4 }}>
-          <Link href={personPath(f.id)} onNavigate={() => onPerson(f.id)} style={{ fontFamily: T.serif, fontSize: 15, color: T.ink, display: 'block', padding: '4px 0' }}>
+          <Link href={personPath(f.id)} onNavigate={() => onPerson(f.id)} style={{ color: T.ink, display: 'block', padding: '4px 0' }}>
             {f.led === 0 ? `${hvem ?? 'Du'} ${f.gjorde}.` : `${medStort(hvis)} ${f.ord}, ${navn(f.id)}, ${f.gjorde}.`}
           </Link>
           {f.usikker && <div style={lille}>Vejen dertil går gennem et usikkert slægtskab.</div>}

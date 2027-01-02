@@ -36,6 +36,9 @@ vi.mock('maplibre-gl', () => {
     getCanvas() {
       return { style: {} };
     }
+    getZoom() {
+      return 6;
+    }
     isStyleLoaded() {
       return false;
     }
@@ -88,5 +91,14 @@ vi.mock('maplibre-gl', () => {
       return this;
     }
   }
-  return { default: { Map: FakeMap, NavigationControl: FakeNavigationControl, ScaleControl: FakeScaleControl, FullscreenControl: FakeFullscreenControl, Popup: FakePopup } };
+  class FakeMarker {
+    remove() {}
+    setLngLat() {
+      return this;
+    }
+    addTo() {
+      return this;
+    }
+  }
+  return { default: { Marker: FakeMarker, Map: FakeMap, NavigationControl: FakeNavigationControl, ScaleControl: FakeScaleControl, FullscreenControl: FakeFullscreenControl, Popup: FakePopup } };
 });
