@@ -16,13 +16,14 @@ const udsnit = (id: number) => ({
 });
 const ALLE = [1, 2, 3, 4];
 
-/** Alle kald i rækkefølge. `fejl` er databasens svar på udsnittet i stedet for det rigtige. */
-async function mock(page: Page, fejl: () => { status: number; code: string } | null = () => null): Promise<string[]> {
+/** Alle kald i rækkefølge. `fejl` er databasens svar på udsnittet i stedet for det rigtige; `helePaa` holder svaret på hele registret tilbage. */
+async function mock(page: Page, fejl: () => { status: number; code: string } | null = () => null, helePaa: Promise<unknown> | null = null): Promise<string[]> {
   const set: string[] = [];
-  await page.route('**/rest/v1/**', (route) => {
+  await page.route('**/rest/v1/**', async (route) => {
     const url = new URL(route.request().url());
     const sti = url.pathname.split('/rest/v1/')[1] ?? '';
     set.push(sti);
+    if (helePaa && sti === 'rpc/public_slaegt_personer') await helePaa;
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (sti === 'slaegt') return json([SLAEGT, { id: 2, slug: 'ask', navn: 'Ask', sorteringsnavn: 'Ask', status: 'historical' }]);
     if (sti === 'rpc/public_slaegt_udsnit') {
@@ -96,4 +97,57 @@ test('databasen er presset: ét genforsøg, så fejlskærmen uden det større ka
   nede = false;
   await igen.click();
   await expect(page.getByText(overskrift)).toBeVisible({ timeout: 15_000 });
+});
+
+test.describe('stamtræet: slægten først, resten bagefter', () => {
+  const aabn = async (page: Page, sti = '/slaegt/ask/stamtrae') => {
+    let slip!: () => void;
+    const set = await mock(page, () => null, new Promise<void>((r) => { slip = r; }));
+    await page.goto(sti);
+    const trae = page.getByRole('group', { name: /^Stamtræet\./ });
+    await expect(trae.getByRole('link', { name: /Asger/ })).toBeVisible({ timeout: 15_000 });
+    return { set, slip, trae };
+  };
+  test('træet vises, mens hele registret mangler, og står stille, når det kommer', async ({ page }) => {
+    const { set, slip, trae } = await aabn(page);
+    await expect.poll(() => hele(set)).toEqual([1, 1, 1]);
+    expect([antal(set, 'public_slaegt_udsnit'), antal(set, 'public_besiddelse_slaegter')]).toEqual([1, 0]);
+    await page.waitForTimeout(700); // træet glider på plads, når det åbner
+    const kort = trae.getByRole('link', { name: /Asger/ }), foer = await kort.boundingBox(), sti = page.url();
+    await expect(page.locator('body')).not.toContainText('Henter resten');
+    slip();
+    await page.waitForLoadState('networkidle');
+    expect([await kort.boundingBox(), page.url()]).toEqual([foer, sti]);
+    expect(antal(set, 'public_slaegt_udsnit')).toBe(1);
+  });
+  for (const bredde of [1280, 375]) {
+    test(`»I familie?« venter med en besked, der kan fortrydes med tastaturet (${bredde} px)`, async ({ page }) => {
+      await page.setViewportSize({ width: bredde, height: 800 });
+      const { slip, trae } = await aabn(page);
+      const spoerg = async () => {
+        await page.getByRole('button', { name: 'I familie?' }).click();
+        await trae.getByRole('link', { name: /Berta/ }).click();
+      };
+      await spoerg();
+      const besked = page.getByRole('status').filter({ hasText: 'Henter resten af stamtræet' });
+      await expect(besked).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await besked.getByRole('button', { name: 'Fortryd' }).focus();
+      await page.keyboard.press('Enter');
+      await expect(besked).toBeHidden();
+      await trae.getByRole('link', { name: /Berta/ }).click();
+      await expect(besked).toBeVisible();
+      slip();
+      await expect(besked).toBeHidden();
+      await expect(page.getByRole('link', { name: 'Se hele svaret' }).or(page.getByText(/ikke (fundet|registreret)|ingen/i)).first()).toBeVisible();
+    });
+  }
+  test('Aarbogens kolonner kommer, når resten er hentet', async ({ page }) => {
+    const { slip } = await aabn(page);
+    await page.getByRole('button', { name: 'Aarbogen', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Henter…' })).toBeVisible();
+    slip();
+    await expect(page.getByRole('status').filter({ hasText: 'Henter…' })).toBeHidden();
+    await expect(page.getByText('Asger Eksempel').first()).toBeVisible();
+  });
 });

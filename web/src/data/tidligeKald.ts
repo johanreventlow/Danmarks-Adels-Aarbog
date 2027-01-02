@@ -40,7 +40,7 @@ const INDLEDNING = [
 const paaVej = new Map<string, { login: string; tid: number; svar: Promise<Response | null> }>();
 
 const sidenPaa = (sti: string, soeg: string) =>
-  (sti === '/redaktion' || sti.startsWith('/redaktion/') ? 'redaktion' : parseFolgesvendPath(sti, soeg, SLAEGTER, true).mode);
+  (sti === '/redaktion' || sti.startsWith('/redaktion/') ? { mode: 'redaktion', slaegt: null } : parseFolgesvendPath(sti, soeg, SLAEGTER, true));
 
 function send(kaldene: string[]): void {
   const gemt = gemtLogin();
@@ -52,17 +52,17 @@ function send(kaldene: string[]): void {
   }
 }
 
-// Slægtens side og kort henter kun slægtens udsnit (#622 punkt 1b). Adressen har slægtens navn, databasen vil have dens id, og det står i slægtslisten,
+// Slægtens side, kort og stamtræ begynder med slægtens udsnit (#622 punkt 1b). Adressen har slægtens navn, databasen vil have dens id, og det står i slægtslisten,
 // som er sendt fra startfilens første linje. Står slægten der ikke, hentes intet.
-const harUdsnit = (mode: string) => mode === 'about' || mode === 'kort';
+const harUdsnit = ({ mode, slaegt }: { mode: string; slaegt: string | null }) => mode === 'about' || mode === 'kort' || (mode === 'tree' && !!slaegt);
 const UDGIVET = ['active', 'historical']; // som erUdgivetSlaegt i @daa/core (låst af testen); en skjult slægts data spørges der ikke om
 let udsnittet: Promise<void> | null = null; // mens listen læses, kan appen nå at spørge; så venter den på, at udsnittet er sendt
 async function spoergUdsnit(sti: string, soeg: string): Promise<void> {
   const svar = await paaVej.get(REST + SLAEGTSLISTEN)!.svar;
   const liste = (await svar!.clone().json() as (Slaegt & { status: string })[]).filter((s) => UDGIVET.includes(s.status)); // en kopi: appen læser selv svaret
-  const { mode, slaegt } = parseFolgesvendPath(sti, soeg, liste);
-  const id = liste.find((s) => s.slug === slaegt)?.id;
-  if (id && harUdsnit(mode)) send([`${UDSNIT}?p_slaegt_id=${id}`, 'rpc/public_besiddelse_slaegter', ...FAELLES, ...(mode === 'about' ? [PINS] : [])]);
+  const side = parseFolgesvendPath(sti, soeg, liste), { mode } = side;
+  const id = liste.find((s) => s.slug === side.slaegt)?.id;
+  if (id && harUdsnit(side)) send([`${UDSNIT}?p_slaegt_id=${id}`, ...(mode === 'tree' ? [] : ['rpc/public_besiddelse_slaegter']), ...FAELLES, ...(mode === 'about' ? [PINS] : [])]);
 }
 
 /**
@@ -70,14 +70,14 @@ async function spoergUdsnit(sti: string, soeg: string): Promise<void> {
  * først når den siger, at slægten findes, hentes slægtens data.
  */
 export function spoergIndledning(sti: string, soeg: string): void {
-  const mode = sidenPaa(sti, soeg);
-  if (mode === 'about') send(INDLEDNING);
-  if (mode === 'slaegtVenter' || harUdsnit(mode)) send([SLAEGTSLISTEN]);
+  const side = sidenPaa(sti, soeg);
+  if (side.mode === 'about') send(INDLEDNING);
+  if (side.mode === 'slaegtVenter' || harUdsnit(side)) send([SLAEGTSLISTEN]);
 }
 
 export function spoergTidligt(sti: string, soeg: string): void {
-  const mode = sidenPaa(sti, soeg);
-  if (mode === 'slaegtVenter' || harUdsnit(mode)) {
+  const side = sidenPaa(sti, soeg), { mode } = side;
+  if (mode === 'slaegtVenter' || harUdsnit(side)) {
     udsnittet = spoergUdsnit(sti, soeg).catch(() => {}); // appen spørger selv
     return;
   }

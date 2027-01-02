@@ -5,6 +5,7 @@
 // - En streg til et barn går kun fra personer, der er barnets forældre i modellen. Har barnet en anden forælder end den, der står ved
 //   siden af, går stregen fra den rigtige; kendes kun én, går den fra denne ene.
 // - Modellen er den, læseren må se. En person, der ikke er i den, får hverken kort, streg, antal eller plads.
+// - Er en person ikke hentet helt (`ikkeHeltHentet`), siger kortet ikke et antal børn; er en forælder det ikke, siger det ikke et antal søskende.
 // - Ægteskaber, børn og søskende kommer fra byggFokusRaekker, så træet og appen følger samme regler og rækkefølge.
 import { byggFokusRaekker, type FokusRaekker } from './fokusTrae';
 import { konfTekst } from './konfTekst';
@@ -88,8 +89,11 @@ function lavOpslag(model: FamilieModel) {
     }
     return [...set].map(([barn, nr]) => ({ id: barn, nr })).sort((a, b) => (a.nr < 0 ? ms.length : a.nr) - (b.nr < 0 ? ms.length : b.nr));
   };
+  const mangler = (id: string) => !!model.ikkeHeltHentet?.has(id);
   return {
     ophav, mager, boern,
+    boernKendt: (id: string) => !mangler(id),
+    soeskendeKendt: (id: string) => !ophav(id).some(mangler),
     flok: (id: string) => raekker(id)?.soeskende.map((s) => s.person.id) ?? [id],
     navn: (id: string) => model.byId[id]?.name ?? '',
     koen: (id: string) => model.byId[id]?.koen,
@@ -117,8 +121,8 @@ export function opstilTrae(model: FamilieModel, valg: TraeValg): Opstilling {
   // Personen, ægtefællerne og efterkommerne.
   const nede = (id: string, y: number, dybde: number, noegle: string, sti: readonly string[]): Blok => {
     const b = blok(), ms = o.mager(id), bs = o.boern(id).filter((c) => !sti.includes(c.id));
-    const aaben = bs.length > 0 && er('n', id, dybde > 0);
-    saet(b, { ...kort(o, id, noegle, 0, y), boern: bs.length, boernAabne: aaben });
+    const kendt = o.boernKendt(id), aaben = kendt && bs.length > 0 && er('n', id, dybde > 0);
+    saet(b, { ...kort(o, id, noegle, 0, y), boern: kendt ? bs.length : undefined, boernAabne: aaben });
     const medMager = !spor && (noegle === '0' || aaben);
     const ankre = ms.map(() => 0);
     if (medMager) {
@@ -178,9 +182,9 @@ export function opstilTrae(model: FamilieModel, valg: TraeValg): Opstilling {
       kant = x;
     });
     if (gentaget) return b;
-    const flok = o.flok(id), ss = spor ? [] : flok.filter((c) => c !== id);
-    const aabne_ = ss.length > 0 && er('s', id, false);
-    Object.assign(n, { soeskende: ss.length, soeskendeAabne: aabne_ });
+    const flok = o.flok(id), ss = spor ? [] : flok.filter((c) => c !== id), kendt = o.soeskendeKendt(id);
+    const aabne_ = kendt && ss.length > 0 && er('s', id, false);
+    Object.assign(n, { soeskende: kendt ? ss.length : undefined, soeskendeAabne: aabne_ });
     const sat: [string, number][] = [];
     if (aabne_) {
       const her = flok.indexOf(id), naer = [...ss].sort((a, c) => Math.abs(flok.indexOf(a) - her) - Math.abs(flok.indexOf(c) - her));
@@ -236,17 +240,18 @@ export function opstilTrae(model: FamilieModel, valg: TraeValg): Opstilling {
 
   const b = nede(midte, 0, ned, '0', []), n0 = b.noder[0] as TraeKort, flok = o.flok(midte), sidekort: [string, number][] = [];
   if (!spor && flok.length > 1) {
-    n0.soeskende = flok.length - 1;
+    n0.soeskende = o.soeskendeKendt(midte) ? flok.length - 1 : undefined; // søskende, vi har, står der alligevel
     n0.soeskendeAabne = er('s', midte, valg.soeskende ?? true);
     if (n0.soeskendeAabne) {
       const i = flok.indexOf(midte), kortere = flok.length > MAKS + 1 && !alle[`s${midte}`];
       const fra = kortere && i > 3 ? i - 2 : 0, til = kortere && flok.length - i > 4 ? i + 3 : flok.length;
       const saml = (tekst: string, k: string) => { const q = blok(); saet(q, { slags: 'flere', tekst, aabner: `s${midte}`, noegle: `0~${k}`, x: 0, y: 0, w: B }); return q; };
+      const samletekst = (k: number, hvor: string) => `${n0.soeskende === undefined ? 'Flere' : k} søskende ${hvor}`; // af et udsnit kan der være flere, end vi har
       const een = (c: string) => nede(c, 0, 0, `0~${c}`, []);
-      for (const [c, k] of [...flok.slice(fra, i).reverse().map((c) => [c, een(c)] as const), ...(fra ? [[null, saml(`${fra} søskende før`, 'foer')] as const] : [])]) {
+      for (const [c, k] of [...flok.slice(fra, i).reverse().map((c) => [c, een(c)] as const), ...(fra ? [[null, saml(samletekst(fra, 'før'), 'foer')] as const] : [])]) {
         const x = -afstand(k, b); indsaet(b, k, x); if (c) sidekort.push([c, x]);
       }
-      for (const [c, k] of [...flok.slice(i + 1, til).map((c) => [c, een(c)] as const), ...(til < flok.length ? [[null, saml(`${flok.length - til} søskende efter`, 'efter')] as const] : [])]) {
+      for (const [c, k] of [...flok.slice(i + 1, til).map((c) => [c, een(c)] as const), ...(til < flok.length ? [[null, saml(samletekst(flok.length - til, 'efter'), 'efter')] as const] : [])]) {
         const x = afstand(b, k); indsaet(b, k, x); if (c) sidekort.push([c, x]);
       }
     }
