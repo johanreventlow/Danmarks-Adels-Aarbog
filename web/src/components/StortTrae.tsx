@@ -17,7 +17,7 @@ import { personSlaegter } from '../data/slaegter';
 import { HELE, type Resten, type Ventende } from '../data/traeResten';
 import { useSlaegter } from '../data/useSlaegter';
 import { BookmarkFlag } from './primitives';
-import { Kort, Gren, Streger } from './StortTraeKort';
+import { Kort, Gren, Streger, Vaaben } from './StortTraeKort';
 import { TraePanel } from './TraePanel';
 import './stortTrae.css';
 
@@ -56,6 +56,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
   const [s, setS] = useState<Tilstand>(() => nyTilstand(valgt));
   const [historik, setHistorik] = useState<Skridt[]>([]);
   const [fremhaevet, setFremhaevet] = useState('');
+  const [trykket, setTrykket] = useState('');
   const flade = useRef<HTMLDivElement>(null), lag = useRef<HTMLDivElement>(null), gen = useRef<HTMLDivElement>(null), over = useRef<HTMLDivElement>(null), under = useRef<HTMLDivElement>(null);
   const udsnit = useRef<Udsnit>({ x: 0, y: 0, z: 1 });
   const kamera = useRef<Kamera | null>({ slags: 'vis' });
@@ -64,6 +65,9 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
 
   // ── Opstillingen ──────────────────────────────────────────────────────────
   const { spor, gren, midte, op, aabne, alle, form, bredde } = s;
+  // På telefon får træet pladsen: personens linje kommer, når man trykker på et kort, og viger for det næste billede.
+  const billede = [midte, vis, op, gren?.join('^'), spor?.titel].join();
+  const visPerson = !smal || trykket === billede;
   const almindelig = useMemo<Opstilling>(() => opstilTrae(model, {
     midte, op: vis === 'slaegt' ? op : smal ? 1 : 2, ned: vis === 'slaegt' ? 2 : smal ? 0 : 1, soeskende: !smal || vis === 'slaegt', aabne, alle, spor,
   }), [model, midte, op, vis, smal, aabne, alle, spor]);
@@ -90,7 +94,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
   // ── Udsnittet ─────────────────────────────────────────────────────────────
   const ramme = () => {
     const el = flade.current!, top = over.current?.offsetHeight ?? 0;
-    return { v: smal || spor ? 14 : 150, h: (el.clientWidth || 1000) - (smal ? 14 : 78), o: top + 44, n: (el.clientHeight || 600) - (under.current?.offsetHeight ?? 0) - 34 };
+    return { v: smal || spor ? 14 : 150, h: (el.clientWidth || 1000) - (smal ? 14 : 78), o: top + (smal ? 24 : 44), n: (el.clientHeight || 600) - (under.current?.offsetHeight ?? 0) - (smal ? 18 : 34) };
   };
   const anvend = (u: Udsnit, glid: boolean) => {
     udsnit.current = u;
@@ -309,7 +313,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resten.helt, resten.venter]);
   const trykKort = (id: string) => {
-    if (s.soeger) { if (id !== s.soeger) iFamilie(s.soeger, id); } else if (id === valgt) onOpen?.(id); else vaelg(id);
+    if (s.soeger) { if (id !== s.soeger) iFamilie(s.soeger, id); } else if (id !== valgt) { setTrykket(billede); vaelg(id); } else if (!visPerson) setTrykket(billede); else onOpen?.(id);
   };
 
   // ── Mus, finger og tastatur ───────────────────────────────────────────────
@@ -423,7 +427,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
           )}
           {moeder.length > 0 && (
             <select aria-label="Aner, der står flere steder" value="" onChange={(e) => visVeje(e.target.value)}>
-              <option value="">Aner på flere steder ({moeder.length})</option>
+              <option value="">{smal ? 'Flere steder' : `Aner på flere steder (${moeder.length})`}</option>
               {moeder.map((id) => <option key={id} value={id}>{[navn(id), model.byId[id]?.years].filter(Boolean).join(', ')}</option>)}
             </select>
           )}
@@ -451,7 +455,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
         {gren && !spor && !s.ingen && (
           <div className="st-grene" role="group" aria-label="Grene">
             <button type="button" onClick={() => { gem(); saet({ gren: null }, { slags: 'vis' }); vaelg(midte); }}>‹ {form !== 'alle' && (smal || op > 4) ? 'Alle grene' : 'Hele træet'}</button>
-            {bedste.map((v) => <button key={v.join('^')} type="button" aria-pressed={v[1] === gren[1] && v[2] === gren[2]} onClick={() => aabnGren(v)}>{grenNavn(model, v)}</button>)}
+            {bedste.map((v) => <button key={v.join('^')} type="button" aria-label={grenNavn(model, v)} aria-pressed={v[1] === gren[1] && v[2] === gren[2]} onClick={() => aabnGren(v)}>{smal ? grenNavn(model, v).replace(/s aner$/, '') : <><Vaaben model={model} id={v[2]} slaegt={personSlaegter(model, v[2], slaegter)} size={18} />{grenNavn(model, v)}</>}</button>)}
           </div>
         )}
       </div>
@@ -508,7 +512,7 @@ export function StortTrae({ model, resten = HELE, valgt, meId = null, vis, onVis
 
       {fokus && (panelPlads ? createPortal(
         <TraePanel model={model} fokus={fokus} slaegter={slaegter} noter={noter.join(' · ')} onVaelg={fraPanel} personHref={personHref}
-          bogmaerke={<BookmarkFlag active={hasBookmark(valgt)} onClick={() => onToggleBookmark(valgt)} />}>{handlinger}</TraePanel>, panelPlads) : (
+          bogmaerke={<BookmarkFlag active={hasBookmark(valgt)} onClick={() => onToggleBookmark(valgt)} />}>{handlinger}</TraePanel>, panelPlads) : visPerson && (
         <div className="st-person" role="group" aria-label={`Valgt: ${navn(valgt)}`}>
           <div className="hvem"><b>{navn(valgt)}</b><span>{[model.byId[valgt]?.years, titel, ...noter].filter(Boolean).join(' · ')}</span></div>
           <BookmarkFlag active={hasBookmark(valgt)} onClick={() => onToggleBookmark(valgt)} />

@@ -6,6 +6,18 @@ En slægts stamtræ ventede før på hele registret. Nu tegnes det af slægten a
 børn til. Aarbogens kolonner, »I familie?« og personer uden for slægten skal bruge resten. Trykker man på dem før, står der »Henter resten af stamtræet …« over træet, og det sker, når resten er der.
 Databasen får ikke mindre at lave, det er ventetiden, der bliver kortere. På en lokal kopi er 111.962 kort i træerne om 3.236 personer de samme som før. Hastigheden i prod er ikke målt endnu (#622). Ingen databaseændring.
 
+## 2027-01-02 — »Forældre ukendt« står under »Familie« i Redaktionen (#552, R40-03)
+
+Feltet stod øverst på alle personer og kunne gemmes uden et spørgsmål, også når forældrene var registreret. Nu står det under »Familie«, og har personen forældre, spørger siden først og nævner dem.
+Kun web, ingen databaseændring.
+
+## 2027-01-02 — Kort og stamtræ rettet efter prøverne
+
+På kortet over alle slægter vokser landsdelenes cirkler med antallet. Vælger man en landsdel, bliver naboerne stående som ét tal, og de bedst belyste godser får navn. Vælger man to eller flere
+slægter, står våben og antal samlet i klyngerne, mødestederne har navn, og panelet har »Her mødes de«. Nyt i panelet er også »Steder med flest oplysninger«, og et steds panel har stedet som titel,
+slægterne knyttet til det og »I nærheden«. Den røde plet, som skyggerne for omtrentlige placeringer samlede sig til langt ude, er væk på web og i appen. I stamtræet får træet på telefon pladsen,
+indtil man trykker på et kort, og personer uden våben har en lille grå figur. Spec: `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
+
 ## 2027-01-02 — Ny menu og forside, og kort og stamtræ som i de godkendte prøver
 
 Menuen er nu **Slægter · Stamtræ · Kort · Søg** i samme rækkefølge på web og i appen. `/slaegter` viser alle slægter, og forsiden viser højst seks: dem, man følger, derefter dem, man senest har

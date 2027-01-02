@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Det fælles kort: alle slægter, valgte slægter og en persons aner. Opdigtede personer, år og steder; selve kortet er en attrap.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { buildModel, stedsnoegle, type AppPerson } from '@daa/core';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -53,7 +53,7 @@ it('begynder med alle slægter: godserne pr. landsdel, og resten efter ønske', 
   expect(steder()).toEqual(['Askeby', 'Birkeby', 'Prøvegård']);
   expect(kortet.overblik).toMatchObject({ kunGodser: true, landsdele: [{ id: 'fyn', antal: 1 }] });
   expect(screen.getByRole('button', { name: /^Fyn/ })).toBeTruthy();
-  tryk('Vis alle slags steder');
+  tryk('Vis også begivenheder');
   expect(kortet.overblik).toMatchObject({ kunGodser: false, landsdele: [{ id: 'fyn', antal: 3 }] });
 });
 
@@ -77,6 +77,31 @@ it('valgte slægter viser deres egne steder og våben', () => {
   expect(kortet.vaaben?.map((v) => v.slug)).toEqual(['ask']);
   kryds('Birk');
   expect(kortet.stedSlaegter?.get(stedsnoegle(GODS))).toEqual(['ask', 'birk']);
+});
+
+it('en valgt landsdel: naboerne står som tal, og dens bedst belyste godser har navn på kortet', () => {
+  vis();
+  expect(kortet.overblik).toMatchObject({ valgt: null, steder: null });
+  expect(kortet.loeftede).toEqual([]);
+  tryk(/^Fyn/);
+  expect(kortet.overblik).toMatchObject({ valgt: 'fyn', steder: new Set([stedsnoegle(GODS)]) });
+  expect(kortet.loeftede?.map((s) => s.navn)).toEqual(['Prøvegård']);
+});
+
+it('to slægter: »Her mødes de« siger hvordan, og stedet åbnes i panelet med slægter og naboer', () => {
+  vis();
+  tryk(/^Viser/);
+  kryds('Ask');
+  kryds('Birk');
+  expect(screen.getByRole('heading', { level: 2, name: 'Ask og Birk' })).toBeTruthy();
+  expect(kortet.loeftede).toMatchObject([{ navn: 'Prøvegård', vaaben: [{ slug: 'ask' }, { slug: 'birk' }] }]);
+  const moede = within(screen.getByRole('region', { name: 'Her mødes de' })).getByRole('button');
+  expect(moede.textContent).toContain('Begge har ejet godset');
+  expect(within(screen.getByRole('region', { name: 'Steder med flest oplysninger' })).getAllByRole('button')[0].textContent).toContain('Gods, 2 oplysninger');
+  fireEvent.click(moede);
+  expect(screen.getByRole('heading', { level: 2, name: 'Prøvegård' })).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'Slægter knyttet til stedet' })).getAllByRole('button')).toHaveLength(2);
+  expect(within(screen.getByRole('region', { name: 'I nærheden' })).getAllByRole('button').map((b) => b.textContent)).toEqual([expect.stringContaining('Birkeby'), expect.stringContaining('Askeby')].reverse());
 });
 
 it('»Dine aner« viser anernes steder, og de øvrige valg følger personen', () => {
@@ -133,7 +158,7 @@ it('en slægt fra søgningen lægges til de valgte, højst fire', () => {
 it('stedet i panelet: din forbindelse, og en fejl i ejerne siges', async () => {
   fetchEstateOwners.mockRejectedValue(new Error('opdigtet'));
   vis();
-  tryk('Vis alle slags steder');
+  tryk('Vis også begivenheder');
   const vaelg = (p: GeoPoint) => act(() => kortet.hele!.onSted({ noegle: stedsnoegle(p) } as Parameters<NonNullable<KortProps['hele']>['onSted']>[0]));
   vaelg(FAR);
   expect(screen.getByText('Din forbindelse til Askeby')).toBeTruthy();

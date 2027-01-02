@@ -477,7 +477,7 @@ it('sætter skyggekilden og skifter forklaringsteksten efter skyggeForklaring', 
 
 describe('det rolige overblik over alle slægter', () => {
   const landsdele = [{ id: 'fyn', navn: 'Fyn', lat: 55.28, lon: 10.4, antal: 2 }];
-  const altLag = ['kort-skygger', 'kort-graa', 'kort-klynger', 'kort-steder', 'kort-minitegn-gods'];
+  const altLag = ['kort-graa', 'kort-klynger', 'kort-steder', 'kort-minitegn-gods'];
 
   it('tal pr. landsdel, så kun godserne, og alle steder tæt på', () => {
     const h = koerHtml();
@@ -489,6 +489,8 @@ describe('det rolige overblik over alle slægter', () => {
     expect(h.mellemKilde.setData.mock.lastCall[0].features.map((f: Feature) => f.properties.noegle)).toEqual(['a']);
     expect(h.stederKilde.setData.mock.lastCall[0].features).toHaveLength(2);
     for (const lag of altLag) expect(h.map.setLayerZoomRange).toHaveBeenCalledWith(lag, 9, 24);
+    // Skyggen har sin egen grænse; ellers flyder de små skygger sammen til en rød plet langt ude.
+    expect(h.map.setLayerZoomRange.mock.calls.map(([lag]: [string]) => lag)).not.toContain('kort-skygger');
   });
 
   it('med alle slags er begge steder med på mellemafstand', () => {

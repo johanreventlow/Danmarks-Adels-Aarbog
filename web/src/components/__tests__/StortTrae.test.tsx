@@ -139,6 +139,19 @@ describe('StortTrae', () => {
     expect(kort('Gamle Jens')).toHaveLength(1);
   });
 
+  it('på telefonen får træet pladsen: personens linje kommer ved et tryk, og næste tryk åbner personsiden', () => {
+    vis({ smal: true });
+    const linjen = () => screen.queryByRole('group', { name: /^Valgt:/ });
+    expect(linjen()).toBeNull();
+    fireEvent.click(kort('Ib')[0]);
+    expect(linjen()).toBeTruthy();
+    expect(kald.onOpen).not.toHaveBeenCalled();
+    fireEvent.click(kort('Ib')[0]);
+    expect(kald.onOpen).toHaveBeenCalledWith('ib');
+    fireEvent.click(knap('Til Slægt'));
+    expect(linjen()).toBeNull();
+  });
+
   it('piletasterne går mellem kortene', () => {
     vis();
     const ib = kort('Ib')[0];
