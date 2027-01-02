@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Godser og embeder (#883): afslutningen, fristen, fortrydelsen og redaktørens låse. Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
+# Godser og embeder (#883): afslutningen, fristen, fortrydelsen, redaktørens låse og »Slet helt« af en person med dem. Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
 #   bash tests/sql/test-tillaeg-l3-afslut.sh <databasenavn>
 # 1) Gruppen l3_afslut i tests/sql/test-tillaeg-kerne.sql (import-kontrol/tillaeg-l3-afslut.sql) er grøn på <databasenavn>_s. 2) Fjernes ét krav i
 #    afslutningen eller én lås i godsfunktionerne, er gruppen rød netop dér og verify-enheden rød (<databasenavn>_v, som laves forfra hver gang).
+# 3) Gruppen l3_slet (import-kontrol/tillaeg-l3-sletning.sql) er grøn på <databasenavn>_d og rød, når de læste ord eller fortrydelsens kopier glemmes.
 # Baserne bevares til inspektion. Trinnene selv prøves i tests/sql/test-tillaeg-l3.sh.
 set -euo pipefail
 name=${1:?databasenavn}
@@ -18,25 +19,30 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 awk '$0 == "-- BEGIN-VERIFY tillaeg-l3" {p=1} p {print} $0 == "-- END-VERIFY tillaeg-l3" {p=0}' db-verify.sql > "$tmp/enhed.sql"
 grep -qx -- '-- END-VERIFY tillaeg-l3' "$tmp/enhed.sql" || fail "verify-enheden mangler i db-verify.sql"
 
-s="${name}_s"; v="${name}_v"
+s="${name}_s"; v="${name}_v"; d="${name}_d"
 createdb "$name"
 psql -X -q -v ON_ERROR_STOP=1 -d "$name" -f tests/sql/evidence-promotion-bootstrap.sql -f schema.sql -f db-rls.sql > "$tmp/byg.log" 2>&1 \
   || { tail -5 "$tmp/byg.log" >&2; fail "basen kunne ikke bygges"; }
 psql -X -q -v ON_ERROR_STOP=1 -d "$name" -f "$tmp/enhed.sql" > /dev/null 2>&1 || fail "verify-enheden er rød på en frisk base"
 createdb -T "$name" "$s"
-gruppen() { psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v gruppe=l3_afslut -f tests/sql/test-tillaeg-kerne.sql > "$tmp/gruppe.log" 2>&1; }
+gruppen() { psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v gruppe="${2:-l3_afslut}" -f tests/sql/test-tillaeg-kerne.sql > "$tmp/gruppe.log" 2>&1; }
 gruppen "$s" && grep -qx 'OK tillaeg-kerne: l3_afslut (1)' "$tmp/gruppe.log" || { tail -12 "$tmp/gruppe.log" >&2; fail "gruppen l3_afslut er rød"; }
 for g in l3_nye_maal l3_afslut l3_bygget_paa l3_fortryd l3_redaktoer l3_to_tillaeg l3_hastighed; do grep -qx "OK $g" "$tmp/gruppe.log" || fail "gruppen kørte ikke $g"; done
 grep VARIGHED "$tmp/gruppe.log" | sed 's/.*VARIGHED/VARIGHED/'
 echo "OK 1 udgivelse, afslutning, fortrydelse, ny udgivelse, fristen og to tillæg efter hinanden"
 
 antal=0
-vagt() {  # <funktion> <stykke> <erstatning> <ventet fejl>
+muter() {  # <funktion> <stykke> <erstatning>
   dropdb --if-exists "$v" 2> /dev/null; createdb -T "$name" "$v"
   psql -X -q -v ON_ERROR_STOP=1 -d "$v" -v sig="$1" -v fra="$2" -v til="$3" <<<"SELECT CASE WHEN length(d)-length(replace(d,:'fra',''))=length(:'fra') THEN replace(d,:'fra',:'til') ELSE 'SELECT 1/0' END
     FROM pg_get_functiondef(:'sig'::regprocedure) d \\gexec" > "$tmp/muter.log" 2>&1 || { tail -3 "$tmp/muter.log" >&2; fail "stykket står ikke præcis én gang i $1: $2"; }
-  if gruppen "$v"; then fail "gruppen l3_afslut er grøn uden: $2"; fi
-  grep -qE "ERROR:  TILLAEG_KERNE_FAILED: $4" "$tmp/gruppe.log" || { tail -5 "$tmp/gruppe.log" >&2; fail "fejlede af en anden grund uden: $2"; }
+}
+roed() {  # <stykke> <ventet fejl> [<gruppe>]
+  if gruppen "$v" "${3:-l3_afslut}"; then fail "gruppen ${3:-l3_afslut} er grøn uden: $1"; fi
+  grep -qE "ERROR:  TILLAEG_KERNE_FAILED: $2" "$tmp/gruppe.log" || { tail -5 "$tmp/gruppe.log" >&2; fail "fejlede af en anden grund uden: $1"; }
+}
+vagt() {  # <funktion> <stykke> <erstatning> <ventet fejl>
+  muter "$1" "$2" "$3"; roed "$2" "$4"
   if psql -X -q -v ON_ERROR_STOP=1 -d "$v" -f "$tmp/enhed.sql" > /dev/null 2>&1; then fail "verify-enheden er grøn uden: $2"; fi
   antal=$((antal + 1))
 }
@@ -91,4 +97,15 @@ vagt 'public.red_saet_estate(bigint,text,text,text,text)' "private.kortred_7b_aa
 vagt 'public.red_flyt_estate_relation(bigint,bigint)' "private.kortred_7b_aaben('relation', p_relation_id)" false "flyt importens forhold"
 vagt 'public.red_sammenlaeg_estate(bigint,bigint)' "private.kortred_7b_aaben('estate', p_fra)" false "læg et nyt gods væk"
 echo "OK 2 gruppen l3_afslut er rød på det rigtige sted for hver af $antal fjernede krav, og verify-enheden er rød hver gang"
+
+createdb -T "$name" "$d"
+gruppen "$d" l3_slet && grep -qx 'OK tillaeg-kerne: l3_slet (1)' "$tmp/gruppe.log" || { tail -12 "$tmp/gruppe.log" >&2; fail "gruppen l3_slet er rød"; }
+for g in l3_slet_udgivet l3_slet_fortrudt l3_slet_bagefter; do grep -qx "OK $g" "$tmp/gruppe.log" || fail "gruppen kørte ikke $g"; done
+# De læste ord står kun under »tekst« i den godkendte payload; kopierne kender personen gennem forholdet.
+t="IF v_type NOT IN ('string','number') THEN RETURN false; END IF;"
+muter 'private.bogtekst_beholdes(text,jsonb)' "$t" "$t IF p_noegle='tekst' THEN RETURN true; END IF;"
+roed "dækning af de læste ord" "det, der står tilbage af ordene: mærket -95103" l3_slet
+muter 'private.import_fortryd_entitet(text,bigint,integer)' "IF lower(p_type)='relation' THEN" "IF false THEN"
+roed "kopiernes person" "det, der står tilbage af ordene: mærket, fortrudt -95101" l3_slet
+echo "OK 3 »Slet helt« tager forholdene, bogens ord og de læste ord, også i fortrydelsens kopier, og lader godser, organisationer og andre personer stå"
 echo "OK test-tillaeg-l3-afslut"
