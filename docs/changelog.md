@@ -1,5 +1,13 @@
 # Changelog
 
+## 2027-01-02 — Mobilens kort: våben, dine aner og stedernes historie
+
+Kortet kan vise en persons egne steder, anernes eller anernes med familier, og »Dine aner« er en genvej. Har man valgt slægter eller aner, står våbnene (op til fire) ved stederne; en slægt uden billede
+får sit begyndelsesbogstav. Et steds panel begynder med »Din forbindelse til …« led for led, hvor formodede led siges med ord, og fortæller, hvad det vil sige, at slægterne mødes der. Et gods viser
+ejerslægterne gennem tiden på en bjælke; huller står som »Ingen ejer oplyst«. Perioden vælges på en tidslinje, og knapperne til århundrede og årstal er der stadig. »Tilbage til det forrige på kortet«
+genskaber valg og udsnit. Reglerne bor i `@daa/core` (`kortHistorie.ts`), så webkortet kan bruge de samme. Trin B1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`.
+Ingen databaseændring.
+
 ## 2027-01-02 — Stamtræet på web er ét stort træ
 
 Fokus-visningen på web er afløst af ét stort træ, man flytter, zoomer og folder ud. **Familie** viser de nærmeste, **Slægt** to til seks led op, og de tidligere kolonner hedder nu **Aarbogen**.

@@ -42,6 +42,7 @@ export * from './kortSteder';
 export * from './udsnit';
 export * from './landsdele';
 export * from './kortvalg';
+export * from './kortHistorie';
 export * from './buildModel';
 export * from './tree';
 export * from './slaegtledVisning';

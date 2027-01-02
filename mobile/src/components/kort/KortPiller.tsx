@@ -19,13 +19,14 @@ type Props = {
   filtre: KortFiltre;
   linjer: LinjeEntry[] | null; // null: ingen linjepille, fordi der ikke er valgt netop én slægt
   slaegter?: readonly Slaegt[]; // at vælge imellem; udeladt på en slægts eget kort
+  aner?: { navn: string; valgt: boolean; onVaelg(): void }; // læserens aner som genvej i valget af slægter
   spaend: AarSpaend[];
   antalUdenAar(periode: Periode): number;
   lagtal: Record<KortLag, number>;
   onFiltre(f: KortFiltre): void;
 };
 
-export function KortPiller({ filtre, linjer, slaegter = [], spaend, antalUdenAar, lagtal, onFiltre }: Props) {
+export function KortPiller({ filtre, linjer, slaegter = [], aner, spaend, antalUdenAar, lagtal, onFiltre }: Props) {
   const [arkSynligt, saetArkSynligt] = useState(false);
   const [periodeArk, saetPeriodeArk] = useState(false);
   const { periode, visUdenAar } = filtre;
@@ -37,7 +38,7 @@ export function KortPiller({ filtre, linjer, slaegter = [], spaend, antalUdenAar
   const lagTekst = lagTilbage ? `Lag · ${filtre.lag.length} af ${KORT_LAG.length}` : 'Lag';
   const [slaegtArk, saetSlaegtArk] = useState(false);
   const valgteNavne = slaegter.filter(({ slug }) => filtre.slaegter.includes(slug)).map(({ navn }) => navn);
-  const slaegtTekst = valgteNavne.length === 0 ? 'Alle slægter ▾'
+  const slaegtTekst = aner?.valgt ? `${aner.navn} ▾` : valgteNavne.length === 0 ? 'Alle slægter ▾'
     : valgteNavne.length === 1 ? valgteNavne[0] : `${valgteNavne[0]} + ${valgteNavne.length - 1}`;
   // En linje hører til én slægt, så den falder væk, når slægterne skifter.
   const vaelgSlaegter = (slugs: string[]) => onFiltre({ ...filtre, slaegter: slugs, linje: null });
@@ -51,7 +52,7 @@ export function KortPiller({ filtre, linjer, slaegter = [], spaend, antalUdenAar
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.piller}
       >
-        {slaegter.length > 1 && (
+        {(slaegter.length > 1 || aner) && (
           <View style={[styles.pille, valgteNavne.length > 0 && styles.valgt]}>
             <Pressable accessibilityRole="button" accessibilityLabel={valgteNavne.length > 0 ? `Slægter: ${valgteNavne.join(', ')}` : slaegtTekst}
               accessibilityState={{ selected: valgteNavne.length > 0, expanded: slaegtArk }}
@@ -116,7 +117,7 @@ export function KortPiller({ filtre, linjer, slaegter = [], spaend, antalUdenAar
         </Pressable>
       </ScrollView>
       {slaegtArk && (
-        <KortSlaegtArk slaegter={slaegter} valgte={filtre.slaegter} onValgte={vaelgSlaegter} onLuk={() => saetSlaegtArk(false)} />
+        <KortSlaegtArk slaegter={slaegter} valgte={filtre.slaegter} aner={aner} onValgte={vaelgSlaegter} onLuk={() => saetSlaegtArk(false)} />
       )}
       {periodeArk && (
         <PeriodeArk spaend={spaend} periode={periode} visUdenAar={visUdenAar} antalUdenAar={antalUdenAar}

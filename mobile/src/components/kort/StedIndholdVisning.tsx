@@ -1,5 +1,6 @@
 import { BEGIVENHED_VERBUM, kortStedTalTekst, periodeVisning, stedEtiket } from '@daa/core';
 import { Ionicons } from '@expo/vector-icons';
+import type { ReactNode } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold, type VielseRaekke } from '../../data/kort';
 import { Border, Colors, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
@@ -128,12 +129,13 @@ export function StedIndholdHoved({ overskrift, onLuk }: { overskrift: string; on
   );
 }
 
-export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder, onPerson, onGods, onSted }: {
+export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder, fortaelling, onPerson, onGods, onSted }: {
   sted: KortSted;
   indhold: StedIndhold;
   hoejde: ArkHoejde;
   afstand?: string;
   andreSteder: NaerSted[];
+  fortaelling?: ReactNode; // læserens forbindelse, mødet og godsets historie; før rækkerne
   onPerson(id: string): void;
   onGods(id: string): void;
   onSted(sted: KortSted): void;
@@ -158,6 +160,7 @@ export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder
           {indhold.grupper.length > 1 ? `${gruppe.navn} · ` : ''}{gruppe.omtrentligTekst}
         </Body>
       ))}
+      {hoejde !== 'lille' && hoejde !== 'skjult' && fortaelling}
     </View>
   );
 

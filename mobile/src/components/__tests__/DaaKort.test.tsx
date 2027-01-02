@@ -123,7 +123,7 @@ it.each(['contentProcessDidTerminate', 'renderProcessGone'])('genmonterer HTML o
   expect(mockReload).not.toHaveBeenCalled();
   expect(mockMount).toHaveBeenCalledTimes(2);
   expect(kort().props.source).toBe(kilde);
-  expect(basisProps.onUdsnitAendret).toHaveBeenCalledWith(udsnit.bbox, udsnit.zoom, true);
+  expect(basisProps.onUdsnitAendret).toHaveBeenCalledWith(udsnit.bbox, udsnit.zoom, true, udsnit.center);
   expect(sendt()).toEqual([]);
 
   modtag({ t: 'klar' });
@@ -152,7 +152,7 @@ it('bevarer det kendte udsnit, hvis en genindlæsning afbrydes efter kortets fø
   modtag({ ...udsnit, bruger: false });
   const nytUdsnit = { ...udsnit, center: [11.5, 56], zoom: 10 };
   modtag(nytUdsnit);
-  expect(basisProps.onUdsnitAendret).toHaveBeenLastCalledWith(nytUdsnit.bbox, nytUdsnit.zoom, true);
+  expect(basisProps.onUdsnitAendret).toHaveBeenLastCalledWith(nytUdsnit.bbox, nytUdsnit.zoom, true, nytUdsnit.center);
 });
 
 it('viser genforsøg efter 15 sekunder uden klar og rydder kamera fra det udløbne forsøg', () => {
