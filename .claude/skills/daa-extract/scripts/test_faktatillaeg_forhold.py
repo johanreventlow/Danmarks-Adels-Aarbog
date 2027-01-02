@@ -237,6 +237,10 @@ def test_en_anden_person_i_citatet(tekst, delord, andre):
     assert ff.andre_personer(tekst, ff.citat(tekst, d), list(d.values())) == andre
 
 
+def test_en_tekst_der_ikke_kan_deles_i_ord_bliver_et_kort():
+    assert ff.andre_personer("foged Prøvegaard-1700", (0, 5), [(0, 5)]) == ["foged"]
+
+
 def med_anden(sag):
     sag.tekst(3, EN_ANDEN, dele=dele(EN_ANDEN, navn="Kvastegaard", periode="1720"), ejerform="medejer")
     return EN_ANDEN

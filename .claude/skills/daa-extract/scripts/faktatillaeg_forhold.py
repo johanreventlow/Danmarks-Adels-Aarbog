@@ -61,7 +61,10 @@ def citat(tekst: str, dele: dict) -> "tuple[int, int]":
 
 def andre_personer(tekst: str, udsnit: "tuple[int, int]", dele: list) -> list:
     """Ordene i citatet, der kan være en anden person. `dele`: alle rækkens udpegede stykker, også de andre forholds."""
-    r, ud = fu._Raekke(tekst), []
+    try:
+        r, ud = fu._Raekke(tekst), []
+    except fu._Aaben:   # teksten kan ikke deles i ord (»Prøvegaard-1700«): et menneske udpeger citatet
+        return [tekst[slice(*udsnit)]]
     for i, t in enumerate(r.toks):
         if t.art not in ("ord", "fork") or t.til <= udsnit[0] or t.fra >= udsnit[1] or any(a <= t.fra and t.til <= b for a, b in dele):
             continue
