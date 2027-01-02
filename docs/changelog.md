@@ -4,7 +4,7 @@
 
 Før fik kun gæster og medlemmer det lille udsnit; en redaktør hentede alle slægter, hver gang hun åbnede en slægts side eller kort. Nu får hun også kun den slægt, hun ser på, med de skjulte
 personer og de slægter, der ikke er udgivet. Databasens egne svar til en redaktør er lagt i `tests/fixtures/udsnit-622-redaktoer.json`, og testen kræver, at siderne bliver de samme som af hele
-registret. Stamtræet og de øvrige sider henter stadig alt (#622). Ingen databaseændring.
+registret. Hendes personsider bruger stadig hele registret, så det hentes i baggrunden, når slægtens side er vist. Stamtræet og de øvrige sider henter stadig alt (#622). Ingen databaseændring.
 
 ## 2027-01-02 — Mobilens kort: våben, dine aner og stedernes historie
 

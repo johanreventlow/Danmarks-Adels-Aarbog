@@ -1016,9 +1016,10 @@ export default function Folgesvend() {
     setBaggrundFejlede(true);
     bestiltRef.current = false;
   }, [err, modelSynlig]);
-  // Den fulde model hentes, når en side viser den, og i baggrunden til »Det er mig«, når kredsens side er vist. Efter de to effekter ovenfor,
+  // Den fulde model hentes, når en side viser den, og i baggrunden til »Det er mig«, når kredsens side er vist. Redaktørens personsider bruger den
+  // også; derfor hentes den, når slægtens side er færdig, og ikke først ved hendes klik, men heller ikke samtidig med sidens egne tunge kald. Efter de to effekter ovenfor,
   // så en glemt model kun hentes én gang.
-  const modelIBaggrund = !!kreds && sidenVist && !!meId;
+  const modelIBaggrund = (!!kreds && sidenVist && !!meId) || (erRedaktoer && !!udsnit && !manglerEstateSlaegter);
   useEffect(() => { if ((modelSynlig || modelIBaggrund) && !bestiltRef.current) loadData(); }, [modelSynlig, modelIBaggrund, modelGlemt, loadData]);
 
   // "Det er mig"-markering (localStorage), valgt på Min side. Gemmer kanonisk id (null = fjern markeringen).

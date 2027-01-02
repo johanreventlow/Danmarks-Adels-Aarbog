@@ -7,6 +7,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Filen bygges ikke nu.** Projektejeren er foreløbig den eneste bruger, og en gemt kopi hjælper mest, når mange gæster deler den. Designet
   (`docs/superpowers/specs/2027-01-02-slaegtens-fil-vercel-622-design.md`) tages op, når siden får rigtige gæster.
 - **Redaktøren henter også kun slægten** på slægtens side og kort. Før var hun undtaget, så den, der brugte siden, mærkede ingen forskel.
+  Resten hentes bagefter i baggrunden, fordi hendes personsider bruger hele registret.
 
 ## Portrætterne fra Ahlefeldts og Bardenfleths stamtavler indlæses som Reventlows (2027-01-02)
 

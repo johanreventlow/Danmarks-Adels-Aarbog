@@ -156,7 +156,7 @@ registrér `public_slaegt_udsnit` som `web('appen følger i #622 punkt 1b, trin 
 
 **Filer:** opret `web/src/data/useUdsnit.ts` og `web/src/data/__tests__/useUdsnit.test.tsx`; ret `web/src/Folgesvend.tsx`.
 
-- [ ] Test hooken: samme slægt igen henter ikke; femte slægt skubber den ældste ud; svar efter `glem()` kasseres; første svar vinder efter »Prøv igen«; redaktør og `harModel` giver tilstanden `fuld` uden kald.
+- [ ] Test hooken: samme slægt igen henter ikke; femte slægt skubber den ældste ud; svar efter `glem()` kasseres; første svar vinder efter »Prøv igen«; `harModel` giver tilstanden `fuld` uden kald.
 - [ ] Test i `Folgesvend`: slægtens side kalder `public_slaegt_udsnit` én gang og `public_slaegt_personer` ingen gange. Derfra til forsiden hentes hele registret, og tilbage igen uden nyt kald.
 - [ ] Test: log ind, mens udsnittet er på vej. Gæstens svar vises aldrig, og der hentes igen.
 - [ ] Test: slægten findes ikke for læseren (`null`) → samme »Findes ikke«-side som i dag.
@@ -206,7 +206,7 @@ appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, fø
 - [ ] Test, at siderne `about` og `kort` sender de små tabeller, slægtslisten, `public_slaegt_udsnit?p_slaegt_id=<id>` og besiddelsernes slægter, men hverken `public_slaegt_personer`, `public_slaegt_familier` eller
       `public_person_source_coordinates_samlet`. De andre sider sender det samme som nu. Adresserne skal være appens egne, tegn for tegn (den eksisterende test udvides).
 - [ ] Test det samme for en slægt, startfilen ikke kender, og at udsnittet hentes præcis én gang, også når appen er hurtigst.
-- [ ] Test: slægten findes ikke i listen → intet udsnit hentes. Hører loginet til en redaktør, kasseres svaret, og hele registret hentes som i dag.
+- [ ] Test: slægten findes ikke i listen → intet udsnit hentes. En redaktørs login får sit eget svar (rettet 2/1).
 - [ ] e2e som gæst: slægtens side og kort for to slægter, med optælling af kald; funktionen mangler (`PGRST202`) → siden virker med hele registret; `57014` to gange → »Prøv igen« virker.
 - [ ] Alt grønt: `npm run test -w web`, `-w @daa/core`, `-w @daa/feed`, `npx tsc --noEmit`, lint, `npm run build -w web`, `node --test web/scripts/byg.test.mjs`, og lokalt `CI=1 PLAYWRIGHT_PORT=5293 npx playwright test`.
 - [ ] Prøveudgave (`git push origin HEAD:preview/622-trin2a`): sammenlign slægtens side og kort med den nuværende for alle seks slægter, som gæst. Antal personer, linjer, besiddelser og kortpunkter skal være ens.

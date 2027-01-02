@@ -125,16 +125,40 @@ describe('hvilket grundlag siden bruger', () => {
     await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 1 besiddelser'));
     expect([udsnitKald(), mocks.loadModel.mock.calls.length]).toEqual([['2'], 1]);
   });
-  test.each(['active', 'inactive'])('redaktøren henter også kun udsnittet, og præsenslisten står i bjælken (slægten er %s)', async (status) => {
+  test.each(['active', 'inactive'])('redaktørens side venter kun på udsnittet, og præsenslisten står i bjælken (slægten er %s)', async (status) => {
     mocks.currentSession.mockResolvedValue(REDAKTOER);
     mocks.slaegter.mockResolvedValue(LISTE.map((s) => (s.id === 2 ? { ...s, status } : s)));
+    mocks.loadModel.mockReturnValue(new Promise(() => {})); // resten er stadig på vej
     mocks.skemaer = [{ id: 1, slaegt_id: 2, source_id: 1, kind: 'presensliste' }];
     await start('/slaegt/ask');
     await waitFor(() => expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser'));
     expect(screen.getByRole('link', { name: 'Præsensliste' })).toBeTruthy();
     await gaa('/slaegt/ask/besiddelser?visning=kort');
     await waitFor(() => expect(side()).toBe('kort over 2, 3 punkter'));
-    expect([udsnitKald(), mocks.loadModel.mock.calls.length]).toEqual([['2'], 0]);
+    expect(udsnitKald()).toEqual(['2']);
+  });
+  test('redaktøren: hele registret hentes én gang i baggrunden, først når slægtens egne kald er færdige, og siden bliver stående', async () => {
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    const slaegter = udskudt(), ellers = mocks.rpc.getMockImplementation()!;
+    mocks.rpc.mockImplementation((fn: string, a: unknown) => (fn === 'public_besiddelse_slaegter' ? slaegter.p : ellers(fn, a)));
+    await start('/slaegt/ask');
+    await waitFor(() => expect(side()).toContain('Asger, Berta'));
+    expect(mocks.loadModel).not.toHaveBeenCalled();
+    await slaegter.loes(await ellers('public_besiddelse_slaegter', {}));
+    await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1));
+    await ro();
+    expect(side()).toBe('Ask: Asger, Berta; 1 besiddelser');
+    await gaa('/slaegt/reventlow');
+    await waitFor(() => expect(side()).toBe('Reventlow: Karen, Otto; 1 besiddelser'));
+    expect([udsnitKald(), mocks.loadModel.mock.calls.length]).toEqual([['2'], 1]);
+  });
+  test('redaktøren: fejler hentningen i baggrunden, siges det ikke på siden', async () => {
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    mocks.loadModel.mockRejectedValue(new Error('net'));
+    await start('/slaegt/ask');
+    await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1));
+    await ro();
+    expect([side(), screen.queryByText(FEJLSIDE), mocks.loadModel.mock.calls.length]).toEqual(['Ask: Asger, Berta; 1 besiddelser', null, 1]);
   });
   test('en slægt uden præsensliste får den ikke i bjælken, heller ikke hos redaktøren', async () => {
     mocks.currentSession.mockResolvedValue(REDAKTOER);
