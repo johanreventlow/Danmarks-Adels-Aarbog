@@ -24,7 +24,7 @@ function StyretKort({ points, ...rest }: ComponentProps<typeof GeoMap>) {
       filtre={(
         <KortFiltre
           aaben={aaben} onAaben={setAaben} linjer={[]} linje={null} onLinje={() => {}}
-          spaend={[]} periode={null} onPeriode={() => {}} udenAar={0} visUdenAar={false} onVisUdenAar={() => {}}
+          periodepille={false} periode={null} udenAar={0} visUdenAar={false} onVisUdenAar={() => {}}
           lag={KORT_LAG} lagtal={lagtal} onLag={() => {}}
         />
       )}
@@ -526,7 +526,7 @@ describe('GeoMap (kort spor 4)', () => {
 
     it('tryk på kortet med åbent filter lukker kun filteret (rigtigt KortFiltre, forælderens tilstand)', async () => {
       const { udloes, udloesKort, onVaelgPerson } = await monter([SIKKER], { styret: true });
-      fireEvent.click(screen.getByRole('button', { name: 'Lag' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Med Alt' }));
       expect(screen.getByRole('dialog', { name: 'Lag' })).toBeTruthy();
       const kortflade = screen.getByTestId('kort-flade');
       // Tryk (pointerdown) lukker filteret via dokument-lytteren; først derefter kommer MapLibres click.
@@ -668,11 +668,13 @@ describe('det fælles kort', () => {
     expect(onLandsdel).toHaveBeenCalledWith('fyn');
   });
 
-  it('et sted, læseren har søgt frem, åbner sin boks med fortællingen øverst', async () => {
-    vi.spyOn(mapProto, 'cameraForBounds').mockReturnValue({ center: [10, 55], zoom: 12 });
-    const { gengiv } = await monter([GODS], { ekstra: { ...faelles, stedTop: () => <p>Fortælling</p> } });
-    gengiv([GODS], { ekstra: { ...faelles, stedTop: () => <p>Fortælling</p>, udsnit: { bbox: [10, 55, 11, 56], sted: stedsnoegle(GODS) } } });
-    expect(within(screen.getByRole('dialog')).getByText('Fortælling')).toBeTruthy();
+  it('på hele fladen får panelet stedet i stedet for en boks, og kortet har egne zoomknapper', async () => {
+    const onSted = vi.fn();
+    const { udloes } = await monter([GODS], { ekstra: { ...faelles, hele: { bundHoejde: 0, valgt: null, onSted } } });
+    act(() => udloes('click', 'kort-steder', { features: [{ properties: { noegle: stedsnoegle(GODS) }, geometry: { type: 'Point', coordinates: [GODS.lon, GODS.lat] } }] }));
+    expect(onSted).toHaveBeenCalledWith(expect.objectContaining({ navn: GODS.navn }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Vis det hele' })).toBeTruthy();
   });
 
   it('andre kort får hverken landsdele eller våben', async () => {

@@ -11,16 +11,16 @@ const smal = vi.hoisted(() => ({ v: false }));
 vi.mock('../../useSmalSkaerm', () => ({ useSmalSkaerm: () => smal.v }));
 
 type OpsatProps = { aktiv?: HovedpunktAktiv; visRedaktion?: boolean; onVaelg?: (s: string) => void; sti?: string;
-  onPersoner?: () => void; onSlaegtskab?: () => void; onMinSide?: () => void; spion?: (a: boolean, retur?: boolean, aabner?: HTMLElement | null) => void; ekstra?: ReactNode; slaegter?: typeof SLAEGTER };
-function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/', onPersoner = vi.fn(), onSlaegtskab = vi.fn(), onMinSide = vi.fn(), spion, ekstra, slaegter = SLAEGTER }: OpsatProps) {
-  const [aaben, setAaben] = useState(false);
+  onGaaTil?: (p: string) => void; aabenVaelger?: boolean; slaegtHref?: (s: string) => string; onMinSide?: () => void; spion?: (a: boolean, retur?: boolean, aabner?: HTMLElement | null) => void; ekstra?: ReactNode; slaegter?: typeof SLAEGTER };
+function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/', onGaaTil = vi.fn(), aabenVaelger = false, slaegtHref, onMinSide = vi.fn(), spion, ekstra, slaegter = SLAEGTER }: OpsatProps) {
+  const [aaben, setAaben] = useState(aabenVaelger);
   const knap = useRef<HTMLButtonElement>(null);
   return (
     <>
       <Sidehoved aktiv={aktiv} menuAaben={aaben} menuKnap={knap} sti={sti} ekstra={ekstra}
         setMenuAaben={(a, retur, aabner) => { spion?.(a, retur, aabner); setAaben(a); if (!a && retur) knap.current?.focus(); }}
         slaegter={slaegter} senestSlaegt={null} aktivSlaegt={null} onVaelgSlaegt={onVaelg}
-        onPersoner={onPersoner} onSlaegtskab={onSlaegtskab} onMinSide={onMinSide} onForside={vi.fn()}
+        slaegtHref={slaegtHref} onGaaTil={onGaaTil} onMinSide={onMinSide} onForside={vi.fn()}
         loggetInd={false} onLogin={vi.fn()} onLogout={vi.fn()} visRedaktion={visRedaktion} />
       <p>Udenfor</p>
     </>
@@ -28,18 +28,14 @@ function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/
 }
 
 describe('Sidehoved', () => {
-  it('har Personer, Slægter og Slægtskab — ingen Historie, ingen »kommer«', () => {
+  it('har Slægter, Stamtræ og Kort i samme rækkefølge som appen', () => {
     render(<Opsat />);
-    expect(screen.getByRole('link', { name: 'Personer' }).getAttribute('href')).toBe('/soeg');
-    expect(screen.getByRole('button', { name: /Slægter/ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Slægtskab' }).getAttribute('href')).toBe('/slaegtskab');
-    expect(screen.queryByText(/Historie/)).toBeNull();
-    expect(screen.queryByText(/kommer/i)).toBeNull();
+    const nav = screen.getByRole('navigation', { name: 'Hovedmenu' });
+    expect(within(nav).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([['Slægter', '/slaegter'], ['Stamtræ', '/stamtrae'], ['Kort', '/kort']]);
   });
 
   it('slægtsvælgeren sætter et dødskors ved en uddød slægt, og kun dér', () => {
-    render(<Opsat slaegter={[...SLAEGTER, { slug: 'walstorp', navn: 'Walstorp' }]} />);
-    fireEvent.click(screen.getByRole('button', { name: /Slægter/ }));
+    render(<Opsat aabenVaelger slaegter={[...SLAEGTER, { slug: 'walstorp', navn: 'Walstorp' }]} />);
     expect(screen.getByRole('link', { name: 'Walstorp uddød slægt' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Reventlow' })).toBeTruthy();
   });
@@ -81,42 +77,38 @@ describe('Sidehoved', () => {
   });
 
   it('aria-current på det aktive punkt', () => {
-    render(<Opsat aktiv="slaegtskab" />);
-    expect(screen.getByRole('link', { name: 'Slægtskab' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('link', { name: 'Personer' }).getAttribute('aria-current')).toBeNull();
+    render(<Opsat aktiv="stamtrae" />);
+    expect(screen.getByRole('link', { name: 'Stamtræ' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Slægter' }).getAttribute('aria-current')).toBeNull();
   });
 
-  it('Slægter åbner ved klik og pil ned; Esc lukker og giver fokus tilbage', () => {
-    render(<Opsat />);
-    const knap = screen.getByRole('button', { name: /Slægter/ });
-    expect(knap.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(knap);
-    expect(knap.getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(screen.getByLabelText('Find slægt')); // fokus ind i panelet
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(knap.getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(knap);
-    fireEvent.keyDown(knap, { key: 'ArrowDown' });
-    expect(knap.getAttribute('aria-expanded')).toBe('true');
-  });
-
-  it('klik udenfor lukker; klik på en slægt vælger den', () => {
-    const onVaelg = vi.fn();
-    render(<Opsat onVaelg={onVaelg} />);
-    const knap = screen.getByRole('button', { name: /Slægter/ });
-    fireEvent.click(knap);
+  it('Esc og klik udenfor lukker slægtsvælgeren; fokus begynder i søgefeltet', () => {
+    const spion = vi.fn();
+    render(<Opsat aabenVaelger spion={spion} />);
+    expect(document.activeElement).toBe(screen.getByLabelText('Find slægt'));
     fireEvent.mouseDown(screen.getByText('Udenfor'));
-    expect(knap.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(knap);
+    expect(spion.mock.lastCall?.slice(0, 2)).toEqual([false, false]);
+    expect(screen.queryByLabelText('Find slægt')).toBeNull();
+  });
+
+  it('Esc beder om fokus tilbage til den, der åbnede', () => {
+    const spion = vi.fn();
+    render(<Opsat aabenVaelger spion={spion} />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(spion.mock.lastCall?.slice(0, 2)).toEqual([false, true]);
+  });
+
+  it('en slægt i vælgeren bærer adressen på den side, man står på', () => {
+    const onVaelg = vi.fn();
+    render(<Opsat aabenVaelger onVaelg={onVaelg} slaegtHref={(s) => `/slaegt/${s}/vaaben`} />);
     const link = screen.getByRole('link', { name: 'Reventlow' });
-    expect(link.getAttribute('href')).toBe('/slaegt/reventlow');
+    expect(link.getAttribute('href')).toBe('/slaegt/reventlow/vaaben');
     fireEvent.click(link);
     expect(onVaelg).toHaveBeenCalledWith('reventlow');
   });
 
   it('Find slægt filtrerer og siger det med ord, når intet passer', () => {
-    render(<Opsat />);
-    fireEvent.click(screen.getByRole('button', { name: /Slægter/ }));
+    render(<Opsat aabenVaelger />);
     fireEvent.change(screen.getByLabelText('Find slægt'), { target: { value: 'Moltke' } });
     expect(screen.queryByRole('link', { name: 'Reventlow' })).toBeNull();
     expect(screen.getByText(/Ingen slægt her hedder »Moltke«/)).toBeTruthy();
@@ -148,7 +140,7 @@ describe('Sidehoved på smal skærm (fase 9)', () => {
     fireEvent.click(menu());
     expect(menu().getAttribute('aria-expanded')).toBe('true');
     const nav = screen.getByRole('navigation', { name: 'Hovedmenu' });
-    expect(within(nav).getByRole('link', { name: 'Personer' }).getAttribute('href')).toBe('/soeg');
+    expect(within(nav).getByRole('link', { name: 'Slægter' }).getAttribute('href')).toBe('/slaegter');
     expect(screen.getByLabelText('Søg i Aarbogen')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Log ind' })).toBeTruthy();
   });
@@ -164,15 +156,14 @@ describe('Sidehoved på smal skærm (fase 9)', () => {
     expect(screen.queryByRole('navigation', { name: 'Hovedmenu' })).toBeNull();
   });
 
-  it('Personer, Slægtskab og en søgning lukker menuen', () => {
-    const onPersoner = vi.fn(); const onSlaegtskab = vi.fn();
-    render(<Opsat onPersoner={onPersoner} onSlaegtskab={onSlaegtskab} />);
-    fireEvent.click(menu()); fireEvent.click(screen.getByRole('link', { name: 'Personer' }));
-    expect(onPersoner).toHaveBeenCalled();
-    expect(screen.queryByRole('navigation', { name: 'Hovedmenu' })).toBeNull();
-    fireEvent.click(menu()); fireEvent.click(screen.getByRole('link', { name: 'Slægtskab' }));
-    expect(onSlaegtskab).toHaveBeenCalled();
-    expect(screen.queryByRole('navigation', { name: 'Hovedmenu' })).toBeNull();
+  it('et menupunkt og en søgning lukker menuen', () => {
+    const onGaaTil = vi.fn();
+    render(<Opsat onGaaTil={onGaaTil} />);
+    for (const [navn, id] of [['Slægter', 'slaegter'], ['Stamtræ', 'stamtrae'], ['Kort', 'kort']]) {
+      fireEvent.click(menu()); fireEvent.click(screen.getByRole('link', { name: navn }));
+      expect(onGaaTil).toHaveBeenLastCalledWith(id);
+      expect(screen.queryByRole('navigation', { name: 'Hovedmenu' })).toBeNull();
+    }
     fireEvent.click(menu());
     fireEvent.change(screen.getByLabelText('Søg i Aarbogen'), { target: { value: 'Conrad' } });
     fireEvent.submit(screen.getByRole('search'));
@@ -180,18 +171,11 @@ describe('Sidehoved på smal skærm (fase 9)', () => {
     expect(screen.queryByRole('navigation', { name: 'Hovedmenu' })).toBeNull();
   });
 
-  it('Slægter i menuen lukker menuen og åbner slægtsvælgeren med menuknappen som åbner; menuknappen styrer den derefter', () => {
-    const spion = vi.fn();
-    render(<Opsat spion={spion} />);
-    fireEvent.click(menu());
-    fireEvent.click(screen.getByRole('button', { name: /Slægter/ }));
-    expect(spion).toHaveBeenLastCalledWith(true, false, menu());
-    expect(screen.queryByRole('navigation', { name: 'Hovedmenu' })).toBeNull();
-    expect(screen.getByLabelText('Find slægt')).toBeTruthy();
-    expect(menu().getAttribute('aria-expanded')).toBe('true');
+  it('er slægtsvælgeren åben, lukker menuknappen den og åbner ikke menuen', () => {
+    render(<Opsat aabenVaelger />);
     expect(menu().getAttribute('aria-controls')).toBe('slaegter-menu');
     expect(ikon()).toBe(KRYDS); // knappen lukker vælgeren, så den viser et kryds (#356)
-    fireEvent.click(menu()); // lukker slægtsvælgeren, åbner ikke menuen
+    fireEvent.click(menu());
     expect(screen.queryByLabelText('Find slægt')).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Hovedmenu' })).toBeNull();
     expect(menu().getAttribute('aria-expanded')).toBe('false');
@@ -206,7 +190,7 @@ describe('Sidehoved på smal skærm (fase 9)', () => {
       return <Sidehoved aktiv={null} menuAaben={aaben} menuKnap={knap} sti="/"
         setMenuAaben={(a, r, o) => { spion(a, r, o); setAaben(a); }}
         slaegter={SLAEGTER} senestSlaegt={null} aktivSlaegt={null} onVaelgSlaegt={vi.fn()}
-        onPersoner={vi.fn()} onSlaegtskab={vi.fn()} onMinSide={vi.fn()} onForside={vi.fn()}
+        onGaaTil={vi.fn()} onMinSide={vi.fn()} onForside={vi.fn()}
         loggetInd={false} onLogin={vi.fn()} onLogout={vi.fn()} visRedaktion={false} />;
     }
     render(<MedAabenVaelger />);

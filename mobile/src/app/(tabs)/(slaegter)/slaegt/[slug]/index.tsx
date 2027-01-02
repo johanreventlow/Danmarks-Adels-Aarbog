@@ -14,6 +14,7 @@ import { useSlaegtsVaaben } from '@/data/vaaben';
 import { findSlaegt, harPraesens, slaegtsmodel, STANDARD_SLAEGT } from '@/data/slaegter';
 import { IkkeUdgivet } from '@/components/IkkeUdgivet';
 import { usePraesensGrundlag } from '@/navigation/PraesensGrundlag';
+import { skiftFulgtSlaegt, useEgneSlaegter } from '@/store/egneSlaegter';
 import { useStore } from '@/store/useStore';
 import { Border, Colors, NavigationSize, Radius, Space, Type } from '@/theme/tokens';
 
@@ -29,6 +30,7 @@ export default function SlaegtensSide() {
   const slaegter = useStore((s) => s.slaegter);
   const model = hele && slaegtsmodel(hele, slaegter, slug);
   const aux = useStore((s) => s.aux);
+  const foelger = useEgneSlaegter((s) => s.fulgte.includes(slug));
   const fejlet = useStore((s) => s.status === 'error');
   const { data } = usePraesensGrundlag();
   const slaegt = findSlaegt(slug, slaegter);
@@ -96,6 +98,10 @@ export default function SlaegtensSide() {
           <SlaegtsNavn accessibilityRole="header" slaegt={slaegt} size={Type.displayXl.fontSize} />
           {slaegt.ikkeUdgivet && <IkkeUdgivet />}
           {model && <Mono>{personer} {personer === 1 ? 'person' : 'personer'}{linjer > 0 || slaegter.length === 1 ? ` · ${linjer} ${linjer === 1 ? 'linje' : 'linjer'}` : ''}</Mono>}
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: foelger }} accessibilityHint="Slægter, du følger, står først på Hjem"
+            onPress={() => void skiftFulgtSlaegt(slug)} style={styles.skift}>
+            <View style={[styles.pille, foelger && styles.foelger]}><BtnLabel color={Colors.bordeaux}>{foelger ? 'Følger ✓' : 'Følg'}</BtnLabel></View>
+          </Pressable>
           <Pressable accessibilityRole="link" onPress={() => router.push({ pathname: '/soeg', params: slaegter.length > 1 ? { slaegt: slug } : {} })} style={styles.skift}>
             <BtnLabel color={Colors.bordeaux}>Søg i {slaegt.navn} ›</BtnLabel>
           </Pressable>
@@ -127,6 +133,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.surfaceGround },
   skift: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', marginHorizontal: Space[1] },
   pille: { height: NavigationSize.switchPill, justifyContent: 'center', paddingHorizontal: Space[3], borderWidth: 1, borderColor: Border.light, borderRadius: Radius.round },
+  foelger: { borderColor: Colors.bordeaux, backgroundColor: Colors.bordeauxTint },
   content: { padding: Space[5], gap: Space[5] },
   hero: { alignItems: 'center' },
   kicker: { marginTop: Space[3] },

@@ -19,22 +19,22 @@ function visPiller(filtre: KortFiltre = standard, slaegter?: { id: string; slug:
   return onFiltre;
 }
 
-it('viser Linje, Periode og Lag i rækkefølge uden de gamle piller', () => {
+it('viser Linje, Med og år i rækkefølge uden de gamle piller', () => {
   visPiller();
   const piller = screen.getAllByRole('button');
-  expect(piller).toEqual(['Linje ▾', 'Periode ▾', 'Lag'].map((navn) => screen.getByRole('button', { name: navn })));
+  expect(piller).toEqual(['Linje ▾', 'Med Alt ▾', 'Alle år ▾'].map((navn) => screen.getByRole('button', { name: navn })));
   expect(screen.queryByRole('button', { name: 'Besiddelser' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Personer' })).toBeNull();
 });
 
-it('viser Lag · N af 5, når lag er slået fra', () => {
+it('viser, hvor mange slags der er med, når lag er slået fra', () => {
   visPiller({ ...standard, lag: ['foedsel', 'doed', 'gods'] });
-  expect(screen.getByRole('button', { name: 'Lag · 3 af 5', selected: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Med 3 af 5 slags ▾', selected: true })).toBeTruthy();
 });
 
 it('åbner lagarket og slukker et lag', () => {
   const onFiltre = visPiller();
-  fireEvent.press(screen.getByRole('button', { name: 'Lag' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Med Alt ▾' }));
   fireEvent(screen.getByRole('switch', { name: 'Vielse' }), 'valueChange', false);
   expect(onFiltre).toHaveBeenCalledWith({ ...standard, lag: ['foedsel', 'doed', 'begravelse', 'gods'] });
 });
@@ -73,7 +73,7 @@ const trykhoejde = (knap: ReturnType<typeof screen.getByRole>) => {
 
 it('pillerne er synligt 32 pt høje men har en trykflade på mindst 44 pt', () => {
   visPiller({ ...standard, linje: 'eng' });
-  for (const navn of [/linje/i, 'Lag']) {
+  for (const navn of [/linje/i, 'Med Alt ▾']) {
     const knap = screen.getAllByRole('button', { name: navn })[0];
     expect(StyleSheet.flatten(knap.props.style).minHeight).toBe(32);
     expect(trykhoejde(knap)).toBeGreaterThanOrEqual(44);

@@ -12,17 +12,17 @@ import { T } from '../theme';
 
 type Props = {
   model: Model; focusId: string | null; meId: string | null; senestSet: string[];
-  onVaelg: (id: string) => void; onSoeg: () => void;
+  onVaelg: (id: string) => void; onSoeg: () => void; onGennemse?: () => void;
 };
 
-export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: Props) {
+export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg, onGennemse }: Props) {
   const [aaben, setAaben] = useState(false);
   const rodRef = useRef<HTMLDivElement>(null);
-  // Esc og klik udenfor lukker valget, uanset hvor tastaturfokus står (det bliver typisk på »Skift«). Følgesvends egen
-  // Esc-lytter ser panelets data-overlay og lader detaljepanelet være.
+  // Esc og klik udenfor lukker valget, uanset hvor tastaturfokus står (det bliver typisk på »Skift«). Trykket stoppes her,
+  // ellers ville Følgesvends Esc-lytter også lukke personpanelet (valget er allerede væk, når den ser efter).
   useEffect(() => {
     if (!aaben) return;
-    const tast = (e: KeyboardEvent) => { if (e.key === 'Escape') setAaben(false); };
+    const tast = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setAaben(false); } };
     const klik = (e: MouseEvent) => { if (rodRef.current && !rodRef.current.contains(e.target as Node)) setAaben(false); };
     document.addEventListener('keydown', tast);
     document.addEventListener('mousedown', klik);
@@ -56,15 +56,13 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: P
   const knap = { display: 'block', width: '100%', textAlign: 'left' as const, background: 'none', border: 0, padding: '8px 4px', cursor: 'pointer', fontFamily: T.sans, color: T.ink };
 
   return (
-    <div ref={rodRef} style={{ position: 'relative', display: 'flex', alignItems: 'baseline', gap: 10, padding: '6px 0 10px' }}>
-      <span style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.12em', textTransform: 'uppercase', color: T.goldInk }}>Viser</span>
-      <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{focusId ? navn(focusId) : ''}</span>
-      <button type="button" aria-expanded={aaben} onClick={() => setAaben((a) => !a)}
-        style={{ background: 'none', border: 0, cursor: 'pointer', fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Skift ▾</button>
+    <div ref={rodRef} style={{ maxWidth: '100%', minWidth: 0 }}>
+      <button type="button" className="st-pille" aria-expanded={aaben} onClick={() => setAaben((a) => !a)}><small>Viser</small> {focusId ? navn(focusId) : 'ingen'} ▾</button>
       {aaben && (
         <div data-overlay role="dialog" aria-label="Start fra"
-          style={{ position: 'absolute', top: '100%', left: 0, zIndex: 30, width: 340, maxHeight: '70vh', overflowY: 'auto', background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, boxShadow: shadow.popover, padding: 10 }}>
+          style={{ position: 'absolute', top: 52, left: 0, zIndex: 30, width: 'min(340px, calc(100vw - 24px))', boxSizing: 'border-box', maxHeight: '60vh', overflowY: 'auto', background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, boxShadow: shadow.popover, padding: 10 }}>
           <button type="button" style={{ ...knap, fontWeight: 600, color: T.bordeaux }} onClick={() => { setAaben(false); onSoeg(); }}>Søg efter en person…</button>
+          {onGennemse && <button type="button" style={{ ...knap, fontWeight: 600, color: T.bordeaux }} onClick={() => { setAaben(false); onGennemse(); }}>Gennemse hele slægten</button>}
           {mig && (
             <button type="button" style={knap} onClick={() => vaelg(mig.id)}>
               <span style={{ fontWeight: 600, color: T.bordeaux }}>{mig.etiket}</span>

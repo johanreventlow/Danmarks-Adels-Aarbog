@@ -90,7 +90,6 @@ describe('id i stien er et positivt heltal (#462)', () => {
 
 describe('gamle stier omdirigeres', () => {
   const tilfaelde: [string, string, Mode][] = [
-    ['/stamtrae', '/slaegt/reventlow/stamtrae', 'tree'],
     ['/about', '/slaegt/reventlow', 'about'],
     ['/estates', '/slaegt/reventlow/besiddelser', 'estates'],
     // Fra før fase 7a (»Godser« → »Besiddelser«): én omdirigering.
@@ -113,7 +112,7 @@ describe('gamle stier omdirigeres', () => {
 });
 
 describe('pathForMode + rundtur', () => {
-  const modes: Mode[] = ['home', 'tree', 'estates', 'relate', 'arms', 'about', 'bookmarks', 'minSide', 'kort', 'praesens', 'soeg'];
+  const modes: Mode[] = ['home', 'slaegter', 'faelleskort', 'tree', 'estates', 'relate', 'arms', 'about', 'bookmarks', 'minSide', 'kort', 'praesens', 'soeg'];
   it('pathForMode(minSide) er /min-side', () => {
     expect(pathForMode('minSide')).toBe('/min-side');
   });
@@ -192,12 +191,11 @@ describe('flere slægter', () => {
     expect(parseFolgesvendPath("/slaegt/a'%20OR%201=1", '', undefined, true).mode).toBe('ukendtSlaegt');
     expect(parseFolgesvendPath('/slaegt/reventlow', '', undefined, true).mode).toBe('about');
   });
-  it('stamtræet uden slægt: kun med en person og kun, når der er flere slægter', () => {
+  it('menuens stamtræ står uden slægt, med eller uden person', () => {
     expect(stamtraePath(null, '7')).toBe('/stamtrae?fokus=7');
-    expect(stamtraePath(null)).toBe('/slaegt/reventlow/stamtrae');
+    expect(stamtraePath(null)).toBe('/stamtrae');
     expect(parseFolgesvendPath('/stamtrae', '?fokus=7', FLERE)).toEqual({ ...tom, mode: 'tree', fokusId: '7' });
-    expect(parseFolgesvendPath('/stamtrae', '?fokus=7', [FLERE[1]])).toMatchObject({ slaegt: 'reventlow', omdiriger: expect.any(String) });
-    expect(parseFolgesvendPath('/stamtrae', '', FLERE).omdiriger).toBe('/slaegt/reventlow/stamtrae');
+    expect(parseFolgesvendPath('/stamtrae')).toEqual({ ...tom, mode: 'tree' });
   });
 });
 

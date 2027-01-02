@@ -10,6 +10,7 @@ import { useGlemRetVedLogud } from './components/ret/useRetTil';
 import { Link } from './Link';
 import { loadModel } from './data/model';
 import { gemMigId, laesMigId } from './data/migLager';
+import { gemBesoegte, laesBesoegte } from './data/egneSlaegter';
 import { gemSenestSet, gemTraeFokus, laesSenestSet, laesTraeFokus } from './data/traeFokusLager';
 import { noterSenestSet, slaegtensStamfader, vaelgStartFokus } from '@daa/core';
 import { useModalFokus } from './components/useModalFokus';
@@ -52,7 +53,9 @@ import { T } from './theme';
 
 const PersonSide = lavSide(SIDER.person, (m) => m.PersonSide);
 const HomeView = lavSide(SIDER.home, (m) => m.HomeView);
+const SlaegterView = lavSide(SIDER.slaegter, (m) => m.SlaegterView);
 const TreeView = lavSide(SIDER.tree, (m) => m.TreeView);
+const StamtraeStart = lavSide(SIDER.tree, (m) => m.StamtraeStart);
 const StartFra = lavSide(SIDER.tree, (m) => m.StartFra, { del: 'Start fra' });
 const DetailPanel = lavSide(SIDER.tree, (m) => m.DetailPanel, { stille: true, del: 'Personens oplysninger' });
 const RelateView = lavSide(SIDER.relate, (m) => m.RelateView);
@@ -109,6 +112,7 @@ export default function Folgesvend() {
   const [bmOnly, setBmOnly] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
+  const [panelPlads, setPanelPlads] = useState<HTMLElement | null>(null); // træets plads i personpanelet
   // Forrige fokus-person (kun til "◄ Tilbage til X"-labelen) — ÉN værdi, ikke en fuld stak:
   // selve tilbage-navigationen er nu browserens rigtige back-knap (window.history.back()),
   // som allerede har sin egen fulde historik. prevFocusId sættes kun af navigateTree (en
@@ -489,7 +493,8 @@ export default function Folgesvend() {
   const traeStart = (m: Model): string | null => {
     const tf = traeFokusRef.current;
     // På en slægts stamtræ begyndes der hos en af dens egne; ellers åbnede en ny slægt på den person, læseren sidst så i en anden.
-    return vaelgStartFokus([tf ? canon(tf) : null, meCanon, slaegtensStamfader(slaegtModel ?? m)], (id) => !!m.byId[id] && (!personerHer || personerHer.has(id)));
+    // Menuens stamtræ (uden slægt) gætter ikke på en stamfader; er der intet at begynde med, spørger siden.
+    return vaelgStartFokus([tf ? canon(tf) : null, meCanon, parsed.slaegt ? slaegtensStamfader(slaegtModel ?? m) : null], (id) => !!m.byId[id] && (!personerHer || personerHer.has(id)));
   };
   // Path-syncen kører kun ved ny adresse/model; den seneste startkæde (mig kan skifte) læses via ref.
   const traeStartRef = useRef(traeStart);
@@ -506,7 +511,7 @@ export default function Folgesvend() {
     [bookmarks],
   );
   const [bmSort, setBmSort] = useState<BookmarkSort>('linje');
-  // aabnerRef = elementet, der åbnede Slægter-menuen (knappen eller bjælkens »Skift slægt«), så Esc kan sende fokus tilbage dertil.
+  // aabnerRef = elementet, der åbnede slægtsvælgeren (bjælkens »Skift slægt«), så Esc kan sende fokus tilbage dertil.
   const menuKnap = useRef<HTMLButtonElement>(null);
   const aabnerRef = useRef<HTMLElement | null>(null);
   // Åbneren sendes med fra klikket: Safari fokuserer ikke knapper ved museklik, så
@@ -514,13 +519,11 @@ export default function Folgesvend() {
   const setMenuAaben = useCallback((aaben: boolean, returFokus = false, aabner?: HTMLElement | null) => {
     if (aaben) aabnerRef.current = aabner ?? menuKnap.current;
     setMenuAabenState(aaben);
-    // Den gemte åbner kan være forsvundet (fx menuknappen efter skift til bred skærm): så sidehovedets aktuelle knap.
-    if (!aaben && returFokus) (aabnerRef.current?.isConnected ? aabnerRef.current : menuKnap.current)?.focus();
+    // Den gemte åbner kan være forsvundet (fx efter skift til bred skærm): så menuknappen eller selve siden.
+    if (!aaben && returFokus) (aabnerRef.current?.isConnected ? aabnerRef.current : menuKnap.current ?? centerRef.current)?.focus();
   }, []);
-  // Senest besøgte slægt (Slægter-menuen). Kun gyldige slugs gemmes.
-  const [senestSlaegt, setSenestSlaegt] = useState<string | null>(() => {
-    try { return window.localStorage.getItem('daa_senest_slaegt'); } catch { return null; }
-  });
+  // De senest besøgte slægter (forsiden og »Skift slægt«). Kun gyldige slugs gemmes.
+  const [besoegte, setBesoegte] = useState(laesBesoegte);
   // Stabil array-reference til BookmarksView — /simplify-fund: [...bookmarks.ids] i JSX'et
   // nedenfor gav en NY array hvert render, hvilket ville nulstille en useMemo i BookmarksView.
   const bookmarkIds = useMemo(() => [...bookmarks.ids], [bookmarks.ids]);
@@ -775,7 +778,8 @@ export default function Folgesvend() {
   // slægtsbjælken bliver stående) og »vis person« (feed, søgning, bogmærker, familien på personsiden
   // → /person/<id>). href og klik bruger samme funktion, så cmd-klik åbner samme adresse som et klik.
   const her = parsed.slaegt && personerHer ? { slug: parsed.slaegt, personer: personerHer } : null;
-  const traePath = (id: string) => stamtraePath(traeSlug(model, id, slaegter, her), id);
+  // Menuens stamtræ bliver på tværs af slægterne, også når man går fra person til person.
+  const traePath = (id: string) => stamtraePath(parsed.mode === 'tree' && !parsed.slaegt ? null : traeSlug(model, id, slaegter, her), id);
   const visPersonPath = (id: string) => (mode === 'tree' ? traePath(id) : personPath(id));
   const visPerson = (id: string) => {
     const cid = canon(id);
@@ -823,8 +827,9 @@ export default function Folgesvend() {
   useEffect(() => { setMenuAabenState(false); }, [loc]);
   useEffect(() => {
     if (!sideSlaegt) return;
-    setSenestSlaegt(parsed.slaegt);
-    try { window.localStorage.setItem('daa_senest_slaegt', parsed.slaegt!); } catch { /* privat vindue */ }
+    const ny = noterSenestSet(laesBesoegte(), sideSlaegt.slug);
+    setBesoegte(ny);
+    gemBesoegte(ny);
   }, [parsed.slaegt, sideSlaegt]);
 
   // Slægtsbjælkens klik går præcis til linkets href (ingen ?fokus=), så klik og cmd-klik lander
@@ -836,7 +841,7 @@ export default function Folgesvend() {
     navigate(pathForMode(m, slug));
   };
 
-  // Fane-skift (sidehoved og detalje-panelets "Sæt i fokus"/"Find slægtskab").
+  // Fane-skift (sidehoved og detalje-panelets "Sæt i fokus"/"Er vi i familie?").
   const goToMode = (m: Mode, tilSlaegt: string = slug) => {
     setMenuAabenState(false);
     setMode(m);
@@ -921,7 +926,7 @@ export default function Folgesvend() {
       if (cid !== urlId) navigate(stamtraePath(p.slaegt, cid), { replace: true, state: window.history.state }); // alias → kanonisk
     } else {
       setFocusId(traeStartRef.current(model)); // nødløsning: gemmes ikke (#532, se ovenfor)
-      navigate(stamtraePath(p.slaegt ?? STANDARD_SLAEGT), { replace: true }); // ugyldigt/slettet id — forkast til træet uden fokus frem for at foregive et gæt
+      navigate(stamtraePath(p.slaegt), { replace: true }); // ugyldigt/slettet id — forkast til træet uden fokus frem for at foregive et gæt
     }
     // personerHer: slægtslisten kan lande efter modellen, og så er startpersonen en anden.
   }, [parsed, model, canon, kredsFokus, tilstand, personerHer]);
@@ -929,7 +934,7 @@ export default function Folgesvend() {
   // Split-skærm (§5): detalje-panelet er åbent, når stamtræets URL bærer en person. closeDetail navigerer til /stamtrae (replace) — træets centrum
   // bevares (se path-sync ovenfor), kun detaljen viger. Escape lukker også.
   const detailOpen = detailOpenFor(mode, parsed.fokusId);
-  const closeDetail = () => navigate(stamtraePath(slug), { replace: true });
+  const closeDetail = () => navigate(stamtraePath(parsed.slaegt), { replace: true });
   // Én tryk-regel (spec 2026-11-29-stamtrae-fokus): klik på personen i fokus åbner personsiden; ellers navigér i træet.
   // (Før lukkede det detaljepanelet; det gør Luk og Esc stadig.)
   const treePick = (id: string) => { if (canon(id) === focusId) visPerson(id); else navigateTree(id); };
@@ -1111,9 +1116,12 @@ export default function Folgesvend() {
   const visPersonSlaegter = visFokus && visModel ? personSlaegter(visModel, visFokus, slaegter) : [];
   const praesensSlug = visPersonSlaegter.length === 0 ? STANDARD_SLAEGT : visPersonSlaegter.find((s) => harPraesens(s.slaegt))?.slaegt.slug ?? null;
   // En besiddelse (/besiddelse/<id>) hører til en slægt, selv om adressen ligger over slægterne.
-  const hovedpunkt: HovedpunktAktiv = mode === 'soeg' || mode === 'person' ? 'personer'
-    : parsed.slaegt || mode === 'estates' ? 'slaegter' : mode === 'relate' ? 'slaegtskab'
+  const hovedpunkt: HovedpunktAktiv = parsed.slaegt || mode === 'slaegter' || mode === 'estates' ? 'slaegter'
+    : mode === 'tree' ? 'stamtrae' : mode === 'faelleskort' ? 'kort'
     : mode === 'minSide' || mode === 'bookmarks' ? 'minSide' : null;
+
+  // »Skift slægt« bliver på den samme side; har den nye slægt ingen præsensliste, er det dens forside.
+  const sammeSide = (s: string): Mode => (mode !== 'praesens' || slaegter.some((x) => x.slug === s && harPraesens(x)) ? mode : 'about');
 
   // Søgning-i-træet (§4): bundtet der driver TreeSearch. showResults afgør resultat-grid vs. træ;
   // valg af et resultat rydder søgningen og centrerer træet på personen (brief §4.1).
@@ -1139,10 +1147,9 @@ export default function Folgesvend() {
       <button type="button" className="spring-til-indhold" onClick={() => centerRef.current?.focus()}>Spring til indhold</button>
       <Sidehoved
         aktiv={hovedpunkt} menuAaben={menuAaben} setMenuAaben={setMenuAaben} menuKnap={menuKnap}
-        slaegter={slaegter} senestSlaegt={senestSlaegt} aktivSlaegt={parsed.slaegt}
-        onVaelgSlaegt={(s) => goToMode('about', s)}
-        onPersoner={() => goToMode('soeg')}
-        onSlaegtskab={() => goToMode('relate')} onMinSide={() => goToMode('minSide')} onForside={() => goToMode('home')}
+        slaegter={slaegter} senestSlaegt={besoegte.find((s) => s !== parsed.slaegt) ?? null} aktivSlaegt={parsed.slaegt}
+        onVaelgSlaegt={(s) => goToMode(sammeSide(s), s)} slaegtHref={(s) => pathForMode(sammeSide(s), s)}
+        onGaaTil={(p) => { if (p === 'stamtrae') { setMenuAabenState(false); setMode('tree'); navigate(stamtraePath(null)); } else goToMode(p === 'kort' ? 'faelleskort' : 'slaegter'); }} onMinSide={() => goToMode('minSide')} onForside={() => goToMode('home')}
         loggetInd={!!session} onLogin={() => setLoginOpen(true)} onLogout={() => { void doLogout(); }}
         visRedaktion={session?.role === 'redaktion'} sti={loc.path + loc.search}
         ekstra={mig && meCanon ? (
@@ -1192,8 +1199,10 @@ export default function Folgesvend() {
                 </div>
               )
             )
-            : mode === 'tree' ? <TreeView meId={meCanon} slaegtNavn={sideSlaegt?.navn ?? null} model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
-              startFra={model ? <StartFra model={slaegtModel!} focusId={focusId} meId={meCanon} senestSet={senestSet} onVaelg={navigateTree} onSoeg={() => setSearchFocusToken((t) => t + 1)} /> : null} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
+            : mode === 'slaegter' ? <SlaegterView model={model} />
+            : mode === 'tree' && model && !parsed.slaegt && !focusId ? <StamtraeStart model={model} onVaelg={navigateTree} />
+            : mode === 'tree' ? <TreeView meId={meCanon} panelPlads={panelPlads} model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
+              startFra={model ? <StartFra model={slaegtModel!} focusId={focusId} meId={meCanon} senestSet={senestSet} onVaelg={navigateTree} onSoeg={() => setSearchFocusToken((t) => t + 1)} onGennemse={() => treeSearch.setBrowsing(true)} /> : null} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} onVaelg={findSlaegtskab} />
             : mode === 'estates' ? <EstatesView estates={estateId ? estatesVist : estatesHer} hoererUnder={hoererUnder} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}
               estateId={estateId} estate={denneBesiddelse} info={estateInfo} ejere={ejere} onRetryEjere={() => setEjereForsoeg((n) => n + 1)}
@@ -1253,7 +1262,7 @@ export default function Folgesvend() {
         ) : (
           <DetailPanel
             model={model} focusId={focusId} detail={detail}
-            backName={backName} onBack={() => window.history.back()} onClose={mode === 'tree' ? closeDetail : undefined}
+            plads={mode === 'tree' ? setPanelPlads : undefined} backName={backName} onBack={() => window.history.back()} onClose={mode === 'tree' ? closeDetail : undefined}
             onRelate={() => findSlaegtskab(focusId, null)} onRetry={() => setDetailForsoeg((n) => n + 1)}
           />
         ))}

@@ -2,15 +2,14 @@
 // Det fælles kort: alle slægter, valgte slægter og en persons aner. Opdigtede personer, år og steder; selve kortet er en attrap.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { buildModel, stedsnoegle, type AppPerson } from '@daa/core';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeoPoint, Model } from '../../data/types';
 import type { GeoMap } from '../GeoMap';
 
 type KortProps = ComponentProps<typeof GeoMap>;
 let kortet: KortProps;
-let boks: ReactNode = null;
-vi.mock('../lazyMaps', () => ({ GeoMap: (p: KortProps) => { kortet = p; return <div>{p.filtre}{p.tomTekst}</div>; }, MapFallback: () => <p>Venter</p> }));
+vi.mock('../lazyMaps', () => ({ GeoMap: (p: KortProps) => { kortet = p; return <div>{p.filtre}{p.hele?.bund}{p.tomTekst}</div>; }, MapFallback: () => <p>Venter</p> }));
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
 vi.mock('../../data/useSlaegtsVaaben', () => ({
   useVaabenMaerker: (slugs: string[] = []) => slugs.map((slug) => ({ slug, navn: slug, url: null })), useSlaegtsVaaben: () => null,
@@ -43,16 +42,17 @@ const ESTATES = [{ id: 'g', navn: 'Prøvegård', ejerIds: ['far', 'mor'] }] as u
 const vis = (o: Partial<Parameters<typeof FaelleskortView>[0]> = {}) => render(
   <FaelleskortView model={model} slaegter={SLAEGTER} estates={ESTATES} estatesFejl={false} meId="jeg" geoLoading={false} geoFejl={false} onProevGeoIgen={vi.fn()} onPickPerson={vi.fn()} onPickEstate={vi.fn()} {...o} />);
 const tryk = (navn: string | RegExp) => fireEvent.click(screen.getByRole('button', { name: navn }));
+const kryds = (navn: string) => fireEvent.click(screen.getByRole('checkbox', { name: navn }));
 const steder = () => kortet.points.map((p) => p.navn).sort();
 
-beforeEach(() => { boks = null; fetchEstateOwners.mockResolvedValue([]); });
+beforeEach(() => { fetchEstateOwners.mockResolvedValue([]); });
 afterEach(cleanup);
 
 it('begynder med alle slægter: godserne pr. landsdel, og resten efter ønske', () => {
   vis();
   expect(steder()).toEqual(['Askeby', 'Birkeby', 'Prøvegård']);
   expect(kortet.overblik).toMatchObject({ kunGodser: true, landsdele: [{ id: 'fyn', antal: 1 }] });
-  expect(screen.getByRole('button', { name: 'Fyn (1)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Fyn/ })).toBeTruthy();
   tryk('Vis alle slags steder');
   expect(kortet.overblik).toMatchObject({ kunGodser: false, landsdele: [{ id: 'fyn', antal: 3 }] });
 });
@@ -60,8 +60,9 @@ it('begynder med alle slægter: godserne pr. landsdel, og resten efter ønske', 
 it('en landsdel kan vælges, og Tilbage genskaber valget og stedet på kortet', () => {
   vis();
   act(() => kortet.onUdsnit!([8, 54, 15, 58], 6));
-  tryk('Fyn (1)');
-  expect(screen.getByRole('button', { name: 'Fyn (1)' }).getAttribute('aria-pressed')).toBe('true');
+  tryk(/^Fyn/);
+  expect(screen.getByRole('heading', { level: 2, name: 'Fyn' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Vis hele Danmark' })).toBeTruthy();
   tryk('‹ Tilbage');
   expect(kortet.udsnit?.bbox).toEqual([8, 54, 15, 58]);
   expect(screen.queryByRole('button', { name: '‹ Tilbage' })).toBeNull();
@@ -69,19 +70,19 @@ it('en landsdel kan vælges, og Tilbage genskaber valget og stedet på kortet', 
 
 it('valgte slægter viser deres egne steder og våben', () => {
   vis();
-  tryk('Alle slægter');
-  tryk('Ask');
+  tryk(/^Viser/);
+  kryds('Ask');
   expect(steder()).toEqual(['Askeby', 'Prøvegård']);
   expect(kortet.overblik).toBeNull();
   expect(kortet.vaaben?.map((v) => v.slug)).toEqual(['ask']);
-  tryk('Birk');
+  kryds('Birk');
   expect(kortet.stedSlaegter?.get(stedsnoegle(GODS))).toEqual(['ask', 'birk']);
 });
 
 it('»Dine aner« viser anernes steder, og de øvrige valg følger personen', () => {
   vis();
-  tryk('Alle slægter');
-  tryk('Dine aner');
+  tryk(/^Viser/);
+  tryk(/^Dine aner/);
   expect(steder()).toEqual(['Askeby', 'Birkeby', 'Prøvegård']);
   tryk('Egne steder');
   expect(steder()).toEqual([]);
@@ -90,23 +91,24 @@ it('»Dine aner« viser anernes steder, og de øvrige valg følger personen', ()
 
 it('uden »Det er mig« er der ingen »Dine aner«', () => {
   vis({ meId: null });
-  tryk('Alle slægter');
-  expect(screen.queryByRole('button', { name: 'Dine aner' })).toBeNull();
+  tryk(/^Viser/);
+  expect(screen.queryByRole('button', { name: /^Dine aner/ })).toBeNull();
 });
 
 it('søgningen finder steder, slægter og personer', () => {
   vis();
-  tryk('Alle slægter');
+  tryk(/^Viser/);
   const felt = () => screen.getByRole('searchbox');
   fireEvent.change(felt(), { target: { value: 'Otto' } });
   tryk(/^Otto/);
   expect(steder()).toEqual(['Askeby', 'Prøvegård']);
-  expect(felt()).toHaveProperty('value', ''); // personens tre valg kan ses igen
-  tryk('Alle slægter');
+  expect(screen.getByRole('button', { name: 'Egne steder' }).getAttribute('aria-pressed')).toBe('true');
+  tryk(/^Viser/);
   fireEvent.change(felt(), { target: { value: 'Birkeby' } });
   tryk('Birkeby');
-  expect(kortet.udsnit?.sted).toBe(stedsnoegle(MOR));
-  tryk('Alle slægter');
+  expect(kortet.hele?.valgt?.noegle).toBe(stedsnoegle(MOR));
+  expect(kortet.udsnit).toBeTruthy();
+  tryk(/^Viser/);
   fireEvent.change(felt(), { target: { value: 'zzz' } });
   expect(screen.getByText('Intet her hedder sådan.')).toBeTruthy();
 });
@@ -114,7 +116,7 @@ it('søgningen finder steder, slægter og personer', () => {
 it('en slægt fra søgningen lægges til de valgte, højst fire', () => {
   const mange = ['Ask', 'Birk', 'Ceder', 'Dun', 'Eg'].map((navn, i) => ({ id: String(i + 1), slug: navn.toLowerCase(), navn })) as unknown as typeof SLAEGTER;
   vis({ slaegter: mange });
-  tryk('Alle slægter');
+  tryk(/^Viser/);
   const soegOgTryk = (navn: string) => { fireEvent.change(screen.getByRole('searchbox'), { target: { value: navn } }); tryk(navn); };
   const valgte = () => kortet.vaaben?.map((v) => v.slug);
   soegOgTryk('Ask');
@@ -128,16 +130,24 @@ it('en slægt fra søgningen lægges til de valgte, højst fire', () => {
   expect(screen.getByText('Højst fire slægter ad gangen.')).toBeTruthy();
 });
 
-it('stedets boks: din forbindelse, og en fejl i ejerne siges', async () => {
+it('stedet i panelet: din forbindelse, og en fejl i ejerne siges', async () => {
   fetchEstateOwners.mockRejectedValue(new Error('opdigtet'));
   vis();
-  const sted = (p: GeoPoint) => ({ noegle: stedsnoegle(p), navn: p.navn, originaler: [p], punkter: [p], lat: p.lat, lon: p.lon, lag: [] }) as unknown as Parameters<NonNullable<KortProps['stedTop']>>[0];
-  boks = kortet.stedTop!(sted(FAR));
-  const { rerender } = render(<>{boks}</>);
+  tryk('Vis alle slags steder');
+  const vaelg = (p: GeoPoint) => act(() => kortet.hele!.onSted({ noegle: stedsnoegle(p) } as Parameters<NonNullable<KortProps['hele']>['onSted']>[0]));
+  vaelg(FAR);
   expect(screen.getByText('Din forbindelse til Askeby')).toBeTruthy();
   expect(screen.getByText('Din far, Otto, blev født her.')).toBeTruthy();
-  rerender(<>{kortet.stedTop!(sted(GODS))}</>);
+  vaelg(GODS);
   await waitFor(() => expect(screen.getByText('Godsets ejere kunne ikke hentes.')).toBeTruthy());
+});
+
+it('panelet: et tryk på en slægt viser kun den, og »Nulstil« fører tilbage til alle', () => {
+  vis();
+  tryk('Birk 1 gods');
+  expect(steder()).toEqual(['Birkeby', 'Prøvegård']);
+  tryk('Nulstil');
+  expect(kortet.overblik).toMatchObject({ kunGodser: true });
 });
 
 it('henter og fejler uden at vise et tomt kort', () => {

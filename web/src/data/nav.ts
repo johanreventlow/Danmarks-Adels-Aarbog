@@ -4,7 +4,7 @@
 // 'home' = hovedsiden. 'person' = personsiden /person/<id>. 'bookmarks' = min side/bogmærker. 'soeg' = søgesiden (/soeg?q=);
 // 'ukendtSlaegt' = /slaegt/<slug> med et slug eller en side, der ikke findes; 'ukendtSide' = alle andre ukendte stier.
 // 'slaegtVenter' = et slug, appen ikke kender, mens slægtslisten hentes.
-export type Mode = 'home' | 'person' | 'tree' | 'relate' | 'estates' | 'arms' | 'about' | 'bookmarks' | 'minSide' | 'kort' | 'faelleskort' | 'praesens' | 'soeg' | 'slaegtVenter' | 'ukendtSlaegt' | 'ukendtSide';
+export type Mode = 'home' | 'slaegter' | 'person' | 'tree' | 'relate' | 'estates' | 'arms' | 'about' | 'bookmarks' | 'minSide' | 'kort' | 'faelleskort' | 'praesens' | 'soeg' | 'slaegtVenter' | 'ukendtSlaegt' | 'ukendtSide';
 
 // En adresse, der ikke findes, eller hvor vi ikke ved det endnu. Der hentes ingen data på den ud over slægtslisten: en robot,
 // der opdigter adresser, får ikke slægten (#462).
@@ -14,8 +14,8 @@ export function erUkendt(mode: Mode): boolean {
 
 // Sidens navn (overskrifter, slægtsbjælken og pladsholderen for ubyggede sider).
 const MODE_LABEL: Partial<Record<Mode, string>> = {
-  tree: 'Stamtræ', relate: 'Slægtskab', estates: 'Besiddelser', kort: 'Kort over godser', faelleskort: 'Kort', arms: 'Våben',
-  about: 'Forside', bookmarks: 'Bogmærker', minSide: 'Min side', praesens: 'Præsensliste', soeg: 'Søgning',
+  slaegter: 'Slægter', tree: 'Stamtræ', relate: 'Er vi i familie?', estates: 'Besiddelser', kort: 'Kort over godser', faelleskort: 'Kort', arms: 'Våben',
+  about: 'Oversigt', bookmarks: 'Bogmærker', minSide: 'Min side', praesens: 'Præsensliste', soeg: 'Søgning',
 };
 export function labelOfMode(mode: Mode): string {
   return MODE_LABEL[mode] ?? '';
@@ -26,9 +26,10 @@ export function labelOfMode(mode: Mode): string {
 // slægtskab, søgning og min side ligger over slægterne.
 //
 //   /                                   hovedsiden
+//   /slaegter                           alle slægter
 //   /slaegt/<slug>                      slægtens forside (i dag AboutView)
 //   /slaegt/<slug>/stamtrae[?fokus=id]  stamtræet; med fokus er personpanelet åbent
-//   /stamtrae?fokus=id                  stamtræet uden slægt: personen hører til flere eller ingen (kun med flere slægter)
+//   /stamtrae[?fokus=id]                menuens stamtræ, på tværs af slægterne; uden fokus begynder det med den seneste eller »mig«, ellers spørger det
 //   /slaegt/<slug>/praesens             præsenslisten
 //   /slaegt/<slug>/besiddelser[?visning=kort] besiddelser, liste eller oversigtskort
 //   /slaegt/<slug>/vaaben               våben
@@ -40,7 +41,7 @@ export function labelOfMode(mode: Mode): string {
 //   /min-side                           Min side (»Det er mig«, link til bogmærker)
 //   /min-side/bogmaerker                bogmærker
 //
-// Gamle stier (/stamtrae, /about, /estates, /estate/<id>, /arms, /relate, /bookmarks,
+// Gamle stier (/about, /estates, /estate/<id>, /arms, /relate, /bookmarks,
 // /praesens, og fra før fase 7a /slaegt/<slug>/godser og /gods/<id>) forstås stadig, så første render er rigtig, og parseren giver den nye sti som
 // `omdiriger`; Folgesvend erstatter dem med replace, så eksisterende links virker.
 //
@@ -63,10 +64,10 @@ const SLAEGT_SIDE: Partial<Record<Mode, string>> = {
 // »Besiddelser« (fase 7a, decisions.md 2026-11-13) hed før »godser«; den gamle understi omdirigeres.
 const SIDE_MODE: Record<string, Mode> = { '': 'about', stamtrae: 'tree', praesens: 'praesens', besiddelser: 'estates', godser: 'estates', vaaben: 'arms' };
 // Sider over slægterne.
-const TOP_PATH: Partial<Record<Mode, string>> = { relate: '/slaegtskab', faelleskort: '/kort', soeg: '/soeg', bookmarks: '/min-side/bogmaerker', minSide: '/min-side' };
+const TOP_PATH: Partial<Record<Mode, string>> = { slaegter: '/slaegter', relate: '/slaegtskab', faelleskort: '/kort', soeg: '/soeg', bookmarks: '/min-side/bogmaerker', minSide: '/min-side' };
 // Gamle stier → mode (kun til omdirigering).
 const GAMMEL_MODE: Record<string, Mode> = {
-  stamtrae: 'tree', about: 'about', estates: 'estates', arms: 'arms', relate: 'relate', bookmarks: 'bookmarks', praesens: 'praesens',
+  about: 'about', estates: 'estates', arms: 'arms', relate: 'relate', bookmarks: 'bookmarks', praesens: 'praesens',
 };
 
 export type ParsedPath = {
@@ -121,6 +122,8 @@ export function parseFolgesvendPath(path: string, search = '', slaegter: readonl
   if (s0 === 'person' && led === 2) return GYLDIGT_ID.test(s1) ? ud('person', { personId: s1 }) : ud('ukendtSide');
   if (s0 === 'besiddelse' && led === 2) return GYLDIGT_ID.test(s1) ? ud('estates', { estateId: s1 }) : ud('ukendtSide');
   if (s0 === 'slaegtskab' && led === 1) return ud('relate', { relA: qs.get('a') || null, relB: qs.get('b') || null });
+  if (s0 === 'slaegter' && led === 1) return ud('slaegter');
+  if (s0 === 'stamtrae' && led === 1) return ud('tree', { fokusId: qs.get('fokus') || null });
   if (s0 === 'kort' && led === 1) return ud('faelleskort');
   if (s0 === 'soeg' && led === 1) return ud('soeg', { q: qs.get('q') ?? '' });
   if (s0 === 'min-side' && s1 === 'bogmaerker' && led === 2) return ud('bookmarks');
@@ -139,8 +142,6 @@ export function parseFolgesvendPath(path: string, search = '', slaegter: readonl
   }
   const gammel = slaaOp(GAMMEL_MODE, s0);
   if (gammel && led === 1) {
-    const fokusId = gammel === 'tree' ? qs.get('fokus') || null : null;
-    if (fokusId && (foreloebig || slaegter.length > 1)) return ud('tree', { fokusId });
     const ny = pathForMode(gammel);
     return ud(gammel, { slaegt: gammel in SLAEGT_SIDE ? STANDARD_SLAEGT : null, omdiriger: ny });
   }
@@ -166,10 +167,10 @@ export function estatePath(id: string): string {
 export function slaegtPath(slug: string = STANDARD_SLAEGT): string {
   return `/slaegt/${slug}`;
 }
-// Stamtræet med (valgfri) person i fokus — fokus åbner personpanelet. Uden slægt (null) kun med en person.
+// Stamtræet med (valgfri) person i fokus — fokus åbner personpanelet. Uden slægt (null) er det menuens.
 export function stamtraePath(slug: string | null = STANDARD_SLAEGT, fokus?: string | null): string {
   const q = fokus ? `?fokus=${encodeURIComponent(fokus)}` : '';
-  return slug == null && fokus ? `/stamtrae${q}` : `/slaegt/${slug ?? STANDARD_SLAEGT}/stamtrae${q}`;
+  return `${slug == null ? '' : `/slaegt/${slug}`}/stamtrae${q}`;
 }
 // Er vi i familie? De valgte personer ligger i adressen, så resultatet kan deles og åbnes direkte.
 export function slaegtskabPath(a?: string | null, b?: string | null): string {

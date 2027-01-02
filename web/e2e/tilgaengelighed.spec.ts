@@ -32,6 +32,7 @@ test('svarkortet: fokusringen er gylden på mørk bund og bordeaux på lys, og s
 test('»Gennemse hele slægten«: sorteringen kan vælges med tastatur', async ({ page }) => {
   await mock(page);
   await page.goto('/slaegt/reventlow/stamtrae');
+  await page.getByRole('button', { name: /^Viser/ }).click();
   await page.getByRole('button', { name: /Gennemse hele slægten/ }).click();
   const foedt = page.getByRole('button', { name: 'Født', exact: true });
   await expect(foedt).toHaveAttribute('aria-pressed', 'false');
