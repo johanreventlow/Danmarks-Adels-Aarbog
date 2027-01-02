@@ -1,5 +1,13 @@
 # Changelog
 
+## 2027-01-02 — Det fælles kort på web
+
+`/kort` viser nu alle slægter på ét kort; før førte adressen til Reventlows eget kort. Det begynder som i appen med ét tal pr. landsdel, så godserne og tættest på alle steder. Under »Alle slægter«
+søger man efter et sted, en slægt eller en person og vælger op til fire slægter, en persons egne steder, anerne eller anerne med familier. Våben ved stederne, tidslinjen (også på slægtens eget kort),
+»Din forbindelse til …«, mødesteder og godsets ejere gennem tiden er de samme som på mobilen, og »‹ Tilbage« genskaber valg og udsnit. Kortet åbnes fra slægtens kort med »Se alle slægter på kortet«;
+menupunktet følger med den nye menu (A2). Appens gamle `/kort` åbner også det fælles kort. Valgene står endnu ikke i adressen. Trin B2 i
+`docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
+
 ## 2027-01-02 — Mobilens kort: våben, dine aner og stedernes historie
 
 Kortet kan vise en persons egne steder, anernes eller anernes med familier, og »Dine aner« er en genvej. Har man valgt slægter eller aner, står våbnene (op til fire) ved stederne; en slægt uden billede

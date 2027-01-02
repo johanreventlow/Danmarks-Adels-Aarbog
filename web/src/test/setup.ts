@@ -43,6 +43,13 @@ vi.mock('maplibre-gl', () => {
       return { x: 0, y: 0 };
     }
     easeTo() {}
+    jumpTo() {}
+    panBy() {}
+    cameraForBounds() {
+      return undefined;
+    }
+    setFilter() {}
+    setLayerZoomRange() {}
     fitBounds() {}
     queryRenderedFeatures() {
       return [];

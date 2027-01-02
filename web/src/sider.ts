@@ -13,6 +13,7 @@ export const SIDER = {
   bookmarks: () => import('./components/BookmarksView'),
   minSide: () => import('./components/MinSide'),
   kort: () => import('./components/OverviewMapView'),
+  faelleskort: () => import('./components/FaelleskortView'),
   praesens: () => import('./components/PresensView'),
   soeg: () => import('./components/SoegView'),
 } satisfies Record<Exclude<Mode, 'slaegtVenter' | 'ukendtSlaegt' | 'ukendtSide'>, () => Promise<unknown>>;
