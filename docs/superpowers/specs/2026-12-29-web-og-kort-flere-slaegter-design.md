@@ -1,6 +1,6 @@
 # Revision af web og af kortet på web og mobil: flere slægter, flere slags læsere
 
-**Status 2/1-2027:** A1, A2, A3, B1 og B2 er bygget og på main. Kort og stamtræ er holdt op mod de godkendte prøver, og afvigelserne er rettet. Tilbage: kortets valg i adressen, »Det er min forfar« på web og #792.
+**Status 2/1-2027:** A1, A2, A3, B1 og B2 er bygget og på main. Kort og stamtræ er holdt op mod de godkendte prøver, og afvigelserne er rettet. Kortets valg står i adressen på web. Tilbage: »Det er min forfar« på web og #792.
 
 Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal personer og steder under de nye valg er ikke målt.
 
@@ -57,7 +57,7 @@ vælge personen på.
 - At undersøge en person er midlertidigt og ændrer ikke »Det er mig«. »Din oldefar« o.l. vises kun, når man har valgt sig selv eller sin
   forfar.
 - Person, slægter og periode kan stå i adressen, så et udsnit kan deles. Det er altid query-parametre, aldrig nye sti-led (robotter, jf.
-  CLAUDE.md). Kortets position bliver i `#hash` (#652). *Afviger fra #652, som holder filtre ude af adressen; skal afgøres.*
+  CLAUDE.md). Kortets position bliver i `#hash` (#652). *Afviger fra #652, som holder filtre ude af adressen; afgjort 2/1, se nedenfor.*
 
 **De sidste tre spørgsmål (2/1, `docs/decisions.md` 2027-01-02):** ægtefæller uden egen slægt tæller med, når søgningen afgrænses til en slægt.
 Kortets valg må stå i adressen, dog aldrig »Dine aner«. Et sted kan senere være en egen start; en periode er kun et filter.

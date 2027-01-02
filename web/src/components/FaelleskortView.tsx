@@ -1,15 +1,17 @@
 // ---- Det fælles kort (/kort): alle slægter, valgte slægter eller en persons aner ----
 // Spor B i spec 2026-12-29-web-og-kort-flere-slaegter. Reglerne bor i @daa/core og er de samme som i appen.
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   anekreds, boundsOf, EMPTY_GEO, filterByLineage, KORT_LAG, kortAfstand, kortetsVaaben, kortkreds, kortStedTalTekst, kredsensGeo, LANDSDEL_MAX_ZOOM, linjerPrSlaegt, punktSlaegter, samlKortSteder, stederPrLandsdel, valgteSlaegtersGeo,
   type Kortkreds, type KortLag, type KortStedSamlet, type Periode,
 } from '@daa/core';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
+import { kortSti, laesKortAdresse } from '../data/kortAdresse';
 import type { Slaegt } from '../data/nav';
 import type { EstateItem } from '../data/public';
 import type { GeoPoint, LinjeEntry, Model } from '../data/types';
 import { useVaabenMaerker } from '../data/useSlaegtsVaaben';
+import { navigate, useVedNavigation } from '../router';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { KortFejl } from './KortFejl';
 import { KortFiltre, type FilterNavn } from './KortFiltre';
@@ -29,7 +31,7 @@ const INGEN_ESTATES: EstateItem[] = [];
 const INGEN_LINJER: LinjeEntry[] = [];
 const ALLE_LAG: KortLag[] = [...KORT_LAG];
 const OEVRIGE = 'oevrige';
-const MAKS_SPOR = 30;
+const SKRIV_MS = 400; // så tit må et træk i tidslinjen skrive i historikken; Safari afviser over 100 på et halvt minut
 const TELEFONSTART: Udsnit = [8, 54.5, 12.8, 57.8]; // uden Bornholm, så landsdelenes tal ikke dækker hinanden
 const KREDSE: [Kortkreds, string][] = [['egne', 'Egne steder'], ['aner', 'Aner'], ['familier', 'Med familier']];
 
@@ -41,6 +43,19 @@ type Valg = {
 };
 const START: Valg = { slugs: [], person: null, linje: null, lag: ALLE_LAG, periode: null, visUdenAar: true, alleSlags: false, landsdel: null, sted: null };
 
+/** Historikindgangens eget: hele valget, det viste udsnit og antal valg før dette. Det følger aldrig med i et link. */
+type Indgang = { kort?: Valg; kortUdsnit?: Udsnit; kortSpor?: number; navIndeks?: number } | null;
+const indgang = () => window.history.state as Indgang;
+const huskUdsnit = (kortUdsnit: Udsnit) => window.history.replaceState({ ...window.history.state, kortUdsnit }, '');
+// Uændrede dele beholder deres reference, ellers ville kortet tilpasse sig igen ved hvert valg.
+const laesValg = (gammelt: Valg = START): Valg => {
+  const nyt = { ...START, ...(indgang()?.kort ?? laesKortAdresse(window.location.search)) };
+  return Object.fromEntries(Object.entries(nyt).map(([k, v]) => {
+    const g = gammelt[k as keyof Valg];
+    return [k, JSON.stringify(g) === JSON.stringify(v) ? g : v];
+  })) as Valg;
+};
+
 const udsnitAf = (steder: readonly KortStedSamlet[]): Udsnit | null => {
   const b = boundsOf(steder.flatMap((s) => s.punkter));
   return b && [b.minLon, b.minLat, b.maxLon, b.maxLat];
@@ -51,25 +66,67 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   geoLoading: boolean; geoFejl: boolean; onProevGeoIgen: () => void; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
 }) {
   const smal = useSmalSkaerm(KORT_SMAL);
-  const [valg, setValg] = useState<Valg>(START);
-  const [spor, setSpor] = useState<{ valg: Valg; udsnit: Udsnit | null }[]>([]);
+  const [valg, setValg] = useState<Valg>(laesValg);
   const [udsnit, setUdsnit] = useState<{ bbox: Udsnit; zoom: number } | null>(null);
-  const [flyt, setFlyt] = useState<{ bbox: Udsnit; minZoom?: number } | null>(null);
+  const [flyt, setFlyt] = useState<{ bbox: Udsnit; minZoom?: number; genskab?: boolean } | null>(null);
   const [aaben, setAaben] = useState<FilterNavn | null>(null);
-  const { slugs, linje, lag, periode, visUdenAar, alleSlags, landsdel } = valg;
-  const person = valg.person && model?.byId[valg.person.id] ? valg.person : null; // kan være væk efter et skift af login
+  const { linje, lag, periode, visUdenAar, alleSlags, landsdel } = valg;
+  const slugs = useMemo(() => valg.slugs.filter((slug) => slaegter.some((s) => s.slug === slug)), [valg.slugs, slaegter]); // et link kan nævne en ukendt slægt
+  const person = useMemo(() => {
+    const id = valg.person && (model?.canonicalIdById?.[valg.person.id] ?? valg.person.id);
+    return id && model?.byId[id] ? { id, kreds: valg.person!.kreds } : null; // kan være væk efter et skift af login
+  }, [valg.person, model]);
 
-  const gem = () => setSpor((s) => [...s.slice(1 - MAKS_SPOR), { valg, udsnit: udsnit?.bbox ?? null }]);
-  const vaelg = (nyt: Partial<Valg>) => { gem(); setValg({ ...valg, sted: null, ...nyt }); };
+  // Hvert valg er en indgang i browserens historik; små ændringer retter den aktuelle.
+  const hjemsted = useRef(window.location.pathname);
+  const venterPaaSkriv = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hjem = useRef(indgang()?.kortUdsnit ?? null); // kommer læseren tilbage til siden, vises det udsnit, de forlod
+  const skrevet = useRef(0);
+  const vist = useRef(indgang()?.navIndeks);
+  const ret = (v: Valg) => {
+    clearTimeout(venterPaaSkriv.current);
+    skrevet.current = Date.now();
+    navigate(kortSti(v, meId), { replace: true, state: { ...window.history.state, kort: v } });
+  };
+  const vaelg = (nyt: Partial<Valg>) => {
+    const v = { ...valg, slugs, person, sted: null, ...nyt };
+    ret(valg); // en justering, der venter
+    navigate(kortSti(v, meId), { state: { kort: v, kortSpor: (indgang()?.kortSpor ?? 0) + 1 } });
+    if (udsnit) huskUdsnit(udsnit.bbox); // et valg, der ikke flytter kortet, skal også kunne genskabes
+  };
+  const juster = (nyt: Partial<Valg>) => {
+    const v = { ...valg, ...nyt };
+    setValg(v);
+    clearTimeout(venterPaaSkriv.current);
+    // Den første skrives straks: et årstal gælder, når feltet forlades, og det kan være med et klik væk fra siden.
+    const vent = skrevet.current + SKRIV_MS - Date.now();
+    if (vent <= 0) ret(v);
+    else venterPaaSkriv.current = setTimeout(() => ret(v), vent);
+  };
+  useVedNavigation(() => {
+    clearTimeout(venterPaaSkriv.current);
+    if (window.location.pathname !== hjemsted.current) return;
+    setValg(laesValg);
+    const nu = indgang();
+    if (nu?.navIndeks === vist.current) return;
+    vist.current = nu?.navIndeks;
+    if (!nu?.kortUdsnit) return;
+    setAaben(null);
+    setFlyt({ bbox: nu.kortUdsnit, genskab: true });
+  });
+  useEffect(() => () => clearTimeout(venterPaaSkriv.current), []);
+  const husk = (bbox: Udsnit, zoom: number) => {
+    setUdsnit({ bbox, zoom });
+    if (window.location.pathname !== hjemsted.current || (hjem.current && venter)) return;
+    if (hjem.current) { setFlyt({ bbox: hjem.current, genskab: true }); hjem.current = null; }
+    else huskUdsnit(bbox);
+  };
+  // »Dine aner« står aldrig i adressen, heller ikke når linket kom udefra, eller »Det er mig« blev valgt bagefter.
+  useEffect(() => {
+    if (person && person.id === meId && new URLSearchParams(window.location.search).has('person')) ret({ ...valg, person });
+  });
   const visSlaegter = (nye: string[]) => vaelg({ slugs: nye, person: null, linje: null, landsdel: null });
   const visPerson = (id: string, kreds: Kortkreds) => vaelg({ person: { id, kreds }, slugs: [], linje: null, landsdel: null });
-  const tilbage = () => {
-    const sidste = spor[spor.length - 1];
-    setSpor(spor.slice(0, -1));
-    setValg(sidste.valg);
-    setAaben(null);
-    if (sidste.udsnit) setFlyt({ bbox: sidste.udsnit });
-  };
 
   const geoKlar = !!model?.geo && model.geo !== EMPTY_GEO;
   const venter = henter || (!geoFejl && !geoKlar) || (!estates && !estatesFejl);
@@ -87,6 +144,12 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   const punkter = useMemo(() => (linje ? filterByLineage(grund, kanoniskeLinjerPrPerson(model?.lineage), linje, { includeNonPerson: true }) : grund), [grund, linje, model]);
   const samling = useMemo(() => samlKortSteder(punkter, { lag, periode, visUdenAar, medBegivenheder: true }), [punkter, lag, periode, visUdenAar]);
   const steder = useMemo(() => [...samling.steder, ...samling.graa], [samling]);
+  // Uden steder tilpasser kortet sig ikke og melder intet, så det gemte udsnit sættes her.
+  useEffect(() => {
+    if (venter || steder.length || !hjem.current) return;
+    setFlyt({ bbox: hjem.current, genskab: true });
+    hjem.current = null;
+  }, [venter, steder]);
   const spaend = useMemo(() => grund.flatMap((p) => p.aar), [grund]);
 
   // Alle slægter begynder roligt: tal pr. landsdel, så godserne, og alt tæt på. Har læseren valgt lag, er det dem, overblikket viser.
@@ -167,7 +230,7 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   const aendret = !roligt || lag.length < KORT_LAG.length || !!periode || !visUdenAar || alleSlags || !!landsdel;
   const landsdelsraekker = (l: typeof landsdele) => l.map(({ id, navn, steder: s }) => ({ id, navn, tekst: stedTekst(s.length, viserKunGodser), valgt: id === landsdel, onTryk: () => visLandsdel(id) }));
   const harPeriode = harAarstal(spaend);
-  const periodevaelger = harPeriode && (!smal || aaben === 'periode') ? <PeriodeVaelger spaend={spaend} periode={periode} onPeriode={(p) => setValg((v) => ({ ...v, periode: p }))} /> : null;
+  const periodevaelger = harPeriode && (!smal || aaben === 'periode') ? <PeriodeVaelger spaend={spaend} periode={periode} onPeriode={(p) => juster({ periode: p })} /> : null;
   const noget = !venter && !!model;
   return (
     <KortSide
@@ -181,19 +244,19 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
             tilpasMaxZoom={roligt ? LANDSDEL_MAX_ZOOM - 0.1 : undefined}
             start={smal && roligt ? TELEFONSTART : null} personNavn={navnAf} onVaelgPerson={onPickPerson} onVaelgGods={onPickEstate}
             overblik={overblik} loeftede={loeftede} onLandsdel={visLandsdel} vaaben={vaaben} stedSlaegter={vaabenvalg?.stedSlaegter} udsnit={flyt}
-            onUdsnit={(bbox, zoom) => setUdsnit({ bbox, zoom })} tomTekst={tomTekst}
+            onUdsnit={husk} tomTekst={tomTekst}
             hele={{ bund: periodevaelger, bundHoejde: kortBund(smal, harPeriode), valgt: sted, onSted: (s) => visSted(s) }}
             filtre={
               <KortFiltre
-                aaben={aaben} onAaben={setAaben} onTilbage={spor.length ? tilbage : undefined} onNulstil={aendret ? () => vaelg(START) : undefined}
+                aaben={aaben} onAaben={setAaben} onTilbage={indgang()?.kortSpor ? () => window.history.back() : undefined} onNulstil={aendret ? () => vaelg(START) : undefined}
                 viser={{ tekst: viserTekst, aktiv: !roligt, panel: (
                   <KortViser model={model} slaegter={slaegter} steder={soegesteder ? [...soegesteder.steder, ...soegesteder.graa] : []} valgte={slugs} person={person} mig={meId && model.byId[meId] ? meId : null}
                     onSlaegter={(nye) => { visSlaegter(nye); if (!nye.length) setAaben(null); }} onPerson={(id, k) => { visPerson(id, k); setAaben(null); }} onSted={(s) => visSted(s, true)} />
                 ) }}
                 linjer={linjer} linje={linje} onLinje={(l) => vaelg({ linje: l })}
                 periodepille={smal && harPeriode} periode={periode}
-                udenAar={samling.udenAar} visUdenAar={visUdenAar} onVisUdenAar={(v) => setValg((x) => ({ ...x, visUdenAar: v }))}
-                lag={lag} lagtal={samling.lagtal} onLag={(l) => setValg((v) => ({ ...v, lag: l }))} kunGodser={viserKunGodser}
+                udenAar={samling.udenAar} visUdenAar={visUdenAar} onVisUdenAar={(v) => juster({ visUdenAar: v })}
+                lag={lag} lagtal={samling.lagtal} onLag={(l) => juster({ lag: l })} kunGodser={viserKunGodser}
                 besked={viserKunGodser && <>Kun godser vises her. <button type="button" className="ks-link" onClick={() => vaelg({ alleSlags: true })}>Vis også begivenheder</button></>}
               />
             }
@@ -205,7 +268,7 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
       {geoFejl && <KortFejl tekst={grund.length ? 'Nogle steder kunne ikke hentes.' : undefined} onProevIgen={onProevGeoIgen} />}
       {estatesFejl && <p>Besiddelserne kunne ikke hentes, så de mangler på kortet.</p>}
       {noget && sted && (
-        <KortStedBoks key={sted.noegle} iPanel sted={sted} personNavn={navnAf} onVaelgPerson={onPickPerson} onVaelgGods={onPickEstate} onLuk={() => setValg((v) => ({ ...v, sted: null }))}
+        <KortStedBoks key={sted.noegle} iPanel sted={sted} personNavn={navnAf} onVaelgPerson={onPickPerson} onVaelgGods={onPickEstate} onLuk={() => juster({ sted: null })}
           top={<StedFortaelling sted={sted} model={model} slaegter={slaegter} valgte={person ? [] : slugs} slaegterAf={slaegterAf} fra={fra} kreds={fraKreds} erMig={fra === meId} onPerson={onPickPerson} />} />
       )}
       {noget && sted && (

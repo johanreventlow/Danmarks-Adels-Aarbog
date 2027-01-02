@@ -300,6 +300,25 @@ test('udgivet: slægten er selv et fund, og »Søg i Ask« finder de samme perso
   await page.screenshot({ path: info.outputPath('telefon.png') });
 });
 
+test('kortets valg står i adressen, og Tilbage genskaber valget', async ({ page }) => {
+  test.setTimeout(60_000);
+  await mock(page, 'historical');
+  await page.goto('/kort?slaegt=ask');
+  const titel = (navn: string) => page.getByRole('heading', { level: 2, name: navn, exact: true });
+  await expect(titel('Ask')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: /^Viser/ }).click();
+  await page.getByRole('checkbox', { name: 'Reventlow' }).click();
+  await expect(page).toHaveURL(/\/kort\?slaegt=ask,reventlow$/);
+  await page.getByRole('button', { name: /^Viser/ }).click();
+  await page.evaluate(() => window.history.replaceState({ ...window.history.state, kortUdsnit: [9, 54.8, 11, 56] }, ''));
+  await page.reload(); // et gemt udsnit vises igen uden fejl i kortet
+  await expect(titel('Ask og Reventlow')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+  await page.goBack();
+  await expect(titel('Ask')).toBeVisible();
+  await expect(page).toHaveURL(/\/kort\?slaegt=ask$/);
+});
+
 for (const listen of ['tom', 'fejl'] as const) {
   test(`slægtslisten er ${listen}: Reventlow virker, menuen siger det, og en ny slægts adresse kan prøves igen`, async ({ page }) => {
     const t = await mock(page, 'historical', listen);

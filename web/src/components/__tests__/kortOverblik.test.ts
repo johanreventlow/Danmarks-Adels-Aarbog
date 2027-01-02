@@ -10,6 +10,7 @@ vi.mock('maplibre-gl', () => ({ default: { Marker: class {
   constructor({ element }: { element: HTMLElement }) { maerker.push(element); }
   setLngLat() { return this; }
   addTo() { return this; }
+  setOffset() { return this; }
   remove() {}
 } } }));
 
@@ -48,10 +49,13 @@ it('med en valgt landsdel bliver naboerne stående som ringe, til man er tæt p�
   expect(maerker.map((m) => [m.querySelector('span')!.textContent, m.className, m.hidden])).toEqual([['lolland', 'ks-egn nabo', false], ['skaane', 'ks-egn nabo', false]]);
 });
 
-it('løftede steder beholder prikken, men navne, der ville dække hinanden, viger for det første; et navn er aldrig HTML', () => {
+it('løftede steder beholder prikken, men et navn viger for andres mærker; et navn er aldrig HTML', () => {
+  const bredde = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.tagName === 'SPAN' ? 60 : 16; });
   const onSted = vi.fn();
-  tegnMaerker(map, null, [S('<b>Et</b>', 10), S('To', 10.1), S('Tre', 12)], false, vi.fn(), onSted);
-  expect(maerker.map((m) => [m.hidden, m.querySelector('span')!.hidden])).toEqual([[false, false], [false, true], [false, false]]);
+  tegnMaerker(map, null, [S('<b>Et</b>', 10), S('To', 10.3), S('Tre', 12), S('Fire', 12.03)], false, vi.fn(), onSted);
+  expect(maerker.map((m) => [m.hidden, m.querySelector('span')!.hidden])).toEqual([[false, true], [false, false], [false, false], [false, true]]);
+  expect(maerker.map((m) => m.classList.contains('prik'))).toEqual([false, false, false, true]); // selve mærket ville dække »Tre«
+  bredde.mockRestore();
   expect(maerker[0].querySelector('span')!.textContent).toBe('<b>Et</b>');
   maerker[2].click();
   expect(onSted).toHaveBeenCalledWith('Tre');

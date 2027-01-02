@@ -98,7 +98,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 ## BESLUTTET: kortets valg i adressen, et sted som start, og ægtefæller i slægtens søgning (projektejeren, 2027-01-02)
 
 - **Kortets valg må stå i adressen** (slægter, periode, en persons aner), så et kort kan deles, og Tilbage virker. **»Dine aner« kommer aldrig med i linket,** for det ville afsløre, hvem
-  man selv er i slægten. Valgene er query-parametre (ingen nye crawlbare adresser). Ikke bygget endnu.
+  man selv er i slægten. Valgene er query-parametre (ingen nye crawlbare adresser). Bygget på web; landsdel, lag, linje og åbent sted følger ikke med i linket.
 - **Ægtefæller uden egen slægt tæller med,** når søgningen afgrænses til en slægt. Sådan er det bygget.
 - **Et sted kan blive en egen start:** søgefeltet finder også steder og godser, og et sted får sin egen side (#652). Først når godser og embeder er lagt ind, og gentagelsesprøven er overstået.
 - **En periode bliver ikke en indgang.** Den er fortsat et filter på kortet.
