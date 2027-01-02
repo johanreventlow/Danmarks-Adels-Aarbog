@@ -1,4 +1,4 @@
-import { aartierFordeling, type AarSpaend, type Periode } from '@daa/core';
+import { aartierFordeling, flytPeriode, type AarSpaend, type Periode } from '@daa/core';
 import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import { Colors, NavigationSize, Radius } from '../../theme/tokens';
@@ -25,8 +25,7 @@ export function Tidslinje({ spaend, periode, onVaelg }: { spaend: AarSpaend[]; p
     const ende = traek.current?.ende;
     if (!ende || !bredde) return;
     const aarti = foerst + Math.round((Math.min(1, Math.max(0, x / bredde)) * (slut - foerst)) / 10) * 10;
-    const ny = ende === 'fra' ? { fra: Math.min(aarti, Math.floor(periode.til / 10) * 10), til: periode.til }
-      : { fra: periode.fra, til: Math.max(aarti - 1, Math.floor(periode.fra / 10) * 10 + 9) };
+    const ny = flytPeriode(periode, ende, aarti);
     if (ny.fra !== periode.fra || ny.til !== periode.til) onVaelg(ny);
   };
   const start = ({ nativeEvent: { locationX: x, pageX } }: GestureResponderEvent) => {

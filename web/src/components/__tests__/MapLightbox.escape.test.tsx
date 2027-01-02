@@ -45,7 +45,7 @@ async function aabnLightbox() {
   await new Promise((r) => setTimeout(r, 0));
   const klikPaaSted = () => act(() => {
     handlers.filter((h) => h.ev === 'click' && Array.isArray(h.lag) && h.lag.includes('kort-steder')).forEach((h) => h.fn({
-      features: [{ properties: { noegle: '56.10000,10.10000' }, geometry: { type: 'Point', coordinates: [10.1, 56.1] } }],
+      features: [{ layer: { id: 'kort-steder' }, source: 'kort-steder', properties: { noegle: '56.10000,10.10000' }, geometry: { type: 'Point', coordinates: [10.1, 56.1] } }],
     }));
   });
   return { onClose, klikPaaSted, canvas };

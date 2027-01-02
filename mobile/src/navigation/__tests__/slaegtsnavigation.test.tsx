@@ -2351,7 +2351,7 @@ test('Dit stamtræs valgte forbindelse påvirker hverken slægtens træ eller fo
 test.each([
   ['/about', '/slaegt/reventlow'],
   ['/estates', '/slaegt/reventlow/besiddelser'],
-  ['/kort', '/slaegt/reventlow/besiddelser?visning=kort'],
+  ['/kort', '/kort-her'],
   ['/arms', '/slaegt/reventlow/vaaben'],
   ['/praesens', '/slaegt/reventlow/praesens'],
   ['/tree', '/dit-stamtrae'],

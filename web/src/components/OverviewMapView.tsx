@@ -12,12 +12,15 @@ import { GeoMap, MapFallback } from './lazyMaps';
 import { KortFejl } from './KortFejl';
 import { KortFiltre, type FilterNavn } from './KortFiltre';
 import { StederIUdsnittet, type Udsnit } from './StederIUdsnittet';
+import { pathForMode } from '../data/nav';
+import { Link } from '../Link';
 import type { GeoPoint } from '../data/types';
 
 // Stabil tom liste: et nyt [] pr. gengivelse ville få kortet til at sætte data og zoome ud igen.
 const INGEN: GeoPoint[] = [];
 
-export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, onProevGeoIgen, onPickPerson, onPickEstate, slaegtNavn }: {
+export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, onProevGeoIgen, onPickPerson, onPickEstate, slaegtNavn, onFaelleskort }: {
+  onFaelleskort?: () => void;
   slaegtNavn?: string; model: Model | null; geoLoading: boolean; geoFejl?: boolean; onProevGeoIgen?: () => void; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
 }) {
   const smal = useSmalSkaerm(); // på telefon skal der være plads til at rulle forbi kortet til stedlisten
@@ -82,6 +85,7 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
               {visAlle ? 'Tilbage til hjemområdet' : 'Vis alle steder'}
             </button></>
         )}
+        {onFaelleskort && <>{' '}<Link href={pathForMode('faelleskort')} onNavigate={onFaelleskort} style={{ fontWeight: 600, color: T.bordeaux }}>Se alle slægter på kortet</Link></>}
       </div>
       {/* Fradraget er sidehoved, bjælke og overskrift, så hele kortet er på skærmen; mindstehøjden gælder selve
           kortet og giver plads til at rulle forbi det på en telefon på tværs. */}

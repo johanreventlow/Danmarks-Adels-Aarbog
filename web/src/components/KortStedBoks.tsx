@@ -1,6 +1,6 @@
 // Boksen ved klik på et samlet sted (kort spor 4): personer og godser som knapper med små segl, år og navn.
 // Alle navne gengives som React-tekst (aldrig HTML): de kommer fra databasen.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { kortStedRaekker, lagFor, type KortLag, type KortStedSamlet } from '@daa/core';
 import { seglSvg, svgDataUrl } from '@daa/map-style/tegn';
 import { T } from '../theme';
@@ -10,8 +10,10 @@ const lille = (lag: KortLag) => (
   <img key={lag} alt="" aria-hidden="true" src={svgDataUrl(seglSvg(lag, 'fuld'))} width={16} height={16} style={{ flexShrink: 0 }} />
 );
 
-export function KortStedBoks({ sted, maxHoejde, personNavn, fokusPersonId, onVaelgPerson, onVaelgGods, onLuk, fokusFallback }: {
+export function KortStedBoks({ sted, top, maxHoejde, personNavn, fokusPersonId, onVaelgPerson, onVaelgGods, onLuk, fokusFallback }: {
   sted: KortStedSamlet;
+  /** Stedets fortælling på det fælles kort, over rækkerne. */
+  top?: ReactNode;
   /** Livsrejsen: fokuspersonens egne begivenheder vises som tekst, og en vielse som »Viet med <ægtefælle>«. */
   fokusPersonId?: string;
   /** Pixelhøjde, boksen højst fylder; derover ruller den. */
@@ -75,6 +77,7 @@ export function KortStedBoks({ sted, maxHoejde, personNavn, fokusPersonId, onVae
           style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 20, lineHeight: 1, color: T.inkMuted, minWidth: 32, minHeight: 32 }}
         >×</button>
       </div>
+      {top}
       <div style={{ marginTop: 6 }}>
         {raekker.map((r) => {
           if (r.art === 'person') {
