@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 import stat
 from pathlib import Path
 
@@ -45,7 +46,7 @@ class Sag:
             N[5]: {"dele": dele(t[5], navn="Testø Amt"), "laest": {"rolle": "Amtmand", "periode": "1725-1730"}, "hvorfor": "x"},
             N[6]: {"dele": dele(t[6], rolle="Kammerjunker", periode="1702"), "form": "naevnt", "hvorfor": "x"},
             N[7]: {"grund": "bliver_i_biografien", "hvorfor": "x"}}
-        self.citater = None
+        self.citater = self.steder = None
         self.konflikter = []
         self.kald = []
 
@@ -91,9 +92,10 @@ class Sag:
                                    "plan_sha256": plan_sha, "udtraek_sha256": u_sha, "p_maal": fb.find_maal(self.u, plan, "L3"),
                                    "tilstand": {"samlet": "b" * 64, "dele": {"person": "d" * 64}}, "efter_import": "proeve-l2"})
         fil(m, "forslag.json", self.forslag())
-        if self.citater is not None:
+        lister = {n: v for n, v in (("citater", self.citater), ("steder", self.steder)) if v is not None}
+        if lister:
             fil(m, "afgoerelser.json", {"format": fa.AFGOERELSE_FORMAT, "ark_sha256": ark_sha, "godkendt_plan_sha256": plan_sha, "besluttet_af": "prøven", "grund": "opdigtet",
-                                        "citater": self.citater})
+                                        **lister})
         return ["--godkendt", str(g), "--mappe", str(m), "--leverance", "L3"]
 
 
@@ -187,11 +189,68 @@ def test_fortrydelsen_venter_det_modsatte(sag, tmp_path, capsys):
     assert "skrevne_raekker" not in tp.byg((tmp_path / "mappe" / "ark.json").read_bytes(), d, "fortryd")[1]
 
 
-@pytest.mark.parametrize("laest,ventet", [("AMTMÆND", pos(5, "Amtmænd")), ("amtmænd", pos(5, "Amtmænd")), ("Amtmæn", {"tekst": "Amtmæn"})])
+@pytest.mark.parametrize("laest,ventet", [("Amtmænd", pos(5, "Amtmænd")), ("Amtmæn", {"tekst": "Amtmæn"})])
 def test_laeste_ord_der_staar_i_teksten_bliver_positioner(sag, tmp_path, capsys, laest, ventet):
     sag.udsnit[N[5]]["laest"]["rolle"] = laest
     ark, _, _ = byg(sag, tmp_path, capsys)
     assert next(x for x in ark["forhold"] if x["noegle"] == N[5])["forhold"][0]["rolle"] == ventet
+
+
+def steder(t, ord_):
+    """Hver forekomst af ordet, uden hensyn til store og små bogstaver, forrest først."""
+    return [{"char_from": m.start(), "char_to": m.end()} for m in re.finditer(ord_, t, re.I)]
+
+
+def med_rolle(sag, t, laest):
+    sag.tekst(5, t, dele=dele(t, navn="Testø Amt"), laest={"rolle": laest, "periode": "1725-1730"})
+
+
+def rolle_i(ark):
+    return next(x for x in ark["forhold"] if x["noegle"] == N[5])["forhold"][0]["rolle"]
+
+
+def test_den_samme_skrivemaade_gaar_forud(sag, tmp_path, capsys):
+    t = "amtmænd og siden Amtmænd over Testø Amt"
+    med_rolle(sag, t, "Amtmænd")
+    assert rolle_i(byg(sag, tmp_path, capsys)[0]) == steder(t, "Amtmænd")[1]
+
+
+@pytest.mark.parametrize("t,laest", [
+    ("Amtmænd og siden Amtmænd over Testø Amt", "Amtmænd"),      # to gange, skrevet ens
+    ("Amtmænd over Testø Amt", "AMTMÆND"),                        # kun med en anden skrivemåde
+    ("Amtmænd og siden amtmænd over Testø Amt", "AMTMÆND"),
+])
+def test_er_stedet_i_teksten_ikke_entydigt_bliver_det_et_kort(sag, tmp_path, capsys, t, laest):
+    med_rolle(sag, t, laest)
+    kode, r, fejl = koer(sag, tmp_path, capsys)
+    assert (kode, fejl, r["kort"]) == (2, "FAKTATILLAEG_ARK_KORT", {"sted_i_teksten": 1}) and intet_ark(tmp_path)
+    (k,) = laes(tmp_path, "kort.json")
+    muligheder = steder(t, "Amtmænd")
+    assert k == {"kort": "sted_i_teksten", "noegle": N[5], "nr": 0, "person_id": 6, "felt": "rolle", "tekst": t, "laest": laest, "muligheder": muligheder}
+    assert sag.kald[-1]["forhold"][5]["forhold"][0]["rolle"] == muligheder[0]   # kopien spørges med den første, til kortet er besvaret
+    sag.citater, sag.steder = [], [{**{a: b for a, b in k.items() if a != "kort"}, "svar": muligheder[-1]}]
+    assert rolle_i(byg(sag, tmp_path, capsys)[0]) == muligheder[-1]
+
+
+@pytest.mark.parametrize("svar", [{"char_from": 0, "char_to": 4}, {"tekst": "Amtmænd"}, "vis", {"char_from": False, "char_to": 7}])
+def test_et_forkert_stedsvar_stopper(sag, tmp_path, capsys, svar):
+    med_rolle(sag, "Amtmænd og siden Amtmænd over Testø Amt", "Amtmænd")
+    koer(sag, tmp_path, capsys)
+    (k,) = laes(tmp_path, "kort.json")
+    sag.steder = [{**{a: b for a, b in k.items() if a != "kort"}, "svar": svar}]
+    assert koer(sag, tmp_path, capsys)[0::2] == (2, "FAKTATILLAEG_ARK_AFGOERELSE_STED") and intet_ark(tmp_path)
+
+
+def test_baade_rolle_periode_og_citat_kan_besvares_paa_samme_forhold(sag, tmp_path, capsys):
+    t = "Amtmænd 1725 og Amtmænd 1725 hos Ib over Testø Amt"
+    sag.tekst(5, t, dele={**dele(t, navn="Testø Amt"), "maade": [0, 7]}, laest={"rolle": "Amtmænd", "periode": "1725"})
+    assert koer(sag, tmp_path, capsys)[1]["kort"] == {"sted_i_teksten": 2, "citat": 1}
+    kort = laes(tmp_path, "kort.json")
+    svar = lambda art, vaerdi: [{**{a: b for a, b in k.items() if a != "kort"}, "svar": vaerdi(k)} for k in kort if k["kort"] == art]
+    sag.citater = svar("citat", lambda k: {"char_from": 0, "char_to": len(t)})
+    sag.steder = svar("sted_i_teksten", lambda k: k["muligheder"][1])
+    f_ = next(x for x in byg(sag, tmp_path, capsys)[0]["forhold"] if x["noegle"] == N[5])["forhold"][0]
+    assert (f_["rolle"], f_["periode"], f_["citat"]) == (steder(t, "Amtmænd")[1], steder(t, "1725")[1], {"char_from": 0, "char_to": len(t)})
 
 
 def test_godser_med_sted_staar_i_en_privat_fil(sag, tmp_path, capsys):

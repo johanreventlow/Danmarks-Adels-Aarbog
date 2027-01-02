@@ -1,7 +1,7 @@
 """7b L3: planens godser og embeder som forhold (plan 2027-01-01-7b-l3-skriver, opgave 6). Bruges af faktatillaeg_ark.py --leverance L3.
 
 Hver række, planen siger skrives, bliver 1-5 forhold i serverens payloadform. Ord, der står i forslagets tekst, bliver til positioner; kun læste ord, der
-ikke står der, sendes som tekst. Citatet er det mindste udsnit, der dækker rækkens udpegede dele, eller hele teksten, når intet er udpeget.
+ikke står der, sendes som tekst. Står et læst ord flere steder, eller kun med en anden skrivemåde, vælger et menneske stedet. Citatet er det mindste udsnit, der dækker rækkens udpegede dele, eller hele teksten, når intet er udpeget.
 
 En anden person i citatet: et ord inde i citatet og uden for rækkens dele, der er et slægtsord (»Hustru«, »Broderen«, »gift«) eller har stort begyndelsesbogstav
 og hverken er en måned, en titel, et embede, et kendt sted eller en institution. Et sted lige efter en titel tæller som et navn (»Grev Holm«). Reglen stopper
@@ -36,21 +36,28 @@ def krav(ok: bool, kode: str) -> None:
         raise PlanFejl(kode)
 
 
-def position(tekst: str, v: str) -> "dict | None":
-    """Hvor ordene står i teksten som hele ord, uden hensyn til store og små bogstaver. Serveren afviser selv en læst værdi, den kan finde."""
+def forekomster(tekst: str, v: str) -> list:
+    """Alle steder, ordene står i teksten som hele ord, uden hensyn til store og små bogstaver. Serveren afviser selv en læst værdi, den kan finde."""
+    steder = []
     for fra in range(len(tekst) - len(v) + 1):
         til = fra + len(v)
         if tekst[fra:til].lower() == v.lower() and not fu._skaerer(tekst, fra) and not fu._skaerer(tekst, til):
-            return {"char_from": fra, "char_to": til}
-    return None
+            steder.append({"char_from": fra, "char_to": til})
+    return steder
 
 
-def felt(x: dict, navn: str, tekst: str) -> "dict | None":
+def felt(x: dict, navn: str, tekst: str) -> "tuple[dict | None, list]":
+    """(feltet, de mulige steder et menneske skal vælge mellem). Stedet vælges kun selv, når ordet står præcis ét sted med samme skrivemåde. Ellers står feltet
+    på det første mulige, til kortet er besvaret, så kopien kan spørges imens; intet ark skrives, før der er svaret."""
     if navn in (x["laest"] or {}):
         v = x["laest"][navn]
-        return position(tekst, v) or {"tekst": v}
+        alle = forekomster(tekst, v)
+        ens = [p for p in alle if tekst[p["char_from"]:p["char_to"]] == v]
+        if len(ens) == 1:
+            return ens[0], []
+        return (alle[0], alle) if alle else ({"tekst": v}, [])
     d = (x["dele"] or {}).get(navn)
-    return None if d is None else {"char_from": d[0], "char_to": d[1]}
+    return (None if d is None else {"char_from": d[0], "char_to": d[1]}), []
 
 
 def citat(tekst: str, dele: dict) -> "tuple[int, int]":
@@ -108,14 +115,19 @@ def raekke(r: dict, x: dict, hvor: dict) -> "tuple[dict, list, list]":
             art, n = hvor.get((r["noegle"], nr), (None, None))
             krav(art == ("gods" if gods else "organisation"), "FAKTATILLAEG_ARK_NYT_MAAL")
             maal = {"ny": n}
-        rolle = {"kode": s["ejerform"]} if gods else felt(s, "rolle", tekst)
+        rolle, rollesteder = ({"kode": s["ejerform"]}, []) if gods else felt(s, "rolle", tekst)
         krav(rolle is not None, "FAKTATILLAEG_ARK_UKENDT_SLAGS")
+        periode, periodesteder = felt(s, "periode", tekst)
+        for navn, muligheder in (("rolle", rollesteder), ("periode", periodesteder)):
+            if muligheder:
+                kort.append({"kort": "sted_i_teksten", "noegle": r["noegle"], "nr": plads, "person_id": x["person_id"], "felt": navn, "tekst": tekst,
+                             "laest": s["laest"][navn], "muligheder": muligheder})
         fra, til = citat(tekst, s["dele"] or {})
         if andre := andre_personer(tekst, (fra, til), alle_dele):
             kort.append({"kort": "citat", "noegle": r["noegle"], "nr": plads, "person_id": x["person_id"], "tekst": tekst, "udsnit": [fra, til], "ord": andre})
         if s["kode"] == "BEKRAEFTER":
             konflikter.append({"konflikt": "PLANEN_BEKRAEFTER", "noegle": r["noegle"], "nr": plads, "person_id": x["person_id"]})
-        forhold.append({"maal": maal, "rolle": rolle, "periode": felt(s, "periode", tekst), "naevnt_som": not gods and s["form"] == "naevnt",
+        forhold.append({"maal": maal, "rolle": rolle, "periode": periode, "naevnt_som": not gods and s["form"] == "naevnt",
                         "citat": {"char_from": fra, "char_to": til}})
     o = {"noegle": r["noegle"], "slags": "forhold", "planens_slags": slags, "person_id": x["person_id"], "praedikat": x["praedikat"], "tekst": tekst, "forhold": forhold,
          "sted_id": None, "dato": None, "dele": [list((s["dele"] or {}).values()) for _, s in saet]}

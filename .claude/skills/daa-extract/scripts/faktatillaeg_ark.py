@@ -23,8 +23,9 @@ date_qualifier, date_certainty}}]}. Et svar gælder kun sit eget kort, gentaget 
 
 Med --leverance L3 bliver hver række til 1-5 forhold til et gods eller et embede (faktatillaeg_forhold.py; binding-L3.json og forslag.json mod L3's import).
 Filerne i --mappe er da:
-- kort.json: citater, der kan nævne en anden person. Et udpeget udsnit skrives i afgoerelser.json med listen »citater« i stedet for »titler« og »datoer«: kortet
-  ord for ord uden »kort« og med »svar«: {char_from, char_to}, positioner i kortets »tekst«.
+- kort.json: citater, der kan nævne en anden person (»citat«), og læste ord, hvis sted i teksten ikke er entydigt (»sted_i_teksten«: ordet står flere steder
+  eller kun med en anden skrivemåde). afgoerelser.json har listerne »citater« og »steder« i stedet for »titler« og »datoer« (en tom kan udelades). Hvert svar er
+  kortet ord for ord uden »kort« og med »svar«: {char_from, char_to}, positioner i kortets »tekst«. Et stedsvar skal være en af kortets »muligheder«.
 - konflikter.json: alt, serveren ville stoppe på, samlet; [], når der ingen er. Den laves på den lokale kopi (PGHOST=<socket> PGDATABASE=<kopi>), også når
   der er åbne kort. Med en eneste konflikt skrives intet ark.
 - forhold.json: hvert forhold, som serveren læser det. Se filen, før arket bruges.
@@ -98,7 +99,8 @@ AFGOERELSER, AFGOERELSE_FORMAT = "afgoerelser.json", "faktatillaeg-afgoerelser-v
 AFGOERELSE_FELTER = {"format", "ark_sha256", "godkendt_plan_sha256", "besluttet_af", "grund"}
 #: {liste i svarfilen: (kortets art, kortets indhold, som svaret gentager)}
 SVARLISTER = {"titler": ("titel", {"noegle", "person_id", "ny", "vist_nu"}), "datoer": ("dato", {"noegle", "person_id", "slags", "tekst"})}
-SVARLISTER_L3 = {"citater": ("citat", {"noegle", "nr", "person_id", "tekst", "udsnit", "ord"})}
+SVARLISTER_L3 = {"citater": ("citat", {"noegle", "nr", "person_id", "tekst", "udsnit", "ord"}),
+                 "steder": ("sted_i_teksten", {"noegle", "nr", "person_id", "felt", "tekst", "laest", "muligheder"})}
 
 
 def krav(ok: bool, kode: str) -> None:
@@ -307,7 +309,8 @@ def oplysning(r: dict, x: dict, udtraek: dict, regler: "dict | None") -> "tuple[
 
 
 def _svarnoegle(art: str, k: dict) -> tuple:
-    return (art, k["noegle"], k["nr"]) if "nr" in k else (art, k["noegle"])
+    """(art, nøgle) i L2; (art, nøgle, nr, felt) i L3, hvor samme forhold kan have flere kort."""
+    return (art, k["noegle"], k["nr"], k.get("felt")) if "nr" in k else (art, k["noegle"])
 
 
 def laes_afgoerelser(mappe: Path, ark_sha: str, plan_sha: str, svarlister: dict = SVARLISTER) -> "tuple[dict | None, str | None]":
@@ -318,6 +321,8 @@ def laes_afgoerelser(mappe: Path, ark_sha: str, plan_sha: str, svarlister: dict 
     raa = fb._laes(mappe, AFGOERELSER)
     a = faktatillaeg._json(raa, form)
     krav(isinstance(a, dict), form)
+    if svarlister is SVARLISTER_L3:   # en liste uden svar kan udelades
+        a = {**{liste: [] for liste in svarlister}, **a}
     krav(set(a) == AFGOERELSE_FELTER | set(svarlister), felt)
     krav(a["format"] == AFGOERELSE_FORMAT and all(isinstance(a[k], str) and a[k].strip() for k in ("besluttet_af", "grund"))
          and all(isinstance(a[k], list) and all(isinstance(s, dict) for s in a[k]) for k in svarlister), form)
@@ -325,8 +330,9 @@ def laes_afgoerelser(mappe: Path, ark_sha: str, plan_sha: str, svarlister: dict 
     svar = [(felter, s) for liste, (_, felter) in svarlister.items() for s in a[liste]]
     krav(all(set(s) == felter | {"svar"} for felter, s in svar), felt)
     krav(all(isinstance(s["noegle"], str) for _, s in svar), form)
-    krav(all(type(s.get("nr", 0)) is int for _, s in svar), form)
-    dobbelt = len(svar) - len({(s["noegle"], s.get("nr")) for _, s in svar})
+    krav(all(type(s.get("nr", 0)) is int and isinstance(s.get("felt", ""), str) for _, s in svar), form)
+    # L2's lister har intet »nr«; der må en nøgle kun besvares én gang på tværs af listerne.
+    dobbelt = len(svar) - len({("muligheder" in felter, "udsnit" in felter, s["noegle"], s.get("nr"), s.get("felt")) for felter, s in svar})
     krav(not dobbelt, f"FAKTATILLAEG_ARK_AFGOERELSE_DOBBELT:{dobbelt}")
     return a, fb._sha(raa)
 
@@ -375,6 +381,9 @@ def brug_svar(kort: list, afgoerelser: dict, svarlister: dict = SVARLISTER) -> d
     for k, s in par:
         if k["kort"] == "dato":
             _svaret_dato(k, s["svar"])
+        if k["kort"] == "sted_i_teksten":
+            valg = s["svar"]
+            krav(isinstance(valg, dict) and all(type(v) is int for v in valg.values()) and valg in k["muligheder"], "FAKTATILLAEG_ARK_AFGOERELSE_STED")
     return {_svarnoegle(k["kort"], k): s["svar"] for k, s in par}
 
 
@@ -460,9 +469,12 @@ def _l3(ud: dict, mappe: Path, plan: dict, skrives: list, forslag: dict, grunde:
     afgoerelser, afgoerelser_sha = laes_afgoerelser(mappe, ark_sha, plan_sha, SVARLISTER_L3)
     svar = {} if afgoerelser is None else brug_svar(alle, afgoerelser, SVARLISTER_L3)
     pr_noegle = {o["noegle"]: o for o in oplysninger}
-    for (_, noegle, nr), s in svar.items():
-        ff.brug_citat(pr_noegle[noegle], nr, s)
-    kort = [k for k in alle if _svarnoegle("citat", k) not in svar]
+    for (art, noegle, nr, navn), s in svar.items():
+        if art == "citat":
+            ff.brug_citat(pr_noegle[noegle], nr, s)
+        else:
+            pr_noegle[noegle]["forhold"][nr][navn] = s
+    kort = [k for k in alle if _svarnoegle(k["kort"], k) not in svar]
     linjer: list = []
     if data is not None:
         krav(all(o["praedikat"] in data.get("forholdsregler", {}) for o in oplysninger), "FAKTATILLAEG_ARK_FORSLAG")
