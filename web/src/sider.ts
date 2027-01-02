@@ -5,6 +5,7 @@ import type { Mode } from './data/nav';
 export const SIDER = {
   person: () => import('./components/PersonSide'),
   home: () => import('./components/HomeView'),
+  slaegter: () => import('./components/SlaegterView'),
   tree: () => import('./components/StamtraeSide'),
   relate: () => import('./components/RelateView'),
   estates: () => import('./components/EstatesView'),

@@ -14,12 +14,15 @@ describe('Slaegtsbjaelke', () => {
     render(<Slaegtsbjaelke slaegt={SLAEGT} aktivMode="tree" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
     const nav = screen.getByRole('navigation', { name: 'Slægten Skovstjerne' });
     const href = (navn: string) => within(nav).getByRole('link', { name: navn }).getAttribute('href');
-    expect(href('Forside')).toBe('/slaegt/skovstjerne');
+    expect(href('Oversigt')).toBe('/slaegt/skovstjerne');
+    expect(within(nav).getAllByRole('link').slice(1).map((l) => l.textContent)).toEqual(['Oversigt', 'Personer', 'Stamtræ', 'Kort', 'Besiddelser', 'Våben']); // som i appen
+    expect(href('Personer')).toBe('/soeg');
+    expect(href('Kort')).toBe('/slaegt/skovstjerne/besiddelser?visning=kort');
     expect(href('Stamtræ')).toBe('/slaegt/skovstjerne/stamtrae');
     expect(href('Besiddelser')).toBe('/slaegt/skovstjerne/besiddelser');
     expect(href('Våben')).toBe('/slaegt/skovstjerne/vaaben');
     expect(within(nav).getByRole('link', { name: 'Stamtræ' }).getAttribute('aria-current')).toBe('page');
-    expect(within(nav).getByRole('link', { name: 'Forside' }).getAttribute('aria-current')).toBeNull();
+    expect(within(nav).getByRole('link', { name: 'Oversigt' }).getAttribute('aria-current')).toBeNull();
     expect(within(nav).queryByText('Artikler')).toBeNull(); // findes ikke endnu
   });
 
@@ -39,9 +42,9 @@ describe('Slaegtsbjaelke', () => {
     expect(screen.getByRole('link', { name: 'Skovstjerne' }).querySelector('span[aria-hidden="true"]')?.textContent).toBe('S');
   });
 
-  it('Besiddelser er aktiv også på oversigtskortet', () => {
+  it('Kort er aktiv på slægtens kort', () => {
     render(<Slaegtsbjaelke slaegt={SLAEGT} aktivMode="kort" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
-    expect(screen.getByRole('link', { name: 'Besiddelser' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Kort' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('præsenslisten kun for redaktionen', () => {

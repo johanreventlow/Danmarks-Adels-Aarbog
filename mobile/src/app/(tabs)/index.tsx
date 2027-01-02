@@ -15,6 +15,7 @@ import { slaegtEtiket, SlaegtsNavn } from '../../components/SlaegtsNavn';
 import { TabTopBar } from '../../components/TabTopBar';
 import { FeedCardView } from '../../components/feed/FeedCardView';
 import { BtnLabel, Kicker, Serif } from '../../components/Typography';
+import { forsideSlaegter } from '@daa/core';
 import {
   bookmarkPersonId, type FeedCard, type FeedStream,
 } from '@daa/feed';
@@ -24,6 +25,7 @@ import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
 import { beholdGyldige, FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, frisktKortgrundlag, genoptag, naesteSide } from '../../lib/feedUddeling';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
 import { useFaellesBogmaerker } from '../../navigation/BogmaerkerProvider';
+import { useEgneSlaegter } from '../../store/egneSlaegter';
 import { appStartMs, selectDitFokus, selectMeId, useStore } from '../../store/useStore';
 import { Border, Colors, Fonts, HomeSize, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
 
@@ -348,6 +350,7 @@ export default function HomeScreen() {
 }
 
 function AarbogensHoved() {
+  const router = useRouter();
   return (
     <View style={styles.hero}>
       <Rise index={0}>
@@ -362,6 +365,9 @@ function AarbogensHoved() {
           Slægterne, personerne og stederne fra bogen
         </Serif>
       </Rise>
+      <Pressable accessibilityRole="link" onPress={() => router.push('/slaegtskab')} style={styles.familie}>
+        <BtnLabel color={Colors.bordeaux}>Er vi i familie? ›</BtnLabel>
+      </Pressable>
     </View>
   );
 }
@@ -369,7 +375,9 @@ function AarbogensHoved() {
 function DineSlaegter() {
   const router = useRouter();
   const aabnArk = useAabnSlaegtArk();
-  const slaegter = useStore((s) => s.slaegter);
+  const alle = useStore((s) => s.slaegter);
+  const { fulgte, besoegte } = useEgneSlaegter();
+  const slaegter = forsideSlaegter(alle, fulgte, besoegte);
 
   return (
     <View style={styles.families}>
@@ -388,9 +396,6 @@ function DineSlaegter() {
             {slaegt.ikkeUdgivet && <IkkeUdgivet />}
           </Pressable>
         ))}
-        <Pressable accessibilityRole="button" onPress={aabnArk} style={[styles.familyCard, styles.pinCard]}>
-          <BtnLabel color={Colors.bordeaux} style={styles.familyName}>Fastgør en slægt</BtnLabel>
-        </Pressable>
       </ScrollView>
     </View>
   );
@@ -417,6 +422,7 @@ const styles = StyleSheet.create({
   heroTitle: { marginTop: Space[3], lineHeight: Type.displayXl.lineHeight, textAlign: 'center', fontFamily: Fonts.serif },
   heroRule: { width: HomeSize.ruleWidth, height: HomeSize.ruleHeight, backgroundColor: Colors.gold, marginVertical: Space[3] },
   heroLead: { lineHeight: Type.lead.lineHeight, textAlign: 'center' },
+  familie: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', marginTop: Space[2], paddingHorizontal: Space[4], borderWidth: 1, borderColor: Border.light, borderRadius: Radius.field, backgroundColor: Colors.surfaceRaised },
   families: { marginTop: Space[3], marginBottom: Space[2] },
   familyHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Space[4] },
   allFamilies: { minHeight: NavigationSize.pressTarget, justifyContent: 'center' },
@@ -427,7 +433,6 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: Border.light, borderRadius: Radius.card, backgroundColor: Colors.surfaceRaised,
   },
   familyName: { textAlign: 'center' },
-  pinCard: { borderStyle: 'dashed', borderColor: Colors.lineStrong, backgroundColor: Colors.surfaceGround },
   row: { paddingHorizontal: Space[4], paddingTop: Space[3] },
   footer: { padding: Space[5], alignItems: 'center' },
   footerLabel: { textAlign: 'center' },

@@ -307,7 +307,7 @@ for (const listen of ['tom', 'fejl'] as const) {
     await page.goto('/');
     await expect(register(page).getByRole('link', { name: /Reventlow/ })).toContainText('personer', { timeout: 30_000 });
     await expect(register(page).getByRole('link', { name: /Ask/ })).toHaveCount(0);
-    await page.getByRole('button', { name: /Slægter/ }).first().click();
+    await page.getByRole('link', { name: 'Slægter', exact: true }).first().click();
     await expect(page.getByText('De øvrige slægter kunne ikke hentes.')).toBeVisible();
     await page.goto('/slaegt/ask');
     await expect(page.getByText('Slægterne kunne ikke hentes.')).toBeVisible({ timeout: 30_000 });

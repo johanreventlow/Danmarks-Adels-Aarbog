@@ -216,7 +216,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   );
   // Handlingerne: højre spalte på bred skærm, lige under navnet på telefonen (fase 9, tegningen »Mobil – personside«).
   // Samme knapper begge steder, aldrig to gange — DOM-rækkefølgen er tab-rækkefølgen. Telefonen sætter den primære
-  // handling først (fase 9-planen): Vis i stamtræet, Find slægtskab + Del, så bogmærket (#356).
+  // handling først (fase 9-planen): Vis i stamtræet, Er vi i familie? + Del, så bogmærket (#356).
   const bogmaerke = loggetInd && (
     <button type="button" aria-pressed={erBogmaerket} onClick={onToggleBogmaerke}
       style={{ ...knap, border: `1px solid ${erBogmaerket ? T.bordeaux : T.lineStrong}`, background: erBogmaerket ? T.bordeauxTint : T.surfaceRaised, color: erBogmaerket ? T.bordeaux : T.ink }}>
@@ -229,7 +229,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
       <Link href={stamtraePath(traeSlug(model, focusId, slaegter), focusId)} style={{ ...knap, background: T.bordeaux, color: T.onBordeaux, border: 0, textDecoration: 'none' }}>Vis i stamtræet</Link>
       <div style={{ display: 'flex', gap: 10 }}>
         {/* Knap, ikke link: personen kommer først i slægtskabets adresse i fase 6. */}
-        <Link href={slaegtskabPath(focusId)} onNavigate={onFindSlaegtskab} style={{ ...knap, flex: 1, textDecoration: 'none' }}>Find slægtskab</Link>
+        <Link href={slaegtskabPath(focusId)} onNavigate={onFindSlaegtskab} style={{ ...knap, flex: 1, textDecoration: 'none' }}>Er vi i familie?</Link>
         <button type="button" onClick={() => { void kopier(); }} style={{ ...knap, flex: 1 }}>{smal ? 'Del' : 'Kopiér link'}</button>
       </div>
       {smal && bogmaerke}

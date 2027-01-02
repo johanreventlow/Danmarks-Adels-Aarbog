@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Fase 5b: stamtræets panel er en genvej — resumé, »Åbn personsiden«, »Find slægtskab med …«.
+// Fase 5b: stamtræets panel er en genvej — resumé, »Åbn personsiden«, »Er vi i familie? med …«.
 import { fireEvent, render, screen } from '@testing-library/react';
 import { buildModel, type AppPerson } from '@daa/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -38,11 +38,11 @@ describe('DetailPanel (genvej)', () => {
     expect(screen.queryByText(/præsensliste/i)).toBeNull();
   });
 
-  it('»Åbn personsiden« og »Find slægtskab« er links', () => {
+  it('»Åbn personsiden« og »Er vi i familie?« er links', () => {
     const onRelate = vi.fn();
     vis({ onRelate });
     expect(screen.getByRole('link', { name: 'Åbn personsiden' }).getAttribute('href')).toBe('/person/60');
-    const find = screen.getByRole('link', { name: 'Find slægtskab' });
+    const find = screen.getByRole('link', { name: 'Er vi i familie?' });
     expect(find.getAttribute('href')).toBe('/slaegtskab?a=60');
     fireEvent.click(find);
     expect(onRelate).toHaveBeenCalled();

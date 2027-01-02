@@ -2,7 +2,8 @@
 // Webredesign fase 5b (tegningen »Stamtræ · fokus (web)«, overdragelsen: »Panelet er en genvej (resumé + »Åbn
 // personsiden«)«). Panelet viser portræt, etiket, navn, livsdatoer og én linje om titel og godser; resten —
 // biografi, udgaver, fakta, familie med kilder, embeder, billeder, livsrejse og »Vis i
-// præsensliste« — står på personsiden (projektejeren 12/11). Familien ses i selve træet.
+// præsensliste« — står på personsiden (projektejeren 12/11). Træet lægger selv forældre, ægteskaber og børn i `plads`
+// (TraePanel; godkendt prøve 2/1-2027).
 import { useState } from 'react';
 import { T } from '../theme';
 import { radius } from '@daa/theme';
@@ -16,6 +17,7 @@ import { useSlaegter } from '../data/useSlaegter';
 import { IkkeUdgivet } from './IkkeUdgivet';
 import { usePersonVisning } from './personVisning';
 import { SignedImg } from './SignedImg';
+import { Vaaben } from './StortTraeKort';
 import { portraetTilpasning } from '../data/media';
 
 const GODSER_I_RESUME = 3;
@@ -30,9 +32,10 @@ export function godsResume(navne: string[], n = GODSER_I_RESUME): string {
   return `Besiddelser: ${viste.slice(0, -1).join(', ')} og ${viste[viste.length - 1]}.`;
 }
 
-export function DetailPanel({ model, focusId, detail, backName, onBack, onClose, onRelate, onRetry }: {
+export function DetailPanel({ model, focusId, detail, backName, onBack, onClose, onRelate, onRetry, plads }: {
   model: Model; focusId: string; detail: SideDetalje | null;
   backName: string | null; onBack: () => void; onClose?: () => void;
+  plads?: (el: HTMLElement | null) => void; // her lægger træet sine handlinger og familien
   onRelate: () => void; onRetry?: () => void; // onRetry: hent personens oplysninger igen
 }) {
   const v = usePersonVisning(model, focusId, detail);
@@ -73,7 +76,9 @@ export function DetailPanel({ model, focusId, detail, backName, onBack, onClose,
           <SignedImg src={portraet.thumbUrl ?? portraet.url ?? undefined} alt={portraet.altTekst || `Portræt af ${p.name}`} onError={() => setBilledFejl(portraet.id)}
             style={{ display: 'block', width: '100%', aspectRatio: '4 / 3', ...portraetTilpasning(portraet), background: T.surfaceSunken, borderRadius: radius.field, border: `1px solid ${T.line}` }} />
         ) : (
-          <div role="img" aria-label={!detail ? 'Portrættet er ikke hentet' : detail.media === null ? 'Portrættet hentes' : detail.mediaFejl ? 'Portrættet kunne ikke hentes' : 'Intet portræt'} style={{ aspectRatio: '4 / 3', borderRadius: radius.field, background: `repeating-linear-gradient(135deg, ${T.surfaceSunken} 0 10px, ${T.surfaceGround} 10px 20px)` }} />
+          <div role="img" aria-label={!detail ? 'Portrættet er ikke hentet' : detail.media === null ? 'Portrættet hentes' : detail.mediaFejl ? 'Portrættet kunne ikke hentes' : 'Intet portræt'} style={{ display: 'grid', placeItems: 'center', height: 72, borderRadius: radius.field, background: T.bordeauxTint }}>
+            <Vaaben model={model} id={focusId} slaegt={personSlaegter(model, focusId, slaegter)} size={52} ellers={<span style={{ fontFamily: T.serif, fontSize: 34, fontWeight: 600, color: T.bordeaux }}>{slaegtnavne[0]}</span>} />
+          </div>
         )}
 
         {etiket && <p style={{ margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '.16em', textTransform: 'uppercase', color: T.goldInk }}>{etiket}</p>}
@@ -93,7 +98,8 @@ export function DetailPanel({ model, focusId, detail, backName, onBack, onClose,
           Åbn personsiden
         </Link>
         {/* Ikke »… med <fornavn>«: navnet kan begynde med en titel (»Lensgreve Cay Friedrich …«). */}
-        <Link href={slaegtskabPath(focusId)} onNavigate={onRelate} style={{ ...tekstKnap, alignSelf: 'flex-start', textDecoration: 'none' }}>Find slægtskab</Link>
+        <Link href={slaegtskabPath(focusId)} onNavigate={onRelate} style={{ ...tekstKnap, alignSelf: 'flex-start', textDecoration: 'none' }}>Er vi i familie?</Link>
+        {plads && <div ref={plads} />}
       </div>
     </aside>
   );

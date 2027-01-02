@@ -118,8 +118,8 @@ test.describe('»Er vi i familie?«', () => {
 });
 
 test.describe('stamtræet', () => {
-  // Kun den valgte har et link til sin egen side; den valgte og midten er den samme, til man trykker på et andet kort.
-  const valgt = (page: Page, navn: string) => page.getByRole('main').getByRole('link', { name: `Åbn personsiden for ${navn}` });
+  // Panelet handler om den valgte; den valgte og midten er den samme, til man trykker på et andet kort.
+  const valgt = (page: Page, navn: string) => page.getByRole('complementary', { name: `Kort om ${navn}` });
   const traeet = (page: Page) => page.getByRole('group', { name: /^Stamtræet/ });
 
   test('forældre og børn står om personen; et klik vælger, og »Sæt i midten« bygger træet om', async ({ page }) => {
@@ -211,7 +211,7 @@ test.describe('login', () => {
     await page.getByRole('button', { name: 'Log ind' }).click();
     await logInd(page, LAESER.adgangskode);
     await expect(page.getByRole('button', { name: 'Log ud' })).toBeVisible();
-    await page.getByRole('main').getByRole('button', { name: 'Bogmærk denne person' }).click();
+    await page.getByRole('complementary').getByRole('button', { name: 'Bogmærk denne person' }).click();
     await expect.poll(() => db.bogmaerker).toEqual(['5']);
     const ida = page.getByRole('main').getByRole('link', { name: /Ida Eksempel/ });
     await page.goto('/min-side/bogmaerker');

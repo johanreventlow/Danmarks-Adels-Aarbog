@@ -151,7 +151,7 @@ function visSoegning(fane = true) {
 }
 
 function slaaLagFra(...navne: string[]) {
-  fireEvent.press(screen.getByRole('button', { name: /^Lag/ }));
+  fireEvent.press(screen.getByRole('button', { name: /^Med (Alt|\d)/ }));
   for (const navn of navne) fireEvent(screen.getByRole('switch', { name: navn }), 'valueChange', false);
   fireEvent.press(screen.getByRole('button', { name: 'Luk' }));
 }
@@ -323,7 +323,7 @@ test('logud rydder fokus på en levende person samt søgning og filtre', async (
   });
   visSoegning();
   slaaLagFra('Godser');
-  expect(screen.getByRole('button', { name: 'Lag · 4 af 5' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Med 4 af 5 slags ▾' })).toBeOnTheScreen();
   soegEfter('liv');
   fireEvent.press(screen.getByRole('button', { name: /Liv Prøvesen/ }));
   expect(soegefelt()).toHaveDisplayValue('Liv Prøvesen');
@@ -334,7 +334,7 @@ test('logud rydder fokus på en levende person samt søgning og filtre', async (
   expect(screen.queryByText(/Liv Prøvesen/)).toBeNull();
   expect(soegefelt()).toHaveDisplayValue('');
   expect(mockKort.steder).toEqual([]);
-  expect(screen.getByRole('button', { name: 'Lag' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Med Alt ▾' })).toBeOnTheScreen();
   expect(hoejde()).toBe('lille');
 });
 
@@ -635,13 +635,13 @@ test('slægtens kort viser perioden og nulstiller den ved identitetsskift', () =
   const dateret = { ...foedsel, aar: [{ fra: 1710, til: 1710, omtrentlig: false, relationId: null }] };
   useStore.setState({ geo: { ...EMPTY_GEO, points: [dateret, eng] } });
   render(<KortSkaerm />);
-  fireEvent.press(screen.getByRole('button', { name: 'Periode ▾' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Alle år ▾' }));
   fireEvent.press(screen.getByRole('button', { name: '1700-tallet' }));
   fireEvent.press(screen.getByRole('button', { name: 'Vis periode' }));
   expect(screen.getByText('1700–1799 · 2 steder')).toBeOnTheScreen();
   expect(mockKort.steder.map(({ daempet }) => daempet)).toEqual([false, true]);
   act(() => useStore.setState({ modelIdentitet: 'nyt-stamtrae' }));
-  expect(screen.getByRole('button', { name: 'Periode ▾' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Alle år ▾' })).toBeOnTheScreen();
   expect(mockKort.steder.map(({ daempet }) => daempet)).toEqual([false, false]);
 });
 
@@ -651,7 +651,7 @@ test('et gods uden for perioden åbner ikke et andet gods på samme koordinat', 
     aar: [{ fra: 1710, til: 1720, omtrentlig: false, relationId: 'r2' }] };
   useStore.setState({ aux: soegeAux, geo: { ...EMPTY_GEO, points: [ude, inde], byEstate: { gods: ude, andet: inde } } });
   render(<KortSkaerm />);
-  fireEvent.press(screen.getByRole('button', { name: 'Periode ▾' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Alle år ▾' }));
   fireEvent.press(screen.getByRole('button', { name: '1700-tallet' }));
   fireEvent.press(screen.getByRole('button', { name: 'Vis periode' }));
   soegEfter('prøvegård');

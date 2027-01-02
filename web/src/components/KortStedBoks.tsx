@@ -10,10 +10,12 @@ const lille = (lag: KortLag) => (
   <img key={lag} alt="" aria-hidden="true" src={svgDataUrl(seglSvg(lag, 'fuld'))} width={16} height={16} style={{ flexShrink: 0 }} />
 );
 
-export function KortStedBoks({ sted, top, maxHoejde, personNavn, fokusPersonId, onVaelgPerson, onVaelgGods, onLuk, fokusFallback }: {
+export function KortStedBoks({ sted, top, iPanel = false, maxHoejde, personNavn, fokusPersonId, onVaelgPerson, onVaelgGods, onLuk, fokusFallback }: {
   sted: KortStedSamlet;
   /** Stedets fortælling på det fælles kort, over rækkerne. */
   top?: ReactNode;
+  /** Uden egen ramme: stedet står i kortets panel. */
+  iPanel?: boolean;
   /** Livsrejsen: fokuspersonens egne begivenheder vises som tekst, og en vielse som »Viet med <ægtefælle>«. */
   fokusPersonId?: string;
   /** Pixelhøjde, boksen højst fylder; derover ruller den. */
@@ -60,14 +62,14 @@ export function KortStedBoks({ sted, top, maxHoejde, personNavn, fokusPersonId, 
       // Escape lukker kun, når fokus er i boksen (kortets egen ramme lytter for sig); aldrig fra andre overlays.
       // preventDefault, så en omsluttende lightbox (window-lytter) ikke lukker med: første Escape lukker boksen.
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onLuk(); } }}
-      style={{
+      style={iPanel ? undefined : {
         background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 10, padding: '10px 12px',
         boxShadow: '0 4px 16px rgba(34,31,26,.18)', width: 260, maxHeight: maxHoejde, overflowY: 'auto', boxSizing: 'border-box',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600, lineHeight: 1.2 }}>{sted.navn}</div>
+          <div style={{ fontFamily: T.serif, fontSize: iPanel ? 28 : 17, fontWeight: 600, lineHeight: 1.1 }}>{sted.navn}</div>
           {sted.ogsaa.length > 0 && (
             <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 2 }}>{`også: ${sted.ogsaa.join(', ')}`}</div>
           )}

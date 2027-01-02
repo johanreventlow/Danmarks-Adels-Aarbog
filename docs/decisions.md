@@ -74,6 +74,17 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Kun plancher på allowlisten.** Plancherne har intet sidetal, så kreditlinjen siger »planche ved s. N«. De 6 våbentavler er ikke med.
 - **Samme indlæsningsprogram** (`R/billeder-2018-20-load.R`) læser nu også andre udgavers manifest. Billeder, liste og manifest ligger kun i det private kilderepo.
 
+## BESLUTTET: køn, som Claude har læst i bogen, må bruges (projektejeren, 2027-01-02)
+
+- **Gælder** personerne fra Ahlefeldt (1929) og Bardenfleth (1948) og kommende bøger efter samme regel (issue #1012). Det ændrer reglen for 7b om, at modellen ikke udtrækker køn (2026-12-07, punkt 7).
+- **Reglen** (`tools/koen/koen_fordeling.py`): kønnet sættes, når bogens ord viser det, eller når en anden person med samme fornavn har samme køn efter bogens ord. To gæt støtter ikke hinanden.
+  Bruges fornavnet af begge køn, sættes intet.
+- **Ægtefællerne** følger novemberreglen: alle ægtefæller skal have samme, kendte køn.
+- **Aldrig:** et køn, der allerede står, ændres ikke, og en person, der kan være nulevende, sættes ikke af reglen. Uenighed og manglende støtte kommer på en liste til projektejeren.
+- **De 35 uden støtte** er gennemset samme dag og sættes: 34 af projektejeren, og den sidste, fordi bogen viser, at mor og mormor har samme navn.
+- *Forbehold:* både læsningen og stikprøven (110 af 110 ens) er lavet af Claude, så enkelte fejl kan slippe igennem.
+- Fremgangsmåde og forslaget til nye bøger: `docs/runbooks/2027-01-02-koen-fra-boegerne.md`. Intet er kørt i databasen endnu.
+
 ## BESLUTTET: et våben kan sættes på en person, med eller uden efterkommerne i mandslinjen (projektejeren, 2027-01-02)
 
 - **Hvorfor:** Hos Ahlefeldt følger våbnene ikke linjerne. DAA 1929 s. 19-21 giver flere grene inden for samme linje hver sit våben.
@@ -95,6 +106,14 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Fravalgt efter prøver på forsiden:** dæmpede farver og årbogstone med farvestrejf (rød og blå konkurrerer med bordeaux), ensfarvet beige (utydelig), kobberstik og heraldisk skravering
   (går i stykker i 42 px) og 50 px (lange navne knækker på telefon).
 - **Mobilappen** viser stadig farve. Dens filter kan ikke bruge samme kurve og skal have sin egen udgave.
+
+## BESLUTTET: kortets valg i adressen, et sted som start, og ægtefæller i slægtens søgning (projektejeren, 2027-01-02)
+
+- **Kortets valg må stå i adressen** (slægter, periode, en persons aner), så et kort kan deles, og Tilbage virker. **»Dine aner« kommer aldrig med i linket,** for det ville afsløre, hvem
+  man selv er i slægten. Valgene er query-parametre (ingen nye crawlbare adresser). Ikke bygget endnu.
+- **Ægtefæller uden egen slægt tæller med,** når søgningen afgrænses til en slægt. Sådan er det bygget.
+- **Et sted kan blive en egen start:** søgefeltet finder også steder og godser, og et sted får sin egen side (#652). Først når godser og embeder er lagt ind, og gentagelsesprøven er overstået.
+- **En periode bliver ikke en indgang.** Den er fortsat et filter på kortet.
 
 ## BESLUTTET: kortet på web og mobil viser alle slægter, valgte slægter eller en persons aner (projektejeren, 2027-01-02)
 

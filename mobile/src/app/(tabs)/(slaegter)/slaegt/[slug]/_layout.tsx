@@ -1,4 +1,5 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
+import { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { skaermLayout } from '@/components/Fejlgraense';
@@ -7,6 +8,7 @@ import { Body, BtnLabel, Serif } from '@/components/Typography';
 import { LoadGate } from '@/components/LoadGate';
 import { TopBar } from '@/components/TopBar';
 import { findSlaegt } from '@/data/slaegter';
+import { noterBesoegtSlaegt } from '@/store/egneSlaegter';
 import { useStore } from '@/store/useStore';
 import { PraesensProvider } from '@/navigation/PraesensGrundlag';
 import { Colors, NavigationSize, Radius, Space, Type } from '@/theme/tokens';
@@ -18,8 +20,10 @@ export default function SlaegtLayout() {
   const slaegter = useStore((s) => s.slaegter);
   // En gemt kopi kan være ældre end udgivelsen: vent på de friske data, før slægten kaldes ukendt.
   const hentet = useStore((s) => s.status === 'ready' && (s.source !== 'cache' || s.friskFejl));
+  const kendt = !!findSlaegt(slug, slaegter);
+  useEffect(() => { if (kendt) void noterBesoegtSlaegt(slug); }, [kendt, slug]);
   // En anden slægt end standardslægten kendes først, når data er hentet; indtil da er den hverken fundet eller ukendt.
-  if (!findSlaegt(slug, slaegter)) return hentet ? <UkendtSlaegt /> : (
+  if (!kendt) return hentet ? <UkendtSlaegt /> : (
     <LoadGate header={<TopBar title="Slægt" />}>
       <View style={styles.tomt}><Body color={Colors.inkMuted}>Henter…</Body></View>
     </LoadGate>
