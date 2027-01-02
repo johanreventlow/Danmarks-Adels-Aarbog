@@ -8,9 +8,9 @@ Sætter det køn, der er læst i bøgerne, på personer uden køn, og derefter p
 | | Ahlefeldt | Bardenfleth |
 |---|---|---|
 | Poster | 1.380 | 95 |
-| Sættes, hvis kønnet mangler | 1.301 | 74 |
-| Til gennemsyn: kun læst af fornavnet | 20 | 15 |
-| Til gennemsyn: kan være nulevende | 59 | 6 |
+| Sættes af reglen, hvis kønnet mangler | 1.301 | 74 |
+| Sættes efter gennemsyn (kun læst af fornavnet) | 20 | 15 |
+| Sættes ikke: kan være nulevende | 59 | 6 |
 
 Ægtefællerne kommer oveni. Listerne har navne og ligger i det private kilderepo under `koen/`. De laves igen med `python3 koen/lav_lister.py <mappen med hovedrepoet>` derfra.
 

@@ -9,6 +9,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   Bruges fornavnet af begge køn, sættes intet.
 - **Ægtefællerne** følger novemberreglen: alle ægtefæller skal have samme, kendte køn.
 - **Aldrig:** et køn, der allerede står, ændres ikke, og en person, der kan være nulevende, sættes ikke af reglen. Uenighed og manglende støtte kommer på en liste til projektejeren.
+- **De 35 uden støtte** er gennemset samme dag og sættes: 34 af projektejeren, og den sidste, fordi bogen viser, at mor og mormor har samme navn.
 - *Forbehold:* både læsningen og stikprøven (110 af 110 ens) er lavet af Claude, så enkelte fejl kan slippe igennem.
 - Fremgangsmåde og forslaget til nye bøger: `docs/runbooks/2027-01-02-koen-fra-boegerne.md`. Intet er kørt i databasen endnu.
 
