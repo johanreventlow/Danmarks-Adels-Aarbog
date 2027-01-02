@@ -71,6 +71,18 @@ describe('StortTrae', () => {
     expect(screen.queryByRole('button', { name: '‹ Tilbage' })).toBeNull();
   });
 
+  it('personpanelet får handlingerne, forældre, ægtefælle og børn; et navn vælger personen', () => {
+    const plads = document.body.appendChild(document.createElement('div'));
+    vis({ panelPlads: plads });
+    const p = within(plads);
+    expect(within(p.getByRole('region', { name: 'Forældre' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['Otto', 'Anna']);
+    expect(within(p.getByRole('region', { name: 'Gift' })).getByRole('link', { name: 'Karen' })).toBeTruthy();
+    fireEvent.click(within(p.getByRole('region', { name: 'Børn' })).getByRole('link', { name: 'Ulla' }));
+    expect(kald.onFocus).toHaveBeenCalledWith('barn');
+    expect(p.getByRole('button', { name: 'Sæt i midten' })).toBeTruthy();
+    plads.remove();
+  });
+
   it('en knap på kortet folder ud og ind igen', () => {
     vis();
     fireEvent.click(knap('Vis forældre til Hans'));

@@ -3,7 +3,8 @@
 // Hvor kort og streger står, afgør @daa/core (stortTrae.ts). Her er betjeningen: valg, udsnit, Tilbage og det, der er foldet ud.
 //
 // To slags valg: et tryk på et kort vælger personen (onFocus, ingen ny historik), »Sæt i midten« bygger træet om personen (onMidte).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   byggFokusRaekker, computeRelationship, faellesAneTekst, foelgLinjen, generationsNavn, grenNavn, ingenForbindelseTekst, medStort, moedeAner, nodeHoejde, nodeTop,
   opstilGrene, opstilTrae, parentsOf, slaegtledTekst, slaegtskabsSaetning, talord, traeTitel, TRAE, uenighedsTekst, vejeOp, vejeTekst, ejefald, konfTekst,
@@ -16,6 +17,7 @@ import { personSlaegter } from '../data/slaegter';
 import { useSlaegter } from '../data/useSlaegter';
 import { BookmarkFlag } from './primitives';
 import { Kort, Gren, Streger } from './StortTraeKort';
+import { TraePanel } from './TraePanel';
 import './stortTrae.css';
 
 export type TraeVisning = 'familie' | 'slaegt';
@@ -39,18 +41,20 @@ const { bredde: B, hoejde: H, trin: TRIN, grenLed: GREN_LED } = TRAE;
 const nyTilstand = (midte: string): Tilstand => ({ midte, op: 3, form: null, aabne: {}, alle: {}, gren: null, spor: null, ingen: null, soeger: null, bredde: 1000 });
 const erAne = (n: TraeNode): n is TraeKort => n.slags === 'kort' && n.id != null && /^0(\^[^+~*/]+)+$/.test(n.noegle);
 
-export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNoter, onOpen, onMidte, nulstilToken, smal, personHref, hasBookmark, onToggleBookmark }: {
+export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNoter, onOpen, onMidte, nulstilToken, smal, personHref, hasBookmark, onToggleBookmark, oppe, nede, panelPlads = null }: {
   model: Model; valgt: string; meId?: string | null;
   vis: TraeVisning; onVis: (v: TraeVisning) => void;
   onFocus: (id: string) => void; onNoter?: (id: string) => void; onOpen?: (id: string) => void; onMidte?: (id: string) => void;
   nulstilToken: number; smal: boolean; personHref: (id: string) => string;
   hasBookmark: (id: string) => boolean; onToggleBookmark: (id: string) => void;
+  oppe?: ReactNode; nede?: ReactNode; // »Viser« og valget af visning, som Aarbogen også har
+  panelPlads?: HTMLElement | null; // pladsen i personpanelet; er det lukket, står handlingerne under træet
 }) {
   const { slaegter } = useSlaegter();
   const [s, setS] = useState<Tilstand>(() => nyTilstand(valgt));
   const [historik, setHistorik] = useState<Skridt[]>([]);
   const [fremhaevet, setFremhaevet] = useState('');
-  const flade = useRef<HTMLDivElement>(null), lag = useRef<HTMLDivElement>(null), gen = useRef<HTMLDivElement>(null), over = useRef<HTMLDivElement>(null);
+  const flade = useRef<HTMLDivElement>(null), lag = useRef<HTMLDivElement>(null), gen = useRef<HTMLDivElement>(null), over = useRef<HTMLDivElement>(null), under = useRef<HTMLDivElement>(null);
   const udsnit = useRef<Udsnit>({ x: 0, y: 0, z: 1 });
   const kamera = useRef<Kamera | null>({ slags: 'vis' });
   const navn = (id: string) => model.byId[id]?.name ?? '';
@@ -84,7 +88,7 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
   // ── Udsnittet ─────────────────────────────────────────────────────────────
   const ramme = () => {
     const el = flade.current!, top = over.current?.offsetHeight ?? 0;
-    return { v: smal || spor ? 14 : 150, h: (el.clientWidth || 1000) - 14, o: top ? top + 30 : 34, n: (el.clientHeight || 600) - 24 };
+    return { v: smal || spor ? 14 : 150, h: (el.clientWidth || 1000) - (smal ? 14 : 78), o: top + 44, n: (el.clientHeight || 600) - (under.current?.offsetHeight ?? 0) - 34 };
   };
   const anvend = (u: Udsnit, glid: boolean) => {
     udsnit.current = u;
@@ -282,7 +286,7 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
   // ── Mus, finger og tastatur ───────────────────────────────────────────────
   const fingre = useRef(new Map<number, [number, number]>()), flyttet = useRef(0), knib = useRef(0);
   const ned = (e: PointerEvent) => {
-    if ((e.target as HTMLElement).closest('.st-over, .st-zoom')) return;
+    if ((e.target as HTMLElement).closest('.st-zoom')) return;
     fingre.current.set(e.pointerId, [e.clientX, e.clientY]);
     if (fingre.current.size === 1) flyttet.current = 0;
     knib.current = 0;
@@ -353,50 +357,79 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
   const antalVeje = useMemo(() => (spor || valgt === midte ? 0 : vejeOp(model, midte, valgt).length), [model, midte, valgt, spor]);
   const moeder = useMemo(() => (vis === 'slaegt' && !spor ? moedeAner(model, midte, op) : []), [model, midte, op, vis, spor]);
   const par = spor?.par ?? s.ingen?.par, besked = s.soeger ? null : spor ?? s.ingen;
-  const noter = fokus ? [traeTitel(model, valgt), fokus.manglendeForaelder, ...fokus.aegteskaber.filter((a) => a.skilt).map((a) => `Skilt fra ${a.navn}`), fokus.antalBoern ? fokus.boerneNote : null].filter(Boolean) : [];
+  const titel = traeTitel(model, valgt), noter = fokus ? [fokus.manglendeForaelder, ...fokus.aegteskaber.filter((a) => a.skilt).map((a) => `Skilt fra ${a.navn}`), fokus.antalBoern ? fokus.boerneNote : null].filter(Boolean) : [];
   const bedste = useMemo(() => parentsOf(model, midte).flatMap((p) => parentsOf(model, p.id).map((g) => [midte, p.id, g.id])).filter((v) => parentsOf(model, v[2]).length), [model, midte]);
   const harFar = parentsOf(model, valgt).some((p) => p.koen === 'mand'), harMor = parentsOf(model, valgt).some((p) => p.koen === 'kvinde');
 
+  const handlinger = (
+    <>
+      {(valgt !== midte || spor || gren) && <button type="button" className="st-knap fyldt" onClick={() => onMidte?.(valgt)}>Sæt i midten</button>}
+      {vejTilValgt && vejTilValgt.join() !== gren?.join() && parentsOf(model, valgt).length > 0 && <button type="button" className="st-knap" onClick={() => aabnGren(vejTilValgt)}>Åbn denne gren</button>}
+      {antalVeje > 1 && <button type="button" className="st-knap" onClick={() => visVeje(valgt)}>{antalVeje === 2 ? 'Vis begge veje' : `Vis de ${talord(antalVeje)} veje`}</button>}
+      {harFar && <button type="button" className="st-knap" aria-label={`Følg ${ejefald(navn(valgt))} fædrene linje`} onClick={() => foelg('mand')}>Følg fædrene</button>}
+      {harMor && <button type="button" className="st-knap" aria-label={`Følg ${ejefald(navn(valgt))} mødrene linje`} onClick={() => foelg('kvinde')}>Følg mødrene</button>}
+    </>
+  );
+  // Fra listerne i panelet: står personen i træet, vælges den dér; ellers bygges træet om den.
+  const fraPanel = (id: string) => {
+    if (s.soeger || noder.current.some((n) => n.slags === 'kort' && n.id === id)) { if (id !== valgt) trykKort(id); return; }
+    gem();
+    saet({ ...RENT, midte: id }, { slags: 'vis' });
+    vaelg(id);
+  };
+
   return (
     <div className="st">
-      <div className="st-linje">
-        {historik.length > 0 && <button type="button" className="st-knap" onClick={tilbage}>‹ Tilbage</button>}
-        {mig && (midte !== mig || spor || gren) && <button type="button" className="st-knap" onClick={() => onMidte?.(mig)}>Til dig</button>}
-        {s.soeger ? <button type="button" className="st-knap" onClick={luk}>Fortryd valget</button>
-          : <button type="button" className="st-knap" onClick={() => (mig && valgt !== mig && !par ? iFamilie(mig, valgt) : begyndSoegning(valgt))}>I familie?</button>}
+      <div className="st-ramme">
+      <div ref={over} className="st-over">
+        <div className="st-piller">
+          {historik.length > 0 && <button type="button" className="st-pille" onClick={tilbage}>‹ Tilbage</button>}
+          {oppe}
+          {slaegtsnavne.length > 1 && (
+            <select aria-label="Fremhæv slægt" value={frem} onChange={(e) => setFremhaevet(e.target.value)}>
+              <option value="">Fremhæv slægt</option>
+              {slaegtsnavne.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          )}
+          {moeder.length > 0 && (
+            <select aria-label="Aner, der står flere steder" value="" onChange={(e) => visVeje(e.target.value)}>
+              <option value="">Aner på flere steder ({moeder.length})</option>
+              {moeder.map((id) => <option key={id} value={id}>{[navn(id), model.byId[id]?.years].filter(Boolean).join(', ')}</option>)}
+            </select>
+          )}
+        </div>
+        {s.soeger && (
+          <div className="st-besked" role="status">
+            <div><b>Hvem vil du sammenligne {s.soeger === mig ? 'dig' : navn(s.soeger)} med?</b>Tryk på et kort, eller søg efter en person.</div>
+          </div>
+        )}
+        {besked && (
+          <div className={par ? 'st-besked svar' : 'st-besked'} role="status">
+            <div><b>{besked.titel}</b>{besked.tekst}</div>
+            {par && par.map((id, i) => <button key={i} type="button" className="st-knap" aria-label={`Skift ${navn(id)} ud`} onClick={() => begyndSoegning(par[1 - i])}>{navn(id)} ▾</button>)}
+            {par && <Link className="st-knap" href={slaegtskabPath(par[0], par[1])} style={{ color: '#881a33', display: 'inline-flex', alignItems: 'center' }}>Se hele svaret</Link>}
+            <button type="button" className="st-knap" onClick={luk}>Luk</button>
+          </div>
+        )}
+        {gren && !spor && !s.ingen && (
+          <div className="st-grene" role="group" aria-label="Grene">
+            <button type="button" onClick={() => { gem(); saet({ gren: null }, { slags: 'vis' }); vaelg(midte); }}>‹ {form !== 'alle' && (smal || op > 4) ? 'Alle grene' : 'Hele træet'}</button>
+            {bedste.map((v) => <button key={v.join('^')} type="button" aria-pressed={v[1] === gren[1] && v[2] === gren[2]} onClick={() => aabnGren(v)}>{grenNavn(model, v)}</button>)}
+          </div>
+        )}
+      </div>
+      <div ref={under} className="st-nede">
+        {nede}
         {vis === 'slaegt' && !spor && (
           <select aria-label="Antal led op" value={op} onChange={(e) => { gem(); saet({ ...RENT, op: Number(e.target.value), form: null }, { slags: 'vis' }); }}>
             {[2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} led op</option>)}
           </select>
         )}
-        {kanGrene && !gren && <button type="button" className="st-knap" onClick={() => { gem(); saet({ form: iGrene ? 'alle' : 'grene' }, { slags: 'vis' }); }}>{iGrene ? 'Vis alle personer' : 'Vis i grene'}</button>}
-        {slaegtsnavne.length > 1 && (
-          <select aria-label="Fremhæv slægt" value={frem} onChange={(e) => setFremhaevet(e.target.value)}>
-            <option value="">Fremhæv slægt</option>
-            {slaegtsnavne.map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-        )}
-        {moeder.length > 0 && (
-          <select aria-label="Aner, der står flere steder" value="" onChange={(e) => visVeje(e.target.value)}>
-            <option value="">Aner på flere steder ({moeder.length})</option>
-            {moeder.map((id) => <option key={id} value={id}>{[navn(id), model.byId[id]?.years].filter(Boolean).join(', ')}</option>)}
-          </select>
-        )}
+        {kanGrene && !gren && <button type="button" className="st-pille" onClick={() => { gem(); saet({ form: iGrene ? 'alle' : 'grene' }, { slags: 'vis' }); }}>{iGrene ? 'Vis alle personer' : 'Vis i grene'}</button>}
+        {s.soeger ? <button type="button" className="st-pille" onClick={luk}>Fortryd valget</button>
+          : <button type="button" className="st-pille" onClick={() => (mig && valgt !== mig && !par ? iFamilie(mig, valgt) : begyndSoegning(valgt))}>I familie?</button>}
+        {mig && (midte !== mig || spor || gren) && <button type="button" className="st-pille" onClick={() => onMidte?.(mig)}>Til dig</button>}
       </div>
-
-      {s.soeger && (
-        <div className="st-besked" role="status">
-          <div><b>Hvem vil du sammenligne {s.soeger === mig ? 'dig' : navn(s.soeger)} med?</b>Tryk på et kort, eller søg efter en person.</div>
-        </div>
-      )}
-      {besked && (
-        <div className={par ? 'st-besked svar' : 'st-besked'} role="status">
-          <div><b>{besked.titel}</b>{besked.tekst}</div>
-          {par && par.map((id, i) => <button key={i} type="button" className="st-knap" aria-label={`Skift ${navn(id)} ud`} onClick={() => begyndSoegning(par[1 - i])}>{navn(id)} ▾</button>)}
-          {par && <Link className="st-knap" href={slaegtskabPath(par[0], par[1])} style={{ color: '#881a33', display: 'inline-flex', alignItems: 'center' }}>Se hele svaret</Link>}
-          <button type="button" className="st-knap" onClick={luk}>Luk</button>
-        </div>
-      )}
       <div ref={flade} className="st-flade" role="group" aria-label="Stamtræet. Træk for at flytte det, og rul for at zoome. Piletasterne går mellem personerne." onPointerDown={ned} onKeyDown={taster}
         onDragStart={(e) => e.preventDefault()}
         onClickCapture={(e) => { if (flyttet.current > 6) { flyttet.current = 0; e.preventDefault(); e.stopPropagation(); } }}>
@@ -427,33 +460,25 @@ export function StortTrae({ model, valgt, meId = null, vis, onVis, onFocus, onNo
             {generationer.map((g) => <div key={g.navn} data-y={g.y} className={g.aar || g.y > -TRIN * 2 ? undefined : 'led'}><b>{g.navn}</b>{g.aar && <small>{g.aar}</small>}</div>)}
           </div>
         )}
-        <div ref={over} className="st-over">
-          {gren && !spor && !s.ingen && (
-            <div className="st-grene" role="group" aria-label="Grene">
-              <button type="button" onClick={() => { gem(); saet({ gren: null }, { slags: 'vis' }); vaelg(midte); }}>‹ {form !== 'alle' && (smal || op > 4) ? 'Alle grene' : 'Hele træet'}</button>
-              {bedste.map((v) => <button key={v.join('^')} type="button" aria-pressed={v[1] === gren[1] && v[2] === gren[2]} onClick={() => aabnGren(v)}>{grenNavn(model, v)}</button>)}
-            </div>
-          )}
-        </div>
         <div className="st-zoom">
           <button type="button" aria-label="Zoom ind" onClick={() => zoom(1.35)}>+</button>
           <button type="button" aria-label="Zoom ud" onClick={() => zoom(1 / 1.35)}>−</button>
-          <button type="button" aria-label="Vis hele træet" title="Vis hele træet" onClick={() => tilpas(0.05, true)}>⤢</button>
+          <button type="button" aria-label="Vis hele træet" title="Vis hele træet" onClick={() => tilpas(0.05, true)}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5" /></svg></button>
         </div>
       </div>
 
-      {fokus && (
+      </div>
+
+      {fokus && (panelPlads ? createPortal(
+        <TraePanel model={model} fokus={fokus} slaegter={slaegter} noter={noter.join(' · ')} onVaelg={fraPanel} personHref={personHref}
+          bogmaerke={<BookmarkFlag active={hasBookmark(valgt)} onClick={() => onToggleBookmark(valgt)} />}>{handlinger}</TraePanel>, panelPlads) : (
         <div className="st-person" role="group" aria-label={`Valgt: ${navn(valgt)}`}>
-          <div className="hvem"><b>{navn(valgt)}</b><span>{[model.byId[valgt]?.years, ...noter].filter(Boolean).join(' · ')}</span></div>
+          <div className="hvem"><b>{navn(valgt)}</b><span>{[model.byId[valgt]?.years, titel, ...noter].filter(Boolean).join(' · ')}</span></div>
           <BookmarkFlag active={hasBookmark(valgt)} onClick={() => onToggleBookmark(valgt)} />
-          {(valgt !== midte || spor || gren) && <button type="button" className="st-knap fyldt" onClick={() => onMidte?.(valgt)}>Sæt i midten</button>}
-          {vejTilValgt && vejTilValgt.join() !== gren?.join() && parentsOf(model, valgt).length > 0 && <button type="button" className="st-knap" onClick={() => aabnGren(vejTilValgt)}>Åbn denne gren</button>}
-          {antalVeje > 1 && <button type="button" className="st-knap" onClick={() => visVeje(valgt)}>{antalVeje === 2 ? 'Vis begge veje' : `Vis de ${talord(antalVeje)} veje`}</button>}
-          {harFar && <button type="button" className="st-knap" aria-label={`Følg ${ejefald(navn(valgt))} fædrene linje`} onClick={() => foelg('mand')}>Følg fædrene</button>}
-          {harMor && <button type="button" className="st-knap" aria-label={`Følg ${ejefald(navn(valgt))} mødrene linje`} onClick={() => foelg('kvinde')}>Følg mødrene</button>}
+          {handlinger}
           <Link className="st-knap" href={personPath(valgt)} aria-label={`Åbn personsiden for ${navn(valgt)}`} style={{ color: '#881a33', display: 'inline-flex', alignItems: 'center' }}>Åbn personsiden</Link>
         </div>
-      )}
+      ))}
     </div>
   );
 }

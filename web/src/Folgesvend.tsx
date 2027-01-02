@@ -112,6 +112,7 @@ export default function Folgesvend() {
   const [bmOnly, setBmOnly] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
+  const [panelPlads, setPanelPlads] = useState<HTMLElement | null>(null); // træets plads i personpanelet
   // Forrige fokus-person (kun til "◄ Tilbage til X"-labelen) — ÉN værdi, ikke en fuld stak:
   // selve tilbage-navigationen er nu browserens rigtige back-knap (window.history.back()),
   // som allerede har sin egen fulde historik. prevFocusId sættes kun af navigateTree (en
@@ -1198,8 +1199,8 @@ export default function Folgesvend() {
             )
             : mode === 'slaegter' ? <SlaegterView model={model} />
             : mode === 'tree' && model && !parsed.slaegt && !focusId ? <StamtraeStart model={model} onVaelg={navigateTree} />
-            : mode === 'tree' ? <TreeView meId={meCanon} slaegtNavn={sideSlaegt?.navn ?? null} model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
-              startFra={model ? <StartFra model={slaegtModel!} focusId={focusId} meId={meCanon} senestSet={senestSet} onVaelg={navigateTree} onSoeg={() => setSearchFocusToken((t) => t + 1)} /> : null} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
+            : mode === 'tree' ? <TreeView meId={meCanon} panelPlads={panelPlads} model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
+              startFra={model ? <StartFra model={slaegtModel!} focusId={focusId} meId={meCanon} senestSet={senestSet} onVaelg={navigateTree} onSoeg={() => setSearchFocusToken((t) => t + 1)} onGennemse={() => treeSearch.setBrowsing(true)} /> : null} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} onVaelg={findSlaegtskab} />
             : mode === 'estates' ? <EstatesView estates={estateId ? estatesVist : estatesHer} hoererUnder={hoererUnder} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}
               estateId={estateId} estate={denneBesiddelse} info={estateInfo} ejere={ejere} onRetryEjere={() => setEjereForsoeg((n) => n + 1)}
@@ -1259,7 +1260,7 @@ export default function Folgesvend() {
         ) : (
           <DetailPanel
             model={model} focusId={focusId} detail={detail}
-            backName={backName} onBack={() => window.history.back()} onClose={mode === 'tree' ? closeDetail : undefined}
+            plads={mode === 'tree' ? setPanelPlads : undefined} backName={backName} onBack={() => window.history.back()} onClose={mode === 'tree' ? closeDetail : undefined}
             onRelate={() => findSlaegtskab(focusId, null)} onRetry={() => setDetailForsoeg((n) => n + 1)}
           />
         ))}
