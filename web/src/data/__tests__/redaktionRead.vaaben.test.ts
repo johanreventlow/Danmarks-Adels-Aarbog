@@ -21,6 +21,7 @@ it('henter alle slægter med mærke på de skjulte, linjer med kode i kodeorden 
       { id: 1, subjekt_type: 'lineage', subjekt_id: 4, rolle: 'vaaben', objekt_type: 'coat_of_arms', objekt_id: 9 },
       { id: 2, subjekt_type: 'slaegt', subjekt_id: 2, rolle: 'andet', objekt_type: 'coat_of_arms', objekt_id: 9 },
       { id: 3, subjekt_type: 'person', subjekt_id: 7, rolle: 'vaaben', objekt_type: 'coat_of_arms', objekt_id: 9 },
+      { id: 6, subjekt_type: 'person', subjekt_id: 7, rolle: 'vaaben_personligt', objekt_type: 'coat_of_arms', objekt_id: 10 },
       { id: 4, subjekt_type: 'slaegt', subjekt_id: 2, rolle: 'vaaben', objekt_type: 'estate', objekt_id: 9 },
       { id: 5, subjekt_type: 'lineage', subjekt_id: 8, rolle: 'vaaben', objekt_type: 'coat_of_arms', objekt_id: 10 },
     ],
@@ -45,7 +46,7 @@ it('henter alle slægter med mærke på de skjulte, linjer med kode i kodeorden 
     return query as unknown as ReturnType<typeof supabase.from>;
   });
 
-  vi.mocked(supabase.rpc).mockResolvedValue({ data: { baerere: [{ relation_id: 3, person_id: 7, vaaben_id: 9, nedarves: false, navn: 'Opdigtet Prøvesen', slaegter: [2] }], arvinger: [[8, 9]] }, error: null } as never);
+  vi.mocked(supabase.rpc).mockResolvedValue({ data: { baerere: [{ relation_id: 6, person_id: 7, vaaben_id: 10, nedarves: false, navn: 'Opdigtet Prøvesen', slaegter: [2] }], arvinger: [[8, 9]] }, error: null } as never);
 
   expect(await fetchVaabenEjere()).toEqual({
     slaegter: [{ id: '1', navn: 'Birkeløv' }, { id: '3', navn: 'Dugelm', ikkeUdgivet: true }, { id: '2', navn: 'Månegran' }],
@@ -55,7 +56,8 @@ it('henter alle slægter med mærke på de skjulte, linjer med kode i kodeorden 
       { id: '4', navn: 'Nordre gren', kode: 'V', slaegtId: '2' },
     ],
     koblinger: [{ ejerType: 'lineage', ejerId: '4', vaabenId: '9' }, { ejerType: 'lineage', ejerId: '8', vaabenId: '10' },
-      { ejerType: 'person', ejerId: '7', vaabenId: '9', baerer: { relationId: '3', navn: 'Opdigtet Prøvesen', nedarves: false, slaegtIder: ['2'] } }],
+      { ejerType: 'person', ejerId: '7', vaabenId: '9', baerer: { relationId: '3', navn: 'Opdigtet Prøvesen', nedarves: true, slaegtIder: ['2'] } }, // erstattet, men ikke fjernet
+      { ejerType: 'person', ejerId: '7', vaabenId: '10', baerer: { relationId: '6', navn: 'Opdigtet Prøvesen', nedarves: false, slaegtIder: ['2'] } }],
   });
 });
 

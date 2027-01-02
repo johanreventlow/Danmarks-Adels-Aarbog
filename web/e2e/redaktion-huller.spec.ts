@@ -134,6 +134,7 @@ test('våben på en person: sættes for efterkommerne, står på listen, og kan 
   await page.route('**/rest/v1/rpc/public_personvaaben', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ baerere, arvinger: [] }) }));
   tilladMedFortryd(mock, 'red_relation', 'red_relation', [], () => {
+    mock.tabeller.relation = [...mock.tabeller.relation, { id: 900082, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'coat_of_arms', objekt_id: 900081, rolle: 'vaaben' }];
     baerere.push({ relation_id: 900082, person_id: -1, vaaben_id: 900081, nedarves: true, navn: 'Eksempel Prøvesen', slaegter: [] });
   });
   const tilbage = mock.tillad.red_fortryd_change_set;
