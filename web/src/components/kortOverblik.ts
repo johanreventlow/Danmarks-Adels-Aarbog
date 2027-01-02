@@ -38,7 +38,10 @@ export function saetOverblik(map: maplibregl.Map, overblik: KortOverblik | null,
 // ---- Mærker med navn: landsdelenes tal og de få steder, der er løftet frem. Knapper, så de også kan nås med tastatur. ----
 /** Et sted, der står med navn: en landsdels bedst belyste godser, eller dér, hvor de valgte slægter mødes. */
 export type LoeftetSted = { noegle: string; navn: string; lat: number; lon: number; omtrentlig: boolean; vaaben: readonly KortVaaben[] };
-const LUFT = { x: 110, y: 30 }; // tættere navne dækker hinanden; så står kun det første, og de andre beholder deres prik
+// Mærker, der ville dække hinanden: det første står helt, og de andre bliver en prik uden navn.
+type Felt = { x0: number; x1: number; y: number };
+const LINJE = 28;
+const rammer = (a: Felt) => (b: Felt) => a.x0 < b.x1 && b.x0 < a.x1 && Math.abs(a.y - b.y) < LINJE;
 
 const knap = (klasse: string, navn: string, tal: string | null, onTryk: () => void) => {
   const el = document.createElement('button');
@@ -73,18 +76,29 @@ export function tegnMaerker(map: maplibregl.Map, overblik: KortOverblik | null, 
       if (url) { (img as HTMLImageElement).src = url; (img as HTMLImageElement).alt = ''; } else img.textContent = navn[0] ?? '?';
       b.append(img);
     }
-    return { el, maerke: new maplibregl.Marker({ element: el, anchor: 'left', offset: [s.vaaben.length ? -10 - 9 * s.vaaben.length : -8, 0] }).setLngLat([s.lon, s.lat]).addTo(map), s };
+    const ind = s.vaaben.length ? -10 - 9 * s.vaaben.length : -8;
+    const maerke = new maplibregl.Marker({ element: el, anchor: 'left', offset: [ind, 0] }).setLngLat([s.lon, s.lat]).addTo(map);
+    const navn = el.querySelector('span')!;
+    return { el, maerke, s, navn, ind, bred: b.offsetWidth, navnBred: navn.offsetWidth };
   });
   const ret = () => {
     const z = map.getZoom();
     for (const { el } of landsdele) el.hidden = z >= (overblik!.valgt === null ? LANDSDEL_MAX_ZOOM : GODSER_MAX_ZOOM);
-    const vist: { x: number; y: number }[] = []; // et sted uden synligt navn har det stadig i knappens etiket
-    for (const { el, s } of steder) {
-      const p = map.project([s.lon, s.lat]);
-      const navn = el.querySelector('span')!;
-      navn.hidden = vist.some((q) => Math.abs(p.x - q.x) < LUFT.x && Math.abs(p.y - q.y) < LUFT.y);
-      if (!navn.hidden) vist.push(p);
-    }
+    const optaget: Felt[] = []; // et sted uden synligt navn har det stadig i knappens etiket
+    const plads = steder.map(({ el, s, maerke, ind, bred }) => {
+      const { x, y } = map.project([s.lon, s.lat]);
+      const felt = { x0: x + ind, x1: x + ind + bred, y };
+      const prik = optaget.some(rammer(felt));
+      el.classList.toggle('prik', prik);
+      maerke.setOffset([prik ? -8 : ind, 0]);
+      optaget.push(prik ? { x0: x - 8, x1: x + 8, y } : felt);
+      return { prik, x0: felt.x1 + 4, y };
+    });
+    steder.forEach(({ navn, navnBred }, i) => {
+      const felt = { x0: plads[i].x0, x1: plads[i].x0 + navnBred, y: plads[i].y };
+      navn.hidden = plads[i].prik || optaget.some(rammer(felt));
+      if (!navn.hidden) optaget.push(felt);
+    });
   };
   ret();
   map.on('zoom', ret);

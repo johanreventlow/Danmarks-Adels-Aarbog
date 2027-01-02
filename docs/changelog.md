@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Kortets valg står i adressen, og Tilbage husker kortet
+
+Kortet på web skriver valgte slægter, en persons steder eller aner og perioden i adressen, så et kort kan deles med et link. »Dine aner« kommer aldrig med; de huskes kun i browserens egen
+historik. Browserens Tilbage går ét valg tilbage, og kommer man tilbage fra en personside, står kortet, som man forlod det. Ligger to mødesteder oven i hinanden, bliver det ene en prik, til
+man zoomer ind. Ingen databaseændring.
+
 ## 2027-01-02 — Stamtræet vises, før alle slægter er hentet
 
 En slægts stamtræ ventede før på hele registret. Nu tegnes det af slægten alene, og resten hentes i baggrunden, også for redaktøren. Når resten kommer, flytter intet sig; højst kommer et antal søskende eller

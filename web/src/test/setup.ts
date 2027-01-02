@@ -99,6 +99,9 @@ vi.mock('maplibre-gl', () => {
     addTo() {
       return this;
     }
+    setOffset() {
+      return this;
+    }
   }
   return { default: { Marker: FakeMarker, Map: FakeMap, NavigationControl: FakeNavigationControl, ScaleControl: FakeScaleControl, FullscreenControl: FakeFullscreenControl, Popup: FakePopup } };
 });

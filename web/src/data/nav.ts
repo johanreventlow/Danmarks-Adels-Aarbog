@@ -98,7 +98,7 @@ function slaaOp(tabel: Record<string, Mode>, noegle: string): Mode | undefined {
 }
 
 // Et database-id som tekst: cifrene 0-9, højst 19 tegn, ikke kun nuller. Aldrig Number(): bigint går over 2^53.
-const GYLDIGT_ID = /^(?!0+$)[0-9]{1,19}$/;
+export const GYLDIGT_ID = /^(?!0+$)[0-9]{1,19}$/;
 
 // Kan det være en slægts adresse? Andet spørges databasen ikke om.
 const MULIGT_SLUG = /^[\p{L}\p{N}][\p{L}\p{N}-]{0,79}$/u;
