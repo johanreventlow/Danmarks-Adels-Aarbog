@@ -3,7 +3,7 @@
 > Design: [flere slægter: hent kun det, siden viser](../specs/2026-12-30-flere-slaegter-hentning-622-design.md). Bygger på [trin 1](2026-12-30-flere-slaegter-hentning-622-trin1.md), som er i prod
 > (`docs/database-historik.md` §140). Opgaverne udføres én ad gangen med superpowers:executing-plans.
 
-**Mål:** tre slags sider på hjemmesiden, slægtens side, slægtens kort og stamtræet, henter én slægt i stedet for hele registret. Læseren ser det samme som i dag, bare hurtigere.
+**Mål:** tre slags sider på hjemmesiden, slægtens side, slægtens kort og stamtræet, vises af én slægts data i stedet for at vente på hele registret. Læseren ser det samme som i dag, bare hurtigere.
 
 **Ikke med:** forsiden (trin 3), søgning, personvælger, bogmærker og besiddelseslisten (trin 4), »Er vi i familie?« og »Slægtskab med dig« (trin 5), appen på telefonen (trin 6). De henter stadig alt,
 indtil deres trin kommer. Ingen ændring i databasen.
@@ -11,7 +11,7 @@ indtil deres trin kommer. Ingen ændring i databasen.
 **To PR'er,** så den svære del kan vurderes for sig:
 
 1. **PR A** (opgave 1-6): udsnittet i klienten, slægtens side og kortet.
-2. **PR B** (opgave 7-10): stamtræet, hvor en læser kan gå ud over udsnittets kant.
+2. **PR B** (opgave 7-10): stamtræet, hvor en læser kan gå ud over udsnittets kant. Skrevet om 2/1-2027, fordi træet er lavet om til ét stort træ (`StortTrae.tsx`).
 
 ## Regler for alle opgaver
 
@@ -52,21 +52,39 @@ gemte udsnit, hvor personen er med, **ikke er på kanten og har udsnittets slæg
 | Side | Nøgle |
 |---|---|
 | `/slaegt/<slug>` og `/slaegt/<slug>/kort` | slægten |
-| `/slaegt/<slug>/stamtrae`, med eller uden `?fokus=` | **to udsnit**, se nedenfor |
-| `/stamtrae?fokus=<id>` uden slægt | personen, for at finde slægten. Giver `visesUnder` på udsnittet præcis én slægt, erstattes adressen med slægtens. Ellers hentes hele registret som i dag, indtil trin 4; det gælder ca. 20 personer |
+| `/slaegt/<slug>/stamtrae`, med eller uden `?fokus=` | slægten, til hele registret er hentet i baggrunden; derefter hele registret |
+| `/stamtrae?fokus=<id>` uden slægt | hele registret, som i dag |
 | alle andre sider | som i dag |
 
-**Stamtræet har to udsnit, som oftest er det samme:**
+**Stamtræet begynder med slægten og får resten bagefter.** Træet tegnes af slægtens udsnit. Når det er vist, hentes hele registret i baggrunden, og siden skifter til det uden at flytte noget. Det gælder alle læsere.
+Derfor er der højst ét udsnit ad gangen, og »kanten« betyder kun noget i de sekunder, resten er på vej.
 
-- **Sidens:** slægten i adressen. Det styrer slægtsbjælken, søgningen, linjefiltret, »Start fra« og, hvem der er »her«.
-- **Fokus':** det, træet og panelet til højre tegnes af. Det er sidens, når personen er i kernen og enten har sidens slægt eller ingen. Ellers er det personens eget. Det er nødvendigt, fordi listerne over mulige forældre
-  og børn (`unknownParentRing`, `unknownChildSection`) læser alle i linjen, og et udsnit kun har hele linjer for sin egen slægt. Træet får alle udsnittets personer i `persons`, ikke kun slægtens egne.
+Målt 2/1 på prøvekopien med gæstens data, alle 3.256 personer i de seks slægter som midte, udsnittet mod hele registret:
 
-**Kolonnerne tegnes af ankerets udsnit,** ikke fokus', til der vælges et nyt anker: ankeret bliver stående, mens hvert valg flytter fokus, og i fokus' udsnit kan ankeret mangle eller stå på kanten. Kun visningen »Fokus« og
-panelet følger fokus. En person på kanten eller fra en anden slægt får i kolonnerne »Vis flere«, som gør hende til anker.
+| Del af træet | Ens | Forskellen |
+|---|---|---|
+| Familie, hvor kortene står | 3.256 af 3.256 | ingen |
+| Familie, alt på kortene | 3.242 af 3.256 | antal søskende hos en person, hvis forælder er på kanten |
+| Slægt, tre led op | 3.228 af 3.256 | samme; i ét tilfælde flytter kortene sig også |
+| Slægt, seks led op | 3.217 af 3.256 | samme; i syv tilfælde er der flere kort |
+| Grene, »Følg fædrene/mødrene«, aner på flere steder | 3.256 af 3.256 | ingen |
+| Familien i panelet til højre, og personens adresse i træet | 3.256 af 3.256 | ingen |
+| Slægtskab mellem to i slægten | 9.000 af 9.000 par | ingen |
+| **Aarbogens kolonner, ét skridt ned** | 3.900 af 3.929 | **24 af de 29 forskelle er hos personer, der ikke selv er på kanten** |
 
-**Id'er og links:** `canon` slår op i fokus' udsnit og derefter i sidens. Det samlede id-kort går også til `useBookmarks` og skal være memoiseret, ellers hentes bogmærkerne ved hver tegning. `traeSlug` får fokus' udsnit
-som model og sidens personer som »her«. »Viser <navn>« i `StartFra` tager navnet fra fokus' udsnit.
+Mærket i opgave 7 fangede hver eneste forskel i træet (0 uden mærke). I kolonnerne findes der ikke en lige så enkel regel, så de venter på hele registret.
+
+**Det, der venter på resten.** Trykker læseren på noget af dette, før resten er der, står træet, med »Henter …« ved knappen eller personen, og handlingen udføres, når den er landet:
+
+- Aarbogens kolonner og »I familie?«
+- et valg af en person på kanten eller uden for slægten (`!personerHer.has(id)`)
+- en adresse med `?fokus=` på en person, udsnittet ikke har
+
+»Til dig« og »Det er mig« for en læser fra en anden slægt og »Senest set« fra andre slægter kommer frem, når resten lander. De sekunder uden er acceptable; de må bare ikke give en fejl eller glemme noget.
+
+**Hvorfor hentes resten altid, og ikke kun ved behov?** Det er én regel i stedet for mange, og redaktøren skal bruge hele registret alligevel (personsiderne). Prisen er, at databasen leverer det samme som i dag plus
+udsnittet; det er ventetiden, der bliver mindre, ikke arbejdet. Skal databasen aflastes, når der kommer gæster, kan betingelsen for baggrundshentningen gøres snævrere ét sted, for de handlinger, der kræver resten, er allerede
+udpeget her.
 
 Databasens felt `slaegter` bruges ikke til at vælge adresse: det kan rumme en slægt for meget (fem personer i testdata). `visesUnder` afgør det.
 
@@ -81,11 +99,12 @@ det **ikke**. Hver har sin test i opgaven i parentes.
    placeret forkert (opgave 4).
 2. **Antal ejere.** `antalEjere` springer ejere over, som modellen ikke har, og tallet bliver for lavt (opgave 4).
 3. **»Det er mig«** i sidehovedet og i stamtræets »Start fra« forsvinder, når læserens egen person ikke er i udsnittet (opgave 5).
-4. **Links til stamtræet** for en person på kanten uden egen slægt: `traeSlug` regner slægten af familien, som dér er ufuldstændig (opgave 8).
+4. **En adresse med en person, udsnittet ikke har:** dagens kode forkaster id'et og sletter det af adressen. Det må først ske, når hele registret siger det samme (opgave 8).
 5. **Bogmærker** slås op gennem modellens id'er. Et udsnit kender ikke alle; gemte id'er, det ikke kender, må hverken ændres eller slettes (opgave 5).
-6. **»Senest set«** i »Start fra« springer personer over, som modellen ikke har (`synligeSenestSet`), så besøgte fra andre slægter forsvinder (opgave 8).
+6. **»Senest set«** i »Start fra« springer personer over, som modellen ikke har (`synligeSenestSet`), så besøgte fra andre slægter mangler, til resten er hentet. De må ikke slettes af det gemte (opgave 8).
 7. **Godsernes årstal på kortet.** `buildGeo` springer et ejerskab over, når ejeren ikke er i modellen, og godset kan forsvinde i en valgt periode (opgave 5).
-8. **Søskende i kernen:** »3 søskende«, »Søskende 1 af 3« og »Ingen søskende registreret endnu« er forkerte, når en forælder er på kanten (opgave 7 og 8).
+8. **Antal søskende:** en knap »3 søskende« er forkert, når en forælder er på kanten (opgave 7).
+9. **Skiftet til hele registret** må ikke flytte træet, lukke det, læseren har foldet ud, tømme »‹ Tilbage«, skifte startperson eller hente panelet igen (opgave 8).
 
 ---
 
@@ -217,58 +236,65 @@ appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, fø
 
 ## PR B: stamtræet
 
-### Opgave 7: Kanten i de fælles regler
+### Opgave 7: Træet ved, hvem der ikke er hentet helt
 
-**Filer:** `packages/core/src/types.ts` (`FamilieModel.ikkeHeltHentet?: ReadonlySet<string>`), `fokusTrae.ts`, `tree.ts`, deres tests.
+**Filer:** `packages/core/src/types.ts` (`FamilieModel.ikkeHeltHentet?: ReadonlySet<string>`), `stortTrae.ts` og dens tests, `web/src/data/udsnitModel.ts`, `tests/sql/fixtures/udsnit-622-data.sql`.
 
-For en person på kanten ved vi ikke, om der er flere ægtefæller, børn eller søskende. Anerne er altid hele.
-
-- [ ] `FokusRaekker` får `soeskendeMangler: boolean`: sand, når en af de viste forældre er på kanten. Test med en mor fra en anden slægt, som har børn med en anden mand.
-- [ ] `buildBidirectionalColumns`: en person på kanten foldes ikke ud nedad, og kolonnen får mærket `mangler: true` for hende. Opad er uændret. Test begge.
-- [ ] Test, at alt er uændret, når feltet ikke er sat: mobilen, personsiden og redaktionen bruger samme kode.
-- [ ] Test over hele `udsnit-622.json`: for hver person i kernen er rækkerne lig hele registrets, bortset fra søskende, hvor `soeskendeMangler` er sand. **Mangler der en søskende, og er mærket falsk, fejler testen.**
-      I dag mangler ingen i testdata, så testen siger intet. Føj derfor en mor på kanten med børn af en anden mand, uden for udsnittet, til `udsnit-622-data.sql`, lav filen igen, og kræv, at mindst ét tilfælde rammes.
+- [ ] Føj en mor på kanten med et barn af en anden mand, uden for udsnittet, til testdata, og skriv `udsnit-622.json` og `udsnit-622-redaktoer.json` igen. Uden hende er der måske ingen forskel at fange.
+- [ ] Test over begge filer, for hver person i slægten som midte, i fire opsætninger (Familie; Familie på smal skærm; Slægt med tre og med seks led): træet af udsnittet er lig træet af hele registret, bortset fra kort, hvor mærket er sat.
+      Testen skal ramme mindst ét mærke og fejle, når mærket fjernes.
+- [ ] `TraeKort.soeskendeUkendt?: boolean`: sat af `opstilTrae`, når en af personens forældre er i `ikkeHeltHentet`. Da sættes `soeskende` ikke, så knappen ikke vises. Søskende, der står som kort ved midten, bliver stående.
+- [ ] Test, at alt er uændret, når feltet ikke er sat. Mobilen bruger `byggFokusRaekker` og `tree.ts`, som ikke ændres.
 - [ ] Commit: `feat(core): stamtræet ved, hvem der ikke er hentet helt (#622)`
 
-### Opgave 8: Stamtræet på udsnittet
+### Opgave 8: Stamtræet begynder med slægten
 
-**Filer:** `web/src/Folgesvend.tsx`, `web/src/components/TreeView.tsx`, `FokusTrae.tsx`, `packages/core/src/slaegtsvisning.ts` (`traeSlug`).
+**Filer:** `web/src/Folgesvend.tsx`, `web/src/components/TreeView.tsx`, `StortTrae.tsx`, ny test `web/src/__tests__/Folgesvend.traeUdsnit.test.tsx`.
 
-- [ ] **Et fokus er aldrig på kanten.** Vælges en person på kanten, hentes personens eget udsnit først. Imens bliver træet stående med »Henter …« ved personen, og adressen skifter først, når svaret er der.
-      Fejler det, bliver fokus, hvor det var, med »Prøv igen«.
-- [ ] Kolonnerne over en slægtsgrænse, begge veje: fra en mand over hans datter til hendes barn i en anden slægt, og tilbage. Kolonnerne bliver stående, til et nyt anker vælges. Føj personerne til testdata; de nuværende
-      18 skift af den slags knækker ikke, og testen skal først ses fejle.
-- [ ] Test `canon` med en kopi, som kun fokus' udsnit kender, og at bogmærkerne ikke hentes igen ved et nyt fokus.
-- [ ] »Vis flere« ved ufuldstændige søskende og i kolonner fører til den person på kanten, der mangler familie. Ordet »ingen« og et antal børn vises aldrig for en person på kanten.
-      Er `soeskendeMangler` sand, står der »Søskende« uden antal, pilene har ingen »1 af 3«, og »Ingen søskende registreret endnu« erstattes af »Vis flere«.
-- [ ] En person med en anden slægt end sidens tegnes af sit eget udsnit (»Aftalen«). Test, at mulige forældre og børn er de samme som med hele registret for en sådan person, og at slægtsbjælken bliver stående.
-- [ ] »Senest set«: navne på de højst fem gemte id'er, som sidens udsnit ikke har, hentes med læserens rettigheder i ét kald og glemmes ved login og logout. Test med en besøgt person fra en anden slægt.
-- [ ] `traeSlug`: en person på kanten uden egen slægt får linket `/stamtrae?fokus=<id>` uden slægt, og siden finder den selv (»Aftalen«). Test, at linket ender på samme adresse
-      og i samme træ som med hele registret, for alle personer i testdata.
-- [ ] `?fokus=` med et id, der ikke er i slægtens udsnit: spørg på personen. Findes personen heller ikke dér, gælder den nuværende nødløsning (træets startperson).
-- [ ] Test, at Tilbage gennem to slægter viser de gemte udsnit uden nye kald, og at »Tilbage til …« har navnet.
-- [ ] Træets søgning dækker slægtens egne personer, som i dag. Test, at den giver de samme fund.
-- [ ] Panelet til højre: test, at familien er den samme som med hele registret for en person i kernen, hvis mor er på kanten.
-- [ ] Commit: `feat(web): stamtræet henter kun slægten (#622)`
+**Skiftet**
+
+- [ ] `udsnitsside` gælder også `tree`, når adressen har en slægt. Er hele registret hentet, bruger stamtræet det straks; `useUdsnit` bliver ellers ved det viste udsnit, og det skal den fortsat gøre på slægtens side og kort.
+- [ ] `modelIBaggrund` er også sand for stamtræet, når udsnittet er vist, for alle roller. Aldrig samtidig med udsnittets eget kald.
+- [ ] Test for gæst, medlem og redaktør: ét `public_slaegt_udsnit`, træet vises, derefter ét `loadModel`. Med en ikke-udgivet slægt for redaktøren.
+- [ ] Test skiftet med en `loadModel`, der holdes tilbage: fold søskende ud, vælg en anden person, skift til Slægt, flyt træet, og lad så resten lande. Opstilling, udsnit af fladen, valgt person, »‹ Tilbage« og adresse er uændrede,
+      og panelets detaljer hentes ikke igen. Derefter virker »‹ Tilbage« gennem alle skridt.
+- [ ] Test uden `?fokus=`: startpersonen er den samme før og efter skiftet, også når læserens egen person er i en anden slægt.
+- [ ] Udsnit, der ikke findes (`null`), fejler eller giver `brugFuld`: som på slægtens side. Et `brugFuld` henter kun hele registret én gang.
+
+**Det, der venter på resten**
+
+- [ ] Ét sted holder på den ventende handling (højst én; en ny erstatter den). Den udføres, når hele registret er landet, og glemmes ved et nyt valg, en ny side, login og logout. Test hver af de fire.
+- [ ] Aarbogen og »I familie?« fra træet; et kort på kanten; en søgning, hvor svaret er uden for slægten. Hver har en test, hvor svaret er det samme som med hele registret fra start.
+- [ ] `?fokus=` på en person, udsnittet ikke har, også et gammelt id: træet siger »Henter …«, adressen røres ikke, og den nuværende nødløsning (startpersonen) gælder først, når heller ikke hele registret har personen.
+- [ ] Fejler hentningen i baggrunden, siger siden intet, og træet kan stadig bruges. Trykker læseren derefter på noget, der kræver resten, hentes igen, og en ny fejl vises med »Prøv igen« ved handlingen, ikke som en fejlside.
+- [ ] »I familie?« siger aldrig »ingen forbindelse« af et udsnit.
+- [ ] »Senest set« fra en anden slægt kommer frem, når resten lander, og det gemte er uændret imens.
+- [ ] Træets søgning og linjefilter giver de samme fund før og efter skiftet.
+- [ ] Commit: `feat(web): stamtræet begynder med slægten (#622)`
 
 ### Opgave 9: Startfilen og e2e for stamtræet
 
-- [ ] `tidligeKald.ts`: `tree` med slægt som opgave 6; `/stamtrae?fokus=<id>` uden slægt sender `public_slaegt_udsnit?p_person_id=<id>` med det samme. Kaldene låses med test.
-- [ ] e2e: åbn Ahlefeldts træ, gå over en ægtefælle til Reventlow og tilbage; link til en person uden slægt; fejl midt i et skift; tastatur og skærmlæsertekst på »Vis flere«; smal skærm.
+- [ ] `tidligeKald.ts`: `tree` med slægt som slægtens side; uden slægt som i dag. Kaldene låses med test, og startfilen holder sig under 5 kB.
+- [ ] e2e med et langsomt svar på hele registret: træet kan bruges, mens der ventes; Aarbogen og »I familie?« venter og svarer rigtigt; en ægtefælle fra en anden slægt og tilbage; tastatur og skærmlæsertekst på »Henter …«; smal skærm.
+- [ ] e2e som redaktør med en ikke-udgivet slægt.
 - [ ] Commit: `test(web): stamtræet på tværs af slægter (#622)`
 
 ### Opgave 10: Samlet kontrol
 
-- [ ] Samme testkommandoer som i opgave 6. Prøveudgave, og gennemgå mindst ti skift mellem slægter som gæst.
-- [ ] PR B `[MÅ MERGES]` med mobil-linje og uafhængigt review (Opus, high), særligt om kanten.
+- [ ] Alle web- og core-tests, `tsc`, byggetesten, `test-udsnit-622.sh` og alle e2e. Kør ikke web-testene i to dele samtidig med e2e; det gav seks falske fejl 2/1.
+- [ ] Gentag målingen ovenfor på en lokal kopi, og kræv 0 forskelle uden mærke.
+- [ ] PR B `[MÅ MERGES]` med mobil-linje og uafhængigt review (Opus, high), særligt om skiftet og den ventende handling.
+- [ ] Når databasen er fri: prøveudgave, og gennemgå mindst ti skift mellem slægter som gæst og som redaktør. Mål åbningen af træet for Reventlow og Ahlefeldt, gammel og ny skiftevis, til træet er tegnet.
 - [ ] Efter merge: 100 åbninger af hver af de fire sider. Skriv tallene i #622, `docs/changelog.md` og her, og opdatér `docs/decisions.md` 2026-12-25 om, hvad der stadig venter.
 
 ## Færdigt, når
 
-- [ ] 100 rolige åbninger af hver af de fire sider giver ingen `57014`.
-- [ ] En slægts side henter ikke hele registrets personer, og hver slægt i testdata viser præcis det samme som før.
+- [ ] 100 rolige åbninger af hver af de fire sider: træet, siden og kortet vises i alle. `57014` i baggrundshentningen tælles og skrives ned; den må ikke kunne ses. Årsagen (flere tunge kald på samme tid) får sin egen ændring.
+- [ ] Stamtræet vises hurtigere end i dag, også for redaktøren, målt skiftevis.
+- [ ] En slægts side eller stamtræ venter ikke på hele registrets personer, og hver slægt i testdata viser præcis det samme som før.
 - [ ] Et login- eller logout-skift viser aldrig den tidligere læsers udsnit.
-- [ ] **20.000 personer:** der findes ingen færdig testbase af den størrelse. Før PR B merges, laves den lokalt af opdigtede slægter, og stamtræet i en slægt på 2.000 måles mod designets krav på højst 3,5 s. Ahlefeldt har
+- [ ] **20.000 personer:** der findes ingen færdig testbase af den størrelse. Før PR B merges, laves den lokalt af opdigtede slægter, og stamtræet i en slægt på 2.000 måles mod designets krav på højst 3,5 s, til træet er tegnet.
+      Baggrundshentningen af 20.000 vil være for tung; det løses af trin 4 og 5, og indtil da måles den kun. Ahlefeldt har
       allerede 2.073 poster, så den tid, læseren mærker, måles i prod uanset.
 
 ## Givet videre til trin 4
@@ -280,7 +306,7 @@ begynder med at prøve hver person én gang, som slægtsudsnittet gør, og måle
 
 Det, der mest sandsynligt rammer en læser, og hvor det er prøvet:
 
-1. En person fra en anden slægt vises med for få børn eller søskende uden et ord om det (opgave 7 og 8).
+1. Resten lander, mens læseren bruger træet: intet må flytte sig eller lukke (opgave 8).
 2. Et gammelt link til en person, der har skiftet id eller står uden for slægten (opgave 8).
 3. Login midt i hentningen (opgave 3).
 4. Langsomt net: skift af slægt to gange hurtigt efter hinanden; kun det sidste valg må vises (opgave 3, samme generationstæller).
