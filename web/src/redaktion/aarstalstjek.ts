@@ -1,6 +1,6 @@
 // Kan årstallene passe sammen? (R40-02) Bruges lige før et gem: redaktøren bliver spurgt, men kan altid gemme, for kilden kan
 // skrive det sådan. Kun hele, kendte årstal sammenlignes; »før 1700« og ulæselige datoer giver aldrig et spørgsmål.
-import { datoGraenserFor, eraAdvarsel, type Model, type PersonFamilie } from '@daa/core';
+import { datoGraenserFor, eraAdvarsel, normaliserOcrDato, type Model, type PersonFamilie } from '@daa/core';
 import type { Change } from '../data/redaktionWrite';
 import type { RedPerson } from '../data/redaktionRead';
 
@@ -31,7 +31,10 @@ function familierFra({ model, aabenFamilie, familier }: AarstalsGrundlag): Famil
 }
 
 function aarAf(raw: unknown): number | null {
-  const g = datoGraenserFor(String(raw ?? ''));
+  const tekst = String(raw ?? '');
+  const g = datoGraenserFor(tekst);
+  // »ca. 1700« og »1700?« har også grænser inden for ét år, men året er ikke sikkert.
+  if (g?.qualifier || ['uncertain', 'ambiguous'].includes(normaliserOcrDato(tekst.trim()).certainty ?? '')) return null;
   const [min, max] = [g?.min?.slice(0, 4), g?.max?.slice(0, 4)];
   return min && min === max ? Number(min) : null;
 }
@@ -68,7 +71,7 @@ export function aarstalslinjer(c: Change, grundlag: AarstalsGrundlag, kobling?: 
     aendret.set('', { navn: String(p.navn ?? ''), foedsel: aarAf(p.foedtRaw), doed: aarAf(p.doedRaw) });
     return [...egne(''), ...(kobling ? koblet(kobling) : [])];
   }
-  const skriverAar = (c.art === 'redigerOplysning' || c.art === 'tilfoejOplysning' || c.art === 'opretFakta')
+  const skriverAar = ['redigerOplysning', 'tilfoejOplysning', 'opretFakta', 'fakta'].includes(c.art)
     && c.subjektType === 'person' && (c.felt === 'foedt' || c.felt === 'doed');
   if (!skriverAar) return koblet(c);
   const id = String(c.subjektId);

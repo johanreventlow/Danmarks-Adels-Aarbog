@@ -18,10 +18,12 @@ test('egne år: født efter død giver en linje, også når datoen står i sit e
   expect(aarstalslinjer(dato('2', 'doed', '3. maj 1690'), grundlag)[0]).toBe('Mor Prøve er født 1700 og død 1690.');
   expect(aarstalslinjer(dato('2', 'doed', 'Prøveby', { payload: { dateRaw: '1690' } }), grundlag)).toHaveLength(2);
   expect(aarstalslinjer(dato('2', 'doed', '1741'), grundlag)).toEqual([]);
+  // Den første oplysning i et tomt felt har sin egen handling.
+  expect(aarstalslinjer(dato('1', 'doed', '1690', { art: 'fakta' }), grundlag)[0]).toBe('Far Prøve er født 1692 og død 1690.');
 });
 
 test('usikre og ulæselige datoer og andre felter giver intet spørgsmål', () => {
-  for (const v of ['før 1690', 's.å.', '31. februar 1690', '']) expect(aarstalslinjer(dato('2', 'doed', v), grundlag)).toEqual([]);
+  for (const v of ['før 1690', 'ca. 1690', '1690?', 's.å.', '31. februar 1690', '']) expect(aarstalslinjer(dato('2', 'doed', v), grundlag)).toEqual([]);
   expect(aarstalslinjer(dato('2', 'titel', 'greve 1600'), grundlag)).toEqual([]);
 });
 
