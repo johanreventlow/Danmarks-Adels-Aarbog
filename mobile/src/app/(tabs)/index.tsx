@@ -6,12 +6,11 @@ import {
   AppState, FlatList, type ListRenderItem, Pressable, RefreshControl, ScrollView, StyleSheet, View,
   type ListViewToken,
 } from 'react-native';
-import { SignedImage } from '../../components/SignedImage';
-import { CrestRing } from '../../components/CrestRing';
 import { IkkeUdgivet } from '../../components/IkkeUdgivet';
 import { LoadGate } from '../../components/LoadGate';
 import { Rise } from '../../components/Rise';
 import { useAabnSlaegtArk } from '../../components/SlaegtArk';
+import { SlaegtsMaerke } from '../../components/SlaegtsMaerke';
 import { slaegtEtiket, SlaegtsNavn } from '../../components/SlaegtsNavn';
 import { TabTopBar } from '../../components/TabTopBar';
 import { FeedCardView } from '../../components/feed/FeedCardView';
@@ -20,8 +19,7 @@ import {
   bookmarkPersonId, type FeedCard, type FeedStream,
 } from '@daa/feed';
 import { useAarbogFeedgrundlag } from '../../data/aarbog';
-import { useSlaegtsVaaben } from '../../data/vaaben';
-import { STANDARD_SLAEGT, type Slaegt } from '../../data/slaegter';
+import { STANDARD_SLAEGT } from '../../data/slaegter';
 import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
 import { beholdGyldige, FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, frisktKortgrundlag, genoptag, naesteSide } from '../../lib/feedUddeling';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
@@ -398,16 +396,6 @@ function DineSlaegter() {
   );
 }
 
-function SlaegtsMaerke({ slaegt }: { slaegt: Slaegt }) {
-  const aux = useStore((s) => s.aux);
-  const maerke = useSlaegtsVaaben(aux, slaegt.slug)?.maerke;
-  return maerke ? (
-    <SignedImage uri={maerke.thumbUri} style={styles.familyCrest} contentFit="contain" accessible={false} />
-  ) : (
-    <CrestRing letter={slaegt.navn[0]} size={NavigationSize.pressTarget} />
-  );
-}
-
 // Footer med tre reelle tilstande (spec §5.1): 'appending' mens næste side hentes, 'done'
 // når strømmen er udtømt (ærligt slutkort — ikke bare et loft), ellers 'more' (der ER mere,
 // scroll for at hente det).
@@ -438,7 +426,6 @@ const styles = StyleSheet.create({
     paddingVertical: Space[3], paddingHorizontal: Space[2], gap: Space[1],
     borderWidth: 1, borderColor: Border.light, borderRadius: Radius.card, backgroundColor: Colors.surfaceRaised,
   },
-  familyCrest: { width: NavigationSize.pressTarget, height: NavigationSize.pressTarget },
   familyName: { textAlign: 'center' },
   pinCard: { borderStyle: 'dashed', borderColor: Colors.lineStrong, backgroundColor: Colors.surfaceGround },
   row: { paddingHorizontal: Space[4], paddingTop: Space[3] },

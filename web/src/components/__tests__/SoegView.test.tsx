@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { buildModel, type AppPerson } from '@daa/core';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Model } from '../../data/types';
 import { STANDARD_FILTRE, type SoegFiltre } from '../../data/soeg';
 
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
+const liste = vi.hoisted(() => ({ nu: { slaegter: [{ slug: 'reventlow', navn: 'Reventlow' }] as { id?: string; slug: string; navn: string }[], klar: false, fejl: false, proevIgen: () => {} } }));
+vi.mock('../../data/useSlaegter', () => ({ useSlaegter: () => liste.nu }));
+vi.mock('../../data/useSlaegtsVaaben', () => ({ useSlaegtsVaaben: () => null }));
 const { SoegView } = await import('../SoegView');
 
 const P = (id: string, name: string, born: number | null = null, died: number | null = null): AppPerson =>
@@ -126,5 +129,68 @@ describe('SoegView', () => {
     const { p } = vis({ q: 'Conrad' }, { bogmaerker: new Set(['1']) });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Kun bogmærkede' }));
     expect(p.onFiltre).toHaveBeenLastCalledWith('/soeg?q=Conrad&bm=1');
+  });
+});
+
+describe('SoegView med flere slægter', () => {
+  const en = liste.nu;
+  const ASK = { id: '1', slug: 'ask', navn: 'Ask' };
+  const BIRK = { id: '2', slug: 'birk', navn: 'Birk' };
+  const m = buildModel({ persons: [P('a', 'Asger Ask', 1700, 1760), P('b', 'Bent Birk', 1710, 1770), P('n', 'NN')],
+    unions: [{ id: 'u', p1: 'a', p2: 'n', p2_name: null, year: null }], parentChild: [] }) as unknown as Model;
+  m.lineage = { byPerson: { a: ['slaegt:1:lineage:5'], b: ['slaegt:2:lineage:7'] }, list: [], navn: {} } as never;
+  const askLinje = [{ linje: 'slaegt:1:lineage:5', count: 1, headId: null, navn: 'Den gamle linje' }];
+  const her = (f: Partial<SoegFiltre> = {}, o: Parameters<typeof vis>[1] = {}) => vis(f, { model: m, linjer: askLinje, ...o });
+  const knap = (name: string) => screen.queryByRole('button', { name });
+  beforeEach(() => { liste.nu = { ...en, klar: true, slaegter: [ASK, BIRK] }; });
+  afterEach(() => { liste.nu = en; });
+
+  it('en eller flere slægter vælges, og linjerne vises først, når netop én er valgt', () => {
+    const { p, unmount } = her();
+    expect(knap('Den gamle linje')).toBeNull();
+    fireEvent.click(knap('Ask')!);
+    expect(p.onFiltre).toHaveBeenLastCalledWith('/soeg?slaegt=ask');
+    unmount();
+    const to = her({ slaegter: ['ask'] });
+    expect(knap('Ask')!.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('status').textContent).toBe('2 personer');
+    fireEvent.click(knap('Den gamle linje')!);
+    expect(to.p.onFiltre).toHaveBeenLastCalledWith('/soeg?slaegt=ask&linje=slaegt%3A1%3Alineage%3A5');
+    fireEvent.click(knap('Birk')!);
+    expect(to.p.onFiltre).toHaveBeenLastCalledWith('/soeg?slaegt=ask,birk');
+    to.unmount();
+    her({ slaegter: ['ask', 'birk'] });
+    expect(knap('Den gamle linje')).toBeNull();
+  });
+  it('et gammelt link med kun en linje viser slægten som valgt', () => {
+    her({ linje: askLinje[0].linje });
+    expect(knap('Ask')!.getAttribute('aria-pressed')).toBe('true');
+    expect(knap('Den gamle linje')!.getAttribute('aria-pressed')).toBe('true');
+  });
+  it('slægten står øverst i resultatet med link, og »NN« siger, hvem hun er gift med', () => {
+    const { unmount } = her({ q: 'ask' });
+    expect(screen.getByRole('link', { name: /^AAsk$|^Ask$/ }).getAttribute('href')).toBe('/slaegt/ask');
+    expect(screen.getByRole('status').textContent).toBe('1 slægt · 1 person');
+    unmount();
+    her({ slaegter: ['ask'] });
+    expect(screen.getByText('gift med Asger Ask')).toBeTruthy();
+  });
+  it('slægten i adressen kendes ikke endnu: »Henter …«; kunne listen ikke hentes: besked, aldrig et forkert svar', () => {
+    liste.nu = { ...en, klar: false };
+    const { unmount } = her({ slaegter: ['ask'] });
+    expect(screen.getByText('Henter Aarbogen …')).toBeTruthy();
+    unmount();
+    liste.nu = { ...en, fejl: true };
+    her({ slaegter: ['ask'] });
+    expect(screen.getByText(/Slægterne kunne ikke hentes/)).toBeTruthy();
+    expect(screen.queryByText(/Ingen/)).toBeNull();
+  });
+  it('mange slægter: et felt at finde dem i', () => {
+    liste.nu = { ...liste.nu, slaegter: [ASK, ...Array.from({ length: 12 }, (_, i) => ({ id: `x${i}`, slug: `x${i}`, navn: `Xslægt ${i}` }))] };
+    her();
+    expect(screen.getByText('5 flere. Skriv for at finde dem.')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Find slægt' }), { target: { value: 'xslægt 11' } });
+    expect(knap('Xslægt 11')).toBeTruthy();
+    expect(knap('Ask')).toBeNull();
   });
 });

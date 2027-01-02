@@ -3,11 +3,11 @@
 // Med søgeord eller afgrænsning: web's søgning fra @daa/core (soeg — personer OG besiddelser, andre stavemåder som
 // Detlef/Detlev og Reventlov/Reventlow, linje- og levetidsfilter, »Andre stavemåder«/»Mente du …?«).
 import {
-  byggStaveordbog, soeg, stavemaader, synligeLinjer, STANDARD_FILTRE,
-  type GodsRaekke, type Maerke, type PersonRaekke, type SoegFiltre, type SoegType,
+  byggStaveordbog, hoererTil, linjerPrSlaegt, MAKS_SLAEGTSVALG, slaegtsvalg, soeg, stavemaader, synligeLinjer, STANDARD_FILTRE,
+  type GodsRaekke, type Maerke, type PersonRaekke, type SlaegtTraef, type SoegFiltre, type SoegType,
   slaegtOgLinje,
 } from '@daa/core';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
@@ -20,12 +20,15 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InitialBadge } from '../../components/InitialBadge';
+import { IkkeUdgivet } from '../../components/IkkeUdgivet';
 import { LoadGate } from '../../components/LoadGate';
+import { SlaegtsMaerke } from '../../components/SlaegtsMaerke';
+import { slaegtEtiket, SlaegtsNavn } from '../../components/SlaegtsNavn';
 import { TabTopBar } from '../../components/TabTopBar';
 import { listeBundMargen, useTastaturHoejde } from '../../hooks/useTastaturHoejde';
 import { Body, BtnLabel, Mono, Serif } from '../../components/Typography';
 import { besiddelserVist, ejerTekst } from '../../data/besiddelser';
-import { linjerMedSlaegt } from '../../data/slaegter';
+import type { Slaegt } from '../../data/slaegter';
 import { buildSearch, type SearchItem } from '../../data/selectors';
 import {
   aarFraTekst, antalAfgraensninger, fremhaevDele, ingenTitel, LEVENDE_SKJULT_TEKST, soegerAktivt, statusTekst, visGodser, visPersoner,
@@ -35,6 +38,7 @@ import { Border, Colors, Fonts, NavigationSize, Radius, Space, Type } from '../.
 
 type Raekke =
   | { kind: 'overskrift'; id: string; tekst: string }
+  | { kind: 'slaegt'; id: string; s: SlaegtTraef }
   | { kind: 'person'; id: string; p: PersonRaekke }
   | { kind: 'gods'; id: string; g: GodsRaekke };
 
@@ -42,7 +46,8 @@ export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const bundMargen = listeBundMargen(insets.bottom + 80, useTastaturHoejde());
   const router = useRouter();
-  const { q } = useLocalSearchParams<{ q?: string }>();
+  const navigation = useNavigation();
+  const { q, slaegt } = useLocalSearchParams<{ q?: string; slaegt?: string }>();
   const model = useStore((s) => s.model);
   const rolle = useStore((s) => s.rolle); // kun redaktion ser levende; andre får at vide, at de er skjult (#444)
   const query = useStore((s) => s.query);
@@ -59,18 +64,38 @@ export default function SearchScreen() {
   // Søgningens egne valg (web har dem i adressen; mobilen holder dem på skærmen). Søgeordet ligger i storen som før.
   const [bedst, setBedst] = useState(true);
   const [type, setType] = useState<SoegType>('alt');
+  const [valgte, setValgte] = useState<readonly string[]>([]); // slægternes slug; tom = alle
   const [linje, setLinje] = useState<string | null>(null);
   const [fra, setFra] = useState<number | null>(null);
   const [til, setTil] = useState<number | null>(null);
   const [visAfgraens, setVisAfgraens] = useState(false);
+  const nulstil = () => { setType('alt'); setValgte([]); setLinje(null); setFra(null); setTil(null); };
+  // »Søg i [slægt]« på slægtens side: en ny søgning i den. Valget tages ud af adressen, så linket virker igen, efter at man har nulstillet.
+  useEffect(() => {
+    if (!slaegt) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- adressen sætter valget én gang
+    nulstil();
+    setQuery('');
+    setValgte([slaegt]);
+    navigation.setParams({ slaegt: undefined } as never);
+  }, [slaegt, setQuery, navigation]);
+  // En linje hører til én slægt, så den falder, når slægtsvalget ændres.
+  const skiftSlaegt = (slug: string | null) => {
+    setValgte(slug == null ? [] : valgte.includes(slug) ? valgte.filter((x) => x !== slug) : [...valgte, slug]);
+    setLinje(null);
+  };
 
   const f: SoegFiltre = {
-    ...STANDARD_FILTRE, q: query, type, linje, fra, til,
+    ...STANDARD_FILTRE, q: query, type, slaegter: valgte, linje, fra, til,
     sort: query.trim() && bedst ? 'match' : sort === 'born' ? 'foedt' : 'navn',
   };
   const aktiv = soegerAktivt(f);
   const slaegter = useStore((s) => s.slaegter);
-  const linjer = useMemo(() => linjerMedSlaegt(synligeLinjer(model?.lineage?.list ?? []), slaegter), [model, slaegter]);
+  const linjer = useMemo(() => {
+    const alle = synligeLinjer(model?.lineage?.list ?? []);
+    if (slaegter.length <= 1) return alle;
+    return valgte.length === 1 ? linjerPrSlaegt(slaegter.filter((s) => s.slug === valgte[0]), alle)[0]?.linjer ?? [] : [];
+  }, [model, slaegter, valgte]);
   const estates = useMemo(() => besiddelserVist(aux?.estateList ?? [], model), [aux, model]);
 
   const { matches, letters, showLetters, groups } = useMemo(
@@ -78,10 +103,10 @@ export default function SearchScreen() {
     [model, query, sort, activeLetter, aktiv],
   );
   const res = useMemo(
-    () => (model && aktiv ? soeg(model, estates, f) : null),
+    () => (model && aktiv ? soeg(model, estates, f, undefined, slaegter) : null),
     // f er afledt af de enkelte felter herunder.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, estates, aktiv, query, type, linje, fra, til, f.sort],
+    [model, estates, aktiv, query, type, valgte, linje, fra, til, f.sort, slaegter],
   );
   // Andre stavemåder (Reventlow ↔ Reventlou) med antal træffere under samme afgrænsning; kun dem, der finder noget.
   // Ordbogen bygges én gang pr. model, forslagene regnes på et udskudt søgeord (som web, review 37 Y7).
@@ -93,10 +118,10 @@ export default function SearchScreen() {
   const andre = useMemo(() => {
     if (!model || !ordbog || !aktiv || !qUdskudt.trim()) return [];
     return stavemaader(ordbog, qUdskudt)
-      .map((q) => { const r = soeg(model, estates, { ...f, q }); return { q, n: r.personer.length + r.godser.length }; })
+      .map((q) => { const r = soeg(model, estates, { ...f, q }, undefined, slaegter); return { q, n: r.slaegter.length + r.personer.length + r.godser.length }; })
       .filter((x) => x.n > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, ordbog, estates, aktiv, qUdskudt, type, linje, fra, til]);
+  }, [model, ordbog, estates, aktiv, qUdskudt, type, valgte, linje, fra, til, slaegter]);
 
   // SectionList-data: grupperet (alfabetisk, ingen query) ELLER én flad sektion.
   const sections = useMemo(() => {
@@ -108,12 +133,16 @@ export default function SearchScreen() {
     if (!res) return [];
     const ud: Raekke[] = [];
     const medGodser = visGodser(f, res);
+    if (res.slaegter.length) {
+      ud.push({ kind: 'overskrift', id: 'h-slaegter', tekst: 'Slægter' });
+      res.slaegter.forEach((s) => ud.push({ kind: 'slaegt', id: `s-${s.slaegt.slug}`, s }));
+    }
     if (visPersoner(f) && res.personer.length) {
-      if (medGodser) ud.push({ kind: 'overskrift', id: 'h-personer', tekst: 'Personer' });
+      if (medGodser || res.slaegter.length) ud.push({ kind: 'overskrift', id: 'h-personer', tekst: 'Personer' });
       res.personer.forEach((p) => ud.push({ kind: 'person', id: `p-${p.id}`, p }));
     }
     if (medGodser) {
-      if (f.type === 'alt' && res.personer.length) ud.push({ kind: 'overskrift', id: 'h-godser', tekst: 'Besiddelser' });
+      if (f.type === 'alt' && res.slaegter.length + res.personer.length) ud.push({ kind: 'overskrift', id: 'h-godser', tekst: 'Besiddelser' });
       res.godser.forEach((g) => ud.push({ kind: 'gods', id: `g-${g.id}`, g }));
     }
     return ud;
@@ -121,7 +150,6 @@ export default function SearchScreen() {
   }, [res, type]);
 
   const antal = antalAfgraensninger(f);
-  const nulstil = () => { setType('alt'); setLinje(null); setFra(null); setTil(null); };
 
   return (
     <LoadGate header={
@@ -153,8 +181,15 @@ export default function SearchScreen() {
           </View>
 
           {visAfgraens ? (
-            <Afgraens f={f} res={res} linjer={linjer} flereSlaegter={slaegter.length > 1} onType={setType} onLinje={setLinje} onFra={setFra} onTil={setTil}
+            <Afgraens f={f} res={res} linjer={linjer} slaegter={slaegter} onType={setType} onSlaegt={skiftSlaegt} onLinje={setLinje} onFra={setFra} onTil={setTil}
               onNulstil={antal ? nulstil : null} />
+          ) : slaegter.length > 1 && valgte.length ? (
+            // De valgte slægter kan altid ses, også når »Afgræns« er foldet sammen.
+            <View style={[styles.chipRow, { marginTop: 10 }]}>
+              {slaegter.filter((s) => valgte.includes(s.slug)).map((s) => (
+                <Chip key={s.slug} label={`${s.navn} ×`} etiket={`Fjern ${s.navn}`} active onPress={() => skiftSlaegt(s.slug)} />
+              ))}
+            </View>
           ) : null}
 
           {/* Alfabet-chips (§9.1) */}
@@ -211,14 +246,21 @@ export default function SearchScreen() {
                 <View style={styles.sectionHeader}>
                   <Mono size={10} color={Colors.inkMuted} style={{ letterSpacing: 10 * 0.16, textTransform: 'uppercase' }}>{item.tekst}</Mono>
                 </View>
+              ) : item.kind === 'slaegt' ? (
+                <Pressable style={styles.row} onPress={() => router.push(`/slaegt/${item.s.slaegt.slug}`)} accessibilityRole="link" accessibilityLabel={slaegtEtiket(item.s.slaegt)}>
+                  <SlaegtsMaerke slaegt={item.s.slaegt} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <SlaegtsNavn slaegt={item.s.slaegt} size={18} />
+                    {item.s.slaegt.ikkeUdgivet && <IkkeUdgivet />}
+                  </View>
+                  <Serif size={18} color="#bcae93">›</Serif>
+                </Pressable>
               ) : item.kind === 'person' ? (
                 <Pressable style={styles.row} onPress={() => router.push(`/person/${item.p.id}`)} accessibilityRole="link">
                   <InitialBadge name={item.p.name} size={40} bg={Colors.surfaceSunken} />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Serif size={18} style={{ lineHeight: 19 }}><Fremhaev tekst={item.p.name} maerker={item.p.maerker} /></Serif>
-                    {item.p.years || item.p.title ? (
-                      <Mono size={10} color={Colors.inkMuted}>{[item.p.years, item.p.title].filter(Boolean).join(' · ')}</Mono>
-                    ) : null}
+                    <Underlinje dele={[item.p.years, item.p.title, model && hoererTil(model, item.p.id)]} />
                     {slaegtOgLinje(model, item.p.id, item.p.linje, slaegter) ? <Mono size={9.5} color={Colors.inkSecondary} style={{ marginTop: 1 }}>{slaegtOgLinje(model, item.p.id, item.p.linje, slaegter)}</Mono> : null}
                   </View>
                   <Serif size={18} color="#bcae93">›</Serif>
@@ -276,7 +318,7 @@ export default function SearchScreen() {
               ) : null
             }
             renderItem={({ item }) => (
-              <PersonRow item={item} onPress={() => router.push(`/person/${item.id}`)} />
+              <PersonRow item={item} hoererTil={model && hoererTil(model, item.id)} onPress={() => router.push(`/person/${item.id}`)} />
             )}
             ListEmptyComponent={
               <View style={{ padding: 24, alignItems: 'center' }}>
@@ -301,20 +343,24 @@ function Fremhaev({ tekst, maerker }: { tekst: string; maerker: Maerke[] }) {
   );
 }
 
-function Afgraens({ f, res, linjer, flereSlaegter, onType, onLinje, onFra, onTil, onNulstil }: {
+function Afgraens({ f, res, linjer, slaegter, onType, onSlaegt, onLinje, onFra, onTil, onNulstil }: {
   f: SoegFiltre;
   res: ReturnType<typeof soeg> | null;
   linjer: { linje: string; navn?: string | null }[];
-  flereSlaegter: boolean;
+  slaegter: readonly Slaegt[];
   onType: (t: SoegType) => void;
+  onSlaegt: (slug: string | null) => void;
   onLinje: (l: string | null) => void;
   onFra: (n: number | null) => void;
   onTil: (n: number | null) => void;
   onNulstil: (() => void) | null;
 }) {
+  const flere = slaegter.length > 1;
+  const [tekst, setTekst] = useState('');
+  const valg = slaegtsvalg(slaegter, f.slaegter, tekst);
   const p = res?.personer.length ?? 0;
   const g = res?.godser.length ?? 0;
-  const typer: [SoegType, string, number | null][] = [['alt', 'Alt', res ? p + g : null], ['personer', 'Personer', res ? p : null], ['besiddelser', 'Besiddelser', res ? g : null]];
+  const typer: [SoegType, string, number | null][] = [['alt', 'Alt', res ? res.slaegter.length + p + g : null], ['personer', 'Personer', res ? p : null], ['besiddelser', 'Besiddelser', res ? g : null]];
   return (
     <View style={styles.afgraens}>
       <Mono size={9.5} color={Colors.inkMuted} style={styles.afgraensEtiket}>Type</Mono>
@@ -323,11 +369,27 @@ function Afgraens({ f, res, linjer, flereSlaegter, onType, onLinje, onFra, onTil
           <Chip key={v} label={n == null ? navn : `${navn} (${n})`} active={f.type === v} onPress={() => onType(v)} />
         ))}
       </View>
+      {flere ? (
+        <>
+          <Mono size={9.5} color={Colors.inkMuted} style={styles.afgraensEtiket}>Slægt</Mono>
+          {slaegter.length > MAKS_SLAEGTSVALG ? (
+            <TextInput style={[styles.input, { marginBottom: 6 }]} accessibilityLabel="Find slægt" placeholder="Find slægt" placeholderTextColor={Colors.inkMuted}
+              value={tekst} onChangeText={setTekst} autoCorrect={false} />
+          ) : null}
+          <View style={styles.chipRow}>
+            <Chip label="Alle slægter" active={f.slaegter.length === 0} onPress={() => onSlaegt(null)} />
+            {valg.vist.map((s) => (
+              <Chip key={s.slug} label={s.ikkeUdgivet ? `${s.navn} (ikke udgivet)` : s.navn} active={f.slaegter.includes(s.slug)} onPress={() => onSlaegt(s.slug)} />
+            ))}
+          </View>
+          {valg.flere > 0 ? <Body size={11.5} color={Colors.inkMuted}>{valg.flere} flere. Skriv for at finde dem.</Body> : null}
+        </>
+      ) : null}
       {linjer.length > 0 ? (
         <>
-          <Mono size={9.5} color={Colors.inkMuted} style={styles.afgraensEtiket}>Slægt og linje</Mono>
+          <Mono size={9.5} color={Colors.inkMuted} style={styles.afgraensEtiket}>{flere ? 'Linje' : 'Slægt og linje'}</Mono>
           <View style={styles.chipRow}>
-            <Chip label={flereSlaegter ? 'Alle slægter' : 'Hele slægten'} active={f.linje == null} onPress={() => onLinje(null)} />
+            <Chip label={flere ? 'Alle linjer' : 'Hele slægten'} active={f.linje == null} onPress={() => onLinje(null)} />
             {linjer.map((l) => (
               <Chip key={l.linje} label={l.navn ?? 'Linje uden navn'} active={f.linje === l.linje} onPress={() => onLinje(l.linje)} />
             ))}
@@ -373,9 +435,9 @@ function AarFelt({ vaerdi, onAar, pladsholder, label }: { vaerdi: number | null;
   );
 }
 
-function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+function Chip({ label, etiket, active, onPress }: { label: string; etiket?: string; active: boolean; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={[styles.chip, active ? styles.chipActive : styles.chipIdle]} accessibilityRole="button" accessibilityState={{ selected: active }}>
+    <Pressable onPress={onPress} style={[styles.chip, active ? styles.chipActive : styles.chipIdle]} accessibilityRole="button" accessibilityLabel={etiket} accessibilityState={{ selected: active }}>
       <BtnLabel size={11.5} color={active ? Colors.inkOnInverse : Colors.inkMuted}>{label}</BtnLabel>
     </Pressable>
   );
@@ -397,13 +459,18 @@ function SortPill({
   );
 }
 
-function PersonRow({ item, onPress }: { item: SearchItem; onPress: () => void }) {
+function Underlinje({ dele }: { dele: (string | null)[] }) {
+  const tekst = dele.filter(Boolean).join(' · ');
+  return tekst ? <Mono size={10} color={Colors.inkMuted}>{tekst}</Mono> : null;
+}
+
+function PersonRow({ item, hoererTil: familie, onPress }: { item: SearchItem; hoererTil: string | null; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="link" style={styles.row} onPress={onPress}>
       <InitialBadge name={item.name} size={40} bg={Colors.surfaceSunken} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Serif size={18} style={{ lineHeight: 19 }}>{item.name}</Serif>
-        {item.years ? <Mono size={10} color={Colors.inkMuted}>{item.years}</Mono> : null}
+        <Underlinje dele={[item.years, familie]} />
       </View>
       <Serif size={18} color="#bcae93">›</Serif>
     </Pressable>

@@ -27,6 +27,8 @@ test('søgningen afløser bladringen ved søgeord eller afgrænsning', () => {
   expect(soegerAktivt(f({ type: 'besiddelser' }))).toBe(true);
   expect(soegerAktivt(f({ fra: 1700 }))).toBe(true);
   expect(antalAfgraensninger(f({ linje: 'K', til: 1800, type: 'personer' }))).toBe(3);
+  expect(soegerAktivt(f({ slaegter: ['ask'] }))).toBe(true);
+  expect(antalAfgraensninger(f({ slaegter: ['ask', 'birk'] }))).toBe(1);
 });
 
 test('fremhævning af de bogstavret fundne søgeord', () => {

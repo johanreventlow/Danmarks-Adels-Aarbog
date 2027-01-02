@@ -18,6 +18,7 @@ import type { FeedPinInput } from '@daa/feed';
 import type { AboutSection } from '../data/public';
 import type { Model } from '../data/types';
 import { personPath, type Slaegt } from '../data/nav';
+import { useSlaegter } from '../data/useSlaegter';
 import { useSlaegtsVaaben } from '../data/useSlaegtsVaaben';
 import { SignedImg } from './SignedImg';
 import { KortFejl } from './KortFejl';
@@ -70,6 +71,7 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
   const [helIndledning, setHelIndledning] = useState(false);
   const indledningId = useId();
   const smal = useSmalSkaerm();
+  const flereSlaegter = useSlaegter().slaegter.length > 1;
   const vaabenSvar = useSlaegtsVaaben(slaegt.slug); // null: hentes stadig
   const vaaben = vaabenSvar?.slaegt;
   // Forsiden viser farvetegningen; det brune mærke bruges kun til de små mærker (#654). Mangler farven, vises mærket.
@@ -115,6 +117,7 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
             {model && [`${model.persons.length.toLocaleString('da')} ${model.persons.length === 1 ? 'person' : 'personer'}`, estateCount != null ? `${estateCount.toLocaleString('da')} ${estateCount === 1 ? 'besiddelse' : 'besiddelser'}` : null,
                 linjer.length ? `${linjer.length} ${linjer.length === 1 ? 'linje' : 'linjer'}` : null].filter(Boolean).join(' · ')}
           </p>
+          <Link href={flereSlaegter ? `/soeg?slaegt=${slaegt.slug}` : '/soeg'} style={{ alignSelf: 'flex-start', fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Søg i {slaegt.navn} →</Link>
           {aboutFejl ? (
             <KortFejl tekst="Indledningen kunne ikke hentes." onProevIgen={onProevAboutIgen} />
           ) : !about ? (
