@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Aarbogens kolonner stopper ved indgiftede (#792)
+
+I en slægts eget stamtræ viser kolonnerne (»Aarbogen«) den, der er gift ind i slægten, men ikke forældrene. På kortet står »Hendes slægt: …«, som åbner den
+slægts stamtræ med samme person i midten. Ens på web og i appen; reglen er fælles (`erIndgiftet` i `@daa/core`). En datters børn og en stamfaders forældre
+kan stadig følges. Familie, Slægt og menuens stamtræ går fortsat på tværs af slægter. Ingen databaseændring.
+
 ## 2027-01-02 — »Det er min forfar« på web
 
 Den, der ikke selv står i Aarbogen, kan nu vælge sin nærmeste forfar på Min side, som i appen. Stamtræet, kortet, »Er vi i familie?« og personsiderne tager udgangspunkt i forfaren og siger »din forfar«,

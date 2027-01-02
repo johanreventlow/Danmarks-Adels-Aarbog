@@ -132,6 +132,26 @@ export function slaegtensPersoner(model: FamilieModel, slaegtId: string): Set<st
   return ud;
 }
 
+/** Slægtens egen: medlem, eller uden slægt og barn af en, der er slægtens egen (fx en datters børn). */
+export function slaegtensEgen(model: FamilieModel, slaegtId: string, id: string, set = new Set<string>()): boolean {
+  const egne = personensSlaegter(model, id);
+  if (egne.length) return egne.includes(slaegtId);
+  if (set.has(id)) return false; // ring i data
+  set.add(id);
+  return (model.indexes.parentsByChild[id] ?? []).some((p) => slaegtensEgen(model, slaegtId, p, set));
+}
+
+/**
+ * Er personen gift ind i slægten? Slægtens stamtræ viser ham, men ikke hans forældre (#792). En fra en anden slægt er indgiftet; en uden
+ * slægt kun, når ægtefællen eller medforælderen er slægtens egen, så fx en stamfaders forældre stadig kan følges.
+ */
+export function erIndgiftet(model: FamilieModel, slaegtId: string, id: string): boolean {
+  if (personensSlaegter(model, id).length === 0
+    && ![...(model.indexes.spousesBy[id] ?? []).flatMap((s) => (s.id == null ? [] : [s.id])), ...(model.indexes.medforaeldreBy[id] ?? [])]
+      .some((x) => slaegtensEgen(model, slaegtId, x))) return false;
+  return !slaegtensEgen(model, slaegtId, id);
+}
+
 /** De slægter, hvis sider viser personen: egne, ellers dem, familien fører til uden at gå gennem en anden slægts medlem. */
 export function visesUnder(model: FamilieModel, id: string): string[] {
   const egne = personensSlaegter(model, id);

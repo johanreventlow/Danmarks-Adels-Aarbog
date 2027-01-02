@@ -22,12 +22,12 @@ import { SammenlignArk } from '@/components/stamtrae/SammenlignArk';
 import { SporLinjeVaelger } from '@/components/stamtrae/SporLinjeVaelger';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
-import { boerneGruppeTitel, buildBidirectionalColumns, byggFokusRaekker, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, uenigOmForaelder, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
+import { boerneGruppeTitel, buildBidirectionalColumns, byggFokusRaekker, erIndgiftet, indgiftetsSlaegter, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, uenigOmForaelder, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
-import { slaegtsmodel } from '@/data/slaegter';
+import { slaegtsId, slaegtsmodel } from '@/data/slaegter';
 import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
 import { BAAND_MIN_H, CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '@/components/generationerGeometri';
@@ -62,6 +62,8 @@ export function TraeSkaerm({ trae, slug, fokus }:
   const anvendt = useRef<{ id: string; loadEpoch: number } | null>(null);
   useFocusEffect(useCallback(() => {
     const state = useStore.getState();
+    // Har en anden slægts træ været åbent ovenpå (#792), skal personen fra adressen sættes igen.
+    if (trae === 'slaegt' && slug && slug !== state.slaegtTraeSlug) anvendt.current = null;
     if (trae === 'slaegt' && slug) state.aabnSlaegtTrae(slug);
     state.aktiverTrae(trae);
     if (!fokus || typeof fokus !== 'string') {
@@ -227,7 +229,7 @@ export function TraeSkaerm({ trae, slug, fokus }:
                     {harPersoner ? soegefelt : <Body style={styles.foerValg}>Ingen personer tilgængelige</Body>}
                   </View>
                 ) : vist === 'slaegtled' ? (
-                  <VariantB model={model} bundpadding={insets.bottom + 90 + (bundlinjeH ?? 0)} />
+                  <VariantB model={model} slug={slug} bundpadding={insets.bottom + 90 + (bundlinjeH ?? 0)} />
                 ) : (
                   // Lagene ligger oven på hinanden, så det gamle kan fade ud, mens det nye fader ind. Laget har
                   // kun visningen som nøgle: Familie, der tegnes forfra ved nyt fokus, udløser ingen overgang.
@@ -566,8 +568,17 @@ function SlaegtledKolonneoverskrift({ slaegtskab, tal, afvigendeLinjenavn }: Kol
   );
 }
 
-function VariantB({ model, bundpadding }: { model: Model; bundpadding: number }) {
+function VariantB({ model, slug, bundpadding }: { model: Model; slug?: string; bundpadding: number }) {
   const router = useRouter();
+  const slaegter = useStore((s) => s.slaegter);
+  // Kolonnerne stopper ved indgiftede og viser vej til deres egen slægt (#792).
+  const slaegtId = slug ? slaegtsId(model, slaegter, slug) : null;
+  const stop = useMemo(() => (slaegtId ? (id: string) => erIndgiftet(model, slaegtId, id) : undefined), [model, slaegtId]);
+  // Skærmen husker personen i sin egen adresse, så ‹ tilbage fører til hende og ikke til stamfaderen.
+  const visEgenSlaegt = (id: string, til: string) => {
+    router.setParams({ fokus: id });
+    router.push({ pathname: '/slaegt/[slug]/stamtrae', params: { slug: til, fokus: id } });
+  };
   const anchorId = useStore((s) => s.anchorId);
   const up = useStore((s) => s.up);
   const down = useStore((s) => s.down);
@@ -582,8 +593,8 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
   const viewW = useRef(0);
   const prevUp = useRef(0), prevDown = useRef(0), prevAnchor = useRef<string | null>(null);
   const cols = useMemo(
-    () => (anchorId ? buildBidirectionalColumns(model, anchorId, up, down, childrenOf, parentsOf, genCoordsByPerson, parentsUnknownByPerson) : []),
-    [model, anchorId, up, down, genCoordsByPerson, parentsUnknownByPerson],
+    () => (anchorId ? buildBidirectionalColumns(model, anchorId, up, down, childrenOf, parentsOf, genCoordsByPerson, parentsUnknownByPerson, stop) : []),
+    [model, anchorId, up, down, genCoordsByPerson, parentsUnknownByPerson, stop],
   );
   const vis = useMemo(
     () => anchorId ? slaegtledVisning(model, cols, genCoordsByPerson, anchorId) : null,
@@ -657,7 +668,8 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
               </>
             ) : col.people.map((p) => {
               const sel = p.id === col.selectedId;
-              const canAnc = col.kind === 'ancestor' && (model.indexes.parentsByChild[p.id]?.length ?? 0) > 0;
+              const canAnc = col.kind === 'ancestor' && (model.indexes.parentsByChild[p.id]?.length ?? 0) > 0 && !stop?.(p.id);
+              const egne = slaegtId && col.kind !== 'descendant' ? indgiftetsSlaegter(model, p.id, slaegtId, slaegter) : [];
               const canDesc = col.kind === 'descendant' && childrenOf(model, p.id).length > 0;
               // Én tryk-regel: tryk = vælg; tryk på personen i fokus = profil. Langt tryk = ny midte.
               const onPress = p.id === focusId ? () => router.push(`/person/${p.id}`)
@@ -667,8 +679,8 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
               return (
                 <Pressable key={p.id} accessibilityRole="button" accessibilityState={{ selected: sel }}
                   // Knapperne inde i kortet kan VoiceOver ikke nå; de samme handlinger ligger derfor på kortet.
-                  accessibilityActions={[{ name: 'profil', label: 'Åbn profil' }, ...(visCentrer(p.id, focusId, anchorId) ? [{ name: 'centrer', label: 'Centrér' }] : [])]}
-                  onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'profil') router.push(`/person/${p.id}`); else if (e.nativeEvent.actionName === 'centrer') nyMidte(p.id); }}
+                  accessibilityActions={[{ name: 'profil', label: 'Åbn profil' }, ...(visCentrer(p.id, focusId, anchorId) ? [{ name: 'centrer', label: 'Centrér' }] : []), ...egne.map((s) => ({ name: `slaegt:${s.slug}`, label: s.tekst }))]}
+                  onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'profil') router.push(`/person/${p.id}`); else if (e.nativeEvent.actionName === 'centrer') nyMidte(p.id); else if (e.nativeEvent.actionName.startsWith('slaegt:')) visEgenSlaegt(p.id, e.nativeEvent.actionName.slice(7)); }}
                   onPress={onPress} onLongPress={() => nyMidte(p.id)} style={[styles.bCard, sel ? styles.bCardSelected : styles.bCardIdle]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                     {canAnc ? <Serif size={16} color="#bcae93">‹</Serif> : null}
@@ -688,6 +700,11 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                       <BtnLabel size={11.5} color={Colors.bordeaux}>⌖ Centrér</BtnLabel>
                     </Pressable>
                   ) : null}
+                  {egne.map((s) => (
+                    <Pressable key={s.slug} accessibilityRole="link" onPress={() => visEgenSlaegt(p.id, s.slug)} style={styles.bMidteBtn}>
+                      <BtnLabel size={11.5} color={Colors.bordeaux}>{s.tekst} ›</BtnLabel>
+                    </Pressable>
+                  ))}
                 </Pressable>
               );
             })}

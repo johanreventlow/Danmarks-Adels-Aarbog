@@ -1,6 +1,6 @@
 # Revision af web og af kortet på web og mobil: flere slægter, flere slags læsere
 
-**Status 2/1-2027:** A1, A2, A3, B1 og B2 er bygget og på main. Kort og stamtræ er holdt op mod de godkendte prøver, og afvigelserne er rettet. Kortets valg står i adressen på web. »Det er min forfar« er på web. Tilbage: #792.
+**Status 2/1-2027:** A1, A2, A3, B1 og B2 er bygget og på main. Kort og stamtræ er holdt op mod de godkendte prøver, og afvigelserne er rettet. Kortets valg står i adressen på web. »Det er min forfar« er på web. Aarbogens kolonner stopper ved indgiftede (#792).
 
 Læst i koden på `origin/main` (`fc7bad2ff`). Ingen tests er kørt, og antal personer og steder under de nye valg er ikke målt.
 
@@ -112,7 +112,8 @@ blandt resultaterne.
   »Hvem vil du begynde med?«. Aldrig en stamfader, siden selv har valgt.
 - »Det er min forfar« vælges på Min side på web og i Dit stamtræ i appen.
 - Slægtens stamtræ husker sit eget sted, starter hos slægtens stamfader og stopper ved indgiftede (#792). Betingelsen for #792, slægt
-  nummer to i prod, er opfyldt.
+  nummer to i prod, er opfyldt. *Bygget for kolonnerne (»Aarbogen«) på slægtens egen side, på web og i appen: den indgiftede vises, men ikke hendes forældre,
+  og »Hendes slægt: …« åbner hendes egen slægts træ. Familie og Slægt går fortsat på tværs af slægter som i den godkendte prøve; det gør menuens stamtræ også.*
 - Mobilens startkæde falder i dag tilbage til `STANDARD_SLAEGT`s stamfader (`useStore.ts`, `startTraeer` og `clearLinje`). Det fjernes.
 
 ## Spor B: kortet på web og mobil

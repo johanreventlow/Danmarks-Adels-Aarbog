@@ -289,7 +289,12 @@ describe('det, der venter på resten', () => {
     expect(screen.getAllByText('Henter…').length).toBeGreaterThan(0);
     await landResten();
     expect(screen.queryByText('Henter…')).toBeNull();
-    expect(screen.getAllByText(navn(3)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(navn(2)).length).toBeGreaterThan(0);
+    // Hun er gift ind i slægten: faderen står i hendes egen slægts træ (#792).
+    expect(screen.queryByText(navn(3))).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Hendes slægt: Birkeskov ›' }));
+    await waitFor(() => expect(adresse()).toBe(`/slaegt/birkeskov/stamtrae?fokus=${N(2)}`));
+    expect((await screen.findAllByText(navn(3))).length).toBeGreaterThan(0);
   });
   test('en adresse til en på kanten: adressen røres ikke, og træet kommer af hele registret', async () => {
     await start(`${A}?fokus=${N(8)}`);

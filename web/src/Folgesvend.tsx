@@ -848,6 +848,14 @@ export default function Folgesvend() {
     clearSearch(); // en "rigtig" navigation lader personen blive centrum i træet; resultat-grid'et viger (§4.1)
     navigate(traePath(cid), { state: { prevFocusId: prev } });
   };
+  // Fra en indgiftet i kolonnerne til hendes egen slægts stamtræ, med hende i midten (#792). Ny historikpost, så Tilbage fører til slægten, man kom fra.
+  const visEgenSlaegt = (id: string, tilSlug: string) => {
+    setPrevFocusId(null);
+    setFocusId(id);
+    noterSet(id);
+    setNulstilToken((t) => t + 1);
+    navigate(stamtraePath(tilSlug, id));
+  };
   // Kolonner-variantens ane/efterkommer-drill (TreeView's onFocus): opdaterer URL'en så den
   // forbliver delbar, men UDEN en ny back-entry pr. generations-trin — samme "ingen historik
   // ved drill"-regel som før, nu udtrykt som en URL-replace i stedet for et no-op på et
@@ -1261,7 +1269,7 @@ export default function Folgesvend() {
             )
             : mode === 'slaegter' ? <SlaegterView model={model} />
             : mode === 'tree' && model && !parsed.slaegt && !focusId ? <StamtraeStart model={model} onVaelg={navigateTree} />
-            : mode === 'tree' && udsnitTilstand !== 'findesIkke' ? <TreeView meId={meCanon} panelPlads={panelPlads} model={grundlag} resten={resten} focusId={traeFokus} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
+            : mode === 'tree' && udsnitTilstand !== 'findesIkke' ? <TreeView slaegtId={parsed.slaegt ? sideSlaegt?.id : null} slaegter={slaegter} onEgenSlaegt={visEgenSlaegt} meId={meCanon} panelPlads={panelPlads} model={grundlag} resten={resten} focusId={traeFokus} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
               startFra={slaegtModel ? <StartFra model={slaegtModel} focusId={traeFokus} meId={meCanon} senestSet={senestSet} onVaelg={navigateTree} onSoeg={() => setSearchFocusToken((t) => t + 1)} onGennemse={() => treeSearch.setBrowsing(true)} /> : null} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} onVaelg={findSlaegtskab} />
             : mode === 'estates' ? <EstatesView estates={estateId ? estatesVist : estatesHer} hoererUnder={hoererUnder} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}
