@@ -31,7 +31,7 @@ const INGEN_ESTATES: EstateItem[] = [];
 const INGEN_LINJER: LinjeEntry[] = [];
 const ALLE_LAG: KortLag[] = [...KORT_LAG];
 const OEVRIGE = 'oevrige';
-const SKRIV_MS = 300; // et træk i tidslinjen må ikke skrive i historikken for hvert årti
+const SKRIV_MS = 400; // så tit må et træk i tidslinjen skrive i historikken; Safari afviser over 100 på et halvt minut
 const TELEFONSTART: Udsnit = [8, 54.5, 12.8, 57.8]; // uden Bornholm, så landsdelenes tal ikke dækker hinanden
 const KREDSE: [Kortkreds, string][] = [['egne', 'Egne steder'], ['aner', 'Aner'], ['familier', 'Med familier']];
 
@@ -81,9 +81,11 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   const hjemsted = useRef(window.location.pathname);
   const venterPaaSkriv = useRef<ReturnType<typeof setTimeout>>(undefined);
   const hjem = useRef(indgang()?.kortUdsnit ?? null); // kommer læseren tilbage til siden, vises det udsnit, de forlod
+  const skrevet = useRef(0);
   const vist = useRef(indgang()?.navIndeks);
   const ret = (v: Valg) => {
     clearTimeout(venterPaaSkriv.current);
+    skrevet.current = Date.now();
     navigate(kortSti(v, meId), { replace: true, state: { ...window.history.state, kort: v } });
   };
   const vaelg = (nyt: Partial<Valg>) => {
@@ -96,7 +98,10 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
     const v = { ...valg, ...nyt };
     setValg(v);
     clearTimeout(venterPaaSkriv.current);
-    venterPaaSkriv.current = setTimeout(() => ret(v), SKRIV_MS);
+    // Den første skrives straks: et årstal gælder, når feltet forlades, og det kan være med et klik væk fra siden.
+    const vent = skrevet.current + SKRIV_MS - Date.now();
+    if (vent <= 0) ret(v);
+    else venterPaaSkriv.current = setTimeout(() => ret(v), vent);
   };
   useVedNavigation(() => {
     clearTimeout(venterPaaSkriv.current);

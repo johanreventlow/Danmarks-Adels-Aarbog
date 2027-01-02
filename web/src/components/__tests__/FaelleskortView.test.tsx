@@ -245,3 +245,10 @@ it('et valg, der ikke flytter kortet, får også sit udsnit tilbage', async () =
   act(() => window.history.back());
   await waitFor(() => expect(kortet.udsnit?.bbox).toEqual([8, 54, 15, 58]));
 });
+
+it('en ændret periode er skrevet med det samme, så et klik væk fra siden ikke taber den', () => {
+  const aar = { ...model, geo: { ...model.geo, points: PUNKTER.map((p) => ({ ...p, aar: [{ fra: 1700, til: 1890 }] })) } } as Model;
+  vis({ model: aar });
+  fireEvent.change(screen.getByLabelText('Århundrede'), { target: { value: '1700' } });
+  expect(adresse()).toBe('/kort?fra=1700&til=1799');
+});
