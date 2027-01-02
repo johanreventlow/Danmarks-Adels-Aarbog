@@ -59,6 +59,10 @@ describe('stedetsForbindelser', () => {
     ].map((r) => (r[0] === 'farfar' ? [r[0], f[2].ord, r[2]] : r)));
     expect(f[2].vej).toEqual(['jeg', 'far', 'farfar']);
   });
+  it('fødsel og dåb samme sted nævnes hver for sig med egne år', () => {
+    expect(stedetsForbindelser(model, anekreds(model, 'jeg'), [punkt({ personId: 'far', aar: aar(1700) }), punkt({ kind: 'dåb', personId: 'far', aar: aar(1701) })], [])[0].gjorde)
+      .toBe('blev født her i 1700 og blev døbt her i 1701');
+  });
   it('en formodet vej er usikker', () => {
     expect(stedetsForbindelser(model, anekreds(model, 'far'), [punkt({ personId: 'farmor' })], [])[0]).toMatchObject({ usikker: true, gjorde: 'blev født her' });
   });
@@ -99,6 +103,9 @@ describe('godsHistorie', () => {
   });
   it('en ukendt slutning er ikke et hul', () => {
     expect(vis([ejer('far', '1700'), ejer('mor', '1780-1790')])).toEqual([['Ask', 'fra 1700'], ['Birk', '1780–1790']]);
+  });
+  it('en ejer uden slutår sletter ikke, hvad en tidligere ejer dækker', () => {
+    expect(vis([ejer('far', '1700-1800'), ejer('mor', '1710'), ejer('fremmed', '1720-1730'), ejer('jeg', '1740-1750')]).map(([n]) => n)).not.toContain('hul');
   });
   it('tæller ejere uden årstal, og andelene summerer til 1', () => {
     const h = godsHistorie([ejer('far', '1700-1700'), ejer('mor', '1701-1801'), ejer('fremmed', '')], model, slaegter);

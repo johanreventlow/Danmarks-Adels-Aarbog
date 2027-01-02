@@ -378,6 +378,7 @@ export default function KortSkaerm({ fane = false, slug }: { fane?: boolean; slu
     rydValg();
     saetVisNaerhed(false);
     saetSoegning({ art: 'person', id, kreds: nyKreds });
+    if (nyKreds !== 'egne') saetFiltre((f) => ({ ...f, linje: null })); // anerne hører til mange linjer
     saetHoejde('halv');
   }
 

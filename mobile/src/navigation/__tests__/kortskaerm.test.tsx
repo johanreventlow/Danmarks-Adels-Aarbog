@@ -870,6 +870,16 @@ describe('en persons aner og Tilbage', () => {
     expect(noegler()).not.toContain('Prøvelund');
   });
 
+  it('en valgt linje ryddes, når man skifter fra egne steder til aner', () => {
+    useStore.setState({ model: { ...anemodel, lineage: { ...soegeModel.lineage, byPerson: {} } } });
+    visAner();
+    fireEvent.press(screen.getByRole('button', { name: 'Egne steder' }));
+    iFiltre({ linje: 'lund' });
+    fireEvent.press(screen.getByRole('button', { name: 'Aner' }));
+    expect(noegler()).toContain('Prøvelund');
+    expect(screen.UNSAFE_getByType(KortPiller).props.filtre.linje).toBeNull();
+  });
+
   it('Tilbage genskaber valget og udsnittet', () => {
     visAner();
     act(() => mockKort.onUdsnitAendret([9, 55, 11, 56], 10, true, [10, 55.5]));

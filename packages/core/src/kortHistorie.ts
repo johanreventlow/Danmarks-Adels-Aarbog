@@ -73,7 +73,9 @@ export function stedetsForbindelser(model: FamilieModel, kreds: ReadonlyMap<stri
     const l = gjorde.get(id) ?? gjorde.set(id, []).get(id)!;
     if (!l.includes(tekst)) l.push(tekst);
   };
-  for (const p of fletDubletter(punkter.filter((q) => q.kind !== 'estate')).sort((a, b) => (a.aar[0]?.fra ?? a.aar[0]?.til ?? Infinity) - (b.aar[0]?.fra ?? b.aar[0]?.til ?? Infinity) || 0)) {
+  // Dubletter samles pr. slags, ikke pr. kortlag: fødsel og dåb er to begivenheder.
+  const slags = new Set(punkter.map((p) => p.kind).filter((k) => k !== 'estate'));
+  for (const p of [...slags].flatMap((k) => fletDubletter(punkter.filter((q) => q.kind === k))).sort((a, b) => (a.aar[0]?.fra ?? a.aar[0]?.til ?? Infinity) - (b.aar[0]?.fra ?? b.aar[0]?.til ?? Infinity) || 0)) {
     const verbum = BEGIVENHED_VERBUM[p.kind];
     const tekst = (p.kind === 'død' ? 'døde her' : `blev ${verbum} her`) + aarTekst(p);
     for (const id of p.personId ? [p.personId] : p.partnere ?? []) tilfoej(id, tekst);
@@ -167,16 +169,18 @@ export function godsHistorie(raekker: readonly EjerRaekke[], model: FamilieModel
   }).sort((a, b) => (a.fra ?? a.til!) - (b.fra ?? b.til!));
   type Uden = GodsPeriode extends infer P ? P extends GodsPeriode ? Omit<P, 'andel'> : never : never;
   const ud: Uden[] = [];
-  let slut: number | null = null; // seneste kendte slutning; null, når en ejers slutning er ukendt
+  let slut: number | null = null; // seneste kendte slutning
+  let uvis = false; // den forrige ejers slutning er ukendt
   for (const { r, fra, til } of daterede) {
     const slaegt = personSlaegter(model, r.personId, slaegter)[0]?.slaegt ?? null;
-    if (slut != null && fra != null && fra - slut > 1) ud.push({ slags: 'hul', fra: slut, til: fra });
+    if (!uvis && slut != null && fra != null && fra - slut > 1) ud.push({ slags: 'hul', fra: slut, til: fra });
     const sidste = ud[ud.length - 1];
     if (sidste?.slags === 'ejer' && (slaegt ? sidste.slaegt?.slug === slaegt.slug : !sidste.slaegt && sidste.personIds[0] === r.personId)) {
       sidste.til = til == null || sidste.til == null ? til : Math.max(sidste.til, til);
       if (!sidste.personIds.includes(r.personId)) sidste.personIds.push(r.personId);
     } else ud.push({ slags: 'ejer', slaegt, navn: slaegt?.navn ?? r.navn, personIds: [r.personId], fra, til });
-    slut = til == null ? null : Math.max(slut ?? til, til);
+    uvis = til == null;
+    if (til != null) slut = Math.max(slut ?? til, til);
   }
   const start = (p: Uden) => p.fra ?? p.til!;
   const laengder = ud.map((p, i) => Math.max(0, (p.til ?? (ud[i + 1] ? start(ud[i + 1]) : start(p))) - start(p)));
