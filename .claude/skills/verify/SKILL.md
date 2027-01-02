@@ -27,6 +27,9 @@ cd web && PROEV_UD=$UD CI=1 PLAYWRIGHT_PORT=5293 npx playwright test e2e/proev-t
 Ret kopien til: siden, ændringen rammer, data, der udløser den, og de klik, en bruger ville lave. Redaktionen har egne
 mocks: `mockRedaktion` og `logIndSomRedaktoer` i `web/e2e/fixtures.ts`.
 
+**Med mange data:** rører ændringen kort, stamtræ, lister eller søgning, så se den også med den store prøvebase (4.800 opdigtede personer
+i en lokal database): [`tools/proevebase/`](../../../tools/proevebase/README.md).
+
 **Appen** bygges som webudgave og åbnes med den samme prøvefil:
 
 ```bash

@@ -7,6 +7,12 @@ Der spørges, når man skriver en fødsel eller død, opretter en person, og nå
 Appens regel er flyttet til `@daa/core` og advarer nu også, når en forælder var over 80 år ved fødslen. En dato, der ikke findes (»31. februar 1690«), vises nu som ikke forstået og gemmes
 som tekst uden datogrænser på web og i appen. Ingen databaseændring.
 
+## 2027-01-02 — Stamtræet vises, før alle slægter er hentet
+
+En slægts stamtræ ventede før på hele registret. Nu tegnes det af slægten alene, og resten hentes i baggrunden, også for redaktøren. Når resten kommer, flytter intet sig; højst kommer et antal søskende eller
+børn til. Aarbogens kolonner, »I familie?« og personer uden for slægten skal bruge resten. Trykker man på dem før, står der »Henter resten af stamtræet …« over træet, og det sker, når resten er der.
+Databasen får ikke mindre at lave, det er ventetiden, der bliver kortere. På en lokal kopi er 111.962 kort i træerne om 3.236 personer de samme som før. Hastigheden i prod er ikke målt endnu (#622). Ingen databaseændring.
+
 ## 2027-01-02 — »Forældre ukendt« står under »Familie« i Redaktionen (#552, R40-03)
 
 Feltet stod øverst på alle personer og kunne gemmes uden et spørgsmål, også når forældrene var registreret. Nu står det under »Familie«, og har personen forældre, spørger siden først og nævner dem.
@@ -35,7 +41,7 @@ koblet som samme person, vises ikke to gange. Gælder kun poster, der er koblet 
 
 Før fik kun gæster og medlemmer det lille udsnit; en redaktør hentede alle slægter, hver gang hun åbnede en slægts side eller kort. Nu får hun også kun den slægt, hun ser på, med de skjulte
 personer og de slægter, der ikke er udgivet. Databasens egne svar til en redaktør er lagt i `tests/fixtures/udsnit-622-redaktoer.json`, og testen kræver, at siderne bliver de samme som af hele
-registret. Hendes personsider bruger stadig hele registret, så det hentes i baggrunden, når slægtens side er vist. Stamtræet og de øvrige sider henter stadig alt (#622). Ingen databaseændring.
+registret. Hendes personsider bruger stadig hele registret, så det hentes i baggrunden, når slægtens side er vist. De øvrige sider henter stadig alt (#622). Ingen databaseændring.
 
 ## 2027-01-02 — Portrætter til Ahlefeldt og Bardenfleth
 

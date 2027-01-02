@@ -1,0 +1,781 @@
+navn,type,lat,lon
+København,by,55.68,12.57
+Aarhus,by,56.16,10.21
+Odense,by,55.4,10.39
+Aalborg,by,57.05,9.92
+Viborg,by,56.45,9.4
+Ribe,by,55.33,8.77
+Roskilde,by,55.64,12.08
+Helsingør,by,56.03,12.6
+Nyborg,by,55.31,10.79
+Randers,by,56.46,10.04
+Horsens,by,55.86,9.85
+Kolding,by,55.49,9.47
+Haderslev,by,55.25,9.49
+Næstved,by,55.23,11.76
+Nakskov,by,54.83,11.14
+Svendborg,by,55.06,10.61
+Slagelse,by,55.4,11.35
+Holstebro,by,56.36,8.62
+Thisted,by,56.96,8.69
+Rønne,by,55.1,14.71
+Rendsborg,by,54.3,9.66
+Itzehoe,by,53.93,9.52
+Neumünster,by,54.07,9.98
+Segeberg,by,53.94,10.31
+Plön,by,54.17,10.38
+Slesvig,by,54.51,9.54
+Lille Mosebøl,sogn,55.384,9.93
+Ny Svaneinge,sogn,55.495,9.888
+Hasselskov,gods,55.51,9.855
+Nørre Nældeborg,gods,55.504,10.691
+Odinge,sogn,55.338,10.323
+Strandlev,sogn,55.441,9.837
+Stengård,gods,55.566,10.176
+Klintby,sogn,55.554,10.118
+Sønderskov,gods,55.166,10.396
+Lille Vandborg,gods,55.32,10.048
+Røninge,sogn,55.337,10.219
+Strandnæs,gods,55.382,10.118
+Store Ålsrup,sogn,55.257,10.123
+Klintsted,sogn,55.473,10.611
+Engsted,sogn,55.258,9.905
+Odhus,gods,55.2,10.319
+Rughus,gods,55.238,10.679
+Ålsbæk,sogn,55.521,10.17
+Ny Ørnebæk,sogn,55.191,10.322
+Søntved,sogn,55.413,10.397
+Lærketoft,gods,55.307,10.256
+Markskov,gods,55.377,9.94
+Ildløse,sogn,55.008,9.882
+Nørre Humledal,gods,55.312,10.011
+Ildstrup,sogn,55.578,10.291
+Nørre Engvad,sogn,55.201,10.204
+Store Englykke,gods,55.32,10.208
+Ny Pilenæs,gods,55.525,10.409
+Nørre Lærkeris,gods,55.186,10.328
+Strandvad,sogn,55.194,10.189
+Lille Tjørnborg,gods,55.479,10.058
+Store Gåsskov,gods,55.236,9.965
+Marksø,gods,55.509,10.176
+Ålsum,sogn,55.522,10.032
+Sønder Vandum,sogn,55.563,10.6
+Lyngum,sogn,55.481,10.226
+Markholm,gods,55.267,10.643
+Rosestrup,sogn,55.333,10.084
+Vester Havreby,sogn,55.527,10.573
+Lille Hvedelund,gods,55.435,10.532
+Lyngby,sogn,55.218,10.462
+Ny Tornlund,gods,55.332,10.167
+Liljetved,sogn,55.504,10.275
+Vester Røntoft,gods,55.229,10.061
+Vester Ålsrup,sogn,55.243,10.306
+Ellehus,gods,55.269,10.695
+Nørre Ravnbæk,sogn,55.586,10.238
+Tornrup,sogn,55.374,10.172
+Gammel Markgård,gods,55.278,9.919
+Øster Nældeholm,gods,55.566,10.311
+Gammel Havrerup,sogn,55.241,10.153
+Agertoft,gods,55.254,10.768
+Solum,sogn,55.515,10.168
+Liljehus,gods,55.207,9.985
+Nældebøl,sogn,55.572,10.198
+Øster Marknæs,gods,55.016,9.831
+Nørre Rosesø,gods,55.196,10.709
+Nørre Vandskov,gods,55.423,10.267
+Store Englev,sogn,55.313,10.38
+Ålssø,gods,55.538,10.137
+Lynggård,gods,55.255,10.411
+Sønnæs,gods,55.51,10.078
+Gammel Gåstved,sogn,55.515,10.258
+Hvedelykke,gods,55.579,10.324
+Gammel Strandsø,gods,55.377,10.708
+Rønborg,gods,55.338,10.79
+Gammel Mågerup,sogn,55.544,10.363
+Sønder Solbjerg,sogn,55.252,10.61
+Vester Egelund,sogn,55.333,10.5
+Gammel Odholm,gods,55.413,10.317
+Gammel Fugletved,sogn,55.051,10.427
+Klintbøl,sogn,55.482,9.871
+Vester Solris,gods,55.425,10.432
+Store Lynglund,gods,55.411,9.998
+Lærkeris,gods,55.419,10.461
+Pileris,gods,55.249,9.957
+Øster Vindby,sogn,55.392,10.571
+Havreborg,gods,55.247,9.959
+Ny Gåsrup,sogn,55.507,10.642
+Nørre Ravnborg,gods,55.41,10.697
+Ny Tornris,gods,55.259,10.64
+Sønskov,gods,55.51,10.214
+Øster Kildelund,gods,55.34,10.637
+Sønder Birkested,sogn,55.45,9.884
+Sønder Ålsholm,gods,55.519,10.355
+Nørre Egetoft,gods,55.338,10.119
+Vinddal,gods,55.246,10.585
+Ulvenæs,gods,55.09,10.198
+Svanelev,sogn,55.208,10.296
+Rønlund,sogn,55.136,10.742
+Store Lærkegård,gods,55.165,10.192
+Store Ulvestrup,sogn,55.575,10.394
+Lille Sollund,sogn,55.537,10.062
+Store Strandgård,gods,55.367,10.242
+Stenris,gods,55.256,10.728
+Gammel Ørnelund,gods,55.14,10.252
+Mågevad,sogn,55.553,10.368
+Lille Liljeløse,sogn,55.247,10.078
+Hvedesø,gods,55.005,9.823
+Sivbæk,sogn,55.258,10.18
+Øster Klintnæs,gods,55.138,10.759
+Vester Ørnevad,sogn,55.258,10.195
+Moseskov,gods,55.068,10.605
+Ny Dalløse,sogn,55.272,9.961
+Ørneris,gods,55.566,10.185
+Gammel Tjørnbøl,sogn,55.55,10.146
+Røntved,sogn,55.303,10.656
+Strandlykke,gods,55.439,10.462
+Vester Kærstrup,sogn,55.34,10.388
+Ny Ildsted,sogn,55.333,10.095
+Sønløse,sogn,55.077,10.29
+Skovgård,gods,55.497,10.164
+Lille Torntoft,gods,55.132,10.232
+Øster Birkelund,sogn,55.509,10.056
+Gammel Kærholm,gods,55.556,10.275
+Kærsted,sogn,55.217,10.787
+Gammel Tornbøl,sogn,55.274,9.998
+Ny Kildetoft,gods,55.223,10.443
+Tjørntoft,gods,55.148,10.651
+Røntoft,gods,55.458,10.276
+Ny Ravnris,gods,55.45,10.184
+Ålssted,sogn,55.086,10.346
+Øster Liljegård,gods,55.09,10.165
+Nørre Rosebøl,sogn,55.332,10.501
+Sønder Strandum,sogn,55.422,10.502
+Havreum,sogn,55.356,10.293
+Klintris,gods,55.476,9.918
+Vester Roseskov,gods,55.445,9.913
+Bøgeris,gods,55.229,10.015
+Gammel Fugleløse,sogn,55.168,10.375
+Hasselborg,gods,55.309,10.776
+Nørre Liljesø,gods,55.36,10.418
+Gåsborg,gods,55.271,10.145
+Vester Roserup,sogn,55.348,9.909
+Øster Sønvad,sogn,55.48,10.04
+Ny Strandvad,sogn,55.32,10.106
+Ny Fuglelykke,gods,55.467,9.931
+Nældeholm,gods,55.142,10.635
+Store Bøgeløse,sogn,55.106,10.256
+Sandborg,gods,55.208,10.624
+Agerum,sogn,55.122,10.65
+Elletved,sogn,55.223,10.314
+Skovinge,sogn,55.518,10.417
+Ulveholm,gods,55.353,10.703
+Kildehus,gods,55.134,10.777
+Lille Svanestrup,sogn,55.25,10.631
+Egeris,gods,55.424,10.267
+Gedelev,sogn,55.16,10.4
+Sønder Røngård,gods,55.541,10.154
+Bøgeholm,gods,55.359,10.282
+Store Sivløse,sogn,54.76,11.266
+Hasseltoft,gods,54.701,11.338
+Hasselgård,gods,54.962,12.429
+Roseløse,sogn,54.846,11.209
+Ny Fuglelund,sogn,54.713,11.51
+Vester Dalborg,gods,54.928,11.936
+Øster Tjørnborg,gods,54.949,12.154
+Sønris,gods,54.778,12.031
+Store Tornholm,gods,54.704,11.818
+Ildhus,gods,54.948,12.269
+Sandvad,sogn,54.723,11.371
+Vester Roseborg,gods,54.641,11.473
+Agerløse,sogn,54.752,11.369
+Ny Strandsø,gods,54.777,11.01
+Lille Dalgård,gods,54.816,12.099
+Ildlykke,gods,54.901,11.957
+Oddal,gods,54.799,11.795
+Pilegård,gods,54.813,11.451
+Lyngholm,gods,54.828,11.191
+Strandsted,sogn,54.772,11.062
+Gammel Sivlykke,gods,54.866,11.113
+Markdal,gods,54.927,11.158
+Bøgebøl,sogn,54.965,12.153
+Lille Gåsrup,sogn,54.951,11.83
+Ålslund,sogn,54.911,11.997
+Øster Markbjerg,sogn,54.874,11.178
+Gammel Hindeskov,gods,54.755,11.81
+Lille Ellelev,sogn,54.845,11.836
+Nældetved,sogn,54.815,11.267
+Søngård,gods,54.697,11.439
+Hindeum,sogn,54.864,11.246
+Pilested,sogn,54.668,11.485
+Havrelund,sogn,54.882,11.287
+Gammel Lyngris,gods,54.796,11.981
+Klintlev,sogn,55.839,9.456
+Gammel Gedeborg,gods,55.42,9.298
+Bøgetved,sogn,55.729,11.435
+Strandsø,gods,54.725,11.964
+Gammel Sivskov,gods,56.404,10.577
+Odlev,sogn,56.026,12.385
+Klintrup,sogn,56.916,8.884
+Vester Vandbøl,sogn,55.338,10.112
+Vester Engskov,gods,56.702,8.933
+Svanedal,gods,56.646,9.804
+Lille Rugbæk,sogn,55.928,9.458
+Vester Stenborg,gods,54.015,9.896
+Gammel Ørnebæk,sogn,55.353,11.257
+Kærsholm,gods,55.936,9.594
+Lille Klintholm,gods,55.589,8.551
+Fuglegård,gods,56.415,10.507
+Lille Sønhus,gods,57.003,10.332
+Hvedebøl,sogn,54.85,11.228
+Sandsted,sogn,55.191,10.782
+Store Markholm,gods,56.267,8.579
+Lille Hindegård,gods,55.732,11.924
+Nørre Mosesø,gods,55.85,9.457
+Øster Markskov,gods,56.273,9.777
+Sønder Hasselrup,sogn,55.238,9.493
+Vindum,sogn,55.217,9.466
+Store Ravnsted,sogn,55.284,10.342
+Rønbøl,sogn,55.175,9.353
+Ulvehus,gods,55.164,12.099
+Gammel Strandvad,sogn,56.366,8.877
+Øster Sandgård,gods,56.142,9.52
+Lille Fuglebæk,sogn,55.853,10.589
+Vester Kærgård,gods,56.059,12.182
+Ulvebøl,sogn,55.201,9.223
+Sønder Skovtved,sogn,55.768,12.246
+Nørre Tjørnholm,gods,55.936,9.818
+Mågeris,gods,55.026,9.045
+Vester Hinderup,sogn,54.805,11.154
+Nørre Liljelund,gods,55.633,11.856
+Hvedevad,sogn,55.017,11.924
+Nørre Solholm,gods,53.969,9.772
+Vester Bøgevad,sogn,55.375,10.186
+Vandlund,sogn,57.468,9.914
+Lille Odstrup,sogn,55.258,11.453
+Store Agertoft,gods,55.227,10.799
+Sandtoft,gods,55.758,11.566
+Vester Hindebæk,sogn,55.734,12.017
+Ålsborg,gods,55.712,9.116
+Sønder Dallund,sogn,55.103,10.179
+Gammel Moselund,gods,56.084,8.906
+Lille Ørnedal,gods,55.103,9.348
+Vester Ildholm,gods,55.405,10.339
+Rosenæs,gods,56.444,8.267
+Vester Hindeløse,sogn,55.907,8.679
+Store Ulveris,gods,55.59,11.537
+Nørre Kærbæk,sogn,55.414,12.168
+Gammel Rugbæk,sogn,55.318,10.57
+Lærkehus,gods,56.103,9.647
+Store Egebøl,sogn,56.466,9.834
+Nørre Mågeum,sogn,55.823,9.579
+Ny Sønskov,gods,56.025,8.498
+Gammel Liljeholm,gods,54.604,11.924
+Store Hasselby,sogn,54.382,10.109
+Ålstved,sogn,54.805,11.817
+Kærtved,sogn,55.637,11.484
+Ny Hinderup,sogn,54.827,12.13
+Ny Ulvesø,gods,56.789,9.376
+Store Tornum,sogn,56.446,9.869
+Øster Ålsrup,sogn,54.839,9.228
+Sønder Agerris,gods,56.845,9.559
+Bøgenæs,gods,55.095,10.342
+Vester Gåsgård,gods,55.333,12.43
+Skovlykke,gods,55.568,11.44
+Skovholm,gods,54.965,9.142
+Tjørnlev,sogn,55.634,12.636
+Ny Pilebjerg,sogn,55.821,12.331
+Ny Odlund,gods,54.091,10.246
+Store Engby,sogn,55.553,11.644
+Sønder Ruglykke,gods,55.24,10.097
+Nørre Hvedeby,sogn,55.961,11.394
+Sivtoft,gods,55.23,11.886
+Store Bøgeby,sogn,56.404,8.726
+Vester Kærlykke,gods,56.242,9.14
+Nørre Lærkelykke,gods,55.922,9.445
+Birkerup,sogn,55.527,10.152
+Store Stendal,gods,55.998,9.341
+Svaneholm,gods,55.242,11.565
+Lyngvad,sogn,56.996,9.991
+Skovbøl,sogn,55.078,9.413
+Strandborg,gods,54.838,11.939
+Vester Hvedebjerg,sogn,55.268,12.164
+Lille Agerhus,gods,56.261,9.624
+Sønder Lyngvad,sogn,55.367,8.82
+Sønder Kildeborg,gods,56.301,8.154
+Gåstoft,gods,55.632,11.399
+Gedestrup,sogn,55.596,8.225
+Nældehus,gods,56.468,10.548
+Vester Kærnæs,gods,56.377,8.583
+Ulvetoft,gods,54.983,12.459
+Gammel Søntoft,gods,55.45,11.852
+Kildebøl,sogn,56.411,9.4
+Øster Sivbøl,sogn,56.286,10.837
+Fuglevad,sogn,55.705,9.232
+Lærkeby,sogn,55.891,9.598
+Gammel Rosested,sogn,56.14,13.051
+Nørre Svanelykke,gods,55.636,8.548
+Sønder Ilddal,gods,56.326,8.992
+Lille Vindstrup,sogn,54.703,11.635
+Lille Tjørnholm,gods,56.101,9.465
+Store Hvedehus,gods,55.515,9.04
+Lille Sivbjerg,sogn,55.481,13.022
+Strandris,gods,56.042,9.293
+Lille Svanerup,sogn,56.243,10.578
+Vester Lærkenæs,gods,55.572,11.491
+Store Svanehus,gods,55.797,9.197
+Sønstrup,sogn,55.135,10.33
+Enginge,sogn,54.988,8.749
+Hasselløse,sogn,55.82,12.582
+Hindebjerg,sogn,55.807,12.227
+Store Stensø,gods,54.852,11.375
+Liljeinge,sogn,55.291,11.809
+Vandskov,gods,55.578,9.013
+Vester Tornrup,sogn,55.631,11.28
+Gammel Humletved,sogn,55.69,8.949
+Ny Roseholm,gods,56.373,9.968
+Øster Sønrup,sogn,56.453,9.556
+Gammel Gedebøl,sogn,55.303,11.936
+Gammel Tornløse,sogn,55.397,11.488
+Store Sivhus,gods,55.212,10.226
+Sønder Fuglebjerg,sogn,55.49,11.635
+Vester Sønnæs,gods,57.478,9.829
+Nældedal,gods,55.165,10.756
+Sønder Agerum,sogn,54.937,8.932
+Nørre Ålstoft,gods,55.482,8.833
+Vandlykke,gods,56.504,9.394
+Gammel Ulvesø,gods,55.139,10.701
+Gedetved,sogn,56.328,8.279
+Ulvegård,gods,55.555,11.588
+Lille Svaneskov,gods,55.308,9.459
+Ny Dallund,gods,56.091,12.22
+Sønder Havrelykke,gods,55.799,12.15
+Nældelykke,gods,55.285,8.804
+Lille Stenskov,gods,55.233,9.996
+Søninge,sogn,55.271,11.853
+Vester Nældedal,gods,56.029,9.093
+Vandlev,sogn,56.115,8.336
+Sønder Kildesø,gods,54.849,11.92
+Lille Nældegård,gods,56.441,10.678
+Sandum,sogn,55.505,11.484
+Gammel Klinttoft,gods,55.918,8.149
+Nørre Kildested,sogn,54.816,11.954
+Lyngstrup,sogn,55.813,11.961
+Bøgerup,sogn,55.844,11.586
+Nørre Hvedebøl,sogn,57.136,10.353
+Vester Birkerup,sogn,56.131,8.916
+Store Vinddal,gods,56.961,9.248
+Solstrup,sogn,56.984,9.489
+Sønder Rønsø,gods,55.225,10.406
+Sivbjerg,sogn,57.656,10.379
+Sønder Sønnæs,gods,55.947,9.292
+Øster Bøgenæs,gods,54.14,10.018
+Lille Ørneborg,gods,57.303,9.904
+Ny Marktoft,gods,54.907,8.667
+Gammel Sanddal,gods,54.725,11.756
+Birkelund,sogn,55.024,9.775
+Ny Sivborg,gods,54.865,10.376
+Englund,sogn,55.605,8.5
+Vester Sandløse,sogn,55.922,10.065
+Nørre Egestrup,sogn,55.217,10.539
+Gammel Mågelund,sogn,56.236,10.031
+Solbøl,sogn,55.034,8.722
+Sandby,sogn,55.273,12.217
+Øster Sønskov,gods,54.951,10.843
+Nørre Birkeholm,gods,55.062,11.82
+Store Stenborg,gods,54.756,10.738
+Sønder Solhus,gods,55.489,9.435
+Vandbøl,sogn,56.03,8.673
+Ny Kildeholm,gods,54.892,11.349
+Klintsø,gods,55.551,10.197
+Sønder Sivlykke,gods,55.255,10.314
+Ny Lyngtoft,gods,55.941,10.067
+Lille Hvededal,gods,55.897,9.272
+Lille Ålslund,sogn,55.255,10.141
+Lille Ravnhus,gods,56.476,8.344
+Gammel Tjørnborg,gods,57.088,9.27
+Lille Strandgård,gods,55.161,10.558
+Lille Bøgehus,gods,55.481,11.999
+Øster Mosehus,gods,55.748,13.419
+Gammel Pilebæk,sogn,55.602,8.709
+Ny Ellegård,gods,56.611,9.387
+Sønder Ravnrup,sogn,55.064,10.91
+Vester Kilderis,gods,55.611,12.63
+Ny Stensted,sogn,56.325,8.158
+Vester Hasselsø,gods,55.653,11.892
+Vester Havrevad,sogn,55.279,11.981
+Ålstoft,gods,55.509,11.364
+Klintbjerg,sogn,55.887,9.92
+Rønholm,gods,54.576,11.955
+Ny Hindeholm,gods,55.497,9.856
+Tjørnris,gods,55.43,10.501
+Humlebæk,sogn,56.46,9.868
+Sønder Ålsborg,gods,56.2,10.151
+Øster Tjørnlykke,gods,55.99,8.538
+Sandstrup,sogn,56.683,9.11
+Nørre Elletoft,gods,55.151,10.297
+Ny Nældeby,sogn,55.527,10.215
+Moseløse,sogn,55.352,9.916
+Ny Ellelev,sogn,56.391,9.128
+Sivgård,gods,55.947,8.648
+Vester Klintsted,sogn,56.384,10.704
+Nørre Bøgeinge,sogn,55.293,9.43
+Øster Vandbæk,sogn,54.579,11.947
+Nørre Bøgedal,gods,54.982,12.016
+Vester Klintinge,sogn,55.108,8.815
+Mosetved,sogn,56.7,9.785
+Sandhus,gods,54.719,11.247
+Vester Sollykke,gods,55.895,8.895
+Tjørnsted,sogn,56.187,9.209
+Vester Torninge,sogn,55.11,10.232
+Øster Moseborg,gods,53.971,10.024
+Ny Rosesø,gods,56.427,8.424
+Øster Fuglehus,gods,56.086,12.352
+Sønholm,gods,56.229,10.11
+Mågehus,gods,55.174,11.82
+Mosenæs,gods,55.237,10.503
+Gammel Sandstrup,sogn,55.363,12.084
+Lynglykke,gods,55.482,9.101
+Vandnæs,gods,54.902,11.284
+Ulvested,sogn,55.283,11.26
+Ildgård,gods,54.882,9.031
+Odtved,sogn,55.951,9.765
+Gåsdal,gods,56.576,9.963
+Ny Ravnlykke,gods,54.938,9.683
+Øster Sandnæs,gods,54.962,9.898
+Sønder Tjørnris,gods,54.996,12.442
+Ålsstrup,sogn,57.613,10.443
+Tjørngård,gods,56.731,9.487
+Kærris,gods,55.35,11.466
+Ny Fuglesø,gods,55.943,11.72
+Ny Skovrup,sogn,54.763,11.252
+Vester Egeborg,gods,55.588,9.75
+Havrebjerg,sogn,55.466,9.929
+Svanerup,sogn,55.942,12.392
+Vester Lærkeinge,sogn,55.381,9.309
+Egelund,sogn,56.002,10.156
+Ålsby,sogn,55.457,12.128
+Store Ildlund,sogn,55.343,8.994
+Gammel Torninge,sogn,57.474,10.321
+Roseum,sogn,55.396,8.68
+Gammel Sivstrup,sogn,54.862,10.729
+Gammel Gedevad,sogn,57.616,10.422
+Kildebæk,sogn,55.599,11.478
+Roseholm,gods,55.175,10.564
+Gammel Vindbjerg,sogn,55.336,9.997
+Birkeholm,gods,55.693,11.014
+Ny Odum,sogn,54.868,12.047
+Øster Lyngholm,gods,56.138,13.486
+Øster Svanegård,gods,55.923,12.072
+Ny Svaneskov,gods,56.084,8.406
+Sønder Skovholm,gods,54.75,11.889
+Piledal,gods,54.957,9.218
+Kildeby,sogn,55.479,10.115
+Lille Sivlev,sogn,55.582,10.32
+Ravnlund,sogn,56.529,9.321
+Vester Moseborg,gods,56.387,10.07
+Vester Solholm,gods,56.463,8.501
+Rugløse,sogn,55.001,9.495
+Lille Kildebæk,sogn,55.192,8.784
+Kildeinge,sogn,55.391,10.46
+Ellerup,sogn,55.552,10.35
+Øster Kildeby,sogn,56.245,8.653
+Vindtved,sogn,55.675,9.104
+Øster Odum,sogn,56.355,10.742
+Dalum,sogn,56.927,8.62
+Sønder Kildelev,sogn,55.578,9.035
+Vester Hasseldal,gods,55.18,9.037
+Lille Mosetoft,gods,55.339,11.516
+Tornstrup,sogn,56.573,8.396
+Vester Ulveholm,gods,55.807,8.416
+Nørre Nældetoft,gods,54.833,11.742
+Ulveskov,gods,54.838,11.884
+Vester Strandsted,sogn,55.66,8.295
+Store Stenløse,sogn,56.045,8.112
+Dalinge,sogn,56.024,8.428
+Nørre Ellehus,gods,55.374,8.46
+Vester Agerlund,sogn,55.362,10.413
+Ildby,sogn,56.416,10.439
+Nørre Rønhus,gods,54.937,11.757
+Vester Fuglebæk,sogn,55.298,9.444
+Gåsstrup,sogn,55.954,8.632
+Sønder Tjørnvad,sogn,55.293,9.136
+Øster Stenbjerg,sogn,54.831,11.718
+Gammel Skovhus,gods,54.174,10.631
+Gammel Liljerup,sogn,55.0,9.31
+Vester Roseris,gods,56.125,9.851
+Vester Ellelev,sogn,55.476,11.505
+Øster Vandbøl,sogn,55.376,11.391
+Gammel Ravnholm,gods,55.712,8.21
+Store Hassellund,gods,55.079,10.65
+Lille Ravnvad,sogn,55.094,10.168
+Nørre Sønbjerg,sogn,55.81,9.114
+Hindetoft,gods,56.184,10.14
+Øster Skovlykke,gods,55.366,12.153
+Nørre Hasselbøl,sogn,56.657,10.279
+Rugbjerg,sogn,54.909,11.055
+Ildbøl,sogn,55.045,10.484
+Elleinge,sogn,55.344,11.27
+Store Ravnris,gods,55.533,10.075
+Lille Havreskov,gods,55.053,8.647
+Gammel Klintinge,sogn,55.587,9.207
+Øster Humleskov,gods,55.216,8.712
+Nørre Ildtoft,gods,57.1,8.834
+Sønder Nældevad,sogn,54.879,9.644
+Store Humlenæs,gods,55.54,11.449
+Sandbæk,sogn,55.303,11.448
+Ny Birkelykke,gods,56.294,8.473
+Gammel Ålsholm,gods,55.026,9.296
+Gammel Stenris,gods,55.767,9.744
+Solnæs,gods,55.176,8.995
+Nørre Hvedeborg,gods,55.35,10.277
+Gammel Stenum,sogn,55.149,10.459
+Nørre Klintbjerg,sogn,54.977,9.314
+Ny Dalbjerg,sogn,55.335,9.319
+Øster Dalholm,gods,54.166,10.606
+Gammel Ålsstrup,sogn,56.955,9.579
+Bøgelev,sogn,55.828,11.584
+Gåsskov,gods,54.88,9.456
+Dalhus,gods,55.786,8.237
+Marktved,sogn,55.095,9.376
+Hasselvad,sogn,55.197,8.516
+Store Fugleholm,gods,55.292,10.314
+Skovsted,sogn,54.957,8.828
+Øster Mosevad,sogn,56.653,8.927
+Store Sandgård,gods,54.983,9.276
+Store Egestrup,sogn,55.619,11.727
+Birkelev,sogn,56.301,9.985
+Svaneløse,sogn,54.852,11.914
+Fugleris,gods,56.1,9.482
+Nørre Hvedenæs,gods,55.712,11.099
+Nørre Vandstrup,sogn,56.776,9.798
+Ny Enginge,sogn,54.978,9.576
+Nørre Markinge,sogn,56.458,9.367
+Pilebøl,sogn,55.984,9.071
+Sønder Røntoft,gods,54.927,9.42
+Gammel Kærvad,sogn,57.059,9.052
+Ørneløse,sogn,57.157,10.175
+Gammel Svanesø,gods,57.243,10.311
+Vester Daltoft,gods,55.92,8.884
+Strandbæk,sogn,54.843,11.726
+Lille Gedeløse,sogn,55.401,9.113
+Lille Dalskov,gods,55.751,13.919
+Moselykke,gods,56.945,9.741
+Store Klintris,gods,56.062,12.189
+Elletoft,gods,55.563,10.093
+Gammel Hasselinge,sogn,55.756,9.553
+Egebøl,sogn,55.896,12.366
+Vester Havreinge,sogn,56.688,9.395
+Gammel Ellestrup,sogn,55.345,11.464
+Store Roseholm,gods,56.167,9.848
+Vester Englund,sogn,55.958,9.369
+Klintløse,sogn,55.353,10.718
+Vandgård,gods,55.327,12.273
+Klintgård,gods,56.882,9.763
+Ny Vindborg,gods,56.459,8.725
+Lille Vandlykke,gods,55.79,10.599
+Gammel Kildestrup,sogn,55.359,11.619
+Lille Hasseldal,gods,54.131,10.496
+Ny Lyngbæk,sogn,55.519,9.351
+Store Hindevad,sogn,56.284,9.834
+Ny Svanegård,gods,55.592,11.291
+Lærkebjerg,sogn,57.145,9.776
+Lille Stennæs,gods,54.326,9.621
+Øster Humlerup,sogn,56.223,9.128
+Vindløse,sogn,57.543,10.042
+Hassellev,sogn,55.711,12.336
+Lyngnæs,gods,55.205,10.742
+Egestrup,sogn,55.544,12.152
+Solris,gods,54.789,11.152
+Dalbøl,sogn,55.687,9.275
+Gammel Birkeby,sogn,55.517,10.368
+Øster Klintstrup,sogn,54.88,11.829
+Nørre Vindrup,sogn,57.565,10.222
+Lille Gedesø,gods,55.992,9.16
+Vester Rugtoft,gods,55.32,9.549
+Gåsbæk,sogn,55.972,9.705
+Hindeholm,gods,54.754,11.787
+Lille Skovlykke,gods,56.448,10.437
+Lille Vindhus,gods,54.864,11.081
+Fugleløse,sogn,56.107,10.554
+Vester Ellebjerg,sogn,56.117,12.278
+Gammel Kærbæk,sogn,55.779,12.399
+Lærkested,sogn,55.389,11.864
+Sønder Sivlund,gods,56.002,9.779
+Store Ruggård,gods,56.455,8.476
+Store Gedelund,gods,54.969,10.764
+Øster Gedesø,gods,55.253,11.309
+Lille Hvedehus,gods,54.814,12.105
+Gammel Tornskov,gods,55.344,10.33
+Gedeum,sogn,55.334,9.271
+Lille Sandlund,sogn,55.449,9.921
+Hasselsted,sogn,54.885,11.898
+Fuglelund,sogn,55.552,8.23
+Ørnerup,sogn,55.439,10.632
+Ravntved,sogn,54.709,11.592
+Havmark,gods,54.676,11.48
+Sønder Hindehus,gods,55.647,11.725
+Agerholm,gods,56.337,9.208
+Øster Havreskov,gods,55.283,11.563
+Lynginge,sogn,57.569,10.166
+Tornvad,sogn,54.766,11.232
+Store Birkeholm,gods,55.591,9.555
+Ny Svaneholm,gods,56.333,9.826
+Sønder Vandsø,gods,55.569,8.512
+Nørre Havrelund,sogn,55.553,8.896
+Rugstrup,sogn,55.393,9.57
+Nørre Sivhus,gods,55.373,8.848
+Vandbæk,sogn,54.974,12.025
+Lille Ruglykke,gods,55.673,9.362
+Lille Roselykke,gods,55.626,8.348
+Hindetved,sogn,56.078,12.411
+Øster Ulvegård,gods,55.21,10.49
+Klintstrup,sogn,56.724,9.953
+Øster Ravnholm,gods,56.875,9.283
+Lille Egerup,sogn,56.468,10.548
+Rønstrup,sogn,57.399,10.125
+Gammel Havredal,gods,55.226,11.454
+Lille Roseum,sogn,56.111,8.376
+Øster Steninge,sogn,53.997,10.394
+Nørre Roseum,sogn,56.534,9.34
+Sønder Ildtoft,gods,56.258,8.643
+Sønder Sivgård,gods,54.904,11.267
+Odgård,gods,56.445,9.844
+Solinge,sogn,54.962,9.719
+Gammel Rosetoft,gods,56.402,9.641
+Sønder Liljebjerg,sogn,55.527,12.218
+Ålsbjerg,sogn,55.023,8.901
+Vester Rønbøl,sogn,56.589,9.828
+Lærkestrup,sogn,54.861,11.056
+Ny Sønløse,sogn,55.513,10.358
+Ålsnæs,gods,55.301,12.078
+Store Sandtved,sogn,56.201,8.297
+Gammel Ildgård,gods,54.844,9.419
+Humlested,sogn,55.651,11.507
+Mågestrup,sogn,55.35,10.693
+Gammel Havretoft,gods,56.355,9.616
+Lyngtved,sogn,57.449,10.042
+Sønder Odtoft,gods,56.457,10.035
+Øster Engtved,sogn,57.614,10.343
+Lærkeinge,sogn,55.034,11.866
+Gammel Sivbæk,sogn,55.767,11.437
+Sønder Nældeskov,gods,54.728,11.422
+Store Ildrup,sogn,54.866,9.168
+Lille Moseris,gods,56.116,12.3
+Nørre Skovlev,sogn,54.716,11.66
+Store Mågeholm,gods,56.163,8.945
+Nørre Markvad,sogn,54.125,9.735
+Nørre Gedelykke,gods,54.957,11.852
+Agerrup,sogn,56.312,9.207
+Store Fugleris,gods,56.052,12.493
+Øster Gåsbæk,sogn,55.113,12.153
+Nørre Solrup,sogn,54.18,10.672
+Sønder Piletoft,gods,57.093,9.682
+Ørnelund,sogn,55.315,11.408
+Store Agervad,sogn,54.773,11.788
+Lille Gedenæs,gods,55.019,11.901
+Hvedeby,sogn,55.543,11.394
+Øster Humlegård,gods,56.58,9.985
+Ny Pilegård,gods,56.081,9.401
+Vester Egeskov,gods,55.533,8.186
+Stenlykke,gods,55.557,11.981
+Ny Lærkelev,sogn,57.369,9.963
+Gammel Tornstrup,sogn,55.65,11.623
+Skovtved,sogn,56.362,8.539
+Ørnetved,sogn,54.79,11.134
+Tjørnbøl,sogn,56.432,8.767
+Ny Ravnholm,gods,55.688,12.429
+Ny Lærkehus,gods,55.054,12.107
+Egeholm,gods,56.428,10.688
+Dallund,sogn,54.806,11.877
+Sønder Tornsø,gods,57.014,8.535
+Øster Kildeløse,sogn,54.824,11.811
+Ravninge,sogn,55.546,11.589
+Elleris,gods,54.945,11.813
+Nørre Lærkestrup,sogn,55.839,11.614
+Vester Ulvehus,gods,54.958,12.241
+Vester Lyngtoft,gods,55.871,12.376
+Birkehus,gods,54.713,11.513
+Tornbæk,sogn,54.794,10.663
+Øster Ulvetved,sogn,55.675,8.728
+Store Gåsris,gods,56.686,10.065
+Øster Vandborg,gods,54.938,11.105
+Vester Liljetoft,gods,55.487,12.096
+Markhus,gods,55.41,9.904
+Vester Ørnebæk,sogn,55.359,12.037
+Ravnvad,sogn,55.332,12.336
+Ildskov,gods,55.015,9.288
+Enghus,gods,55.341,11.959
+Agerlykke,gods,56.428,10.349
+Lille Tjørntoft,gods,56.61,8.704
+Sivsted,sogn,55.452,11.271
+Sønder Kærlund,gods,54.941,10.787
+Birkerup,gods,54.35,9.741
+Skovbøl,gods,53.973,9.616
+Øster Vandbøl,gods,54.044,9.954
+Øster Tornborg,gods,53.912,10.293
+Nørre Tjørnsted,gods,54.126,10.272
+Nørre Skovlev,sogn,54.597,9.48
+Lille Hvedevad,gods,54.302,9.586
+Dalnæs,gods,54.007,9.595
+Lille Gedelund,gods,54.153,10.086
+Nørre Vindgård,gods,53.984,10.202
+Gededal,gods,54.193,10.293
+Vester Ravnlev,gods,54.42,9.642
+Sønbæk,gods,54.294,9.622
+Lille Hasselum,gods,53.978,9.634
+Store Kildetved,gods,54.101,9.932
+Vester Egeholm,sogn,53.919,10.23
+Lille Skovlev,gods,54.112,10.477
+Vester Ulveskov,sogn,54.454,9.638
+Lille Fugletoft,gods,54.228,9.586
+Roselev,gods,53.898,9.422
+Sønder Ellerup,gods,54.022,9.997
+Hvedested,sogn,54.014,10.282
+Ny Ravnholm,gods,54.145,10.341
+Tjørnbæk,gods,54.466,9.652
+Ørneby,sogn,54.301,9.691
+Øster Skovbæk,gods,53.884,9.46
+Tjørnholm,sogn,54.059,10.089
+Mågerup,gods,53.846,10.36
+Vester Lyngdal,sogn,54.168,10.278
+Store Egehus,gods,54.604,9.48
+Roserup,gods,54.231,9.665
+Roserup,sogn,53.97,9.603
+Sønder Tjørnholm,gods,54.08,9.869
+Sønby,gods,53.954,10.199
+Lille Strandlund,gods,54.195,10.387
+Gammel Stenskov,sogn,54.563,9.444
+Store Ålslev,sogn,54.389,9.586
+Gammel Kildelund,gods,53.988,9.4
+Sønder Sanddal,gods,54.169,9.927
+Rosehus,sogn,54.008,10.248
+Lille Ørnetoft,gods,54.179,10.267
+Sivskov,sogn,54.54,9.433
+Lille Markinge,gods,54.377,9.695
+Roseinge,gods,53.876,9.502
+Lyngborg,gods,54.069,10.027
+Nældelykke,gods,53.977,10.238
+Gammel Solsted,sogn,54.239,10.276
+Store Hindedal,gods,54.472,9.617
+Nørre Roseum,gods,54.244,9.723
+Ny Bøgelund,gods,54.02,9.519
+Øster Ulvelund,gods,54.067,10.078
+Birkebjerg,sogn,53.869,10.284
+Sønder Gåsum,gods,54.265,10.294
+Ildlev,sogn,54.422,9.514
+Røndal,sogn,54.223,9.559
+Ellelev,gods,53.868,9.557
+Nørre Mosenæs,sogn,54.064,9.935
+Vindtoft,gods,54.037,10.296
+Roserup,gods,54.086,10.279
+Liljenæs,gods,54.522,9.602
+Odris,gods,54.354,9.614
+Store Havrehus,gods,53.84,9.514
+Gåssø,sogn,54.154,9.906
+Fuglegård,sogn,54.019,10.197
+Gededal,gods,54.232,10.444
+Skovum,gods,54.417,9.435
+Svanested,gods,54.239,9.555
+Store Gedenæs,gods,53.903,9.48
+Store Ulvetoft,gods,54.022,10.032
+Marktoft,gods,53.899,10.363

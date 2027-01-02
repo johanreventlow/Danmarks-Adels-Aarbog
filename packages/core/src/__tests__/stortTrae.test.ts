@@ -131,6 +131,9 @@ describe('opstilTrae', () => {
     expect(ned({ far: true })).toHaveLength(12);
     const side = opstilTrae(mange, { midte: 'b06', op: 1, ned: 0 }).noder.filter((n) => n.y === 0).sort((a, b) => a.x - b.x);
     expect([side[0], side[side.length - 1]].map((n) => (n.slags === 'flere' ? n.tekst : null))).toEqual(['4 søskende før', '3 søskende efter']);
+    // Af et udsnit, hvor faderen ikke er hentet med alle sine børn, siges intet tal.
+    const kant = opstilTrae({ ...mange, ikkeHeltHentet: new Set(['far']) }, { midte: 'b06', op: 1, ned: 0 }).noder.flatMap((n) => (n.slags === 'flere' ? [n.tekst] : []));
+    expect(kant.sort()).toEqual(['Flere søskende efter', 'Flere søskende før']);
   });
 
   it('den, læseren ikke må se, er hverken kort, streg eller antal', () => {

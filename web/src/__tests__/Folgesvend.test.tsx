@@ -58,7 +58,7 @@ vi.mock('../data/bookmarks', () => ({
     canSave: false,
     ready: true,
     hydrationVersion: 1,
-    ids: new Set<string>(),
+    ids: new Set<string>(), viste: new Set<string>(),
     has: () => false,
     toggle: vi.fn(),
   }),
@@ -143,8 +143,9 @@ test('viser personens biografi-fejl eksplicit i stedet for en gyldig tom detalje
 
   render(<Folgesvend />);
 
-  await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1));
+  // Forspringet fra før modellen kan nå at fejle først; så prøver siden selv én gang til.
   const alert = await screen.findByRole('alert');
+  expect(mocks.fetchPersonDetail.mock.calls.length).toBeLessThanOrEqual(2);
   expect(alert.textContent).toContain('Kunne ikke hente personens biografi');
   // Fejlkoden er til udvikleren (konsollen), ikke til læseren.
   expect(alert.textContent).not.toContain('PUBLIC_BIO_SOURCE_V2_UNAVAILABLE');
