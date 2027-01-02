@@ -17,15 +17,16 @@ SELECT b->>'import_key' AS import_key, p.key AS persona_key, p.koen, s.canonical
 
 -- Udfald pr. person, beregnet før første skrivning.  Et køn modsiges af samme person i en anden post eller bog og af en ægtefælle med samme køn.
 CREATE TEMP TABLE koen_bog ON COMMIT DROP AS
-WITH l AS (SELECT person_id, min(koen) AS koen, count(DISTINCT koen) AS n FROM koen_liste WHERE person_id IS NOT NULL AND koen IS NOT NULL GROUP BY person_id),
+WITH RECURSIVE l AS (SELECT person_id, min(koen) AS koen, count(DISTINCT koen) AS n FROM koen_liste WHERE person_id IS NOT NULL AND koen IS NOT NULL GROUP BY person_id),
  kendt AS (SELECT p.id, coalesce(p.koen, l.koen) AS koen FROM public.person p LEFT JOIN l ON l.person_id = p.id),
  ens AS (SELECT subjekt_id AS a, objekt_id AS b FROM public.relation WHERE rolle = 'samme_som' AND subjekt_type = 'person' AND objekt_type = 'person'),
- par AS (SELECT a, b FROM ens UNION SELECT b, a FROM ens)
+ par AS (SELECT a, b FROM ens UNION SELECT b, a FROM ens),
+ gruppe AS (SELECT l.person_id AS a, l.person_id AS b FROM l UNION SELECT g.a, par.b FROM gruppe g JOIN par ON par.a = g.b)
 SELECT l.person_id, l.koen, CASE
     WHEN p.koen IS NOT NULL AND p.koen <> l.koen THEN 'har_andet_koen'
     WHEN p.koen IS NOT NULL THEN 'har_samme_koen'
     WHEN p.levende IS DISTINCT FROM false THEN 'kan_vaere_nulevende'
-    WHEN l.n > 1 OR EXISTS (SELECT 1 FROM par JOIN kendt k ON k.id = par.b WHERE par.a = l.person_id AND k.koen IN ('mand','kvinde') AND k.koen <> l.koen) THEN 'samme_person_modsiger'
+    WHEN l.n > 1 OR EXISTS (SELECT 1 FROM gruppe g JOIN kendt k ON k.id = g.b WHERE g.a = l.person_id AND k.koen IN ('mand','kvinde') AND k.koen <> l.koen) THEN 'samme_person_modsiger'
     WHEN EXISTS (SELECT 1 FROM public.family_member a JOIN public.family_member b ON b.family_id = a.family_id AND b.rolle = 'partner' AND b.person_id <> a.person_id
                    JOIN kendt k ON k.id = b.person_id WHERE a.person_id = l.person_id AND a.rolle = 'partner' AND k.koen = l.koen) THEN 'aegtefaelle_modsiger'
     ELSE 'saettes' END AS udfald
