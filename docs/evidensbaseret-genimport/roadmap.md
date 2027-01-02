@@ -75,6 +75,10 @@ Punkterne tages i rækkefølge:
 En årbog med en ny opstilling kræver fortsat egen forundersøgelse og tilpasning. Rækkefølgen ændrer ikke det aktive mål eller beslutningen om
 præsenslisterne (#883), og den giver ikke lov til import i prod; hver import kræver stadig projektejerens ja.
 
+Den samlede plan (decisions 2027-01-02) bekræfter rækkefølgen og lægger til, hvad der sker efter punkt 4: fire tal fra gentagelsesprøven skrives ned
+(projektejerens timer, antal afgørelser, antal kørsler og antal fejl, den faste prøve fangede), og projektejeren vælger retning ud fra dem. Først da afgøres,
+om importens styring skal skrives ny.
+
 Roadmaprækkefølgen må kun ændres gennem en begrundet beslutningspost i
 `docs/decisions.md`. En implementerende agent må ikke selv omprioritere
 programmet.
