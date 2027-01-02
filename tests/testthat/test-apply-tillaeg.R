@@ -489,6 +489,13 @@ test_that("en pakke med forhold måler også forhold, godser og organisationer, 
     paste(tt_kode(svar), svar$detalje)
   }
   expect_match(koer(), "^publiceret")
+  # Kun en pakke med forhold beder tællingen om de tre ekstra slags.
+  for (forhold in c(TRUE, FALSE)) {
+    bedt <- character()
+    base <- tt_base(svar = list(tillaeg_tael = function(args, nr) { bedt <<- c(bedt, args[[2L]]); (if (forhold) tael(1L) else function(args, nr) tt_set(args[[3L]], tt_nul()$anon))(args, nr) }))
+    try(tt_koer(base, if (forhold) tt_pakke(manifester = m, aendr = tt_med_forhold(antal, forhold = 1L, godser = 1L)) else tt_pakke()), silent = TRUE)
+    expect_true(length(bedt) > 0L && all(startsWith(bedt, "{\"forhold\":true,") == forhold))
+  }
   expect_match(koer(forhold = 2L), "anon andre forhold: 2, ventet 1", fixed = TRUE)
   expect_match(koer(a = replace(antal, "private.interpretation_promotion", list(0L))), "TILLAEG_VAEKST rækker i private.interpretation_promotion: 0, ventet 1", fixed = TRUE)
   expect_match(koer(a = c(antal, organisation = 1L)), "rækker i organisation: 1, ventet 0", fixed = TRUE)

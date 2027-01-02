@@ -95,7 +95,9 @@ raekker(slags,lever,fam) AS (
       CASE del WHEN 'paastande' THEN (e->>'id')::bigint WHEN 'henvisninger' THEN (e->>'assertion_id')::bigint END AS paastand FROM dele) d
     LEFT JOIN fakta fx ON fx.id=d.faktum LEFT JOIN paastande ax ON ax.id=d.paastand),
 slags(slags) AS (SELECT unnest(ARRAY['personer','fakta','paastande','konklusioner','citationer','familier','medlemsraekker','billeder','person_fakta',
-  'familie_kilder','kreds','slaegt_familier','forhold','godser','organisationer'])),
+  'familie_kilder','kreds','slaegt_familier'])
+  -- Kun når programmet beder om dem (en pakke med forhold); alle andre svar har de tolv.
+  UNION ALL SELECT unnest(ARRAY['forhold','godser','organisationer']) FROM g WHERE g.g ? 'forhold'),
 antal AS (SELECT s.slags,count(*) FILTER (WHERE r.lever) AS nulevende,count(*) FILTER (WHERE r.lever IS FALSE) AS andre FROM slags s LEFT JOIN raekker r USING (slags) GROUP BY 1),
 -- Kun ved en måling: de samme rækker talt familie for familie, for de familier, `virkningsfamilier` nævner (eller »alle«).
 pr_familie AS (SELECT y.fam,y.hvem,jsonb_object_agg(y.slags,y.n) AS antal FROM (

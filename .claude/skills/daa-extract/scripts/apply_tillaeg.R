@@ -276,6 +276,7 @@ tillaeg_grundlag_svar <- function(call, sql, maal) call("tillaeg_grundlag", sql$
 
 # `familier` er kun sat ved en måling: id'erne (eller »alle«) på de familier, hvis rækker også tælles hver for sig.
 tillaeg_tael <- function(call, sql, grundlag, familier = NULL, slags = tillaeg_taellinger) {
+  if (length(slags) > length(tillaeg_taellinger)) grundlag <- sub("^\\{", "{\"forhold\":true,", grundlag)
   if (!is.null(familier)) grundlag <- sub("^\\{", paste0("{\"virkningsfamilier\":", jsonlite::toJSON(if (is.numeric(familier)) I(familier) else familier, auto_unbox = TRUE), ","), grundlag)
   lapply(c(anon = "anon", medlem = "authenticated"), function(rolle) {
     t <- jsonlite::fromJSON(call("tillaeg_tael", sql$taelling, grundlag, rolle), simplifyVector = FALSE)
