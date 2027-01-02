@@ -416,7 +416,7 @@ describe('Opret person', () => {
   test('skift af person lukker en urørt dialog; et sent svar rører ikke en nyåbnet dialog, men koblingen gennemføres', async () => {
     navigate('/redaktion/person/-1');
     render(<App />);
-    fireEvent.click(await screen.findByText('+ Nyt partnerskab'));
+    fireEvent.click(await screen.findByText('+ Opret et nyt forhold'));
     skriv(screen.getAllByPlaceholderText('Søg…').at(-1)!, 'Egon Eksempel');
     klik('+ Findes ikke? Opret »Egon Eksempel«');
     live();

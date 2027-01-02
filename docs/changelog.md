@@ -1,16 +1,21 @@
 # Changelog
 
-## 2027-01-02 — Et våben kan sættes på en person og dennes efterslægt
+## 2027-01-02 — Tydeligere forskel på et nyt forhold og den anden part i Redaktionen (#552)
 
-Under »Våben« i Redaktionen står nu »Våben for en person«. Man vælger personen, og om våbnet også gælder efterkommerne i mandslinjen eller kun personen. Forsidens personkort, personsiden
-og slægtens våbenside viser det på web og i appen; appen får det ved næste telefonbyg. Det kan fjernes og fortrydes. Kræver blokken `personvaaben` i databasen
-(`docs/runbooks/2027-01-02-personvaaben-ddl.md`).
+På personens side hedder »+ Nyt partnerskab« nu »+ Opret et nyt forhold«, og »+ Tilføj part« hedder »+ Tilføj den anden part«. Vinduet, der åbner, siger, hvad valget gør, og hvilke børn den
+anden part også bliver forælder til. »+ Tilføj den anden part« vises nu kun, når der mangler en part; før stod den også ved fulde forhold, hvor databasen altid afviste den. Ingen databaseændring.
 
 ## 2027-01-02 — Søgningen kan afgrænses til en eller flere slægter (web og mobil)
 
 Søgningen har nu et valg af slægt. Linjerne vises først, når netop én slægt er valgt. Slægterne er selv med øverst i resultatet med våben og link. »Søg i [slægt]« på slægtens
 side åbner søgningen med slægten valgt, og de samme personer tæller med som på slægtens forside. Besiddelserne følger slægten. En person med et kort navn (»NN«) får en linje, der siger, hvem
 personen er gift med eller barn af. På web står valget i adressen (`/soeg?slaegt=ask,birk`). Trin A1 i `docs/superpowers/specs/2026-12-29-web-og-kort-flere-slaegter-design.md`. Ingen databaseændring.
+
+## 2027-01-02 — Et våben kan sættes på en person og dennes efterslægt
+
+Under »Våben« i Redaktionen står nu »Våben for en person«. Man vælger personen, og om våbnet også gælder efterkommerne i mandslinjen eller kun personen. Forsidens personkort, personsiden
+og slægtens våbenside viser det på web og i appen; appen får det ved næste telefonbyg. Det kan fjernes og fortrydes. Kræver blokken `personvaaben` i databasen
+(`docs/runbooks/2027-01-02-personvaaben-ddl.md`).
 
 ## 2027-01-01 — Våbnene på forsidens personkort står i blæk
 

@@ -285,7 +285,7 @@ describe('et sent svar rører ikke den næste session', () => {
     const svar = udsat<unknown>();
     mocks.submitChange.mockReturnValueOnce(svar.promise);
     render(<App />);
-    const nyt = await screen.findByText('+ Nyt partnerskab');
+    const nyt = await screen.findByText('+ Opret et nyt forhold');
     fireEvent.click(nyt);
     fireEvent.change(screen.getAllByPlaceholderText('Søg…').at(-1)!, { target: { value: 'Cilla Eksempel' } });
     klik('+ Findes ikke? Opret »Cilla Eksempel«');
