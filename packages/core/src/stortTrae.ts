@@ -153,18 +153,21 @@ export function opstilTrae(model: FamilieModel, valg: TraeValg): Opstilling {
       if (s.id == null) continue;
       const x1 = s.x - skub, bus = (brugt.indexOf(s.nr) - (brugt.length - 1) / 2) * 12, egne = o.ophav(s.id);
       // Er udgaverne uenige om den anden forælder, går der en streg fra hvert af de viste ægteskaber.
-      const fra = medMager ? ms.map((m, i) => ({ m, i })).filter(({ m, i }) => (m.id != null && egne.includes(m.id)) || i === s.nr) : [];
+      const fra = medMager ? ms.map((m, i) => ({ m, i })).filter(({ m, i }) => (m.id != null ? egne.includes(m.id) : i === s.nr)) : [];
       if (!fra.length) b.streger.push(barnStreg(o, { fra: [id], fraX: { [id]: 0 }, barn: s.id, x0: 0, x1, y, midt: false, bus }));
       for (const { m, i } of fra) b.streger.push(barnStreg(o, { fra: m.id ? [id, m.id] : [id], fraX: { [id]: 0 }, barn: s.id, x0: ankre[i], x1, y, midt: true, bus }));
     }
     return b;
   };
 
-  const set = new Set<string>([midte]);
+  // En ane, der står flere steder, folder sig ud det laveste sted, hvor der er flest led tilbage.
+  const naermest = new Map<string, number>([[midte, 0]]);
+  for (const [id, led] of naermest) if (er('o', id, op > led)) for (const q of o.ophav(id)) if (!naermest.has(q)) naermest.set(q, led + 1);
+  const set = new Set<string>();
   // En ane, med halvsøskendes anden forælder (ekstra) og egne søskende yderst og egne forældre over sig.
   const oppe = (id: string, y: number, dybde: number, noegle: string, side: number, ekstra: string[]): Blok => {
-    const b = blok(), gentaget = set.has(id) && !spor;
-    set.add(id);
+    const b = blok(), gentaget = !spor && (set.has(id) || naermest.get(id) !== -y);
+    if (!gentaget) set.add(id);
     const n = saet(b, { ...kort(o, id, noegle, 0, y), hoejre: side > 0, gentaget });
     let kant = 0;
     ekstra.forEach((q, i) => {

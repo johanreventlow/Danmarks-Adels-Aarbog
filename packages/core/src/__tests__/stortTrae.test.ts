@@ -194,3 +194,22 @@ describe('veje og linjer', () => {
     expect([-7, -2, 0, 1, 9].map(generationsNavn)).toEqual(['4×tipoldeforældre', 'Bedsteforældre', '', 'Børn', 'Efterkommere']);
   });
 });
+
+describe('fund fra gennemgangen af stamtræet', () => {
+  it('en ane, der står to steder, folder sig ud dér, hvor der er flest led tilbage', () => {
+    // x ← a ← c ← z og x ← b ← z ← w: z står først tre led oppe til venstre, men w er kun tre led fra x ad den korte vej.
+    const m = model([P('x'), P('a', 'mand'), P('b', 'kvinde'), P('c', 'mand'), P('z', 'mand'), P('w', 'mand')],
+      [['g1', 'a', 'b', ['x']], ['g2', 'c', null, ['a']], ['g3', 'z', null, ['c', 'b']], ['g4', 'w', null, ['z']]]);
+    const o = opstilTrae(m, { midte: 'x', op: 3, ned: 0 });
+    expect(kortene(o).filter((k) => k.id === 'w')).toHaveLength(1);
+    expect(kortene(o).filter((k) => k.id === 'z').map((k) => [k.y, !!k.gentaget]).sort()).toEqual([[-2, false], [-3, true]]);
+    proevStreger(m, o, 'z to steder');
+  });
+
+  it('en ægtefælle, som modellen har afvist som forælder, får ingen streg til barnet', () => {
+    const m = model([P('far', 'mand', 1700), { ...P('foerste', 'kvinde', 1702), died: 1730 }, P('anden', 'kvinde', 1710), P('barn', null, 1750), P('lille', null, 1752)],
+      [['h1', 'far', 'foerste', ['barn']], ['h2', 'far', 'anden', ['lille']]]);
+    expect(parentsOf(m, 'barn').map((p) => p.id)).toEqual(['far']); // moderen døde 20 år før fødslen
+    proevStreger(m, opstilTrae(m, { midte: 'far', op: 0, ned: 1 }), 'afvist mor');
+  });
+});
