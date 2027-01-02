@@ -144,6 +144,12 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   const punkter = useMemo(() => (linje ? filterByLineage(grund, kanoniskeLinjerPrPerson(model?.lineage), linje, { includeNonPerson: true }) : grund), [grund, linje, model]);
   const samling = useMemo(() => samlKortSteder(punkter, { lag, periode, visUdenAar, medBegivenheder: true }), [punkter, lag, periode, visUdenAar]);
   const steder = useMemo(() => [...samling.steder, ...samling.graa], [samling]);
+  // Uden steder tilpasser kortet sig ikke og melder intet, så det gemte udsnit sættes her.
+  useEffect(() => {
+    if (venter || steder.length || !hjem.current) return;
+    setFlyt({ bbox: hjem.current, genskab: true });
+    hjem.current = null;
+  }, [venter, steder]);
   const spaend = useMemo(() => grund.flatMap((p) => p.aar), [grund]);
 
   // Alle slægter begynder roligt: tal pr. landsdel, så godserne, og alt tæt på. Har læseren valgt lag, er det dem, overblikket viser.

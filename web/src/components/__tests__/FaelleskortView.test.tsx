@@ -252,3 +252,9 @@ it('en ændret periode er skrevet med det samme, så et klik væk fra siden ikke
   fireEvent.change(screen.getByLabelText('Århundrede'), { target: { value: '1700' } });
   expect(adresse()).toBe('/kort?fra=1700&til=1799');
 });
+
+it('et gemt udsnit vises også, når valget ingen steder har', () => {
+  window.history.replaceState({ kort: { lag: [] }, kortUdsnit: [9, 55, 10, 56] }, '', '/kort');
+  vis();
+  expect(kortet.udsnit?.bbox).toEqual([9, 55, 10, 56]);
+});
