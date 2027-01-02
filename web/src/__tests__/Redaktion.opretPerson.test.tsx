@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #553: en redaktør kan oprette en person fra personlisten og fra »Vælg partner«, hvor den nye person kobles straks.
 // I dry-run oprettes intet og intet kobles. Eksempeldata er opdigtede.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 
@@ -173,4 +173,41 @@ test('en bruger uden redaktørrolle ser ingen opret-knap', async () => {
   render(<Redaktion />);
   await screen.findByRole('navigation', { name: 'Redaktionen' });
   expect(screen.queryByRole('button', { name: /Opret person/ })).toBeNull();
+});
+
+const foedt = () => screen.getByLabelText('Født (som kilden skriver det)') as HTMLInputElement;
+test('umulige årstal: der spørges før oprettelsen, »Annullér« beholder det skrevne, og »Gem alligevel« gemmer (R40-02)', async () => {
+  render(<Redaktion />);
+  fireEvent.click(await screen.findByRole('button', { name: '+ Opret person' }));
+  fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Ny Prøveperson' } });
+  fireEvent.change(foedt(), { target: { value: '1890' } });
+  fireEvent.change(screen.getByLabelText('Død (som kilden skriver det)'), { target: { value: '1740' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Opret person' }));
+  const spoergsmaal = await screen.findByRole('dialog', { name: 'Kan årstallene passe?' });
+  expect(spoergsmaal.textContent).toContain('Ny Prøveperson er født 1890 og død 1740.');
+  fireEvent.click(within(spoergsmaal).getByRole('button', { name: 'Annullér' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Kan årstallene passe?' })).toBeNull());
+  expect(mocks.submitChange).not.toHaveBeenCalled();
+  expect(foedt().value).toBe('1890');
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Opret person' }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Opret person' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Gem alligevel' }));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+});
+
+test('umulige årstal: opret barn med kobling spørger én gang, før personen oprettes (R40-02)', async () => {
+  mocks.fetchRedaktionPersoner.mockResolvedValue([{ ...person('1', 'Test Testesen'), born: 1692 }]);
+  mocks.fetchPersonFamilie.mockResolvedValue({ somPartner: [{ familyId: '9', type: 'vielse', partnere: [], boern: [] }], somBarn: [] });
+  render(<Redaktion />);
+  fireEvent.click(await screen.findByText('+ Tilføj barn'));
+  fireEvent.click(await screen.findByRole('button', { name: '+ Findes ikke? Opret ny person' }));
+  fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Ny Prøveperson' } });
+  fireEvent.change(foedt(), { target: { value: '1868' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Opret person' }));
+  expect((await screen.findByRole('dialog', { name: 'Kan årstallene passe?' })).textContent).toContain('Ny Prøveperson er født 1868, men forælderen Test Testesen er født 1692.');
+  expect(mocks.submitChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Gem alligevel' }));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
+  expect(mocks.submitChange.mock.calls[1][0]).toMatchObject({ art: 'tilfoejBarn', payload: { familyId: '9', barnId: '77' } });
+  expect(screen.queryByRole('dialog', { name: 'Kan årstallene passe?' })).toBeNull();
 });
