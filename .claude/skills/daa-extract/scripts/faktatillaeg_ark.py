@@ -475,11 +475,19 @@ def _l3(ud: dict, mappe: Path, plan: dict, skrives: list, forslag: dict, grunde:
         else:
             pr_noegle[noegle]["forhold"][nr][navn] = s
     kort = [k for k in alle if _svarnoegle(k["kort"], k) not in svar]
+    # Ordene i et udsnit, et menneske har udpeget, er tilladt; de følger med til forhold.json, så de kan ses.
+    udpeget = {}
+    for art, noegle, nr, _ in svar:
+        o = pr_noegle[noegle]
+        if art == "citat":
+            c = o["forhold"][nr]["citat"]
+            udpeget[(noegle, nr)] = ff.andre_personer(o["tekst"], (c["char_from"], c["char_to"]), o["alle_dele"])
     linjer: list = []
     if data is not None:
         krav(all(o["praedikat"] in data.get("forholdsregler", {}) for o in oplysninger), "FAKTATILLAEG_ARK_FORSLAG")
         fundne, linjer = ff.find_konflikter(psql or fb._lokal_kopi(), mappe, data, binding, nye_maal, oplysninger)
         konflikter += fundne
+        linjer = [{**l, "andre_ord": udpeget[k]} if udpeget.get(k := (l.get("noegle"), l.get("nr"))) else l for l in linjer]
         write_private_replace(ud["konflikter.json"], _json_fil(konflikter))
         write_private_replace(ud["forhold.json"], _json_fil(linjer))
     med_sted = ff.godser_med_sted(plan)

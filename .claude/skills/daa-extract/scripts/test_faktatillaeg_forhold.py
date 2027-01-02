@@ -29,7 +29,7 @@ TEKSTER = [("person.estate", "til Prøvegaard 1701-1710"), ("person.office", "Am
            ("event.appointment", "de opdigtede Amtmænd over Testø Amt"), ("person.court_office", "nævnes 1702 som Kammerjunker"), ("event.dismissal", "afsked som Oberst 1730"),
            ("person.military_service", "Ritmester ved Kvaste Regiment 1715"), ("person.estate", "til Vrimlegaard i Testby Sogn 1740")]
 #: Ord, ingen udskrift må rumme.
-HEMMELIGE = ("gaard", "Amt", "Testby", "Broder", "Ib", "Regiment", "Kammerjunker", "Oberst")
+HEMMELIGE = ("gaard", "Amt", "Testby", "Broder", "Ib", "Regiment", "Kammerjunker", "Oberst", "Lindholm", "Holm")
 
 
 def dele(t, **k):
@@ -47,7 +47,7 @@ class Sag:
             N[6]: {"dele": dele(t[6], rolle="Kammerjunker", periode="1702"), "form": "naevnt", "hvorfor": "x"},
             N[7]: {"grund": "bliver_i_biografien", "hvorfor": "x"}}
         self.citater = self.steder = None
-        self.konflikter = []
+        self.konflikter, self.linjer = [], []
         self.kald = []
 
     def tekst(self, i, ny, **svar):
@@ -71,7 +71,7 @@ class Sag:
 
     def psql(self, fil, variabler):
         self.kald.append(json.loads(Path(variabler["fil"]).read_text()))
-        return 0, json.dumps({"konflikter": self.konflikter, "linjer": []}), ""
+        return 0, json.dumps({"konflikter": self.konflikter, "linjer": self.linjer}), ""
 
     def laeg(self, rod: Path) -> list:
         g, m = rod / "godkendt", rod / "mappe"
@@ -280,25 +280,47 @@ def test_pakkens_mappe_maa_ikke_ligge_i_et_git_trae(sag, tmp_path, capsys):
 EN_ANDEN = "ejede Kvastegaard sammen med Grev Holm til 1720"
 
 
-@pytest.mark.parametrize("tekst,delord,andre", [
-    (EN_ANDEN, ("Kvastegaard", "1720"), ["Grev", "Holm"]),
-    ("køber Kvastegaard af sin Broder 1720", ("Kvastegaard", "1720"), ["Broder"]),
-    ("køber Kvastegaard af hans hustru 1720", ("Kvastegaard", "1720"), ["hustru"]),
-    ("fik Kvastegaard, ligesom Ib, 1720", ("Kvastegaard", "1720"), ["Ib"]),
-    ("køber Kvastegaard den 4. Maj 1720", ("Kvastegaard", "1720"), []),
-    ("til Kvastegaard 1720, gift med Ib Holm", ("Kvastegaard", "1720"), []),     # uden for citatet
-    ("Amtmand, Kammerherre og Ritmester 1720", ("Amtmand", "1720"), []),
-    ("til Kvastegaard ved Odense 1720", ("Kvastegaard", "1720"), []),
-    ("arvede efter sin Svigerfader", (), ["Svigerfader"]),                       # intet udpeget: hele teksten
-    ("kom til Gaarden 1720 for egne Midler", (), ["Gaarden", "Midler"]),       # hellere et kort for meget
-])
-def test_en_anden_person_i_citatet(tekst, delord, andre):
+def andre(tekst, delord):
     d = {str(i): (tekst.index(o), tekst.index(o) + len(o)) for i, o in enumerate(delord)}
-    assert ff.andre_personer(tekst, ff.citat(tekst, d), list(d.values())) == andre
+    return ff.andre_personer(tekst, ff.citat(tekst, d), list(d.values()))
 
 
-def test_en_tekst_der_ikke_kan_deles_i_ord_bliver_et_kort():
-    assert ff.andre_personer("foged Prøvegaard-1700", (0, 5), [(0, 5)]) == ["foged"]
+@pytest.mark.parametrize("tekst,delord,ventet", [
+    (EN_ANDEN, ("Kvastegaard", "1720"), ["sammen", "Grev", "Holm"]),
+    ("køber Kvastegaard af sin Broder 1720", ("Kvastegaard", "1720"), ["sin", "Broder"]),
+    ("køber Kvastegaard af hans hustru 1720", ("Kvastegaard", "1720"), ["hans", "hustru"]),
+    ("fik Kvastegaard, ligesom Ib, 1720", ("Kvastegaard", "1720"), ["ligesom", "Ib"]),
+    ("til Kvastegaard 1720, gift med Ib Holm", ("Kvastegaard", "1720"), []),     # uden for citatet
+    ("Amtmand, Kammerherre og Ritmester 1720", ("Amtmand", "1720"), ["Kammerherre", "Ritmester"]),
+    ("til Kvastegaard ved Odense 1720", ("Kvastegaard", "1720"), ["Odense"]),
+    ("arvede efter sin Svigerfader", (), ["arvede", "sin", "Svigerfader"]),      # intet udpeget: hele teksten
+    ("kom til Gaarden 1720 for egne Midler", (), ["kom", "Gaarden", "egne", "Midler"]),
+])
+def test_en_anden_person_i_citatet(tekst, delord, ventet):
+    assert andre(tekst, delord) == ventet
+
+
+@pytest.mark.parametrize("midte,ventet", [
+    ("af sin brodersøn", ["sin", "brodersøn"]), ("af sin søstersøn", ["sin", "søstersøn"]), ("efter Greven", ["Greven"]), ("efter Lindholm", ["Lindholm"]),
+    ("med sin kone", ["sin", "kone"]), ("med søsterdatter", ["søsterdatter"]), ("efter moster", ["moster"]), ("med slægtning", ["slægtning"]), ("for værge", ["værge"]),
+    ("fra baronen", ["baronen"]), ("af Oberst Lindholm", ["Oberst", "Lindholm"]), ("af August Lindholm", ["August", "Lindholm"]),
+    ("af d. Enke", ["d.", "Enke"]), ("i Maj og", ["Maj"]), ("Sept. Holm", ["Sept", "Holm"]),
+])
+def test_ord_uden_for_de_udpegede_stykker_giver_et_kort(midte, ventet):
+    assert andre(f"Kvastegaard {midte} 1720", ("Kvastegaard", "1720")) == ventet
+
+
+@pytest.mark.parametrize("midte", [
+    "af, at, på, i, til, fra, som og for ved med over under hos der den det de en et", "ca. indtil samt", "s.å.", "den 4. Maj", "den 4 Aug.", "d. 4. Maj",
+    "fra Maj 4, og", "(1701-05)", "4. Maj 1720 til 1. Juni",
+])
+def test_bindeord_og_datoer_giver_intet_kort(midte):
+    assert andre(f"Kvastegaard {midte} 1720", ("Kvastegaard", "1720")) == []
+
+
+def test_et_ord_klistret_til_et_tal_giver_ogsaa_et_kort():
+    assert ff.andre_personer("foged Prøvegaard-1700", (0, 21), [(0, 5)]) == ["Prøvegaard"]
+    assert ff.andre_personer("foged 4Ib", (0, 9), [(0, 5)]) == ["Ib"]
 
 
 def med_anden(sag):
@@ -306,12 +328,25 @@ def med_anden(sag):
     return EN_ANDEN
 
 
+@pytest.mark.parametrize("slut,ventet", [(" til 1720", ["sammen", "Grev", "Holm"]), (" sammen", None)])
+def test_ordene_i_et_udpeget_udsnit_staar_i_forhold_json(sag, tmp_path, capsys, slut, ventet):
+    """Et menneske har set dem, så de er tilladt; men de står i arkets private forhold.json."""
+    t = med_anden(sag)
+    koer(sag, tmp_path, capsys)
+    (k,) = laes(tmp_path, "kort.json")
+    til = len(t) if slut == " til 1720" else t.index(slut)
+    sag.citater = [{**{a: b for a, b in k.items() if a != "kort"}, "svar": {"char_from": 0 if ventet is None else 6, "char_to": til}}]
+    sag.linjer = [{"noegle": N[3], "nr": 0}, {"noegle": N[0], "nr": 0}]
+    assert koer(sag, tmp_path, capsys)[0] == 0
+    assert laes(tmp_path, "forhold.json") == [{"noegle": N[3], "nr": 0, **({"andre_ord": ventet} if ventet else {"andre_ord": ["ejede"]})}, {"noegle": N[0], "nr": 0}]
+
+
 def test_naevner_citatet_en_anden_stopper_pakken_til_et_udsnit_er_udpeget(sag, tmp_path, capsys):
     t = med_anden(sag)
     kode, r, fejl = koer(sag, tmp_path, capsys)
     assert (kode, fejl, r["kort"]) == (2, "FAKTATILLAEG_ARK_KORT", {"citat": 1}) and intet_ark(tmp_path)
     (k,) = laes(tmp_path, "kort.json")
-    assert k == {"kort": "citat", "noegle": N[3], "nr": 0, "person_id": 4, "tekst": t, "udsnit": [6, len(t)], "ord": ["Grev", "Holm"]}
+    assert k == {"kort": "citat", "noegle": N[3], "nr": 0, "person_id": 4, "tekst": t, "udsnit": [6, len(t)], "ord": ["sammen", "Grev", "Holm"]}
     svar = {"char_from": 0, "char_to": t.index(" sammen")}
     sag.citater = [{**{a: b for a, b in k.items() if a != "kort"}, "svar": svar}]
     ark, _, _ = byg(sag, tmp_path, capsys)
