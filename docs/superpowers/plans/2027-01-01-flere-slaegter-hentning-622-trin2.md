@@ -306,6 +306,15 @@ appen stadig kan bruge slægtslisten. Appen kan nå at spørge om udsnittet, fø
 Afvisninger i baggrunden skjuler ikke længere træet. Prisen er, at hele registret lander 1,2-1,4 s senere. 12 åbninger er for få til at sammenligne sjældne fejl sikkert. En første måling samme dag gav samme retning, men er kasseret, fordi
 Mac'en sov undervejs (`pmset -g log`); brug `caffeinate -is`, og hold låget åbent. Som redaktør er der ikke målt: det kræver projektejerens login.
 
+### De tunge kald: undersøgt 2/1-2027, intet bygget
+
+- **Efter hinanden i stedet for samtidig** (`public_slaegt_personer`, `public_slaegt_familier`, koordinaterne): Ahlefeldts træ i prod som gæst, skiftevis, 50 åbninger af hver. Et af kaldene blev afvist (`57014`) i 1 åbning mod 7. Det peger på,
+  at det hjælper, men er ikke sikkert (p = 0,06). Prisen: hele registret er hentet efter 6,5 s mod 4,9. `public_slaegt_udsnit` blev afvist 3-4 gange i begge udgaver; det påvirkes ikke.
+- **Hvorfor kaldet er så tæt på gæsternes grænse på 3 s:** `public_slaegt_familier` tager 1,9 s i prod helt alene. RLS prøver personens synlighed for hver række og ikke for hver person. Overslag på kopien med én prøve pr. person: familierækker
+  og `samme_som` på ca. 60 ms, mod 125-145 ms for hele kaldet i dag, og præcis samme svar (5.378 og 828 rækker). Det kræver en databaseændring med samme slags grundlag som `public_slaegt_udsnit`.
+- **Kun gæster betaler.** Som redaktør tager kaldet 16 ms på kopien mod ca. 130 som gæst, for rollen prøves først. Derfor er hverken rækkefølgen eller databaseændringen bygget nu. Tag databaseændringen først, når siden får gæster, og mål igen.
+- **Lige efter en udgivelse** mangler `/api/forside-data`. Den tog 14 s at bygge, og imens henter slægtens side selv de samme data i over 17 s med fem afvisninger. Den direkte hentning fortsætter også, når filen er kommet (`FeedStreamView.tsx`).
+
 ## Færdigt, når
 
 - [ ] 100 rolige åbninger af hver af de fire sider: ikke flere, der aldrig bliver klar, end med den gamle udgave, målt skiftevis. `57014` i baggrundshentningen tælles og skrives ned; den må ikke kunne ses. Årsagen (flere tunge kald på samme tid) får sin egen ændring.
