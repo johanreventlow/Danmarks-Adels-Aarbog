@@ -5,7 +5,7 @@
 ## Kort fortalt
 
 Gæster får slægtens data fra en gemt kopi på Vercel i stedet for at få databasen til at samle dem forfra ved hvert besøg. Databasen skal da
-højst samle en slægts data én gang i timen, uanset hvor mange der kigger. Redaktører og andre, der er logget ind, henter stadig direkte.
+normalt højst samle en slægts data én gang i timen, uanset hvor mange der kigger, og kun én slægts ad gangen. Redaktører og andre, der er logget ind, henter stadig direkte.
 
 Der kræves ingen databaseændring. Det fjerner det opslag, der oftest bliver afvist, men det beviser ikke, hvorfor databasen går i stå.
 
@@ -23,8 +23,11 @@ Den 25/12 blev det besluttet, at færdigbyggede sider venter på betalingen, for
 
 ### 2. Hvor gammel må kopien blive?
 
-Kopien er højst så gammel, også når en person gøres privat. Personens egen side henter altid direkte og lukker med det samme. Det er navn,
-årstal og familie i slægtens lister, der kan blive stående.
+Grænsen gælder også, når en person gøres privat. I kopien står navn, titel, køn, årstal, slægtled, fødenavn, familie, skilsmisse og i enkelte
+tilfælde et kort kildecitat. Det kan blive stående i slægtens lister. Personens egen side henter direkte og lukker, når siden indlæses på ny.
+Blade med biografi og hændelser om personen skal ikke kunne blive stående; se »Bladene på slægtens side«.
+
+Oven i grænsen kommer højst ca. 10 min (CDN og den åbne fane) og den tid, læseren lader siden stå.
 
 | Højst | Følge |
 |---|---|
@@ -32,7 +35,7 @@ Kopien er højst så gammel, også når en person gøres privat. Personens egen 
 | 1 time | Rettelser slår hurtigere igennem, men er der over en time mellem besøgene, venter næste gæst på databasen som i dag. |
 
 Ved begge valg hentes en ny kopi, når den gamle er over en time, og nogen besøger siden. Haster det at fjerne en person, skal kopierne kunne
-slettes med det samme; hvordan, afgøres i trin 1.
+slettes med det samme; hvordan, prøves i trin 1. En skjult **slægt** forsvinder inden for ca. 10 min ved begge valg.
 
 ## Det, vi ved
 
@@ -73,43 +76,57 @@ Vercels **Runtime Cache** er et lager, funktionen selv læser og skriver. Det er
 ### Funktionen (`web/api/`)
 
 - Spørger databasen som gæst med den offentlige nøgle. Databasens egne regler afgør indholdet. Aldrig `service_role`, aldrig læserens login.
-- Svarer kun på `GET` for et slægts-id (1-9 cifre uden foranstillet nul) eller det faste navn `besiddelser`. Alt andet giver 404 uden at spørge databasen.
-  Kald med query omdirigeres som i `forside-data.ts` (#462), så der ikke opstår et uendeligt adresserum.
+- **Adresser:** kun `GET` for en udgivet slægts id eller det faste navn `besiddelser`. Funktionen har selv listen over udgivne slægter: et let opslag, gemt i
+  lageret i 5 min. Står id'et der ikke, er svaret 404, uden mærke og uden tungt opslag. Robotter, der prøver tal, når derfor hverken databasens tunge
+  opslag eller lagerets skrivekvote, og en slægt, der skjules, forsvinder. Kan listen ikke hentes, er svaret »travlt«. Kald med query omdirigeres som i
+  `forside-data.ts` (#462), så der ikke opstår et uendeligt adresserum.
 - **Nøglen** i lageret er miljø, formatversion og id. Lageret overlever udgivelser, så formatversionen skal hæves, når svarets form ændres; ellers
-  får ny kode gamle svar. En test låser versionen til det `version`-tal, som `udsnit.ts` accepterer.
-- **Indholdet** er det rå svar, gzip-komprimeret, og tidspunktet for hentningen. Et element må højst fylde 2 MB, og Ahlefeldt fylder allerede 1 MB ukomprimeret.
-- **Alder:**
+  får ny kode gamle svar. En test låser den til det `version`-tal, som `udsnit.ts` accepterer.
+- **Indholdet** er det rå svar, gzip-komprimeret, og tidspunktet, hentningen begyndte. Et element må højst fylde 2 MB, og Ahlefeldt fylder allerede 1 MB ukomprimeret.
 
 | Kopien er | Funktionen gør |
 |---|---|
 | under 1 time | svarer med den |
-| 1 time til grænsen | svarer med den og henter en ny i baggrunden |
-| ældre eller mangler | henter, gemmer og svarer |
+| 1 time til grænsen | svarer med den og henter en ny i baggrunden (`waitUntil`), hvis ingen anden henter |
+| ældre eller mangler | henter, gemmer og svarer, hvis ingen anden henter; ellers »travlt« |
 
-- **Kun én henter ad gangen.** Den første sætter et kort mærke (10 s) i lageret. De andre venter op til 4 s på kopien og spørger først derefter selv.
-  Mærket er ikke en rigtig lås, så to kan nå det i samme øjeblik. Det er sjældnere end i dag, men ikke umuligt.
-- **Fejl:** databasens afvisning giver 503 med `no-store`, og en gemt kopi inden for grænsen bevares. En kopi over grænsen bruges aldrig, heller ikke når databasen er nede.
-- **Slægten findes ikke** (databasen svarer `null`): 404, gemt i CDN'et i 5 min, men ikke i lageret. En slægts kopi slettes samtidig, så en slægt, der skjules, forsvinder ved næste hentning.
-- CDN'et gemmer i 5 min (`s-maxage=300`) uden at give ældre svar videre. Den samlede alder er derfor højst grænsen plus 5 min.
+- **Kun ét tungt opslag ad gangen, på tværs af alle slægter og besiddelserne.** Den, der henter, sætter ét fælles, kort mærke i lageret. De andre spørger
+  **aldrig** selv databasen: de svarer straks »travlt« (503, `no-store`, `Retry-After`). Mærket slettes, når hentningen er slut, og udløber selv efter 15 s.
+  Det er ikke en rigtig lås, så to kan sætte det i samme øjeblik. Det sker sjældent, men kan ske.
+- **Efter en afvisning** fra databasen bliver mærket stående i 3 s, så næste forsøg ikke kommer oven i et udfald. En gemt kopi inden for grænsen bevares og
+  bruges. En kopi over grænsen bruges aldrig, heller ikke når databasen er nede.
+- **Samlet frist på 8 s.** Databasens grænse på 3 s dækker hverken ventetid på en forbindelse eller overførsel. Når fristen er gået, er svaret »travlt«, og kaldet afbrydes.
+- CDN'et gemmer et godt svar i 5 min (`s-maxage=300`) uden at give ældre svar videre, og 404 lige så længe.
 
 ### Browseren
 
 - **Kun når der intet login er gemt.** Er der et login, eller er det uklart (`gemtLogin()` giver andet end `null`), hentes direkte som i dag. Redaktøren ser
   derfor altid sine rettelser.
-- **Aldrig to opslag på én gang.** Browseren venter på filen i op til 10 s. Funktionen bruger højst ca. 7 s (4 s ventetid og databasens grænse på 3 s), så dens opslag er slut inden da.
-- Ved 503, netfejl, forkert form eller udløbet tid spørges databasen direkte **én gang**. Det giver højst to forsøg som i dag. Derefter vises »Prøv igen«.
-- »Prøv igen« spørger direkte og ikke filen.
-- 404 fra funktionen giver »Findes ikke«. Et svar, der ikke er JSON (den lokale udviklingsserver), giver direkte hentning.
-- Startfilen (`tidligeKald.ts`) sender kaldet til filen i stedet for til databasen på slægtens side og kort. Som i dag bruges svaret højst én gang.
+- **»Travlt«:** browseren spørger filen igen efter 1-2 s (tilfældigt, så gæster ikke kommer i takt), i op til 20 s i alt. Derefter vises »Prøv igen«, som også
+  spørger filen. Databasen spørges ikke direkte, for det er netop den, der er presset. Den nuværende besked om ventetid vises efter 10 s, men dens knap må
+  ikke starte et ekstra kald, mens et er i gang.
+- **Filen virker ikke** (netfejl, 500, forkert form eller ikke JSON som på den lokale udviklingsserver): så hentes direkte som i dag. Det samme gælder, når funktionen
+  melder, at **lageret** ikke virker. Siden er da som i dag, ikke i stykker.
+- 404 giver »Findes ikke«.
+- Startfilen (`tidligeKald.ts`) sender kaldene til filen i stedet for til databasen på slægtens side og kort, først slægten og så besiddelserne, når slægten er
+  landet. I dag sendes de samtidig, og det er de to tungeste kald. Som i dag bruges et svar højst én gang.
 - Login midt i hentningen: svaret kasseres som i dag (`glem()`).
+
+### Bladene på slægtens side
+
+Forsidens fil må i dag være op til ca. 25 timer gammel, fordi siden selv henter de synlige personer og kun viser blade om dem (decisions 24/11). På slægtens side
+kommer personerne fremover også fra en kopi, og så forsvinder det værn: en person, der lige er gjort privat, kunne få vist et blad med biografi.
+
+Derfor spørger browseren direkte, om personerne på de blade, der er ved at blive vist, stadig er synlige. Det er et lille opslag på få id'er. Et blad om en person,
+der ikke er med i svaret, vises ikke. Fejler opslaget, vises ingen personblade, før det lykkes.
 
 ### Hvad det koster
 
 Runtime Cache er gratis op til 1.000.000 læseenheder og 200.000 skriveenheder om måneden. En enhed er 8 kB.
 
 - **Skrivning:** alle syv svar hver time hele måneden er ca. 30.000 enheder, når de er komprimeret. Ukomprimeret ville det være ca. 270.000 og over grænsen.
-- **Læsning:** højst ca. 14 enheder pr. svar, altså mindst ca. 70.000 svar om måneden. CDN'et tager en del af dem.
-- Overskrides grænsen, sættes lageret på pause. Funktionen skal da svare ved at spørge databasen, ikke fejle.
+- **Læsning:** højst ca. 14 enheder pr. svar, altså ca. 70.000 svar om måneden ud over dem, CDN'et selv klarer. Hver side bruger to svar.
+- Overskrides grænsen, sættes lageret på pause, og browseren henter direkte som i dag.
 
 ## Fravalgt
 
@@ -126,7 +143,11 @@ Runtime Cache er gratis op til 1.000.000 læseenheder og 200.000 skriveenheder o
      finde vores fælles kode. Den nye funktion kan skrives uden den.
    - Virker filnavnet `[id].ts` uden for Next.js? Ellers bruges en omskrivning i `vercel.json`, og så skal det prøves, hvilken adresse CDN'et gemmer under.
    - Overlever kopien en ny udgivelse?
-   - Hvordan slettes en kopi med det samme, både i lageret og i CDN'et?
+   - Ender id'et i adressens query? Så må omdirigeringen fra #462 ikke ramme de rigtige kald.
+   - Bliver en hentning i baggrunden færdig, efter at svaret er sendt (`waitUntil`)?
+   - Kan funktionen se forskel på »ingen kopi« og »lageret virker ikke«?
+   - Hvordan slettes alle kopier med det samme, både i lageret og i CDN'et? En person kan stå i flere slægters kopier, så alle slettes. Der slettes to gange med
+     20 s imellem, så en hentning, der var i gang, ikke lægger de gamle data tilbage.
    - **Virker lageret ikke, stoppes her,** og projektejeren får det at vide.
 2. **Funktionen med test.**
 3. **Browseren med test,** derefter prøveudgave, uafhængigt review og PR.
@@ -135,24 +156,26 @@ Runtime Cache er gratis op til 1.000.000 læseenheder og 200.000 skriveenheder o
 ## Det skal prøves
 
 - Hver aldersgruppe, især lige over grænsen: kopien må ikke bruges, heller ikke når databasen fejler.
-- Ti samtidige kald uden kopi giver ét opslag i den almindelige situation.
-- Lageret er utilgængeligt eller på pause: siden virker stadig.
-- Gammel formatversion bruges ikke.
+- Ti samtidige kald uden kopi, på samme og på forskellige slægter, giver ét tungt opslag ad gangen, talt i funktionens log. Det samme, når det første opslag bliver afvist.
+- Lageret er utilgængeligt: siden virker som i dag.
+- Gammel formatversion bruges ikke. Ukendte id'er giver hverken mærke eller tungt opslag.
 - Med et gemt login, også et udløbet, kaldes filen aldrig.
-- Ved 503 og ved udløbet tid sendes højst ét direkte opslag, og aldrig mens funktionens kører.
+- »Travlt« fører aldrig til et direkte opslag, og »Prøv igen« giver aldrig to kald på én gang.
 - Svaret fra filen er lig databasens eget svar for alle seks slægter, og det indeholder ingen skjulte personer fra testdata.
-- En person gøres privat i testdata: væk ved næste hentning.
+- En person gøres privat i testdata, mens kopien er gammel: intet blad om personen på slægtens side, og væk fra listerne ved næste hentning.
+- En slægt skjules: 404 inden for ca. 10 min.
 
 ## Færdigt, når
 
-- Gammel og ny udgave er åbnet **skiftevis** mindst 30 gange pr. side, og `public_slaegt_udsnit` bliver ikke afvist i den nye.
-- Det samme er målt lige efter en udgivelse og med tre samtidige gæster.
-- Slægtens side er ikke langsommere end i dag, når kopien mangler, ud over højst 0,3 s.
+- Gammel og ny udgave er åbnet **skiftevis** mindst 30 gange pr. side, og slægtens side bliver klar hver gang i den nye.
+- **Kopierne er slettet først**, og derefter er målt én gæst, tre samtidige på samme slægt og tre på hver sin. Ellers måles kun lageret og ikke problemet.
+- Uden kopi er siden for én gæst højst 0,5 s langsommere end i dag. Samtidige gæster må vente på hinanden, men skal ende med siden og ikke en fejl.
+- Kopien findes stadig efter en udgivelse.
 
 ## Det løser ikke
 
 - Sidens øvrige ca. 23 kald går stadig direkte til databasen og kan stadig blive afvist, blot sjældnere, hvis slægtens opslag er det, der presser den.
-- Første gæst, når kopien mangler eller er for gammel, venter som i dag.
+- Første gæst, når kopien mangler eller er for gammel, venter som i dag. Kommer flere på én gang, venter de på den første.
 - Læsere med login, mobilappen og stamtræet har ingen gavn af det endnu. Stamtræet henter hele registret, til del 2 er bygget.
 - Forsidens egen fil mangler fortsat efter hver udgivelse og tager ca. 11 s at bygge. Virker lageret, kan den senere flyttes dertil.
 
