@@ -299,7 +299,7 @@ psql -X -q -At -v ON_ERROR_STOP=1 -v import_id=$ID -v maal="$(python3 -c 'import
 python3 $S/faktatillaeg_ark.py --godkendt $G --mappe $L --leverance L3
 ```
 
-   - **`FAKTATILLAEG_ARK_KORT`:** nogle af bogens udsnit kan nævne en anden person. De står i `kort.json`. Svarene skrives i `afgoerelser.json` under `citater`, hvert kort ord for ord med sit
+   - **`FAKTATILLAEG_ARK_KORT`:** nogle af bogens udsnit kan nævne en anden person. De står i `kort.json`. Svarene skrives i `afgoerelser.json` under `citater` (og `steder`, når et læst ord står flere steder), hvert kort ord for ord med sit
      `svar` (øverst i `faktatillaeg_ark.py` står formen). Kør kommandoen igen.
    - **`FAKTATILLAEG_ARK_KONFLIKTER`:** serveren ville stoppe på noget; alt står i `konflikter.json`, fx at et nyt gods nu findes i forvejen. Stop, og vis koderne og antallet.
 
@@ -307,10 +307,14 @@ python3 $S/faktatillaeg_ark.py --godkendt $G --mappe $L --leverance L3
    hvor bogen nævner et sted; gem den til redaktøren.
    Skærmen skal sige 105 oplysninger, 109 forhold, 19 nye godser, 34 nye organisationer, 103 dispositioner og 0 uden grund.
 
-4. Pakken, og dens sum:
+4. Pakken, og dens sum. `ARK_SUM` er `ark_json_sha256` fra arkets sidste svar i trin 2; kopiér den fra skærmen, så en ændret `ark.json` bliver opdaget. Skriv den også ned: den skal bruges, hvis L3 skal tages tilbage.
 
 ```sh
-python3 $S/build_import_manifest.py --tillaeg $L/ark.json --forslag $L/forslag.json --ud-mappe $L/pakke
+ARK_SUM=<ark_json_sha256 fra skærmen>
+```
+
+```sh
+python3 $S/build_import_manifest.py --tillaeg $L/ark.json --forslag $L/forslag.json --ud-mappe $L/pakke --ark-sha256 $ARK_SUM
 ```
 
 ```sh
@@ -473,14 +477,14 @@ psql -X -q -At -v l3=$L3 <<< "SELECT status FROM private.creation_import WHERE i
 Det virker i 14 dage, og kun når ingen har rettet i det, importen skrev (del 4). **Vent ikke, hvis noget er galt:** hver rettelse i Redaktionen kan lukke for fortrydelsen. Varsl de andre, tag en frisk sikkerhedskopi, og
 brug vinduet **Prod** fra 2.3 trin 3 og 4 med `ID` fra 2.4 trin 1:
 
-1. Nye forslag og en ny pakke af samme ark. De gamle filer passer ikke længere:
+1. Nye forslag og en ny pakke af samme ark. De gamle filer passer ikke længere. Sæt `ARK_SUM` til den sum, der blev skrevet ned i 2.4 trin 4:
 
 ```sh
 psql -X -q -At -v ON_ERROR_STOP=1 -v import_id=$ID -v maal="$(python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["maal"]))' $L/ark.json)" -f $S/tillaeg_forslag.sql > $L/forslag-fortryd.json
 ```
 
 ```sh
-python3 $S/build_import_manifest.py --tillaeg $L/ark.json --forslag $L/forslag-fortryd.json --ud-mappe $L/pakke-fortryd --fortryd
+python3 $S/build_import_manifest.py --tillaeg $L/ark.json --forslag $L/forslag-fortryd.json --ud-mappe $L/pakke-fortryd --fortryd --ark-sha256 $ARK_SUM
 ```
 
 2. Prøv den. Svaret har en linje med `fortryd_preview_sha256`; den skal bruges i trin 3:

@@ -53,15 +53,6 @@ class Verden:
         return [n for n, *_ in self.kald]
 
 
-@pytest.fixture(autouse=True)
-def _samme_umask():
-    """`main` sætter umask 077 for hele processen; uden dette arver de næste testfiler den."""
-    foer = os.umask(0o022)
-    os.umask(foer)
-    yield
-    os.umask(foer)
-
-
 @pytest.fixture
 def verden(tmp_path, monkeypatch):
     """Et tomt hjem med en opdigtet ~/.Renviron, en bog med facit og en klargjort privat mappe til prod."""
