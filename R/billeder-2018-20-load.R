@@ -7,6 +7,8 @@
 #   Rscript R/billeder-2018-20-load.R                              # plan: læser prod, skriver intet
 #   Rscript R/billeder-2018-20-load.R --svar <gennemgang.txt>      # plan med projektejerens svar
 #   Rscript R/billeder-2018-20-load.R --svar <fil> --jeg-mener-det # skriver til prod
+# En anden udgave: --manifest <sti> fra billeder_plancher.py. Manifestet nævner selv udgaven og kilden (source.import_key),
+# og personerne findes på bogens postnøgle i stedet for (linje, nr).
 #
 # Input: work_2018_saerudgave/billeder/manifest.json (fra .claude/skills/daa-extract/scripts/billeder_2018_20.py).
 # Output (gitignoreret): plan.csv, gennemgang.txt, rapport.csv i samme mappe.
@@ -40,7 +42,12 @@ parse_billede_args <- function(args) {
   ud
 }
 
+# En henvisning er (linje, nr) i 2018-20 og en postnøgle (person_external_id.record_key) i de importerede udgaver.
 .ref_til_person <- function(ref, ext) {
+  if (length(ref) == 1L) {
+    hit <- ext$person_id[ext$record_key %in% ref[[1]]]
+    return(if (length(hit) == 1L) as.character(hit) else NA_character_)
+  }
   hit <- ext$person_id[ext$linje == ref[[1]] & ext$nr == as.integer(ref[[2]])]
   if (length(hit) == 1L) as.character(hit) else NA_character_
 }
@@ -211,7 +218,7 @@ gennemgang_sti <- function(mappe, manifest = file.path(mappe, "manifest.json")) 
 skriv_gennemgang <- function(plan, sti, manifest_sha = NULL) {
   usikre <- plan[!plan$sikker, , drop = FALSE]
   hoved <- c(
-    "# Gennemgang af usikre billedkoblinger (DAA 2018-20). Skriv dit svar efter »svar:« på hver linje:",
+    "# Gennemgang af usikre billedkoblinger. Skriv dit svar efter »svar:« på hver linje:",
     "#   OK            forslaget er rigtigt",
     "#   ret 12, 34    billedet viser person-id 12 og 34 (erstatter forslaget)",
     "#   skjul         importér billedet skjult (opfølgning senere)",
@@ -276,7 +283,10 @@ byg_rpc_sql <- function(navn, args) {
   sprintf("SELECT public.%s(%s)", navn, paste(dele, collapse = ", "))
 }
 
-.kreditlinje <- function(side) sprintf("Gengivet fra Danmarks Adels Aarbog 2018-20, s. %d", as.integer(side))
+# Plancher har intet sidetal; manifestet skriver da selv stedet i `kildested`.
+.kildested <- function(raekke) {
+  paste0(raekke$udgave %||% "2018-20", ", ", raekke$kildested %||% sprintf("s. %d", as.integer(raekke$side)))
+}
 
 anvend_billede <- function(raekke, mappe, ops) {
   filnavn <- paste0(raekke$noegle, ".jpg")
@@ -330,12 +340,13 @@ anvend_billede <- function(raekke, mappe, ops) {
     ops$rpc("red_bekraeft_media_upload", list(p_media_id = media_id))
     ops$rpc("red_upsert_fakta", list(
       p_subjekt_type = "media", p_subjekt_id = media_id, p_faktatype = "kreditlinje",
-      p_vaerdi = .kreditlinje(raekke$side), p_kilde_fritekst = sprintf("DAA 2018-20, s. %d", as.integer(raekke$side))))
+      p_vaerdi = paste("Gengivet fra Danmarks Adels Aarbog", .kildested(raekke)),
+      p_kilde_fritekst = paste("DAA", .kildested(raekke))))
     # Teknikken (»Maleri«/»Fotografi«) kun når billedteksten siger den; slags er motivet (spec 2026-11-25).
     if (!is.null(raekke$teknik) && nzchar(raekke$teknik)) {
       ops$rpc("red_upsert_fakta", list(
         p_subjekt_type = "media", p_subjekt_id = media_id, p_faktatype = "teknik",
-        p_vaerdi = raekke$teknik, p_kilde_fritekst = sprintf("DAA 2018-20, s. %d", as.integer(raekke$side))))
+        p_vaerdi = raekke$teknik, p_kilde_fritekst = paste("DAA", .kildested(raekke))))
     }
   })
   if (is.null(eks)) "importeret" else "genoptaget"
@@ -436,9 +447,13 @@ proev_binding <- function(con, raekke, sqlstate_af) {
   invisible(all(startsWith(sub("^\\S+\\s+", "", resultater), "OK")))
 }
 
-hent_opslag <- function(con, person_ids) {
-  ext <- DBI::dbGetQuery(con, "SELECT linje, nr, person_id::text AS person_id FROM person_external_id
-                               WHERE source_id = 1")
+hent_opslag <- function(con, person_ids, kilde = NULL) {
+  ext <- if (is.null(kilde)) DBI::dbGetQuery(con, "
+    SELECT linje, nr, person_id::text AS person_id FROM person_external_id WHERE source_id = 1")
+  else DBI::dbGetQuery(con, "
+    SELECT x.record_key, x.person_id::text AS person_id FROM person_external_id x
+      JOIN source s ON s.id = x.source_id WHERE s.import_key = $1", params = list(kilde))
+  if (!is.null(kilde) && nrow(ext) == 0L) stop("KILDE_UDEN_PERSONER", call. = FALSE)
   aegtefaeller <- DBI::dbGetQuery(con, "
     SELECT a.person_id::text AS anker_person_id, b.person_id::text AS person_id, p.visning_navn,
            substring(p.visning_foedt FROM '\\d{4}')::int AS foedt_aar,
@@ -496,10 +511,10 @@ run_billeder_2018_20 <- function(args = commandArgs(trailingOnly = TRUE)) {
   con <- janitor$connect_media_janitor_db()
   on.exit(DBI::dbDisconnect(con), add = TRUE)
 
-  foreloebig <- hent_opslag(con, character())
+  foreloebig <- hent_opslag(con, character(), manifest$kilde)
   udkast <- byg_plan(manifest, foreloebig$ext, foreloebig$aegtefaeller, foreloebig$medier, svar)
   alle_ids <- unique(stats::na.omit(unlist(udkast$person_ids)))
-  opslag <- hent_opslag(con, alle_ids)
+  opslag <- hent_opslag(con, alle_ids, manifest$kilde)
   plan <- byg_plan(manifest, opslag$ext, opslag$aegtefaeller, opslag$medier, svar)
 
   skriv_plan_csv(plan, ud_sti(mappe, opt$manifest, "plan.csv"))
@@ -514,8 +529,10 @@ run_billeder_2018_20 <- function(args = commandArgs(trailingOnly = TRUE)) {
     i <- if (length(objekt_i)) objekt_i[[1]] else
       which(lengths(plan$person_ids) >= 2L & !vapply(plan$person_ids, anyNA, logical(1)))[[1]]
     b <- stats::setNames(manifest$billeder, vapply(manifest$billeder, `[[`, character(1), "noegle"))[[plan$noegle[[i]]]]
-    raekke <- c(b[c("noegle", "side", "sha256", "titel", "kunstner", "datering", "slags", "filer", "dims", "bytes")],
-                list(teknik = b$teknik, person_ids = plan$person_ids[[i]], maa_publiceres = FALSE, objekt = plan$objekt[[i]],
+    raekke <- c(b[c("noegle", "side", "sha256", "titel", "kunstner", "datering", "slags", "filer", "dims", "bytes",
+                   "kildested")],
+                list(udgave = manifest$udgave, teknik = b$teknik,
+                     person_ids = plan$person_ids[[i]], maa_publiceres = FALSE, objekt = plan$objekt[[i]],
                      portraet = if (!length(plan$person_ids[[i]])) list() else
                        stats::setNames(list(list(handling = "laas", media_id = "0",
                                                  person_id = plan$person_ids[[i]][[1]])), plan$person_ids[[i]][[1]])))
@@ -542,8 +559,10 @@ run_billeder_2018_20 <- function(args = commandArgs(trailingOnly = TRUE)) {
   efter_noegle <- stats::setNames(manifest$billeder, vapply(manifest$billeder, `[[`, character(1), "noegle"))
   resultater <- vapply(seq_len(nrow(plan)), function(i) {
     b <- efter_noegle[[plan$noegle[[i]]]]
-    raekke <- c(b[c("noegle", "side", "sha256", "titel", "kunstner", "datering", "slags", "filer", "dims", "bytes")],
-                list(teknik = b$teknik, person_ids = plan$person_ids[[i]], maa_publiceres = plan$maa_publiceres[[i]],
+    raekke <- c(b[c("noegle", "side", "sha256", "titel", "kunstner", "datering", "slags", "filer", "dims", "bytes",
+                   "kildested")],
+                list(udgave = manifest$udgave, teknik = b$teknik,
+                     person_ids = plan$person_ids[[i]], maa_publiceres = plan$maa_publiceres[[i]],
                      portraet = plan$portraet[[i]], objekt = plan$objekt[[i]]))
     tryCatch(anvend_billede(raekke, mappe, ops), error = function(e) paste("fejl:", conditionMessage(e)))
   }, character(1))

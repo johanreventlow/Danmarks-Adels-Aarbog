@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## Portrætterne fra Ahlefeldts og Bardenfleths stamtavler indlæses som Reventlows (2027-01-02)
+
+- **Ønsket (projektejeren 2/1):** portrætterne i DAA 1929 (25) og DAA 1948 (6) skæres ud uden billedtekst og kobles til de rigtige personer.
+- **Samme regler som for 2018-20 (2026-11-24):** synlige med status »ukendt« rettighed, skjult når ikke alle afbildede er koblet, og skjult for gæster, når personen ikke er
+  offentlig. Alle findes igen på `original_filnavn LIKE 'daa-1929-s%'` og `'daa-1948-s%'`.
+- **Koblingen sker på bogens postnøgle,** og ægtefæller uden egen post findes gennem den, de er gift med, og deres årstal i stamtavlen. Passer årene ikke, spørger programmet.
+- **Kun plancher på allowlisten.** Plancherne har intet sidetal, så kreditlinjen siger »planche ved s. N«. De 6 våbentavler er ikke med.
+- **Samme indlæsningsprogram** (`R/billeder-2018-20-load.R`) læser nu også andre udgavers manifest. Billeder, liste og manifest ligger kun i det private kilderepo.
+
 ## BESLUTTET: våbnet står i blæk ved en person og i farve, hvor slægten er emnet (projektejeren, 2027-01-01)
 
 - **Regel:** På forsidens personkort og i slægtsbjælken tegnes det lille våben i årbogstonen. Slægtsregistret, personsidens slægtskort og våbensiden viser fuld farve.
