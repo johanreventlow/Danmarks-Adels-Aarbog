@@ -1631,7 +1631,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   aarstalsgrundlag.current = { persons, model, aabenFamilie: entity === 'person' && recordId && familie ? { personId: recordId, familie } : undefined,
     familier: Array.isArray(familieArk) ? familieArk : [] };
   // R40-02: år, der ikke kan passe sammen, giver et spørgsmål, før noget sendes. Nej = intet gemt, og formularen bliver stående.
-  const aarstalOk = useCallback(async (change: Change, kobling?: Change): Promise<boolean> => {
+  // `true` uden Promise, når der intet er at spørge om: så sendes gemmet straks, som før.
+  const aarstalOk = useCallback((change: Change, kobling?: Change): true | Promise<boolean> => {
     const linjer = role === 'redaktion' ? aarstalslinjer(change, aarstalsgrundlag.current, kobling) : [];
     return !linjer.length || new Promise<boolean>((svar) => spoergAarstalRef.current({
       titel: 'Kan årstallene passe?', tekst: linjer.map((l) => <div key={l}>{l}</div>), knap: 'Gem alligevel',
@@ -1642,7 +1643,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; post?: KvitteringPost; onKvittering?: (k: { nr: number; antalSaet: Promise<number | null> }) => void; onKonflikt?: (tekst: string) => boolean;
       aarstal?: 'spurgt' | Change }) => {
     // aarstal: 'spurgt' = der er allerede svaret; en ændring = den kobling, der følger efter oprettelsen.
-    if (options?.aarstal !== 'spurgt' && !await aarstalOk(change, options?.aarstal)) return undefined;
+    const aarstal = options?.aarstal === 'spurgt' || aarstalOk(change, options?.aarstal);
+    if (aarstal !== true && !await aarstal) return undefined;
     // post: den række, der skrives til, når den ikke er den åbne (den samlede side, #552).
     // kvittering: false = delskrivning i en samlet handling (fx historiens kilder): hovedhandlingens kvittering bliver stående.
     const medKvittering = options?.kvittering !== false;
