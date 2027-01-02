@@ -290,6 +290,7 @@ export function unknownChildSection(
 // `parentsUnknown` (valgfri) aktiverer marker-gatede kandidater i BEGGE retninger: ANER
 // (unknownParentRing, ved dødende uden bevist forælder) OG EFTERKOMMERE (unknownChildSection,
 // nedad-projektion under de beviste børn på frontier-kolonnen). Se buildDirection.
+// `stop` (valgfri): personer, hvis forældre ikke vises (indgiftede i slægtens stamtræ, #792).
 // `childrenOf`/`parentsOf` injiceres af kalderen (web: data/model, mobil: data/selectors) —
 // de står SIDST blandt de påkrævede parametre (TS tillader ikke påkrævede efter valgfrie).
 export function buildBidirectionalColumns(
@@ -301,10 +302,13 @@ export function buildBidirectionalColumns(
   parentsOf: Traverse,
   genCoords?: GenCoords,
   parentsUnknown?: ParentsUnknownMap,
+  stop?: (id: string) => boolean,
 ): TreeColumn[] {
   const anchor = model.byId[anchorId];
   if (!anchor) return [];
-  const ancestors = buildDirection(model, anchorId, up, parentsOf, 'ancestor', genCoords, parentsUnknown);
+  // Stopper vejen op (#792), er der heller ingen »mulige forældre« at vise.
+  const stopper = !!stop && [anchorId, ...up].some(stop);
+  const ancestors = buildDirection(model, anchorId, up, stop ? (m, id) => (stop(id) ? [] : parentsOf(m, id)) : parentsOf, 'ancestor', genCoords, stopper ? undefined : parentsUnknown);
   const descendants = buildDirection(model, anchorId, down, childrenOf, 'descendant', genCoords, parentsUnknown);
   const ag = columnGen(genCoords, [anchor]);
   const anchorCol: TreeColumn = {

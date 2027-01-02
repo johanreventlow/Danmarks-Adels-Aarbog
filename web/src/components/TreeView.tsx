@@ -8,17 +8,19 @@ import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperti
 import { T } from '../theme';
 import { childrenOf, parentsOf } from '../data/model';
 import type { Model } from '../data/types';
-import { buildBidirectionalColumns, visCentrer } from '@daa/core';
+import { buildBidirectionalColumns, erIndgiftet, indgiftetsSlaegter, visCentrer, type LaeserSlaegt } from '@daa/core';
 import { BookmarkFlag } from './primitives';
 import { StortTrae, type TraeVisning } from './StortTrae';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { TreeSearch, type TreeSearchBundle } from './TreeSearch';
 import { Link } from '../Link';
-import { personPath } from '../data/nav';
+import { personPath, stamtraePath } from '../data/nav';
 import { HELE, type Resten } from '../data/traeResten';
 import { KortFejl } from './KortFejl';
 
-export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath, meId, panelPlads, resten = HELE }: {
+export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath, meId, panelPlads, resten = HELE, slaegtId, slaegter = [], onEgenSlaegt }: {
+  // Slægtens eget stamtræ: kolonnerne stopper ved indgiftede og viser vej til deres egen slægt (#792). Uden slaegtId (menuens stamtræ) stopper intet.
+  slaegtId?: string | null; slaegter?: readonly LaeserSlaegt[]; onEgenSlaegt?: (id: string, slug: string) => void;
   resten?: Resten; // hvad der venter på hele registret, når træet kun har slægtens udsnit
   meId?: string | null;
   panelPlads?: HTMLElement | null; // se StortTrae
@@ -51,9 +53,10 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
   const STRIDE = 222;                        // kolonnebredde 208 + gap 14
   // Memoiseret som mobil (tree.tsx): undgår gen-beregning ved urelaterede parent-re-renders
   // (browse-tastetryk, bogmærke-toggle) — den delte bygger er byte-identisk, memo er kun call-site.
+  const stop = useMemo(() => (model && slaegtId ? (id: string) => erIndgiftet(model, slaegtId, id) : undefined), [model, slaegtId]);
   const cols = useMemo(
-    () => (model && resten.helt && variant === 'B' && anchorId ? buildBidirectionalColumns(model, anchorId, up, down, childrenOf, parentsOf, model.genCoordsByPerson, model.parentsUnknownByPerson) : []),
-    [model, resten.helt, variant, anchorId, up, down],
+    () => (model && resten.helt && variant === 'B' && anchorId ? buildBidirectionalColumns(model, anchorId, up, down, childrenOf, parentsOf, model.genCoordsByPerson, model.parentsUnknownByPerson, stop) : []),
+    [model, resten.helt, variant, anchorId, up, down, stop],
   );
 
   // Ankeret følger fokus-personen. Nulstil (ryd begge drill-retninger) KUN ved EKSTERN navigation.
@@ -196,7 +199,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
                 // Kort-chevron peger i drill-retningen: aner ‹ (venstre), efterkommere › (højre).
                 // Ankeret (kind==='anchor', altid sel) er ikke-klikbart: onTap undefined + default-cursor,
                 // ingen chevrons (canAnc/canDesc falske) — samme bordeaux-fokus-kort uden en tredje JSX-kopi.
-                const canAnc = col.kind === 'ancestor' && hasParents(p.id);
+                const canAnc = col.kind === 'ancestor' && hasParents(p.id) && !stop?.(p.id);
                 const canDesc = col.kind === 'descendant' && childCount(p.id) > 0;
                 // Én tryk-regel: klik = vælg; klik på personen i fokus = personsiden (navnet linker samme sted, også
                 // ved cmd-klik). Ankeret, når det ikke er i fokus: tilbage til midten.
@@ -215,6 +218,10 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
                         <button type="button" onClick={(e) => { e.stopPropagation(); goerTilMidte(p.id); }}
                           style={{ marginTop: 6, padding: 0, background: 'none', border: 0, cursor: 'pointer', fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.bordeaux }}>⌖ Centrér</button>
                       )}
+                      {slaegtId && col.kind !== 'descendant' && indgiftetsSlaegter(model, p.id, slaegtId, slaegter).map((s) => (
+                        <Link key={s.slug} href={stamtraePath(s.slug, p.id)} onNavigate={onEgenSlaegt && (() => onEgenSlaegt(p.id, s.slug))} stopPropagation
+                          style={{ display: 'block', marginTop: 2, padding: '4px 0', fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, color: T.bordeaux }}>{s.tekst} ›</Link>
+                      ))}
                     </div>
                     <BookmarkFlag active={hasBookmark(p.id)} onClick={() => onToggleBookmark(p.id)} />
                     {canDesc && <span style={{ color: '#bcae93', fontSize: 17, flex: 'none' }}>›</span>}

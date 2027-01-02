@@ -17,7 +17,7 @@ const udsnit = (id: number) => ({
 const ALLE = [1, 2, 3, 4];
 
 /** Alle kald i rækkefølge. `fejl` er databasens svar på udsnittet i stedet for det rigtige; `helePaa` holder svaret på hele registret tilbage. */
-async function mock(page: Page, fejl: () => { status: number; code: string } | null = () => null, helePaa: Promise<unknown> | null = null): Promise<string[]> {
+async function mock(page: Page, fejl: () => { status: number; code: string } | null = () => null, helePaa: Promise<unknown> | null = null, familier = [...familie([1, 2]), ...familie([3, 4])]): Promise<string[]> {
   const set: string[] = [];
   await page.route('**/rest/v1/**', async (route) => {
     const url = new URL(route.request().url());
@@ -38,7 +38,7 @@ async function mock(page: Page, fejl: () => { status: number; code: string } | n
     }
     if (sti === 'lineage') return json([linje(10, 1, 'Reventlow'), linje(20, 2, 'Ask')]);
     if (sti === 'rpc/narrative_record_contract_version') return json(2);
-    return json(slaegtRpc(sti, { person: personer(ALLE), family_member: [...familie([1, 2]), ...familie([3, 4])], medlem_uden_linje: udenLinje(ALLE) }) ?? TABLE_FIXTURES[sti] ?? []);
+    return json(slaegtRpc(sti, { person: personer(ALLE), family_member: familier, medlem_uden_linje: udenLinje(ALLE) }) ?? TABLE_FIXTURES[sti] ?? []);
   });
   return set;
 }
@@ -149,5 +149,21 @@ test.describe('stamtræet: slægten først, resten bagefter', () => {
     slip();
     await expect(page.getByRole('status').filter({ hasText: 'Henter…' })).toBeHidden();
     await expect(page.getByText('Asger Eksempel').first()).toBeVisible();
+  });
+  // Berta er født i Ask som Asgers datter og gift ind i Reventlow (#792).
+  test('Aarbogen stopper ved en indgiftet, hendes slægt åbner med hende i midten, og Tilbage fører tilbage', async ({ page }) => {
+    await mock(page, () => null, null, [...familie([1, 4]), ...familie([3]), { ...familie([3])[0], person_id: 4, rolle: 'barn' }]);
+    await page.goto('/slaegt/reventlow/stamtrae?fokus=4');
+    await page.getByRole('button', { name: 'Aarbogen', exact: true }).click();
+    const vej = page.getByRole('link', { name: /slægt: Ask/ });
+    await expect(vej).toBeVisible();
+    await expect(page.getByText('Forældre', { exact: true })).toHaveCount(0);
+    await vej.click();
+    await expect(page).toHaveURL('/slaegt/ask/stamtrae?fokus=4');
+    await expect(page.getByText('Forældre', { exact: true })).toBeVisible();
+    await expect(vej).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL('/slaegt/reventlow/stamtrae?fokus=4');
+    await expect(vej).toBeVisible();
   });
 });

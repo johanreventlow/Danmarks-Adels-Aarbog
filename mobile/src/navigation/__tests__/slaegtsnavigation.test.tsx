@@ -2844,6 +2844,30 @@ describe('flere slægter (opdigtede)', () => {
     expect(useStore.getState().focusId).toBe('202');
   }, 30_000);
 
+  test('Aarbogen stopper ved den indgiftede, »Hendes slægt« åbner hendes træ, og tilbage husker hende (#792)', async () => {
+    const P = (id: string, name: string, koen: 'mand' | 'kvinde') => ({ id, name, born: null, died: null, years: '', title: '', bio: '', privat: false, koen });
+    const bygget = buildModel({
+      persons: [P('701', 'Søn Prøve', 'mand'), P('702', 'Far Prøve', 'mand'), P('703', 'Mor Ask', 'kvinde'), P('704', 'Farfar Prøve', 'mand'), P('705', 'Morfar Ask', 'mand')],
+      unions: [{ id: 'u1', p1: '702', p2: '703', p2_name: null, year: null }],
+      parentChild: [{ child: '701', parent: '702', union: 'u1' }, { child: '701', parent: '703', union: 'u1' }, { child: '702', parent: '704', union: 'u2' }, { child: '703', parent: '705', union: 'u3' }],
+    });
+    const koder = { 701: [5, 'I'], 702: [5, 'I'], 704: [5, 'I'], 703: [6, 'S9'], 705: [6, 'S9'] } as Record<string, [number, string]>;
+    const udgaver = Object.entries(koder).map(([person_id, [source_id, linje]], i) => ({ person_id, source_id, linje, nr: i + 1 })) as unknown as RawExtId[];
+    saet('historical', 'medlem');
+    await act(async () => useStore.setState({ model: { ...bygget, lineage: buildLineage(udgaver, linjeRaekker), slaegtsnavne: slaegtsnavnePrSlaegt(linjeRaekker) } as Model }));
+    const view = await vis('/slaegt/reventlow/stamtrae?fokus=701');
+    await act(async () => fireEvent.press(view.getByText('Mor Ask')));
+    expect(view.queryByText('Morfar Ask')).toBeNull();
+    await act(async () => fireEvent.press(view.getByRole('link', { name: 'Hendes slægt: Ask ›' })));
+    expect(view.getPathname()).toBe('/slaegt/ask/stamtrae');
+    expect(useStore.getState()).toMatchObject({ slaegtTraeSlug: 'ask', focusId: '703', anchorId: '703' });
+    expect(view.getByText('Morfar Ask')).toBeOnTheScreen();
+    await act(async () => router.back());
+    expect(view.getPathname()).toBe('/slaegt/reventlow/stamtrae');
+    expect(useStore.getState()).toMatchObject({ slaegtTraeSlug: 'reventlow', focusId: '703', anchorId: '703' });
+    expect(view.queryByText('Morfar Ask')).toBeNull();
+  }, 30_000);
+
   test('mens data hentes, er en anden slægt ikke »ukendt«, og den nævnes ikke', async () => {
     useStore.setState({ status: 'loading', model: null });
     const view = await vis('/slaegt/ask');

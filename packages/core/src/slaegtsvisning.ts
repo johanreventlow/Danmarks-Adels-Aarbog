@@ -1,7 +1,7 @@
 // Slægterne på læserens sider, fælles for web og mobil (docs/superpowers/specs/2026-12-25-flere-slaegter-visning-design.md): hvilken slægt en person, et
 // våben eller en besiddelse hører til. Reglerne om personer og linjer bor i slaegtsregister.ts; her kobles de til de slægter, brugeren kan se.
 import { erTekniskLinje } from './lineage';
-import { personensSlaegter, slaegtIdAfNoegle, visesUnder } from './slaegtsregister';
+import { erIndgiftet, personensSlaegter, slaegtensEgen, slaegtIdAfNoegle, visesUnder } from './slaegtsregister';
 import { sammeSlaegtsnavn } from './slaegtsnavn';
 import type { FamilieModel, Geo, Model } from './types';
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from './vaabenOversigt';
@@ -64,6 +64,15 @@ export function traeSlug(model: Model | FamilieModel | null, id: string, slaegte
   if (egne.length) return egne[0].slaegt.slug;
   const under = visesUnder(model, id);
   return under.length === 1 ? slaegter.find((s) => s.id === under[0])?.slug ?? null : null;
+}
+
+/** Vejen fra en indgiftet til hendes egen slægts stamtræ: »Hendes slægt: Birk«. Tom, når hun ikke er indgiftet, eller hendes slægt ikke kan ses. */
+export function indgiftetsSlaegter(model: Model | FamilieModel, id: string, slaegtId: string, slaegter: readonly LaeserSlaegt[]): { slug: string; tekst: string }[] {
+  if (!erIndgiftet(model, slaegtId, id)) return [];
+  const koen = model.byId[id]?.koen;
+  const hvis = koen === 'kvinde' ? 'Hendes slægt' : koen === 'mand' ? 'Hans slægt' : 'Egen slægt';
+  // Står hun ikke selv i en slægt, er det forældrenes.
+  return slaegter.filter((s) => s.id != null && slaegtensEgen(model, s.id, id)).map((s) => ({ slug: s.slug, tekst: `${hvis}: ${s.navn}` }));
 }
 
 /** »Ask · Den unge linje«. En linje, hvis navn er eller begynder med slægtens, siger den allerede: »Ask til Skov« og ikke »Ask · Ask til Skov«. */

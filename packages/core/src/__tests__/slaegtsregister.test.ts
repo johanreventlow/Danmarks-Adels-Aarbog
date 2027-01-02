@@ -1,6 +1,7 @@
 // Flere slægter i samme register. Opdigtede slægter og personer.
 import { describe, expect, it } from 'vitest';
 import {
+  buildBidirectionalColumns, childrenOf, erIndgiftet, indgiftetsSlaegter, parentsOf,
   besiddelsensSlaegter, ikkeUdgivne, medMedlemmerUdenLinje, personSlaegter, standardSlaegtId, traeSlug, vaabenLinjeIder,
   buildModel, buildLineage, buildSources, byggAboutSections, byggLinjeRaekker, bogensNummer, foedtISlaegten, ingenForbindelseTekst, kunModellensPersoner, linjerPrSlaegt,
   linjernesStamfaedre, medSynligeSlaegter, modelForSlaegt, personensSlaegter, slaegtensPersoner, slaegtensStamfader, slaegtsnavnePrSlaegt,
@@ -44,13 +45,13 @@ const SKEMA = {
 const KILDER = [{ id: 5, slags: 'DAA-udgave', titel: 'Bog', udgave: 'Bog 1', aar: 2000, ekstern: null }];
 const P = (id: string): AppPerson => ({ id, name: `Person ${id}`, born: null, died: null, years: '', title: '', bio: '', privat: false, koen: null });
 
-function byg(steder: Record<string, string>, par: [string, string][] = [], boern: [string, string][] = [], ekstra: string[] = []): Model {
-  const ider = [...new Set([...Object.keys(steder), ...par.flat(), ...boern.flat(), ...ekstra])];
+function byg(steder: Record<string, string>, par: [string, string][] = [], boern: [string, string, string?][] = [], ekstra: string[] = []): Model {
+  const ider = [...new Set([...Object.keys(steder), ...par.flat(), ...boern.flatMap(([b, f]) => [b, f]), ...ekstra])];
   const ext: RawExtId[] = Object.entries(steder).flatMap(([p, koder]) => koder.split(',').map((linje, i) => ({ person_id: p, source_id: 5, linje, nr: Number(p.replace(/\D/g, '')) || i + 1 }) as unknown as RawExtId));
   const db: Db = {
     persons: ider.map(P),
     unions: par.map(([a, b], i) => ({ id: `f${i}`, p1: a, p2: b, p2_name: null, year: null })),
-    parentChild: boern.map(([child, parent]) => ({ child, parent, union: `x${parent}` })),
+    parentChild: boern.map(([child, parent, union = `x${parent}`]) => ({ child, parent, union })),
   };
   // Hver slægt har sit eget skema i databasen; testens koder er forskellige, så nøglerne bygges af linjerækkerne.
   return {
@@ -285,4 +286,43 @@ it('samme linjekode i to slægter (hver sin udgave) holdes adskilt', () => {
 it('erKunSlaegten: også gennem den kanoniske nøgle', () => {
   const lin = { list: [{ linje: 'k', count: 1, headId: null, navn: 'Revn', kunSlaegten: true }], kanonisk: { u: 'k' }, byPerson: {}, navn: {} };
   expect(['k', 'u', 'x'].map((n) => erKunSlaegten(lin, n))).toEqual([true, true, false]);
+});
+
+// Opdigtet: a2 er søn af a1 og g; g er uden slægt, hendes forældre også. a3 er søn af a2 og w fra Birk. d er en datters barn.
+describe('slægtens stamtræ stopper ved indgiftede (#792)', () => {
+  const m = byg({ a1: 'I', a2: 'I', a3: 'I', w: 'VIII', wf: 'VIII', dat: 'I' },
+    [['a1', 'g'], ['gf', 'gm'], ['a2', 'w'], ['dat', 'dm'], ['af', 'am'], ['d', 'dk']],
+    [['a1', 'af', 'f4'], ['a1', 'am', 'f4'], ['af', 'aff'], ['g', 'gf', 'f1'], ['g', 'gm', 'f1'], ['a2', 'a1', 'f0'], ['a2', 'g', 'f0'], ['a3', 'a2', 'f2'], ['a3', 'w', 'f2'],
+      ['w', 'wf'], ['d', 'dat', 'f3'], ['d', 'dm', 'f3'], ['dm', 'dmf'], ['dk', 'dkf']], ['fri']);
+  const model: Model = { ...m, byId: { ...m.byId, w: { ...m.byId.w, koen: 'kvinde' }, a2: { ...m.byId.a2, koen: 'mand' } } };
+  const slaegter = [{ id: '1', slug: 'ask', navn: 'Ask' }, { id: '2', slug: 'birk', navn: 'Birk' }];
+  const ind = (id: string, s = '1') => erIndgiftet(model, s, id);
+  it('indgiftede: fra en anden slægt, eller uden slægt og gift med en af slægtens egne', () => {
+    expect(['g', 'w', 'dm', 'dk'].map((x) => ind(x))).toEqual([true, true, true, true]);
+    expect(ind('a2', '2')).toBe(true); // set fra hendes slægt er det ham
+  });
+  it('ikke indgiftede: slægtens egne, en datters børn, stamfaderens forældre og uforbundne', () =>
+    expect(['a1', 'a2', 'a3', 'dat', 'd', 'af', 'am', 'aff', 'fri'].filter((x) => ind(x))).toEqual([]));
+  it('en person i begge slægter er hjemme i begge', () => {
+    const x = byg({ ab: 'I,VIII', far: 'VIII' }, [], [['ab', 'far']]);
+    expect([erIndgiftet(x, '1', 'ab'), erIndgiftet(x, '2', 'ab')]).toEqual([false, false]);
+  });
+  it('en ring i forældrene stopper ikke beregningen', () =>
+    expect(erIndgiftet(byg({ a: 'I' }, [['a', 'r1']], [['r1', 'r2'], ['r2', 'r1']]), '1', 'r1')).toBe(true));
+  it('vejen til hendes slægt nævner kun en slægt, læseren kan se', () => {
+    expect(indgiftetsSlaegter(model, 'w', '1', slaegter)).toEqual([{ slug: 'birk', tekst: 'Hendes slægt: Birk' }]);
+    expect(indgiftetsSlaegter(model, 'a2', '2', slaegter)).toEqual([{ slug: 'ask', tekst: 'Hans slægt: Ask' }]);
+    expect(indgiftetsSlaegter(model, 'w', '1', slaegter.slice(0, 1))).toEqual([]);
+    expect(indgiftetsSlaegter(model, 'g', '1', slaegter)).toEqual([]);
+    const faders = byg({ a: 'I', bf: 'VIII' }, [['a', 'b']], [['b', 'bf']]); // b står ikke selv i en slægt, men hendes far gør
+    expect(indgiftetsSlaegter(faders, 'b', '1', slaegter)).toEqual([{ slug: 'birk', tekst: 'Egen slægt: Birk' }]);
+    expect(indgiftetsSlaegter(model, 'a1', '1', slaegter)).toEqual([]);
+  });
+  it('kolonnerne går op gennem slægten, men ikke gennem den indgiftede; uden stop som før', () => {
+    const op = (up: string[], stop?: (id: string) => boolean) =>
+      buildBidirectionalColumns(model, 'a3', up, [], childrenOf, parentsOf, undefined, undefined, stop).map((c) => c.people.map((p) => p.id));
+    expect(op(['w'], ind)).toEqual([['a2', 'w'], ['a3']]);
+    expect(op(['a2'], ind)).toEqual([['a1', 'g'], ['a2', 'w'], ['a3']]);
+    expect(op(['w'])).toEqual([['wf'], ['a2', 'w'], ['a3']]);
+  });
 });

@@ -95,6 +95,28 @@ describe('TreeView', () => {
     expect(screen.getAllByText('›').length).toBeGreaterThan(0); // Bo har barn
   });
 
+  it('i en slægts eget stamtræ stopper Aarbogen ved den indgiftede og viser vej til hendes slægt (#792)', () => {
+    // Anna og hendes far er i slægt 1, hendes mor og mormor i slægt 2.
+    const par = buildModel(db([{ ...P('A', 'Anna') }, P('F', 'Far'), { ...P('M', 'Mor'), koen: 'kvinde' }, P('GF', 'Farfar'), P('MM', 'Mormor')],
+      [{ child: 'A', parent: 'F', union: 'u1' }, { child: 'A', parent: 'M', union: 'u1' }, { child: 'F', parent: 'GF', union: 'u0' }, { child: 'M', parent: 'MM', union: 'u2' }]));
+    const m = { ...par, lineage: { byPerson: {}, list: [], udenLinje: { A: ['1'], F: ['1'], GF: ['1'], M: ['2'], MM: ['2'] } } };
+    const slaegter = [{ id: '1', slug: 'ask', navn: 'Ask' }, { id: '2', slug: 'birk', navn: 'Birk' }];
+    const onEgenSlaegt = vi.fn();
+    const { rerender } = render(<TreeView {...props} model={m} focusId="A" slaegtId="1" slaegter={slaegter} onEgenSlaegt={onEgenSlaegt} />);
+    fireEvent.click(screen.getByText('Aarbogen'));
+    expect(screen.getAllByText('‹')).toHaveLength(1); // kun faderen har en vej op
+    fireEvent.click(screen.getByText('Mor'));
+    expect(screen.queryByText('Mormor')).toBeNull();
+    const vej = screen.getByRole('link', { name: 'Hendes slægt: Birk ›' });
+    expect(vej.getAttribute('href')).toBe('/slaegt/birk/stamtrae?fokus=M');
+    fireEvent.click(vej);
+    expect(onEgenSlaegt.mock.calls).toEqual([['M', 'birk']]);
+    // Menuens stamtræ hører ikke til en slægt: her stopper intet.
+    rerender(<TreeView {...props} model={m} focusId="M" slaegter={slaegter} />);
+    expect(screen.getByText('Mormor')).toBeTruthy();
+    expect(screen.queryByText(/Hendes slægt/)).toBeNull();
+  });
+
   it('drill-tryk i Aarbogen er et aktivt valg: noteres i »Senest set«', () => {
     const noteret: string[] = [];
     render(<TreeView {...props} focusId="A" onNoter={(id) => noteret.push(id)} />);
