@@ -46,6 +46,17 @@ test('buildAux: estateList og estateById rummer alle godser, også ejerløse (so
   expect(aux.ownersByEstate['1']?.[0]).toMatchObject({ period: '1700-†', periodeRaw: '(1700-†)' });
 });
 
+test('buildAux: et embedes periode beholder den parentes, der hører til teksten (som web)', () => {
+  const aux = buildAux({ ...base,
+    orgs: [{ id: 1, navn: 'Prøveregimentet', slags: null }] as never,
+    relations: [
+      { id: 1, subjekt_type: 'person', subjekt_id: 9, objekt_type: 'organisation', objekt_id: 1, rolle: 'kaptajn', periode_raw: '1712 (3. aug.)' },
+      { id: 2, subjekt_type: 'person', subjekt_id: 9, objekt_type: 'organisation', objekt_id: 1, rolle: 'oberst', periode_raw: '(1715-20)' },
+    ] as never,
+  });
+  expect(aux.officesBy['9']?.map((o) => o.period)).toEqual(['1712 (3. aug.)', '1715-20']);
+});
+
 test('buildAux: orgListe + medieListe felt-map', () => {
   const aux = buildAux({ ...base,
     orgs: [{ id: 1, navn: 'Hæren', slags: 'myndighed' }] as never,

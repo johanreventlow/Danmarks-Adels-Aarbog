@@ -136,6 +136,8 @@ SELECT pg_temp.ar_import('pp-grund','pp-grund-a') \g /dev/null
 SELECT pg_temp.pp_ark('pp-grund') \g /dev/null
 \elif :{?program_l2}
 \ir tillaeg-l2-ende-opsaet.sql
+\elif :{?program_l3}
+\ir tillaeg-l3-pakke-opsaet.sql
 \elif :{?program_nye}
 -- De kendte: far (-97301, uden livsdatoer), et dødt par med en dateret vielse (-97302 og -97303) og et par med et barn uden for målet (-97304, -97305 og
 -- -97306). -97309 bærer kun den bogpost, listens personaer deler.

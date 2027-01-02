@@ -71,6 +71,10 @@ raekker(slags,lever,fam) AS (
   UNION ALL SELECT 'konklusioner',coalesce(CASE c.target_type WHEN 'fact' THEN x.lever ELSE r.lever END,true),CASE c.target_type WHEN 'fact' THEN x.fam ELSE r.fam END
     FROM public.conclusion c LEFT JOIN fakta x ON c.target_type='fact' AND x.id=c.target_id LEFT JOIN forhold r ON c.target_type='relation' AND r.id=c.target_id
   UNION ALL SELECT 'citationer',coalesce(a.hele,true),a.fam FROM public.citation c LEFT JOIN paastande a ON a.id=c.assertion_id
+  -- Uden familie: målingen familie for familie tæller kun det, en pakke med nye personer kender.
+  UNION ALL SELECT 'forhold',coalesce(lever,false),NULL::bigint FROM forhold
+  UNION ALL SELECT 'godser',false,NULL::bigint FROM public.estate
+  UNION ALL SELECT 'organisationer',false,NULL::bigint FROM public.organisation
   UNION ALL SELECT 'familier',x.id IN (SELECT id FROM f),x.id FROM public.family x
   UNION ALL SELECT 'medlemsraekker',x.person_id IN (SELECT id FROM p),x.family_id FROM public.family_member x
   UNION ALL SELECT 'billeder',x.id IN (SELECT id FROM lb),(SELECT max(h.fam) FROM forhold h WHERE h.media=x.id) FROM public.media x
@@ -91,7 +95,9 @@ raekker(slags,lever,fam) AS (
       CASE del WHEN 'paastande' THEN (e->>'id')::bigint WHEN 'henvisninger' THEN (e->>'assertion_id')::bigint END AS paastand FROM dele) d
     LEFT JOIN fakta fx ON fx.id=d.faktum LEFT JOIN paastande ax ON ax.id=d.paastand),
 slags(slags) AS (SELECT unnest(ARRAY['personer','fakta','paastande','konklusioner','citationer','familier','medlemsraekker','billeder','person_fakta',
-  'familie_kilder','kreds','slaegt_familier'])),
+  'familie_kilder','kreds','slaegt_familier'])
+  -- Kun når programmet beder om dem (en pakke med forhold); alle andre svar har de tolv.
+  UNION ALL SELECT unnest(ARRAY['forhold','godser','organisationer']) FROM g WHERE g.g ? 'forhold'),
 antal AS (SELECT s.slags,count(*) FILTER (WHERE r.lever) AS nulevende,count(*) FILTER (WHERE r.lever IS FALSE) AS andre FROM slags s LEFT JOIN raekker r USING (slags) GROUP BY 1),
 -- Kun ved en måling: de samme rækker talt familie for familie, for de familier, `virkningsfamilier` nævner (eller »alle«).
 pr_familie AS (SELECT y.fam,y.hvem,jsonb_object_agg(y.slags,y.n) AS antal FROM (

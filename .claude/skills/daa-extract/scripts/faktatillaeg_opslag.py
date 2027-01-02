@@ -7,6 +7,7 @@ har, og ellers rummer den kun `ikke_gods`-rækker, som aldrig står i `ids`. God
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import re
 import sys
@@ -71,6 +72,30 @@ def _rens(tekst: str | None) -> tuple[str, tuple]:
     s = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s+", " ", s)).strip(" ,;:")
     s = re.sub(r"\s+til$", "", re.sub(r"^til\s+", "", s, flags=re.I), flags=re.I)
     return s, parenteser
+
+
+# Samme tegn som i private.tillaeg_maal_navneform: blanktegn og parentestegn bliver mellemrum, usynlige tegn forsvinder.
+_FORM_TEGN = {ord(c): " " for c in "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+              "\u2028\u2029\u202f\u205f\u3000()"} | {c: None for c in (0xAD, *range(0x200B, 0x2010), *range(0x202A, 0x202F), *range(0x2060, 0x2065), 0xFEFF)}
+# Tegn, der aldrig må stå i et nyt navn; samme som i private.tillaeg_kort_tekst_ok.
+_NAVN_FORBUDT = re.compile("^ | $|  |[\x01-\x1f\x7f-\xa0\xad\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2588\u3000\ufeff]")
+
+
+def maal_navneform(navn: str) -> str:
+    """Navnet, som serveren sammenligner nye og kendte mål på (trinnet nyt_maal). Snævrere end søgningen nedenfor."""
+    s = unicodedata.normalize("NFC", navn.translate(_FORM_TEGN)).lower()
+    return " ".join(x for x in s.split(" ") if x)
+
+
+def maal_navn_ok(navn: str) -> bool:
+    """Om serveren tager imod navnet på et nyt mål, som det er skrevet."""
+    return (len(navn) <= 200 and any(c.isalpha() or c.isdecimal() for c in navn) and unicodedata.is_normalized("NFC", navn)
+            and not _NAVN_FORBUDT.search(navn))
+
+
+def maal_noegle(art: str, navn: str) -> str:
+    """Nøglen i elementet tillaeg:nyt_maal:<nøgle>; art er gods eller organisation."""
+    return hashlib.sha256(f"{art}:{maal_navneform(navn)}".encode()).hexdigest()
 
 
 def _gods_navn(tekst: str | None) -> _Navn:

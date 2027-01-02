@@ -185,6 +185,12 @@
 # Vielsetrinnets faktum har en familie som subjekt, og påstanden har NULL som objekt. Mediegrenen nås aldrig.
 2	private.tillaeg_trin_vielse	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
 
+# Forholdstrinnet skriver kun fra en person til et gods eller en organisation, og påstanden har NULL som objekt. Mediegrenen nås aldrig.
+2	private.tillaeg_trin_forhold	private.validate_polymorf_subjekt_findes (trigger)	media	KEY SHARE	id=r.id
+# De to triggere kører kun for samme_som, ikke_samme_som, henviser_til og fejlpost_af, som trinnet afviser (TILLAEG_FORHOLD_ROLLE), før det skriver.
+2	private.tillaeg_trin_forhold	private.guard_identity_mutation_snapshot (trigger)	private.identity_mutation_generation	NO KEY UPDATE	singleton
+2	private.tillaeg_trin_forhold	private.relation_postmarkering_guard (trigger)	anden:daa-postmarkering	eksklusiv	-
+
 # Kun grundlagets egen fortrydelse når sætningen: et tillæg opretter ingen personer, og uden personer i sættet kaldes funktionen ikke for tabellen person.
 2	red_apply_reimport_import_reverse	private.import_fortryd_slet_tabel	private.creation_import_disposition	NO KEY UPDATE	d.id=kort.id AND private.tillaeg_kort_fortrudt(kort.import_id,kort.koersel)
 
