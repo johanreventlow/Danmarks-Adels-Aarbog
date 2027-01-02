@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson } from '../index';
 import type { Model } from '../types';
-import { byggStaveordbog, delAarstal, ingenTitel, levetid, matchNavn, personForslag, personTraef, roererPerioden, soeg, stavemaader, STANDARD_FILTRE } from '../soeg';
+import { byggStaveordbog, delAarstal, hoererTil, ingenTitel, levetid, matchNavn, personForslag, personTraef, roererPerioden, slaegtsvalg, soeg, stavemaader, STANDARD_FILTRE, valgteSlaegter } from '../soeg';
+import { modelForSlaegt } from '../slaegtsregister';
 
 const P = (id: string, name: string, born: number | null = null, died: number | null = null): AppPerson =>
   ({ id, name, born, died, years: '', title: '', bio: '', privat: false, koen: null });
@@ -247,5 +248,63 @@ describe('søgning, som man siger det (#820, R38-02/04/09)', () => {
   });
   it('personTraef uden søgeord giver alle i alfabetisk orden og kræver kun personerne', () => {
     expect(personTraef({ persons: model.persons }, '').map((p) => p.id)).toEqual(['6', '2', '5', '1', '3', '4']);
+  });
+});
+
+describe('valg af slægt', () => {
+  // Ask: a1 ⚭ k (uden slægt), barn nn. Birk: b1, gift med a2 (Ask). fri hører ikke til nogen.
+  const model = {
+    ...buildModel({
+      persons: [P('a1', 'Asger Ask'), P('a2', 'Ane Ask'), P('k', 'Karen Holm'), P('nn', 'N. N.'), P('b1', 'Bent Birk'), P('fri', 'Anna')],
+      unions: [{ id: 'u1', p1: 'a1', p2: 'k', p2_name: null, year: null }, { id: 'u2', p1: 'b1', p2: 'a2', p2_name: null, year: null }],
+      parentChild: [{ union: 'u1', parent: 'a1', child: 'nn' }, { union: 'u1', parent: 'k', child: 'nn' }],
+    }),
+    lineage: { byPerson: { a1: ['slaegt:1:lineage:5'], a2: ['slaegt:1:lineage:6'], nn: ['slaegt:1:lineage:5'], b1: ['slaegt:2:lineage:7'] }, list: [], navn: {} },
+    navneformer: { 2: ['Byrk'] },
+  } as unknown as Model;
+  const slaegter = [{ id: '1', slug: 'ask', navn: 'Ask' }, { id: '2', slug: 'birk', navn: 'Birk' }];
+  const godser = [{ id: 'e1', navn: 'Askholm', slags: 'gods', ownerCount: 1, ejerIds: ['k'] }, { id: 'e2', navn: 'Birkholm', slags: 'gods', ownerCount: 1, ejerIds: ['b1'] }];
+  const f = (x: Partial<typeof STANDARD_FILTRE>) => ({ ...STANDARD_FILTRE, ...x });
+  const s = (x: Partial<typeof STANDARD_FILTRE>, liste: typeof slaegter = slaegter) => soeg(model, godser, f(x), undefined, liste);
+  const ider = (x: Partial<typeof STANDARD_FILTRE>) => s(x).personer.map((p) => p.id).sort();
+
+  it('de samme personer som på slægtens forside, også ægtefællen uden slægt, men ikke en fra en anden slægt', () => {
+    expect(ider({ slaegter: ['ask'] })).toEqual(['a1', 'a2', 'k', 'nn']);
+    expect(ider({ slaegter: ['ask'] })).toEqual(modelForSlaegt(model, '1').persons.map((p) => p.id).sort());
+    expect(ider({ slaegter: ['ask', 'birk'] })).toEqual(['a1', 'a2', 'b1', 'k', 'nn']);
+    expect(ider({})).toHaveLength(6);
+  });
+  it('en ukendt slægt giver intet, aldrig stille alle; med kun én synlig slægt er alle med', () => {
+    expect(ider({ slaegter: ['findes-ikke'] })).toEqual([]);
+    expect(s({ slaegter: ['ask'] }, [slaegter[0]]).personer).toHaveLength(6);
+  });
+  it('besiddelserne følger slægten, også når ejeren er en ægtefælle', () => {
+    expect(s({ type: 'besiddelser', slaegter: ['ask'] }).godser.map((g) => g.id)).toEqual(['e1']);
+    expect(s({ q: 'holm', slaegter: ['birk'] }).godser.map((g) => g.id)).toEqual(['e2']);
+  });
+  it('slægterne er selv med i resultatet, også på en anden skrivemåde, men ikke under en afgrænsning', () => {
+    const navne = (x: Partial<typeof STANDARD_FILTRE>) => s(x).slaegter.map((r) => [r.slaegt.navn, r.maerker]);
+    expect(navne({ q: 'bir' })).toEqual([['Birk', [[0, 3]]]]);
+    expect(navne({ q: 'byrk' })).toEqual([['Birk', []]]);
+    for (const x of [{}, { q: 'ask', slaegter: ['ask'] }, { q: 'ask', fra: 1700 }, { q: 'ask 1700' }, { q: 'ask', type: 'personer' as const }]) expect(navne(x)).toEqual([]);
+  });
+  it('et gammelt link med kun en linje viser linjens slægt', () => {
+    expect(valgteSlaegter(model, f({ linje: 'slaegt:2:lineage:7' }), slaegter)).toEqual(['birk']);
+    expect(valgteSlaegter(model, f({ linje: 'x' }), slaegter)).toEqual([]);
+    expect(valgteSlaegter(model, f({ slaegter: ['ask'] }), slaegter)).toEqual(['ask']);
+  });
+  it('mange slægter: de valgte først, derefter højst otte fund', () => {
+    const mange = Array.from({ length: 20 }, (_, i) => ({ id: String(i), slug: `s${i}`, navn: `Slægt ${i}` }));
+    const v = slaegtsvalg(mange, ['s15'], '');
+    expect([v.vist.map((x) => x.slug).slice(0, 2), v.vist.length, v.flere]).toEqual([['s15', 's0'], 9, 11]);
+    expect(slaegtsvalg(mange, ['s15'], 'slægt 19').vist.map((x) => x.slug)).toEqual(['s15', 's19']);
+    expect(slaegtsvalg(slaegter, [], 'birk').vist).toEqual(slaegter);
+  });
+  it('et kort navn får at vide, hvor det hører til; et fuldt navn og en uden familie gør ikke', () => {
+    expect(['nn', 'a1', 'fri'].map((id) => hoererTil(model, id))).toEqual(['barn af Asger Ask', null, null]);
+    const gift = { ...model, byId: { ...model.byId, k: { ...model.byId.k, name: 'NN' } } };
+    expect(hoererTil(gift, 'k')).toBe('gift med Asger Ask');
+    const skjult = { ...gift, byId: { k: gift.byId.k } };
+    expect(hoererTil(skjult, 'k')).toBeNull(); // manden er ikke i læserens model og nævnes ikke
   });
 });

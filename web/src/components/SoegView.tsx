@@ -1,18 +1,21 @@
 // ---- Søgning (webredesign fase 6b, tegningen »Søgeresultater (web)«) ----
-// Søgeord og filtre ligger i adressen (/soeg?q=&type=&linje=&fra=&til=&sort=&bm=), så en søgning kan deles.
+// Søgeord og filtre ligger i adressen (/soeg?q=&type=&slaegt=&linje=&fra=&til=&sort=&bm=), så en søgning kan deles.
 // Uden søgeord viser siden alle personer (Personer i hovedmenuen lander her).
-import { useDeferredValue, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useDeferredValue, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { navigate } from '../router';
 import { linjerPrSlaegt } from '@daa/core';
-import { estatePath, personPath } from '../data/nav';
+import { estatePath, personPath, slaegtPath } from '../data/nav';
 import { slaegtOgLinje } from '../data/slaegter';
 import { useSlaegter } from '../data/useSlaegter';
+import { Doedskors } from './Doedskors';
 import { IkkeUdgivet } from './IkkeUdgivet';
+import { KortFejl } from './KortFejl';
+import { SlaegtsMaerke } from './SlaegtsMaerke';
 import { initials } from '../data/format';
 import {
-  byggStaveordbog, ingenTitel, LEVENDE_SKJULT_TEKST, soeg, soegSti, stavemaader, type Maerke, type SoegFiltre, type SoegType,
+  byggStaveordbog, hoererTil, ingenTitel, LEVENDE_SKJULT_TEKST, MAKS_SLAEGTSVALG, slaegtsvalg, soeg, soegSti, stavemaader, valgteSlaegter, type Maerke, type SoegFiltre, type SoegType,
 } from '../data/soeg';
 import type { EstateItem } from '../data/public';
 import type { LinjeEntry, Model } from '../data/types';
@@ -48,15 +51,22 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
   onFiltre: (sti: string) => void; // navigér (replace) til den nye søgeadresse
 }) {
   const smal = useSmalSkaerm();
-  const { slaegter } = useSlaegter();
+  const { slaegter, klar, fejl, proevIgen } = useSlaegter();
   const flere = slaegter.length > 1;
   const saet = (x: Partial<SoegFiltre>) => onFiltre(soegSti({ ...f, ...x }));
+  // Slægterne i adressen kan først slås op, når listen er hentet; indtil da ville et svar uden dem være forkert.
+  const slaegtMangler = !klar && f.slaegter.some((slug) => !slaegter.some((s) => s.slug === slug));
+  const valgte = valgteSlaegter(model, f, slaegter);
+  // En linje hører til én slægt, så den falder, når slægtsvalget ændres.
+  const skiftSlaegt = (slug: string) => saet({ slaegter: valgte.includes(slug) ? valgte.filter((x) => x !== slug) : [...valgte, slug], linje: null });
+  const [slaegtTekst, setSlaegtTekst] = useState('');
+  const valg = slaegtsvalg(slaegter, valgte, slaegtTekst);
   // Besiddelserne hentes først her (#622). Fundne personer vises straks, og besiddelserne kommer til under dem; men før de er
   // landet, ville »Ingen resultater« og »(0)« være forkerte svar.
   const res = useMemo(() => {
-    const r = model && soeg(model, estates ?? [], f, bogmaerker ?? undefined);
-    return r && (estates || f.type === 'personer' || (f.type === 'alt' && r.personer.length > 0)) ? r : null;
-  }, [model, estates, f, bogmaerker]);
+    const r = !slaegtMangler && model && soeg(model, estates ?? [], f, bogmaerker ?? undefined, slaegter);
+    return r && (estates || f.type === 'personer' || (f.type === 'alt' && r.personer.length + r.slaegter.length > 0)) ? r : null;
+  }, [model, estates, f, bogmaerker, slaegter, slaegtMangler]);
   // Andre stavemåder (Reventlow ↔ Reventlou) med antal træffere under de samme filtre; kun dem, der finder noget.
   // Review 37 Y7: ordbogen bygges én gang pr. model, og forslagene (op til tre ekstra søgninger) regnes på en
   // udskudt kopi af filtrene, så de aldrig forsinker selve indtastningen og hovedresultatet.
@@ -68,9 +78,9 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
   const andre = useMemo(() => {
     if (!model || !ordbog || !fUdskudt.q.trim()) return [];
     return stavemaader(ordbog, fUdskudt.q)
-      .map((q) => { const r = soeg(model, estates ?? [], { ...fUdskudt, q }, bogmaerker ?? undefined); return { q, n: r.personer.length + r.godser.length }; })
+      .map((q) => { const r = soeg(model, estates ?? [], { ...fUdskudt, q }, bogmaerker ?? undefined, slaegter); return { q, n: r.slaegter.length + r.personer.length + r.godser.length }; })
       .filter((x) => x.n > 0);
-  }, [model, ordbog, estates, fUdskudt, bogmaerker]);
+  }, [model, ordbog, estates, fUdskudt, bogmaerker, slaegter]);
   const stavLink = (x: { q: string; n: number }, medAntal: boolean) => (
     <Link href={soegSti({ ...f, q: x.q })} onNavigate={() => onFiltre(soegSti({ ...f, q: x.q }))} style={{ fontWeight: 600, color: T.bordeaux }}>
       {x.q}{medAntal ? ` (${x.n})` : ''}
@@ -91,24 +101,28 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
   const visGodser = f.type !== 'personer' && !!res?.godser.length;
   const personer = (res?.personer ?? []).map((p) => (flere ? { ...p, linje: slaegtOgLinje(model, p.id, p.linje, slaegter) } : p));
   const godser = res?.godser ?? [];
-  const aktive = [f.linje, f.fra, f.til, f.bm || null, f.type !== 'alt' || null].filter((x) => x != null).length;
+  const fundneSlaegter = res?.slaegter ?? [];
+  const aktive = [f.slaegter.length || null, f.linje, f.fra, f.til, f.bm || null, f.type !== 'alt' || null].filter((x) => x != null).length;
 
+  const chip = (noegle: string, on: boolean, indhold: ReactNode, onClick: () => void) => (
+    <button key={noegle} type="button" aria-pressed={on} onClick={onClick}
+      style={{ fontFamily: T.sans, fontSize: 12.5, lineHeight: '16px', fontWeight: 600, padding: '5px 11px', borderRadius: 18, border: `1px solid ${on ? T.bordeaux : T.lineStrong}`, background: on ? T.bordeaux : T.surfaceRaised, color: on ? T.onBordeaux : T.inkSecondary, cursor: 'pointer' }}>
+      {indhold}
+    </button>
+  );
   const linjeChip = (l: { linje: string | null; navn: string }) => {
     // En ældre udgavenøgle i adressen (delt link fra før slutreview I-1) markerer sin kanoniske chip.
     const on = (f.linje == null ? null : kanoniskLinje(model?.lineage, f.linje)) === l.linje;
-    return (
-      <button key={l.linje ?? 'alle'} type="button" aria-pressed={on} onClick={() => saet({ linje: l.linje })}
-        style={{ fontFamily: T.sans, fontSize: 12.5, lineHeight: '16px', fontWeight: 600, padding: '5px 11px', borderRadius: 18, border: `1px solid ${on ? T.bordeaux : T.lineStrong}`, background: on ? T.bordeaux : T.surfaceRaised, color: on ? T.onBordeaux : T.inkSecondary, cursor: 'pointer' }}>
-        {l.navn}
-      </button>
-    );
+    return chip(l.linje ?? 'alle', on, l.navn, () => saet({ ...(flere ? { slaegter: valgte } : {}), linje: l.linje }));
   };
+  const valgtSlaegt = valgte.length === 1 ? slaegter.find((s) => s.slug === valgte[0]) : undefined;
+  const slaegtensLinjer = valgtSlaegt ? linjerPrSlaegt([valgtSlaegt], linjer)[0]?.linjer ?? [] : [];
 
   const afgraens = (
     <aside aria-label="Afgræns" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <fieldset style={{ border: 0, margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <legend style={{ ...etiket, marginBottom: 8 }}>Type</legend>
-        {([['alt', 'Alt', personer.length + godser.length], ['personer', 'Personer', personer.length], ['besiddelser', 'Besiddelser', godser.length]] as [SoegType, string, number][]).map(([v, navn, n]) => (
+        {([['alt', 'Alt', fundneSlaegter.length + personer.length + godser.length], ['personer', 'Personer', personer.length], ['besiddelser', 'Besiddelser', godser.length]] as [SoegType, string, number][]).map(([v, navn, n]) => (
           <label key={v} style={{ display: 'flex', gap: 8, fontSize: 14, cursor: 'pointer' }}>
             <input type="radio" name="soeg-type" checked={f.type === v} onChange={() => saet({ type: v })} /> {navn}{res && estates ? ` (${n})` : ''}
           </label>
@@ -116,19 +130,20 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
       </fieldset>
       {(linjer.length > 0 || flere) && (
         <fieldset style={{ border: 0, margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <legend style={{ ...etiket, marginBottom: 8 }}>Slægt og linje</legend>
+          <legend style={{ ...etiket, marginBottom: 8 }}>{flere ? 'Slægt' : 'Slægt og linje'}</legend>
           {flere ? (
             <>
-              <div>{linjeChip({ linje: null, navn: 'Alle slægter' })}</div>
-              {slaegter.map((s) => {
-                const egne = linjerPrSlaegt([s], linjer)[0]?.linjer ?? [];
-                return (
-                  <div key={s.slug} role="group" aria-label={s.navn} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span style={{ fontSize: 14, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>{s.navn}{s.ikkeUdgivet && <IkkeUdgivet />}</span>
-                    {egne.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{egne.map((l) => linjeChip({ linje: l.linje, navn: l.navn ?? 'Linje uden navn' }))}</div>}
-                  </div>
-                );
-              })}
+              {slaegter.length > MAKS_SLAEGTSVALG && (
+                <input type="search" aria-label="Find slægt" placeholder="Find slægt" value={slaegtTekst} onChange={(e) => setSlaegtTekst(e.target.value)}
+                  style={{ fontFamily: T.sans, fontSize: 14, lineHeight: '20px', padding: 8, borderRadius: 9, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />
+              )}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                {chip('alle', valgte.length === 0, 'Alle slægter', () => saet({ slaegter: [], linje: null }))}
+                {valg.vist.map((s) => (
+                  <Fragment key={s.slug}>{chip(s.slug, valgte.includes(s.slug), s.navn, () => skiftSlaegt(s.slug))}{s.ikkeUdgivet && <IkkeUdgivet />}</Fragment>
+                ))}
+              </div>
+              {valg.flere > 0 && <span style={{ fontSize: 12.5, color: T.inkMuted }}>{valg.flere} flere. Skriv for at finde dem.</span>}
             </>
           ) : (
             <>
@@ -138,6 +153,12 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
               </div>
             </>
           )}
+        </fieldset>
+      )}
+      {flere && slaegtensLinjer.length > 0 && (
+        <fieldset style={{ border: 0, margin: 0, padding: 0, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <legend style={{ ...etiket, marginBottom: 8 }}>Linje</legend>
+          {[{ linje: null as string | null, navn: 'Alle linjer' }, ...slaegtensLinjer.map((l) => ({ linje: l.linje as string | null, navn: l.navn ?? 'Linje uden navn' }))].map(linjeChip)}
         </fieldset>
       )}
       <fieldset style={{ border: 0, margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -189,11 +210,18 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
         ) : <div style={{ flex: '1 1 220px', minWidth: 0 }}>{afgraens}</div>}
 
         <section aria-label="Resultater" style={{ flex: '999 1 640px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {!res ? <p style={{ margin: 0, color: T.inkMuted }}>Henter Aarbogen …</p> : (
+          {/* På telefonen er »Afgræns« foldet sammen; de valgte slægter står derfor også her. */}
+          {smal && flere && valgte.length > 0 && (
+            <div role="group" aria-label="Valgte slægter" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {slaegter.filter((s) => valgte.includes(s.slug)).map((s) => chip(s.slug, true, <>{s.navn} <span aria-hidden="true">×</span></>, () => skiftSlaegt(s.slug)))}
+            </div>
+          )}
+          {slaegtMangler && fejl ? <KortFejl tekst="Slægterne kunne ikke hentes." onProevIgen={proevIgen} /> : !res ? <p style={{ margin: 0, color: T.inkMuted }}>Henter Aarbogen …</p> : (
             <>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <p role="status" style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>
-                  {[visPersoner && (personer.length > 0 || f.type === 'personer') && `${personer.length} ${personer.length === 1 ? 'person' : 'personer'}`,
+                  {[fundneSlaegter.length > 0 && `${fundneSlaegter.length} ${fundneSlaegter.length === 1 ? 'slægt' : 'slægter'}`,
+                    visPersoner && (personer.length > 0 || f.type === 'personer') && `${personer.length} ${personer.length === 1 ? 'person' : 'personer'}`,
                     visGodser && `${godser.length} ${godser.length === 1 ? 'besiddelse' : 'besiddelser'}`].filter(Boolean).join(' · ') || 'Ingen resultater'}
                   {res.udenAar > 0 && ` · ${res.udenAar} uden årstal er ikke med`}
                 </p>
@@ -208,15 +236,34 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
                 </label>
               </div>
 
-              {andre.length > 0 && (personer.length > 0 || godser.length > 0) && (
+              {andre.length > 0 && fundneSlaegter.length + personer.length + godser.length > 0 && (
                 <p style={{ margin: 0, fontSize: 14, lineHeight: '20px', color: T.inkSecondary }}>
                   Andre stavemåder: {andre.map((x, i) => <span key={x.q}>{i > 0 && ' · '}{stavLink(x, true)}</span>)}
                 </p>
               )}
 
+              {fundneSlaegter.length > 0 && (
+                <>
+                  <h2 style={{ ...etiket, margin: '8px 0 0' }}>Slægter</h2>
+                  <ul style={{ listStyle: 'none', margin: 0, padding: 0, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 14 }}>
+                    {fundneSlaegter.map(({ slaegt: s, maerker }, i) => (
+                      <li key={s.slug} style={{ borderTop: i ? `1px solid ${T.line}` : undefined }}>
+                        <Link href={slaegtPath(s.slug)} style={{ display: 'flex', gap: smal ? 12 : 16, alignItems: 'center', padding: smal ? '12px 14px' : '14px 18px', textDecoration: 'none', color: T.ink }}>
+                          <SlaegtsMaerke slaegt={s} size={smal ? 36 : 44} monogram={
+                            <span aria-hidden="true" style={{ flex: 'none', width: smal ? 36 : 44, height: smal ? 36 : 44, boxSizing: 'border-box', borderRadius: '50%', border: `1px solid ${T.lineStrong}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: smal ? 18 : 22, color: T.bordeaux }}>{s.navn[0]}</span>
+                          } />
+                          <span style={{ fontFamily: T.serif, fontSize: 20, fontWeight: 600, lineHeight: '24px' }}><Fremhaev tekst={s.navn} maerker={maerker} /><Doedskors slug={s.slug} /></span>
+                          {s.ikkeUdgivet && <IkkeUdgivet />}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+
               {visPersoner && personer.length > 0 && (
                 <>
-                  {visGodser && <h2 style={{ ...etiket, margin: '8px 0 0' }}>Personer</h2>}
+                  {(visGodser || fundneSlaegter.length > 0) && <h2 style={{ ...etiket, margin: '8px 0 0' }}>Personer</h2>}
                   <ul style={{ listStyle: 'none', margin: 0, padding: 0, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 14 }}>
                     {personer.slice(0, antalVist).map((p, i) => (
                       <li key={p.id} style={{ borderTop: i ? `1px solid ${T.line}` : undefined }}>
@@ -224,7 +271,7 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
                           <span aria-hidden="true" style={{ width: smal ? 36 : 44, height: smal ? 36 : 44, borderRadius: 9999, background: T.surfaceSunken, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: smal ? 15 : 17, fontWeight: 600, color: T.bordeaux }}>{initials(p.name)}</span>
                           <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                             <span style={{ fontFamily: T.serif, fontSize: 20, fontWeight: 600, lineHeight: '24px' }}><Fremhaev tekst={p.name} maerker={p.maerker} /></span>
-                            <span style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{[p.years, p.title].filter(Boolean).join(' · ')}</span>
+                            <span style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{[p.years, p.title, model && hoererTil(model, p.id)].filter(Boolean).join(' · ')}</span>
                             {smal && p.linje && <span style={{ fontFamily: T.mono, fontSize: 11, lineHeight: '14px', color: T.inkSecondary, marginTop: 2 }}>{p.linje}</span>}
                           </span>
                           {!smal && p.linje && <span style={{ fontFamily: T.mono, fontSize: 11, lineHeight: '14px', padding: '3px 8px', borderRadius: 8, background: T.surfaceSunken, color: T.inkSecondary, whiteSpace: 'nowrap' }}>{p.linje}</span>}
@@ -243,7 +290,7 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
 
               {visGodser && (
                 <>
-                  {f.type === 'alt' && personer.length > 0 && <h2 style={{ ...etiket, margin: '16px 0 0' }}>Besiddelser</h2>}
+                  {f.type === 'alt' && fundneSlaegter.length + personer.length > 0 && <h2 style={{ ...etiket, margin: '16px 0 0' }}>Besiddelser</h2>}
                   <ul style={{ listStyle: 'none', margin: 0, padding: 0, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 14 }}>
                     {godser.map((g, i) => (
                       <li key={g.id} style={{ borderTop: i ? `1px solid ${T.line}` : undefined }}>
@@ -257,7 +304,7 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
                 </>
               )}
 
-              {(visPersoner ? personer.length : 0) + (visGodser ? godser.length : 0) === 0 && (
+              {fundneSlaegter.length + (visPersoner ? personer.length : 0) + (visGodser ? godser.length : 0) === 0 && (
                 <div style={{ padding: '12px 4px' }}>
                   <h2 style={{ margin: 0, fontFamily: T.serif, fontSize: 24, fontWeight: 600 }}>
                     {ingenTitel(f)}

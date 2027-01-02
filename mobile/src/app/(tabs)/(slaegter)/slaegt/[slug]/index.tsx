@@ -96,6 +96,9 @@ export default function SlaegtensSide() {
           <SlaegtsNavn accessibilityRole="header" slaegt={slaegt} size={Type.displayXl.fontSize} />
           {slaegt.ikkeUdgivet && <IkkeUdgivet />}
           {model && <Mono>{personer} {personer === 1 ? 'person' : 'personer'}{linjer > 0 || slaegter.length === 1 ? ` · ${linjer} ${linjer === 1 ? 'linje' : 'linjer'}` : ''}</Mono>}
+          <Pressable accessibilityRole="link" onPress={() => router.push({ pathname: '/soeg', params: slaegter.length > 1 ? { slaegt: slug } : {} })} style={styles.skift}>
+            <BtnLabel color={Colors.bordeaux}>Søg i {slaegt.navn} ›</BtnLabel>
+          </Pressable>
         </View>
         <View style={styles.grid}>
           {raekker.map(([venstre, hoejre]) => (

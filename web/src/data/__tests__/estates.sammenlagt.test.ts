@@ -53,7 +53,7 @@ describe('fetchEstates med sammenlagte godser (#471)', () => {
   it('søgningen finder ikke den sammenlagte række', async () => {
     const d = await fetchEstates();
     const model = { persons: [], byId: {}, lineage: [] } as never;
-    const r = soeg(model, d.estates, { q: 'Christianssæde', type: 'alle', sort: 'navn', linje: null, fra: null, til: null, bm: false } as never);
+    const r = soeg(model, d.estates, { q: 'Christianssæde', type: 'alle', sort: 'navn', slaegter: [], linje: null, fra: null, til: null, bm: false } as never);
     expect(r.godser.map((g) => g.id)).toEqual(['5']);
   });
   it('en kreds i sammenlagt_i er ingen sammenlægning: begge rækker står i listen, som i mobilen (#529)', async () => {
