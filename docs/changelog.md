@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — »Det er min forfar« på web
+
+Den, der ikke selv står i Aarbogen, kan nu vælge sin nærmeste forfar på Min side, som i appen. Stamtræet, kortet, »Er vi i familie?« og personsiderne tager udgangspunkt i forfaren og siger »din forfar«,
+aldrig »dig«. Personsiden siger også slægtskabet, fx »Din forfars onkel«; det gør appen ikke endnu. Valget gemmes kun i browseren, og forfarens aner kommer ikke i kortets adresse. Ingen databaseændring.
+
 ## 2027-01-02 — Kortets valg står i adressen, og Tilbage husker kortet
 
 Kortet på web skriver valgte slægter, en persons steder eller aner og perioden i adressen, så et kort kan deles med et link. »Dine aner« kommer aldrig med; de huskes kun i browserens egen

@@ -4,6 +4,7 @@
 // sig selv uden også at lukke detaljepanelet.
 import { useEffect, useRef, useState } from 'react';
 import { linjernesStamfaedre, linjernesYngste, slaegtensStamfader, slaegtIdAfNoegle, synligeSenestSet } from '@daa/core';
+import { useErForfar } from '../data/migRolle';
 import { medSlaegt } from '../data/slaegter';
 import { useSlaegter } from '../data/useSlaegter';
 import type { Model } from '../data/types';
@@ -28,6 +29,7 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg, onG
     document.addEventListener('mousedown', klik);
     return () => { document.removeEventListener('keydown', tast); document.removeEventListener('mousedown', klik); };
   }, [aaben]);
+  const erForfar = useErForfar();
   const navn = (id: string) => model.byId[id]?.name ?? '';
   // Linjernes stamfædre: slægten har ingen fælles stamfar i data (projektejeren 29/11). Uden linjer: slægtens rod.
   // … og i samme blok: linjens yngste (senest fødte, man må se), så man kan starte i toppen eller bunden af linjen.
@@ -50,7 +52,7 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg, onG
   const genveje: { id: string; etiket: string; under: string }[] = [];
   const rod = linjer.length ? null : slaegtensStamfader(model);
   if (rod) genveje.push({ id: rod, etiket: '▲ Slægtens stamfader', under: navn(rod) });
-  const mig = meId && model.byId[meId] ? { id: meId, etiket: '★ Mig', under: navn(meId) } : null; // øverst (projektejeren 29/11)
+  const mig = meId && model.byId[meId] ? { id: meId, etiket: erForfar ? '★ Min forfar' : '★ Mig', under: navn(meId) } : null; // øverst (projektejeren 29/11)
   const senest = synligeSenestSet(senestSet, model);
   const vaelg = (id: string) => { setAaben(false); onVaelg(id); };
   const knap = { display: 'block', width: '100%', textAlign: 'left' as const, background: 'none', border: 0, padding: '8px 4px', cursor: 'pointer', fontFamily: T.sans, color: T.ink };

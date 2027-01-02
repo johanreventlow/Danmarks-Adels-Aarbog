@@ -7,6 +7,7 @@ import {
 } from '@daa/core';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
 import { kortSti, laesKortAdresse } from '../data/kortAdresse';
+import { useErForfar } from '../data/migRolle';
 import type { Slaegt } from '../data/nav';
 import type { EstateItem } from '../data/public';
 import type { GeoPoint, LinjeEntry, Model } from '../data/types';
@@ -66,6 +67,7 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   geoLoading: boolean; geoFejl: boolean; onProevGeoIgen: () => void; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
 }) {
   const smal = useSmalSkaerm(KORT_SMAL);
+  const erForfar = useErForfar();
   const [valg, setValg] = useState<Valg>(laesValg);
   const [udsnit, setUdsnit] = useState<{ bbox: Udsnit; zoom: number } | null>(null);
   const [flyt, setFlyt] = useState<{ bbox: Udsnit; minZoom?: number; genskab?: boolean } | null>(null);
@@ -222,7 +224,7 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
   const navnAf = (id: string) => model?.byId?.[id]?.name ?? null;
   const valgteNavne = slugs.map((slug) => slaegter.find((s) => s.slug === slug)?.navn ?? slug);
   const personNavn = person && (person.id === meId ? 'Dine' : navnAf(person.id));
-  const viserTekst = person ? (person.id === meId ? { egne: 'Dine steder', aner: 'Dine aner', familier: 'Dine aner med familier' }[person.kreds]
+  const viserTekst = person ? (person.id === meId ? `${erForfar ? 'Din forfars' : 'Dine'} ${{ egne: 'steder', aner: 'aner', familier: 'aner med familier' }[person.kreds]}`
     : `${personNavn}${{ egne: '', aner: ': aner', familier: ': aner med familier' }[person.kreds]}`)
     : valgteNavne.length ? valgteNavne.join(', ').replace(/, ([^,]*)$/, ' og $1') : 'Alle slægter';
   const hvad = viserKunGodser ? (ilandsdel.length === 1 ? 'gods' : 'godser') : ilandsdel.length === 1 ? 'sted' : 'steder';
@@ -269,7 +271,7 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
       {estatesFejl && <p>Besiddelserne kunne ikke hentes, så de mangler på kortet.</p>}
       {noget && sted && (
         <KortStedBoks key={sted.noegle} iPanel sted={sted} personNavn={navnAf} onVaelgPerson={onPickPerson} onVaelgGods={onPickEstate} onLuk={() => juster({ sted: null })}
-          top={<StedFortaelling sted={sted} model={model} slaegter={slaegter} valgte={person ? [] : slugs} slaegterAf={slaegterAf} fra={fra} kreds={fraKreds} erMig={fra === meId} onPerson={onPickPerson} />} />
+          top={<StedFortaelling sted={sted} model={model} slaegter={slaegter} valgte={person ? [] : slugs} slaegterAf={slaegterAf} fra={fra} kreds={fraKreds} erMig={!erForfar && fra === meId} onPerson={onPickPerson} />} />
       )}
       {noget && sted && (
         <>
@@ -286,7 +288,7 @@ export function FaelleskortView({ model, slaegter, estates, estatesFejl, meId, g
             </div>
           )}
           {slugs.length > 1 && vaabenvalg && <HerMoedes steder={moeder} slaegterAf={slaegterAf} stedSlaegter={vaabenvalg.stedSlaegter} slaegter={slaegter} onSted={(s) => visSted(s)} />}
-          {kreds ? person?.kreds !== 'egne' && <PersonerPaaKortet steder={ilandsdel} model={model} kreds={kreds} aner={fraKreds} estates={estates ?? INGEN_ESTATES} erMig={person?.id === meId} onPerson={onPickPerson} />
+          {kreds ? person?.kreds !== 'egne' && <PersonerPaaKortet steder={ilandsdel} model={model} kreds={kreds} aner={fraKreds} estates={estates ?? INGEN_ESTATES} erMig={!erForfar && person?.id === meId} onPerson={onPickPerson} />
             : slaegter.length > 1 && <SlaegterPaaKortet steder={ilandsdel} slaegter={slaegter} slaegterAf={slaegterAf} valgte={slugs} kunGodser={viserKunGodser} onSlaegt={(slug) => visSlaegter([slug])} />}
           {person?.kreds !== 'egne' && <BedstBelyste steder={efterVaegt} ejere={ejertal} onSted={(s) => visSted(s)} />}
           {!valgtLandsdel && <PanelListe titel="Landsdele" raekker={landsdelsraekker(landsdele.filter((l) => !l.udland))} />}

@@ -223,3 +223,19 @@ test.describe('login', () => {
     expect(db.skrivninger).toEqual([]);
   });
 });
+
+// Den, der ikke selv står i Aarbogen, vælger en forfar på Min side; valget huskes og styrer ordene på personsiden og i stamtræet.
+test('»Det er min forfar« huskes og bruges på personsiden og i stamtræet', async ({ page }) => {
+  await mock(page);
+  await page.goto('/min-side');
+  await page.getByRole('radio', { name: 'Det er min forfar' }).check();
+  await page.getByRole('combobox').fill('Ida');
+  await page.getByRole('option', { name: /Ida Eksempel/ }).click();
+  await expect(page.getByTestId('min-side-valgt')).toHaveText(/^Din forfar i Aarbogen: Ida Eksempel/);
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Det er min forfar' })).toBeChecked();
+  await page.getByRole('link', { name: /^Ida Eksempel/ }).click();
+  await expect(page.getByTestId('slaegtskab-kontekst')).toHaveText('Det er din forfar');
+  await page.getByRole('navigation').getByRole('link', { name: 'Stamtræ' }).first().click();
+  await expect(page.getByRole('group', { name: /^Stamtræet/ }).getByText('Din forfar')).toBeVisible();
+});

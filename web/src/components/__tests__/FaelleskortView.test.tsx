@@ -18,6 +18,7 @@ vi.mock('../../data/public', () => ({ fetchEstateOwners: (...a: unknown[]) => fe
 const { FaelleskortView } = await import('../FaelleskortView');
 const { navigate } = await import('../../router');
 
+const { MigRolleContext } = await import('../../data/migRolle');
 const P = (id: string, name: string, koen: 'mand' | 'kvinde', born: number): AppPerson => ({ id, name, born, died: null, years: `* ${born}`, title: '', bio: '', privat: false, koen });
 const punkt = (p: Partial<GeoPoint>): GeoPoint => ({
   placeId: 'x', navn: 'Prøveby', lat: 55.3, lon: 10.4, kind: 'fødsel', personId: null, estateId: null, unionId: null, year: null, stedType: null,
@@ -257,4 +258,13 @@ it('et gemt udsnit vises også, når valget ingen steder har', () => {
   window.history.replaceState({ kort: { lag: [] }, kortUdsnit: [9, 55, 10, 56] }, '', '/kort');
   vis();
   expect(kortet.udsnit?.bbox).toEqual([9, 55, 10, 56]);
+});
+
+it('er den valgte en forfar, er det forfarens aner, og de kommer heller ikke i adressen', () => {
+  render(<MigRolleContext.Provider value="forfar"><FaelleskortView model={model} slaegter={SLAEGTER} estates={ESTATES} estatesFejl={false} meId="jeg" geoLoading={false} geoFejl={false} onProevGeoIgen={vi.fn()} onPickPerson={vi.fn()} onPickEstate={vi.fn()} /></MigRolleContext.Provider>);
+  tryk(/^Viser/);
+  expect(screen.queryByRole('button', { name: /^Dine aner/ })).toBeNull();
+  tryk(/^Din forfars aner/);
+  expect(screen.getByRole('heading', { level: 2, name: 'Din forfars aner' })).toBeTruthy();
+  expect(window.location.pathname + window.location.search).toBe('/kort');
 });
