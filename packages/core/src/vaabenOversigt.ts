@@ -18,22 +18,6 @@ export type VaabenOversigt<M> = {
   maerkeIder: Set<string>;
 };
 
-/** Svaret fra public_personvaaben som koblinger. En anden form er en fejl, ikke »ingen våben«. */
-export function laesPersonvaaben(svar: unknown): PersonVaabenKobling[] {
-  const { baerere, arvinger } = (svar ?? {}) as {
-    baerere?: { relation_id: number; person_id: number; vaaben_id: number; nedarves: boolean; navn: string | null; slaegter: number[] }[];
-    arvinger?: [number, number][];
-  };
-  if (!Array.isArray(baerere) || !Array.isArray(arvinger)) throw new Error('PERSONVAABEN_SVAR_UGYLDIGT');
-  return [
-    ...baerere.map((b): PersonVaabenKobling => ({ ejerType: 'person', ejerId: String(b.person_id), vaabenId: String(b.vaaben_id),
-      baerer: { relationId: String(b.relation_id), navn: b.navn ?? 'Person uden navn', nedarves: b.nedarves, slaegtIder: b.slaegter.map(String) } })),
-    ...arvinger.map(([person, vaaben]): PersonVaabenKobling => ({ ejerType: 'person', ejerId: String(person), vaabenId: String(vaaben) })),
-  ];
-}
-
-export const baererTekst = (b: VaabenBaerer): string => b.nedarves ? `${b.navn} og efterkommerne i mandslinjen` : b.navn;
-
 // Farvebilledet er våbnets første brugbare billede, der ikke er et mærke. Har våbnet kun sit eget mærke, er det også
 // farvebilledet: ét billede kan være begge dele (projektejeren 7/12); med årbogstonen slået til tegner web det lille
 // mærke gennem årbogsfiltret (SlaegtsMaerke, foreløbig slået fra). Et medie, der er mærke for et andet våben (erMaerke), bliver aldrig farve.
