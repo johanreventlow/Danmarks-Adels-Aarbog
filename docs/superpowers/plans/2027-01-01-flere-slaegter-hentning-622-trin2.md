@@ -133,6 +133,14 @@ Stamtræet er ikke ændret, men fik også flere afvisninger end før. Databasens
 Ny udgave var hurtigst i 46 af 60 par, typisk med ca. 1 sekund. **Afvisningerne er ikke blevet sjældnere:** 11 af 60 åbninger mod 12 af 60. Det er nu mest `public_slaegt_udsnit` selv, der rammer grænsen på 3 sekunder (14 af 22
 afviste kald). Målet om ingen `57014` er ikke nået, og del 2 kan ikke ventes at nå det alene. Mål fremover altid gammel og ny skiftevis.
 
+**Hvorfor databasen stadig afviser kald (undersøgt 2/1-2027, kun læsning):**
+
+- *Målt:* ét kald af `public_slaegt_udsnit` ad gangen gik godt 14 af 14 gange (0,7-1,3 s). To eller tre samtidige gik godt, indtil alle på én gang hang i 2-3 s og derefter var hurtige igen. Det sker uden hjemmesiden og uden andre brugere.
+- *Målt:* under udfaldene ventede ingen forespørgsel på lås, disk eller netværk. En ren regneopgave ved siden af gik i normalt tempo ved et udfald, men blev op til 15 gange langsommere, når en hel side blev hentet direkte.
+- *Målt:* efter en pause åbnes alle 10 forbindelser på ny i samme øjeblik, når næste besøgende kommer. De første sidefulde er langsommere.
+- *Målt:* er `/api/forside-data` ikke gemt (fx lige efter en udgivelse), tager den 10,8 s at bygge, og siden laver ca. 50 kald i stedet for 25.
+- *Sandsynligt, ikke bevist:* maskinen mangler hukommelse (224 MB er sat af til databasens egen cache på den mindste størrelse). Supabases egen side over hukommelse og swap kan af- eller bekræfte det.
+
 ### Opgave 2: Udsnittet som model
 
 **Filer:** opret `web/src/data/udsnit.ts`; prøv i `web/src/data/__tests__/udsnit622.test.ts` (databasens egne svar i `tests/fixtures/udsnit-622.json`) og `web/src/data/__tests__/udsnit.test.ts`;
