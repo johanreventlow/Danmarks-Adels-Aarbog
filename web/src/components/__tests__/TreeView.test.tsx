@@ -40,50 +40,48 @@ const search = {
 const props = { model, onPick: () => {}, onFocus: () => {}, hasBookmark: () => false, onToggleBookmark: () => {}, search };
 
 describe('TreeView', () => {
-  it('kortene er ægte ankre til /person/<id>; fokuskortet er ikke et link, men har »Åbn personsiden«', () => {
-    render(<TreeView {...props} focusId="A" />);
-    expect(screen.getByText('Bo').closest('a')?.getAttribute('href')).toBe('/person/C1');
+  it('kortene er ægte ankre til /person/<id>; et klik vælger personen uden ny historik', () => {
+    const onPick = vi.fn(), onFocus = vi.fn();
+    render(<TreeView {...props} onPick={onPick} onFocus={onFocus} focusId="A" />);
     expect(screen.getByText('Far').closest('a')?.getAttribute('href')).toBe('/person/F');
-    const fokus = screen.getByText('Anna').closest('[aria-current]');
-    expect(fokus).not.toBeNull();
-    expect(screen.getByText('Anna').closest('a')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Åbn personsiden' }).getAttribute('href')).toBe('/person/A');
-  });
-
-  it('venstreklik på et børne-navn kalder onPick præcis én gang (kortet navigerer ikke også selv)', () => {
-    const onPick = vi.fn();
-    render(<TreeView {...props} onPick={onPick} focusId="A" />);
+    expect(screen.getByRole('link', { name: 'Åbn personsiden for Anna' }).getAttribute('href')).toBe('/person/A');
     fireEvent.click(screen.getByText('Bo'));
-    expect(onPick).toHaveBeenCalledTimes(1);
-    expect(onPick).toHaveBeenCalledWith('C1');
+    expect(onFocus.mock.calls).toEqual([['C1']]);
+    expect(onPick).not.toHaveBeenCalled();
   });
 
   it('cmd-klik på et navn lader browseren åbne ny fane UDEN at kortet også navigerer', () => {
-    const onPick = vi.fn();
-    render(<TreeView {...props} onPick={onPick} focusId="A" />);
+    const onFocus = vi.fn();
+    render(<TreeView {...props} onFocus={onFocus} focusId="A" />);
     fireEvent.click(screen.getByText('Bo'), { metaKey: true });
-    expect(onPick).not.toHaveBeenCalled();
+    expect(onFocus).not.toHaveBeenCalled();
   });
 
   it('kolonne-variantens anker-kolonne har intet link (ikke-klikbar i dag)', () => {
     render(<TreeView {...props} focusId="A" />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     expect(screen.getByText('Anna').closest('a')).toBeNull();
     expect(screen.getByText('Far').closest('a')?.getAttribute('href')).toBe('/person/F');
   });
 
-  it('viser Fokus-variant som standard: rækker med etiketter, Fokus-knappen trykket', () => {
+  it('Familie er det første, man ser; Slægt og Aarbogen er de to andre visninger', () => {
     render(<TreeView {...props} focusId="A" />);
-    expect(screen.getByRole('button', { name: 'Fokus' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Kolonner' }).getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByText('Gift')).toBeTruthy();
-    expect(screen.getByText('2 børn')).toBeTruthy();
-    expect(screen.queryByText('Bedsteforældre')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Familie' }).getAttribute('aria-pressed')).toBe('true');
+    for (const v of ['Slægt', 'Aarbogen']) expect(screen.getByRole('button', { name: v }).getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('Kolonner default: Forældre + Fokus + Børn synlige (begge retninger)', () => {
+  it('søgeresultaterne skjuler træet, men »I familie?« venter stadig på svaret', () => {
+    const { rerender } = render(<TreeView {...props} focusId="A" />);
+    fireEvent.click(screen.getByRole('button', { name: 'I familie?' }));
+    rerender(<TreeView {...props} focusId="A" search={{ ...search, query: 'Ida', showResults: true }} />);
+    expect(screen.queryByRole('group', { name: /^Stamtræet/ })).toBeNull();
+    rerender(<TreeView {...props} focusId="G1" />);
+    expect(screen.getByRole('status').textContent).toMatch(/^Ida .*Annas barnebarn/);
+  });
+
+  it('Aarbogen default: Forældre + Fokus + Børn synlige (begge retninger)', () => {
     render(<TreeView {...props} focusId="A" />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     expect(screen.getByText('Forældre')).toBeTruthy();
     expect(screen.getByText('Børn')).toBeTruthy();
     expect(screen.getByText('Far')).toBeTruthy();
@@ -97,10 +95,10 @@ describe('TreeView', () => {
     expect(screen.getAllByText('›').length).toBeGreaterThan(0); // Bo har barn
   });
 
-  it('drill-tryk i Kolonner er et aktivt valg: noteres i »Senest set«', () => {
+  it('drill-tryk i Aarbogen er et aktivt valg: noteres i »Senest set«', () => {
     const noteret: string[] = [];
     render(<TreeView {...props} focusId="A" onNoter={(id) => noteret.push(id)} />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     fireEvent.click(screen.getByText('Far'));
     expect(noteret).toEqual(['F']);
   });
@@ -108,7 +106,7 @@ describe('TreeView', () => {
   it('ane-drill: vælg Far → Bedsteforældre-kolonne + onFocus (ikke onPick)', () => {
     let picked: string | null = null, focused: string | null = null;
     render(<TreeView model={model} focusId="A" onPick={(id) => (picked = id)} onFocus={(id) => (focused = id)} hasBookmark={() => false} onToggleBookmark={() => {}} search={search} />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     fireEvent.click(screen.getByText('Far'));
     expect(focused).toBe('F');
     expect(picked).toBeNull();
@@ -119,7 +117,7 @@ describe('TreeView', () => {
 
   it('efterkommer-drill: vælg Bo → Børnebørn-kolonne', () => {
     render(<TreeView {...props} focusId="A" />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     fireEvent.click(screen.getByText('Bo'));
     expect(screen.getByText('Børnebørn')).toBeTruthy();
     expect(screen.getByText('Ida')).toBeTruthy();
@@ -127,7 +125,7 @@ describe('TreeView', () => {
 
   it('reset (BLOCKER-fix): ekstern nav til en node der er i down men IKKE frontier → nulstiller', () => {
     const { rerender } = render(<TreeView {...props} focusId="A" />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     fireEvent.click(screen.getByText('Bo'));  // down=[Bo]
     fireEvent.click(screen.getByText('Ida')); // down=[Bo, Ida] → Oldebørn (Emil) vises
     expect(screen.getByText('Oldebørn')).toBeTruthy();
@@ -149,7 +147,7 @@ describe('TreeView', () => {
       N1: [{ sourceId: '1', linje: 'III', lineageId: '10', parentLineageId: null, lokal: 1, gennem: 1, kuld: null }],
     };
     render(<TreeView model={fbModel} focusId="P" onPick={() => {}} onFocus={() => {}} hasBookmark={() => false} onToggleBookmark={() => {}} search={search} />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     expect(screen.queryByText('muligt slægtled')).toBeNull();
     expect(screen.queryByText('Nabo Et')).toBeNull(); // ingen kandidat vist uden markering
   });
@@ -170,7 +168,7 @@ describe('TreeView — marker-gatet kandidat-kolonne (Phase C)', () => {
 
   it('viser kandidat-kolonne med ordlyd, proveniens, kuld-grupper og "muligt slægtled"-tags', () => {
     render(<TreeView model={cModel} focusId="P" onPick={() => {}} onFocus={() => {}} hasBookmark={() => false} onToggleBookmark={() => {}} search={search} />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     expect(screen.getByText(/11\. slægtled · III-linjen/)).toBeTruthy();
     expect(screen.getByText('Mulige forældre — kilden navngiver dem ikke')).toBeTruthy();
     expect(screen.getByText('Kilde: DAA 1939 s.97')).toBeTruthy();
@@ -184,7 +182,7 @@ describe('TreeView — marker-gatet kandidat-kolonne (Phase C)', () => {
   it('klik på kandidat re-ankrer via onFocus (ren navigation, ingen skrivning)', () => {
     let picked: string | null = null, focused: string | null = null;
     render(<TreeView model={cModel} focusId="P" onPick={(id) => (picked = id)} onFocus={(id) => (focused = id)} hasBookmark={() => false} onToggleBookmark={() => {}} search={search} />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     fireEvent.click(screen.getByText('Nabo Et'));
     expect(focused).toBe('N1');
     expect(picked).toBeNull();
@@ -209,7 +207,7 @@ describe('TreeView — nedad-projektion (uforbundne i næste slægtled)', () => 
 
   it('børne-kolonnen viser de sikre børn OG en "uforbundne i dette slægtled"-sektion med neutral ordlyd', () => {
     render(<TreeView model={dModel} focusId="G" onPick={() => {}} onFocus={() => {}} hasBookmark={() => false} onToggleBookmark={() => {}} search={search} />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     expect(screen.getByText('Sikkert Barn')).toBeTruthy();      // bevist barn urørt
     expect(screen.getByText('Uforbundne — placeret efter slægtled, ikke forældreskab')).toBeTruthy();
     expect(screen.getByText('Kilden forbinder dem ikke opad — står i næste slægtled i linjen')).toBeTruthy();
@@ -220,17 +218,17 @@ describe('TreeView — nedad-projektion (uforbundne i næste slægtled)', () => 
   it('klik på en uforbunden re-ankrer via onFocus (ren navigation)', () => {
     let focused: string | null = null;
     render(<TreeView model={dModel} focusId="G" onPick={() => {}} onFocus={(id) => (focused = id)} hasBookmark={() => false} onToggleBookmark={() => {}} search={search} />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     fireEvent.click(screen.getByText('Wulf'));
     expect(focused).toBe('W');
   });
 });
 
 describe('stamtræets fokus (Task 5)', () => {
-  it('klik på kortet i fokus i Kolonner åbner profilen; navnet linker til personsiden', () => {
+  it('klik på kortet i fokus i Aarbogen åbner profilen; navnet linker til personsiden', () => {
     const onOpen = vi.fn();
     render(<TreeView {...props} focusId="A" onOpen={onOpen} />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     const navn = screen.getAllByText('Anna').find((e) => e.closest('a'))!;
     expect(navn.closest('a')!.getAttribute('href')).toBe('/person/A');
     fireEvent.click(navn);
@@ -240,7 +238,7 @@ describe('stamtræets fokus (Task 5)', () => {
   it('»⌖ Centrér« gør den valgte til ny midte', () => {
     const onPick = vi.fn(), onMidte = vi.fn();
     const { rerender } = render(<TreeView {...props} focusId="A" onPick={onPick} onMidte={onMidte} onOpen={() => {}} />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     fireEvent.click(screen.getByText('Far'));
     rerender(<TreeView {...props} focusId="F" onPick={onPick} onMidte={onMidte} onOpen={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: /Centrér/ }));
@@ -253,7 +251,7 @@ describe('stamtræets fokus (Task 5)', () => {
 
   it('nulstilToken: samme fokus efter drill gør personen til midte', () => {
     const { rerender } = render(<TreeView {...props} focusId="A" onOpen={() => {}} nulstilToken={0} />);
-    fireEvent.click(screen.getByText('Kolonner'));
+    fireEvent.click(screen.getByText('Aarbogen'));
     fireEvent.click(screen.getByText('Far'));
     rerender(<TreeView {...props} focusId="F" onOpen={() => {}} nulstilToken={0} />);
     expect(screen.getByRole('button', { name: /Centrér/ })).toBeTruthy();
