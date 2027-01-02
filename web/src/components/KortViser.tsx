@@ -41,7 +41,14 @@ export function KortViser({ model, slaegter, steder, valgte, person, mig, onSlae
       {fundne ? (
         <div aria-live="polite">
           {gruppe('Steder', fundne.steder, fundne.steder.slice(0, MAKS).map((s) => <button key={s.noegle} type="button" style={raekke} onClick={() => onSted(s)}>{s.navn}</button>))}
-          {gruppe('Slægter', fundne.slaegter, fundne.slaegter.slice(0, MAKS).map(({ slaegt }) => <button key={slaegt.slug} type="button" style={raekke} onClick={() => { setTekst(''); onSlaegter([slaegt.slug]); }}>{slaegt.navn}</button>))}
+          {gruppe('Slægter', fundne.slaegter, fundne.slaegter.slice(0, MAKS).map(({ slaegt: { slug, navn } }) => {
+            const valgt = valgte.includes(slug);
+            return (
+              <button key={slug} type="button" disabled={fuldt && !valgt} style={{ ...raekke, ...(fuldt && !valgt ? { opacity: 0.5, cursor: 'default' } : {}) }}
+                onClick={() => { setTekst(''); if (!valgt) onSlaegter([...valgte, slug]); }}>{navn}</button>
+            );
+          }))}
+          {fuldt && fundne.slaegter.length > 0 && <p style={note}>Højst fire slægter ad gangen.</p>}
           {gruppe('Personer', fundne.personer, fundne.personer.slice(0, MAKS).map((p) => (
             <button key={p.id} type="button" style={raekke} onClick={() => { setTekst(''); onPerson(p.id, 'egne'); }}>{p.name} <span style={{ fontFamily: T.sans, fontSize: 13, color: T.inkMuted }}>{p.years}</span></button>
           )))}

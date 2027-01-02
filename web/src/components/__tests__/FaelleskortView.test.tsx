@@ -111,6 +111,23 @@ it('søgningen finder steder, slægter og personer', () => {
   expect(screen.getByText('Intet her hedder sådan.')).toBeTruthy();
 });
 
+it('en slægt fra søgningen lægges til de valgte, højst fire', () => {
+  const mange = ['Ask', 'Birk', 'Ceder', 'Dun', 'Eg'].map((navn, i) => ({ id: String(i + 1), slug: navn.toLowerCase(), navn })) as unknown as typeof SLAEGTER;
+  vis({ slaegter: mange });
+  tryk('Alle slægter');
+  const soegOgTryk = (navn: string) => { fireEvent.change(screen.getByRole('searchbox'), { target: { value: navn } }); tryk(navn); };
+  const valgte = () => kortet.vaaben?.map((v) => v.slug);
+  soegOgTryk('Ask');
+  soegOgTryk('Birk');
+  soegOgTryk('Birk');
+  expect(valgte()).toEqual(['ask', 'birk']);
+  soegOgTryk('Ceder');
+  soegOgTryk('Dun');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Eg' } });
+  expect(screen.getByRole('button', { name: 'Eg' })).toHaveProperty('disabled', true);
+  expect(screen.getByText('Højst fire slægter ad gangen.')).toBeTruthy();
+});
+
 it('stedets boks: din forbindelse, og en fejl i ejerne siges', async () => {
   fetchEstateOwners.mockRejectedValue(new Error('opdigtet'));
   vis();
