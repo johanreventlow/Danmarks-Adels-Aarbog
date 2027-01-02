@@ -74,6 +74,17 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Kun plancher på allowlisten.** Plancherne har intet sidetal, så kreditlinjen siger »planche ved s. N«. De 6 våbentavler er ikke med.
 - **Samme indlæsningsprogram** (`R/billeder-2018-20-load.R`) læser nu også andre udgavers manifest. Billeder, liste og manifest ligger kun i det private kilderepo.
 
+## BESLUTTET: køn, som Claude har læst i bogen, må bruges (projektejeren, 2027-01-02)
+
+- **Gælder** personerne fra Ahlefeldt (1929) og Bardenfleth (1948) og kommende bøger efter samme regel (issue #1012). Det ændrer reglen for 7b om, at modellen ikke udtrækker køn (2026-12-07, punkt 7).
+- **Reglen** (`tools/koen/koen_fordeling.py`): kønnet sættes, når bogens ord viser det, eller når en anden person med samme fornavn har samme køn efter bogens ord. To gæt støtter ikke hinanden.
+  Bruges fornavnet af begge køn, sættes intet.
+- **Ægtefællerne** følger novemberreglen: alle ægtefæller skal have samme, kendte køn.
+- **Aldrig:** et køn, der allerede står, ændres ikke, og en person, der kan være nulevende, sættes ikke af reglen. Uenighed og manglende støtte kommer på en liste til projektejeren.
+- **De 35 uden støtte** er gennemset samme dag og sættes: 34 af projektejeren, og den sidste, fordi bogen viser, at mor og mormor har samme navn.
+- *Forbehold:* både læsningen og stikprøven (110 af 110 ens) er lavet af Claude, så enkelte fejl kan slippe igennem.
+- Fremgangsmåde og forslaget til nye bøger: `docs/runbooks/2027-01-02-koen-fra-boegerne.md`. Intet er kørt i databasen endnu.
+
 ## BESLUTTET: våbnet står i blæk ved en person og i farve, hvor slægten er emnet (projektejeren, 2027-01-01)
 
 - **Regel:** På forsidens personkort og i slægtsbjælken tegnes det lille våben i årbogstonen. Slægtsregistret, personsidens slægtskort og våbensiden viser fuld farve.
