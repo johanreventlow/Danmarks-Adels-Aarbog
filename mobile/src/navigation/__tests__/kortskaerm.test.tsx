@@ -16,6 +16,7 @@ import { Colors, Radius, Space } from '../../theme/tokens';
 const mockFlyvTil = jest.fn<void, Parameters<DaaKortRef['flyvTil']>>();
 const mockVisUdsnit = jest.fn<void, Parameters<DaaKortRef['visUdsnit']>>();
 let mockKort: ComponentProps<typeof DaaKort>;
+let mockStartzoom = 12; // kortet melder sit udsnit, når det er klar; 12 er så tæt på, at alle steder vises
 
 jest.mock('../../components/kort/DaaKort', () => {
   const React = jest.requireActual('react');
@@ -24,6 +25,7 @@ jest.mock('../../components/kort/DaaKort', () => {
     DaaKort: React.forwardRef((props: ComponentProps<typeof DaaKort>, ref: React.ForwardedRef<DaaKortRef>) => {
       mockKort = props;
       React.useImperativeHandle(ref, () => ({ flyvTil: mockFlyvTil, visUdsnit: mockVisUdsnit }));
+      React.useEffect(() => props.onUdsnitAendret([8, 54.5, 15.2, 57.8], mockStartzoom, false), []);
       return <View testID="grundkort" />;
     }),
   };
@@ -181,7 +183,7 @@ test.each([true, false])('har søgefelt og piller i trækzonen og viser personen
   expect(mockVisUdsnit).toHaveBeenLastCalledWith(expect.arrayContaining([
     expect.objectContaining({ noegle: stedsnoegle(conradsSted) }),
     expect.objectContaining({ noegle: stedsnoegle(gods) }),
-  ]), mockKort.bundPadding);
+  ]), mockKort.bundPadding, undefined);
 
   slaaLagFra('Fødsel', 'Vielse', 'Død', 'Begravelse');
   expect(screen.getByText('Conrad Prøvesen · 1 sted')).toBeOnTheScreen();
@@ -748,4 +750,85 @@ test('Android: Tilbage rydder en søgning, der er skrevet i et allerede åbnet f
   soegEfter('con');
   act(() => expect(back.mock.lastCall![1]({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true));
   expect(soegefelt()).toHaveDisplayValue('');
+});
+
+describe('det fælles kort med flere slægter', () => {
+  const slaegter = [{ id: '1', slug: 'ask', navn: 'Ask' }, { id: '2', slug: 'birk', navn: 'Birk' }];
+  const paaFyn = { ...foedsel, placeId: 'fynby', navn: 'Prøvenæs', lat: 55.3, lon: 10.4 };
+  const fynsGods = { ...gods, lat: 55.25, lon: 10.5 };
+  const jyskGods: GeoPoint = { ...gods, placeId: 'jg', estateId: 'jysk', navn: 'Prøveholm', lat: 57.05, lon: 9.9 };
+  const punkter = [paaFyn, fynsGods, jyskGods];
+  const flere = {
+    model, slaegter, aux: soegeAux,
+    geo: { points: punkter, byPerson: { '1': [paaFyn] }, byEstate: { gods: fynsGods, jysk: jyskGods } },
+  };
+  const visFlere = (zoom: number) => {
+    mockStartzoom = zoom;
+    useStore.setState(flere as never);
+    render(<KortSkaerm fane />);
+  };
+  const zoomTil = (zoom: number) => act(() => mockKort.onUdsnitAendret(DANMARK_BBOX, zoom, false));
+  afterEach(() => { mockStartzoom = 12; });
+
+  test('langt ude står landsdelene med antal godser, og kortet siger, at resten venter', () => {
+    visFlere(5);
+    expect(screen.getByRole('header', { name: 'Landsdele' })).toBeOnTheScreen();
+    expect(screen.getByText('Kun godser vises på afstand. Zoom ind for at se resten.')).toBeOnTheScreen();
+    expect(mockKort.overblik).toEqual({ kunGodser: true, landsdele: [
+      expect.objectContaining({ id: 'nordjylland', antal: 1 }), expect.objectContaining({ id: 'fyn', antal: 1 }),
+    ] });
+    fireEvent.press(screen.getByRole('button', { name: 'Vis alle slags steder' }));
+    expect(mockKort.overblik).toMatchObject({ kunGodser: false, landsdele: [{ id: 'nordjylland', antal: 1 }, { id: 'fyn', antal: 2 }] });
+    expect(screen.queryByText(/^Kun godser vises/)).toBeNull();
+  });
+
+  test('en valgt landsdel bliver stående, til man vælger hele Danmark', () => {
+    visFlere(5);
+    fireEvent.press(screen.getByRole('button', { name: 'Fyn, 1 gods' }));
+    expect(mockVisUdsnit).toHaveBeenLastCalledWith([expect.objectContaining({ navn: 'Prøvegård' })], mockKort.bundPadding, 6.6);
+    expect(screen.getByRole('header', { name: 'Fyn · 1 gods' })).toBeOnTheScreen();
+    zoomTil(10);
+    expect(screen.getByRole('header', { name: 'Fyn · 2 steder' })).toBeOnTheScreen();
+    expect(screen.queryByText('Prøveholm')).toBeNull();
+    const kald = mockVisUdsnit.mock.calls.length;
+    act(() => mockKort.onLandsdelTryk('fyn')); // samme landsdel igen flytter kortet dertil igen
+    expect(mockVisUdsnit).toHaveBeenCalledTimes(kald + 1);
+    fireEvent.press(screen.getByRole('button', { name: 'Vis hele Danmark' }));
+    zoomTil(5);
+    expect(screen.getByRole('header', { name: 'Landsdele' })).toBeOnTheScreen();
+  });
+
+  test('Android: Tilbage går fra landsdelen til hele Danmark', () => {
+    const back = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+    visFlere(5);
+    act(() => mockKort.onLandsdelTryk('fyn'));
+    act(() => expect(back.mock.lastCall![1]({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true));
+    expect(screen.getByRole('header', { name: 'Landsdele' })).toBeOnTheScreen();
+  });
+
+  test('en periode ændrer ikke, hvilke slags steder der vises, men et valgt lag gør', () => {
+    visFlere(5);
+    iFiltre({ periode: { fra: 1500, til: 1600 } });
+    expect(mockKort.overblik).toMatchObject({ kunGodser: true });
+    iFiltre({ periode: null, lag: ['foedsel'] });
+    expect(mockKort.overblik).toMatchObject({ kunGodser: false, landsdele: [{ id: 'fyn', antal: 1 }] });
+  });
+
+  test('en valgt slægt viser alle sine steder på enhver afstand, og »Ryd« giver alle slægter igen', () => {
+    visFlere(5);
+    iFiltre({ slaegter: ['ask'] });
+    expect(mockKort.overblik).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Landsdele' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Slægter: Ask' })).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: 'Vis alle slægter' }));
+    expect(mockKort.overblik).not.toBeNull();
+  });
+
+  test('en slægt kan findes i kortets søgefelt og bliver da den valgte', () => {
+    visFlere(5);
+    soegEfter('birk');
+    fireEvent.press(screen.getByRole('button', { name: /^Birk/ }));
+    expect(screen.getByRole('button', { name: 'Slægter: Birk' })).toBeOnTheScreen();
+    expect(soegefelt()).toHaveDisplayValue('');
+  });
 });

@@ -13,20 +13,24 @@ import { Body, Kicker, Serif } from '../Typography';
 import { StedRaekke } from './StedIndholdVisning';
 
 type Gods = KortSoegeresultat['godser'][number];
+type Slaegtstraef = KortSoegeresultat['slaegter'][number];
 type Resultat = { noegle: string } & (
+  | { art: 'slaegt'; traef: Slaegtstraef }
   | { art: 'person'; person: KortSoegeresultat['personer'][number] }
   | { art: 'sted'; sted: KortSted }
   | { art: 'gods'; gods: Gods }
 );
 
-export function KortSoegeresultater({ resultater, onPerson, onSted, onGods }: {
+export function KortSoegeresultater({ resultater, onSlaegt, onPerson, onSted, onGods }: {
   resultater: KortSoegeresultat;
+  onSlaegt(slug: string): void;
   onPerson(id: string): void;
   onSted(sted: KortSted): void;
   onGods(gods: Gods): void;
 }) {
   const kanRulle = useArkKanRulle();
   const grupper: { title: string; data: Resultat[] }[] = [
+    { title: 'Slægter', data: resultater.slaegter.map((traef) => ({ art: 'slaegt', noegle: `slaegt:${traef.slaegt.slug}`, traef })) },
     { title: 'Personer', data: resultater.personer.map((person) => ({ art: 'person', noegle: person.id, person })) },
     { title: 'Steder', data: resultater.steder.map((sted) => ({ art: 'sted', noegle: sted.noegle, sted })) },
     { title: 'Godser', data: resultater.godser.map((gods) => ({ art: 'gods', noegle: gods.id, gods })) },
@@ -43,6 +47,15 @@ export function KortSoegeresultater({ resultater, onPerson, onSted, onGods }: {
       renderSectionHeader={({ section }) => <Kicker accessibilityRole="header">{section.title}</Kicker>}
       renderItem={({ item }) => {
         switch (item.art) {
+          case 'slaegt': {
+            const { slaegt: { slug, navn, ikkeUdgivet }, maerker } = item.traef;
+            return (
+              <Soegeraekke navn={navn} maerker={maerker} detaljer={`Vis slægten på kortet${ikkeUdgivet ? ' · ikke udgivet' : ''}`}
+                onTryk={() => onSlaegt(slug)}>
+                <InitialBadge name={navn} size={NavigationSize.listCrest} bg={Colors.surfaceSunken} />
+              </Soegeraekke>
+            );
+          }
           case 'sted':
             return <StedRaekke sted={item.sted} onTryk={onSted} />;
           case 'person': {

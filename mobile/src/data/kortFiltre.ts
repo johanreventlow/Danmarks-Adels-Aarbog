@@ -1,12 +1,13 @@
 import { kanoniskLinje, kanoniskeLinjer, KORT_LAG, lagFor, periodeStatus, type KortLag, type Periode, type GeoPoint, type Model } from '@daa/core';
 import type { Aux } from './types';
 
-export type KortFiltre = { linje: string | null; lag: KortLag[]; periode: Periode | null; visUdenAar: boolean };
-export const STANDARD_KORTFILTRE: KortFiltre = { linje: null, lag: [...KORT_LAG], periode: null, visUdenAar: true };
+// slaegter: de valgte slægters slug på det fælles kort; tom = alle. De afgrænser geodata i useKortData, ikke punkterne her.
+export type KortFiltre = { slaegter: string[]; linje: string | null; lag: KortLag[]; periode: Periode | null; visUdenAar: boolean };
+export const STANDARD_KORTFILTRE: KortFiltre = { slaegter: [], linje: null, lag: [...KORT_LAG], periode: null, visUdenAar: true };
 export type GodsEjere = Pick<Aux, 'ownersByEstate' | 'estateById'>;
 
 export function filtreAktive(f: KortFiltre): number {
-  return Number(f.linje !== null) + Number(f.lag.length < KORT_LAG.length) + Number(f.periode !== null);
+  return Number(f.slaegter.length > 0) + Number(f.linje !== null) + Number(f.lag.length < KORT_LAG.length) + Number(f.periode !== null);
 }
 
 // En synlig person hører til linjen, når en af personens kanoniske linjer er linjens kanoniske nøgle.

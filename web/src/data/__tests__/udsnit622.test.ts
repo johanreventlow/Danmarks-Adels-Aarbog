@@ -209,13 +209,13 @@ describe('hvilke slægter en person og en besiddelse vises under', () => {
     }
   });
 
-  it('besiddelserne har de samme slægter; standardslægten er et særskilt svar her', () => {
+  it('besiddelserne har de samme slægter, også ingen', () => {
     const laeser: LaeserSlaegt[] = [{ slug: 'reventlow', navn: 'Standard' }, ...fil.slaegter.map((s) => ({ id: String(s.id), slug: `s${s.id}`, navn: s.navn }))];
     expect(fil.besiddelser.map((b) => b.estate_id)).toEqual(fil.godser);
     for (const b of fil.besiddelser) {
       const ejerIds = fil.ejere.filter((e) => e.estate_id === b.estate_id && erBesiddelse(e.rolle)).map((e) => String(e.person_id));
       const klient = besiddelsensSlaegter({ ejerIds }, model, laeser).map((s) => s.id ?? 'standard').sort();
-      expect(b.slaegter.length ? b.slaegter.map(String) : ['standard'], String(b.estate_id)).toEqual(klient);
+      expect(b.slaegter.map(String), String(b.estate_id)).toEqual(klient);
     }
     expect(fil.besiddelser.filter((b) => b.slaegter.length).length).toBeGreaterThan(4);
   });

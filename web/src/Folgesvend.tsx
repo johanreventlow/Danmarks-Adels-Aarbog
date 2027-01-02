@@ -599,12 +599,13 @@ export default function Folgesvend() {
       return slaegtIder ? [{ ...taelt(e), slaegtIder, ...((e.ejerIds ?? []).every(kendt) ? {} : { ownerCount: 0 }) }] : [];
     });
   }, [estates, grundlag, udsnit, udsnitsside, estateSlaegter, slaegterneFejlede]);
-  // Slægtens egne besiddelser (gennem ejerne); de ukoblede bliver hos standardslægten.
+  // Slægtens egne besiddelser (gennem ejerne).
   const estatesHer = useMemo(() => (estatesVist && grundlag && slaegtPersoner && sideSlaegt
     ? estatesVist.filter((e) => besiddelsensSlaegter(e, grundlag, slaegter).some((s) => s.slug === sideSlaegt.slug)) : estatesVist), [estatesVist, grundlag, slaegtPersoner, slaegter, sideSlaegt]);
   const denneBesiddelse = estateId ? estatesVist?.find((e) => e.id === estateId) ?? ikkeGods.find((e) => e.id === estateId) ?? null : null;
   const besiddelsensSlaegt = denneBesiddelse && model && slaegtPersoner ? besiddelsensSlaegter(denneBesiddelse, model, slaegter)[0] : null;
   const besiddelsesSlug = besiddelsensSlaegt?.slug ?? slug;
+  const besiddelseUdenSlaegt = !!(denneBesiddelse && model && slaegtPersoner) && !besiddelsensSlaegt; // står kun i søgningen
   const geoHer = useMemo(() => {
     const geo = grundlag?.geo;
     if (!geo || geo === EMPTY_GEO || !personerHer || !slaegtModel) return geo;
@@ -1193,9 +1194,9 @@ export default function Folgesvend() {
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} onVaelg={findSlaegtskab} />
             : mode === 'estates' ? <EstatesView estates={estateId ? estatesVist : estatesHer} hoererUnder={hoererUnder} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}
               estateId={estateId} estate={denneBesiddelse} info={estateInfo} ejere={ejere} onRetryEjere={() => setEjereForsoeg((n) => n + 1)}
-              slaegt={besiddelsensSlaegt ?? sideSlaegt ?? SLAEGTER[0]} geo={estateId ? model?.geo : geoHer} geoLoading={geoLoading} geoFejl={geoFejl} onBehovGeo={bedOmGeo} onProevGeoIgen={proevGeoIgen} onOpen={(id) => { setEstateId(id); navigate(estatePath(id)); }} onPickOwner={visPerson}
+              slaegt={besiddelseUdenSlaegt ? null : besiddelsensSlaegt ?? sideSlaegt ?? SLAEGTER[0]} geo={estateId ? model?.geo : geoHer} geoLoading={geoLoading} geoFejl={geoFejl} onBehovGeo={bedOmGeo} onProevGeoIgen={proevGeoIgen} onOpen={(id) => { setEstateId(id); navigate(estatePath(id)); }} onPickOwner={visPerson}
               besiddelserHref={pathForMode('estates', besiddelsesSlug)} onBesiddelser={() => { setEstateId(null); navigate(pathForMode('estates', besiddelsesSlug)); }}
-              slaegtensKortHref={pathForMode('kort', besiddelsesSlug)} onSlaegtensKort={() => goToMode('kort', besiddelsesSlug)} />
+              slaegtensKortHref={besiddelseUdenSlaegt ? undefined : pathForMode('kort', besiddelsesSlug)} onSlaegtensKort={() => goToMode('kort', besiddelsesSlug)} />
             : mode === 'arms' ? <SlaegtensArmsView slaegt={sideSlaegt ?? SLAEGTER[0]} galleri={vaabenGalleri && vaabenGalleri.grundlag === vaabenGrundlag ? vaabenGalleri.billeder : null} />
             : mode === 'about' && udsnitAf.tilstand !== 'findesIkke' ? <AboutView key={slug} slaegt={sideSlaegt ?? SLAEGTER[0]} model={slaegtModel} feedModel={feedModel} about={about} aboutFejl={aboutFejl || aboutUkendt} onProevAboutIgen={() => { setAboutFejl(false); if (aboutUkendt) slaegtsliste.proevIgen(); }} estateCount={estatesFejl || slaegterneFejlede ? null : estatesHer?.length ?? null} onPick={visPerson}
                 feed={{ estates: estatesHer, arms, meId: meCanon, focusId, bookmarkedIds: bookmarkIds,
