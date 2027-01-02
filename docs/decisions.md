@@ -582,6 +582,8 @@ Et uafhængigt review (Claude) af den del, slutreviewet ikke nåede, fandt ingen
 - **Søgning, stamtræ og »Er vi i familie?« henter fortsat hele slægten** (punkt 1b). Målt lokalt med opdigtede personer: klar efter ca. 3,3 s ved
   2.000 personer og ca. 10-11 s ved 20.000. Med dagens ca. 1.800 personer haster det ikke, men det skal løses, før basen vokser væsentligt.
   Mål igen efter hver større import. Personsiden er ikke berørt: den henter det samme ved 2.000 og 20.000 personer.
+  *Opfølgning 2/1-2027:* stamtræet vises nu af slægtens udsnit, før hele registret er hentet (PR #1055). Hele registret hentes stadig bagefter,
+  så databasens arbejde er ikke mindre; søgning og »Er vi i familie?« venter fortsat på det.
 
 ## BESLUTTET: tre valg til redaktionens Overblik (#552, 2026-12-25)
 
