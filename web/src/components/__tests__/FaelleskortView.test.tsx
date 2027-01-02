@@ -10,13 +10,13 @@ import type { GeoMap } from '../GeoMap';
 type KortProps = ComponentProps<typeof GeoMap>;
 let kortet: KortProps;
 vi.mock('../lazyMaps', () => ({ GeoMap: (p: KortProps) => { kortet = p; return <div>{p.filtre}{p.hele?.bund}{p.tomTekst}</div>; }, MapFallback: () => <p>Venter</p> }));
-vi.mock('../../router', () => ({ navigate: vi.fn() }));
 vi.mock('../../data/useSlaegtsVaaben', () => ({
   useVaabenMaerker: (slugs: string[] = []) => slugs.map((slug) => ({ slug, navn: slug, url: null })), useSlaegtsVaaben: () => null,
 }));
 const fetchEstateOwners = vi.fn();
 vi.mock('../../data/public', () => ({ fetchEstateOwners: (...a: unknown[]) => fetchEstateOwners(...a) }));
 const { FaelleskortView } = await import('../FaelleskortView');
+const { navigate } = await import('../../router');
 
 const P = (id: string, name: string, koen: 'mand' | 'kvinde', born: number): AppPerson => ({ id, name, born, died: null, years: `* ${born}`, title: '', bio: '', privat: false, koen });
 const punkt = (p: Partial<GeoPoint>): GeoPoint => ({
@@ -45,7 +45,7 @@ const tryk = (navn: string | RegExp) => fireEvent.click(screen.getByRole('button
 const kryds = (navn: string) => fireEvent.click(screen.getByRole('checkbox', { name: navn }));
 const steder = () => kortet.points.map((p) => p.navn).sort();
 
-beforeEach(() => { fetchEstateOwners.mockResolvedValue([]); });
+beforeEach(() => { window.history.replaceState(null, '', '/kort'); fetchEstateOwners.mockResolvedValue([]); });
 afterEach(cleanup);
 
 it('begynder med alle slægter: godserne pr. landsdel, og resten efter ønske', () => {
@@ -57,14 +57,14 @@ it('begynder med alle slægter: godserne pr. landsdel, og resten efter ønske', 
   expect(kortet.overblik).toMatchObject({ kunGodser: false, landsdele: [{ id: 'fyn', antal: 3 }] });
 });
 
-it('en landsdel kan vælges, og Tilbage genskaber valget og stedet på kortet', () => {
+it('en landsdel kan vælges, og Tilbage genskaber valget og stedet på kortet', async () => {
   vis();
   act(() => kortet.onUdsnit!([8, 54, 15, 58], 6));
   tryk(/^Fyn/);
   expect(screen.getByRole('heading', { level: 2, name: 'Fyn' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Vis hele Danmark' })).toBeTruthy();
   tryk('‹ Tilbage');
-  expect(kortet.udsnit?.bbox).toEqual([8, 54, 15, 58]);
+  await waitFor(() => expect(kortet.udsnit?.bbox).toEqual([8, 54, 15, 58]));
   expect(screen.queryByRole('button', { name: '‹ Tilbage' })).toBeNull();
 });
 
@@ -181,4 +181,55 @@ it('henter og fejler uden at vise et tomt kort', () => {
   cleanup();
   vis({ estates: null, estatesFejl: true });
   expect(screen.getByText(/Besiddelserne kunne ikke hentes/)).toBeTruthy();
+});
+
+const adresse = () => window.location.pathname + window.location.search;
+
+it('valget står i adressen, og browserens Tilbage går ét valg tilbage', async () => {
+  vis();
+  tryk(/^Viser/);
+  kryds('Ask');
+  expect(adresse()).toBe('/kort?slaegt=ask');
+  kryds('Birk');
+  expect(adresse()).toBe('/kort?slaegt=ask,birk');
+  act(() => window.history.back());
+  await waitFor(() => expect(steder()).toEqual(['Askeby', 'Prøvegård']));
+  expect(adresse()).toBe('/kort?slaegt=ask');
+});
+
+it('et delt link åbner de samme slægter og den samme periode, og ukendte slægter springes over', () => {
+  window.history.replaceState(null, '', '/kort?slaegt=ask,findesikke&fra=1700&til=1799');
+  vis();
+  expect(steder()).toEqual(['Askeby', 'Prøvegård']);
+  expect(kortet.periode).toEqual({ fra: 1700, til: 1799 });
+});
+
+it('»Dine aner« kommer aldrig i adressen, men huskes i historikken', () => {
+  const foerste = vis();
+  tryk(/^Viser/);
+  tryk(/^Dine aner/);
+  expect(steder()).toEqual(['Askeby', 'Birkeby', 'Prøvegård']);
+  expect(adresse()).toBe('/kort');
+  foerste.unmount(); // til en anden side og tilbage igen
+  vis();
+  expect(screen.getByRole('heading', { level: 2, name: 'Dine aner' })).toBeTruthy();
+  expect(adresse()).toBe('/kort');
+});
+
+it('et link med læserens egen person mister den i adressen, også når »Det er mig« vælges bagefter', () => {
+  const tal = { ...model, byId: { ...model.byId, 7: { ...model.byId.jeg, id: '7' } } } as Model;
+  window.history.replaceState(null, '', '/kort?person=7&kreds=aner&fra=1700&til=1799');
+  const { rerender } = vis({ model: tal, meId: null });
+  expect(adresse()).toBe('/kort?person=7&kreds=aner&fra=1700&til=1799');
+  rerender(<FaelleskortView model={tal} slaegter={SLAEGTER} estates={ESTATES} estatesFejl={false} meId="7" geoLoading={false} geoFejl={false} onProevGeoIgen={vi.fn()} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
+  expect(adresse()).toBe('/kort?fra=1700&til=1799');
+  expect(screen.getByRole('heading', { level: 2, name: 'Dine aner' })).toBeTruthy();
+});
+
+it('et menuklik på Kort begynder forfra', () => {
+  vis();
+  tryk(/^Viser/);
+  kryds('Ask');
+  act(() => navigate('/kort'));
+  expect(steder()).toEqual(['Askeby', 'Birkeby', 'Prøvegård']);
 });

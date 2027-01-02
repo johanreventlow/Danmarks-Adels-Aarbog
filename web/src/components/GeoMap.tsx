@@ -154,8 +154,8 @@ export function GeoMap({
   /** Slægterne, hvis våben står ved stederne, og stedernes slægter (stedets nøgle → slug). */
   vaaben?: readonly KortVaaben[];
   stedSlaegter?: ReadonlyMap<string, readonly string[]>;
-  /** Et nyt objekt flytter kortet dertil. */
-  udsnit?: { bbox: [number, number, number, number]; minZoom?: number } | null;
+  /** Et nyt objekt flytter kortet dertil. `genskab`: bbox er et udsnit, læseren har haft, og vises uden ekstra luft. */
+  udsnit?: { bbox: [number, number, number, number]; minZoom?: number; genskab?: boolean } | null;
   /** Kortet fylder siden (KortSide): ingen ramme, egne zoomknapper, plads i bunden og stedet i panelet i stedet for i en boks. */
   hele?: { bund?: ReactNode; bundHoejde: number; valgt: KortStedSamlet | null; onSted: (sted: KortStedSamlet) => void };
   /** true: tilpas til stederne i Danmark, Holsten og Skåne, hvis der er nogen. false: til alle steder, også dem uden
@@ -373,7 +373,7 @@ export function GeoMap({
     const map = mapRef.current;
     if (!map || !udsnit) return;
     const [v, s, o, n] = udsnit.bbox;
-    const k = map.cameraForBounds([[v, s], [o, n]], { padding: luft(rammeRef.current, callbacksRef.current.hele?.bundHoejde), maxZoom: 15 });
+    const k = map.cameraForBounds([[v, s], [o, n]], { padding: udsnit.genskab ? 0 : luft(rammeRef.current, callbacksRef.current.hele?.bundHoejde), maxZoom: udsnit.genskab ? map.getMaxZoom() : 15 });
     if (k) map.jumpTo({ center: k.center, zoom: Math.max(k.zoom ?? 0, udsnit.minZoom ?? 0) });
   }, [udsnit]);
 

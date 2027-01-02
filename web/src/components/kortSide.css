@@ -66,6 +66,9 @@
 .ks-loeftet:hover span { background: #f8ecef; }
 .ks-loeftet img { width: 16px; height: 18px; object-fit: contain; }
 .ks-loeftet i { font-style: normal; color: #881a33; }
+.ks-loeftet.prik { z-index: 0; }
+.ks-loeftet.prik b { height: 16px; padding: 0; background: #881a33; }
+.ks-loeftet.prik b * { display: none; }
 .ks-egn:focus-visible, .ks-loeftet:focus-visible { outline: 3px solid #221f1a; outline-offset: 2px; z-index: 4; }
 
 /* Stedets fortælling i panelet */

@@ -1,7 +1,7 @@
 // Minimal path-baseret router — ingen ekstern dependency. navigate() opdaterer History API'et
 // og notificerer synkront (pushState/replaceState fyrer IKKE selv popstate/hashchange); browserens
 // egen back/forward udløser 'popstate', som vi lytter på her og videreformidler til usePath().
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const listeners = new Set<() => void>();
 function notify() {
@@ -171,6 +171,17 @@ export function useLocation(): Location {
     };
   }, []);
   return loc;
+}
+
+/** Kalder fn ved hver navigation, også når kun history.state er en anden. */
+export function useVedNavigation(fn: () => void): void {
+  const nyeste = useRef(fn);
+  useLayoutEffect(() => { nyeste.current = fn; });
+  useEffect(() => {
+    const kald = () => nyeste.current();
+    listeners.add(kald);
+    return () => { listeners.delete(kald); };
+  }, []);
 }
 
 export function usePath(): string {
