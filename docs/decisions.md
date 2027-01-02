@@ -31,8 +31,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Døre, der holdes åbne** (projektejeren 2026-12-30): projektet skal senere kunne handle om genstande (malerier, kunstgenstande, gravsten), bøger og artikler og om
   medlemmers egne bidrag. Intet bygges til det nu. Derfor: menuen og nye opslag må ikke kun kunne begynde ved en person eller en slægt; hvert gods bliver sin egen post;
   og når synlighedsreglerne samles, bygges de som ét svar på »må denne læser se denne post?«, så en kreds kan føjes til.
-- **Ikke afgjort med planen:** hvad der er gratis uden login på web (retning 2027-01-01: ikke mere end i appen), en betalt Supabase-plan, én nedskrevet regel for, hvem der
-  er samme person, og genstande som ny slags post. Hver databaseændring og hver import kræver fortsat projektejerens ja. Eksport til GEDCOM er nedprioriteret (2026-12-30).
+- **Samme person** (projektejeren 2027-01-02): hver bogs post bliver stående, og posterne kobles; de lægges ikke sammen for altid, for en forkert sammenlægning er svær
+  at skille ad, og den enkelte bogs post skal kunne rettes. Reglen for, hvem der hører sammen, skrives ét sted, som web, app og database alle følger. Det bygges i trin 2.
+- **Ikke afgjort med planen:** en betalt Supabase-plan og genstande som ny slags post. Gratis adgang er afgjort 2026-12-23 (forside og smagsprøve; åbent er kun, hvem der er
+  med, og hvordan foreningens medlemmer får adgang). Hver databaseændring og hver import kræver fortsat projektejerens ja. Eksport til GEDCOM er nedprioriteret (2026-12-30).
 - *Fravalgt:* en omskrivning fra grunden. Datamodellen, Supabase, slægtskabsberegningen, bøgernes læseregler og testene bevares. De svage steder (importens styring,
   afgørelsen af samme person i både database og apps, og appenes direkte læsning af tabeller) tages ét ad gangen.
 - **Adgangskravene i roadmappet:** posten er en rækkefølge og ikke en plan for implementering. Hvert trin får sin egen plan med færdigbevis og review-budget, før det bygges.
