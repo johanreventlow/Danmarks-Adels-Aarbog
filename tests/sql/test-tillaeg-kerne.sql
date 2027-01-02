@@ -5703,7 +5703,7 @@ INSERT INTO nu_kald VALUES
   ('public_person_kreds(bigint)','SELECT k.i,k.x FROM (SELECT i,public.public_person_kreds(i) AS x FROM unnest($1) i) k WHERE k.x IS NOT NULL'),
   ('public_person_source_coordinates()','SELECT * FROM public.public_person_source_coordinates()'),('public_person_source_coordinates_samlet()','SELECT public.public_person_source_coordinates_samlet() AS x'),
   ('public_ane_kreds(bigint[])','SELECT k.i,k.x FROM (SELECT i,public.public_ane_kreds(ARRAY[i]) AS x FROM unnest($1) i) k WHERE k.x IS NOT NULL'),
-  ('public_besiddelse_slaegter()','SELECT public.public_besiddelse_slaegter() AS x'),('public_navneliste(integer)','SELECT i,public.public_navneliste(i) AS x FROM generate_series(0,3) i'),
+  ('public_besiddelse_slaegter()','SELECT public.public_besiddelse_slaegter() AS x'),('public_personvaaben()','SELECT public.public_personvaaben() AS x'),('public_navneliste(integer)','SELECT i,public.public_navneliste(i) AS x FROM generate_series(0,3) i'),
   ('public_slaegt_udsnit(bigint,bigint)','SELECT k.* FROM (SELECT s.id AS slaegt,NULL::bigint AS i,public.public_slaegt_udsnit(s.id,NULL) AS x FROM public.slaegt s UNION ALL SELECT NULL,i,public.public_slaegt_udsnit(NULL,i) FROM unnest($1) i) k WHERE k.x IS NOT NULL'),
   ('public_slaegt_udsnit_grundlag(bigint,bigint)','SELECT k.* FROM (SELECT s.id AS slaegt,NULL::bigint AS i,public.public_slaegt_udsnit_grundlag(s.id,NULL) AS x FROM public.slaegt s UNION ALL SELECT NULL,i,public.public_slaegt_udsnit_grundlag(NULL,i) FROM unnest($1) i) k WHERE k.x IS NOT NULL'),
   ('public_slaegt_familier()','SELECT public.public_slaegt_familier() AS x'),('public_slaegt_personer()','SELECT public.public_slaegt_personer() AS x'),
