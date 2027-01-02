@@ -2,7 +2,7 @@
 // #553: en redaktør kan oprette en person fra personlisten og fra »Vælg partner«, hvor den nye person kobles straks.
 // I dry-run oprettes intet og intet kobles. Eksempeldata er opdigtede.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 
 const mocks = vi.hoisted(() => ({
@@ -106,9 +106,9 @@ test('opret fra listen: navnet fra søgefeltet, personen åbnes efter LIVE', asy
   expect(screen.queryByRole('dialog', { name: 'Opret person' })).toBeNull();
 });
 
-test('opret fra »Vælg partner« kobler den nye person som partner', async () => {
+test('opret fra »Opret et nyt forhold« kobler den nye person som partner', async () => {
   render(<Redaktion />);
-  const nyt = await screen.findByText('+ Nyt partnerskab');
+  const nyt = await screen.findByText('+ Opret et nyt forhold');
   fireEvent.click(nyt);
   const pickerInput = screen.getAllByPlaceholderText('Søg…').at(-1)!;
   fireEvent.change(pickerInput, { target: { value: 'Prøvepartner' } });
@@ -124,10 +124,39 @@ test('opret fra »Vælg partner« kobler den nye person som partner', async () =
   expect(anden).toBe(foerste);
 });
 
+// »+ Opret et nyt forhold« og »+ Tilføj den anden part« blev forvekslet (#552).
+describe('nyt forhold eller den anden part', () => {
+  const medlem = (personId: string, navn: string) => ({ personId, navn, aar: '', rolle: 'barn', konfidens: null, ordinal: null });
+  const forhold = (familyId: string, partnere: unknown[], boern: unknown[]) => ({ familyId, type: 'vielse', partnere, boern });
+
+  test('kun et forhold, der mangler en part, tilbyder »+ Tilføj den anden part«, og personen sættes ind i det forhold', async () => {
+    mocks.fetchRedaktionPersoner.mockResolvedValue([person('1', 'Test Testesen'), person('2', 'Anna Eksempel')]);
+    mocks.fetchPersonFamilie.mockResolvedValue({ somBarn: [], somPartner: [
+      forhold('5', [medlem('3', 'Clara Eksempel')], []), forhold('6', [], [medlem('4', 'Dorte Eksempel')])] });
+    render(<Redaktion />);
+    const knapper = await screen.findAllByRole('button', { name: '+ Tilføj den anden part' });
+    expect(knapper).toHaveLength(1);
+    fireEvent.click(knapper[0]);
+    expect(screen.getByText('Personen sættes ind i det forhold, der allerede findes, og bliver også forælder til: Dorte Eksempel.')).toBeTruthy();
+    fireEvent.click(screen.getAllByText('Anna Eksempel').at(-1)!);
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'tilfoejPartner', payload: { familyId: '6', personId: '2' } });
+  });
+
+  test.each([['mangler en part', [], true], ['har begge parter', [medlem('3', 'Clara Eksempel')], false]])(
+    '»+ Opret et nyt forhold« henviser til det, der findes, når det %s: %s', async (_navn, partnere, henviser) => {
+      mocks.fetchPersonFamilie.mockResolvedValue({ somBarn: [], somPartner: [forhold('6', partnere, [])] });
+      render(<Redaktion />);
+      fireEvent.click(await screen.findByRole('button', { name: '+ Opret et nyt forhold' }));
+      const tekst = screen.getByText(/^Der oprettes et nyt forhold\./).textContent!;
+      expect(tekst.includes('»+ Tilføj den anden part« dér i stedet')).toBe(henviser);
+    });
+});
+
 test('i dry-run oprettes og kobles intet', async () => {
   render(<Redaktion />);
   await slaaOevetilstandTil();
-  fireEvent.click(await screen.findByText('+ Nyt partnerskab'));
+  fireEvent.click(await screen.findByText('+ Opret et nyt forhold'));
   fireEvent.change(screen.getAllByPlaceholderText('Søg…').at(-1)!, { target: { value: 'Prøvepartner' } });
   fireEvent.click(screen.getByRole('button', { name: '+ Findes ikke? Opret »Prøvepartner«' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Opret person' }));
