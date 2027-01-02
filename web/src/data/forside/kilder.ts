@@ -18,18 +18,15 @@ import type {
   StorySourceRow,
 } from '@daa/feed';
 import type { HaendelseRowsResult } from '../haendelser';
+import { chunks, mapLimited } from './samtidigt';
+
+export { chunks, mapLimited };
 
 export type Sb = Pick<SupabaseClient, 'from' | 'rpc'>;
 
 // ---------- fælles hjælpere ----------
 
 const IN_CHUNK = 200;
-
-export function chunks<T>(values: readonly T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
-  return out;
-}
 
 // Review 37 Y5: bidderne hentes 4 ad gangen, ikke én ad gangen. Målt som gæst mod prod 24/11: livsdato-kæden (25 kald)
 // 4,1-4,5 s → 2,2-2,5 s, identiske rækker. Rækkefølgen bevares; første fejl afviser (som før).
@@ -46,20 +43,6 @@ export async function fetchInChunks<T, TId>(
   });
   const out: T[] = [];
   for (const rows of svar) out.push(...rows);
-  return out;
-}
-
-// Kører opgaverne med højst `limit` i gang ad gangen; resultaterne i opgavernes rækkefølge. Første fejl afviser.
-export async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T) => PromiseLike<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return out;
 }
 

@@ -24,6 +24,10 @@ vi.mock('../router', () => ({
   },
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
+// Én slægt: også slægtens sider bruger hele registret. Med flere bruger de udsnittet (Folgesvend.udsnit.test.tsx).
+vi.mock('../data/slaegtRaekker', () => ({
+  hentSlaegtRaekker: () => Promise.resolve([{ id: 1, slug: 'reventlow', navn: 'Reventlow', sorteringsnavn: 'Reventlow', status: 'active' }]), glemSlaegtRaekker: () => {},
+}));
 vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
   fetchEstates: () => Promise.resolve({ estates: [], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] }),

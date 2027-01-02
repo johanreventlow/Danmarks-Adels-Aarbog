@@ -5,7 +5,7 @@ import type { Sb } from './forside/kilder';
 import { hentGeoEjerskaber, hentGeoTider } from './geoDatoer';
 import type { RawEstate, RawFact, RawPlace } from './types';
 
-export async function hentSlaegtGeo(sb: Sb, estates: RawEstate[], collapsed: BygModelSvar['collapsed']): Promise<{ geo: Geo; fejl: boolean }> {
+export async function hentSlaegtGeo(sb: Sb, estates: RawEstate[], collapsed: BygModelSvar['collapsed'], { udsnit = false } = {}): Promise<{ geo: Geo; fejl: boolean }> {
   let fejl = false;
   // Geo-lag: godser m. sted (allerede hentet ovenfor), ALLE steder, geo-bærende fakta. Alt tolerant
   // (tomt = ingen kortpunkter). Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
@@ -30,6 +30,7 @@ export async function hentSlaegtGeo(sb: Sb, estates: RawEstate[], collapsed: Byg
     {
       facts, estates: godsRelationer ? godserPaaKortet(estates, godsRelationer) : [], places, persons, unions,
       datoer, detaljer, ejerskaber, estateIdKanonisk: (id) => estateKanonisk(id, sammenlagt),
+      ejereKanMangle: udsnit,
       aeldreFamilier: collapsed.aeldreFamilier, // kortet viser kun nyeste udgaves vielsessted (#731)
     },
     collapsed.canonicalIdById,

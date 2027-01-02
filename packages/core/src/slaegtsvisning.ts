@@ -83,9 +83,10 @@ export function slaegtOgLinje(model: FamilieModel | null, id: string, linje: str
 /**
  * De slægter, en besiddelse hører til: ejernes egne, og for en ejer uden slægt (en ægtefælle) familiens. At ejeren står på en
  * anden slægts sider som nær familie, tæller ikke. Uden kobling til nogen slægt står den hos standardslægten.
+ * `slaegtIder` er databasens svar; det bruges, når modellen kun er et udsnit og måske ikke har ejeren (#622).
  */
-export function besiddelsensSlaegter(e: { ejerIds?: readonly string[] | null }, model: Model, slaegter: readonly LaeserSlaegt[]): LaeserSlaegt[] {
-  const ider = new Set((e.ejerIds ?? []).flatMap((id) => visesUnder(model, model.canonicalIdById?.[id] ?? id)));
+export function besiddelsensSlaegter(e: { ejerIds?: readonly string[] | null; slaegtIder?: readonly string[] }, model: FamilieModel, slaegter: readonly LaeserSlaegt[]): LaeserSlaegt[] {
+  const ider = new Set(e.slaegtIder ?? (e.ejerIds ?? []).flatMap((id) => visesUnder(model, model.canonicalIdById?.[id] ?? id)));
   const fundne = slaegter.filter((s) => s.id != null && ider.has(s.id));
   return fundne.length ? fundne : slaegter.filter((s) => s.slug === STANDARDSLAEGT.slug);
 }

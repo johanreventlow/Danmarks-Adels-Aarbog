@@ -267,6 +267,12 @@ test('buildGeo: et udateret ejerskab for en synlig ejer gør godsets år ufuldst
   });
 });
 
+test('buildGeo: af en del af registret gør en ejer uden for den godsets år ufuldstændige (#622)', () => {
+  const del = { ...kortgrundlag, persons: [kortperson], ejerskaber: [ejerskab, { ...ejerskab, personId: 'andet', relationId: 'r9' }] };
+  expect(buildGeo(del).byEstate['70'].aarUfuldstaendig).toBe(false);
+  expect(buildGeo({ ...del, ejereKanMangle: true }).byEstate['70']).toMatchObject({ aar: [{ relationId: 'r1' }], aarUfuldstaendig: true });
+});
+
 test('buildGeo: et sammenlagt gods får ejerskaber under det kanoniske id og kun for synlige ejere', () => {
   const geo = buildGeo({
     ...kortgrundlag,
