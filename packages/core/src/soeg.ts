@@ -7,19 +7,24 @@ import { andreNavne } from './navneformer';
 import { foldToken } from './navnevarianter';
 import { linjeNavnFor } from './slaegtskab';
 import { kanoniskeLinjer, kanoniskLinje } from './lineage';
+import { UDEN_NAVN, UNAVNGIVET_BARN } from './personNavn';
+import { modelForSlaegt, slaegtIdAfNoegle } from './slaegtsregister';
+import { besiddelsensSlaegter, type LaeserSlaegt } from './slaegtsvisning';
 import type { AppPerson, Model } from './types';
 
 // Den del af en besiddelse, søgningen bruger (web's EstateItem og mobilens EstateListEntry har begge felterne).
-export type SoegGods = { id: string; navn: string; slags: string; ownerCount: number };
+export type SoegGods = { id: string; navn: string; slags: string; ownerCount: number; ejerIds?: readonly string[] | null };
 
 export type SoegType = 'alt' | 'personer' | 'besiddelser';
 export type SoegSort = 'match' | 'navn' | 'foedt';
 export type SoegFiltre = {
-  q: string; type: SoegType; linje: string | null;
+  q: string; type: SoegType;
+  slaegter: readonly string[]; // de valgte slægters slug; tom = alle
+  linje: string | null;
   fra: number | null; til: number | null; // levetid, hele år
   sort: SoegSort; bm: boolean;
 };
-export const STANDARD_FILTRE: SoegFiltre = { q: '', type: 'alt', linje: null, fra: null, til: null, sort: 'match', bm: false };
+export const STANDARD_FILTRE: SoegFiltre = { q: '', type: 'alt', slaegter: [], linje: null, fra: null, til: null, sort: 'match', bm: false };
 
 export type Maerke = [number, number]; // [start, slut) i navnet
 type Ramt = { rang: number; maerker: Maerke[] };
@@ -156,8 +161,9 @@ export type PersonRaekke = {
   linje: string | null; maerker: Maerke[]; rang: number;
 };
 export type GodsRaekke = { id: string; navn: string; slags: string; ejere: number; maerker: Maerke[]; rang: number };
+export type SlaegtTraef = { slaegt: LaeserSlaegt; maerker: Maerke[]; rang: number };
 export type SoegResultat = {
-  personer: PersonRaekke[]; godser: GodsRaekke[];
+  slaegter: SlaegtTraef[]; personer: PersonRaekke[]; godser: GodsRaekke[];
   udenAar: number; // personer, der matcher alt andet, men ikke kan placeres i perioden
 };
 
@@ -167,8 +173,50 @@ const sortér = <R extends { rang: number }>(rows: R[], sort: SoegSort, navn: (r
       : sort === 'match' ? a.rang - b.rang || compareDanish(navn(a), navn(b))
         : compareDanish(navn(a), navn(b)));
 
-export function soeg(model: Model, estates: readonly SoegGods[], f: SoegFiltre, bogmaerker?: ReadonlySet<string>): SoegResultat {
+/** Personerne i de valgte slægter: dem, hver slægts forside tæller (også ægtefæller uden egen slægt). null = alle. */
+function valgtePersoner(model: Model, valgte: readonly string[], slaegter: readonly LaeserSlaegt[]): ReadonlySet<string> | null {
+  const fundne = slaegter.filter((s) => valgte.includes(s.slug));
+  if (valgte.length === 0 || (fundne.length > 0 && slaegter.length === 1)) return null; // én synlig slægt deles ikke op
+  return new Set(fundne.flatMap((s) => (s.id == null ? [] : modelForSlaegt(model, s.id).persons.map((p) => p.id))));
+}
+
+/** Slægterne, filtret gælder: de valgte, ellers den valgte linjes (et link fra før slægtsvalget har kun linjen). */
+export function valgteSlaegter(model: Pick<Model, 'lineage'> | null, f: SoegFiltre, slaegter: readonly LaeserSlaegt[]): readonly string[] {
+  if (f.slaegter.length || !f.linje) return f.slaegter;
+  const id = slaegtIdAfNoegle(kanoniskLinje(model?.lineage, f.linje));
+  return slaegter.filter((s) => id != null && s.id === id).map((s) => s.slug);
+}
+
+// Så mange slægter kan vælges direkte; er der flere, skriver man for at finde dem.
+export const MAKS_SLAEGTSVALG = 8;
+/** Slægterne at vælge imellem. Er der mange, står de valgte først, så de altid kan ses; `flere` er dem, der ikke er plads til. */
+export function slaegtsvalg<S extends LaeserSlaegt>(slaegter: readonly S[], valgte: readonly string[], tekst: string): { vist: readonly S[]; flere: number } {
+  if (slaegter.length <= MAKS_SLAEGTSVALG) return { vist: slaegter, flere: 0 };
+  const erValgt = (s: S) => valgte.includes(s.slug);
+  const fundne = slaegter.filter((s) => !erValgt(s) && matchNavn(s.navn, tekst));
+  return { vist: [...slaegter.filter(erValgt), ...fundne.slice(0, MAKS_SLAEGTSVALG)], flere: Math.max(0, fundne.length - MAKS_SLAEGTSVALG) };
+}
+
+// »NN«, »N. N.«, »Anna«, »(Søn)«: et navn, der ikke kan skille to personer ad.
+const kortNavn = (navn: string) =>
+  navn === UDEN_NAVN || navn === UNAVNGIVET_BARN || ordAf(navn).filter((o) => !TITLER.has(o) && o !== 'n' && o !== 'nn').length <= 1;
+/** Hvor en person med et kort navn hører til: »gift med …«, ellers »barn af …« eller »forælder til …«. Nævner kun personer i modellen. */
+export function hoererTil(model: Pick<Model, 'byId' | 'indexes'>, id: string): string | null {
+  const { spousesBy, parentsByChild, childIdx } = model.indexes;
+  if (!kortNavn(model.byId[id]?.name ?? '')) return null;
+  const foerste = (ider: Iterable<string | null>) => [...ider].map((x) => (x == null ? undefined : model.byId[x]?.name)).find((n) => n && !kortNavn(n));
+  const aegtefaelle = foerste((spousesBy[id] ?? []).map((s) => s.id));
+  if (aegtefaelle) return `gift med ${aegtefaelle}`;
+  const forael = foerste(parentsByChild[id] ?? []);
+  if (forael) return `barn af ${forael}`;
+  const barn = foerste(childIdx[id] ?? []);
+  return barn ? `forælder til ${barn}` : null;
+}
+
+// slaegter: dem, læseren kan se. De bruges til slægtsvalget og er selv med i resultatet.
+export function soeg(model: Model, estates: readonly SoegGods[], f: SoegFiltre, bogmaerker?: ReadonlySet<string>, slaegter: readonly LaeserSlaegt[] = []): SoegResultat {
   const personer: PersonRaekke[] = [];
+  const iSlaegterne = valgtePersoner(model, f.slaegter, slaegter);
   let udenAar = 0;
   // Linjefiltret er kanonisk (slutreview I-1): en chip for »Den holstenske linje« finder personer fra alle udgaver; en
   // ældre udgavenøgle i et delt link filtrerer som sin kanoniske linje.
@@ -177,6 +225,7 @@ export function soeg(model: Model, estates: readonly SoegGods[], f: SoegFiltre, 
   for (const p of model.persons) {
     // Et delt link med bm=1 hos en læser uden bogmærker: filteret gælder ikke (ellers en tom side uden forklaring).
     if (f.bm && bogmaerker && !bogmaerker.has(p.id)) continue;
+    if (iSlaegterne && !iSlaegterne.has(p.id)) continue;
     if (linje && !kanoniskeLinjer(model.lineage, p.id).includes(linje)) continue;
     const m = matchPerson(model, p, q);
     if (!m) continue;
@@ -193,11 +242,22 @@ export function soeg(model: Model, estates: readonly SoegGods[], f: SoegFiltre, 
   const godser: GodsRaekke[] = [];
   if (!kunPersoner && (q !== '' || f.type === 'besiddelser')) {
     for (const e of estates) {
+      if (iSlaegterne && !besiddelsensSlaegter(e, model, slaegter).some((s) => f.slaegter.includes(s.slug))) continue;
       const m = matchNavn(e.navn, q);
       if (m) godser.push({ id: e.id, navn: e.navn, slags: e.slags, ejere: e.ownerCount, maerker: m.maerker, rang: m.rang });
     }
   }
+  // Slægterne selv, når man søger i alt; også på deres andre skrivemåder, som da ikke fremhæves.
+  const fundneSlaegter: SlaegtTraef[] = [];
+  if (!kunPersoner && f.type === 'alt' && f.slaegter.length === 0 && q !== '') {
+    for (const slaegt of slaegter) {
+      const m = matchNavn(slaegt.navn, q);
+      const andet = (model.navneformer?.[slaegt.id ?? ''] ?? []).flatMap((n) => matchNavn(n, q)?.rang ?? []);
+      if (m || andet.length) fundneSlaegter.push({ slaegt, maerker: m?.maerker ?? [], rang: m?.rang ?? Math.min(...andet) });
+    }
+  }
   return {
+    slaegter: sortér(fundneSlaegter, 'match', (r) => r.slaegt.navn, () => null),
     personer: sortér(personer, f.sort, (r) => r.name, (r) => r.born),
     godser: sortér(godser, f.sort === 'foedt' ? 'navn' : f.sort, (r) => r.navn, () => null),
     udenAar,
