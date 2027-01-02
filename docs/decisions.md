@@ -5,7 +5,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 ## BESLUTTET: køn, som Claude har læst i bogen, må bruges (projektejeren, 2027-01-02)
 
 - **Gælder** personerne fra Ahlefeldt (1929) og Bardenfleth (1948) og kommende bøger efter samme regel (issue #1012). Det ændrer reglen for 7b om, at modellen ikke udtrækker køn (2026-12-07, punkt 7).
-- **Reglen** (`tools/koen/regel.py`): kønnet sættes, når bogens ord viser det, eller når en anden person med samme fornavn har samme køn efter bogens ord. To gæt støtter ikke hinanden.
+- **Reglen** (`tools/koen/koen_fordeling.py`): kønnet sættes, når bogens ord viser det, eller når en anden person med samme fornavn har samme køn efter bogens ord. To gæt støtter ikke hinanden.
   Bruges fornavnet af begge køn, sættes intet.
 - **Ægtefællerne** følger novemberreglen: alle ægtefæller skal have samme, kendte køn.
 - **Aldrig:** et køn, der allerede står, ændres ikke, og en person, der kan være nulevende, sættes ikke af reglen. Uenighed og manglende støtte kommer på en liste til projektejeren.

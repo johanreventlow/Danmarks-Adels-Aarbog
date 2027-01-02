@@ -48,7 +48,7 @@ Ikke bygget. `tools/ny-udgave` og `tools/7b-importstart` ændres ikke før 13. j
 **Anbefaling: samme script som et fast trin efter importen og før udgivelsen.** Importprogrammet og databasens funktioner ændres ikke.
 
 1. **Udtrækket** skal have `koen` og `koen_kilde` (`bog` eller `udledt`) på alle poster, som i 1929. Bardenfleth havde det kun på 22 af 95, fordi udtrækket var lavet på en anden måde.
-2. **Listen** laves med `tools/koen/regel.py`, før importen begynder. Tidligere bøger bruges som støtte for fornavnene, så listen til gennemsyn bliver kortere for hver bog.
+2. **Listen** laves med `tools/koen/koen_fordeling.py`, før importen begynder. Tidligere bøger bruges som støtte for fornavnene, så listen til gennemsyn bliver kortere for hver bog.
 3. **Kontrollen** før importen stopper, hvis en post mangler køn og ikke står på listen til gennemsyn.
 4. **Kørslen** af `tools/koen/koer.zsh` bliver et trin i vejledningen, efter at personerne er oprettet og før udgivelsen, så læserne aldrig ser bogen uden køn.
 

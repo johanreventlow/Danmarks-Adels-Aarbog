@@ -1,11 +1,11 @@
-"""Reglen for læst køn (tools/koen/regel.py).  Alle navne er opdigtede."""
+"""Reglen for læst køn (tools/koen/koen_fordeling.py).  Alle navne er opdigtede."""
 import sys
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools/koen"))
-import regel  # noqa: E402
+import koen_fordeling as regel  # noqa: E402
 
 
 def P(noegle, navn, koen="mand", ord_=True, lever=False):
