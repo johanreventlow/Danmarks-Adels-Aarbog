@@ -10,7 +10,7 @@ const persons = [p('1', 'Far Prøve', 1692), p('2', 'Mor Prøve', 1700, 1740), p
 // Modellen: familie 10 med far, mor og ét barn.
 const model = { indexes: { unionById: { f10: { id: 'f10', p1: '1', p2: '2' } }, childrenByUnion: { 1: { f10: ['3'] } } } } as unknown as Model;
 const grundlag: AarstalsGrundlag = { persons, model, familier: [] };
-const dato = (id: string, felt: string, vaerdi: string, over: Partial<Change> = {}): Change =>
+const dato = (id: string, felt: string, vaerdi: string, over: { art?: 'opretFakta' | 'fakta'; payload?: Record<string, unknown> } = {}): Change =>
   ({ art: 'redigerOplysning', subjektType: 'person', subjektId: id, felt, vaerdi, ...over });
 const barn = (barnId: string): Change => ({ art: 'tilfoejBarn', subjektType: 'person', subjektId: '1', payload: { familyId: '10', barnId } });
 
