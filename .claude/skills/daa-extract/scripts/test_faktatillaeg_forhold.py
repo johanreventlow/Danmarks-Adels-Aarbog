@@ -362,6 +362,8 @@ def test_naevner_citatet_en_anden_stopper_pakken_til_et_udsnit_er_udpeget(sag, t
     (lambda c: c.update(tekst="noget andet"), "AFGOERELSE_ANDET_KORT:1"),
     (lambda c: c.update(nr=1), "AFGOERELSE_UDEN_KORT:1"),
     (lambda c: c.pop("ord"), "AFGOERELSE_FELT"),
+    (lambda c: c.update(nr=False), "AFGOERELSE_FORM"),                                      # sand/falsk er ikke en plads, selv om False == 0
+    (lambda c: c.update(nr=True), "AFGOERELSE_FORM"),
 ])
 def test_et_forkert_citatsvar_stopper(sag, tmp_path, capsys, ret, kode):
     med_anden(sag)
@@ -412,6 +414,36 @@ def test_uden_kopi_taeller_kun(sag, tmp_path, capsys):
         raise AssertionError("ingen forbindelse")
     kode, r, _ = koer(sag, tmp_path, capsys, "--uden-kopi", psql=nej)
     assert kode == 0 and r["forhold"] == 10 and not (tmp_path / "mappe" / "ark.json").exists()
+
+
+def planens_raekke(sag, noegle):
+    plan = ft.laeg_plan(sag.u, {k: {"version": 1, **v} for k, v in sag.udsnit.items()})
+    return plan, next(r for r in plan["raekker"] if r["noegle"] == noegle), next(x for x in sag.u["forslag"] if x["noegle"] == noegle)
+
+
+def test_kortets_nr_er_pladsen_blandt_de_skrevne_og_maalet_findes_paa_planens(sag):
+    t = "Bakkegaard 1700-10 og Dalsgaard efter Ib 1711"
+    sag.tekst(4, t, flere=[{"dele": dele(t, navn="Bakkegaard", periode="1700-10")}, {"dele": dele(t, navn="Dalsgaard", periode="1711")}])
+    plan, r, x = planens_raekke(sag, N[4])
+    hvor = ff.nye_maal(plan)[1]
+    r["delresultater"][0]["udfald"] = "grund"
+    o, kort, _ = ff.raekke(r, x, hvor)
+    assert [(k["kort"], k["nr"], k["ord"]) for k in kort] == [("citat", 0, ["Ib"])]
+    assert [f_["maal"] for f_ in o["forhold"]] == [{"ny": maal_noegle("gods", "Dalsgaard")}]
+
+
+def test_naevnt_paa_et_gods_giver_ikke_naevnt_som(sag):
+    plan, r, x = planens_raekke(sag, N[0])
+    assert ff.raekke(r | {"form": "naevnt"}, x, ff.nye_maal(plan)[1])[0]["forhold"][0]["naevnt_som"] is False
+
+
+def test_pakken_med_forhold_uden_nye_maal_maa_heller_ikke_ligge_i_et_git_trae(sag, tmp_path, capsys):
+    sag.u["forslag"], sag.udsnit = sag.u["forslag"][:2], {}   # begge mål findes i forvejen
+    ark, _, _ = byg(sag, tmp_path, capsys)
+    assert "nye_maal" not in ark and len(ark["forhold"]) == 2
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    args = [*pakke_args(tmp_path, "repo/pakke"), "--ark-sha256", arkets_sum(tmp_path)]
+    assert tp.cli(args) == 2 and "SHEET_PATH_IN_GIT" in capsys.readouterr().err and not (tmp_path / "repo/pakke").exists()
 
 
 # ---------------------------------------------------------------- pakkens egne stop
