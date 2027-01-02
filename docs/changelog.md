@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — »Forældre ukendt« står under »Familie« i Redaktionen (#552, R40-03)
+
+Feltet stod øverst på alle personer og kunne gemmes uden et spørgsmål, også når forældrene var registreret. Nu står det under »Familie«, og har personen forældre, spørger siden først og nævner dem.
+Kun web, ingen databaseændring.
+
 ## 2027-01-02 — Kort og stamtræ rettet efter prøverne
 
 På kortet over alle slægter vokser landsdelenes cirkler med antallet. Vælger man en landsdel, bliver naboerne stående som ét tal, og de bedst belyste godser får navn. Vælger man to eller flere
