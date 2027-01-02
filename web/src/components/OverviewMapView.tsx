@@ -77,7 +77,7 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
   return (
     <KortSide
       navn="Slægtens kort" smal={smal} aabn={sted}
-      titel={linje ? linjenavn ?? `Linje ${linje}` : slaegtNavn ?? 'Slægtens kort'}
+      titel={sted ? sted.navn : linje ? linjenavn ?? `Linje ${linje}` : slaegtNavn ?? 'Slægtens kort'}
       tekst={geoLoading ? 'Indlæser kortlagte steder…' : `${periode ? `${periode.fra}–${periode.til} · ` : ''}${antal} ${antal === 1 ? 'sted' : 'steder'}`}
       kort={geoFejl && !allPoints.length ? null : geoLoading ? <MapFallback height="100%" /> : (
         <Suspense fallback={<MapFallback height="100%" />}>
